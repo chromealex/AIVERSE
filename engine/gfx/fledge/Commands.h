@@ -84,12 +84,17 @@ public:
         end_ = room == int64_t(size) ? at + int64_t(size) : -1;
     }
     template<class Play> void play(Play&& play) {
+        if (const int64_t n = take()) play(n, cells_.data());
+    }
+    // For an operation that takes the commands before it along: their number; they stay in cells() until the next one is written.
+    int64_t take() {
         const int64_t n = count_;
         base_ += count_;
         since_ = base_;
         count_ = used_ = 0;
-        if (n) play(n, cells_.data());
+        return n;
     }
+    int64_t* cells() { return cells_.data(); }
 
 private:
     static constexpr int kSlots = 64;

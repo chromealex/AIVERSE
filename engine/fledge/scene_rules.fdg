@@ -1,0 +1,221 @@
+// What a cutscene is made of, and what is wrong with it (nemilib/mechanics/CinematicScene.h): cues in time, points where it waits, keys to press,
+// marks and who stands there.
+use quick_events
+use real
+use time_domains
+
+const LENGTH: long = 10000000
+const TIMEOUT: long = 1000000
+const CUES = 4096
+const STOPS = 256
+const ACTORS = 64
+const WAITS = 32
+const SCENES = 4096
+const PRESETS = 256
+const FAR = 100000
+const _WORD: long = 0xFFFFFFFF
+
+const CUE = 6 // number, track, when and kind, what, who, duration and whether it must happen
+const SYNC = 6 // number, when, timeout, checkpoint, where its waits begin, how many
+const WAIT = 5 // kind, cue, marker, where its people begin, how many
+const MARK = 2 // key, number
+const PLACE = 4 // of a mark: where it is, how near is near enough
+const ACTOR = 6 // key, number, mark, locks the input, timeout, what if they are late
+const PRESET = 8 // key, number, then what is asked of the time
+const STOP = 4 // when, 1 for keys, row, number
+
+const DIALOGUE = 0
+const ANIMATION = 1
+const EVENT = 4
+const TIME = 5
+const MOVE = 6
+const LOCK = 7
+const RELEASE = 8
+
+const FINISHED = 0
+const MARKER = 1
+const THERE = 2
+
+struct Sheet[T] {
+	head: [long] // number, version, trigger, clock, length, may be skipped, checkpoints before and after
+	cues, syncs, waits, listed, keys, steps, marks: [long]
+	places: [T]
+	actors: [long]
+}
+
+fn when(cues: [long], c: int) -> long = cues[c+2]&_WORD
+
+fn kind(cues: [long], c: int) -> int = int(cues[c+2]>>32&255)
+
+fn needed(cues: [long], c: int) -> bool = (cues[c+5]>>32&255)!=0||kind(cues, c)>=MOVE&&kind(cues, c)<=RELEASE
+
+fn reported(kind: int) -> bool = kind==DIALOGUE||kind==ANIMATION
+
+fn find(rows: [long], size: int, id: long) -> int {
+	var i = 0
+	while i<len(rows) {
+		if rows[i]==id { return i }
+		i += size
+	}
+	return -1
+}
+
+fn _near[T: real.Real](v, most: T) -> bool = !(most<v)&&!(v<real.minus(most))
+
+fn bounded[T: real.Real](p: [T], at: int) -> bool {
+	let most = real.whole(p[at], FAR)
+	return _near(p[at], most)&&_near(p[at+1], most)&&_near(p[at+2], most)
+}
+
+// Is row `b` not after row `a`? By when, the track and the number.
+fn _late(cues: [long], a, b: int) -> bool {
+	let t = when(cues, a)-when(cues, b)
+	if t!=0 { return t>0 }
+	return cues[a+1]!=cues[b+1] ? cues[a+1]>cues[b+1] : cues[a]>=cues[b]
+}
+
+fn _twice(ids: [long]) -> bool {
+	var up = true
+	for i in 1..len(ids) { if ids[i]<=ids[i-1] { up = false } }
+	if up { return false }
+	sort(ids)
+	for i in 1..len(ids) { if ids[i]==ids[i-1] { return true } }
+	return false
+}
+
+fn _numbers(rows: [long], size: int) -> [long] {
+	let out = array(len(rows)/size, long(0))
+	for i in 0..len(out) { out[i] = rows[size*i] }
+	return out
+}
+
+// The first fault of a scene, or "". `clocks` are the domains of time_domains.fdg, `presets` what a cue may ask of them.
+fn fault[T: real.Real](s: Sheet[T], clocks, presets: [long]) -> str {
+	let h = s.head
+	let path = $"cinematic.scene {h[0]}"
+	if h[0]<=0||h[1]<1||h[2]<0 { return path+": id must be positive, version >= 1, trigger >= 0" }
+	if h[3]<0||h[3]!=0&&find(clocks, time_domains.DOMAIN, h[3])<0 { return path+$".domain: unknown time domain {h[3]}" }
+	let length = h[4]
+	if length>LENGTH { return path+".length: must be 0..10000000" }
+	let cues = s.cues
+	let syncs = s.syncs
+	let keys = s.keys
+	if len(cues)>CUE*CUES||len(syncs)/SYNC+len(keys)/quick_events.DEF>STOPS||len(s.marks)>MARK*ACTORS||len(s.actors)>ACTOR*ACTORS {
+		return path+": at most 4096 cues, 256 syncs+qtes, 64 marks and 64 participants"
+	}
+	for i in 0..len(s.marks)/MARK {
+		let id = s.marks[MARK*i]
+		let p = PLACE*i
+		let wide = s.places[p+3]
+		if id<=0||s.marks[MARK*i+1]!=id||!bounded(s.places, p)||!(real.whole(wide, 0)<wide)||real.whole(wide, 1000)<wide {
+			return path+$".mark {id}: position within +-100000, tolerance in (0,1000]"
+		}
+	}
+	for i in 0..len(s.actors)/ACTOR {
+		let a = ACTOR*i
+		let id = s.actors[a]
+		if id<=0||s.actors[a+1]!=id { return path+$".participant {id}: id must be positive" }
+		let mark = s.actors[a+2]
+		if mark!=0&&find(s.marks, MARK, mark)<0 { return path+$".participant {id}.mark: unknown mark {mark}" }
+		if s.actors[a+4]<1||s.actors[a+4]>TIMEOUT||s.actors[a+5]>2 { return path+$".participant {id}.timeout: must be 1..1000000 ticks" }
+	}
+	for i in 0..len(cues)/CUE {
+		let c = CUE*i
+		let id = cues[c]
+		if id<=0||cues[c+1]<=0 { return path+$".cue {id}: id and track must be positive" }
+		if i>0&&_late(cues, c-CUE, c) { return path+$".cue {id}: cues must be sorted by (at, track, id) without duplicates" }
+		if when(cues, c)>length||(cues[c+5]&_WORD)>LENGTH { return path+$".cue {id}.at: must be 0..length {length}" }
+		let k = kind(cues, c)
+		let what = cues[c+3]
+		let who = cues[c+4]
+		if k>RELEASE { return path+$".cue {id}.kind: unknown" }
+		if (k>=MOVE||who!=0)&&find(s.actors, ACTOR, who)<0 { return path+$".cue {id}.actor: unknown participant {who}" }
+		if k==TIME&&find(presets, PRESET, what)<0 { return path+$".cue {id}.ref: unknown time preset {what}" }
+		if k==MOVE&&find(s.marks, MARK, what)<0 { return path+$".cue {id}.ref: unknown mark {what}" }
+		if k<=EVENT&&what<=0 { return path+$".cue {id}.ref: must be positive" }
+	}
+	if _twice(_numbers(cues, CUE)) { return path+".cues: duplicate cue id" }
+	for i in 0..len(syncs)/SYNC {
+		let y = SYNC*i
+		let id = syncs[y]
+		let at = syncs[y+1]
+		let sp = path+$".sync {id}"
+		if id<=0 { return sp+": id must be positive" }
+		if i>0&&(syncs[y-SYNC+1]>at||syncs[y-SYNC+1]==at&&syncs[y-SYNC]>=id) { return sp+": syncs must be sorted by (at, id) without duplicates" }
+		if at>length { return sp+$".at: must be 0..length {length}" }
+		if syncs[y+2]<1||syncs[y+2]>TIMEOUT { return sp+".timeout: must be 1..1000000 ticks (a wait must never stall the simulation)" }
+		if syncs[y+5]>WAITS { return sp+".wait: at most 32 conditions" }
+		for w in 0..int(syncs[y+5]) {
+			let r = int(syncs[y+4])+WAIT*w
+			let k = s.waits[r]
+			if k>THERE { return sp+$".wait[{w}].kind: unknown" }
+			if k==THERE {
+				if len(s.actors)==0 { return sp+$".wait[{w}]: scene has no participants" }
+				for j in 0..int(s.waits[r+4]) {
+					let who = s.listed[int(s.waits[r+3])+j]
+					if find(s.actors, ACTOR, who)<0 { return sp+$".wait[{w}].participants: unknown participant {who}" }
+				}
+				continue
+			}
+			let id = s.waits[r+1]
+			let c = find(cues, CUE, id)
+			if c<0||!reported(kind(cues, c))||k==MARKER&&kind(cues, c)!=ANIMATION {
+				return sp+$".wait[{w}].cue: unknown {k==MARKER ? "animation" : "dialogue/animation"} cue {id}"
+			}
+			if when(cues, c)>=at { return sp+$".wait[{w}].cue: cue {id} must start before the sync point" }
+			if k==MARKER&&s.waits[r+2]<=0 { return sp+$".wait[{w}].marker: must be positive" }
+		}
+	}
+	for i in 0..len(keys)/quick_events.DEF {
+		let q = quick_events.DEF*i
+		let qp = path+$".qte {keys[q]}"
+		let wrong = quick_events.fault(keys, q, s.steps)
+		if wrong!="" { return qp+"."+wrong }
+		if i>0 {
+			let b = q-quick_events.DEF
+			if keys[b+1]>keys[q+1]||keys[b+1]==keys[q+1]&&keys[b]>=keys[q] { return qp+": qtes must be sorted by (at, id) without duplicates" }
+		}
+		if keys[q+1]>length { return qp+$".at: must be 0..length {length}" }
+		for way in 0..2 {
+			let to = keys[q+11+way]
+			if to!=0&&find(syncs, SYNC, to)<0 { return qp+$".{way==0 ? "onSuccess" : "onFail"}: unknown sync point {to}" }
+		}
+		if keys[q+11]!=0&&syncs[find(syncs, SYNC, keys[q+11])+1]<=keys[q+1] {
+			return qp+".onSuccess: must branch forward (sync after the qte); only onFail may retry backwards"
+		}
+	}
+	return ""
+}
+
+// The clocks and what may be asked of them.
+fn clock_fault(clocks, presets: [long], scenes: long) -> str {
+	let wrong = time_domains.fault(clocks)
+	if wrong!="" { return "cinematic.time."+wrong }
+	if len(presets)>PRESET*PRESETS||scenes>SCENES { return "cinematic: at most 256 time presets and 4096 scenes" }
+	for i in 0..len(presets)/PRESET {
+		let p = PRESET*i
+		if presets[p]<=0||presets[p+1]!=presets[p]||presets[p+2]!=0||!time_domains.sound_ask(clocks, presets, p+2) {
+			return $"cinematic.timePreset {presets[p]}: known domain, ratio 0..16 (denominator dividing 720720), duration <= 10000000"
+		}
+	}
+	return ""
+}
+
+// The points where it stops, in the order of time: waits before keys.
+fn stops(syncs, keys: [long]) -> [long] {
+	let n = len(syncs)/SYNC
+	let m = len(keys)/quick_events.DEF
+	let out = array(STOP*(n+m), long(0))
+	var a = 0
+	var b = 0
+	for i in 0..n+m {
+		let wait = b>=m||a<n&&syncs[SYNC*a+1]<=keys[quick_events.DEF*b+1]
+		let s = STOP*i
+		out[s] = wait ? syncs[SYNC*a+1] : keys[quick_events.DEF*b+1]
+		out[s+1] = wait ? 0 : 1
+		out[s+2] = wait ? a : b
+		out[s+3] = wait ? syncs[SYNC*a] : keys[quick_events.DEF*b]
+		if wait { a += 1 } else { b += 1 }
+	}
+	return out
+}

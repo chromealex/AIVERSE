@@ -3,7 +3,9 @@
 // ObjectiveInfo is deliberately small so a match/objective owner (capture points, hold zones, payloads, ...)
 // can fill it from its own authoritative state; the policy only scores and chooses. Integer scores, stable
 // tie-break by smaller id, optional stickiness for the current choice to avoid flip-flopping.
+// The rules are in engine/fledge/squads.fdg.
 #include "ActionBotCommon.h"
+#include "engine/mechanics/fledge/Squads.h"
 namespace nemi::lib::bots {
 enum class ObjectiveKind:uint8_t {Capture,Hold,Escort,Attack,Defend};
 enum class SquadStance:uint8_t {Offense,Defense};
@@ -20,44 +22,27 @@ struct ObjectiveInfo {
 // Score points; distance cost per metre. ownedIdle is usually negative (an uncontested own point needs nobody).
 struct ObjectiveWeights {int64_t value=1000,distancePerMetre=20,neutral=200,enemyOwned=300,progress=300,contested=300,threatened=400,ownedIdle=-500,escort=200,stickiness=150;};
 struct ObjectiveChoice {int64_t id=0,score=0;SquadStance stance=SquadStance::Offense;};
-inline bool valid(const ObjectiveWeights& w){
-    for(auto v:{w.value,w.distancePerMetre,w.neutral,w.enemyOwned,w.progress,w.contested,w.threatened,w.ownedIdle,w.escort,w.stickiness})if(v< -1000000||v>1000000)return false;
-    return w.distancePerMetre>=0;
+namespace squadDetail {
+inline std::array<int64_t,10> row(const ObjectiveWeights& w){return {w.value,w.distancePerMetre,w.neutral,w.enemyOwned,w.progress,w.contested,w.threatened,w.ownedIdle,w.escort,w.stickiness};}
+inline std::array<int64_t,8> row(const ObjectiveInfo& o){return {o.id,int64_t(o.kind),o.owner,o.valueMilli,o.progressMilli,o.allies,o.enemies,o.active};}
+inline std::array<Real,3> row(Vec3 p){return {p.x,p.y,p.z};}
 }
-inline bool valid(const ObjectiveInfo& o){
-    return o.id>0&&uint8_t(o.kind)<=uint8_t(ObjectiveKind::Defend)&&botBounded(o.position,kBotCoordLimit)&&o.owner>=0&&o.valueMilli>=0&&o.valueMilli<=1000000
-        &&o.progressMilli>=0&&o.progressMilli<=1000&&o.allies<=100000&&o.enemies<=100000;
-}
+inline bool valid(const ObjectiveWeights& w){return fledge::soundObjectiveWeights(squadDetail::row(w));}
+inline bool valid(const ObjectiveInfo& o){return fledge::soundObjectiveRow<Real>(squadDetail::row(o),squadDetail::row(o.position));}
 // Defense: protect what this team holds (own capture/hold point, own payload) or an explicit Defend objective.
-inline SquadStance objectiveStance(const ObjectiveInfo& o,int64_t team){
-    if(o.kind==ObjectiveKind::Defend)return SquadStance::Defense;
-    if(o.owner==team&&o.kind!=ObjectiveKind::Attack)return SquadStance::Defense;
-    return SquadStance::Offense;
-}
+inline SquadStance objectiveStance(const ObjectiveInfo& o,int64_t team){return SquadStance(fledge::objectiveHeld(int32_t(o.kind),o.owner,team));}
 inline int64_t objectiveScore(const ObjectiveWeights& w,int64_t team,Vec3 from,const ObjectiveInfo& o,int64_t current){
-    bool ours=o.owner==team;int64_t s=o.valueMilli*w.value/1000-((o.position-from).length()*w.distancePerMetre).toInt();
-    switch(o.kind){
-    case ObjectiveKind::Capture:case ObjectiveKind::Hold:case ObjectiveKind::Attack:
-        if(ours)s+=o.enemies?w.threatened:w.ownedIdle;else s+=(o.owner==0?w.neutral:w.enemyOwned)+o.progressMilli*w.progress/1000;break;
-    case ObjectiveKind::Defend:s+=o.enemies?w.threatened:w.ownedIdle;break;
-    case ObjectiveKind::Escort:s+=w.escort+(ours?o.progressMilli*w.progress/1000:0);break;
-    }
-    if(o.allies&&o.enemies)s+=w.contested;
-    if(o.id==current)s+=w.stickiness;
-    return s;
+    return fledge::objectivePoints<Real>(squadDetail::row(w),team,squadDetail::row(from),squadDetail::row(o),squadDetail::row(o.position),current);
 }
 // nullopt: invalid weights/team/objectives (duplicate ids, out-of-range values). id 0: nothing active.
 inline std::optional<ObjectiveChoice> chooseObjective(const ObjectiveWeights& w,int64_t team,Vec3 from,std::span<const ObjectiveInfo> objectives,int64_t current=0){
-    if(!valid(w)||team<=0||current<0||!botBounded(from,kBotCoordLimit)||objectives.size()>kBotMaxTargets)return std::nullopt;
-    std::vector<int64_t> ids;ids.reserve(objectives.size());
-    for(const auto& o:objectives){if(!valid(o))return std::nullopt;ids.push_back(o.id);}
-    std::sort(ids.begin(),ids.end());if(std::adjacent_find(ids.begin(),ids.end())!=ids.end())return std::nullopt;
-    ObjectiveChoice best;
-    for(const auto& o:objectives){
-        if(!o.active)continue;
-        auto score=objectiveScore(w,team,from,o,current);
-        if(!best.id||score>best.score||(score==best.score&&o.id<best.id))best={o.id,score,objectiveStance(o,team)};
-    }
+    if(objectives.size()>kBotMaxTargets)return std::nullopt;
+    fledge::LifeRoom room;fledge::LifePlaces<Real> numbers;auto& rows=room.row();auto& places=numbers.row();
+    auto* a=fledge::rowEnd(rows,8*objectives.size());auto* p=fledge::rowEnd(places,3*objectives.size());
+    for(const auto& o:objectives){fledge::rowWrite(a,o.id,int64_t(o.kind),o.owner,o.valueMilli,o.progressMilli,o.allies,o.enemies,o.active);fledge::rowWrite(p,o.position.x,o.position.y,o.position.z);}
+    ObjectiveChoice best;const auto i=fledge::bestObjective<Real>(squadDetail::row(w),team,squadDetail::row(from),rows,places,current,best.score);
+    if(i<-1)return std::nullopt;
+    if(i>=0){best.id=objectives[std::size_t(i)].id;best.stance=objectiveStance(objectives[std::size_t(i)],team);}
     return best;
 }
 }

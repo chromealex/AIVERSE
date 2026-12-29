@@ -93,7 +93,7 @@
     "docs/agent-handoffs/bim-ifc-stage6e.md",
     "tools/importers/bim/test_lift_collision_fixture.py",
     "engine/mechanics/world/SpatialWorld.h",
-    "engine/world/SpatialWorld.cpp",
+    "engine/world/fledge/SpatialWorld.cpp",
     "engine/buildings/BuildingCirculationHost.h",
     "engine/buildings/BuildingCirculationScene.h",
     "engine/buildings/BuildingCirculationEcsScene.h",

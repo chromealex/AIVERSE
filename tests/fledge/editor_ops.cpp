@@ -26,11 +26,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "cloud", "curves", "fog", "fx", "haptics", "online", "packages", "port", "project", "ui"})
+    for (const char* group : {"balance", "branding", "building", "cloud", "curves", "fog", "fx", "haptics", "heat", "lens", "light", "motion", "neural", "online", "overlay", "packages", "port", "project", "raid", "sound", "ui", "voice"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 85);
+    NEMI_TEST_CHECK(names.size() == 147);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -137,6 +137,59 @@ int main() {
           "! Online configuration changed. Reload lobby settings.");
     check(step("online", "online_fleet_status", "{}", R"({"dir":"/game","got":[{"exists":true,"size":9,"now":20000,"json":{"schema":1,"at":9000,"nodes":[]}}]})"),
           R"({"result":{"fresh":false,"nodes":[]}})");
+    // Sounds: the host makes them, audio.json is put together here and the engine sees it before it is saved.
+    const char* door = R"({"name":"door","text":"oak door","provider":"my.model","bus":"ui"})";
+    check(step("sound", "audio_generate_sound", door), R"({"ask":["sound.make",{"kind":"effect","request":{"text":"oak door"},"provider":"my.model","audio":0,"bake":"sounds/gen/door_"}]})");
+    const std::string baked = R"({"dir":"/game","text:audio.json":"{\"sounds\":{\"door\":{\"synth\":[],\"volume\":0.50}}}","got":[{"provider":"my.model","summary":"creak","matched":[],"ignored":[],)"
+        R"("stems":[{"file":"sounds/gen/door_1.wav"}]})";
+    check(step("sound", "audio_generate_sound", door, (baked + "]}").c_str()),
+          R"({"ask":["sound.save",{"bank":{"sounds":{"door":{"volume":0.50,"files":["sounds/gen/door_1.wav"],"bus":"ui"}}},"note":"Звук заменён: door"}]})");
+    check(step("sound", "audio_generate_sound", door, (baked + ",true]}").c_str()),
+          R"({"result":{"ok":true,"name":"door","mode":"bake","entry":{"volume":0.50,"files":["sounds/gen/door_1.wav"],"bus":"ui"},"files":["sounds/gen/door_1.wav"],)"
+          R"("provider":"my.model","matched":[],"ignored":[],"summary":"audio.json: sound 'door' replaced (bake): creak"}})");
+    check(step("sound", "audio_generate_sound", R"({"name":"../x","text":"a"})"), "! name: letters, digits, _ - . (<= 64)");
+    check(step("sound", "audio_generate_music", R"({"name":"x","text":"a"})", R"({"dir":"/game","text:audio.json":"[1]"})"),
+          "! audio.json is not valid JSON, fix it first: audio.json must be an object");
+    check(step("sound", "audio_generate_livepatch", R"({"target":"sound","name":"b","synth":[]})", R"({"dir":"","got":[true]})"),
+          R"~({"result":{"kind":"Sound","target":"sound-gen:b","payload_base64":"TFBTR0VOMQoMAAAAeyJzeW50aCI6W119","carry_over":[],"summary":"LivePatch sound-gen:b (24 bytes)"}})~");
+    check(step("sound", "audio_contact_preview", "{}", R"({"dir":"","got":[{"name":"steel","mass":7.8549,"count":1,"tones":[[440.49,0.5]],"stems":[)"
+                                                       R"({"intensity":0,"seconds":1,"channels":1,"sampleRate":44100,"peak":16384,"rms":0.25,"decibels":71.25,"volume":1,"length":1.5}]}]})"),
+          R"({"result":{"summary":"steel, 7.85 kg: 1 audible vibrations from 440 Hz, 71 dB at 1 m, 1.50 s","mass":7.8549,"modes":[{"hz":440.5,"seconds":0.5}],)"
+          R"("stems":[{"name":"variation 1","intensity":0,"seconds":1,"channels":1,"sampleRate":44100,"peak":0.5,"rms":0.25,"decibels":71.2,"volume":1}],"contact":{}},"kept":["stems","wav_base64"]})");
+    check(step("sound", "audio_sound_paths", R"({"listener":[0,1,0],"sources":[[1,2]]})"), "! sources[0]: expected [x, y, z] in metres, y up");
+    // Speech and voice chat: a voice is looked at by the engine before it is saved, the chat is saved only when it changed.
+    const char* voice = R"({"name":"guard","voice":{"preset":"male"}})";
+    check(step("voice", "speech_voice_set", voice, R"({"dir":"/game"})"), R"({"ask":["speech.voice",{"preset":"male"}]})");
+    check(step("voice", "speech_voice_set", voice, R"({"dir":"/game","got":[""]})"),
+          R"({"ask":["speech.save",{"bank":{"speech":{"voices":{"guard":{"preset":"male"}}}},"name":"guard","note":"Голос добавлен: guard"}]})");
+    check(step("voice", "speech_voice_set", R"({"name":"guard","voice":{"baked":"../x"}})", R"({"dir":"/game","got":[""]})"),
+          "! baked: a folder inside the game, e.g. speech/guard");
+    check(step("voice", "speech_lines", R"({"voice":"guard"})", R"({"dir":"/game"})"),
+          R"({"ask":["tools/speech/bake_lines.py",["/game","--dry-run","--voice","guard"]]})");
+    check(step("voice", "voice_set", R"({"voice":{"mode":"loud"}})", R"({"dir":"/game"})"), "! voice.mode: open, ptt or muted");
+    check(step("voice", "voice_set", R"({"voice":true})", R"({"dir":"/game","manifest.voice":true})"),
+          R"({"result":{"changed":false,"resolved":{"enabled":true,"microphoneReason":"Talk to other players with voice chat.","mode":"ptt","channel":"team"},)"
+          R"("version":"true","ok":true,"summary":"game.json: voice unchanged"}})");
+    check(step("voice", "voice_simulate", R"({"channel":"x"})"), "! channel: team, all or proximity");
+    // Buildings and bridges: names of files and numbers are checked before the engine builds.
+    const char* styles = R"({"dir":"/game","names:engine/assets/building-styles":["README.md","modern.json"]})";
+    check(step("building", "building_generate", R"({"name":"a","style":"old"})", styles), "! unknown building style: 'old'");
+    check(step("building", "building_generate", R"({"name":"a","style":"modern","detail":"lod2","windowLighting":"all","seed":-3})", styles),
+          R"({"ask":["building.house",{"name":"a","style":"modern","yaw":0,"detail":3,"lods":false,"seed":0,"targetTriangles":0,"windowLighting":2,"structure":"residence"}]})");
+    check(step("building", "bridge_generate", R"({"name":"a","scheme":"combined"})", styles),
+          R"({"ask":["building.bridge",{"name":"a","scheme":"combined","material":"steel","detail":0,"lods":false,"seed":42,"targetTriangles":0,"yaw":0,"style":"modern"}]})");
+    check(step("building", "building_module_list", R"({"sceneId":"9223372036854775808"})"), "! Invalid building scene ID");
+    // Neural networks: a file inside of the game, and numbers of the host rounded.
+    check(step("neural", "neural_model_info", R"({"model":"../a.onnx"})", R"({"dir":"/game"})"), "! model: use a path relative to the game folder");
+    check(step("neural", "neural_benchmark", R"({"model":"a.onnx","runs":4})", R"({"dir":"/game","got":[{"ms":0.0123456,"multiplyAdds":24,"frames":4,"parts":[{"row":"neural.gemm","calls":8,"ns":30000}]}]})"),
+          R"({"result":{"runs":4,"cpuMs":0.0123,"multiplyAdds":24,"cpuGmacs":0.002,"gpu":"unavailable in a headless host","profile":[{"row":"neural.gemm","callsPerRun":2,"cpuMs":0.0075,"share":1}],"summary":"0.012346 ms per CPU run"}})");
+    // Branding: both blocks of game.json are looked at and saved together.
+    const char* icon = R"({"icons":{"padding":null,"image":"b.png"},"merge":true})";
+    check(step("branding", "branding_set", icon, R"({"dir":"/game","manifest.icons":{"image":"a.png","padding":0.1}})"),
+          R"({"ask":["branding.look",{"icons":{"image":"b.png"},"splash":null}]})");
+    check(step("branding", "branding_set", icon, R"({"dir":"/game","manifest.icons":{"image":"a.png"},"got":[{"master":"b.png","warnings":[]}]})"),
+          R"({"save":["icons","splash"],"value":[{"image":"b.png"},null],"history":"Edit project branding","note":"иконки и заставка","result":{"resolved":)"
+          R"({"iconMaster":"b.png","splashEnabled":false,"splashMode":"none"},"warnings":[],"ok":true,"summary":"game.json: icons / splash updated"}})");
     // Effects: nothing is written before the engine's loader has seen it, and fx.json keeps its comments.
     check(step("fx", "fx_set", R"({"name":"a","text":"{"})"), "! invalid JSON, not saved: JSON error at 1:2: expected key");
     check(step("fx", "fx_set", R"({"name":"a","text":"{}"})", R"({"dir":"/game","got":[{"errors":["e"],"warnings":[],"emitters":0}]})"),

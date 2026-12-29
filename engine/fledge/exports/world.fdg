@@ -1,6 +1,8 @@
 // C functions of the parts that belong to game logic and the world.
 use body_shape
 use body_walk
+use bot_mind
+use bot_ways
 use building_pages
 use card_ways
 use cave_body
@@ -39,6 +41,7 @@ use json
 use key_spans
 use horizon_archive
 use land
+use lanes
 use lift_frames
 use game_data
 use game_rows
@@ -81,9 +84,12 @@ use plant_soil
 use pose
 use real
 use ripples
+use rival_ground
 use road_rows
 use rocks
+use script_float
 use shore
+use tile_maps
 use skin_pick
 use skin_repair
 use skin_weights
@@ -114,6 +120,7 @@ use water
 use water_files
 use water_cells
 use water_sheet
+use world_solids
 use zones
 
 // Trees (engine/fledge/Trees.h). A form, a recipe, a growth and a skeleton are each one list, see trees.fdg.
@@ -1845,3 +1852,164 @@ fn some_place_float(p: [real.Float]) -> real.Flat[real.Float]? = real.Flat { x: 
 @export(nemi_fdg_body_walk_float) fn body_walked_float(n: [real.Float], flags, ahead, aside, keys: int, ask: fn(int, int) -> bool) -> int = body_walk.walk(n, flags, ahead, aside, keys, ask)
 @export(nemi_fdg_body_walk_by) fn body_walked_by(n: [real.Fix], flags, ahead, aside, keys, before: int, ask: fn(int, int) -> bool) -> int = body_walk.walk_by(n, flags, ahead, aside, keys, before, ask)
 @export(nemi_fdg_body_walk_by_float) fn body_walked_by_float(n: [real.Float], flags, ahead, aside, keys, before: int, ask: fn(int, int) -> bool) -> int = body_walk.walk_by(n, flags, ahead, aside, keys, before, ask)
+
+// What bodies run into (world_solids.fdg): a world, to be made and called in a memory of its own.
+extern fn _move(to, from: ptr, bytes: long) = "memcpy"
+extern fn _longs_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+extern fn _floats_at(a: [f64], from: long) -> ptr = "fdg_c_offset"
+
+fn _give_fixes(to: ptr, a: [real.Fix]) {
+	let rows = array(len(a), long(0))
+	for i in 0..len(a) { rows[i] = a[i].raw }
+	_move(to, _longs_at(rows, 0), long(len(a))*8)
+}
+fn _give_floats(to: ptr, a: [real.Float]) {
+	let rows = array(len(a), 0.0)
+	for i in 0..len(a) { rows[i] = a[i].v }
+	_move(to, _floats_at(rows, 0), long(len(a))*8)
+}
+fn _pick_fixes(to: ptr, a: [real.Fix], order: [long], wide: int) {
+	let rows = array(len(order)*wide, long(0))
+	var i = 0
+	for o in order {
+		let from = int(o&4294967295)*wide
+		for k in from..from+wide {
+			rows[i] = a[k].raw
+			i++
+		}
+	}
+	_move(to, _longs_at(rows, 0), long(i)*8)
+}
+fn _take_fixes(from: ptr, n: int) -> [real.Fix] {
+	let rows = array(n, long(0))
+	_move(_longs_at(rows, 0), from, long(n)*8)
+	let out: [real.Fix] = []
+	for x in rows { push(out, real.Fix { raw: x }) }
+	return out
+}
+fn _pick_floats(to: ptr, a: [real.Float], order: [long], wide: int) {
+	let rows = array(len(order)*wide, 0.0)
+	var i = 0
+	for o in order {
+		let from = int(o&4294967295)*wide
+		for k in from..from+wide {
+			rows[i] = a[k].v
+			i++
+		}
+	}
+	_move(to, _floats_at(rows, 0), long(i)*8)
+}
+fn _take_floats(from: ptr, n: int) -> [real.Float] {
+	let rows = array(n, 0.0)
+	_move(_floats_at(rows, 0), from, long(n)*8)
+	let out: [real.Float] = []
+	for x in rows { push(out, real.Float { v: x }) }
+	return out
+}
+
+@export(nemi_fdg_world_solids) fn world_solids_of(size: int) -> fn(world_solids.SolidDo, long, u64, real.Fix, real.Fix, real.Fix, real.Fix, real.Fix, real.Fix, real.Fix, real.Fix, real.Fix, ptr, ptr, int) -> long {
+	let s = world_solids.solids(size, real.Fix { raw: 0 })
+	let lay = world_solids.Lay { give: _give_fixes, pick: _pick_fixes, take: _take_fixes }
+	return (what, id, number, a, b, c, d, e, f, g, h, i, at, more, count) => world_solids.operate(s, lay, what, id, number, world_solids.point(a, b, c), world_solids.point(d, e, f), world_solids.point(g, h, i), at, more, count)
+}
+
+@export(nemi_fdg_world_solids_float) fn world_solids_of_float(size: int) -> fn(world_solids.SolidDo, long, u64, real.Float, real.Float, real.Float, real.Float, real.Float, real.Float, real.Float, real.Float, real.Float, ptr, ptr, int) -> long {
+	let s = world_solids.solids(size, real.Float { v: 0.0 })
+	let lay = world_solids.Lay { give: _give_floats, pick: _pick_floats, take: _take_floats }
+	return (what, id, number, a, b, c, d, e, f, g, h, i, at, more, count) => world_solids.operate(s, lay, what, id, number, world_solids.point(a, b, c), world_solids.point(d, e, f), world_solids.point(g, h, i), at, more, count)
+}
+
+// Where a point that goes from x, y, z along d meets a box: the part of the way and the normal in `out`.
+fn _box_hit[T: real.Real](hit: world_solids.Hit[T]?, out: [T]) -> bool {
+	if let h = hit {
+		out[0] = h.part
+		out[1] = h.normal.x
+		out[2] = h.normal.y
+		out[3] = h.normal.z
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_box_hit) fn box_hit(x, y, z, dx, dy, dz, lx, ly, lz, hx, hy, hz: real.Fix, out: [real.Fix]) -> bool = _box_hit(world_solids.against_box(world_solids.point(x, y, z), world_solids.point(dx, dy, dz), world_solids.Sides { low: world_solids.point(lx, ly, lz), high: world_solids.point(hx, hy, hz) }, 1), out)
+@export(nemi_fdg_box_hit_float) fn box_hit_float(x, y, z, dx, dy, dz, lx, ly, lz, hx, hy, hz: real.Float, out: [real.Float]) -> bool = _box_hit(world_solids.against_box(world_solids.point(x, y, z), world_solids.point(dx, dy, dz), world_solids.Sides { low: world_solids.point(lx, ly, lz), high: world_solids.point(hx, hy, hz) }, 1), out)
+
+// Whether a triangle can stand in a world.
+fn _face_fits[T: real.Real](v: [T]) -> bool = world_solids.bounds(world_solids.Face { a: world_solids.three(v, 0), b: world_solids.three(v, 3), c: world_solids.three(v, 6) })!=none
+@export(nemi_fdg_face_fits) fn face_fits(v: [real.Fix]) -> bool = _face_fits(v)
+@export(nemi_fdg_face_fits_float) fn face_fits_float(v: [real.Float]) -> bool = _face_fits(v)
+
+// Bots that fight: bot_mind.fdg, bot_ways.fdg.
+@export(nemi_fdg_bot_next_point) fn bot_next_point(from: [int], links: [long], budget: long, clear: fn(int, int) -> bool) -> int = bot_ways.next(from, links, budget, clear)
+@export(nemi_fdg_bot_sound_rules) fn bot_sound_rules(w: [long], n: [real.Fix]) -> bool = bot_mind.sound_rules(w, n)
+@export(nemi_fdg_bot_sound_state) fn bot_sound_state(w: [long], n: [real.Fix]) -> bool = bot_mind.sound_state(w, n)
+@export(nemi_fdg_bot_mind_think) fn bot_mind_think(w: [long], n: [real.Fix], who: [long], at: [real.Fix], me: int, points: [real.Fix], cover: [u8], ask: fn(int, long) -> bool) -> bool {
+	return bot_mind.think(w, n, who, at, me, points, cover, ask)
+}
+@export(nemi_fdg_bot_points_sound) fn bot_points_sound(points: [real.Fix], from: [int], links: [long]) -> bool = bot_ways.sound(points, from, links)
+@export(nemi_fdg_bot_floors) fn bot_floors(a: [real.Fix], wide, deep: int, most: long, box, near: [real.Fix], count: [int], ask: fn(int) -> int) -> [real.Fix] {
+	return bot_ways.floors(bot_ways.Agent { x: a[0], z: a[1], low: a[2], high: a[3], cell: a[4], radius: a[5], height: a[6], step: a[7] }, wide, deep, most, box, near, count, ask)
+}
+@export(nemi_fdg_bot_sound_rules_float) fn bot_sound_rules_float(w: [long], n: [real.Float]) -> bool = bot_mind.sound_rules(w, n)
+@export(nemi_fdg_bot_sound_state_float) fn bot_sound_state_float(w: [long], n: [real.Float]) -> bool = bot_mind.sound_state(w, n)
+@export(nemi_fdg_bot_mind_think_float) fn bot_mind_think_float(w: [long], n: [real.Float], who: [long], at: [real.Float], me: int, points: [real.Float], cover: [u8], ask: fn(int, long) -> bool) -> bool {
+	return bot_mind.think(w, n, who, at, me, points, cover, ask)
+}
+@export(nemi_fdg_bot_points_sound_float) fn bot_points_sound_float(points: [real.Float], from: [int], links: [long]) -> bool = bot_ways.sound(points, from, links)
+@export(nemi_fdg_bot_floors_float) fn bot_floors_float(a: [real.Float], wide, deep: int, most: long, box, near: [real.Float], count: [int], ask: fn(int) -> int) -> [real.Float] {
+	return bot_ways.floors(bot_ways.Agent { x: a[0], z: a[1], low: a[2], high: a[3], cell: a[4], radius: a[5], height: a[6], step: a[7] }, wide, deep, most, box, near, count, ask)
+}
+
+// What scripts calculate in 32-bit floats
+@export(nemi_fdg_script_products) fn script_products(a, b, c, d: f32) -> f32 = script_float.products(a, b, c, d)
+@export(nemi_fdg_script_bearing) fn script_bearing(y, x: long) -> long = script_float.bearing(y, x)
+@export(nemi_fdg_script_waves) fn script_waves(angle: long) -> u64 = script_float.waves(angle)
+@export(nemi_fdg_script_passes) fn script_passes(wide, high, from, to: long, x, y, u, v: f32, free: fn(long) -> bool) -> bool = script_float.passes(wide, high, from, to, x, y, u, v, free)
+
+// Maps of tiles: tile_maps.fdg for engine/game/Tiles.cpp. The first number of a set that is read is how many follow.
+@export(nemi_fdg_tiles_read) fn tiles_read(texts: [u8], spots: [game_data.TextSpot], set: [int]) -> [str]! {
+	let t = tile_maps.read(game_rows.Doc { text: texts, plain: texts, rows: spots }, real.Fix { raw: 65536 })?
+	set[0] = len(t.set)
+	for i in 0..len(t.set) { set[i+1] = t.set[i] }
+	return t.texts
+}
+@export(nemi_fdg_tiles_read_float) fn tiles_read_float(texts: [u8], spots: [game_data.TextSpot], set: [int]) -> [str]! {
+	let t = tile_maps.read(game_rows.Doc { text: texts, plain: texts, rows: spots }, real.Float { v: 1.0 })?
+	set[0] = len(t.set)
+	for i in 0..len(t.set) { set[i+1] = t.set[i] }
+	return t.texts
+}
+@export(nemi_fdg_tiles_layer) fn tiles_layer(set: [int], texts: [u8], spots: [game_data.TextSpot], wide, high: int, sorts: [u8], fixed: [int]) -> bool! {
+	return tile_maps.layer(set, game_rows.Doc { text: texts, plain: texts, rows: spots }, wide, high, sorts, fixed)
+}
+@export(nemi_fdg_tiles_show) fn tiles_show(set: [int], sorts: [u8], fixed: [int], wide, high, seed, left, top, across, down: int, out: [int]) {
+	tile_maps.show(tile_maps.Map { set, sorts, fixed, wide, high, seed }, left, top, across, down, out)
+}
+@export(nemi_fdg_tiles_letters) fn tiles_letters(set: [int], sorts: [u8]) -> [u8] = tile_maps.letters(set, sorts)
+@export(nemi_fdg_tiles_bake) fn tiles_bake(set: [int], texts: [u8], spots: [game_data.TextSpot], sorts: [u8], wide, high: int) -> [u8] {
+	return tile_maps.bake(set, game_rows.Doc { text: texts, plain: texts, rows: spots }, sorts, wide, high)
+}
+@export(nemi_fdg_tiles_blob) fn tiles_blob(around: int) -> int = tile_maps.blob(around)
+@export(nemi_fdg_tiles_hash) fn tiles_hash(seed, x, y: int) -> long = tile_maps.hash(seed, x, y)
+
+// The ground as a computer player sees it: rival_ground.fdg for engine/game/ComputerPlayerTerrain.cpp.
+@export(nemi_fdg_rival_survey) fn rival_survey(wide, high: int, flags: [u8], slope, blocked: [u16], steepest: int, things: [int], kept, pass: [u8], levels: [i8], hills: [real.Fix], step: real.Fix, height: [int]) -> bool {
+	return rival_ground.survey(rival_ground.Field { wide, high, near: things }, flags, slope, blocked, steepest, things, kept, pass, levels, hills, step, height)
+}
+@export(nemi_fdg_rival_survey_float) fn rival_survey_float(wide, high: int, flags: [u8], slope, blocked: [u16], steepest: int, things: [int], kept, pass: [u8], levels: [i8], hills: [real.Float], step: real.Float, height: [int]) -> bool {
+	return rival_ground.survey(rival_ground.Field { wide, high, near: things }, flags, slope, blocked, steepest, things, kept, pass, levels, hills, step, height)
+}
+@export(nemi_fdg_rival_width) fn rival_width(wide, high: int, near: [int], pass, clear: [u8]) { rival_ground.width(rival_ground.Field { wide, high, near }, pass, clear) }
+@export(nemi_fdg_rival_overlook) fn rival_overlook(wide, high: int, near, height, over, crest: [int]) { rival_ground.overlook(rival_ground.Field { wide, high, near }, height, over, crest) }
+@export(nemi_fdg_rival_way) fn rival_way(wide, high: int, near: [int], pass: [u8], levels: [i8], flags: [u8], height, over: [int], avoid: [u16], climb, seen: long, from, to, most: int) -> [int] {
+	let walk = rival_ground.Walk { field: rival_ground.Field { wide, high, near }, pass, levels, flags }
+	return rival_ground.way(walk, rival_ground.Prices { height, over, avoid, climb, seen }, from, to, most)
+}
+@export(nemi_fdg_rival_distances) fn rival_distances(wide, high: int, near: [int], pass: [u8], levels: [i8], flags: [u8], from: [int], most: int, out: [int]) {
+	rival_ground.distances(rival_ground.Walk { field: rival_ground.Field { wide, high, near }, pass, levels, flags }, from, most, out)
+}
+
+// Lanes between buildings: lanes.fdg for engine/game/Lanes.cpp.
+@export(nemi_fdg_lanes_door) fn lanes_door(n: [real.Fix], left, top, wide, high: int, planet: bool, ask: fn(int, int, int) -> bool) { lanes.door(n, left, top, wide, high, planet, ask) }
+@export(nemi_fdg_lanes_make) fn lanes_make(n, way, end: [real.Fix], left, right: int, planet: bool, ask: fn(int, int, int) -> bool) -> [real.Fix] = lanes.lanes(n, way, end, left, right, planet, ask)
+@export(nemi_fdg_lanes_door_float) fn lanes_door_float(n: [real.Float], left, top, wide, high: int, planet: bool, ask: fn(int, int, int) -> bool) { lanes.door(n, left, top, wide, high, planet, ask) }
+@export(nemi_fdg_lanes_make_float) fn lanes_make_float(n, way, end: [real.Float], left, right: int, planet: bool, ask: fn(int, int, int) -> bool) -> [real.Float] = lanes.lanes(n, way, end, left, right, planet, ask)

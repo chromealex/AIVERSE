@@ -46,6 +46,7 @@ struct Tileset {
     int tileW = 32, tileH = 32, columns = 8;
     bool nearest = true;
     std::vector<TileTerrain> terrains;
+    std::vector<int32_t> table;          // the same as engine/fledge/tile_maps.fdg reads it; loadTileset makes it
     int find(const std::string& id) const;
     int findChar(char c) const;
 };
@@ -69,6 +70,8 @@ Json tileLayerToJson(const TileLayer& layer, const Tileset& ts);
 // The tiles one cell shows: `under` (may be -1) then `top`.
 struct CellTiles { int under = -1, top = -1; };
 CellTiles resolveCell(const Tileset& ts, const TileLayer& layer, int x, int y);
+// The same for a part of the map, row by row; empty tiles when it is not all inside.
+std::vector<CellTiles> resolveCells(const Tileset& ts, const TileLayer& layer, int x, int y, int w, int h);
 
 // Canonical 47-tile blob order: index of an 8-neighbour mask (N=1 NE=2 E=4 SE=8 S=16 SW=32 W=64 NW=128).
 int blob47Index(int mask8);

@@ -872,6 +872,10 @@ public:
 
 // ---- verbatim legacy copy of buildSurfaceRayVirtualBvh (engine/render/MacroSurfaceRayVirtualBvh.h)
 namespace nemi::render::macro::legacy43 {
+inline bool validSurfaceRayVirtualBounds(const SurfaceRayVirtualBounds& b)noexcept{
+    for(uint32_t k=0;k<3;++k)if(!std::isfinite(b.lo[k])||!std::isfinite(b.hi[k])||b.lo[k]>b.hi[k])return false;
+    return true;
+}
 inline bool buildSurfaceRayVirtualBvh(std::span<const SurfaceRayVirtualBounds> faces,SurfaceRayVirtualBvh& out)noexcept{
     out={};if(faces.empty()||faces.size()>maxSurfaceRayVirtualFaces)return false;
     std::array<uint32_t,maxSurfaceRayVirtualFaces> ids{};

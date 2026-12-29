@@ -14,6 +14,17 @@
 #else
 #define TN_LANEWISE(v, s) s
 #endif
+#if defined(__clang__) && __clang_major__ >= 15
+#define TN_MASKS 1
+typedef unsigned char tn_m2 __attribute__((ext_vector_type(2)));
+typedef unsigned char tn_m4 __attribute__((ext_vector_type(4)));
+typedef unsigned char tn_m8 __attribute__((ext_vector_type(8)));
+typedef unsigned char tn_m16 __attribute__((ext_vector_type(16)));
+#define TN_MASK(S, n, c) __extension__({ tn_m##n m_ = __builtin_convertvector((c), tn_m##n) & (tn_m##n)1; S r_; __builtin_memcpy(&r_, &m_, n); r_; })
+#define TN_BYTES(n, m) __extension__({ tn_m##n m_; __builtin_memcpy(&m_, &(m), n); m_; })
+#else
+#define TN_MASKS 0
+#endif
 #ifdef __clang__
 #define TN_UNROLL _Pragma("clang loop unroll(full)")
 #else
@@ -389,8 +400,12 @@ static void *tn_memmem(const void *h, size_t hn, const void *n, size_t nn) {
 // Rare code (errors, slow paths, cleanup): a unit calls the one of the runtime unit instead of compiling a copy of
 // its own, which made most of the code of each unit and of the time to compile it (bench/big). Only declared in a
 // unit (gnu_inline: the body is not compiled there), whole in the runtime unit and in one file.
-#if defined(TN_UNIT)
+// GCC takes no `noinline` beside gnu_inline and put the whole text of a panic into each function with a check, so
+// there each unit has one copy of those it calls.
+#if defined(TN_UNIT) && defined(__clang__)
 #define TN_FAR extern inline __attribute__((gnu_inline, noinline))
+#elif defined(TN_UNIT)
+#define TN_FAR static __attribute__((unused, noinline))
 #elif defined(TN_ONE)
 #define TN_FAR static __attribute__((unused, noinline))
 #else
@@ -9366,6 +9381,8 @@ TN_VAR const char *tn_lib_prefix;      // of the functions of the library, as "g
 typedef struct { char *cur, *end; tn_chunk *chunk; tn_bigrec *bigs; char *base; uint64_t gen; const char *by; struct tn_lent *loans; struct tn_dels *dels; } tn_lib_arena;
 TN_TLS(tn_lib_arena, tn_lib_other, ) // the arena of the call before
 #define tn_lib_other TN_TL(tn_lib_other)
+TN_TLS(struct tn_lib_memory *, tn_lib_mem, ) // the memory of its own that calls use now, or null: the arenas of the thread
+#define tn_lib_mem TN_TL(tn_lib_mem)
 // One value at a time: two in one register would be read before the store of the newer one is done, which waits.
 #define TN_LIB_SWAP(T, x, y) do { __typeof__(T) a_ = (x); __typeof__(T) b_ = (y); __asm__("" : "+r"(a_), "+r"(b_)); (x) = b_; (y) = a_; } while (0)
 static void tn_lib_swap(void) {
@@ -9405,6 +9422,7 @@ static int tn_elsewhere(const void *x) {
 // (tn_lib_chk): one into a grave is a result that has expired, FDG1031.
 typedef struct { char *p; size_t n, used; uint64_t gen; const char *by; int kind; } tn_lib_grave; // kind: 0 chunk, 1 end of a chunk, 2 block
 #define TN_LIB_GRAVES 64
+#define TN_LIB_FREED UINT64_MAX // `gen` of what was in a memory of its own (tn_lib_memory)
 #define TN_LIB_GRAVE_BYTES ((size_t)256 << 20)
 #define TN_LIB_PROTECT ((size_t)64 << 10)
 TN_TLS(tn_lib_grave *, tn_lib_graves, )
@@ -9499,6 +9517,10 @@ TN const void *tn_lib_chk(const void *p, const char *what) {
         tn_lib_grave *g = &tn_lib_graves[(tn_lib_grave0 + i) % TN_LIB_GRAVES];
         if ((const char *)p >= g->p && (const char *)p < g->p + g->n) {
             const char *by = g->by ? g->by : "an exported function", *pre = tn_lib_prefix ? tn_lib_prefix : "";
+            if (g->gen == TN_LIB_FREED) {
+                snprintf(tn_err, sizeof tn_err, "{\"code\":\"FDG1031\",\"message\":\"%s lies in a memory that %smemory_free() has freed\",\"line\":0}", what, pre);
+                tn_raise();
+            }
             snprintf(tn_err, sizeof tn_err,
                      "{\"code\":\"FDG1031\",\"message\":\"%s is a result of %s from %llu calls ago on this thread; it was freed when the call after the "
                      "next one began. Copy it, or call %skeep() after %s and %sthread_end() when done\",\"line\":0}",
@@ -9588,6 +9610,7 @@ TN_COLD TN_FAR void tn_lib_first(void) {
     tn_lib_base = tn_mark();
 }
 TN_FAR void tn_lib_turn(void) {
+    if (tn_lib_mem) return; // nothing of a memory of its own goes before all of it does
     tn_lib_swap();
     if (tn_lib_check) {
         tn_lib_retire();
@@ -9633,7 +9656,7 @@ TN_INLINE void tn_lib_leave(tn_lib_frame *f) {
     if (f->depth) tn_lib_nested(f);
     tn_guard = f->before; tn_lib_depth = f->depth; tn_lib_nforeign = f->nforeign;
 }
-// A call from the host that gives a number, a bool or nothing: no one can hold its memory after it. So it works above
+// A call from the host that gives a number, a bool, a struct of those or nothing: no one can hold its memory after it. So it works above
 // the result of the call before, in the same arena, and gives its memory back when it returns; the arenas do not take
 // turns, and what earlier calls gave stays valid. All that is rare goes to tn_lib_enter. A task that is left running can
 // read the memory of the call that started it: then nothing is given back here, and the next calls take turns again.
@@ -9684,13 +9707,117 @@ TN void tn_lib_on_error(void (*h)(void *, const char *), void *ctx) {
     __atomic_store_n(&tn_lib_handler, h, __ATOMIC_RELEASE);
 }
 TN void tn_lib_keep(void) {
+    if (tn_lib_mem) return;
     if (!tn_lib_ready) { tn_lib_frame f; tn_lib_enter(&f, 0); tn_lib_leave(&f); }
     tn_lib_base = tn_mark();
     tn_lib_other.base = tn_lib_other.cur;
 }
+// A memory of its own for data that C holds, such as an object that a function value captured: between two calls of
+// tn_lib_memory_use the thread allocates there and not in its two arenas. Nothing in it goes when calls end (tn_lib_turn),
+// all of it goes at once (tn_lib_memory_free), and any thread may use it, one at a time. What belongs to an arena changes
+// with it, as for a coroutine (tn_co_swap), so a callback in the middle of a call may use another memory.
+typedef struct { tn_arena a; tn_side *sides, *ks; int64_t ksd; tn_text_table texts; uintptr_t text_lo, text_span; char *base; uint64_t gen; const char *by; int more; } tn_lib_state_of;
+typedef struct tn_lib_memory {
+    tn_lib_state_of s;
+    int busy;  // a thread uses it now
+    int from;  // the depth of calls when it was entered
+    int held;  // the depth of the call in it that a callback left, else 0
+    int freed; // debug libraries keep the head
+} tn_lib_memory;
+TN_TLS(tn_lib_state_of, tn_lib_own, ) // that of the thread while tn_lib_mem is set
+#define tn_lib_own TN_TL(tn_lib_own)
+// Between calls most of it is empty, and then it is neither saved nor loaded: `more` says that a saved state has the rest too.
+// The state that is in use has zeros there, so that a short save leaves it right. An empty table of texts stays with the thread.
+static int tn_lib_state_get(tn_lib_state_of *s) {
+    tn_arena_get(&s->a);
+    s->base = tn_lib_base;
+    if (__builtin_expect(!(tn_lib_depth | tn_lib_check) && !tn_texts.n && !tn_ar.text_lo, 1)) return 0;
+    s->sides = tn_sides; s->ks = tn_ks; s->ksd = tn_ksd; s->texts = tn_texts; s->text_lo = tn_ar.text_lo; s->text_span = tn_ar.text_span;
+    s->gen = tn_lib_by_gen; s->by = tn_lib_by;
+    return s->more = 1;
+}
+static void tn_lib_state_set(tn_lib_state_of *s, int all) {
+    tn_arena_set(&s->a);
+    tn_lib_base = s->base;
+    if (__builtin_expect(!(all | s->more), 1)) return;
+    tn_text_table texts = tn_texts;
+    tn_sides = s->sides; tn_ks = s->ks; tn_ksd = s->ksd; tn_texts = s->texts; tn_ar.text_lo = s->text_lo; tn_ar.text_span = s->text_span;
+    tn_lib_by_gen = s->gen; tn_lib_by = s->by;
+    if (!all) free(texts.at); // an empty one, that nobody saved
+    s->sides = s->ks = 0; s->ksd = 0; s->texts = (tn_text_table){ 0, 0, 0 }; s->text_lo = s->text_span = 0; s->more = 0;
+}
+// a mistake of the host outside of a call: as a runtime error of one
+static int tn_lib_misuse(const char *what) {
+    snprintf(tn_lib_msg, sizeof tn_lib_msg, "{\"code\":\"FDG1031\",\"message\":\"%s\",\"line\":0}", what);
+    tn_lib_status = 101;
+    void (*h)(void *, const char *) = __atomic_load_n(&tn_lib_handler, __ATOMIC_ACQUIRE);
+    if (h) h(tn_lib_handler_ctx, tn_lib_msg);
+    else fprintf(stderr, "%s\n", tn_lib_msg);
+    return 0;
+}
+// bytes: about how much it will hold, for its first block; more is made as needed
+TN tn_lib_memory *tn_lib_memory_new(int64_t bytes) {
+    tn_lib_memory *m = calloc(1, sizeof *m);
+    if (!m) return 0;
+    if (tn_lib_check) {
+        tn_chunk *c = tn_lib_chunk();
+        c->before = 0;
+        m->s.a.chunk = c; m->s.a.cur = (char *)(c + 1); m->s.a.end = c->end;
+        m->s.gen = TN_LIB_FREED;
+    } else tn_arena_sized(&m->s.a, bytes < 1024 ? 1024 : bytes > 1 << 20 ? 1 << 20 : ((size_t)bytes + sizeof(tn_chunk) + 15) & ~(size_t)15);
+    return m;
+}
+// Calls on this thread allocate in m from now on, or null: as before the first memory. Gives what they used until now.
+TN tn_lib_memory *tn_lib_memory_use(tn_lib_memory *m) {
+    if (__builtin_expect(!tn_lib_ready, 0)) tn_lib_first();
+    tn_lib_memory *old = tn_lib_mem;
+    if (m == old) return old;
+    // a check for mistakes, not a lock: two threads that come in the same moment may both pass
+    if (m && (m->freed || __atomic_load_n(&m->busy, __ATOMIC_ACQUIRE))) {
+        tn_lib_misuse(m->freed ? "a memory is used after memory_free()" : "a memory is used by two threads at once");
+        return old;
+    }
+    int all;
+    if (old) {
+        all = tn_lib_state_get(&old->s);
+        if (tn_lib_depth > old->from && !old->held) old->held = tn_lib_depth;
+        __atomic_store_n(&old->busy, 0, __ATOMIC_RELEASE);
+    } else all = tn_lib_state_get(&tn_lib_own);
+    if (m) __atomic_store_n(&m->busy, 1, __ATOMIC_RELAXED);
+    tn_lib_mem = m;
+    tn_lib_state_set(m ? &m->s : &tn_lib_own, all);
+    if (m) {
+        if (!m->held) m->from = tn_lib_depth;
+        else if (tn_lib_depth <= m->held) m->held = 0;
+    }
+    return old;
+}
+// All of it goes. 1, or 0 when it is in use: by this thread, by another one or by a call that a callback interrupted.
+TN int32_t tn_lib_memory_free(tn_lib_memory *m) {
+    if (!m) return 1;
+    if (m->freed) return tn_lib_misuse("a memory is freed twice");
+    if (m == tn_lib_mem || m->held || __atomic_load_n(&m->busy, __ATOMIC_ACQUIRE)) return tn_lib_misuse("a memory that is in use cannot be freed");
+    tn_lib_memory *old = tn_lib_memory_use(m);
+    if (tn_lib_mem != m) return 0;
+    if (tn_lib_check) {
+        tn_lib_base = 0;
+        tn_lib_retire();
+        tn_lib_by_gen = TN_LIB_FREED;
+    } else {
+        tn_arena_get(&m->s.a);
+        tn_arena_free(&m->s.a);
+        tn_arena_set(&m->s.a);
+    }
+    if (tn_ar.dels) { tn_dels_free(tn_ar.dels); tn_ar.dels = 0; }
+    free(tn_texts.at);
+    tn_texts = (tn_text_table){ 0, 0, 0 };
+    tn_lib_memory_use(old);
+    if (tn_lib_check) m->freed = 1; else free(m);
+    return 1;
+}
 // Frees all memory of this thread; the next call starts again.
 TN void tn_lib_thread_end(void) {
-    if (!tn_lib_ready || tn_lib_depth) return;
+    if (!tn_lib_ready || tn_lib_depth || tn_lib_mem) return;
     while (tn_lib_ngraves) tn_lib_unbury();
     free(tn_lib_graves);
     tn_lib_graves = 0;
@@ -9816,6 +9943,14 @@ TN void tn_f2u128_w(tn_u128 *r, double x) { *r = tn_f2u128(x); }
 
 // ---- JavaScript interop for `--target wasm32-browser` (spec/interop.md): what the generated glue calls ----
 #ifdef TN_JS
+// an imported function: of the module "js" that the glue gives, in a library of the program that emcc links
+#ifdef TN_JS_LIB
+#define TN_JS_FROM(name)
+#define TN_JS_AS(name) __asm__(name)
+#else
+#define TN_JS_FROM(name) __attribute__((import_module("js"), import_name(name)))
+#define TN_JS_AS(name)
+#endif
 static char *tn_js_buf;
 static int32_t tn_js_cap;
 // room for n bytes that the glue writes a text or the items of an array into
@@ -9835,9 +9970,18 @@ __attribute__((export_name("fledge_js_arr"))) tn_arr *fledge_js_arr(int32_t n, i
     return a;
 }
 __attribute__((export_name("fledge_js_flush"))) void fledge_js_flush(void) { tn_flush(); }
+#ifdef TN_JS_LIB
+// around a call of a Fledge function value from JavaScript, outside of any exported function: there a runtime error
+// ends the program, as in one of its threads. What the function makes lives as long as what an exported one gives.
+static tn_lib_frame tn_js_frames[16];
+static int tn_js_depth;
+__attribute__((used)) void fledge_js_enter(void) { if (tn_js_depth++ < 16) tn_lib_enter(&tn_js_frames[tn_js_depth - 1], 0); }
+__attribute__((used)) void fledge_js_leave(void) { if (--tn_js_depth < 16) tn_lib_leave(&tn_js_frames[tn_js_depth]); }
+#else
 // main of a reactor module: the instance stays, so JavaScript can call back into it afterwards
 int __main_void(void);
 __attribute__((export_name("fledge_js_start"))) int fledge_js_start(void) { return __main_void(); }
+#endif
 #endif
 
 #ifdef TN_LIB
@@ -10627,6 +10771,8 @@ struct tn_tlb {
     const char *f_tn_lib_by;
     const char *f_tn_lib_fn;
     tn_lib_arena f_tn_lib_other;
+    struct tn_lib_memory *f_tn_lib_mem;
+    tn_lib_state_of f_tn_lib_own;
     tn_lib_grave *f_tn_lib_graves;
     int f_tn_lib_ngraves;
     int f_tn_lib_grave0;
@@ -10732,6 +10878,8 @@ TN_TLA(uint64_t, tn_lib_by_gen, )
 TN_TLA(const char *, tn_lib_by, )
 TN_TLA(const char *, tn_lib_fn, )
 TN_TLA(tn_lib_arena, tn_lib_other, )
+TN_TLA(struct tn_lib_memory *, tn_lib_mem, )
+TN_TLA(tn_lib_state_of, tn_lib_own, )
 TN_TLA(tn_lib_grave *, tn_lib_graves, )
 TN_TLA(int, tn_lib_ngraves, )
 TN_TLA(int, tn_lib_grave0, )
@@ -11263,7 +11411,12 @@ static inline void fdg_objc_ret_u4(uint64_t *out, void *o, void *s, uint64_t a, 
 static inline void fdg_objc_ret_u6(uint64_t *out, void *o, void *s, uint64_t a, uint64_t b) { (void)out, (void)o, (void)s, (void)a, (void)b; }
 #endif
 
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(__AVX512DQ__)
+#include <emmintrin.h>
+static inline int64_t tn_f2i(double x) { int64_t r = _mm_cvttsd_si64(_mm_set_sd(x)); return __builtin_expect(r != INT64_MIN, 1) ? r : x != x ? 0 : x > 0 ? INT64_MAX : INT64_MIN; }
+#else
 static inline int64_t tn_f2i(double x) { double c = x > -9223372036854775808.0 ? x : -9223372036854775808.0; return x != x ? 0 : c >= 9223372036854775808.0 ? INT64_MAX : (int64_t)c; }
+#endif
 static inline int32_t tn_f2i32(double x) { double c = x > -2147483648.0 ? x : -2147483648.0; c = c < 2147483647.0 ? c : 2147483647.0; return x == x ? (int32_t)c : 0; }
 static inline uint64_t tn_f2u(double x) { if (!(x > 0)) return 0; if (x >= 18446744073709551616.0) return UINT64_MAX; return (uint64_t)x; }
 #if defined(__clang__) && __clang_major__ >= 14
@@ -13750,9 +13903,9 @@ int32_t t511 = v4->len;
 f_http_ended(t506, t507, v4, ((int64_t)t511));
 tn_release(mark);
 }
-static void * f__block_redirect(void * v0) { return x_fdg_objc_block_p_p(v0); }
-static void * f__block_response(void * v0) { return x_fdg_objc_block_p_p(v0); }
-static void * f__block_four(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f__block_redirect(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f__block_response(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f__block_four(void * v0) { return x_fdg_objc_block_p_p(v0); }
 static void * f_start_http(void * v0) {
 void * v1;
 void * v2;
@@ -13869,14 +14022,14 @@ void * t562 = f_nsstr(v4);
 f_set_method(v11, t562);
 int32_t t563 = v5->len;
 int32_t t564 = (t563 / 2);
-int64_t l565 = v5->len; void *d565 = v5->p;
+int64_t l565 = v5->len; void *d565 = (void *)v5->p;
 void *op566 = tn_objc_loop(); int64_t oc566 = 0;
 char *m566 = tn_mark();
 int64_t t567 = INT64_C(0) * 2;
 int64_t t568 = 1;
 int64_t t569 = t567 + t568;
 int64_t t570 = INT64_C(0) * 2;
-if (__builtin_expect(tn_fits(t569, (int64_t)(0) * 2, ((int64_t)(t564) - 1) * 2 + 1, l565) && tn_fits(t570, (int64_t)(0) * 2, ((int64_t)(t564) - 1) * 2 + 1, l565), 1)) {
+if (tn_fits(t569, (int64_t)(0) * 2, ((int64_t)(t564) - 1) * 2 + 1, l565) && tn_fits(t570, (int64_t)(0) * 2, ((int64_t)(t564) - 1) * 2 + 1, l565)) {
 for (v12 = 0; v12 < t564; v12++) { tn_release(m566); tn_objc_round(op566, &oc566);
 tn_str * t572 = ((tn_str * *)d565)[(((int64_t)2 * (int64_t)v12) + (int64_t)1)];
 void * t573 = f_nsstr(t572);
@@ -14234,7 +14387,7 @@ S_4_Host * t699 = v0->f0;
 void * t700 = t699->f4;
 f_simple(t700, 11);
 }
-static void * f__with_size(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f__with_size(void * v0) { return x_fdg_objc_block_p_p(v0); }
 static inline uint8_t f__yes_mac(void * v0) {
 return 1;
 }
@@ -15301,8 +15454,8 @@ f_unhide();
 uint8_t t1131 = 1;
 tn_release(mark); return t1131;
 }
-static void * f__gives_long(void * v0) { return x_fdg_objc_block_p_p(v0); }
-static void * f__with_bool(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f__gives_long(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f__with_bool(void * v0) { return x_fdg_objc_block_p_p(v0); }
 static void * f__app(void) {
 static const struct { int32_t len; char d[14]; } s1132 = { 13, { 85,73,65,112,112,108,105,99,97,116,105,111,110,0 } };
 void * t1133 = f_cls(((tn_str *)&s1132));
@@ -15905,7 +16058,7 @@ tn_release(m1382); tn_objc_round(op1382, &oc1382);
 
 tn_release(mark);
 }
-static void f__nothing(void * v0) {
+static inline void f__nothing(void * v0) {
 }
 static void f__activity(void * v0) {
 void * v1;
@@ -15977,8 +16130,8 @@ void * t1432 = f__gives_long(v2);
 void * t1433 = f_take(t1432);
 uint8_t t1434 = f_method(v0, v1, ((tn_str *)&s1431), t1433);
 }
-static void * f__four(void * v0) { return x_fdg_objc_block_p_p(v0); }
-static void * f__three_yes(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f__four(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f__three_yes(void * v0) { return x_fdg_objc_block_p_p(v0); }
 static inline uint8_t f__launched(void * v0, void * v1, void * v2) {
 return 1;
 }
@@ -16418,7 +16571,7 @@ void * t1606 = f_nsstr(((tn_str *)&s1605));
 int32_t t1607 = f_start_phone(v0, v1, t1606);
 return t1607;
 }
-static void f__keep(S_5_Phone * v0, void * v1) {
+static inline void f__keep(S_5_Phone * v0, void * v1) {
 v0->f7 = v1;
 }
 static tn_str * f_json_plugins(void * v0) {
@@ -17099,8 +17252,8 @@ if (__builtin_expect((int32_t)t1890 != t1890, 0)) tn_panic(17, 134217787, t1890,
 int32_t t1891 = ((int32_t)t1890);
 tn_release(mark); return t1891;
 }
-static void * f__answer_small(void * v0) { return x_fdg_objc_block_p_p(v0); }
-static void f__answered(uint8_t v0) {
+static inline void * f__answer_small(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void f__answered(uint8_t v0) {
 }
 static void f_ask_small(uint8_t v0) {
 uint8_t v1;
@@ -17279,8 +17432,8 @@ char *mark = tn_mark();
 tn_objc_pool();
 void * t1953 = f_pads();
 v2 = t1953;
-int64_t l1954 = v0->len; void *d1954 = v0->p;
-int64_t l1955 = v1->len; void *d1955 = v1->p;
+int64_t l1954 = v0->len; void *d1954 = (void *)v0->p;
+int64_t l1955 = v1->len; void *d1955 = (void *)v1->p;
 void *op1956 = tn_objc_loop(); int64_t oc1956 = 0;
 char *m1956 = tn_mark();
 {
@@ -17324,10 +17477,10 @@ v6 = t1975;
 v7 = 0;
 int32_t t1976 = v6->len;
 int32_t t1977 = t1976;
-int64_t l1978 = v6->len; void *d1978 = v6->p;
+int64_t l1978 = v6->len; void *d1978 = (void *)v6->p;
 void *op1979 = tn_objc_loop(); int64_t oc1979 = 0;
 char *m1979 = tn_mark();
-if (__builtin_expect(tn_fits(INT64_C(0), 0, t1977, l1978), 1)) {
+if (tn_fits(INT64_C(0), 0, t1977, l1978)) {
 for (v8 = 0; v8 < t1977; v8++) { tn_release(m1979); tn_objc_round(op1979, &oc1979);
 tn_str * t1981 = ((tn_str * *)d1978)[(int64_t)v8];
 void * t1982 = f_send_objc(v4, t1981);
@@ -17360,10 +17513,10 @@ tn_arr * t1993 = tn_arr_new(4, 8, 134217848);
 ((tn_str * *)t1993->p)[2] = ((tn_str *)&s1991);
 ((tn_str * *)t1993->p)[3] = ((tn_str *)&s1992);
 v9 = t1993;
-int64_t l1994 = v9->len; void *d1994 = v9->p;
+int64_t l1994 = v9->len; void *d1994 = (void *)v9->p;
 void *op1995 = tn_objc_loop(); int64_t oc1995 = 0;
 char *m1995 = tn_mark();
-if (__builtin_expect(tn_fits(INT64_C(0), 0, 4, l1994), 1)) {
+if (tn_fits(INT64_C(0), 0, 4, l1994)) {
 for (v10 = 0; v10 < 4; v10++) { tn_release(m1995); tn_objc_round(op1995, &oc1995);
 tn_str * t1997 = ((tn_str * *)d1994)[(int64_t)v10];
 void * t1998 = f_send_objc(v5, t1997);
@@ -17417,7 +17570,7 @@ tn_release(m1956); tn_objc_round(op1956, &oc1956);
 
 tn_release(mark);
 }
-static void * f__constant(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_nemi_apple_constant(s0); }
+static inline void * f__constant(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_nemi_apple_constant(s0); }
 static void * f_constant(tn_str * v0) {
 void * t2019 = f__constant(v0);
 void * t2020 = f_borrow(t2019);
@@ -17425,51 +17578,51 @@ return t2020;
 }
 static inline int32_t f_ask_api(tn_str * v0, int32_t v1) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_nemi_apple_ask(s0, v1); }
 static inline uint8_t f_is_desktop(void) { return x_nemi_apple_is_desktop() != 0; }
-static void f_keep_place(void * v0) { x_nemi_apple_keep_place(v0); }
-static void f_above(void * v0, void * v1, void * v2) { x_nemi_apple_super(v0, v1, v2); }
+static inline void f_keep_place(void * v0) { x_nemi_apple_keep_place(v0); }
+static inline void f_above(void * v0, void * v1, void * v2) { x_nemi_apple_super(v0, v1, v2); }
 static inline uint8_t f_above_yes(void * v0, void * v1, void * v2) { return x_nemi_apple_super_yes(v0, v1, v2) != 0; }
-static void f_above_pair(void * v0, void * v1, void * v2, double v3, double v4) { x_nemi_apple_super_pair(v0, v1, v2, v3, v4); }
-static void f_above_bool(void * v0, void * v1, void * v2, uint8_t v3) { x_nemi_apple_super_bool(v0, v1, v2, v3); }
-static void f_attach(void * v0, void * v1, void * v2) { x_nemi_apple_attach(v0, v1, v2); }
-static void * f__attached(void * v0, void * v1) { return x_nemi_apple_attached(v0, v1); }
+static inline void f_above_pair(void * v0, void * v1, void * v2, double v3, double v4) { x_nemi_apple_super_pair(v0, v1, v2, v3, v4); }
+static inline void f_above_bool(void * v0, void * v1, void * v2, uint8_t v3) { x_nemi_apple_super_bool(v0, v1, v2, v3); }
+static inline void f_attach(void * v0, void * v1, void * v2) { x_nemi_apple_attach(v0, v1, v2); }
+static inline void * f__attached(void * v0, void * v1) { return x_nemi_apple_attached(v0, v1); }
 static void * f_attached(void * v0, void * v1) {
 void * t2021 = f__attached(v0, v1);
 void * t2022 = f_take(t2021);
 return t2022;
 }
-static void f_copy(void * v0, tn_arr * v1, int64_t v2) { x_nemi_apple_copy(v0, v1->p, v2); }
+static inline void f_copy(void * v0, tn_arr * v1, int64_t v2) { x_nemi_apple_copy(v0, v1->p, v2); }
 static inline uint8_t f_null_api(void * v0) { return x_nemi_apple_null(v0) != 0; }
-static void * f_no_planes(void) { return x_nemi_apple_nothing(); }
-static void * f__folders(int64_t v0, int64_t v1, uint8_t v2) { return x_NSSearchPathForDirectoriesInDomains(v0, v1, v2); }
+static inline void * f_no_planes(void) { return x_nemi_apple_nothing(); }
+static inline void * f__folders(int64_t v0, int64_t v1, uint8_t v2) { return x_NSSearchPathForDirectoriesInDomains(v0, v1, v2); }
 static void * f_folders(int64_t v0) {
 void * t2023 = f__folders(v0, INT64_C(1), 1);
 void * t2024 = f_take(t2023);
 return t2024;
 }
-static void f_frame_rate(void * v0, float v1, float v2, float v3) { x_nemi_apple_rate(v0, v1, v2, v3); }
+static inline void f_frame_rate(void * v0, float v1, float v2, float v3) { x_nemi_apple_rate(v0, v1, v2, v3); }
 static inline int32_t f_start_phone(int32_t v0, void * v1, void * v2) { return x_nemi_apple_main(v0, v1, v2); }
-static void * f__class_of(void * v0) { return x_object_getClass(v0); }
+static inline void * f__class_of(void * v0) { return x_object_getClass(v0); }
 static void * f_class_of(void * v0) {
 void * t2025 = f__class_of(v0);
 void * t2026 = f_borrow(t2025);
 return t2026;
 }
-static void f_answer(void * v0, int64_t v1) { x_nemi_apple_answer(v0, v1); }
-static void f_set_http(void * v0) { x_nemi_apple_set_http(v0); }
+static inline void f_answer(void * v0, int64_t v1) { x_nemi_apple_answer(v0, v1); }
+static inline void f_set_http(void * v0) { x_nemi_apple_set_http(v0); }
 static inline uint8_t f_http_redirects(int64_t v0) { return x_nemi_apple_http_redirects(v0) != 0; }
 static inline uint8_t f_http_accepts(int64_t v0, int32_t v1, int64_t v2) { return x_nemi_apple_http_accepts(v0, v1, v2) != 0; }
-static void f_http_header(int64_t v0, tn_str * v1, int64_t v2, tn_str * v3, int64_t v4) { char b1[64]; char *s1 = tn_cstr_at(v1, b1, 1); char b3[64]; char *s3 = tn_cstr_at(v3, b3, 3); x_nemi_apple_http_header(v0, s1, v2, s3, v4); }
+static inline void f_http_header(int64_t v0, tn_str * v1, int64_t v2, tn_str * v3, int64_t v4) { char b1[64]; char *s1 = tn_cstr_at(v1, b1, 1); char b3[64]; char *s3 = tn_cstr_at(v3, b3, 3); x_nemi_apple_http_header(v0, s1, v2, s3, v4); }
 static inline uint8_t f_http_body(int64_t v0, void * v1, int64_t v2) { return x_nemi_apple_http_body(v0, v1, v2) != 0; }
-static void f_http_ended(int64_t v0, int64_t v1, tn_str * v2, int64_t v3) { char b2[64]; char *s2 = tn_cstr_at(v2, b2, 2); x_nemi_apple_http_ended(v0, v1, s2, v3); }
-static void f_set_plugins(void * v0) { x_nemi_apple_set_plugins(v0); }
-static void f_plugin_answered(int64_t v0, uint8_t v1, tn_str * v2, int64_t v3) { char b2[64]; char *s2 = tn_cstr_at(v2, b2, 2); x_nemi_apple_plugin_answered(v0, v1, s2, v3); }
-static void * f__plugin_call(void * v0, void * v1, void * v2, void * v3) { return x_nemi_apple_plugin_call(v0, v1, v2, v3); }
+static inline void f_http_ended(int64_t v0, int64_t v1, tn_str * v2, int64_t v3) { char b2[64]; char *s2 = tn_cstr_at(v2, b2, 2); x_nemi_apple_http_ended(v0, v1, s2, v3); }
+static inline void f_set_plugins(void * v0) { x_nemi_apple_set_plugins(v0); }
+static inline void f_plugin_answered(int64_t v0, uint8_t v1, tn_str * v2, int64_t v3) { char b2[64]; char *s2 = tn_cstr_at(v2, b2, 2); x_nemi_apple_plugin_answered(v0, v1, s2, v3); }
+static inline void * f__plugin_call(void * v0, void * v1, void * v2, void * v3) { return x_nemi_apple_plugin_call(v0, v1, v2, v3); }
 static void * f_plugin_call_api(void * v0, void * v1, void * v2, void * v3) {
 void * t2027 = f__plugin_call(v0, v1, v2, v3);
 void * t2028 = f_take(t2027);
 return t2028;
 }
-static void * f__claim(void * v0, void * v1) { return x_nemi_apple_claim(v0, v1); }
+static inline void * f__claim(void * v0, void * v1) { return x_nemi_apple_claim(v0, v1); }
 static void * f_claim(void * v0, void * v1) {
 void * t2029 = f__claim(v0, v1);
 void * t2030 = f_own(t2029);
@@ -17482,11 +17635,11 @@ void * t2033 = f_new_text(t2032, v0, INT64_C(4));
 tn_str * t2034 = f_text(t2033);
 return t2034;
 }
-static void f_transform(void * v0, tn_arr * v1, int32_t v2) { x_nemi_apple_transform(v0, v1->p, v2); }
-static void f_projection(void * v0, int64_t v1, double v2, double v3, double v4, double v5, tn_arr * v6, int32_t v7) { x_nemi_apple_projection(v0, v1, v2, v3, v4, v5, v6->p, v7); }
-static void f_picture_place(void * v0, int64_t v1, double v2, double v3, tn_arr * v4) { x_nemi_apple_picture_place(v0, v1, v2, v3, v4->p); }
-static void f_point(void * v0, void * v1, tn_arr * v2, int32_t v3) { x_nemi_apple_point(v0, v1, v2->p, v3); }
-static void * f__anchor(void * v0, tn_arr * v1) { return x_nemi_apple_anchor(v0, v1->p); }
+static inline void f_transform(void * v0, tn_arr * v1, int32_t v2) { x_nemi_apple_transform(v0, v1->p, v2); }
+static inline void f_projection(void * v0, int64_t v1, double v2, double v3, double v4, double v5, tn_arr * v6, int32_t v7) { x_nemi_apple_projection(v0, v1, v2, v3, v4, v5, v6->p, v7); }
+static inline void f_picture_place(void * v0, int64_t v1, double v2, double v3, tn_arr * v4) { x_nemi_apple_picture_place(v0, v1, v2, v3, v4->p); }
+static inline void f_point(void * v0, void * v1, tn_arr * v2, int32_t v3) { x_nemi_apple_point(v0, v1, v2->p, v3); }
+static inline void * f__anchor(void * v0, tn_arr * v1) { return x_nemi_apple_anchor(v0, v1->p); }
 static void * f_anchor(void * v0, tn_arr * v1) {
 void * t2035 = f__anchor(v0, v1);
 void * t2036 = f_own(t2035);
@@ -17494,29 +17647,29 @@ return t2036;
 }
 static inline int32_t f_outline(void * v0, tn_arr * v1, int32_t v2, int32_t v3) { return x_nemi_apple_outline(v0, v1->p, v2, v3); }
 static inline uint8_t f_lock_api(void * v0, uint8_t v1, int64_t v2, tn_arr * v3) { return x_nemi_apple_lock(v0, v1, v2, v3->p) != 0; }
-static void f_unlock(void * v0) { x_nemi_apple_unlock(v0); }
-static void * f_pixels(void * v0, uint8_t v1, int32_t v2) { return x_nemi_apple_pixels(v0, v1, v2); }
+static inline void f_unlock(void * v0) { x_nemi_apple_unlock(v0); }
+static inline void * f_pixels(void * v0, uint8_t v1, int32_t v2) { return x_nemi_apple_pixels(v0, v1, v2); }
 static inline int64_t f_count(void * v0) { return x_nemi_apple_count(v0); }
-static void * f__at(void * v0, int64_t v1) { return x_nemi_apple_at(v0, v1); }
+static inline void * f__at(void * v0, int64_t v1) { return x_nemi_apple_at(v0, v1); }
 static void * f_at(void * v0, int64_t v1) {
 void * t2037 = f__at(v0, v1);
 void * t2038 = f_take(t2037);
 return t2038;
 }
-static void * f__list(void) { return x_nemi_apple_list(); }
+static inline void * f__list(void) { return x_nemi_apple_list(); }
 static void * f_list(void) {
 void * t2039 = f__list();
 void * t2040 = f_take(t2039);
 return t2040;
 }
-static void f_add_api(void * v0, void * v1) { x_nemi_apple_add(v0, v1); }
-static void * f__value_of(void * v0, void * v1) { return x_nemi_apple_value_of(v0, v1); }
+static inline void f_add_api(void * v0, void * v1) { x_nemi_apple_add(v0, v1); }
+static inline void * f__value_of(void * v0, void * v1) { return x_nemi_apple_value_of(v0, v1); }
 static void * f_value_of(void * v0, void * v1) {
 void * t2041 = f__value_of(v0, v1);
 void * t2042 = f_take(t2041);
 return t2042;
 }
-static void * f__dictionary_of(void * v0, void * v1) { return x_nemi_apple_dictionary_of(v0, v1); }
+static inline void * f__dictionary_of(void * v0, void * v1) { return x_nemi_apple_dictionary_of(v0, v1); }
 static void * f_dictionary_of(void * v0, void * v1) {
 void * t2043 = f__dictionary_of(v0, v1);
 void * t2044 = f_take(t2043);
@@ -17525,99 +17678,99 @@ return t2044;
 static inline int64_t f_utf8(void * v0, int64_t v1) { return x_nemi_apple_utf8(v0, v1); }
 static inline int64_t f_length(void * v0) { return x_nemi_apple_length(v0); }
 static inline int32_t f_unit(void * v0, int64_t v1) { return x_nemi_apple_unit(v0, v1); }
-static void * f__joined(void * v0, void * v1) { return x_nemi_apple_joined(v0, v1); }
+static inline void * f__joined(void * v0, void * v1) { return x_nemi_apple_joined(v0, v1); }
 static void * f_joined(void * v0, void * v1) {
 void * t2045 = f__joined(v0, v1);
 void * t2046 = f_take(t2045);
 return t2046;
 }
 static inline uint8_t f_path_exists(void * v0, void * v1) { return x_nemi_apple_path_exists(v0, v1) != 0; }
-static void * f__data_api(void * v0, int64_t v1) { return x_nemi_apple_data(v0, v1); }
+static inline void * f__data_api(void * v0, int64_t v1) { return x_nemi_apple_data(v0, v1); }
 static void * f_data(void * v0, int64_t v1) {
 void * t2047 = f__data_api(v0, v1);
 void * t2048 = f_take(t2047);
 return t2048;
 }
-static void * f__url(void * v0) { return x_nemi_apple_url(v0); }
+static inline void * f__url(void * v0) { return x_nemi_apple_url(v0); }
 static void * f_url(void * v0) {
 void * t2049 = f__url(v0);
 void * t2050 = f_take(t2049);
 return t2050;
 }
 static inline uint8_t f_is_file(void * v0) { return x_nemi_apple_is_file(v0) != 0; }
-static void * f__application(void) { return x_nemi_apple_application(); }
+static inline void * f__application(void) { return x_nemi_apple_application(); }
 static void * f_application(void) {
 void * t2051 = f__application();
 void * t2052 = f_take(t2051);
 return t2052;
 }
 static inline uint8_t f_set_policy(void * v0, int64_t v1) { return x_nemi_apple_set_policy(v0, v1) != 0; }
-static void f_set_menu(void * v0, void * v1) { x_nemi_apple_set_menu(v0, v1); }
-static void f_set_submenu(void * v0, void * v1) { x_nemi_apple_set_submenu(v0, v1); }
-static void * f__new_menu_item(void * v0, void * v1, void * v2, void * v3) { return x_nemi_apple_new_menu_item(v0, v1, v2, v3); }
+static inline void f_set_menu(void * v0, void * v1) { x_nemi_apple_set_menu(v0, v1); }
+static inline void f_set_submenu(void * v0, void * v1) { x_nemi_apple_set_submenu(v0, v1); }
+static inline void * f__new_menu_item(void * v0, void * v1, void * v2, void * v3) { return x_nemi_apple_new_menu_item(v0, v1, v2, v3); }
 static void * f_new_menu_item(void * v0, void * v1, void * v2, void * v3) {
 void * t2053 = f__new_menu_item(v0, v1, v2, v3);
 void * t2054 = f_own(t2053);
 return t2054;
 }
-static void f_add_item(void * v0, void * v1) { x_nemi_apple_add_item(v0, v1); }
-static void f_set_delegate(void * v0, void * v1) { x_nemi_apple_set_delegate(v0, v1); }
-static void f_activate(void * v0, uint8_t v1) { x_nemi_apple_activate(v0, v1); }
+static inline void f_add_item(void * v0, void * v1) { x_nemi_apple_add_item(v0, v1); }
+static inline void f_set_delegate(void * v0, void * v1) { x_nemi_apple_set_delegate(v0, v1); }
+static inline void f_activate(void * v0, uint8_t v1) { x_nemi_apple_activate(v0, v1); }
 static inline uint8_t f_is_active(void * v0) { return x_nemi_apple_is_active(v0) != 0; }
-static void f_register_defaults(void * v0, void * v1) { x_nemi_apple_register_defaults(v0, v1); }
+static inline void f_register_defaults(void * v0, void * v1) { x_nemi_apple_register_defaults(v0, v1); }
 static inline uint8_t f_open_url(void * v0, void * v1) { return x_nemi_apple_open_url(v0, v1) != 0; }
-static void * f__begin_activity(void * v0, int64_t v1, void * v2) { return x_nemi_apple_begin_activity(v0, v1, v2); }
+static inline void * f__begin_activity(void * v0, int64_t v1, void * v2) { return x_nemi_apple_begin_activity(v0, v1, v2); }
 static void * f_begin_activity(void * v0, int64_t v1, void * v2) {
 void * t2055 = f__begin_activity(v0, v1, v2);
 void * t2056 = f_take(t2055);
 return t2056;
 }
-static void f_end_activity(void * v0, void * v1) { x_nemi_apple_end_activity(v0, v1); }
-static void * f__timer(double v0, void * v1, void * v2, void * v3, uint8_t v4) { return x_nemi_apple_timer(v0, v1, v2, v3, v4); }
+static inline void f_end_activity(void * v0, void * v1) { x_nemi_apple_end_activity(v0, v1); }
+static inline void * f__timer(double v0, void * v1, void * v2, void * v3, uint8_t v4) { return x_nemi_apple_timer(v0, v1, v2, v3, v4); }
 static void * f_timer(double v0, void * v1, void * v2, void * v3, uint8_t v4) {
 void * t2057 = f__timer(v0, v1, v2, v3, v4);
 void * t2058 = f_take(t2057);
 return t2058;
 }
-static void f_add_timer(void * v0, void * v1, void * v2) { x_nemi_apple_add_timer(v0, v1, v2); }
-static void * f__new_window(void * v0, double v1, double v2, double v3, double v4, int64_t v5, int64_t v6, uint8_t v7) { return x_nemi_apple_new_window(v0, v1, v2, v3, v4, v5, v6, v7); }
+static inline void f_add_timer(void * v0, void * v1, void * v2) { x_nemi_apple_add_timer(v0, v1, v2); }
+static inline void * f__new_window(void * v0, double v1, double v2, double v3, double v4, int64_t v5, int64_t v6, uint8_t v7) { return x_nemi_apple_new_window(v0, v1, v2, v3, v4, v5, v6, v7); }
 static void * f_new_window(void * v0, double v1, double v2, double v3, double v4, int64_t v5, int64_t v6, uint8_t v7) {
 void * t2059 = f__new_window(v0, v1, v2, v3, v4, v5, v6, v7);
 void * t2060 = f_own(t2059);
 return t2060;
 }
-static void * f__new_view_api(void * v0, double v1, double v2, double v3, double v4) { return x_nemi_apple_new_view(v0, v1, v2, v3, v4); }
+static inline void * f__new_view_api(void * v0, double v1, double v2, double v3, double v4) { return x_nemi_apple_new_view(v0, v1, v2, v3, v4); }
 static void * f_new_view(void * v0, double v1, double v2, double v3, double v4) {
 void * t2061 = f__new_view_api(v0, v1, v2, v3, v4);
 void * t2062 = f_own(t2061);
 return t2062;
 }
-static void * f__new_area(void * v0, double v1, double v2, double v3, double v4, int64_t v5, void * v6, void * v7) { return x_nemi_apple_new_area(v0, v1, v2, v3, v4, v5, v6, v7); }
+static inline void * f__new_area(void * v0, double v1, double v2, double v3, double v4, int64_t v5, void * v6, void * v7) { return x_nemi_apple_new_area(v0, v1, v2, v3, v4, v5, v6, v7); }
 static void * f_new_area(void * v0, double v1, double v2, double v3, double v4, int64_t v5, void * v6, void * v7) {
 void * t2063 = f__new_area(v0, v1, v2, v3, v4, v5, v6, v7);
 void * t2064 = f_own(t2063);
 return t2064;
 }
-static void f_add_area(void * v0, void * v1) { x_nemi_apple_add_area(v0, v1); }
-static void f_first_front(void * v0) { x_nemi_apple_first_front(v0); }
-static void f_center(void * v0) { x_nemi_apple_center(v0); }
-static void f_hide(void) { x_nemi_apple_hide(); }
-static void f_unhide(void) { x_nemi_apple_unhide(); }
-static void f_set_least_size(void * v0, double v1, double v2) { x_nemi_apple_set_least_size(v0, v1, v2); }
-static void f_set_aspect(void * v0, double v1, double v2) { x_nemi_apple_set_aspect(v0, v1, v2); }
-static void f_set_behavior(void * v0, int64_t v1) { x_nemi_apple_set_behavior(v0, v1); }
-static void f_set_title(void * v0, void * v1) { x_nemi_apple_set_title(v0, v1); }
-static void f_set_released(void * v0, uint8_t v1) { x_nemi_apple_set_released(v0, v1); }
-static void f_set_moves(void * v0, uint8_t v1) { x_nemi_apple_set_moves(v0, v1); }
-static void f_set_background(void * v0, void * v1) { x_nemi_apple_set_background(v0, v1); }
-static void * f__color(double v0, double v1, double v2, double v3) { return x_nemi_apple_color(v0, v1, v2, v3); }
+static inline void f_add_area(void * v0, void * v1) { x_nemi_apple_add_area(v0, v1); }
+static inline void f_first_front(void * v0) { x_nemi_apple_first_front(v0); }
+static inline void f_center(void * v0) { x_nemi_apple_center(v0); }
+static inline void f_hide(void) { x_nemi_apple_hide(); }
+static inline void f_unhide(void) { x_nemi_apple_unhide(); }
+static inline void f_set_least_size(void * v0, double v1, double v2) { x_nemi_apple_set_least_size(v0, v1, v2); }
+static inline void f_set_aspect(void * v0, double v1, double v2) { x_nemi_apple_set_aspect(v0, v1, v2); }
+static inline void f_set_behavior(void * v0, int64_t v1) { x_nemi_apple_set_behavior(v0, v1); }
+static inline void f_set_title(void * v0, void * v1) { x_nemi_apple_set_title(v0, v1); }
+static inline void f_set_released(void * v0, uint8_t v1) { x_nemi_apple_set_released(v0, v1); }
+static inline void f_set_moves(void * v0, uint8_t v1) { x_nemi_apple_set_moves(v0, v1); }
+static inline void f_set_background(void * v0, void * v1) { x_nemi_apple_set_background(v0, v1); }
+static inline void * f__color(double v0, double v1, double v2, double v3) { return x_nemi_apple_color(v0, v1, v2, v3); }
 static void * f_color(double v0, double v1, double v2, double v3) {
 void * t2065 = f__color(v0, v1, v2, v3);
 void * t2066 = f_take(t2065);
 return t2066;
 }
-static void f_set_view(void * v0, void * v1) { x_nemi_apple_set_view(v0, v1); }
-static void * f__content_view(void * v0) { return x_nemi_apple_content_view(v0); }
+static inline void f_set_view(void * v0, void * v1) { x_nemi_apple_set_view(v0, v1); }
+static inline void * f__content_view(void * v0) { return x_nemi_apple_content_view(v0); }
 static void * f_content_view(void * v0) {
 void * t2067 = f__content_view(v0);
 void * t2068 = f_take(t2067);
@@ -17626,41 +17779,41 @@ return t2068;
 static inline S_8_Rect f_frame(void * v0) { struct tn_c10 r = x_nemi_apple_frame(v0); return (S_8_Rect){ .f0 = r.f0, .f1 = r.f1, .f2 = r.f2, .f3 = r.f3 }; }
 static inline S_8_Rect f_visible_frame(void * v0) { struct tn_c10 r = x_nemi_apple_visible_frame(v0); return (S_8_Rect){ .f0 = r.f0, .f1 = r.f1, .f2 = r.f2, .f3 = r.f3 }; }
 static inline S_8_Rect f_bounds(void * v0) { struct tn_c10 r = x_nemi_apple_bounds(v0); return (S_8_Rect){ .f0 = r.f0, .f1 = r.f1, .f2 = r.f2, .f3 = r.f3 }; }
-static void f_set_origin(void * v0, double v1, double v2) { x_nemi_apple_set_origin(v0, v1, v2); }
-static void f_set_frame(void * v0, double v1, double v2, double v3, double v4, uint8_t v5) { x_nemi_apple_set_frame(v0, v1, v2, v3, v4, v5); }
-static void f_order_back(void * v0, void * v1) { x_nemi_apple_order_back(v0, v1); }
-static void f_order_front(void * v0, void * v1) { x_nemi_apple_order_front(v0, v1); }
+static inline void f_set_origin(void * v0, double v1, double v2) { x_nemi_apple_set_origin(v0, v1, v2); }
+static inline void f_set_frame(void * v0, double v1, double v2, double v3, double v4, uint8_t v5) { x_nemi_apple_set_frame(v0, v1, v2, v3, v4, v5); }
+static inline void f_order_back(void * v0, void * v1) { x_nemi_apple_order_back(v0, v1); }
+static inline void f_order_front(void * v0, void * v1) { x_nemi_apple_order_front(v0, v1); }
 static inline uint8_t f_make_first(void * v0, void * v1) { return x_nemi_apple_make_first(v0, v1) != 0; }
-static void f_toggle_fullscreen(void * v0, void * v1) { x_nemi_apple_toggle_fullscreen(v0, v1); }
+static inline void f_toggle_fullscreen(void * v0, void * v1) { x_nemi_apple_toggle_fullscreen(v0, v1); }
 static inline int64_t f_style(void * v0) { return x_nemi_apple_style(v0); }
 static inline uint8_t f_is_miniaturized(void * v0) { return x_nemi_apple_is_miniaturized(v0) != 0; }
 static inline uint8_t f_is_visible(void * v0) { return x_nemi_apple_is_visible(v0) != 0; }
-static void * f__window_of(void * v0) { return x_nemi_apple_window_of(v0); }
+static inline void * f__window_of(void * v0) { return x_nemi_apple_window_of(v0); }
 static void * f_window_of(void * v0) {
 void * t2069 = f__window_of(v0);
 void * t2070 = f_take(t2069);
 return t2070;
 }
-static void * f__screen_of(void * v0) { return x_nemi_apple_screen_of(v0); }
+static inline void * f__screen_of(void * v0) { return x_nemi_apple_screen_of(v0); }
 static void * f_screen_of(void * v0) {
 void * t2071 = f__screen_of(v0);
 void * t2072 = f_take(t2071);
 return t2072;
 }
 static inline double f_scale_of(void * v0) { return x_nemi_apple_scale_of(v0); }
-static void * f__layer_of(void * v0) { return x_nemi_apple_layer_of(v0); }
+static inline void * f__layer_of(void * v0) { return x_nemi_apple_layer_of(v0); }
 static void * f_layer_of(void * v0) {
 void * t2073 = f__layer_of(v0);
 void * t2074 = f_take(t2073);
 return t2074;
 }
-static void f_set_layer_scale(void * v0, double v1) { x_nemi_apple_set_layer_scale(v0, v1); }
-static void f_set_wants_layer(void * v0, uint8_t v1) { x_nemi_apple_set_wants_layer(v0, v1); }
-static void f_set_redraw(void * v0, int64_t v1) { x_nemi_apple_set_redraw(v0, v1); }
-static void f_set_sync(void * v0, uint8_t v1) { x_nemi_apple_set_sync(v0, v1); }
+static inline void f_set_layer_scale(void * v0, double v1) { x_nemi_apple_set_layer_scale(v0, v1); }
+static inline void f_set_wants_layer(void * v0, uint8_t v1) { x_nemi_apple_set_wants_layer(v0, v1); }
+static inline void f_set_redraw(void * v0, int64_t v1) { x_nemi_apple_set_redraw(v0, v1); }
+static inline void f_set_sync(void * v0, uint8_t v1) { x_nemi_apple_set_sync(v0, v1); }
 static inline S_8_Rect f_safe_insets(void * v0) { struct tn_c10 r = x_nemi_apple_safe_insets(v0); return (S_8_Rect){ .f0 = r.f0, .f1 = r.f1, .f2 = r.f2, .f3 = r.f3 }; }
-static void f_add_cursor_area(void * v0, double v1, double v2, double v3, double v4, void * v5) { x_nemi_apple_add_cursor_area(v0, v1, v2, v3, v4, v5); }
-static void f_renew_cursors(void * v0, void * v1) { x_nemi_apple_renew_cursors(v0, v1); }
+static inline void f_add_cursor_area(void * v0, double v1, double v2, double v3, double v4, void * v5) { x_nemi_apple_add_cursor_area(v0, v1, v2, v3, v4, v5); }
+static inline void f_renew_cursors(void * v0, void * v1) { x_nemi_apple_renew_cursors(v0, v1); }
 static inline S_8_Pair f_place_of(void * v0) { struct tn_c9 r = x_nemi_apple_place_of(v0); return (S_8_Pair){ .f0 = r.f0, .f1 = r.f1 }; }
 static inline S_8_Pair f_place_in(void * v0, double v1, double v2, void * v3) { struct tn_c9 r = x_nemi_apple_place_in(v0, v1, v2, v3); return (S_8_Pair){ .f0 = r.f0, .f1 = r.f1 }; }
 static inline int64_t f_flags(void * v0) { return x_nemi_apple_flags(v0); }
@@ -17672,33 +17825,33 @@ static inline uint8_t f_is_precise(void * v0) { return x_nemi_apple_is_precise(v
 static inline double f_magnification(void * v0) { return x_nemi_apple_magnification(v0); }
 static inline int32_t f_key_code(void * v0) { return x_nemi_apple_key_code(v0); }
 static inline uint8_t f_is_repeat(void * v0) { return x_nemi_apple_is_repeat(v0) != 0; }
-static void * f__characters(void * v0) { return x_nemi_apple_characters(v0); }
+static inline void * f__characters(void * v0) { return x_nemi_apple_characters(v0); }
 static void * f_characters(void * v0) {
 void * t2075 = f__characters(v0);
 void * t2076 = f_take(t2075);
 return t2076;
 }
-static void * f__new_bitmap(void * v0, void * v1, int64_t v2, int64_t v3, int64_t v4, int64_t v5, uint8_t v6, uint8_t v7, void * v8, int64_t v9, int64_t v10, int64_t v11) { return x_nemi_apple_new_bitmap(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11); }
+static inline void * f__new_bitmap(void * v0, void * v1, int64_t v2, int64_t v3, int64_t v4, int64_t v5, uint8_t v6, uint8_t v7, void * v8, int64_t v9, int64_t v10, int64_t v11) { return x_nemi_apple_new_bitmap(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11); }
 static void * f_new_bitmap(void * v0, void * v1, int64_t v2, int64_t v3, int64_t v4, int64_t v5, uint8_t v6, uint8_t v7, void * v8, int64_t v9, int64_t v10, int64_t v11) {
 void * t2077 = f__new_bitmap(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11);
 void * t2078 = f_own(t2077);
 return t2078;
 }
-static void * f_bitmap_data(void * v0) { return x_nemi_apple_bitmap_data(v0); }
-static void * f__new_image(void * v0, double v1, double v2) { return x_nemi_apple_new_image(v0, v1, v2); }
+static inline void * f_bitmap_data(void * v0) { return x_nemi_apple_bitmap_data(v0); }
+static inline void * f__new_image(void * v0, double v1, double v2) { return x_nemi_apple_new_image(v0, v1, v2); }
 static void * f_new_image(void * v0, double v1, double v2) {
 void * t2079 = f__new_image(v0, v1, v2);
 void * t2080 = f_own(t2079);
 return t2080;
 }
-static void f_add_picture(void * v0, void * v1) { x_nemi_apple_add_picture(v0, v1); }
-static void * f__new_cursor(void * v0, void * v1, double v2, double v3) { return x_nemi_apple_new_cursor(v0, v1, v2, v3); }
+static inline void f_add_picture(void * v0, void * v1) { x_nemi_apple_add_picture(v0, v1); }
+static inline void * f__new_cursor(void * v0, void * v1, double v2, double v3) { return x_nemi_apple_new_cursor(v0, v1, v2, v3); }
 static void * f_new_cursor(void * v0, void * v1, double v2, double v3) {
 void * t2081 = f__new_cursor(v0, v1, v2, v3);
 void * t2082 = f_own(t2081);
 return t2082;
 }
-static void * f__text_of_kind(void * v0, void * v1) { return x_nemi_apple_text_of_kind(v0, v1); }
+static inline void * f__text_of_kind(void * v0, void * v1) { return x_nemi_apple_text_of_kind(v0, v1); }
 static void * f_text_of_kind(void * v0, void * v1) {
 void * t2083 = f__text_of_kind(v0, v1);
 void * t2084 = f_take(t2083);
@@ -17709,173 +17862,173 @@ static inline uint8_t f_set_text(void * v0, void * v1, void * v2) { return x_nem
 static inline uint8_t f_set_data(void * v0, void * v1, void * v2) { return x_nemi_apple_set_data(v0, v1, v2) != 0; }
 static inline uint8_t f_is_speaking(void * v0) { return x_nemi_apple_is_speaking(v0) != 0; }
 static inline uint8_t f_stop_speaking(void * v0, int64_t v1) { return x_nemi_apple_stop_speaking(v0, v1) != 0; }
-static void * f__utterance(void * v0) { return x_nemi_apple_utterance(v0); }
+static inline void * f__utterance(void * v0) { return x_nemi_apple_utterance(v0); }
 static void * f_utterance(void * v0) {
 void * t2085 = f__utterance(v0);
 void * t2086 = f_take(t2085);
 return t2086;
 }
-static void * f__voice(void * v0) { return x_nemi_apple_voice(v0); }
+static inline void * f__voice(void * v0) { return x_nemi_apple_voice(v0); }
 static void * f_voice(void * v0) {
 void * t2087 = f__voice(v0);
 void * t2088 = f_take(t2087);
 return t2088;
 }
-static void f_set_voice(void * v0, void * v1) { x_nemi_apple_set_voice(v0, v1); }
-static void f_speak(void * v0, void * v1) { x_nemi_apple_speak(v0, v1); }
+static inline void f_set_voice(void * v0, void * v1) { x_nemi_apple_set_voice(v0, v1); }
+static inline void f_speak(void * v0, void * v1) { x_nemi_apple_speak(v0, v1); }
 static inline uint8_t f_voice_over(void * v0) { return x_nemi_apple_voice_over(v0) != 0; }
 static inline int64_t f_allowed_api(void * v0) { return x_nemi_apple_allowed(v0); }
-static void f_ask_for(void * v0, void * v1) { x_nemi_apple_ask_for(v0, v1); }
+static inline void f_ask_for(void * v0, void * v1) { x_nemi_apple_ask_for(v0, v1); }
 static inline uint8_t f_is_pressed(void * v0) { return x_nemi_apple_is_pressed(v0) != 0; }
 static inline float f_value(void * v0) { return x_nemi_apple_value(v0); }
-static void * f__name_of(void * v0) { return x_nemi_apple_name_of(v0); }
+static inline void * f__name_of(void * v0) { return x_nemi_apple_name_of(v0); }
 static void * f_name_of(void * v0) {
 void * t2089 = f__name_of(v0);
 void * t2090 = f_take(t2089);
 return t2090;
 }
-static void * f__new_phone_window(void * v0, void * v1) { return x_nemi_apple_new_phone_window(v0, v1); }
+static inline void * f__new_phone_window(void * v0, void * v1) { return x_nemi_apple_new_phone_window(v0, v1); }
 static void * f_new_phone_window(void * v0, void * v1) {
 void * t2091 = f__new_phone_window(v0, v1);
 void * t2092 = f_own(t2091);
 return t2092;
 }
-static void * f__new_recognizer(void * v0, void * v1, void * v2) { return x_nemi_apple_new_recognizer(v0, v1, v2); }
+static inline void * f__new_recognizer(void * v0, void * v1, void * v2) { return x_nemi_apple_new_recognizer(v0, v1, v2); }
 static void * f_new_recognizer(void * v0, void * v1, void * v2) {
 void * t2093 = f__new_recognizer(v0, v1, v2);
 void * t2094 = f_own(t2093);
 return t2094;
 }
-static void f_add_recognizer(void * v0, void * v1) { x_nemi_apple_add_recognizer(v0, v1); }
-static void f_set_scrolls(void * v0, int64_t v1) { x_nemi_apple_set_scrolls(v0, v1); }
-static void f_set_touches(void * v0, void * v1) { x_nemi_apple_set_touches(v0, v1); }
-static void f_set_many_touches(void * v0, uint8_t v1) { x_nemi_apple_set_many_touches(v0, v1); }
-static void f_set_content_scale(void * v0, double v1) { x_nemi_apple_set_content_scale(v0, v1); }
+static inline void f_add_recognizer(void * v0, void * v1) { x_nemi_apple_add_recognizer(v0, v1); }
+static inline void f_set_scrolls(void * v0, int64_t v1) { x_nemi_apple_set_scrolls(v0, v1); }
+static inline void f_set_touches(void * v0, void * v1) { x_nemi_apple_set_touches(v0, v1); }
+static inline void f_set_many_touches(void * v0, uint8_t v1) { x_nemi_apple_set_many_touches(v0, v1); }
+static inline void f_set_content_scale(void * v0, double v1) { x_nemi_apple_set_content_scale(v0, v1); }
 static inline double f_native_scale(void * v0) { return x_nemi_apple_native_scale(v0); }
 static inline S_8_Pair f_place_of_touch(void * v0, void * v1) { struct tn_c9 r = x_nemi_apple_place_of_touch(v0, v1); return (S_8_Pair){ .f0 = r.f0, .f1 = r.f1 }; }
 static inline S_8_Pair f_moved_by(void * v0, void * v1) { struct tn_c9 r = x_nemi_apple_moved_by(v0, v1); return (S_8_Pair){ .f0 = r.f0, .f1 = r.f1 }; }
-static void f_set_moved_by(void * v0, double v1, double v2, void * v3) { x_nemi_apple_set_moved_by(v0, v1, v2, v3); }
+static inline void f_set_moved_by(void * v0, double v1, double v2, void * v3) { x_nemi_apple_set_moved_by(v0, v1, v2, v3); }
 static inline int64_t f_touch_type(void * v0) { return x_nemi_apple_touch_type(v0); }
 static inline int64_t f_buttons(void * v0) { return x_nemi_apple_buttons(v0); }
 static inline int64_t f_hid_code(void * v0) { return x_nemi_apple_hid_code(v0); }
 static inline uint8_t f_is_first(void * v0) { return x_nemi_apple_is_first(v0) != 0; }
 static inline uint8_t f_become_first(void * v0) { return x_nemi_apple_become_first(v0) != 0; }
 static inline uint8_t f_resign_first(void * v0) { return x_nemi_apple_resign_first(v0) != 0; }
-static void f_observe(void * v0, void * v1, void * v2, void * v3, void * v4) { x_nemi_apple_observe(v0, v1, v2, v3, v4); }
+static inline void f_observe(void * v0, void * v1, void * v2, void * v3, void * v4) { x_nemi_apple_observe(v0, v1, v2, v3, v4); }
 static inline S_8_Rect f_rect_of(void * v0) { struct tn_c10 r = x_nemi_apple_rect_of(v0); return (S_8_Rect){ .f0 = r.f0, .f1 = r.f1, .f2 = r.f2, .f3 = r.f3 }; }
 static inline S_8_Rect f_rect_from(void * v0, double v1, double v2, double v3, double v4, void * v5) { struct tn_c10 r = x_nemi_apple_rect_from(v0, v1, v2, v3, v4, v5); return (S_8_Rect){ .f0 = r.f0, .f1 = r.f1, .f2 = r.f2, .f3 = r.f3 }; }
-static void * f__display_link(void * v0, void * v1) { return x_nemi_apple_display_link(v0, v1); }
+static inline void * f__display_link(void * v0, void * v1) { return x_nemi_apple_display_link(v0, v1); }
 static void * f_display_link(void * v0, void * v1) {
 void * t2095 = f__display_link(v0, v1);
 void * t2096 = f_take(t2095);
 return t2096;
 }
-static void f_add_link(void * v0, void * v1, void * v2) { x_nemi_apple_add_link(v0, v1, v2); }
-static void f_set_paused(void * v0, uint8_t v1) { x_nemi_apple_set_paused(v0, v1); }
-static void f_layout_now(void * v0) { x_nemi_apple_layout_now(v0); }
-static void f_set_scene(void * v0, void * v1) { x_nemi_apple_set_scene(v0, v1); }
-static void f_set_root(void * v0, void * v1) { x_nemi_apple_set_root(v0, v1); }
-static void f_show_window(void * v0) { x_nemi_apple_show_window(v0); }
-static void f_later(void * v0, void * v1, void * v2, uint8_t v3) { x_nemi_apple_later(v0, v1, v2, v3); }
+static inline void f_add_link(void * v0, void * v1, void * v2) { x_nemi_apple_add_link(v0, v1, v2); }
+static inline void f_set_paused(void * v0, uint8_t v1) { x_nemi_apple_set_paused(v0, v1); }
+static inline void f_layout_now(void * v0) { x_nemi_apple_layout_now(v0); }
+static inline void f_set_scene(void * v0, void * v1) { x_nemi_apple_set_scene(v0, v1); }
+static inline void f_set_root(void * v0, void * v1) { x_nemi_apple_set_root(v0, v1); }
+static inline void f_show_window(void * v0) { x_nemi_apple_show_window(v0); }
+static inline void f_later(void * v0, void * v1, void * v2, uint8_t v3) { x_nemi_apple_later(v0, v1, v2, v3); }
 static inline uint8_t f_answers(void * v0, void * v1) { return x_nemi_apple_answers(v0, v1) != 0; }
-static void * f__number_of(uint8_t v0) { return x_nemi_apple_number_of(v0); }
+static inline void * f__number_of(uint8_t v0) { return x_nemi_apple_number_of(v0); }
 static void * f_number_of(uint8_t v0) {
 void * t2097 = f__number_of(v0);
 void * t2098 = f_take(t2097);
 return t2098;
 }
-static void f_put(void * v0, void * v1, void * v2) { x_nemi_apple_put(v0, v1, v2); }
+static inline void f_put(void * v0, void * v1, void * v2) { x_nemi_apple_put(v0, v1, v2); }
 static inline uint8_t f_open_in_place(void * v0) { return x_nemi_apple_open_in_place(v0) != 0; }
 static inline uint8_t f_give_url(void * v0, void * v1, void * v2, void * v3) { return x_nemi_apple_give_url(v0, v1, v2, v3) != 0; }
 static inline uint8_t f_give_activity(void * v0, void * v1, void * v2, void * v3) { return x_nemi_apple_give_activity(v0, v1, v2, v3) != 0; }
-static void f_open_outside(void * v0, void * v1, void * v2, void * v3) { x_nemi_apple_open_outside(v0, v1, v2, v3); }
-static void f_paste(void * v0, void * v1) { x_nemi_apple_paste(v0, v1); }
-static void f_paste_data(void * v0, void * v1, void * v2) { x_nemi_apple_paste_data(v0, v1, v2); }
+static inline void f_open_outside(void * v0, void * v1, void * v2, void * v3) { x_nemi_apple_open_outside(v0, v1, v2, v3); }
+static inline void f_paste(void * v0, void * v1) { x_nemi_apple_paste(v0, v1); }
+static inline void f_paste_data(void * v0, void * v1, void * v2) { x_nemi_apple_paste_data(v0, v1, v2); }
 static inline uint8_t f_contains(void * v0, void * v1) { return x_nemi_apple_contains(v0, v1) != 0; }
-static void f_set_only(void * v0, uint8_t v1) { x_nemi_apple_set_only(v0, v1); }
-static void f_set_shutdown(void * v0, uint8_t v1) { x_nemi_apple_set_shutdown(v0, v1); }
+static inline void f_set_only(void * v0, uint8_t v1) { x_nemi_apple_set_only(v0, v1); }
+static inline void f_set_shutdown(void * v0, uint8_t v1) { x_nemi_apple_set_shutdown(v0, v1); }
 static inline uint8_t f_start_engine(void * v0, void * v1) { return x_nemi_apple_start_engine(v0, v1) != 0; }
-static void * f__new_engine(void * v0, void * v1) { return x_nemi_apple_new_engine(v0, v1); }
+static inline void * f__new_engine(void * v0, void * v1) { return x_nemi_apple_new_engine(v0, v1); }
 static void * f_new_engine(void * v0, void * v1) {
 void * t2099 = f__new_engine(v0, v1);
 void * t2100 = f_own(t2099);
 return t2100;
 }
-static void * f__engine_for(void * v0, void * v1) { return x_nemi_apple_engine_for(v0, v1); }
+static inline void * f__engine_for(void * v0, void * v1) { return x_nemi_apple_engine_for(v0, v1); }
 static void * f_engine_for(void * v0, void * v1) {
 void * t2101 = f__engine_for(v0, v1);
 void * t2102 = f_take(t2101);
 return t2102;
 }
-static void * f__new_parameter(void * v0, void * v1, float v2) { return x_nemi_apple_new_parameter(v0, v1, v2); }
+static inline void * f__new_parameter(void * v0, void * v1, float v2) { return x_nemi_apple_new_parameter(v0, v1, v2); }
 static void * f_new_parameter(void * v0, void * v1, float v2) {
 void * t2103 = f__new_parameter(v0, v1, v2);
 void * t2104 = f_own(t2103);
 return t2104;
 }
-static void * f__new_change(void * v0, void * v1, float v2, double v3) { return x_nemi_apple_new_change(v0, v1, v2, v3); }
+static inline void * f__new_change(void * v0, void * v1, float v2, double v3) { return x_nemi_apple_new_change(v0, v1, v2, v3); }
 static void * f_new_change(void * v0, void * v1, float v2, double v3) {
 void * t2105 = f__new_change(v0, v1, v2, v3);
 void * t2106 = f_own(t2105);
 return t2106;
 }
-static void * f__new_event(void * v0, void * v1, void * v2, double v3, double v4) { return x_nemi_apple_new_event(v0, v1, v2, v3, v4); }
+static inline void * f__new_event(void * v0, void * v1, void * v2, double v3, double v4) { return x_nemi_apple_new_event(v0, v1, v2, v3, v4); }
 static void * f_new_event(void * v0, void * v1, void * v2, double v3, double v4) {
 void * t2107 = f__new_event(v0, v1, v2, v3, v4);
 void * t2108 = f_own(t2107);
 return t2108;
 }
-static void * f__new_pattern(void * v0, void * v1, void * v2, void * v3) { return x_nemi_apple_new_pattern(v0, v1, v2, v3); }
+static inline void * f__new_pattern(void * v0, void * v1, void * v2, void * v3) { return x_nemi_apple_new_pattern(v0, v1, v2, v3); }
 static void * f_new_pattern(void * v0, void * v1, void * v2, void * v3) {
 void * t2109 = f__new_pattern(v0, v1, v2, v3);
 void * t2110 = f_own(t2109);
 return t2110;
 }
-static void * f__looped_player(void * v0, void * v1, void * v2) { return x_nemi_apple_looped_player(v0, v1, v2); }
+static inline void * f__looped_player(void * v0, void * v1, void * v2) { return x_nemi_apple_looped_player(v0, v1, v2); }
 static void * f_looped_player(void * v0, void * v1, void * v2) {
 void * t2111 = f__looped_player(v0, v1, v2);
 void * t2112 = f_take(t2111);
 return t2112;
 }
-static void * f__player_of(void * v0, void * v1, void * v2) { return x_nemi_apple_player_of(v0, v1, v2); }
+static inline void * f__player_of(void * v0, void * v1, void * v2) { return x_nemi_apple_player_of(v0, v1, v2); }
 static void * f_player_of(void * v0, void * v1, void * v2) {
 void * t2113 = f__player_of(v0, v1, v2);
 void * t2114 = f_take(t2113);
 return t2114;
 }
-static void f_set_loop(void * v0, uint8_t v1) { x_nemi_apple_set_loop(v0, v1); }
+static inline void f_set_loop(void * v0, uint8_t v1) { x_nemi_apple_set_loop(v0, v1); }
 static inline uint8_t f_play(void * v0, double v1, void * v2) { return x_nemi_apple_play(v0, v1, v2) != 0; }
 static inline uint8_t f_stop_player(void * v0, double v1, void * v2) { return x_nemi_apple_stop_player(v0, v1, v2) != 0; }
 static inline uint8_t f_change(void * v0, void * v1, double v2, void * v3) { return x_nemi_apple_change(v0, v1, v2, v3) != 0; }
 static inline uint8_t f_has_haptics(void * v0) { return x_nemi_apple_has_haptics(v0) != 0; }
-static void f_end_engine(void * v0, void * v1) { x_nemi_apple_end_engine(v0, v1); }
-static void * f__request(void * v0, int64_t v1, double v2) { return x_nemi_apple_request(v0, v1, v2); }
+static inline void f_end_engine(void * v0, void * v1) { x_nemi_apple_end_engine(v0, v1); }
+static inline void * f__request(void * v0, int64_t v1, double v2) { return x_nemi_apple_request(v0, v1, v2); }
 static void * f_request(void * v0, int64_t v1, double v2) {
 void * t2115 = f__request(v0, v1, v2);
 void * t2116 = f_take(t2115);
 return t2116;
 }
-static void f_set_method(void * v0, void * v1) { x_nemi_apple_set_method(v0, v1); }
-static void f_set_header(void * v0, void * v1, void * v2) { x_nemi_apple_set_header(v0, v1, v2); }
-static void f_set_body(void * v0, void * v1) { x_nemi_apple_set_body(v0, v1); }
-static void f_set_cookies(void * v0, uint8_t v1) { x_nemi_apple_set_cookies(v0, v1); }
-static void f_set_credentials(void * v0, void * v1) { x_nemi_apple_set_credentials(v0, v1); }
-static void f_set_cache(void * v0, void * v1) { x_nemi_apple_set_cache(v0, v1); }
-static void f_set_most_time(void * v0, double v1) { x_nemi_apple_set_most_time(v0, v1); }
-static void * f__session(void * v0, void * v1, void * v2) { return x_nemi_apple_session(v0, v1, v2); }
+static inline void f_set_method(void * v0, void * v1) { x_nemi_apple_set_method(v0, v1); }
+static inline void f_set_header(void * v0, void * v1, void * v2) { x_nemi_apple_set_header(v0, v1, v2); }
+static inline void f_set_body(void * v0, void * v1) { x_nemi_apple_set_body(v0, v1); }
+static inline void f_set_cookies(void * v0, uint8_t v1) { x_nemi_apple_set_cookies(v0, v1); }
+static inline void f_set_credentials(void * v0, void * v1) { x_nemi_apple_set_credentials(v0, v1); }
+static inline void f_set_cache(void * v0, void * v1) { x_nemi_apple_set_cache(v0, v1); }
+static inline void f_set_most_time(void * v0, double v1) { x_nemi_apple_set_most_time(v0, v1); }
+static inline void * f__session(void * v0, void * v1, void * v2) { return x_nemi_apple_session(v0, v1, v2); }
 static void * f_session(void * v0, void * v1, void * v2) {
 void * t2117 = f__session(v0, v1, v2);
 void * t2118 = f_take(t2117);
 return t2118;
 }
-static void * f__data_task(void * v0, void * v1) { return x_nemi_apple_data_task(v0, v1); }
+static inline void * f__data_task(void * v0, void * v1) { return x_nemi_apple_data_task(v0, v1); }
 static void * f_data_task(void * v0, void * v1) {
 void * t2119 = f__data_task(v0, v1);
 void * t2120 = f_take(t2119);
 return t2120;
 }
-static void f_set_note(void * v0, void * v1) { x_nemi_apple_set_note(v0, v1); }
-static void * f__note(void * v0) { return x_nemi_apple_note(v0); }
+static inline void f_set_note(void * v0, void * v1) { x_nemi_apple_set_note(v0, v1); }
+static inline void * f__note(void * v0) { return x_nemi_apple_note(v0); }
 static void * f_note(void * v0) {
 void * t2121 = f__note(v0);
 void * t2122 = f_take(t2121);
@@ -17884,48 +18037,48 @@ return t2122;
 static inline int64_t f_as_number(void * v0) { return x_nemi_apple_as_number(v0); }
 static inline int64_t f_expected(void * v0) { return x_nemi_apple_expected(v0); }
 static inline int64_t f_status(void * v0) { return x_nemi_apple_status(v0); }
-static void * f__header(void * v0, void * v1) { return x_nemi_apple_header(v0, v1); }
+static inline void * f__header(void * v0, void * v1) { return x_nemi_apple_header(v0, v1); }
 static void * f_header(void * v0, void * v1) {
 void * t2123 = f__header(v0, v1);
 void * t2124 = f_take(t2123);
 return t2124;
 }
-static void * f_bytes(void * v0) { return x_nemi_apple_bytes(v0); }
+static inline void * f_bytes(void * v0) { return x_nemi_apple_bytes(v0); }
 static inline int64_t f_error_code(void * v0) { return x_nemi_apple_error_code(v0); }
-static void f_cancel_api(void * v0) { x_nemi_apple_cancel(v0); }
-static void * f__info(void * v0, void * v1) { return x_nemi_apple_info(v0, v1); }
+static inline void f_cancel_api(void * v0) { x_nemi_apple_cancel(v0); }
+static inline void * f__info(void * v0, void * v1) { return x_nemi_apple_info(v0, v1); }
 static void * f_info(void * v0, void * v1) {
 void * t2125 = f__info(v0, v1);
 void * t2126 = f_take(t2125);
 return t2126;
 }
 static inline uint8_t f_conforms(void * v0, void * v1) { return x_nemi_apple_conforms(v0, v1) != 0; }
-static void * f__new_object(void * v0) { return x_nemi_apple_new_object(v0); }
+static inline void * f__new_object(void * v0) { return x_nemi_apple_new_object(v0); }
 static void * f_new_object(void * v0) {
 void * t2127 = f__new_object(v0);
 void * t2128 = f_own(t2127);
 return t2128;
 }
-static void * f__of_json(void * v0, int64_t v1, void * v2) { return x_nemi_apple_of_json(v0, v1, v2); }
+static inline void * f__of_json(void * v0, int64_t v1, void * v2) { return x_nemi_apple_of_json(v0, v1, v2); }
 static void * f_of_json(void * v0, int64_t v1, void * v2) {
 void * t2129 = f__of_json(v0, v1, v2);
 void * t2130 = f_take(t2129);
 return t2130;
 }
-static void * f__json(void * v0, int64_t v1, void * v2) { return x_nemi_apple_json(v0, v1, v2); }
+static inline void * f__json(void * v0, int64_t v1, void * v2) { return x_nemi_apple_json(v0, v1, v2); }
 static void * f_json_api(void * v0, int64_t v1, void * v2) {
 void * t2131 = f__json(v0, v1, v2);
 void * t2132 = f_take(t2131);
 return t2132;
 }
-static void * f__long_of(int64_t v0) { return x_nemi_apple_long_of(v0); }
+static inline void * f__long_of(int64_t v0) { return x_nemi_apple_long_of(v0); }
 static void * f_long_of(int64_t v0) {
 void * t2133 = f__long_of(v0);
 void * t2134 = f_take(t2133);
 return t2134;
 }
 static inline uint8_t f_is_key(void * v0) { return x_nemi_apple_is_key(v0) != 0; }
-static void * f__new_text(void * v0, void * v1, int64_t v2) { return x_nemi_apple_new_text(v0, v1, v2); }
+static inline void * f__new_text(void * v0, void * v1, int64_t v2) { return x_nemi_apple_new_text(v0, v1, v2); }
 static void * f_new_text(void * v0, void * v1, int64_t v2) {
 void * t2135 = f__new_text(v0, v1, v2);
 void * t2136 = f_own(t2135);
@@ -17933,47 +18086,47 @@ return t2136;
 }
 static inline uint8_t f_is_supported(void * v0) { return x_nemi_apple_is_supported(v0) != 0; }
 static inline uint8_t f_can_see(void * v0, int64_t v1) { return x_nemi_apple_can_see(v0, v1) != 0; }
-static void f_set_seen(void * v0, int64_t v1) { x_nemi_apple_set_seen(v0, v1); }
-static void f_set_planes(void * v0, int64_t v1) { x_nemi_apple_set_planes(v0, v1); }
-static void f_set_light(void * v0, uint8_t v1) { x_nemi_apple_set_light(v0, v1); }
-static void f_run_session(void * v0, void * v1, int64_t v2) { x_nemi_apple_run_session(v0, v1, v2); }
-static void f_add_anchor(void * v0, void * v1) { x_nemi_apple_add_anchor(v0, v1); }
-static void f_remove_anchor(void * v0, void * v1) { x_nemi_apple_remove_anchor(v0, v1); }
+static inline void f_set_seen(void * v0, int64_t v1) { x_nemi_apple_set_seen(v0, v1); }
+static inline void f_set_planes(void * v0, int64_t v1) { x_nemi_apple_set_planes(v0, v1); }
+static inline void f_set_light(void * v0, uint8_t v1) { x_nemi_apple_set_light(v0, v1); }
+static inline void f_run_session(void * v0, void * v1, int64_t v2) { x_nemi_apple_run_session(v0, v1, v2); }
+static inline void f_add_anchor(void * v0, void * v1) { x_nemi_apple_add_anchor(v0, v1); }
+static inline void f_remove_anchor(void * v0, void * v1) { x_nemi_apple_remove_anchor(v0, v1); }
 static inline double f_taken_at(void * v0) { return x_nemi_apple_taken_at(v0); }
 static inline int64_t f_tracking(void * v0) { return x_nemi_apple_tracking(v0); }
 static inline double f_brightness(void * v0) { return x_nemi_apple_brightness(v0); }
 static inline double f_warmth(void * v0) { return x_nemi_apple_warmth(v0); }
-static void * f_picture_api(void * v0) { return x_nemi_apple_picture(v0); }
-static void * f_depth_map(void * v0) { return x_nemi_apple_depth_map(v0); }
-static void * f_sureness(void * v0) { return x_nemi_apple_sureness(v0); }
+static inline void * f_picture_api(void * v0) { return x_nemi_apple_picture(v0); }
+static inline void * f_depth_map(void * v0) { return x_nemi_apple_depth_map(v0); }
+static inline void * f_sureness(void * v0) { return x_nemi_apple_sureness(v0); }
 static inline int64_t f_alignment(void * v0) { return x_nemi_apple_alignment(v0); }
 static inline int64_t f_class_of_plane(void * v0) { return x_nemi_apple_class_of_plane(v0); }
 static inline float f_wide(void * v0) { return x_nemi_apple_wide(v0); }
 static inline float f_high(void * v0) { return x_nemi_apple_high(v0); }
 static inline uint8_t f_is_tracked(void * v0) { return x_nemi_apple_is_tracked(v0) != 0; }
 static inline int64_t f_orientation(void * v0) { return x_nemi_apple_orientation(v0); }
-static void f_remove_api(void * v0, void * v1) { x_nemi_apple_remove(v0, v1); }
-static void * f_cls(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_objc_getClass(s0); }
+static inline void f_remove_api(void * v0, void * v1) { x_nemi_apple_remove(v0, v1); }
+static inline void * f_cls(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_objc_getClass(s0); }
 static void * f_sel_objc(tn_str * v0) {
 int32_t t2137 = v0->len;
 void * t2138 = f_sel_core(v0, ((int64_t)((int64_t)t2137)));
 return t2138;
 }
-static void * f_protocol(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_objc_getProtocol(s0); }
-static void * f_take(void * v0) { return x_fdg_objc_take(v0); }
-static void * f_own(void * v0) { return x_fdg_objc_own(v0); }
-static void * f_nil(void) { return x_fdg_objc_nil(); }
+static inline void * f_protocol(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_objc_getProtocol(s0); }
+static inline void * f_take(void * v0) { return x_fdg_objc_take(v0); }
+static inline void * f_own(void * v0) { return x_fdg_objc_own(v0); }
+static inline void * f_nil(void) { return x_fdg_objc_nil(); }
 static inline uint8_t f_is_nil(void * v0) { return x_fdg_objc_is_nil(v0) != 0; }
-static void * f_raw(void * v0) { return x_fdg_objc_raw(v0); }
-static void * f_borrow(void * v0) { return x_fdg_objc_raw(v0); }
+static inline void * f_raw(void * v0) { return x_fdg_objc_raw(v0); }
+static inline void * f_borrow(void * v0) { return x_fdg_objc_raw(v0); }
 static inline int64_t f_key(void * v0) { return x_fdg_objc_key(v0); }
-static void * f_retain(void * v0) { return x_objc_retain(v0); }
-static void f_release_objc(void * v0) { x_objc_release(v0); }
-static void * f_autorelease(void * v0) { return x_objc_autorelease(v0); }
+static inline void * f_retain(void * v0) { return x_objc_retain(v0); }
+static inline void f_release_objc(void * v0) { x_objc_release(v0); }
+static inline void * f_autorelease(void * v0) { return x_objc_autorelease(v0); }
 static inline int64_t f_retain_count(void * v0) { return x_fdg_objc_retain_count(v0); }
-static void * f_pool(void) { return x_fdg_objc_pool(); }
-static void f_drain(void * v0) { x_fdg_objc_drain(v0); }
-static void * f_lend(void * v0) { return x_objc_retain(v0); }
+static inline void * f_pool(void) { return x_fdg_objc_pool(); }
+static inline void f_drain(void * v0) { x_fdg_objc_drain(v0); }
+static inline void * f_lend(void * v0) { return x_objc_retain(v0); }
 static void * f_send_objc(void * v0, tn_str * v1) {
 uint8_t v2;
 int32_t t2139 = v1->len;
@@ -18123,27 +18276,27 @@ void * t2211 = f_imp(v3);
 uint8_t t2212 = f_add_method(v0, t2210, t2211, v2);
 return t2212;
 }
-static void * f_block(void * v0) { return x_fdg_objc_block_p_p(v0); }
-static void * f_block1(void * v0) { return x_fdg_objc_block_p_p(v0); }
-static void * f_block2(void * v0) { return x_fdg_objc_block_p_p(v0); }
-static void * f_block3(void * v0) { return x_fdg_objc_block_p_p(v0); }
-static void * f_block1_bool(void * v0) { return x_fdg_objc_block_p_p(v0); }
-static void * f_block2_bool(void * v0) { return x_fdg_objc_block_p_p(v0); }
-static void * f_block1_id(void * v0) { return x_fdg_objc_block_p_p(v0); }
-static void * f_block2_id(void * v0) { return x_fdg_objc_block_p_p(v0); }
-static void f_struct_f64x2(tn_arr * v0, void * v1, void * v2, uint64_t v3, uint64_t v4) { x_fdg_objc_ret_d2(v0->p, v1, v2, v3, v4); }
-static void f_struct_f64x4(tn_arr * v0, void * v1, void * v2, uint64_t v3, uint64_t v4) { x_fdg_objc_ret_d4(v0->p, v1, v2, v3, v4); }
-static void f_struct_u64x2(tn_arr * v0, void * v1, void * v2, uint64_t v3, uint64_t v4) { x_fdg_objc_ret_u2(v0->p, v1, v2, v3, v4); }
-static void f_struct_u64x3(tn_arr * v0, void * v1, void * v2, uint64_t v3, uint64_t v4) { x_fdg_objc_ret_u3(v0->p, v1, v2, v3, v4); }
-static void f_struct_u64x4(tn_arr * v0, void * v1, void * v2, uint64_t v3, uint64_t v4) { x_fdg_objc_ret_u4(v0->p, v1, v2, v3, v4); }
-static void f_struct_u64x6(tn_arr * v0, void * v1, void * v2, uint64_t v3, uint64_t v4) { x_fdg_objc_ret_u6(v0->p, v1, v2, v3, v4); }
+static inline void * f_block(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f_block1(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f_block2(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f_block3(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f_block1_bool(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f_block2_bool(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f_block1_id(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void * f_block2_id(void * v0) { return x_fdg_objc_block_p_p(v0); }
+static inline void f_struct_f64x2(tn_arr * v0, void * v1, void * v2, uint64_t v3, uint64_t v4) { x_fdg_objc_ret_d2(v0->p, v1, v2, v3, v4); }
+static inline void f_struct_f64x4(tn_arr * v0, void * v1, void * v2, uint64_t v3, uint64_t v4) { x_fdg_objc_ret_d4(v0->p, v1, v2, v3, v4); }
+static inline void f_struct_u64x2(tn_arr * v0, void * v1, void * v2, uint64_t v3, uint64_t v4) { x_fdg_objc_ret_u2(v0->p, v1, v2, v3, v4); }
+static inline void f_struct_u64x3(tn_arr * v0, void * v1, void * v2, uint64_t v3, uint64_t v4) { x_fdg_objc_ret_u3(v0->p, v1, v2, v3, v4); }
+static inline void f_struct_u64x4(tn_arr * v0, void * v1, void * v2, uint64_t v3, uint64_t v4) { x_fdg_objc_ret_u4(v0->p, v1, v2, v3, v4); }
+static inline void f_struct_u64x6(tn_arr * v0, void * v1, void * v2, uint64_t v3, uint64_t v4) { x_fdg_objc_ret_u6(v0->p, v1, v2, v3, v4); }
 static inline double f_f64_at(tn_arr * v0, int64_t v1) { return x_fdg_objc_f64_at(v0->p, v1); }
 static inline float f_f32_at(tn_arr * v0, int64_t v1, int64_t v2) { return x_fdg_objc_f32_at(v0->p, v1, v2); }
-static void * f_out(void) { return x_fdg_objc_out(); }
+static inline void * f_out(void) { return x_fdg_objc_out(); }
 static inline uint64_t f_word(void * v0, int64_t v1) { return x_fdg_objc_word(v0, v1); }
 static inline double f_word_f64(void * v0, int64_t v1) { return x_fdg_objc_word_f64(v0, v1); }
 static inline float f_word_f32(void * v0, int64_t v1, int64_t v2) { return x_fdg_objc_word_f32(v0, v1, v2); }
-static void f_simple(void * v0, int32_t v1) {
+static inline void f_simple(void * v0, int32_t v1) {
 ((void (*)(void *, int32_t, float, float, float, float, int64_t, int32_t))*(void **)v0)(v0, v1, (0.0f), (0.0f), (0.0f), (0.0f), INT64_C(0), 0);
 }
 static inline int32_t f_modifiers(int64_t v0) {
@@ -18201,17 +18354,17 @@ break;
 }
 return (((t2213 | t2215) | t2217) | t2219);
 }
-static void * f_sel_core(tn_str * v0, int64_t v1) { return x_fdg_objc_sel((const char *)v0->d, v1); }
-static void * f_sel_at(tn_str * v0, int64_t v1) { return x_fdg_objc_sel_lit((const char *)v0->d, v1); }
+static inline void * f_sel_core(tn_str * v0, int64_t v1) { return x_fdg_objc_sel((const char *)v0->d, v1); }
+static inline void * f_sel_at(tn_str * v0, int64_t v1) { return x_fdg_objc_sel_lit((const char *)v0->d, v1); }
 static void * f_objc_sel_literal(tn_str * v0) {
 int32_t t2221 = v0->len;
 void * t2222 = f_sel_at(v0, ((int64_t)((int64_t)t2221)));
 return t2222;
 }
-static void * f_send_core(void * v0, void * v1) { return x_objc_msgSend_p_p_p(v0, v1); }
-static void * f_send_p(void * v0, void * v1, void * v2) { return x_objc_msgSend_p_p_p_p(v0, v1, v2); }
-static void * f_send_s(void * v0, void * v1, tn_str * v2) { char b2[64]; char *s2 = tn_cstr_at(v2, b2, 2); return x_objc_msgSend_p_p_s_p(v0, v1, s2); }
-static tn_str * f_send_text(void * v0, void * v1) { return tn_from_cstr(x_objc_msgSend_p_p_s(v0, v1)); }
+static inline void * f_send_core(void * v0, void * v1) { return x_objc_msgSend_p_p_p(v0, v1); }
+static inline void * f_send_p(void * v0, void * v1, void * v2) { return x_objc_msgSend_p_p_p_p(v0, v1, v2); }
+static inline void * f_send_s(void * v0, void * v1, tn_str * v2) { char b2[64]; char *s2 = tn_cstr_at(v2, b2, 2); return x_objc_msgSend_p_p_s_p(v0, v1, s2); }
+static inline tn_str * f_send_text(void * v0, void * v1) { return tn_from_cstr(x_objc_msgSend_p_p_s(v0, v1)); }
 static inline uint8_t f_send_bool(void * v0, void * v1, void * v2) { return x_objc_msgSend_p_p_p_b(v0, v1, v2) != 0; }
 static inline int32_t f_family(tn_str * v0, int64_t v1) { return x_fdg_objc_family((const char *)v0->d, v1); }
 static inline uint8_t f_gives(void * v0, void * v1) { return x_fdg_objc_gives(v0, v1) != 0; }
@@ -18241,11 +18394,11 @@ default: __builtin_unreachable();
 }
 return t2224;
 }
-static void * f_new_class(void * v0, tn_str * v1, int64_t v2) { char b1[64]; char *s1 = tn_cstr_at(v1, b1, 1); return x_objc_allocateClassPair(v0, s1, v2); }
-static void f_register_core(void * v0) { x_objc_registerClassPair(v0); }
+static inline void * f_new_class(void * v0, tn_str * v1, int64_t v2) { char b1[64]; char *s1 = tn_cstr_at(v1, b1, 1); return x_objc_allocateClassPair(v0, s1, v2); }
+static inline void f_register_core(void * v0) { x_objc_registerClassPair(v0); }
 static inline uint8_t f_add_method(void * v0, void * v1, void * v2, tn_str * v3) { char b3[64]; char *s3 = tn_cstr_at(v3, b3, 3); return x_class_addMethod(v0, v1, v2, s3) != 0; }
 static inline uint8_t f_add_protocol(void * v0, void * v1) { return x_class_addProtocol(v0, v1) != 0; }
-static void * f_imp(void * v0) { return x_imp_implementationWithBlock(v0); }
+static inline void * f_imp(void * v0) { return x_imp_implementationWithBlock(v0); }
 static inline uint8_t f_null_core(void * v0) { return x_fdg_objc_is_null(v0) != 0; }
 static inline int32_t f_open_lambda(void * v0, int32_t v1, int32_t v2, float v3, float v4, float v5) {
 S_2_Haptics * t2230 = *(S_2_Haptics * *)((char *)v0 + 8);
@@ -18509,7 +18662,7 @@ void * t2279 = t2278->f3;
 tn_str * t2280 = f_text(v2);
 ((void (*)(void *, tn_str *))*(void **)t2279)(t2279, t2280);
 }
-static void f_run_lambda_phone_610(void * v0, void * v1) {
+static inline void f_run_lambda_phone_610(void * v0, void * v1) {
 S_5_Phone * t2281 = *(S_5_Phone * *)((char *)v0 + 8);
 S_5_Host * t2282 = t2281->f0;
 void * t2283 = t2282->f4;
@@ -18527,7 +18680,7 @@ tn_objc_take(v2, 0);
 S_5_Phone * t2286 = *(S_5_Phone * *)((char *)v0 + 8);
 f__keyboard(t2286, v1, v2);
 }
-static void f_run_lambda_phone_613(void * v0, void * v1, void * v2) {
+static inline void f_run_lambda_phone_613(void * v0, void * v1, void * v2) {
 S_5_Phone * t2287 = *(S_5_Phone * *)((char *)v0 + 8);
 S_5_Host * t2288 = t2287->f0;
 void * t2289 = t2288->f7;
@@ -18663,7 +18816,7 @@ tn_cb_began(v0);
 uint8_t t2312 = f__launched(v1, v2, v3);
 return t2312;
 }
-static void * f_run_lambda_phone_637(void * v0, void * v1) {
+static inline void * f_run_lambda_phone_637(void * v0, void * v1) {
 tn_cb_hold(v0, v1);
 tn_cb_frees(v0);
 S_5_Phone * t2313 = *(S_5_Phone * *)((char *)v0 + 8);
@@ -18675,7 +18828,7 @@ tn_objc_take(v2, 0);
 S_5_Phone * t2315 = *(S_5_Phone * *)((char *)v0 + 8);
 f__keep(t2315, v2);
 }
-static void f_run_lambda_phone_639(void * v0, void * v1, void * v2) {
+static inline void f_run_lambda_phone_639(void * v0, void * v1, void * v2) {
 S_5_Phone * t2316 = *(S_5_Phone * *)((char *)v0 + 8);
 S_5_Host * t2317 = t2316->f0;
 void * t2318 = t2317->f11;
@@ -18866,6 +19019,10 @@ void nemi_apple_fdg_thread_end(void); /* frees all memory of this thread; call b
 const char *nemi_apple_fdg_error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */
 int32_t nemi_apple_fdg_error_code(void); /* the variant of an error enum after `fail`, else -1 */
 void nemi_apple_fdg_on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */
+typedef struct fl_memory fl_memory; /* memory for data that stays between calls (spec/export.md, Memory of its own) */
+fl_memory *nemi_apple_fdg_memory_new(int64_t bytes); /* bytes: about how much it will hold, or 0; NULL without memory */
+fl_memory *nemi_apple_fdg_memory_use(fl_memory *m); /* calls on this thread keep what they make in m, NULL: as usual; gives what was used before */
+int32_t nemi_apple_fdg_memory_free(fl_memory *m); /* frees all that is in m, on any thread; 0 when m is in use */
 
 void nemi_apple_fdg_mac_run(int32_t presence, fl_fn_void__void configure, fl_fn_int__f64 wish, fl_fn_ptr_ptr__void opened, fl_fn_f64_f64_f64__void sized, fl_fn_int_f32_f32_f32_f32_long_int__void happened, fl_fn_str__void file, fl_fn_f64_f64_f64_f64__void edges, fl_fn_bool__void filled, fl_fn_void__bool ended, fl_fn_void__void turn, fl_fn_void__void stop, fl_fn_void__void left, fl_fn_void__void closed);
 void nemi_apple_fdg_mac_title(void *window, fl_str text);
@@ -19840,6 +19997,9 @@ __attribute__((visibility("default"))) void nemi_apple_fdg_thread_end(void) { tn
 __attribute__((visibility("default"))) const char *nemi_apple_fdg_error(void) { return tn_lib_error(); }
 __attribute__((visibility("default"))) int32_t nemi_apple_fdg_error_code(void) { return tn_lib_error_code(); }
 __attribute__((visibility("default"))) void nemi_apple_fdg_on_error(void (*h)(void *, const char *), void *ctx) { tn_lib_on_error(h, ctx); }
+__attribute__((visibility("default"))) fl_memory *nemi_apple_fdg_memory_new(int64_t bytes) { return (fl_memory *)tn_lib_memory_new(bytes); }
+__attribute__((visibility("default"))) fl_memory *nemi_apple_fdg_memory_use(fl_memory *m) { return (fl_memory *)tn_lib_memory_use((tn_lib_memory *)m); }
+__attribute__((visibility("default"))) int32_t nemi_apple_fdg_memory_free(fl_memory *m) { return tn_lib_memory_free((tn_lib_memory *)m); }
 extern const char nemi_apple_fdg_files[];
 __attribute__((constructor)) static void fl_files(void) { tn_lib_files = nemi_apple_fdg_files; }
 #endif

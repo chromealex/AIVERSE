@@ -159,6 +159,10 @@ void nemi_apple_fdg_thread_end(void); /* frees all memory of this thread; call b
 const char *nemi_apple_fdg_error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */
 int32_t nemi_apple_fdg_error_code(void); /* the variant of an error enum after `fail`, else -1 */
 void nemi_apple_fdg_on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */
+typedef struct fl_memory fl_memory; /* memory for data that stays between calls (spec/export.md, Memory of its own) */
+fl_memory *nemi_apple_fdg_memory_new(int64_t bytes); /* bytes: about how much it will hold, or 0; NULL without memory */
+fl_memory *nemi_apple_fdg_memory_use(fl_memory *m); /* calls on this thread keep what they make in m, NULL: as usual; gives what was used before */
+int32_t nemi_apple_fdg_memory_free(fl_memory *m); /* frees all that is in m, on any thread; 0 when m is in use */
 
 void nemi_apple_fdg_mac_run(int32_t presence, fl_fn_void__void configure, fl_fn_int__f64 wish, fl_fn_ptr_ptr__void opened, fl_fn_f64_f64_f64__void sized, fl_fn_int_f32_f32_f32_f32_long_int__void happened, fl_fn_str__void file, fl_fn_f64_f64_f64_f64__void edges, fl_fn_bool__void filled, fl_fn_void__bool ended, fl_fn_void__void turn, fl_fn_void__void stop, fl_fn_void__void left, fl_fn_void__void closed);
 void nemi_apple_fdg_mac_title(void *window, fl_str text);

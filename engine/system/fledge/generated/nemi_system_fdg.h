@@ -194,6 +194,10 @@ void nemi_system_fdg_thread_end(void); /* frees all memory of this thread; call 
 const char *nemi_system_fdg_error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */
 int32_t nemi_system_fdg_error_code(void); /* the variant of an error enum after `fail`, else -1 */
 void nemi_system_fdg_on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */
+typedef struct fl_memory fl_memory; /* memory for data that stays between calls (spec/export.md, Memory of its own) */
+fl_memory *nemi_system_fdg_memory_new(int64_t bytes); /* bytes: about how much it will hold, or 0; NULL without memory */
+fl_memory *nemi_system_fdg_memory_use(fl_memory *m); /* calls on this thread keep what they make in m, NULL: as usual; gives what was used before */
+int32_t nemi_system_fdg_memory_free(fl_memory *m); /* frees all that is in m, on any thread; 0 when m is in use */
 
 int64_t nemi_system_fdg_udp_open(int32_t port, int32_t family, bool loopback, bool broadcast);
 bool nemi_system_fdg_udp_send(int64_t socket, bool v6, fl_arr_u8 to, void *data, int32_t size);

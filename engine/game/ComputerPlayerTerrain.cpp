@@ -1,13 +1,18 @@
-// Terrain analysis for the computer player (see ComputerPlayerTerrain.h). Integer maths only, deterministic.
+// Terrain analysis for the computer player (see ComputerPlayerTerrain.h): the C++ side of engine/fledge/rival_ground.fdg.
 #include "ComputerPlayerTerrain.h"
-#include "engine/nav/BestFirstSearch.h"
+#include "engine/fledge/Call.h"
 #include <algorithm>
-#include <queue>
 
 namespace nemi::game {
+using namespace fledge::detail;
+
+namespace {
+template <class T> Items all(const std::vector<T>& list) { return items(std::span(list)); }
+Items around(const MapGrid& g) { return g.surf ? all(g.surf->tab->nb) : Items{}; }
+Items cliffs(const MapGrid& g) { return g.hf || g.surf ? Items{} : all(g.level); }   // where levels say who can climb
+} // namespace
 
 void AITerrain::build(Simulation& sim, GameCore& m, const std::vector<uint8_t>* savedPass) {
-    World& wd = sim.world();
     const MapGrid& g = m.state(sim).grid;
     const Rules& R = m.rules();
     cells = int(g.flags.size());
@@ -15,90 +20,32 @@ void AITerrain::build(Simulation& sim, GameCore& m, const std::vector<uint8_t>* 
     sphere = g.surf != nullptr;
     elev.assign(size_t(cells), 0);
     pass.assign(size_t(cells), 0);
-    const Real lh = R.levelHeight > Real{} ? R.levelHeight : Real::fromInt(1);
-    const uint16_t lim = g.slopeLimitFor(kLayerGround);
-    // terrain only (no structures, trees or rocks): the analysis must come out the same whenever it is built
-    // (match start, or the first think after loading a save state)
+    clear.assign(size_t(cells), 15);
+    over.assign(size_t(cells), 0);
+    crest.assign(size_t(cells), 0);
+    if (!cells) return;
     // walkable = terrain minus neutral blockers (trees, mines, rocks); player structures don't count (they die).
     // A loaded save state hands back the mask computed at match start, so the analysis comes out the same
     // after loading as in the original run.
     const bool fromSave = savedPass && savedPass->size() == size_t(cells);
-    std::vector<uint8_t> playerBlock(size_t(cells), 0);
+    std::vector<int32_t> built;
     if (!fromSave)
-        wd.each<Footprint, Owner>([&](Entity, Footprint& f, Owner& o) {
-            if (o.player == 0 || o.player == kHostileNeutral) return;
-            for (int y = f.y; y < f.y + f.h; ++y)
-                for (int x = f.x; x < f.x + f.w; ++x)
-                    if (x >= 0 && y >= 0 && x < g.w && y < g.h) playerBlock[size_t(y * g.w + x)] = 1;
+        sim.world().each<Footprint, Owner>([&](Entity, Footprint& f, Owner& o) {
+            if (o.player != 0 && o.player != kHostileNeutral) built.insert(built.end(), {f.x, f.y, f.w, f.h});
         });
-    int32_t lo = 1 << 30, hi = -(1 << 30);
-    for (int c = 0; c < cells; ++c) {
-        const size_t i = size_t(c);
-        const bool ground = (g.flags[i] & kCellGround) && (!g.hf || g.slope.empty() || g.slope[i] <= lim);
-        pass[i] = fromSave ? (*savedPass)[i] : ground && (!g.blocked[i] || playerBlock[i]) ? 1 : 0;
-        Real h{};
-        if (sphere) h = g.surf->cellHeight(c) / lh;
-        else if (g.hf) h = g.cellHeight(c % g.w, c / g.w) / lh;
-        else h = Real::fromInt(g.level[i]);
-        elev[i] = int32_t((h * kUnit).floorInt());
-        if (g.flags[i] & kCellGround) { lo = std::min(lo, elev[i]); hi = std::max(hi, elev[i]); }
+    std::vector<Real> hills;
+    if (sphere || g.hf) {
+        hills.reserve(size_t(cells));
+        for (int c = 0; c < cells; ++c) hills.push_back(sphere ? g.surf->cellHeight(c) : g.cellHeight(c % g.w, c / g.w));
     }
-    relief = hi - lo >= kUnit / 4;
-    // corridor width: BFS from every non-walkable cell (4 neighbours, map edge counts as a wall)
-    clear.assign(size_t(cells), 15);
-    std::vector<int> q;
-    q.reserve(size_t(cells));
-    auto nb4 = [&](int c, int k) {
-        if (sphere) return g.surf->neighbor(c, k);
-        static constexpr int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
-        const int x = c % w + dx[k], y = c / w + dy[k];
-        return x >= 0 && y >= 0 && x < w && y < g.h ? y * w + x : -1;
-    };
-    for (int c = 0; c < cells; ++c) {
-        bool edge = !pass[size_t(c)];
-        if (!edge) for (int k = 0; k < 4; ++k) if (nb4(c, k) < 0) edge = true;
-        if (edge) { clear[size_t(c)] = pass[size_t(c)] ? 1 : 0; q.push_back(c); }
-    }
-    for (size_t qi = 0; qi < q.size(); ++qi) {
-        const int c = q[qi];
-        const uint8_t d = clear[size_t(c)];
-        if (d >= 15) continue;
-        for (int k = 0; k < 4; ++k) {
-            const int n = nb4(c, k);
-            if (n < 0 || clear[size_t(n)] <= d + 1) continue;
-            clear[size_t(n)] = uint8_t(d + 1);
-            q.push_back(n);
-        }
-    }
-    // highest / lowest ground within kOverR cells: kOverR passes of a 3x3 max / min filter
-    std::vector<int32_t> mx = elev, mn = elev, tmx = elev, tmn = elev;
-    if (relief) {
-        for (int pass_ = 0; pass_ < kOverR; ++pass_) {
-            for (int c = 0; c < cells; ++c) {
-                int32_t a = mx[size_t(c)], b = mn[size_t(c)];
-                for (int k = 0; k < 8; ++k) {
-                    int n;
-                    if (sphere) n = g.surf->neighbor(c, k);
-                    else {
-                        static constexpr int dx[8] = {1, -1, 0, 0, 1, 1, -1, -1}, dy[8] = {0, 0, 1, -1, 1, -1, 1, -1};
-                        const int x = c % w + dx[k], y = c / w + dy[k];
-                        n = x >= 0 && y >= 0 && x < w && y < g.h ? y * w + x : -1;
-                    }
-                    if (n < 0) continue;
-                    a = std::max(a, mx[size_t(n)]);
-                    b = std::min(b, mn[size_t(n)]);
-                }
-                tmx[size_t(c)] = a; tmn[size_t(c)] = b;
-            }
-            mx.swap(tmx); mn.swap(tmn);
-        }
-    }
-    over.assign(size_t(cells), 0);
-    crest.assign(size_t(cells), 0);
-    for (int c = 0; c < cells; ++c) {
-        over[size_t(c)] = std::max(0, mx[size_t(c)] - elev[size_t(c)]);
-        crest[size_t(c)] = elev[size_t(c)] - mn[size_t(c)];
-    }
+    const Real step = R.levelHeight > Real{} ? R.levelHeight : Real::fromInt(1);
+    const int h = cells / w;
+    const ThreadMemory memory;
+    relief = pick<Real>(nemi_fdg_rival_survey, nemi_fdg_rival_survey_float)(
+        w, h, all(g.flags), g.hf ? all(g.slope) : Items{}, all(g.blocked), g.slopeLimitFor(kLayerGround), all(built), fromSave ? all(*savedPass) : Items{},
+        all(pass), all(g.level), all(hills), value(step), all(elev));
+    nemi_fdg_rival_width(w, h, around(g), all(pass), all(clear));
+    if (relief) nemi_fdg_rival_overlook(w, h, around(g), all(elev), all(over), all(crest));
 }
 
 int AITerrain::nearestWalkable(const MapGrid& g, int c, int radius) const {
@@ -120,54 +67,18 @@ bool AITerrain::route(const MapGrid& g, int from, int to, int climbW, int exposu
     from = nearestWalkable(g, from);
     to = nearestWalkable(g, to);
     if (from < 0 || to < 0) return false;
-    std::vector<int32_t> dist(size_t(cells), kFar);
-    std::vector<int32_t> parent(size_t(cells), -1);
-    using Node = std::pair<int64_t, int>;   // (cost, cell): ties by cell index
-    nav::SearchFrontier<Node> open;   // SPATIUM best-first search (BestFirstSearch.h)
-    dist[size_t(from)] = 0;
-    open.push({0, from});
-    int visited = 0;
-    nav::runBestFirstSearch(open, [&](const Node& e) {
-        if (e.first != dist[size_t(e.second)]) return nav::SearchStep::Skip;
-        return e.second == to || ++visited > maxVisit ? nav::SearchStep::Stop : nav::SearchStep::Expand;
-    }, [&](const Node& e, auto&) {
-        const auto [d, c] = e;
-        neighbors(g, c, [&](int n, int step) {
-            int64_t cost = step;
-            const int32_t climb = elev[size_t(n)] - elev[size_t(c)];
-            if (climb > 0) cost += int64_t(climb) * climbW / kUnit;
-            cost += int64_t(over[size_t(n)]) * exposureW / kUnit;
-            if (avoid) cost += (*avoid)[size_t(n)];
-            const int64_t nd = d + cost;
-            if (nd >= kFar || nd >= dist[size_t(n)]) return;
-            dist[size_t(n)] = int32_t(nd);
-            parent[size_t(n)] = c;
-            open.push({nd, n});
-        });
-    });
-    if (dist[size_t(to)] >= kFar) return false;
-    for (int c = to; c != -1; c = parent[size_t(c)]) out.push_back(c);
-    std::reverse(out.begin(), out.end());
-    return true;
+    const ThreadMemory memory;
+    out = copiedAs<int>(nemi_fdg_rival_way(w, cells / w, around(g), all(pass), cliffs(g), all(g.flags), all(elev), all(over), avoid ? all(*avoid) : Items{},
+                                           climbW, exposureW, from, to, maxVisit));
+    return !out.empty();
 }
 
 void AITerrain::distances(const MapGrid& g, const std::vector<int>& from, int32_t limit, std::vector<int32_t>& out) const {
     out.assign(size_t(cells), kFar);
-    std::vector<int> q;
-    for (int c : from) {
-        const int s = nearestWalkable(g, c);
-        if (s >= 0 && out[size_t(s)] != 0) { out[size_t(s)] = 0; q.push_back(s); }
-    }
-    for (size_t qi = 0; qi < q.size(); ++qi) {
-        const int c = q[qi];
-        const int32_t d = out[size_t(c)];
-        if (d >= limit) continue;
-        neighbors(g, c, [&](int n, int step) {
-            if (step != 10 || out[size_t(n)] <= d + 10) return;   // BFS over orthogonal steps (exact for 4-paths)
-            out[size_t(n)] = d + 10;
-            q.push_back(n);
-        });
-    }
+    std::vector<int32_t> starts;
+    for (int c : from) starts.push_back(nearestWalkable(g, c));
+    const ThreadMemory memory;
+    nemi_fdg_rival_distances(w, cells / w, around(g), all(pass), cliffs(g), all(g.flags), all(starts), limit, all(out));
 }
 
 } // namespace nemi::game

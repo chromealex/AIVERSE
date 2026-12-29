@@ -163,7 +163,7 @@ jobs:
             tests/libraries/building_structure_graph_tests.cpp -o /tmp/nemi_building_structure_graph_tests
           # Compile the Renderer3D adapter even without a live GPU in CI.
           g++ $FLAGS tests/libraries/building_dual_leaf_restore_tests.cpp \
-            engine/world/SpatialWorld.cpp engine/world/TriangleCollision.cpp engine/core/Fixed.cpp engine/data/Json.cpp $FLEDGE \
+            engine/core/Fixed.cpp engine/data/Json.cpp $FLEDGE \
             -o /tmp/nemi_building_dual_leaf_restore_tests
           # Link the PNG encoder used by the preview without pulling other Studio editor operations.
           bash tools/fledge/object.sh /tmp/nemi_editor_fdg.o editor   # what a request for a building may say

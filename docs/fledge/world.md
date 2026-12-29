@@ -46,6 +46,10 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Streets of a city for cars and people: crossings, where to walk, turns of long and wide cars, the way to an address, stops and lines of buses | `traffic_map.fdg`, `traffic_walks.fdg`, `traffic_turns.fdg`, `traffic_routes.fdg`, `traffic_stops.fdg` | C++ of `engine/game/Traffic.cpp`, `TrafficCity.cpp`, `TrafficCommute.cpp` |
 | The step of a character's body: stance, slide along walls, steps, walls at its side, the rope | `body_walk.fdg` | C++ of `engine/actor/ActorMotor.cpp` |
 | Bots that fight: whom they see, where they go, when they shoot; ways over points, floors for a navigation mesh | `bot_mind.fdg`, `bot_ways.fdg` | C++ of `engine/bots/Combatant.h`, `Navigation.h`, `NavMesh.h` |
+| Sums of products and angles in 32-bit floats for scripts, the way of a straight line over a grid | `script_float.fdg` | C++ of `engine/game/ScriptIeee.cpp` |
+| Tiles of 2D games: files of tiles, which tiles a cell shows, the ground that tiles make | `tile_maps.fdg` | C++ of `engine/game/Tiles.cpp` |
+| The ground as a computer player sees it: how wide ways are, what is overlooked, ways that avoid it, distances | `rival_ground.fdg` | C++ of `engine/game/ComputerPlayerTerrain.cpp` |
+| Lanes between buildings, on flat maps and planets | `lanes.fdg` | C++ of `engine/game/Lanes.cpp` |
 
 ## Measurements and differences
 
@@ -141,6 +145,10 @@ and `plants.cpp` keep sums of its meshes and pictures.
 | A step of a body, among boxes; with modes | 0.23, 0.75 us; 0.94, 1.36 us | 0.28, 0.84 us; 1.08, 1.55 us |
 | A bot thinks, among 12 people; over 14 points | 2.66, 30.3 us | 2.57, 15.5 us |
 | A way over 60 points between boxes; the floors and rooms of 60 x 60 m | 141 us, 22.1 ms | 41 us, 20.7 ms |
+| Scripts: a sum, a sum of two products, an angle, sine with cosine, a line over a grid | 40, 49, 1478, 1602, 627 ns | 37, 65, 281, 561, 679 ns |
+| Tiles: a file of 12 sorts; a layer of 256 x 256 read, written; the ground of it; all its cells | 6.9, 523, 130, 979, 1570 us | 13.7, 62, 91, 399, 1477 us |
+| Ground of 256 x 256 cells with cliffs for a computer player, a way, distances | 4.6, 9.0, 2.9 ms | 1.4, 8.4, 2.0 ms |
+| The lanes of 9 buildings with their ways: flat, on a planet | 0.44, 5.5 ms | 0.44, 5.6 ms |
 - Leaves, grass and rocks against the old C++ built by Clang: 123492 rocks, all sizes, close-ups, skins, sheets, bark, far plants and the pictures of 20
   species of 21 are the same to the bit. In 14 of 135 meshes of grass a few numbers have another last bit, because GCC works out powers of
   constants itself. The skin of an acacia leaflet now ends at the edge of the leaflet; the C++ took the edge of the whole leaf for it (3 %
@@ -203,6 +211,10 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - Slower in traffic: single questions on streets without curves (a new way 0.04 to 0.2 us, a door 0.08 to 0.15 us, the axles of a car 12 to 31 ns), by
   the time of a call with many lists from C++.
 - The step of a body and bots are the same to the bit, with and without modes; `tests/fledge/actor_motor.cpp` and `actor_bots.cpp` keep digests of the
-  C++. The world of boxes (`SpatialWorld`) stays in C++ and answers questions. A step of a body is slower by 50 to 190 ns: the entry from C++, and with modes
-  a second one for `locomotion.fdg`. Both go when the world of boxes is in Fledge.
+  C++. The world of boxes (`SpatialWorld`) is an object of its own in Fledge that answers questions through C++. A step of a body is slower by 50 to 190 ns: the entry from C++, and with modes
+  a second one for `locomotion.fdg`. Both go when bodies ask the world of boxes in Fledge.
 - A bot asks only for the ways between points that its search meets, if its budget would allow all of them; else in the order of the C++.
+- Arithmetic of scripts, tiles, the ground of a computer player and lanes are the same to the bit; `tests/fledge/script_float.cpp`, `tile_maps.cpp`,
+  `rival_ground.cpp` and `lanes.cpp` keep digests of the C++. The view of 2D maps now asks for all cells at once (`resolveCells`).
+- Slower: a file of tiles (7 us once in a game), one cell of tiles (24 to 66 ns), the sum of two products and a line over a grid in scripts, by the
+  time of a call from C++.
