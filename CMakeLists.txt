@@ -3139,7 +3139,7 @@ add_library(nemi_game_view STATIC engine/view/game/GameView.cpp engine/view/game
     engine/view/game/GameShoreView.cpp engine/view/game/GameGroundCover.cpp engine/view/game/GamePictureStones.cpp engine/view/game/GameLiquids.cpp engine/view/game/GameHeat.cpp engine/view/game/GameGround.cpp
     engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/game/GameAnimate.cpp
     engine/view/game/GameViewDraw.cpp engine/view/game/GamePortrait.cpp
-    engine/view/game/GameLights.cpp engine/view/game/GameLightsData.cpp engine/view/game/GameGroundFx.cpp engine/view/fledge/MarkLook.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
+    engine/view/game/GameLights.cpp engine/view/fledge/SceneLights.cpp engine/view/game/GameGroundFx.cpp engine/view/fledge/MarkLook.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
     engine/view/game/GameFieldView.cpp engine/view/game/GridSceneView.cpp
     engine/view/game/DirectControls.cpp   # top-down hero sticks / buttons / follow camera (agent-topdown-control)
     engine/view/game/EncounterDecals.cpp   # boss encounters: telegraph decals, status rings (agent-df-encounters-glue)
@@ -4163,7 +4163,7 @@ if(TARGET nemi_editor_core) # lighting agent: light_* / lighting_set operations
     target_include_directories(nemi_editor_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include) # shared planetary forest document validator
 endif()
 if(TARGET nemi_tests) # lighting agent: GPU-free lighting logic under test
-    target_sources(nemi_tests PRIVATE engine/view/game/GameLightsData.cpp engine/render/QualityGovernor.cpp)
+    target_sources(nemi_tests PRIVATE engine/view/fledge/SceneLights.cpp engine/render/QualityGovernor.cpp)
 endif()
 
 # ---------------------------------------------------------------------------

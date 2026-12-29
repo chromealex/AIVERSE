@@ -445,6 +445,28 @@ Microseconds, the best of 75 runs, GCC on Linux; in brackets the ratio with Clan
 The last four run once for a game and are up to 1.3 us slower: about 1 us is the way of the document from `Json` to rows, which goes away with `Json` itself.
 Measure again then, and after the calls of Fledge PR 89 are in the pinned compiler.
 
+### Lights of a scene
+
+`scene_lights.fdg` has the lamps of types and maps, the flashes of a fight, day and night, clouds, storms and lightning; `SceneLights.cpp` is its C++ side.
+`GameLights.cpp` keeps what asks the view: which events flash, shadows under units, what is seen. The lamps of a picture are made in one call.
+
+7800 random games (types, lighting of the game and of the map, lamps, 18 pictures each) looked the same as with the old C++ to the fifth digit, but for one
+thing: `"contactShape": null` now counts as not said. Colours must be lists of three numbers; an object there used to mean black.
+
+Microseconds, GCC on Linux; in brackets the ratio with Clang:
+
+| | C++ | Fledge | Ratio |
+| --- | --- | --- | --- |
+| 2000 lamps of a picture | 125 | 84.8 | 0.68 (0.68) |
+| 10 lamps | 0.31 | 0.28 | 0.91 (0.95) |
+| reading 200 lamps of a map | 188 | 170 | 0.91 (1.07) |
+| reading the lights of 60 types | 73.6 | 104 | 1.41 (2.0) |
+| the lighting of a game and a map | 1.77 | 2.30 | 1.30 (1.6) |
+| the sky of a picture | 0.074 | 0.138 | 1.86 (2.5) |
+
+The three slower ones: two run once for a map and pay for the way from `Json` to rows, the third pays 0.06 us a picture for the call. To be measured again with the
+calls of Fledge PR 89.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

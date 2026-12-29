@@ -18,11 +18,11 @@ class DocumentRows {
 
 public:
     JsonRows rows = std::move(kept());
-    explicit DocumentRows(const Json& from) {
+    DocumentRows() { // to be filled by the caller
         rows.rows.clear();
         rows.texts.clear();
-        rows.add(from);
     }
+    explicit DocumentRows(const Json& from) : DocumentRows() { rows.add(from); }
     ~DocumentRows() {
         if (rows.rows.capacity() < (1u << 18) && rows.texts.capacity() < (1u << 21)) kept() = std::move(rows);
     }

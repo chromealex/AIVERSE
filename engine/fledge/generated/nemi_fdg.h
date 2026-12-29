@@ -9169,6 +9169,191 @@ FL_STATIC_ASSERT(offsetof(PathLook, usual) == 32);
 FL_STATIC_ASSERT(offsetof(PathLook, shift) == 36);
 FL_STATIC_ASSERT(offsetof(PathLook, sides) == 40);
 FL_STATIC_ASSERT(offsetof(PathLook, all) == 41);
+typedef struct Glow { vec3 colour; float radius; float intensity; float height; float flicker; float halo; int32_t while_building; int32_t spot; float angle; float softness; float pitch; float yaw; float sweep; float sweep_speed; float beam; float forward; float side; int32_t pattern; float rate; int32_t electric; int32_t night_only; } Glow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Glow) == 92);
+FL_STATIC_ASSERT(FL_ALIGNOF(Glow) == 4);
+FL_STATIC_ASSERT(offsetof(Glow, colour) == 0);
+FL_STATIC_ASSERT(offsetof(Glow, radius) == 12);
+FL_STATIC_ASSERT(offsetof(Glow, intensity) == 16);
+FL_STATIC_ASSERT(offsetof(Glow, height) == 20);
+FL_STATIC_ASSERT(offsetof(Glow, flicker) == 24);
+FL_STATIC_ASSERT(offsetof(Glow, halo) == 28);
+FL_STATIC_ASSERT(offsetof(Glow, while_building) == 32);
+FL_STATIC_ASSERT(offsetof(Glow, spot) == 36);
+FL_STATIC_ASSERT(offsetof(Glow, angle) == 40);
+FL_STATIC_ASSERT(offsetof(Glow, softness) == 44);
+FL_STATIC_ASSERT(offsetof(Glow, pitch) == 48);
+FL_STATIC_ASSERT(offsetof(Glow, yaw) == 52);
+FL_STATIC_ASSERT(offsetof(Glow, sweep) == 56);
+FL_STATIC_ASSERT(offsetof(Glow, sweep_speed) == 60);
+FL_STATIC_ASSERT(offsetof(Glow, beam) == 64);
+FL_STATIC_ASSERT(offsetof(Glow, forward) == 68);
+FL_STATIC_ASSERT(offsetof(Glow, side) == 72);
+FL_STATIC_ASSERT(offsetof(Glow, pattern) == 76);
+FL_STATIC_ASSERT(offsetof(Glow, rate) == 80);
+FL_STATIC_ASSERT(offsetof(Glow, electric) == 84);
+FL_STATIC_ASSERT(offsetof(Glow, night_only) == 88);
+typedef struct LitType { int32_t structure; int32_t box; int32_t ranged; int32_t splash; float size; int32_t abilities; } LitType; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LitType) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(LitType) == 4);
+FL_STATIC_ASSERT(offsetof(LitType, structure) == 0);
+FL_STATIC_ASSERT(offsetof(LitType, box) == 4);
+FL_STATIC_ASSERT(offsetof(LitType, ranged) == 8);
+FL_STATIC_ASSERT(offsetof(LitType, splash) == 12);
+FL_STATIC_ASSERT(offsetof(LitType, size) == 16);
+FL_STATIC_ASSERT(offsetof(LitType, abilities) == 20);
+typedef struct AbilityEffect { int32_t kind; float radius; } AbilityEffect; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AbilityEffect) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(AbilityEffect) == 4);
+FL_STATIC_ASSERT(offsetof(AbilityEffect, kind) == 0);
+FL_STATIC_ASSERT(offsetof(AbilityEffect, radius) == 4);
+typedef struct Flash { int32_t on; vec3 colour; float radius; float intensity; float time; float halo; } Flash; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Flash) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(Flash) == 4);
+FL_STATIC_ASSERT(offsetof(Flash, on) == 0);
+FL_STATIC_ASSERT(offsetof(Flash, colour) == 4);
+FL_STATIC_ASSERT(offsetof(Flash, radius) == 16);
+FL_STATIC_ASSERT(offsetof(Flash, intensity) == 20);
+FL_STATIC_ASSERT(offsetof(Flash, time) == 24);
+FL_STATIC_ASSERT(offsetof(Flash, halo) == 28);
+typedef struct TypeLights { int32_t first; int32_t count; float contact; int32_t contact_box; Flash attack; Flash projectile; Flash hit; Flash death; } TypeLights; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TypeLights) == 144);
+FL_STATIC_ASSERT(FL_ALIGNOF(TypeLights) == 4);
+FL_STATIC_ASSERT(offsetof(TypeLights, first) == 0);
+FL_STATIC_ASSERT(offsetof(TypeLights, count) == 4);
+FL_STATIC_ASSERT(offsetof(TypeLights, contact) == 8);
+FL_STATIC_ASSERT(offsetof(TypeLights, contact_box) == 12);
+FL_STATIC_ASSERT(offsetof(TypeLights, attack) == 16);
+FL_STATIC_ASSERT(offsetof(TypeLights, projectile) == 48);
+FL_STATIC_ASSERT(offsetof(TypeLights, hit) == 80);
+FL_STATIC_ASSERT(offsetof(TypeLights, death) == 112);
+typedef struct MapLamp { Glow glow; float x; float z; int32_t bake; int32_t source; } MapLamp; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(MapLamp) == 108);
+FL_STATIC_ASSERT(FL_ALIGNOF(MapLamp) == 4);
+FL_STATIC_ASSERT(offsetof(MapLamp, glow) == 0);
+FL_STATIC_ASSERT(offsetof(MapLamp, x) == 92);
+FL_STATIC_ASSERT(offsetof(MapLamp, z) == 96);
+FL_STATIC_ASSERT(offsetof(MapLamp, bake) == 100);
+FL_STATIC_ASSERT(offsetof(MapLamp, source) == 104);
+typedef struct SkyLight { vec3 sun_dir; float sun_intensity; vec3 sun; vec3 sky; vec3 ground; vec3 fog; float fog_density; float shadow_softness; vec3 zenith; float zenith_height; vec3 glow; float glow_strength; float snow_coat; int32_t tonemap; int32_t srgb_models; int32_t dome; int32_t disc; } SkyLight; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SkyLight) == 124);
+FL_STATIC_ASSERT(FL_ALIGNOF(SkyLight) == 4);
+FL_STATIC_ASSERT(offsetof(SkyLight, sun_dir) == 0);
+FL_STATIC_ASSERT(offsetof(SkyLight, sun_intensity) == 12);
+FL_STATIC_ASSERT(offsetof(SkyLight, sun) == 16);
+FL_STATIC_ASSERT(offsetof(SkyLight, sky) == 28);
+FL_STATIC_ASSERT(offsetof(SkyLight, ground) == 40);
+FL_STATIC_ASSERT(offsetof(SkyLight, fog) == 52);
+FL_STATIC_ASSERT(offsetof(SkyLight, fog_density) == 64);
+FL_STATIC_ASSERT(offsetof(SkyLight, shadow_softness) == 68);
+FL_STATIC_ASSERT(offsetof(SkyLight, zenith) == 72);
+FL_STATIC_ASSERT(offsetof(SkyLight, zenith_height) == 84);
+FL_STATIC_ASSERT(offsetof(SkyLight, glow) == 88);
+FL_STATIC_ASSERT(offsetof(SkyLight, glow_strength) == 100);
+FL_STATIC_ASSERT(offsetof(SkyLight, snow_coat) == 104);
+FL_STATIC_ASSERT(offsetof(SkyLight, tonemap) == 108);
+FL_STATIC_ASSERT(offsetof(SkyLight, srgb_models) == 112);
+FL_STATIC_ASSERT(offsetof(SkyLight, dome) == 116);
+FL_STATIC_ASSERT(offsetof(SkyLight, disc) == 120);
+typedef struct SkyPalette { vec3 sun; vec3 sky; vec3 ground; vec3 fog; float sun_k; } SkyPalette; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SkyPalette) == 52);
+FL_STATIC_ASSERT(FL_ALIGNOF(SkyPalette) == 4);
+FL_STATIC_ASSERT(offsetof(SkyPalette, sun) == 0);
+FL_STATIC_ASSERT(offsetof(SkyPalette, sky) == 12);
+FL_STATIC_ASSERT(offsetof(SkyPalette, ground) == 24);
+FL_STATIC_ASSERT(offsetof(SkyPalette, fog) == 36);
+FL_STATIC_ASSERT(offsetof(SkyPalette, sun_k) == 48);
+typedef struct SkyRules { SkyPalette day; SkyPalette night; int32_t cycle; int32_t water_reflections; int32_t combat_flashes; int32_t tonemap; int32_t srgb_models; float time; float day_length; float night_level; float forced_night; float clouds; float cloud_strength; float cloud_scale; float wind_x; float wind_z; float storm; int32_t sun_dir_set; vec3 sun_dir; float shadow_softness; float fog_density; int32_t dome; vec3 zenith; vec3 glow; float zenith_height; float glow_strength; int32_t disc; int32_t snow_fog_set; vec3 snow_fog; float snow_fog_amount; } SkyRules; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SkyRules) == 248);
+FL_STATIC_ASSERT(FL_ALIGNOF(SkyRules) == 4);
+FL_STATIC_ASSERT(offsetof(SkyRules, day) == 0);
+FL_STATIC_ASSERT(offsetof(SkyRules, night) == 52);
+FL_STATIC_ASSERT(offsetof(SkyRules, cycle) == 104);
+FL_STATIC_ASSERT(offsetof(SkyRules, water_reflections) == 108);
+FL_STATIC_ASSERT(offsetof(SkyRules, combat_flashes) == 112);
+FL_STATIC_ASSERT(offsetof(SkyRules, tonemap) == 116);
+FL_STATIC_ASSERT(offsetof(SkyRules, srgb_models) == 120);
+FL_STATIC_ASSERT(offsetof(SkyRules, time) == 124);
+FL_STATIC_ASSERT(offsetof(SkyRules, day_length) == 128);
+FL_STATIC_ASSERT(offsetof(SkyRules, night_level) == 132);
+FL_STATIC_ASSERT(offsetof(SkyRules, forced_night) == 136);
+FL_STATIC_ASSERT(offsetof(SkyRules, clouds) == 140);
+FL_STATIC_ASSERT(offsetof(SkyRules, cloud_strength) == 144);
+FL_STATIC_ASSERT(offsetof(SkyRules, cloud_scale) == 148);
+FL_STATIC_ASSERT(offsetof(SkyRules, wind_x) == 152);
+FL_STATIC_ASSERT(offsetof(SkyRules, wind_z) == 156);
+FL_STATIC_ASSERT(offsetof(SkyRules, storm) == 160);
+FL_STATIC_ASSERT(offsetof(SkyRules, sun_dir_set) == 164);
+FL_STATIC_ASSERT(offsetof(SkyRules, sun_dir) == 168);
+FL_STATIC_ASSERT(offsetof(SkyRules, shadow_softness) == 180);
+FL_STATIC_ASSERT(offsetof(SkyRules, fog_density) == 184);
+FL_STATIC_ASSERT(offsetof(SkyRules, dome) == 188);
+FL_STATIC_ASSERT(offsetof(SkyRules, zenith) == 192);
+FL_STATIC_ASSERT(offsetof(SkyRules, glow) == 204);
+FL_STATIC_ASSERT(offsetof(SkyRules, zenith_height) == 216);
+FL_STATIC_ASSERT(offsetof(SkyRules, glow_strength) == 220);
+FL_STATIC_ASSERT(offsetof(SkyRules, disc) == 224);
+FL_STATIC_ASSERT(offsetof(SkyRules, snow_fog_set) == 228);
+FL_STATIC_ASSERT(offsetof(SkyRules, snow_fog) == 232);
+FL_STATIC_ASSERT(offsetof(SkyRules, snow_fog_amount) == 244);
+typedef struct SkyNow { float night; float dusk; float time; float lightning; int32_t have_base; int32_t touched; } SkyNow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SkyNow) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(SkyNow) == 4);
+FL_STATIC_ASSERT(offsetof(SkyNow, night) == 0);
+FL_STATIC_ASSERT(offsetof(SkyNow, dusk) == 4);
+FL_STATIC_ASSERT(offsetof(SkyNow, time) == 8);
+FL_STATIC_ASSERT(offsetof(SkyNow, lightning) == 12);
+FL_STATIC_ASSERT(offsetof(SkyNow, have_base) == 16);
+FL_STATIC_ASSERT(offsetof(SkyNow, touched) == 20);
+typedef struct SkyPreview { int32_t on; float time; float clouds; float storm; } SkyPreview; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SkyPreview) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(SkyPreview) == 4);
+FL_STATIC_ASSERT(offsetof(SkyPreview, on) == 0);
+FL_STATIC_ASSERT(offsetof(SkyPreview, time) == 4);
+FL_STATIC_ASSERT(offsetof(SkyPreview, clouds) == 8);
+FL_STATIC_ASSERT(offsetof(SkyPreview, storm) == 12);
+typedef struct SkyMood { vec3 tint; float night_glow; float cover; float cloud_strength; float cloud_scale; float drift_x; float drift_z; float lamps; float halos; } SkyMood; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SkyMood) == 44);
+FL_STATIC_ASSERT(FL_ALIGNOF(SkyMood) == 4);
+FL_STATIC_ASSERT(offsetof(SkyMood, tint) == 0);
+FL_STATIC_ASSERT(offsetof(SkyMood, night_glow) == 12);
+FL_STATIC_ASSERT(offsetof(SkyMood, cover) == 16);
+FL_STATIC_ASSERT(offsetof(SkyMood, cloud_strength) == 20);
+FL_STATIC_ASSERT(offsetof(SkyMood, cloud_scale) == 24);
+FL_STATIC_ASSERT(offsetof(SkyMood, drift_x) == 28);
+FL_STATIC_ASSERT(offsetof(SkyMood, drift_z) == 32);
+FL_STATIC_ASSERT(offsetof(SkyMood, lamps) == 36);
+FL_STATIC_ASSERT(offsetof(SkyMood, halos) == 40);
+typedef struct LampPlace { vec3 ground; float yaw; float scale; float phase; float step; float health; int32_t glow; int32_t powered; int32_t key; int32_t dark; } LampPlace; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LampPlace) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(LampPlace) == 4);
+FL_STATIC_ASSERT(offsetof(LampPlace, ground) == 0);
+FL_STATIC_ASSERT(offsetof(LampPlace, yaw) == 12);
+FL_STATIC_ASSERT(offsetof(LampPlace, scale) == 16);
+FL_STATIC_ASSERT(offsetof(LampPlace, phase) == 20);
+FL_STATIC_ASSERT(offsetof(LampPlace, step) == 24);
+FL_STATIC_ASSERT(offsetof(LampPlace, health) == 28);
+FL_STATIC_ASSERT(offsetof(LampPlace, glow) == 32);
+FL_STATIC_ASSERT(offsetof(LampPlace, powered) == 36);
+FL_STATIC_ASSERT(offsetof(LampPlace, key) == 40);
+FL_STATIC_ASSERT(offsetof(LampPlace, dark) == 44);
+typedef struct Lamp { vec3 at; float radius; vec3 colour; float intensity; float priority; float halo; float halo_alpha; vec3 dir; float cos_outer; float cos_inner; float ground_y; float beam; int32_t key; float rank; } Lamp; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Lamp) == 80);
+FL_STATIC_ASSERT(FL_ALIGNOF(Lamp) == 4);
+FL_STATIC_ASSERT(offsetof(Lamp, at) == 0);
+FL_STATIC_ASSERT(offsetof(Lamp, radius) == 12);
+FL_STATIC_ASSERT(offsetof(Lamp, colour) == 16);
+FL_STATIC_ASSERT(offsetof(Lamp, intensity) == 28);
+FL_STATIC_ASSERT(offsetof(Lamp, priority) == 32);
+FL_STATIC_ASSERT(offsetof(Lamp, halo) == 36);
+FL_STATIC_ASSERT(offsetof(Lamp, halo_alpha) == 40);
+FL_STATIC_ASSERT(offsetof(Lamp, dir) == 44);
+FL_STATIC_ASSERT(offsetof(Lamp, cos_outer) == 56);
+FL_STATIC_ASSERT(offsetof(Lamp, cos_inner) == 60);
+FL_STATIC_ASSERT(offsetof(Lamp, ground_y) == 64);
+FL_STATIC_ASSERT(offsetof(Lamp, beam) == 68);
+FL_STATIC_ASSERT(offsetof(Lamp, key) == 72);
+FL_STATIC_ASSERT(offsetof(Lamp, rank) == 76);
 typedef struct Rgb { float r; float g; float b; } Rgb; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Rgb) == 12);
 FL_STATIC_ASSERT(FL_ALIGNOF(Rgb) == 4);
@@ -14476,6 +14661,71 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_WayRow) == FL_ALIGNOF(int64_t));
 typedef struct { WayBlock *ptr; int64_t len; } fl_arr_WayBlock;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_WayBlock) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_Glow
+#define FL_TYPE_fl_arr_Glow
+typedef struct { Glow *ptr; int64_t len; } fl_arr_Glow;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Glow) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_LitType
+#define FL_TYPE_fl_arr_LitType
+typedef struct { LitType *ptr; int64_t len; } fl_arr_LitType;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_LitType) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AbilityEffect
+#define FL_TYPE_fl_arr_AbilityEffect
+typedef struct { AbilityEffect *ptr; int64_t len; } fl_arr_AbilityEffect;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AbilityEffect) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_TypeLights
+#define FL_TYPE_fl_arr_TypeLights
+typedef struct { TypeLights *ptr; int64_t len; } fl_arr_TypeLights;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TypeLights) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_Flash
+#define FL_TYPE_fl_arr_Flash
+typedef struct { Flash *ptr; int64_t len; } fl_arr_Flash;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Flash) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_MapLamp
+#define FL_TYPE_fl_arr_MapLamp
+typedef struct { MapLamp *ptr; int64_t len; } fl_arr_MapLamp;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MapLamp) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SkyLight
+#define FL_TYPE_fl_arr_SkyLight
+typedef struct { SkyLight *ptr; int64_t len; } fl_arr_SkyLight;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SkyLight) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SkyRules
+#define FL_TYPE_fl_arr_SkyRules
+typedef struct { SkyRules *ptr; int64_t len; } fl_arr_SkyRules;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SkyRules) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SkyNow
+#define FL_TYPE_fl_arr_SkyNow
+typedef struct { SkyNow *ptr; int64_t len; } fl_arr_SkyNow;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SkyNow) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SkyPreview
+#define FL_TYPE_fl_arr_SkyPreview
+typedef struct { SkyPreview *ptr; int64_t len; } fl_arr_SkyPreview;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SkyPreview) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SkyMood
+#define FL_TYPE_fl_arr_SkyMood
+typedef struct { SkyMood *ptr; int64_t len; } fl_arr_SkyMood;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SkyMood) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_LampPlace
+#define FL_TYPE_fl_arr_LampPlace
+typedef struct { LampPlace *ptr; int64_t len; } fl_arr_LampPlace;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_LampPlace) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_Lamp
+#define FL_TYPE_fl_arr_Lamp
+typedef struct { Lamp *ptr; int64_t len; } fl_arr_Lamp;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Lamp) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_TerrainRow
 #define FL_TYPE_fl_arr_TerrainRow
 typedef struct { TerrainRow *ptr; int64_t len; } fl_arr_TerrainRow;
@@ -18612,6 +18862,20 @@ int64_t nemi_fdg_orb_marks_roads(int32_t cells, int32_t k, float radius, fl_arr_
 bool nemi_fdg_orb_marks_scan(int32_t row, fl_arr_int place, fl_arr_int beside, fl_arr_u8 bits, fl_arr_u8 flags, fl_arr_u8 sight, fl_arr_u8 owners, fl_arr_u8 rock, fl_arr_u8 marks, fl_arr_u8 seen_owners, fl_arr_u8 seen_rock, fl_arr_u8 seen_marks, fl_arr_u8 seen_roads, fl_arr_u8 done, fl_arr_Fix left, fl_arr_Fix hard, int32_t bit, bool land, bool rocks);
 bool nemi_fdg_orb_marks_scan_float(int32_t row, fl_arr_int place, fl_arr_int beside, fl_arr_u8 bits, fl_arr_u8 flags, fl_arr_u8 sight, fl_arr_u8 owners, fl_arr_u8 rock, fl_arr_u8 marks, fl_arr_u8 seen_owners, fl_arr_u8 seen_rock, fl_arr_u8 seen_marks, fl_arr_u8 seen_roads, fl_arr_u8 done, fl_arr_Float left, fl_arr_Float hard, int32_t bit, bool land, bool rocks);
 int64_t nemi_fdg_marks_paths(int32_t cells, int32_t k, float radius, fl_arr_f32 heights, fl_fn_f32_f32__f32 ground, float lift, fl_arr_WayRow rows, fl_arr_vec3 places, fl_arr_WayBlock blocks, fl_arr_vec3 ends, PathLook look, fl_arr_MarkPoint points, fl_arr_u32 corners);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Glow nemi_fdg_lights_types(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_LitType facts, fl_arr_str names, fl_arr_int counts, fl_arr_AbilityEffect effects, fl_arr_TypeLights to, fl_arr_Flash flashes, bool fixed);
+void nemi_fdg_lights_glow(fl_arr_u8 texts, fl_arr_TextSpot spots, bool fixed, fl_arr_Glow to);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_MapLamp nemi_fdg_lights_of_map(fl_arr_u8 texts, fl_arr_TextSpot spots, int32_t most, bool fixed);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_lights_rules(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_SkyLight base, fl_arr_f32 said, bool fixed, fl_arr_SkyRules to);
+void nemi_fdg_lights_sky(fl_arr_SkyRules r, fl_arr_SkyNow now, fl_arr_SkyLight light, fl_arr_SkyPreview preview, double seconds, float cycle);
+void nemi_fdg_lights_mood(fl_arr_SkyRules r, fl_arr_SkyNow now, fl_arr_SkyPreview preview, double seconds, double time, float cycle, fl_arr_SkyMood to);
+void nemi_fdg_lights_lamps(fl_arr_Glow glows, fl_arr_LampPlace places, fl_arr_Lamp to, float time, float night, fl_arr_SkyMood m, bool of_map);
+void nemi_fdg_lights_lamp(fl_arr_Glow g, vec3 ground, float yaw, float scale, float time, float phase, fl_arr_Lamp to);
+float nemi_fdg_lights_level(fl_arr_Glow g, float time, float phase, float health, bool powered, float night);
+vec3 nemi_fdg_lights_sun(vec3 noon, float time);
+float nemi_fdg_lights_lightning(double seconds, float storm);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_look_kind_name(int32_t kind);
 int32_t nemi_fdg_look_cell_kind(int32_t flags, bool dug);

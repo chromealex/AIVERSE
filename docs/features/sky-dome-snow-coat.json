@@ -11,7 +11,7 @@
     "engine/render/ModelShaders.h",
     "engine/render/Renderer3DModelBatches.cpp",
     "engine/view/game/GameLights.h",
-    "engine/view/game/GameLightsData.cpp",
+    "engine/view/fledge/SceneLights.cpp",
     "engine/view/game/GameTerrainRender.h",
     "engine/view/fledge/TerrainLook.cpp",
     "engine/view/game/GameView.cpp",
