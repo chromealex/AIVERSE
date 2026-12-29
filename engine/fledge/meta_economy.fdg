@@ -1,0 +1,494 @@
+// One player's purse in a game: shops, real-money orders, quests and passes, daily rewards, energy and mail.
+// A profile is a JSON object that the caller stores. Every function checks everything first and then changes the
+// profile, so a refusal leaves it as it was. `operation` names a request of the player: the same one again gives
+// Duplicate and changes nothing, however often a lost answer makes the player repeat it.
+
+use json
+use meta_data as base
+use meta_config as rules
+
+// What offers and tracks ask about a player: level, wins, days in the game; country, platform, rights.
+struct Context {
+	now: long
+	player: str
+	values: {str: long}
+	tags: {str: bool}
+}
+
+struct Mail {
+	id: str
+	reward: {str: long}
+	expires: long
+	metadata: json.Value
+}
+
+fn context(now: long, player: str) -> Context = Context { now, player, values: {}, tags: {} }
+
+fn new_profile(player: str) -> json.Value {
+	let p = base.nothing()
+	base.put(p, "version", base.number(1))
+	base.put(p, "player", json.Str(player))
+	base.put(p, "revision", base.number(0))
+	for k in ["balances", "progress", "attributes"] { base.put(p, k, base.nothing()) }
+	base.put(p, "claims", json.Arr([]))
+	for k in ["receipts", "uses", "daily", "energy", "mail", "orders"] { base.put(p, k, base.nothing()) }
+	return p
+}
+
+fn matches(condition: json.Value, c: Context) -> bool {
+	let low = condition["minimum"]
+	for k in keys(base.fields(low)) {
+		if !has(c.values, k)||c.values[k]<base.whole(low, k) { return false }
+	}
+	let high = condition["maximum"]
+	for k in keys(base.fields(high)) {
+		if !has(c.values, k)||c.values[k]>base.whole(high, k) { return false }
+	}
+	for t in json.items(condition["requiredTags"]) {
+		if !has(c.tags, json.str_of(t)) { return false }
+	}
+	for t in json.items(condition["excludedTags"]) {
+		if has(c.tags, json.str_of(t)) { return false }
+	}
+	for x in json.items(condition["all"]) {
+		if !matches(x, c) { return false }
+	}
+	for x in json.items(condition["none"]) {
+		if matches(x, c) { return false }
+	}
+	let some_of = json.items(condition["any"])
+	for x in some_of {
+		if matches(x, c) { return true }
+	}
+	return len(some_of)==0
+}
+
+fn valid_time(t: long) -> bool = t>=0&&t<=base.MOST
+
+fn active(schedule: json.Value, now: long) -> bool {
+	let start = base.whole(schedule, "start")
+	let end = base.whole(schedule, "end")
+	let period = base.whole(schedule, "period")
+	let lasts = base.whole(schedule, "duration")
+	return valid_time(now)&&now>=start&&(end==0||now<end)&&(period==0||lasts==0||(now-start)%period<lasts)
+}
+
+// The number of the season; -1 before the first, 0 for a schedule that does not repeat.
+fn season(schedule: json.Value, now: long) -> long {
+	let start = base.whole(schedule, "start")
+	let period = base.whole(schedule, "period")
+	if now<start { return -1 }
+	return period!=0 ? (now-start)/period : 0
+}
+
+fn _body(kind, id: str, cost, reward: {str: long}) -> str = json.write(json.Arr([json.Str(kind), json.Str(id), base.bundle_value(cost), base.bundle_value(reward)]))
+
+fn _plain(kind, id: str) -> str = _body(kind, id, {}, {})
+
+fn season_key(id: str, number: long) -> str = "@meta/"+_body("bucket", id, {"n": number}, {})
+
+// Ok for a new operation, Duplicate for one that was done.
+fn _again(p: json.Value, operation, body: str) -> base.Code!base.Refusal {
+	base.need(operation!=""&&len(operation)<=512, base.Invalid, "operation id")?
+	let done = p["receipts"]
+	if !base.has_field(done, operation) { return base.Ok }
+	base.need(base.text(done, operation)==body, base.Conflict, "operation reused with different payload")?
+	return base.Duplicate
+}
+
+fn _booked(economy: json.Value, b: {str: long}) -> !base.Refusal {
+	let order = keys(b)
+	sort(order)
+	for k in order { base.need(rules.cap(economy, k)>=0&&b[k]>=0&&b[k]<=base.MOST, base.Invalid, "asset or amount: "+k)? }
+}
+
+// The balances after paying `cost` and getting `reward`.
+fn _balances(economy, p: json.Value, cost, reward: {str: long}) -> json.Value!base.Refusal {
+	_booked(economy, cost)?
+	_booked(economy, reward)?
+	let out = json.Obj(copy(base.fields(p["balances"])))
+	let paid = keys(cost)
+	sort(paid)
+	for k in paid {
+		base.need(base.whole(out, k)>=cost[k], base.Insufficient, k)?
+		base.put(out, k, base.number(base.whole(out, k)-cost[k]))
+	}
+	let given = keys(reward)
+	sort(given)
+	for k in given {
+		let most = rules.cap(economy, k)
+		base.need(reward[k]<=most&&base.whole(out, k)<=most-reward[k], base.Limit, k)?
+		base.put(out, k, base.number(base.whole(out, k)+reward[k]))
+	}
+	return out
+}
+
+fn _finish(p: json.Value, operation, body: str) {
+	if operation!="" { base.put(base.inner(p, "receipts"), operation, json.Str(body)) }
+	base.put(p, "revision", base.number(base.whole(p, "revision")+1))
+}
+
+// Pays `cost` and gives `reward`, both or neither.
+fn transact(economy, p: json.Value, operation: str, cost, reward: {str: long}) -> base.Code!base.Refusal {
+	let body = _body("transaction", "", cost, reward)
+	if _again(p, operation, body)?==base.Duplicate { return base.Duplicate }
+	base.put(p, "balances", _balances(economy, p, cost, reward)?)
+	_finish(p, operation, body)
+	return base.Ok
+}
+
+fn visible(p: json.Value, id: str, offer: json.Value, c: Context) -> bool {
+	let when = offer["schedule"]
+	if !active(when, c.now)||!matches(offer["condition"], c) { return false }
+	let use_of = p["uses"][season_key(id, season(when, c.now))]
+	if base.is_null(use_of) { return true }
+	let most = base.whole(offer, "limit")
+	let last = base.whole(use_of, "last")
+	return (most==0||base.whole(use_of, "count")<most)&&c.now>=last&&c.now-last>=base.whole(offer, "cooldown")
+}
+
+// The offers that a player can take now: higher priority first, then by name.
+fn visible_offers(economy, p: json.Value, c: Context) -> [str] {
+	let all = economy["offers"]
+	let out: [str] = []
+	for id in base.names(all) {
+		if visible(p, id, all[id], c) { push(out, id) }
+	}
+	sort_by(out, id => -base.whole(all[id], "priority"))
+	return out
+}
+
+fn _count_use(p: json.Value, key: str, now: long, why: str) -> !base.Refusal {
+	let before = base.whole(p["uses"][key], "count")
+	base.need(before<base.MOST, base.Limit, why)?
+	let use_of = base.inner(base.inner(p, "uses"), key)
+	base.put(use_of, "count", base.number(before+1))
+	base.put(use_of, "last", base.number(now))
+}
+
+fn _purchase(economy, p: json.Value, id: str, c: Context, operation: str, paid: bool) -> base.Code!base.Refusal {
+	let body = _plain(paid ? "iap" : "buy", id)
+	if _again(p, operation, body)?==base.Duplicate { return base.Duplicate }
+	let offer = economy["offers"][id]
+	base.need(base.is_object(offer), base.Missing, id)?
+	base.need(paid==(base.text(offer, "product")!="")&&operation!="iap:", base.Denied, "purchase authority")?
+	base.need(base.text(p, "player")==""||base.text(p, "player")==c.player, base.Denied, "player")?
+	base.need(paid||visible(p, id, offer, c), base.Unavailable, id)?
+	let after = _balances(economy, p, base.known_bundle(offer["cost"]), base.known_bundle(offer["reward"]))?
+	_count_use(p, season_key(id, season(offer["schedule"], c.now)), c.now, "purchase count")?
+	base.put(p, "balances", after)
+	_finish(p, operation, body)
+	return base.Ok
+}
+
+fn buy(economy, p: json.Value, id: str, c: Context, operation: str) -> base.Code!base.Refusal = _purchase(economy, p, id, c, operation, false)
+
+// Gives what was bought for real money. Only after the shop has confirmed it; `token` is the shop's own name of the
+// payment. A paid offer is given also when it has ended.
+fn fulfill(economy, p: json.Value, id: str, c: Context, token: str) -> base.Code!base.Refusal = _purchase(economy, p, id, c, "iap:"+token, true)
+
+// ---------- orders for real money ----------
+
+fn reserve_order(economy, p: json.Value, id: str, c: Context, order: str) -> base.Code!base.Refusal {
+	base.need(order!=""&&len(order)<=512, base.Invalid, "order id")?
+	base.need(base.text(p, "player")==""||base.text(p, "player")==c.player, base.Denied, "player")?
+	let known = p["orders"][order]
+	if base.is_object(known) {
+		base.need(base.text(known, "offer")==id&&base.whole(known, "state")!=2, base.Conflict, "order reused or cancelled")?
+		return base.Duplicate
+	}
+	let offer = economy["offers"][id]
+	base.need(base.is_object(offer), base.Missing, id)?
+	base.need(base.text(offer, "product")!="", base.Invalid, "not a real-money offer")?
+	base.need(visible(p, id, offer, c), base.Unavailable, id)?
+	let key = season_key(id, season(offer["schedule"], c.now))
+	_count_use(p, key, c.now, "orders")?
+	let o = base.inner(base.inner(p, "orders"), order)
+	base.put(o, "offer", json.Str(id))
+	base.put(o, "product", offer["product"])
+	base.put(o, "useKey", json.Str(key))
+	base.put(o, "reward", base.bundle_value(base.known_bundle(offer["reward"])))
+	base.put(o, "state", base.number(0))
+	_finish(p, "", "")
+	return base.Ok
+}
+
+fn fulfill_order(economy, p: json.Value, id, token: str) -> base.Code!base.Refusal {
+	base.need(token!=""&&len(token)<=508, base.Invalid, "verified token")?
+	let body = _plain("order", id)
+	if _again(p, "iap:"+token, body)?==base.Duplicate { return base.Duplicate }
+	let o = p["orders"][id]
+	base.need(base.is_object(o), base.Missing, id)?
+	base.need(base.whole(o, "state")!=1, base.Conflict, "order already paid with another token")?
+	base.need(base.whole(o, "state")==0, base.Conflict, "cancelled order")?
+	base.put(p, "balances", _balances(economy, p, {}, base.known_bundle(o["reward"]))?)
+	base.put(o, "state", base.number(1))
+	_finish(p, "iap:"+token, body)
+	return base.Ok
+}
+
+// Only when the shop says that the order will never be paid.
+fn cancel_order(p: json.Value, id: str) -> base.Code!base.Refusal {
+	let o = p["orders"][id]
+	base.need(base.is_object(o), base.Missing, id)?
+	if base.whole(o, "state")==2 { return base.Duplicate }
+	base.need(base.whole(o, "state")==0, base.Conflict, "paid order")?
+	let use_of = p["uses"][base.text(o, "useKey")]
+	base.need(base.whole(use_of, "count")>0, base.Conflict, "reservation counter")?
+	base.put(use_of, "count", base.number(base.whole(use_of, "count")-1))
+	base.put(o, "state", base.number(2))
+	_finish(p, "", "")
+	return base.Ok
+}
+
+// ---------- mail ----------
+
+fn deliver(economy, p: json.Value, m: Mail) -> base.Code!base.Refusal {
+	base.need(m.id!=""&&valid_time(m.expires), base.Invalid, "mail")?
+	let known = p["mail"][m.id]
+	if base.is_object(known) {
+		base.need(base.same(known["reward"], base.bundle_value(m.reward))&&base.whole(known, "expires")==m.expires&&base.same(base.or_empty(known["metadata"]), m.metadata), base.Conflict, "mail id")?
+		return base.Duplicate
+	}
+	let _ = _balances(economy, base.nothing(), {}, m.reward)?
+	let made = base.inner(base.inner(p, "mail"), m.id)
+	base.put(made, "reward", base.bundle_value(m.reward))
+	base.put(made, "expires", base.number(m.expires))
+	base.put(made, "claimed", json.Bool(false))
+	base.put(made, "metadata", m.metadata)
+	_finish(p, "", "")
+	return base.Ok
+}
+
+fn claim_mail(economy, p: json.Value, id: str, now: long, operation: str) -> base.Code!base.Refusal {
+	let body = _plain("mail", id)
+	if _again(p, operation, body)?==base.Duplicate { return base.Duplicate }
+	let m = p["mail"][id]
+	base.need(base.is_object(m), base.Missing, id)?
+	if base.flag(m, "claimed") { return base.Duplicate }
+	let expires = base.whole(m, "expires")
+	base.need(valid_time(now)&&(expires==0||now<expires), base.Unavailable, id)?
+	base.put(p, "balances", _balances(economy, p, {}, base.known_bundle(m["reward"]))?)
+	base.put(m, "claimed", json.Bool(true))
+	_finish(p, operation, body)
+	return base.Ok
+}
+
+// ---------- quests, passes, daily rewards, energy ----------
+
+fn _is_metric(name: str, delta: long) -> bool = name!=""&&!starts_with(name, "@meta/")&&delta>=0&&delta<=base.MOST
+
+fn _progress(p: json.Value, metrics: [str], delta: long) -> !base.Refusal {
+	let now = p["progress"]
+	for m in metrics { base.need(base.whole(now, m)<=base.MOST-delta, base.Limit, m)? }
+	let to = base.inner(p, "progress")
+	for m in metrics { base.put(to, m, base.number(base.whole(to, m)+delta)) }
+}
+
+fn record(p: json.Value, metric: str, delta: long, operation: str) -> base.Code!base.Refusal {
+	base.need(_is_metric(metric, delta), base.Invalid, "metric")?
+	let body = _body("record", metric, {"delta": delta}, {})
+	if _again(p, operation, body)?==base.Duplicate { return base.Duplicate }
+	_progress(p, [metric], delta)?
+	_finish(p, operation, body)
+	return base.Ok
+}
+
+// Something happened in the game at `c.now`: counts for the metric and for the season of every track that follows it.
+fn record_event(economy, p: json.Value, metric: str, delta: long, c: Context, operation: str) -> base.Code!base.Refusal {
+	base.need(_is_metric(metric, delta)&&valid_time(c.now), base.Invalid, "event")?
+	base.need(base.text(p, "player")==""||base.text(p, "player")==c.player, base.Denied, "player")?
+	// The time belongs to the event, not to the clock of a repeated request.
+	let body = _body("event", metric, {"delta": delta, "time": c.now}, {})
+	if _again(p, operation, body)?==base.Duplicate { return base.Duplicate }
+	let metrics = [metric]
+	let tracks = economy["tracks"]
+	for id in base.names(tracks) {
+		let when = tracks[id]["schedule"]
+		if base.text(tracks[id], "metric")==metric&&base.whole(when, "period")!=0&&active(when, c.now) { push(metrics, season_key(id, season(when, c.now))) }
+	}
+	_progress(p, metrics, delta)?
+	_finish(p, operation, body)
+	return base.Ok
+}
+
+fn _claimed(p: json.Value, key: str) -> bool {
+	for x in json.items(p["claims"]) {
+		if json.str_of(x)==key { return true }
+	}
+	return false
+}
+
+fn claim(economy, p: json.Value, id: str, tier: long, c: Context, operation: str) -> base.Code!base.Refusal {
+	base.need(base.text(p, "player")==""||base.text(p, "player")==c.player, base.Denied, "player")?
+	let body = _plain("claim", $"{id}/{tier}")
+	if _again(p, operation, body)?==base.Duplicate { return base.Duplicate }
+	let t = economy["tracks"][id]
+	base.need(base.is_object(t), base.Missing, id)?
+	base.need(tier>=0&&tier<long(base.size(t["thresholds"])), base.Invalid, "tier")?
+	let when = t["schedule"]
+	let premium = base.text(t, "premiumTag")
+	base.need(active(when, c.now)&&matches(t["condition"], c)&&(premium==""||has(c.tags, premium)), base.Unavailable, id)?
+	let key = season_key(id, season(when, c.now))
+	let metric = base.whole(when, "period")!=0 ? key : base.text(t, "metric")
+	base.need(base.whole(p["progress"], metric)>=long(json.number_of(json.at(t["thresholds"], int(tier)))), base.Insufficient, base.text(t, "metric"))?
+	let place = $"{key}/{tier}"
+	if _claimed(p, place) { return base.Duplicate }
+	base.put(p, "balances", _balances(economy, p, {}, base.known_bundle(json.at(t["rewards"], int(tier))))?)
+	let claims = copy(json.items(p["claims"]))
+	push(claims, json.Str(place))
+	sort_by(claims, x => json.str_of(x))
+	base.put(p, "claims", json.Arr(claims))
+	_finish(p, operation, body)
+	return base.Ok
+}
+
+fn claim_daily(economy, p: json.Value, id: str, now: long, operation: str) -> base.Code!base.Refusal {
+	let body = _plain("daily", id)
+	if _again(p, operation, body)?==base.Duplicate { return base.Duplicate }
+	let d = economy["daily"][id]
+	base.need(base.is_object(d), base.Missing, id)?
+	let start = base.whole(d, "start")
+	base.need(valid_time(now)&&now>=start, base.Unavailable, id)?
+	let had = p["daily"][id]
+	let last = base.whole_or(had, "bucket", -1)
+	var streak = base.whole(had, "streak")
+	let day = (now-start)/base.whole_or(d, "period", 86400)
+	base.need(day>last, base.Unavailable, "already claimed or clock rollback")?
+	if base.flag_or(d, "resetOnMiss", true)&&last>=0&&day>last+1 { streak = 0 }
+	let rewards = json.items(d["rewards"])
+	base.need(base.flag_or(d, "loop", true)||streak<long(len(rewards)), base.Limit, id)?
+	let after = _balances(economy, p, {}, base.known_bundle(rewards[int(streak%long(len(rewards)))]))?
+	base.need(streak<base.MOST, base.Limit, "daily streak")?
+	base.put(p, "balances", after)
+	let state = base.inner(base.inner(p, "daily"), id)
+	base.put(state, "bucket", base.number(day))
+	base.put(state, "streak", base.number(streak+1))
+	_finish(p, operation, body)
+	return base.Ok
+}
+
+// Energy that came back since the last time.
+fn regenerate(economy, p: json.Value, id: str, now: long) -> base.Code!base.Refusal {
+	let e = economy["energy"][id]
+	base.need(base.is_object(e), base.Missing, id)?
+	base.need(valid_time(now), base.Invalid, id)?
+	if !base.has_field(p["energy"], id) {
+		base.put(base.inner(p, "energy"), id, base.number(now))
+		_finish(p, "", "")
+		return base.Ok
+	}
+	let last = base.whole(p["energy"], id)
+	base.need(now>=last, base.Conflict, "clock rollback")?
+	let asset = base.text(e, "asset")
+	let step = base.whole_or(e, "amount", 1)
+	let every = base.whole_or(e, "interval", 300)
+	let room = max(0, base.whole_or(e, "cap", 100)-base.whole(p["balances"], asset))
+	if room==0 {
+		if last==now { return base.Ok }
+		base.put(p["energy"], id, base.number(now))
+		_finish(p, "", "")
+		return base.Ok
+	}
+	let ticks = (now-last)/every
+	if ticks==0 { return base.Ok }
+	let needed = (room+step-1)/step
+	let full = ticks>=needed
+	base.put(p, "balances", _balances(economy, p, {}, {asset: full ? room : ticks*step})?)
+	base.put(p["energy"], id, base.number(full ? now : last+ticks*every))
+	_finish(p, "", "")
+	return base.Ok
+}
+
+// ---------- a stored profile ----------
+
+fn _amounts_in(v: json.Value, places: [str], low: long) -> !base.Refusal {
+	for k in keys(base.fields(v)) {
+		rules.only(v[k], k, places)?
+		for place in places { rules.maybe_number(v[k], place, k, place=="bucket" ? low : 0, base.MOST)? }
+	}
+}
+
+// Whether a stored profile is whole: read by hosts before they trust a file or a table.
+fn check_profile(economy, p: json.Value) -> !base.Refusal {
+	rules.only(p, "profile", ["version", "player", "revision", "balances", "progress", "attributes", "claims", "receipts", "uses", "daily", "energy", "mail", "orders"])?
+	base.need(base.whole(p, "version")==1, base.Invalid, "meta profile: version required")?
+	base.need(base.is_text(p["player"]), base.Invalid, "meta profile.player: expected nonempty string")?
+	rules.maybe_number(p, "revision", "profile", 0, 9007199254740991)?
+	rules.assets(economy, p["balances"], "profile.balances", true)?
+	rules.amounts(p["progress"], "profile.progress", true)?
+	rules.texts(p["claims"], "claims")?
+	rules.amounts(p["energy"], "energy", true)?
+	for k in ["attributes", "receipts", "uses", "daily", "mail", "orders"] {
+		if base.has_field(p, k) { base.need(base.is_object(p[k]), base.Invalid, $"meta {k}: expected object")? }
+	}
+	let done = p["receipts"]
+	for k in keys(base.fields(done)) { base.need(base.text(done, k)!="", base.Invalid, "meta receipt: expected nonempty string")? }
+	_amounts_in(p["uses"], ["count", "last"], 0)?
+	_amounts_in(p["daily"], ["bucket", "streak"], -1)?
+	for k in base.names(p["mail"]) {
+		let m = p["mail"][k]
+		rules.only(m, k, ["reward", "expires", "claimed", "metadata"])?
+		base.need(k!="", base.Invalid, "meta : invalid mail id")?
+		rules.assets(economy, m["reward"], k, true)?
+		rules.maybe_number(m, "expires", k, 0, base.MOST)?
+		rules.maybe_flag(m, "claimed", k)?
+		rules.metadata(m, k)?
+	}
+	for k in base.names(p["orders"]) {
+		let o = p["orders"][k]
+		rules.only(o, k, ["offer", "product", "useKey", "reward", "state"])?
+		base.need(k!="", base.Invalid, "meta : duplicate/empty order id")?
+		for part in ["offer", "product", "useKey"] { base.need(base.text(o, part)!="", base.Invalid, $"meta {k}: expected nonempty string")? }
+		rules.assets(economy, o["reward"], k, false)?
+		rules.maybe_number(o, "state", k, 0, 2)?
+		base.need(base.has_field(p["uses"], base.text(o, "useKey")), base.Invalid, $"meta {k}: missing order reservation counter")?
+	}
+}
+
+// ---------- experiments and settings ----------
+
+// The group of a player in an experiment, always the same for the same names; `weights` are the shares of the groups.
+fn cohort(player, experiment: str, weights: [long]) -> int {
+	let total = sum(weights)
+	if total<=0 { return len(weights) }
+	var h: u64 = 14695981039346656037
+	let source = _plain(player, experiment)
+	for c in source { h = unchecked((h^u64(c))*1099511628211) }
+	var n = long(h%u64(total))
+	for i in 0..len(weights) {
+		if n<weights[i] { return i }
+		n -= weights[i]
+	}
+	return len(weights)
+}
+
+struct Variant {
+	condition: json.Value
+	priority: int
+	patch: json.Value
+}
+
+fn _patched(v, patch: json.Value) -> json.Value {
+	if !base.is_object(patch) { return patch }
+	let out = json.Obj(copy(base.fields(v)))
+	for k in keys(base.fields(patch)) {
+		if base.is_null(patch[k]) {
+			base.take(out, k)
+		} else {
+			base.put(out, k, _patched(out[k], patch[k]))
+		}
+	}
+	return out
+}
+
+// Settings with the changes for this player laid over them, the highest priority last. Null in a change removes a field.
+fn settings(start: json.Value, c: Context, variants: [Variant]) -> json.Value {
+	let order = copy(variants)
+	sort_by(order, v => v.priority)
+	var out = start
+	for v in order {
+		if matches(v.condition, c) { out = _patched(out, v.patch) }
+	}
+	return out
+}

@@ -1,8 +1,9 @@
-# Complete meta service (C++20)
+# Complete meta service
 
 The reusable `nemi::meta::Service` adds friends/clans, instance items, entitlements and
 ranked tournament groups to the existing economy, leaderboard and chat policies.
-`engine/meta/Service.h` is public to both engine and external native C++ hosts.
+The rules are Fledge (`engine/fledge/meta_service.fdg`): a request reads and writes only the rows that it touches, so a host in
+Fledge can keep them in a database. `engine/meta/Service.h` calls it for the engine and external C++ hosts.
 No Lua, GPU, network library or running RTS match is required.
 
 ## Build and run

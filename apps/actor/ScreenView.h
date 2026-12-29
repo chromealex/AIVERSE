@@ -1,6 +1,7 @@
 #pragma once
 // Draws what engine/fledge/actor_screen.fdg puts on the screen of the character client, and gives it the numbers of the
 // snapshot. Reads only: presentation never writes the simulation.
+#include "engine/fledge/ActorHands.h"
 #include "engine/fledge/ActorScreen.h"
 #include "engine/i18n/Localization.h"
 #include "engine/net/authority/Session.h"

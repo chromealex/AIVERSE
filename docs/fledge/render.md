@@ -19,6 +19,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Colours of MACRO grains | `macro_look.fdg` | the code in `engine/render/MacroAppearance.cpp` |
 | Points on a MACRO grain | `macro_points.fdg` | the code in `engine/render/MacroVirtualPoints.cpp` |
 | MACRO on a picture of the screen | `macro_screen.fdg` | the code in `engine/render/MacroScreen.cpp` |
+| Rays to the grains, the heights and the plates of MACRO without the graphics card, and how they shine | `grain_shapes.fdg`, `grain_rays.fdg`, `relief_rays.fdg`, `macro_optics.fdg`; the crystals are those of `engine/render/shaders/crystal.fdg` | the code in `MacroAnalytic.h`, `MacroMicroShadow.h`, `MacroReliefRay.h`, `MacroComposite.h`, `MacroCrystal.h`, `MacroRay*Visibility.h`, `Macro*ReliefRay.h`, `MacroAppearanceShared.h`, `MacroMicrofacet.h`, `MacroMicroOptics.h`, `MacroCoating.h` |
 | Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 | Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
@@ -126,6 +127,34 @@ For the next parts: `image` in place of stb, `inflate`, `simd`, `glyphs`, `vk`, 
 
 Before and now: 64 x 64 grains 0.98 / 0.51 ms, 64 x 64 cells 2.09 / 1.00 ms, a colour 743 / 633 ns, the colour of a grain 1556 / 1244 ns, the
 points of a grain 27.1 / 18.2 ms, a point of a picture 228 / 349 ns (calls into the library are most of it).
+
+`engine/render/MacroGrains.cpp`, `MacroReliefRays.cpp` and `MacroOptics.cpp` (library `nemi_materials`) call the parts for single rays and places. Ground that only the
+engine knows is a function that Fledge calls. Nanoseconds of one call before and now, GCC / Clang:
+
+| | GCC | Clang |
+| --- | --- | --- |
+| which parts of the shader a material needs | 57 / 78 | 67 / 105 |
+| the same of one without MACRO | 0.7 / 1.1 | 0.7 / 1.7 |
+| numbers for the shader | 228 / 187 | 245 / 243 |
+| two materials alike | 450 / 382 | 548 / 556 |
+| light and coat of a place | 95 / 172 | 101 / 159 |
+| ray to grains of layout 1 | 801 / 443 | 941 / 651 |
+| shade of grains of layout 1 | 681 / 391 | 941 / 611 |
+| ray to grains of layout 9 | 1492 / 943 | 1496 / 983 |
+| shade of grains of layout 9 | 1634 / 1019 | 1650 / 1174 |
+| ray to grains of layout 10 | 1393 / 812 | 1429 / 1000 |
+| shade of grains of layout 10 | 1444 / 860 | 1560 / 1242 |
+| ray to heights | 196 / 218 | 204 / 269 |
+| ray to finer heights | 620 / 639 | 606 / 566 |
+| ray to grains on heights | 1754 / 1209 | 1847 / 1595 |
+| ray at a triangle with grains | 74 / 115 | 41 / 122 |
+| ray at a triangle with heights | 79 / 134 | 84 / 154 |
+| whether a triangle can have grains | 149 / 140 | 137 / 179 |
+| ray to a steady field | 124 / 189 | 116 / 203 |
+| ray to any field | 309 / 445 | 282 / 390 |
+
+What is still slower are calls that calculate little: 30 to 60 ns of each are the way into the library. The requests 83, 86, 87 and 89 of the Fledge repository cut that.
+The star of layout 9 has its own way through the 19 prisms in `grain_shapes.fdg`, 20 times faster than that of the shaders; a test compares the two.
 
 ## STRATA
 

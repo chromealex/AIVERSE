@@ -1,0 +1,66 @@
+// What the policies of live games share (meta_rewards.fdg, meta_contests.fdg): the request, the state of the player and
+// of the game, payment and mail.
+
+use json
+use meta_data as base
+use meta_economy as purse
+
+struct Call {
+	// the definitions: the whole economy, all of the live policies, and the one that the request names
+	economy: json.Value
+	all: json.Value
+	rules: json.Value
+	d: base.Draft
+	who: base.Caller
+	service: str
+	action: str
+	id: str
+	// the name of the request for receipts
+	operation: str
+	args: json.Value
+	now: long
+	context: purse.Context
+	// a number from 1 to n by chance; the host makes it. Anything else means that the host has none.
+	draw: fn(long) -> long
+}
+
+fn trusted(c: Call) -> !base.Refusal { base.need(c.who.trusted, base.Denied, "trusted authority required")? }
+
+fn unknown(c: Call) -> base.Refusal = base.Refused(base.Unsupported, c.action)
+
+// The object under a name in the row of a player and in the row that all players share.
+fn of_player(c: Call, player: str) -> json.Value = base.inner(base.open_row(c.d, "live/players", player), c.service)
+
+fn mine(c: Call) -> json.Value = base.inner(of_player(c, c.who.player), c.id)
+
+fn shared(c: Call) -> json.Value = base.inner(base.open_row(c.d, "live/shared", c.service), c.id)
+
+fn is_player(c: Call, player: str) -> bool = base.there(c.d, "profiles", player)
+
+fn pay(c: Call, player: str, cost, reward: {str: long}, part: str) -> !base.Refusal {
+	let p = base.row(c.d, "profiles", player)
+	let _ = purse.transact(c.economy, p, $"{c.operation}:{part}", cost, reward)?
+	base.save(c.d, "profiles", player, p)
+}
+
+fn pays(c: Call, cost, reward: json.Value) -> !base.Refusal { pay(c, c.who.player, base.known_bundle(cost), base.known_bundle(reward), "")? }
+
+fn mail(c: Call, player: str, reward: json.Value, part: str) -> !base.Refusal {
+	let p = base.row(c.d, "profiles", player)
+	let _ = purse.deliver(c.economy, p, purse.Mail { id: base.pair($"{c.service}:{c.id}", part), reward: base.known_bundle(reward), expires: 0, metadata: base.nothing() })?
+	base.save(c.d, "profiles", player, p)
+}
+
+fn balance(c: Call, asset: str) -> long = base.whole(base.row(c.d, "profiles", c.who.player)["balances"], asset)
+
+// A word of a provider that counts once in the whole game: a watched advertisement, a played match.
+fn once(c: Call, event: str) -> !base.Refusal {
+	base.need(!base.there(c.d, "live/tokens", event), base.Conflict, "provider event already consumed")?
+	base.save(c.d, "live/tokens", event, json.Str(c.who.player))
+}
+
+fn open_now(v: json.Value, now: long) -> bool = now>=base.whole(v, "start")&&(base.whole(v, "end")==0||now<base.whole(v, "end"))
+
+fn yes(on: bool) -> json.Value = json.Bool(on)
+
+fn league(c: Call, player: str) -> long = base.whole(base.row(c.d, "extras", player), "league")

@@ -177,7 +177,21 @@
     "tools/fledge/scripts.py",
     "tools/markup-prepare-acceptance.py",
     "tools/nemibuild/main.cpp",
-    "tools/numeric/numeric_mode_debt.json"
+    "tools/numeric/numeric_mode_debt.json",
+    "apps/battle/BattleLoad.cpp",
+    "apps/battle/BattleLoad.h",
+    "apps/battle/HeroDuel.h",
+    "engine/fledge/HeroDuel.cpp",
+    "engine/fledge/HeroDuel.h",
+    "engine/fledge/hero_duel.fdg",
+    "engine/fledge/hero_input.fdg",
+    "engine/fledge/battle_report.fdg",
+    "tests/fledge/hero_duel.cpp",
+    "engine/fledge/ActorHands.cpp",
+    "engine/fledge/ActorHands.h",
+    "engine/fledge/actor_hands.fdg",
+    "tests/fledge/actor_hands.cpp",
+    "docs/agent-handoffs/fledge-clients-battle.md"
   ],
   "traits": {
     "editable": false,

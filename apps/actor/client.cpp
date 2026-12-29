@@ -215,7 +215,7 @@ struct App {
     std::uint64_t rebindMapping=0;
     ein::RebindPolicy rebindPolicy=ein::RebindPolicy::Swap;
     actor::Input input;
-    bool fireHeld=false,fireQueued=false,jumpQueued=false,aimHeld=false,prone=false;uint32_t buySelection=0;
+    fledge::hands::Hands hands;const int32_t aimBit=fledge::hands::bit("Aim");
     audio::AudioEngine audio;double viewTime=0;
     std::map<uint8_t,std::pair<uint32_t,uint32_t>> heardShots;
     nemi::fledge::screen::Feel feeling;   // of the own character: shots, hits, steps, reloading
@@ -891,7 +891,7 @@ struct App {
             rebindMapping=0;
             platform::setPointerLock(false);
             inputAdapter.focusLost();
-            fireHeld=fireQueued=jumpQueued=aimHeld=false;input.buttons=0;
+            fledge::hands::letGo(hands);
             return;
         }
         if(settingsOpen) {
@@ -908,8 +908,7 @@ struct App {
         }
         if(e.type==E::FocusLost){
             platform::setPointerLock(false);touch.cancel(inputAdapter);inputAdapter.focusLost();
-            input.buttons=0;input.action=actor::Action::None;
-            fireHeld=fireQueued=jumpQueued=aimHeld=false;
+            fledge::hands::letGo(hands);
             if(platform::isTouchDevice())audio.setPaused(true);   // the app went to the background
             return;
         }
@@ -917,8 +916,7 @@ struct App {
         if(touch.event(e))return;
         if(e.type==E::KeyDown&&e.key==K::Escape){
             platform::setPointerLock(false);inputAdapter.focusLost();
-            input.buttons=0;input.action=actor::Action::None;
-            fireHeld=fireQueued=jumpQueued=aimHeld=false;
+            fledge::hands::letGo(hands);
             return;
         }
         if(e.type==E::MouseDown&&e.button==0&&!platform::pointerLocked())
@@ -968,32 +966,16 @@ struct App {
             updateTouchControls(float(std::min(dt,0.25)));
             inputAdapter.pollGamepads();
             const auto events=actions.update(float(std::min(dt,0.25)));
+            const auto& known=fledge::hands::names();
             for(const auto& e:events){
                 if(e.phase!=ein::Phase::Triggered)continue;
-                const auto& name=e.action;
-                if(name=="Jump")jumpQueued=true;
-                else if(name=="Fire")fireQueued=true;
-                else if(name=="Prone")prone=!prone;
-                else if(name=="Frag")input.action=actor::Action::Frag;
-                else if(name=="Smoke")input.action=actor::Action::Smoke;
-                else if(name=="Flash")input.action=actor::Action::Flash;
-                else if(name=="Heal")input.action=actor::Action::Heal;
-                else if(name=="Interact")input.action=actor::Action::Interact;
-                else if(name=="Drop")input.action=actor::Action::Drop;
-                else if(name=="Plant")input.action=actor::Action::Plant;
-                else if(name=="Vault")input.action=actor::Action::Vault;
-                else if(name=="Buy"){
-                    input.action=actor::Action::Buy;input.argument=buySelection;
-                    input.buttons=(input.buttons&~uint32_t(actor::WeaponMask))|actor::selectWeapon(buySelection);
-                }else if(name=="Weapon1"||name=="Weapon2"||name=="Weapon3"||name=="Weapon4"){
-                    buySelection=uint32_t(name.back()-'1');
-                    input.buttons=(input.buttons&~uint32_t(actor::WeaponMask))|actor::selectWeapon(buySelection);
-                }else if(name=="Attach1"||name=="Attach2"||name=="Attach3"){
-                    input.action=actor::Action::Attach;input.argument=6+uint32_t(name.back()-'1');
-                }
+                if(const auto at=std::find(known.begin(),known.end(),e.action);at!=known.end())
+                    fledge::hands::press(hands,int32_t(at-known.begin()));
             }
-            auto held=[&](const char* name){const auto* state=actions.state(name);return state&&state->active;};
-            fireHeld=held("Fire");aimHeld=held("Aim");
+            hands.held=0;
+            for(size_t i=0;i<known.size();++i)
+                if(const auto* state=actions.state(known[i]);state&&state->active)hands.held|=int32_t(1)<<i;
+            const bool aimHeld=hands.held&aimBit;
             if(const auto* mouse=actions.state("Look");mouse&&mouse->active)
                 look.motion(mouse->value.x,mouse->value.y,aimHeld);
             if(const auto* stick=actions.state("LookStick");stick&&stick->active){
@@ -1003,40 +985,17 @@ struct App {
             }
         }else{
             inputAdapter.focusLost();
-            input.buttons=0;input.action=actor::Action::None;
-            fireHeld=fireQueued=jumpQueued=aimHeld=false;
+            fledge::hands::letGo(hands);
         }
-        auto held=[&](const char* name){const auto* state=actions.state(name);return state&&state->active;};
-        if(client->reconnecting()){
-            fireQueued=jumpQueued=false;
-            input.action=actor::Action::None;
-            input.buttons=0;
-        }
+        if(client->reconnecting())fledge::hands::forget(hands);
         if (fixedSteps) accumulated=double(*fixedSteps)/config.tickRate;
         else accumulated+=std::min(dt,0.25);
         int budget=8;
         while(accumulated>=1.0/config.tickRate&&budget--){
             const auto* move=actions.state("Move");
-            input.forward=move?int32_t(std::clamp(move->value.y,-1.0f,1.0f)*1000):0;
-            input.right=move?int32_t(std::clamp(move->value.x,-1.0f,1.0f)*1000):0;
-            input.buttons&=uint32_t(actor::WeaponMask);
-            if(jumpQueued)input.buttons|=actor::Jump;
-            if(aimHeld)input.buttons|=actor::Aim;
-            if(prone)input.buttons|=actor::Prone;
-            if(fireHeld||fireQueued)input.buttons|=actor::Fire;
-            if(held("Crouch"))input.buttons|=actor::Crouch;
-            if(held("Sprint"))input.buttons|=actor::Sprint;
-            if(held("Reload"))input.buttons|=actor::Reload;
-            if(config.melee.enabled){
-                if(held("Melee"))input.buttons|=actor::Melee;
-                if(held("Block"))input.buttons|=actor::Block;
-                if(held("LockOn"))input.buttons|=actor::LockOn;
-            }
-            if(config.locomotion){
-                if(held("Dash"))input.buttons|=actor::Dash;
-                if(held("Grapple"))input.buttons|=actor::Grapple;
-                if(held("Glide"))input.buttons|=actor::Glide;
-            }
+            const auto said=fledge::hands::say(hands,move?move->value.x:0,move?move->value.y:0,config.melee.enabled,config.locomotion.has_value());
+            input.buttons=uint32_t(said.buttons);input.action=actor::Action(said.action);input.argument=uint32_t(said.argument);
+            input.forward=said.ahead;input.right=said.right;
             // Testing (screenshots): NEMI_FPS_WATCH=1 turns the view to the nearest living remote character.
             static const bool watchRemote=std::getenv("NEMI_FPS_WATCH")!=nullptr;
             if(watchRemote) {
@@ -1050,11 +1009,7 @@ struct App {
                 }
             }
             input.yaw=fromQ16(int64_t(look.yaw*65536));input.pitch=fromQ16(int64_t(look.pitch*65536));
-            if(client->submit(input)){
-                fireQueued=jumpQueued=false;
-                input.action=actor::Action::None;
-                input.buttons&=~uint32_t(actor::Jump|actor::WeaponMask);
-            }
+            if(client->submit(input))fledge::hands::forget(hands);
             if(server){server->poll(now);if(!server->step()){accumulated=0;break;}client->poll(now);}
             accumulated-=1.0/config.tickRate;
         }
@@ -1154,7 +1109,7 @@ struct App {
             if(rideBefore){auto from=visual(world::relativeTo(rideBefore->pos,origin,32));at=from+(at-from)*interpolation;yaw=render::lerpTurns(float(rideBefore->yaw.toDouble()),yaw,interpolation);}
             cam=render::chaseCamera(at,yaw,chase);localEye=cam.eye();
         }
-        if(aimHeld)cam.fovY=(weapon.range>=700_fx||(actor.attachments[actor.weaponIndex]&1))?0.28f:0.65f;
+        if(hands.held&aimBit)cam.fovY=(weapon.range>=700_fx||(actor.attachments[actor.weaponIndex]&1))?0.28f:0.65f;
         audio::ListenerPose listener;auto globalEye=visual(eye);listener.pos[0]=globalEye.x;listener.pos[1]=globalEye.y;listener.pos[2]=globalEye.z;auto forward=render::normalize(cam.target-cam.eye());listener.forward[0]=forward.x;listener.forward[1]=forward.y;listener.forward[2]=forward.z;audio.setListener(listener);
         if(fxOriginReady && fxScene.enabled()) {
             // FPS-specific visual cue ID 1: local weapon fired; opt-in only.
@@ -1352,7 +1307,7 @@ struct App {
             if(snap.match.planted)p.bomb=seconds(snap.match.bombExplodes,0);
             p.race=snap.race.enabled;p.touch=touch.active();p.ready=client->ready();p.connected=client->connected();p.won=snap.winner!=0;
             p.loading=(streamedScene&&!streamedScene->status().complete())||(server&&server->module().streamingStatus()&&!server->module().streamingStatus()->complete());
-            p.reloading=actor.reloadUntil!=0;p.systems=config.systems.enabled;p.downed=actor.downed;p.bag=held("ShowInventory");p.bombs=config.mode=="bomb";
+            p.reloading=actor.reloadUntil!=0;p.systems=config.systems.enabled;p.downed=actor.downed;{const auto* bag=actions.state("ShowInventory");p.bag=bag&&bag->active;}p.bombs=config.mode=="bomb";
             std::vector<int32_t> bag;
             if(p.bag)for(const auto& item:actor.bag){bag.push_back(int(item.type));bag.push_back(int(item.count));}
             actor::view::drawPanel(lang,nemi::fledge::screen::panel(p,bag),[&](int i){return lang.tr(config.weapons[size_t(i)].nameKey);},[&](const std::string& text){
@@ -1380,7 +1335,7 @@ struct App {
         if(grid.active())grid.drawOverlays(cam,float(platform::windowWidth()),float(platform::windowHeight()));
         {   // no crosshair and no weapon while racing at the wheel
             nemi::fledge::screen::Hand hand;const auto tick=client->snapshot().tick;
-            hand.time=viewTime;hand.flash=float(feeling.flash);hand.hit=feeling.hit>0;hand.riding=ride!=nullptr;hand.aim=aimHeld;
+            hand.time=viewTime;hand.flash=float(feeling.flash);hand.hit=feeling.hit>0;hand.riding=ride!=nullptr;hand.aim=(hands.held&aimBit)!=0;
             const bool far=weapon.range>=700_fx;hand.barrel=weapon.pellets>1?35.f:far?13.f:22.f;hand.scope=far||(actor.attachments[actor.weaponIndex]&1);
             hand.moving=actor.velocity.xz().lengthSq()>1_fx;hand.reloading=actor.reloadUntil!=0;
             for(const auto& cloud:client->snapshot().projectiles)

@@ -1,4 +1,7 @@
 // C functions of the parts that belong to views, effects and the interface.
+use checkpoint_files as checkpoints
+use distance_lattice as lattices
+use cue_graph
 use effect_branches
 use effect_graph
 use field_presets
@@ -8,6 +11,9 @@ use flame_quality
 use flame_rows
 use flame_scene
 use flames
+use emitter_files
+use fog_field
+use fog_look
 use fx_draw
 use fx_effect
 use fx_read
@@ -18,6 +24,8 @@ use fx_world
 use fx_write
 use gas_box
 use graph_edit
+use game_data
+use game_rows
 use graph_inputs
 use graph_nodes
 use graph_values
@@ -36,6 +44,7 @@ use ui_patch
 use ui_reader
 use ui_touch
 use vectors
+use volume_files
 use volume_records
 
 // The picture of a flat map (engine/fledge/MapPicture.h). `at` has the borders of the part that is shown, `sizes` the pixels of the picture and
@@ -537,4 +546,163 @@ fn _pose(rig: spine_rig.Rows, places: [spine_pose.SpineBone], shown: [spine_pose
 	out[7] = p.wrong
 	out[8] = p.steps
 	out[9] = p.shadows
+}
+
+// Volumes of distances and little clouds (distance_lattice.fdg, volume_files.fdg). `head`: the origin and the spacing; `bits` are the
+// samples as whole numbers, the same memory.
+fn _lattice(side: int, head: [f32]) -> lattices.Lattice = lattices.Lattice { side, spacing: head[3], origin: vectors.vec(head[0], head[1], head[2]) }
+
+@export(nemi_fdg_distances_sound) fn distances_sound(side: int, head: [f32], bits: [int]) -> bool = lattices.is_sound(_lattice(side, head), bits)
+
+@export(nemi_fdg_distances_near) fn distances_near(side: int, head, samples: [f32], x, y, z: f32, to: [f32]) -> bool {
+	let l = _lattice(side, head)
+	let there = lattices.near(samples, 0, side, 1.0/l.spacing, l.origin, vectors.vec(x, y, z))
+	if !there.inside { return false }
+	to[0] = there.far
+	to[1] = there.out.x
+	to[2] = there.out.y
+	to[3] = there.out.z
+	return true
+}
+
+// `cells`: the origin of a box of cells and the size of one.
+@export(nemi_fdg_distances_walls) fn distances_walls(side: int, head, samples, cells: [f32], count: int, to: [u8]) {
+	lattices.walls(_lattice(side, head), samples, vectors.vec(cells[0], cells[1], cells[2]), cells[3], count, to)
+}
+
+@export(nemi_fdg_distances_write) fn distances_write(side: int, head: [f32], head_bits, bits: [int]) -> [u8] = volume_files.write_distances(_lattice(side, head), head_bits, bits)
+
+@export(nemi_fdg_distances_text) fn distances_text(side: int, head, samples: [f32], bits: [int]) -> str = volume_files.distances_text(_lattice(side, head), samples, bits)
+
+@export(nemi_fdg_distances_count) fn distances_count(from: [u8]) -> int = volume_files.distances_in(from)
+
+@export(nemi_fdg_distances_fault) fn distances_fault(code: int) -> str = volume_files.fault(code)
+
+// The side, or a negative number if the values are no volume.
+@export(nemi_fdg_distances_read) fn distances_read(from: [u8], head: [f32], head_bits, bits: [int]) -> int {
+	volume_files.read_distances(from, head_bits, bits)
+	let side = volume_files.side_of(from)
+	return lattices.is_sound(_lattice(side, head), bits) ? side : -volume_files.VALUES
+}
+
+@export(nemi_fdg_cloud_sound) fn cloud_sound(side, frames, count: int) -> bool = volume_files.is_cloud(side, frames, count)
+
+@export(nemi_fdg_cloud_write) fn cloud_write(density: [u8], side, frames: int) -> [u8] = volume_files.write_cloud(density, side, frames)
+
+@export(nemi_fdg_cloud_check) fn cloud_check(from: [u8], size: [int]) -> str = volume_files.check_cloud(from, size)
+
+@export(nemi_fdg_cloud_bricks) fn cloud_bricks(density: [u8], side, frames: int, size: [int]) -> [u8] = volume_files.bricks(density, side, frames, size)
+
+// Files with the state of particles on the GPU (checkpoint_files.fdg). `f` and `bits`, `lives` and `life_bits`, `birth` and
+// `birth_bits` are the same memory.
+@export(nemi_fdg_faults_write) fn faults_write(slots, lives: [int], revision, frame: u64, seed: [int], most: long) -> [u8] = checkpoints.write_faults(slots, lives, revision, frame, seed, most)
+
+@export(nemi_fdg_faults_check) fn faults_check(from: [u8]) -> int = checkpoints.check(from)
+
+@export(nemi_fdg_faults_text) fn faults_text(code: int) -> str = checkpoints.fault(code)
+
+@export(nemi_fdg_faults_inspect) fn faults_inspect(f: [f32], bits, counts: [int], box: [f32]) -> bool = checkpoints.inspect(f, bits, counts, box)
+
+@export(nemi_fdg_faults_report) fn faults_report(code, slots: int, sum: long, frame, revision: u64, counts: [int], has_box: bool, box: [f32], places, frames: bool) -> str {
+	return checkpoints.report(checkpoints.Findings { code, slots, sum, frame, revision, counts, has_box, box }, places, frames)
+}
+
+@export(nemi_fdg_faults_bundle) fn faults_bundle(code, slots: int, counts, frames: [int]) -> [u8] {
+	return checkpoints.bundle(checkpoints.Findings { code, slots, sum: 0, frame: 0, revision: 0, counts, has_box: false, box: [] }, frames)
+}
+
+@export(nemi_fdg_state_owned) fn state_owned(f: [f32], bits: [int], lives: [f32], tokens, free, alive: [int], birth: [f32]) -> bool {
+	return checkpoints.is_owned_sound(f, bits, lives, tokens, free, alive, birth)
+}
+
+@export(nemi_fdg_state_write) fn state_write(identity: str, f: [f32], bits: [int], lives: [f32], life_bits, tokens, free, alive: [int], birth: [f32], birth_bits, seed: [int], owned: bool) -> [u8] {
+	return checkpoints.write_back(identity, f, bits, lives, life_bits, tokens, free, alive, birth, birth_bits, seed, owned)
+}
+
+@export(nemi_fdg_state_check) fn state_check(from: [u8], identity: str, size: [int]) -> bool = checkpoints.check_back(from, identity, size)
+
+@export(nemi_fdg_state_read) fn state_read(from: [u8], named: int, f: [f32], bits: [int], lives: [f32], life_bits, tokens, free, alive: [int], birth: [f32], birth_bits, seed: [int], owned: bool) -> bool {
+	return checkpoints.read_back(from, named, f, bits, lives, life_bits, tokens, free, alive, birth, birth_bits, seed, owned)
+}
+
+@export(nemi_fdg_moment_write) fn moment_write(state: [u8], tick, bursts: int) -> [u8] = checkpoints.write_moment(state, tick, bursts)
+
+@export(nemi_fdg_moment_check) fn moment_check(from: [u8], clock: [int]) -> bool = checkpoints.check_moment(from, clock)
+
+// The fog of war (fog_look.fdg, fog_field.fdg). A look is one row, the memory of a VisibilityLook.
+@export(nemi_fdg_fog_preset) fn fog_preset(to: [fog_look.FogLook], name: str) -> bool = fog_look.preset(to, name)
+
+// `rules`, `view`: JSON. Gives the name of the look they start from.
+@export(nemi_fdg_fog_look) fn fog_look_of(to: [fog_look.FogLook], texts: [u8], spots: [game_data.TextSpot]) -> str = fog_look.of_both(to, _rows_of(texts, spots))
+
+@export(nemi_fdg_fog_pack) fn fog_pack(look: [fog_look.FogLook], time: f64, low: bool, to: [f32]) { fog_look.pack(look, time, low, to, 0) }
+
+@export(nemi_fdg_fog_sheet) fn fog_sheet(look: [fog_look.FogLook], time: f64, low, outside: bool, wide, high: int, to: [f32]) { fog_look.sheet(look, time, low, outside, wide, high, to) }
+
+@export(nemi_fdg_fog_same) fn fog_same(seen, wanted: [u8]) -> bool = fog_field.is_same(seen, wanted)
+
+@export(nemi_fdg_fog_step) fn fog_step(seen, wanted, now: [u8], dt, fade: f32, state: int) -> int = fog_field.step(seen, wanted, now, dt, fade, state)
+
+@export(nemi_fdg_fog_blur) fn fog_blur(cells: [u8], w, h, r: int) { fog_field.blur(cells, w, h, r) }
+
+@export(nemi_fdg_fog_places) fn fog_places(w, h, along: int) -> [f32] = fog_field.sheet_places(w, h, along)
+
+@export(nemi_fdg_fog_points) fn fog_points(w, h: int, ground: [f32], lift: f32, to: [f32]) { fog_field.sheet_points(w, h, ground, lift, to) }
+
+@export(nemi_fdg_fog_corners) fn fog_corners(w, h: int, to: [int]) -> int = fog_field.sheet_corners(w, h, to)
+
+@export(nemi_fdg_fog_size) fn fog_size(w, h: int) -> int = fog_field.sheet_size(w, h)
+
+@export(nemi_fdg_fog_heights) fn fog_heights(ground: [f32], to: [u8], range: [f32]) { fog_field.heights(ground, to, range) }
+
+@export(nemi_fdg_fog_sign) fn fog_sign(bits: [int]) -> u64 = fog_field.sign(bits)
+
+// Graphs of cues and files of emitters (cue_graph.fdg, emitter_files.fdg); a document comes as rows (JsonRows of engine/data/Json.h) or,
+// in the functions `_text`, as it stands in its file: they give nothing for a text that is no document.
+fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
+
+// What is wrong as a number, 0 for nothing; `cue_graph_faults` says it in words.
+@export(nemi_fdg_cue_graph_fault) fn cue_graph_fault(nodes: [cue_graph.CueNode]) -> int = cue_graph.fault(nodes, len(nodes))
+
+@export(nemi_fdg_cue_graph_faults) fn cue_graph_faults(which: int) -> str = cue_graph.faults()[which]
+
+@export(nemi_fdg_cue_graph_run) fn cue_graph_run(nodes: [cue_graph.CueNode], is_keyed: bool, values: [f32], at: [cue_graph.CuePart]) -> int = cue_graph.run(nodes, is_keyed, values, at)
+
+@export(nemi_fdg_cue_graph_edit) fn cue_graph_edit(nodes: [cue_graph.CueNode], n, what, place, source: int, node: [cue_graph.CueNode]) -> int {
+	return cue_graph.edit(nodes, n, what, place, node[0], source)
+}
+
+@export(nemi_fdg_cue_graph_read) fn cue_graph_read(texts: [u8], spots: [game_data.TextSpot], nodes: [cue_graph.CueNode], values: [f32], counts: [int]) -> [str] {
+	return cue_graph.read(_rows_of(texts, spots), nodes, values, counts)
+}
+
+@export(nemi_fdg_cue_graph_read_text) fn cue_graph_read_text(text: [u8], nodes: [cue_graph.CueNode], values: [f32], counts: [int]) -> [str] {
+	if let d = game_rows.open(text) { return cue_graph.read(d, nodes, values, counts) }
+	return []
+}
+
+@export(nemi_fdg_cue_graph_write) fn cue_graph_write(name: str, nodes: [cue_graph.CueNode], labels: [str], values: [f32], names: [str], counts: [int]) -> str {
+	return cue_graph.write(name, nodes, labels, values, names, counts)
+}
+
+@export(nemi_fdg_cue_rank) fn cue_rank(keys: [long], actions: [u8], scores: [f64], most: int, out: [int]) -> int = cue_graph.rank(keys, actions, scores, most, out)
+
+@export(nemi_fdg_emitter_stages_fault) fn emitter_stages_fault(stages: [emitter_files.EmitterStage]) -> int = emitter_files.stages_fault(stages, len(stages))
+
+@export(nemi_fdg_emitter_stages_faults) fn emitter_stages_faults(which: int) -> str = emitter_files.stage_faults()[which]
+
+@export(nemi_fdg_emitter_stages_read) fn emitter_stages_read(texts: [u8], spots: [game_data.TextSpot], out: [emitter_files.EmitterStage]) -> [str] = emitter_files.read_stages(_rows_of(texts, spots), out)
+
+@export(nemi_fdg_emitter_stages_read_text) fn emitter_stages_read_text(text: [u8], out: [emitter_files.EmitterStage]) -> [str] {
+	if let d = game_rows.open(text) { return emitter_files.read_stages(d, out) }
+	return []
+}
+
+@export(nemi_fdg_emitter_stages_write) fn emitter_stages_write(stages: [emitter_files.EmitterStage], effects: [str]) -> str = emitter_files.write_stages(stages, effects)
+
+@export(nemi_fdg_emitter_gpu_read) fn emitter_gpu_read(texts: [u8], spots: [game_data.TextSpot], to: [emitter_files.GpuEmitter]) -> [str] = emitter_files.read_gpu(_rows_of(texts, spots), to)
+
+@export(nemi_fdg_emitter_gpu_read_text) fn emitter_gpu_read_text(text: [u8], to: [emitter_files.GpuEmitter]) -> [str] {
+	if let d = game_rows.open(text) { return emitter_files.read_gpu(d, to) }
+	return []
 }

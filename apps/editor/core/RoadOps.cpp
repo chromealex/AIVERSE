@@ -153,11 +153,10 @@ void registerRoadOps(Workspace& ws) {
         "lanes per direction (use, width in cells), median, curbs / sidewalks / barriers per side, surface, width, props.",
         "{}", [w](const Json&) {
             needProject(*w);
-            Json a = Json::array();
-            for (auto& t : roads::types(*w)) a.push(roadTypeToJson(t));
             Json r = Json::object();
             r.set("cellMeters", Json::number(roadCellMeters(w->project.rulesJson["roadTypes"])));
-            r.set("types", a);
+            try { r.set("types", roadTypesToJson(w->project.rulesJson["roadTypes"])); }
+            catch (const std::exception&) { r.set("types", roadTypesToJson(Json())); }
             return r;
         });
     add("road_type_set",

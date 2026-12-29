@@ -31,6 +31,8 @@ fn _plain(kind: int, text: str) -> Node {
 	return Node { kind: kind, text: text, names: [], items: [] }
 }
 
+fn nothing() -> Node = _plain(NOTHING, "")
+
 fn text_of(s: str) -> Node {
 	return _plain(TEXT, s)
 }

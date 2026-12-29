@@ -11,6 +11,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples` and their Lua. Rules: [Fl
 | Screen templates: shop, levels, profile, settings, dialog, result of a match | `engine/ui/fledge/ready.fdg` and the actions in `menus.fdg` | The scripts in `engine/ui/templates/*.rml`. New screens have none; copies in games keep theirs |
 | Place servers: messages of the gate, names of guests, how often an address may come, when a player's link is lost and dials again, players without a person | `engine/fledge/{place_door,place_link,place_bot}.fdg`, called through `engine/spatial/fledge/PlaceRules.h` | Their code in `PlaceAdmission.cpp`, `PlaceLink.cpp` and `PlaceSim.cpp` of `apps/place` |
 | The screen of a character game: crosshair, weapon in the hands, scope, small map, lines of the panel, what happened in the match, the wall of the zone, buttons on a touch screen, when a step or a shot is felt | `engine/fledge/{actor_screen,actor_touch}.fdg`, drawn by `apps/actor/ScreenView.h` | `apps/actor/LastStandingHud.h` and the same parts of `apps/actor/client.cpp` |
+| The duel that tests the network of battles: walking, shots, dash, who has won, what players without a person do, the line of a load run | `engine/fledge/{hero_duel,hero_input,battle_report}.fdg`, called through `engine/fledge/HeroDuel.h` | The rules in `apps/battle/HeroDuel.h`, decisions and text in `BattleLoad.cpp` |
+| Controls of a character game: names of actions to buttons and one action of a tick, what waits for the next tick | `engine/fledge/actor_hands.fdg`, called through `engine/fledge/ActorHands.h` | Code in `apps/actor/client.cpp` |
 | The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
 
 ## View scripts
@@ -115,13 +117,13 @@ are those of the C++ before. The players without a person decide the same from t
 
 | Nanoseconds, x64, GCC, Release | C++ before | Fledge | How often |
 | --- | --- | --- | --- |
-| Address of a connection | 91 | 64 | a connection |
-| The first message, written and read | 101, 35 | 222, 63 | a connection |
-| An answer of the gate; may it come | 3, 15 | 36, 50 | a connection |
-| A look at the link | 4 | 50 | a frame of a client |
-| What a player without a person does | 23 | 108 | a tick of each, only in load runs |
+| Address of a connection | 68 | 42 | a connection |
+| The first message, written and read | 66, 22 | 160, 37 | a connection |
+| An answer of the gate; may it come | 1, 12 | 22, 30 | a connection |
+| A look at the link | 2 | 28 | a frame of a client |
+| What a player without a person does | 14 | 70 | a tick of each, only in load runs |
 
-What is slower is the way from C++ into Fledge, 35-45 ns a call. It goes when the callers are in Fledge.
+What is slower is the way from C++ into Fledge, 20-30 ns a call. It goes when the callers are in Fledge.
 
 ## The screen of a character game
 
@@ -135,3 +137,19 @@ differs: two clouds of smoke at one place cover the view once, not twice.
 | Crosshair and weapon alone | 0.37 | 0.42 |
 | The panel, two matches | 6.4, 5.1 | 6.7, 4.9 |
 | Buttons on a touch screen | 1.4-1.5 | 1.0 |
+
+## The duel of the battle network
+
+`apps/battle/HeroDuel.h` keeps heroes and bullets as entities and gives them to Fledge as rows. 160 duels of 1 to 8 players, 192 000 ticks with bots and with
+commands of any bits, have the checksums, events, places and reports of the C++ before; `fledge_hero_duel` keeps their sums. `engine/net/HeroInput.h`
+stays C++ until the directly controlled heroes of the unit games are in Fledge; `hero_input.fdg` has all of it that the duel needs.
+
+| Nanoseconds, x64, clang on both sides, Release | C++ before | Fledge |
+| --- | --- | --- |
+| A tick of the simulation with 2, 10 players | 375, 3600 | 495, 3570 |
+| What a player without a person does, of 2, 10 | 121, 196 | 168, 222 |
+| Who has won, 2, 10 players | 56, 96 | 46, 110 |
+| A command | 14 | 39 |
+| The line of a load run | 1250 | 700 |
+
+What is slower is again the way into Fledge. [PR 87 of Fledge](https://github.com/chromealex/fledge/pull/87) makes it 4 to 8 ns for functions that only compute.

@@ -14,7 +14,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "rewarded",
         "ads",
@@ -35,7 +35,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "album",
         "collection",
@@ -59,7 +59,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_contests.fdg",
       "keywords": [
         "raid",
         "revenge",
@@ -213,7 +213,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "event",
         "событ",
@@ -271,7 +271,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "queue",
         "crafting",
@@ -293,7 +293,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "chest",
         "loot",
@@ -315,7 +315,7 @@
         "meta-ratings"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_contests.fdg",
       "keywords": [
         "matchmaking",
         "матчмейкинг",
@@ -336,7 +336,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "notification",
         "badge",
@@ -357,7 +357,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "chain",
         "цепочк"
@@ -377,7 +377,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "offline",
         "income",
@@ -426,7 +426,7 @@
         "meta-progression"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "quest",
         "квест",
@@ -447,7 +447,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_contests.fdg",
       "keywords": [
         "elo",
         "glicko",
@@ -469,7 +469,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "referral",
         "promo",
@@ -491,7 +491,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "research",
         "prestige",
@@ -534,7 +534,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/Social.h",
+      "source": "engine/meta/Service.h",
       "keywords": [
         "leaderboard",
         "ranking",
@@ -604,7 +604,7 @@
         "meta-clans"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_contests.fdg",
       "keywords": [
         "clanwar",
         "войн"

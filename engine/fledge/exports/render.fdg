@@ -1,21 +1,23 @@
 // C functions of the parts that belong to rendering, effects and views.
 
-use ground_rings
-use ground_heights
-use ground_cover
-use trees
-use model_cards
-use far_updates
-use far_ground
 use controller as control
 use controller_settings
+use crystal
 use decimate
 use encoding
+use far_ground
+use far_updates
+use grain_rays
+use grain_shapes
 use graph
 use graph_settings
+use ground_cover
+use ground_heights
+use ground_rings
 use json
 use lightmap_uv
 use macro_look
+use macro_optics
 use macro_plan
 use macro_points
 use macro_profile
@@ -24,14 +26,21 @@ use macro_screen
 use macro_surface
 use mesh_clusters
 use mesh_merge
+use model_cards
 use model_draft
 use model_files
 use motion_capture
+use noise/lattice
+use picture_stones
 use pose
 use pose_cut
 use pose_play as plays
+use pose_rig as rigs
 use pose_rules as rules
 use pose_search as motion
+use reach_body as limbs
+use relief_rays
+use rig_settings
 use screen_box
 use splat_aspl
 use splat_cloud
@@ -48,17 +57,14 @@ use strata_seams
 use strata_tree
 use subsurface
 use subsurface_presets
+use surface_walk
 use texture_blocks as blocks
 use texture_blp
 use texture_files
 use texture_gen
 use texture_pack
-use picture_stones
-use pose_rig as rigs
-use reach_body as limbs
-use rig_settings
-use surface_walk
 use touch
+use trees
 use walk_loop
 use walk_maker
 use walk_measure
@@ -1820,3 +1826,208 @@ fn _splat_show(n, room: [f32], first: fn()) {
 
 // The triangles, 3 points each, or nothing when that is not possible.
 @export(nemi_fdg_clipmap_split) fn clipmap_split(corners, extra: [ground_cover.SeamPoint], starts: [int], most: int) -> [ground_cover.SeamPoint] = ground_cover.split(corners, extra, starts, most)
+
+// ---- MACRO: grains, rays and light of fine details ----
+
+// Random numbers of cells (engine/render/MacroAppearanceShared.h).
+@export(nemi_fdg_macro_seed) fn macro_seed(seed, domain: u64) -> long { return lattice.seed(seed, domain) }
+
+@export(nemi_fdg_macro_mix) fn macro_mix(n: long) -> long { return lattice.mix(n) }
+
+@export(nemi_fdg_macro_hash) fn macro_hash(seed, u, v, channel: long) -> long { return lattice.hash(seed, u, v, channel) }
+
+@export(nemi_fdg_macro_chance) fn macro_chance(seed, u, v: long, channel: int) -> f32 { return grain_shapes.chance(grain_shapes.cell_key(seed, u, v), channel) }
+
+// What the shaders do with a material, and its numbers for them.
+@export(nemi_fdg_macro_features) fn macro_features(p: macro_profile.MacroMaterial) -> int { return macro_optics.features(p) }
+
+@export(nemi_fdg_macro_pack_look) fn macro_pack_look(p: macro_profile.MacroMaterial, domain: u64) -> macro_optics.MacroPack {
+	return macro_optics.pack_look(p, domain)
+}
+
+@export(nemi_fdg_macro_pack_grains) fn macro_pack_grains(p: macro_profile.MacroMaterial, to_eye: vec3, flat, zero_to_one: bool) -> macro_optics.MacroPack {
+	return macro_optics.pack_grains(p, to_eye, flat, zero_to_one)
+}
+
+// `part`: 0 colour and light, 1 single grains, 2 heights.
+@export(nemi_fdg_macro_same) fn macro_same(a, b: macro_profile.MacroMaterial, part: int) -> bool {
+	return part==0 ? macro_optics.same_look(a, b) : part==1 ? macro_optics.same_grains(a, b) : macro_optics.same_relief(a, b)
+}
+
+// `what`: 0 a share, 1 an index of refraction, 2 metres of a coat, 3 the size of its patches.
+@export(nemi_fdg_macro_byte) fn macro_byte(what: int, x: f32) -> int { return macro_optics.byte_of(what, x) }
+
+// Light on fine details (engine/render/MacroMicrofacet.h, MacroMicroOptics.h, MacroCoating.h).
+@export(nemi_fdg_macro_shine) fn macro_shine(seed, bands, tier: long, first, x, y, foot: f32) -> macro_optics.ShineField {
+	return macro_optics.shine(seed, bands, tier, first, x, y, foot)
+}
+
+@export(nemi_fdg_macro_rougher) fn macro_rougher(rough, by: f32) -> f32 { return macro_optics.rougher(rough, by) }
+
+@export(nemi_fdg_macro_highlight_size) fn macro_highlight_size(rough, stretch: f32) -> vec2 { return macro_optics.highlight_size(rough, stretch) }
+
+@export(nemi_fdg_macro_highlight) fn macro_highlight(usual, usual_seen, rough, stretch: f32, h, l, v: vec3) -> f32 {
+	return macro_optics.highlight(usual, usual_seen, rough, stretch, h, l, v)
+}
+
+@export(nemi_fdg_macro_face) fn macro_face(from, to, cosine: f32) -> macro_optics.FaceLight { return macro_optics.face(from, to, cosine) }
+
+@export(nemi_fdg_macro_straight_back) fn macro_straight_back(bends: f32) -> f32 { return macro_optics.straight_back(bends) }
+
+@export(nemi_fdg_macro_absorbed) fn macro_absorbed(each, metres: f32) -> f32 { return macro_optics.absorbed(each, metres) }
+
+@export(nemi_fdg_macro_bend_field) fn macro_bend_field(tier: long, first, x, y, foot: f32) -> macro_optics.BendField {
+	return macro_optics.bend_field(tier, first, x, y, foot)
+}
+
+@export(nemi_fdg_macro_back_of) fn macro_back_of(f: macro_optics.BendField) -> f32 { return macro_optics.back_of(f) }
+
+@export(nemi_fdg_macro_exact_back) fn macro_exact_back(usual: f32, f: macro_optics.BendField, cosine, metal: f32) -> f32 {
+	return macro_optics.exact_back(usual, f, cosine, metal)
+}
+
+@export(nemi_fdg_macro_inner_light) fn macro_inner_light(f: macro_optics.BendField, light, eye: f32) -> f32 { return macro_optics.inner_light(f, light, eye) }
+
+@export(nemi_fdg_macro_plate) fn macro_plate(p: macro_profile.MacroMaterial, way, normal: vec3) -> macro_optics.PlateLight {
+	return macro_optics.plate(p, way, normal)
+}
+
+@export(nemi_fdg_macro_coat_field) fn macro_coat_field(seed, tier, layer: long, x, y, foot: f32) -> macro_optics.CoatField {
+	return macro_optics.coat_field(seed, tier, layer, x, y, foot)
+}
+
+@export(nemi_fdg_macro_coat) fn macro_coat(s: macro_optics.CoatSurface, f: macro_optics.CoatField) -> macro_optics.CoatSurface { return macro_optics.coat(s, f) }
+
+// Bodies of grains (engine/render/MacroAnalytic.h, MacroCrystal.h).
+@export(nemi_fdg_grain_site) fn grain_site(layout: int, seed, u, v: long) -> grain_shapes.GrainBody {
+	return grain_shapes.site(layout, grain_shapes.cell_key(seed, u, v))
+}
+
+@export(nemi_fdg_grain_body) fn grain_body(p: macro_profile.MacroMaterial, seed, u, v: long) -> grain_shapes.GrainBody {
+	return grain_shapes.body(p, grain_shapes.cell_key(seed, u, v))
+}
+
+@export(nemi_fdg_grain_view_fade) fn grain_view_fade(cosine: f32) -> f32 { return grain_shapes.view_fade(cosine) }
+
+@export(nemi_fdg_grain_seen) fn grain_seen(radius, foot, cosine: f32, layout: int, on_relief: bool) -> f32 {
+	return grain_shapes.seen(radius, foot, cosine, layout, on_relief)
+}
+
+@export(nemi_fdg_grain_low_view) fn grain_low_view(layout: int, way: vec3, tall, relief: f32) -> f32 { return grain_shapes.low_view(layout, way, tall, relief) }
+
+@export(nemi_fdg_grain_edge) fn grain_edge(chord, radius, foot: f32) -> f32 { return grain_shapes.edge(chord, radius, foot) }
+
+@export(nemi_fdg_grain_window) fn grain_window(x, y, dx, dy, radius: f32) -> grain_shapes.CellWindow { return grain_shapes.window(x, y, dx, dy, radius) }
+
+@export(nemi_fdg_grain_stand) fn grain_stand(normal: vec3, radius, tall: f32, layout: int) -> grain_shapes.GrainStand {
+	return grain_shapes.stand(normal, radius, tall, layout)
+}
+
+@export(nemi_fdg_grain_into) fn grain_into(s: grain_shapes.GrainStand, p: vec3) -> vec3 { return grain_shapes.into(s, p) }
+
+@export(nemi_fdg_grain_normal_out) fn grain_normal_out(s: grain_shapes.GrainStand, normal: vec3) -> vec3 { return grain_shapes.normal_out(s, normal) }
+
+@export(nemi_fdg_grain_turned) fn grain_turned(p, normal: vec3, way: f32) -> vec3 { return grain_shapes.turned(p, normal, way) }
+
+@export(nemi_fdg_grain_facet_normal) fn grain_facet_normal(i: int) -> vec3 { return grain_shapes.facet_normal(i) }
+
+@export(nemi_fdg_grain_facet_far) fn grain_facet_far(seed, u, v: long, i: int) -> f32 { return grain_shapes.facet_far(grain_shapes.cell_key(seed, u, v), i) }
+
+@export(nemi_fdg_grain_faceted_exit) fn grain_faceted_exit(q, d: vec3, seed, u, v: long) -> grain_shapes.GrainExit {
+	return grain_shapes.faceted_exit(q, d, grain_shapes.cell_key(seed, u, v))
+}
+
+@export(nemi_fdg_grain_hollow_exit) fn grain_hollow_exit(q, d: vec3) -> grain_shapes.GrainExit { return grain_shapes.hollow_exit(q, d) }
+
+@export(nemi_fdg_grain_without_hole) fn grain_without_hole(q, d: vec3, low, high: f32, last: bool) -> grain_shapes.HoleSpan {
+	return grain_shapes.without_hole(q, d, low, high, last)
+}
+
+@export(nemi_fdg_crystal_arm) fn crystal_arm(i: int) -> vec2 { return crystal.arm(i) }
+
+@export(nemi_fdg_crystal_size) fn crystal_size(a, b: f32) -> grain_shapes.CrystalSize { return grain_shapes.crystal_size(a, b) }
+
+value struct CrystalSpan {
+	normal: vec3
+	low, high: f32
+	hit: bool
+}
+
+@export(nemi_fdg_crystal_hit) fn crystal_hit(layout: int, q, d: vec3, from, to: f32, size: grain_shapes.CrystalSize, last: bool) -> CrystalSpan {
+	let s = grain_shapes.crystal_hit(layout, q, d, from, to, size, last)
+	return CrystalSpan { normal: s.normal, low: s.low, high: s.high, hit: s.hit }
+}
+
+// Rays to grains and to heights (engine/render/MacroAnalytic.h, MacroMicroShadow.h, MacroReliefRay.h, MacroComposite.h). `ask` is for a ground that the
+// caller knows.
+@export(nemi_fdg_grain_meet) fn grain_meet(p: macro_profile.MacroMaterial, r: grain_rays.GrainRay, together: bool, from, fade: f32, g: grain_rays.GroundPicture,
+	ask: fn(int, int, f32, f32) -> grain_rays.GrainBase) -> grain_rays.GrainMeet {
+	return grain_rays.meet(p, r, together, from, fade, [], [], g, ask)
+}
+
+@export(nemi_fdg_grain_shade) fn grain_shade(p: macro_profile.MacroMaterial, r: grain_rays.GrainRay, from: f32, own: bool, own_u, own_v: int, light: vec3,
+	together: bool, fade: f32, g: grain_rays.GroundPicture, ask: fn(int, int, f32, f32) -> grain_rays.GrainBase) -> grain_rays.GrainShade {
+	return grain_rays.shade(p, r, from, own, own_u, own_v, light, together, fade, [], [], g, ask)
+}
+
+@export(nemi_fdg_grain_entry) fn grain_entry(layout: int, q, d: vec3, limit: f32, seed, u, v: long) -> grain_rays.GrainEntry {
+	return grain_rays.entry(layout, q, d, limit, grain_shapes.cell_key(seed, u, v))
+}
+
+@export(nemi_fdg_grain_axes) fn grain_axes(e1, e2: vec3, a, b, c: vec2) -> grain_rays.GrainAxes { return grain_rays.axes(e1, e2, a, b, c) }
+
+@export(nemi_fdg_grain_good_triangle) fn grain_good_triangle(p: macro_profile.MacroMaterial, a, b, c: vec3, ua, ub, uc: vec2) -> bool {
+	return grain_rays.good_triangle(p, a, b, c, ua, ub, uc)
+}
+
+@export(nemi_fdg_grain_distance) fn grain_distance(p: macro_profile.MacroMaterial, t: grain_rays.TriangleRay) -> f32 { return grain_rays.to_grains(p, t) }
+
+@export(nemi_fdg_relief_fade) fn relief_fade(foot_fade, x, y, z, bound, pitch_u, pitch_v, grain_cell: f64, dense: bool) -> f64 {
+	return relief_rays.fade(foot_fade, x, y, z, bound, pitch_u, pitch_v, grain_cell, dense)
+}
+
+@export(nemi_fdg_relief_last_root) fn relief_last_root(a, b, c, start, step, most: f64) -> f64 { return relief_rays.last_root(a, b, c, start, step, most) }
+
+@export(nemi_fdg_relief_meet) fn relief_meet(p: macro_profile.MacroMaterial, heights, normals: [f32], g: grain_rays.GroundPicture, r: relief_rays.ReliefRay,
+	grain_cell: f64) -> relief_rays.ReliefMeet {
+	return relief_rays.meet(p, heights, normals, g, r, grain_cell)
+}
+
+@export(nemi_fdg_relief_meet_both) fn relief_meet_both(p: macro_profile.MacroMaterial, heights, normals: [f32], g: grain_rays.GroundPicture,
+	r: relief_rays.ReliefRay) -> relief_rays.GroundMeet {
+	return relief_rays.meet_both(p, heights, normals, g, r)
+}
+
+@export(nemi_fdg_relief_good_source) fn relief_good_source(p: macro_profile.MacroMaterial, heights, normals: [f32], g: grain_rays.GroundPicture,
+	grains: bool) -> bool {
+	return relief_rays.good_source(p, heights, normals, g, grains)
+}
+
+@export(nemi_fdg_relief_axes) fn relief_axes(p: macro_profile.MacroMaterial, g: grain_rays.GroundPicture, grains: bool, a, b, c: vec3,
+	ua, ub, uc: vec2) -> grain_rays.GrainAxes {
+	return relief_rays.picture_axes(p, g, grains, a, b, c, ua, ub, uc)
+}
+
+@export(nemi_fdg_relief_distance) fn relief_distance(p: macro_profile.MacroMaterial, heights, normals: [f32], g: grain_rays.GroundPicture, grains: bool,
+	t: grain_rays.TriangleRay) -> f32 {
+	return relief_rays.to_relief(p, heights, normals, g, grains, t)
+}
+
+// Rays to heights that a function gives (engine/render/MacroCombinedReliefRay.h, MacroBoundedReliefSearch.h, MacroResidualReliefRay.h).
+@export(nemi_fdg_field_steady_limit) fn field_steady_limit(r: relief_rays.FieldRay) -> f64 { return relief_rays.steady_limit(r) }
+
+@export(nemi_fdg_field_search_of) fn field_search_of(r: relief_rays.FieldRay, wrong: f64) -> relief_rays.FieldSearch { return relief_rays.search_of(r, wrong) }
+
+@export(nemi_fdg_field_search) fn field_search(s: relief_rays.FieldSearch, rise: f64, height: fn(f64) -> f64) -> relief_rays.FieldMeet {
+	return relief_rays.search(s, rise, height)
+}
+
+@export(nemi_fdg_field_meet_steady) fn field_meet_steady(r: relief_rays.FieldRay, height: fn(f64) -> f64) -> relief_rays.FieldMeet {
+	return relief_rays.meet_steady(r, height)
+}
+
+@export(nemi_fdg_field_meet) fn field_meet(r: relief_rays.FieldRay, wrong: f64, height: fn(f64) -> f64) -> relief_rays.FieldMeet {
+	return relief_rays.meet_field(r, wrong, height)
+}
+
+@export(nemi_fdg_field_of) fn field_of(p: relief_rays.ResidualRay) -> relief_rays.FieldRay { return relief_rays.field_of(p) }

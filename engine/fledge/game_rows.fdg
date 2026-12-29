@@ -100,6 +100,50 @@ fn any_of(o: Object, name: str) -> bool = kind_of(o.doc, get(o, name))!=data.NOT
 
 fn below(o: Object, name: str) -> Object = object_of(o.doc, get(o, name))
 
+// The values of an object under the names that a reader knows, for many objects of one kind.
+struct Fields {
+	doc: Doc
+	names: [str]
+	rows: [int] // of the value under each name, -1: there is none
+}
+
+fn fields(d: Doc, names: [str]) -> Fields = Fields { doc: d, names, rows: array(len(names), -1) }
+
+fn fill(f: Fields, at: At) {
+	let d = f.doc
+	let rows = d.rows
+	let places = f.rows
+	let names = f.names
+	let known = len(names)
+	for i in 0..known { places[i] = -1 }
+	if kind_of(d, at)!=data.OBJECT { return }
+	var row = at.row+1
+	var guess = 0 // members mostly come in the order of the names
+	for _ in 0..rows[at.row].count {
+		let x = rows[row]
+		for _ in 0..known {
+			let name = names[guess]
+			let here = guess
+			guess = guess+1<known ? guess+1 : 0
+			if x.to-x.from==len(name)&&says(d, row, name) {
+				if places[here]<0 { places[here] = row+1 }
+				break
+			}
+		}
+		row = rows[row+1].kind<data.LIST ? row+2 : after(d, row+1)
+	}
+}
+
+fn field(f: Fields, name: int) -> At = At { row: f.rows[name] }
+
+fn size_of(d: Doc, at: At) -> int = kind_of(d, at)>=data.LIST ? d.rows[at.row].count : 0
+
+fn word(d: Doc, at: At, other: str) -> str = kind_of(d, at)==data.TEXT ? text_of(d, at.row) : other
+
+fn flag(d: Doc, at: At, other: bool) -> bool {
+	return kind_of(d, at)==data.TRUTH ? d.text[d.rows[at.row].from]=='t' : other
+}
+
 const _TENS = 1000000.0
 
 // A number as strtod reads it; 0 for something else.
@@ -137,6 +181,16 @@ test "numbers of a document" {
 		let list = list_of(d, At { row: 0 })
 		let right = [12.0, -0.05, 1000.0, 0.1234567, 12345.678901, 0.0, 0.0, 12345678901234567890.0, 9.95]
 		for i in 0..len(right) { assert number(d, list[i])==right[i] }
+	} else {
+		assert false
+	}
+}
+
+test "known names of objects" {
+	if let d = open(data.bytes_of("{\"z\":[1,{\"b\":0}],\"b\":true,\"no\":{\"a\":9},\"a\":\"x\",\"b\":false}")) {
+		let f = fields(d, ["a", "b", "c", "z"])
+		fill(f, At { row: 0 })
+		assert word(d, field(f, 0), "")=="x"&&flag(d, field(f, 1), false)&&f.rows[2]==-1&&size_of(d, field(f, 3))==2
 	} else {
 		assert false
 	}
