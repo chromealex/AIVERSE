@@ -77,3 +77,15 @@ After the merges with the other sessions (2341d8070):
 - Every `.cpp` that calls Fledge was checked with a compiler for 32 bits (`i686-w64-mingw32-g++-posix -fsyntax-only`), which finds the faults of
   the web build in minutes: `GeometryClipmapHeightUpload`, `Minds.cpp`, `Plans.cpp` are repaired.
 - NOT RUN: builds for macOS, iOS, Android, Emscripten and MSVC with these repairs. The fourth run on GitHub is 52458559344.
+
+The fourth run (52458559344, 2341d8070): "Layer dependencies" passed for the first time. Repaired since, not yet confirmed by GitHub:
+
+- Android: `posix_spawn` and others of a newer system are weak names now (`Fledge.cmake`). MSVC: the library `nemi_gfx` has its own bridge to
+  glslang (`engine/gfx/fledge/GlslangHost.c`). iOS: functions of `VideoCodecPlatform.h` lie in `engine/video/VideoPlanes.cpp`, because `Size`
+  and `Style` of Apple collide with `nemi_fdg.h`. macOS: the Metal tests link `nemi_fx` and `nemi_materials`.
+- Narrowing in `ClientFx.cpp`, an unused constant in `GenWorld.cpp`, lists with missing fields in the parts merged later.
+- "Plugins (Android SDKs)" failed because of the repository of RuStore again. "Genre" was cancelled.
+
+A real fault of the port, found by a warning about narrowing: ecadd02db gave `MacroFocusFrame` a new order of fields, but
+`Renderer3DMotion.cpp` still filled it by the old one, so the focus of MACRO got the tier as its distance. Repaired. 65 structs whose fields
+have a new order since 6.0.0 were compared with the places that fill them by position (a search over text, not a compiler): no other fault.
