@@ -1,0 +1,610 @@
+use archive
+use bag_rules
+use carried
+use ecs
+use ecs_world
+use flying_shots as arms
+use hashes
+use hit_points as hp
+use hitscan
+use homing_shots
+use impact_queue
+use motion_world as motion
+use real
+use shooting_range as ranges
+use space
+use world_saves as saves
+use world_solids
+
+fn _i(a: archive.Archive, v: int) -> int = archive.signed(a, v, 4)
+fn _u(a: archive.Archive, v: long) -> long = archive.wide(a, v, 4)
+fn _n[T: real.Real](a: archive.Archive, z: T, v: long) -> long = saves.held(a, z, v)
+
+fn _points(a: archive.Archive, v: hp.HitPoints) -> hp.HitPoints {
+	let now = _i(a, v.now)
+	return hp.HitPoints { now, most: _i(a, v.most) }
+}
+fn _healing[T: real.Real](a: archive.Archive, z: T, v: hp.Healing) -> hp.Healing {
+	let b = _n(a, z, v.by_second)
+	let r = _n(a, z, v.rest)
+	return hp.Healing { by_second: b, rest: r, on: archive.flag(a, v.on) }
+}
+fn _link(a: archive.Archive, v: hp.HarmLink) -> hp.HarmLink {
+	let peer = archive.entity(a, v.peer)
+	return hp.HarmLink { peer, share: int(archive.wide(a, v.share, 2)) }
+}
+fn _weapon[T: real.Real](a: archive.Archive, z: T, v: arms.Weapon) -> arms.Weapon {
+	let l = _i(a, v.loaded)
+	let n = _u(a, v.next)
+	return arms.Weapon { loaded: l, next: n, cooling: _n(a, z, v.cooling) }
+}
+fn _rules[T: real.Real](a: archive.Archive, z: T, v: arms.WeaponRules) -> arms.WeaponRules {
+	var c = v
+	c.speed = _n(a, z, c.speed)
+	c.gravity = _n(a, z, c.gravity)
+	c.radius = _n(a, z, c.radius)
+	c.period = _n(a, z, c.period)
+	c.life = _u(a, c.life)
+	c.gap = _u(a, c.gap)
+	c.harm = _i(a, c.harm)
+	return c
+}
+fn _spare(a: archive.Archive, v: arms.Spare) -> arms.Spare {
+	var c = v
+	c.left = _i(a, c.left)
+	c.holds = _i(a, c.holds)
+	c.takes = _u(a, c.takes)
+	c.done = _u(a, c.done)
+	return c
+}
+fn _fire[T: real.Real](a: archive.Archive, z: T, v: arms.FireWish) -> arms.FireWish {
+	var c = v
+	c.from_x = _n(a, z, c.from_x)
+	c.from_y = _n(a, z, c.from_y)
+	c.from_z = _n(a, z, c.from_z)
+	c.to_x = _n(a, z, c.to_x)
+	c.to_y = _n(a, z, c.to_y)
+	c.to_z = _n(a, z, c.to_z)
+	c.asked = archive.flag(a, c.asked)
+	return c
+}
+fn _flight[T: real.Real](a: archive.Archive, z: T, v: arms.Flight) -> arms.Flight {
+	var c = v
+	c.gravity = _n(a, z, c.gravity)
+	c.radius = _n(a, z, c.radius)
+	c.keeps = _n(a, z, c.keeps)
+	c.life = _u(a, c.life)
+	c.most = _u(a, c.most)
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.speed_x = _n(a, z, c.speed_x)
+	c.speed_y = _n(a, z, c.speed_y)
+	c.speed_z = _n(a, z, c.speed_z)
+	c.age = _u(a, c.age)
+	c.bounces = _u(a, c.bounces)
+	c.alive = archive.flag(a, c.alive)
+	c.owner = archive.entity(a, c.owner)
+	c.shot = _u(a, c.shot)
+	return c
+}
+fn _energy[T: real.Real](a: archive.Archive, z: T, v: arms.Energy) -> arms.Energy {
+	var c = v
+	c.now = _n(a, z, c.now)
+	c.most = _n(a, z, c.most)
+	c.by_second = _n(a, z, c.by_second)
+	c.on = archive.flag(a, c.on)
+	return c
+}
+fn _homing[T: real.Real](a: archive.Archive, z: T, v: arms.Homing) -> arms.Homing {
+	var c = v
+	c.from_x = _n(a, z, c.from_x)
+	c.from_y = _n(a, z, c.from_y)
+	c.from_z = _n(a, z, c.from_z)
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.to_x = _n(a, z, c.to_x)
+	c.to_y = _n(a, z, c.to_y)
+	c.to_z = _n(a, z, c.to_z)
+	c.owner = archive.entity(a, c.owner)
+	c.target = archive.entity(a, c.target)
+	c.shot = _u(a, c.shot)
+	c.age = _u(a, c.age)
+	c.lasts = _u(a, c.lasts)
+	c.step = _n(a, z, c.step)
+	c.follows = archive.flag(a, c.follows)
+	c.alive = archive.flag(a, c.alive)
+	c.there = archive.flag(a, c.there)
+	return c
+}
+fn _plate[T: real.Real](a: archive.Archive, z: T, v: ranges.Plate) -> ranges.Plate {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.wide = _n(a, z, c.wide)
+	c.high = _n(a, z, c.high)
+	c.thick = _n(a, z, c.thick)
+	c.bull = _n(a, z, c.bull)
+	c.ring = _n(a, z, c.ring)
+	c.knock = _n(a, z, c.knock)
+	c.edge = _n(a, z, c.edge)
+	c.rest = _u(a, c.rest)
+	c.fallen = _n(a, z, c.fallen)
+	c.fall_push = _n(a, z, c.fall_push)
+	c.fall_pull = _n(a, z, c.fall_pull)
+	c.rise = _n(a, z, c.rise)
+	c.wobble = _n(a, z, c.wobble)
+	c.spin = _n(a, z, c.spin)
+	c.stiff = _n(a, z, c.stiff)
+	c.damp = _n(a, z, c.damp)
+	c.phase = archive.signed(a, c.phase, 1)
+	c.pitch = _n(a, z, c.pitch)
+	c.pitch_rate = _n(a, z, c.pitch_rate)
+	c.yaw = _n(a, z, c.yaw)
+	c.yaw_rate = _n(a, z, c.yaw_rate)
+	c.since = _u(a, c.since)
+	c.hits = _u(a, c.hits)
+	return c
+}
+fn _stand[T: real.Real](a: archive.Archive, z: T, v: ranges.Stand) -> ranges.Stand {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.near = _n(a, z, c.near)
+	c.low_x = _n(a, z, c.low_x)
+	c.low_z = _n(a, z, c.low_z)
+	c.high_x = _n(a, z, c.high_x)
+	c.high_z = _n(a, z, c.high_z)
+	c.held = archive.flag(a, c.held)
+	return c
+}
+fn _wish[T: real.Real](a: archive.Archive, z: T, v: ranges.RangeWish) -> ranges.RangeWish {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.from_x = _n(a, z, c.from_x)
+	c.from_y = _n(a, z, c.from_y)
+	c.from_z = _n(a, z, c.from_z)
+	c.way_x = _n(a, z, c.way_x)
+	c.way_y = _n(a, z, c.way_y)
+	c.way_z = _n(a, z, c.way_z)
+	c.most = _n(a, z, c.most)
+	c.use_it = archive.flag(a, c.use_it)
+	c.trigger = archive.flag(a, c.trigger)
+	c.reload = archive.flag(a, c.reload)
+	c.did = int(archive.wide(a, c.did, 1))
+	return c
+}
+fn _ray[T: real.Real](a: archive.Archive, z: T, v: hitscan.Ray) -> hitscan.Ray {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.way_x = _n(a, z, c.way_x)
+	c.way_y = _n(a, z, c.way_y)
+	c.way_z = _n(a, z, c.way_z)
+	c.most = _n(a, z, c.most)
+	c.shot = _u(a, c.shot)
+	c.asked = archive.flag(a, c.asked)
+	return c
+}
+fn _mrules[T: real.Real](a: archive.Archive, z: T, v: motion.MotionRules) -> motion.MotionRules {
+	var c = v
+	c.ground = _n(a, z, c.ground)
+	c.air = _n(a, z, c.air)
+	c.quicker = _n(a, z, c.quicker)
+	c.slower = _n(a, z, c.slower)
+	c.gravity = _n(a, z, c.gravity)
+	c.jump = _n(a, z, c.jump)
+	c.coyote = _u(a, c.coyote)
+	c.buffer = _u(a, c.buffer)
+	c.jumps = _u(a, c.jumps)
+	return c
+}
+fn _motion[T: real.Real](a: archive.Archive, z: T, v: motion.Motion) -> motion.Motion {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.last = _u(a, c.last)
+	c.on_ground = _u(a, c.on_ground)
+	c.jumped_at = _u(a, c.jumped_at)
+	c.jumps = _u(a, c.jumps)
+	c.begun = archive.flag(a, c.begun)
+	c.has_ground = archive.flag(a, c.has_ground)
+	c.buffered = archive.flag(a, c.buffered)
+	return c
+}
+fn _mwish[T: real.Real](a: archive.Archive, z: T, v: motion.MotionWish) -> motion.MotionWish {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.z = _n(a, z, c.z)
+	c.grounded = archive.flag(a, c.grounded)
+	c.jump = archive.flag(a, c.jump)
+	c.ceiling = archive.flag(a, c.ceiling)
+	return c
+}
+fn _moved[T: real.Real](a: archive.Archive, z: T, v: motion.Moved) -> motion.Moved {
+	var c = v
+	c.x = _n(a, z, c.x)
+	c.y = _n(a, z, c.y)
+	c.z = _n(a, z, c.z)
+	c.tick = _u(a, c.tick)
+	c.jumped = archive.flag(a, c.jumped)
+	c.taken = archive.flag(a, c.taken)
+	return c
+}
+fn _stack(a: archive.Archive, v: bag_rules.BagStack) -> bag_rules.BagStack {
+	let kind = archive.wide(a, v.kind, 8)
+	return bag_rules.BagStack { kind, count: archive.wide(a, v.count, 8) }
+}
+fn _bag(a: archive.Archive, v: carried.Bag) -> carried.Bag {
+	let slots = archive.wide(a, v.limits.slots, 8)
+	let weight = archive.wide(a, v.limits.weight, 8)
+	return carried.Bag { limits: bag_rules.BagLimits { slots, weight }, items: archive.many(a, v.items, 16, () => bag_rules.BagStack { kind: 0, count: 0 }, x => _stack(a, x)) }
+}
+fn _worn(a: archive.Archive, v: carried.Worn) -> carried.Worn {
+	let p = _u(a, long(v.place)&0xffffffff)
+	return carried.Worn { place: int(p), kind: archive.wide(a, v.kind, 8) }
+}
+fn _gear(a: archive.Archive, v: carried.Gear) -> carried.Gear = carried.Gear { worn: archive.many(a, v.worn, 12, () => carried.Worn { place: 0, kind: 0 }, x => _worn(a, x)) }
+
+// a component as an op puts it and as the state is told
+struct Kind {
+	take: fn(ecs.Entity)
+	drop: fn(ecs.Entity)
+	tell: fn()
+}
+fn _take[C](i, o: archive.Archive, p: ecs_world.Pool[C], blank: C, go: fn(archive.Archive, C) -> C, e: ecs.Entity) { ecs_world.put(p, e, go(i, blank)) }
+fn _kind[C](w: ecs_world.World, i, o: archive.Archive, p: ecs_world.Pool[C], blank: C, go: fn(archive.Archive, C) -> C) -> Kind {
+	return Kind { take: e => _take(i, o, p, blank, go, e), drop: e => ecs_world.drop(p, e), tell: () => saves.pool(o, w, p, blank, (e, c) => go(o, c)) }
+}
+
+struct Lab[T] {
+	z: T
+	i, o: archive.Archive
+	w: ecs_world.World
+	kinds: [Kind]
+}
+
+fn _bytes(a: archive.Archive, b: [u8]) {
+	archive.wide(a, len(b), 4)
+	for x in b { archive.wide(a, int(x), 1) }
+}
+fn _taken_bytes(a: archive.Archive) -> [u8] {
+	let n = archive.count(a, 0, 1)
+	let out: [u8] = []
+	for _ in 0..n { push(out, archive.wide(a, 0, 1)) }
+	return out
+}
+fn _p[T: real.Real](l: Lab[T]) -> space.Three[T] = archive.point(l.i, space.Three { x: l.z, y: l.z, z: l.z })
+fn _say[T: real.Real](l: Lab[T], v: space.Three[T]) { archive.point(l.o, v) }
+fn _box[T: real.Real](l: Lab[T]) -> world_solids.Sides[T] {
+	let low = _p(l)
+	return world_solids.Sides { low, high: _p(l) }
+}
+
+// 1 put, 2 drop, 3 destroy; else false
+fn _common[T](l: Lab[T], op: int) -> bool {
+	if op<1||op>3 { return false }
+	let e = archive.entity(l.i, ecs.nobody())
+	if op==3 {
+		ecs_world.destroy(l.w, e)
+		return true
+	}
+	let k = l.kinds[int(archive.wide(l.i, 0, 1))]
+	if op==1 { k.take(e) } else { k.drop(e) }
+	return true
+}
+fn _tell[T](l: Lab[T]) { for k in l.kinds { k.tell() } }
+
+fn _arm_kinds[T: real.Real](l: Lab[T], g: arms.Arms[T]) {
+	let z = l.z
+	let h = g.harms
+	push(l.kinds, _kind(l.w, l.i, l.o, h.points, hp.HitPoints { now: 0, most: 0 }, (a, v) => _points(a, v)))
+	push(l.kinds, _kind(l.w, l.i, l.o, h.direct, hp.ShotHarm { direct: 0 }, (a, v) => hp.ShotHarm { direct: _i(a, v.direct) }))
+	push(l.kinds, _kind(l.w, l.i, l.o, h.links, hp.HarmLink { peer: ecs.nobody(), share: 0 }, (a, v) => _link(a, v)))
+	push(l.kinds, _kind(l.w, l.i, l.o, h.healing, hp.Healing { by_second: 0, rest: 0, on: false }, (a, v) => _healing(a, z, v)))
+	push(l.kinds, _kind(l.w, l.i, l.o, g.weapons, arms.usual_weapon(), (a, v) => _weapon(a, z, v)))
+	push(l.kinds, _kind(l.w, l.i, l.o, g.rules, arms.usual_rules(z), (a, v) => _rules(a, z, v)))
+	push(l.kinds, _kind(l.w, l.i, l.o, g.spares, arms.usual_spare(), (a, v) => _spare(a, v)))
+	push(l.kinds, _kind(l.w, l.i, l.o, g.fires, arms.FireWish { from_x: 0, from_y: 0, from_z: 0, to_x: 0, to_y: 0, to_z: 0, asked: false }, (a, v) => _fire(a, z, v)))
+	push(l.kinds, _kind(l.w, l.i, l.o, g.reloads, arms.ReloadWish { asked: false }, (a, v) => arms.ReloadWish { asked: archive.flag(a, v.asked) }))
+	push(l.kinds, _kind(l.w, l.i, l.o, g.flights, arms.usual_flight(z), (a, v) => _flight(a, z, v)))
+	push(l.kinds, _kind(l.w, l.i, l.o, g.energies, arms.Energy { now: 0, most: 0, by_second: 0, on: false }, (a, v) => _energy(a, z, v)))
+	push(l.kinds, _kind(l.w, l.i, l.o, g.expiries, arms.Expiry { at: 0 }, (a, v) => arms.Expiry { at: _u(a, v.at) }))
+	let nobody = ecs.nobody()
+	let blank = arms.Homing { from_x: 0, from_y: 0, from_z: 0, x: 0, y: 0, z: 0, to_x: 0, to_y: 0, to_z: 0, owner: nobody, target: nobody, shot: 0, age: 0, lasts: 1, step: 0, follows: false, alive: true, there: false }
+	push(l.kinds, _kind(l.w, l.i, l.o, g.homing, blank, (a, v) => _homing(a, z, v)))
+}
+
+fn _harm(a: archive.Archive) -> hp.Harm {
+	let target = archive.entity(a, ecs.nobody())
+	let source = archive.entity(a, ecs.nobody())
+	let shot = _u(a, 0)
+	return hp.Harm { target, source, shot, amount: _i(a, 0) }
+}
+fn _hurt[T](l: Lab[T], h: hp.Harms, x: hp.Harmed) {
+	archive.entity(l.o, x.target)
+	archive.entity(l.o, x.source)
+	_u(l.o, x.shot)
+	_i(l.o, x.taken)
+	_i(l.o, x.left)
+	if x.taken%5==0 { push(h.waiting, hp.Harm { target: x.source, source: x.target, shot: x.shot, amount: x.taken }) }
+	if x.left==0 { ecs_world.destroy(l.w, x.target) }
+}
+fn _impact[T: real.Real](l: Lab[T], g: arms.Arms[T], x: arms.Impact[T]) {
+	archive.entity(l.o, x.shot)
+	archive.entity(l.o, x.owner)
+	_u(l.o, x.number)
+	_u(l.o, x.collider)
+	_say(l, x.at)
+	_say(l, x.normal)
+	archive.flag(l.o, x.bounced)
+	arms.harm(g, x)
+}
+fn _arrived[T: real.Real](l: Lab[T], g: arms.Arms[T], x: arms.Arrival[T]) {
+	archive.entity(l.o, x.shot)
+	archive.entity(l.o, x.owner)
+	archive.entity(l.o, x.target)
+	_u(l.o, x.number)
+	_say(l, x.at)
+	push(g.harms.waiting, hp.Harm { target: x.target, source: x.owner, shot: x.number, amount: 9 })
+}
+fn _aim[T: real.Real](z: T, x: arms.Homing) -> space.Three[T] {
+	let t = arms.keep_aim(z, x)
+	return space.Three { x: t.x+real.ratio(z, long(x.shot)%3, 4), y: t.y, z: t.z }
+}
+fn _met[T: real.Real](l: Lab[T], m: hitscan.Met[T]) {
+	_i(l.o, m.at)
+	if m.at<0 { return }
+	archive.number(l.o, m.part)
+	_say(l, m.normal)
+}
+fn _armour(x: hp.Harm, p: hp.HitPoints) -> int = x.amount-p.now%7
+
+fn _fight[T: real.Real](l: Lab[T]) {
+	let z = l.z
+	let i = l.i
+	let h = hp.harms(l.w)
+	let g = arms.arms(h, z)
+	_arm_kinds(l, g)
+	let s = world_solids.solids(8, z)
+	let dt = archive.number(i, z)
+	let follows = archive.flag(i, false)
+	let many = _i(i, 0)
+	for _ in 0..many { ecs_world.create(l.w.entities) }
+	for _ in 0.._i(i, 0) {
+		let id = _u(i, 0)
+		let owner = archive.entity(i, ecs.nobody())
+		if owner.index>=0 { h.owners[id] = owner }
+		if archive.flag(i, false) {
+			let a = _p(l)
+			let b = _p(l)
+			archive.flag(l.o, world_solids.put_face(s, id, world_solids.Face { a, b, c: _p(l) }, 1))
+		} else { archive.flag(l.o, world_solids.put(s, id, _box(l), 1)) }
+	}
+	for _ in 0.._i(i, 0) {
+		for _ in 0.._i(i, 0) {
+			let op = int(archive.wide(i, 0, 1))
+			if _common(l, op) { continue }
+			if op==4 {
+				let x = _harm(i)
+				let event = archive.unsigned(i, 0)
+				archive.wide(l.o, hp.route(h, x, event, int(archive.wide(i, 0, 1))), 1)
+			} else if op==5 { archive.flag(l.o, hp.hand_on(h, _harm(i), 1)) }
+			else if op==6 { archive.flag(l.o, hp.load(h, _taken_bytes(i))) }
+			else if op==7 {
+				let at = _p(l)
+				let speed = _p(l)
+				let n = [at.x, at.y, at.z, speed.x, speed.y, speed.z]
+				let c = arms.usual_bounce(z)
+				c.gravity = archive.number(i, z)
+				c.divisor = archive.number(i, z)
+				arms.roll(s, n, dt, c)
+				for v in n { archive.number(l.o, v) }
+			} else if op==8 {
+				let from = _p(l)
+				let way = _p(l)
+				let half = _p(l)
+				let most = archive.number(i, z)
+				let boxes: [world_solids.Sides[T]] = []
+				for _ in 0.._i(i, 0) { push(boxes, _box(l)) }
+				let ids = range(0, len(boxes))
+				_met(l, hitscan.nearest(ids, from, way, most, k => k%4!=3, k => boxes[k]))
+				_met(l, hitscan.swept(ids, from, way, half, k => boxes[k], (a, b) => a%3<b%3))
+			} else if op==9 { g.next_shot = _u(i, 0) }
+			else if op==10 { ecs_world.create(l.w.entities) }
+		}
+		let tick = _u(i, 0)
+		arms.reload(g, tick)
+		arms.gate(g, tick)
+		arms.launch(g, tick, dt)
+		arms.bring(g)
+		arms.fly(g, s, dt, x => _impact(l, g, x))
+		ecs_world.flush(l.w)
+		arms.home(g, x => follows ? _aim(z, x) : arms.keep_aim(z, x), x => _arrived(l, g, x))
+		ecs_world.flush(l.w)
+		hp.resolve(h, follows ? _armour : hp.as_it_is, x => _hurt(l, h, x))
+		hp.heal(h, dt)
+		arms.energise(g, dt)
+		arms.expire(g, tick)
+		ecs_world.flush(l.w)
+		_tell(l)
+		_bytes(l.o, hp.saved(h.waiting))
+		archive.unsigned(l.o, hp.sum(hashes.FNV64, h.waiting))
+		archive.unsigned(l.o, hp.last_event(l.o, h.last_event))
+		_u(l.o, g.next_shot)
+	}
+}
+
+fn _range[T: real.Real](l: Lab[T]) {
+	let z = l.z
+	let i = l.i
+	let g = ranges.range_of(arms.arms(hp.harms(l.w), z))
+	_arm_kinds(l, g.arms)
+	push(l.kinds, _kind(l.w, i, l.o, g.plates, ranges.usual_plate(z), (a, v) => _plate(a, z, v)))
+	push(l.kinds, _kind(l.w, i, l.o, g.stands, ranges.Stand { x: 0, y: 0, z: 0, near: 0, low_x: 0, low_z: 0, high_x: 0, high_z: 0, held: false }, (a, v) => _stand(a, z, v)))
+	push(l.kinds, _kind(l.w, i, l.o, g.wishes, ranges.RangeWish { x: 0, y: 0, z: 0, from_x: 0, from_y: 0, from_z: 0, way_x: 0, way_y: 0, way_z: 0, most: 0, use_it: false, trigger: false, reload: false, did: 0 }, (a, v) => _wish(a, z, v)))
+	push(l.kinds, _kind(l.w, i, l.o, g.rays, hitscan.Ray { x: 0, y: 0, z: 0, way_x: 0, way_y: 0, way_z: 0, most: 0, shot: 0, asked: false }, (a, v) => _ray(a, z, v)))
+	let rate = _u(i, 0)
+	for _ in 0.._i(i, 0) { ecs_world.create(l.w.entities) }
+	for _ in 0.._i(i, 0) {
+		for _ in 0.._i(i, 0) {
+			let op = int(archive.wide(i, 0, 1))
+			if _common(l, op) { continue }
+			if op==4 {
+				let shot = _u(i, 0)
+				let f = ranges.stray(z, shot, archive.unsigned(i, 0))
+				archive.number(l.o, f.x)
+				archive.number(l.o, f.y)
+			}
+		}
+		ranges.advance(g, _u(i, 0), rate)
+		_tell(l)
+		_u(l.o, g.shots)
+		_u(l.o, g.hits)
+		_u(l.o, g.knocked)
+		_i(l.o, g.points)
+		_i(l.o, g.last_points)
+		_u(l.o, g.next_shot)
+		_u(l.o, len(g.told))
+		for x in g.told {
+			_u(l.o, x.shot)
+			archive.entity(l.o, x.who)
+			archive.flag(l.o, x.fired)
+			archive.flag(l.o, x.dry)
+			archive.flag(l.o, x.hit)
+			archive.entity(l.o, x.target)
+			_say(l, x.at)
+			archive.number(l.o, x.across)
+			archive.number(l.o, x.up)
+			_i(l.o, x.points)
+			archive.wide(l.o, x.answer, 1)
+		}
+	}
+}
+
+fn _dir[T](l: Lab[T], tag: int, x: impact_queue.Impact[T], e: ecs.Entity) {
+	archive.wide(l.o, tag, 1)
+	archive.unsigned(l.o, x.number)
+	archive.entity(l.o, e)
+}
+fn _splash[T: real.Real](l: Lab[T], q: impact_queue.Queue[T], x: impact_queue.Impact[T], e: ecs.Entity) {
+	_dir(l, 3, x, e)
+	if e.index%3==0 {
+		let y = impact_queue.Impact { number: 0, shot: x.shot, source: e, target: x.source, at: x.at, harm: x.around, around: l.z }
+		archive.unsigned(l.o, impact_queue.put(q, y))
+	}
+}
+fn _round(x: long, visit: fn(ecs.Entity)) { for k in 0..5 { visit(ecs.Entity { index: int(x+k*3)%11, gen: 0 }) } }
+fn _impacts[T: real.Real](l: Lab[T]) {
+	let i = l.i
+	let q: impact_queue.Queue[T] = impact_queue.queue()
+	let a: impact_queue.Answers[T] = impact_queue.Answers {
+		direct: (x, e) => _dir(l, 1, x, e), after: (x, e) => _dir(l, 2, x, e), near: (x, v) => _round(long(x.number%11), v), may: (x, e) => e.index%4!=1, splash: (x, e) => _splash(l, q, x, e)
+	}
+	for _ in 0.._i(i, 0) {
+		for _ in 0.._i(i, 0) {
+			let op = int(archive.wide(i, 0, 1))
+			if op==1 {
+				let shot = archive.entity(i, ecs.nobody())
+				let source = archive.entity(i, ecs.nobody())
+				let target = archive.entity(i, ecs.nobody())
+				let at = _p(l)
+				let harm = archive.number(i, l.z)
+				archive.unsigned(l.o, impact_queue.put(q, impact_queue.Impact { number: 0, shot, source, target, at, harm, around: archive.number(i, l.z) }))
+			} else if op==2 { archive.flag(l.o, impact_queue.load(l.z, q, _taken_bytes(i))) }
+			else if op==3 { q.next = archive.unsigned(i, 0) }
+		}
+		_bytes(l.o, impact_queue.saved(l.z, q))
+		archive.unsigned(l.o, impact_queue.sum(hashes.FNV64, q))
+		impact_queue.resolve(q, a)
+	}
+}
+
+fn _bags[T: real.Real](l: Lab[T]) {
+	let i = l.i
+	let c = carried.carried(l.w)
+	push(l.kinds, _kind(l.w, i, l.o, c.bags, carried.Bag { limits: carried.usual_limits(), items: [] }, (a, v) => _bag(a, v)))
+	push(l.kinds, _kind(l.w, i, l.o, c.gear, carried.Gear { worn: [] }, (a, v) => _gear(a, v)))
+	c.known = archive.flag(i, false)
+	for _ in 0.._i(i, 0) {
+		let key = archive.wide(i, 0, 8)
+		let id = archive.wide(i, 0, 8)
+		let most = archive.wide(i, 0, 8)
+		let weight = archive.wide(i, 0, 8)
+		c.kinds[key] = bag_rules.BagKind { id, most, weight, places: archive.unsigned(i, 0) }
+	}
+	for _ in 0.._i(i, 0) { ecs_world.create(l.w.entities) }
+	for _ in 0.._i(i, 0) {
+		for _ in 0.._i(i, 0) {
+			let op = int(archive.wide(i, 0, 1))
+			if _common(l, op) { continue }
+			if op==4 {
+				let what = int(archive.wide(i, 0, 1))
+				let source = archive.entity(i, ecs.nobody())
+				let to = archive.entity(i, ecs.nobody())
+				let thing = _stack(i, bag_rules.BagStack { kind: 0, count: 0 })
+				archive.unsigned(l.o, carried.ask(c, carried.Step { id: 0, what, source, to, thing, place: _u(i, 0) }))
+			} else if op==5 {
+				let e = archive.entity(i, ecs.nobody())
+				let b = archive.writer()
+				let r = ecs_world.row(c.gear, e)
+				if r>=0 { carried.gear(b, c.gear.data[r]) }
+				archive.flag(l.o, b.ok)
+				if b.ok { _bytes(l.o, b.data) }
+			} else if op==6 {
+				let b = archive.reader(_taken_bytes(i))
+				let x = carried.gear(b, carried.Gear { worn: [carried.Worn { place: 77, kind: 5 }] })
+				archive.flag(l.o, b.ok)
+				_gear(l.o, x)
+			}
+		}
+		carried.resolve(c)
+		_tell(l)
+		_u(l.o, len(c.done))
+		for d in c.done {
+			archive.unsigned(l.o, d.id)
+			archive.wide(l.o, d.what, 1)
+			archive.entity(l.o, d.source)
+			archive.entity(l.o, d.to)
+			_i(l.o, d.said.reason)
+			archive.wide(l.o, d.said.about, 8)
+			archive.wide(l.o, d.said.needed, 8)
+			archive.wide(l.o, d.said.there, 8)
+		}
+	}
+}
+
+fn _motions[T: real.Real](l: Lab[T]) {
+	let z = l.z
+	let i = l.i
+	let m = motion.movers(l.w)
+	push(l.kinds, _kind(l.w, i, l.o, m.rules, motion.usual_rules(z), (a, v) => _mrules(a, z, v)))
+	push(l.kinds, _kind(l.w, i, l.o, m.bodies, motion.standing(), (a, v) => _motion(a, z, v)))
+	push(l.kinds, _kind(l.w, i, l.o, m.wishes, motion.MotionWish { x: 0, z: 0, grounded: false, jump: false, ceiling: false }, (a, v) => _mwish(a, z, v)))
+	push(l.kinds, _kind(l.w, i, l.o, m.moved, motion.Moved { x: 0, y: 0, z: 0, tick: 0, jumped: false, taken: false }, (a, v) => _moved(a, z, v)))
+	push(l.kinds, _kind(l.w, i, l.o, m.follows, motion.Follow { leader: ecs.nobody() }, (a, v) => motion.Follow { leader: archive.entity(a, v.leader) }))
+	let dt = archive.number(i, z)
+	for _ in 0.._i(i, 0) { ecs_world.create(l.w.entities) }
+	for _ in 0.._i(i, 0) {
+		for _ in 0.._i(i, 0) { _common(l, int(archive.wide(i, 0, 1))) }
+		motion.advance(m, _u(i, 0), dt)
+		_tell(l)
+	}
+}
+
+fn _lab[T: real.Real](data: [u8], z: T) -> [u8] {
+	let l = Lab { z, i: archive.reader(data), o: archive.writer(), w: ecs_world.world(), kinds: [] }
+	let what = archive.wide(l.i, 0, 1)
+	if what==0 { _fight(l) } else if what==1 { _range(l) } else if what==2 { _impacts(l) } else if what==3 { _bags(l) } else { _motions(l) }
+	archive.flag(l.o, l.i.ok&&archive.left(l.i)==0)
+	return l.o.data
+}
+@export(nemi_fdg_lab_world) fn lab_world(data: [u8]) -> [u8] = _lab(data, real.Fix { raw: 0 })
+@export(nemi_fdg_lab_world_float) fn lab_world_float(data: [u8]) -> [u8] = _lab(data, real.Float { v: 0.0 })

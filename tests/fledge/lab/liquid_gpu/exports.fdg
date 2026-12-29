@@ -1,0 +1,119 @@
+// Liquids on the GPU: liquid_gpu.fdg for engine/fluid/fledge/LiquidGpu.h, and numbers of the simulation as words of the shaders. `door` is that of the
+// graphics device (engine/compute/fledge/DeviceDoor.h).
+use gpu
+use gpu_words
+use liquid
+use liquid_gpu
+use liquid_hold
+use liquid_mesh
+use liquid_steps
+use real
+use space
+
+@export(nemi_fdg_liquid_gpu_step) fn liquid_gpu_step(door: ptr, kernels: [u32], buffers: [int], words, grid: [u32], rounds: int, exact: bool) -> bool {
+	return liquid_gpu.step(gpu.Gpu { door }, kernels, buffers, words, grid, rounds, exact)
+}
+@export(nemi_fdg_liquid_gpu_reserve) fn liquid_gpu_reserve(door: ptr, tank: [long], particles, samples, cells, neighbours: long, exact: bool) -> bool {
+	return liquid_gpu.reserve(gpu.Gpu { door }, tank, particles, samples, cells, neighbours, exact)
+}
+@export(nemi_fdg_liquid_gpu_release) fn liquid_gpu_release(door: ptr, tank: [long]) { liquid_gpu.release(gpu.Gpu { door }, tank) }
+@export(nemi_fdg_liquid_gpu_mesh) fn liquid_gpu_mesh(door: ptr, kernels: [u32], buffers: [int], grid: liquid_mesh.Samples, particles: long) -> bool = liquid_gpu.mesh(gpu.Gpu { door }, kernels, buffers, grid, particles)
+@export(nemi_fdg_liquid_gpu_surface) fn liquid_gpu_surface(door: ptr, kernels: [u32], kept: [long], grid: liquid_mesh.Samples, points: [f32], colour: long) -> long {
+	return liquid_gpu.surface(gpu.Gpu { door }, kernels, kept, grid, points, colour)
+}
+@export(nemi_fdg_liquid_gpu_surface_release) fn liquid_gpu_surface_release(door: ptr, kept: [long]) { liquid_gpu.release_surface(gpu.Gpu { door }, kept) }
+@export(nemi_fdg_gpu_words_put) fn gpu_words_put(numbers: [real.Fix], exact: bool, out: [u32]) { gpu_words.put_all(out, 0, numbers, exact) }
+@export(nemi_fdg_gpu_words_put_float) fn gpu_words_put_float(numbers: [real.Float], exact: bool, out: [u32]) { gpu_words.put_all(out, 0, numbers, exact) }
+@export(nemi_fdg_gpu_words_get) fn gpu_words_get(words: [u32], numbers: [real.Fix], exact: bool) { gpu_words.get_all(words, numbers, exact) }
+@export(nemi_fdg_gpu_words_get_float) fn gpu_words_get_float(words: [u32], numbers: [real.Float], exact: bool) { gpu_words.get_all(words, numbers, exact) }
+@export(nemi_fdg_liquid_gpu_params) fn liquid_gpu_params(setup: [real.Fix], counts: [int], numbers: [real.Fix], size: [int], solid: [real.Fix], particles, bodies, samples: int, exact: bool, out: [u32]) { liquid_gpu.params(liquid.setup(setup, counts), numbers, solid, size, particles, bodies, samples, exact, out) }
+@export(nemi_fdg_liquid_gpu_params_float) fn liquid_gpu_params_float(setup: [real.Float], counts: [int], numbers: [real.Float], size: [int], solid: [real.Float], particles, bodies, samples: int, exact: bool, out: [u32]) { liquid_gpu.params(liquid.setup(setup, counts), numbers, solid, size, particles, bodies, samples, exact, out) }
+@export(nemi_fdg_liquid_gpu_state) fn liquid_gpu_state(place, speed: [real.Fix], material: [u32], warmth: [real.Fix], first: int, exact: bool, out: [u32]) { liquid_gpu.state(place, speed, material, warmth, first, exact, out) }
+@export(nemi_fdg_liquid_gpu_state_float) fn liquid_gpu_state_float(place, speed: [real.Float], material: [u32], warmth: [real.Float], first: int, exact: bool, out: [u32]) { liquid_gpu.state(place, speed, material, warmth, first, exact, out) }
+@export(nemi_fdg_liquid_gpu_cohesion) fn liquid_gpu_cohesion(setup: [real.Fix], counts: [int], material: [u32], first: int, exact: bool, out: [u32]) { liquid_gpu.cohesion(liquid.setup(setup, counts), material, first, exact, out) }
+@export(nemi_fdg_liquid_gpu_cohesion_float) fn liquid_gpu_cohesion_float(setup: [real.Float], counts: [int], material: [u32], first: int, exact: bool, out: [u32]) { liquid_gpu.cohesion(liquid.setup(setup, counts), material, first, exact, out) }
+@export(nemi_fdg_liquid_gpu_solids) fn liquid_gpu_solids(like: real.Fix, samples: [real.Fix], shapes: [u32], numbers: [real.Fix], exact: bool, out: [u32]) { liquid_gpu.solids(like, samples, shapes, numbers, exact, out) }
+@export(nemi_fdg_liquid_gpu_solids_float) fn liquid_gpu_solids_float(like: real.Float, samples: [real.Float], shapes: [u32], numbers: [real.Float], exact: bool, out: [u32]) { liquid_gpu.solids(like, samples, shapes, numbers, exact, out) }
+@export(nemi_fdg_liquid_gpu_read) fn liquid_gpu_read(words: [u32], place, speed, warmth: [real.Fix], exact: bool) { liquid_gpu.read_state(words, place, speed, warmth, exact) }
+@export(nemi_fdg_liquid_gpu_read_float) fn liquid_gpu_read_float(words: [u32], place, speed, warmth: [real.Float], exact: bool) { liquid_gpu.read_state(words, place, speed, warmth, exact) }
+@export(nemi_fdg_liquid_gpu_flip_state) fn liquid_gpu_flip_state(place, speed, twist: [real.Fix], exact: bool, out: [u32]) { liquid_gpu.flip_state(place, speed, twist, exact, out) }
+@export(nemi_fdg_liquid_gpu_flip_state_float) fn liquid_gpu_flip_state_float(place, speed, twist: [real.Float], exact: bool, out: [u32]) { liquid_gpu.flip_state(place, speed, twist, exact, out) }
+@export(nemi_fdg_liquid_gpu_flip_step) fn liquid_gpu_flip_step(door: ptr, kernels: [u32], buffers: [int], size: [int], numbers: [real.Fix], dt: real.Fix, particles: int, apic: bool, rounds: int, exact: bool) -> bool = liquid_gpu.flip_step(gpu.Gpu { door }, kernels, buffers, size, numbers, dt, particles, apic, rounds, exact)
+@export(nemi_fdg_liquid_gpu_flip_step_float) fn liquid_gpu_flip_step_float(door: ptr, kernels: [u32], buffers: [int], size: [int], numbers: [real.Float], dt: real.Float, particles: int, apic: bool, rounds: int, exact: bool) -> bool = liquid_gpu.flip_step(gpu.Gpu { door }, kernels, buffers, size, numbers, dt, particles, apic, rounds, exact)
+@export(nemi_fdg_liquid_gpu_lattice_step) fn liquid_gpu_lattice_step(door: ptr, kernels: [u32], buffers: [int], size: [int], omega: real.Fix, exact: bool) -> bool = liquid_gpu.lattice_step(gpu.Gpu { door }, kernels, buffers, size, omega, exact)
+@export(nemi_fdg_liquid_gpu_lattice_step_float) fn liquid_gpu_lattice_step_float(door: ptr, kernels: [u32], buffers: [int], size: [int], omega: real.Float, exact: bool) -> bool = liquid_gpu.lattice_step(gpu.Gpu { door }, kernels, buffers, size, omega, exact)
+@export(nemi_fdg_liquid_gpu_lattice_smoke) fn liquid_gpu_lattice_smoke(door: ptr, kernels: [u32], buffers: [int], size: [int], like: real.Fix, exact: bool) -> bool = liquid_gpu.lattice_smoke(gpu.Gpu { door }, kernels, buffers, size, like, exact)
+@export(nemi_fdg_liquid_gpu_lattice_smoke_float) fn liquid_gpu_lattice_smoke_float(door: ptr, kernels: [u32], buffers: [int], size: [int], like: real.Float, exact: bool) -> bool = liquid_gpu.lattice_smoke(gpu.Gpu { door }, kernels, buffers, size, like, exact)
+@export(nemi_fdg_liquid_gpu_flood) fn liquid_gpu_flood(door: ptr, kernels: [u32], buffers: [int], particles: long, box: [real.Fix], exact: bool) -> bool = liquid_gpu.flood_marks(gpu.Gpu { door }, kernels, buffers, particles, box, exact)
+@export(nemi_fdg_liquid_gpu_flood_float) fn liquid_gpu_flood_float(door: ptr, kernels: [u32], buffers: [int], particles: long, box: [real.Float], exact: bool) -> bool = liquid_gpu.flood_marks(gpu.Gpu { door }, kernels, buffers, particles, box, exact)
+
+fn _note(facts: [long], on: bool, up, back: long) {
+	if on { facts[11] = (facts[11]*31+up*7+back)%1000003 }
+}
+fn _grown[T: real.Real](rows: liquid_hold.Rows[T], now: int, place, speed: [T], material: [u32], warmth: [T]) {
+	for i in len(rows.material)..now {
+		for a in 0..3 {
+			push(rows.place, place[3*i+a])
+			push(rows.speed, speed[3*i+a])
+		}
+		push(rows.material, material[i])
+		push(rows.heat, warmth[i])
+	}
+}
+fn _lab[T: real.Real](door: ptr, exact: bool, source: fn(int) -> ptr, facts: [long], setup: [T], counts: [int], numbers: [T], cells, size: [int], origin, samples: [T], shapes: [u32], body, place, speed: [T], material: [u32], warmth, pushes: [T], turn: fn(int) -> int, grow: fn(int) -> int) {
+	let g = gpu.Gpu { door }
+	var steps: liquid_steps.Steps? = none
+	for round_ in 0..100000 {
+		let what = turn(round_)
+		if what==0 { break }
+		facts[6] = 0
+		facts[7] = 0
+		if what==1&&steps==none&&facts[1]>0&&(facts[1]==1||facts[4]==0) {
+			steps = liquid_steps.open(g, exact, source)
+			if let s = steps {
+				s.batches = facts[8]
+				s.steps = facts[9]
+			}
+		}
+		if let s = steps {
+			if what==2 {
+				liquid_steps.retain(s, key => key%2==0)
+				facts[10] = len(s.tanks)
+				continue
+			}
+			if what==3 {
+				liquid_steps.close(s)
+				steps = none
+				facts[10] = 0
+				continue
+			}
+			s.first_spare = facts[5]
+			let n = int(facts[2])
+			let rows = liquid_hold.Rows { place: place[..3*n], speed: speed[..3*n], material: material[..n], heat: warmth[..n], twist: [] }
+			let from = space.Three { x: origin[0], y: origin[1], z: origin[2] }
+			let v = liquid_steps.Volume {
+				setup: liquid.setup(setup, counts), numbers, cells, rows,
+				ground: liquid.Solid { nx: size[0], ny: size[1], nz: size[2], from, per_cell: origin[3], values: samples[..int(facts[3])] },
+				bodies: liquid.Bodies { shapes: shapes[..int(facts[4])], numbers: body }
+			}
+			let got: [T] = pushes[..6*int(facts[4])]
+			let ok = liquid_steps.run(s, facts[0], v, got, int(facts[1]), k => _grown(rows, grow(k), place, speed, material, warmth), (on, up, back) => _note(facts, on, up, back))
+			facts[6] = ok ? 1 : 0
+			facts[7] = s.again ? 1 : 0
+			facts[8] = s.batches
+			facts[9] = s.steps
+			facts[10] = len(s.tanks)
+			for i in 0..len(rows.material) {
+				for a in 0..3 {
+					place[3*i+a] = rows.place[3*i+a]
+					speed[3*i+a] = rows.speed[3*i+a]
+				}
+				warmth[i] = rows.heat[i]
+			}
+			for i in 0..len(got) { pushes[i] = got[i] }
+		}
+	}
+	if let s = steps { liquid_steps.close(s) }
+}
+@export(nemi_fdg_lab_steps) fn lab_steps(door: ptr, exact: bool, source: fn(int) -> ptr, facts: [long], setup: [real.Fix], counts: [int], numbers: [real.Fix], cells, size: [int], origin, samples: [real.Fix], shapes: [u32], body, place, speed: [real.Fix], material: [u32], warmth, pushes: [real.Fix], turn: fn(int) -> int, grow: fn(int) -> int) { _lab(door, exact, source, facts, setup, counts, numbers, cells, size, origin, samples, shapes, body, place, speed, material, warmth, pushes, turn, grow) }
+@export(nemi_fdg_lab_steps_float) fn lab_steps_float(door: ptr, exact: bool, source: fn(int) -> ptr, facts: [long], setup: [real.Float], counts: [int], numbers: [real.Float], cells, size: [int], origin, samples: [real.Float], shapes: [u32], body, place, speed: [real.Float], material: [u32], warmth, pushes: [real.Float], turn: fn(int) -> int, grow: fn(int) -> int) { _lab(door, exact, source, facts, setup, counts, numbers, cells, size, origin, samples, shapes, body, place, speed, material, warmth, pushes, turn, grow) }

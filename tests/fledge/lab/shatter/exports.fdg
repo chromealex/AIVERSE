@@ -1,0 +1,186 @@
+use archive
+use ecs
+use ecs_world
+use fracture
+use real
+use rubble
+use shatter
+use shatter_fall as falls
+use shatter_world as sw
+use space
+use world_saves as saves
+
+fn _three[T: real.Real](a: archive.Archive, z: T) -> space.Three[T] = archive.point(a, space.Three { x: z, y: z, z })
+fn _w(a: archive.Archive) -> long = archive.wide(a, 0, 8)
+fn _u(a: archive.Archive) -> long = archive.wide(a, 0, 4)
+fn _s(a: archive.Archive) -> int = archive.signed(a, 0, 4)
+fn _f(a: archive.Archive) -> bool = archive.flag(a, false)
+fn _n[T: real.Real](a: archive.Archive, z: T) -> long = real.bits(archive.number(a, z))
+fn _e(a: archive.Archive) -> ecs.Entity = archive.entity(a, ecs.nobody())
+fn _box[T: real.Real](o: archive.Archive, l: [T]) {
+	for v in l { archive.number(o, v) }
+}
+
+fn _event(o: archive.Archive, n: sw.News) {
+	archive.wide(o, n.loose ? 1 : 0, 1)
+	archive.entity(o, n.event.who)
+	archive.unsigned(o, n.event.key)
+	archive.wide(o, n.event.tick, 4)
+}
+
+fn _save[T: real.Real](b: sw.Breaks[T], o: archive.Archive) {
+	for p in sw.parts(b) {
+		let a = archive.writer()
+		p.go(a)
+		archive.text(o, p.name)
+		archive.count(o, len(a.data), 1)
+		for v in a.data { push(o.data, v) }
+	}
+}
+
+fn _op[T: real.Real](b: sw.Breaks[T], a: archive.Archive, o: archive.Archive) -> int! {
+	let z = b.zero
+	let what = int(archive.wide(a, 0, 1))
+	if what==1 {
+		let asset = archive.unsigned(a, 0)
+		let material = _u(a)
+		archive.entity(o, sw.thing(b, sw.Thing { asset, material, show: _f(a) }))
+	} else if what==2 {
+		let owner = _e(a)
+		let parent = _e(a)
+		let health = _w(a)
+		let armor = _w(a)
+		let anchored = _f(a)
+		let low = _three(a, z)
+		let high = _three(a, z)
+		archive.entity(o, sw.add_chunk(b, owner, sw.Chunk { parent, health, armor, anchored, low, high, mass: _u(a) }))
+	} else if what==3 {
+		let x = _e(a)
+		let y = _e(a)
+		archive.entity(o, sw.add_bond(b, x, y, _w(a)))
+	} else if what==4 {
+		let key = archive.unsigned(a, 0)
+		let target = _e(a)
+		archive.flag(o, sw.hit(b, shatter.ShatterHit { key, target, amount: _w(a) }))
+	} else if what==5 {
+		let key = archive.unsigned(a, 0)
+		let at = _three(a, z)
+		let radius = archive.number(a, z)
+		archive.flag(o, sw.blast(b, key, at, radius, _w(a)))
+	} else if what==6 {
+		let e = _e(a)
+		var s = sw.usual_splitting(z)
+		s.pieces = _u(a)
+		s.grid = _u(a)
+		s.deepest = _u(a)
+		s.least = _n(a, z)
+		s.per_face = _w(a)
+		ecs_world.put(b.splitting, e, s)
+	} else if what==7 {
+		let r = b.rules.slot[sw.root(b).index]
+		b.rules.data[r].most = _u(a)
+		b.rules.data[r].loads = _f(a)
+		b.rules.data[r].shared = _f(a)
+		b.rules.data[r].bends = _f(a)
+	} else if what==8 {
+		let r = b.falling.slot[sw.root(b).index]
+		var f = b.falling.data[r]
+		f.gravity = _n(a, z)
+		f.ground = _n(a, z)
+		f.still = _n(a, z)
+		f.scatter = _n(a, z)
+		f.impact = _n(a, z)
+		f.bounce = _s(a)
+		f.friction = _s(a)
+		f.tumble = _s(a)
+		f.topple = _s(a)
+		f.lifetime = _u(a)
+		f.most = _u(a)
+		f.rate = _u(a)
+		f.external = _f(a)
+		f.brittle = _f(a)
+		f.splits = _f(a)
+		b.falling.data[r] = f
+	} else if what==9 {
+		let loose = archive.wide(a, 0, 1)==1
+		let who = _e(a)
+		let key = archive.unsigned(a, 0)
+		let n = sw.News { loose, event: fracture.Event { who, key, tick: _u(a) } }
+		archive.flag(o, sw.told(b, n))
+	} else if what==10 {
+		ecs_world.destroy(b.w, _e(a))
+	} else if what==11 {
+		sw.tick(b, _u(a))
+		_save(b, o)
+	} else if what==12 {
+		let l = sw.pending(b)
+		archive.count(o, len(l), 1)
+		for n in l { _event(o, n) }
+	} else if what==13 {
+		let e = _e(a)
+		let p = _three(a, z)
+		let turn = [archive.number(a, z), archive.number(a, z), archive.number(a, z), archive.number(a, z)]
+		archive.flag(o, sw.pose(b, e, p, turn, _f(a)))
+	} else if what==14 {
+		_box(o, sw.chunk_box(b, _e(a)))
+	} else if what==15 {
+		let s = sw.stats(b)
+		for v in [s.things, s.chunks, s.awake, s.asleep, s.broken, s.loose, s.waiting, s.hits, s.pending, s.bodies, s.resting, s.external, s.gone, int(s.dropped)] { archive.signed(o, v, 4) }
+		if let c = sw.changed_box(b) { _box(o, c) }
+	} else if what==16 {
+		let name = archive.text(a, "")
+		let n = archive.count(a, 0, 1)
+		let bytes = a.data[a.at..a.at+n]
+		a.at += n
+		for p in sw.parts(b) {
+			if p.name!=name { continue }
+			let before = archive.writer()
+			p.go(before)
+			let r = archive.reader(bytes)
+			p.go(r)
+			let good = r.ok&&archive.left(r)==0
+			archive.flag(o, good)
+			if !good {
+				let again = archive.reader(before.data)
+				p.go(again)
+				assert again.ok&&archive.left(again)==0
+			}
+		}
+	} else if what==17 {
+		let who = _e(a)
+		let key = archive.unsigned(a, 0)
+		let was = _u(a)
+		archive.flag(o, fracture.mended(b.frame, fracture.Event { who, key, tick: was }, _u(a)))
+	} else if what==18 {
+		let l = sw.outside(b)
+		archive.count(o, len(l), 1)
+		for e in l { archive.entity(o, e) }
+	} else if what==19 {
+		let e = _e(a)
+		let p = _three(a, z)
+		let c = b.bodies.data[b.bodies.slot[e.index]]
+		archive.point(o, sw.offset(z, c))
+		_box(o, sw.box_of(z, c))
+		archive.point(o, sw.moved(c, p))
+	} else { fail("op") }
+	return 0
+}
+
+fn _run[T: real.Real](bytes: [u8], z: T, o: archive.Archive) -> int! {
+	let a = archive.reader(bytes)
+	let b = sw.breaks(ecs_world.world(), z)
+	sw.need_root(b)
+	while a.at<len(bytes) { _op(b, a, o)? }
+	if !a.ok { fail("lab: data") }
+	return 0
+}
+fn _all[T: real.Real](bytes: [u8], z: T) -> [u8] {
+	let out = archive.writer()
+	match _run(bytes, z, out) {
+		ok(v) => { return out.data }
+		err(e) => { archive.text(out, "error: "+str(e)) }
+	}
+	return out.data
+}
+@export(nemi_fdg_lab_break) fn lab_break(bytes: [u8]) -> [u8] = _all(bytes, real.Fix { raw: 0 })
+@export(nemi_fdg_lab_break_float) fn lab_break_float(bytes: [u8]) -> [u8] = _all(bytes, real.Float { v: 0.0 })

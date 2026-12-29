@@ -1,0 +1,924 @@
+// Lab: a world with PHYSIS from its first options to the bytes of its saves, tick after tick.
+use archive
+use climate_chunks as chunks
+use climate_grid as cells
+use ecs
+use ecs_world
+use climate_files
+use climate_picture as pictures
+use game_data as data
+use game_rows as doc
+use nature_air as skies
+use nature_index as indices
+use nature_map as maps
+use nature_parts as parts
+use nature_tornadoes as tornadoes
+use nature_touch as touch
+use nature_world as nw
+use real
+use rules_doc
+use space
+use world_saves as saves
+use air_sky
+use encoding
+use forest_wind
+use nature_cues as cues
+use nature_eye as eyes
+use nature_falls as falling
+use nature_frame as frame
+use nature_places as wide_places
+use nature_runtime as client
+use nature_view as view
+use plant_soil as soil
+use seen_frame
+use seen_weather as seen
+use water_scene as waters
+
+value struct Spot {
+	x, y, z: long
+}
+
+struct Lab[T] {
+	n: parts.Nature[T]
+	kept: parts.Kept
+	places: ecs_world.Pool[Spot]
+	out: archive.Archive
+	hurts: [int]
+	s: Client
+}
+
+fn _s(a: archive.Archive) -> int = archive.signed(a, 0, 4)
+fn _w(a: archive.Archive) -> long = archive.wide(a, 0, 8)
+fn _f(a: archive.Archive) -> bool = archive.flag(a, false)
+fn _numbers[T: real.Real](a: archive.Archive, z: T, many: int) -> [T] {
+	let out: [T] = []
+	for _ in 0..many { push(out, archive.number(a, z)) }
+	return out
+}
+fn _three[T: real.Real](a: archive.Archive, z: T) -> space.Three[T] = archive.point(a, space.Three { x: z, y: z, z: z })
+
+fn _options[T: real.Real](a: archive.Archive, z: T) -> nw.Options[T] {
+	let o = nw.options(z)
+	let x0 = _s(a)
+	let z0 = _s(a)
+	let wide = _s(a)
+	let deep = _s(a)
+	o.grid = cells.ClimateGrid { x0: x0, z0: z0, wide: wide, deep: deep, side: _s(a) }
+	o.seed = archive.unsigned(a, 0)
+	o.warm = archive.number(a, z)
+	o.damp = archive.number(a, z)
+	o.wild = _f(a)
+	o.wild_rules = _numbers(a, z, 8)
+	o.flood_outside = _f(a)
+	o.storms = _f(a)
+	o.tornadoes = _f(a)
+	o.scar_side = _s(a)
+	o.air = _f(a)
+	o.sky_kind = int(archive.wide(a, 0, 1))
+	o.misty = _f(a)
+	o.sky = _numbers(a, z, 12)
+	o.forces = _f(a)
+	o.contacts = _f(a)
+	o.strains = _f(a)
+	o.news = _f(a)
+	o.winds = _f(a)
+	o.pulls = _f(a)
+	o.chunk = _s(a)
+	for _ in 0.._s(a) {
+		let p = _numbers(a, z, 4)
+		push(o.anchors, chunks.ClimateAnchor { x: real.bits(p[0]), y: real.bits(p[1]), z: real.bits(p[2]), radius: real.bits(p[3]) })
+	}
+	o.snow = _f(a)
+	for i in 0..9 { o.snow_rules[i] = archive.wide(a, 0, 4) }
+	o.outside_snow = _f(a)
+	return o
+}
+
+fn _spot(a: archive.Archive, s: Spot) -> Spot {
+	var c = s
+	c.x = archive.wide(a, c.x, 8)
+	c.y = archive.wide(a, c.y, 8)
+	c.z = archive.wide(a, c.z, 8)
+	return c
+}
+
+fn _save[T: real.Real](l: Lab[T]) {
+	for p in parts.parts(l.n, l.kept) {
+		let a = archive.writer()
+		p.go(a)
+		archive.text(l.out, p.name)
+		archive.count(l.out, len(a.data), 1)
+		for b in a.data { push(l.out.data, b) }
+	}
+	saves.pool(l.out, l.n.w, l.places, Spot { x: 0, y: 0, z: 0 }, (e, c) => _spot(l.out, c))
+}
+
+fn _load[T: real.Real](n: parts.Nature[T], k: parts.Kept, a: archive.Archive) -> int! {
+	for _ in 0.._s(a) {
+		let name = archive.text(a, "")
+		let size = archive.count(a, 0, 1)
+		let r = archive.reader(slice(a.data, a.at, a.at+size))
+		a.at += size
+		var known = false
+		for p in parts.parts(n, k) {
+			if p.name!=name { continue }
+			known = true
+			p.go(r)
+		}
+		if !known||!r.ok||r.at!=size { fail("load "+name) }
+	}
+	return 0
+}
+
+fn _place[T: real.Real](l: Lab[T], e: ecs.Entity) -> space.Three[T] {
+	let s = l.places.data[ecs_world.row(l.places, e)]
+	return space.Three { x: real.held(l.n.zero, s.x), y: real.held(l.n.zero, s.y), z: real.held(l.n.zero, s.z) }
+}
+fn _move[T: real.Real](l: Lab[T], e: ecs.Entity, p: space.Three[T]) {
+	l.places.data[ecs_world.row(l.places, e)] = Spot { x: real.bits(p.x), y: real.bits(p.y), z: real.bits(p.z) }
+}
+fn _hurt[T: real.Real](l: Lab[T], e: ecs.Entity, amount: T, by: ecs.Entity) {
+	archive.entity(l.out, e)
+	archive.number(l.out, amount)
+	archive.entity(l.out, by)
+	l.hurts[0] += 1
+	if l.hurts[0]%23==0 { ecs_world.destroy(l.n.w, e) }
+	if l.hurts[0]%97==0 { ecs_world.destroy(l.n.w, by) }
+}
+fn _depth[T: real.Real](z, x, k: T) -> T {
+	let i = long(real.floored(x))&63
+	return i<18&&(long(real.floored(k))&63)<40 ? real.ratio(z, i, 9) : z
+}
+
+fn _three_out[T: real.Real](a: archive.Archive, p: space.Three[T]) { archive.point(a, p) }
+fn _bits(a: archive.Archive, list: [long]) {
+	for b in list { archive.wide(a, b, 8) }
+}
+
+fn _sink(a: archive.Archive, e: ecs.Entity, w: touch.NatureNews) -> int {
+	archive.entity(a, e)
+	archive.unsigned(a, w.key)
+	archive.unsigned(a, w.tick)
+	_bits(a, [w.push_x, w.push_y, w.push_z, w.moment, w.damage])
+	return w.key%3!=0 ? nw.TAKEN : nw.RETRY
+}
+
+fn _felt[T: real.Real](l: Lab[T], p: space.Three[T]) {
+	if let f = skies.felt(l.n, p) { _felt_out(l.out, f) }
+}
+fn _felt_out[T: real.Real](o: archive.Archive, f: skies.Felt[T]) {
+	if true {
+		archive.unsigned(o, f.tick)
+		archive.flag(o, f.has_air)
+		if f.has_air {
+			_bits(o, [f.air.warm, f.air.damp, f.air.rain, f.air.snow, f.ground.wet, f.ground.snow, f.ground.ice])
+			archive.number(o, f.response.grip)
+			archive.number(o, f.response.runoff)
+			archive.number(o, f.response.damping)
+		}
+		archive.wide(o, f.pressure, 8)
+		_three_out(o, f.wind)
+		_three_out(o, f.pull)
+		_three_out(o, f.storm.wind)
+		archive.number(o, f.storm.rain)
+		archive.number(o, f.storm.pressure)
+		archive.flag(o, f.has_hazard)
+		_bits(o, [f.hazard.fuel, f.hazard.fire, f.hazard.water, f.hazard.quake])
+	}
+}
+
+fn _op[T: real.Real](l: Lab[T], a: archive.Archive) -> int! {
+	let n = l.n
+	let z = n.zero
+	let o = l.out
+	let what = int(archive.wide(a, 0, 1))
+	if what==1 {
+		let x = _s(a)
+		let k = _s(a)
+		archive.flag(o, skies.ignite(n, x, k, archive.number(a, z)))
+	} else if what==2 {
+		let p = _three(a, z)
+		let r = archive.number(a, z)
+		archive.wide(o, tornadoes.light_fire(n, p, r, archive.number(a, z)), 4)
+	} else if what==3 {
+		let x = _s(a)
+		let k = _s(a)
+		let water = archive.number(a, z)
+		archive.flag(o, nw.write_snow(n, x, k, water, archive.number(a, z))?)
+	} else if what==4 {
+		let t = nw.tell(n, _s(a), (e, w) => _sink(o, e, w))?
+		for v in [t.waited, t.seen, t.taken, t.again, t.stale, t.left] { archive.wide(o, v, 4) }
+	} else if what==5 {
+		let e = archive.entity(a, ecs.nobody())
+		let key = archive.unsigned(a, 0)
+		let at = archive.unsigned(a, 0)
+		if _f(a)&&ecs_world.has(n.strain, e) { ecs_world.put(n.strain, e, parts.no_strain()) }
+		archive.flag(o, nw.mended(n, e, key, at))
+	} else if what==6 {
+		ecs_world.destroy(n.w, archive.entity(a, ecs.nobody()))
+	} else if what==7 {
+		if let w = skies.weather_at(n, _three(a, z)) {
+			for i in 0..10 { archive.number(o, w.numbers[i]) }
+			_three_out(o, w.wind)
+		}
+	} else if what==8 {
+		_felt(l, _three(a, z))
+	} else if what==9 {
+		if let s = nw.snow_of(n, archive.entity(a, ecs.nobody())) {
+			for v in [s.water, s.depth, s.density, s.melted] { archive.number(o, v) }
+			archive.unsigned(o, s.tick)
+			archive.unsigned(o, s.own_tick)
+		}
+	} else if what==10||what==11 {
+		let w = ecs_world.world()
+		let e = ecs_world.create(w.entities)
+		let m = parts.nature(w, z)
+		let k = l.kept
+		_load(m, k, a)?
+		if what==10 {
+			archive.entity(o, skies.add_bank(n, m.bank.data[0])?)
+		} else {
+			let v: parts.Vortex? = ecs_world.has(m.vortex, e) ? m.vortex.data[0] : none
+			archive.entity(o, tornadoes.spawn(n, m.storm.data[0], m.track.data[0], m.ways.data[0], v))
+		}
+	} else if what==12 {
+		archive.wide(o, nw.awake_cells(n), 8)
+	} else if what==13 {
+		_three_out(o, skies.wind_without_storms(n, skies.fields(n), _three(a, z)))
+	} else if what==14 {
+		let x = archive.number(a, z)
+		archive.number(o, tornadoes.scar_at(n, x, archive.number(a, z)))
+	} else if what==15 {
+		archive.flag(o, nw.sound_snow(n, n.snow_rules))
+	} else if what==16 {
+		let water = archive.number(a, z)
+		nw.write_all_snow(n, water, archive.number(a, z))?
+	} else if what==17 {
+		_index_op(l, a)?
+	} else { _seen_op(l, a, what)? }
+	return 0
+}
+
+fn _deaf(a, b: int, c, d: str) { }
+fn _book[T: real.Real](text: str, z: T) -> rules_doc.Book[T] {
+	let d = doc.open(data.bytes_of(text)) ?? doc.Doc { text: [], plain: [], rows: [] }
+	return rules_doc.Book { doc: d, one: z, hears: false, tell: _deaf, given: len(d.rows) }
+}
+
+fn _run[T: real.Real](bytes: [u8], z: T, out: archive.Archive) -> int! {
+	let a = archive.reader(bytes)
+	let w = ecs_world.world()
+	let n = parts.nature(w, z)
+	let by_map = _f(a)
+	let plan = by_map ? archive.text(a, "") : ""
+	let given = by_map ? nw.options(z) : _options(a, z)
+	let rate = _w(a)
+	let m = by_map ? maps.install(n, _book(plan, z), rate, (x, k) => _depth(z, x, k), list => _tracked(n, list))? : _plain(n, given, rate)?
+	if !m.there {
+		archive.text(out, "nothing")
+		return 0
+	}
+	let o = m.options
+	let places: ecs_world.Pool[Spot] = ecs_world.member(w)
+	let l = Lab { n, kept: nw.kept(o), places, out, hurts: [0], s: _client(w, out) }
+	_save(l)
+	let last = [ecs.nobody()]
+	let end = _s(a)
+	while last[0].index<end { last[0] = ecs_world.create(w.entities) }
+	ecs_world.destroy(w, last[0])
+	_load(n, l.kept, a)?
+	saves.pool(a, w, l.places, Spot { x: 0, y: 0, z: 0 }, (e, c) => _spot(a, c))
+	_client_in(l.s, a)
+	let host = tornadoes.Host {
+		seconds: real.ratio(z, 1, max(long(1), rate)), things: () => slice(l.places.owner, 0, len(l.places.owner)), place: e => _place(l, e),
+		move: (e, p) => _move(l, e, p), harms: true, hurt: (e, amount, by) => _hurt(l, e, amount, by), depth: (x, k) => _depth(z, x, k)
+	}
+	for _ in 0.._s(a) {
+		let step = _w(a)
+		for _ in 0.._s(a) { _op(l, a)? }
+		maps.tick(n, m, host, rate, step)?
+		ecs_world.flush(w)
+		_save(l)
+		if l.s.falls { _ledger_out(l) }
+	}
+	if !a.ok||a.at!=len(bytes) { fail("lab: data") }
+	return 0
+}
+
+fn _tracked[T: real.Real](n: parts.Nature[T], list: [maps.Field]) {
+	for f in list { maps.spawn_field(n, f) }
+}
+fn _plain[T: real.Real](n: parts.Nature[T], o: nw.Options[T], rate: long) -> maps.Installed[T]! {
+	nw.begin(n, o, rate)?
+	let fires: [climate_files.Fire[T]] = []
+	return maps.Installed { there: true, options: o, fires, fields: [], tracked: false }
+}
+
+fn _index_op[T: real.Real](l: Lab[T], a: archive.Archive) -> int! {
+	let n = l.n
+	let o = l.out
+	let side = _s(a)
+	let each = _w(a)
+	let x = indices.index(n, indices.Settings { side, each, all: _w(a) })?
+	archive.wide(o, indices.filled(x), 8)
+	archive.wide(o, indices.everywhere(x), 4)
+	for _ in 0.._s(a) {
+		let p = _three(a, n.zero)
+		archive.wide(o, indices.candidates(x, p), 4)
+		_three_out(o, indices.wind_without_storms(x, p))
+		if let f = indices.felt(x, p) { _felt_out(o, f) }
+	}
+	for _ in 0.._s(a) {
+		let x0 = _s(a)
+		let z0 = _s(a)
+		let wide = _s(a)
+		let deep = _s(a)
+		let step = _s(a)
+		let v = pictures.ClimateView { x: x0, z: z0, wide, deep, step, layer: _s(a) }
+		_picture(o, indices.picture_of(n, v))
+		_picture(o, indices.picture_in(x, v))
+	}
+	return 0
+}
+fn _picture(o: archive.Archive, given: indices.Picture?) {
+	archive.flag(o, given!=none)
+	if let p = given {
+		archive.signed(o, p.wide, 4)
+		archive.signed(o, p.high, 4)
+		archive.unsigned(o, p.tick)
+		for i in 0..len(p.values) {
+			archive.wide(o, p.values[i], 8)
+			archive.wide(o, p.there[i], 1)
+		}
+		archive.wide(o, p.range.low, 8)
+		archive.wide(o, p.range.high, 8)
+		archive.signed(o, p.range.count, 4)
+	}
+}
+
+fn _all[T: real.Real](bytes: [u8], z: T) -> [u8] {
+	let out = archive.writer()
+	match _run(bytes, z, out) {
+		ok(v) => { return out.data }
+		err(e) => {
+			let only = archive.writer()
+			archive.text(only, "error: "+str(e))
+			return only.data
+		}
+	}
+	return out.data
+}
+@export(nemi_fdg_lab_world) fn lab_world(bytes: [u8]) -> [u8] = _all(bytes, real.Fix { raw: 0 })
+@export(nemi_fdg_lab_world_float) fn lab_world_float(bytes: [u8]) -> [u8] = _all(bytes, real.Float { v: 0.0 })
+
+// ---- what a client sees, and plants that fall ----
+
+struct Client {
+	falls, pictures: bool
+	mask, own, lost: int
+	last: [int]
+	volumes: [bool]
+	wind: [forest_wind.ForestWind]
+	sky: [air_sky.AirSettings]
+	eye: eyes.Eye
+	clouds: eyes.Clouds
+	runtime: client.Runtime
+	targets: client.Targets
+	ledger: falling.Falls
+	land: falling.Land
+	mine: [falling.Made]
+	stood: {str: int} // the bodies of the lab
+	live: {int: bool}
+	bodies: [int]
+	seen: [view.FieldLook]
+}
+
+fn _r(a: archive.Archive) -> f32 = f32(encoding.f32_from_bits(u64(archive.wide(a, 0, 4))&u64(0xffffffff)))
+fn _d(a: archive.Archive) -> f64 = encoding.f64_from_bits(archive.unsigned(a, 0))
+fn _pf(o: archive.Archive, v: f32) { archive.wide(o, long(encoding.f32_bits(f64(v))), 4) }
+fn _pd(o: archive.Archive, v: f64) { archive.unsigned(o, encoding.f64_bits(v)) }
+fn _fs(o: archive.Archive, list: [f32]) { for v in list { _pf(o, v) } }
+fn _is(o: archive.Archive, list: [int]) { for v in list { archive.wide(o, v, 4) } }
+fn _tag(o: archive.Archive, v: int) { archive.wide(o, v, 1) }
+fn _xyz(v: [f32], i: int) -> vec3 = vec3(v[i], v[i+1], v[i+2])
+fn _vec(o: archive.Archive, p: vec3) { _fs(o, [p.x, p.y, p.z]) }
+
+fn _client(w: ecs_world.World, o: archive.Archive) -> Client {
+	let calm = forest_wind.ForestWind { x: 0, z: 0, gust: 350, cycle: 120, most: 1500, flex: 600 }
+	return Client {
+		falls: false, pictures: false, mask: 0, own: 0, lost: 0, last: [0], volumes: [false], wind: [calm], sky: [air_sky.usual()], eye: eyes.eye(), clouds: eyes.clouds(), runtime: client.runtime()
+		targets: client.Targets { effects: none, voices: none, scenery: none, heaven: none }, ledger: falling.falls(w), land: falling.Land { revision: 0, ground: 0, plants: [] }, mine: []
+		stood: {}, live: {}, bodies: [0], seen: [frame.at(frame.empty(), 0.0, 0.0)]
+	}
+}
+
+fn _handle(s: Client) -> long {
+	s.last[0] += 1
+	return s.last[0]%13==0 ? 0 : s.last[0]
+}
+
+fn _sky_in(a: archive.Archive) -> air_sky.AirSettings {
+	let v: [f32] = map(range(0, 37), i => _r(a))
+	let b = map(range(0, 5), i => archive.wide(a, 0, 1)!=0)
+	return air_sky.AirSettings {
+		metre: v[0], sea: v[1], air: v[2], haze: v[3], sun: v[4], base: v[5], thick: v[6], scale: v[7], cover: v[8], loss: v[9], forward: v[10], wind_x: v[11], wind_z: v[12], mist: v[13]
+		reach: v[14], stars: v[15], crowd: v[16], twinkle: v[17], milky: v[18], glow: v[19], latitude: v[20], north: v[21], turned: v[22], phase: v[23], moon: v[24], moon_light: v[25]
+		moon_tilt: v[26], radius: v[27], shell: v[28], air_high: v[29], haze_high: v[30], tint: _xyz(v, 31), ground: _xyz(v, 34)
+		on: b[0], clouds: b[1], rays: b[2], has_stars: b[3], has_moon: b[4]
+	}
+}
+fn _sky_out(o: archive.Archive, s: air_sky.AirSettings) {
+	_fs(o, [s.metre, s.sea, s.air, s.haze, s.sun, s.base, s.thick, s.scale, s.cover, s.loss, s.forward, s.wind_x, s.wind_z, s.mist, s.reach, s.stars, s.crowd, s.twinkle, s.milky, s.glow])
+	_fs(o, [s.latitude, s.north, s.turned, s.phase, s.moon, s.moon_light, s.moon_tilt, s.radius, s.shell, s.air_high, s.haze_high])
+	_vec(o, s.tint)
+	_vec(o, s.ground)
+	for b in [s.on, s.clouds, s.rays, s.has_stars, s.has_moon] { archive.flag(o, b) }
+}
+
+fn _weather_out(o: archive.Archive, v: eyes.View) {
+	let n = v.now
+	archive.flag(o, n.on)
+	_pd(o, n.seconds)
+	_fs(o, [n.flash, n.daylight])
+	let a = n.fall
+	for d in [a.fallen, a.carried_x, a.carried_y, a.carried_z] { _pd(o, d) }
+	_vec(o, a.wind)
+	_vec(o, a.colour)
+	_fs(o, [a.amount, a.snow, a.speed, a.loss, a.grains])
+	let h = n.hurricane
+	_pd(o, h.turned)
+	_vec(o, h.center)
+	_fs(o, [h.eye, h.outer, h.height, h.strength])
+	archive.flag(o, h.on)
+	archive.flag(o, h.backward)
+	let q = n.front
+	_pd(o, q.rolled)
+	_vec(o, q.center)
+	_vec(o, q.way)
+	_vec(o, q.colour)
+	_fs(o, [q.wide, q.height, q.grown, q.strength])
+	archive.flag(o, q.on)
+	for u in v.funnels {
+		_pd(o, u.turned)
+		_vec(o, u.foot)
+		_vec(o, u.dust)
+		_fs(o, [u.ceiling, u.radius, u.grown, u.fire])
+		archive.wide(o, long(u.id), 4)
+		archive.flag(o, u.backward)
+		archive.flag(o, u.spout)
+	}
+	archive.wide(o, len(v.bolts), 4)
+	for b in v.bolts {
+		archive.wide(o, b.count, 4)
+		_pf(o, b.light)
+		for i in b.from..b.from+b.count {
+			_vec(o, v.points[i].place)
+			_pf(o, v.points[i].bright)
+		}
+	}
+}
+
+fn _field_out(o: archive.Archive, f: frame.WindField) {
+	let g = f.grid
+	if g.columns==0 {
+		archive.wide(o, 0, 4)
+		return
+	}
+	_is(o, [g.columns, g.rows])
+	archive.wide(o, g.x, 8)
+	archive.wide(o, g.z, 8)
+	archive.wide(o, g.wide, 4)
+	_is(o, f.points)
+}
+fn _blow(s: Client, o: archive.Archive, w: forest_wind.ForestWind) {
+	s.wind[0] = w
+	_tag(o, 10)
+	_is(o, [w.x, w.z, w.gust, w.cycle, w.most, w.flex])
+}
+
+fn _named(s: Client, name: str) -> int {
+	let i = _index_of(["physis_flame", "physis_smoke", "physis_tornado", "physis_tornado_debris", "physis_tornado_fire", "physis_tornado_spray", "physis_tornado_ember", "physis_tornado_scar"], name)
+	if i<0 { return -1 }
+	if ((s.own>>i)&1)!=0 { return 100+i }
+	return ((s.lost>>i)&1)!=0 ? -1 : i
+}
+fn _index_of(all: [str], name: str) -> int {
+	for i in 0..len(all) { if all[i]==name { return i } }
+	return -1
+}
+
+fn _play(s: Client, o: archive.Archive, id: int, c: cues.Cue) -> long {
+	_tag(o, 1)
+	archive.wide(o, id, 4)
+	_fs(o, [c.x, c.y, c.z, c.scale, c.r, c.g, c.b, c.a])
+	return _handle(s)
+}
+fn _told_handle(o: archive.Archive, what: int, h: long) {
+	_tag(o, what)
+	archive.wide(o, h, 4)
+}
+fn _moved(o: archive.Archive, h: long, p: vec3) {
+	_told_handle(o, 2, h)
+	_vec(o, p)
+}
+fn _breeze(o: archive.Archive, p: vec3) {
+	_tag(o, 5)
+	_vec(o, p)
+}
+fn _voice(s: Client, o: archive.Archive, name: str, c: cues.Cue, placed: bool) -> long {
+	_tag(o, 6)
+	archive.text(o, name)
+	archive.flag(o, placed)
+	_fs(o, [c.scale, c.r, c.x, c.y, c.z])
+	return _handle(s)
+}
+fn _voice_changed(o: archive.Archive, h: long, c: cues.Cue, placed: bool) {
+	_told_handle(o, 7, h)
+	_fs(o, [c.scale, c.r])
+	if !placed { return }
+	_told_handle(o, 8, h)
+	_fs(o, [c.x, c.y, c.z])
+}
+fn _voice_gone(o: archive.Archive, h: long, fade: f32) {
+	_told_handle(o, 9, h)
+	_pf(o, fade)
+}
+fn _water_out(o: archive.Archive, w: waters.WaterWind) {
+	_tag(o, 12)
+	_fs(o, [w.east, w.north, w.gust, w.takes])
+}
+fn _set_sky(o: archive.Archive, k: air_sky.AirSettings) {
+	_tag(o, 13)
+	_sky_out(o, k)
+}
+fn _drifted(o: archive.Archive, x, z: f32) {
+	_tag(o, 14)
+	_fs(o, [x, z])
+}
+fn _told_field(o: archive.Archive, f: frame.WindField) {
+	_tag(o, 11)
+	_field_out(o, f)
+}
+fn _told_weather(o: archive.Archive, v: eyes.View) {
+	_tag(o, 16)
+	_weather_out(o, v)
+}
+
+fn _plant_in(a: archive.Archive) -> falling.Rooted {
+	let u: fn() -> int = () => int(archive.wide(a, 0, 4))
+	let key = archive.unsigned(a, 0)
+	let species = archive.wide(a, 0, 4)
+	let x = archive.wide(a, 0, 8)
+	let z = archive.wide(a, 0, 8)
+	let planted = _s(a)
+	let roots = soil.RootForm { kind: _s(a), radius: u(), depth: u(), shows: u(), falls: u(), parts: u() }
+	let of_key = archive.unsigned(a, 0)
+	let of_species = archive.wide(a, 0, 4)
+	let hold_kind = _s(a)
+	let lost = u()
+	let holds = u()
+	let shown = _f(a)
+	let falls = _f(a)
+	let hold = soil.RootHold { lost, holds, shown, falls, x: _s(a), z: _s(a) }
+	let age = archive.unsigned(a, 0)
+	let ripe = archive.unsigned(a, 0)
+	let life = archive.unsigned(a, 0)
+	let light = archive.wide(a, 0, 4)
+	let wet = archive.wide(a, 0, 4)
+	let food = archive.wide(a, 0, 4)
+	return falling.Rooted {
+		id: soil.PlantId { key, species }, x, z, planted, roots, hold, hold_of: soil.PlantId { key: of_key, species: of_species }, hold_kind
+		care: soil.PlantCare { age, ripe, life, light, water: wet, food }, fallen: _f(a)
+	}
+}
+
+fn _client_in(s: Client, a: archive.Archive) {
+	s.falls = _f(a)
+	s.pictures = _f(a)
+	s.mask = _s(a)
+	s.own = _s(a)
+	s.lost = _s(a)
+	let v = map(range(0, 6), i => _s(a))
+	s.wind[0] = forest_wind.ForestWind { x: v[0], z: v[1], gust: v[2], cycle: v[3], most: v[4], flex: v[5] }
+	s.sky[0] = _sky_in(a)
+	if !s.falls { return }
+	s.land.revision = archive.unsigned(a, 0)
+	s.land.ground = archive.unsigned(a, 0)
+	for _ in 0.._s(a) { push(s.land.plants, _plant_in(a)) }
+}
+fn _aim[T: real.Real](l: Lab[T]) {
+	let s = l.s
+	let o = l.out
+	if (s.mask&1)!=0 {
+		s.targets.effects = client.Effects {
+			named: (name, text, wrong) => _named(s, name), play: (id, c) => _play(s, o, id, c), move: (h, p) => _moved(o, h, p), stop: h => _told_handle(o, 3, h), kill: h => _told_handle(o, 4, h)
+			wind: p => _breeze(o, p)
+		}
+	}
+	if (s.mask&2)!=0 {
+		s.targets.voices = client.Voices { play: (name, c, placed) => _voice(s, o, name, c, placed), change: (h, c, placed) => _voice_changed(o, h, c, placed), stop: (h, fade) => _voice_gone(o, h, fade) }
+	}
+	if (s.mask&4)!=0 {
+		s.targets.scenery = client.Scenery { plants: () => s.wind[0], blow: w => _blow(s, o, w), field: f => _told_field(o, f), water: w => _water_out(o, w) }
+	}
+	if (s.mask&8)!=0 {
+		s.targets.heaven = client.Heaven {
+			settings: () => s.sky[0], set: k => _set_sky(o, k), drift: (x, z) => _drifted(o, x, z), still: () => _tag(o, 15), weather: v => _told_weather(o, v), clear: () => _tag(o, 17)
+			volumes: () => s.volumes[0]
+		}
+	}
+}
+
+fn _ledger_out[T: real.Real](l: Lab[T]) {
+	for p in falling.save_parts(l.s.ledger) {
+		let a = archive.writer()
+		p.go(a)
+		archive.count(l.out, len(a.data), 1)
+		for b in a.data { push(l.out.data, b) }
+	}
+}
+fn _land_out(o: archive.Archive, land: falling.Land) {
+	archive.unsigned(o, land.revision)
+	for p in land.plants { archive.flag(o, p.fallen) }
+}
+fn _look_out(o: archive.Archive, s: view.FieldLook) {
+	_fs(o, [s.fire, s.charred, s.wetness, s.snow, s.wind_x, s.wind_z])
+	archive.flag(o, s.there!=0)
+}
+
+fn _seen_op[T: real.Real](l: Lab[T], a: archive.Archive, what: int) -> int! {
+	let n = l.n
+	let s = l.s
+	let o = l.out
+	let ledger = s.ledger
+	if what==18 { return _frame_op(l, a) }
+	if what==19 {
+		let v = map(range(0, 3), i => _r(a))
+		let d = map(range(0, 3), i => _d(a))
+		_weather_out(o, eyes.update(n, s.eye, _xyz(v, 0), d[0], d[1], d[2], archive.unsigned(a, 0)))
+	} else if what==20 {
+		let at = _three(a, n.zero)
+		let token = archive.unsigned(a, 0)
+		let step = _d(a)
+		let k = _sky_in(a)
+		let v = map(range(0, 5), i => _r(a))
+		let f = eyes.sky(n, s.clouds, at, token, step, k, seen.CloudRules { dry: v[0], humid: v[1], storm: v[2], loss: v[3], haze: v[4] })
+		_sky_out(o, f.settings)
+		_fs(o, [f.x, f.z])
+		archive.unsigned(o, f.tick)
+		archive.flag(o, f.has_air)
+	} else if what==21 {
+		archive.flag(o, client.start(s.runtime, _book(archive.text(a, ""), n.zero), _targets(l)))
+		archive.text(o, s.runtime.error)
+	} else if what==22 {
+		let v = map(range(0, 4), i => _r(a))
+		let source = archive.unsigned(a, 0)
+		let has_eye = _f(a)
+		s.volumes[0] = _f(a)
+		let e = map(range(0, 3), i => _r(a))
+		match client.update(s.runtime, n, client.Picture { x: v[0], y: v[1], z: v[2], dt: v[3], step: 0.05, source, has_eye, eye: _xyz(e, 0) }, _targets(l)) {
+			ok(r) => {
+				archive.flag(o, r.active)
+				archive.flag(o, r.rebuilt)
+				archive.unsigned(o, r.tick)
+				_is(o, r.layers)
+				_is(o, [r.voices, r.bolts])
+				_fs(o, [r.most_fire, r.most_spray, r.mean_x, r.mean_z, r.rain])
+			}
+			err(e) => { archive.text(o, "!"+str(e)) }
+		}
+		archive.text(o, s.runtime.error)
+	} else if what==23 {
+		client.stop(s.runtime, _targets(l))
+	} else if what==24 {
+		let e = archive.entity(a, ecs.nobody())
+		let species = archive.wide(a, 0, 4)
+		archive.flag(o, falling.bind(ledger, e, soil.PlantId { key: archive.unsigned(a, 0), species })?)
+	} else if what==25 {
+		archive.flag(o, falling.unbind(ledger, archive.entity(a, ecs.nobody()))?)
+	} else if what==26 {
+		match falling.dispatch(ledger, n, s.land, _s(a)) {
+			ok(t) => { _is(o, [t.waited, t.seen, t.taken, t.again, t.stale, t.left]) }
+			err(e) => { archive.text(o, "!"+str(e)) }
+		}
+		_land_out(o, s.land)
+	} else if what==27||what==28 {
+		let e = archive.entity(a, ecs.nobody())
+		let key = archive.unsigned(a, 0)
+		let tick = archive.unsigned(a, 0)
+		if what==28 {
+			archive.flag(o, falling.retire(ledger, n, e, key, tick)?)
+			return 0
+		}
+		match falling.repair(ledger, n, s.land, e, key, tick, _plant_in(a)) {
+			ok(v) => { archive.flag(o, v) }
+			err(e) => { archive.text(o, "!"+str(e)) }
+		}
+		_land_out(o, s.land)
+	} else if what==29 {
+		let before = archive.unsigned(a, 0)
+		match falling.prune(ledger, before, _s(a)) {
+			ok(v) => { archive.wide(o, v, 4) }
+			err(e) => { archive.text(o, "!"+str(e)) }
+		}
+	} else if what==30 {
+		let gone = _s(a)
+		if gone!=0 { s.live[gone] = false }
+		let r = falling.reconcile(ledger, s.land, s.mine, _bodies(l))
+		_is(o, [r.made, r.kept, r.failed, r.gone])
+	} else if what==31 {
+		let w = archive.writer()
+		falling.save_poses(w, falling.capture(n.tick, s.mine, _bodies(l)))
+		for b in w.data { push(o.data, b) }
+	} else if what==32 {
+		let r = archive.reader(_blob(a))
+		let f = falling.PoseFrame { tick: 0, poses: [] }
+		falling.save_poses(r, f)
+		archive.flag(o, r.ok)
+		if r.ok { archive.flag(o, falling.recall(f, s.mine, _bodies(l))) }
+	} else if what==33 {
+		// each part of a save alone, into a copy of the ledger
+		for i in 0..2 {
+			let bytes = _blob(a)
+			let copy = falling.falls(n.w)
+			copy.revision = ledger.revision
+			copy.records = ledger.records
+			for k in 0..len(ledger.plant.data) { ecs_world.put(copy.plant, ledger.plant.owner[k], ledger.plant.data[k]) }
+			let r = archive.reader(bytes)
+			falling.save_parts(copy)[i].go(r)
+			archive.flag(o, r.ok&&r.at==len(bytes)&&falling.fits(copy)=="")
+			while len(copy.plant.owner)>0 { ecs_world.drop(copy.plant, copy.plant.owner[0]) }
+		}
+	} else { fail("op") }
+	return 0
+}
+fn _blob(a: archive.Archive) -> [u8] {
+	let size = archive.count(a, 0, 1)
+	let out = slice(a.data, a.at, a.at+size)
+	a.at += size
+	return out
+}
+fn _targets[T: real.Real](l: Lab[T]) -> client.Targets {
+	if l.s.targets.effects==none&&l.s.targets.voices==none&&l.s.targets.scenery==none&&l.s.targets.heaven==none { _aim(l) }
+	return l.s.targets
+}
+
+fn _frame_op[T: real.Real](l: Lab[T], a: archive.Archive) -> int! {
+	let n = l.n
+	let o = l.out
+	let x = _r(a)
+	let k = frame.look(x, _r(a))
+	k.radius = _r(a)
+	k.most = _s(a)
+	k.spacing = _r(a)
+	k.flame = _r(a)
+	k.smoke = _r(a)
+	k.flames = _s(a)
+	k.places = _s(a)
+	k.tiles = _s(a)
+	k.groups = _s(a)
+	k.on_ground = _f(a)
+	k.ground = (x, z) => x*f32(0.01)-z*f32(0.02)
+	let nodes = _s(a)
+	let spots = map(range(0, 20), i => _r(a))
+	match frame.build(n, k) {
+		ok(f) => { _frame_out(l, f, nodes, spots) }
+		err(e) => { archive.text(o, "!"+str(e)) }
+	}
+	return 0
+}
+
+fn _frame_out[T: real.Real](l: Lab[T], f: frame.Frame, nodes: int, spots: [f32]) {
+	let o = l.out
+	let g = f.grid
+	archive.flag(o, f.there)
+	archive.unsigned(o, f.tick)
+	archive.unsigned(o, f.seed)
+	_pf(o, g.size)
+	_is(o, [g.x0, g.z0, g.wide, g.long_])
+	_fs(o, [f.mean.x, f.mean.z, f.mean.most, f.burning, f.spacing])
+	archive.flag(o, f.wild)
+	archive.wide(o, f.scour_changes, 4)
+	_is(o, [len(f.cells), len(f.flames), len(f.groups), len(f.whirls), len(f.debris), len(f.embers), len(f.scours)])
+	for c in f.cells {
+		_fs(o, [c.fire, c.charred, c.wetness, c.snow, c.wind_x, c.wind_z, c.high])
+		archive.wide(o, c.there, 4)
+	}
+	for c in f.flames {
+		archive.unsigned(o, c.key)
+		_fs(o, [c.x, c.y, c.z, c.flame, c.smoke, c.wetness])
+	}
+	for c in f.groups {
+		archive.unsigned(o, c.key)
+		_fs(o, [c.x, c.y, c.z, c.flame, c.area])
+		archive.wide(o, c.flames, 4)
+	}
+	for c in f.whirls {
+		archive.unsigned(o, c.key)
+		_fs(o, [c.x, c.y, c.z, c.core, c.outer, c.high, c.strength, c.wind, c.updraft, c.move_x, c.move_z, c.fire, c.spray, c.soil])
+		for b in [c.backward, c.waterspout, c.over_water] { _tag(o, b) }
+	}
+	for c in f.debris {
+		archive.unsigned(o, c.key)
+		_fs(o, [c.x, c.y, c.z, c.vx, c.vy, c.vz, c.size])
+		_tag(o, c.flying)
+	}
+	for c in f.embers {
+		archive.unsigned(o, c.key)
+		_fs(o, [c.x, c.y, c.z, c.vx, c.vy, c.vz])
+	}
+	for c in f.scours {
+		archive.unsigned(o, c.key)
+		_fs(o, [c.x, c.z, c.size, c.deep])
+	}
+	for i in 0..4 {
+		let q = 5*i
+		let x = spots[q]
+		let z = spots[q+1]
+		let s = frame.at(f, x, z)
+		_look_out(o, s)
+		_look_out(o, frame.blend(l.s.seen[0], s, spots[q+4]))
+		l.s.seen[0] = s
+		_pf(o, view.height(f.grid, f.cells, x, z))
+		archive.unsigned(o, view.signature(f.grid, f.cells, x, z, x+spots[q+2], z+spots[q+3]))
+		let m = frame.GrassPlace { x: -1700, z: 2300, to_x: 5.5, to_z: -3.25 }
+		let b = frame.burnt(f, frame.metres_x(m, long(spots[q+2]*f32(1000.0))), frame.metres_z(m, long(spots[q+3]*f32(1000.0))))
+		_is(o, [b.charred, b.fire])
+		let w = frame.sway(f, x, z, f64(spots[q+2])*7.0)
+		_fs(o, [w.x, w.z, w.phase, w.gust])
+	}
+	match frame.plant_wind(f, l.s.wind[0]) {
+		ok(w) => { _is(o, [w.x, w.z, w.gust, w.cycle]) }
+		err(e) => { archive.text(o, "!"+str(e)) }
+	}
+	match frame.wind_field(f, nodes) {
+		ok(w) => { _field_out(o, w) }
+		err(e) => { archive.text(o, "!"+str(e)) }
+	}
+}
+
+// ---- the bodies of the lab ----
+
+fn _name(p: soil.PlantId) -> str = str(p.species)+":"+str(p.key)
+fn _body(s: Client, p: soil.PlantId) -> int {
+	let h = get(s.stood, _name(p), 0)
+	return h!=0&&get(s.live, h, false) ? h : 0
+}
+fn _fell(s: Client, o: archive.Archive, f: falling.Fall) -> bool {
+	if f.plant.species==u32(3) { return false }
+	_tag(o, 21)
+	archive.wide(o, long(f.plant.species), 4)
+	archive.unsigned(o, f.plant.key)
+	archive.wide(o, f.kind, 4)
+	archive.wide(o, f.x, 8)
+	archive.wide(o, f.z, 8)
+	_is(o, [f.planted, f.to_x, f.to_z])
+	archive.wide(o, f.holds, 4)
+	archive.wide(o, f.bare, 4)
+	archive.unsigned(o, f.ground)
+	archive.unsigned(o, f.tick)
+	if _body(s, f.plant)!=0 { return true }
+	s.bodies[0] += 1
+	let h = s.bodies[0]
+	if h%7==0||h%5==0 { return false }
+	s.stood[_name(f.plant)] = h
+	s.live[h] = true
+	return true
+}
+fn _hidden(o: archive.Archive, p: soil.PlantId) {
+	_tag(o, 23)
+	archive.wide(o, long(p.species), 4)
+	archive.unsigned(o, p.key)
+}
+fn _taken(s: Client, o: archive.Archive, p: soil.PlantId, stands: bool) {
+	_tag(o, 22)
+	archive.wide(o, long(p.species), 4)
+	archive.unsigned(o, p.key)
+	archive.flag(o, stands)
+	let h = get(s.stood, _name(p), 0)
+	if h==0 { return }
+	remove(s.live, h)
+	remove(s.stood, _name(p))
+}
+fn _pose(h: int) -> falling.Pose {
+	let k: [f32] = map(range(0, 9), i => f32(h)*f32(0.25)+f32(i)*f32(1.5))
+	return falling.Pose { place: _xyz(k, 0), turn: h%2!=0 ? vec4(0.6, 0.0, 0.0, 0.8) : vec4(0.0, 0.0, 0.0, 1.0), speed: _xyz(k, 3), spin: _xyz(k, 6) }
+}
+fn _put_pose(s: Client, o: archive.Archive, p: soil.PlantId, q: falling.Pose) -> bool {
+	let h = _body(s, p)
+	_tag(o, 20)
+	archive.wide(o, h, 4)
+	_vec(o, q.place)
+	_fs(o, [q.turn.x, q.turn.y, q.turn.z, q.turn.w])
+	if h%11==0 { return false }
+	_vec(o, q.speed)
+	_vec(o, q.spin)
+	return true
+}
+fn _bodies[T: real.Real](l: Lab[T]) -> falling.Bodies {
+	let s = l.s
+	let o = l.out
+	return falling.Bodies {
+		there: p => _body(s, p)!=0, fell: f => _fell(s, o, f), hide: p => _hidden(o, p), gone: (p, stands) => _taken(s, o, p, stands), pose: p => _pose(_body(s, p)), put: (p, q) => _put_pose(s, o, p, q)
+	}
+}
