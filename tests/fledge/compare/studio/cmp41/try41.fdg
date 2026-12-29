@@ -1,0 +1,101 @@
+use caption_font as captions
+use encoding
+use fs
+use game_data as data
+use ground
+use map_doc
+use map_files
+use mark_facts as marks
+use open_project
+use play_launch as play
+use project_history as history
+use project_journal as journal
+use project_review as review
+use region_borders as borders
+use scene_lamps as lamps
+use workspace as space
+
+fn _none(_: str) -> [u8]! { fail("none") }
+fn _b(v: f32) -> str = str(encoding.f32_bits(f64(v+0.0)))
+fn _bs(all: [f32]) -> str = join(map(all, v => _b(v)), ",")
+fn _map(text: str) -> map_doc.MapData! = map_doc.from_json(data.parse(text)?, _none)?.map
+fn _ok() -> ! {}
+fn _nothing() {}
+
+@export(try41_borders) fn try_borders(text: str, level: f32, on_ground: bool, w, h: int, rays: [f32], chosen: int, area: [int]) -> str! {
+	let d = _map(text)?
+	let b = borders.none_yet()
+	borders.measure(b, d, level, on_ground)
+	let look: fn(f32, f32) -> [f32] = (x, y) => _ray(rays, (x>0.0 ? 1 : 0)+(y>0.0 ? 2 : 0))
+	let a = borders.visible(b, d, w, h, look)
+	borders.build(b, d, len(area)==4 ? ground.GroundArea { x0: area[0], z0: area[1], x1: area[2], z1: area[3] } : a, level, on_ground, chosen)
+	return _bs([b.low, b.high])+$" {a.x0} {a.z0} {a.x1} {a.z1} {b.stride} "+join(map(b.lines, l => _bs([l.x0, l.y0, l.z0, l.x1, l.y1, l.z1])+":"+str(l.who)), " ")
+}
+fn _ray(rays: [f32], i: int) -> [f32] = rays[i*7]>0.0 ? rays[i*7+1..i*7+7] : []
+
+@export(try41_lamps) fn try_lamps(text: str, level: f32, most: int, baked: bool) -> str! {
+	let d = _map(text)?
+	let day = lamps.day(d)
+	let s = lamps.sky(d, day)
+	let out = [_bs([day.sun, day.ambient, day.clouds, day.night])+" "+_bs(s.sun_way)+" "+(s.sun<0.0 ? "-" : _bs([s.sun])+" "+_bs(s.colour))]
+	for l in lamps.lamps(d, level, most, baked) {
+		push(out, _bs(l.at)+" "+_bs([l.radius, l.strength, l.halo])+" "+_bs(l.colour)+$" {l.key} {l.shadow} "+(len(l.way)>0 ? _bs(l.way) : "-")+" "+_bs([l.source_radius, l.half_length, l.angle, l.angle>0.0 ? l.soft : 0.0]))
+	}
+	return join(out, "\n")
+}
+
+@export(try41_facts) fn try_facts(text, layer, owner, chosen: str, pivot, drag: str) -> str! {
+	let d = _map(text)?
+	return data.write(marks.of_map(d, layer))+"\n"+data.write(marks.of_drag(d, owner, chosen=="" ? [] : split(chosen, " "), data.parse(pivot)?, data.parse(drag)?))
+}
+@export(try41_shapes) fn try_shapes(text: str) -> str! {
+	let out: [marks.Shape] = []
+	marks.add_shapes(data.parse(text)?, out)
+	return join(map(out, s => $"{s.kind} "+_bs(s.a)+" "+_bs(s.b)+" "+_b(s.kind==1 ? s.thick : s.radius)+$" {s.red} {s.green} {s.blue} {s.text}"), "\n")
+}
+
+@export(try41_label) fn try_label(assets, text: str) -> str {
+	let c = captions.installed(assets)
+	let l = captions.label(c, text)
+	return captions.limited(text)+"|"+_b(c.middle)+" "+_b(l.advance)+" "+join(map(l.glyphs, g => _b(g.x)+":"+_b(g.glyph.advance)+":"+join(map(g.glyph.runs, r => $"{r.x} {r.y} {r.width} {r.alpha}"), ",")), ";")
+}
+
+fn _workspace(dir, manifest, rules, path: str, players: str, dirty: int, revision: long) -> space.Workspace! {
+	let host = open_project.ProjectHost { read: p => _text(), publish: (p, e) => _ok(), begin_history: (a, b, c) => _text(), check: r => _ok(), check_actor: r => _ok(), epoch: () => "e" }
+	let w = space.created("", space.Host {
+		project: host, play: (a, b) => [], state: () => data.nothing(), templates: "", script: (a, b) => data.nothing(), background: (a, b, c, d) => _ok(),
+		other: (a, b, c) => data.nothing(), need: (a, b) => data.nothing(), now: () => 0
+	})
+	if dir!="" {
+		w.project = open_project.Project {
+			host, dir, manifest: data.parse(manifest)?, rules: data.parse(rules)?, loaded: data.nothing(), loads: 0, origin: "", files: [], texts: [], plain: [], manifest_text: "", fault: "",
+			rules_dirty: dirty&2!=0, manifest_dirty: dirty&4!=0, history: history.empty("e"), checkpoint: [], warning: "", needs_reload: false
+		}
+	}
+	let d = _map("{\"terrain\":{\"rows\":[\".\"]},\"players\":["+join(map(range(0, len(players)), i => players[i]=='w' ? "{\"waves\":true}" : "{}"), ",")+"]}")?
+	w.map = map_files.new_map(1, 1)
+	w.map.doc.map = d
+	w.map.doc.path = path
+	w.map.doc.dirty = dirty&1!=0
+	w.map.doc.revision = revision
+	return w
+}
+fn _text() -> str! = ""
+
+@export(try41_play) fn try_play(dir, manifest, rules, path, players: str, dirty: int, have: str, open_map: bool, seat: int, params, later: str, dirty_later: int) -> str! {
+	let w = _workspace(dir, manifest, rules, path, players, dirty, 5)?
+	let ids = have=="" ? [] : split(have, " ")
+	if params!="" { return join(play.network_arguments(w, ids, data.parse(params)?)?, "\n") }
+	let l = play.launch(w, ids, open_map, seat)?
+	let after = _workspace(dir, manifest, rules, later, players, dirty_later, 5)?
+	return $"{l.project} {l.map} {l.is_actor} {l.seat} {l.source} {l.revision} {play.is_same_source(l, after)}"
+}
+
+struct _Held { r: review.Reviews }
+let _held = _Held { r: review.reviews() }
+
+@export(try41_review) fn try_review(project, lifetime, params: str, apply, fresh: bool) -> str! {
+	if fresh { _held.r = review.reviews() }
+	let disk = journal.Disk { lock: p => _ok(), unlock: p => _nothing(), set_mode: (p, m) => _ok() }
+	return data.write(review.run(_held.r, project, lifetime, review.Engine { format: 5, oldest: 4, api: "5.0", version: "6.0.0" }, data.parse(params)?, apply, (p, e) => journal.apply(p, e, disk))?)
+}
