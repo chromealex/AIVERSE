@@ -342,7 +342,7 @@ Fledge does not have, so these stay as they are for now:
 
 - a C function that compiles a shader at run time, for the graphs of particles and materials (`engine/render`, `engine/fx`),
 - HLSL for shader models before 6 (`engine/gfx/d3d`),
-- draws encoded on the GPU in Metal, two kernels of `GfxMetal.mm`,
+- draws encoded on the GPU in Metal, two kernels in `engine/gfx/metal/fledge/metal/gpu_icb.fdg` and `ordered.fdg`,
 - addresses of buffers in shaders of Vulkan (`GL_EXT_buffer_reference`).
 
 All four are being added to Fledge.
