@@ -12,7 +12,7 @@ write simulation state, commands or checksums.
 | Event sources (physics contacts, vehicle telemetry, quake, player damage / shots) | `engine/platform/HapticSources.h` |
 | Player preference in the InputFlow user profile | `engine/platform/EnhancedInputConfig.h` (`Profile::haptics`), `EnhancedInputUserProfiles.h` (`setHaptics`, `hapticSettings`) |
 | Game data | `game.json` `"haptics"` |
-| MCP / Studio | `haptics_get`, `haptics_validate`, `haptics_set`, `haptics_preview` (`apps/editor/core/HapticsOps.cpp`); Studio panel **Haptics** (Gameplay group) |
+| MCP / Studio | `haptics_get`, `haptics_validate`, `haptics_set`, `haptics_preview` (`apps/editor/fledge/haptics_ops.fdg`); Studio panel **Haptics** (Gameplay group) |
 | Skill | `skills/ui/nemi-haptics/SKILL.md` |
 
 ## Backends
