@@ -81,43 +81,13 @@ inline uint32_t gpuCaveEdgeTable(const std::vector<uint32_t>& masks, std::vector
     }
     return uint32_t(ids.size());
 }
-inline constexpr int kCaveEdgeDirs[7][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0}, {1, 0, 1}, {0, 1, 1}, {1, 1, 1}};
 // Edge vertices (8 ints each, GpuCaveMesh::edgeVertices) and candidate triangles (3 references each,
-// emitTriangles) to the CPU mesh: same vertices, normals, culling and layout as generateCaveMeshSampled with field.
+// emitTriangles) to the CPU mesh: same vertices, normals, culling and layout as generateCaveMesh.
 // ties (optional) counts triangle vertices that sat on an exact x.5 and were recomputed on the CPU.
-template <class Field>
-inline CaveMesh gpuCaveCompact(const Field& field, ChunkKey3 key, uint32_t resolution, int32_t spacingCm, const std::vector<int32_t>& edges,
-                               const std::vector<int32_t>& tris, uint32_t total, size_t* ties = nullptr) {
-    CaveMesh out; out.key = key;
-    const int64_t span = int64_t(resolution) * spacingCm;
-    const PointCm origin{key.x * span, key.y * span, key.z * span};
-    const uint32_t n = resolution + 1;
-    size_t tieCount = 0;
-    const auto vertex = [&](int32_t ref) -> MeshVertex {
-        const int32_t* e = edges.data() + size_t(uint32_t(ref) >> 1) * 8;
-        if (!e[7]) return caveMeshVertex({origin.x + e[0], origin.y + e[1], origin.z + e[2]}, origin, double(e[3]), double(e[4]), double(e[5]));
-        ++tieCount;
-        const uint32_t node = uint32_t(e[6]) >> 3, k = uint32_t(e[6]) & 7u;
-        const PointCm lo{origin.x + int64_t(node % n) * spacingCm, origin.y + int64_t(node / n % n) * spacingCm,
-                         origin.z + int64_t(node / (n * n)) * spacingCm};
-        const PointCm hi{lo.x + kCaveEdgeDirs[k][0] * spacingCm, lo.y + kCaveEdgeDirs[k][1] * spacingCm, lo.z + kCaveEdgeDirs[k][2] * spacingCm};
-        const int64_t vlo = field(lo), vhi = field(hi);
-        return ref & 1 ? caveEdgeVertex(field, origin, spacingCm, hi, vhi, lo, vlo) : caveEdgeVertex(field, origin, spacingCm, lo, vlo, hi, vhi);
-    };
-    for (uint32_t t = 0; t < total; ++t) {
-        const int32_t* r = tris.data() + size_t(t) * 3;
-        const MeshVertex a = vertex(r[0]), b = vertex(r[1]), c = vertex(r[2]);
-        if (caveFacetDegenerate(a, b, c)) continue;
-        const uint32_t base = uint32_t(out.vertices.size());
-        out.vertices.insert(out.vertices.end(), {a, b, c});
-        out.indices.insert(out.indices.end(), {base, base + 1, base + 2});
-    }
-    if (ties) *ties = tieCount;
-    return out;
-}
 inline CaveMesh gpuCaveCompact(const Settings& s, ChunkKey3 key, uint32_t resolution, int32_t spacingCm, const std::vector<int32_t>& edges,
                                const std::vector<int32_t>& tris, uint32_t total, size_t* ties = nullptr) {
-    return gpuCaveCompact([&](PointCm p) { return caveFieldCmUnchecked(s, p); }, key, resolution, spacingCm, edges, tris, total, ties);
+    if (ties) *ties = size_t(std::count_if(tris.begin(), tris.begin() + int64_t(total) * 3, [&](int32_t ref) { return edges[size_t(uint32_t(ref) >> 1) * 8 + 7] != 0; }));
+    return caveMeshFromEdges(s, key, resolution, spacingCm, edges, std::span(tris).first(size_t(total) * 3));
 }
 
 class GpuCaveMesh {

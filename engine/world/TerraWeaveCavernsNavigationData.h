@@ -34,6 +34,10 @@ struct CaveAgentProfile {
     int32_t sampleCm=25;
     uint32_t areaMask=0xffffffffu;
 };
+// Whether a body with chart Y up stands free in the air of the caves and has ground below (engine/fledge/cave_index.fdg).
+struct CaveStand {bool clear=false,floor=false;};
+CaveStand caveStand(const CaveSnapshotSpatialIndex& caves,PointCm p,const CaveAgentProfile& agent);
+bool caveHasFloor(const CaveSnapshotSpatialIndex& caves,PointCm p,const CaveAgentProfile& agent);
 struct CaveNavigationCell {
     PointCm centre{};
     bool traversable=false;
@@ -124,17 +128,18 @@ public:
     bool clearAt(PointCm p,const CaveAgentProfile& agent)const {
         validateProfile(agent);
         if(!residentSegment(p,p,agent))return false;
+        if(!orientedGround(agent))return caveStand(*index_,p,agent).clear;
         const int64_t r=agent.radiusCm;
         constexpr std::array<std::pair<int32_t,int32_t>,9> stencil{{
             {0,0},{1,0},{-1,0},{0,1},{0,-1},
             {1,1},{1,-1},{-1,1},{-1,-1}
         }};
-        const auto basis=orientedGround(agent)?groundBasis(p):std::optional<GroundBasis>{};
-        if(orientedGround(agent)&&!basis)return false;
+        const auto basis=groundBasis(p);
+        if(!basis)return false;
         const auto check=[&](int64_t y)->bool {
             for(const auto& [dx,dz]:stencil) {
                 // Diagonal samples are conservative (at square corners).
-                const PointCm s=basis?offset(p,*basis,r*dx,y-p.y,r*dz):PointCm{p.x+r*dx,y,p.z+r*dz};
+                const PointCm s=offset(p,*basis,r*dx,y-p.y,r*dz);
                 if(!inBounds(s)||index_->field(s)<=0)return false;
             }
             return true;
@@ -150,13 +155,15 @@ public:
         validateProfile(agent);
         // Ground requires a solid voxel/surface below the actor footprint.
         // A flying/swimming actor is handled by a separate traversal policy.
-        if(!inBounds(p)||(orientedGround(agent)&&!residentSegment(p,p,agent))||index_->field(p)<=0||
-           (callbacks_.groundSupportAllowed&&!callbacks_.groundSupportAllowed(p)))return false;
-        const auto basis=orientedGround(agent)?groundBasis(p):std::optional<GroundBasis>{};
-        if(orientedGround(agent)&&!basis)return false;
+        if(!inBounds(p))return false;
+        const auto allowed=[&]{return !callbacks_.groundSupportAllowed||callbacks_.groundSupportAllowed(p);};
+        if(!orientedGround(agent))return allowed()&&caveHasFloor(*index_,p,agent);
+        if(!residentSegment(p,p,agent)||index_->field(p)<=0||!allowed())return false;
+        const auto basis=groundBasis(p);
+        if(!basis)return false;
         for(int32_t depth=agent.sampleCm;depth<=agent.groundProbeCm;
             depth+=agent.sampleCm) {
-            const PointCm down=basis?offset(p,*basis,0,-depth,0):PointCm{p.x,p.y-depth,p.z};
+            const PointCm down=offset(p,*basis,0,-depth,0);
             if(inBounds(down)&&index_->field(down)<=0)return true;
             if(agent.groundProbeCm-depth<agent.sampleCm)break;
         }
@@ -164,8 +171,15 @@ public:
     }
     CaveNavigationCell sample(PointCm p,const CaveAgentProfile& agent)const {
         CaveNavigationCell out;out.centre=p;
-        out.traversable=clearAt(p,agent);
-        out.hasFloor=out.traversable&&hasSupport(p,agent);
+        if(orientedGround(agent)){
+            out.traversable=clearAt(p,agent);
+            out.hasFloor=out.traversable&&hasSupport(p,agent);
+        }else if(residentSegment(p,p,agent)){
+            const auto stand=caveStand(*index_,p,agent);
+            out.traversable=stand.clear;
+            out.hasFloor=stand.clear&&stand.floor&&
+                (!callbacks_.groundSupportAllowed||callbacks_.groundSupportAllowed(p));
+        }
         if(!out.traversable)return out;
         out.flooded=callbacks_.submerged&&callbacks_.submerged(p);
         out.area=callbacks_.areaAt?callbacks_.areaAt(p):uint16_t(0);

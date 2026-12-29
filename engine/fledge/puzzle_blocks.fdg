@@ -1,0 +1,212 @@
+// Blocks to slide in a box until one is at its goal, as in Klotski and Rush Hour (engine/fledge/Puzzles.h).
+use puzzles
+
+value struct PuzzleBlock {
+	width, height: int
+	alike: int // 1: the solver may take blocks of one size for each other
+}
+
+struct Level {
+	width, height: int
+	target, goal: int // the block, and where its top left cell has to be
+	walls: [u8] // not 0 for a wall
+	blocks: [PuzzleBlock] // up to 64
+}
+
+value struct BlocksCount {
+	moves, last: long
+	solved: bool
+}
+
+// Whether the blocks with their top left cells `at` are inside, off the walls and apart. `taken`: room for all cells, gets 0 for each
+// that is open.
+fn _free(l: Level, at: [int], taken: [int]) -> bool {
+	let w = l.width
+	for c in 0..len(taken) { taken[c] = l.walls[c] }
+	for i in 0..len(l.blocks) {
+		let b = l.blocks[i]
+		let from = at[i]
+		if from<0||from%w+b.width>w||from/w+b.height>l.height { return false }
+		for y in 0..b.height {
+			for x in 0..b.width {
+				let c = from+y*w+x
+				if taken[c]!=0 { return false }
+				taken[c] = i+1
+			}
+		}
+	}
+	return true
+}
+
+fn _room(l: Level) -> [int] = array(l.width*l.height, 0)
+
+fn valid(l: Level, start: [int]) -> bool {
+	if !puzzles.grid(l.width, l.height)||len(l.walls)!=l.width*l.height||len(l.blocks)<1||len(l.blocks)>64||len(start)!=len(l.blocks) { return false }
+	if l.target<0||l.target>=len(l.blocks)||l.goal<0||l.goal>=len(l.walls) { return false }
+	return all(l.blocks, b => b.width>=1&&b.height>=1&&b.width<=l.width&&b.height<=l.height)&&_free(l, start, _room(l))
+}
+
+fn solved(l: Level, at: [int]) -> bool = at[l.target]==l.goal
+
+// Whether a block can move by one cell on a board that is right; `taken` as `_free` leaves it.
+fn _goes(l: Level, taken: [int], block, from, direction: int) -> bool {
+	let w = l.width
+	let b = l.blocks[block]
+	if direction==0 ? from%w==0 : direction==1&&from%w+b.width==w { return false }
+	if direction==2 ? from<w : direction==3&&from/w+b.height==l.height { return false }
+	let upright = direction<2 // the cells of its side that moves on stand on each other
+	let first = direction==0 ? from-1 : (direction==1 ? from+b.width : (direction==2 ? from-w : from+b.height*w))
+	for i in 0..(upright ? b.height : b.width) { if taken[first+(upright ? i*w : i)]!=0 { return false } }
+	return true
+}
+
+fn _step(width, direction: int) -> int = direction==0 ? -1 : (direction==1 ? 1 : (direction==2 ? -width : width))
+
+// Moves a block by one cell in `at`; false if something is in the way. The blocks may be anywhere before.
+fn shift(l: Level, at: [int], block, direction: int) -> bool {
+	if block<0||block>=len(l.blocks)||direction<0||direction>3 { return false }
+	let from = at[block]
+	if direction==0&&from%l.width==0||direction==2&&from<l.width { return false }
+	at[block] = from+_step(l.width, direction)
+	if at[block]%l.width==0&&direction==1||!_free(l, at, _room(l)) {
+		at[block] = from
+		return false
+	}
+	return true
+}
+
+fn play(l: Level, start, at: [int], counts: [BlocksCount], number: long, block, direction: int) -> bool {
+	let count = counts[0]
+	if count.solved||number<=count.last||block<0||block>=len(l.blocks)||direction<0||direction>3||!valid(l, start)||len(at)!=len(start) { return false }
+	let taken = _room(l)
+	if !_free(l, at, taken)||!_goes(l, taken, block, at[block], direction) { return false }
+	at[block] += _step(l.width, direction)
+	counts[0] = BlocksCount { moves: count.moves+1, last: number, solved: solved(l, at) }
+	return true
+}
+
+// The states of a search, each with the places of all blocks, and a table of those that were seen.
+struct _Seen {
+	blocks: int
+	places: [u16] // of all states
+	keys: [u16] // the same with the places of blocks that are alike in order
+	table: [int] // the number of a state and 1, or 0
+	alike: [int] // the block before this one that may stand for it, or -1
+	key: [u16]
+}
+
+// Notes a state if no one like it was seen; false otherwise.
+fn _new(s: _Seen, state: int) -> bool {
+	let n = s.blocks
+	for i in 0..n {
+		// blocks that are alike are sorted by insertion, each kind for itself
+		var at = i
+		let place = s.key[i]
+		while s.alike[at]>=0&&s.key[s.alike[at]]>place {
+			s.key[at] = s.key[s.alike[at]]
+			at = s.alike[at]
+		}
+		s.key[at] = place
+	}
+	var hash: u64 = 1469598103934665603
+	for i in 0..n { hash = (hash^u64(s.key[i]))*1099511628211 }
+	if state*2>=len(s.table) { _grow(s, state) }
+	let most = len(s.table)-1
+	var slot = int((hash^hash>>32)&u64(most))
+	while s.table[slot]!=0 {
+		let other = (s.table[slot]-1)*n
+		var same = true
+		for i in 0..n { if s.keys[other+i]!=s.key[i] { same = false } }
+		if same { return false }
+		slot = slot+1&most
+	}
+	s.table[slot] = state+1
+	for i in 0..n { push(s.keys, s.key[i]) }
+	return true
+}
+
+fn _grow(s: _Seen, states: int) {
+	let n = s.blocks
+	let most = len(s.table)*4-1
+	s.table = array(most+1, 0)
+	for state in 0..states {
+		var hash: u64 = 1469598103934665603
+		for i in 0..n { hash = (hash^u64(s.keys[state*n+i]))*1099511628211 }
+		var slot = int((hash^hash>>32)&u64(most))
+		while s.table[slot]!=0 { slot = slot+1&most }
+		s.table[slot] = state+1
+	}
+}
+
+// The fewest moves of one cell from `at` (breadth first). `found` gets pairs of a block and a direction, `ways` is how many.
+fn solve(l: Level, start, at: [int], most, used: long, found: [int]) -> puzzles.PuzzleEnd {
+	let taken = _room(l)
+	if !valid(l, start)||len(at)!=len(l.blocks)||!_free(l, at, taken)||!puzzles.good_nodes(most, used) { return puzzles.wrong() }
+	let n = len(at)
+	let s = _Seen { blocks: n, places: [], keys: [], table: array(1024, 0), alike: array(n, -1), key: array(n, 0) }
+	for i in 0..n {
+		push(s.places, at[i])
+		s.key[i] = at[i]
+		if l.blocks[i].alike==0||i==l.target { continue }
+		for k in 0..i {
+			let a = l.blocks[k]
+			if a.alike!=0&&k!=l.target&&a.width==l.blocks[i].width&&a.height==l.blocks[i].height { s.alike[i] = k }
+		}
+	}
+	let before = [-1] // for each state the one before it
+	let moves = [0] // and the block that moved*4 with its direction
+	_new(s, 0)
+	let nodes = puzzles.Nodes { most, used }
+	let now = array(n, 0)
+	var state = 0
+	while state<len(before) {
+		for i in 0..n { now[i] = s.places[state*n+i] }
+		if solved(l, now) {
+			var count = 0
+			var k = state
+			while before[k]>=0 {
+				count += 1
+				k = before[k]
+			}
+			for _ in 0..2*count { push(found, 0) }
+			k = state
+			for i in 0..count {
+				found[2*(count-1-i)] = moves[k]/4
+				found[2*(count-1-i)+1] = moves[k]%4
+				k = before[k]
+			}
+			return puzzles.PuzzleEnd { nodes: nodes.used, outcome: puzzles.SOLVED, ways: count }
+		}
+		if !puzzles.take(nodes) { return puzzles.PuzzleEnd { nodes: nodes.used, outcome: puzzles.UNKNOWN, ways: 0 } }
+		_free(l, now, taken)
+		for b in 0..n {
+			for d in 0..4 {
+				if !_goes(l, taken, b, now[b], d) { continue }
+				for i in 0..n { s.key[i] = now[i] }
+				s.key[b] = now[b]+_step(l.width, d)
+				if !_new(s, len(before)) { continue }
+				for i in 0..n { push(s.places, i==b ? now[b]+_step(l.width, d) : now[i]) }
+				push(before, state)
+				push(moves, b*4+d)
+			}
+		}
+		state += 1
+	}
+	return puzzles.PuzzleEnd { nodes: nodes.used, outcome: puzzles.UNSOLVABLE, ways: 0 }
+}
+
+test "blocks" {
+	let l = Level { width: 4, height: 3, target: 0, goal: 2, walls: array(12, 0), blocks: [PuzzleBlock { width: 2, height: 1, alike: 1 }, PuzzleBlock { width: 1, height: 2, alike: 1 }] }
+	let start = [0, 2]
+	assert valid(l, start)
+	let path: [int] = []
+	assert solve(l, start, start, 1000, 0, path).ways==3
+	let at = copy(start)
+	for i in 0..3 { assert shift(l, at, path[2*i], path[2*i+1]) }
+	assert solved(l, at)
+	l.walls[10] = 1
+	assert solve(l, start, start, 1000, 0, path).ways==4
+	l.walls[7] = 1
+	assert solve(l, start, start, 1000, 0, path).outcome==puzzles.UNSOLVABLE&&solve(l, start, start, 1, 0, path).outcome==puzzles.UNKNOWN
+	assert !valid(l, [0, 1])
+}

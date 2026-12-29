@@ -1631,7 +1631,8 @@ target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxRender.cpp)
 # Metal compute subset + portable CPU fallback (opt-in SpectraFX v1).
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuParticles.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/EffectVolumes.cpp engine/fx/GasGrid.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/EffectVolumes.cpp engine/fx/EffectFlames.cpp
+                                 engine/fx/GasGrid.cpp)
 # Shared presentation world unifies compatible effects across graph instances.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
 # Optional generic tick-cue/attachment scheduler over shared CPU BatchWorld.
@@ -9497,6 +9498,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(spatium_structures44 spatium_structures45 spatium_structures47 spatium_queries44 spatium_queries45 PROPERTIES TIMEOUT 240)
     target_link_libraries(nemi_spatium_trees_lists_tests PRIVATE Threads::Threads)
     target_link_libraries(nemi_spatium_terraweave_tests PRIVATE nemi_fledge)
+    target_link_libraries(nemi_spatium_caverns_tests PRIVATE nemi_fledge)
     target_link_libraries(nemi_spatium_structures44_tests PRIVATE nemi_fledge)
     target_link_libraries(nemi_spatium_structures45_tests PRIVATE nemi_fledge)
     # Stage 48: sphere index over the cube-sphere (links the cube-sphere and fixed-point sources).

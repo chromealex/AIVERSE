@@ -1,7 +1,7 @@
 // Shared presentation owner for dense volume instances. No ECS or game dependency.
 #pragma once
 #include "SpectraGpuVolumeRenderer.h"
-#include "SpectraFunctionalSceneScheduler.h"
+#include "SpectraFunctionalBatch.h"
 #include "SpectraVolumeGraph.h"
 #include "SpectraGraphRuntime.h"
 #include "SpectraSceneVolumetricParticles.h"

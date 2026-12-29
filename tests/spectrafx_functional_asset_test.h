@@ -26,7 +26,7 @@ template<class Check> void functionalAssetContracts(Check check){
         for(float t:{.1f,.55f,1.2f,2.1f})for(float lod:{0.f,.5f,1.f,1.5f,2.f,2.5f,3.f})
           for(int z=-8;z<=8;++z)for(int py=0;py<=12;++py)for(int px=-8;px<=8;++px){
             Sample u,v;float3 pos{.2f*px,.2f*py,.2f*z};
-            check(x.sampleFiltered(pos,t,lod,u)&&y.sampleFiltered(pos,t,lod,v));
+            check(x.sample(pos,t,lod,u,Field::Detail::Filtered)&&y.sample(pos,t,lod,v,Field::Detail::Filtered));
             check(u.density==v.density&&u.scatteringDensity==v.scatteringDensity&&u.temperature==v.temperature&&
                   u.emission.x==v.emission.x&&u.emission.y==v.emission.y&&u.emission.z==v.emission.z&&
                   u.velocity.x==v.velocity.x&&u.velocity.y==v.velocity.y&&u.velocity.z==v.velocity.z);

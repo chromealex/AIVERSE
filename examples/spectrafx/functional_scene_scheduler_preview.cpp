@@ -1,6 +1,6 @@
 // CPU scheduler stress and optical preview; no native GPU or FPS claim.
 #include "functional_fire.h"
-#include "engine/fx/SpectraFunctionalSceneScheduler.h"
+#include "engine/fx/SpectraFunctionalBatch.h"
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -21,9 +21,9 @@ static bool clip(float3 eye,float3 dir,float3 lo,float3 hi,float& a,float& b){
     return b>a;
 }
 static bool capture(const SceneFunctionalPlan& plan,const View& view,const char* path){
-    const auto sources=plan.sources();BatchPacket packet;BatchField field;BatchTiles tiles;
+    const auto sources=plan.sources();BatchPacket packet;BatchTiles tiles;
     constexpr int w=144,h=96;
-    if(!compileBatch(sources.data(),plan.count,packet)||!field.compile(sources.data(),plan.count)||!buildBatchTiles(packet,view.vp,w,h,tiles))return false;
+    if(!compileBatch(sources.data(),plan.count,packet)||!buildBatchTiles(packet,view.vp,w,h,tiles))return false;
     Lighting light;light.ambient={.055f,.06f,.075f};light.albedo=.7f;
     light.sunDirection={-.75f,.45f,-.35f};light.sunColor={.72f,.80f,1};light.sunIntensity=.48f;light.sunReach=1.35f;light.shadowSteps=plan.shadowSteps;light.scatterFill=.15f;
     const auto ton=[](float x){x=std::max(0.f,x*.9f);x=x/(1+x);return static_cast<unsigned char>(std::clamp(std::pow(x,1/2.2f),0.f,1.f)*255);};
@@ -35,8 +35,8 @@ static bool capture(const SceneFunctionalPlan& plan,const View& view,const char*
         const float sx=(px+.5f)/w,sy=1-(py+.5f)/h,x=(sx-.5f)*16,y=(sy-.5f)*6;
         const auto eye=view.eye+float3{x,0,0}+view.up*y;float a=0,b=40;
         nemi::spectra::volume::RayResult r;
-        const unsigned mask=batchTileMask(tiles,sx,sy);
-        if(mask&&clip(eye,view.dir,packet.lo,packet.hi,a,b)&&!field.march(eye,view.dir,a,b,plan.primarySteps,3.8f,r,light,mask)){++bad;continue;}
+        const unsigned mask=tiles.at(sx,sy);
+        if(mask&&clip(eye,view.dir,packet.lo,packet.hi,a,b)&&!marchBatch(packet,eye,view.dir,a,b,plan.primarySteps,3.8f,r,light,mask)){++bad;continue;}
         const float bg=.006f+.008f*std::exp(-x*x*.03f-y*y*.10f);const float3 color=r.radiance+float3{bg,bg,bg*1.15f}*(1-r.alpha);
         const size_t k=(size_t(py)*w+px)*3;img[k]=ton(color.x);img[k+1]=ton(color.y);img[k+2]=ton(color.z);
     }

@@ -46,7 +46,7 @@ nemi_fledge_test(video_planes)
 target_link_libraries(nemi_fledge_video_planes_tests PRIVATE nemi_audio nemi_video)
 nemi_fledge_test(match_show)
 nemi_fledge_test(server_relay)
-target_link_libraries(nemi_fledge_server_relay_tests PRIVATE nemi_net nemi_engine)
+target_link_libraries(nemi_fledge_server_relay_tests PRIVATE nemi_net_server nemi_net nemi_engine)
 nemi_fledge_test(field_edits)
 target_link_libraries(nemi_fledge_field_edits_tests PRIVATE nemi_net nemi_engine)
 

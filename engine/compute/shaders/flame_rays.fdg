@@ -1,0 +1,78 @@
+// Where on a ray the parts of an effect are (the rows are those of flames.fdg), so that the empty rest of it gets no steps: the ray is
+// cut in 16. For the picture (volume_view.fdg) and for plans on the CPU (engine/fledge/ray_plans.fdg).
+use flames
+
+// Where a ray is in a box, up to `reach`; y is below x if it is not.
+fn through(eye, way, low, high: vec3, reach: float) -> vec2 {
+	var a = float(0.0)
+	var b = reach
+	for k in 0..3 {
+		if way[k]==0.0 {
+			if eye[k]<low[k]||eye[k]>high[k] { return vec2(1.0, -1.0) }
+		} else {
+			let x = (low[k]-eye[k])/way[k]
+			let y = (high[k]-eye[k])/way[k]
+			a = max(a, min(x, y))
+			b = min(b, max(x, y))
+		}
+	}
+	return vec2(a, b)
+}
+
+// The sixteenths of the ray that a part of it touches, a bit for each.
+fn sixteenths(part, ray: vec2) -> u32 {
+	let from = max(part.x, ray.x)
+	if part.y<=from||ray.y<=ray.x { return 0 }
+	let scale = 16.0/(ray.y-ray.x)
+	let first = u32(clamp(floor((from-ray.x)*scale), 0.0, 15.0))
+	let last = u32(clamp(floor((part.y-ray.x)*scale), 0.0, 15.0))
+	return (u32(1)<<(last+1))-(u32(1)<<first)
+}
+
+// Where on the ray something is, and where it glows. `many`: the rows of several effects in one box, `mixed`: of an effect in a gas.
+fn occupied(many, mixed: bool, parts: [vec4], eye, way: vec3, ray: vec2) -> uvec2 {
+	var there = u32(0)
+	var hot = u32(0)
+	if many {
+		for i in 0..int(parts[0].x) {
+			let at = 2+3*i
+			let bits = sixteenths(through(eye, way, parts[at].xyz, parts[at+1].xyz, ray.y), ray)
+			there |= bits
+			if parts[at+2].x>0.0 { hot |= bits }
+		}
+		return uvec2(there, hot)
+	}
+	var pad = float(0.0)
+	if parts[1].x>0.0 { pad = parts[flames.flow_row(mixed)+1].x*parts[flames.flow_row(mixed)].w }
+	var room = vec3(pad, 0.0, pad)
+	if mixed {
+		let gas = parts[2]
+		let weights = parts[3]
+		if parts[6].x>0.0 { room += vec3(parts[6].y) }
+		if weights.y>0.0||weights.z>0.0 {
+			let bits = sixteenths(through(eye, way, gas.xyz, gas.xyz+vec3(gas.w*weights.x), ray.y), ray)
+			there |= bits
+			if weights.z>0.0 { hot |= bits }
+		}
+	}
+	for i in 0..int(parts[0].x) {
+		let at = flames.part_row(mixed)+u32(i)*8
+		let matter = parts[at+2]
+		let light = parts[at+3]
+		let glows = (matter.z>0.0&&matter.w>0.0)||max(max(light.x, light.y), light.z)>0.0
+		if !glows&&matter.x<=0.0 { continue }
+		let extent = parts[at+1].xyz*vec3(parts[at+7].y, 1.0, parts[at+7].z)+room
+		let bits = sixteenths(through(eye, way, parts[at].xyz-extent, parts[at].xyz+extent, ray.y), ray)
+		there |= bits
+		if glows { hot |= bits }
+	}
+	return uvec2(there, hot)
+}
+
+// How many of the steps a sixteenth gets.
+fn share(rays: uvec2, k, hot: u32) -> u32 {
+	let bit = u32(1)<<k
+	if (rays.x&bit)==0 { return 0 }
+	if (rays.y&bit)!=0 { return hot }
+	return 1
+}

@@ -22,7 +22,13 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Grass on ground that changes, banks after a flood, strokes of digging | `grass_cover.fdg`, `earthworks.fdg` | C++ of `TerraWeaveGrassCover.h`, `TerraWeaveShoreRecovery.h`, `TerraWeaveEarthworks.h` |
 | Landscapes: heights, climate, kinds of land, where plants stand; mountains; round planets | `lattice.fdg`, `land.fdg`, `mountains.fdg`, `globe.fdg` | C++ of `TerraWeave.h`, `TerraWeaveAlpine.h`, `TerraWeaveSphere.h`, a part of `TerraWeaveHeightmap.h` |
 | Forests and ground on the horizon | `horizon.fdg` | C++ of `TerraWeaveHorizon.h` |
-| Maps from a seed: noise, relief, rivers, cliffs, caves, lanes, symmetry, where players start | `map_noise.fdg`, `map_ground.fdg`, `map_shape.fdg` | C++ of `engine/game/gen/GenNoise.cpp`, `GenField.cpp`, `GenDistance.h`, the most of `GenTerrain.cpp` |
+| Maps from a seed: noise, relief, rivers, cliffs, caves, lanes, symmetry, where players start; mines, trees and beasts on them, and what joins their parts | `map_noise.fdg`, `map_ground.fdg`, `map_shape.fdg`, `map_join.fdg`, `map_fill.fdg` | C++ of `engine/game/gen/GenNoise.cpp`, `GenField.cpp`, `GenDistance.h`, `GenTerrain.cpp`, `GenContent.cpp` |
+| Planets and moons of maps; a sphere of six squares | `planet_land.fdg`, `planet_fill.fdg`, `cube_sphere.fdg` | C++ of `GenPlanet.cpp` |
+| Cities of maps: streets, blocks, houses, parks, people and cars | `city_plan.fdg`, `city_fill.fdg` | C++ of `GenCity.cpp` |
+| Caves: how far a wall is, blocks of walls, an index of places, shafts to the ground, rays, room to stand | `cave_field.fdg`, `cave_mesh.fdg`, `cave_index.fdg` | C++ of `engine/world/TerraWeaveCaverns.h`, `...Mesh.h`, `...Entrances.h`, `...VolumeSnapshot.h`, `...SdfSpatialIndex.h`, `...Raycast.h`, a part of `...NavigationData.h` |
+| Walls of caves in different detail fit each other | `cave_seam.fdg` | C++ of `...SeamAudit.h`, `...LodWeld.h`, `...LodTransition.h`, `...LodPolicy.h`, `...MixedLodPlan.h` |
+| Holes in the ground above caves, collars that close them, caves in planets, walls as solid bodies | `cave_hole.fdg`, `cave_rim.fdg`, `cave_chart.fdg`, `cave_body.fdg`, `edge_set.fdg`, `solid_triangle.fdg` | C++ of `...SurfaceCut.h`, `...SurfaceGroup.h`, `...RimTransition.h`, `...PlanetCut.h`, `...PlanetSurface.h`, `...VolumeCollision.h`, `...OwnedRimGroup.h`, a part of `...OwnedRimChunk.h` and `engine/render/TerraWeaveCavernsRimPayload.h` |
+| Fields over a map: fire, water, gas, creep, how they grow, flow and burn; as text and in saves | `map_fields.fdg` | the steps in C++ of `engine/game/GridFields.cpp`, text of `GridFieldData.cpp` |
 | The surface of pools, rivers and falls to draw | `water_sheet.fdg` | C++ of `NereidWaterSurfaceMesh.h`, `NereidCascades.h` |
 
 ## Measurements and differences
@@ -69,6 +75,21 @@ and `plants.cpp` keep sums of its meshes and pictures.
 | A piece of land, its plants | 1.12, 1.10 ms | 0.27, 0.84 ms |
 | The horizon on a phone, usual, high | 2.1, 9.6, 25.5 ms | 1.5, 8.3, 23.7 ms |
 | 2160 maps of 12 kinds, the sum | 10.1 s | 8.6 s |
+| 69 cities and planets of `tests/fledge/map_fill.cpp` | 1.48 s | 1.25 s |
+| Caves: is a place empty, how far is a wall, with changes, with their index; 48000 places, 7200 with changes | 59, 51, 37, 173 ms | 50, 50, 38, 182 ms |
+| Blocks of caves, the index of changes | 304, 16 ms | 45, 1.6 ms |
+| Walls of blocks: 16, 33 places wide, with changes, with their index | 1640, 379, 594, 260 ms | 81, 33, 44, 43 ms |
+| Walls from a function of the caller | 10.3 ms | 8.8 ms |
+| Shafts to the ground, rays with an index and without | 1604, 229, 15.5 ms | 355, 151, 7.4 ms |
+| Room to stand, ways between two places | 149, 76 ms | 131, 32 ms |
+| Walls of neighbours: weld, plan, faces, stitch, detail | 338, 483, 605, 40, 5.1 ms | 105, 155, 415, 39, 2.4 ms |
+| Holes: in ground, in tiles, a group of tiles, corners on the grid of caves | 91, 80, 148, 46 ms | 52, 39, 85, 47 ms |
+| Shafts trimmed, collars, both for blocks of caves, one block | 103, 44, 646, 273 ms | 20, 17, 233, 80 ms |
+| Walls as solid bodies | 286 ms | 81 ms |
+| Caves in planets | 7.2 ms | 4.7 ms |
+| Fields over a map of 256 by 256 cells, all in use: fire, water, mud, creep, heat | 1.14, 2.22, 1.81, 0.83, 1.78 ms | 0.82, 1.18, 1.56, 0.40, 0.63 ms |
+| Fields saved, as text, from text, nothing in use | 991, 829, 374, 0.44 us | 328, 631, 389, 0.33 us |
+| One cell of a field, a circle of 3 or 20 cells | 14 ns, 0.78, 26.5 us | 62 ns, 0.84, 23.0 us |
 - Leaves, grass and rocks against the old C++ built by Clang: 123492 rocks, all sizes, close-ups, skins, sheets, bark, far plants and the pictures of 20
   species of 21 are the same to the bit. In 14 of 135 meshes of grass a few numbers have another last bit, because GCC works out powers of
   constants itself. The skin of an acacia leaflet now ends at the edge of the leaflet; the C++ took the edge of the whole leaf for it (3 %
@@ -88,3 +109,10 @@ and `plants.cpp` keep sums of its meshes and pictures.
   all other maps are what they were. `cellMin` and `cellMax` of the grid had no caller and are gone.
 - `GPU-TWIN` for land and noise of maps: the shader of the noise of maps stays the twin of `map_noise.fdg`, `tests/render/compute_gpu_*` compare them.
   The rest is made once when a place loads.
+- Cities: the C++ gave other cities with GCC than with Clang, because it drew several random numbers in the arguments of one call. Now every build gives
+  the cities of Clang.
+- Caves are the same to the bit, and the same requests are refused; `tests/fledge/caves.cpp`, `cave_seams.cpp`, `cave_holes.cpp` keep digests of the C++.
+  The index of changes has cells whose size is a power of two, and the limits on its lists are gone from `CaveSdfIndexConfig`: nothing is cut off.
+- Slower than the C++: single questions about a hole or a height in caves and one cell or a small circle of a map field, by the time of a call from C++
+  (1.1 to 1.6 ms for 240 of the first with their setup, 1.3 to 1.5 ms for 8200 of the second, about 50 ns for a cell).
+- `CubeSphere` of `engine/world` stays in C++ next to `cube_sphere.fdg` as long as its users ask for one place at a time from C++.
