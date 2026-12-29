@@ -161,7 +161,17 @@
   "third_party/ufbx/ufbx.c",
   "third_party/ufbx/ufbx.h",
   "tools/importers/unity_materials/fbxinfo.py",
-  "tools/vivid-creator/README.md"
+  "tools/vivid-creator/README.md",
+  "engine/fledge/post_traced.fdg",
+  "engine/render/fledge/RayGiven.h",
+  "engine/render/QualityGovernor.h",
+  "docs/agent-handoffs/fledge-passes-prisma-traced.md",
+  "engine/fledge/post_together.fdg",
+  "engine/render/fledge/PrismaTogether.cpp",
+  "engine/render/fledge/PrismaCall.h",
+  "tests/fledge/relief_receivers.h",
+  "tests/fledge/relief_history.cpp",
+  "docs/agent-handoffs/fledge-passes-prisma-together.md"
  ],
  "traits": {
   "editable": false,

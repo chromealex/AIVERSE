@@ -1,0 +1,69 @@
+// Calls for edits of a running game (engine/fledge/ObjectEdits.h), for scenes that come in parts (engine/scene/fledge), and for ways and
+// crowds of buildings (engine/toolkit/fledge/BuildingWays.cpp).
+use building_steps
+use building_stream
+use game_data
+use game_rows
+use house_kit
+use house_report
+use object_patch
+use scene_cells
+use scene_manifest
+
+@export(nemi_fdg_object_edits) fn object_edits(whose: int, payload: str, know: fn(int, str, str) -> long, shape: fn(int, int) -> long, told: fn(str)) -> [long]! {
+	let names: [str] = []
+	let out = object_patch.load(whose, payload, know, shape, names)?
+	for n in names { told(n) }
+	return out
+}
+
+@export(nemi_fdg_component_slots) fn component_slots(bytes, widths: [u8]) -> [long] = object_patch.slots(bytes, widths)
+
+@export(nemi_fdg_component_pack) fn component_pack(widths: [u8], slots: [long], good: [bool]) -> [u8] {
+	let out: [u8] = []
+	good[0] = object_patch.pack(widths, slots, out)
+	return out
+}
+
+@export(nemi_fdg_bytes_hex) fn bytes_hex(bytes: [u8]) -> str = object_patch.hex(bytes)
+
+@export(nemi_fdg_scene_key) fn scene_key(s: str) -> bool = scene_manifest.is_key(s)
+
+@export(nemi_fdg_scene_manifest) fn scene_manifest_read(texts: [u8], spots: [game_data.TextSpot]) -> [long]! =
+	scene_manifest.read(game_rows.Doc { text: texts, plain: texts, rows: spots })
+
+@export(nemi_fdg_scene_whole) fn scene_whole(s: str) -> long = scene_manifest.whole(s)
+
+@export(nemi_fdg_scene_cell_fault) fn scene_cell_fault(low, high: vec3, near, far, stay, again, wait: f32) -> str = scene_cells.fault(low, high, near, far, stay, again, wait)
+
+@export(nemi_fdg_scene_portal) fn scene_portal(p: scene_cells.ScenePortal) -> scene_cells.ScenePortal = scene_cells.portal(p)
+
+@export(nemi_fdg_scene_away) fn scene_away(p, low, high: vec3) -> f32 = scene_cells.away(p, low, high)
+
+@export(nemi_fdg_scene_reach) fn scene_reach(low, high: vec3, door: scene_cells.ScenePortal, behind: bool, people: [f32]) -> scene_cells.SceneReach =
+	scene_cells.reach(low, high, door, behind, people)
+
+@export(nemi_fdg_scene_hold) fn scene_hold(s: scene_cells.SceneStay, distance, far, stay, wait: f32, now: f64) -> scene_cells.SceneStay =
+	scene_cells.hold(s, distance, far, stay, wait, now)
+
+@export(nemi_fdg_building_way_fault) fn building_way_fault(names, ids, from, to: [str], kinds: [int], lifts, way_ids, way_from, way_to: [str], actions: [int], start: str) -> str =
+	building_steps.fault(building_steps.Rooms { names, ids, from, to, kinds, lifts }, building_steps.Way { ids: way_ids, from: way_from, to: way_to, actions }, start)
+
+@export(nemi_fdg_building_way_lift) fn building_way_lift(id: str, lifts: [str]) -> int = building_steps.lift(id, lifts)
+
+@export(nemi_fdg_building_way_first) fn building_way_first(action: int) -> int = building_steps.first(action)
+
+@export(nemi_fdg_building_way_pump) fn building_way_pump(phase, from, to: int, ready, call, go: fn(int) -> bool) -> int = building_steps.pump(phase, from, to, ready, call, go)
+
+@export(nemi_fdg_building_stream_sound) fn building_stream_sound(enter, exit: f64, places, models, uploads: u64) -> bool = building_stream.sound(enter, exit, places, models, uploads)
+
+@export(nemi_fdg_building_stream_away) fn building_stream_away(row: [f64], turn: int) -> f64 = building_stream.away(row, 0, turn)
+
+@export(nemi_fdg_building_stream_plan) fn building_stream_plan(enter, exit: f64, places, uploads, kinds: int, ids: [u64], turns: [int], sizes: [f64], shown: [bool], models: [int], ready: fn(int) -> bool) -> [int]! =
+	building_stream.plan(enter, exit, places, uploads, kinds, ids, turns, sizes, shown, models, ready)
+
+// What Studio tells of a building with rooms (engine/toolkit/fledge/Houses.cpp); `saved`: what the file beside its model keeps.
+@export(nemi_fdg_house_report) fn house_report_text(n: [f64], names: str, saved: bool, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> str! {
+	let i = house_report.read(house_kit.Row { n, text: names, at: 0, text_at: 0 })
+	return saved ? house_report.saved(i, v, to)? : house_report.told(i, v, to)?
+}

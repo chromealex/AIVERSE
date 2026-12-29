@@ -11,6 +11,12 @@
 using namespace nemi;
 using namespace nemi::studio;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
+// The JSON of a .glb file: 12 bytes of header, then the length and the kind of the first part.
+static Json glbDocument(const nemi::lib::systems::buildingExport::Glb& glb){
+    const auto bytes=glb.file();CHECK(bytes.size()>20);
+    const size_t n=size_t(bytes[12])|size_t(bytes[13])<<8|size_t(bytes[14])<<16|size_t(bytes[15])<<24;CHECK(20+n<=bytes.size());
+    return Json::parse(std::string(bytes.begin()+20,bytes.begin()+20+std::ptrdiff_t(n)));
+}
 int main(int argc,char** argv){
     namespace fs=std::filesystem;
     if(argc<2)return 2;
@@ -212,10 +218,12 @@ int main(int argc,char** argv){
         CHECK(groupedTriangles==mesh.triangles());
         nemi::lib::systems::buildingExport::Glb groupedGlb;
         groupedGlb.add(mesh,"test",&partitioned);
-        CHECK(groupedGlb.nMesh==2&&groupedGlb.nNode==2);
-        CHECK(groupedGlb.nMat==int(mesh.materials.size()));
-        CHECK(groupedGlb.nodes.find("room/test")!=std::string::npos);
-        CHECK(groupedGlb.nodes.find("building-shell")!=std::string::npos);
+        const Json groupedJson=glbDocument(groupedGlb);
+        CHECK(groupedJson["meshes"].size()==2&&groupedJson["nodes"].size()>=2);
+        CHECK(groupedJson["materials"].size()==mesh.materials.size());
+        std::set<std::string> nodeNames;
+        for(const auto& node:groupedJson["nodes"].items())nodeNames.insert(node.getStr("name"));
+        CHECK(nodeNames.count("room/test")&&nodeNames.count("building-shell"));
         // Atlas-style vertex remapping preserves source triangle ownership.
         auto remapped=mesh;
         std::reverse(remapped.vertices.begin(),remapped.vertices.end());
@@ -233,9 +241,10 @@ int main(int argc,char** argv){
         lodAsset.visualLods.push_back({1,220.f,std::move(cheaper)});
         nemi::lib::systems::buildingExport::Glb lodGlb;
         lodGlb.addSemanticLods(lodAsset,"test-lod");
-        CHECK(lodGlb.nMesh==2&&lodGlb.nNode==1);
-        CHECK(lodGlb.nMat==int(mesh.materials.size()));
-        auto meshJson=Json::parse("["+lodGlb.meshes+"]");
+        const Json lodJson=glbDocument(lodGlb);
+        const Json& meshJson=lodJson["meshes"];
+        CHECK(meshJson.size()==2);
+        CHECK(lodJson["materials"].size()==mesh.materials.size());
         CHECK(meshJson[0]["extras"]["aiverseLods"][0]["mesh"].integer()==1);
         CHECK(meshJson[0]["extras"]["aiverseLods"][0]["maxPixels"].integer()==220);
         auto lodRequest=multi;

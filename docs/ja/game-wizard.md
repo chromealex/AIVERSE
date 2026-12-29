@@ -6,7 +6,7 @@
 デイリー報酬、プロフィール、設定、リザルト）、希望に応じた課金と広告、言語、ブランディング、そしてボットによる検証です。書き出される
 ものはすべて通常のゲームデータなので、あとから自由に編集できます。
 
-コード：`apps/editor/core/GameWizard*.cpp`（UI なし）、`apps/editor/core/WizardOps.cpp`（MCP）、`apps/editor/EditorGameWizard.cpp`
+コード：`apps/editor/fledge/wizard_*.fdg`（UI なし）、`apps/editor/fledge/wizard_ops.fdg`（MCP）、`apps/editor/core/GameWizard.cpp`
 （ハブのページ）。各ゲームにコピーされるランタイムキット：`tools/wizard/kit/`（Lua + RmlUi、README を参照）。
 
 ## 回答（`WizardSpec`、すべて任意）

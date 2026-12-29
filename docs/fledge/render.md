@@ -36,6 +36,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Pages of the sun for scenes with their own shaders: regions, copies, the atlas of what stays | `shadow_tiles.fdg` | the code in `SunVirtualShadows.h` |
 | Trees of boxes for shadows in corners (LUMA) that the graphics card builds: work of the kernels, room for sorting, how good trees stay, one tree of a scene, trees of its parts with one above them | `ao_build.fdg`, `ao_scratch.fdg`, `ao_meshes.fdg`, `ao_regions.fdg` | the code in `LumaWeaveHybridAo{GpuBuild,GpuMorton,AlphaGather,RegionalArena,InstanceBuild,Quality,MortonScratch,GpuGeometryOwner,RegionalOwner}.h` |
 | Pictures with shadows in corners (LUMA): the passes from the depth to the light of the scene, room for rays, what earlier pictures showed, trees of the processor on the card | `ao_passes.fdg`, `ao_frames.fdg`, `ao_steady.fdg`, `ao_ring.fdg` | the code in `LumaWeaveHybridAo{Receivers,Rays,Weighted,SoftwareTrace,SoftwareOwner,Temporal,PoseHistoryBounds,RigidMotion,Composite,GeometryRing}.h`, `LumaWeaveHybridSdfBvhUpload.h` |
+| Shadows in corners with ray tracing hardware (LUMA): copies of the models for the card, trees of the card, checks of its answers, whether it is worth it | `ao_hardware.fdg`, `ao_ahead.fdg` | the code in `LumaWeaveHybridAoNative{OpaquePlan,OpaqueValidity,OpaqueOwner,OpaqueValidation,Assist,AssistAdaptive,Diagnostic}.h` |
+| Rays along the screen for reflections, light around and small shadows (LUMA hybrid); rays with several sources of answers; shadows in corners with ray tracing hardware alone | `mixed_screen.fdg`, `mixed_rays.fdg` | the code in `LumaWeaveHybrid{DepthDispatch,DepthPass,DepthResources,AtlasPack,StreamingDepth,FusedDispatch,Resolve,Composite,CompositeBridge,ViewRuntime,PipelineOwner,Coordinator}.h` and `LumaWeaveHybrid{BackendPolicy,LightingDispatch,EvidenceFusion,EvidenceConvert,MaterialQuery,NativeQuery,NativeBatch,NativeRuntime,NativeAoFrame,TraceFrame,AoRuntime,AoOwner}.h` |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
@@ -988,3 +990,27 @@ Microseconds before and now, with a device that does nothing: a tree of 50000 bo
 **Slower, for the work on speed before 6.0.0:** the calls of one picture 1.3 / 2.6 (Clang 1.4 / 2.4), GCC with the tree above.
 
 `GPU-TWIN`: `engine/compute/shaders/ao_screen.fdg`, `ao_trace.fdg`. `SIMD: exempt`: a few numbers for each call.
+
+## Shadows in corners with ray tracing hardware
+
+`ao_hardware.fdg` copies the models of a scene for the card, has it build one tree for each model and one for the scene, uses them again while nothing
+moves, and lets go of them when the card is done. `ao_ahead.fdg` runs the hardware ahead of the software, reads back how often the two agree, and tries
+which is faster. A device gets the same calls as from the C++: 859000 in 16000 pictures of 320 games, 455000 in 20000 single passes, 85000 in 40000
+pictures of trials (tests/fledge/ao_hardware.cpp, GCC and Clang). The device there only says that it has the hardware; no real one was used.
+
+Microseconds before and now, a scene of 43 models that is new in every tenth picture: GCC 21 / 16, Clang 15 / 16.
+
+`GPU-TWIN`: the passes of the card itself. `SIMD: exempt`: lists of commands.
+
+## Light from several kinds of rays
+
+`mixed_screen.fdg` makes the depth smaller level by level into one picture, lets rays along the screen run through it, takes the colour of the scene where
+they end and puts that over the light; it keeps the pictures of up to 32 cameras. `mixed_rays.fdg` asks the screen, ray tracing hardware and fields about the
+same rays, makes one answer of the four, and draws shadows in corners with hardware alone. A device gets the same calls as from the C++: 1060000 for
+30000 pictures of 500 games, 459000 for 24000 pictures with corners, 524000 in 60000 single steps (tests/fledge/mixed_light.cpp, GCC and Clang).
+Where the picture that is written is also the depth or the surface, nothing is begun; the C++ began a kernel and ended it without work.
+
+**Slower, for the work on speed before 6.0.0**, microseconds before and now: the calls of one picture along the screen GCC 5.1 / 5.7, Clang 4.6 / 5.7 to 8.8;
+shadows in corners GCC 1.2 / 1.7, Clang 1.0 / 2.0.
+
+`GPU-TWIN`: `engine/compute/shaders/mixed_screen.fdg`, `depth_levels.fdg`, `mixed_rays.fdg`, `ao_screen.fdg`. `SIMD: exempt`: a few numbers for each call.

@@ -34,7 +34,7 @@ For trees seen from near to far prefer grown forms: `setGrownForm(profile, "oak"
 (`engine/world/TerraWeaveArborGrownTree.h`), then the usual ArborForestAdapter or ForestScene. Crowns grow towards
 light, leaves need no texture package, winter wood and lit far cards come with it. Register three or more seeds a
 species. Leaves are near grey: always set `CanopyPhenology` to the leaf colour (linear, divided by the mean albedo
-0.62). For GLB files, close-ups and geometric grass use the tool `nemi_terraweave_plants`.
+0.62). For GLB files, close-ups and geometric grass use the program `tools/terrain/plant_files.fdg`.
 Read [Terra plants](../../../docs/terrain/terra-plants.md). CTest `terraweave_grown_plants`.
 
 ## Trees
@@ -145,7 +145,7 @@ Use `engine/world/TerraWeaveRocks.h`, `engine/render/TerraWeaveRockModel.h` and
 
 Host tool nemi_terraweave_vegetation exports the SAME native Arbor/grass models;
 see `docs/terrain/vegetation-authoring.md` for arguments and the bounded ground-grid
-schema. nemi_terraweave_rocks exports native rocks. Both refuse existing output
+schema. `tools/terrain/rock_files.fdg` exports native rocks. Both refuse existing output
 directories. Keep PBR maps external and shared once per pack; preserve glTF rtsLods.
 The grass fallback is a dielectric rough PBR material, not a textured blade atlas.
 

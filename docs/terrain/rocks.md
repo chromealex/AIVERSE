@@ -67,14 +67,13 @@ these four images once for the entire pack. High-resolution export preserves the
 same native three-mesh LOD chain in `extras.rtsLods`.
 
 ```sh
-cmake --build /path/to/build --target nemi_terraweave_rocks
-/path/to/build/nemi_terraweave_rocks \
+FLEDGE=/path/to/fledge python3 tools/fledge/run.py --release rocks tools/terrain/rock_files.fdg \
   --out /absolute/path/to/new-rock-pack \
   --materials "$(python3 tools/pkg/nemi_pkg.py fetch terrain-pbr)/textures" \
   --seed 42 --count 12
 ```
 
-The target needs desktop tools and the existing modeling library. Output directory
+The program is `tools/terrain/rock_files.fdg`; it needs the Fledge compiler and no build of the engine. Output directory
 must not already exist; no overwrite. Import the resulting `.gltf` files in the
 editor like ordinary model assets. Preserve their `.bin` and shared `textures/`.
 No new Studio panel or automatic WorldScene installation is claimed.

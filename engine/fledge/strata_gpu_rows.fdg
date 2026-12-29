@@ -1,0 +1,97 @@
+// A STRATA model as the kernels of the graphics card read it (engine/render/StrataGpuScene.h, engine/compute/shaders/strata_select.fdg): one list of
+// words with a head, 8 words for each part of the model, 16 for each cluster and then the roots. Numbers of clusters go through the whole model.
+use strata_tree
+
+const HEAD = 8
+const PART = 8
+const CLUSTER = 16
+const LARGEST: long = 67108864 // bytes
+
+value struct GpuRowsPlan {
+	parts, clusters: int // where they begin
+	roots, words: int // 0 words: too large
+}
+
+fn plan(parts: int, clusters, roots: long) -> GpuRowsPlan {
+	let first = long(HEAD)+long(parts)*PART
+	let last = first+clusters*CLUSTER
+	let words = (last+roots+3)/4*4
+	if words*4>LARGEST { return GpuRowsPlan { parts: 0, clusters: 0, roots: 0, words: 0 } }
+	return GpuRowsPlan { parts: HEAD, clusters: int(first), roots: int(last), words: int(words) }
+}
+
+fn head(p: GpuRowsPlan, parts, clusters, roots: int, out: [int]) {
+	out[0] = 1
+	out[1] = parts
+	out[2] = clusters
+	out[3] = roots
+	out[4] = p.parts*4
+	out[5] = p.clusters*4
+	out[6] = p.roots*4
+}
+
+// Whether every cluster has a box, indices that are there and the material of the part. `words` is the same memory as `boxes`.
+fn good(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], indices, material: int) -> bool {
+	if len(boxes)/strata_tree.BOX!=len(nodes)/strata_tree.WIDTH||!strata_tree.valid(nodes, numbers, roots) { return false }
+	for i in 0..len(nodes)/strata_tree.WIDTH {
+		let at = i*strata_tree.WIDTH
+		let first = nodes[at+2]
+		if nodes[at+4]!=material||first<0||first>indices-nodes[at+3] { return false }
+		for k in i*strata_tree.BOX..i*strata_tree.BOX+3 {
+			if boxes[k]-boxes[k]!=0.0||boxes[k+3]-boxes[k+3]!=0.0||boxes[k]>boxes[k+3] { return false }
+		}
+	}
+	return true
+}
+
+// Part number `part`: `about` has its mesh, primitive and material, then its first cluster and root.
+fn put(p: GpuRowsPlan, part: int, about, nodes, words, roots, out: [int]) {
+	let cluster = about[3]
+	let count = len(nodes)/strata_tree.WIDTH
+	let at = p.parts+part*PART
+	for k in 0..4 { out[at+k] = about[k] }
+	out[at+4] = count
+	out[at+5] = about[4]
+	out[at+6] = len(roots)
+	out[at+7] = -1
+	for i in 0..count {
+		let to = p.clusters+(cluster+i)*CLUSTER
+		let from = i*strata_tree.WIDTH
+		for k in 0..3 {
+			out[to+k] = words[i*strata_tree.BOX+k]
+			out[to+4+k] = words[i*strata_tree.BOX+3+k]
+		}
+		out[to+8] = nodes[from+1]!=0 ? cluster+nodes[from] : -1
+		for k in 1..5 { out[to+8+k] = nodes[from+k] }
+		out[to+13] = nodes[from+6]&255!=0 ? 1 : 0
+		out[to+14] = nodes[from+5]
+	}
+	for k in 0..len(roots) { out[p.roots+about[4]+k] = cluster+roots[k] }
+}
+
+// Version 2: the parts know where their indices begin on the card. False: too far.
+fn place(p: GpuRowsPlan, first: long, counts, out: [int]) -> bool {
+	var at = first
+	out[0] = 2
+	for i in 0..len(counts) {
+		if at>4294967295 { return false }
+		out[p.parts+i*PART+7] = unchecked(int(at))
+		at += long(counts[i])
+	}
+	return true
+}
+
+test "two parts" {
+	let nodes = [1, 1, 0, 3, 7, 0, 1, -1, 0, 3, 3, 7, 0, 1]
+	let numbers: [f32] = array(14, 0.0)
+	let boxes: [f32] = array(12, 0.0)
+	let words = array(12, 5)
+	assert good(nodes, numbers, [0], boxes, 6, 7)&&!good(nodes, numbers, [0], boxes, 5, 7)&&!good(nodes, numbers, [0], boxes, 6, 6)
+	let p = plan(2, 4, 2)
+	assert p.clusters==24&&p.roots==88&&p.words==92&&plan(1, 1048576, 1).words==0
+	let out = array(p.words, 0)
+	head(p, 2, 4, 2, out)
+	put(p, 1, [0, 1, 7, 2, 1], nodes, words, [0], out)
+	assert out[24+32+8]==3&&out[24+48+8]==-1&&out[89]==2&&out[16+3]==2&&out[24+48+10]==3
+	assert place(p, 10, [6, 6], out)&&out[0]==2&&out[23]==16
+}

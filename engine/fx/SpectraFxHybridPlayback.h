@@ -10,8 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "SpectraFxCueBridge.h"
-#include "SpectraFxEmitterEvents.h"
+#include "SpectraFxCue.h"
 #include "SpectraFxGpuBudgetGovernor.h"
 #include "SpectraFxGpuEmitterLibrary.h"
 #include "SpectraFxGpuSharedArena.h"
@@ -106,7 +105,9 @@ public:
     void renderGpu(const render::mat4& viewProj,render::float3 cameraRight,render::float3 cameraUp);
 
     // On the presentation thread after async readbacks have been delivered (typically a subsequent beginFrame). No gameplay events.
-    void publishGpuImpacts(SpectraFxEmitterEventRouter& router,size_t maxEvents=128);
+    // `tell` gets what each effect hangs on, and says whether it had room (`tell` of engine/fledge/fx_signals.fdg).
+    using ImpactTeller=std::function<bool(uint64_t key,const SpectraFxGpuImpact& impact)>;
+    void publishGpuImpacts(const ImpactTeller& tell,size_t maxEvents=128);
     // Optional authored on-impact CPU sub-effects: once after ParticleSystem::setView and before ParticleSystem::update.
     void playGpuImpactEffects(size_t maxEffects=32);
 

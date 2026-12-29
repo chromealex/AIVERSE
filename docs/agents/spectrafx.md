@@ -622,7 +622,7 @@ pending GPU kills and device lifetime when editing neighboring modules.
 The previous `nemi-niagara-vfx` skill is a legacy discovery alias.
 
 The public SpectraFX headers are `engine/fx/SpectraFX.h` and `libraries/include/nemilib/mechanics/SpectraFX.h`; native targets link `NEMI::spectrafx`. New cross-genre opt-in VFX layers are `engine/fx/VfxGraph.h` (graph -> existing CPU effect compiler),
-`engine/fx/VfxGraphAssets.h` (versioned assets, parameter variants and hot reload) and
+`engine/fledge/fx_signal_graphs.fdg` (`EffectGraphs`: files, variants of parameters, reload) and
 `libraries/include/nemilib/mechanics/EcsVfxPresentation.h` (read-only ECS renderer bridge,
 tick-event bindings). Never put renderer handles, float particles or graphics timing into
 authoritative gameplay ECS, never duplicate an FPS-only/RTS-only VFX engine, and do not remove
@@ -820,7 +820,7 @@ validates function definitions, types and call DAGs even if
 dormant. `engine/fx/SpectraFunctionAssets.h` provides
 I/O-injected last-good hot reload and safe import of version-1
 function library packages `fx/functions/*.vfxfn.json`.
-`apps/editor/core/SpectraFunctionOps.cpp` implements
+`apps/editor/core/SpectraFileOps.cpp` implements
 `fx_function_list/get/set/import/export` and the graph
 editor exposes embedded function editing and import/export.
 Never execute arbitrary source code as a VFX function;
@@ -1042,16 +1042,10 @@ explicit request; record **NOT RUN** and update
 `docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md`
 with exact SHAs in its own separate commit.
 
-**Stage 29 — bounded pooled GPU/CPU one-shot cue routing (SOURCE COMMITTED,
-TESTS DEFERRED):** `engine/fx/SpectraGpuCueBridge.{h,cpp}`
-builds a genre-neutral presentation cue scheduler above the **existing**
-`GpuPoolWorld`, rather than a new CPU/GPU particle simulation.
-Native ECS projects include `SpectraGpuCueEcsAdapter.h` via
-`<nemilib/mechanics/SpectraFX.h>` to convert committed
-`SimEvent` positions read-only. Each tick is consumed only once;
-bounded queue/tick/frame budgets and a pool-level budget apply.
-`resetForRollback()` resets the WHOLE pool before clearing tick
-state; rejected resets preserve bridge state for safe retries.
+**Stage 29 — one-shot signals for the pool by ticks:** `Shots` of
+`engine/fledge/fx_signals.fdg` (accept, fire, rewind). Each tick is taken only
+once, with bounds for the queue, a tick and a frame. After the pool went back
+in time call `rewind`.
 **Do not claim per-source GPU kill/move/lifecycle**: the pool currently
 supports only one-shot bursts, and attached/continuous effects
 remain with CPU `CueScheduler`. Existing engine ECS and FPS/RTS

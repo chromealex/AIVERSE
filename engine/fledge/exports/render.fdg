@@ -2,8 +2,10 @@
 
 use air_sky
 use ao_covers
+use ao_ahead
 use ao_build
 use ao_frames
+use ao_hardware
 use ao_meshes
 use ao_passes
 use ao_ranges
@@ -94,6 +96,8 @@ use mesh_open
 use mesh_shapes
 use mirror_rooms
 use mixed_plan
+use mixed_rays
+use mixed_screen
 use model_cards
 use model_draft
 use model_files
@@ -173,6 +177,7 @@ use strata_cook
 use strata_cull
 use strata_debug
 use strata_frontier
+use strata_gpu_rows
 use strata_mask
 use strata_pages
 use strata_room
@@ -1260,6 +1265,25 @@ fn _splat_show(n, room: [f32], first: fn()) {
 @export(nemi_fdg_indices_pack) fn indices_pack(indices: [int]) -> [int] { return strata_frontier.pack(indices) }
 
 @export(nemi_fdg_indices_unpack) fn indices_unpack(packed: [int], first, count: int, out: [int], at: int) { strata_frontier.unpack(packed, first, count, out, at) }
+
+// STRATA models as the kernels read them (engine/render/StrataGpuScene.h).
+@export(nemi_fdg_gpu_rows_plan) fn gpu_rows_plan(parts: int, clusters, roots: long) -> strata_gpu_rows.GpuRowsPlan { return strata_gpu_rows.plan(parts, clusters, roots) }
+
+@export(nemi_fdg_gpu_rows_good) fn gpu_rows_good(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], indices, material: int) -> bool {
+	return strata_gpu_rows.good(nodes, numbers, roots, boxes, indices, material)
+}
+
+@export(nemi_fdg_gpu_rows_head) fn gpu_rows_head(p: strata_gpu_rows.GpuRowsPlan, parts, clusters, roots: int, out: [int]) {
+	strata_gpu_rows.head(p, parts, clusters, roots, out)
+}
+
+@export(nemi_fdg_gpu_rows_put) fn gpu_rows_put(p: strata_gpu_rows.GpuRowsPlan, part: int, about, nodes, words, roots, out: [int]) {
+	strata_gpu_rows.put(p, part, about, nodes, words, roots, out)
+}
+
+@export(nemi_fdg_gpu_rows_place) fn gpu_rows_place(p: strata_gpu_rows.GpuRowsPlan, first: long, counts, out: [int]) -> bool {
+	return strata_gpu_rows.place(p, first, counts, out)
+}
 
 // The clusters of STRATA models as pictures (engine/render/StrataDebugView.h).
 @export(nemi_fdg_strata_color) fn strata_color(r, g, b, a: f32) -> long { return strata_debug.color(r, g, b, a) }
@@ -5008,3 +5032,208 @@ fn _ao_ring(door: ptr, s: [ao_ring.AoRingState], slots: [ao_ring.AoRingSlot], up
 @export(nemi_fdg_ao_ring_trim) fn ao_ring_trim(door: ptr, s: [ao_ring.AoRingState], slots: [ao_ring.AoRingSlot], uploads: [ao_ring.TreeUpload], most, done: long) { ao_ring.ring_trim(_ao_ring(door, s, slots, uploads), most, done) }
 
 @export(nemi_fdg_ao_ring_drop) fn ao_ring_drop(door: ptr, s: [ao_ring.AoRingState], slots: [ao_ring.AoRingSlot], uploads: [ao_ring.TreeUpload]) { ao_ring.ring_drop(_ao_ring(door, s, slots, uploads)) }
+
+// Shadows in corners with the ray tracing hardware: ao_hardware.fdg. `kernel` gives the pipeline of a kernel by its number there, `ledger` does what
+// RESERVE ... LEFT say.
+
+@export(nemi_fdg_ao_hard_steps) fn ao_hard_steps(count: long) -> ao_hardware.AoSteps = ao_hardware.steps_of(count)
+
+@export(nemi_fdg_ao_hard_plan) fn ao_hard_plan(door: ptr, a: ao_hardware.AoHardAsk, wishes: [ao_regions.AoWish], sources: [ao_build.AoSource], given: [ao_regions.AoCopy], models: [ao_hardware.AoHardModel], copies: [ao_hardware.AoHardCopy]) -> ao_hardware.AoHardPlan {
+	return ao_hardware.plan(gpu.Gpu { door }, a, wishes, sources, given, models, copies)
+}
+
+@export(nemi_fdg_ao_hard_same) fn ao_hard_same(a: ao_hardware.AoHardPlan, models: [ao_hardware.AoHardModel], copies: [ao_hardware.AoHardCopy], b: ao_hardware.AoHardPlan, new_models: [ao_hardware.AoHardModel], new_copies: [ao_hardware.AoHardCopy]) -> bool {
+	return ao_hardware.same_plan(a, models, copies, b, new_models, new_copies)
+}
+
+@export(nemi_fdg_ao_hard_stage) fn ao_hard_stage(door: ptr, gather, pack: int, p: ao_hardware.AoHardPlan, models: [ao_hardware.AoHardModel], places, sides, right: ao_build.AoBuffer) -> bool {
+	return ao_hardware.stage(gpu.Gpu { door }, gather, pack, p, models, places, sides, right)
+}
+
+@export(nemi_fdg_ao_hard_all_right) fn ao_hard_all_right(door: ptr, kernel: int, from, a, b, out: ao_build.AoBuffer, triangles, work: long) -> bool {
+	return ao_hardware.all_right(gpu.Gpu { door }, kernel, from, a, b, out, triangles, work)
+}
+
+fn _ao_hard(door: ptr, kernel: fn(int) -> int, ledger: fn(int, long) -> long, s: [ao_hardware.AoHardState], kernels: [u32], rooms: [ao_hardware.AoHardRoom], bottoms: [u32]) -> ao_hardware.Hard {
+	return ao_hardware.Hard { g: gpu.Gpu { door }, kernel, ledger, s, kernels, rooms, bottoms }
+}
+
+@export(nemi_fdg_ao_hard_publish) fn ao_hard_publish(door: ptr, kernel: fn(int) -> int, ledger: fn(int, long) -> long, s: [ao_hardware.AoHardState], kernels: [u32], rooms: [ao_hardware.AoHardRoom], bottoms: [u32], p: ao_hardware.AoHardPlan, models: [ao_hardware.AoHardModel], copies: [ao_hardware.AoHardCopy], same: int, memory, work: long) -> int {
+	return ao_hardware.publish(_ao_hard(door, kernel, ledger, s, kernels, rooms, bottoms), p, models, copies, same, memory, work)
+}
+
+@export(nemi_fdg_ao_hard_trim) fn ao_hard_trim(door: ptr, kernel: fn(int) -> int, ledger: fn(int, long) -> long, s: [ao_hardware.AoHardState], kernels: [u32], rooms: [ao_hardware.AoHardRoom], bottoms: [u32], keep: long) {
+	ao_hardware.trim(_ao_hard(door, kernel, ledger, s, kernels, rooms, bottoms), keep)
+}
+
+@export(nemi_fdg_ao_hard_drop) fn ao_hard_drop(door: ptr, kernel: fn(int) -> int, ledger: fn(int, long) -> long, s: [ao_hardware.AoHardState], kernels: [u32], rooms: [ao_hardware.AoHardRoom], bottoms: [u32]) {
+	ao_hardware.drop(_ao_hard(door, kernel, ledger, s, kernels, rooms, bottoms))
+}
+
+@export(nemi_fdg_ao_hard_query) fn ao_hard_query(door: ptr, kernel: int, s: ao_hardware.AoHardScene, source, view: u64, rays, hits: ao_build.AoBuffer, count, work: long) -> bool {
+	return ao_hardware.query(gpu.Gpu { door }, kernel, s, source, view, rays, hits, count, work)
+}
+
+@export(nemi_fdg_ao_hard_check) fn ao_hard_check(door: ptr, query, trace, compare: int, s: ao_hardware.AoHardScene, t: ao_passes.AoTraceScene, good: bool, source, view: u64, rays, hits, found, accepted: ao_build.AoBuffer, count: long, error, tolerance: f32, work: long) -> bool {
+	return ao_hardware.check(gpu.Gpu { door }, query, trace, compare, s, t, good, source, view, rays, hits, found, accepted, count, error, tolerance, work)
+}
+
+// Rays that the hardware goes along first: ao_ahead.fdg
+
+@export(nemi_fdg_ao_ahead_need) fn ao_ahead_need(kind: int, rays, visits: long) -> ao_ahead.AoAheadNeed = ao_ahead.need(kind, rays, visits)
+
+fn _ao_ahead(door: ptr, kernel: fn(int) -> int, ledger: fn(int, long) -> long, s: [ao_ahead.AoAheadState], kernels: [u32], rooms: [ao_ahead.AoAheadRoom]) -> ao_ahead.Ahead {
+	return ao_ahead.Ahead { g: gpu.Gpu { door }, kernel, ledger, s, kernels, rooms }
+}
+
+@export(nemi_fdg_ao_ahead_wanted) fn ao_ahead_wanted(door: ptr, s: ao_ahead.AoAheadState, a: ao_ahead.AoAheadAsk, scene: ao_hardware.AoHardScene, soft: ao_passes.AoTraceScene) -> bool = ao_ahead.wanted(gpu.Gpu { door }, s, a, scene, soft)
+
+@export(nemi_fdg_ao_ahead_run) fn ao_ahead_run(door: ptr, kernel: fn(int) -> int, ledger: fn(int, long) -> long, s: [ao_ahead.AoAheadState], kernels: [u32], rooms: [ao_ahead.AoAheadRoom], a: ao_ahead.AoAheadAsk, scene: ao_hardware.AoHardScene, soft: ao_passes.AoTraceScene) -> bool {
+	return ao_ahead.run(_ao_ahead(door, kernel, ledger, s, kernels, rooms), a, scene, soft)
+}
+
+@export(nemi_fdg_ao_ahead_finish) fn ao_ahead_finish(door: ptr, kernel: fn(int) -> int, ledger: fn(int, long) -> long, s: [ao_ahead.AoAheadState], kernels: [u32], rooms: [ao_ahead.AoAheadRoom], ok: bool, fence: long) -> bool {
+	return ao_ahead.finish(_ao_ahead(door, kernel, ledger, s, kernels, rooms), ok, fence)
+}
+
+@export(nemi_fdg_ao_ahead_collect) fn ao_ahead_collect(door: ptr, kernel: fn(int) -> int, ledger: fn(int, long) -> long, s: [ao_ahead.AoAheadState], kernels: [u32], rooms: [ao_ahead.AoAheadRoom], until: long) { ao_ahead.collect(_ao_ahead(door, kernel, ledger, s, kernels, rooms), until) }
+
+@export(nemi_fdg_ao_ahead_trim) fn ao_ahead_trim(door: ptr, kernel: fn(int) -> int, ledger: fn(int, long) -> long, s: [ao_ahead.AoAheadState], kernels: [u32], rooms: [ao_ahead.AoAheadRoom]) { ao_ahead.trim(_ao_ahead(door, kernel, ledger, s, kernels, rooms)) }
+
+@export(nemi_fdg_ao_ahead_can_go) fn ao_ahead_can_go(door: ptr, s: ao_ahead.AoAheadState, rooms: [ao_ahead.AoAheadRoom], until: long) -> bool = ao_ahead.can_go(gpu.Gpu { door }, s, rooms, until)
+
+@export(nemi_fdg_ao_ahead_drop) fn ao_ahead_drop(door: ptr, kernel: fn(int) -> int, ledger: fn(int, long) -> long, s: [ao_ahead.AoAheadState], kernels: [u32], rooms: [ao_ahead.AoAheadRoom]) { ao_ahead.drop(_ao_ahead(door, kernel, ledger, s, kernels, rooms)) }
+
+@export(nemi_fdg_ao_trials_times) fn ao_trials_times(s: [ao_ahead.AoTrials], trials: [ao_ahead.AoTrial], view, done: long, take: fn(long) -> f64, cancel: fn(long)) { ao_ahead.times(s, trials, view, done, take, cancel) }
+
+@export(nemi_fdg_ao_trials_choose) fn ao_trials_choose(s: [ao_ahead.AoTrials], trials: [ao_ahead.AoTrial], view: long) -> bool = ao_ahead.choose(s, trials, view)
+
+@export(nemi_fdg_ao_trials_paces) fn ao_trials_paces(s: ao_ahead.AoTrials) -> ao_ahead.AoPaces = ao_ahead.paces(s)
+
+@export(nemi_fdg_mixed_level) fn mixed_level(door: ptr, kernel, from, to: int, w, h: long, reversed, reduce: bool, shift: long) -> bool {
+	return mixed_screen.level(gpu.Gpu { door }, kernel, from, to, w, h, reversed, reduce, shift)
+}
+
+@export(nemi_fdg_mixed_levels) fn mixed_levels(door: ptr, w, h, budget: long, far, tiled: bool, out: [u32]) -> mixed_screen.MixedLevels {
+	return mixed_screen.make_levels(gpu.Gpu { door }, w, h, budget, far, tiled, out)
+}
+
+@export(nemi_fdg_mixed_trace) fn mixed_trace(door: ptr, kernel, all, depth, surface, out: int, plan: mixed_plan.DepthPlan, places: [mixed_plan.DepthCopy], p: [f32], u: [u32], w, h, steps: long, rays: int, capacity: long) -> bool {
+	return mixed_screen.trace(gpu.Gpu { door }, kernel, all, depth, surface, out, plan, places, p, u, w, h, steps, rays, capacity)
+}
+
+@export(nemi_fdg_mixed_hits) fn mixed_hits(door: ptr, w, h, budget: long) -> int = mixed_screen.make_hits(gpu.Gpu { door }, w, h, budget)
+
+@export(nemi_fdg_mixed_start) fn mixed_start(door: ptr, kernel: fn(int) -> int, s: [mixed_screen.MixedAll], k: [mixed_screen.MixedKernels], budget: long) -> bool {
+	return mixed_screen.start(gpu.Gpu { door }, kernel, s, k, budget)
+}
+
+@export(nemi_fdg_mixed_nothing) fn mixed_nothing() -> mixed_screen.MixedAll = mixed_screen.nothing()
+
+@export(nemi_fdg_mixed_submitted) fn mixed_submitted(s: [mixed_screen.MixedAll], fence: long) {
+	mixed_screen.submitted(s, fence)
+}
+
+@export(nemi_fdg_mixed_camera) fn mixed_camera(door: ptr, s: [mixed_screen.MixedAll], k: [mixed_screen.MixedKernels], v: [mixed_screen.MixedView], textures: [u32], a: mixed_screen.MixedView, done: long) -> int {
+	return mixed_screen.camera(gpu.Gpu { door }, s, k, v, textures, a, done)
+}
+
+@export(nemi_fdg_mixed_drop_view) fn mixed_drop_view(door: ptr, v: [mixed_screen.MixedView], textures: [u32]) {
+	mixed_screen.drop_view(gpu.Gpu { door }, v, textures, 0)
+}
+
+@export(nemi_fdg_mixed_remove) fn mixed_remove(door: ptr, s: [mixed_screen.MixedAll], v: [mixed_screen.MixedView], textures: [u32], world, eye: u64, done: long) -> bool {
+	return mixed_screen.remove(gpu.Gpu { door }, s, v, textures, world, eye, done)
+}
+
+@export(nemi_fdg_mixed_stop) fn mixed_stop(door: ptr, s: [mixed_screen.MixedAll], k: [mixed_screen.MixedKernels], v: [mixed_screen.MixedView], textures: [u32], done: long, idle: bool) -> bool {
+	return mixed_screen.stop(gpu.Gpu { door }, s, k, v, textures, done, idle)
+}
+
+@export(nemi_fdg_mixed_took) fn mixed_took(s: [mixed_screen.MixedAll], ms, wanted: f32, hot: bool) -> bool = mixed_screen.took(s, ms, wanted, hot)
+
+@export(nemi_fdg_mixed_phone_took) fn mixed_phone_took(s: [mixed_screen.MixedAll], sample: long, ms, wanted: f32, warmth: int, full: bool) -> bool {
+	return mixed_screen.phone_took(s, sample, ms, wanted, warmth, full)
+}
+
+@export(nemi_fdg_mixed_phone_best) fn mixed_phone_best(s: [mixed_screen.MixedAll], best: int) {
+	mixed_screen.phone_best(s, best)
+}
+
+@export(nemi_fdg_mixed_size) fn mixed_size(s: mixed_screen.MixedAll, w, h: long, least: int) -> mixed_screen.MixedSize = mixed_screen.size(s, w, h, least)
+
+@export(nemi_fdg_mixed_look) fn mixed_look(door: ptr, kernels: mixed_screen.MixedKernels, v: [mixed_screen.MixedView], textures: [u32], depth, surface, scene: int, p: [f32], u: [u32], steps, modes: long) -> bool {
+	return mixed_screen.look(gpu.Gpu { door }, kernels, v, textures, depth, surface, scene, p, u, steps, modes)
+}
+
+@export(nemi_fdg_mixed_compose) fn mixed_compose(door: ptr, kernel: int, guided: bool, a: mixed_screen.MixedLight, shown, found0, found1, found2: long, out: int, w, h, wanted: long) -> long {
+	return mixed_screen.compose(gpu.Gpu { door }, kernel, guided, a, shown, found0, found1, found2, out, w, h, wanted)
+}
+
+@export(nemi_fdg_mixed_who) fn mixed_who(door: ptr, a: mixed_rays.MixedWish) -> int = mixed_rays.who(gpu.Gpu { door }, a)
+
+@export(nemi_fdg_mixed_fuse) fn mixed_fuse(door: ptr, kernel: int, from, to: ao_build.AoBuffer, count, work: long) -> bool = mixed_rays.fuse(gpu.Gpu { door }, kernel, from, to, count, work)
+
+@export(nemi_fdg_mixed_one_distance) fn mixed_one_distance(door: ptr, kernel: int, from, to: ao_build.AoBuffer, count: long, width: f32, work: long) -> bool {
+	return mixed_rays.one_distance(gpu.Gpu { door }, kernel, from, to, count, width, work)
+}
+
+@export(nemi_fdg_mixed_light) fn mixed_light(door: ptr, kernel: int, answers: bool, from, field, to: ao_build.AoBuffer, count, work: long) -> bool {
+	return mixed_rays.light(gpu.Gpu { door }, kernel, answers, from, field, to, count, work)
+}
+
+@export(nemi_fdg_mixed_triangles) fn mixed_triangles(door: ptr, kernel, tree: int, rays, hits: ao_build.AoBuffer, count, mask, work: long) -> bool {
+	return mixed_rays.triangles(gpu.Gpu { door }, kernel, tree, rays, hits, count, mask, work)
+}
+
+@export(nemi_fdg_mixed_solid) fn mixed_solid(door: ptr, kernel: int, s: mixed_rays.MixedScene, geometry: [u32], rays, hits: ao_build.AoBuffer, count, work: long) -> bool {
+	return mixed_rays.solid(gpu.Gpu { door }, kernel, s, geometry, rays, hits, count, work)
+}
+
+@export(nemi_fdg_mixed_pack) fn mixed_pack(door: ptr, kernel: int, b: mixed_rays.MixedRow, p: mixed_rays.MixedPack, work: long) -> bool = mixed_rays.pack(gpu.Gpu { door }, kernel, b, p, work)
+
+@export(nemi_fdg_mixed_takes_part) fn mixed_takes_part(a: mixed_rays.MixedWish, how: int, w: mixed_rays.MixedWork) -> int = mixed_rays.takes_part(a, how, w)
+
+@export(nemi_fdg_mixed_frame) fn mixed_frame(door: ptr, a: mixed_rays.MixedWish, s: mixed_rays.MixedScene, geometry: [u32], query, fusion: int, b: mixed_rays.MixedRow, count: long, w: mixed_rays.MixedWork, total: long, go: fn(int) -> bool) -> int {
+	return mixed_rays.frame(gpu.Gpu { door }, a, s, geometry, query, fusion, b, count, w, total, go)
+}
+
+@export(nemi_fdg_mixed_batch) fn mixed_batch(door: ptr, query, packs, fuses: int, s: mixed_rays.MixedScene, geometry: [u32], b: mixed_rays.MixedRow, p: mixed_rays.MixedPack, work: long, go: fn(int) -> bool) -> bool {
+	return mixed_rays.batch(gpu.Gpu { door }, query, packs, fuses, s, geometry, b, p, work, go)
+}
+
+@export(nemi_fdg_mixed_make_room) fn mixed_make_room(door: ptr, kernel: fn(int, int) -> int, r: [mixed_rays.MixedRoom], capacity, textures, budget: long) -> bool {
+	return mixed_rays.make_room(gpu.Gpu { door }, kernel, r, 0, capacity, textures, budget)
+}
+
+@export(nemi_fdg_mixed_take) fn mixed_take(door: ptr, r: [mixed_rays.MixedRoom], done: long) -> bool = mixed_rays.take(gpu.Gpu { door }, r, 0, done)
+
+@export(nemi_fdg_mixed_encode) fn mixed_encode(door: ptr, r: [mixed_rays.MixedRoom], s: mixed_rays.MixedScene, geometry: [u32], p: mixed_rays.MixedPack, work: long, go: fn(int) -> bool) -> bool {
+	return mixed_rays.encode(gpu.Gpu { door }, r, 0, s, geometry, p, work, go)
+}
+
+@export(nemi_fdg_mixed_give_back) fn mixed_give_back(r: [mixed_rays.MixedRoom], fence: long) -> bool = mixed_rays.give_back(r, 0, fence)
+
+@export(nemi_fdg_mixed_drop_room) fn mixed_drop_room(door: ptr, r: [mixed_rays.MixedRoom]) {
+	mixed_rays.drop_room(gpu.Gpu { door }, r, 0)
+}
+
+@export(nemi_fdg_mixed_corners) fn mixed_corners(door: ptr, r: [mixed_rays.MixedRoom], s: mixed_rays.MixedScene, geometry: [u32], c: mixed_rays.MixedCorners, p: mixed_rays.MixedPack, done, work: long, go: fn(int) -> bool) -> bool {
+	return mixed_rays.corners(gpu.Gpu { door }, r, 0, s, geometry, c, p, done, work, go)
+}
+
+@export(nemi_fdg_mixed_open) fn mixed_open(door: ptr, kernel: fn(int, int) -> int, rooms: [mixed_rays.MixedRoom], looks: [mixed_rays.MixedLook], a: mixed_rays.MixedAsk, s: mixed_rays.MixedScene) -> int {
+	return mixed_rays.open(mixed_rays.Corners { g: gpu.Gpu { door }, rooms, looks }, kernel, a, s)
+}
+
+@export(nemi_fdg_mixed_draw) fn mixed_draw(door: ptr, rooms: [mixed_rays.MixedRoom], looks: [mixed_rays.MixedLook], i: int, a: mixed_rays.MixedAsk, s: mixed_rays.MixedScene, geometry: [u32], p: [f32], w: [u32]) -> bool {
+	return mixed_rays.draw(mixed_rays.Corners { g: gpu.Gpu { door }, rooms, looks }, i, a, s, geometry, p, w)
+}
+
+@export(nemi_fdg_mixed_close) fn mixed_close(door: ptr, rooms: [mixed_rays.MixedRoom], looks: [mixed_rays.MixedLook], i: int, fence: long) -> bool {
+	return mixed_rays.close(mixed_rays.Corners { g: gpu.Gpu { door }, rooms, looks }, i, fence)
+}
+
+@export(nemi_fdg_mixed_drop_look) fn mixed_drop_look(door: ptr, rooms: [mixed_rays.MixedRoom], looks: [mixed_rays.MixedLook], i: int) {
+	mixed_rays.drop_look(mixed_rays.Corners { g: gpu.Gpu { door }, rooms, looks }, i)
+}

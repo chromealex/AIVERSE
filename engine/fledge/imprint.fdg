@@ -31,7 +31,7 @@ fn advance(cells: ecs.Column[ImprintCell], links: ecs.Column[ImprintLink], depos
 	var same = 0
 	for i in 0..n {
 		let c = cells.data[i]
-		if !_level(c.footprint)||!_level(c.scent)||!_level(c.residue)||!_rate(c.footprint_fade)||!_rate(c.scent_fade)||!_rate(c.residue_fade) { return processes.REFUSED }
+		if !sound(c) { return processes.REFUSED }
 		if long(c.tick)==tick { same += 1 }
 	}
 	let turn = processes.turn(same, n)
@@ -73,6 +73,7 @@ fn advance(cells: ecs.Column[ImprintCell], links: ecs.Column[ImprintLink], depos
 	return processes.CHANGED
 }
 
+fn sound(c: ImprintCell) -> bool = _level(c.footprint)&&_level(c.scent)&&_level(c.residue)&&_rate(c.footprint_fade)&&_rate(c.scent_fade)&&_rate(c.residue_fade)
 fn _level(v: long) -> bool = processes.within(v, LEVEL)
 fn _rate(v: long) -> bool = processes.within(v, RATE)
 

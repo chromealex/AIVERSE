@@ -21,6 +21,8 @@ use studio_links
 use texture_files
 use agent_runs as agent_journal
 use agent_settings as agents
+use agent_cli
+use agent_clients
 use agent_session
 use agent_work
 use ai_ops
@@ -38,6 +40,7 @@ use atlas_build
 use atlas_pages
 use atlas_rules
 use audio_bank as sounds
+use audio_files
 use balance_ops
 use battle_ops
 use branding_ops
@@ -47,6 +50,7 @@ use build_settings as asks
 use build_window
 use building_ops
 use building_requests
+use building_upkeep
 use building_rooms
 use cave_ops
 use cell_rows
@@ -56,6 +60,7 @@ use curve_ops
 use file_rules
 use file_types
 use fog_ops
+use fx_library_ops
 use fx_ops
 use game_data as data
 use game_files
@@ -103,6 +108,7 @@ use launch_look
 use launch_screens as launch
 use language_ops
 use lens_ops
+use light_bake_ops
 use light_ops
 use field_ops
 use map_check
@@ -135,6 +141,7 @@ use plant
 use port_ops
 use preview_view
 use project_ops
+use project_rules
 use pulse_ops
 use project_migrate as migrate
 use project_steps as project
@@ -143,7 +150,9 @@ use relief
 use replay_presets
 use replays
 use resource_repair as repair
+use shader_graph_ops
 use sound_ops
+use native_build
 use net_ops
 use scenario_ops
 use schema_ops
@@ -164,8 +173,10 @@ use voice_ops
 use wizard_content
 use wizard_kit
 use wizard_meta
+use wizard_ops
 use wizard_plan
 use wizard_tutorial
+use wizard_work
 use world_save_ops
 use world_tree
 use zone_edits
@@ -992,34 +1003,6 @@ fn _spots(from: [int]) -> [data.TextSpot] {
 
 fn _doc(texts: [u8], spots: [int]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: _spots(spots) }
 
-// One part of the work of the game wizard (Wizard.h). The game is given as JsonRows of C++, the answer is a document.
-@export(nemi_editor_fdg_wizard) fn wizard(part: str, texts: [u8], spots: [int]) -> str! {
-	let g = wizard_kit.open(data.tree(texts, texts, _spots(spots), 0))
-	match part {
-		"pick" => wizard_plan.pick(g)?
-		"plan" => wizard_plan.plan(g)
-		"catalog" => wizard_plan.catalog(g)?
-		"look" => wizard_content.look(g)
-		"import" => wizard_content.import(g)?
-		"branding" => wizard_content.branding(g)?
-		"names" => wizard_meta.ai_names(g)
-		"tutorial" => wizard_tutorial.tutorial(g)?
-		"hints" => wizard_tutorial.hints(g)?
-		"levels" => wizard_meta.levels(g)?
-		"meta" => wizard_meta.meta(g)?
-		"texts" => wizard_meta.ai_texts(g)
-		"money" => wizard_meta.money(g)?
-		"languages" => wizard_meta.languages(g)
-		"report" => wizard_meta.report(g)
-		_ => fail("no such part of the wizard: "+part)
-	}
-	return wizard_kit.close(g)
-}
-
-@export(nemi_editor_fdg_wizard_skin) fn wizard_skin(px: [u8], key_art, menu: str) -> str {
-	return wizard_content.skin(px, key_art, menu)
-}
-
 // ---- asset_links.fdg
 
 @export(nemi_editor_fdg_link_path) fn link_path(kind: int, source, name: str) -> str {
@@ -1246,6 +1229,24 @@ fn _put(change: agents.Change, place: [int]) -> str {
 
 @export(nemi_editor_fdg_audio_report) fn audio_report(from, to, labels: [str], sizes: [long], warnings: [str]) -> str {
 	return sounds.report(from, to, labels, sizes, warnings)
+}
+
+// Encodes the files of a bank, see audio_files.fdg. Gives the number of sounds and that of files with a new name; path, new path and what was done of
+// each sound; the old names; the bank with the new ones; the warnings. `sizes` tells the bytes of each sound before and after.
+@export(nemi_editor_fdg_audio_encode) fn audio_encode(bank: str, c: sounds.AudioChoice, read: fn(str) -> long, head: fn() -> str, decode: fn(int, int) -> str, clip: fn(int) -> int, pcm: fn() -> ptr, vorbis: fn(str, f32) -> long, put: fn(str), wrong: fn() -> str, keep: fn(str), sizes: fn(long, long)) -> [str]! {
+	let f = audio_files.Files { read: read, head: head, decode: decode, clip: clip, pcm: pcm, vorbis: vorbis, put: put, wrong: wrong, keep: keep }
+	let made = audio_files.encode(f, bank, c)?
+	let out = [str(len(made.sounds)), str(len(made.replaced))]
+	for x in made.sounds {
+		push(out, x.from)
+		push(out, x.to)
+		push(out, x.label)
+		sizes(x.before, x.after)
+	}
+	for x in made.replaced { push(out, x) }
+	push(out, made.bank)
+	for x in made.warnings { push(out, x) }
+	return out
 }
 
 // ---- settings of a build, see BuildSettings.h
@@ -1695,7 +1696,10 @@ fn _ops(group: str) -> [ops.Op] {
 		"cloud" => cloud_ops.table()
 		"curves" => curve_ops.table()
 		"fog" => fog_ops.table()
+		"bake" => light_bake_ops.table()
 		"fx" => fx_ops.table()
+		"fxfiles" => fx_library_ops.table()
+		"shadergraphs" => shader_graph_ops.table()
 		"fields" => field_ops.table()
 		"roads" => road_ops.table()
 		"routes" => route_ops.table()
@@ -1761,7 +1765,13 @@ fn _ops(group: str) -> [ops.Op] {
 		"studio_preview" => studio_preview.table()
 		"studio_runtime" => studio_runtime.table()
 		"studio_viewport" => studio_viewport.table()
+		"agent_cli" => agent_cli.table()
+		"agent_clients" => agent_clients.table()
 		"agent_session" => agent_session.table()
+		"native_build" => native_build.table()
+		"project_rules" => project_rules.table()
+		"wizard" => wizard_ops.table()
+		"wizard_work" => wizard_work.table()
 		"studio_telemetry" => studio_telemetry.table()
 		"material_rules" => material_rules.table()
 		"asset_repairs" => asset_repairs.table()
@@ -1815,7 +1825,9 @@ fn _ops(group: str) -> [ops.Op] {
 
 // The same for buildings and bridges of Studio (building_requests.fdg).
 @export(nemi_editor_fdg_building_step) fn building_step(name: str, texts: [u8], spots: [int], second: int, rows: [int]) -> [str]! {
-	return _step(building_requests.table(), name, texts, spots, second, [], rows)
+	let all = building_requests.table()
+	for part in building_upkeep.table() { push(all, part) }
+	return _step(all, name, texts, spots, second, [], rows)
 }
 
 // The same for the rooms of a building (building_rooms.fdg).
@@ -1858,6 +1870,11 @@ fn _ops(group: str) -> [ops.Op] {
 @export(nemi_editor_fdg_panel_op_label) fn panel_op_label(op: str) -> str = studio_tools.label(op)
 
 @export(nemi_editor_fdg_quoted_files) fn quoted_files(text: str) -> [str] = studio_tools.quoted_files(text)
+
+// A small picture of a page of baked light: [width, height] and its pixels.
+@export(nemi_editor_fdg_bake_picture_size) fn bake_picture_size(w, h: int) -> [int] = light_bake_ops.small(w, h)
+
+@export(nemi_editor_fdg_bake_picture) fn bake_picture(rgba: [u8], w, h: int, range: f32, mask: bool) -> [u8] = light_bake_ops.shrunk(rgba, w, h, range, mask)
 
 fn _step(table: [ops.Op], name: str, texts: [u8], spots: [int], second: int, file: [u8], rows: [int]) -> [str]! {
 	for op in table {

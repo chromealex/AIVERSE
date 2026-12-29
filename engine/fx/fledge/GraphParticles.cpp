@@ -156,40 +156,6 @@ bool supportsSpectraCompute(const gfx::Device& device,bool ownedAllocation){
     return device.supportsStorageUniformCompute(9u)&&
         (!ownedAllocation||device.supportsGpuAuthoredIndirectDraw());
 }
-bool validComputeEmitter(const ComputeEmitterDesc& d,std::string* why) {
-    const auto fail=[&](const char* msg){if(why)*why=msg;return false;};
-    if(!d.volumeMaterial.valid()||(d.volumeMaterial.enabled&&
-       (d.backend!=ComputePreference::RequireGpu||d.gpuMaterial||!d.shaderGraph.isNull()||!d.graphInputs.isNull())))
-        return fail("Volumetric particles require dedicated GPU material and RequireGpu");
-    if(d.capacity==0||d.capacity>kGpuEmitterMaxSlots)return fail("GPU emitter capacity exceeds allocation safety ceiling");
-    if(d.burst==0||d.burst>64)return fail("GPU emitter burst must be 1..64");
-    if(d.lifetime<0.01f||d.lifetime>60.f||!finite(d.lifetime))return fail("invalid lifetime");
-    if(d.speed<0.f||d.speed>500.f||!finite(d.speed))return fail("invalid speed");
-    if(d.size<=0.f||d.size>100.f||!finite(d.size))return fail("invalid size");
-    if(!finite(d.gravityY)||std::abs(d.gravityY)>1000.f)return fail("invalid gravity");
-    if(!finite(d.drag)||d.drag<0||d.drag>50.f)return fail("invalid drag");
-    if(!validLegacyScalarKeys(d.legacySizeOverLife,1000.f)||!validLegacyColorKeys(d.legacyColor)||
-       !validLegacyScalarKeys(d.legacyDragCurve,50.f)||(!d.legacyColorEnabled&&!d.legacyColor.empty()))
-        return fail("invalid deterministic legacy curves");
-    if(d.legacyCurvesActive()&&(d.volumeMaterial.enabled||d.depthCollision||d.staticSdf.dimension||
-       d.staticSphereRadius>0||d.reportCollisionEvents))
-        return fail("legacy curves require independent non-colliding billboard particles");
-    if(d.burst>d.capacity)return fail("one burst exceeds available slots");
-    if(!finite(d.staticSphereRadius)||d.staticSphereRadius<0||d.staticSphereRadius>10000||
-       !finite(d.staticSphereCenter.x)||!finite(d.staticSphereCenter.y)||!finite(d.staticSphereCenter.z)||
-       std::abs(d.staticSphereCenter.x)>1e6f||std::abs(d.staticSphereCenter.y)>1e6f||std::abs(d.staticSphereCenter.z)>1e6f||
-       !finite(d.collisionBounce)||d.collisionBounce<0||d.collisionBounce>2||
-       !finite(d.collisionDampen)||d.collisionDampen<0||d.collisionDampen>1||
-       !finite(d.collisionRadiusScale)||d.collisionRadiusScale<0||d.collisionRadiusScale>10)
-        return fail("invalid analytic sphere collision");
-    if(d.depthCollision&&(d.backend!=ComputePreference::RequireGpu||d.staticSdf.dimension||d.staticSphereRadius>0||!d.particleProgram.isNull()))
-        return fail("depth collision requires native RequireGpu and no static/VM collision");
-    if(!d.staticSdf.valid()||(d.staticSdf.dimension&&d.staticSphereRadius>0))
-        return fail("invalid or combined static SDF volume");
-    if(why)why->clear();
-    return true;
-}
-
 bool ComputeParticles::init(gfx::Device* dev,const ComputeEmitterDesc& config) {
     shutdown();
     desc_=config;

@@ -38,24 +38,26 @@ public:
         const auto closed=owner.closedColliderBounds();
         std::vector<world::Bounds> updated;
         updated.reserve(closed.size());
+        std::vector<uint32_t> leaves;
+        std::vector<uint8_t> held;
         for(const auto& [id,bounds]:closed){
             if(!ids.contains(id)){
                 if(error)*error="Aperture closed collider does not belong to owner";
                 return false;
             }
-            auto it=spatial.colliders().find(id);
-            if(it==spatial.colliders().end()||
-               !sameBounds(it->second.bounds,bounds)){
-                if(error)*error="Aperture collision is not committed in SpatialWorld";
-                return false;
-            }
+            leaves.push_back(id);held.push_back(1);
             updated.push_back(bounds);
         }
         for(uint32_t id:ids)
-            if(!closed.contains(id)&&spatial.colliders().contains(id)){
-                if(error)*error="Opened aperture still has a registered blocking collider";
-                return false;
-            }
+            if(!closed.contains(id)){leaves.push_back(id);held.push_back(0);}
+        const auto answers=[&](int32_t,int32_t i,int32_t there){
+            return int64_t(rules::isInWorld(spatial,leaves[size_t(i)],there?&updated[size_t(i)]:nullptr));
+        };
+        if(const auto wrong=rules::leavesAgree(held,rules::asker(answers));wrong>=0){
+            if(error)*error=held[size_t(wrong)]?"Aperture collision is not committed in SpatialWorld":
+                "Opened aperture still has a registered blocking collider";
+            return false;
+        }
         // Until the authoritative full endpoint, navigation must not
         // choose a route through the physical gap between moving leaves.
         for(const auto& pose:owner.poses())
@@ -69,9 +71,11 @@ public:
     void spans(int32_t x,int32_t z,std::vector<nav::Span>& out)const{
         std::vector<nav::Span> original;
         base_.spans(x,z,original);
-        for(const auto& span:original)
-            if(!blocked(cellCenterX(x),cellCenterZ(z),span.y))
-                out.push_back(span);
+        if(original.empty())return;
+        const auto heights=heightsOf(original);
+        std::vector<uint8_t> marks(original.size());
+        rules::groundStays(ground(),x,z,heights,blockers_,marks);
+        for(size_t i=0;i<original.size();++i)if(marks[i])out.push_back(original[i]);
     }
 
     // Span indices passed by nav::Mesh refer to the FILTERED lists. Translate
@@ -79,56 +83,27 @@ public:
     // Otherwise removing one lower floor would connect the wrong upper floor.
     bool link(int32_t x0,int32_t z0,uint32_t i,
               int32_t x1,int32_t z1,uint32_t j)const{
-        const auto a=filteredIndex(x0,z0,i);
-        const auto b=filteredIndex(x1,z1,j);
-        if(!a||!b)return false;
-        if(!base_.link(x0,z0,*a,x1,z1,*b))return false;
-        const Real wx=(cellCenterX(x0)+cellCenterX(x1))/2;
-        const Real wz=(cellCenterZ(z0)+cellCenterZ(z1))/2;
-        // We already validated both standing surfaces. Check the crossing
-        // midpoint for a dynamic blocker at the higher surface elevation.
         std::vector<nav::Span> as,bs;
         base_.spans(x0,z0,as);base_.spans(x1,z1,bs);
-        return !blocked(wx,wz,fxMax(as[*a].y,bs[*b].y));
+        // Both must be among the standing surfaces that are left, and the crossing midpoint
+        // must be free of dynamic blockers at the higher surface elevation.
+        std::array<int32_t,2> which{};
+        return rules::groundBetween(ground(),{x0,z0,x1,z1},heightsOf(as),heightsOf(bs),i,j,blockers_,which)&&
+            base_.link(x0,z0,uint32_t(which[0]),x1,z1,uint32_t(which[1]));
     }
 
     const nav::Config& config()const noexcept{return base_.config();}
     size_t blockerCount()const noexcept{return blockers_.size();}
 
 private:
-    static bool sameBounds(const world::Bounds& a,const world::Bounds& b){
-        return a.min.x==b.min.x&&a.min.y==b.min.y&&a.min.z==b.min.z&&
-               a.max.x==b.max.x&&a.max.y==b.max.y&&a.max.z==b.max.z;
-    }
-    Real cellCenterX(int32_t x)const{
+    rules::Ground ground()const{
         const auto& c=base_.config();
-        return c.originX+c.cell*int64_t(2*int64_t(x)+1)/2;
+        return {c.originX,c.originZ,c.cell,base_.standingHeight()};
     }
-    Real cellCenterZ(int32_t z)const{
-        const auto& c=base_.config();
-        return c.originZ+c.cell*int64_t(2*int64_t(z)+1)/2;
-    }
-    bool blocked(Real x,Real z,Real surface)const{
-        const Real head=surface+base_.standingHeight();
-        const Real skin=Real::fromRatio(1,100);
-        for(const auto& box:blockers_){
-            if(x<box.min.x||x>=box.max.x||
-               z<box.min.z||z>=box.max.z)continue;
-            if(box.max.y>surface+skin&&box.min.y<head)return true;
-        }
-        return false;
-    }
-    std::optional<uint32_t> filteredIndex(int32_t x,int32_t z,
-                                          uint32_t filtered)const{
-        std::vector<nav::Span> original;
-        base_.spans(x,z,original);
-        uint32_t current=0;
-        for(uint32_t k=0;k<original.size();++k){
-            if(blocked(cellCenterX(x),cellCenterZ(z),original[k].y))
-                continue;
-            if(current++==filtered)return k;
-        }
-        return {};
+    static std::vector<Real> heightsOf(const std::vector<nav::Span>& list){
+        std::vector<Real> out;out.reserve(list.size());
+        for(const auto& span:list)out.push_back(span.y);
+        return out;
     }
     const BuildingNavSource& base_;
     std::vector<world::Bounds> blockers_;

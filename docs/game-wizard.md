@@ -6,7 +6,7 @@ tutorial map, soft hints in matches, generated levels, the meta game (menus, upg
 settings, result), purchases and ads when asked, languages, branding, and a check with bots. Everything it writes is
 ordinary game data that the game can edit afterwards.
 
-Code: `apps/editor/core/GameWizard*.cpp` (no UI), `apps/editor/core/WizardOps.cpp` (MCP), `apps/editor/EditorGameWizard.cpp`
+Code: `apps/editor/fledge/wizard_*.fdg` (no UI), `apps/editor/fledge/wizard_ops.fdg` (MCP), `apps/editor/core/GameWizard.cpp`
 (the hub page). Runtime kit copied into every game: `tools/wizard/kit/` (Lua + RmlUi, see its README).
 
 ## Answers (`WizardSpec`, all optional)

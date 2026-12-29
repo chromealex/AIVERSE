@@ -1,0 +1,602 @@
+// Chunks of caves around somebody (engine/world/TerraWeaveCavernsStreaming.h, ...WorldResidency.h, ...DirtyQueue.h, ...Shards.h, ...SeamGate.h): which are made, which
+// go, which must be made again, which faces fit. Lists are in the order of `before`. An old answer never passes for a new one: each order has a number.
+use cave_field
+
+fn before(a, b: cave_field.CavePoint) -> bool = a.x!=b.x ? a.x<b.x : (a.y!=b.y ? a.y<b.y : a.z<b.z)
+fn is_same(a, b: cave_field.CavePoint) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+fn _key(x, y, z: long) -> cave_field.CavePoint = cave_field.CavePoint { x, y, z }
+
+// The place of a key in a list of n, or -1-(where it belongs).
+fn _find(n: int, at: fn(int) -> cave_field.CavePoint, key: cave_field.CavePoint) -> int {
+	var low = 0
+	var high = n
+	while low<high {
+		let i = (low+high)/2
+		if before(at(i), key) { low = i+1 } else { high = i }
+	}
+	return low<n&&is_same(at(low), key) ? low : -1-low
+}
+
+// ---- how fine a chunk is, by its distance in chunks
+
+@c value struct CaveFar {
+	first, second, third, fourth: int // from here on it is coarser
+	most: int
+	slack: int // so much farther or nearer before it changes
+}
+
+fn _limit(f: CaveFar, i: int) -> long = i==0 ? f.first : (i==1 ? f.second : (i==2 ? f.third : f.fourth))
+fn is_sound(f: CaveFar) -> bool {
+	if f.most<0||f.most>4||f.slack<0||f.slack>4 { return false }
+	for i in 0..4 { if _limit(f, i)<1||_limit(f, i)>128||i>0&&_limit(f, i)<=_limit(f, i-1) { return false } }
+	return true
+}
+fn detail(f: CaveFar, far, now: long) -> int {
+	var n = 0
+	while n<f.most&&(n==4||far>=_limit(f, n)) { n += 1 }
+	if now>f.most||n==now { return n }
+	if n>now { return far<_limit(f, int(now))+f.slack ? int(now) : n }
+	return far>=_limit(f, n)+f.slack ? int(now) : n
+}
+fn _far(a, b: cave_field.CavePoint) -> long = max(abs(a.x-b.x), max(abs(a.y-b.y), abs(a.z-b.z)))
+
+// For a chart that somebody looks at: chunks in `exact` are never coarse. `now` is -1 for a chunk that was not there.
+fn details(keys: [cave_field.CavePoint], exact: [bool], eye: cave_field.CavePoint, now: [int]) -> [int] {
+	let f = CaveFar { first: 2, second: 4, third: 8, fourth: 16, most: 2, slack: 1 }
+	let out = array(len(keys), 0)
+	for i in 0..len(keys) { if !exact[i] { out[i] = detail(f, _far(keys[i], eye), now[i]<0 ? 3 : now[i]) } }
+	return out
+}
+
+// ---- chunks that are there
+
+@c value struct CaveSlot {
+	key: cave_field.CavePoint
+	order, revision: u64
+	detail: int
+	state: int
+	held: int // by so many
+}
+const READY = 1
+const COMING = 2
+const GOING = 4
+
+@c value struct CaveStream {
+	wide, high: int // chunks to each side
+	most: int
+	builds, retires: int // of one round
+}
+
+fn find(list: [CaveSlot], key: cave_field.CavePoint) -> int = _find(len(list), i => list[i].key, key)
+fn _slot(s: CaveSlot, order: u64, state: int) -> CaveSlot =
+	CaveSlot { key: s.key, order, revision: s.revision, detail: s.detail, state, held: s.held }
+fn _next(count: [u64]) -> u64 {
+	count[0] += 1
+	return count[0]
+}
+
+// All around, nearest first; of two that are as far the one that is before the other.
+fn _around(f: CaveStream, eye: cave_field.CavePoint) -> [cave_field.CavePoint] {
+	let packed: [long] = []
+	for x in -f.wide..f.wide+1 { for y in -f.high..f.high+1 { for z in -f.wide..f.wide+1 { push(packed, long(x*x+y*y+z*z)<<18|(x+32)<<12|(y+32)<<6|z+32) } } }
+	sort(packed)
+	let there: [cave_field.CavePoint] = []
+	for p in packed {
+		let k = _key(eye.x+(p>>12&63)-32, eye.y+(p>>6&63)-32, eye.z+(p&63)-32)
+		if max(abs(k.x), max(abs(k.y), abs(k.z)))<=cave_field.LIMIT { push(there, k) }
+	}
+	return there
+}
+fn _in_order(keys: [cave_field.CavePoint]) -> [cave_field.CavePoint] {
+	let out = map(keys, k => k)
+	sort_by(out, (a, b) => before(a, b))
+	return out
+}
+fn _has(keys: [cave_field.CavePoint], key: cave_field.CavePoint) -> bool = _find(len(keys), i => keys[i], key)>=0
+
+fn _joined(list, more: [CaveSlot]) -> [CaveSlot] {
+	sort_by(more, (a, b) => before(a.key, b.key))
+	let out: [CaveSlot] = []
+	var j = 0
+	for s in list {
+		while j<len(more)&&before(more[j].key, s.key) {
+			push(out, more[j])
+			j += 1
+		}
+		push(out, s)
+	}
+	while j<len(more) {
+		push(out, more[j])
+		j += 1
+	}
+	return out
+}
+
+// One round for chunks around an eye: first the orders, how many is in `counts`, then all chunks.
+fn stream(list: [CaveSlot], f: CaveStream, eye: cave_field.CavePoint, revision: u64, coarse: int, count: [u64], counts: [int]) -> [CaveSlot] {
+	let near = _around(f, eye)
+	while len(near)>f.most { pop(near) }
+	let wanted = _in_order(near)
+	let orders: [CaveSlot] = []
+	let kept: [CaveSlot] = []
+	for s in list {
+		if len(orders)<f.retires&&!_has(wanted, s.key) { push(orders, _slot(s, s.order, GOING)) } else { push(kept, s) }
+	}
+	let gone = len(orders)
+	let fresh: [CaveSlot] = []
+	for k in near {
+		let i = find(kept, k)
+		var s = i>=0 ? kept[i] : CaveSlot { key: k, order: _next(count), revision, detail: coarse, state: 0, held: 0 }
+		if s.state==0&&len(orders)-gone<f.builds {
+			s = _slot(s, s.order, COMING)
+			push(orders, s)
+		}
+		if i>=0 { kept[i] = s } else { push(fresh, s) }
+	}
+	return _told(orders, _joined(kept, fresh), counts)
+}
+fn _told(orders, all: [CaveSlot], counts: [int]) -> [CaveSlot] {
+	counts[0] = len(orders)
+	for s in all { push(orders, s) }
+	return orders
+}
+
+// The same where chunks may be held, and leave only after somebody said that they are gone. `demand` takes the place of what is near; `details` are for
+// it, in its order, or empty. counts[0] is -1 if more are held than there is room for.
+fn keep(
+	list: [CaveSlot], f: CaveStream, eye: cave_field.CavePoint, revision: u64, coarse: int, far: CaveFar, by_distance: bool, demand: [cave_field.CavePoint],
+	details: [int], count: [u64], counts: [int]
+) -> [CaveSlot] {
+	let line: [cave_field.CavePoint] = []
+	for s in list { if s.held>0 { push(line, s.key) } }
+	if len(line)>f.most {
+		counts[0] = -1
+		return []
+	}
+	let held = len(line)
+	for k in len(demand)>0 ? demand : _around(f, eye) {
+		if len(demand)==0&&len(line)>=f.most { break }
+		let i = find(list, k)
+		if i<0||list[i].held==0 { push(line, k) }
+	}
+	let wanted = _in_order(line)
+	let orders: [CaveSlot] = []
+	for i in 0..len(list) {
+		let s = list[i]
+		if _has(wanted, s.key) { if s.state&GOING!=0 { list[i] = _slot(s, _next(count), s.state&~GOING) } } else if s.state&GOING==0&&len(orders)<f.retires {
+			list[i] = _slot(s, _next(count), s.state&READY|GOING)
+			push(orders, CaveSlot { key: s.key, order: list[i].order, revision, detail: s.detail, state: GOING, held: 0 })
+		}
+	}
+	let gone = len(orders)
+	let fresh: [CaveSlot] = []
+	for n in 0..len(line) {
+		let k = line[n]
+		let i = find(list, k)
+		if i<0&&len(list)+len(fresh)>=f.most { continue }
+		var s = i>=0 ? list[i] : CaveSlot { key: k, order: _next(count), revision, detail: coarse, state: 0, held: 0 }
+		let own = len(details)>0 ? _find(len(demand), j => demand[j], k) : -1
+		let fine = own>=0 ? details[own] : (by_distance ? detail(far, _far(k, eye), s.detail) : coarse)
+		if s.detail!=fine { s = CaveSlot { key: k, order: _next(count), revision, detail: fine, state: 0, held: s.held } }
+		if s.state==0&&len(orders)-gone<f.builds {
+			s = _slot(s, _next(count), COMING)
+			push(orders, CaveSlot { key: k, order: s.order, revision, detail: s.detail, state: COMING, held: 0 })
+		}
+		if i>=0 { list[i] = s } else { push(fresh, s) }
+	}
+	return _told(orders, _joined(list, fresh), counts)
+}
+
+// All chunks must be made again; with `coarse` 0 or more only those of another detail, which they get.
+fn renew(list: [CaveSlot], revision: u64, coarse: int, count: [u64]) {
+	for i in 0..len(list) {
+		let s = list[i]
+		if coarse>=0&&s.detail==coarse { continue }
+		list[i] = CaveSlot { key: s.key, order: _next(count), revision, detail: coarse>=0 ? coarse : s.detail, state: 0, held: s.held }
+	}
+}
+
+// One more holds a chunk, which comes into the list if it is not there.
+fn hold(list: [CaveSlot], key: cave_field.CavePoint, revision: u64, coarse: int, count: [u64]) -> [CaveSlot] {
+	let i = find(list, key)
+	if i<0 { return _joined(list, [CaveSlot { key, order: _next(count), revision, detail: coarse, state: 0, held: 1 }]) }
+	let s = list[i]
+	let goes = s.state&GOING!=0
+	list[i] = CaveSlot { key, order: goes ? _next(count) : s.order, revision: s.revision, detail: s.detail, state: s.state&~GOING, held: s.held+1 }
+	return list
+}
+fn let_go(list: [CaveSlot], key: cave_field.CavePoint) {
+	let i = find(list, key)
+	if i<0 { return }
+	let s = list[i]
+	list[i] = CaveSlot { key, order: s.order, revision: s.revision, detail: s.detail, state: s.state, held: s.held-1 }
+}
+
+const DONE = 0
+const FAILED = 1
+const ASKED = 2 // is it still wanted?
+
+// What became of an order: -1 it is an old one, -2 all right, otherwise the place of a chunk that leaves the list.
+fn answer(list: [CaveSlot], o: CaveSlot, what: int, count: [u64]) -> int {
+	let i = find(list, o.key)
+	if i<0||list[i].order!=o.order||what!=FAILED&&list[i].detail!=o.detail||list[i].state&o.state==0 { return -1 }
+	if what==ASKED { return -2 }
+	let s = list[i]
+	if what==FAILED { list[i] = _slot(s, _next(count), s.state&READY) } else if o.state==COMING { list[i] = _slot(s, s.order, READY) } else { return s.held>0 ? -1 : i }
+	return -2
+}
+fn counted(list: [CaveSlot], out: [int]) {
+	for s in list {
+		out[0] += s.state&READY
+		out[1] += (s.state&COMING)/COMING
+		out[2] += (s.state&GOING)/GOING
+		out[3] += s.held>0 ? 1 : 0
+	}
+}
+
+// ---- what an edit touches
+
+@c value struct CaveBox {
+	low, high: cave_field.CavePoint // high is outside
+}
+
+fn around(b: cave_field.CaveBall, halo: int) -> CaveBox {
+	let r = long(b.radius)+halo
+	return CaveBox { low: _key(b.x-r, b.y-r, b.z-r), high: _key(b.x+r+1, b.y+r+1, b.z+r+1) }
+}
+fn both(a, b: CaveBox) -> CaveBox {
+	return CaveBox {
+		low: _key(min(a.low.x, b.low.x), min(a.low.y, b.low.y), min(a.low.z, b.low.z)),
+		high: _key(max(a.high.x, b.high.x), max(a.high.y, b.high.y), max(a.high.z, b.high.z))
+	}
+}
+
+// The chunks of a box, x first; none if they are more than `most`.
+fn touched(b: CaveBox, span: long, most: int) -> [cave_field.CavePoint] {
+	let low = _key(cave_field.floor_of(b.low.x, span), cave_field.floor_of(b.low.y, span), cave_field.floor_of(b.low.z, span))
+	let high = _key(cave_field.floor_of(b.high.x-1, span), cave_field.floor_of(b.high.y-1, span), cave_field.floor_of(b.high.z-1, span))
+	let out: [cave_field.CavePoint] = []
+	let wide = high.x-low.x+1
+	let tall = high.y-low.y+1
+	let deep = high.z-low.z+1
+	if max(wide, max(tall, deep))>most||wide>most/tall||wide*tall>most/deep { return out }
+	for z in 0..int(deep) { for y in 0..int(tall) { for x in 0..int(wide) { push(out, _key(low.x+x, low.y+y, low.z+z)) } } }
+	return out
+}
+
+@c value struct CaveDirty {
+	key: cave_field.CavePoint
+	revision, order: u64
+}
+
+// Chunks that must be made again, with some more; none if they are more than `most`.
+fn mark(list: [CaveDirty], keys: [cave_field.CavePoint], revision: u64, most: int, count: [u64]) -> [CaveDirty] {
+	let order = count[0]+1
+	let more = _in_order(keys)
+	let out: [CaveDirty] = []
+	var j = 0
+	for d in list {
+		while j<len(more)&&before(more[j], d.key) {
+			push(out, CaveDirty { key: more[j], revision, order })
+			j += 1
+		}
+		let again = j<len(more)&&is_same(more[j], d.key)
+		if again { j += 1 }
+		push(out, again&&d.revision<=revision ? CaveDirty { key: d.key, revision, order } : d)
+	}
+	while j<len(more) {
+		push(out, CaveDirty { key: more[j], revision, order })
+		j += 1
+	}
+	if len(out)>most { return [] }
+	count[0] = order
+	return out
+}
+fn find_dirty(list: [CaveDirty], d: CaveDirty) -> int {
+	let i = _find(len(list), k => list[k].key, d.key)
+	return i>=0&&list[i].order==d.order&&list[i].revision==d.revision ? i : -1
+}
+
+// Cells of a grid that a box touches, `halo` more on each side: first and last of x, y, z in `out`. `by` puts so many cells into a block.
+fn cells(b: CaveBox, corner: cave_field.CavePoint, size, wide, high, deep, halo, by: int, out: [int]) -> bool {
+	if b.high.x<=b.low.x||b.high.y<=b.low.y||b.high.z<=b.low.z { return false }
+	return _cells(b.low.x-corner.x, b.high.x-corner.x, size, wide, halo, by, out, 0)&&_cells(b.low.y-corner.y, b.high.y-corner.y, size, high, halo, by, out, 2)&&
+		_cells(b.low.z-corner.z, b.high.z-corner.z, size, deep, halo, by, out, 4)
+}
+fn _cells(low, high: long, size, n, halo, by: int, out: [int], at: int) -> bool {
+	let a = max(0, cave_field.floor_of(low, size)-halo)
+	let b = min(n-1, cave_field.floor_of(high-1, size)+halo)
+	if a>b { return false }
+	out[at] = int(a)/by
+	out[at+1] = int(b)/by
+	return true
+}
+
+// ---- groups of chunks that are shown together
+
+@c value struct CaveGroup {
+	key: cave_field.CavePoint
+	order, shown: u64
+	state: int
+}
+const _OLD = 1
+const _SENT = 2
+
+fn group_of(k: cave_field.CavePoint, side: int) -> cave_field.CavePoint = _key(cave_field.floor_of(k.x, side), cave_field.floor_of(k.y, side), cave_field.floor_of(k.z, side))
+
+// Something in a group changed: it must be made again.
+fn change(list: [CaveGroup], key: cave_field.CavePoint, count: [u64]) -> [CaveGroup] {
+	let i = _find(len(list), k => list[k].key, key)
+	let order = _next(count)
+	if i>=0 {
+		list[i] = CaveGroup { key, order, shown: list[i].shown, state: _OLD }
+		return list
+	}
+	let out: [CaveGroup] = []
+	for j in 0..len(list) {
+		if j==-1-i { push(out, CaveGroup { key, order, shown: 0, state: _OLD }) }
+		push(out, list[j])
+	}
+	if len(list)==-1-i { push(out, CaveGroup { key, order, shown: 0, state: _OLD }) }
+	return out
+}
+// The groups to make now, each once.
+fn send(list: [CaveGroup], most: int) -> [int] {
+	let out: [int] = []
+	for i in 0..len(list) {
+		if len(out)>=most { break }
+		let g = list[i]
+		if g.state!=_OLD { continue }
+		list[i] = CaveGroup { key: g.key, order: g.order, shown: g.shown, state: _OLD|_SENT }
+		push(out, i)
+	}
+	return out
+}
+// -1: an old one, -2: all right, otherwise the place of a group that is empty and leaves.
+fn sent(list: [CaveGroup], key: cave_field.CavePoint, order: u64, done, is_empty: bool) -> int {
+	let i = _find(len(list), k => list[k].key, key)
+	if i<0||list[i].state&_SENT==0||list[i].order!=order { return -1 }
+	if done&&is_empty { return i }
+	list[i] = CaveGroup { key, order, shown: done ? order : list[i].shown, state: done ? 0 : _OLD }
+	return -2
+}
+fn old_groups(list: [CaveGroup]) -> int {
+	var n = 0
+	for g in list { n += g.state&_OLD }
+	return n
+}
+
+// ---- numbers that are lent
+
+@c value struct CaveLent {
+	first, count: u32
+	token: u64
+}
+
+// Where `want` numbers in a row are free: its first, or -1.
+fn room(lent: [CaveLent], first, count, want: long) -> long {
+	var at = first
+	for l in lent {
+		if long(l.first)>=at+want { break }
+		at = long(l.first)+l.count
+	}
+	return at+want>first+count ? -1 : at
+}
+
+// ---- faces between chunks
+
+@c value struct CaveShown {
+	key: cave_field.CavePoint
+	revision, shown: u64 // of the caves, of this mesh
+	cells, size: int
+}
+@c value struct CaveFace {
+	low: cave_field.CavePoint // the chunk before it
+	axis: int
+	how: int // 0: it fits, 1: with some points more, 2: both sides must be made again
+	one, two: u64 // what is shown on both sides
+	cells, size: int // of the finer side
+}
+@c value struct CaveRepair {
+	key: cave_field.CavePoint
+	cells, size: int
+	revision, order: u64
+}
+
+fn _beside(k: cave_field.CavePoint, axis, way: int) -> cave_field.CavePoint = _key(k.x+(axis==0 ? way : 0), k.y+(axis==1 ? way : 0), k.z+(axis==2 ? way : 0))
+fn find_shown(list: [CaveShown], key: cave_field.CavePoint) -> int = _find(len(list), i => list[i].key, key)
+
+// Chunks that touch: the first, the axis, the second.
+fn pairs(list: [CaveShown]) -> [int] {
+	let out: [int] = []
+	for i in 0..len(list) {
+		for axis in 0..3 {
+			let j = find_shown(list, _beside(list[i].key, axis, 1))
+			if j<0 { continue }
+			push(out, i)
+			push(out, axis)
+			push(out, j)
+		}
+	}
+	return out
+}
+// Their faces; for each pair three numbers say how they fit, how many cells and how large.
+fn faces(list: [CaveShown], pairs, fits: [int]) -> [CaveFace] {
+	let out: [CaveFace] = []
+	for k in 0..len(pairs)/3 {
+		let a = list[pairs[k*3]]
+		push(
+			out, CaveFace {
+				low: a.key, axis: pairs[k*3+1], how: fits[k*3], one: a.shown, two: list[pairs[k*3+2]].shown, cells: fits[k*3+1], size: fits[k*3+2]
+			}
+		)
+	}
+	return out
+}
+
+// What must be made again for faces that do not fit: both sides, as fine as the finer one. What is on its way already keeps its number.
+// counts: faces that fit, that do not, and 1 if a chunk would get too fine.
+fn repairs(list: [CaveShown], faces: [CaveFace], now: [CaveRepair], count: [u64], counts: [int]) -> [CaveRepair] {
+	let size = array(len(list), 0)
+	for f in faces {
+		if f.how!=2 {
+			counts[0] += 1
+			continue
+		}
+		counts[1] += 1
+		let i = find_shown(list, f.low)
+		let span = long(list[i].cells)*list[i].size
+		if span%f.size!=0||span/f.size>64 {
+			counts[2] = 1
+			return []
+		}
+		for k in [i, find_shown(list, _beside(f.low, f.axis, 1))] { if size[k]==0||size[k]>f.size { size[k] = f.size } }
+	}
+	let out: [CaveRepair] = []
+	for i in 0..len(list) {
+		if size[i]==0 { continue }
+		let c = list[i]
+		let cells = int(long(c.cells)*c.size/size[i])
+		let j = _find(len(now), k => now[k].key, c.key)
+		let same = j>=0&&now[j].cells==cells&&now[j].size==size[i]&&now[j].revision==c.revision
+		push(out, same ? now[j] : CaveRepair { key: c.key, cells, size: size[i], revision: c.revision, order: _next(count) })
+	}
+	return out
+}
+fn oldest(now: [CaveRepair], most: int) -> [CaveRepair] {
+	let out = map(now, r => r)
+	sort_by(out, (a, b) => a.order<b.order)
+	while len(out)>most { pop(out) }
+	return out
+}
+
+// Faces without those of one chunk.
+fn without(faces: [CaveFace], key: cave_field.CavePoint) -> [CaveFace] = filter(faces, f => !is_same(f.low, key)&&!is_same(_beside(f.low, f.axis, 1), key))
+
+fn may_show(list: [CaveShown], faces: [CaveFace], now: [CaveRepair], key: cave_field.CavePoint, shown: u64) -> bool {
+	let i = find_shown(list, key)
+	if i<0||list[i].shown!=shown||_find(len(now), k => now[k].key, key)>=0 { return false }
+	for axis in 0..3 {
+		for way in 0..2 {
+			let low = way==0 ? key : _beside(key, axis, -1)
+			let j = find_shown(list, way==0 ? _beside(key, axis, 1) : low)
+			if j<0 { continue }
+			let one = way==0 ? shown : list[j].shown
+			let two = way==0 ? list[j].shown : shown
+			var fits = false
+			for f in faces { if f.axis==axis&&is_same(f.low, low) { fits = f.how!=2&&one!=0&&two!=0&&f.one==one&&f.two==two } }
+			if !fits { return false }
+		}
+	}
+	return true
+}
+
+// ---- shafts and balls that people make
+
+const SOUND = 0
+const WRONG = 1
+const OUTSIDE = 2 // of the world
+
+fn _place(x, y, z: long) -> bool = max(abs(x), max(abs(y), abs(z)))<=cave_field.LIMIT
+fn _ball(b: cave_field.CaveBall) -> int = !_place(b.x, b.y, b.z) ? OUTSIDE : (b.radius<1||b.radius>1000000 ? WRONG : SOUND)
+fn _shaft(s: cave_field.CaveShaft) -> int {
+	if !_place(s.x, s.top, s.z)||!_place(s.x, s.floor, s.z) { return OUTSIDE }
+	return s.radius<1||s.radius>1000000||s.top<s.floor ? WRONG : SOUND
+}
+
+// Whether all is sound; `sorted`: and the names go up. `above`: names of balls are below it, and not 0.
+fn check(shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], sorted: bool, above: u64) -> int {
+	for i in 0..len(balls) {
+		let how = _ball(balls[i])
+		if how!=SOUND { return how }
+		if sorted&&i>0&&balls[i-1].id>=balls[i].id||above>0&&(balls[i].id==0||balls[i].id>=above) { return WRONG }
+	}
+	for i in 0..len(shafts) {
+		let how = _shaft(shafts[i])
+		if how!=SOUND { return how }
+		if sorted&&i>0&&shafts[i-1].id>=shafts[i].id { return WRONG }
+	}
+	return SOUND
+}
+fn settle(shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall]) {
+	sort_by(balls, (a, b) => a.id<b.id)
+	sort_by(shafts, (a, b) => a.id<b.id)
+}
+// Whether all of it is in the box of a chart.
+fn is_in_chart(shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], half: long) -> bool {
+	for b in balls { if b.radius<1||max(abs(b.x), max(abs(b.y), abs(b.z)))>half-b.radius { return false } }
+	for s in shafts { if s.radius<1||max(max(abs(s.x), abs(s.z)), max(abs(s.top), abs(s.floor)))>half-s.radius { return false } }
+	return true
+}
+
+@c value struct CaveEdit {
+	kind: int
+	ball: cave_field.CaveBall
+}
+const ADD = 0
+const REPLACE = 1
+const REMOVE = 2
+
+// Applies edits to balls; `next` is the name of the next ball. bounds: the box that changed, then 1 if anything did, then what is wrong.
+fn edit(balls: [cave_field.CaveBall], edits: [CaveEdit], halo: int, next: [u64], bounds: [long]) -> [cave_field.CaveBall] {
+	let out = map(balls, b => b)
+	let names: [u64] = []
+	for e in edits {
+		let id = e.ball.id
+		if e.kind==ADD {
+			if id!=0||len(out)>=16384||next[0]==18446744073709551615 { return _wrong(bounds, WRONG) }
+			let b = cave_field.CaveBall { id: next[0], x: e.ball.x, y: e.ball.y, z: e.ball.z, radius: e.ball.radius, fill: e.ball.fill }
+			if _ball(b)!=SOUND { return _wrong(bounds, _ball(b)) }
+			next[0] += 1
+			push(names, b.id)
+			_touch(bounds, b, halo)
+			push(out, b)
+			continue
+		}
+		if e.kind!=REPLACE&&e.kind!=REMOVE||id==0||contains(names, id) { return _wrong(bounds, WRONG) }
+		push(names, id)
+		var i = 0
+		var high = len(out)
+		while i<high {
+			let k = (i+high)/2
+			if out[k].id<id { i = k+1 } else { high = k }
+		}
+		if i==len(out)||out[i].id!=id { return _wrong(bounds, WRONG) }
+		let old = out[i]
+		if e.kind==REMOVE {
+			_touch(bounds, old, halo)
+			remove(out, i)
+			continue
+		}
+		let b = e.ball
+		if _ball(b)!=SOUND { return _wrong(bounds, _ball(b)) }
+		if old.x==b.x&&old.y==b.y&&old.z==b.z&&old.radius==b.radius&&old.fill==b.fill { continue }
+		_touch(bounds, old, halo)
+		_touch(bounds, b, halo)
+		out[i] = b
+	}
+	return out
+}
+fn _wrong(bounds: [long], how: int) -> [cave_field.CaveBall] {
+	bounds[7] = how
+	return []
+}
+fn _touch(bounds: [long], b: cave_field.CaveBall, halo: int) {
+	var a = around(b, halo)
+	if bounds[6]!=0 { a = both(a, CaveBox { low: _key(bounds[0], bounds[1], bounds[2]), high: _key(bounds[3], bounds[4], bounds[5]) }) }
+	let all = [a.low.x, a.low.y, a.low.z, a.high.x, a.high.y, a.high.z, 1]
+	for i in 0..7 { bounds[i] = all[i] }
+}
+
+// An edit from the ten numbers of a command: revision and name in halves of 32 bits. kind -1: it is none.
+fn read(a: [long], revision: [u64]) -> CaveEdit {
+	let none = CaveEdit { kind: -1, ball: cave_field.CaveBall { id: 0, x: 0, y: 0, z: 0, radius: 0, fill: false } }
+	for i in [0, 1, 3, 4] { if a[i]<0||a[i]>4294967295 { return none } }
+	if a[2]<0||a[2]>2||a[8]<0||a[8]>1000000||a[9]<0||a[9]>1 { return none }
+	let kind = int(a[2])
+	let id = u64(a[3])|u64(a[4])<<32
+	revision[0] = u64(a[0])|u64(a[1])<<32
+	if revision[0]==0||(kind==ADD)!=(id==0) { return none }
+	if kind==REMOVE { if a[5]!=0||a[6]!=0||a[7]!=0||a[8]!=0||a[9]!=0 { return none } } else if !_place(a[5], a[6], a[7])||a[8]==0 { return none }
+	return CaveEdit { kind, ball: cave_field.CaveBall { id, x: a[5], y: a[6], z: a[7], radius: int(a[8]), fill: a[9]==1 } }
+}

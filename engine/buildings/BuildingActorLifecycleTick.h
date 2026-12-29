@@ -103,43 +103,33 @@ public:
         }
         // Refuse cross-scene processing: if a scene was reattached with a
         // new ID, stale pending messages cannot retire actors in that scene.
-        for(auto it=pending_.begin();it!=pending_.end();) {
-            const auto item=it->second;
-            if(item.sceneId!=scene.sceneId()){
-                result.stale.push_back(item.actor);
-                it=pending_.erase(it);
-                continue;
+        std::vector<BuildingActorRetirement> items;
+        for(const auto& [key,item]:pending_){(void)key;items.push_back(item);}
+        const auto answers=[&](int32_t what,int32_t i,int32_t)->int64_t{
+            const auto& item=items[size_t(i)];
+            const auto* marker=what==rules::RetireMarked||what==rules::RetireBound?ecs.tryGetConst<BuildingLiftPassenger>(item.actor):nullptr;
+            switch(what){
+                case rules::RetireHere:return item.sceneId==scene.sceneId();
+                case rules::RetireLives:return ecs.alive(item.actor);
+                case rules::RetireMarked:return !marker||!marker->attached||marker->sceneId==item.sceneId;
+                case rules::RetireBound:return !marker||!marker->attached||
+                    scene.scene().host().riderBindings().contains(item.actor.packed());
+                case rules::RetireLanded:{std::string why;return scene.prepareActorRetirement(item.actor,&why);}
+                case rules::RetireLater:result.awaitingLanding.push_back(item.actor);return 0;
+                case rules::RetireGone:
+                    // ECS owner remains authoritative: this is the standard ECS
+                    // structural queue, not a custom actor registry/destructor.
+                    ecs.destroyLater(item.actor);
+                    result.queuedForDestruction.push_back(item.actor);
+                    pending_.erase(item.actor.packed());return 0;
+                case rules::RetireOld:result.stale.push_back(item.actor);pending_.erase(item.actor.packed());return 0;
+                default:return 0;
             }
-            if(!ecs.alive(item.actor)){
-                // External ECS destruction bypassed the required owner gate.
-                // Preserve a visible failure instead of silently claiming
-                // that the lift host's passenger count was reconciled.
-                result.error="Actor destroyed outside building lifecycle owner";
-                return result;
-            }
-            auto* marker=ecs.tryGet<BuildingLiftPassenger>(item.actor);
-            if(marker&&marker->attached&&marker->sceneId!=item.sceneId){
-                result.error="Actor passenger marker changed scene during retirement";
-                return result;
-            }
-            const auto binding=scene.scene().host().riderBindings().find(item.actor.packed());
-            if(marker&&marker->attached&&binding==scene.scene().host().riderBindings().end()){
-                result.error="Passenger marker has no host rider binding";
-                return result;
-            }
-            std::string why;
-            if(!scene.prepareActorRetirement(item.actor,&why)){
-                // Never make this destructive action on a moving passenger.
-                result.awaitingLanding.push_back(item.actor);
-                ++it;
-                continue;
-            }
-            // ECS owner remains authoritative: this is the standard ECS
-            // structural queue, not a custom actor registry/destructor.
-            ecs.destroyLater(item.actor);
-            result.queuedForDestruction.push_back(item.actor);
-            it=pending_.erase(it);
-        }
+        };
+        // A failure stays visible instead of silently claiming that the lift host's passenger count was reconciled.
+        static constexpr const char* text[]={"","Actor destroyed outside building lifecycle owner",
+            "Actor passenger marker changed scene during retirement","Passenger marker has no host rider binding"};
+        if(const auto wrong=rules::retire(items.size(),rules::asker(answers))){result.error=text[wrong];return result;}
         result.complete=true;
         return result;
     }

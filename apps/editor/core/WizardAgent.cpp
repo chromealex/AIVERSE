@@ -2,13 +2,13 @@
 #include "WizardAgent.h"
 #include "ShellCommand.h"
 #include "apps/editor/fledge/AgentWork.h"
+#include "apps/editor/fledge/EditorOps.h"
 
 #include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <fstream>
 
 #if !defined(_WIN32)
@@ -23,80 +23,43 @@
 extern char** environ;
 #endif
 
-namespace fs = std::filesystem;
-
 namespace nemi::editor {
 
 namespace {
 
-[[maybe_unused]] std::string q(const std::string& s) {
-    std::string o = "'";
-    for (char c : s) { if (c == '\'') o += "'\\''"; else o += c; }
-    return o + "'";
+Json step(const char* name, std::initializer_list<std::pair<const char*, std::string>> with) {
+    Json asked = Json::object();
+    for (const auto& [key, text] : with) asked.set(key, Json::string(text));
+    return fledge::editorStep("agent_cli", name, asked)["result"];
+}
+
+[[maybe_unused]] std::string variable(const char* name) {
+    const char* text = std::getenv(name);
+    return text ? text : "";
 }
 
 // The user's login shell: GUI apps on macOS don't get the PATH where npm / brew put claude and codex.
 [[maybe_unused]] std::string loginShell() {
-    const char* s = std::getenv("SHELL");
-    return s && *s ? s : "/bin/zsh";
+    const auto shell = variable("SHELL");
+    return shell.empty() ? "/bin/zsh" : shell;
 }
 
-// The CLI's absolute path. A GUI app on macOS starts with a short PATH (no npm / brew / ~/.local), so look in PATH,
-// then where installers put claude / codex, then ask the user's shell (login + interactive: .zprofile and .zshrc).
+// The CLI's absolute path: where it usually is, else what the user's shell says (login + interactive: .zprofile and .zshrc).
 std::string findCli(const std::string& name) {
 #if defined(_WIN32)
     return shellRun("where " + name + " >NUL 2>NUL") == 0 ? name : std::string();
 #else
-    std::error_code ec;
-    auto exe = [&](const fs::path& p) { return fs::is_regular_file(p, ec) && ::access(p.c_str(), X_OK) == 0; };
-    if (const char* path = std::getenv("PATH")) {
-        std::string ps = path;
-        size_t a = 0;
-        while (a <= ps.size()) {
-            const size_t b = ps.find(':', a);
-            const std::string d = ps.substr(a, b == std::string::npos ? std::string::npos : b - a);
-            if (!d.empty() && exe(fs::path(d) / name)) return (fs::path(d) / name).string();
-            if (b == std::string::npos) break;
-            a = b + 1;
-        }
+    const auto home = variable("HOME");
+    const auto found = step("found", {{"name", name}, {"path", variable("PATH")}, {"home", home.empty() ? "/" : home}}).str();
+    if (!found.empty()) return found;
+    const auto ask = step("asked", {{"name", name}, {"shell", loginShell()}}).str();
+    std::string said;
+    if (FILE* p = popen(ask.c_str(), "r")) {
+        char part[1024];
+        while (std::fgets(part, sizeof part, p)) said += part;
+        pclose(p);
     }
-    const char* h = std::getenv("HOME");
-    const fs::path home = h ? h : "/";
-    std::vector<fs::path> dirs = {home / ".local/bin", home / ".claude/local", home / ".npm-global/bin", home / ".bun/bin",
-                                  home / ".volta/bin", home / ".yarn/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"};
-    for (auto it = fs::directory_iterator(home / ".nvm/versions/node", ec); !ec && it != fs::directory_iterator(); it.increment(ec))
-        dirs.push_back(it->path() / "bin");
-    for (auto& d : dirs) if (exe(d / name)) return (d / name).string();
-    // CLIs that come inside the desktop apps: Claude Code in the Claude app's data folder (newest version), Codex in ChatGPT
-    std::vector<fs::path> bundled;
-    if (name == "claude") {
-        std::vector<fs::path> found;
-        for (auto v = fs::directory_iterator(home / "Library/Application Support/Claude/claude-code", ec); !ec && v != fs::directory_iterator(); v.increment(ec)) {
-            std::error_code e2;
-            for (auto h2 = fs::directory_iterator(v->path(), e2); !e2 && h2 != fs::directory_iterator(); h2.increment(e2))
-                found.push_back(h2->path() / "claude.app/Contents/MacOS/claude");
-        }
-        std::sort(found.begin(), found.end());   // version folders: the newest last
-        bundled.insert(bundled.end(), found.rbegin(), found.rend());
-    } else if (name == "codex") {
-        for (const fs::path& app : {fs::path("/Applications/ChatGPT.app"), home / "Applications/ChatGPT.app", fs::path("/Applications/Codex.app")}) {
-            bundled.push_back(app / "Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex");
-            bundled.push_back(app / "Contents/Resources/codex-cli/bin/codex");
-            bundled.push_back(app / "Contents/Resources/codex");
-        }
-    }
-    for (auto& b : bundled) if (exe(b)) return b.string();
-    FILE* p = popen((loginShell() + " -ilc " + q("command -v " + name) + " 2>/dev/null </dev/null").c_str(), "r");
-    std::string out;
-    if (p) { char buf[1024]; while (p && std::fgets(buf, sizeof buf, p)) out += buf; pclose(p); }
-    size_t nl = out.rfind('/');                                   // the last line that is a path
-    if (nl != std::string::npos) {
-        const size_t a = out.rfind('\n', nl) == std::string::npos ? 0 : out.rfind('\n', nl) + 1;
-        std::string path = out.substr(a);
-        while (!path.empty() && (path.back() == '\n' || path.back() == '\r' || path.back() == ' ')) path.pop_back();
-        if (exe(path)) return path;
-    }
-    return {};
+    return step("heard", {{"said", said}}).str();
 #endif
 }
 
@@ -109,10 +72,6 @@ std::string agentCliPath(const std::string& id) {
 }
 
 bool agentClientCanRun(const std::string& id) { return !agentCliPath(id).empty(); }
-
-std::string wizardAgentTask(const WizardSpec& s, const std::string& dir, const std::string& templ, const std::string& idea) {
-    return fledge::agentTask({s.title, dir, templ, idea, s.metaIdea, s.languages});
-}
 
 AgentRun::~AgentRun() {
     if (running_) stop();
@@ -130,17 +89,13 @@ bool AgentRun::start(const std::string& clientId, const std::string& dir, const 
     if (running_) { if (err) *err = "агент уже работает"; return false; }
     if (thread_.joinable()) thread_.join();
     if (stopTimer_.joinable()) stopTimer_.join();
-    const std::string cli = agentCliPath(clientId);
-    if (cli.empty()) { if (err) *err = std::string(clientId == "codex" ? "codex" : "claude") + " не найден: установите CLI или скопируйте задание"; return false; }
-    // the CLI's own folder first in PATH: npm-installed CLIs start through `env node`, which lives next to them
-    const std::string pathPrefix = "PATH=" + q(fs::path(cli).parent_path().string()) + ":\"$PATH\" ";
-    std::string inner;
-    if (clientId == "claude-code")
-        inner = pathPrefix + q(cli) + " -p --output-format stream-json --verbose --allowedTools mcp__nemi --max-turns 400 " + extraArgs + " < " + q(taskFile);
-    else if (clientId == "codex")
-        inner = pathPrefix + q(cli) + " exec --skip-git-repo-check --sandbox read-only --ephemeral --json " + extraArgs + " - < " + q(taskFile);
-    else { if (err) *err = "этот клиент нельзя запустить из редактора: скопируйте задание"; return false; }
-    const std::string cmd = "cd " + q(dir) + " && exec " + q(loginShell()) + " -lc " + q(inner);
+    std::string cmd;
+    try {
+        cmd = step("command", {{"client", clientId}, {"program", agentCliPath(clientId)}, {"dir", dir}, {"task", taskFile}, {"more", extraArgs}, {"shell", loginShell()}}).str();
+    } catch (const std::exception& e) {
+        if (err) *err = e.what();
+        return false;
+    }
     char shell[] = "/bin/sh", option[] = "-c";
     char* argv[] = {shell, option, const_cast<char*>(cmd.c_str()), nullptr};
     int output[2];

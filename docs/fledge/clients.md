@@ -43,6 +43,11 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | Texture atlases of a build: frames, copies, groups, pages, counts | `apps/editor/fledge/atlas_build.fdg` | The same in `tools/atlas/AtlasBuild.cpp`, which reads pictures and writes the files |
 | The program `nemimcp`: its options, the protocol, the link to the editor, how it finds and starts Studio | `tools/nemibuild/fledge/mcp_server.fdg` | The same in `tools/mcp/main.cpp`, which keeps the socket, the start of a program and the workspace |
 | Settings of single files of a build, textures by astcenc and Compressonator | `apps/editor/fledge/{file_rules,texture_files}.fdg` | The same in `tools/nemibuild/{FileRules,TextureCompress}.cpp`, which keep PNG, the pack and the start of an encoder |
+| The content of a build as a pack: which files go in, imports, the choice of size and split packs, keys, the reports; the pack folder and the audio profile | `tools/nemibuild/fledge/content_pack.fdg` | The same in `tools/nemibuild/main.cpp`, which keeps the pack writer, the atlas, the sounds and the import of models |
+| Sounds of a game in a build: reading, choosing and writing each file | `apps/editor/fledge/audio_files.fdg` | `convert` of `tools/audiopack/AudioPack.cpp`, which keeps decoding, the Vorbis coder and copying of a game folder |
+| Copies of one model from a glTF file that has them in one mesh | `tools/renderbench/reinstance.fdg`, started with `tools/fledge/run.py` | `tools/renderbench/reinstance.cpp` |
+| Grown trees, tufts of grass and their close-ups as GLB; packs of rocks as glTF | `tools/terrain/plant_files.fdg`, `plant_glb.fdg`, `rock_files.fdg`, `gltf_folder.fdg`, started with `tools/fledge/run.py`; `draft_glb.fdg` | `plants.cpp`, `PlantGlb.h` and `rocks.cpp` of `tools/terrain` |
+| `nemi_lod_simplify` and `splatconv`, programs that a build makes | `tools/programs/fledge/lod_simplify.fdg`, `splatconv.fdg` in a library of its own, `nemi_tools_fdg` | `tools/models/lod_simplify.cpp`, `tools/splat/splatconv.cpp` |
 | The house of `demos/sound-rooms`: walls, doors, the walk, when things sound; the bench of `demos/melting`: its shapes, what a ray meets, how much is solid | `demos/shared/fledge/{house,bench}.fdg` | The same in `House.cpp` and `Bench.cpp` |
 
 ## View scripts
@@ -391,3 +396,47 @@ code is a DLL.
 - 2,100 random packs with 10,400 files against the code before, with a program in the place of both encoders that also fails and writes broken files: the
   same packs, reports, warnings and calls of the encoder, in the same time.
 - Not run with the real astcenc and Compressonator.
+
+## The pack of a build
+
+`nemibuild` asks its C++ side for what it does not have: pictures of the atlas, sounds, packs on the disk, the import of models.
+
+- 740 random games built with `--estimate` by the program before and by this one, with imports, atlases, sounds, split packs, protection and wrong
+  settings: the same output, codes to end with and files, byte for byte. 502 of them gave a pack, 214 a split one, the others the same error. Protected
+  packs are encrypted with a fresh key, so only their names were compared.
+- Not run: a whole build of a game for a platform, Windows, macOS.
+
+## Sounds of a build
+
+- 8,200 random games with 15,700 sounds against the code before, among them broken and missing files: the same files, bank, reports and refusals, in the
+  same time.
+
+## Copies out of one mesh
+
+`python3 tools/fledge/run.py --release OUT tools/renderbench/reinstance.fdg` makes the program for `optimize_sponza.py`.
+
+- 900 random glTF files against the C++ before, 608 good and 292 wrong ones: the same glTF, data, audit and messages. Errors go to the
+  standard output now, still with code 1.
+- Not run with the candles of Sponza, which are not in the repository.
+
+## Plants and rocks as files
+
+`python3 tools/fledge/run.py --release OUT tools/terrain/plant_files.fdg` and the same with `rock_files.fdg` make the programs. Errors go to the standard
+output now, still with code 1.
+
+- 120 random calls for trees, bushes and tufts against the C++ before: the same meshes, places, reports and materials. Pictures without loss are equal
+  after decoding. Rarely a number of a tuft differs in its last bit (at most 0.0000014), because the C compiler folds a power in one of the
+  programs and not in the other; one value of a JPEG of grass then moves by up to 6 of 255.
+- The old close-up of three species at once could read behind its atlas and break off; the new one leaves out what was never used, so `--materials`
+  without the bark of a species is no error for `--levels macro`.
+- 50 random packs of rocks, 1,459 files: the same, byte for byte.
+- Two species of trees take 2.23 against 2.18 s, two tufts 1.87 against 1.96 s, 16 rocks 0.04 against 0.03 s.
+
+## Small programs that a build makes
+
+`tools/programs/fledge` is one Fledge library with a program for each name; CMake makes a target of one with `nemi_fledge_program(target name)`. Other small
+programs that packages or tests need go there too.
+
+- 5,800 random meshes and as many scans (.ply, .splat, .aspl, glTF, broken ones, all options) against the C++ before: the same files, answers and
+  codes. A scan of SPZ was not among them. `tools/models/test_autolod.py` passes with the new program.
+- 1.6 million triangles: 2.6 against 2.6 s; the garden scan 0.09 against 0.10 s.

@@ -17,6 +17,9 @@
 #include <vector>
 
 #include "engine/gfx/Gfx.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/particles.h"
+#include "engine/render/MacroCrystal.h"
 #include "engine/fx/SpectraFxView.h"
 #include "engine/fx/SpectraFxGpuEvolution.h"
 #include "engine/fx/SpectraFxGpuBillboardRenderer.h"

@@ -407,7 +407,8 @@ if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/Zc:preprocessor>)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 else()
-    add_compile_options(-Wall -Wextra -fno-fast-math)
+    # Clang makes one operation of a*b+c on ARM, which rounds otherwise than on x86-64.
+    add_compile_options(-Wall -Wextra -fno-fast-math -ffp-contract=off)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wpedantic>)
     if(WIN32)
         add_compile_options(-Wno-cast-function-type) # GetProcAddress casts are intended
@@ -722,6 +723,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 
     add_executable(nemi_ecs_transmute_test tests/ecs_transmute_test.cpp)
     target_include_directories(nemi_ecs_transmute_test PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_ecs_transmute_test PRIVATE nemi_fledge)
     add_test(NAME ecs_transmute_test COMMAND nemi_ecs_transmute_test)
     add_executable(nemi_transmute_demo_test demos/transmute/main.cpp)
     target_link_libraries(nemi_transmute_demo_test PRIVATE nemi_engine nemi_world NEMI::InputFlow NEMI::lib_transmute)
@@ -1632,15 +1634,15 @@ target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/fledge/ParticleSystem.cpp)
 # Metal compute subset + portable CPU fallback (opt-in SpectraFX v1).
 target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphParticles.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/EffectVolumes.cpp engine/fx/EffectFlames.cpp
+target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphRuntime.cpp engine/fx/fledge/GraphOnCard.cpp engine/fx/EffectVolumes.cpp engine/fx/EffectFlames.cpp
                                  engine/fx/GasGrid.cpp)
 # Shared presentation world unifies compatible effects across graph instances.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxGpuParticles.cpp)
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
 target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
-                                 engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)
+                                 engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
+                                 engine/fx/fledge/EntityEffects.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
 add_library(NEMI::spectrafx ALIAS nemi_fx)
@@ -1749,8 +1751,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(splat_scene PROPERTIES LABELS "SPLAT;Renderer3D;CPU")
 endif()
 if(NEMI_BUILD_TOOLS AND NOT EMSCRIPTEN)
-    add_executable(splatconv tools/splat/splatconv.cpp)   # scans -> .aspl (docs/splats.md)
-    target_link_libraries(splatconv PRIVATE nemi_splat)
+    nemi_fledge_program(splatconv splatconv)   # scans -> .aspl (docs/splats.md)
 endif()
 
 # MACRO virtual microgeometry: isolated portable presentation reference.
@@ -4228,7 +4229,7 @@ if(NEMI_BUILD_TESTS)
     endif()
 endif()
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/FxOps.cpp apps/editor/core/SpectraGpuFileOps.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/FxOps.cpp apps/editor/core/SpectraFileOps.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_game_fx)
 endif()
 
@@ -4318,9 +4319,7 @@ if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/SplatOps.cpp)   # splat_*: scans list/info/convert/preview/place
     target_link_libraries(nemi_editor_core PRIVATE nemi_splat)
     # game wizard ("Сделать игру"): a whole project from art + idea (docs/game-wizard.md)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/GameWizardContent.cpp
-        apps/editor/core/GameWizardMeta.cpp apps/editor/core/WizardOps.cpp
-        apps/editor/core/WizardAgent.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/WizardAgent.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_lua)
 endif()
 
@@ -6394,7 +6393,7 @@ endif()
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
     add_executable(nemi_vivid_renderer_preview tests/vivid/renderer_preview.cpp)
     target_link_libraries(nemi_vivid_renderer_preview PRIVATE
-        nemi_runtime NEMI::vivid_actor NEMI::MotionWeave)
+        nemi_runtime NEMI::vivid_actor NEMI::vivid_human NEMI::MotionWeave)
     target_compile_features(nemi_vivid_renderer_preview PRIVATE cxx_std_20)
 endif()
 
@@ -6556,7 +6555,7 @@ if(NEMI_BUILD_STRATA)
     # GPU metadata is a non-drawing, source-revision-checked storage buffer.
     # Original GPU geometry MUST remain owned by GlobalGeometryPool.
     add_library(nemi_strata_gpu_scene STATIC engine/render/StrataGpuScene.cpp)
-    target_link_libraries(nemi_strata_gpu_scene PUBLIC nemi_strata_model_adapter)
+    target_link_libraries(nemi_strata_gpu_scene PUBLIC nemi_strata_model_adapter PRIVATE nemi_fledge)
     target_include_directories(nemi_strata_gpu_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     # Metal/Vulkan diagnostic GPU cluster selection. Vulkan also writes
     # guarded indexed indirect candidates, but Renderer3D is still the
@@ -6857,8 +6856,7 @@ if(NEMI_BUILD_AUTOLOD AND NEMI_DESKTOP)
     add_executable(nemi_model_visibility_test tests/render/ModelVisibility.cpp)
     target_include_directories(nemi_model_visibility_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     nemi_keep_test_asserts(nemi_model_visibility_test)
-    add_executable(nemi_lod_simplify tools/models/lod_simplify.cpp)
-    target_link_libraries(nemi_lod_simplify PRIVATE nemi_fledge)
+    nemi_fledge_program(nemi_lod_simplify lod_simplify)   # the worker of tools/models/autolod.py
 endif()
 
 option(NEMI_BUILD_RENDERBENCH "Build the Sponza rendering benchmark" OFF)
@@ -6907,8 +6905,6 @@ if(NEMI_BUILD_RENDERBENCH AND NEMI_DESKTOP)
     target_link_libraries(nemi_camera_tour_test PRIVATE nemi_engine)
     nemi_keep_test_asserts(nemi_camera_tour_test)
     add_test(NAME camera_tour COMMAND nemi_camera_tour_test ${CMAKE_CURRENT_SOURCE_DIR}/tools/renderbench/sponza-tour-draft.json)
-    add_executable(nemi_reinstance tools/renderbench/reinstance.cpp)
-    target_link_libraries(nemi_reinstance PRIVATE nemi_engine)
     add_executable(nemi_probe_visibility tools/renderbench/probe_visibility.cpp $<TARGET_OBJECTS:nemi_runtime>)
     target_link_libraries(nemi_probe_visibility PRIVATE nemi_runtime)
 endif()
@@ -8246,7 +8242,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME gl_program_build_pool COMMAND nemi_gl_program_build_pool)
 endif()
 
-# Versioned VFX graph assets, CPU fallback, exposed parameters and live reload.
+# Files that graphs of effects name.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_vfx_assets_tests tests/vfx_graph_assets_test.cpp)
     target_include_directories(nemi_vfx_assets_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -8336,7 +8332,6 @@ endif()
 # It is deliberately independent of RTS/FPS and reuses the CPU EffectDef compiler.
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/SpectraGraphOps.cpp)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/SpectraFunctionOps.cpp)
 endif()
 if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
     add_executable(nemi_vfx_ops_tests tests/vfx_graph_ops_test.cpp)
@@ -9095,10 +9090,6 @@ if(NEMI_BUILD_TESTS)
     nemi_keep_test_asserts(nemi_terraweave_rocks_test)
     add_test(NAME terraweave_rocks COMMAND nemi_terraweave_rocks_test)
 endif()
-if(NEMI_BUILD_TOOLS AND TARGET nemi_modeling)
-    add_executable(nemi_terraweave_rocks tools/terrain/rocks.cpp)
-    target_link_libraries(nemi_terraweave_rocks PRIVATE nemi_modeling)
-endif()
 
 if(TARGET nemi_modeling)
     add_library(nemi_photo_foliage STATIC tools/terrain/PhotoFoliage.cpp)
@@ -9122,14 +9113,6 @@ if(TARGET nemi_modeling)
         target_link_libraries(nemi_terraweave_photo_foliage_test PRIVATE nemi_photo_foliage nemi_modeling)
         add_test(NAME terraweave_photo_foliage COMMAND nemi_terraweave_photo_foliage_test)
     endif()
-endif()
-if(NEMI_BUILD_TOOLS)
-    # Grown trees and grass tufts as GLB (docs/terrain/terra-plants.md).
-    find_package(Threads REQUIRED)
-    add_executable(nemi_terraweave_plants tools/terrain/plants.cpp)
-    target_include_directories(nemi_terraweave_plants PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_terraweave_plants PRIVATE cxx_std_20)
-    target_link_libraries(nemi_terraweave_plants PRIVATE nemi_fledge Threads::Threads)
 endif()
 if(NEMI_BUILD_TOOLS AND TARGET nemi_modeling)
     add_executable(nemi_terraweave_landscape tools/terrain/landscape.cpp)
@@ -9590,6 +9573,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_umbra_test tests/physics/umbra.cpp engine/core/Fixed.cpp)
     target_include_directories(nemi_umbra_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_umbra_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_umbra_test PRIVATE nemi_fledge)
     add_test(NAME umbra_policy COMMAND nemi_umbra_test)
     set_tests_properties(umbra_policy PROPERTIES LABELS "Gameplay;UMBRA")
     add_executable(nemi_nav_search_tests tests/libraries/nav_search.cpp engine/core/Fixed.cpp)

@@ -135,17 +135,8 @@ public:
         if(occupied){
             std::vector<world::BoxUpdate> boxes;
             bool valid=restoreStage(spatial,staged.riderBindings(),0,boxes);
-            std::set<uint64_t> groups;
-            if(valid)valid=owner->validatePassengerBoxes(boxes);
-            if(valid)for(const auto& box:boxes){
-                const auto& live=spatial.colliders().at(box.id).bounds;
-                if(!box.rigidGroup||!staged.riderBindings().contains(box.rigidGroup-1)||
-                   live.min.x!=box.bounds.min.x||live.min.y!=box.bounds.min.y||
-                   live.min.z!=box.bounds.min.z||live.max.x!=box.bounds.max.x||
-                   live.max.y!=box.bounds.max.y||live.max.z!=box.bounds.max.z){valid=false;break;}
-                groups.insert(box.rigidGroup);
-            }
-            if(!valid||groups.size()!=staged.riderBindings().size()||
+            valid=valid&&owner->validatePassengerBoxes(boxes)&&ridersFit(spatial,boxes,staged.riderBindings(),Real{});
+            if(!valid||
                owner->preflight(staged.lifts().at(feature),boxes)!=BuildingLiftAuthoredCollision::MotionCheck::Clear){
                 owner->detach([navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);});
                 return fail("Restored rider collider inventory or clearance invalid");
@@ -193,18 +184,8 @@ public:
         std::vector<world::BoxUpdate> boxes;
         if(!passengerBoxStage_(*authoredWorld_,proposed,0,boxes)||
            !authored_->validatePassengerBoxes(boxes))return false;
-        std::set<uint64_t> groups;
-        for(const auto& update:boxes){
-            if(!update.rigidGroup)return false;
-            const auto group=proposed.find(update.rigidGroup-1);
-            if(group==proposed.end()||group->second!=authoredFeature_)return false;
-            const auto& b=authoredWorld_->colliders().at(update.id).bounds;
-            if(update.bounds.min.x!=b.min.x||update.bounds.min.y!=b.min.y||
-               update.bounds.min.z!=b.min.z||update.bounds.max.x!=b.max.x||
-               update.bounds.max.y!=b.max.y||update.bounds.max.z!=b.max.z)return false;
-            groups.insert(update.rigidGroup);
-        }
-        return groups.size()==proposed.size()&&
+        for(const auto& [actor,feature]:proposed){(void)actor;if(feature!=authoredFeature_)return false;}
+        return ridersFit(*authoredWorld_,boxes,proposed,Real{})&&
             authored_->preflight(lift,boxes)==BuildingLiftAuthoredCollision::MotionCheck::Clear;
     }
     bool enableAuthoredPassengers(){
@@ -291,124 +272,100 @@ public:
                host_.lifts().size()!=1||!host_.lifts().contains(authoredFeature_))
                 return fail("Authored lift owner or occupancy invalid");
             using MotionCheck=BuildingLiftAuthoredCollision::MotionCheck;
-            uint32_t remaining=elapsedMs;
-            while(remaining){
-                const auto& lift=host_.lifts().at(authoredFeature_);
-                if(lift.snapshot().passengerCount!=host_.riderBindings().size()||
-                   (!authoredPassengers_&&lift.snapshot().passengerCount))
-                    return fail("Authored passenger ownership invalid");
-                const bool closing=lift.snapshot().phase==BuildingLiftPhase::Closing;
-                auto preview=lift;
-                bool reopen=closing&&obstructionProbe_(authoredFeature_,lift.snapshot().currentFloor);
-                if(reopen)preview.reverseClosing();
-                auto budget=[&](const auto& controller){
-                    const auto& state=controller.snapshot();
-                    if(state.phase==BuildingLiftPhase::Closing||state.phase==BuildingLiftPhase::Opening)
-                        return std::min(remaining,lib::systems::BuildingLiftController::kDoorTimeMs-state.phaseElapsedMs);
-                    return remaining;
-                };
-                auto step=budget(preview);
-                if(!step)return fail("Invalid authored phase budget");
-                preview.advance(step);
-                std::vector<world::BoxUpdate> riderBoxes;
-                auto stageBoxes=[&](){
-                    riderBoxes.clear();
-                    const auto delta=preview.snapshot().platformYmm-lift.snapshot().platformYmm;
-                    if(!passengerBoxStage_)return true;
-                    if(!passengerBoxStage_(spatial,host_.riderBindings(),delta,riderBoxes)||
-                       !authored_->validatePassengerBoxes(riderBoxes))return false;
-                    std::set<uint64_t> groups;
-                    const auto dy=Real::fromRatio(delta,1000);
-                    for(const auto& update:riderBoxes){
-                        if(!update.rigidGroup||!host_.riderBindings().contains(update.rigidGroup-1))return false;
-                        const auto& old=spatial.colliders().at(update.id).bounds;
-                        if(update.bounds.min.x!=old.min.x||update.bounds.max.x!=old.max.x||
-                           update.bounds.min.z!=old.min.z||update.bounds.max.z!=old.max.z||
-                           update.bounds.min.y!=old.min.y+dy||update.bounds.max.y!=old.max.y+dy)
-                            return false;
-                        groups.insert(update.rigidGroup);
+            const auto dirty=[navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);};
+            const auto lift=[&]()->const auto&{return host_.lifts().at(authoredFeature_);};
+            std::optional<lib::systems::BuildingLiftController> preview;
+            std::vector<world::BoxUpdate> riderBoxes;
+            const auto append=[](auto& to,const auto& from){to.insert(to.end(),from.begin(),from.end());};
+            const auto answers=[&](int32_t what,int32_t a,int32_t b)->int64_t{
+                switch(what){
+                    case rules::LiftOwned:return lift().snapshot().passengerCount==host_.riderBindings().size()&&
+                        (authoredPassengers_||!lift().snapshot().passengerCount);
+                    case rules::LiftShuts:return lift().snapshot().phase==BuildingLiftPhase::Closing;
+                    case rules::LiftStands:return obstructionProbe_(authoredFeature_,lift().snapshot().currentFloor);
+                    case rules::LiftTry:preview=lift();if(a)preview->reverseClosing();return 0;
+                    case rules::LiftSpent:{
+                        const auto& state=preview->snapshot();
+                        return state.phase==BuildingLiftPhase::Closing||state.phase==BuildingLiftPhase::Opening?int64_t(state.phaseElapsedMs):-1;
                     }
-                    return groups.size()==host_.riderBindings().size();
-                };
-                if(!stageBoxes())return fail("Authored passenger physics staging failed");
-                auto checked=authored_->preflight(preview,riderBoxes);
-                if(checked==MotionCheck::Obstructed&&closing&&!reopen){
-                    preview=lift;
-                    preview.reverseClosing();
-                    step=budget(preview);
-                    if(!step)return fail("Invalid authored reversal budget");
-                    preview.advance(step);
-                    if(!stageBoxes())return fail("Authored passenger physics reversal staging failed");
-                    checked=authored_->preflight(preview,riderBoxes);
-                    reopen=true;
+                    case rules::LiftGo:preview->advance(uint32_t(a));return 0;
+                    case rules::LiftRiders:{
+                        riderBoxes.clear();
+                        if(!passengerBoxStage_)return 1;
+                        const auto delta=preview->snapshot().platformYmm-lift().snapshot().platformYmm;
+                        return passengerBoxStage_(spatial,host_.riderBindings(),delta,riderBoxes)&&
+                            authored_->validatePassengerBoxes(riderBoxes)&&
+                            ridersFit(spatial,riderBoxes,host_.riderBindings(),Real::fromRatio(delta,1000));
+                    }
+                    case rules::LiftCheck:{
+                        const auto seen=authored_->preflight(*preview,riderBoxes);
+                        return seen==MotionCheck::Clear?0:seen==MotionCheck::Obstructed?1:2;
+                    }
+                    case rules::LiftPublish:return authored_->synchronize(*preview,dirty,riderBoxes);
+                    case rules::LiftCommit:{
+                        if(b)host_.reverseLiftDoorClosing(authoredFeature_);
+                        const auto tick=host_.advance(uint32_t(a));
+                        if(passengerBoxCommitted_&&!riderBoxes.empty())passengerBoxCommitted_(spatial,riderBoxes);
+                        // Earlier committed substeps remain authoritative if a later
+                        // substep fails. Never expose the rejected substep's events.
+                        result.tick.graphRevision=tick.graphRevision;
+                        append(result.tick.events,tick.events);
+                        append(result.tick.platformMovements,tick.platformMovements);
+                        append(result.publishedPlatforms,tick.platformMovements);
+                        append(result.tick.riderMovements,tick.riderMovements);
+                        append(result.publishedRiders,tick.riderMovements);
+                        return 0;
+                    }
+                    default:return 0;
                 }
-                if(checked!=MotionCheck::Clear)
-                    return fail(checked==MotionCheck::Obstructed?
-                        "Authored lift swept obstruction":"Authored lift ownership preflight failed");
-                if(!authored_->synchronize(preview,
-                        [navmesh](const world::Bounds& b){if(navmesh)markBuildingNavCollisionChanged(*navmesh,b);},riderBoxes))
-                    return fail("Authored lift collision publication failed");
-                if(reopen)host_.reverseLiftDoorClosing(authoredFeature_);
-                auto tick=host_.advance(step);
-                if(passengerBoxCommitted_&&!riderBoxes.empty())
-                    passengerBoxCommitted_(spatial,riderBoxes);
-                // Earlier committed substeps remain authoritative if a later
-                // substep fails. Never expose the rejected substep's events.
-                result.tick.graphRevision=tick.graphRevision;
-                result.tick.events.insert(result.tick.events.end(),tick.events.begin(),tick.events.end());
-                result.tick.platformMovements.insert(result.tick.platformMovements.end(),
-                    tick.platformMovements.begin(),tick.platformMovements.end());
-                result.publishedPlatforms.insert(result.publishedPlatforms.end(),
-                    tick.platformMovements.begin(),tick.platformMovements.end());
-                result.tick.riderMovements.insert(result.tick.riderMovements.end(),
-                    tick.riderMovements.begin(),tick.riderMovements.end());
-                result.publishedRiders.insert(result.publishedRiders.end(),
-                    tick.riderMovements.begin(),tick.riderMovements.end());
-                remaining-=step;
-            }
+            };
+            static constexpr const char* text[]={"","Authored passenger ownership invalid","Invalid authored phase budget",
+                "Authored passenger physics staging failed","Invalid authored reversal budget",
+                "Authored passenger physics reversal staging failed","Authored lift swept obstruction",
+                "Authored lift ownership preflight failed","Authored lift collision publication failed"};
+            if(const auto wrong=rules::rideAuthored(elapsedMs,lib::systems::BuildingLiftController::kDoorTimeMs,rules::asker(answers)))
+                return fail(text[wrong]);
             result.navDirty=navmesh&&navmesh->dirty();
             return result;
         }
         // Door closing is fail-closed for gameplay: with physical landing
         // doors enabled the scene MUST have an authoritative obstruction
         // probe. We refuse to advance any lift while no sensor is installed.
-        if(doors_.enabled()&&!obstructionProbe_){
-            result.published=false;
-            result.error="Physical lift door safety probe is required";
-            return result;
-        }
-        if(obstructionProbe_)for(const auto& [feature,lift]:host_.lifts()){
-            if(lift.snapshot().phase!=BuildingLiftPhase::Closing)continue;
-            if(obstructionProbe_(feature,lift.snapshot().currentFloor))
-                host_.interruptLiftDoorClosing(feature);
-        }
-        result.tick=host_.advance(elapsedMs);
         // Before publishing new cabin/rider poses, commit landing-door
         // transitions to the same SpatialWorld. A door collision failure
         // invalidates navigation and suppresses this tick's actor poses.
-        if(doors_.enabled()&&
-           !doors_.synchronize(spatial,navmesh,host_.lifts())){
-            result.published=false;
-            result.error="Could not synchronize lift landing door collision";
-            faulted_=true;
-            if(navmesh)navmesh->markAllDirty();
-            return result;
-        }
-        for(const auto& motion:result.tick.platformMovements){
-            if(!colliders_.applyMovement(spatial,navmesh,motion)){
-                result.published=false;
-                result.error="Dynamic platform collider update rejected; navigation is invalid";
-                faulted_=true;
-                host_.takeLiftOffline(motion.featureIndex,true);
-                if(navmesh)navmesh->markAllDirty();
-                break;
+        std::vector<uint32_t> features;
+        for(const auto& [feature,lift]:host_.lifts()){(void)lift;features.push_back(feature);}
+        const auto state=[&](int32_t i)->const auto&{return host_.lifts().at(features[size_t(i)]).snapshot();};
+        const auto motion=[&](int32_t i)->const auto&{return result.tick.platformMovements[size_t(i)];};
+        const auto answers=[&](int32_t what,int32_t i,int32_t)->int64_t{
+            switch(what){
+                case rules::LiftsShuts:return state(i).phase==BuildingLiftPhase::Closing;
+                case rules::LiftsStands:return obstructionProbe_(features[size_t(i)],state(i).currentFloor);
+                case rules::LiftsReopen:return host_.interruptLiftDoorClosing(features[size_t(i)]);
+                case rules::LiftsAdvance:result.tick=host_.advance(elapsedMs);return int64_t(result.tick.platformMovements.size());
+                case rules::LiftsDoors:return doors_.synchronize(spatial,navmesh,host_.lifts());
+                case rules::LiftsFloor:return colliders_.applyMovement(spatial,navmesh,motion(i));
+                case rules::LiftsShow:
+                    result.publishedPlatforms.push_back(motion(i));
+                    for(const auto& rider:result.tick.riderMovements)
+                        if(rider.liftFeature==motion(i).featureIndex&&rider.revision==motion(i).revision)
+                            result.publishedRiders.push_back(rider);
+                    result.navDirty=navmesh&&navmesh->dirty();
+                    return 0;
+                case rules::LiftsOff:host_.takeLiftOffline(motion(i).featureIndex,true);return 0;
+                default:return 0;
             }
-            result.publishedPlatforms.push_back(motion);
-            for(const auto& rider:result.tick.riderMovements)
-                if(rider.liftFeature==motion.featureIndex &&
-                   rider.revision==motion.revision)
-                    result.publishedRiders.push_back(rider);
-            result.navDirty=navmesh&&navmesh->dirty();
+        };
+        static constexpr const char* text[]={"","Physical lift door safety probe is required",
+            "Could not synchronize lift landing door collision","Dynamic platform collider update rejected; navigation is invalid"};
+        if(const auto wrong=rules::liftsTick(features.size(),doors_.enabled(),bool(obstructionProbe_),rules::asker(answers))){
+            result.published=false;
+            result.error=text[wrong];
+            if(wrong>1){
+                faulted_=true;
+                if(navmesh)navmesh->markAllDirty();
+            }
         }
         // On a partial failure, already-published platform/rider pairs remain
         // authoritative. Unpublished movements MUST NOT be applied to actor
@@ -461,6 +418,15 @@ public:
     bool faulted()const noexcept{return faulted_;}
 
 private:
+    // The boxes of riders in the world and after a step; do they go along with the cabin by `rise`?
+    static bool ridersFit(const world::SpatialWorld& spatial,const std::vector<world::BoxUpdate>& boxes,
+                          const std::map<uint64_t,uint32_t>& riders,Real rise){
+        std::vector<world::Bounds> now,then;
+        std::vector<uint64_t> whose,all;
+        for(const auto& b:boxes){now.push_back(spatial.colliders().at(b.id).bounds);then.push_back(b.bounds);whose.push_back(b.rigidGroup);}
+        for(const auto& [actor,feature]:riders){(void)feature;all.push_back(actor+1);}
+        return rules::ridersFit(now,then,whose,all,rise);
+    }
     BuildingCirculationHost host_;
     BuildingLiftColliderOwner colliders_;
     BuildingLiftDoorOwner doors_;

@@ -1,9 +1,13 @@
 #pragma once
-// Figures that move as others, stand on uneven ground, talk, run along walls: figure_map.fdg, lipsync.fdg and traversal.fdg.
+// Figures that move as others, stand on uneven ground, fall, talk, run along walls, and their bones by name: figure_map.fdg, figure_roles.fdg,
+// figure_fall.fdg, root_track.fdg, lipsync.fdg and traversal.fdg. What Fledge refuses is a std::invalid_argument.
+#include "engine/data/Json.h"
 #include "engine/render/Animation.h"
 #include <array>
 #include <cstdint>
+#include <map>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -34,6 +38,51 @@ struct FigureLeg {
 // `heights`: the ground under each foot over the figure; becomes what the foot follows. Gives how far the hips go down.
 float standFigure(const render::Model& model, render::Pose& pose, std::vector<render::mat4>& world, int hips, std::span<const FigureLeg> legs, std::span<float> heights,
                   float raise, float drop);
+
+// Bones by name. A role is a number of figureRoleNames(), -1 is no bone.
+const std::vector<std::string>& figureRoleNames();
+std::string figurePath(const render::Model& model, int node); // "root/Hips/Head"
+int figureFind(const render::Model& model, const std::string& path);
+// The bone that a path, a name or a role in `paths` means: -1 none, -2 several.
+int figureMeant(const render::Model& model, const std::map<std::string, std::string>& paths, const std::string& name);
+std::string figureRoleOf(const render::Model& model, const std::map<std::string, std::string>& paths, int node);
+std::vector<int> figureSuggested(const render::Model& model); // the bone of each role
+Json figureProfile(const std::string& model, const std::vector<std::string>& paths); // a path for each role, or none
+std::vector<std::string> figureProfilePaths(const Json& profile);
+std::vector<int> figureAvatar(const render::Model& model, std::span<const int> roles, const std::vector<std::string>& paths); // the bone of each role
+float figureGrowth(const render::Model& source, std::span<const int> sourceBones, const render::Model& target, std::span<const int> targetBones); // how much taller
+std::vector<FigurePair> figurePairs(const render::Model& source, const render::Model& target, const std::map<std::string, std::string>& newPaths);
+
+struct FallOptions {
+    float thickness, density, friction, limit;
+    int32_t group, ticks, steps;
+};
+struct FallenBody {
+    render::quat turn;
+    render::float3 place;
+    int32_t solid = -1;
+};
+struct FigureFall {
+    Json scene;
+    std::vector<int> roles;             // of the solids, "bone_" and this is the name of one
+    std::vector<render::mat4> toBone;
+};
+FigureFall figureFall(const render::Model& model, std::span<const int> bones, const render::mat4& toWorld, const FallOptions& options);
+// `nodes` and `toBone` have a row for each solid.
+void figureLie(const render::Model& model, render::Pose& pose, std::span<const int> nodes, std::span<const render::mat4> toBone, std::span<const FallenBody> bodies, const render::mat4& toWorld);
+
+struct RootStep { // how a figure moves in a tick
+    render::quat turn;
+    render::float3 place;
+};
+struct RootTrackHead {
+    int64_t id = 0;
+    int32_t rate = 0, steps = 0;
+    bool loop = false;
+};
+std::vector<int64_t> rootTrackSteps(std::span<const RootStep> moved); // x, y, z, part of a turn in 65536ths
+Json rootTrackDocument(std::span<const RootTrackHead> clips, std::span<const int64_t> numbers);
+std::vector<int64_t> rootTrackRead(const Json& document); // id, rate, loop, count and its steps for each clip
 
 struct LipKey { // lipsync.MouthKey
     double time = 0, weight = 0; // seconds; 0 to 1
