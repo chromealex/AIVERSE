@@ -1,0 +1,53 @@
+// What an answer of the ray tracing of a graphics card proves about a scene whose leaves and glass have holes. A leaf that the ray went
+// through is not a miss: something solid can stand farther away, even at the same place, so the ray has to be asked again with materials.
+use math
+
+enum Material { Unknown, Solid, Stays, Hole, Glass } // `Stays`: the ray hit a part of a leaf that is there
+
+enum Answer { Unknown, Clear, Blocked, Ask } // `Ask`: again, with the materials along the ray
+
+// What is known of the scene of the card
+value struct Scene {
+	same: bool // it is the scene of this frame
+	solid: bool // nothing in it has holes
+	complete: bool // it has everything
+	materials: bool // its rays look at materials themselves
+}
+
+// As the kernels write it: 0 no answer, 1 something, 2 nothing
+value struct CardHit {
+	status, thing, triangle: int
+	distance, u, v: f32
+}
+
+value struct Proved {
+	answer: Answer
+	nearest: bool // nothing is before it
+	distance: f32
+}
+
+fn proves(h: CardHit, most: f32, s: Scene, material: fn(CardHit) -> Material) -> Proved {
+	let nothing = Proved { answer: Answer.Unknown, nearest: false, distance: 0.0 }
+	let sure = s.complete&&(s.solid||s.materials)
+	if !s.same||!(most>0.0&&f64(most)<math.INF) { return nothing }
+	if h.status==2 { return sure ? Proved { answer: Answer.Clear, nearest: false, distance: 0.0 } : nothing }
+	if h.status!=1||!(h.distance>=0.0&&h.distance<=most&&h.u>=0.0&&h.v>=0.0&&h.u+h.v<=1.00001) { return nothing }
+	let m = material(h)
+	if m!=Material.Solid&&m!=Material.Stays { return Proved { answer: Answer.Ask, nearest: false, distance: 0.0 } }
+	return Proved { answer: Answer.Blocked, nearest: sure, distance: h.distance }
+}
+
+test "a hole is not a miss and half a scene proves no way free" {
+	let all = Scene { same: true, solid: false, complete: true, materials: true }
+	let part = Scene { same: true, solid: false, complete: false, materials: true }
+	let hit = CardHit { status: 1, thing: 3, triangle: 4, distance: 2.0, u: 0.5, v: 0.25 }
+	let miss = CardHit { status: 2, thing: 0, triangle: 0, distance: 0.0, u: 0.0, v: 0.0 }
+	assert proves(hit, 5.0, all, h => Material.Hole).answer==Answer.Ask
+	assert proves(hit, 5.0, all, h => Material.Glass).answer==Answer.Ask
+	assert proves(hit, 5.0, all, h => Material.Stays).nearest
+	assert proves(hit, 5.0, part, h => Material.Solid).answer==Answer.Blocked
+	assert !proves(hit, 5.0, part, h => Material.Solid).nearest
+	assert proves(hit, 1.0, all, h => Material.Solid).answer==Answer.Unknown
+	assert proves(miss, 5.0, all, h => Material.Solid).answer==Answer.Clear
+	assert proves(miss, 5.0, part, h => Material.Solid).answer==Answer.Unknown
+}

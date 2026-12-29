@@ -631,7 +631,6 @@ private:
     void hashSettlers(Simulation& sim, Hasher& h);
     friend void sysLanes(Simulation& sim);       // Lanes.cpp
     void rebuildLanes(Simulation& sim);
-    void rebuildLanesSphere(Simulation& sim, const std::vector<Entity>& nodes);   // planets: same-body pairs, on the surface
     bool runLaneWalk(Simulation& sim, Entity e, Order& o);
     // authored routes / row groups / multiscreen (Routes.cpp)
     void setupRoutes(Simulation& sim, const Json& map, const std::vector<Entity>& placed);

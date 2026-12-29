@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/compute/Pipeline.h"
 #include "engine/compute/shaders/generated/ao_screen.h"
-#include "LumaWeaveHybridAoResolve.h"
+#include "LumaWeaveHybridLightingDispatch.h"
 #include "LumaWeaveHybridAoComputeBackend.h"
 namespace nemi::render::hybrid {
 struct alignas(16) HybridAoReceiver {float positionRadius[4],normalBias[4],settings[4];};

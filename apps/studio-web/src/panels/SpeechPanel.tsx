@@ -7,7 +7,7 @@ import './SpeechPanel.css';
 
 // Speech (VOCE): the game's voices from audio.json "speech", tuned with sliders and heard on a line with word timing and
 // mouth keys; baked external voices (Piper, a cloud TTS) list their lines and bake the missing ones. Ops: speech_*
-// (apps/editor/core/SpeechOps.cpp), the same the MCP agent uses.
+// (apps/editor/fledge/voice_ops.fdg), the same the MCP agent uses.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type OpResult = any;
 interface Voice {

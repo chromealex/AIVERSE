@@ -1,4 +1,5 @@
 // The door of a place server, a player's link to it and players without a person (PlaceRules.h).
+#include "engine/fledge/PlaceReport.h"
 #include "engine/spatial/fledge/PlaceRules.h"
 #include "tests/TestCheck.h"
 #include <cmath>
@@ -94,11 +95,34 @@ void bots() {
     }
     NEMI_TEST_CHECK(spawns >= 1 && spawns <= 4 && jumps > 13);
 }
+
+void reports() {
+    namespace report = fledge::place_report;
+    NEMI_TEST_CHECK(report::opening({27300, 27301, 60, 12, 30}, false, true) ==
+        "place server: plain UDP 27300, WebSocket 27301, 60 Hz, 12 bodies, reconnect window 30 s\nWARNING: no --key: anybody can join as a guest (dev mode only)\n"
+        "WARNING: --insecure: plain UDP, nothing is encrypted or authenticated by the transport\n"
+        "note: WebSocket is plain ws://; on the Internet put a TLS proxy in front (wss://, docs/replica.md § Place hosting)\n");
+    NEMI_TEST_CHECK(report::opening({1, 0, 30, 0, 5}, true, false) ==
+        "place server: encrypted UDP 1, 30 Hz, 0 bodies, reconnect window 5 s\nadmission: tickets required (nemi_place ticket --key-file ... --player ID)\n");
+    NEMI_TEST_CHECK(report::state({4, 1, 40, 60000, 2, 3, 5, 6, 7, 8, 9, 10, 11, -1, 0}, {.1234, 1.5, 5}) ==
+        "players 4 (away 1), bodies 40, tick avg 0.123 ms worst 1.500 ms, 3000 B/s per client, spawned 2 refused 3 | "
+        "joined 5 resumed 6 replaced 7 expired 8 | gate admitted 9 bad ticket 10 rate-limited 11");
+    const std::string door = report::state({0, 0, 40, 60000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 13}, {0, 0, 5});
+    NEMI_TEST_CHECK(door.find(", 0 B/s per client") != std::string::npos && door.ends_with(" | secure handshakes 12 rejected tickets 13"));
+    NEMI_TEST_CHECK(report::bots("bots", {0, 3, 0, 0, 5, 6, 0}, {}) ==
+        "bots: 0/3 playing, ping 0 ms (best 0), 0.0 snapshots/s, 0 B/s in per client, 0 corrections > 1 cm of 0, mean 0.0000 m, max 0.000 m | dials 5, reconnects 6, resumed characters 0");
+    NEMI_TEST_CHECK(report::load({30, 1000, 25, 0, 1, 2, 3, 4, 5, 6, 7, 8}, {.5, 2, 4000.4, 4100, .001, .25, .0125, .5}, false) ==
+        "server tick: avg 0.500 ms, worst 2.000 ms (30 bodies)\nbytes per client per second: 4000 received (server sent 4100)\n"
+        "prediction: 1000 reconciles, 25 corrections > 1 cm (2.5 %), mean 0.0010 m, max 0.250 m\nconvergence: worst body error 0.0125 m, missing 0\n"
+        "late join: DIFFERENT (worst 0.5000 m, missing 1)\n"
+        "server: 2 inputs, 3 idle steps, 4 pushes moved 5 bodies, 6 boxes spawned, 7 refused, 8 bad messages\n");
+}
 } // namespace
 
 int main() {
     door();
     link();
     bots();
+    reports();
     std::puts("place rules: ok");
 }

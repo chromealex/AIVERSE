@@ -35,6 +35,10 @@ template <class Rows> bool list(const char* name, Rows rows, int64_t count, doub
     for (int64_t i = 0; i < rows.len; ++i) sum += double(rows.ptr[i]) * double(1 + i % 7) / double(rows.len);
     return same(name, rows.len, count, sum, total, 1e-3);
 }
+fl_arr_f32 numbers(const fl_arr_vec4& rows) { return {&rows.ptr->x, rows.len * 4}; }
+fl_arr_f32 numbers(const vec4& one) { return {const_cast<float*>(&one.x), 4}; }
+fl_arr_f32 numbers(const vec3& one) { return {const_cast<float*>(&one.x), 3}; }
+fl_arr_f32 numbers(const DemosXrHit& one) { return {const_cast<float*>(&one.x), 3}; }
 } // namespace
 
 int main() {
@@ -89,6 +93,41 @@ int main() {
     SCENE(composer(7.3f, .5f, text("mage slow\nwarrior\n"), row(bodies), row(shots), row(counts), text("slow"), burst, none), 54, 1814.4441);
     SCENE(plate_stand(1.5f), 8, 286.3981);
     SCENE(plinths(1.75f, .55f), 6, 194.9700);
+    const std::vector<float> hits{.18f, .03f, .77f, .97f}, sheet{0, 0, .1f, .2f, .5f, 0, 0, .1f, 1, 0, 0, 0, 0, 1, 0, -.1f, .5f, 1, .1f, .1f, 1, 1, 0, 0};
+    LIST(plate_painting(), 2621440, 576.0781);
+    LIST(plate_recipe(18, row(hits), 95, 42), 162, 293.6975);
+    LIST(plate_corners(2, row(sheet), 2.5f), 288, 1.2761);
+    LIST(plate_triangles(2, 1), 60, 63.4167);
+    LIST(plate_lines(2, row(sheet), 2.5f), 288, 2.2064);
+    LIST(corners(3, 0, 0, 0, 0), 588, 0.6797);
+    LIST(indices(3, 0, 0, 0, 0), 576, 193.8142);
+#define FOURS(call, count, total) ok &= list(#call, numbers(nemi_demos_##call), count, total)
+    for (int season = 0; season < 4; ++season) for (const char* name : {"oak", "birch", "shrub", "spruce", "pine", "acacia"})
+        NEMI_TEST_CHECK(nemi_demos_leaf(text(name), season).x > .05f && nemi_demos_leaf(text(name), season).w == 1);
+    FOURS(leaf(text("oak"), 0), 4, 1.6597);
+    FOURS(leaf(text("birch"), 2), 4, 1.8333);
+    FOURS(season_ground(3), 8, 4.4650);
+    FOURS(wood(46), 184, 1.3398);
+    FOURS(plot_ground(.3f, true), 8, 3.9915);
+    FOURS(plant(.4f, true), 4, 2.4100);
+    FOURS(plant(.4f, false), 4, 1.4023);
+    FOURS(clump(.8f), 36, 19.8481);
+    FOURS(tussock(row(std::vector<int32_t>{0x40ff20, -1, 0x7f0010})), 12, 0.8688);
+    FOURS(sign(.8f, 7.3f, true), 3, 1.7116);
+    std::vector<int64_t> plants{1, 0, 1, 5, 1, 0, 6, 5, 1, 7, 5, 0, 8, 5, 0}; // the first died, its child has two living children
+    const fl_arr_int pair = nemi_demos_compared({plants.data(), int64_t(plants.size())});
+    NEMI_TEST_CHECK(pair.len == 2 && pair.ptr[0] == 1 && pair.ptr[1] == 3);
+    NEMI_TEST_CHECK(nemi_demos_xr_ray(0, 1.5f, -.5f, 0, .1f, -1.2f).kind == 1 && nemi_demos_xr_ray(1, 1.5f, 1, 1, -.5f, 1).kind == 2 &&
+                    nemi_demos_xr_ray(9, 1.5f, 1, 9, -.5f, 1).kind == 0);
+    FOURS(xr_ray(1, 1.5f, 1, 1.5f, -.5f, 1.2f), 3, 1.6083);
+    FOURS(xr_hands(70, .6f, 1.2f, -.9f, -.6f, 1.2f, -.9f), 20, 0.2590);
+    FOURS(xr_hands(115, .6f, 1.2f, -.9f, -.6f, 1.2f, -.9f), 20, 0.5089);
+    FOURS(xr_hands(230, .6f, 1.2f, -.9f, -.6f, 1.2f, -.9f), 20, 0.3450);
+    LIST(xr_brightness(32, 24), 768, 662.4857);
+    LIST(xr_tones(32, 24), 384, 539.4115);
+    LIST(xr_distances(32, 24), 768, 0.5980);
+    LIST(xr_panel(false), 796, 326.1043);
+    LIST(xr_panel(true), 741, 325.9177);
     ok &= same("height", 1, 1, double(nemi_demos_ground_height(14, .5f, 90, -40)), 10.1126, 1e-3);
     NEMI_TEST_CHECK(ok);
     std::printf("ok\n");

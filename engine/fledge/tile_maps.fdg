@@ -1,0 +1,422 @@
+// Maps of tiles for 2D games (engine/game/Tiles.h): what a file of tiles says, which tiles a cell shows, and what the tiles make of the
+// ground that the game is played on. Whole numbers only, so that every machine gets the same map.
+
+use data_fields as fields
+use game_data as data
+use game_rows as doc
+use real
+
+// A set of tiles is one list: HEAD numbers, SORT for each sort of ground, then the lists that those point to.
+const WIDE = 0
+const HIGH = 1
+const COLUMNS = 2
+const NEAREST = 3
+const SORTS = 4
+const HEAD = 5
+
+const LETTER = 0
+const CELL = 1
+const LEVEL = 2 // -1 keeps that of the map
+const FIELD = 3 // which one of the resources that lie on the ground, or -1
+const DENSITY = 4
+const COLOUR = 5 // three
+const JOIN = 8 // how a tile is chosen by the cells around: 0 not at all, MASK, CORNER, BLOB
+const UNDER = 9 // the sort whose plain tiles lie below, or -1
+const DEPLETED = 10
+const PLAIN = 11 // where its plain tiles are, two numbers each: the tile and how often it comes
+const PLAINS = 12
+const JOINED = 13 // where its 16 or 47 tiles are
+const SAME = 14 // where the sorts are that count as this one, itself first
+const SAMES = 15
+const NEAR = 16 // the same as eight times 32 bits
+const SORT = 24
+
+const MASK = 1
+const CORNER = 2
+const BLOB = 3
+
+struct Tiles { set: [int], texts: [str] } // the name, the picture, then id, name and resource of each sort
+
+fn _find(list: [str], x: str) -> int {
+	for i in 0..len(list) { if list[i]==x { return i } }
+	return -1
+}
+
+fn _plain_tiles[T: real.Real](d: doc.Doc, at: doc.At, f: doc.Fields, one: T, out: [int]) -> int! {
+	var count = 0
+	for v in doc.list_of(d, at) {
+		var tile: long = 0
+		var often = 1000
+		if doc.kind_of(d, v)==data.OBJECT {
+			doc.fill(f, v)
+			tile = fields.whole_at(d, doc.field(f, 0), 0)?
+			often = fields.narrow(real.cut(fields.number_at(d, doc.field(f, 1), one)?*real.whole(one, 1000)))
+		} else {
+			tile = fields.whole_at(d, v, 0)?
+		}
+		if often<=0 { continue }
+		push(out, fields.narrow(tile))
+		push(out, often)
+		count++
+	}
+	return count
+}
+
+
+// `one` is 1 as a number of the simulation.
+fn read[T: real.Real](d: doc.Doc, one: T) -> Tiles! {
+	let root = doc.object_of(d, doc.At { row: 0 })
+	let name = doc.word(d, doc.get(root, "name"), "tileset")
+	let wrong = $"tileset '{name}': "
+	let picture = doc.word(d, doc.get(root, "atlas"), "")
+	if picture=="" { fail(wrong+"missing \"atlas\" (image path)") }
+	let size = doc.list_of(d, doc.get(root, "tileSize"))
+	let nothing = doc.At { row: -1 }
+	let wide = fields.whole_at(d, len(size)>0 ? size[0] : nothing, 32)?
+	let high = fields.whole_at(d, len(size)>1 ? size[1] : nothing, long(fields.narrow(wide)))?
+	let columns = fields.whole_at(d, doc.get(root, "columns"), 8)?
+	let set = [fields.narrow(wide), fields.narrow(high), fields.narrow(columns), 0, 0]
+	if set[WIDE]<=0||set[HIGH]<=0||set[COLUMNS]<=0 { fail(wrong+"tileSize and columns must be positive") }
+	set[NEAREST] = doc.word(d, doc.get(root, "filter"), "nearest")!="linear" ? 1 : 0
+	let sorts = doc.list_of(d, doc.get(root, "terrains"))
+	if len(sorts)==0 { fail(wrong+"\"terrains\" must be a non-empty array") }
+	if len(sorts)>250 { fail(wrong+"at most 250 terrains") }
+	set[SORTS] = len(sorts)
+	for _ in 0..len(sorts)*SORT { push(set, 0) }
+	let texts = [name, picture]
+	let ids: [str] = []
+	let resources: [str] = []
+	let t = doc.fields(d, ["id", "name", "char", "cell", "level", "field", "color", "tiles", "autotile", "depleted", "under"])
+	let f = doc.fields(d, ["resource", "density"])
+	let a = doc.fields(d, ["type", "tiles", "first"])
+	let v = doc.fields(d, ["tile", "weight"])
+	for i in 0..len(sorts) {
+		doc.fill(t, sorts[i])
+		let row = HEAD+SORT*i
+		let id = doc.word(d, doc.field(t, 0), "")
+		if id=="" { fail(wrong+"terrain without \"id\"") }
+		if _find(ids, id)>=0 { fail($"{wrong}duplicate terrain '{id}'") }
+		let here = $"{wrong}terrain '{id}'"
+		let title = doc.word(d, doc.field(t, 1), id)
+		let letter = data.bytes_of(doc.word(d, doc.field(t, 2), ""))
+		let given = doc.kind_of(d, doc.field(t, 2))==data.TEXT
+		if given&&len(letter)!=1 { fail(here+": \"char\" must be one character") }
+		let c = int(given ? letter[0] : data.bytes_of(id)[0])
+		if _letter(set, i, c)>=0 { fail($"{here}: char '{given ? doc.word(d, doc.field(t, 2), "") : slice(id, 0, 1)}' already used") }
+		let cell = data.bytes_of(doc.word(d, doc.field(t, 3), "."))
+		if len(cell)!=1||!_known(int(cell[0])) { fail(here+": \"cell\" must be one of . ~ # , = / R") }
+		let level = fields.narrow(fields.whole_at(d, doc.field(t, 4), -1)?)
+		if level>9 { fail(here+": level must be 0..9") }
+		set[row+LETTER] = c
+		set[row+CELL] = int(cell[0])
+		set[row+LEVEL] = level
+		set[row+FIELD] = -1
+		var resource = ""
+		if doc.kind_of(d, doc.field(t, 5))==data.OBJECT {
+			doc.fill(f, doc.field(t, 5))
+			resource = doc.word(d, doc.field(f, 0), "")
+			set[row+DENSITY] = int(min(max(fields.whole_at(d, doc.field(f, 1), 9)?, 1), 9))
+			if resource=="" { fail(here+": field needs \"resource\"") }
+			if _find(resources, resource)<0 { push(resources, resource) }
+			set[row+FIELD] = _find(resources, resource)
+		}
+		let colour = doc.field(t, 6)
+		let parts = doc.list_of(d, colour)
+		for k in 0..3 {
+			set[row+COLOUR+k] = k<doc.size_of(d, colour) ? 0 : 128
+			if k>=len(parts) { continue }
+			let x = fields.number_at(d, parts[k], real.whole(one, 0))?*real.whole(one, 255)
+			set[row+COLOUR+k] = int(min(max(real.cut(x), 0), 255))
+		}
+		set[row+PLAIN] = len(set)
+		set[row+PLAINS] = _plain_tiles(d, doc.field(t, 7), v, one, set)?
+		if doc.kind_of(d, doc.field(t, 8))==data.OBJECT {
+			doc.fill(a, doc.field(t, 8))
+			let kind = doc.word(d, doc.field(a, 0), "blob47")
+			let join = kind=="mask16" ? MASK : kind=="corner16" ? CORNER : kind=="blob47" ? BLOB : 0
+			if join==0 { fail($"{here}: unknown autotile type '{kind}' (mask16, corner16, blob47)") }
+			let count = join==BLOB ? 47 : 16
+			set[row+JOIN] = join
+			set[row+JOINED] = len(set)
+			let list = doc.field(a, 1)
+			if list.row>=0 {
+				for v in doc.list_of(d, list) { push(set, fields.narrow(fields.whole_at(d, v, 0)?)) }
+			} else {
+				let first = long(fields.narrow(fields.whole_at(d, doc.field(a, 2), 0)?))
+				for k in 0..count { push(set, fields.narrow(first+long(k))) }
+			}
+			if len(set)-set[row+JOINED]!=count { fail($"{here}: {kind} needs {count} tiles") }
+		}
+		if set[row+PLAINS]==0&&set[row+JOIN]==0 { fail(here+" has no \"tiles\" and no \"autotile\"") }
+		push(ids, id)
+		push(texts, id)
+		push(texts, title)
+		push(texts, resource)
+	}
+	for i in 0..len(sorts) {
+		doc.fill(t, sorts[i])
+		let row = HEAD+SORT*i
+		let here = $"{wrong}terrain '{ids[i]}'"
+		set[row+SAME] = len(set)
+		push(set, i)
+		for w in doc.list_of(d, doc.value_of(d, doc.field(t, 8), "with")) {
+			let k = _find(ids, doc.word(d, w, ""))
+			if k<0 { fail($"{here}: autotile.with: unknown terrain '{doc.word(d, w, "")}'") }
+			push(set, k)
+		}
+		set[row+SAMES] = len(set)-set[row+SAME]
+		for k in set[row+SAME]..len(set) { set[row+NEAR+(set[k]>>5)] |= unchecked(1<<(set[k]&31)) }
+		set[row+DEPLETED] = -1
+		let later = doc.field(t, 9)
+		if later.row>=0 {
+			let k = _find(ids, doc.word(d, later, ""))
+			if k<0 { fail($"{here}: \"depleted\": unknown terrain '{doc.word(d, later, "")}'") }
+			set[row+DEPLETED] = k
+		}
+		set[row+UNDER] = -1
+		let below = doc.field(t, 10)
+		if below.row>=0 {
+			let k = _find(ids, doc.word(d, below, ""))
+			if k<0||set[HEAD+SORT*k+PLAINS]==0 { fail(here+": \"under\" must name a terrain with base tiles") }
+			set[row+UNDER] = k
+		}
+	}
+	return Tiles { set, texts }
+}
+
+fn _known(c: int) -> bool = c=='.'||c=='~'||c=='#'||c==','||c=='='||c=='/'||c=='R'
+
+// The first of `count` sorts with a letter, or -1.
+fn _letter(set: [int], count, c: int) -> int {
+	for i in 0..count { if set[HEAD+SORT*i+LETTER]==c { return i } }
+	return -1
+}
+
+// The rows of letters of a map as sorts of ground, 0 where there is none, and the cells whose tile is fixed.
+fn layer(set: [int], d: doc.Doc, wide, high: int, sorts: [u8], fixed: [int]) -> bool! {
+	let sort_of = array(256, 0)
+	for i in 0..set[SORTS] { sort_of[set[HEAD+SORT*i+LETTER]] = i }
+	let both = doc.list_of(d, doc.At { row: 0 })
+	let rows = doc.list_of(d, both[0])
+	for y in 0..min(len(rows), high) {
+		if doc.kind_of(d, rows[y])!=data.TEXT { continue }
+		let x = d.rows[rows[y].row]
+		let from = x.count>0 ? d.plain : d.text
+		for i in 0..min(x.to-x.from, wide) { sorts[y*wide+i] = sort_of[from[x.from+i]] }
+	}
+	for f in doc.list_of(d, both[1]) {
+		let n = doc.list_of(d, f)
+		let nothing = doc.At { row: -1 }
+		let x = fields.narrow(fields.whole_at(d, len(n)>0 ? n[0] : nothing, 0)?)
+		let y = fields.narrow(fields.whole_at(d, len(n)>1 ? n[1] : nothing, 0)?)
+		if x>=0&&y>=0&&x<wide&&y<high { fixed[y*wide+x] = fields.narrow(fields.whole_at(d, len(n)>2 ? n[2] : nothing, 0)?) }
+	}
+	return true
+}
+
+// Chance for a cell.
+fn hash(seed, x, y: int) -> long = long(_hash(u64(long(seed)&4294967295), x, y))
+
+fn _hash(seed: u64, x, y: int) -> u64 {
+	let low = u64(4294967295)
+	var h = (seed*2654435769^u64(long(x)&4294967295)*73856093^u64(long(y)&4294967295)*19349663)&low
+	h = (h^h>>13)*1540483477&low
+	h = (h^h>>15)*668265261&low
+	return h^h>>16
+}
+
+// The cells around as bits, N 1, NE 2, E 4 and so on: a corner counts only between two sides that do.
+fn _shape(m: int) -> int {
+	var out = m&85
+	if m&5==5 { out |= m&2 }
+	if m&20==20 { out |= m&8 }
+	if m&80==80 { out |= m&32 }
+	if m&65==65 { out |= m&128 }
+	return out
+}
+
+fn _shapes() -> [int] {
+	let out = array(256, 0)
+	var count = 0
+	for m in 0..256 {
+		if _shape(m)!=m { continue }
+		out[m] = count
+		count++
+	}
+	for m in 0..256 { out[m] = out[_shape(m)] }
+	return out
+}
+
+let _BLOBS = _shapes()
+
+// Which one of the 47 tiles.
+fn blob(around: int) -> int = _BLOBS[around&255]
+
+fn _pick(set: [int], row: int, h: u64) -> int {
+	let from = set[row+PLAIN]
+	let end = from+2*set[row+PLAINS]
+	if from==end { return -1 }
+	if end==from+2 { return set[from] }
+	var all: long = 0
+	for i in from..end { if (i-from)%2==1 { all += long(set[i]) } }
+	var rest = long(h%u64(all&4294967295))
+	var i = from
+	while i<end {
+		if rest<long(set[i+1]) { return set[i] }
+		rest -= long(set[i+1])
+		i += 2
+	}
+	return set[end-2]
+}
+
+struct Map {
+	set: [int]
+	sorts: [u8]
+	fixed: [int]
+	wide, high: int
+	seed: int
+}
+
+// What lies outside of the map counts as the same: there is no shore along its border.
+fn _same(m: Map, row, x, y: int) -> bool {
+	if x<0||y<0||x>=m.wide||y>=m.high { return true }
+	let sort = int(m.sorts[y*m.wide+x])
+	return (m.set[row+NEAR+(sort>>5)]>>(sort&31)&1)!=0
+}
+
+// The lower and the upper tile of all cells of a part of the map, -1 for none.
+fn show(m: Map, left, top, across, down: int, out: [int]) {
+	let set = m.set
+	let seed = u64(long(m.seed)&4294967295)
+	let next = seed+1&4294967295
+	var at = 0
+	for y in top..top+down {
+		for x in left..left+across {
+			let row = HEAD+SORT*min(int(m.sorts[y*m.wide+x]), set[SORTS]-1)
+			let under = set[row+UNDER]
+			var lower = under
+			var upper = m.fixed[y*m.wide+x]
+			if upper<0 {
+				let join = set[row+JOIN]
+				var full = true
+				if join!=0 {
+					let n = _same(m, row, x, y-1)
+					let e = _same(m, row, x+1, y)
+					let s = _same(m, row, x, y+1)
+					let w = _same(m, row, x-1, y)
+					let sides = (n ? 1 : 0)|(e ? 4 : 0)|(s ? 16 : 0)|(w ? 64 : 0)
+					// a corner without both of its sides changes nothing
+					var corners = 0
+					if n&&e&&_same(m, row, x+1, y-1) { corners |= 2 }
+					if s&&e&&_same(m, row, x+1, y+1) { corners |= 8 }
+					if s&&w&&_same(m, row, x-1, y+1) { corners |= 32 }
+					if n&&w&&_same(m, row, x-1, y-1) { corners |= 128 }
+					full = sides==85&&corners==170
+					if !full||set[row+PLAINS]==0 {
+						var index = 0
+						if join==MASK {
+							index = sides&1|sides>>1&2|sides>>2&4|sides>>3&8
+						} else if join==CORNER {
+							index = corners>>1&1|corners>>2&2|corners>>3&4|corners>>4&8
+						} else {
+							index = _BLOBS[sides|corners]
+						}
+						upper = set[set[row+JOINED]+index]
+						if full { lower = -1 }
+					}
+				}
+				if full&&(join==0||set[row+PLAINS]>0) {
+					upper = _pick(set, row, _hash(seed, x, y))
+					lower = -1
+				}
+			}
+			out[at] = lower>=0 ? _pick(set, HEAD+SORT*lower, _hash(next, x, y)) : -1
+			out[at+1] = upper
+			at += 2
+		}
+	}
+}
+
+// What stands in place `what` of its sort, for every cell.
+fn _each(set: [int], sorts: [u8], what, add: int, out: [u8], from: int) {
+	let of = array(256, 0)
+	for i in 0..256 { of[i] = set[HEAD+SORT*min(i, set[SORTS]-1)+what]+add }
+	for i in 0..len(sorts) { if of[sorts[i]]>=add { out[from+i] = of[sorts[i]] } }
+}
+
+fn letters(set: [int], sorts: [u8]) -> [u8] {
+	let out: [u8] = array(len(sorts), 0)
+	_each(set, sorts, LETTER, 0, out, 0)
+	return out
+}
+
+// Rows of letters over `out`, which has `wide` places for each of `high` rows.
+fn _copy(d: doc.Doc, list: doc.At, wide, high: int, out: [u8], start: int) {
+	let rows = doc.list_of(d, list)
+	for y in 0..min(len(rows), high) {
+		if doc.kind_of(d, rows[y])!=data.TEXT { continue }
+		let x = d.rows[rows[y].row]
+		let from = x.count>0 ? d.plain : d.text
+		for i in 0..min(x.to-x.from, wide) { out[start+y*wide+i] = from[x.from+i] }
+	}
+}
+
+// The ground that the game is played on: the letters of all cells; their levels, if a sort has one (list 0 has those of the map); a map of
+// amounts for each resource of the sorts; then the rows of other maps of amounts (lists 1 and on), empty where the tiles have a resource.
+fn bake(set: [int], d: doc.Doc, sorts: [u8], wide, high: int) -> [u8] {
+	let size = wide*high
+	let zero = int('0')
+	var levels = false
+	var resources = 0
+	for i in 0..set[SORTS] {
+		levels = levels||set[HEAD+SORT*i+LEVEL]>=0
+		resources = max(resources, set[HEAD+SORT*i+FIELD]+1)
+	}
+	let out: [u8] = array(size*(1+(levels ? 1 : 0)+resources), zero)
+	_each(set, sorts, CELL, 0, out, 0)
+	var at = size
+	let lists = doc.list_of(d, doc.At { row: 0 })
+	if levels {
+		_copy(d, lists[0], wide, high, out, at)
+		_each(set, sorts, LEVEL, zero, out, at)
+		at += size
+	}
+	if resources==0 { return out }
+	let some = array(256, -1)
+	let much = array(256, 0)
+	for i in 0..256 {
+		some[i] = set[HEAD+SORT*min(i, set[SORTS]-1)+FIELD]
+		much[i] = set[HEAD+SORT*min(i, set[SORTS]-1)+DENSITY]
+	}
+	for i in 0..size { if some[sorts[i]]>=0 { out[at+size*some[sorts[i]]+i] = zero+much[sorts[i]] } }
+	for k in 1..len(lists) {
+		let rows = doc.list_of(d, lists[k])
+		for y in 0..len(rows) {
+			if doc.kind_of(d, rows[y])!=data.TEXT { continue }
+			let x = d.rows[rows[y].row]
+			let from = x.count>0 ? d.plain : d.text
+			for i in 0..x.to-x.from {
+				push(out, i<wide&&y<high&&some[sorts[y*wide+i]]>=0 ? zero : int(from[x.from+i]))
+			}
+		}
+	}
+	return out
+}
+
+test "47 tiles" {
+	assert blob(0)==0&&blob(2)==0&&blob(255)==46
+}
+
+test "reads tiles and shows them" {
+	let text = data.bytes_of("{\"atlas\":\"a.png\",\"terrains\":[{\"id\":\"sand\",\"tiles\":[0,{\"tile\":1,\"weight\":0.5}]},{\"id\":\"water\",\"under\":\"sand\",\"cell\":\"~\",\"autotile\":{\"type\":\"mask16\",\"first\":16}}]}")
+	if let d = doc.open(text) {
+		let t = read(d, real.Fix { raw: 65536 })?
+		assert t.texts[0]=="tileset"&&t.set[SORTS]==2&&t.set[HEAD+SORT+CELL]=='~'
+		let sorts: [u8] = [0, 0, 0, 0, 1, 0, 0, 0, 0]
+		let out = array(18, 0)
+		show(Map { set: t.set, sorts, fixed: array(9, -1), wide: 3, high: 3, seed: 5 }, 0, 0, 3, 3, out)
+		assert out[9]==16&&out[8]>=0&&out[0]==-1&&out[1]>=0
+	} else {
+		assert false
+	}
+}

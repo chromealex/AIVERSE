@@ -12,6 +12,8 @@ use nexus
 use oath
 use palimpsest
 use parallax
+use plants
+use plate
 use polaris
 use resonance
 use rooms
@@ -23,9 +25,10 @@ use town
 use transmute
 use umbra
 use workshop
+use xr_room
 
-// Shapes of meshes.fdg: 0 a plate, 1 a ring with the radius `detail` of its tube, 2 a box with edges of the radius `detail`
-fn _mesh(shape: int, size: vec3, detail: f32) -> meshes.Mesh { return shape==0 ? meshes.plate() : shape==1 ? meshes.ring(detail) : meshes.rounded(size, detail) }
+// Shapes of meshes.fdg: 0 a plate, 1 a ring with the radius `detail` of its tube, 2 a box with edges of the radius `detail`, 3 a flat ring
+fn _mesh(shape: int, size: vec3, detail: f32) -> meshes.Mesh { return shape==0 ? meshes.plate() : shape==1 ? meshes.ring(detail) : shape==3 ? meshes.hoop() : meshes.rounded(size, detail) }
 
 @export(nemi_demos_corners) fn corners(shape: int, x, y, z, detail: f32) -> [f32] { return _mesh(shape, vec3(x, y, z), detail).corners }
 @export(nemi_demos_indices) fn indices(shape: int, x, y, z, detail: f32) -> [int] { return _mesh(shape, vec3(x, y, z), detail).indices }
@@ -185,3 +188,33 @@ fn _mesh(shape: int, size: vec3, detail: f32) -> meshes.Mesh { return shape==0 ?
 	stands.plinths(s, gap, high)
 	return s.rows
 }
+
+// The plate of the sprite grid demo, see plate.fdg
+@export(nemi_demos_plate_painting) fn plate_painting() -> [u8] { return plate.painting() }
+@export(nemi_demos_plate_recipe) fn plate_recipe(columns: int, hits: [f32], strength, radius: int) -> str {
+	return plate.recipe(columns, hits, strength, radius)
+}
+@export(nemi_demos_plate_corners) fn plate_corners(columns: int, points: [f32], middle: f32) -> [f32] { return plate.corners(columns, points, middle) }
+@export(nemi_demos_plate_triangles) fn plate_triangles(columns, rows: int) -> [int] { return plate.triangles(columns, rows) }
+@export(nemi_demos_plate_lines) fn plate_lines(columns: int, points: [f32], middle: f32) -> [f32] { return plate.lines(columns, points, middle) }
+
+// Colours and places of plants, see plants.fdg
+@export(nemi_demos_leaf) fn leaf(name: str, season: int) -> vec4 { return plants.leaf(name, season) }
+@export(nemi_demos_season_ground) fn season_ground(season: int) -> [vec4] { return plants.season_ground(season) }
+@export(nemi_demos_wood) fn wood(count: int) -> [vec4] { return plants.wood(count) }
+@export(nemi_demos_plot_ground) fn plot_ground(moisture: f32, meadow: bool) -> [vec4] { return plants.plot_ground(moisture, meadow) }
+@export(nemi_demos_plant) fn plant(foliage: f32, meadow: bool) -> vec4 { return plants.plant(foliage, meadow) }
+@export(nemi_demos_clump) fn clump(size: f32) -> [vec4] { return plants.clump(size) }
+@export(nemi_demos_tussock) fn tussock(paint: [int]) -> [vec4] { return plants.tussock(paint) }
+@export(nemi_demos_sign) fn sign(size, time: f32, meadow: bool) -> vec3 { return plants.sign(size, time, meadow) }
+@export(nemi_demos_compared) fn compared(rows: [long]) -> [int] { return plants.compared(rows) }
+
+// The room of the XR demo, see xr_room.fdg
+@export(nemi_demos_xr_ray) fn xr_ray(ax, ay, az, bx, by, bz: f32) -> xr_room.DemosXrHit { return xr_room.ray(vec3(ax, ay, az), vec3(bx, by, bz)) }
+@export(nemi_demos_xr_hands) fn xr_hands(step, info_x, info_y, info_z, menu_x, menu_y, menu_z: f32) -> [vec4] {
+	return xr_room.hands(step, vec3(info_x, info_y, info_z), vec3(menu_x, menu_y, menu_z))
+}
+@export(nemi_demos_xr_brightness) fn xr_brightness(width, height: int) -> [u8] { return xr_room.brightness(width, height) }
+@export(nemi_demos_xr_tones) fn xr_tones(width, height: int) -> [u8] { return xr_room.tones(width, height) }
+@export(nemi_demos_xr_distances) fn xr_distances(width, height: int) -> [f32] { return xr_room.distances(width, height) }
+@export(nemi_demos_xr_panel) fn xr_panel(second: bool) -> str { return second ? xr_room.info() : xr_room.menu() }

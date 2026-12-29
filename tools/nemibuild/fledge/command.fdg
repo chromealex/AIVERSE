@@ -1,8 +1,10 @@
 // The command `nemibuild`: what its line asks for, the checks before a build, the targets one after another. The builds themselves are in
 // platforms.fdg. All that is known stands in the facts of the work under the names of the flags without their dashes; what C++ still has to
 // know of them it hears with "set".
+use build_settings as asks
 use fs
 use game_data as data
+use game_options as chosen
 use platforms
 use plugin_files as native
 use tool_install as setup
@@ -332,7 +334,7 @@ fn _game(w: platforms.Work, release: bool) -> ! {
 	_protection(w, data.member(game, "protection"), release)?
 	_set(w, "exe", program_name(w.facts["name"]))
 	if !_only(w.facts["id"], c => _is_letter(c)||c=='.'||c=='_') { fail("id в game.json может содержать только латиницу, цифры, точки и _") }
-	if w.facts["key source"]=="server"&&!_is(w, "estimate") { let _ = w.ask("key grant", "", "") }
+	if w.facts["key source"]=="server"&&!_is(w, "estimate") { chosen.write_grant(w)? }
 }
 
 // A protected build (docs/protected-build.md). Its keys are made before anything else, so that the pack is sealed with those the program has.
@@ -404,6 +406,13 @@ fn _notices(w: platforms.Work, target: str) -> ! {
 	platforms.must(w, "cmake -DNEMI_NOTICE_ROOT="+q(w.facts["engine"])+" -DNEMI_NOTICE_OUTPUT="+out+" -DNEMI_PROJECT_NOTICES="+own+more+" -P "+script)?
 }
 
+// What a pack leaves out where nothing of the game uses it.
+fn _needs(w: platforms.Work) {
+	_set(w, "engine materials", chosen.uses_materials(w) ? "1" : "")
+	_set(w, "physis fx", chosen.uses_fire(w) ? "1" : "")
+	_set(w, "roads", chosen.uses_roads(w) ? "1" : "")
+}
+
 fn _build(w: platforms.Work) -> int! {
 	let _ = w.ask("project notices", chains.inside(w.m, w.facts["temp"], "project-notices.txt"), "")
 	let gone: [str] = []
@@ -414,7 +423,8 @@ fn _build(w: platforms.Work) -> int! {
 			continue
 		}
 		_notices(w, target)?
-		w.facts["small"] = w.ask("small", "", "")
+		w.facts["small"] = asks.small(platforms.game_doc(w), target, w.facts["config"])? ? "1" : ""
+		_needs(w)
 		platforms.build(w, target)?
 	}
 	if len(gone)>0 {
@@ -430,7 +440,7 @@ fn run(w: platforms.Work, args: [str]) -> int! {
 	let line = _read_line(w, args)?
 	if !line.good { return line.code }
 	if _is(w, "version") {
-		let _ = w.ask("version", "", "")
+		chosen.versions(w)
 		return 0
 	}
 	if _is(w, "migrate")&&w.facts["project"]!="" { return w.ask("migrate", "", "")=="" ? 0 : 1 }
@@ -464,9 +474,10 @@ fn run(w: platforms.Work, args: [str]) -> int! {
 	for target in _targets(w) {
 		_set(w, "profile", target)
 		if _is(w, "check engine modules") {
-			let flags = w.ask("module options", "", "")
+			let flags = chosen.modules(w)?
 			w.say(target+": "+(contains(flags, "NEMI_BUILD_STRATA") ? flags : "legacy defaults"))
 		} else {
+			_needs(w)
 			_estimate(w, target)
 		}
 	}
