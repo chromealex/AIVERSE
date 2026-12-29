@@ -1,0 +1,336 @@
+// Walls and ground of a world that comes in pieces (engine/world/CollisionStream.cpp): the pieces around the places that a match is about to need are put
+// among the solids, and a tick waits until they are there. Read and made ready beside the game, checked against the SHA-256 of the papers of the world.
+use cell_loads as loads
+use digests
+use game/actor_rules
+use game/num
+use game/pairs
+use game/vec
+use game_data as data
+use game_rows as doc
+use packet
+use rules_doc as rules
+use space
+use world_papers
+use world_solids
+
+struct Reach { // a box of the world
+	low, high: vec.V3
+}
+
+struct _Piece {
+	x, z: int
+	file, digest: str
+	bytes: long
+	first: long // the number before that of its first solid
+	solids: int // that are out
+	out: bool
+	points: int // along a side of its ground
+	ground: [long]
+}
+
+struct Made { // see world_papers.solids
+	all: [long]
+}
+
+struct Walls {
+	side: int // of a piece, in units
+	room: loads.Room
+	pieces: [_Piece] // by x, then z
+	loads: loads.Loads[Made]
+	solids: world_solids.Solids[num.Num]
+	made: [u64] // the next number for a solid
+	revision: long // of all that is out
+	broken: atomic // a file was not there, or was another one
+}
+
+const _FIRST: long = 2147483648 // solids of pieces have this and the numbers above
+const _EACH: long = 65536 // numbers of a piece
+const _MOST_SLOTS = 32768
+const _MOST_FILE = 33554432
+
+// Is this a world that comes in pieces?
+fn has_pieces(world: rules.Book[num.Num]) -> bool = rules.is_object(world, doc.At { row: 0 })&&rules.flag(world, doc.At { row: 0 }, "async", false)
+
+// `read` gives the bytes of a file; with `threads` it is called on other threads. A world among others has `slots` places for pieces from `slot` on, else 0.
+fn open(world: rules.Book[num.Num], read: fn(str) -> str!, threads: bool, solids: world_solids.Solids[num.Num], made: [u64], slot, slots: int) -> Walls! {
+	let f = world_papers.files(world)?
+	let count = int(f[6])
+	var first = _FIRST
+	if slots==0 {
+		if slot!=0 { fail("world: namespace firstSlot requires nonzero slotCount") }
+		for id in keys(solids.near.row) { if id>=_FIRST { fail("world: static collider IDs must be below 2147483648") } }
+	} else {
+		if slots<0||slot<0||slot>=_MOST_SLOTS||long(slot)+slots>_MOST_SLOTS||count>slots { fail("world: invalid or undersized collision namespace") }
+		first += _EACH*slot
+		for id in keys(solids.near.row) { if id>=first&&id<first+_EACH*slots { fail("world: collision namespace overlaps existing collider") } }
+	}
+	let digest: {str: str} = {}
+	for m in rules.members(world, rules.at(world, doc.At { row: 0 }, "assets")) { digest[m.name] = rules.as_text(world, m.value, "") }
+	let pieces: [_Piece] = []
+	for i in 0..count {
+		let at = 7+5*i
+		let file = rules.as_text(world, doc.At { row: int(f[at+2]) }, "")
+		push(pieces, _Piece { x: int(f[at]), z: int(f[at+1]), file, digest: digest[file], bytes: f[at+3], first: first+_EACH*i, solids: 0, out: false, points: 0, ground: [] })
+	}
+	let side = int(f[0])
+	let cell = solids.near.size
+	let broken = atomic(0)
+	let begin: fn(loads.Place) -> fn() -> Made! = at => _work(pieces[_find(pieces, at.x, at.z)], side, cell, read, broken)
+	let room = loads.Room { bytes: f[1], pieces: int(f[2]), again: f[3] }
+	let w = Walls { side, room, pieces, loads: loads.loads(room, f[4], int(f[5]), threads, begin), solids, made, revision: 0, broken }
+	for p in pieces { if !loads.offer(w.loads, _place(p), p.bytes) { fail("world: chunk exceeds staging budget") } }
+	return w
+}
+
+fn _place(p: _Piece) -> loads.Place = loads.Place { x: p.x, y: 0, z: p.z }
+
+// Where it is or would be.
+fn _spot(pieces: [_Piece], x, z: long) -> int = pairs.lower_by(pieces, x*4294967296+z, (p, v) => long(p.x)*4294967296+p.z<v)
+fn _find(pieces: [_Piece], x, z: int) -> int {
+	let i = _spot(pieces, x, z)
+	return i<len(pieces)&&pieces[i].x==x&&pieces[i].z==z ? i : -1
+}
+
+// ---- made ready ----
+
+fn _work(p: _Piece, side: int, cell: long, read: fn(str) -> str!, broken: atomic) -> fn() -> Made! {
+	let file = p.file
+	let digest = p.digest
+	let bytes = p.bytes
+	let x = p.x
+	let z = p.z
+	return () => _make(file, digest, bytes, x, z, side, cell, read, broken)
+}
+
+fn _hex(b: [u8]) -> str {
+	let signs = "0123456789abcdef"
+	let out: [u8] = []
+	for v in b {
+		push(out, signs[int(v)>>4])
+		push(out, signs[int(v)&15])
+	}
+	return str(out)
+}
+
+// The bytes of a file, if they are those of the papers.
+fn proven(read: fn(str) -> str!, file, digest: str) -> [u8]? {
+	if let text = read(file) {
+		if len(text)>_MOST_FILE { return none }
+		let all = data.bytes_of(text)
+		return _hex(digests.sha256(all))==digest ? all : none
+	} else _ { return none }
+}
+
+// The size of the C++ part that a piece was before, so that the papers of a world still say enough.
+const _HEAD = 80
+const _SOLID = 512
+const _CELL = 256
+const _MOST_CELLS = 4096
+
+fn _make(file, digest: str, bytes: long, x, z, side: int, cell: long, read: fn(str) -> str!, broken: atomic) -> Made! {
+	let text = proven(read, file, digest)
+	if text==none {
+		atomic_set(broken, 1)
+		fail("world.collision: read/hash failure: "+file)
+	}
+	let j = actor_rules.book_of(pairs.the(text))?
+	let all = world_papers.solids(j, side)?
+	let points = int(all[0])
+	var heights = points>0 ? 1 : 0
+	while heights<points*points { heights *= 2 }
+	var cost: long = _HEAD+8*long(heights)
+	let from = vec.V3 { x: num.of(long(x)*side), y: num.zero(), z: num.of(long(z)*side) }
+	var at = 3
+	for _ in 0..all[1] {
+		cost += _cost(_three(all, at)+from, _three(all, at+3)+from, cell)
+		if cost>bytes { fail("world.collision: reservedBytes too small") }
+		at += 6
+	}
+	at += points*points
+	for _ in 0..all[2] {
+		var low = _three(all, at)
+		var high = low
+		for k in [at+3, at+6] {
+			low = _least(low, _three(all, k))
+			high = _most(high, _three(all, k))
+		}
+		cost += _cost(low+from, high+from, cell)
+		if cost>bytes { fail("world.collision: reservedBytes too small") }
+		at += 9
+	}
+	return Made { all }
+}
+
+fn _least(a, b: vec.V3) -> vec.V3 = vec.V3 { x: num.least(a.x, b.x), y: num.least(a.y, b.y), z: num.least(a.z, b.z) }
+fn _most(a, b: vec.V3) -> vec.V3 = vec.V3 { x: num.most(a.x, b.x), y: num.most(a.y, b.y), z: num.most(a.z, b.z) }
+
+fn _cost(low, high: vec.V3, cell: long) -> long {
+	var n: long = 1
+	for v in [[low.x, high.x], [low.y, high.y], [low.z, high.z]] {
+		n *= _down(num.steps(v[1]), cell)-_down(num.steps(v[0]), cell)+1
+		if n>_MOST_CELLS { return _SOLID+_CELL } // kept apart as large
+	}
+	return _SOLID+_CELL*n
+}
+
+fn _down(a, b: long) -> long = a>=0 ? a/b : -((b-1-a)/b)
+
+fn _real(n: long) -> num.Num = packet.of_bits(num.zero(), n)
+fn _three(all: [long], i: int) -> vec.V3 = vec.V3 { x: _real(all[i]), y: _real(all[i+1]), z: _real(all[i+2]) }
+fn _space(v: vec.V3) -> space.Three[num.Num] = space.Three { x: v.x, y: v.y, z: v.z }
+fn _face(all: [long], i: int, from: vec.V3) -> world_solids.Face[num.Num] {
+	return world_solids.Face { a: _space(_three(all, i)+from), b: _space(_three(all, i+3)+from), c: _space(_three(all, i+6)+from) }
+}
+
+// ---- into the world and out of it ----
+
+// Grounds side by side have the same heights along the edge.
+fn _fits(w: Walls, p: _Piece, n: int, ground: [long], from: int) -> bool {
+	if n==0 { return true }
+	for way in 0..4 {
+		let dx = way==0 ? -1 : way==1 ? 1 : 0
+		let dz = way==2 ? -1 : way==3 ? 1 : 0
+		let k = _find(w.pieces, p.x+dx, p.z+dz)
+		if k<0||!w.pieces[k].out||w.pieces[k].points==0 { continue }
+		let other = w.pieces[k]
+		if other.points!=n { return false }
+		for i in 0..n {
+			let a = dx<0 ? i*n : dx>0 ? i*n+n-1 : dz<0 ? i : (n-1)*n+i
+			let b = dx<0 ? i*n+n-1 : dx>0 ? i*n : dz<0 ? (n-1)*n+i : i
+			if ground[from+a]!=other.ground[b] { return false }
+		}
+	}
+	return true
+}
+
+fn _publish(w: Walls, at: loads.Place, m: Made) -> ! {
+	let p = w.pieces[_find(w.pieces, at.x, at.z)]
+	let all = m.all
+	let n = int(all[0])
+	let boxes = int(all[1])
+	if !_fits(w, p, n, all, 3+6*boxes) { fail("world.terrain: neighbor resolution or edge heights differ") }
+	let from = vec.V3 { x: num.of(long(p.x)*w.side), y: num.zero(), z: num.of(long(p.z)*w.side) }
+	p.out = true
+	for i in 0..boxes+int(all[2]) {
+		let id = p.first+1+i
+		var good = world_solids.row(w.solids, id)<0
+		if good {
+			w.made[0] += 1
+			if i<boxes {
+				let k = 3+6*i
+				good = world_solids.put(w.solids, id, world_solids.Sides { low: _space(_three(all, k)+from), high: _space(_three(all, k+3)+from) }, w.made[0])
+			} else { good = world_solids.put_face(w.solids, id, _face(all, 3+6*boxes+n*n+9*(i-boxes), from), w.made[0]) }
+		}
+		if !good {
+			_retire(w, at)
+			fail("chunk publication failed")
+		}
+		p.solids += 1
+	}
+	p.points = n
+	p.ground = all[3+6*boxes..3+6*boxes+n*n]
+	w.revision += 1
+}
+
+fn _retire(w: Walls, at: loads.Place) {
+	let p = w.pieces[_find(w.pieces, at.x, at.z)]
+	if !p.out { return }
+	for i in 0..p.solids { world_solids.erase(w.solids, p.first+1+i) }
+	p.out = false
+	p.solids = 0
+	p.points = 0
+	p.ground = []
+	w.revision += 1
+}
+
+// ---- what a match needs ----
+
+const _LEAST: long = -2147483648
+const _LAST: long = 2147483647
+
+fn _in(w: Walls, x: num.Num) -> long = min(max(_down(num.steps(x), long(w.side)*65536), _LEAST), _LAST)
+
+// Rows of the pieces that these boxes touch, however high or low they are.
+fn _touched(w: Walls, places: [Reach]) -> [int] {
+	let on = array(len(w.pieces), false)
+	for r in places {
+		let x = _in(w, r.high.x)
+		let low = _in(w, r.low.z)
+		let high = _in(w, r.high.z)
+		var i = _spot(w.pieces, _in(w, r.low.x), low)
+		while i<len(w.pieces)&&w.pieces[i].x<=x {
+			let p = w.pieces[i]
+			if p.z<low { i = _spot(w.pieces, p.x, low) } else if p.z>high { i = _spot(w.pieces, long(p.x)+1, low) } else {
+				on[i] = true
+				i += 1
+			}
+		}
+	}
+	return filter(range(0, len(on)), i => on[i])
+}
+
+// Why all of these can never be there at once; "" if they can.
+fn too_much(w: Walls, places: [Reach]) -> str {
+	let all = _touched(w, places)
+	if len(all)>w.room.pieces { return "collision pin set exceeds maxResidentChunks" }
+	var bytes: long = 0
+	for i in all { bytes += w.pieces[i].bytes }
+	return bytes>w.room.bytes ? "collision pin set exceeds maxResidentBytes" : ""
+}
+
+const _AT_ONCE = 4 // pieces that one call begins and publishes
+
+// Asks for the pieces of all these places; those of `ahead` are not waited for, and only asked for if there is room. True: a tick may begin.
+fn bring(w: Walls, places, ahead: [Reach]) -> bool {
+	let both = places[..]
+	pairs.append(both, ahead)
+	let need = _touched(w, places)
+	let asked = len(ahead)>0&&too_much(w, both)=="" ? _touched(w, both) : need
+	let names = map(asked, i => _place(w.pieces[i]))
+	loads.renew(w.loads, [], names, _AT_ONCE, _AT_ONCE, 9223372036854775807, (at, m) => _publish(w, at, m), at => _retire(w, at))
+	if len(ahead)==0 { return loads.is_whole(w.loads) }
+	return w.loads.wrong==""&&all(need, i => w.pieces[i].out)
+}
+
+fn covers(w: Walls, low, high: vec.V3) -> bool = all(_touched(w, [Reach { low, high }]), i => w.pieces[i].out)
+
+fn around(at: vec.V3, r: num.Num) -> Reach {
+	let e = vec.V3 { x: r, y: r, z: r }
+	return Reach { low: at-e, high: at+e }
+}
+
+fn close_walls(w: Walls) { loads.close_all(w.loads, at => _retire(w, at)) }
+
+// ---- a world as a whole ----
+
+// The first file, in order of names, that is not there or is another one than the papers say; "" if all are right.
+fn first_wrong(world: rules.Book[num.Num], read: fn(str) -> str!) -> str {
+	let digest: {str: str} = {}
+	for m in rules.members(world, rules.at(world, doc.At { row: 0 }, "assets")) { digest[m.name] = rules.as_text(world, m.value, "") }
+	for file in pairs.in_order_of_keys(digest) { if proven(read, file, digest[file])==none { return file } }
+	return ""
+}
+
+// Names the rules and the map, with the papers of its world, that a save belongs to.
+fn identity(rules_text, map_text: str) -> str! {
+	let all: [u8] = []
+	for text in ["aiverse.actor.portable.stream.v1", _plain(rules_text)?, _plain(map_text)?] {
+		for i in 0..8 { push(all, int(long(len(text))>>(8*i)&255)) }
+		pairs.append(all, data.bytes_of(text))
+	}
+	return "aiverse.actor.portable.stream.v1:"+_hex(digests.sha256(all))
+}
+
+fn _plain(text: str) -> str! = rules.json(actor_rules.book(text)?, doc.At { row: 0 })
+
+test "a world is whole, and has a name" {
+	let good = _hex(digests.sha256(data.bytes_of("abc")))
+	if let b = actor_rules.book("{\"async\":true,\"assets\":{\"b\":\""+good+"\",\"a\":\""+good+"\"}}") {
+		let read: fn(str) -> str! = f => f=="gone" ? fail("gone") : "abc"
+		assert first_wrong(b, read)==""
+		let other: fn(str) -> str! = f => f=="b" ? "abd" : "abc"
+		assert first_wrong(b, other)=="b"
+	} else e { assert e=="" }
+	if let name = identity("{\"a\": 1.5, \"b\":[true, null]}", "{}") { assert name=="aiverse.actor.portable.stream.v1:5f35c5df3f5c44117cfa518c8249fcd458324ce87c0a11282c335706ba072b75" } else e { assert e=="" }
+}

@@ -10,8 +10,15 @@ struct Doc {
 value struct At { row: int } // -1: there is none
 
 fn open(text: [u8]) -> Doc? {
+	if let d = read(text) { return d } else _ { return none }
+}
+
+// The same, and what is wrong with the text.
+fn read(text: [u8]) -> Doc! {
 	let d = Doc { text: text, plain: array(len(text), 0), rows: array(data.most_rows(len(text)), data.TextSpot { kind: 0, from: 0, to: 0, count: 0 }) }
-	return data.scan(text, d.rows, d.plain)=="" ? d : none
+	let wrong = data.scan(text, d.rows, d.plain)
+	if wrong!="" { fail(wrong) }
+	return d
 }
 
 fn kind_of(d: Doc, at: At) -> int = at.row<0 ? data.NOTHING : d.rows[at.row].kind
