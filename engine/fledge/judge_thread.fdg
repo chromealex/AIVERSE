@@ -1,0 +1,28 @@
+// A judge of matches (match_host.Judge) that works in its own thread, for a program whose `decide` is small enough to be checked for data races.
+//
+//   settings.judge = judge_thread.in_thread(c => decide(c))
+// GPU-TWIN: exempt — it starts a thread.
+// SIMD: exempt — the same.
+use match_host as host
+
+fn _decide(decide: fn(host.Case) -> host.Judgement, c: host.Case, done: atomic) -> host.Judgement {
+	let r = decide(c)
+	atomic_set(done, 1)
+	return r
+}
+
+fn in_thread(decide: fn(host.Case) -> host.Judgement) -> host.Judge = host.Judge { begin: c => _begin(decide, c) }
+
+fn _begin(decide: fn(host.Case) -> host.Judgement, c: host.Case) -> host.Judging {
+	let done = atomic(0)
+	let run: fn(host.Case, atomic) -> host.Judgement = (c, done) => _decide(decide, c, done)
+	let work = spawn run(c, done)
+	return host.Judging { ready: () => _ready(work, done), stop: () => _stop(work) }
+}
+
+fn _ready(work: task[host.Judgement], done: atomic) -> host.Judgement? {
+	if atomic_get(done)==0 { return none }
+	return wait(work)
+}
+
+fn _stop(work: task[host.Judgement]) { let _ = wait(work) }

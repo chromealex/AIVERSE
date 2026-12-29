@@ -1,0 +1,127 @@
+use character_files as people
+use encoding
+use fs
+use game_data as data
+use markup_scope
+use map_doc
+use preview_page
+use preview_rooms as rooms
+use pulse_map
+use real
+use scene_boxes as boxes
+use studio_files as files
+use studio_layers
+
+fn _none(_: str) -> [u8]! { fail("none") }
+fn _b(v: f32) -> str = str(encoding.f32_bits(f64(v+0.0)))
+fn _bs(all: [f32]) -> str = join(map(all, v => _b(v)), ",")
+
+fn _boxes[T: real.Real](map: str, is_scene: bool, level: f32, ids: str, one: T) -> str! {
+	let d = map_doc.from_json(data.parse(map)?, _none)?.map
+	let out: [str] = []
+	for b in boxes.all(d, is_scene, level, one) {
+		push(out, b.id+" "+_bs([b.x, b.y, b.z, b.half_x, b.half_y, b.half_z, b.r, b.g, b.b, b.yaw])+" "+str(b.light)+" "+str(b.is_wall)+" "+_bs([b.x-b.wide, b.y-b.half_y, b.z-b.deep, b.x+b.wide, b.y+b.half_y, b.z+b.deep]))
+	}
+	for id in split(ids, " ") { push(out, data.write(boxes.picked(d, id))) }
+	return join(out, "\n")
+}
+@export(try40_boxes) fn try_boxes(map: str, is_scene: bool, level: f32, ids: str, float: int) -> str! =
+	float!=0 ? _boxes(map, is_scene, level, ids, real.Float { v: 1.0 })? : _boxes(map, is_scene, level, ids, real.Fix { raw: 65536 })?
+
+fn _check_look(d: data.Node) -> data.Node! {
+	if d.kind!=data.OBJECT||data.member(d, "bad").kind!=data.NOTHING { fail("bad look") }
+	return d
+}
+fn _check_face(d: data.Node) -> data.Node! {
+	if d.kind!=data.OBJECT { fail("bad face") }
+	return d
+}
+fn _rules() -> people.Rules = people.Rules { look: _check_look, face: _check_face }
+
+fn _pixels(b: [u8]) -> files.Pixels? = len(b)<2||int(b[0])==0||int(b[1])==0||len(b)!=2+4*int(b[0])*int(b[1]) ? none : files.Pixels { w: int(b[0]), h: int(b[1]), px: b[2..] }
+fn _picture(dir, path: str) -> files.Pixels? {
+	if starts_with(path, "packed") { return files.Pixels { w: 1, h: 1, px: [1, 2, 3, 200] } }
+	if let b = files.overlay_file(dir, path) { return _pixels(b) }
+	return none
+}
+fn _file(b: [u8]?) -> str = str(b??data.bytes_of("(none)"))
+fn _web(w: files.WebFile?) -> str {
+	if let f = w { return fs.base(f.path)+" "+f.mime }
+	return "(none)"
+}
+
+fn _stems(name: str) -> [str] = match name {
+	"oak" => ["oak_bark", "oak_leaves"]
+	"fir" => ["spruce_bark", "spruce_leaves"]
+	_ => []
+}
+
+fn _run(op, dir, a, b, c: str) -> str! {
+	match op {
+		"rigs" => { return data.write(files.listed(files.rigs(), dir, "rigs")?) }
+		"rig" => { return data.write(files.read_rig(dir, a)?) }
+		"save rig" => { return data.write(files.save_rig(dir, a, data.parse(b)?)?) }
+		"looks" => { return data.write(files.listed(files.looks(), dir, "looks")?) }
+		"look" => { return data.write(people.read_look(dir, a, _rules())?) }
+		"save look" => { return data.write(people.save_look(dir, a, data.parse(b)?, _rules())?) }
+		"pictures" => { return data.write(people.pictures(dir)?) }
+		"packages" => { return data.write(people.packages(dir)?) }
+		"pack" => { return data.write(people.pack(dir, a, b)?) }
+		"unpack" => { return data.write(people.unpack(dir, a, _rules())?) }
+		"web" => { return _web(files.web_file(dir, a)) }
+		"content" => { return _file(files.content_file(dir+"/content", a)) }
+		"overlay" => { return _file(files.overlay_file(dir, a)) }
+		"texture" => { return _file(files.forest_texture(dir, a)) }
+		"stamps" => { return join(map(files.forest_stamps(dir, data.parse(a)?, _stems), s => s.name+" "+str(s.bytes)), "\n") }
+		"map" => {
+			let m = files.maps(dir, 900)?
+			let path = files.map_file(m, a)?
+			let first = files.read_map(m, path)?
+			let second = files.file_beside(m, path, b)?
+			return first+"|"+files.read_map(m, second)?+"|"+files.read_map(m, second)?
+		}
+		"icons" => {
+			let out = data.new_object()
+			files.overlay_pictures(data.parse(a)?, p => _picture(dir, p), p => p.px, out)
+			return data.write(out)
+		}
+		"digest" => { return markup_scope.project_digest(dir) }
+		"scope" => { return markup_scope.scope(a, b, c, "00000000000000000000000000000001", 1)==none ? "no" : "yes" }
+		"grant" => { return preview_page.grant_script(rooms.Grant { package: "p", project: "x", maps: split(a, " "), picking: b=="true" }) }
+		"page" => { return preview_page.page(preview_page.sample()) }
+		"layers" => {
+			let l = studio_layers.layers()
+			let out: [str] = []
+			for x in split(a, "\n") { push(out, _why(_nature(l, x))) }
+			for x in split(b, "\n") { push(out, _why(_live(l, x))) }
+			push(out, data.write(studio_layers.nature_shown(l, true)?)+data.write(studio_layers.nature_shown(l, false)?)+data.write(l.live)+str(studio_layers.shows_planet(l)))
+			return join(out, "\n")
+		}
+		_ => fail("what")
+	}
+}
+fn _nature(l: studio_layers.Layers, x: str) -> bool! {
+	studio_layers.change_nature(l, data.parse(x[1..])?, x[0]=='a')?
+	return true
+}
+fn _live(l: studio_layers.Layers, x: str) -> bool! {
+	studio_layers.change_live(l, data.parse(x)?)?
+	return true
+}
+fn _why(r: bool!) -> str {
+	match r {
+		ok(_) => { return "" }
+		err(why) => { return str(why) }
+	}
+}
+@export(try40_run) fn run(op, dir, a, b, c: str) -> str {
+	match _run(op, dir, a, b, c) {
+		ok(s) => { return s }
+		err(why) => { return "!"+str(why) }
+	}
+}
+@export(try40_pulse) fn pulse(dir, map, manifest, text, path, saved, report: str, changed: bool) -> str! {
+	let d = map_doc.from_json(data.parse(map)?, _none)?.map
+	return data.write(pulse_map.view(pulse_map.Open { project: dir, manifest: data.parse(manifest)?, manifest_text: text, is_changed: changed, map: d, path, revision: 4, is_saved: b => b==saved }, data.parse(report)?, u64(13)))
+}
+@export(try40_mark) fn mark(text: str) -> str = pulse_map.identity(text)

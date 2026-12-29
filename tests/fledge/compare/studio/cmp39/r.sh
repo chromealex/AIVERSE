@@ -1,0 +1,1 @@
+[ -n "$NC" ] || bash ../next/cc.sh -iquote $PWD/shadow -O1 -ffunction-sections -c $PWD/cmp.cpp -o $PWD/cmp.o 2>&1 | grep -E "error" | head; bash go.sh | cut -c1-260; for i in 1 2 3 4; do (timeout 60 ./cmp ${1:-150} $i > r$i.txt) & done; wait; tail -qn1 r?.txt; cut -c1-500 r?.txt | grep  -A3 "^differ" | head -${2:-60}
