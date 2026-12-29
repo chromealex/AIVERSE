@@ -44,6 +44,18 @@ std::string fromHex(std::string_view from) {
     return text(out);
 }
 
+std::string bytesToHex(std::string_view bytes) {
+    const EditorMemory memory;
+    return text(nemi_editor_fdg_layer_hex(given(bytes)));
+}
+
+std::string hexToBytes(std::string_view from) {
+    const EditorMemory memory;
+    fl_str out{};
+    need(nemi_editor_fdg_layer_bytes(given(from), &out));
+    return text(out);
+}
+
 std::vector<TextSlot> wavefrontSlots(std::string_view from, bool obj) {
     const EditorMemory memory;
     const auto found = nemi_editor_fdg_wavefront(given(from), obj);

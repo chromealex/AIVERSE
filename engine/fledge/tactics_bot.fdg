@@ -1,0 +1,114 @@
+// A bot for fights of tactics_turns.fdg that only knows what its team sees. For the unit whose turn it is it looks at every cell that it can
+// reach, cheapest first, and weighs the shot from there, what enemies in sight could do to it, cover, and the way to a goal.
+use tactics_board as board
+use tactics_turns as turns
+
+value struct TacticsWeights {
+	most: long // looks at an enemy from a cell
+	damage, kill, threat, cover, advance, overwatch: int
+}
+
+value struct TacticsChoice {
+	score: long
+	target: long
+	kind, cell: int
+	looks: long // -1 for no choice
+}
+
+fn valid(w: TacticsWeights) -> bool = w.most>=1&&w.most<=100000&&w.damage>=0&&w.kill>=0&&w.threat>=0&&w.cover>=0&&w.advance>=0&&w.overwatch>=0
+
+fn _none() -> TacticsChoice = TacticsChoice { score: 0, target: 0, kind: turns.END, cell: -1, looks: -1 }
+
+struct _Foe {
+	id: long
+	cell, health, walk: int
+	d: turns.TacticsKind
+}
+
+// What `active` of the units in sight should do; `goal` is a cell to go to while no enemy is seen, or -1.
+fn choose(s: turns.Scene, units: [turns.TacticsSight], team: int, active: long, winner, goal: int, w: TacticsWeights) -> TacticsChoice {
+	if !valid(w)||active==0||winner!=turns.NOBODY||!turns.valid(s) { return _none() }
+	var me = -1
+	for i in 0..len(units) { if units[i].id==active { me = i } }
+	if me<0||units[me].team!=team||units[me].health<=0||!board.inside(s.b, units[me].cell) { return _none() }
+	let kind = turns.kind_of(s, units[me].def)
+	if kind<0||units[me].points<0||units[me].points>10 { return _none() }
+	let d = s.kinds[kind]
+	let points = units[me].points
+	let start = units[me].cell
+	if points==0 { return TacticsChoice { score: 0, target: 0, kind: turns.END, cell: -1, looks: 0 } }
+	let foes: [_Foe] = []
+	let held: [u8] = array(len(s.b.cells), board.FREE)
+	for u in units {
+		let k = turns.kind_of(s, u.def)
+		if u.health<=0||!board.inside(s.b, u.cell)||k<0 { continue }
+		held[u.cell] = u.team==team ? board.PASS : board.TAKEN
+		if u.team!=team { push(foes, _Foe { id: u.id, cell: u.cell, health: u.health, walk: s.kinds[k].reach*s.kinds[k].points, d: s.kinds[k] }) }
+	}
+	let per = d.reach*board.STEP
+	let costs = array(len(s.b.cells), 0)
+	board.reach(s.b, [], start, points*per, held, _ => 0, costs, array(len(costs), 0))
+	let cells: [int] = []
+	for c in 0..len(costs) { if board.may_stop(costs, held, start, c) { push(cells, c) } }
+	sort_by(cells, c => costs[c])
+	var looks: long = 0
+	var best: long = 0
+	var found = false
+	var kind_best = turns.END
+	var cell_best = -1
+	var target_best: long = 0
+	for n in 0..len(cells)+1 {
+		if looks>=w.most { break }
+		let cell = n==0 ? start : cells[n-1]
+		let left = points-(n==0 ? 0 : max(1, (costs[cell]+per-1)/per))
+		var safe: long = 0
+		var gain: long = -1 // none
+		var act = turns.END
+		var target: long = 0
+		var nearest = 2147483647
+		var contact = false
+		for e in foes {
+			looks += 1
+			// The line may not be the same both ways.
+			let far = board.distance(s.b, cell, e.cell)
+			let shelter = board.shelter(s.b, cell, e.cell, s.laws.fire.cone)
+			if cell!=e.cell&&far<=min(e.d.most_range, e.d.sight)&&e.d.damage>0&&board.blocker(s.b, e.cell, cell)<0 {
+				safe -= long(board.chance(s.laws.fire, shelter, far, turns.aim(e.d), false))*e.d.damage*w.threat/1000
+			}
+			safe += long(shelter.cover)*w.cover
+			nearest = min(nearest, far)
+			contact = contact||far<=d.most_range+e.walk
+			if left<1||far>min(d.sight, d.most_range)||cell==e.cell||board.blocker(s.b, cell, e.cell)>=0 { continue }
+			let hers = board.shelter(s.b, e.cell, cell, s.laws.fire.cone)
+			let chance = long(board.chance(s.laws.fire, hers, far, turns.aim(d), false))
+			if chance==0 { continue }
+			let damage = d.damage+(hers.flanked ? d.flank_damage : 0)
+			let v = chance*min(damage, e.health)*w.damage/1000+(damage>=e.health ? chance*w.kill/1000 : 0)
+			if v>gain {
+				gain = v
+				act = turns.ATTACK
+				target = e.id
+			}
+		}
+		if len(foes)==0 {
+			looks += 1
+			if board.inside(s.b, goal) { safe -= long(board.distance(s.b, cell, goal))*w.advance }
+			var cover = 0
+			for i in board.neighbours(s.b, cell, true) { cover = max(cover, int(s.b.cells[i].cover)) }
+			safe += long(cover)*w.cover/2
+		} else { safe -= long(nearest)*w.advance/2 }
+		if left>=1&&contact&&w.overwatch>gain {
+			gain = w.overwatch
+			act = turns.WATCH
+			target = 0
+		}
+		let total = safe+max(gain, 0)
+		if found&&total<=best { continue }
+		found = true
+		best = total
+		kind_best = n>0 ? turns.MOVE : (gain>0 ? act : turns.END)
+		cell_best = n>0 ? cell : -1
+		target_best = n>0||gain<=0 ? 0 : target
+	}
+	return TacticsChoice { score: best, target: target_best, kind: kind_best, cell: cell_best, looks }
+}

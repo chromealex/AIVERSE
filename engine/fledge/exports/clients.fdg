@@ -1,4 +1,6 @@
 // C functions of the parts that belong to the clients of games and Lua.
+use actor_screen
+use actor_touch
 use place_bot
 use place_door
 use place_link
@@ -81,4 +83,32 @@ use place_link
 
 @export(nemi_fdg_bot_think) fn bot_think(bot: [place_bot.PlaceBot], view: place_bot.PlaceBotView) -> place_bot.PlaceBotMove {
 	return place_bot.think(bot, view)
+}
+
+@export(nemi_fdg_screen_texts) fn screen_texts() -> [str] {
+	return actor_screen.texts()
+}
+
+@export(nemi_fdg_screen_over) fn screen_over(marks: [actor_screen.ScreenMark], hand: [actor_screen.ScreenHand], zone: [actor_screen.ScreenZone], feed: [actor_screen.ScreenEvent], crates: [f64], w, h, letters: f32) -> int {
+	return actor_screen.over(marks, hand, zone, feed, crates, w, h, letters)
+}
+
+@export(nemi_fdg_screen_panel) fn screen_panel(marks: [actor_screen.ScreenMark], from: [actor_screen.ScreenPanel], bag: [int]) -> int {
+	return actor_screen.panel(marks, from, bag)
+}
+
+@export(nemi_fdg_screen_wall) fn screen_wall(out: [actor_screen.ScreenWall], c: actor_screen.ScreenCircle, x, z, reach: f64) -> int {
+	return actor_screen.wall(out, c, x, z, reach)
+}
+
+@export(nemi_fdg_screen_feel) fn screen_feel(state: [actor_screen.ScreenFeel], shots, hits, life, reload: long, walks: bool, dt: f64) -> int {
+	return actor_screen.feel(state, shots, hits, life, reload, walks, dt)
+}
+
+@export(nemi_fdg_touch_names) fn touch_names() -> [str] {
+	return actor_touch.names()
+}
+
+@export(nemi_fdg_touch_spots) fn touch_spots(out: [actor_touch.TouchSpot], p: actor_touch.TouchPlayer) -> int {
+	return actor_touch.spots(out, p)
 }

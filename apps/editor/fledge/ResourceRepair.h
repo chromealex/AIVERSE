@@ -19,6 +19,9 @@ bool glbPrefixFits(std::string_view prefix, uint64_t tail);
 // Up to 8 MB of bytes as small hexadecimal digits, and back.
 std::string toHex(std::string_view bytes);
 std::string fromHex(std::string_view text);
+// The same without a limit: pictures and layers of maps.
+std::string bytesToHex(std::string_view bytes);
+std::string hexToBytes(std::string_view text);
 
 struct TextSlot {
     std::string key, value;
