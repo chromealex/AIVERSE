@@ -3,6 +3,10 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-match-real.md",
+    "engine/game/fledge/MatchCrossing.cpp",
+    "engine/game/fledge/MatchSession.cpp",
+    "tests/fledge/match_numbers.cpp",
     "docs/agent-handoffs/fledge-world-headless-cow.md",
     "tests/fledge/modules/headless_cow_test.fdg",
     "docs/agent-handoffs/fledge-world-actor-region-archive.md",

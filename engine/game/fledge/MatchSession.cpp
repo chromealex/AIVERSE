@@ -18,7 +18,7 @@ namespace nemi::game {
 namespace {
 
 int64_t bitsOf(Real v) {
-    if constexpr (std::is_same_v<Real, Fixed>) return Fixed(v).raw; else return std::bit_cast<int64_t>(v);
+    return std::bit_cast<int64_t>(v);
 }
 
 // The operations of the function that nemi_game_fdg_match gives.
@@ -214,7 +214,7 @@ template <class F> auto onLoan(Simulation& sim, F&& work) {
 }   // namespace
 
 Real matchReal(int64_t bits) {
-    if constexpr (std::is_same_v<Real, Fixed>) return Fixed::fromRaw(bits); else return std::bit_cast<Real>(bits);
+    return std::bit_cast<Real>(bits);
 }
 MatchArgs& MatchArgs::add(Real v) { w.push_back(bitsOf(v)); return *this; }
 
