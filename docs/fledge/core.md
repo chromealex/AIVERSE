@@ -302,6 +302,25 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/atlas/TextureLibrary.cpp`: `texture_library.fdg`
 - `engine/mods/Mods.h`: `mods.fdg`
 - `engine/mods/Mods.cpp`: `mods.fdg`
+- `engine/markup/MarkupAlphaStats.h`: `markup_shapes.fdg`
+- `engine/markup/MarkupClip.h`: `markup_clip.fdg`
+- `engine/markup/MarkupEdits.h`: `markup_edits.fdg`
+- `engine/markup/MarkupFrameKey.h`: `markup_shapes.fdg`
+- `engine/markup/MarkupImage.h`: `markup_picture.fdg`
+- `engine/markup/MarkupOpaqueCapture.h`: `markup_reads.fdg`
+- `engine/markup/MarkupPauseGate.h`: `markup_changes.fdg`
+- `engine/markup/MarkupPerf.h`: `markup_facts.fdg`, `markup_clip.fdg`
+- `engine/markup/MarkupPixelIdentity.h`: `markup_shapes.fdg`
+- `engine/markup/MarkupPixelPicking.h`: `markup_shapes.fdg`
+- `engine/markup/MarkupPixelReadback.h`: `markup_reads.fdg`
+- `engine/markup/MarkupPostExecution.h`: `markup_facts.fdg`
+- `engine/markup/MarkupReactiveCoverage.h`: `markup_reads.fdg`
+- `engine/markup/MarkupReactiveReadback.h`: `markup_reads.fdg`
+- `engine/markup/MarkupRedact.h`: `markup_board.fdg`
+- `engine/markup/MarkupSession.h`: `markup_board.fdg`
+- `engine/markup/MarkupUiAlphaReadback.h`: `markup_reads.fdg`
+- `engine/markup/MarkupUiCoverage.h`: `markup_facts.fdg`
+- `engine/markup/MarkupWindow.h`: `markup_window.fdg`, `markup_paint.fdg`
 
 ## Slower than the C++ was
 
