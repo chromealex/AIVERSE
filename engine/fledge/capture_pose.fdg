@@ -11,17 +11,17 @@ const CHEST = 2
 const UPPER_CHEST = 3
 const NECK = 4
 const HEAD = 5
-const LEFT_HAND = 13
-const RIGHT_HAND = 17
+const LEFT_HAND = 9
+const RIGHT_HAND = 13
 
-let _ROLES: [str] = ["Hips", "Spine", "Chest", "UpperChest", "Neck", "Head", "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightShoulder",
+let ROLE_NAMES: [str] = ["Hips", "Spine", "Chest", "UpperChest", "Neck", "Head", "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightShoulder",
 	"RightUpperArm", "RightLowerArm", "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftToes", "RightUpperLeg", "RightLowerLeg", "RightFoot",
 	"RightToes"]
 const ROLES = 22
 let _NEEDED: [int] = [0, 14, 18, 7, 11]
 
 // Of each arm and leg: the roles of its upper and lower bone, its end and its tip, then the joints of the track.
-let _LIMBS: [int] = [7, 8, 9, -1, 13, 14, 15, 16, 11, 12, 13, -1, 17, 18, 19, 20, 14, 15, 16, 17, 3, 4, 5, 7, 18, 19, 20, 21, 8, 9, 10, 12]
+let LIMBS: [int] = [7, 8, 9, -1, 13, 14, 15, 16, 11, 12, 13, -1, 17, 18, 19, 20, 14, 15, 16, 17, 3, 4, 5, 7, 18, 19, 20, 21, 8, 9, 10, 12]
 
 // A node by its name, or by its way from the root as in "root/hips/spine".
 fn _find(names: [str], parents: [int], wanted: str) -> int {
@@ -46,7 +46,7 @@ fn _way(names: [str], parents: [int], node: int) -> str {
 // The node of each role by what the host calls it, "" for one that it does not know; -1 for a role without a node. Says what is wrong.
 fn find_roles(names: [str], parents: [int], wanted: [str], nodes: [int]) -> str {
 	for r in 0..ROLES { nodes[r] = wanted[r]=="" ? -1 : _find(names, parents, wanted[r]) }
-	for r in _NEEDED { if nodes[r]<0 { return $"rig has no '{_ROLES[r]}' role" } }
+	for r in _NEEDED { if nodes[r]<0 { return $"rig has no '{ROLE_NAMES[r]}' role" } }
 	return ""
 }
 
@@ -88,10 +88,10 @@ fn _frame(a, b: vec3) -> _Turn {
 fn rest(s: Skeleton, leg: [f32]) -> bool {
 	pose.place(s.rest, s.parents, s.order, s.world)
 	for i in 0..len(s.world) { s.turns[i] = pose.turn_of(s.world[i]) }
-	let left = _spot(s, _LIMBS[16])
-	let right = _spot(s, _LIMBS[24])
-	let arm = _spot(s, _LIMBS[0])
-	let other = _spot(s, _LIMBS[8])
+	let left = _spot(s, LIMBS[16])
+	let right = _spot(s, LIMBS[24])
+	let arm = _spot(s, LIMBS[0])
+	let other = _spot(s, LIMBS[8])
 	let up = (arm+other)*0.5-(left+right)*0.5
 	let hips = _frame(left-right, up)
 	let chest = _frame(arm-other, up)
@@ -100,7 +100,7 @@ fn rest(s: Skeleton, leg: [f32]) -> bool {
 	s.body[1] = chest.turn
 	leg[0] = 0.0
 	for side in 0..2 {
-		let a = _LIMBS[16+8*side]
+		let a = LIMBS[16+8*side]
 		if s.nodes[a+1]<0||s.nodes[a+2]<0 { continue }
 		leg[0] += 0.5*(track.size(_spot(s, a+1)-_spot(s, a))+track.size(_spot(s, a+2)-_spot(s, a+1)))
 	}
@@ -160,14 +160,14 @@ fn _part(v: f32) -> f32 = min(max(v, 0.0), 1.0)
 // An arm or a leg. Elbows bend forward and knees back; a straight limb takes that from the body.
 fn _limb(w: _Solve, i, at: int, by: vec4) {
 	let s = w.s
-	let upper = _LIMBS[at]
-	let lower = _LIMBS[at+1]
-	let end = _LIMBS[at+2]
-	let tip = _LIMBS[at+3]
-	let a = _LIMBS[at+4]
-	let b = _LIMBS[at+5]
-	let c = _LIMBS[at+6]
-	let d = _LIMBS[at+7]
+	let upper = LIMBS[at]
+	let lower = LIMBS[at+1]
+	let end = LIMBS[at+2]
+	let tip = LIMBS[at+3]
+	let a = LIMBS[at+4]
+	let b = LIMBS[at+5]
+	let c = LIMBS[at+6]
+	let d = LIMBS[at+7]
 	if min(s.nodes[upper], min(s.nodes[lower], s.nodes[end]))<0||!_ok(w, i, a)||!_ok(w, i, b)||!_ok(w, i, c) { return }
 	let arm = at<16
 	let body = s.body[arm ? 1 : 0]
