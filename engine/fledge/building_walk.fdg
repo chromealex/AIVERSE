@@ -1,0 +1,172 @@
+// Someone on the way through a building, room by room: walks, takes stairs, calls a lift and rides it. The way says what comes next; whoever moves
+// the body does it and reports. Nobody gets to another floor without that. Rules of the steps: building_steps.fdg, of a lift: building_lift.fdg.
+use building_lift as cabin
+use building_steps as steps
+use house_kit as kit
+
+struct Lift {
+	floors: [long] // heights in mm
+	state: [cabin.BuildingLift] // one
+}
+
+struct Step {
+	edge, from, to: str
+	action: int // steps.ON_FOOT ...
+}
+
+struct Order {
+	phase: int
+	edge, from, to: str
+	lift: int // feature of the building, -1: none
+	from_floor, to_floor: int
+	moves: bool // whoever moves the body must report that it is there
+	last: bool
+	error: str
+}
+
+struct Walk {
+	way: [Step]
+	phase, at: int
+	lift, from_floor, to_floor: int
+	aboard: bool
+	error: str
+}
+
+fn walk() -> Walk = Walk { way: [], phase: steps.IDLE, at: 0, lift: -1, from_floor: 0, to_floor: 0, aboard: false, error: "" }
+
+fn _reset(w: Walk) {
+	w.way = []
+	w.phase = steps.IDLE
+	w.at = 0
+	w.lift = -1
+	w.from_floor = 0
+	w.to_floor = 0
+	w.aboard = false
+	w.error = ""
+}
+
+fn _block(w: Walk, why: str) {
+	w.phase = steps.BLOCKED
+	w.error = why
+}
+
+fn _lifts(g: kit.BuildingStructureGraph) -> [str] = map(filter(g.sockets, s => s.kind==kit.BuildingFeatureKind.Elevator), s => s.id)
+
+// Begins a new way from `room`. A passenger of a lift cannot. `reachable`: false if no way was found.
+fn begin(w: Walk, way: [Step], reachable: bool, g: kit.BuildingStructureGraph, room: str) -> bool {
+	if w.aboard { return false }
+	_reset(w)
+	if !reachable||g.error!="" {
+		_block(w, "Route is not reachable or building graph is invalid")
+		return false
+	}
+	let c = g.connections
+	let rooms = steps.Rooms { names: map(g.rooms, r => r.id), ids: map(c, e => e.id), from: map(c, e => e.from), to: map(c, e => e.to), kinds: map(c, e => kit.ordinal_building_connection_kind(e.kind)), lifts: _lifts(g) }
+	let why = steps.fault(rooms, steps.Way { ids: map(way, s => s.edge), from: map(way, s => s.from), to: map(way, s => s.to), actions: map(way, s => s.action) }, room)
+	if why!="" {
+		_block(w, why)
+		return false
+	}
+	w.way = copy(way)
+	w.phase = len(way)==0 ? steps.DONE : steps.first(way[0].action)
+	return true
+}
+
+fn _floor(g: kit.BuildingStructureGraph, room: str) -> int {
+	for r in g.rooms { if r.id==room { return r.floor_ } }
+	return -1
+}
+
+// What is to be done now.
+fn order(w: Walk, g: kit.BuildingStructureGraph) -> Order {
+	let o = Order { phase: w.phase, edge: "", from: "", to: "", lift: -1, from_floor: 0, to_floor: 0, moves: false, last: w.phase==steps.DONE||w.phase==steps.BLOCKED, error: w.error }
+	if o.last||w.phase==steps.IDLE { return o }
+	let s = w.way[w.at]
+	o.edge = s.edge
+	o.from = s.from
+	o.to = s.to
+	o.moves = w.phase==steps.WALK||w.phase==steps.STAIRS
+	if s.action!=steps.BY_LIFT { return o }
+	let known = any(g.connections, e => e.id==s.edge)
+	let from = known ? _floor(g, s.from) : -1
+	let to = known ? _floor(g, s.to) : -1
+	let feature = from>=0&&to>=0 ? steps.lift(s.edge, _lifts(g)) : -1
+	if feature<0 {
+		_block(w, "Lift edge or floor metadata is invalid")
+		o.phase = w.phase
+		o.error = w.error
+		o.last = true
+		return o
+	}
+	o.lift = feature
+	o.from_floor = from
+	o.to_floor = to
+	w.lift = feature
+	w.from_floor = from
+	w.to_floor = to
+	return o
+}
+
+fn _next(w: Walk) {
+	w.at += 1
+	w.lift = -1
+	w.phase = w.at>=len(w.way) ? steps.DONE : steps.first(w.way[w.at].action)
+}
+
+// The body is in `room` now, on its own feet.
+fn arrived(w: Walk, room: str) -> bool {
+	if w.phase!=steps.WALK&&w.phase!=steps.STAIRS||room!=w.way[w.at].to { return false }
+	_next(w)
+	return true
+}
+
+// Speaks with the lift; true if something has changed.
+fn pump(w: Walk, g: kit.BuildingStructureGraph, lifts: {int: Lift}) -> bool {
+	if w.at>=len(w.way)||w.phase==steps.BLOCKED||w.phase==steps.DONE||w.phase==steps.IDLE { return false }
+	let o = order(w, g)
+	if o.last||o.lift<0 { return false }
+	if !has(lifts, o.lift)||len(lifts[o.lift].floors)==0||lifts[o.lift].state[0].phase==cabin.OFFLINE {
+		_block(w, "Lift is missing or offline")
+		return true
+	}
+	let l = lifts[o.lift]
+	let was = w.phase
+	w.phase = steps.pump(was, o.from_floor, o.to_floor, f => cabin.ready(l.state[0], l.floors, f), f => cabin.call(l.state, l.floors, f), f => cabin.go(l.state, l.floors, f))
+	return w.phase!=was
+}
+
+// The body stands in the lift, whose doors are open.
+fn boarded(w: Walk, l: Lift) -> bool {
+	if w.phase!=steps.BOARD||l.state[0].feature!=w.lift||!cabin.board(l.state, l.floors, w.from_floor, 1) { return false }
+	w.aboard = true
+	w.phase = steps.CHOOSE
+	return true
+}
+
+// The body has left the lift and is in `room`.
+fn left(w: Walk, l: Lift, room: str) -> bool {
+	if w.phase!=steps.LEAVE||!w.aboard||w.at>=len(w.way)||room!=w.way[w.at].to||l.state[0].feature!=w.lift||!cabin.leave(l.state, l.floors, w.to_floor, 1) { return false }
+	w.aboard = false
+	_next(w)
+	return true
+}
+
+// Gives the way up. A passenger can do so only while the doors are open.
+fn cancel(w: Walk, l: Lift?) -> bool {
+	if w.aboard {
+		if let x = l {
+			let s = x.state[0]
+			if s.feature!=w.lift||s.phase!=cabin.OPEN||!cabin.leave(x.state, x.floors, s.floor, 1) { return false }
+		} else { return false }
+	}
+	_reset(w)
+	return true
+}
+
+test "up by lift" {
+	let g = kit.new_building_structure_graph()
+	for f in 0..2 { push(g.rooms, kit.BuildingGraphRoom { id: $"r{f}", floor_: f, x: 0, z: 0, x0: 0.0, y0: 0.0, z0: 0.0, x1: 1.0, y1: 1.0, z1: 1.0 }) }
+	assert !begin(walk(), [], false, g, "r0")
+	let w = walk()
+	assert begin(w, [], true, g, "r0")&&w.phase==steps.DONE&&cancel(w, none)&&w.phase==steps.IDLE
+}
