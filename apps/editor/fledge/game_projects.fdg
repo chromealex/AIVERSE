@@ -1,0 +1,245 @@
+// Games as folders for agents and Studio: which there are, a new one from a template, opening, a new format, the files in it and its builds.
+// The host is apps/editor/core/GameDocuments.cpp.
+use game_data as data
+use ops
+
+const _CLOSED = "no game is open: call open_game first"
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "game."+what, with)
+
+fn _object(names: [str], items: [data.Node]) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(names) { data.put(out, names[i], items[i]) }
+	return out
+}
+
+fn _text(a: ops.Ask, key: str) -> data.Node = data.text_of(ops.text_param(a, key, ""))
+
+fn _projects(a: ops.Ask) -> data.Node! {
+	if let found = ops.answer(a) { return ops.result(found) }
+	return _ask("known", data.nothing())
+}
+
+fn _games(a: ops.Ask) -> data.Node! {
+	if let found = ops.answer(a) {
+		let projects = data.member(found, "projects")
+		return ops.result(_object(["projects", "templates", "games"], [projects, data.member(found, "templates"), projects]))
+	}
+	return _ask("known", data.nothing())
+}
+
+fn _opened(made: data.Node, summary: str) -> data.Node {
+	let out = _object(["ok", "dir"], [ops.truth(true), data.member(made, "dir")])
+	if data.text_in(made, "file", "")!="" { data.put(out, "file", data.member(made, "file")) }
+	data.put(out, "summary", data.text_of(summary))
+	return ops.result(out)
+}
+
+fn _open(a: ops.Ask) -> data.Node! {
+	if let made = ops.answer(a) { return _opened(made, "Открыт проект "+data.text_in(made, "name", "")) }
+	return _ask("open", _text(a, "game"))
+}
+
+fn _create(a: ops.Ask) -> data.Node! {
+	let name = ops.text_param(a, "name", "")
+	if let made = ops.answer(a) { return _opened(made, "Создан проект «"+name+"» в "+data.text_in(made, "dir", "")) }
+	let with = _object(["name", "template", "folder"], [
+		data.text_of(name),
+		data.text_of(ops.text_param(a, "template", "skirmish")),
+		data.text_of(ops.text_param(a, "folder", ops.text_param(a, "id", ""))),
+	])
+	if data.member(a.params, "location").kind==data.TEXT { data.put(with, "location", _text(a, "location")) }
+	return _ask("create", with)
+}
+
+fn _migrate(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let given = data.member(a.params, "dryRun")
+	if ops.has_param(a, "dryRun")&&given.kind!=data.TRUTH { fail("project_migrate requires a boolean dryRun.") }
+	let dry = given.kind!=data.TRUTH||given.text=="true"
+	let got = ops.answers(a)
+	if len(got)==0&&!dry { return _ask("state", data.nothing()) }
+	if len(got)==(dry ? 0 : 1) {
+		if !dry&&data.member(got[0], "template").text=="true" { fail("Migrate a copy of the installed template.") }
+		if !dry&&data.member(got[0], "busy").text=="true" { fail("Save changes and finish the build before migrating.") }
+		return _ask("migrate", ops.truth(dry))
+	}
+	return ops.result(got[len(got)-1])
+}
+
+fn _import(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let to = ops.text_param(a, "dest", "")
+	if len(ops.answers(a))>0 { return ops.result(ops.done("Импортирован "+to)) }
+	return _ask("copy", ops.words([ops.text_param(a, "source", ""), to]))
+}
+
+fn _files(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let found = ops.answer(a) { return ops.result(_object(["files"], [found])) }
+	return _ask("assets", _text(a, "dir"))
+}
+
+// ---- builds
+
+fn _is_on(at: data.Node, name: str) -> bool {
+	let x = data.member(at, name)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+fn _build(a: ops.Ask) -> data.Node! {
+	let target = ops.text_param(a, "target", "")
+	if len(ops.answers(a))>0 { return ops.result(ops.done("Сборка "+target+" запущена")) }
+	let markup = ops.flag_param(a, "markup")
+	let in_release = ops.flag_param(a, "markupRelease")||_is_on(data.member(a.around, "manifest.markup"), "release")
+	let config = ops.text_param(a, "config", markup&&!ops.flag_param(a, "markupRelease") ? "Debug" : "Release")
+	if markup&&config!="Debug"&&!in_release { fail("markup: MARKUP is Debug-only unless MARKUP in Release is on (markupRelease or game.json markup.release)") }
+	let protect = ops.flag_param(a, "protect")
+	if protect&&(markup||config!="Release") { fail("protect: protected builds are Release-only (never with MARKUP / Debug)") }
+	if config=="Release"&&in_release&&(protect||_is_on(data.member(a.around, "manifest.protection"), "encryptAssets")) {
+		fail("markupRelease: MARKUP in Release cannot be combined with the protected build; turn one of them off")
+	}
+	let more: [str] = []
+	if ops.flag_param(a, "installMissing") { push(more, "--install-missing") }
+	if markup { push(more, "--markup") }
+	if ops.flag_param(a, "markupRelease") { push(more, "--markup-release") }
+	if ops.flag_param(a, "install") {
+		if target!="android" { fail("install: Android target only") }
+		push(more, "--install")
+	}
+	if protect { push(more, "--protect") }
+	if ops.has_param(a, "shaderWarmup") {
+		let w = ops.text_param(a, "shaderWarmup", "")
+		if w!="all"&&w!="visible"&&w!="after-first-frame" { fail("shaderWarmup: expected all, visible or after-first-frame") }
+		push(more, "--shader-warmup "+w)
+	}
+	return _ask("build", ops.words([target, config, join(more, " ")]))
+}
+
+fn _status(a: ops.Ask) -> data.Node! {
+	if let now = ops.answer(a) { return ops.result(now) }
+	return _ask("log", ops.whole_node(max(ops.whole_param(a, "tail", 4000), long(200))))
+}
+
+fn _cancel(a: ops.Ask) -> data.Node! {
+	if let done = ops.answer(a) {
+		let running = data.member(done, "running").text=="true"
+		return ops.result(_object(["ok", "cancelled", "summary"], [
+			ops.truth(true), data.member(done, "cancelled"), data.text_of(running ? "Сборка отменяется" : "Сборка не запущена"),
+		]))
+	}
+	return _ask("cancel", data.nothing())
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "list_projects",
+			about: "Recently opened game projects (they live anywhere on disk) and the engine's templates to start a new one from.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _projects,
+		},
+		ops.Op {
+			name: "list_games",
+			about: "Same as list_projects (kept for older agents): recent projects + templates.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _games,
+		},
+		ops.Op {
+			name: "open_game",
+			about: "Open a game project by its .nemi (or legacy .rtsproj) file or folder path (or a template id from templates/ to "+
+				"edit the template itself); opens its first map.",
+			schema: @"{""properties"":{""game"":{""type"":""string"",""description"":""project .nemi / .rtsproj file or folder "+
+				@"(absolute), or a template id""}},""required"":[""game""]}",
+			needs: "",
+			run: _open,
+		},
+		ops.Op {
+			name: "create_project",
+			about: "Create a new game project in a folder of your choice from a template (list_projects shows them; 'empty' = "+
+				"minimal game; 'pkg:<id>' = a template package of the catalog, package_search {category: templates} finds more) "+
+				"and open it. location: parent folder (default ~/NemiProjects); folder: name of the new folder (default: from "+
+				"the name).",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""template"":{""type"":""string""},"+
+				@"""location"":{""type"":""string""},""folder"":{""type"":""string""}},""required"":[""name""]}",
+			needs: "",
+			run: _create,
+		},
+		ops.Op {
+			name: "create_game",
+			about: "Same as create_project (older name; 'id' = folder).",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""name"":{""type"":""string""},""template"":{""type"":""string""},"+
+				@"""location"":{""type"":""string""}},""required"":[""name""]}",
+			needs: "",
+			run: _create,
+		},
+		ops.Op {
+			name: "project_migrate",
+			about: "Bring the open project to project format 5 (API 5.0, engine/core/ApiVersion.h): renames legacy names that 5.0 "+
+				"removes (map \"royale\" -> \"lastStanding\", CMake target nemi_fps -> nemi_actor) and writes format 5 into the "+
+				"project file. dryRun (default true) only reports the changes, file by file; notices list what cannot be "+
+				"converted (4.x saves and replays). Same steps as `nemibuild --migrate`. Reopen the project after applying.",
+			schema: @"{""properties"":{""dryRun"":{""type"":""boolean"",""description"":""report only, write nothing; default "+
+				@"true""}}}",
+			needs: "",
+			run: _migrate,
+		},
+		ops.Op {
+			name: "asset_import",
+			about: "Copy a file (model .glb/.gltf, texture .png/.jpg, sound .wav/.ogg, font, UI .rml/.rcss) into the game folder.",
+			schema: @"{""properties"":{""source"":{""type"":""string"",""description"":""absolute path of the file to import""},"+
+				@"""dest"":{""type"":""string"",""description"":""path inside the game folder, e.g. models/tank.glb""}},"+
+				@"""required"":[""source"",""dest""]}",
+			needs: "",
+			run: _import,
+		},
+		ops.Op {
+			name: "asset_list",
+			about: "List files of the game folder (optionally a subfolder), with sizes.",
+			schema: @"{""properties"":{""dir"":{""type"":""string""}}}",
+			needs: "",
+			run: _files,
+		},
+		ops.Op {
+			name: "build_start",
+			about: "Package the open game for a platform in the background: macos, ios, android, web, windows, linux, all. Poll "+
+				"build_status. A missing toolchain ends the build with exit code 3 and a log line NEMI_MISSING_TOOLCHAIN "+
+				"<target>: <ids> (toolchain_check / toolchain_install).",
+			schema: @"{""properties"":{""target"":{""type"":""string""},""config"":{""type"":""string"",""enum"":[""Debug"","+
+				@"""Release""]},""installMissing"":{""type"":""boolean"",""description"":""install missing toolchains first, see "+
+				@"toolchain_check""},""install"":{""type"":""boolean"",""description"":""android only: adb install -r on the "+
+				@"connected phone and start the app; with markup the app also pairs with the Agent Bridge by itself, no code to "+
+				@"type""},""markup"":{""type"":""boolean"",""description"":""build with MARKUP Send to Agent: uses the running "+
+				@"Agent Bridge profile (tools/agent_bridge/run_bridge.py); Debug unless MARKUP in Release is on: markupRelease or "+
+				@"game.json markup.release""},""markupRelease"":{""type"":""boolean"",""description"":""Release build that still "+
+				@"carries MARKUP, LivePatch and the Agent Bridge client, for testers only: never publish it; refused with protect "+
+				@"or a protected project, game.json protection.encryptAssets; game.json markup.release, set in the Studio Build "+
+				@"window, does the same, see docs/markup.md""},""protect"":{""type"":""boolean"",""description"":""Release-only "+
+				@"protected build (encrypted content, stripped symbols) even if game.json protection.encryptAssets is off; mode, "+
+				@"key source and key server come from game.json protection, see set_manifest path protection and "+
+				@"docs/protected-build.md; refused for Debug""},""shaderWarmup"":{""type"":""string"",""enum"":[""all"","+
+				@"""visible"",""after-first-frame""],""description"":""web only: which model shaders link before the first map "+
+				@"frame in browsers without KHR_parallel_shader_compile (Android Chrome); overrides game.json "+
+				@"packaging.targets.web.shaderWarmup, default all""}},""required"":[""target""]}",
+			needs: "manifest.markup manifest.protection",
+			run: _build,
+		},
+		ops.Op {
+			name: "build_status",
+			about: "State and log tail of the current/last build.",
+			schema: @"{""properties"":{""tail"":{""type"":""integer""}}}",
+			needs: "",
+			run: _status,
+		},
+		ops.Op {
+			name: "build_cancel",
+			about: "Cancel the running build (build_start, toolchain_install, native_build): stops its whole process tree. "+
+				"build_status then reports cancelled: true and the log ends with === CANCELLED ===.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _cancel,
+		},
+	]
+}

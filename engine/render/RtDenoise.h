@@ -79,8 +79,6 @@ public:
     bool run(const RtDenoiseView& view, const RtDenoiseInputs& in, RtDenoiseImages& im, RtDenoiseResult& out);
     const std::string& lastError() const { return error_; }
 private:
-    bool dispatch(gfx::ComputeHandle k, const void* u, size_t size, std::initializer_list<gfx::TextureHandle> outputs,
-                  std::initializer_list<gfx::TextureHandle> inputs, int w, int h);
     gfx::Device* dev_ = nullptr;
     gfx::ComputeHandle temporal_, atrous_, upsample_;
     bool failed_ = false;

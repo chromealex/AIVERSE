@@ -128,7 +128,7 @@ fn add[T: real.Real](b: rules_doc.Book[T], json: str) -> doc.At {
 }
 
 // A part of the document as it stands there.
-fn as_is[T: real.Real](b: rules_doc.Book[T], j: doc.At) -> data.Node = data.Node { kind: data.NUMBER, text: rules_doc._json(b, j), names: [], items: [] }
+fn as_is[T: real.Real](b: rules_doc.Book[T], j: doc.At) -> data.Node = data.Node { kind: data.NUMBER, text: rules_doc.json(b, j), names: [], items: [] }
 
 fn raw(text: str) -> data.Node = data.Node { kind: data.NUMBER, text: text, names: [], items: [] }
 fn whole(n: long) -> data.Node = raw(str(n))

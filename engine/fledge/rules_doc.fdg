@@ -266,9 +266,9 @@ fn with[T: real.Real](b: Book[T], j: doc.At, name: int, value: doc.At) -> doc.At
 
 // ---- values on their way to C++ ----
 
-fn _json[T: real.Real](b: Book[T], j: doc.At) -> str {
+fn json[T: real.Real](b: Book[T], j: doc.At) -> str {
 	return match kind(b, j) {
-		data.LIST => "["+join(map(items(b, j), x => _json(b, x)), ",")+"]"
+		data.LIST => "["+join(map(items(b, j), x => json(b, x)), ",")+"]"
 		data.OBJECT => _json_object(b, j)
 		data.TEXT => data.quoted(doc.text_of(b.doc, j.row))
 		data.NOTHING => "null"
@@ -278,7 +278,7 @@ fn _json[T: real.Real](b: Book[T], j: doc.At) -> str {
 
 fn _json_object[T: real.Real](b: Book[T], j: doc.At) -> str {
 	let o = doc.object_of(b.doc, j)
-	return "{"+join(map(range(0, len(o.names)), i => data.quoted(doc.text_of(b.doc, o.names[i]))+":"+_json(b, o.values[i])), ",")+"}"
+	return "{"+join(map(range(0, len(o.names)), i => data.quoted(doc.text_of(b.doc, o.names[i]))+":"+json(b, o.values[i])), ",")+"}"
 }
 
 // The row of a value of the document, -1 for nothing, or -2 and the text of a value that was made here.
@@ -288,7 +288,7 @@ fn send[T: real.Real](b: Book[T], p: packet.Packet, j: doc.At) {
 		return
 	}
 	packet.put(p, -2)
-	packet.text(p, _json(b, j))
+	packet.text(p, json(b, j))
 }
 
 fn sent(row: int) -> doc.At = doc.At { row: row }
@@ -328,8 +328,8 @@ test "values made of others" {
 	let b = _book("{\"a\":{\"x\":1,\"y\":[1,{\"z\":2}]},\"b\":{\"y\":[3,{\"w\":\"t\"}],\"q\":null},\"c\":{\"x\":[7]}}", [])
 	let j = doc.At { row: 0 }
 	let one = merged(b, at(b, j, "a"), at(b, j, "b"))
-	assert _json(b, one)=="{\"x\":1,\"y\":[3,{\"z\":2,\"w\":\"t\"}],\"q\":null}"
-	assert _json(b, with_all(b, one, at(b, j, "c")))=="{\"x\":[7],\"y\":[3,{\"z\":2,\"w\":\"t\"}],\"q\":null}"
-	assert _json(b, with(b, at(b, j, "c"), 1, item(b, at(b, one, "y"), 1)))=="{\"x\":[7],\"a\":{\"z\":2,\"w\":\"t\"}}"
+	assert json(b, one)=="{\"x\":1,\"y\":[3,{\"z\":2,\"w\":\"t\"}],\"q\":null}"
+	assert json(b, with_all(b, one, at(b, j, "c")))=="{\"x\":[7],\"y\":[3,{\"z\":2,\"w\":\"t\"}],\"q\":null}"
+	assert json(b, with(b, at(b, j, "c"), 1, item(b, at(b, one, "y"), 1)))=="{\"x\":[7],\"a\":{\"z\":2,\"w\":\"t\"}}"
 	assert item(b, one, 0).row<0&&leading(" -12a")==-12&&leading("x")==0
 }

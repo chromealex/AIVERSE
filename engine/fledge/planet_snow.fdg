@@ -1,0 +1,141 @@
+// Snow on a planet (engine/world/PhysisPlanetSnowBridge.h): cells of a cube sphere of unequal area, each with a column of snow_volume.fdg. Wind takes
+// snow to the neighbour that lies most downwind; no water is lost or made.
+use real
+use snow_volume
+
+fn _millimetres[T: real.Real](x: T) -> long {
+	let n = real.steps(x)*1000
+	return n>=0 ? (n+32768)/65536 : -((-n+32768)/65536)
+}
+
+fn _root(n: u64) -> u64 {
+	var r = u64(sqrt(f64(n)))
+	while r*r>n { r -= 1 }
+	while (r+1)*(r+1)<=n { r += 1 }
+	return r
+}
+
+// Twice the area of a triangle, in square millimetres.
+fn _twice(p: [long], a, b, c: int) -> u64 {
+	let x = p[b]-p[a]
+	let y = p[b+1]-p[a+1]
+	let z = p[b+2]-p[a+2]
+	let u = p[c]-p[a]
+	let v = p[c+1]-p[a+1]
+	let w = p[c+2]-p[a+2]
+	var i = u64(abs(y*w-z*v))
+	var j = u64(abs(z*u-x*w))
+	var k = u64(abs(x*v-y*u))
+	var shift = 0
+	while max(max(i, j), k)>1073741824 { // so that the squares have room
+		i = i>>1
+		j = j>>1
+		k = k>>1
+		shift += 1
+	}
+	return _root(i*i+j*j+k*k)<<shift
+}
+
+// The area of a cell in square centimetres: two flat triangles between its corners (0,0), (1,0), (0,1), (1,1) on the ball, whatever the ground does.
+fn area[T: real.Real](corners: [T]) -> long {
+	let p = map(corners, c => _millimetres(c))
+	return long((_twice(p, 0, 3, 9)+_twice(p, 0, 9, 6)+100)/200)
+}
+
+const AIR = 5 // snowfall, degrees above freezing, wind
+const WAYS = 15 // up at the cell, then the way to each of its four neighbours
+
+fn _dot[T: real.Real](a: [T], i: int, b: [T], j: int) -> T = a[i]*b[j]+a[i+1]*b[j+1]+a[i+2]*b[j+2]
+
+// The neighbour most downwind, -1: none, and in `speed` how fast it blows there.
+fn _downwind[T: real.Real](air, ways: [T], next: [int], i: int, speed: [T]) -> int {
+	let zero = real.whole(air[0], 0)
+	let up = i*WAYS
+	let climb = _dot(air, i*AIR+2, ways, up)
+	let flat = [air[i*AIR+2]-ways[up]*climb, air[i*AIR+3]-ways[up+1]*climb, air[i*AIR+4]-ways[up+2]*climb]
+	var target = -1
+	var best = zero
+	for k in 0..4 {
+		let n = next[i*4+k]
+		if n<0 { continue }
+		let v = _dot(flat, 0, ways, up+3+3*k)
+		if best<v||v==best&&zero<v&&(target<0||n<target) {
+			best = v
+			target = n
+		}
+	}
+	speed[0] = real.within(best, zero, real.whole(zero, 100))
+	return target
+}
+
+// Of the cells first..last of one body, which come in the order of their places: the one at a place, or -1.
+fn _at(places: [int], first, last, place: int) -> int {
+	var a = first
+	var b = last
+	while a<b {
+		let m = (a+b)/2
+		if places[m]<place { a = m+1 } else { b = m }
+	}
+	return a<last&&places[a]==place ? a : -1
+}
+
+const TOTALS = 7 // water before, new, without room, melted, moved, water after, and 1 if all of it adds up
+
+// One tick of all cells. Gives what moved: the cell that gives, the one that takes and the water.
+fn tick[T: real.Real](columns: [long], air, ways: [T], places, bodies, next: [int], rules: [u32], totals: [long]) -> [long] {
+	let n = len(places)
+	let wishes: [long] = []
+	let targets: [int] = []
+	let moves: [long] = []
+	if n==0 { return moves }
+	let speed = [real.whole(air[0], 0)]
+	for i in 0..n {
+		let at = i*snow_volume.VOLUME
+		push(targets, _downwind(air, ways, next, i, speed))
+		totals[0] += columns[at+1]
+		push(wishes, snow_volume.step(columns, at, air[i*AIR], air[i*AIR+1], speed[0], rules))
+		totals[1] += columns[at+7]
+		totals[2] += columns[at+8]
+		totals[3] += columns[at+9]
+	}
+	// What a cell gives is counted by what it had before anything moved, so nothing goes two cells in one tick.
+	let water = map(range(0, n), i => columns[i*snow_volume.VOLUME+1])
+	let bulk = map(range(0, n), i => columns[i*snow_volume.VOLUME+2])
+	var first = 0
+	var last = 0
+	for i in 0..n {
+		if i==last {
+			first = i
+			while last<n&&bodies[last]==bodies[i] { last += 1 }
+		}
+		if wishes[i]==0||targets[i]<0 { continue }
+		let to = _at(places, first, last, targets[i])
+		if to<0||to==i { continue }
+		let a = i*snow_volume.VOLUME
+		let b = to*snow_volume.VOLUME
+		let amount = min(min(wishes[i], water[i]), snow_volume.room(columns[b])-columns[b+1])
+		if amount==0 { continue }
+		let volume = long(snow_volume.share(u64(bulk[i]), u64(amount), u64(water[i])))
+		columns[a+1] -= amount
+		columns[b+1] += amount
+		columns[a+2] -= volume
+		columns[b+2] += volume
+		totals[4] += amount
+		push(moves, long(i))
+		push(moves, long(to))
+		push(moves, amount)
+	}
+	for i in 0..n {
+		let at = i*snow_volume.VOLUME
+		snow_volume.fit(columns, at, rules)
+		if !snow_volume.sound(columns, at, rules) { return moves }
+		totals[5] += columns[at+1]
+	}
+	totals[6] = totals[5]==totals[0]+totals[1]-totals[3] ? 1 : 0
+	return moves
+}
+
+test "the area of a square metre" {
+	let corners: [int] = [0, 0, 5, 1, 0, 5, 0, 1, 5, 1, 1, 5]
+	assert(area(map(corners, n => real.Fix { raw: long(n)*65536 }))==10000)
+}

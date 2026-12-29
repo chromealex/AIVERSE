@@ -5,6 +5,7 @@
 #include "engine/render/CameraBehavior.h"
 #include "engine/render/CameraShoulder.h"
 #include "ScreenView.h"
+#include "SnapshotView.h"
 #include "HostedActorClient.h"
 #include "engine/ui/RaceHud.h"
 #include "engine/ui/TouchControls.h"
@@ -94,6 +95,17 @@ struct App {
         fxRules.emplace(key,rule);
         return rule;
     }
+    // Where a vehicle is drawn (yaw in turns). Its newest place when a snapshot around the drawn moment lacks it
+    // or it was put somewhere else: farther than any car drives between two snapshots.
+    using VehiclePlace=actor::view::VehiclePlace;
+    VehiclePlace vehiclePlace(const actor::Vehicle& newest,world::Cell origin)const {
+        const auto place=[&](const actor::Vehicle& v){return VehiclePlace{visual(world::relativeTo(v.pos,origin,32)),float(v.yaw.toDouble())};};
+        const auto [from,to]=snapshotView.around(&net::authority::Snapshot::vehicles,[&](const actor::Vehicle& v){return v.id==newest.id;});
+        if(!from||!to)return place(newest);
+        const auto a=place(*from),b=place(*to);const float t=snapshotView.blend();
+        if(render::length(b.at-a.at)>20)return b;
+        return {a.at+(b.at-a.at)*t,render::lerpTurns(a.yaw,b.yaw,t)};
+    }
     // Presents characters, vehicles and projectiles of the snapshot to the
     // shared SpectraFxEntityEffects; game code declares nothing here.
     void presentEntityEffects(float dt,const actor::CharacterSnapshot& local,world::Cell origin) {
@@ -123,7 +135,7 @@ struct App {
             counters={c.life,c.shots,c.health};
         }
         for(const auto& v:snap.vehicles)
-            fxe.entity((uint64_t(2)<<40)|v.id,fxRule({"*","vehicle"}),{at(v.pos),heading(v.yaw)},
+            fxe.entity((uint64_t(2)<<40)|v.id,fxRule({"*","vehicle"}),{vehiclePlace(v,origin).at,heading(v.yaw)},
                        v.health>0,std::clamp(float(v.health)/500.0f,0.0f,1.0f));
         for(const auto& p:snap.projectiles) {
             const auto velocity=visual(p.velocity);
@@ -223,7 +235,7 @@ struct App {
     render::CameraLook look;render::CameraChaseSettings chase;
     render::CameraShoulder shoulder;
     uint32_t shoulderLife=0;
-    net::authority::Snapshot previousSnapshot,received;uint32_t lastSnapshotTick=0;double snapshotAge=0;
+    client::SnapshotView snapshotView;   // the drawn moment between two snapshots
 
     // Data-driven semantic mapping: games may replace this context with their own JSON assets.
     // These defaults reproduce the reference FPS controls; the network command layout is unchanged.
@@ -1046,10 +1058,8 @@ struct App {
         // network or authoritative event. Four FX requests per frame max.
         const uint32_t fxLocalShots=felt.shots;
         const auto& weapon=config.weapons[std::min(size_t(actor.weaponIndex),config.weapons.size()-1)];
-        snapshotAge+=dt;
-
-        if(client->snapshot().tick!=lastSnapshotTick){previousSnapshot=received;received=client->snapshot();lastSnapshotTick=received.tick;snapshotAge=0;}
-        float interpolation=float(std::min(1.0,snapshotAge*config.snapshotRate));
+        snapshotView.update(client->snapshot(),config.tickRate,config.snapshotRate,dt);
+        const float interpolation=snapshotView.blend();
         world::Cell origin=grid.active()?world::Cell{}:geometry.cell(actor.pos);   // a grid map is small and drawn in its own coordinates
         bool fxOriginReady=true;
         if(fxOriginValid && origin!=fxOrigin) {
@@ -1098,17 +1108,10 @@ struct App {
                                   visual(actor.velocity),float(dt));
             localTraversal.applyCamera(cam);
         }
-        // Race: chase camera behind the driven car, interpolated between the last two snapshots.
-        const actor::Vehicle* ride=nullptr;const actor::Vehicle* rideBefore=nullptr;
-        if(actor.vehicle&&client->snapshot().race.enabled){
-            for(const auto& v:received.vehicles)if(v.id==actor.vehicle)ride=&v;
-            for(const auto& v:previousSnapshot.vehicles)if(v.id==actor.vehicle)rideBefore=&v;
-        }
-        if(ride){
-            auto at=visual(world::relativeTo(ride->pos,origin,32));float yaw=float(ride->yaw.toDouble());
-            if(rideBefore){auto from=visual(world::relativeTo(rideBefore->pos,origin,32));at=from+(at-from)*interpolation;yaw=render::lerpTurns(float(rideBefore->yaw.toDouble()),yaw,interpolation);}
-            cam=render::chaseCamera(at,yaw,chase);localEye=cam.eye();
-        }
+        // Race: chase camera behind the driven car, at the place where the car itself is drawn.
+        if(actor.vehicle&&client->snapshot().race.enabled)
+            for(const auto& v:client->snapshot().vehicles)if(v.id==actor.vehicle){
+                const auto shown=vehiclePlace(v,origin);cam=render::chaseCamera(shown.at,shown.yaw,chase);localEye=cam.eye();}
         if(hands.held&aimBit)cam.fovY=(weapon.range>=700_fx||(actor.attachments[actor.weaponIndex]&1))?0.28f:0.65f;
         audio::ListenerPose listener;auto globalEye=visual(eye);listener.pos[0]=globalEye.x;listener.pos[1]=globalEye.y;listener.pos[2]=globalEye.z;auto forward=render::normalize(cam.target-cam.eye());listener.forward[0]=forward.x;listener.forward[1]=forward.y;listener.forward[2]=forward.z;audio.setListener(listener);
         if(fxOriginReady && fxScene.enabled()) {
@@ -1135,7 +1138,7 @@ struct App {
         staticGeometry.draw(renderer);
         if(grid.active()) {
             if(server)grid.present(server->simulation(),float(std::clamp(accumulated*config.tickRate,0.0,1.0)),client->snapshot().localSlot);
-            else grid.present(previousSnapshot.grid,received.grid,interpolation,received.tick,double(received.tick)/config.tickRate);
+            else grid.present(snapshotView.from().grid,snapshotView.to().grid,interpolation,snapshotView.to().tick,snapshotView.tick()/config.tickRate);
             grid.draw(renderer,viewTime);
         }
         if(hasRoads){roads.collectRetired(device);roads.setWorldShift(visual(world::relativeTo(Vec3{},origin,32)));roads.draw(renderer,[](float,float){return 0.f;});}
@@ -1173,8 +1176,11 @@ struct App {
             if((remote.slot!=actor.slot || (showLocalBody && remote.life==actor.life)) &&
                (remote.health>0 || showRemoteDeathMontage(remote))) {
             auto position=visual(world::relativeTo(remote.pos,origin,32));
-            for(const auto& old:previousSnapshot.characters)if(old.slot==remote.slot&&old.life==remote.life&&old.health>0) {
-                auto before=visual(world::relativeTo(old.pos,origin,32));position=before+(position-before)*interpolation;break;
+            const auto [old,next]=snapshotView.around(&net::authority::Snapshot::characters,
+                [&](const actor::CharacterSnapshot& c){return c.slot==remote.slot&&c.life==remote.life&&c.health>0;});
+            if(old&&next) {
+                auto before=visual(world::relativeTo(old->pos,origin,32)),after=visual(world::relativeTo(next->pos,origin,32));
+                position=before+(after-before)*interpolation;
             }
             if(remote.slot==actor.slot)position=visual(world::relativeTo(actor.pos,origin,32));
             bool animated=false;
@@ -1277,8 +1283,16 @@ struct App {
         const actor::view::ToScene toScene=[&](Vec3 p){return visual(world::relativeTo(p,origin,32));};
         {
             const auto& snap=client->snapshot();
-            actor::view::addItems(worldPackets,cube,{snap.loot,snap.vehicles,snap.projectiles,snap.match,config.systems.smokeRadius,
-                snap.race.enabled,snap.localSlot,server?&server->simulation():nullptr},toScene);
+            std::vector<actor::Projectile> shots;   // at the drawn moment
+            for(auto shot:snap.projectiles){
+                const auto [old,next]=snapshotView.around(&net::authority::Snapshot::projectiles,[&](const actor::Projectile& p){return p.id==shot.id;});
+                if(!next)continue;   // fired after it
+                shot.pos=old?old->pos+(next->pos-old->pos)*Real::fromRatio(int(interpolation*1000),1000):next->pos;
+                shots.push_back(shot);
+            }
+            actor::view::addItems(worldPackets,cube,{snap.loot,snap.vehicles,shots,snap.match,config.systems.smokeRadius,
+                snap.race.enabled,snap.localSlot,server?&server->simulation():nullptr,
+                [&](const actor::Vehicle& v){return vehiclePlace(v,origin);}},toScene);
         }
         genericSceneView.submitPackets(renderer,worldPackets);
         worldPackets.clear();
@@ -1335,7 +1349,7 @@ struct App {
         if(grid.active())grid.drawOverlays(cam,float(platform::windowWidth()),float(platform::windowHeight()));
         {   // no crosshair and no weapon while racing at the wheel
             nemi::fledge::screen::Hand hand;const auto tick=client->snapshot().tick;
-            hand.time=viewTime;hand.flash=float(feeling.flash);hand.hit=feeling.hit>0;hand.riding=ride!=nullptr;hand.aim=(hands.held&aimBit)!=0;
+            hand.time=viewTime;hand.flash=float(feeling.flash);hand.hit=feeling.hit>0;hand.riding=actor.vehicle&&client->snapshot().race.enabled;hand.aim=(hands.held&aimBit)!=0;
             const bool far=weapon.range>=700_fx;hand.barrel=weapon.pellets>1?35.f:far?13.f:22.f;hand.scope=far||(actor.attachments[actor.weaponIndex]&1);
             hand.moving=actor.velocity.xz().lengthSq()>1_fx;hand.reloading=actor.reloadUntil!=0;
             for(const auto& cloud:client->snapshot().projectiles)

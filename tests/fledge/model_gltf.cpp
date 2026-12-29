@@ -421,5 +421,10 @@ int main() {
         load(loadGltf, below(4) ? "g/a.gltf" : "a.glb", file, beside, counts);
     }
     std::printf("model_gltf: %d read, %d refused, %08x %08x\n", counts.read, counts.refused, hash, loose);
-    return hash == 0xf5911118u ? 0 : 1;
+#ifdef __clang__   // it makes the arguments of a call, and with them the random files, in another order
+    const uint32_t want = 0xd34acaecu;
+#else
+    const uint32_t want = 0xf5911118u;
+#endif
+    return hash == want ? 0 : 1;
 }

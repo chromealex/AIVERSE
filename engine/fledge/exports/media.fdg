@@ -11,6 +11,8 @@ use contact_sound
 use desync
 use field_edits
 use game_settings
+use grpc_answer
+use grpc_calls
 use grpc_link
 use grpc_text
 use haptics
@@ -30,6 +32,7 @@ use music
 use net_air
 use net_lan
 use net_channel
+use net_client
 use net_door
 use net_end
 use net_link
@@ -743,6 +746,11 @@ use xr_tools
 // Keeping step with the server and showing corrections (engine/net/Rollback.h, Smoothing.h).
 @export(nemi_fdg_pace_ahead) fn pace_ahead(tick, server_tick: long, since: u64, turn: long, tick_rate, rate: f64) -> int {
 	return net_pace.ahead(tick, server_tick, since, turn, tick_rate, rate)
+}
+
+// The client of a match server: net_client.fdg.
+@export(nemi_fdg_net_client) fn net_client_of(ask: fn(net_client.ClientAsk, long, long) -> long, now: [net_client.ClientFacts]) -> fn(net_client.ClientOp, long, long) -> long {
+	return net_client.open(ask, now)
 }
 
 @export(nemi_fdg_net_peer) fn net_peer_of(ask: fn(net_rollback.PeerAsk, long, long, long, long) -> long, now: [net_rollback.PeerFacts], counts: [net_rollback.PeerCounts], delay, window, interval, budget: long, kept: bool) -> fn(net_rollback.PeerOp, long, long, f64) -> long {
@@ -1797,10 +1805,6 @@ struct HapticsEffect {
 	return grpc_text.from_http(status)
 }
 
-@export(nemi_fdg_grpc_status) fn grpc_status(s: str) -> int {
-	return grpc_text.status(s)
-}
-
 @export(nemi_fdg_grpc_escaped) fn grpc_escaped(s: str, out: [u8]) -> int {
 	return grpc_text.escape(s, out)
 }
@@ -1823,6 +1827,48 @@ struct HapticsEffect {
 
 @export(nemi_fdg_grpc_pieces) fn grpc_pieces(d: [u8], from: int, out: [grpc_text.Piece]) -> int {
 	return grpc_text.pieces(d, from, out)
+}
+
+// The course of the calls of a channel: grpc_calls.fdg.
+@export(nemi_fdg_grpc_calls) fn grpc_calls_of(ask: fn(grpc_calls.CallAsk, long, long) -> long, most: int) -> fn(grpc_calls.CallOp, long, long, long) -> long {
+	return grpc_calls.open(ask, most)
+}
+
+// What an answer means: grpc_answer.fdg.
+@export(nemi_fdg_answer_end) fn answer_end(heads: [str], missing: str, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.end(heads, missing, out)
+}
+
+@export(nemi_fdg_answer_h2) fn answer_h2(heads: [str], later, last, rest: bool, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.h2(heads, later, last, rest, out)
+}
+
+@export(nemi_fdg_answer_web) fn answer_web(heads: [str], status: int, reason: str, browser: bool, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.web(heads, status, reason, browser, out)
+}
+
+@export(nemi_fdg_answer_bridge) fn answer_bridge(heads: [str], seen: bool, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.bridge(heads, seen, out)
+}
+
+@export(nemi_fdg_answer_agreed) fn answer_agreed(heads: [str], status: int, key: str, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.bridge_agreed(heads, status, key, out)
+}
+
+@export(nemi_fdg_answer_reset) fn answer_reset(code: long, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.reset(code, out)
+}
+
+@export(nemi_fdg_grpc_h2_question) fn grpc_h2_question(path, authority, agent: str, safe: bool, heads: [str]) -> [str] {
+	return grpc_answer.h2_question(path, authority, agent, safe, heads)
+}
+
+@export(nemi_fdg_grpc_web_question) fn grpc_web_question(path, authority, agent: str, heads: [str], size: long) -> str {
+	return grpc_answer.web_question(path, authority, agent, heads, size)
+}
+
+@export(nemi_fdg_grpc_bridge_question) fn grpc_bridge_question(path, authority, agent, key: str) -> str {
+	return grpc_answer.bridge_question(path, authority, agent, key)
 }
 
 @export(nemi_fdg_http_start) fn http_start(answer: bool) -> grpc_text.HttpRead {

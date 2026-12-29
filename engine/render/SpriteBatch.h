@@ -13,6 +13,7 @@
 // depth bias towards the camera so they never z-fight with the ground they were cut from.
 #pragma once
 #include "NativePresentationRetirement.h"
+#include <array>
 #include <memory>
 #include <cstdint>
 #include <functional>
@@ -109,7 +110,7 @@ public:
     GpuOwnedMemoryStats ownedGpuMemoryStats() const {
         if (!dev_) return {};
         GpuOwnedMemoryCounter counter(*dev_);
-        counter.buffer(vb_);counter.buffer(ib_);counter.buffer(casterVb_);
+        for (const int i : {15, 14, 16}) counter.buffer({own_[size_t(i)]});
         return counter.stats();
     }
 
@@ -144,20 +145,13 @@ private:
         gfx::TextureHandle texture;
         mat4 viewProj;
     };
-    void drawRange(gfx::Device& dev, gfx::BufferHandle vb, uint32_t firstQuad, uint32_t count);
-    void setUniforms(gfx::Device& dev, const mat4& viewProj, bool lit, const SpriteLighting* lighting);
-
     void prepareDrawUpload(gfx::Device&);
     void prepareCasterUpload(gfx::Device&);
     bool preparingFrame_=false, privateFrameBuffers_=false;
     NativePresentationRetirement frameRetirement_;
     gfx::Device* dev_ = nullptr;
-    gfx::ShaderHandle shader_, litShader_, casterShader_, waterShader_;
-    gfx::ShaderHandle waterReactiveShader_;
-    gfx::PipelineHandle waterReactivePipe_;
+    std::array<uint32_t, 17> own_{};   // shaders, pipelines and buffers, places of engine/fledge/sprite_draw.fdg
     std::vector<WaterReactive> waterReactive_;
-    gfx::PipelineHandle blendPipe_, groundPipe_, decalPipe_, litPipe_, litGroundPipe_, litDecalPipe_, casterPipe_, waterPipe_;
-    gfx::BufferHandle vb_, ib_, casterVb_;
     std::vector<Caster> casters_;
     std::vector<SpriteVertex> casterVerts_;
     std::vector<uint32_t> casterRuns_;   // count and texture of each group

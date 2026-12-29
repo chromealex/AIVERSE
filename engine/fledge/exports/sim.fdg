@@ -1,4 +1,5 @@
 // C functions of the parts that belong to the simulation, the world and physics.
+use aether
 use ai_choices
 use anatomy
 use anatomy_file
@@ -30,18 +31,28 @@ use card_library
 use card_stack
 use carrying
 use chronos
+use circuit
 use city_politics
 use climate
+use climate_chunks
+use climate_drift
+use climate_edits
+use climate_files
+use climate_grid
+use climate_picture
 use cloth
 use combat
+use crowd
 use culture
 use daybook
 use diplomacy
 use disasters
 use door_moves
 use duels
+use echo
 use ecology
 use ecs
+use evolve
 use face_rig
 use factory
 use feeds
@@ -49,6 +60,7 @@ use figure_map
 use forecast
 use game_data
 use game_rows
+use granular
 use growth as absence
 use habits
 use handling
@@ -60,6 +72,7 @@ use house_rows
 use house_sign
 use house_surface
 use house_told
+use imprint
 use items as gear_items
 use json
 use last_field
@@ -77,10 +90,12 @@ use memories
 use mesh_sweep
 use mobs
 use montage
+use morph
 use motion_clip_file
 use motion_director
 use motion_file
 use motion_path as motion_way
+use nature_touch
 use neural
 use neural_examples
 use neural_model
@@ -91,10 +106,12 @@ use neural_walk
 use oaths
 use objectives
 use offices
+use packet
 use parallax
 use perks
 use pickups
 use pipes
+use planet_snow
 use plans as next_plans
 use platforms
 use portals
@@ -103,6 +120,7 @@ use pose_change
 use pose_other
 use power_grid
 use prestige
+use processes
 use pushing
 use puzzle_blocks
 use puzzle_bot
@@ -134,6 +152,7 @@ use root_motion
 use ropes
 use rubble
 use rule_reader
+use rules_doc
 use rumours
 use scene_file
 use scene_rules
@@ -153,6 +172,7 @@ use small_talk
 use snow
 use snow_tracks
 use snow_volume
+use society
 use soft_body
 use soft_ground
 use space
@@ -165,6 +185,8 @@ use strategies
 use structures
 use style_file
 use summons
+use support_graph
+use supports
 use tactics_board
 use tactics_bot
 use tactics_files
@@ -3119,3 +3141,138 @@ fn _bodies(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool) -> bod
 	out[2] = impulse.z
 }
 @export(nemi_fdg_rule_rows_read) fn rule_rows_read(texts: [u8], spots: [game_data.TextSpot], exact: bool, what: int, path: str, known: [long]) -> [long]! = rule_reader.read(_sheet(texts, spots), exact, what, path, known)
+
+// Supports of structures and nets of power: support_graph.fdg for engine/core/GraphSupportCache.h, GraphPowerAllocation.h, supports.fdg for engine/world/FractureEcs.h.
+@export(nemi_fdg_support_follow) fn support_follow(edges: [long], labels, count: [int], now: [long], work: [int]) { support_graph.follow(support_graph.Kept { edges, labels, count }, now, work) }
+@export(nemi_fdg_support_held) fn support_held(labels: [int], roots, out: [u8]) { support_graph.held(labels, roots, out) }
+@export(nemi_fdg_support_power) fn support_power(gives, takes: [long], works: [u8], first, to: [int], powered: [u8], last_gives, last_takes: [long], last_works: [u8], last_first, last_to: [int], last_powered: [u8], labels, last_labels, work: [int]) {
+	support_graph.power(support_graph.Net { gives, takes, works, first, to, powered }, support_graph.Net { gives: last_gives, takes: last_takes, works: last_works, first: last_first, to: last_to, powered: last_powered }, labels, last_labels, work)
+}
+@export(nemi_fdg_support_loose) fn support_loose(member_slot: [int], member_owner: [ecs.Entity], members: [shatter.ShatterMember], bond_owner: [ecs.Entity], bonds: [shatter.ShatterBond], ids, edges: [long], labels, count: [int], work: [int]) -> [int] {
+	return supports.loose(ecs.Column { slot: member_slot, owner: member_owner, data: members }, ecs.Column { slot: [], owner: bond_owner, data: bonds }, supports.Memory { ids, parts: support_graph.Kept { edges, labels, count } }, work)
+}
+@export(nemi_fdg_support_loosen) fn support_loosen(member_owner: [ecs.Entity], members: [shatter.ShatterMember], fall_slot: [int], falls: [shatter.ShatterNote], rows: [int], tick: long) {
+	supports.loosen(ecs.Column { slot: [], owner: member_owner, data: members }, ecs.Column { slot: fall_slot, owner: [], data: falls }, rows, tick)
+}
+@export(nemi_fdg_support_key) fn support_key(e: ecs.Entity, tick: long) -> u64 = shatter.event_key(shatter.LOOSENS, e, tick)
+
+// Processes of the world: processes.fdg for engine/world/WorldProcesses.h, and one file for each of ImprintEcs.h, EvolveEcs.h, SocietyEcs.h, CrowdEcs.h,
+// MorphEcs.h, AetherEcs.h, CircuitEcs.h, EchoEcs.h, GranularEcs.h (C++ side: engine/world/fledge/Processes.cpp).
+@export(nemi_fdg_process_spread) fn process_spread(mass: [long], places: int, from, to: [int], cap, lean: [long], work: [int]) -> bool = processes.spread(mass, places, processes.Ways { from, to, cap, lean }, work)
+@export(nemi_fdg_process_relax) fn process_relax(pos, rest, stiffness: long) -> long? = processes.relaxed(pos, rest, stiffness)
+@export(nemi_fdg_process_loudness) fn process_loudness(places, source: int, power: long, from, to: [int], loss: [long]) -> [long]? = processes.loudness(places, source, power, processes.Ways { from, to, cap: loss, lean: [] })
+@export(nemi_fdg_process_given) fn process_given(first, wish: [int], places: int) -> [int] = processes.given(first, wish, places)
+@export(nemi_fdg_process_reach) fn process_reach(live: [u8], from, to: [int]) -> bool = processes.reach(live, processes.Ways { from, to, cap: [], lean: [] })
+@export(nemi_fdg_process_fall) fn process_fall(cells: [long], width, height: int, capacity: long) -> bool = processes.fall(cells, width, height, capacity)
+@export(nemi_fdg_process_aged) fn process_aged(durability, loss, ticks: long) -> long? = processes.aged(durability, loss, ticks)
+
+@export(nemi_fdg_imprint_advance) fn imprint_advance(slot: [int], owner: [ecs.Entity], cells: [imprint.ImprintCell], link_owner: [ecs.Entity], links: [imprint.ImprintLink], deposit_owner: [ecs.Entity], deposits: [imprint.ImprintDeposit], tick: long) -> int {
+	return imprint.advance(ecs.Column { slot, owner, data: cells }, ecs.Column { slot: [], owner: link_owner, data: links }, ecs.Column { slot: [], owner: deposit_owner, data: deposits }, tick)
+}
+@export(nemi_fdg_evolve_advance) fn evolve_advance(slot: [int], owner: [ecs.Entity], regions: [evolve.EvolveRegion], pressure_owner: [ecs.Entity], pressures: [evolve.EvolvePressure], tick: long) -> int {
+	return evolve.advance(ecs.Column { slot, owner, data: regions }, ecs.Column { slot: [], owner: pressure_owner, data: pressures }, tick)
+}
+@export(nemi_fdg_society_advance) fn society_advance(slot: [int], owner: [ecs.Entity], people: [society.SocietyPerson], contact_owner: [ecs.Entity], contacts: [society.SocietyContact], message_owner: [ecs.Entity], messages: [society.SocietyMessage], scope_slot: [int], scope_owner: [ecs.Entity], scopes: [society.SocietyScope], tick: long) -> int {
+	return society.advance(ecs.Column { slot, owner, data: people }, ecs.Column { slot: [], owner: contact_owner, data: contacts }, ecs.Column { slot: [], owner: message_owner, data: messages }, ecs.Column { slot: scope_slot, owner: scope_owner, data: scopes }, tick)
+}
+@export(nemi_fdg_crowd_advance) fn crowd_advance(slot: [int], owner: [ecs.Entity], agents: [crowd.CrowdAgent], place_slot: [int], place_owner: [ecs.Entity], places: [crowd.CrowdSlot], wish_owner: [ecs.Entity], wishes: [crowd.CrowdWish], tick: long) -> int {
+	return crowd.advance(ecs.Column { slot, owner, data: agents }, ecs.Column { slot: place_slot, owner: place_owner, data: places }, ecs.Column { slot: [], owner: wish_owner, data: wishes }, tick)
+}
+@export(nemi_fdg_morph_ready) fn morph_ready(nodes: [morph.MorphNode], springs, forces, impacts: int, tick: long) -> int = morph.ready(nodes, springs, forces, impacts, tick)
+@export(nemi_fdg_morph_advance) fn morph_advance(slot: [int], owner: [ecs.Entity], nodes: [morph.MorphNode], spring_owner: [ecs.Entity], springs: [morph.MorphSpring], force_owner: [ecs.Entity], forces: [morph.MorphForce], impact_owner: [ecs.Entity], impacts: [morph.MorphImpact], loads: [long], tick: long) -> bool {
+	return morph.advance(ecs.Column { slot, owner, data: nodes }, ecs.Column { slot: [], owner: spring_owner, data: springs }, ecs.Column { slot: [], owner: force_owner, data: forces }, ecs.Column { slot: [], owner: impact_owner, data: impacts }, loads, tick)
+}
+@export(nemi_fdg_aether_ready) fn aether_ready(slot: [int], owner: [ecs.Entity], cells: [aether.GasCell], duct_owner: [ecs.Entity], ducts: [aether.GasDuct], fluxes: int, from, to: [int], cap: [long], many: [int], tick: long) -> int {
+	return aether.ready(ecs.Column { slot, owner, data: cells }, ecs.Column { slot: [], owner: duct_owner, data: ducts }, fluxes, processes.Ways { from, to, cap, lean: [] }, many, tick)
+}
+@export(nemi_fdg_aether_advance) fn aether_advance(slot: [int], owner: [ecs.Entity], cells: [aether.GasCell], flux_owner: [ecs.Entity], fluxes: [aether.GasFlux], from, to: [int], cap, lean: [long], tick: long) -> bool {
+	return aether.advance(ecs.Column { slot, owner, data: cells }, ecs.Column { slot: [], owner: flux_owner, data: fluxes }, processes.Ways { from, to, cap, lean }, tick)
+}
+@export(nemi_fdg_circuit_advance) fn circuit_advance(slot: [int], owner: [ecs.Entity], nodes: [circuit.CircuitNode], wires: [circuit.CircuitWire], wire_owner: [ecs.Entity], gates: [circuit.CircuitGate], gate_owner: [ecs.Entity], ids, edges: [long], labels, count: [int], gives, takes: [long], works: [u8], first, to: [int], powered: [u8], last_gives, last_takes: [long], last_works: [u8], last_first, last_to: [int], last_powered: [u8], last_labels, known: [int], tick: long, work, counts: [int]) -> int {
+	let memory = circuit.Memory {
+		ids, parts: support_graph.Kept { edges, labels, count }, last: support_graph.Net { gives: last_gives, takes: last_takes, works: last_works, first: last_first, to: last_to, powered: last_powered }, last_labels, known,
+	}
+	return circuit.advance(ecs.Column { slot, owner, data: nodes }, ecs.Column { slot: [], owner: wire_owner, data: wires }, ecs.Column { slot: [], owner: gate_owner, data: gates }, memory, support_graph.Net { gives, takes, works, first, to, powered }, tick, work, counts)
+}
+@export(nemi_fdg_echo_propagate) fn echo_propagate(zone_slot: [int], zone_owner: [ecs.Entity], zones: [echo.EchoZone], portal_owner: [ecs.Entity], doors: [echo.EchoPortal], emitter_owner: [ecs.Entity], emitters: [echo.EchoEmitter], receiver_slot: [int], receiver_owner: [ecs.Entity], receivers: [echo.EchoReceiver], owner: [ecs.Entity], hearings: [echo.EchoHearing], tick: long) -> bool {
+	return echo.propagate(ecs.Column { slot: zone_slot, owner: zone_owner, data: zones }, ecs.Column { slot: [], owner: portal_owner, data: doors }, ecs.Column { slot: [], owner: emitter_owner, data: emitters }, ecs.Column { slot: receiver_slot, owner: receiver_owner, data: receivers }, ecs.Column { slot: [], owner, data: hearings }, tick)
+}
+@export(nemi_fdg_granular_sound) fn granular_sound(field: [granular.GranularField], mass: [long], solid: [u8]) -> bool = granular.sound(field[0], granular.Grains { mass, solid })
+@export(nemi_fdg_granular_ready) fn granular_ready(slot: [int], owner: [ecs.Entity], fields: [granular.GranularField], source_owner: [ecs.Entity], sources: [granular.GranularSource], mass: [long], solid: [u8], tick: long) -> int {
+	return granular.ready(ecs.Column { slot, owner, data: fields }, ecs.Column { slot: [], owner: source_owner, data: sources }, granular.Grains { mass, solid }, tick)
+}
+@export(nemi_fdg_granular_settle) fn granular_settle(fields: [granular.GranularField], index: int, mass: [long], solid: [u8], way: int, tick: long, work: [long]) { granular.settle(fields[index], granular.Grains { mass, solid }, way, tick, work) }
+
+// PHYSIS on the ECS: chunks, response of the ground, drifting weather, pictures, contacts and strain of nature, what a map says, edits, snow on planets.
+fn _grid(grid: climate_grid.ClimateGrid, cells: [ecs.Entity], gens: [int], alive: [u8], cell_slot: [int], cell_owner: [ecs.Entity], cell: [climate_grid.ClimateCell], air_slot: [int], air_owner: [ecs.Entity], air: [climate_grid.ClimateAir], ground_slot: [int], ground_owner: [ecs.Entity], ground: [climate_grid.ClimateGround], matter_slot: [int], matter_owner: [ecs.Entity], matter: [climate_grid.ClimateMatter], hazard_slot: [int], hazard_owner: [ecs.Entity], hazard: [climate_grid.ClimateHazard]) -> climate_grid.Cells = climate_grid.Cells { grid, list: cells, alive: ecs.Living { gens, alive }, cell: ecs.Column { slot: cell_slot, owner: cell_owner, data: cell }, air: ecs.Column { slot: air_slot, owner: air_owner, data: air }, ground: ecs.Column { slot: ground_slot, owner: ground_owner, data: ground }, matter: ecs.Column { slot: matter_slot, owner: matter_owner, data: matter }, hazard: ecs.Column { slot: hazard_slot, owner: hazard_owner, data: hazard } }
+@export(nemi_fdg_nature_asked) fn nature_asked(owner: [ecs.Entity], probe_slot: [int], probe_owner: [ecs.Entity], probe: [nature_touch.NatureProbe], rows: [int], places: [real.Fix]) -> int { return nature_touch.asked(owner, ecs.Column { slot: probe_slot, owner: probe_owner, data: probe }, rows, places, real.Fix { raw: 0 }) }
+@export(nemi_fdg_nature_asked_float) fn nature_asked_float(owner: [ecs.Entity], probe_slot: [int], probe_owner: [ecs.Entity], probe: [nature_touch.NatureProbe], rows: [int], places: [real.Float]) -> int { return nature_touch.asked(owner, ecs.Column { slot: probe_slot, owner: probe_owner, data: probe }, rows, places, real.Float { v: 0.0 }) }
+@export(nemi_fdg_nature_feel) fn nature_feel(contacts: [nature_touch.NatureContact], grid: climate_grid.ClimateGrid, cells: [ecs.Entity], gens: [int], alive: [u8], cell_slot: [int], cell_owner: [ecs.Entity], cell: [climate_grid.ClimateCell], air_slot: [int], air_owner: [ecs.Entity], air: [climate_grid.ClimateAir], ground_slot: [int], ground_owner: [ecs.Entity], ground: [climate_grid.ClimateGround], matter_slot: [int], matter_owner: [ecs.Entity], matter: [climate_grid.ClimateMatter], hazard_slot: [int], hazard_owner: [ecs.Entity], hazard: [climate_grid.ClimateHazard], rows: [int], places, the_winds, pulls: [real.Fix], tick: u64, step: long) { nature_touch.feel(contacts, _grid(grid, cells, gens, alive, cell_slot, cell_owner, cell, air_slot, air_owner, air, ground_slot, ground_owner, ground, matter_slot, matter_owner, matter, hazard_slot, hazard_owner, hazard), rows, places, the_winds, pulls, tick, step, real.Fix { raw: 0 }) }
+@export(nemi_fdg_nature_feel_float) fn nature_feel_float(contacts: [nature_touch.NatureContact], grid: climate_grid.ClimateGrid, cells: [ecs.Entity], gens: [int], alive: [u8], cell_slot: [int], cell_owner: [ecs.Entity], cell: [climate_grid.ClimateCell], air_slot: [int], air_owner: [ecs.Entity], air: [climate_grid.ClimateAir], ground_slot: [int], ground_owner: [ecs.Entity], ground: [climate_grid.ClimateGround], matter_slot: [int], matter_owner: [ecs.Entity], matter: [climate_grid.ClimateMatter], hazard_slot: [int], hazard_owner: [ecs.Entity], hazard: [climate_grid.ClimateHazard], rows: [int], places, the_winds, pulls: [real.Float], tick: u64, step: long) { nature_touch.feel(contacts, _grid(grid, cells, gens, alive, cell_slot, cell_owner, cell, air_slot, air_owner, air, ground_slot, ground_owner, ground, matter_slot, matter_owner, matter, hazard_slot, hazard_owner, hazard), rows, places, the_winds, pulls, tick, step, real.Float { v: 0.0 }) }
+@export(nemi_fdg_nature_strain) fn nature_strain(owner: [ecs.Entity], strains: [nature_touch.NatureStrain], fibre_slot: [int], fibre_owner: [ecs.Entity], fibre: [nature_touch.NatureFibre], force_slot: [int], force_owner: [ecs.Entity], force: [nature_touch.NatureForce], body_slot: [int], body_owner: [ecs.Entity], body: [nature_touch.NatureBody], contact_slot: [int], contact_owner: [ecs.Entity], contact: [nature_touch.NatureContact], probe_slot: [int], probe_owner: [ecs.Entity], probe: [nature_touch.NatureProbe], tick: u64) { nature_touch.strain(owner, strains, nature_touch.Causes { fibre: ecs.Column { slot: fibre_slot, owner: fibre_owner, data: fibre }, force: ecs.Column { slot: force_slot, owner: force_owner, data: force }, body: ecs.Column { slot: body_slot, owner: body_owner, data: body }, contact: ecs.Column { slot: contact_slot, owner: contact_owner, data: contact }, probe: ecs.Column { slot: probe_slot, owner: probe_owner, data: probe } }, tick, real.Fix { raw: 0 }) }
+@export(nemi_fdg_nature_strain_float) fn nature_strain_float(owner: [ecs.Entity], strains: [nature_touch.NatureStrain], fibre_slot: [int], fibre_owner: [ecs.Entity], fibre: [nature_touch.NatureFibre], force_slot: [int], force_owner: [ecs.Entity], force: [nature_touch.NatureForce], body_slot: [int], body_owner: [ecs.Entity], body: [nature_touch.NatureBody], contact_slot: [int], contact_owner: [ecs.Entity], contact: [nature_touch.NatureContact], probe_slot: [int], probe_owner: [ecs.Entity], probe: [nature_touch.NatureProbe], tick: u64) { nature_touch.strain(owner, strains, nature_touch.Causes { fibre: ecs.Column { slot: fibre_slot, owner: fibre_owner, data: fibre }, force: ecs.Column { slot: force_slot, owner: force_owner, data: force }, body: ecs.Column { slot: body_slot, owner: body_owner, data: body }, contact: ecs.Column { slot: contact_slot, owner: contact_owner, data: contact }, probe: ecs.Column { slot: probe_slot, owner: probe_owner, data: probe } }, tick, real.Float { v: 0.0 }) }
+@export(nemi_fdg_nature_fibre_sound) fn nature_fibre_sound(fibre: nature_touch.NatureFibre) -> bool { return nature_touch.sound(fibre, real.Fix { raw: 0 }) }
+@export(nemi_fdg_nature_fibre_sound_float) fn nature_fibre_sound_float(fibre: nature_touch.NatureFibre) -> bool { return nature_touch.sound(fibre, real.Float { v: 0.0 }) }
+@export(nemi_fdg_nature_ready_again) fn nature_ready_again(news: nature_touch.NatureNews, strain: nature_touch.NatureStrain, key, told_at, tick: u64) -> bool { return nature_touch.ready_again(news, strain, key, told_at, tick, real.Fix { raw: 0 }) }
+@export(nemi_fdg_nature_ready_again_float) fn nature_ready_again_float(news: nature_touch.NatureNews, strain: nature_touch.NatureStrain, key, told_at, tick: u64) -> bool { return nature_touch.ready_again(news, strain, key, told_at, tick, real.Float { v: 0.0 }) }
+@export(nemi_fdg_climate_response) fn climate_response(out: [real.Fix], air: climate_grid.ClimateAir, ground: climate_grid.ClimateGround, lets_through, grip: long) { _response(out, climate_grid.response(air, ground, real.held(real.Fix { raw: 0 }, lets_through), real.held(real.Fix { raw: 0 }, grip))) }
+@export(nemi_fdg_climate_response_float) fn climate_response_float(out: [real.Float], air: climate_grid.ClimateAir, ground: climate_grid.ClimateGround, lets_through, grip: long) { _response(out, climate_grid.response(air, ground, real.held(real.Float { v: 0.0 }, lets_through), real.held(real.Float { v: 0.0 }, grip))) }
+@export(nemi_fdg_climate_wake) fn climate_wake(awake: [u8], wide, size: int, grid: climate_grid.ClimateGrid, anchors: [climate_chunks.ClimateAnchor]) { climate_chunks.wake(awake, wide, size, grid, anchors, real.Fix { raw: 0 }) }
+@export(nemi_fdg_climate_wake_float) fn climate_wake_float(awake: [u8], wide, size: int, grid: climate_grid.ClimateGrid, anchors: [climate_chunks.ClimateAnchor]) { climate_chunks.wake(awake, wide, size, grid, anchors, real.Float { v: 0.0 }) }
+@export(nemi_fdg_climate_storms) fn climate_storms(storms: [climate_drift.ClimateStorm], tick: u64) { climate_drift.storms(storms, tick, real.Fix { raw: 0 }) }
+@export(nemi_fdg_climate_storms_float) fn climate_storms_float(storms: [climate_drift.ClimateStorm], tick: u64) { climate_drift.storms(storms, tick, real.Float { v: 0.0 }) }
+@export(nemi_fdg_climate_fronts) fn climate_fronts(fronts: [climate_drift.ClimateFront]) { climate_drift.fronts(fronts, real.Fix { raw: 0 }) }
+@export(nemi_fdg_climate_fronts_float) fn climate_fronts_float(fronts: [climate_drift.ClimateFront]) { climate_drift.fronts(fronts, real.Float { v: 0.0 }) }
+@export(nemi_fdg_climate_look) fn climate_look(view: climate_picture.ClimateView, grid: climate_grid.ClimateGrid, cells: [ecs.Entity], gens: [int], alive: [u8], cell_slot: [int], cell_owner: [ecs.Entity], cell: [climate_grid.ClimateCell], air_slot: [int], air_owner: [ecs.Entity], air: [climate_grid.ClimateAir], ground_slot: [int], ground_owner: [ecs.Entity], ground: [climate_grid.ClimateGround], matter_slot: [int], matter_owner: [ecs.Entity], matter: [climate_grid.ClimateMatter], hazard_slot: [int], hazard_owner: [ecs.Entity], hazard: [climate_grid.ClimateHazard], values: [long], there: [u8], rows: [int], places: [real.Fix]) -> int { return climate_picture.look(view, _grid(grid, cells, gens, alive, cell_slot, cell_owner, cell, air_slot, air_owner, air, ground_slot, ground_owner, ground, matter_slot, matter_owner, matter, hazard_slot, hazard_owner, hazard), values, there, rows, places, real.Fix { raw: 0 }) }
+@export(nemi_fdg_climate_look_float) fn climate_look_float(view: climate_picture.ClimateView, grid: climate_grid.ClimateGrid, cells: [ecs.Entity], gens: [int], alive: [u8], cell_slot: [int], cell_owner: [ecs.Entity], cell: [climate_grid.ClimateCell], air_slot: [int], air_owner: [ecs.Entity], air: [climate_grid.ClimateAir], ground_slot: [int], ground_owner: [ecs.Entity], ground: [climate_grid.ClimateGround], matter_slot: [int], matter_owner: [ecs.Entity], matter: [climate_grid.ClimateMatter], hazard_slot: [int], hazard_owner: [ecs.Entity], hazard: [climate_grid.ClimateHazard], values: [long], there: [u8], rows: [int], places: [real.Float]) -> int { return climate_picture.look(view, _grid(grid, cells, gens, alive, cell_slot, cell_owner, cell, air_slot, air_owner, air, ground_slot, ground_owner, ground, matter_slot, matter_owner, matter, hazard_slot, hazard_owner, hazard), values, there, rows, places, real.Float { v: 0.0 }) }
+@export(nemi_fdg_climate_look_in_space) fn climate_look_in_space(layer: int, values: [long], there: [u8], rows: [int], field: [real.Fix]) { climate_picture.look_in_space(layer, values, there, rows, field, real.Fix { raw: 0 }) }
+@export(nemi_fdg_climate_look_in_space_float) fn climate_look_in_space_float(layer: int, values: [long], there: [u8], rows: [int], field: [real.Float]) { climate_picture.look_in_space(layer, values, there, rows, field, real.Float { v: 0.0 }) }
+@export(nemi_fdg_climate_tiles) fn climate_tiles(view: climate_picture.ClimateView, range: climate_picture.ClimateRange, wide: int, grid: climate_grid.ClimateGrid, cells: [ecs.Entity], gens: [int], alive: [u8], cell_slot: [int], cell_owner: [ecs.Entity], cell: [climate_grid.ClimateCell], air_slot: [int], air_owner: [ecs.Entity], air: [climate_grid.ClimateAir], ground_slot: [int], ground_owner: [ecs.Entity], ground: [climate_grid.ClimateGround], matter_slot: [int], matter_owner: [ecs.Entity], matter: [climate_grid.ClimateMatter], hazard_slot: [int], hazard_owner: [ecs.Entity], hazard: [climate_grid.ClimateHazard], values: [long], there: [u8], palette: int, lift: real.Fix, out: [climate_picture.ClimateTile]) -> int { return climate_picture.tiles(view, range, wide, _grid(grid, cells, gens, alive, cell_slot, cell_owner, cell, air_slot, air_owner, air, ground_slot, ground_owner, ground, matter_slot, matter_owner, matter, hazard_slot, hazard_owner, hazard), values, there, palette, lift, out) }
+@export(nemi_fdg_climate_tiles_float) fn climate_tiles_float(view: climate_picture.ClimateView, range: climate_picture.ClimateRange, wide: int, grid: climate_grid.ClimateGrid, cells: [ecs.Entity], gens: [int], alive: [u8], cell_slot: [int], cell_owner: [ecs.Entity], cell: [climate_grid.ClimateCell], air_slot: [int], air_owner: [ecs.Entity], air: [climate_grid.ClimateAir], ground_slot: [int], ground_owner: [ecs.Entity], ground: [climate_grid.ClimateGround], matter_slot: [int], matter_owner: [ecs.Entity], matter: [climate_grid.ClimateMatter], hazard_slot: [int], hazard_owner: [ecs.Entity], hazard: [climate_grid.ClimateHazard], values: [long], there: [u8], palette: int, lift: real.Float, out: [climate_picture.ClimateTile]) -> int { return climate_picture.tiles(view, range, wide, _grid(grid, cells, gens, alive, cell_slot, cell_owner, cell, air_slot, air_owner, air, ground_slot, ground_owner, ground, matter_slot, matter_owner, matter, hazard_slot, hazard_owner, hazard), values, there, palette, lift, out) }
+fn _response[T: real.Real](out: [T], r: climate_grid.Response[T]) {
+	out[0] = r.grip
+	out[1] = r.runoff
+	out[2] = r.damping
+}
+@export(nemi_fdg_nature_news_key) fn nature_news_key(e: ecs.Entity, tick: u64) -> u64 = nature_touch.news_key(e, tick)
+@export(nemi_fdg_nature_report) fn nature_report(owner: [ecs.Entity], news: [nature_touch.NatureNews], strain_slot: [int], strain_owner: [ecs.Entity], strain: [nature_touch.NatureStrain], tick: u64) { nature_touch.report(owner, news, ecs.Column { slot: strain_slot, owner: strain_owner, data: strain }, tick) }
+@export(nemi_fdg_nature_waiting) fn nature_waiting(owner: [ecs.Entity], news: [nature_touch.NatureNews], rows: [int]) -> int = nature_touch.waiting(owner, news, rows)
+@export(nemi_fdg_nature_told) fn nature_told(news: nature_touch.NatureNews, key, tick: u64) -> bool = nature_touch.told(news, key, tick)
+@export(nemi_fdg_climate_awake_cells) fn climate_awake_cells(awake: [u8], wide, size, across, count: int) -> long = climate_chunks.awake_cells(awake, wide, size, across, count)
+@export(nemi_fdg_climate_view_sound) fn climate_view_sound(view: climate_picture.ClimateView) -> bool = climate_picture.sound(view)
+@export(nemi_fdg_climate_range) fn climate_range(values: [long], there: [u8]) -> climate_picture.ClimateRange = climate_picture.range(values, there)
+@export(nemi_fdg_climate_share) fn climate_share(value, low, high: long) -> int = climate_picture.share(value, low, high)
+@export(nemi_fdg_climate_colour) fn climate_colour(share, palette: int) -> long = climate_picture.colour(share, palette)
+@export(nemi_fdg_climate_blend) fn climate_blend(from, to, share: int) -> int = climate_picture.blend(from, to, share)
+@export(nemi_fdg_climate_in_space) fn climate_in_space(layer: int, field: [real.Fix]) -> long = climate_picture.in_space_of(layer, field, real.Fix { raw: 0 })
+@export(nemi_fdg_climate_in_space_float) fn climate_in_space_float(layer: int, field: [real.Float]) -> long = climate_picture.in_space_of(layer, field, real.Float { v: 0.0 })
+@export(nemi_fdg_climate_file) fn climate_file(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> [long]! = climate_files.options(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell))
+@export(nemi_fdg_climate_fields) fn climate_fields(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), on: [bool]) -> [long]! = climate_files.fields(climate_files.source(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), 0, 1, 0), on)
+@export(nemi_fdg_climate_weathers) fn climate_weathers(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), rate: long) -> [long]! = climate_files.weathers(climate_files.source(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), 0, rate, 1))
+@export(nemi_fdg_climate_tornadoes) fn climate_tornadoes(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), rate: long) -> [long]! = climate_files.tornadoes(climate_files.source(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), 0, rate, 1))
+@export(nemi_fdg_climate_ignitions) fn climate_ignitions(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), rate: long) -> [long]! = climate_files.ignitions(climate_files.source(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), 0, rate, 1))
+@export(nemi_fdg_tornado_nature) fn tornado_nature(rate: long) -> [long] {
+	let p = packet.new_packet()
+	climate_files.nature_out(p, climate_files.nature(climate_files.source(rules_doc.open([], [], real.Fix { raw: 0 }, false, _deaf), 0, rate, 1)), u64(0x46495245))
+	return p.n
+}
+@export(nemi_fdg_climate_file_float) fn climate_file_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str)) -> [long]! = climate_files.options(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell))
+@export(nemi_fdg_climate_fields_float) fn climate_fields_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), on: [bool]) -> [long]! = climate_files.fields(climate_files.source(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), 0, 1, 0), on)
+@export(nemi_fdg_climate_weathers_float) fn climate_weathers_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), rate: long) -> [long]! = climate_files.weathers(climate_files.source(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), 0, rate, 1))
+@export(nemi_fdg_climate_tornadoes_float) fn climate_tornadoes_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), rate: long) -> [long]! = climate_files.tornadoes(climate_files.source(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), 0, rate, 1))
+@export(nemi_fdg_climate_ignitions_float) fn climate_ignitions_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), rate: long) -> [long]! = climate_files.ignitions(climate_files.source(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), 0, rate, 1))
+@export(nemi_fdg_tornado_nature_float) fn tornado_nature_float(rate: long) -> [long] {
+	let p = packet.new_packet()
+	climate_files.nature_out(p, climate_files.nature(climate_files.source(rules_doc.open([], [], real.Float { v: 0.0 }, false, _deaf), 0, rate, 1)), u64(0x46495245))
+	return p.n
+}
+fn _deaf(what, row: int, key, value: str) {}
+@export(nemi_fdg_climate_name) fn climate_name(name: str) -> bool = len(name)>0&&len(name)<=64&&climate_files.plain_name(name)
+@export(nemi_fdg_climate_field_sound) fn climate_field_sound(name: str, kind: int, numbers: [long]) -> bool = climate_edits.sound(name, kind, packet.opened(numbers), real.Fix { raw: 0 })
+@export(nemi_fdg_climate_field_sound_float) fn climate_field_sound_float(name: str, kind: int, numbers: [long]) -> bool = climate_edits.sound(name, kind, packet.opened(numbers), real.Float { v: 0.0 })
+@export(nemi_fdg_climate_plan) fn climate_plan(before: [str], old_kinds: [int], old: [str], after: [str], new_kinds: [int], new: [str]) -> [int] = climate_edits.plan(before, old_kinds, old, after, new_kinds, new)
+@export(nemi_fdg_planet_snow_area) fn planet_snow_area(corners: [real.Fix]) -> long = planet_snow.area(corners)
+@export(nemi_fdg_planet_snow_area_float) fn planet_snow_area_float(corners: [real.Float]) -> long = planet_snow.area(corners)
+@export(nemi_fdg_planet_snow_tick) fn planet_snow_tick(columns: [long], air, ways: [real.Fix], places, bodies, next: [int], rules: [u32], totals: [long]) -> [long] = planet_snow.tick(columns, air, ways, places, bodies, next, rules, totals)
+@export(nemi_fdg_planet_snow_tick_float) fn planet_snow_tick_float(columns: [long], air, ways: [real.Float], places, bodies, next: [int], rules: [u32], totals: [long]) -> [long] = planet_snow.tick(columns, air, ways, places, bodies, next, rules, totals)
+@export(nemi_fdg_tracks_relief) fn tracks_relief(tracks: [u32], entity, u, v: long, parts: int) -> long = snow_tracks.relief(tracks, entity, u, v, parts)

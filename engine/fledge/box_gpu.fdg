@@ -1,0 +1,185 @@
+// The work of box_tests.fdg, box_trees.fdg and jump_flood.fdg on the GPU, with the kernels of engine/compute/shaders. Buffers belong to the caller, are
+// all different and stay until the GPU is done. True says that the work was written down, not that it is done; after false nothing of it may be
+// used, and the caller asks the CPU.
+use box_tests
+use box_trees
+use gpu
+use gpu_sort
+
+const METAL = 0 // gfx::Backend
+const GLES = 1
+const VULKAN = 3
+const WEB = 7
+
+// `resident`: results that stay on the GPU or come back some frames later are enough.
+fn supported(g: gpu.Gpu, buffers: int, resident: bool) -> bool {
+	if !gpu.healthy(g)||!gpu.can(g, resident ? gpu.RESIDENT_COMPUTE : gpu.COMPUTE) { return false }
+	let backend = gpu.fact(g, gpu.BACKEND)
+	if backend==VULKAN||backend==WEB { return gpu.can_with(g, gpu.STORAGE_UNIFORMS, 9, 0) }
+	if backend==GLES { return gpu.can_with(g, gpu.GLES_RESOURCES, 3, 0)&&gpu.can_with(g, gpu.GLES_RESOURCES, buffers, 0) }
+	return backend==METAL
+}
+
+// All different, usable by a kernel and large enough. 0 bytes: whatever size it has.
+fn fit(g: gpu.Gpu, buffers: [int], bytes: [long]) -> bool {
+	for i in 0..len(buffers) {
+		if !gpu.fits(g, buffers[i], bytes[i]) { return false }
+		for j in 0..i {
+			if buffers[i]==buffers[j] { return false }
+		}
+	}
+	return true
+}
+
+fn ready(g: gpu.Gpu, kernels: [u32]) -> bool = gpu.frame(g)!=0&&len(kernels)>0&&all(kernels, k => k!=0)
+
+fn _clear(g: gpu.Gpu, kernel: long, words: int, count: long) -> bool = gpu.run(g, int(kernel), [words], [count, 0, 0, 0], count, 1)
+
+enum BoxSearch { Flat, Grid, Wide, Small }
+
+const COUNTERS = 16 // bytes: seen, wrong boxes, wrong tree, tested
+
+// Asks the boxes of a list, a grid or a tree. `buffers`: what is asked (a grid or a tree: its blocks or nodes, then its entries), the places of the
+// seen ones, counters. `cells`: the question, for a grid or a tree with 4 numbers more: blocks; or nodes, trees, children, 0.
+fn search(g: gpu.Gpu, what: BoxSearch, kernels: [u32], buffers: [int], cells: [f32], words: [u32]) -> bool {
+	let flat = what==BoxSearch.Flat
+	let last = len(buffers)-1
+	if !ready(g, kernels)||!supported(g, flat ? 3 : 4, false) { return false }
+	if box_tests.question(cells, words)==none { return false }
+	let count = words[32]
+	var bytes: [long] = [count*32, count*4, COUNTERS]
+	var x = count
+	var y: long = 1
+	let numbers = copy(words)
+	if what==BoxSearch.Grid {
+		let blocks = words[36]
+		if words[37]!=0||words[38]!=0||words[39]!=0||blocks>count||count>0&&blocks<(count+63)/64 { return false }
+		bytes = [blocks*48, count*48, count*4, COUNTERS]
+		// 64 threads for each block, in rows when they are too many
+		let wide = min(max(blocks, 1), 65535)
+		x = wide*64
+		y = (blocks+wide-1)/wide
+	} else if !flat {
+		let nodes = words[36]
+		let roots = words[37]
+		if words[39]!=0||words[38]!=4&&words[38]!=8||roots>nodes||nodes>count*2||count>0&&(roots==0||nodes<2*roots) { return false }
+		bytes = [nodes*(what==BoxSearch.Small ? 32 : 48), count*48, count*4, COUNTERS]
+		x = roots
+		numbers[39] = what==BoxSearch.Small ? 1 : 0
+	}
+	if count==0 { return gpu.fits(g, buffers[last], COUNTERS)&&_clear(g, kernels[0], buffers[last], 4) }
+	return fit(g, buffers, bytes)&&_clear(g, kernels[0], buffers[last], 4)&&gpu.run(g, int(kernels[1]), buffers, numbers, x, y)
+}
+
+// A word for each of `count` boxes, 1 for those in the list of a search, after one that says that all count as seen.
+fn mark(g: gpu.Gpu, kernels: [u32], indices, counters, mask: int, count: long) -> bool {
+	return ready(g, kernels)&&supported(g, 3, false)&&count>0&&count<=box_tests.MOST_BOXES&&fit(g, [indices, counters, mask], [count*4, COUNTERS, (count+1)*4])&&_clear(g, kernels[0], mask, count+1)&&gpu.run(g, int(kernels[1]), [indices, counters, mask], [count, 0, 0, 0], count, 1)
+}
+
+// A kernel with a thread for each of the first number.
+fn _each(g: gpu.Gpu, kernels: [u32], buffers: [int], bytes: [long], numbers: [u32]) -> bool {
+	let n = numbers[0]
+	return ready(g, kernels)&&n>0&&n<=box_tests.MOST_BOXES&&fit(g, buffers, bytes)&&gpu.run(g, int(kernels[0]), buffers, numbers, n, 1)
+}
+
+// The nearest box for each ray. Buffers: nodes and entries of wide trees, rays, hits. Numbers: rays, entries, nodes, trees.
+fn rays(g: gpu.Gpu, kernels: [u32], buffers: [int], n: [u32]) -> bool {
+	return n[1]>0&&n[3]>0&&n[2]>=2*n[3]&&_each(g, kernels, buffers, [n[2]*48, n[1]*48, n[0]*32, n[0]*8], n)
+}
+
+// The cell of a sphere for each direction. Buffers of nearly equal cells: directions, centres, faces, first, next, cells; of a cube: directions,
+// edges, cells. Numbers: directions, cells or the side of a face.
+fn sphere_cells(g: gpu.Gpu, kernels: [u32], buffers: [int], n: [u32]) -> bool {
+	let bytes: [long] = len(buffers)==3 ? [n[0]*32, (n[1]+1)*8, n[0]*4] : [n[0]*32, n[1]*16, 320, (n[1]+1)*4, 0, n[0]*4]
+	return n[1]>0&&_each(g, kernels, buffers, bytes, n)
+}
+
+// ---- trees in the order of a curve
+
+const KEYS = 0
+const MERGE = 1
+const PLACE = 2
+const LEAVES = 3
+const TREES = 4
+const SORT = 5 // the 4 kernels of gpu_sort.fdg from here on, 0 where they are missing
+
+fn _built(g: gpu.Gpu, kernels: [u32], b: [int], p: box_trees.CurvePlan) -> bool {
+	let n = long(p.entries)
+	return n>0&&ready(g, kernels[..SORT])&&supported(g, 3, false)&&fit(g, b[..6], [n*32, n*8, n*8, long(p.leaves)*48, n*48, long(p.nodes)*48])
+}
+
+fn _pass(g: gpu.Gpu, kernel: long, buffers: [int], numbers: [u32], threads: long) -> bool = gpu.run(g, int(kernel), buffers, numbers, threads, 1)
+
+fn _plant(g: gpu.Gpu, kernels: [u32], b: [int], p: box_trees.CurvePlan, keys: int) -> bool {
+	let numbers: [u32] = [0, 0, 0, 0, 0, 0, 0, 0, p.entries, p.leaves, p.roots, p.nodes]
+	return _pass(g, kernels[PLACE], [b[0], keys, b[4]], numbers, p.entries)&&_pass(g, kernels[LEAVES], [b[4], b[3]], numbers, p.leaves)&&_pass(g, kernels[TREES], [b[3], b[5]], numbers, p.roots)
+}
+
+// Buffers: boxes, keys, keys again, leaves, entries, nodes, room for a radix sort or 0 for a sort that merges. `domain`: about where the boxes are; it
+// decides how good the trees are, not what they give. The buffer with the sorted keys, or 0.
+fn build(g: gpu.Gpu, kernels: [u32], b: [int], count: long, domain: [f32], budget: long) -> int {
+	let p = box_trees.curve_plan(count)
+	if !p.valid||!box_tests.sane(domain, 0)||p.build>budget||!_built(g, kernels, b, p) { return 0 }
+	let numbers: [u32] = array(12, 0)
+	for i in 0..8 { numbers[i] = box_tests.bits(domain[i]) }
+	numbers[8] = count
+	if !_pass(g, kernels[KEYS], [b[0], b[1]], numbers, count) { return 0 }
+	var from = b[1]
+	var to = b[2]
+	if b[6]!=0 {
+		if any(range(0, 6), i => b[i]==b[6]) { return 0 }
+		from = gpu_sort.sort_pairs(g, kernels[SORT..SORT+4], from, to, b[6], count, 32, box_tests.MOST_BOXES)
+		if from==0 { return 0 }
+	} else {
+		var width: long = 1
+		while width<count {
+			numbers[9] = width
+			if !_pass(g, kernels[MERGE], [from, to], numbers, count) { return 0 }
+			let last = from
+			from = to
+			to = last
+			width *= 2
+		}
+	}
+	return _plant(g, kernels, b, p, from) ? from : 0
+}
+
+// The same trees over boxes that moved, in the old order.
+fn refit(g: gpu.Gpu, kernels: [u32], b: [int], count: long, keys: int, budget: long) -> bool {
+	let p = box_trees.curve_plan(count)
+	return p.valid&&(keys==b[1]||keys==b[2])&&p.refit<=budget&&_built(g, kernels, b, p)&&_plant(g, kernels, b, p, keys)
+}
+
+const INVERT = 0
+const CLEAR = 1
+const MARK = 2
+const NEW_LEAVES = 3
+const NEW_TREES = 4
+const PACK = 5
+
+fn _mends(g: gpu.Gpu, kernels: [u32], p: box_trees.CurvePlan) -> bool = p.valid&&ready(g, kernels)&&supported(g, 4, false)
+
+fn _numbers(p: box_trees.CurvePlan, dirty: long) -> [u32] = [0, 0, 0, 0, 0, 0, 0, 0, p.entries, p.leaves, p.roots, dirty]
+
+// Where each box went, for `mend`. Buffers: sorted keys, places, entries, nodes.
+fn invert(g: gpu.Gpu, kernels: [u32], b: [int], count: long) -> bool {
+	let p = box_trees.curve_plan(count)
+	return _mends(g, kernels, p)&&fit(g, b, [count*8, count*4, count*48, long(p.nodes)*48])&&_pass(g, kernels[INVERT], [b[0], b[1]], _numbers(p, 0), count)
+}
+
+// Buffers: boxes, the places that changed, a word for each leaf and one more, places, entries, nodes, sorted keys.
+fn mend(g: gpu.Gpu, kernels: [u32], b: [int], count, dirty, budget: long) -> bool {
+	let p = box_trees.curve_plan(count)
+	if !_mends(g, kernels, p)||dirty>count { return false }
+	if dirty==0 { return true }
+	let leaves = long(p.leaves)
+	if dirty+leaves+1+p.refit>budget||!fit(g, b, [count*32, dirty*4, (leaves+1)*4, count*4, count*48, long(p.nodes)*48, count*8]) { return false }
+	let numbers = _numbers(p, dirty)
+	return _pass(g, kernels[CLEAR], [b[2]], numbers, leaves+1)&&_pass(g, kernels[MARK], [b[1], b[3], b[4], b[2]], numbers, dirty)&&_pass(g, kernels[NEW_LEAVES], [b[2], b[0], b[4], b[5]], numbers, leaves)&&_pass(g, kernels[NEW_TREES], [b[2], b[5]], numbers, p.roots)
+}
+
+// The nodes with 16 bits for a side into another buffer.
+fn pack(g: gpu.Gpu, kernels: [u32], nodes, out: int, count, budget: long) -> bool {
+	let p = box_trees.curve_plan(count)
+	return _mends(g, kernels, p)&&p.nodes<=budget&&fit(g, [nodes, out], [long(p.nodes)*48, long(p.nodes)*32])&&_pass(g, kernels[PACK], [nodes, out], _numbers(p, 0), p.roots)
+}

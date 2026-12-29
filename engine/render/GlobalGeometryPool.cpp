@@ -1,5 +1,6 @@
 #include "GlobalGeometryPool.h"
 #include "GeometryPoolEligibility.h"
+#include "engine/fledge/Call.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
@@ -18,44 +19,41 @@ namespace nemi::render {
 // via its deferred device release contract.
 struct GeometryPoolPage {
     gfx::BufferHandle buffer;
-    size_t capacity = 0;
-    size_t vertexEnd = 0;
-    size_t indexBegin = 0;
+    PoolRoom room{};
     size_t modelOwners = 0; // spans also own shared_ptr, so use explicit model count
-    struct RetiredPair {
-        size_t vertexOffset = 0, indexOffset = 0;
-        uint32_t vertexBytes = 0, indexBytes = 0;
-        uint64_t retireFrame = 0;
-    };
-    // No concurrent RHI calls: owned by poolMutex, with bounded retention.
-    std::vector<RetiredPair> retired;
+    // Pairs of vertices and triangles that models gave back, to be used in place
+    // again. No concurrent RHI calls: owned by poolMutex, with bounded retention.
+    std::vector<PoolHole> retired;
     // Default (non-recycling) mode: released pairs that may later become the
     // topmost allocation. They are never reused in place; once their retire
     // fence has completed and they sit exactly at both bump pointers, the
     // pointers are rolled back (LIFO tail reclamation).
-    std::vector<RetiredPair> tailPending;
-    uint64_t reclaimedTailPairs = 0;
+    std::vector<PoolHole> tailPending;
     // Auxiliary Strata indices share this exact buffer and the same
     // vertex-from-start / index-from-end free-space invariant.
-    struct RetiredIndex {
-        size_t indexOffset = 0;
-        size_t bytes = 0;
-        uint64_t retireFrame = 0;
-    };
-    std::vector<RetiredIndex> retiredIndices;
+    std::vector<PoolHole> retiredIndices;
     size_t liveAuxiliarySpans = 0;
     size_t liveAuxiliaryBytes = 0;
     uint64_t recycledAuxiliaryUploads = 0;
     uint64_t recycledUploads = 0;
+
+    size_t occupied() const { return size_t(room.vertices + (room.size - room.triangles)); }
+    // Return the topmost released vertex/index pair(s) to the bump pointers.
+    // Pairs below a live allocation (or below auxiliary index spans) stay pending.
+    void reclaimCompletedTail(uint64_t completed) {
+        room.holes = int32_t(retired.size());
+        room.waiting = int32_t(tailPending.size());
+        room = nemi_fdg_pool_settle(room, fledge::detail::items(std::span(tailPending)), fledge::detail::items(std::span(retired)), completed);
+        retired.resize(size_t(room.holes));
+        tailPending.resize(size_t(room.waiting));
+    }
 };
 namespace {
 std::atomic<bool> poolEnabled{true};
 std::mutex poolMutex;
 std::map<gfx::Device*, std::vector<std::weak_ptr<GeometryPoolPage>>> pools;
-// Small pages reduce stranded memory when a scene has many distinct models.
-// Oversized models still get a dedicated power-of-two page below.
-constexpr size_t kDefaultPageSize = 2 * 1024 * 1024;
-constexpr size_t kMaximumPooledModelSize = 16 * 1024 * 1024;
+// The room in a page is shared out in engine/fledge/pool_page.fdg.
+using fledge::detail::items;
 constexpr size_t kMaxRetiredPairsPerPage = 256;
 bool recyclingEnabled() {
     static const bool requested = [] {
@@ -75,36 +73,26 @@ bool rigidLodPoolAllowed() {
     const int overrideValue = rigidLodPoolingOverride.load(std::memory_order_relaxed);
     return overrideValue < 0 ? envEnabled : overrideValue != 0;
 }
-// Return the topmost released vertex/index pair(s) to the bump pointers.
-// Safe only when GPU fence information exists (completed != 0) and the pair's
-// retire frame has completed: no in-flight draw can read the rolled-back
-// range, and new data is only written after this barrier. Pairs below a live
-// allocation (or below auxiliary index spans) stay pending.
-void reclaimCompletedTail(GeometryPoolPage& page, uint64_t completed) {
-    if (completed == 0) return;
-    bool progressed = true;
-    while (progressed) {
-        progressed = false;
-        for (auto* list : {&page.tailPending, &page.retired}) {
-            for (size_t i = 0; i < list->size(); ++i) {
-                const auto span = (*list)[i];
-                if (span.retireFrame == 0 || span.retireFrame > completed ||
-                    span.vertexOffset > page.vertexEnd ||
-                    page.vertexEnd - span.vertexOffset != span.vertexBytes ||
-                    span.indexOffset != page.indexBegin ||
-                    span.indexBytes > page.capacity - page.indexBegin)
-                    continue;
-                page.vertexEnd = span.vertexOffset;
-                page.indexBegin = span.indexOffset + span.indexBytes;
-                (*list)[i] = list->back();
-                list->pop_back();
-                ++page.reclaimedTailPairs;
-                progressed = true;
-                break;
-            }
-            if (progressed) break;
-        }
+int doneHoles(const std::vector<PoolHole>& list, uint64_t completed) { return nemi_fdg_pool_done_count(items(std::span(list)), completed); }
+
+PoolHole takeHole(std::vector<PoolHole>& list, int at) {
+    const PoolHole hole = list[size_t(at)];
+    list[size_t(at)] = list.back();
+    list.pop_back();
+    return hole;
+}
+
+// Forgets a page that nobody has any more; the caller destroys its buffer outside of the lock.
+gfx::BufferHandle orphaned(gfx::Device& dev, const std::shared_ptr<GeometryPoolPage>& page) {
+    if (page.use_count() != 1) return {};
+    if (const auto it = pools.find(&dev); it != pools.end()) {
+        std::erase_if(it->second, [&](const std::weak_ptr<GeometryPoolPage>& weak) {
+            const auto live = weak.lock();
+            return !live || live.get() == page.get();
+        });
+        if (it->second.empty()) pools.erase(it);
     }
+    return page->buffer;
 }
 bool disabled() {
     if (const char* safe = std::getenv("NEMI_RENDER_SAFE"); safe && std::string(safe) == "1") return true;
@@ -123,8 +111,8 @@ GeometryPoolStats geometryPoolStats(gfx::Device& dev) {
         const auto page = weak.lock();
         if (!page) continue;
         ++stats.pages;
-        stats.allocatedBytes += page->capacity;
-        stats.occupiedBytes += page->vertexEnd + (page->capacity - page->indexBegin);
+        stats.allocatedBytes += size_t(page->room.size);
+        stats.occupiedBytes += page->occupied();
         stats.liveModels += page->modelOwners;
         stats.retiredPairs += page->retired.size();
         stats.recycledUploads += page->recycledUploads;
@@ -133,13 +121,8 @@ GeometryPoolStats geometryPoolStats(gfx::Device& dev) {
         stats.retiredAuxiliarySpans += page->retiredIndices.size();
         stats.recycledAuxiliaryUploads += page->recycledAuxiliaryUploads;
         if (completed != 0 && dev.gpuHealthy()) {
-            for (const auto& span : page->retired)
-                if (span.retireFrame != 0 && span.retireFrame <= completed)
-                    ++stats.reusablePairs;
-            if (recyclingEnabled())
-                for (const auto& span : page->retiredIndices)
-                    if (span.retireFrame != 0 && span.retireFrame <= completed)
-                        ++stats.reusableAuxiliarySpans;
+            stats.reusablePairs += size_t(doneHoles(page->retired, completed));
+            if (recyclingEnabled()) stats.reusableAuxiliarySpans += size_t(doneHoles(page->retiredIndices, completed));
         }
     }
     return stats;
@@ -165,9 +148,8 @@ GeometryPoolReferencedStats geometryPoolReferencedStats(
             if(!page || !requested.contains(page.get()) ||
                !matched.insert(page.get()).second)continue;
             ++result.uniquePages;
-            result.allocatedBytes+=page->capacity;
-            result.occupiedBytes+=page->vertexEnd+
-                                  (page->capacity-page->indexBegin);
+            result.allocatedBytes+=size_t(page->room.size);
+            result.occupiedBytes+=page->occupied();
         }
     }
     for(const Model* model:distinctModels)
@@ -195,8 +177,8 @@ GeometryPoolReferencedStats geometryPoolPageReferencedStats(
         if(found==counts.end())continue;
         ++result.uniquePages;
         result.referenceModels+=found->second;
-        result.allocatedBytes+=page->capacity;
-        result.occupiedBytes+=page->vertexEnd+(page->capacity-page->indexBegin);
+        result.allocatedBytes+=size_t(page->room.size);
+        result.occupiedBytes+=page->occupied();
         counts.erase(found); // each registered page is charged once
     }
     return result;
@@ -222,6 +204,24 @@ const char* geometryPoolAdmissionName(GeometryPoolAdmissionReason reason) {
     return "unknown geometry pool admission";
 }
 
+RigidGeometryPoolBlock rigidGeometryPoolBlock(const Model& model, bool allowRigidLods) {
+    if (model.geometry) return RigidGeometryPoolBlock::ClusterGeometry;
+    if (!model.skins.empty()) return RigidGeometryPoolBlock::Skin;
+    if (!model.clips.empty()) return RigidGeometryPoolBlock::AnimationClips;
+    if (!model.variants.empty()) return RigidGeometryPoolBlock::MaterialVariants;
+    if (model.morphTex.valid()) return RigidGeometryPoolBlock::MorphTexture;
+    std::vector<int32_t> meshes;
+    std::vector<PoolCoarser> coarser;
+    std::vector<uint8_t> parts;
+    meshes.reserve(3 * model.meshes.size());
+    for (const MeshDef& mesh : model.meshes) {
+        meshes.insert(meshes.end(), {mesh.deformable, int32_t(mesh.lods.size()), int32_t(mesh.primitives.size())});
+        for (const ModelLod& level : mesh.lods) coarser.push_back({level.mesh, level.maxPixels});
+        for (const Primitive& p : mesh.primitives) parts.push_back(uint8_t((p.morphTargets != 0) | !p.jointPalette.empty() << 1 | !p.variantMaterial.empty() << 2));
+    }
+    return RigidGeometryPoolBlock(nemi_fdg_pool_blocked(items(std::span(meshes)), items(std::span(coarser)), items(std::span(parts)), allowRigidLods));
+}
+
 GeometryPoolAdmission geometryPoolAdmission(gfx::Device& dev, const Model& model) {
     if (disabled()) return {GeometryPoolAdmissionReason::Disabled};
     // PHYSIS/Geometry: dynamic CPU-authored vertices require dedicated GPU buffers.
@@ -240,14 +240,7 @@ GeometryPoolAdmission geometryPoolAdmission(gfx::Device& dev, const Model& model
     const RigidGeometryPoolBlock block = rigidGeometryPoolBlock(model, allowRigidLods);
     if (block != RigidGeometryPoolBlock::None)
         return {GeometryPoolAdmissionReason::UnsafeGeometry, block};
-    // Do these checks BEFORE multiplying counts; never overflow size_t.
-    if (model.vertices.size() > kMaximumPooledModelSize / sizeof(ModelVertex) ||
-        model.indices.size() > kMaximumPooledModelSize / sizeof(uint32_t))
-        return {GeometryPoolAdmissionReason::Oversized};
-    const size_t vb = model.vertices.size() * sizeof(ModelVertex);
-    const size_t ib = model.indices.size() * sizeof(uint32_t);
-    if (vb > kMaximumPooledModelSize || ib > kMaximumPooledModelSize ||
-        vb + ib > kMaximumPooledModelSize)
+    if (!nemi_fdg_pool_small_enough(int64_t(model.vertices.size()), sizeof(ModelVertex), int64_t(model.indices.size())))
         return {GeometryPoolAdmissionReason::Oversized};
     return {};
 }
@@ -263,64 +256,49 @@ bool uploadModelToGeometryPool(gfx::Device& dev, Model& m) {
     auto& pages = pools[&dev];
     std::shared_ptr<GeometryPoolPage> target;
     bool newPage = false;
-    size_t selectedPair = SIZE_MAX;
+    int selectedPair = -1;
     const uint64_t fence = dev.gpuHealthy() ? dev.completedFrameSerial() : 0;
     const uint64_t completed = recyclingEnabled() ? fence : 0;
     // Fence-completed topmost releases go back to the bump pointers first.
     if (fence != 0)
         for (const auto& weak : pages)
-            if (auto page = weak.lock()) reclaimCompletedTail(*page, fence);
+            if (auto page = weak.lock()) page->reclaimCompletedTail(fence);
     // Try completed, whole vertex/index pairs first. No split/coalescing of
     // mixed geometry allocations: it must never overwrite a live neighbor.
     if (completed != 0) {
         for (auto it = pages.begin(); it != pages.end(); ++it) {
             auto page = it->lock();
             if (!page) continue;
-            for (size_t n = 0; n < page->retired.size(); ++n) {
-                const auto& span = page->retired[n];
-                if (span.retireFrame != 0 && span.retireFrame <= completed &&
-                    span.vertexBytes >= vertexBytes &&
-                    span.indexBytes >= indexBytes) {
-                    target = std::move(page);
-                    selectedPair = n;
-                    break;
-                }
-            }
+            selectedPair = nemi_fdg_pool_hole(items(std::span(page->retired)), int64_t(vertexBytes), int64_t(indexBytes), completed);
+            if (selectedPair >= 0) target = std::move(page);
             if (target) break;
         }
     }
     if (!target) for (auto it = pages.begin(); it != pages.end();) {
         auto page = it->lock();
         if (!page) { it = pages.erase(it); continue; }
-        if (!target && page->indexBegin >= page->vertexEnd &&
-            vertexBytes <= page->indexBegin - page->vertexEnd &&
-            indexBytes <= page->indexBegin - page->vertexEnd - vertexBytes)
+        if (!target && nemi_fdg_pool_fits(page->room.vertices, page->room.triangles, int64_t(vertexBytes), int64_t(indexBytes)))
             target = std::move(page);
         ++it;
     }
     if (!target) {
-        size_t capacity = kDefaultPageSize;
-        while (capacity < vertexBytes + indexBytes) capacity *= 2;
+        const int64_t capacity = nemi_fdg_pool_page_size(int64_t(vertexBytes + indexBytes));
         gfx::BufferDesc desc;
         desc.type = gfx::BufferType::Storage; // usable as vertex + index on all RHI backends
         desc.usage = gfx::Usage::Dynamic;
-        desc.size = capacity;
+        desc.size = size_t(capacity);
         desc.label = "Nemi global rigid geometry page";
         const gfx::BufferHandle buffer = dev.createBuffer(desc);
         if (!buffer.valid()) return false;
         target = std::make_shared<GeometryPoolPage>();
         target->buffer = buffer;
-        target->capacity = capacity;
-        target->indexBegin = capacity;
+        target->room.size = target->room.triangles = capacity;
         newPage = true; // publish only after both writes succeed
     }
     // Vertex base is measured in 60-byte vertices; index base in uint32s.
-    const bool reusePair = selectedPair != SIZE_MAX;
-    const size_t vbOffset = reusePair
-        ? target->retired[selectedPair].vertexOffset : target->vertexEnd;
-    const size_t ibOffset = reusePair
-        ? target->retired[selectedPair].indexOffset
-        : target->indexBegin - indexBytes;
+    const bool reusePair = selectedPair >= 0;
+    const size_t vbOffset = size_t(reusePair ? target->retired[size_t(selectedPair)].vertex : target->room.vertices);
+    const size_t ibOffset = size_t(reusePair ? target->retired[size_t(selectedPair)].triangle : target->room.triangles - int64_t(indexBytes));
     const bool offsetsValid =
         vbOffset / sizeof(ModelVertex) <= std::numeric_limits<uint32_t>::max() &&
         ibOffset / sizeof(uint32_t) <= std::numeric_limits<uint32_t>::max();
@@ -347,17 +325,13 @@ bool uploadModelToGeometryPool(gfx::Device& dev, Model& m) {
     uint32_t reservedVertices = uint32_t(vertexBytes);
     uint32_t reservedIndices = uint32_t(indexBytes);
     if (reusePair) {
-        const GeometryPoolPage::RetiredPair previous =
-            target->retired[selectedPair];
-        reservedVertices = previous.vertexBytes;
-        reservedIndices = previous.indexBytes;
-        auto& holes = target->retired;
-        holes[selectedPair] = holes.back();
-        holes.pop_back();
+        const PoolHole previous = takeHole(target->retired, selectedPair);
+        reservedVertices = uint32_t(previous.vertex_bytes);
+        reservedIndices = uint32_t(previous.triangle_bytes);
         ++target->recycledUploads;
     } else {
-        target->vertexEnd += vertexBytes;
-        target->indexBegin = ibOffset;
+        target->room.vertices += int64_t(vertexBytes);
+        target->room.triangles = int64_t(ibOffset);
     }
     if (newPage) pages.push_back(target);
     m.geometryPoolPage = target;
@@ -392,7 +366,7 @@ bool uploadAuxiliaryGeometryIndices(gfx::Device& dev, const Model& source,
     // Never make a second source geometry pool on an admission miss.
     if (out.valid() || out.page || disabled() || !dev.gpuHealthy() ||
         !dev.canUpdateSharedBuffers() || !dev.supportsMultiDrawIndirect() ||
-        !indices || !count || count > kMaximumPooledModelSize / sizeof(uint32_t) ||
+        !indices || !count || !nemi_fdg_pool_small_enough(0, 1, int64_t(count)) ||
         !source.geometryPoolPage || !source.vb.valid() ||
         source.vb != source.ib || !source.geometryRevision ||
         !source.gpuPoolVertexBytes || !source.gpuPoolIndexBytes ||
@@ -401,9 +375,7 @@ bool uploadAuxiliaryGeometryIndices(gfx::Device& dev, const Model& source,
         return false;
     const size_t sourceVertexCapacity =
         source.gpuPoolVertexBytes / sizeof(ModelVertex);
-    for (size_t i = 0; i < count; ++i)
-        if (size_t(indices[i]) >= sourceVertexCapacity)
-            return false;
+    if (!nemi_fdg_pool_corners_good(items(std::span(indices, count)), int64_t(sourceVertexCapacity))) return false;
     const size_t bytes = count * sizeof(uint32_t);
 
     std::lock_guard lock(poolMutex);
@@ -422,26 +394,16 @@ bool uploadAuxiliaryGeometryIndices(gfx::Device& dev, const Model& source,
     }
     if (!registered) return false;
 
-    size_t offset = 0, reserved = bytes, recycled = SIZE_MAX;
+    size_t offset = 0, reserved = bytes;
     const uint64_t completed = recyclingEnabled() && dev.gpuHealthy()
         ? dev.completedFrameSerial() : 0;
-    if (completed != 0) {
-        for (size_t i = 0; i < page->retiredIndices.size(); ++i) {
-            const auto& old = page->retiredIndices[i];
-            if (old.retireFrame != 0 && old.retireFrame <= completed &&
-                old.bytes >= bytes && old.indexOffset % sizeof(uint32_t) == 0) {
-                offset = old.indexOffset;
-                reserved = old.bytes;
-                recycled = i;
-                break;
-            }
-        }
-    }
-    if (recycled == SIZE_MAX) {
-        if (page->indexBegin < page->vertexEnd ||
-            bytes > page->indexBegin - page->vertexEnd)
-            return false;
-        offset = page->indexBegin - bytes;
+    const int recycled = nemi_fdg_pool_hole(items(std::span(page->retiredIndices)), 0, int64_t(bytes), completed);
+    if (recycled >= 0) {
+        offset = size_t(page->retiredIndices[size_t(recycled)].triangle);
+        reserved = size_t(page->retiredIndices[size_t(recycled)].triangle_bytes);
+    } else {
+        if (!nemi_fdg_pool_fits(page->room.vertices, page->room.triangles, 0, int64_t(bytes))) return false;
+        offset = size_t(page->room.triangles) - bytes;
     }
     if (offset % sizeof(uint32_t) ||
         offset / sizeof(uint32_t) > std::numeric_limits<uint32_t>::max() ||
@@ -451,13 +413,11 @@ bool uploadAuxiliaryGeometryIndices(gfx::Device& dev, const Model& source,
     // Failure leaves the gap or retired span unavailable to new readers.
     if (!dev.updateSharedBufferChecked(page->buffer, indices, bytes, offset))
         return false;
-    if (recycled != SIZE_MAX) {
-        auto& retired = page->retiredIndices;
-        retired[recycled] = retired.back();
-        retired.pop_back();
+    if (recycled >= 0) {
+        takeHole(page->retiredIndices, recycled);
         ++page->recycledAuxiliaryUploads;
     } else {
-        page->indexBegin = offset;
+        page->room.triangles = int64_t(offset);
     }
     ++page->liveAuxiliarySpans;
     page->liveAuxiliaryBytes += reserved;
@@ -492,24 +452,10 @@ void releaseAuxiliaryGeometryIndices(gfx::Device& dev,
                 kMaxRetiredPairsPerPage && dev.gpuHealthy()) {
             const uint64_t retire = dev.frameSerial();
             if (retire != 0) {
-                page->retiredIndices.push_back({
-                    size_t(span.firstIndex) * sizeof(uint32_t),
-                    size_t(span.reservedBytes), retire});
+                page->retiredIndices.push_back({0, int64_t(span.firstIndex) * 4, retire, 0, int64_t(span.reservedBytes)});
             }
         }
-        if (page.use_count() == 1) {
-            orphan = page->buffer;
-            auto it = pools.find(&dev);
-            if (it != pools.end()) {
-                auto& pages = it->second;
-                pages.erase(std::remove_if(pages.begin(), pages.end(),
-                    [&](const std::weak_ptr<GeometryPoolPage>& weak) {
-                        auto live = weak.lock();
-                        return !live || live.get() == page.get();
-                    }), pages.end());
-                if (pages.empty()) pools.erase(it);
-            }
-        }
+        orphan = orphaned(dev, page);
         span = GeometryPoolIndexSpan{};
     }
     // gfx::Device is responsible for retaining in-flight uses of destroyed
@@ -535,11 +481,8 @@ void releaseModelGeometryPool(gfx::Device& dev, Model& m) {
             if (retireFrame != 0) {
                 // Copy byte offsets BEFORE clearing the Model allocation.
                 // The new owner must wait for this GPU frame to complete.
-                page->retired.push_back({
-                    size_t(m.gpuBaseVertex) * sizeof(ModelVertex),
-                    size_t(m.gpuFirstIndex) * sizeof(uint32_t),
-                    m.gpuPoolVertexBytes, m.gpuPoolIndexBytes,
-                    retireFrame});
+                page->retired.push_back({int64_t(m.gpuBaseVertex) * int64_t(sizeof(ModelVertex)), int64_t(m.gpuFirstIndex) * 4, retireFrame,
+                    m.gpuPoolVertexBytes, m.gpuPoolIndexBytes});
             }
         } else if (page.use_count() > 1 && !recyclingEnabled() &&
                    m.gpuPoolVertexBytes && m.gpuPoolIndexBytes) {
@@ -552,26 +495,11 @@ void releaseModelGeometryPool(gfx::Device& dev, Model& m) {
                 auto& pending = page->tailPending;
                 if (pending.size() >= kMaxRetiredPairsPerPage)
                     pending.erase(pending.begin()); // drop the oldest
-                pending.push_back({
-                    size_t(m.gpuBaseVertex) * sizeof(ModelVertex),
-                    size_t(m.gpuFirstIndex) * sizeof(uint32_t),
-                    m.gpuPoolVertexBytes, m.gpuPoolIndexBytes,
-                    retireFrame});
+                pending.push_back({int64_t(m.gpuBaseVertex) * int64_t(sizeof(ModelVertex)), int64_t(m.gpuFirstIndex) * 4, retireFrame,
+                    m.gpuPoolVertexBytes, m.gpuPoolIndexBytes});
             }
         }
-        if (page.use_count() == 1) {
-            orphan = page->buffer;
-            const auto iter = pools.find(&dev);
-            if (iter != pools.end()) {
-                auto& pages = iter->second;
-                pages.erase(std::remove_if(pages.begin(), pages.end(),
-                    [&](const std::weak_ptr<GeometryPoolPage>& weak) {
-                        const auto alive = weak.lock();
-                        return !alive || alive.get() == page.get();
-                    }), pages.end());
-                if (pages.empty()) pools.erase(iter);
-            }
-        }
+        orphan = orphaned(dev, page);
     }
     // Release GPU buffers outside the pool mutex. The expired weak entry
     // has already been retired; a concurrent upload can never reuse it.

@@ -7,7 +7,7 @@
 WebGPU. nemibuild must not also put it into content.rpak, which every visitor downloads with index.data.
 The test packs a tiny game with `nemibuild --estimate --target web` and reads size-report.json: the root
 webgpu/shaders.wgslpack must be missing, a file of the same name in another folder must stay. It also checks
-that the loose --no-pack copy (placeContent) removes the file, as the pack leaves it out.
+that the loose --no-pack copy (`place` of game_sources.fdg) removes the file, as the pack leaves it out.
 """
 import json, os, re, shutil, subprocess, sys, tempfile
 
@@ -47,11 +47,11 @@ def main():
             failures.append("pack holds webgpu/shaders.wgslpack (shipped next to index.html already)")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    # --no-pack: placeContent copies the folder and must drop the file as the pack does (needs a full build to run)
-    with open(os.path.join(ROOT, "tools", "nemibuild", "main.cpp"), encoding="utf-8") as f:
-        m = re.search(r"void placeContent\(.*?\n\}", f.read(), re.S)
-    if not m or "kWebGpuPackPath" not in m.group(0):
-        failures.append("placeContent (--no-pack) does not remove webgpu/shaders.wgslpack")
+    # --no-pack: `place` copies the folder and must drop the file as the pack does (needs a full build to run)
+    with open(os.path.join(ROOT, "tools", "nemibuild", "fledge", "game_sources.fdg"), encoding="utf-8") as f:
+        m = re.search(r"\nfn place\(.*?\n\}", f.read(), re.S)
+    if not m or "WEBGPU_PACK" not in m.group(0):
+        failures.append("place of game_sources.fdg (--no-pack) does not remove webgpu/shaders.wgslpack")
     for f in failures:
         print("FAIL:", f)
     if failures:

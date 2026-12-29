@@ -1,0 +1,58 @@
+// Supports of a structure (engine/world/FractureEcs.h, FRACTURE): what no whole anchor holds any more through whole bonds comes loose, once, and that is noted.
+use ecs
+use shatter
+use support_graph
+
+// What the last look left: the members by entity and the parts they were in.
+struct Memory {
+	ids: [long]
+	parts: support_graph.Kept
+}
+
+// Gives the rows of the members that come loose now, by entity. `memory` has room for all members and bonds.
+fn loose(members: ecs.Column[shatter.ShatterMember], bonds: ecs.Column[shatter.ShatterBond], memory: Memory, work: [int]) -> [int] {
+	let n = len(members.owner)
+	let ids = map(members.owner, e => shatter.packed(e))
+	sort(ids)
+	let number = array(n, 0) // of a row
+	let roots: [u8] = array(n, 0)
+	for i in 0..n {
+		let r = members.slot[int(ids[i]&0xffffffff)]
+		number[r] = i
+		if members.data[r].anchored&&!members.data[r].broken&&!members.data[r].detached { roots[i] = 1 }
+	}
+	for i in 0..n {
+		if memory.ids[i]==ids[i] { continue }
+		memory.parts.count[1] = 0
+		break
+	}
+	let edges: [long] = []
+	for i in 0..len(bonds.owner) {
+		if !shatter.sound_bond(bonds.data[i]) { continue }
+		let a = ecs.row(members, bonds.data[i].first)
+		let b = ecs.row(members, bonds.data[i].second)
+		if a<0||b<0||_gone(members.data[a])||_gone(members.data[b]) { continue }
+		push(edges, support_graph.edge(number[a], number[b]))
+	}
+	support_graph.follow(memory.parts, edges, work)
+	for i in 0..n { memory.ids[i] = ids[i] }
+	let held: [u8] = array(n, 0)
+	support_graph.held(memory.parts.labels, roots, held)
+	let out: [int] = []
+	for i in 0..n {
+		let r = members.slot[int(ids[i]&0xffffffff)]
+		if !members.data[r].detached&&(held[i]==0||members.data[r].broken) { push(out, r) }
+	}
+	return out
+}
+
+// These rows come loose; those that hear of it get a note.
+fn loosen(members: ecs.Column[shatter.ShatterMember], falls: ecs.Column[shatter.ShatterNote], rows: [int], tick: long) {
+	for i in 0..len(rows) {
+		let e = members.owner[rows[i]]
+		members.data[rows[i]].detached = true
+		shatter.note(falls, e, shatter.event_key(shatter.LOOSENS, e, tick), tick)
+	}
+}
+
+fn _gone(m: shatter.ShatterMember) -> bool = m.broken||m.detached

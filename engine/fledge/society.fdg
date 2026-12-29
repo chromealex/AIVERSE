@@ -1,0 +1,60 @@
+// SOCIETY: what people know and tell those who trust them (libraries/include/nemilib/world/SocietyEcs.h). News goes one step in a tick.
+use ecs
+use processes
+
+const ALL: u64 = 0xffffffffffffffff
+
+@c value struct SocietyPerson {
+	knowledge: u64
+	credibility: u16
+	acceptance: u32
+	on: bool
+	tick: u32
+}
+
+@c value struct SocietyContact {
+	source, target: ecs.Entity
+	trust: u16
+	on: bool
+}
+
+@c value struct SocietyMessage {
+	source: ecs.Entity
+	topics: u64
+	on: bool
+}
+
+// Which topics a person shares and takes; without it all.
+@c value struct SocietyScope { shares, takes: u64 }
+
+fn advance(people: ecs.Column[SocietyPerson], contacts: ecs.Column[SocietyContact], messages: ecs.Column[SocietyMessage], scopes: ecs.Column[SocietyScope], tick: long) -> int {
+	let n = len(people.owner)
+	if n>8192||len(contacts.owner)>32768||len(messages.owner)>8192 { return processes.REFUSED }
+	var same = 0
+	for p in people.data {
+		if p.credibility>1000||p.acceptance>1000000 { return processes.REFUSED }
+		if long(p.tick)==tick { same += 1 }
+	}
+	let turn = processes.turn(same, n)
+	if turn!=processes.CHANGED { return turn }
+	for i in 0..n { people.data[i].tick = u32(tick) }
+	for m in messages.data {
+		if !m.on { continue }
+		let i = ecs.row(people, m.source)
+		if i>=0&&people.data[i].on { people.data[i].knowledge |= m.topics }
+	}
+	let told = map(people.data, p => p.knowledge)
+	for c in contacts.data {
+		if !c.on { continue }
+		if c.trust>1000 { return processes.REFUSED }
+		let a = ecs.row(people, c.source)
+		let b = ecs.row(people, c.target)
+		if a<0||b<0||a==b||!people.data[a].on||!people.data[b].on { continue }
+		if int(c.trust)*int(people.data[a].credibility)<int(people.data[b].acceptance) { continue }
+		let from = ecs.row(scopes, c.source)
+		let to = ecs.row(scopes, c.target)
+		let open = (from<0 ? ALL : scopes.data[from].shares)&(to<0 ? ALL : scopes.data[to].takes)
+		people.data[b].knowledge |= told[a]&open
+	}
+	return processes.CHANGED
+}

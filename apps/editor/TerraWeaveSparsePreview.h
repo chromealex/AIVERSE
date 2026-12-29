@@ -3,7 +3,8 @@
 // camera LOD plan, GPU models through ordinary Renderer3D. No ECS, physics,
 // collision/navmesh ownership. Old Models enter Editor's GPU retirement queue.
 #pragma once
-#include "apps/editor/core/TerraWeaveSparseOps.h"
+#include "apps/editor/core/MapDoc.h"
+#include "apps/editor/core/TerraWeaveRecipe.h"
 #include "engine/render/TerraWeaveTerrainPatchRender.h"
 #include "engine/world/TerraWeaveCavernsArchive.h"
 #include "engine/world/TerraWeaveCavernsRimTransition.h"
@@ -86,10 +87,9 @@ public:
         if(cachedPath_!=doc.path || !authoring_ || allowCuts_!=allowCuts||
            sparseBytes!=cachedSparse_||caveBytes!=cachedCaves_) {
             release(gpuRetire);
-            const auto loaded=sparse_terrain_ops::parse(
-                doc.data.extra["terraweaveSparse"],Json::object());
+            const auto loaded=terraWeaveSparse(doc.data.extra["terraweaveSparse"]);
             auto ground=std::make_unique<terraweave::EarthworksLayer>(
-                loaded.spacingCm,
+                loaded.soil.spacingCm,
                 [base=loaded.baseHeightCm](int64_t,int64_t){
                     return base;
                 },loaded.soil.bedrockCm);

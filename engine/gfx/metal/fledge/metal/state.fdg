@@ -124,12 +124,26 @@ struct Host {
 	text: fn(str) // the text that an operation gives
 	// Room in C++ for bytes that came from the GPU: ticket of the callback, width, height, bytes. 0 bytes: it failed.
 	room: fn(long, long, long, long) -> ptr
-	library: fn(str) -> ptr // a library compiled before for this text (MetalShaderAssets), or null
-	options: fn() -> long // of a new pipeline, for the archive of pipelines
-	prepare: fn(ptr) // a descriptor of a pipeline takes the archive
-	remember: fn(ptr) // the descriptor of a pipeline that was made
-	failed: fn(str) // a pipeline could not be made
+	packed: fn(str, ptr) -> long // the size of a file that the game ships, 0 without it; its address goes to the place
 	timed: fn(bool) // the wait for a drawable begins, ends
+}
+
+// Shaders and pipelines that were compiled before the game ran (assets.fdg).
+struct Assets {
+	ships: bool // looks for them
+	capture: str // where the text of every shader is written, or ""
+	output: str // where the archive of all pipelines is written at the end, or ""
+	archive: objc.id // nil without one
+	libraries: {str: objc.id} // by the digest of the text; nil ones were looked for
+	hits: int
+	misses: int
+	pipelines: int
+	failures: int
+	kept: str // the archive that this computer keeps, or ""
+	loaded: bool
+	queue: objc.id // that adds to it
+	work: objc.id // a block that adds one of `waiting`
+	waiting: mutex[[long]] // descriptors, lent to the queue
 }
 
 struct Settings {
@@ -527,6 +541,7 @@ struct Trials {
 }
 
 struct Device {
+	assets: Assets
 	times: Times
 	tries: Trials
 	host: Host

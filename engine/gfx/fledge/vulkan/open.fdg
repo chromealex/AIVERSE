@@ -6,6 +6,7 @@
 // NEMI_VK_GPU_WAIT_SECONDS: how long a frame may take (120).
 use c
 use fs
+use gpu_choice
 use vk
 use vulkan/compute
 use vulkan/frame
@@ -18,8 +19,6 @@ use vulkan/textures
 use vulkan/timing
 
 const NO_WINDOW = 0 // VulkanWindow::Kind; the others are in surface_kind
-const LOW_POWER = 1 // GpuPreference
-const ANY_POWER = 2
 const MOST_TABLE = 16384
 const LEAST_TABLE = 256
 const UNIFORM_RING = 1048576
@@ -216,34 +215,16 @@ fn _own_bytes(m, gpu: ptr) -> long {
 	return bytes
 }
 
-fn _rank(kind, power: int) -> int {
-	if kind==vk.PHYSICAL_DEVICE_TYPE_DISCRETE_GPU { return power==LOW_POWER ? 3 : 4 }
-	if kind==vk.PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU { return power==LOW_POWER||power==ANY_POWER ? 4 : 3 }
-	return kind==vk.PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? 2 : 1
-}
-
-// `power`: GpuPreference.
-fn _better(a, b: Choice, power: int) -> bool {
-	let ra = _rank(a.kind, power)
-	let rb = _rank(b.kind, power)
-	return ra>rb||ra==rb&&power!=LOW_POWER&&power!=ANY_POWER&&a.kind==b.kind&&a.bytes>b.bytes
-}
-
-test "the choice of a GPU" {
-	let one = Choice { usable: true, kind: 1, bytes: 8, family: 0, compute: true } // integrated
-	let two = Choice { usable: true, kind: 2, bytes: 4, family: 0, compute: true } // discrete
-	let big = Choice { usable: true, kind: 2, bytes: 9, family: 0, compute: true }
-	let soft = Choice { usable: true, kind: 4, bytes: 99, family: 0, compute: true }
-	assert(_better(two, one, 0)&&!_better(one, two, 0))
-	assert(_better(one, two, LOW_POWER)&&!_better(two, one, LOW_POWER))
-	assert(!_better(one, two, ANY_POWER)&&!_better(two, one, ANY_POWER))
-	assert(_better(big, two, 0)&&!_better(big, two, LOW_POWER))
-	assert(!_better(soft, one, 0)&&_better(one, soft, ANY_POWER))
+// `type`: VkPhysicalDeviceType.
+fn _kind(type: int) -> int {
+	if type==vk.PHYSICAL_DEVICE_TYPE_DISCRETE_GPU { return gpu_choice.DISCRETE }
+	if type==vk.PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU { return gpu_choice.INTEGRATED }
+	return type==vk.PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? gpu_choice.VIRTUAL : type==vk.PHYSICAL_DEVICE_TYPE_CPU ? gpu_choice.SOFTWARE : 0
 }
 
 fn _look(d: s.Device, gpu, props: ptr) -> Choice {
 	let m = s.scratch(d)
-	let to = Choice { usable: false, kind: vk.get_PhysicalDeviceProperties_deviceType(props), bytes: 0, family: 0, compute: false }
+	let to = Choice { usable: false, kind: _kind(vk.get_PhysicalDeviceProperties_deviceType(props)), bytes: 0, family: 0, compute: false }
 	if !_family(d, m, gpu, to) { return to }
 	if !vk.is_null(d.surface)&&!contains(_device_extensions(m, gpu), vk.KHR_SWAPCHAIN_EXTENSION_NAME) { return to }
 	to.bytes = _own_bytes(m, gpu)
@@ -284,7 +265,7 @@ fn _choose(d: s.Device, power: int) -> bool {
 		if !one.usable { continue }
 		let name = vk.text(vk.PhysicalDeviceProperties_deviceName(props))
 		if named<0&&_is_asked(asked, i, name) { named = i }
-		if best<0||_better(one, seen[best], power) { best = i }
+		if best<0||gpu_choice.is_better(one.kind, one.bytes, seen[best].kind, seen[best].bytes, power) { best = i }
 	}
 	if named>=0 { best = named }
 	if best<0 { return false }

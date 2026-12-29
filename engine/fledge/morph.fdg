@@ -1,0 +1,132 @@
+// MORPH: a net of nodes with springs that gives way and comes back (engine/world/MorphEcs.h). Places are whole numbers in the frame of the body.
+use ecs
+use processes
+
+const PLACE: long = 1000000
+const FORCE: long = 1000000
+
+@c value struct MorphNode {
+	x, y, z, vx, vy, vz: long
+	rest_x, rest_y, rest_z: long
+	drag: long // thousandths of the speed that are lost in a tick
+	anchored, on: bool
+	tick: u32
+}
+
+@c value struct MorphSpring {
+	a, b: ecs.Entity
+	dx, dy, dz: long // from a to b at rest
+	stiffness: long // thousandths of the way back in a tick
+	on: bool
+}
+
+@c value struct MorphForce {
+	node: ecs.Entity
+	x, y, z: long
+	on: bool
+}
+
+// A push that counts once.
+@c value struct MorphImpact {
+	x, y, z: long
+	tick: u32
+	waits: bool
+}
+
+fn sound(n: MorphNode) -> bool =
+	processes.within(n.drag, 1000)&&_place(n.x)&&_place(n.y)&&_place(n.z)&&_place(n.rest_x)&&_place(n.rest_y)&&_place(n.rest_z)&&_force(n.vx)&&_force(n.vy)&&_force(n.vz)
+
+fn _place(v: long) -> bool = processes.near(v, PLACE)
+fn _force(v: long) -> bool = processes.near(v, FORCE)
+
+// Whether a step may go, before anybody asks for loads.
+fn ready(nodes: [MorphNode], springs, forces, impacts: int, tick: long) -> int {
+	if len(nodes)>4096||springs>16384||forces>8192||impacts>4096 { return processes.REFUSED }
+	var same = 0
+	for n in nodes {
+		if !sound(n) { return processes.REFUSED }
+		if long(n.tick)==tick { same += 1 }
+	}
+	return processes.turn(same, len(nodes))
+}
+
+// After `ready`. `loads` has three numbers for each node, what pulls at it all the time, or is empty. `nodes` and `impacts` are copies.
+fn advance(nodes: ecs.Column[MorphNode], springs: ecs.Column[MorphSpring], forces: ecs.Column[MorphForce], impacts: ecs.Column[MorphImpact], loads: [long], tick: long) -> bool {
+	let n = len(nodes.owner)
+	let push = array(3*n, long(0))
+	for r in processes.in_order(springs.owner) {
+		let s = springs.data[r]
+		if !s.on { continue }
+		if !processes.within(s.stiffness, 1000)||!_place(s.dx)||!_place(s.dy)||!_place(s.dz) { return false }
+		let a = ecs.row(nodes, s.a)
+		let b = ecs.row(nodes, s.b)
+		if a<0||b<0||a==b { continue }
+		_pull(push, 3*a, 3*b, (nodes.data[b].x-nodes.data[a].x-s.dx)*s.stiffness/1000)
+		_pull(push, 3*a+1, 3*b+1, (nodes.data[b].y-nodes.data[a].y-s.dy)*s.stiffness/1000)
+		_pull(push, 3*a+2, 3*b+2, (nodes.data[b].z-nodes.data[a].z-s.dz)*s.stiffness/1000)
+	}
+	for r in processes.in_order(forces.owner) {
+		let f = forces.data[r]
+		if !f.on { continue }
+		if !_force(f.x)||!_force(f.y)||!_force(f.z) { return false }
+		let i = ecs.row(nodes, f.node)
+		if i>=0 { _add(push, 3*i, f.x, f.y, f.z) }
+	}
+	if len(loads)>0 {
+		for i in 0..n {
+			if !nodes.data[i].on||nodes.data[i].anchored { continue }
+			if !_force(loads[3*i])||!_force(loads[3*i+1])||!_force(loads[3*i+2]) { return false }
+			_add(push, 3*i, loads[3*i], loads[3*i+1], loads[3*i+2])
+		}
+	}
+	for r in 0..len(impacts.owner) {
+		let p = impacts.data[r]
+		if !_force(p.x)||!_force(p.y)||!_force(p.z) { return false }
+		if !p.waits { continue }
+		let i = ecs.row(nodes, impacts.owner[r])
+		if long(p.tick)!=tick||i<0 { return false }
+		_add(push, 3*i, p.x, p.y, p.z)
+		impacts.data[r] = MorphImpact { x: 0, y: 0, z: 0, tick: p.tick, waits: false }
+	}
+	for i in 0..n {
+		nodes.data[i].tick = u32(tick)
+		let p = nodes.data[i]
+		if !p.on { continue }
+		if p.anchored {
+			nodes.data[i].x = p.rest_x
+			nodes.data[i].y = p.rest_y
+			nodes.data[i].z = p.rest_z
+			nodes.data[i].vx = 0
+			nodes.data[i].vy = 0
+			nodes.data[i].vz = 0
+			continue
+		}
+		nodes.data[i].vx = _speed(p.vx, push[3*i], p.drag)
+		nodes.data[i].vy = _speed(p.vy, push[3*i+1], p.drag)
+		nodes.data[i].vz = _speed(p.vz, push[3*i+2], p.drag)
+		nodes.data[i].x = _moved(p.x, p.rest_x, nodes.data[i].vx)
+		nodes.data[i].y = _moved(p.y, p.rest_y, nodes.data[i].vy)
+		nodes.data[i].z = _moved(p.z, p.rest_z, nodes.data[i].vz)
+	}
+	return true
+}
+
+fn _pull(push: [long], a, b: int, way: long) {
+	let d = processes.held(way, FORCE)
+	push[a] = processes.held(push[a]+d, FORCE)
+	push[b] = processes.held(push[b]-d, FORCE)
+}
+
+fn _add(push: [long], i: int, x, y, z: long) {
+	push[i] = processes.held(push[i]+x, FORCE)
+	push[i+1] = processes.held(push[i+1]+y, FORCE)
+	push[i+2] = processes.held(push[i+2]+z, FORCE)
+}
+
+fn _speed(v, push, drag: long) -> long = processes.held(v+push, FORCE)*(1000-drag)/1000
+
+// A quarter of the way back to rest, and on with the speed.
+fn _moved(p, rest, v: long) -> long {
+	let d = rest-p
+	return processes.held(p+d/1000*250+d%1000*250/1000+v, PLACE)
+}

@@ -232,7 +232,7 @@ version 9) and hashed. `templates/fps_survival` uses it. Tests: `houseBots`, `up
 ## Rotated colliders
 
 A map collider with `"yaw"` (turns) is `{"id","center","half","yaw"}`: a box turned about +Y, stored as its 12
-surface triangles (`engine/mechanics/world/OrientedBox.h`), so casts, the motor and hits use the exact turned box. Its
+surface triangles (`engine/fledge/match_map.fdg`), so casts, the motor and hits use the exact turned box. Its
 collision ids are allocated from `kRotatedColliderBase`; the navmesh treats it by its bounding box. Test:
 `rotatedColliders`.
 
@@ -520,3 +520,9 @@ logged as `[quality]`. `NEMI_ADAPTIVE=off` keeps the starting tiers, `NEMI_RESOL
 
 The hosts also take the shader defines of the game client (`apps/client/HostShaderDefines.h`): on mobile GPUs without the static light grid, and
 on phones with the hardware filter of the sun shadow map (not in the browser). `NEMI_LIGHT_GRID=1` and `NEMI_HW_SHADOW=0` turn them off.
+
+## Movement between snapshots
+
+Snapshots come slower than frames, so the host never draws the newest one as it is. `apps/actor/SnapshotView.h` keeps the last three and one
+presentation moment a little behind them; the camera, vehicles, other characters and projectiles all take their place from that moment. New
+moving objects must use it too: something drawn at the newest snapshot next to an interpolated camera jumps at the snapshot rate.

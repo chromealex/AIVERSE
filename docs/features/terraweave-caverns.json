@@ -7,7 +7,7 @@
     "apps/client/HostedClient.cpp",
     "apps/client/HostedClient.h",
     "apps/editor/core/TerraWeaveCavernsOps.h",
-    "apps/editor/core/TerraWeaveOps.h",
+    "apps/editor/core/TerraWeaveOps.cpp",
     "apps/editor/core/TerraWeavePlanetCavernsDoc.h",
     "apps/editor/windows/TerrainWindow.cpp",
     "apps/studio-native/CMakeLists.txt",

@@ -114,4 +114,65 @@ but for what is meant:
 - the first map_generate of `Workspace.cpp`, replaced at each start by the one of `GenOps.cpp`, is gone.
 Not run: Studio, tests_editor.
 
-Next step: rules_* and set_manifest with `document_paths.fdg`, planets, generators of maps, materials after `fs.is_link` of Fledge.
+## Stage 106: rules, settings of a project, projects and builds, operations of Studio
+
+`game_documents.fdg` (rules_get, rules_list, rules_set, rules_merge, rules_delete, game_info, set_manifest, web_graphics, gpu_preference,
+project_history_*), `game_projects.fdg` (list_*, open_game, create_*, project_migrate, asset_*, build_*) and `studio_links.fdg` (66 operations that
+only an open Studio does: names, parameters and what they answer without one). The host is `GameDocuments.cpp`; `Workspace.cpp` lost 550 lines.
+A change asks for the part of a document that its path goes into and puts that part back; the loader of the game judges the whole, and a
+change that it refuses leaves memory and files as they were. New needs of an operation: "manifest", "original" and "link".
+
+Checked: 5,000 random calls, old server against new, with the rules and all files after each call: no difference. The list of tools with its
+descriptions is the same but for `resource_paint`; that comparison found that stage 104 had doubled a sentence in four descriptions, which is
+mended. Not run: Studio, tests_editor, a build that ends well.
+
+The test `nemibuild_content_skips_wgslpack` looked for a function that stage 84 had moved to `game_sources.fdg`; it looks there now.
+
+## Stage 107: planets, their forests, the generator of maps
+
+`planet_ops.fdg` (planet_info, planet_forest_*, and what terrain_sculpt, terrain_paint, terrain_material and terrain_detail do with `body`) and
+`gen_ops.fdg` (gen_presets, map_generate, map_generation_disable). `PlanetOps.cpp` keeps the globe under a brush, `GenOps.cpp` runs the
+generator of the engine, `PlanetForestDocument.h` checks a forest. The replacing of operations at start (`wrap`) is gone. For documents without
+a workspace there is `changePlanetForest`; the tests of Studio use it.
+
+Checked: 3,600 random calls, old server against new, with the whole map after each call and all files. The same but for what is meant:
+- a brush that fails changes nothing now; before, it left an empty step to undo and a map marked as changed;
+- map_generation_disable answered `true` where it says {"ok": true} now;
+- the summary of map_generate shows a negative seed as it was given; with two mistakes in one call another one is named.
+MCP tests of planets, terrain and the registry pass with the new server. Not run: Studio with its tests, tests_editor.
+
+## Stage 108: checks of a game, playtests, time travel
+
+`check_ops.fdg` (map_softlock_check, playtest_run, playtest_report_get, rules_prune; `CheckOps.cpp` runs the proof, the matches and the rules)
+and `time_ops.fdg` (ten timetravel_*; `TimeTravelOps.cpp` keeps the open replays). PlaytestOps, SoftlockOps and PruneOps of C++ are gone.
+
+Checked: 3 games, 222 calls and 3 games of native modules, 75 calls, old server against new: answers and files (reports, frames, replays,
+traces) are the same. MCP tests playtest, softlock, timetravel and the registry pass, `tests/fledge/editor_ops.cpp` too.
+Not run: Studio with its tests, tests_editor, a build of the whole.
+
+Found, old and new alike, not mended here: loading the save of a game with raids crashes in `hashRaid` (`engine/game/Raid.cpp`), seen with
+timetravel_restore_check, kind "save". Snapshots of the same game are fine.
+
+## Stage 109: liquids, soft ground, static scenery, far stand-ins
+
+`liqua_ops.fdg`, `ground_ops.fdg`, `geometry_ops.fdg` and `proxy_ops.fdg` (22 operations). The C++ beside them (`LiquaOps`, `GroundOps`, `GeometryOps`,
+`SurfaceProxyOps`) reads and runs with the engine: parsers, solvers, models, cooked archives. The way of a walker over soft ground, the cells
+of a lattice and the changes of a scene are made in Fledge.
+
+Checked: 1,300 random calls, old server against new, with all files: the same, but where a call has two mistakes another one may be named.
+Archives of `strata-cooked` hold the time of cooking and differ between two runs of the old server too, so they were left out.
+MCP tests liqua, strata_cook and the registry pass, `tests/fledge/editor_ops.cpp` too. Not run: Studio with its tests, `tests/strata_editor_test.cpp`,
+a build of the whole.
+
+## Stage 110: landscapes of TERRAWEAVE
+
+`terraweave_ops.fdg` (10 operations) in place of five C++ headers. `TerraWeaveOps.cpp` runs the generators and changes the heights of the map;
+`TerraWeaveRecipe.h` gives a checked recipe to them and to the previews of Studio. Caves (`TerraWeaveCavernsOps.h`) are still C++.
+A step of an operation can go on with the last step to undo ("stroke"), for a brush that is held down.
+
+Checked: 6,000 random calls plus 1,650 of a first round, old server against new, with the whole map after each fifth call and all files. The
+same but for what is meant: with two mistakes in one call another one may be named, and `terraweave_forest_set` counts a new revision of the
+map now, as every other change does. `tests/fledge/editor_ops.cpp` and `tests/terraweave_ops_test.cpp` pass.
+Not run: Studio with its tests, a build of the whole. `StudioScene.cpp` was not compiled here, only the two previews that it includes.
+
+Next step: saves of worlds, animation, numbers; materials after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.

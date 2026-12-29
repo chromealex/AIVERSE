@@ -260,4 +260,4 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - A struct of rules is one list of numbers between C++ and Fledge: a new field goes into `rules_data.fdg`, `rules_packets.fdg` (there and back) and
   `engine/game/fledge/RulesFields.h`, in the same place of each.
 - Triggers and the environment (`rules_triggers.fdg`, `rules_environment.fdg`): 10,011 documents, whole and damaged, 0 differ from the C++.
-- Still in C++: `ProgressionData.cpp` (rules "progression"), `expandDesigns`, `effectiveModes`, `buildInitialField`.
+- Rules "progression" are in [clients](clients.md). Still in C++: `expandDesigns`, `effectiveModes`, `buildInitialField`.

@@ -16,3 +16,13 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   and their saves; they wait for the World itself (`engine/core/ECS.h`).
 - The rules of a match (`match_config.fdg`) give the same values, texts of errors and asked keys for 60,000 random documents
   (`tests/fledge/match_config.cpp`). Slower: one reading of a full document takes 44 instead of 37.
+- What somebody changes on a digital person by hand (`people_edits.fdg`: files of weights, joints, shapes and ways of the face, lists of changes, the
+  description of the window) gives the same documents and texts of errors on 45,600 random ones (`tests/fledge/people_edits.cpp`), in about the same time:
+  a list of changes 84 instead of 73, 65,536 weights are read in 33.8 ms instead of 30.9 and written in 33.3 ms instead of 41.2.
+- How a person is shown (`people_show.fdg`: settings of a preview and of the quality, the way between faces, soft edges of hair cards, coarse levels) is the
+  same to the bit on random settings, materials and models (`tests/fledge/people_show.cpp`). Levels take as long as before. Slower: a step between faces
+  with its shapes 3.6 instead of 1.8, the edges of a set of cards 5.3 instead of 3.5, a document of settings 5.3 instead of 4.1.
+- The map of a match (`match_map.fdg`: walls, turned boxes, starts, ladders, places for the bomb, loot, cars, houses with things in them, surfaces) gives
+  the same worlds and texts of errors for 20,000 changed maps, and the look over a match before it is saved or taken in (`match_saved.fdg`) says the same
+  of 30,000 matches with wrong values (`tests/fledge/match_map.cpp`). A small match starts in 230 instead of 262. Slower: a save of a match with four
+  people and 12 ticks of history takes 79 instead of 66, as the match is written into a list of numbers first.

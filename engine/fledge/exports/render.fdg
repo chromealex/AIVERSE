@@ -2,6 +2,7 @@
 
 use air_sky
 use ao_covers
+use ao_ranges
 use batch_choice
 use body_shapes
 use camera_blocks
@@ -19,6 +20,8 @@ use controller_settings
 use crystal
 use decimate
 use distance_tree
+use draw_commands
+use draw_hiding
 use draw_order
 use drawn_weather
 use encoding
@@ -35,13 +38,15 @@ use gi_bounce
 use gi_lattice
 use gi_pages
 use gi_tree
+use gpu
+use gpu_owned
 use grain_count
 use grain_rays
 use grain_shapes
-use grass_patch
 use graph
 use graph_plan
 use graph_settings
+use grass_patch
 use ground_cover
 use ground_heights
 use ground_levels
@@ -51,6 +56,7 @@ use heat
 use json
 use json_tree
 use lamp_cells
+use lamp_choice
 use lamp_frame
 use lamp_grid
 use lamp_shadow
@@ -68,9 +74,10 @@ use macro_profile
 use macro_relief
 use macro_screen
 use macro_surface
-use meadow
 use mannequin
+use material_match
 use matter_skins
+use meadow
 use mesh_clusters
 use mesh_merge
 use mesh_open
@@ -88,6 +95,7 @@ use noise/lattice
 use picked_model
 use picture_stones
 use plant_soil
+use pool_page
 use pose
 use pose_cut
 use pose_play as plays
@@ -105,7 +113,10 @@ use post_volumes
 use probe_grids
 use quality_steps
 use radiance
+use ray_mirror
+use ray_pose
 use ray_scene
+use ray_smooth
 use ray_tables
 use ray_tree
 use reach_body as limbs
@@ -140,6 +151,7 @@ use splat_picture
 use splat_scan
 use splat_view
 use sprite_rows
+use sprite_draw
 use stage_times
 use strata
 use strata_cook
@@ -149,8 +161,12 @@ use strata_seams
 use strata_tree
 use subsurface
 use subsurface_presets
+use sun_costs
 use sun_fit
 use sun_shadow
+use sun_sources
+use selected_draws
+use ground_triangle
 use surface_walk
 use texture_blocks as blocks
 use texture_blp
@@ -165,10 +181,10 @@ use texture_ops
 use texture_pack
 use texture_shaders
 use touch
+use tread_roots
 use tree_curves
 use tree_foliage
 use tree_model
-use tread_roots
 use trees
 use trunks
 use vectors
@@ -4455,14 +4471,34 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 	return sprite_rows.shape(s, at, r, mesh, uv, out)
 }
 
-@export(nemi_fdg_sprite_order) fn sprite_order(quads: [sprite_rows.SpriteQuad], order: [int], corners: [sprite_rows.SpriteCorner]) {
-	sprite_rows.order(quads, order, corners)
+@export(nemi_fdg_sprites_make) fn sprites_make(door: ptr, own: [u32], texts: [str]) -> bool = sprite_draw.make(gpu.Gpu { door }, own, texts)
+
+@export(nemi_fdg_sprites_drop) fn sprites_drop(door: ptr, own: [u32]) { sprite_draw.drop(gpu.Gpu { door }, own) }
+
+@export(nemi_fdg_sprites_upload) fn sprites_upload(door: ptr, own: [u32], quads: [sprite_rows.SpriteQuad], order: [int], corners: [sprite_rows.SpriteCorner], at: ptr) {
+	sprite_draw.upload(gpu.Gpu { door }, own, quads, order, corners, at)
 }
 
-@export(nemi_fdg_sprite_runs) fn sprite_runs(quads: [sprite_rows.SpriteQuad], order: [int], mask: u32) -> [u32] = sprite_rows.runs(quads, order, mask)
+@export(nemi_fdg_sprites_upload_casters) fn sprites_upload_casters(door: ptr, own: [u32], casters: [sprite_rows.SpriteCaster], corners: [sprite_rows.SpriteCorner], at: ptr) -> [u32] {
+	return sprite_draw.upload_casters(gpu.Gpu { door }, own, casters, corners, at)
+}
 
-@export(nemi_fdg_sprite_casters) fn sprite_casters(casters: [sprite_rows.SpriteCaster], corners: [sprite_rows.SpriteCorner]) -> [u32] {
-	return sprite_rows.casters(casters, corners)
+@export(nemi_fdg_sprites_draw_casters) fn sprites_draw_casters(door: ptr, own, runs: [u32], light: mat4) -> int = sprite_draw.draw_casters(gpu.Gpu { door }, own, runs, light)
+
+@export(nemi_fdg_sprites_flush) fn sprites_flush(door: ptr, own: [u32], quads: [sprite_rows.SpriteQuad], order: [int], view: mat4, light: sprite_draw.SpriteLight, bind: fn(int) -> bool) -> int {
+	return sprite_draw.flush(gpu.Gpu { door }, own, quads, order, view, light, bind)
+}
+
+@export(nemi_fdg_sprites_draw_mesh) fn sprites_draw_mesh(door: ptr, own: [u32], corners: int, quads: long, texture: int, view: mat4, light: sprite_draw.SpriteLight, decal: bool, bind: fn(int) -> bool) -> int {
+	return sprite_draw.draw_mesh(gpu.Gpu { door }, own, corners, quads, texture, view, light, decal, bind)
+}
+
+@export(nemi_fdg_sprites_draw_water) fn sprites_draw_water(door: ptr, own: [u32], corners: int, quads: long, texture: int, view: mat4, light: sprite_draw.SpriteLight, bind: fn(int) -> bool) -> int {
+	return sprite_draw.draw_water(gpu.Gpu { door }, own, corners, quads, texture, view, light, bind)
+}
+
+@export(nemi_fdg_sprites_draw_ripples) fn sprites_draw_ripples(door: ptr, own: [u32], texts: [str], corners: int, quads: long, texture, depth, width, height: int, view: mat4) -> int {
+	return sprite_draw.draw_ripples(gpu.Gpu { door }, own, texts, corners, quads, texture, depth, width, height, view)
 }
 
 // The tables that a ray of the card reads where it hits (ray_tables.fdg), to be made and called in a memory of their own.
@@ -4475,6 +4511,57 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 
 // The number of the structure of a shape, from its 48 words.
 @export(nemi_fdg_ray_shape) fn ray_shape(words: [u32]) -> u64 = ray_scene.shape_key(words)
+
+// Which lamps get shadow maps (lamp_choice.fdg).
+@export(nemi_fdg_lamp_choose) fn lamp_choose(sources: [lamp_choice.LampSource], eye: vec3, most: int, maps: [lamp_choice.LampMap], views: [lamp_shadow.LampView], out: [lamp_choice.LampSeat], numbers: [int]) -> int {
+	return lamp_choice.choose(sources, eye, most, maps, views, out, numbers)
+}
+
+@export(nemi_fdg_lamp_sampling) fn lamp_sampling(maps: [lamp_choice.LampMap], views: [lamp_shadow.LampView], owner: int, key, lifetime: u64, layout: vec4, out: [vec4]) -> bool {
+	return lamp_choice.sampling(maps, views, owner, key, lifetime, layout, out)
+}
+
+@export(nemi_fdg_lamp_surface) fn lamp_surface(lamps: [lamp_choice.SurfaceLamp], maps: [lamp_choice.LampMap], views: [lamp_shadow.LampView], spot: int, layout: vec4, out: [vec4]) -> int {
+	return lamp_choice.surface(lamps, maps, views, spot, layout, out)
+}
+
+// Free pieces of a buffer, how trees are joined, and where something moved (ao_ranges.fdg).
+@export(nemi_fdg_ao_free_places) fn ao_free_places(free: [ao_ranges.AoRange], pieces: int) -> long { return ao_ranges.free_places(free, pieces) }
+
+@export(nemi_fdg_ao_piece_take) fn ao_piece_take(free: [ao_ranges.AoRange], pieces: int, count: long) -> ao_ranges.AoTaken { return ao_ranges.take(free, pieces, count) }
+
+@export(nemi_fdg_ao_piece_give) fn ao_piece_give(free: [ao_ranges.AoRange], pieces: int, room: long, r: ao_ranges.AoRange) -> int { return ao_ranges.give(free, pieces, room, r) }
+
+@export(nemi_fdg_ao_join_trees) fn ao_join_trees(roots: [u32], out: ao_ranges.AoRange, room: long, joins: [ao_ranges.AoJoin], levels: [ao_ranges.AoRange]) -> int {
+	return ao_ranges.join_trees(roots, out, room, joins, levels)
+}
+
+@export(nemi_fdg_ao_parts_good) fn ao_parts_good(rows: [u32], step, flag: int, nodes, records: long) -> bool { return ao_ranges.parts_good(rows, step, flag, nodes, records) }
+
+@export(nemi_fdg_ao_moved_box) fn ao_moved_box(world: mat4, b: ao_ranges.AoBox, halo: f32) -> ao_ranges.AoBoxFound { return ao_ranges.moved_box(world, b, halo) }
+
+// Which way to draw ground under the shadows of the sun (sun_costs.fdg).
+@export(nemi_fdg_sun_cost_add) fn sun_cost_add(samples: [sun_costs.CostSample], counts: [int], last: [u64], workload, serial: u64, s: sun_costs.CostSample) -> bool {
+	return sun_costs.add(samples, counts, last, workload, serial, s)
+}
+
+@export(nemi_fdg_sun_cost_mean) fn sun_cost_mean(samples: [sun_costs.CostSample], counts: [int], way: int) -> sun_costs.CostMean { return sun_costs.mean(samples, counts, way) }
+
+@export(nemi_fdg_sun_cost_first) fn sun_cost_first(samples: [sun_costs.CostSample], counts: [int]) -> u64 { return sun_costs.first_frame(samples, counts) }
+
+@export(nemi_fdg_sun_cost_last) fn sun_cost_last(last: [u64]) -> u64 { return sun_costs.last_frame(last) }
+
+@export(nemi_fdg_sun_cost_next) fn sun_cost_next(before: sun_costs.CostState, samples: [sun_costs.CostSample], counts: [int], last: [u64], workload, serial: u64, approved: bool, frame: u64) -> sun_costs.CostState {
+	return sun_costs.next(before, samples, counts, last, workload, serial, approved, frame)
+}
+
+@export(nemi_fdg_sun_role_drawn) fn sun_role_drawn(role, phase: int, main, auxiliary, capture: bool) -> bool { return sun_costs.drawn(role, phase, main, auxiliary, capture) }
+
+@export(nemi_fdg_sun_role_pass) fn sun_role_pass(phase: int, main, auxiliary, far, probe, mirror, material, surface: bool) -> int {
+	return sun_costs.pass_of(phase, main, auxiliary, far, probe, mirror, material, surface)
+}
+
+@export(nemi_fdg_sun_raster_wish) fn sun_raster_wish(allowed: bool, mode, pixels: str) -> sun_costs.RasterWish { return sun_costs.wish(allowed, mode, pixels) }
 
 // ---- the order of drawing models (draw_order.fdg, batch_choice.fdg)
 
@@ -4507,3 +4594,196 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 @export(nemi_fdg_batch_spent) fn batch_spent(c: batch_choice.BatchCost, us: f64, commands: long, submitted: bool) -> batch_choice.BatchCost {
 	return batch_choice.spent(c, us, commands, submitted)
 }
+
+// ---- rays: their reflections, taking out the noise, and models that bend (ray_mirror.fdg, ray_smooth.fdg, ray_pose.fdg)
+
+@export(nemi_fdg_ray_mirror_error) fn ray_mirror_error(code: int) -> str = ray_mirror.error_text(code)
+
+@export(nemi_fdg_ray_mirror_light) fn ray_mirror_light(c: f32) -> f32 = ray_mirror.light_of(c)
+
+@export(nemi_fdg_ray_mirror_refusal) fn ray_mirror_refusal(door: ptr, pictures: long) -> int = ray_mirror.refusal(gpu.Gpu { door }, pictures)
+
+@export(nemi_fdg_ray_mirror_open) fn ray_mirror_open(door: ptr, state: [long], metal, glsl: str, pictures: int) -> int {
+	return ray_mirror.open(gpu.Gpu { door }, state, metal, glsl, pictures)
+}
+
+@export(nemi_fdg_ray_mirror_close) fn ray_mirror_close(door: ptr, state: [long]) { ray_mirror.close(gpu.Gpu { door }, state) }
+
+@export(nemi_fdg_ray_mirror) fn ray_mirror_run(
+	door: ptr, state: [long], v: ray_mirror.MirrorView, from: ray_mirror.MirrorScene, matrix: [f32], eye: vec3, raster, glow, probes: [f32], grid: ray_mirror.MirrorGrid,
+	lights, cells, order, buffers: [u32],
+) -> int {
+	return ray_mirror.run(gpu.Gpu { door }, state, v, from, matrix, eye, ray_mirror.MirrorLight { raster, glow, probes }, grid, lights, cells, order, buffers)
+}
+
+@export(nemi_fdg_ray_smooth_matches) fn ray_smooth_matches(pictures: [int], w, h, full_w, full_h: int) -> bool = ray_smooth.matches(pictures, w, h, full_w, full_h)
+
+@export(nemi_fdg_ray_smooth_ensure) fn ray_smooth_ensure(door: ptr, pictures: [int], w, h, full_w, full_h: int) -> bool {
+	return ray_smooth.ensure(gpu.Gpu { door }, pictures, w, h, full_w, full_h)
+}
+
+@export(nemi_fdg_ray_smooth) fn ray_smooth_run(door: ptr, kernels, pictures: [int], v: ray_smooth.SmoothView, matrices, eyes: [f32], from: [int]) -> ray_smooth.SmoothDone {
+	return ray_smooth.run(gpu.Gpu { door }, kernels, pictures, v, matrices, eyes, from)
+}
+
+@export(nemi_fdg_ray_poses) fn ray_poses_of(ledger, facts: ptr, checked: bool) -> fn(ray_pose.PoseDo, ptr, ptr, ptr, long, long) -> long = ray_pose.open(ledger, facts, checked)
+
+@export(nemi_fdg_ray_poses_supported) fn ray_poses_supported(door: ptr, checked, readable: bool) -> bool = ray_pose.supported(gpu.Gpu { door }, checked, readable)
+
+@export(nemi_fdg_ray_pose_good) fn ray_pose_good(door: ptr, job: [long], numbers: [f32]) -> bool = ray_pose.is_good(gpu.Gpu { door }, job, numbers)
+
+@export(nemi_fdg_ray_pose_error) fn ray_pose_error(code: int) -> str = ray_pose.error_text(code)
+
+// Whether materials look the same to the card (material_match.fdg).
+@export(nemi_fdg_material_same) fn material_same(a, b: [f32], ka, kb: [u64]) -> bool = material_match.same(a, b, ka, kb)
+
+@export(nemi_fdg_material_word) fn material_word(h, word: u64) -> u64 = material_match.mix(h, word)
+
+@export(nemi_fdg_material_text) fn material_text(h: u64, bytes: [u8]) -> u64 = material_match.text(h, bytes)
+
+@export(nemi_fdg_material_number) fn material_number(start: u64, n: [u32], k: [u64]) -> u64 = material_match.number(start, n, k)
+
+@export(nemi_fdg_material_same_state) fn material_same_state(a, b: [u64]) -> bool = material_match.same_state(a, b)
+
+@export(nemi_fdg_material_same_pipeline) fn material_same_pipeline(a, b: [u64]) -> bool = material_match.same_pipeline(a, b)
+
+@export(nemi_fdg_material_pipeline_number) fn material_pipeline_number(k: [u64]) -> u64 = material_match.pipeline_number(k)
+
+@export(nemi_fdg_material_thin_and_deep) fn material_thin_and_deep(thin, deep: f32) -> f32 = material_match.thin_and_deep(thin, deep)
+
+// Models that share a buffer of the card (pool_page.fdg).
+@export(nemi_fdg_pool_settle) fn pool_settle(room: pool_page.PoolRoom, waiting, holes: [pool_page.PoolHole], completed: u64) -> pool_page.PoolRoom {
+	return pool_page.settle(room, waiting, holes, completed)
+}
+
+@export(nemi_fdg_pool_hole) fn pool_hole(list: [pool_page.PoolHole], vertex_bytes, triangle_bytes: long, completed: u64) -> int {
+	return pool_page.hole(list, vertex_bytes, triangle_bytes, completed)
+}
+
+@export(nemi_fdg_pool_fits) fn pool_fits(vertices, triangles, vertex_bytes, triangle_bytes: long) -> bool = pool_page.fits(vertices, triangles, vertex_bytes, triangle_bytes)
+
+@export(nemi_fdg_pool_done_count) fn pool_done_count(list: [pool_page.PoolHole], completed: u64) -> int = pool_page.done_count(list, completed)
+
+@export(nemi_fdg_pool_page_size) fn pool_page_size(bytes: long) -> long = pool_page.page_size(bytes)
+
+@export(nemi_fdg_pool_small_enough) fn pool_small_enough(vertices, vertex_bytes, corners: long) -> bool = pool_page.small_enough(vertices, vertex_bytes, corners)
+
+@export(nemi_fdg_pool_corners_good) fn pool_corners_good(corners: [u32], vertices: long) -> bool = pool_page.corners_good(corners, vertices)
+
+@export(nemi_fdg_pool_blocked) fn pool_blocked(meshes: [int], coarser: [pool_page.PoolCoarser], parts: [u8], allow_coarser: bool) -> int {
+	return pool_page.blocked(meshes, coarser, parts, allow_coarser)
+}
+
+// ---- draws whose arguments the card writes, what hides them, memory of the card (draw_commands.fdg, draw_hiding.fdg, gpu_owned.fdg)
+
+@export(nemi_fdg_draws_on) fn draws_on(value: str) -> bool = draw_commands.is_on(value)
+
+@export(nemi_fdg_draws_asked) fn draws_asked(value: str) -> bool = draw_commands.is_asked(value)
+
+@export(nemi_fdg_draws_available) fn draws_available(door: ptr, on, asked: bool) -> bool = draw_commands.available(gpu.Gpu { door }, on, asked)
+
+@export(nemi_fdg_draws_begin) fn draws_begin(door: ptr, owner: [long], kernel: ptr, records, levels: [u32], frame: long) -> long {
+	return draw_commands.begin(gpu.Gpu { door }, owner, kernel, records, levels, frame)
+}
+
+@export(nemi_fdg_draws_write) fn draws_write(door: ptr, owner, place: [long], records, last, levels, last_levels: [u32], camera: [f32], v: draw_commands.DrawnView) -> bool {
+	return draw_commands.write(gpu.Gpu { door }, owner, place, records, last, levels, last_levels, camera, v)
+}
+
+@export(nemi_fdg_draws_current) fn draws_current(owner: [long], frame, place: long) -> bool = draw_commands.is_current(owner, frame, place)
+
+@export(nemi_fdg_draws_release_place) fn draws_release_place(door: ptr, place: [long]) { draw_commands.release_place(gpu.Gpu { door }, place) }
+
+@export(nemi_fdg_draws_release) fn draws_release(door: ptr, owner: [long]) { draw_commands.release(gpu.Gpu { door }, owner) }
+
+@export(nemi_fdg_scene_see) fn scene_see(door: ptr, owner: [long], kernel: ptr, scene: int, things, frame: long, camera: [f32]) -> bool {
+	return draw_commands.see(gpu.Gpu { door }, owner, kernel, scene, things, frame, camera)
+}
+
+@export(nemi_fdg_scene_seen) fn scene_seen(owner: [long], frame: long) -> int = draw_commands.seen(owner, frame)
+
+@export(nemi_fdg_scene_release_seen) fn scene_release_seen(door: ptr, owner: [long]) { draw_commands.release_seen(gpu.Gpu { door }, owner) }
+
+@export(nemi_fdg_hiding_packable) fn hiding_packable(count: long) -> int = draw_hiding.packable(count)
+
+@export(nemi_fdg_hiding_packed) fn hiding_packed(owner: [long], slot: long) -> long = draw_hiding.is_packed(owner, slot) ? draw_hiding.packed_at(owner, slot) : -1
+
+@export(nemi_fdg_hiding_begin) fn hiding_begin(
+	door: ptr, owner, levels, waiting: [long], reduce, plain, packed: ptr, cameras, camera: [f32], p: draw_hiding.HidingPass, rows: [f32],
+) -> bool {
+	return draw_hiding.begin(gpu.Gpu { door }, owner, levels, waiting, reduce, plain, packed, cameras, camera, p, rows)
+}
+
+@export(nemi_fdg_hiding_early) fn hiding_early(owner: [long]) -> int = draw_hiding.early(owner)
+
+@export(nemi_fdg_hiding_finish) fn hiding_finish(door: ptr, owner, levels: [long], cameras: [f32], depth: int) -> int {
+	return draw_hiding.finish(gpu.Gpu { door }, owner, levels, cameras, depth)
+}
+
+@export(nemi_fdg_hiding_release) fn hiding_release(door: ptr, owner, levels, waiting: [long]) { draw_hiding.release(gpu.Gpu { door }, owner, levels, waiting) }
+
+@export(nemi_fdg_memory_sum) fn memory_sum(a, b: long) -> long = gpu_owned.sum(a, b)
+
+@export(nemi_fdg_memory_owned) fn memory_owned(door: ptr, textures, buffers: [int]) -> gpu_owned.OwnedMemory = gpu_owned.owned(gpu.Gpu { door }, textures, buffers)
+
+@export(nemi_fdg_retired_release) fn retired_release(door: ptr, rows: [long], device, done: long, idle: bool, out: [int]) -> int {
+	return gpu_owned.release_ready(gpu.Gpu { door }, rows, device, done, idle, out)
+}
+
+@export(nemi_fdg_retired_bytes) fn retired_bytes(door: ptr, kind, id: int) -> long = gpu_owned.waiting_bytes(gpu.Gpu { door }, kind, id)
+
+@export(nemi_fdg_retired_count) fn retired_count(rows: [long], device: long, out: [long]) { gpu_owned.count_waiting(rows, device, out) }
+
+// ---- what throws the shadow of the sun, draws that MACRO repeats, a triangle of the ground
+
+@export(nemi_fdg_sun_envelope_with) fn sun_envelope_with(e: sun_sources.Envelope, low, high: vec3, world: mat4) -> sun_sources.Envelope { return sun_sources.with(e, low, high, world) }
+
+@export(nemi_fdg_sun_envelope_whole) fn sun_envelope_whole(e: sun_sources.Envelope) -> sun_shadow.ShadowBox { return sun_sources.whole(e) }
+
+@export(nemi_fdg_sun_envelope_inside) fn sun_envelope_inside(low, high, out_low, out_high: vec3) -> bool { return sun_sources.inside(low, high, out_low, out_high) }
+
+@export(nemi_fdg_sun_box_good) fn sun_box_good(low, high: vec3) -> bool { return sun_shadow.good_box(low, high) }
+
+@export(nemi_fdg_sun_ground_box) fn sun_ground_box(numbers: [f32], step, other: int, sides: [int]) -> sun_shadow.ShadowBox { return sun_sources.ground_box(numbers, step, other, sides) }
+
+@export(nemi_fdg_sun_ground_level) fn sun_ground_level(eye, low, high: vec3, levels: int, reach: f32) -> sun_sources.GroundLevel { return sun_sources.ground_level(eye, low, high, levels, reach) }
+
+@export(nemi_fdg_sun_ground_height) fn sun_ground_height(p: vec3, next: f32, eye: vec3, start, end: f32) -> f32 { return sun_sources.ground_height(p, next, eye, start, end) }
+
+@export(nemi_fdg_sun_level_there) fn sun_level_there(wanted, levels: int, there: long) -> int { return sun_sources.level_there(wanted, levels, there) }
+
+@export(nemi_fdg_sun_names_good) fn sun_names_good(names: [u64]) -> bool { return sun_sources.names_good(names) }
+
+@export(nemi_fdg_sun_figure) fn sun_figure(names: [u64], seen: [u8], name: u64) -> bool { return sun_sources.figure(names, seen, name) }
+
+@export(nemi_fdg_sun_piece) fn sun_piece(names: [u64], seen: [u8], pieces: [sun_sources.FigurePiece], name: u64, slot: long) -> int { return sun_sources.piece(names, seen, pieces, name, slot) }
+
+@export(nemi_fdg_sun_all_seen) fn sun_all_seen(seen: [u8]) -> bool { return sun_sources.all_seen(seen) }
+
+@export(nemi_fdg_same_numbers) fn same_numbers(a, b: [f32]) -> bool { return sun_sources.same_numbers(a, b) }
+
+@export(nemi_fdg_way_to_rays) fn way_to_rays(custom, posed, baked, kept, own, card: bool) -> int { return sun_sources.way_to_rays(custom, posed, baked, kept, own, card) }
+
+@export(nemi_fdg_selected_owner) fn selected_owner(kind: int, slot: long) -> long { return selected_draws.owner_of(kind, slot) }
+
+@export(nemi_fdg_selected_good) fn selected_good(c: selected_draws.SelectedDraw) -> bool { return selected_draws.good(c) }
+
+@export(nemi_fdg_selected_cost) fn selected_cost(c: selected_draws.SelectedDraw, bytes: long, one_by_gpu, many, metal: bool) -> long { return selected_draws.cost(c, bytes, one_by_gpu, many, metal) }
+
+@export(nemi_fdg_selected_list_indices) fn selected_list_indices(draws: [u32], members: long) -> u64 { return selected_draws.list_indices(draws, members) }
+
+@export(nemi_fdg_selected_fits) fn selected_fits(count, things, first, vertex, first_thing: long, index_bytes, vertex_bytes, stride: long) -> bool {
+	return selected_draws.fits(count, things, first, vertex, first_thing, index_bytes, vertex_bytes, stride)
+}
+
+@export(nemi_fdg_selected_mark) fn selected_mark(owner: long, depth: f32, candidate, eligible: bool) -> vec4 { return selected_draws.mark(owner, depth, candidate, eligible) }
+
+@export(nemi_fdg_ground_triangle_place) fn ground_triangle_place(v: ground_triangle.GroundCorner, m: ground_triangle.GroundMiddle) -> vec3 { return ground_triangle.place(v, m) }
+
+@export(nemi_fdg_ground_triangle_up) fn ground_triangle_up(a, b, c: ground_triangle.GroundCorner, out: [f64]) { ground_triangle.up_of(a, b, c, out) }
+
+@export(nemi_fdg_ground_triangle_seen) fn ground_triangle_seen(a, b, c: ground_triangle.GroundCorner, a_at, b_at, c_at: vec2, m: ground_triangle.GroundMiddle, vp: mat4) -> ground_triangle.GroundTriangle {
+	return ground_triangle.seen(a, b, c, a_at, b_at, c_at, m, vp)
+}
+
+@export(nemi_fdg_ground_seam_good) fn ground_seam_good(x_high, z_high, x_low, z_low, height: f32) -> bool { return ground_triangle.seam_good(x_high, z_high, x_low, z_low, height) }

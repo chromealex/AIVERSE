@@ -1,4 +1,4 @@
-// SIMD parity: spatialQueryFlags / spatialQueryCollect on every compiled backend equal the scalar oracle
+// spatialQueryFlags / spatialQueryCollect over many bounds equal the question of one
 // (gpuQueryVisible, validGpuBounds) per element, bit for bit, including NaN, infinities, inverted and huge bounds.
 #include "engine/spatial/SpatialSimd.h"
 #include <cmath>
@@ -6,7 +6,6 @@
 #include <limits>
 
 using namespace nemi::spatial;
-using nemi::simd::SimdBackend;
 static uint32_t rng=0x9e3779b9u;
 static uint32_t next(){rng^=rng<<13u;rng^=rng>>17u;rng^=rng<<5u;return rng;}
 static float coord(){
@@ -22,7 +21,6 @@ static float coord(){
 }
 int main(){
     int failures=0; size_t checked=0;
-    const SimdBackend backends[]={SimdBackend::Scalar,SimdBackend::Sse2,SimdBackend::Avx2,SimdBackend::Neon,SimdBackend::Wasm128,SimdBackend::Auto};
     for(int round=0;round<400;++round){
         const size_t n=size_t(next()%67u);
         std::vector<GpuBounds> b(n);
@@ -51,22 +49,21 @@ int main(){
         std::vector<uint8_t> want(n);
         for(size_t i=0;i<n;++i)
             want[i]=uint8_t((gpuQueryVisible(b[i],p)?kSpatialQueryVisible:0u)|(validGpuBounds(b[i])?0u:kSpatialQueryInvalid));
-        for(auto be:backends){
-            if(!nemi::simd::simdBackendAvailable(be))continue;
+        {
             std::vector<uint8_t> got(n,0xff);
-            spatialQueryFlags(b,p,got,be);
-            std::vector<uint32_t> ids;const uint32_t inv=spatialQueryCollect(b,p,ids,be);
+            spatialQueryFlags(b,p,got);
+            std::vector<uint32_t> ids;const uint32_t inv=spatialQueryCollect(b,p,ids);
             std::vector<uint32_t> wantIds;uint32_t wantInv=0;
             for(size_t i=0;i<n;++i){if(want[i]&kSpatialQueryVisible)wantIds.push_back(uint32_t(i));wantInv+=(want[i]&kSpatialQueryInvalid)?1u:0u;}
             if(got!=want||ids!=wantIds||inv!=wantInv){
                 ++failures;
-                for(size_t i=0;i<n;++i)if(got[i]!=want[i]){std::printf("FAIL %s round %d item %zu got %u want %u\n",nemi::simd::simdBackendName(be),round,i,got[i],want[i]);break;}
-                if(ids!=wantIds||inv!=wantInv)std::printf("FAIL %s round %d collect\n",nemi::simd::simdBackendName(be),round);
+                for(size_t i=0;i<n;++i)if(got[i]!=want[i]){std::printf("FAIL round %d item %zu got %u want %u\n",round,i,got[i],want[i]);break;}
+                if(ids!=wantIds||inv!=wantInv)std::printf("FAIL round %d collect\n",round);
             }
             checked+=n;
         }
     }
-    std::printf("spatial_query_simd: widest=%s checked=%zu failures=%d\n",
-                nemi::simd::simdBackendName(nemi::simd::simdWidestBackend()),checked,failures);
+    std::printf("spatial_query_simd: checked=%zu failures=%d\n",
+                checked,failures);
     return failures?1:0;
 }

@@ -38,29 +38,9 @@ struct HybridAoReactiveBox {
   for(unsigned k=0;k<3;++k){lo[k]=std::min(lo[k],other.lo[k]);hi[k]=std::max(hi[k],other.hi[k]);}
  }
 };
-inline std::optional<HybridAoReactiveBox> hybridAoReactiveWorldBox(
- const std::array<float,16>& world,const float (&lo)[3],const float (&hi)[3],float halo)noexcept{
- if(!(halo>0.f&&halo<=1024.f)||world[3]!=0||world[7]!=0||world[11]!=0||world[15]!=1)return std::nullopt;
- for(float x:world)if(!std::isfinite(x))return std::nullopt;
- for(unsigned k=0;k<3;++k)
-  if(!std::isfinite(lo[k])||!std::isfinite(hi[k])||lo[k]>hi[k]||
-     lo[k]<-1e6f||hi[k]>1e6f)return std::nullopt;
- HybridAoReactiveBox out{};
- for(unsigned r=0;r<3;++r){
-  // Exact input float coefficients promoted to double. Interval bounds
-  // include rotations, negative scales and shear; round outwards.
-  double lower=world[12+r],upper=lower;
-  for(unsigned c=0;c<3;++c){
-   const double a=double(world[c*4+r])*lo[c],b=double(world[c*4+r])*hi[c];
-   lower+=std::min(a,b);upper+=std::max(a,b);
-  }
-  if(!std::isfinite(lower)||!std::isfinite(upper)||lower< -1e6||upper>1e6)return std::nullopt;
-  out.lo[r]=std::nextafter(float(lower-halo),-std::numeric_limits<float>::infinity());
-  out.hi[r]=std::nextafter(float(upper+halo), std::numeric_limits<float>::infinity());
- }
- if(!out.valid())return std::nullopt;
- return out;
-}
+// engine/fledge/ao_ranges.fdg
+std::optional<HybridAoReactiveBox> hybridAoReactiveWorldBox(
+ const std::array<float,16>& world,const float (&lo)[3],const float (&hi)[3],float halo)noexcept;
 struct HybridAoReactiveHistory {
  uint64_t world{},revision{},sequence{},previousSequence{};
  float halo{};

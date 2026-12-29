@@ -31,6 +31,11 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Goals of a match: zones, a cart, lives, ways out, a bomb, gates, the clock, whom one watches | `objectives.fdg` | the steps in `mechanics/MatchObjectives.h` |
 | Races over checkpoints: laps, order, the wrong way, starting again | `race.fdg` | the step in `mechanics/RaceCourse.h` |
 | Perks: stats, choices, experience, checks of a definition, decks of a battle | `perks.fdg` | the rules in `mechanics/Perks.h`, `BattleDeck.h` |
+| Supports of a structure (FRACTURE), power in a net | `supports.fdg`, `support_graph.fdg` | `world/FractureEcs.h`, `core/GraphSupportCache.h`, `core/GraphPowerAllocation.h` |
+| Processes of the world: ECHO, AETHER, CIRCUIT, CROWD, EVOLVE, GRANULAR, IMPRINT, MORPH, SOCIETY | `processes.fdg` and a file with the name of each | `world/WorldProcesses.h`, `world/*Ecs.h` (their old place in `nemilib/world` leads there) |
+| PHYSIS on the ECS: sleeping chunks, response of the ground, storms and fronts that drift, pictures of the fields, contacts and strain of nature, things that break | `climate_grid.fdg`, `climate_chunks.fdg`, `climate_drift.fdg`, `climate_picture.fdg`, `nature_touch.fdg` | `physis/PhysisEnvironment.h`, `PhysisStreaming.h`, `PhysisStorm.h`, `PhysisDiagnostics.h`, `PhysisNature*.h`, `PhysisFractureOutbox.h` |
+| What a map says about PHYSIS, edits of its fields | `climate_files.fdg`, `climate_edits.fdg` | `physis/PhysisProjectConfig.h`, `Physis*Assets.h`, `PhysisFieldChangePlan.h`, `PhysisFieldRuntime.h` |
+| Snow on planets | `planet_snow.fdg` | `world/PhysisPlanetSnow*.h` |
 | Statuses of an actor: slow, held, stunned, burning | `status_rules.fdg` | the rules in `mechanics/StatusEffects.h` |
 | When bosses come, what a boss does | `boss_schedule.fdg`, `boss_brain.fdg` | the steps in `mechanics/BossSchedule.h`, `BossEncounter.h` |
 | What characters remember, feel and want | `memories.fdg`, `temper.fdg`, `small_talk.fdg` | `nemilib/BehaviorMemory.h`, `BehaviorPersonality.h`, `BehaviorDialogue.h` |
@@ -243,6 +248,7 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Models: 1200 generated shapes; fur as texture and as tufts | 145 ms, 380 ms | 147 ms, 426 ms |
 | Models: 500 random descriptions with changes and cuts | 1577 ms | 1548 ms |
 | Models: a picture as a model, views and likeness | 937 ms | 932 ms |
+| Models: 600 random volumes, cables, letters, logos and outlines | 1.8 s | 2.2 s: tune the volumes |
 | Models: all documents of `examples/modeling` | 8 to 14 s | 7.0 s |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
@@ -253,6 +259,22 @@ scene data and components, as they stand on the ECS and on NEREID.
 
 The small ticks (character, blows, vehicles, drivers, perks, summons) are measured with the compiler of
 https://github.com/chromealex/fledge/pull/86; the one in `generated/VERSION` is a little slower until it is raised.
+
+## Processes of the world
+
+Microseconds for a tick, C++ and Fledge, with 4,000 cells (CROWD 1,500 people, GRANULAR 16 fields of 128 x 128): IMPRINT 2880 and 411, EVOLVE 1015 and 92, SOCIETY 2312 and
+107, CROWD 3005 and 1665, ECHO 3595 and 1226, CIRCUIT 1235 and 164, GRANULAR 2780 and 2345, MORPH 2603 and 541, AETHER 2555 and 860. FRACTURE with 10,000 members at rest
+2065 and 268, with a bond that breaks 2650 and 348; power in a net of 10,000 at rest 1237 and 536. They were slow because each tick sorted copies of all rows and made a
+`std::map` of them; `ecs.row` finds the row at once, and rows are sorted only when their order can be seen in the result and they are not in order already.
+
+A step works on a copy of its rows (`engine/core/Staged.h`), so one that is refused leaves the World as it was.
+
+## PHYSIS on the ECS
+
+Microseconds, C++ and Fledge, with 3,000 things of nature and a grid of 256 x 256: contacts 1599 and 264, strain 177 and 81, the outbox of what broke 48 and 8, what waits in it
+6.3 and 2.0, sleeping chunks 3.8 and 2.1, active cells 324 and 311, a picture of a field 1652 and 744, one of the wind 7850 and 836, tiles of a picture 2356 and 1646, 4,096
+questions about the surroundings 154 and 135, storms 12.9 and 3.2. A planet with 2,400 cells of snow: beginning 1700 and 1200, a tick 1080 and 880. A plan for 2,000 fields 490
+and 510.
 
 ## Slow places left for the end of the move
 
@@ -279,6 +301,7 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Races from the start to the results: pedals of 8 cars 2927 and 2808, a step 1712 and 1756.
 - Files of LIQUA, nanoseconds: reading a full pool 2517 and 4682, a lake 1096 and 2194, a flood 1769 and 3639, a small one 557 and 972; writing 10683 and 14785, 4687 and 7108,
   5602 and 10186, 2283 and 3932. Files of destruction, reading and writing: 15238 and 20199, 24207 and 27711, 3549 and 5825; settings 812 and 1826.
+- PHYSIS: reading a map 74 and 120 us, whether a field of an edit is sound 0.044 and 0.075 us, colours of 4,096 points 48 and 70 us.
 - SHATTER: the beginning of many bodies at once (1.5 times), adding chunks one by one (1.25 times). Doors: 64 bodies at 8 doors (2.1 times).
 
 ## Differences

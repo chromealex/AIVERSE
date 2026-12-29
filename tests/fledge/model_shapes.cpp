@@ -5,9 +5,13 @@
 #include <nemilib/modeling/Fur.h>
 #include <nemilib/modeling/Generators.h>
 #include <nemilib/modeling/ImageMatch.h>
+#include <nemilib/modeling/Joints.h>
 #include <nemilib/modeling/JointSweep.h>
+#include <nemilib/modeling/MeshOps.h>
 #include <nemilib/modeling/Modeling.h>
+#include <nemilib/modeling/Outline.h>
 #include <nemilib/modeling/Sculpt.h>
+#include <nemilib/modeling/SculptDocument.h>
 #include <nemilib/modeling/TextureBake.h>
 
 #include <algorithm>
@@ -56,15 +60,21 @@ void add(const std::string& s) {
 template <class T> void addBytes(const std::vector<T>& v) { add(std::string(reinterpret_cast<const char*>(v.data()), v.size() * sizeof(T))); }
 
 void note(const std::string& what) {
+    if (std::getenv("SAY")) std::printf("^ %s\n", what.c_str());
     if (list) std::fprintf(list, "%016llx %s\n", (unsigned long long)sum, what.c_str()), sum = 0;
 }
 // What is not the same in every run is left out.
+void put(const Json& j);
 void add(const Json& j) {
+    if (std::getenv("SAY")) std::printf("%s\n", j.dump(-1).c_str());
+    put(j);
+}
+void put(const Json& j) {
     if (j.isObject()) {
-        for (const auto& [k, v] : j.members()) if (k != "milliseconds") add(k), add(v);
+        for (const auto& [k, v] : j.members()) if (k != "milliseconds") add(k), put(v);
     } else if (j.isArray()) {
         add(uint64_t(j.size()));
-        for (const auto& v : j.items()) add(v);
+        for (const auto& v : j.items()) put(v);
     } else add(j.dump(-1));
 }
 
@@ -562,6 +572,132 @@ void changes() {
     }
 }
 
+Json field(int64_t i, std::vector<std::string>& names) {
+    static const char* const shapes[] = {"sphere", "box", "cylinder", "roundedBox", "capsule", "torus", "cone", "ellipsoid", "plane", "noise", "densityTexture", "mesh", "sphere", "box"};
+    static const char* const joins[] = {"union", "subtract", "intersect", "smoothUnion", "smoothSubtract", "smoothIntersect", "shell", "offset", "noise"};
+    auto f = Json::object();
+    const std::string kind = once(200) ? "blob" : i < 2 || once(3) ? any(shapes) : any(joins);
+    const std::string id = once(200) ? "" : "f" + std::to_string(once(200) ? 0 : i);
+    f.set("id", Json::string(id)), f.set("op", Json::string(kind));
+    const auto earlier = [&](const char* name) { f.set(name, Json::string(names.empty() || once(200) ? "none" : names[size_t(once(2) ? int64_t(names.size()) - 1 : pick(0, int64_t(names.size()) - 1))])); };
+    const auto maybe = [&](const char* name, float low, float high) { if (once(2)) f.set(name, num(once(150) ? -part(low, high) : part(low, high))); };
+    if (kind == "shell" || kind == "offset" || (kind == "noise" && i)) earlier("input");
+    else if (kind.starts_with("union") || kind.starts_with("subtract") || kind.starts_with("intersect") || kind.starts_with("smooth")) earlier("a"), earlier("b"), maybe("k", .02f, .3f);
+    maybe("thickness", .05f, .3f), maybe("amount", .01f, .1f), maybe("radius", .05f, .5f), maybe("tube", .05f, .2f), maybe("topRadius", 0, .3f);
+    maybe("frequency", .5f, 6), maybe("amplitude", .02f, .2f), maybe("threshold", .2f, .7f);
+    if (once(3)) f.set("seed", Json::number(pick(0, 1000)));
+    if (once(2)) f.set("center", row({part(-.5f, .5f), part(-.5f, .5f), part(-.5f, .5f)}));
+    if (once(2)) f.set("size", row({part(.3f, 1.5f), part(.3f, 1.5f), part(.3f, once(100) ? -1.f : 1.5f)}));
+    if (once(3)) f.set("rotation", row({part(-3, 3), part(-3, 3), part(-3, 3)}));
+    if (once(5)) f.set("mirror", Json::string(any({"x", "y", "z", "xz", "xyz", "xz", "w"})));
+    if (once(5)) {
+        auto r = Json::object();
+        r.set("spacing", row({part(.2f, .8f), once(2) ? 0 : part(.2f, .8f), part(.2f, .8f)}));
+        if (!once(9)) r.set("count", row({float(pick(1, 4)), float(pick(1, 3)), float(pick(1, once(30) ? 70 : 3))}));
+        f.set("repeat", r);
+    }
+    if (once(6)) f.set("twist", num(part(-3, 3)));
+    if (once(6)) f.set("bend", num(part(-1, 1)));
+    if (kind == "densityTexture") {
+        const int64_t n = pick(once(20) ? 1 : 2, 6);
+        auto t = Json::array();
+        for (int64_t k = n * n * n - (once(50) ? 1 : 0); k > 0; --k) t.push(once(3000) ? num(.5f) : Json::number(pick(0, 255)));
+        f.set("dimension", Json::number(n)), f.set("texels", t);
+    }
+    if (kind == "mesh") {
+        auto g = at(any({R"({"kind":"box","size":[0.7,0.5,0.6]})", R"({"kind":"sphere","segments":9,"rings":6})", R"({"kind":"cylinder","segments":7,"height":0.8})", R"({"kind":"outline","contours":[[[0,0],[0.5,0],[0.5,0.4]]],"depth":0.3})", R"({"kind":"foliage","cards":[[0,0,0,0,1,0,1,1]]})", R"({"kind":"volumeCsg"})", R"({"kind":"sphere","segments":8,"rings":5})", R"({"kind":"box","modifiers":[{"kind":"subdivide","levels":1}]})"}));
+        f.set("geometry", g), f.set("dimension", Json::number(pick(once(30) ? 3 : 6, 16)));
+    }
+    names.push_back(id);
+    return f;
+}
+
+Json volume() {
+    auto g = Json::object();
+    g.set("kind", Json::string("volumeCsg"));
+    std::vector<std::string> names;
+    auto fields = Json::array();
+    for (int64_t i = 0, n = pick(once(100) ? 0 : 1, once(50) ? 49 : 7); i < n; ++i) fields.push(field(i, names));
+    g.set("fields", fields), g.set("root", Json::string(names.empty() || once(100) ? "f" : names.back()));
+    if (!once(9)) g.set("resolution", Json::number(once(100) ? 3 : once(60) ? pick(65, 90) : pick(4, 20)));
+    if (once(2)) g.set("min", row({part(-1.5f, -.4f), part(-1.5f, -.4f), part(-1.5f, -.4f)})), g.set("max", row({part(.4f, 1.5f), part(.4f, 1.5f), part(once(50) ? -2 : .4f, 1.5f)}));
+    if (once(9)) g.set("skipEmpty", Json::fromBool(false));
+    return g;
+}
+
+Json solid() {
+    auto g = Json::object();
+    const std::string kind = any({"cable", "text", "svg", "outline"});
+    g.set("kind", Json::string(kind));
+    const auto maybe = [&](const char* name, float low, float high) { if (once(2)) g.set(name, num(once(60) ? part(low - 2 * (high - low), high) : part(low, high))); };
+    if (kind == "cable") {
+        auto anchors = Json::array();
+        for (int64_t i = 0, n = pick(once(20) ? 1 : 2, 4); i < n; ++i) anchors.push(row({float(i) * 2 + part(-.4f, .4f), part(1, 3), part(-1, 1)}));
+        g.set("anchors", anchors);
+        maybe("sag", 0, 1), maybe("radius", .01f, .05f), maybe("uvRepeat", .5f, 2), maybe("spacing", .1f, .3f);
+        if (once(4)) g.set("down", row({part(-.3f, .3f), part(-1, once(9) ? 1.f : -.5f), part(-.3f, .3f)}));
+        if (once(4)) g.set("bundleAxis", row({part(-1, 1), part(-1, 1), part(-1, 1)}));
+        if (once(2)) g.set("segments", Json::number(pick(once(20) ? 1 : 2, 9)));
+        if (once(2)) g.set("sides", Json::number(pick(once(20) ? 2 : 3, 9)));
+        if (once(2)) g.set("strands", Json::number(pick(once(20) ? 0 : 1, 4)));
+        if (once(3)) g.set("caps", once(20) ? num(1) : Json::fromBool(once(2)));
+        return g;
+    }
+    maybe("depth", 0, .3f), maybe("bevel", 0, .05f), maybe("smoothAngle", 5, 90);
+    if (once(3)) g.set("bevelSegments", Json::number(pick(once(20) ? 0 : 1, 5)));
+    if (once(2)) g.set("bevelProfile", Json::string(any({"chamfer", "round", "round", "round", "flat"})));
+    if (once(3)) g.set("anchor", Json::string(any({"bottom", "baseline", "center", "center", "top"})));
+    g = flagged(g, {"front", "back"});
+    if (once(9)) g.set("depth", num(0));
+    if (once(30)) g.set("radius", num(-1));
+    if (kind == "text") {
+        g.set("text", Json::string(any({"Nemi", "B8&\n%g", "\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82", "i j\nWA", "A\xe4\xb8\x96" "B", "", " "})));
+        if (once(3)) g.set("font", Json::string(any({"inter", "inter-semibold", "", "none.ttf", "none", "inter"})));
+        maybe("size", .05f, 1), maybe("letterSpacing", -.05f, .3f), maybe("lineSpacing", .5f, 2), maybe("tolerance", .002f, .05f);
+        if (once(3)) g.set("align", Json::string(any({"left", "right", "center", "left", "right", "middle"})));
+    } else if (kind == "svg") {
+        g.set("svg", Json::string(any({"<svg viewBox='0 0 10 10'><rect x='1' y='1' width='8' height='6' rx='2'/><circle cx='5' cy='4' r='1.5'/></svg>",
+            "<svg><g transform='rotate(30 10 10)'><path d='M0 0 C 10 0 10 10 20 10 L 20 20 Q 5 30 0 20 Z M4 6 L4 12 L9 12 Z'/></g><text>x</text><use href='#a'/><line x1='0' x2='3'/></svg>",
+            "<svg><polygon points='0,0 5,9 9,1'/><ellipse cx='12' cy='5' rx='2' ry='4'/><path fill='none' d='M0 0L1 1L2 0Z'/><image/><image/></svg>", "<html/>", ""})));
+        if (once(3)) g.set("file", Json::string("none.svg"));
+        maybe("width", 0, 2), maybe("height", 0, 2), maybe("tolerance", .001f, .05f);
+    } else {
+        auto contours = Json::array();
+        for (int64_t c = pick(once(30) ? 0 : 1, 3); c > 0; --c) {
+            auto ring = Json::array();
+            const float x = part(-1, 1), y = part(-1, 1), wide = part(.1f, 1);
+            const int64_t n = pick(once(30) ? 2 : 3, 14);
+            for (int64_t i = 0; i < n; ++i) {
+                const float a = 6.2831853f * float(i) / float(n), r = wide * part(.5f, 1);
+                ring.push(row({x + r * std::cos(a), y + r * std::sin(a)}));
+            }
+            if (once(80)) ring.push(row({1}));
+            contours.push(ring);
+        }
+        g.set("contours", contours);
+    }
+    return g;
+}
+
+void solids() {
+    for (int turn = 0; turn < 600; ++turn) {
+        const auto g = once(2) ? volume() : solid();
+        Mesh m;
+        const bool good = attempt([&] { add(m = geometry(g)); });
+        note("solid " + std::to_string(turn) + " " + g.getStr("kind"));
+        const std::string kind = g.getStr("kind");
+        if (kind == "text" || kind == "svg" || kind == "outline") attempt([&] {
+            const auto about = outlineInfo(g);
+            if (about.getInt("triangles")) add(about); // the size of nothing was a very large number
+        });
+        note("solid " + std::to_string(turn) + " about");
+        if (!good || !once(4)) continue;
+        attempt([&] { add(remeshVolume(m, int(pick(once(9) ? 7 : 8, once(40) ? 70 : 14)), int(pick(6, 14)))); });
+        note("solid " + std::to_string(turn) + " even");
+    }
+}
+
+
 
 // A few bodies seen from somewhere, one of them as the picture for the other.
 ViewRender seen() {
@@ -655,6 +791,160 @@ void documents() {
         for (uint64_t seed = 1; seed < 4; ++seed) model(generateDocument(kind, Json(), seed), std::string(kind) + std::to_string(seed));
 }
 
+// One value somewhere inside becomes another one, or goes away.
+Json spoiled(const Json& j) {
+    const size_t many = j.isObject() ? j.members().size() : j.isArray() ? j.size() : 0;
+    if (!many || once(9)) switch (pick(0, 13)) {
+        case 0: return Json();
+        case 1: return Json::string("");
+        case 2: return Json::string(any({"x", "lid", "base", "bolt", "size", "a b", "hinge", "ball", "slider", "joint", "steel"}));
+        case 3: return Json::number(int64_t(pick(-3, 3)));
+        case 4: return Json::number(2e6);
+        case 5: return Json::fromBool(once(2));
+        case 6: return row({part(-1, 1), part(-1, 1), part(-1, 1)});
+        case 7: return Json::array();
+        case 8: return Json::object();
+        case 9: return Json::parse(any({R"({"param":"open"})", R"({"param":"size","scale":2,"offset":0.01})", R"({"param":"nothing"})", R"({"param":3})"}));
+        case 10: return row({part(-1, 1), part(-1, 1), part(-1, 1), part(-1, 1)});
+        case 11: return row({0, 0, 0});
+        default: return j.isNumber() ? Json::number(j.toDouble() * part(-2, 3)) : Json::number(part(0, 100), 5);
+    }
+    const size_t at = size_t(pick(0, int64_t(many) - 1));
+    const bool drop = once(12);
+    Json out = j.isObject() ? Json::object() : Json::array();
+    size_t i = 0;
+    if (j.isObject()) {
+        for (const auto& [k, v] : j.members()) {
+            if (i != at) out.set(k, v);
+            else if (!drop) out.set(k, spoiled(v));
+            ++i;
+        }
+    } else for (const auto& v : j.items()) {
+        if (i != at) out.push(v);
+        else if (!drop) {
+            out.push(spoiled(v));
+            if (once(20)) out.push(v);
+        }
+        ++i;
+    }
+    return out;
+}
+
+std::string name_in(const Json& doc) {
+    const Json nodes = doc["nodes"];
+    return nodes.isArray() && nodes.size() && !once(15) ? nodes[size_t(pick(0, int64_t(nodes.size()) - 1))].getStr("id") : any({"", "lid", "nothing", "w.0.tyre"});
+}
+
+void asked(const Json& doc, const std::string& name) {
+    Json plain;
+    attempt([&] { add(evaluateDocument(doc)); });
+    note(name + " values");
+    attempt([&] { add(expandParts(doc)); });
+    note(name + " parts");
+    attempt([&] { add(expandGenerators(doc)); });
+    note(name + " generators");
+    attempt([&] { add(jointList(doc)); });
+    note(name + " joints");
+    auto values = Json::object();
+    for (int64_t i = pick(0, 2); i >= 0; --i) values.set(name_in(doc), once(3) ? row({part(-50, 50), part(-50, 50), part(-50, 50)}) : Json::number(part(-40, 120), 5));
+    if (once(4)) values = spoiled(values);
+    attempt([&] { add(setJointValues(doc, values, !once(3))); });
+    note(name + " joint values");
+    Json spec = Json::parse(any({R"({"type":"hinge","axisWorld":[0,1,1],"pivotWorld":[0.1,0.2,0.3],"limits":[-90,90],"value":45})", R"({"type":"slider","axis":[0,0,2],"value":0.2})",
+                                 R"({"type":"ball","cone":40,"value":[10,20,30],"pivotWorld":[0,1,0]})", R"({"type":"fixed"})", "null"}));
+    if (once(3)) spec = spoiled(spec);
+    attempt([&] { add(setJoint(doc, name_in(doc), spec)); });
+    note(name + " joint");
+    auto clip = Json::object(), keys = Json::object(), times = Json::array();
+    float at = 0;
+    for (int64_t i = pick(0, 3); i >= 0; --i, at += part(.01f, 2)) {
+        auto key = Json::array();
+        key.push(Json::number(at, 5)), key.push(once(4) ? row({part(-9, 9), part(-9, 9), part(-9, 9)}) : Json::number(part(0, 100), 5));
+        times.push(key);
+    }
+    keys.set(name_in(doc), times);
+    clip.set("clip", Json::string("Open")), clip.set("keys", keys);
+    if (once(3)) clip.set("interpolation", Json::string(any({"step", "linear", "cubic"})));
+    if (once(4)) clip = spoiled(clip);
+    attempt([&] { add(jointClip(doc, clip)); });
+    note(name + " joint clip");
+    attempt([&] { add(mirrorNode(doc, name_in(doc), once(9) ? name_in(doc) : "other", any({"x", "y", "z", "z", "w"}))); });
+    note(name + " mirror");
+    Json stroke = Json::parse(any({R"({"brush":"pull","radius":0.2,"strength":0.1,"points":[[0,0,0.3,0,0,1],[0.1,0,0.3,0,1,0,0.5]],"symmetry":"xz"})", R"({"brush":"maskInvert"})",
+                                   R"({"brush":"smooth","radius":0.4,"points":[[0,1,0,0,1,0]],"spacing":0.4})", R"({"brush":"unmask","radius":0.3,"strength":1,"points":[[0,1,0,0,1,0]]})"}));
+    if (once(3)) stroke = spoiled(stroke);
+    attempt([&] { add(sculptDocument(doc, name_in(doc), stroke)); });
+    note(name + " sculpt");
+    auto edits = Json::array();
+    for (int64_t i = pick(0, 4); i >= 0; --i) {
+        auto e = Json::object();
+        e.set("op", Json::string(any({"put", "put", "put", "remove", "remove", "parameters", "graph", "other"})));
+        e.set("collection", Json::string(any({"nodes", "nodes", "materials", "clips", "skins", "parts", "other"})));
+        e.set("id", Json::string(once(3) ? any({"steel", "new", "a b", "Open"}) : name_in(doc)));
+        e.set("value", once(6) ? Json() : Json::parse(R"({"geometry":{"kind":"sphere"},"id":"old"})"));
+        e.set("values", Json::parse(R"({"open":20,"wide":1.25})"));
+        edits.push(once(8) ? spoiled(e) : e);
+    }
+    if (once(9)) edits.push(Json::parse(R"({"op":"replace","document":{"version":1,"nodes":[]}})"));
+    attempt([&] { add(edit(doc, edits)); });
+    note(name + " edit");
+}
+
+const char* const sources[] = {
+    R"({"version":1,"parameters":{"open":0},"materials":[{"id":"default"}],"clips":[],"skins":[],"graph":null,"nodes":[
+{"id":"base","translation":[0,0.25,0],"geometry":{"kind":"box","size":[1,0.5,0.6]}},
+{"id":"lid","parent":"base","translation":[0,0.275,0],"geometry":{"kind":"box","size":[1,0.05,0.6]},"joint":{"type":"hinge","axis":[-1,0,0],"pivot":[0,0.25,-0.3],"limits":[0,110],"value":{"param":"open"},"physics":{"motor":2}}},
+{"id":"drawer","parent":"base","rotation":[0,0.3,0,1],"translation":[0,-0.1,0.25],"geometry":{"kind":"box","size":[0.8,0.2,0.1]},"joint":{"type":"slider","axis":[0,0.1,1],"limits":[0,0.4],"value":0.1}},
+{"id":"knob","parent":"drawer","translation":[0,0,0.08],"scale":[1,2,1],"geometry":{"kind":"sphere","radius":0.03},"joint":{"type":"ball","axis":[0,0,1],"cone":30,"value":[10,5,0]}},
+{"id":"plate","parent":"base","translation":[0.3,0,0.31],"geometry":{"kind":"box","size":[0.1,0.1,0.01]},"joint":{"type":"fixed"}}]})",
+    R"({"version":1,"parameters":{"size":0.05,"open":20},"materials":[{"id":"default"},{"id":"steel","metallic":1}],"clips":[{"id":"Turn","channels":[{"node":"k","path":"joint","times":[0,0.5,2],"values":[0,33,-20]},{"node":"w","path":"translation","times":[0],"values":[[0,1,0]]}]}],"skins":[],"graph":null,"nodes":[
+{"id":"w","translation":[0,1,0],"instance":{"part":"wheel","pattern":{"kind":"linear","count":4,"offset":[0,0,1.5]}}},
+{"id":"r","rotation":[0,0,0.2,1],"instance":{"part":"bolt","material":"steel","parameters":{"length":{"param":"size","scale":2},"shaftRadius":0.01},"pattern":{"kind":"radial","count":6,"radius":0.5,"axis":"y"}}},
+{"id":"k","joint":{"type":"hinge","value":{"param":"open","scale":0.5,"offset":3}},"instance":{"part":"bracket","parameters":{"w":0.6}}},
+{"id":"a","parent":"k","geometry":{"kind":"box"}},{"id":"b","geometry":{"kind":"ref","node":"a","modifiers":[{"kind":"transform","scale":[2,1,1]}]}}],
+"parts":[{"id":"bracket","parameters":{"w":0.4},"nodes":[{"id":"plate","construction":true,"geometry":{"kind":"box","size":[{"param":"w"},0.05,0.2]}},
+{"id":"hole","construction":true,"geometry":{"kind":"cylinder","radius":0.03,"height":0.2}},{"id":"cut","geometry":{"kind":"boolean","operation":"subtract","a":"plate","b":"hole"}},
+{"id":"pin","translation":[0.15,0.03,0],"instance":{"part":"bolt"}}]}]})",
+    R"({"version":1,"parameters":{"size":3},"materials":[{"id":"default"}],"clips":[],"skins":[],"nodes":[
+{"id":"home","translation":[1,0,2],"generator":{"kind":"stairs","seed":4,"parameters":{"height":{"param":"size"}}}},{"id":"tree","generator":{"kind":"tree"}},
+{"id":"fence","generator":{"kind":"fence","path":{"kind":"catmullRom","points":[[0,0],[4,1],[6,5]]}}},
+{"id":"posts","instance":{"part":"wheel","pattern":{"kind":"grid","count":[3,1,2],"spacing":[1,1,2]}}},
+{"id":"along","instance":{"part":"bolt","pattern":{"kind":"curve","count":5,"align":true,"curve":{"points":[[0,0,0],[1,0,0],[2,1,0],[3,1,2]]}}}}]})"};
+
+// Everything that takes a document and gives one, for good documents and spoiled ones.
+void edits() {
+    add(emptyDocument()), add(robotDocument()), add(builtinParts()), add(generatorCatalog()), add(jointCatalog()), add(textureBakeCatalog());
+    note("constants");
+    const Json known = catalog();
+    for (const auto& [k, v] : known.members()) add(k), add(v), note("catalog " + k);
+    std::vector<Json> all;
+    for (const char* s : sources) all.push_back(Json::parse(s));
+    all.push_back(robotDocument());
+    for (const auto& p : files(".", ".json")) if (!p.stem().string().starts_with("fur-bear")) all.push_back(Json::parse(text(p)));
+    for (size_t i = 0; i < all.size(); ++i) asked(all[i], "good " + std::to_string(i));
+    for (int turn = 0; turn < 3000; ++turn) {
+        const size_t i = size_t(once(12) ? pick(0, int64_t(all.size()) - 1) : pick(0, 2));
+        Json doc = spoiled(all[i]);
+        if (once(3)) doc = spoiled(doc);
+        asked(doc, "edit " + std::to_string(turn));
+    }
+    const Json kinds = generatorCatalog();
+    for (int turn = 0; turn < 900; ++turn) {
+        const std::string kind = any({"building", "room", "stairs", "fence", "tree", "bush", "rock"});
+        auto values = Json::object();
+        for (const auto& k : kinds["kinds"].items())
+            if (k.getStr("id") == kind)
+                for (const auto& p : k["parameters"].items())
+                    if (once(4)) values.set(p.getStr("name"), Json::number(part(p["min"].isNumber() ? float(p["min"].toDouble()) : 0.f, p["max"].isNumber() ? float(p["max"].toDouble()) : 5.f), 4));
+        if (once(9)) values = spoiled(values);
+        const uint64_t seed = uint64_t(pick(0, 100000));
+        Json options = once(2) ? Json() : Json::parse(any({R"({"vary":false})", R"({"expanded":false})", R"({"path":[[0,0],[3,1],[3,4]]})", R"({"path":{"kind":"circle","radius":4},"expanded":false})", R"({"path":{"kind":"circle","radius":4}})", "3"}));
+        if (once(5)) attempt([&] { add(generatorVariants(kind, values, seed, int(pick(-1, 20)), options)); });
+        else attempt([&] { add(generateDocument(once(30) ? "castle" : kind, values, seed, options)); });
+        note(kind + " " + std::to_string(turn));
+    }
+}
+
 struct Section {
     const char* name;
     void (*run)();
@@ -666,12 +956,14 @@ struct Section {
 int main(int argc, char** argv) {
     if (argc < 2) return std::puts("usage: model_shapes <examples/modeling> [list]"), 2;
     examples = argv[1];
-    if (argc > 2) list = std::fopen(argv[2], "w");
+    if (argc > 2) list = std::fopen(argv[2], "w"), std::setvbuf(list, nullptr, _IOLBF, 1 << 12);
     const Section sections[] = {
-        {"brushes", brushes, 0x0a35e3634c8e7ad0}, {"joints", joints, 0x7d4835c5d094156f}, {"bakes", bakes, 0x2aac65ee38e2621f}, {"elements", elements, 0x5d05cf53a3b15f8a}, {"shapes", shapes, 0x8d7f8e45e1830a07}, {"furs", furs, 0x3dca18f4ce76927c}, {"changes", changes, 0xeeef5753083804e0}, {"pictures", pictures, 0x0809029d9e4dfec0}, {"documents", documents, 0xb9c3fa7ce01e6c4b},
+        {"brushes", brushes, 0x0a35e3634c8e7ad0}, {"joints", joints, 0x7d4835c5d094156f}, {"bakes", bakes, 0x2aac65ee38e2621f}, {"elements", elements, 0x5d05cf53a3b15f8a}, {"shapes", shapes, 0x8d7f8e45e1830a07}, {"furs", furs, 0x3dca18f4ce76927c}, {"changes", changes, 0xeeef5753083804e0}, {"solids", solids, 0x782d1831b6d8258a}, {"pictures", pictures, 0x0809029d9e4dfec0}, {"edits", edits, 0x345d868351019ad6}, {"documents", documents, 0xb9c3fa7ce01e6c4b},
     };
     int wrong = 0;
+    const char* only = std::getenv("ONLY");
     for (const auto& s : sections) {
+        if (only && std::string(only) != s.name) continue;
         state = 1, sum = 0;
         const auto start = std::chrono::steady_clock::now();
         s.run();

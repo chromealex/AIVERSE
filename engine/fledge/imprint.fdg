@@ -1,0 +1,80 @@
+// IMPRINT: footprints, scent and what is left behind, in cells of the world (libraries/include/nemilib/world/ImprintEcs.h).
+use ecs
+use processes
+
+const LEVEL: long = 1000000
+const RATE: long = 100000
+
+@c value struct ImprintCell {
+	footprint, scent, residue: long
+	footprint_fade, scent_fade, residue_fade: long
+	on: bool
+	tick: u32
+}
+
+@c value struct ImprintLink {
+	a, b: ecs.Entity
+	transfer: long // at most this much goes over in a tick
+	on: bool
+}
+
+@c value struct ImprintDeposit {
+	cell: ecs.Entity
+	footprint, scent, residue: long
+	on: bool
+}
+
+// `cells` are a copy of what the world has, `row` tells where whose are.
+fn advance(cells: ecs.Column[ImprintCell], links: ecs.Column[ImprintLink], deposits: ecs.Column[ImprintDeposit], tick: long) -> int {
+	let n = len(cells.owner)
+	if n>8192||len(links.owner)>32768||len(deposits.owner)>8192 { return processes.REFUSED }
+	var same = 0
+	for i in 0..n {
+		let c = cells.data[i]
+		if !_level(c.footprint)||!_level(c.scent)||!_level(c.residue)||!_rate(c.footprint_fade)||!_rate(c.scent_fade)||!_rate(c.residue_fade) { return processes.REFUSED }
+		if long(c.tick)==tick { same += 1 }
+	}
+	let turn = processes.turn(same, n)
+	if turn!=processes.CHANGED { return turn }
+	for i in 0..n {
+		cells.data[i].tick = u32(tick)
+		if !cells.data[i].on { continue }
+		cells.data[i].footprint = max(0, cells.data[i].footprint-cells.data[i].footprint_fade)
+		cells.data[i].scent = max(0, cells.data[i].scent-cells.data[i].scent_fade)
+		cells.data[i].residue = max(0, cells.data[i].residue-cells.data[i].residue_fade)
+	}
+	for r in processes.in_order(links.owner) {
+		let l = links.data[r]
+		if !l.on { continue }
+		if !_rate(l.transfer) { return processes.REFUSED }
+		let a = ecs.row(cells, l.a)
+		let b = ecs.row(cells, l.b)
+		if a<0||b<0||a==b||!cells.data[a].on||!cells.data[b].on { continue }
+		let feet = _moved(cells.data[a].footprint, cells.data[b].footprint, l.transfer)
+		let scent = _moved(cells.data[a].scent, cells.data[b].scent, l.transfer)
+		let rest = _moved(cells.data[a].residue, cells.data[b].residue, l.transfer)
+		cells.data[a].footprint -= feet
+		cells.data[b].footprint += feet
+		cells.data[a].scent -= scent
+		cells.data[b].scent += scent
+		cells.data[a].residue -= rest
+		cells.data[b].residue += rest
+	}
+	for r in processes.in_order(deposits.owner) {
+		let d = deposits.data[r]
+		if !d.on { continue }
+		if !_rate(d.footprint)||!_rate(d.scent)||!_rate(d.residue) { return processes.REFUSED }
+		let c = ecs.row(cells, d.cell)
+		if c<0||!cells.data[c].on { continue }
+		cells.data[c].footprint = min(LEVEL, cells.data[c].footprint+d.footprint)
+		cells.data[c].scent = min(LEVEL, cells.data[c].scent+d.scent)
+		cells.data[c].residue = min(LEVEL, cells.data[c].residue+d.residue)
+	}
+	return processes.CHANGED
+}
+
+fn _level(v: long) -> bool = processes.within(v, LEVEL)
+fn _rate(v: long) -> bool = processes.within(v, RATE)
+
+// How much goes from a to b; below 0 the other way. Half of the difference makes them equal.
+fn _moved(a, b, most: long) -> long = a>b ? min((a-b)/2, most) : -min((b-a)/2, most)

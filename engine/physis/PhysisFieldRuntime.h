@@ -54,61 +54,8 @@ inline std::string authoredFingerprint(const AuthoredField& source) {
     return bytes;
 }
 
-inline bool validRuntimeField(const AuthoredField& a) {
-    // Match parseFieldAssets bounds using authoritative Fixed numbers. This
-    // also protects untrusted network commands decoded without JSON parsing.
-    try {
-        Json j = Json::object();
-        j.set("id",Json::string(a.id));
-        // Reusing the strict ASCII ID validator even for network payloads.
-        (void)field_asset_detail::id(j);
-    } catch (...) { return false; }
-    const auto in=[](Real x, std::int64_t lo, std::int64_t hi) {
-        return x>=Real::fromInt(lo) && x<=Real::fromInt(hi);
-    };
-    const auto vec=[&](Vec3 v, std::int64_t lo, std::int64_t hi) {
-        return in(v.x,lo,hi) && in(v.y,lo,hi) && in(v.z,lo,hi);
-    };
-    const auto ticks=[](std::uint64_t value) { return value<=2147483647ull; };
-    switch (a.kind) {
-        case AuthoredFieldKind::Wind: {
-            if (!std::holds_alternative<WindZone>(a.data)) return false;
-            const auto& v=std::get<WindZone>(a.data);
-            return vec(v.center,-1000000,1000000) &&
-                   in(v.radiusMeters,1,100000) && vec(v.velocity,-200,200) &&
-                   in(v.gustAmplitude,0,100) && ticks(v.seed) &&
-                   ticks(v.startTick) && ticks(v.durationTicks) &&
-                   ticks(v.gustPeriodTicks);
-        }
-        case AuthoredFieldKind::Storm: {
-            if (!std::holds_alternative<StormEvent>(a.data)) return false;
-            const auto& v=std::get<StormEvent>(a.data);
-            return (v.kind==StormKind::Tornado || v.kind==StormKind::Hurricane || v.kind==StormKind::MeasuredHurricane) &&
-                   vec(v.center,-1000000,1000000) &&
-                   vec(v.driftPerTick,-1000,1000) &&
-                   in(v.eyeRadiusMeters,1,100000) &&
-                   in(v.outerRadiusMeters,1,100000) &&
-                   v.outerRadiusMeters>v.eyeRadiusMeters &&
-                   in(v.heightMeters,1,100000) &&
-                   in(v.tangentialWind,0,200) && in(v.radialInflow,0,100) &&
-                   in(v.updraft,0,150) && in(v.precipitationBoost,0,1) &&
-                   in(v.pressureDrop,0,150) && ticks(v.startTick) &&
-                   ticks(v.durationTicks);
-        }
-        case AuthoredFieldKind::Gravity: {
-            if (!std::holds_alternative<GravityField>(a.data)) return false;
-            const auto& v=std::get<GravityField>(a.data);
-            if (v.mode!=GravityMode::Uniform &&
-                v.mode!=GravityMode::Attract && v.mode!=GravityMode::Repel) return false;
-            return vec(v.center,-1000000,1000000) &&
-                   in(v.radiusMeters,v.mode==GravityMode::Uniform?0:1,100000) &&
-                   vec(v.acceleration,-200,200) &&
-                   in(v.radialMagnitude,0,200) &&
-                   v.priority>=0 && v.priority<=1000000;
-        }
-        default: return false;
-    }
-}
+// The limits of climate_files.fdg for a field from anywhere, also from the net.
+bool validRuntimeField(const AuthoredField& field);
 
 inline bool validateRuntimeFields(const std::vector<AuthoredField>& fields,
                                   std::string* error=nullptr) {

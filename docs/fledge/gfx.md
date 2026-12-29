@@ -16,6 +16,7 @@ Code: `engine/gfx` and the C++ of `engine/compute`; the shaders are with [render
 | Backend without a GPU: triangles, texture filters, blending, depth | `engine/gfx/cpu/fledge/*.fdg` | C++ of `engine/gfx/cpu/` |
 | Where algorithms run, on the CPU or the GPU: budgets, switches, averages of the profiler | `engine/fledge/compute_policy.fdg` | C++ in `engine/compute/{ComputePolicy,ComputeProfile,ComputeRuntime}.h` |
 | What the users of one device share: memory that is waited for, work in the background and for a picture, GPU times for each client | `engine/fledge/{gpu_budget,gpu_times}.fdg` | C++ of `engine/gfx/{GpuAllocationBudget,GpuBackgroundWorkBudget,GpuPresentationWorkBudget,GpuTimingRouter}.h` |
+| Which GPU to draw on, what the name of a GPU says, the reports of the twin bench and of the compute profiler | `engine/fledge/{gpu_choice,twin_report,compute_report}.fdg` | C++ of `engine/gfx/{GpuPreference,GpuTier}.h`, `engine/compute/{TwinBench,ComputeReport}.h`, `apps/twinbench/TwinBenchReport.h` |
 | Radix sort on the GPU: its plan and its passes | `engine/fledge/gpu_sort.fdg` | C++ of `engine/spatial/GpuRadixSort.h` |
 
 `engine/gfx/fledge` is a Fledge library of its own, `nemi_gfx_fdg`: its state lives as long as the device, not as long as a call. One call
@@ -25,7 +26,7 @@ opens the device and gives back a function; every operation goes through it with
 which also exists for 32 bits and WebAssembly, and WebGPU (`nemi_webgpu_fdg`,
 `WebGPUDevice.cpp`, target `nemi_gfx_webgpu`), which exists only for WebAssembly. The names of the Windows SDK for Direct3D come from `bind.sh` in its directory.
 Metal (`nemi_metal_fdg`, `MetalDevice.mm`) sends its messages with `metal/api.c`, which `bind.py` makes from `messages.txt`: a call of
-`objc_msgSend` with fixed types for each message. `MetalDevice.mm` keeps the packed shaders (`MetalShaderAssets.h`). It writes pipelines, textures, uniforms, buffers and draws into a list and sends
+`objc_msgSend` with fixed types for each message. `metal/assets.fdg` has the shaders and the archive of pipelines that were compiled before. It writes pipelines, textures, uniforms, buffers and draws into a list and sends
 that with one call, before any other operation or when the list is full: a call into Fledge costs more than most of them.
 `shaders.fdg` is a function for the whole program, as programs are compiled by threads: what these share is memory of C behind a mutex.
 
@@ -120,12 +121,12 @@ Backend without a GPU, one core of an x64 Linux machine:
 | The same with a texture, ms | 190 | 167 |
 | `setViewport`, ns | 6.7 | 2.0 |
 
-OpenGL ES 3.2, microseconds of the CPU per draw on llvmpipe (`NEMI_GL_BENCH=20000`, best of 5, three runs):
+OpenGL ES 3.2, microseconds of the CPU per draw on llvmpipe (`NEMI_GL_BENCH=20000`, best of 5, four runs in turn):
 
 | Draw | C++ | Fledge |
 | --- | --- | --- |
 | The same uniforms every time | 0.46 | 0.46 |
-| Other uniforms every time | 8.8 to 9.1 | 9.5 to 10.1 |
+| Other uniforms every time | 9.0 to 9.9 | 8.8 to 9.0 |
 
 Virtual textures, microseconds, with the calls of Fledge 89 (before it a call costs 12 ns more):
 
@@ -193,6 +194,10 @@ A call through the door costs 4 ns more than a virtual call in C++. A backend ne
   JSON that cannot be read and for errors of the disk says it in the words of Fledge.
 - What the users of a device share gives the same as the C++ on 1500 random runs (`tests/fledge/gpu_shares.cpp` has its hashes). Counts of 2^63
   bytes and more are held at 2^63-1.
+- The choice of a GPU and the twin bench give the same as the C++ on 20000 names with lists of GPUs and 400 reports (`tests/fledge/gpu_choice.cpp`).
+  Numbers in the JSON have the same six digits but no exponent. Whether a name is of a weak phone: 74 ns, 120 before, a few times a frame.
+- The report of the compute profiler is the same in 46 states of 12 random runs, and so are its errors. It takes 1.05 ms, 0.77 before, when the
+  panel of Studio asks for it: half of that is reading the text again into `Json`, which goes when Studio takes the text.
 - The policy of `engine/compute` chooses the same on 60 random runs of 1500 frames as the C++ did, 3840 switches among them.
 
 GPU-TWIN: the CPU backend is itself the twin of what the GPU backends draw. For the rest none; text and calls of the driver run once per shader or draw and not over data that a shader could take. The table of pages is

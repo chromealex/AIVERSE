@@ -2,6 +2,7 @@
 // wrong is said to the author in Russian, as the editor does.
 // GPU-TWIN: exempt — read once at the start.
 // SIMD: exempt — as above.
+use gpu_choice
 use json
 use json_values as js
 
@@ -147,15 +148,9 @@ fn web_gpu_slow(vendor, kind, about: str) -> str {
 	return "Adreno 6xx or older: WebGL2 is faster here"
 }
 
-let _choices = ["high-performance", "low-power", "system"] // GpuPreference
-
 let _with_two = ["windows", "linux", "macos", "web"]
 
-fn _choice(v: json.Value) -> int {
-	let s = js.text(v, "")
-	for i in 0..3 { if _choices[i]==s { return i } }
-	return -1
-}
+fn _choice(v: json.Value) -> int = gpu_choice.named(js.text(v, ""))
 
 fn _gpu_check(v: json.Value, before: str, out: [str]) {
 	if _choice(v)<0 { push(out, before+"gpu: нужно \"high-performance\", \"low-power\" или \"system\"") }
@@ -195,9 +190,9 @@ fn with_gpu(text, system: str, choice: int) -> str {
 		let p = system==""||system==s ? choice : _gpu(v, s)
 		if i==0 { first = p }
 		same = same&&p==first
-		if p!=0 { out += (out=="" ? "\"" : ",\"")+s+"\":\""+_choices[p]+"\"" }
+		if p!=0 { out += (out=="" ? "\"" : ",\"")+s+"\":\""+gpu_choice.name_of(p)+"\"" }
 	}
-	return same ? (first==0 ? "null" : "\""+_choices[first]+"\"") : "{"+out+"}"
+	return same ? (first==0 ? "null" : "\""+gpu_choice.name_of(first)+"\"") : "{"+out+"}"
 }
 
 // "packaging" of game.json: first "1" to load everything at once or "0", then how many seconds to wait for a file, then the addresses.

@@ -1,0 +1,53 @@
+// EVOLVE: how regions wear, grow and recover over long times (libraries/include/nemilib/world/EvolveEcs.h).
+use ecs
+use processes
+
+const STATE: long = 1000000000
+const RATE: long = 1000000
+const CATCH_UP: long = 10000 // ticks at once
+
+@c value struct EvolveRegion {
+	durability, fertility, succession, pollution: long
+	on: bool
+	tick: u32
+}
+
+@c value struct EvolvePressure {
+	region: ecs.Entity
+	wear, recovery, enrichment, consumption, contamination, purification, growth, regression: long
+	on: bool
+}
+
+fn advance(regions: ecs.Column[EvolveRegion], pressures: ecs.Column[EvolvePressure], tick: long) -> int {
+	let n = len(regions.owner)
+	if n>8192||len(pressures.owner)>16384 { return processes.REFUSED }
+	if n==0 { return processes.NOTHING }
+	let gone = array(n, long(0)) // ticks since the last step
+	for i in 0..n {
+		let r = regions.data[i]
+		if !_state(r.durability)||!_state(r.fertility)||!_state(r.succession)||!_state(r.pollution) { return processes.REFUSED }
+		let seen = long(r.tick)
+		gone[i] = seen==tick ? 0 : seen==processes.NEVER ? 1 : tick-seen
+		if !processes.within(gone[i], CATCH_UP) { return processes.REFUSED }
+		regions.data[i].tick = u32(tick)
+	}
+	for row in processes.in_order(pressures.owner) {
+		let p = pressures.data[row]
+		if !p.on { continue }
+		if !_rate(p.wear)||!_rate(p.recovery)||!_rate(p.enrichment)||!_rate(p.consumption)||!_rate(p.contamination)||!_rate(p.purification)||!_rate(p.growth)||!_rate(p.regression) {
+			return processes.REFUSED
+		}
+		let i = ecs.row(regions, p.region)
+		if i<0||!regions.data[i].on||gone[i]==0 { continue }
+		let dt = gone[i]
+		regions.data[i].durability = _changed(regions.data[i].durability, p.wear*dt, p.recovery*dt)
+		regions.data[i].fertility = _changed(regions.data[i].fertility, p.consumption*dt, p.enrichment*dt)
+		regions.data[i].pollution = _changed(regions.data[i].pollution, p.purification*dt, p.contamination*dt)
+		regions.data[i].succession = _changed(regions.data[i].succession, p.regression*dt, p.growth*dt)
+	}
+	return processes.CHANGED
+}
+
+fn _state(v: long) -> bool = processes.within(v, STATE)
+fn _rate(v: long) -> bool = processes.within(v, RATE)
+fn _changed(v, less, more: long) -> long = min(STATE, max(0, v-less)+more)

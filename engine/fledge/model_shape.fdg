@@ -1,0 +1,43 @@
+// The whole "geometry" of a model document: the shape and its modifiers, of all kinds.
+// GPU-TWIN: exempt: built once for an edit.
+use answer
+use cable_shape
+use game_data as data
+use mesh_change
+use outline_shape
+use shape_asked
+use volume_asked
+use volume_field
+
+fn made(s: data.Node, shelf: outline_shape.Shelf) -> mesh_change.Body! {
+	if shelf.stopped() { fail("build cancelled") }
+	let b = _shape(s, shelf)?
+	for op in data.member(s, "modifiers").items {
+		if shelf.stopped() { fail("build cancelled") }
+		change(b, op, shelf.stopped)?
+	}
+	return b
+}
+
+fn _shape(s: data.Node, shelf: outline_shape.Shelf) -> mesh_change.Body! {
+	if shape_asked.is_known(s) { return shape_asked.made(s) }
+	shape_asked.check(s)?
+	let kind = data.text_in(s, "kind", "")
+	let about: [data.Node] = []
+	let b = kind=="cable" ? cable_shape.asked(s, shelf.stopped)? : kind=="volumeCsg" ? volume_asked.asked(s, x => made(x, shelf), shelf.stopped)? : outline_shape.asked(s, shelf, about)?
+	if len(b.corners)==0 { fail("geometry is empty") }
+	mesh_change.within(b)?
+	return b
+}
+
+fn change(b: mesh_change.Body, op: data.Node, stopped: fn() -> bool) -> ! {
+	if data.text_in(op, "kind", "")=="remesh" {
+		let resolution = answer.exact(op, "resolution", 64, 8, 256, "remesh resolution must be an integer in [8,256]")?
+		let dimension = answer.exact(op, "dimension", 64, 4, 128, "remesh dimension must be an integer in [4,128]")?
+		let even = volume_field.even_mesh(b, resolution, dimension, stopped)?
+		b.points = even.points
+		b.corners = even.corners
+		return mesh_change.within(b)
+	}
+	if !mesh_change.change(b, op)? { fail("unknown modifier '"+data.text_in(op, "kind", "")+"'") }
+}

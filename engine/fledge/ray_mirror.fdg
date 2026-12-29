@@ -1,0 +1,282 @@
+// Reflections made with rays of the graphics card: the numbers and buffers of the kernel (RtReflectionShaders.h) and its call.
+use gpu
+use gpu_rays as rays
+
+// What the pass keeps from frame to frame.
+const KERNEL = 0
+const LIGHTS = 1 // buffers
+const GLOW = 2
+const PROBES = 3
+const LUMA = 4
+const GLOW_BYTES = 5
+const LUMA_BYTES = 6
+const LIGHTS_NOW = 7 // of LumaWeave, in the last call
+const STATE = 8
+
+const LIGHT_NUMBERS = 332
+const GLOW_NUMBERS = 36
+const PROBE_NUMBERS = 100
+const _BOTH = 136
+
+value struct MirrorView {
+	width, height, full_width, full_height: int
+	rays: int // for each pixel
+	bounces, glass_layers, corner_rays: int
+	frame: long
+	most_rough, distance, mirror: f32
+	screen_enough: f32 // what the screen knows as surely as that needs no ray
+	bounce_rough, faintest: f32
+	sun: vec3
+	sun_strength: f32
+	sun_colour, sky, ground: vec3
+	ambient: f32
+	fog: vec3
+	fog_density: f32
+	glass_tint, corner_radius, corner_strength: f32
+	flipped, from_zero: bool
+	mixed: bool // rays only where the screen knows nothing
+	shadows, falls_back, glass, luma, names: bool
+}
+
+value struct MirrorScene {
+	top, materials, things, table: int
+	around, light_picture, glow_picture, probe_picture: int
+	depth, surface, screen, colour, distances: int // pictures of the frame
+	turn, strength: f32 // of what is around
+	things_count, materials_count: long
+	lights, glow, probes: bool
+}
+
+// The lights of LumaWeave in the cells of a grid.
+value struct MirrorGrid {
+	origin, cell: vec3
+	bounded: f32
+	x, y, z: long
+	lights, cells: long
+}
+
+fn error_text(code: int) -> str {
+	return match code {
+		1 => "kernel not initialized"
+		2 => "scene resources unavailable"
+		3 => "targets unavailable"
+		4 => "beginCompute: "
+		5 => "dispatch: "
+		6 => "device has no ray tracing"
+		7 => "device has no compute"
+		8 => "bindless texture tables unavailable: "
+		9 => "texture table capacity out of range"
+		10 => "kernel unavailable: "
+		11 => "RT hit lights buffer: "
+		12 => "RT hit dynamic GI + probes buffer: "
+		13 => "RT hit probes buffer: "
+		14 => "RT hit LumaWeave lights buffer: "
+		_ => ""
+	}
+}
+const NOT_READY = 1
+const NO_SCENE = 2
+const NO_PICTURES = 3
+const NOT_BEGUN = 4 // the error of the device belongs behind it
+const NOT_RUN = 5 // and here
+const NO_RAYS = 6
+const NO_COMPUTE = 7
+const NO_TABLES = 8
+const WRONG_TABLE = 9
+const NO_KERNEL = 10 // here too
+const NO_BUFFER = 11 // so are these four
+
+// Whether the device can have the kernel with a table of so many pictures.
+fn refusal(g: gpu.Gpu, pictures: long) -> int {
+	if !gpu.can(g, gpu.RAYS) { return NO_RAYS }
+	if !gpu.can(g, gpu.COMPUTE) { return NO_COMPUTE }
+	if !gpu.can(g, gpu.TABLES) { return NO_TABLES }
+	return pictures<=0||pictures>gpu.fact(g, gpu.TABLE_TEXTURES) ? WRONG_TABLE : 0
+}
+
+fn _label(i: int) -> str {
+	return match i {
+		0 => "RT hit lights"
+		1 => "RT hit dynamic GI + probes"
+		2 => "RT hit probes"
+		3 => "RT hit LumaWeave lights"
+		_ => ""
+	}
+}
+
+fn open(g: gpu.Gpu, s: [long], metal, glsl: str, pictures: int) -> int {
+	let d = gpu.compute_desc(metal, glsl, "RT reflections")
+	d.layout = 3
+	d.table = pictures
+	s[KERNEL] = gpu.create_compute(g, d)
+	if s[KERNEL]==0 { return NO_KERNEL }
+	let bytes = [4*LIGHT_NUMBERS, 4*_BOTH, 4*PROBE_NUMBERS, 64]
+	for i in 0..4 {
+		s[LIGHTS+i] = gpu.create_buffer(g, gpu.STORAGE, bytes[i], gpu.DYNAMIC, _label(i))
+		if s[LIGHTS+i]==0 {
+			close(g, s)
+			return NO_BUFFER+i
+		}
+	}
+	s[GLOW_BYTES] = bytes[1]
+	s[LUMA_BYTES] = bytes[3]
+	return 0
+}
+
+fn close(g: gpu.Gpu, s: [long]) {
+	if s[KERNEL]!=0 { gpu.destroy_compute(g, int(s[KERNEL])) }
+	for i in LIGHTS..LUMA+1 {
+		if s[i]!=0 { gpu.destroy_buffer(g, int(s[i])) }
+	}
+	for i in 0..STATE { s[i] = 0 }
+}
+
+fn _put(u: [f32], at: int, v: vec3, w: f32) {
+	u[at] = v.x
+	u[at+1] = v.y
+	u[at+2] = v.z
+	u[at+3] = w
+}
+
+fn _clamp(x, low, high: f32) -> f32 = x<low ? low : x>high ? high : x
+fn _at_least(x, low: f32) -> f32 = x<low ? low : x
+fn _whole(x, low, high: int) -> f32 = f32(min(max(x, low), high))
+fn _yes(v: bool) -> f32 = v ? 1.0 : 0.0
+
+const _LUMA_AT = 72
+
+// `RtrU` of the kernel.
+fn numbers(v: MirrorView, s: MirrorScene, matrix: [f32], eye: vec3, grid: MirrorGrid) -> [f32] {
+	let u: [f32] = array(88, 0.0)
+	for i in 0..16 { u[i] = matrix[i] }
+	_put(u, 16, eye, _yes(v.flipped))
+	_put(u, 20, vec3(f32(v.width), f32(v.height), f32(v.full_width)), f32(v.full_height))
+	_put(u, 24, vec3(v.most_rough, _at_least(v.distance, 0.01), f32(v.frame%1024)), v.mirror)
+	_put(u, 28, vec3(_yes(v.from_zero), _yes(!v.mixed), _whole(v.rays, 1, 4)), _yes(v.shadows))
+	let size = sqrt(v.sun.x*v.sun.x+v.sun.y*v.sun.y+v.sun.z*v.sun.z)
+	var sun = vec3(0.0, 1.0, 0.0)
+	if size>0.0 { sun = vec3(v.sun.x/size, v.sun.y/size, v.sun.z/size) }
+	_put(u, 32, sun, v.sun_strength)
+	_put(u, 36, v.sun_colour, v.ambient)
+	_put(u, 40, v.sky, s.strength)
+	_put(u, 44, v.ground, s.turn)
+	// The last two: how far a ray starts from its surface, and more of it for each unit of distance, as depth gets less exact.
+	_put(u, 48, vec3(_yes(s.around!=0), v.screen_enough, 0.01), 0.0015)
+	_put(u, 52, vec3(_yes(!v.mixed&&v.falls_back&&s.screen!=0), _whole(v.bounces, 1, 4), _clamp(v.bounce_rough, 0.0, 1.0)), _at_least(v.faintest, 0.0))
+	_put(u, 56, vec3(_yes(s.lights&&s.light_picture!=0), _yes(s.glow&&s.glow_picture!=0), _yes(s.probes&&s.probe_picture!=0)), _yes(v.names))
+	_put(u, 60, v.fog, _at_least(v.fog_density, 0.0))
+	_put(u, 64, vec3(_yes(v.glass), _whole(v.glass_layers, 1, 4), _clamp(v.glass_tint, 0.0, 1.0)), f32(s.things_count))
+	_put(u, 68, vec3(_whole(v.corner_rays, 0, 2), _at_least(v.corner_radius, 0.0), _clamp(v.corner_strength, 0.0, 4.0)), f32(s.materials_count))
+	if grid.lights>0 {
+		_put(u, _LUMA_AT, vec3(1.0, f32(grid.lights), grid.bounded), 0.0)
+		_put(u, _LUMA_AT+4, grid.origin, 0.0)
+		_put(u, _LUMA_AT+8, grid.cell, grid.bounded)
+		_put(u, _LUMA_AT+12, vec3(f32(grid.x), f32(grid.y), f32(grid.z)), f32(grid.cells))
+	}
+	return u
+}
+
+extern fn _words_at(a: [u32], from: long) -> ptr = "fdg_c_offset"
+extern fn _floats_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+
+// A buffer of a kernel does not grow by itself on Metal: what does not fit is lost, and the kernel would read behind its end.
+fn _room(g: gpu.Gpu, s: [long], buffer, size: int, bytes: long, label: str) -> bool {
+	if s[buffer]!=0&&s[size]>=bytes { return true }
+	var most = max(s[size], 64)
+	while most<bytes { most *= 2 }
+	let next = gpu.create_buffer(g, gpu.STORAGE, most, gpu.DYNAMIC, label)
+	if next==0 { return false }
+	if s[buffer]!=0 { gpu.destroy_buffer(g, int(s[buffer])) }
+	s[buffer] = next
+	s[size] = most
+	return true
+}
+
+fn _send(g: gpu.Gpu, buffer: long, at: long, data: ptr, bytes: long) -> bool {
+	return gpu.data_at(g.door, gpu.UPDATE_SHARED, buffer, at, data, bytes)!=0
+}
+
+// The lights of LumaWeave: 20 words for each, 4 for each cell, and the numbers of the lights of the cells.
+fn _send_luma(g: gpu.Gpu, s: [long], both: [f32], lights, cells, order: [u32]) -> bool {
+	let words: [u32] = array(len(lights)+len(cells)+(len(order)+3)/4*4, 0)
+	let bytes = 4*long(len(words))
+	gpu.copy(_words_at(words, 0), _words_at(lights, 0), 4*long(len(lights)))
+	gpu.copy(_words_at(words, 4*long(len(lights))), _words_at(cells, 0), 4*long(len(cells)))
+	if len(order)>0 { gpu.copy(_words_at(words, 4*long(len(lights)+len(cells))), _words_at(order, 0), 4*long(len(order))) }
+	if gpu.fact(g, gpu.BACKEND)==gpu.METAL {
+		return _room(g, s, LUMA, LUMA_BYTES, bytes, _label(3))&&_send(g, s[LUMA], 0, _words_at(words, 0), bytes)
+	}
+	// Elsewhere behind the light and the probes, which a new buffer needs again.
+	let head = 4*long(_BOTH)
+	return _room(g, s, GLOW, GLOW_BYTES, head+bytes, _label(1))&&_send(g, s[GLOW], 0, _floats_at(both, 0), head)&&_send(g, s[GLOW], head, _words_at(words, 0), bytes)
+}
+
+struct MirrorLight {
+	raster, glow, probes: [f32]
+}
+
+fn _bind(g: gpu.Gpu, s: [long], from: MirrorScene, u: [f32], buffers: [u32]) -> bool {
+	let metal = gpu.fact(g, gpu.BACKEND)==gpu.METAL
+	if !gpu.compute_image(g, 0, from.colour)||!gpu.compute_image(g, 1, from.distances) { return false }
+	// A picture that is missing is not read, but the place has to be filled.
+	let some = from.surface
+	gpu.compute_texture(g, 2, from.depth)
+	gpu.compute_texture(g, 3, some)
+	gpu.compute_texture(g, 4, from.screen!=0 ? from.screen : some)
+	gpu.compute_texture(g, 5, from.around!=0 ? from.around : some)
+	gpu.compute_buffer(g, 0, from.materials)
+	gpu.compute_buffer(g, 1, from.things)
+	gpu.compute_buffer(g, 2, int(s[LIGHTS]))
+	gpu.compute_buffer(g, 3, int(s[GLOW]))
+	gpu.compute_texture(g, 6, u[56]>0.5 ? from.light_picture : some)
+	gpu.compute_texture(g, 7, u[57]>0.5 ? from.glow_picture : some)
+	if metal {
+		gpu.compute_buffer(g, 4, int(s[PROBES]))
+		gpu.compute_buffer(g, 5, int(s[LUMA]))
+	}
+	gpu.compute_texture(g, metal ? 8 : 0, u[58]>0.5 ? from.probe_picture : some)
+	gpu.compute_floats(g, u)
+	return rays.bind_table(g, from.table)&&rays.bind_accel(g, metal ? 1 : 0, from.top)&&gpu.use_buffers(g, buffers)
+}
+
+// Between the passes of a frame. 0, or an error; after NOT_RUN the kernel is open: the caller asks for the error and closes it.
+fn run(
+	g: gpu.Gpu, s: [long], v: MirrorView, from: MirrorScene, matrix: [f32], eye: vec3, light: MirrorLight, grid: MirrorGrid, lights, cells, order, buffers: [u32],
+) -> int {
+	if s[KERNEL]==0 { return NOT_READY }
+	if from.top==0||from.materials==0||from.things==0||from.table==0 { return NO_SCENE }
+	if from.depth==0||from.surface==0||from.colour==0||from.distances==0||v.width<1||v.height<1||v.full_width<1||v.full_height<1 { return NO_PICTURES }
+	let u = numbers(v, from, matrix, eye, grid)
+	s[LIGHTS_NOW] = grid.lights
+	let both: [f32] = array(_BOTH, 0.0)
+	if u[57]>0.5 {
+		for i in 0..GLOW_NUMBERS { both[i] = light.glow[i] }
+	}
+	if u[58]>0.5 {
+		for i in 0..PROBE_NUMBERS { both[GLOW_NUMBERS+i] = light.probes[i] }
+	}
+	let none_lit: [f32] = array(u[56]>0.5 ? 0 : LIGHT_NUMBERS, 0.0)
+	gpu.update_floats(g, int(s[LIGHTS]), u[56]>0.5 ? light.raster : none_lit, LIGHT_NUMBERS, 0)
+	gpu.update_floats(g, int(s[GLOW]), both, _BOTH, 0)
+	gpu.data_at(g.door, gpu.UPDATE_BUFFER, s[PROBES], 0, _floats_at(both, 4*long(GLOW_NUMBERS)), 4*long(PROBE_NUMBERS))
+	if grid.lights>0&&!_send_luma(g, s, both, lights, cells, order) {
+		u[_LUMA_AT] = 0.0
+		u[_LUMA_AT+1] = 0.0
+		u[_LUMA_AT+15] = 0.0
+		s[LIGHTS_NOW] = 0
+	}
+	if !gpu.begin_compute(g, int(s[KERNEL])) { return NOT_BEGUN }
+	if !_bind(g, s, from, u, buffers)||!gpu.dispatch(g, v.width, v.height) { return NOT_RUN }
+	gpu.end_compute(g)
+	return 0
+}
+
+// A colour of a picture as light.
+fn light_of(c: f32) -> f32 {
+	let x = _at_least(c, 0.0)
+	return x<=0.04045 ? x/12.92 : pow((x+0.055)/1.055, 2.4)
+}
+
+test "light of a colour" {
+	assert light_of(-1.0)==0.0&&light_of(1.0)==1.0&&light_of(0.5)>0.21&&light_of(0.5)<0.215
+}

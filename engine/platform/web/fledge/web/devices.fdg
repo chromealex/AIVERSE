@@ -1,0 +1,122 @@
+// Pads, vibration and the voice of the browser.
+use c
+use js
+use web/tools
+
+// ---- pads (navigator.getGamepads). Those with the mapping "standard" have the layout of W3C: buttons 0 to 16, axes 0 to 3.
+
+const PADS = 4
+const PAD_BUTTONS = 17
+const PAD_AXES = 4
+
+fn _pads(bag: [ptr]) -> ptr {
+	let navigator = tools.global(bag, "navigator")
+	return tools.is_function(navigator, "getGamepads") ? tools.mine(bag, js.call0(navigator, "getGamepads")) : c.null()
+}
+
+// For each pad whether it is there, its buttons and its axes.
+fn read_pads(out: [f32]) {
+	let bag: [ptr] = []
+	let pads = _pads(bag)
+	for i in 0..PADS {
+		let base = i*(1+PAD_BUTTONS+PAD_AXES)
+		out[base] = 0.0
+		if i>=js.length(pads) { continue }
+		let pad = tools.mine(bag, js.at(pads, i))
+		if c.is_null(pad)||!js.get_bool(pad, "connected") { continue }
+		out[base] = 1.0
+		let buttons = tools.field(bag, pad, "buttons")
+		for b in 0..PAD_BUTTONS {
+			out[base+1+b] = b<js.length(buttons) ? f32(js.get_num(tools.mine(bag, js.at(buttons, b)), "value")) : 0.0
+		}
+		let axes = tools.field(bag, pad, "axes")
+		for a in 0..PAD_AXES { out[base+1+PAD_BUTTONS+a] = a<js.length(axes) ? f32(tools.num_at(axes, a)) : 0.0 }
+	}
+	tools.let_go(bag)
+}
+
+// ---- vibration: the two motors of a pad, and the phone, which knows only on and off. Safari has neither.
+
+const PHONE = 16
+
+// Bit i: pad i has motors; PHONE: the phone vibrates.
+fn vibrating() -> int {
+	let bag: [ptr] = []
+	var found = 0
+	let pads = _pads(bag)
+	for i in 0..min(PADS, js.length(pads)) {
+		let pad = tools.mine(bag, js.at(pads, i))
+		if !c.is_null(pad)&&js.get_bool(pad, "connected")&&tools.is_function(tools.field(bag, pad, "vibrationActuator"), "playEffect") { found |= 1<<i }
+	}
+	let navigator = tools.global(bag, "navigator")
+	if tools.is_function(navigator, "vibrate")&&(js.get_num(navigator, "maxTouchPoints")>0.0||!c.is_null(tools.global(bag, "ontouchstart"))) { found |= PHONE }
+	tools.let_go(bag)
+	return found
+}
+
+fn turn_motors(index: int, low, high: f64) {
+	let bag: [ptr] = []
+	let pads = _pads(bag)
+	let pad = index<js.length(pads) ? tools.mine(bag, js.at(pads, index)) : c.null()
+	if !c.is_null(pad) {
+		let motors = tools.field(bag, pad, "vibrationActuator")
+		if tools.is_function(motors, "playEffect") {
+			if low<=0.0&&high<=0.0 {
+				if tools.is_function(motors, "reset") { tools.tried(motors, "reset", []) }
+			} else {
+				let how = tools.mine(bag, js.parse("{\"startDelay\":0,\"duration\":250}"))
+				js.set_num(how, "strongMagnitude", min(max(low, 0.0), 1.0))
+				js.set_num(how, "weakMagnitude", min(max(high, 0.0), 1.0))
+				let promise = tools.mine(bag, tools.call_or_null(motors, "playEffect", [tools.text(bag, "dual-rumble"), how]))
+				// a refusal is no error of the page
+				if tools.is_function(promise, "catch") { tools.call_and_forget(promise, "catch", [tools.global(bag, "Boolean")]) }
+			}
+		}
+	}
+	tools.let_go(bag)
+}
+
+// Milliseconds and strength (0 to 255) of each step. A phone has no strength: a step is on for its share of the time, 10 ms at least.
+fn beats(ms: [u16], strength: [u8]) -> [int] {
+	var out: [int] = []
+	for i in 0..len(ms) {
+		let on = strength[i]==0 ? 0 : min(max(10, int(ms[i])*int(strength[i])/255), int(ms[i]))
+		push(out, on)
+		push(out, int(ms[i])-on)
+	}
+	while len(out)>0&&out[len(out)-1]==0 { pop(out) }
+	return out
+}
+
+fn still() { vibrate([0]) }
+
+fn vibrate(steps: [int]) {
+	let bag: [ptr] = []
+	let navigator = tools.global(bag, "navigator")
+	if len(steps)>0&&tools.is_function(navigator, "vibrate") { tools.tried(navigator, "vibrate", [tools.mine(bag, js.i32s(steps))]) }
+	tools.let_go(bag)
+}
+
+// ---- the voice of the system (speechSynthesis)
+
+fn has_voice() -> bool {
+	let bag: [ptr] = []
+	let there = !c.is_null(tools.global(bag, "speechSynthesis"))&&!c.is_null(tools.global(bag, "SpeechSynthesisUtterance"))
+	tools.let_go(bag)
+	return there
+}
+
+fn say(words, language: str, now: bool) {
+	let bag: [ptr] = []
+	if now { hush() }
+	let speech = tools.mine(bag, js.construct(tools.global(bag, "SpeechSynthesisUtterance"), [tools.text(bag, words)]))
+	if language!="" { js.set_str(speech, "lang", language) }
+	tools.call_and_forget(tools.global(bag, "speechSynthesis"), "speak", [speech])
+	tools.let_go(bag)
+}
+
+fn hush() {
+	let voice = js.global("speechSynthesis")
+	if !c.is_null(voice) { js.release(js.call0(voice, "cancel")) }
+	js.release(voice)
+}
