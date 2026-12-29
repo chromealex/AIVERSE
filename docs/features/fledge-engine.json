@@ -3,6 +3,9 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/compare/old_sums/quaternions.cpp",
+    "engine/fledge/quaternions.fdg",
+    "docs/agent-handoffs/fledge-core-quaternions-mac.md",
     "engine/i18n/SystemLanguage.cpp",
     "engine/i18n/GameLanguage.cpp",
     "tests/fledge/modules/system_languages_test.fdg",

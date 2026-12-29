@@ -400,3 +400,9 @@ To speed up when all has moved. Times are C++ / Fledge.
 - Editing together: a document crosses as text and is read again after each change of it.
 - Navigation mesh in a match: each question for a path writes the lists of rectangles and ways of the whole mesh anew (`_search` of `game/nav_mesh.fdg`); not measured.
 - STRATA: one choice of clusters with all calls of a test device 13 / 16 us (gcc -O1 on both sides, with the cost of the test itself).
+
+## Quaternion reference checks
+
+Reproduce the 20,000 quaternion inputs with FixedQuaternion.h in both
+numeric modes before comparing platform math libraries. Keep the fixed
+checksum universal and compare float on the same host as its reference.

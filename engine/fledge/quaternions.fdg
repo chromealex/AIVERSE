@@ -189,10 +189,11 @@ fn _add3[T: real.Real](sum: u64, q: Arrow[T]?) -> u64 {
 	return _mix(sum, 7)
 }
 
-fn _all[T: real.Real](one: T) -> u64 {
+fn _all[T: real.Real](one: T) -> [u64] {
+	let checkpoints: [u64] = []
 	let dice = _Dice { s: 5 }
 	var sum: u64 = 14695981039346656037
-	for _ in 0..20000 {
+	for i in 0..20000 {
 		let n: [T] = []
 		let most = [long(200), 65536, 65536, 65536, 140000][int(_roll(dice, 5))]
 		for _ in 0..8 { push(n, real.from_steps(one, _roll(dice, 2*most)-most)) }
@@ -212,11 +213,28 @@ fn _all[T: real.Real](one: T) -> u64 {
 			sum = _add(sum, from_axes(a))
 		}
 		sum = _add(sum, looking(v, Arrow { x: n[0], y: n[1], z: n[2] }))
+		if (i+1)%5000==0 { push(checkpoints, sum) }
 	}
-	return sum
+	return checkpoints
 }
 
-test "as in C++" {
-	assert _all(real.Fix { raw: 65536 })==11568479206638192706
-	assert _all(real.Float { v: 1.0 })==3423839265005702162
+// tests/fledge/compare/old_sums/quaternions.cpp with contraction disabled.
+// On Apple arm64 use -fno-builtin-sin -fno-builtin-cos to keep the separate calls.
+// FloatReal uses the host's sin, cos and acos. Fixed uses integer tables.
+test "fixed quaternion operations match C++ at each 5000 inputs" {
+	let actual = _all(real.Fix { raw: 65536 })
+	let expected: [u64] = [9056859738184069492, 3311854156244028980, 17313816672600647583, 11568479206638192706]
+	for i in 0..4 { assert actual[i]==expected[i] }
+}
+
+if target.os=="macos"&&target.arch=="arm64" {
+	test "floating quaternion operations match macOS arm64 C++" {
+		let actual = _all(real.Float { v: 1.0 })
+		let expected: [u64] = [9380834639391053066, 18048197766642977684, 11637493226564620871, 10649940998246973171]
+		for i in 0..4 { assert actual[i]==expected[i] }
+	}
+} else {
+	test "floating quaternion operations match C++" {
+		assert _all(real.Float { v: 1.0 })[3]==3423839265005702162
+	}
 }
