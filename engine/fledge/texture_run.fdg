@@ -1,0 +1,149 @@
+// A whole texture graph drawn on the CPU: its pictures are opened, then place after place is drawn, and a field goes as soon as nobody reads it
+// any more.
+// GPU-TWIN: texture_shaders.fdg writes the same as shaders. SIMD: texture_draw.fdg
+use game_data as data
+use texture_draw as draw
+use texture_graphs as graphs
+use texture_images as images
+use texture_ops as ops
+
+// What the host has read for a place that names a file. `whole`: its smaller copies are in the file too, else `levels` is empty.
+struct File {
+	picture: images.Picture
+	width, height: int
+	whole: bool
+}
+
+struct Run {
+	graph: graphs.Graph
+	kinds: [int] // what each place gives
+	names: [str] // its operation
+	pictures: [images.Picture]
+}
+
+fn _bytes(p: images.Picture) -> int = len(p.light)>0 ? len(p.light)*4 : len(p.colours)*4
+
+fn _open(name: str, q: data.Node, budget: int, read: fn(str, str, int) -> File?) -> images.Picture! {
+	var f = File { picture: images.Picture { colours: [], light: [], levels: [], clear: false }, width: 0, height: 0, whole: false }
+	if name=="image" {
+		f.width = images.width_of(q)?
+		f.height = images.height_of(q)?
+		f.picture.colours = images.written(q)?
+	} else if ops.is_row(name) {
+		f.picture.light = images.row(q, name=="bufferColor", budget)?
+		f.picture.clear = true
+		f.width = len(f.picture.light)/4
+		f.height = 1
+	} else {
+		if let found = read(data.text_in(q, "asset", ""), data.text_in(q, "revision", ""), budget) {
+			f = found
+		} else {
+			fail("external imageAsset requires an explicit host resolver")
+		}
+		images.check_file(f.width, f.height, budget, f.whole, name=="hdrAsset", f.picture, len(f.picture.colours), len(f.picture.light))?
+	}
+	let p = f.picture
+	if _bytes(p)>budget { fail("image source byte budget exceeded") }
+	if data.text_in(q, "mipMode", "base")!="base"&&!f.whole {
+		let light = len(p.light)>0
+		p.levels = images.plan(f.width, f.height, budget, light ? 16 : 4)?
+		let more = images.points_of(p.levels)-f.width*f.height
+		for _ in 0..(light ? more*4 : 0) { push(p.light, 0.0) }
+		for _ in 0..(light ? 0 : more) { push(p.colours, 0) }
+		images.shrink(p)
+	} else if !f.whole {
+		p.levels = [f.width, f.height, 0]
+	}
+	return p
+}
+
+// `read` gives the picture of a file by its name and revision, with at most so many bytes, or none.
+fn open(g: graphs.Graph, read: fn(str, str, int) -> File?) -> Run! {
+	let all = ops.catalog()
+	let r = Run { graph: g, kinds: [], names: [], pictures: [] }
+	let nothing = images.Picture { colours: [], light: [], levels: [0, 0, 0], clear: false }
+	var left = images.MOST_BYTES
+	for i in 0..len(g.ops) {
+		let op = all[g.ops[i]]
+		push(r.kinds, op.gives)
+		push(r.names, op.name)
+		if !ops.is_picture(op.name) {
+			push(r.pictures, nothing)
+			continue
+		}
+		let p = _open(op.name, g.properties[i], left, read)?
+		left -= _bytes(p)
+		push(r.pictures, p)
+	}
+	return r
+}
+
+// The place that gives an output, or -1.
+fn output(g: graphs.Graph, name: str) -> int {
+	let i = find(g.outputs, name)
+	return i<0 ? -1 : g.places[i]
+}
+
+// How often each place is read for the targets, themselves counted once more; 0: not needed.
+fn _uses(g: graphs.Graph, targets: [int]) -> [int] {
+	let uses = array(len(g.ops), 0)
+	for t in targets { uses[t] += 1 }
+	for k in 0..len(g.order) {
+		let i = g.order[len(g.order)-1-k]
+		if uses[i]==0 { continue }
+		for link in g.starts[i]..g.starts[i+1] { uses[g.links[link]] += 1 }
+	}
+	return uses
+}
+
+fn _input(g: graphs.Graph, made: [[f32]], place, k: int) -> [f32] = g.starts[place]+k<g.starts[place+1] ? made[g.links[g.starts[place]+k]] : []
+
+// The fields of these places, `size` points wide or 0 for the size of the graph: one f32 for a point where a place gives a number, else four.
+fn fields(r: Run, targets: [int], size: int) -> [[f32]]! {
+	let g = r.graph
+	let n = size==0 ? g.size : size
+	if len(targets)==0||len(targets)>9||n<8||n>g.size { fail("invalid texture evaluation target or resolution") }
+	for t in targets { if t<0||t>=len(g.ops) { fail("invalid target") } }
+	let uses = _uses(g, targets)
+	let made: [[f32]] = []
+	for _ in g.ops { push(made, []) }
+	let bare = data.new_object()
+	for i in g.order {
+		if uses[i]==0 { continue }
+		let from = g.starts[i]
+		let count = g.starts[i+1]-from
+		let out: [f32] = array(n*n*(r.kinds[i]==ops.SCALAR ? 1 : 4), 0.0)
+		let q = r.names[i]=="image"||ops.is_row(r.names[i]) ? bare : g.properties[i]
+		draw.draw(draw.Job { op: r.names[i], q, size: n, a: _input(g, made, i, 0), b: _input(g, made, i, 1), c: _input(g, made, i, 2), picture: r.pictures[i], out })?
+		made[i] = out
+		for link in from..from+count {
+			let used = g.links[link]
+			uses[used] -= 1
+			if uses[used]==0 { made[used] = [] }
+		}
+	}
+	let result: [[f32]] = []
+	for t in targets { push(result, made[t]) }
+	return result
+}
+
+// The same as pictures of 4 bytes for a point.
+fn pictures(r: Run, targets: [int], size: int) -> [[u8]]! {
+	let all = fields(r, targets, size)?
+	let n = size==0 ? r.graph.size : size
+	let out: [[u8]] = []
+	for i in 0..len(targets) {
+		let rgba: [u8] = array(n*n*4, 0)
+		draw.bytes(all[i], r.kinds[targets[i]]==ops.RADIANCE, rgba)
+		push(out, rgba)
+	}
+	return out
+}
+
+test "a graph is drawn place after place" {
+	let g = graphs.read("{\"version\":1,\"size\":8,\"nodes\":[{\"id\":\"a\",\"op\":\"gradient\",\"inputs\":[],\"properties\":{\"axis\":\"x\"}},{\"id\":\"b\",\"op\":\"invert\",\"inputs\":[\"a\"]}],\"outputs\":{\"height\":\"b\"}}", "")?
+	let r = open(g, (_a, _b, _c) => none)?
+	let f = fields(r, [output(g, "height")], 0)?
+	assert len(f[0])==64&&f[0][0]==0.9375&&f[0][7]==0.0625
+	assert output(g, "normal")==-1
+}

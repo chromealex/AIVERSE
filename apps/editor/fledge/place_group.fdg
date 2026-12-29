@@ -1,0 +1,197 @@
+// A small server with two players that Studio starts beside itself, to try a place with others. They talk through files in a folder of their own:
+// Studio writes orders, the player writes what became of them. The host starts the program and says whether it still runs.
+use fs
+use place_samples as samples
+
+fn _profiles() -> [str] = ["off", "lan", "wifi", "4g", "3g", "bad"]
+
+struct Group {
+	scene, lifetime: str // the scene of the project it runs, "" for the one that comes with the player
+	folder: str
+	runs: bool
+	exit: fn() -> int? // the code of a program that has ended
+	generation, port: int
+	deadline, next_poll: f64
+	state, error: str // idle, starting, ready, reconnecting, stopping, failed
+}
+
+fn group() -> Group = Group { scene: "", lifetime: "", folder: "", runs: false, exit: () => none, generation: 0, port: 0, deadline: 0.0, next_poll: 0.0, state: "idle", error: "" }
+
+fn _is_file(path: str) -> bool {
+	if let i = fs.info(path) { return i.is_file }
+	return false
+}
+
+// The scenes of a project: files that lie in its folder "place" themselves.
+fn scenes(project: str) -> [str] {
+	let folder = fs.join(project, "place")
+	if !starts_with(project, "/")&&!contains(project, ":")||fs.is_link(folder)||!fs.is_dir(folder) { return [] }
+	return filter(fs.list(folder)??[], x => ends_with(x, ".json")&&x!=".json"&&!fs.is_link(fs.join(folder, x))&&_is_file(fs.join(folder, x)))
+}
+
+// `launch` gets the arguments; none if the program did not start. `folder` makes one that nobody else can read.
+fn start(g: Group, player: str, now: f64, project, scene, lifetime: str, folder: fn() -> str!, launch: fn(str, [str]) -> (fn() -> int?)?) -> ! {
+	if g.runs { fail("A local multiplayer group is already active.") }
+	var path = fs.join(fs.dir(player), "scene.json")
+	if scene!="" {
+		if lifetime==""||!contains(scenes(project), scene) { fail("Place scene unavailable. Choose a scene in the current project.") }
+		path = fs.join(fs.join(project, "place"), scene)
+	}
+	if !starts_with(player, "/")&&!contains(player, ":")||!_is_file(player)||!_is_file(path) { fail("Install the Place sample and player with Studio.") }
+	if let f = folder() { g.folder = f } else { fail("Could not create a private multiplayer control directory.") }
+	if let e = launch(player, ["studio", "--scene", path, "--control", g.folder]) { g.exit = e } else {
+		_clean(g)
+		fail("Could not start the local multiplayer group.")
+	}
+	g.runs = true
+	g.scene = scene
+	g.lifetime = scene=="" ? "" : lifetime
+	g.generation += 1
+	g.state = "starting"
+	g.error = ""
+	g.port = 0
+	g.deadline = now+60.0
+	g.next_poll = now
+}
+
+fn _wrote(path, text: str) -> bool! {
+	fs.write(path, text)?
+	return true
+}
+
+fn _moved(from, to: str) -> bool! {
+	fs.rename(from, to)?
+	return true
+}
+
+fn _removed(path: str) -> bool! {
+	fs.remove(path)?
+	return true
+}
+
+fn _write(g: Group, name, text: str) -> bool = _wrote(fs.join(g.folder, name), text)??false
+
+fn _ask_to_stop(g: Group) -> bool {
+	if g.state=="stopping" { return true }
+	if !_write(g, "stop", "stop\n") { return false }
+	g.state = "stopping"
+	return true
+}
+
+fn stop(g: Group, id: str) -> ! {
+	if id!=str(g.generation) { fail("The multiplayer group changed. Refresh its status.") }
+	if g.runs&&!_ask_to_stop(g) { fail("Could not signal the local multiplayer group.") }
+}
+
+// Studio closes.
+fn shut_down(g: Group) { if g.runs { _ask_to_stop(g) } }
+
+fn reconnect(g: Group, id: str, now: f64) -> ! {
+	if id!=str(g.generation)||g.state!="ready" { fail("Wait for both Place clients before reconnecting.") }
+	if !_write(g, "reconnect", "reconnect\n") { fail("Could not request the second client reconnect.") }
+	g.state = "reconnecting"
+	g.port = 0
+	g.deadline = now+60.0
+}
+
+// How bad the network shall be, for both players (0) or for one.
+fn simulate(g: Group, id, profile: str, client: int) -> ! {
+	if id!=str(g.generation)||g.state!="ready"||!g.runs { fail("Wait for the current Place group to be ready.") }
+	if !contains(_profiles(), profile) { fail("Unknown network simulation profile.") }
+	if client<0||client>2 { fail("Invalid Place client.") }
+	let path = fs.join(g.folder, client==0 ? "profile" : "profile"+str(client))
+	let part = path+".tmp"
+	let refused = "Could not request the network simulation profile."
+	if fs.exists(part)||fs.is_link(part) { fail(refused) } // the last order is still being written
+	if (_wrote(part, profile+"\n")??false)&&(_moved(part, path)??false) { return } // renamed, so that the player never sees a half
+	_removed(part)??false
+	fail(refused)
+}
+
+fn _clean(g: Group) {
+	for name in ["ready", "error", "stop", "reconnect", "network", "profile", "profile1", "profile2", "client1", "client2"] {
+		for x in [name, name+".tmp"] {
+			let path = fs.join(g.folder, x)
+			if fs.exists(path)||fs.is_link(path) { _removed(path)??false }
+		}
+	}
+	if len(fs.list(g.folder)??["?"])==0 { _removed(g.folder)??false } // anything else in it is not ours
+	g.folder = ""
+}
+
+fn _number(text: str) -> int { // of the file "ready": a port, and nothing else
+	let t = trim(text)
+	if t==""||len(t)>5 { return 0 }
+	var out = 0
+	for c in t {
+		if c<'0'||c>'9' { return 0 }
+		out = out*10+c-'0'
+	}
+	return out<=65535 ? out : 0
+}
+
+// Called often; looks four times a second.
+fn tick(g: Group, now: f64) {
+	if !g.runs||now<g.next_poll { return }
+	g.next_poll = now+0.25
+	if _is_file(fs.join(g.folder, "error")) { // its words may hold paths of this computer: they are not shown
+		g.error = "The Place session failed. Check player installation and network availability."
+		_ask_to_stop(g)
+	}
+	let ended = g.exit
+	if let code = ended() {
+		if g.error==""&&(code!=0||g.state!="stopping") { g.error = "The Place session ended unexpectedly." }
+		g.state = g.error=="" ? "idle" : "failed"
+		g.runs = false
+		g.port = 0
+		_clean(g)
+		return
+	}
+	if g.state!="starting"&&g.state!="reconnecting" { return }
+	if now>=g.deadline {
+		g.error = "Timed out waiting for both clients to join."
+		_ask_to_stop(g)
+		return
+	}
+	if g.state=="reconnecting"&&fs.exists(fs.join(g.folder, "reconnect")) { return }
+	let port = _number(fs.read(fs.join(g.folder, "ready"), 0, 64)??"")
+	if port==0 { return }
+	g.port = port
+	g.state = "ready"
+}
+
+fn _sample(g: Group, name: str) -> str {
+	let path = fs.join(g.folder, name)
+	if fs.is_link(path)||!_is_file(path) { return "" }
+	let text = fs.read(path, 0, 513)??""
+	return len(text)<=512 ? text : ""
+}
+
+// Numbers of the network as JSON; "" while there are none.
+fn network(g: Group) -> str {
+	if g.state!="ready"||!g.runs { return "" }
+	let own = _sample(g, "network")
+	let clients = starts_with(own, "2") // the version that has them
+	return samples.status(own, clients ? _sample(g, "client1") : "", clients ? _sample(g, "client2") : "", _profiles())
+}
+
+test "a group runs and ends" {
+	let root = fs.temp_dir()?
+	fs.write(root+"/player", "")?
+	fs.write(root+"/scene.json", "{}")?
+	let g = group()
+	let code = [-1]
+	let made: fn() -> str! = () => fs.temp_dir()?
+	start(g, root+"/player", 0.0, "", "", "", made, (p, a) => (() => code[0]<0 ? none : code[0]))?
+	let folder = g.folder
+	fs.write(folder+"/ready", "4000\n")?
+	tick(g, 0.0)
+	assert g.state=="ready"&&g.port==4000
+	simulate(g, "1", "wifi", 2)?
+	assert fs.read(folder+"/profile2", 0, 9)?=="wifi\n"
+	stop(g, "1")?
+	code[0] = 0
+	tick(g, 1.0)
+	assert g.state=="idle"&&!fs.exists(folder)
+	fs.remove(root)?
+}

@@ -13,7 +13,7 @@ engine/
   net/authority/ authoritative network sessions for FPS
   world/     spatial structures and chunked world streaming
   gfx/       RHI + Metal, GL (ES3/WebGL2/GL3.3) and Vulkan (opt-in, docs/vulkan.md) backends, render to texture
-  render/    3D rendering: lighting, shadows (shadow map + PCF), fog, tone mapping; Dear ImGui over the RHI;
+  render/    3D rendering: lighting, shadows (shadow map + PCF), fog, tone mapping; windows and overlays (`FlatWindow`, `FlatDraw`) over the RHI;
              glTF/OBJ models, PBR materials, skeletal and procedural animation
   platform/  window/input/loop: macos, ios, android, web, windows, linux
   assets/    shared engine assets (Noto Sans font with Cyrillic, OFL)
