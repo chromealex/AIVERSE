@@ -1,0 +1,158 @@
+// What a shot is: how many pellets, how hard; whom it meets, and what is said about it afterwards.
+use dice
+use math
+
+const CARBINE = 0
+const BUCKSHOT = 1
+const SLUG = 2
+
+const FLESH = 1 // the preset with deep wounds
+const ARCADE = 2
+
+// `calibre` in mm, `push` in thousandths
+value struct AnatomyShot {
+	pellets, power, calibre, push: int
+	spread: f32
+}
+
+fn shot(weapon, preset: int) -> AnatomyShot {
+	return match weapon {
+		CARBINE => AnatomyShot { pellets: 1, power: 210, calibre: 11, push: 820, spread: 0.0 }
+		SLUG => AnatomyShot { pellets: 1, power: preset==ARCADE ? 980 : 760, calibre: preset==FLESH ? 34 : 24, push: 1480, spread: 0.0 }
+		_ => AnatomyShot { pellets: 9, power: preset==ARCADE ? 210 : 125, calibre: preset==FLESH ? 16 : 11, push: 1020, spread: 0.052 }
+	}
+}
+
+// Where the pellets go, 3 numbers each: the first one straight, the others in a ring around it
+fn pellets(s: [long], ahead, right, up: vec3, count: int, spread: f32) -> [f32] {
+	let g = dice.begin(s)
+	let out: [f32] = array(count*3, 0.0)
+	for p in 0..count {
+		var d = ahead
+		if p>0 {
+			let turn = f32(p-1)*(6.2831855/f32(count-1))
+			let wide = spread*(0.58+dice.below(g, 420)*0.001)
+			let x: f32 = math.cos(turn)*wide
+			let y: f32 = math.sin(turn)*wide
+			d = ahead+right*x+up*y
+		}
+		d = d*(1.0/sqrt(dot(d, d)))
+		out[p*3] = d.x
+		out[p*3+1] = d.y
+		out[p*3+2] = d.z
+	}
+	dice.done(g, s)
+	return out
+}
+
+const FEW = 0  // at most four of a zone count
+const SUM = 1  // those of one zone and kind become one, that is wider and pushes harder
+const PLAIN = 2 // those of one zone become one
+
+const MOST = 1000000
+
+// Hits as rows of six: zone, kind, amount, calibre, push, trauma. Gives rows of five for those that count: which one it is, or was at
+// first, and its amount, calibre, push and trauma now
+fn joined(hits: [int], how, most: int) -> [int] {
+	let out: [int] = []
+	for i in 0..len(hits)/6 {
+		let at = i*6
+		if how==FEW {
+			if _same(hits, out, at, false)<4 { _keep(out, hits, i) }
+			continue
+		}
+		let k = _find(hits, out, at, how==SUM)
+		if k<0 {
+			_keep(out, hits, i)
+			continue
+		}
+		out[k+1] = int(min(long(out[k+1])+hits[at+2], long(most)))
+		if how==SUM {
+			out[k+2] = min(42, out[k+2]+4)
+			out[k+3] = min(3200, out[k+3]+hits[at+4]/2)
+			out[k+4] = min(1000, out[k+4]+hits[at+5]/2)
+		}
+	}
+	return out
+}
+
+fn _keep(out, hits: [int], i: int) {
+	push(out, i)
+	for k in 2..6 { push(out, hits[i*6+k]) }
+}
+
+fn _alike(hits, out: [int], at, row: int, kind: bool) -> bool {
+	let other = out[row]*6
+	return hits[other]==hits[at]&&(!kind||hits[other+1]==hits[at+1])
+}
+
+fn _find(hits, out: [int], at: int, kind: bool) -> int {
+	for row in 0..len(out)/5 {
+		if _alike(hits, out, at, row*5, kind) { return row*5 }
+	}
+	return -1
+}
+
+fn _same(hits, out: [int], at: int, kind: bool) -> int {
+	var n = 0
+	for row in 0..len(out)/5 {
+		if _alike(hits, out, at, row*5, kind) { n++ }
+	}
+	return n
+}
+
+// The first of the balls (x y z radius) that a ray meets before `far`, or -1
+fn first(balls: [f32], from, dir: vec3, far: f32) -> int {
+	var best = -1
+	var near = far
+	for i in 0..len(balls)/4 {
+		let r = balls[i*4+3]
+		let o = from-vec3(balls[i*4], balls[i*4+1], balls[i*4+2])
+		let b = dot(o, dir)
+		let inside = b*b-(dot(o, o)-r*r)
+		if inside<0.0||r<=0.0 { continue }
+		let half = sqrt(inside)
+		let t: f32 = -b-half<0.0 ? -b+half : -b-half
+		if t>=0.0&&t<=near {
+			near = t
+			best = i
+		}
+	}
+	return best
+}
+
+// How hard a weapon pushes a piece on the ground, a pane or wall, and a splinter of those
+fn push_piece(weapon: int) -> f32 { return weapon==SLUG ? 5.2 : weapon==CARBINE ? 2.4 : 3.2 }
+
+fn push_prop(weapon: int) -> f32 { return weapon==SLUG ? 5.6 : weapon==CARBINE ? 3.4 : 4.4 }
+
+fn push_splinter(weapon: int) -> f32 { return weapon==SLUG ? 14.0 : weapon==CARBINE ? 6.0 : 9.5 }
+
+fn _some(what: str, n: int) -> str {
+	if n<=0 { return "" }
+	return $" | {what}={n}"
+}
+
+// One line about a shot
+fn told(weapon, zones, layer: str, armour: bool, wounds, fractures, severed, gibs: int) -> str {
+	let bare = layer=="" ? "" : " | "+layer
+	let broken = armour ? " [ARMOR BROKEN]" : ""
+	return $"{weapon} | [{zones}] | wounds={wounds}"+bare+broken+_some("frac", fractures)+_some("sev", severed)+_some("gib", gibs)
+}
+
+fn told_blast(severed, gibs, shards: int) -> str { return $"M67 Frag Blast | sev={severed} | gib={gibs}"+_some("shards", shards) }
+
+test "pellets of one zone" {
+	let hits: [int] = [3, 0, 100, 11, 1000, 300, 3, 0, 100, 11, 1000, 300, 4, 0, 50, 11, 1000, 300]
+	let sum = joined(hits, SUM, MOST)
+	assert(len(sum)==10&&sum[1]==200&&sum[2]==15&&sum[3]==1500&&sum[4]==450&&sum[5]==2)
+	assert(len(joined(hits, FEW, MOST))==15&&joined(hits, PLAIN, MOST)[2]==11)
+}
+
+test "a ray meets the nearer ball, and what is said" {
+	let balls: [f32] = [0.0, 0.0, 5.0, 1.0, 0.0, 0.0, 3.0, 1.0]
+	assert(first(balls, vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), 9.0)==1&&first(balls, vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), 9.0)==-1)
+	assert(told("SPAS Slug", "head", "Bone", true, 2, 1, 0, 3)=="SPAS Slug | [head] | wounds=2 | Bone [ARMOR BROKEN] | frac=1 | gib=3")
+	let s: [long] = [1, 3]
+	assert(len(pellets(s, vec3(0.0, 0.0, -1.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), 9, 0.05))==27)
+}

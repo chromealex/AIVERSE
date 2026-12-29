@@ -1,26 +1,26 @@
-// The TLS of Windows (SChannel). The calls are Fledge code (engine/net/fledge/tls_schannel.fdg); here are the bytes on their way through a
+// The TLS of Windows (SChannel). The calls are Fledge code (engine/system/fledge/tls_schannel.fdg); here are the bytes on their way through a
 // connection. Checked under Wine, not on real Windows.
 #if defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #include "Tls.h"
-#include "engine/net/fledge/TlsGlue.h"
+#include "engine/system/fledge/Glue.h"
 #include <algorithm>
 #include <array>
 
 namespace nemi::grpc::detail {
 namespace {
-using namespace net::fledge;
+using namespace native;
 
 class SchannelEngine final : public TlsEngine {
   public:
     ~SchannelEngine() override {
         const Memory memory;
-        nemi_net_fdg_schannel_close(row());
+        nemi_system_fdg_schannel_close(row());
     }
     bool init(const TlsConfig &cfg, const std::string &host, const std::vector<std::string> &alpn) {
         const Memory memory;
         host_ = host;
         offered_ = alpn;
-        return nemi_net_fdg_schannel_client(row(), cfg.verifyPeer, given(cfg.caPem), into(error_));
+        return nemi_system_fdg_schannel_client(row(), cfg.verifyPeer, given(cfg.caPem), into(error_));
     }
 
     void putCipher(const uint8_t *d, size_t n) override { in_.append(reinterpret_cast<const char *>(d), n); }
@@ -31,11 +31,11 @@ class SchannelEngine final : public TlsEngine {
     State step() override {
         const Memory memory;
         if (state() == State::Handshaking)
-            in_.erase(0, size_t(nemi_net_fdg_schannel_shake(row(), given(host_), Names(offered_), in_.data(), size(in_), onto(out_), into(error_), into(alpn_))));
+            in_.erase(0, size_t(nemi_system_fdg_schannel_shake(row(), given(host_), Names(offered_), in_.data(), size(in_), onto(out_), into(error_), into(alpn_))));
         if (state() == State::Open && !pending_.empty())
-            pending_.erase(0, size_t(nemi_net_fdg_schannel_write(row(), pending_.data(), size(pending_), onto(out_), into(error_))));
+            pending_.erase(0, size_t(nemi_system_fdg_schannel_write(row(), pending_.data(), size(pending_), onto(out_), into(error_))));
         if (state() == State::Open && !in_.empty())
-            in_.erase(0, size_t(nemi_net_fdg_schannel_read(row(), given(host_), in_.data(), size(in_), onto(plain_), onto(out_), into(error_), into(alpn_))));
+            in_.erase(0, size_t(nemi_system_fdg_schannel_read(row(), given(host_), in_.data(), size(in_), onto(plain_), onto(out_), into(error_), into(alpn_))));
         return state();
     }
     std::string alpn() const override { return alpn_; }

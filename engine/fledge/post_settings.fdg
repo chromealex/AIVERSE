@@ -272,45 +272,62 @@ fn read(t: jt.Tree, trouble: str) -> Settings! {
 
 fn _nearest(v: f32) -> int = int(v<0.0 ? -floor(0.5-f64(v)) : floor(f64(v)+0.5))
 
-// What differs from the usual effect: names and values by turns. A value begins with what it is: a text, a number, a true or false flag;
-// the three numbers of a colour come after its COLOUR.
-const TEXT = "s"
-const NUMBER = "n"
-const TRUE = "t"
-const FALSE = "f"
-const COLOUR = "c"
+// What a value is.
+const TEXT = 0
+const NUMBER = 1
+const TRUE = 2
+const FALSE = 3
+const COLOUR = 4 // the three numbers of a colour stand in place of one value
 
-fn write(s: Settings) -> [str] {
+// What differs from the usual effect: names and values by turns, and what each value is.
+fn write(s: Settings, kinds: [int]) -> [str] {
 	let e = fx.effect(s.kind)
-	let out = ["type", TEXT+e.key]
-	if !s.on { _put(out, "enabled", FALSE) }
-	if s.least!=e.least { _put(out, "minQuality", TEXT+fx.level_name(s.least)) }
+	let out = ["type", e.key]
+	var n = 0
+	kinds[n] = TEXT
+	n++
+	if !s.on {
+		push(out, "enabled")
+		push(out, "")
+		kinds[n] = FALSE
+		n++
+	}
+	if s.least!=e.least {
+		push(out, "minQuality")
+		push(out, fx.level_name(s.least))
+		kinds[n] = TEXT
+		n++
+	}
+	let v = s.values
 	var at = 0
 	for f in e.fields {
 		let count = fx.width(f)
-		let v = s.values
 		if f.kind==fx.TEXT {
-			if s.text!="" { _put(out, f.key, TEXT+s.text) }
+			if s.text!="" {
+				push(out, f.key)
+				push(out, s.text)
+				kinds[n] = TEXT
+				n++
+			}
 		} else if abs(v[at]-f.usual.x)>1e-4||count==3&&(abs(v[at+1]-f.usual.y)>1e-4||abs(v[at+2]-f.usual.z)>1e-4) {
+			push(out, f.key)
 			if f.kind==fx.FLAG {
-				_put(out, f.key, v[at]>0.5 ? TRUE : FALSE)
+				push(out, "")
+				kinds[n] = v[at]>0.5 ? TRUE : FALSE
+				n++
 			} else if s.kind==fx.RAY_TRACED_REFLECTIONS&&f.key=="quality" {
-				_put(out, f.key, TEXT+quality_name(_nearest(v[at])))
-			} else if f.kind==fx.NUMBER {
-				_put(out, f.key, NUMBER+jt.places(f64(v[at]), 3))
+				push(out, quality_name(_nearest(v[at])))
+				kinds[n] = TEXT
+				n++
 			} else {
-				_put(out, f.key, COLOUR)
-				for i in at..at+3 { push(out, jt.places(f64(v[i]), 3)) }
+				for i in at..at+count { push(out, jt.places(f64(v[i]), 3)) }
+				kinds[n] = count==3 ? COLOUR : NUMBER
+				n++
 			}
 		}
 		at += count
 	}
 	return out
-}
-
-fn _put(out: [str], name, value: str) {
-	push(out, name)
-	push(out, value)
 }
 
 test "a map changes single fields of the game's effects" {
@@ -329,8 +346,9 @@ test "one effect there and back" {
 	let text = "{\"type\":\"bloom\",\"minQuality\":\"high\",\"intensity\":2,\"tint\":[1,0.5,0.25]}"
 	let s = read(jt.read(text)?, "")?
 	assert len(s.issues)==0
-	let rows = write(s)
-	assert join(rows, " ")=="type sbloom minQuality shigh intensity n2 tint c 1 0.5 0.25"
+	let kinds = array(fx.MOST, -1)
+	assert join(write(s, kinds), " ")=="type bloom minQuality high intensity 2 tint 1 0.5 0.25"
+	assert kinds[2]==NUMBER&&kinds[3]==COLOUR
 }
 
 test "what does not fit is said" {

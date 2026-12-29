@@ -68,16 +68,16 @@ static bool option(int64_t s, int level, int name, int value) {
     return setsockopt(HANDLE_OF(s), level, name, (const char *)&value, sizeof value) == 0;
 }
 
-int32_t nemi_net_host_v6(void) { return AF_INET6; }
+int32_t nemi_system_v6(void) { return AF_INET6; }
 
-bool nemi_net_host_has_length(void) { return offsetof(struct sockaddr, sa_family) == 1; }
+bool nemi_system_has_length(void) { return offsetof(struct sockaddr, sa_family) == 1; }
 
-int64_t nemi_net_host_socket(int32_t family, bool stream) {
+int64_t nemi_system_socket(int32_t family, bool stream) {
     start();
     return handle((int64_t)socket(family, stream ? SOCK_STREAM : SOCK_DGRAM, stream ? IPPROTO_TCP : IPPROTO_UDP));
 }
 
-bool nemi_net_host_set(int64_t s, int32_t what, int32_t value) {
+bool nemi_system_set(int64_t s, int32_t what, int32_t value) {
     switch (what) { // BOTH and the others of sockets.fdg
     case 0: return option(s, IPPROTO_IPV6, IPV6_V6ONLY, !value);
     case 1: return option(s, SOL_SOCKET, SO_RCVBUF, value) && option(s, SOL_SOCKET, SO_SNDBUF, value);
@@ -100,15 +100,15 @@ bool nemi_net_host_set(int64_t s, int32_t what, int32_t value) {
     }
 }
 
-bool nemi_net_host_bind(int64_t s, const uint8_t *address, int32_t size) { return bind(HANDLE_OF(s), (const struct sockaddr *)address, (address_size)size) == 0; }
+bool nemi_system_bind(int64_t s, const uint8_t *address, int32_t size) { return bind(HANDLE_OF(s), (const struct sockaddr *)address, (address_size)size) == 0; }
 
-bool nemi_net_host_listen(int64_t s, int32_t backlog) { return listen(HANDLE_OF(s), backlog) == 0; }
+bool nemi_system_listen(int64_t s, int32_t backlog) { return listen(HANDLE_OF(s), backlog) == 0; }
 
-bool nemi_net_host_connect(int64_t s, const uint8_t *address, int32_t size) {
+bool nemi_system_connect(int64_t s, const uint8_t *address, int32_t size) {
     return connect(HANDLE_OF(s), (const struct sockaddr *)address, (address_size)size) == 0 || would_wait();
 }
 
-int32_t nemi_net_host_connected(int64_t s) {
+int32_t nemi_system_connected(int64_t s) {
     int error = 0;
     address_size size = sizeof error;
     if (getsockopt(HANDLE_OF(s), SOL_SOCKET, SO_ERROR, (char *)&error, &size) != 0 || error) return -1;
@@ -117,16 +117,16 @@ int32_t nemi_net_host_connected(int64_t s) {
     return getpeername(HANDLE_OF(s), (struct sockaddr *)&peer, &size) == 0;
 }
 
-int64_t nemi_net_host_accept(int64_t s, uint8_t *address) {
+int64_t nemi_system_accept(int64_t s, uint8_t *address) {
     address_size size = ADDRESS;
     return handle((int64_t)accept(HANDLE_OF(s), (struct sockaddr *)address, &size));
 }
 
-int32_t nemi_net_host_send_to(int64_t s, void *data, int32_t size, const uint8_t *address, int32_t length) {
+int32_t nemi_system_send_to(int64_t s, void *data, int32_t size, const uint8_t *address, int32_t length) {
     return (int32_t)sendto(HANDLE_OF(s), data, size, 0, (const struct sockaddr *)address, (address_size)length);
 }
 
-int32_t nemi_net_host_recv_from(int64_t s, void *data, int32_t size, uint8_t *address) {
+int32_t nemi_system_recv_from(int64_t s, void *data, int32_t size, uint8_t *address) {
     address_size length = ADDRESS;
     memset(address, 0, sizeof(struct sockaddr_in6)); // nothing of the last peer stays behind a shorter address
     return (int32_t)recvfrom(HANDLE_OF(s), data, size, 0, (struct sockaddr *)address, &length);
@@ -134,16 +134,16 @@ int32_t nemi_net_host_recv_from(int64_t s, void *data, int32_t size, uint8_t *ad
 
 static int32_t counted(int64_t n) { return n >= 0 ? (int32_t)n : would_wait() ? AGAIN : GONE; }
 
-int32_t nemi_net_host_send(int64_t s, void *data, int32_t size) { return counted(send(HANDLE_OF(s), data, size, MSG_NOSIGNAL)); }
+int32_t nemi_system_send(int64_t s, void *data, int32_t size) { return counted(send(HANDLE_OF(s), data, size, MSG_NOSIGNAL)); }
 
-int32_t nemi_net_host_recv(int64_t s, void *data, int32_t size) { return counted(recv(HANDLE_OF(s), data, size, 0)); }
+int32_t nemi_system_recv(int64_t s, void *data, int32_t size) { return counted(recv(HANDLE_OF(s), data, size, 0)); }
 
-bool nemi_net_host_name(int64_t s, uint8_t *address) {
+bool nemi_system_name(int64_t s, uint8_t *address) {
     address_size size = ADDRESS;
     return getsockname(HANDLE_OF(s), (struct sockaddr *)address, &size) == 0;
 }
 
-void nemi_net_host_close(int64_t s) {
+void nemi_system_close(int64_t s) {
 #ifdef _WIN32
     closesocket(HANDLE_OF(s));
 #else
@@ -151,11 +151,11 @@ void nemi_net_host_close(int64_t s) {
 #endif
 }
 
-int32_t nemi_net_host_print(int32_t family, const uint8_t *address, int32_t at, uint8_t *out, int32_t size) {
+int32_t nemi_system_print(int32_t family, const uint8_t *address, int32_t at, uint8_t *out, int32_t size) {
     return inet_ntop(family, address + at, (char *)out, (address_size)size) ? (int32_t)strlen((char *)out) : 0;
 }
 
-void *nemi_net_host_look_up(const char *host, const char *service, bool configured) {
+void *nemi_system_look_up(const char *host, const char *service, bool configured) {
     start();
     struct addrinfo hints = {0}, *list = NULL;
     hints.ai_family = AF_UNSPEC;
@@ -164,7 +164,7 @@ void *nemi_net_host_look_up(const char *host, const char *service, bool configur
     return getaddrinfo(host, service, &hints, &list) == 0 ? list : NULL;
 }
 
-int32_t nemi_net_host_found(void *list, int32_t i, uint8_t *address) {
+int32_t nemi_system_found(void *list, int32_t i, uint8_t *address) {
     const struct addrinfo *one = list;
     while (one && i-- > 0) one = one->ai_next;
     if (!one || one->ai_addrlen > ADDRESS) return 0;
@@ -173,7 +173,7 @@ int32_t nemi_net_host_found(void *list, int32_t i, uint8_t *address) {
     return (int32_t)one->ai_addrlen;
 }
 
-void nemi_net_host_forget(void *list) { freeaddrinfo(list); }
+void nemi_system_forget(void *list) { freeaddrinfo(list); }
 
 static int32_t subnet(uint8_t *rows, int32_t count, int32_t most, const struct sockaddr_in *address, const struct sockaddr_in *mask) {
     if (count >= most) return count;
@@ -182,7 +182,7 @@ static int32_t subnet(uint8_t *rows, int32_t count, int32_t most, const struct s
     return count + 1;
 }
 
-int32_t nemi_net_host_subnets(int64_t s, uint8_t *rows, int32_t most) {
+int32_t nemi_system_subnets(int64_t s, uint8_t *rows, int32_t most) {
     int32_t count = 0;
     const int wanted = IFF_UP | IFF_BROADCAST;
 #ifdef _WIN32

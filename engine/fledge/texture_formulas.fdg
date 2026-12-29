@@ -1,0 +1,414 @@
+// The formulas of texture graphs. A formula is a list of words, operands first: "a b * c mix". There are no loops and nothing it could
+// write to; besides the values of its own point it can read the inputs of its place at other points.
+//
+// The short formula knows a, b, 0, 1, 0.5 and seven operations. The long one keeps every step between -16 and 16.
+use game_data as data
+use math
+use texture_fields as fields
+
+const LITERAL = 0
+const VARIABLE = 1
+const ADD = 2
+const SUB = 3
+const MUL = 4
+const DIV = 5
+const MIN = 6
+const MAX = 7
+const ABS = 8
+const NEG = 9
+const INVERT = 10
+const SAT = 11
+const SQRT = 12
+const FRACT = 13
+const SIN = 14
+const COS = 15
+const STEP = 16
+const MIX = 17
+const SAMPLE = 18
+
+const MOST_STEPS = 48
+const MOST_BYTES = 1024
+const MOST_WORK: long = 67108864
+const LIMIT = 16.0
+
+// `index` is the variable, or input*3+channel of a read.
+value struct Step {
+	code: int
+	index: int
+	value: f32
+}
+
+const VARIABLES = 13
+
+fn variable_of(name: str) -> int {
+	return match name {
+		"ar" => 0
+		"ag" => 1
+		"ab" => 2
+		"br" => 3
+		"bg" => 4
+		"bb" => 5
+		"c" => 6
+		"u" => 7
+		"v" => 8
+		"p0" => 9
+		"p1" => 10
+		"p2" => 11
+		"p3" => 12
+		_ => -1
+	}
+}
+
+fn _code_of(name: str) -> int {
+	return match name {
+		"+" => ADD
+		"-" => SUB
+		"*" => MUL
+		"/" => DIV
+		"min" => MIN
+		"max" => MAX
+		"abs" => ABS
+		"neg" => NEG
+		"invert" => INVERT
+		"sat" => SAT
+		"sqrt" => SQRT
+		"fract" => FRACT
+		"sin" => SIN
+		"cos" => COS
+		"step" => STEP
+		"mix" => MIX
+		_ => -1
+	}
+}
+
+fn takes(code: int) -> int {
+	if code==LITERAL||code==VARIABLE { return 0 }
+	if code==MIX { return 3 }
+	return code>=ABS&&code<=COS ? 1 : 2
+}
+
+fn _words(s: str) -> [str] {
+	let words: [str] = []
+	var from = -1
+	for i in 0..len(s) {
+		let blank = s[i]==' '||s[i]>='\t'&&s[i]<='\r'
+		if blank&&from>=0 {
+			push(words, slice(s, from, i))
+			from = -1
+		} else if !blank&&from<0 {
+			from = i
+		}
+	}
+	if from>=0 { push(words, slice(s, from, len(s))) }
+	return words
+}
+
+// A plain decimal number of at most 16 characters and at most 16 in size.
+fn _numeral(s: str) -> f64? {
+	if len(s)<1||len(s)>16 { return none }
+	let below = s[0]=='-'
+	var digits = false
+	var point = false
+	var v = 0.0
+	var scale = 1.0
+	for i in (below||s[0]=='+' ? 1 : 0)..len(s) {
+		let c = s[i]
+		if c=='.'&&!point {
+			point = true
+			continue
+		}
+		if c<'0'||c>'9' { return none }
+		digits = true
+		if point {
+			scale *= 0.1
+			v += f64(c-'0')*scale
+		} else {
+			v = v*10.0+f64(c-'0')
+		}
+		if v>LIMIT { return none }
+	}
+	if !digits { return none }
+	return below ? -v : v
+}
+
+fn short(source: str) -> [Step]! {
+	if len(source)<1||len(source)>256 { fail("invalid formula size") }
+	let steps: [Step] = []
+	var depth = 0
+	for word in _words(source) {
+		if len(steps)>=32 { fail("formula token limit") }
+		let code = _code_of(word)
+		if word=="a"||word=="b" {
+			push(steps, Step { code: VARIABLE, index: word=="a" ? 0 : 3, value: 0.0 })
+			depth += 1
+		} else if word=="0"||word=="1"||word=="0.5" {
+			push(steps, Step { code: LITERAL, index: 0, value: word=="0" ? 0.0 : word=="1" ? 1.0 : 0.5 })
+			depth += 1
+		} else if code==ADD||code==SUB||code==MUL||code==MIN||code==MAX||code==ABS||code==INVERT {
+			if depth<takes(code) { fail("formula operand missing") }
+			depth += 1-takes(code)
+			push(steps, Step { code, index: 0, value: 0.0 })
+		} else {
+			fail("unsupported formula token")
+		}
+	}
+	if depth!=1 { fail("formula must return one scalar") }
+	return steps
+}
+
+// The words that a place adds to the language: reads of its inputs and numbers of its own.
+struct Names {
+	reads: [str]
+	slots: [int]
+	numbers: [str]
+	values: [f32]
+}
+
+fn no_names() -> Names = Names { reads: [], slots: [], numbers: [], values: [] }
+
+fn _read_of(word: str, colours: bool, own: Names) -> int {
+	if word=="sampleC" { return 6 }
+	if !colours {
+		if word=="sampleA" { return 0 }
+		if word=="sampleB" { return 3 }
+	} else {
+		let at = find(["sampleAr", "sampleAg", "sampleAb", "sampleBr", "sampleBg", "sampleBb"], word)
+		if at>=0 { return at }
+	}
+	let at = find(own.reads, word)
+	return at<0 ? -1 : own.slots[at]
+}
+
+fn long_form(source: str, colours: bool, own: Names) -> [Step]! {
+	if len(source)<1||len(source)>MOST_BYTES { fail("custom compute code length") }
+	let steps: [Step] = []
+	var depth = 0
+	for word in _words(source) {
+		if len(steps)>=MOST_STEPS { fail("custom compute instruction limit") }
+		if word=="a"||word=="b" {
+			if colours { fail("RGB compute requires explicit ar/ag/ab or br/bg/bb channel") }
+			push(steps, Step { code: VARIABLE, index: word=="a" ? 0 : 3, value: 0.0 })
+			depth += 1
+			continue
+		}
+		let known = variable_of(word)
+		if known>=0 {
+			if !colours&&known<6 { fail("scalar compute uses a and b, not RGB channels") }
+			push(steps, Step { code: VARIABLE, index: known, value: 0.0 })
+			depth += 1
+			continue
+		}
+		let read = _read_of(word, colours, own)
+		if read>=0 {
+			if depth<2 { fail("custom resource sample stack underflow") }
+			depth -= 1
+			push(steps, Step { code: SAMPLE, index: read, value: 0.0 })
+			continue
+		}
+		let named = find(own.numbers, word)
+		if named>=0 {
+			push(steps, Step { code: LITERAL, index: 0, value: own.values[named] })
+			depth += 1
+			continue
+		}
+		if let v = _numeral(word) {
+			push(steps, Step { code: LITERAL, index: 0, value: f32(v) })
+			depth += 1
+			continue
+		}
+		let code = _code_of(word)
+		if code<0 { fail("unknown custom compute instruction") }
+		if depth<takes(code) { fail("custom compute stack underflow") }
+		depth += 1-takes(code)
+		push(steps, Step { code, index: 0, value: 0.0 })
+	}
+	if depth!=1 { fail("custom compute must return exactly one scalar") }
+	return steps
+}
+
+fn reads_inputs(steps: [Step]) -> bool {
+	for s in steps { if s.code==SAMPLE { return true } }
+	return false
+}
+
+// A read costs as much as eight other steps.
+fn work(steps: [Step]) -> int {
+	var n = 0
+	for s in steps { n += s.code==SAMPLE ? 8 : 1 }
+	return n
+}
+
+// The inputs of a place: `size`*`size` points each. An input has one number for each point, or four where it is a colour.
+struct Inputs {
+	a: [f32]
+	b: [f32]
+	c: [f32]
+	size: int
+	smooth: bool // reads between the points mix the four nearest
+	repeats: bool // reads beyond the edge begin again at the other one
+}
+
+fn _place(v: f32, repeats: bool) -> f32 = repeats ? v-floor(v) : v<0.0 ? 0.0 : v>1.0 ? 1.0 : v
+
+fn _index(v, n: int, repeats: bool) -> int = repeats ? ((v%n)+n)%n : max(0, min(v, n-1))
+
+fn _read(from: Inputs, index: int, u, v: f32) -> f32 {
+	let field = index<3 ? from.a : index<6 ? from.b : from.c
+	let n = from.size
+	let lanes = len(field)/(n*n)
+	let channel = index%3
+	let off: f32 = from.smooth ? 0.5 : 0.0
+	let x = _place(u, from.repeats)*f32(n)-off
+	let y = _place(v, from.repeats)*f32(n)-off
+	let ix = int(floor(x))
+	let iy = int(floor(y))
+	let left = _index(ix, n, from.repeats)
+	let up = _index(iy, n, from.repeats)*n
+	if !from.smooth { return field[(up+left)*lanes+channel] }
+	let right = _index(ix+1, n, from.repeats)
+	let down = _index(iy+1, n, from.repeats)*n
+	let tx = x-f32(ix)
+	let ty = y-f32(iy)
+	let a = field[(up+left)*lanes+channel]
+	let b = field[(up+right)*lanes+channel]
+	let c = field[(down+left)*lanes+channel]
+	let d = field[(down+right)*lanes+channel]
+	let low = a+(b-a)*tx
+	let high = c+(d-c)*tx
+	return low+(high-low)*ty
+}
+
+fn _limit(s: [f32], from, n: int) {
+	for i in from..from+n {
+		let v = s[i]
+		s[i] = v<-16.0 ? -16.0 : v>16.0 ? 16.0 : v
+	}
+}
+
+fn _one(code: int, s: [f32], at, n: int) {
+	match code {
+		ABS => { for i in at..at+n { s[i] = abs(s[i]) } }
+		NEG => { for i in at..at+n { s[i] = -s[i] } }
+		INVERT => { for i in at..at+n { s[i] = 1.0-s[i] } }
+		SAT => {
+			for i in at..at+n {
+				let v = s[i]
+				s[i] = v<0.0 ? 0.0 : v>1.0 ? 1.0 : v
+			}
+		}
+		SQRT => {
+			for i in at..at+n {
+				let v = s[i]
+				s[i] = sqrt(v>0.0 ? v : 0.0)
+			}
+		}
+		FRACT => { for i in at..at+n { s[i] = s[i]-floor(s[i]) } }
+		SIN => { for i in at..at+n { s[i] = math.sin(s[i]) } }
+		_ => { for i in at..at+n { s[i] = math.cos(s[i]) } }
+	}
+}
+
+fn _two(code: int, s: [f32], at, n: int) {
+	match code {
+		ADD => { for i in at..at+n { s[i] = s[i]+s[i+n] } }
+		SUB => { for i in at..at+n { s[i] = s[i]-s[i+n] } }
+		MUL => { for i in at..at+n { s[i] = s[i]*s[i+n] } }
+		DIV => {
+			for i in at..at+n {
+				let b = s[i+n]
+				let size: f32 = abs(b)<0.001 ? 0.001 : abs(b)
+				s[i] = s[i]/(b<0.0 ? -size : size)
+			}
+		}
+		MIN => {
+			for i in at..at+n {
+				let a = s[i]
+				let b = s[i+n]
+				s[i] = b<a ? b : a
+			}
+		}
+		MAX => {
+			for i in at..at+n {
+				let a = s[i]
+				let b = s[i+n]
+				s[i] = a<b ? b : a
+			}
+		}
+		_ => { for i in at..at+n { s[i] = s[i+n]<s[i] ? 0.0 : 1.0 } }
+	}
+}
+
+// Works out `n` points at once: variable `k` of point `i` is `values[k*n+i]`. `s` has room for 48 values of each point, and the results
+// are its first `n`.
+fn run(steps: [Step], limited: bool, values: [f32], n: int, from: Inputs, s: [f32]) {
+	var top = 0 // behind the last value
+	for step in steps {
+		let code = step.code
+		if code==LITERAL {
+			let v = step.value
+			for i in top..top+n { s[i] = v }
+			top += n
+			continue
+		}
+		if code==VARIABLE {
+			let first = step.index*n-top
+			for i in top..top+n { s[i] = values[first+i] }
+			top += n
+			continue
+		}
+		top -= n*takes(code)
+		if code==SAMPLE {
+			for i in top..top+n { s[i] = _read(from, step.index, s[i], s[i+n]) }
+			top += n
+			continue
+		}
+		if code==MIX {
+			for i in top..top+n { s[i] = s[i]+(s[i+n]-s[i])*s[i+2*n] }
+		} else if takes(code)==1 {
+			_one(code, s, top, n)
+		} else {
+			_two(code, s, top, n)
+		}
+		if limited { _limit(s, top, n) }
+		top += n
+	}
+}
+
+fn no_inputs() -> Inputs = Inputs { a: [], b: [], c: [], size: 0, smooth: false, repeats: false }
+
+fn _value(source: str, limited: bool, a, b: f32) -> f32! {
+	let values: [f32] = array(VARIABLES, 0.0)
+	values[0] = a
+	values[3] = b
+	let s: [f32] = array(MOST_STEPS, 0.0)
+	run(limited ? (long_form(source, false, no_names())?) : (short(source)?), limited, values, 1, no_inputs(), s)
+	return s[0]
+}
+
+test "values" {
+	assert _value("a b *", false, 0.5, 0.25)?==0.125&&_value("a 1 + 1 + 1 + 1 +\ta 1 + 1 + 1 + 1 + *", false, 1.0, 0.0)?==25.0
+	assert _value("a 5 * 5 *", true, 1.0, 0.0)?==16.0&&_value("a b /", true, 1.0, -0.5)?==-2.0&&_value("a 0 /", true, 0.004, 0.0)?==4.0
+	assert _value("0.25 b step", true, 0.0, 0.5)?==1.0&&_value("a neg fract", true, 0.25, 0.0)?==0.75
+	assert _value("0 10 a mix", true, 0.5, 0.0)?==5.0
+}
+
+test "wrong formulas" {
+	let cases = ["", "a b", "+", "a 0.7 +", "a sin"]
+	let says = ["size", "one scalar", "operand missing", "unsupported", "unsupported"]
+	for i in 0..len(cases) { if let _ = short(cases[i]) { assert false } else e { assert contains(e, says[i]) } }
+	let more = ["", "a b", "+", "ar", "17", "a sampleA", "x"]
+	let told = ["length", "exactly one", "underflow", "RGB", "unknown", "underflow", "unknown"]
+	for i in 0..len(more) { if let _ = long_form(more[i], false, no_names()) { assert false } else e { assert contains(e, told[i]) } }
+	if let _ = long_form("a", true, no_names()) { assert false } else e { assert contains(e, "explicit") }
+}
+
+test "reads of an input" {
+	let field: [f32] = array(64, 0.0)
+	for i in 0..64 { field[i] = f32(i%8) }
+	let from = Inputs { a: field, b: field, c: field, size: 8, smooth: false, repeats: true }
+	assert _read(from, 0, 0.99, 0.5)==7.0&&_read(from, 0, 1.01, 0.5)==0.0
+	from.smooth = true
+	assert _read(from, 0, 0.25, 0.5)==1.5&&_read(from, 0, 0.0, 0.5)==3.5
+	from.repeats = false
+	assert _read(from, 0, 0.0, 0.5)==0.0&&work(long_form("u v sampleA u +", false, no_names())?)==12
+}

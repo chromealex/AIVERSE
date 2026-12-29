@@ -1,5 +1,8 @@
 // Functions of libraries that a program looks for while it runs, for native.fdg: numbers and pointers in, one number out.
 #ifndef __EMSCRIPTEN__
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE // RTLD_DEFAULT
+#endif
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -8,12 +11,13 @@
 #else
 #include <dlfcn.h>
 #endif
+#include <errno.h>
 #include <stdint.h>
 #include <string.h>
 
 typedef intptr_t cell;
 
-int64_t nemi_net_host_library(const char *name) {
+int64_t nemi_system_library(const char *name) {
 #ifdef _WIN32
     return (int64_t)(cell)LoadLibraryA(name);
 #else
@@ -21,42 +25,44 @@ int64_t nemi_net_host_library(const char *name) {
 #endif
 }
 
-int64_t nemi_net_host_symbol(int64_t library, const char *name) {
+int64_t nemi_system_symbol(int64_t library, const char *name) {
 #ifdef _WIN32
     const FARPROC p = GetProcAddress((HMODULE)(cell)library, name);
     return (int64_t)(cell)p;
 #else
-    return (int64_t)(cell)dlsym((void *)(cell)library, name);
+    return (int64_t)(cell)dlsym(library ? (void *)(cell)library : RTLD_DEFAULT, name);
 #endif
 }
 
 // In all calling conventions of the 64-bit systems and of 32-bit ARM a function leaves the arguments that it does not have alone, and
 // numbers of 32 bits travel like pointers. The upper half of a 32-bit result is undefined: Fledge takes the lower one.
-int64_t nemi_net_host_call(int64_t f, int64_t a, int64_t b, int64_t c, int64_t d, int64_t e) {
+int64_t nemi_system_call(int64_t f, int64_t a, int64_t b, int64_t c, int64_t d, int64_t e) {
     return (int64_t)((cell(*)(cell, cell, cell, cell, cell))(cell)f)((cell)a, (cell)b, (cell)c, (cell)d, (cell)e);
 }
 
 // The same for the long lists of Windows: 12 numbers
-int64_t nemi_net_host_call_row(int64_t f, const int64_t *a) {
+int64_t nemi_system_call_row(int64_t f, const int64_t *a) {
     typedef cell (*many)(cell, cell, cell, cell, cell, cell, cell, cell, cell, cell, cell, cell);
     return (int64_t)((many)(cell)f)((cell)a[0], (cell)a[1], (cell)a[2], (cell)a[3], (cell)a[4], (cell)a[5], (cell)a[6], (cell)a[7], (cell)a[8],
                                     (cell)a[9], (cell)a[10], (cell)a[11]);
 }
 
-int64_t nemi_net_host_peek(int64_t address, int32_t bytes) {
+int32_t nemi_system_errno(void) { return errno; }
+
+int64_t nemi_system_peek(int64_t address, int32_t bytes) {
     int64_t out = 0; // the systems are all little-endian
     memcpy(&out, (const void *)(cell)address, (size_t)bytes);
     return out;
 }
 
-void nemi_net_host_copy(int64_t to, int64_t from, int64_t bytes) { memcpy((void *)(cell)to, (const void *)(cell)from, (size_t)bytes); }
+void nemi_system_copy(int64_t to, int64_t from, int64_t bytes) { memcpy((void *)(cell)to, (const void *)(cell)from, (size_t)bytes); }
 
-int64_t nemi_net_host_address(const void *p) { return (int64_t)(cell)p; }
+int64_t nemi_system_address(const void *p) { return (int64_t)(cell)p; }
 
-void *nemi_net_host_pointer(int64_t address) { return (void *)(cell)address; }
+void *nemi_system_pointer(int64_t address) { return (void *)(cell)address; }
 
 // Text up to a zero or `most` bytes; gives how many there are.
-int32_t nemi_net_host_text(int64_t from, uint8_t *to, int32_t most) {
+int32_t nemi_system_text(int64_t from, uint8_t *to, int32_t most) {
     const char *text = (const char *)(cell)from;
     int32_t n = 0;
     while (text && n < most && text[n]) to[n] = (uint8_t)text[n], ++n;
@@ -64,7 +70,7 @@ int32_t nemi_net_host_text(int64_t from, uint8_t *to, int32_t most) {
 }
 
 // What OpenSSL asks a server for: the first name of ours (`arg`: the size in 4 bytes, then the names) that the client has too
-int nemi_net_host_pick_protocol(void *ssl, const unsigned char **out, unsigned char *size, const unsigned char *theirs, unsigned int count, void *arg) {
+int nemi_system_pick_protocol(void *ssl, const unsigned char **out, unsigned char *size, const unsigned char *theirs, unsigned int count, void *arg) {
     (void)ssl;
     uint32_t most;
     memcpy(&most, arg, 4);
@@ -78,5 +84,5 @@ int nemi_net_host_pick_protocol(void *ssl, const unsigned char **out, unsigned c
             }
     return 3; // SSL_TLSEXT_ERR_NOACK
 }
-int64_t nemi_net_host_picker(void) { return (int64_t)(cell)nemi_net_host_pick_protocol; }
+int64_t nemi_system_picker(void) { return (int64_t)(cell)nemi_system_pick_protocol; }
 #endif

@@ -1,12 +1,14 @@
-// What the TLS engines of C++ (engine/grpc/TlsOpenSsl.cpp, TlsWindows.cpp) give to the calls of the library in this folder.
+// What C++ gives to the calls of the library in this folder, and what it takes from them. Only for .cpp files.
 #pragma once
-#include "engine/net/fledge/Memory.h"
+#include "engine/system/fledge/Memory.h"
 #include <string>
 #include <vector>
 
-namespace nemi::net::fledge {
+namespace nemi::native {
 
 inline fl_str given(const std::string& s) { return {s.c_str(), int64_t(s.size())}; }
+
+inline std::string text(const fl_str& s) { return std::string(s.ptr, size_t(s.len)); }
 
 inline fl_fn_str__void into(std::string& out) {
     return {[](void* to, fl_str s) { static_cast<std::string*>(to)->assign(s.ptr, size_t(s.len)); }, &out};
@@ -20,4 +22,4 @@ struct Names {
     operator fl_arr_str() { return {list.data(), int64_t(list.size())}; }
 };
 
-} // namespace nemi::net::fledge
+} // namespace nemi::native
