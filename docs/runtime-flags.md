@@ -200,7 +200,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_METAL_GPU_WAIT_SECONDS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_ICB_DIRTY_UPDATES` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_LABELS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
-| `NEMI_METAL_LATE_DRAWABLE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_METAL_LATE_DRAWABLE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` | 1 takes the screen drawable at the first screen pass, 0 at the start of the frame. Default: 1 on iOS, 0 on the Mac. |
 | `NEMI_METAL_LIBRARIES` | engine/gfx | `apps/renderbench/main.cpp`, `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_MDI_MIN_COMMANDS` | engine/render | `engine/render/Renderer3DModelDetails.h` |  |
 | `NEMI_METAL_MESH` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |

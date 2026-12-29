@@ -951,7 +951,7 @@ fn _drive[T: real.Real](m: Match[T], k, row: int, i: Input, frozen: bool) {
 	let dt = m.r[N_DT]
 	let zero = _whole(m, 0)
 	if !frozen {
-		m.car[c+C_YAW] = m.car[c+C_YAW]+real.part(_ratio(m, long(i.aside), 1000)*dt, 4)
+		m.car[c+C_YAW] = m.car[c+C_YAW]-real.part(_ratio(m, long(i.aside), 1000)*dt, 4) // the right side of the driver is a negative turn
 		let speed = space.scaled(way(m.car[c+C_YAW], zero), m.car[c+C_SPEED])
 		let delta = space.scaled(space.scaled(speed, _ratio(m, long(i.ahead), 1000)), dt)
 		let from = _three(m.car, c+C_AT)

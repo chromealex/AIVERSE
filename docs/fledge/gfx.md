@@ -121,12 +121,12 @@ Backend without a GPU, one core of an x64 Linux machine:
 | The same with a texture, ms | 190 | 167 |
 | `setViewport`, ns | 6.7 | 2.0 |
 
-OpenGL ES 3.2, microseconds of the CPU per draw on llvmpipe (`NEMI_GL_BENCH=20000`, best of 5, three runs):
+OpenGL ES 3.2, microseconds of the CPU per draw on llvmpipe (`NEMI_GL_BENCH=20000`, best of 5, four runs in turn):
 
 | Draw | C++ | Fledge |
 | --- | --- | --- |
 | The same uniforms every time | 0.46 | 0.46 |
-| Other uniforms every time | 8.8 to 9.1 | 9.5 to 10.1 |
+| Other uniforms every time | 9.0 to 9.9 | 8.8 to 9.0 |
 
 Virtual textures, microseconds, with the calls of Fledge 89 (before it a call costs 12 ns more):
 

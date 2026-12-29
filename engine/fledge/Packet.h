@@ -23,7 +23,7 @@ public:
 
 private:
     template <class T> void one(const T& v) {
-        if constexpr (std::is_same_v<T, Fixed>) n.push_back(v.raw);
+        if constexpr (std::is_same_v<T, Fixed>) n.push_back(int64_t(v.bits()));
         else if constexpr (std::is_same_v<T, FloatReal>) n.push_back(std::bit_cast<int64_t>(v.v));
         else if constexpr (std::is_integral_v<T> || std::is_enum_v<T>) n.push_back(int64_t(v));
         else fields(const_cast<T&>(v), *this);   // only read by this
