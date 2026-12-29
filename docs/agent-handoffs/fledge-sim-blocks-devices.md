@@ -1,4 +1,4 @@
-# Fledge port, area sim: devices, worlds of blocks, last one standing, secrets, races
+# Fledge port, area sim: devices, worlds of blocks, last one standing, secrets, races, files of LIQUA and destruction
 
 Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude/project-thread-85kgdi`. After fledge-sim-rules.md.
 
@@ -11,14 +11,18 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
 - Hidden zones and decisions made at once: `secret_rules.fdg`, `engine/mechanics/fledge/Secrets.h`. The seals use `digests` of Fledge.
 - Races from the start to the results: `race_session.fdg`, `engine/mechanics/fledge/RaceSession.h`; checkpoints and drivers were there already.
 - `RuleFile::PerkStat` reads one stat by name or number for `progression.stat` of the scripts.
+- Files of LIQUA and of destruction, read and written back: `liquid_file.fdg`, `wreck_file.fdg`. New for that: `RuleRow::written(RuleFile)` and `rule_reader.write`, the way back
+  from numbers to a file.
 - The library `libraries/fledge/beacons` is gone: the engine has the same code in `engine/fledge`.
 
 ## Checked
 
 - Old and new C++ side by side on random cases, equal bit for bit: devices 243,000; blocks 9,480 worlds with fixed point numbers and 1,080 with floating point ones; last one
-  standing 36,000 matches with each kind of number; secrets 30,000 rounds; races 4,600 and 4,000. The digests of `tests/fledge/{devices,voxels,last_standing,hidden_zones,race_session}.cpp`
+  standing 36,000 matches with each kind of number; secrets 30,000 rounds; races 4,600 and 4,000; LIQUA 84,000 files; destruction
+  40,000. The digests of `tests/fledge/{devices,voxels,last_standing,hidden_zones,race_session,liquid_files,wreck_files}.cpp`
   come from the old code; gcc and clang gave the same.
-@@RUN@@
+- Built in the engine with GCC on Linux (762 steps: the Fledge library, the game, the voxel game, the project checks of native sources, the editor files that use the readers) and
+  32 of 32 tests passed: the Fledge tests of this work, libraries (devices, blocks, last one standing, vehicles, progression, bots, encounters, policies), LIQUA, destruction.
 - Times and known differences: `docs/fledge/sim.md`.
 
 ## Not run
@@ -27,4 +31,4 @@ Metal, WebAssembly, MSVC, macOS, iOS, Android and the whole suite.
 
 ## Next
 
-Files of LIQUA and of destruction, worlds that turn back (`portals-rewind`), glyphs, parallax, time lines, treaties and traffic routes, then the rest of PHYSIS.
+Worlds that turn back (`portals-rewind`), glyphs, parallax, time lines, treaties and traffic routes, then the rest of PHYSIS.

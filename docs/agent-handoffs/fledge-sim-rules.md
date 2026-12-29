@@ -21,7 +21,8 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
   The verdict and all that was read are the same, and so is the text for one fault. With several faults another one may be named (about 1 in 500).
 - Plans, stories and prestige: 480,000 files with fixed point numbers and 400,000 with floating point ones, verdict and values equal.
 - `tests/fledge/rules.cpp` keeps digests of the old code for 400 files of each reader (gcc and clang gave the same), `tests/fledge/rule_minds.cpp` those of the plans and stories.
-@@RUN@@
+- Built in the engine with GCC on Linux (762 steps: the Fledge library, the game, the voxel game, the project checks of native sources, the editor files that use the readers) and
+  32 of 32 tests passed: the Fledge tests of this work, libraries (devices, blocks, last one standing, vehicles, progression, bots, encounters, policies), LIQUA, destruction.
 - Times: list in `docs/fledge/sim.md`. Small files cost about 0.15 microseconds more, large ones up to 1.8 times as much, once at the start of a game.
 
 ## Not run

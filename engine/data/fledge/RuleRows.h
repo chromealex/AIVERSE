@@ -16,15 +16,21 @@ enum class RuleFile : int32_t {
     Interactions, Objectives, Sports, Senses, Story, LastStanding, Ecology, Animals, Growths, Blocks, VoxelWorld, VoxelSteps, Gear, ResidencyBlock, Residency,
     ResidencyConfig, SimulationLod, Encounter, LivingProfile, AiPlans, AiWeights, AiSamples, AiPace, AiPlaces, NarrativeWorld, Prestige, AiPlan, DeviceFrame, DeviceEnvelope,
     DeviceSightings, DeviceReadings, DeviceReading, DeviceAdvert, DeviceParts, DeviceHex, DeviceMoment, DeviceHeart, DeviceRoom,
-    PerkStat
+    PerkStat, LiquidVolume, Destruction, DestructionSettings
 };
 
-// A row for `known`, written the way RuleRows reads one.
+// A row written the way RuleRows reads one: for `known`, or for a file.
 struct RuleRow {
     std::vector<int64_t> row;
     RuleRow& operator()(int64_t n) { return row.push_back(n), *this; }
     RuleRow& operator()(std::string_view text);
+    template <class... T> RuleRow& real(const T&... of) { return (one(of), ...), *this; }
+    Json written(RuleFile what) const; // the value of a file that has these numbers
     operator std::span<const int64_t>() const { return row; }
+
+private:
+    void one(Real x) { row.push_back(std::bit_cast<int64_t>(x)); }
+    void one(const Vec3& v) { one(v.x), one(v.y), one(v.z); }
 };
 
 class RuleRows {
@@ -89,6 +95,7 @@ private:
     void one(Vec3& to) { one(to.x), one(to.y), one(to.z); }
     template <class T> void exact(T& to) {
         if constexpr (std::is_same_v<T, Vec2>) exact(to.x), exact(to.y);
+        else if constexpr (std::is_same_v<T, Vec3>) exact(to.x), exact(to.y), exact(to.z);
         else if (const int64_t n = next(); n != kAbsent) {
             // Both kinds of Real are one number of 8 bytes. The bits of -0.0 would mean that nothing is there, so it has others.
             constexpr bool whole = std::is_same_v<T, Fixed>;

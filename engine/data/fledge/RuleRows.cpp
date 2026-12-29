@@ -31,6 +31,11 @@ RuleRow& RuleRow::operator()(std::string_view text) {
     return *this;
 }
 
+Json RuleRow::written(RuleFile what) const {
+    const ThreadMemory memory;
+    return Json::parse(detail::text(nemi_fdg_rules_write(int32_t(what), std::is_same_v<Real, Fixed>, items(std::span<const int64_t>(row)))));
+}
+
 void RuleRows::text(std::string& to) {
     const int64_t size = next();
     if (size == kAbsent) return;

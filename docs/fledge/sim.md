@@ -62,6 +62,8 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Last one standing: circle and zone, fire, crates, the flight and the jump, who is down, out or first | `last_field.fdg`, `last_table.fdg` | the rules in `mechanics/laststanding` |
 | Hidden cards and zones, seals, decisions made at once | `secret_rules.fdg` | the rules in `nemilib/mechanics/SecretState.h` |
 | A race from the start to the results | `race_session.fdg` | the rules in `mechanics/RaceSession.h` |
+| Files of LIQUA volumes, maps with zones and floods, and writing them back | `liquid_file.fdg` | the readers and writers in `fluid/LiquaData.h` and `LiquaFloodScene.h` |
+| Files of things that break and their settings, and writing them back | `wreck_file.fdg` | the readers and writers in `destruction/Asset.h` |
 | Ball games: rules, how a team stands, the player of the machine | `sports.fdg`, `sports_team.fdg` | the rules in `nemilib/mechanics/SportsRules.h`, `SportsFormation.h`, `nemilib/bots/SportsBot.h` |
 | Production while nobody plays, prestige in layers | `growth.fdg`, `prestige.fdg`, Fledge's package `bignum` | `nemilib/strategy/Offline.h`, `mechanics/prestige/PrestigeLayers.h` |
 | How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
@@ -247,10 +249,14 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
   flight 1 and 26.
 - Secrets, nanoseconds: what a player sees of 120 cards 20772 and 11449, the check of a whole state 852 and 3347, moving a card 42 and 62, a seal 1314 and 760.
 - Races from the start to the results: pedals of 8 cars 2927 and 2808, a step 1712 and 1756.
+- Files of LIQUA, nanoseconds: reading a full pool 2517 and 4682, a lake 1096 and 2194, a flood 1769 and 3639, a small one 557 and 972; writing 10683 and 14785, 4687 and 7108,
+  5602 and 10186, 2283 and 3932. Files of destruction, reading and writing: 15238 and 20199, 24207 and 27711, 3549 and 5825; settings 812 and 1826.
 
 ## Differences
 
 - A rule file with several faults may be refused for another of them than before. With one fault the text is the same.
+- In a file of LIQUA a number with an exponent, one that is too large and a fault of a flood come back as the text of an error with its place (`liqua.volumes[0]: ...`);
+  before, some of them came out as an exception.
 - A whole number in the profile of a device that is too large is a `ProfileError`; before it was a `JsonError`.
 - The small C++ helpers for adverts (`iBeacon`, `eddystone`, `btHome`, `FrameProfile::decode` and the like) are in `beacons.fdg` and `beacon_files.fdg` and have no C++ name any more.
 - Kept as it was: an ore or a tree that starts at a negative x or z never comes out in a world of blocks (32-bit addition without a sign in the C++). To mend it would change

@@ -162,14 +162,14 @@ Json latticePreview(const Json& params) {
     if (!g.smoke.empty()) {
         Real total{};
         for (auto m : g.smoke) { total += m; hash.fx(m); }
-        r.set("smoke",liquaRealJson(g.smoke[probe]));
-        r.set("smokeMass",liquaRealJson(total));
+        r.set("smoke",Json::number(g.smoke[probe]));
+        r.set("smokeMass",Json::number(total));
     }
     r.set("solver",Json::string("D3Q19"));
     r.set("steps",Json::number(int64_t(steps)));
     r.set("cells",Json::number(int64_t(n)));
-    r.set("mass",liquaRealJson(mass));
-    r.set("density",liquaRealJson(sample.density));
+    r.set("mass",Json::number(mass));
+    r.set("density",Json::number(sample.density));
     r.set("velocity",vec(v.x.toDouble(),v.y.toDouble(),v.z.toDouble()));
     r.set("hash",Json::string(std::to_string(hash.value())));
     return r;
@@ -190,15 +190,15 @@ void registerLiquaOps(Workspace& ws) {
                 const auto m = liquaPreset<Real>(preset);
                 Json e = Json::object();
                 e.set("preset", Json::string(liquaPresetName(preset)));
-                e.set("viscosity", liquaRealJson(m.viscosity));
-                e.set("viscosityCold", liquaRealJson(m.viscosityCold));
-                e.set("hotTemp", liquaRealJson(m.hotTemp));
-                e.set("coldTemp", liquaRealJson(m.coldTemp));
-                e.set("cohesion", liquaRealJson(m.cohesion));
-                e.set("coolRate", liquaRealJson(m.coolRate));
-                e.set("diffusion", liquaRealJson(m.diffusion));
-                e.set("solidTemp", liquaRealJson(m.solidTemp));
-                e.set("yieldSpeed", liquaRealJson(m.yieldSpeed));
+                e.set("viscosity", Json::number(m.viscosity));
+                e.set("viscosityCold", Json::number(m.viscosityCold));
+                e.set("hotTemp", Json::number(m.hotTemp));
+                e.set("coldTemp", Json::number(m.coldTemp));
+                e.set("cohesion", Json::number(m.cohesion));
+                e.set("coolRate", Json::number(m.coolRate));
+                e.set("diffusion", Json::number(m.diffusion));
+                e.set("solidTemp", Json::number(m.solidTemp));
+                e.set("yieldSpeed", Json::number(m.yieldSpeed));
                 e.set("solidifies", Json::fromBool(m.solidifies));
                 list.push(std::move(e));
             }

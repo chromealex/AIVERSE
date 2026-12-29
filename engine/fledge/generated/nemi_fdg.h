@@ -21613,6 +21613,8 @@ fl_arr_long nemi_fdg_cutscene_step_float(fl_arr_long state, fl_arr_long done, fl
 int32_t nemi_fdg_cutscene_read(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_rules_read(fl_arr_u8 texts, fl_arr_TextSpot spots, bool exact, int32_t what, fl_str path, fl_arr_long known, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_rules_write(int32_t what, bool exact, fl_arr_long row);
 void nemi_fdg_voxel_make(fl_arr_long settings, fl_arr_long lands, fl_arr_long ores, int32_t x, int32_t y, int32_t z, fl_arr_u16 blocks);
 int64_t nemi_fdg_voxel_height(fl_arr_long settings, fl_arr_long lands, int64_t x, int64_t z);
 int32_t nemi_fdg_voxel_land(fl_arr_long settings, fl_arr_long lands, int64_t x, int64_t z);

@@ -230,3 +230,30 @@ fn done(s: Sheet) -> [long]! {
 	if s.r.wrong!="" { fail(s.r.wrong) }
 	return s.out
 }
+
+// A floating point number; -0.0 has other bits than its own.
+fn put_float(s: Sheet, x: f64) {
+	let bits = long(encoding.f64_bits(x))
+	push(s.out, bits==ABSENT ? _MINUS_ZERO : bits)
+}
+
+// ---- The way back: a row that C++ wrote (RuleRow), for the text of a file.
+struct Row { row: [long], at: int, exact: bool }
+
+fn taken(r: Row) -> long {
+	r.at += 1
+	return r.row[r.at-1]
+}
+
+fn taken_text(r: Row) -> str {
+	let size = int(taken(r))
+	let out: [u8] = array(size, 0)
+	for i in 0..size { out[i] = int(r.row[r.at+i/8]>>(8*(i%8))&255) }
+	r.at += (size+7)/8
+	return str(out)
+}
+
+fn taken_real(r: Row) -> f64 {
+	let n = taken(r)
+	return r.exact ? f64(n)/65536.0 : encoding.f64_from_bits(u64(n))
+}
