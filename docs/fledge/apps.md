@@ -598,3 +598,6 @@ On 64-bit macOS use the fixed-mode diagnostic
 to sample peak memory growth over 5000 Lua Lab ticks. Confirm the
 checksum before comparing runs. Keep the profile outside the module
 suite because it samples the host process.
+
+Compare queued moves and the soft obstacle grid before reducing
+temporary order copies in the headless match. Recheck Lua Lab tick 5000.

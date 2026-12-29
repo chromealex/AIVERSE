@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tests/fledge/modules/orders_workspace_test.fdg",
+    "docs/agent-handoffs/fledge-apps-orders-workspace.md",
     "tests/fledge/profiles/lab_memory.fdg",
     "docs/agent-handoffs/fledge-apps-lab-memory.md",
     "tests/fledge/modules/planet_border_test.fdg",

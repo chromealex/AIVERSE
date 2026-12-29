@@ -1588,6 +1588,9 @@ fn sys_orders(g: game.Game) {
 	let scratch = game_core.core_scratch(g)
 	pairs.clear(scratch.slot_claims)
 	scratch.gather_count_tick = 18446744073709551615
+	// Both cell_xy paths overwrite both coordinates, including off-map points.
+	let x: [int] = [0]
+	let y: [int] = [0]
 	// orders may have changed since a pre-step query
 	for i in 0..len(g.mobile.owner) {
 		if i>=len(g.mobile.owner) { break }
@@ -1600,8 +1603,6 @@ fn sys_orders(g: game.Game) {
 		if m.moving||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0||(rules.types[g.unit.data[u].type_].layer&game_data.LAYER_GROUND)==0 {
 			continue
 		}
-		let x: [int] = [0]
-		let y: [int] = [0]
 		map_grid.cell_xy(g_, g.transform.data[tr].pos, x, y)
 		if map_grid.inside(g_, x[0], y[0]) {
 			map_grid.mark_soft(g_, x[0], y[0])
@@ -1614,8 +1615,6 @@ fn sys_orders(g: game.Game) {
 		if (g.unit.data[pools.row(g.unit, e)].flags&components.UNIT_OFF_MAP)!=0 {
 			continue
 		}
-		let x: [int] = [0]
-		let y: [int] = [0]
 		map_grid.cell_xy(g_, g.transform.data[pools.row(g.transform, e)].pos, x, y)
 		if map_grid.inside(g_, x[0], y[0]) {
 			map_grid.mark_soft(g_, x[0], y[0])
@@ -1656,6 +1655,7 @@ fn sys_orders(g: game.Game) {
 			continue
 		}
 		let o = components.clone_order(q0[0])
+		let move_order = o.type_==components.OrderType.Move
 		batch.collecting = parallel_paths&&paths_may_wait(o.type_)
 		if !batch.collecting {
 			flush_paths(g)
@@ -1668,12 +1668,14 @@ fn sys_orders(g: game.Game) {
 		if len(q)==0 {
 			continue
 		}
-		q[0] = components.clone_order(o)
 		if done {
 			remove(q, 0)
 			if len(q)==0 {
 				stop_moving(g, e)
 			}
+		} else {
+			// The move handler only reads fields and updates this private copy.
+			q[0] = move_order ? o : components.clone_order(o)
 		}
 	}
 	flush_paths(g)
