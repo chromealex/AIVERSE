@@ -1,0 +1,100 @@
+// The interface blended in linear light: it is drawn into a layer that the card encodes as sRGB, then one triangle over the whole screen lays
+// it over a copy of the scene.
+use gpu
+use gpu_draw as draw
+
+// Numbers of `s`, which the owner keeps.
+const SHADER = 0
+const OVER_COPY = 1 // pipelines: with a copy of the scene
+const BLENDED = 2 // without one, in sRGB
+const TRIANGLE = 3
+const LAYER = 4
+const LAYER_DEPTH = 5
+const SCENE = 6
+const WIDE = 7
+const HIGH = 8
+const NUMBERS = 9
+
+// `texts` are those of the program over_scene of ui_draw.fdg. False: the card has no such targets, or the program failed.
+fn open(g: gpu.Gpu, texts: [str], s: [int]) -> bool {
+	if !gpu.can_with(g, gpu.FORMAT, draw.RGBA8_SRGB, 0) { return false }
+	s[SHADER] = draw.create_shader(g, draw.shader_desc(texts[0], texts[1], texts[2], "ui-linear-composite", 2, 1))
+	if s[SHADER]==0 { return false }
+	let d = draw.pipeline_desc(s[SHADER], [draw.Attribute { location: 0, format: draw.FLOAT2, at: 0 }], 8, "ui-linear-composite")
+	d.indices = draw.NO_INDICES
+	d.cull = draw.CULL_NONE
+	d.depth_test = false
+	d.depth_write = false
+	s[OVER_COPY] = draw.create_pipeline(g, d)
+	d.blend = draw.PREMULTIPLIED
+	d.label = "ui-linear-over"
+	s[BLENDED] = draw.create_pipeline(g, d)
+	s[TRIANGLE] = gpu.create_floats(g, gpu.VERTEX, [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0], 0, "ui-linear-triangle")
+	if s[OVER_COPY]==0||s[BLENDED]==0||s[TRIANGLE]==0 {
+		close(g, s)
+		return false
+	}
+	gpu.switch_to(g, gpu.SCREEN_READABLE, 1) // Metal has to know before it gives a screen
+	return true
+}
+
+fn close(g: gpu.Gpu, s: [int]) {
+	_resize(g, s, 0, 0)
+	if s[TRIANGLE]!=0 { gpu.destroy_buffer(g, s[TRIANGLE]) }
+	if s[OVER_COPY]!=0 { draw.destroy_pipeline(g, s[OVER_COPY]) }
+	if s[BLENDED]!=0 { draw.destroy_pipeline(g, s[BLENDED]) }
+	if s[SHADER]!=0 { draw.destroy_shader(g, s[SHADER]) }
+	for i in 0..NUMBERS { s[i] = 0 }
+	gpu.switch_to(g, gpu.SCREEN_READABLE, 0)
+}
+
+fn _resize(g: gpu.Gpu, s: [int], wide, high: int) {
+	if wide==s[WIDE]&&high==s[HIGH]&&(wide==0||s[LAYER]!=0) { return }
+	for i in [LAYER, LAYER_DEPTH, SCENE] {
+		if s[i]!=0 { draw.destroy_texture(g, s[i]) }
+		s[i] = 0
+	}
+	s[WIDE] = wide
+	s[HIGH] = high
+	if wide<=0||high<=0 { return }
+	s[LAYER] = draw.create_texture(g, draw.texture_desc(wide, high, draw.RGBA8_SRGB, draw.TARGET, "ui-linear-layer"), [])
+	s[SCENE] = draw.create_texture(g, draw.texture_desc(wide, high, draw.RGBA8, draw.TARGET, "ui-linear-scene"), []) // the format of the screen
+	if gpu.fact(g, gpu.BACKEND)==gpu.METAL { s[LAYER_DEPTH] = draw.create_texture(g, draw.texture_desc(wide, high, draw.DEPTH, draw.TARGET, "ui-linear-depth"), []) } // its pipelines always have one
+}
+
+// Begins the pass of the layer, which is empty.
+fn begin(g: gpu.Gpu, s: [int], wide, high: int) -> bool {
+	if s[OVER_COPY]==0||wide<=0||high<=0 { return false }
+	_resize(g, s, wide, high)
+	if s[LAYER]==0||s[SCENE]==0 { return false }
+	let p = draw.pass_desc(s[LAYER], s[LAYER_DEPTH])
+	p.r = 0.0
+	p.g = 0.0
+	p.b = 0.0
+	p.a = 0.0
+	draw.begin_pass(g, p)
+	return true
+}
+
+// After the pass of the layer has ended: lays it over `color`, 0 for the screen, and leaves that pass open. Without `drew` it only opens it.
+fn lay(g: gpu.Gpu, s: [int], color, depth, wide, high: int, drew: bool) {
+	let copied = drew&&draw.copy_color(g, color, s[SCENE]) // a copy is made between passes; without one the interface is blended in sRGB
+	let p = draw.pass_desc(color, depth)
+	p.clear = false
+	p.clear_depth = false
+	draw.begin_pass(g, p)
+	draw.viewport(g, 0, 0, wide, high)
+	if !drew { return }
+	draw.scissor(g, 0, 0, 0, 0)
+	draw.set_pipeline(g, copied ? s[OVER_COPY] : s[BLENDED])
+	draw.set_vertices(g, s[TRIANGLE], 0)
+	draw.set_floats(g, 0, [gpu.fact(g, gpu.TARGET_FLIPS)!=0 ? 1.0 : 0.0, copied ? 1.0 : 0.0, 0.0, 0.0])
+	draw.set_texture(g, 0, s[SCENE])
+	draw.set_texture(g, 1, s[LAYER])
+	draw.draw(g, 3, 0)
+}
+
+test "without a card there is no layer" {
+	let s: [int] = array(NUMBERS, 0)
+	assert !begin(gpu.Gpu { door: gpu.nothing() }, s, 64, 64)
+}

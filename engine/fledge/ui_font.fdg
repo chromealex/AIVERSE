@@ -49,11 +49,13 @@ struct Sheet {
 	is_new: bool // more than the last picture has
 	has_picture: bool
 	version: int
+	pictures: int // how many were made
+	number: int // the owner of the fonts may give it one
 }
 
 fn _sheet(wide, high: int) -> Sheet {
 	let pixels: [u8] = array(wide*high, 0)
-	return Sheet { glyphs: [], at: {}, wide, high, pen_x: 1, pen_y: 1, row: 0, pixels, is_new: true, has_picture: false, version: 0 }
+	return Sheet { glyphs: [], at: {}, wide, high, pen_x: 1, pen_y: 1, row: 0, pixels, is_new: true, has_picture: false, version: 0, pictures: 0, number: -1 }
 }
 
 fn _empty(s: Sheet) {
@@ -105,11 +107,12 @@ struct FontEffect {
 	pixels: fn([u8], UiGlyph, UiGlyph) -> [u8] // from those of the glyph to its own
 }
 
-struct _Layer { effect: FontEffect, sheet: Sheet }
+struct _Layer { effect: FontEffect, sheet, own: Sheet } // `own` has the glyphs, also if their pictures are those of the font
 
 struct FontFace {
 	file: FontFile
 	size: int
+	em: f32 // the size as it is drawn
 	made_bold: bool // the font is not bold: its glyphs are a pixel wider
 	scale: f32
 	ascent, descent, line, x_height, underline, underline_wide: f32
@@ -141,7 +144,7 @@ fn add(all: Fonts, data: [u8], family: str, italic: bool, weight: int) -> bool {
 fn _look_again(all: Fonts) {
 	for f in all.faces {
 		_empty(f.sheet)
-		for set in f.effects { for l in set { _empty(l.sheet) } }
+		for set in f.effects { for l in set { _empty(l.own) } }
 	}
 }
 
@@ -198,11 +201,9 @@ fn load_later(all: Fonts) -> bool {
 
 fn _far(a, b: int) -> int = a>b ? a-b : b-a
 
-// The font that is nearest to what is asked for; without the family it is another one, so that no text is lost. -1: there are no fonts.
-fn face(all: Fonts, family: str, italic: bool, weight, size: int) -> int {
-	if size<=0 { return -1 }
+// The number of the font that is nearest to what is asked for; without the family it is another one, so that no text is lost. -1: there are none.
+fn _nearest(all: Fonts, family: str, italic: bool, want: int) -> int {
 	let own = lower(family)
-	let want = weight==ANY_WEIGHT ? REGULAR : weight
 	var best = -1
 	var most = 0
 	for i in 0..len(all.files) {
@@ -214,24 +215,54 @@ fn face(all: Fonts, family: str, italic: bool, weight, size: int) -> int {
 			best = i
 		}
 	}
-	if best<0 { return -1 }
-	let file = all.files[best]
-	let made_bold = want>=600&&file.weight<600
+	return best
+}
+
+const NO_FONT = -1
+const NEW_FACE = -2
+
+fn known_face(all: Fonts, family: str, italic: bool, weight, size: int) -> int {
+	if size<=0 { return NO_FONT }
+	let want = weight==ANY_WEIGHT ? REGULAR : weight
+	let best = _nearest(all, family, italic, want)
+	if best<0 { return NO_FONT }
+	let made_bold = want>=600&&all.files[best].weight<600
 	for i in 0..len(all.faces) {
 		let f = all.faces[i]
 		if f.file.number==best&&f.size==size&&f.made_bold==made_bold { return i }
 	}
-	let scale = f32(size)/file.em
+	return NEW_FACE
+}
+
+fn face(all: Fonts, family: str, italic: bool, weight, size: int) -> int {
+	let known = known_face(all, family, italic, weight, size)
+	if known!=NEW_FACE { return known }
+	let want = weight==ANY_WEIGHT ? REGULAR : weight
+	let file = all.files[_nearest(all, family, italic, want)]
+	return _new_face(all, file, size, f32(size), want>=600&&file.weight<600)
+}
+
+// A face of the first font whose lines are so high from the top of the highest letter to the bottom of the lowest one. Not for RmlUi.
+fn high_face(all: Fonts, high: int) -> int {
+	if len(all.files)==0 { return NO_FONT }
+	for i in 0..len(all.faces) { if all.faces[i].size==-high { return i } }
+	let file = all.files[0]
+	let l = glyphs.lines(file.font, true)
+	return _new_face(all, file, -high, f32(high)*file.em/f32(l.ascent-l.descent), false)
+}
+
+fn _new_face(all: Fonts, file: FontFile, size: int, em: f32, made_bold: bool) -> int {
+	let scale = em/file.em
 	let l = glyphs.lines(file.font, false)
-	var x_height = f32(size)*0.5
+	var x_height = em*0.5
 	let x = glyphs.box(file.font, glyphs.find(file.font, 'x'))
 	if let x = x { x_height = f32(x.top)*scale }
-	let side = min(max(int(math.ceil(math.sqrt(f32(size*size)*230.0)/64.0))*64, 128), 2048)
+	let side = min(max(int(math.ceil(math.sqrt(em*em*230.0)/64.0))*64, 128), 2048)
 	var wide = 1
 	while wide<side { wide *= 2 }
 	let f = FontFace {
-		file, size, made_bold, scale, ascent: f32(l.ascent)*scale, descent: f32(-l.descent)*scale, line: f32(l.ascent-l.descent+l.gap)*scale, x_height
-		underline: max(1.0, f32(size)*0.1), underline_wide: max(1.0, f32(size)/14.0), sheet: _sheet(wide, wide/2), kerns: {}, effects: []
+		file, size, em, made_bold, scale, ascent: f32(l.ascent)*scale, descent: f32(-l.descent)*scale, line: f32(l.ascent-l.descent+l.gap)*scale, x_height
+		underline: max(1.0, em*0.1), underline_wide: max(1.0, em/14.0), sheet: _sheet(wide, wide/2), kerns: {}, effects: []
 	}
 	// Most texts are Latin and Russian: with those there from the start the sheet is seldom made again.
 	for c in 32..127 { glyph(all, f, c) }
@@ -260,7 +291,7 @@ fn glyph(all: Fonts, f: FontFace, code: int) -> UiGlyph {
 				which = _find(other, code)
 				if which!=0 {
 					file = other
-					scale = f32(f.size)/other.em
+					scale = f.em/other.em
 				}
 			}
 		}
@@ -295,9 +326,27 @@ fn glyph(all: Fonts, f: FontFace, code: int) -> UiGlyph {
 	return _put(s, code, g)
 }
 
+// A white place in the picture, for shapes that are drawn together with letters.
+fn white(s: Sheet) -> UiGlyph {
+	let known = get(s.at, _WHITE, -1)
+	if known>=0 { return s.glyphs[known] }
+	let at = _room(s, 3, 3)
+	assert at>=0
+	for y in 0..3 { for x in 0..3 { s.pixels[at+y*s.wide+x] = 255 } }
+	let g = UiGlyph { advance: 0.0, left: 0, top: 0, wide: 3, high: 3, x: s.pen_x, y: s.pen_y }
+	_placed(s, 3, 3)
+	return _put(s, _WHITE, g)
+}
+
+const _WHITE = -1
+
+fn _pair(a, b: int) -> long = long(a)<<32|b
+
+fn _known_kern(f: FontFace, a, b: int) -> f32 = a==0 ? 0.0 : get(f.kerns, _pair(a, b), 0.0)
+
 fn _kern(f: FontFace, a, b: int) -> f32 {
 	if a==0 { return 0.0 }
-	let pair = long(a)<<32|b
+	let pair = _pair(a, b)
 	if has(f.kerns, pair) { return get(f.kerns, pair, 0.0) }
 	let k = f32(glyphs.kern(f.file.font, _find(f.file, a), _find(f.file, b)))*f.scale
 	f.kerns[pair] = k
@@ -307,7 +356,7 @@ fn _kern(f: FontFace, a, b: int) -> f32 {
 // ---- lines
 
 // The characters of a line; 0 where the bytes are none.
-fn _codes(line: [u8]) -> [int] {
+fn codes_of(line: [u8]) -> [int] {
 	let out: [int] = []
 	let end = len(line)
 	var i = 0
@@ -333,14 +382,38 @@ fn _codes(line: [u8]) -> [int] {
 	return out
 }
 
-fn _line(line: [u8]) -> [int] = _codes(direction.has_rtl(line) ? direction.drawn(line, 0) : line)
+fn _line(line: [u8]) -> [int] = codes_of(direction.has_rtl(line) ? direction.drawn(line, 0) : line)
 
-// How wide the line is in pixels. `before` is the character that stands before it, 0 for none.
-fn width(all: Fonts, f: FontFace, line: [u8], space: f32, before: int) -> int {
+// Whether all that a line needs is there. Then `width` and `line` only read, else `prepare` has to come first.
+fn is_prepared(f: FontFace, set: int, text: [u8], before: int) -> bool {
+	var last = before
+	for c in _line(text) {
+		if !has(f.sheet.at, c)||last!=0&&!has(f.kerns, _pair(last, c)) { return false }
+		if set>=0 { for l in f.effects[set] { if !has(l.own.at, c) { return false } } }
+		last = c
+	}
+	return true
+}
+
+fn prepare(all: Fonts, f: FontFace, set: int, text: [u8], before: int) {
+	var last = before
+	let codes = _line(text)
+	for c in codes {
+		_kern(f, last, c)
+		glyph(all, f, c)
+		last = c
+	}
+	if set>=0 { for l in f.effects[set] { for c in codes { _effect_glyph(all, f, l, c) } } }
+}
+
+fn there(s: Sheet, code: int) -> UiGlyph = s.glyphs[get(s.at, code, 0)]
+
+// How wide the line is in pixels. `before` is the character that stands before it, 0 for none; from right to left it does not count.
+fn width(f: FontFace, line: [u8], space: f32, before: int) -> int {
 	var w: f32 = 0.0
 	var last = direction.has_rtl(line) ? 0 : before
 	for c in _line(line) {
-		w += _kern(f, last, c)+glyph(all, f, c).advance+space
+		w += _known_kern(f, last, c)+there(f.sheet, c).advance+space
 		last = c
 	}
 	return int(math.round(w))
@@ -359,8 +432,27 @@ struct TextLine { meshes: [TextMesh], wide: int }
 fn effects(f: FontFace, set: [FontEffect]) -> int {
 	if len(set)==0 { return -1 }
 	for i in 0..len(f.effects) { if _same(f.effects[i], set) { return i } }
-	push(f.effects, map(set, e => _Layer { effect: e, sheet: e.own_sheet ? _sheet(f.sheet.wide, f.sheet.high) : f.sheet }))
+	push(f.effects, map(set, e => _layer_of(f, e)))
 	return len(f.effects)-1
+}
+
+// The same from rows of four numbers: anything, id, colour, 1 if it is in front. -1: there is none yet.
+fn known_effects(f: FontFace, row: [long]) -> int {
+	for i in 0..len(f.effects) {
+		let set = f.effects[i]
+		var same = 4*len(set)==len(row)
+		for k in 0..len(set) {
+			let e = set[k].effect
+			same = same&&e.id==row[4*k+1]&&e.colour==row[4*k+2]&&e.is_front==(row[4*k+3]&1!=0)
+		}
+		if same { return i }
+	}
+	return -1
+}
+
+fn _layer_of(f: FontFace, e: FontEffect) -> _Layer {
+	let own = e.own_sheet ? _sheet(f.sheet.wide, f.sheet.high) : _sheet(1, 1)
+	return _Layer { effect: e, sheet: e.own_sheet ? own : f.sheet, own }
 }
 
 fn _same(a: [_Layer], b: [FontEffect]) -> bool {
@@ -375,15 +467,13 @@ fn _same(a: [_Layer], b: [FontEffect]) -> bool {
 fn _effect_glyph(all: Fonts, f: FontFace, l: _Layer, code: int) -> UiGlyph {
 	let g = glyph(all, f, code)
 	let own = l.effect.own_sheet
-	let s = l.sheet
-	if own {
-		let known = get(s.at, code, -1)
-		if known>=0 { return s.glyphs[known] }
-	}
+	let s = l.own
+	let known = get(s.at, code, -1)
+	if known>=0 { return s.glyphs[known] }
 	var out = g
 	out.wide = 0
 	out.high = 0
-	if g.wide<=0||g.high<=0 { return out }
+	if g.wide<=0||g.high<=0 { return _put(s, code, out) }
 	let place = l.effect.place
 	let to = place(g)
 	if let to = to {
@@ -392,7 +482,7 @@ fn _effect_glyph(all: Fonts, f: FontFace, l: _Layer, code: int) -> UiGlyph {
 		if !own {
 			out.wide = g.wide
 			out.high = g.high
-			return out
+			return _put(s, code, out)
 		}
 		if to.wide>0&&to.high>0&&to.wide<=s.wide-2&&to.high<=_MOST_HIGH-2 {
 			let at = _room(s, to.wide, to.high)
@@ -409,9 +499,8 @@ fn _effect_glyph(all: Fonts, f: FontFace, l: _Layer, code: int) -> UiGlyph {
 				_placed(s, to.wide, to.high)
 			}
 		}
-		return _put(s, code, out)
 	}
-	return out
+	return _put(s, code, out)
 }
 
 // Red, green and blue multiplied with alpha*opacity.
@@ -427,6 +516,7 @@ fn _settle(s: Sheet) -> bool {
 	s.has_picture = true
 	s.is_new = false
 	s.version++
+	s.pictures++
 	return true
 }
 
@@ -436,43 +526,36 @@ fn version(f: FontFace) -> int {
 }
 
 // Four bytes for a pixel: white, multiplied with how much is covered.
-fn picture(s: Sheet) -> [u8] {
-	let out: [u8] = array(4*len(s.pixels), 0)
+fn picture(s: Sheet, to: [u8]) {
 	for i in 0..len(s.pixels) {
 		let c = s.pixels[i]
-		if c==0 { continue }
-		for k in 0..4 { out[4*i+k] = c }
+		for k in 0..4 { to[4*i+k] = c }
 	}
-	return out
 }
 
 // A line that starts at x, y; `colour` is multiplied with its alpha already. `set`: from `effects`.
-fn line(all: Fonts, f: FontFace, set: int, text: [u8], x, y: f32, colour: long, opacity, space: f32) -> TextLine {
+fn line(f: FontFace, set: int, text: [u8], x, y: f32, colour: long, opacity, space: f32) -> TextLine {
 	let codes = _line(text)
-	for c in codes { glyph(all, f, c) }
 	_settle(f.sheet)
 	let out = TextLine { meshes: [], wide: 0 }
 	let nothing: [_Layer] = []
 	let layers = set<0 ? nothing : f.effects[set]
-	for l in layers { if !l.effect.is_front { _layer(all, f, l, codes, x, y, opacity, space, out) } }
+	for l in layers { if !l.effect.is_front { _layer(f, l, codes, x, y, opacity, space, out) } }
 	let places: [f32] = []
-	out.wide = _places(all, f, none, codes, x, y, space, places)
+	out.wide = _places(f, none, codes, x, y, space, places)
 	if len(places)>0 { push(out.meshes, TextMesh { sheet: f.sheet, colour, places }) }
-	for l in layers { if l.effect.is_front { _layer(all, f, l, codes, x, y, opacity, space, out) } }
+	for l in layers { if l.effect.is_front { _layer(f, l, codes, x, y, opacity, space, out) } }
 	return out
 }
 
-fn _layer(all: Fonts, f: FontFace, l: _Layer, codes: [int], x, y, opacity, space: f32, out: TextLine) {
-	if l.effect.own_sheet {
-		for c in codes { _effect_glyph(all, f, l, c) }
-		if _settle(l.sheet) { f.sheet.version++ }
-	}
+fn _layer(f: FontFace, l: _Layer, codes: [int], x, y, opacity, space: f32, out: TextLine) {
+	if l.effect.own_sheet&&_settle(l.sheet) { f.sheet.version++ }
 	let places: [f32] = []
-	_places(all, f, l, codes, x, y, space, places)
+	_places(f, l, codes, x, y, space, places)
 	if len(places)>0 { push(out.meshes, TextMesh { sheet: l.sheet, colour: covered(l.effect.colour, opacity), places }) }
 }
 
-fn _places(all: Fonts, f: FontFace, l: _Layer?, codes: [int], x, y, space: f32, to: [f32]) -> int {
+fn _places(f: FontFace, l: _Layer?, codes: [int], x, y, space: f32, to: [f32]) -> int {
 	var pen: f32 = 0.0
 	var last = 0
 	var s = f.sheet
@@ -480,10 +563,10 @@ fn _places(all: Fonts, f: FontFace, l: _Layer?, codes: [int], x, y, space: f32, 
 	let across = 1.0/f32(s.wide)
 	let down = 1.0/f32(s.high)
 	for c in codes {
-		pen += _kern(f, last, c)
-		var g = glyph(all, f, c)
+		pen += _known_kern(f, last, c)
+		var g = there(f.sheet, c)
 		let advance = g.advance
-		if let l = l { g = _effect_glyph(all, f, l, c) }
+		if let l = l { g = there(l.own, c) }
 		if g.wide>0 {
 			let left = math.round(x+pen)+f32(g.left)
 			let top = math.round(y)+f32(g.top)
@@ -496,7 +579,7 @@ fn _places(all: Fonts, f: FontFace, l: _Layer?, codes: [int], x, y, space: f32, 
 }
 
 test "characters of a line" {
-	assert _codes([65, 0xD0, 0x96])[1]==0x416&&_codes([0xD0, 65])[0]==0&&_codes([0xD0, 65])[1]==65&&len(_codes([65, 0x80, 0x80, 66]))==2
+	assert codes_of([65, 0xD0, 0x96])[1]==0x416&&codes_of([0xD0, 65])[0]==0&&codes_of([0xD0, 65])[1]==65&&len(codes_of([65, 0x80, 0x80, 66]))==2
 }
 
 test "a sheet grows downwards" {
