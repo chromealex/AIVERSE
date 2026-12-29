@@ -5,6 +5,7 @@
 #pragma once
 #include "StudioSpectraTransferLease.h"
 #include "StudioSpectraIdentity.h"
+#include "apps/editor/fledge/ResourceRepair.h"
 #include "engine/fx/SpectraGraphRuntime.h"
 #include "engine/fx/SpectraCheckpointTimelineFile.h"
 #include "engine/fx/SpectraFX.h"
@@ -67,10 +68,8 @@ public:
             const auto offset=input["offset"].integer(-1);
             if(offset<0||uint64_t(offset)>=exportLease_.bytes.size())return transferStatus("Invalid checkpoint offset");
             exportLease_.touched=now;
-            static constexpr char hex[]="0123456789abcdef";
-            std::string chunk;
             const size_t end=std::min(exportLease_.bytes.size(),size_t(offset)+size_t(32768));
-            for(size_t i=size_t(offset);i<end;++i){chunk+=hex[exportLease_.bytes[i]>>4];chunk+=hex[exportLease_.bytes[i]&15];}
+            const auto chunk=fledge::bytesToHex({reinterpret_cast<const char*>(exportLease_.bytes.data())+offset,end-size_t(offset)});
             Json out=transferStatus();out.set("fileChunk",Json::string(chunk));out.set("fileSize",Json::number(int64_t(exportLease_.bytes.size())));return out;
         }
         if(action=="checkpointFileBegin"){
@@ -85,9 +84,8 @@ public:
             const auto chunk=input.getStr("chunk");
             if(chunk.empty()||chunk.size()>65536||chunk.size()%2||importLease_.bytes.size()+chunk.size()/2>spectra::kRestoreCheckpointMaxBytes+sizeof(spectra::TimelineCheckpointHeader))return transferStatus("Invalid checkpoint chunk size");
             if(input["offset"].integer(-1)!=int64_t(importLease_.bytes.size()))return transferStatus("Checkpoint chunk offset mismatch");
-            auto digit=[](char c)->int{return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:-1;};
-            std::vector<uint8_t> decoded;
-            for(size_t i=0;i<chunk.size();i+=2){int a=digit(chunk[i]),b=digit(chunk[i+1]);if(a<0||b<0)return transferStatus("Invalid checkpoint hex");decoded.push_back(uint8_t(a*16+b));}
+            std::string decoded;
+            try{decoded=fledge::hexToBytes(chunk);}catch(const std::runtime_error&){return transferStatus("Invalid checkpoint hex");}
             importLease_.touched=now;
             importLease_.bytes.insert(importLease_.bytes.end(),decoded.begin(),decoded.end());return transferStatus();
         }

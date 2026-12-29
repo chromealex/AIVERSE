@@ -1,4 +1,5 @@
 #include "apps/editor/core/ProjectAssetWriteLock.h"
+#include "apps/editor/fledge/ResourceRepair.h"
 #include "apps/editor/fledge/AssetMoves.h"
 #include "apps/studio-native/StudioMaterialPublicationJournal.h"
 #include "apps/studio-native/StudioAssetCatalog.h"
@@ -42,11 +43,7 @@ std::string generateGuid() {
     for(unsigned char& byte:bytes)byte=static_cast<unsigned char>(rd()&255u);
     bytes[6]=(bytes[6]&0x0fu)|0x40u; // UUID v4
     bytes[8]=(bytes[8]&0x3fu)|0x80u;
-    const char* hex="0123456789abcdef";
-    std::string out;
-    out.reserve(32);
-    for(unsigned char b:bytes){out+=hex[b>>4];out+=hex[b&15];}
-    return out;
+    return fledge::bytesToHex({reinterpret_cast<const char*>(bytes.data()),bytes.size()});
 }
 bool isSidecar(const fs::path& p){
     const auto name=p.filename().string();

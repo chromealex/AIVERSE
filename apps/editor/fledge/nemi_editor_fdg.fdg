@@ -68,6 +68,14 @@ use wizard_tutorial
 	return repair.hex(bytes)
 }
 
+// The same without a limit, for layers of maps.
+@export(nemi_editor_fdg_layer_hex) fn layer_hex(bytes: str) -> str = encoding.hex(bytes)
+
+@export(nemi_editor_fdg_layer_bytes) fn layer_bytes(text: str) -> str! {
+	if let out = repair.layer(text) { return out }
+	fail("Invalid map history binary data")
+}
+
 @export(nemi_editor_fdg_unhex) fn unhex(text: str) -> str! {
 	return repair.unhex(text)
 }

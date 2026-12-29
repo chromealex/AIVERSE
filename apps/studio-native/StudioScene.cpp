@@ -14,6 +14,7 @@
 #include "apps/studio-native/StudioProjectAssetPath.h"
 #include <future>
 #include "engine/view/MaterialLibraryFiles.h"
+#include "apps/editor/fledge/ResourceRepair.h"
 #include "engine/view/AppearanceAuthoringService.h"
 #include "engine/render/TextureCache.h"
 #include "apps/editor/AuthoringWater.h"
@@ -271,8 +272,8 @@ struct StudioScene::GraphPresentation {
         if(!dev.captureTexture(color,[result](int w,int h,std::vector<uint8_t> rgba){
             if(result->state!="pending")return;
             if(w!=side||h!=side||rgba.size()!=size_t(side)*side*4){result->state="failed";result->error="Native PBR capture returned invalid pixels";return;}
-            result->hex.reserve(rgba.size()*2);
-            for(size_t i=0;i<rgba.size();++i){const auto v=i%4==3?uint8_t(255):rgba[i];result->hex+="0123456789abcdef"[v>>4];result->hex+="0123456789abcdef"[v&15];}
+            for(size_t i=3;i<rgba.size();i+=4)rgba[i]=255;
+            result->hex=fledge::bytesToHex({reinterpret_cast<const char*>(rgba.data()),rgba.size()});
             result->width=w;result->height=h;result->state="ready";
         })){capture->state="failed";capture->error="Native texture capture rejected";}
     }
@@ -1378,7 +1379,7 @@ Json StudioScene::textureGraphOperation(editor::Workspace& ws,const Json& p) {
                 try{
                     const size_t bpp=result.format==gfx::PixelFormat::RGBA16F?8u:result.format==gfx::PixelFormat::RGBA32F?16u:0u;
                     if(!result.success()||!bpp||result.width>128||result.height>128||result.pixels.size()!=size_t(result.width)*result.height*bpp)throw std::runtime_error("invalid HDR diagnostic pixels");
-                    capture->width=result.width;capture->height=result.height;capture->hex.reserve(size_t(result.width)*result.height*8);
+                    capture->width=result.width;capture->height=result.height;std::string bytes;bytes.reserve(size_t(result.width)*result.height*4);
                     for(size_t i=0;i<size_t(result.width)*result.height;++i)for(size_t c=0;c<4;++c){
                         float v=1.f;
                         if(c!=3){const size_t at=i*bpp+c*(bpp/4);
@@ -1387,9 +1388,9 @@ Json StudioScene::textureGraphOperation(editor::Workspace& ws,const Json& p) {
                             if(!std::isfinite(v))throw std::runtime_error("nonfinite HDR diagnostic sample");
                             v=render::texture_graph::mapRadiance(v,1.f,true);
                         }
-                        const auto byte=uint8_t(std::lround(std::clamp(v,0.f,1.f)*255.f));
-                        capture->hex+="0123456789abcdef"[byte>>4];capture->hex+="0123456789abcdef"[byte&15];
+                        bytes+=char(uint8_t(std::lround(std::clamp(v,0.f,1.f)*255.f)));
                     }
+                    capture->hex=fledge::bytesToHex(bytes);
                     capture->state="ready";
                 }catch(const std::exception& e){capture->state="failed";capture->error=e.what();}
             });}catch(...){device_->endFrame();throw;}
