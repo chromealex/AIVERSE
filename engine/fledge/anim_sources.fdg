@@ -1,0 +1,268 @@
+// The figures of a game as figures that are seen: once a frame a game says which it has and what they wish, and gets an entity of the stage for each
+// (engine/animation/MotionWeaveSourceBridge.h). Clocks go over when a model or graph is read anew, if its nodes are the same ones.
+use anim_graph as ag
+use anim_wishes as hopes
+use anim_world as stages
+use ecs
+use ecs_world
+use json_tree as jt
+use skeleton as sk
+
+struct Source {
+	id: u64 // of the figure in the game, not 0
+	generation: u64 // counted up when another figure takes the same id
+	publication: u64 // of the model, counted up when it is read anew; 0: the host does not count
+	skeleton: sk.Skeleton
+	graph: ag.Graph
+	wishes: hopes.Wishes
+}
+
+struct Did {
+	created, updated, restarted, removed: int
+	other_models: int // of those that were restarted
+	kept, declined: int // clocks
+}
+
+// Of a figure that went only to come back with its model read anew.
+struct _Gone {
+	generation, publication, skeleton, graph: u64
+	names: [str]
+	parents: [int]
+	clocks: ag.Snapshot
+	when: long
+}
+
+struct _Link {
+	entity: ecs.Entity
+	generation, publication: u64
+	skeleton: sk.Skeleton
+}
+
+const _MOST_GONE = 8192
+const _LASTS = 120 // calls of `sync`
+
+struct Bridge {
+	links: {u64: _Link}
+	gone: {u64: _Gone}
+	calls: long
+}
+
+fn bridge() -> Bridge {
+	let links: {u64: _Link} = {}
+	let gone: {u64: _Gone} = {}
+	return Bridge { links: links, gone: gone, calls: 0 }
+}
+
+fn find(b: Bridge, id: u64) -> ecs.Entity = has(b.links, id) ? b.links[id].entity : ecs.nobody()
+
+fn count(b: Bridge) -> int = len(b.links)
+
+fn _in_order[T](m: {u64: T}) -> [u64] {
+	let out = keys(m)
+	sort(out)
+	return out
+}
+
+fn _same_nodes(names, other_names: [str], parents, other_parents: [int]) -> bool {
+	if len(names)!=len(other_names) { return false }
+	for i in 0..len(names) {
+		if names[i]!=other_names[i]||parents[i]!=other_parents[i] { return false }
+	}
+	return true
+}
+
+fn _check(b: Bridge, s: stages.Stage, list: [Source]) -> ! {
+	let seen: {u64: bool} = {}
+	for x in list {
+		if x.id==0 { fail("MotionWeave bridge: source ID must be nonzero") }
+		if has(seen, x.id) { fail("MotionWeave bridge: duplicate source ID") }
+		seen[x.id] = true
+		if x.graph.skeleton.id!=x.skeleton.id { fail("MotionWeave bridge: invalid graph/model") }
+		if !has(b.links, x.id) { continue }
+		let l = b.links[x.id]
+		if !ecs_world.alive(s.world.entities, l.entity) { continue }
+		if let a = stages.of(s.assets, l.entity) {
+			if x.publication!=0&&l.publication!=0&&l.publication!=x.publication&&l.skeleton.id==x.skeleton.id&&stages.is_graph(a, x.graph.id) {
+				fail("MotionWeave bridge: Model asset epoch changed without recompiling AnimationGraph")
+			}
+		}
+	}
+}
+
+// Says what the game has. A list with a fault changes nothing. Without `keep_absent` those that are not in it go.
+fn sync(b: Bridge, s: stages.Stage, list: [Source], keep_absent: bool) -> Did! {
+	_check(b, s, list)?
+	b.calls += 1
+	_forget_old(b)
+	let did = Did { created: 0, updated: 0, restarted: 0, removed: 0, other_models: 0, kept: 0, declined: 0 }
+	let here: {u64: bool} = {}
+	for x in list {
+		here[x.id] = true
+		if has(b.links, x.id)&&ecs_world.alive(s.world.entities, b.links[x.id].entity) { _update(b, s, x, did) } else { _create(b, s, x, did) }
+		if let w = stages.of(s.wishes, b.links[x.id].entity) { _take(w, x.wishes) }
+	}
+	if keep_absent { return did }
+	for id in _in_order(b.links) {
+		if has(here, id) { continue }
+		ecs_world.destroy(s.world, b.links[id].entity)
+		remove(b.links, id)
+		did.removed += 1
+	}
+	return did
+}
+
+fn _take(to, from: hopes.Wishes) {
+	let twin = hopes.copied(from)
+	to.numbers = twin.numbers
+	to.vectors = twin.vectors
+	to.around = twin.around
+}
+
+fn _create(b: Bridge, s: stages.Stage, x: Source, did: Did) {
+	let e = stages.figure(s, x.graph, ecs.nobody())
+	b.links[x.id] = _Link { entity: e, generation: x.generation, publication: x.publication, skeleton: x.skeleton }
+	did.created += 1
+	if !has(b.gone, x.id) { return }
+	let old = b.gone[x.id]
+	remove(b.gone, x.id)
+	// Either the model was read anew, or only the graph of the same one.
+	let anew = old.publication!=x.publication&&old.skeleton!=x.skeleton.id
+	let graph_only = old.publication==x.publication&&old.skeleton==x.skeleton.id&&old.graph!=x.graph.id
+	if old.generation==x.generation&&x.publication!=0&&(anew||graph_only)&&_same_nodes(old.names, x.skeleton.names, old.parents, x.skeleton.parents) {
+		if let p = stages.of(s.players, e) { p.pending = old.clocks }
+		did.kept += 1
+	} else { did.declined += 1 }
+}
+
+fn _update(b: Bridge, s: stages.Stage, x: Source, did: Did) {
+	let l = b.links[x.id]
+	if has(b.gone, x.id) {
+		remove(b.gone, x.id)
+		did.declined += 1
+	}
+	did.updated += 1
+	let other_model = l.publication!=x.publication
+	if let a = stages.of(s.assets, l.entity) {
+		if l.generation!=x.generation||other_model||l.skeleton.id!=x.skeleton.id||!stages.is_graph(a, x.graph.id) {
+			if let p = stages.of(s.players, l.entity) {
+				let clocks = stages.kept_clocks(a, p)
+				p.pending = none
+				let anew = l.skeleton.id!=x.skeleton.id
+				let safe = !anew&&!other_model||anew&&other_model&&l.publication!=0&&x.publication!=0
+				if clocks!=none&&l.generation==x.generation&&safe&&_same_nodes(l.skeleton.names, x.skeleton.names, l.skeleton.parents, x.skeleton.parents) {
+					p.pending = clocks
+					did.kept += 1
+				} else { did.declined += 1 }
+				p.restart = true
+			}
+			stages.forget_shown(s, l.entity)
+			did.restarted += 1
+			if other_model { did.other_models += 1 }
+			a.skeleton = x.skeleton
+			a.graph = x.graph
+		}
+	}
+	b.links[x.id] = _Link { entity: l.entity, generation: x.generation, publication: x.publication, skeleton: x.skeleton }
+}
+
+// Figures that go now, with all that is kept of them. How many there were.
+fn forget(b: Bridge, s: stages.Stage, ids: [u64]) -> int {
+	var count = 0
+	for id in ids {
+		if has(b.gone, id) { remove(b.gone, id) }
+		if has(b.links, id) {
+			_leave(b, s, id)
+			count += 1
+		}
+	}
+	return count
+}
+
+// The same before a model is read anew: the clocks wait a while for the figure with the same id and nodes.
+fn forget_to_reread(b: Bridge, s: stages.Stage, ids: [u64]) -> int {
+	_forget_old(b)
+	var count = 0
+	for id in ids {
+		if !has(b.links, id) { continue }
+		if has(b.gone, id) { remove(b.gone, id) }
+		_keep(b, s, id)
+		_leave(b, s, id)
+		count += 1
+	}
+	return count
+}
+
+fn _leave(b: Bridge, s: stages.Stage, id: u64) {
+	ecs_world.destroy(s.world, b.links[id].entity)
+	remove(b.links, id)
+}
+
+fn _keep(b: Bridge, s: stages.Stage, id: u64) {
+	let l = b.links[id]
+	if l.publication==0 { return }
+	if let a = stages.of(s.assets, l.entity) { if let p = stages.of(s.players, l.entity) {
+		if !stages.fits(a) { return }
+		if let x = a.graph { if let clocks = stages.kept_clocks(a, p) {
+			if len(b.gone)>=_MOST_GONE { _forget_oldest(b) }
+			b.gone[id] = _Gone { generation: l.generation, publication: l.publication, skeleton: l.skeleton.id, graph: x.id, names: l.skeleton.names, parents: l.skeleton.parents,
+				clocks: clocks, when: b.calls }
+			} }
+		} }
+}
+
+fn _forget_oldest(b: Bridge) {
+	var oldest: u64 = 0
+	for id in _in_order(b.gone) {
+		if oldest==0||b.gone[id].when<b.gone[oldest].when { oldest = id }
+	}
+	remove(b.gone, oldest)
+}
+
+fn _forget_old(b: Bridge) {
+	for id in keys(b.gone) {
+		if b.calls-b.gone[id].when>_LASTS { remove(b.gone, id) }
+	}
+}
+
+fn clear(b: Bridge, s: stages.Stage) {
+	for id in _in_order(b.links) { _leave(b, s, id) }
+	let none_gone: {u64: _Gone} = {}
+	b.gone = none_gone
+	b.calls = 0
+}
+
+// ---- what the tools see of a figure (engine/animation/MotionWeaveTelemetry.h)
+
+struct Sample {
+	world, owner, program, domain: str // whose numbers these are; others may not go on with their row
+	sequence: u64
+	value: jt.Tree
+}
+
+const _MOST_MARKS = 16
+const _NOTE = "Published presentation state. Evaluation can be budget-throttled. Program IDs are dependencies, not measured node execution."
+
+// `epoch` is a number of this stage that never comes again, `sequence` that of the frame. None: the figure is not there, or plays nothing yet.
+fn sample(b: Bridge, s: stages.Stage, id, epoch, sequence: u64) -> Sample? {
+	if id==0||epoch==0||sequence==0||!has(b.links, id) { return none }
+	let l = b.links[id]
+	let a = stages.of(s.assets, l.entity)?
+	let p = stages.of(s.players, l.entity)?
+	let out = stages.of(s.shown, l.entity)?
+	let t = stages.of(s.status, l.entity)?
+	let now = p.playing?
+	if p.restart||p.published==0||!stages.is_graph(a, now.graph.id) { return none }
+	let entity = $"{u64(l.entity.gen)<<32|u64(l.entity.index)}"
+	let program = $"{l.publication}:{p.published}"
+	let state = now.graph.states[now.state]
+	let names = ["available", "domain", "scope", "worldEpoch", "sourceId", "sourceGeneration", "presentationEntity", "modelPublication", "graphPublication", "programIdentity",
+		"sequence", "state", "stateTime", "healthy", "errorMessage", "poseValid", "updates", "evaluations", "playbackRestoreAccepted", "playbackRestoreDeclined", "activeProgram",
+		"notifyCount", "notifies", "gpuTimingAvailable", "note"]
+	let marks = now.told[0..min(len(now.told), _MOST_MARKS)]
+	let values = [jt.flag(true), jt.text("motionweave"), jt.text("shared-presentation-ecs"), jt.text($"{epoch}"), jt.text($"{id}"), jt.text($"{l.generation}"), jt.text(entity),
+		jt.text($"{l.publication}"), jt.text($"{p.published}"), jt.text(program), jt.text($"{sequence}"), jt.text(state.id), jt.decimals(f64(now.time), 6),
+		jt.flag(t.healthy&&now.healthy), jt.text(t.fault), jt.flag(out.valid), jt.text($"{t.updates}"), jt.text($"{t.evaluations}"), jt.text($"{p.taken}"), jt.text($"{p.declined}"),
+		jt.list(map(state.program, i => jt.text(now.graph.nodes[i].id))), jt.literal($"{len(now.told)}"),
+		jt.list(map(marks, m => jt.object(["node", "name"], [jt.text(m.node), jt.text(m.name)]))), jt.flag(false), jt.text(_NOTE)]
+	return Sample { world: $"{epoch}", owner: $"{id}:{l.generation}:{entity}", program: program, domain: "motionweave", sequence: sequence, value: jt.object(names, values) }
+}
