@@ -1428,6 +1428,27 @@ FL_STATIC_ASSERT(offsetof(SunView, eye) == 0);
 FL_STATIC_ASSERT(offsetof(SunView, target) == 12);
 FL_STATIC_ASSERT(offsetof(SunView, view) == 24);
 FL_STATIC_ASSERT(offsetof(SunView, aspect) == 28);
+typedef struct ScenePortal { vec3 point; vec3 normal; float enter; float exit; bool shown; } ScenePortal; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ScenePortal) == 36);
+FL_STATIC_ASSERT(FL_ALIGNOF(ScenePortal) == 4);
+FL_STATIC_ASSERT(offsetof(ScenePortal, point) == 0);
+FL_STATIC_ASSERT(offsetof(ScenePortal, normal) == 12);
+FL_STATIC_ASSERT(offsetof(ScenePortal, enter) == 24);
+FL_STATIC_ASSERT(offsetof(ScenePortal, exit) == 28);
+FL_STATIC_ASSERT(offsetof(ScenePortal, shown) == 32);
+typedef struct SceneReach { float seen; float box; bool behind; } SceneReach; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SceneReach) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(SceneReach) == 4);
+FL_STATIC_ASSERT(offsetof(SceneReach, seen) == 0);
+FL_STATIC_ASSERT(offsetof(SceneReach, box) == 4);
+FL_STATIC_ASSERT(offsetof(SceneReach, behind) == 8);
+typedef struct SceneStay { double since; double away; bool gone; bool stayed; } SceneStay; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SceneStay) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(SceneStay) == 8);
+FL_STATIC_ASSERT(offsetof(SceneStay, since) == 0);
+FL_STATIC_ASSERT(offsetof(SceneStay, away) == 8);
+FL_STATIC_ASSERT(offsetof(SceneStay, gone) == 16);
+FL_STATIC_ASSERT(offsetof(SceneStay, stayed) == 17);
 typedef struct PlaceHello { int32_t name; int32_t ticket; int32_t ticket_size; bool good; } PlaceHello; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PlaceHello) == 16);
 FL_STATIC_ASSERT(FL_ALIGNOF(PlaceHello) == 4);
@@ -19060,6 +19081,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__void) == FL_ALIGNOF(void *));
 typedef struct { vec4 (*fn)(void *ctx, vec3, vec3); void *ctx; } fl_fn_vec3_vec3__vec4;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_vec3_vec3__vec4) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_fn_int_str_str__long
+#define FL_TYPE_fl_fn_int_str_str__long
+typedef struct { int64_t (*fn)(void *ctx, int32_t, fl_str, fl_str); void *ctx; } fl_fn_int_str_str__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_str_str__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_int_int__long
+#define FL_TYPE_fl_fn_int_int__long
+typedef struct { int64_t (*fn)(void *ctx, int32_t, int32_t); void *ctx; } fl_fn_int_int__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int__long) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_PlaceBucket
 #define FL_TYPE_fl_arr_PlaceBucket
 typedef struct { PlaceBucket *ptr; int64_t len; } fl_arr_PlaceBucket;
@@ -22380,11 +22411,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_BlockSample) == FL_ALIGNOF(int64_t));
 typedef struct { BlockFrame *ptr; int64_t len; } fl_arr_BlockFrame;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_BlockFrame) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_fn_int_int__long
-#define FL_TYPE_fl_fn_int_int__long
-typedef struct { int64_t (*fn)(void *ctx, int32_t, int32_t); void *ctx; } fl_fn_int_int__long;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int__long) == FL_ALIGNOF(void *));
-#endif
 #ifndef FL_TYPE_fl_fn_long_long_long_long__long
 #define FL_TYPE_fl_fn_long_long_long_long__long
 typedef struct { int64_t (*fn)(void *ctx, int64_t, int64_t, int64_t, int64_t); void *ctx; } fl_fn_long_long_long_long__long;
@@ -25507,6 +25533,33 @@ int32_t nemi_fdg_bench_switches(fl_str walk, fl_str lamps, int32_t first, int32_
 int32_t nemi_fdg_bench_switch_pick(fl_arr_f32 rows, vec3 eye, vec3 forward, float reach);
 bool nemi_fdg_bench_switch_fade(fl_arr_f32 levels, fl_arr_bool on, float seconds, double dt);
 bool nemi_fdg_bench_switch_means(fl_str id, fl_str path, fl_str ref);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_object_edits(int32_t whose, fl_str payload, fl_fn_int_str_str__long know, fl_fn_int_int__long shape, fl_fn_str__void told, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_component_slots(fl_arr_u8 bytes, fl_arr_u8 widths);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u8 nemi_fdg_component_pack(fl_arr_u8 widths, fl_arr_long slots, fl_arr_bool good);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_bytes_hex(fl_arr_u8 bytes);
+bool nemi_fdg_scene_key(fl_str s);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_scene_manifest(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+int64_t nemi_fdg_scene_whole(fl_str s);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_scene_cell_fault(vec3 low, vec3 high, float near, float far, float stay, float again, float wait);
+ScenePortal nemi_fdg_scene_portal(ScenePortal p);
+float nemi_fdg_scene_away(vec3 p, vec3 low, vec3 high);
+SceneReach nemi_fdg_scene_reach(vec3 low, vec3 high, ScenePortal door, bool behind, fl_arr_f32 people);
+SceneStay nemi_fdg_scene_hold(SceneStay s, float distance, float far, float stay, float wait, double now);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_building_way_fault(fl_arr_str names, fl_arr_str ids, fl_arr_str from, fl_arr_str to, fl_arr_int kinds, fl_arr_str lifts, fl_arr_str way_ids, fl_arr_str way_from, fl_arr_str way_to, fl_arr_int actions, fl_str start);
+int32_t nemi_fdg_building_way_lift(fl_str id, fl_arr_str lifts);
+int32_t nemi_fdg_building_way_first(int32_t action);
+int32_t nemi_fdg_building_way_pump(int32_t phase, int32_t from, int32_t to, fl_fn_int__bool ready, fl_fn_int__bool call, fl_fn_int__bool go);
+bool nemi_fdg_building_stream_sound(double enter, double exit, uint64_t places, uint64_t models, uint64_t uploads);
+double nemi_fdg_building_stream_away(fl_arr_f64 row, int32_t turn);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_building_stream_plan(double enter, double exit, int32_t places, int32_t uploads, int32_t kinds, fl_arr_u64 ids, fl_arr_int turns, fl_arr_f64 sizes, fl_arr_bool shown, fl_arr_int models, fl_fn_int__bool ready, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_door_guest(fl_arr_u8 name, fl_arr_u8 a1);
 void nemi_fdg_door_head(int32_t kind, fl_arr_u8 a1);
 int32_t nemi_fdg_door_hello(fl_arr_u8 name, fl_arr_u8 ticket, fl_arr_u8 a2);
