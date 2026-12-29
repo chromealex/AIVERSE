@@ -72,6 +72,7 @@ struct Objects {
 	counts: {str: int}
 	made: int
 	stacks: {str: int}
+	url: str // where the file was written
 }
 
 let _TYPES: {str: int} = {
@@ -429,7 +430,10 @@ fn _read_object(all: Objects, e: fbx_file.Element) -> ! {
 	let type = split.type
 	let name = split.name
 	let props = _props(e)?
-	if e.name=="SceneInfo" { return }
+	if e.name=="SceneInfo" {
+		_info(all, props)
+		return
+	}
 	if e.name=="Collection"&&about!="SelectionSet"||e.name=="CollectionExclusive"&&about!="DisplayLayer" { return }
 	let base = _template(all, e.name, about)
 	let kind = _kind(e.name, about)
@@ -590,6 +594,10 @@ fn _read_takes(all: Objects, e: fbx_file.Element) -> ! {
 
 // Header and settings
 
+fn _info(all: Objects, props: {str: Prop}) {
+	all.url = has(props, "DocumentUrl") ? props["DocumentUrl"].text : ""
+}
+
 fn _header(all: Objects, e: fbx_file.Element) -> str! {
 	var maker = ""
 	var definition: long = -1
@@ -610,7 +618,7 @@ fn _header(all: Objects, e: fbx_file.Element) -> str! {
 				}
 			}
 		}
-		if k.name=="SceneInfo" { _props(k)? }
+		if k.name=="SceneInfo" { _info(all, _props(k)?) }
 	}
 	let old = header>=1004&&has_definition ? definition==127 : all.version<8000
 	all.second = old ? _TICKS : _NEW_TICKS
@@ -825,7 +833,7 @@ fn _read_old(all: Objects, f: fbx_file.File) -> ! {
 fn read(data: str) -> Objects! {
 	let f = fbx_file.read(data)?
 	let all = Objects { version: f.version, of_text: f.of_text, blender: 0, second: f.version<8000 ? _TICKS : _NEW_TICKS, settings: {}, all: [], places: {}, links: [], parts: {}, templates: [],
-		counts: {}, made: 0, stacks: {} }
+		counts: {}, made: 0, stacks: {}, url: "" }
 	if f.version<6000 { _read_old(all, f)? } else { _read_all(all, f)? }
 	return all
 }

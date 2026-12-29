@@ -351,7 +351,7 @@ fn _part(p1: f64, p2: f64, x: f64) -> f64 {
 }
 
 // The nearest whole number, of two equally near ones the even one.
-fn _whole(x: f64) -> f64 {
+fn rounded(x: f64) -> f64 {
 	if abs(x)>=4503599627370496.0 { return x }
 	let f = floor(x)
 	let part = x-f
@@ -368,8 +368,8 @@ fn _outside(c: Curve, at: f64, first: Key, last: Key) -> f64 {
 		return key.value+y*((at-key.time)/x)
 	}
 	if way.how=='C'||way.times==0 { return key.value }
-	let from = _whole(first.time*c.second)
-	let to = _whole(last.time*c.second)
+	let from = rounded(first.time*c.second)
+	let to = rounded(last.time*c.second)
 	let time = at*c.second
 	let over = early ? from-time : time-to
 	let size = to-from
@@ -432,5 +432,5 @@ test "keys and values" {
 	let c = read(e, 10.0)?
 	assert len(c.keys)==3&&c.most==4.0&&at(c, 0.5, 9.0)==0.5&&at(c, 1.5, 9.0)==2.5&&at(c, -1.0, 9.0)==0.0
 	assert at(c, 2.5, 9.0)==0.5&&at(c, 1.0, 9.0)==1.0
-	assert _whole(2.5)==2.0&&_whole(3.5)==4.0&&_whole(-2.5)==-2.0
+	assert rounded(2.5)==2.0&&rounded(3.5)==4.0&&rounded(-2.5)==-2.0
 }

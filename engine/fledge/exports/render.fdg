@@ -252,8 +252,8 @@ value struct DraftCorners {
 	a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p: int
 }
 
-// What comes as bytes: lists of i32 and f32, or a name. Those of a mesh, a part, a node or a material come after it.
-enum More { Planes, Branches, Leaves, Clusters, Rows, RowBytes, Baked, Variant, LightName, Light, NodeBends, MeshBends, BendName, Simpler, Looks, Moves, Scatter }
+// What comes as bytes: lists of i32 and f32, or a name. Those of a mesh, a part, a node, a material or a clip come after it.
+enum More { Planes, Branches, Leaves, Clusters, Rows, RowBytes, Baked, Variant, LightName, Light, NodeBends, MeshBends, BendName, Simpler, Looks, Moves, Scatter, Times }
 
 // The engine keeps what it gets.
 struct _Taker {
@@ -357,6 +357,7 @@ fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
 	}
 	for c in d.clips {
 		to.clip(c.length, c.name)
+		if c.rate>0.0||c.begin!=0.0 { to.more(More.Times, _floats([c.begin, c.rate])) }
 		for h in c.channels {
 			let path = h.path==model_draft.Path.Place ? 0 : h.path==model_draft.Path.Turn ? 1 : h.path==model_draft.Path.Size ? 2 : 3
 			to.channel(DraftChannel { node: h.node, path: path, times: len(h.times), values: len(h.values), join: h.join==model_draft.Join.Steps ? 0 : h.join==model_draft.Join.Lines ? 1 : 2 })

@@ -303,6 +303,10 @@ struct Taker {
             fill(p.morphDeltas, after(4));
             break;
         }
+        case More_Times:
+            std::memcpy(&m.clips.back().sourceStart, bytes.data(), 4);
+            std::memcpy(&m.clips.back().sourceFps, bytes.data() + 4, 4);
+            break;
         case More_Scatter: m.materials.back().subsurface = subsurfaceFrom(bytes); break;
         }
     }

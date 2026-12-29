@@ -255,7 +255,7 @@ fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
 	if turret>=0&&barrel>=0 { d.nodes[barrel+1].parent = turret+1 }
 	for i in 0..int(count) { model_draft.put(d.nodes[i+1], _local(r, 0, i, turret, barrel)) }
 	if r.frames>1 {
-		let clip = model_draft.Clip { name: "Idle", length: f32(r.frames)/_RATE, channels: [] }
+		let clip = model_draft.clip("Idle", f32(r.frames)/_RATE)
 		let times = map(range(0, r.frames), f => f32(f)/_RATE)
 		for i in 0..int(count) { model_draft.follow(clip, i+1, times, map(range(0, r.frames), f => _local(r, f, i, turret, barrel))) }
 		push(d.clips, clip)
