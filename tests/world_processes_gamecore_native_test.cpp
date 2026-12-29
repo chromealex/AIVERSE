@@ -975,7 +975,8 @@ static void checkPlanetNutrients(){
     const auto up=surface.cellDir(cell),target=surface.cellDir(dest);
     nw::WaterSphereComponent ocean;ocean.center=game::Surface::anchor(0);
     ocean.surfaceRadius=70_fx;ocean.floorRadius=50_fx;ocean.currentSpeed=10_fx;
-    ocean.axis=nw::sphereCross(up,fxNormalize(target-up*target.dot(up)));
+    const auto ahead=fxNormalize(target-up*target.dot(up));
+    ocean.axis={up.y*ahead.z-up.z*ahead.y,up.z*ahead.x-up.x*ahead.z,up.x*ahead.y-up.y*ahead.x};
     ecs.add<nw::WaterSphereComponent>(sea,ocean);
     ForestNutrientCycleSettings cfg;cfg.intervalTicks=1;
     const auto rain=[](std::string_view,Vec3){return evolve::PlanetNutrientWeather{1000,1000};};

@@ -11479,7 +11479,7 @@ extern void x_nemi_menu_log(const char *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "
 #define x_fdg_unicode_codes fdg_unicode_codes
 #define x_fdg_unicode_change fdg_unicode_change
 static void * f_game_menus(tn_str * v0);
-static int64_t f_nemi_menu_load(tn_str * v0);
+static inline int64_t f_nemi_menu_load(tn_str * v0);
 static void f_nemi_menu_show(int64_t v0, uint8_t v1);
 static void f_nemi_menu_front(int64_t v0);
 static void f_nemi_menu_close(int64_t v0);
@@ -11488,8 +11488,8 @@ static void f_nemi_menu_value(tn_str * v0, tn_str * v1);
 static void f_nemi_menu_profile(tn_str * v0, uint8_t v1);
 static tn_str * f_nemi_menu_changed(void);
 static void f_nemi_menu_params(tn_str * v0, tn_str * v1, uint8_t v2);
-static uint8_t f_nemi_menu_hook(tn_str * v0, tn_str * v1);
-static uint8_t f_nemi_menu_call(tn_str * v0);
+static inline uint8_t f_nemi_menu_hook(tn_str * v0, tn_str * v1);
+static inline uint8_t f_nemi_menu_call(tn_str * v0);
 static void f_nemi_menu_choice(tn_str * v0, tn_str * v1);
 static void f_nemi_menu_event(tn_str * v0, tn_str * v1);
 static void f_nemi_menu_current(tn_str * v0);
@@ -11497,10 +11497,10 @@ static void f_nemi_menu_answer(tn_str * v0);
 static void f_nemi_menu_done(int32_t v0, tn_str * v1);
 static tn_str * f_nemi_menu_data(tn_str * v0);
 static tn_str * f_nemi_menu_text(tn_str * v0, tn_str * v1, double v2);
-static uint8_t f_nemi_menu_has_text(tn_str * v0);
-static uint8_t f_nemi_menu_is(tn_str * v0);
+static inline uint8_t f_nemi_menu_has_text(tn_str * v0);
+static inline uint8_t f_nemi_menu_is(tn_str * v0);
 static void f_nemi_menu_engine_menu(uint8_t v0);
-static double f_nemi_menu_now(void);
+static inline double f_nemi_menu_now(void);
 static void f_nemi_menu_service(tn_str * v0, tn_str * v1, int32_t v2);
 static void f_nemi_menu_log(tn_str * v0);
 static tn_enum * f_read_data(tn_str * v0);
@@ -11512,13 +11512,13 @@ static void f_send_shop(S_1_Menus * v0);
 static void f_changed(S_1_Menus * v0);
 static tn_enum * f_local_text(tn_enum * v0);
 static tn_str * f_price_text(tn_enum * v0);
-static uint8_t f_owned(S_1_Menus * v0, tn_enum * v1);
-static double f_cooldown(S_1_Menus * v0, tn_str * v1);
+static inline uint8_t f_owned(S_1_Menus * v0, tn_enum * v1);
+static inline double f_cooldown(S_1_Menus * v0, tn_str * v1);
 static tn_enum * f_or(tn_enum * v0, tn_enum * v1);
 static void f_prepare(S_1_Menus * v0);
 static tn_str * f_rows_menus(S_1_Menus * v0, tn_str * v1);
 static tn_str * f_buy(S_1_Menus * v0, tn_str * v1);
-static uint8_t f_grant(S_1_Menus * v0, tn_enum * v1);
+static inline uint8_t f_grant(S_1_Menus * v0, tn_enum * v1);
 static void f_watched(S_1_Menus * v0, tn_str * v1);
 static void f_no_screen(tn_str * v0);
 static void f_update_safe(void);
@@ -11526,24 +11526,24 @@ static tn_str * f_top(S_1_Menus * v0);
 static tn_str * f_current(S_1_Menus * v0);
 static void f_push_screen(S_1_Menus * v0, tn_str * v1);
 static tn_str * f_pop_screen(S_1_Menus * v0);
-static uint8_t f_load(S_1_Menus * v0, tn_str * v1);
-static uint8_t f_prepared(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3);
+static inline uint8_t f_load(S_1_Menus * v0, tn_str * v1);
+static inline uint8_t f_prepared(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3);
 static void f_apply(S_1_Menus * v0);
 static void f_tell_model(S_1_Menus * v0, tn_str * v1);
 static void f_opened(S_1_Menus * v0, tn_str * v1);
 static void f_enter(S_1_Menus * v0, tn_str * v1);
 static void f_leave(S_1_Menus * v0, tn_str * v1);
-static uint8_t f_open_menus(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3);
-static uint8_t f_swap(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3);
-static uint8_t f_reset(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3);
-static uint8_t f_popup(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3);
-static uint8_t f_close_popup(S_1_Menus * v0, tn_str * v1);
-static uint8_t f_back(S_1_Menus * v0);
+static inline uint8_t f_open_menus(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3);
+static inline uint8_t f_swap(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3);
+static inline uint8_t f_reset(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3);
+static inline uint8_t f_popup(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3);
+static inline uint8_t f_close_popup(S_1_Menus * v0, tn_str * v1);
+static inline uint8_t f_back(S_1_Menus * v0);
 static void f_unload(S_1_Menus * v0);
 static void f_reload(S_1_Menus * v0);
-static uint8_t f_preview(S_1_Menus * v0, tn_str * v1, tn_str * v2);
-static uint8_t f_begin(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3);
-static uint8_t f_boot(S_1_Menus * v0, uint8_t v1);
+static inline uint8_t f_preview(S_1_Menus * v0, tn_str * v1, tn_str * v2);
+static inline uint8_t f_begin(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3);
+static inline uint8_t f_boot(S_1_Menus * v0, uint8_t v1);
 static void f_show_ready(S_1_Menus * v0, tn_str * v1, tn_enum * v2);
 static tn_enum * f_result_rules(void);
 static void f_fill_part(S_1_Menus * v0, tn_str * v1);
@@ -11554,32 +11554,32 @@ static void f_call(S_1_Menus * v0, tn_str * v1);
 static void f_act(S_1_Menus * v0, tn_str * v1, tn_arr * v2);
 static void f_play(S_1_Menus * v0, int64_t v1);
 static void f_on_event(S_1_Menus * v0, tn_str * v1, tn_str * v2);
-static uint8_t f_on_ask(S_1_Menus * v0, tn_str * v1, tn_str * v2, tn_str * v3);
+static inline uint8_t f_on_ask(S_1_Menus * v0, tn_str * v1, tn_str * v2, tn_str * v3);
 static tn_str * f_first_screen(S_1_Menus * v0);
 static void f_on_goods(S_1_Menus * v0, tn_str * v1, tn_str * v2, tn_enum * v3);
 static S_2_Reader * f_reader(tn_str * v0);
 static void f_space(S_2_Reader * v0);
 static void f_done(S_2_Reader * v0);
-static uint8_t f_take_json(S_2_Reader * v0, int32_t v1);
-static uint8_t f_null(S_2_Reader * v0);
-static uint8_t f_open_json(S_2_Reader * v0, int32_t v1);
-static uint8_t f_next_item(S_2_Reader * v0);
-static uint8_t f_next_key(S_2_Reader * v0);
+static inline uint8_t f_take_json(S_2_Reader * v0, int32_t v1);
+static inline uint8_t f_null(S_2_Reader * v0);
+static inline uint8_t f_open_json(S_2_Reader * v0, int32_t v1);
+static inline uint8_t f_next_item(S_2_Reader * v0);
+static inline uint8_t f_next_key(S_2_Reader * v0);
 static tn_str * f_string(S_2_Reader * v0);
 static tn_str * f_utf8(int32_t v0);
 static tn_str * f_number_text(S_2_Reader * v0);
-static double f_number_json(S_2_Reader * v0);
-static int32_t f_int_of(S_2_Reader * v0);
-static int64_t f_long_of(S_2_Reader * v0);
-static int32_t f_int_in(S_2_Reader * v0, int32_t v1, int32_t v2);
-static int64_t f_long_in(S_2_Reader * v0, int64_t v1, int64_t v2);
+static inline double f_number_json(S_2_Reader * v0);
+static inline int32_t f_int_of(S_2_Reader * v0);
+static inline int64_t f_long_of(S_2_Reader * v0);
+static inline int32_t f_int_in(S_2_Reader * v0, int32_t v1, int32_t v2);
+static inline int64_t f_long_in(S_2_Reader * v0, int64_t v1, int64_t v2);
 static tn_str * f_whole_json(S_2_Reader * v0);
-static int32_t f_key_int(S_2_Reader * v0);
-static int64_t f_key_long(S_2_Reader * v0);
+static inline int32_t f_key_int(S_2_Reader * v0);
+static inline int64_t f_key_long(S_2_Reader * v0);
 static void f_invalid(S_2_Reader * v0, tn_str * v1);
 static void f_missing_json(S_2_Reader * v0, tn_str * v1, tn_str * v2);
 static void f_bad(S_2_Reader * v0, tn_str * v1, tn_str * v2);
-static uint8_t f_bool_of(S_2_Reader * v0);
+static inline uint8_t f_bool_of(S_2_Reader * v0);
 static tn_enum * f_parse(tn_str * v0);
 static tn_enum * f_value(S_2_Reader * v0);
 static void f_skip(S_2_Reader * v0);
@@ -11594,7 +11594,7 @@ static void f_put_str(void * v0, tn_str * v1);
 static void f_put_int(void * v0, int64_t v1);
 static void f_put_num(void * v0, double v1);
 static void f_put_json(tn_enum * v0, void * v1, int32_t v2);
-static int32_t f_deeper(int32_t v0);
+static inline int32_t f_deeper(int32_t v0);
 static void f_item_json(void * v0, int32_t v1, int32_t v2);
 static void f_field_json(void * v0, int32_t v1, int32_t v2, tn_str * v3);
 static void f_key_json(void * v0, int32_t v1, int32_t v2, tn_str * v3);
@@ -11603,15 +11603,15 @@ static tn_enum * f_get(tn_enum * v0, tn_str * v1);
 static tn_enum * f___(tn_enum * v0, tn_str * v1);
 static tn_enum * f_at(tn_enum * v0, int32_t v1);
 static tn_arr * f_items(tn_enum * v0);
-static double f_number_of(tn_enum * v0);
+static inline double f_number_of(tn_enum * v0);
 static tn_str * f_str_of(tn_enum * v0);
-static int32_t f_numeric_rows(S_2_Reader * v0, tn_str * v1, tn_arr * v2);
+static inline int32_t f_numeric_rows(S_2_Reader * v0, tn_str * v1, tn_arr * v2);
 static tn_enum * f_copied(tn_enum * v0);
 static tn_map * f_named(tn_enum * v0);
-static double f_number_profiles(tn_enum * v0);
-static uint8_t f_missing_profiles(tn_enum * v0);
-static uint8_t f_truth(tn_enum * v0);
-static uint8_t f_counts(tn_enum * v0);
+static inline double f_number_profiles(tn_enum * v0);
+static inline uint8_t f_missing_profiles(tn_enum * v0);
+static inline uint8_t f_truth(tn_enum * v0);
+static inline uint8_t f_counts(tn_enum * v0);
 static void f_fill(tn_enum * v0, tn_enum * v1);
 static void f_merge(tn_map * v0, tn_enum * v1);
 static tn_enum * f_place(tn_map * v0, tn_str * v1, uint8_t v2);
@@ -11621,15 +11621,15 @@ static void f_add(tn_map * v0, tn_str * v1, double v2);
 static tn_str * f_lacking(tn_map * v0, tn_enum * v1);
 static void f_pay(tn_map * v0, tn_enum * v1);
 static void f_give(tn_map * v0, tn_enum * v1);
-static int64_t f_stars_of(tn_map * v0, int64_t v1);
+static inline int64_t f_stars_of(tn_map * v0, int64_t v1);
 static tn_arr * f_levels(tn_map * v0, tn_enum * v1);
-static double f_or_number(tn_enum * v0, double v1);
-static double f_need(tn_map * v0, tn_enum * v1);
+static inline double f_or_number(tn_enum * v0, double v1);
+static inline double f_need(tn_map * v0, tn_enum * v1);
 static tn_enum * f_level(tn_map * v0, tn_enum * v1);
 static tn_enum * f_reward(tn_map * v0, uint8_t v1, tn_enum * v2);
 static tn_enum * f_shown(tn_enum * v0);
-static double f_limit(tn_arr * v0, int32_t v1, double v2);
-static uint8_t f_stars(tn_map * v0, tn_enum * v1, tn_enum * v2);
+static inline double f_limit(tn_arr * v0, int32_t v1, double v2);
+static inline uint8_t f_stars(tn_map * v0, tn_enum * v1, tn_enum * v2);
 static tn_map * f_sample(tn_str * v0);
 static void * f_out(void);
 static void f_raw_core(void * v0, tn_str * v1, int64_t v2);
@@ -11640,43 +11640,43 @@ static void f_field_core(void * v0, int32_t v1, int32_t v2, tn_str * v3, int64_t
 static void f_key_core(void * v0, int32_t v1, int32_t v2, tn_str * v3, int64_t v4);
 static void f_end(void * v0, int32_t v1, int32_t v2);
 static tn_str * f_take_core(void * v0);
-static int64_t f_plain(tn_str * v0, int64_t v1, int64_t v2);
-static uint8_t f_same(tn_str * v0, int64_t v1, int64_t v2, int64_t v3, tn_str * v4, int64_t v5);
-static int64_t f_slot(tn_str * v0, int64_t v1, int64_t v2, int64_t v3);
-static int64_t f_closing(tn_str * v0, int64_t v1, int64_t v2);
+static inline int64_t f_plain(tn_str * v0, int64_t v1, int64_t v2);
+static inline uint8_t f_same(tn_str * v0, int64_t v1, int64_t v2, int64_t v3, tn_str * v4, int64_t v5);
+static inline int64_t f_slot(tn_str * v0, int64_t v1, int64_t v2, int64_t v3);
+static inline int64_t f_closing(tn_str * v0, int64_t v1, int64_t v2);
 static tn_str * f_unescape(tn_str * v0, int64_t v1, int64_t v2, int64_t v3, tn_arr * v4, int64_t v5);
-static int64_t f_rows_core(tn_str * v0, int64_t v1, int64_t v2, tn_str * v3, int64_t v4, tn_arr * v5, int64_t v6, int64_t v7);
-static int64_t f_number_core(tn_str * v0, int64_t v1, int64_t v2, tn_arr * v3, int64_t v4);
-static int64_t f_whole_core(tn_str * v0, int64_t v1, int64_t v2, tn_arr * v3, int64_t v4);
+static inline int64_t f_rows_core(tn_str * v0, int64_t v1, int64_t v2, tn_str * v3, int64_t v4, tn_arr * v5, int64_t v6, int64_t v7);
+static inline int64_t f_number_core(tn_str * v0, int64_t v1, int64_t v2, tn_arr * v3, int64_t v4);
+static inline int64_t f_whole_core(tn_str * v0, int64_t v1, int64_t v2, tn_arr * v3, int64_t v4);
 static void f_fail(S_2_Reader * v0, tn_str * v1);
 static void f_expected(S_2_Reader * v0, tn_str * v1);
-static uint8_t f_close_core(S_2_Reader * v0);
+static inline uint8_t f_close_core(S_2_Reader * v0);
 static tn_str * f_known(S_2_Reader * v0, int32_t v1, int32_t v2);
-static int32_t f_hex4(tn_str * v0, int32_t v1, int32_t v2);
+static inline int32_t f_hex4(tn_str * v0, int32_t v1, int32_t v2);
 static tn_str * f_num_core(S_2_Reader * v0);
 static tn_str * f_escape(tn_str * v0);
 static tn_str * f_escape_from(tn_str * v0, int32_t v1);
-static uint8_t f_is_letter(int32_t v0);
-static uint8_t f_is_digit(int32_t v0);
-static uint8_t f_is_space(int32_t v0);
-static int32_t f_len(tn_str * v0);
-static int32_t f_width_unicode(tn_str * v0);
+static inline uint8_t f_is_letter(int32_t v0);
+static inline uint8_t f_is_digit(int32_t v0);
+static inline uint8_t f_is_space(int32_t v0);
+static inline int32_t f_len(tn_str * v0);
+static inline int32_t f_width_unicode(tn_str * v0);
 static tn_str * f_upper(tn_str * v0);
 static tn_str * f_lower(tn_str * v0);
 static tn_str * f_nfc(tn_str * v0);
 static tn_arr * f_chars(tn_str * v0);
 static tn_arr * f_codes_unicode(tn_str * v0);
 static S_6_Scan * f_scan(tn_str * v0);
-static int64_t f_count(tn_str * v0, void * v1);
+static inline int64_t f_count(tn_str * v0, void * v1);
 static E3 f_next(S_6_Scan * v0);
 static tn_str * f_char(int32_t v0);
-static int64_t f_count_clusters(tn_str * v0, int64_t v1);
-static int64_t f_width_core(tn_str * v0, int64_t v1);
-static int64_t f_starts(tn_str * v0, int64_t v1);
-static int64_t f_codes_core(tn_str * v0, int64_t v1, tn_arr * v2, tn_arr * v3, int64_t v4);
+static inline int64_t f_count_clusters(tn_str * v0, int64_t v1);
+static inline int64_t f_width_core(tn_str * v0, int64_t v1);
+static inline int64_t f_starts(tn_str * v0, int64_t v1);
+static inline int64_t f_codes_core(tn_str * v0, int64_t v1, tn_arr * v2, tn_arr * v3, int64_t v4);
 static tn_str * f_change(tn_str * v0, int64_t v1, int32_t v2);
-static int32_t f_bytes(tn_str * v0);
-static int32_t f_size(tn_str * v0, int32_t v1, int32_t v2);
+static inline int32_t f_bytes(tn_str * v0);
+static inline int32_t f_size(tn_str * v0, int32_t v1, int32_t v2);
 static tn_map * f_r_Mstr_e0(S_2_Reader * v0);
 static tn_map * f_r_Mstr_str(S_2_Reader * v0);
 static S_1_Offer * f_r_s0(S_2_Reader * v0);
@@ -11702,7 +11702,7 @@ static tn_str * f_write_s1(S_1_Menus * v0, int32_t v1);
 static tn_str * f_write_float(double v0, int32_t v1);
 static void f_w_Ae0(tn_arr * v0, void * v1, int32_t v2);
 static tn_str * f_write_Ae0(tn_arr * v0, int32_t v1);
-static uint8_t f_game_menus_lambda(void * v0, tn_str * v1, tn_str * v2, tn_str * v3);
+static inline uint8_t f_game_menus_lambda(void * v0, tn_str * v1, tn_str * v2, tn_str * v3);
 static tn_str * f_update_safe_lambda(void * v0, tn_str * v1);
 struct c2238 { tn_str * * p2238; tn_str * *o2238; };
 static void w2238(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
@@ -11733,7 +11733,7 @@ void * t2 = tn_alloc(12);
 *(S_1_Menus * *)((char *)t2 + 8) = v1;
 return t2;
 }
-static int64_t f_nemi_menu_load(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_nemi_menu_load(s0); }
+static inline int64_t f_nemi_menu_load(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_nemi_menu_load(s0); }
 static void f_nemi_menu_show(int64_t v0, uint8_t v1) { x_nemi_menu_show(v0, v1); }
 static void f_nemi_menu_front(int64_t v0) { x_nemi_menu_front(v0); }
 static void f_nemi_menu_close(int64_t v0) { x_nemi_menu_close(v0); }
@@ -11742,8 +11742,8 @@ static void f_nemi_menu_value(tn_str * v0, tn_str * v1) { char b0[64]; char *s0 
 static void f_nemi_menu_profile(tn_str * v0, uint8_t v1) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); x_nemi_menu_profile(s0, v1); }
 static tn_str * f_nemi_menu_changed(void) { return tn_from_cstr(x_nemi_menu_changed()); }
 static void f_nemi_menu_params(tn_str * v0, tn_str * v1, uint8_t v2) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); char b1[64]; char *s1 = tn_cstr_at(v1, b1, 1); x_nemi_menu_params(s0, s1, v2); }
-static uint8_t f_nemi_menu_hook(tn_str * v0, tn_str * v1) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); char b1[64]; char *s1 = tn_cstr_at(v1, b1, 1); return x_nemi_menu_hook(s0, s1) != 0; }
-static uint8_t f_nemi_menu_call(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_nemi_menu_call(s0) != 0; }
+static inline uint8_t f_nemi_menu_hook(tn_str * v0, tn_str * v1) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); char b1[64]; char *s1 = tn_cstr_at(v1, b1, 1); return x_nemi_menu_hook(s0, s1) != 0; }
+static inline uint8_t f_nemi_menu_call(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_nemi_menu_call(s0) != 0; }
 static void f_nemi_menu_choice(tn_str * v0, tn_str * v1) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); char b1[64]; char *s1 = tn_cstr_at(v1, b1, 1); x_nemi_menu_choice(s0, s1); }
 static void f_nemi_menu_event(tn_str * v0, tn_str * v1) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); char b1[64]; char *s1 = tn_cstr_at(v1, b1, 1); x_nemi_menu_event(s0, s1); }
 static void f_nemi_menu_current(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); x_nemi_menu_current(s0); }
@@ -11751,10 +11751,10 @@ static void f_nemi_menu_answer(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at
 static void f_nemi_menu_done(int32_t v0, tn_str * v1) { char b1[64]; char *s1 = tn_cstr_at(v1, b1, 1); x_nemi_menu_done(v0, s1); }
 static tn_str * f_nemi_menu_data(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return tn_from_cstr(x_nemi_menu_data(s0)); }
 static tn_str * f_nemi_menu_text(tn_str * v0, tn_str * v1, double v2) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); char b1[64]; char *s1 = tn_cstr_at(v1, b1, 1); return tn_from_cstr(x_nemi_menu_text(s0, s1, v2)); }
-static uint8_t f_nemi_menu_has_text(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_nemi_menu_has_text(s0) != 0; }
-static uint8_t f_nemi_menu_is(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_nemi_menu_is(s0) != 0; }
+static inline uint8_t f_nemi_menu_has_text(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_nemi_menu_has_text(s0) != 0; }
+static inline uint8_t f_nemi_menu_is(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); return x_nemi_menu_is(s0) != 0; }
 static void f_nemi_menu_engine_menu(uint8_t v0) { x_nemi_menu_engine_menu(v0); }
-static double f_nemi_menu_now(void) { return x_nemi_menu_now(); }
+static inline double f_nemi_menu_now(void) { return x_nemi_menu_now(); }
 static void f_nemi_menu_service(tn_str * v0, tn_str * v1, int32_t v2) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); char b1[64]; char *s1 = tn_cstr_at(v1, b1, 1); x_nemi_menu_service(s0, s1, v2); }
 static void f_nemi_menu_log(tn_str * v0) { char b0[64]; char *s0 = tn_cstr_at(v0, b0, 0); x_nemi_menu_log(s0); }
 static tn_enum * f_read_data(tn_str * v0) {
@@ -12122,7 +12122,7 @@ tn_side_exit(&sv0);
 own3 = 0;
 return v3;
 }
-static uint8_t f_owned(S_1_Menus * v0, tn_enum * v1) {
+static inline uint8_t f_owned(S_1_Menus * v0, tn_enum * v1) {
 tn_map * v2;
 tn_str * v3;
 static const struct { int32_t len; char d[5]; } s127 = { 4, { 111,110,99,101,0 } };
@@ -12158,7 +12158,7 @@ return 0;
 int32_t t143 = v2->len;
 return (t143 > 0);
 }
-static double f_cooldown(S_1_Menus * v0, tn_str * v1) {
+static inline double f_cooldown(S_1_Menus * v0, tn_str * v1) {
 tn_enum * v2;
 tn_enum * v3;
 tn_map * t144 = v0->f3;
@@ -12569,7 +12569,7 @@ f_nemi_menu_event(((tn_str *)&s338), t342);
 static const struct { int32_t len; char d[7]; } s343 = { 6, { 91,116,114,117,101,93,0 } };
 return ((tn_str *)&s343);
 }
-static uint8_t f_grant(S_1_Menus * v0, tn_enum * v1) {
+static inline uint8_t f_grant(S_1_Menus * v0, tn_enum * v1) {
 tn_str * v2;
 tn_str * v3;
 tn_map * v4;
@@ -12772,7 +12772,7 @@ tn_str * t441 = f_current(v0);
 f_nemi_menu_current(t441);
 return v1;
 }
-static uint8_t f_load(S_1_Menus * v0, tn_str * v1) {
+static inline uint8_t f_load(S_1_Menus * v0, tn_str * v1) {
 int64_t v2;
 tn_str * v3;
 tn_map * t442 = v0->f6;
@@ -12809,7 +12809,7 @@ f_show_ready(v0, ((tn_str *)&s451), t453);
 }
 return 1;
 }
-static uint8_t f_prepared(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3) {
+static inline uint8_t f_prepared(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3) {
 tn_map * t454 = v0->f8;
 static const struct { int32_t len; char d[1]; } s455 = { 0, { 0 } };
 tn_str * *p456 = tn_map_find(t454, (int64_t)v1, 1);
@@ -12925,7 +12925,7 @@ tn_str * t507 = tn_concat_n((tn_str *[]){ ((tn_str *)&s504), t505, ((tn_str *)&s
 f_nemi_menu_event(((tn_str *)&s503), t507);
 tn_release(mark);
 }
-static uint8_t f_open_menus(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3) {
+static inline uint8_t f_open_menus(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3) {
 uint8_t t508 = f_prepared(v0, v1, v2, v3);
 if ((!t508)) {
 return 0;
@@ -12940,7 +12940,7 @@ f_push_screen(v0, v1);
 f_enter(v0, v1);
 return 1;
 }
-static uint8_t f_swap(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3) {
+static inline uint8_t f_swap(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3) {
 uint8_t t512 = f_prepared(v0, v1, v2, v3);
 if ((!t512)) {
 return 0;
@@ -12955,7 +12955,7 @@ f_push_screen(v0, v1);
 f_enter(v0, v1);
 return 1;
 }
-static uint8_t f_reset(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3) {
+static inline uint8_t f_reset(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3) {
 uint8_t t516 = f_prepared(v0, v1, v2, v3);
 if ((!t516)) {
 return 0;
@@ -12978,7 +12978,7 @@ f_nemi_menu_current(t521);
 f_enter(v0, v1);
 return 1;
 }
-static uint8_t f_popup(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3) {
+static inline uint8_t f_popup(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3) {
 uint8_t t522 = f_prepared(v0, v1, v2, v3);
 if ((!t522)) {
 return 0;
@@ -12999,7 +12999,7 @@ f_nemi_menu_current(v1);
 f_enter(v0, v1);
 return 1;
 }
-static uint8_t f_close_popup(S_1_Menus * v0, tn_str * v1) {
+static inline uint8_t f_close_popup(S_1_Menus * v0, tn_str * v1) {
 int32_t v2;
 tn_str * v3;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
@@ -13032,7 +13032,7 @@ tn_ks = ks; tn_ksd = 0;
 f_apply(v0);
 return 1;
 }
-static uint8_t f_back(S_1_Menus * v0) {
+static inline uint8_t f_back(S_1_Menus * v0) {
 tn_str * t535 = f_current(v0);
 static const struct { int32_t len; char d[1]; } s536 = { 0, { 0 } };
 uint8_t t537 = ((uint8_t)!tn_streq(t535, ((tn_str *)&s536)));
@@ -13118,7 +13118,7 @@ tn_str * t571 = f_current(v0);
 f_opened(v0, t571);
 }
 }
-static uint8_t f_preview(S_1_Menus * v0, tn_str * v1, tn_str * v2) {
+static inline uint8_t f_preview(S_1_Menus * v0, tn_str * v1, tn_str * v2) {
 tn_enum * v3;
 tn_str * v4;
 v0->f15 = 1;
@@ -13158,12 +13158,12 @@ return t588;
 uint8_t t590 = f_reset(v0, v1, v2, 1);
 return t590;
 }
-static uint8_t f_begin(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3) {
+static inline uint8_t f_begin(S_1_Menus * v0, tn_str * v1, tn_str * v2, uint8_t v3) {
 f_nemi_menu_engine_menu(0);
 uint8_t t591 = f_reset(v0, v1, v2, v3);
 return t591;
 }
-static uint8_t f_boot(S_1_Menus * v0, uint8_t v1) {
+static inline uint8_t f_boot(S_1_Menus * v0, uint8_t v1) {
 tn_str * v2;
 uint8_t t592 = v1;
 if (!t592) {
@@ -14200,7 +14200,7 @@ if (1) {
 } else
 __builtin_unreachable();
 }
-static uint8_t f_on_ask(S_1_Menus * v0, tn_str * v1, tn_str * v2, tn_str * v3) {
+static inline uint8_t f_on_ask(S_1_Menus * v0, tn_str * v1, tn_str * v2, tn_str * v3) {
 tn_enum * v4;
 tn_enum * v5;
 tn_str * t1002 = v1;
@@ -14817,7 +14817,7 @@ tn_ks = ks; tn_ksd = 0;
 f_fail(v0, t1239);
 }
 }
-static uint8_t f_take_json(S_2_Reader * v0, int32_t v1) {
+static inline uint8_t f_take_json(S_2_Reader * v0, int32_t v1) {
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 f_space(v0);
 int32_t t1240 = v0->f1;
@@ -14845,7 +14845,7 @@ tn_ks = ks; tn_ksd = 0;
 f_expected(v0, t1252);
 return 0;
 }
-static uint8_t f_null(S_2_Reader * v0) {
+static inline uint8_t f_null(S_2_Reader * v0) {
 tn_str * v1;
 int32_t v2;
 f_space(v0);
@@ -14894,7 +14894,7 @@ return 1;
 }
 return 0;
 }
-static uint8_t f_open_json(S_2_Reader * v0, int32_t v1) {
+static inline uint8_t f_open_json(S_2_Reader * v0, int32_t v1) {
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_ks = ks; tn_ksd = 0;
 uint8_t t1274 = f_take_json(v0, v1);
@@ -14913,7 +14913,7 @@ f_fail(v0, ((tn_str *)&s1278));
 }
 return 1;
 }
-static uint8_t f_next_item(S_2_Reader * v0) {
+static inline uint8_t f_next_item(S_2_Reader * v0) {
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 f_space(v0);
 int32_t t1279 = v0->f1;
@@ -14959,7 +14959,7 @@ tn_str * t1298 = v0->f3;
 static const struct { int32_t len; char d[1]; } s1299 = { 0, { 0 } };
 return ((uint8_t)tn_streq(t1298, ((tn_str *)&s1299)));
 }
-static uint8_t f_next_key(S_2_Reader * v0) {
+static inline uint8_t f_next_key(S_2_Reader * v0) {
 tn_str * v1;
 int32_t v2;
 int32_t v3;
@@ -15584,7 +15584,7 @@ v0->f1 = v3;
 tn_str * t1513 = tn_slice(v1, v2, (int64_t)v3, 50331903);
 return t1513;
 }
-static double f_number_json(S_2_Reader * v0) {
+static inline double f_number_json(S_2_Reader * v0) {
 int64_t v1;
 tn_str * v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
@@ -15626,7 +15626,7 @@ return (0.0);
 double t1532 = tn_parse_float(v2, 50331920);
 return t1532;
 }
-static int32_t f_int_of(S_2_Reader * v0) {
+static inline int32_t f_int_of(S_2_Reader * v0) {
 int64_t v1;
 tn_str * v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
@@ -15685,7 +15685,7 @@ return 0;
 int32_t t1559 = tn_parse_int(v2, 0, 50331937);
 return t1559;
 }
-static int64_t f_long_of(S_2_Reader * v0) {
+static inline int64_t f_long_of(S_2_Reader * v0) {
 int64_t v1;
 tn_str * v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
@@ -15727,7 +15727,7 @@ return INT64_C(0);
 int64_t t1578 = tn_parse_int(v2, 1, 50331954);
 return t1578;
 }
-static int32_t f_int_in(S_2_Reader * v0, int32_t v1, int32_t v2) {
+static inline int32_t f_int_in(S_2_Reader * v0, int32_t v1, int32_t v2) {
 int32_t v3;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_ks = ks; tn_ksd = 0;
@@ -15753,7 +15753,7 @@ return v1;
 }
 return v3;
 }
-static int64_t f_long_in(S_2_Reader * v0, int64_t v1, int64_t v2) {
+static inline int64_t f_long_in(S_2_Reader * v0, int64_t v1, int64_t v2) {
 int64_t v3;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_ks = ks; tn_ksd = 0;
@@ -15847,7 +15847,7 @@ return ((tn_str *)&s1627);
 }
 return v1;
 }
-static int32_t f_key_int(S_2_Reader * v0) {
+static inline int32_t f_key_int(S_2_Reader * v0) {
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_str * t1628 = v0->f6;
 uint8_t t1629 = tn_is_int(t1628, 0);
@@ -15864,7 +15864,7 @@ tn_str * t1634 = v0->f6;
 int32_t t1635 = tn_parse_int(t1634, 0, 50332002);
 return t1635;
 }
-static int64_t f_key_long(S_2_Reader * v0) {
+static inline int64_t f_key_long(S_2_Reader * v0) {
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_str * t1636 = v0->f6;
 uint8_t t1637 = tn_is_int(t1636, 1);
@@ -15905,7 +15905,7 @@ tn_str * t1650 = tn_concat_n((tn_str *[]){ ((tn_str *)&s1648), v1, ((tn_str *)&s
 tn_ks = ks; tn_ksd = 0;
 f_fail(v0, t1650);
 }
-static uint8_t f_bool_of(S_2_Reader * v0) {
+static inline uint8_t f_bool_of(S_2_Reader * v0) {
 tn_str * v1;
 tn_str * v2;
 int32_t v3;
@@ -17119,7 +17119,7 @@ default: __builtin_unreachable();
 }
 tn_release(mark);
 }
-static int32_t f_deeper(int32_t v0) {
+static inline int32_t f_deeper(int32_t v0) {
 if ((v0 < 0)) {
 return (-1);
 }
@@ -17213,7 +17213,7 @@ break;
 }
 }
 }
-static double f_number_of(tn_enum * v0) {
+static inline double f_number_of(tn_enum * v0) {
 double v1;
 tn_enum * t2022 = v0;
 switch (t2022->tag) {
@@ -17246,7 +17246,7 @@ break;
 }
 }
 }
-static int32_t f_numeric_rows(S_2_Reader * v0, tn_str * v1, tn_arr * v2) {
+static inline int32_t f_numeric_rows(S_2_Reader * v0, tn_str * v1, tn_arr * v2) {
 int32_t v3;
 int64_t v4;
 tn_str * t2025 = v0->f7;
@@ -17592,7 +17592,7 @@ break;
 }
 }
 }
-static double f_number_profiles(tn_enum * v0) {
+static inline double f_number_profiles(tn_enum * v0) {
 double v1;
 tn_str * v2;
 tn_enum * t2110 = v0;
@@ -17630,7 +17630,7 @@ break;
 }
 }
 }
-static uint8_t f_missing_profiles(tn_enum * v0) {
+static inline uint8_t f_missing_profiles(tn_enum * v0) {
 uint8_t t2115;
 tn_enum * t2116 = v0;
 switch (t2116->tag) {
@@ -17646,7 +17646,7 @@ break;
 }
 return t2115;
 }
-static uint8_t f_truth(tn_enum * v0) {
+static inline uint8_t f_truth(tn_enum * v0) {
 uint8_t v1;
 uint8_t t2117;
 tn_enum * t2118 = v0;
@@ -17669,7 +17669,7 @@ break;
 }
 return t2117;
 }
-static uint8_t f_counts(tn_enum * v0) {
+static inline uint8_t f_counts(tn_enum * v0) {
 uint8_t t2119;
 tn_enum * t2120 = v0;
 switch (t2120->tag) {
@@ -18370,7 +18370,7 @@ f_put_profiles(v0, v3, t2319);
 
 
 }
-static int64_t f_stars_of(tn_map * v0, int64_t v1) {
+static inline int64_t f_stars_of(tn_map * v0, int64_t v1) {
 static const struct { int32_t len; char d[7]; } s2320 = { 6, { 115,116,97,114,115,46,0 } };
 _Alignas(8) char b2321[72];
 tn_str * t2322 = tn_str_int_at(b2321, v1);
@@ -18424,7 +18424,7 @@ if (__builtin_expect(v3->len == v3->cap, 0)) tn_grow(v3, 4);
 
 return v3;
 }
-static double f_or_number(tn_enum * v0, double v1) {
+static inline double f_or_number(tn_enum * v0, double v1) {
 double t2338;
 uint8_t t2339 = f_missing_profiles(v0);
 uint8_t t2340 = t2339;
@@ -18442,7 +18442,7 @@ break;
 }
 return t2338;
 }
-static double f_need(tn_map * v0, tn_enum * v1) {
+static inline double f_need(tn_map * v0, tn_enum * v1) {
 static const struct { int32_t len; char d[6]; } s2342 = { 5, { 108,101,118,101,108,0 } };
 tn_enum * *p2343 = tn_map_find(v0, (int64_t)((tn_str *)&s2342), 1);
 tn_enum * t2344 = p2343 ? *p2343 : ((tn_enum *)&tags[0]);
@@ -18683,7 +18683,7 @@ t2432->tag = 5;
 ((V0_5 *)t2432)->f0 = v1;
 return t2432;
 }
-static double f_limit(tn_arr * v0, int32_t v1, double v2) {
+static inline double f_limit(tn_arr * v0, int32_t v1, double v2) {
 double t2433;
 int32_t t2434 = v0->len;
 uint8_t t2435 = (v1 < t2434);
@@ -18704,7 +18704,7 @@ break;
 }
 return t2433;
 }
-static uint8_t f_stars(tn_map * v0, tn_enum * v1, tn_enum * v2) {
+static inline uint8_t f_stars(tn_map * v0, tn_enum * v1, tn_enum * v2) {
 double v3;
 tn_arr * v4;
 int64_t v5;
@@ -18809,14 +18809,14 @@ static void f_field_core(void * v0, int32_t v1, int32_t v2, tn_str * v3, int64_t
 static void f_key_core(void * v0, int32_t v1, int32_t v2, tn_str * v3, int64_t v4) { x_fdg_json_key(v0, v1, v2, (const char *)v3->d, v4); }
 static void f_end(void * v0, int32_t v1, int32_t v2) { x_fdg_json_close(v0, v1, v2); }
 static tn_str * f_take_core(void * v0) { return tn_from_cstr(x_fdg_json_take(v0)); }
-static int64_t f_plain(tn_str * v0, int64_t v1, int64_t v2) { return x_fdg_json_plain((const char *)v0->d, v1, v2); }
-static uint8_t f_same(tn_str * v0, int64_t v1, int64_t v2, int64_t v3, tn_str * v4, int64_t v5) { return x_fdg_json_same((const char *)v0->d, v1, v2, v3, (const char *)v4->d, v5) != 0; }
-static int64_t f_slot(tn_str * v0, int64_t v1, int64_t v2, int64_t v3) { return x_fdg_json_slot((const char *)v0->d, v1, v2, v3); }
-static int64_t f_closing(tn_str * v0, int64_t v1, int64_t v2) { return x_fdg_json_closing((const char *)v0->d, v1, v2); }
+static inline int64_t f_plain(tn_str * v0, int64_t v1, int64_t v2) { return x_fdg_json_plain((const char *)v0->d, v1, v2); }
+static inline uint8_t f_same(tn_str * v0, int64_t v1, int64_t v2, int64_t v3, tn_str * v4, int64_t v5) { return x_fdg_json_same((const char *)v0->d, v1, v2, v3, (const char *)v4->d, v5) != 0; }
+static inline int64_t f_slot(tn_str * v0, int64_t v1, int64_t v2, int64_t v3) { return x_fdg_json_slot((const char *)v0->d, v1, v2, v3); }
+static inline int64_t f_closing(tn_str * v0, int64_t v1, int64_t v2) { return x_fdg_json_closing((const char *)v0->d, v1, v2); }
 static tn_str * f_unescape(tn_str * v0, int64_t v1, int64_t v2, int64_t v3, tn_arr * v4, int64_t v5) { return tn_from_cstr(x_fdg_json_unescape((const char *)v0->d, v1, v2, v3, v4->p, v5)); }
-static int64_t f_rows_core(tn_str * v0, int64_t v1, int64_t v2, tn_str * v3, int64_t v4, tn_arr * v5, int64_t v6, int64_t v7) { return x_fdg_json_rows((const char *)v0->d, v1, v2, (const char *)v3->d, v4, v5->p, v6, v7); }
-static int64_t f_number_core(tn_str * v0, int64_t v1, int64_t v2, tn_arr * v3, int64_t v4) { return x_fdg_json_number((const char *)v0->d, v1, v2, v3->p, v4); }
-static int64_t f_whole_core(tn_str * v0, int64_t v1, int64_t v2, tn_arr * v3, int64_t v4) { return x_fdg_json_whole((const char *)v0->d, v1, v2, v3->p, v4); }
+static inline int64_t f_rows_core(tn_str * v0, int64_t v1, int64_t v2, tn_str * v3, int64_t v4, tn_arr * v5, int64_t v6, int64_t v7) { return x_fdg_json_rows((const char *)v0->d, v1, v2, (const char *)v3->d, v4, v5->p, v6, v7); }
+static inline int64_t f_number_core(tn_str * v0, int64_t v1, int64_t v2, tn_arr * v3, int64_t v4) { return x_fdg_json_number((const char *)v0->d, v1, v2, v3->p, v4); }
+static inline int64_t f_whole_core(tn_str * v0, int64_t v1, int64_t v2, tn_arr * v3, int64_t v4) { return x_fdg_json_whole((const char *)v0->d, v1, v2, v3->p, v4); }
 static void f_fail(S_2_Reader * v0, tn_str * v1) {
 int32_t v2;
 int32_t v3;
@@ -18917,7 +18917,7 @@ tn_ks = ks; tn_ksd = 0;
 f_fail(v0, t2519);
 }
 }
-static uint8_t f_close_core(S_2_Reader * v0) {
+static inline uint8_t f_close_core(S_2_Reader * v0) {
 int32_t t2520 = v0->f1;
 int32_t t2521; if (__builtin_expect(__builtin_add_overflow(t2520, 1, &t2521), 0)) tn_panic(217, 100663350, 0, 0);
 v0->f1 = t2521;
@@ -18971,7 +18971,7 @@ if (__builtin_expect((uint64_t)t2537 >= (uint64_t)v3->len, 0)) tn_panic(1, 10066
 }
 return v8;
 }
-static int32_t f_hex4(tn_str * v0, int32_t v1, int32_t v2) {
+static inline int32_t f_hex4(tn_str * v0, int32_t v1, int32_t v2) {
 int32_t v3;
 int32_t v4;
 int32_t v5;
@@ -19193,16 +19193,16 @@ static const struct { int32_t len; char d[1]; } s2590 = { 0, { 0 } };
 tn_str * t2591 = tn_join(v2, ((tn_str *)&s2590));
 return t2591;
 }
-static uint8_t f_is_letter(int32_t v0) { return x_fdg_unicode_is_letter(v0) != 0; }
-static uint8_t f_is_digit(int32_t v0) { return x_fdg_unicode_is_digit(v0) != 0; }
-static uint8_t f_is_space(int32_t v0) { return x_fdg_unicode_is_space(v0) != 0; }
-static int32_t f_len(tn_str * v0) {
+static inline uint8_t f_is_letter(int32_t v0) { return x_fdg_unicode_is_letter(v0) != 0; }
+static inline uint8_t f_is_digit(int32_t v0) { return x_fdg_unicode_is_digit(v0) != 0; }
+static inline uint8_t f_is_space(int32_t v0) { return x_fdg_unicode_is_space(v0) != 0; }
+static inline int32_t f_len(tn_str * v0) {
 int32_t t2592 = f_bytes(v0);
 int64_t t2593 = f_count_clusters(v0, ((int64_t)t2592));
 if (__builtin_expect((int32_t)t2593 != t2593, 0)) tn_panic(17, 117440523, t2593, 4);
 return ((int32_t)t2593);
 }
-static int32_t f_width_unicode(tn_str * v0) {
+static inline int32_t f_width_unicode(tn_str * v0) {
 int32_t t2594 = f_bytes(v0);
 int64_t t2595 = f_width_core(v0, ((int64_t)t2594));
 if (__builtin_expect((int32_t)t2595 != t2595, 0)) tn_panic(17, 117440526, t2595, 4);
@@ -19306,7 +19306,7 @@ t2624->f4 = 0;
 t2624->f5 = 0;
 return t2624;
 }
-static int64_t f_count(tn_str * v0, void * v1) {
+static inline int64_t f_count(tn_str * v0, void * v1) {
 int64_t v2;
 S_6_Scan * v3;
 int32_t v4;
@@ -19410,12 +19410,12 @@ tn_str * t2661 = tn_chr((128 | (v0 & 63)), 117440610);
 tn_str * t2662 = tn_concat_n((tn_str *[]){ t2658, t2659, t2660, t2661 }, 4);
 return t2662;
 }
-static int64_t f_count_clusters(tn_str * v0, int64_t v1) { return x_fdg_unicode_len((const char *)v0->d, v1); }
-static int64_t f_width_core(tn_str * v0, int64_t v1) { return x_fdg_unicode_width((const char *)v0->d, v1); }
-static int64_t f_starts(tn_str * v0, int64_t v1) { return x_fdg_unicode_starts((const char *)v0->d, v1); }
-static int64_t f_codes_core(tn_str * v0, int64_t v1, tn_arr * v2, tn_arr * v3, int64_t v4) { return x_fdg_unicode_codes((const char *)v0->d, v1, v2->p, v3->p, v4); }
+static inline int64_t f_count_clusters(tn_str * v0, int64_t v1) { return x_fdg_unicode_len((const char *)v0->d, v1); }
+static inline int64_t f_width_core(tn_str * v0, int64_t v1) { return x_fdg_unicode_width((const char *)v0->d, v1); }
+static inline int64_t f_starts(tn_str * v0, int64_t v1) { return x_fdg_unicode_starts((const char *)v0->d, v1); }
+static inline int64_t f_codes_core(tn_str * v0, int64_t v1, tn_arr * v2, tn_arr * v3, int64_t v4) { return x_fdg_unicode_codes((const char *)v0->d, v1, v2->p, v3->p, v4); }
 static tn_str * f_change(tn_str * v0, int64_t v1, int32_t v2) { return tn_from_cstr(x_fdg_unicode_change((const char *)v0->d, v1, v2)); }
-static int32_t f_bytes(tn_str * v0) {
+static inline int32_t f_bytes(tn_str * v0) {
 int32_t v1;
 int32_t v2;
 v1 = 0;
@@ -19437,7 +19437,7 @@ v1 = t2667;
 
 return v1;
 }
-static int32_t f_size(tn_str * v0, int32_t v1, int32_t v2) {
+static inline int32_t f_size(tn_str * v0, int32_t v1, int32_t v2) {
 int32_t v3;
 int32_t v4;
 int32_t v5;
@@ -20642,7 +20642,7 @@ f_w_Ae0(v0, v2, v1);
 tn_str * t3043 = f_written(v2);
 return t3043;
 }
-static uint8_t f_game_menus_lambda(void * v0, tn_str * v1, tn_str * v2, tn_str * v3) {
+static inline uint8_t f_game_menus_lambda(void * v0, tn_str * v1, tn_str * v2, tn_str * v3) {
 S_1_Menus * t3044 = *(S_1_Menus * *)((char *)v0 + 8);
 uint8_t t3045 = f_on_ask(t3044, v1, v2, v3);
 return t3045;

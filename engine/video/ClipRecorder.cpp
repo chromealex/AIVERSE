@@ -1,7 +1,10 @@
-// REEL clip recording. See ClipRecorder.h.
+// REEL clip recording. See ClipRecorder.h. The rules are Fledge (engine/fledge/clip.fdg): the size, which pictures are taken, what an
+// instant replay keeps and how it becomes a file. Here are the encoders, the file and the threads.
 // No GPU twin here: queueing, timing, encoder calls and muxing, under the exemption video.clip_recorder
 // (ClipRecorder.h); the per-pixel steps are rgbaHalve / rgbaToNv12 (VideoColor.h, twins in GpuVideoColor.h).
 #include "ClipRecorder.h"
+
+#include "engine/fledge/Call.h"
 
 #include <algorithm>
 #include <chrono>
@@ -15,20 +18,19 @@
 #include <thread>
 
 namespace nemi::video {
+using namespace fledge::detail;
 
 void clipSize(int w, int h, int maxW, int maxH, int& outW, int& outH, int& halvings) {
-    halvings = 0;
-    maxW = std::max(2, maxW); maxH = std::max(2, maxH);
-    while ((w > maxW || h > maxH) && w > 1 && h > 1) { w = (w + 1) / 2; h = (h + 1) / 2; ++halvings; }
-    outW = w & ~1; outH = h & ~1;
-    if (outW < 2 || outH < 2) outW = outH = 0;
+    const ClipSize s = nemi_fdg_clip_size(w, h, maxW, maxH);
+    outW = s.width; outH = s.height; halvings = s.halvings;
 }
 
 namespace {
 
 constexpr uint32_t kVideoTimescale = 90000;
 
-int64_t to90k(int64_t us) { return (us * int64_t(kVideoTimescale) + 500000) / 1000000; }
+int64_t to90k(int64_t us) { return nemi_fdg_clip_ticks(us); }
+constexpr int64_t kNever = INT64_MIN;
 
 bool isMp4Codec(Codec c) { return c == Codec::H264 || c == Codec::Hevc || c == Codec::Aac; }
 
@@ -56,8 +58,7 @@ struct ClipRecorder::Impl {
     size_t queuedPictures = 0;
     bool stopRequested = false;
     ClipStatus status;
-    int64_t lastTakenUs = INT64_MIN;
-    int64_t droppedEndUs = INT64_MIN;   // end of the last dropped picture (recording clock): the clip lasts until then
+    ClipPace pace{kNever, kNever, 0, 0, false};   // lost_end: end of the last dropped picture (recording clock), the clip lasts until then
     std::thread worker;
 
     // worker only
@@ -81,11 +82,12 @@ struct ClipRecorder::Impl {
     int64_t audioDts = 0;                       // in samples
 
     // instant replay (cfg.replaySeconds > 0): encoded samples kept in memory instead of the file
-    struct HeldVideo { EncodedSample s; int64_t dts = 0; };        // dts in 90 kHz
-    struct HeldAudio { std::vector<uint8_t> data; int64_t start = 0; int64_t frames = 0; bool sync = true; };   // in samples
     bool replay = false;
-    std::deque<HeldVideo> heldVideo;
+    std::deque<EncodedSample> heldVideo;
+    std::vector<ClipPicture> videoRows;         // one for each picture, in 90 kHz
+    struct HeldAudio { std::vector<uint8_t> data; bool sync = true; };
     std::deque<HeldAudio> heldAudio;
+    std::vector<ClipSound> audioRows;           // one for each piece, in samples
     size_t heldBytes = 0;
     ReplayStatus replayResult;                  // (mu)
 
@@ -150,7 +152,8 @@ struct ClipRecorder::Impl {
         if (dur <= 0) dur = 1024;
         if (replay) {
             heldBytes += s.data.size();
-            heldAudio.push_back({s.data, audioDts, dur, s.sync});
+            heldAudio.push_back({s.data, s.sync});
+            audioRows.push_back({audioDts, dur});
             audioDts += dur;
             trimHeld();
             return;
@@ -183,28 +186,26 @@ struct ClipRecorder::Impl {
 
     // ---------------------------------------------------------------- instant replay
     void holdVideo(const EncodedSample& s, int64_t dts) {
-        if (!heldVideo.empty()) dts = std::max(dts, heldVideo.back().dts + 1);
+        if (!videoRows.empty()) dts = std::max(dts, videoRows.back().dts + 1);
         heldBytes += s.data.size();
-        heldVideo.push_back({s, dts});
+        heldVideo.push_back(s);
+        videoRows.push_back({dts, to90k(s.ptsUs) - dts, s.sync});
         lastVideoEndUs = std::max(lastVideoEndUs, s.ptsUs + std::max<int64_t>(s.durationUs, 1000000 / std::max(1, cfg.fps)));
         trimHeld();
     }
     // Keeps the newest sync picture that still leaves replaySeconds behind it, and the sound from there on.
     void trimHeld() {
         if (heldVideo.empty()) return;
-        const int64_t keep = int64_t(cfg.replaySeconds * kVideoTimescale);
-        const int64_t newest = heldVideo.back().dts;
-        size_t cut = 0;
-        for (size_t i = 1; i < heldVideo.size(); ++i)
-            if (heldVideo[i].s.sync && newest - heldVideo[i].dts >= keep) cut = i;
-        for (size_t i = 0; i < cut; ++i) { heldBytes -= heldVideo.front().s.data.size(); heldVideo.pop_front(); }
-        const int64_t fromFrame = heldVideo.front().dts * int64_t(cfg.sampleRate) / kVideoTimescale;
-        while (heldAudio.size() > 1 && heldAudio[1].start <= fromFrame) { heldBytes -= heldAudio.front().data.size(); heldAudio.pop_front(); }
+        const ClipCut cut = nemi_fdg_clip_trim(items(std::span(videoRows)), items(std::span(audioRows)), cfg.replaySeconds, int32_t(cfg.sampleRate), cfg.fps);
+        for (int32_t i = 0; i < cut.pictures; ++i) { heldBytes -= heldVideo.front().data.size(); heldVideo.pop_front(); }
+        for (int32_t i = 0; i < cut.sounds; ++i) { heldBytes -= heldAudio.front().data.size(); heldAudio.pop_front(); }
+        videoRows.erase(videoRows.begin(), videoRows.begin() + cut.pictures);
+        audioRows.erase(audioRows.begin(), audioRows.begin() + cut.sounds);
         std::lock_guard<std::mutex> l(mu);
         status.width = clipW; status.height = clipH;
         status.frames = heldVideo.size();
         status.bytes = heldBytes;
-        status.durationUs = (newest - heldVideo.front().dts) * 1000000 / kVideoTimescale + 1000000 / std::max(1, cfg.fps);
+        status.durationUs = cut.lasting;
     }
     void saveHeld(const std::string& path) {
         ReplayStatus r;
@@ -228,70 +229,36 @@ struct ClipRecorder::Impl {
         vd.codecConfig = venc->codecConfig();
         const uint32_t vt = w.addVideoTrack(vd);
         if (!vt) return done("mux: " + w.error());
-        const int64_t t0 = heldVideo.front().dts;
-        const int64_t from = t0 * int64_t(cfg.sampleRate) / kVideoTimescale;
-        const int64_t frameTicks = kVideoTimescale / std::max(1, cfg.fps);
-        int64_t videoTicks = heldVideo.back().dts + frameTicks - t0;
+        const bool aac = aenc && aenc->codec() == Codec::Aac, plain = aenc && isPcm(aenc->codec());
+        std::vector<ClipEntry> shown(videoRows.size()), played(audioRows.size());
+        const ClipPlan plan = nemi_fdg_clip_plan(items(std::span(videoRows)), items(std::span(audioRows)), int32_t(cfg.sampleRate), cfg.fps,
+                                                 aac ? int64_t(aenc->primingFrames()) : -1, plain, aenc != nullptr,
+                                                 items(std::span(shown)), items(std::span(played)));
         uint32_t at = 0;
-        int64_t soundFrames = 0;
         if (aenc && !heldAudio.empty()) {
+            // The packet straddling the cut stays, with the pre-roll of the AAC decoder: the player leaves out plan.priming frames.
+            if (plan.priming < 0 || plan.priming > INT32_MAX) return done("invalid replay audio edit");
             MovieWriter::AudioTrackDesc ad;
             ad.codec = aenc->codec(); ad.sampleRate = cfg.sampleRate; ad.channels = cfg.channels;
             ad.codecConfig = aenc->codecConfig();
-            if (ad.codec == Codec::Aac) {
-                // Keep the packet straddling the cut and the AAC decoder pre-roll.
-                // Rounding to the nearest packet can erase the first audible transient.
-                const int64_t skip = from + aenc->primingFrames() - heldAudio.front().start;
-                if (skip < 0 || skip > INT32_MAX) return done("invalid replay audio edit");
-                ad.primingFrames = uint32_t(skip);
-                soundFrames = -skip;
-            }
+            if (aac) ad.primingFrames = uint32_t(plan.priming);
             at = w.addAudioTrack(ad);
             if (!at) return done("mux: " + w.error());
         }
-        struct Part { std::span<const uint8_t> data; uint32_t frames; bool sync; };
-        std::vector<Part> parts;
-        if (at) {
-            const int64_t until = from + videoTicks * int64_t(cfg.sampleRate) / kVideoTimescale;
-            const bool pcm = isPcm(aenc->codec());
-            const size_t frameBytes = size_t(cfg.channels) * 2;
-            for (const HeldAudio& h : heldAudio) {
-                if (soundFrames >= until - from) break;
-                if (pcm) {
-                    const int64_t skip = std::clamp<int64_t>(from - h.start, 0, h.frames);
-                    const int64_t take = std::min<int64_t>(h.frames - skip, until - from - soundFrames);
-                    if (take <= 0) continue;
-                    parts.push_back({std::span<const uint8_t>(h.data.data() + size_t(skip) * frameBytes, size_t(take) * frameBytes),
-                                     uint32_t(take), true});
-                    soundFrames += take;
-                } else {
-                    parts.push_back({std::span<const uint8_t>(h.data), uint32_t(h.frames), h.sync});
-                    soundFrames += h.frames;
-                }
-            }
-            // The newest sound is still inside the encoder (AAC: priming plus a part-filled packet, ~60-70 ms): end
-            // the pictures where the sound ends, so both tracks have one length. Sound short by more than that is
-            // missing for another reason (a stalled device, a capture run on game time): keep the pictures.
-            const int64_t soundTicks = soundFrames * kVideoTimescale / std::max<int64_t>(1, cfg.sampleRate);
-            if (soundTicks > 0 && soundTicks < videoTicks && videoTicks - soundTicks <= kVideoTimescale / 10)
-                videoTicks = std::max<int64_t>(soundTicks, frameTicks);
+        for (int32_t i = 0; i < plan.pictures; ++i) {
+            const ClipEntry& e = shown[size_t(i)];
+            const EncodedSample& s = heldVideo[size_t(i)];
+            if (!w.writeSample(vt, s.data, e.dts, uint32_t(e.duration), s.sync, int32_t(videoRows[size_t(i)].shift))) return done("mux: " + w.error());
         }
-        size_t written = 0;
-        for (size_t i = 0; i < heldVideo.size(); ++i) {
-            const HeldVideo& h = heldVideo[i];
-            if (i > 0 && h.dts - t0 >= videoTicks) break;
-            const int64_t next = std::min<int64_t>(i + 1 < heldVideo.size() ? heldVideo[i + 1].dts : h.dts + frameTicks, t0 + videoTicks);
-            if (!w.writeSample(vt, h.s.data, h.dts - t0, uint32_t(std::max<int64_t>(1, next - h.dts)), h.s.sync,
-                               int32_t(to90k(h.s.ptsUs) - h.dts)))
-                return done("mux: " + w.error());
-            ++written;
-        }
-        r.frames = written;
-        r.durationUs = videoTicks * 1000000 / kVideoTimescale;
-        int64_t dts = 0;
-        for (const Part& part : parts) {
-            if (!w.writeSample(at, part.data, dts, part.frames, part.sync)) return done("mux: " + w.error());
-            dts += part.frames;
+        r.frames = uint64_t(plan.pictures);
+        r.durationUs = plan.lasting * 1000000 / kVideoTimescale;
+        const size_t frameBytes = size_t(cfg.channels) * 2;
+        for (int32_t i = 0; i < plan.sounds; ++i) {
+            const ClipEntry& e = played[size_t(i)];
+            const HeldAudio& h = heldAudio[size_t(e.piece)];
+            std::span<const uint8_t> data(h.data);
+            if (plain) data = data.subspan(size_t(e.skip) * frameBytes, size_t(e.duration) * frameBytes);
+            if (!w.writeSample(at, data, e.dts, uint32_t(e.duration), plain || h.sync)) return done("mux: " + w.error());
         }
         if (!w.finish()) return done("mux: " + w.error());
         r.bytes = f.position();
@@ -383,12 +350,7 @@ struct ClipRecorder::Impl {
             }
         } else {   // size changed mid-recording (window resize): nearest pixel to the clip size
             std::vector<uint32_t> out(size_t(clipW) * size_t(clipH));
-            for (int y = 0; y < clipH; ++y) {
-                const size_t sy = size_t(std::min<int64_t>(f.height - 1, int64_t(y) * f.height / clipH));
-                for (int x = 0; x < clipW; ++x)
-                    out[size_t(y) * size_t(clipW) + size_t(x)] =
-                        f.rgba[sy * size_t(f.width) + size_t(std::min<int64_t>(f.width - 1, int64_t(x) * f.width / clipW))];
-            }
+            rgbaNearest(f.rgba, f.width, f.height, out, clipW, clipH);
             f.rgba.swap(out);
         }
         f.width = clipW; f.height = clipH;
@@ -455,7 +417,7 @@ struct ClipRecorder::Impl {
             finishing = true;
             {   // pictures dropped at the end still count as time on screen (the last written picture stays)
                 std::lock_guard<std::mutex> l(mu);
-                if (droppedEndUs != INT64_MIN && firstUs >= 0) lastVideoEndUs = std::max(lastVideoEndUs, droppedEndUs - firstUs);
+                if (pace.lost_end != kNever && firstUs >= 0) lastVideoEndUs = std::max(lastVideoEndUs, pace.lost_end - firstUs);
             }
             // The last picture stays on screen until the clip stops: a game frame that took long (or the stop key
             // pressed well after the last picture) must not leave the sound running past the picture track.
@@ -614,9 +576,7 @@ bool ClipRecorder::recording() const {
 bool ClipRecorder::frameDue(int64_t timeUs) const {
     if (!recording()) return false;
     std::lock_guard<std::mutex> l(impl_->mu);
-    const int64_t period = 1000000 / impl_->cfg.fps;
-    if (impl_->cfg.maxSeconds > 0 && double(timeUs) > impl_->cfg.maxSeconds * 1e6) return false;
-    return impl_->lastTakenUs == INT64_MIN || timeUs + period / 8 >= impl_->lastTakenUs + period;
+    return nemi_fdg_clip_due(impl_->pace, timeUs, impl_->cfg.fps, impl_->cfg.maxSeconds);
 }
 
 bool ClipRecorder::pushFrame(int width, int height, std::vector<uint8_t> rgba, int64_t timeUs) {
@@ -634,20 +594,11 @@ bool ClipRecorder::pushFrame(VideoFrame frame) {
     {
         std::lock_guard<std::mutex> l(m.mu);
         if (!m.status.recording || m.stopRequested) return false;
-        const int64_t period = 1000000 / m.cfg.fps;
-        const bool late = m.cfg.maxSeconds > 0 && double(frame.ptsUs) > m.cfg.maxSeconds * 1e6;
-        const bool early = m.lastTakenUs != INT64_MIN && frame.ptsUs + period / 8 < m.lastTakenUs + period;
-        if (early) return false;
-        if (!late && m.lastTakenUs != INT64_MIN) {
-            const int64_t slots = (frame.ptsUs - m.lastTakenUs + period / 2) / period;
-            if (slots > 1) m.status.missed += uint64_t(slots - 1);
-        }
-        if (late || m.queuedPictures >= std::max<size_t>(1, m.cfg.maxQueuedFrames) || !m.status.ok) {
-            ++m.status.dropped;
-            if (!late) { m.droppedEndUs = std::max(m.droppedEndUs, frame.ptsUs + period); m.lastTakenUs = frame.ptsUs; }
-            return false;
-        }
-        m.lastTakenUs = frame.ptsUs;
+        const bool room = m.queuedPictures < std::max<size_t>(1, m.cfg.maxQueuedFrames) && m.status.ok;
+        m.pace = nemi_fdg_clip_offer(m.pace, frame.ptsUs, m.cfg.fps, m.cfg.maxSeconds, room);
+        m.status.missed = uint64_t(m.pace.missed);
+        m.status.dropped = uint64_t(m.pace.lost);
+        if (!m.pace.taken) return false;
         Job j;
         j.picture = true;
         j.frame = std::move(frame);

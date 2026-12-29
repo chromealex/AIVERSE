@@ -15,7 +15,7 @@ namespace {
 uint64_t mix(uint64_t h, uint64_t v) { return terraweave::detail::mix64(h ^ v); }
 uint64_t digest(const ArborGrowth& g) {
     uint64_t h = g.nodes.size();
-    for (const auto& n : g.nodes) for (int64_t v : {int64_t(n.x), int64_t(n.y), int64_t(n.z), int64_t(n.parent), n.load, int64_t(n.radiusUm), int64_t(n.chain)}) h = mix(h, uint64_t(v));
+    for (const auto& n : g.nodes) for (int64_t v : {int64_t(n.x), int64_t(n.y), int64_t(n.z), int64_t(n.parent), int64_t(n.load), int64_t(n.radiusUm), int64_t(n.chain)}) h = mix(h, uint64_t(v));
     return h;
 }
 TreeProfile sized(std::string_view form, int heightCm, int trunkCm, int crownCm) {
@@ -146,7 +146,7 @@ void model() {
 }
 
 void grass() {
-    for (const auto& s : kGrassTufts) for (int level = 0; level < 3; ++level) {
+    for (const auto& s : grassTufts()) for (int level = 0; level < 3; ++level) {
         const auto a = buildGrassTuft(s, 9, grassTuftTier(level)), b = buildGrassTuft(s, 9, grassTuftTier(level));
         assert(!a.indices.empty() && a.indices == b.indices && a.vertices.size() == b.vertices.size());
         for (const auto& v : a.vertices) assert(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z));

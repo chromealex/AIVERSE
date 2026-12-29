@@ -1,16 +1,18 @@
 # Terra plants: from a forest to a leaf
 
 One generator makes a plant for every distance. The outline of a leaf and its surface are functions
-(`TerraWeaveLeafForm.h`), so a card, a mesh and a close-up show the same leaf and approach only adds detail.
+(`engine/fledge/leaf.fdg`), so a card, a mesh and a close-up show the same leaf and approach only adds detail.
 
 | Header (`engine/world/`) | What it does |
 | --- | --- |
-| `TerraWeaveArborGrowth.h`, `TerraWeaveArborForms.h` | growth towards light, whorls, bushes; integers only; species |
+| `TerraWeaveArborGrowth.h`, `TerraWeaveArborForms.h` | growth towards light, whorls, bushes; integers only; species. The growth is `engine/fledge/trees.fdg` |
 | `TerraWeaveArborGrowthMesh.h` | wood, sprig places with crown light, three levels |
 | `TerraWeaveLeafForm.h`, `TerraWeaveLeafSprig.h`, `TerraWeaveSprigAtlas.h` | leaf, shoot, pictures of the shoot |
 | `TerraWeaveGrassTuft.h` | grass, sedge, flowers as geometry, no alpha |
 | `TerraWeavePlantMacro.h` | sprigs with real leaves, skins, repeating micro relief of leaf and bark |
 | `TerraWeavePlantImpostor.h` | pictures from a dome of directions; also measures cover and light of a level |
+
+These headers hold the types; the work is done in `engine/fledge/` (table in `docs/fledge/world.md`).
 
 Presentation only: nothing here is authoritative. Growth is deterministic, meshes use floats.
 

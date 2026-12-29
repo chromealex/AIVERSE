@@ -116,9 +116,8 @@ inline std::optional<PlanetSedimentReceipt> transportPlanetSediment(
         auto& target=banks[found->second];
         if(!wet(target)||target.soil.waterBody!=source.soil.waterBody)continue;
         const auto distanceCm=uint32_t(std::max<int64_t>(1,(q16(distance)*100+kQ16One/2)/kQ16One));
-        const auto fraction=sediment_detail::transferFractionMicro(bestSpeed,distanceCm,dtMs);
-        const auto desired=std::min(settings.maxTransferCm3PerTick,
-            sediment_detail::fractionalTransfer(source.soil.suspendedCm3,fraction,source.transport.carryMicroCm3));
+        const auto desired=std::min(settings.maxTransferCm3PerTick,fledge::leavingSediment(
+            source.soil.suspendedCm3,q16(bestSpeed),distanceCm,dtMs,source.transport.carryMicroCm3));
         const auto room=kPlanetSedimentCapacityCm3-target.soil.suspendedCm3-target.incoming;
         const auto moved=std::min({desired,source.soil.suspendedCm3,room});
         if(!moved)continue;

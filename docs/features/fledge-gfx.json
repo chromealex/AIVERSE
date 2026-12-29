@@ -32,6 +32,8 @@
     "engine/gfx/VirtualTexturePhysicalMips.h",
     "engine/gfx/VirtualTexturePrefetch.h",
     "engine/gfx/VirtualTexturePrefetchWrap.h",
+    "engine/gfx/fledge/Arguments.h",
+    "engine/gfx/fledge/Commands.h",
     "engine/gfx/fledge/VulkanDevice.cpp",
     "engine/gfx/fledge/fledge.lock",
     "engine/gfx/fledge/fledge.toml",

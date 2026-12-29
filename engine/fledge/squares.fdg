@@ -1,0 +1,71 @@
+// Things on the ground by the squares they lie in, to find those at a place without a look at all of them. Unlike the package spatial/cells it
+// keeps the things of one square in the order they came, so a caller can stop after the first ones, and it is built anew for each use.
+use lattice
+
+struct Squares {
+	side: long // of a square
+	first: [int] // by the hash of a square: an entry, or -1
+	next, item: [int] // of an entry: the next one with that hash, and what lies there
+	square: [long]
+	mask: int
+}
+
+fn squares(side: long, count: int) -> Squares {
+	var size = 64
+	while size<count { size *= 2 }
+	return Squares { side, first: array(size, -1), next: [], item: [], square: [], mask: size-1 }
+}
+
+// The square with the place x, z.
+fn at(s: Squares, x, z: long) -> long = _name(lattice.cell(x, int(s.side)), lattice.cell(z, int(s.side)))
+
+fn beside(s: Squares, x, z: long, dx, dz: int) -> long = _name(lattice.cell(x, int(s.side))+dx, lattice.cell(z, int(s.side))+dz)
+
+fn _name(x, z: long) -> long = x<<32|z&0xffffffff
+
+fn _slot(s: Squares, square: long) -> int = int(unchecked(u64(square))*u64(0x9e3779b97f4a7c15)>>40)&s.mask
+
+// Puts a thing into all squares from x0, z0 to x1, z1, both included. The last one put is the first one found.
+fn put(s: Squares, x0, z0, x1, z1: long, item: int) {
+	let side = int(s.side)
+	for z in lattice.cell(z0, side)..lattice.cell(z1, side)+1 {
+		for x in lattice.cell(x0, side)..lattice.cell(x1, side)+1 {
+			let square = _name(x, z)
+			let slot = _slot(s, square)
+			push(s.next, s.first[slot])
+			push(s.item, item)
+			push(s.square, square)
+			s.first[slot] = len(s.next)-1
+		}
+	}
+}
+
+// The first entry of a square and the one after an entry; -1: no more.
+fn first(s: Squares, square: long) -> int = _on(s, s.first[_slot(s, square)], square)
+
+fn after(s: Squares, entry: int) -> int = _on(s, s.next[entry], s.square[entry])
+
+fn _on(s: Squares, entry: int, square: long) -> int {
+	var e = entry
+	while e>=0&&s.square[e]!=square { e = s.next[e] }
+	return e
+}
+
+// How many things a square has, but at most `most`.
+fn count(s: Squares, square: long, most: int) -> int {
+	var n = 0
+	var e = first(s, square)
+	while e>=0&&n<most {
+		n += 1
+		e = after(s, e)
+	}
+	return n
+}
+
+test "things are found in their squares" {
+	let s = squares(100, 4)
+	put(s, -50, 0, 50, 0, 7)
+	put(s, 10, 10, 20, 20, 8)
+	assert count(s, at(s, 5, 5), 9)==2&&count(s, at(s, -1, 5), 9)==1&&count(s, at(s, 5, -1), 9)==0
+	assert s.item[first(s, at(s, 5, 5))]==8&&count(s, beside(s, 5, 5, -1, 0), 9)==1
+}

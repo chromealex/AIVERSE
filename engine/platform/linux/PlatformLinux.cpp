@@ -1,7 +1,7 @@
 // Linux: X11 window + EGL + OpenGL ES 3, or Vulkan on request (GraphicsSettings.h). Used for development and CI
 // (works under Xvfb with Mesa: llvmpipe for GL, lavapipe for Vulkan).
 // Debug hooks (env):  NEMI_SCREENSHOT=out.ppm  NEMI_EXIT_AFTER_FRAMES=N  -> capture frame N and exit.
-#include "LinuxKey.h"
+#include "../KeyNames.h"
 #include "../PlatformCommon.h"
 #include "../../pulse/PlatformTiming.h"
 #include "../GraphicsSettings.h"
@@ -24,6 +24,7 @@
 #include <X11/keysym.h>
 
 #include <algorithm>
+#include <bit>
 #include <memory>
 #include <chrono>
 #include <cstdio>
@@ -291,22 +292,15 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
             case KeyPress: case KeyRelease: {
                 KeySym ks = XLookupKeysym(&xe.xkey, 0);
                 e.type = xe.type == KeyPress ? EventType::KeyDown : EventType::KeyUp;
-                e.key = linuxKeyFromKeysym(ks); e.mods = mods(xe.xkey.state);
+                e.key = keyFromCode(KeyCodes::X11, ks); e.mods = mods(xe.xkey.state);
                 detail::dispatch(e);
                 if (xe.type == KeyPress && e.key == Key::F11 && state().cfg.allowFullscreen) detail::applyFullscreen(!state().fullscreen);
                 if (xe.type == KeyPress) {
                     char buf[16] = {}; KeySym sym; Status st;
                     int len = xic ? Xutf8LookupString(xic, &xe.xkey, buf, sizeof buf - 1, &sym, &st)
                                   : XLookupString(&xe.xkey, buf, sizeof buf - 1, &sym, nullptr);
-                    if (len > 0 && static_cast<unsigned char>(buf[0]) >= 32 && buf[0] != 127) {
-                        // decode UTF-8 (1..4 bytes)
-                        const unsigned char* p = reinterpret_cast<unsigned char*>(buf);
-                        uint32_t cp = p[0];
-                        if (cp >= 0xF0 && len >= 4) cp = ((cp & 7) << 18) | ((p[1] & 63) << 12) | ((p[2] & 63) << 6) | (p[3] & 63);
-                        else if (cp >= 0xE0 && len >= 3) cp = ((cp & 15) << 12) | ((p[1] & 63) << 6) | (p[2] & 63);
-                        else if (cp >= 0xC0 && len >= 2) cp = ((cp & 31) << 6) | (p[1] & 63);
-                        Event c; c.type = EventType::Char; c.codepoint = cp; detail::dispatch(c);
-                    }
+                    for (const int32_t c : detail::typedText(std::string(buf, size_t(std::max(len, 0)))))
+                        if (c > 0) { Event t; t.type = EventType::Char; t.codepoint = uint32_t(c); detail::dispatch(t); }   // keys came above
                 }
                 break;
             }
@@ -320,10 +314,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
         if (vulkan && capture.active() && frameNo + 1 >= capture.frames && !capture.path.empty()) {
             const std::string path = capture.path;   // Vulkan: read back inside endFrame (top-down rows)
             device->captureNextFrame([path](int w, int h, std::vector<uint8_t> px) {
-                const size_t row = size_t(w) * 4;
-                std::vector<uint8_t> up(px.size());
-                for (int y = 0; y < h; ++y) std::copy_n(px.data() + size_t(h - 1 - y) * row, row, up.data() + size_t(y) * row);
-                if (!detail::writePPM(path, w, h, up.data())) std::fprintf(stderr, "screenshot: cannot write %s\n", path.c_str());
+                if (!detail::writePPM(path, w, h, px.data(), false)) std::fprintf(stderr, "screenshot: cannot write %s\n", path.c_str());
             });
         }
         nemi::pulse::timed(nemi::pulse::Phase::Begin, [&] { device->beginFrame(S.fbW, S.fbH); });
@@ -350,17 +341,14 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
 bool setCursorImage(const uint8_t* pixels, int w, int h, int x, int y) {
     if (!g_dpy || !g_win) return false;
     if (!pixels) { XUndefineCursor(g_dpy, g_win); return true; }
-    if (w < 1 || h < 1 || w > 256 || h > 256 || x < 0 || y < 0 || x >= w || y >= h) return false;
+    if (!detail::pointerFits(w, h, x, y)) return false;
     Cursor cursor = None;
 #if defined(NEMI_WITH_XCURSOR)
     XcursorImage* image = XcursorImageCreate(w,h);
     if (!image) return false;
     image->xhot = x; image->yhot = y;
-    for (int i = 0; i < w*h; ++i) {
-        const uint8_t* p = pixels + i*4;
-        auto channel = [&](int c) { return (unsigned(p[c])*p[3]+127)/255; };
-        image->pixels[i] = (uint32_t(p[3])<<24) | (channel(0)<<16) | (channel(1)<<8) | channel(2);
-    }
+    static_assert(std::endian::native == std::endian::little);   // XcursorPixel is 0xAARRGGBB
+    detail::pointerPixels(pixels, reinterpret_cast<uint8_t*>(image->pixels), w, h);
     cursor = XcursorImageLoadCursor(g_dpy,image);
     XcursorImageDestroy(image);
 #else

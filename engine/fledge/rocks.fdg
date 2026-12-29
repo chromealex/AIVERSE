@@ -1,0 +1,75 @@
+// Where rocks lie: at most one in each cell of a grid, by the seed, on ground that is not too steep. Centimetres in whole numbers, so that
+// every machine sees the same. For drawing only: nothing collides with them here.
+//
+// GPU-TWIN: exempt. Asked once when a place loads, and the ground answers through a function of its host.
+use lattice
+use trees
+
+value struct RockRules {
+	seed: u64
+	spacing: int
+	thin, thick: int // radius
+	density: int // share of 1000 of the cells
+	kinds: int // 4 to 64, by fours
+	steep: int // height over the width of a rock, of 1000
+	burial: int // share of 1000 of its height
+}
+
+value struct RockSpot {
+	key: u64
+	x, z: long
+	kind: int
+	turn: int // thousandths of a degree
+	ground, radius: int
+	burial: int
+}
+
+const NOWHERE = -2147483648 // the height where there is no ground
+
+// Two bits of the kind colour the grid, so that the eight cells around one always have other kinds.
+fn kind(cx, cz: long, seed: u64, kinds: int) -> int = int((cx&1)+2*(cz&1))+4*int(lattice.hash(cx, cz, seed)%u64(kinds/4))
+
+fn _place(cell: long, bits: u64, spacing: int) -> long = cell*spacing+long(spacing)*(250+long(bits&65535)*500/65535)/1000
+
+// Calls `found` for each rock between the corners, by rows. The cells are from `lattice.cell` of a corner to that of the other.
+fn scatter(x0, z0, x1, z1: long, r: RockRules, height: fn(long, long) -> int, found: fn(RockSpot)) {
+	if x0==x1||z0==z1||r.density==0 { return }
+	for cz in lattice.cell(z0, r.spacing)..lattice.cell(z1-1, r.spacing)+1 {
+		for cx in lattice.cell(x0, r.spacing)..lattice.cell(x1-1, r.spacing)+1 {
+			let h = lattice.hash(cx, cz, r.seed)
+			let x = _place(cx, h, r.spacing)
+			let z = _place(cz, h>>16, r.spacing)
+			if x<x0||x>=x1||z<z0||z>=z1||trees.mix(h)%1000>=u64(r.density) { continue }
+			let radius = r.thin+int(trees.mix(h^0xa73)%u64(r.thick-r.thin+1))
+			let ground = _ground(x, z, radius, r.steep, height)
+			if ground==NOWHERE { continue }
+			found(RockSpot { key: h, x, z, kind: kind(cx, cz, r.seed, r.kinds), turn: int(trees.mix(h^0x9051)%360000), ground, radius, burial: r.burial })
+		}
+	}
+}
+
+// The lowest of nine places under a rock, so that no edge of it hangs over a slope.
+fn _ground(x, z: long, radius, steep: int, height: fn(long, long) -> int) -> int {
+	var low = 2147483647
+	var high = NOWHERE
+	var missing = false
+	for dz in -1..2 {
+		for dx in -1..2 {
+			let y = height(x+dx*radius, z+dz*radius)
+			if y==NOWHERE { missing = true }
+			low = min(low, y)
+			high = max(high, y)
+		}
+	}
+	return missing||(long(high)-low)*1000>long(steep)*radius*2 ? NOWHERE : low
+}
+
+test "neighbours have other kinds of rock" {
+	for cz in -3..3 {
+		for cx in -3..3 {
+			assert kind(cx, cz, 5, 8)!=kind(cx+1, cz, 5, 8)
+			assert kind(cx, cz, 5, 8)!=kind(cx-1, cz+1, 5, 8)
+		}
+	}
+	assert lattice.cell(-1, 800)==-1&&lattice.cell(800, 800)==1
+}

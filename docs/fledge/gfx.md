@@ -39,12 +39,12 @@ Nanoseconds per operation, two runs each on a machine with other work:
 | Draw with new uniforms and another texture | 4857, 6306 | 5740, 5785 |
 | Draw with everything new | 6054, 7070 | 5881, 6141 |
 | Scissor and viewport | 1593, 1619 | 391, 459 |
-| `setUniforms` alone | 25, 28 | 18, 23 |
-| `setTexture` alone | 3 | 11 |
+| `setUniforms` alone | 25, 28 | 8 |
+| `setTexture` alone | 3 | 3 |
 | `updateBuffer`, small | 12, 16 | 25 |
 
-`setTexture` alone is a write into the list; the draws that use it are not slower. `updateBuffer` is one call into Fledge, which
-[Fledge 89](https://github.com/chromealex/fledge/pull/89) makes twice as fast.
+Sets and draws go into a list (`engine/gfx/fledge/Commands.h`); a texture or uniforms set again before a draw take the place of the ones
+before. `updateBuffer` is one call into Fledge, which [Fledge 89](https://github.com/chromealex/fledge/pull/89) makes twice as fast.
 
 Virtual textures, microseconds, with the calls of Fledge 89 (before it a call costs 12 ns more):
 

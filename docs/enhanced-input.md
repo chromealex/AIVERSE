@@ -562,7 +562,7 @@ xr.focusLost();                     // headset off / XR focus lost: Canceled for
 - Preset `inputflow_presets::xrReference()`: contexts `XR.Locomotion` (Move, Turn, TeleportAim), `XR.Interaction`
   (GrabLeft/Right, UseLeft/Right, amounts, Menu, primary/secondary) and inactive `XR.UI` (non-consuming pinch, priority
   10). Studio's Input panel offers it as "Use XR defaults".
-- Simulator (`engine/platform/XrSimulator.h`): its own InputFlow and rebindable `XR.Simulator` context. WASD/QE move
+- Simulator (`engine/platform/XrSimulator.h`, rules in `engine/fledge/sim_headset.fdg`): its own InputFlow and rebindable `XR.Simulator` context. WASD/QE move
   the head, right mouse + drag looks, IJKL/UO move the active hand, Tab switches left → right → both, H toggles
   controllers ↔ tracked hands, left mouse = trigger/pinch, middle mouse or G = grip/grab, P = point, Z/X = primary/
   secondary, M = menu, arrows = thumbstick. `step(dt)` returns an `XrFrame` for `XrInput::submit`.

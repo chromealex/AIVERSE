@@ -13,5 +13,7 @@ ecfg::Asset characterReference();
 ecfg::Asset unitsReference();
 // A headset: controllers and bare hands share the actions. Pinch and grab come from tracked hands or from trigger and grip.
 ecfg::Asset xrReference();
+// A headset that keyboard and mouse drive (XrSimulator.h): context "XR.Simulator".
+ecfg::Asset xrSimulator();
 
 } // namespace nemi::platform::enhanced_presets

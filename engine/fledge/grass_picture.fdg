@@ -1,0 +1,97 @@
+// The opaque picture of grass (grass_strip.fdg): brightness with no hue, relief, light that comes through and roughness.
+// For drawing only.
+//
+// GPU-TWIN: exempt. Painted once for each kind of broad leaf.
+use grass_strip
+use leaf
+use math
+use sprig_picture
+use tree_curves
+use vectors
+
+struct _Kinds {
+	blades: [leaf.Leaf]
+	broad: leaf.Leaf
+	seed: u64
+}
+
+fn _plain(shade, height, through, rough: f32) -> leaf.LeafPoint = leaf.LeafPoint { shade, height, through, rough, dry: 0.0 }
+
+// `t` from root to tip, `s` from -1 to 1 across a strip.
+fn _look(k: _Kinds, strip: int, t, s: f32) -> leaf.LeafPoint {
+	if strip<grass_strip.BLADES {
+		let l = k.blades[strip%3]
+		let at = 0.06+0.84*t
+		return leaf.look(l, at, s*leaf.half_width(l, at), k.seed+u64(strip)*31)
+	}
+	if strip==grass_strip.STEM {
+		let rib = math.cos(s*3.14159*9.0)
+		let node = math.exp(-leaf.square((leaf.fract(t*3.2)-0.5)*60.0))
+		return _plain(0.60+0.04*rib+0.10*(leaf.noise(s*12.0, t*40.0, k.seed)-0.5)-0.16*node, 0.012*rib+0.12*node, 0.18, 0.55)
+	}
+	if strip==grass_strip.GLUME {
+		let rib = math.cos(s*3.14159*5.0)
+		let edge = leaf.smooth(0.55, 1.0, abs(s))
+		let shade = 0.56+0.06*rib+0.16*edge-0.12*leaf.smooth(0.6, 1.0, t)+0.12*(leaf.noise(s*7.0, t*24.0, k.seed^3)-0.5)
+		return _plain(shade, 0.02*rib, 0.35+0.3*edge, 0.6)
+	}
+	if strip==grass_strip.PETAL {
+		let vein = math.exp(-leaf.square(math.sin(s*3.14159*4.5+0.5*math.sin(t*9.0))*3.0))
+		let cells = leaf.noise(s*60.0, t*220.0, k.seed^4)-0.5
+		return _plain(0.84-0.07*vein*(1.0-t*0.5)+0.05*cells-0.10*(1.0-leaf.smooth(0.0, 0.3, t)), -0.015*vein+0.004*cells, 0.7-0.2*vein, 0.52)
+	}
+	if strip==grass_strip.DISC {
+		let w = leaf.cell_wall(s*5.0, t*90.0, k.seed^5)
+		return _plain(0.45+0.4*min(1.0, w*2.0), 0.05*min(1.0, w*3.0), 0.2, 0.7)
+	}
+	let at = 0.02+0.96*t
+	return leaf.look(k.broad, at, s*leaf.half_width(k.broad, at), k.seed^u64(0xb40ad))
+}
+
+// Rows from `first` up to `last` of the picture, so that several threads can share it.
+fn paint(a: sprig_picture.Atlas, broad: str, seed: u64, samples, first, last: int) {
+	var blade = leaf.form_of("grass")
+	blade.length = 30.0
+	blade.width = 0.5
+	let wide = leaf.leaf(leaf.form_of(len(broad)>0 ? broad : "plantain"))
+	let k = _Kinds { blades: map([7, 9, 11], n => _ribbed(blade, n)), broad: wide, seed }
+	let n = a.size
+	let size = f32(n)
+	let part = f32(samples)
+	for y in first..min(n, last) {
+		for x in 0..n {
+			var shade: f32 = 0.0
+			var through: f32 = 0.0
+			var rough: f32 = 0.0
+			var slope = vectors.up(0.0)
+			for q in 0..samples*samples {
+				let u = (f32(x)+(f32(q%samples)+0.5)/part)/size*f32(grass_strip.UNITS)
+				let t = 1.0-(f32(y)+(f32(q/samples)+0.5)/part)/size
+				let strip = min(int(u), grass_strip.BROAD)
+				let w = grass_strip.wide(strip)
+				let s = tree_curves.within((u-f32(strip)-w*0.5)/(w*0.5-0.035), -1.0, 1.0)
+				let l = _look(k, strip, t, s)
+				let wide_mm: f32 = strip==grass_strip.BROAD ? wide.form.width*10.0 : 5.0
+				let long_mm: f32 = strip==grass_strip.BROAD ? wide.form.length*10.0 : strip<9 ? 300.0 : 8.0
+				let ds = 2.0/size*f32(grass_strip.UNITS)/w
+				let dt = 1.0/size
+				slope.x += (_look(k, strip, t, min(1.0, s+ds)).height-l.height)/(ds*0.5*wide_mm)
+				slope.y += (_look(k, strip, min(1.0, t+dt), s).height-l.height)/(dt*long_mm)
+				shade += l.shade
+				through += l.through
+				rough += l.rough
+			}
+			let f = 1.0/f32(samples*samples)
+			let pixel = y*n+x
+			sprig_picture.put(a.colour, pixel, shade*f, shade*f, shade*f, 1.0)
+			sprig_picture.put_normal(a.normal, pixel, tree_curves.unit(vectors.vec(-slope.x*f, -slope.y*f, 1.0)))
+			sprig_picture.put(a.surface, pixel, through*f, rough*f, 0.0, 1.0)
+		}
+	}
+}
+
+fn _ribbed(form: leaf.LeafForm, veins: int) -> leaf.Leaf {
+	var f = form
+	f.veins = veins
+	return leaf.leaf(f)
+}
