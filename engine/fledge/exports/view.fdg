@@ -1,4 +1,5 @@
 // C functions of the parts that belong to views, effects and the interface.
+use checkpoint_files as checkpoints
 use distance_lattice as lattices
 use effect_branches
 use effect_graph
@@ -585,3 +586,39 @@ fn _lattice(side: int, head: [f32]) -> lattices.Lattice = lattices.Lattice { sid
 @export(nemi_fdg_cloud_check) fn cloud_check(from: [u8], size: [int]) -> str = volume_files.check_cloud(from, size)
 
 @export(nemi_fdg_cloud_bricks) fn cloud_bricks(density: [u8], side, frames: int, size: [int]) -> [u8] = volume_files.bricks(density, side, frames, size)
+
+// Files with the state of particles on the GPU (checkpoint_files.fdg). `f` and `bits`, `lives` and `life_bits`, `birth` and
+// `birth_bits` are the same memory.
+@export(nemi_fdg_faults_write) fn faults_write(slots, lives: [int], revision, frame: u64, seed: [int], most: long) -> [u8] = checkpoints.write_faults(slots, lives, revision, frame, seed, most)
+
+@export(nemi_fdg_faults_check) fn faults_check(from: [u8]) -> int = checkpoints.check(from)
+
+@export(nemi_fdg_faults_text) fn faults_text(code: int) -> str = checkpoints.fault(code)
+
+@export(nemi_fdg_faults_inspect) fn faults_inspect(f: [f32], bits, counts: [int], box: [f32]) -> bool = checkpoints.inspect(f, bits, counts, box)
+
+@export(nemi_fdg_faults_report) fn faults_report(code, slots: int, sum: long, frame, revision: u64, counts: [int], has_box: bool, box: [f32], places, frames: bool) -> str {
+	return checkpoints.report(checkpoints.Findings { code, slots, sum, frame, revision, counts, has_box, box }, places, frames)
+}
+
+@export(nemi_fdg_faults_bundle) fn faults_bundle(code, slots: int, counts, frames: [int]) -> [u8] {
+	return checkpoints.bundle(checkpoints.Findings { code, slots, sum: 0, frame: 0, revision: 0, counts, has_box: false, box: [] }, frames)
+}
+
+@export(nemi_fdg_state_owned) fn state_owned(f: [f32], bits: [int], lives: [f32], tokens, free, alive: [int], birth: [f32]) -> bool {
+	return checkpoints.is_owned_sound(f, bits, lives, tokens, free, alive, birth)
+}
+
+@export(nemi_fdg_state_write) fn state_write(identity: str, f: [f32], bits: [int], lives: [f32], life_bits, tokens, free, alive: [int], birth: [f32], birth_bits, seed: [int], owned: bool) -> [u8] {
+	return checkpoints.write_back(identity, f, bits, lives, life_bits, tokens, free, alive, birth, birth_bits, seed, owned)
+}
+
+@export(nemi_fdg_state_check) fn state_check(from: [u8], identity: str, size: [int]) -> bool = checkpoints.check_back(from, identity, size)
+
+@export(nemi_fdg_state_read) fn state_read(from: [u8], named: int, f: [f32], bits: [int], lives: [f32], life_bits, tokens, free, alive: [int], birth: [f32], birth_bits, seed: [int], owned: bool) -> bool {
+	return checkpoints.read_back(from, named, f, bits, lives, life_bits, tokens, free, alive, birth, birth_bits, seed, owned)
+}
+
+@export(nemi_fdg_moment_write) fn moment_write(state: [u8], tick, bursts: int) -> [u8] = checkpoints.write_moment(state, tick, bursts)
+
+@export(nemi_fdg_moment_check) fn moment_check(from: [u8], clock: [int]) -> bool = checkpoints.check_moment(from, clock)

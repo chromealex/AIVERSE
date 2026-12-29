@@ -1,6 +1,6 @@
 // The files of volumes. SDFB: a lattice of distances (distance_lattice.fdg). SPVT: little moving clouds, a byte of density for each point.
 // Both are little-endian and end with a check sum of everything before it.
-use digests
+use byte_words as words
 use distance_lattice as lattices
 use json_tree
 use vectors
@@ -23,40 +23,17 @@ fn fault(code: int) -> str = match code {
 	_ => ""
 }
 
-fn _put(to: [u8], at, x: int) {
-	for i in 0..4 { to[at+i] = x>>8*i&255 }
-}
-
-fn _get(from: [u8], at: int) -> int = from[at]|from[at+1]<<8|from[at+2]<<16|from[at+3]<<24
-
-fn _name(to: [u8], name: str) {
-	for i in 0..4 { to[i] = name[i] }
-}
-
-fn _is(from: [u8], name: str) -> bool = from[0]==name[0]&&from[1]==name[1]&&from[2]==name[2]&&from[3]==name[3]
-
-fn _seal(to: [u8]) { _put(to, len(to)-4, digests.crc32_start(to, len(to)-4)) }
-
-fn _is_sealed(from: [u8]) -> bool = _get(from, len(from)-4)==digests.crc32_start(from, len(from)-4)
-
 // `head`: the origin and the spacing, `samples`: all as the bits of f32. Nothing if they are no volume.
 fn write_distances(l: lattices.Lattice, head, samples: [int]) -> [u8] {
 	if !lattices.is_sound(l, samples) { return [] }
 	let to: [u8] = array(HEAD+4*len(samples)+4, 0)
-	_name(to, "SDFB")
-	_put(to, 4, l.side<=lattices.MOST_IN_TEXT ? 1 : 2)
-	_put(to, 8, l.side)
-	for i in 0..4 { _put(to, 12+4*i, head[i]) }
-	_put(to, 28, len(samples))
-	for i in 0..len(samples) {
-		let x = samples[i]
-		let at = HEAD+4*i
-		to[at] = x&255
-		to[at+1] = x>>8&255
-		to[at+2] = x>>16&255
-		to[at+3] = x>>24&255
-	}
-	_seal(to)
+	words.put_name(to, "SDFB")
+	words.put(to, 4, l.side<=lattices.MOST_IN_TEXT ? 1 : 2)
+	words.put(to, 8, l.side)
+	words.put_all(to, 12, head)
+	words.put(to, 28, len(samples))
+	words.put_all(to, HEAD, samples)
+	words.seal(to)
 	return to
 }
 
@@ -64,24 +41,21 @@ fn write_distances(l: lattices.Lattice, head, samples: [int]) -> [u8] {
 fn distances_in(from: [u8]) -> int {
 	let most = lattices.MOST*lattices.MOST*lattices.MOST
 	if len(from)<HEAD+4||len(from)>HEAD+4*most+4 { return -LENGTH }
-	let version = _get(from, 4)
-	if !_is(from, "SDFB")||version!=1&&version!=2 { return -VERSION }
-	let n = _get(from, 8)
+	let version = words.get(from, 4)
+	if !words.has_name(from, "SDFB")||version!=1&&version!=2 { return -VERSION }
+	let n = words.get(from, 8)
 	if n<3||n>lattices.MOST||(version==1)!=(n<=lattices.MOST_IN_TEXT) { return -COUNT }
 	let count = n*n*n
-	if _get(from, 28)!=count||len(from)!=HEAD+4*count+4 { return -COUNT }
-	return _is_sealed(from) ? count : -SUM
+	if words.get(from, 28)!=count||len(from)!=HEAD+4*count+4 { return -COUNT }
+	return words.is_sealed(from) ? count : -SUM
 }
 
-fn side_of(from: [u8]) -> int = _get(from, 8)
+fn side_of(from: [u8]) -> int = words.get(from, 8)
 
 // The four words of `head` and the samples of a file that distances_in has looked at.
 fn read_distances(from: [u8], head, samples: [int]) {
-	for i in 0..4 { head[i] = _get(from, 12+4*i) }
-	for i in 0..len(samples) {
-		let at = HEAD+4*i
-		samples[i] = from[at]|from[at+1]<<8|from[at+2]<<16|from[at+3]<<24
-	}
+	words.get_all(from, 12, head)
+	words.get_all(from, HEAD, samples)
 }
 
 fn _nine(x: f32) -> str = json_tree.decimals(f64(x), 9).text
@@ -101,24 +75,24 @@ fn is_cloud(side, frames, count: int) -> bool = side>=4&&side<=64&&frames>=1&&fr
 fn write_cloud(density: [u8], side, frames: int) -> [u8] {
 	if !is_cloud(side, frames, len(density)) { return [] }
 	let to: [u8] = array(CLOUD_HEAD+len(density)+4, 0)
-	_name(to, "SPVT")
-	_put(to, 4, 1)
-	_put(to, 8, side)
-	_put(to, 12, frames)
-	_put(to, 16, len(density))
+	words.put_name(to, "SPVT")
+	words.put(to, 4, 1)
+	words.put(to, 8, side)
+	words.put(to, 12, frames)
+	words.put(to, 16, len(density))
 	for i in 0..len(density) { to[CLOUD_HEAD+i] = density[i] }
-	_seal(to)
+	words.seal(to)
 	return to
 }
 
 // `size` gets the side and the frames; the density is what lies between CLOUD_HEAD and the last four bytes. "" or what is wrong.
 fn check_cloud(from: [u8], size: [int]) -> str {
-	if len(from)<CLOUD_HEAD+4||len(from)>64*64*256+CLOUD_HEAD+4||!_is(from, "SPVT")||_get(from, 4)!=1 { return "Invalid SPVT header" }
-	size[0] = _get(from, 8)
-	size[1] = _get(from, 12)
+	if len(from)<CLOUD_HEAD+4||len(from)>64*64*256+CLOUD_HEAD+4||!words.has_name(from, "SPVT")||words.get(from, 4)!=1 { return "Invalid SPVT header" }
+	size[0] = words.get(from, 8)
+	size[1] = words.get(from, 12)
 	let count = len(from)-CLOUD_HEAD-4
 	// The sides first: what a file claims may be far too large to multiply.
-	if size[0]<4||size[0]>64||size[1]<1||size[1]>32||!is_cloud(size[0], size[1], count)||_get(from, 16)!=count||!_is_sealed(from) {
+	if size[0]<4||size[0]>64||size[1]<1||size[1]>32||!is_cloud(size[0], size[1], count)||words.get(from, 16)!=count||!words.is_sealed(from) {
 		return "Invalid SPVT extent, size or checksum"
 	}
 	return ""

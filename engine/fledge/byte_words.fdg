@@ -1,0 +1,53 @@
+// Whole numbers of 32 bits in the bytes of a file, the lowest byte first. Numbers with a point go by their bits: the same memory as `[int]`.
+use digests
+
+fn put(to: [u8], at, x: int) {
+	for i in 0..4 { to[at+i] = x>>8*i&255 }
+}
+
+fn get(from: [u8], at: int) -> int = from[at]|from[at+1]<<8|from[at+2]<<16|from[at+3]<<24
+
+// Gives the place after them.
+fn put_all(to: [u8], at: int, words: [int]) -> int {
+	for i in 0..len(words) {
+		let x = words[i]
+		let b = at+4*i
+		to[b] = x&255
+		to[b+1] = x>>8&255
+		to[b+2] = x>>16&255
+		to[b+3] = x>>24&255
+	}
+	return at+4*len(words)
+}
+
+// Fills `words`. Gives the place after them.
+fn get_all(from: [u8], at: int, words: [int]) -> int {
+	for i in 0..len(words) {
+		let b = at+4*i
+		words[i] = from[b]|from[b+1]<<8|from[b+2]<<16|from[b+3]<<24
+	}
+	return at+4*len(words)
+}
+
+// The four letters a file starts with.
+fn put_name(to: [u8], name: str) {
+	for i in 0..4 { to[i] = name[i] }
+}
+
+fn has_name(from: [u8], name: str) -> bool = from[0]==name[0]&&from[1]==name[1]&&from[2]==name[2]&&from[3]==name[3]
+
+// A check sum of everything before it, as the last word.
+fn seal(to: [u8]) { put(to, len(to)-4, digests.crc32_start(to, len(to)-4)) }
+
+fn is_sealed(from: [u8]) -> bool = get(from, len(from)-4)==digests.crc32_start(from, len(from)-4)
+
+test "words come back" {
+	let bytes: [u8] = array(17, 0)
+	assert put_all(bytes, 1, [1, -2, 0x7fffffff])==13
+	let words = array(3, 0)
+	assert get_all(bytes, 1, words)==13&&words[0]==1&&words[1]==-2&&words[2]==0x7fffffff&&get(bytes, 5)==-2
+	seal(bytes)
+	assert is_sealed(bytes)
+	bytes[0] = 1
+	assert !is_sealed(bytes)
+}

@@ -215,6 +215,23 @@ the GPU. 3000 random and damaged volumes and files gave the same bytes, numbers 
 
 `digests.crc32` takes eight bytes at a time now, for all who use it.
 
+### Files with the state of particles
+
+`checkpoint_files.fdg` writes, checks and reads SPFX (to look for faults), SPFR (to go on from) and SPFT (a moment of a preview), and makes the
+report and the archive for a report of a fault. 2700 random states, sound and spoiled, and their damaged files gave the same bytes, counts and
+answers. One difference: a number with a point in the report has the fewest digits that name it, so `0.1`, not `0.100000001`.
+Microseconds, 4096 slots:
+
+| Work | Before | Now, GCC | Ratio | Ratio with Clang |
+| --- | --- | --- | --- | --- |
+| check the owned slots | 65.6 | 51.4 | 0.78 | 0.89 |
+| write SPFX | 1308 | 1082 | 0.83 | 0.73 |
+| inspect, reports, archive | 1177 | 407 | 0.35 | 0.30 |
+| write SPFR | 1614 | 1164 | 0.72 | 0.67 |
+| read SPFR | 1246 | 635 | 0.51 | 0.46 |
+| write SPFT | 1163 | 482 | 0.41 | 0.27 |
+| read SPFT | 1187 | 344 | 0.29 | 0.25 |
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and
