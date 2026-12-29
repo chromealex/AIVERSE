@@ -1139,11 +1139,11 @@ endif()
 # COLLAB: collaborative editing core (docs/collab.md) — document operations, host order, replica, per-author
 # undo, presence. Transport-agnostic, no Studio, game or library deps.
 add_library(nemi_collab STATIC
-    engine/collab/Document.cpp
-    engine/collab/Session.cpp
-    engine/collab/Link.cpp
-    engine/collab/Relay.cpp)
-target_link_libraries(nemi_collab PUBLIC nemi_net)
+    engine/collab/fledge/Document.cpp
+    engine/collab/fledge/Session.cpp
+    engine/collab/fledge/Link.cpp
+    engine/collab/fledge/Relay.cpp)
+target_link_libraries(nemi_collab PUBLIC nemi_net PRIVATE nemi_fledge)
 add_library(NEMI::collab ALIAS nemi_collab)
 # tools/ is not part of a game's exported sources (nemibuild exportSources): the relay is an engine-tree tool.
 if(NOT EMSCRIPTEN AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/collab/relay_main.cpp")

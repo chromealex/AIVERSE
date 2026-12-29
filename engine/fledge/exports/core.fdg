@@ -15,6 +15,12 @@ use map_steps
 use map_ways
 use mesh_field
 use meta_host
+use collab_change
+use collab_document
+use collab_guest
+use collab_host
+use collab_line
+use collab_relay
 use game_data
 use game_rows
 use globs
@@ -752,3 +758,54 @@ fn _tree(nodes: [scene_tree.TreeNode], queue, state: [int]) -> scene_tree.Tree =
 }
 @export(nemi_fdg_tree_place) fn tree_place(local, place: [real.Fix]) { scene_tree.place(local, 0, place, 0) }
 @export(nemi_fdg_tree_place_float) fn tree_place_float(local, place: [real.Float]) { scene_tree.place(local, 0, place, 0) }
+
+// Documents that several people edit: engine/collab. Documents, operations and changes are JSON.
+fn _ops(list: str) -> [collab_document.Op]! {
+	let out: [collab_document.Op] = []
+	for x in game_data.parse(list)?.items { push(out, collab_document.op_of(x)?) }
+	return out
+}
+@export(nemi_fdg_collab_same) fn collab_same(a, b: str) -> bool! = collab_document.same(game_data.parse(a)?, game_data.parse(b)?)
+@export(nemi_fdg_collab_diff) fn collab_diff(a, b: str) -> str! = game_data.write(collab_document.ops_node(collab_document.diff(game_data.parse(a)?, game_data.parse(b)?)))
+
+// Does the operations one after the other: the document afterwards, and what takes them back, last one first.
+@export(nemi_fdg_collab_apply) fn collab_apply(document, ops: str) -> [str]! {
+	let doc = collab_document.Doc { root: game_data.parse(document)? }
+	let back: [collab_document.Op] = []
+	for op in _ops(ops)? {
+		if let x = collab_document.apply(doc, op) { push(back, x) }
+	}
+	reverse(back)
+	return [game_data.write(doc.root), game_data.write(collab_document.ops_node(back))]
+}
+fn _limits(limits: [int]) -> collab_line.Limits = collab_line.Limits { ops: limits[0], label: limits[1], presence: limits[2], selection: limits[3], people: limits[4], name: limits[5] }
+
+// The change as a participant may send it, with what is too long cut off.
+@export(nemi_fdg_collab_change) fn collab_change_of(text: str, limits: [int]) -> str! = game_data.write(collab_change.change_node(collab_change.change_of(game_data.parse(text)?, _limits(limits), limits[0])?))
+@export(nemi_fdg_collab_known_state) fn collab_known_state(text: str, limits: [int]) -> str! = game_data.write(collab_line.known_state(game_data.parse(text)?, _limits(limits)))
+@export(nemi_fdg_collab_seal) fn collab_seal(key, extra: str, once: [u8], more: int, part: str) -> str = collab_line.seal_frame(key, extra, once, more, part)
+@export(nemi_fdg_collab_open) fn collab_open(key, extra, sealed: str) -> str = collab_line.open_frame(key, extra, sealed)
+@export(nemi_fdg_collab_is_room) fn collab_is_room(name: str) -> bool = collab_line.is_room(name)
+@export(nemi_fdg_collab_relay_address) fn collab_relay_address(address: str) -> str = collab_line.relay_address(address)
+@export(nemi_fdg_collab_relay_hello) fn collab_relay_hello(role, room: str) -> str = collab_line.relay_hello(role, room)
+
+// `again`: the text is what the one before wrote with SAVE, not a document.
+@export(nemi_fdg_collab_host) fn collab_host_of(text, key: str, limits: [int], again: bool, say: fn(collab_host.HostSay, int, str), chance: fn(ptr, int)) -> fn(collab_host.HostDo, int, long, str) -> bool {
+	let h = again ? collab_host.host_again(text, _limits(limits), say, chance) : collab_host.new_host(text, key, _limits(limits), say, chance)
+	return (what, who, n, x) => collab_host.operate(h, what, who, n, x)
+}
+@export(nemi_fdg_collab_guest) fn collab_guest_of(name, kind, color: str, limits: [int], say: fn(collab_guest.GuestSay, int, str), chance: fn(ptr, int)) -> fn(collab_guest.GuestDo, long, str, str) -> bool {
+	let g = collab_guest.new_guest(name, kind, color, _limits(limits), say, chance)
+	return (what, n, x, label) => collab_guest.operate(g, what, n, x, label)
+}
+@export(nemi_fdg_collab_guest_again) fn collab_guest_again(text: str, limits: [int], say: fn(collab_guest.GuestSay, int, str), chance: fn(ptr, int)) -> fn(collab_guest.GuestDo, long, str, str) -> bool {
+	let g = collab_guest.guest_again(text, _limits(limits), say, chance)
+	return (what, n, x, label) => collab_guest.operate(g, what, n, x, label)
+}
+
+// `saved`: what the one before wrote with SAVE, or "".
+@export(nemi_fdg_collab_relay) fn collab_relay_of(rooms, channels, longest: int, patience: long, saved: str, say: fn(collab_relay.RelaySay, int, int, str)) -> fn(collab_relay.RelayDo, int, long, str) -> long {
+	let r = collab_relay.new_relay(rooms, channels, longest, patience, say)
+	if saved!="" { collab_relay.fill(r, saved) }
+	return (what, who, now, x) => collab_relay.operate(r, what, who, now, x)
+}

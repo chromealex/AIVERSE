@@ -36,6 +36,18 @@ static inline fl_str fl_cstr(const char *s) { fl_str r; r.ptr = s; r.len = -1; r
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_str) == FL_ALIGNOF(int64_t));
 typedef uint8_t Hung;
 enum { Hung_REFUSED = 0, Hung_SAME = 1, Hung_CHANGED = 2 };
+typedef uint8_t HostDo;
+enum { HostDo_CONNECT = 0, HostDo_HEAR = 1, HostDo_GONE = 2, HostDo_DOCUMENT = 3, HostDo_STATE = 4, HostDo_SAVE = 5, HostDo_IS_LARGE = 6, HostDo_RELAY_WANTED = 7, HostDo_RELAY_OPEN = 8, HostDo_RELAY_HEAR = 9, HostDo_RELAY_GONE = 10 };
+typedef uint8_t HostSay;
+enum { HostSay_SEND = 0, HostSay_CLOSE = 1, HostSay_ACCEPTED = 2, HostSay_TEXT = 3, HostSay_RELAY_SEND = 4, HostSay_RELAY_CLOSE = 5 };
+typedef uint8_t GuestDo;
+enum { GuestDo_HELLO = 0, GuestDo_HEAR = 1, GuestDo_LOST = 2, GuestDo_EDIT = 3, GuestDo_COMMIT = 4, GuestDo_UNDO = 5, GuestDo_REDO = 6, GuestDo_PRESENCE = 7, GuestDo_AGENT = 8, GuestDo_TAKE_CHANGED = 9, GuestDo_DOCUMENT = 10, GuestDo_CONFIRMED = 11, GuestDo_STATE = 12, GuestDo_SAVE = 13, GuestDo_IS_LARGE = 14, GuestDo_WANTED = 15, GuestDo_OPEN = 16, GuestDo_LINK_HEAR = 17, GuestDo_LINK_LOST = 18, GuestDo_SEND_LINE = 19, GuestDo_STOP = 20 };
+typedef uint8_t GuestSay;
+enum { GuestSay_SEND = 0, GuestSay_CLOSE = 1, GuestSay_LINE = 2, GuestSay_TEXT = 3 };
+typedef uint8_t RelayDo;
+enum { RelayDo_ARRIVED = 0, RelayDo_HEAR = 1, RelayDo_GONE = 2, RelayDo_TICK = 3, RelayDo_ROOMS = 4, RelayDo_CHANNELS = 5, RelayDo_REFUSED = 6, RelayDo_SAVE = 7, RelayDo_IS_LARGE = 8 };
+typedef uint8_t RelaySay;
+enum { RelaySay_SEND = 0, RelaySay_PASS = 1, RelaySay_PASS_FROM = 2, RelaySay_CLOSE = 3 };
 typedef uint8_t Wave;
 enum { Wave_Sine = 0, Wave_Square = 1, Wave_Saw = 2, Wave_Triangle = 3, Wave_Noise = 4 };
 typedef uint8_t FrameKind;
@@ -13109,6 +13121,41 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TreeNode) == FL_ALIGNOF(int64_t));
 typedef struct { Entity *ptr; int64_t len; } fl_arr_Entity;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Entity) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_HostDo_int_long_str__bool
+#define FL_TYPE_fl_fn_HostDo_int_long_str__bool
+typedef struct { bool (*fn)(void *ctx, HostDo, int32_t, int64_t, fl_str); void *ctx; } fl_fn_HostDo_int_long_str__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_HostDo_int_long_str__bool) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_HostSay_int_str__void
+#define FL_TYPE_fl_fn_HostSay_int_str__void
+typedef struct { void (*fn)(void *ctx, HostSay, int32_t, fl_str); void *ctx; } fl_fn_HostSay_int_str__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_HostSay_int_str__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_ptr_int__void
+#define FL_TYPE_fl_fn_ptr_int__void
+typedef struct { void (*fn)(void *ctx, void *, int32_t); void *ctx; } fl_fn_ptr_int__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_int__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_GuestDo_long_str_str__bool
+#define FL_TYPE_fl_fn_GuestDo_long_str_str__bool
+typedef struct { bool (*fn)(void *ctx, GuestDo, int64_t, fl_str, fl_str); void *ctx; } fl_fn_GuestDo_long_str_str__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_GuestDo_long_str_str__bool) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_GuestSay_int_str__void
+#define FL_TYPE_fl_fn_GuestSay_int_str__void
+typedef struct { void (*fn)(void *ctx, GuestSay, int32_t, fl_str); void *ctx; } fl_fn_GuestSay_int_str__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_GuestSay_int_str__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_RelayDo_int_long_str__long
+#define FL_TYPE_fl_fn_RelayDo_int_long_str__long
+typedef struct { int64_t (*fn)(void *ctx, RelayDo, int32_t, int64_t, fl_str); void *ctx; } fl_fn_RelayDo_int_long_str__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_RelayDo_int_long_str__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_RelaySay_int_int_str__void
+#define FL_TYPE_fl_fn_RelaySay_int_int_str__void
+typedef struct { void (*fn)(void *ctx, RelaySay, int32_t, int32_t, fl_str); void *ctx; } fl_fn_RelaySay_int_int_str__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_RelaySay_int_int_str__void) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_PageSlot
 #define FL_TYPE_fl_arr_PageSlot
 typedef struct { PageSlot *ptr; int64_t len; } fl_arr_PageSlot;
@@ -17375,6 +17422,32 @@ void nemi_fdg_tree_update(fl_arr_TreeNode nodes, fl_arr_int queue, fl_arr_int st
 void nemi_fdg_tree_update_float(fl_arr_TreeNode nodes, fl_arr_int queue, fl_arr_int state, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int local_slot, fl_arr_Float local, fl_arr_int place_slot, fl_arr_Float places, fl_arr_int rows);
 void nemi_fdg_tree_place(fl_arr_Fix local, fl_arr_Fix place);
 void nemi_fdg_tree_place_float(fl_arr_Float local, fl_arr_Float place);
+int32_t nemi_fdg_collab_same(fl_str a, fl_str b, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_collab_diff(fl_str a, fl_str b, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_collab_apply(fl_str document, fl_str ops, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_collab_change(fl_str text, fl_arr_int limits, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_collab_known_state(fl_str text, fl_arr_int limits, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_collab_seal(fl_str key, fl_str extra, fl_arr_u8 once, int32_t more, fl_str part);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_collab_open(fl_str key, fl_str extra, fl_str sealed);
+bool nemi_fdg_collab_is_room(fl_str name);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_collab_relay_address(fl_str address);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_collab_relay_hello(fl_str role, fl_str room);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_HostDo_int_long_str__bool nemi_fdg_collab_host(fl_str text, fl_str key, fl_arr_int limits, bool again, fl_fn_HostSay_int_str__void say, fl_fn_ptr_int__void chance);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_GuestDo_long_str_str__bool nemi_fdg_collab_guest(fl_str name, fl_str kind, fl_str color, fl_arr_int limits, fl_fn_GuestSay_int_str__void say, fl_fn_ptr_int__void chance);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_GuestDo_long_str_str__bool nemi_fdg_collab_guest_again(fl_str text, fl_arr_int limits, fl_fn_GuestSay_int_str__void say, fl_fn_ptr_int__void chance);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_RelayDo_int_long_str__long nemi_fdg_collab_relay(int32_t rooms, int32_t channels, int32_t longest, int64_t patience, fl_str saved, fl_fn_RelaySay_int_int_str__void say);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_glsl_translated(fl_str body, fl_str head, bool vertex, fl_arr_long shadow);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
