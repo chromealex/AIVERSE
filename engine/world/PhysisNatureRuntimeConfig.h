@@ -13,7 +13,7 @@
 // "presentation": false switches the whole presentation off while the
 // simulation still runs. Nothing here depends on a game, a renderer or a
 // GPU; the functions only read a committed NaturePresentationFrame and return
-// presentation values. They never write PHYSIS / TerraWeave / NEREID state.
+// presentation values. In Fledge: engine/fledge/nature_places.fdg and nature_view.fdg. They never write PHYSIS / TerraWeave / NEREID state.
 #pragma once
 #include "engine/data/Json.h"
 #include "engine/world/PhysisNaturePresentation.h"
@@ -45,116 +45,22 @@ struct NatureRuntimeConfig {
 
 // nullopt: no "physis" block, "physis.enabled": false or "presentation": false.
 // Throws std::invalid_argument on malformed values (wrong type / out of range).
-inline std::optional<NatureRuntimeConfig> natureRuntimeConfigFromMap(const Json& map) {
-    const Json& physis = map["physis"];
-    if (physis.isNull() || !physis.isObject()) return std::nullopt;
-    if (!physis["enabled"].isNull() && physis["enabled"].type() != Json::Type::Bool)
-        throw std::invalid_argument("PHYSIS enabled must be boolean");
-    if (!physis.getBool("enabled", true)) return std::nullopt;
-    NatureRuntimeConfig c;
-    const Json& p = physis["presentation"];
-    if (p.isNull()) return c;
-    if (p.type() == Json::Type::Bool) {
-        if (!p.boolean()) return std::nullopt;
-        return c;
-    }
-    if (!p.isObject()) throw std::invalid_argument("PHYSIS presentation must be an object or boolean");
-    const auto flag = [&](const char* key, bool& out) {
-        const Json& v = p[key];
-        if (v.isNull()) return;
-        if (v.type() != Json::Type::Bool)
-            throw std::invalid_argument(std::string("PHYSIS presentation flag must be bool: ") + key);
-        out = v.boolean();
-    };
-    const auto number = [&](const char* key, double lo, double hi, double& out) {
-        const Json& v = p[key];
-        if (v.isNull()) return;
-        if (!v.isNumber())
-            throw std::invalid_argument(std::string("PHYSIS presentation number required: ") + key);
-        const double d = v.fx().toDouble();
-        if (!(d >= lo && d <= hi))
-            throw std::out_of_range(std::string("PHYSIS presentation bounds: ") + key);
-        out = d;
-    };
-    flag("fx", c.fx);
-    flag("audio", c.audio);
-    flag("vegetationWind", c.vegetationWind);
-    flag("waterWind", c.waterWind);
-    flag("sky", c.sky);
-    flag("tornado", c.tornado);
-    flag("weather", c.weather);
-    double radius = c.radiusMeters, cells = c.maxRegionCells, scale = c.fxWindScale,
-           nodes = c.windFieldNodes;
-    number("radiusMeters", 10, 4000, radius);
-    number("maxRegionCells", 2, 512, cells);
-    number("fxWindScale", 0, 4, scale);
-    number("windFieldNodes", 0, 64, nodes);
-    if (nodes != 0 && nodes < 2)
-        throw std::out_of_range("PHYSIS presentation windFieldNodes: 0 or 2..64");
-    c.radiusMeters = float(radius);
-    c.maxRegionCells = int(cells);
-    c.fxWindScale = float(scale);
-    c.windFieldNodes = int(nodes);
-    return c;
-}
+std::optional<NatureRuntimeConfig> natureRuntimeConfigFromMap(const Json& map);
 
 namespace nature_runtime_detail {
-// In Fledge: engine/fledge/nature_view.fdg.
 std::uint32_t gustPermille(float speed);
-terraweave::ForestWindSample windSample(float x, float z);
-// Region wind at columns * rows places from the corner of the region, the mean wind where PHYSIS has no cell.
-void windSamples(const NaturePresentationFrame& frame, double spacingMeters, int columns, int rows, terraweave::ForestWindSample* out);
+// The wind on water: that of the strongest tornado around the focus when it blows harder than the wind itself.
+void tornadoWaterWind(const NaturePresentationFrame& f, float focusX, float focusZ, Vec3& wind);
 } // namespace nature_runtime_detail
 
 // Region-mean PHYSIS wind as a TerraWeave sway state (cycle / flex / lean of
 // `base` are kept, only velocity and gust follow the weather).
-inline terraweave::ForestWindState forestWindFromNature(
-        const NaturePresentationFrame& frame, terraweave::ForestWindState base = {}) {
-    if (!frame.valid) return base;
-    using namespace nature_runtime_detail;
-    const auto mean = windSample(frame.meanWindX, frame.meanWindZ);
-    base.xCmPerSec = mean.xCmPerSec;
-    base.zCmPerSec = mean.zCmPerSec;
-    base.gustPermille = mean.gustPermille;
-    terraweave::validateForestWind(base);
-    return base;
-}
+terraweave::ForestWindState forestWindFromNature(const NaturePresentationFrame& frame, terraweave::ForestWindState base = {});
 
 // Spatial lattice over the frame region (nodes x nodes, 2..64), sampled from
 // the bilinear PHYSIS wind incl. WindZone/WindShelter/storm contributions.
 // Null when the frame is invalid, `nodes` is 0 or the region is degenerate.
-inline std::shared_ptr<const terraweave::ForestWindField> forestWindFieldFromNature(
-        const NaturePresentationFrame& frame, int nodes) {
-    if (!frame.valid || nodes < 2 || frame.width <= 0 || frame.height <= 0) return nullptr;
-    using namespace nature_runtime_detail;
-    const int n = std::clamp(nodes, 2, 64);
-    const double cell = double(frame.cellSize);
-    const double minX = double(frame.originX) * cell, minZ = double(frame.originZ) * cell;
-    const double spanX = double(frame.width) * cell, spanZ = double(frame.height) * cell;
-    const double span = std::max(spanX, spanZ);
-    const double spacingM = span / double(n - 1);
-    const auto spacingCm = std::int64_t(std::llround(spacingM * 100.0));
-    if (spacingCm < 100 || spacingCm > 10000000) return nullptr;
-    auto field = std::make_shared<terraweave::ForestWindField>();
-    field->originXcm = std::int64_t(std::llround(minX * 100.0));
-    field->originZcm = std::int64_t(std::llround(minZ * 100.0));
-    const auto lim = terraweave::kWorldLimitCm;
-    if (field->originXcm < -lim || field->originZcm < -lim ||
-        field->originXcm + spacingCm * (n - 1) > lim ||
-        field->originZcm + spacingCm * (n - 1) > lim) return nullptr;
-    // Same spacing on both axes; the shorter axis gets fewer nodes.
-    const auto axisNodes = [&](double extent) {
-        return std::clamp(int(std::ceil(extent / spacingM - 1e-6)) + 1, 2, n);
-    };
-    const int cols = axisNodes(spanX), rows = axisNodes(spanZ);
-    field->spacingCm = std::int32_t(spacingCm);
-    field->columns = std::uint32_t(cols);
-    field->rows = std::uint32_t(rows);
-    field->samples.resize(std::size_t(cols) * std::size_t(rows));
-    windSamples(frame, spacingM, cols, rows, field->samples.data());
-    field->validate();
-    return field;
-}
+std::shared_ptr<const terraweave::ForestWindField> forestWindFieldFromNature(const NaturePresentationFrame& frame, int nodes);
 
 inline bool sameForestWindField(const terraweave::ForestWindField* a,
                                 const terraweave::ForestWindField* b) {

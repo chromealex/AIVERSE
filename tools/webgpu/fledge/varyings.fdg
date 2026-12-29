@@ -1,0 +1,62 @@
+// glslang numbers the varyings of each stage by itself, in the order that stage declares them. OpenGL matches them by name, so a fragment
+// stage that declares them in another order, or only some of them, would read its neighbours'. Here every input of the fragment stage takes
+// the location of the vertex output of the same name; inputs without one (declared, never written) move behind all of them.
+use c
+
+// SPIR-V: words of 4 bytes, `count` of them
+struct Words { at: ptr, count: long }
+
+const _HEAD = 5 // words before the first instruction
+const _OP_NAME = 5
+const _OP_VARIABLE = 59
+const _OP_DECORATE = 71
+const _LOCATION = 30
+const _INPUT = 1
+const _OUTPUT = 3
+const _BEHIND = 1024
+
+struct _Varying { name: str, word: long } // word: where the location stands
+
+fn _word(m: Words, i: long) -> long { return long(c.u32_at(m.at, i)) }
+
+fn _name(m: Words, first, last: long) -> str {
+	var out: [u8] = []
+	for w in first..last {
+		var rest = _word(m, w)
+		for b in 0..4 {
+			if rest&255==0 { break }
+			push(out, int(rest&255))
+			rest = rest>>8
+		}
+	}
+	return str(out)
+}
+
+fn _varyings(m: Words, storage: long) -> [_Varying] {
+	let names: {long: str} = {}
+	let places: {long: long} = {}
+	let out: [_Varying] = []
+	var i: long = _HEAD
+	while i<m.count {
+		let op = _word(m, i)&0xffff
+		let words = _word(m, i)>>16
+		if words==0||i+words>m.count { break }
+		if op==_OP_NAME&&words>2 {
+			let id = _word(m, i+1)
+			names[id] = (has(names, id) ? names[id] : "")+_name(m, i+2, i+words)
+		} else if op==_OP_DECORATE&&words==4&&_word(m, i+2)==_LOCATION {
+			places[_word(m, i+1)] = i+3
+		} else if op==_OP_VARIABLE&&words>=4&&_word(m, i+3)==storage {
+			let id = _word(m, i+2)
+			if has(places, id) { push(out, _Varying { name: has(names, id) ? names[id] : "", word: places[id] }) }
+		}
+		i += words
+	}
+	return out
+}
+
+fn match_stages(vertex, fragment: Words) {
+	let places: {str: long} = {}
+	for v in _varyings(vertex, _OUTPUT) { places[v.name] = _word(vertex, v.word) }
+	for v in _varyings(fragment, _INPUT) { c.set_u32_at(fragment.at, v.word, has(places, v.name) ? places[v.name] : _word(fragment, v.word)+_BEHIND) }
+}

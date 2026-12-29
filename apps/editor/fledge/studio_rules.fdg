@@ -1,0 +1,240 @@
+// The forms of Studio that edit rules.json: a section as text, single fields, the counts of a map and the size of a build.
+// A change is given back as an operation of the editor, so undo and the checks of the rules stay there.
+// The hosts are apps/studio-native/StudioSession.cpp.
+// GPU-TWIN: exempt — one request of a person.
+// SIMD: exempt — as above.
+use game_data as data
+use ops
+
+const _SEPARATE = " types resources techs factions triggers " // edited in the whole document only
+
+fn _is_separate(name: str) -> bool = !contains(name, " ")&&contains(_SEPARATE, " "+name+" ")
+
+fn _whole(at: data.Node) -> bool = at.kind==data.NUMBER&&is_f64(at.text)&&floor(f64(at.text))==f64(at.text)
+
+fn _object(at: data.Node, wrong: str) -> ! { if at.kind!=data.OBJECT { fail(wrong) } }
+
+fn _weapon(rules: data.Node) -> str = data.member(data.member(rules, "actor"), "weapons").kind==data.LIST ? "weapons" : "weapon"
+
+fn _one(name: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, name, value)
+	return out
+}
+
+fn _is_actor(section: str) -> bool = section=="actorSimulation"||section=="actorMovement"
+
+// {"section", "actor": it is a project with actors}
+fn _known(a: ops.Ask) -> data.Node! {
+	let section = ops.text_param(a, "section", "")
+	let of_actor = _is_actor(section)||section=="actorLoadout"
+	if of_actor&&!ops.flag_param(a, "actor") { fail("Open an actor project to edit actor settings.") }
+	if !of_actor&&section!="global"&&section!="document" { fail("Unknown rules section") }
+	return data.nothing()
+}
+
+// {"section", "rules"}: what a panel edits. The settings of actors come from the host, with their usual values.
+fn _section(a: ops.Ask) -> data.Node! {
+	let section = ops.text_param(a, "section", "")
+	let rules = data.member(a.params, "rules")
+	if section=="actorLoadout" {
+		let name = _weapon(rules)
+		return _one(name, data.member(data.member(rules, "actor"), name))
+	}
+	if section=="document" { return rules }
+	let out = data.new_object()
+	for i in 0..len(rules.names) { if !_is_separate(rules.names[i]) { data.put(out, rules.names[i], rules.items[i]) } }
+	return out
+}
+
+fn _change(op, path: str, value: data.Node) -> data.Node {
+	let args = data.new_object()
+	data.put(args, "path", data.text_of(path))
+	if value.kind!=data.NOTHING||op=="rules_set" { data.put(args, "value", value) }
+	let out = _one("op", data.text_of(op))
+	data.put(out, "args", args)
+	return out
+}
+
+fn _settings(section: str, current, edited: data.Node, players: long) -> data.Node! {
+	let patch = data.new_object()
+	for i in 0..len(edited.names) {
+		let name = edited.names[i]
+		let value = edited.items[i]
+		if !data.has_name(current, name)||value.kind!=data.NUMBER||section=="actorSimulation"&&!_whole(value) { fail("Invalid actor setting: "+name) }
+		if value.text!=data.member(current, name).text { data.put(patch, name, value) }
+	}
+	if data.has_name(patch, "maxPlayers")&&ops.whole_of(data.member(patch, "maxPlayers"), 0)<players {
+		fail("Player limit is below the number of players in the open scene.")
+	}
+	return len(patch.names)==0 ? data.nothing() : _change("rules_merge", section=="actorMovement" ? "actor.motor" : "actor", patch)
+}
+
+fn _slot(old, edits: data.Node) -> data.Node! {
+	_object(edits, "Expected loadout slot edits.")?
+	var out = old
+	for i in 0..len(edits.names) {
+		let name = edits.names[i]
+		if name!="damage"&&name!="magazine"||!_whole(edits.items[i]) { fail("Invalid loadout setting: "+name) }
+		if i==0 {
+			out = data.new_object()
+			for k in 0..len(old.names) { data.put(out, old.names[k], old.items[k]) }
+		}
+		data.put(out, name, edits.items[i])
+	}
+	return out
+}
+
+fn _loadout(current, edited: data.Node) -> data.Node! {
+	let name = data.has_name(current, "weapons") ? "weapons" : "weapon"
+	let old = data.member(current, name)
+	let many = name=="weapons"
+	let slots = data.member(edited, "slots")
+	if slots.kind!=data.LIST||len(slots.items)!=(many ? len(old.items) : 1) { fail("Loadout slot count changed.") }
+	let list = data.new_list()
+	for i in 0..len(slots.items) { push(list.items, _slot(many ? old.items[i] : old, slots.items[i])?) }
+	if !many&&len(list.items)==0 { return data.nothing() }
+	let next = many ? list : list.items[0]
+	return data.write(next)==data.write(old) ? data.nothing() : _change("rules_set", "actor."+name, next)
+}
+
+// {"section", "rules", "current": the section as it is, "value": as it was edited, "players": in the open map}: the operation, or nothing.
+fn _save(a: ops.Ask) -> data.Node! {
+	let section = ops.text_param(a, "section", "")
+	let edited = data.member(a.params, "value")
+	let current = data.member(a.params, "current")
+	_object(edited, "Expected a rules object")?
+	if section=="actorLoadout" { return _loadout(current, edited)? }
+	if _is_actor(section) { return _settings(section, current, edited, ops.whole_param(a, "players", 0))? }
+	if section=="global" {
+		for name in edited.names { if _is_separate(name) { fail("Edit "+name+" in the complete rules document") } }
+		let rules = data.member(a.params, "rules")
+		for i in 0..len(rules.names) { if _is_separate(rules.names[i]) { data.put(edited, rules.names[i], rules.items[i]) } }
+	}
+	return _change("rules_set", "", edited)
+}
+
+// ---- one field: "types.<type>", then up to six ".name" or "[0..9999]"
+
+fn _is_letter(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'
+
+fn _is_type_path(path: str) -> bool {
+	if len(path)>200||!starts_with(path, "types.") { return false }
+	var i = 6
+	while i<len(path)&&(_is_letter(path[i])||path[i]=='-') { i++ }
+	if i==6 { return false }
+	var parts = 0
+	while i<len(path) {
+		parts++
+		let list = path[i]=='['
+		if !list&&path[i]!='.'||parts>6 { return false }
+		let from = i+1
+		i = from
+		while i<len(path)&&(list ? path[i]>='0'&&path[i]<='9' : _is_letter(path[i])) { i++ }
+		if i==from||list&&(i-from>4||i>=len(path)||path[i]!=']') { return false }
+		if list { i++ }
+	}
+	return true
+}
+
+fn _damage(table: data.Node) -> ! {
+	for i in 0..len(table.names) {
+		_object(table.items[i], "Expected a row for "+table.names[i])?
+		let row = table.items[i]
+		for k in 0..len(row.names) {
+			if row.items[k].kind!=data.NUMBER { fail("Expected a damage multiplier for "+table.names[i]+" / "+row.names[k]) }
+		}
+	}
+}
+
+// {"path", "value"}: the operation; a missing value deletes the field.
+fn _field(a: ops.Ask) -> data.Node! {
+	let path = ops.text_param(a, "path", "")
+	let value = data.member(a.params, "value")
+	if path=="triggers" {
+		if value.kind!=data.LIST { fail("Expected a trigger array") }
+	} else if path=="damageTable" {
+		_object(value, "Expected a damage table object")?
+		_damage(value)?
+	} else if path!="targeting.acquireOrder"&&!_is_type_path(path) { fail("Unsupported rule field") }
+	return _change(value.kind==data.NOTHING ? "rules_delete" : "rules_set", path, value)
+}
+
+// ---- counts
+
+// {"types": {type: how many}, "owners": [[owner, how many]], "players": [names]}: the largest first, owners by their number.
+fn _counts(a: ops.Ask) -> data.Node! {
+	let types = data.member(a.params, "types")
+	let players = data.member(a.params, "players").items
+	var order: [int] = []
+	for i in 0..len(types.names) { push(order, i) }
+	sort_by(order, i => types.names[i])
+	sort_by(order, i => -ops.whole_of(types.items[i], 0))
+	let of_types = data.new_list()
+	for i in order {
+		let row = _one("type", data.text_of(types.names[i]))
+		data.put(row, "count", types.items[i])
+		push(of_types.items, row)
+	}
+	let owners = data.new_list()
+	for pair in data.member(a.params, "owners").items {
+		let n = ops.whole_of(pair.items[0], 0)
+		let name = n==0 ? "Neutral" : n<0 ? "Hostile" : n<=long(len(players)) ? players[int(n)-1].text : "Player "+str(n)
+		let row = _one("owner", pair.items[0])
+		data.put(row, "count", pair.items[1])
+		data.put(row, "name", data.text_of(name))
+		push(owners.items, row)
+	}
+	let out = _one("types", of_types)
+	data.put(out, "owners", owners)
+	return out
+}
+
+// {"files"}: those of a build, the heaviest first.
+fn _heaviest(a: ops.Ask) -> data.Node! {
+	let files = data.member(a.params, "files")
+	sort_by(files.items, f => -ops.whole_of(data.member(f, "storedBytes"), 0))
+	return files.kind==data.LIST ? files : data.new_list()
+}
+
+fn table() -> [ops.Op] = [
+	ops.Op { name: "known", about: "", schema: "", needs: "", run: a => ops.result(_known(a)?) },
+	ops.Op { name: "section", about: "", schema: "", needs: "", run: a => ops.result(_section(a)?) },
+	ops.Op { name: "save", about: "", schema: "", needs: "", run: a => ops.result(_save(a)?) },
+	ops.Op { name: "field", about: "", schema: "", needs: "", run: a => ops.result(_field(a)?) },
+	ops.Op { name: "counts", about: "", schema: "", needs: "", run: a => ops.result(_counts(a)?) },
+	ops.Op { name: "heaviest", about: "", schema: "", needs: "", run: a => ops.result(_heaviest(a)?) },
+]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "paths of single fields" {
+	assert _is_type_path("types.a-b")&&_is_type_path("types.a.b[12].c")&&_is_type_path("types.a.1.2.3.4.5.6")
+	assert !_is_type_path("types.a.1.2.3.4.5.6.7")&&!_is_type_path("types.")&&!_is_type_path("types.a[12345]")&&!_is_type_path("types.a[]")
+	assert !_is_type_path("types.a.b-c")&&!_is_type_path("types.a[1")&&!_is_type_path("type.a")
+	assert _said(_field, "{'path':'types.a.hp'}")=="{'op':'rules_delete','args':{'path':'types.a.hp'}}"
+	assert _said(_field, "{'path':'damageTable','value':{'fire':{'wood':'x'}}}")=="Expected a damage multiplier for fire / wood"
+}
+
+test "sections of the rules" {
+	let rules = "'rules':{'types':{},'speed':1,'actor':{'weapon':{'damage':3,'name':'gun'}}}"
+	assert _said(_section, "{'section':'global',"+rules+"}")=="{'speed':1,'actor':{'weapon':{'damage':3,'name':'gun'}}}"
+	assert _said(_save, "{'section':'global','value':{'speed':2},"+rules+"}")=="{'op':'rules_set','args':{'path':'','value':{'speed':2,'types':{}}}}"
+	assert _said(_save, "{'section':'global','value':{'techs':2}}")=="Edit techs in the complete rules document"
+	let gun = "{'section':'actorLoadout','current':{'weapon':{'damage':3,'name':'gun'}},'value':{'slots':[{'damage':"
+	assert _said(_save, gun+"3}]}}")=="null"&&_said(_save, gun+"3.5}]}}")=="Invalid loadout setting: damage"
+	assert _said(_save, gun+"4}]}}")=="{'op':'rules_set','args':{'path':'actor.weapon','value':{'damage':4,'name':'gun'}}}"
+	let limit = "{'section':'actorSimulation','current':{'maxPlayers':8,'tickRate':30},'players':4,'value':{'tickRate':30,'maxPlayers':"
+	assert _said(_save, limit+"3}}")=="Player limit is below the number of players in the open scene."
+	assert _said(_save, limit+"5}}")=="{'op':'rules_merge','args':{'path':'actor','value':{'maxPlayers':5}}}"
+}
+
+test "counts" {
+	assert _said(_counts, "{'types':{'b':2,'a':2,'c':9},'owners':[[-1,1],[0,2],[2,3],[5,1]],'players':['Blue','Red']}")==
+		"{'types':[{'type':'c','count':9},{'type':'a','count':2},{'type':'b','count':2}],'owners':[{'owner':-1,'count':1,'name':'Hostile'},"+
+		"{'owner':0,'count':2,'name':'Neutral'},{'owner':2,'count':3,'name':'Red'},{'owner':5,'count':1,'name':'Player 5'}]}"
+	assert _said(_heaviest, "{'files':[{'storedBytes':1},{'storedBytes':3},{'storedBytes':1,'n':2}]}")=="[{'storedBytes':3},{'storedBytes':1},{'storedBytes':1,'n':2}]"
+}

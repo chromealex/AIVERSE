@@ -4,6 +4,7 @@
 #include "engine/compute/shaders/generated/emitter.h"
 #include "engine/compute/shaders/generated/gas.h"
 #include "engine/compute/shaders/generated/puff_order.h"
+#include "engine/fledge/AskDoor.h"
 #include "engine/fledge/Call.h"
 #include "engine/fx/SpectraGpuMaterial.h"
 #include "engine/fx/SpectraGpuParticles.h"
@@ -54,14 +55,21 @@ int64_t kernels() {
 }
 } // namespace
 
+// The questions ASK_ of graph_cloud.fdg in their order.
+namespace { enum CloudAsk { CloudAsk_LEDGER, CloudAsk_RESERVE, CloudAsk_RETIRE, CloudAsk_SHARE, CloudAsk_SHARE_OFFSET, CloudAsk_SHARE_READY, CloudAsk_PROVE }; }
+
 struct ComputeParticles::State {
     struct Inside {
         explicit Inside(fl_memory* m):before(nemi_fdg_memory_use(m)) {}
         ~Inside() {nemi_fdg_memory_use(before);}
         fl_memory* before;
     };
-    State() {if(!memory)throw std::bad_alloc();}
+    explicit State(ComputeParticles* owner):host{&answer,nullptr,owner} {if(!memory)throw std::bad_alloc();}
+    static int64_t answer(fledge::AskDoor* d,int32_t what,int64_t a,int64_t b,const fledge::AskDoor::More* more) {
+        (void)more;return static_cast<ComputeParticles*>(d->self)->asked(what,a,b);
+    }
     ~State() {nemi_fdg_memory_free(memory);}
+    fledge::AskDoor host;
     fl_memory* memory=nemi_fdg_memory_new(0);
     decltype(nemi_fdg_graph_cloud({},{},{},{},{},{},{})) cloud{};
     std::vector<uint32_t> sources; // for the numbers of the graph, its curves and distances
@@ -307,7 +315,7 @@ bool ComputeParticles::initGpu() {
     gpu_material::Material graph;
     const bool material=desc_.gpuMaterial&&!desc_.shaderGraph.isNull();
     if(material&&!gpu_material::compile(desc_.shaderGraph,desc_.graphInputs,graph,reason_,desc_.gpuBirthRandom))return false;
-    auto made=std::make_unique<State>();
+    auto made=std::make_unique<State>(this);
     auto& sources=made->sources;
     sources.assign(graph.sources.begin(),graph.sources.end());
     if(desc_.legacyCurvesActive()&&!appendLegacyCurvePayload(sources,desc_.legacySizeOverLife,desc_.legacyColor,desc_.legacyDragCurve)){
@@ -368,7 +376,7 @@ bool ComputeParticles::initGpu() {
         gfx::DeviceDoor door(*device_);
         const State::Inside inside(state_->memory);
         state_->cloud=nemi_fdg_graph_cloud(door.door(),{n.data(),int64_t(n.size())},{w.data(),int64_t(w.size())},given(texts.vertex),given(texts.fragment),
-            given(texts.metal),{[](void* self,CloudAsk what,int64_t a,int64_t b){return static_cast<ComputeParticles*>(self)->asked(what,a,b);},this});
+            given(texts.metal),&state_->host);
         const auto facts=[&](int64_t which){
             return reinterpret_cast<const int64_t*>(state_->cloud.fn(state_->cloud.ctx,CloudDo_FACTS,door.door(),which,0,nullptr));
         };

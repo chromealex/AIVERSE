@@ -2,7 +2,6 @@
 #include "engine/render/AnimationRig.h"
 #include "engine/render/FullBodyIK.h"
 #include "engine/render/AnimationAsset.h"
-#include "apps/editor/core/AnimationDocument.h"
 #include "engine/render/AnimationMotion.h"
 #include <cmath>
 #include <cstdio>

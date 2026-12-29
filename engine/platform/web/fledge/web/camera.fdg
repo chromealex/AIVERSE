@@ -1,0 +1,218 @@
+// The cameras of the browser: getUserMedia into a video that nobody sees, whose new pictures are read as RGBA. The browser asks the player, so
+// a camera opens after a while: best from a press of a button. Secure pages only.
+//
+// A camera is an object of JavaScript that the handlers get: video, stream, tick (the handler of its next picture), seen, taken, error, gone.
+use c
+use js
+use web/tools
+
+enum CameraTrouble { NONE, REFUSED, NO_CAMERA, NOT_THERE }    // in the object it is a number: 0 to 3
+fn _not_there() -> f64 { return 3.0 }
+
+fn ears() -> ptr {
+	let all = js.new_object()
+	tools.give(all, "stream", js.callback(args => _stream(args)))
+	tools.give(all, "refused", js.callback(args => _refused(args)))
+	tools.give(all, "tick", js.callback(args => _tick(args)))
+	tools.give(all, "listed", js.callback(args => _listed(args)))
+	tools.give(all, "unlisted", js.callback(args => _unlisted(args)))
+	tools.give(all, "nothing", js.callback(args => _nothing(args)))
+	return all
+}
+fn _nothing(args: ptr) {}
+
+// The object that has the cameras, or null: an old browser or a page that is not secure.
+fn _devices(bag: [ptr]) -> ptr {
+	let browser = tools.global(bag, "navigator")
+	return c.is_null(browser) ? browser : tools.field(bag, browser, "mediaDevices")
+}
+
+// `device`: the id of the browser, or "" for the camera that looks at the player
+fn open(handlers: ptr, width, height, fps: int, device: str) -> ptr {
+	let bag: [ptr] = []
+	let camera = js.new_object()
+	js.set(camera, "handlers", handlers)
+	js.set_num(camera, "seen", 0.0)
+	js.set_num(camera, "taken", -1.0)
+	js.set_num(camera, "time", -1.0)
+	let devices = _devices(bag)
+	if !tools.is_function(devices, "getUserMedia") {
+		js.set_num(camera, "error", _not_there())
+		tools.let_go(bag)
+		return camera
+	}
+	js.set_num(camera, "error", 0.0)
+	let wish = tools.mine(bag, js.new_object())
+	tools.give(wish, "width", _ideal(f64(width)))
+	tools.give(wish, "height", _ideal(f64(height)))
+	if fps>0 { tools.give(wish, "frameRate", _ideal(f64(fps))) }
+	if device=="" {
+		js.set_str(wish, "facingMode", "user")
+	} else {
+		let exact = js.new_object()
+		js.set_str(exact, "exact", device)
+		tools.give(wish, "deviceId", exact)
+	}
+	let what = tools.mine(bag, js.new_object())
+	js.set(what, "video", wish)
+	js.set_bool(what, "audio", false)
+	tools.when(js.call(devices, "getUserMedia", [what]), tools.bound(handlers, "stream", camera), tools.bound(handlers, "refused", camera))
+	tools.let_go(bag)
+	return camera
+}
+fn _ideal(x: f64) -> ptr {
+	let wish = js.new_object()
+	js.set_num(wish, "ideal", x)
+	return wish
+}
+
+fn _stream(args: ptr) {
+	let bag: [ptr] = []
+	let camera = tools.mine(bag, js.at(args, 0))
+	let stream = tools.mine(bag, js.at(args, 1))
+	if js.get_bool(camera, "gone") {
+		_stop(stream)
+		tools.let_go(bag)
+		return
+	}
+	let video = tools.mine(bag, tools.element("video", ""))
+	for name in ["muted", "playsInline", "autoplay"] { js.set_bool(video, name, true) }
+	js.set(video, "srcObject", stream)
+	js.set(camera, "video", video)
+	js.set(camera, "stream", stream)
+	let handlers = tools.field(bag, camera, "handlers")
+	if _tells(video) {
+		tools.give(camera, "tick", tools.bound(handlers, "tick", camera))
+		_wait(bag, camera, video)
+	}
+	let playing = tools.mine(bag, js.call0(video, "play"))
+	if tools.is_function(playing, "catch") { tools.call_and_forget(playing, "catch", [tools.field(bag, handlers, "nothing")]) }
+	tools.let_go(bag)
+}
+// Whether the browser says when a video has a new picture.
+fn _tells(video: ptr) -> bool { return tools.is_function(video, "requestVideoFrameCallback") }
+fn _wait(bag: [ptr], camera, video: ptr) { tools.call_and_forget(video, "requestVideoFrameCallback", [tools.field(bag, camera, "tick")]) }
+
+fn _tick(args: ptr) {
+	let bag: [ptr] = []
+	let camera = tools.mine(bag, js.at(args, 0))
+	js.set_num(camera, "seen", js.get_num(camera, "seen")+1.0)
+	if !js.get_bool(camera, "gone") { _wait(bag, camera, tools.field(bag, camera, "video")) }
+	tools.let_go(bag)
+}
+
+fn _refused(args: ptr) {
+	let bag: [ptr] = []
+	let camera = tools.mine(bag, js.at(args, 0))
+	let error = tools.mine(bag, js.at(args, 1))
+	let name = c.is_null(error) ? "" : js.get_str(error, "name")
+	let missing = name=="NotFoundError"||name=="OverconstrainedError"
+	let refused = name=="NotAllowedError"||name=="SecurityError"
+	js.set_num(camera, "error", refused ? 1.0 : missing ? 2.0 : _not_there())
+	tools.let_go(bag)
+}
+
+fn _stop(stream: ptr) {
+	let tracks = js.call0(stream, "getTracks")
+	for i in 0..js.length(tracks) {
+		let track = js.at(tracks, i)
+		tools.call_and_forget(track, "stop", [])
+		js.release(track)
+	}
+	js.release(tracks)
+}
+
+struct CameraState {
+	width, height: int,           // 0: it is not there yet
+	trouble: CameraTrouble,
+}
+fn state(camera: ptr) -> CameraState {
+	let trouble = int(js.get_num(camera, "error"))
+	let video = js.get(camera, "video")
+	var width = 0
+	var height = 0
+	if trouble==0&&!c.is_null(video)&&js.get_num(video, "readyState")>=2.0 {
+		width = int(js.get_num(video, "videoWidth"))
+		height = int(js.get_num(video, "videoHeight"))
+	}
+	js.release(video)
+	let what = trouble==1 ? CameraTrouble.REFUSED : trouble==2 ? CameraTrouble.NO_CAMERA : trouble==3 ? CameraTrouble.NOT_THERE : CameraTrouble.NONE
+	return CameraState { width, height, trouble: what }
+}
+
+// The newest picture as RGBA; false when it was already taken.
+fn take(camera: ptr, to: ptr, width, height: int) -> bool {
+	let video = js.get(camera, "video")
+	let time = js.get_num(video, "currentTime")
+	let seen = js.get_num(camera, "seen")
+	let fresh = _tells(video) ? seen!=js.get_num(camera, "taken") : time!=js.get_num(camera, "time")
+	if fresh {
+		js.set_num(camera, "taken", seen)
+		js.set_num(camera, "time", time)
+		tools.read_pixels(camera, video, width, height, to)
+	}
+	js.release(video)
+	return fresh
+}
+
+fn close(camera: ptr) {
+	js.set_bool(camera, "gone", true)
+	let stream = js.get(camera, "stream")
+	if !c.is_null(stream) { _stop(stream) }
+	js.release(stream)
+	let video = js.get(camera, "video")
+	if !c.is_null(video) { js.set(video, "srcObject", c.null()) }
+	js.release(video)
+	js.release(camera)
+}
+
+// ---- the list
+
+// Tells the cameras of the last answer of the browser and asks it again. The first time there is none; the names come after the player's yes.
+fn list(handlers: ptr, found: fn(str, str, int)) {
+	let bag: [ptr] = []
+	let devices = _devices(bag)
+	if tools.is_function(devices, "enumerateDevices")&&!js.get_bool(handlers, "listing") {
+		js.set_bool(handlers, "listing", true)
+		tools.when(js.call0(devices, "enumerateDevices"), tools.bound(handlers, "listed", handlers), tools.bound(handlers, "unlisted", handlers))
+	}
+	let cameras = tools.field(bag, handlers, "cameras")
+	if !c.is_null(cameras) {
+		for i in 0..js.length(cameras) {
+			let camera = tools.mine(bag, js.at(cameras, i))
+			let name = js.get_str(camera, "label")
+			found(js.get_str(camera, "deviceId"), name=="" ? $"Camera {i+1}" : name, _facing(bag, camera))
+		}
+	}
+	tools.let_go(bag)
+}
+
+fn _listed(args: ptr) {
+	let bag: [ptr] = []
+	let handlers = tools.mine(bag, js.at(args, 0))
+	let all = tools.mine(bag, js.at(args, 1))
+	let cameras = tools.mine(bag, js.new_array())
+	for i in 0..js.length(all) {
+		let device = tools.mine(bag, js.at(all, i))
+		if js.get_str(device, "kind")=="videoinput" { tools.call_and_forget(cameras, "push", [device]) }
+	}
+	js.set(handlers, "cameras", cameras)
+	js.set_bool(handlers, "listing", false)
+	tools.let_go(bag)
+}
+fn _unlisted(args: ptr) {
+	let handlers = js.at(args, 0)
+	js.set_bool(handlers, "listing", false)
+	js.release(handlers)
+}
+
+// 1: to the player, 2: away, 0: nobody knows
+fn _facing(bag: [ptr], camera: ptr) -> int {
+	if !tools.is_function(camera, "getCapabilities") { return 0 }
+	let able = tools.mine(bag, tools.call_or_null(camera, "getCapabilities", []))
+	if c.is_null(able) { return 0 }
+	let ways = tools.field(bag, able, "facingMode")
+	if c.is_null(ways)||js.length(ways)==0 { return 0 }
+	let way = js.to_str(tools.mine(bag, js.at(ways, 0)))
+	return way=="user" ? 1 : way=="environment" ? 2 : 0
+}

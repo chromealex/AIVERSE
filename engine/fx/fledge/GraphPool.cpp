@@ -1,6 +1,7 @@
 // The C++ side of engine/fledge/graph_pool.fdg: the clouds, effects and texts of the pool, which are C++ for as long as their owners are.
 #include "engine/compute/fledge/DeviceDoor.h"
 #include "engine/core/HashPrimitives.h"
+#include "engine/fledge/AskDoor.h"
 #include "engine/fledge/Call.h"
 #include "engine/fx/SpectraGpuPoolWorld.h"
 #include "engine/fx/SpectraGpuProgram.h"
@@ -81,14 +82,25 @@ struct GpuPoolWorld::Wish {
     PoolRecoveryEffect* own=nullptr;
 };
 
+// The questions ASK_ of graph_pool.fdg in their order.
+namespace { enum SwarmAsk { SwarmAsk_SAY, SwarmAsk_SAY_IF_SILENT, SwarmAsk_EXPLAIN, SwarmAsk_OUT_OF_RANGE, SwarmAsk_MATCH, SwarmAsk_MAKE, SwarmAsk_CPU_DEFINE,
+    SwarmAsk_CPU_RELEASE, SwarmAsk_LOOK, SwarmAsk_SHARE, SwarmAsk_SAMPLE, SwarmAsk_BIRTH, SwarmAsk_CPU_PLAY, SwarmAsk_CPU_ALIVE, SwarmAsk_CPU_KILL,
+    SwarmAsk_KILL, SwarmAsk_VIEW, SwarmAsk_CPU_VIEW, SwarmAsk_COLLECT, SwarmAsk_READING, SwarmAsk_PROVE, SwarmAsk_RETIRE, SwarmAsk_FREE,
+    SwarmAsk_CPU_STEP, SwarmAsk_STEP, SwarmAsk_ASK_CHILDREN, SwarmAsk_CPU_DRAW, SwarmAsk_DRAW, SwarmAsk_CLEAR, SwarmAsk_CPU_CLEAR,
+    SwarmAsk_PUBLICATION }; }
+
 struct GpuPoolWorld::State {
     struct Inside {
         explicit Inside(fl_memory* m):before(nemi_fdg_memory_use(m)) {}
         ~Inside() {nemi_fdg_memory_use(before);}
         fl_memory* before;
     };
-    State() {if(!memory)throw std::bad_alloc();}
+    explicit State(GpuPoolWorld* owner):host{&answer,nullptr,owner} {if(!memory)throw std::bad_alloc();}
+    static int64_t answer(fledge::AskDoor* d,int32_t what,int64_t a,int64_t b,const fledge::AskDoor::More* more) {
+        return static_cast<GpuPoolWorld*>(d->self)->asked(what,a,b,more->to());
+    }
     ~State() {nemi_fdg_memory_free(memory);}
+    fledge::AskDoor host;
     fl_memory* memory=nemi_fdg_memory_new(0);
     decltype(nemi_fdg_graph_pool({},{},{})) pool{};
 };
@@ -290,7 +302,7 @@ bool GpuPoolWorld::init(gfx::Device* device, PoolWorldBudgets budgets) {
     }
     if(device_)sharedSdfCache_=std::make_shared<SharedSdfGpuCache>(*device_,true);
     sourceWorldEpoch_=nextSourceWorldEpoch.fetch_add(1,std::memory_order_relaxed);
-    state_=std::make_unique<State>();
+    state_=std::make_unique<State>(this);
     // In the order of the places in the limits of graph_pool.fdg.
     int64_t limits[]{budgets_.maxGpuGroups,budgets_.maxBurstsPerFrame,budgets_.maxSources,shed.enabled,budgets_.loadShedding.maxContinuousBurstsPerFrame,
         budgets_.loadShedding.reserveManualBursts,budgets_.loadShedding.estimatedParticleSoftLimit,whole(budgets_.loadShedding.maxReadbackBytesInFlight),
@@ -298,7 +310,7 @@ bool GpuPoolWorld::init(gfx::Device* device, PoolWorldBudgets budgets) {
     {
         const State::Inside inside(state_->memory);
         state_->pool=nemi_fdg_graph_pool(device_!=nullptr,{limits,int64_t(std::size(limits))},
-            {[](void* self,SwarmAsk what,int64_t a,int64_t b,void* data){return static_cast<GpuPoolWorld*>(self)->asked(what,a,b,data);},this});
+            &state_->host);
     }
     now_=rowAt<int64_t>(query(SwarmDo_FACTS,0));
     counted_=rowAt<int64_t>(query(SwarmDo_FACTS,1));

@@ -1,0 +1,347 @@
+// Weather of PHYSIS for the eye (engine/world/PhysisWeatherPresentation.h, PhysisSkyBridge.h): what the view of drawn_weather.fdg gets each frame from the
+// numbers of a finished tick. Rain and wind change over about a second, so nothing jumps where the camera goes from cell to cell. Never fed back.
+use climate
+use drawn_weather as drawn
+use lightning
+use math
+use real
+use space
+use weather
+
+const _TORNADO = 1 // of the kinds of a storm
+
+fn _v(x, y, z: f32) -> vec3 = vec3(x, y, z) // for generic functions
+
+// What a view remembers from frame to frame.
+value struct WeatherEye {
+	storm, wall: u64 // the hurricane and the wall of dust that it showed
+	clock, storm_turned: f64
+	front: drawn.DustWall
+	fall: drawn.DrawnFall
+	front_speed, shade: f32
+	started: bool
+}
+
+fn _unit(v: f32) -> f32 = abs(v)<1.0/0.0 ? min(max(v, 0.0), 1.0) : 0.0
+
+fn _more(a, b: f32) -> f32 = a<b ? b : a // as std::max
+fn _toward(a, b, k: f32) -> f32 {
+	let v = a+(b-a)*k
+	return abs(v)<0.000001 ? 0.0 : v
+}
+
+// The nearest wall of dust; the answer is the share of its dust at the eye. `since` is the time since the tick.
+fn front[T: real.Real](eye: [WeatherEye], banks: [T], words: [long], keys: [u64], tick: u64, at: space.Three[T], x, z: f32, since, step, dt: f64, sand: bool) -> f32 {
+	var best = 1e30
+	var key = u64(0)
+	var share: f32 = 0.0
+	let e = eye[0]
+	var f = e.front
+	var speed = e.front_speed
+	for i in 0..len(keys) {
+		let b = weather.bank(banks, words, i)
+		let zero = real.whole(b.radius, 0)
+		if b.kind!=weather.FRONT||!(zero<weather.life(b, tick)) { continue }
+		share = _more(share, f32(real.float(weather.wall(b, at, tick))))
+		let away = f64(math.hypotf(f32(real.float(b.at.x))-x, f32(real.float(b.at.z))-z)-f32(real.float(b.radius)))
+		if away>best||away==best&&keys[i]>key { continue }
+		best = away
+		key = keys[i]
+		let way = weather.way(b)
+		let ticks = step>0.0 ? since/step : 0.0 // between two ticks it goes on
+		let dx = real.float(b.drift.x)
+		let dy = real.float(b.drift.y)
+		let dz = real.float(b.drift.z)
+		f.on = true
+		f.center = _v(f32(real.float(b.at.x)+dx*ticks), f32(real.float(b.at.y)+dy*ticks), f32(real.float(b.at.z)+dz*ticks))
+		f.way = _v(f32(real.float(way.x)), 0.0, f32(real.float(way.z)))
+		f.wide = f32(real.float(b.radius))
+		f.height = f32(real.float(b.height))
+		f.grown = _unit(f32(real.float(weather.tall(b, tick)/b.height)))
+		f.strength = _unit(f32(real.float(b.strength)))
+		f.colour = sand ? _v(0.8, 0.43, 0.22) : _v(0.7, 0.49, 0.3)
+		speed = step>0.0 ? f32(math.hypot(dx, dz)/step) : 0.0
+	}
+	eye[0].front_speed = speed
+	if key==0 {
+		eye[0].wall = 0
+		eye[0].front = drawn.DustWall {
+			rolled: 0.0, center: _v(0.0, 0.0, 0.0), way: _v(0.0, 0.0, 1.0), colour: _v(0.7, 0.49, 0.3), wide: 20000.0, height: 1500.0, grown: 1.0, strength: 1.0,
+			on: false
+		}
+		return 0.0
+	}
+	if key!=e.wall { f.rolled = 0.0 }
+	f.rolled += f64(speed)*dt
+	eye[0].wall = key
+	eye[0].front = f
+	return share
+}
+
+// What falls and hangs in the air. `air` is weather.sample there, in its order, then what its dust hides of a km and the wind; none where the climate knows
+// nothing. The answer is the share of daylight.
+fn fall(eye: [WeatherEye], air: [f64], dust: f32, dt: f64) -> f32 {
+	let e = eye[0]
+	var now = e.fall
+	now.amount = 0.0
+	now.loss = 0.0
+	now.grains = 0.0
+	var shade: f32 = 0.0
+	if len(air)!=0 {
+		let rain = _unit(f32(air[0]))
+		let hides = f32(air[8])
+		now.amount = math.powf(rain, 0.6)
+		now.loss = _more(0.0, hides-0.04)*0.001 // clear air belongs to the sky
+		now.wind = vec3(f32(air[11]), f32(air[12]), f32(air[13]))
+		if rain>0.0 {
+			now.snow = f32(air[2])
+			now.speed = _more(0.05, f32(air[3]))
+		}
+		let k = _unit(f32(air[10])/_more(hides, 0.0001))
+		now.colour = vec3(f32(0.8)+(f32(0.55)-f32(0.8))*k, f32(0.84)+(f32(0.4)-f32(0.84))*k, f32(0.9)+(f32(0.26)-f32(0.9))*k)
+		if dust>0.0 { // the wind that carries the dust; under so much of it the day turns into dusk
+			let f = e.front
+			now.wind = vec3(now.wind.x+f.way.x*e.front_speed*dust, now.wind.y, now.wind.z+f.way.z*e.front_speed*dust)
+			now.grains = dust
+			let dim = f32(1.0)-f32(0.35)*dust
+			let c = now.colour
+			now.colour = vec3((c.x+(f.colour.x-c.x)*dust)*dim, (c.y+(f.colour.y-c.y)*dust)*dim, (c.z+(f.colour.z-c.z)*dust)*dim)
+		}
+		shade = _more(f32(0.6)*now.amount, f32(0.55)*_unit(f32(air[7])))
+	}
+	let k: f32 = e.started ? f32(1.0-math.exp(-dt/0.8)) : 1.0
+	var f = e.fall
+	f.amount = _toward(f.amount, now.amount, k)
+	f.loss = _toward(f.loss, now.loss, k)
+	f.grains = _toward(f.grains, now.grains, k)
+	f.snow = _toward(f.snow, now.snow, k)
+	f.speed = _toward(f.speed, now.speed, k)
+	f.wind = vec3(_toward(f.wind.x, now.wind.x, k), _toward(f.wind.y, now.wind.y, k), _toward(f.wind.z, now.wind.z, k))
+	f.colour = vec3(_toward(f.colour.x, now.colour.x, k), _toward(f.colour.y, now.colour.y, k), _toward(f.colour.z, now.colour.z, k))
+	f.fallen += f64(f.speed)*dt
+	f.carried_x += f64(f.wind.x)*dt
+	f.carried_y += f64(f.wind.y)*dt
+	f.carried_z += f64(f.wind.z)*dt
+	eye[0].started = true
+	eye[0].fall = f
+	eye[0].shade = _toward(e.shade, shade, k)
+	return (f32(1.0)-eye[0].shade)*(f32(1.0)-f32(0.5)*dust)
+}
+
+const STORM = 9 // middle, eye, outer radius, height, wind around, how far it has grown (a tornado), share of fire
+const WORDS = 3 // kind, 1 if it turns clockwise, 1 if it is a waterspout
+
+// How far a funnel has turned.
+value struct FunnelTurn {
+	key: u64
+	turned: f64
+}
+
+value struct _Near {
+	away: f64
+	key: u64
+	row: int
+}
+
+fn _id(key: u64) -> u32 = u32(climate.mix(key)&0x7fffffff)+1
+
+fn _s(storms: [f64], row, i: int) -> f32 = f32(storms[row*STORM+i])
+
+// The nearest funnels into `out`, those that are active in `storms`. The answer is how far each has turned, for the next frame.
+fn funnels(storms: [f64], words: [int], keys: [u64], x, z: f32, dt: f64, turns: [FunnelTurn], out: [drawn.DrawnFunnel]) -> [FunnelTurn] {
+	let near: [_Near] = []
+	for i in 0..len(keys) {
+		if words[i*WORDS]!=_TORNADO||!(_unit(_s(storms, i, 7))>0.0) { continue }
+		push(near, _Near { away: math.hypot(f64(_s(storms, i, 0)-x), f64(_s(storms, i, 2)-z)), key: keys[i], row: i })
+	}
+	sort_by(near, (a, b) => a.away!=b.away ? a.away<b.away : a.key<b.key)
+	let next: [FunnelTurn] = []
+	for i in 0..len(near) {
+		let n = near[i]
+		let radius = _s(storms, n.row, 3)
+		var turned = 0.0
+		for t in turns {
+			if t.key==n.key { turned = t.turned }
+		}
+		turned += f64(_s(storms, n.row, 6))/max(f64(radius), 1.0)*dt
+		push(next, FunnelTurn { key: n.key, turned: turned })
+		if i>=len(out) { continue }
+		let grown = _unit(_s(storms, n.row, 7))
+		var f = drawn.usual_funnel()
+		f.id = _id(n.key)
+		f.foot = vec3(_s(storms, n.row, 0), _s(storms, n.row, 1), _s(storms, n.row, 2))
+		f.radius = radius
+		f.ceiling = _s(storms, n.row, 5)
+		f.grown = min(f32(1.0), f32(0.35)+f32(0.65)*grown)*min(f32(1.0), grown*f32(8.0))
+		f.fire = _unit(_s(storms, n.row, 8))
+		f.backward = words[n.row*WORDS+1]!=0
+		f.spout = words[n.row*WORDS+2]!=0
+		f.turned = turned
+		out[i] = f
+	}
+	return next
+}
+
+// The nearest hurricane, counted in its own size.
+fn hurricane(eye: [WeatherEye], storms: [f64], words: [int], keys: [u64], x, z: f32, dt: f64) -> drawn.DrawnHurricane {
+	var h = drawn.DrawnHurricane {
+		turned: 0.0, center: vec3(0.0, 0.0, 0.0), eye: 2000.0, outer: 40000.0, height: 9000.0, strength: 1.0, on: false, backward: false
+	}
+	var best = 1e30
+	var wind = 0.0
+	var key = u64(0)
+	for i in 0..len(keys) {
+		if words[i*WORDS]==_TORNADO { continue }
+		let outer = _s(storms, i, 4)
+		let away = f64(math.hypotf(_s(storms, i, 0)-x, _s(storms, i, 2)-z)/_more(1.0, outer))
+		if away>best||away==best&&keys[i]>key { continue }
+		best = away
+		key = keys[i]
+		let height = _s(storms, i, 5)
+		let base = min(f32(1000.0), height*f32(0.15))
+		h.on = true
+		h.center = vec3(_s(storms, i, 0), _s(storms, i, 1)+base, _s(storms, i, 2))
+		h.eye = _s(storms, i, 3)
+		h.outer = outer
+		h.height = _more(50.0, height-base)
+		h.backward = words[i*WORDS+1]!=0
+		wind = f64(_s(storms, i, 6))
+		h.strength = _unit(f32(wind)/f32(33.0)) // as fierce as Saffir and Simpson begin to count, 33 m/s, it has its whole cloud
+	}
+	if key==0 {
+		eye[0].storm = 0
+		return h
+	}
+	if key!=eye[0].storm { eye[0].storm_turned = 0.0 }
+	eye[0].storm = key
+	eye[0].storm_turned += wind/max(f64(h.eye), 1.0)*dt
+	h.turned = eye[0].storm_turned
+	return h
+}
+
+// Light of a stroke `seconds` after its first flash: it flares `flashes` times within half a second, every time for about a twentieth of a second.
+fn glow(seconds: f64, flashes: long, power: f32) -> f32 {
+	if !(seconds>=0.0)||seconds>1.2 { return 0.0 }
+	let n = min(max(flashes, 1), 8)
+	var light = 0.0
+	for i in 0..int(n) {
+		let since = seconds-0.5*f64(i)/f64(n)
+		if since>=0.0 { light = max(light, math.exp(-since/0.055)*(i==0 ? 1.0 : 0.8)) }
+	}
+	return light<0.01 ? 0.0 : f32(light)*min(max(power, 0.0), 2.0)
+}
+
+value struct SeenStroke {
+	tick: u64
+	id, flashes: u32
+	x, z, power: f32 // foot
+	hidden: bool // in the cloud: only its light is seen
+}
+
+value struct LitStroke {
+	away: f64
+	light: f32
+	id: u32
+	row: int
+}
+
+// The strokes that shine now, the nearest first. flash[0] becomes the light that they give to the clouds; far ones give less.
+fn lit(strokes: [SeenStroke], tick: u64, since, step: f64, x, z: f32, flash: [f32]) -> [LitStroke] {
+	let out: [LitStroke] = []
+	if !(step>0.0) { return out }
+	for i in 0..len(strokes) {
+		let s = strokes[i]
+		if s.tick>tick { continue }
+		let light = glow(f64(tick-s.tick)*step+since, long(s.flashes), s.power)
+		if light<=0.0 { continue }
+		let away = math.hypot(f64(s.x-x), f64(s.z-z))
+		flash[0] = _more(flash[0], light*f32(1.0/(1.0+away/4000.0)))
+		if !s.hidden { push(out, LitStroke { away: away, light: light, id: s.id, row: i }) }
+	}
+	sort_by(out, (a, b) => a.away!=b.away ? a.away<b.away : a.id<b.id)
+	return out
+}
+
+// The channel of a stroke as points to draw; one without light parts the trunk and its branches.
+fn channel[T: real.Real](from, to: space.Three[T], seed: u64) -> [drawn.BoltPoint] {
+	let n = map(range(0, lightning.BOLT), i => real.whole(from.x, 0))
+	let many = lightning.bolt(n, from, to, seed)
+	let out: [drawn.BoltPoint] = []
+	for i in 0..lightning.TRUNK { push(out, _point(n, 3*i, 1.0)) }
+	for b in 0..many {
+		let at = 3*lightning.TRUNK+b*(3*lightning.TWIG+1)
+		let power = f32(real.float(n[at+3*lightning.TWIG]))
+		push(out, _point(n, at, 0.0))
+		for k in 0..lightning.TWIG { push(out, _point(n, at+3*k, (f32(0.2)+power)*(f32(1.0)-f32(0.08)*f32(k)))) }
+	}
+	return out
+}
+
+fn _point[T: real.Real](n: [T], at: int, bright: f32) -> drawn.BoltPoint {
+	return drawn.BoltPoint { place: _v(f32(real.float(n[at])), f32(real.float(n[at+1])), f32(real.float(n[at+2]))), bright: bright }
+}
+
+// ---- Clouds of the physical sky ----
+
+fn _held(v, other, low, high: f32) -> f32 = abs(v)<1.0/0.0 ? min(max(v, low), high) : other
+
+value struct CloudRules {
+	dry, humid, storm, loss, haze: f32 // share of the sky with clouds; how much more they and the haze take in a storm
+}
+
+// coverage, extinction and haze under the weather of a place. Rain and snow are how hard it falls, not water; the most of the three, as the rain of a
+// storm is in the others already.
+fn clouds(moist, falls: f64, rules: CloudRules, extinction, haze: f32) -> vec3 {
+	let m = min(max(f32(moist), 0.0), 1.0)
+	let p = min(max(f32(falls), 0.0), 1.0)
+	let one: f32 = 1.0
+	let dry = _held(rules.dry, 0.15, 0.0, 1.0)
+	let humid = _held(rules.humid, 0.65, dry, 1.0)
+	let storm = _held(rules.storm, 0.9, humid, 1.0)
+	let loss = extinction*(one+(_held(rules.loss, 2.0, 1.0, 8.0)-one)*p)
+	return vec3((dry+(humid-dry)*m)*(one-p)+storm*p, loss, haze*(one+(_held(rules.haze, 3.0, 1.0, 8.0)-one)*p))
+}
+
+// How far the wind has carried the clouds, for one view of one source.
+value struct CloudDrift {
+	source, tick: u64
+	x, z, step: f64
+	wind_x, wind_z, scale: f32
+	on: bool
+}
+
+extern fn fmod(x: f64, y: f64) -> f64
+
+// The next tick that one sees. Another source, time that goes back or more than a minute at once begin anew.
+fn carried(from: CloudDrift, source, tick: u64, step: f64, wind_x, wind_z, scale: f32) -> CloudDrift {
+	var d = from
+	if !d.on||d.source!=source||tick<d.tick||step!=d.step||scale!=d.scale {
+		d.x = 0.0
+		d.z = 0.0
+	} else if tick>d.tick {
+		let gone = f64(tick-d.tick)*step
+		if gone>60.0 {
+			d.x = 0.0
+			d.z = 0.0
+		} else {
+			d.x += f64(d.wind_x)*gone // the wind that blew until now
+			d.z += f64(d.wind_z)*gone
+		}
+	}
+	let around = f64(scale)*65536.0 // keeps the numbers of the graphics card small
+	return CloudDrift {
+		source: source, tick: tick, x: fmod(d.x, around), z: fmod(d.z, around), step: step, wind_x: wind_x, wind_z: wind_z, scale: scale, on: true
+	}
+}
+
+test "a stroke flares and is gone" {
+	assert(glow(0.0, 1, 1.0)==1.0&&glow(1.3, 8, 2.0)==0.0&&glow(-1.0, 1, 1.0)==0.0)
+	assert(glow(0.25, 2, 1.0)>glow(0.2, 2, 1.0))
+}
+
+test "clouds go with the wind and stop for a new source" {
+	let none = CloudDrift { source: 0, tick: 0, x: 0.0, z: 0.0, step: 0.0, wind_x: 0.0, wind_z: 0.0, scale: 0.0, on: false }
+	let a = carried(none, 1, 5, 0.1, 10.0, -2.0, 2400.0)
+	let b = carried(a, 1, 15, 0.1, 0.0, 0.0, 2400.0)
+	assert(a.x==0.0&&b.x==10.0&&b.z==-2.0&&carried(b, 2, 16, 0.1, 0.0, 0.0, 2400.0).x==0.0)
+}

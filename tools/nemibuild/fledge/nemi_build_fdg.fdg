@@ -1,5 +1,6 @@
 // The code of nemibuild that works with files and programs of this computer and so cannot be in the library of the editor, which
 // Studio on the web has too. Every @export is a C function; the headers next to this file call them (docs/fledge/apps.md).
+use asset_command as assets
 use build_modules as optional
 use command
 use game_data as data
@@ -200,4 +201,9 @@ fn _facts(list: [str]) -> {str: str} {
 	for x in made.files { push(out, x) }
 	for x in made.warnings { push(out, x) }
 	return out
+}
+
+// The whole command `assetpipe`; gives the code it ends with. See AssetCommand.h.
+@export(nemi_build_fdg_assets) fn assets_run(engine: str, args: [str], windows: bool, say, note: fn(str), ask: fn(str, str, str) -> str) -> int {
+	return assets.run(assets.Work { say: say, note: note, ask: ask, windows: windows, json: false, engine: engine, project: "", folders: [] }, args)
 }

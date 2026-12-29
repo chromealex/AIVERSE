@@ -1,6 +1,6 @@
 // Changes of a draft of a graph: materials and textures ("shader", "texture"), animations ("motionweave"), and single properties of a node of a
 // model. A draft may be wrong; the compiler of its kind judges it afterwards. The hosts are apps/editor/core/GraphDraftEdits.h,
-// GraphPropertySchema.h and AnimationDocument.h.
+// GraphPropertySchema.h and AnimationPreviewSession.h; whole animations are in animation_ops.fdg.
 use game_data as data
 use ops
 
@@ -392,13 +392,11 @@ fn _drop_state(graph: data.Node, id: str) -> data.Node! {
 	return graph
 }
 
-fn _animation(a: ops.Ask) -> data.Node! {
-	let graph = data.member(a.params, "graph")
-	let id = ops.text_param(a, "id", "")
-	let to = ops.text_param(a, "to", "")
-	match ops.text_param(a, "action", "") {
+// One change of the nodes or states of an animation; gives the graph after it.
+fn changed(graph: data.Node, action, id, to, port: str) -> data.Node! {
+	match action {
 		"sort" => _sort(graph)?
-		"connect" => _connect(graph, id, to, ops.text_param(a, "port", ""))?
+		"connect" => _connect(graph, id, to, port)?
 		"rename" => _rename(graph, id, to)?
 		"remove" => _drop(graph, id)?
 		"renameState" => _rename_state(graph, id, to)?
@@ -447,17 +445,18 @@ fn _of_unit(op: str) -> str {
 	}
 }
 
-fn _node(a: ops.Ask) -> data.Node! {
-	let kind = ops.text_param(a, "kind", "")
+fn new_graph() -> data.Node! = data.parse(_GRAPH)
+
+fn new_node(kind, id, input: str) -> data.Node! {
 	let out = data.new_object()
-	data.put(out, "id", data.text_of(ops.text_param(a, "id", "")))
+	data.put(out, "id", data.text_of(id))
 	data.put(out, "kind", data.text_of(kind))
 	data.put(out, "position", data.parse("[250,80]")?)
-	for port in _ports(out) { data.put(out, port, data.text_of(ops.text_param(a, "input", ""))) }
+	for port in _ports(out) { data.put(out, port, data.text_of(input)) }
 	return ops.with_all(out, data.parse($"{{{_of_node(kind)}}}")?)
 }
 
-fn _unit(op: str) -> data.Node! {
+fn new_unit(op: str) -> data.Node! {
 	let out = data.parse("{\"op\":\"\",\"bone\":\"\",\"weight\":1}")?
 	data.put(out, "op", data.text_of(op))
 	return ops.with_all(out, data.parse($"{{{_of_unit(op)}}}")?)
@@ -465,7 +464,7 @@ fn _unit(op: str) -> data.Node! {
 
 fn _first(at: data.Node, name: str) -> data.Node = _items(at, name)[0]
 
-fn _contacts(root, foot: str) -> data.Node! {
+fn new_contacts(root, foot: str) -> data.Node! {
 	let out = data.parse(_CONTACTS)?
 	data.put(_first(out, "feet"), "bone", data.text_of(foot))
 	data.put(_first(out, "capsules"), "bone", data.text_of(root))
@@ -473,10 +472,10 @@ fn _contacts(root, foot: str) -> data.Node! {
 	return out
 }
 
-fn _presets() -> data.Node! {
-	let contacts = _contacts("", "")?
+fn presets() -> data.Node! {
+	let contacts = new_contacts("", "")?
 	let out = data.new_object()
-	data.put(out, "effectors", _first(_unit("fullBodyIK")?, "effectors"))
+	data.put(out, "effectors", _first(new_unit("fullBodyIK")?, "effectors"))
 	data.put(out, "feet", _first(contacts, "feet"))
 	data.put(out, "capsules", _first(contacts, "capsules"))
 	data.put(out, "masses", _first(data.member(contacts, "balance"), "masses"))
@@ -498,8 +497,7 @@ fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name, abo
 fn table() -> [ops.Op] {
 	return [
 		_op("edits", a => _edited(a)), _op("property", a => _property(a)),
-		_op("fields", a => _fields(ops.text_param(a, "family", ""), data.member(a.params, "node"))), _op("animation", a => _animation(a)),
-		_op("new_graph", _ => data.parse(_GRAPH)), _op("new_node", a => _node(a)), _op("new_unit", a => _unit(ops.text_param(a, "op", ""))),
-		_op("new_contacts", a => _contacts(ops.text_param(a, "root", ""), ops.text_param(a, "foot", ""))), _op("rig_items", _ => _presets()),
+		_op("fields", a => _fields(ops.text_param(a, "family", ""), data.member(a.params, "node"))),
+		_op("new_graph", _ => new_graph()), _op("sort", a => changed(a.params, "sort", "", "", "")),
 	]
 }

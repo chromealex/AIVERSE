@@ -454,7 +454,7 @@ public:
                                 .solid = solid(), .shapes = shapes_, .bodies = bodyNumbers_, .push = contact_, .pushed = contactBody_, .pressure = lambda_, .ratio = density_,
                                 .pairs = pairW_, .slopes = pairG_};
         fledge::predictLiquid(s, std::span(points_));
-        spatial::gpuNeighborReferenceInto(points_, neighborParams(), rows_, neighborScratch_);
+        spatial::gpuNeighborReferenceInto(points_, neighborParams(), rows_);
         s.rows = rows_;
         std::vector<V3> push(bodies_.size() * 2);
         fledge::solveLiquid(s, std::span(push));
@@ -519,7 +519,6 @@ private:
     std::vector<S> pairW_, pairG_;   // per neighbour slot: poly6 and spiky/r of the current pass positions
     std::vector<uint32_t> mat_;
     std::vector<std::array<int32_t, 4>> points_;
-    spatial::GpuNeighborScratch neighborScratch_;
     std::vector<uint32_t> rows_;
 };
 

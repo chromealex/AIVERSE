@@ -1,0 +1,308 @@
+// The map of a match of people: what stands on it, where people start, what lies about, cars and houses, each checked in the order in which the
+// host (engine/actor/ActorModule.cpp and its neighbours) builds its world. The host puts things there when asked and says if they fit.
+use chances
+use game_rows as doc
+use match_config
+use random
+use real
+use rules_doc as rules
+
+// What the host is asked; the numbers of a question are in `n`, its whole ones in `w`.
+const _KNOWN = 0 // is there a box with the name a
+const _BOX = 1 // a box named a: corners in n[0..6]
+const _FACE = 2 // a triangle named a: corners in n[0..9]
+const _BLOCKED = 3 // is something in the box n[0..6]
+const _CARRIER = 4 // the person a has the bomb
+const _REGION = 5 // a box of the list a
+const _HARD = 6 // the box named a lets shots of n[0] through
+const _GEAR = 7 // is there gear a
+const _THING = 8 // the thing a, b times, at n[0..3]
+const _CAR = 9 // a car at n[0..3], as fast as n[3]
+const _HOUSE = 10 // house a at n[0..3], its rules in the row b or -1, quarter turns w[0], seed w[1]; afterwards w[2] places for things
+const _SPOT = 11 // the a-th of these places into n[0..3]
+
+// Names of boxes: houses, turned boxes, houses of a match shared with the grid.
+const _HOUSES: long = 1073741824
+const _TURNED: long = 1342177280
+const _SHARED: long = 1610612736
+const _SHARED_END: long = 1879048192
+
+struct Map[T] {
+	b: rules.Book[T]
+	n: [T]
+	w: [long]
+	ask: fn(int, long, long) -> int
+}
+
+fn _asked[T: real.Real](m: Map[T], what: int, a: long) -> bool = m.ask(what, a, 0)!=0
+
+// Three numbers into n.
+fn _place[T: real.Real](m: Map[T], j: doc.At, at: int) -> ! { match_config.triple(m.b, j, m.n, at)? }
+
+fn _spot[T: real.Real](m: Map[T], j: doc.At, at: int) -> ! {
+	let b = m.b
+	if !rules.is_list(b, j)||rules.size(b, j)!=3 { fail("actor object: expected position [x,y,z]") }
+	for i in 0..3 {
+		let v = rules.item(b, j, i)
+		if !rules.is_number(b, v) { fail("actor object: invalid coordinate") }
+		let x = rules.as_real(b, v, b.one)?
+		if real.whole(b.one, 100000)<real.size(x) { fail("actor object: invalid coordinate") }
+		m.n[at+i] = x
+	}
+}
+
+// ---- walls ----
+
+// The corners of the sides of a turned box, two triangles each: -X, +X, -Y, +Y, -Z, +Z.
+fn _faces[T: real.Real](m: Map[T], turn: T, first: long) -> bool {
+	let n = m.n
+	let sides = [0, 2, 6, 4, 1, 5, 7, 3, 0, 4, 5, 1, 2, 3, 7, 6, 0, 1, 3, 2, 4, 6, 7, 5]
+	let c = real.cosine(turn)
+	let s = real.sine(turn)
+	let corners = array(24, turn)
+	for i in 0..8 {
+		let x = i&1!=0 ? n[0] : real.minus(n[0])
+		let y = i&2!=0 ? n[1] : real.minus(n[1])
+		let z = i&4!=0 ? n[2] : real.minus(n[2])
+		corners[i*3] = n[3]+(x*c+z*s)
+		corners[i*3+1] = n[4]+y
+		corners[i*3+2] = n[5]+(z*c-x*s)
+	}
+	for f in 0..12 {
+		let side = f/2*4
+		let names = [sides[side], sides[side+1+f%2], sides[side+2+f%2]]
+		for k in 0..9 { n[k] = corners[names[k/3]*3+k%3] }
+		if !_asked(m, _FACE, first+f) { return false }
+	}
+	return true
+}
+
+// The document is the list of the boxes. shared: the match has houses of the grid, which have names of their own.
+fn walls[T: real.Real](m: Map[T], shared: bool) -> ! {
+	let b = m.b
+	let zero = real.whole(b.one, 0)
+	let far = real.whole(b.one, 2048)
+	let all = doc.At { row: 0 }
+	if !rules.is_list(b, all)||rules.size(b, all)>100000 { fail("actor.colliders: expected at most 100000 boxes") }
+	var turned = _TURNED
+	for j in rules.items(b, all) {
+		if rules.has(b, j, "yaw") {
+			match_config.whole_in(b, j, "id", 0, 1, _HOUSES-1)?
+			let yaw = rules.at(b, j, "yaw")
+			if !rules.is_number(b, yaw) { fail("actor.collider.yaw: expected turns") }
+			_place(m, rules.at(b, j, "half"), 0)?
+			for i in 0..3 {
+				if !(zero<m.n[i])||i!=1&&far<m.n[i] { fail("actor.collider.half: expected positive half sizes up to 2048") }
+			}
+			let turn = rules.as_real(b, yaw, zero)?
+			_place(m, rules.at(b, j, "center"), 3)?
+			if !_faces(m, turn, turned) { fail("actor.collider: invalid rotated box") }
+			turned += 12
+			continue
+		}
+		let id = match_config.whole_in(b, j, "id", 0, 1, 4294967295)?
+		if shared&&id>=_SHARED&&id<_SHARED_END { fail("actor.collider.id: "+str(id)+" belongs to the buildings of a shared match") }
+		let twice = _asked(m, _KNOWN, id)
+		if !twice {
+			_place(m, rules.at(b, j, "min"), 0)?
+			_place(m, rules.at(b, j, "max"), 3)?
+		}
+		if twice||!_asked(m, _BOX, id) { fail("actor.collider: invalid or duplicate box") }
+	}
+}
+
+// ---- people ----
+
+// Two documents: where people start and who they are. wide, tall: a person; out: the places; bots: who plays by itself.
+fn people[T: real.Real](m: Map[T], teams: [int], wide, tall, limit: T, out: [T], bots: [u8]) -> ! {
+	let b = m.b
+	let n = m.n
+	let starts = doc.At { row: 0 }
+	let players = doc.At { row: doc.after(b.doc, 0) }
+	if !rules.is_list(b, starts)||rules.size(b, starts)<len(teams) { fail("actor.spawns: one spawn per player required") }
+	for i in 0..len(teams) {
+		if teams[i]==0 { fail("actor.player.team: must be positive") }
+		_place(m, rules.item(b, starts, i), 0)?
+		for k in 0..3 { if limit<real.size(n[k]) { fail("actor.spawn: outside world limit") } }
+		let p = [n[0], n[1], n[2]]
+		n[0] = p[0]-wide
+		n[1] = p[1]+real.ratio(wide, 1, 1000)
+		n[2] = p[2]-wide
+		n[3] = p[0]+wide
+		n[4] = p[1]+tall
+		n[5] = p[2]+wide
+		if _asked(m, _BLOCKED, 0) { fail("actor.spawn: intersects collision") }
+		for k in 0..3 { out[i*3+k] = p[k] }
+		bots[i] = rules.flag(b, rules.item(b, players, i), "bot", false) ? 1 : 0
+	}
+}
+
+// ---- things of the rules `mechanics` ----
+
+// Which of the documents of `things` there are.
+const LADDERS = 1
+const SITES = 2
+const LOOT = 4
+const CARS = 8
+
+fn _regions[T: real.Real](m: Map[T], j: doc.At, there: bool, key: str, list: int) -> int! {
+	let b = m.b
+	if !there { return 0 }
+	if !rules.is_list(b, j)||rules.size(b, j)>128 { fail("actor."+key+": expected at most 128 boxes") }
+	for box in rules.items(b, j) {
+		_spot(m, rules.at(b, box, "min"), 0)?
+		_spot(m, rules.at(b, box, "max"), 3)?
+		for i in 0..3 { if !(m.n[i]<m.n[i+3]) { fail("actor region: invalid bounds") } }
+		_asked(m, _REGION, list)
+	}
+	return rules.size(b, j)
+}
+
+// Is this something that can lie about: 1 to 9, weapons from 100, gear from 200.
+fn _lies[T: real.Real](m: Map[T], kind: long, weapons: int) -> bool {
+	return kind>=1&&kind<=9||kind>=100&&kind<100+weapons||kind>=200&&_asked(m, _GEAR, kind-200)
+}
+
+// Five documents: ladders, places for the bomb, walls, loot, cars. most_loot, most_cars: how many there may be.
+fn things[T: real.Real](m: Map[T], there: int, teams: [int], bomb: bool, weapons, most_loot, most_cars: int) -> ! {
+	let b = m.b
+	let n = m.n
+	let zero = real.whole(b.one, 0)
+	let one = real.whole(b.one, 1)
+	let two = real.whole(b.one, 2)
+	let ladders = doc.At { row: 0 }
+	let sites = doc.At { row: doc.after(b.doc, ladders.row) }
+	let boxes = doc.At { row: doc.after(b.doc, sites.row) }
+	let loot = doc.At { row: doc.after(b.doc, boxes.row) }
+	let cars = doc.At { row: doc.after(b.doc, loot.row) }
+	_regions(m, ladders, there&LADDERS!=0, "ladders", 0)?
+	let places = _regions(m, sites, there&SITES!=0, "bombSites", 1)?
+	if bomb {
+		var first = -1
+		var others = false
+		for i in 0..len(teams) {
+			if teams[i]>2 { fail("actor bomb: teams must be 1 or 2") }
+			if teams[i]==2 { others = true }
+			if teams[i]==1&&first<0 { first = i }
+		}
+		if first<0||!others||places==0 { fail("actor bomb: both teams and a bomb site are required") }
+		_asked(m, _CARRIER, first+1)
+	}
+	for box in rules.items(b, boxes) {
+		if !rules.has(b, box, "penetration") { continue }
+		let hard = rules.at(b, box, "penetration")
+		let v = rules.is_number(b, hard) ? rules.as_real(b, hard, zero)? : zero
+		if !(zero<v)||real.whole(b.one, 10)<v { fail("actor collider.penetration: expected (0,10]") }
+		n[0] = v
+		_asked(m, _HARD, rules.whole(b, box, "id", 0)?)
+	}
+	if there&LOOT!=0&&(!rules.is_list(b, loot)||rules.size(b, loot)>most_loot) { fail("actor.loot: invalid array size") }
+	if there&CARS!=0&&(!rules.is_list(b, cars)||rules.size(b, cars)>most_cars) { fail("actor.vehicles: invalid array size") }
+	for j in rules.items(b, loot) {
+		let kind = rules.whole(b, j, "type", 0)?
+		let count = rules.whole(b, j, "count", 1)?
+		if !_lies(m, kind, weapons)||count<1||count>20 { fail("actor loot: invalid type or count") }
+		_spot(m, rules.at(b, j, "pos"), 0)?
+		m.ask(_THING, kind, count)
+	}
+	for j in rules.items(b, cars) {
+		let speed = rules.number(b, j, "speed", real.whole(b.one, 15))?
+		if speed<one||real.whole(b.one, 50)<speed { fail("actor vehicle.speed: expected 1..50") }
+		_spot(m, rules.at(b, j, "pos"), 0)?
+		let p = [n[0], n[1], n[2]]
+		n[0] = p[0]-one
+		n[2] = p[2]-two
+		n[3] = p[0]+one
+		n[4] = p[1]+two
+		n[5] = p[2]+two
+		if _asked(m, _BLOCKED, 0) { fail("actor vehicle spawn intersects collision") }
+		for i in 0..3 { n[i] = p[i] }
+		n[3] = speed
+		_asked(m, _CAR, 0)
+	}
+}
+
+// ---- houses ----
+
+fn houses[T: real.Real](m: Map[T], weapons: int) -> ! {
+	let b = m.b
+	let n = m.n
+	let zero = real.whole(b.one, 0)
+	let all = doc.At { row: 0 }
+	if !rules.is_list(b, all)||rules.size(b, all)>512 { fail("actor.buildings: expected at most 512 buildings") }
+	let list = rules.items(b, all)
+	for i in 0..len(list) {
+		let j = list[i]
+		let path = "actor.buildings["+str(i)+"]"
+		if !rules.is_object(b, j) { fail(path+": expected object") }
+		for k in rules.members(b, j) {
+			if k.name!="pos"&&k.name!="yaw"&&k.name!="seed"&&k.name!="building"&&k.name!="loot" { fail(path+": unknown key '"+k.name+"'") }
+		}
+		let pos = rules.at(b, j, "pos")
+		if !rules.is_list(b, pos)||rules.size(b, pos)!=3 { fail(path+".pos: expected [x,y,z]") }
+		for k in 0..3 { n[k] = rules.as_real(b, rules.item(b, pos, k), zero)? }
+		m.w[0] = rules.whole(b, j, "yaw", 0)?
+		let seed = rules.whole(b, j, "seed", i+1)?
+		m.w[1] = seed
+		if m.w[0]<0||m.w[0]>3 { fail(path+".yaw: expected quarter turns 0..3") }
+		match m.ask(_HOUSE, i, rules.has(b, j, "building") ? rules.at(b, j, "building").row : -1) {
+			0 => {}
+			1 => fail(path+": building does not fit the motor (step height, radius, height) or its footprint")
+			2 => fail(path+": outside world limit")
+			3 => fail(path+": invalid generated box")
+			_ => fail("")
+		}
+		if !rules.has(b, j, "loot") { continue }
+		let kinds = rules.at(b, j, "loot")
+		if !rules.is_list(b, kinds)||rules.size(b, kinds)>64 { fail(path+".loot: expected at most 64 item types") }
+		let spots = m.w[2]
+		let g = random.pcg(unchecked(u64(seed)), 4111)
+		let state = [unchecked(long(g.state)), unchecked(long(g.step))]
+		let half = real.ratio(b.one, 1, 2)
+		let each = rules.items(b, kinds)
+		for k in 0..len(each) {
+			let kind = rules.as_whole(b, each[k], 0)?
+			if !_lies(m, kind, weapons) { fail(path+".loot["+str(k)+"]: invalid item type") }
+			_asked(m, _SPOT, chances.below(state, spots))
+			n[0] = n[0]+(chances.unit(state, zero)-half)
+			n[1] = n[1]+real.ratio(b.one, 1, 100)
+			n[2] = n[2]+(chances.unit(state, zero)-half)
+			m.ask(_THING, kind, 1)
+		}
+	}
+}
+
+// ---- roads and cars with a type ----
+
+// The document is the list of the boxes. named: the number of a surface, less than 0 if there is none; mark: `count` names of boxes from `first`
+// on have the surface.
+fn surfaces[T: real.Real](b: rules.Book[T], typed: bool, named: fn(str) -> long, mark: fn(long, int, long)) -> ! {
+	var turned = _TURNED
+	for j in rules.items(b, doc.At { row: 0 }) {
+		let yaw = rules.has(b, j, "yaw")
+		let first = yaw ? turned : rules.whole(b, j, "id", 0)?
+		if yaw { turned += 12 }
+		if !rules.has(b, j, "surface") { continue }
+		if !typed { fail("actor.collider.surface: requires fps.vehicleTypes") }
+		let surface = rules.at(b, j, "surface")
+		let name = rules.as_text(b, surface, "")
+		let id = named(name)
+		if !rules.is_text(b, surface)||id<0 { fail("actor.collider.surface: unknown surface '"+name+"'") }
+		mark(first, yaw ? 12 : 1, id)
+	}
+}
+
+// The document is the list of the cars, of which there are `count`. seat: the i-th gets the type and is turned as n[0] says; false: no such type.
+fn rides[T: real.Real](b: rules.Book[T], count: int, typed: bool, n: [T], known: fn(long) -> bool, seat: fn(int, long)) -> ! {
+	let list = rules.items(b, doc.At { row: 0 })
+	for i in 0..min(len(list), count) {
+		let j = list[i]
+		if !rules.has(b, j, "type") { continue }
+		if !typed { fail("actor vehicle.type: requires fps.vehicleTypes") }
+		let kind = rules.whole(b, j, "type", 0)?
+		if !known(kind) { fail("actor vehicle.type: unknown vehicle type "+str(kind)) }
+		if rules.has(b, j, "yaw")&&!rules.is_number(b, rules.at(b, j, "yaw")) { fail("actor vehicle.yaw: expected turns") }
+		n[0] = rules.number(b, j, "yaw", real.whole(b.one, 0))?
+		seat(i, kind)
+	}
+}

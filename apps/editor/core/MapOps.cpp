@@ -295,6 +295,7 @@ Json mapNeed(const Workspace& ws, const std::string& name) {
     if (name == "path") return str(ws.map.path);
     if (name == "file") return str(ws.map.path.empty() ? "" : ws.relative(ws.map.path));
     if (name == "players") return playersJson(d.players);
+    if (name.starts_with("extra.")) return d.extra[name.substr(6)];
     if (name != "surfaces") return d.extra[name];
     Json out = Json::object();
     for (const auto& b : d.bodies) out.set(b.id, whole(b.faceSize));

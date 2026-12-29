@@ -36,7 +36,6 @@
     "apps/editor/core/NatureFieldArrows.h",
     "apps/studio-web/src/components/SceneToolbar.tsx",
     "apps/studio-web/src/components/SceneToolbar.css",
-    "apps/editor/core/AnimationDocument.cpp",
     "apps/editor/core/AnimationDocument.h",
     "apps/studio-web/src/panels/AnimationPoseCanvas.tsx",
     "apps/studio-web/src/graphs/GraphCanvas.tsx",

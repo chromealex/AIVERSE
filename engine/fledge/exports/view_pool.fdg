@@ -12,7 +12,7 @@ use vectors
 
 @export(nemi_fdg_particle_pool) fn particle_pool_of(door: ptr, count: int, feedback, twin, names, slots: bool, kernel: ptr, shared: int, generation: long, seeds: ptr, has_seeds: bool) -> fn(particle_pool.PoolDo, ptr, long, long, ptr) -> long {
 	let s = particle_pool.pool(gpu.Gpu { door }, particle_pool.PoolWish { count, feedback, twin, names, slots, kernel, shared, generation }, seeds, has_seeds)
-	return (what, by, slot, number, at) => particle_pool.operate(s, what, gpu.Gpu { door: by }, slot, number, at)
+	return (what, by, slot, number, at) => particle_pool.operate(s, what, by, slot, number, at)
 }
 
 // ---- drawing them (particle_draw.fdg)
