@@ -1,5 +1,6 @@
 #include "engine/render/MacroFrustumEstimate.h"
 #include "../AlwaysCheck.h"
+#include <algorithm>
 #include <cstdio>
 #include <limits>
 using namespace nemi::render::macro;

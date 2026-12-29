@@ -9,12 +9,6 @@ inline gfx::ComputeHandle createDdgiIrradiancePipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
  return compute::createPipeline(d,compute::probe_light::intoLight(),"DDGI irradiance");
 }
-inline bool validDdgiAtlas(const DdgiAtlasLayout& a){
- return a.probes&&a.resolution>=2&&a.resolution<=64&&a.stride==a.resolution+2&&a.columns&&a.rows&&
- uint64_t(a.columns)*a.rows>=a.probes&&uint64_t(a.columns)*a.stride==a.width&&
- uint64_t(a.rows)*a.stride==a.height&&a.width<=16384&&a.height<=16384&&
- a.bytes==uint64_t(a.width)*a.height*8;
-}
 inline gfx::TextureHandle allocateDdgiIrradiance(gfx::Device& d,const DdgiAtlasLayout& a,uint64_t budget){
  if(!validDdgiAtlas(a)||a.bytes>budget||!d.gpuHealthy())return {};
  gfx::TextureDesc desc{};desc.width=a.width;desc.height=a.height;desc.format=gfx::PixelFormat::RGBA16F;

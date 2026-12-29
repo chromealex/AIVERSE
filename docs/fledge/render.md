@@ -56,6 +56,13 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | The ground clipmap: squares around the eye, pages of heights, which tiles the squares may draw, their triangles for the light | `ground_rings.fdg`, `ground_heights.fdg`, `ground_cover.fdg` | the code in `engine/render/GeometryClipmap.h`, `GeometryClipmapBlocks.h`, `GeometryClipmapDrawData.h`, `GeometryClipmapHeightCache.h`, `GeometryClipmapBakedMorph.h`, `GeometryClipmapCoverage.h`, `GeometryClipmapSeamTransition.h`, `GeometryClipmapMaskedCoverage.h`, `GeometryClipmapOccluderTriangles.h`, `ConservativeClipAabb.h` |
 | Files of STRATA models that are ready to use (`.stratack`) | `strata_cook.fdg` | the code in `engine/render/StrataCooked.cpp` |
 | Archives of STRATA pages (`.strataidx`) | `strata_pages.fdg` | the format in `engine/render/StrataDiskPages.cpp` |
+| Triangles, leaves and relief that throw shadows, as rows for the card; rays through trees of them that see holes of leaves | `cast_rows.fdg` with `gi_tree.fdg` | the code in `LumaGpuAlphaPacket.h`, `LumaGpuReliefPacket.h`, `GiCpuAlphaVisibility.h`, `MacroUploadedRelief.h` |
+| Grids of light probes around the eye: their levels, places in the picture, moving, rays of a frame, the budget, which views have one | `probe_grids.fdg` | the code in `LumaWeaveDdgi{Volume,Atlas,Cascades,Scroll,Rays,AdaptiveBudget,IrradianceDispatch,Metadata,ViewRegistry}.h` |
+| Dark corners from the shapes themselves: the least and the most that a picture of leaves covers, its pages and names; sizes of the pictures of depth and of the answers | `ao_covers.fdg`, `mixed_plan.fdg` | the code in `ModelAlphaCoverage.h`, `ModelAlphaSpatialCoverage.h`, `LumaWeaveHybridAo{AlphaAbi,AlphaRegistry,InstanceAbi}.h`, `LumaWeaveHybrid{Atlas,CompactAtlas,DepthScratch,Resolution,ResolutionGovernor}.h` |
+| What things need of MACRO on the screen: their rectangle, how large a point is, which parts of a material show; how many grains a camera sees | `screen_needs.fdg`, `grain_count.fdg` | the code in `MacroScreenDemand.h`, `MacroProjectedDetail.h`, `MacroFrustumEstimate.h` |
+| Files with measured light (`.hdr`, `.exr`), numbers of 16 bits, writing `.exr` | `radiance.fdg`, `exr.fdg` | the code in `HdrTexture.h`, `ExrTexture.h`, `CameraExr.h` |
+| The light of a picture of the sky for smooth, rough and dull surfaces, and how much a surface throws back | `sky_bands.fdg`; its twin for the card is `engine/compute/shaders/sky_light.fdg` | the code in `EnvironmentIbl.h` |
+| Flat mirrors: the view through them, what of them is on the screen, their settings | `flat_mirror.fdg` | the code in `PlanarMirror.h` |
 | How far the nearest triangle of a scene is, for software shadows of corners: a tree that moves with its triangles, packed for the card | `distance_tree.fdg` | the code in `engine/render/LumaWeaveHybridSdfBvh.h`, `LumaWeaveHybridSdfBvhController.h`, `LumaWeaveHybridSdfBvhCompose.h` |
 | Points of lit surfaces in a table of cells for the card; what an answer of the ray tracing of the card proves | `surface_table.fdg`, `card_hits.fdg` | `LumaWeaveDdgiSpatial{Index,Materials}.h`, `LumaWeaveHybridNativeEvidence.h` |
 | Distances to surfaces for LumaWeave without the graphics card: edits cut into solids, terrain and planets, bricks and which of them are in memory, bricks made from a model | `distance_volume.fdg`, `distance_ground.fdg`, `distance_bricks.fdg`, `distance_surface.fdg` | 88 headers `LumaWeave{Sdf*,HybridSdf*,SparseSdf}.h` |
@@ -493,6 +500,44 @@ a table takes 19 instead of 32 µs. Nothing calls it yet, as nothing called the 
 with a sign. `LumaWeaveHybridSdf*` headers that only bound buffers of kernels that are in Fledge are gone.
 
 `GPU-TWIN`: `luma_direct`, `field_make`, `ao_trace`, `surfaces_of` in `probe_lamps`.
+
+## Shadow casters, probe grids, dark corners, the sky and mirrors in detail
+
+Compared with the C++ before (Clang and GCC): equal bit for bit, except the ways that a rough surface looks, whose sines are worked out in f64 now
+(at most 6e-8 apart; the light of the sky itself is equal). Digests: tests/fledge/{cast_rows,probe_grids,ao_covers,screen_needs,sky_light}.cpp.
+Different from before: what is not a number becomes 0x7e00 in 16 bits, whatever its bits were; if the settings of a mirror have the same key twice,
+the last one counts; an `.exr` or `.hdr` file above 2 GB is refused.
+
+Before and now, µs:
+
+| | before | now |
+|---|---|---|
+| light of the sky, GCC / Clang | 1148000 / 1041000 | 574000 / 508000 |
+| moving a grid of 16384 probes | 117 | 15 |
+| parts of a material that show | 0.32 to 0.47 | 0.08 to 0.10 |
+| grains that a camera sees | 190 | 105 to 151 |
+
+Slower, to be made faster before 6.0.0, µs:
+
+| | before | now |
+|---|---|---|
+| rays through casters, Clang | 1 | 1.03 |
+| place of a probe in the picture, GCC / Clang | 0.012 / 0.014 | 0.028 / 0.026 |
+| five levels of a grid, Clang | 0.353 | 0.418 |
+| rays for 16 probes, Clang | 0.478 | 0.775 |
+| budget of a frame | 0.002 | 0.018 |
+| the least and the most of 1024 x 1024, Clang | 381 | 901 |
+| keeping a picture without copies, Clang | 1178 | 1727 |
+| a page of leaves, Clang | 935 | 1268 |
+| smaller copies, GCC | 2290 | 2604 |
+| sizes of the pictures of depth | 0.02 | 0.08 |
+| a frame of MACRO needs starts | 0.004 | 0.85 |
+| rectangle of a box, Clang | 0.093 | 0.123 |
+| 100 boxes | 9.9 | 14.7 |
+| how much a surface throws back, one place, GCC / Clang | 7.7 / 8.6 | 22.9 / 12.5 |
+| one mirror on the screen, Clang | 0.105 | 0.153 |
+
+`GPU-TWIN`: the light of the sky has one. `GPU-TWIN: exempt` for the rest: files that are read once, and choices of a few microseconds a frame.
 
 ## Groups of triangles and boxes
 

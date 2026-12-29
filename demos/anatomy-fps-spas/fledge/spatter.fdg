@@ -1,5 +1,8 @@
 // What comes off when something is hit: sparks, blood, pieces of flesh and armour, with speeds by chance. `s` is the stream of dice.fdg.
+use arena
 use dice
+use math
+use yard
 
 fn _put(out: [f32], at: int, v: vec3) {
 	out[at] = v.x
@@ -138,11 +141,84 @@ fn kick(s: [long], d: vec3, force: f32) -> [f32] {
 	return out
 }
 
+// A piece of a plate of armour that burst: its speed and its turning
+fn scrap(s: [long]) -> [f32] {
+	let g = dice.begin(s)
+	let out = _row(6)
+	let x = dice.around(g, 0.003)
+	let y = 1.4+dice.below(g, 1200)*0.0015
+	_put(out, 0, vec3(x, y, dice.around(g, 0.003)))
+	_put(out, 3, dice.spin(g, 0.008, 0.008, 0.008))
+	dice.done(g, s)
+	return out
+}
+
+fn _unit(v: vec3) -> vec3 {
+	let far = sqrt(dot(v, v))
+	return far>0.000001 ? v*(1.0/far) : v*0.0
+}
+
+const STAIN = 9 // numbers in a row of `stains`
+
+// Where what leaves a wound at p along d meets the yard, the first of `count` straight on and the others beside it: place, where the surface
+// looks to, how large the stain is, how it is turned, and 1 when it is long since it came in flat
+fn stains(s: [long], boxes: [arena.AnatomySolid], p, d: vec3, count: int) -> [f32] {
+	let far = sqrt(dot(d, d))
+	let out: [f32] = []
+	if far<0.0001 { return out }
+	let g = dice.begin(s)
+	let ahead = d*(1.0/far)
+	let up: vec3 = abs(ahead.y)<0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)
+	let side = _unit(cross(up, ahead))
+	let over = cross(ahead, side)
+	for r in 0..math.clamp(count, 1, 3) {
+		var to = ahead
+		if r>0 {
+			let x = dice.around(g, 0.00018)
+			let y = dice.around(g, 0.00018)-0.05
+			to = _unit(ahead+side*x+over*y)
+		}
+		let end = yard.ray(boxes, p, to, 4.2)
+		if end.solid==yard.NOTHING { continue }
+		let at = p+to*end.way
+		let n = vec3(end.x, end.y, end.z)
+		let wide = (0.14+math.clamp(end.way/3.2, 0.0, 1.0)*0.24)*(0.85+dice.below(g, 300)*0.001)
+		let radius = yard.stain(boxes, at, n, wide)
+		if radius<0.045 { continue }
+		let long = abs(dot(to, n))<0.72
+		let chance = dice.below(g, 6283)*0.001
+		let spin: f32 = long ? _along(to, n, chance) : chance
+		let first = len(out)
+		for _ in 0..STAIN { push(out, 0.0) }
+		_put(out, first, at)
+		_put(out, first+3, n)
+		out[first+6] = radius
+		out[first+7] = spin
+		out[first+8] = long ? 1.0 : 0.0
+	}
+	dice.done(g, s)
+	return out
+}
+
+// How a stain on a surface that looks to y is turned so that it lies along d
+fn _along(d, y: vec3, other: f32) -> f32 {
+	let up: vec3 = abs(y.y)<0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)
+	let x = _unit(cross(up, y))
+	let z = cross(x, y)
+	let flat = d-y*dot(d, y)
+	if sqrt(dot(flat, flat))<=0.0001 { return other }
+	return f32(atan2(dot(flat, x), dot(flat, z)))
+}
+
 test "what comes off flies where it should" {
 	let s: [long] = [5, 7]
 	let up = vec3(0.0, 1.0, 0.0)
 	let a = sparks(s, vec3(1.0, 2.0, 3.0), up, 3)
 	assert(len(a)==24&&a[4]>2.5&&a[7]>=0.18)
 	assert(len(drops(s, up, up, 2))==18&&len(lumps(s, up, up, 2))==26&&len(splinter(s))==9)
+	assert(len(scrap(s))==6)
+	let none: [arena.AnatomySolid] = []
+	let marks = stains(s, none, vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0), 1)
+	assert(len(marks)==STAIN&&marks[1]==0.0&&marks[4]==1.0&&marks[8]==0.0&&marks[6]>0.18)
 	for kind in [LIMB, SHRED, FLOOR, LEG] { assert(len(thrown(s, kind, up))==6) }
 }

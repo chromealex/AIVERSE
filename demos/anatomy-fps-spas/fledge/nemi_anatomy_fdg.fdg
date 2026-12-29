@@ -4,11 +4,15 @@ use arena
 use armoury
 use cuts
 use doll
+use frames
 use gunfit
+use hurt
 use loose
 use models
 use pictures
 use poses
+use rules
+use screen
 use shapes
 use shots
 use sounds
@@ -110,6 +114,10 @@ use yard
 	return spatter.lumps(dice, vec3(x, y, z), vec3(dx, dy, dz), count)
 }
 @export(nemi_anatomy_splinter) fn splinter(dice: [long]) -> [f32] { return spatter.splinter(dice) }
+@export(nemi_anatomy_scrap) fn scrap(dice: [long]) -> [f32] { return spatter.scrap(dice) }
+@export(nemi_anatomy_stains) fn stains(dice: [long], solids: [arena.AnatomySolid], x, y, z, dx, dy, dz: f32, count: int) -> [f32] {
+	return spatter.stains(dice, solids, vec3(x, y, z), vec3(dx, dy, dz), count)
+}
 @export(nemi_anatomy_kick) fn kick(dice: [long], dx, dy, dz, force: f32) -> [f32] { return spatter.kick(dice, vec3(dx, dy, dz), force) }
 
 // Shots, see shots.fdg
@@ -151,6 +159,7 @@ use yard
 
 // Zones of a body: of the joints of a skin, the skin cut into them and into three pieces each, see cuts.fdg
 @export(nemi_anatomy_zones) fn zones(names: str, parents, joints: [int], other: int) -> [int] { return cuts.zones(names, parents, joints, other) }
+@export(nemi_anatomy_nodes_zones) fn nodes_zones(names: str, parents: [int], zone_names: str) -> [int] { return cuts.by_name(names, parents, zone_names) }
 @export(nemi_anatomy_cut) fn cut(corners: [shapes.AnatomyCorner], indices, parts, palette, of: [int], middles: [f32]) -> [int] {
 	return cuts.cut(corners, indices, parts, palette, of, middles)
 }
@@ -185,3 +194,40 @@ use yard
 @export(nemi_anatomy_square) fn square(at: [f32]) -> [f32] {
 	return things.square(vec3(at[0], at[1], at[2]), vec3(at[3], at[4], at[5]), vec3(at[6], at[7], at[8]))
 }
+
+// What a hit does to someone, see hurt.fdg; `who` as in walking.fdg
+@export(nemi_anatomy_after) fn after(who, limp: int, lean, dx, dy, dz: f32, push: int) -> hurt.AnatomyHurt {
+	return hurt.after(who, limp, lean, vec3(dx, dy, dz), push)
+}
+@export(nemi_anatomy_falls) fn falls(who: int, side, ahead: f32) -> [f32] { return hurt.falls(who, side, ahead) }
+@export(nemi_anatomy_off) fn off(kind: int, x, y, z, dx, dy, dz: f32) -> [f32] { return hurt.parts(kind, vec3(x, y, z), vec3(dx, dy, dz)) }
+@export(nemi_anatomy_mess) fn mess(burst: bool, rich: f32) -> hurt.AnatomyMess { return hurt.mess(burst, rich) }
+@export(nemi_anatomy_stump) fn stump(name: str) -> f32 { return hurt.stump(name) }
+@export(nemi_anatomy_state) fn state(who, what: int) -> str { return hurt.state(who, what) }
+@export(nemi_anatomy_legs) fn legs(count, hold, swing: int) -> hurt.AnatomyLegs { return hurt.legs(count, hold, swing) }
+@export(nemi_anatomy_nearest) fn nearest(at, to: [f32]) -> [int] { return hurt.nearest(at, to) }
+@export(nemi_anatomy_blast) fn blast(dx, dy, dz, reach, power: f32) -> [f32] { return hurt.blast(vec3(dx, dy, dz), reach, power) }
+
+// Settings, see rules.fdg
+@export(nemi_anatomy_preset) fn preset(kind: int) -> rules.AnatomyPreset { return rules.preset(kind) }
+@export(nemi_anatomy_spot) fn spot(next: int, others: [f32]) -> yard.AnatomySpot { return rules.spot(next, others) }
+@export(nemi_anatomy_knock_sound) fn knock_sound(stuff: int) -> str { return rules.knock_sound(stuff) }
+@export(nemi_anatomy_knock) fn knock(stuff: int, speed: f32) -> rules.AnatomyKnock { return rules.knock(stuff, speed) }
+@export(nemi_anatomy_breaks) fn breaks(glass: bool, depth: int) -> rules.AnatomyBreak { return rules.breaks(glass, depth) }
+@export(nemi_anatomy_zones_said) fn zones_said(before, zone_names: str) -> str { return rules.zones_said(before, zone_names) }
+
+// Matrices, and the plane of the slicer, see frames.fdg
+@export(nemi_anatomy_laid) fn laid(x, y, z, nx, ny, nz, over, wide, deep: f32) -> [f32] {
+	return frames.laid(vec3(x, y, z), vec3(nx, ny, nz), over, wide, deep)
+}
+@export(nemi_anatomy_flying) fn flying(rows: [f32], stride, thick: int, scale: f32) -> [f32] { return frames.drops(rows, stride, thick, scale) }
+@export(nemi_anatomy_slice) fn slice(rx, ry, rz, ux, uy, uz, roll: f32) -> [f32] { return frames.cut(vec3(rx, ry, rz), vec3(ux, uy, uz), roll) }
+
+// The screen, see screen.fdg
+@export(nemi_anatomy_words) fn words(list: str) -> str { return screen.names(list) }
+@export(nemi_anatomy_inks) fn inks() -> [f32] { return screen.inks() }
+@export(nemi_anatomy_bar) fn bar(b: screen.AnatomyBar, last: str) -> str { return screen.bar(b, last) }
+@export(nemi_anatomy_strip) fn strip(weapon: int) -> str { return screen.strip(weapon) }
+@export(nemi_anatomy_zone_lines) fn zone_lines(zone_names: str, of: [int]) -> str { return screen.zones(zone_names, of) }
+@export(nemi_anatomy_cut_told) fn cut_told(roll: f32) -> str { return screen.cut_told(roll) }
+@export(nemi_anatomy_aim) fn aim(weapon: int, plays: bool, x, y, roll: f32) -> [screen.AnatomyStroke] { return screen.aim(weapon, plays, x, y, roll) }

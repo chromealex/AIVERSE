@@ -134,10 +134,7 @@ public:
         RangeTargetHudStatus st;
         st.kind = RangeTargetKind::HumanoidVivid;
         st.displayName = archetypeName();
-        st.stateTag = isObliterated() ? "OBLITERATED"
-            : (kin_.dead ? (isRagdollActive() ? "DEAD/RAGDOLL" : "DEAD")
-                : (isRagdollActive() ? "RAGDOLL"
-                    : (isFallen() ? "DOWNED" : (kin_.crawling ? "CRAWL" : "ALIVE"))));
+        st.stateTag = stateTag();
         st.woundOrShardCount = woundDeformer_.patchCount();
         st.locomotionMilli = kin_.lastLocomotionMilli;
         st.supportActive = (VividEnemyAiLocomotion::isLegLost(anatomy_, 11, 12) ? 0 : 1) +
@@ -150,6 +147,12 @@ public:
         st.isRagdoll = isRagdollActive();
         st.isDead = kin_.dead;
         return st;
+    }
+
+    // How it goes with them, in one word or two.
+    std::string stateTag() const {
+        return called::text(nemi_anatomy_state(0, int(kin_.dead) | int(isRagdollActive()) << 1 | int(isFallen()) << 2 |
+                                                     int(kin_.crawling) << 3 | int(isObliterated()) << 5));
     }
 
     OutcomeSummary applyAnatomyOutcome(const lib::mechanics::AnatomyProfileDef& profile,

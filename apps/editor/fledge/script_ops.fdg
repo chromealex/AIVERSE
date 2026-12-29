@@ -1,0 +1,179 @@
+// Scripts of the open game in Lua for agents (docs/scripting.md). They are files of its folder scripts/; the host compiles them and plays the game
+// with them (apps/editor/core/ScriptOps.cpp).
+use game_data as data
+use ops
+
+const _CLOSED = "no game is open (open_game)"
+const _LARGEST = 2097152
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", what, with)
+
+// "scripts/x.lua" as it is in the folder of the game.
+fn _place(a: ops.Ask) -> str! {
+	let _ = ops.project(a, _CLOSED)?
+	let given = ops.text_param(a, "path", "")
+	let path = data.clean(given)
+	if !starts_with(path, "scripts/")||!ends_with(path, ".lua") { fail("script paths are scripts/<name>.lua inside the game folder: "+given) }
+	return path
+}
+
+// The scripts that the rules and the map name: "rules" of the simulation, "view" of the picture.
+fn _named(listed: data.Node, key: str) -> [str] = map(data.member(listed, key).items, x => x.text)
+
+fn _list(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let all = ops.answers(a)
+	if len(all)==0 { return _ask("scripts.named", data.nothing()) }
+	if len(all)==1 { return _ask("files", data.text_of("scripts")) }
+	let rules = _named(all[0], "rules")
+	let view = _named(all[0], "view")
+	let found = filter(map(all[1].items, x => x.text), x => ends_with(x, ".lua"))
+	sort(found)
+	let files = data.new_list()
+	for x in found {
+		let line = data.new_object()
+		data.put(line, "path", data.text_of(x))
+		let role = contains(rules, x) ? "simulation" : contains(view, x) ? "view" : "module (require) or unused"
+		data.put(line, "role", data.text_of(role))
+		push(files.items, line)
+	}
+	let out = data.new_object()
+	data.put(out, "files", files)
+	let missing = filter(rules, x => !contains(found, x))
+	for x in view { if !contains(found, x) { push(missing, x) } }
+	if len(missing)>0 { data.put(out, "missing", ops.words(missing)) }
+	return ops.result(out)
+}
+
+fn _read(a: ops.Ask) -> data.Node! {
+	let path = _place(a)?
+	let out = data.new_object()
+	data.put(out, "path", data.member(a.params, "path"))
+	return ops.with_text(path, out)
+}
+
+fn _write(a: ops.Ask) -> data.Node! {
+	let path = _place(a)?
+	if len(a.file)>_LARGEST { fail("script is larger than 2 MB") }
+	let all = ops.answers(a)
+	if len(all)==0 { return _ask("scripts.named", data.nothing()) }
+	let view = contains(_named(all[0], "view"), path)||starts_with(path, "scripts/view/")
+	if len(all)==1 {
+		let with = data.new_object()
+		data.put(with, "name", data.text_of(path))
+		data.put(with, "from", data.text_of("text"))
+		data.put(with, "rules", ops.truth(!view))
+		return _ask("script", with)
+	}
+	if all[1].text!="" { fail("not saved: "+all[1].text) }
+	if len(all)==2 { return _ask("exist", ops.words([path])) }
+	let old = all[2].items[0].text=="true"
+	let fresh = ops.flag_param(a, "createOnly")
+	if old&&fresh { fail("Script already exists: "+path) }
+	let out = ops.done((old ? "Изменён " : "Создан ")+path)
+	let said = (old ? "Изменён скрипт " : "Создан скрипт ")+path
+	let step = ops.write(path, "from", data.text_of("text"), said, out)
+	if fresh { data.put(step, "new", ops.truth(true)) }
+	let key = view ? "viewScripts" : "scripts"
+	let list = data.member(a.around, "rules."+key)
+	let names = list.kind==data.LIST ? map(list.items, x => x.text) : []
+	if !ops.flag_param(a, "register")||contains(names, path) { return step }
+	let next = data.new_list()
+	if list.kind==data.LIST { for x in list.items { push(next.items, x) } }
+	push(next.items, data.text_of(path))
+	data.put(step, "save", data.text_of(key))
+	data.put(step, "value", next)
+	data.put(step, "doc", data.text_of("rules"))
+	data.put(step, "reload", ops.truth(true))
+	data.put(step, "saved", data.text_of("rules.json: "+key+" += "+path))
+	data.put(out, "registered", ops.truth(true))
+	return step
+}
+
+fn _check(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let all = ops.answers(a)
+	if len(all)==0 { return _ask("scripts.faults", data.nothing()) }
+	if len(all)==1 {
+		let with = data.new_object()
+		data.put(with, "seconds", data.text_of(str(min(max(ops.number_param(a, "seconds", 60.0), 1.0), 3600.0))))
+		data.put(with, "seed", ops.whole_node(max(long(0), ops.whole_param(a, "seed", 1))))
+		return _ask("scripts.play", with)
+	}
+	let errors = data.new_list()
+	for x in all[0].items { push(errors.items, x) }
+	let log = data.new_list()
+	let out = data.new_object()
+	let error = data.text_in(all[1], "error", "")
+	if error!="" {
+		push(errors.items, data.text_of("setup: "+error))
+	} else {
+		for key in ["ticks", "result"] { data.put(out, key, data.member(all[1], key)) }
+		let lines = data.member(all[1], "log")
+		if lines.kind==data.NOTHING { data.put(out, "note", data.text_of("the game has no simulation scripts (rules/map \"scripts\")")) }
+		for x in lines.items {
+			let line = data.text_of("t="+data.member(x, "tick").text+" "+data.text_in(x, "text", ""))
+			if data.member(x, "error").text=="true" {
+				push(errors.items, line)
+			} else if len(log.items)<200 {
+				push(log.items, line)
+			}
+		}
+	}
+	data.put(out, "ok", ops.truth(len(errors.items)==0))
+	data.put(out, "errors", errors)
+	data.put(out, "log", log)
+	return ops.result(out)
+}
+
+fn _api(a: ops.Ask) -> data.Node! {
+	if let api = ops.answer(a) { return ops.result(api) }
+	return _ask("scripts.api", data.nothing())
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "script_list",
+			about: "Lua scripts of the open game: every scripts/**/*.lua with whether rules/map list it as a simulation script "+
+				"(\"scripts\") or a view script (\"viewScripts\"). Reference: script_api.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _list,
+		},
+		ops.Op {
+			name: "script_read",
+			about: "Read a Lua script of the open game (path scripts/....lua).",
+			schema: @"{""properties"":{""path"":{""type"":""string""}},""required"":[""path""]}",
+			needs: "",
+			run: _read,
+		},
+		ops.Op {
+			name: "script_write",
+			about: "Create or replace a Lua script (scripts/....lua). It is compiled first and NOT saved when it has a syntax error "+
+				"(the error is returned with file:line). Simulation scripts must not use float literals (use fx(\"1.5\"), fx(3, "+
+				"2) or integers). register=true adds it to rules.json \"scripts\" (or \"viewScripts\" for scripts/view/...). A "+
+				"running play-test restarts with the new scripts.",
+			schema: @"{""properties"":{""path"":{""type"":""string""},""text"":{""type"":""string""},"+
+				@"""register"":{""type"":""boolean""},""createOnly"":{""type"":""boolean""}},""required"":[""path"",""text""]}",
+			needs: "rules.scripts rules.viewScripts bytes:text",
+			run: _write,
+		},
+		ops.Op {
+			name: "script_check",
+			about: "Compile every script of the open game and run a headless bot match on the open map for `seconds` (default 60): "+
+				"returns syntax errors, runtime errors (file:line) and the script log. Run it after script_write.",
+			schema: @"{""properties"":{""seconds"":{""type"":""number""},""seed"":{""type"":""integer""}}}",
+			needs: "simulation",
+			run: _check,
+		},
+		ops.Op {
+			name: "script_api",
+			about: "Reference of the Lua scripting API (events, game.* queries and actions, fx numbers, data hooks, view scripts) "+
+				"as JSON. Read it before writing scripts; the full guide is docs/scripting.md.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _api,
+		},
+	]
+}

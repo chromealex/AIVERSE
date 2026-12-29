@@ -4,6 +4,7 @@ use inflate
 use math
 use model_draft
 use ply
+use radiance
 use splat_aspl
 use splat_cloud
 use splat_gltf
@@ -427,14 +428,6 @@ fn _spz_new(s: splat_scan.Scan, file: [u8], ask: splat_scan.SplatAsk) -> _Packed
 	return p
 }
 
-// The number of 16 bits of a float.
-fn _half(h: int) -> f32 {
-	let e = h>>10&31
-	let m = f32(h&1023)
-	let v: f32 = e==0 ? m*0.000000059604644775390625 : e==31 ? (m==0.0 ? math.INF : math.NAN) : (1024.0+m)*_two(e-25)
-	return (h>>15)!=0 ? -v : v
-}
-
 fn _two(power: int) -> f32 {
 	return power>=0 ? f32(1<<power) : 1.0/f32(1<<(-power))
 }
@@ -453,7 +446,7 @@ fn _spz(s: splat_scan.Scan, file: [u8], ask: splat_scan.SplatAsk) -> ! {
 	let count = p.count
 	let places = p.parts[0]
 	if p.version==1 {
-		for j in 0..count*3 { n[j] = _half(places.data[places.at+j*2]|places.data[places.at+j*2+1]<<8) }
+		for j in 0..count*3 { n[j] = radiance.open_half(places.data[places.at+j*2]|places.data[places.at+j*2+1]<<8) }
 	} else {
 		let by = 1.0/_two(min(p.bits, 30))
 		let data = places.data

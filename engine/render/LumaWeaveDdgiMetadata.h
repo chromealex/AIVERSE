@@ -1,7 +1,6 @@
 #pragma once
 #include "LumaWeaveDdgiVolume.h"
 #include "LumaWeaveDdgiHistoryResources.h"
-#include <cstring>
 namespace nemi::render::hybrid {
 class DdgiMetadata {
  gfx::Device* device_{};
@@ -30,10 +29,7 @@ public:
   if(reset)history.invalidate();
   // Avoid overwriting metadata referenced by outstanding submissions.
   if(unknown_||(fence_&&device_->gpuCompletedFence()<fence_))return false;
-  size_t first=v.size(),last=0;
-  for(size_t i=0;i<v.size();++i)if(!valid_||std::memcmp(&shadow_[i],v.metadata()+i,sizeof(DdgiProbe))!=0){
-   first=std::min(first,i);last=i+1;
-  }
+  const auto [first,last]=valid_?v.changedSince(shadow_):std::array<size_t,2>{0,v.size()};
   if(first<last){
    size_t bytes=(last-first)*sizeof(DdgiProbe);
    if(bytes>maxBytes)return false;

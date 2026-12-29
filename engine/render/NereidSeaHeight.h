@@ -3,6 +3,7 @@
 // on. The sheets the GPU draws are the same waves (NereidSeaWaves.h); the test compares the two. The sum is in engine/fledge/sea_waves.fdg.
 //
 // Presentation only: floats, never an input of the deterministic simulation. GPU-TWIN: the displacement sheet itself.
+#include <array>
 #include <cstddef>
 #include <vector>
 
@@ -25,5 +26,7 @@ struct WaveSum {double east=0,north=0,up=0;};               // sideways way and 
 
 /// Sum of the first `count` waves, always whole groups of four, at a place in metres and a moment in seconds.
 WaveSum sumWaves(const WaveList& w,std::size_t count,double east,double north,double seconds);
+/// The same for the waves of three bands where the bottom takes some of them: height, and in `east` how far the water that stands here has come.
+WaveSum standingWaves(const std::array<WaveList,3>& bands,double east,double north,double seconds,double depth,double open);
 
 } // namespace nemi::render::nereidsea

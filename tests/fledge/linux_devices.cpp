@@ -211,12 +211,15 @@ int munmap(void* at, size_t n) noexcept {
         if (at && at == b.data()) { note("unmap %zu", n); return 0; }
     return real<int(void*, size_t)>("munmap")(at, n);
 }
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized" // glibc declares `p` as written only, but `fd` is read
 int poll(pollfd* p, nfds_t n, int time) {
     if (n != 1 || p->fd != kCamera) return real<int(pollfd*, nfds_t, int)>("poll")(p, n, time);
     std::this_thread::sleep_for(std::chrono::microseconds(100));
     p->revents = p->events;
     return p->events == POLLIN;
 }
+#pragma GCC diagnostic pop
 ssize_t read(int file, void* to, size_t n) {
     if (file < kStick || file >= kEvents) return real<ssize_t(int, void*, size_t)>("read")(file, to, n);
     if (file == kStick + 2 && ++g_reads > 200) return fails(ENODEV);
