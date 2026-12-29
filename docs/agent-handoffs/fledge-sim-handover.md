@@ -48,6 +48,7 @@ sums or readers are not.
    PhysisChunkMask, PhysisTornadoAccess. `engine/mechanics/world/SimulationLod.h`.
 7. After the package box3d is in `engine/fledge/generated/VERSION` (Fledge PRs 145, 148, 149): `PhysisSnowBox3D.h`, `SnowBoxLoads.h`, `LiquaBox3D.h`, PolarisBox3D, PhysisBox3D, and
    `capsule_walk.fdg` in place of `engine/physics/Character.cpp`. `PhysisNereidNatureBridge.h` waits for the contacts of water; `addPhysisNatureSounds` for the bank of sounds.
+   Old names of Box3D with the new calls: `docs/fledge/box3d-names.txt`.
 8. Run the engine's own tests of this area on a full build; then the speed list.
 Not this area although near it: systems of LIQUA (`LiquaEcs.h`, `LiquaInstall.h`, `LiquaZone.h`, `LiquaFloodScene.h`, `LiquaLatticeEcs.h`; game clients thread),
 `PhysisJournal*`, `PhysisField*` but `PhysisFieldAssets.h` (physics and animation thread), `nemilib/Behavior*.h`, `Spectra*`, `EcsVfxPresentation.h`, `mechanics/project`, `nemilib/{app,net,devices,runtime}`
@@ -60,7 +61,7 @@ Both were open and had their checks still in the queue when this was written. Th
 need them: it stays on the commit in `generated/VERSION`, and the ways around are below.
 
 ## How to compare with the old code
-`tests/fledge/lab/README.md`: one command for each of ten comparisons, and how to write the next. Rules that are connected already have tests in
+`tests/fledge/lab/README.md`: one command for each of ten comparisons (all without a difference in both modes on 2026-12-29), and how to write the next. Rules that are connected already have tests in
 `tests/fledge/*.cpp` with digests that the old C++ gave. Programs of the first days, for modules whose C++ is deleted, are on the branch
 `claude/project-thread-gwrynk` in `tests/fledge/lab/earlier/`; they need old headers from the history and are kept only as examples of input.
 Compare in fixed and floating point; compare all bytes of saves, not only answers; look at the counters at the end, so that every branch did happen.

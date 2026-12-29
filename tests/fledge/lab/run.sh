@@ -2,7 +2,8 @@
 # Compares Fledge modules that nothing calls yet with the C++ they replace:
 #   FLEDGE=<compiler> BUILD=<CMake build with the libraries of the engine> tests/fledge/lab/run.sh NAME MODE [SEED...]
 # NAME is a folder beside this file, MODE is x (fixed point) or f (floating point). N: how many matches or cases for each seed.
-# ENGINE: the tree BUILD was made from, if it is not this one. WORK: where to write, else BUILD/fledge_lab. EXTRA: more .cpp files for MODE f.
+# ENGINE: the tree BUILD was made from, if it is not this one. WORK: where to write, else BUILD/fledge_lab. EXTRA: more .cpp files for MODE f,
+# beside those of NAME/float_units.txt.
 # An own copy of the changed modules: MODULES=<folder>, its files go over those of engine/fledge.
 set -eo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd)
@@ -14,6 +15,7 @@ rm -rf "$work/src"; mkdir -p "$work/src" "$work/f"
 (cd "$root/engine/fledge" && find . -path ./generated -prune -o -path ./exports -prune -o -type f \( -name '*.fdg' -o -name '*.h' -o -name '*.c' -o -name 'fledge.*' \) ! -name nemi_fdg.fdg -print0 | xargs -0 cp --parents -t "$work/src")
 [ -z "$MODULES" ] || cp -r "$MODULES"/*.fdg "$work/src/"
 cp "$here/$name/exports.fdg" "$work/src/nemi_fdg.fdg"
+[ ! -f "$here/$name/prepare.py" ] || python3 "$here/$name/prepare.py" "$work/src"
 cd "$work/src"
 "$FLEDGE" build --release --lib static nemi_fdg.fdg -o x.a --emit-c lab.c | { grep -v '"ok":true' || true; } | head -c 4000
 PYTHONPATH="$root/tools/fledge" PYTHONDONTWRITEBYTECODE=1 python3 -c 'import generate as g
@@ -32,7 +34,7 @@ libs="-L$BUILD -Wl,--start-group -lnemi_game -lnemi_engine -lnemi_fledge -Wl,--e
 more=
 if [ "$mode" = f ]; then   # the libraries are built for fixed point; what depends on the kind of number is built anew
 	flags="$flags -DNEMI_NUMERIC_FLOAT=1"
-	for u in spatial/CubeSphere physis/fledge/Files core/Fixed core/FixedMath data/Json physis/fledge/Nature physis/PhysisAutoInstall mechanics/fledge/ReactiveTargets sim/Simulation mechanics/fledge/SmallArms world/fledge/SpatialWorld game/Surface mechanics/fledge/Trades mechanics/fledge/WeaponClock $EXTRA; do
+	for u in spatial/CubeSphere physis/fledge/Files core/Fixed core/FixedMath data/Json physis/fledge/Nature physis/PhysisAutoInstall mechanics/fledge/ReactiveTargets sim/Simulation mechanics/fledge/SmallArms world/fledge/SpatialWorld game/Surface mechanics/fledge/Trades mechanics/fledge/WeaponClock $(cat "$here/$name/float_units.txt" 2>/dev/null) $EXTRA; do
 		o=f/$(basename "$u").o; more="$more $o"
 		[ "$o" -nt "$engine/engine/$u.cpp" ] || clang++ $flags -c "$engine/engine/$u.cpp" -o "$o" &
 	done; wait
