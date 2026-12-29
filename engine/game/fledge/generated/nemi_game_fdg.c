@@ -37712,18 +37712,8 @@ extern float x_cosf(float) __asm__(TN_S1(__USER_LABEL_PREFIX__) "cosf") __attrib
 #define x_fdg_time_sleep fdg_time_sleep
 #define x_fdg_time_make fdg_time_make
 #define x_fdg_time_duration fdg_time_duration
-extern int64_t x_nemi_gpu_ask(void *, int32_t, int64_t, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_ask");
-extern int64_t x_nemi_gpu_row(void *, int32_t, int64_t, int64_t, void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_row");
-extern int64_t x_nemi_gpu_data(void *, int32_t, int64_t, int64_t, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_data");
-extern int64_t x_nemi_gpu_uniforms(void *, int32_t, int32_t, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_uniforms");
-extern int64_t x_nemi_gpu_make(void *, int32_t, int64_t, void *, void *, int64_t, const char *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_make");
-extern int64_t x_nemi_gpu_shader(void *, int32_t, void *, const char *, const char *, const char *, const char *, const char *, const char *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_shader");
-extern const char * x_nemi_gpu_text(void *, int32_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_text");
-extern int64_t x_nemi_gpu_bits(float) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_bits");
-extern float x_nemi_gpu_float(int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_float");
-extern int64_t x_nemi_gpu_address(void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_address");
-extern void * x_nemi_gpu_none(void) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_none");
-extern void * x_nemi_gpu_pointer(int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_pointer");
+#define NEMI_FLEDGE_PART
+#include "../../../fledge/gpu.c"
 #define x_fdg_math_sin2 fdg_math_sin2
 #define x_fdg_math_cos2 fdg_math_cos2
 #define x_fdg_math_sin2f fdg_math_sin2f
@@ -77649,18 +77639,8 @@ extern float x_cosf(float) __asm__(TN_S1(__USER_LABEL_PREFIX__) "cosf") __attrib
 #define x_fdg_time_sleep fdg_time_sleep
 #define x_fdg_time_make fdg_time_make
 #define x_fdg_time_duration fdg_time_duration
-extern int64_t x_nemi_gpu_ask(void *, int32_t, int64_t, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_ask");
-extern int64_t x_nemi_gpu_row(void *, int32_t, int64_t, int64_t, void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_row");
-extern int64_t x_nemi_gpu_data(void *, int32_t, int64_t, int64_t, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_data");
-extern int64_t x_nemi_gpu_uniforms(void *, int32_t, int32_t, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_uniforms");
-extern int64_t x_nemi_gpu_make(void *, int32_t, int64_t, void *, void *, int64_t, const char *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_make");
-extern int64_t x_nemi_gpu_shader(void *, int32_t, void *, const char *, const char *, const char *, const char *, const char *, const char *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_shader");
-extern const char * x_nemi_gpu_text(void *, int32_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_text");
-extern int64_t x_nemi_gpu_bits(float) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_bits");
-extern float x_nemi_gpu_float(int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_float");
-extern int64_t x_nemi_gpu_address(void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_address");
-extern void * x_nemi_gpu_none(void) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_none");
-extern void * x_nemi_gpu_pointer(int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX__) "nemi_gpu_pointer");
+#define NEMI_FLEDGE_PART
+#include "../../../fledge/gpu.c"
 #define x_fdg_math_sin2 fdg_math_sin2
 #define x_fdg_math_cos2 fdg_math_cos2
 #define x_fdg_math_sin2f fdg_math_sin2f
