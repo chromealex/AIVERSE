@@ -1,43 +1,31 @@
-#include "apps/editor/core/TerraWeaveOps.h"
+// The recipes of TERRAWEAVE for its generators (apps/editor/core/TerraWeaveRecipe.h), checked in apps/editor/fledge/terraweave_ops.fdg.
+#include "apps/editor/core/TerraWeaveRecipe.h"
 #include <cassert>
 #include <stdexcept>
 using namespace nemi;
 using namespace nemi::editor;
 
+template <class F> bool refused(F f) {
+    try { f(); } catch (const std::exception&) { return true; }
+    return false;
+}
+
 int main() {
-    Json p = Json::object();
-    p.set("seed", Json::number(int64_t(42)));
-    p.set("reliefCm", Json::number(int64_t(1600)));
-    p.set("basePeriodCm", Json::number(int64_t(2800)));
-    p.set("octaves", Json::number(int64_t(4)));
-    const auto terrain = terraweave_ops_detail::terrain(p);
-    assert(terrain.seed == 42 && terrain.reliefCm == 1600);
-    assert(terrain.basePeriodCm == 2800 && terrain.octaves == 4);
+    const auto hills = terraWeaveRecipe(Json::parse(R"({"seed":42,"reliefCm":1600,"basePeriodCm":2800,"octaves":4,"originXcm":-500})"));
+    assert(hills.terrain.seed == 42 && hills.terrain.reliefCm == 1600);
+    assert(hills.terrain.basePeriodCm == 2800 && hills.terrain.octaves == 4);
+    assert(hills.origin.worldOriginXcm == -500 && hills.origin.cellSizeCm == 100);
+    assert(refused([] { terraWeaveRecipe(Json::parse(R"({"octaves":13})")); }));
+    assert(refused([] { terraWeaveRecipe(Json::parse(R"({"reliefCm":-5})")); }));
 
-    const auto origin = terraweave_ops_detail::origin(p);
-    const Json preview1 = terraweave_ops_detail::preview(terrain, origin, 64, 48);
-    const Json preview2 = terraweave_ops_detail::preview(terrain, origin, 64, 48);
-    assert(preview1.getBool("ok", false));
-    assert(preview1["samplesCm"].isArray());
-    assert(preview1["samplesCm"].size() == 9);
-    for (const Json& row : preview1["samplesCm"].items()) {
-        assert(row.isArray());
-        assert(row.size() == 9);
-    }
-    assert(preview1.dump() == preview2.dump());
-    const auto config = terraweave_ops_detail::sanitizedConfig(terrain, origin);
-    assert(config.getInt("version", 0) == 1);
-    assert(config.getInt("seed", 0) == 42);
+    const Json forest = terraWeaveForest(Json());
+    assert(forest.getBool("enabled") && forest.getInt("spacingCm") == 1100 && forest.getInt("maxSlopePermille") == 1250);
+    assert(refused([] { terraWeaveForest(Json::parse(R"({"seedOffset":-1})")); }));
 
-    bool threw = false;
-    p.set("octaves", Json::number(int64_t(13)));
-    try { (void)terraweave_ops_detail::terrain(p); }
-    catch (const std::invalid_argument&) { threw = true; }
-    assert(threw);
-    p.set("octaves", Json::number(int64_t(4)));
-    threw = false;
-    p.set("reliefCm", Json::number(int64_t(-5)));
-    try { (void)terraweave_ops_detail::terrain(p); }
-    catch (const std::invalid_argument&) { threw = true; }
-    assert(threw);
+    const auto painted = terraWeaveSparse(Json::parse(
+        R"({"version":1,"chunkMetres":64,"spacingCm":50,"baseHeightCm":7,"revision":3,"chunks":[{"x":-1,"z":2}],"heights":[{"x":5,"z":-6,"h":90}]})"));
+    assert(painted.chunkMetres == 64 && painted.baseHeightCm == 7 && painted.soil.spacingCm == 50 && painted.soil.revision == 3);
+    assert(painted.chunks.size() == 1 && painted.chunks[0].x == -1 && painted.chunks[0].z == 2);
+    assert(painted.soil.heights.size() == 1 && painted.soil.heights[0].first.z == -6 && painted.soil.heights[0].second == 90);
+    assert(refused([] { terraWeaveSparse(Json::parse(R"({"version":2})")); }));
 }
