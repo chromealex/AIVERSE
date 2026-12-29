@@ -4492,7 +4492,7 @@ R"(void main() {
 }
 
 )",
-R"(Ground ground(Corner corner_1, Terrain terrain_1, highp sampler2D layer_1, highp sampler2D layer_2, highp sampler2D layer_3, highp sampler2D layer_4, highp sampler2D relief_1, highp sampler2D relief_2, highp sampler2D relief_3, highp sampler2D relief_4, highp sampler2D cliff_1, highp sampler2D cliff_relief_1, highp sampler2D detail_normals_1, highp sampler2D detail_weights_1) {
+(R"(Ground ground(Corner corner_1, Terrain terrain_1, highp sampler2D layer_1, highp sampler2D layer_2, highp sampler2D layer_3, highp sampler2D layer_4, highp sampler2D relief_1, highp sampler2D relief_2, highp sampler2D relief_3, highp sampler2D relief_4, highp sampler2D cliff_1, highp sampler2D cliff_relief_1, highp sampler2D detail_normals_1, highp sampler2D detail_weights_1) {
     Ground g_1 = Ground(vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
     vec3 slope_n_1 = vec3(0.0);
     float patches_1 = 1.0;
@@ -4772,7 +4772,7 @@ R"(            float _e823 = dFdx(_e797);
     return _e989;
 }
 
-)",
+)"),
 R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;
@@ -5274,8 +5274,8 @@ NEMI_COMPUTE_GLSL(R"(int page_place(S9_Pages pages_1, ivec2 page_1, int level_1,
     if (!(_e10)) {
         return -1;
     }
-    vec4 _e21 = texelFetch(table_1, ivec3(ivec2((page_1.x & 127), (page_1.y & 127)), level_1), 0);
-    ivec4 entry_1 = ivec4(ivec4(floor(((_e21 * 255.0) + vec4(0.5)))));
+    vec4 _e25 = texelFetch(table_1, ivec3(ivec2((page_1.x & 127), (page_1.y & 127)), (level_1 + int(pages_1.sun.w))), 0);
+    ivec4 entry_1 = ivec4(ivec4(floor(((_e25 * 255.0) + vec4(0.5)))));
     int place_1 = (entry_1.x + (256 * entry_1.y));
     if ((((entry_1.w < 128) || (entry_1.z != 0)) || (place_1 >= int(pages_1.u_layout.z)))) {
         return -1;
@@ -5376,42 +5376,42 @@ NEMI_COMPUTE_GLSL(R"(float filtered(S9_Pages pages_1, vec2 q_1, float depth_1, v
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float visible(S9_Pages pages_1, vec3 place_1, vec3 n_1, float distance_1, float footprint_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1) {
+NEMI_COMPUTE_GLSL(R"(float visible(S9_Pages pages_1, vec3 place_1, vec3 n_1, float distance_1, float footprint_1, int tries_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1) {
     bool local_1 = false;
     bool local_2 = false;
     int i_1 = 0;
     float long_1 = length(n_1);
     float range_1 = (pages_1.range.y - pages_1.range.x);
     if (!((pages_1.range.w < 0.5))) {
-        bool _e24 = are_finite(vec4(place_1, footprint_1));
-        local_1 = !(_e24);
+        bool _e25 = are_finite(vec4(place_1, footprint_1));
+        local_1 = !(_e25);
     } else {
         local_1 = true;
     }
-    bool _e27 = local_1;
-    if (!(_e27)) {
-        bool _e31 = is_finite(long_1);
-        local_2 = !(_e31);
+    bool _e28 = local_1;
+    if (!(_e28)) {
+        bool _e32 = is_finite(long_1);
+        local_2 = !(_e32);
     } else {
         local_2 = true;
     }
-    bool _e34 = local_2;
-    if ((_e34 || !(((long_1 > 1e-7) && (range_1 > 0.0))))) {
+    bool _e35 = local_2;
+    if ((_e35 || !(((long_1 > 1e-7) && (range_1 > 0.0))))) {
         return -1.0;
     }
     vec3 normal_1 = (n_1 / vec3(long_1));
-    vec3 _e45 = as_light(pages_1, place_1);
-    if (((_e45.z < pages_1.range.x) || (_e45.z > pages_1.range.y))) {
+    vec3 _e46 = as_light(pages_1, place_1);
+    if (((_e46.z < pages_1.range.x) || (_e46.z > pages_1.range.y))) {
         return -1.0;
     }
-    int _e57 = choose_level(pages_1, _e45.xy, distance_1, footprint_1);
-    if ((_e57 < 0)) {
+    int _e58 = choose_level(pages_1, _e46.xy, distance_1, footprint_1);
+    if ((_e58 < 0)) {
         return -1.0;
     }
-    vec2 _e61 = surface_slope(pages_1, normal_1);
+    vec2 _e62 = surface_slope(pages_1, normal_1);
     float back_1 = (1.0 - clamp(dot(normal_1, pages_1.sun.xyz), 0.0, 1.0));
-    int i_end_1 = min((_e57 + 3), 8);
-    i_1 = _e57;
+    int i_end_1 = min((_e58 + tries_1), 8);
+    i_1 = _e58;
     bool loop_init_1 = true;
     while(true) {
         if (!loop_init_1) {
@@ -5430,7 +5430,7 @@ NEMI_COMPUTE_GLSL(R"(float visible(S9_Pages pages_1, vec3 place_1, vec3 n_1, flo
             float texel_1 = _e78.w;
             vec3 _e88 = as_light(pages_1, (place_1 + (normal_1 * ((texel_1 * pages_1.range.z) * (0.35 + back_1)))));
             int _e99 = i_1;
-            float _e100 = filtered(pages_1, _e88.xy, (((pages_1.range.y - _e88.z) / range_1) - ((0.25 * texel_1) / range_1)), _e61, _e99, picture_1, table_1, split_1);
+            float _e100 = filtered(pages_1, _e88.xy, (((pages_1.range.y - _e88.z) / range_1) - ((0.25 * texel_1) / range_1)), _e62, _e99, picture_1, table_1, split_1);
             if ((_e100 >= 0.0)) {
                 return _e100;
             }
@@ -5496,8 +5496,8 @@ NEMI_COMPUTE_GLSL(R"(float page_light(S9_Pages pages_1, S8_Frame frame_1, vec3 p
         return other_1;
     }
     float _e23 = pixel_size(pages_1, frame_1, place_1);
-    float _e24 = visible(pages_1, place_1, n_1, length((place_1 - frame_1.eye.xyz)), _e23, picture_1, table_1, split_1);
-    return ((_e24 >= 0.0) ? _e24 : other_1);
+    float _e25 = visible(pages_1, place_1, n_1, length((place_1 - frame_1.eye.xyz)), _e23, 3, picture_1, table_1, split_1);
+    return ((_e25 >= 0.0) ? _e25 : other_1);
 }
 
 )"),
@@ -6340,42 +6340,42 @@ NEMI_COMPUTE_GLSL(R"(float filtered(S9_Pages pages_1, vec2 q_1, float depth_1, v
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(float visible(S9_Pages pages_1, vec3 place_1, vec3 n_1, float distance_1, float footprint_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
+NEMI_COMPUTE_GLSL(R"(float visible(S9_Pages pages_1, vec3 place_1, vec3 n_1, float distance_1, float footprint_1, int tries_1, highp sampler2D picture_1, highp sampler2DArray table_1, bool split_1, highp sampler2D moving_1, highp sampler2DArray moving_table_1) {
     bool local_1 = false;
     bool local_2 = false;
     int i_1 = 0;
     float long_1 = length(n_1);
     float range_1 = (pages_1.range.y - pages_1.range.x);
     if (!((pages_1.range.w < 0.5))) {
-        bool _e24 = are_finite(vec4(place_1, footprint_1));
-        local_1 = !(_e24);
+        bool _e25 = are_finite(vec4(place_1, footprint_1));
+        local_1 = !(_e25);
     } else {
         local_1 = true;
     }
-    bool _e27 = local_1;
-    if (!(_e27)) {
-        bool _e31 = is_finite(long_1);
-        local_2 = !(_e31);
+    bool _e28 = local_1;
+    if (!(_e28)) {
+        bool _e32 = is_finite(long_1);
+        local_2 = !(_e32);
     } else {
         local_2 = true;
     }
-    bool _e34 = local_2;
-    if ((_e34 || !(((long_1 > 1e-7) && (range_1 > 0.0))))) {
+    bool _e35 = local_2;
+    if ((_e35 || !(((long_1 > 1e-7) && (range_1 > 0.0))))) {
         return -1.0;
     }
     vec3 normal_1 = (n_1 / vec3(long_1));
-    vec3 _e45 = as_light(pages_1, place_1);
-    if (((_e45.z < pages_1.range.x) || (_e45.z > pages_1.range.y))) {
+    vec3 _e46 = as_light(pages_1, place_1);
+    if (((_e46.z < pages_1.range.x) || (_e46.z > pages_1.range.y))) {
         return -1.0;
     }
-    int _e57 = choose_level(pages_1, _e45.xy, distance_1, footprint_1);
-    if ((_e57 < 0)) {
+    int _e58 = choose_level(pages_1, _e46.xy, distance_1, footprint_1);
+    if ((_e58 < 0)) {
         return -1.0;
     }
-    vec2 _e61 = surface_slope(pages_1, normal_1);
+    vec2 _e62 = surface_slope(pages_1, normal_1);
     float back_1 = (1.0 - clamp(dot(normal_1, pages_1.sun.xyz), 0.0, 1.0));
-    int i_end_1 = min((_e57 + 3), 8);
-    i_1 = _e57;
+    int i_end_1 = min((_e58 + tries_1), 8);
+    i_1 = _e58;
     bool loop_init_1 = true;
     while(true) {
         if (!loop_init_1) {
@@ -6394,7 +6394,7 @@ NEMI_COMPUTE_GLSL(R"(float visible(S9_Pages pages_1, vec3 place_1, vec3 n_1, flo
             float texel_1 = _e78.w;
             vec3 _e88 = as_light(pages_1, (place_1 + (normal_1 * ((texel_1 * pages_1.range.z) * (0.35 + back_1)))));
             int _e99 = i_1;
-            float _e100 = filtered(pages_1, _e88.xy, (((pages_1.range.y - _e88.z) / range_1) - ((0.25 * texel_1) / range_1)), _e61, _e99, picture_1, table_1, split_1, moving_1, moving_table_1);
+            float _e100 = filtered(pages_1, _e88.xy, (((pages_1.range.y - _e88.z) / range_1) - ((0.25 * texel_1) / range_1)), _e62, _e99, picture_1, table_1, split_1, moving_1, moving_table_1);
             if ((_e100 >= 0.0)) {
                 return _e100;
             }
@@ -6409,8 +6409,8 @@ NEMI_COMPUTE_GLSL(R"(float page_light(S9_Pages pages_1, S8_Frame frame_1, vec3 p
         return other_1;
     }
     float _e23 = pixel_size(pages_1, frame_1, place_1);
-    float _e24 = visible(pages_1, place_1, n_1, length((place_1 - frame_1.eye.xyz)), _e23, picture_1, table_1, split_1, moving_1, moving_table_1);
-    return ((_e24 >= 0.0) ? _e24 : other_1);
+    float _e25 = visible(pages_1, place_1, n_1, length((place_1 - frame_1.eye.xyz)), _e23, 3, picture_1, table_1, split_1, moving_1, moving_table_1);
+    return ((_e25 >= 0.0) ? _e25 : other_1);
 }
 
 )"),
@@ -9391,7 +9391,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int page_place(S9_Pages
     if (!is_inside(float2(float2(page)) - l.xy, 0.0f)) {
         return -1;
     }
-    int4 entry = int4(int4(floor(table.read(uint2(int2(page.x & 127, page.y & 127)), uint(level_)) * 255.0f + 0.5f)));
+    int4 entry = int4(int4(floor(table.read(uint2(int2(page.x & 127, page.y & 127)), uint(level_ + int(pages.sun.w))) * 255.0f + 0.5f)));
     int place = entry.x + 256 * entry.y;
     if (((entry.w < 128) || (entry.z != 0)) || (place >= int(pages.layout.z))) {
         return -1;
@@ -9463,7 +9463,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S9_Pages
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S9_Pages pages, float3 place, float3 n, float distance_, float footprint, texture2d<float> picture, texture2d_array<float> table, bool split) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S9_Pages pages, float3 place, float3 n, float distance_, float footprint, int tries, texture2d<float> picture, texture2d_array<float> table, bool split) {
     float long_ = length(n);
     float range = pages.range.y - pages.range.x;
     if ((((pages.range.w < 0.5f) || (!are_finite(float4(place, footprint)))) || (!is_finite(long_))) || (!((long_ > 1e-7f) && (range > 0.0f)))) {
@@ -9480,7 +9480,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S9_Pages 
     }
     float2 slope = surface_slope(pages, normal);
     float back = 1.0f - clamp(dot(normal, pages.sun.xyz), 0.0f, 1.0f);
-    for (int i = level_, i_end25 = min(level_ + 3, 8); i < i_end25; i++) {
+    for (int i = level_, i_end25 = min(level_ + tries, 8); i < i_end25; i++) {
         float texel = level_of(pages, i).w;
         float3 p = as_light(pages, place + normal * (texel * pages.range.z * (0.35f + back)));
         float lit = filtered(pages, p.xy, (pages.range.y - p.z) / range - 0.25f * texel / range, slope, i, picture, table, split);
@@ -9526,7 +9526,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float page_light(S9_Pag
     if ((frame.quality.y < 0.5f) || (pages.range.w < 0.5f)) {
         return other;
     }
-    float lit = visible(pages, place, n, length(place - frame.eye.xyz), pixel_size(pages, frame, place), picture, table, split);
+    float lit = visible(pages, place, n, length(place - frame.eye.xyz), pixel_size(pages, frame, place), 3, picture, table, split);
     return select(other, lit, lit >= 0.0f);
 }
 
@@ -9972,7 +9972,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float filtered(S9_Pages
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S9_Pages pages, float3 place, float3 n, float distance_, float footprint, texture2d<float> picture, texture2d_array<float> table, bool split, texture2d<float> moving, texture2d_array<float> moving_table) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S9_Pages pages, float3 place, float3 n, float distance_, float footprint, int tries, texture2d<float> picture, texture2d_array<float> table, bool split, texture2d<float> moving, texture2d_array<float> moving_table) {
     float long_ = length(n);
     float range = pages.range.y - pages.range.x;
     if ((((pages.range.w < 0.5f) || (!are_finite(float4(place, footprint)))) || (!is_finite(long_))) || (!((long_ > 1e-7f) && (range > 0.0f)))) {
@@ -9989,7 +9989,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float visible(S9_Pages 
     }
     float2 slope = surface_slope(pages, normal);
     float back = 1.0f - clamp(dot(normal, pages.sun.xyz), 0.0f, 1.0f);
-    for (int i = level_, i_end25 = min(level_ + 3, 8); i < i_end25; i++) {
+    for (int i = level_, i_end25 = min(level_ + tries, 8); i < i_end25; i++) {
         float texel = level_of(pages, i).w;
         float3 p = as_light(pages, place + normal * (texel * pages.range.z * (0.35f + back)));
         float lit = filtered(pages, p.xy, (pages.range.y - p.z) / range - 0.25f * texel / range, slope, i, picture, table, split, moving, moving_table);
@@ -10005,7 +10005,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float page_light(S9_Pag
     if ((frame.quality.y < 0.5f) || (pages.range.w < 0.5f)) {
         return other;
     }
-    float lit = visible(pages, place, n, length(place - frame.eye.xyz), pixel_size(pages, frame, place), picture, table, split, moving, moving_table);
+    float lit = visible(pages, place, n, length(place - frame.eye.xyz), pixel_size(pages, frame, place), 3, picture, table, split, moving, moving_table);
     return select(other, lit, lit >= 0.0f);
 }
 

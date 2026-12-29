@@ -2,7 +2,12 @@
 // graph, in draws that the GPU makes itself and in the mesh stage. tools/fledge/metal_check.py reads them with clang.
 #include "engine/compute/shaders/generated/all.h"
 #include "engine/gfx/ColorSpace.h"
+#include "engine/render/GroundTread.h"
+#include "engine/render/MacroHistoryProgram.h"
 #include "engine/render/ModelProgram.h"
+#include "engine/render/TerraWeaveVertexWind.h"
+#include "engine/render/WindRigShader.h"
+#include "engine/render/graph/TextureGraph.h"
 #include "tests/render/LandVariants.h"
 #include <fstream>
 #include <iostream>
@@ -66,6 +71,43 @@ void models() {
     write("model_shadow_graph", prefix + shadow);
 }
 
+// The graphs that the engine has itself: wind and grass under feet, with their functions from Fledge.
+void engineGraphs() {
+    const std::string whole = render::model_draw::whole::kMetal;
+    if (whole.empty()) return;
+    using render::wind::WindDebugView;
+    const std::pair<const char*, std::shared_ptr<const render::graph::Program>> graphs[] = {
+        {"wind_rig", render::wind::windRigGraph()},
+        {"wind_rig_parts", render::wind::windRigDebugGraph(WindDebugView::Parts)},
+        {"crown_near", terraweave::canopyWindGraph()},
+        {"crown_far", terraweave::horizonSpatialWindGraph()},
+        {"crown_field", terraweave::horizonExactFieldWindGraph()},
+        {"ground_tread", render::treadGraph()}};
+    for (const auto& [name, graph] : graphs) {
+        auto text = line("NEMI_GRAPH 1") + line("NEMI_VERTEX_GRAPH 1") + defines(1, 0) + whole;
+        render::model_graph::placeVertex(text, true, *graph, 13);
+        render::model_draw_text::placeGraph(text, true, *graph, 13, 0, false);
+        write(std::string("engine_graph_") + name, gfx::colorShaderPrefix(true, true) + text);
+    }
+}
+
+// The history of MACRO with a pair of rays through one graph or two.
+void macroHistory() {
+    const auto graph = Json::parse(R"({"version":1,"size":64,"nodes":[
+        {"id":"g","op":"macroGrains","inputs":[],"properties":{"tileMetresU":0.01,"tileMetresV":0.01,"featureMetresU":0.001,"featureMetresV":0.001,"jitter":0}},
+        {"id":"h","op":"macroHeight","inputs":["g"],"properties":{"amplitudeMetres":0.0004,"reliefBoundMetres":0.001}},
+        {"id":"n","op":"normal","inputs":["h"],"properties":{"normalMetric":"physical","tileMetresU":0.01,"tileMetresV":0.01,"reliefBoundMetres":0.001}}
+    ],"outputs":{"height":"h","normal":"n"}})");
+    const auto relief = render::macro::SurfaceRayProgram::compile(render::texture_graph::compile(graph));
+    if (!relief) throw std::runtime_error("no relief for the history of MACRO");
+    const auto prefix = gfx::colorShaderPrefix(true, true);
+    write("macro_history_store", prefix + render::macro_history::storing(13 * 16).metal);
+    for (const int faces : {0, 2, 16, 128})
+        write("macro_history_" + std::to_string(faces), prefix + render::macro_history::texts({241 * 16, &*relief, nullptr, faces}).metal);
+    write("macro_history_two", prefix + render::macro_history::texts({241 * 16, &*relief, &*relief, 0}).metal);
+    write("macro_history_none", prefix + render::macro_history::texts({241 * 16}).metal);
+}
+
 // Surfaces that show grains and heights, their tiles, edges and slabs.
 void macro() {
     const auto prefix = gfx::colorShaderPrefix(true, true);
@@ -122,6 +164,8 @@ int main(int argc, char** argv) {
     for (const bool exact : {false, true})
         for (const auto& [name, kernel] : compute::allKernels(exact)) write(std::string("kernel_") + name + (exact ? "_exact" : ""), kernel.metal);
     models();
+    macroHistory();
+    engineGraphs();
     macro();
     land();
     return 0;
