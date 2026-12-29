@@ -7,6 +7,7 @@ use distance_surface as _distance_surface
 use distance_volume as _distance_volume
 use double_buffer as _double_buffer
 use lamp_light as _lamp_light
+use model_trial as _model_trial
 use page_wishes as _page_wishes
 use probes as _probes
 use screen_trace as _screen_trace

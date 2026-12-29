@@ -605,7 +605,13 @@
     "engine/game/Strategic.cpp",
     "engine/game/Strategic.h",
     "engine/game/ProgressionData.cpp",
-    "engine/game/SoftlockMap.cpp"
+    "engine/game/SoftlockMap.cpp",
+    "docs/agent-handoffs/fledge-clients-core-data.md",
+    "engine/fledge/meta_client.fdg",
+    "engine/fledge/section_reader.fdg",
+    "engine/fledge/project_keys.fdg",
+    "engine/fledge/match_config.fdg",
+    "tools/nemibuild/fledge/asset_licenses.fdg"
   ],
   "traits": {
     "editable": false,

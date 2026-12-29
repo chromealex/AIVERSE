@@ -1,0 +1,997 @@
+// The parts of models that one picture of a scene draws: for each draw of a model which of its nodes are seen by the picture or by the sun, how
+// detailed they are, and with which material, light and pose each part goes (engine/render/Renderer3DModelQueue.cpp). The passes sort and
+// draw what stands here (draw_order.fdg, draw_commands.fdg).
+use drawn_model
+use encoding
+use math
+use model_draft
+use screen_box
+
+
+
+struct Sun {
+	on: bool
+	clip: mat4 // of its map
+	far: mat4 // of the one for what is far away
+	has_far: bool // drawn for this picture
+	size: f32 // pixels
+}
+
+// How detailed nodes are.
+struct Detail {
+	on: bool
+	scale: f32 // of all sizes in pixels
+	shadow_scale: f32
+	fade: f32 // how wide the change from a level to the next is, in parts of its limit
+	most_triangles: long // of nodes in full detail next to the eye, 0: any number
+	near: f32 // metres that count as next to the eye
+	watch: bool // counts for the tools
+	watched: u64 // the one draw that `sample` is about
+	sample: DetailSample
+	report: bool
+	reports: [DetailReport]
+}
+
+struct DetailSample {
+	found: bool
+	nodes, chains, plain, held_by_shadow: long
+	levels: [long]
+}
+
+struct DetailReport {
+	id: u64
+	nodes, fading, chains, longest: long
+	levels: [long]
+	triangles: long
+}
+
+// Light worked out before the game.
+struct BakedLight {
+	on: bool // the quality of it is not `off`
+	active: bool // there is some for this map
+	probes: bool
+	find: fn(str, int, mat4) -> LightPlace? // a node of a model in a place
+	pages, points: long // parts that got it
+}
+
+struct LightPlace {
+	page: int
+	at: vec4
+}
+
+struct Counts {
+	nodes, culled: long
+	levels: [long]
+	seen_levels: [long] // these and what follows only if the detail is watched
+	seen_chains, seen_plain, seen_blocked, held_by_shadow: long
+	near_triangles, near_denied: long
+	coarse, fading, still: long
+}
+
+struct Queue {
+	// of the picture
+	clip: mat4
+	eye, target: vec3
+	flat: bool // no perspective
+	width, height: f32
+	from_zero: bool // depth is 0 to 1
+	// how it is drawn
+	quality: int
+	culls: bool
+	mask: long // layers
+	scheme: str
+	able: int // what the card can do, for the rules of materials
+	slots: int // for pictures
+	card_picks: bool // it chooses the detail of what never moves
+	card_fades: bool // and can fade between two
+	sun: Sun
+	detail: Detail
+	light: BakedLight
+	counts: Counts
+	calls: u64
+	trouble: str
+	items: [Item]
+	joints, shapes: [f32]
+}
+
+const WHOLE = 0
+const IN_BATCH = 1 // a batch stands for it
+const BATCH = 2 // or it is that batch
+
+// A part as it is drawn. The numbers are apart, so that a copy of it is cheap.
+struct Item {
+	model: drawn_model.Model
+	part: drawn_model.Part
+	look: drawn_model.Look
+	looks: [drawn_model.Look] // for a batch of several of them; else empty
+	stream: drawn_model.Stream?
+	chosen, chosen_shadow: drawn_model.Chosen?
+	n: ItemNumbers
+}
+
+value struct ItemNumbers {
+	world: mat4
+	tint: vec4
+	motion: vec4 // of the graph; rows of baked clips and how they are mixed; a place in a page of light
+	outline: vec4
+	grains: vec4
+	level_low, level_high: vec3 // the box of all levels that the card can choose
+	team: vec3
+	id, clip_id: u64
+	call: u64 // draws of one call have the same one
+	part_index: long // counted over all meshes
+	material, node, mesh, part: int // the part is -1 for batches
+	first, count: u32
+	flags: int
+	flash_colour: u32
+	flash, burnt, team_glow: f32
+	joints, shapes: int // where its numbers begin, or -1
+	fade: f32 // up to 1
+	level: f32 // for the picture of levels, or -1
+	depth: f32
+	light: int // 0: from around, 1: from a page, 2: from points
+	page: int // below -1 a picture of the model
+	colour_role, shadow_role: int
+	side: int // 1 and 2: the two materials of grains
+	card_first, card_count: u32 // the most detailed level that the card can choose; no indices: it does not
+	card_mesh, card_part: int
+	card_pixels, card_error, card_fade, card_shadow: f32
+	fades_out: bool
+	traced_grains: bool
+	bends: bool // the vertices move in a way of the graph
+	rigid, casts, baked: bool
+	in_view, in_shadow: bool
+	sure_stream, sure_pose, sure_wind: bool
+}
+
+fn new_queue() -> Queue {
+	return Queue { clip: mat4(1.0), eye: vec3(0.0), target: vec3(0.0), flat: false, width: 1.0, height: 1.0, from_zero: true, quality: 2,
+		culls: true, mask: 1, scheme: "", able: 0, slots: 16, card_picks: false, card_fades: false,
+		sun: Sun { on: false, clip: mat4(1.0), far: mat4(1.0), has_far: false, size: 0.0 },
+		detail: Detail { on: true, scale: 1.0, shadow_scale: 1.0, fade: 0.15, most_triangles: 0, near: 0.0, watch: false, watched: 0,
+			sample: DetailSample { found: false, nodes: 0, chains: 0, plain: 0, held_by_shadow: 0, levels: array(4, long(0)) }, report: false, reports: [] },
+		light: BakedLight { on: true, active: false, probes: false, find: (_, _b, _c) => none, pages: 0, points: 0 },
+		counts: new_counts(), calls: 0, trouble: "", items: [], joints: [], shapes: [] }
+}
+
+fn new_counts() -> Counts {
+	return Counts { nodes: 0, culled: 0, levels: array(4, long(0)), seen_levels: array(4, long(0)), seen_chains: 0, seen_plain: 0, seen_blocked: 0,
+		held_by_shadow: 0, near_triangles: 0, near_denied: 0, coarse: 0, fading: 0, still: 0 }
+}
+
+// ---- Which level of detail
+
+value struct Level {
+	mesh, next: int // `next` is the one it changes into, or -1
+	level: int
+	done: f32 // of the change
+}
+
+fn fixed_level(base: int, chain: [model_draft.Simpler], level: int) -> Level {
+	let n = min(max(level, 0), len(chain))
+	return Level { mesh: n==0 ? base : chain[n-1].mesh, next: -1, level: n, done: 0.0 }
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+// The level for a size in pixels. Close to a limit two of them are drawn, `width` of the limit to both sides.
+fn level_for(base: int, chain: [model_draft.Simpler], pixels, width: f32) -> Level {
+	var mesh = base
+	var level = 0
+	if !_finite(pixels) { return Level { mesh: mesh, next: -1, level: 0, done: 0.0 } }
+	for i in 0..len(chain) {
+		if pixels<chain[i].pixels {
+			mesh = chain[i].mesh
+			level = i+1
+		}
+	}
+	if !_finite(width)||width<=0.0 { return Level { mesh: mesh, next: -1, level: level, done: 0.0 } }
+	let w = min(width, 0.49)
+	for i in 0..len(chain) {
+		let limit = chain[i].pixels
+		var upper = limit*(1.0+w)
+		var lower = limit*(1.0-w)
+		// Limits next to each other must not ask for three at once.
+		if i>0 { upper = min(upper, (chain[i-1].pixels+limit)*0.5) }
+		if i+1<len(chain) { lower = max(lower, (chain[i+1].pixels+limit)*0.5) }
+		if pixels>lower&&pixels<upper {
+			return Level { mesh: i>0 ? chain[i-1].mesh : base, next: chain[i].mesh, level: i, done: (upper-pixels)/(upper-lower) }
+		}
+	}
+	return Level { mesh: mesh, next: -1, level: level, done: 0.0 }
+}
+
+// ---- A draw
+
+// What holds for all nodes of a draw.
+struct _Asked {
+	d: drawn_model.Draw
+	m: drawn_model.Model
+	looks: [drawn_model.Look]
+	places: [mat4]
+	bent: bool // by a pose of its own
+	stream: bool
+	rules: bool // materials follow rules of the model
+	moves: bool // the vertices, by a graph
+	unbounded: bool // nobody knows how far
+	margin: vec3
+	in_view, in_shadow: bool
+	fixed: bool // the level is that of the draw in every pass
+	picks: bool // the card chooses the detail
+	from_card: bool // the card has chosen the triangles
+	rows: vec4 // of baked clips
+	baked: bool
+	fade: _Fade
+	report: int // or -1
+	casts: bool
+	solid: bool
+	call: u64
+}
+
+struct _Fade {
+	known: bool
+	width: f32
+}
+
+// A stream of vertices fits the model: "" or what is wrong. `ready`: the card can read it.
+fn stream_trouble(d: drawn_model.Draw, ready: bool) -> str {
+	if let s = d.stream {
+		if !_stream_fits(d.model, s) { return "model vertex override: rejected invalid/pooled 60B stream" }
+	} else {
+		return ""
+	}
+	if !ready||d.flags&drawn_model.STATIC!=0||d.baked!=none||d.chosen!=none||len(d.chosen_parts)>0||len(d.chosen_shadows)>0 {
+		return "model vertex override: unsupported backend, extent or draw route"
+	}
+	return ""
+}
+
+fn _stream_fits(m: drawn_model.Model, s: drawn_model.Stream) -> bool {
+	if s.buffer==0||s.count==0||m.vertices==0||m.indices==0 { return false }
+	if m.pool||m.base_vertex!=0||m.first_index!=0||m.in_clusters { return false }
+	var end: long = 0
+	for mesh in m.meshes {
+		for p in mesh.parts {
+			if p.vertices==0||p.count==0 { continue }
+			let last = long(p.first_vertex)+long(p.vertices)
+			if last>4294967295 { return false }
+			end = max(end, last)
+		}
+	}
+	return end!=0&&long(s.count)>=end
+}
+
+// The draw has a level of its own and everything about it allows that: the same meshes then go into every picture. `graphs_fit`: its graphs, if
+// there are any, keep the shapes.
+fn own_level_fits(d: drawn_model.Draw, graphs_fit: bool) -> bool {
+	let m = d.model
+	if !d.own_level||d.level<0||len(m.skins)>0||d.still!=none||d.variant>=0||len(d.node_looks)>0||len(d.shapes)>0||d.baked!=none||
+		d.stream!=none||d.chosen!=none||len(d.chosen_parts)>0||len(d.chosen_shadows)>0||m.in_clusters||m.sight!=none||len(m.rules)>0||
+		len(d.places)>0&&len(d.places)!=len(m.nodes)||len(d.looks)>0&&len(d.looks)<len(m.looks)||!graphs_fit { return false }
+	for n in m.nodes {
+		if n.mesh>=0&&own_mesh(m, n, d.level)<0 { return false }
+	}
+	return true
+}
+
+fn _never_bends(m: drawn_model.Mesh) -> bool {
+	if m.bends { return false }
+	for p in m.parts {
+		if p.shapes!=0||len(p.joints)>0 { return false }
+	}
+	return true
+}
+
+fn own_mesh(m: drawn_model.Model, n: drawn_model.Node, level: int) -> int {
+	if level<0||n.mesh<0||n.skin>=0||n.mesh>=len(m.meshes) { return -1 }
+	let base = m.meshes[n.mesh]
+	let mesh = fixed_level(n.mesh, base.simpler, level).mesh
+	if mesh<0||mesh>=len(m.meshes)||!_never_bends(base)||!_never_bends(m.meshes[mesh]) { return -1 }
+	return mesh
+}
+
+fn _sun_sees(q: Queue, world: mat4, low, high: vec3) -> bool {
+	return drawn_model.is_seen(drawn_model.times(q.sun.clip, world), low, high)||
+		q.sun.has_far&&drawn_model.is_seen(drawn_model.times(q.sun.far, world), low, high)
+}
+
+fn moves(q: Queue, looks: [drawn_model.Look]) -> bool {
+	for l in looks {
+		if let g = l.graph {
+			if q.quality>=g.quality&&g.moves { return true }
+		}
+	}
+	return false
+}
+
+// The draw shall be drawn at all.
+fn is_wanted(q: Queue, d: drawn_model.Draw) -> bool {
+	let m = d.model
+	if m.vertices==0||len(m.nodes)==0 { return false }
+	if len(d.nodes)>0&&(len(d.nodes)!=len(m.nodes)||d.id!=0||d.still!=none||d.flags&drawn_model.STATIC!=0) { return false }
+	return d.layers&q.mask!=0
+}
+
+fn _is_seen(q: Queue, d: drawn_model.Draw, low, high: vec3) -> bool {
+	if let s = d.still { return drawn_model.is_seen(q.clip, s.low, s.high) }
+	return drawn_model.is_seen(drawn_model.times(q.clip, d.world), low, high)
+}
+
+fn _is_shaded(q: Queue, d: drawn_model.Draw, low, high: vec3) -> bool {
+	if let s = d.still { return _sun_sees(q, mat4(1.0), s.low, s.high) }
+	return _sun_sees(q, d.world, low, high)
+}
+
+// Puts the parts of a model into the queue. `fixed` is what `own_level_fits` said, `kept` asks whether a box that nobody sees now is needed
+// later in this picture. A stream of vertices has been checked before.
+fn queue(q: Queue, d: drawn_model.Draw, fixed: bool, kept: fn(vec3, vec3) -> bool) {
+	let m = d.model
+	q.calls = unchecked(q.calls+1)
+	let stream = d.stream!=none
+	let looks = len(d.looks)>=len(m.looks)&&len(d.looks)>0 ? d.looks : m.looks
+	let centre = (m.low+m.high)*0.5
+	let half = (m.high-m.low)*0.75+vec3(0.1)
+	var moving = false
+	if let still = d.still {
+		q.counts.still += 1
+		moving = still.moves
+	} else {
+		moving = moves(q, looks)
+	}
+	let offset: f32 = moving&&_finite(d.most_motion)&&d.most_motion>0.0&&d.most_motion<=10.0 ? d.most_motion : 0.0
+	let unbounded = moving&&offset==0.0
+	let margin = vec3(offset)
+	let low = centre-half-margin
+	let high = centre+half+margin
+	let always = stream||d.sure.moves||unbounded
+	let casts = d.flags&drawn_model.NO_SHADOW==0&&(d.tint.w>=0.99||d.flags&drawn_model.KEEPS_SHADOW!=0)&&d.burnt<=0.0
+	let in_view = always||_is_seen(q, d, low, high)
+	let in_shadow = q.sun.on&&casts&&(always||_is_shaded(q, d, low, high))
+	if !in_view&&!in_shadow {
+		if stream||unbounded { return }
+		if let still = d.still {
+			if !kept(still.low, still.high) { return }
+		} else {
+			var a = vec3(1e30)
+			var b = vec3(-1e30)
+			for k in 0..8 {
+				let x: f32 = k&1!=0 ? half.x : -half.x
+				let y: f32 = k&2!=0 ? half.y : -half.y
+				let z: f32 = k&4!=0 ? half.z : -half.z
+				let p = drawn_model.point(d.world, centre+vec3(x, y, z))
+				a = min(a, p)
+				b = max(b, p)
+			}
+			if !kept(a, b) { return }
+		}
+	}
+	var rows = vec4(0.0)
+	var baked = false
+	if let sample = d.baked {
+		if m.has_baked {
+			baked = true
+			let first = drawn_model.baked_row(m, sample.first, sample.first_time, sample.first_loops)
+			let second = drawn_model.baked_row(m, sample.second, sample.second_time, sample.second_loops)
+			let mix: f32 = min(max(sample.mix, 0.0), 1.0)
+			rows = vec4(f32(first), f32(second), mix, 0.0)
+		}
+	}
+	let a = _Asked { d: d, m: m, looks: looks, places: len(d.places)==len(m.nodes) ? d.places : m.rest, bent: len(d.shapes)==len(m.nodes),
+		stream: stream, rules: d.variant<0&&len(m.rules)>0, moves: moving, unbounded: unbounded, margin: margin, in_view: in_view,
+		in_shadow: in_shadow, fixed: fixed, picks: q.card_picks&&q.detail.on&&d.flags&drawn_model.STATIC!=0&&!m.alias,
+		from_card: d.chosen!=none||len(d.chosen_parts)>0||len(d.chosen_shadows)>0, rows: rows, baked: baked,
+		fade: _Fade { known: false, width: 0.0 }, report: _report(q.detail, d.id), casts: casts,
+		solid: d.tint.w>=0.99&&d.flags&drawn_model.CLEAR==0, call: q.calls }
+	for n in m.order {
+		if len(d.nodes)>0&&d.nodes[n]==0 { continue }
+		if m.nodes[n].mesh>=0 { _node(q, a, n) }
+	}
+}
+
+fn _report(t: Detail, id: u64) -> int {
+	if !t.report||id==0 { return -1 }
+	for i in 0..len(t.reports) {
+		if t.reports[i].id==id { return i }
+	}
+	if len(t.reports)>=4096 { return -1 }
+	push(t.reports, DetailReport { id: id, nodes: 0, fading: 0, chains: 0, longest: 0, levels: array(4, long(0)), triangles: 0 })
+	return len(t.reports)-1
+}
+
+fn _most_shapes(m: drawn_model.Mesh) -> int {
+	var most = 0
+	for p in m.parts { most = max(most, p.shapes) }
+	return most
+}
+
+fn _strength(bent: [f32], i: int) -> f32 = i<len(bent) ? bent[i] : 0.0
+
+// The simpler meshes can show the face that this one makes: every strength is 0 to 1 and each of their shapes is one of this.
+fn _shapes_fit(m: drawn_model.Model, base: drawn_model.Mesh, bent: [f32]) -> bool {
+	let most = _most_shapes(base)
+	if most>drawn_model.MOST_SHAPES { return false }
+	for k in 0..most {
+		let v = _strength(bent, k)
+		if !_finite(v)||v<0.0||v>1.0 { return false }
+	}
+	for s in base.simpler {
+		if s.mesh<0||s.mesh>=len(m.meshes) { return false }
+		let count = _most_shapes(m.meshes[s.mesh])
+		if count<=0||len(s.bends)<count { return false }
+		for k in 0..count {
+			if s.bends[k]<0||s.bends[k]>=most { return false }
+		}
+	}
+	return true
+}
+
+// The cluster of a map that the eye is in, or -1.
+fn _cluster(s: model_draft.Sight, eye: vec3) -> int {
+	var node = 0
+	var depth = 0
+	while depth<256&&node>=0 {
+		if node*3+2>=len(s.branches) { return -1 }
+		let plane = s.branches[node*3]*4
+		let side = s.planes[plane]*eye.x+s.planes[plane+1]*eye.y+s.planes[plane+2]*eye.z-s.planes[plane+3]
+		if !_finite(side) { return -1 }
+		node = s.branches[node*3+(side<0.0 ? 2 : 1)]
+		depth += 1
+	}
+	return node<0 ? s.leaves[-1-node] : -1
+}
+
+fn _sees_part(s: model_draft.Sight, cluster: int, part: int) -> bool {
+	if cluster<0||s.row_bytes==0||long(cluster)>=long(len(s.rows))/s.row_bytes||part<0||part>=len(s.clusters)||len(s.clusters[part])==0 { return true }
+	let row = cluster*int(s.row_bytes)
+	for c in s.clusters[part] {
+		if c==cluster||(int(s.rows[row+c/8])>>(c%8))&1!=0 { return true }
+	}
+	return false
+}
+
+struct _Box {
+	low, high: vec3
+}
+
+// The box of a mesh as its joints hold it now.
+fn _held_box(a: _Asked, mesh: drawn_model.Mesh, s: drawn_model.Skin) -> _Box {
+	var low = vec3(1e30)
+	var high = vec3(-1e30)
+	for p in mesh.parts {
+		for j in p.joints {
+			if j>=len(s.nodes) { continue }
+			let bone = drawn_model.times(a.places[s.nodes[j]], s.back[j])
+			for c in 0..8 {
+				let x: f32 = c&1!=0 ? p.high.x : p.low.x
+				let y: f32 = c&2!=0 ? p.high.y : p.low.y
+				let z: f32 = c&4!=0 ? p.high.z : p.low.z
+				let v = drawn_model.point(bone, vec3(x, y, z))
+				low = min(low, v)
+				high = max(high, v)
+			}
+		}
+	}
+	return _Box { low: low, high: high }
+}
+
+// What was found out about a node, for its parts.
+struct _Shown {
+	n: int
+	node: drawn_model.Node
+	base: drawn_model.Mesh
+	world: mat4
+	rigid: bool
+	in_view, in_shadow: bool
+	cluster: int
+	level: Level
+	shadow_mesh: int
+	apart: bool // the shadow has a detail of its own
+	shadow_apart: bool // and is drawn from it here
+	may_change: bool // simpler meshes can stand for it
+	held_pixels: f32 // the size in the map of the sun that the card has to keep to
+	chain: _Chain
+}
+
+struct _Chain {
+	known, good: bool // the card can choose among the levels
+}
+
+fn _place(a: _Asked, n: int) -> mat4 {
+	if let s = a.d.still { return s.places[n] }
+	return drawn_model.times(a.d.world, a.places[n])
+}
+
+fn _node(q: Queue, a: _Asked, n: int) {
+	let d = a.d
+	let m = a.m
+	let node = m.nodes[n]
+	let base = m.meshes[node.mesh]
+	let c = q.counts
+	c.nodes += 1
+	let rigid = !a.stream&&node.skin<0&&!base.bends&&!a.unbounded
+	let shaped = _most_shapes(base)>0
+	let shapes_fit = shaped&&_shapes_fit(m, base, a.bent ? d.shapes[n] : node.bent)
+	let world = _place(a, n)
+	var cluster = -1
+	if let sight = m.sight {
+		if node.mesh==0&&q.culls&&!q.flat&&!a.unbounded&&!a.stream&&d.baked==none {
+			let eye = drawn_model.point(model_draft.inverse(world), q.eye)
+			if length(drawn_model.point(world, eye)-q.eye)<0.01 { cluster = _cluster(sight, eye) }
+		}
+	}
+	var in_view = a.in_view
+	var in_shadow = a.in_shadow
+	if rigid&&q.culls&&!d.sure.moves {
+		in_view = in_view&&drawn_model.is_seen(drawn_model.times(q.clip, world), base.low-a.margin, base.high+a.margin)
+		in_shadow = in_shadow&&_sun_sees(q, world, base.low-a.margin, base.high+a.margin)
+		if !in_view&&!in_shadow { c.culled += 1 }
+	}
+	// Baked clips give no box of the pose, and that of the model at rest can be too small.
+	let skinned = node.skin>=0&&!a.unbounded&&a.bent&&!a.baked&&len(d.places)==len(m.nodes)&&(!shaped||shapes_fit)
+	let bendable = node.skin<0&&!a.unbounded&&shapes_fit
+	let may_change = !a.stream&&!d.sure.moves&&(rigid||skinned||bendable)&&len(base.simpler)>0&&d.variant<0&&len(d.node_looks)==0
+	let apart = !a.rules&&m.own_shadow_detail&&rigid&&may_change&&!m.in_clusters&&!a.from_card
+	let s = _Shown { n: n, node: node, base: base, world: world, rigid: rigid, in_view: in_view, in_shadow: in_shadow, cluster: cluster,
+		level: fixed_level(node.mesh, base.simpler, 0), shadow_mesh: node.mesh, apart: apart, shadow_apart: false, may_change: may_change,
+		held_pixels: 0.0, chain: _Chain { known: false, good: false } }
+	if a.fixed {
+		s.level = fixed_level(node.mesh, base.simpler, d.level)
+		s.shadow_mesh = s.level.mesh
+		if s.level.mesh!=node.mesh { c.coarse += 1 }
+	} else if !d.own_level&&q.detail.on&&may_change {
+		if !_choose(q, a, s, skinned) { return }
+	}
+	_count(q, a, s)
+	_parts(q, a, s)
+}
+
+fn _fade_width(q: Queue, a: _Asked) -> f32 {
+	if !a.fade.known {
+		var can = !a.m.in_clusters&&q.quality!=0&&a.d.tint.w>=0.99&&a.d.burnt<=0.0&&a.d.flags&drawn_model.CLEAR==0
+		if can {
+			for l in a.looks {
+				if drawn_model.is_blended(l)||l.clear { can = false }
+			}
+		}
+		a.fade.known = true
+		a.fade.width = can ? q.detail.fade : 0.0
+	}
+	return a.fade.width
+}
+
+fn _side(world: mat4, row: int, half: vec3, off: f32) -> f32 {
+	let wide = abs(world[0][row])*half.x+abs(world[1][row])*half.y+abs(world[2][row])*half.z
+	return max(0.0, abs(off)-wide)
+}
+
+// The level of a node by its size in the pictures. false: it is too small for any.
+fn _choose(q: Queue, a: _Asked, s: _Shown, skinned: bool) -> bool {
+	let t = q.detail
+	let d = a.d
+	let m = a.m
+	let c = q.counts
+	let base = s.base
+	var world = s.world
+	var low = base.low // without the margin of the wind: that would hold a branch at full detail
+	var high = base.high
+	if skinned {
+		let b = _held_box(a, base, m.skins[s.node.skin])
+		low = b.low
+		high = b.high
+		world = d.world
+	}
+	let error = length(high-low)
+	let seen: f32 = s.in_view ? _pixels(q.clip, world, low, high, error, q.width, q.height, q.from_zero)*t.scale : 0.0
+	let shaded: f32 = s.in_shadow ? _pixels(q.sun.clip, world, low, high, error, q.sun.size, q.sun.size, q.from_zero)*t.scale*t.shadow_scale : 0.0
+	var pixels = seen
+	if m.least_pixels>0.0&&d.level<0&&s.rigid&&(s.in_view||s.in_shadow) {
+		let least = m.least_pixels*t.scale
+		if s.in_view&&seen<least { s.in_view = false }
+		if s.in_shadow&&shaded<least*t.shadow_scale { s.in_shadow = false }
+		if !s.in_view&&!s.in_shadow {
+			c.culled += 1
+			return false
+		}
+	}
+	if d.level>=0 {
+		s.shadow_mesh = fixed_level(s.node.mesh, base.simpler, d.level).mesh
+	} else if s.apart {
+		s.shadow_mesh = level_for(s.node.mesh, base.simpler, shaded, 0.0).mesh
+	} else if s.in_shadow {
+		pixels = max(pixels, shaded)
+		s.held_pixels = shaded
+	}
+	if !s.in_view&&!s.in_shadow {
+		// A mirror or a lamp may see it later, from about as far as the eye.
+		let clip = drawn_model.times(q.clip, world)
+		let centre = (low+high)*0.5
+		let p = clip*vec4(centre.x, centre.y, centre.z, 1.0)
+		let focal = length(vec3(clip[0][1], clip[1][1], clip[2][1]))
+		pixels = _finite(p.w)&&_finite(focal) ? 0.5*q.height*error*focal/max(abs(p.w), error)*t.scale : 1.0/0.0
+	}
+	let width = _fade_width(q, a)
+	if s.apart&&d.level<0&&t.most_triangles!=0&&t.near>0.0 {
+		// To the box, not to its centre: one end of a long thing can be near.
+		let half = (high-low)*0.5
+		let off = q.eye-drawn_model.point(s.world, (low+high)*0.5)
+		let far = length(vec3(_side(s.world, 0, half, off.x), _side(s.world, 1, half, off.y), _side(s.world, 2, half, off.z)))
+		if far>0.0 { pixels = min(pixels, base.simpler[0].pixels*t.near/far) }
+	}
+	s.level = d.level>=0 ? fixed_level(s.node.mesh, base.simpler, d.level) : level_for(s.node.mesh, base.simpler, pixels, width)
+	if s.apart&&d.level<0&&t.most_triangles!=0 {
+		if s.shadow_mesh==s.node.mesh { s.shadow_mesh = base.simpler[0].mesh }
+		if s.level.mesh==s.node.mesh {
+			var triangles: long = 0
+			for p in base.parts { triangles += p.count/3 }
+			if s.in_view&&c.near_triangles<=t.most_triangles&&triangles<=t.most_triangles-c.near_triangles {
+				c.near_triangles += triangles
+			} else {
+				s.level = fixed_level(s.node.mesh, base.simpler, 1)
+				if s.in_view { c.near_denied += 1 }
+			}
+		}
+	}
+	if t.watch&&s.in_view&&s.in_shadow&&pixels>seen&&level_for(s.node.mesh, base.simpler, seen, width).level>s.level.level {
+		c.held_by_shadow += 1
+		if t.watched!=0&&d.id==t.watched { t.sample.held_by_shadow += 1 }
+	}
+	if s.level.next>=0 { c.fading += 1 }
+	if s.level.mesh!=s.node.mesh { c.coarse += 1 }
+	return true
+}
+
+fn _pixels(clip, world: mat4, low, high: vec3, error, width, height: f32, from_zero: bool) -> f32 {
+	return screen_box.pixels(drawn_model.times(clip, world), low, high, error, width, height, from_zero)
+}
+
+fn _count(q: Queue, a: _Asked, s: _Shown) {
+	let c = q.counts
+	let t = q.detail
+	let level = min(s.level.level, 3)
+	let chain = len(s.base.simpler)
+	c.levels[level] += 1
+	if !s.in_view { return }
+	if a.report>=0 {
+		let r = t.reports[a.report]
+		r.nodes += 1
+		r.levels[level] += 1
+		if s.level.next>=0 { r.fading += 1 }
+		if chain>0 { r.chains += 1 }
+		r.longest = max(r.longest, long(chain))
+	}
+	if !t.watch { return }
+	c.seen_levels[level] += 1
+	if chain==0 {
+		c.seen_plain += 1
+	} else {
+		c.seen_chains += 1
+		if !s.may_change { c.seen_blocked += 1 }
+	}
+	if t.watched!=0&&a.d.id==t.watched {
+		t.sample.found = true
+		t.sample.nodes += 1
+		t.sample.levels[level] += 1
+		if chain==0 { t.sample.plain += 1 } else { t.sample.chains += 1 }
+	}
+}
+
+// ---- The parts of a node
+
+// One mesh of a node: the level that is shown, the one that it changes into, or the one of the shadow.
+struct _Piece {
+	mesh: drawn_model.Mesh
+	index: int
+	second: bool // of two levels
+	only_shadow: bool
+	bends: [int]? // which shapes of the detailed mesh its own are
+	first_part: long
+	shadow_batch: bool
+}
+
+fn _parts(q: Queue, a: _Asked, s: _Shown) {
+	let d = a.d
+	let m = a.m
+	let two = s.level.next>=0
+	if s.apart&&!d.own_level&&q.detail.on&&s.in_shadow {
+		for p in s.base.parts {
+			if p.material>=0&&p.material<len(a.looks)&&a.looks[p.material].casts { s.shadow_apart = true }
+		}
+	}
+	let start = len(q.items)
+	let plain = !a.rules&&!a.stream&&!d.sure.wind&&d.only_material<0&&len(d.materials)==0&&!a.from_card&&!m.in_clusters&&len(d.node_looks)==0&&d.variant<0
+	let shown = two ? 2 : 1
+	for k in 0..shown+(s.shadow_apart ? 1 : 0) {
+		let only_shadow = k==shown
+		let index = only_shadow ? s.shadow_mesh : k==1 ? s.level.next : s.level.mesh
+		let mesh = m.meshes[index]
+		var bends: [int]? = none
+		if index!=s.node.mesh {
+			for x in s.base.simpler {
+				if x.mesh==index {
+					bends = x.bends
+					break
+				}
+			}
+		}
+		var first: long = 0
+		if let still = d.still {
+			first = still.offsets[index]
+		} else {
+			for i in 0..index { first += len(m.meshes[i].parts) }
+		}
+		let p = _Piece { mesh: mesh, index: index, second: k==1&&!only_shadow, only_shadow: only_shadow, bends: bends, first_part: first,
+			shadow_batch: plain&&drawn_model.fits_shadow(mesh, a.looks) }
+		let batches: [drawn_model.Batch] = []
+		if plain&&s.cluster<0&&!only_shadow&&a.solid {
+			for b in mesh.batches {
+				if drawn_model.fits_batch(mesh, b, a.looks) { push(batches, b) }
+			}
+		}
+		for i in 0..len(mesh.parts) {
+			var covered = false
+			for b in batches { covered = covered||contains(b.parts, i) }
+			_item(q, a, s, p, mesh.parts[i], p.shadow_batch&&mesh.parts[i].in_shadow_batch ? IN_BATCH : WHOLE, covered ? IN_BATCH : WHOLE, i)
+		}
+		for b in batches { _item(q, a, s, p, b.part, WHOLE, BATCH, -1) }
+		if p.shadow_batch { _item(q, a, s, p, mesh.shadow, BATCH, WHOLE, -1) }
+	}
+}
+
+fn _chosen(list: [drawn_model.Chosen], p: _Piece, part: drawn_model.Part, i: int) -> drawn_model.Chosen? {
+	for c in list {
+		if long(c.mesh)==p.index&&long(c.part)==i&&c.first==part.first&&c.count==part.count&&long(c.material)==part.material { return c }
+	}
+	return none
+}
+
+// All levels share a material and the page of vertices, and none is bigger than the box of the detailed one, which is tested.
+fn _can_stand(m: drawn_model.Model, base: drawn_model.Mesh, p: drawn_model.Part) -> bool {
+	let near = base.parts[0]
+	let end = long(p.first)+long(p.count)
+	return p.material==near.material&&p.count!=0&&end+long(m.first_index)<=4294967295&&(m.index_bytes==0||end<=long(m.index_bytes/4))&&
+		p.shapes==0&&len(p.joints)==0&&p.low.x>=base.low.x&&p.low.y>=base.low.y&&p.low.z>=base.low.z&&
+		p.high.x<=base.high.x&&p.high.y<=base.high.y&&p.high.z<=base.high.z&&p.low.x<=p.high.x&&p.low.y<=p.high.y&&p.low.z<=p.high.z
+}
+
+fn _good_chain(m: drawn_model.Model, base: drawn_model.Mesh) -> bool {
+	if !_can_stand(m, base, base.parts[0]) { return false }
+	var before: f32 = 1.0/0.0
+	for s in base.simpler {
+		if s.mesh<0||s.mesh>=len(m.meshes)||!(s.pixels>0.0&&s.pixels<before) { return false }
+		let mesh = m.meshes[s.mesh]
+		if mesh.bends||len(mesh.parts)!=1||len(mesh.batches)>0||!_can_stand(m, base, mesh.parts[0]) { return false }
+		before = s.pixels
+	}
+	return true
+}
+
+// Where a target of `p` finds its strength; -1: nowhere.
+fn _source(p: _Piece, target: int) -> int {
+	if let b = p.bends { return target<len(b) ? b[target] : -1 }
+	return target
+}
+
+// The strengths of a part that are not 0. Its place in `shapes`, or -1.
+fn _bend(q: Queue, p: _Piece, part: drawn_model.Part, bent: [f32]) -> int {
+	var active = 0
+	for k in 0..part.shapes {
+		let from = _source(p, k)
+		if from<0||from>=drawn_model.MOST_SHAPES||!_finite(_strength(bent, from)) { return -1 }
+		if _strength(bent, from)!=0.0 { active += 1 }
+	}
+	if active==0 { return -1 }
+	let at = len(q.shapes)
+	for _ in 0..drawn_model.SHAPE_CELLS { push(q.shapes, 0.0) }
+	var slot = 0
+	for k in 0..part.shapes {
+		let v = _strength(bent, _source(p, k))
+		if v==0.0 { continue }
+		q.shapes[at+slot] = v
+		q.shapes[at+drawn_model.MOST_SHAPES+slot] = f32(k)
+		slot += 1
+	}
+	q.shapes[at+drawn_model.SHAPE_CELLS-1] = f32(slot)
+	return at
+}
+
+// The joints of a part, each as three rows of a matrix.
+fn _hold(q: Queue, a: _Asked, s: drawn_model.Skin, part: drawn_model.Part) -> int {
+	let at = len(q.joints)
+	for _ in 0..drawn_model.JOINT_CELLS { push(q.joints, 0.0) }
+	for j in 0..min(len(part.joints), drawn_model.MOST_JOINTS) {
+		let bone = drawn_model.joint(a.m, s, part.joints[j], a.places)
+		for row in 0..3 {
+			for column in 0..4 { q.joints[at+j*12+row*4+column] = bone[column][row] }
+		}
+	}
+	return at
+}
+
+fn _depth(q: Queue, p: vec3) -> f32 {
+	if q.flat {
+		let way = q.target-q.eye
+		let l = length(way)
+		let to = p-q.eye
+		let one = l>0.00000001 ? way*(1.0/l) : vec3(0.0, 1.0, 0.0)
+		return to.x*one.x+to.y*one.y+to.z*one.z
+	}
+	return length(p-q.eye)
+}
+
+fn _item(q: Queue, a: _Asked, s: _Shown, p: _Piece, part: drawn_model.Part, in_shadows, colour_role: int, i: int) {
+	let d = a.d
+	let m = a.m
+	let looks = a.looks
+	if p.only_shadow&&in_shadows==IN_BATCH { return }
+	let shadow_role = p.only_shadow ? BATCH : in_shadows
+	if part.count==0||d.only_material>=0&&part.material!=d.only_material { return }
+	if len(d.materials)>0&&(part.material<0||part.material>=len(d.materials)||d.materials[part.material]==0) { return }
+	var wanted = part.material
+	if a.rules {
+		wanted = drawn_model.ruled(m, wanted, f64(length(drawn_model.point(s.world, (s.base.low+s.base.high)*0.5)-q.eye)), q.able, q.scheme)
+	}
+	if d.variant>=0&&d.variant<len(part.looks)&&part.looks[d.variant]>=0 { wanted = part.looks[d.variant] }
+	if s.n<len(d.node_looks)&&d.node_looks[s.n]>=0&&len(d.looks)>0&&len(d.looks)>=len(m.looks) { wanted = d.node_looks[s.n] }
+	let material = drawn_model.near_index(wanted, len(looks))
+	let look = looks[material]
+	let whole = shadow_role==WHOLE&&colour_role==WHOLE
+	let changes = s.level.next>=0&&!p.only_shadow
+	let flags = d.flags|(look.clear ? drawn_model.CLEAR : 0)
+	let casts = a.casts&&look.casts&&!drawn_model.is_blended(look)&&flags&drawn_model.CLEAR==0
+	var in_view = s.in_view&&!p.only_shadow
+	if let sight = m.sight {
+		if in_view&&s.cluster>=0&&p.index==s.node.mesh { in_view = _sees_part(sight, s.cluster, i) }
+	}
+	if a.report>=0&&in_view&&colour_role!=IN_BATCH&&shadow_role!=BATCH { q.detail.reports[a.report].triangles += part.count/3 }
+	var level: f32 = -1.0
+	if d.level_shown>=0.0 {
+		level = d.level_shown
+	} else if len(s.base.simpler)>0 {
+		level = f32(s.level.level+(p.second&&changes ? 1 : 0))
+	}
+	// The pose
+	var world = s.world
+	var joints = -1
+	var baked = false
+	if s.node.skin>=0&&len(part.joints)>0 {
+		world = d.world // the joints lead to the space of the model
+		if a.baked&&s.node.skin==m.baked_skin {
+			baked = true
+		} else {
+			joints = _hold(q, a, m.skins[s.node.skin], part)
+		}
+	}
+	var shapes = -1
+	if !a.stream&&part.shapes>0&&part.shapes<=drawn_model.MOST_SHAPES&&m.shapes!=0 { shapes = _bend(q, p, part, a.bent ? d.shapes[s.n] : s.node.bent) }
+	let detailed = p.index==s.node.mesh&&!a.moves&&whole
+	let sure_stream = d.sure.stream&&(s.node.skin<0&&len(part.joints)==0||d.sure.moves&&s.node.skin>=0&&len(part.joints)>0)&&detailed
+	let sure_pose = d.sure.moves&&!d.sure.wind&&(!a.stream||sure_stream&&joints>=0&&!baked&&shapes<0)&&(joints>=0||baked||part.shapes>0)&&detailed
+	// The light
+	let light = _lit(q, m, s.n, part, look, p.index, i, world, joints<0&&!baked, shapes<0)
+	var motion = light.how==1 ? light.at : a.rows
+	let graph = look.graph
+	if d.moves&&joints<0&&!baked&&shapes<0&&light.how!=1&&graph!=none { motion = d.motion }
+	var sure_wind = d.sure.wind&&joints<0&&!baked&&shapes<0&&light.how==0&&!a.stream&&whole&&p.index==(a.fixed ? own_mesh(m, s.node, d.level) : s.node.mesh)
+	if sure_wind {
+		if let g = graph {
+			sure_wind = g.kind==drawn_model.GraphKind.Wind||d.sure.card&&g.kind==drawn_model.GraphKind.Canopy
+		} else {
+			sure_wind = d.sure.card
+		}
+	}
+	var chosen: drawn_model.Chosen? = none
+	var chosen_shadow: drawn_model.Chosen? = none
+	if !a.rules&&shadow_role!=BATCH&&colour_role==WHOLE&&!p.second&&!p.only_shadow {
+		chosen = len(d.chosen_parts)>0 ? _chosen(d.chosen_parts, p, part, i) : d.chosen
+		chosen_shadow = _chosen(d.chosen_shadows, p, part, i)
+	}
+	let card = _card(q, a, s, p, whole)
+	let base = s.base
+	let near = card ? base.parts[0] : part
+	let item = Item { model: m, part: part, look: look, looks: colour_role==BATCH ? looks : [], stream: d.stream, chosen: chosen,
+		chosen_shadow: chosen_shadow, n: ItemNumbers {
+			world: world, tint: d.tint, motion: motion, outline: d.outline, grains: vec4(0.0), team: d.team, id: d.id,
+			clip_id: d.id==0&&!d.packed&&d.still==none ? d.clip_id : 0, call: a.call,
+			part_index: shadow_role==BATCH||colour_role==BATCH ? long(0) : p.first_part+i, material: material, node: s.n, mesh: p.index, part: i,
+			first: part.first, count: part.count, flags: flags, flash_colour: d.flash_colour, flash: d.flash, burnt: d.burnt,
+			team_glow: d.team_glow, joints: joints, shapes: shapes, fade: changes ? s.level.done : 1.0, level: level,
+			depth: _depth(q, drawn_model.point(world, (part.low+part.high)*0.5)), light: light.how, page: light.page, colour_role: colour_role,
+			shadow_role: shadow_role, side: 0, card_first: card ? near.first+m.first_index : 0, card_count: card ? near.count : 0,
+			card_mesh: card ? s.node.mesh : 0, card_part: card&&s.level.next>=0 ? (p.second ? 2 : 1) : 0, card_pixels: card ? base.simpler[0].pixels : 0.0,
+			card_error: card ? length(base.high-base.low) : 0.0, card_fade: card ? _card_fade(q, a, s) : 0.0, card_shadow: card ? s.held_pixels : 0.0,
+			level_low: card ? base.low : vec3(0.0), level_high: card ? base.high : vec3(0.0), fades_out: changes&&!p.second, traced_grains: false,
+			bends: a.moves, rigid: s.rigid, casts: casts, baked: baked, in_view: in_view&&shadow_role!=BATCH,
+			in_shadow: s.in_shadow&&casts&&(p.only_shadow||!s.shadow_apart), sure_stream: sure_stream, sure_pose: sure_pose, sure_wind: sure_wind } }
+	_grains(q, a, item)
+	push(q.items, item)
+}
+
+value struct _Lit {
+	how, page: int
+	at: vec4
+}
+
+fn _lit(q: Queue, m: drawn_model.Model, node: int, part: drawn_model.Part, look: drawn_model.Look, mesh, i: int, world: mat4, still, shaped: bool) -> _Lit {
+	let l = q.light
+	let dark = _Lit { how: 0, page: -1, at: vec4(0.0) }
+	if !l.on||look.light==drawn_model.Light.Plain { return dark }
+	if let sight = m.sight {
+		if part.has_page&&mesh==0&&i>=0&&i<len(sight.light) {
+			let picture = sight.light[i]
+			if picture>=0&&picture<len(m.pictures)&&m.pictures[picture]!=0 {
+				l.pages += 1
+				return _Lit { how: 1, page: -2-picture, at: vec4(1.0, 1.0, 0.0, 0.0) }
+			}
+		}
+	}
+	if !l.active { return dark }
+	if still&&shaped&&part.has_page&&m.path!="" {
+		if let found = l.find(m.path, node, world) {
+			l.pages += 1
+			return _Lit { how: 1, page: found.page, at: found.at }
+		}
+	}
+	if shaped&&l.probes {
+		l.points += 1
+		return _Lit { how: 2, page: -1, at: vec4(0.0) }
+	}
+	return dark
+}
+
+fn _card_fade(q: Queue, a: _Asked, s: _Shown) -> f32 {
+	let d = a.d
+	if !a.picks||!q.card_fades||a.rules||a.from_card||len(d.materials)>0||d.only_material>=0||s.cluster>=0||a.unbounded||d.level_shown>=0.0 { return 0.0 }
+	return a.fade.width
+}
+
+// The card can choose the level of this node: one part and one material at each of them.
+fn _card(q: Queue, a: _Asked, s: _Shown, p: _Piece, whole: bool) -> bool {
+	let d = a.d
+	let base = s.base
+	if !a.picks||d.own_level||s.shadow_apart||!s.rigid||a.m.in_clusters||d.level>=0||!s.may_change||s.apart&&q.detail.most_triangles!=0||p.shadow_batch||
+		!whole||p.only_shadow||!q.card_fades&&len(base.simpler)!=1||len(base.parts)!=1||len(base.batches)>0||s.level.next>=0&&!(_card_fade(q, a, s)>0.0) {
+		return false
+	}
+	if !s.chain.known {
+		s.chain.known = true
+		s.chain.good = _good_chain(a.m, base)
+	}
+	return s.chain.good
+}
+
+// Grains of a second material: both are drawn, and each pixel keeps one.
+fn _grains(q: Queue, a: _Asked, it: Item) {
+	if let g = it.look.grains { _mix(q, a.looks, it, g) }
+}
+
+fn _mix(q: Queue, looks: [drawn_model.Look], it: Item, g: drawn_model.Grains) {
+	if g.material<0||g.material>=len(looks)||!(g.cell>=0.000001&&g.cell<=100.0)||!(g.part>0.0&&g.part<=1.0)||it.look.light!=drawn_model.Light.Real||
+		g.material==it.n.material||it.n.colour_role!=WHOLE||it.n.shadow_role==BATCH||it.n.tint.w<0.99||it.n.flags&drawn_model.CLEAR!=0||
+		it.look.alpha!=model_draft.Alpha.Opaque { return }
+	let other = looks[g.material]
+	if other.alpha!=model_draft.Alpha.Opaque||other.light!=drawn_model.Light.Real { return }
+	if g.by_alpha||g.part<1.0 {
+		let part: f32 = g.by_alpha ? -(1.0+g.part) : g.part
+		it.n.grains = vec4(it.look.tile.x/g.cell, it.look.tile.y/g.cell, part, f32(encoding.f32_from_bits(u64(g.seed))))
+		it.n.traced_grains = it.n.light==0&&it.n.shapes<0&&it.look.graph==none&&other.graph==none&&q.slots>=16
+		it.n.side = 1
+		push(q.items, Item { model: it.model, part: it.part, look: it.look, looks: it.looks, stream: it.stream, chosen: it.chosen,
+			chosen_shadow: it.chosen_shadow, n: it.n })
+		it.n.side = 2
+		it.n.in_shadow = false
+		it.n.casts = false
+	}
+	it.look = other
+	it.n.material = g.material
+}
+
+test "the level of detail follows the size" {
+	let chain = [model_draft.Simpler { mesh: 4, pixels: 100.0, bends: [] }, model_draft.Simpler { mesh: 5, pixels: 20.0, bends: [] }]
+	assert level_for(0, chain, 150.0, 0.0).mesh==0
+	assert level_for(0, chain, 50.0, 0.0).mesh==4
+	assert level_for(0, chain, 5.0, 0.0).mesh==5
+	let half = level_for(0, chain, 100.0, 0.25) // in the middle of the change
+	assert half.mesh==0&&half.next==4&&half.done==0.5
+	assert fixed_level(0, chain, 9).mesh==5
+	assert level_for(0, chain, 0.0/0.0, 0.25).mesh==0
+}

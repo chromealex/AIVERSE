@@ -83,7 +83,6 @@
         "engine/spatial/IntegerCellRange.h",
         "engine/spatial/BudgetedPointBuckets.h",
         "engine/spatial/OrderedCellMap.h",
-        "engine/spatial/HomogeneousClip.h",
         "engine/compute/shaders/clip_box.fdg",
         "skills/core/nemi-spatial/SKILL.md"
       ]

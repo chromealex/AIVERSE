@@ -342,7 +342,7 @@ A tone through a building of 1,000 members 251 and 149 microseconds; projecting 
 ## Ready, waits for its callers
 
 The old C++ and the new Fledge got the same random liquids and a device that writes down every call and sometimes refuses one: the same calls, bytes and
-particles in both number modes (six seeds in fixed point, two in float, 720 runs with emitters, bodies, ground, lack of room and refusals). It has not run on a real GPU yet.
+particles in both number modes (six seeds in fixed point, two in float, 720 runs with emitters, bodies, ground, lack of room and refusals). It has not run on a real GPU yet. `liquid_draw.fdg` the same way: five seeds, 1,300 runs with pictures, meshes, settings and refusals.
 
 - `engine/fluid/GpuLiqua.h`: `liquid_gpu.fdg`
 - `engine/fluid/GpuLiquaFlip.h`: `liquid_gpu.fdg`
@@ -351,6 +351,11 @@ particles in both number modes (six seeds in fixed point, two in float, 720 runs
 - `engine/fluid/GpuLiquaMesh.h`: `liquid_gpu.fdg`
 - `engine/fluid/GpuLiquaSurface.h`: `liquid_gpu.fdg`
 - `engine/fluid/LiquaGpuStep.h`: `liquid_steps.fdg`
+- `engine/fluid/LiquaRender.h`: `liquid_draw.fdg`
+- `engine/fluid/LiquaRender.cpp`: `liquid_draw.fdg`
+- `engine/mechanics/GpuUmbra.h`: `mechanic_gpu.fdg`
+- `engine/mechanics/GpuResonance.h`: `mechanic_gpu.fdg`
+- `engine/mechanics/GpuPolaris.h`: `mechanic_gpu.fdg`
 
 ## Slow places left for the end of the move
 
