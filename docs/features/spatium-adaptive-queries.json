@@ -302,7 +302,7 @@
     "engine/spatial/CenterCellClusters.h",
     "engine/spatial/DenseCellLists.h",
     "engine/spatial/SortedCellEntries.h",
-    "engine/spatial/KeyedIntervalIndex.h",
+    "engine/fledge/key_spans.fdg",
     "engine/fledge/RayTree.h",
     "engine/spatial/fledge/RayTree.h",
     "engine/net/city/CityNet.cpp",
