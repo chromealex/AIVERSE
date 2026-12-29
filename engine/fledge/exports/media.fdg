@@ -11,6 +11,8 @@ use contact_sound
 use desync
 use field_edits
 use game_settings
+use grpc_answer
+use grpc_calls
 use grpc_link
 use grpc_text
 use haptics
@@ -1797,10 +1799,6 @@ struct HapticsEffect {
 	return grpc_text.from_http(status)
 }
 
-@export(nemi_fdg_grpc_status) fn grpc_status(s: str) -> int {
-	return grpc_text.status(s)
-}
-
 @export(nemi_fdg_grpc_escaped) fn grpc_escaped(s: str, out: [u8]) -> int {
 	return grpc_text.escape(s, out)
 }
@@ -1823,6 +1821,48 @@ struct HapticsEffect {
 
 @export(nemi_fdg_grpc_pieces) fn grpc_pieces(d: [u8], from: int, out: [grpc_text.Piece]) -> int {
 	return grpc_text.pieces(d, from, out)
+}
+
+// The course of the calls of a channel: grpc_calls.fdg.
+@export(nemi_fdg_grpc_calls) fn grpc_calls_of(ask: fn(grpc_calls.CallAsk, long, long) -> long, most: int) -> fn(grpc_calls.CallOp, long, long, long) -> long {
+	return grpc_calls.open(ask, most)
+}
+
+// What an answer means: grpc_answer.fdg.
+@export(nemi_fdg_answer_end) fn answer_end(heads: [str], missing: str, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.end(heads, missing, out)
+}
+
+@export(nemi_fdg_answer_h2) fn answer_h2(heads: [str], later, last, rest: bool, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.h2(heads, later, last, rest, out)
+}
+
+@export(nemi_fdg_answer_web) fn answer_web(heads: [str], status: int, reason: str, browser: bool, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.web(heads, status, reason, browser, out)
+}
+
+@export(nemi_fdg_answer_bridge) fn answer_bridge(heads: [str], seen: bool, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.bridge(heads, seen, out)
+}
+
+@export(nemi_fdg_answer_agreed) fn answer_agreed(heads: [str], status: int, key: str, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.bridge_agreed(heads, status, key, out)
+}
+
+@export(nemi_fdg_answer_reset) fn answer_reset(code: long, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.reset(code, out)
+}
+
+@export(nemi_fdg_h2_question) fn h2_question(path, authority, agent: str, safe: bool, heads: [str]) -> [str] {
+	return grpc_answer.h2_question(path, authority, agent, safe, heads)
+}
+
+@export(nemi_fdg_web_question) fn web_question(path, authority, agent: str, heads: [str], size: long) -> str {
+	return grpc_answer.web_question(path, authority, agent, heads, size)
+}
+
+@export(nemi_fdg_bridge_question) fn bridge_question(path, authority, agent, key: str) -> str {
+	return grpc_answer.bridge_question(path, authority, agent, key)
 }
 
 @export(nemi_fdg_http_start) fn http_start(answer: bool) -> grpc_text.HttpRead {
