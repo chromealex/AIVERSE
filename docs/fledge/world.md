@@ -487,3 +487,10 @@ Rules of a game are Fledge files now, see [rule-scripts.md](rule-scripts.md). `S
   waves, the sea of a planet. `planet_water.fdg` has those of swimming things. The setup calls those that the game uses. Still without one:
   the water of flat maps, bodies of the grid, video, splats;
 - The function `ScenarioTimeline::writeAsync`: the host writes the bytes of `timeline.encode`.
+
+### Authorized waypoint capture
+
+Record only confirmed planner actions when both the project and its
+planning configuration authorize capture. Keep native sample IDs, labels
+and signed features in the persistent ECS archive. Check the original
+capacity-five example in both numeric modes, including restore.

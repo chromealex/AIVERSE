@@ -18,6 +18,7 @@ use game/pools
 use game/row_in as take
 use game/vec
 use game/waypoint_analysis as analysis
+use game/waypoint_capture as capture
 use game/waypoint_learning as learning
 use game_data as data
 use game_rows as doc
@@ -68,6 +69,7 @@ struct Person { big: [u64], small: [u16] }
 struct Profile { limits: [u32], traits: [u16] }
 struct Binding { actor: pools.Entity, owner: int, plan: long, points: [vec.V3], authored: bool, profile: Profile }
 struct Routes {
+	capture: capture.Owner?
 	review: analysis.Runtime?
 	collective: Collective?
 	learn: learning.Runtime?
@@ -204,17 +206,25 @@ fn _plan(row: rows.Row) -> mind.MindPlan! {
 	return p
 }
 
-struct Definitions { settings: [u32], plans: [mind.MindPlan], profiles: {long: Profile} }
+struct Definitions { capacity: long, settings: [u32], plans: [mind.MindPlan], profiles: {long: Profile} }
 fn _definitions(s: rows.Sheet, root: kit.Place) -> Definitions! {
 	rule_minds.plans(s,rule_minds._required(s,root,"planning"))
 	let row = rows.Row { row:rows.done(s)?,at:0,exact:s.exact }
 	let credits = take.whole(row,65536)
 	let period = take.whole(row,1)
-	let defs = Definitions { settings:[credits,period],plans:[],profiles:{} }
+	let defs = Definitions { capacity:0, settings:[credits,period],plans:[],profiles:{} }
 	for _ in 0..int(take.next(row)) { push(defs.plans,_plan(row)?) }
 	if take.next(row)==0 { fail("Waypoint demo requires a shared budget") }
 	for i in 0..19 { push(defs.settings,take.next(row)) }
-	if kit.flag(s.r,root,"authorizeCapture",false)||take.next(row)!=0 { fail("Waypoint capture requires the capture runtime") }
+	let enabled = kit.flag(s.r,root,"authorizeCapture",false)
+	if s.r.wrong!="" { fail("authorizeCapture must be boolean") }
+	let configured = take.next(row)!=0
+	let why = "Waypoint capture requires explicit authorization and labels 1,2"
+	if enabled!=configured { fail(why) }
+	if enabled {
+		defs.capacity = take.whole(row,4096)
+		if take.next(row)!=2||take.next(row)!=1||take.next(row)!=2 { fail(why) }
+	}
 	if take.next(row)!=0 {
 		for _ in 0..int(take.next(row)) {
 			let id = take.next(row)
@@ -565,7 +575,8 @@ fn _analyze(g:game.Game,r:Routes,a:analysis.Runtime) {
 	}
 }
 fn _command(g: game.Game, r: Routes) {
-	for b in r.bindings {
+	for index in 0..len(r.bindings) {
+		let b = r.bindings[index]
 		let e = pools.in_world(b.actor)
 		let i = world.row(r.progress,e)
 		if i<0||!eligible(g,b.actor,b.owner)||!_idle(g,b.actor) { continue }
@@ -585,6 +596,7 @@ fn _command(g: game.Game, r: Routes) {
 		if !world.has(r.progress,e) { continue }
 		let next = Progress { visited:p.visited,retry_at:p.retry_at,accepted:p.accepted,revision:p.revision }
 		if status==turns.ACCEPTED {
+			if let o = r.capture { if b.plan!=0 { capture.accepted(o,g.tick,index,p.visited,need) } }
 			if let a=r.review {analysis.capture(a,e,g.tick,p.revision,need)}
 			if let l=r.learn {if b.plan==0 {learning.accepted(l,b.actor,p.revision,g.tick,need)}}
 			_remember(r,e,p.revision,u64(need),u64(g.tick))
@@ -627,7 +639,9 @@ fn install(m: run.Run, placed: [pools.Entity], config: data.Node) -> Routes! {
 	if kit.has(root,"livingWorld") {collective=_collective(m,t,bindings,placed,data.member(config,"livingWorld"))?}
 	var review:analysis.Runtime?=none
 	if analyze {review=analysis.install(m,t)?}
-	let r = Routes { review,collective,learn,planner:p,bindings,progress:world.member(g.world),memory:world.member(g.world),people:world.member(g.world) }
+	var owner: capture.Owner? = none
+	if defs.capacity>0 { owner = capture.install(m.parts,defs.capacity) }
+	let r = Routes { capture:owner,review,collective,learn,planner:p,bindings,progress:world.member(g.world),memory:world.member(g.world),people:world.member(g.world) }
 	for b in bindings {
 		let e = pools.in_world(b.actor)
 		world.put(r.progress,e,initial())

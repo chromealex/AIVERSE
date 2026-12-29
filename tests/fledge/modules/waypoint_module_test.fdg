@@ -65,7 +65,14 @@ fn _attach(m: run.Run, cfg: data.Node, found: [routes.Routes]) -> ! {
 	})
 }
 fn _last(m: run.Run, staged: [run.System]) { for system in staged { push(m.systems,system) } }
+const _CAPTURE = "{\"capacity\":5,\"labels\":[1,2]}"
+
 fn _match(found: [routes.Routes],mode:int) -> setup.Played! {
+	if mode==5 { return _configured(found,mode,"true",_CAPTURE)? }
+	return _configured(found,mode,"","")?
+}
+
+fn _configured(found: [routes.Routes],mode:int,authorization,capture:str) -> setup.Played! {
 	let rules = data.parse(_read("rules.json")?)?
 	let entry = data.member(rules,"nativeModules").items[0]
 	var cfg = data.member(entry,"config")
@@ -73,6 +80,8 @@ fn _match(found: [routes.Routes],mode:int) -> setup.Played! {
 	if mode<3 {cfg=data.without(cfg,"livingWorld")}
 	if mode<2 {cfg=data.without(cfg,"onlineLearning")}
 	if mode<1 {cfg=data.without(cfg,"learnedModel"); pop(data.member(cfg,"actors").items)}
+	if authorization!="" { data.put(cfg,"authorizeCapture",data.parse(authorization)?) }
+	if capture!="" { data.put(data.member(cfg,"planning"),"capture",data.parse(capture)?) }
 	data.put(entry,"config",cfg)
 	let host = setup.Host { characters:false,begin:(s,m)=>_attach(m,cfg,found) }
 	return setup.begin(setup.Wish {
@@ -159,6 +168,25 @@ test "pinned and online policies agree with GameCore, including a pending trial 
 	}
 }
 
+// Six committed planner orders compete for five slots. The learned actor
+// moves as well, but its predictions must never be teacher demonstrations.
+fn _samples(r: routes.Routes, tick: int) {
+	if let owner=r.capture {
+		if let s=owner.current {
+			let ids: [u64] = [256,257,258,22274,22785]
+			let n=tick<=60 ? 3 : 5
+			assert s.capacity==5&&len(s.ids)==n&&len(s.actions)==n&&len(s.inputs)==8*n
+			for i in 0..n {
+				assert s.ids[i]==ids[i]
+				assert s.actions[i]==(i<3 ? 1 : 2)
+				for k in 0..8 {
+					assert s.inputs[8*i+k]==(k==(i<3 ? 0 : 1) ? 1000 : 0)
+				}
+			}
+		} else { assert false }
+	} else { assert false }
+}
+
 fn _collective(mode:int,checks:[u64])->! {
 	let all:[routes.Routes]=[]
 	let m=_match(all,mode)?
@@ -170,13 +198,14 @@ fn _collective(mode:int,checks:[u64])->! {
 		let sum=unchecked(u64(run.checksum(m.run)))
 		assert sum==checks[at]
 		at++
+		if mode==5 { _samples(r,i) } else { assert r.capture==none }
 		for k in 0..3 {
 			let b=r.bindings[k]
 			let lane=routes._lane(r,b,m.g.tick)
 			assert len(lane)==2&&lane[0]==r.bindings[2-k].points[0]
 			let e=pools.in_world(b.actor)
 			let p=r.progress.data[world.row(r.progress,e)]
-			if mode==4 {
+			if mode>=4 {
 				if let a=r.review {
 					let x=a.reflections.data[world.row(a.reflections,e)]
 					let forecast=a.predictions.data[world.row(a.predictions,e)]
@@ -196,6 +225,16 @@ fn _collective(mode:int,checks:[u64])->! {
 			let bytes=run.write(m.run)
 			assert run.step(m.run)
 			assert run.read(m.run,bytes)==""&&unchecked(u64(run.checksum(m.run)))==sum
+			if mode==5 { _samples(r,i) }
+		}
+	}
+	if let owner=r.capture {
+		if let s=owner.current {
+			// A structurally valid capture cannot override the configured limit on load.
+			s.capacity=6
+			let altered=run.write(m.run)
+			s.capacity=5
+			assert run.read(m.run,altered)=="persistent ECS: ai.training.capture.config: AI capture vocabulary or capacity differs"
 		}
 	}
 }
@@ -209,4 +248,27 @@ test "RouteAnalysis.h on the complete authored project including online trials a
 	let fixed:[u64]=[14713250011504576532,11323389388182409799,4530883296450904756,5785071771644612442]
 	let floating:[u64]=[9394118930211131060,2514181490596059399,8812851116979390004,7120749917867010034]
 	_collective(4,num.FLOAT ? floating:fixed)?
+}
+
+test "WaypointModule.cpp captures only authorized planner receipts across save and capacity exhaustion" {
+	let fixed:[u64]=[11877761800177175321,2472386470518198554,766307505370806854,17420458230435342100]
+	let floating:[u64]=[8716316379072630233,1140339388306201354,3989460058869796670,8823579123364234972]
+	_collective(5,num.FLOAT ? floating:fixed)?
+}
+
+fn _rejected(authorization,capture:str) {
+	let all:[routes.Routes]=[]
+	if let _ = _configured(all,5,authorization,capture) { assert false } else why { assert why!="" }
+}
+
+test "waypoint capture requires an explicit boolean, matching configuration and both route labels" {
+	_rejected("",_CAPTURE)
+	_rejected("false",_CAPTURE)
+	_rejected("1",_CAPTURE)
+	_rejected("true","")
+	_rejected("true","{\"labels\":[1,3]}")
+	_rejected("true","{\"labels\":[1,1]}")
+	_rejected("true","{\"labels\":[1]}")
+	_rejected("true","{\"capacity\":0,\"labels\":[1,2]}")
+	_rejected("true","{\"capacity\":4097,\"labels\":[1,2]}")
 }

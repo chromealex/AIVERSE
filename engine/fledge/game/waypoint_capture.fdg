@@ -1,0 +1,70 @@
+// BehaviorCaptureEcs.h. Only the two authorized waypoint labels can be recorded.
+// GPU-TWIN and SIMD exempt for ordered receipt processing and archive IO.
+use game/archive as ar
+use game/persistent_ecs as registry
+use habits
+
+struct Samples { capacity: long, ids: [u64], actions: [u32], inputs: [int] }
+struct Owner { current: Samples? }
+
+fn _empty(capacity: long) -> Samples = Samples { capacity, ids: [], actions: [], inputs: [] }
+
+fn _valid(s: Samples) -> bool {
+	if s.capacity<1||s.capacity>4096||len(s.ids)>s.capacity||len(s.actions)!=len(s.ids)||len(s.inputs)!=8*len(s.ids) { return false }
+	var last: u64 = 0
+	for i in 0..len(s.ids) {
+		if s.ids[i]<=last||s.actions[i]<1||s.actions[i]>2||!habits.sound_situation(s.inputs, 8*i) { return false }
+		last = s.ids[i]
+	}
+	return true
+}
+
+fn _through(a: ar.Archive, s: Samples) -> Samples {
+	if a.writing&&!_valid(s) { ar.fail(a); return s }
+	s.capacity = ar.half(a, s.capacity)
+	if s.capacity<1||s.capacity>4096||ar.half(a, 2)!=2||ar.half(a, 1)!=1||ar.half(a, 2)!=2 {
+		ar.fail(a)
+		return s
+	}
+	let count = ar.half(a, len(s.ids))
+	if !a.ok||count>s.capacity { ar.fail(a); return s }
+	if !a.writing {
+		s.ids = array(int(count), 0)
+		s.actions = array(int(count), 0)
+		s.inputs = array(int(count)*8, 0)
+	}
+	for i in 0..int(count) {
+		s.ids[i] = unchecked(u64(ar.wide(a, unchecked(long(s.ids[i])), 8)))
+		s.actions[i] = ar.half(a, s.actions[i])
+		for j in 8*i..8*i+8 { s.inputs[j] = ar.signed(a, s.inputs[j], 4) }
+	}
+	if !_valid(s) { ar.fail(a) }
+	return s
+}
+
+fn _check(o: Owner, capacity: long) -> str {
+	if let s = o.current { if s.capacity==capacity&&_valid(s) { return "" } }
+	return "AI capture vocabulary or capacity differs"
+}
+
+fn _set(o: Owner, x: Samples?) { o.current = x }
+
+fn install(parts: registry.Registry, capacity: long) -> Owner {
+	let o = Owner { current: _empty(capacity) }
+	registry.resource(parts, "ai.training.capture", 1, () => o.current, x => _set(o, x), () => _empty(capacity), _through)
+	registry.validator(parts, "ai.training.capture.config", () => _check(o, capacity))
+	return o
+}
+
+// The dispatch callback verified the queued order and the actor's liveness.
+// IDs use the immutable binding ordinal, never an entity or a player identifier.
+fn accepted(o: Owner, tick: long, index, visited, action: int) {
+	if let s = o.current {
+		let id = u64((tick+1)*256+index)
+		let n = len(s.ids)
+		if n>=s.capacity||n>0&&id<=s.ids[n-1]||visited<0||visited>1||action!=visited+1 { return }
+		push(s.ids, id)
+		push(s.actions, action)
+		for j in 0..8 { push(s.inputs, j==visited ? 1000 : 0) }
+	}
+}

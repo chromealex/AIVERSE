@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/waypoint_capture.fdg",
+    "docs/agent-handoffs/fledge-world-waypoint-capture.md",
     "docs/agent-handoffs/fledge-world-waypoints.md",
     "docs/agent-handoffs/fledge-world-waypoint-learning.md",
     "docs/agent-handoffs/fledge-world-waypoint-collective.md",
