@@ -1,0 +1,325 @@
+// What the check for dead ends tells about a map (docs/softlock-check.md): the report as JSON and a picture of each way to get stuck.
+// The search itself is softlock.fdg.
+// GPU-TWIN: exempt, one report for an author. SIMD: exempt, the same
+use amounts
+use game_data as data
+
+const _SAFE = 0
+const _STUCK = 1
+const _NO_GOAL = 2
+const _OVER_BUDGET = 3
+
+// What the player did in a step.
+const _START = 0
+const _ACTION = 1
+const _ENTER = 2
+const _LINK = 3
+
+struct _Need { about, sign: int, value: long }
+struct _Gate { name: str, open: bool, cells: [int] }
+struct _Act { name: str, goal: bool, cells: [int], needs: [_Need] }
+struct _Move { kind, index, cell, arrive: int }
+struct _Finding { way: [_Move], area: [int], vars: [long], shut, missed: [int] }
+struct Look {
+	verdict: int
+	home, whole: bool // home: there is no goal, only the way back counts. whole: nothing of the map is left out
+	states, regions, player, sealed: long
+	width, height, cells: int // cells of the grid; width 0: a planet, which has no picture
+	fault, unit: str
+	vars: [str]
+	gates: [_Gate]
+	links: [str]
+	acts: [_Act]
+	findings: [_Finding]
+	solution: [_Move]
+	unused, impossible: [int]
+	left_out, assumed: [str]
+}
+
+struct _Row { n: [long], names: [str], at, used: int }
+
+fn _long(r: _Row) -> long {
+	r.at++
+	return r.n[r.at-1]
+}
+fn _int(r: _Row) -> int = int(_long(r))
+fn _name(r: _Row) -> str {
+	r.used++
+	return r.names[r.used-1]
+}
+fn _ints(r: _Row) -> [int] {
+	let out: [int] = []
+	for _ in 0.._int(r) { push(out, _int(r)) }
+	return out
+}
+fn _names(r: _Row) -> [str] {
+	let out: [str] = []
+	for _ in 0.._int(r) { push(out, _name(r)) }
+	return out
+}
+fn _moves(r: _Row) -> [_Move] {
+	let out: [_Move] = []
+	for _ in 0.._int(r) {
+		let kind = _int(r)
+		let index = _int(r)
+		let cell = _int(r)
+		push(out, _Move { kind, index, cell, arrive: _int(r) })
+	}
+	return out
+}
+
+fn _act(r: _Row) -> _Act {
+	let a = _Act { name: _name(r), goal: _int(r)!=0, cells: _ints(r), needs: [] }
+	for _ in 0.._int(r) {
+		let about = _int(r)
+		let sign = _int(r)
+		push(a.needs, _Need { about, sign, value: _long(r) })
+	}
+	return a
+}
+
+// All in one row of numbers and one of names, in the order in which engine/game/SoftlockMap.cpp writes them.
+fn look_of(n: [long], names: [str]) -> Look {
+	let r = _Row { n, names, at: 0, used: 0 }
+	let l = Look { verdict: _int(r), home: _int(r)!=0, whole: false, states: _long(r), regions: _long(r), player: _long(r), sealed: _long(r), width: _int(r), height: _int(r), cells: _int(r), fault: _name(r), unit: _name(r), vars: _names(r), gates: [], links: [], acts: [], findings: [], solution: [], unused: [], impossible: [], left_out: [], assumed: [] }
+	for _ in 0.._int(r) { push(l.gates, _Gate { name: _name(r), open: _int(r)!=0, cells: _ints(r) }) }
+	l.links = _names(r)
+	for _ in 0.._int(r) { push(l.acts, _act(r)) }
+	for _ in 0.._int(r) {
+		let f = _Finding { way: _moves(r), area: _ints(r), vars: [], shut: [], missed: [] }
+		for _ in 0.._int(r) { push(f.vars, _long(r)) }
+		f.shut = _ints(r)
+		f.missed = _ints(r)
+		push(l.findings, f)
+	}
+	l.solution = _moves(r)
+	l.unused = _ints(r)
+	l.impossible = _ints(r)
+	l.left_out = _names(r)
+	l.assumed = _names(r)
+	l.whole = len(l.left_out)==0
+	return l
+}
+
+// ---------------------------------------------------------------- the report
+
+fn _number(n: long) -> data.Node = data.Node { kind: data.NUMBER, text: str(n), names: [], items: [] }
+fn _truth(v: bool) -> data.Node = data.Node { kind: data.TRUTH, text: v ? "true" : "false", names: [], items: [] }
+
+fn _texts(list: [str]) -> data.Node {
+	let out = data.new_list()
+	for s in list { push(out.items, data.text_of(s)) }
+	return out
+}
+
+fn _acts_named(l: Look, list: [int]) -> data.Node = _texts(map(list, i => l.acts[i].name))
+
+// Where a cell lies on the map, with one digit after the point. `place` gives a coordinate: 0 x, 1 height, 2 z.
+fn _point(l: Look, cell: int, place: fn(int, int) -> f64) -> data.Node {
+	let out = data.new_list()
+	for axis in 0..3 {
+		if axis==1&&l.width!=0 { continue }
+		push(out.items, data.Node { kind: data.NUMBER, text: amounts.short(place(cell, axis), 1), names: [], items: [] })
+	}
+	return out
+}
+
+fn _verb(kind: int) -> str = kind==_START ? "start" : kind==_ACTION ? "do" : kind==_ENTER ? "step into" : kind==_LINK ? "take" : "leave"
+
+fn _what(l: Look, m: _Move) -> str = m.kind==_LINK ? l.links[m.index] : l.acts[m.index].name
+
+fn _steps(l: Look, way: [_Move], place: fn(int, int) -> f64) -> data.Node {
+	let out = data.new_list()
+	for m in way {
+		let x = data.new_object()
+		data.put(x, "do", data.text_of(_verb(m.kind)))
+		if m.index>=0 { data.put(x, "what", data.text_of(_what(l, m))) }
+		if m.cell>=0 { data.put(x, "at", _point(l, m.cell, place)) }
+		if m.arrive>=0 { data.put(x, "to", _point(l, m.arrive, place)) }
+		push(out.items, x)
+	}
+	return out
+}
+
+fn _way_in_words(l: Look, way: [_Move]) -> str {
+	let parts: [str] = []
+	for m in way {
+		if m.kind!=_START { push(parts, _verb(m.kind)+(m.index>=0 ? " '"+_what(l, m)+"'" : "")) }
+	}
+	return join(parts, ", ")
+}
+
+fn _summary(l: Look) -> str {
+	let some = len(l.findings)
+	var text = match l.verdict {
+		_SAFE => l.home ? "The player can always get back to the start." : "The goal can be reached from everywhere the player can get."
+		_STUCK => $"{some}"+(some==1 ? " way" : " ways")+" to get stuck. The shortest: "+_way_in_words(l, l.findings[0].way)+"."
+		_NO_GOAL => l.home ? "The player cannot get back to the start." : "The goal cannot be reached at all."
+		_OVER_BUDGET => "Too many situations to check within the budget: no verdict. Raise 'budget'."
+		_ => l.fault
+	}
+	let bad = len(l.impossible)
+	if bad>0 { text += $" {bad}"+(bad==1 ? " puzzle has" : " puzzles have")+" no solution." }
+	return l.whole ? text : text+" Some rules are outside the check (notModelled)."
+}
+
+fn _sign(n: int) -> str = split(">= > <= < == !=", " ")[n]
+
+fn _area(l: Look, cells: [int]) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "cells", _number(len(cells)))
+	if l.width==0||len(cells)==0 { return out }
+	var x0 = l.width
+	var z0 = l.height
+	var x1 = 0
+	var z1 = 0
+	for c in cells {
+		x0 = min(x0, c%l.width)
+		x1 = max(x1, c%l.width)
+		z0 = min(z0, c/l.width)
+		z1 = max(z1, c/l.width)
+	}
+	let rect = data.new_list()
+	for v in [x0, z0, x1-x0+1, z1-z0+1] { push(rect.items, _number(v)) }
+	data.put(out, "rect", rect)
+	return out
+}
+
+fn _finding(l: Look, f: _Finding, place: fn(int, int) -> f64) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "steps", _steps(l, f.way, place))
+	data.put(out, "area", _area(l, f.area))
+	let have = data.new_object()
+	for i in 0..len(f.vars) {
+		if f.vars[i]!=0 { data.put(have, l.vars[i], _number(f.vars[i])) }
+	}
+	data.put(out, "have", have)
+	let shut = data.new_list()
+	for g in f.shut {
+		let x = data.new_object()
+		data.put(x, "gate", data.text_of(l.gates[g].name))
+		data.put(x, "at", _point(l, l.gates[g].cells[0], place))
+		push(shut.items, x)
+	}
+	data.put(out, "closedGates", shut)
+	let missing = data.new_list()
+	for a in f.missed {
+		let x = data.new_object()
+		data.put(x, "for", data.text_of(l.acts[a].name))
+		data.put(x, "needs", _texts(map(l.acts[a].needs, n => l.vars[n.about]+" "+_sign(n.sign)+" "+str(n.value))))
+		push(missing.items, x)
+	}
+	data.put(out, "missing", missing)
+	return out
+}
+
+fn report(l: Look, verdict_name: str, place: fn(int, int) -> f64) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "ok", _truth(l.verdict==_SAFE&&len(l.impossible)==0))
+	data.put(out, "status", data.text_of(verdict_name))
+	data.put(out, "proof", _truth(l.verdict==_SAFE&&l.whole))
+	data.put(out, "summary", data.text_of(_summary(l)))
+	data.put(out, "player", _number(l.player))
+	if l.unit!="" { data.put(out, "unit", data.text_of(l.unit)) }
+	data.put(out, "returnOnly", _truth(l.home))
+	data.put(out, "states", _number(l.states))
+	data.put(out, "regions", _number(l.regions))
+	data.put(out, "sealedCells", _number(l.sealed))
+	let found = data.new_list()
+	for f in l.findings { push(found.items, _finding(l, f, place)) }
+	data.put(out, "findings", found)
+	data.put(out, "solution", _steps(l, l.solution, place))
+	data.put(out, "neverUsed", _acts_named(l, l.verdict==_OVER_BUDGET ? [] : l.unused))
+	data.put(out, "unsolvablePuzzles", _acts_named(l, l.impossible))
+	data.put(out, "notModelled", _texts(l.left_out))
+	data.put(out, "assumptions", _texts(l.assumed))
+	return out
+}
+
+// ---------------------------------------------------------------- the picture
+
+struct _Sheet { px: [u8], wide, high, scale, across: int }
+
+fn _dot(s: _Sheet, x, y, rgb: int) {
+	if x<0||y<0||x>=s.wide||y>=s.high { return }
+	let at = (y*s.wide+x)*4
+	s.px[at] = rgb>>16&255
+	s.px[at+1] = rgb>>8&255
+	s.px[at+2] = rgb&255
+}
+
+fn _cell(s: _Sheet, c, rgb, edge: int) {
+	for y in edge..s.scale-edge {
+		for x in edge..s.scale-edge { _dot(s, c%s.across*s.scale+x, c/s.across*s.scale+y, rgb) }
+	}
+}
+
+fn _middle(s: _Sheet, n: int) -> f64 = (f64(n)+0.5)*f64(s.scale)
+
+fn _line(s: _Sheet, a, b: int) {
+	let ax = _middle(s, a%s.across)
+	let ay = _middle(s, a/s.across)
+	let bx = _middle(s, b%s.across)
+	let by = _middle(s, b/s.across)
+	let n = int(max(max(abs(bx-ax), abs(by-ay)), 1.0))
+	for i in 0..n+1 {
+		let x = int(ax+(bx-ax)*f64(i)/f64(n))
+		let y = int(ay+(by-ay)*f64(i)/f64(n))
+		for k in -1..2 {
+			for q in -1..2 { _dot(s, x+k, y+q, 0xffffff) }
+		}
+	}
+}
+
+fn _spot(s: _Sheet, c, rgb: int) {
+	let r = max(3, s.scale/3)
+	let cx = int(_middle(s, c%s.across))
+	let cy = int(_middle(s, c/s.across))
+	for y in -r..r+1 {
+		for x in -r..r+1 {
+			if x*x+y*y<=r*r { _dot(s, cx+x, cy+y, rgb) }
+		}
+	}
+}
+
+struct Picture { px: [u8], wide, high: int }
+
+// The map from above, the way of the player and where it ends; `size` is that of the longer side. Nothing for a planet.
+fn picture(l: Look, walkable: [u8], finding, size: int) -> Picture {
+	if l.width==0||finding>=len(l.findings) { return Picture { px: [], wide: 0, high: 0 } }
+	let f = l.findings[finding]
+	let scale = min(max(size/max(l.width, l.height), 1), 32)
+	let wide = l.width*scale
+	let high = l.height*scale
+	let px: [u8] = array(wide*high*4, 255)
+	let s = _Sheet { px, wide, high, scale, across: l.width }
+	for c in 0..l.cells { _cell(s, c, walkable[c]!=0 ? 0x2f3a35 : 0x6b7075, 0) }
+	for g in l.gates {
+		if g.open { continue }
+		for c in g.cells { _cell(s, c, 0xe08a2c, 0) }
+	}
+	for c in f.area { _cell(s, c, 0xb3382f, 0) }
+	for g in f.shut {
+		for c in l.gates[g].cells { _cell(s, c, 0xe08a2c, 0) }
+	}
+	for a in l.acts {
+		if !a.goal { continue }
+		for c in a.cells { _cell(s, c, 0x4fb477, scale>4 ? scale/5 : 0) }
+	}
+	var last = -1
+	for m in f.way {
+		if m.cell>=0 {
+			if last>=0 { _line(s, last, m.cell) }
+			last = m.cell
+		}
+		if m.arrive>=0 {
+			_line(s, last, m.arrive)
+			last = m.arrive
+		}
+	}
+	for m in f.way {
+		if m.cell>=0 { _spot(s, m.cell, m.kind==_START ? 0x4aa3ff : 0xffd24a) }
+	}
+	if last>=0 { _spot(s, last, 0xff5a4a) }
+	return Picture { px: s.px, wide, high }
+}

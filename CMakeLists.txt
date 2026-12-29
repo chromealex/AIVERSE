@@ -911,9 +911,9 @@ target_sources(nemi_game PRIVATE engine/game/Hypnosis.cpp engine/game/AIControll
 
 # Localization: string tables, plurals, language choice (presentation only, no sim dependency).
 # Project tools read JSON directly. Only the game adapter needs typed rules.
-# nemi_text: right-to-left shaping/reorder and font coverage/metrics (needs only nemi_fledge; the UI
-# font engine and the tools share it). Translation.cpp: the agent translation round trip.
-add_library(nemi_text STATIC engine/i18n/TextDirection.cpp engine/i18n/FontSet.cpp)
+# nemi_text: right-to-left shaping/reorder (needs only nemi_fledge; the UI font engine and the tools
+# share it). Translation.cpp: the agent translation round trip.
+add_library(nemi_text STATIC engine/i18n/TextDirection.cpp)
 target_include_directories(nemi_text PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nemi_text PUBLIC nemi_fledge)
 add_library(nemi_i18n_tables STATIC
@@ -3830,7 +3830,7 @@ endif()
 if(NEMI_BUILD_TOOLS)
     add_executable(nemi_i18n_tool tools/i18n/main.cpp)
     set_target_properties(nemi_i18n_tool PROPERTIES OUTPUT_NAME nemi_i18n)
-    target_link_libraries(nemi_i18n_tool PRIVATE nemi_i18n_tables nemi_editor_fledge)
+    target_link_libraries(nemi_i18n_tool PRIVATE nemi_i18n_tables)
     target_compile_definitions(nemi_i18n_tool PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
 endif()
 
