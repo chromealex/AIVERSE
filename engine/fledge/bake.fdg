@@ -182,6 +182,18 @@ fn _text(o: _Hash, s: str) {
 
 fn _flag(o: _Hash, v: bool) { _byte(o, v ? 1 : 0) }
 
+// Of what is in a material; its picture counts by its name.
+fn material_hash(name: str, m: BakeMaterial) -> u64 {
+	let o = _Hash { h: 1469598103934665603 }
+	for b in name { _byte(o, b) }
+	_vec(o, m.albedo)
+	_vec(o, m.emissive)
+	_float(o, m.cutoff)
+	_flag(o, m.two_sided)
+	_flag(o, m.vertex_colours)
+	return o.h
+}
+
 // The same hash: the same bake.
 fn input_hash(s: BakeScene, settings: [f64]) -> u64 {
 	let o = _Hash { h: 1469598103934665603 }

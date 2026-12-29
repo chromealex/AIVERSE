@@ -179,6 +179,28 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/core/Graphs.h`: package `graphs`
 - `engine/core/ExactNumber.h`: `$"{v}"` has the same digits; it ends whole numbers with `.0` and writes large ones without an exponent
 - `engine/core/Indirect.h`: nothing, it only keeps headers small
+- `engine/core/SearchFrontier.h`: `best_first.fdg`
+- `engine/core/NativeBytes.h`: `stored_bytes.fdg`
+- `engine/core/WorkerPool.h`: `parallel for` of the language, one part of the work for each index; it has threads of its own that wait between calls
+- `engine/bake/BakeRows.h`: nothing, it is only for calls
+- `engine/bake/BakeScene.h`: `bake.fdg`, `bake_files.fdg`
+- `engine/bake/BakeScene.cpp`: `bake.fdg`, `bake_scene.fdg`, `bake_store.fdg`
+- `engine/bake/BakerInternal.h`: `bake.fdg`, `light_bake.fdg`
+- `engine/bake/Baker.cpp`: `bake.fdg`
+- `engine/bake/GpuBaker.h`: `bake_gpu.fdg`
+- `engine/bake/GpuMeshDistanceGrid.h`: `mesh_field_gpu.fdg`
+- `engine/bake/Half.h`: `radiance.fdg`
+- `engine/bake/LightmapData.h`: `bake_files.fdg`, `bake_store.fdg`, `light_bake.fdg`
+- `engine/bake/LightmapData.cpp`: `bake_store.fdg`, `light_bake.fdg`
+- `engine/bake/LightmapWrite.cpp`: `bake_store.fdg`; PNG files come from std `image`, so their bytes differ, not their pixels
+- `engine/bake/LightmapUnwrap.h`: `light_places.fdg`
+- `engine/bake/LightmapUnwrap.cpp`: `light_places.fdg`
+- `engine/bake/SceneBuilder.h`: `bake_scene.fdg`
+- `engine/bake/CapturedBake.h`: `bake_scene.fdg`
+- `engine/bake/CapturedBake.cpp`: `bake_scene.fdg`
+- `engine/bake/StaticSurface.h`: `bake_scene.fdg`
+- `engine/render/LightmapUv.h`: `light_places.fdg`
+- `engine/render/LightmapUv.cpp`: `light_places.fdg`
 
 ## Slower than the C++ was
 
