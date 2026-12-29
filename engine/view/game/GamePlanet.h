@@ -156,6 +156,7 @@ public:
     void faceFromDir(render::float3 d, int& face, float& a, float& b) const;
     // Surface along a direction (exactly the mesh triangles: diagonal (0,0)-(1,1) per cell).
     float heightAt(render::float3 dir) const;
+    float coarseHeightAt(render::float3 dir) const;   // as the corners of the cells alone have it
     render::float3 surfacePoint(render::float3 dir) const;
     render::float3 normalAt(render::float3 dir) const;
     // Body-local ray (dir normalized) -> first hit with the terrain (or the ocean when `ocean`).
