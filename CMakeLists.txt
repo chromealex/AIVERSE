@@ -3795,7 +3795,7 @@ endif()
 if(NEMI_BUILD_TOOLS)
     add_executable(nemi_i18n_tool tools/i18n/main.cpp)
     set_target_properties(nemi_i18n_tool PROPERTIES OUTPUT_NAME nemi_i18n)
-    target_link_libraries(nemi_i18n_tool PRIVATE nemi_i18n_tables)
+    target_link_libraries(nemi_i18n_tool PRIVATE nemi_i18n_tables nemi_editor_fledge)
     target_compile_definitions(nemi_i18n_tool PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
 endif()
 

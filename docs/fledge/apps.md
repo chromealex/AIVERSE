@@ -32,6 +32,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Reading and writing of JSON | `engine/fledge/game_data.fdg` | parser and writer in C++ of `engine/data/Json.cpp`; the tree `nemi::Json` stays while C++ uses it |
 | The game wizard: choice of a template, tutorial, levels, meta game, texts, the look, sounds, branding, skin | `apps/editor/fledge/wizard_{kit,plan,tutorial,meta,content}.fdg` | C++ of `apps/editor/core/GameWizard*.cpp`; files, copies and the check with bots stay there |
 | Links between files of a project: models to buffers and pictures, moves, paths in maps and rules, what leads on to what | `apps/editor/fledge/asset_links.fdg` | `StudioAssetReferences.h` (rest of it: files, budgets, repairs) |
+| Project files as a type of the Linux desktop: the type, the entry in the menu, which program opens them | `apps/editor/fledge/file_types.fdg` | `apps/editor/core/FileAssoc.cpp` |
+| Words in documents of the interface that no translation reaches | `apps/editor/fledge/markup_words.fdg` | `tools/i18n/main.cpp` |
 | Moves of files in Studio that can be taken back: allowed paths, where a file ends up, the states of a chain of moves | `apps/editor/fledge/asset_moves.fdg` | `apps/studio-native/StudioAssetTransfers.cpp`, `StudioMoveJournal.h` (rest of them: files, journals, reviews) |
 | Kinds of imported files, their usual settings and allowed values | `apps/editor/fledge/asset_settings.fdg` | `apps/studio-native/StudioAssetCatalog.cpp` (rest of it: files and the SQLite index) |
 | The engine's server in the settings of AI clients (JSON and TOML as text) | `apps/editor/fledge/agent_settings.fdg` | `McpInstall.cpp` (rest of it: files, commands) |

@@ -1021,6 +1021,14 @@ fl_str nemi_editor_fdg_import_kind(fl_str path);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_import_usual(fl_str importer);
 int32_t nemi_editor_fdg_import_check(fl_str importer, fl_str key, fl_arr_u8 texts, fl_arr_int spots); /* 0: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_type_command(fl_str program);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_type_text(fl_str what, fl_arr_str names, fl_str of);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_type_state(fl_arr_str names, fl_str program, fl_str entry, fl_str described, fl_str known, fl_str list, fl_str place, bool exists);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_markup_words(fl_arr_u8 text);
 
 #ifdef __cplusplus
 }

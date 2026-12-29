@@ -18,6 +18,7 @@ use build_report as reports
 use build_settings as asks
 use cell_rows
 use cells as layers
+use file_types
 use game_data as data
 use game_files
 use game_rows
@@ -30,6 +31,7 @@ use pictures
 use preview_view
 use plant
 use map_tiles
+use markup_words
 use names as naming
 use old_names
 use project_steps as project
@@ -1249,3 +1251,29 @@ fn _split(numbers: [long], parts: [str], sizes: [reports.SplitPart], sources: [s
 @export(nemi_editor_fdg_import_check) fn import_check(importer, key: str, texts: [u8], spots: [int]) -> ! {
 	imports.check(importer, key, data.tree(texts, texts, _spots(spots), 0))?
 }
+
+// ---- file_types.fdg, markup_words.fdg
+
+@export(nemi_editor_fdg_type_command) fn type_command(program: str) -> str = file_types.command(program)
+
+// `names`: the type, its icon, the file of the editor in the menu and its icon.
+fn _file_kind(names: [str]) -> file_types.Kind {
+	return file_types.Kind { mime: names[0], icon: names[1], entry: names[2], app_icon: names[3] }
+}
+
+@export(nemi_editor_fdg_type_text) fn type_text(what: str, names: [str], of: str) -> str {
+	let k = _file_kind(names)
+	return match what {
+		"type" => file_types.description(k)
+		"entry" => file_types.entry(k, of)
+		"list" => file_types.with_opener(of, k)
+		"opener" => file_types.opener(of, k)
+		_ => ""
+	}
+}
+
+@export(nemi_editor_fdg_type_state) fn type_state(names: [str], program, entry, described, known, list, place: str, exists: bool) -> str {
+	return file_types.state(_file_kind(names), program, entry, described, known, list, place, exists)
+}
+
+@export(nemi_editor_fdg_markup_words) fn shown_words(text: [u8]) -> [str] = markup_words.shown(text)

@@ -1,0 +1,116 @@
+// The projects of the engine as a type of file on Linux: the type itself, the entry of the editor in the menu and which program opens
+// them (shared-mime-info, Desktop Entry and the list mimeapps.list of the desktops).
+
+let _ENDS = ["*.nemi", "*.aiverse", "*.rtsproj"]
+
+// What the type needs to know.
+struct Kind {
+	mime, icon: str // of the type
+	entry, app_icon: str // the file and the icon of the editor in the menu
+}
+
+// How the menu starts a program with a file: https://specifications.freedesktop.org/desktop-entry-spec, "The Exec key".
+fn command(program: str) -> str {
+	let marked = " \t\n\"'\\><~|&;$*?#()`"
+	var quoted = false
+	for i in 0..len(program) { if contains(marked, program[i..i+1]) { quoted = true } }
+	var out = ""
+	for i in 0..len(program) {
+		let c = program[i..i+1]
+		if c=="%" {
+			out += "%%"
+			continue
+		}
+		// A backslash inside quotes is marked with another, and then each is written twice.
+		if quoted&&(c=="\""||c=="`"||c=="$"||c=="\\") { out += "\\\\" }
+		out += c=="\\" ? "\\\\" : c
+	}
+	return (quoted ? "\""+out+"\"" : out)+" %f"
+}
+
+fn description(k: Kind) -> str {
+	var out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Nemi project file; installed by the Nemi editor (apps/editor/core/FileAssoc.cpp) -->\n<mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">\n"
+	out += $"  <mime-type type=\"{k.mime}\">\n    <comment>Nemi project</comment>\n    <comment xml:lang=\"ru\">Проект Nemi</comment>\n    <sub-class-of type=\"application/json\"/>\n"
+	out += $"    <icon name=\"{k.icon}\"/>\n    <generic-icon name=\"{k.icon}\"/>\n"
+	for x in _ENDS { out += $"    <glob pattern=\"{x}\" weight=\"80\"/>\n" }
+	return out+"  </mime-type>\n</mime-info>\n"
+}
+
+fn _is_studio(program: str) -> bool = program=="NemiStudio"||ends_with(program, "/NemiStudio")
+
+fn entry(k: Kind, program: str) -> str {
+	let studio = _is_studio(program)
+	let names = studio ? "Name=Nemi Studio\nName[ru]=Nemi Studio\n" : "Name=Nemi Editor\nName[ru]=Редактор Nemi Engine\n"
+	return "[Desktop Entry]\nType=Application\nVersion=1.0\n"+names+"GenericName=Game Editor\nComment=Edit Nemi game projects\nComment[ru]=Редактор проектов игр Nemi\n"+$"Exec={command(program)}\nIcon={k.app_icon}\nTerminal=false\nCategories=Development;Game;\nMimeType={k.mime};\n"+(studio ? "" : "StartupWMClass=nemi_editor\n")+$"X-Nemi-Exe={program}\n"
+}
+
+const _USUAL = "[Default Applications]"
+
+fn _lines(text: str) -> [str] {
+	let out = split(text, "\n")
+	if out[len(out)-1]=="" { pop(out) }
+	return map(out, x => ends_with(x, "\r") ? x[..len(x)-1] : x)
+}
+
+// The program that opens the type; nothing if the list names none.
+fn opener(list: str, k: Kind) -> str {
+	var inside = false
+	for x in _lines(list) {
+		if starts_with(x, "[") {
+			inside = x==_USUAL
+		} else if inside&&starts_with(x, k.mime+"=") {
+			return split(x[len(k.mime)+1..], ";")[0]
+		}
+	}
+	return ""
+}
+
+// The list with the editor as the program that opens the type.
+fn with_opener(list: str, k: Kind) -> str {
+	let lines = _lines(list)
+	let own = $"{k.mime}={k.entry};"
+	var at = 0
+	while at<len(lines)&&lines[at]!=_USUAL { at++ }
+	if at==len(lines) {
+		if at>0&&lines[at-1]!="" { push(lines, "") }
+		push(lines, _USUAL)
+		push(lines, own)
+	} else {
+		var found = false
+		for i in at+1..len(lines) {
+			if starts_with(lines[i], "[") { break }
+			if !starts_with(lines[i], k.mime+"=") { continue }
+			lines[i] = own
+			found = true
+		}
+		if !found { insert(lines, at+1, own) }
+	}
+	return join(lines, "\n")+"\n"
+}
+
+const REGISTERED = 1
+const OTHER = 2 // the person chose another program
+
+// How things stand, from the files of the desktop: `entry` in the menu, `described` type, `known` types (globs2) and the `list` of
+// programs. `exists`: there is a file for the entry, at `place`. The first letter of the answer is a digit of REGISTERED or OTHER.
+fn state(k: Kind, program, entry, described, known, list, place: str, exists: bool) -> str {
+	let opens = opener(list, k)
+	if opens!=""&&opens!=k.entry { return $"{OTHER}по умолчанию .nemi открывает {opens}" }
+	if !contains(described, "*.nemi")||!exists { return "0тип .nemi не зарегистрирован" }
+	if !contains(entry, $"X-Nemi-Exe={program}\n")||_is_studio(program)&&!contains(entry, "\nName=Nemi Studio\n") { return "0.nemi открывает другой редактор: "+place }
+	if opens=="" { return "0редактор не выбран программой по умолчанию" }
+	for x in _ENDS {
+		if !contains(known, x) { return $"{REGISTERED}.nemi зарегистрирован; файловые менеджеры увидят тип после update-mime-database (пакет shared-mime-info)" }
+	}
+	return $"{REGISTERED}.nemi открывается этим редактором"
+}
+
+test "a program with a space and a dollar" {
+	assert(command("/opt/a b$/x")=="\"/opt/a b\\\\$/x\" %f"&&command("/opt/50%")=="/opt/50%% %f")
+}
+
+test "the list keeps its other lines" {
+	let k = Kind { mime: "a/b", icon: "", entry: "me.desktop", app_icon: "" }
+	assert(with_opener("[X]\na/b=no\n[Default Applications]\nc/d=q\n", k)=="[X]\na/b=no\n[Default Applications]\na/b=me.desktop;\nc/d=q\n")
+	assert(with_opener("", k)=="[Default Applications]\na/b=me.desktop;\n"&&opener("[Default Applications]\r\na/b=x;y\r\n", k)=="x")
+}
