@@ -75,6 +75,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Which pictures of a model are made smaller for a device; what of a model is under the mouse | `texture_budget.fdg`, `picked_model.fdg` | the code in `ModelTextureBudget.h`, `ModelSurfacePicking.h` |
 | Scenes of many still models: groups of them, one simple model for each group, what is far enough for it, how many triangles a frame may have | `scene_groups.fdg` | the code in `GeometryScene.cpp` |
 | Sprites of 2D games: corners, order, groups for one call of the card, sides that cast shadows | `sprite_rows.fdg` | the code in `SpriteBatch.cpp` |
+| Sprites on the graphics card: shaders, pipelines and buffers, the draws of a frame, of ground, shadows and puddles | `sprite_draw.fdg` | the code in `SpriteBatch.cpp` |
 | Tables that a ray reads where it hits: pictures, materials and things, and what of them the card gets again | `ray_tables.fdg`, a state with a memory of its own | the code in `RtMaterials.h`, `RtMaterials.cpp` |
 | The scene that rays run through: which things are in it, a structure for each shape, what is built, moved or packed in a frame | `ray_scene.fdg`, a state with a memory of its own; it asks the card through a door (`gpu.c`) | the code in `RtScene.cpp` |
 | Which lamps have maps of shadows, how their maps are read, lamps of a surface with their maps | `lamp_choice.fdg` | the code in `VirtualShadowLightRegistry.h`, `VirtualShadowLocalSampling.h`, `VirtualShadowSurfaceLights.h` |
@@ -709,6 +710,15 @@ vertices of ground 15 / 29; a level of the ground 0.003 / 0.014; 400 figures wit
 | a model put in and taken out | 53.0 | 54.2 | 52.4 | 53.9 |
 
 Bold: slower, for the work on speed before 6.0.0 (the rows of a material could be kept from one frame to the next).
+
+## Sprites on the graphics card
+
+`sprite_draw.fdg` tells a device the same as the C++ did, call by call: 760000 calls of `tests/fledge/trace_device.h` over 80 batches, also where every 16th thing
+fails (tests/fledge/sprite_draw.cpp). `SpriteBatch` keeps the lists of quads, frames that are prepared and the old buffers that wait for the card.
+`trace_device.h` is for all code that drives a device: compile the test with the old and the new code, and with `text` set it shows where they part.
+
+**Slower, for the work on speed before 6.0.0:** 1000 uploaded quads in 700 draws 83 / 136 microseconds with a device that only notes (Clang, Linux container);
+with the list of a backend a call costs less (gfx.md).
 
 ## Groups of triangles and boxes
 
