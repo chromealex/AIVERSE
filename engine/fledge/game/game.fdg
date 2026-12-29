@@ -1,3 +1,7 @@
+use ecs_world
+use ground_world
+use heat_world
+use nature_parts
 use compute_choice
 use game/ability_data
 use game/ai_controllers
@@ -113,19 +117,13 @@ struct Core {
 
 fn create(g: Game) -> pools.Entity = pools.born(g.living)
 
-fn destroy_later(g: Game, e: pools.Entity) { push(g.living.later, e) }
+fn destroy_later(g: Game, e: pools.Entity) { push(g.living.later, pools.in_world(e)) }
 
-fn flush(g: Game) {
-	var i = 0
-	while i<len(g.living.later) {
-		destroy(g, g.living.later[i])
-		i += 1
-	}
-	while len(g.living.later)>0 { pop(g.living.later) }
-}
+fn flush(g: Game) { ecs_world.flush(g.world) }
+fn destroy(g: Game, e: pools.Entity) { ecs_world.destroy(g.world, pools.in_world(e)) }
 
-fn destroy(g: Game, e: pools.Entity) {
-	if !pools.alive(g.living, e) { return }
+fn _leave(g: Game, index: int) {
+	let e = pools.Entity { index, gen: g.living.gens[index] }
 	pools.drop(g.ability_state, e)
 	pools.drop(g.advancer, e)
 	pools.drop(g.altitude, e)
@@ -260,14 +258,17 @@ fn destroy(g: Game, e: pools.Entity) {
 	pools.drop(g.water_sphere_waves_component, e)
 	pools.drop(g.weathering, e)
 	pools.drop(g.workshop, e)
-	pools.gone(g.living, e)
 }
 
 // A match: its entities with their components, what there is one of, and the step it is in.
 struct Game {
-	living: pools.Living
+	world: ecs_world.World // also of the modules that keep their own components (nature_world.fdg, heat_world.fdg); `living` is its entities
+	living: ecs_world.Entities
+	heat: heat_world.Heat[num.Num]? // of a map with "heat"
+	nature: nature_parts.Nature[num.Num]? // of a map with "physis"
+	soft_ground: ground_world.Ground[num.Num]? // of a map with "ground"
 	// The casts of encounters have numbers of their own.
-	casting: pools.Living
+	casting: ecs_world.Entities
 	tick: long
 	tick_rate: long
 	restored: long
@@ -468,8 +469,19 @@ struct Game {
 }
 
 fn new_game() -> Game {
+	let world = ecs_world.world()
+	let g = _empty(world)
+	push(world.leave, index => _leave(g, index))
+	return g
+}
+
+fn _empty(world: ecs_world.World) -> Game {
 	return Game {
-		living: pools.new_living(),
+		world: world,
+		living: world.entities,
+		heat: none,
+		nature: none,
+		soft_ground: none,
 		casting: pools.new_living(),
 		tick: 0,
 		tick_rate: 0,

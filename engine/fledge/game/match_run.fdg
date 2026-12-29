@@ -1,5 +1,7 @@
 // A match that runs (engine/sim/Simulation.h): its commands and their record, the systems in the order in which they do a step, checksums, saves and
 // moments to come back to. Only commands change a match from outside, so the same commands give the same match everywhere.
+use ecs
+use ecs_world
 use game/archive
 use game/chance
 use game/clones
@@ -955,10 +957,10 @@ fn _seats(a: archive.Archive, all: [simulation.PlayerInfo]) {
 	}
 }
 
-fn _living(a: archive.Archive, w: pools.Living) {
+fn _living(a: archive.Archive, w: ecs_world.Entities) {
 	let gens = archive.count(a, len(w.gens), 1)
-	if !a.writing { w.gens = array(gens, u32(0)) }
-	for i in 0..gens { w.gens[i] = archive.half(a, w.gens[i]) }
+	if !a.writing { w.gens = array(gens, 0) }
+	for i in 0..gens { w.gens[i] = int(archive.half(a, w.gens[i])) }
 	let alive = archive.count(a, len(w.alive), 1)
 	if !a.writing {
 		w.alive = []
@@ -966,14 +968,14 @@ fn _living(a: archive.Archive, w: pools.Living) {
 	}
 	for i in 0..alive { w.alive[i] = archive.small(a, w.alive[i], 1) }
 	let free = archive.count(a, len(w.free), 1)
-	if !a.writing { w.free = array(free, u32(0)) }
-	for i in 0..free { w.free[i] = archive.half(a, w.free[i]) }
+	if !a.writing { w.free = array(free, 0) }
+	for i in 0..free { w.free[i] = int(archive.half(a, w.free[i])) }
 	let later = archive.count(a, len(w.later), 1)
-	if !a.writing { w.later = array(later, pools.nobody()) }
-	for i in 0..later { w.later[i] = archive.entity(a, w.later[i]) }
+	if !a.writing { w.later = array(later, ecs.nobody()) }
+	for i in 0..later { w.later[i] = pools.in_world(archive.entity(a, pools.of_world(w.later[i]))) }
 }
 
-fn _is_sound(w: pools.Living) -> bool {
+fn _is_sound(w: ecs_world.Entities) -> bool {
 	let n = len(w.gens)
 	if n>MOST_ENTITIES||len(w.alive)!=n||len(w.free)>n { return false }
 	var living = 0
