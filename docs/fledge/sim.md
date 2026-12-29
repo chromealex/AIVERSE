@@ -94,6 +94,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Which act or offer a machine chooses | `ai_choices.fdg` | the choices in `mechanics/AiSocialPolicy.h` |
 | MIMIC: motion from video, cleaning of a track, its lifting into space, feet that stand, poses of a body and fingers, faces, pictures for the network | `capture_track.fdg`, `capture_lift.fdg`, `capture_feet.fdg`, `capture_pose.fdg`, `capture_face.fdg`, `capture_picture.fdg` | the steps in `animation/capture/` |
 | MIMIC as a whole: takes, clips for a rig, what finds a person in a picture, live cameras and videos, kernels | `capture_take.fdg`, `capture_rig.fdg`, `capture_eye.fdg`, `capture_net_eye.fdg`, `capture_live.fdg`, `capture_gpu.fdg` | nothing yet, `animation/capture/` waits for its callers |
+| Cloth as things with a state: sleep, many at once, copies of equal ones, the GPU, drawing, a soft block on the GPU | `cloth_state.fdg`, `cloth_batch.fdg`, `cloth_gpu.fdg`, `cloth_view.fdg`, `volume_press.fdg` | nothing yet, `cloth/` waits for its callers |
 | Guided motion: the way of the root, targets for hands and feet, poses on the way to others, how far a clip misses | `motion_path.fdg`, `motion_director.fdg` | the plan and the frames of `animation/director/` |
 | Files of guided motion, of clips for editing, of tools that make motion, and of motion from video | `motion_file.fdg`, `motion_clip_file.fdg`, `capture_file.fdg` | the readers and writers in `animation/director/`, `animation/capture/` |
 | Changes of whole poses: a pose that takes over smoothly, bones moved by physics, a pose on another skeleton, where a root goes, marks of a clip, shares of work | `pose_change.fdg`, `pose_other.fdg`, `root_motion.fdg`, `work_shares.fdg` | the numbers of `animation/*.h` of that name |
@@ -384,6 +385,18 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/animation/capture/CaptureVideo.h`: `capture_live.fdg`
 - `engine/animation/capture/GpuCapture.h`: `capture_gpu.fdg`
 - `engine/animation/capture/GpuPoseImage.h`: `capture_gpu.fdg`
+- `engine/cloth/Cloth.h`: `cloth_state.fdg`, `cloth_batch.fdg`, `cloth_trial.fdg`
+- `engine/cloth/Cloth.cpp`: `cloth_state.fdg`, `cloth_batch.fdg`
+- `engine/cloth/ClothColoring.h`: `cloth_gpu.fdg`
+- `engine/cloth/ClothGpu.h`: `cloth_gpu.fdg`
+- `engine/cloth/ClothGpu.cpp`: `cloth_gpu.fdg`
+- `engine/cloth/ClothRender.h`: `cloth_view.fdg`
+- `engine/cloth/ClothRender.cpp`: `cloth_view.fdg`
+- `engine/cloth/TemporalLod.h`: `cloth_batch.fdg`
+- `engine/cloth/TemporalLod.cpp`: `cloth_batch.fdg`
+- `engine/cloth/Volume.h`: `volume_press.fdg`
+- `engine/cloth/Volume.cpp`: `volume_press.fdg`
+- `engine/cloth/Xpbd.h`: `cloth.fdg`
 - `engine/fluid/GpuLiqua.h`: `liquid_gpu.fdg`
 - `engine/fluid/GpuLiquaFlip.h`: `liquid_gpu.fdg`
 - `engine/fluid/GpuLiquaFlood.h`: `liquid_gpu.fdg`
@@ -527,6 +540,8 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Files of motion and of motion from video: numbers that are not finite are written as 0; the C++ wrote `nan`, which no reader took. A file of points that is
   refused gives an empty track without a name of its kind. `readHandFrame` is gone, as nothing called it.
 - Pictures for networks and files of training examples of more than 2 GB are refused. The sizes in a PPM must be plain digits.
+- Cloth in Fledge: grids with the same traits are the same grid, so cloths of two of them can share a step too. The cloths that move are taken in their order (the C++
+  took them in the order of hashes, which had the address of the grid in them). A step makes new lists for places and speeds, so that many can be solved at once.
 - MIMIC in Fledge: the kinds of eyes are a list of the host and not a global one; a kind with a known name is always refused, also the same one again. A video or
   a camera gives pictures as RGBA. A film that fails gives only its error, not what was found before.
 - MIMIC: `smoothTrack(track, settings)` smooths all joints; `smoothJoint` is gone.
