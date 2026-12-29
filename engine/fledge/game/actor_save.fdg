@@ -1,0 +1,503 @@
+// The state of a match of people as bytes, as engine/actor/ActorModule.cpp wrote them (layout 10), and back. What the rules and the map give (solids,
+// rooms, ledges) is not in it: a match is begun with the same rules and map, its entities live already, then `load` puts the state in.
+use archive
+use game/actor
+use game/actor_bots
+use game/actor_gear
+use game/actor_host as host
+use game/actor_modes
+use game/actor_people
+use game/actor_standing
+use game/actor_vehicles
+use game/num
+use game/pairs
+use game/pools
+use game/projectile_data
+use game/race_bot
+use game/race_course
+use game/race_files
+use game/race_session
+use game/vec
+use game/vehicle_controllers as cars
+use game/vehicle_race
+use game/vehicle_rules
+use game/vehicles
+use last_field as field
+use last_table as table
+use locomotion as loco
+use match_people as m
+use race_session as session
+use vehicle as engine_vehicle
+
+const _LAYOUT = 10
+const _PEOPLE = 256
+const _PAST = 121
+const _KEYS = 65535
+
+struct _Typed { drive: vehicles.VehicleDrive? }
+
+struct _Match { // all that is saved, apart from the host, so that a broken save changes nothing
+	round: [int] // number of the round, who has won
+	next: [long]
+	when: [num.Num]
+	when4: [int]
+	when1: [u8]
+	who: [pools.Entity]
+	people: actor_people.Crowd
+	shots: [host.Shot]
+	shot_of: [pools.Entity]
+	things: [host.Lying]
+	thing_of: [pools.Entity]
+	cars: host.Cars
+	typed: [_Typed]
+	past: [host.Frame]
+	last: actor_standing.Standing?
+	hurt_by, hurt_with: [u8]
+	gear: [actor_gear.Loadout]
+	minds: [actor_bots.Memory]
+	race: vehicle_race.RaceState?
+	ways: [actor_modes.Ways]
+}
+
+fn _entity(a: archive.Archive, e: pools.Entity) -> pools.Entity {
+	let index = archive.wide(a, e.index, 4)
+	return pools.Entity { index, gen: archive.wide(a, e.gen, 4) }
+}
+
+// ---- the match as it is ----
+
+fn _taken(h: host.Host) -> _Match {
+	let shots = host.shots_in_order(h)
+	let things = host.things_in_order(h)
+	let from = h.cars
+	let now = host.cars()
+	let typed: [_Typed] = []
+	for r in host.rows_of_cars(h) {
+		push(now.owner, from.owner[r])
+		pairs.append(now.n, from.n[r*m.CAR..(r+1)*m.CAR])
+		pairs.append(now.w, from.w[r*m.CAR4..(r+1)*m.CAR4])
+		pairs.append(now.b, from.b[r*m.CAR1..(r+1)*m.CAR1])
+		push(typed, _Typed { drive: vehicles.drive_of(h.g, from.owner[r]) })
+	}
+	let minds: [actor_bots.Memory] = []
+	if let bots = h.minds { pairs.append(minds, bots.minds) }
+	let ways: [actor_modes.Ways] = []
+	if let modes = h.modes { pairs.append(ways, modes.who) }
+	return _Match {
+		round: h.state, next: h.next, when: h.round, when4: h.round4, when1: h.round1, who: h.who, people: h.people,
+		shots: map(shots, e => pools.get(h.shots, e)), shot_of: shots, things: map(things, e => pools.get(h.things, e)), thing_of: things,
+		cars: now, typed, past: h.past, last: h.last, hurt_by: h.hurt_by, hurt_with: h.hurt_with, gear: h.gear, minds, race: _race(h), ways
+	}
+}
+
+fn _race(h: host.Host) -> vehicle_race.RaceState? {
+	if h.rides.race==none { return none }
+	return vehicle_race.state(h.g)
+}
+
+// Room for one that is read.
+fn _blank(h: host.Host) -> _Match = _Match {
+	round: [0, 0], next: [0], when: array(len(h.round), num.zero()), when4: array(len(h.round4), 0), when1: array(len(h.round1), 0),
+	who: [], people: actor_people.crowd(0), shots: [], shot_of: [], things: [], thing_of: [], cars: host.cars(), typed: [], past: [],
+	last: none, hurt_by: [], hurt_with: [], gear: [], minds: [], race: none, ways: []
+}
+
+// ---- bytes ----
+
+fn _many(a: archive.Archive, n, most: int) -> int {
+	let count = archive.count(a, n, 1)
+	if count<=most { return count }
+	a.ok = false
+	return 0
+}
+
+fn _crowd(a: archive.Archive, p: actor_people.Crowd, who: [pools.Entity]?) -> actor_people.Crowd {
+	let count = _many(a, p.count, _PEOPLE)
+	let c = a.writing ? p : actor_people.crowd(count)
+	for k in 1..count+1 {
+		if !a.ok { break }
+		if let list = who {
+			if !a.writing { push(list, pools.nobody()) }
+			list[k-1] = _entity(a, list[k-1])
+		}
+		actor_people.person(a, c, k)
+		actor_people.blade(a, c, k)
+	}
+	return c
+}
+
+fn _shots(a: archive.Archive, s: _Match, origin: bool) {
+	for i in 0.._many(a, len(s.shots), host.MOST_SHOTS) {
+		if !a.ok { return }
+		if !a.writing {
+			push(s.shots, host.empty_shot())
+			push(s.shot_of, pools.nobody())
+		}
+		s.shot_of[i] = _entity(a, s.shot_of[i])
+		actor.shot_bytes(a, s.shots[i])
+		actor.program_bytes(a, s.shots[i], origin)
+		let p = s.shots[i].program
+		if p.cursor>16||len(p.remaining)>16||len(p.hit)>256||p.split_budget>256 { a.ok = false }
+	}
+}
+
+fn _things(a: archive.Archive, s: _Match) {
+	for i in 0.._many(a, len(s.things), host.MOST_THINGS) {
+		if !a.ok { return }
+		if !a.writing {
+			push(s.things, host.Lying { id: 0, pos: vec.new_v3(), kind: 0, count: 0, ammo: 0, reserve: 0, extras: 0 })
+			push(s.thing_of, pools.nobody())
+		}
+		s.thing_of[i] = _entity(a, s.thing_of[i])
+		actor.thing_bytes(a, s.things[i])
+	}
+}
+
+fn _place(a: archive.Archive, v: vec.V3) -> vec.V3 {
+	let x = archive.number(a, v.x)
+	let y = archive.number(a, v.y)
+	return vec.V3 { x, y, z: archive.number(a, v.z) }
+}
+
+fn _drive(a: archive.Archive, d: vehicles.VehicleDrive) {
+	let c = d.controller
+	d.type_ = archive.wide(a, d.type_, 8)
+	c.position = _place(a, c.position)
+	c.velocity = _place(a, c.velocity)
+	c.yaw = archive.number(a, c.yaw)
+	c.yaw_rate = archive.number(a, c.yaw_rate)
+	c.pitch = archive.number(a, c.pitch)
+	c.roll = archive.number(a, c.roll)
+	c.steer = archive.number(a, c.steer)
+	c.rpm = archive.number(a, c.rpm)
+	c.airspeed = archive.number(a, c.airspeed)
+	c.sink = archive.number(a, c.sink)
+	c.long_accel = archive.number(a, c.long_accel)
+	c.track_left = archive.number(a, c.track_left)
+	c.track_right = archive.number(a, c.track_right)
+	c.gear = archive.signed(a, c.gear, 4)
+	c.shift_until = archive.wide(a, c.shift_until, 4)
+	c.slip_mask = archive.wide(a, c.slip_mask, 4)
+	c.last_tick = archive.wide(a, c.last_tick, 4)
+	c.grounded = archive.flag(a, c.grounded)
+	c.drifting = archive.flag(a, c.drifting)
+	c.stalled = archive.flag(a, c.stalled)
+	c.initialized = archive.flag(a, c.initialized)
+	d.driver = _entity(a, d.driver)
+	d.player = int(archive.wide(a, d.player, 1))
+	d.door_until = archive.wide(a, d.door_until, 4)
+	d.locked = archive.flag(a, d.locked)
+	d.deck = archive.signed(a, d.deck, 2)
+	d.autopilot = archive.flag(a, d.autopilot)
+	let p = d.pilot
+	p.throttle = archive.number(a, p.throttle)
+	p.brake = archive.number(a, p.brake)
+	p.steer = archive.number(a, p.steer)
+	p.pitch = archive.number(a, p.pitch)
+	p.roll = archive.number(a, p.roll)
+	p.yaw = archive.number(a, p.yaw)
+	p.handbrake = archive.flag(a, p.handbrake)
+	p.shift_up = archive.flag(a, p.shift_up)
+	p.shift_down = archive.flag(a, p.shift_down)
+	actor_vehicles.seat_bytes(a, d.seats)
+}
+
+fn _cars(a: archive.Archive, s: _Match) {
+	let c = s.cars
+	for r in 0.._many(a, len(c.owner), host.MOST_CARS) {
+		if !a.ok { return }
+		if !a.writing {
+			push(c.owner, pools.nobody())
+			pairs.append(c.n, array(m.CAR, num.zero()))
+			pairs.append(c.w, array(m.CAR4, 0))
+			for _ in 0..m.CAR1 { push(c.b, 0) }
+			push(s.typed, _Typed { drive: none })
+		}
+		c.owner[r] = _entity(a, c.owner[r])
+		actor.car_bytes(a, c, r)
+		if archive.flag(a, s.typed[r].drive!=none) {
+			if s.typed[r].drive==none { s.typed[r].drive = vehicles.new_vehicle_drive() }
+			if let d = s.typed[r].drive { _drive(a, d) }
+		}
+	}
+}
+
+fn _minds(a: archive.Archive, s: _Match) {
+	for i in 0..archive.count(a, len(s.minds), 1) {
+		if !a.ok { return }
+		if a.writing {
+			let one = archive.writer()
+			if !s.minds[i].lost { actor_bots.bytes(one, s.minds[i]) }
+			archive.count(a, len(one.data), 1)
+			pairs.append(a.data, one.data)
+			continue
+		}
+		let long_ = archive.count(a, 0, 1)
+		if long_>archive.left(a) {
+			a.ok = false
+			return
+		}
+		let one = archive.reader(a.data[a.at..a.at+long_])
+		one.from_steps = a.from_steps
+		a.at += long_
+		push(s.minds, actor_bots.read(one))
+	}
+}
+
+fn _race_bytes(a: archive.Archive, r: vehicle_race.RaceState) {
+	r.started = archive.flag(a, r.started)
+	r.winner_team = archive.signed(a, r.winner_team, 4)
+	r.racers = archive.many(a, r.racers, 1, pools.nobody, e => _entity(a, e))
+	r.grid = race_files.grid_bytes(a, r.grid)
+	race_files.session_bytes(a, r.session)
+	if !a.writing&&a.ok&&(len(r.racers)>session.MOST_RACERS||!_sound_session(r.session)||r.started&&len(r.racers)!=len(r.session.race.racers)) { a.ok = false }
+}
+
+fn _bytes(h: host.Host, a: archive.Archive, s: _Match, origin: bool) {
+	for i in 0..2 { s.round[i] = archive.signed(a, s.round[i], 4) }
+	s.next[0] = archive.wide(a, s.next[0], 4)
+	actor.round_bytes(a, s.when, s.when4, s.when1)
+	s.people = _crowd(a, s.people, s.who)
+	_shots(a, s, origin)
+	_things(a, s)
+	_cars(a, s)
+	for i in 0.._many(a, len(s.past), _PAST) {
+		if !a.ok { return }
+		if !a.writing { push(s.past, host.Frame { tick: 0, people: s.people }) }
+		s.past[i].tick = archive.wide(a, s.past[i].tick, 4)
+		s.past[i].people = _crowd(a, s.past[i].people, none)
+	}
+	if !a.ok { return }
+	if archive.flag(a, s.last!=none) {
+		if !a.writing { if let rules = h.last { s.last = actor_standing.blank(rules) } }
+		if let last = s.last { actor_standing.bytes(a, last, s.hurt_by, s.hurt_with) } else { a.ok = false }
+	}
+	for i in 0.._many(a, len(s.gear), _PEOPLE) {
+		if !a.ok { return }
+		if !a.writing { push(s.gear, actor_gear.bare()) }
+		actor_gear.bytes(a, s.gear[i])
+	}
+	_minds(a, s)
+	if h.rides.race!=none {
+		if s.race==none { s.race = vehicle_race.RaceState { started: false, racers: [], grid: [], session: race_session.new_race_session_state(), winner_team: -1 } }
+		if let r = s.race { _race_bytes(a, r) }
+	}
+	if h.modes!=none { for i in 0.._many(a, len(s.ways), _PEOPLE) {
+		if !a.ok { return }
+		if !a.writing { push(s.ways, actor_modes.new_ways()) }
+		actor_modes.bytes(a, s.ways[i])
+		} }
+}
+
+// ---- can it be ----
+
+fn _within(v: vec.V3, most: num.Num) -> bool = cars.vehicle_bounded(v, most)
+
+fn _sound_strikes(b: actor_people.Blade, people: int) -> bool {
+	if b.names[0]<0||b.names[0]>1||b.names[1]<0||b.names[1]>1||b.when[0]>b.when[2]||b.when[1]>b.when[2]||len(b.hit)>4096 { return false }
+	for i in 0..len(b.hit) {
+		let who = b.hit[i]
+		let unit = who>=host.BLADES&&who<2*host.BLADES
+		if !unit&&(who<1||who>people)||i>0&&b.hit[i-1]>=who { return false }
+	}
+	return true
+}
+
+fn _sound_person(h: host.Host, p: actor_people.Crowd, k, people: int) -> bool {
+	let slot = p.id1[m.ID1*(k-1)]
+	if slot<1||slot>people||actor_people.arm1(p, k, 0)>=len(h.rules.weapons)||len(p.bags[k-1])>24||actor_people.as_long(p.act4[m.ACT4*(k-1)+m.A_TARGET])>people { return false }
+	if p.act1[m.ACT1*(k-1)]>m.VAULT||actor_people.arm1(p, k, m.OWNED)>15||!_part(actor_people.hurt(p, k, m.ARMOR))||!_part(actor_people.health(p, k)) { return false }
+	if p.money[k-1]<0||p.money[k-1]>16000||p.blade1[actor_people.BLADE1*(k-1)+m.B_LOCK]>people { return false }
+	for t in p.bags[k-1] { if t.kind<1||t.kind>9||t.count<1||t.count>20 { return false } }
+	return _sound_strikes(p.strikes[k-1], people)
+}
+
+fn _part(health: int) -> bool = health>=0&&health<=100
+
+fn _from_to(x: num.Num, most: long) -> bool = x>=num.zero()&&x<=num.of(most)
+
+fn sound_program(h: host.Host, s: host.Shot) -> bool {
+	let p = s.program
+	let f = h.flights[s.b[m.F_GUN]]
+	let speed = s.speed[0]
+	if !p.enabled { return true }
+	if !f.enabled||p.cursor>len(f.modifiers)||len(p.remaining)!=len(f.modifiers)||len(p.hit)>256||p.split_budget>256||speed<=num.zero()||speed>num.of(2000) { return false }
+	if !_from_to(p.radius, 4)||!_from_to(p.damage_scale, 64)||!_from_to(p.distance_left, 4096)||!_from_to(p.lifetime_left, 120)||!_from_to(p.age, 120)||!_from_to(p.gravity, 200000) { return false }
+	if num.size(p.vertical_speed)>num.of(12000000)||!_within(p.direction, num.of(2))||vec.square(p.direction)>num.ratio(101, 100) { return false }
+	for i in 0..len(p.remaining) { if p.remaining[i]>f.modifiers[i].count_ { return false } }
+	return true
+}
+
+fn _sound_shot(h: host.Host, s: host.Shot, people: int) -> bool {
+	let owner = s.b[m.F_OWNER]
+	return s.b[m.F_KIND]<=4&&owner>0&&owner<=people&&s.b[m.F_GUN]<len(h.rules.weapons)&&s.b[m.F_COUNT]<=8&&sound_program(h, s)
+}
+
+// Numbers of things: each above the one before, all below the next one to be given.
+fn _numbered(ids: [long], next: long) -> bool {
+	var before = long(0)
+	for id in ids {
+		if id<=before||id>=next { return false }
+		before = id
+	}
+	return true
+}
+
+fn sound_seats(s: vehicles.VehicleDrive) -> bool {
+	let all = s.seats.occupants
+	if len(all)>32||s.seats.team<0||s.seats.last_request<0 { return false }
+	let who = pairs.in_order_of_keys(all)
+	for i in 0..len(who) {
+		if who[i]<=0||all[who[i]]<=0 { return false }
+		for j in 0..i { if all[who[j]]==all[who[i]] { return false } }
+	}
+	return true
+}
+
+fn _sound_pedals(p: cars.VehicleInput) -> bool = engine_vehicle.sound_pedals([p.throttle, p.brake, p.steer, p.pitch, p.roll, p.yaw])
+
+fn sound_drive(d: vehicles.VehicleDrive) -> bool = actor_vehicles.sound_state(d.controller)&&sound_seats(d)&&_sound_pedals(d.pilot)&&d.deck>=-1
+
+fn _sound_session(s: race_session.RaceSessionState) -> bool {
+	if !race_course.valid(s.race)||len(s.standings)>len(s.race.racers) { return false }
+	if s.first_finished&&s.first_finish_tick>s.last_tick||s.phase==race_session.RacePhase.Finished&&s.end_tick>s.last_tick { return false }
+	for id in keys(s.bots) { if !has(s.race.racers, id)||!race_bot.valid(s.bots[id]) { return false } }
+	return all(s.standings, x => has(s.race.racers, x.racer))
+}
+
+fn _sound_race(h: host.Host, r: vehicle_race.RaceState, typed: [pools.Entity], people: int) -> bool {
+	if !r.started||!_sound_session(r.session)||len(r.racers)!=people||len(r.session.race.racers)!=people { return false }
+	for i in 0..people { if !has(r.session.race.racers, long(i+1))||len(filter(typed, e => e==r.racers[i]))==0 { return false } }
+	return all(keys(r.session.bots), id => id>=1&&id<=len(h.bots)&&h.bots[int(id-1)]!=0)
+}
+
+fn _sound_standing(h: host.Host, s: _Match, people: int) -> bool {
+	if h.last==none { return s.last==none }
+	if let last = s.last {
+		if !actor_standing.sound(last)||len(s.hurt_by)!=people||len(s.hurt_with)!=people||len(last.players)!=people*table.PLAYER { return false }
+		if len(last.divers)!=4*people&&!(len(last.divers)==0&&!actor_standing.flies(last)) { return false }
+		return all(s.hurt_by, x => x<=people)
+	}
+	return false
+}
+
+fn sound_ways(w: actor_modes.Ways) -> bool =
+	loco.sound_state(w.speed, w.n, w.m)&&_within(w.tied, num.of(100000))&&_within(w.ground, num.of(2))&&w.keys<=_KEYS&&w.on_rope==(w.m.f[loco.MODE]==loco.GRAPPLE)
+
+fn _sound_car(h: host.Host, s: _Match, r, people: int) -> bool {
+	let health = host.car_health(s.cars, r)
+	if host.car_driver(s.cars, r)>people||health<0||health>500 { return false }
+	if let d = s.typed[r].drive {
+		if vehicle_rules.type_(h.rides.rules, d.type_)==none||!sound_drive(d)||d.player>people { return false }
+		if d.driver.index!=pools.NONE&&(d.player==0||d.driver!=s.who[d.player-1]) { return false }
+		return all(pairs.in_order_of_keys(d.seats.occupants), i => d.seats.occupants[i]>=1&&d.seats.occupants[i]<=people)
+	}
+	return true
+}
+
+fn _racers(s: _Match) -> [pools.Entity] {
+	let out: [pools.Entity] = []
+	for r in 0..len(s.cars.owner) { if s.typed[r].drive!=none { push(out, s.cars.owner[r]) } }
+	return out
+}
+
+// All live, no two the same.
+fn _live(h: host.Host, s: _Match) -> bool {
+	let all_: [pools.Entity] = []
+	for list in [s.who, s.shot_of, s.thing_of, s.cars.owner] { pairs.append(all_, list) }
+	if !all(all_, e => pools.alive(h.g.living, e)) { return false }
+	sort_by(all_, e => e.index)
+	for i in 1..len(all_) { if all_[i].index==all_[i-1].index { return false } }
+	return true
+}
+
+fn _sound(h: host.Host, s: _Match) -> bool {
+	let n = len(h.who)
+	let next = s.next[0]
+	if s.people.count!=n||len(s.minds)!=(h.minds!=none ? n : 0)||len(s.gear)!=(len(h.rules.gear)>0 ? n : 0)||len(s.ways)!=(h.modes!=none ? n : 0) { return false }
+	if !all(s.ways, sound_ways)||!all(s.gear, g => actor_gear.sound(h.rules.gear, g)) { return false }
+	if let r = s.race { if !_sound_race(h, r, _racers(s), n) { return false } }
+	if !_sound_standing(h, s, n) { return false }
+	for k in 1..n+1 { if s.people.id1[m.ID1*(k-1)]!=k||!_sound_person(h, s.people, k, n) { return false } }
+	for f in s.past { for k in 1..f.people.count+1 { if !_sound_person(h, f.people, k, n) { return false } } }
+	if !_numbered(map(s.shots, x => actor_people.as_long(x.w[0])), next)||!all(s.shots, x => _sound_shot(h, x, n)) { return false }
+	if !_numbered(map(s.things, x => x.id), next)||!_numbered(map(range(0, len(s.cars.owner)), r => host.car_id(s.cars, r)), next) { return false }
+	return all(range(0, len(s.cars.owner)), r => _sound_car(h, s, r, n))&&_live(h, s)
+}
+
+// ---- for others ----
+
+// Does a shot tell where it came from? Then the save has to be of a format that keeps it.
+fn has_origins(h: host.Host) -> bool = len(filter(h.shots.data, x => x.program.origin!=projectile_data.FlightOrigin.Unknown))>0
+
+// Puts the state behind what `a` has. False: the match is broken, such a save is not to be kept. `origin`: with the origin of the shots.
+fn save(h: host.Host, a: archive.Archive, origin: bool) -> bool {
+	archive.wide(a, _LAYOUT, 4)
+	archive.unsigned(a, h.content)
+	let s = _taken(h)
+	_bytes(h, a, s, origin)
+	return a.ok&&_sound(h, s)
+}
+
+// Reads a state. False: it is not one of this match or is broken; then nothing has changed.
+fn load(h: host.Host, a: archive.Archive, origin: bool) -> bool {
+	if archive.wide(a, 0, 4)!=_LAYOUT||archive.unsigned(a, 0)!=h.content||!a.ok { return false }
+	let s = _blank(h)
+	_bytes(h, a, s, origin)
+	if !a.ok||!_sound(h, s) { return false }
+	_put(h, s)
+	return true
+}
+
+fn _put(h: host.Host, s: _Match) {
+	h.state = s.round
+	h.next = s.next
+	h.round = s.when
+	h.round4 = s.when4
+	h.round1 = s.when1
+	h.people = s.people
+	h.who = s.who
+	h.gear = s.gear
+	h.past = s.past
+	h.last = s.last
+	h.hurt_by = s.hurt_by
+	h.hurt_with = s.hurt_with
+	h.cars = s.cars
+	pools.empty(h.shots)
+	pools.empty(h.things)
+	for i in 0..len(s.shots) { pools.put(h.shots, s.shot_of[i], s.shots[i]) }
+	for i in 0..len(s.things) { pools.put(h.things, s.thing_of[i], s.things[i]) }
+	if len(h.rides.rules.vehicles)>0 { pools.empty(h.g.vehicle_drive) } // else those are cars of the match on the grid
+	for r in 0..len(s.cars.owner) { if let d = s.typed[r].drive { pools.put(h.g.vehicle_drive, s.cars.owner[r], d) } }
+	if let bots = h.minds { bots.minds = s.minds }
+	if let modes = h.modes { modes.who = s.ways }
+	if let r = s.race { h.g.race_state = r }
+}
+
+// The same for a match whose entities came back one by one, for instance from the files of regions; everything has to be in the world, too.
+fn sound_world(h: host.Host, tick: long) -> bool {
+	let s = _taken(h)
+	let limit = h.rules.limit
+	let n = len(h.who)
+	let next = h.next[0]
+	if h.state[0]==0||next==0||h.people.count!=n||len(h.past)>_PAST||!_sound_standing(h, s, n) { return false }
+	if !all(h.who, e => pools.alive(h.g.living, e))||!all(s.ways, sound_ways)||!all(s.gear, g => actor_gear.sound(h.rules.gear, g)) { return false }
+	if !_people_in(h, h.people, limit)||!all(range(1, n+1), k => actor_people.as_long(actor_people.key(h.people, k, m.I_LAST))<=tick) { return false }
+	for f in h.past { if f.tick>tick||f.people.count!=n||!_people_in(h, f.people, limit) { return false } }
+	for x in s.shots { if !_numbered([actor_people.as_long(x.w[0])], next)||!_sound_shot(h, x, n)||!_within(actor_people.three(x.n, m.F_AT), limit) { return false } }
+	for x in s.things { if !_numbered([x.id], next)||!_within(x.pos, limit) { return false } }
+	for r in 0..len(s.cars.owner) {
+		let health = host.car_health(s.cars, r)
+		if !_numbered([host.car_id(s.cars, r)], next)||!_within(host.car_pos(s.cars, r), limit)||host.car_driver(s.cars, r)>n||health<0||health>500 { return false }
+		if let d = s.typed[r].drive { if vehicle_rules.type_(h.rides.rules, d.type_)==none||!sound_drive(d) { return false } }
+	}
+	if let r = s.race { return _sound_race(h, r, _racers(s), n) }
+	return true
+}
+
+fn _people_in(h: host.Host, p: actor_people.Crowd, limit: num.Num) -> bool {
+	for k in 1..p.count+1 {
+		if p.id1[m.ID1*(k-1)]!=k||actor_people.life(p, k)==0||actor_people.team(p, k)==0||!_within(actor_people.pos(p, k), limit)||!_sound_person(h, p, k, p.count) { return false }
+	}
+	return true
+}

@@ -640,6 +640,18 @@ fn bytes(a: archive.Archive, x: Memory) {
 	w[mind.DECISION] = archive.wide(a, w[mind.DECISION], 1)
 }
 
+// What one bot kept; if it can not be, that one begins anew.
+fn read(a: archive.Archive) -> Memory {
+	let x = _nothing()
+	if archive.left(a)==0 { return Memory { w: x.w, known: x.known, lost: true } }
+	let version = archive.wide(archive.Archive { writing: false, data: a.data, at: a.at, ok: true, from_steps: false }, 0, 4)
+	bytes(a, x)
+	if version==1&&a.ok&&archive.left(a)==0&&mind.sound_state(x.w, [x.known.x, x.known.y, x.known.z]) { return x }
+	let lost = _nothing()
+	lost.lost = true
+	return lost
+}
+
 fn _said(text: str) -> str {
 	if let b = actor_rules.book(text) { if let _ = _settings(b) { return "" } else e { return e } }
 	return "broken"
