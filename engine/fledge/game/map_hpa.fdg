@@ -113,7 +113,11 @@ fn tile_path(me: map_grid.MapGrid, s: map_grid.PathSearch, from: int, to: int, l
 			doors = g_.doors
 		}
 	}
-	if doors==none||map_grid.flow_tile_of(me, from)<0||map_grid.flow_tile_of(me, to)<0||me.surf==none&&s.open[from]==0 {
+	// tiles_for builds this table before exposing the doors. Do not
+	// refresh shared caches when refining a route on a worker.
+	if doors==none||from<0||to<0||me.surf!=none&&me.sphere_tiles==none { return false }
+	let tiles = me.surf!=none ? pairs.the(me.sphere_tiles) : me.flat_tiles
+	if map_ways.tile_of(tiles, me.w, from)<0||map_ways.tile_of(tiles, me.w, to)<0||me.surf==none&&s.open[from]==0 {
 		return false
 	}
 	let body = me.surf!=none ? surface.body_of_cell(pairs.the(me.surf), from) : 0
@@ -122,7 +126,7 @@ fn tile_path(me: map_grid.MapGrid, s: map_grid.PathSearch, from: int, to: int, l
 	}
 	let l = map_grid.land(me, s.steps, s.open, -1)
 	// start cell, doors..., goal cell (consecutive cells share a tile or a border step)
-	let way = outside.map_ways_map_route(l, map_grid_tiles(me), pairs.the(doors), map_grid.aim_at(me, to, to%me.w, to/me.w), body, from, to)
+	let way = outside.map_ways_map_route(l, tiles, pairs.the(doors), map_grid.aim_at(me, to, to%me.w, to/me.w), body, from, to)
 	if len(way)==0 {
 		return false
 	}

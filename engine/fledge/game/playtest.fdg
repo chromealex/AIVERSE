@@ -464,18 +464,22 @@ fn _last_mistake(s: rule_scripts.Scripts) -> str {
 	return text
 }
 
-fn _again(t: Test, rep: replay.Replay, sum: long) -> bool! {
+fn _again(t: Test, rep: replay.Replay, sum: long, workers: int) -> bool! {
 	t.wish.script = t.scripts()
 	let twin = match_setup.begin(t.wish)?.run
+	match_run.set_path_workers(twin, workers)
 	for c in rep.commands { match_run.inject(twin, c) }
 	while twin.g.tick<rep.end { match_run.step(twin) }
 	return match_run.checksum(twin)==sum
 }
 
-fn play(t: Test) -> Outcome! {
+fn play(t: Test) -> Outcome! = play_with_workers(t, 0)
+
+fn play_with_workers(t: Test, workers: int) -> Outcome! {
 	let scripts = t.scripts()
 	t.wish.script = scripts
 	let r = match_setup.begin(t.wish)?.run
+	match_run.set_path_workers(r, workers)
 	let g = r.g
 	let rep = t.names
 	rep.seed = t.wish.seed
@@ -511,7 +515,7 @@ fn play(t: Test) -> Outcome! {
 	rep.last_sum = match_run.checksum(r)
 	var same = true
 	if t.twice {
-		if let ok_ = _again(t, rep, rep.last_sum) {
+		if let ok_ = _again(t, rep, rep.last_sum, workers) {
 			same = ok_
 			if !same { note(w, g, Kind.Nondeterministic, "re-simulating the recorded commands in a fresh simulation ended with a different checksum (tools/determinism/diff.py)") }
 		} else why {

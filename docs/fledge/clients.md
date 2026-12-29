@@ -572,3 +572,17 @@ project. The module supplies `register(s: rule_scripts.Scripts)`. Only use a
 module ported from the exact game scripts. A changed source invalidates the
 binding. A generic build refuses scripted matches. Lua twin parity requires
 the original native and Lua runtime and remains a native verification step.
+
+## Headless path workers
+
+`match_run.set_path_workers` selects the maximum number of additional
+workers for unit path searches. Check paths, order and checksums with
+`python3 tools/fledge/module_tests.py headless_workers`.
+
+Headless matches, replay restores and both playtest runs use the CLI
+setting. Zero keeps searches local. Automatic mode allows up to 15
+additional workers and explicit counts are capped at 63. The runtime
+schedules available threads. Each lane uses private scratch. Batches
+smaller than four stay local and scratch size limits wider batches.
+Grid caches are prepared before each batch and results are installed
+in request order. Worker count stays outside the saved simulation.

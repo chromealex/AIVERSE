@@ -1044,7 +1044,7 @@ fn flush_paths(g: game.Game) {
 			push(jobs, it.job)
 		}
 	}
-	map_grid.solve_paths(game_core.state(g).grid, jobs, len(jobs)<4 ? none : outside.simulation_workers(g), b.lanes)
+	map_grid.solve_paths(game_core.state(g).grid, jobs, b.width, b.lanes)
 	b.solved += u64(len(jobs))
 	for it in b.items {
 		if !(it.unit.index!=4294967295) {
@@ -1062,7 +1062,7 @@ fn flush_paths(g: game.Game) {
 // and of the grid, which nothing changes while requests wait (sysOrders flushes before every order that might), so
 // the paths equal those of searching at once, for any number of workers.
 fn collects_paths(g: game.Game) -> bool {
-	return !pairs.the(g.core.rules).movement.async_paths&&outside.simulation_workers(g)!=none&&outside.worker_pool_worker_pool_lanes(pairs.the(outside.simulation_workers(g)))>1
+	return !pairs.the(g.core.rules).movement.async_paths&&g.core.path_batch.width>1
 }
 
 fn _step_serve_path_waits(g: game.Game, waits: [Wait], jobs: [map_grid.MapPathJob], g_: map_grid.MapGrid, open: [map_grid.MapPathJob?], key: long, unused: [vec.V3], work: [long]) -> bool {
@@ -1127,7 +1127,7 @@ fn serve_path_waits(g: game.Game) {
 	let jobs = pairs.many(len(waits), () => map_grid.new_map_path_job())
 	let open: [map_grid.MapPathJob?] = []
 	let done = path_request_queue.tick(g, queue, u64(g.tick), 0, (p1, p2, p3) => _step_serve_path_waits(g, waits, jobs, g_, open, p1, p2, p3))
-	map_grid.solve_paths(g_, open, len(open)<4 ? none : outside.simulation_workers(g), g.core.path_batch.lanes)
+	map_grid.solve_paths(g_, open, g.core.path_batch.width, g.core.path_batch.lanes)
 	for c in done {
 		let m = pools.get(g.mobile, waits[c.id-1&4294967295].e)
 		// ids are 1.. in submit order

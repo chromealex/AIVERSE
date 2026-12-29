@@ -137,6 +137,12 @@ struct Moment {
 	reloaded: {str: str}
 }
 
+// WorkerPool caps explicit requests at 63. The simulation asks for up to
+// 15 by default. Fledge shares the available cores across parallel loops.
+fn set_path_workers(r: Run, workers: int) {
+	r.g.core.path_batch.width = workers<0 ? 16 : min(63, workers)+1
+}
+
 fn new_run(seed: u64, tick_rate, delay: long, record: bool, role: Role) -> Run {
 	let g = game.new_game()
 	g.tick_rate = tick_rate==0 ? 20 : tick_rate

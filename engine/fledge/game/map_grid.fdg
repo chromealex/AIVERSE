@@ -22,7 +22,6 @@ use game/search_frontier
 use game/surface
 use game/texts
 use game/vec
-use game/worker_pool
 
 const CELL_GROUND = 1
 const CELL_WATER = 2
@@ -1026,6 +1025,8 @@ fn map_grid_nav_path(me: MapGrid, from: vec.V3, to: vec.V3, sx: int, sy: int, la
 }
 
 fn steps_for(me: MapGrid, layer: int) -> Steps {
+	// Flatten once while masks may still change, before parallel readers.
+	if let surf = me.surf { if let table = surf.tab { outside.flat_of(table) } }
 	let n = me.w*me.h
 	let key = StepMaskKey { epoch: me.path_epoch, w: me.w, h: me.h, hf: me.hf, air_solid: me.air_solid, valid: true, topo: me.surf!=none ? (pairs.the(me.surf).tab!=none ? 1 : 0) : 0 }
 	if !clones.same_step_mask_key(key, me.step_mask_key) {
@@ -1191,7 +1192,8 @@ fn land(me: MapGrid, steps: [u8], open: [u8], body: int) -> map_ways.MapLand {
 		return l
 	}
 	l.beside = pairs.the(pairs.the(me.surf).tab).nb
-	l.middles = outside.flat_of(pairs.the(pairs.the(me.surf).tab))
+	let table = pairs.the(pairs.the(me.surf).tab)
+	l.middles = len(table.flat)==3*len(table.dir) ? table.flat : outside.ways_of(table.dir)
 	if body>=0 {
 		l.row = pairs.the(me.surf).bodies[body].row_base
 		l.face = cube_sphere.face_size(surface.cube_of(pairs.the(me.surf), body))
@@ -1311,45 +1313,68 @@ fn nav_mesh_for(me: MapGrid, layer: int) -> nav_mesh.Mesh? {
 	return nav_for(me, layer)
 }
 
-fn _step_solve_paths(next: [int], jobs: [MapPathJob?], me: MapGrid, lanes_: [PathSearch?], lane: int) {
-	var i = 0
-	while true {
-		i = next[0]
-		next[0] += 1
-		let more = i<len(jobs)
-		if !more { break }
-		solve_path(me, pairs.the(jobs[i]), pairs.the(lanes_[lane]))
+// Each lane owns its search scratch and output. The shared grid and step
+// masks have been prepared on the caller before any lane starts.
+struct _Answer { out: [vec.V3], found: bool, hpa: int }
+
+fn _solve_lane(me: MapGrid, jobs: [MapPathJob?], lane, width: int) -> [_Answer] {
+	let answers: [_Answer] = []
+	let search = new_path_search()
+	var i = lane
+	while i<len(jobs) {
+		let from = pairs.the(jobs[i])
+		let j = new_map_path_job()
+		j.sx = from.sx
+		j.sy = from.sy
+		j.gx = from.gx
+		j.gy = from.gy
+		j.end_a = from.end_a
+		j.end_b = from.end_b
+		j.to = from.to
+		j.layer = from.layer
+		j.max_nodes = from.max_nodes
+		j.goal_ok = from.goal_ok
+		j.aside = from.aside
+		j.stage = from.stage
+		j.route = from.route
+		j.route_hpa = from.route_hpa
+		j.path_clear = from.path_clear
+		j.path_soft = from.path_soft
+		j.steps = from.steps
+		j.open = from.open
+		solve_path(me, j, search)
+		push(answers, _Answer { out: j.out, found: j.found, hpa: j.hpa })
+		i += width
 	}
+	return answers
 }
 
-fn solve_paths(me: MapGrid, jobs: [MapPathJob?], pool: worker_pool.WorkerPool?, lanes_: [PathSearch?]) {
-	if len(jobs)==0 {
-		return
-	}
+fn solve_paths(me: MapGrid, jobs: [MapPathJob?], width: int, lanes_: [PathSearch?]) {
+	if len(jobs)==0 { return }
 	let start = _start_path(me)
 	for j in jobs {
 		let t = steps_for(me, pairs.the(j).layer)
 		pairs.the(j).steps = t.steps
 		pairs.the(j).open = t.open
 	}
-	// the caches may have grown since the job was opened
-	// every lane keeps three words per cell: on huge maps fewer lanes run instead of filling the memory
-	let per_lane = max(me.w*me.h*12, 1)
-	let count_ = min(min(pool!=none ? outside.worker_pool_worker_pool_lanes(pairs.the(pool)) : 1, len(jobs)), max((128<<20)/per_lane, 1))
-	while len(lanes_)<count_ {
-		push(lanes_, new_path_search())
-	}
+	// Three words per cell, as in MapGrid.cpp. A few requests stay local.
+	let per_lane = max(long(me.w)*me.h*12, 1)
+	let count_ = len(jobs)<4 ? 1 : min(min(width, len(jobs)), max(int((128<<20)/per_lane), 1))
 	if count_<=1 {
-		for j in jobs {
-			solve_path(me, pairs.the(j), pairs.the(lanes_[0]))
-		}
+		if len(lanes_)==0 { push(lanes_, new_path_search()) }
+		for j in jobs { solve_path(me, pairs.the(j), pairs.the(lanes_[0])) }
 	} else {
-		let next: [int] = [0]
-		outside.worker_pool_parallel_for(pairs.the(pool), count_, p1 => _step_solve_paths(next, jobs, me, lanes_, p1))
+		let rows: [[_Answer]] = array(count_, [])
+		parallel for lane in 0..count_ { rows[lane] = _solve_lane(me, jobs, lane, count_) }
+		for i in 0..len(jobs) {
+			let answer = rows[i%count_][i/count_]
+			let j = pairs.the(jobs[i])
+			j.out = answer.out
+			j.found = answer.found
+			j.hpa = answer.hpa
+		}
 	}
-	for j in jobs {
-		count_path(me, pairs.the(j))
-	}
+	for j in jobs { count_path(me, pairs.the(j)) }
 	_end_path(me, start)
 }
 

@@ -102,6 +102,7 @@ struct Item {
 }
 
 struct PathBatch {
+	width: int // caller plus path workers, outside authoritative state
 	collecting: bool
 	solved: u64
 	items: [Item]
@@ -180,6 +181,7 @@ struct TriggersConfig {
 
 fn new_path_batch() -> PathBatch {
 	return PathBatch {
+		width: 1,
 		collecting: false,
 		solved: 0,
 		items: [],

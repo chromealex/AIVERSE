@@ -174,7 +174,7 @@ fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, w
 	}
 	if mode=="replay" {
 		if let bytes = read(a.replay) {
-			let answer = files.play(bytes, build, text, rep => projects.restore(rep, text))
+			let answer = files.play(bytes, build, text, rep => projects.restore_with_workers(rep, text, a.workers))
 			return Reply { code: answer.code, out: answer.out, error: answer.error }
 		} else _ { return Reply { code: 2, out: "", error: "replay: cannot open "+a.replay } }
 	}

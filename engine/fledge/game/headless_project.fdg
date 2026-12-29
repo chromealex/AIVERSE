@@ -65,12 +65,17 @@ fn prepare(a: cli.Args, read: fn(str) -> str!) -> Prepared! {
 fn open(a: cli.Args, read: fn(str) -> str!) -> Project! {
 	let p = prepare(a, read)?
 	let played = match_setup.begin(p.wish)?
+	match_run.set_path_workers(played.run, a.workers)
 	let generated = map_made.wanted(data.parse(p.wish.map_)?) ? rules_doc.json(played.s.r.b, played.s.map_) : ""
 	return Project { run: played.run, module: p.module, rules_path: p.rules_path, map_path: p.map_path, generated }
 }
 
 // A replay names its two files itself. Tile and script references use the
 // parent of the recorded rules path, without consulting the current manifest.
-fn restore(rep: replay.Replay, read: fn(str) -> str!) -> match_run.Run! {
-	return match_setup.begin(_wish(rep.module, rep.rules_path, rep.map_path, data.folder_of(rep.rules_path), read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, match_run.Role.Replay, -1, -1)?)?.run
+fn restore(rep: replay.Replay, read: fn(str) -> str!) -> match_run.Run! = restore_with_workers(rep, read, -1)
+
+fn restore_with_workers(rep: replay.Replay, read: fn(str) -> str!, workers: int) -> match_run.Run! {
+	let run = match_setup.begin(_wish(rep.module, rep.rules_path, rep.map_path, data.folder_of(rep.rules_path), read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, match_run.Role.Replay, -1, -1)?)?.run
+	match_run.set_path_workers(run, workers)
+	return run
 }
