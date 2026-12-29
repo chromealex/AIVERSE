@@ -534,3 +534,10 @@ programs that packages or tests need go there too.
 - 5,800 random meshes and as many scans (.ply, .splat, .aspl, glTF, broken ones, all options) against the C++ before: the same files, answers and
   codes. A scan of SPZ was not among them. `tools/models/test_autolod.py` passes with the new program.
 - 1.6 million triangles: 2.6 against 2.6 s; the garden scan 0.09 against 0.10 s.
+
+## Headless options
+
+`engine/fledge/headless_options.fdg` parses the arguments of
+`apps/headless/main.cpp`. The caller supplies the default project directory
+and owns environment changes, file access and execution. Check the command
+precedence and restore interval with `python3 tools/fledge/module_tests.py headless_options`.
