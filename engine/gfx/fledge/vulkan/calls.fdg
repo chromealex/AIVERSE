@@ -20,9 +20,8 @@ enum GfxOp {
 	DRAW_CHECKED // count | instances<<32, first | base vertex<<32; a pointer if the GPU adds the base vertex
 	SET_PIPELINE
 	BIND_VIEW // slot, view | sampler<<32
-	BEGIN_PASS
-	BEGIN_TARGETS
-	END_PASS
+	BEGIN_PASS // commands before it; row: begin_pass of draw.fdg, their list
+	BEGIN_TARGETS // the same
 	UPDATE_BUFFER // buffer, start, row {data, bytes}
 	UPDATE_SHARED // the same for a storage buffer
 	DRAW_INDIRECT // buffer, start; row: draws, stride
@@ -42,7 +41,7 @@ enum GfxOp {
 	DELIVER // give what has been read to C++, before a frame
 	BEGIN_FRAME // width, height
 	BEGIN_OFFSCREEN
-	END_FRAME // ticket of the picture of the frame
+	END_FRAME // ticket of the picture of the frame, commands before it, their list
 	CREATE_BUFFER
 	DESTROY_BUFFER
 	UPDATE_STORAGE
@@ -190,15 +189,19 @@ fn _draw_checked(d: s.Device, a, b: long, p: ptr) -> long {
 	return _yes(draw.draw_indexed(d, a&0xFFFFFFFF, b&0xFFFFFFFF, _high(b), a>>32&0xFFFFFFFF, !vk.is_null(p), true))
 }
 
+fn _end_frame(d: s.Device, capture: long, before: int, list: ptr) {
+	draw.play(d, list, before)
+	frame.end(d, capture)
+}
+
 // Operations without a result.
 fn _run(d: s.Device, op: GfxOp, a, b: long, p: ptr) {
 	match op {
 		GfxOp.PLAY => draw.play(d, p, int(a))
-		GfxOp.BEGIN_PASS => draw.begin_pass(d, p)
-		GfxOp.END_PASS => draw.end_pass(d)
+		GfxOp.BEGIN_PASS => draw.begin_pass(d, p, int(a))
 		GfxOp.END_COMPUTE => compute.end(d)
 		GfxOp.DELIVER => reads.deliver(d, true)
-		GfxOp.END_FRAME => frame.end(d, a)
+		GfxOp.END_FRAME => _end_frame(d, a, int(b), p)
 		GfxOp.DESTROY_BUFFER => buffers.destroy(d, int(a))
 		GfxOp.DESTROY_TEXTURE => textures.destroy(d, int(a))
 		GfxOp.DESTROY_VIEW => textures.destroy_view(d, int(a))
@@ -254,7 +257,7 @@ fn _ask(d: s.Device, op: GfxOp, a, b: long, p: ptr) -> bool {
 	return match op {
 		GfxOp.SET_PIPELINE => draw.set_pipeline(d, int(a))
 		GfxOp.BIND_VIEW => draw.bind_view(d, int(a), _low(b), _high(b))
-		GfxOp.BEGIN_TARGETS => draw.begin_targets(d, p)
+		GfxOp.BEGIN_TARGETS => draw.begin_targets(d, p, int(a))
 		GfxOp.DRAW_INDIRECT => draw.draw_indirect(d, int(a), b, s.at(p, 0), s.at(p, 1))
 		GfxOp.DRAW_GPU_INDIRECT => draw.draw_gpu_indirect(d, int(a), b)
 		GfxOp.UPDATE_BUFFER => buffers.update(d, int(a), vk.ptr_at(p, 0), s.at(p, 1), b)
@@ -314,7 +317,7 @@ fn _ask_compute(d: s.Device, op: GfxOp, a, b: long, p: ptr) -> bool {
 // 0: _run, 1: _make, 2: _ask
 fn _sort(op: GfxOp) -> int {
 	return match op {
-		GfxOp.PLAY|GfxOp.BEGIN_PASS|GfxOp.END_PASS|GfxOp.END_COMPUTE => 0
+		GfxOp.PLAY|GfxOp.BEGIN_PASS|GfxOp.END_COMPUTE => 0
 		GfxOp.DELIVER|GfxOp.END_FRAME|GfxOp.DESTROY_BUFFER|GfxOp.DESTROY_TEXTURE|GfxOp.DESTROY_VIEW|GfxOp.DESTROY_SAMPLER => 0
 		GfxOp.DESTROY_SHADER|GfxOp.DESTROY_PIPELINE|GfxOp.DESTROY_COMPUTE|GfxOp.DESTROY_TABLE|GfxOp.DESTROY_ACCEL => 0
 		GfxOp.RAY_STATS|GfxOp.END_RETIREMENT|GfxOp.END_SCOPE|GfxOp.INFO => 0
