@@ -40,7 +40,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Rays along the screen for reflections, light around and small shadows (LUMA hybrid); rays with several sources of answers; shadows in corners with ray tracing hardware alone | `mixed_screen.fdg`, `mixed_rays.fdg` | the code in `LumaWeaveHybrid{DepthDispatch,DepthPass,DepthResources,AtlasPack,StreamingDepth,FusedDispatch,Resolve,Composite,CompositeBridge,ViewRuntime,PipelineOwner,Coordinator}.h` and `LumaWeaveHybrid{BackendPolicy,LightingDispatch,EvidenceFusion,EvidenceConvert,MaterialQuery,NativeQuery,NativeBatch,NativeRuntime,NativeAoFrame,TraceFrame,AoRuntime,AoOwner}.h` |
 | Shadows in corners for a whole scene: what they may cost, the things that are drawn as a scene for rays, where their triangles come from | `ao_policy.fdg`, `ao_capture.fdg`, `ao_sources.fdg` | the code in `HybridAoScenePolicy.h`, `HybridAoReceiverRegion.h`, `HybridAoReactiveHistory.h`, `LumaWeaveHybridAo{RendererCapture,GpuSources,GeometryCooker,SoftwarePublication}.h` |
 | Direct light of lamps on the whole screen, its trees of triangles, the packet with the maps of lamps, pictures that wait | `luma_screen.fdg`, `luma_send.fdg`, `shadow_packet.fdg` | the code in `LumaWeaveScreenMetal.h`, `LumaWeavePagedGeometryUpload.h`, `LumaWeaveShadowGpu{Packet,Upload}.h`, `LumaWeaveShadowDiagnostics.h`, `LumaWeaveTextureRetirement.h` |
-| The light of LUMA in the finished picture: which view it may light, how fine, the pictures of materials and sides, the pass that adds it | `luma_layer.fdg`, `luma_owner.fdg` | the direct light half of `LumaWeavePostProcess.h`; **moved, waits for the switch**, the shadows in corners of that file are still C++ |
+| The light of LUMA in the finished picture: which view it may light, how fine, the pictures of materials and sides, the pass that adds it | `luma_layer.fdg`, `luma_owner.fdg` | the direct light half of `LumaWeavePostProcess.h`; moved, waits for the switch |
+| Shadows in corners for a view: what is asked, trees for the rays, who traces, pictures of before, the pass that adds them; light of mixed rays | `ao_layer.fdg`, `ao_owners.fdg`, `ao_scene.fdg` | the other half of `LumaWeavePostProcess.h` with the state that the C++ around the `ao_*` files holds; moved, waits for the switch |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
@@ -1069,6 +1070,20 @@ comparison: trees made by the card, and what the layer only hands on to the effe
 
 `GPU-TWIN`: the LUMA kernels in `engine/compute/shaders`. `SIMD: exempt`: a few numbers for each call.
 
+### Shadows in corners
+
+`ao_scene.fdg` says what a request, a tree and a picture are and which are good. `ao_owners.fdg` holds what the C++ around the `ao_*` files holds: kernels, trees
+of the processor and of the card, pictures of before, movement, the hardware and the times. `ao_layer.fdg` is the other half of `LumaWeavePostProcess.h`: a
+request before the frame, the tree when the renderer has one, the choice of who traces, the picture. They call the `ao_*` modules directly. In 480 random games
+of 80 frames, half of them with a card that fails, the calls of the card and all answers are those of the old class, GCC and Clang (26860 pictures by the
+software, 736 by the hardware, 1392 with a history, 361 where the hardware checks the software, 88 where it goes ahead). Not in the comparison: `mix_light`
+(the light of mixed rays put into the picture; its parts are compared in `mixed_screen.fdg`) and exceptions of the C++.
+
+`GPU-TWIN`: the ambient occlusion kernels in `engine/compute/shaders`. `SIMD: exempt`: a few numbers for each call.
+
+## Ready, waits for its callers
+
+- `engine/render/LumaWeavePostProcess.h`: `ao_layer.fdg`
 ## Ready, waits for its callers
 
 The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
