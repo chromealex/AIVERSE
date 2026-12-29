@@ -32,7 +32,9 @@ fn text_of(d: Doc, row: int) -> str {
 // The row after a value.
 fn after(d: Doc, row: int) -> int {
 	let rows = d.rows
-	if rows[row].kind<data.LIST { return row+1 }
+	let first = rows[row]
+	if first.kind<data.LIST { return row+1 }
+	if first.to>row { return first.to }
 	var at = row
 	var left = 1
 	while left>0 {
@@ -87,11 +89,15 @@ fn get(o: Object, name: str) -> At {
 fn value_of(d: Doc, at: At, name: str) -> At {
 	if kind_of(d, at)!=data.OBJECT { return At { row: -1 } }
 	let rows = d.rows
+	let size = len(name)
+	let head = size>0 ? int(name[0]) : 0
+	let text = d.text
 	var row = at.row+1
 	for _ in 0..rows[at.row].count {
 		let x = rows[row]
-		if x.to-x.from==len(name)&&says(d, row, name) { return At { row: row+1 } }
-		row = after(d, row+1)
+		if x.to-x.from==size&&(size==0||x.count>0||int(text[x.from])==head)&&says(d, row, name) { return At { row: row+1 } }
+		let v = rows[row+1]
+		row = v.kind<data.LIST ? row+2 : v.to>row ? v.to : after(d, row+1)
 	}
 	return At { row: -1 }
 }

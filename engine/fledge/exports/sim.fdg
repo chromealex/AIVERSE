@@ -25,6 +25,7 @@ use card_game
 use card_library
 use card_stack
 use carrying
+use city_politics
 use climate
 use cloth
 use combat
@@ -44,6 +45,7 @@ use habits
 use handling
 use heat
 use herds
+use hero_match
 use house_kit
 use house_rows
 use house_sign
@@ -92,11 +94,13 @@ use puzzle_pipes
 use puzzle_rules
 use puzzle_tiles
 use puzzles
+use quests
 use race
 use race_driver
 use rails
 use real
 use recipe_file
+use relations
 use rhythm
 use road_grip
 use room_run
@@ -134,6 +138,7 @@ use temper
 use tension
 use tornado
 use traffic
+use transit
 use traversal
 use turn_order
 use vehicle
@@ -2351,5 +2356,75 @@ fn _told(rows: [long]?, ok: [int]) -> [long] {
 	ok[0] = breaking_things.step(breaking_things.Things { things, rules, steps, pieces }, now, blows, out, falls) ? 1 : 0
 	out[0] = long(len(out))
 	for v in falls { push(out, v) }
+	return out
+}
+
+// People of a settlement, politics of a city, buses, quests, heroes: relations.fdg, city_politics.fdg, transit.fdg, quests.fdg, hero_match.fdg.
+@export(nemi_fdg_relations_sound) fn relations_sound(kinds: [long]) -> bool = relations.sound_kinds(kinds)
+@export(nemi_fdg_relations_opinion) fn relations_opinion(c: [long], bits: int, felt: [long], b: long) -> long = relations.opinion(c, bits, felt, b)
+@export(nemi_fdg_relations_mood) fn relations_mood(c, bits, felt: [long]) -> long = relations.mood(c, bits, felt)
+@export(nemi_fdg_relations_step) fn relations_step(c, kinds, people, links, thoughts, owners: [long], tick: long, orders: [long], sizes: [int]) -> [long] = relations.step(c, kinds, relations.State { people, relations: links, memories: thoughts, owners }, tick, orders, sizes)
+@export(nemi_fdg_politics_sound_settings) fn politics_sound_settings(c: [long]) -> bool = city_politics.sound_settings(c)
+@export(nemi_fdg_politics_sound) fn politics_sound(services: [long], reach: [real.Fix], edicts, shifts, factions, cares: [long]) -> bool = city_politics.sound_book(city_politics.Book { services, reach, edicts, shifts, factions, cares })
+@export(nemi_fdg_politics_sound_float) fn politics_sound_float(services: [long], reach: [real.Float], edicts, shifts, factions, cares: [long]) -> bool = city_politics.sound_book(city_politics.Book { services, reach, edicts, shifts, factions, cares })
+@export(nemi_fdg_politics_step) fn politics_step(c, services: [long], reach: [real.Fix], edicts, shifts, factions, cares, purse, lots: [long], spots: [real.Fix], active, cover, approval: [long], many: [int], tick: long, orders: [long], order_at: [real.Fix], told: [long], ok: [int]) -> [long] {
+	var events: [long] = []
+	ok[0] = city_politics.step(c, city_politics.Book { services, reach, edicts, shifts, factions, cares }, city_politics.City { purse, lots, places: spots, active, cover, approval, many }, tick, orders, order_at, told, events) ? 1 : 0
+	return events
+}
+@export(nemi_fdg_politics_step_float) fn politics_step_float(c, services: [long], reach: [real.Float], edicts, shifts, factions, cares, purse, lots: [long], spots: [real.Float], active, cover, approval: [long], many: [int], tick: long, orders: [long], order_at: [real.Float], told: [long], ok: [int]) -> [long] {
+	var events: [long] = []
+	ok[0] = city_politics.step(c, city_politics.Book { services, reach, edicts, shifts, factions, cares }, city_politics.City { purse, lots, places: spots, active, cover, approval, many }, tick, orders, order_at, told, events) ? 1 : 0
+	return events
+}
+@export(nemi_fdg_transit_sound) fn transit_sound(lines, stops, travel, known: [long], change, most: long) -> bool = transit.sound(transit.Net { lines, stops, travel, known, change, most })
+// When it arrives, then its legs; nothing if there is no way.
+@export(nemi_fdg_transit_way) fn transit_way(lines, stops, travel, known: [long], change, most, from, to, time: long) -> [long] {
+	let found = transit.way(transit.Net { lines, stops, travel, known, change, most }, from, to, time)
+	var out: [long] = []
+	if found.arrival<0 { return out }
+	push(out, found.arrival)
+	for x in found.legs { push(out, x) }
+	return out
+}
+@export(nemi_fdg_transit_step) fn transit_step(lines, stops, travel, known: [long], change, most: long, groups, vehicles, riders, routes, legs, demands: [long], tick: long, sizes: [int], sums: [long]) -> [long] = transit.step(transit.Net { lines, stops, travel, known, change, most }, transit.State { groups, vehicles, riders, routes, legs }, demands, tick, transit.Told { sizes, sums })
+@export(nemi_fdg_quests_sound) fn quests_sound(book, stages, goals, branches, before: [long]) -> bool = quests.sound(quests.Book { quests: book, stages, goals, branches, before })
+@export(nemi_fdg_quests_sound_one) fn quests_sound_one(book, stages, goals, branches, before: [long]) -> bool = quests.sound_quest(quests.Book { quests: book, stages, goals, branches, before }, 0)
+fn _quest_rows(l: quests.Log, notes: [long], sizes: [int]) -> [long] {
+	let out = l.quests
+	sizes[0] = len(out)
+	for x in l.counts { push(out, x) }
+	sizes[1] = len(l.counts)
+	for x in notes { push(out, x) }
+	sizes[2] = 1
+	return out
+}
+// Gives the progress, the counts and the notes one after the other.
+@export(nemi_fdg_quests_step) fn quests_step(book, stages, goals, branches, before, now, counts, tracked: [long], tick: long, orders, happened: [long], sizes: [int]) -> [long] {
+	let log = quests.Log { quests: now, counts, tracked }
+	var notes: [long] = []
+	return quests.step(quests.Book { quests: book, stages, goals, branches, before }, log, tick, orders, happened, notes) ? _quest_rows(log, notes, sizes) : notes
+}
+@export(nemi_fdg_quests_migrate) fn quests_migrate(book, stages, goals, branches, before, now, counts: [long], tick: long, sizes: [int]) -> [long] {
+	let log = quests.Log { quests: now, counts, tracked: [] }
+	var notes: [long] = []
+	return quests.migrate(quests.Book { quests: book, stages, goals, branches, before }, log, tick, notes) ? _quest_rows(log, notes, sizes) : notes
+}
+@export(nemi_fdg_draft_sound) fn draft_sound(turns: [long], ticks: long, pool: [long]) -> bool = hero_match.sound_draft(turns, ticks, pool)
+@export(nemi_fdg_draft_step) fn draft_step(turns: [long], ticks: long, pool, now, gone: [long], tick: long, choices: [long], ok: [int]) -> [long] = hero_match.draft(turns, ticks, pool, now, gone, tick, choices, ok)
+@export(nemi_fdg_heroes_sound) fn heroes_sound(c, items, parts: [long]) -> bool = hero_match.sound_shop(c, hero_match.Shop { items, parts })
+// Heroes change in place. Gives what they have, the blows, the parcels and the events one after the other.
+@export(nemi_fdg_heroes_step) fn heroes_step(c, items, parts, heroes, things, blows, parcels: [long], tick: long, orders: [long], sizes: [int]) -> [long] {
+	var events: [long] = []
+	let m = hero_match.Match { heroes, things, blows, parcels }
+	if !hero_match.step(c, hero_match.Shop { items, parts }, m, tick, orders, events) { return events }
+	let out = m.things
+	sizes[0] = len(out)
+	for x in m.blows { push(out, x) }
+	sizes[1] = len(m.blows)
+	for x in m.parcels { push(out, x) }
+	sizes[2] = len(m.parcels)
+	for x in events { push(out, x) }
+	sizes[3] = 1
 	return out
 }

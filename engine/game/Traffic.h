@@ -25,6 +25,7 @@
 #include <algorithm>
 #include "../core/Fixed.h"
 #include "../data/Json.h"
+#include "engine/game/fledge/TrafficWays.h"
 #include "engine/mechanics/Traffic.h"
 #include "GameState.h"
 
@@ -367,6 +368,7 @@ struct TrafficData {
     bool coldTripCatchUp = false; // authored root simulationLod opt-in; never serialized runtime state
     bool base = false; int baseLimits[4] = {0, 0, 0, 0};   // scaleLimits: the rules' own limits
     lib::mechanics::TrafficNet net;
+    fledge::StreetRows rows;                 // the net for Fledge, made with the pedestrian graph
     std::vector<std::array<Real, 4>> noParking;   // map traffic.noParking: [x0, z0, x1, z1] cell rectangles where nobody parks
     std::vector<uint32_t> offset;           // per junction: signal phase offset (ticks)
     std::vector<uint8_t> walk;              // per cell: sidewalk or crossing (pedestrian graph)

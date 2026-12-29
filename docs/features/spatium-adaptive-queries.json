@@ -328,7 +328,6 @@
     "engine/render/StaticPointShadows.h",
     "engine/render/StrataSourceSeams.cpp",
     "engine/spatial/MedianSplitHierarchy.h",
-    "engine/spatial/SphereCellBins.h",
     "engine/toolkit/voxel/VoxelQuery.h",
     "engine/spatial/FixedGridRay.h",
     "tests/libraries/spatium_migrations_render.cpp",

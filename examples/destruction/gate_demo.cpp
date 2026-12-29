@@ -15,6 +15,7 @@
 #include "engine/render/HeadlessModelFrame.h"
 #include "engine/render/Model.h"
 #include "engine/sim/Simulation.h"
+#include "examples/destruction/Rows.h"
 #include <nemilib/modeling/Modeling.h>
 #include <cstdio>
 #include <cstdlib>
@@ -36,18 +37,23 @@ struct Host final {
     bool serializeState(Simulation&, Archive& ar) { return ar.ok(); }
 };
 
+// A pillar or the lintel (fledge/gate.fdg), metres.
 struct Part {
-    const char* id;
+    std::string id;
     ds::ShardVec lo, hi;
     int pieces;
     std::uint64_t seed;
 };
-// Metres. Pillars 1.4 x 3 x 1, lintel 7 x 1 x 1 on top.
-const Part kParts[] = {
-    {"pillar_l", {0, 0, -0.5}, {1.4, 3, 0.5}, 12, 11},
-    {"pillar_r", {5.6, 0, -0.5}, {7, 3, 0.5}, 12, 12},
-    {"lintel", {0, 3, -0.5}, {7, 4, 0.5}, 14, 13},
-};
+std::vector<Part> gateParts() {
+    std::vector<Part> out;
+    const auto rows = wreck::list<double>(nemi_wreck_gate_blocks());
+    const double* r = rows.data();
+    for (const auto& id : wreck::lines(nemi_wreck_gate_names())) {
+        out.push_back({id, {r[0], r[1], r[2]}, {r[3], r[4], r[5]}, int(r[6]), std::uint64_t(r[7])});
+        r += 8;
+    }
+    return out;
+}
 
 Real metres(double v) { return Real::fromRatio(static_cast<std::int64_t>(std::llround(v * 256)), 256); }
 
@@ -58,6 +64,7 @@ struct Scene {
 
 Scene buildScene() {
     // 1. Modeling document: three boxes, each fractured into Voronoi pieces.
+    const auto parts = gateParts();
     auto doc = md::emptyDocument();
     auto mats = Json::array();
     auto stone = Json::object();
@@ -68,7 +75,7 @@ Scene buildScene() {
     mats.push(stone);
     doc.set("materials", mats);
     auto& nodes = doc.member("nodes");
-    for (const auto& p : kParts) {
+    for (const auto& p : parts) {
         auto n = Json::object();
         n.set("id", Json::string(p.id));
         n.set("material", Json::string("stone"));
@@ -90,10 +97,10 @@ Scene buildScene() {
     };
     std::vector<Piece> pieces;
     std::vector<std::tuple<std::string, std::string, double>> bonds;
-    for (int k = 0; k < 3; ++k) {
-        const auto f = md::fractureDocument(doc, kParts[k].id, kParts[k].pieces, kParts[k].seed);
+    for (std::size_t k = 0; k < parts.size(); ++k) {
+        const auto f = md::fractureDocument(doc, parts[k].id, parts[k].pieces, parts[k].seed);
         doc = f["document"];
-        for (const auto& p : f["pieces"].items()) pieces.push_back({p.getStr("id"), k});
+        for (const auto& p : f["pieces"].items()) pieces.push_back({p.getStr("id"), int(k)});
         for (const auto& b : f["bonds"].items()) bonds.emplace_back(b.getStr("a"), b.getStr("b"), b["area"].toDouble());
     }
     const auto built = md::build(doc);
@@ -116,7 +123,7 @@ Scene buildScene() {
             }
         auto shape = ds::shapeFromMesh(pos, idx);
         if (!shape.valid()) continue;
-        ds::markCutFaces(shape, ds::boxShape(kParts[piece.part].lo, kParts[piece.part].hi));
+        ds::markCutFaces(shape, ds::boxShape(parts[std::size_t(piece.part)].lo, parts[std::size_t(piece.part)].hi));
         ds::ShardVec lo{1e30, 1e30, 1e30}, hi{-1e30, -1e30, -1e30};
         for (const auto& f : shape.faces)
             for (const auto& p : f.loop)
@@ -136,20 +143,21 @@ Scene buildScene() {
         scene.shapes.push_back(std::move(shape));
     }
     // 3. Bonds: modeling's shared cell faces inside a part, plus pillar tops to the lintel bottom by overlap area.
-    const double lintelPerM2 = 60;  // mortar joints of the lintel: the span snaps once a pillar goes
-    const double pillarPerM2 = 250;
-    for (const auto& [a, b, area] : bonds)
-        if (index.count(a) && index.count(b))
-            scene.asset.bonds.push_back({index[a], index[b], std::max<std::int64_t>(1, std::llround(area * (a.rfind("lintel", 0) == 0 ? lintelPerM2 : pillarPerM2)))});
-    const Real top = metres(3);
-    for (int i = 0; i < int(scene.asset.chunks.size()); ++i)
-        for (int j = 0; j < int(scene.asset.chunks.size()); ++j) {
-            const auto &A = scene.asset.chunks[std::size_t(i)].box, &B = scene.asset.chunks[std::size_t(j)].box;
-            if (!(A.max.y == top && B.min.y == top && A.min.y < top && B.max.y > top)) continue;
-            const double ox = std::min(A.max.x, B.max.x).toDouble() - std::max(A.min.x, B.min.x).toDouble();
-            const double oz = std::min(A.max.z, B.max.z).toDouble() - std::max(A.min.z, B.min.z).toDouble();
-            if (ox > 0.05 && oz > 0.05) scene.asset.bonds.push_back({i, j, std::max<std::int64_t>(1, std::llround(ox * oz * 30))});
-        }
+    std::vector<double> areas, boxes;
+    std::vector<std::int32_t> lintel;
+    for (const auto& [a, b, area] : bonds) {
+        areas.push_back(area);
+        lintel.push_back(a.rfind("lintel", 0) == 0);
+    }
+    const fl_arr_long strengths = nemi_wreck_gate_strengths(wreck::row(areas), wreck::row(lintel));
+    for (std::size_t k = 0; k < bonds.size(); ++k) {
+        const auto a = index.find(std::get<0>(bonds[k])), b = index.find(std::get<1>(bonds[k]));
+        if (a != index.end() && b != index.end()) scene.asset.bonds.push_back({a->second, b->second, strengths.ptr[k]});
+    }
+    for (const auto& c : scene.asset.chunks)
+        for (const Real v : {c.box.min.x, c.box.min.y, c.box.min.z, c.box.max.x, c.box.max.y, c.box.max.z}) boxes.push_back(v.toDouble());
+    const fl_arr_long seats = nemi_wreck_gate_seats(wreck::row(boxes));
+    for (const std::int64_t* s = seats.ptr; s != seats.ptr + seats.len; s += 3) scene.asset.bonds.push_back({int(s[0]), int(s[1]), s[2]});
     scene.asset.id = "demo.stone_gate";
     ds::RuntimeFracture rf;
     rf.pieces = 7;
@@ -201,24 +209,8 @@ std::unique_ptr<render::Model> frameModel(const World& w, ds::ShardShapes& shape
         const auto pose = ds::chunkPose(w, e);
         auto mesh = ds::shardMesh(shape);
         // Pull every vertex 1.5 cm towards the centre so the cracks between pieces read in the frame.
-        double cx = 0, cy = 0, cz = 0;
-        const std::size_t nv = mesh.positions.size() / 3;
-        for (std::size_t k = 0; k < nv; ++k) {
-            cx += mesh.positions[k * 3];
-            cy += mesh.positions[k * 3 + 1];
-            cz += mesh.positions[k * 3 + 2];
-        }
-        cx /= double(nv);
-        cy /= double(nv);
-        cz /= double(nv);
-        for (std::size_t k = 0; k < nv; ++k) {
-            const double dx = mesh.positions[k * 3] - cx, dy = mesh.positions[k * 3 + 1] - cy, dz = mesh.positions[k * 3 + 2] - cz;
-            const double len = std::sqrt(dx * dx + dy * dy + dz * dz), f = len > 0.03 ? (len - 0.015) / len : 0.5;
-            mesh.positions[k * 3] = float(cx + dx * f);
-            mesh.positions[k * 3 + 1] = float(cy + dy * f);
-            mesh.positions[k * 3 + 2] = float(cz + dz * f);
-        }
-        const double tint = double(e.index * 2654435761u % 97) / 97 * .08;
+        nemi_wreck_pull(wreck::row(mesh.positions), {}, .015, .03, .5);
+        const double tint = nemi_wreck_gate_tint(e.index);
         const std::uint32_t outside = rgb(.58 + tint, .56 + tint, .52 + tint), inside = rgb(.80, .74, .62);
         for (int pass = 0; pass < 2; ++pass) {
             const auto& tri = pass ? mesh.interior : mesh.exterior;

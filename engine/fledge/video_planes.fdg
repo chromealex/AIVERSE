@@ -60,6 +60,19 @@ fn paired(u: [u8], u_step: long, v: [u8], v_step: long, n, rows: int, to: [u8], 
 	}
 }
 
+// The same for colours that lie `step` bytes from each other.
+fn stepped(u: [u8], u_step: long, v: [u8], v_step: long, step, n, rows: int, to: [u8], to_step: long) {
+	for y in 0..rows {
+		let a = y*u_step
+		let c = y*v_step
+		let b = y*to_step
+		for x in 0..n {
+			to[b+2*x] = u[a+long(x)*step]
+			to[b+2*x+1] = v[c+long(x)*step]
+		}
+	}
+}
+
 // A webcam (YUYV): brightness of a pixel is every second byte, colours come once for two pixels and are the mean of two rows.
 fn webcam(from: [u8], step: long, w, h: int, y_to: [u8], y_step: long, c_to: [u8], c_step: long) {
 	for y in 0..h {

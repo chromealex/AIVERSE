@@ -34,6 +34,16 @@ typedef struct { const char *ptr; int64_t len; } fl_str;
 static inline fl_str fl_cstr(const char *s) { fl_str r; r.ptr = s; r.len = -1; return r; }
 #endif
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_str) == FL_ALIGNOF(int64_t));
+typedef struct Shown { int32_t parts; int32_t fx; int32_t fbx; int32_t legacy; int32_t obj; int32_t blp; int32_t fx_files; } Shown; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Shown) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(Shown) == 4);
+FL_STATIC_ASSERT(offsetof(Shown, parts) == 0);
+FL_STATIC_ASSERT(offsetof(Shown, fx) == 4);
+FL_STATIC_ASSERT(offsetof(Shown, fbx) == 8);
+FL_STATIC_ASSERT(offsetof(Shown, legacy) == 12);
+FL_STATIC_ASSERT(offsetof(Shown, obj) == 16);
+FL_STATIC_ASSERT(offsetof(Shown, blp) == 20);
+FL_STATIC_ASSERT(offsetof(Shown, fx_files) == 24);
 #ifndef FL_TYPE_fl_arr_str
 #define FL_TYPE_fl_arr_str
 typedef struct { fl_str *ptr; int64_t len; } fl_arr_str;
@@ -53,6 +63,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__int) == FL_ALIGNOF(void *));
 #define FL_TYPE_fl_fn_void__int
 typedef struct { int32_t (*fn)(void *ctx); void *ctx; } fl_fn_void__int;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__int) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_u8
+#define FL_TYPE_fl_arr_u8
+typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_str_str_str__str
+#define FL_TYPE_fl_fn_str_str_str__str
+typedef struct { fl_str (*fn)(void *ctx, fl_str, fl_str, fl_str); void *ctx; } fl_fn_str_str_str__str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_str_str__str) == FL_ALIGNOF(void *));
 #endif
 
 /* the library: nemi_build_fdg_init is optional (the first call does it); see spec/export.md */
@@ -91,6 +111,25 @@ int32_t nemi_build_fdg_folder_files(fl_str root, fl_arr_str keep, fl_arr_str wit
 int32_t nemi_build_fdg_scratch(fl_str base, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
 fl_str nemi_build_fdg_quoted(fl_str text);
+int32_t nemi_build_fdg_modules_of_rules(fl_arr_u8 text);
+int32_t nemi_build_fdg_modules_of_map(fl_arr_u8 text);
+bool nemi_build_fdg_modules_fx(fl_arr_u8 text);
+int32_t nemi_build_fdg_modules_asked(fl_str game, fl_str target, int32_t *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+int32_t nemi_build_fdg_modules_options(fl_str game, fl_str target, Shown shown, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+fl_arr_str nemi_build_fdg_modules_of_scene(void);
+int32_t nemi_build_fdg_project_files(fl_str root, int32_t want);
+int32_t nemi_build_fdg_project_parts(fl_str root, fl_str game, int32_t *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+int32_t nemi_build_fdg_project_roads(fl_str root, fl_str game, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+int32_t nemi_build_fdg_project_options(fl_str root, fl_str game, fl_str target, int32_t files, int32_t parts, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+int32_t nemi_build_fdg_platform_build(fl_str host, fl_str home, fl_arr_str names, fl_arr_str values, int32_t flags, fl_arr_str system, fl_str mark, fl_arr_str facts, fl_str target, fl_fn_str__void say, fl_fn_str__int run, fl_fn_str_str_str__str ask); /* 0: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+int32_t nemi_build_fdg_command(fl_str host, fl_str home, fl_arr_str names, fl_arr_str values, int32_t flags, fl_arr_str system, fl_str mark, fl_arr_str facts, fl_arr_str args, fl_fn_str__void say, fl_fn_str__int run, fl_fn_str_str_str__str ask, int32_t *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+int32_t nemi_build_fdg_plugins_prepare(fl_str mark, fl_str engine, fl_str project, fl_str game, fl_str platform, fl_str only, fl_str dir, fl_fn_str__void say, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+int32_t nemi_build_fdg_brand_files(fl_str project, fl_str game, fl_str name, fl_str program, fl_str id, fl_str orientation, fl_str platform, fl_str dir, fl_fn_str_str_str__str ask, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
 
 #ifdef __cplusplus
 }

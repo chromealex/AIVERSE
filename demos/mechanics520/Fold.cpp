@@ -85,39 +85,9 @@ void draw(const World& world, Set& s) {
         const auto seam = hall.link.from.x < 5_fx ? 1 : 2;
         const bool open = visibleFoldPoint(hall.seams, seam, hall.link, {},
             [&](Vec3 p) { return hall.resident(p); }).has_value();
-        const bool inB = actor.body.position.x > 5_fx;
-        const Paint light{open ? mint : coral, .7f};
-        // Two halls that touch only through the seam. The gate of B is turned by 90 degrees.
-        const float3 gate[]{{-3.7f, 0, -2.5f}, {1.6f, 0, 0}};
-        const float yaw[]{0, demo::kPi / 2};
-        for (int i = 0; i < 2; ++i) {
-            const float x = i ? 3.9f : -3.7f;
-            const uint32_t trim = i ? violet : blue;
-            const float fade = i && !hall.loaded ? .22f : 1; // an unloaded hall is only an outline
-            s.box({x, .1f, 0}, {5.6f, .2f, 6.4f}, {i ? 0x4a4478u : 0x35587au, 0, fade}, 0, .06f);
-            for (float dx : {-2.5f, 2.5f}) for (float z : {-2.9f, 2.9f}) {
-                s.rod({x + dx, .2f, z}, {x + dx, 2.7f, z}, .2f, {stone, 0, fade});
-                s.box({x + dx, 2.8f, z}, {.6f, .22f, .6f}, {trim, .1f, fade});
-            }
-            for (float z : {-1.6f, 0.f, 1.6f}) s.bar({x, .215f, z}, {5.2f, .03f, .05f}, {trim, .3f, fade});
-            for (float dx : {-1.6f, 0.f, 1.6f}) s.bar({x + dx, .215f, 0}, {.05f, .03f, 6.f}, {trim, .3f, fade});
-            const Set::Place here(s, Set::at(gate[i], yaw[i]));
-            s.ring({0, 1.75f, 0}, {0, 0, 1}, 1.55f, .15f, {trim, .15f, fade, .7f});
-            s.ring({0, 1.75f, 0}, {0, 0, 1}, 1.36f, .06f, {light.rgb, .8f, fade});
-            s.rod({0, 1.75f, -.015f}, {0, 1.75f, .015f}, 1.34f, {open ? mint : coral, .35f, open ? .30f : .7f, .9f});
-            if (open) for (int j = 0; j < 3; ++j) s.ring({0, 1.75f, .02f}, {0, 0, 1}, .15f + (float(j) + s.beat(.5f)) * .4f, .02f, {white, .8f, .5f});
-        }
-        // The courier leaves one gate and appears from the other, already turned.
-        const float f = 1.f - float(actor.arrival) / 20.f;
-        const float3 from = gate[inB ? 1 : 0], to = inB ? float3{4.4f, 0, 0} : float3{-3.7f, 0, .6f};
-        const float dx = num(actor.body.facing.x), dz = num(actor.body.facing.z);
-        const float3 at{from.x + (to.x - from.x) * f, .2f, from.z + (to.z - from.z) * f};
-        s.robot(at, std::atan2(dx, dz), amber, actor.arrival ? float(actor.arrival) * .6f : 0, 1.05f);
-        if (actor.blocked) { // refused at the seam
-            s.ring({at.x, .25f, at.z}, {0, 1, 0}, .85f, .05f, {coral, .9f});
-            for (float side : {-1.f, 1.f}) s.rod({at.x - .28f * side, 2.45f, at.z}, {at.x + .28f * side, 3.f, at.z}, .06f, {coral, .9f});
-        }
-        s.arrow({at.x + dx * .8f, .3f, at.z + dz * .8f}, {at.x + dx * 1.9f, .3f, at.z + dz * 1.9f}, .06f, {amber, .7f});
+        const auto& body = actor.body;
+        s.add(nemi_demos_lab_fold(s.seconds, open, hall.loaded, body.position.x > 5_fx, actor.blocked, int(actor.arrival),
+            num(body.facing.x), num(body.facing.z)));
     });
 }
 } // namespace

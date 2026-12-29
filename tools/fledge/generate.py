@@ -36,6 +36,8 @@ LIBRARIES = {
     "nemi_menus_fdg": ROOT / "engine/ui/fledge",
     "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
     "nemi_anatomy_fdg": ROOT / "demos/anatomy-fps-spas/fledge",
+    "nemi_demos_fdg": ROOT / "demos/shared/fledge",
+    "nemi_wreck_fdg": ROOT / "examples/destruction/fledge",
 }
 # Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.
 # Direct3D and the codecs of Windows are only in programs for 64-bit Windows.
@@ -83,7 +85,7 @@ def with_likely_loops(code):
     """A loop has a copy without checks of indexes behind one long condition. GCC takes a chain of a dozen tests for one that
     hardly ever holds, and then makes no SIMD of the loop behind it. So the condition says that it holds."""
     code, count = QUICK.subn(r"\1if (__builtin_expect_with_probability(\2, 1, 1.0)) {", code)
-    if not count:
+    if not count and len(code) > 1_000_000:  # a small library may have no such loop
         sys.exit("no loops without checks found in the generated C: has the compiler changed?")
     return code
 

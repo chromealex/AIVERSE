@@ -1,0 +1,291 @@
+// Quests in stages (nemilib/mechanics/QuestJournal.h): goals that are counted, branches to choose, limits of time, and what the journal says about it.
+
+const QUEST = 10 // id, version, first and end of its stages, first and end of what must be done before, 1 for repeatable, 1 for may be given up, stage to fall back to, 1 if it calls itself otherwise
+const STAGE = 7 // id, first and end of its goals, first and end of its branches, next stage or 0, ticks it may take or 0
+const GOAL = 4 // id, which event, how many, 1 for optional
+const BRANCH = 2 // choice, next stage or 0
+const PROGRESS = 8 // quest, status, stage, version, tick when the stage began, how often it ended, first and end of its counts; rising by quest
+const COUNT = 2 // goal, how many; rising in a quest
+const ORDER = 3 // what, quest, choice
+const HAPPENED = 2 // which event, how many
+const NOTE = 5 // quest, stage, goal, value, what
+const MANY = 4096
+
+const ACTIVE = 0
+const COMPLETED = 1
+const FAILED = 2
+const ABANDONED = 3
+
+const STARTED = 0
+const REACHED = 1
+const COUNTED = 2
+const REACHED_GOAL = 3
+const ENDED = 4 // completed, then failed and abandoned
+const MIGRATED = 7
+
+struct Book {
+	quests, stages, goals, branches, before: [long]
+}
+
+// Rows that grow; the counts of a quest move to the end when they need room.
+struct Log {
+	quests, counts: [long]
+	tracked: [long]
+}
+
+fn _find(rows: [long], size: int, id: long) -> int {
+	var low = 0
+	var high = len(rows)/size
+	if id>0&&id<=high&&rows[size*int(id-1)]==id { return int(id-1) }
+	let all = high
+	while low<high {
+		let middle = (low+high)/2
+		if rows[size*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<all&&rows[size*low]==id ? low : -1
+}
+
+// The stage of a quest, or -1.
+fn stage(b: Book, quest: int, id: long) -> int {
+	for i in int(b.quests[QUEST*quest+2])..int(b.quests[QUEST*quest+3]) { if b.stages[STAGE*i]==id { return i } }
+	return -1
+}
+
+// Whether the first numbers of some rows are above zero and no two are the same.
+fn _all_different(rows: [long], size, from, to: int) -> bool {
+	var most: long = 0
+	for i in from..to {
+		let id = rows[size*i]
+		if id<=0 { return false }
+		if id<=most { for k in from..i { if rows[size*k]==id { return false } } }
+		most = max(most, id)
+	}
+	return true
+}
+
+fn _rising(rows: [long], size, from, to: int) -> bool {
+	for i in from+1..to { if rows[size*i]<=rows[size*(i-1)] { return false } }
+	return true
+}
+
+fn sound_quest(b: Book, quest: int) -> bool {
+	let q = QUEST*quest
+	let from = int(b.quests[q+2])
+	let to = int(b.quests[q+3])
+	if b.quests[q]<=0||b.quests[q+1]==0||from==to||to-from>256||!_different(b.stages, STAGE, from, to) { return false }
+	for i in from..to {
+		let s = STAGE*i
+		let first = int(b.stages[s+1])
+		let end = int(b.stages[s+2])
+		if end-first>64||!_different(b.goals, GOAL, first, end) { return false }
+		for g in first..end { if b.goals[GOAL*g+1]<=0||b.goals[GOAL*g+2]<1 { return false } }
+		if b.stages[s+5]!=0&&stage(b, quest, b.stages[s+5])<0 { return false }
+		for k in int(b.stages[s+3])..int(b.stages[s+4]) { if b.branches[BRANCH*k]<=0||b.branches[BRANCH*k+1]!=0&&stage(b, quest, b.branches[BRANCH*k+1])<0 { return false } }
+	}
+	return b.quests[q+8]==0||stage(b, quest, b.quests[q+8])>=0
+}
+
+// Rising rows need one look, others are sorted first.
+fn _different(rows: [long], size, from, to: int) -> bool {
+	if to-from<=16||_rising(rows, size, from, to) { return _all_different(rows, size, from, to) }
+	var ids: [long] = []
+	for i in from..to { push(ids, rows[size*i]) }
+	sort(ids)
+	return ids[0]>0&&_rising(ids, 1, 0, len(ids))
+}
+
+fn sound(b: Book) -> bool {
+	for i in 0..len(b.quests)/QUEST {
+		let q = QUEST*i
+		if b.quests[q+9]!=0||!sound_quest(b, i) { return false }
+		for k in int(b.quests[q+4])..int(b.quests[q+5]) { if b.before[k]==b.quests[q]||_find(b.quests, QUEST, b.before[k])<0 { return false } }
+	}
+	return true
+}
+
+fn _count(l: Log, p: int, goal: long) -> long {
+	for i in int(l.quests[p+6])..int(l.quests[p+7]) { if l.counts[COUNT*i]==goal { return l.counts[COUNT*i+1] } }
+	return 0
+}
+
+fn _set(l: Log, p: int, goal, value: long) {
+	var from = int(l.quests[p+6])
+	var to = int(l.quests[p+7])
+	for i in from..to {
+		if l.counts[COUNT*i]==goal {
+			l.counts[COUNT*i+1] = value
+			return
+		}
+	}
+	if to!=len(l.counts)/COUNT {
+		let first = len(l.counts)/COUNT
+		for i in COUNT*from..COUNT*to { push(l.counts, l.counts[i]) }
+		from = first
+		to = len(l.counts)/COUNT
+		l.quests[p+6] = from
+	}
+	push(l.counts, goal)
+	push(l.counts, value)
+	var i = to
+	while i>from&&l.counts[COUNT*(i-1)]>goal {
+		l.counts[COUNT*i] = l.counts[COUNT*(i-1)]
+		l.counts[COUNT*i+1] = l.counts[COUNT*(i-1)+1]
+		i -= 1
+	}
+	l.counts[COUNT*i] = goal
+	l.counts[COUNT*i+1] = value
+	l.quests[p+7] = to+1
+}
+
+fn _done(b: Book, l: Log, stage, p: int) -> bool {
+	for g in int(b.stages[STAGE*stage+1])..int(b.stages[STAGE*stage+2]) { if b.goals[GOAL*g+3]==0&&_count(l, p, b.goals[GOAL*g])<b.goals[GOAL*g+2] { return false } }
+	return true
+}
+
+fn _note(notes: [long], quest, stage, goal, value, kind: long) {
+	push(notes, quest)
+	push(notes, stage)
+	push(notes, goal)
+	push(notes, value)
+	push(notes, kind)
+}
+
+fn _enter(l: Log, p: int, stage, tick: long, notes: [long]) {
+	l.quests[p+7] = l.quests[p+6]
+	l.quests[p+4] = tick
+	l.quests[p+2] = stage
+	_note(notes, l.quests[p], stage, 0, 0, REACHED)
+}
+
+fn _finish(l: Log, p: int, status: long, notes: [long]) {
+	l.quests[p+5] = l.quests[p+5]+1&0xFFFFFFFF
+	l.quests[p+1] = status
+	_note(notes, l.quests[p], l.quests[p+2], 0, 0, ENDED+status-COMPLETED)
+	if l.tracked[0]==l.quests[p] { l.tracked[0] = 0 }
+}
+
+fn _start(b: Book, l: Log, quest, at: int, tick: long, notes: [long]) {
+	let q = QUEST*quest
+	let id = b.quests[q]
+	if at>=0&&(l.quests[PROGRESS*at+1]==ACTIVE||b.quests[q+6]==0&&l.quests[PROGRESS*at+1]!=ABANDONED) { return }
+	for k in int(b.quests[q+4])..int(b.quests[q+5]) {
+		let i = _find(l.quests, PROGRESS, b.before[k])
+		if i<0||l.quests[PROGRESS*i+1]!=COMPLETED { return }
+	}
+	var i = at
+	if i<0 {
+		i = len(l.quests)/PROGRESS
+		for k in 0..PROGRESS { push(l.quests, 0) }
+		while i>0&&l.quests[PROGRESS*(i-1)]>id {
+			for k in 0..PROGRESS { l.quests[PROGRESS*i+k] = l.quests[PROGRESS*(i-1)+k] }
+			i -= 1
+		}
+		for k in 0..PROGRESS { l.quests[PROGRESS*i+k] = 0 }
+		l.quests[PROGRESS*i] = id
+	}
+	let p = PROGRESS*i
+	l.quests[p+3] = b.quests[q+1]
+	l.quests[p+1] = ACTIVE
+	_note(notes, id, 0, 0, 0, STARTED)
+	_enter(l, p, b.stages[STAGE*int(b.quests[q+2])], tick, notes)
+	if l.tracked[0]==0 { l.tracked[0] = id }
+}
+
+fn _choose(b: Book, l: Log, quest, p: int, choice, tick: long, notes: [long]) {
+	let s = stage(b, quest, l.quests[p+2])
+	if s<0||!_done(b, l, s, p) { return }
+	for k in int(b.stages[STAGE*s+3])..int(b.stages[STAGE*s+4]) {
+		if b.branches[BRANCH*k]!=choice { continue }
+		if b.branches[BRANCH*k+1]!=0 { _enter(l, p, b.branches[BRANCH*k+1], tick, notes) } else { _finish(l, p, COMPLETED, notes) }
+		return
+	}
+}
+
+// One tick, in place. Gives false, and nothing is to be kept, if something is wrong.
+fn step(b: Book, l: Log, tick: long, orders, happened, notes: [long]) -> bool {
+	if !sound(b)||len(orders)>ORDER*MANY||len(happened)>HAPPENED*MANY { return false }
+	for i in 0..len(orders)/ORDER {
+		let quest = _find(b.quests, QUEST, orders[ORDER*i+1])
+		if quest<0 { return false }
+		let at = _find(l.quests, PROGRESS, orders[ORDER*i+1])
+		let p = PROGRESS*at
+		let active = at>=0&&l.quests[p+1]==ACTIVE
+		match orders[ORDER*i] {
+			0 => { _start(b, l, quest, at, tick, notes) }
+			1 => { if active&&b.quests[QUEST*quest+7]!=0 { _finish(l, p, ABANDONED, notes) } }
+			2 => { if active { _finish(l, p, FAILED, notes) } }
+			3 => { if active { _choose(b, l, quest, p, orders[ORDER*i+2], tick, notes) } }
+			4 => { if active { l.tracked[0] = l.quests[p] } }
+			_ => { return false }
+		}
+	}
+	for i in 0..len(l.quests)/PROGRESS {
+		let p = PROGRESS*i
+		if l.quests[p+1]!=ACTIVE { continue }
+		let quest = _find(b.quests, QUEST, l.quests[p])
+		if quest<0 { return false }
+		let s = stage(b, quest, l.quests[p+2])
+		if s<0 { return false }
+		let first = int(b.stages[STAGE*s+1])
+		let end = int(b.stages[STAGE*s+2])
+		for e in 0..len(happened)/HAPPENED {
+			let more = happened[HAPPENED*e+1]
+			if more<=0 { continue }
+			for g in first..end {
+				if b.goals[GOAL*g+1]!=happened[HAPPENED*e] { continue }
+				let most = b.goals[GOAL*g+2]
+				let had = _count(l, p, b.goals[GOAL*g])
+				if had>=most { continue }
+				let has = min(most, had+more)
+				_set(l, p, b.goals[GOAL*g], has)
+				_note(notes, l.quests[p], l.quests[p+2], b.goals[GOAL*g], has, has>=most ? REACHED_GOAL : COUNTED)
+			}
+		}
+		let done = _done(b, l, s, p)
+		let limit = b.stages[STAGE*s+6]
+		if limit!=0&&!done&&(tick-l.quests[p+4]&0xFFFFFFFF)>=limit {
+			_finish(l, p, FAILED, notes)
+			continue
+		}
+		if done&&b.stages[STAGE*s+3]==b.stages[STAGE*s+4] {
+			if b.stages[STAGE*s+5]!=0 { _enter(l, p, b.stages[STAGE*s+5], tick, notes) } else { _finish(l, p, COMPLETED, notes) }
+		}
+	}
+	return true
+}
+
+// Brings saved progress to the quests as they are now, in place: counts of goals that are gone go, a stage that is gone becomes another.
+fn migrate(b: Book, l: Log, tick: long, notes: [long]) -> bool {
+	if !sound(b) { return false }
+	for i in 0..len(l.quests)/PROGRESS {
+		let p = PROGRESS*i
+		let quest = _find(b.quests, QUEST, l.quests[p])
+		if quest<0 { return false }
+		let q = QUEST*quest
+		if l.quests[p+3]==b.quests[q+1] { continue }
+		let s = stage(b, quest, l.quests[p+2])
+		if s<0 {
+			if l.quests[p+1]==ACTIVE {
+				l.quests[p+7] = l.quests[p+6]
+				l.quests[p+4] = tick
+				l.quests[p+2] = b.quests[q+8]!=0 ? b.quests[q+8] : b.stages[STAGE*int(b.quests[q+2])]
+			}
+		} else {
+			var to = int(l.quests[p+6])
+			for k in to..int(l.quests[p+7]) {
+				for g in int(b.stages[STAGE*s+1])..int(b.stages[STAGE*s+2]) {
+					if b.goals[GOAL*g]!=l.counts[COUNT*k] { continue }
+					let has = min(l.counts[COUNT*k+1], b.goals[GOAL*g+2])
+					l.counts[COUNT*to] = l.counts[COUNT*k]
+					l.counts[COUNT*to+1] = has
+					to += 1
+					break
+				}
+			}
+			l.quests[p+7] = to
+		}
+		l.quests[p+3] = b.quests[q+1]
+		_note(notes, l.quests[p], l.quests[p+2], 0, b.quests[q+1], MIGRATED)
+	}
+	return true
+}

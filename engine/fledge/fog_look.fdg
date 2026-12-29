@@ -2,6 +2,7 @@
 // Numbers out of range are moved into it, and what has the wrong type counts as not said.
 use game_data as data
 use game_rows as doc
+use view_fields as look
 
 value struct FogColour { r, g, b: f32 }
 
@@ -156,22 +157,9 @@ fn preset(to: [FogLook], name: str) -> bool {
 	return true
 }
 
-fn _kind(d: doc.Doc, v: doc.At) -> int = doc.kind_of(d, v)
-
-fn _part(d: doc.Doc, v: doc.At, name: str) -> doc.At = doc.value_of(d, v, name)
-
-fn _has(d: doc.Doc, v: doc.At, name: str) -> bool = doc.value_of(d, v, name).row>=0
-
 fn _number_of(d: doc.Doc, v: doc.At) -> f64 = doc.number(d, v)
 
-fn _text(d: doc.Doc, v: doc.At, name, other: str) -> str {
-	let x = doc.value_of(d, v, name)
-	return doc.kind_of(d, x)==data.TEXT ? doc.text_of(d, x.row) : other
-}
-
-fn _is_true(d: doc.Doc, v: doc.At) -> bool = doc.kind_of(d, v)==data.TRUTH&&doc.says(d, v.row, "true")
-
-fn _size(d: doc.Doc, v: doc.At) -> int = _kind(d, v)==data.LIST||_kind(d, v)==data.OBJECT ? d.rows[v.row].count : 0
+fn _size(d: doc.Doc, v: doc.At) -> int = doc.kind_of(d, v)==data.LIST||doc.kind_of(d, v)==data.OBJECT ? d.rows[v.row].count : 0
 
 fn _share(d: doc.Doc, at: doc.At) -> f32 {
 	let x = doc.number(d, at)
@@ -179,10 +167,11 @@ fn _share(d: doc.Doc, at: doc.At) -> f32 {
 }
 
 // [8, 10, 14] or [0.03, 0.04, 0.05].
-fn _colour(d: doc.Doc, t: doc.At, name: str, now: FogColour) -> FogColour {
-	let c = _part(d, t, name)
+fn _colour(t: look.Block, name: str, now: FogColour) -> FogColour {
+	let d = t.doc
+	let c = look.part(t, name)
 	if _size(d, c)<3 { return now }
-	if _kind(d, c)==data.OBJECT { return _rgb(0.0, 0.0, 0.0) }
+	if doc.kind_of(d, c)==data.OBJECT { return _rgb(0.0, 0.0, 0.0) }
 	let items = doc.list_of(d, c)
 	return _rgb(_share(d, items[0]), _share(d, items[1]), _share(d, items[2]))
 }
@@ -192,43 +181,39 @@ fn _within(x: f64, low, high: f32) -> f32 {
 	return v<low ? low : high<v ? high : v
 }
 
-fn _number(d: doc.Doc, t: doc.At, name: str, now, low, high: f32) -> f32 = _has(d, t, name) ? _within(_number_of(d, _part(d, t, name)), low, high) : now
+fn _number(t: look.Block, name: str, now, low, high: f32) -> f32 = look.has(t, name) ? _within(_number_of(t.doc, look.part(t, name)), low, high) : now
 
 // The same, but what is no number changes nothing.
-fn _if_number(d: doc.Doc, t: doc.At, name: str, now, low, high: f32) -> f32 = _kind(d, _part(d, t, name))==data.NUMBER ? _number(d, t, name, now, low, high) : now
-
-fn _flag(d: doc.Doc, t: doc.At, name: str, other: bool) -> bool {
-	let v = _part(d, t, name)
-	return _kind(d, v)==data.TRUTH ? _is_true(d, v) : other
-}
+fn _if_number(t: look.Block, name: str, now, low, high: f32) -> f32 = doc.kind_of(t.doc, look.part(t, name))==data.NUMBER ? _number(t, name, now, low, high) : now
 
 fn _choice(name: str, words: [str]) -> int = max(find(words, name), 0)
 
-fn _volume(d: doc.Doc, t: doc.At, now: FogVolume) -> FogVolume {
+fn _volume(t: look.Block, now: FogVolume) -> FogVolume {
+	let d = t.doc
 	var v = now
-	if _kind(d, t)==data.TRUTH { v.enabled = _is_true(d, t) ? 1 : 0 }
-	if _kind(d, t)!=data.OBJECT { return v }
-	v.enabled = _flag(d, t, "enabled", true) ? 1 : 0
-	if _has(d, t, "style") {
-		if _text(d, t, "style", "")=="shroud" { // its own usual values, which the names below may change
+	if doc.kind_of(d, t.at)==data.TRUTH { v.enabled = look.is_true(d, t.at) ? 1 : 0 }
+	if doc.kind_of(d, t.at)!=data.OBJECT { return v }
+	v.enabled = look.flag(t, "enabled", true) ? 1 : 0
+	if look.has(t, "style") {
+		if look.word(t, "style", "")=="shroud" { // its own usual values, which the names below may change
 			v = FogVolume {
 				enabled: v.enabled, style: SHROUD, edge: 0.5, height: 1.8, density: 2.6, explored: 0.45, colour: _rgb(0.02, 0.025, 0.045), scale: 2.5, coverage: 0.75,
 				softness: 0.4, wind_x: 0.25, wind_z: 0.1, self_shadow: 0.0, ambient: 0.1
 			}
 		} else { v.style = 0 }
 	}
-	v.edge = _if_number(d, t, "edge", v.edge, 0.0, 10.0)
-	v.height = _if_number(d, t, "height", v.height, 0.2, 1000.0)
-	v.density = _if_number(d, t, "density", v.density, 0.0, 100.0)
-	v.explored = _if_number(d, t, "explored", v.explored, 0.0, 1.0)
-	v.scale = _if_number(d, t, "scale", v.scale, 0.1, 1000.0)
-	v.coverage = _if_number(d, t, "coverage", v.coverage, 0.0, 1.0)
-	v.softness = _if_number(d, t, "softness", v.softness, 0.01, 1.0)
-	v.self_shadow = _if_number(d, t, "selfShadow", v.self_shadow, 0.0, 1.0)
-	v.ambient = _if_number(d, t, "ambient", v.ambient, 0.0, 10.0)
-	v.colour = _colour(d, t, "color", v.colour)
-	let wind = _part(d, t, "wind")
-	if _kind(d, wind)==data.LIST&&_size(d, wind)>=2 {
+	v.edge = _if_number(t, "edge", v.edge, 0.0, 10.0)
+	v.height = _if_number(t, "height", v.height, 0.2, 1000.0)
+	v.density = _if_number(t, "density", v.density, 0.0, 100.0)
+	v.explored = _if_number(t, "explored", v.explored, 0.0, 1.0)
+	v.scale = _if_number(t, "scale", v.scale, 0.1, 1000.0)
+	v.coverage = _if_number(t, "coverage", v.coverage, 0.0, 1.0)
+	v.softness = _if_number(t, "softness", v.softness, 0.01, 1.0)
+	v.self_shadow = _if_number(t, "selfShadow", v.self_shadow, 0.0, 1.0)
+	v.ambient = _if_number(t, "ambient", v.ambient, 0.0, 10.0)
+	v.colour = _colour(t, "color", v.colour)
+	let wind = look.part(t, "wind")
+	if doc.kind_of(d, wind)==data.LIST&&_size(d, wind)>=2 {
 		v.wind_x = _within(doc.number(d, doc.list_of(d, wind)[0]), -1000.0, 1000.0)
 		v.wind_z = _within(doc.number(d, doc.list_of(d, wind)[1]), -1000.0, 1000.0)
 	}
@@ -236,72 +221,73 @@ fn _volume(d: doc.Doc, t: doc.At, now: FogVolume) -> FogVolume {
 }
 
 // What a block "fogOfWar" says changes `to[0]`.
-fn read(to: [FogLook], d: doc.Doc, t: doc.At) {
-	if _kind(d, t)!=data.OBJECT { return }
+fn read(to: [FogLook], t: look.Block) {
+	let d = t.doc
+	if doc.kind_of(d, t.at)!=data.OBJECT { return }
 	var l = to[0]
-	if _has(d, t, "show") { l.show = _flag(d, t, "show", true) ? 1 : 0 }
-	let mode = _text(d, t, "mode", "")
+	if look.has(t, "show") { l.show = look.flag(t, "show", true) ? 1 : 0 }
+	let mode = look.word(t, "mode", "")
 	if mode=="none"||mode=="off" { l.show = 0 }
-	l.colour = _colour(d, t, "color", l.colour)
-	l.unexplored = _number(d, t, "unexplored", l.unexplored, 0.0, 1.0)
-	l.explored = _number(d, t, "explored", l.explored, 0.0, 1.0)
-	if _has(d, t, "style") { l.style = _choice(_text(d, t, "style", ""), ["smooth", "cells", "grid", "pattern"]) }
-	if _has(d, t, "softness") { l.softness = int(max(min(_number_of(d, _part(d, t, "softness")), 6.0), 0.0)) }
-	l.fade = _number(d, t, "fade", l.fade, 0.0, 5.0)
-	l.noise = _number(d, t, "noise", l.noise, 0.0, 1.0)
-	if _has(d, t, "height") { l.height = f32(_number_of(d, _part(d, t, "height"))) }
-	if _has(d, t, "pattern") { l.pattern = _choice(_text(d, t, "pattern", ""), ["flat", "clouds", "paper", "tactical", "pixel"]) }
-	l.pattern_scale = _number(d, t, "patternScale", l.pattern_scale, 0.05, 64.0)
-	l.second = _colour(d, t, "color2", l.second)
-	l.contrast = _number(d, t, "patternContrast", l.contrast, 0.0, 1.0)
-	if _size(d, _part(d, t, "exploredColor"))>=3 {
-		l.explored_colour = _colour(d, t, "exploredColor", l.explored_colour)
+	l.colour = _colour(t, "color", l.colour)
+	l.unexplored = _number(t, "unexplored", l.unexplored, 0.0, 1.0)
+	l.explored = _number(t, "explored", l.explored, 0.0, 1.0)
+	if look.has(t, "style") { l.style = _choice(look.word(t, "style", ""), ["smooth", "cells", "grid", "pattern"]) }
+	if look.has(t, "softness") { l.softness = int(max(min(_number_of(d, look.part(t, "softness")), 6.0), 0.0)) }
+	l.fade = _number(t, "fade", l.fade, 0.0, 5.0)
+	l.noise = _number(t, "noise", l.noise, 0.0, 1.0)
+	if look.has(t, "height") { l.height = f32(_number_of(d, look.part(t, "height"))) }
+	if look.has(t, "pattern") { l.pattern = _choice(look.word(t, "pattern", ""), ["flat", "clouds", "paper", "tactical", "pixel"]) }
+	l.pattern_scale = _number(t, "patternScale", l.pattern_scale, 0.05, 64.0)
+	l.second = _colour(t, "color2", l.second)
+	l.contrast = _number(t, "patternContrast", l.contrast, 0.0, 1.0)
+	if _size(d, look.part(t, "exploredColor"))>=3 {
+		l.explored_colour = _colour(t, "exploredColor", l.explored_colour)
 		l.explored_colour_set = 1
 	}
-	let edge = _part(d, t, "edge")
-	if _kind(d, edge)==data.OBJECT {
-		l.edge_colour = _colour(d, edge, "color", l.edge_colour)
-		l.edge = _number(d, edge, "strength", l.edge, 0.0, 1.0)
-		l.edge_width = _number(d, edge, "width", l.edge_width, 0.01, 1.0)
-	} else { l.edge = _if_number(d, t, "edge", l.edge, 0.0, 1.0) }
-	let grade = _part(d, t, "memoryGrade") // of remembered ground
-	if _kind(d, grade)==data.OBJECT {
-		l.desaturate = _number(d, grade, "desaturate", l.desaturate, 0.0, 1.0)
-		l.darken = _number(d, grade, "darken", l.darken, 0.0, 1.0)
-		l.scanlines = _number(d, grade, "scanlines", l.scanlines, 0.0, 1.0)
-		l.tint = _colour(d, grade, "tint", l.tint)
+	let edge = look.below(t, "edge")
+	if doc.kind_of(d, edge.at)==data.OBJECT {
+		l.edge_colour = _colour(edge, "color", l.edge_colour)
+		l.edge = _number(edge, "strength", l.edge, 0.0, 1.0)
+		l.edge_width = _number(edge, "width", l.edge_width, 0.01, 1.0)
+	} else { l.edge = _if_number(t, "edge", l.edge, 0.0, 1.0) }
+	let grade = look.below(t, "memoryGrade") // of remembered ground
+	if doc.kind_of(d, grade.at)==data.OBJECT {
+		l.desaturate = _number(grade, "desaturate", l.desaturate, 0.0, 1.0)
+		l.darken = _number(grade, "darken", l.darken, 0.0, 1.0)
+		l.scanlines = _number(grade, "scanlines", l.scanlines, 0.0, 1.0)
+		l.tint = _colour(grade, "tint", l.tint)
 	}
-	l.volume = _volume(d, _part(d, t, "volume"), l.volume)
-	let ghosts = _part(d, t, "memoryLook") // of remembered objects
-	if _kind(d, ghosts)==data.OBJECT {
-		l.memory_tint = _colour(d, ghosts, "tint", l.memory_tint)
-		l.memory_opacity = _number(d, ghosts, "opacity", l.memory_opacity, 0.0, 1.0)
-		l.memory_desaturate = _number(d, ghosts, "desaturate", l.memory_desaturate, 0.0, 1.0)
+	l.volume = _volume(look.below(t, "volume"), l.volume)
+	let ghosts = look.below(t, "memoryLook") // of remembered objects
+	if doc.kind_of(d, ghosts.at)==data.OBJECT {
+		l.memory_tint = _colour(ghosts, "tint", l.memory_tint)
+		l.memory_opacity = _number(ghosts, "opacity", l.memory_opacity, 0.0, 1.0)
+		l.memory_desaturate = _number(ghosts, "desaturate", l.memory_desaturate, 0.0, 1.0)
 	}
-	let grid = _part(d, t, "grid")
-	if _kind(d, grid)==data.OBJECT {
-		let show = _text(d, grid, "show", "fog")
+	let grid = look.below(t, "grid")
+	if doc.kind_of(d, grid.at)==data.OBJECT {
+		let show = look.word(grid, "show", "fog")
 		l.grid_everywhere = show=="all"||show=="always" ? 1 : 0
-		let alpha = _part(d, grid, "alpha")
-		l.grid_alpha = show=="none" ? 0.0 : _within(_kind(d, alpha)==data.NUMBER ? _number_of(d, alpha) : 0.12, 0.0, 1.0)
-		l.grid = _colour(d, grid, "color", l.grid)
-	} else if _kind(d, grid)!=data.NOTHING { l.grid_alpha = _kind(d, grid)==data.TRUTH&&_is_true(d, grid) ? 0.12 : 0.0 } // "grid": true
+		let alpha = look.part(grid, "alpha")
+		l.grid_alpha = show=="none" ? 0.0 : _within(doc.kind_of(d, alpha)==data.NUMBER ? _number_of(d, alpha) : 0.12, 0.0, 1.0)
+		l.grid = _colour(grid, "color", l.grid)
+	} else if doc.kind_of(d, grid.at)!=data.NOTHING { l.grid_alpha = doc.kind_of(d, grid.at)==data.TRUTH&&look.is_true(d, grid.at) ? 0.12 : 0.0 } // "grid": true
 	to[0] = l
 }
 
 // The look of the rules of a game, then what the view says about it. Gives the name of the look they start from.
-fn of(to: [FogLook], d: doc.Doc, rules, view: doc.At) -> str {
-	let name = _text(d, view, "preset", _text(d, rules, "preset", "classic"))
+fn of(to: [FogLook], rules, view: look.Block) -> str {
+	let name = look.word(view, "preset", look.word(rules, "preset", "classic"))
 	let known = preset(to, name)
-	read(to, d, rules)
-	read(to, d, view)
+	read(to, rules)
+	read(to, view)
 	return known&&name!="" ? name : "classic"
 }
 
 // The same for a list of the two.
 fn of_both(to: [FogLook], d: doc.Doc) -> str {
 	let both = doc.list_of(d, doc.At { row: 0 })
-	return of(to, d, both[0], both[1])
+	return of(to, look.open(d, both[0]), look.open(d, both[1]))
 }
 
 fn _four(to: [f32], at: int, c: FogColour, a: f32) {
