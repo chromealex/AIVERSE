@@ -290,8 +290,7 @@ fn _chosen(d: Dice, m: drawn_model.Model, buffer: int) -> [drawn_model.Chosen] {
 		for k in 0..len(m.meshes[i].parts) {
 			let p = m.meshes[i].parts[k]
 			if chance(d, 60)&&p.count!=0 {
-				push(out, drawn_model.Chosen { commands: buffer+len(out), mesh: u32(i), part: chance(d, 95) ? u32(k) : u32(k+1), material: u32(p.material),
-					first: p.first, count: p.count })
+				push(out, drawn_model.chosen(buffer+len(out), u32(i), chance(d, 95) ? u32(k) : u32(k+1), u32(p.material), p.first, p.count))
 			}
 		}
 	}
@@ -360,7 +359,7 @@ fn draw(d: Dice, m: drawn_model.Model, id: int, lively: bool) -> drawn_model.Dra
 	}
 	if chance(d, 5) { a.chosen_parts = _chosen(d, m, 5000) }
 	if chance(d, 5) { a.chosen_shadows = _chosen(d, m, 6000) }
-	if chance(d, 3) { a.chosen = drawn_model.Chosen { commands: 7000, mesh: 0, part: 0, material: 0, first: 0, count: 3 } }
+	if chance(d, 3) { a.chosen = drawn_model.chosen(7000, 0, 0, 0, 0, 3) }
 	if lively&&chance(d, 8) {
 		var end: long = 0
 		for one in m.meshes {

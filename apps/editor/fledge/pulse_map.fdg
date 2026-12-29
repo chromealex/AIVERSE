@@ -1,0 +1,135 @@
+// The map below a report of PULSE: colours of its cells, objects and roads, few enough for one message. Only if the files that the report was made
+// with are still those of the open project, byte for byte.
+use fs
+use game_data as data
+use ground_mesh
+use json_tree
+use map_doc
+use safe_files as safe
+use studio_files as files
+
+struct Open {
+	project: str // its folder
+	manifest: data.Node
+	manifest_text: str // as it was read or saved last, "" if there is none
+	is_changed: bool // project, rules or map have changes that are not saved
+	map: map_doc.MapData
+	path: str // of the file of the map, "" for a new one
+	revision: long
+	is_saved: fn(str) -> bool // these bytes are what Studio read or saved last
+}
+
+const _SIDE = 96 // squares of the picture along a side
+const _MOST = 512
+
+// The mark that PULSE gives a file: FNV-1a, 16 digits.
+fn identity(text: str) -> str {
+	var h = u64(14695981039346656037)
+	unchecked { for c in text { h = (h^u64(c))*1099511628211 } }
+	let out: [str] = []
+	for i in 0..16 { push(out, "0123456789abcdef"[int(h>>(60-4*i)&15)..int(h>>(60-4*i)&15)+1]) }
+	return join(out, "")
+}
+
+fn _said(status: str) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "status", data.text_of(status))
+	return out
+}
+
+fn _index(region: str) -> int { // of "map.12", -1 for anything else
+	let digits = region[4..]
+	if len(digits)>9||digits!="0"&&digits[0]=='0' { return -1 }
+	for c in digits { if c<'0'||c>'9' { return -1 } }
+	return int(digits)
+}
+
+// "" if all is as the report has it.
+fn _wrong(o: Open, report: data.Node) -> str {
+	let region = data.text_in(report, "mapRegion", "")
+	if data.text_in(report, "mapIdentity", "")==""||data.text_in(report, "projectIdentity", "")==""||!starts_with(region, "map.")||len(region)<=4 { return "unverified" }
+	if o.is_changed { return "dirty" }
+	let d = o.map
+	if d.is_scene||map_doc.is_planet(d)||d.w<=0||d.h<=0||long(len(d.cells))!=long(d.w)*d.h { return "unsupported" }
+	let maps = data.member(o.manifest, "maps")
+	let index = _index(region)
+	if index<0||index>=len(maps.items)||o.path==""||o.manifest_text=="" { return "mismatch" }
+	return _in_files(o, report, maps.items[index])??"unverified"
+}
+
+fn _in_files(o: Open, report, item: data.Node) -> str! {
+	let m = files.maps(o.project, files.MOST_MAPS)?
+	let path = files.map_file(m, item.kind==data.TEXT ? item.text : data.text_in(item, "file", ""))?
+	if fs.real(o.path)?!=path { return "mismatch" }
+	let first = fs.join(m.root, "game.json")
+	if !safe.is_plain(first)||long(len(o.manifest_text))>files.MOST_MAPS||safe.read(first)?!=o.manifest_text { return "mismatch" }
+	if identity(o.manifest_text)!=data.text_in(report, "projectIdentity", "") { return "mismatch" }
+	let bytes = files.read_map(m, path)?
+	return o.is_saved(bytes)&&identity(bytes)==data.text_in(report, "mapIdentity", "") ? "" : "mismatch"
+}
+
+fn _number(x: f64) -> data.Node = data.Node { kind: data.NUMBER, text: json_tree.places(x, 6), names: [], items: [] }
+
+fn view(o: Open, report: data.Node, epoch: u64) -> data.Node {
+	let wrong = _wrong(o, report)
+	if wrong!="" { return _said(wrong) }
+	let d = o.map
+	let out = _said("ready")
+	data.put(out, "epoch", data.text_of(str(epoch)))
+	data.put(out, "revision", data.text_of(str(o.revision)))
+	for key in ["captureSha256", "mapRegion", "mapIdentity", "projectIdentity"] { data.put(out, key, data.member(report, key)) }
+	data.put(out, "width", data.number_of(d.w))
+	data.put(out, "height", data.number_of(d.h))
+	let step = 1+(max(d.w, d.h)-1)/_SIDE
+	data.put(out, "stride", data.number_of(step))
+	let ground = data.new_list()
+	for z in 0..(d.h+step-1)/step {
+		for x in 0..(d.w+step-1)/step { push(ground.items, data.number_of(ground_mesh.colour(int(d.cells[z*step*d.w+x*step]))&0xffffff)) }
+	}
+	let objects = data.new_list()
+	for e in d.things[..min(len(d.things), _MOST)] {
+		if e.x-e.x!=0.0||e.z-e.z!=0.0 { return _said("unsupported") }
+		let spot = data.new_list()
+		push(spot.items, _number(f64(e.x)))
+		push(spot.items, _number(f64(e.z)))
+		push(objects.items, spot)
+	}
+	let roads = data.new_list()
+	for i in 0..min(len(d.roads)/2, _MOST) {
+		let a = d.roads[2*i]
+		let b = d.roads[2*i+1]
+		if a<0||b<0||a>=len(objects.items)||b>=len(objects.items) { continue }
+		let pair = data.new_list()
+		push(pair.items, data.number_of(a))
+		push(pair.items, data.number_of(b))
+		push(roads.items, pair)
+	}
+	let is_part = len(objects.items)<len(d.things)||len(roads.items)<len(d.roads)/2
+	data.put(out, "partial", data.Node { kind: data.TRUTH, text: str(is_part), names: [], items: [] })
+	data.put(out, "terrain", ground)
+	data.put(out, "objects", objects)
+	data.put(out, "roads", roads)
+	return out
+}
+
+test "a report and its map" {
+	let dir = fs.temp_dir()?
+	fs.make_dir(dir+"/maps")?
+	fs.write(dir+"/maps/a.json", "{}")?
+	let text = "{\"maps\":[\"maps/a.json\"]}"
+	fs.write(dir+"/game.json", text)?
+	let d = map_doc.empty(200, 100)
+	push(d.things, map_doc.thing_of(data.parse("{\"type\":\"x\",\"pos\":[1.5,2]}")?))
+	let o = Open { project: dir, manifest: data.parse(text)?, manifest_text: text, is_changed: false, map: d, path: dir+"/maps/a.json", revision: 3, is_saved: b => b=="{}" }
+	let report = data.new_object()
+	assert data.write(view(o, report, 1))=="{\"status\":\"unverified\"}"
+	data.put(report, "mapRegion", data.text_of("map.0"))
+	data.put(report, "mapIdentity", data.text_of(identity("{}")))
+	data.put(report, "projectIdentity", data.text_of(identity(text)))
+	let got = view(o, report, 13)
+	assert data.text_in(got, "status", "")=="ready"&&data.member(got, "stride").text=="3"&&len(data.member(got, "terrain").items)==67*34
+	assert data.write(data.member(got, "objects"))=="[[1.5,2]]"&&identity("")=="cbf29ce484222325"
+	fs.write(dir+"/game.json", text+" ")?
+	assert data.write(view(o, report, 1))=="{\"status\":\"mismatch\"}"
+	fs.remove(dir)?
+}

@@ -1,0 +1,75 @@
+// Which text files of a project name something, for the eyes of a person: it says what it did not look at, and a text that is not named may still be
+// used by a script that makes its name.
+//
+// GPU-TWIN: exempt — files.
+use fs
+
+const _MOST_VISITS = 40000
+const _MOST_FILES = 6000
+const _MOST_BYTES: long = 134217728
+const _MOST_FILE: long = 8388608
+const _MOST_FOUND = 200
+let _NOT = [".aiverse-cache", ".git", "node_modules", "Builds", "dist", "Logs", "logs"]
+let _READ = [".json", ".lua", ".rml", ".rcss", ".gltf", ".nemi", ".aiverse", ".cpp", ".cc", ".cxx", ".c", ".h", ".hpp", ".cs", ".ts", ".js", ".hlsl", ".glsl", ".metal", ".xml", ".yaml", ".yml", ".toml", ".fdg"]
+
+struct Found {
+	files, needles: [str] // file i of the project has needle i
+	visited, scanned, skipped: int
+	is_cut: bool // not all was looked at
+	_bytes: long
+}
+
+// Looks at a file: its text, or none if that is not to be read.
+fn _text(f: Found, path: str) -> str? {
+	if let info = fs.info(path) {
+		if !info.is_file||!contains(_READ, lower(fs.ext(path))) { return none }
+		if info.size<=_MOST_FILE&&info.size<=_MOST_BYTES-f._bytes {
+			if let text = fs.read(path, 0, info.size) { if len(text)==info.size { return text } }
+		}
+	}
+	f.is_cut = true
+	return none
+}
+
+// False: no more.
+fn _look(f: Found, project, folder: str, needles: [str]) -> bool {
+	let names = match fs.list(folder=="" ? project : project+"/"+folder) {
+		ok(list) => list
+		err(_) => ["/"]
+	}
+	for name in names {
+		if name=="/" {
+			f.is_cut = true
+			return false
+		}
+		f.visited++
+		if f.visited>_MOST_VISITS||f.scanned>=_MOST_FILES {
+			f.is_cut = true
+			return false
+		}
+		let path = folder=="" ? name : folder+"/"+name
+		let at = project+"/"+path
+		if fs.is_link(at) { f.skipped++ } else if fs.is_dir(at) {
+			if contains(_NOT, name) { f.skipped++ } else if !_look(f, project, path, needles) { return false }
+		} else if let text = _text(f, at) {
+			f.scanned++
+			f._bytes += len(text)
+			for x in needles {
+				if x==""||!contains(text, x) { continue }
+				if len(f.files)>=_MOST_FOUND {
+					f.is_cut = true
+					break
+				}
+				push(f.files, path)
+				push(f.needles, x)
+			}
+		} else { f.skipped++ }
+	}
+	return true
+}
+
+fn scan(project: str, needles: [str]) -> Found {
+	let f = Found { files: [], needles: [], visited: 0, scanned: 0, skipped: 0, is_cut: false, _bytes: 0 }
+	_look(f, project, "", needles)
+	return f
+}
