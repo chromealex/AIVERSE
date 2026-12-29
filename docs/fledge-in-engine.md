@@ -236,6 +236,11 @@ what does not depend on the graph is Fledge, in one of two ways:
   `@uniform(N) c: [uvec4]` (`liqua.fdg`).
 - Compare a new kernel with the one before it on random input, every word, in both modes, before you delete that one. The CTest
   `fledge_kernels_spirv` compiles all of them for Vulkan; the tests of each twin compare them with the CPU.
+- **Test a kernel without C++.** A kernel is Fledge, so a test in Fledge calls it like any function. `tests/fledge/kernels/NAME.fdg`
+  compares `engine/compute/shaders/NAME.fdg` with a package on the CPU and prints runs of it with `record.fdg`.
+  `tools/fledge/kernel_tests.py NAME` runs it and writes `recorded/NAME.txt`. `nemi_compute_gpu_{metal,vulkan,gles}` repeat every
+  recorded run on the GPU and compare the buffers (`tests/render/recorded_kernels.h`). A new kernel needs no host in C++ for this
+  and no line in CMake. `circles.fdg` and `corridor.fdg` are examples.
 - `atomic_add` and the like give the new value; GLSL and MSL give the old one. Only `atomic_exchange` gives the old one.
 - WebGPU finds the translation of a shader by the hash of its GLSL: record its pack again (docs/webgpu.md).
 

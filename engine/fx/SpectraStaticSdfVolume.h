@@ -1,5 +1,5 @@
 // Bounded immutable sampled signed-distance lattice, x-fastest, metres.
-// No extrapolation. Segment sampling is approximate, not conservative CCD.
+// No extrapolation. What particles do on it is in engine/fledge/fx_step.fdg.
 #pragma once
 #include "engine/render/Math3D.h"
 #include <algorithm>
@@ -48,45 +48,4 @@ struct StaticSdfVolume {
         return true;
     }
 };
-inline bool resolveStaticSdf(const StaticSdfVolume& sdf,render::float3 from,render::float3& to,
-        render::float3& velocity,float radius,float bounce,float dampen) {
-    if(!sdf.dimension)return false;
-    const auto delta=to-from;
-    const float len=render::length(delta);
-    if(!std::isfinite(len))return false;
-    const unsigned steps=unsigned(std::clamp(std::ceil(len/(sdf.spacing*0.5f)),1.f,64.f));
-    float dist=0,previous=0;
-    render::float3 normal{};
-    if(!sdf.sample(from,dist,normal))return false;
-    float penetration=0,t=0;
-    if(dist<radius)penetration=radius-dist;
-    else {
-        bool found=false;
-        for(unsigned i=1;i<=steps;++i) {
-            const float next=float(i)/float(steps);
-            if(!sdf.sample(from+delta*next,dist,normal))return false;
-            if(dist<=radius) {
-                float lo=previous,hi=next;
-                for(unsigned j=0;j<8;++j) {
-                    const float mid=(lo+hi)*0.5f;
-                    if(!sdf.sample(from+delta*mid,dist,normal))return false;
-                    if(dist>radius)lo=mid;else hi=mid;
-                }
-                t=lo;
-                if(!sdf.sample(from+delta*hi,dist,normal))return false;
-                found=true;break;
-            }
-            previous=next;
-        }
-        if(!found)return false;
-    }
-    const float n=render::length(normal);
-    if(!std::isfinite(n)||n<=1e-5f)return false;
-    normal=normal*(1.f/n);
-    if(penetration==0&&render::dot(delta,normal)>=0)return false;
-    to=from+delta*t+normal*(penetration+0.001f);
-    const float vn=render::dot(velocity,normal);
-    if(vn<0)velocity=(velocity-normal*vn)*(1-dampen)-normal*(vn*bounce);
-    return true;
-}
 }

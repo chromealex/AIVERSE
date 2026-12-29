@@ -29,6 +29,9 @@ interface Real {
 	fn bearing(y: Self, x: Self) -> Self // the angle of (x, y): above -1/2, up to 1/2; 0 of (0, 0)
 	fn arc_sine(a: Self) -> Self // of a in -1 to 1
 	fn arc_cosine(a: Self) -> Self
+
+	fn rest(a: Self) -> Self // 1-a, 0 of numbers above 1; without a jump, so that a loop does several at once
+	fn spike(a: Self, scale: Self) -> Self // scale*(1-r)^2/r where r = root(a) is between 0 and 1, 0 elsewhere
 }
 
 // raw/65536
@@ -47,6 +50,7 @@ fn *(a: Fix, b: Fix) -> Fix = Fix { raw: unchecked(long(i128(a.raw)*i128(b.raw)+
 // By zero: the end of the range.
 fn /(a: Fix, b: Fix) -> Fix {
 	if b.raw==0 { return Fix { raw: a.raw>=0 ? 9223372036854775807 : -9223372036854775807-1 } }
+	if abs(a.raw)<140737488355328 { return Fix { raw: a.raw*65536/b.raw } } // the same number with one division
 	let q = a.raw/b.raw
 	return Fix { raw: q*65536+(a.raw-q*b.raw)*65536/b.raw }
 }
@@ -100,6 +104,13 @@ impl Real for Fix {
 		let v = _in_circle(a)
 		return bearing(root(Fix { raw: 65536 }-v*v), v)
 	}
+	fn rest(a: Fix) -> Fix = Fix { raw: a.raw<65536 ? 65536-a.raw : 0 }
+	fn spike(a: Fix, scale: Fix) -> Fix {
+		if a.raw<=0||a.raw>=65536 { return Fix { raw: 0 } }
+		let r = root(a)
+		let t = Fix { raw: 65536-r.raw }
+		return scale*t*t/r
+	}
 }
 
 fn _in_circle(a: Fix) -> Fix = Fix { raw: min(max(a.raw, -65536), 65536) }
@@ -108,12 +119,13 @@ fn _in_circle(a: Fix) -> Fix = Fix { raw: min(max(a.raw, -65536), 65536) }
 fn _wave(turn: long) -> long {
 	let t = int(turn&65535)
 	let quarter = t>>14
-	let q = quarter&1==1 ? 16384-(t&16383) : t&16383
+	let back = -(quarter&1)
+	let q = (t&16383^back)-back+(back&16384)
 	let i = q>>4
-	let f = q&15
-	var v = _SINES[i]
-	if f>0 { v += (_SINES[i+1]-_SINES[i])*f+8>>4 }
-	return quarter>=2 ? -v : v
+	let low = _SINES[i]
+	let v = low+((_SINES[i+1]-low)*(q&15)+8>>4)
+	let down = -(quarter>>1)
+	return (v^down)-down
 }
 
 // CORDIC: turns (x, y) onto the axis in ever smaller steps and adds them up.
@@ -133,18 +145,25 @@ fn _bearing(from_y, from_x: long) -> long {
 		x >>= 1
 		y >>= 1
 	}
-	while max(abs(x), abs(y))<1099511627776 {
-		x <<= 1
-		y <<= 1
-	}
-	for i in 0..len(_ARCS) {
+	// the larger of the two to 2^40..2^41
+	let most = max(abs(x), abs(y))
+	var up = 0
+	if most<<up<131072 { up += 24 }
+	if most<<up<536870912 { up += 12 }
+	if most<<up<34359738368 { up += 6 }
+	while most<<up<1099511627776 { up += 1 }
+	x <<= up
+	y <<= up
+	var i = 0
+	for arc in _ARCS {
 		if y==0 { break }
 		let dx = x>>i
 		let dy = y>>i
-		let up = y>0
-		x += up ? dy : -dy
-		y -= up ? dx : -dx
-		angle += up ? _ARCS[i] : -_ARCS[i]
+		let way = y>>63 // 0, or -1 for a place below the axis
+		x += (dy^way)-way
+		y -= (dx^way)-way
+		angle += (arc^way)-way
+		i += 1
 	}
 	let r = angle+8192>>14
 	return r<=-32768 ? r+65536 : r>32768 ? r-65536 : r
@@ -196,6 +215,13 @@ impl Real for Float {
 	}
 	fn arc_sine(a: Float) -> Float = Float { v: math.asin(math.clamp(a.v, -1.0, 1.0))/_TURN }
 	fn arc_cosine(a: Float) -> Float = Float { v: math.acos(math.clamp(a.v, -1.0, 1.0))/_TURN }
+	fn rest(a: Float) -> Float = Float { v: 1.0-min(1.0, a.v) }
+	fn spike(a: Float, scale: Float) -> Float { // no jump here either
+		let r = sqrt(max(1e-300, min(1.0, a.v)))
+		let t = 1.0-r
+		let some = a.v>0.0 ? 1.0 : 0.0
+		return Float { v: scale.v*t*t/r*some }
+	}
 }
 
 const _TURN: f64 = 6.283185307179586
@@ -243,7 +269,7 @@ test "angles as in C++" {
 	assert(ratio(Fix { raw: 0 }, -1, 3).raw==-21845&&floored(Fix { raw: -1 })==-1&&cut(Fix { raw: -1 })==0)
 }
 
-// The sine of a quarter turn in 1024 steps, times 65536.
+// The sine of a quarter turn in 1024 steps, times 65536. The last stands twice, so that there is one after each.
 let _SINES: [int] = [
 	0, 101, 201, 302, 402, 503, 603, 704, 804, 905, 1005, 1106, 1206, 1307, 1407, 1508,
 	1608, 1709, 1809, 1910, 2010, 2111, 2211, 2312, 2412, 2513, 2613, 2714, 2814, 2914, 3015, 3115,
@@ -309,5 +335,6 @@ let _SINES: [int] = [
 	65358, 65366, 65373, 65380, 65387, 65393, 65400, 65406, 65413, 65419, 65425, 65430, 65436, 65442, 65447, 65452,
 	65457, 65462, 65467, 65471, 65476, 65480, 65484, 65488, 65492, 65495, 65499, 65502, 65505, 65508, 65511, 65514,
 	65516, 65519, 65521, 65523, 65525, 65527, 65528, 65530, 65531, 65532, 65533, 65534, 65535, 65535, 65536, 65536,
+	65536,
 	65536
 ]

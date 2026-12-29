@@ -1,0 +1,312 @@
+// The block "haptics" of game.json and the wishes of a player as JSON (docs/haptics.md), and the effects that every game has.
+use haptics as hap
+use json
+use json_part as part
+use json_values as js
+use math
+
+struct Rule {
+	event: str
+	effect: str
+	who: str
+	magnitude: str
+	low: f32
+	high: f32
+	curve: f32
+	gain: f32
+	threshold: f32
+	cooldown: f32
+	target: int
+	priority: int
+	held: bool
+}
+
+// `fault` says what is wrong and where; then the rest is not to be used.
+struct File {
+	fault: str
+	effects: [hap.Effect] // by id
+	rules: [Rule]
+}
+
+value struct HapWish {
+	strength: f32
+	enabled: bool
+	gamepad: bool
+	phone: bool
+}
+
+let _targets = ["auto", "gamepad", "phone", "all"]
+
+fn _number(p: part.Part, key: str, other, low, high: f32) -> f32 {
+	if !js.has_key(p.v, key) { return other }
+	let v = p.v[key]
+	let x = js.number(v, 0.0)
+	if !js.is_number(v)||!part.finite(x)||x<f64(low)||x>f64(high) {
+		part.fault(p, "."+key, "a number from "+part.short(low, 3)+" to "+part.short(high, 3))
+		return other
+	}
+	return f32(x)
+}
+
+fn _flag(p: part.Part, key: str, other: bool) -> bool {
+	if !js.has_key(p.v, key) { return other }
+	match p.v[key] {
+		Bool(b) => return b
+		_ => part.fault(p, "."+key, "true or false")
+	}
+	return other
+}
+
+// One of the words of `choices`, which has a space before and after each; without the field `usual`, the first of them.
+fn _word(p: part.Part, key, usual, choices: str) -> str {
+	if !js.has_key(p.v, key) { return usual }
+	let s = js.text(p.v[key], "")
+	if s==usual||len(s)>0&&!contains(s, " ")&&contains(choices, " "+s+" ") { return s }
+	part.fault(p, "."+key, "one of "+replace(choices[1..len(choices)-1], " ", ", "))
+	return usual
+}
+
+// The effect of a JSON object; what is wrong with it goes to `fault`.
+fn effect(id: str, v: json.Value, fault: [str]) -> hap.Effect {
+	let p = part.Part { v, place: "haptics.effects."+id, fault, exact: true }
+	let e = hap.Effect { id, duration: 0.1, intensity: 1.0, sharpness: 0.5, keys: [] }
+	if len(id)==0||len(id)>64 {
+		push(fault, "haptics.effects: effect ids are 1..64 characters")
+		return e
+	}
+	if !part.only(p, " duration intensity sharpness keys ", "expected an object") { return e }
+	e.duration = _number(p, "duration", e.duration, 0.005, 10.0)
+	e.intensity = _number(p, "intensity", e.intensity, 0.0, 1.0)
+	e.sharpness = _number(p, "sharpness", e.sharpness, 0.0, 1.0)
+	if len(fault)>0||!js.has_key(p.v, "keys") { return e }
+	let list = p.v["keys"]
+	if !js.is_array(list)||js.count(list)>64 {
+		part.fault(p, ".keys", "an array of up to 64 [time, intensity, sharpness] keys")
+		return e
+	}
+	for i in 0..js.count(list) {
+		let k = json.at(list, i)
+		let at = ".keys["+str(i)+"]"
+		let n = js.count(k)
+		if !js.is_array(k)||n<2||n>3 {
+			part.fault(p, at, "[time, intensity] or [time, intensity, sharpness]")
+			return e
+		}
+		for c in 0..n {
+			if !js.is_number(json.at(k, c))||!part.finite(js.number(json.at(k, c), 0.0)) {
+				part.fault(p, at, "numbers only")
+				return e
+			}
+		}
+		let key = hap.HapKey { time: js.small(json.at(k, 0), 0.0), intensity: js.small(json.at(k, 1), 0.0), sharpness: n>2 ? js.small(json.at(k, 2), 0.0) : e.sharpness }
+		if key.time<0.0||key.time>e.duration+1e-6 {
+			part.fault(p, at, "time must be inside 0..duration")
+		} else if key.intensity<0.0||key.intensity>1.0||key.sharpness<0.0||key.sharpness>1.0 {
+			part.fault(p, at, "intensity and sharpness are 0..1")
+		} else if i>0&&key.time<e.keys[i-1].time { part.fault(p, at, "keys must be sorted by time") }
+		if len(fault)>0 { return e }
+		push(e.keys, key)
+	}
+	return e
+}
+
+fn _new_rule() -> Rule {
+	return Rule { event: "", effect: "", who: "self", magnitude: "one", low: 0.0, high: 1.0, curve: 1.0, gain: 1.0, threshold: 0.0, cooldown: 0.0, target: hap.AUTO, priority: 0, held: false }
+}
+
+fn _rule(v: json.Value, i: int, fault: [str]) -> Rule {
+	let p = part.Part { v, place: "haptics.rules["+str(i)+"]", fault, exact: true }
+	let r = _new_rule()
+	if !part.only(p, " event effect min max curve gain threshold cooldown continuous target priority who magnitude ", "expected an object") { return r }
+	r.event = js.text(v["event"], "")
+	r.effect = js.text(v["effect"], "")
+	if len(r.event)==0||len(r.event)>64 { part.fault(p, ".event", "an event name (1..64 characters)") }
+	if len(r.effect)==0 { part.fault(p, ".effect", "an effect id") }
+	r.low = _number(p, "min", r.low, -1e6, 1e6)
+	r.high = _number(p, "max", r.high, -1e6, 1e6)
+	r.curve = _number(p, "curve", r.curve, 0.1, 8.0)
+	r.gain = _number(p, "gain", r.gain, 0.0, 2.0)
+	r.threshold = _number(p, "threshold", r.threshold, 0.0, 1.0)
+	r.cooldown = _number(p, "cooldown", r.cooldown, 0.0, 60.0)
+	r.held = _flag(p, "continuous", false)
+	if r.high<=r.low { part.fault(p, "", "max must be greater than min") }
+	let target = _word(p, "target", "auto", " auto gamepad phone all ")
+	r.who = _word(p, "who", "self", " self target any ")
+	r.magnitude = _word(p, "magnitude", "one", " one value fixed ")
+	for i in 0..4 { if _targets[i]==target { r.target = i } }
+	if js.has_key(v, "priority") {
+		if !js.is_number(v["priority"]) { part.fault(p, ".priority", "an integer -100..100") }
+		r.priority = int(floor(math.clamp(js.number(v["priority"], 0.0), -100.0, 100.0)))
+	}
+	return r
+}
+
+// The block of game.json. Effects that it lacks are those of `usual` if `more` is set; rules take the place of the usual ones.
+fn read(v: json.Value, more: bool) -> File {
+	let fault: [str] = []
+	let p = part.Part { v, place: "haptics", fault, exact: true }
+	let f = more ? usual() : File { fault: "", effects: [], rules: [] }
+	if part.only(p, " effects rules ", "expected an object") {
+		_read_effects(p, f)
+		if len(fault)==0&&js.has_key(v, "rules") { f.rules = _rules(p, f) }
+	}
+	if len(fault)>0 { f.fault = fault[0] }
+	return f
+}
+
+fn _read_effects(p: part.Part, f: File) {
+	if !js.has_key(p.v, "effects") { return }
+	match p.v["effects"] {
+		Obj(m) => {
+			if len(m)>256 {
+				part.fault(p, ".effects", "an object of up to 256 effects")
+				return
+			}
+			for id in keys(m) {
+				let e = effect(id, p.v["effects"][id], p.fault)
+				if len(p.fault)>0 { return }
+				_put(f, e)
+			}
+		}
+		_ => { part.fault(p, ".effects", "an object of up to 256 effects") }
+	}
+}
+
+fn _rules(p: part.Part, f: File) -> [Rule] {
+	let list = p.v["rules"]
+	let rules: [Rule] = []
+	if !js.is_array(list)||js.count(list)>512 {
+		part.fault(p, ".rules", "an array of up to 512 rules")
+		return rules
+	}
+	for i in 0..js.count(list) {
+		let r = _rule(json.at(list, i), i, p.fault)
+		if len(p.fault)==0&&_find(f, r.effect)<0 { part.fault(p, ".rules["+str(i)+"].effect", "unknown effect '"+r.effect+"'") }
+		if len(p.fault)>0 { break }
+		push(rules, r)
+	}
+	return rules
+}
+
+fn _find(f: File, id: str) -> int {
+	for i in 0..len(f.effects) { if f.effects[i].id==id { return i } }
+	return -1
+}
+
+// Keeps the effects in the order of their ids.
+fn _put(f: File, e: hap.Effect) {
+	let i = _find(f, e.id)
+	if i>=0 {
+		f.effects[i] = e
+		return
+	}
+	push(f.effects, e)
+	var at = len(f.effects)-1
+	while at>0&&e.id<f.effects[at-1].id {
+		f.effects[at] = f.effects[at-1]
+		at -= 1
+	}
+	f.effects[at] = e
+}
+
+fn _object(parts: [str]) -> str = "{"+join(parts, ",")+"}"
+
+fn _field(out: [str], key, value: str) { push(out, "\""+key+"\":"+value) }
+
+fn write_effect(e: hap.Effect) -> str {
+	let out: [str] = []
+	_field(out, "duration", part.short(e.duration, 4))
+	if len(e.keys)==0 {
+		_field(out, "intensity", part.short(e.intensity, 4))
+		_field(out, "sharpness", part.short(e.sharpness, 4))
+	} else {
+		_field(out, "keys", "["+join(map(e.keys, k => "["+part.short(k.time, 4)+","+part.short(k.intensity, 4)+","+part.short(k.sharpness, 4)+"]"), ",")+"]")
+	}
+	return _object(out)
+}
+
+fn _write_rule(r: Rule) -> str {
+	let d = _new_rule()
+	let out: [str] = []
+	_field(out, "event", json.quote(r.event))
+	_field(out, "effect", json.quote(r.effect))
+	if r.low!=d.low { _field(out, "min", part.short(r.low, 4)) }
+	if r.high!=d.high { _field(out, "max", part.short(r.high, 4)) }
+	if r.curve!=d.curve { _field(out, "curve", part.short(r.curve, 4)) }
+	if r.gain!=d.gain { _field(out, "gain", part.short(r.gain, 4)) }
+	if r.threshold!=d.threshold { _field(out, "threshold", part.short(r.threshold, 4)) }
+	if r.cooldown!=d.cooldown { _field(out, "cooldown", part.short(r.cooldown, 4)) }
+	if r.held { _field(out, "continuous", "true") }
+	if r.target!=d.target { _field(out, "target", json.quote(_targets[math.clamp(r.target, 0, 3)])) }
+	if r.priority!=d.priority { _field(out, "priority", str(r.priority)) }
+	if r.who!=d.who { _field(out, "who", json.quote(r.who)) }
+	if r.magnitude!=d.magnitude { _field(out, "magnitude", json.quote(r.magnitude)) }
+	return _object(out)
+}
+
+// The block for a file: only what differs from the usual values.
+fn write(f: File) -> str {
+	let list: [str] = []
+	for e in f.effects { push(list, json.quote(e.id)+":"+write_effect(e)) }
+	return "{\"effects\":"+_object(list)+",\"rules\":["+join(map(f.rules, r => _write_rule(r)), ",")+"]}"
+}
+
+fn _add(f: File, id: str, duration, intensity, sharpness: f32, points: [f32]) {
+	let keys: [hap.HapKey] = []
+	for i in 0..len(points)/3 { push(keys, hap.HapKey { time: points[i*3], intensity: points[i*3+1], sharpness: points[i*3+2] }) }
+	_put(f, hap.Effect { id, duration, intensity, sharpness, keys })
+}
+
+fn _on(f: File, event, effect: str, low, high, cooldown, curve: f32, held: bool) {
+	let r = _new_rule()
+	r.event = event
+	r.effect = effect
+	r.low = low
+	r.high = high
+	r.cooldown = cooldown
+	r.curve = curve
+	r.held = held
+	r.threshold = 0.02
+	push(f.rules, r)
+}
+
+// Short shapes that a player knows again, which every game can name, and rules for the events of the engine.
+fn usual() -> File {
+	let f = File { fault: "", effects: [], rules: [] }
+	_add(f, "tap", 0.03, 0.5, 0.9, [])
+	_add(f, "click", 0.015, 0.35, 1.0, [])
+	_add(f, "impact", 0.12, 1.0, 0.5, [0.0, 1.0, 0.7, 0.03, 0.6, 0.5, 0.12, 0.0, 0.3])
+	_add(f, "heavy", 0.35, 1.0, 0.5, [0.0, 1.0, 0.2, 0.1, 0.7, 0.1, 0.35, 0.0, 0.0])
+	_add(f, "explosion", 0.9, 1.0, 0.5, [0.0, 1.0, 0.6, 0.08, 1.0, 0.15, 0.4, 0.45, 0.05, 0.9, 0.0, 0.0])
+	_add(f, "damage", 0.2, 1.0, 0.5, [0.0, 0.9, 0.5, 0.05, 0.5, 0.35, 0.2, 0.0, 0.2])
+	_add(f, "fire", 0.06, 1.0, 0.5, [0.0, 0.8, 0.85, 0.06, 0.0, 0.6])
+	_add(f, "kerb", 0.08, 1.0, 0.5, [0.0, 0.7, 0.8, 0.08, 0.0, 0.6])
+	_add(f, "landing", 0.25, 1.0, 0.5, [0.0, 1.0, 0.15, 0.25, 0.0, 0.0])
+	_add(f, "road", 0.1, 1.0, 0.65, []) // held: the level of the rule times this flat shape
+	_add(f, "skid", 0.1, 1.0, 0.9, [])
+	_add(f, "rumble", 0.1, 1.0, 0.1, [])
+	_on(f, "physics.contact", "impact", 1.0, 12.0, 0.06, 1.5, false) // metres per second at which the bodies meet
+	_on(f, "vehicle.kerb", "kerb", 0.4, 3.0, 0.08, 1.0, false) // metres per second of a spring
+	_on(f, "vehicle.landing", "landing", 1.0, 6.0, 0.3, 1.0, false) // metres per second downwards
+	_on(f, "vehicle.surface", "tap", 2.0, 30.0, 0.2, 1.0, false) // the speed when a wheel comes to other ground
+	_on(f, "vehicle.road", "road", 0.05, 1.5, 0.0, 1.5, true) // metres per second of the springs
+	_on(f, "vehicle.skid", "skid", 0.1, 1.0, 0.0, 1.0, true) // the part of the wheels that slips
+	_on(f, "quake", "rumble", 0.05, 3.0, 0.0, 1.0, true)
+	_on(f, "damage", "damage", 1.0, 60.0, 0.1, 1.0, false) // health that is lost
+	_on(f, "weapon.fire", "fire", 0.0, 1.0, 0.04, 1.0, false)
+	_on(f, "explosion", "explosion", 0.0, 1.0, 0.15, 1.0, false)
+	return f
+}
+
+// The wishes of a player, or the usual ones and what is wrong in `fault`.
+fn read_wish(v: json.Value, fault: [str]) -> HapWish {
+	let p = part.Part { v, place: "haptics", fault, exact: true }
+	if !part.only(p, " enabled strength gamepad phone ", "expected an object") { return HapWish { strength: 1.0, enabled: true, gamepad: true, phone: true } }
+	let enabled = _flag(p, "enabled", true)
+	let strength = _number(p, "strength", 1.0, 0.0, 2.0)
+	return HapWish { strength, enabled, gamepad: _flag(p, "gamepad", true), phone: _flag(p, "phone", true) }
+}
+
+fn write_wish(w: HapWish) -> str {
+	return "{\"enabled\":"+str(w.enabled)+",\"strength\":"+part.short(w.strength, 4)+",\"gamepad\":"+str(w.gamepad)+",\"phone\":"+str(w.phone)+"}"
+}

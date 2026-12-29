@@ -1,0 +1,233 @@
+// The player in a headset on the side that is seen (engine/xr/XrRig.h, XrGrab.h, XrTeleport.h): what the sticks ask for, the view that
+// darkens when it moves, things held in a hand and thrown, and the arc of a jump. The host keeps the state.
+// GPU-TWIN: exempt — one player, two hands, an arc of some hundred points.
+// SIMD: exempt — a few numbers in a frame.
+use math
+use xr_pose as pose
+
+value struct RigDrive {
+	yaw: f32 // of the head when the player set the middle anew, and where it was
+	x: f32
+	z: f32
+	vignette: f32
+	armed: bool // the stick was in the middle since the last turn
+}
+
+value struct RigRules {
+	snap: f32
+	rearm: f32
+	dark_move: f32
+	dark_turn: f32
+	dark_fade: f32
+}
+
+value struct RigStick {
+	move_x: f32
+	move_y: f32
+	turn: f32
+	speed: f32  // m/s
+	smooth: f32 // turns in a second
+	yaw: f32    // of the rig, in turns
+	seconds: f32
+	mode: int   // XrTurnMode
+	moves: bool
+	turns: bool // there is such an action
+}
+
+value struct RigStep {
+	x: f32
+	z: f32
+	turn: f32
+	snap: int // -1: to the right, 1: to the left
+}
+
+const _SNAP = 0
+
+const _SMOOTH = 1
+
+fn _unit(v: f32) -> f32 = math.clamp(v, -1.0, 1.0)
+
+fn _centred(d: RigDrive, p: pose.XrStand) -> pose.XrStand {
+	if !p.valid { return pose.nowhere() }
+	let q = pose.about_up(-d.yaw)
+	return pose.stand(pose.turned(q, vec3(p.x-d.x, p.y, p.z-d.z)), pose.both(q, pose.turn(p)))
+}
+
+// Brings the places of head and hands into the room of the rig, and gives what the sticks ask for.
+fn frame(places: [pose.XrStand], state: [RigDrive], r: RigRules, s: RigStick) -> RigStep {
+	var d = state[0]
+	for i in 0..len(places) { places[i] = _centred(d, places[i]) }
+	var out = RigStep { x: 0.0, z: 0.0, turn: 0.0, snap: 0 }
+	var moved: f32 = 0.0
+	if s.moves {
+		let to = pose.heading(places[0])+s.yaw*pose.TAU
+		let c = math.cosf(to)
+		let n = math.sinf(to)
+		let x = _unit(s.move_x)
+		let y = _unit(s.move_y)
+		let way = s.speed*s.seconds
+		out.x = (-n*y+c*x)*way
+		out.z = (-c*y+-n*x)*way
+		moved = min(f32(1.0), sqrt(x*x+y*y))
+	}
+	var turned: f32 = 0.0
+	if s.turns {
+		let v = _unit(s.turn)
+		if s.mode==_SNAP {
+			if d.armed&&abs(v)>=r.snap {
+				out.snap = v>0.0 ? -1 : 1
+				d.armed = false
+			} else if abs(v)<=r.rearm { d.armed = true }
+		} else if s.mode==_SMOOTH&&v!=0.0 {
+			out.turn = -v*s.smooth*s.seconds
+			turned = abs(v)
+		}
+	}
+	// dark at once, bright again slowly
+	let dark = min(f32(1.0), r.dark_move*moved+r.dark_turn*turned)
+	d.vignette = max(dark, d.vignette+(dark-d.vignette)*min(f32(1.0), r.dark_fade*s.seconds))
+	state[0] = d
+	return out
+}
+
+fn world(p: pose.XrStand, at: vec3, yaw: f32) -> pose.XrStand {
+	if !p.valid { return pose.nowhere() }
+	let q = pose.about_up(yaw*pose.TAU)
+	let r = pose.turned(q, pose.place(p))
+	return pose.stand(vec3(at.x+r.x, at.y+r.y, at.z+r.z), pose.both(q, pose.turn(p)))
+}
+
+// Where a held thing is, seen from the hand.
+fn hold(hand, thing: pose.XrStand, far: bool) -> pose.XrStand {
+	let q = pose.back(pose.turn(hand))
+	let at = far ? vec3(0.0, 0.0, 0.0) : pose.turned(q, vec3(thing.x-hand.x, thing.y-hand.y, thing.z-hand.z))
+	return pose.stand(at, pose.both(q, pose.turn(thing)))
+}
+
+fn held(hand, from: pose.XrStand) -> pose.XrStand {
+	let r = pose.turned(pose.turn(hand), pose.place(from))
+	return pose.stand(vec3(hand.x+r.x, hand.y+r.y, hand.z+r.z), pose.both(pose.turn(hand), pose.turn(from)))
+}
+
+value struct XrSample {
+	time: f64
+	at: pose.XrStand
+}
+
+value struct XrMotion {
+	x: f32
+	y: f32
+	z: f32
+	wx: f32
+	wy: f32
+	wz: f32
+}
+
+fn _rest() -> XrMotion = XrMotion { x: 0.0, y: 0.0, z: 0.0, wx: 0.0, wy: 0.0, wz: 0.0 }
+
+// The speed of the last `window` seconds, by the line with the least squares. `next` is the place in the ring of the sample to come.
+fn thrown(ring: [XrSample], next, count: int, window: f64) -> XrMotion {
+	if count<2 { return _rest() }
+	let size = len(ring)
+	let last = ring[(next+size-1)%size]
+	var first = last
+	var st: f64 = 0.0
+	var stt: f64 = 0.0
+	var sx: f64 = 0.0
+	var sy: f64 = 0.0
+	var sz: f64 = 0.0
+	var tx: f64 = 0.0
+	var ty: f64 = 0.0
+	var tz: f64 = 0.0
+	var n: f64 = 0.0
+	for i in 0..count {
+		let s = ring[(next+2*size-1-i)%size]
+		if last.time-s.time>window { break }
+		let t = s.time-last.time
+		st += t
+		stt += t*t
+		sx += f64(s.at.x)
+		sy += f64(s.at.y)
+		sz += f64(s.at.z)
+		tx += t*f64(s.at.x)
+		ty += t*f64(s.at.y)
+		tz += t*f64(s.at.z)
+		n += 1.0
+		first = s
+	}
+	let den = n*stt-st*st
+	if n<2.0||!(abs(den)>1e-12) { return _rest() }
+	let seconds = last.time-first.time
+	let w = seconds>1e-6 ? pose.spin(pose.turn(first.at), pose.turn(last.at), f32(seconds)) : vec3(0.0, 0.0, 0.0)
+	return XrMotion { x: f32((n*tx-st*sx)/den), y: f32((n*ty-st*sy)/den), z: f32((n*tz-st*sz)/den), wx: w.x, wy: w.y, wz: w.z }
+}
+
+// The speeds that bring a body from `is` to `to` in one tick.
+fn driven(is, to: pose.XrStand, seconds, most: f32) -> XrMotion {
+	var v = vec3((to.x-is.x)/seconds, (to.y-is.y)/seconds, (to.z-is.z)/seconds)
+	let size = sqrt(pose.dot(v, v))
+	if size>most {
+		let k: f32 = most/size
+		v = vec3(v.x*k, v.y*k, v.z*k)
+	}
+	let w = pose.spin(pose.turn(is), pose.turn(to), seconds)
+	return XrMotion { x: v.x, y: v.y, z: v.z, wx: w.x, wy: w.y, wz: w.z }
+}
+
+value struct ArcRules {
+	launch: f32 // m/s
+	gravity: f32
+	step: f32   // seconds
+	slope: f32  // degrees
+	most: f32   // metres on the floor
+	drop: f32   // where it ends, above the hand
+	count: int
+}
+
+// The points of the arc, x, y and z of each; the first is the hand.
+fn arc(hand: pose.XrStand, r: ArcRules) -> [f32] {
+	let count = math.clamp(r.count, 1, 1000)
+	let dt: f32 = math.clamp(r.step, 0.001, 0.25)
+	let d = pose.ahead(hand)
+	var p = pose.place(hand)
+	var v = vec3(d.x*r.launch, d.y*r.launch, d.z*r.launch)
+	let out = array(3*(count+1), f32(0.0))
+	out[0] = p.x
+	out[1] = p.y
+	out[2] = p.z
+	for i in 1..count+1 {
+		p = vec3(p.x+v.x*dt, p.y+v.y*dt-0.5*r.gravity*dt*dt, p.z+v.z*dt)
+		v.y -= r.gravity*dt
+		out[3*i] = p.x
+		out[3*i+1] = p.y
+		out[3*i+2] = p.z
+		if p.y-hand.y<r.drop { return out[0..3*(i+1)] }
+	}
+	return out
+}
+
+value struct ArcEnd {
+	x: f32 // the way up from the ground
+	y: f32
+	z: f32
+	status: int // XrArcStatus; VALID: only if one can stand there
+}
+
+const _INVALID = 1
+const _STEEP = 2
+const _FAR = 3
+const VALID = 5
+
+fn arc_end(hand: pose.XrStand, r: ArcRules, at, up: vec3, walkable: bool) -> ArcEnd {
+	let size = sqrt(pose.dot(up, up))
+	let n = size>1e-6 ? up/size : vec3(0.0, 1.0, 0.0)
+	let dx = at.x-hand.x
+	let dz = at.z-hand.z
+	var status = VALID
+	if !walkable {
+		status = _INVALID
+	} else if n.y<math.cosf(math.clamp(r.slope, 0.0, 90.0)*0.017453292) {
+		status = _STEEP
+	} else if sqrt(dx*dx+dz*dz)>r.most { status = _FAR }
+	return ArcEnd { x: n.x, y: n.y, z: n.z, status }
+}

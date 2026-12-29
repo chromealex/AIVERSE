@@ -4,23 +4,33 @@ Code: `apps/client`, `apps/actor`, `games`, `examples` and their Lua. Rules: [Fl
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
-| View scripts of games | `engine/fledge/scripts/{view,ui,game,sound}.fdg` (what a script can ask), host `engine/view/game/GameViewScriptFledge.inl` | Lua of view scripts, script by script |
-| Scripts of `order-upgrade`, `client-command-controls`, `material-techniques`, `model-triplanar`, `voce-speech` and the test game `lua_lab` | `scripts/view/*.fdg` of each | `scripts/view/*.lua` |
-| The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp` and `BwAIWorld.cpp` |
+| View scripts of games | `engine/fledge/scripts/{view,ui,game,native,sound}.fdg` (what a script can ask), host `engine/view/game/GameViewScriptFledge.inl` | Lua of view scripts, script by script |
+| Scripts of `order-upgrade`, `client-command-controls`, `material-techniques`, `model-triplanar`, `voce-speech`, `universal_ai_gather` and the test game `lua_lab` | `scripts/view/*.fdg` of each | `scripts/view/*.lua` |
+| Documents of a match that view scripts open | `engine/fledge/scripts/documents.fdg`, host `engine/ui/MatchDocuments.cpp` | `engine/assets/ui/lib/scriptui.lua`, its bridge in `ClientScriptUi.cpp` |
+| The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
 
 ## View scripts
 
 How to write one: [scripting](../scripting.md#view-scripts-in-fledge).
 
-- `tools/fledge/scripts.py` puts all scripts and the four modules into one program and compiles it to C: `engine/fledge/scripts/generated`,
+- `tools/fledge/scripts.py` puts all scripts and the five modules into one program and compiles it to C: `engine/fledge/scripts/generated`,
   target `nemi_scripts`. It needs the compiler of `generated/VERSION`. Run it after a change of a script; `--check` tells whether it is due.
 - `nemibuild` runs it for the scripts of a project and gives CMake the folder in `NEMI_SCRIPTS_DIR`. A demo of this repository needs no compiler.
 - The game finds a script by a hash of its text. A text that was not compiled in is named in the log and does not run.
 - `Host.h` lists the functions of the host once; `Host.c` calls them through a table, because on MSVC the scripts are a DLL.
 - Several scripts and Lua scripts can run side by side. Without Lua scripts the match opens no Lua VM.
 
-Not there yet: orders and commands (`view.send`), `state` and most `game.*` queries, drawing, `entity_fx`, animation, paint layers,
-controls, progression, UI Lua (`ui/*.lua`), modules of a project's own, a changed script without a new build. Those scripts stay Lua.
+- `native.snapshot("module")` gives what a native module shows to this player (`NativeModule::viewSnapshot`). The tree stays in the host; a
+  script holds numbers for places in it, which end with its call. Nothing is parsed or copied for parts that it does not read.
+- `view.send("id", values, units)` takes the values in the order of the rules, not by name; a point is two of them.
+
+Documents of a match: the values of `ui.set` are JSON in `engine/ui/MatchDocuments.cpp`, which RmlUi reads as the data model `script` without
+Lua. `documents.fdg` is in the same program as the scripts, for every game, and decides which document shows. The Lua table `scriptui` and
+`scripthost` of the UI Lua are gone; nothing in this repository used them.
+
+Not there yet: `state` of simulation scripts, most `game.*` queries, pictures and transforms in `view.draw`, `view.draw_ground`,
+`entity_fx`, animation, paint layers, controls, progression, UI Lua (`ui/*.lua`), modules of a project's own, a changed script without a new
+build. Those scripts stay Lua.
 
 ## Measurements and differences
 
@@ -33,10 +43,11 @@ two and their time. Requests are the same. One frame, Linux x64, GCC, Release:
 | distance | 37-47 ns | 416-511 ns |
 | gallery | 32-40 ns | 48-59 ns |
 | speech, while it speaks | 1.3 us | 7.8 us |
+| community (three workers, links, journal) | 11-14 us | 26-34 us |
 
 - Numbers that `speech` shows with two decimals round a tie up; Lua rounded it to even.
 - A script has no budget of instructions: a loop without an end stops the game. Lua stopped the script.
-- The memory of a script grows by about 13 bytes a frame, 3 MB in an hour at 60 frames, and is freed at the end of the match.
+- The memory of a script grows by about 14 bytes a frame, 3 MB in an hour at 60 frames, and is freed at the end of the match.
 
 ## Bunker Wars
 
@@ -45,7 +56,12 @@ is a native module and not a part of the engine. `BwAIWorld.cpp` reads the battl
 answers with orders, and `BwAI.cpp` and `BwAIBots.cpp` turn them into commands and keep the clocks and tasks of the players.
 
 - 48 matches (four sets of rules, six pairs of players, two seeds) gave the same commands, the same saved states of the players every 20
-  ticks and the same final checksum as the C++ before. So did 160 matches of Bishop and Ashley with random points, profiles and triggers.
+  ticks and the same final checksum as the C++ before. So did 160 matches of Bishop and Ashley with random points, profiles and triggers,
+  and 301 matches with random skills, effects and points, in which every skill that can fire did,
+  and 300 matches with random triggers, openings, conditions for giving up and the test attack of map 11001.
+- Kept as they were: Panic and IgnoreDefence never fire (they wait for an ally among the attackers, of whom only enemies are noted),
+  IncreaseUnitsSpeed neither. BreakAllMagic looks for `buff` and `debuff` among the tags of types and not of statuses, so it fires
+  only when a type has them too.
 - The table of routes was made anew at every tick, because the module waited for `lanesDirty` to go, which nothing clears. Now it stays
   until the lanes change, and what a tower reaches is measured again when its range changes.
 
@@ -55,5 +71,8 @@ answers with orders, and `BwAI.cpp` and `BwAIBots.cpp` turn them into commands a
 | State of the map | 2.4 | 2.0 | 3.1 |
 | Orders of AI6 | 179 | 10.8 | 6.1 |
 | Matches of Bishop and Ashley, both players, one tick | 404 | 48 | 39 |
+| Skills of one player, one tick (two sets of matches) | 1.5, 2.1 | | 1.6, 1.9 |
+| Triggers of one player, one tick, on a map that has them | 0.50 | | 0.66 |
 
-Still C++: the casters of skills, openings, triggers and the data of the module.
+Still C++: the state of the players and how it is saved, what a skill does as read from the rules (`BwAISkills.cpp`) and the reader of the
+settings (`BwAIData.cpp`).

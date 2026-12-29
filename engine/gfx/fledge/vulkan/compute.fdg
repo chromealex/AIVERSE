@@ -1,0 +1,722 @@
+// Compute shaders and tables of textures. Bindings of set 0: images to write 0..3, textures 4..11, buffers 12..15, uniforms 16, a
+// top level of ray tracing 17, more textures from 18. Shaders of buffers alone have them from 0. A table is set 1.
+use c
+use vk
+use vulkan/buffers
+use vulkan/draw
+use vulkan/memory
+use vulkan/state as s
+
+const MIXED = 0 // VulkanComputeLayout
+const PUSH = 1
+const UNIFORMS = 2
+const RAYS = 3
+const IMAGES = 4
+const SAMPLED = 8 // textures of any mixed shader; there are up to 12
+const MIXED_BUFFERS = 4
+const UNIFORM_PLACE = 8 // binding of the uniforms among up to 32 buffers
+const PUSH_BYTES = 128
+
+// Row: SPIR-V (null: only look if the device can), its bytes, layout, textures, group size x and y, writes vertex inputs, buffers and
+// uniforms of UNIFORMS, size of the table.
+const C_LAYOUT = 2
+const C_SAMPLED = 3
+const C_X = 4
+const C_Y = 5
+const C_VERTICES = 6
+const C_SLOTS = 7
+const C_TABLE = 8
+
+fn _limit(n, a, b: long) -> bool {
+	return n<=a&&n<=b
+}
+
+// Shaders with `slots` buffers and push constants, or buffers and one uniform block.
+fn supports_slots(d: s.Device, layout: int, slots: long) -> bool {
+	if !s.supports_compute(d)||slots>vk.get_PhysicalDeviceLimits_maxPerStageResources(d.limits) { return false }
+	let storage = layout==UNIFORMS ? slots-1 : slots
+	let stage = vk.get_PhysicalDeviceLimits_maxPerStageDescriptorStorageBuffers(d.limits)
+	if !_limit(storage, stage, vk.get_PhysicalDeviceLimits_maxDescriptorSetStorageBuffers(d.limits)) { return false }
+	if layout==PUSH { return slots>=4&&slots<=8&&vk.get_PhysicalDeviceLimits_maxPushConstantsSize(d.limits)>=PUSH_BYTES }
+	let blocks = vk.get_PhysicalDeviceLimits_maxPerStageDescriptorUniformBuffers(d.limits)
+	return slots>=9&&slots<=32&&_limit(1, blocks, vk.get_PhysicalDeviceLimits_maxDescriptorSetUniformBuffers(d.limits))&&
+		vk.get_PhysicalDeviceLimits_maxUniformBufferRange(d.limits)>=s.UNIFORM_RANGE
+}
+
+// Why there are no tables, or "".
+fn no_tables(d: s.Device) -> str {
+	if !d.healthy { return "Vulkan device unavailable" }
+	if !d.indexing||d.max_table==0 {
+		return "VK_EXT_descriptor_indexing (runtime array, partially bound, update-after-bind) unavailable"
+	}
+	return s.supports_compute(d) ? "" : "Vulkan compute unavailable"
+}
+
+fn _sampled_ok(d: s.Device, n: long, alone: bool) -> bool {
+	if n<SAMPLED||n>12 { return false }
+	if n==SAMPLED { return true }
+	let samplers = vk.get_PhysicalDeviceLimits_maxPerStageDescriptorSamplers(d.limits)
+	let images = vk.get_PhysicalDeviceLimits_maxPerStageDescriptorSampledImages(d.limits)
+	return alone&&_limit(n, samplers, vk.get_PhysicalDeviceLimits_maxDescriptorSetSamplers(d.limits))&&
+		_limit(n, images, vk.get_PhysicalDeviceLimits_maxDescriptorSetSampledImages(d.limits))&&
+		n+9<=vk.get_PhysicalDeviceLimits_maxPerStageResources(d.limits)
+}
+
+fn _group_ok(d: s.Device, x, y: long) -> bool {
+	let most = vk.PhysicalDeviceLimits_maxComputeWorkGroupSize(d.limits)
+	return x>0&&y>0&&x<=vk.u32_at(most, 0)&&y<=vk.u32_at(most, 1)&&
+		x*y<=vk.get_PhysicalDeviceLimits_maxComputeWorkGroupInvocations(d.limits)
+}
+
+fn _wrong(d: s.Device, row: ptr) -> str {
+	let layout = s.int_at(row, C_LAYOUT)
+	let mixed = layout==MIXED||layout==RAYS
+	let table = s.at(row, C_TABLE)
+	if !s.supports_compute(d) { return "Vulkan: compute requires a compute-capable queue and GLSL source" }
+	if layout==RAYS&&!d.rays { return "Vulkan: ray query compute requires a device with ray tracing" }
+	if layout==UNIFORMS&&!supports_slots(d, UNIFORMS, s.at(row, C_SLOTS)) {
+		return "Vulkan: insufficient storage/uniform compute descriptors"
+	}
+	if table!=0&&(!mixed||no_tables(d)!=""||table>d.max_table) {
+		return "Vulkan: compute texture table needs the TextureResources layout and descriptor indexing"
+	}
+	if !_group_ok(d, s.at(row, C_X), s.at(row, C_Y)) { return "Vulkan: invalid compute local size" }
+	if mixed&&!_sampled_ok(d, s.at(row, C_SAMPLED), layout==MIXED&&table==0) {
+		return "Vulkan: unsupported extended sampled compute layout"
+	}
+	if layout==PUSH&&!supports_slots(d, PUSH, 4) { return "Vulkan: insufficient compute buffer/push-constant limits" }
+	return ""
+}
+
+// ---- layouts
+
+fn _binding(list: ptr, i: int, binding: long, type_: int) {
+	let b = vk.at_DescriptorSetLayoutBinding(list, i)
+	vk.DescriptorSetLayoutBinding_binding(b, binding)
+	vk.DescriptorSetLayoutBinding_descriptorType(b, type_)
+	vk.DescriptorSetLayoutBinding_descriptorCount(b, 1)
+	vk.DescriptorSetLayoutBinding_stageFlags(b, vk.SHADER_STAGE_COMPUTE_BIT)
+}
+
+fn _set_layout(d: s.Device, list: ptr, count: int) -> ptr {
+	let i = vk.new_DescriptorSetLayoutCreateInfo(s.scratch(d))
+	vk.DescriptorSetLayoutCreateInfo_bindingCount(i, long(count))
+	vk.DescriptorSetLayoutCreateInfo_pBindings(i, list)
+	return vk.CreateDescriptorSetLayout(d.dev, i, vk.null(), d.w.out)==vk.SUCCESS ? vk.ptr_at(d.w.out, 0) : vk.null()
+}
+
+fn _mixed(p: s.Compute) -> bool {
+	return !p.push&&!p.uniforms
+}
+
+fn _texture_binding(i: int) -> long {
+	return long(i<SAMPLED ? IMAGES+i : 18+i-SAMPLED)
+}
+
+fn _bindings(d: s.Device, p: s.Compute) -> ptr {
+	let list = vk.array_DescriptorSetLayoutBinding(s.scratch(d), 32)
+	if !_mixed(p) {
+		for i in 0..p.buffers {
+			let block = p.uniforms&&i==UNIFORM_PLACE
+			_binding(list, i, long(i), block ? vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER : vk.DESCRIPTOR_TYPE_STORAGE_BUFFER)
+		}
+		return _set_layout(d, list, p.buffers)
+	}
+	var n = 0
+	for i in 0..IMAGES {
+		_binding(list, n, long(i), vk.DESCRIPTOR_TYPE_STORAGE_IMAGE)
+		n++
+	}
+	for i in 0..p.sampled {
+		_binding(list, n, _texture_binding(i), vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+		n++
+	}
+	for i in 0..MIXED_BUFFERS {
+		_binding(list, n, long(12+i), vk.DESCRIPTOR_TYPE_STORAGE_BUFFER)
+		n++
+	}
+	_binding(list, n, 16, vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+	n++
+	if p.rays {
+		_binding(list, n, 17, vk.DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR)
+		n++
+	}
+	return _set_layout(d, list, n)
+}
+
+// Entries that no shader in flight reads may be written without a new set.
+fn _table_layout(d: s.Device, capacity: long) -> ptr {
+	let m = s.scratch(d)
+	let list = vk.new_DescriptorSetLayoutBinding(m)
+	_binding(list, 0, 0, vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+	vk.DescriptorSetLayoutBinding_descriptorCount(list, capacity)
+	vk.DescriptorSetLayoutBinding_stageFlags(list, vk.SHADER_STAGE_COMPUTE_BIT|vk.SHADER_STAGE_FRAGMENT_BIT)
+	let flags = vk.DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT|vk.DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT|
+		vk.DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT
+	let more = vk.new_DescriptorSetLayoutBindingFlagsCreateInfo(m)
+	vk.DescriptorSetLayoutBindingFlagsCreateInfo_bindingCount(more, 1)
+	vk.DescriptorSetLayoutBindingFlagsCreateInfo_pBindingFlags(more, vk.u32s(m, [long(flags)]))
+	let i = vk.new_DescriptorSetLayoutCreateInfo(m)
+	vk.DescriptorSetLayoutCreateInfo_pNext(i, more)
+	vk.DescriptorSetLayoutCreateInfo_flags(i, vk.DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT)
+	vk.DescriptorSetLayoutCreateInfo_bindingCount(i, 1)
+	vk.DescriptorSetLayoutCreateInfo_pBindings(i, list)
+	return vk.CreateDescriptorSetLayout(d.dev, i, vk.null(), d.w.out)==vk.SUCCESS ? vk.ptr_at(d.w.out, 0) : vk.null()
+}
+
+fn _pipeline_layout(d: s.Device, p: s.Compute) -> ptr {
+	let m = s.scratch(d)
+	let i = vk.new_PipelineLayoutCreateInfo(m)
+	vk.PipelineLayoutCreateInfo_setLayoutCount(i, p.table!=0 ? 2 : 1)
+	vk.PipelineLayoutCreateInfo_pSetLayouts(i, vk.ptrs(m, [p.set_layout, p.table_layout]))
+	if p.push {
+		let r = vk.new_PushConstantRange(m)
+		vk.PushConstantRange_stageFlags(r, vk.SHADER_STAGE_COMPUTE_BIT)
+		vk.PushConstantRange_size(r, long(PUSH_BYTES))
+		vk.PipelineLayoutCreateInfo_pushConstantRangeCount(i, 1)
+		vk.PipelineLayoutCreateInfo_pPushConstantRanges(i, r)
+	}
+	return vk.CreatePipelineLayout(d.dev, i, vk.null(), d.w.out)==vk.SUCCESS ? vk.ptr_at(d.w.out, 0) : vk.null()
+}
+
+fn _pipeline(d: s.Device, p: s.Compute) -> ptr {
+	let m = s.scratch(d)
+	let i = vk.new_ComputePipelineCreateInfo(m)
+	vk.ComputePipelineCreateInfo_layout(i, p.layout)
+	let stage = vk.ComputePipelineCreateInfo_stage(i)
+	vk.set_u32_at(stage, 0, vk.STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO)
+	vk.PipelineShaderStageCreateInfo_stage(stage, vk.SHADER_STAGE_COMPUTE_BIT)
+	vk.PipelineShaderStageCreateInfo_module(stage, p.shader)
+	vk.PipelineShaderStageCreateInfo_pName(stage, vk.cstr(m, "main"))
+	return vk.CreateComputePipelines(d.dev, d.cache, 1, i, vk.null(), d.w.out)==vk.SUCCESS ? vk.ptr_at(d.w.out, 0) : vk.null()
+}
+
+// ---- shaders
+
+fn _new_compute() -> s.Compute {
+	let n = vk.null()
+	return s.Compute {
+		live: false, shader: n, pipeline: n, set_layout: n, layout: n, push: false, uniforms: false, vertex_input: false, rays: false,
+		buffers: 0, sampled: 0, size_x: 1, size_y: 1, table_layout: n, table: 0
+	}
+}
+
+fn _forget(p: s.Compute) {
+	let n = vk.null()
+	p.shader = n
+	p.pipeline = n
+	p.set_layout = n
+	p.layout = n
+	p.table_layout = n
+	p.live = false
+}
+
+fn drop(d: s.Device, p: s.Compute) {
+	memory.destroy(d, s.T_PIPELINE, p.pipeline)
+	memory.destroy(d, s.T_LAYOUT, p.layout)
+	memory.destroy(d, s.T_SET_LAYOUT, p.set_layout)
+	memory.destroy(d, s.T_SET_LAYOUT, p.table_layout)
+	memory.destroy(d, s.T_MODULE, p.shader)
+	_forget(p)
+}
+
+// What failed, or "".
+fn _make(d: s.Device, p: s.Compute, row: ptr) -> str {
+	p.shader = draw.module(d, vk.ptr_at(row, 0), s.at(row, 1))
+	if vk.is_null(p.shader) { return "Vulkan: compute shader module allocation failed" }
+	p.set_layout = _bindings(d, p)
+	if vk.is_null(p.set_layout) { return "Vulkan: compute resource binding layout creation failed" }
+	if p.table!=0 {
+		p.table_layout = _table_layout(d, p.table)
+		if vk.is_null(p.table_layout) { return "Vulkan: compute texture table layout creation failed" }
+	}
+	p.layout = _pipeline_layout(d, p)
+	if vk.is_null(p.layout) { return "Vulkan: compute pipeline layout creation failed" }
+	p.pipeline = _pipeline(d, p)
+	return vk.is_null(p.pipeline) ? "Vulkan: compute pipeline creation failed (check shader bindings)" : ""
+}
+
+// The number of the shader, 0 if it failed. Without SPIR-V: 1 if the device can.
+fn create(d: s.Device, row: ptr) -> long {
+	let wrong = _wrong(d, row)
+	if wrong!="" {
+		s.fault(d, wrong)
+		return 0
+	}
+	if vk.is_null(vk.ptr_at(row, 0)) { return 1 }
+	let n = buffers.place(d.free_computes, len(d.computes))
+	if n==len(d.computes) { push(d.computes, _new_compute()) }
+	let p = d.computes[n]
+	let layout = s.int_at(row, C_LAYOUT)
+	p.push = layout==PUSH
+	p.uniforms = layout==UNIFORMS
+	p.rays = layout==RAYS
+	p.vertex_input = s.flag_at(row, C_VERTICES)
+	p.sampled = _mixed(p) ? s.int_at(row, C_SAMPLED) : 0
+	p.size_x = s.at(row, C_X)
+	p.size_y = s.at(row, C_Y)
+	p.table = s.at(row, C_TABLE)
+	let stage = vk.get_PhysicalDeviceLimits_maxPerStageDescriptorStorageBuffers(d.limits)
+	let most = min(stage, vk.get_PhysicalDeviceLimits_maxDescriptorSetStorageBuffers(d.limits))
+	p.buffers = p.uniforms ? s.int_at(row, C_SLOTS) : p.push ? int(min(8, most)) : MIXED_BUFFERS
+	let failed = _make(d, p, row)
+	if failed!="" {
+		drop(d, p)
+		push(d.free_computes, n)
+		s.fault(d, failed)
+		return 0
+	}
+	p.live = true
+	return long(n+1)
+}
+
+fn destroy(d: s.Device, id: int) {
+	if !s.has_compute(d, id) { return }
+	if d.computing==id { end(d) }
+	let p = d.computes[id-1]
+	memory.later(d, s.T_PIPELINE, p.pipeline)
+	memory.later(d, s.T_LAYOUT, p.layout)
+	memory.later(d, s.T_SET_LAYOUT, p.set_layout)
+	memory.later(d, s.T_SET_LAYOUT, p.table_layout)
+	memory.later(d, s.T_MODULE, p.shader)
+	_forget(p)
+	push(d.free_computes, id-1)
+}
+
+// ---- what a dispatch reads and writes
+
+fn _clear(d: s.Device, id: int) {
+	d.computing = id
+	s.see(d, s.SEEN_COMPUTE, long(id))
+	d.compute_valid = id!=0
+	d.compute_table = 0
+	d.compute_accel = 0
+	d.compute_size = 0
+	for i in 0..len(d.compute_images) { d.compute_images[i] = 0 }
+	for i in 0..len(d.compute_sampled) { d.compute_sampled[i] = 0 }
+	for i in 0..len(d.compute_buffers) {
+		d.compute_buffers[i] = 0
+		d.compute_reads[i] = WRITES
+	}
+}
+
+fn begin(d: s.Device, id: int) -> bool {
+	if !s.supports_compute(d)||!d.recording||d.in_pass||d.computing!=0||!s.has_compute(d, id) {
+		s.fault(d, "Vulkan: compute must begin within a graphics frame outside render passes")
+		return false
+	}
+	_clear(d, id)
+	return true
+}
+
+fn end(d: s.Device) {
+	_clear(d, 0)
+}
+
+// A wrong binding refuses the dispatches until the end.
+fn _refuse(d: s.Device, text: str) -> bool {
+	d.compute_valid = false
+	s.fault(d, text)
+	return false
+}
+
+fn _buffer_fits(d: s.Device, id: int) -> bool {
+	if !s.has_buffer(d, id) { return false }
+	let size = d.buffers[id-1].size
+	return size>0&&size<=vk.get_PhysicalDeviceLimits_maxStorageBufferRange(d.limits)
+}
+
+// Geometry may be read by shaders, but only when it is bound as such.
+fn _writable(d: s.Device, p: s.Compute, id: int) -> bool {
+	if !_buffer_fits(d, id) { return false }
+	let type_ = d.buffers[id-1].type_
+	return type_==s.STORAGE||type_==s.INDIRECT&&!_mixed(p)
+}
+
+fn supports_geometry(d: s.Device) -> bool {
+	let stage = vk.get_PhysicalDeviceLimits_maxPerStageDescriptorStorageBuffers(d.limits)
+	return s.supports_compute(d)&&stage>=4&&vk.get_PhysicalDeviceLimits_maxDescriptorSetStorageBuffers(d.limits)>=4&&
+		vk.get_PhysicalDeviceLimits_maxStorageBufferRange(d.limits)>=4
+}
+
+// 1 if compute can read it, 2 if it can also write it for draws of vertices, 4 if it can hold indices. For geometry that does not change.
+fn geometry_readable(d: s.Device, id: int) -> long {
+	return _buffer_fits(d, id)&&!d.buffers[id-1].host ? _geometry(d, id) : 0
+}
+
+fn _geometry(d: s.Device, id: int) -> long {
+	if !supports_geometry(d)||!_buffer_fits(d, id) { return 0 }
+	return match d.buffers[id-1].type_ {
+		s.VERTEX => 1
+		s.INDEX => 5
+		s.STORAGE => 7
+		_ => 0
+	}
+}
+
+// What a kernel does with a buffer that is bound: a storage buffer, geometry that does not change, or geometry of which it reads the version
+// that a draw would read now.
+const WRITES = 0
+const READS = 1
+const READS_NOW = 2
+
+fn _allowed(d: s.Device, p: s.Compute, id, way: int) -> bool {
+	return way==WRITES ? _writable(d, p, id) : (way==READS ? geometry_readable(d, id) : _geometry(d, id))!=0
+}
+
+fn set_buffer(d: s.Device, slot, id, way: int) -> bool {
+	let on = s.has_compute(d, d.computing)
+	if on&&slot>=0&&slot<d.computes[d.computing-1].buffers {
+		let p = d.computes[d.computing-1]
+		if _allowed(d, p, id, way)&&!(p.uniforms&&slot==UNIFORM_PLACE) {
+			d.compute_buffers[slot] = id
+			d.compute_reads[slot] = way
+			return true
+		}
+	}
+	return _refuse(d, way==WRITES ? "Vulkan: invalid compute storage buffer binding" : "Vulkan: invalid immutable geometry read binding")
+}
+
+fn set_texture(d: s.Device, slot, id: int) -> bool {
+	if d.computing==0||slot<0||slot>=d.computes[d.computing-1].sampled||!s.texture(d, id).live {
+		return _refuse(d, "Vulkan: compute sampled texture requires active pipeline and slot within pipeline sampled layout")
+	}
+	d.compute_sampled[slot] = id
+	return true
+}
+
+fn set_image(d: s.Device, slot, id: int) -> bool {
+	let t = s.texture(d, id)
+	let on = d.computing!=0&&_mixed(d.computes[max(d.computing, 1)-1])&&slot>=0&&slot<IMAGES
+	if !on||!t.live||!t.storage||t.samples!=1||!s.supports_storage(d, t.format, t.dimension) {
+		return _refuse(d, "Vulkan: compute write requires a storage image and writable slot 0..3")
+	}
+	d.compute_images[slot] = id
+	return true
+}
+
+fn set_uniforms(d: s.Device, data: ptr, size: long) -> bool {
+	let push = d.computing!=0&&d.computes[max(d.computing, 1)-1].push
+	if d.computing==0||size<0||size>s.UNIFORM_RANGE||size>0&&vk.is_null(data)||push&&(size==0||size>PUSH_BYTES||size&3!=0) {
+		return _refuse(d, "Vulkan: compute uniform bytes require active pipeline and size <=4096")
+	}
+	if size>0 { vk.copy_mem(d.compute_bytes, data, size) }
+	d.compute_size = size
+	return true
+}
+
+// ---- tables of textures
+
+fn create_table(d: s.Device, capacity: long) -> long {
+	let no = no_tables(d)
+	if no!=""||capacity<1||capacity>d.max_table {
+		s.fault(d, no!="" ? no : "Vulkan: texture table capacity exceeds device limit")
+		return 0
+	}
+	let layout = _table_layout(d, capacity)
+	if vk.is_null(layout) {
+		s.fault(d, "Vulkan: texture table layout creation failed")
+		return 0
+	}
+	let m = s.scratch(d)
+	let size = vk.new_DescriptorPoolSize(m)
+	vk.DescriptorPoolSize_type(size, vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+	vk.DescriptorPoolSize_descriptorCount(size, capacity)
+	let i = vk.new_DescriptorPoolCreateInfo(m)
+	vk.DescriptorPoolCreateInfo_flags(i, vk.DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT)
+	vk.DescriptorPoolCreateInfo_maxSets(i, 1)
+	vk.DescriptorPoolCreateInfo_poolSizeCount(i, 1)
+	vk.DescriptorPoolCreateInfo_pPoolSizes(i, size)
+	if vk.CreateDescriptorPool(d.dev, i, vk.null(), d.w.out)!=vk.SUCCESS {
+		memory.destroy(d, s.T_SET_LAYOUT, layout)
+		s.fault(d, "Vulkan: texture table pool allocation failed")
+		return 0
+	}
+	let pool = vk.ptr_at(d.w.out, 0)
+	let set = _set(d, pool, layout)
+	if vk.is_null(set) {
+		memory.destroy(d, s.T_POOL, pool)
+		memory.destroy(d, s.T_SET_LAYOUT, layout)
+		s.fault(d, "Vulkan: texture table set allocation failed")
+		return 0
+	}
+	let n = buffers.place(d.free_tables, len(d.tables))
+	if n==len(d.tables) { push(d.tables, s.Table { live: false, pool, layout, set, capacity }) }
+	let t = d.tables[n]
+	t.pool = pool
+	t.layout = layout
+	t.set = set
+	t.capacity = capacity
+	t.live = true
+	return long(n+1)
+}
+
+fn _set(d: s.Device, pool, layout: ptr) -> ptr {
+	let m = s.scratch(d)
+	let i = vk.new_DescriptorSetAllocateInfo(m)
+	vk.DescriptorSetAllocateInfo_descriptorPool(i, pool)
+	vk.DescriptorSetAllocateInfo_descriptorSetCount(i, 1)
+	vk.DescriptorSetAllocateInfo_pSetLayouts(i, vk.ptrs(m, [layout]))
+	return vk.AllocateDescriptorSets(d.dev, i, d.w.out)==vk.SUCCESS ? vk.ptr_at(d.w.out, 0) : vk.null()
+}
+
+fn destroy_table(d: s.Device, id: int) {
+	if !s.has_table(d, id) { return }
+	if d.compute_table==id { d.compute_table = 0 }
+	let t = d.tables[id-1]
+	memory.later(d, s.T_POOL, t.pool)
+	memory.later(d, s.T_SET_LAYOUT, t.layout)
+	t.live = false
+	push(d.free_tables, id-1)
+}
+
+fn bind_table(d: s.Device, id: int) -> bool {
+	if !s.has_compute(d, d.computing)||!s.has_table(d, id)||d.computes[d.computing-1].table!=d.tables[id-1].capacity {
+		return _refuse(d, "Vulkan: texture table requires an active compute pipeline with the same table capacity")
+	}
+	d.compute_table = id
+	return true
+}
+
+// `ids`: uint32 numbers of textures; 0 is a texture of the device, so that an old index never reads a view that is gone.
+fn write_table(d: s.Device, id: int, first, count: long, ids: ptr) -> bool {
+	if !s.has_table(d, id)||count>0&&vk.is_null(ids)||first<0||count<0||first+count>d.tables[id-1].capacity {
+		s.fault(d, "Vulkan: invalid texture table write")
+		return false
+	}
+	if count==0 { return true }
+	let m = s.scratch(d)
+	let n = int(count)
+	let infos = vk.array_DescriptorImageInfo(m, n)
+	for i in 0..n {
+		let texture = int(vk.u32_at(ids, i))
+		let t = texture==0 ? d.dummy : s.texture(d, texture)
+		if !t.live||t.depth||t.samples!=1||t.dimension!=s.D2 {
+			s.fault(d, "Vulkan: texture table entries must be single-sampled 2D colour textures")
+			return false
+		}
+		_image(infos, i, t, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+	}
+	let w = vk.new_WriteDescriptorSet(m)
+	vk.WriteDescriptorSet_dstSet(w, d.tables[id-1].set)
+	vk.WriteDescriptorSet_dstArrayElement(w, first)
+	vk.WriteDescriptorSet_descriptorCount(w, count)
+	vk.WriteDescriptorSet_descriptorType(w, vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+	vk.WriteDescriptorSet_pImageInfo(w, infos)
+	vk.UpdateDescriptorSets(d.dev, 1, w, 0, vk.null())
+	return true
+}
+
+fn _image(infos: ptr, i: int, t: s.Texture, layout: int) {
+	let x = vk.at_DescriptorImageInfo(infos, i)
+	vk.DescriptorImageInfo_sampler(x, t.sampler)
+	vk.DescriptorImageInfo_imageView(x, t.view)
+	vk.DescriptorImageInfo_imageLayout(x, layout)
+}
+
+// ---- dispatches
+
+fn _pool_size(list: ptr, i: int, type_: int, count: int) {
+	let z = vk.at_DescriptorPoolSize(list, i)
+	vk.DescriptorPoolSize_type(z, type_)
+	vk.DescriptorPoolSize_descriptorCount(z, long(count))
+}
+
+fn _pool(d: s.Device, p: s.Compute) -> ptr {
+	let m = s.scratch(d)
+	let z = vk.array_DescriptorPoolSize(m, 5)
+	_pool_size(z, 0, vk.DESCRIPTOR_TYPE_STORAGE_BUFFER, p.uniforms ? p.buffers-1 : p.buffers)
+	_pool_size(z, 1, vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1)
+	_pool_size(z, 2, vk.DESCRIPTOR_TYPE_STORAGE_IMAGE, IMAGES)
+	_pool_size(z, 3, vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, max(p.sampled, 1))
+	_pool_size(z, 4, vk.DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1)
+	let i = vk.new_DescriptorPoolCreateInfo(m)
+	vk.DescriptorPoolCreateInfo_maxSets(i, 1)
+	vk.DescriptorPoolCreateInfo_poolSizeCount(i, p.push ? 1 : p.uniforms ? 2 : p.rays ? 5 : 4)
+	vk.DescriptorPoolCreateInfo_pPoolSizes(i, z)
+	return vk.CreateDescriptorPool(d.dev, i, vk.null(), d.w.out)==vk.SUCCESS ? vk.ptr_at(d.w.out, 0) : vk.null()
+}
+
+fn _write(list: ptr, i: int, set: ptr, binding: long, type_: int) -> ptr {
+	let w = vk.at_WriteDescriptorSet(list, i)
+	vk.WriteDescriptorSet_dstSet(w, set)
+	vk.WriteDescriptorSet_dstBinding(w, binding)
+	vk.WriteDescriptorSet_descriptorType(w, type_)
+	vk.WriteDescriptorSet_descriptorCount(w, 1)
+	return w
+}
+
+fn _range(infos: ptr, i: int, buffer: ptr, at, size: long) -> ptr {
+	let b = vk.at_DescriptorBufferInfo(infos, i)
+	vk.DescriptorBufferInfo_buffer(b, buffer)
+	vk.DescriptorBufferInfo_offset(b, at)
+	vk.DescriptorBufferInfo_range(b, size)
+	return b
+}
+
+fn _write_images(d: s.Device, p: s.Compute, list, set: ptr) -> int {
+	if !_mixed(p) { return 0 }
+	let infos = vk.array_DescriptorImageInfo(s.scratch(d), IMAGES+p.sampled)
+	var n = 0
+	for i in 0..IMAGES+p.sampled {
+		let write = i<IMAGES
+		let id = write ? d.compute_images[i] : d.compute_sampled[i-IMAGES]
+		if write&&id==0 { continue }
+		// a slot without a texture needs one too, as in draws
+		let t = id==0 ? d.dummy : s.texture(d, id)
+		if !t.live||write&&!t.storage {
+			s.fault(d, write ? "Vulkan: storage image was deleted before compute submission" :
+				"Vulkan: sampled image was deleted before compute submission")
+			return -1
+		}
+		_image(infos, i, t, write ? vk.IMAGE_LAYOUT_GENERAL : vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+		let type_ = write ? vk.DESCRIPTOR_TYPE_STORAGE_IMAGE : vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+		let w = _write(list, n, set, write ? long(i) : _texture_binding(i-IMAGES), type_)
+		vk.WriteDescriptorSet_pImageInfo(w, vk.at_DescriptorImageInfo(infos, i))
+		n++
+	}
+	return n
+}
+
+fn _write_buffers(d: s.Device, p: s.Compute, list, set: ptr, from: int) -> int {
+	let infos = vk.array_DescriptorBufferInfo(s.scratch(d), p.buffers+1)
+	var n = from
+	for i in 0..p.buffers {
+		let id = d.compute_buffers[i]
+		if id==0 { continue }
+		if !_allowed(d, p, id, d.compute_reads[i]) {
+			s.fault(d, "Vulkan: invalid storage buffer before compute submission")
+			return -1
+		}
+		let w = _write(list, n, set, long(_mixed(p) ? 12+i : i), vk.DESCRIPTOR_TYPE_STORAGE_BUFFER)
+		vk.WriteDescriptorSet_pBufferInfo(w, _range(infos, i, buffers.resolve(d, id), 0, d.buffers[id-1].size))
+		n++
+	}
+	if p.push||d.compute_size==0 { return n }
+	let at = draw.place_uniforms(d, d.compute_bytes, d.compute_size)
+	if at<0 {
+		s.fault(d, "Vulkan: compute uniform staging allocation failed")
+		return -1
+	}
+	let w = _write(list, n, set, p.uniforms ? long(UNIFORM_PLACE) : 16, vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+	vk.WriteDescriptorSet_pBufferInfo(w, _range(infos, p.buffers, s.slot(d).uniforms, at, d.compute_size))
+	return n+1
+}
+
+fn _write_accel(d: s.Device, list, set: ptr, i: int) {
+	let m = s.scratch(d)
+	let more = vk.new_WriteDescriptorSetAccelerationStructureKHR(m)
+	vk.WriteDescriptorSetAccelerationStructureKHR_accelerationStructureCount(more, 1)
+	vk.WriteDescriptorSetAccelerationStructureKHR_pAccelerationStructures(more, vk.ptrs(m, [d.accels[d.compute_accel-1].handle]))
+	vk.WriteDescriptorSet_pNext(_write(list, i, set, 17, vk.DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR), more)
+}
+
+fn _fill(d: s.Device, p: s.Compute, set: ptr) -> bool {
+	let list = vk.array_WriteDescriptorSet(s.scratch(d), IMAGES+p.sampled+p.buffers+2)
+	let images = _write_images(d, p, list, set)
+	if images<0 { return false }
+	var n = _write_buffers(d, p, list, set, images)
+	if n<0 { return false }
+	if p.rays {
+		_write_accel(d, list, set, n)
+		n++
+	}
+	if n>0 { vk.UpdateDescriptorSets(d.dev, long(n), list, 0, vk.null()) }
+	return true
+}
+
+fn _images_to(d: s.Device, cb: ptr, from, to: int) {
+	for id in d.compute_images {
+		if id==0 { continue }
+		let t = s.texture(d, id)
+		memory.image_barrier(d, cb, t.image, false, from, to, vk.REMAINING_MIP_LEVELS, 0, t.layers)
+	}
+}
+
+fn _barrier_before(d: s.Device, p: s.Compute, cb: ptr) {
+	var from = vk.PIPELINE_STAGE_TRANSFER_BIT|vk.PIPELINE_STAGE_COMPUTE_SHADER_BIT
+	var wrote = vk.ACCESS_TRANSFER_WRITE_BIT|vk.ACCESS_SHADER_WRITE_BIT
+	// draws of the frame before may still read what this dispatch writes: arguments of indirect draws, and vertices
+	for id in d.compute_buffers {
+		if s.has_buffer(d, id)&&(d.buffers[id-1].type_==s.STORAGE||d.buffers[id-1].type_==s.INDIRECT) {
+			from |= vk.PIPELINE_STAGE_DRAW_INDIRECT_BIT
+			wrote |= vk.ACCESS_INDIRECT_COMMAND_READ_BIT
+			break
+		}
+	}
+	if p.vertex_input {
+		from |= vk.PIPELINE_STAGE_VERTEX_INPUT_BIT
+		wrote |= vk.ACCESS_VERTEX_ATTRIBUTE_READ_BIT|vk.ACCESS_INDEX_READ_BIT
+	}
+	let to = vk.PIPELINE_STAGE_COMPUTE_SHADER_BIT|vk.PIPELINE_STAGE_DRAW_INDIRECT_BIT
+	memory.barrier(d, cb, from, wrote, to, vk.ACCESS_SHADER_READ_BIT|vk.ACCESS_SHADER_WRITE_BIT|vk.ACCESS_INDIRECT_COMMAND_READ_BIT)
+}
+
+fn _barrier_after(d: s.Device, cb: ptr) {
+	let to = vk.PIPELINE_STAGE_COMPUTE_SHADER_BIT|vk.PIPELINE_STAGE_TRANSFER_BIT|vk.PIPELINE_STAGE_DRAW_INDIRECT_BIT|
+		vk.PIPELINE_STAGE_VERTEX_INPUT_BIT|vk.PIPELINE_STAGE_VERTEX_SHADER_BIT
+	let reads = vk.ACCESS_SHADER_READ_BIT|vk.ACCESS_TRANSFER_READ_BIT|vk.ACCESS_INDIRECT_COMMAND_READ_BIT|vk.ACCESS_INDEX_READ_BIT|
+		vk.ACCESS_VERTEX_ATTRIBUTE_READ_BIT
+	memory.barrier(d, cb, vk.PIPELINE_STAGE_COMPUTE_SHADER_BIT, vk.ACCESS_SHADER_WRITE_BIT, to, reads)
+}
+
+// What keeps the dispatch from running, or "".
+fn _not_ready(d: s.Device, p: s.Compute, groups_x, groups_y: long) -> str {
+	if !_mixed(p)&&d.compute_size==0 { return "Vulkan: compute resource was destroyed" }
+	if p.table!=0&&!s.has_table(d, d.compute_table) { return "Vulkan: compute pipeline declares a texture table but none is bound" }
+	let most = vk.PhysicalDeviceLimits_maxComputeWorkGroupCount(d.limits)
+	if groups_x>vk.u32_at(most, 0)||groups_y>vk.u32_at(most, 1) { return "Vulkan: compute dispatch exceeds device workgroup count limit" }
+	for id in d.compute_images {
+		if id==0 { continue }
+		for read in d.compute_sampled {
+			if read==id { return "Vulkan: a compute dispatch cannot read and write the same image" }
+		}
+	}
+	if !p.rays { return "" }
+	let ok = s.has_accel(d, d.compute_accel)&&d.accels[d.compute_accel-1].top&&d.accels[d.compute_accel-1].built
+	return ok ? "" : "Vulkan: ray query compute requires a built TLAS (bindComputeAccel)"
+}
+
+// `x` and `y` in threads; or the groups come from 3 numbers in the buffer `counts`, if it is not 0.
+fn dispatch(d: s.Device, x, y: long, counts: int, at: long) -> bool {
+	if d.computing==0||!d.compute_valid||!d.healthy||!d.recording||d.in_pass||counts==0&&(x<1||y<1) { return false }
+	var from = vk.null()
+	if counts!=0 {
+		if !s.has_buffer(d, counts) { return false }
+		let b = d.buffers[counts-1]
+		if b.type_!=s.STORAGE&&b.type_!=s.INDIRECT||at<0||at&3!=0||at>b.size||12>b.size-at { return false }
+		from = buffers.resolve(d, counts)
+	}
+	let p = d.computes[d.computing-1]
+	let groups_x = counts!=0 ? 0 : (x+p.size_x-1)/p.size_x
+	let groups_y = counts!=0 ? 0 : (y+p.size_y-1)/p.size_y
+	let wrong = _not_ready(d, p, groups_x, groups_y)
+	if wrong!="" {
+		s.fault(d, wrong)
+		return false
+	}
+	let pool = _pool(d, p)
+	if vk.is_null(pool) {
+		s.fault(d, "Vulkan: compute descriptor pool allocation failed")
+		return false
+	}
+	let set = _set(d, pool, p.set_layout)
+	if vk.is_null(set)||!_fill(d, p, set) {
+		if vk.is_null(set) { s.fault(d, "Vulkan: compute descriptor set allocation failed") }
+		memory.destroy(d, s.T_POOL, pool)
+		return false
+	}
+	let cb = s.main_commands(d)
+	_images_to(d, cb, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, vk.IMAGE_LAYOUT_GENERAL)
+	_barrier_before(d, p, cb)
+	let compute = vk.PIPELINE_BIND_POINT_COMPUTE
+	vk.CmdBindPipeline(cb, compute, p.pipeline)
+	let sets = vk.ptrs(s.scratch(d), [set, p.table!=0 ? d.tables[d.compute_table-1].set : vk.null()])
+	vk.CmdBindDescriptorSets(cb, compute, p.layout, 0, p.table!=0 ? 2 : 1, sets, 0, vk.null())
+	if p.push { vk.CmdPushConstants(cb, p.layout, vk.SHADER_STAGE_COMPUTE_BIT, 0, d.compute_size, d.compute_bytes) }
+	if counts!=0 { vk.CmdDispatchIndirect(cb, from, at) } else { vk.CmdDispatch(cb, groups_x, groups_y, 1) }
+	_images_to(d, cb, vk.IMAGE_LAYOUT_GENERAL, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+	_barrier_after(d, cb)
+	memory.later(d, s.T_POOL, pool)
+	return true
+}

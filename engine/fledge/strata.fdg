@@ -6,7 +6,7 @@
 // checks it again for the whole tree.
 use decimate
 use encoding
-use math
+use spatial/curve
 
 struct StrataOptions {
 	points: int // the most of a leaf, 3 to 255
@@ -82,19 +82,6 @@ fn _size(b: Box) -> f32 {
 	return f32(sqrt(x*x+y*y+z*z))
 }
 
-// The order of places along a curve that keeps neighbours close (Morton): the 21 bits of x with two free ones after each.
-fn _spread(v: int) -> long {
-	var x = long(v)&0x1fffff
-	x = (x|x<<32)&0x1f00000000ffff
-	x = (x|x<<16)&0x1f0000ff0000ff
-	x = (x|x<<8)&0x100f00f00f00f00f
-	x = (x|x<<4)&0x10c30c30c30c30c3
-	x = (x|x<<2)&0x1249249249249249
-	return x
-}
-
-fn _curve(x, y, z: int) -> long { return _spread(x)|_spread(y)<<1|_spread(z)<<2 }
-
 fn _part(x, low, high: f32) -> int {
 	let size = high-low
 	return size>0.0 ? int(min(max((x-low)/size, 0.0), 1.0)*2097151.0) : 0
@@ -121,7 +108,7 @@ fn _triangle_order(m: Mesh) -> [int] {
 		let x = _part((a.x+b.x+c.x)/third, all.low.x, all.high.x)
 		let y = _part((a.y+b.y+c.y)/third, all.low.y, all.high.y)
 		let z = _part((a.z+b.z+c.z)/third, all.low.z, all.high.z)
-		keys[t] = _curve(x, y, z)
+		keys[t] = curve.morton3(x, y, z)
 	}
 	let order = range(0, n)
 	sort_by(order, t => keys[t])
@@ -144,19 +131,6 @@ fn _node(w: _Work, first: int, error: f32, box: Box, children: int) -> int {
 	push(w.t.nodes, Node { child: -1, children: children, first: first, count: len(w.t.indices)-first, error: error, box: box })
 	push(w.kid, len(w.kids))
 	return id
-}
-
-fn _free(w: _Work, used: [int]) {
-	for i in used { w.slot[i] = -1 }
-}
-
-// The place of a point in the cluster at hand.
-fn _slot(w: _Work, used: [int], i: int) -> int {
-	if w.slot[i]<0 {
-		w.slot[i] = len(used)
-		push(used, i)
-	}
-	return w.slot[i]
 }
 
 // Ends the leaf whose points and corners begin there.
@@ -267,28 +241,51 @@ struct _Coarse {
 	error: f32
 }
 
-// Fewer triangles in place of these. Only the points of the group go to the simplifier, as it goes through all it gets.
-fn _coarser(w: _Work, from: [int], wanted: int, limit: f32) -> _Coarse {
-	let used: [int] = []
+// The points of a group, as the simplifier goes through all it gets, and its triangles in them.
+struct _Piece {
+	used: [int]
+	mesh: decimate.Prepared
+}
+
+fn _piece(w: _Work, from: [int]) -> _Piece {
+	let slot = w.slot
 	let list: [int] = array(len(from), 0)
-	for k in 0..len(from) { list[k] = _slot(w, used, from[k]) }
-	let points: [decimate.Point] = []
+	let used: [int] = array(len(from), 0)
+	var count = 0
+	for k in 0..len(from) {
+		let i = from[k]
+		if slot[i]<0 {
+			slot[i] = count
+			used[count] = i
+			count++
+		}
+		list[k] = slot[i]
+	}
 	let wide = len(w.m.weights)
-	let values: [f32] = array(len(used)*wide, 0.0)
-	for k in 0..len(used) {
+	let points = array(count, decimate.Point { x: 0.0, y: 0.0, z: 0.0 })
+	let values: [f32] = array(count*wide, 0.0)
+	let all = w.m.points
+	let numbers = w.m.values
+	for k in 0..count {
 		let i = used[k]
-		push(points, w.m.points[i])
-		for v in 0..wide { values[k*wide+v] = w.m.values[i*wide+v] }
+		points[k] = all[i]
+		for v in 0..wide { values[k*wide+v] = numbers[i*wide+v] }
+		slot[i] = -1
 	}
 	let o = decimate.plain()
 	o.keep_border = true
 	o.absolute = true
 	o.values = values
 	o.weights = w.m.weights
-	let r = decimate.reduce(points, list, wanted, limit, o)
-	let out: [int] = array(len(r.triangles), 0)
-	for k in 0..len(out) { out[k] = used[r.triangles[k]] }
-	_free(w, used)
+	return _Piece { used: used, mesh: decimate.prepare(points, list, o) }
+}
+
+// Fewer triangles in place of these.
+fn _coarser(p: _Piece, wanted: int, limit: f32) -> _Coarse {
+	let r = decimate.reduce_prepared(p.mesh, wanted, limit)
+	let used = p.used
+	let out = r.triangles
+	for k in 0..len(out) { out[k] = used[out[k]] }
 	return _Coarse { indices: out, error: r.error }
 }
 
@@ -363,11 +360,12 @@ fn _join(w: _Work, ids: [int], begin, end: int) -> int {
 	let limit = f32(f64(min(size, 2.0*g.size))*f64(w.o.error))
 	if !_finite(limit) { return _LOOSE }
 	let wanted = max(1, int(f64(len(g.indices))*f64(w.o.ratio))/3)
-	var c = _coarser(w, g.indices, wanted, limit)
+	let piece = _piece(w, g.indices)
+	var c = _coarser(piece, wanted, limit)
 	// Bumpy surfaces need more; the node says what error it has, so it is only seen from far away.
 	for more in [8.0, 32.0, 128.0] {
 		if !_too_many(len(c.indices), len(g.indices)) { break }
-		c = _coarser(w, g.indices, wanted, limit*f32(more))
+		c = _coarser(piece, wanted, limit*f32(more))
 	}
 	if len(c.indices)<3||!_finite(c.error) { return _BROKEN }
 	if _too_many(len(c.indices), len(g.indices)) { return _KEPT }
@@ -385,7 +383,7 @@ fn _by_place(w: _Work, ids: [int]) {
 		let x = _part_10(b.low.x, b.high.x, all.low.x, all.high.x)
 		let y = _part_10(b.low.y, b.high.y, all.low.y, all.high.y)
 		let z = _part_10(b.low.z, b.high.z, all.low.z, all.high.z)
-		keys[id] = _curve(x, y, z)
+		keys[id] = curve.morton3(x, y, z)
 	}
 	sort_by(ids, id => keys[id])
 }
@@ -416,7 +414,7 @@ fn _top(w: _Work, ids: [int], least: int) -> int {
 	let g = _group(w, ids, 0, len(ids))
 	let size = _size(g.box)
 	if len(g.indices)/3<=least||!_finite(size) { return _KEPT }
-	let c = _coarser(w, g.indices, max(1, len(g.indices)/12), size)
+	let c = _coarser(_piece(w, g.indices), max(1, len(g.indices)/12), size)
 	if len(c.indices)<3||_too_many(len(c.indices), len(g.indices))||!_finite(c.error)||!_keeps(g.indices, c.indices) { return _KEPT }
 	return _parent(w, g, c, ids, 0, len(ids))
 }

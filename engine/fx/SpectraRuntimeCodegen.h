@@ -51,7 +51,7 @@ inline bool lowerRuntimeExpression(const Json& expression,
         } else if(type=="ParticleRead" || type=="AgeNormalized") {
             const std::string field=type=="AgeNormalized"?
                                     "ageNormalized":p.getStr("field");
-            if(spectra::program::fieldOf(field)==spectra::program::Field::Invalid)
+            if(!fledge::isProgramField(field))
                 ok=fail("unknown particle field '"+field+"'");
             else {
                 lowered=Json::object();

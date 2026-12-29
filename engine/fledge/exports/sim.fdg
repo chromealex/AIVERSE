@@ -2,6 +2,7 @@
 use bearing
 use climate
 use cloth
+use combat
 use disasters
 use heat
 use lightning
@@ -10,12 +11,18 @@ use liquid_flip
 use liquid_lattice
 use liquid_mesh
 use locomotion
+use match_rounds
 use neural
 use neural_model
 use neural_onnx
 use neural_plan
+use objectives
+use perks
+use pickups
+use race
 use real
 use rubble
+use senses
 use snow
 use snow_tracks
 use snow_volume
@@ -23,11 +30,14 @@ use soft_body
 use soft_ground
 use space
 use splinters
+use summons
+use telegraph
 use tornado
 use traffic
 use vehicle
 use volume
 use weather
+use whole_curve
 use winds
 
 // Heat in matter: heat.fdg for engine/world/heat/HeatField.cpp. The names of the materials, and their numbers.
@@ -769,3 +779,238 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 
 @export(nemi_fdg_locomotion_step) fn locomotion_step(mn, n: [real.Fix], rmt, rt: [u32], rf: [u8], rl: [long], v, s: [real.Fix], mt, t: [u32], mf, f: [u8], l: [long], p, g: [real.Fix], flags: int, wall, tick: long, dt: real.Fix, owner: int) -> long = locomotion.step(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl }, v, s, locomotion.Body { mt, t, mf, f, l }, p, g, flags, wall, tick, dt, owner)
 @export(nemi_fdg_locomotion_step_float) fn locomotion_step_float(mn, n: [real.Float], rmt, rt: [u32], rf: [u8], rl: [long], v, s: [real.Float], mt, t: [u32], mf, f: [u8], l: [long], p, g: [real.Float], flags: int, wall, tick: long, dt: real.Float, owner: int) -> long = locomotion.step(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl }, v, s, locomotion.Body { mt, t, mf, f, l }, p, g, flags, wall, tick, dt, owner)
+
+// Close combat: combat.fdg for engine/mechanics/Melee.h and CombatActions.h.
+@export(nemi_fdg_combat_sound_blows) fn combat_sound_blows(b: [long]) -> bool = combat.sound_blows(b)
+@export(nemi_fdg_combat_strike) fn combat_strike(b: [long], known: bool, state: [long], now: [u32], begun: [u8], tick, wanted: long, asked: int, who: [long]) -> int = combat.strike(b, known, state, now, begun, tick, wanted, asked, who)
+@export(nemi_fdg_combat_slot) fn combat_slot(list: [long], id: long) -> int = combat.slot(list, id)
+@export(nemi_fdg_combat_dodge) fn combat_dodge(c, t: [u32], marks: [u8], tick: long, wanted: bool, asked: int) -> int = combat.dodge(c, t, marks, tick, wanted, asked)
+@export(nemi_fdg_combat_steady) fn combat_steady(c: [long], w: [u32], poise: [long], t: [u32], marks: [u8], tick: long) -> bool = combat.steady(c, w, poise, t, marks, tick)
+@export(nemi_fdg_combat_shake) fn combat_shake(c: [long], w: [u32], poise: [long], t: [u32], marks: [u8], tick, harm: long, contact: int) -> long = combat.shake(c, w, poise, t, marks, tick, harm, contact)
+@export(nemi_fdg_combat_parried) fn combat_parried(c: [long], w, t: [u32], marks: [u8], tick: long) -> bool = combat.parried(c, w, t, marks, tick)
+
+@export(nemi_fdg_combat_sound_shape) fn combat_sound_shape(shape: [real.Fix], kind: int) -> bool = combat.sound_shape(shape, 0, kind)
+@export(nemi_fdg_combat_sound_shape_float) fn combat_sound_shape_float(shape: [real.Float], kind: int) -> bool = combat.sound_shape(shape, 0, kind)
+
+@export(nemi_fdg_combat_place) fn combat_place(shape, pose, out: [real.Fix]) = combat.place(shape, pose, out)
+@export(nemi_fdg_combat_place_float) fn combat_place_float(shape, pose, out: [real.Float]) = combat.place(shape, pose, out)
+
+@export(nemi_fdg_combat_overlap) fn combat_overlap(a: [real.Fix], a_kind: int, b: [real.Fix], b_kind: int) -> bool = combat.overlap(a, a_kind, b, b_kind)
+@export(nemi_fdg_combat_overlap_float) fn combat_overlap_float(a: [real.Float], a_kind: int, b: [real.Float], b_kind: int) -> bool = combat.overlap(a, a_kind, b, b_kind)
+
+@export(nemi_fdg_combat_sound_strikes) fn combat_sound_strikes(b, blows: [long], starts: [int], ids: [long], numbers: [real.Fix], bytes: [u8], spans: [u32]) -> bool = combat.sound_strikes(b, blows, combat.Shapes { starts, ids, numbers, bytes, step: combat.STRIKING_SHAPE, head: 2 }, spans)
+@export(nemi_fdg_combat_sound_strikes_float) fn combat_sound_strikes_float(b, blows: [long], starts: [int], ids: [long], numbers: [real.Float], bytes: [u8], spans: [u32]) -> bool = combat.sound_strikes(b, blows, combat.Shapes { starts, ids, numbers, bytes, step: combat.STRIKING_SHAPE, head: 2 }, spans)
+
+@export(nemi_fdg_combat_hits) fn combat_hits(b, blows: [long], starts: [int], ids: [long], numbers: [real.Fix], bytes: [u8], spans: [u32], blow, age: long, me: [long], my_numbers: [real.Fix], own: [long], own_numbers: [real.Fix], own_bytes: [u8], own_many: int, them: [long], their_numbers: [real.Fix], step, many: int, hurt_starts: [int], hurt: [long], hurt_numbers: [real.Fix], hurt_bytes: [u8], hit: [long], friends: bool) -> [int] = combat.hits(b, blows, combat.Shapes { starts, ids, numbers, bytes, step: combat.STRIKING_SHAPE, head: 2 }, spans, blow, age, combat.Bodies { ids: me, numbers: my_numbers, step, many: 1 }, combat.Shapes { starts: hurt_starts, ids: own, numbers: own_numbers, bytes: own_bytes, step: combat.STRUCK_SHAPE, head: 1 }, own_many, combat.Bodies { ids: them, numbers: their_numbers, step, many }, combat.Shapes { starts: hurt_starts, ids: hurt, numbers: hurt_numbers, bytes: hurt_bytes, step: combat.STRUCK_SHAPE, head: 1 }, hit, friends)
+@export(nemi_fdg_combat_hits_float) fn combat_hits_float(b, blows: [long], starts: [int], ids: [long], numbers: [real.Float], bytes: [u8], spans: [u32], blow, age: long, me: [long], my_numbers: [real.Float], own: [long], own_numbers: [real.Float], own_bytes: [u8], own_many: int, them: [long], their_numbers: [real.Float], step, many: int, hurt_starts: [int], hurt: [long], hurt_numbers: [real.Float], hurt_bytes: [u8], hit: [long], friends: bool) -> [int] = combat.hits(b, blows, combat.Shapes { starts, ids, numbers, bytes, step: combat.STRIKING_SHAPE, head: 2 }, spans, blow, age, combat.Bodies { ids: me, numbers: my_numbers, step, many: 1 }, combat.Shapes { starts: hurt_starts, ids: own, numbers: own_numbers, bytes: own_bytes, step: combat.STRUCK_SHAPE, head: 1 }, own_many, combat.Bodies { ids: them, numbers: their_numbers, step, many }, combat.Shapes { starts: hurt_starts, ids: hurt, numbers: hurt_numbers, bytes: hurt_bytes, step: combat.STRUCK_SHAPE, head: 1 }, hit, friends)
+
+@export(nemi_fdg_combat_guard) fn combat_guard(arc: real.Fix, c, t: [u32], marks: [u8], tick: long, held: bool) -> bool = combat.guard(arc, c, t, marks, tick, held)
+@export(nemi_fdg_combat_guard_float) fn combat_guard_float(arc: real.Float, c, t: [u32], marks: [u8], tick: long, held: bool) -> bool = combat.guard(arc, c, t, marks, tick, held)
+
+@export(nemi_fdg_combat_covers) fn combat_covers(arc, dx, dz, yaw: real.Fix) -> bool = combat.covers(arc, dx, dz, yaw)
+@export(nemi_fdg_combat_covers_float) fn combat_covers_float(arc, dx, dz, yaw: real.Float) -> bool = combat.covers(arc, dx, dz, yaw)
+
+@export(nemi_fdg_combat_best) fn combat_best(c: [real.Fix], weights: [long], eye: [real.Fix], ids: [long], places: [real.Fix], marks: [u8], many: int) -> long = combat.best(c, weights, eye, combat.Crowd { ids, places, marks, many })
+@export(nemi_fdg_combat_best_float) fn combat_best_float(c: [real.Float], weights: [long], eye: [real.Float], ids: [long], places: [real.Float], marks: [u8], many: int) -> long = combat.best(c, weights, eye, combat.Crowd { ids, places, marks, many })
+
+@export(nemi_fdg_combat_score) fn combat_score(c: [real.Fix], weights: [long], eye: [real.Fix], ids: [long], places: [real.Fix], marks: [u8], many: int) -> real.Fix = combat.score(c, weights, eye, combat.Crowd { ids, places, marks, many }, 0)
+@export(nemi_fdg_combat_score_float) fn combat_score_float(c: [real.Float], weights: [long], eye: [real.Float], ids: [long], places: [real.Float], marks: [u8], many: int) -> real.Float = combat.score(c, weights, eye, combat.Crowd { ids, places, marks, many }, 0)
+
+@export(nemi_fdg_combat_hold) fn combat_hold(c: [real.Fix], weights, target: [long], last: [u32], begun: [u8], tick: long, eye: [real.Fix], ids: [long], places: [real.Fix], marks: [u8], many: int, toggle: bool, way: int) -> int = combat.hold(c, weights, target, last, begun, tick, eye, combat.Crowd { ids, places, marks, many }, toggle, way)
+@export(nemi_fdg_combat_hold_float) fn combat_hold_float(c: [real.Float], weights, target: [long], last: [u32], begun: [u8], tick: long, eye: [real.Float], ids: [long], places: [real.Float], marks: [u8], many: int, toggle: bool, way: int) -> int = combat.hold(c, weights, target, last, begun, tick, eye, combat.Crowd { ids, places, marks, many }, toggle, way)
+
+// Blows on an area: telegraph.fdg for engine/mechanics/Telegraphs.h.
+@export(nemi_fdg_telegraph_shown) fn telegraph_shown(wind, acts, recovers, age: long, out: [long]) -> int = telegraph.shown(wind, acts, recovers, age, out, 0)
+@export(nemi_fdg_telegraph_sound_area) fn telegraph_sound_area(kind: int, a: [real.Fix]) -> bool = telegraph.sound_area(kind, a)
+@export(nemi_fdg_telegraph_sound_area_float) fn telegraph_sound_area_float(kind: int, a: [real.Float]) -> bool = telegraph.sound_area(kind, a)
+
+@export(nemi_fdg_telegraph_touches) fn telegraph_touches(kind: int, a, place: [real.Fix], x, z, r, reach: real.Fix) -> bool = telegraph.touches(kind, a, place, x, z, r, reach)
+@export(nemi_fdg_telegraph_touches_float) fn telegraph_touches_float(kind: int, a, place: [real.Float], x, z, r, reach: real.Float) -> bool = telegraph.touches(kind, a, place, x, z, r, reach)
+
+@export(nemi_fdg_telegraph_edge) fn telegraph_edge(kind: int, a, place: [real.Fix], x, z: real.Fix) -> long = telegraph.edge(kind, a, place, x, z)
+@export(nemi_fdg_telegraph_edge_float) fn telegraph_edge_float(kind: int, a, place: [real.Float], x, z: real.Float) -> long = telegraph.edge(kind, a, place, x, z)
+
+@export(nemi_fdg_telegraph_sound) fn telegraph_sound(kind: int, numbers: [real.Fix], words, statuses: [long]) -> bool = telegraph.sound_attack(telegraph.Attack { kind, numbers, words, statuses })
+@export(nemi_fdg_telegraph_sound_float) fn telegraph_sound_float(kind: int, numbers: [real.Float], words, statuses: [long]) -> bool = telegraph.sound_attack(telegraph.Attack { kind, numbers, words, statuses })
+
+@export(nemi_fdg_telegraph_begin) fn telegraph_begin(kind: int, numbers: [real.Fix], words, statuses: [long], tick: long, who, aim, place: [real.Fix]) -> bool = telegraph.begin(telegraph.Attack { kind, numbers, words, statuses }, tick, who, aim, place)
+@export(nemi_fdg_telegraph_begin_float) fn telegraph_begin_float(kind: int, numbers: [real.Float], words, statuses: [long], tick: long, who, aim, place: [real.Float]) -> bool = telegraph.begin(telegraph.Attack { kind, numbers, words, statuses }, tick, who, aim, place)
+
+@export(nemi_fdg_telegraph_step) fn telegraph_step(kind: int, numbers: [real.Fix], words, statuses: [long], place: [real.Fix], state: [long], source, team, tick: long, who: [real.Fix], alive, aims: bool, ids: [long], targets: [real.Fix], target_marks: [u8], many: int, hit, out, view: [long]) -> int = telegraph.step(telegraph.Attack { kind, numbers, words, statuses }, telegraph.Run { place, state, source, team }, tick, who, alive, aims, telegraph.Targets { ids, numbers: targets, marks: target_marks, many }, hit, out, view)
+@export(nemi_fdg_telegraph_step_float) fn telegraph_step_float(kind: int, numbers: [real.Float], words, statuses: [long], place: [real.Float], state: [long], source, team, tick: long, who: [real.Float], alive, aims: bool, ids: [long], targets: [real.Float], target_marks: [u8], many: int, hit, out, view: [long]) -> int = telegraph.step(telegraph.Attack { kind, numbers, words, statuses }, telegraph.Run { place, state, source, team }, tick, who, alive, aims, telegraph.Targets { ids, numbers: targets, marks: target_marks, many }, hit, out, view)
+
+// What characters notice of others: senses.fdg for engine/mechanics/Senses.h. The words are given twice, as whole and as real numbers.
+@export(nemi_fdg_senses_scaled) fn senses_scaled(v, milli: long) -> long = senses.scaled(v, milli)
+@export(nemi_fdg_senses_faded) fn senses_faded(lifetime, laid, strength, tick: long) -> long = senses.faded(lifetime, laid, strength, tick)
+@export(nemi_fdg_senses_level) fn senses_level(meter, suspicious, searching, alert: long) -> int = senses.level(meter, suspicious, searching, alert)
+@export(nemi_fdg_senses_disguised) fn senses_disguised(w: [long], disguise, team, zone: long) -> long = senses.disguised(w, disguise, team, zone)
+
+@export(nemi_fdg_senses_wrong) fn senses_wrong(w: [long], n: [real.Fix]) -> str = senses.wrong(senses.Row { w, n })
+@export(nemi_fdg_senses_sound_rules) fn senses_sound_rules(w: [long], n: [real.Fix]) -> bool = senses.sound_rules(senses.Row { w, n })
+@export(nemi_fdg_senses_sound_state) fn senses_sound_state(w: [long], n: [real.Fix]) -> bool = senses.sound_state(senses.Row { w, n })
+// The zone; `out` gets the strength in the zone and the one that counts, `far` the distance.
+@export(nemi_fdg_senses_seen) fn senses_seen(w: [long], n: [real.Fix], watcher, target: int, out: [long], far: [real.Fix]) -> int {
+	let s = senses.seen(senses.Row { w, n }, watcher, target)
+	out[0] = s.base
+	out[1] = s.strength
+	far[0] = s.far
+	return s.zone
+}
+@export(nemi_fdg_senses_loud) fn senses_loud(noise: [real.Fix], loudness: long, x, y, z: real.Fix) -> long = senses.loud(noise, 0, 3, loudness, x, y, z)
+// Three numbers for each point: goal, spot, where its place stands.
+@export(nemi_fdg_senses_plan) fn senses_plan(w: [long], n: [real.Fix], place: int, goals: [int], most: long) -> [long] {
+	let out: [long] = []
+	for p in senses.plan(senses.Row { w, n }, place, goals, most) {
+		push(out, p.goal)
+		push(out, p.spot)
+		push(out, p.place)
+	}
+	return out
+}
+@export(nemi_fdg_senses_step) fn senses_step(w: [long], n: [real.Fix], free: fn(int, int) -> bool, heard: fn(int, int) -> long) -> [long] = senses.step(senses.Row { w, n }, free, heard)
+
+@export(nemi_fdg_senses_wrong_float) fn senses_wrong_float(w: [long], n: [real.Float]) -> str = senses.wrong(senses.Row { w, n })
+@export(nemi_fdg_senses_sound_rules_float) fn senses_sound_rules_float(w: [long], n: [real.Float]) -> bool = senses.sound_rules(senses.Row { w, n })
+@export(nemi_fdg_senses_sound_state_float) fn senses_sound_state_float(w: [long], n: [real.Float]) -> bool = senses.sound_state(senses.Row { w, n })
+// The zone; `out` gets the strength in the zone and the one that counts, `far` the distance.
+@export(nemi_fdg_senses_seen_float) fn senses_seen_float(w: [long], n: [real.Float], watcher, target: int, out: [long], far: [real.Float]) -> int {
+	let s = senses.seen(senses.Row { w, n }, watcher, target)
+	out[0] = s.base
+	out[1] = s.strength
+	far[0] = s.far
+	return s.zone
+}
+@export(nemi_fdg_senses_loud_float) fn senses_loud_float(noise: [real.Float], loudness: long, x, y, z: real.Float) -> long = senses.loud(noise, 0, 3, loudness, x, y, z)
+// Three numbers for each point: goal, spot, where its place stands.
+@export(nemi_fdg_senses_plan_float) fn senses_plan_float(w: [long], n: [real.Float], place: int, goals: [int], most: long) -> [long] {
+	let out: [long] = []
+	for p in senses.plan(senses.Row { w, n }, place, goals, most) {
+		push(out, p.goal)
+		push(out, p.spot)
+		push(out, p.place)
+	}
+	return out
+}
+@export(nemi_fdg_senses_step_float) fn senses_step_float(w: [long], n: [real.Float], free: fn(int, int) -> bool, heard: fn(int, int) -> long) -> [long] = senses.step(senses.Row { w, n }, free, heard)
+
+// Rounds, points and goals of a match: match_rounds.fdg for engine/mechanics/Match.h, objectives.fdg for MatchObjectives.h.
+@export(nemi_fdg_match_sound) fn match_sound(c: [long]) -> bool = match_rounds.sound_rules(c)
+@export(nemi_fdg_match_award) fn match_award(phase: long, teams: [long], id, event, points: long) -> bool = match_rounds.award(phase, teams, id, unchecked(u64(event)), points)
+@export(nemi_fdg_match_award_all) fn match_award_all(phase: long, teams, scoring, events: [long], last: long) -> int = match_rounds.award_all(phase, teams, scoring, events, unchecked(u64(last)))
+@export(nemi_fdg_match_points_to_win) fn match_points_to_win(c, teams: [long], id: long) -> long = match_rounds.points_to_win(c, teams, id)
+// `by` 1: points, 2: rounds won.
+@export(nemi_fdg_match_lead) fn match_lead(teams: [long], by: int, most: [long]) -> long = match_rounds.lead(teams, by, most)
+@export(nemi_fdg_match_step) fn match_step(c, s, teams: [long], tick: long) -> bool = match_rounds.step(c, s, teams, tick)
+@export(nemi_fdg_match_capture) fn match_capture(s, there: [long], needs, tick: long) -> int = match_rounds.capture(s, there, needs, tick)
+
+// Are these rules or this state sound? `what`: 0 rules of a zone, 1 a zone, 2 rules of lives, 3 of a way out, 4 of a bomb, 5 a bomb,
+// 6 rules of the clock, 7 a clock, 8 who watches.
+@export(nemi_fdg_objectives_sound) fn objectives_sound(what: int, w: [long]) -> bool = match what {
+	0 => objectives.sound_zone_rules(w)
+	1 => objectives.sound_zone(w)
+	2 => objectives.sound_lives_rules(w)
+	3 => objectives.sound_exit_rules(w)
+	4 => objectives.sound_bomb_rules(w)
+	5 => objectives.sound_bomb(w)
+	6 => objectives.sound_clock_rules(w)
+	7 => objectives.sound_clock(w)
+	8 => objectives.sound_watcher(w)
+	_ => false
+}
+@export(nemi_fdg_objectives_sound_lives) fn objectives_sound_lives(s, players, gone: [long]) -> bool = objectives.sound_lives(s, players, gone)
+@export(nemi_fdg_objectives_sound_exit) fn objectives_sound_exit(s, progress, gone: [long]) -> bool = objectives.sound_exit(s, progress, gone)
+@export(nemi_fdg_objectives_sound_route) fn objectives_sound_route(s, racers: [long]) -> bool = objectives.sound_route(s, racers)
+@export(nemi_fdg_objectives_zone) fn objectives_zone(c, s: [long], zone: long, there: [long], tick: long) -> [long] = objectives.step_zone(c, s, zone, there, tick)
+@export(nemi_fdg_objectives_hill) fn objectives_hill(turn, many, start, tick: long) -> int = objectives.hill(turn, many, start, tick)
+@export(nemi_fdg_objectives_lives) fn objectives_lives(c, s, players, gone, deaths: [long], tick: long) -> [long] = objectives.step_lives(c, s, players, gone, deaths, tick)
+@export(nemi_fdg_objectives_exit) fn objectives_exit(c, s, progress, gone, inside: [long], tick: long) -> [long] = objectives.step_exit(c, s, progress, gone, inside, tick)
+@export(nemi_fdg_objectives_bomb) fn objectives_bomb(c, s: [long], tick, site: long, down: bool, defusers, finders: [long]) -> [long] = objectives.step_bomb(c, s, tick, site, down, defusers, finders)
+@export(nemi_fdg_objectives_route) fn objectives_route(gates, laps: long, s, racers, passed: [long], tick: long) -> [long] = objectives.step_route(gates, laps, s, racers, passed, tick)
+@export(nemi_fdg_objectives_standings) fn objectives_standings(racers: [long]) -> [long] = objectives.standings(racers)
+@export(nemi_fdg_objectives_start_clock) fn objectives_start_clock(c, s: [long], tick: long) -> bool = objectives.start_clock(c, s, tick)
+@export(nemi_fdg_objectives_extend) fn objectives_extend(c, s: [long], ticks: long) -> bool = objectives.extend(c, s, ticks)
+@export(nemi_fdg_objectives_clock) fn objectives_clock(c, s: [long], tick: long, fought: bool) -> [long] = objectives.step_clock(c, s, tick, fought)
+@export(nemi_fdg_objectives_died) fn objectives_died(c, s: [long], killer, tick: long) -> bool = objectives.watcher_died(c, s, killer, tick)
+@export(nemi_fdg_objectives_watch) fn objectives_watch(c, s: [long], tick: long, others: [long], turn: int) -> [long] = objectives.step_watcher(c, s, tick, others, turn)
+
+@export(nemi_fdg_objectives_track) fn objectives_track(points, marks: [real.Fix]) -> [real.Fix] = objectives.track(points, marks, real.Fix { raw: 0 })
+@export(nemi_fdg_objectives_sound_track) fn objectives_sound_track(points, ways, marks: [real.Fix], long_way: real.Fix) -> bool = objectives.sound_track(objectives.Track { points, ways, marks, long_way })
+@export(nemi_fdg_objectives_on_track) fn objectives_on_track(points, ways, marks: [real.Fix], long_way: real.Fix, distance: real.Fix, out: [real.Fix]) -> bool = objectives.on_track(objectives.Track { points, ways, marks, long_way }, distance, out)
+@export(nemi_fdg_objectives_sound_cart_rules) fn objectives_sound_cart_rules(n: [real.Fix], c: [long]) -> bool = objectives.sound_cart_rules(n, c)
+@export(nemi_fdg_objectives_sound_cart) fn objectives_sound_cart(at: real.Fix, s: [long]) -> bool = objectives.sound_cart(at, s)
+@export(nemi_fdg_objectives_cart) fn objectives_cart(n: [real.Fix], c: [long], points, ways, marks: [real.Fix], long_way: real.Fix, at: [real.Fix], s: [long], pushers, defenders, tick: long) -> [long] = objectives.step_cart(n, c, objectives.Track { points, ways, marks, long_way }, at, s, pushers, defenders, tick)
+@export(nemi_fdg_objectives_passes) fn objectives_passes(gate, from, to: [real.Fix]) -> bool = objectives.passes(gate, 0, from, 0, to, 0)
+
+@export(nemi_fdg_objectives_track_float) fn objectives_track_float(points, marks: [real.Float]) -> [real.Float] = objectives.track(points, marks, real.Float { v: 0.0 })
+@export(nemi_fdg_objectives_sound_track_float) fn objectives_sound_track_float(points, ways, marks: [real.Float], long_way: real.Float) -> bool = objectives.sound_track(objectives.Track { points, ways, marks, long_way })
+@export(nemi_fdg_objectives_on_track_float) fn objectives_on_track_float(points, ways, marks: [real.Float], long_way: real.Float, distance: real.Float, out: [real.Float]) -> bool = objectives.on_track(objectives.Track { points, ways, marks, long_way }, distance, out)
+@export(nemi_fdg_objectives_sound_cart_rules_float) fn objectives_sound_cart_rules_float(n: [real.Float], c: [long]) -> bool = objectives.sound_cart_rules(n, c)
+@export(nemi_fdg_objectives_sound_cart_float) fn objectives_sound_cart_float(at: real.Float, s: [long]) -> bool = objectives.sound_cart(at, s)
+@export(nemi_fdg_objectives_cart_float) fn objectives_cart_float(n: [real.Float], c: [long], points, ways, marks: [real.Float], long_way: real.Float, at: [real.Float], s: [long], pushers, defenders, tick: long) -> [long] = objectives.step_cart(n, c, objectives.Track { points, ways, marks, long_way }, at, s, pushers, defenders, tick)
+@export(nemi_fdg_objectives_passes_float) fn objectives_passes_float(gate, from, to: [real.Float]) -> bool = objectives.passes(gate, 0, from, 0, to, 0)
+
+// Races over checkpoints: race.fdg for engine/mechanics/RaceCourse.h.
+@export(nemi_fdg_race_again) fn race_again(racers: [long], racer: long, many, slots: int) -> [long] = race.again(racers, racer, many, slots)
+
+@export(nemi_fdg_race_sound_course) fn race_sound_course(checks, slots: [real.Fix], laps: long) -> bool = race.sound_course(checks, slots, laps)
+@export(nemi_fdg_race_sound_rules) fn race_sound_rules(c: [long], speeds: [real.Fix]) -> bool = race.sound_rules(c, speeds)
+@export(nemi_fdg_race_sound_state) fn race_sound_state(route, racers, states: [long], last: [real.Fix], tick: long) -> bool = race.sound_state(route, racers, states, last, tick)
+@export(nemi_fdg_race_step) fn race_step(c: [long], speeds, checks, slots: [real.Fix], route, racers, states: [long], last: [real.Fix], samples: [long], seen: [real.Fix], asks: [long], tick: long) -> [long] = race.step(c, speeds, checks, slots, route, racers, states, last, samples, seen, asks, tick)
+@export(nemi_fdg_race_standings) fn race_standings(checks: [real.Fix], racers: [long], last, far: [real.Fix]) -> [int] = race.standings(checks, racers, last, far)
+
+@export(nemi_fdg_race_sound_course_float) fn race_sound_course_float(checks, slots: [real.Float], laps: long) -> bool = race.sound_course(checks, slots, laps)
+@export(nemi_fdg_race_sound_rules_float) fn race_sound_rules_float(c: [long], speeds: [real.Float]) -> bool = race.sound_rules(c, speeds)
+@export(nemi_fdg_race_sound_state_float) fn race_sound_state_float(route, racers, states: [long], last: [real.Float], tick: long) -> bool = race.sound_state(route, racers, states, last, tick)
+@export(nemi_fdg_race_step_float) fn race_step_float(c: [long], speeds, checks, slots: [real.Float], route, racers, states: [long], last: [real.Float], samples: [long], seen: [real.Float], asks: [long], tick: long) -> [long] = race.step(c, speeds, checks, slots, route, racers, states, last, samples, seen, asks, tick)
+@export(nemi_fdg_race_standings_float) fn race_standings_float(checks: [real.Float], racers: [long], last, far: [real.Float]) -> [int] = race.standings(checks, racers, last, far)
+
+// A line through points of whole numbers: whole_curve.fdg for engine/toolkit/Curves.h.
+@export(nemi_fdg_whole_curve) fn whole_curve_at(points: [long], x: long, straight: bool) -> long = whole_curve.at(points, x, straight)
+
+// Perks of a match and decks: perks.fdg for engine/mechanics/Perks.h and BattleDeck.h.
+@export(nemi_fdg_perks_config_wrong) fn perks_config_wrong(choices, rerolls, most_level, most_units, most_squad, growth: long) -> str = perks.config_wrong(choices, rerolls, most_level, most_units, most_squad, growth)
+@export(nemi_fdg_perks_deck_rules_wrong) fn perks_deck_rules_wrong(most_slots, most_same, budget: long, choices: [long]) -> str = perks.deck_rules_wrong(most_slots, most_same, budget, choices)
+@export(nemi_fdg_perks_unit_wrong) fn perks_unit_wrong(id, cost: long, ids: [long]) -> str = perks.unit_wrong(id, cost, ids)
+@export(nemi_fdg_perks_wrong) fn perks_wrong(b, to_next, curve: [long]) -> str = perks.definitions_wrong(b, to_next, curve)
+@export(nemi_fdg_perks_deck_wrong) fn perks_deck_wrong(b, p, slots: [long], many: int, known: fn(long) -> bool) -> str = perks.deck_wrong(b, p, slots, many, known)
+@export(nemi_fdg_perks_choice_count) fn perks_choice_count(own, tech: long, choices: [long], otherwise: long) -> long = perks.choice_count(own, tech, choices, otherwise)
+@export(nemi_fdg_perks_sound) fn perks_sound(p, slots: [long], many: int, gains, units, offer: [long]) -> bool = perks.sound_player(perks.Hand { p, slots, many, gains, units, offer })
+@export(nemi_fdg_perks_to_next) fn perks_to_next(to_next, curve: [long], most, growth: long, level: long) -> long = perks.to_next(perks.Steps { to_next, curve, most, growth }, level)
+@export(nemi_fdg_perks_levels_ready) fn perks_levels_ready(to_next, curve: [long], most, growth: long, points, level: long) -> long = perks.levels_ready(perks.Steps { to_next, curve, most, growth }, points, level)
+@export(nemi_fdg_perks_progress) fn perks_progress(to_next, curve: [long], most, growth: long, points, level: long) -> long = perks.progress(perks.Steps { to_next, curve, most, growth }, points, level)
+@export(nemi_fdg_perks_get_points) fn perks_get_points(to_next, curve: [long], most, growth: long, p: [long], amount, factor: long) -> [long] = perks.get_points(perks.Steps { to_next, curve, most, growth }, p, amount, factor)
+@export(nemi_fdg_perks_value) fn perks_value(effects: [long], base, slot, bearer, low, high: long, order: [int]) -> long = perks.value(effects, base, slot, bearer, low, high, order)
+@export(nemi_fdg_perks_scaled) fn perks_scaled(amount, factor: long) -> long = perks.scaled_amount(amount, factor)
+@export(nemi_fdg_perks_health) fn perks_health(now, before, after: long) -> long = perks.health(now, before, after)
+@export(nemi_fdg_perks_can_recruit) fn perks_can_recruit(b, p, slots: [long], many: int, gains, units, offer: [long], slot: long) -> bool = perks.can_recruit(b, perks.Hand { p, slots, many, gains, units, offer }, slot)
+@export(nemi_fdg_perks_can_select) fn perks_can_select(b, p, slots: [long], many: int, gains, units, offer: [long], perk, slot: long) -> bool = perks.can_select(b, perks.Hand { p, slots, many, gains, units, offer }, perk, slot)
+@export(nemi_fdg_perks_item_sound) fn perks_item_sound(b, p, slots: [long], many: int, gains, units, offer: [long], kind, perk, slot: long) -> bool = perks.item_sound(b, perks.Hand { p, slots, many, gains, units, offer }, kind, perk, slot)
+@export(nemi_fdg_perks_bot_choice) fn perks_bot_choice(b, p, slots: [long], many: int, gains, units, offer: [long], hurt: bool) -> int = perks.bot_choice(b, perks.Hand { p, slots, many, gains, units, offer }, hurt)
+@export(nemi_fdg_perks_open) fn perks_open(b, to_next, curve: [long], most, growth: long, p, slots: [long], many: int, gains, units, offer: [long], chance: [long], weigh: fn(long, long, long, long) -> long) -> [long] = perks.open(b, perks.Steps { to_next, curve, most, growth }, perks.Hand { p, slots, many, gains, units, offer }, perks.Chance { state: chance, weigh })
+@export(nemi_fdg_perks_reroll) fn perks_reroll(b, p, slots: [long], many: int, gains, units, offer: [long], chance: [long], weigh: fn(long, long, long, long) -> long, revision: long) -> [long] = perks.reroll(b, perks.Hand { p, slots, many, gains, units, offer }, perks.Chance { state: chance, weigh }, revision)
+@export(nemi_fdg_perks_select) fn perks_select(b, to_next, curve: [long], most, growth: long, p, slots: [long], many: int, gains, units, offer: [long], chance: [long], weigh: fn(long, long, long, long) -> long, revision, index, tick: long) -> [long] = perks.select(b, perks.Steps { to_next, curve, most, growth }, perks.Hand { p, slots, many, gains, units, offer }, perks.Chance { state: chance, weigh }, revision, index, tick)
+@export(nemi_fdg_perks_grant) fn perks_grant(b, p, slots: [long], many: int, gains, units, offer: [long], perk, slot: long) -> [long] = perks.grant(b, perks.Hand { p, slots, many, gains, units, offer }, perk, slot)
+@export(nemi_fdg_perks_first) fn perks_first(b, slots: [long], many: int) -> [long] = perks.first_perks(b, slots, many)
+@export(nemi_fdg_perks_cleared) fn perks_cleared(from_start: bool, gain_slot, slot: long, keep_first: bool) -> bool = perks.cleared(from_start, gain_slot, slot, keep_first)
+
+// Allies that a player calls: summons.fdg for engine/mechanics/Summons.h.
+@export(nemi_fdg_summons_wrong) fn summons_wrong(c: [long]) -> str = summons.rules_wrong(c)
+@export(nemi_fdg_summons_sound) fn summons_sound(s: [long]) -> bool = summons.sound(s)
+@export(nemi_fdg_summons_ask) fn summons_ask(c: [long], point, action, player: long, s: [long]) -> [long] = summons.ask(c, point, action, player, s)
+@export(nemi_fdg_summons_view) fn summons_view(c, def, s: [long], player, tick: long) -> long = summons.view(c, def, s, player, tick)
+@export(nemi_fdg_summons_confirm) fn summons_confirm(c, defs, s, call, ally: [long]) -> [long] = summons.confirm(c, defs, s, call, ally)
+@export(nemi_fdg_summons_cancel) fn summons_cancel(c, s: [long], point, player: long) -> [long] = summons.cancel(c, s, point, player)
+@export(nemi_fdg_summons_register) fn summons_register(s, ally: [long]) -> [long] = summons.register(s, ally)
+@export(nemi_fdg_summons_forget) fn summons_forget(s: [long], player: long) -> [long] = summons.forget(s, player)
+
+// Points that lie on the ground: pickups.fdg for engine/mechanics/XpPickups.h.
+@export(nemi_fdg_summons_point_wrong) fn summons_point_wrong(def: [long], place: [real.Fix]) -> str = summons.point_wrong(def, 0, place, 0)
+@export(nemi_fdg_summons_step) fn summons_step(c, defs: [long], places: [real.Fix], s, players: [long], spots: [real.Fix], died, removed: [long], tick: long) -> [long] = summons.step(c, defs, places, s, players, spots, died, removed, tick)
+@export(nemi_fdg_pickups_wrong) fn pickups_wrong(n: [real.Fix], c: [long]) -> str = pickups.rules_wrong(n, c)
+@export(nemi_fdg_pickups_sound) fn pickups_sound(w: [long], n: [real.Fix], h: [u32], many: int, next: long) -> bool = pickups.sound(w, n, h, many, next)
+@export(nemi_fdg_pickups_step) fn pickups_step(n: [real.Fix], c, w: [long], o: [real.Fix], h: [u32], many: int, next: long, drops: [long], places: [real.Fix], takers: [long], spots: [real.Fix], marks: [u8], tick: long) -> [long] = pickups.step(n, c, w, o, h, many, next, drops, places, takers, spots, marks, tick)
+@export(nemi_fdg_summons_point_wrong_float) fn summons_point_wrong_float(def: [long], place: [real.Float]) -> str = summons.point_wrong(def, 0, place, 0)
+@export(nemi_fdg_summons_step_float) fn summons_step_float(c, defs: [long], places: [real.Float], s, players: [long], spots: [real.Float], died, removed: [long], tick: long) -> [long] = summons.step(c, defs, places, s, players, spots, died, removed, tick)
+@export(nemi_fdg_pickups_wrong_float) fn pickups_wrong_float(n: [real.Float], c: [long]) -> str = pickups.rules_wrong(n, c)
+@export(nemi_fdg_pickups_sound_float) fn pickups_sound_float(w: [long], n: [real.Float], h: [u32], many: int, next: long) -> bool = pickups.sound(w, n, h, many, next)
+@export(nemi_fdg_pickups_step_float) fn pickups_step_float(n: [real.Float], c, w: [long], o: [real.Float], h: [u32], many: int, next: long, drops: [long], places: [real.Float], takers: [long], spots: [real.Float], marks: [u8], tick: long) -> [long] = pickups.step(n, c, w, o, h, many, next, drops, places, takers, spots, marks, tick)

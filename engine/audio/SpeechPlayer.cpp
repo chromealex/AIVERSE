@@ -1,10 +1,12 @@
 #include "SpeechPlayer.h"
 #include "../data/Json.h"
+#include "engine/fledge/Call.h"
+#include "engine/fledge/ReflectBytes.h"
 
 #include <algorithm>
-#include <cmath>
 
 namespace nemi::audio {
+namespace fc = fledge::detail;
 namespace {
 
 uint64_t fnv(uint64_t h, const void* data, size_t n) {
@@ -19,94 +21,48 @@ uint64_t voiceKey(const speech::Voice& v, speech::Lang lang, uint64_t h) {
     return fnv(h, b, sizeof b);
 }
 
+// The part "speech" of audio.json as engine/fledge/speech_line.fdg read it, part by part in the order of its structs.
+struct Reading : fledge::ReflectReader {
+    bool flag() { return number<uint8_t>() != 0; }
+    SpeechVoiceDef voice() {
+        SpeechVoiceDef d;
+        d.name = word();
+        speech::Voice& v = d.voice;
+        for (float* f : {&v.pitch, &v.pitchRange, &v.formantScale, &v.rate, &v.breathiness, &v.roughness, &v.tilt, &v.volume}) number(*f);
+        number(v.seed);
+        v.whisper = flag();
+        v.robot = flag();
+        d.lang = speech::Lang(number<int32_t>());
+        d.vary = flag();
+        for (std::string* s : {&d.sound, &d.baked, &d.neural}) *s = word();
+        d.speaker = number<int32_t>();
+        d.style = word();
+        return d;
+    }
+};
+
 } // namespace
 
 std::string bakedLineKey(std::string_view text) {
-    std::string norm;
-    bool space = false;
-    for (char c : text) {
-        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') { space = !norm.empty(); continue; }
-        if (space) norm += ' ';
-        space = false;
-        norm += c;
-    }
-    const uint64_t h = fnv(1469598103934665603ull, norm.data(), norm.size());
-    static const char* hex = "0123456789abcdef";
-    std::string out(16, '0');
-    for (int i = 0; i < 16; ++i) out[size_t(i)] = hex[(h >> (60 - 4 * i)) & 15];
-    return out;
+    const fc::ThreadMemory memory;
+    return fc::text(nemi_fdg_speech_line_key(fc::given(text)));
 }
 
 void alignToClip(speech::Utterance& u, std::vector<speech::VisemeKey>& keys, const Clip& clip) {
-    const size_t frames = clip.frames();
-    if (!frames || clip.sampleRate <= 0) return;
-    const int ch = std::max(1, clip.channels);
-    const size_t win = std::max<size_t>(1, size_t(clip.sampleRate) / 100);   // 10 ms windows
-    int peak = 1;
-    for (int16_t x : clip.pcm) peak = std::max(peak, std::abs(int(x)));
-    const double thr = 0.03 * peak;
-    const size_t windows = (frames + win - 1) / win;
-    std::vector<char> loud(windows, 0);
-    for (size_t w = 0; w < windows; ++w) {
-        int e = 0;
-        for (size_t f = w * win; f < std::min(frames, (w + 1) * win); ++f)
-            for (int c = 0; c < ch; ++c) e = std::max(e, std::abs(int(clip.pcm[f * size_t(ch) + size_t(c)])));
-        loud[w] = e > thr;
+    if (!clip.frames() || clip.sampleRate <= 0) return;
+    std::vector<float> times;
+    for (const auto& ph : u.phones) { times.push_back(ph.start); times.push_back(ph.start + ph.duration); }
+    for (const auto& w : u.words) { times.push_back(w.start); times.push_back(w.end); }
+    for (const auto& key : keys) times.push_back(key.time);
+    {
+        const fc::ThreadMemory memory;
+        nemi_fdg_speech_align(fc::items(std::span(clip.pcm)), clip.channels, clip.sampleRate, fc::items(std::span(u.phones)), u.seconds, fc::items(std::span(times)));
     }
-    size_t a = 0, b = windows;
-    while (a < windows && !loud[a]) ++a;
-    while (b > a && !loud[b - 1]) --b;
-    const float total = clip.seconds();
-    const float sec = float(win) / float(clip.sampleRate);
-    const float v0 = float(a) * sec, v1 = std::min(total, float(b) * sec);
-    // Planned voiced span and its pauses (silence between words: commas, sentence ends).
-    float p0 = -1, p1 = 0;
-    for (const auto& ph : u.phones)
-        if (ph.ph != speech::Ph::Sil) { if (p0 < 0) p0 = ph.start; p1 = ph.start + ph.duration; }
-    std::vector<std::pair<float, float>> anchors;   // planned time -> recording time, increasing
-    if (p0 < 0 || p1 <= p0 || v1 <= v0) {
-        anchors = {{0.0f, 0.0f}, {std::max(u.seconds, 1e-3f), total}};
-    } else {
-        std::vector<std::pair<float, float>> planGaps;
-        for (const auto& ph : u.phones)
-            if (ph.ph == speech::Ph::Sil && ph.start > p0 && ph.start + ph.duration < p1 && ph.duration >= 0.04f)
-                planGaps.push_back({ph.start, ph.start + ph.duration});
-        // Quiet runs of 80 ms or more inside the recording's voiced span; the longest ones are the pauses.
-        std::vector<std::pair<size_t, size_t>> recGaps;
-        for (size_t w = a; w < b;) {
-            if (loud[w]) { ++w; continue; }
-            size_t e = w;
-            while (e < b && !loud[e]) ++e;
-            if (e - w >= 8) recGaps.push_back({w, e});
-            w = e;
-        }
-        anchors.push_back({p0, v0});
-        if (!planGaps.empty() && recGaps.size() >= planGaps.size()) {
-            std::sort(recGaps.begin(), recGaps.end(), [](auto& x, auto& y) { return x.second - x.first > y.second - y.first; });
-            recGaps.resize(planGaps.size());
-            std::sort(recGaps.begin(), recGaps.end());
-            for (size_t i = 0; i < planGaps.size(); ++i) {
-                anchors.push_back({planGaps[i].first, float(recGaps[i].first) * sec});
-                anchors.push_back({planGaps[i].second, float(recGaps[i].second) * sec});
-            }
-        }
-        anchors.push_back({p1, v1});
-        if (p0 > 0) anchors.insert(anchors.begin(), {0.0f, 0.0f});
-        if (u.seconds > p1) anchors.push_back({u.seconds, total});
-    }
-    auto map = [&](float t) {
-        if (t <= anchors.front().first) return std::clamp(anchors.front().second, 0.0f, total);
-        for (size_t i = 1; i < anchors.size(); ++i) {
-            const auto& [x0, y0] = anchors[i - 1];
-            const auto& [x1, y1] = anchors[i];
-            if (t <= x1) return std::clamp(x1 > x0 ? y0 + (t - x0) * (y1 - y0) / (x1 - x0) : y1, 0.0f, total);
-        }
-        return std::clamp(anchors.back().second, 0.0f, total);
-    };
-    for (auto& ph : u.phones) { const float e = map(ph.start + ph.duration); ph.start = map(ph.start); ph.duration = e - ph.start; }
-    for (auto& w : u.words) { w.start = map(w.start); w.end = map(w.end); }
-    for (auto& key : keys) key.time = map(key.time);
-    u.seconds = total;
+    const float* t = times.data();
+    for (auto& ph : u.phones) { ph.start = *t++; ph.duration = *t++ - ph.start; }
+    for (auto& w : u.words) { w.start = *t++; w.end = *t++; }
+    for (auto& key : keys) key.time = *t++;
+    u.seconds = clip.seconds();
 }
 
 std::shared_ptr<SpeechLine> SpeechPlayer::bakedLine(const SpeechVoiceDef& def, const speech::Voice& v, std::string_view text) {
@@ -120,9 +76,7 @@ std::shared_ptr<SpeechLine> SpeechPlayer::bakedLine(const SpeechVoiceDef& def, c
     }
     auto clip = std::make_shared<Clip>();
     if (!decodeClip(bytes, *clip, err)) { warnings_.push_back("speech: " + path + ": " + err); return nullptr; }
-    double e = 0;
-    for (int16_t x : clip->pcm) e += double(x) * x;
-    clip->rms = clip->pcm.empty() ? 0.f : float(std::sqrt(e / double(clip->pcm.size())) / 32768.0);
+    clip->rms = measureRms(*clip);
     speech::SpeakOptions o;
     o.lang = def.lang;
     auto ln = std::make_shared<SpeechLine>();
@@ -136,33 +90,16 @@ std::shared_ptr<SpeechLine> SpeechPlayer::bakedLine(const SpeechVoiceDef& def, c
 }
 
 std::string parseSpeechVoice(const Json& j, SpeechVoiceDef& out) {
-    if (!j.isObject()) return "must be an object";
-    static const char* kKeys[] = {"preset", "pitch", "pitchRange", "formantScale", "rate", "breathiness", "roughness", "tilt",
-                                  "volume", "whisper", "robot", "seed", "vary", "sound", "lang", "baked", "neural", "speaker", "style"};
-    for (auto& [k, unused] : j.members())
-        if (std::none_of(std::begin(kKeys), std::end(kKeys), [&](const char* x) { return k == x; })) return "unknown key '" + k + "'";
-    if (j.has("preset") && !speech::voicePreset(j.getStr("preset"), out.voice)) return "unknown preset '" + j.getStr("preset") + "'";
-    auto num = [&](const char* k, float& v) { if (j.has(k)) v = float(j[k].toDouble(v)); };
-    num("pitch", out.voice.pitch); num("pitchRange", out.voice.pitchRange); num("formantScale", out.voice.formantScale);
-    num("rate", out.voice.rate); num("breathiness", out.voice.breathiness); num("roughness", out.voice.roughness);
-    num("tilt", out.voice.tilt); num("volume", out.voice.volume);
-    out.voice.whisper = j.getBool("whisper", out.voice.whisper);
-    out.voice.robot = j.getBool("robot", out.voice.robot);
-    if (j.has("seed")) out.voice.seed = uint32_t(j.getInt("seed", out.voice.seed));
-    out.vary = j.getBool("vary", out.vary);
-    out.sound = j.getStr("sound", out.sound);
-    out.baked = j.getStr("baked", out.baked);
-    while (!out.baked.empty() && out.baked.back() == '/') out.baked.pop_back();
-    out.neural = j.getStr("neural", out.neural);
-    if (!out.neural.empty() && out.neural.size() < 5) return "\"neural\" must name a .onnx model";
-    if (j.has("speaker")) out.speaker = int(std::clamp<int64_t>(j.getInt("speaker", 0), 0, 1 << 20));
-    out.style = j.getStr("style", out.style);
-    const std::string lang = j.getStr("lang", "auto");
-    if (lang == "ru") out.lang = speech::Lang::Ru;
-    else if (lang == "en") out.lang = speech::Lang::En;
-    else if (lang == "auto") out.lang = speech::Lang::Auto;
-    else return "unknown lang '" + lang + "' (ru, en, auto)";
-    if (auto bad = speech::validate(out.voice); !bad.empty()) return "'" + bad + "' out of range";
+    const std::string text = "{\"voices\":{\"v\":" + j.dump(-1) + "}}";
+    const fc::ThreadMemory memory;
+    const auto bytes = nemi_fdg_speech_bank(fc::given(text));
+    if (bytes.len == 0) return "a number is not a plain decimal or a text is not UTF-8";
+    Reading r{{bytes.ptr, size_t(bytes.len)}};
+    if (const std::string fault = r.word(); !fault.empty()) return fault.substr(std::string_view("voice 'v': ").size());
+    for (size_t n = r.count(); n > 0; --n) r.word();
+    r.word();
+    r.number<int32_t>();
+    if (r.count() == 1) out = r.voice();
     return {};
 }
 
@@ -171,21 +108,22 @@ bool SpeechPlayer::load(const Json& bank, std::string* error) {
     const Json& s = bank["speech"];
     if (s.isNull()) return true;
     auto fail = [&](const std::string& m) { if (error) *error = "audio: speech: " + m; return false; };
-    if (!s.isObject()) return fail("must be an object");
-    for (auto& [k, unused] : s.members())
-        if (k != "sound" && k != "cache" && k != "voices") warnings_.push_back("speech: unknown key '" + k + "' (sound, cache, voices)");
-    sound_ = s.getStr("sound", "speech");
-    cacheMax_ = size_t(std::clamp<int64_t>(s.getInt("cache", 64), 0, 4096));
+    const std::string text = s.dump(-1);
+    const fc::ThreadMemory memory;
+    const auto bytes = nemi_fdg_speech_bank(fc::given(text));
+    if (bytes.len == 0) return fail("a number is not a plain decimal or a text is not UTF-8");
+    Reading r{{bytes.ptr, size_t(bytes.len)}};
+    const std::string fault = r.word();
+    for (size_t i = 0, n = r.count(); i < n; ++i) warnings_.push_back(r.word());
+    sound_ = r.word();
+    cacheMax_ = size_t(r.number<int32_t>());
     if (engine_.find(sound_) == kNoSound) warnings_.push_back("speech: unknown sound '" + sound_ + "'");
-    if (!s["voices"].isNull() && !s["voices"].isObject()) return fail("\"voices\" must be an object");
-    for (auto& [name, j] : s["voices"].members()) {
-        SpeechVoiceDef d;
-        d.name = name;
-        if (auto e = parseSpeechVoice(j, d); !e.empty()) return fail("voice '" + name + "': " + e);
-        if (!d.sound.empty() && engine_.find(d.sound) == kNoSound) warnings_.push_back("speech voice '" + name + "': unknown sound '" + d.sound + "'");
-        voices_[name] = std::move(d);
+    for (size_t i = 0, n = r.count(); i < n; ++i) {
+        SpeechVoiceDef d = r.voice();
+        if (!d.sound.empty() && engine_.find(d.sound) == kNoSound) warnings_.push_back("speech voice '" + d.name + "': unknown sound '" + d.sound + "'");
+        defineVoice(std::move(d));
     }
-    return true;
+    return fault.empty() || fail(fault);
 }
 
 void SpeechPlayer::clear() {
@@ -270,18 +208,12 @@ void SpeechPlayer::remember(uint64_t key, std::shared_ptr<const SpeechLine> ln) 
     cache_.insert(at, CachedLine{key, ++cacheClock_, std::move(ln)});
 }
 
-std::shared_ptr<const SpeechLine> SpeechPlayer::formantLine(const LineKey& k, std::string_view text) {
-    speech::SpeakOptions o;
-    o.lang = k.def.lang;
-    o.sampleRate = 22050;
-    auto audio = speech::synthesize(text, k.voice, o);
+static std::shared_ptr<const SpeechLine> lineOf(speech::SpeechAudio&& audio, std::string_view text) {
     auto clip = std::make_shared<Clip>();
     clip->pcm = speech::toPcm16(audio.pcm);
     clip->channels = 1;
     clip->sampleRate = audio.sampleRate;
-    double e = 0;
-    for (float x : audio.pcm) e += double(x) * x;
-    clip->rms = audio.pcm.empty() ? 0.f : float(std::sqrt(e / double(audio.pcm.size())));
+    clip->rms = measureRms(*clip);
     auto ln = std::make_shared<SpeechLine>();
     ln->clip = std::move(clip);
     ln->utterance = std::move(audio.utterance);
@@ -290,21 +222,15 @@ std::shared_ptr<const SpeechLine> SpeechPlayer::formantLine(const LineKey& k, st
     return ln;
 }
 
+std::shared_ptr<const SpeechLine> SpeechPlayer::formantLine(const LineKey& k, std::string_view text) {
+    speech::SpeakOptions o;
+    o.lang = k.def.lang;
+    o.sampleRate = 22050;
+    return lineOf(speech::synthesize(text, k.voice, o), text);
+}
+
 std::shared_ptr<const SpeechLine> SpeechPlayer::neuralLine(const LineKey& k, speech::SpeechAudio&& audio, std::string_view text) {
-    if (audio.pcm.empty()) return formantLine(k, text);
-    auto clip = std::make_shared<Clip>();
-    clip->pcm = speech::toPcm16(audio.pcm);
-    clip->channels = 1;
-    clip->sampleRate = audio.sampleRate;
-    double e = 0;
-    for (float x : audio.pcm) e += double(x) * x;
-    clip->rms = float(std::sqrt(e / double(audio.pcm.size())));
-    auto ln = std::make_shared<SpeechLine>();
-    ln->clip = std::move(clip);
-    ln->utterance = std::move(audio.utterance);
-    ln->visemes = std::move(audio.visemes);
-    ln->text = std::string(text);
-    return ln;
+    return audio.pcm.empty() ? formantLine(k, text) : lineOf(std::move(audio), text);
 }
 
 void SpeechPlayer::warnNeural(const SpeechVoiceDef& def, const std::string& why) {

@@ -39,22 +39,13 @@ fn _vec4(x, y, z, w: f32) -> vec4 {
 	return vec4(x, y, z, w)
 }
 
-// Of something at `eye` that looks at `to`.
-fn _look(eye, to, up: vec3) -> mat4 {
-	let f = model_draft.unit(to-eye)
-	let s = model_draft.unit(cross(f, up))
-	let u = cross(s, f)
-	return model_draft.inverse(mat4(vec4(s.x, u.x, -f.x, 0.0), vec4(s.y, u.y, -f.y, 0.0), vec4(s.z, u.z, -f.z, 0.0),
-		vec4(-dot(s, eye), -dot(u, eye), dot(f, eye), 1.0)))
-}
-
 fn _matrix(s: Step) -> mat4 {
 	let v = s.numbers
 	if s.kind==Kind.Matrix { return from_rows(v, 0) }
 	let a = dae.vec3_at(v, 0)
 	if s.kind==Kind.Move { return model_draft.moved(a) }
 	if s.kind==Kind.Size { return model_draft.sized(a) }
-	if s.kind==Kind.Look { return _look(a, dae.vec3_at(v, 3), dae.vec3_at(v, 6)) }
+	if s.kind==Kind.Look { return model_draft.inverse(model_draft.view(a, dae.vec3_at(v, 3), dae.vec3_at(v, 6))) }
 	return dot(a, a)<0.000000000001 ? model_draft.same() : model_draft.placed(vec3(0.0), model_draft.turn(a, v[3]*_PI/180.0))
 }
 
