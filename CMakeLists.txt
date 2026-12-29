@@ -497,6 +497,8 @@ add_library(nemi_engine STATIC
     engine/spatial/CubeSphere.cpp
     engine/data/Json.cpp
     engine/data/JsonCompose.cpp
+    engine/render/CameraSettings.cpp
+    engine/render/PhysicalSkySettings.cpp
     engine/platform/HapticsData.cpp
     engine/platform/HostRules.cpp
     engine/platform/KeyNames.cpp
@@ -1673,6 +1675,13 @@ add_library(nemi_models STATIC
     engine/render/Geometry.cpp
     engine/render/GeometrySceneData.cpp
     engine/render/MeshBuilder.cpp
+    engine/render/MatterSurfaces.cpp
+    engine/render/ProceduralMesh.cpp
+    engine/render/GroundTread.cpp
+    engine/render/SunShadowSkin.cpp
+    engine/render/GiModelGeometry.cpp
+    engine/render/ModelTextureBudget.cpp
+    engine/render/ModelSurfacePicking.cpp
     engine/render/Model.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
     engine/render/GlobalGeometryPool.cpp
@@ -3963,10 +3972,11 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME ecs_camera COMMAND nemi_ecs_camera_tests)
     add_executable(nemi_camera_scheduler_tests tests/render/camera_scheduler.cpp)
     target_include_directories(nemi_camera_scheduler_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_camera_scheduler_tests PRIVATE nemi_fledge)
+    target_link_libraries(nemi_camera_scheduler_tests PRIVATE nemi_engine)
     add_test(NAME camera_scheduler COMMAND nemi_camera_scheduler_tests)
     add_executable(nemi_camera_rt_pool_tests tests/render/camera_rt_pool.cpp)
     target_include_directories(nemi_camera_rt_pool_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_rt_pool_tests PRIVATE nemi_engine)
     add_test(NAME camera_rt_pool COMMAND nemi_camera_rt_pool_tests)
     add_executable(nemi_camera_rig_tests tests/render/camera_rig.cpp)
     target_include_directories(nemi_camera_rig_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -3986,10 +3996,11 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME camera_exr COMMAND nemi_camera_exr_tests)
     add_executable(nemi_camera_temporal_tests tests/render/camera_temporal.cpp)
     target_include_directories(nemi_camera_temporal_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_temporal_tests PRIVATE nemi_engine)
     add_test(NAME camera_temporal COMMAND nemi_camera_temporal_tests)
     add_executable(nemi_camera_layout_tests tests/render/camera_layout.cpp)
     target_include_directories(nemi_camera_layout_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_camera_layout_tests PRIVATE nemi_fledge)
+    target_link_libraries(nemi_camera_layout_tests PRIVATE nemi_engine)
     add_test(NAME camera_layout COMMAND nemi_camera_layout_tests)
     add_executable(nemi_camera_capture_views_tests tests/render/camera_capture_views.cpp)
     target_include_directories(nemi_camera_capture_views_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -4005,9 +4016,11 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME camera_lens_physics COMMAND nemi_camera_lens_physics_tests)
     add_executable(nemi_camera_capture_graph_tests tests/render/camera_capture_graph.cpp)
     target_include_directories(nemi_camera_capture_graph_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_capture_graph_tests PRIVATE nemi_engine)
     add_test(NAME camera_capture_graph COMMAND nemi_camera_capture_graph_tests)
     add_executable(nemi_camera_oblique_tests tests/render/camera_oblique.cpp)
     target_include_directories(nemi_camera_oblique_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_oblique_tests PRIVATE nemi_engine)
     add_test(NAME camera_oblique COMMAND nemi_camera_oblique_tests)
     add_executable(nemi_camera_png_tests tests/render/camera_png.cpp)
     target_link_libraries(nemi_camera_png_tests PRIVATE nemi_fledge)
@@ -4015,9 +4028,11 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME camera_png COMMAND nemi_camera_png_tests)
     add_executable(nemi_camera_frustum_tests tests/render/camera_frustum.cpp)
     target_include_directories(nemi_camera_frustum_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_frustum_tests PRIVATE nemi_engine)
     add_test(NAME camera_frustum COMMAND nemi_camera_frustum_tests)
     add_executable(nemi_camera_hdr_resolve_tests tests/render/camera_hdr_resolve.cpp)
     target_include_directories(nemi_camera_hdr_resolve_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_hdr_resolve_tests PRIVATE nemi_engine)
     add_test(NAME camera_hdr_resolve COMMAND nemi_camera_hdr_resolve_tests)
     add_executable(nemi_camera_client_adapter_tests tests/render/camera_client_adapter.cpp)
     target_include_directories(nemi_camera_client_adapter_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -6895,7 +6910,7 @@ if(NEMI_BUILD_RENDERBENCH AND NEMI_DESKTOP)
     add_test(NAME walk_stats COMMAND nemi_walk_stats_test)
     add_executable(nemi_model_texture_budget_test tests/render/ModelTextureBudget.cpp)
     target_include_directories(nemi_model_texture_budget_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_model_texture_budget_test PRIVATE nemi_engine)
+    target_link_libraries(nemi_model_texture_budget_test PRIVATE nemi_models nemi_engine)
     nemi_keep_test_asserts(nemi_model_texture_budget_test)
     add_test(NAME model_texture_budget COMMAND nemi_model_texture_budget_test)
     add_executable(nemi_camera_tour_test tests/render/CameraTour.cpp)
@@ -7496,7 +7511,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME sun_vsm_receiver_feedback COMMAND nemi_sun_vsm_receiver_feedback_test)
     set_tests_properties(sun_vsm_receiver_feedback PROPERTIES LABELS "Render;Lighting;VSM")
     add_executable(nemi_sun_vsm_caster_roster_test tests/render/sun_vsm_caster_roster.cpp)
-    target_link_libraries(nemi_sun_vsm_caster_roster_test PRIVATE nemi_fledge)
+    target_link_libraries(nemi_sun_vsm_caster_roster_test PRIVATE nemi_models nemi_engine)
     target_sources(nemi_sun_vsm_caster_roster_test PRIVATE engine/render/StrataTree.cpp)
     target_include_directories(nemi_sun_vsm_caster_roster_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME sun_vsm_caster_roster COMMAND nemi_sun_vsm_caster_roster_test)

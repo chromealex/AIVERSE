@@ -19,15 +19,9 @@ inline bool validCameraHdrResolveSettings(const CameraHdrResolveSettings& s) {
 }
 
 // CPU reference for validating GPU shader values (linear-channel input).
-inline float cameraHdrToSrgb(float linear,float exposureEV) {
-    const float x=std::max(0.f,linear*std::exp2(exposureEV));
-    const float mapped=x/(1.f+x);
-    return std::clamp(mapped<=.0031308f?12.92f*mapped:
-                      1.055f*std::pow(mapped,1.f/2.4f)-.055f,0.f,1.f);
-}
+// As the shader shows it. engine/fledge/camera_views.fdg
+float cameraHdrToSrgb(float linear,float exposureEV);
 
-// Linear HDR -> photographic Reinhard -> sRGB transfer -> RGBA8 UNORM.
-// No automatic exposure or calibrated display HDR metadata is implied.
 class CameraHdrResolve {
     gfx::Device* device_=nullptr;
     gfx::BufferHandle vertex_{};

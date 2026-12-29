@@ -70,16 +70,8 @@ inline std::optional<SunVsmImpostorSource> prepareSunVsmImpostorSource(const gfx
            uint64_t(p.firstVertex)+p.vertexCount>m.vertices.size()||
            uint64_t(p.firstIndex)+p.indexCount>m.indices.size()||
            !out.material(m,m.materials[layer],layer==1))return {};
-        for(uint32_t i=0;i<p.indexCount;++i){
-            const auto idx=m.indices[size_t(p.firstIndex)+i];
-            if(idx<p.firstVertex||uint64_t(idx)>=uint64_t(p.firstVertex)+p.vertexCount)return {};
-            const auto& v=m.vertices[idx];
-            if(!canonicalCanopyFinite(v.pos,kSunVsmFiniteWorldLimit)||
-               !std::isfinite(v.uv.x)||!std::isfinite(v.uv.y)||
-               v.uv.x<0||v.uv.x>1||v.uv.y<0||v.uv.y>1||
-               (layer==0&&v.color!=0xffffffffu))return {};
-            local.lo=min3(local.lo,v.pos);local.hi=max3(local.hi,v.pos);
-        }
+        if(!checkedVertexBox(layer?CheckedVertices::Card:CheckedVertices::White,m.vertices,std::span(m.indices).subspan(p.firstIndex,p.indexCount),p,
+                kSunVsmFiniteWorldLimit,{},local.lo,local.hi))return {};
     }
     if(!local.valid())return {};
     out.local=local;out.generation=nextSunVsmWindPublication();
