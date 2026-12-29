@@ -1,0 +1,269 @@
+// Scenes of model_trial.fdg as numbers, for the old C++.
+use drawn_model
+use encoding
+use model_draft
+use model_kept
+use model_moves
+use model_queue
+use model_submit
+use model_trial
+
+fn _f(o: [f64], v: f32) { push(o, f64(v)) }
+fn _b(o: [f64], v: bool) { push(o, v ? 1.0 : 0.0) }
+fn _i(o: [f64], v: long) { push(o, f64(v)) }
+fn _v3(o: [f64], v: vec3) { for x in [v.x, v.y, v.z] { _f(o, x) } }
+fn _v4(o: [f64], v: vec4) { for x in [v.x, v.y, v.z, v.w] { _f(o, x) } }
+fn _m(o: [f64], v: mat4) { for i in 0..4 { _v4(o, v[i]) } }
+fn _is(o: [f64], v: [int]) { _i(o, len(v)); for x in v { _i(o, x) } }
+fn _fs(o: [f64], v: [f32]) { _i(o, len(v)); for x in v { _f(o, x) } }
+fn _ms(o: [f64], v: [mat4]) { _i(o, len(v)); for x in v { _m(o, x) } }
+fn _team(t: model_draft.Team) -> int = t==model_draft.Team.None ? 0 : 1
+
+fn _look(o: [f64], l: drawn_model.Look) {
+	_b(o, l.light==drawn_model.Light.Plain)
+	if let g = l.graph {
+		_i(o, g.kind==drawn_model.GraphKind.Other ? 1 : g.kind==drawn_model.GraphKind.Wind ? 2 : g.kind==drawn_model.GraphKind.Canopy ? 3 : g.kind==drawn_model.GraphKind.Spatial ? 4 : 5)
+		_i(o, g.quality)
+		_b(o, g.moves)
+	} else { _i(o, 0) }
+	_v4(o, l.colour)
+	_f(o, l.metal)
+	_v3(o, l.glow)
+	_i(o, l.alpha==model_draft.Alpha.Opaque ? 0 : l.alpha==model_draft.Alpha.Mask ? 1 : 2)
+	_b(o, l.clear)
+	_b(o, l.both_sides)
+	_b(o, l.casts)
+	_i(o, _team(l.team))
+	_f(o, l.scatter)
+	_i(o, l.picture)
+	_f(o, l.fine.tile_u)
+	_f(o, l.fine.tile_v)
+	if let g = l.grains {
+		_b(o, true)
+		_i(o, g.material)
+		_i(o, long(g.seed))
+		_f(o, g.part)
+		_f(o, g.cell)
+		_b(o, g.by_alpha)
+	} else { _b(o, false) }
+}
+
+fn _looks(o: [f64], l: [drawn_model.Look]) { _i(o, len(l)); for x in l { _look(o, x) } }
+
+fn _part(o: [f64], p: drawn_model.Part) {
+	for v in [p.first, p.count, p.first_vertex, p.vertices] { _i(o, long(v)) }
+	_i(o, p.material)
+	_is(o, p.joints)
+	_is(o, p.looks)
+	_v3(o, p.low)
+	_v3(o, p.high)
+	_i(o, p.shapes)
+	_b(o, p.has_page)
+	_b(o, p.in_shadow_batch)
+}
+
+fn _model(o: [f64], m: drawn_model.Model) {
+	_i(o, long(m.id))
+	_b(o, m.path!="")
+	_b(o, m.own_shadow_detail)
+	_b(o, m.in_clusters)
+	for v in [m.vertices, m.indices, m.shapes] { _i(o, v) }
+	_b(o, m.page!=0)
+	for v in [m.base_vertex, m.first_index, m.index_bytes] { _i(o, long(v)) }
+	_i(o, m.baked_skin)
+	_f(o, m.baked_rate)
+	_b(o, m.has_baked)
+	_i(o, len(m.baked))
+	for c in m.baked { _i(o, c.first); _i(o, c.frames) }
+	_f(o, m.least_pixels)
+	_v3(o, m.low)
+	_v3(o, m.high)
+	_is(o, map(m.pictures, x => x.card))
+	_looks(o, m.looks)
+	_i(o, len(m.nodes))
+	for n in m.nodes { _i(o, n.mesh); _i(o, n.skin); _fs(o, n.bent) }
+	_ms(o, m.rest)
+	_i(o, len(m.meshes))
+	for x in m.meshes {
+		_i(o, len(x.parts))
+		for p in x.parts { _part(o, p) }
+		_part(o, x.shadow)
+		_i(o, len(x.batches))
+		for b in x.batches { _part(o, b.part); _is(o, b.parts) }
+		_i(o, len(x.simpler))
+		for s in x.simpler { _i(o, s.mesh); _f(o, s.pixels); _is(o, s.bends) }
+		_v3(o, x.low)
+		_v3(o, x.high)
+		_b(o, x.bends)
+	}
+	_i(o, len(m.skins))
+	for s in m.skins { _is(o, s.nodes); _ms(o, s.back) }
+	_i(o, len(m.rules))
+	for l in m.rules {
+		_i(o, len(l))
+		for r in l { _i(o, r.material); _b(o, r.scheme!=""); push(o, r.near); push(o, r.far); _i(o, r.needs) }
+	}
+	if let s = m.sight {
+		_b(o, true)
+		_fs(o, s.planes)
+		_is(o, s.branches)
+		_is(o, s.leaves)
+		_i(o, len(s.clusters))
+		for c in s.clusters { _is(o, c) }
+		for i in 0..4 { _i(o, int(s.rows[i])) }
+		_is(o, s.light)
+	} else { _b(o, false) }
+}
+
+fn _chosen(o: [f64], c: drawn_model.Chosen) { for v in [long(c.commands), long(c.mesh), long(c.part), long(c.material), long(c.first), long(c.count)] { _i(o, v) } }
+
+fn _draw(o: [f64], d: drawn_model.Draw) {
+	_i(o, long(d.model.id))
+	_i(o, long(d.id))
+	_m(o, d.world)
+	_ms(o, d.places)
+	_looks(o, d.looks)
+	_is(o, d.node_looks)
+	_i(o, len(d.shapes))
+	for s in d.shapes { _fs(o, s) }
+	if let b = d.baked {
+		_b(o, true)
+		_i(o, b.first); _i(o, b.second); _f(o, b.first_time); _f(o, b.second_time); _f(o, b.mix); _b(o, b.first_loops); _b(o, b.second_loops)
+	} else { _b(o, false) }
+	_v4(o, d.tint)
+	_v3(o, d.team)
+	_f(o, d.flash)
+	_f(o, d.burnt)
+	_v4(o, d.outline)
+	for v in [d.flags, d.variant, d.only_material, d.level] { _i(o, v) }
+	_is(o, to_ints(d.materials))
+	_is(o, to_ints(d.nodes))
+	_b(o, d.moves)
+	_v4(o, d.motion)
+	_f(o, d.most_motion)
+	_f(o, d.level_shown)
+	_b(o, d.own_level)
+	if let s = d.stream { _i(o, s.buffer); _i(o, long(s.count)) } else { _i(o, 0); _i(o, 0) }
+	if let s = d.still {
+		_b(o, true)
+		_ms(o, s.places)
+		_i(o, len(s.offsets))
+		for x in s.offsets { _i(o, x) }
+		_v3(o, s.low)
+		_v3(o, s.high)
+		_b(o, s.moves)
+	} else { _b(o, false) }
+	_b(o, d.sure.stream); _b(o, d.sure.moves); _b(o, d.sure.wind); _b(o, d.sure.card)
+	if let c = d.chosen { _b(o, true); _chosen(o, c) } else { _b(o, false) }
+	for l in [d.chosen_parts, d.chosen_shadows] { _i(o, len(l)); for c in l { _chosen(o, c) } }
+	_i(o, d.layers)
+	_i(o, long(d.clip_id))
+}
+
+fn to_ints(a: [u8]) -> [int] { let o: [int] = []; for x in a { push(o, int(x)) }; return o }
+
+@export(trial_scene) fn trial_scene(seed: int, lively, fades: bool, keep: int) -> [f64] {
+	let t = model_trial.scene(seed, lively, fades)
+	let o: [f64] = []
+	if keep==4 { _moving(o, model_trial.moving(seed, t)) }
+	let q = t.q
+	_m(o, q.clip); _v3(o, q.eye); _v3(o, q.target); _b(o, q.flat); _f(o, q.width); _f(o, q.height); _b(o, q.from_zero)
+	_i(o, q.quality); _b(o, q.culls); _i(o, q.mask); _b(o, q.scheme!=""); _i(o, q.able); _i(o, q.slots); _b(o, q.card_picks)
+	_b(o, q.sun.on); _m(o, q.sun.clip); _m(o, q.sun.far); _b(o, q.sun.has_far); _f(o, q.sun.size)
+	let w = q.detail
+	_b(o, w.on); _f(o, w.scale); _f(o, w.shadow_scale); _f(o, w.fade); _i(o, w.most_triangles); _f(o, w.near); _b(o, w.watch); _i(o, long(w.watched)); _b(o, w.report)
+	_b(o, q.light.on); _b(o, q.light.active); _b(o, q.light.probes)
+	let models: [drawn_model.Model] = []
+	for d in t.draws { if !contains_id(models, d.model.id) { push(models, d.model) } }
+	_i(o, len(models))
+	for m in models { _model(o, m) }
+	_i(o, len(t.draws))
+	for d in t.draws {
+		_draw(o, d)
+		if keep==4 { if let p = d.promise { _promise(o, p, d.model) } }
+	}
+	return o
+}
+
+fn contains_id(l: [drawn_model.Model], id: u64) -> bool { for m in l { if m.id==id { return true } }; return false }
+
+fn _moving(o: [f64], x: model_trial.Moving) {
+	let w = x.air.wind
+	for v in [x.now.streams, x.now.trusts, x.now.healthy, x.ready, x.ready_indices] { _b(o, v) }
+	for v in [long(x.now.frame), x.stream_bytes, x.index_bytes, x.air.shown] { _i(o, v) }
+	for v in [w.x, w.z, w.seconds, w.gust, w.bends] { _f(o, v) }
+}
+
+fn _promise(o: [f64], p: drawn_model.Promise, m: drawn_model.Model) {
+	for v in [p.source, p.stream_change, p.frame, p.fence, p.shape_change, p.motion_change, m.shape_change] { _i(o, long(v)) }
+	for v in [p.still, p.card, p.clusters] { _b(o, v) }
+	_f(o, p.stream_far)
+	_v3(o, p.low)
+	_v3(o, p.high)
+	if let pose = p.stream_pose { _b(o, true); _ms(o, pose) } else { _b(o, false) }
+}
+
+// The old renderer drew these with another box when it had kept their parts.
+fn _odd(a: drawn_model.Draw) -> bool {
+	if let s = a.still { return s.moves }
+	return false
+}
+
+// keep: 1 places, 2 parts, 3 both; then the scene is drawn twice.
+fn _run(t: model_trial.Trial, keep, seed: int) {
+	if keep==4 {
+		model_trial.run_moving(t, model_trial.moving(seed, t), model_submit.no_takers())
+		return
+	}
+	if keep==0 {
+		model_trial.run(t)
+		return
+	}
+	let k = model_kept.new_kept(keep&1!=0, keep&2!=0)
+	for _ in 0..2 {
+		let q = t.q
+		q.items = []
+		q.joints = []
+		q.shapes = []
+		q.counts = model_queue.new_counts()
+		q.light.pages = 0
+		q.light.points = 0
+		q.detail.reports = []
+		q.detail.sample = model_queue.new_queue().detail.sample
+		for i in 0..len(t.draws) {
+			let a = t.draws[i]
+			a.change = keep&2!=0&&len(a.materials)==0&&!_odd(a) ? 1 : 0
+			if !model_queue.is_wanted(q, a)||model_queue.stream_trouble(a, true)!="" { continue }
+			model_kept.queue(k, q, a, model_queue.own_level_fits(a, t.graphs_fit[i]), (low, high) => low.x+high.y>0.0)
+		}
+	}
+}
+
+@export(trial_items) fn trial_items(seed: int, lively, fades: bool, keep: int) -> [long] {
+	let t = model_trial.scene(seed, lively, fades)
+	_run(t, keep, seed)
+	return model_trial.words(t.q)
+}
+
+@export(trial_counts) fn trial_counts(seed: int, lively, fades: bool, keep: int) -> [long] {
+	let t = model_trial.scene(seed, lively, fades)
+	_run(t, keep, seed)
+	return model_trial.counted(t.q)
+}
+
+@export(trial_fits) fn trial_fits(seed: int, lively, fades: bool, keep: int) -> [long] {
+	let t = model_trial.scene(seed, lively, fades)
+	if keep==4 {
+		model_trial.moving(seed, t)
+		return map(t.draws, d => model_moves.own_level(d) ? 1 : 0)
+	}
+	let o: [long] = []
+	for i in 0..len(t.draws) { push(o, model_queue.own_level_fits(t.draws[i], t.graphs_fit[i]) ? 1 : 0) }
+	return o
+}
+
+@export(trial_drawn) fn trial_drawn(seed: int, lively, fades: bool) -> [long] {
+	let t = model_trial.scene(seed, lively, fades)
+	model_trial.run(t)
+	return model_trial.row_words(t.q, seed)
+}

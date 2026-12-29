@@ -1,0 +1,69 @@
+// The numbers of a random material, its model and what a draw changes, for the old C++.
+use drawn_model
+use macro_profile
+use model_draft
+use subsurface
+
+fn _f(o: [f64], v: f32) { push(o, f64(v)) }
+fn _b(o: [f64], v: bool) { push(o, v ? 1.0 : 0.0) }
+fn _i(o: [f64], v: long) { push(o, f64(v)) }
+fn _v2(o: [f64], v: vec2) { for x in [v.x, v.y] { _f(o, x) } }
+fn _v3(o: [f64], v: vec3) { for x in [v.x, v.y, v.z] { _f(o, x) } }
+fn _v4(o: [f64], v: vec4) { for x in [v.x, v.y, v.z, v.w] { _f(o, x) } }
+
+fn put(o: [f64], m: drawn_model.Model, l: drawn_model.Look) {
+	_i(o, len(m.pictures))
+	for p in m.pictures {
+		_i(o, p.card)
+		_i(o, p.cover)
+		_i(o, long(p.made))
+		for b in [p.retired, p.two_numbers, p.heights, p.linear] { _b(o, b) }
+	}
+	let lights = [drawn_model.Light.Real, drawn_model.Light.Plain, drawn_model.Light.Skin, drawn_model.Light.Eye, drawn_model.Light.Hair, drawn_model.Light.Cloth]
+	let teams = [model_draft.Team.None, model_draft.Team.Tint, model_draft.Team.Mask, model_draft.Team.BaseAlpha, model_draft.Team.VertexAlpha]
+	let modes = [subsurface.Mode.None, subsurface.Mode.Wrap, subsurface.Mode.Thin, subsurface.Mode.Volume]
+	for i in 0..6 { if lights[i]==l.light { _i(o, i) } }
+	for i in 0..5 { if teams[i]==l.team { _i(o, i) } }
+	_i(o, l.alpha==model_draft.Alpha.Opaque ? 0 : l.alpha==model_draft.Alpha.Mask ? 1 : l.alpha==model_draft.Alpha.Blend ? 2 : l.alpha==model_draft.Alpha.Add ? 3 : 4)
+	for b in [l.fringe, l.own_shade, l.back_shade, l.vertex_colours] { _b(o, b) }
+	_v4(o, l.colour)
+	_v3(o, l.glow)
+	for x in [l.metal, l.rough, l.bumps, l.occlusion, l.glow_strength, l.cutoff, l.team_strength, l.uv_turn, l.shadow_spread, l.through, l.scatter, l.scatter_wide,
+		l.scatter_deep] { _f(o, x) }
+	_v2(o, l.uv_at)
+	_v2(o, l.uv_size)
+	_v4(o, l.fixed_light)
+	_v2(o, l.fixed_shade)
+	_v3(o, l.scatter_colour)
+	_v2(o, l.human)
+	_v4(o, l.eye)
+	for x in [l.picture, l.metal_picture, l.normals, l.occlusion_picture, l.glow_picture, l.team_picture] { _i(o, x) }
+	_i(o, len(l.made))
+	for x in l.made { _i(o, long(x)) }
+	_i(o, len(l.graph_pictures))
+	for x in l.graph_pictures { _i(o, x) }
+	_i(o, len(l.graph_made))
+	for x in l.graph_made { _i(o, long(x)) }
+	if let g = l.graph {
+		_b(o, true)
+		_i(o, g.linear)
+		_b(o, g.scatters)
+	} else { _b(o, false) }
+	let b = l.block
+	for i in 0..4 { if modes[i]==b.mode { _i(o, i) } }
+	_v3(o, b.colour)
+	_v3(o, b.free)
+	_v3(o, b.tint)
+	for x in [b.strength, b.backlight, b.falloff, b.wrap, b.thin, b.thickness, b.forward, b.bends] { _f(o, x) }
+	_i(o, b.picture)
+	_i(o, b.channel)
+	for x in [b.lamps, b.ambient, b.occluded] { _b(o, x) }
+	let f = l.fine
+	let fines = [macro_profile.MacroMode.Off, macro_profile.MacroMode.Normal, macro_profile.MacroMode.Height, macro_profile.MacroMode.Granular]
+	for i in 0..4 { if fines[i]==f.mode { _i(o, i) } }
+	for x in [f.detail, f.height, f.layout, f.octaves, f.pattern, f.fine_u, f.fine_v, f.coat] { _i(o, x) }
+	_b(o, f.fine_both)
+	for x in [f.tile_u, f.tile_v, f.relief, f.density, f.cell, f.small, f.large, f.tall, f.aspect, f.shade, f.contrast, f.chroma, f.first, f.least, f.persist,
+		f.grain_mix, f.grain_tint, f.roughness, f.stretch, f.bends, f.couple, f.fine_tall, f.through, f.through_bends, f.through_thick, f.absorb_red, f.absorb_green,
+		f.absorb_blue, f.coat_cover, f.coat_thick, f.coat_scale] { _f(o, x) }
+}

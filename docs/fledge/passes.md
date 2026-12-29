@@ -102,6 +102,8 @@ The rows of 19999 random materials, their layouts of slots, and the rows and com
 - The caller proves how many indices lists of clusters and of the card hold (`Call.indices`); the C++ asked other parts of the renderer.
 - Pages of the sun made from the very triangles of STRATA (`Others.resident`) are there, but the C++ had them switched off when it was compared.
 
+The programs that compare with the old C++, and how to run them: `tests/fledge/compare/passes/README.md`.
+
 ### How the batches were compared
 
 16000 random scenes of `batch_trial`, each with 12 calls (10000 with Clang, 6000 with GCC). Both sides drew on the same device, which writes down every call with all that is bound,

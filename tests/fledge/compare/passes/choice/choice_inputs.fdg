@@ -1,0 +1,60 @@
+use choice_trial
+use drawn_model
+use look_inputs
+use gpu
+use model_programs
+use model_texts
+
+@export(choice_cells) fn choice_cells(seed: int) -> [long] = choice_trial.cells(choice_trial.some_case(seed))
+
+@export(choice_look) fn choice_look(seed: int) -> [f64] {
+	let o: [f64] = []
+	let c = choice_trial.some_case(seed)
+	let l = choice_trial.some_look(seed, c)
+	look_inputs.put(o, choice_trial.some_model(seed), l)
+	push(o, l.clear ? 1.0 : 0.0)
+	push(o, l.both_sides ? 1.0 : 0.0)
+	return o
+}
+
+fn _code(p: [str], at: int, id: u64) -> drawn_model.Code {
+	let gives: {str: str} = {}
+	let names = split(p[at+6], "\0")
+	var i = 0
+	while i+1<len(names) {
+		gives[names[i]] = names[i+1]
+		i += 2
+	}
+	return drawn_model.Code { id: id, gl: p[at], metal: p[at+1], point_gl: p[at+2], point_metal: p[at+3], functions_gl: p[at+4], functions_metal: p[at+5], gives: gives }
+}
+
+@export(choice_words) fn choice_words(seed: int, all: str) -> [long] {
+	let p = split(all, "\r")
+	let s = model_texts.Sources { whole: model_texts.Source { vertex: p[0], fragment: p[1], metal: p[2] }, fine: model_texts.Source { vertex: p[3], fragment: p[4], metal: p[5] },
+		shadow: model_texts.Source { vertex: p[6], fragment: p[7], metal: p[8] }, mesh: p[9] }
+	return choice_trial.choice_words(seed, s, _code(p, 10, 1), _code(p, 17, 2), true)
+}
+
+@export(choice_text) fn choice_text(seed, which: int, all: str) -> str {
+	let p = split(all, "\r")
+	let s = model_texts.Sources { whole: model_texts.Source { vertex: p[0], fragment: p[1], metal: p[2] }, fine: model_texts.Source { vertex: p[3], fragment: p[4], metal: p[5] },
+		shadow: model_texts.Source { vertex: p[6], fragment: p[7], metal: p[8] }, mesh: p[9] }
+	return choice_trial.some_text(seed, s, _code(p, 10, 1), _code(p, 17, 2), which)
+}
+
+@export(warm_cells) fn warm_cells(seed: int) -> [long] = choice_trial.warm_cells(seed)
+@export(warm_look) fn warm_look(seed, which: int) -> [f64] {
+	let o: [f64] = []
+	let l = choice_trial.warm_looks(seed)[which]
+	look_inputs.put(o, choice_trial.some_model(seed), l)
+	push(o, l.clear ? 1.0 : 0.0)
+	push(o, l.both_sides ? 1.0 : 0.0)
+	return o
+}
+
+@export(warm_words) fn warm_words(seed: int, door: ptr, all: str) -> [long] {
+	let p = split(all, "\r")
+	let s = model_texts.Sources { whole: model_texts.Source { vertex: p[0], fragment: p[1], metal: p[2] }, fine: model_texts.Source { vertex: p[3], fragment: p[4], metal: p[5] },
+		shadow: model_texts.Source { vertex: p[6], fragment: p[7], metal: p[8] }, mesh: p[9] }
+	return choice_trial.warm_words(seed, gpu.Gpu { door: door }, s)
+}
