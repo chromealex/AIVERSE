@@ -1,0 +1,230 @@
+// How one body moves by itself (engine/mechanics/Locomotion.h, LocomotionModes.h): settings and what is usual, its state, a step with an owner of its
+// strength, saves and sums. The rules are locomotion.fdg; many bodies that only walk and jump are motion_world.fdg.
+//
+// GPU-TWIN: exempt. The control of a few bodies.
+use archive
+use gameplay_settings
+use hashes
+use locomotion as moves
+use real
+use state_saves
+
+struct Settings[T] {
+	ground: [T] // moves.GROUND_SPEED...
+	n: [T] // moves.SLOPE...
+	w: moves.Rules
+}
+
+// Thousandths, a slope in thousandths of a degree.
+fn _of[T: real.Real](like: T, ground, lengths, ground_ticks, ticks, switches, strength: [long]) -> Settings[T] {
+	let n = map(lengths, v => real.ratio(like, v, 1000))
+	n[moves.SLOPE] = real.ratio(like, lengths[moves.SLOPE], 360000)
+	let mt: [u32] = []
+	for v in ground_ticks { push(mt, v) }
+	let t: [u32] = []
+	for v in ticks { push(t, v) }
+	let f: [u8] = []
+	for v in switches { push(f, v!=0 ? 1 : 0) }
+	return Settings { ground: map(ground, v => real.ratio(like, v, 1000)), n, w: moves.Rules { mt, t, f, l: copy(strength) } }
+}
+
+fn usual[T: real.Real](like: T) -> Settings[T] = _of(like, [6000, 6000, 30000, 40000, 20000, 7000], [
+	45000, 15000, 12000, 1200, 2200, 1500, 500, 3000, 1000, 600, 3000, 1000, 1200, 1400, 1800, 3500, 2500, 10000, 4000, 5000, 2000, 4000, 300, 1000, 1500, 4000, 14000,
+	6000, 2500, 8000, 4000, 250, 30000, 18000, 1000, 4000, 1500, 8000
+	], [6, 6, 1], [24, 12, 16, 14, 30, 10, 30, 1, 90, 12, 300, 12, 12], [1, 1, 1, 1, 1, 1, 0, 1], [300, 1, 2])
+
+fn _ground() -> [str] = ["groundSpeedMilli", "airSpeedMilli", "accelerationMilli", "brakingMilli", "gravityMilli", "jumpSpeedMilli"]
+fn _lengths() -> [str] = [
+	"maxSlopeMilliDegrees", "slideAccelerationMilli", "slideSpeedMilli", "ledgeMinHeightMilli", "ledgeMaxHeightMilli", "ledgeShimmySpeedMilli",
+	"ledgeClimbDepthMilli", "ladderSpeedMilli", "ladderExitRiseMilli", "ladderExitDepthMilli", "ladderJumpPushMilli", "swimExitDepthMilli",
+	"swimEnterDepthMilli", "swimFloatDepthMilli", "swimDiveDepthMilli", "swimSpeedMilli", "swimVerticalSpeedMilli", "swimAccelerationMilli",
+	"buoyancyMilli", "waterJumpSpeedMilli", "climbSpeedMilli", "wallJumpPushMilli", "mantleMinHeightMilli", "vaultMaxHeightMilli", "mantleMaxHeightMilli",
+	"vaultMinSpeedMilli", "dashSpeedMilli", "dashEndSpeedMilli", "wallSlideSpeedMilli", "wallRunSpeedMilli", "wallRunMinSpeedMilli",
+	"wallRunGravityScaleMilli", "grappleMaxLengthMilli", "grappleSpeedMilli", "grappleArriveMilli", "grappleReelSpeedMilli", "glideFallSpeedMilli",
+	"glideForwardSpeedMilli"
+]
+fn _ticks() -> [str] = [
+	"ledgeClimbTicks", "ledgeRegrabTicks", "ladderExitTicks", "vaultTicks", "mantleTicks", "dashTicks", "dashCooldownTicks", "airDashes", "wallRunTicks",
+	"wallRunCooldownTicks", "grappleTicks", "oneWayDropTicks", "wallReattachTicks"
+]
+fn _switches() -> [str] = [
+	"autoLedgeGrab", "climbEnabled", "dashEnabled", "wallSlideEnabled", "wallRunEnabled", "grappleEnabled", "grappleSwing", "glideEnabled"
+]
+
+fn _named(row: [long], names: [str]) -> [long] = map(names, name => row[gameplay_settings.place("locomotion", name)])
+
+// Of the settings of the mechanics, a row of gameplay_settings.fdg.
+fn of_settings[T: real.Real](row: [long], like: T) -> Settings[T] =
+	_of(like, _named(row, _ground()), _named(row, _lengths()), _named(row, ["coyoteTicks", "bufferTicks", "maxJumps"]), _named(row, _ticks()), _named(row, _switches()),
+	_named(row, ["climbStamina", "climbStaminaDrain", "climbStaminaRegen"]))
+
+fn wrong[T: real.Real](c: Settings[T]) -> str = moves.wrong(c.ground, c.n, c.w)
+
+fn _word(h, v: u64, bytes: int) -> u64 = hashes.fnv64_word(h, v, bytes)
+fn _bits[T: real.Real](v: T) -> u64 = u64(real.bits(v==real.whole(v, 0) ? real.whole(v, 0) : v))
+fn _long(v: long) -> u64 = unchecked(u64(v))
+
+// The sum of settings, kept next to a save. What came later counts only if it is not as usual, so old settings keep their sums.
+fn sum_of_settings[T: real.Real](c: Settings[T]) -> u64 {
+	var h = hashes.FNV64
+	for v in c.ground { h = _word(h, _bits(v), 8) }
+	for i in 0..moves.DASH_SPEED { h = _word(h, _bits(c.n[i]), 8) }
+	for v in c.w.mt { h = _word(h, u64(v), 4) }
+	for i in 0..5 { h = _word(h, u64(c.w.t[i]), 4) }
+	for v in c.w.l { h = _word(h, _long(v), 8) }
+	for i in 0..2 { h = _word(h, u64(c.w.f[i]), 4) }
+	let d = usual(c.n[0])
+	var later = false
+	for i in moves.DASH_SPEED..len(c.n) { if !(c.n[i]==d.n[i]) { later = true } }
+	for i in moves.DASH_TICKS..len(c.w.t) { if c.w.t[i]!=d.w.t[i] { later = true } }
+	for i in moves.CAN_DASH..len(c.w.f) { if c.w.f[i]!=d.w.f[i] { later = true } }
+	if !later { return h }
+	h = _word(h, 0x30, 4)
+	for i in moves.DASH_SPEED..moves.GLIDE_FALL { h = _word(h, _bits(c.n[i]), 8) }
+	for i in moves.DASH_TICKS..moves.REATTACH { h = _word(h, u64(c.w.t[i]), 4) }
+	for i in moves.CAN_DASH..moves.CAN_GLIDE { h = _word(h, u64(c.w.f[i]), 4) }
+	h = _word(h, u64(c.w.t[moves.REATTACH]), 4)
+	h = _word(h, u64(c.w.f[moves.CAN_GLIDE]), 4)
+	h = _word(h, _bits(c.n[moves.GLIDE_FALL]), 8)
+	return _word(h, _bits(c.n[moves.GLIDE_SPEED]), 8)
+}
+
+struct Mover[T] {
+	speed: [T] // x, y, z
+	n: [T] // moves.RISE...
+	m: moves.Body
+}
+
+fn standing[T: real.Real](like: T) -> Mover[T] {
+	let zero = real.whole(like, 0)
+	return Mover { speed: [zero, zero, zero], n: array(10, zero), m: moves.Body { mt: array(4, 0), t: array(13, 0), mf: array(3, 0), f: array(7, 0), l: [0, 0] } }
+}
+
+fn twin[T](s: Mover[T]) -> Mover[T] =
+	Mover { speed: copy(s.speed), n: copy(s.n), m: moves.Body { mt: copy(s.m.mt), t: copy(s.m.t), mf: copy(s.m.mf), f: copy(s.m.f), l: copy(s.m.l) } }
+
+struct Moved[T] {
+	body: Mover[T]
+	events: long
+	jumped, through: bool // through: platforms that hold only from above do not hold it
+}
+
+// One tick; none if something makes no sense. `wish`: x, z, up or down, x and z of where it looks; `g`: moves.GROUND_NORMAL...; `flags`:
+// moves.JUMP_PRESSED... `owned`: the strength is not the body's own, and `pay` takes the price of a climb or refuses.
+fn step[T: real.Real](c: Settings[T], s: Mover[T], wish, g: [T], flags: int, wall, tick: long, dt: T, owned: bool, pay: fn(long) -> bool) -> Moved[T]? {
+	var to = twin(s)
+	var told = moves.step(c.ground, c.n, c.w, to.speed, to.n, to.m, wish, g, flags, wall, tick, dt, owned ? 1 : 0)
+	if told==moves.ASKS {
+		to = twin(s)
+		told = moves.step(c.ground, c.n, c.w, to.speed, to.n, to.m, wish, g, flags, wall, tick, dt, pay(c.w.l[moves.DRAIN]) ? 2 : 3)
+	}
+	if told<0 { return none }
+	return Moved { body: to, events: told&moves.LEAPT-1, jumped: told&moves.LEAPT!=0, through: told&moves.THROUGH!=0 }
+}
+
+// Does a platform hold a body that comes from above?
+fn holds[T: real.Real](top, feet_before, feet, rise: T, through: bool, slack: T) -> bool {
+	let zero = real.whole(top, 0)
+	return !through&&real.at_most(rise, zero)&&real.at_most(top-slack, feet_before)&&real.at_most(feet, top+slack)
+}
+
+const MOTION = 1 // kinds of the saves
+const BEFORE_DASH = 20
+const MOVER = 21
+
+fn _four(a: archive.Archive, t: [u32], i: int) { t[i] = archive.wide(a, t[i], 4) }
+fn _flag(a: archive.Archive, m: [u8], i: int) { m[i] = archive.flag(a, m[i]!=0) ? 1 : 0 }
+fn _numbers[T: real.Real](a: archive.Archive, n: [T], from, end: int) { for i in from..end { n[i] = archive.number(a, n[i]) } }
+
+fn _go_motion[T: real.Real](a: archive.Archive, s: Mover[T]) {
+	_numbers(a, s.speed, 0, 3)
+	for i in 0..4 { _four(a, s.m.mt, i) }
+	for i in 0..3 { _flag(a, s.m.mf, i) }
+}
+fn _go_old[T: real.Real](a: archive.Archive, s: Mover[T]) {
+	_go_motion(a, s)
+	for i in [moves.MODE, moves.WAY] { s.m.f[i] = int(archive.wide(a, s.m.f[i], 1)) }
+	for i in 0..5 { _four(a, s.m.t, i) }
+	_numbers(a, s.n, 0, 6)
+	s.m.l[moves.LEFT] = archive.wide(a, s.m.l[moves.LEFT], 8)
+	for i in [moves.BEGUN, moves.SLIDING, moves.UNDER_WATER, moves.RELEASED] { _flag(a, s.m.f, i) }
+}
+fn go[T: real.Real](a: archive.Archive, s: Mover[T]) {
+	_go_old(a, s)
+	_numbers(a, s.n, moves.DASHING, moves.ROPE)
+	for i in moves.DASH_AT..moves.BLOCKED { _four(a, s.m.t, i) }
+	_numbers(a, s.n, moves.ROPE, 10)
+	_flag(a, s.m.f, moves.DROPPING)
+	s.m.l[moves.LAST_WALL] = archive.wide(a, s.m.l[moves.LAST_WALL], 8)
+	_four(a, s.m.t, moves.BLOCKED)
+}
+
+fn sound[T: real.Real](s: Mover[T]) -> bool = moves.sound_state(s.speed, s.n, s.m)
+fn sound_motion[T: real.Real](s: Mover[T]) -> bool {
+	let t = s.m.mt
+	for v in s.speed { if !real.in_range(v, real.whole(v, -1000), real.whole(v, 1000)) { return false } }
+	return t[moves.M_JUMPS]<=16&&(s.m.mf[moves.M_HAS_GROUND]==0||t[moves.M_GROUND]<=t[moves.M_LAST])&&(s.m.mf[moves.M_BUFFERED]==0||t[moves.M_JUMP]<=t[moves.M_LAST])
+}
+
+fn save[T: real.Real](s: Mover[T]) -> [u8] = state_saves.save(MOVER, s, x => sound(x), (a, x) => go(a, x))
+// Also of a game from before dashes and ropes.
+fn load[T: real.Real](data: [u8], like: T) -> Mover[T]? {
+	if let s = state_saves.load(MOVER, data, standing(like), x => sound(x), (a, x) => go(a, x)) { return s }
+	return state_saves.load(BEFORE_DASH, data, standing(like), x => sound(x), (a, x) => _go_old(a, x))
+}
+// Of a body that only walks and jumps.
+fn save_motion[T: real.Real](s: Mover[T]) -> [u8] = state_saves.save(MOTION, s, x => sound_motion(x), (a, x) => _go_motion(a, x))
+fn load_motion[T: real.Real](data: [u8], like: T) -> Mover[T]? = state_saves.load(MOTION, data, standing(like), x => sound_motion(x), (a, x) => _go_motion(a, x))
+
+// The sum for the checksum of a match, on top of `start`. What came later counts only when it was used.
+fn sum_from[T: real.Real](start: u64, s: Mover[T]) -> u64 {
+	let b = s.m
+	var h = start
+	for v in s.speed { h = _word(h, _bits(v), 8) }
+	for v in b.mt { h = _word(h, u64(v), 4) }
+	for i in 0..5 { h = _word(h, u64(b.t[i]), 4) }
+	let marks = [
+		b.mf[moves.M_BEGUN], b.mf[moves.M_HAS_GROUND], b.mf[moves.M_BUFFERED], b.f[moves.BEGUN], b.f[moves.SLIDING], b.f[moves.UNDER_WATER], b.f[moves.RELEASED]
+	]
+	var all: long = 0
+	for i in 0..len(marks) { if marks[i]!=0 { all |= long(1)<<i } }
+	h = _word(h, u64(all), 4)
+	h = _word(h, u64(int(b.f[moves.MODE])+256*int(b.f[moves.WAY])), 4)
+	for i in 0..moves.DASHING { h = _word(h, _bits(s.n[i]), 8) }
+	h = _word(h, _long(b.l[moves.LEFT]), 8)
+	let zero = real.whole(s.n[0], 0)
+	var used = b.f[moves.DROPPING]!=0||b.l[moves.LAST_WALL]!=0
+	for i in moves.DASH_AT..13 { if b.t[i]!=0 { used = true } }
+	for i in moves.DASHING..10 { if !(s.n[i]==zero) { used = true } }
+	if !used { return h }
+	h = _word(h, 0x30, 4)
+	for i in moves.DASHING..moves.ROPE { h = _word(h, _bits(s.n[i]), 8) }
+	for i in moves.DASH_AT..moves.BLOCKED { h = _word(h, u64(b.t[i]), 4) }
+	h = _word(h, _bits(s.n[moves.ROPE]), 8)
+	h = _word(h, b.f[moves.DROPPING]!=0 ? 1 : 0, 4)
+	h = _word(h, _long(b.l[moves.LAST_WALL]), 8)
+	return _word(h, u64(b.t[moves.BLOCKED]), 4)
+}
+fn sum_of[T: real.Real](s: Mover[T]) -> u64 = sum_from(hashes.FNV64, s)
+
+test "a body jumps, and an old save is read" {
+	let zero = real.Fix { raw: 0 }
+	let c = usual(zero)
+	assert wrong(c)==""
+	let row = array(gameplay_settings.how_many(), long(0))
+	assert len(gameplay_settings.read("{\"schemaVersion\":1}", row))==0
+	assert sum_of_settings(of_settings(row, zero))==sum_of_settings(c)
+	c.n[moves.GLIDE_SPEED] = zero
+	assert sum_of_settings(of_settings(row, zero))!=sum_of_settings(c)
+	let g = array(25, zero)
+	g[1] = real.whole(zero, 1)
+	let flags = moves.JUMP_PRESSED|moves.ON_GROUND
+	let m = step(c, standing(zero), array(5, zero), g, flags, 0, 1, real.ratio(zero, 1, 60), false, _ => true)
+	assert m!=none
+	if let x = m {
+		assert x.jumped&&zero<x.body.speed[1]
+		let again = load(save(x.body), zero)??standing(zero)
+		assert sum_of(again)==sum_of(x.body)&&load_motion(save_motion(x.body), zero)!=none
+		assert load(state_saves.save(BEFORE_DASH, x.body, b => sound(b), (a, b) => _go_old(a, b)), zero)!=none
+	}
+}

@@ -1,0 +1,454 @@
+// Files that Studio reads and writes for its pages: small documents in a folder of the project, files that a page may load, pictures and textures by a
+// name in the project. A name never leads out of its folder, and Studio follows no links there.
+//
+// GPU-TWIN: exempt — files, once for an action of a person.
+use digests
+use fs
+use game_data as data
+use ops
+use safe_files as safe
+use studio_forms as forms
+
+fn _size(path: str) -> long {
+	if let i = fs.info(path) { return i.size }
+	return -1
+}
+
+fn _is_file(path: str) -> bool {
+	if let i = fs.info(path) { return i.is_file }
+	return false
+}
+
+fn _ending(path: str) -> str { // with its dot, as it is written; a name that only begins with a dot has none
+	let name = fs.base(path)
+	for back in 1..len(name) { if name[len(name)-back]=='.' { return name[len(name)-back..] } }
+	return ""
+}
+
+// ---- documents: one <name>.json each
+
+struct Folder {
+	name: str // in the project, "facial-rigs"
+	what: str // "facial rig", for messages
+	most: long // bytes of a document
+}
+
+const _MOST_DOCUMENTS = 128
+
+fn rigs() -> Folder = Folder { name: "facial-rigs", what: "facial rig", most: 131072 }
+
+fn looks() -> Folder = Folder { name: "human-looks", what: "human look", most: 524288 }
+
+fn _title(f: Folder) -> str = upper(f.what[0..1])+f.what[1..]
+
+fn folder(f: Folder, project: str, make: bool) -> str! {
+	if project=="" { fail("Open a project first") }
+	let root = fs.real(project)??""
+	if root==""||!fs.is_dir(root) { fail("Invalid project root") }
+	let path = fs.join(root, f.name)
+	if fs.is_link(path) { fail(_title(f)+" folder cannot be a symlink") }
+	if !fs.exists(path) {
+		if !make { return path }
+		fs.make_dir(path)?
+	}
+	if !fs.is_dir(path) { fail(_title(f)+" folder is not a real directory") }
+	return path
+}
+
+fn file(f: Folder, project, name: str, make: bool, ending: str) -> str! {
+	if !forms.is_name(name) { fail("Invalid "+f.what+" filename") }
+	let path = fs.join(folder(f, project, make)?, name+ending)
+	if fs.is_link(path) { fail(_title(f)+" file cannot be a symlink") }
+	if fs.exists(path)&&!_is_file(path) { fail(_title(f)+" entry must be a regular file") }
+	return path
+}
+
+// The names of all, in order.
+fn names(f: Folder, project: str) -> [str]! {
+	let at = folder(f, project, false)?
+	let out: [str] = []
+	if !fs.exists(at) { return out }
+	for x in fs.list(at)? {
+		if _ending(x)!=".json"||!safe.is_plain(fs.join(at, x)) { continue }
+		let name = x[0..len(x)-5]
+		if forms.is_name(name) { push(out, name) }
+		if len(out)>_MOST_DOCUMENTS { fail("Too many "+f.what+" files") }
+	}
+	sort(out)
+	return out
+}
+
+fn listed(f: Folder, project, under: str) -> data.Node! {
+	let all = data.new_list()
+	for x in names(f, project)? { push(all.items, data.text_of(x)) }
+	let out = data.new_object()
+	data.put(out, under, all)
+	return out
+}
+
+fn read(f: Folder, project, name: str) -> data.Node! {
+	let path = file(f, project, name, false, ".json")?
+	let size = _size(path)
+	if size<0||size>f.most { fail(_title(f)+" file unavailable or too large") }
+	return data.parse(fs.read(path, 0, size)?)?
+}
+
+// `text` in the place of the file `name`, whole or not at all. A file that is being written by somebody else stays.
+fn publish(at, name, text, what: str) -> ! {
+	let beside = fs.join(at, name+".pending")
+	if safe.is_taken(beside) { fail("Cannot create exclusive "+what+" staging file") }
+	if !(_written(beside, text)??false) {
+		let _ = fs.remove(beside)
+		fail("Failed writing "+what+" staging file")
+	}
+	if !(_moved(beside, fs.join(at, name))??false) {
+		let _ = fs.remove(beside)
+		fail("Cannot publish "+what+" file")
+	}
+	let _ = fs.sync(at)
+}
+
+fn _moved(from, to: str) -> bool! {
+	fs.rename(from, to)?
+	return true
+}
+
+fn _written(path, text: str) -> bool! {
+	fs.write(path, text)?
+	fs.sync(path)?
+	return true
+}
+
+fn write(f: Folder, project, name, text: str) -> ! {
+	let path = file(f, project, name, true, ".json")?
+	publish(fs.dir(path), name+".json", text, f.what)?
+}
+
+// ---- rigs of faces
+
+fn _rig(name: str, doc: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "name", data.text_of(name))
+	data.put(out, "rig", doc)
+	return out
+}
+
+fn read_rig(project, name: str) -> data.Node! {
+	let doc = read(rigs(), project, name)?
+	let wrong = forms.rig_problem(doc)
+	if wrong!="" { fail("Invalid saved facial rig: "+wrong) }
+	return _rig(name, doc)
+}
+
+fn save_rig(project, name: str, doc: data.Node) -> data.Node! {
+	let wrong = forms.rig_problem(doc)
+	if wrong!="" { fail(wrong) }
+	write(rigs(), project, name, data.indented(doc, 2)+"\n")?
+	return _rig(name, doc)
+}
+
+// ---- the files of the pages of Studio
+
+struct WebFile { path, mime: str }
+
+const _MOST_WEB: long = 33554432
+
+fn _mime(ending: str) -> str = match ending {
+	".html" => "text/html"
+	".js" => "text/javascript"
+	".mjs" => "text/javascript"
+	".css" => "text/css"
+	".json" => "application/json"
+	".svg" => "image/svg+xml"
+	".png" => "image/png"
+	".jpg" => "image/jpeg"
+	".jpeg" => "image/jpeg"
+	".webp" => "image/webp"
+	".avif" => "image/avif"
+	".gif" => "image/gif"
+	".ico" => "image/x-icon"
+	".woff" => "font/woff"
+	".woff2" => "font/woff2"
+	".ttf" => "font/ttf"
+	".wasm" => "application/wasm"
+	_ => ""
+}
+
+// The path of a URL, already decoded once. A link may lead to another file of the same folder.
+fn web_file(root, path: str) -> WebFile? {
+	if !starts_with(path, "/")||starts_with(path, "//")||contains(path, "\\")||contains(path, "\0") { return none }
+	let name = path=="/" ? "index.html" : path[1..]
+	for x in split(name, "/") { if x=="."||x==".." { return none } }
+	let base = fs.real(root)??""
+	let file = base=="" ? "" : fs.real(fs.join(base, name))??""
+	if !_is_below(file, base)||!_is_file(file)||_size(file)>_MOST_WEB { return none }
+	let mime = _mime(lower(_ending(file)))
+	return mime=="" ? none : WebFile { path: file, mime }
+}
+
+fn _is_below(path, root: str) -> bool = path!=""&&starts_with(path, ends_with(root, "/") ? root : root+"/")
+
+// ---- files by a name in the project
+
+// A name that the game may use for a file of its own.
+fn is_safe(name: str) -> bool {
+	if name==""||name[0]=='/'||contains(name, "..") { return false }
+	for c in name { if c=='\0'||c=='\\'||c==':' { return false } }
+	return true
+}
+
+// The plain file `name` below `root`, "" for none; no part of the way after `root` is a link.
+fn plain_below(root, name: str) -> str {
+	if name==""||starts_with(name, "/")||ends_with(name, "/") { return "" }
+	var at = root
+	for x in split(name, "/") {
+		if x=="" { continue }
+		if x=="."||x==".." { return "" }
+		at = fs.join(at, x)
+		if fs.is_link(at) { return "" }
+	}
+	return _is_file(at) ? at : ""
+}
+
+const _MOST_CONTENT: long = 134217728
+
+// The reader for the model of a person, whose files lie in the content.
+fn content_file(content, name: str) -> [u8]? {
+	let path = plain_below(fs.real(content)??content, name)
+	if path==""||_size(path)>_MOST_CONTENT { return none }
+	if let text = fs.read(path, 0, _size(path)) { return data.bytes_of(text) }
+	return none
+}
+
+// A picture of an overlay: here a link may lead to another file of the project.
+fn overlay_file(project, name: str) -> [u8]? {
+	if !is_safe(name) { return none }
+	let root = fs.real(project)??""
+	let file = root=="" ? "" : fs.real(fs.join(root, name))??""
+	if !_is_below(file, root)||!_is_file(file) { return none }
+	if let text = fs.read(file, 0, _size(file)) { return data.bytes_of(text) }
+	return none
+}
+
+// ---- textures of a forest
+
+const _MOST_TEXTURE: long = 16777216
+
+fn texture_file(content, name: str) -> str = is_safe(name)&&len(name)<=512&&!fs.is_link(content)&&fs.is_dir(content) ? plain_below(content, name) : ""
+
+struct Stamp {
+	name: str
+	bytes: long
+	changed: f64
+}
+
+// The files that the plants of a catalog use, as they are now: another list means that the forest has to be made anew. `stems`: the names of the bark
+// and of the leaves of a preset, none for an unknown one.
+fn forest_stamps(project: str, catalog: data.Node, stems: fn(str) -> [str]) -> [Stamp] {
+	let out: [Stamp] = []
+	let folder = data.text_in(catalog, "botanicalTextures", "")
+	let kinds = data.member(catalog, "species")
+	if project==""||!is_safe(folder)||kinds.kind!=data.LIST||len(kinds.items)>64 { return out }
+	let wanted: {str: bool} = {}
+	for x in kinds.items {
+		for stem in stems(data.text_in(x, "preset", "")) {
+			for part in ["basecolor", "normal", "orm"] { wanted[folder+"/"+stem+"_"+part+".png"] = true }
+		}
+	}
+	let content = fs.join(project, "content")
+	let all = keys(wanted)
+	sort(all)
+	for name in all {
+		let path = texture_file(content, name)
+		if path=="" { continue }
+		if let i = fs.info(path) { push(out, Stamp { name, bytes: i.size, changed: i.modified }) }
+	}
+	return out
+}
+
+fn _word(b: str, at: int) -> long = long(b[at])<<24|int(b[at+1])<<16|int(b[at+2])<<8|int(b[at+3])
+
+fn _is_texture(head: str) -> bool {
+	if len(head)!=24||head[12..16]!="IHDR" { return false }
+	let first = [137, 80, 78, 71, 13, 10, 26, 10]
+	for i in 0..8 { if int(head[i])!=first[i] { return false } }
+	return all([16, 20], at => _word(head, at)>=1&&_word(head, at)<=2048)
+}
+
+// A PNG file of at most 2048 pixels a side, none if it changes meanwhile.
+fn forest_texture(project, name: str) -> [u8]? {
+	let path = texture_file(fs.join(project, "content"), name)
+	if let before = fs.info(path) {
+		if before.size<24||before.size>_MOST_TEXTURE||!_is_texture(fs.read(path, 0, 24)??"") { return none }
+		let text = fs.read(path, 0, before.size)??""
+		if let after = fs.info(path) {
+			if long(len(text))==before.size&&after.size==before.size&&after.modified==before.modified { return data.bytes_of(text) }
+		}
+	}
+	return none
+}
+
+// ---- pictures of overlays
+
+struct Pixels {
+	w, h: int
+	px: [u8] // RGBA
+}
+
+// The marks of an overlay for a page: icons get the picture that they name in their colour, as a PNG file of its own. `picture` finds it (also one that
+// was packed into an atlas), `png` writes it.
+fn overlay_pictures(marks: data.Node, picture: fn(str) -> Pixels?, png: fn(Pixels) -> [u8], out: data.Node) {
+	let screen = data.new_list()
+	let world = data.new_list()
+	let textures = data.new_object()
+	let missing = data.new_list()
+	let known: {str: Pixels} = {}
+	for x in marks.items {
+		if data.text_in(x, "shape", "")!="icon" {
+			push(screen.items, x)
+			continue
+		}
+		let path = data.text_in(x, "image", "")
+		if !has(known, path) {
+			known[path] = picture(path)??Pixels { w: 0, h: 0, px: [] }
+			if len(known[path].px)==0 { push(missing.items, data.text_of(path)) }
+		}
+		let from = known[path]
+		if len(from.px)==0 { continue }
+		let tint = ops.whole_of(data.member(x, "color"), 0)&0xffffffff
+		let key = path+":"+str(tint)
+		if !data.has_name(textures, key) {
+			let px = from.px[..]
+			for i in 0..len(px) { px[i] = (int(px[i])*int(tint>>(8*(i%4))&255)+127)/255 }
+			data.put(textures, key, data.text_of("data:image/png;base64,"+str(digests.base64(png(Pixels { w: from.w, h: from.h, px }), false, true))))
+		}
+		push(data.has_name(x, "before") ? world.items : screen.items, data.with_member(x, "texture", data.text_of(key)))
+	}
+	data.put(out, "screen", screen)
+	data.put(out, "worldIcons", world)
+	data.put(out, "textures", textures)
+	data.put(out, "missingImages", missing)
+}
+
+// ---- maps that a preview reads
+
+// Studio reads them itself, only from maps/ of an open project and not more than so many bytes at all.
+struct Maps {
+	root: str
+	left: long
+}
+
+const MOST_MAPS: long = 67108864
+
+fn maps(project: str, most: long) -> Maps! {
+	let root = fs.real(project)?
+	if !fs.is_dir(root) { fail("Invalid preview project") }
+	return Maps { root, left: most }
+}
+
+fn _steps(name: str) -> [str]! {
+	if name==""||len(name)>1024||contains(name, "\\")||contains(name, ":")||contains(name, "\0") { fail("Invalid preview relative path") }
+	if starts_with(name, "/") { fail("Absolute preview path") }
+	let all = split(name, "/")
+	let out = filter(all, x => x!="")
+	if all[len(all)-1]==""||contains(out, ".")||contains(out, "..") { fail("Invalid preview path component") }
+	return out
+}
+
+fn _checked(m: Maps, steps: [str]) -> str! {
+	if steps[0]!="maps" { fail("Preview document outside maps/") }
+	var at = m.root
+	for i in 0..len(steps) {
+		at = fs.join(at, steps[i])
+		if fs.is_link(at)||!(i==len(steps)-1 ? _is_file(at) : fs.is_dir(at)) { fail("Preview document has missing or unsafe component") }
+	}
+	return at
+}
+
+fn map_file(m: Maps, name: str) -> str! {
+	let steps = _steps(name)?
+	if steps[0]!="maps"||len(steps)<2||_ending(name)!=".json" { fail("Preview map must be a JSON file in maps/") }
+	return _checked(m, steps)?
+}
+
+// A file that the document of the map at `map` names.
+fn file_beside(m: Maps, map, name: str) -> str! {
+	let steps = _steps(name)?
+	let folder = fs.dir(map)
+	if len(steps)>1 {
+		if len(steps)!=2||steps[0]!="maps"||folder!=fs.join(m.root, "maps") { fail("Invalid preview sidecar path") }
+		return _checked(m, steps)?
+	}
+	if !_is_below(folder, m.root) { fail("Preview sidecar outside maps/") }
+	let above = _steps(folder[len(m.root)+1..])?
+	if above[0]!="maps" { fail("Preview sidecar outside maps/") }
+	for x in steps { push(above, x) }
+	return _checked(m, above)?
+}
+
+fn read_map(m: Maps, path: str) -> str! {
+	if !_is_below(path, m.root) { fail("Invalid preview path component") }
+	let file = _checked(m, _steps(path[len(m.root)+1..])?)?
+	let size = _size(file)
+	if size>m.left { fail("Preview map input budget exceeded") }
+	let text = fs.read(file, 0, size+1)?
+	if long(len(text))!=size { fail("Preview document changed while reading") }
+	m.left -= size
+	return text
+}
+
+fn _why[T](r: T!) -> str {
+	match r {
+		ok(_) => { return "" }
+		err(why) => { return str(why) }
+	}
+}
+
+fn _rewritten(dir: str) -> bool! {
+	write(rigs(), dir, "a", "2")?
+	return true
+}
+
+test "documents of a project" {
+	let dir = fs.temp_dir()?
+	let rig = data.parse("{\"version\":1,\"morphs\":[],\"rig\":[]}")?
+	assert contains(_why(save_rig(dir, "a", rig)), "must contain")
+	assert len(names(rigs(), dir)?)==0&&!fs.exists(dir+"/facial-rigs")
+	write(rigs(), dir, "b", "{\"version\":1}")?
+	write(rigs(), dir, "a", "[1]")?
+	assert data.write(listed(rigs(), dir, "rigs")?)=="{\"rigs\":[\"a\",\"b\"]}"
+	assert data.write(read(rigs(), dir, "a")?)=="[1]"&&!fs.exists(dir+"/facial-rigs/a.json.pending")
+	assert starts_with(_why(read_rig(dir, "b")), "Invalid saved facial rig: ")
+	assert _why(read(rigs(), dir, "../a"))=="Invalid facial rig filename"&&_why(read(rigs(), "", "a"))=="Open a project first"
+	fs.write(dir+"/facial-rigs/a.json.pending", "x")?
+	assert _why(_rewritten(dir))=="Cannot create exclusive facial rig staging file"
+	assert data.write(read(rigs(), dir, "a")?)=="[1]"
+	fs.remove(dir)?
+}
+
+test "files by their names" {
+	let dir = fs.temp_dir()?
+	fs.make_dir(dir+"/web/a")?
+	fs.make_dir(dir+"/maps")?
+	fs.write(dir+"/web/index.html", "x")?
+	fs.write(dir+"/web/a/b.JS", "x")?
+	fs.write(dir+"/out.js", "x")?
+	let found = map(["/", "/a/b.JS", "/a", "/../out.js", "//a/b.JS", "/a/c.js", "a/b.JS", "/a/./b.JS"], p => (web_file(dir+"/web", p)??WebFile { path: "", mime: "-" }).mime)
+	assert join(found, " ")=="text/html text/javascript - - - - - -"
+	assert plain_below(dir, "web/a/b.JS")!=""&&plain_below(dir, "web/../out.js")==""&&plain_below(dir, "web/a/")==""
+	fs.write(dir+"/maps/m.json", "123")?
+	fs.write(dir+"/maps/m.bin", "4567")?
+	let m = maps(dir, 5)?
+	let map = map_file(m, "maps/m.json")?
+	assert read_map(m, map)?=="123"&&_why(read_map(m, file_beside(m, map, "m.bin")?))=="Preview map input budget exceeded"
+	assert _why(map_file(m, "m.json"))=="Preview map must be a JSON file in maps/"&&_why(map_file(m, "maps/../m.json"))=="Invalid preview path component"
+	fs.remove(dir)?
+}
+
+test "icons in their colours" {
+	let marks = data.parse("[{\"shape\":\"ring\"},{\"shape\":\"icon\",\"image\":\"a\",\"color\":4278255615,\"before\":1},{\"shape\":\"icon\",\"image\":\"b\"}]")?
+	let out = data.new_object()
+	overlay_pictures(marks, p => p=="a" ? Pixels { w: 1, h: 1, px: [10, 20, 30, 40] } : none, p => p.px, out)
+	assert data.write(data.member(out, "textures"))=="{\"a:4278255615\":\"data:image/png;base64,ChQAKA==\"}"
+	assert len(data.member(out, "screen").items)==1&&len(data.member(out, "worldIcons").items)==1&&data.write(data.member(out, "missingImages"))=="[\"b\"]"
+}
