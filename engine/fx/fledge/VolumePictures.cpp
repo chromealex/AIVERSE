@@ -3,6 +3,7 @@
 #include "engine/compute/shaders/generated/volume_view.h"
 #include "engine/fledge/Call.h"
 #include "engine/fx/SpectraGpuVolumeRenderer.h"
+#include "engine/fx/SpectraSceneVolumetricParticles.h"
 #include <algorithm>
 #include <optional>
 
@@ -58,6 +59,18 @@ static_assert(sizeof(Words) == 109 * 4 && offsetof(Words, width) == 61 * 4 && of
 template<class T> fl_arr_f32 numbers(const T* rows, size_t count = 1) {
     return {reinterpret_cast<float*>(const_cast<T*>(rows)), int64_t(count * sizeof(T) / 4)};
 }
+
+// The first questions of `ask` in exports/view_pictures.fdg: the memory of the device. `closing`: no new account.
+int64_t account(gfx::Device& device, std::shared_ptr<gfx::GpuAllocationBudget>& budget, bool closing, int32_t what, int64_t a, int64_t b) {
+    switch (what) {
+    case 0:
+        if (!budget && !closing) budget = device.acquireGpuAllocationBudget();
+        return budget != nullptr;
+    case 1: return budget->reserve(size_t(a));
+    case 2: return budget->retire(size_t(a), uint64_t(b)), 0;
+    default: return budget->collect(uint64_t(a)), 0;
+    }
+}
 } // namespace
 
 // The device and those who share its clock and its memory, as Fledge asks for them.
@@ -76,19 +89,13 @@ struct GpuVolumeRenderer::Call {
 
     static int64_t ask(void* self, int32_t what, int64_t a, int64_t b) {
         auto& c = *static_cast<Call*>(self);
-        auto& budget = c.r.budget_;
         auto& times = c.device.gpuScopeTimingRouter();
         switch (what) {
-        case 0:
-            if (!budget && !c.closing) budget = c.device.acquireGpuAllocationBudget();
-            return budget != nullptr;
-        case 1: return budget->reserve(size_t(a));
-        case 2: return budget->retire(size_t(a), uint64_t(b)), 0;
-        case 3: return budget->collect(uint64_t(a)), 0;
         case 4: return times.poll(c.device), 0;
         case 5: return int64_t(times.begin(c.device));
         case 6: return c.device.endGpuScope(), 0;
-        default: return times.cancel(uint64_t(a)), 0;
+        case 7: return times.cancel(uint64_t(a)), 0;
+        default: return account(c.device, c.r.budget_, c.closing, what, a, b);
         }
     }
     static double time(void* self, int64_t tag) {
@@ -256,3 +263,44 @@ gfx::TextureHandle GpuVolumeRenderer::drawFunctionalBatch(gfx::Device& d, const 
 }
 
 } // namespace nemi::spectra::volume
+
+namespace nemi::spectra {
+using namespace fledge::detail;
+
+namespace {
+struct Over {
+    gfx::Device& device;
+    std::shared_ptr<gfx::GpuAllocationBudget>& budget;
+    bool closing = false;
+    static int64_t ask(void* self, int32_t what, int64_t a, int64_t b) {
+        auto& o = *static_cast<Over*>(self);
+        return volume::account(o.device, o.budget, o.closing, what, a, b);
+    }
+};
+} // namespace
+
+void VolumetricParticleDepthTarget::clear() {
+    if (device_) {
+        Over over{*device_, budget_, true};
+        gfx::DeviceDoor door(*device_);
+        const ThreadMemory memory;
+        nemi_fdg_volume_drop_over(door.door(), {row_.data(), int64_t(row_.size())}, {&Over::ask, &over});
+    }
+    error_.clear();
+}
+
+gfx::TextureHandle VolumetricParticleDepthTarget::compose(gfx::Device& device, const render::PostFrame& frame, gfx::TextureHandle color, gfx::TextureHandle depth,
+                                                          const std::function<bool(gfx::TextureHandle)>& draw) {
+    Over over{device, budget_};
+    int32_t got[2] = {};
+    gfx::DeviceDoor door(device);
+    const ThreadMemory memory;
+    error_ = text(nemi_fdg_volume_draw_over(
+        door.door(), {row_.data(), int64_t(row_.size())}, {&Over::ask, &over}, frame.width, frame.height, int32_t(color.id), int32_t(depth.id),
+        {[](void* self, int32_t of) { return (*static_cast<const std::function<bool(gfx::TextureHandle)>*>(self))({uint32_t(of)}); },
+         const_cast<std::function<bool(gfx::TextureHandle)>*>(&draw)},
+        {got, 2}));
+    device_ = &device;
+    return {uint32_t(got[0])};
+}
+} // namespace nemi::spectra

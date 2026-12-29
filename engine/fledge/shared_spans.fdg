@@ -1,0 +1,132 @@
+// Parts of one large buffer of the graphics card, handed out and taken back. A part that comes back waits until the card is done with the
+// frame that read it last, then it can go to somebody else.
+//
+// SIMD and GPU-TWIN: exempt: a few hundred parts at most.
+
+// A list of parts is a row: how many are free, how many wait, then three numbers for each: first word, words, frame. The free ones come first,
+// in the order of their places. The row needs room for one more part before each call of `give_back`.
+const FREE = 0
+const WAITING = 1
+const _FIRST = 2
+const PART = 3
+const NEVER = -1 // a frame that will not be known to be done
+
+fn begin(s: [long], words: long) {
+	s[FREE] = 1
+	s[WAITING] = 0
+	_write(s, 0, 0, words, 0)
+}
+
+fn _write(s: [long], i: int, first, words, frame: long) {
+	let at = _FIRST+i*PART
+	s[at] = first
+	s[at+1] = words
+	s[at+2] = frame
+}
+
+fn _copy(s: [long], from, to: int) { for k in 0..PART { s[_FIRST+to*PART+k] = s[_FIRST+from*PART+k] } }
+
+fn _is_done(frame, done: long) -> bool = frame!=NEVER&&frame<=done
+
+// Takes part `i` out of the row.
+fn _take_out(s: [long], i: int) { for k in i+1..int(s[FREE]+s[WAITING]) { _copy(s, k, k-1) } }
+
+// A part becomes free, and one with those next to it.
+fn _free(s: [long], first, words: long) {
+	var i = 0
+	while i<s[FREE]&&s[_FIRST+i*PART]<first { i++ }
+	let before = _FIRST+(i-1)*PART
+	let after = _FIRST+i*PART
+	let joins_after = i<s[FREE]&&s[after]==first+words
+	if i>0&&s[before]+s[before+1]==first {
+		s[before+1] += words
+		if joins_after {
+			s[before+1] += s[after+1]
+			_take_out(s, i)
+			s[FREE] -= 1
+		}
+	} else if joins_after {
+		s[after] = first
+		s[after+1] += words
+	} else {
+		for k in range(0, int(s[FREE]+s[WAITING])-i) { _copy(s, int(s[FREE]+s[WAITING])-1-k, int(s[FREE]+s[WAITING])-k) }
+		_write(s, i, first, words, 0)
+		s[FREE] += 1
+	}
+}
+
+// The place of so many words, or -1. `done`: the frame that the card has done.
+fn claim(s: [long], words, done: long) -> long {
+	if words<=0 { return -1 }
+	var i = int(s[FREE])
+	while done>0&&i<s[FREE]+s[WAITING] {
+		let at = _FIRST+i*PART
+		if !_is_done(s[at+2], done) {
+			i++
+			continue
+		}
+		let first = s[at]
+		let many = s[at+1]
+		_take_out(s, i)
+		s[WAITING] -= 1
+		let free = s[FREE]
+		_free(s, first, many)
+		i += int(s[FREE]-free)
+	}
+	for k in 0..int(s[FREE]) {
+		let at = _FIRST+k*PART
+		if s[at+1]<words { continue }
+		let first = s[at]
+		s[at] += words
+		s[at+1] -= words
+		if s[at+1]==0 {
+			_take_out(s, k)
+			s[FREE] -= 1
+		}
+		return first
+	}
+	return -1
+}
+
+// `frame`: the last that reads it, 0 if none did.
+fn give_back(s: [long], first, words, frame, done: long) {
+	if frame==0||_is_done(frame, done) {
+		_free(s, first, words)
+		return
+	}
+	_write(s, int(s[FREE]+s[WAITING]), first, words, frame)
+	s[WAITING] += 1
+}
+
+const _MOST_PAGE = 33554432 // bytes
+const _MOST_PAGES = 134217728
+const _PAGE = 1048576
+
+// Bytes of a new buffer for a part of `bytes`, with room for a second one like it; 0 if there may not be another.
+fn page_bytes(bytes, pages, all: long) -> long {
+	var size = long(_PAGE)
+	while size<2*bytes&&size<_MOST_PAGE { size *= 2 }
+	return size<bytes||pages>=16||size>_MOST_PAGES-all ? 0 : size
+}
+
+// ---- tests
+
+test "parts come back when the card is done" {
+	let s: [long] = array(2+8*PART, 0)
+	begin(s, 100)
+	assert claim(s, 40, 0)==0&&claim(s, 40, 0)==40&&claim(s, 40, 0)==-1&&claim(s, 20, 0)==80&&s[FREE]==0
+	give_back(s, 0, 40, 5, 4)
+	give_back(s, 80, 20, NEVER, 4)
+	assert s[WAITING]==2&&claim(s, 10, 4)==-1&&claim(s, 10, 0)==-1
+	assert claim(s, 10, 5)==0&&s[WAITING]==1
+	give_back(s, 40, 40, 0, 5)
+	assert s[FREE]==1&&s[2]==10&&s[3]==70
+	give_back(s, 0, 10, 3, 5)
+	assert s[FREE]==1&&s[2]==0&&s[3]==80&&s[WAITING]==1&&s[5]==80&&s[7]==NEVER
+	assert claim(s, 0, 9)==-1&&claim(s, 81, 9)==-1&&claim(s, 80, 9)==0
+}
+
+test "a new page has room for two" {
+	assert page_bytes(100, 0, 0)==1048576&&page_bytes(600000, 0, 0)==2097152&&page_bytes(33554432, 0, 0)==33554432&&page_bytes(33554433, 0, 0)==0
+	assert page_bytes(100, 16, 0)==0&&page_bytes(100, 1, 134217728)==0&&page_bytes(100, 1, 133169152)==1048576
+}

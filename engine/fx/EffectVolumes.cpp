@@ -84,6 +84,22 @@ volume::Asset assetOf(const GasRow& row, const std::string& place, const std::st
     return a;
 }
 
+GasRow rowOf(const volume::Asset& a) {
+    GasRow row;
+    row.simulation = a.simulation;
+    row.material = a.material;
+    row.light_count = uint32_t(std::min(a.lights.size(), row.lights.size()));
+    std::copy_n(a.lights.begin(), row.light_count, row.lights.begin());
+    row.source_count = uint32_t(std::min(a.sources.size(), row.sources.size()));
+    std::copy_n(a.sources.begin(), row.source_count, row.sources.begin());
+    row.has_impulse = a.impulse.has_value();
+    if (a.impulse) row.impulse = *a.impulse;
+    row.impulse_seconds = a.impulseSeconds;
+    row.wind = a.physisWindResponse;
+    row.gravity = a.physisGravityBlend;
+    return row;
+}
+
 void addLines(std::vector<std::string>& errors, const std::string& text) {
     std::istringstream lines(text);
     for (std::string line; std::getline(lines, line);) errors.push_back(line);
@@ -118,20 +134,17 @@ bool readAsset(const Json& root, Asset& output, std::string& error) {
 
 Json writeAsset(const Asset& a) {
     const SmallMemory memory;
-    GasRow row;
-    row.simulation = a.simulation;
-    row.material = a.material;
-    row.light_count = uint32_t(std::min(a.lights.size(), row.lights.size()));
-    std::copy_n(a.lights.begin(), row.light_count, row.lights.begin());
-    row.source_count = uint32_t(std::min(a.sources.size(), row.sources.size()));
-    std::copy_n(a.sources.begin(), row.source_count, row.sources.begin());
-    row.has_impulse = a.impulse.has_value();
-    if (a.impulse) row.impulse = *a.impulse;
-    row.impulse_seconds = a.impulseSeconds;
-    row.wind = a.physisWindResponse;
-    row.gravity = a.physisGravityBlend;
+    const GasRow row = rowOf(a);
     const Words from = words(row);
     return Json::parse(text(nemi_fdg_gas_write(from.f, from.w, given(a.attachment), given(a.obstacle))));
+}
+
+Asset placedAsset(const Asset& a, float3 by, float scale, bool withBox) {
+    const SmallMemory memory;
+    GasRow row = rowOf(a);
+    const Words to = words(row);
+    nemi_fdg_gas_put(to.f, to.w, by.x, by.y, by.z, scale, withBox);
+    return assetOf(row, a.attachment, a.obstacle);
 }
 
 bool readRay(const Json& ray, std::array<float, 7>& out) {
