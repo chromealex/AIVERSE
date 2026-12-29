@@ -1,0 +1,324 @@
+// Changes of effects while a game stands still (docs/livepatch.md): particles and gas, their programs and graphs, effects that things carry, and
+// what the picture goes through after the scene is drawn. Whoever shows an effect prepares its change; here is what a change may ask for.
+use fx_entities
+use game_data as data
+use game_rows as rows
+use gpu
+use json
+use json_tree as tree
+use live_looks as looks
+use live_session as live
+use particle_program
+use patch_payloads as payloads
+use post_compositor
+use post_effects as post
+use post_settings
+
+// ---- particles and gas
+
+const CPU = 0 // colours and size of an effect on the CPU
+const CARD = 1
+const GAS = 2
+const GAS_PARTICLES = 3
+const BURSTS = 4
+const SPAWNS = 5
+const PROGRAM = 6
+const GRAPH = 7
+
+let _PLACES = ["effect:", "gpu-effect:", "volume-effect:", "volume-particle-effect:", "emission-effect:", "spawn-effect:", "program-effect:", "graph-effect:"]
+
+struct EffectPlace {
+	what: int // -1: another address
+	number: long // of the effect, or its publication, which is never 0
+}
+
+fn effect_place(target: str) -> EffectPlace {
+	for i in 0..len(_PLACES) {
+		let n = payloads.numbers(target, _PLACES[i], 1, i==CPU ? 65535 : -1)
+		if len(n)==1&&(i==CPU||n[0]!=0) { return EffectPlace { what: i, number: n[0] } }
+	}
+	return EffectPlace { what: -1, number: 0 }
+}
+
+// `numbers` are those of `values` in patch_payloads.fdg, `texts` a program, or a graph and its own values.
+struct EffectOffer {
+	place: EffectPlace
+	publication, version: long
+	numbers: [f32]
+	texts: [str]
+}
+
+struct EffectHost {
+	has: fn(int) -> bool // whether it shows effects of this kind
+	begin: fn(EffectOffer) -> live.Change?
+}
+
+fn effects(h: EffectHost) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.EFFECT&&_is_shown(h, effect_place(target).what), prepare: (o, payload) => _effect(h, o, payload)
+}
+
+// An effect on the CPU is refused later: its host may not have begun yet.
+fn _is_shown(h: EffectHost, what: int) -> bool = what==CPU||what>CPU&&h.has(what)
+
+fn _effect(h: EffectHost, o: live.Offer, payload: [u8]) -> live.Change? {
+	let place = effect_place(o.target)
+	if o.kind!=live.EFFECT||place.what<0||!h.has(place.what) { return none }
+	let x = effect_offer(place, str(payload))?
+	return h.begin(x)
+}
+
+fn effect_offer(place: EffectPlace, payload: str) -> EffectOffer? {
+	let what = place.what
+	let ids: [long] = [0, 0]
+	let x = EffectOffer { place, publication: 0, version: 0, numbers: array(5, 0.0), texts: [] }
+	let good = match what {
+		BURSTS => payloads.values(payloads.EMISSION, payload, ids, x.numbers)
+		SPAWNS => payloads.values(payloads.SPAWN, payload, ids, x.numbers)&&x.numbers[2]>0.0
+		PROGRAM => payloads.documents(payloads.PROGRAM, payload, ids, x.texts)&&program_fault(x.texts[0])==""
+		GRAPH => payloads.documents(payloads.EFFECT_GRAPH, payload, ids, x.texts)
+		_ => payloads.values(payloads.EFFECT, payload, ids, x.numbers)
+	}
+	if !good||what!=CPU&&ids[0]!=place.number||(what==GAS||what==GAS_PARTICLES)&&x.numbers[4]!=1.0 { return none }
+	x.publication = ids[0]
+	x.version = ids[1]
+	return x
+}
+
+// Why the card cannot run a program, "" if it can.
+fn program_fault(text: str) -> str {
+	let errors: [str] = []
+	let p = particle_program.compile(json.parse(text)??json.Null, errors)
+	return len(errors)>0 ? errors[0] : particle_program.card_fault(p, false, true)
+}
+
+// ---- effects that things of a game carry: fx-entities
+
+const ENTITIES = "fx-entities"
+
+struct EntityEffects {
+	version: long
+	block: str // JSON, "null" clears the layer
+}
+
+fn entity_effects(payload: str) -> EntityEffects! {
+	let version: [long] = [0]
+	let block = payloads.entity_effects(payload, version)?
+	if block!="null" {
+		if let d = rows.open(data.bytes_of(block)) {
+			let wrong = fx_entities.read(fx_entities.effects(gpu.nothing()), d)
+			if wrong!="" { fail(wrong) }
+		}
+	}
+	return EntityEffects { version: version[0], block }
+}
+
+// `said[0]` gets why the last change was refused.
+fn carried(begin: fn(EntityEffects) -> live.Change?, said: [str]) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.EFFECT&&target==ENTITIES, prepare: (o, payload) => _carried(begin, said, o, payload)
+}
+
+fn _carried(begin: fn(EntityEffects) -> live.Change?, said: [str], o: live.Offer, payload: [u8]) -> live.Change? {
+	if o.kind!=live.EFFECT||o.target!=ENTITIES { return none }
+	if let x = entity_effects(str(payload)) { return begin(x) } else e {
+		said[0] = e
+		return none
+	}
+}
+
+// ---- what the picture goes through
+
+const EFFECT = 0 // values of one effect
+const OUTPUT = 1 // how light becomes a picture
+const HDR = 2
+const POST_GRAPH = 3 // a graph of a shader, or a whole order of passes
+const STACK = 4 // which effects there are
+
+let _POSTS = ["prisma:", "prisma-output:", "prisma-hdr:", "prisma-graph:", "prisma-stack:"]
+
+const REMOVE = 0
+const ENABLE = 1 // adds it with its usual values if it is not there
+const DISABLE = 2
+const SET = 3
+
+struct StackStep {
+	kind, does: int
+	effect: post_settings.Settings // of SET
+}
+
+struct PostOffer {
+	what: int
+	publication, version: long
+	kind: int // of the effect
+	values: str // JSON: values, or the graph, or the order of passes
+	mode: str // of HDR: on, off or auto
+	own_graph: bool // POST_GRAPH: a graph of a shader
+	steps: [StackStep] // in the order of the kinds, one for each
+}
+
+fn post_place(target: str) -> EffectPlace {
+	for i in 0..len(_POSTS) {
+		let n = payloads.numbers(target, _POSTS[i], 1, -1)
+		if len(n)==1&&n[0]!=0 { return EffectPlace { what: i, number: n[0] } }
+	}
+	return EffectPlace { what: -1, number: 0 }
+}
+
+// Values that may change while a picture is shown, with nothing to load and no pass that comes or goes.
+fn _may_change(kind: int, key: str) -> bool {
+	let keys = match kind {
+		post.BLOOM => " intensity threshold knee radius tint "
+		post.COLOR_GRADE => " exposure contrast saturation temperature tint lift gamma gain filter "
+		post.VIGNETTE => " intensity softness color "
+		post.SHARPEN => " amount "
+		post.FADE|post.LETTERBOX => " amount color "
+		post.CHROMATIC_ABERRATION => " intensity "
+		post.AMBIENT_OCCLUSION => " intensity radius power bias maxDistance maxPixels color "
+		post.SCREEN_SPACE_REFLECTIONS => " intensity maxDistance thickness minNormalY fresnel edgeFade roughness roughCutoff "
+		_ => ""
+	}
+	return key!=""&&!contains(key, " ")&&contains(keys, " "+key+" ")
+}
+
+fn _is_in(t: tree.Tree, low, high: f64) -> bool {
+	let x = tree.number_of(t)
+	return t.kind==tree.NUMBER&&is_f64(t.text)&&x>=low&&x<=high
+}
+
+fn are_values(kind: int, t: tree.Tree) -> bool {
+	if t.kind!=tree.OBJECT||len(t.items)==0||len(t.items)>16 { return false }
+	let fields = post.effect(kind).fields
+	for i in 0..len(t.items) {
+		if !_may_change(kind, t.names[i])||!_is_value(kind, fields, t.names[i], t.items[i]) { return false }
+	}
+	return true
+}
+
+fn _is_value(kind: int, fields: [post.Field], key: str, v: tree.Tree) -> bool {
+	for f in fields {
+		if f.key!=key { continue }
+		let low = f64(f.low)
+		let high = f64(f.high)
+		if f.kind==post.COLOUR { return v.kind==tree.LIST&&len(v.items)==3&&all(v.items, c => _is_in(c, low, high)) }
+		// Without strength these two have no pass, and passes stay as they are.
+		let has_pass = key=="intensity"&&(kind==post.AMBIENT_OCCLUSION||kind==post.SCREEN_SPACE_REFLECTIONS)
+		return f.kind==post.NUMBER&&_is_in(v, low, high)&&!(has_pass&&tree.number_of(v)<=0.0)
+	}
+	return false
+}
+
+fn _is_output(t: tree.Tree) -> bool {
+	if t.kind!=tree.OBJECT||len(t.items)==0||len(t.items)>3 { return false }
+	for i in 0..len(t.items) {
+		let v = t.items[i]
+		let good = match t.names[i] {
+			"toneMapping"|"manualExposure" => v.kind==tree.FLAG
+			"manualEV" => _is_in(v, -12.0, 12.0)
+			_ => false
+		}
+		if !good { return false }
+	}
+	return true
+}
+
+fn _may_add(kind: int) -> bool = kind>=0&&kind!=post.SHADER_GRAPH&&kind!=post.DLSS&&kind!=post.RAY_TRACED_REFLECTIONS
+
+fn _stack(found: [str]) -> [StackStep]? {
+	let out: [StackStep] = []
+	for i in 0..len(found)/2 {
+		let kind = post.named(found[2*i])
+		if kind<0||any(out, s => s.kind==kind) { return none }
+		let v = found[2*i+1]
+		let does = v=="null" ? REMOVE : v=="true" ? ENABLE : v=="false" ? DISABLE : SET
+		var effect = post_settings.usual(kind)
+		if does==SET {
+			if !_may_add(kind) { return none }
+			if let s = post_settings.read(tree.read(v)??tree.nothing(), "") { effect = s } else { return none }
+			if effect.kind!=kind||any(effect.issues, x => starts_with(x, post_settings.WRONG)) { return none }
+		}
+		push(out, StackStep { kind, does, effect })
+	}
+	sort_by(out, s => s.kind)
+	return out
+}
+
+struct PostHost {
+	has: fn(int) -> bool
+	shader: fn(str) -> bool // whether the graph of a shader is one for pictures, with at most four textures
+	begin: fn(PostOffer) -> live.Change?
+}
+
+fn pictures(h: PostHost) -> live.Owner = live.Owner {
+	supports: (kind, target) => kind==live.SETTINGS&&_has(h, post_place(target).what), prepare: (o, payload) => _picture(h, o, payload)
+}
+
+fn _has(h: PostHost, what: int) -> bool = what>=0&&h.has(what)
+
+fn _picture(h: PostHost, o: live.Offer, payload: [u8]) -> live.Change? {
+	let place = post_place(o.target)
+	if o.kind!=live.SETTINGS||!_has(h, place.what) { return none }
+	let x = post_offer(place.what, str(payload), h.shader)?
+	if x.publication!=place.number { return none }
+	return h.begin(x)
+}
+
+fn post_offer(what: int, payload: str, shader: fn(str) -> bool) -> PostOffer? {
+	let form = [payloads.POST, payloads.POST_OUTPUT, payloads.POST_HDR, payloads.POST_GRAPH, payloads.POST_STACK][what]
+	let ids: [long] = [0, 0]
+	let found: [str] = []
+	if !payloads.documents(form, payload, ids, found) { return none }
+	let x = PostOffer { what, publication: ids[0], version: ids[1], kind: -1, values: "", mode: "", own_graph: false, steps: [] }
+	match what {
+		EFFECT => {
+			x.kind = post.named(found[0])
+			x.values = found[1]
+			if x.kind<0||!are_values(x.kind, tree.read(found[1])??tree.nothing()) { return none }
+		}
+		OUTPUT => {
+			x.values = found[0]
+			if !_is_output(tree.read(found[0])??tree.nothing()) { return none }
+		}
+		HDR => {
+			x.mode = found[0]
+			if !contains(["on", "off", "auto"], x.mode) { return none }
+		}
+		STACK => { x.steps = _stack(found)? }
+		_ => {
+			x.values = found[1]
+			x.own_graph = found[0]=="shaderGraph"
+			if x.own_graph { return shader(x.values) ? x : none }
+			let doc = tree.read(found[1])??tree.nothing()
+			let passes = tree.part(doc, "passes").items
+			if any(passes, p => tree.text_of(p, "op", "")=="shaderGraph"&&!shader(tree.write(tree.part(p, "graph")))) { return none }
+			if let _ = post_compositor.read(doc, i => shader(tree.write(tree.part(passes[i], "graph")))) { return x } else { return none }
+		}
+	}
+	return x
+}
+
+test "places of effects" {
+	assert effect_place("gpu-effect:7").what==CARD&&effect_place("gpu-effect:0").what<0&&effect_place("effect:0").what==CPU&&effect_place("effect:70000").what<0
+	assert post_place("prisma:5").what==EFFECT&&post_place("prisma-hdr:5").what==HDR&&post_place("prisma-x:5").what<0
+}
+
+test "what a change of effects may ask for" {
+	let head = "{\"publication\":\"5\",\"version\":\"2\","
+	let gas = effect_place("volume-effect:5")
+	assert effect_offer(gas, head+"\"tint\":[1,1,1,1],\"size\":1}")!=none&&effect_offer(gas, head+"\"tint\":[1,1,1,1],\"size\":2}")==none
+	assert effect_offer(effect_place("spawn-effect:6"), head+"\"particlesPerSecond\":1,\"particlesPerMeter\":0,\"particleLifetime\":1,\"particleSpeed\":1,\"spread\":0}")==none
+	assert program_fault("{\"version\":1,\"update\":[{\"target\":\"size\",\"value\":2}]}")==""&&program_fault("{}")!=""
+	if let x = entity_effects("{\"version\":\"3\",\"spectraFx\":{\"entities\":{\"*\":{\"attach\":[\"a\"]}}}}") { assert x.version==3 } else { assert false }
+	if let _ = entity_effects("{\"version\":\"3\",\"spectraFx\":{\"things\":{}}}") { assert false } else e { assert contains(e, "unknown field") }
+}
+
+test "what a change of the picture may ask for" {
+	let head = "{\"publication\":\"5\",\"version\":\"2\","
+	let no: fn(str) -> bool = s => false
+	assert post_offer(EFFECT, head+"\"effect\":\"bloom\",\"values\":{\"intensity\":0.5}}", no)!=none
+	assert post_offer(EFFECT, head+"\"effect\":\"bloom\",\"values\":{\"quality\":0.5}}", no)==none
+	assert post_offer(EFFECT, head+"\"effect\":\"ambientOcclusion\",\"values\":{\"intensity\":0}}", no)==none
+	assert post_offer(OUTPUT, head+"\"values\":{\"manualEV\":13}}", no)==none&&post_offer(HDR, head+"\"mode\":\"auto\"}", no)!=none
+	if let x = post_offer(STACK, head+"\"effects\":{\"grain\":null,\"bloom\":{\"intensity\":1},\"fxaa\":true}}", no) {
+		assert len(x.steps)==3&&x.steps[0].kind<x.steps[1].kind&&any(x.steps, s => s.kind==post.BLOOM&&s.does==SET)
+	} else { assert false }
+	assert post_offer(STACK, head+"\"effects\":{\"bloom\":{\"x\":1}}}", no)==none&&post_offer(STACK, head+"\"effects\":{\"dlss\":{}}}", no)==none
+}
