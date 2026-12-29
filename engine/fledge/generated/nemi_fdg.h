@@ -8933,6 +8933,14 @@ FL_STATIC_ASSERT(offsetof(FeetRules, frames) == 16);
 FL_STATIC_ASSERT(offsetof(FeetRules, ankle) == 20);
 FL_STATIC_ASSERT(offsetof(FeetRules, ease) == 24);
 FL_STATIC_ASSERT(offsetof(FeetRules, least) == 28);
+typedef struct Basis { float scale; int32_t high; bool image; bool turn_y; bool turn_z; } Basis; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Basis) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(Basis) == 4);
+FL_STATIC_ASSERT(offsetof(Basis, scale) == 0);
+FL_STATIC_ASSERT(offsetof(Basis, high) == 4);
+FL_STATIC_ASSERT(offsetof(Basis, image) == 8);
+FL_STATIC_ASSERT(offsetof(Basis, turn_y) == 9);
+FL_STATIC_ASSERT(offsetof(Basis, turn_z) == 10);
 typedef struct RootRules { float seconds; float more; float fixed; vec3 look; int32_t facing; bool on; } RootRules; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(RootRules) == 32);
 FL_STATIC_ASSERT(FL_ALIGNOF(RootRules) == 4);
@@ -10226,6 +10234,37 @@ FL_STATIC_ASSERT(offsetof(WalkPush, dy) == 20);
 FL_STATIC_ASSERT(offsetof(WalkPush, dz) == 24);
 FL_STATIC_ASSERT(offsetof(WalkPush, speed) == 28);
 FL_STATIC_ASSERT(offsetof(WalkPush, most) == 32);
+typedef struct MontagePart { float begin; float end; float whole; int32_t next; int32_t first; int32_t many; } MontagePart; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(MontagePart) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(MontagePart) == 4);
+FL_STATIC_ASSERT(offsetof(MontagePart, begin) == 0);
+FL_STATIC_ASSERT(offsetof(MontagePart, end) == 4);
+FL_STATIC_ASSERT(offsetof(MontagePart, whole) == 8);
+FL_STATIC_ASSERT(offsetof(MontagePart, next) == 12);
+FL_STATIC_ASSERT(offsetof(MontagePart, first) == 16);
+FL_STATIC_ASSERT(offsetof(MontagePart, many) == 20);
+typedef struct MontageNow { int32_t section; float time; float speed; bool enters; bool active; } MontageNow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(MontageNow) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(MontageNow) == 4);
+FL_STATIC_ASSERT(offsetof(MontageNow, section) == 0);
+FL_STATIC_ASSERT(offsetof(MontageNow, time) == 4);
+FL_STATIC_ASSERT(offsetof(MontageNow, speed) == 8);
+FL_STATIC_ASSERT(offsetof(MontageNow, enters) == 12);
+FL_STATIC_ASSERT(offsetof(MontageNow, active) == 13);
+typedef struct MontageMark { double time; int64_t cycle; int32_t section; int32_t key; } MontageMark; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(MontageMark) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(MontageMark) == 8);
+FL_STATIC_ASSERT(offsetof(MontageMark, time) == 0);
+FL_STATIC_ASSERT(offsetof(MontageMark, cycle) == 8);
+FL_STATIC_ASSERT(offsetof(MontageMark, section) == 16);
+FL_STATIC_ASSERT(offsetof(MontageMark, key) == 20);
+typedef struct FaceRule { float gain; float bias; float half; bool adds; } FaceRule; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FaceRule) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(FaceRule) == 4);
+FL_STATIC_ASSERT(offsetof(FaceRule, gain) == 0);
+FL_STATIC_ASSERT(offsetof(FaceRule, bias) == 4);
+FL_STATIC_ASSERT(offsetof(FaceRule, half) == 8);
+FL_STATIC_ASSERT(offsetof(FaceRule, adds) == 12);
 typedef struct fx_table_Turn { vectors_Vec x; vectors_Vec y; vectors_Vec z; } fx_table_Turn; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(fx_table_Turn) == 36);
 FL_STATIC_ASSERT(FL_ALIGNOF(fx_table_Turn) == 4);
@@ -17627,6 +17666,31 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_WalkPlane) == FL_ALIGNOF(int64_t));
 typedef struct { WalkPush *ptr; int64_t len; } fl_arr_WalkPush;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_WalkPush) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_MontagePart
+#define FL_TYPE_fl_arr_MontagePart
+typedef struct { MontagePart *ptr; int64_t len; } fl_arr_MontagePart;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MontagePart) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_MontageNow
+#define FL_TYPE_fl_arr_MontageNow
+typedef struct { MontageNow *ptr; int64_t len; } fl_arr_MontageNow;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MontageNow) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_MontageMark
+#define FL_TYPE_fl_arr_MontageMark
+typedef struct { MontageMark *ptr; int64_t len; } fl_arr_MontageMark;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_MontageMark) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_FaceRule
+#define FL_TYPE_fl_arr_FaceRule
+typedef struct { FaceRule *ptr; int64_t len; } fl_arr_FaceRule;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FaceRule) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_int_int_int__int
+#define FL_TYPE_fl_fn_int_int_int__int
+typedef struct { int32_t (*fn)(void *ctx, int32_t, int32_t, int32_t); void *ctx; } fl_fn_int_int_int__int;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int_int__int) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_Emitter
 #define FL_TYPE_fl_arr_Emitter
 typedef struct { Emitter *ptr; int64_t len; } fl_arr_Emitter;
@@ -21851,6 +21915,20 @@ int32_t nemi_fdg_neural_read(fl_arr_u8 file, fl_arr_long *out); /* 0 and *out: d
 fl_arr_u8 nemi_fdg_neural_write(fl_arr_long model);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_neural_plan(fl_arr_long model, fl_arr_str names, fl_arr_int sizes, fl_arr_long axes, int64_t other, int64_t seed, int32_t flags, int32_t answers, fl_arr_f32 numbers, fl_fn_int_int__f64 number, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+void nemi_fdg_net_picture_take(fl_arr_f32 x, fl_arr_u8 pixels, int32_t wide, int32_t high, int32_t left, int32_t top, int32_t side);
+void nemi_fdg_net_picture_put(fl_arr_u8 pixels, fl_arr_f32 y, int32_t pixels_wide, int32_t left, int32_t top, int32_t part_wide, int32_t part_high, int32_t side, int32_t skip);
+void nemi_fdg_net_picture_resize(fl_arr_u8 a0, int32_t out_wide, int32_t out_high, fl_arr_u8 pixels, int32_t wide, int32_t high);
+double nemi_fdg_net_picture_closeness(fl_arr_u8 a, fl_arr_u8 b);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_net_picture_ppm(fl_arr_u8 file);
+void nemi_fdg_net_picture_from_ppm(fl_arr_u8 pixels, fl_arr_u8 file, int32_t from);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u8 nemi_fdg_net_picture_to_ppm(fl_arr_u8 pixels, int32_t wide, int32_t high);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u8 nemi_fdg_net_examples_write(fl_arr_u32 words, int64_t seen, int64_t done);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_net_examples_sizes(fl_arr_u8 file, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+void nemi_fdg_net_examples_read(fl_arr_u32 words, fl_arr_u8 file);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_volume_problem(BlockLattice l, fl_arr_BlockLayer layers, fl_arr_f32 start);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
@@ -22237,6 +22315,36 @@ void nemi_fdg_capture_maps(fl_arr_f32 maps, int32_t many, int32_t high, int32_t 
 void nemi_fdg_capture_lines(fl_arr_f32 columns, fl_arr_f32 rows, int32_t many, int32_t wide, int32_t high, float ratio, fl_arr_f32 to);
 void nemi_fdg_capture_fit(fl_arr_f32 part, float shape, float more);
 void nemi_fdg_capture_around(fl_arr_f32 points, fl_arr_f32 sure, float least, int32_t fewest, float shape, float more, fl_arr_f32 to);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u8 nemi_fdg_capture_file_sets(void);
+void nemi_fdg_capture_file_joints(fl_arr_int counts, fl_arr_int from, fl_arr_f32 points, fl_arr_f32 sure, Basis basis, fl_arr_f32 to);
+void nemi_fdg_capture_file_hands(fl_arr_f32 points, fl_arr_f32 sure, Basis basis, fl_arr_f32 to);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_capture_file_read(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_str names, fl_arr_u8 wish, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_capture_file_write(fl_arr_u8 track, fl_arr_str names, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_capture_file_write_hands(fl_arr_f32 hands);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_capture_file_read_face(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_str names, float rate, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_capture_file_write_face(fl_arr_f32 frames, fl_arr_str names, float rate);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_motion_file_read(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_motion_file_check(fl_arr_u8 file, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_motion_file_write(fl_arr_u8 file, fl_str wishes, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_motion_clip_read(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_str nodes, float seconds, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_motion_clip_write(fl_arr_u8 clip, fl_arr_str nodes, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_motion_maker(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_motion_request(fl_str protocol, fl_str provider, fl_str sequence, fl_str wishes, fl_arr_str names, fl_arr_int parents, fl_arr_f32 numbers, fl_arr_str clips, fl_arr_str roles, fl_arr_str held);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_motion_reply(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_str nodes, float seconds, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 bool nemi_fdg_motion_way_measure(fl_arr_vec3 points, bool smooth, bool closed, fl_arr_f32 to);
 vec3 nemi_fdg_motion_way_place(fl_arr_vec3 points, bool smooth, bool closed, float u);
 vec3 nemi_fdg_motion_way_direction(fl_arr_vec3 points, bool smooth, bool closed, float u);
@@ -23023,6 +23131,49 @@ fl_arr_long nemi_fdg_cutscene_step(fl_arr_long state, fl_arr_long done, fl_arr_l
 fl_arr_long nemi_fdg_cutscene_step_float(fl_arr_long state, fl_arr_long done, fl_arr_long records, fl_arr_long markers, fl_arr_long people, fl_arr_long results, fl_arr_long queue, fl_arr_long ties, fl_arr_long head, fl_arr_long cues, fl_arr_long syncs, fl_arr_long waits, fl_arr_long listed, fl_arr_long keys, fl_arr_long steps, fl_arr_long marks, fl_arr_Float places, fl_arr_long actors, fl_arr_long others, fl_arr_long others_people, int64_t tick, fl_arr_long orders, fl_arr_long order_ties, fl_arr_long finished, fl_arr_long reached, fl_arr_long standing, fl_arr_Float spots, fl_arr_long arrived, fl_arr_long inputs, fl_arr_long clock_steps, fl_arr_long options);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_cutscene_read(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_body_scene_rules(fl_arr_u8 texts, fl_arr_TextSpot spots, bool strict, bool fixed, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_body_scene_bodies(fl_arr_u8 texts, fl_arr_TextSpot spots, bool strict, bool fixed, fl_arr_str known, int32_t most, bool still, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_body_scene_held(fl_arr_u8 texts, fl_arr_TextSpot spots, bool strict, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_body_scene_joints(fl_arr_u8 texts, fl_arr_TextSpot spots, bool strict, bool fixed, fl_arr_f32 poses, fl_arr_f32 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+float nemi_fdg_body_joint_shown(int32_t kind, fl_arr_f32 poses);
+int32_t nemi_fdg_mesh_impact_policy(fl_str name);
+int32_t nemi_fdg_mesh_impact_limit(double x);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_montage_fault(fl_arr_str names, fl_arr_MontagePart parts, fl_arr_f32 clips, fl_arr_f32 times, fl_arr_bool named);
+int32_t nemi_fdg_montage_go(fl_arr_MontagePart parts, fl_arr_f32 times, fl_arr_MontageNow p, float dt, fl_arr_MontageMark a4, fl_arr_int many);
+float nemi_fdg_montage_weight(MontagePart s, float time, float blend_in, float blend_out);
+int32_t nemi_fdg_face_rig_head(fl_arr_u8 texts, fl_arr_TextSpot spots, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_face_rig_controls(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_str nodes, fl_arr_str names, fl_arr_int first, fl_arr_int channels, fl_arr_str parameters, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+void nemi_fdg_face_rig_shapes(fl_arr_FaceRule rules, fl_arr_f32 told, fl_arr_f32 smooth, fl_arr_f32 shape, bool fresh, float dt, float weight);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_neural_walk_read(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_neural_walk_write(fl_arr_str turned, fl_arr_str moved, float scale);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_neural_walk_joints(fl_arr_str turned, fl_arr_str moved, fl_arr_str nodes, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+void nemi_fdg_neural_walk_ask(float speed, float scale, float phase, fl_arr_f32 to);
+void nemi_fdg_neural_walk_example(fl_arr_Row rows, fl_arr_Row still, fl_arr_int list, int32_t turned, float seconds, fl_arr_f32 to);
+float nemi_fdg_neural_walk_take(fl_arr_f32 from, fl_arr_int list, int32_t turned, fl_arr_Row rows);
+void nemi_fdg_neural_walk_lead(fl_arr_Row rows, fl_arr_Row still, int32_t bone, vec3 place, float yaw);
+float nemi_fdg_neural_walk_on(float phase, float rate, float seconds);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_capture_net_read(fl_arr_str names, fl_arr_str values, fl_arr_str sets, fl_arr_u8 usual, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_capture_net_size(fl_arr_long shape, int32_t width, int32_t height, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_capture_net_outputs(int32_t decoder, fl_arr_str names, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_capture_net_layout(int32_t decoder, fl_arr_long first, fl_arr_long second, fl_str set, int32_t points, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+int32_t nemi_fdg_capture_net_places(fl_arr_f32 found, fl_arr_f32 box, int32_t width, int32_t height, float least, fl_arr_f32 points, fl_arr_f32 sure);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_f32 nemi_fdg_mesh_sweep(fl_fn_int_int_int__int ask, fl_arr_f32 talk, fl_arr_f32 numbers, fl_arr_int counts, fl_arr_vec3 from, fl_arr_vec3 to, fl_arr_int tris, float threshold, float seconds, float slop);
+void nemi_fdg_mesh_meet(fl_arr_vec3 first, fl_arr_vec3 last, float skin, fl_arr_f32 a3);
+void nemi_fdg_mesh_bounce(fl_arr_vec3 rows, float mass, float ia, float ib, float bounces, float friction, fl_arr_f32 a6);
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);
