@@ -6,7 +6,7 @@
 #include <cmath>
 #include <vector>
 #include <string_view>
-#include "engine/fledge/RayTree.h"
+#include "engine/spatial/fledge/RayTree.h"
 #include <array>
 #include <stdexcept>
 #include <cstdio>

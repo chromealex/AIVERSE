@@ -12,7 +12,7 @@ add_executable(buildings building.cpp
   "${engine_root}/engine/data/Json.cpp"
   "${engine_root}/engine/core/Fixed.cpp"
   "${engine_root}/engine/render/Model.cpp"
-  "${engine_root}/engine/fledge/TextureFiles.cpp"
+  "${engine_root}/engine/render/fledge/TextureFiles.cpp"
   "${engine_root}/engine/fledge/generated/nemi_fdg.c")
 # The flags of platform/cmake/Fledge.cmake.
 set_source_files_properties("${engine_root}/engine/fledge/generated/nemi_fdg.c" PROPERTIES COMPILE_OPTIONS

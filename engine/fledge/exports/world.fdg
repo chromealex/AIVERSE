@@ -144,7 +144,7 @@ use water_sheet
 	return trees.age(branches, leaves, seed, dead)
 }
 
-// Pictures of grown trees (engine/fledge/TreeFoliage.h); a growth is the list of trees.row.
+// Pictures of grown trees (engine/world/fledge/TreeFoliage.h); a growth is the list of trees.row.
 @export(nemi_fdg_tree_detail) fn tree_detail(level: int, size: f32, shoots: int) -> tree_foliage.Detail = tree_foliage.detail(level, size, shoots)
 
 @export(nemi_fdg_tree_bare) fn tree_bare(level: int, trunk: f32) -> tree_foliage.Detail = tree_foliage.bare(level, trunk)
@@ -175,7 +175,7 @@ fn _give_corners(corners: [int], face: fn(TreeFace)) {
 	return m.points
 }
 
-// The older trees (engine/fledge/TreeMesh.h). `problem` gets the number of what is wrong with the input, and 0 if nothing is:
+// The older trees (engine/world/fledge/TreeMesh.h). `problem` gets the number of what is wrong with the input, and 0 if nothing is:
 const _BAD_LOOK = 1
 const _BAD_AGE = 2
 const _BAD_ORDER = 3
@@ -246,7 +246,7 @@ fn _living(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, height: f32
 
 @export(nemi_fdg_tree_curve_at) fn tree_curve_at(points: [f32], spacing: int, t: f32) -> vectors.Vec = tree_curves.of_points(points, spacing, t)
 
-// Shoots, leaves and cones of a crown (engine/fledge/TreeShoots.h). Gives the shoots and calls `give` for each leaf.
+// Shoots, leaves and cones of a crown (engine/world/fledge/TreeShoots.h). Gives the shoots and calls `give` for each leaf.
 @export(nemi_fdg_tree_shoots) fn tree_shoots_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, look: tree_curves.Look, name: str, most: int, give: fn(tree_shoots.TreeShoot), problem: [int]) -> [tree_shoots.ShootLeaf] {
 	problem[0] = _BAD_ORDER
 	if let tree = _living(branches, leaves, seed, 0.0, look.dead) {
@@ -270,7 +270,7 @@ fn _living(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, height: f32
 	return mature>0&&age<mature/3 ? [] : tree_shoots.cones(shoots, name)
 }
 
-// The whole life of a tree (engine/fledge/TreeLife.h). Writes to all lists after `seed`; `times` are low, trunk and span of a Plan.
+// The whole life of a tree (engine/world/fledge/TreeLife.h). Writes to all lists after `seed`; `times` are low, trunk and span of a Plan.
 @export(nemi_fdg_tree_life) fn tree_life_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, lives: [tree_life.LifeBranch], leaf_at, order, times: [f32]) -> bool {
 	if let p = tree_life.plan(branches, leaves, seed) {
 		for i in 0..len(branches) { lives[i] = p.branches[i] }
@@ -308,7 +308,7 @@ value struct TreeMoss {
 	return tree_life.key_ages(mature, lifespan, last, count)
 }
 
-// Leaves, sprigs, grass and their pictures (engine/fledge/Plants.h). A sprig is made again from its species and seed where it is needed;
+// Leaves, sprigs, grass and their pictures (engine/world/fledge/Plants.h). A sprig is made again from its species and seed where it is needed;
 // with `sides` above 0 it is a bough. Pictures are written to lists of C++, four bytes a pixel.
 @export(nemi_fdg_leaf_form) fn leaf_form(species: str) -> leaf.LeafForm = leaf.form_of(species)
 
@@ -383,7 +383,7 @@ value struct TreeMoss {
 	grass_picture.paint(sprig_picture.Atlas { size, colour, normal, surface }, broad, seed, samples, first, last)
 }
 
-// Rocks (engine/fledge/Rocks.h). `height` gives rocks.NOWHERE where there is no ground.
+// Rocks (engine/world/fledge/Rocks.h). `height` gives rocks.NOWHERE where there is no ground.
 @export(nemi_fdg_rock_kind) fn rock_kind(cx, cz: long, seed: u64, kinds: int) -> int = rocks.kind(cx, cz, seed, kinds)
 @export(nemi_fdg_rocks) fn rocks_of(x0, z0, x1, z1: long, rules: rocks.RockRules, height: fn(long, long) -> int, found: fn(rocks.RockSpot)) {
 	rocks.scatter(x0, z0, x1, z1, rules, height, found)
@@ -452,7 +452,7 @@ value struct TreeMoss {
 @export(nemi_fdg_water_good_slope_float) fn water_good_slope_float(grade: [real.Float]) -> bool = water.good_slope(grade)
 @export(nemi_fdg_water_boxes) fn water_boxes(cells: [u8], width, height, most: int) -> [int] = water_cells.boxes(cells, width, height, most)
 
-// Drawn water: water_sheet.fdg for engine/fledge/WaterSheet.h. `slope` has its start (x, z) and what it rises for a metre of x and z.
+// Drawn water: water_sheet.fdg for engine/world/fledge/WaterSheet.h. `slope` has its start (x, z) and what it rises for a metre of x and z.
 @export(nemi_fdg_water_sheet) fn water_sheet_of(kind: int, nodes: [f64], look: water_sheet.SheetLook, slope: [f64], face: fn(TreeFace), part: fn(water_sheet.SheetPart)) -> [water_sheet.SheetPoint] {
 	let s = water_sheet.sheet(kind, nodes, look)
 	if len(slope)==4 { water_sheet.lean(s.points, look.x, look.z, slope[0], slope[1], slope[2], slope[3]) }
@@ -468,7 +468,7 @@ value struct TreeMoss {
 @export(nemi_fdg_water_optics) fn water_optics(style: [f32]) { water_sheet.optics(style) }
 @export(nemi_fdg_water_fall) fn water_fall(points: [f64], axis_x, axis_z, foam, x, y, z: f64, steps: int, uv: f32) -> [water_sheet.FallPoint] = water_sheet.fall(points, axis_x, axis_z, foam, x, y, z, steps, uv)
 
-// Plants in the ground (engine/fledge/Forest.h): plant_soil.fdg, forest.fdg, dead_wood.fdg.
+// Plants in the ground (engine/world/fledge/Forest.h): plant_soil.fdg, forest.fdg, dead_wood.fdg.
 // Size 0: no plant can be like that.
 @export(nemi_fdg_plant_look) fn plant_look(c: plant_soil.PlantCare) -> plant_soil.PlantLook {
 	return plant_soil.good_care(c) ? plant_soil.look(c) : plant_soil.PlantLook { size: 0, leaves: 0, vigour: 0, ageing: 0 }
@@ -540,7 +540,7 @@ value struct GrassDraw {
 	way_of: fn(long, long, dead_wood.FoodPlace) -> dead_wood.FoodWay, report: [u64]
 ) -> [dead_wood.WaterFood] = dead_wood.feed(soil, wet, links, rules, book, now, soil_at, water_at, way_of, report)
 
-// Generated landscapes (engine/fledge/Land.h).
+// Generated landscapes (engine/world/fledge/Land.h).
 @export(nemi_fdg_land_noise) fn land_noise(x, z: long, period: int, seed: u64) -> long = land.noise(x, z, period, seed)
 @export(nemi_fdg_land_height) fn land_height(s: land.LandShape, x, z: long) -> int = land.height(s, x, z)
 @export(nemi_fdg_land_slope) fn land_slope(s: land.LandShape, x, z: long, step: int) -> int = land.slope(s, x, z, step)
@@ -568,7 +568,7 @@ value struct GrassDraw {
 	g: globe.GlobeShape, a: land.LandAir, p: globe.GlobePlace, height, steep: int, key: u64, density: int, species: [land.LandSpecies]
 ) -> globe.GlobePlant = globe.plant(g, a, p, height, steep, key, density, species)
 
-// What lies on the horizon (engine/fledge/Horizon.h). Land that the caller does not know is as it was generated.
+// What lies on the horizon (engine/world/fledge/Horizon.h). Land that the caller does not know is as it was generated.
 fn view_of(s: land.LandShape, a: land.LandAir, own_height, own_kind: bool, height, kind: fn(long, long) -> int, allowed: fn(long, long) -> bool) -> horizon.HorizonView {
 	let made: fn(long, long) -> int = (x, z) => land.height(s, x, z)
 	let given: fn(long, long, int) -> int = (x, z, h) => kind(x, z)
@@ -595,7 +595,7 @@ fn view_of(s: land.LandShape, a: land.LandAir, own_height, own_kind: bool, heigh
 	net: horizon.HorizonNet, again: bool, edited: [land.LandBox], owns: fn(long, long, long, long) -> bool, squares: [u8]
 ) { horizon.near_squares(net, again, edited, owns, squares) }
 
-// Maps made from a seed (engine/fledge/MapMake.h).
+// Maps made from a seed (engine/game/fledge/MapMake.h).
 @export(nemi_fdg_map_noise) fn map_noise_at(kind: int, x, y, z: long, seed: u64, f: map_noise.NoiseForm) -> int {
 	if kind==0 { return map_noise.value(x, y, seed) }
 	if kind==1 { return map_noise.slope(x, y, seed) }
@@ -712,6 +712,9 @@ fn _planet_made[T: real.Real](
 @export(nemi_fdg_cave_mesh_by) fn cave_walls_by(b: cave_mesh.CaveBlock, at: fn(long, long, long) -> long) -> [f32] = cave_mesh.mesh(b, at)
 @export(nemi_fdg_cave_edges) fn cave_edges(f: cave_field.CaveForm, b: cave_mesh.CaveBlock, edges, faces: [int]) -> [f32] {
 	return cave_mesh.of_edges(f, b, edges, faces)
+}
+@export(nemi_fdg_cave_edges_by) fn cave_edges_by(b: cave_mesh.CaveBlock, at: fn(long, long, long) -> long, edges, faces: [int]) -> [f32] {
+	return cave_mesh.from_edges(b, at, edges, faces)
 }
 @export(nemi_fdg_cave_index) fn cave_index_of(shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], least: int) -> [int] {
 	return cave_index.build(shafts, balls, least)

@@ -4,7 +4,7 @@
 // The native scene owner applies changes to render meshes, physics and navmesh
 // after this pure CPU operation; no ECS/renderer mutation happens here.
 #pragma once
-#include "engine/fledge/Forest.h"
+#include "engine/world/fledge/Forest.h"
 #include "engine/world/TerraWeave.h"
 #include <algorithm>
 #include <array>

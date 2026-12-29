@@ -1,4 +1,4 @@
-// A bot that keeps a settlement going (engine/fledge/Colony.h): it gives the same commands as a player. Rules by importance, then by id;
+// A bot that keeps a settlement going (engine/toolkit/fledge/Colony.h): it gives the same commands as a player. Rules by importance, then by id;
 // each has conditions and says what to do when all of them hold.
 use settlement as town
 

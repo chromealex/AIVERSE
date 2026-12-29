@@ -2,7 +2,7 @@
 // Assignment is frame-local, deterministic under equal scores, game-independent.
 #pragma once
 #include "EcsAnimationSystems.h"
-#include "engine/fledge/PoseChange.h"
+#include "engine/animation/fledge/PoseChange.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

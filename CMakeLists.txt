@@ -1489,7 +1489,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 endif()
 
 # VOCE speech synthesis (presentation only): text -> phonemes -> prosody -> closed-form harmonic + noise renderer.
-# The code is Fledge (engine/fledge/Speech.cpp).
+# The code is Fledge (engine/audio/fledge/Speech.cpp).
 add_library(nemi_speech INTERFACE)
 target_include_directories(nemi_speech INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_speech INTERFACE cxx_std_20)
@@ -9754,7 +9754,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_executable(nemi_compute_gpu_vulkan tests/render/compute_gpu_vulkan.cpp engine/game/gen/GenNoise.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
         target_include_directories(nemi_compute_gpu_vulkan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_compute_gpu_vulkan PRIVATE cxx_std_20)
-        target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_gfx_vulkan)
+        target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_gfx_vulkan nemi_video)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_speech nemi_fledge)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_neural)
         target_compile_definitions(nemi_compute_gpu_vulkan PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")

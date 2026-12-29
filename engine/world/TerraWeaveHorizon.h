@@ -2,7 +2,7 @@
 // silhouette atlas covering several kilometres. CPU-only deterministic bake, drawn in engine/fledge/horizon.fdg.
 // Forest cover is evaluated at coarse resolution, NOT one tree at a time.
 #pragma once
-#include "engine/fledge/Horizon.h"
+#include "engine/world/fledge/Horizon.h"
 #include "engine/world/TerraWeave.h"
 #include "engine/world/TerraWeavePhenology.h"
 #include "engine/world/VegetationOwnershipCatalog.h"

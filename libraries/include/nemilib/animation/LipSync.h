@@ -9,7 +9,7 @@
 // the face rig. The Viseme order matches engine/character/vivid/Face.h (Silence, Aa, Ee, Oh, Fv, Mbp): pass
 // `static_cast<vivid::Viseme>(key.viseme)` to Face::setViseme.
 // The work is in engine/fledge/lipsync.fdg, in double precision.
-#include "engine/fledge/Figures.h"
+#include "engine/animation/fledge/Figures.h"
 #include <array>
 #include <cstdint>
 #include <span>

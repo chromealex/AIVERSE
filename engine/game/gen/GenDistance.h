@@ -1,7 +1,7 @@
 // Capped 8-neighbour distance from every cell to the nearest source cell (src != 0) on a w x h grid, the terrain stage's water distance
 // (engine/fledge/map_ground.fdg). GPU twin: GpuGenDistance in engine/game/gen/GpuGen.h.
 #pragma once
-#include "engine/fledge/MapMake.h"
+#include "engine/game/fledge/MapMake.h"
 
 namespace nemi::gen {
 

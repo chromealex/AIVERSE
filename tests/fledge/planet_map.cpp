@@ -1,5 +1,5 @@
-// The small map of planets and star systems (engine/fledge/PlanetMap.h).
-#include "engine/fledge/PlanetMap.h"
+// The small map of planets and star systems (engine/spatial/fledge/PlanetMap.h).
+#include "engine/spatial/fledge/PlanetMap.h"
 #include "tests/TestCheck.h"
 #include <algorithm>
 #include <cstdio>

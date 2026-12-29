@@ -15,6 +15,6 @@
 //   {"id":3,"kind":"storage","capacity":5000,"rate":50,"charge":0}, {"id":4,"kind":"conduit"}],"links":[[1,4],[4,2]]}
 // Config (tick rate, mood bands, speeds) comes from the optional `colony` settings section (ColonyConfigured.h).
 // Errors: JsonError("colony.<path>: ...") with index paths for syntax and id paths for references. Whole numbers up to 2^53.
-// readColonyDefinitions and readPowerGrid are in engine/fledge/Colony.h.
+// readColonyDefinitions and readPowerGrid are in engine/toolkit/fledge/Colony.h.
 #include "engine/data/Json.h"
-#include "engine/fledge/Colony.h"
+#include "engine/toolkit/fledge/Colony.h"

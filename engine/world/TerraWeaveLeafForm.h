@@ -5,7 +5,7 @@
 // The brightness carries no hue: the colour of a leaf belongs to its owner (season, star, species).
 // Presentation only: floats, never authoritative.
 #pragma once
-#include "engine/fledge/Plants.h"
+#include "engine/world/fledge/Plants.h"
 
 namespace nemi::terraweave {
 

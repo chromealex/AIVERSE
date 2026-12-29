@@ -1,6 +1,6 @@
 // Graphs of effects (engine/fledge/effect_graph.fdg): the effects and errors of a random generator's graphs, next to those of the C++ that
 // was here before. A line of tests/data/effects/graphs.txt has a graph, its overrides and the effect or the errors, with tabs between them.
-#include "engine/fledge/EffectGraph.h"
+#include "engine/fx/fledge/EffectGraph.h"
 #include "engine/fx/SpectraDataInterfaces.h"
 #include "tests/TestCheck.h"
 #include <cstdio>

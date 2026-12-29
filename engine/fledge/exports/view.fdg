@@ -85,7 +85,7 @@ fn _area(at: [f32], sizes: [int]) -> minimap.Area {
 	minimap.frame(_area(at, sizes), places, square, pixels)
 }
 
-// Effects of particles as JSON (engine/fledge/EffectFile.h). The effect goes over in the binary form of `reflect`.
+// Effects of particles as JSON (engine/fx/fledge/EffectFile.h). The effect goes over in the binary form of `reflect`.
 struct EffectFile {
 	errors: [str]
 	effect: fx_effect.Effect
@@ -241,7 +241,7 @@ fn _four(out: [f32], i: int, a, b, c, d: f32) {
 @export(nemi_fdg_fx_shape) fn fx_shape(name: str) -> [f32] = fx_shapes.shape(name).row
 @export(nemi_fdg_fx_pictures) fn fx_pictures() -> [u8] = fx_shapes.pictures()
 
-// The steps of particles (engine/fledge/Particles.h). The program of an emitter is a text of JSON.
+// The steps of particles (engine/fx/fledge/Particles.h). The program of an emitter is a text of JSON.
 @export(nemi_fdg_fx_program_fault) fn fx_program_fault(text: str) -> str {
 	let errors: [str] = []
 	let _program = particle_program.from_text(text, errors)

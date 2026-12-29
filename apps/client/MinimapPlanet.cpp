@@ -1,7 +1,7 @@
 // Minimap on planet maps: an orthographic globe of the focused body centred on the camera focus (screen up =
 // camera forward), lit by the star, with fog of war, units and the view footprint; at system zoom the
 // panel shows the star system from above (orbits, bodies; a click focuses a body). The picture is
-// drawn in Fledge (engine/fledge/PlanetMap.h); the cell lookup per pixel is cached while the camera does not turn.
+// drawn in Fledge (engine/spatial/fledge/PlanetMap.h); the cell lookup per pixel is cached while the camera does not turn.
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "GameClient.h"
-#include "engine/fledge/PlanetMap.h"
+#include "engine/spatial/fledge/PlanetMap.h"
 #include "engine/view/game/GamePlanetRender.h"
 #include "ClientMinimap.h"
 #include "engine/view/game/GameView.h"

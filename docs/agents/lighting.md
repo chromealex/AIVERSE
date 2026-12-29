@@ -291,7 +291,7 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
 ## The light baker is Fledge
 
 `engine/fledge/light_bake.fdg` draws surfaces into lightmap pages, follows the paths of light, smooths, fills and packs, and lights the probes;
-`ray_tree.fdg` (C++: `engine/fledge/RayTree.h`, also used by VIVID garment visibility) finds what a ray meets. `engine/bake/Baker.cpp` keeps
+`ray_tree.fdg` (C++: `engine/spatial/fledge/RayTree.h`, also used by VIVID garment visibility) finds what a ray meets. `engine/bake/Baker.cpp` keeps
 threads, progress and the rows of a scene. The kernel `light_baker.fdg` is the twin: both draw the random numbers of a pair in the same order.
 
 ## GI / LumaWeave / shadow BVH builders via SPATIUM (2026-12-10, stage 43)

@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/fledge/Figures.h"
+#include "engine/animation/fledge/Figures.h"
 #include <algorithm>
 
 namespace nemi::lib::animation {
