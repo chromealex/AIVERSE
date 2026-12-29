@@ -1,0 +1,522 @@
+// The programs of models: made for a choice of `model_choice` when something is first drawn so, or before that (`warm`), and kept. A device that can
+// compile beside the frame does so; until then the thing is not drawn.
+use drawn_model
+use gpu
+use gpu_draw as draw
+use item_rows
+use model_choice
+use model_draft
+use model_queue
+use model_texts
+
+const _VERTEX = 60 // bytes of a corner
+const MOST_RAY_PROGRAMS = 32
+
+struct _Shader {
+	row: [long]
+	shader: int // 0: it failed or is not ready
+	ticket: long // 0: nothing to wait for
+}
+
+struct _Pipeline {
+	row: [long]
+	pipeline: int
+	ticket: long
+}
+
+// Programs that a new setting has made useless, until the card is done with them.
+struct _Old {
+	pipelines, shaders: [int]
+	token: long
+}
+
+// Passes that need programs of their own. Those that a frame has used are here by themselves.
+struct Seen {
+	material, surface, extra, shine: bool
+}
+
+struct Programs {
+	sources: model_texts.Sources
+	metal: bool // builds have the text for Metal
+	beside: bool // compile beside the frame
+	shaders: {u64: [_Shader]}
+	pipelines: {u64: [_Pipeline]}
+	waiting: int // pipelines that are being made
+	rays: int // programs with the graph of a surface
+	seen: Seen
+	// Pipelines that are made ready for targets that keep light.
+	lit_waiting, lit_failed: [int]
+	polls, lit_ready, lit_lost: long
+	old: [_Old]
+	error: str
+}
+
+fn programs(sources: model_texts.Sources, metal: bool) -> Programs {
+	return Programs { sources: sources, metal: metal, beside: false, shaders: {}, pipelines: {}, waiting: 0, rays: 0,
+		seen: Seen { material: false, surface: false, extra: false, shine: false }, lit_waiting: [], lit_failed: [], polls: 0, lit_ready: 0, lit_lost: 0, old: [],
+		error: "" }
+}
+
+// ---- What a choice looks like for the card
+
+fn _shader_label(c: model_choice.Choice) -> str {
+	if c.lamps { return c.sun ? "combined VSM PBR model receiver" : "local VSM PBR model receiver" }
+	if c.sun { return "sun VSM model receiver" }
+	if c.ray!=0 { return "MACRO surface ray model" }
+	if c.plate { return "MACRO dielectric slab" }
+	return c.tile!=model_choice.Tile.None ? "MACRO tile model" : c.shadow ? "model shadow" : "model"
+}
+
+fn shader_of(s: model_texts.Sources, c: model_choice.Choice, gl, metal: model_texts.RayText?, with_metal: bool) -> draw.ShaderDesc {
+	let t = model_texts.texts(s, c, gl, metal, with_metal)
+	let whole = with_metal&&t.metal!=""&&model_texts.takes_mesh(c) ? model_texts.with_mesh(s, t.metal) : t.metal
+	let d = draw.shader_desc(t.vertex, t.fragment, whole, _shader_label(c), c.textures, c.uniforms)
+	d.linear = c.linear
+	d.linked = c.linked
+	return d
+}
+
+fn _blend(a: model_draft.Alpha) -> int {
+	return match a {
+		model_draft.Alpha.Add => draw.ADDITIVE
+		model_draft.Alpha.AddPlain => draw.ADDITIVE_UNWEIGHTED
+		model_draft.Alpha.Blend => draw.ALPHA
+		_ => draw.OPAQUE
+	}
+}
+
+fn _label(c: model_choice.Choice) -> str {
+	let tile = c.tile!=model_choice.Tile.None
+	if c.ray!=0 { return tile ? "MACRO surface ray tile" : "MACRO surface ray main" }
+	if tile { return c.tile==model_choice.Tile.Receiver ? "MACRO native receiver MRT" : "MACRO tile model" }
+	if c.extra==2 { return "model + surface + specular G-buffer" }
+	if c.extra==3 { return "model + surface + indirect diffuse" }
+	if c.extra!=0 { return "model + surface G-buffer" }
+	return c.shadow ? "model shadow" : c.outline ? "model outline" : c.only_depth ? "model depth" : "model"
+}
+
+fn _targets(c: model_choice.Choice) -> [int] {
+	if c.tile!=model_choice.Tile.None {
+		let f = c.tile==model_choice.Tile.Receiver ? draw.RGBA16F : draw.RGBA32F
+		return c.tile==model_choice.Tile.Centre ? [f] : [f, f]
+	}
+	if c.extra==0 { return [c.capture!=model_choice.Capture.None&&c.fine>=2 ? draw.RGBA16F : draw.RGBA8] }
+	let all = [draw.RGBA16F, draw.RGBA16F]
+	if c.extra!=1 { push(all, draw.RGBA16F) }
+	if c.extra==2||c.extra>=4 { push(all, c.extra==5 ? draw.RGBA32F : draw.RGBA16F) }
+	return all
+}
+
+fn _corners() -> [draw.Attribute] {
+	return [draw.Attribute { location: 0, format: draw.FLOAT3, at: 0 }, draw.Attribute { location: 1, format: draw.FLOAT3, at: 12 },
+		draw.Attribute { location: 2, format: draw.FLOAT2, at: 24 }, draw.Attribute { location: 3, format: draw.FLOAT4, at: 32 },
+		draw.Attribute { location: 4, format: draw.UBYTE4N, at: 48 }, draw.Attribute { location: 5, format: draw.UBYTE4, at: 52 },
+		draw.Attribute { location: 6, format: draw.UBYTE4N, at: 56 }]
+}
+
+fn pipeline_of(c: model_choice.Choice, shader: int) -> draw.PipelineDesc {
+	let d = draw.pipeline_desc(shader, _corners(), _VERTEX, _label(c))
+	d.indices = draw.UINT32
+	d.cull = c.outline&&!c.selected ? draw.CULL_FRONT : c.both_sides ? draw.CULL_NONE : draw.CULL_BACK
+	d.colors = _targets(c)
+	if c.shadow {
+		d.depth_only = true
+		d.bias = 2.0
+		d.bias_slope = 2.5
+		return d
+	}
+	d.blend = _blend(c.blend)
+	d.depth_write = c.writes_depth
+	d.color_write = !c.only_depth
+	if c.selected {
+		// Another shader can round the same depth by the last digit.
+		d.depth_write = false
+		d.bias = -1.0
+		d.bias_slope = -1.0
+	}
+	if c.depth_first {
+		d.color_write = false
+		d.bias = 2.0
+		d.bias_slope = 1.0
+	}
+	if c.again {
+		d.depth_write = false
+		d.depth_equal = true
+	}
+	return d
+}
+
+// ---- Which one it is
+
+fn _bit(b: bool) -> long = b ? 1 : 0
+
+fn _bits(all: [bool]) -> long {
+	var out: long = 0
+	for b in all { out = out*2+_bit(b) }
+	return out
+}
+
+fn _capture_number(c: model_choice.Capture) -> int = c==model_choice.Capture.None ? 0 : c==model_choice.Capture.Material ? 1 : 2
+
+// All that the text and the slots depend on.
+fn shader_row(c: model_choice.Choice) -> [long] {
+	var graph: long = 0
+	if let g = c.graph { graph = long(drawn_model.code_id(g)) }
+	return [
+		_bits([c.shadow, c.from_card, c.unlit, c.one_tap, c.joints, c.baked, c.shapes, c.bumps, c.sky, c.mask, c.cover, c.looks, c.palette, c.fades, c.outline,
+			c.selected, c.calls]),
+		_bits([c.page, c.points, c.coarse_light, c.around, c.inside, c.old_pose, c.sun, c.sun_split, c.lamps, c.graph!=none, c.graph_in_table, c.graph_points_only,
+			c.mud, c.plate, c.linear, c.linked]),
+		graph, long(c.ray), c.instances, c.quality, c.view, c.extra, _capture_number(c.capture), c.pages, c.fine, c.side, c.owner, c.grains, c.owner_grains,
+		model_texts.tile_number(c.tile), c.graph_at, c.pages_at, c.around_at, c.rooms_at, c.textures, c.uniforms
+	]
+}
+
+fn _pipeline_row(c: model_choice.Choice, shader: [long]) -> [long] {
+	let row = copy(shader)
+	push(row, _bits([c.both_sides, c.writes_depth, c.only_depth, c.again, c.depth_first])*8+_blend(c.blend))
+	return row
+}
+
+fn _same(a, b: [long]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+fn _number(row: [long]) -> u64 {
+	var h: u64 = 14695981039346656037
+	for x in row { h = unchecked((h^u64(x))*1099511628211) }
+	return h
+}
+
+// ---- Making them
+
+enum State { Ready, Later, Failed }
+
+struct Got {
+	pipeline: int // 0: not there
+	state: State
+}
+
+fn _fault(p: Programs, g: gpu.Gpu, what: str) { p.error = what+gpu.last_error(g) }
+
+fn _find_shader(p: Programs, row: [long], number: u64) -> _Shader? {
+	if !has(p.shaders, number) { return none }
+	for s in p.shaders[number] { if _same(s.row, row) { return s } }
+	return none
+}
+
+fn _find_pipeline(p: Programs, row: [long], number: u64) -> _Pipeline? {
+	if !has(p.pipelines, number) { return none }
+	for s in p.pipelines[number] { if _same(s.row, row) { return s } }
+	return none
+}
+
+fn _new_shader(p: Programs, g: gpu.Gpu, c: model_choice.Choice, row: [long], number: u64, rays: [model_texts.RayText], later: bool) -> _Shader {
+	var gl: model_texts.RayText? = none
+	var metal: model_texts.RayText? = none
+	if len(rays)==2 {
+		gl = rays[0]
+		metal = rays[1]
+	}
+	let d = shader_of(p.sources, c, gl, metal, p.metal)
+	let s = _Shader { row: row, shader: 0, ticket: 0 }
+	if later { s.ticket = draw.shader_later(g, d) } else { s.shader = draw.create_shader(g, d) }
+	if s.ticket==0&&s.shader==0 { _fault(p, g, "model shader ("+model_texts.defines(c)+"): ") }
+	if !has(p.shaders, number) { p.shaders[number] = [] }
+	push(p.shaders[number], s)
+	return s
+}
+
+// Looks whether it is done.
+fn _shader_done(p: Programs, g: gpu.Gpu, s: _Shader) -> bool {
+	if s.ticket==0 { return true }
+	let n = draw.poll(g, s.ticket)
+	if n<0 { return false }
+	s.ticket = 0
+	s.shader = n
+	if n==0 { _fault(p, g, "model shader: ") }
+	return true
+}
+
+fn _pipeline_done(p: Programs, g: gpu.Gpu, s: _Pipeline) -> bool {
+	if s.ticket==0 { return true }
+	let n = draw.poll(g, s.ticket)
+	if n<0 { return false }
+	s.ticket = 0
+	s.pipeline = n
+	p.waiting -= 1
+	if n==0 { _fault(p, g, "model pipeline: ") }
+	return true
+}
+
+fn _got(s: _Pipeline) -> Got {
+	return Got { pipeline: s.pipeline, state: s.ticket!=0 ? State.Later : s.pipeline!=0 ? State.Ready : State.Failed }
+}
+
+// The pipeline for a choice. `rays`: the text of the graph of a surface for OpenGL and for Metal, if the choice has one. A program that failed is
+// not tried again.
+fn program(p: Programs, g: gpu.Gpu, c: model_choice.Choice, rays: [model_texts.RayText], ahead: bool) -> Got {
+	let shader_row = shader_row(c)
+	let row = _pipeline_row(c, shader_row)
+	let number = _number(row)
+	if let s = _find_pipeline(p, row, number) {
+		if s.ticket!=0 { _pipeline_done(p, g, s) } else if c.sky&&s.pipeline==0 { p.error = "HDR environment model pipeline unavailable" }
+		return _got(s)
+	}
+	if c.ray!=0&&p.rays>=MOST_RAY_PROGRAMS { return Got { pipeline: 0, state: State.Failed } }
+	let later = ahead||p.beside
+	let shader_number = _number(shader_row)
+	let shader = _find_shader(p, shader_row, shader_number)??_new_shader(p, g, c, shader_row, shader_number, rays, later)
+	if !_shader_done(p, g, shader) { return Got { pipeline: 0, state: State.Later } }
+	let s = _Pipeline { row: row, pipeline: 0, ticket: 0 }
+	if shader.shader!=0 {
+		let d = pipeline_of(c, shader.shader)
+		if later {
+			s.ticket = draw.pipeline_later(g, d)
+			p.waiting += s.ticket!=0 ? 1 : 0
+			_pipeline_done(p, g, s)
+		} else { s.pipeline = draw.create_pipeline(g, d) }
+		if s.pipeline==0&&s.ticket==0 { _fault(p, g, "model pipeline: ") }
+	}
+	if !has(p.pipelines, number) { p.pipelines[number] = [] }
+	push(p.pipelines[number], s)
+	p.rays += c.ray!=0 ? 1 : 0
+	return _got(s)
+}
+
+// ---- Before the first frame
+
+// How a model will be drawn. A game that draws it in one way only saves most of the programs.
+struct Forms {
+	many, fades, lines, receivers: bool
+}
+
+struct _Warm {
+	later, failed: bool
+}
+
+fn _in_list(all: [int], x: int) -> bool {
+	for a in all { if a==x { return true } }
+	return false
+}
+
+fn _warm_lit(p: Programs, g: gpu.Gpu, pipeline: int, out: _Warm) {
+	if _in_list(p.lit_failed, pipeline) {
+		out.failed = true
+		return
+	}
+	if _in_list(p.lit_waiting, pipeline) {
+		out.later = true
+		return
+	}
+	let s = draw.warm(g, pipeline, draw.RGBA16F)
+	if s==draw.PENDING {
+		out.later = true
+		push(p.lit_waiting, pipeline)
+	}
+	if s==draw.FAILED {
+		out.failed = true
+		_lit_failed(p, g, pipeline)
+	}
+}
+
+fn _lit_failed(p: Programs, g: gpu.Gpu, pipeline: int) {
+	push(p.lit_failed, pipeline)
+	p.lit_lost += 1
+	_fault(p, g, "model HDR pipeline: ")
+}
+
+fn _warm_one(p: Programs, g: gpu.Gpu, pass: model_choice.Pass, it: model_queue.Item, phase: item_rows.Phase, many: bool, out: _Warm) {
+	let a = model_choice.ask(phase, many)
+	a.fine = false
+	a.ahead = true
+	let choice = model_choice.choose(pass, it, a)
+	if let c = choice {
+		if c.trouble!="" {
+			p.error = c.trouble
+			return
+		}
+		let got = program(p, g, c, [], true)
+		if got.state==State.Ready { _warm_lit(p, g, got.pipeline, out) } else if got.state==State.Later { out.later = true } else { out.failed = true }
+	}
+}
+
+fn _warm_forms(p: Programs, g: gpu.Gpu, pass: model_choice.Pass, it: model_queue.Item, f: Forms, looks: [drawn_model.Look], out: _Warm) {
+	for many in [false, true] {
+		if many&&!f.many { continue }
+		it.looks = []
+		it.n.tint.w = 1.0
+		_warm_one(p, g, pass, it, item_rows.Phase.Shadow, many, out)
+		_warm_one(p, g, pass, it, item_rows.Phase.Solid, many, out)
+		// People on board and roofs fade: nothing should be compiled while they move.
+		if f.fades {
+			it.n.tint.w = 0.5
+			_warm_one(p, g, pass, it, item_rows.Phase.Solid, many, out)
+			it.n.flags = drawn_model.FADES_SOLID
+			_warm_one(p, g, pass, it, item_rows.Phase.Solid, many, out)
+			it.n.tint.w = 1.0
+			it.n.flags = 0
+		}
+		if f.lines { _warm_one(p, g, pass, it, item_rows.Phase.Outline, many, out) }
+		_warm_one(p, g, pass, it, item_rows.Phase.DepthAfter, many, out)
+		if len(looks)>0 {
+			it.looks = looks
+			_warm_one(p, g, pass, it, item_rows.Phase.Solid, many, out)
+		}
+	}
+}
+
+struct _Around { capture: model_choice.Capture, extra: model_choice.Extra, rooms: bool }
+
+fn _passes(p: Programs, pass: model_choice.Pass, f: Forms) -> [_Around] {
+	let out: [_Around] = []
+	let plain = model_choice.Capture.None
+	for rooms in [false, true] {
+		if rooms&&(!pass.rooms||pass.quality==0) { continue }
+		push(out, _Around { capture: pass.capture, extra: pass.extra, rooms: rooms })
+		if p.seen.extra { push(out, _Around { capture: plain, extra: model_choice.Extra.Surface, rooms: rooms }) }
+		if p.seen.shine { push(out, _Around { capture: plain, extra: model_choice.Extra.Shine, rooms: rooms }) }
+	}
+	if p.seen.material&&f.receivers { push(out, _Around { capture: model_choice.Capture.Material, extra: model_choice.Extra.None, rooms: false }) }
+	if p.seen.surface&&f.receivers { push(out, _Around { capture: model_choice.Capture.Surface, extra: model_choice.Extra.None, rooms: false }) }
+	return out
+}
+
+// Makes all programs that a model with these materials can need, for each pass that frames have had so far. To be called until it is Ready or Failed.
+// `rooms` of the pass: reflections of rooms are wanted, ready or not.
+fn warm(p: Programs, g: gpu.Gpu, pass: model_choice.Pass, m: drawn_model.Model, looks: [drawn_model.Look], f: Forms) -> State {
+	let out = _Warm { later: false, failed: false }
+	var levels = false
+	var batches = false
+	for mesh in m.meshes {
+		levels = levels||len(mesh.simpler)>0
+		batches = batches||len(mesh.batches)>0
+	}
+	let capture = pass.capture
+	let extra = pass.extra
+	let rooms = pass.rooms
+	for a in _passes(p, pass, f) {
+		pass.capture = a.capture
+		pass.extra = a.extra
+		pass.rooms = a.rooms
+		for l in looks {
+			for baked in [false, true] {
+				if baked&&!m.has_baked { continue }
+				for fading in [false, true] {
+					if fading&&!(levels&&f.fades) { continue }
+					let it = model_queue.plain_item(m, l)
+					it.n.baked = baked
+					it.n.joints = len(m.skins)==0||baked ? -1 : 0
+					it.n.fade = fading ? 0.5 : 1.0
+					_warm_forms(p, g, pass, it, f, batches ? looks : [], out)
+				}
+			}
+		}
+	}
+	pass.capture = capture
+	pass.extra = extra
+	pass.rooms = rooms
+	return out.failed ? State.Failed : out.later ? State.Later : State.Ready
+}
+
+// A frame has had this pass: later models are made ready for it too.
+fn saw(p: Programs, pass: model_choice.Pass, phase: item_rows.Phase) {
+	if phase!=item_rows.Phase.Solid&&phase!=item_rows.Phase.Clear { return }
+	if pass.capture==model_choice.Capture.Material { p.seen.material = true }
+	if pass.capture==model_choice.Capture.Surface { p.seen.surface = true }
+	if phase!=item_rows.Phase.Solid { return }
+	if pass.extra!=model_choice.Extra.None { p.seen.extra = true }
+	if pass.extra==model_choice.Extra.Shine { p.seen.shine = true }
+}
+
+fn _poll_lit(p: Programs, g: gpu.Gpu) {
+	let left: [int] = []
+	for pipeline in p.lit_waiting {
+		p.polls += 1
+		let s = draw.warm(g, pipeline, draw.RGBA16F)
+		if s==draw.READY { p.lit_ready += 1 } else if s==draw.FAILED { _lit_failed(p, g, pipeline) } else { push(left, pipeline) }
+	}
+	p.lit_waiting = left
+}
+
+fn _waiting_shaders(p: Programs) -> int {
+	var n = 0
+	for k in keys(p.shaders) { for s in p.shaders[k] { n += s.ticket!=0 ? 1 : 0 } }
+	return n
+}
+
+// Looks after what is being made; true while there is any. The models themselves need not be there.
+fn poll(p: Programs, g: gpu.Gpu) -> bool {
+	_poll_lit(p, g)
+	for k in keys(p.shaders) { for s in p.shaders[k] { _shader_done(p, g, s) } }
+	if p.waiting>0 { for k in keys(p.pipelines) { for s in p.pipelines[k] { _pipeline_done(p, g, s) } } }
+	return is_busy(p)
+}
+
+fn is_busy(p: Programs) -> bool = p.waiting>0||len(p.lit_waiting)>0||_waiting_shaders(p)>0
+
+struct Counts {
+	shaders, pipelines, lit: int
+	polls, ready, lost: long
+}
+
+fn counts(p: Programs) -> Counts {
+	return Counts { shaders: _waiting_shaders(p), pipelines: p.waiting, lit: len(p.lit_waiting), polls: p.polls, ready: p.lit_ready, lost: p.lit_lost }
+}
+
+// ---- The end of them
+
+fn _take(p: Programs) -> _Old {
+	let o = _Old { pipelines: [], shaders: [], token: 0 }
+	for k in keys(p.pipelines) { for s in p.pipelines[k] { if s.pipeline!=0 { push(o.pipelines, s.pipeline) } } }
+	for k in keys(p.shaders) { for s in p.shaders[k] { if s.shader!=0 { push(o.shaders, s.shader) } } }
+	p.pipelines = {}
+	p.shaders = {}
+	p.waiting = 0
+	p.rays = 0
+	p.lit_waiting = []
+	p.lit_failed = []
+	return o
+}
+
+fn _destroy(g: gpu.Gpu, o: _Old) {
+	for x in o.pipelines { draw.destroy_pipeline(g, x) }
+	for x in o.shaders { draw.destroy_shader(g, x) }
+}
+
+// Another quality or another number of things in a draw: all are made anew. The old ones go when the card is done with them (`sweep`).
+fn retire(p: Programs, g: gpu.Gpu) {
+	let o = _take(p)
+	if len(o.pipelines)+len(o.shaders)==0 { return }
+	o.token = gpu.begin_retirement(g)
+	push(p.old, o)
+}
+
+fn sweep(p: Programs, g: gpu.Gpu) {
+	let left: [_Old] = []
+	for o in p.old { if _is_free(g, o) { _destroy(g, o) } else { push(left, o) } }
+	p.old = left
+}
+
+fn _is_free(g: gpu.Gpu, o: _Old) -> bool {
+	// There was no mark to be had: another try.
+	if o.token==0 {
+		o.token = gpu.begin_retirement(g)
+		return false
+	}
+	let s = gpu.retirement(g, o.token)
+	if s==gpu.PENDING { return false }
+	let failed = s==gpu.FAILED
+	if failed&&!gpu.wait_resources(g) { return false }
+	gpu.end_retirement(g, o.token, failed)
+	return true
+}
+
+// The card has to be at rest.
+fn destroy(p: Programs, g: gpu.Gpu) {
+	_destroy(g, _take(p))
+	for o in p.old { _destroy(g, o) }
+	p.old = []
+}
