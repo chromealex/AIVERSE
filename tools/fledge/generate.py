@@ -29,6 +29,7 @@ LIBRARIES = {
     "nemi_gfx_fdg": ROOT / "engine/gfx/fledge",
     "nemi_cpu_fdg": ROOT / "engine/gfx/cpu/fledge",
     "nemi_d3d_fdg": ROOT / "engine/gfx/d3d/fledge",
+    "nemi_net_fdg": ROOT / "engine/net/fledge",
     "nemi_menus_fdg": ROOT / "engine/ui/fledge",
     "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
     "nemi_anatomy_fdg": ROOT / "demos/anatomy-fps-spas/fledge",
@@ -143,8 +144,9 @@ def portable(name, wide, narrow, made_by):
     if not glue:
         sys.exit("no functions for JavaScript found in the 32-bit C: has the compiler changed?")
     # the numbers of the layout checks are those of WebAssembly, and other 32-bit processors align otherwise
-    narrow = [line for line in narrow.splitlines() if not LAYOUT.match(line)]
-    if not any(LAYOUT.match(line) for line in wide):
+    lines = narrow.splitlines()
+    narrow = [line for line in lines if not LAYOUT.match(line)]
+    if len(narrow) < len(lines) and not any(LAYOUT.match(line) for line in wide):  # a library without structs has none
         sys.exit("no layout checks found in the generated C: has the compiler changed?")
     out = [
         f"// Made by {made_by}. Do not edit.",
