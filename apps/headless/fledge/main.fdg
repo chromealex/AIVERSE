@@ -1,0 +1,54 @@
+// Files and streams for apps/headless. The game module owns the match and playback.
+// GPU-TWIN and SIMD exempt for file access, environment and command dispatch.
+use cli
+use encoding
+use fs
+use game/headless_cli
+use game/num
+use process
+use standalone_build
+
+// The existing standard cli diagnostic writer preserves stderr without log prefixes.
+extern fn _stderr(text: str) = "fdg_cli_eprint"
+
+fn _read(file: str) -> [u8]! {
+	let info = fs.info(file)?
+	if !info.is_file { fail("expected a file") }
+	return encoding.bytes(fs.read(file, 0, info.size)?)
+}
+
+fn _write(file: str, data: [u8]) -> bool {
+	if let _ = fs.write(file, str(data)) { return true }
+	return false
+}
+
+// TemplatesDir.h and UserData.h. A standalone build has no CMake install path.
+fn _templates() -> str {
+	let configured = process.env("NEMI_TEMPLATES_DIR")??""
+	if configured!="" { return configured }
+	for name in fs.list("./templates")??[] {
+		if let info = fs.info("./templates/"+name+"/game.json") {
+			if info.is_file { return "./templates" }
+		}
+	}
+	let packages = process.env("NEMI_PACKAGES_HOME")??""
+	if packages!="" { return fs.join(packages, "templates") }
+	let user = process.env(target.os=="windows" ? "USERPROFILE" : "HOME")??""
+	let home = user=="" ? "." : user
+	let current = fs.join(home, ".nemi/packages")
+	let legacy = fs.join(home, ".aiverse/packages")
+	return fs.join(!fs.exists(current)&&fs.exists(legacy) ? legacy : current, "templates")
+}
+
+fn _build() -> str {
+	let os = target.os=="macos" ? "apple" : target.os
+	let arch = target.arch=="x86_64" ? "x64" : target.arch
+	return standalone_build.PREFIX+os+"-"+arch+"|"+(num.FLOAT ? "float" : "deterministic")
+}
+
+fn main() {
+	let reply = headless_cli.run(args(), fs.join(_templates(), "skirmish"), _build(), _read, _write)
+	if reply.out!="" { print(reply.out) }
+	if reply.error!="" { _stderr(reply.error+"\n") }
+	exit(reply.code)
+}
