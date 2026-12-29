@@ -120,6 +120,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
+| Operations on materials; materials.json and the files of the materials, saved all or none | `apps/editor/fledge/material_ops.fdg`, `material_library.fdg` | a part of `MaterialOps.cpp`; the host is `MaterialLibrary.cpp` |
 | Work of the game wizard: answers, plan, steps, report | `apps/editor/fledge/wizard_work.fdg`, `wizard_ops.fdg` | `GameWizard.cpp` but its host, `GameWizardContent.cpp`, `GameWizardMeta.cpp`, `WizardOps.cpp`, `StudioGameWizard.h` |
 | Where the program of an AI agent is and how it starts | `apps/editor/fledge/agent_cli.fdg` | a part of `WizardAgent.cpp` |
 | Studio built for one project: its command, programs, whether it is still good | `apps/editor/fledge/native_build.fdg` | most of `NativeBuild.cpp` |

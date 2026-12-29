@@ -270,11 +270,24 @@ steps with all files that they write, the report. `wizard_ops.fdg` has its three
 command that starts it. The host is `GameWizard.cpp`: downloads, pictures, matches with bots, the open project. `WizardSpec` is gone: the answers are a
 document. `GameWizardContent.cpp`, `GameWizardMeta.cpp`, `WizardOps.cpp`, `Wizard.cpp` and `StudioGameWizard.h` went.
 
-Checked against the old code: 190 games made from random answers, templates and folders of art, 27 of these with matches of bots, all files of the
+Checked against the old code: 300 games made from random answers, templates and folders of art, 15 of these with matches of bots, all files of the
 projects the same; 2,900 random plans; 20,000 random sets of answers of the window of Studio; seven places of the programs `claude` and `codex` with
 made-up programs, and what they get. Differences: a game whose rules have no resources gets no empty "resources" when the start of resources is changed; a number
 such as `1.7e3` is accepted for a whole number; texts in a folder of art are read in the order of their names, before in that of the disk.
 `tests/fledge/wizard.cpp` and `tests/fledge/editor_ops.cpp` (574 names) pass. Not run: `tests/tests_editor.cpp` (its wizard tests are changed, syntax
 only), `StudioHost.cpp` (its headers are not here), Windows, macOS, a build of the whole.
+
+## Stage 120: the library of materials
+
+`material_ops.fdg` has eleven operations: the material_* ones, texture_patterns and texture_generate. `material_library.fdg` reads and writes
+materials.json and the files of the materials, puts all back if something goes wrong, and gives old materials files. The host is `MaterialLibrary.cpp`:
+the lock of the project, models, what the engine says about a graph, a neural material, MACRO relief and light under the skin, made-up pictures. The C++
+functions of `MaterialOps.h` stay as calls of the steps, for Studio. `MaterialOps.cpp` still has the graphs of textures.
+
+Checked against the old code: 25,918 random calls in 36 projects, answers and all files the same; 600 random libraries through the C++ functions (moved files,
+old materials, links, a busy lock), the same. Differences: a PNG has other bytes with the same picture, made by the one encoder of
+`tools/branding`; of two wrong parameters of texture_generate the path may be named first; a refused change leaves no empty `asset-history.lock`.
+`tests/fledge/editor_ops.cpp` (585 names) and the tests in `material_rules.fdg` pass; `StudioSession.cpp` and `tests_gameplay_kits.cpp`: syntax only.
+Not run: `StudioHost.cpp` (its headers are not here), Windows, macOS, a build of the whole.
 
 Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.

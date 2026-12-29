@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <limits>
 #include <map>
+#include <optional>
 #include "engine/render/Model.h"
 #include "engine/render/graph/TextureGraph.h"
 #include <span>
@@ -37,5 +38,7 @@ void saveMaterialLibrary(Workspace& ws, const Json& lib, const std::string& what
 std::vector<std::string> checkMaterial(const Json& m);
 // Subsurface parameter catalog and presets (engine/render/Subsurface.h) for MCP and Studio panels.
 Json subsurfaceCatalogJson();
+// What material_ops.fdg asks: "material.<what>"; nullopt when it is not one of these.
+std::optional<Json> materialAnswer(Workspace& ws, const std::string& what, const Json& with);
 
 } // namespace nemi::editor
