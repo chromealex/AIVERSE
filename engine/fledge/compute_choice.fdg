@@ -1,0 +1,320 @@
+// The choice of a path for each algorithm of a host, and all that a host has for it: engine/compute/ComputePolicy.h and ComputeRuntime.h. The rules
+// are in compute_policy.fdg. Any thread may choose; the rest is for the thread of the host.
+use compute_policy
+use compute_profile
+use compute_twins
+use gpu
+
+const _PATH = 0 // that the policy wants
+const _RUNS = 1 // that the last call took
+const _SIZE = 2 // elements of the last call
+const _LOG = 64
+
+struct Policy {
+	rows: [compute_policy.ComputeTwin]
+	log: compute_policy.Log
+	calls: atomics
+	deterministic: atomic // the simulation takes only the same bits
+}
+
+fn new_policy() -> Policy {
+	let rows = array(compute_twins.COUNT, compute_policy.ComputeTwin {
+		cpu: 0.0, gpu: 0.0, gpu_host: 0.0, switched: 0, probed: 0, elements: 0, confirm: 0, mode: compute_policy.MODE_AUTO, path: compute_policy.CPU,
+		probe_return: compute_policy.CPU, available: false, live: false, probing: false
+	})
+	for i in 0..len(rows) { rows[i].live = compute_twins.live(compute_twins.twin(i)) }
+	let log = array(_LOG, compute_policy.ComputeSwitch { frame: 0, cpu_ms: 0.0, gpu_ms: 0.0, twin: 0, from: 0, to: 0, reason: 0 })
+	return Policy { rows, log: compute_policy.Log { log, counts: [0, 0] }, calls: atomics(3*len(rows)), deterministic: atomic(0) }
+}
+
+fn _apply(p: Policy, twin: int) {
+	p.rows[twin].elements = atomic_get(p.calls, 3*twin+_SIZE)
+	compute_policy.apply(p.rows, p.log, twin)
+	atomic_set(p.calls, 3*twin+_PATH, p.rows[twin].path)
+}
+
+// Only when its kernels are known to run on this device.
+fn set_gpu(p: Policy, twin: int, available: bool) {
+	if !compute_twins.known(twin) { return }
+	p.rows[twin].available = available&&compute_twins.has_gpu(compute_twins.twin(twin))
+	_apply(p, twin)
+}
+
+fn set_mode(p: Policy, twin, mode: int) {
+	if !compute_twins.known(twin) { return }
+	p.rows[twin].mode = mode
+	_apply(p, twin)
+}
+
+fn set_all_modes(p: Policy, mode: int) { for i in 0..len(p.rows) { set_mode(p, i, mode) } }
+
+fn set_deterministic(p: Policy, on: bool) { atomic_set(p.deterministic, on ? 1 : 0) }
+
+// What a call with so many elements costs, before one has run; 0: not known.
+fn seed(p: Policy, twin, elements: int, cpu_ms, gpu_ms: f64) {
+	if !compute_twins.known(twin)||elements==0 { return }
+	if cpu_ms>0.0 { p.rows[twin].cpu = cpu_ms/f64(elements) }
+	if gpu_ms>0.0 { p.rows[twin].gpu = gpu_ms/f64(elements) }
+	atomic_cas(p.calls, 3*twin+_SIZE, 0, elements)
+}
+
+fn _of(p: Policy, twin, what: int) -> int = compute_twins.known(twin) ? int(atomic_get(p.calls, 3*twin+what)) : 0
+
+fn mode(p: Policy, twin: int) -> int = compute_twins.known(twin) ? p.rows[twin].mode : compute_policy.MODE_CPU
+fn has_gpu(p: Policy, twin: int) -> bool = compute_twins.known(twin)&&p.rows[twin].available
+fn wanted(p: Policy, twin: int) -> int = _of(p, twin, _PATH)
+fn running(p: Policy, twin: int) -> int = _of(p, twin, _RUNS)
+fn last_elements(p: Policy, twin: int) -> int = _of(p, twin, _SIZE)
+
+// What a host gives to those who calculate; without it all runs on the CPU and nothing is counted.
+struct Context {
+	profiler: compute_profile.Profiler?
+	policy: Policy?
+}
+
+struct Call {
+	elements: int // 0: as many as always
+	safe: bool // here the path may change also where the results are not the same bits
+	simulates: bool // the result goes into the simulation
+}
+
+// The path for this call.
+fn choose(p: Policy?, twin: int, c: Call) -> int {
+	if !compute_twins.known(twin) { return compute_policy.CPU }
+	if let q = p {
+		let row = q.rows[twin]
+		if c.simulates&&atomic_get(q.deterministic)!=0&&compute_twins.twin(twin).check!=compute_twins.TwinCheck.BitExact { return compute_policy.CPU }
+		if c.elements!=0 { atomic_set(q.calls, 3*twin+_SIZE, c.elements) }
+		let want = wanted(q, twin)
+		let runs = running(q, twin)
+		if want==runs||!row.live&&!c.safe&&row.mode==compute_policy.MODE_AUTO { return runs }
+		atomic_set(q.calls, 3*twin+_RUNS, want)
+		return want
+	}
+	return compute_policy.CPU
+}
+
+// Once a frame after compute_profile.end_frame: learns what the calls cost and decides again. The profiler has to watch.
+fn end_frame(p: Policy, seen: compute_profile.Profiler, load: compute_policy.Load) {
+	for i in 0..len(p.rows) { p.rows[i].elements = atomic_get(p.calls, 3*i+_SIZE) }
+	let before = p.log.counts[1]
+	compute_policy.frame(p.rows, p.log, seen.last.twins, compute_profile.take_gpu(seen), load)
+	if before==p.log.counts[1] { return }
+	for i in 0..len(p.rows) { atomic_set(p.calls, 3*i+_PATH, p.rows[i].path) }
+}
+
+// The last changes, the oldest first.
+fn switches(p: Policy) -> [compute_policy.ComputeSwitch] {
+	let count = p.log.counts[1]
+	let n = int(min(count, _LOG))
+	return map(range(0, n), k => p.log.log[int((count-n+k)%_LOG)])
+}
+
+fn mode_name(mode: int) -> str = mode==compute_policy.MODE_CPU ? "cpu" : mode==compute_policy.MODE_GPU ? "gpu" : "auto"
+
+fn mode_of(name: str, other: int) -> int {
+	if name=="auto" { return compute_policy.MODE_AUTO }
+	if name=="cpu"||name=="off" { return compute_policy.MODE_CPU }
+	return name=="gpu" ? compute_policy.MODE_GPU : other
+}
+
+fn reason_name(why: int) -> str {
+	let names = ["mode", "gpu-unavailable", "gpu-bound", "cpu-bound", "faster", "probe", "probe-done", "thermal"]
+	return why>=0&&why<len(names) ? names[why] : names[0]
+}
+
+// ---- of a host
+
+const HISTORY = 120
+
+struct Past {
+	cpu_ms, gpu_ms: f64 // of the frame
+	compute_cpu, compute_gpu: f64 // of the algorithms in it
+}
+
+struct Runtime {
+	profiler: compute_profile.Profiler
+	policy: Policy
+	make: fn() -> gpu.Gpu? // a device of its own, as a twin waits for its frame and the window's may not
+	device: gpu.Gpu?
+	timer: compute_profile.Timer
+	tried: bool
+	frames: long
+	seen: [bool]
+	averages: [f64] // milliseconds in a frame, two for each: CPU, GPU
+	past: [Past]
+}
+
+fn new_runtime(make: fn() -> gpu.Gpu?, mode: int) -> Runtime {
+	let r = Runtime {
+		profiler: compute_profile.new_profiler(), policy: new_policy(), make, device: none, timer: compute_profile.new_timer(), tried: false, frames: 0,
+		seen: array(compute_twins.COUNT, false), averages: array(2*compute_twins.COUNT, 0.0), past: []
+	}
+	compute_profile.watch(r.profiler, true)
+	set_all_modes(r.policy, mode)
+	return r
+}
+
+// Made when it is first asked for; none if there is none or it is broken.
+fn device(r: Runtime) -> gpu.Gpu? {
+	if r.tried { return r.device }
+	r.tried = true
+	if let g = r.make() { if gpu.healthy(g) { r.device = g } }
+	return r.device
+}
+
+// Once a frame, after the simulation.
+fn frame(r: Runtime, cpu_ms, gpu_ms: f64, throttled: bool) {
+	if let g = r.device { compute_profile.poll(r.timer, g) }
+	compute_profile.resolve(r.profiler, r.timer)
+	compute_profile.end_frame(r.profiler, r.frames, cpu_ms, gpu_ms)
+	end_frame(r.policy, r.profiler, compute_policy.Load { cpu: cpu_ms, gpu: gpu_ms, throttled })
+	let sums: [f32] = [0.0, 0.0]
+	compute_policy.averages(r.profiler.last.twins, r.seen, r.averages, sums)
+	let p = Past { cpu_ms, gpu_ms, compute_cpu: f64(sums[0]), compute_gpu: f64(sums[1]) }
+	if len(r.past)<HISTORY { push(r.past, p) } else { r.past[int(r.frames%HISTORY)] = p }
+	r.frames += 1
+}
+
+// The oldest first.
+fn history(r: Runtime) -> [Past] {
+	let n = len(r.past)
+	let first = r.frames-n
+	return map(range(0, n), k => r.past[int((first+k)%HISTORY)])
+}
+
+fn average(r: Runtime, twin, path: int) -> f64 = compute_twins.known(twin)&&r.seen[twin] ? r.averages[2*twin+path] : 0.0
+
+// Whoever uses the device has to be gone.
+fn shutdown(r: Runtime) {
+	if let g = r.device { gpu.wait_submitted(g) }
+	r.device = none
+}
+
+// ---- tests
+
+fn _run(p: Policy, seen: compute_profile.Profiler, frames: int, cpu, gpu_ms: f64, throttled: bool) {
+	for i in 0..frames {
+		compute_profile.end_frame(seen, i, cpu, gpu_ms)
+		end_frame(p, seen, compute_policy.Load { cpu, gpu: gpu_ms, throttled })
+	}
+}
+
+fn _watching() -> compute_profile.Profiler {
+	let p = compute_profile.new_profiler()
+	compute_profile.watch(p, true)
+	return p
+}
+
+fn _reason(p: Policy) -> str {
+	let all = switches(p)
+	return reason_name(all[len(all)-1].reason)
+}
+
+const _CPU = compute_policy.CPU
+const _GPU = compute_policy.GPU
+
+test "the CPU until a GPU is known to do it" {
+	let p = new_policy()
+	let orca = compute_twins.index("nav.orca")
+	let bare = compute_twins.index("mods.resolve")
+	let c = Call { elements: 0, safe: false, simulates: false }
+	assert choose(p, orca, c)==_CPU&&choose(none, orca, c)==_CPU&&choose(p, -1, c)==_CPU
+	set_mode(p, orca, compute_policy.MODE_GPU)
+	assert choose(p, orca, c)==_CPU
+	set_gpu(p, orca, true)
+	assert choose(p, orca, c)==_GPU
+	set_mode(p, orca, compute_policy.MODE_CPU)
+	assert choose(p, orca, c)==_CPU
+	set_gpu(p, bare, true)
+	assert !has_gpu(p, bare)
+	let log = switches(p)
+	assert len(log)==2&&reason_name(log[0].reason)=="mode"&&log[0].to==_GPU
+	assert mode_of("off", 0)==compute_policy.MODE_CPU&&mode_of("gpu", 0)==compute_policy.MODE_GPU&&mode_of("bogus", 0)==compute_policy.MODE_AUTO
+}
+
+test "what the frame waits for decides" {
+	let p = new_policy()
+	let seen = _watching()
+	let orca = compute_twins.index("nav.orca")
+	let c = Call { elements: 4096, safe: false, simulates: false }
+	set_gpu(p, orca, true)
+	seed(p, orca, 4096, 4.0, 1.0)
+	assert choose(p, orca, c)==_CPU
+	_run(p, seen, compute_policy.CONFIRM_FRAMES-1, 20.0, 5.0, false)
+	assert wanted(p, orca)==_CPU
+	_run(p, seen, compute_policy.DWELL_FRAMES, 20.0, 5.0, false)
+	assert wanted(p, orca)==_GPU&&_reason(p)=="cpu-bound"&&choose(p, orca, c)==_GPU
+	_run(p, seen, compute_policy.CONFIRM_FRAMES, 6.0, 30.0, false)
+	assert wanted(p, orca)==_GPU
+	_run(p, seen, compute_policy.DWELL_FRAMES, 6.0, 30.0, false)
+	assert wanted(p, orca)==_CPU&&_reason(p)=="gpu-bound"
+	let before = len(switches(p))
+	_run(p, seen, 500, 8.0, 8.0, false)
+	assert len(switches(p))<=before+1
+}
+
+test "other bits only where that is safe" {
+	let p = new_policy()
+	let seen = _watching()
+	let mesh = compute_twins.index("spatial.mesh_sdf")
+	let orca = compute_twins.index("nav.orca")
+	set_gpu(p, mesh, true)
+	seed(p, mesh, 1000, 6.0, 1.0)
+	_run(p, seen, compute_policy.DWELL_FRAMES+compute_policy.CONFIRM_FRAMES, 20.0, 4.0, false)
+	assert wanted(p, mesh)==_GPU&&choose(p, mesh, Call { elements: 1000, safe: false, simulates: false })==_CPU&&running(p, mesh)==_CPU
+	assert choose(p, mesh, Call { elements: 1000, safe: true, simulates: false })==_GPU
+	assert choose(p, mesh, Call { elements: 1000, safe: false, simulates: false })==_GPU
+	set_deterministic(p, true)
+	set_gpu(p, orca, true)
+	set_all_modes(p, compute_policy.MODE_GPU)
+	assert choose(p, mesh, Call { elements: 0, safe: true, simulates: true })==_CPU
+	assert choose(p, mesh, Call { elements: 0, safe: true, simulates: false })==_GPU
+	assert choose(p, orca, Call { elements: 0, safe: false, simulates: true })==_GPU
+}
+
+test "heat, a try of the other path, and costs that are learned" {
+	let orca = compute_twins.index("nav.orca")
+	let seen = _watching()
+	let hot = new_policy()
+	set_gpu(hot, orca, true)
+	set_mode(hot, orca, compute_policy.MODE_GPU)
+	set_mode(hot, orca, compute_policy.MODE_AUTO)
+	seed(hot, orca, 1000, 1.2, 1.0)
+	_run(hot, seen, compute_policy.DWELL_FRAMES+compute_policy.CONFIRM_FRAMES, 10.0, 15.9, true)
+	assert wanted(hot, orca)==_CPU&&_reason(hot)=="thermal"
+	let p = new_policy()
+	set_gpu(p, orca, true)
+	seed(p, orca, 1000, 2.0, 0.0)
+	_run(p, seen, compute_policy.PROBE_FRAMES, 10.0, 5.0, false)
+	assert wanted(p, orca)==_GPU&&_reason(p)=="probe"
+	_run(p, seen, 1, 10.0, 5.0, false)
+	assert wanted(p, orca)==_CPU&&_reason(p)=="probe-done"
+	let q = new_policy()
+	set_gpu(q, orca, true)
+	choose(q, orca, Call { elements: 500, safe: false, simulates: false })
+	compute_profile.add_call(seen, orca, compute_profile.CPU, 2000000)
+	_run(q, seen, 1, 10.0, 5.0, false)
+	assert abs(q.rows[orca].cpu-2.0/500.0)<1e-9&&seen.last.twins[orca].cpu_calls==1&&len(seen.frames)==0
+}
+
+fn _no_device(asked: [int]) -> gpu.Gpu? {
+	asked[0] += 1
+	return none
+}
+
+test "a host" {
+	let asked = [0]
+	let orca = compute_twins.index("nav.orca")
+	let r = new_runtime(() => _no_device(asked), compute_policy.MODE_GPU)
+	assert device(r)==none&&device(r)==none&&asked[0]==1&&mode(r.policy, orca)==compute_policy.MODE_GPU
+	assert choose(r.policy, orca, Call { elements: 0, safe: false, simulates: false })==_CPU
+	compute_profile.add_call(r.profiler, orca, compute_profile.CPU, 1000000)
+	frame(r, 10.0, 4.0, false)
+	assert r.frames==1&&r.profiler.last.twins[orca].cpu_calls==1&&r.profiler.last.cpu_ms==10.0
+	assert average(r, orca, compute_profile.CPU)==compute_policy.AVERAGE&&abs(history(r)[0].compute_cpu-1.0)<1e-6
+	for i in 0..130 { frame(r, f64(i), 0.0, false) }
+	let past = history(r)
+	assert len(past)==HISTORY&&past[0].cpu_ms==10.0&&past[HISTORY-1].cpu_ms==129.0
+	shutdown(r)
+}
