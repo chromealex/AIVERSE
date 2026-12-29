@@ -1,0 +1,96 @@
+// Web requests of Windows through WinHTTP, with the TLS and the proxy of the system. Each runs on a thread of its own from start to end.
+// GPU-TWIN: exempt - calls of the operating system.
+use http_java
+use http_text
+use native
+
+const AUTOMATIC_PROXY = 4
+const DEFAULT_PROXY = 0
+const SECURE = 0x800000
+const STATUS_NUMBER = 0x20000013 // the status as a number
+const RAW_HEADERS = 22
+const REDIRECT_POLICY = 88
+const TIMED_OUT = 12002
+
+struct _Win {
+	lib: long
+	last: long // GetLastError
+	why: fn(str)
+}
+
+fn _do(w: _Win, name: str, arguments: [long]) -> long {
+	return native.call_many(native.symbol(w.lib, "WinHttp"+name), arguments)
+}
+
+fn _failed(w: _Win, what: str, step: int) -> int {
+	let code = native.small(native.call(w.last, 0, 0, 0, 0, 0))
+	w.why($"{what} failed (error {code})")
+	return code==TIMED_OUT ? step|http_java.LATE : step
+}
+
+fn request(w: http_java.Wish, host: http_java.Host, why: fn(str)) -> int {
+	let win = _Win { lib: native.library(["winhttp.dll"]), last: native.symbol(native.library(["kernel32.dll"]), "GetLastError"), why: why }
+	if let to = http_text.address(w.address) { return _connect(win, w, to, host) }
+	why("bad URL "+w.address)
+	return http_java.ADDRESS
+}
+
+fn _connect(win: _Win, w: http_java.Wish, to: http_text.Address, host: http_java.Host) -> int {
+	let agent = native.wide("Nemi/1")
+	let name = native.wide(to.host)
+	var session = _do(win, "Open", [native.at_shorts(agent), AUTOMATIC_PROXY, 0, 0, 0])
+	if session==0 { session = _do(win, "Open", [native.at_shorts(agent), DEFAULT_PROXY, 0, 0, 0]) } // before Windows 8.1
+	if session!=0&&w.alone { _do(win, "SetTimeouts", [session, w.connect, w.connect, w.read, w.read]) }
+	let server = session==0 ? 0 : _do(win, "Connect", [session, native.at_shorts(name), to.port, 0])
+	let out = _request(win, w, to, server, host)
+	if server!=0 { _do(win, "CloseHandle", [server]) }
+	if session!=0 { _do(win, "CloseHandle", [session]) }
+	return out
+}
+
+fn _request(win: _Win, w: http_java.Wish, to: http_text.Address, server: long, host: http_java.Host) -> int {
+	let method = native.wide(w.method)
+	let path = native.wide(to.path)
+	let q = server==0 ? 0 : _do(win, "OpenRequest", [server, native.at_shorts(method), native.at_shorts(path), 0, 0, 0, to.secure ? SECURE : 0])
+	if q==0 { return _failed(win, "WinHttpOpenRequest", http_java.OPENING) }
+	let out = _exchange(win, w, q, host)
+	_do(win, "CloseHandle", [q])
+	return out
+}
+
+fn _exchange(win: _Win, w: http_java.Wish, q: long, host: http_java.Host) -> int {
+	let number = [0]
+	let size = [4]
+	if !w.follow&&native.small(_do(win, "SetOption", [q, REDIRECT_POLICY, native.at_ints(number), 4]))==0 { return _failed(win, "redirect policy", http_java.WAY) }
+	var lines = ""
+	for i in 0..len(w.headers)/2 { lines += w.headers[2*i]+": "+w.headers[2*i+1]+"\r\n" }
+	let headers = native.wide(lines)
+	let body = w.size==0 ? 0 : native.at(w.body)
+	if native.small(_do(win, "SendRequest", [q, lines=="" ? 0 : native.at_shorts(headers), -1, body, w.size, w.size, 0]))==0||
+		native.small(_do(win, "ReceiveResponse", [q, 0]))==0 {
+		return _failed(win, "HTTP request", http_java.ANSWER)
+	}
+	_do(win, "QueryHeaders", [q, STATUS_NUMBER, 0, native.at_ints(number), native.at_ints(size), 0])
+	if !host.began(number[0]) { return 0 }
+	size[0] = 0
+	_do(win, "QueryHeaders", [q, RAW_HEADERS, 0, 0, native.at_ints(size), 0])
+	if size[0]>0 {
+		let raw: [u16] = array(size[0]/2+1, 0)
+		if native.small(_do(win, "QueryHeaders", [q, RAW_HEADERS, 0, native.at_shorts(raw), native.at_ints(size), 0]))!=0 {
+			http_text.headers(native.from_wide(native.at_shorts(raw)), host.header)
+		}
+	}
+	return _parts(win, q, host)
+}
+
+fn _parts(win: _Win, q: long, host: http_java.Host) -> int {
+	let part: [u8] = array(http_java.BLOCK, 0)
+	let got = [0]
+	let at = native.at_bytes(part)
+	while true {
+		if native.small(_do(win, "ReadData", [q, at, http_java.BLOCK, native.at_ints(got)]))==0 { return _failed(win, "WinHttpReadData", http_java.READING) }
+		if got[0]==0 { return 0 }
+		if !host.took(native.pointer(at), got[0]) { return http_java.REFUSED }
+	}
+	return 0
+}

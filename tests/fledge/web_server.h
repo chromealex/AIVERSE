@@ -1,4 +1,4 @@
-// A web server of the test itself, the requests and downloads that the tests of HttpApple.cpp and HttpAndroid.cpp make to it, and what they gave.
+// A web server of the test itself, the requests and downloads that the tests of HttpApple.cpp and HttpNative.cpp make to it, and what they gave.
 #pragma once
 #include "engine/pack/Chunks.h"
 #include "engine/pack/http/HttpRequest.h"
