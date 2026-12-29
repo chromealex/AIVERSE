@@ -1,0 +1,35 @@
+use fs
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/persistent_ecs as kept
+use process
+use project_native
+
+fn _file(name: str) -> str! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/"+name
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+fn _start() -> setup.Played! = setup.begin(setup.Wish {
+	rules:_file("rules.json")?,map_:_file("maps/planet.json")?,
+	seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+})?
+
+test "project native runs planet and moon across archive restore" {
+	let p = _start()?
+	assert len(p.placed)==8
+	let r = p.run
+	let n = pairs.the(p.g.nature)
+	if project_native.handles("world_processes") {
+		assert n.has_common&&n.common[1]==num.zero()
+	} else { assert n.common[1]==num.ratio(-981,100) }
+	let ids = kept.component_ids(r.project_parts)
+	for id in ["evolve.surface_area","imprint.surface_history","morph.gravity_binding","granular.field","crowd.agent"] { assert contains(ids,id) }
+	assert !contains(ids,"crowd.route")&&!contains(ids,"evolve.area")
+	for i in 0..5 { assert run.step(r) }
+	let peer = _start()?.run
+	assert run.read(peer,run.write(r))==""
+	for i in 0..5 { assert run.step(r)&&run.step(peer)&&run.checksum(peer)==run.checksum(r) }
+}

@@ -157,6 +157,11 @@ triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 
 
 ## Ready, waits for its callers
 
+- `libraries/include/nemilib/world/WorldProcessSurfaceFrame.h` uses `game/process_frame.fdg` in planetary matches. Native callers still include the header.
+- `libraries/include/nemilib/world/AetherPhysisStratification.h` uses `game/process_stratification.fdg` in planetary matches. Native callers still include the header.
+- `libraries/include/nemilib/world/CrowdGameCoreSurface.h` uses `game/process_crowd_surface.fdg` in planetary matches. Native callers still include the header.
+- `libraries/include/nemilib/world/ImprintSurfaceTrails.h` uses `game/process_imprint_surface.fdg` in planetary matches. Native callers still include the header.
+- `libraries/include/nemilib/world/GranularSurfaceField.h` uses `game/process_granular.fdg` in planetary matches. Native callers still include the header.
 - `engine/world/CrowdEcs.h` uses `game/process_crowd.fdg` in flat matches. Native callers still include the header.
 - `engine/world/ImprintEcs.h` uses `game/process_imprint.fdg` in flat matches. Native callers still include the header.
 - `engine/world/EvolveEcs.h` uses `game/process_evolve.fdg` in flat matches. Native callers still include the header.
@@ -525,3 +530,7 @@ Use the authoritative field list and the baseline on maps without PHYSIS. Exerci
 ### Authored process examples
 
 Run the 29 example entities in a single match with stratification, loaded nodes and archive recovery.
+
+### World Processes on a planet and moon
+
+Select Surface CROWD, IMPRINT, EVOLVE and gravity support. Run the existing map with generic and demo installers.
