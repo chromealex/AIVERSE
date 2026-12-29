@@ -59,18 +59,12 @@ inline Json studioBuildingReadRecipe(
     const Json recipe=Json::parseFile(path.string());
     if(!recipe.isObject()||recipe.getInt("schema",-1)!=1)
         throw std::runtime_error("Generated building recipe schema unsupported");
-    Json params=Json::object();
-    for(const char* field:{"style","mode","function","seed",
-                           "width","height","depth","floors","roomsX",
-                           "roomsZ","footprint","floorFootprints","walkableSetbacks","cornerChamfers","damageZones","interiorProfile","furnitureDensity","interiorLighting","interiorDecor","roomUses","features","materialBindings","textureResolution","uniqueAtlas","generateVisualLods","detailMode","targetTriangles","footingDepth","pgsExterior","facadeSign","roofParapet","windowLighting","roofProfile","roofRise"})
-        if(recipe.has(field))params.set(field,recipe[field]);
-    params.set("setting",Json::string(
-        buildingStudioDetail::settingId(recipe.getStr("style"))));
+    const Json params=buildingStudioDetail::requestOf(recipe);
     (void)buildingStudioDetail::load(engine,recipe.getStr("style"));
     (void)buildingStudioDetail::request(params); // same native validation
     Json result=Json::object();
     result.set("recipe",Json::string(relativeRecipe));
-    result.set("request",std::move(params));
+    result.set("request",params);
     return result;
 }
 
@@ -122,14 +116,7 @@ inline Json studioBuildingRegenerate(
         throw std::runtime_error("Unknown building generation mode");
     // Parse all values with the same native request() validator; do not
     // trust even previously generated project recipe bytes implicitly.
-    Json params=Json::object();
-    for(const char* field:{"style","mode","function","seed",
-                           "width","height","depth","floors","roomsX",
-                           "roomsZ","footprint","floorFootprints","walkableSetbacks","cornerChamfers","damageZones","interiorProfile","furnitureDensity","interiorLighting","interiorDecor","roomUses","features","materialBindings","textureResolution","uniqueAtlas","generateVisualLods","detailMode","targetTriangles","footingDepth","pgsExterior","facadeSign","roofParapet","windowLighting","roofProfile","roofRise"}){
-        if(recipe.has(field))params.set(field,recipe[field]);
-    }
-    params.set("setting",Json::string(
-        buildingStudioDetail::settingId(recipe.getStr("style"))));
+    const Json params=buildingStudioDetail::requestOf(recipe);
     const auto validated=buildingStudioDetail::request(params);
     (void)validated;
     const auto next=studioBuildingGenerate(engine,project,params);

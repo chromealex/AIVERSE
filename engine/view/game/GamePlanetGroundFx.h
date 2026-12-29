@@ -36,27 +36,28 @@ public:
         const auto mesh=[&](const render::Mesh& m){c.buffer(m.vb);c.buffer(m.ib);};
         for (const auto& body : bodies_) {
             mesh(body.lanes);
-            for (const auto& tile : body.tiles) {
-                mesh(tile.fill);mesh(tile.border);mesh(tile.road);
-                mesh(tile.rock);mesh(tile.veins);mesh(tile.gems);mesh(tile.marks);
-            }
+        }
+        for (const auto& tile : tiles_) {
+            mesh(tile.fill);mesh(tile.border);mesh(tile.road);
+            mesh(tile.rock);mesh(tile.veins);mesh(tile.gems);mesh(tile.marks);
         }
         return c.stats();
     }
-    static constexpr int kTile = 32;
+    static constexpr int kTile = fledge::kMarkPiece;
 
 private:
-    struct Tile { render::Mesh fill, border, road, rock, veins, gems, marks; bool dT = true, dD = true, dM = true, dR = true; };
-    struct Body { int n = 0, tn = 0; std::vector<Tile> tiles; render::Mesh lanes; };
-    void dirtyCell(int c, int what, bool neighbours);
-    void buildTerritory(gfx::Device& dev, Tile& t, int body, int face, int tx, int ty, const PlanetRenderer& planets, const GameGroundFx& looks);
-    void buildDig(gfx::Device& dev, Tile& t, int body, int face, int tx, int ty, const PlanetRenderer& planets, const GameGroundFx& looks, bool hi);
-    void buildMarks(gfx::Device& dev, Tile& t, int body, int face, int tx, int ty, const PlanetRenderer& planets, const MapGrid& g,
-                    const GameGroundFx& looks, const Rules& rules);
-    void buildRoads(gfx::Device& dev, Tile& t, int body, int face, int tx, int ty, const PlanetRenderer& planets, const GameGroundFx& looks);
-    void buildLanes(gfx::Device& dev, const PlanetRenderer& planets, const GameScene& s, const GameGroundFx& looks, const Rules& rules, bool hi);
+    struct Tile { render::Mesh fill, border, road, rock, veins, gems, marks; };
+    struct Body { int n = 0, tn = 0, first = 0; render::Mesh lanes; };   // first: the number of its first tile
+    fledge::MarkSeen seen() { return {memT_, memD_, memM_, memR_, {}, {}, {}}; }
+    void setUp(const PlanetRenderer& planets, const MapGrid& g);
+    // What of a tile has changed.
+    void buildTile(gfx::Device& dev, size_t tile, uint8_t again, int body, int face, int tx, int ty, const PlanetRenderer& planets, const GameGroundFx& looks);
+    void buildLanes(gfx::Device& dev, const PlanetRenderer& planets, const GameScene& s, const GameGroundFx& looks, const Rules& rules);
     const Surface* S_ = nullptr;
     std::vector<Body> bodies_;
+    std::vector<Tile> tiles_;
+    std::vector<uint8_t> again_;             // for each tile what has to be made again (fledge::MarkAgain)
+    std::vector<fledge::MarkRow> rows_;      // which tiles a row of the map belongs to
     std::vector<uint8_t> memT_, memR_, memD_, memM_, memP_;   // territory, road, rock kind, own marks, dig progress (0..16)
     double nextScan_ = -1;
     uint32_t laneSig_ = ~0u;

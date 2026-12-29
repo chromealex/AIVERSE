@@ -91,7 +91,7 @@ const char* hostTarget() {
 }
 // What manifests say, and what follows from it, is in apps/editor/fledge/studio_plugins.fdg.
 Json decide(const char* what, const Json& with) {
-    return Json::parse(fledge::editorOpStep("studio_plugins",what,with.dump(-1),"{}",{}));
+    return fledge::editorStep("studio_plugins",what,with);
 }
 Json textOr(const fs::path& file, size_t limit) {
     try { return Json::string(read(file,limit)); }

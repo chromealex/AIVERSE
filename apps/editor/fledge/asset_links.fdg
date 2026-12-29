@@ -148,13 +148,22 @@ struct Moves {
 	folder: [int] // 1: with all that is in it
 }
 
-fn _in(path, of: str, folder: bool) -> bool {
+// Is `path` the file `of`, or something in the folder `of`?
+fn is_in(path, of: str, folder: bool) -> bool {
 	return starts_with(path, of)&&(len(path)==len(of)||folder&&path[len(of)]=='/')
+}
+
+// Does something else move to `path`?
+fn is_taken(path: str, m: Moves) -> bool {
+	for k in 0..len(m.to) {
+		if is_in(path, m.to[k], m.folder[k]!=0) { return true }
+	}
+	return false
 }
 
 fn moved(path: str, m: Moves) -> str {
 	for i in 0..len(m.from) {
-		if _in(path, m.from[i], m.folder[i]!=0) { return m.to[i]+path[len(m.from[i])..] }
+		if is_in(path, m.from[i], m.folder[i]!=0) { return m.to[i]+path[len(m.from[i])..] }
 	}
 	return path
 }
@@ -171,9 +180,7 @@ fn stays(all: Links, i: int, m: Moves) -> bool {
 	let owner = moved(all.document[i], m)
 	let target = moved(all.path[i], m)
 	if target==all.path[i] {
-		for k in 0..len(m.to) {
-			if _in(target, m.to[k], m.folder[k]!=0) { return false }
-		}
+		if is_taken(target, m) { return false }
 		if owner==all.document[i] { return true }
 	}
 	return all.link[i]!=""&&led_to(all.kind[i], owner, all.link[i])==target
@@ -197,8 +204,8 @@ fn broken(all: Links, m, usual: Moves, free: [int], alone: bool) -> [int] {
 		let one = Moves { from: [m.from[k]], to: [m.to[k]], folder: [m.folder[k]] }
 		for i in 0..len(all.path) {
 			let resource = all.kind[i]!=OTHER
-			let target = _in(all.path[i], m.from[k], folder)
-			if !target&&!(resource&&(_in(all.document[i], m.from[k], folder)||_in(all.path[i], m.to[k], folder))) { continue }
+			let target = is_in(all.path[i], m.from[k], folder)
+			if !target&&!(resource&&(is_in(all.document[i], m.from[k], folder)||is_in(all.path[i], m.to[k], folder))) { continue }
 			if resource&&alone&&free[k]!=0&&stays(all, i, one) { continue }
 			var bits = target ? TARGET_MOVES : 0
 			if resource {
@@ -353,7 +360,7 @@ fn named(t: Texts, paths: [str], folder: [int]) -> [int]! {
 		let texts = map(filter(range(0, after(d, 0)), k => d.rows[k].kind==data.TEXT&&d.rows[k].to>d.rows[k].from), k => text_at(d, k))
 		for p in 0..len(paths) {
 			for x in texts {
-				if _in(x, paths[p], folder[p]!=0)||starts_with(x, ROOT)&&_in(x[len(ROOT)..], paths[p], folder[p]!=0) { return [p, i] }
+				if is_in(x, paths[p], folder[p]!=0)||starts_with(x, ROOT)&&is_in(x[len(ROOT)..], paths[p], folder[p]!=0) { return [p, i] }
 			}
 		}
 	}
@@ -445,13 +452,30 @@ fn in_content(d: Doc, at: int) -> bool {
 
 // ---- which files hang together
 
+// The files of links by numbers.
+struct Graph {
+	ids: {str: int}
+	names: [str]
+	document, path: [int]
+}
+
+fn graph(document, path: [str]) -> Graph {
+	let g = Graph { ids: {}, names: [], document: array(len(path), -1), path: array(len(path), -1) }
+	for i in 0..len(path) {
+		// Links of one document mostly follow each other.
+		g.document[i] = i>0&&document[i]==document[i-1] ? g.document[i-1] : _id(g.ids, g.names, document[i])
+		g.path[i] = _id(g.ids, g.names, path[i])
+	}
+	return g
+}
+
 // The links that lead on from a file or a folder, over at most `most` files: the link, how far it is, and 1 if it closes a circle.
 // `back`: against the links. Only files below "content/" lead on.
-fn reached(document, path: [str], start: str, folder, back: bool, most: int) -> [int] {
-	let ids: {str: int} = {}
-	let names: [str] = []
-	let source = map(back ? path : document, x => _id(ids, names, x))
-	let target = map(back ? document : path, x => _id(ids, names, x))
+fn reached(g: Graph, start: str, folder, back: bool, most: int) -> [int] {
+	let ids = g.ids
+	let names = g.names
+	let source = back ? g.path : g.document
+	let target = back ? g.document : g.path
 	let next: [[int]] = map(names, _ => [])
 	for i in 0..len(source) {
 		if starts_with(names[source[i]], ROOT) { push(next[source[i]], i) }
@@ -459,14 +483,11 @@ fn reached(document, path: [str], start: str, folder, back: bool, most: int) -> 
 	let far = map(names, _ => -1)
 	let queue: [int] = []
 	if folder {
-		let ordered = copy(names)
-		sort(ordered)
-		for name in ordered {
-			let id = ids[name]
-			if len(next[id])>0&&_in(name, start, true) {
-				far[id] = 0
-				push(queue, id)
-			}
+		let first = map(filter(range(0, len(names)), id => len(next[id])>0&&is_in(names[id], start, true)), id => names[id])
+		sort(first)
+		for name in first {
+			far[ids[name]] = 0
+			push(queue, ids[name])
 		}
 	} else if has(ids, start) {
 		far[ids[start]] = 0
@@ -560,6 +581,6 @@ test "links in documents" {
 }
 
 test "a circle of files" {
-	let found = reached(["content/a", "content/b"], ["content/b", "content/a"], "content/a", false, false, 4)
+	let found = reached(graph(["content/a", "content/b"], ["content/b", "content/a"]), "content/a", false, false, 4)
 	assert join(map(found, x => str(x)), " ")=="0 1 0 1 2 1"
 }
