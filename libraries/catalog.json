@@ -1022,6 +1022,10 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_tag_conditions",
       "dependencies": [
+        "engine/mechanics/fledge/Items.h",
+        "engine/mechanics/fledge/Items.cpp",
+        "engine/fledge/oaths.fdg",
+        "engine/fledge/SmallRows.h",
         "libraries/include/nemilib/systems/Oath.h",
         "tests/libraries/oath_tests.cpp",
         "libraries/include/nemilib/systems/OathInventory.h",
@@ -1540,6 +1544,13 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_weapon_policies",
       "dependencies": [
+        "engine/mechanics/fledge/Shots.h",
+        "engine/mechanics/fledge/Shots.cpp",
+        "engine/mechanics/fledge/Feeds.h",
+        "engine/mechanics/fledge/Feeds.cpp",
+        "engine/fledge/shots.fdg",
+        "engine/fledge/feeds.fdg",
+        "engine/fledge/SmallRows.h",
         "libraries/include/nemilib/mechanics/Configured.h",
         "engine/mechanics/Persistence.h",
         "libraries/include/nemilib/mechanics/Data.h",
@@ -1569,6 +1580,13 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_action_bots",
       "dependencies": [
+        "engine/mechanics/fledge/Duels.h",
+        "engine/mechanics/fledge/Duels.cpp",
+        "engine/fledge/duels.fdg",
+        "engine/fledge/SmallRows.h",
+        "engine/mechanics/fledge/Squads.h",
+        "engine/mechanics/fledge/Squads.cpp",
+        "engine/fledge/squads.fdg",
         "libraries/include/nemilib/bots/ActionBotCommon.h",
         "libraries/include/nemilib/bots/MeleeBot.h",
         "libraries/include/nemilib/bots/RangedBot.h",
@@ -2109,6 +2127,10 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_sports_rules",
       "dependencies": [
+        "engine/mechanics/fledge/Games.h",
+        "engine/mechanics/fledge/Games.cpp",
+        "engine/fledge/sports.fdg",
+        "engine/fledge/sports_team.fdg",
         "libraries/include/nemilib/mechanics/SportsRules.h",
         "libraries/include/nemilib/mechanics/SportsFormation.h",
         "libraries/include/nemilib/bots/SportsBot.h",
@@ -3105,7 +3127,13 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/fledge/SmallRows.h",
+        "engine/mechanics/fledge/Items.h",
+        "engine/mechanics/fledge/Items.cpp",
+        "engine/fledge/items.fdg"
+      ]
     },
     {
       "id": "quest-journal",
@@ -3470,9 +3498,16 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_process_simulation",
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_engine"
+      ],
       "packageDependencies": [
         "random"
+      ],
+      "dependencies": [
+        "engine/mechanics/fledge/Workflows.h",
+        "engine/mechanics/fledge/Workflows.cpp",
+        "engine/fledge/workflows.fdg"
       ]
     },
     {

@@ -34,102 +34,31 @@ struct MeleeBotSelf {int64_t id=0,team=0;mechanics::CombatPose pose{};mechanics:
 // lock -> stepLockOn command.
 struct MeleeInput {Vec2 move{};Real face{};int64_t attack=0;bool dodge=false;Vec2 dodgeDirection{};bool guard=false;mechanics::LockCommand lock{};};
 
-inline bool valid(const MeleeBotConfig& c){
-    return c.minRange>=Real{}&&c.minRange<=c.maxRange&&c.maxRange<=kBotCoordLimit&&c.attackRange>Real{}&&c.attackRange<=kBotCoordLimit
-        &&c.opener>0&&c.strafeTicks<=36000&&c.dodgeMilli>=0&&c.dodgeMilli<=1000&&c.openMilli>=0&&c.openMilli<=1000&&valid(c.difficulty);
+namespace duelDetail {
+using Blade=std::array<int64_t,fledge::kBladeWords>;using BladeNumbers=std::array<Real,fledge::kBladeNumbers>;
+inline void put(Blade& w,BladeNumbers& r,const MeleeBotConfig& c){
+    w[0]=c.opener;w[1]=c.strafeTicks;w[2]=c.dodgeMilli;w[3]=c.openMilli;w[4]=(c.useDodge?1:0)|(c.useGuard?2:0)|(c.useLockOn?4:0)|(c.useCombos?8:0)|(c.respectGuard?16:0);
+    w[5]=c.difficulty.reactionTicks;w[6]=c.difficulty.decisionTicks;w[7]=c.difficulty.misreadMilli;r[0]=c.minRange;r[1]=c.maxRange;r[2]=c.attackRange;r[3]=c.difficulty.aimError;
 }
-inline bool valid(const MeleeBotState& s){
-    if(uint8_t(s.move)>uint8_t(MeleeMove::Strafe)||uint8_t(s.defense)>uint8_t(MeleeDefense::Retreat)||s.target<0||s.threatAttack<0)return false;
-    if(!s.initialized)return s.target==0&&s.threatAttack==0&&s.noticedAt==0&&s.threatStarted==0&&s.lastDecision==0&&s.lastTick==0
-        &&s.move==MeleeMove::Hold&&s.defense==MeleeDefense::None&&!s.threatRead&&!s.decided;
-    return s.noticedAt<=s.lastTick&&s.lastDecision<=s.lastTick&&s.threatStarted<=s.lastTick&&(s.target||s.threatAttack==0)
-        &&(s.threatAttack||(s.threatStarted==0&&!s.threatRead&&s.defense==MeleeDefense::None));
+inline std::array<int64_t,11> memory(const MeleeBotState& s){return {s.target,s.threatAttack,s.noticedAt,s.threatStarted,s.lastDecision,s.lastTick,int64_t(s.move),int64_t(s.defense),s.threatRead,s.decided,s.initialized};}
 }
-inline Real strafeSide(uint32_t tick,uint32_t strafeTicks){return strafeTicks&&(tick/strafeTicks)%2?-1_fx:1_fx;}
+inline bool valid(const MeleeBotConfig& c){duelDetail::Blade w{};duelDetail::BladeNumbers r{};duelDetail::put(w,r,c);return fledge::soundBlade<Real>(w,r);}
+inline bool valid(const MeleeBotState& s){return fledge::soundBladeMemory(duelDetail::memory(s));}
 
 // Once per bot per tick, before the owner applies inputs. nullopt: invalid config/definitions/self/targets,
 // a threat that starts in the future, or a repeated/backwards tick (state untouched). RNG is consumed only for
 // telegraph misreads, dodge-vs-guard choices and taking openings, each with chances strictly between 0 and 1000.
 inline std::optional<MeleeInput> stepMeleeBot(const MeleeBotConfig& c,const mechanics::AttackSet& attacks,const mechanics::DodgeConfig& dodge,const mechanics::GuardConfig& guard,
     MeleeBotState& state,uint32_t tick,const MeleeBotSelf& self,std::span<const PerceivedTarget> seen,Random& rng){
-    using mechanics::AttackPhase;
-    if(!valid(c)||!mechanics::valid(attacks)||!attacks.contains(c.opener)||!mechanics::valid(dodge)||!mechanics::valid(guard)||!valid(state)
-        ||self.id<=0||self.team<0||!mechanics::valid(self.pose)||(self.melee.attack&&!attacks.contains(self.melee.attack))||!validTargets(seen)
-        ||(state.initialized&&tick<=state.lastTick))return std::nullopt;
-    for(const auto& t:seen)if(t.threat.attack&&t.threat.started>tick)return std::nullopt;
-    auto s=state;s.initialized=true;s.lastTick=tick;
-    MeleeInput out;out.face=self.pose.yaw;
-    const auto* t=pickTarget(self.pose.position,self.id,self.team,seen,self.combat.lock.target?self.combat.lock.target:s.target);
-    if(!t){s.target=0;s.threatAttack=0;s.threatStarted=0;s.threatRead=false;s.defense=MeleeDefense::None;s.move=MeleeMove::Hold;state=s;return out;}
-    if(t->id!=s.target){s.target=t->id;s.noticedAt=tick;s.threatAttack=0;s.threatStarted=0;s.threatRead=false;s.defense=MeleeDefense::None;s.decided=false;}
-    auto delta=t->position-self.pose.position;Vec2 flat{delta.x,delta.z};auto distance=flat.length();
-    auto toward=planarUnit(flat);if(toward==Vec2{})toward=yawForward(self.pose.yaw);
-    Vec2 away{-toward.x,-toward.y};auto side=strafeSide(tick,c.strafeTicks);
-    out.face=yawToward(self.pose.position,t->position,self.pose.yaw);
-    bool reacted=tick-s.noticedAt>=c.difficulty.reactionTicks;
-    bool stunned=mechanics::staggered(self.combat.poise,tick),dodgingNow=mechanics::dodging(dodge,self.combat.dodge,tick);
-    auto phase=mechanics::attackPhase(attacks,self.melee,tick);
-
-    // Telegraph tracking: a new swing (attack id + start tick) must be read again after the reaction delay.
-    const auto& th=t->threat;
-    if(!th.attack){s.threatAttack=0;s.threatStarted=0;s.threatRead=false;s.defense=MeleeDefense::None;}
-    else if(th.attack!=s.threatAttack||th.started!=s.threatStarted){s.threatAttack=th.attack;s.threatStarted=th.started;s.threatRead=false;s.defense=MeleeDefense::None;}
-    uint64_t activeStart=uint64_t(th.started)+th.windup,activeEnd=activeStart+th.active;
-    if(th.attack&&!s.threatRead&&uint64_t(tick)>=uint64_t(th.started)+c.difficulty.reactionTicks&&tick<activeEnd&&distance<=th.reach){
-        s.threatRead=true;
-        bool dodgeReady=c.useDodge&&(!self.combat.dodge.dodged||tick>=self.combat.dodge.readyAt)&&!dodgingNow;
-        bool canGuard=c.useGuard&&!th.unblockable;
-        if(botChance(rng,c.difficulty.misreadMilli))s.defense=MeleeDefense::Ignore;
-        else if(dodgeReady&&canGuard)s.defense=botChance(rng,c.dodgeMilli)?MeleeDefense::Dodge:MeleeDefense::Guard;
-        else if(dodgeReady)s.defense=MeleeDefense::Dodge;
-        else if(canGuard)s.defense=MeleeDefense::Guard;
-        else s.defense=MeleeDefense::Retreat;
-    }
-    bool defending=false;
-    if(th.attack&&s.threatRead&&tick<activeEnd&&!stunned){
-        if(s.defense==MeleeDefense::Dodge){
-            // Start so that [invulnFrom,invulnTo) covers the first active frames; late reads dodge at once.
-            defending=true;bool started=self.combat.dodge.dodged&&self.combat.dodge.started>=th.started;
-            uint64_t at=activeStart>dodge.invulnFrom?activeStart-dodge.invulnFrom:0;
-            if(!started&&!dodgingNow&&tick>=at&&phase==AttackPhase::Idle){out.dodge=true;out.dodgeDirection=planarUnit(rightOf(toward)*side+away);}
-        }else if(s.defense==MeleeDefense::Guard){
-            // Raise so the perfect-parry window straddles the first active frame; hold until the swing ends.
-            defending=true;uint64_t lead=guard.parryTicks/2,at=activeStart>lead?activeStart-lead:0;
-            if(tick>=at&&phase==AttackPhase::Idle)out.guard=true;
-        }else if(s.defense==MeleeDefense::Retreat){defending=true;if(phase==AttackPhase::Idle)out.move=away;}
-    }
-
-    // Offense: open inside attackRange (respecting a raised guard unless punishable); continue a string only on
-    // hit confirm, timed with the buffer so stepMelee starts the follow-up at the cancel frame.
-    if(!defending&&reacted&&!stunned&&!dodgingNow){
-        if(phase==AttackPhase::Idle){
-            // Openings are taken with openMilli per tick (so two bots rarely trade on the same frame); punishes always.
-            if(distance<=c.attackRange&&self.melee.queued==0&&(t->vulnerable||((!c.respectGuard||!t->guarding)&&botChance(rng,c.openMilli))))out.attack=c.opener;
-        }else if(c.useCombos&&phase!=AttackPhase::Windup&&self.melee.queued==0){
-            const auto& d=attacks.at(self.melee.attack);uint64_t age=tick-self.melee.started;
-            bool confirmed=std::binary_search(self.melee.hitTargets.begin(),self.melee.hitTargets.end(),t->id);
-            if(confirmed&&!d.combos.empty()&&age+d.bufferTicks>=d.cancelFrom)out.attack=d.combos.front();
-        }
-    }
-    // Spacing band, re-planned every decisionTicks; committed swings and stagger hold position.
-    if(!defending){
-        if(!s.decided||tick-s.lastDecision>=c.difficulty.decisionTicks){
-            s.decided=true;s.lastDecision=tick;
-            if(!reacted)s.move=MeleeMove::Hold;
-            else if(distance>c.maxRange)s.move=MeleeMove::Approach;
-            else if(distance<c.minRange)s.move=MeleeMove::Retreat;
-            else s.move=c.strafeTicks?MeleeMove::Strafe:MeleeMove::Hold;
-        }
-        if(phase==AttackPhase::Idle&&!stunned&&!out.attack){
-            if(s.move==MeleeMove::Approach)out.move=toward;
-            else if(s.move==MeleeMove::Retreat)out.move=away;
-            else if(s.move==MeleeMove::Strafe){
-                // Circle; outside attackRange also close in so the band cannot become an endless orbit.
-                auto circle=rightOf(toward)*side;out.move=distance>c.attackRange?planarUnit(circle+toward*Real::fromRatio(1,2)):circle;
-            }
-        }
-    }
-    if(c.useLockOn&&reacted&&self.combat.lock.target!=t->id)out.lock.toggle=true;
-    state=s;return out;
+    static thread_local fledge::BlowRows given,sound;const auto& blows=mechanics::detail::blowRows(attacks,given);
+    bool known=blows==sound;if(!known&&fledge::soundBlows(blows)){sound=blows;known=true;} // most often they are those of the call before
+    duelDetail::Blade w;duelDetail::BladeNumbers r;duelDetail::put(w,r,c);
+    w[8]=dodge.duration;w[9]=dodge.invulnFrom;w[10]=dodge.invulnTo;w[11]=dodge.cooldown;w[12]=guard.parryTicks;w[13]=guard.rearmTicks;r[4]=guard.halfArc;
+    const auto& me=self.combat;w[14]=self.id;w[15]=self.team;w[16]=self.melee.attack;w[17]=self.melee.queued;w[18]=self.melee.started;w[19]=me.lock.target;w[20]=me.poise.stunUntil;
+    w[21]=me.dodge.started;w[22]=me.dodge.readyAt;w[23]=me.dodge.dodged;const auto kept=duelDetail::memory(state);std::copy(kept.begin(),kept.end(),w.begin()+fledge::kBladeMemory);
+    r[5]=self.pose.position.x;r[6]=self.pose.position.y;r[7]=self.pose.position.z;r[8]=self.pose.yaw;
+    const auto does=fledge::stepBlade<Real>(w,r,blows,known,self.melee.hitTargets,duelDetail::words(seen),tick,rng);if(does<0)return std::nullopt;
+    state={w[24],w[25],uint32_t(w[26]),uint32_t(w[27]),uint32_t(w[28]),uint32_t(w[29]),MeleeMove(w[30]),MeleeDefense(w[31]),w[32]!=0,w[33]!=0,w[34]!=0};
+    MeleeInput out;out.move={r[9],r[10]};out.face=r[11];out.attack=w[35];out.dodge=(does&1)!=0;out.dodgeDirection={r[12],r[13]};out.guard=(does&2)!=0;out.lock.toggle=(does&4)!=0;return out;
 }
 }

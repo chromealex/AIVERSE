@@ -1,3 +1,4 @@
+#include <nemilib/algorithms/Random.h>
 #include <nemilib/process/ProcessValidation.h>
 #include <iostream>
 using namespace nemi::lib::process;
