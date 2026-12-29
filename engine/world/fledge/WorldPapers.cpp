@@ -52,7 +52,7 @@ std::vector<RectCm> readClearings(const Json& list) {
     const ThreadMemory memory;
     const auto read = numbers(doc, pick<Real>(nemi_fdg_paper_clearings, nemi_fdg_paper_clearings_float), kWorldLimitCm);
     std::vector<RectCm> out(size_t(read.len / 4));
-    if (!out.empty()) std::memcpy(out.data(), read.ptr, out.size() * sizeof(RectCm));
+    if (!out.empty()) std::memcpy(static_cast<void*>(out.data()), read.ptr, out.size() * sizeof(RectCm));
     return out;
 }
 

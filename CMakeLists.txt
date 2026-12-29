@@ -525,6 +525,12 @@ add_library(nemi_engine STATIC
 target_include_directories(nemi_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 include(platform/cmake/Fledge.cmake)
 target_link_libraries(nemi_engine PUBLIC nemi_fledge)
+# Parts of nemi_fledge call the documents and rules of nemi_engine, and those call nemi_fledge: CMake
+# repeats both on the command line, as a linker reads each library once.
+target_link_libraries(nemi_fledge INTERFACE $<LINK_ONLY:nemi_engine>)
+if(TARGET nemi_editor_fledge)
+    target_link_libraries(nemi_editor_fledge INTERFACE $<LINK_ONLY:nemi_engine>)
+endif()
 
 # A direct engine build must enforce the same policy with CTest disabled.
 # Run on every build so newly added source files are checked without reconfiguration.
@@ -1648,6 +1654,7 @@ target_link_libraries(nemi_materials PUBLIC nemi_engine PRIVATE nemi_fledge)
 # Models (models agent): glTF / OBJ / procedural models, PBR materials, skeletal and procedural
 # animation. CPU side only (no platform code), so tests and tools can load models too.
 add_library(nemi_models STATIC
+    engine/animation/fledge/Sections.cpp   # looks for clips in models
     engine/render/Geometry.cpp
     engine/render/GeometrySceneData.cpp
     engine/render/MeshBuilder.cpp

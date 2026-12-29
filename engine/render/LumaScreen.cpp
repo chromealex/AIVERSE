@@ -69,7 +69,7 @@ struct Kernels {
 
 std::array<uint32_t, kViews> same() {
     std::array<uint32_t, kViews> out{};
-    for (int i = 0; i < kViews; ++i) out[size_t(i)] = i % 16 % 5 ? 0u : 0x3f800000u;
+    for (size_t i = 0; i < out.size(); ++i) out[i] = i % 16 % 5 ? 0u : 0x3f800000u;
     return out;
 }
 } // namespace

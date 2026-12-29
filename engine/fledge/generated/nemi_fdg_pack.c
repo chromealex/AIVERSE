@@ -1157,7 +1157,7 @@ int32_t v5;
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 v1 = (-1);
-tn_arr * t_2 = tn_del_arr_new(0, 3, 4, 5149, 60934848682);
+tn_arr * t_2 = tn_del_arr_new(0, 3, 4, 5151, 60934848682);
 ((int32_t *)t_2->p)[0] = (-1);
 ((int32_t *)t_2->p)[1] = (-1);
 ((int32_t *)t_2->p)[2] = (-1);
@@ -1234,7 +1234,7 @@ tn_arr * v1;
 tn_str * v2;
 int32_t v3;
 int32_t v4;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5149, 60934848699);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5151, 60934848699);
 v1 = t_1;
 tn_str * t_2 = v0;
 static const struct { int32_t len; char d[2]; } s_3 = { 1, { 46,0 } };
@@ -1254,7 +1254,7 @@ int32_t t_9 = v1->len;
 t_8 = (t_9 == 3);
 }
 if (t_8) {
-tn_arr * t_10 = tn_del_arr_new(&sv0, 0, 4, 5149, 60934848701);
+tn_arr * t_10 = tn_del_arr_new(&sv0, 0, 4, 5151, 60934848701);
 tn_arr * t_11 = t_10;
 tn_side_exit(&sv0);
 tn_arr * t_12 = t_11;
@@ -1273,7 +1273,7 @@ if (!t_17) {
 t_17 = (v4 > 57);
 }
 if (t_17) {
-tn_arr * t_18 = tn_del_arr_new(&sv0, 0, 4, 5149, 60934848704);
+tn_arr * t_18 = tn_del_arr_new(&sv0, 0, 4, 5151, 60934848704);
 tn_arr * t_19 = t_18;
 tn_side_exit(&sv0);
 tn_arr * t_20 = t_19;
@@ -1284,7 +1284,7 @@ int32_t t_21; if (__builtin_expect(__builtin_mul_overflow(v3, 10, &t_21), 0)) tn
 int32_t t_22; if (__builtin_expect(__builtin_add_overflow(t_21, v4, &t_22), 0)) tn_panic(217, 60934848705, 0, 0);
 v3 = (t_22 - 48);
 if ((v3 > 1000000)) {
-tn_arr * t_23 = tn_del_arr_new(&sv0, 0, 4, 5149, 60934848706);
+tn_arr * t_23 = tn_del_arr_new(&sv0, 0, 4, 5151, 60934848706);
 tn_arr * t_24 = t_23;
 tn_side_exit(&sv0);
 tn_arr * t_25 = t_24;
