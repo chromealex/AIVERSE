@@ -69,7 +69,11 @@ use studio_inspector
 use studio_lamps
 use studio_layers
 use studio_map
+use studio_brush
 use studio_nature
+use studio_play
+use studio_regions
+use studio_rules
 use studio_objects
 use studio_overlays
 use studio_preview
@@ -1616,7 +1620,11 @@ fn _ops(group: str) -> [ops.Op] {
 		"studio_lamps" => studio_lamps.table()
 		"studio_layers" => studio_layers.table()
 		"studio_map" => studio_map.table()
+		"studio_brush" => studio_brush.table()
 		"studio_nature" => studio_nature.table()
+		"studio_play" => studio_play.table()
+		"studio_regions" => studio_regions.table()
+		"studio_rules" => studio_rules.table()
 		"studio_objects" => studio_objects.table()
 		"scan_cards" => scan_cards.table()
 		"studio_overlays" => studio_overlays.table()
