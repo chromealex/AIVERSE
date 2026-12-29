@@ -1,0 +1,198 @@
+// Places on the ground of a planet: whether someone stands there, sections of loose ground, patches of traces, the shade of crowns, how dead
+// trees fall (nemilib/world/{SurfaceGravitySupport,GranularSurfaceField,PlanetProcessGeometry,EvolvePlanet*}.h). The ground itself belongs
+// to its owner, who is asked for heights.
+//
+// Yaws and ways around a planet are in turns; every operation keeps its order.
+use real
+use space
+
+fn _way[T: real.Real](v: [T], at: int) -> space.Three[T] = space.Three { x: v[at], y: v[at+1], z: v[at+2] }
+
+fn _write[T: real.Real](out: [T], at: int, v: space.Three[T]) {
+	out[at] = v.x
+	out[at+1] = v.y
+	out[at+2] = v.z
+}
+
+fn _none[T: real.Real](like: T) -> space.Three[T] {
+	let zero = real.whole(like, 0)
+	return space.Three { x: zero, y: zero, z: zero }
+}
+
+fn _size[T: real.Real](v: space.Three[T]) -> T = real.root(space.dot(v, v))
+
+// Of length 1, or nothing if it has no length.
+fn _unit[T: real.Real](v: space.Three[T]) -> space.Three[T] {
+	let l = _size(v)
+	return l==real.whole(l, 0) ? _none(l) : space.over(v, l)
+}
+
+fn _held[T: real.Real](v: space.Three[T], most: T) -> bool {
+	let least = real.minus(most)
+	return !(v.x<least)&&!(most<v.x)&&!(v.y<least)&&!(most<v.y)&&!(v.z<least)&&!(most<v.z)
+}
+
+fn _around[T: real.Real](radius: T) -> T = radius*real.from_steps(radius, 411775) // 2 pi
+
+// ---- Whether gravity holds someone on the ground.
+const SUPPORTED = 0
+const AIRBORNE = 1
+const WEAK = 2
+const OUTWARD = 3
+const STEEP = 4
+const UNSOUND = -1
+
+// `rules`: how far from the ground still counts, the least gravity, the least cosine between it and the way into the ground. `out`: the
+// normal, the part of the pull along the ground, the part into it.
+fn hold[T: real.Real](pull, outward: [T], clearance: T, rules, out: [T]) -> int {
+	let zero = real.whole(clearance, 0)
+	let g = _way(pull, 0)
+	let n = _way(outward, 0)
+	let two = real.whole(zero, 2)
+	let far = real.whole(zero, 200)
+	if rules[0]<zero||two<rules[0]||!(zero<rules[1])||far<rules[1]||!(zero<rules[2])||real.whole(zero, 1)<rules[2] { return UNSOUND }
+	if !_held(g, far)||!_held(n, two)||space.dot(n, n)<real.ratio(zero, 1, 4) { return UNSOUND }
+	let normal = _unit(n)
+	let inward = real.minus(space.dot(g, normal))
+	_write(out, 0, normal)
+	_write(out, 3, space.plus(g, space.scaled(normal, inward)))
+	out[6] = inward
+	let size = _size(g)
+	if rules[0]<clearance||clearance<real.minus(rules[0]) { return AIRBORNE }
+	if size<rules[1] { return WEAK }
+	if !(zero<inward) { return OUTWARD }
+	return inward<rules[1]||inward<size*rules[2] ? STEEP : SUPPORTED
+}
+
+// ---- A section of loose ground: cells beside and above each other along the east of a place.
+// The way to column `x`, or false if the section goes around too much of the planet. `frame`: up, east.
+fn column[T: real.Real](frame: [T], radius: T, wide, cell, x: long, out: [T]) -> bool {
+	let zero = real.whole(radius, 0)
+	let around = _around(radius)
+	if !(zero<radius)||!(real.ratio(zero, wide*cell, 200)<real.part(around, 4)) { return false }
+	let turns = real.ratio(zero, (2*x+1-wide)*cell, 200)/around
+	let quarter = real.ratio(zero, 1, 4)
+	if !(turns<quarter)||!(real.minus(quarter)<turns) { return false }
+	_write(out, 0, _unit(space.plus(space.scaled(_way(frame, 0), real.cosine(turns)), space.scaled(_way(frame, 3), real.sine(turns)))))
+	return true
+}
+
+// Whether a section of this size lies on less than a quarter of the way around, and then the way across it in `out`.
+fn fits[T: real.Real](frame: [T], radius: T, wide, cell, deep: long, out: [T]) -> bool {
+	let zero = real.whole(radius, 0)
+	let around = _around(radius)
+	let quarter = real.part(around, 4)
+	if !(zero<around)||!(real.ratio(zero, wide*cell, 200)<quarter)||!(real.ratio(zero, deep, 200)<quarter) { return false }
+	let across = _unit(space.cross(_way(frame, 0), _way(frame, 3)))
+	_write(out, 0, across)
+	return zero<space.dot(across, across)
+}
+
+// The ways to the four corners of the top of column `x`. `frame`: up, east, across.
+fn corners[T: real.Real](frame: [T], radius: T, wide, cell, deep, x: long, out: [T]) {
+	let around = _around(radius)
+	for k in 0..4 {
+		let edge = x+(k==1||k==2 ? 1 : 0)
+		let along = real.ratio(radius, (2*edge-wide)*cell, 200)/around
+		let across = real.ratio(radius, (k<2 ? -1 : 1)*deep, 200)/around
+		let middle = space.plus(space.scaled(_way(frame, 0), real.cosine(along)), space.scaled(_way(frame, 3), real.sine(along)))
+		_write(out, 3*k, _unit(space.plus(space.scaled(middle, real.cosine(across)), space.scaled(_way(frame, 6), real.sine(across)))))
+	}
+}
+
+// How high the loose ground of a cell reaches: `below` it are so many cells and the clearance, in centimetres.
+fn top[T: real.Real](like: T, clearance, below, cell, mass, capacity: long) -> T =
+	real.ratio(like, clearance+below*cell, 100)+real.ratio(like, cell, 100)*real.ratio(like, mass, capacity)
+
+// Turns a patch of four corners outward, as the triangles 0 1 2 and 0 2 3; false if it is folded or has no area.
+fn face_out[T: real.Real](v, outward, normal: [T]) -> bool {
+	let zero = real.whole(v[0], 0)
+	let o = _way(outward, 0)
+	let n = _corner(v, 1, 2)
+	if !(zero<space.dot(n, n))||!(zero<space.dot(o, o)) { return false }
+	if space.dot(n, o)<zero {
+		let was = _way(v, 3)
+		_write(v, 3, _way(v, 9))
+		_write(v, 9, was)
+	}
+	let a = _corner(v, 1, 2)
+	let b = _corner(v, 2, 3)
+	if !(zero<space.dot(a, o))||!(zero<space.dot(b, o)) { return false }
+	let whole = _unit(space.plus(a, b))
+	_write(normal, 0, whole)
+	return zero<space.dot(whole, whole)
+}
+
+fn _corner[T: real.Real](v: [T], i, j: int) -> space.Three[T] = space.cross(space.gap(_way(v, 3*i), _way(v, 0)), space.gap(_way(v, 3*j), _way(v, 0)))
+
+// ---- Weather and plants.
+// The nearest source of weather that covers a place, the one with the smaller id of two; -1 for none. `sources`: a place and how far it
+// covers, four numbers each. Distances are chords on the ground.
+fn source[T: real.Real](place, middle: [T], radius: T, ids: [long], sources: [T]) -> int {
+	let m = _way(middle, 0)
+	let up = _unit(space.gap(_way(place, 0), m))
+	var best = -1
+	var least = real.whole(radius, 0)
+	for i in 0..len(ids) {
+		let far = _size(space.gap(up, _unit(space.gap(_way(sources, 4*i), m))))*radius
+		if sources[4*i+3]<far { continue }
+		if best<0||far<least||far==least&&u64(ids[i])<u64(ids[best]) {
+			best = i
+			least = far
+		}
+	}
+	return best
+}
+
+// How much sun a crown takes, thousandths: `radius` in centimetres, `far` metres away, of a tree or a shrub, above the plant or not.
+fn shade[T: real.Real](radius: long, far: T, tree, above: bool) -> long {
+	if !(far<real.ratio(far, radius, 100)) { return 0 }
+	let cm = real.cut(real.times(far, 100))
+	let near = (radius*radius-cm*cm)*1000/(radius*radius)
+	return near*(tree ? 650 : 300)*(above ? 1000 : 300)/1000000
+}
+
+// Where a seed lands `east` and `south` centimetres away, as a way from the middle; false if that is no place. `frame`: up, east, south.
+fn lands[T: real.Real](frame: [T], radius: T, east, south: long, out: [T]) -> bool {
+	let zero = real.whole(radius, 0)
+	let t = space.plus(space.scaled(_way(frame, 3), real.ratio(zero, east, 100)), space.scaled(_way(frame, 6), real.ratio(zero, south, 100)))
+	let l = _size(t)
+	if !(zero<l)||!(zero<radius)||!(l<real.part(_around(radius), 4)) { return false }
+	let turns = l/_around(radius)
+	_write(out, 0, _unit(space.plus(space.scaled(_way(frame, 0), real.cosine(turns)), space.scaled(space.over(t, l), real.sine(turns)))))
+	return true
+}
+
+// Whether dead wood has at most `share` thousandths of its mass left.
+fn spent(first, left, share: long) -> bool {
+	let f = u64(first)
+	let s = u64(share)
+	return !(u64(left)>f/1000*s+f%1000*s/1000)
+}
+
+// To where a pull leans a tree, thousandths to the east and to the south; none if it pulls straight down. `frame`: up, east, south.
+fn leans[T: real.Real](pull, frame: [T], out: [long]) {
+	let g = _way(pull, 0)
+	let up = _way(frame, 0)
+	let t = space.gap(g, space.scaled(up, space.dot(g, up)))
+	out[0] = 0
+	out[1] = 0
+	if !(real.ratio(pull[0], 1, 10000)<space.dot(t, t)) { return }
+	let way = _unit(t)
+	for k in 0..2 { out[k] = min(max(real.cut(real.times(space.dot(way, _way(frame, 3+3*k)), 1000)), -1000), 1000) }
+}
+
+// A trunk that begins to fall along `heading`: its right, up and forward; false if there is no heading.
+fn trunk[T: real.Real](up, heading, out: [T]) -> bool {
+	let u = _way(up, 0)
+	let h = _way(heading, 0)
+	let t = space.gap(h, space.scaled(u, space.dot(h, u)))
+	if !(real.ratio(up[0], 1, 10000)<space.dot(t, t)) { return false }
+	let way = _unit(t)
+	let leans = _unit(space.plus(u, space.scaled(way, real.ratio(up[0], 1, 8))))
+	let ahead = _unit(space.gap(way, space.scaled(leans, space.dot(way, leans))))
+	_write(out, 0, _unit(space.cross(leans, ahead)))
+	_write(out, 3, leans)
+	_write(out, 6, ahead)
+	return true
+}

@@ -2,11 +2,12 @@
 // The existing engine/nav/NavMesh.h computes paths. CROWD consumes only
 // quantized waypoints and does not own, duplicate or rebuild NavMesh.
 #pragma once
+// The rules are in Fledge: engine/fledge/crowd_ways.fdg.
 #include "CrowdEcs.h"
-#include <algorithm>
+#include "engine/world/CrowdWays.h"
 #include <cstddef>
 #include <cstdint>
-#include <limits>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,14 +23,14 @@ struct Route {
     I arrivalRadius=20;
     bool active=false;
 };
-inline bool valid(const Waypoint& p){
-    return p.x>=-kCoord&&p.x<=kCoord&&p.z>=-kCoord&&p.z<=kCoord;
+static_assert(sizeof(Waypoint)==2*sizeof(I)&&offsetof(Waypoint,z)==sizeof(I)); // Fledge reads them in place
+namespace detail {
+inline std::span<const I> numbers(const std::vector<Waypoint>& points){return {points.empty()?nullptr:&points[0].x,2*points.size()};}
 }
+inline bool valid(const Waypoint& p){return soundWay({0,0,1},{&p.x,2});}
 inline bool valid(const Route& r){
-    if(r.points.size()>kMaxRoutePoints||r.cursor>r.points.size()||
-       r.arrivalRadius<0||r.arrivalRadius>kMaxRadius)return false;
-    for(const auto& p:r.points)if(!valid(p))return false;
-    return !r.active||r.cursor<r.points.size();
+    return r.points.size()<=kMaxRoutePoints&&
+        soundWay({r.arrivalRadius,0,std::int32_t(r.points.size()),r.cursor,r.sampledTick,r.active},detail::numbers(r.points));
 }
 inline void io(Archive& archive,Waypoint& p){archive(p.x,p.z);}
 inline void io(Archive& archive,Route& r){
@@ -62,41 +63,21 @@ inline bool assignRoute(World& world,Entity e,
 inline bool advanceRoutes(World& world,std::uint32_t tick){
     const World& read=world;
     if(read.countExisting<Route>()>kMaxAgents)return false;
-    std::vector<std::pair<Entity,Route>> routes;
+    std::vector<Entity> owners;std::vector<WayRow> ways;std::vector<I> points;
+    bool small=true;
     read.eachExistingConst<Route>([&](Entity e,const Route& r){
-        if(read.alive(e))routes.push_back({e,r});
+        if(!read.alive(e))return;
+        small&=r.points.size()<=kMaxRoutePoints;if(!small)return;
+        owners.push_back(e);
+        ways.push_back({r.arrivalRadius,std::int32_t(points.size()/2),std::int32_t(r.points.size()),r.cursor,r.sampledTick,r.active});
+        const auto numbers=detail::numbers(r.points);points.insert(points.end(),numbers.begin(),numbers.end());
     });
-    std::sort(routes.begin(),routes.end(),
-              [](const auto& a,const auto& b){return a.first.packed()<b.first.packed();});
-    struct AgentGoal {Entity e;I x,z;};
-    std::vector<AgentGoal> goals;
-    for(auto& [e,r]:routes){
-        if(!valid(r))return false;
-        if(r.sampledTick==tick)continue;
-        const auto* a=read.tryGetConst<Agent>(e);
-        if(!a||!valid(*a)||!a->enabled){
-            r.sampledTick=tick;continue;
-        }
-        if(r.active){
-            while(r.cursor<r.points.size()){
-                const auto p=r.points[r.cursor];
-                const I dx=p.x-a->x,dz=p.z-a->z;
-                // All positions bounded to ±1e6, squares fit int64.
-                if(dx*dx+dz*dz>r.arrivalRadius*r.arrivalRadius)break;
-                ++r.cursor;
-            }
-            if(r.cursor>=r.points.size())r.active=false;
-            else goals.push_back({e,r.points[r.cursor].x,r.points[r.cursor].z});
-        }
-        r.sampledTick=tick;
-    }
-    if(routes.empty())return true;
+    if(!small||(!owners.empty()&&!followWays(world,ways,owners,points,tick)))return false;
+    if(owners.empty())return true;
     if(!world.prepareExistingWrite<Route>())return false;
-    if(!goals.empty()&&!world.prepareExistingWrite<Agent>())return false;
-    for(const auto& [e,r]:routes)world.get<Route>(e)=r;
-    for(const auto& g:goals){
-        auto& agent=world.get<Agent>(g.e);
-        agent.goalX=g.x;agent.goalZ=g.z;
+    for(std::size_t i=0;i<owners.size();++i){
+        auto& r=world.get<Route>(owners[i]);
+        r.cursor=std::uint16_t(ways[i].cursor);r.sampledTick=ways[i].tick;r.active=ways[i].goes;
     }
     return true;
 }

@@ -2,8 +2,11 @@
 // Does not integrate movement, provide adhesion or resolve collisions.
 #pragma once
 #include "engine/core/FixedMath.h"
+#include "engine/fledge/InPlace.h"
+#include "engine/fledge/PlanetSites.h"
 #include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/physis/PhysisGravity.h"
+#include <array>
 #include <optional>
 
 namespace nemi::lib::worldprocess {
@@ -27,33 +30,17 @@ struct GravitySupportSample {
 };
 // Read canonical terrain slope, NOT radial up alone. The optional normal
 // for a planar host must come from its existing ground/collision owner.
-// No implicit PHYSIS field creation or movement-layer switch.
+// In Fledge: planet_sites.fdg. No implicit PHYSIS field creation or movement-layer switch.
 inline std::optional<GravitySupportSample> classifyGravitySupport(
         Vec3 acceleration,Vec3 outwardNormal,Real signedClearance,
         GravitySupportSettings settings={}){
-    if(!valid(settings))return {};
-    constexpr auto cap=Real::fromInt(200);
-    for(auto v:{acceleration.x,acceleration.y,acceleration.z})
-        if(v< -cap||v>cap)return {};
-    for(auto v:{outwardNormal.x,outwardNormal.y,outwardNormal.z})
-        if(v< -Real::fromInt(2)||v>Real::fromInt(2))return {};
-    if(outwardNormal.lengthSq()<Real::fromRatio(1,4))return {};
+    const std::array<Real,3> rules{settings.groundTolerance,settings.minimumGravity,settings.minimumInwardCosine};
+    fledge::Room<Real,7> told;
+    const auto status=fledge::holdOnGround<Real>(fledge::inPlace<const Real,3>(acceleration),fledge::inPlace<const Real,3>(outwardNormal),signedClearance,rules,std::span<Real,7>(told.data(),7));
+    if(status<0)return {};
     GravitySupportSample sample;
-    sample.acceleration=acceleration;sample.normal=fxNormalize(outwardNormal);
-    sample.signedClearance=signedClearance;
-    sample.inwardAcceleration=-acceleration.dot(sample.normal);
-    sample.tangentAcceleration=acceleration+sample.normal*sample.inwardAcceleration;
-    const auto magnitude=acceleration.length();
-    if(signedClearance>settings.groundTolerance||signedClearance< -settings.groundTolerance)
-        sample.status=GravitySupportStatus::Airborne;
-    else if(magnitude<settings.minimumGravity)
-        sample.status=GravitySupportStatus::WeakGravity;
-    else if(sample.inwardAcceleration<=Real{})
-        sample.status=GravitySupportStatus::Outward;
-    else if(sample.inwardAcceleration<settings.minimumGravity||
-            sample.inwardAcceleration<magnitude*settings.minimumInwardCosine)
-        sample.status=GravitySupportStatus::TooSteep;
-    else sample.status=GravitySupportStatus::Supported;
+    sample.acceleration=acceleration;sample.normal={told[0],told[1],told[2]};sample.tangentAcceleration={told[3],told[4],told[5]};
+    sample.inwardAcceleration=told[6];sample.signedClearance=signedClearance;sample.status=GravitySupportStatus(status);
     return sample;
 }
 inline std::optional<GravitySupportSample> samplePlanetGravitySupport(

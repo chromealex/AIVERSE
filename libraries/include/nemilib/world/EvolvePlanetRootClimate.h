@@ -3,7 +3,8 @@
 // as spherical coordinates, and never create plant or climate authority.
 #pragma once
 #include "EvolvePlanetEcologySampling.h"
-#include <algorithm>
+#include "engine/fledge/InPlace.h"
+#include "engine/fledge/PlanetSites.h"
 #include <array>
 #include <set>
 
@@ -47,11 +48,10 @@ inline std::optional<PlanetRootClimateBatch> samplePlanetRootClimate(
     if(!state||state->tick!=expectedClimateTick||state->settings.width<=0||
        state->settings.height<=0||
        uint64_t(state->settings.width)*uint64_t(state->settings.height)!=state->cells.size())return {};
-    struct Located {
-        PlanetWeatherMapping mapping;
-        wp::SurfaceFrame frame;
-    };
-    std::array<std::vector<Located>,game::Surface::kMaxBodies> byBody;
+    // The same for planet_sites.fdg, which chooses among them.
+    struct Sources {std::vector<int64_t> ids;std::vector<Real> places;};
+    std::array<std::vector<PlanetWeatherMapping>,game::Surface::kMaxBodies> byBody;
+    std::array<Sources,game::Surface::kMaxBodies> sources;
     std::set<uint64_t> seen;
     for(const auto& mapping:mappings){
         if(mapping.bodyId.empty()||mapping.coverage<Real{}||
@@ -67,7 +67,9 @@ inline std::optional<PlanetRootClimateBatch> samplePlanetRootClimate(
            !planet_ecology_detail::normalized(sample.atmosphere.rain)||
            !planet_ecology_detail::normalized(sample.surface.wetness)||
            !planet_ecology_detail::normalized(sample.surface.ice)||sample.surface.snowpack<Real{})return {};
-        byBody[size_t(frame->body)].push_back({mapping,*frame});
+        byBody[size_t(frame->body)].push_back(mapping);
+        auto& near=sources[size_t(frame->body)];near.ids.push_back(int64_t(mapping.cell.packed()));
+        near.places.insert(near.places.end(),{mapping.ground.x,mapping.ground.y,mapping.ground.z,mapping.coverage});
     }
     size_t comparisons=0;
     std::vector<PlanetEcologyRequest> requests;
@@ -80,20 +82,15 @@ inline std::optional<PlanetRootClimateBatch> samplePlanetRootClimate(
         const auto& candidates=byBody[size_t(frame->body)];
         if(candidates.size()>kMaxPlanetWeatherComparisons-comparisons)return {};
         comparisons+=candidates.size();
-        const Located* best=nullptr;
-        Real bestDistance{};
-        for(const auto& candidate:candidates){
-            const auto distance=wp::surfaceGroundDistance(&surface,*frame,candidate.frame);
-            if(!distance||*distance>candidate.mapping.coverage)continue;
-            if(!best||*distance<bestDistance||
-               (*distance==bestDistance&&candidate.mapping.cell.packed()<best->mapping.cell.packed())){
-                best=&candidate;bestDistance=*distance;
-            }
-        }
+        const auto& near=sources[size_t(frame->body)];
+        const auto middle=game::Surface::anchor(frame->body);
+        const int chosen=fledge::weatherSource<Real>(fledge::inPlace<const Real,3>(frame->origin),fledge::inPlace<const Real,3>(middle),
+            surface.bodies[size_t(frame->body)].radius,near.ids,near.places);
+        const auto* best=chosen<0?nullptr:&candidates[size_t(chosen)];
         if(!best&&site.requireWeather)return {};
         PlanetEcologyRequest request{site.bodyId,site.ground,site.baseline,{}};
-        if(best)request.weather=PlanetWeatherSource{best->mapping.cell,best->mapping.ground,
-            best->mapping.coverage,site.capWaterBySurfaceWetness};
+        if(best)request.weather=PlanetWeatherSource{best->cell,best->ground,
+            best->coverage,site.capWaterBySurfaceWetness};
         requests.push_back(std::move(request));
     }
     auto result=samplePlanetEcology(world,surface,requests);
