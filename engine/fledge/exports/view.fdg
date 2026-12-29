@@ -1,4 +1,5 @@
 // C functions of the parts that belong to views, effects and the interface.
+use effect_graph
 use fx_draw
 use fx_effect
 use fx_read
@@ -7,7 +8,10 @@ use fx_step
 use fx_table
 use fx_world
 use fx_write
+use graph_inputs
+use graph_values
 use json
+use json_tree
 use minimap
 use particle_program
 use reflect
@@ -58,6 +62,62 @@ struct EffectFile {
 	if let v = json.parse(text) { return reflect.encode(EffectFile { errors, effect: fx_read.read(v, place, exact, errors) }) }
 	return []
 }
+
+// The text of the effect that a graph describes (engine/fx/VfxGraph.h), or what is wrong with the graph, a line for each reason. Only the
+// effect begins with "{".
+@export(nemi_fdg_effect_graph) fn effect_of_graph(text, overrides: str) -> str {
+	if let t = effect_graph.compiled(text, overrides) { return t } else e { return e }
+}
+
+// See effect_graph.sort_of.
+@export(nemi_fdg_effect_graph_node) fn effect_graph_node(kind: str) -> int = effect_graph.sort_of(kind)
+
+// A JSON object with a value at a path, or "" if there is no such place.
+@export(nemi_fdg_effect_graph_placed) fn effect_graph_placed(object, path, value: str) -> str {
+	if let t = json_tree.read(object) {
+		if let x = json_tree.read(value) {
+			if let now = effect_graph.placed(t, path, x) { return json_tree.write(now) }
+		}
+	}
+	return ""
+}
+
+// Whether a graph or, without `dash`, one of its inputs may have this name.
+@export(nemi_fdg_effect_graph_name) fn effect_graph_name(name: str, dash: bool) -> bool = dash ? name!=""&&len(name)<=64&&graph_values.is_id(name) : graph_inputs.is_name(name)
+
+// Inputs and their sources, each 4 numbers in the order of the document (graph_inputs.fdg), and what is wrong with them.
+struct Inputs {
+	error: str
+	numbers: [f32]
+}
+
+@export(nemi_fdg_effect_inputs) fn effect_inputs(text: str) -> [u8] {
+	let numbers: [f32] = []
+	if let rows = _inputs(text) {
+		for r in rows { _four(numbers, f32(r.slot), r.initial, r.low, r.high) }
+		return reflect.encode(Inputs { error: "", numbers })
+	} else e { return reflect.encode(Inputs { error: e, numbers }) }
+}
+
+fn _four(numbers: [f32], a, b, c, d: f32) {
+	push(numbers, a)
+	push(numbers, b)
+	push(numbers, c)
+	push(numbers, d)
+}
+
+fn _inputs(text: str) -> [graph_inputs.Input]! = graph_inputs.inputs(json_tree.read(text)?)
+
+@export(nemi_fdg_effect_sources) fn effect_sources(text: str, names: [str], inputs: [f32]) -> [u8] {
+	let numbers: [f32] = []
+	let known = map(range(0, len(names)), i => graph_inputs.Input { slot: int(inputs[4*i]), initial: inputs[4*i+1], low: inputs[4*i+2], high: inputs[4*i+3] })
+	if let rows = _sources(text, names, known) {
+		for r in rows { _four(numbers, r.scale, r.offset, r.other, r.needed ? 1.0 : 0.0) }
+		return reflect.encode(Inputs { error: "", numbers })
+	} else e { return reflect.encode(Inputs { error: e, numbers }) }
+}
+
+fn _sources(text: str, names: [str], known: [graph_inputs.Input]) -> [graph_inputs.Source]! = graph_inputs.sources(json_tree.read(text)?, names, known)
 
 // Empty for bytes that are no effect.
 @export(nemi_fdg_effect_write) fn effect_write(effect: [u8]) -> str {
