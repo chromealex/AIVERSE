@@ -41,7 +41,7 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   a call now; the rooms one sees 3.7 instead of 2.9.
 - Tiles of a large ground (`ground_stream.fdg`: which stay loaded; `sparse_ground.fdg`: which a brush makes, which are flat, how fine each is drawn;
   `authored_ground.fdg`: heights and slopes of tiles that somebody made; `snow_cover.fdg`: how snow on them looks) are the same to the bit on 3000 ways of
-  eyes, 600 painted grounds, 24,000 places and 4000 tiles with snow (`tests/fledge/ground.cpp`). 1600 tiles in sight take 266 instead of 1399. Slower: a
+  eyes, 600 painted grounds, 24,000 places and 4000 tiles with snow (`tests/fledge/ground_tiles.cpp`). 1600 tiles in sight take 266 instead of 1399. Slower: a
   plan for one eye 1.7 instead of 1.3, for 32 eyes 66 instead of 39; which of 1600 tiles are flat 40 ms instead of 25; a tile of 33 corners for the eye 153
   instead of 71 (the triangles are made twice); one height 0.055 instead of 0.022, a slope 0.47 instead of 0.16, the parts of a rectangle 5.5 instead
   of 1.2, snow of a tile 5.5 instead of 3.6.

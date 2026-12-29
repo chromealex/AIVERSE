@@ -490,7 +490,7 @@
     "tests/fledge/follow_rig.cpp",
     "tests/fledge/forest.cpp",
     "tests/fledge/forest_view.cpp",
-    "tests/fledge/ground.cpp",
+    "tests/fledge/ground_tiles.cpp",
     "tests/fledge/hair.cpp",
     "tests/fledge/horizon.cpp",
     "tests/fledge/house_panes.cpp",
