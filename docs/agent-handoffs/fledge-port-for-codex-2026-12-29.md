@@ -115,7 +115,7 @@ On 2026-12-29, 18:45 UTC all were open, their checks queued, running or cancelle
 
 ## Next steps
 
-1. **Build the whole tip and run its tests** (section "Open checks"), so that the branch is known to be whole.
+1. **Go through the failed tests** of the last whole build (section "Open checks").
 2. **Raise the compiler** when pull requests 145, 148 and 149 of chromealex/fledge are merged (their checks waited in the queue on 2026-12-29). Add `box3d` to `engine/fledge/fledge.toml`. Then
    `engine/physics` can land at once: it is written and equals the old code. After it `third_party/box3d` goes with its last callers.
 3. **The switch**, in the order of `docs/agent-handoffs/fledge-switch-map.md`: first the files that nothing needs, then a match without a picture (`apps/headless`), then a game with a
@@ -182,16 +182,28 @@ them when you begin with its part.
   `region_rest`, `atlas`, `people_show`, `people_edits`, `match_config`, `match_people`, `goals`, `encounters`, `progression`, `harm`, `vehicle_care`, `race_driver`, `diplomacy`, `capture`,
   `soft_ground`, `liquid`, `texture_files` (all `fledge_*`). 35 tests give other sums on ARM than on x86-64: not decided what to do. Others: `fledge_metal_texts` (`sin` is ambiguous in
   `engine_graph_crown_far`), `geometry_clipmap_gpu_contract`, `terraweave_grass_meadow`, `bunker_wars_mind`, `world_shard_processes`, `online_backend`, `authority_server_handoff`.
-- Linux, commit 9e9efd7398, built whole on 2026-12-29 (its tests were not run):
-  - 101 programs with a match did not link (`nemi_gpu_*` undefined): the generated `nemi_game_fdg.c` was made by an older `generate.py`. `generate.py` was mended in c48d919da9, but a push of
-    generated files at e45e8761ed brought the old state back once more. **Whole again at 98d45c0f62: do not use commits between.** If you see these names undefined, run `generate.py`.
-  - `luma_screen`, `cave_show`, `markup_causes` are mended (333e614fc2) and pass; `terraweave_native_micro_compile_test` (93a2843f38) compiles, it was not run.
-  - **Open:** programs that call what left `GameCore` with d5df4972c4 (systems of a match in Fledge):
-    - `moveTo`: `engine/game/ServiceCarry.inc`, `ServiceCustody.inc`; with them `nemi_actions_Time_tests`, `nemi_actions_Physics_tests` and seven `nemi_mechanics520_*` programs do not build;
-    - `smartTarget`, `typeStatWithMorale`: `games/bunker-wars/native/bw-ai/BwAISkills.cpp`, `BwAIWorld.cpp`;
-    - `consumePrompt`: `tests/game/prompt_ecs.cpp` (now `game/prompts.fdg`); `directControlBotCommand`: `apps/battle/UnitBattle.cpp` (now `game/direct_control.fdg`, `game/computer_player.fdg`).
-    By rule 6 they get no bridge back into C++: write these callers in Fledge on `match_run` (`apps/battle` is in step 2 of the switch). The old bodies: `git show d5df4972c4^:engine/game/Units.cpp`.
-- Linux, commit 98d45c0f62: being built when this was written.
+- Linux x64, GCC, commit 98d45c0f62, built whole on 2026-12-29 (generated C with `-O0`), 1549 tests, four side by side, stopped after 300 seconds each. All but 5 slow ones
+  of Vulkan ran: 1495 passed, 2 were skipped, 47 failed. 15 of the 47 pass since the commit that brings this text: what the match hands back to C++ (`MatchCrossing.cpp`) "took away" resources that
+  were not there, and the audit of access counted that as writes. What is left:
+
+  | Tests | Why |
+  | --- | --- |
+  | `fledge_big_number`, `font`, `contours`, `mesh_unwrap`, `convex` (all `fledge_*`) | recorded sums; the packages `bignum`, `glyphs`, `unwrap`, `geometry` were mended on 2026-12-29 and round or lay out otherwise. This is what their history says; each difference has still to be looked at before the sum is recorded again |
+  | `fledge_atlas`, `forest_draw`, `ground_tasks`, `match_config`, `match_people`, `voice_net`, `planet_steps`, `liquid_hold` | other sums than recorded, cause not known. `match_config`, `match_people`, `forest_draw`, `ground_tasks`, `voice_net` failed with older builds too |
+  | `parallel_tick`, `shared_match` | the C++ asks how many ways were searched on worker threads (`batchedPaths`); the match in Fledge does not search there. Checksums agree. The ability has to come back in Fledge |
+  | `game_orca_gpu_vulkan`, `game_orca_gpu_gles` | ORCA of a match never runs on the GPU: open since the systems of a match are Fledge |
+  | `ecs_derived` | looks into `CoreScratch::gatherCount` of the old match |
+  | `compute_gpu_gles`, `fledge_metal_texts` (`sin` is ambiguous in `engine_graph_crown_far`), `skill_audit` (skills name MCP tools that it does not find: `brick_field`, `brick_paths`, `metal_*`) | not looked at |
+  | `library_anatomy_damage` | 2.7 ms for a tick, 2.0 allowed; generated code without optimisation, says nothing |
+  | `nemi_net_tests` | alone it ends: 1199 checks, 1 fails (needs IPv6) |
+  | `nemi_tests`, `playtest_headless`, `fledge_model_shapes`, `mechanics520_network`, `mechanics520_bench`, `meta_native_link`, `sun_vsm_renderer_casters_vulkan` | time ran out, without optimisation and four at once. `nemi_tests` alone had no failure in its first 5 minutes, it did not end |
+  | `lua_port_parity`, `skill_library_isolation` | stopped by hand, no result |
+
+  Four files do not compile, for they call what left `GameCore` with d5df4972c4 (systems of a match in Fledge). By rule 6 they get no bridge back into C++; write these callers in Fledge on `match_run`:
+  - `consumePrompt`: `tests/game/prompt_ecs.cpp` (now `game/prompts.fdg`); `directControlBotCommand`: `apps/battle/UnitBattle.cpp` (now `game/direct_control.fdg`, `game/computer_player.fdg`), step 2 of
+    the switch; `smartTarget`, `typeStatWithMorale`: `games/bunker-wars/native/bw-ai/BwAISkills.cpp`, `BwAIWorld.cpp`. The old bodies: `git show d5df4972c4^:engine/game/Skills.cpp`, `Hypnosis.cpp`.
+- **Do not use commits before 98d45c0f62**: their generated `nemi_game_fdg.c` was made by an older `generate.py`, and 101 programs with a match did not link (`nemi_gpu_*` undefined). If you see these
+  names undefined, run `generate.py`.
 - The lock files kept old hashes until 02a6e025a8, so old machines built old packages (`unwrap`, `glyphs`, `geometry`, `linear`, `spatial`, `bignum`). Results that use them (baked light, fonts,
   meshes, ways) can differ now: compare them in the next full build before recording sums again.
 

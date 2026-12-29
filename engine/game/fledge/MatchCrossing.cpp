@@ -320,6 +320,11 @@ template <class T> static void takeRows(In& i, nemi::Pool<T>& p) {
     }
     while (p.size() > n) p.remove(p.entityAt(p.size() - 1).index);
 }
+// Without a note for the audit: taking away what is not there would count as a write that the system never declared.
+template <class T> static bool hasResource(const nemi::World& w) {
+    const uint32_t id = nemi::detail::componentTypeId<T>();
+    return id < w.resources_.size() && w.resources_[id];
+}
 template <class T> static void takePool(In& i, nemi::World& w) {
     const bool there = nemi::detail::componentTypeId<T>() < w.pools_.size() && w.pools_[nemi::detail::componentTypeId<T>()];
     if (there || i.w[i.at] > 0) {
@@ -331,9 +336,9 @@ template <class T> static void takePool(In& i, nemi::World& w) {
     } else i.next();
     const bool has = i.next() != 0;
     if constexpr (std::is_same_v<T, nemi::game::PlayerEconomy>) {
-        if (!has) w.eraseResource<nemi::NeutralSide>(); else { auto* n = w.resource<nemi::NeutralSide>(); if (!n) n = &w.setResource<nemi::NeutralSide>(); take(i, n->economy); }
+        if (!has) { if (hasResource<nemi::NeutralSide>(w)) w.eraseResource<nemi::NeutralSide>(); } else { auto* n = w.resource<nemi::NeutralSide>(); if (!n) n = &w.setResource<nemi::NeutralSide>(); take(i, n->economy); }
     } else {
-        if (!has) w.eraseResource<nemi::NeutralSideOf<T>>(); else { auto* n = w.resource<nemi::NeutralSideOf<T>>(); if (!n) n = &w.setResource<nemi::NeutralSideOf<T>>(nemi::NeutralSideOf<T>{blank<T>()}); take(i, n->value); }
+        if (!has) { if (hasResource<nemi::NeutralSideOf<T>>(w)) w.eraseResource<nemi::NeutralSideOf<T>>(); } else { auto* n = w.resource<nemi::NeutralSideOf<T>>(); if (!n) n = &w.setResource<nemi::NeutralSideOf<T>>(nemi::NeutralSideOf<T>{blank<T>()}); take(i, n->value); }
     }
 }
 template <class T> static void takeSingle(In& i, nemi::World& w) {

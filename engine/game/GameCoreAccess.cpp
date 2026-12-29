@@ -112,7 +112,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
             return SystemAccess::named("waves")
                 .write<Buffs, Combat, Footprint, Mobile, Orders, Owner, PlayerEconomy, PlayerInfo, Statuses, Transform, Unit>()
                 .readResource<PlayerRoster, SideRoster>()
-                .writeResource<GameState, ScriptStore>()
+                .writeResource<GameState, NeutralSide, ScriptStore>()
                 .changesStructure()
                 .hasOrderedEffects();
         }},
@@ -316,7 +316,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
                 .readResource<RulesConfig>()
                 .read<DamageTaken>()   // gameplay data (E4.2)
                 .read<TrafficCar>()
-                .write<Area, Boarded, BridgeLaid, Buffs, Combat, Footprint, Hero, ItemBag, Mobile, Morale, Orders, Owner, PlayerEconomy, PlayerInfo, Projectile, ResourceStock, Statuses, Transform, Transport, Unit, Veteran>()
+                .write<Area, Boarded, BridgeLaid, Buffs, CharacterUnit, Combat, Footprint, GridBody, Hero, ItemBag, Mobile, Morale, Orders, Owner, PlayerEconomy, PlayerInfo, Projectile, ResourceStock, Statuses, Transform, Transport, Unit, Veteran>()
                 .readResource<ArsenalRules, EncounterConfig, PlayerRoster, ProgressionConfig, SideRoster, TrafficConfig>()
                 .writeResource<CoreScratch, GameState, NativeStore, NeutralSide, TrafficStore>()
                 .changesStructure()
