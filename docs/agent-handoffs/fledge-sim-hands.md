@@ -18,7 +18,10 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
 - Times: `docs/fledge/sim.md`. Ropes, aircraft, boats, doors and pushing are faster than before with 40 things. SLOWER than before: idle ticks with
   things that are carried (1.9 times) or that break (1.8 times), platforms (1.25 times), and all with a single thing (2 to 4 times, 0.1 to 0.15 us).
   The cause is not the rules but the maps of the C++ state, which become rows and back in each tick. It goes away once the state lives in Fledge.
-@TESTS@
+
+- Linux, gcc, release: 11 of 11 CTests passed (`fledge_hands`, `fledge_life`, `fledge_diplomacy`, `library_policy_mechanics`, `library_action_bots`,
+  `library_chronos_ecs`, `library_palimpsest`, `library_parallax`, `destruction_adapters`, `library_production_survival` and its example).
+
 ## Not run
 
 Metal, WebAssembly, MSVC, macOS, iOS, Android and the whole suite.
