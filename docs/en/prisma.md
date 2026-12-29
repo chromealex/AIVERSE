@@ -1133,7 +1133,7 @@ result is a real, contiguous completed GPU timeline token. Unsupported
 devices return zero. All values are per-device; never compare values
 from different devices, contexts or GPU queues.
 
-**Metal:** `GfxMetal.mm` uses the current command buffer's frame token
+**Metal:** `MetalDevice.mm` uses the current command buffer's frame token
 and updates an atomic completed counter in its
 `addCompletedHandler` **only** for
 `MTLCommandBufferStatusCompleted`. It does not turn
@@ -2265,7 +2265,7 @@ claim is made until those checks are performed.
 
 **Metal GPU scope implementation:** `gfx::Device::beginGpuScope`,
 `endGpuScope` and `takeGpuScopeTimings` now have a real optional
-`engine/gfx/metal/GfxMetal.mm` backend for compatible devices. It
+`engine/gfx/metal/fledge/MetalDevice.mm` backend for compatible devices. It
 checks available `MTLDevice.counterSets` for timestamp counters and
 requires support for blit-boundary or stage-boundary counter sampling.
 It uses **two** samples per viewport scope in a

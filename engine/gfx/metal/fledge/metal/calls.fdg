@@ -1,0 +1,380 @@
+// The one door of the backend. `open` gives a function that C++ calls for every operation of gfx::Device: what to do, two numbers
+// and a pointer, mostly to a row of 8-byte values. The rows are described where they are read. A result is a number: 1 for yes, an
+// id, or 0.
+use metal/api as m
+use metal/buffers
+use metal/compute
+use metal/draw
+use metal/frame
+use metal/gpu_icb
+use metal/icb
+use metal/open as device
+use metal/ordered
+use metal/rays
+use metal/reads
+use metal/shaders
+use metal/state as s
+use metal/textures
+use metal/timing
+use objc
+
+enum MtlOp {
+	PLAY // commands, 0, their list: see `play` of draw.fdg
+	DRAW_CHECKED // count | instances<<32, first | base vertex<<32
+	SET_PIPELINE
+	BIND_VIEW // slot, view | sampler<<32
+	BEGIN_PASS
+	BEGIN_TARGETS
+	END_PASS
+	UPDATE_BUFFER // buffer, start, row {data, bytes}
+	UPDATE_SHARED // the same for a storage buffer
+	UPDATE_STORAGE
+	DRAW_LIST // buffer, start; row: draws, stride
+	DRAW_GPU // buffer, start
+	DRAW_INSTANCES // buffer, start; row: start of the instances, their bytes
+	DRAW_SLOTS // buffer, count, uint32 numbers
+	DRAW_MESH
+	PUSH_GROUP // 0, 0, name
+	POP_GROUP
+	ICB_PREPARE
+	ICB_END
+	ICB_EXECUTE // token
+	ICB_UNIFORMS // on
+	ICB_BYTES
+	ORDERED_PREPARE
+	ORDERED_DRAW // ticket, first | count<<32
+	MESH_DRAWS // 1: only those of tables
+	CACHE_BINDINGS // on
+	COMPILE_BEHIND // on
+	BEGIN_COMPUTE
+	END_COMPUTE
+	COMPUTE_BUFFER // slot, buffer
+	COMPUTE_TEXTURE
+	COMPUTE_IMAGE
+	COMPUTE_UNIFORMS // bytes, 0, data
+	COMPUTE_TABLE
+	COMPUTE_ACCEL
+	COMPUTE_READS // count, 0, uint32 buffers
+	DISPATCH // x, y in threads
+	DISPATCH_GPU // buffer, start
+	DELIVER // give what has been read to C++, before a frame
+	BEGIN_FRAME // width, height
+	BEGIN_OFFSCREEN
+	END_FRAME
+	CAPTURE // ticket of the picture of a frame
+	READABLE // on
+	CREATE_BUFFER
+	DESTROY_BUFFER
+	COPY_STORAGE
+	BUFFER_STATS
+	BUFFER_INFO
+	CREATE_TEXTURE
+	DESTROY_TEXTURE
+	UPDATE_TEXTURE
+	UPDATE_REGION
+	COPY_TO_TEXTURE // buffer, texture
+	TEXTURE_INFO
+	TEXTURE_COUNT // ids up to this one may be in use
+	CREATE_VIEW
+	DESTROY_VIEW
+	CREATE_SAMPLER
+	DESTROY_SAMPLER
+	COPY_COLOR // from, 0: the screen; to
+	CREATE_SHADER // linear, 0, row {text, label}
+	START_SHADER // the same; a number for SHADER_DONE
+	SHADER_DONE // -1: not yet
+	DESTROY_SHADER
+	CREATE_PIPELINE
+	START_PIPELINE
+	PIPELINE_DONE
+	DESTROY_PIPELINE
+	WARM_PIPELINE // pipeline, format
+	CREATE_COMPUTE // textures of its table, 0, text
+	DESTROY_COMPUTE
+	CREATE_TABLE // textures, 0, label
+	DESTROY_TABLE
+	WRITE_TABLE // table, first | count<<32, uint32 ids
+	READ_TEXTURE // texture, level | layer<<32, row {ticket, bytes of a pixel}
+	READ_DEPTH // texture, ticket
+	READ_COLOR
+	READ_PIXEL // texture, x | y<<32, row {ticket, depth}
+	READ_CAPTURE // texture, ticket
+	READ_BUFFER // buffer, ticket; row: start, bytes
+	READ_NOW // buffer, bytes, where
+	READ_COLOR_NOW // texture, ticket
+	CREATE_BOTTOM // 0, 0, row
+	CREATE_TOP // instances, flags; row: limit of bytes
+	BUILD_TOP // top level, instances | refit<<32
+	REFIT_BOTTOM
+	COMPACT_BOTTOM
+	DESTROY_ACCEL
+	ACCEL_INFO
+	RAY_STATS
+	BUFFER_ADDRESS
+	FENCE // the last frame that is done
+	FRAME_TIME // 0, 0, a double
+	WAIT_IDLE
+	WAIT_RESOURCES
+	WAIT_SUBMITTED
+	BEGIN_RETIREMENT
+	RETIREMENT
+	END_RETIREMENT // token, the device is idle
+	TIME_FRAME
+	TAKE_FRAMES // room, 0, rows
+	BEGIN_SCOPE
+	END_SCOPE
+	TAKE_SCOPES
+	TIME_LINE // on
+	TAKE_LINE
+	TIME_MODELS // on
+	MARK_MODEL // phase, start
+	TAKE_MODELS
+	SUPPORTS // format
+	SUPPORTS_STORAGE // format, dimension
+	NO_TABLES // 1 and the reason as text, or 0
+	INFO
+	CLOSE // the last call
+}
+
+fn _low(v: long) -> int { return int(v<<32>>32) }
+
+fn _high(v: long) -> int { return int(v>>32) }
+
+fn _yes(v: bool) -> long { return v ? 1 : 0 }
+
+fn _text(p: ptr) -> str { return m.is_null(p) ? "" : objc_text(p) }
+
+extern fn objc_text(p: ptr) -> str = "fdg_c_text"
+
+fn _part(row: ptr, i: int) -> ptr { return m.pointer(s.at(row, i)) }
+
+// Row: MTLDevice, ray tracing, that of hardware, tables, several indirect draws, commands that the GPU writes, tables of meshlets, the
+// options of commands that the GPU writes: virtual textures, materials.
+fn _info(d: s.Device, to: ptr) {
+	s.put(to, 0, objc.key(d.device))
+	s.put(to, 1, _yes(d.rays))
+	s.put(to, 2, _yes(d.fast_rays))
+	s.put(to, 3, compute.no_tables(d)=="" ? compute.MOST_TABLE : 0)
+	s.put(to, 4, _yes(d.multi))
+	s.put(to, 5, _yes(d.multi&&d.set.encoded&&d.set.experimental))
+	s.put(to, 6, _yes(d.meshes))
+	s.put(to, 7, _yes(d.tries.command_vt))
+	s.put(to, 8, _yes(d.tries.command_pbr))
+}
+
+fn _no_tables(d: s.Device) -> long {
+	let why = compute.no_tables(d)
+	d.host.text(why)
+	return _yes(why!="")
+}
+
+fn _cache(d: s.Device, on: bool) {
+	if d.cached==on { return }
+	d.cached = on
+	s.clear_bindings(d)
+}
+
+fn _copy_color(d: s.Device, from, to: int) -> bool {
+	if from!=0&&!textures.has(d, from)||!d.recording||d.in_pass { return false }
+	return textures.copy_color(d, from!=0 ? d.textures[from-1].tex : frame.screen(d), to)
+}
+
+// Operations without a result.
+fn _run(d: s.Device, op: MtlOp, a, b: long, p: ptr) {
+	match op {
+		MtlOp.PLAY => draw.play(d, p, int(a))
+		MtlOp.BEGIN_PASS => draw.begin_pass(d, p)
+		MtlOp.END_PASS => draw.end_pass(d)
+		MtlOp.UPDATE_BUFFER => buffers.update(d, int(a), _part(p, 0), s.at(p, 1), b)
+		MtlOp.END_COMPUTE => compute.end(d)
+		MtlOp.COMPUTE_BUFFER => compute.set_buffer(d, int(a), int(b))
+		MtlOp.COMPUTE_TEXTURE => compute.set_texture(d, int(a), int(b))
+		MtlOp.COMPUTE_UNIFORMS => compute.set_uniforms(d, p, a)
+		MtlOp.ICB_END => frame.end_icb(d)
+		MtlOp.ICB_UNIFORMS => d.uniform_buffers = a!=0
+		MtlOp.CACHE_BINDINGS => _cache(d, a!=0)
+		MtlOp.COMPILE_BEHIND => d.background = a!=0
+		MtlOp.PUSH_GROUP => _push_group(d, p)
+		MtlOp.POP_GROUP => _pop_group(d)
+		MtlOp.DELIVER => frame.deliver(d)
+		MtlOp.END_FRAME => frame.end(d)
+		MtlOp.CAPTURE => frame.capture_next(d, a)
+		MtlOp.READABLE => frame.set_readable(d, a!=0)
+		_ => _run_rarely(d, op, a, b, p)
+	}
+}
+
+fn _push_group(d: s.Device, name: ptr) {
+	if d.tracing&&d.in_pass { m.push_group(d.enc, objc.nsstr(_text(name))) }
+}
+
+fn _pop_group(d: s.Device) {
+	if d.tracing&&d.in_pass { m.pop_group(d.enc) }
+}
+
+fn _run_rarely(d: s.Device, op: MtlOp, a, b: long, p: ptr) {
+	match op {
+		MtlOp.DESTROY_BUFFER => buffers.destroy(d, int(a))
+		MtlOp.DESTROY_TEXTURE => textures.destroy(d, int(a))
+		MtlOp.DESTROY_VIEW => textures.destroy_view(d, int(a))
+		MtlOp.DESTROY_SAMPLER => textures.destroy_sampler(d, int(a))
+		MtlOp.DESTROY_SHADER => shaders.destroy(d, int(a))
+		MtlOp.DESTROY_PIPELINE => shaders.destroy_pipeline(d, int(a))
+		MtlOp.DESTROY_COMPUTE => compute.destroy(d, int(a))
+		MtlOp.DESTROY_TABLE => compute.destroy_table(d, int(a))
+		MtlOp.DESTROY_ACCEL => rays.destroy(d, int(a))
+		MtlOp.UPDATE_TEXTURE => textures.update(d, int(a), p)
+		MtlOp.RAY_STATS => rays.stats(d, p)
+		MtlOp.FRAME_TIME => _frame_time(d, p)
+		MtlOp.END_RETIREMENT => frame.end_retirement(d, a, b!=0)
+		MtlOp.END_SCOPE => timing.end_scope(d)
+		MtlOp.INFO => _info(d, p)
+		MtlOp.CLOSE => device.close(d)
+		_ => {}
+	}
+}
+
+fn _frame_time(d: s.Device, to: ptr) {
+	s.poll(d)
+	m.put_double(to, 0, d.frame_ms)
+}
+
+fn _make(d: s.Device, op: MtlOp, a, b: long, p: ptr) -> long {
+	return match op {
+		MtlOp.ICB_PREPARE => gpu_icb.prepare(d, p)
+		MtlOp.ORDERED_PREPARE => ordered.prepare(d, p)
+		MtlOp.ICB_BYTES => d.icb_bytes
+		MtlOp.MESH_DRAWS => a!=0 ? d.mesh_tables : d.mesh_draws
+		MtlOp.FENCE => s.fence(d)
+		MtlOp.CREATE_BUFFER => long(buffers.create(d, p))
+		MtlOp.CREATE_TEXTURE => long(textures.create(d, p))
+		MtlOp.CREATE_VIEW => long(textures.create_view(d, int(a), p))
+		MtlOp.CREATE_SAMPLER => long(textures.create_sampler(d, p))
+		MtlOp.CREATE_SHADER => long(shaders.create(d, _text(_part(p, 0)), a!=0, _text(_part(p, 1))))
+		MtlOp.START_SHADER => long(shaders.start(d, _text(_part(p, 0)), a!=0))
+		MtlOp.SHADER_DONE => long(shaders.job_done(d, int(a)))
+		MtlOp.CREATE_PIPELINE => long(shaders.create_pipeline(d, p))
+		MtlOp.START_PIPELINE => long(shaders.start_pipeline(d, p))
+		MtlOp.PIPELINE_DONE => long(shaders.pipeline_done(d, int(a)))
+		MtlOp.WARM_PIPELINE => long(shaders.warm(d, int(a), int(b)))
+		MtlOp.CREATE_COMPUTE => long(compute.create(d, _text(p), int(a)))
+		MtlOp.CREATE_TABLE => long(compute.create_table(d, int(a), _text(p)))
+		MtlOp.CREATE_BOTTOM => rays.create_bottom(d, p, "")
+		MtlOp.CREATE_TOP => rays.create_top(d, a, b, s.at(p, 0))
+		MtlOp.BUFFER_ADDRESS => buffers.address(d, int(a))
+		MtlOp.BEGIN_RETIREMENT => frame.begin_retirement(d)
+		MtlOp.RETIREMENT => long(frame.retirement(d, a))
+		MtlOp.TAKE_FRAMES => long(timing.take_frames(d, p, int(a)))
+		MtlOp.TAKE_SCOPES => long(timing.take_scopes(d, p, int(a)))
+		MtlOp.TAKE_MODELS => long(timing.take_models(d, p, int(a)))
+		MtlOp.TEXTURE_COUNT => long(len(d.textures))
+		MtlOp.NO_TABLES => _no_tables(d)
+		_ => 0
+	}
+}
+
+fn _ask(d: s.Device, op: MtlOp, a, b: long, p: ptr) -> bool {
+	return match op {
+		MtlOp.SET_PIPELINE => draw.set_pipeline(d, int(a))&&d.healthy
+		MtlOp.BIND_VIEW => draw.bind_view(d, int(a), _low(b), _high(b))
+		MtlOp.BEGIN_TARGETS => draw.begin_targets(d, p)
+		MtlOp.UPDATE_SHARED => buffers.update_shared(d, int(a), _part(p, 0), s.at(p, 1), b)
+		MtlOp.UPDATE_STORAGE => buffers.update_storage(d, int(a), _part(p, 0), s.at(p, 1), b)
+		MtlOp.DRAW_CHECKED => draw.draw_checked(d, a&0xFFFFFFFF, b&0xFFFFFFFF, long(_high(b)), a>>32&0xFFFFFFFF)&&d.healthy
+		MtlOp.DRAW_LIST => icb.draw_list(d, int(a), b, s.at(p, 0), s.at(p, 1))
+		MtlOp.DRAW_GPU => draw.draw_gpu(d, int(a), b)
+		MtlOp.DRAW_INSTANCES => draw.draw_instances(d, int(a), b, s.at(p, 0), s.at(p, 1))
+		MtlOp.DRAW_SLOTS => draw.draw_slots(d, int(a), p, b)
+		MtlOp.DRAW_MESH => draw.draw_mesh(d, p)
+		MtlOp.ICB_EXECUTE => gpu_icb.execute(d, int(a))
+		MtlOp.ORDERED_DRAW => ordered.draw_runs(d, a, b&0xFFFFFFFF, b>>32&0xFFFFFFFF)
+		MtlOp.BEGIN_COMPUTE => compute.begin(d, int(a))
+		MtlOp.COMPUTE_IMAGE => compute.set_image(d, int(a), int(b))
+		MtlOp.COMPUTE_TABLE => compute.bind_table(d, int(a))
+		MtlOp.COMPUTE_ACCEL => rays.bind(d, int(a), int(b))
+		MtlOp.COMPUTE_READS => compute.use_buffers(d, p, int(a))
+		MtlOp.DISPATCH => compute.dispatch(d, a, b)
+		MtlOp.DISPATCH_GPU => compute.dispatch_gpu(d, int(a), b)
+		MtlOp.BEGIN_FRAME => frame.begin(d, int(a), int(b), true)
+		MtlOp.BEGIN_OFFSCREEN => d.healthy&&frame.begin(d, d.fb_w>0 ? d.fb_w : 64, d.fb_h>0 ? d.fb_h : 64, false)
+		_ => _ask_rarely(d, op, a, b, p)
+	}
+}
+
+fn _ask_rarely(d: s.Device, op: MtlOp, a, b: long, p: ptr) -> bool {
+	return match op {
+		MtlOp.COPY_STORAGE => buffers.copy_storage(d, s.int_at(p, 0), s.int_at(p, 1), s.at(p, 2), s.at(p, 3), s.at(p, 4))
+		MtlOp.BUFFER_STATS => buffers.stats(d, int(a), p)
+		MtlOp.BUFFER_INFO => buffers.info(d, int(a), p)
+		MtlOp.UPDATE_REGION => textures.update_region(d, int(a), p)
+		MtlOp.COPY_TO_TEXTURE => textures.copy_from_buffer(d, int(a), int(b), p)
+		MtlOp.TEXTURE_INFO => textures.info(d, int(a), p)
+		MtlOp.COPY_COLOR => _copy_color(d, int(a), int(b))
+		MtlOp.WRITE_TABLE => compute.write_table(d, int(a), _low(b), _high(b), p)
+		MtlOp.READ_TEXTURE => reads.texture(d, int(a), _low(b), _high(b), s.at(p, 0), s.at(p, 1))
+		MtlOp.READ_DEPTH => reads.depth(d, int(a), b)
+		MtlOp.READ_COLOR => reads.color(d, int(a), b)
+		MtlOp.READ_PIXEL => reads.pixel(d, int(a), _low(b), _high(b), s.at(p, 0), s.flag_at(p, 1))
+		MtlOp.READ_CAPTURE => reads.capture(d, int(a), b)
+		MtlOp.READ_BUFFER => reads.buffer(d, int(a), s.at(p, 0), s.at(p, 1), b)
+		MtlOp.READ_NOW => reads.buffer_now(d, int(a), b, p)
+		MtlOp.READ_COLOR_NOW => reads.color_now(d, int(a), b)
+		MtlOp.BUILD_TOP => rays.build_top(d, int(a), p, b&0xFFFFFFFF, b>>32!=0)
+		MtlOp.REFIT_BOTTOM => rays.refit_bottom(d, int(a), p)
+		MtlOp.COMPACT_BOTTOM => rays.compact(d, int(a))
+		MtlOp.ACCEL_INFO => rays.info(d, int(a), p)
+		MtlOp.WAIT_IDLE => frame.wait_idle(d)
+		MtlOp.WAIT_RESOURCES => frame.wait_resources(d)
+		MtlOp.WAIT_SUBMITTED => frame.wait_sent(d)
+		MtlOp.TIME_FRAME => timing.time_frame(d, a)
+		MtlOp.BEGIN_SCOPE => timing.begin_scope(d, a)
+		MtlOp.TIME_LINE => timing.enable_line(d, a!=0)
+		MtlOp.TAKE_LINE => timing.take_line(d, p)
+		MtlOp.TIME_MODELS => timing.enable_models(d, a!=0)
+		MtlOp.MARK_MODEL => timing.sample_model(d, int(a), b!=0)
+		MtlOp.SUPPORTS => textures.supports(d, int(a))
+		MtlOp.SUPPORTS_STORAGE => textures.supports_storage(int(a), int(b))
+		_ => false
+	}
+}
+
+// 0: _run, 1: _make, 2: _ask
+fn _sort(op: MtlOp) -> int {
+	return match op {
+		MtlOp.PLAY|MtlOp.BEGIN_PASS|MtlOp.END_PASS|MtlOp.UPDATE_BUFFER|MtlOp.END_COMPUTE|MtlOp.COMPUTE_BUFFER|MtlOp.COMPUTE_TEXTURE => 0
+		MtlOp.COMPUTE_UNIFORMS|MtlOp.ICB_END|MtlOp.ICB_UNIFORMS|MtlOp.CACHE_BINDINGS|MtlOp.COMPILE_BEHIND|MtlOp.PUSH_GROUP => 0
+		MtlOp.POP_GROUP|MtlOp.DELIVER|MtlOp.END_FRAME|MtlOp.CAPTURE|MtlOp.READABLE|MtlOp.DESTROY_BUFFER|MtlOp.DESTROY_TEXTURE => 0
+		MtlOp.DESTROY_VIEW|MtlOp.DESTROY_SAMPLER|MtlOp.DESTROY_SHADER|MtlOp.DESTROY_PIPELINE|MtlOp.DESTROY_COMPUTE => 0
+		MtlOp.DESTROY_TABLE|MtlOp.DESTROY_ACCEL|MtlOp.UPDATE_TEXTURE|MtlOp.RAY_STATS|MtlOp.FRAME_TIME|MtlOp.END_RETIREMENT => 0
+		MtlOp.END_SCOPE|MtlOp.INFO|MtlOp.CLOSE => 0
+		MtlOp.ICB_PREPARE|MtlOp.ORDERED_PREPARE|MtlOp.ICB_BYTES|MtlOp.MESH_DRAWS|MtlOp.FENCE|MtlOp.CREATE_BUFFER => 1
+		MtlOp.CREATE_TEXTURE|MtlOp.CREATE_VIEW|MtlOp.CREATE_SAMPLER|MtlOp.CREATE_SHADER|MtlOp.START_SHADER|MtlOp.SHADER_DONE => 1
+		MtlOp.CREATE_PIPELINE|MtlOp.START_PIPELINE|MtlOp.PIPELINE_DONE|MtlOp.WARM_PIPELINE|MtlOp.CREATE_COMPUTE => 1
+		MtlOp.CREATE_TABLE|MtlOp.CREATE_BOTTOM|MtlOp.CREATE_TOP|MtlOp.BUFFER_ADDRESS|MtlOp.BEGIN_RETIREMENT|MtlOp.RETIREMENT => 1
+		MtlOp.TAKE_FRAMES|MtlOp.TAKE_SCOPES|MtlOp.TAKE_MODELS|MtlOp.TEXTURE_COUNT|MtlOp.NO_TABLES => 1
+		_ => 2
+	}
+}
+
+// A function value that C calls has no region of its own, so the autorelease pools that loops over objects open in an operation would stay
+// until the device ends. Pools of the host that close meanwhile take ours with them, and closing them again at the end stops the process.
+fn _pooled(d: s.Device, op: MtlOp, a, b: long, p: ptr) -> long {
+	let pool = objc.pool()
+	let r = _call(d, op, a, b, p)
+	objc.drain(pool)
+	return r
+}
+
+fn _call(d: s.Device, op: MtlOp, a, b: long, p: ptr) -> long {
+	let sort = _sort(op)
+	if sort==2 { return _yes(_ask(d, op, a, b, p)) }
+	if sort==1 { return _make(d, op, a, b, p) }
+	_run(d, op, a, b, p)
+	return 0
+}
+
+// The row and the texts are those of open.open. After CLOSE the function may only be dropped.
+fn open(host: s.Host, row: ptr, prefix, linear_prefix: str) -> fn(MtlOp, long, long, ptr) -> long {
+	let d = device.open(host, row, prefix, linear_prefix)
+	return (op, a, b, p) => _pooled(d, op, a, b, p)
+}

@@ -2048,7 +2048,7 @@ Fragment graph sample macros alias normal texture slots to
 `icbTextures` within the opt-in ICB code path, without
 touching the ordinary non-ICB shader.
 
-`GfxMetal.mm` now permits such an explicitly marked graph to
+`MetalDevice.mm` now permits such an explicitly marked graph to
 build the PBR ICB fragment pipeline. For every command it
 validates shader source count against its staged resource
 snapshot and encodes the exact graph source textures/samplers
@@ -2175,7 +2175,7 @@ The fourth independently authored Shader Graph fragment texture occupies tex16. 
 
 `MTTexture` now preserves the source `TextureDesc` sampler semantics (`samplerRepeat`, `samplerLinear`, `samplerCompare`) during `createTexture`. Experimental ICB resource staging validates source slot 16 against those original flags; it rejects nearest, clamp or compare sources rather than drawing with incorrect sampling. Graph sources 13..15 still use their dynamic native sampler states. Rejected ICB groups retain the normal CPU-render fallback.
 
-**Verification:** source-level inspection of `GfxMetal.mm::createTexture` and `Model.cpp` texture upload and native sampler allocation. No Apple MSL compiler, Metal GPU or image parity run.
+**Verification:** source-level inspection of `MetalDevice.mm::createTexture` and `Model.cpp` texture upload and native sampler allocation. No Apple MSL compiler, Metal GPU or image parity run.
 
 
 ### Stage 10AO — portable GPU ICB material resource CTest
@@ -2366,7 +2366,7 @@ texture verification worktree after pulling the latest feature branch.
 
 The Mac Studio verification run passed **23/23 focused CTests** but
 `nemi_editor` still failed compiling
-`engine/gfx/metal/GfxMetal.mm` at lines 654 and 723. Both Texture3D
+`engine/gfx/metal/fledge/MetalDevice.mm` at lines 654 and 723. Both Texture3D
 CPU upload paths used an Objective-C selector that does not exist:
 `replaceRegion:mipmapLevel:withBytes:bytesPerRow:bytesPerImage:`.
 
@@ -2442,7 +2442,7 @@ incomplete rebase untouched.
 
 A real macOS GPU test now lives at `tests/render/metal_texture_gpu.mm`.
 It directly creates the **production** `gfx::createMetalDevice` from
-`engine/gfx/metal/GfxMetal.mm` using a small `CAMetalLayer`; it does not
+`engine/gfx/metal/fledge/MetalDevice.mm` using a small `CAMetalLayer`; it does not
 substitute a mock texture device. The standalone CMake target is
 `nemi_metal_texture_gpu_test`, and CTest name is `metal_texture_gpu`
 (labels `METAL;GPU;TEXTURE_RHI`, timeout 60 seconds).
