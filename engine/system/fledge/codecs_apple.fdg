@@ -1,0 +1,600 @@
+// H.264, HEVC and AAC through VideoToolbox and AudioToolbox of macOS and iOS. `row`: the numbers of one codec that the host keeps, CELLS zeros at
+// first. AppleCalls.c has the calls with times and the functions that Apple's threads call. GPU-TWIN: exempt - input and output of the codecs of the system.
+use native
+
+const SESSION = 0 // of pictures
+const CONVERTER = 1 // of sound
+const FORMAT = 2
+const BOX = 3 // what came back and was not taken yet
+const FULL = 4 // light and color use all 256 steps
+const WAIT = 5 // for a picture that stands alone
+const FAILED = 6
+const SENT = 7
+const SETS = 8 // the host has the parameter sets
+const PREFIX = 9 // bytes of a length in front of each part
+const WIDTH = 10
+const HEIGHT = 11
+const PER = 12 // microseconds of a picture
+const RATE = 13
+const CHANNELS = 14
+const PACKET = 15 // the most bytes of one
+const PACKETS = 16
+const GOT = 17 // packets and bytes of the last call
+const GOT_BYTES = 18
+const FUNCTIONS = 20 // functions that every sample needs, and seven objects
+const RELEASE = 20
+const COUNT_OF = 21
+const ITEM_OF = 22
+const VALUE_OF = 23
+const TRUTH_OF = 24
+const NEW_BLOCK = 25
+const FILL_BLOCK = 26
+const NEW_SAMPLE = 27
+const ABOUT = 28
+const SHOWN_AT = 29
+const DECODED_AT = 30
+const LASTS = 31
+const BLOCK_OF = 32
+const SIZE_OF = 33
+const PLACE_OF = 34
+const LOCK = 35
+const UNLOCK = 36
+const KIND_OF = 37
+const WIDTH_OF = 38
+const HEIGHT_OF = 39
+const PLANE = 40
+const LINE = 41
+const NEW_IMAGE = 42
+const ATTACH = 43
+const DECODE = 44
+const POOL = 45
+const ENCODE = 46
+const CONVERT = 47
+const NOT_ALONE = 48
+const COLORS = 49 // a name and its value, three times
+const CELLS = 55
+let _often = ["CoreFoundation CFRelease", "CoreFoundation CFArrayGetCount", "CoreFoundation CFArrayGetValueAtIndex", "CoreFoundation CFDictionaryGetValue", "CoreFoundation CFBooleanGetValue", "CoreMedia CMBlockBufferCreateWithMemoryBlock", "CoreMedia CMBlockBufferReplaceDataBytes", "CoreMedia CMSampleBufferCreateReady", "CoreMedia CMSampleBufferGetSampleAttachmentsArray", "CoreMedia CMSampleBufferGetPresentationTimeStamp", "CoreMedia CMSampleBufferGetDecodeTimeStamp", "CoreMedia CMSampleBufferGetDuration", "CoreMedia CMSampleBufferGetDataBuffer", "CoreMedia CMBlockBufferGetDataLength", "CoreMedia CMBlockBufferGetDataPointer", "CoreVideo CVPixelBufferLockBaseAddress", "CoreVideo CVPixelBufferUnlockBaseAddress", "CoreVideo CVPixelBufferGetPixelFormatType", "CoreVideo CVPixelBufferGetWidth", "CoreVideo CVPixelBufferGetHeight", "CoreVideo CVPixelBufferGetBaseAddressOfPlane", "CoreVideo CVPixelBufferGetBytesPerRowOfPlane", "CoreVideo CVPixelBufferPoolCreatePixelBuffer", "CoreVideo CVBufferSetAttachment", "VideoToolbox VTDecompressionSessionDecodeFrame", "VideoToolbox VTCompressionSessionGetPixelBufferPool", "VideoToolbox VTCompressionSessionEncodeFrame", "AudioToolbox AudioConverterFillComplexBuffer"]
+let _objects = ["CoreMedia kCMSampleAttachmentKey_NotSync", "CoreVideo kCVImageBufferColorPrimariesKey", "CoreVideo kCVImageBufferColorPrimaries_ITU_R_709_2", "CoreVideo kCVImageBufferTransferFunctionKey", "CoreVideo kCVImageBufferTransferFunction_ITU_R_709_2", "CoreVideo kCVImageBufferYCbCrMatrixKey", "CoreVideo kCVImageBufferYCbCrMatrix_ITU_R_709_2"]
+
+// flags for the host
+const WHOLE = 1 // a sample that stands alone
+const SET = 2 // a parameter set, not a sample
+const FULL_RANGE = 1
+const TEN_BITS = 2
+const LASTING = 4 // the duration is known
+
+const NV12 = 0x34323076 // 420v, and with all steps 420f
+const NV12_FULL = 0x34323066
+const P010 = 0x78343230 // x420, and with all steps xf20
+const P010_FULL = 0x78663230
+const H264 = 0x61766331 // avc1
+const AAC = 0x61616320 // "aac "
+const PCM = 0x6c70636d // lpcm
+const PACKED_FLOATS = 9
+const FORMAT_INFO = 0x666d7469 // fmti
+const COOKIE = 0x646d6763 // dmgc
+const BIT_RATE = 0x62726174 // brat
+const PRIMING = 0x7072696d // prim
+const MOST_BYTES = 0x786f7073 // xops
+const MORE = 0x7265656c // "reel": the feeder has nothing at the moment
+const DROPPED = 2
+const SESSION_IS_GONE = -12903
+const MICRO = 1000000
+
+// ---------------------------------------------------------------- AppleCalls.c
+extern fn _new_box(retain, release: long) -> long = "nemi_system_box_new"
+extern fn _free_box(box: long) = "nemi_system_box_free"
+extern fn _take(box: long, row: [long]) -> bool = "nemi_system_box_take" // status, flags, object, then value, scale and flags of two times
+extern fn _returned(box: long) -> long = "nemi_system_box_count"
+extern fn _on_picture() -> long = "nemi_system_box_picture"
+extern fn _on_sample() -> long = "nemi_system_box_sample"
+extern fn _on_feed() -> long = "nemi_system_media_feed"
+extern fn _encode(f, session, image, time, duration: long) -> int = "nemi_system_media_encode"
+extern fn _complete(f, session: long) = "nemi_system_media_complete"
+extern fn _moment(f, sample: long, out: [long]) = "nemi_system_media_moment"
+
+fn _framework(name: str) -> long { return native.library([$"/System/Library/Frameworks/{name}.framework/{name}"]) }
+
+// Looking for a function takes microseconds, so the ones for every sample stay in the row.
+fn _prepare(row: [long]) {
+	for i in 0..CELLS { row[i] = 0 }
+	for i in 0..len(_often) {
+		let words = split(_often[i], " ")
+		row[FUNCTIONS+i] = _in(words[0], words[1])
+	}
+	for i in 0..len(_objects) {
+		let words = split(_objects[i], " ")
+		row[NOT_ALONE+i] = _object(words[0], words[1])
+	}
+}
+
+fn _do(row: [long], what: int, a, b, c, d, e: long) -> long {
+	let f = row[what]
+	return f==0 ? 0 : native.call(f, a, b, c, d, e)
+}
+
+fn _in(framework, name: str) -> long { return native.symbol(_framework(framework), name) }
+
+// A constant of a framework that is an object, as the names of settings are
+fn _object(framework, name: str) -> long {
+	let at = _in(framework, name)
+	return at==0 ? 0 : native.peek(at, native.cell())
+}
+
+fn _core(name: str, a, b, c, d, e: long) -> long {
+	let f = _in("CoreFoundation", name)
+	return f==0 ? 0 : native.call(f, a, b, c, d, e)
+}
+
+fn _video(name: str, a, b, c, d, e: long) -> long {
+	let f = _in("CoreVideo", name)
+	return f==0 ? 0 : native.call(f, a, b, c, d, e)
+}
+
+fn _sample(name: str, a, b, c, d, e: long) -> long {
+	let f = _in("CoreMedia", name)
+	return f==0 ? 0 : native.call(f, a, b, c, d, e)
+}
+
+fn _tool(name: str, a, b, c: long) -> int {
+	let f = _in("VideoToolbox", name)
+	return f==0 ? -1 : native.small(native.call(f, a, b, c, 0, 0))
+}
+
+fn _sound(name: str, a, b, c, d, e: long) -> int {
+	let f = _in("AudioToolbox", name)
+	return f==0 ? -1 : native.small(native.call(f, a, b, c, d, e))
+}
+
+fn _release(o: long) { if o!=0 { _core("CFRelease", o, 0, 0, 0, 0) } }
+
+fn _whole(n: int) -> long {
+	let v = [n]
+	return _core("CFNumberCreate", 0, 3, native.at_ints(v), 0, 0)
+}
+
+fn _dictionary(names, values: [long]) -> long {
+	let f = _in("CoreFoundation", "CFDictionaryCreate")
+	let keep = _in("CoreFoundation", "kCFTypeDictionaryKeyCallBacks")
+	let hold = _in("CoreFoundation", "kCFTypeDictionaryValueCallBacks")
+	return f==0 ? 0 : native.call_many(f, [0, native.at_longs(names), native.at_longs(values), len(names), keep, hold])
+}
+
+// Microseconds of a time as CoreMedia rounds them: halves away from zero
+fn micro(value, scale, flags, other: long) -> long {
+	if flags&1==0 { return other }
+	if flags&~3!=0||scale==0 { return 0 } // endless or unknown
+	if scale==MICRO { return value }
+	let whole = value/scale
+	let rest = value%scale*MICRO
+	let half = scale/2
+	return whole*MICRO+(rest>=0 ? rest+half : rest-half)/scale
+}
+
+fn close(row: [long]) {
+	_end_session(row)
+	_release(row[FORMAT])
+	row[FORMAT] = 0
+	if row[BOX]!=0 { _free_box(row[BOX]) }
+	row[BOX] = 0
+	if row[CONVERTER]!=0 { _sound("AudioConverterDispose", row[CONVERTER], 0, 0, 0, 0) }
+	row[CONVERTER] = 0
+}
+
+fn _end_session(row: [long]) {
+	let session = row[SESSION]
+	if session==0 { return }
+	if row[FORMAT]==0 {
+		_complete(_in("VideoToolbox", "VTCompressionSessionCompleteFrames"), session)
+		_tool("VTCompressionSessionInvalidate", session, 0, 0)
+	} else { _tool("VTDecompressionSessionInvalidate", session, 0, 0) }
+	_release(session)
+	row[SESSION] = 0
+}
+
+fn _need_box(row: [long]) {
+	if row[BOX]==0 { row[BOX] = _new_box(_in("CoreFoundation", "CFRetain"), _in("CoreFoundation", "CFRelease")) }
+}
+
+// ---------------------------------------------------------------- pictures from samples
+
+// `sets`: the parameter sets one behind the other, `sizes` bytes each
+fn open_pictures(row: [long], hevc, full: bool, sets: ptr, sizes: [long], prefix: int) -> bool {
+	_prepare(row)
+	let places: [long] = array(len(sizes), 0)
+	var at = native.at(sets)
+	for i in 0..len(sizes) {
+		places[i] = at
+		at += sizes[i]
+	}
+	let make = _in("CoreMedia", hevc ? "CMVideoFormatDescriptionCreateFromHEVCParameterSets" : "CMVideoFormatDescriptionCreateFromH264ParameterSets")
+	if make==0 { return false }
+	let out: [long] = [0]
+	let first: [long] = [0, len(sizes), native.at_longs(places), native.at_longs(sizes), prefix, hevc ? 0 : native.at_longs(out), native.at_longs(out)]
+	if native.small(native.call_many(make, first))!=0||out[0]==0 { return false }
+	row[FORMAT] = out[0]
+	row[FULL] = full ? 1 : 0
+	row[PREFIX] = prefix
+	_need_box(row)
+	return _begin_session(row)
+}
+
+fn _begin_session(row: [long]) -> bool {
+	let format = _whole(row[FULL]!=0 ? NV12_FULL : NV12)
+	let wishes = _dictionary([_object("CoreVideo", "kCVPixelBufferPixelFormatTypeKey")], [format])
+	_release(format)
+	let back = [_on_picture(), row[BOX]]
+	let out: [long] = [0]
+	let make = _in("VideoToolbox", "VTDecompressionSessionCreate")
+	let ok = make!=0&&native.small(native.call_many(make, [0, row[FORMAT], 0, wishes, native.at_longs(back), native.at_longs(out)]))==0
+	_release(wishes)
+	row[SESSION] = ok ? out[0] : 0
+	return row[SESSION]!=0
+}
+
+// `alone`: the sample can be shown without those before it
+fn put(row: [long], data: ptr, size: int, alone: bool, time, duration: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	if row[SESSION]==0&&!_begin_session(row) { return false }
+	if row[WAIT]!=0 {
+		if !alone { return true }
+		row[WAIT] = 0
+	}
+	let out: [long] = [0]
+	let made = native.call_many(row[NEW_BLOCK], [0, 0, size, 0, 0, 0, size, 1, native.at_longs(out)])
+	if native.small(made)!=0 { return false }
+	let block = out[0]
+	_do(row, FILL_BLOCK, native.at(data), block, 0, size, 0)
+	let known = MICRO|long(1)<<32
+	let times = [duration, known, 0, time, known, 0, 0, 0, 0]
+	let sizes: [long] = [size]
+	let ready = native.call_many(row[NEW_SAMPLE], [0, block, row[FORMAT], 1, 1, native.at_longs(times), 1, native.at_longs(sizes), native.at_longs(out)])
+	_do(row, RELEASE, block, 0, 0, 0, 0)
+	if native.small(ready)!=0 { return false }
+	let info: [long] = [0]
+	var status = native.small(native.call(row[DECODE], row[SESSION], out[0], 0, 0, native.at_longs(info)))
+	let ok = _pictures(row, take)
+	if status==SESSION_IS_GONE { // iOS ends the session when the program goes to the background
+		_end_session(row)
+		row[WAIT] = 1
+		status = 0
+	}
+	_do(row, RELEASE, out[0], 0, 0, 0, 0)
+	return status==0&&ok
+}
+
+fn finish(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) {
+	if row[SESSION]==0 { return }
+	_tool("VTDecompressionSessionFinishDelayedFrames", row[SESSION], 0, 0)
+	_tool("VTDecompressionSessionWaitForAsynchronousFrames", row[SESSION], 0, 0)
+	_pictures(row, take)
+}
+
+fn reset(row: [long]) {
+	if row[CONVERTER]!=0 { _sound("AudioConverterReset", row[CONVERTER], 0, 0, 0, 0) }
+	if row[SESSION]!=0 { _tool("VTDecompressionSessionWaitForAsynchronousFrames", row[SESSION], 0, 0) }
+	let back: [long] = array(9, 0)
+	while row[BOX]!=0&&_take(row[BOX], back) { if back[2]!=0 { _do(row, RELEASE, back[2], 0, 0, 0, 0) } }
+	row[WAIT] = 0
+}
+
+// The host gets the planes, their distances from line to line, width, height, the duration, FULL_RANGE and so on, the time.
+fn _pictures(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	let back: [long] = array(9, 0)
+	var ok = true
+	while _take(row[BOX], back) {
+		if native.small(back[0])!=0 { ok = false } else if back[2]!=0&&back[1]&DROPPED==0 { ok = _picture(row, back, take)&&ok }
+		if back[2]!=0 { _do(row, RELEASE, back[2], 0, 0, 0, 0) }
+	}
+	return ok
+}
+
+fn _picture(row, back: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	let image = back[2]
+	if native.small(_do(row, LOCK, image, 1, 0, 0, 0))!=0 { return false }
+	let kind = _do(row, KIND_OF, image, 0, 0, 0, 0)&0xffffffff
+	let width = native.small(_do(row, WIDTH_OF, image, 0, 0, 0, 0))
+	let height = native.small(_do(row, HEIGHT_OF, image, 0, 0, 0, 0))
+	let light = _do(row, PLANE, image, 0, 0, 0, 0)
+	let color = _do(row, PLANE, image, 1, 0, 0, 0)
+	let line = native.small(_do(row, LINE, image, 0, 0, 0, 0))
+	let below = native.small(_do(row, LINE, image, 1, 0, 0, 0))
+	let ten = kind==P010||kind==P010_FULL
+	let ok = light!=0&&color!=0&&width>0&&height>0&&(ten||kind==NV12||kind==NV12_FULL)
+	if ok {
+		let flags = (kind==NV12_FULL||kind==P010_FULL ? FULL_RANGE : 0)|(ten ? TEN_BITS : 0)|(back[8]&1!=0 ? LASTING : 0)
+		let time = micro(back[3], back[4], back[5], 0)
+		let lasts = micro(back[6], back[7], back[8], 0)
+		take(native.pointer(light), native.pointer(color), native.pointer(0), line, below, width, height, int(max(min(lasts, long(0x7fffffff)), long(-0x7fffffff))), flags, time)
+	}
+	_do(row, UNLOCK, image, 1, 0, 0, 0)
+	return ok
+}
+
+// ---------------------------------------------------------------- samples from pictures
+
+fn _set(session: long, name: str, value: long) {
+	_tool("VTSessionSetProperty", session, _object("VideoToolbox", $"kVTCompressionPropertyKey_{name}"), value)
+}
+
+fn _set_whole(session: long, name: str, value: int) {
+	let n = _whole(value)
+	_set(session, name, n)
+	_release(n)
+}
+
+let _colors = ["ColorPrimaries", "TransferFunction", "YCbCrMatrix"]
+
+fn _hd(what: str) -> long { return _object("CoreVideo", $"kCVImageBuffer{what}_ITU_R_709_2") }
+
+// H.264 from NV12: `frames` pictures in `per` seconds, a whole one after `keys`.
+fn start_pictures(row: [long], width, height, frames, per, kilobits, keys: int) -> bool {
+	close(row)
+	_prepare(row)
+	let f = max(1, frames)
+	let p = max(1, per)
+	let values = [_whole(NV12), _whole(width), _whole(height), _dictionary([], [])]
+	let names = [_object("CoreVideo", "kCVPixelBufferPixelFormatTypeKey"), _object("CoreVideo", "kCVPixelBufferWidthKey"),
+		_object("CoreVideo", "kCVPixelBufferHeightKey"), _object("CoreVideo", "kCVPixelBufferIOSurfacePropertiesKey")]
+	let source = _dictionary(names, values)
+	for v in values { _release(v) }
+	_need_box(row)
+	let out: [long] = [0]
+	let make = _in("VideoToolbox", "VTCompressionSessionCreate")
+	let ok = make!=0&&native.small(native.call_many(make, [0, width, height, H264, 0, source, 0, _on_sample(), row[BOX], native.at_longs(out)]))==0
+	_release(source)
+	if !ok||out[0]==0 { return false }
+	let s = out[0]
+	row[SESSION] = s
+	_set(s, "RealTime", _object("CoreFoundation", "kCFBooleanTrue"))
+	_set(s, "AllowFrameReordering", _object("CoreFoundation", "kCFBooleanFalse"))
+	_set(s, "ProfileLevel", _object("VideoToolbox", "kVTProfileLevel_H264_High_AutoLevel"))
+	_set_whole(s, "AverageBitRate", max(100, kilobits)*1000)
+	_set_whole(s, "MaxKeyFrameInterval", max(1, keys))
+	// Also by time: a game that draws fewer pictures than it says still gets a whole one that often.
+	let seconds = [f64(max(1, keys))*f64(p)/f64(f)]
+	let n = _core("CFNumberCreate", 0, 13, native.at_doubles(seconds), 0, 0)
+	_set(s, "MaxKeyFrameIntervalDuration", n)
+	_release(n)
+	_set_whole(s, "ExpectedFrameRate", max(1, frames/p))
+	for c in _colors { _set(s, c, _hd(c)) }
+	row[WIDTH] = width
+	row[HEIGHT] = height
+	row[PER] = long(MICRO)*p/f
+	if _tool("VTCompressionSessionPrepareToEncodeFrames", s, 0, 0)!=0 {
+		close(row)
+		return false
+	}
+	return true
+}
+
+// The host has taken the results already. A picture: NV12 as wide and high as at the start
+fn put_picture(row: [long], light, color: ptr, stride, color_stride: int, time: long) -> bool {
+	if row[SESSION]==0 { return false }
+	let pool = native.call(row[POOL], row[SESSION], 0, 0, 0, 0)
+	let out: [long] = [0]
+	if pool==0||native.small(_do(row, NEW_IMAGE, 0, pool, native.at_longs(out), 0, 0))!=0||out[0]==0 { return false }
+	let image = out[0]
+	if native.small(_do(row, LOCK, image, 0, 0, 0, 0))!=0 {
+		_do(row, RELEASE, image, 0, 0, 0, 0)
+		return false
+	}
+	let width = row[WIDTH]
+	let height = row[HEIGHT]
+	_copy(row, image, 0, native.at(light), stride, width, height)
+	_copy(row, image, 1, native.at(color), color_stride, (width+1)/2*2, (height+1)/2)
+	_do(row, UNLOCK, image, 0, 0, 0, 0)
+	for i in 0..3 { _do(row, ATTACH, image, row[COLORS+2*i], row[COLORS+2*i+1], 1, 0) }
+	row[SENT] = row[SENT]+1
+	let status = _encode(row[ENCODE], row[SESSION], image, time, row[PER])
+	_do(row, RELEASE, image, 0, 0, 0, 0)
+	if status!=0 { row[SENT] = row[SENT]-1 }
+	return status==0
+}
+
+fn _copy(row: [long], image: long, plane: int, from, stride, bytes, lines: long) {
+	let to = _do(row, PLANE, image, plane, 0, 0, 0)
+	let line = _do(row, LINE, image, plane, 0, 0, 0)
+	for y in 0..int(lines) { native.copy(to+line*y, from+stride*y, bytes) }
+}
+
+fn waiting(row: [long]) -> int { return row[BOX]==0 ? 0 : int(max(row[SENT]-_returned(row[BOX]), long(0))) }
+
+// Waits for all pictures; `results` has their samples then.
+fn end(row: [long]) { if row[SESSION]!=0 { _complete(_in("VideoToolbox", "VTCompressionSessionCompleteFrames"), row[SESSION]) } }
+
+// What is ready: parameter sets until the host has them (their data, PREFIX, size, SET), and samples: data, how much later than its picture it is
+// decoded, the duration, PREFIX, 0, size, WHOLE, the time of the picture. False after an error, now or before.
+fn results(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	let back: [long] = array(9, 0)
+	while row[BOX]!=0&&_take(row[BOX], back) {
+		if native.small(back[0])!=0 { row[FAILED] = 1 } else if back[2]!=0&&back[1]&DROPPED==0 { _coded(row, back[2], take) }
+		if back[2]!=0 { _do(row, RELEASE, back[2], 0, 0, 0, 0) }
+	}
+	return row[FAILED]==0
+}
+
+fn _alone(row: [long], sample: long) -> bool {
+	let list = _do(row, ABOUT, sample, 0, 0, 0, 0)
+	if list==0||_do(row, COUNT_OF, list, 0, 0, 0, 0)<=0 { return true }
+	let about = _do(row, ITEM_OF, list, 0, 0, 0, 0)
+	let value = _do(row, VALUE_OF, about, row[NOT_ALONE], 0, 0, 0)
+	return value==0||_do(row, TRUTH_OF, value, 0, 0, 0, 0)&0xff==0
+}
+
+fn _time(row: [long], what: int, sample, other: long) -> long {
+	let t: [long] = [0, 0, 0]
+	_moment(row[what], sample, t)
+	return micro(t[0], t[1], t[2], other)
+}
+
+fn _coded(row: [long], sample: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) {
+	let time = _time(row, SHOWN_AT, sample, 0)
+	let decoded = _time(row, DECODED_AT, sample, time)
+	let lasts = _time(row, LASTS, sample, 0)
+	let block = _do(row, BLOCK_OF, sample, 0, 0, 0, 0)
+	if block==0 { return }
+	let size = _do(row, SIZE_OF, block, 0, 0, 0, 0)
+	if size<=0||size>0x7fffffff { return }
+	// Mostly it lies in one piece, and the host takes it from there.
+	let whole: [long] = [0, 0, 0]
+	let at = native.at_longs(whole)
+	var data = long(0)
+	if native.small(_do(row, PLACE_OF, block, 0, at, at+8, at+16))==0&&whole[0]==size { data = whole[2] }
+	let copy: [u8] = array(data==0 ? int(size) : 0, 0)
+	if data==0 {
+		data = native.at_bytes(copy)
+		if native.small(_sample("CMBlockBufferCopyDataBytes", block, 0, size, data, 0))!=0 { return }
+	}
+	if row[SETS]==0 { _sets(row, sample, take) }
+	let nothing = native.pointer(0)
+	take(native.pointer(data), nothing, nothing, int(decoded-time), int(lasts), int(row[PREFIX]), 0, int(size), _alone(row, sample) ? WHOLE : 0, time)
+}
+
+fn _sets(row: [long], sample: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) {
+	let format = _sample("CMSampleBufferGetFormatDescription", sample, 0, 0, 0, 0)
+	let get = _in("CoreMedia", "CMVideoFormatDescriptionGetH264ParameterSetAtIndex")
+	let out: [long] = [0, 0, 0, 4] // the address, the size, how many, bytes of a length
+	let at = native.at_longs(out)
+	if format==0||get==0||native.small(native.call_many(get, [format, 0, 0, 0, at+16, at+24]))!=0 { return }
+	row[PREFIX] = native.small(out[3])
+	let nothing = native.pointer(0)
+	for i in 0..int(out[2]) {
+		out[0] = 0
+		out[1] = 0
+		if native.small(native.call_many(get, [format, i, at, at+8, 0, 0]))==0&&out[0]!=0&&out[1]!=0 {
+			take(native.pointer(out[0]), nothing, nothing, 0, 0, int(row[PREFIX]), 0, int(out[1]), SET, 0)
+		}
+	}
+}
+
+// ---------------------------------------------------------------- sound
+
+// An AudioStreamBasicDescription: the rate, then numbers of 32 bits: the kind, flags, bytes, frames and bytes of a packet, channels, bits
+fn _floats(rate: f64, channels: int) -> [long] {
+	let out: [long] = array(5, 0)
+	_put_rate(out, rate)
+	out[1] = PCM|long(PACKED_FLOATS)<<32
+	out[2] = 4*channels|long(1)<<32
+	out[3] = 4*channels|long(channels)<<32
+	out[4] = 32
+	return out
+}
+
+fn _put_rate(to: [long], rate: f64) {
+	let r = [rate]
+	native.copy(native.at_longs(to), native.at_doubles(r), 8)
+}
+
+fn _rate(of: [long]) -> f64 {
+	let r = [0.0]
+	native.copy(native.at_doubles(r), native.at_longs(of), 8)
+	return r[0]
+}
+
+// `cookie`: what an MP4 file says about its sound. RATE and CHANNELS of the row are those of the results then.
+fn open_sound(row: [long], cookie: ptr, size, rate, channels, other_channels: int) -> bool {
+	_prepare(row)
+	var coded: [long] = array(5, 0)
+	coded[1] = AAC
+	let told: [int] = [40]
+	if _sound("AudioFormatGetProperty", FORMAT_INFO, size, native.at(cookie), native.at_ints(told), native.at_longs(coded))!=0 {
+		coded = array(5, 0)
+		coded[1] = AAC
+		_put_rate(coded, f64(rate))
+		coded[2] = long(1024)<<32
+		coded[3] = long(channels)<<32
+	}
+	if rate>0 { _put_rate(coded, f64(rate)) } // the core layer may tell half the rate of HE-AAC
+	var n = int(coded[3]>>32&0xffffffff)
+	if n==0 {
+		n = channels>0 ? channels : other_channels
+		coded[3] = coded[3]&0xffffffff|long(n)<<32
+	}
+	if n==0 { return false }
+	row[CHANNELS] = n&0xffff
+	row[RATE] = long(_rate(coded))
+	if !_convert(row, coded, _floats(_rate(coded), n)) { return false }
+	_sound("AudioConverterSetProperty", row[CONVERTER], COOKIE, size, native.at(cookie), 0)
+	return true
+}
+
+fn _convert(row: [long], from, to: [long]) -> bool {
+	let out: [long] = [0]
+	let ok = _sound("AudioConverterNew", native.at_longs(from), native.at_longs(to), native.at_longs(out), 0, 0)==0
+	row[CONVERTER] = ok ? out[0] : 0
+	return ok
+}
+
+// Fills a buffer of `room` bytes. `feed`: address, bytes, channels, bytes of a frame (0: one packet), whether the end follows, room for a description
+fn _fill(row, feed: [long], to: long, room, packets: int, about: long) -> int {
+	let list = [1, row[CHANNELS]|long(room)<<32, to]
+	let n = [packets]
+	let status = native.small(native.call_many(row[CONVERT], [row[CONVERTER], _on_feed(), native.at_longs(feed), native.at_ints(n), native.at_longs(list), about]))
+	row[GOT] = n[0]
+	row[GOT_BYTES] = list[1]>>32&0xffffffff
+	return status
+}
+
+const CHUNK = 4096 // frames in one go; a packet has 1024 or 2048
+
+// One packet; the host gets its frames as 32-bit floats, in pieces (their data, how many numbers).
+fn put_sound(row: [long], data: ptr, size: int, take: fn(ptr, int)) -> bool {
+	let channels = int(row[CHANNELS])
+	let feed = [native.at(data), size, channels, 0, 0, 0, 0]
+	let out: [f32] = array(CHUNK*channels, 0.0)
+	for i in 0..8 {
+		let status = _fill(row, feed, native.at_floats(out), CHUNK*channels*4, CHUNK, 0)
+		if status!=0&&status!=MORE { return false }
+		let frames = int(row[GOT])
+		if frames>0 { take(native.pointer(native.at_floats(out)), frames*channels) }
+		if status==MORE||frames==0 { return true }
+	}
+	return true
+}
+
+// AAC from 32-bit floats. Gives how many frames of silence come first, -1 when there is no encoder.
+fn start_sound(row: [long], rate, channels: int) -> int {
+	close(row)
+	_prepare(row)
+	row[RATE] = rate
+	row[CHANNELS] = channels
+	let coded: [long] = array(5, 0)
+	_put_rate(coded, f64(rate))
+	coded[1] = AAC|long(2)<<32 // LC
+	coded[2] = long(1024)<<32
+	coded[3] = long(channels)<<32
+	if !_convert(row, _floats(f64(rate), channels), coded) { return -1 }
+	let bits = [channels>1 ? 160000 : 96000]
+	_sound("AudioConverterSetProperty", row[CONVERTER], BIT_RATE, 4, native.at_ints(bits), 0)
+	let told = [0, 0]
+	let size = [8]
+	let silence = _sound("AudioConverterGetProperty", row[CONVERTER], PRIMING, native.at_ints(size), native.at_ints(told), 0)==0 ? told[0] : 2112
+	let most = [0]
+	size[0] = 4
+	let known = _sound("AudioConverterGetProperty", row[CONVERTER], MOST_BYTES, native.at_ints(size), native.at_ints(most), 0)==0
+	row[PACKET] = known&&most[0]>0 ? most[0] : 1536*channels
+	return max(silence, 0)
+}
+
+// Encodes `count` numbers, of which the converter may read some until the next call. The host gets each packet: its data, size, time and duration.
+// How many numbers were read; -1 less than none of them after an error.
+fn encode_sound(row: [long], data: ptr, count: int, end: bool, take: fn(ptr, int, long, long)) -> int {
+	let channels = int(row[CHANNELS])
+	let feed = [native.at(data), long(count)*4, channels, 4*channels, end ? 1 : 0, 0, 0]
+	let room = int(row[PACKET])
+	let out: [u8] = array(room, 0)
+	let rate = max(row[RATE], long(1))
+	for i in 0..4096 {
+		let about: [long] = [0, 0] // an AudioStreamPacketDescription
+		let status = _fill(row, feed, native.at_bytes(out), room, 1, native.at_longs(about))
+		let packets = row[GOT]
+		if packets>0&&row[GOT_BYTES]>0 {
+			let size = about[1]>>32&0xffffffff
+			take(native.pointer(native.at_bytes(out)+about[0]), int(size!=0 ? size : row[GOT_BYTES]), row[PACKETS]*1024*MICRO/rate, long(1024)*MICRO/rate)
+			row[PACKETS] = row[PACKETS]+1
+		}
+		if status==MORE||packets==0&&status==0 { break }
+		if status!=0 { return -1-(count-int(feed[1]/4)) }
+	}
+	return count-int(feed[1]/4)
+}

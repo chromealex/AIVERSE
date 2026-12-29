@@ -1,0 +1,192 @@
+// What a page may ask of a small private view of a map: which view, its camera, the size of its picture, what the hand does over it. The
+// host is apps/studio-native/StudioHost.cpp, the hand itself is StudioPreviewInput.h.
+// GPU-TWIN: exempt — checks of single values.
+// SIMD: exempt — as above.
+use game_data as data
+use json_tree
+use ops
+
+const _MOST_SAMPLES = 64
+const _MOST_KEYS = 32
+const _MOST_ID: long = 9007199254740991 // that a page can hold exactly
+
+fn _number(at: data.Node, wrong: str) -> f64! {
+	if at.kind!=data.NUMBER { fail(wrong) }
+	return is_f64(at.text) ? f64(at.text) : 1.0e308*10.0
+}
+
+fn _is_finite(x: f64) -> bool = x-x==0.0
+
+fn _flag(at: data.Node, name, wrong: str) -> bool! {
+	let value = data.member(at, name)
+	if value.kind!=data.TRUTH { fail(wrong) }
+	return value.text=="true"
+}
+
+// ---- which view
+
+fn id_of(at: data.Node) -> long! {
+	let digits = at.kind==data.TEXT&&at.text!=""&&len(at.text)<=16
+	if !digits { fail("Invalid preview session id") }
+	for c in at.text { if c<'0'||c>'9' { fail("Invalid preview session id") } }
+	let id = long(at.text)
+	if id<1||id>_MOST_ID { fail("Invalid preview session id") }
+	return id
+}
+
+fn _id(a: ops.Ask) -> data.Node! = ops.whole_node(id_of(data.member(a.params, "id"))?)
+
+// ---- its camera and picture
+
+fn _camera(a: ops.Ask) -> data.Node! {
+	let c = data.member(a.params, "camera")
+	if c.kind!=data.OBJECT { fail("Preview camera required") }
+	let out = data.new_object()
+	for name in ["x", "y", "z", "distance", "yaw", "pitch"] {
+		let x = _number(data.member(c, name), "Invalid preview camera field")?
+		if !(x>=-1000000.0&&x<=1000000.0) { fail("Invalid preview camera extent") }
+		data.put(out, name, data.member(c, name))
+	}
+	data.put(out, "ortho", ops.truth(_flag(c, "ortho", "Invalid preview projection")?))
+	return out
+}
+
+// {"width", "height"}: a reply holds one picture, so that is small.
+fn _size(a: ops.Ask) -> data.Node! {
+	let wrong = "Preview bridge dimensions must be integer 2..512"
+	let w = _number(data.member(a.params, "width"), wrong)?
+	let h = _number(data.member(a.params, "height"), wrong)?
+	for n in [w, h] { if !(n>=2.0&&n<=512.0)||floor(n)!=n { fail(wrong) } }
+	if w*h>147456.0 { fail("Preview bridge pixel budget exceeded") } // 384 x 384
+	let out = data.new_list()
+	for n in [w, h] { push(out.items, data.number_of(int(n))) }
+	return out
+}
+
+// ---- the hand
+
+// The place of a key in the list of the host: letters from 0, then the two Shift; -1 is none of ours.
+fn key_of(code: str) -> int {
+	if code=="ShiftLeft" { return 26 }
+	if code=="ShiftRight" { return 27 }
+	if len(code)!=4||!starts_with(code, "Key") { return -1 }
+	let c = int(code[3])
+	return c>='A'&&c<='Z' ? c-'A' : -1
+}
+
+fn _keys(at: data.Node) -> data.Node! {
+	if at.kind!=data.LIST||len(at.items)>_MOST_KEYS { fail("Invalid preview input keys") }
+	let out = data.new_list()
+	for key in at.items {
+		if key.kind!=data.TEXT { fail("Invalid preview key") }
+		let place = key_of(key.text)
+		if place<0 { fail("Unsupported preview key") }
+		push(out.items, data.number_of(place))
+	}
+	return out
+}
+
+fn _phase(name: str) -> int! {
+	let names = ["begin", "move", "end", "cancel"]
+	for i in 0..len(names) { if names[i]==name { return i } }
+	fail("Unknown preview touch phase")
+}
+
+fn _touch(t: data.Node) -> data.Node! {
+	let wrong = "Invalid preview touch"
+	if t.kind!=data.OBJECT { fail(wrong) }
+	let id = _number(data.member(t, "id"), wrong)?
+	_number(data.member(t, "x"), wrong)?
+	_number(data.member(t, "y"), wrong)?
+	let out = data.new_object()
+	data.put(out, "phase", data.number_of(_phase(data.text_in(t, "phase", ""))?))
+	if !(id>=0.0&&id<=2147483647.0)||floor(id)!=id { fail("Invalid preview touch ID") }
+	data.put(out, "id", ops.whole_node(long(id)))
+	data.put(out, "x", data.member(t, "x"))
+	data.put(out, "y", data.member(t, "y"))
+	return out
+}
+
+fn _pad(p: data.Node, axes, buttons: int) -> data.Node! {
+	if p.kind!=data.OBJECT { fail("Invalid preview pad") }
+	let connected = _flag(p, "connected", "Invalid preview pad")?
+	let out = data.new_object()
+	data.put(out, "connected", ops.truth(connected))
+	if !connected { return out }
+	let a = data.member(p, "axes")
+	let b = data.member(p, "buttons")
+	if a.kind!=data.LIST||len(a.items)!=axes||b.kind!=data.LIST||len(b.items)!=buttons { fail("Invalid preview pad layout") }
+	for x in a.items { if x.kind!=data.NUMBER { fail("Invalid preview pad axis") } }
+	for x in b.items { if x.kind!=data.NUMBER { fail("Invalid preview pad button") } }
+	data.put(out, "axes", a)
+	data.put(out, "buttons", b)
+	return out
+}
+
+fn _sample(s: data.Node, axes, buttons: int) -> data.Node! {
+	if s.kind!=data.OBJECT { fail("Invalid preview input sample") }
+	let cancel = _flag(s, "cancel", "Invalid preview input sample")?
+	let out = data.new_object()
+	data.put(out, "cancel", ops.truth(cancel))
+	if cancel { return out }
+	let held = _number(data.member(s, "buttons"), "Invalid preview input field")?
+	if !(held>=0.0&&held<=7.0)||floor(held)!=held { fail("Invalid preview buttons") }
+	data.put(out, "buttons", data.number_of(int(held)))
+	for name in ["dx", "dy", "wheel", "height", "seconds"] {
+		_number(data.member(s, name), "Invalid preview input field")?
+		data.put(out, name, data.member(s, name))
+	}
+	data.put(out, "keys", _keys(data.member(s, "keys"))?)
+	if data.has_name(s, "touch") { data.put(out, "touch", _touch(data.member(s, "touch"))?) }
+	if data.has_name(s, "nativePad") {
+		let native = _flag(s, "nativePad", "Invalid native pad request")?
+		if data.has_name(s, "pad") { fail("Invalid native pad request") }
+		data.put(out, "nativePad", ops.truth(native))
+	}
+	if data.has_name(s, "pad") { data.put(out, "pad", _pad(data.member(s, "pad"), axes, buttons)?) }
+	return out
+}
+
+// {"samples", "layout": [axes, buttons] of a pad} gives the samples with places for keys and phases, only with what the host reads.
+fn _samples(a: ops.Ask) -> data.Node! {
+	let given = data.member(a.params, "samples")
+	if given.kind!=data.LIST||len(given.items)>_MOST_SAMPLES { fail("Invalid preview input batch") }
+	let layout = data.member(a.params, "layout")
+	let axes = int(ops.whole_of(layout.items[0], 0))
+	let buttons = int(ops.whole_of(layout.items[1], 0))
+	let out = data.new_list()
+	for s in given.items { push(out.items, _sample(s, axes, buttons)?) }
+	return out
+}
+
+fn _part(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a)?) }
+
+fn table() -> [ops.Op] = [_part("id", _id), _part("camera", _camera), _part("size", _size), _part("samples", _samples)]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "which view, its camera and its picture" {
+	assert _said(_id, "{'id':'9007199254740991'}")=="9007199254740991"
+	for wrong in ["'0'", "''", "7", "'-1'", "'9007199254740992'", "'00000000000000001'"] { assert _said(_id, "{'id':"+wrong+"}")=="Invalid preview session id" }
+	let camera = "{'x':1,'y':-2.5,'z':0,'distance':1000000,'yaw':1,'pitch':0,'ortho':false}"
+	assert _said(_camera, "{'camera':"+camera+"}")==camera
+	assert _said(_camera, "{'camera':"+replace(camera, "1000000", "1000001")+"}")=="Invalid preview camera extent"
+	assert _said(_camera, "{'camera':{'x':'1'}}")=="Invalid preview camera field"&&_said(_camera, "{}")=="Preview camera required"
+	assert _said(_size, "{'width':384,'height':384}")=="[384,384]"&&_said(_size, "{'width':385,'height':384}")=="Preview bridge pixel budget exceeded"
+	assert _said(_size, "{'width':2.5,'height':3}")=="Preview bridge dimensions must be integer 2..512"
+}
+
+test "the hand" {
+	let start = "{'layout':[2,1],'samples':["
+	let still = "{'cancel':false,'buttons':1,'dx':1.5,'dy':0,'wheel':0,'height':2,'seconds':0,'keys':"
+	assert _said(_samples, start+"{'cancel':true,'keys':5}]}")=="[{'cancel':true}]"
+	assert _said(_samples, start+still+"['KeyA','ShiftRight']}]}")=="["+still+"[0,27]}]"
+	assert _said(_samples, start+still+"['Keya']}]}")=="Unsupported preview key"
+	assert _said(_samples, start+still+"[],'touch':{'phase':'end','id':7,'x':1,'y':2}}]}")=="["+still+"[],'touch':{'phase':2,'id':7,'x':1,'y':2}}]"
+	assert _said(_samples, start+still+"[],'pad':{'connected':true,'axes':[0,1],'buttons':[]}}]}")=="Invalid preview pad layout"
+	assert _said(_samples, start+still+"[],'nativePad':true,'pad':{'connected':false}}]}")=="Invalid native pad request"
+	assert _said(_samples, start+"3]}")=="Invalid preview input sample"
+}

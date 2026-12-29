@@ -20,6 +20,22 @@ std::vector<int16_t> heightsOf(std::span<const uint16_t> px, int fromW, int from
     return copiedAs<int16_t>(nemi_editor_fdg_relief_heights(items(px), fromW, fromH, w, h, scale, low));
 }
 
+std::vector<float> strewnThings(const StrewGround& ground, const std::array<float, 10>& rules, uint32_t seed, bool turned, std::span<const float> there) {
+    const EditorMemory memory;
+    return copiedAs<float>(nemi_editor_fdg_map_strewn(ground.w, ground.h, ground.fine, items(ground.detail), items(ground.corners), items(ground.levels),
+                                                      ground.level, items(std::span<const float>(rules)), int32_t(seed), turned, items(there)));
+}
+
+void followDetail(std::span<int16_t> corners, int w, int h, int fine, std::span<const int16_t> detail, const Touched& area) {
+    const BriefEditorMemory memory;
+    nemi_editor_fdg_map_follow(items(corners), w, h, fine, items(detail), area.x0, area.y0, area.x1, area.y1);
+}
+
+std::vector<uint8_t> firstWeights(std::span<const char> cells, std::string_view painted, int w, int h, int fine, const std::array<int32_t, 7>& layers) {
+    const EditorMemory memory;
+    return copiedAs<uint8_t>(nemi_editor_fdg_map_weights(items(cells), items(std::span<const char>(painted)), w, h, fine, items(std::span<const int32_t>(layers))));
+}
+
 void followCorners(const Globe& globe, std::span<const int16_t> before) {
     const BriefEditorMemory memory;
     nemi_editor_fdg_globe_follow(globe.cells, globe.scale, items(globe.fine), items(globe.corners), items(before));

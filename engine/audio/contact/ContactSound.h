@@ -120,7 +120,7 @@ private:
         int32_t modes[2]{};
         bool rolling = false;
     } state_;
-    std::array<std::array<float, kPadded * 7>, 2> banks_{};      // the resonators of both bodies
+    std::array<std::array<float, kPadded * 10>, 2> banks_{};      // the resonators of both bodies
 };
 
 } // namespace nemi::audio::contact

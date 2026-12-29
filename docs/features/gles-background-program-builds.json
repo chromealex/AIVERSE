@@ -3,7 +3,7 @@
   "id": "gles-background-program-builds",
   "owner": "build",
   "changed_paths": [
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/gfx/gl/ProgramBuildPool.h",
     "tests/gl_program_build_pool.cpp",
     "CMakeLists.txt",
@@ -26,7 +26,7 @@
       "status": "pass",
       "note": "Deferred GLES builds on Android reuse binaries and let one EGL worker compile per source. A device-thread fallback handles unavailable contexts.",
       "evidence": [
-        "engine/gfx/gl/GfxGL.cpp",
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp",
         "engine/gfx/gl/ProgramBuildPool.h"
       ]
     },
@@ -34,7 +34,7 @@
       "status": "pass",
       "note": "Platform-specific work remains inside the existing Android host and GLES device. Simulation and action resolution are unchanged.",
       "evidence": [
-        "engine/gfx/gl/GfxGL.cpp",
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp",
         "engine/gfx/gl/ProgramBuildPool.h"
       ]
     },
@@ -42,7 +42,7 @@
       "status": "pass",
       "note": "Existing native entry points are preserved. Internal helpers own thread state and cleanup.",
       "evidence": [
-        "engine/gfx/gl/GfxGL.cpp",
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp",
         "engine/gfx/gl/ProgramBuildPool.h"
       ]
     },
@@ -95,7 +95,7 @@
       "status": "pass",
       "note": "Uses the existing Android NDK and standard C++ thread support. No new package.",
       "evidence": [
-        "engine/gfx/gl/GfxGL.cpp",
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp",
         "CMakeLists.txt"
       ]
     },

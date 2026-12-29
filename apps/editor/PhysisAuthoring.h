@@ -3,11 +3,11 @@
 #pragma once
 #include "apps/editor/fledge/EditorOps.h"
 #include "core/MapDoc.h"
+#include "engine/core/ExactNumber.h"
 #include "engine/physis/PhysisFieldAssets.h"
 #include "engine/physis/PhysisTornadoAssets.h"
 #include "engine/physis/PhysisWeatherAssets.h"
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -100,8 +100,7 @@ inline bool edit(MapDoc& doc, const char* name, Json params, std::string* error,
 // All digits; null for a number that no document can have.
 inline Json number(double value) {
     if (!std::isfinite(value)) return {};
-    char text[32];
-    return Json::numberText(std::string(text, std::to_chars(text, text + sizeof text, value).ptr));
+    return Json::numberText(exactNumber(value));
 }
 inline Json place(double x, double y, double z) {
     Json out = Json::array();

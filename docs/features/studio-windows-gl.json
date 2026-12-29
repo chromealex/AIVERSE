@@ -9,7 +9,7 @@
     "docs/devlog/systems.json",
     "docs/handoff/studio-html5/windows-opengl-2026-12-04.md",
     "engine/gfx/gl/GLApi.h",
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/gfx/gl/WglWindow.h",
     "engine/platform/windows/PlatformWin32.cpp"
   ],

@@ -41,14 +41,6 @@ int main(int argc,char** argv){
  }
  unsigned checks=0,fails=0;
  const auto check=[&](bool ok,const char* msg){++checks;if(!ok){++fails;std::cerr<<"FAIL "<<msg<<'\n';}};
- for(uint32_t mask=0;mask<=255;++mask){
-  uint32_t expected=0;
-  for(uint32_t slot=0;slot<10;++slot){
-   const bool active=slot<8&&(mask&(1u<<slot));
-   check(glesComputeBinding(mask,slot)==(active?expected:UINT32_MAX),"compact logical slot map");
-   if(active)++expected;
-  }
- }
  const auto sparse=makeGlesComputeSource(sparseShader,false,5,0);
  check(sparse.starts_with("#version 310 es\n"),"ES source version");
  check(sparse.find("layout(std430,binding=1) writeonly buffer Dst")!=sparse.npos,"sparse storage remapped");

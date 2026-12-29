@@ -1,7 +1,6 @@
 #pragma once
 #include "apps/studio-native/StudioCaptionFont.h"
 #include "apps/studio-native/StudioLuaPanel.h"
-#include "apps/studio-native/StudioWorldProcessesGizmos.h"
 #include "engine/platform/Platform.h"
 
 namespace nemi::studio {
@@ -48,7 +47,10 @@ end
         StudioScene::OverlayShape label;
         label.kind=4;label.text=shapes[0].getStr("text");label.a={1,.5f,3};
         label.r=255;label.g=64;label.bl=220;
-        scene.setOverlayShapes({label,worldprocess_gizmos::makeLabel({1,.5f,5},"Ветер • Wind 12",64,220,255)});
+        auto wind=label;
+        wind.text="Ветер • Wind 12";wind.a={1,.5f,5};
+        wind.r=64;wind.g=220;wind.bl=255;
+        scene.setOverlayShapes({label,wind});
     };
     const auto capture=[&](const char* name,double time,bool clean){
         labels(time);

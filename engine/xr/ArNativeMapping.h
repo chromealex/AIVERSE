@@ -1,8 +1,8 @@
 #pragma once
 // Nemi XR · conversions shared by the native phone AR backends (roadmap xr-ar, stage X8).
 //
-// ARCore (engine/platform/android/ArCoreBackend.cpp, CMake NEMI_ARCORE) and ARKit
-// (engine/platform/apple/ArKitBackend.mm, CMake NEMI_ARKIT) hand their raw values to these functions, so the
+// ARCore (engine/xr/ArCoreBackend.cpp, CMake NEMI_ARCORE) and ARKit
+// (engine/xr/ArKitBackend.cpp, CMake NEMI_ARKIT) hand their raw values to these functions, so the
 // part that decides what the game sees — poses, plane outlines and winding, light — is one Fledge file, tested on Linux
 // (tests/xr/ar_native_mapping_tests.cpp). Both SDKs use the XR convention: metres, +Y up, the camera looks along −Z,
 // and a plane's local +Y is its normal.
@@ -39,6 +39,14 @@ void arNormalizeWinding(std::vector<ArVec2>& poly);
 ArPlaneState arPlaneFromNative(std::uint64_t id, ArPlaneKind kind, const XrPose& anchorPose, const float* xz,
                                int points, float extentX, float extentZ, XrVec3 centreOffset = {},
                                ArTracking tracking = ArTracking::Tracking);
+
+// The same into a plane that may have been used before: its outline keeps its memory.
+void arPlaneFromNative(ArPlaneState& p, std::uint64_t id, ArPlaneKind kind, const XrPose& anchorPose, const float* xz, int points,
+                       float extentX, float extentZ, XrVec3 centreOffset, ArTracking tracking);
+// A frame that is filled again: everything but its planes starts anew, `arNextPlane` gives one after the other, and the caller
+// cuts the list to `used` at the end.
+void arClearFrame(ArFrame& frame, double time);
+ArPlaneState& arNextPlane(ArFrame& frame, std::size_t& used);
 
 // ARCore ambient intensity (pixel intensity, 0.466 = middle grey) and colour correction (gamma space).
 ArLightEstimate arLightFromArCore(float pixelIntensity, const float colourCorrection[4]);

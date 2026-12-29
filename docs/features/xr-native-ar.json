@@ -20,7 +20,7 @@
     "engine/compute/ComputeTwinCatalog.h",
     "engine/xr/ArCameraBackground.h",
     "engine/xr/ArCoreBackend.cpp",
-    "engine/xr/ArKitBackend.mm",
+    "engine/xr/ArKitBackend.cpp",
     "engine/xr/ArNativeBackend.h",
     "engine/xr/ArNativeMapping.h",
     "engine/xr/ArNativeNone.cpp",
@@ -51,7 +51,7 @@
       "evidence": [
         "engine/xr/ArNativeBackend.h",
         "engine/xr/ArCoreBackend.cpp",
-        "engine/xr/ArKitBackend.mm"
+        "engine/xr/ArKitBackend.cpp"
       ]
     },
     "architecture": {
@@ -109,7 +109,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac and recorded mapping tests passed. ArKitBackend.mm built for arm64 with iPhoneOS SDK 26.2. Earlier iPhone checks are documented separately. No current device run or ARCore device coverage.",
+      "note": "Mac and recorded mapping tests passed. ArKitBackend.cpp built for arm64 with iPhoneOS SDK 26.2. Earlier iPhone checks are documented separately. No current device run or ARCore device coverage.",
       "evidence": [
         "tests/xr/ar_native_mapping_tests.cpp",
         "docs/evidence/xr-5-native.json",

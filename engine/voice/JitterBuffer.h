@@ -9,14 +9,14 @@
 // mid-spurt. Otherwise a missing frame is
 // rebuilt from the next packet's in-band FEC when that packet is already here, otherwise concealed; after
 // five missing frames in a row, or an end-of-talk packet, the buffer goes quiet and rebuffers on the
-// next talk spurt. The decoder is Opus. Control code: no GPU twin (out of scope of the twin rule).
+// next talk spurt. The decoder is Opus. The code is Fledge (engine/fledge/voice_ends.fdg and
+// voice_net.fdg). Control code: no GPU twin (out of scope of the twin rule).
 #pragma once
 #include "VoiceCodec.h"
 #include "VoiceFormat.h"
-#include <array>
 #include <cstdint>
+#include <memory>
 #include <span>
-#include <vector>
 
 namespace nemi::voice {
 
@@ -32,46 +32,22 @@ struct JitterStats {
     int bufferedFrames = 0;
 };
 
-// The packets that wait and the choice of the next frame. The code is Fledge (engine/fledge/voice_net.fdg).
-class JitterQueue {
-public:
-    static constexpr int kSlots = 64;
-    struct Next { FrameKind kind; std::span<const uint8_t> packet; };   // the packet to decode; for Fec the one after the frame
-
-    explicit JitterQueue(JitterSettings s);
-    void clear();
-    void push(const VoicePacket& p, uint64_t arrivalMs);
-    Next next();
-    void broken();   // the packet of a Decoded frame could not be decoded
-    bool playing() const { return state_.playing; }
-    const JitterStats& stats() const { return stats_; }
-private:
-    // Laid out as in voice_net.fdg, which reads and changes them in place.
-    struct State {
-        int64_t lastMs = 0;
-        float jitter = 0;
-        int least = 0, most = 0, missing = 0, boost = 0, calm = 0, next = 0, first = 0, last = 0;
-        bool playing = false, hasFirst = false, hasLast = false;
-    };
-    struct Slot { uint16_t seq = 0, size = 0; uint8_t flags = 0; bool full = false; };
-
-    State state_;
-    std::array<Slot, kSlots> slots_{};
-    std::vector<uint8_t> payloads_;   // kVoiceMaxPayload bytes of each slot
-    JitterStats stats_;
-};
-
 class JitterBuffer {
 public:
-    explicit JitterBuffer(JitterSettings s = {}) : queue_(s) {}
-    void push(const VoicePacket& p, uint64_t arrivalMs) { queue_.push(p, arrivalMs); }
+    explicit JitterBuffer(JitterSettings s = {}, Codec* codec = opusCodec());
+    ~JitterBuffer();
+    JitterBuffer(const JitterBuffer&) = delete;
+    JitterBuffer& operator=(const JitterBuffer&) = delete;
+    void push(const VoicePacket& p, uint64_t arrivalMs);
     FrameKind pull(std::span<float> out);
-    bool playing() const { return queue_.playing(); }
-    const JitterStats& stats() const { return queue_.stats(); }
-    void reset() { queue_.clear(); decoder_.reset(); }
+    bool playing() const { return playing_; }
+    const JitterStats& stats() const { return stats_; }
+    void reset();
 private:
-    JitterQueue queue_;
-    VoiceDecoder decoder_;
+    struct Object;
+    std::unique_ptr<Object> object_;
+    JitterStats stats_;   // the object writes it
+    bool playing_ = false;
 };
 
 } // namespace nemi::voice

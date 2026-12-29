@@ -19,6 +19,28 @@ fn setting(name: str) -> str {
 	return native.from_text(native.system("getenv", native.at_bytes(n), 0, 0), 4096)
 }
 
+// The number that a text begins with, 0 for none, as C reads it
+fn number(s: str) -> f64 {
+	let t = trim(s)
+	for n in 0..len(t) {
+		if is_f64(t[..len(t)-n]) { return f64(t[..len(t)-n]) }
+	}
+	return 0.0
+}
+
+// A number with so many digits behind its point
+fn digits(x: f64, places: int) -> str {
+	var step: f64 = 1.0
+	for i in 0..places { step *= 10.0 }
+	let many = abs(x)*step
+	var whole = long(floor(many+0.5))
+	if f64(whole)-many==0.5&&whole%2==1 { whole -= 1 } // a half goes to the even one
+	var out = str(whole)
+	for i in len(out)..places+1 { out = $"0{out}" }
+	let sign = x<0.0 ? "-" : ""
+	return $"{sign}{out[..len(out)-places]}.{out[len(out)-places..]}"
+}
+
 fn _property(name: str) -> str {
 	let n = native.text(name)
 	let out: [u8] = array(92, 0) // PROP_VALUE_MAX

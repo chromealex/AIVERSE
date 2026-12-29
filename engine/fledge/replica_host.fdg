@@ -1,0 +1,1121 @@
+// The server of replication with all that it keeps (engine/net/replica/Replica.h): the objects and who may see them, the clients with
+// their tracks and input, the reliable fields. The host has the connections: it calls the function that open gives with what came, and
+// gets packets through `out`. Which objects a client gets and how a snapshot is written is in replica_server.fdg.
+// Reliable fields go when they change, to the clients that see the object; the others get them when they do. A text may go as a
+// difference to the one before, which all have that saw it.
+// GPU-TWIN: exempt — some hundred objects for each client, one after the other.
+// SIMD: exempt — the same.
+use c
+use encoding
+use replica_layout as wire
+use replica_server as serve
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+extern fn _floats(to: [f32], from: ptr, n: long) = "memcpy"
+
+const MAGIC = 0x43504C52
+const PROTOCOL = 2
+const HELLO = 1
+const INPUT = 2
+const MESSAGE = 3
+const WELCOME = 64
+const REJECT = 65
+const FIELD = 67
+const FORGET = 68
+const REMOTE = 69
+const FIELD_DELTA = 70
+const WRONG_PROTOCOL = 1 // why a client is refused
+const WRONG_SCHEMA = 2
+const TOO_LATE = 4
+const FIELD_HEAD = 9     // kind, object, class, age, field
+const REMOTE_HEAD = 7    // kind, channel, size
+const INPUT_HEAD = 14    // kind, newest snapshot, the ones before, count of frames, number of the first
+const PRIVATE_HEAD = 13  // object, lease, does it hold
+const SLOTS = 256
+const WINDOW = 64        // frames of input ahead of the next one
+const MOST_FRAMES = 32   // of input in a packet
+const MOST_VIEWERS = 16
+const MOST_VALUES = 1024 // that wait for a CHANGE
+const MOST_PRIVATE = 4096
+const MOST_IDS = 16777216
+const TURN: long = 0x100000000
+
+// The operations: two numbers and a pointer.
+enum HostOp {
+	CREATE // class; gives the object, 0: none
+	DESTROY // object
+	CHANGE // count: so many of `values` are new
+	RELIABLE // object*64+field, place in `values`
+	TEXT // object*64+field, bytes, the text
+	INTEREST // object, position; radius and priority are x and y of the last of `values`; gives 1 if they are good
+	OWNER // object, slot
+	LEASE // object; gives its number, 0: nobody holds it
+	PRIVATE // object, channel*65536+bytes, a message to the owner; gives 1 if it went
+	SEE // object, slot*2+1 to show it, slot*2 to hide it
+	SEE_AGAIN // object, slot (0: all): as before SEE
+	ATTACH // slot
+	DROP // slot; the connection is gone
+	REFUSE // slot, why
+	BUDGET // slot, bytes in a second, 0: the usual; gives 1 if they are good
+	VIEWERS // slot, count, three numbers of 32 bits for each
+	SEND // slot (0: all)*65536+channel, bytes, a message of the game
+	BEGIN // 0, now: a poll
+	GOT // slot, bytes, a message; gives a HostNews
+	NEXT // slot; gives bytes of the next frame of input, which is in `packet`, or -1
+	TICK
+	CHANGED // sends reliable fields that changed; now the snapshots
+	SNAPSHOT // slot, now
+	DONE // the snapshots
+}
+
+// What came with a message, for the game: its payload begins at byte 7.
+enum HostNews {
+	NOTHING
+	JOINED
+	CALLED
+	LIMITED // too many messages
+}
+
+// How a client is, as bits.
+const THERE = 1
+const WELCOMED = 2
+const CLOSING = 4
+const HAS_INPUT = 8
+const LATE = 16      // no hello for too long
+
+value struct ReplicaHost {
+	hash: u64      // of the schema
+	budget: int    // bytes in a second
+	class_bits: int
+	ticks: int     // in a second
+	rate: int      // snapshots in a second
+	most: int      // bytes of a snapshot
+	history: int
+	gap: int       // see ServerOptions
+	most_input: int
+	most_message: int
+	messages: int  // in a second
+	hello_ms: int
+	usual: f32     // radius
+	cell: f32
+	deep: bool
+}
+
+// PeerStats of the host.
+value struct ReplicaPeerCounts {
+	snapshots: u64
+	snapshot_bytes: u64
+	reliable_bytes: u64
+	starved: u64
+	relevant: u64
+	budget: int
+	way_ms: int
+}
+
+// ServerStats of the host, and the tick.
+value struct ReplicaCounts {
+	snapshots: u64
+	snapshot_bytes: u64
+	reliable_bytes: u64
+	inputs: u64
+	rejected: u64
+	starved: u64
+	entries: u64
+	creates: u64
+	differences: u64
+	evaluated: u64
+	relevant: u64
+	checks: u64
+	tick: long
+	input: long // number of the frame that NEXT gave
+}
+
+// The rest of an object: what the snapshots need of it is in its ReplicaThing.
+value struct ReplicaMore {
+	birth: u64
+	lease: u64
+	changed: u64 // reliable fields, since the last broadcast
+	users: int   // clients with a track of it
+	channel: int
+	secret: bool // private messages went to the owner
+}
+
+// Reliable fields of an object.
+struct Given {
+	values: [wire.ReplicaValue]
+	texts: [[u8]]
+	before: [[u8]] // what a text was at the last broadcast, for a difference
+	has_before: u64
+}
+
+struct Peer {
+	at: long            // when it came, and of the last poll
+	polled: u64
+	credited: u64
+	next_snapshot: f64
+	credit: f64         // bytes
+	messages: f64       // that it may send now
+	row: [serve.ReplicaPeer]
+	tracks: [serve.ReplicaTrack] // by object
+	listed: [int]
+	works: [int]
+	leaves: [int]
+	data: [u64]         // numbers the client has
+	free: [int]
+	sent: [serve.ReplicaSent] // a power of two
+	full: bool          // all objects have to be looked at
+	viewers: [f32]      // three numbers each
+	before: [f32]       // where they were when all objects were looked at
+	log_at: long
+	next_input: long
+	applied: long
+	waited: int         // ticks for a frame that is missing
+	inputs: int
+	numbers: [long]     // of the frames of input, by number; 0: none
+	frames: [[u8]]
+	sizes: [int]
+}
+
+struct Host {
+	out: fn(int, bool, [u8], int)
+	tell: fn([serve.ReplicaThing], [ReplicaMore], [int], [ReplicaPeerCounts], [ReplicaCounts], [wire.ReplicaValue], [u8])
+	asked: ReplicaHost
+	classes: [wire.ReplicaClass]
+	fields: [wire.ReplicaField]
+	snaps: [wire.ReplicaField]
+	patched: [bool]              // by field
+	radius: [f32]                // by class; 0: everybody gets it
+	priority: [f32]
+	position: [int]
+	counts: [ReplicaCounts]
+	peer_counts: [ReplicaPeerCounts]
+	status: [int]                // by slot
+	peers: [Peer]
+	things: [serve.ReplicaThing] // by object; 0 is none
+	more: [ReplicaMore]
+	given: [Given]
+	sees: [[int]]                // by object: slot*2, and 1 if it must see it
+	nothing: Given
+	nobody: Peer
+	tokens: u64
+	numbers: [u64]               // of all objects, and when each field changed last
+	free_numbers: [[int]]        // by class
+	free_ids: [int]              // the oldest first
+	free_from: int
+	ruled: [int]                 // objects with something in `sees`, in any order
+	rules_changed: bool
+	sights: [serve.ReplicaSight]
+	log: [int]                   // objects that changed, each once in an epoch
+	log_from: long
+	logged: [u64]                // by object: the epoch in which it got there last
+	epoch: u64                   // counts broadcasts
+	changed: [int]               // objects with changed reliable fields
+	cells: serve.ReplicaCells
+	has_cells: bool
+	start: [int]
+	spots: [serve.ReplicaSpot]
+	always: [int]
+	owned: [int]
+	found: [int]
+	picks: [serve.ReplicaPick]
+	ranks: [serve.ReplicaRank]
+	events: [serve.ReplicaEvent]
+	turn: [serve.ReplicaTurn]
+	made: [serve.ReplicaMade]
+	values: [wire.ReplicaValue]  // the host writes them here
+	row: [u64]
+	message: [u8]
+	packet: [u8]
+	patches: [u8]    // of the fields of an object, one after the other
+	patch_at: [int]
+	patch_size: [int]
+	point: [f32]
+}
+
+let NO_VALUE = wire.ReplicaValue { whole: 0, x: 0.0, y: 0.0, z: 0.0, w: 0.0, field: 0, thing: 0 }
+let NO_THING = serve.ReplicaThing { changed: 0, x: 0.0, y: 0.0, z: 0.0, radius: 0.0, priority: 0.0, at: 0, kind: 0, position: -1, sight: -1, owner: 0, age: 0, alive: false }
+let NO_MORE = ReplicaMore { birth: 0, lease: 0, changed: 0, users: 0, channel: 0, secret: false }
+let NO_TRACK = serve.ReplicaTrack { late: 0, synced: 0, order: 0.0, dist: 0.0, stamp: 0, made_in: 0, made_bits: 0, gone_in: 0, at: 0, listed: 0, made: 0, gone: 0, on: false, seen: false, settled: false, works: false, leaves: false }
+let NO_COUNTS = ReplicaPeerCounts { snapshots: 0, snapshot_bytes: 0, reliable_bytes: 0, starved: 0, relevant: 0, budget: 0, way_ms: 0 }
+let NO_SPOT = serve.ReplicaSpot { x: 0.0, y: 0.0, z: 0.0, radius: 0.0, thing: 0, column: 0, level: 0, row: 0 }
+let NO_PICK = serve.ReplicaPick { fields: 0, differs: 0, widths: 0, order: 0.0, thing: 0, bits: 0, whole: false }
+let NO_RANK = serve.ReplicaRank { order: 0.0, thing: 0, pick: 0 }
+let NO_EVENT = serve.ReplicaEvent { fields: 0, thing: 0, kind: 0 }
+
+fn _room[T](a: [T], n: int, zero: T) {
+	if len(a)>=n { return }
+	let most = max(n, 2*len(a))
+	for _ in len(a)..most { push(a, zero) }
+}
+
+fn _same[T](a: [T]) -> [T] {
+	let r: [T] = []
+	for x in a { push(r, x) }
+	return r
+}
+
+fn _empty[T](a: [T]) {
+	for _ in 0..len(a) { let _last = pop(a) }
+}
+
+fn _peer(slot, history, classes: int) -> Peer {
+	return Peer {
+		at: -1, polled: 0, credited: 0, next_snapshot: 0.0, credit: 0.0, messages: 0.0,
+		row: [serve.ReplicaPeer { seq: 0, newest: 0, stamp: 0, slot, listed: 0, works: 0, leaves: 0, taken: 0, used: 0 }], tracks: [], listed: [], works: [],
+		leaves: [], data: [], free: array(classes, 0), sent: array(history, serve.ReplicaSent { at: 0, seq: 0, arrived: false }), full: true, viewers: [],
+		before: [], log_at: 0, next_input: 1, applied: 0, waited: 0, inputs: 0, numbers: array(WINDOW, 0), frames: [], sizes: array(WINDOW, 0)
+	}
+}
+
+// `radius`, `priority` and `position`: of each class. `tell` hears where the lists are that the host may read, and write values to.
+fn open(asked: ReplicaHost, classes: [wire.ReplicaClass], fields, snaps: [wire.ReplicaField], patched: [bool], radius, priority: [f32], position: [int], out: fn(int, bool, [u8], int), tell: fn([serve.ReplicaThing], [ReplicaMore], [int], [ReplicaPeerCounts], [ReplicaCounts], [wire.ReplicaValue], [u8])) -> fn(HostOp, long, long, ptr) -> long {
+	let nothing = Given { values: [], texts: [], before: [], has_before: 0 }
+	let nobody = _peer(0, 1, 0)
+	let s = Host {
+		out, tell, asked, classes: _same(classes), fields: _same(fields), snaps: _same(snaps), patched: _same(patched), radius: _same(radius),
+		priority: _same(priority), position: _same(position),
+		counts: [ReplicaCounts {
+			snapshots: 0, snapshot_bytes: 0, reliable_bytes: 0, inputs: 0, rejected: 0, starved: 0, entries: 0, creates: 0, differences: 0, evaluated: 0,
+			relevant: 0, checks: 0, tick: 0, input: 0
+		}],
+		peer_counts: array(SLOTS, NO_COUNTS), status: array(SLOTS, 0), peers: map(range(0, SLOTS), i => nobody), things: [NO_THING], more: [NO_MORE], given: [nothing],
+		sees: [[]], nothing, nobody, tokens: 0, numbers: [], free_numbers: [], free_ids: [], free_from: 0, ruled: [], rules_changed: false, sights: [],
+		log: [], log_from: 0, logged: [0], epoch: 1, changed: [],
+		cells: serve.ReplicaCells { reach: 0.0, slack: 0.0, lowest: 0, highest: 0, spots: 0, always: 0, forced: 0, kinds: 0 }, has_cells: false, start: [],
+		spots: [], always: [], owned: [], found: [], picks: [], ranks: [], events: [],
+		turn: [serve.ReplicaTurn { now: 0, epoch: 0, order: 0, tick: 0, input: 0, history: 0, most: 0, class_bits: 0, pass: false }],
+		made: [serve.ReplicaMade { starved: 0, looked: 0, checks: 0, differences: 0, whole: 0, relevant: 0, entries: 0, events: 0, bytes: 0 }],
+		values: array(MOST_VALUES+1, NO_VALUE), row: array(4, 0), message: array(asked.most+32, 0), packet: array(asked.most+32, 0), patches: [], patch_at: array(64, 0), patch_size: array(64, 0), point: array(3, 0.0)
+	}
+	for _ in classes { push(s.free_numbers, []) }
+	_tell(s)
+	return (op, x, y, p) => _call(s, op, x, y, p)
+}
+
+fn _tell(s: Host) {
+	s.tell(s.things, s.more, s.status, s.peer_counts, s.counts, s.values, s.packet)
+}
+
+// No operation leaves something behind that nobody keeps: that would stay until the end of the server.
+fn _call(s: Host, op: HostOp, x, y: long, p: ptr) -> long {
+	match op {
+		HostOp.CREATE => {
+			let id = _create(s, int(x))
+			_tell(s)
+			return id
+		}
+		HostOp.DESTROY => _destroy(s, int(x))
+		HostOp.CHANGE => _change(s, int(x))
+		HostOp.RELIABLE => _reliable(s, int(x>>6), int(x&63), s.values[int(y)])
+		HostOp.TEXT => _text(s, int(x>>6), int(x&63), int(min(y, wire.MOST_TEXT)), p)
+		HostOp.INTEREST => { return _interest(s, int(x), int(y), s.values[MOST_VALUES].x, s.values[MOST_VALUES].y) ? 1 : 0 }
+		HostOp.OWNER => _owner(s, int(x), int(y))
+		HostOp.LEASE => { return long(_lease(s, int(x))) }
+		HostOp.PRIVATE => { return _private(s, int(x), int(y>>16), int(y&65535), p) ? 1 : 0 }
+		HostOp.SEE => _see(s, int(x), int(y))
+		HostOp.SEE_AGAIN => _see_again(s, int(x), int(y))
+		HostOp.ATTACH => _attach(s, int(x))
+		HostOp.DROP => _drop(s, int(x))
+		HostOp.REFUSE => _refuse(s, int(x), int(y))
+		HostOp.BUDGET => { return _budget(s, int(x), y) ? 1 : 0 }
+		HostOp.VIEWERS => _viewers(s, int(x), int(y), p)
+		HostOp.SEND => _send(s, int(x>>16), int(x&65535), int(y), p)
+		HostOp.BEGIN => _begin(s, u64(y))
+		HostOp.GOT => { return _got(s, int(x), int(y), p) }
+		HostOp.NEXT => { return _next(s, int(x)) }
+		HostOp.TICK => { s.counts[0].tick++ }
+		HostOp.CHANGED => {
+			_changed(s)
+			s.has_cells = false
+		}
+		HostOp.SNAPSHOT => _snapshot(s, int(x), u64(y))
+		HostOp.DONE => {
+			_trim(s)
+			s.epoch++
+		}
+	}
+	return 0
+}
+
+fn _is(s: Host, id: int) -> bool {
+	return id>0&&id<len(s.things)&&s.things[id].alive
+}
+
+// ---- objects
+
+fn _log(s: Host, id: int) {
+	if s.logged[id]==s.epoch { return }
+	s.logged[id] = s.epoch
+	push(s.log, id)
+}
+
+fn _token(s: Host) -> u64 {
+	s.tokens++
+	return s.tokens
+}
+
+fn _create(s: Host, class: int) -> int {
+	if class<0||class>=len(s.classes) { return 0 }
+	var id = len(s.things)
+	if s.free_from<len(s.free_ids) {
+		id = s.free_ids[s.free_from]
+		s.free_from++
+		if s.free_from>1024&&s.free_from*2>len(s.free_ids) {
+			_shift(s.free_ids, s.free_from)
+			s.free_from = 0
+		}
+	} else {
+		if id>=MOST_IDS { return 0 }
+		push(s.things, NO_THING)
+		push(s.more, NO_MORE)
+		push(s.given, s.nothing)
+		push(s.sees, [])
+		push(s.logged, 0)
+	}
+	let k = s.classes[class]
+	s.more[id] = NO_MORE
+	s.more[id].birth = _token(s)
+	if k.reliable!=0 { s.given[id] = _given(k.fields) }
+	var at = len(s.numbers)
+	if len(s.free_numbers[class])>0 {
+		at = pop(s.free_numbers[class])
+	} else {
+		for _ in 0..k.slots+k.snaps+1 { push(s.numbers, 0) }
+	}
+	s.things[id] = serve.ReplicaThing {
+		changed: s.epoch, x: 0.0, y: 0.0, z: 0.0, radius: s.radius[class], priority: s.priority[class], at, kind: class, position: s.position[class],
+		sight: -1, owner: 0, age: (int(s.things[id].age)+1)&255, alive: true
+	}
+	serve.begin(k, s.fields, s.numbers, s.things, id, s.epoch)
+	_log(s, id)
+	return id
+}
+
+fn _given(fields: int) -> Given {
+	let g = Given { values: array(fields, NO_VALUE), texts: [], before: [], has_before: 0 }
+	for _ in 0..fields {
+		push(g.texts, [])
+		push(g.before, [])
+	}
+	return g
+}
+
+// Takes the first n out.
+fn _shift(a: [int], n: int) {
+	let left = len(a)-n
+	for i in 0..left { a[i] = a[n+i] }
+	for _ in 0..n { let _last = pop(a) }
+}
+
+// Its class and age stay until every client has forgotten it.
+fn _destroy(s: Host, id: int) {
+	if !_is(s, id) { return }
+	_revoke(s, id)
+	if s.classes[s.things[id].kind].reliable!=0 {
+		let g = s.given[id]
+		for i in 0..len(g.texts) {
+			delete g.texts[i]
+			delete g.before[i]
+		}
+		delete g.texts
+		delete g.before
+		delete g.values
+		delete g
+		s.given[id] = s.nothing
+	}
+	if len(s.sees[id])>0 {
+		_empty(s.sees[id])
+		_unruled(s, id)
+	}
+	let users = s.more[id].users
+	s.more[id] = NO_MORE
+	s.more[id].users = users
+	s.things[id].alive = false
+	s.things[id].owner = 0
+	push(s.free_numbers[s.things[id].kind], s.things[id].at)
+	_log(s, id)
+	if users==0 { push(s.free_ids, id) }
+}
+
+fn _unused(s: Host, id: int) {
+	if s.more[id].users>0 { s.more[id].users-- }
+	if !s.things[id].alive&&s.more[id].users==0 { push(s.free_ids, id) }
+}
+
+fn _change(s: Host, count: int) {
+	serve.change(s.things, s.classes, s.fields, s.numbers, s.values, count, s.epoch, s.logged, s.log, s.row)
+}
+
+fn _mark(s: Host, id, field: int) {
+	if s.more[id].changed==0 { push(s.changed, id) }
+	s.more[id].changed |= u64(1)<<field
+}
+
+fn _reliable(s: Host, id, field: int, v: wire.ReplicaValue) {
+	let f = s.fields[s.classes[s.things[id].kind].first+field]
+	let g = s.given[id]
+	let old = g.values[field]
+	g.values[field] = v
+	if !_same_numbers(s, f, old, v) { _mark(s, id, field) }
+}
+
+// Whether both are the same for a client.
+fn _same_numbers(s: Host, f: wire.ReplicaField, a, b: wire.ReplicaValue) -> bool {
+	for k in 0..4 { s.row[k] = 0 }
+	wire.press(f, a, s.row, 0)
+	let x = s.row[0]
+	let y = s.row[1]
+	let z = s.row[2]
+	wire.press(f, b, s.row, 0)
+	return s.row[0]==x&&s.row[1]==y&&s.row[2]==z
+}
+
+fn _text(s: Host, id, field, size: int, p: ptr) {
+	_room(s.message, size, 0)
+	if size>0 { _copy(_at(s.message, 0), p, size) }
+	let g = s.given[id]
+	let old = g.texts[field]
+	if len(old)==size {
+		var i = 0
+		while i<size&&old[i]==s.message[i] { i++ }
+		if i==size { return }
+	}
+	let now: [u8] = array(size, 0)
+	if size>0 { _copy(_at(now, 0), _at(s.message, 0), size) }
+	g.texts[field] = now
+	let bit = u64(1)<<field
+	if s.more[id].changed&bit==0&&len(old)>0&&s.patched[s.classes[s.things[id].kind].first+field] {
+		delete g.before[field]
+		g.before[field] = old
+		g.has_before |= bit
+	} else {
+		delete old
+	}
+	_mark(s, id, field)
+}
+
+fn _finite(x: f32) -> bool {
+	return x-x==f32(0.0)
+}
+
+fn _interest(s: Host, id, position: int, radius, priority: f32) -> bool {
+	if !_is(s, id)||!_finite(radius)||!_finite(priority)||radius!=0.0&&(radius<f32(0.1)||radius>1024.0)||priority<f32(0.1)||priority>10.0||position<-1 { return false }
+	let t = s.things[id]
+	let at = position==-1 ? t.position : position
+	if at<0&&radius>0.0 { return false }
+	if at!=t.position {
+		let k = s.classes[t.kind]
+		if at>=k.fields { return false }
+		let f = s.fields[k.first+at]
+		if f.kind!=wire.OF_VEC3||f.snap<0 { return false }
+		s.things[id].position = at
+		serve.place(k, s.fields, s.numbers, s.things, id)
+	} else if t.radius==radius&&t.priority==priority {
+		return true
+	}
+	s.things[id].radius = radius
+	s.things[id].priority = priority
+	_log(s, id)
+	return true
+}
+
+fn _owner(s: Host, id, slot: int) {
+	if !_is(s, id)||int(s.things[id].owner)==slot { return }
+	let k = s.classes[s.things[id].kind]
+	_revoke(s, id)
+	s.things[id].owner = slot
+	s.things[id].changed = s.epoch
+	let at = s.things[id].at
+	s.numbers[at+k.slots-1] = u64(slot)
+	s.numbers[at+k.slots+k.snaps] = s.epoch
+	_log(s, id)
+}
+
+// The owner loses the object: he hears of it on the way of the private messages, and the lease ends.
+fn _revoke(s: Host, id: int) {
+	let owner = int(s.things[id].owner)
+	if s.more[id].secret&&owner!=0 {
+		let end = _private_head(s, id, false)
+		_remote(s, owner, s.more[id].channel, end-REMOTE_HEAD)
+	}
+	s.more[id].secret = false
+	s.more[id].lease = _token(s)
+}
+
+fn _private_head(s: Host, id: int, holds: bool) -> int {
+	_room(s.packet, REMOTE_HEAD+PRIVATE_HEAD+4, 0)
+	encoding.put_le(s.packet, REMOTE_HEAD, u64(id), 4)
+	encoding.put_le(s.packet, REMOTE_HEAD+4, s.more[id].lease, 8)
+	s.packet[REMOTE_HEAD+12] = holds ? 1 : 0
+	return REMOTE_HEAD+PRIVATE_HEAD
+}
+
+fn _lease(s: Host, id: int) -> u64 {
+	if !_is(s, id) { return 0 }
+	let owner = int(s.things[id].owner)
+	if owner==0||_said(s, id, owner)==0||!_hears(s, owner) { return 0 }
+	return s.more[id].lease
+}
+
+fn _private(s: Host, id, channel, size: int, p: ptr) -> bool {
+	if _lease(s, id)==0||size>MOST_PRIVATE||s.more[id].secret&&s.more[id].channel!=channel { return false }
+	let at = _private_head(s, id, true)
+	_room(s.packet, at+4+size, 0)
+	encoding.put_le(s.packet, at, u64(size), 4)
+	if size>0 { _copy(_at(s.packet, at+4), p, size) }
+	_remote(s, s.things[id].owner, channel, PRIVATE_HEAD+4+size)
+	s.more[id].secret = true
+	s.more[id].channel = channel
+	return true
+}
+
+// ---- who must or must not see an object
+
+// 1: the slot must see it, 0: it must not, -1: nobody said.
+fn _said(s: Host, id, slot: int) -> int {
+	for x in s.sees[id] {
+		if x>>1==slot { return x&1 }
+	}
+	return -1
+}
+
+fn _see(s: Host, id, rule: int) {
+	let slot = rule>>1
+	if !_is(s, id)||slot==0 { return }
+	if rule&1==0&&int(s.things[id].owner)==slot&&_said(s, id, slot)!=0 { _revoke(s, id) }
+	_log(s, id)
+	s.rules_changed = true
+	let sees = s.sees[id]
+	for i in 0..len(sees) {
+		if sees[i]>>1==slot {
+			sees[i] = rule
+			return
+		}
+	}
+	if len(sees)==0 { push(s.ruled, id) }
+	push(sees, rule)
+}
+
+fn _see_again(s: Host, id, slot: int) {
+	if !_is(s, id) { return }
+	_log(s, id)
+	let sees = s.sees[id]
+	let had = len(sees)
+	var n = 0
+	for i in 0..had {
+		if slot==0||sees[i]>>1==slot { continue }
+		sees[n] = sees[i]
+		n++
+	}
+	for _ in n..had { let _last = pop(sees) }
+	s.rules_changed = true
+	if n==0&&had>0 { _unruled(s, id) }
+}
+
+fn _unruled(s: Host, id: int) {
+	s.rules_changed = true
+	s.things[id].sight = -1
+	for i in 0..len(s.ruled) {
+		if s.ruled[i]!=id { continue }
+		s.ruled[i] = s.ruled[len(s.ruled)-1]
+		let _last = pop(s.ruled)
+		return
+	}
+}
+
+fn _list_rules(s: Host) {
+	if !s.rules_changed { return }
+	s.rules_changed = false
+	_empty(s.sights)
+	sort(s.ruled)
+	for id in s.ruled {
+		s.things[id].sight = len(s.sights)
+		for x in s.sees[id] { push(s.sights, serve.ReplicaSight { thing: id, slot: x>>1, on: x&1!=0 }) }
+	}
+}
+
+// ---- clients
+
+fn _hears(s: Host, slot: int) -> bool {
+	return s.status[slot]&(WELCOMED|CLOSING)==WELCOMED
+}
+
+fn _reliably(s: Host, slot, size: int) {
+	s.out(slot, false, s.packet, size)
+	s.counts[0].reliable_bytes += u64(size)
+	s.peer_counts[slot].reliable_bytes += u64(size)
+}
+
+fn _attach(s: Host, slot: int) {
+	var ring = 1
+	while ring<s.asked.history { ring *= 2 }
+	s.peers[slot] = _peer(slot, ring, len(s.classes))
+	for _ in 0..WINDOW { push(s.peers[slot].frames, []) }
+	s.peer_counts[slot] = NO_COUNTS
+	s.status[slot] = THERE
+}
+
+fn _drop(s: Host, slot: int) {
+	if s.status[slot]==0 { return }
+	let p = s.peers[slot]
+	for i in 0..p.row[0].listed { _unused(s, p.listed[i]) }
+	s.status[slot] = 0
+	s.peers[slot] = s.nobody
+	for f in p.frames { delete f }
+	delete p.row
+	delete p.tracks
+	delete p.listed
+	delete p.works
+	delete p.leaves
+	delete p.data
+	delete p.free
+	delete p.sent
+	delete p.viewers
+	delete p.before
+	delete p.numbers
+	delete p.frames
+	delete p.sizes
+	delete p
+	// Who comes next may get the same slot at once.
+	for id in 1..len(s.things) {
+		if !s.things[id].alive { continue }
+		if int(s.things[id].owner)==slot { _owner(s, id, 0) }
+		if len(s.sees[id])>0&&_said(s, id, slot)>=0 { _see_again(s, id, slot) }
+	}
+}
+
+fn _refuse(s: Host, slot, why: int) {
+	s.packet[0] = REJECT
+	s.packet[1] = why
+	_reliably(s, slot, 2)
+	s.status[slot] |= CLOSING
+}
+
+fn _budget(s: Host, slot: int, bytes: long) -> bool {
+	if !_hears(s, slot)||bytes!=0&&(bytes<4096||bytes>10000000) { return false }
+	let budget = bytes!=0 ? int(bytes) : s.asked.budget
+	s.peer_counts[slot].budget = budget
+	// A debt stays, and a new setting gives no credit.
+	s.peers[slot].credit = min(s.peers[slot].credit, 2.0*f64(budget)/f64(s.asked.rate))
+	return true
+}
+
+fn _viewers(s: Host, slot, count: int, p: ptr) {
+	if s.status[slot]==0 { return }
+	let v = s.peers[slot].viewers
+	_empty(v)
+	for i in 0..count {
+		if len(v)>=3*MOST_VIEWERS { return }
+		_floats(s.point, c.offset(p, 12*i), 12)
+		if !_finite(s.point[0])||!_finite(s.point[1])||!_finite(s.point[2]) { continue }
+		for x in s.point { push(v, x) }
+	}
+}
+
+// Sends the message whose payload is in `packet` already.
+fn _remote(s: Host, slot, channel, size: int) {
+	s.packet[0] = REMOTE
+	encoding.put_le(s.packet, 1, u64(channel), 2)
+	encoding.put_le(s.packet, 3, u64(size), 4)
+	for i in 1..SLOTS {
+		if (slot==0||i==slot)&&_hears(s, i) { _reliably(s, i, REMOTE_HEAD+size) }
+	}
+}
+
+fn _send(s: Host, slot, channel, size: int, p: ptr) {
+	_room(s.packet, REMOTE_HEAD+size, 0)
+	if size>0 { _copy(_at(s.packet, REMOTE_HEAD), p, size) }
+	_remote(s, slot, channel, size)
+}
+
+fn _begin(s: Host, now: u64) {
+	for slot in 1..SLOTS {
+		let is = s.status[slot]
+		if is==0||is&CLOSING!=0 { continue }
+		let p = s.peers[slot]
+		if p.at<0 { p.at = max(long(now), 1) }
+		let last = p.polled!=0 ? p.polled : now
+		let most = f64(s.asked.messages)
+		p.messages = min(p.messages+f64(now-min(now, last))/1000.0*most, 2.0*most)
+		p.polled = now
+		if is&WELCOMED==0&&long(now)-p.at>s.asked.hello_ms { s.status[slot] |= LATE }
+	}
+}
+
+fn _wrong(s: Host) -> HostNews {
+	s.counts[0].rejected++
+	return HostNews.NOTHING
+}
+
+fn _got(s: Host, slot, size: int, p: ptr) -> long {
+	if size==0 { return _news(_wrong(s)) }
+	_room(s.message, 32, 0)
+	_copy(_at(s.message, 0), p, min(size, 32))
+	let welcomed = s.status[slot]&WELCOMED!=0
+	let news = match int(s.message[0]) {
+		HELLO => welcomed ? HostNews.NOTHING : _hello(s, slot, size)
+		INPUT => welcomed ? _input(s, slot, size, p) : HostNews.NOTHING
+		MESSAGE => welcomed ? _message(s, slot, size) : HostNews.NOTHING
+		_ => _wrong(s)
+	}
+	return _news(news)
+
+}
+
+fn _news(x: HostNews) -> long {
+	return match x {
+		HostNews.NOTHING => 0
+		HostNews.JOINED => 1
+		HostNews.CALLED => 2
+		HostNews.LIMITED => 3
+	}
+}
+
+fn _number(s: Host, at, bytes: int) -> long {
+	return long(encoding.get_le(s.message, at, bytes))
+}
+
+// What is left of x after whole steps.
+fn _rest(x, step: f64) -> f64 {
+	var left = x
+	while left>=step {
+		var part = step
+		while part*2.0<=left { part *= 2.0 }
+		left -= part
+	}
+	return left
+}
+
+fn _hello(s: Host, slot, size: int) -> HostNews {
+	if size<17||_number(s, 1, 4)!=MAGIC||_number(s, 5, 4)!=PROTOCOL {
+		_refuse(s, slot, WRONG_PROTOCOL)
+		return HostNews.NOTHING
+	}
+	if encoding.get_le(s.message, 9, 8)!=s.asked.hash {
+		_refuse(s, slot, WRONG_SCHEMA)
+		return HostNews.NOTHING
+	}
+	s.status[slot] = THERE|WELCOMED
+	let out = s.packet
+	out[0] = WELCOME
+	encoding.put_le(out, 1, u64(PROTOCOL), 4)
+	out[5] = slot
+	encoding.put_le(out, 6, u64(s.asked.ticks), 2)
+	encoding.put_le(out, 8, u64(s.asked.rate), 2)
+	_reliably(s, slot, 10)
+	let p = s.peers[slot]
+	let every = 1000.0/f64(s.asked.rate)
+	p.next_snapshot = f64(p.polled)+_rest(f64(slot)*7.0, every) // clients are spread over the time between two
+	p.credited = p.polled
+	s.peer_counts[slot].budget = s.asked.budget
+	p.credit = f64(s.asked.budget)/f64(s.asked.rate)
+	p.messages = f64(s.asked.messages)
+	p.full = true
+	p.log_at = s.log_from+len(s.log)
+	return HostNews.JOINED
+}
+
+fn _message(s: Host, slot, size: int) -> HostNews {
+	if size<REMOTE_HEAD||_number(s, 3, 4)!=size-REMOTE_HEAD||size-REMOTE_HEAD>s.asked.most_message { return _wrong(s) }
+	let p = s.peers[slot]
+	if p.messages<1.0 {
+		s.counts[0].rejected++
+		return HostNews.LIMITED
+	}
+	p.messages -= 1.0
+	return HostNews.CALLED
+}
+
+fn _input(s: Host, slot, size: int, from: ptr) -> HostNews {
+	if size<INPUT_HEAD { return _wrong(s) }
+	let count = int(s.message[9])
+	if count>MOST_FRAMES||size>INPUT_HEAD+count*(2+s.asked.most_input) { return _wrong(s) }
+	_room(s.message, size, 0)
+	_copy(_at(s.message, 0), from, size)
+	var at = INPUT_HEAD
+	for _ in 0..count {
+		if at+2>size { return _wrong(s) }
+		let n = int(_number(s, at, 2))
+		if n>s.asked.most_input { return _wrong(s) }
+		at += 2+n
+	}
+	if at!=size { return _wrong(s) }
+	let p = s.peers[slot]
+	let took = serve.arrived(p.row, p.sent, _number(s, 1, 4), _number(s, 5, 4), p.polled)
+	if took==-2 { s.counts[0].rejected++ }
+	if took>=0 {
+		let old = s.peer_counts[slot].way_ms
+		s.peer_counts[slot].way_ms = old!=0 ? (old*7+int(took))/8 : int(took)
+	}
+	let first = _number(s, 10, 4)
+	at = INPUT_HEAD
+	for i in 0..count {
+		let n = int(_number(s, at, 2))
+		let bytes = at+2
+		at = bytes+n
+		let seq = (first+i)&(TURN-1)
+		if seq==0||seq<p.next_input { continue } // applied already, or skipped
+		if seq-p.next_input>=WINDOW {
+			if p.inputs>0||i>0 {
+				s.counts[0].rejected++
+				continue
+			}
+			p.next_input = seq // the start of a stream that never came: go on from here
+		}
+		let k = int(seq%WINDOW)
+		if p.inputs>=WINDOW {
+			s.counts[0].rejected++
+			continue
+		}
+		if p.numbers[k]==seq { continue }
+		p.numbers[k] = seq
+		p.sizes[k] = n
+		_room(p.frames[k], n, 0)
+		if n>0 { _copy(_at(p.frames[k], 0), _at(s.message, bytes), n) }
+		p.inputs++
+	}
+	if p.inputs>0 { s.status[slot] |= HAS_INPUT }
+	return HostNews.NOTHING
+}
+
+fn _next(s: Host, slot: int) -> long {
+	if s.status[slot]&HAS_INPUT==0 { return -1 }
+	let p = s.peers[slot]
+	var k = int(p.next_input%WINDOW)
+	if p.numbers[k]!=p.next_input {
+		if p.waited<s.asked.gap {
+			p.waited++
+			return -1
+		}
+		while p.numbers[k]!=p.next_input {
+			p.next_input++
+			k = int(p.next_input%WINDOW)
+		}
+	}
+	let n = p.sizes[k]
+	_room(s.packet, n, 0)
+	if n>0 { _copy(_at(s.packet, 0), _at(p.frames[k], 0), n) }
+	p.numbers[k] = 0
+	p.applied = p.next_input
+	s.counts[0].input = p.next_input
+	p.next_input++
+	p.waited = 0
+	p.inputs--
+	if p.inputs==0 { s.status[slot] &= ~HAS_INPUT }
+	s.counts[0].inputs++
+	_tell(s)
+	return n
+}
+
+// ---- reliable fields
+
+fn _field_head(s: Host, kind, id, field: int) {
+	let out = s.packet
+	out[0] = kind
+	encoding.put_le(out, 1, u64(id), 4)
+	encoding.put_le(out, 5, u64(s.things[id].kind), 2)
+	out[7] = s.things[id].age
+	out[8] = field
+}
+
+fn _send_field(s: Host, slot, id, field: int) {
+	_room(s.packet, FIELD_HEAD+4+wire.MOST_TEXT, 0)
+	_field_head(s, FIELD, id, field)
+	let f = s.fields[s.classes[s.things[id].kind].first+field]
+	let g = s.given[id]
+	var at = FIELD_HEAD
+	if f.kind==wire.OF_STRING||f.kind==wire.OF_BYTES {
+		let n = len(g.texts[field])
+		encoding.put_le(s.packet, at, u64(n), 4)
+		at += 4
+		if n>0 { _copy(_at(s.packet, at), _at(g.texts[field], 0), n) }
+		at += n
+	} else {
+		if f.kind==wire.OF_BOOL||f.kind==wire.OF_INT { s.row[0] = u64(g.values[field].whole) } else { wire.press(f, g.values[field], s.row, 0) }
+		for i in 0..f.parts {
+			encoding.put_le(s.packet, at, s.row[i], 8)
+			at += 8
+		}
+	}
+	_reliably(s, slot, at)
+}
+
+fn _changed(s: Host) {
+	_list_rules(s)
+	for id in s.changed {
+		let fields = s.more[id].changed
+		if !_is(s, id)||fields==0 { continue }
+		_differences(s, id, fields)
+		for slot in 1..SLOTS {
+			if !_hears(s, slot) { continue }
+			let p = s.peers[slot]
+			if id>=len(p.tracks)||!p.tracks[id].on { continue }
+			let late = p.tracks[id].late
+			if !p.tracks[id].seen||serve.distance(s.things, s.sights, p.tracks, id, slot, p.viewers)<0.0 {
+				p.tracks[id].late = late|fields
+				continue
+			}
+			for field in 0..wire.MOST_FIELDS {
+				if fields>>field&1==0 { continue }
+				// Who did not have the old text must not learn of it, not even by its checksum.
+				let size = late>>field&1==0 ? s.patch_size[field] : 0
+				if size==0 {
+					_send_field(s, slot, id, field)
+					continue
+				}
+				_field_head(s, FIELD_DELTA, id, field)
+				_copy(_at(s.packet, FIELD_HEAD), _at(s.patches, s.patch_at[field]), size)
+				_reliably(s, slot, FIELD_HEAD+size)
+			}
+			p.tracks[id].late = late&~fields
+		}
+		s.given[id].has_before = 0
+		s.more[id].changed = 0
+	}
+	_empty(s.changed)
+}
+
+fn _differences(s: Host, id: int, fields: u64) {
+	let g = s.given[id]
+	var at = 0
+	for field in 0..wire.MOST_FIELDS {
+		s.patch_size[field] = 0
+		if (fields&g.has_before)>>field&1==0 { continue }
+		_room(s.patches, at+wire.PATCH_HEAD+wire.MOST_TEXT, 0)
+		s.patch_at[field] = at
+		s.patch_size[field] = wire.patch(g.before[field], g.texts[field], s.patches, at)
+		at += s.patch_size[field]
+	}
+}
+
+// ---- snapshots
+
+fn _cells(s: Host) {
+	let n = len(s.things)
+	var places = 16
+	while places<n { places *= 2 }
+	for _ in 0..max(0, len(s.start)-places-1) { let _last = pop(s.start) }
+	for _ in len(s.start)..places+1 { push(s.start, 0) }
+	_room(s.spots, n, NO_SPOT)
+	_room(s.always, 2*n, 0)
+	_room(s.owned, n+256, 0)
+	_room(s.found, n+2, 0)
+	_list_rules(s)
+	s.cells = serve.cells(s.things, s.asked.cell, s.asked.deep, s.asked.usual, s.start, s.spots, s.always, s.owned)
+	s.has_cells = true
+}
+
+fn _snapshot(s: Host, slot: int, now: u64) {
+	let p = s.peers[slot]
+	if !_hears(s, slot)||f64(now)<p.next_snapshot { return }
+	if !s.has_cells { _cells(s) }
+	let every = 1000.0/f64(s.asked.rate)
+	let budget = f64(s.peer_counts[slot].budget)
+	p.credit = min(p.credit+budget*f64(now-min(now, p.credited))/1000.0, 2.0*(budget/f64(s.asked.rate)))
+	p.credited = now
+	let n = len(s.things)
+	_room(p.tracks, n, NO_TRACK)
+	_room(p.listed, n, 0)
+	_room(p.works, n, 0)
+	_room(p.leaves, n, 0)
+	_room(s.picks, n+1, NO_PICK)
+	_room(s.ranks, n+1, NO_RANK)
+	_room(s.events, 2*n, NO_EVENT)
+	let end = s.log_from+len(s.log)
+	var room = 0
+	var from = 0
+	let pass = p.full||p.log_at<s.log_from||end-p.log_at>p.row[0].listed+64||serve.moved(p.viewers, p.before, s.cells.slack)
+	if pass {
+		s.counts[0].checks += u64(serve.look(s.things, s.sights, s.classes, p.tracks, p.row, s.cells, s.asked.cell, s.asked.deep, s.start, s.spots, s.always, s.owned, p.viewers, s.found))
+		room = s.found[1]
+		_empty(p.before)
+		for x in p.viewers { push(p.before, x) }
+		p.full = false
+	} else {
+		from = int(p.log_at-s.log_from)
+		for i in from..len(s.log) {
+			let id = s.log[i]
+			if !s.things[id].alive||p.tracks[id].on { continue }
+			let k = s.classes[s.things[id].kind]
+			room += k.slots+k.snaps+1
+		}
+	}
+	p.log_at = end
+	_room(p.data, p.row[0].used+room, 0)
+	s.turn[0] = serve.ReplicaTurn {
+		now, epoch: s.epoch, order: u64(max(0.0, p.credit)*8.0), tick: s.counts[0].tick, input: p.applied, history: s.asked.history, most: s.asked.most,
+		class_bits: s.asked.class_bits, pass
+	}
+	for _ in 0..1 {
+		serve.snapshot(s.things, s.sights, s.classes, s.snaps, s.numbers, p.tracks, p.row, p.listed, p.works, p.leaves, p.data, p.free, p.sent, s.found, s.log, from, p.viewers, s.turn, s.picks, s.ranks, s.events, s.message, s.made)
+	}
+	let made = s.made[0]
+	for i in 0..made.events { _event(s, slot, s.events[i]) }
+	p.credit -= f64(made.bytes)
+	s.out(slot, true, s.message, made.bytes)
+	_count(s, slot, made)
+	p.next_snapshot += every
+	if p.next_snapshot<=f64(now) { p.next_snapshot = f64(now)+every }
+}
+
+fn _event(s: Host, slot: int, e: serve.ReplicaEvent) {
+	if e.kind==2 {
+		s.packet[0] = FORGET
+		encoding.put_le(s.packet, 1, u64(e.thing), 4)
+		s.packet[5] = s.things[e.thing].age
+		_reliably(s, slot, 6)
+		_unused(s, e.thing)
+		return
+	}
+	if e.kind==0 { s.more[e.thing].users++ }
+	if e.fields==0 { return }
+	let g = s.given[e.thing]
+	for field in 0..wire.MOST_FIELDS {
+		if e.fields>>field&1==0 { continue }
+		if e.kind==1||len(g.texts[field])>0||_is_something(g.values[field]) { _send_field(s, slot, e.thing, field) }
+	}
+}
+
+fn _is_something(v: wire.ReplicaValue) -> bool {
+	return v.whole!=0||v.x!=0.0||v.y!=0.0||v.z!=0.0||v.w!=0.0
+}
+
+fn _count(s: Host, slot: int, made: serve.ReplicaMade) {
+	let bytes = u64(made.bytes)
+	s.peer_counts[slot].relevant = u64(made.relevant)
+	s.peer_counts[slot].snapshots++
+	s.peer_counts[slot].snapshot_bytes += bytes
+	s.peer_counts[slot].starved += u64(made.starved)
+	s.counts[0].relevant += u64(made.relevant)
+	s.counts[0].starved += u64(made.starved)
+	s.counts[0].evaluated += u64(made.looked)
+	s.counts[0].checks += u64(made.checks)
+	s.counts[0].differences += u64(made.differences)
+	s.counts[0].creates += u64(made.whole)
+	s.counts[0].entries += u64(made.entries)
+	s.counts[0].snapshots++
+	s.counts[0].snapshot_bytes += bytes
+}
+
+// Drops the front of the log that every client has read. One that is far behind looks at all objects again.
+fn _trim(s: Host) {
+	let end = s.log_from+len(s.log)
+	var least = end
+	let far = len(s.log)>8*len(s.things)+4096
+	for slot in 1..SLOTS {
+		if s.status[slot]==0 { continue }
+		let p = s.peers[slot]
+		if far {
+			p.full = true
+			p.log_at = end
+		}
+		if s.status[slot]&WELCOMED!=0 { least = min(least, p.log_at) }
+	}
+	if least>s.log_from&&(least-s.log_from)*2>=len(s.log) {
+		_shift(s.log, int(least-s.log_from))
+		s.log_from = least
+	}
+}
