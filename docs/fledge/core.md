@@ -146,6 +146,35 @@ and receipt as with the C++. One difference: the kernels of a mask are made once
 processor keeps; `StrataPortableRender.cpp` has the buffers, the models and the receipts. `strata_debug.fdg` draws clusters as boxes, edges and
 triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 more models with 116,000 prepared draws gave the same bits.
 
+## Ready, waits for its callers
+
+The code is in Fledge and gives what the C++ gives (the digests in the tests of the modules are those of the C++); the C++ stays until nobody includes it.
+`python3 tools/fledge/module_tests.py` runs these tests.
+
+- `engine/core/Fixed.h`: `real.fdg`, `game/num.fdg`, `game/vec.fdg`
+- `engine/core/Fixed.cpp`: `real.fdg`
+- `engine/core/FixedMath.h`: `real.fdg`
+- `engine/core/FixedMath.cpp`: `real.fdg`
+- `engine/core/FixedInterpolation.h`: `eases.fdg`
+- `engine/core/CurveKernels.h`: `eases.fdg`
+- `engine/core/FixedQuaternion.h`: `quaternions.fdg`
+- `engine/core/SweptShapes.h`: `game/swept_shapes.fdg`
+- `engine/core/SnapshotDelta.h`: `snapshot_delta.fdg`
+- `engine/core/SceneRows.h`: `scene_rows.fdg`
+- `engine/core/progression/Progression.h`: `drawing_lots.fdg`
+- `engine/core/progression/Loot.h`: `drawing_lots.fdg`
+- `engine/core/HashPrimitives.h`: `hashes.fdg`
+- `engine/core/HotReload.h`: `staged_value.fdg`
+- `engine/core/UserData.h`: `user_folder.fdg`
+- `engine/core/ApiVersion.h`: `api_version.fdg`
+- `engine/core/Random.h`: `game/chance.fdg`
+- `engine/core/NumericMode.h`: `game/num.fdg` (`feature("float")`)
+- `engine/core/GraphSupportCache.h`: `support_graph.fdg`
+- `engine/core/GraphPowerAllocation.h`: `support_graph.fdg`
+- `engine/core/Graphs.h`: package `graphs`
+- `engine/core/ExactNumber.h`: `$"{v}"` has the same digits; it ends whole numbers with `.0` and writes large ones without an exponent
+- `engine/core/Indirect.h`: nothing, it only keeps headers small
+
 ## Slower than the C++ was
 
 To speed up when all has moved. Times are C++ / Fledge.
