@@ -1,0 +1,444 @@
+// Files of the open game that have no operations of their own, the campaign, the ground that players own at the start, the size of a
+// build and the tools that a build needs. The host finds and writes the files; it never leaves the folder of the game.
+use game_data as data
+use ops
+
+const _CLOSED = "no game is open (open_game)"
+const _MOST = 2097152
+
+fn _open(a: ops.Ask) -> str! = ops.project(a, _CLOSED)
+
+fn _none() -> data.Node = data.Node { kind: data.NOTHING, text: "", names: [], items: [] }
+
+fn _list(of: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items: of }
+
+fn _number(at: data.Node, otherwise: f64) -> f64 = at.kind==data.NUMBER ? f64(at.text) : otherwise
+
+fn _whole(at: data.Node, otherwise: long) -> long {
+	return at.kind==data.NUMBER ? long(max(min(_number(at, 0.0), 9.0e15), -9.0e15)) : otherwise
+}
+
+// ---- text files
+
+// ".json" of "lang/ru.json", in the letters that it is written with.
+fn _ending(path: str) -> str {
+	var at = len(path)-1
+	while at>=0&&path[at]!='.'&&path[at]!='/' { at-- }
+	return at>0&&path[at]=='.'&&path[at-1]!='/' ? path[at..] : ""
+}
+
+fn _is_text(path: str) -> bool {
+	return contains([".json", ".rml", ".rcss", ".txt", ".md", ".csv", ".po", ".lua", ".js"], lower(_ending(path)))
+}
+
+fn _look(a: ops.Ask, path: str) -> data.Node! {
+	_open(a)?
+	if path=="" { fail("'path' is required (relative to the game folder)") }
+	let with = data.new_object()
+	data.put(with, "path", data.text_of(path))
+	if data.member(a.params, "expectedText").kind==data.TEXT { data.put(with, "from", data.text_of("expectedText")) }
+	return ops.hand_over("ask", "look", with)
+}
+
+fn _read(a: ops.Ask) -> data.Node! {
+	let path = ops.text_param(a, "path", "")
+	if let file = ops.answer(a) {
+		if !_is_text(data.text_in(file, "path", "")) { fail("not a text data file (json, rml, rcss, txt, md, csv): "+path) }
+		if data.member(file, "exists").text!="true" { fail("no such file: "+path+" (asset_list shows the files)") }
+		if _whole(data.member(file, "size"), 0)>long(_MOST) { fail("file is larger than 2 MB") }
+		let out = data.new_object()
+		data.put(out, "path", data.text_of(path))
+		return ops.with_text(path, out)
+	}
+	return _look(a, path)?
+}
+
+// Checks that the file is this operation's business and gives the size of what is to be written.
+fn _allowed(a: ops.Ask, path: str, file: data.Node, json: str) -> int! {
+	if !_is_text(data.text_in(file, "path", "")) { fail("only text data files can be written (json, rml, rcss, txt, md, csv)") }
+	let owner = data.text_in(file, "owner", "")
+	if owner=="rules" { fail("use rules_set / rules_merge / set_manifest for "+path) }
+	if owner=="included" { fail(path+" is part of the rules (rules.json include): use rules_set / rules_merge, they save it back here") }
+	if owner=="map" { fail("this is the open map: edit it with the map ops and map_save") }
+	if json==""&&!ops.has_param(a, "text") { fail("give 'text' or 'json'") }
+	let size = json=="" ? len(a.file) : len(json)
+	if size>_MOST { fail("text is larger than 2 MB") }
+	return size
+}
+
+fn _write(a: ops.Ask) -> data.Node! {
+	let path = ops.text_param(a, "path", "")
+	let answers = ops.answers(a)
+	if len(answers)==0 { return _look(a, path)? }
+	let file = answers[0]
+	let at = data.text_in(file, "path", "")
+	// The host keeps the parameter "text", which may be large; a document in "json" is written here.
+	let json = ops.has_param(a, "json") ? data.indented(data.member(a.params, "json"), 2)+"\n" : ""
+	let size = _allowed(a, path, file, json)?
+	let source = json=="" ? "from" : "text"
+	let text = data.text_of(json=="" ? "text" : json)
+	if _ending(at)==".lua" { // the rules of a match see less of the engine than a script of the picture
+		if len(answers)==1 {
+			let with = data.new_object()
+			data.put(with, "name", data.text_of(at))
+			data.put(with, source, text)
+			data.put(with, "rules", ops.truth(!starts_with(at, "scripts/view/")))
+			return ops.hand_over("ask", "script", with)
+		}
+		if answers[1].text!="" { fail("not saved: "+answers[1].text) }
+	}
+	if _ending(at)==".json"&&json=="" {
+		let wrong = data.fault(a.file)
+		if wrong!="" { fail("invalid JSON, not saved: "+wrong) }
+	}
+	let existed = data.member(file, "exists").text=="true"
+	if ops.has_param(a, "expectedText")&&data.member(file, "same").text!="true" { fail("file changed since loading; reload before saving") }
+	let out = ops.done((existed ? "Изменён " : "Создан ")+path)
+	data.put(out, "bytes", data.number_of(size))
+	return ops.write(path, source, text, (existed ? "Изменён файл " : "Создан файл ")+path, out)
+}
+
+// ---- ground that belongs to a player
+
+fn _coordinate(at: data.Node) -> int {
+	let x = max(min(_number(at, 0.0), 1.0e9), -1.0e9)
+	return int(x<0.0 ? -floor(0.5-x) : floor(x+0.5))
+}
+
+fn _paint(a: ops.Ask) -> data.Node! {
+	let player = _coordinate(data.member(a.params, "player"))
+	if player<0||player>9 { fail("player must be 0..9") }
+	let is_rect = ops.has_param(a, "rect")
+	if !is_rect&&!ops.has_param(a, "circle") { fail("give 'rect' or 'circle'") }
+	let shape = data.member(a.params, is_rect ? "rect" : "circle").items
+	if len(shape)<(is_rect ? 4 : 3) { fail(is_rect ? "rect is [x0,y0,x1,y1]" : "circle is [cx,cy,r]") }
+	let v = map(shape, _coordinate)
+	let x0 = is_rect ? min(v[0], v[2]) : v[0]-v[2]
+	let y0 = is_rect ? min(v[1], v[3]) : v[1]-v[2]
+	let x1 = is_rect ? max(v[0], v[2]) : v[0]+v[2]
+	let y1 = is_rect ? max(v[1], v[3]) : v[1]+v[2]
+	let size = data.member(a.around, "map.size").items
+	let wide = int(size[0].text)
+	let high = int(size[1].text)
+	let before = data.member(a.around, "map.territory")
+	let value = before.kind==data.OBJECT ? before : data.new_object()
+	let old = data.member(value, "rows").items
+	let rows = data.new_list()
+	var n = 0
+	for y in 0..high {
+		let row: [u8] = array(wide, '.')
+		if y<len(old)&&old[y].kind==data.TEXT { for x in 0..min(wide, len(old[y].text)) { row[x] = old[y].text[x] } }
+		if y>=y0&&y<=y1 {
+			for x in max(0, x0)..max(0, min(wide-1, x1)+1) {
+				if !is_rect {
+					let dx = long(x-v[0])
+					let dy = long(y-v[1])
+					let r = long(v[2])
+					if dx*dx+dy*dy>r*r+r { continue }
+				}
+				row[x] = player==0 ? '.' : '0'+player
+				n++
+			}
+		}
+		push(rows.items, data.text_of(str(row)))
+	}
+	data.put(value, "rows", rows)
+	let note = player==0 ? "Территория снята" : $"Территория игрока {player}"
+	let whose = player==0 ? "ничья" : $"игрок {player}"
+	return ops.map_part("territory", value, [x0, y0, x1, y1], note, ops.done($"Территория: {n} клеток → {whose}"))
+}
+
+// ---- the size of a build, and what it needs
+
+fn _estimate(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let target = ops.text_param(a, "target", "")
+	if !contains(["macos", "ios", "android", "web", "windows", "linux"], target) {
+		fail("'target' must be one of macos, ios, android, web, windows, linux (got '"+target+"')")
+	}
+	if let report = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "target", data.text_of(target))
+		for key in ["pack", "atlas", "split", "fileRules"] {
+			if key!="split"||data.has_name(report, key) { data.put(out, key, data.member(report, key)) }
+		}
+		var files = data.member(report, "files").items
+		sort_by(files, x => -_whole(data.member(x, "storedBytes"), 0))
+		let top = max(min(_whole(data.member(a.params, "top"), 20), 500), 1)
+		if long(len(files))>top { files = files[..int(top)] }
+		data.put(out, "heaviest", _list(files))
+		let size = _whole(data.member(data.member(report, "pack"), "packBytes"), 0)/1024
+		data.put(out, "summary", data.text_of($"Оценка {target}: пак {size} КБ"))
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "estimate", data.text_of(target))
+}
+
+// Goes into a command line, so it is letters, digits and "-" only.
+fn _plain(a: ops.Ask, key: str) -> str! {
+	let out = ops.text_param(a, key, "")
+	for c in out {
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='-') { fail("bad "+key+": "+out) }
+	}
+	return out
+}
+
+fn _tools(a: ops.Ask) -> data.Node! {
+	if let found = ops.answer(a) { return ops.result(found) }
+	return ops.hand_over("ask", "tools", data.text_of(_plain(a, "target")?))
+}
+
+fn _install(a: ops.Ask) -> data.Node! {
+	let what = _plain(a, ops.has_param(a, "id") ? "id" : "target")?
+	if what=="" { fail("give 'target' or 'id'") }
+	if len(ops.answers(a))==0 { return ops.hand_over("ask", "install", data.text_of(what)) }
+	return ops.result(ops.done("Установка инструментов для "+what+" запущена (build_status — ход установки)"))
+}
+
+// ---- the campaign
+
+fn _mission(campaign: data.Node, id: str) -> data.Node? {
+	for m in data.member(campaign, "missions").items { if data.text_in(m, "id", "")==id { return m } }
+	return none
+}
+
+fn _maps(campaign: data.Node) -> data.Node {
+	return ops.hand_over("ask", "exist", ops.words(map(data.member(campaign, "missions").items, m => data.text_in(m, "map", ""))))
+}
+
+// `there` says of each mission whether its map exists.
+fn _check(campaign: data.Node, there: [data.Node]) -> bool! {
+	let missions = data.member(campaign, "missions").items
+	if data.member(campaign, "missions").kind!=data.LIST||len(missions)==0 { fail("campaign needs missions") }
+	for i in 0..len(missions) {
+		let m = missions[i]
+		let id = data.text_in(m, "id", "")
+		if id=="" { fail("every mission needs an id") }
+		if there[i].text!="true" { fail("mission '"+id+"': map file not found '"+data.text_in(m, "map", "")+"'") }
+		let next = data.text_in(m, "next", "")
+		if data.has_name(m, "next")&&_mission(campaign, next)==none { fail("mission '"+id+"': unknown next '"+next+"'") }
+	}
+	let start = data.text_in(campaign, "start", "")
+	if data.has_name(campaign, "start")&&_mission(campaign, start)==none { fail("unknown start mission '"+start+"'") }
+	return true
+}
+
+fn _campaign(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	if let saved = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "campaign", saved)
+		if saved.kind==data.NOTHING { data.put(out, "summary", data.text_of("Кампании нет")) }
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "document", data.text_of("campaign.json"))
+}
+
+fn _set_campaign(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let campaign = data.member(a.params, "campaign")
+	if let there = ops.answer(a) {
+		_check(campaign, there.items)?
+		let n = len(data.member(campaign, "missions").items)
+		return ops.write("campaign.json", "text", data.text_of(data.indented(campaign, 2)), "", ops.done($"Кампания: {n} миссий"))
+	}
+	return _maps(campaign)
+}
+
+// Plays one mission after another; what is left of an army goes on into the next one.
+fn _play(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let answers = ops.answers(a)
+	if len(answers)==0 { return ops.hand_over("ask", "document", data.text_of("campaign.json")) }
+	let campaign = answers[0]
+	if campaign.kind==data.NOTHING { fail("the game has no campaign.json (campaign_set)") }
+	if len(answers)==1 { return _maps(campaign) }
+	_check(campaign, answers[1].items)?
+	let first = data.text_in(data.member(campaign, "missions").items[0], "id", "")
+	var id = ops.text_param(a, "from", data.text_in(campaign, "start", first))
+	let most = _whole(data.member(a.params, "maxMissions"), 10)
+	let report = data.new_list()
+	var carry = data.new_object()
+	for played in answers[2..] {
+		let one = data.new_object()
+		data.put(one, "mission", data.text_of(id))
+		for i in 0..len(played.names) { data.put(one, played.names[i], played.items[i]) }
+		push(report.items, one)
+		if data.has_name(played, "carry") { carry = data.member(played, "carry") }
+		id = data.member(played, "won").text=="true" ? data.text_in(played, "next", "") : ""
+	}
+	let k = len(report.items)
+	if long(k)<most&&id!="" {
+		if let mission = _mission(campaign, id) {
+			let with = data.new_object()
+			data.put(with, "mission", mission)
+			data.put(with, "carry", carry)
+			data.put(with, "seed", data.Node { kind: data.NUMBER, text: str(ops.whole_param(a, "seed", 1)+long(k)), names: [], items: [] })
+			data.put(with, "seconds", data.Node { kind: data.NUMBER, text: str(_number(data.member(a.params, "seconds"), 900.0)), names: [], items: [] })
+			return ops.hand_over("ask", "mission", with)
+		}
+		fail("unknown mission '"+id+"'")
+	}
+	let out = data.new_object()
+	data.put(out, "missions", report)
+	data.put(out, "summary", data.text_of($"Кампания: сыграно миссий {k}"))
+	return ops.result(out)
+}
+
+// ---- names that the client binds in its documents: apps/client/ClientUi.cpp has to change with them
+
+const _CONTRACT = @"{ "+
+	@"""documents"": {""menu.rml"": ""main menu, settings, map list"", ""lobby.rml"": ""network lobby"", ""hud.rml"": "+
+	@"""in-game HUD, pause, game over"", "+
+	@"""keyboard.rml"": ""on-screen keyboard (phones)"", ""theme.rcss"": ""shared engine styles"", ""skin.rcss"": "+
+	@"""per-game skin (colours, fonts, frames): the usual file to override""}, "+
+	@"""override"": ""<game>/ui/<file> replaces engine/ui/<file>; a document may link its own .rcss. Fonts: fonts/*.ttf of "+
+	@"the game, @font-face via font-family in rcss."", "+
+	@"""dataModel"": ""game"", "+
+	@"""variables"": { "+
+	@"""screen"": ""menu | lobby | playing | paused | over"", ""gameName"": ""string"", ""error"": ""string"", "+
+	@"""platformInfo"": ""string"", "+
+	@"""maps"": ""[string] map names (index = argument of start)"", ""languages"": ""[string]"", ""lang"": ""string"", "+
+	@"""top"": ""[item] resource bar"", ""topActions"": ""[action]"", ""clock"": ""string"", ""notices"": ""[item]"", "+
+	@"""hasSelection"": ""bool"", ""ownSelection"": ""bool"", ""selTitle"": ""string"", ""emptyHint"": ""string"", "+
+	@"""selInfo"": ""[string]"", "+
+	@"""card"": ""[action] command card (sections: header + kind list|row|grid|queue)"", ""showCard"": ""bool"", "+
+	@"""overTitle"": ""string"", ""overTime"": ""string"", ""modeHint"": ""string"", ""hintStyle"": ""css"", ""boxStyle"": "+
+	@"""css"", ""minimapStyle"": ""css"", "+
+	@"""lines"": ""[string]"", ""touch"": ""bool"", "+
+	@"""difficulty"": ""int 0..2 (two-way)"", ""spectator"": ""bool (two-way)"", ""shadows"": ""int 0..3"", ""materials"": "+
+	@"""int 0..2"", ""particles"": ""int 0..3"", "+
+	@"""volume"": ""int 0..100"", ""music"": ""int 0..100"", "+
+	@"""lobby"": ""lobby state"", ""netStatus"": ""string"", ""netError"": ""string"", ""roomTitle"": ""string"", "+
+	@"""roomInfo"": ""string"", ""spectators"": ""[string]"", "+
+	@"""waitHint"": ""string"", ""queues"": ""[action]"", ""rooms"": ""[action]"", ""createMaps"": ""[action]"", ""slots"": "+
+	@"""[action]"", ""chat"": ""[string]"", "+
+	@"""isHost"": ""bool"", ""myReady"": ""bool"", ""canStart"": ""bool"", ""netMatch"": ""bool"", ""searching"": ""bool"", "+
+	@"""netAddress"": ""string (two-way)"", ""netName"": ""string (two-way)"", ""chatInput"": ""string (two-way)"", "+
+	@"""roomName"": ""string (two-way)""}, "+
+	@"""item"": {""text"": ""string"", ""sub"": ""string"", ""style"": ""inline css (player colour)"", ""warn"": ""bool""}, "+
+	@"""action"": {""id"": ""int: argument of act"", ""label"": """", ""cost"": """", ""hotkey"": """", ""tip"": """", "+
+	@"""enabled"": ""bool"", ""active"": ""bool"", "+
+	@"""progress"": ""float, < 0 = none"", ""kind"": ""list | row | grid | queue"", ""header"": ""bool: section title"", "+
+	@"""alt"": ""int: second button id (-1 none)"", ""altLabel"": """"}, "+
+	@"""events"": {""start(i)"": ""start map i"", ""act(id)"": ""press a command-card / top action"", ""pause()"": """", "+
+	@"""resume()"": """", ""restart()"": """", ""tomenu()"": """", "+
+	@"""net(name, arg?)"": ""lobby: connect, disconnect, open, back, leave, ready, start, spectate, refresh, unqueue, "+
+	@"chatkey, id""}, "+
+	@"""transforms"": {""tr"": ""{{ 'key' | tr }} — localized text from lang/*.json""}, "+
+	@"""elements"": {""minimap-img"": ""img element the client draws the minimap into (keep it in hud.rml)""}, "+
+	@"""example"": ""<button data-for=\""a : card\"" data-if=\""!a.header\"" data-event-click=\""act(a.id)\"" "+
+	@"data-class-off=\""!a.enabled\"">{{a.label}}</button>"" "+
+	@"}"
+
+fn _contract(a: ops.Ask) -> data.Node! {
+	if let files = ops.answer(a) {
+		let out = data.parse(_CONTRACT)?
+		data.put(out, "gameUiFiles", files)
+		data.put(out, "summary", data.text_of("UI: menu/lobby/hud.rml + skin.rcss; переопределяются файлами ui/ игры"))
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "files", data.text_of("ui"))
+}
+
+// ---- the table
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "game_file_read",
+			about: "Read a text data file of the open game (path relative to the game folder): lang/ru.json, audio.json, "+
+				"tilesets/desert.json, ui/hud.rml, fx/*.json, ... Use rules_get / map_get for rules.json and maps.",
+			schema: @"{""properties"":{""path"":{""type"":""string""}},""required"":[""path""]}",
+			needs: "",
+			run: _read,
+		},
+		ops.Op {
+			name: "game_file_write",
+			about: "Create or replace a text data file of the open game (lang/*.json, audio.json, tilesets/*.json, fx/*.json, "+
+				"ui/*.rml|rcss, campaign texts). JSON files are checked before saving. rules.json, game.json and maps have their "+
+				"own ops (rules_set, set_manifest, map_*), which validate against the engine.",
+			schema: @"{""properties"":{""path"":{""type"":""string""},""text"":{""type"":""string""},"+
+				@"""expectedText"":{""type"":""string""},""json"":{}},""required"":[""path""]}",
+			needs: "bytes:text held:expectedText",
+			run: _write,
+		},
+		ops.Op {
+			name: "territory_paint",
+			about: "Paint the map's starting territory layer (dungeon / territory-war games): cells owned by player 1..9, 0 clears. "+
+				"Shape: rect [x0,y0,x1,y1] or circle [cx,cy,r]. Only ground cells count in the game.",
+			schema: @"{""properties"":{""player"":{""type"":""integer""},""rect"":{""type"":""array"","+
+				@"""items"":{""type"":""integer""}},""circle"":{""type"":""array"",""items"":{""type"":""integer""}}},"+
+				@"""required"":[""player""]}",
+			needs: "map.size map.territory",
+			run: _paint,
+		},
+		ops.Op {
+			name: "build_estimate",
+			about: "Estimated build size for a platform before building: runs nemibuild --estimate (the real content pack with the "+
+				"game's settings: atlases, sound profile, packaging.files rules, split), returns pack size, atlas stats and the "+
+				"heaviest files. Per-file settings live in game.json packaging.files [{match, exclude, level (0 = store), maxSize, "+
+				"scale}] (packaging.targets.<t>.files for one platform), set with set_manifest.",
+			schema: @"{""properties"":{""target"":{""type"":""string"",""enum"":[""macos"",""ios"",""android"",""web"",""windows"","+
+				@"""linux""]},""top"":{""type"":""integer""}},""required"":[""target""]}",
+			needs: "",
+			run: _estimate,
+		},
+		ops.Op {
+			name: "ui_contract",
+			about: "How to replace or restyle the game UI: documents the client loads (the game's ui/<name> overrides "+
+				"engine/ui/<name>, also for linked .rcss / images / fonts), the data model \"game\" (variables, item fields), event "+
+				"callbacks and required element ids. Write files with game_file_write, images with asset_import.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _contract,
+		},
+		ops.Op {
+			name: "campaign_get",
+			about: "Read the game's campaign.json (missions: id, name, map, briefing, next, carry). Empty when the game has none.",
+			schema: @"{}",
+			needs: "",
+			run: _campaign,
+		},
+		ops.Op {
+			name: "campaign_set",
+			about: "Write campaign.json: {\"start\": id, \"missions\": [{\"id\", \"name\", \"map\", \"briefing\", \"next\", \"carry\": "+
+				"{\"resources\": [...], \"tags\": [...], \"types\": [...], \"max\": n}}]}. Missions end with the trigger action "+
+				"endMission (result, next) or a normal victory; objectives, dialog and camera are trigger actions too.",
+			schema: @"{""properties"":{""campaign"":{""type"":""object""}},""required"":[""campaign""]}",
+			needs: "",
+			run: _set_campaign,
+		},
+		ops.Op {
+			name: "campaign_run",
+			about: "Play the campaign headless from a mission (default: start): bots on every side, each mission until it ends or "+
+				"'seconds'; survivors and resources are carried as the mission's 'carry' says. Reports each mission's outcome, "+
+				"objectives and the carry.",
+			schema: @"{""properties"":{""from"":{""type"":""string""},""maxMissions"":{""type"":""integer""},"+
+				@"""seconds"":{""type"":""number""},""seed"":{""type"":""integer""}}}",
+			needs: "",
+			run: _play,
+		},
+		ops.Op {
+			name: "toolchain_check",
+			about: "What building for a target needs on this machine (cmake, Emscripten, JDK 17, Android SDK/NDK, Gradle, Xcode, "+
+				"Visual Studio, ...): per requirement id, name, found, path, version, why it is missing, whether it installs "+
+				"automatically, what the installer does and the download size. 'missing' lists required ids; 'hostSupported' false "+
+				"= this OS can't build the target at all.",
+			schema: @"{""properties"":{""target"":{""type"":""string"",""enum"":[""web"",""android"",""macos"",""ios"",""windows"","+
+				@"""linux""]}},""required"":[""target""]}",
+			needs: "",
+			run: _tools,
+		},
+		ops.Op {
+			name: "toolchain_install",
+			about: "Install what a target needs (or one requirement id from toolchain_check: emsdk, cmake, jdk, android-sdk, "+
+				"android-ndk, android-cmake, gradle, xcode-clt) into ~/.nemi/toolchains, in the background with progress in the "+
+				"build log. Poll build_status, then call toolchain_check again. Downloads can be large (Emscripten ~400 MB, Android "+
+				"NDK ~700 MB).",
+			schema: @"{""properties"":{""target"":{""type"":""string""},""id"":{""type"":""string""}}}",
+			needs: "",
+			run: _install,
+		},
+	]
+}

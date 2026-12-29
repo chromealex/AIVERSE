@@ -65,8 +65,6 @@
   "engine/core/SweptShapes.h": 3,
   "engine/core/TimeSeries.h": 3,
   "engine/data/Json.h": 1,
-  "engine/fledge/CaveBodies.cpp": 24,
-  "engine/fledge/CaveHoles.cpp": 6,
   "engine/game/Arsenal.cpp": 1,
   "engine/game/Avoidance.cpp": 1,
   "engine/game/Career.cpp": 2,

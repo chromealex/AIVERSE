@@ -5,7 +5,7 @@
 //   haptics::Sample s = haptics::sampleEffect(c.effects.at("impact"), 0.02f);
 //   haptics::Motors m = haptics::motorsFor(s);             // low (heavy) / high (light) motor 0..1
 //
-// The code is Fledge (engine/fledge/haptics.fdg, haptics_file.fdg). Device-free: the editor ops (HapticsOps.cpp), tests and the runtime share it. The device
+// The code is Fledge (engine/fledge/haptics.fdg, haptics_file.fdg). Device-free: the editor ops (haptics_ops.fdg), tests and the runtime share it. The device
 // system and per-platform backends are in Haptics.h. Nothing here reads or writes simulation state; event
 // magnitudes come from presentation copies (physics contact events, vehicle telemetry, sim events).
 #pragma once

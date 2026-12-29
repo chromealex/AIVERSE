@@ -2,6 +2,7 @@
 // recorded when 300000 random results were equal to those of the C++ before.
 #include "apps/editor/fledge/Ground.h"
 #include "engine/data/Checksums.h"
+#include "engine/render/MeshBuilder.h"
 #include "tests/TestCheck.h"
 #include <limits>
 #include <random>
@@ -63,5 +64,34 @@ int main() {
     const uint32_t made = data::crc32(digest.all);
     if (made != 0xd531a003u) std::fprintf(stderr, "digest %08x\n", made);
     NEMI_TEST_CHECK(made == 0xd531a003u);
+    digest.all.clear();
+    for (int turn = 0; turn < 60; ++turn) {
+        const int w = 1 + int(random() % 30), h = 1 + int(random() % 30), scale = 1 + int(random() % 3), step = 1 + int(random() % 4);
+        std::vector<float> heights(size_t((w * scale + step - 1) / step + 1) * size_t((h * scale + step - 1) / step + 1));
+        for (auto& y : heights) y = turn % 3 ? between(-2, 2) : 0;
+        std::vector<char> cells(size_t(w) * size_t(h));
+        for (auto& c : cells) c = ".~=#R,/+?"[random() % 9];
+        const fledge::GroundSquares squares{w, h, scale, step, heights};
+        render::MeshBuilder mesh;
+        mesh.addVertex({}, {}, 0);
+        fledge::addGround(mesh, squares, cells, {});
+        for (const auto& v : mesh.vertices())
+            for (const float x : {v.pos.x, v.pos.y, v.pos.z, v.nrm.x, v.nrm.y, v.nrm.z, float(v.rgba & 0xffffff)}) digest.add(x);
+        for (const uint32_t i : mesh.indices()) digest.add(float(i));
+        // Corners of holes come from the sines of the C library, so only their numbers are looked at.
+        const int64_t shafts[] = {w * 50, h * 50, 100, -500, 60, w * 100, 0, 100, -500, 60}; // in the middle, over the edge
+        const auto holes = fledge::groundHoles(squares, shafts, {});
+        render::MeshBuilder open;
+        fledge::addGround(open, squares, cells, holes);
+        const size_t cut = holes.triangles.size() / 9;
+        NEMI_TEST_CHECK(!*holes.why && holes.refused == (cut ? 1 : 2));
+        NEMI_TEST_CHECK(open.indices().size() / 3 == (mesh.indices().size() / 3 - 2 * holes.squares.size()) + cut);
+        for (const uint32_t i : open.indices()) NEMI_TEST_CHECK(i < open.vertexCount());
+        const int64_t ball[] = {w * 50, 0, h * 50, 500};
+        NEMI_TEST_CHECK(fledge::groundHoles(squares, shafts, ball).refused == 2);
+    }
+    const uint32_t meshes = data::crc32(digest.all);
+    if (meshes != 0x0ed6d89fu) std::fprintf(stderr, "meshes %08x\n", meshes);
+    NEMI_TEST_CHECK(meshes == 0x0ed6d89fu);
     std::puts("ground: ok");
 }

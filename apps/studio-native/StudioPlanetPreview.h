@@ -2,6 +2,7 @@
 // Body-local coordinates (not simulation anchors or orbital render space).
 #pragma once
 #include "apps/studio-native/StudioVisualPicking.h"
+#include "apps/editor/fledge/GlobeMesh.h"
 #include "engine/spatial/CubeSphere.h"
 #include "engine/view/game/GamePlanet.h"
 #include "engine/view/game/GameTerrainRender.h"
@@ -20,7 +21,7 @@ struct StudioPlanetPreview {
     float radius=0,extent=0;
     render::MeshBuilder mesh;
     int bakeSegments = 0;
-    std::vector<bool> reversed;
+    std::vector<uint8_t> reversed; // squares with their corners the other way round
     bake::StaticSurface bakeSurface() const {
         bake::StaticSurface s;
         s.id="planet/"+bodyId;
@@ -50,16 +51,17 @@ struct StudioPlanetPreview {
         const size_t width=size_t(body.detailSide())+1;
         return body.detail.size()==6*width*width ? body.detailScale : 0;
     }
-    static float height(const editor::DocBody& body,int face,float a,float b,bool baseGrid=false){
+    static fledge::GlobeHeights heights(const editor::DocBody& body,bool baseGrid=false){
         const int detail=baseGrid?0:detailScale(body);
-        const int scale=std::max(1,detail),n=body.faceSize*scale;
-        a=std::clamp(a*scale,0.f,float(n));b=std::clamp(b*scale,0.f,float(n));
-        const int x=std::min(n-1,int(std::floor(a))),y=std::min(n-1,int(std::floor(b)));
-        const float u=a-x,v=b-y;
-        const auto h=[&](int i,int j){
-            if(detail)return float(body.detail[body.detailIndex(face,i,j)])/game::kPlanetDetailUnit;
-            return float(body.corners[body.cornerIndex(face,i,j)])/16.f;};
-        return (h(x,y)*(1-u)+h(x+1,y)*u)*(1-v)+(h(x,y+1)*(1-u)+h(x+1,y+1)*u)*v;
+        if(detail)return {body.faceSize*detail,detail,body.detail,1.f/game::kPlanetDetailUnit};
+        return {body.faceSize,1,body.corners,1.f/16.f};
+    }
+    static float height(const editor::DocBody& body,int face,float a,float b,bool baseGrid=false){
+        return fledge::globeHeight(heights(body,baseGrid),face,a,b);
+    }
+    static void addWay(std::vector<float>& to,const spatial::CubeSphere& cube,int face,Real a,Real b){
+        const auto way=f3(cube.dirFromFace(face,a,b));
+        to.insert(to.end(),{way.x,way.y,way.z});
     }
     // Surface yaw about radial up. The model basis must be orthonormal:
     // projected cube face tangents themselves are not orthogonal at corners.
@@ -113,23 +115,21 @@ struct StudioPlanetPreview {
         if(look && look->materials())
             for(size_t f=0;f<std::min(overrides.size(),body.faceExtra.size());++f)
                 overrides[f]=game::parseMaterialRows(body.faceExtra[f]["material"],n,n);
+        std::vector<float> ways;
+        ways.reserve(size_t(18)*(segments+1)*(segments+1));
+        for(int f=0;f<6;++f)for(int y=0;y<=segments;++y)for(int x=0;x<=segments;++x)
+            addWay(ways,cube,f,fixed(float(x*n)/segments),fixed(float(y*n)/segments));
+        std::vector<uint32_t> colours;
+        colours.reserve(size_t(6)*segments*segments);
         for(int f=0;f<6;++f)for(int sy=0;sy<segments;++sy)for(int sx=0;sx<segments;++sx){
-            const float x=float(sx*n)/segments,y=float(sy*n)/segments;
-            const float xx=float((sx+1)*n)/segments,yy=float((sy+1)*n)/segments;
-            std::array<render::float3,4> p{point(f,x,y),point(f,xx,y),point(f,xx,yy),point(f,x,yy)};
-            auto normal=render::cross(p[1]-p[0],p[2]-p[0]);
-            out.reversed.push_back(render::dot(normal,p[0])<0);
-            if(render::dot(normal,p[0])<0){std::swap(p[1],p[3]);normal=normal*-1.f;}
-            const auto slope=detail && render::dot(normal,normal)>1e-12f ?
-                render::normalize(normal)-render::normalize(p[0]+p[1]+p[2]+p[3]) : render::float3{};
-            const auto offset=uint32_t(out.mesh.vertexCount());
-            const size_t ci=body.cellIndex(f,int(x),int(y));
+            const int x=int(float(sx*n)/segments),y=int(float(sy*n)/segments);
+            const size_t ci=body.cellIndex(f,x,y);
             const char cell=ci<body.cells.size()?body.cells[ci]:'.';
             auto color=terrainPreviewColor(cell);
             if(look){
                 const int kind=game::terrainCellKind(game::cellFlagsFromChar(cell));
                 const auto& rows=overrides[size_t(f)];
-                const size_t index=size_t(int(y))*n+int(x);
+                const size_t index=size_t(y)*n+x;
                 const int layer=index<rows.size() && rows[index]<4 ? rows[index] : look->cellLayer[kind];
                 render::float3 tint=look->hasColor[kind]?look->color[kind]:render::float3{1,1,1};
                 if(layer>=0 && size_t(layer)<look->layers.size()){
@@ -138,15 +138,12 @@ struct StudioPlanetPreview {
                     color=render::rgbaf({tint.x,tint.y,tint.z,1});
                 }else if(look->hasColor[kind])color=render::rgbaf({tint.x,tint.y,tint.z,1});
             }
-            for(const auto& v:p){
-                const float length=std::sqrt(render::dot(v,v));
-                if(!std::isfinite(length)||length<.01f)return {};
-                out.extent=std::max(out.extent,length);
-                out.mesh.addVertex(v,render::normalize(v*(1.f/length)+slope),color);
-            }
-            out.mesh.addTriangle(offset,offset+1,offset+2);
-            out.mesh.addTriangle(offset,offset+2,offset+3);
+            colours.push_back(color);
         }
+        auto made=fledge::addGlobe(out.mesh,heights(body,baseGrid),{segments,out.radius,ways,colours,detail!=0});
+        if(!made)return {};
+        out.reversed=std::move(made->turned);
+        out.extent=std::max(out.extent,made->extent);
         for(size_t i=0;i<doc.data.entities.size()&&out.markers.size()<2000;++i){
             const auto& e=doc.data.entities[i];
             if(e.at.getStr("body")!=body.id)continue;

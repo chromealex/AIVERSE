@@ -99,14 +99,11 @@ inline std::optional<NatureRuntimeConfig> natureRuntimeConfigFromMap(const Json&
 }
 
 namespace nature_runtime_detail {
-inline std::int32_t cmPerSec(float metresPerSecond) {
-    if (!std::isfinite(metresPerSecond)) return 0;
-    return std::int32_t(std::lround(std::clamp(metresPerSecond * 100.f, -5000.f, 5000.f)));
-}
-inline std::uint32_t gustPermille(float speed) {
-    if (!std::isfinite(speed)) return 350;
-    return std::uint32_t(std::lround(std::clamp(250.f + speed * 25.f, 250.f, 900.f)));
-}
+// In Fledge: engine/fledge/nature_view.fdg.
+std::uint32_t gustPermille(float speed);
+terraweave::ForestWindSample windSample(float x, float z);
+// Region wind at columns * rows places from the corner of the region, the mean wind where PHYSIS has no cell.
+void windSamples(const NaturePresentationFrame& frame, double spacingMeters, int columns, int rows, terraweave::ForestWindSample* out);
 } // namespace nature_runtime_detail
 
 // Region-mean PHYSIS wind as a TerraWeave sway state (cycle / flex / lean of
@@ -115,9 +112,10 @@ inline terraweave::ForestWindState forestWindFromNature(
         const NaturePresentationFrame& frame, terraweave::ForestWindState base = {}) {
     if (!frame.valid) return base;
     using namespace nature_runtime_detail;
-    base.xCmPerSec = cmPerSec(frame.meanWindX);
-    base.zCmPerSec = cmPerSec(frame.meanWindZ);
-    base.gustPermille = gustPermille(std::hypot(frame.meanWindX, frame.meanWindZ));
+    const auto mean = windSample(frame.meanWindX, frame.meanWindZ);
+    base.xCmPerSec = mean.xCmPerSec;
+    base.zCmPerSec = mean.zCmPerSec;
+    base.gustPermille = mean.gustPermille;
     terraweave::validateForestWind(base);
     return base;
 }
@@ -153,17 +151,7 @@ inline std::shared_ptr<const terraweave::ForestWindField> forestWindFieldFromNat
     field->columns = std::uint32_t(cols);
     field->rows = std::uint32_t(rows);
     field->samples.resize(std::size_t(cols) * std::size_t(rows));
-    for (int z = 0; z < rows; ++z)
-        for (int x = 0; x < cols; ++x) {
-            const float px = float(minX + spacingM * x), pz = float(minZ + spacingM * z);
-            const auto s = frame.sample(px, pz);
-            const float wx = s.valid ? s.windX : frame.meanWindX;
-            const float wz = s.valid ? s.windZ : frame.meanWindZ;
-            auto& out = field->samples[std::size_t(z) * std::size_t(cols) + std::size_t(x)];
-            out.xCmPerSec = cmPerSec(wx);
-            out.zCmPerSec = cmPerSec(wz);
-            out.gustPermille = gustPermille(std::hypot(wx, wz));
-        }
+    windSamples(frame, spacingM, cols, rows, field->samples.data());
     field->validate();
     return field;
 }

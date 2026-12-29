@@ -12,6 +12,7 @@
 // READS a PHYSIS World (live Simulation or a private preview World) and never
 // installs, advances or writes PHYSIS, TerraWeave, NEREID or game-specific state.
 // Floats are presentation-only; nothing here may be fed back into simulation.
+// The sums are in Fledge: engine/fledge/nature_view.fdg; reading the world is here.
 // Charred ground is derived from authoritative HazardCell::fuel, so it is
 // persistent, rollback-safe and needs no extra state.
 #pragma once
@@ -22,7 +23,6 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <stdexcept>
 #include <vector>
 
@@ -113,6 +113,14 @@ struct NatureDebrisPoint {
     bool airborne = true;
 };
 
+// One PHYSIS cell of the region (FieldCell in nature_view.fdg).
+struct NatureFieldCell {
+    float fire = 0, charred = 0, wetness = 0, snow = 0;
+    float windX = 0, windZ = 0;
+    float elevation = 0;
+    std::int32_t present = 0;
+};
+
 struct NaturePresentationFrame {
     bool valid = false;
     std::uint64_t tick = 0;
@@ -120,8 +128,7 @@ struct NaturePresentationFrame {
     float cellSize = 1;
     std::int32_t originX = 0, originZ = 0; // grid coords of field[0]
     std::int32_t width = 0, height = 0;
-    std::vector<float> fire, charred, wetness, snow, windX, windZ, elevation;
-    std::vector<std::uint8_t> present;
+    std::vector<NatureFieldCell> cells;    // width * height
     std::vector<NatureFlamePoint> flames;     // sorted by key
     std::vector<NatureFireCluster> clusters;  // sorted by intensity desc, key
     float meanWindX = 0, meanWindZ = 0, maxWindSpeed = 0;
@@ -134,80 +141,23 @@ struct NaturePresentationFrame {
     std::vector<NatureScourPoint> scour;      // sorted by key
     std::uint32_t scourRevision = 0;
 
-    NatureGroundSample sample(float x, float z) const {
-        NatureGroundSample out;
-        if (!valid || width <= 0 || height <= 0) return out;
-        // Bilinear on cell centres; clamp to region border.
-        const float u = x / cellSize - 0.5f - float(originX);
-        const float v = z / cellSize - 0.5f - float(originZ);
-        if (!std::isfinite(u) || !std::isfinite(v)) return out;
-        if (u < -1.f || v < -1.f || u > float(width) || v > float(height)) return out;
-        const float cu = std::clamp(u, 0.f, float(width - 1));
-        const float cv = std::clamp(v, 0.f, float(height - 1));
-        const int x0 = int(std::floor(cu)), z0 = int(std::floor(cv));
-        const int x1 = std::min(x0 + 1, width - 1), z1 = std::min(z0 + 1, height - 1);
-        const float fx = cu - float(x0), fz = cv - float(z0);
-        const float w[4] = {(1 - fx) * (1 - fz), fx * (1 - fz), (1 - fx) * fz, fx * fz};
-        const int idx[4] = {z0 * width + x0, z0 * width + x1, z1 * width + x0, z1 * width + x1};
-        float total = 0;
-        for (int k = 0; k < 4; ++k) {
-            if (!present[std::size_t(idx[k])]) continue;
-            const auto i = std::size_t(idx[k]);
-            total += w[k];
-            out.fire += fire[i] * w[k];
-            out.charred += charred[i] * w[k];
-            out.wetness += wetness[i] * w[k];
-            out.snow += snow[i] * w[k];
-            out.windX += windX[i] * w[k];
-            out.windZ += windZ[i] * w[k];
-        }
-        if (total <= 1e-6f) return out;
-        const float inv = 1.f / total;
-        out.fire *= inv; out.charred *= inv; out.wetness *= inv;
-        out.snow *= inv; out.windX *= inv; out.windZ *= inv;
-        out.valid = true;
-        return out;
-    }
-
-    float elevationAt(float x, float z) const {
-        if (!valid || width <= 0) return 0;
-        const float u = std::clamp(x / cellSize - 0.5f - float(originX), 0.f, float(width - 1));
-        const float v = std::clamp(z / cellSize - 0.5f - float(originZ), 0.f, float(height - 1));
-        const int x0 = int(u), z0 = int(v);
-        const int x1 = std::min(x0 + 1, width - 1), z1 = std::min(z0 + 1, height - 1);
-        const float fx = u - float(x0), fz = v - float(z0);
-        const auto e = [&](int cx, int cz) { return elevation[std::size_t(cz * width + cx)]; };
-        return (e(x0, z0) * (1 - fx) + e(x1, z0) * fx) * (1 - fz) +
-               (e(x0, z1) * (1 - fx) + e(x1, z1) * fx) * fz;
-    }
+    // Bilinear on cell centres, clamped to the region border.
+    NatureGroundSample sample(float x, float z) const;
+    float elevationAt(float x, float z) const;
 
     // Quantized appearance signature of a rectangle (metres). Grass/terrain
     // adapters rebuild a patch only when its burn state visibly changed.
-    std::uint64_t signature(float minX, float minZ, float maxX, float maxZ) const {
-        std::uint64_t h = 0x5048595349535347ull;
-        const float xs[3] = {minX, (minX + maxX) * .5f, maxX};
-        const float zs[3] = {minZ, (minZ + maxZ) * .5f, maxZ};
-        for (float sx : xs)
-            for (float sz : zs) {
-                const auto s = sample(sx, sz);
-                const std::uint64_t q = std::uint64_t(std::lround(s.charred * 15.f)) |
-                    (std::uint64_t(std::lround(s.fire * 7.f)) << 4) |
-                    (std::uint64_t(std::lround(s.snow * 7.f)) << 8);
-                h = physis::mix64(h ^ q);
-            }
-        return h;
-    }
+    std::uint64_t signature(float minX, float minZ, float maxX, float maxZ) const;
 };
 
 namespace nature_detail {
 inline float toF(Real v) { return float(v.toDouble()); }
 inline float clamp01(float v) { return std::isfinite(v) ? std::clamp(v, 0.f, 1.f) : 0.f; }
-inline std::uint64_t key2(std::uint64_t salt, std::int64_t a, std::int64_t b) {
-    std::uint64_t k = physis::mix64(salt ^ (std::uint64_t(a) * 0x9e3779b97f4a7c15ull) ^
-                                    (std::uint64_t(b) * 0xc2b2ae3d27d4eb4full));
-    return k ? k : 1;
-}
-inline std::int64_t floorDivF(float v, float d) { return std::int64_t(std::floor(v / d)); }
+// Fills flames (by key), flameSpacing, burningArea and clusters from the fire of the cells.
+void addFlames(NaturePresentationFrame& f, const NaturePresentationPolicy& policy);
+// Blocks of changed ground, by key. Cell indices with the change of the ground in metres (positive = up).
+struct ScourChange { std::int32_t x, z; float delta; };
+std::vector<NatureScourPoint> scourBlocks(const std::vector<ScourChange>& cells, std::int32_t cellMeters, float minX, float minZ, float maxX, float maxZ);
 } // namespace nature_detail
 
 // Build one frame from a committed PHYSIS World. Returns an invalid frame if
@@ -233,8 +183,8 @@ inline NaturePresentationFrame buildNaturePresentation(
     // clamped to the PHYSIS grid and to maxRegionCells.
     const std::int64_t want = std::min<std::int64_t>(policy.maxRegionCells,
         std::int64_t(std::ceil(policy.radiusMeters * 2 / cs)) + 3);
-    std::int64_t gx0 = floorDivF(policy.centerX, cs) - want / 2;
-    std::int64_t gz0 = floorDivF(policy.centerZ, cs) - want / 2;
+    std::int64_t gx0 = std::int64_t(std::floor(policy.centerX / cs)) - want / 2;
+    std::int64_t gz0 = std::int64_t(std::floor(policy.centerZ / cs)) - want / 2;
     gx0 = std::clamp<std::int64_t>(gx0, s.originX, std::int64_t(s.originX) + s.width - 1);
     gz0 = std::clamp<std::int64_t>(gz0, s.originZ, std::int64_t(s.originZ) + s.height - 1);
     const std::int64_t gx1 = std::min<std::int64_t>(gx0 + want, std::int64_t(s.originX) + s.width);
@@ -245,10 +195,7 @@ inline NaturePresentationFrame buildNaturePresentation(
     f.height = std::int32_t(gz1 - gz0);
     if (f.width <= 0 || f.height <= 0) return f;
     const std::size_t n = std::size_t(f.width) * std::size_t(f.height);
-    for (auto* v : {&f.fire, &f.charred, &f.wetness, &f.snow, &f.windX, &f.windZ, &f.elevation})
-        v->assign(n, 0.f);
-    f.present.assign(n, 0);
-
+    f.cells.assign(n, {});
     double sumWx = 0, sumWz = 0;
     std::size_t windCount = 0;
     for (std::int32_t lz = 0; lz < f.height; ++lz)
@@ -260,15 +207,16 @@ inline NaturePresentationFrame buildNaturePresentation(
             const auto* cell = world.tryGetConst<physis::Cell>(e);
             const auto* surface = world.tryGetConst<physis::Surface>(e);
             if (!cell) continue;
-            f.present[i] = 1;
-            f.elevation[i] = toF(cell->elevation);
+            auto& at = f.cells[i];
+            at.present = 1;
+            at.elevation = toF(cell->elevation);
             if (surface) {
-                f.wetness[i] = clamp01(toF(surface->wetness));
-                f.snow[i] = clamp01(toF(surface->snowpack) * 4.f);
+                at.wetness = clamp01(toF(surface->wetness));
+                at.snow = clamp01(toF(surface->snowpack) * 4.f);
             }
             if (const auto* hz = world.tryGetConst<physis::HazardCell>(e)) {
-                f.fire[i] = clamp01(toF(hz->fire));
-                f.charred[i] = clamp01(1.f - toF(hz->fuel));
+                at.fire = clamp01(toF(hz->fire));
+                at.charred = clamp01(1.f - toF(hz->fuel));
             }
             // windWithStormsAt = cell atmosphere wind + WindZones - WindShelters
             // + storm / tornado vortices, at cell centre, 2 m above the PHYSIS
@@ -279,11 +227,11 @@ inline NaturePresentationFrame buildNaturePresentation(
                          Real::fromInt(std::int64_t(gz) * s.cellSizeMeters) +
                              Real::fromRatio(s.cellSizeMeters, 2)};
             const Vec3 w = physis::windWithStormsAt(world, p);
-            f.windX[i] = toF(w.x);
-            f.windZ[i] = toF(w.z);
-            sumWx += f.windX[i]; sumWz += f.windZ[i]; ++windCount;
+            at.windX = toF(w.x);
+            at.windZ = toF(w.z);
+            sumWx += at.windX; sumWz += at.windZ; ++windCount;
             f.maxWindSpeed = std::max(f.maxWindSpeed,
-                std::sqrt(f.windX[i] * f.windX[i] + f.windZ[i] * f.windZ[i]));
+                std::sqrt(at.windX * at.windX + at.windZ * at.windZ));
         }
     if (windCount) {
         f.meanWindX = float(sumWx / double(windCount));
@@ -353,178 +301,18 @@ inline NaturePresentationFrame buildNaturePresentation(
         if (const auto* field = world.resourceConst<physis::GroundScourField>();
             field && field->cellMeters > 0 && !field->cells.empty()) {
             f.scourRevision = field->revision;
-            const std::int64_t cm = field->cellMeters;
-            const std::int64_t per = std::max<std::int64_t>(1, (2 + cm - 1) / cm);   // cells per block
-            const float block = float(cm * per);
-            std::map<std::pair<std::int64_t, std::int64_t>, std::pair<float, int>> acc;
-            for (const auto& c : field->cells) {
-                const float cx = (float(c.x) + 0.5f) * float(cm), cz = (float(c.z) + 0.5f) * float(cm);
-                if (cx < minX || cx > maxX || cz < minZ || cz > maxZ) continue;
-                const auto bx = nature_detail::floorDivF(float(c.x), float(per));
-                const auto bz = nature_detail::floorDivF(float(c.z), float(per));
-                auto& slot = acc[{bz, bx}];
-                slot.first += -toF(c.delta);
-                ++slot.second;
-                if (acc.size() > 4096) break;
-            }
-            for (const auto& [k, v] : acc) {
-                NatureScourPoint p;
-                p.key = key2(0x53434f5552ull, k.second, k.first);
-                p.size = block;
-                p.x = (float(k.second) + 0.5f) * block;
-                p.z = (float(k.first) + 0.5f) * block;
-                p.depth = v.first / float(per * per);
-                if (std::abs(p.depth) < 0.01f) continue;
-                f.scour.push_back(p);
-            }
-            std::sort(f.scour.begin(), f.scour.end(), [](const auto& a, const auto& b) { return a.key < b.key; });
+            std::vector<ScourChange> cells;
+            cells.reserve(field->cells.size());
+            for (const auto& c : field->cells) cells.push_back({c.x, c.z, toF(c.delta)});
+            f.scour = scourBlocks(cells, field->cellMeters, minX, minZ, maxX, maxZ);
         }
     }
-    if (!f.hasDisasters) return f;
-
-    // Flame lattice. Only cells where fire (or a burning neighbour) can make
-    // the interpolated value cross the smoke threshold are scanned.
-    // The old 1.5 m floor could skip a small burning cell entirely. Aim
-    // for three to six sites per axis before the existing budget coarsens
-    // the lattice. Keep authored spacing and the large-cell layout intact.
-    const float automatic = std::clamp(1.5f, cs / 6.f, cs / 3.f);
-    float spacing = policy.flameSpacingMeters > 0 ? policy.flameSpacingMeters : automatic;
-    std::vector<std::uint8_t> hot(n, 0);
-    std::size_t hotCells = 0;
-    for (std::int32_t lz = 0; lz < f.height; ++lz)
-        for (std::int32_t lx = 0; lx < f.width; ++lx) {
-            float m = 0;
-            for (int dz = -1; dz <= 1; ++dz)
-                for (int dx = -1; dx <= 1; ++dx) {
-                    const int x = lx + dx, z = lz + dz;
-                    if (x < 0 || z < 0 || x >= f.width || z >= f.height) continue;
-                    m = std::max(m, f.fire[std::size_t(z * f.width + x)]);
-                }
-            if (m > policy.smokeThreshold) { hot[std::size_t(lz * f.width + lx)] = 1; ++hotCells; }
-        }
-    if (!hotCells) return f;
-    // Level-of-detail lattice: spacing = base * 1.25^level. Keys include the
-    // level, so identities stay stable while the burning area keeps one
-    // level; a larger fire coarsens the lattice instead of churning a
-    // truncated "top N" selection every tick.
-    const float baseSpacing = spacing;
-    const std::uint32_t budget = std::max<std::uint32_t>(64, policy.maxLatticeSamples);
-    int level = 0;
-    while (double(hotCells) * double(cs / spacing) * double(cs / spacing) > double(budget) &&
-           level < 40) { ++level; spacing = baseSpacing * std::pow(1.25f, float(level)); }
-    std::vector<NatureFlamePoint> candidates;
-    const auto scan = [&](float step, int lod) {
-        candidates.clear();
-        for (std::int32_t lz = 0; lz < f.height; ++lz)
-            for (std::int32_t lx = 0; lx < f.width; ++lx) {
-                if (!hot[std::size_t(lz * f.width + lx)]) continue;
-                const float minX = float(f.originX + lx) * cs, minZ = float(f.originZ + lz) * cs;
-                const std::int64_t ix0 = std::int64_t(std::ceil(minX / step));
-                const std::int64_t iz0 = std::int64_t(std::ceil(minZ / step));
-                const std::int64_t ix1 = std::int64_t(std::ceil((minX + cs) / step));
-                const std::int64_t iz1 = std::int64_t(std::ceil((minZ + cs) / step));
-                for (std::int64_t iz = iz0; iz < iz1; ++iz)
-                    for (std::int64_t ix = ix0; ix < ix1; ++ix) {
-                        const std::uint64_t key =
-                            key2(f.seed ^ 0x464c414d45ull ^ (std::uint64_t(lod) << 56), ix, iz);
-                        // Stable jitter (+-40% of spacing) breaks the grid look.
-                        const float jx = (float(key & 1023u) / 1023.f - .5f) * .8f;
-                        const float jz = (float((key >> 10) & 1023u) / 1023.f - .5f) * .8f;
-                        const float x = (float(ix) + jx) * step;
-                        const float z = (float(iz) + jz) * step;
-                        const auto g = f.sample(x, z);
-                        if (!g.valid || g.fire <= policy.smokeThreshold) continue;
-                        NatureFlamePoint p;
-                        p.key = key;
-                        p.x = x; p.z = z;
-                        p.wetness = g.wetness;
-                        // Flames live on the front: fire that still has fuel.
-                        const float fuel = 1.f - g.charred;
-                        const float flame = g.fire > policy.flameThreshold
-                            ? (g.fire - policy.flameThreshold) /
-                                  std::max(1e-3f, 1.f - policy.flameThreshold)
-                            : 0.f;
-                        p.intensity = clamp01(flame * (0.35f + 0.65f * std::sqrt(clamp01(fuel))));
-                        p.smoke = clamp01(0.25f + 0.75f * g.fire) *
-                                  (0.6f + 0.4f * g.wetness) *
-                                  (p.intensity > 0 ? 1.f : 0.55f);
-                        candidates.push_back(p);
-                    }
-            }
-    };
-    scan(spacing, level);
-    while (candidates.size() > policy.maxFlames && level < 40) {
-        const float ratio = std::sqrt(float(candidates.size()) / float(std::max<std::uint32_t>(1, policy.maxFlames)));
-        const int steps = std::max(1, int(std::ceil(std::log(ratio) / std::log(1.25f))));
-        level += steps;
-        spacing = baseSpacing * std::pow(1.25f, float(level));
-        scan(spacing, level);
-    }
-    f.flameSpacing = spacing;
-    const float cellArea = spacing * spacing;
-    // Keep the strongest within budget, deterministic tie-break by key.
-    std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
-        if (a.intensity != b.intensity) return a.intensity > b.intensity;
-        if (a.smoke != b.smoke) return a.smoke > b.smoke;
-        return a.key < b.key;
-    });
-    if (candidates.size() > policy.maxFlames) candidates.resize(policy.maxFlames);
-    for (auto& p : candidates) {
-        p.y = policy.groundHeight ? policy.groundHeight(p.x, p.z) : f.elevationAt(p.x, p.z);
-        if (!std::isfinite(p.y)) p.y = 0;
-        if (p.intensity > 0) f.burningArea += cellArea;
-    }
-    std::sort(candidates.begin(), candidates.end(),
-              [](const auto& a, const auto& b) { return a.key < b.key; });
-    f.flames = std::move(candidates);
-
-    // Clusters for audio loops and lights.
-    const float tile = cs * float(std::max(1, policy.clusterCells));
-    struct Acc { std::int64_t tx, tz; double w = 0, x = 0, y = 0, z = 0; float peak = 0; std::uint32_t count = 0; };
-    std::vector<Acc> acc;
-    for (const auto& p : f.flames) {
-        if (p.intensity <= 0) continue;
-        const std::int64_t tx = floorDivF(p.x, tile), tz = floorDivF(p.z, tile);
-        auto it = std::find_if(acc.begin(), acc.end(),
-                               [&](const Acc& a) { return a.tx == tx && a.tz == tz; });
-        if (it == acc.end()) { acc.push_back({tx, tz}); it = acc.end() - 1; }
-        const double w = p.intensity;
-        it->w += w; it->x += p.x * w; it->y += p.y * w; it->z += p.z * w;
-        it->peak = std::max(it->peak, p.intensity);
-        ++it->count;
-    }
-    for (const auto& a : acc) {
-        if (a.w <= 0) continue;
-        NatureFireCluster c;
-        c.key = key2(f.seed ^ 0x434c5553ull, a.tx, a.tz);
-        c.x = float(a.x / a.w); c.y = float(a.y / a.w); c.z = float(a.z / a.w);
-        c.intensity = a.peak;
-        c.flames = a.count;
-        c.burningArea = float(a.count) * cellArea;
-        f.clusters.push_back(c);
-    }
-    std::sort(f.clusters.begin(), f.clusters.end(), [](const auto& a, const auto& b) {
-        if (a.intensity != b.intensity) return a.intensity > b.intensity;
-        return a.key < b.key;
-    });
-    if (f.clusters.size() > policy.maxClusters) f.clusters.resize(policy.maxClusters);
+    if (f.hasDisasters) addFlames(f, policy);
     return f;
 }
 
 // Presentation-only blend of two consecutive frames' samples (render frames
 // between fixed PHYSIS ticks). t in [0,1].
-inline NatureGroundSample blendNatureSample(const NatureGroundSample& a,
-                                            const NatureGroundSample& b, float t) {
-    if (!a.valid) return b;
-    if (!b.valid) return a;
-    t = std::clamp(t, 0.f, 1.f);
-    const auto l = [t](float x, float y) { return x + (y - x) * t; };
-    NatureGroundSample r;
-    r.valid = true;
-    r.fire = l(a.fire, b.fire); r.charred = l(a.charred, b.charred);
-    r.wetness = l(a.wetness, b.wetness); r.snow = l(a.snow, b.snow);
-    r.windX = l(a.windX, b.windX); r.windZ = l(a.windZ, b.windZ);
-    return r;
-}
+NatureGroundSample blendNatureSample(const NatureGroundSample& a, const NatureGroundSample& b, float t);
 
 } // namespace nemi::world
