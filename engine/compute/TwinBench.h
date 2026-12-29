@@ -8,6 +8,7 @@
 //         submit-to-completion wall time and the read-back time, which together are what a CPU caller waits for.
 // Parity is checked on every size: bit for bit for BitExact twins, by the case's stated tolerance otherwise.
 // Nothing here touches ECS or simulation state. Harness / control code only, not an algorithm of its own.
+// Statistics and reports are in engine/fledge/twin_report.fdg.
 #pragma once
 #include "ComputeProfile.h"
 #include "engine/gfx/Gfx.h"
@@ -15,6 +16,7 @@
 #include <chrono>
 #include <cstdio>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -65,23 +67,10 @@ struct TwinBenchResult {
     TwinBenchSample cpuMs, gpuMs, gpuWallMs, readbackMs;   // gpuMs: GPU timeline (0 n = no timestamps)
     uint64_t uploadBytes = 0, readbackBytes = 0;
     TwinParity parity;
-    // CPU time over what a CPU caller waits for on the GPU path (submit + completion + read back); > 1 = GPU faster.
-    double speedup() const {
-        const double g = gpuWallMs.median + readbackMs.median;
-        return g > 0 ? cpuMs.median / g : 0;
-    }
 };
 
 namespace twin_bench_detail {
-inline TwinBenchSample summarize(std::vector<double> v) {
-    TwinBenchSample s;
-    if (v.empty()) return s;
-    std::sort(v.begin(), v.end());
-    s.n = uint32_t(v.size());
-    s.median = v.size() % 2 ? v[v.size() / 2] : 0.5 * (v[v.size() / 2 - 1] + v[v.size() / 2]);
-    s.p95 = v[std::min(v.size() - 1, size_t(double(v.size() - 1) * 0.95 + 0.5))];
-    return s;
-}
+TwinBenchSample summarize(std::span<const double> times);
 inline double msSince(std::chrono::steady_clock::time_point t) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
 }
@@ -164,46 +153,14 @@ inline std::vector<TwinBenchResult> runTwinBench(gfx::Device& d, std::span<const
     return out;
 }
 
-namespace twin_bench_detail {
-inline std::string jsonString(std::string_view s) {
-    std::string o = "\"";
-    for (char ch : s) {
-        if (ch == '"' || ch == '\\') { o += '\\'; o += ch; }
-        else if (uint8_t(ch) < 0x20) { char b[8]; std::snprintf(b, sizeof b, "\\u%04x", unsigned(uint8_t(ch))); o += b; }
-        else o += ch;
-    }
-    return o + "\"";
-}
-inline std::string num(double v) { char b[32]; std::snprintf(b, sizeof b, "%.6g", v); return b; }
-inline std::string sample(const TwinBenchSample& s) {
-    return "{\"median\":" + num(s.median) + ",\"p95\":" + num(s.p95) + ",\"n\":" + std::to_string(s.n) + "}";
-}
-}  // namespace twin_bench_detail
-
 // One JSON object: {"backend": ..., "device": ..., "results": [...]}. `device` is the adapter name the host reports;
 // never a local path or user name.
-inline std::string twinBenchJson(std::span<const TwinBenchResult> results, std::string_view backend,
-                                 std::string_view device, bool softwareGpu) {
-    using namespace twin_bench_detail;
-    std::string o = "{\"schema\":1,\"backend\":" + jsonString(backend) + ",\"device\":" + jsonString(device) +
-                    ",\"softwareGpu\":" + (softwareGpu ? "true" : "false") + ",\"results\":[";
-    for (size_t i = 0; i < results.size(); ++i) {
-        const auto& r = results[i];
-        const TwinInfo* t = findComputeTwin(r.twin);
-        o += i ? "," : "";
-        o += "{\"twin\":" + jsonString(r.twin) + ",\"area\":" + jsonString(t ? t->area : "") +
-             ",\"check\":" + jsonString(t ? twinCheckName(t->check) : "") + ",\"variant\":" + jsonString(r.variant) +
-             ",\"unit\":" + jsonString(r.unit) + ",\"elements\":" + std::to_string(r.elements) +
-             ",\"supported\":" + (r.supported ? "true" : "false") + ",\"ran\":" + (r.ran ? "true" : "false") +
-             ",\"error\":" + jsonString(r.error) + ",\"cpuMs\":" + sample(r.cpuMs) + ",\"gpuMs\":" + sample(r.gpuMs) +
-             ",\"gpuWallMs\":" + sample(r.gpuWallMs) + ",\"readbackMs\":" + sample(r.readbackMs) +
-             ",\"uploadBytes\":" + std::to_string(r.uploadBytes) + ",\"readbackBytes\":" + std::to_string(r.readbackBytes) +
-             ",\"speedup\":" + num(r.speedup()) + ",\"parity\":{\"ok\":" + (r.parity.ok ? "true" : "false") +
-             ",\"exact\":" + (r.parity.exact ? "true" : "false") + ",\"compared\":" + std::to_string(r.parity.compared) +
-             ",\"mismatches\":" + std::to_string(r.parity.mismatches) + ",\"maxError\":" + num(r.parity.maxError) +
-             ",\"note\":" + jsonString(r.parity.note) + "}}";
-    }
-    return o + "]}";
-}
+std::string twinBenchJson(std::span<const TwinBenchResult> results, std::string_view backend, std::string_view device, bool softwareGpu);
+// The same as a table for people.
+std::string twinBenchTable(std::span<const TwinBenchResult> results, std::string_view backend, std::string_view device, bool softwareGpu);
+// Whether this is a driver that draws on the CPU, by its name: OpenGL does not say it.
+bool twinBenchSoftware(std::string_view device);
+// Every case that the device supports ran, and kept its contract if `parity` asks for that.
+bool twinBenchPassed(std::span<const TwinBenchResult> results, bool parity);
 
 }  // namespace nemi::compute

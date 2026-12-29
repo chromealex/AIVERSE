@@ -58,69 +58,7 @@ public:
     HumanCreatorWorkbench() {routes_=humanCreatorDefaultRoutes();}
 
     // ---- schema: one entry per window section, fields are DNA JSON paths.
-    static Json schema() {
-        Json sections=Json::array();
-        auto section=[&](const char* id,const char* title,const char* hint)->Json& {
-            Json s=Json::object();s.set("id",Json::string(id));s.set("title",Json::string(title));
-            s.set("hint",Json::string(hint));s.set("fields",Json::array());sections.push(std::move(s));
-            return sections.at(sections.size()-1);
-        };
-        auto num=[](Json& s,const char* key,const char* label,double lo,double hi,double step) {
-            Json f=Json::object();f.set("key",Json::string(key));f.set("label",Json::string(label));
-            f.set("kind",Json::string("number"));f.set("min",Json::number(lo,6));f.set("max",Json::number(hi,6));
-            f.set("step",Json::number(step,6));s.member("fields").push(std::move(f));
-        };
-        auto kind=[](Json& s,const char* key,const char* label,const char* k) {
-            Json f=Json::object();f.set("key",Json::string(key));f.set("label",Json::string(label));
-            f.set("kind",Json::string(k));s.member("fields").push(std::move(f));
-        };
-        {auto& s=section("identity","Identity","Recipe id, display name and procedural seed");
-         kind(s,"id","Id","string");kind(s,"displayName","Display name","string");kind(s,"seed","Seed","integer");}
-        {auto& s=section("skin","Skin / skin scattering","Melanin/hemoglobin pigment, subsurface scattering and micro surface");
-         kind(s,"skin.melaninColor","Melanin colour","color");
-         num(s,"skin.melanin","Melanin",0,1,.01);num(s,"skin.hemoglobin","Hemoglobin",0,1,.01);
-         num(s,"skin.scatteringMm","Scattering (mm)",.01,6,.01);num(s,"skin.roughness","Roughness",.02,1,.01);
-         num(s,"skin.oiliness","Oiliness",0,1,.01);num(s,"skin.poreScale","Pore scale",0,2,.01);
-         num(s,"skin.wrinkleStrength","Wrinkles",0,1,.01);num(s,"skin.wetness","Wetness",0,1,.01);}
-        {auto& s=section("eyes","Eyes / iris / cornea","Layered eye: iris, pupil, corneal IOR and tear film");
-         kind(s,"eyes.irisColor","Iris colour","color");
-         num(s,"eyes.irisRadius","Iris radius",.15,.75,.01);num(s,"eyes.pupil","Pupil",.05,.95,.01);
-         num(s,"eyes.corneaIor","Cornea IOR",1.25,1.45,.001);num(s,"eyes.limbus","Limbus",0,1,.01);
-         num(s,"eyes.scleraRedness","Sclera redness",0,1,.01);num(s,"eyes.tearFilm","Tear film",0,1,.01);
-         num(s,"eyes.gazeLimitDegrees","Gaze limit (deg)",0,60,1);}
-        {auto& s=section("groom","Hair / groom","Deterministic scalp guides and cards; guides x segments <= 262144");
-         kind(s,"groom.color","Hair colour","color");
-         num(s,"groom.guideCount","Guides",4,8192,1);num(s,"groom.segments","Segments",2,32,1);
-         num(s,"groom.lengthMeters","Length (m)",0,2,.01);num(s,"groom.density","Density",0,1,.01);
-         num(s,"groom.curl","Curl",0,1,.01);num(s,"groom.clump","Clump",0,1,.01);
-         num(s,"groom.melanin","Melanin",0,1,.01);num(s,"groom.roughness","Roughness",.05,1,.01);
-         num(s,"groom.stiffness","Stiffness",0,1,.01);num(s,"groom.damping","Damping",0,1,.01);
-         num(s,"groom.gravity","Gravity",0,3,.01);num(s,"groom.wind","Wind",0,3,.01);}
-        {auto& s=section("anatomy","Face and body proportions","Head, face and upper body shape");
-         num(s,"anatomy.heightMeters","Height (m)",.8,2.6,.01);
-         for(const char* k:{"headScale","headWidth","jawWidth","jawLength","eyeScale","earScale"}) {
-             const std::string key=std::string("anatomy.")+k;num(s,key.c_str(),k,.5,1.8,.01);
-         }
-         for(const char* k:{"cheekFullness","noseLength","noseWidth","eyeSpacing","browHeight","mouthWidth",
-                            "lipFullness","neckLength","shoulderWidth","bodyBuild"}) {
-             const std::string key=std::string("anatomy.")+k;num(s,key.c_str(),k,0,1,.01);
-         }}
-        {auto& s=section("expression","Facial morph / 52 semantic channels","ARKit-order rest weights 0..1, baked into the preview through the shape routes");
-         for(std::size_t i=0;i<kChannelCount;++i) {
-             const std::string key="expressionRest."+std::to_string(i);
-             const std::string label(channelName(Channel(i)));
-             num(s,key.c_str(),label.c_str(),0,1,.01);
-         }}
-        {auto& s=section("routes","Facial morph bindings","ARKit channel -> morph target routes; gain 0..4 (studio.humanCreatorRoute)");(void)s;}
-        {auto& s=section("rig","Rig / imported bone names","Named bones the DNA drives; must exist in an imported rig");
-         for(const char* k:{"rootBone","headBone","jawBone","leftEyeBone","rightEyeBone"}) {
-             const std::string key=std::string("rig.")+k;kind(s,key.c_str(),k,"bone");
-         }
-         kind(s,"rig.optionalBones","Optional bones","bones");}
-        {auto& s=section("rigCorrections","Rig correction authoring","Presentation-only per-node translation overlay, |offset| <= 1 (studio.humanCreatorRig)");(void)s;}
-        {auto& s=section("skinWeights","Skin weight authoring","Set one model-relative vertex's weight to a named bone (studio.humanCreatorSkin)");(void)s;}
-        return sections;
-    }
+    static Json schema(); // in HumanEdits.cpp
 
     // ---- DNA
     const HumanDNA& dna() const noexcept {return session_.dna();}
@@ -160,8 +98,10 @@ public:
                   double gain,std::string* error=nullptr) {
         Channel c{};
         if(!channelFromName(channel,c)) {if(error)*error="Unknown ARKit channel";return false;}
-        if(!std::isfinite(gain)||gain<0||gain>4) {if(error)*error="Route gain must be 0..4";return false;}
-        if(!validTarget(target)) {if(error)*error="Invalid morph target name";return false;}
+        if(const int fault=routeFault(target,gain)) {
+            if(error)*error=fault==1?"Route gain must be 0..4":"Invalid morph target name";
+            return false;
+        }
         auto next=routes_;
         if(index==next.size()) {
             if(next.size()>=256) {if(error)*error="Too many routes";return false;}
@@ -202,13 +142,7 @@ public:
         Json d=Json::object();d.set("version",Json::number(std::int64_t(1)));
         d.set("dna",session_.dna().toJson());d.set("rigCorrections",rig_.toJson());
         d.set("skinWeights",skin_.toJson());
-        Json r=Json::array();
-        for(const auto& route:routes_) {
-            Json e=Json::object();e.set("channel",Json::string(std::string(channelName(route.channel))));
-            e.set("target",Json::string(route.targetName));e.set("gain",Json::number(double(route.gain),6));
-            r.push(std::move(e));
-        }
-        d.set("routes",std::move(r));
+        d.set("routes",routesJson());
         return d;
     }
     // All-or-nothing: on any error the current creator is unchanged.
@@ -219,17 +153,7 @@ public:
             if(!session.loadJson(d["dna"],error))return false;
             auto rig=d.has("rigCorrections")?RigAuthoring::fromJson(d["rigCorrections"]):RigAuthoring{};
             auto skin=d.has("skinWeights")&&!d["skinWeights"].isNull()?SkinWeightAuthoring::fromJson(d["skinWeights"]):SkinWeightAuthoring{};
-            std::vector<ShapeRoute> routes;
-            if(d.has("routes")) {
-                if(!d["routes"].isArray()||d["routes"].size()>256)throw std::invalid_argument("Invalid routes");
-                for(const auto& e:d["routes"].items()) {
-                    Channel c{};const double g=e["gain"].isNumber()?e["gain"].toDouble():-1;
-                    if(!e["channel"].isString()||!channelFromName(e.getStr("channel"),c)||
-                       !e["target"].isString()||!validTarget(e.getStr("target"))||!std::isfinite(g)||g<0||g>4)
-                        throw std::invalid_argument("Invalid facial route");
-                    routes.push_back({c,e.getStr("target"),float(g)});
-                }
-            } else routes=humanCreatorDefaultRoutes();
+            auto routes=d.has("routes")?routesFrom(d["routes"]):humanCreatorDefaultRoutes();
             session_=std::move(session);rig_=std::move(rig);skin_=std::move(skin);routes_=std::move(routes);
             ++revision_;return true;
         }catch(const std::exception& ex){if(error)*error=ex.what();return false;}
@@ -290,19 +214,10 @@ public:
     }
 
 private:
-    static bool validTarget(const std::string& t) {
-        return !t.empty()&&t.size()<=128&&t.find_first_of("\n\r",0)==std::string::npos;
-    }
-    static bool knownKey(const std::string& key) {
-        static const Json keys=[]{
-            Json all=Json::array();
-            const Json sections=schema();
-            for(const auto& s:sections.items())for(const auto& f:s["fields"].items())all.push(f["key"]);
-            return all;
-        }();
-        for(const auto& k:keys.items())if(k.str()==key)return true;
-        return false;
-    }
+    static bool knownKey(const std::string& key);
+    static int routeFault(const std::string& target,double gain); // 0: none, 1: the gain, 2: the target
+    Json routesJson() const;
+    static std::vector<ShapeRoute> routesFrom(const Json& list);
     void bakeRest(const HumanPreviewAsset& asset,render::Model& head) const {
         bool any=false;for(float w:session_.dna().expressionRest)any=any||w>0;
         if(!any||asset.facialShapes.targets()==0)return;
@@ -363,69 +278,10 @@ private:
 // Throws std::invalid_argument on the first invalid edit, leaving `human`
 // partially edited: apply to a COPY for all-or-nothing semantics.
 // Returns the number of applied edits.
-inline int applyHumanCreatorEdit(HumanCreatorWorkbench& human,const Json& p) {
-    int changes=0;
-    std::string error;
-    auto fail=[&](const std::string& what){throw std::invalid_argument(what+(error.empty()?"":": "+error));};
-    if(!p.isObject())fail("human edit must be an object");
-    if(p.has("preset")) {
-        if(!human.preset(p.getStr("preset"),&error))fail("preset");
-        ++changes;
-    }
-    if(p.has("set")) {
-        if(!p["set"].isObject())fail("'set' must be an object of {key: value}");
-        for(const auto& [key,value]:p["set"].members()) {
-            if(!human.set(key,value,&error))fail("set "+key);
-            ++changes;
-        }
-    }
-    if(p.has("routes")) {   // replaces the whole route list
-        const auto& routes=p["routes"];
-        if(!routes.isArray()||routes.size()>256)fail("'routes' must be an array (max 256)");
-        while(!human.routes().empty())human.removeRoute(human.routes().size()-1);
-        for(std::size_t i=0;i<routes.size();++i) {
-            const auto& r=routes[i];
-            const double gain=r["gain"].isNumber()?r["gain"].toDouble():1.0;
-            if(!human.setRoute(i,r.getStr("channel"),r.getStr("target"),gain,&error))fail("route "+std::to_string(i));
-        }
-        ++changes;
-    }
-    if(p.has("rig")) {
-        if(!p["rig"].isArray())fail("'rig' must be an array of {node, translation:[x,y,z]}");
-        for(const auto& e:p["rig"].items()) {
-            const auto& t=e["translation"];
-            if(!t.isArray()||t.size()!=3||!t[0].isNumber()||!t[1].isNumber()||!t[2].isNumber())
-                fail("rig translation must be [x,y,z]");
-            if(!human.setRig(e.getStr("node"),{float(t[0].toDouble()),float(t[1].toDouble()),float(t[2].toDouble())},&error))
-                fail("rig "+e.getStr("node"));
-            ++changes;
-        }
-    }
-    if(p.has("skin")) {
-        if(!p["skin"].isArray())fail("'skin' must be an array of {vertex, joint, weight} or {vertex, erase:true}");
-        for(const auto& e:p["skin"].items()) {
-            const auto& v=e["vertex"];
-            if(!v.isNumber()||v.toDouble()<0||v.toDouble()>4294967295.0||v.toDouble()!=double(v.integer()))
-                fail("skin vertex must be a non-negative integer");
-            const auto vertex=std::uint32_t(v.integer());
-            if(e.getBool("erase")) {
-                if(!human.eraseSkin(vertex))fail("no skin edit on vertex "+std::to_string(vertex));
-            } else {
-                const double w=e["weight"].isNumber()?e["weight"].toDouble():-1;
-                if(!human.setSkin(vertex,e.getStr("joint"),w,&error))fail("skin vertex "+std::to_string(vertex));
-            }
-            ++changes;
-        }
-    }
-    return changes;
-}
+int applyHumanCreatorEdit(HumanCreatorWorkbench& human,const Json& p);
 
 // ---- project storage: <project>/humans/<name>.json (atomic, no symlinks)
-inline bool validHumanCreatorName(const std::string& name) {
-    if(name.empty()||name.size()>64)return false;
-    for(char c:name)if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='-'))return false;
-    return true;
-}
+bool validHumanCreatorName(const std::string& name);
 inline std::filesystem::path humanCreatorFolder(const std::string& projectRoot,bool create=false) {
     namespace fs=std::filesystem;
     if(projectRoot.empty())throw std::runtime_error("Open a project first");

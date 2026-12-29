@@ -1,0 +1,1136 @@
+// The strategic layer (engine/game/Strategic.h): a campaign of provinces and armies that is played in turns. How it is read and written, what the
+// orders do, who may go where, battles without a match, the map of a battle for a match, and the player that is a machine.
+//
+// The host keeps the campaign and gives all of it with each order. It gets back what an order changes. In a campaign whose battles are played as
+// matches an order stops at a battle that has no result yet: the host plays it and gives the same order again with the results so far.
+
+use campaign_treaties as treaties
+use game_data as data
+use game_rows as doc
+use json_out as put
+use packet
+use real
+use rules_doc as rules
+
+const _DENIED = 0
+const _TRANSIT = 1
+const _CONQUER = 2
+
+// What an order answers first.
+const _REFUSED = 0 // and why
+const _DONE = 1
+const _BATTLE = 2 // it waits for one
+
+// Orders of the host.
+const _MOVE = 0
+const _RECRUIT = 1
+const _END_TURN = 2
+const _BOT_TURN = 3
+
+struct Stack {
+	kind: str
+	count: int
+}
+
+struct Price[T] {
+	res: int
+	much: T
+}
+
+struct Cost[T] {
+	kind: str
+	prices: [Price[T]]
+}
+
+struct Province[T] {
+	id, name: str
+	near: [int] // from the first one to the last one
+	owner: int // 0: nobody's
+	income: [Price[T]]
+	x, y: T
+	terrain: long // the host's
+}
+
+struct Army {
+	order: long // armies are visited in this order
+	id, owner, at, moves: int
+	units: [Stack]
+}
+
+struct Battle {
+	turn, province, attacker, defender, winner: int
+	played: bool
+	before_a, before_d, after_a, after_d: [Stack]
+}
+
+struct Campaign[T] {
+	seed: long
+	turn, current, winner, next_army, moves, players: int
+	next_order: long
+	mode: str
+	seconds, wide, high: int
+	goods: [str]
+	names: [str] // by the number of the player, nobody first
+	money: [T] // a row of goods for each of them
+	lands: [Province[T]]
+	armies: [Army]
+	costs: [Cost[T]]
+	power: {str: T} // how much one unit of a kind is worth in a battle
+	kinds: [str] // those of `power`
+	pacts: [long] // the numbers of campaign_treaties.fdg, or nothing
+	battles: [Battle]
+	results: [[Stack]] // who is left of both sides in the battles of this order
+	used: int
+	duel: Battle? // the battle whose result is not there
+	one: T
+}
+
+// ---- on the way to the host and back ----
+
+fn _put_stacks(p: packet.Packet, all: [Stack]) {
+	packet.put(p, len(all))
+	for s in all {
+		packet.text(p, s.kind)
+		packet.put(p, s.count)
+	}
+}
+
+fn _take_stacks(p: packet.Packet) -> [Stack] {
+	let out: [Stack] = []
+	for _ in 0..packet.number(p) {
+		let kind = packet.word(p)
+		push(out, Stack { kind, count: packet.number(p) })
+	}
+	return out
+}
+
+fn _put_prices[T: real.Real+packet.Sent](p: packet.Packet, all: [Price[T]]) {
+	packet.put(p, len(all))
+	for x in all {
+		packet.put(p, x.res)
+		packet.real_out(p, x.much)
+	}
+}
+
+fn _take_prices[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> [Price[T]] {
+	let out: [Price[T]] = []
+	for _ in 0..packet.number(p) {
+		let res = packet.number(p)
+		push(out, Price { res, much: packet.real_in(p, one) })
+	}
+	return out
+}
+
+fn _put_texts(p: packet.Packet, all: [str]) {
+	packet.put(p, len(all))
+	for s in all { packet.text(p, s) }
+}
+
+fn _take_texts(p: packet.Packet) -> [str] {
+	let out: [str] = []
+	for _ in 0..packet.number(p) { push(out, packet.word(p)) }
+	return out
+}
+
+fn _put_battles(p: packet.Packet, all: [Battle]) {
+	packet.put(p, len(all))
+	for b in all {
+		packet.put(p, b.turn)
+		packet.put(p, b.province)
+		packet.put(p, b.attacker)
+		packet.put(p, b.defender)
+		packet.put(p, b.winner)
+		packet.flag(p, b.played)
+		_put_stacks(p, b.before_a)
+		_put_stacks(p, b.before_d)
+		_put_stacks(p, b.after_a)
+		_put_stacks(p, b.after_d)
+	}
+}
+
+fn _take_battles(p: packet.Packet) -> [Battle] {
+	let out: [Battle] = []
+	for _ in 0..packet.number(p) {
+		let turn = packet.number(p)
+		let province = packet.number(p)
+		let attacker = packet.number(p)
+		let defender = packet.number(p)
+		let winner = packet.number(p)
+		let played = packet.truth(p)
+		let before_a = _take_stacks(p)
+		let before_d = _take_stacks(p)
+		let after_a = _take_stacks(p)
+		push(out, Battle { turn, province, attacker, defender, winner, played, before_a, before_d, after_a, after_d: _take_stacks(p) })
+	}
+	return out
+}
+
+// What orders change: the numbers, the money, who owns the provinces, the armies, the treaties, and battles that are new.
+fn _put_changing[T: real.Real+packet.Sent](p: packet.Packet, c: Campaign[T]) {
+	packet.put(p, c.turn)
+	packet.put(p, c.current)
+	packet.put(p, c.winner)
+	packet.put(p, c.next_army)
+	packet.put(p, c.next_order)
+	packet.put(p, len(c.money))
+	for x in c.money { packet.real_out(p, x) }
+	packet.put(p, len(c.lands))
+	for l in c.lands { packet.put(p, l.owner) }
+	packet.put(p, len(c.armies))
+	for a in c.armies {
+		packet.put(p, a.order)
+		packet.put(p, a.id)
+		packet.put(p, a.owner)
+		packet.put(p, a.at)
+		packet.put(p, a.moves)
+		_put_stacks(p, a.units)
+	}
+	packet.put(p, len(c.pacts))
+	for x in c.pacts { packet.put(p, x) }
+	_put_battles(p, c.battles)
+}
+
+fn _put_all[T: real.Real+packet.Sent](p: packet.Packet, c: Campaign[T]) {
+	packet.put(p, c.seed)
+	packet.put(p, c.moves)
+	packet.put(p, c.players)
+	packet.text(p, c.mode)
+	packet.put(p, c.seconds)
+	packet.put(p, c.wide)
+	packet.put(p, c.high)
+	_put_texts(p, c.goods)
+	_put_texts(p, c.names)
+	packet.put(p, len(c.lands))
+	for l in c.lands {
+		packet.text(p, l.id)
+		packet.text(p, l.name)
+		packet.put(p, len(l.near))
+		for i in l.near { packet.put(p, i) }
+		_put_prices(p, l.income)
+		packet.real_out(p, l.x)
+		packet.real_out(p, l.y)
+		packet.put(p, l.terrain)
+	}
+	packet.put(p, len(c.costs))
+	for x in c.costs {
+		packet.text(p, x.kind)
+		_put_prices(p, x.prices)
+	}
+	packet.put(p, len(c.kinds))
+	for k in c.kinds {
+		packet.text(p, k)
+		packet.real_out(p, c.power[k])
+	}
+	_put_changing(p, c)
+}
+
+fn _new[T: real.Real](one: T) -> Campaign[T] {
+	return Campaign { seed: 1, turn: 1, current: 1, winner: 0, next_army: 1, moves: 1, players: 0, next_order: 1, mode: "auto", seconds: 240, wide: 48, high: 32, goods: [], names: [""], money: [], lands: [], armies: [], costs: [], power: {}, kinds: [], pacts: [], battles: [], results: [], used: 0, duel: none, one }
+}
+
+fn _take_all[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> Campaign[T] {
+	let c = _new(one)
+	c.seed = packet.take(p)
+	c.moves = packet.number(p)
+	c.players = packet.number(p)
+	c.mode = packet.word(p)
+	c.seconds = packet.number(p)
+	c.wide = packet.number(p)
+	c.high = packet.number(p)
+	c.goods = _take_texts(p)
+	c.names = _take_texts(p)
+	for _ in 0..packet.number(p) {
+		let id = packet.word(p)
+		let name = packet.word(p)
+		let near: [int] = []
+		for _ in 0..packet.number(p) { push(near, packet.number(p)) }
+		let income = _take_prices(p, one)
+		let x = packet.real_in(p, one)
+		let y = packet.real_in(p, one)
+		push(c.lands, Province { id, name, near, owner: 0, income, x, y, terrain: packet.take(p) })
+	}
+	for _ in 0..packet.number(p) {
+		let kind = packet.word(p)
+		push(c.costs, Cost { kind, prices: _take_prices(p, one) })
+	}
+	for _ in 0..packet.number(p) {
+		let kind = packet.word(p)
+		push(c.kinds, kind)
+		c.power[kind] = packet.real_in(p, one)
+	}
+	c.turn = packet.number(p)
+	c.current = packet.number(p)
+	c.winner = packet.number(p)
+	c.next_army = packet.number(p)
+	c.next_order = packet.take(p)
+	for _ in 0..packet.number(p) { push(c.money, packet.real_in(p, one)) }
+	for i in 0..packet.number(p) { c.lands[i].owner = packet.number(p) }
+	for _ in 0..packet.number(p) {
+		let order = packet.take(p)
+		let id = packet.number(p)
+		let owner = packet.number(p)
+		let at = packet.number(p)
+		let moves = packet.number(p)
+		push(c.armies, Army { order, id, owner, at, moves, units: _take_stacks(p) })
+	}
+	for _ in 0..packet.number(p) { push(c.pacts, packet.take(p)) }
+	c.battles = _take_battles(p)
+	return c
+}
+
+// ---- a campaign from its document ----
+
+fn _wrong(place, what: str) -> str = "strategic "+place+": "+what
+
+fn _good[T: real.Real](c: Campaign[T], place, id: str) -> int! {
+	for i in 0..len(c.goods) { if c.goods[i]==id { return i } }
+	fail(_wrong(place, "unknown resource '"+id+"'"))
+}
+
+fn _find[T: real.Real](c: Campaign[T], id: str) -> int {
+	for i in 0..len(c.lands) { if c.lands[i].id==id { return i } }
+	return -1
+}
+
+fn _int[T: real.Real](b: rules.Book[T], j: doc.At, key: str, other: long) -> int! = rules.int_of(rules.whole(b, j, key, other)?)
+
+fn _stacks_of[T: real.Real](b: rules.Book[T], j: doc.At) -> [Stack]! {
+	let out: [Stack] = []
+	for m in rules.members(b, j) {
+		let n = rules.as_whole(b, m.value, 0)?
+		if n>0 { push(out, Stack { kind: m.name, count: rules.int_of(n) }) }
+	}
+	return out
+}
+
+fn _power_of[T: real.Real](b: rules.Book[T], t: doc.At) -> T! {
+	let hp = rules.number(b, rules.at(b, t, "health"), "max", real.whole(b.one, 100))?
+	var hurt = real.whole(b.one, 0)
+	for w in rules.items(b, rules.at(b, t, "weapons")) {
+		let pause = rules.number(b, w, "cooldown", real.whole(b.one, 1))?
+		hurt = hurt+rules.number(b, w, "damage", real.whole(b.one, 10))?/(rules.above_zero(pause) ? pause : real.whole(b.one, 1))
+	}
+	return hp*real.most(hurt, real.ratio(b.one, 1, 10))
+}
+
+fn _prices_of[T: real.Real](b: rules.Book[T], c: Campaign[T], kind: str, j: doc.At) -> [Price[T]]! {
+	let out: [Price[T]] = []
+	for m in rules.members(b, j) {
+		if m.name=="time"||m.name=="supply" { continue }
+		let res = _good(c, "recruit '"+kind+"'", m.name)?
+		push(out, Price { res, much: rules.as_real(b, m.value, real.whole(b.one, 0))? })
+	}
+	return out
+}
+
+fn _read_players[T: real.Real](b: rules.Book[T], c: Campaign[T], def: doc.At) -> ! {
+	let zero = real.whole(b.one, 0)
+	let all = rules.at(b, def, "players")
+	if !rules.is_list(b, all)||rules.size(b, all)<2 { fail(_wrong("players", "needs at least two players")) }
+	c.players = rules.size(b, all)
+	let wide = len(c.goods)
+	c.money = array((c.players+1)*wide, zero)
+	let start = rules.members(b, rules.at(b, def, "start"))
+	let exact = rules.at(b, def, "treasuryRaw")
+	var i = 0
+	for p in rules.items(b, all) {
+		i++
+		push(c.names, rules.text(b, p, "name", "Player "+str(i)))
+		for m in start { c.money[i*wide+_good(c, "start", m.name)?] = rules.as_real(b, m.value, zero)? }
+		for m in rules.members(b, rules.at(b, p, "resources")) { c.money[i*wide+_good(c, "players.resources", m.name)?] = rules.as_real(b, m.value, zero)? }
+		let row = rules.item(b, exact, i-1)
+		for r in 0..min(wide, rules.size(b, row)) { c.money[i*wide+r] = real.from_steps(b.one, rules.as_whole(b, rules.item(b, row, r), 0)?) }
+	}
+}
+
+fn _read_lands[T: real.Real](b: rules.Book[T], c: Campaign[T], def: doc.At) -> ! {
+	let zero = real.whole(b.one, 0)
+	let all = rules.items(b, rules.at(b, def, "provinces"))
+	for j in all {
+		let id = rules.text(b, j, "id", "")
+		if len(id)==0 { fail(_wrong("provinces", "every province needs an id")) }
+		if _find(c, id)>=0 { fail(_wrong("provinces", "duplicate id '"+id+"'")) }
+		let name = rules.text(b, j, "name", id)
+		let owner = _int(b, j, "owner", 0)?
+		if owner<0||owner>c.players { fail(_wrong("province '"+id+"'", "owner must be 0.."+str(c.players))) }
+		let income: [Price[T]] = []
+		for m in rules.members(b, rules.at(b, j, "income")) {
+			let res = _good(c, "province '"+id+"' income", m.name)?
+			push(income, Price { res, much: rules.as_real(b, m.value, zero)? })
+		}
+		let pos = rules.at(b, j, "pos")
+		let placed = rules.is_list(b, pos)
+		let x = placed ? rules.as_real(b, rules.item(b, pos, 0), zero)? : zero
+		let y = placed ? rules.as_real(b, rules.item(b, pos, 1), zero)? : zero
+		push(c.lands, Province { id, name, near: [], owner, income, x, y, terrain: long(rules.at(b, j, "terrain").row) })
+	}
+	if len(c.lands)==0 { fail(_wrong("provinces", "no provinces")) }
+	for i in 0..len(all) {
+		for a in rules.items(b, rules.at(b, all[i], "adj")) {
+			let id = rules.as_text(b, a, "")
+			let k = _find(c, id)
+			if k<0 { fail(_wrong("province '"+c.lands[i].id+"' adj", "unknown province '"+id+"'")) }
+			if !contains(c.lands[i].near, k) { push(c.lands[i].near, k) }
+			if !contains(c.lands[k].near, i) { push(c.lands[k].near, i) }
+		}
+	}
+	for l in c.lands { sort(l.near) }
+}
+
+fn _read_armies[T: real.Real](b: rules.Book[T], c: Campaign[T], def: doc.At) -> ! {
+	for j in rules.items(b, rules.at(b, def, "armies")) {
+		var id = _int(b, j, "id", 0)?
+		if id==0 { id = c.next_army }
+		c.next_army = max(c.next_army, rules.int_of(long(id)+1))
+		let owner = _int(b, j, "owner", 0)?
+		if owner<=0||owner>c.players { fail(_wrong("armies", "owner must be 1.."+str(c.players))) }
+		let place = rules.text(b, j, "at", "")
+		let at = _find(c, place)
+		if at<0 { fail(_wrong("armies", "unknown province '"+place+"'")) }
+		let units = _stacks_of(b, rules.at(b, j, "units"))?
+		for s in units { if !has(c.power, s.kind) { fail(_wrong("armies", "unknown type '"+s.kind+"'")) } }
+		push(c.armies, Army { order: c.next_order, id, owner, at, moves: _int(b, j, "movesLeft", c.moves)?, units })
+		c.next_order += 1
+	}
+}
+
+fn _read_battles[T: real.Real](b: rules.Book[T], c: Campaign[T], def: doc.At) -> ! {
+	for j in rules.items(b, rules.at(b, def, "battles")) {
+		let turn = _int(b, j, "turn", 0)?
+		let province = _find(c, rules.text(b, j, "province", ""))
+		let attacker = _int(b, j, "attacker", 0)?
+		let defender = _int(b, j, "defender", 0)?
+		let winner = _int(b, j, "winner", 0)?
+		let played = rules.flag(b, j, "simulated", false)
+		let before_a = _stacks_of(b, rules.at(b, j, "attackerBefore"))?
+		let before_d = _stacks_of(b, rules.at(b, j, "defenderBefore"))?
+		let after_a = _stacks_of(b, rules.at(b, j, "attackerAfter"))?
+		let after_d = _stacks_of(b, rules.at(b, j, "defenderAfter"))?
+		push(c.battles, Battle { turn, province, attacker, defender, winner, played, before_a, before_d, after_a, after_d })
+	}
+}
+
+// One value of a document as a document of its own.
+fn _alone(d: doc.Doc, j: doc.At) -> doc.Doc {
+	let spots: [data.TextSpot] = []
+	for i in j.row..doc.after(d, j.row) {
+		let x = d.rows[i]
+		push(spots, x.kind>=data.LIST&&x.kind<=data.OBJECT&&x.to>0 ? data.TextSpot { kind: x.kind, from: x.from, to: x.to-j.row, count: x.count } : x)
+	}
+	return doc.Doc { text: d.text, plain: d.plain, rows: spots }
+}
+
+// The book holds the campaign, and behind it the rules of its units.
+fn read[T: real.Real+packet.Sent](b: rules.Book[T], seed: long) -> [long]! {
+	let def = doc.At { row: 0 }
+	let units = doc.At { row: doc.after(b.doc, 0) }
+	let c = _new(b.one)
+	c.seed = rules.has(b, def, "seed") ? rules.whole(b, def, "seed", 0)? : seed
+	for m in rules.members(b, rules.at(b, units, "resources")) { push(c.goods, m.name) }
+	let types = rules.at(b, units, "types")
+	for m in rules.members(b, types) {
+		if has(c.power, m.name) { continue }
+		push(c.kinds, m.name)
+		c.power[m.name] = _power_of(b, m.value)?
+	}
+	_read_players(b, c, def)?
+	_read_lands(b, c, def)?
+	let recruit = rules.at(b, def, "recruit")
+	if rules.is_object(b, recruit) {
+		for m in rules.members(b, recruit) {
+			if !has(c.power, m.name) { fail(_wrong("recruit", "unknown type '"+m.name+"'")) }
+			let own = rules.is_object(b, m.value)&&rules.size(b, m.value)>0
+			push(c.costs, Cost { kind: m.name, prices: _prices_of(b, c, m.name, own ? m.value : rules.at(b, rules.at(b, types, m.name), "cost"))? })
+		}
+	}
+	c.moves = _int(b, def, "movesPerTurn", 1)?
+	_read_armies(b, c, def)?
+	let battle = rules.at(b, def, "battle")
+	if rules.is_object(b, battle) {
+		c.mode = rules.text(b, battle, "mode", c.mode)
+		if c.mode!="auto"&&c.mode!="simulate" { fail(_wrong("battle.mode", "expected auto or simulate")) }
+		c.seconds = _int(b, battle, "seconds", c.seconds)?
+		let size = rules.at(b, battle, "size")
+		if rules.is_list(b, size) {
+			c.wide = rules.int_of(rules.as_whole(b, rules.item(b, size, 0), 48)?)
+			c.high = rules.int_of(rules.as_whole(b, rules.item(b, size, 1), 32)?)
+		}
+	}
+	c.turn = _int(b, def, "turn", 1)?
+	c.current = _int(b, def, "current", 1)?
+	c.winner = _int(b, def, "winner", 0)?
+	c.next_army = max(c.next_army, _int(b, def, "nextArmy", 1)?)
+	let pacts = rules.at(b, def, "diplomacy")
+	if pacts.row>=0 {
+		c.pacts = treaties.read(_alone(b.doc, pacts), c.players, c.turn)?
+		if !treaties.known(c.pacts, c.goods) { fail(_wrong("diplomacy", "unknown payment resource")) }
+		let strange = treaties.strange(c.pacts, c.goods)
+		if len(strange)>0 { _good(c, "diplomacy.tradeIncome", strange)? }
+	}
+	_read_battles(b, c, def)?
+	let p = packet.new_packet()
+	_put_all(p, c)
+	return p.n
+}
+
+// ---- and back ----
+
+fn _member(o: put.Out, name: str, v: long) {
+	put.name(o, name)
+	put.whole(o, v)
+}
+
+fn _write_stacks(o: put.Out, name: str, all: [Stack]) {
+	put.name(o, name)
+	let left = filter(all, s => s.count>0)
+	put.object(o, len(left))
+	for s in left { _member(o, s.kind, s.count) }
+}
+
+fn _write_prices[T: real.Real](o: put.Out, c: Campaign[T], all: [Price[T]]) {
+	put.object(o, len(all))
+	for x in all {
+		put.name(o, c.goods[x.res])
+		put.decimal(o, real.float(x.much), 5)
+	}
+}
+
+fn _write_pair(o: put.Out, name: str, a, b: long) {
+	put.name(o, name)
+	put.list(o, 2)
+	put.whole(o, a)
+	put.whole(o, b)
+}
+
+// The document of a campaign. The host adds the terrain of the provinces.
+fn write[T: real.Real+packet.Sent](n: [long], one: T) -> [int] {
+	let c = _take_all(packet.opened(n), one)
+	let o = put.new_out()
+	let wide = len(c.goods)
+	put.object(o, 12+(len(c.costs)>0 ? 1 : 0)+(len(c.pacts)>0 ? 1 : 0))
+	_member(o, "seed", c.seed)
+	_member(o, "turn", c.turn)
+	_member(o, "current", c.current)
+	_member(o, "winner", c.winner)
+	_member(o, "nextArmy", c.next_army)
+	_member(o, "movesPerTurn", c.moves)
+	put.name(o, "players")
+	put.list(o, c.players)
+	for i in 1..c.players+1 {
+		put.object(o, 2)
+		put.name(o, "name")
+		put.word(o, c.names[i])
+		put.name(o, "resources")
+		put.object(o, wide)
+		for r in 0..wide {
+			put.name(o, c.goods[r])
+			put.decimal(o, real.float(c.money[i*wide+r]), 5)
+		}
+	}
+	put.name(o, "treasuryRaw")
+	put.list(o, c.players)
+	for i in 1..c.players+1 {
+		put.list(o, wide)
+		for r in 0..wide { put.whole(o, real.steps(c.money[i*wide+r])) }
+	}
+	put.name(o, "provinces")
+	put.list(o, len(c.lands))
+	for l in c.lands {
+		let head = put.open_object(o)
+		put.name(o, "id")
+		put.word(o, l.id)
+		put.more(o, head)
+		if l.name!=l.id {
+			put.name(o, "name")
+			put.word(o, l.name)
+			put.more(o, head)
+		}
+		_member(o, "owner", l.owner)
+		put.more(o, head)
+		put.name(o, "adj")
+		put.list(o, len(l.near))
+		for i in l.near { put.word(o, c.lands[i].id) }
+		put.more(o, head)
+		if len(l.income)>0 {
+			put.name(o, "income")
+			_write_prices(o, c, l.income)
+			put.more(o, head)
+		}
+		if real.steps(l.x)!=0||real.steps(l.y)!=0 {
+			put.name(o, "pos")
+			put.list(o, 2)
+			put.decimal(o, real.float(l.x), 5)
+			put.decimal(o, real.float(l.y), 5)
+			put.more(o, head)
+		}
+	}
+	put.name(o, "armies")
+	put.list(o, len(c.armies))
+	for a in c.armies {
+		put.object(o, 6)
+		_member(o, "id", a.id)
+		_member(o, "owner", a.owner)
+		put.name(o, "at")
+		put.word(o, c.lands[a.at].id)
+		_member(o, "movesLeft", a.moves)
+		_write_stacks(o, "units", a.units)
+		put.name(o, "strength")
+		put.decimal(o, real.float(_strength(c, a.units)), 5)
+	}
+	if len(c.costs)>0 {
+		put.name(o, "recruit")
+		put.object(o, len(c.costs))
+		for x in c.costs {
+			put.name(o, x.kind)
+			_write_prices(o, c, x.prices)
+		}
+	}
+	put.name(o, "battle")
+	put.object(o, 3)
+	put.name(o, "mode")
+	put.word(o, c.mode)
+	_member(o, "seconds", c.seconds)
+	_write_pair(o, "size", c.wide, c.high)
+	put.name(o, "battles")
+	put.list(o, len(c.battles))
+	for b in c.battles {
+		put.object(o, 10)
+		_member(o, "turn", b.turn)
+		put.name(o, "province")
+		put.word(o, b.province>=0 ? c.lands[b.province].id : "")
+		_member(o, "attacker", b.attacker)
+		_member(o, "defender", b.defender)
+		_member(o, "winner", b.winner)
+		put.name(o, "simulated")
+		put.truth(o, b.played)
+		_write_stacks(o, "attackerBefore", b.before_a)
+		_write_stacks(o, "defenderBefore", b.before_d)
+		_write_stacks(o, "attackerAfter", b.after_a)
+		_write_stacks(o, "defenderAfter", b.after_d)
+	}
+	if len(c.pacts)>0 {
+		put.name(o, "diplomacy")
+		for x in treaties.write(c.pacts) { push(o.rows, x) }
+	}
+	return o.rows
+}
+
+// ---- battles ----
+
+fn _total(all: [Stack]) -> int {
+	var n = 0
+	for s in all { n += s.count }
+	return n
+}
+
+fn _strength[T: real.Real](c: Campaign[T], units: [Stack]) -> T {
+	var s = real.whole(c.one, 0)
+	for u in units { s = s+real.part(real.times(c.power[u.kind], u.count), 100) }
+	return s
+}
+
+fn _copied(all: [Stack]) -> [Stack] = map(all, s => Stack { kind: s.kind, count: s.count })
+
+fn _clear(all: [Stack]) { for s in all { s.count = 0 } }
+
+// The square law of Lanchester: of the stronger side root(1-(weak/strong)^2) is left. Gives who won.
+fn _resolve[T: real.Real](c: Campaign[T], a, d: Army) -> int {
+	let first = _strength(c, d.units)<_strength(c, a.units)
+	let win = first ? a : d
+	let lose = first ? d : a
+	let one = real.whole(c.one, 1)
+	let weak = real.least(one, _strength(c, lose.units)/real.most(_strength(c, win.units), real.ratio(c.one, 1, 100)))
+	let keep = real.root(real.most(real.whole(c.one, 0), one-weak*weak))
+	var left = 0
+	for s in win.units {
+		s.count = rules.int_of(real.floored(real.whole(c.one, s.count)*keep))
+		left += s.count
+	}
+	if left==0&&len(win.units)>0 { win.units[0].count = 1 }
+	_clear(lose.units)
+	return win.owner
+}
+
+fn _survive(a: Army, left: [Stack]) {
+	_clear(a.units)
+	for s in left {
+		var found = false
+		for u in a.units {
+			if u.kind==s.kind {
+				u.count = s.count
+				found = true
+				break
+			}
+		}
+		if !found { push(a.units, Stack { kind: s.kind, count: s.count }) }
+	}
+}
+
+// A match has been played. If both sides stand at its end, the weaker one is beaten and lost.
+fn _played[T: real.Real](c: Campaign[T], a, d: Army, left_a, left_d: [Stack]) -> int {
+	_survive(a, left_a)
+	_survive(d, left_d)
+	let stands_a = _total(a.units)>0
+	let stands_d = _total(d.units)>0
+	let first = stands_a!=stands_d ? stands_a : _strength(c, d.units)<_strength(c, a.units)
+	if stands_a&&stands_d { _clear(first ? d.units : a.units) }
+	return first ? a.owner : d.owner
+}
+
+// False if the battle is to be played first.
+fn _fight[T: real.Real](c: Campaign[T], a, d: Army) -> bool {
+	let played = c.mode=="simulate"
+	let b = Battle { turn: c.turn, province: d.at, attacker: a.owner, defender: d.owner, winner: 0, played, before_a: _copied(a.units), before_d: _copied(d.units), after_a: [], after_d: [] }
+	if played&&c.used>=len(c.results) {
+		c.duel = b
+		return false
+	}
+	if played {
+		b.winner = _played(c, a, d, c.results[c.used], c.results[c.used+1])
+		c.used += 2
+	} else { b.winner = _resolve(c, a, d) }
+	b.after_a = _copied(a.units)
+	b.after_d = _copied(d.units)
+	push(c.battles, b)
+	return true
+}
+
+fn _write_side[T: real.Real](o: put.Out, c: Campaign[T], units: [Stack], slot: int) {
+	let rows = max(1, (c.high-4)*2/3)
+	var k = 0
+	for s in units {
+		for _ in 0..s.count {
+			let column = k/rows*2
+			let x = real.whole(c.one, slot==1 ? 4+column : c.wide-5-column)+real.ratio(c.one, 1, 2)
+			let y = real.whole(c.one, 2)+real.times(real.ratio(c.one, 3, 2), k%rows)
+			put.object(o, 3)
+			put.name(o, "type")
+			put.word(o, s.kind)
+			_member(o, "owner", slot)
+			put.name(o, "pos")
+			put.list(o, 2)
+			put.decimal(o, real.float(x), 5)
+			put.decimal(o, real.float(y), 5)
+			k++
+		}
+	}
+}
+
+// The map of a battle for a match: the attackers are player 1 on the left. The ground is flat, unless the host has a terrain for it.
+fn _write_map[T: real.Real](c: Campaign[T], a, d: int, units_a, units_d: [Stack]) -> [int] {
+	let o = put.new_out()
+	put.object(o, 4)
+	_write_pair(o, "size", c.wide, c.high)
+	put.name(o, "players")
+	put.list(o, 2)
+	for slot in 1..3 {
+		put.object(o, 2)
+		put.name(o, "name")
+		put.word(o, c.names[slot==1 ? a : d])
+		_member(o, "team", slot)
+	}
+	put.name(o, "terrain")
+	put.object(o, 1)
+	put.name(o, "rows")
+	put.list(o, max(0, c.high))
+	let flat: [u8] = array(max(0, c.wide), '.')
+	let row = str(flat)
+	for _ in 0..c.high { put.word(o, row) }
+	put.name(o, "entities")
+	put.list(o, max(0, _placed(units_a))+max(0, _placed(units_d)))
+	_write_side(o, c, units_a, 1)
+	_write_side(o, c, units_d, 2)
+	return o.rows
+}
+
+fn _placed(units: [Stack]) -> int {
+	var n = 0
+	for s in units { n += max(0, s.count) }
+	return n
+}
+
+// `sides`: the owner of the attackers and their units, then the same of the defenders.
+fn battle_map[T: real.Real+packet.Sent](n, sides: [long], one: T) -> [int] {
+	let c = _take_all(packet.opened(n), one)
+	let p = packet.opened(sides)
+	let a = packet.number(p)
+	let units = _take_stacks(p)
+	let d = packet.number(p)
+	return _write_map(c, a, d, units, _take_stacks(p))
+}
+
+// ---- who may go where ----
+
+// The first army at a place that is not the player's and has units.
+fn _army_at[T: real.Real](c: Campaign[T], place, player: int) -> int {
+	for i in 0..len(c.armies) {
+		let a = c.armies[i]
+		if a.at==place&&a.owner!=player&&_total(a.units)>0 { return i }
+	}
+	return -1
+}
+
+fn _entry[T: real.Real](c: Campaign[T], player, place: int) -> int {
+	if player<=0||player>c.players||place<0||place>=len(c.lands) { return _DENIED }
+	if len(c.pacts)==0 { return _CONQUER }
+	let host = c.lands[place].owner
+	let foreign = host>0&&host!=player
+	let transit = foreign&&treaties.passage(c.pacts, player, host)
+	if foreign&&!transit&&treaties.protects(c.pacts, player, host, c.turn) { return _DENIED }
+	var friends = false
+	var enemies = false
+	for a in c.armies {
+		if a.at!=place||a.owner==player||_total(a.units)<=0 { continue }
+		if treaties.passage(c.pacts, player, a.owner) {
+			friends = true
+		} else if treaties.protects(c.pacts, player, a.owner, c.turn) { return _DENIED } else { enemies = true }
+	}
+	// Who is let through neither attacks others there nor claims the land.
+	if transit { return enemies ? _DENIED : _TRANSIT }
+	if friends { return host==player&&!enemies ? _TRANSIT : _DENIED }
+	return _CONQUER
+}
+
+fn entry[T: real.Real+packet.Sent](n: [long], player, place: int, one: T) -> int = _entry(_take_all(packet.opened(n), one), player, place)
+
+// ---- treaties ----
+
+const _MOST = 1000000
+
+fn _facts[T: real.Real](c: Campaign[T]) -> [long] {
+	let out: [long] = []
+	let wide = len(c.goods)
+	for p in 1..c.players+1 {
+		var units: long = 0
+		var land: long = 0
+		var wealth: long = 0
+		for a in c.armies { if a.owner==p { for s in a.units { units = min(_MOST, units+max(0, s.count)) } } }
+		for l in c.lands { if l.owner==p { land += 1 } }
+		for r in 0..wide { wealth = min(_MOST, wealth+min(max(real.floored(c.money[p*wide+r]), 0), _MOST)) }
+		push(out, long(p))
+		push(out, units)
+		push(out, wealth)
+		push(out, land)
+		push(out, (land>0||units>0)&&treaties.machine(c.pacts, p) ? 1 : 0)
+	}
+	return out
+}
+
+// Pairs of players whose lands touch, in order.
+fn _routes[T: real.Real](c: Campaign[T]) -> [long] {
+	let keys: [long] = []
+	for l in c.lands {
+		if l.owner<=0 { continue }
+		for i in l.near {
+			let other = c.lands[i].owner
+			if other<=0||other==l.owner { continue }
+			let key = long(min(l.owner, other))<<32|long(max(l.owner, other))
+			if !contains(keys, key) { push(keys, key) }
+		}
+	}
+	sort(keys)
+	let out: [long] = []
+	for key in keys {
+		push(out, key>>32)
+		push(out, key&4294967295)
+	}
+	return out
+}
+
+fn view[T: real.Real+packet.Sent](n: [long], one: T) -> [int] {
+	let c = _take_all(packet.opened(n), one)
+	if len(c.pacts)>0 { return treaties.view(c.pacts, _facts(c), _routes(c), c.names, c.goods, c.turn) }
+	let o = put.new_out()
+	put.object(o, 1)
+	put.name(o, "enabled")
+	put.truth(o, false)
+	return o.rows
+}
+
+// What a player asks of another one; answers as an order.
+fn request[T: real.Real+packet.Sent](n: [long], player: int, wish: doc.Doc, one: T) -> [long]! {
+	let c = _take_all(packet.opened(n), one)
+	if c.winner!=0||player!=c.current||len(c.pacts)==0 { return _answer(c, "diplomacy requires the current seat of an active diplomatic campaign") }
+	let pacts = treaties.request(c.pacts, player, wish, c.turn, _facts(c), _routes(c), c.goods, c.money)?
+	if len(pacts)==0 { return _answer(c, "diplomatic request not permitted, expired, or conflicts with current terms") }
+	c.pacts = pacts
+	return _answer(c, "")
+}
+
+// ---- orders ----
+
+fn _standing[T: real.Real](c: Campaign[T], player: int) -> bool {
+	for l in c.lands { if l.owner==player { return true } }
+	for a in c.armies { if a.owner==player&&_total(a.units)>0 { return true } }
+	return false
+}
+
+fn _check_winner[T: real.Real](c: Campaign[T]) {
+	var who = 0
+	for p in 1..c.players+1 {
+		if !_standing(c, p) { continue }
+		if who>0 { return }
+		who = p
+	}
+	if who>0 { c.winner = who }
+}
+
+// Armies of a player that stand together become one, empty ones are gone.
+fn _join[T: real.Real](c: Campaign[T]) {
+	let out: [Army] = []
+	for b in c.armies {
+		if _total(b.units)==0 { continue }
+		var alone = true
+		for a in out {
+			if a.owner!=b.owner||a.at!=b.at { continue }
+			for s in b.units {
+				var found = false
+				for t in a.units {
+					if t.kind==s.kind {
+						t.count += s.count
+						found = true
+					}
+				}
+				if !found { push(a.units, s) }
+			}
+			a.moves = min(a.moves, b.moves)
+			alone = false
+			break
+		}
+		if alone { push(out, b) }
+	}
+	c.armies = out
+}
+
+fn _not_now[T: real.Real](c: Campaign[T], player: int) -> str = c.winner!=0 ? "the campaign is over" : player!=c.current ? "not your turn" : ""
+
+// All orders give what is wrong with them.
+fn _move[T: real.Real](c: Campaign[T], player, army, to: int) -> str {
+	let early = _not_now(c, player)
+	if len(early)>0 { return early }
+	var i = 0
+	while i<len(c.armies)&&c.armies[i].id!=army { i++ }
+	if i==len(c.armies)||c.armies[i].owner!=player { return "no such army of yours" }
+	if to<0||to>=len(c.lands) { return "unknown province" }
+	let a = c.armies[i]
+	if !contains(c.lands[a.at].near, to) { return "not adjacent" }
+	if a.moves<=0 { return "no moves left this turn" }
+	let entry = _entry(c, player, to)
+	if entry==_DENIED { return "province or army protected by diplomacy" }
+	a.moves -= 1
+	let other = entry==_TRANSIT ? -1 : _army_at(c, to, player)
+	if entry==_TRANSIT {
+		a.at = to
+	} else if other>=0 {
+		let d = c.armies[other]
+		if !_fight(c, a, d) { return "" }
+		if _total(a.units)>0&&_total(d.units)==0&&(len(c.pacts)==0||_army_at(c, to, player)<0) {
+			a.at = to
+			c.lands[to].owner = player
+		}
+	} else {
+		a.at = to
+		c.lands[to].owner = player
+	}
+	_join(c)
+	_check_winner(c)
+	return ""
+}
+
+fn _recruit[T: real.Real](c: Campaign[T], player, place: int, kind: str, count: int) -> str {
+	let early = _not_now(c, player)
+	if len(early)>0 { return early }
+	if place<0||place>=len(c.lands)||c.lands[place].owner!=player { return "not your province" }
+	if count<=0 { return "count must be > 0" }
+	var which = -1
+	for i in 0..len(c.costs) { if c.costs[i].kind==kind { which = i } }
+	if which<0 { return "'"+kind+"' can't be recruited (campaign \"recruit\")" }
+	let row = player*len(c.goods)
+	for x in c.costs[which].prices { if c.money[row+x.res]<real.times(x.much, count) { return "not enough "+c.goods[x.res] } }
+	for x in c.costs[which].prices { c.money[row+x.res] = c.money[row+x.res]-real.times(x.much, count) }
+	for a in c.armies {
+		if a.owner!=player||a.at!=place { continue }
+		for s in a.units {
+			if s.kind==kind {
+				s.count += count
+				return ""
+			}
+		}
+		push(a.units, Stack { kind, count })
+		return ""
+	}
+	push(c.armies, Army { order: c.next_order, id: c.next_army, owner: player, at: place, moves: 0, units: [Stack { kind, count }] })
+	c.next_order += 1
+	c.next_army += 1
+	return ""
+}
+
+fn _round[T: real.Real](c: Campaign[T]) -> bool {
+	if c.turn==2147483647 { return false }
+	if len(c.pacts)>0 {
+		let pacts = treaties.advance(c.pacts, c.turn+1, _facts(c), _routes(c), c.goods, c.money)
+		if len(pacts)==0 { return false }
+		c.pacts = pacts
+	}
+	c.turn += 1
+	return true
+}
+
+fn _end_turn[T: real.Real](c: Campaign[T], player: int) -> str {
+	let early = _not_now(c, player)
+	if len(early)>0 { return early }
+	for k in 1..c.players+1 {
+		let next = (c.current-1+k)%c.players+1
+		if !any(c.lands, l => l.owner==next)&&!any(c.armies, a => a.owner==next) { continue }
+		if next<=c.current&&!_round(c) { return "diplomacy round refused" }
+		c.current = next
+		break
+	}
+	let row = c.current*len(c.goods)
+	for l in c.lands { if l.owner==c.current { for x in l.income { c.money[row+x.res] = c.money[row+x.res]+x.much } } }
+	for a in c.armies { if a.owner==c.current { a.moves = c.moves } }
+	_check_winner(c)
+	return ""
+}
+
+// ---- the player that is a machine ----
+
+fn _may_take[T: real.Real](c: Campaign[T], player, place: int) -> bool = _entry(c, player, place)==_CONQUER
+
+// The cheapest units, up to ten, in a province beside an enemy.
+fn _bot_recruits[T: real.Real](c: Campaign[T], player: int) {
+	if len(c.costs)==0 { return }
+	var where = -1
+	for i in 0..len(c.lands) {
+		if where>=0 { break }
+		if c.lands[i].owner!=player { continue }
+		for a in c.lands[i].near {
+			if c.lands[a].owner!=player&&_may_take(c, player, a) {
+				where = i
+				break
+			}
+		}
+	}
+	for i in 0..len(c.lands) { if where<0&&c.lands[i].owner==player { where = i } }
+	if where<0 { return }
+	let zero = real.whole(c.one, 0)
+	var best = 0
+	var least = zero
+	for k in 0..len(c.costs) {
+		var sum = zero
+		for x in c.costs[k].prices { sum = sum+x.much }
+		if k==0||sum<least {
+			best = k
+			least = sum
+		}
+	}
+	var n = 10
+	let row = player*len(c.goods)
+	for x in c.costs[best].prices { if zero<x.much { n = min(n, rules.int_of(real.floored(c.money[row+x.res]/x.much))) } }
+	if n>0 { _recruit(c, player, where, c.costs[best].kind, n) }
+}
+
+fn _beats[T: real.Real](c: Campaign[T], a: Army, other: int) -> bool = real.part(real.times(_strength(c, c.armies[other].units), 13), 10)<_strength(c, a.units)
+
+// The first step towards the nearest province that can be taken, or -1.
+fn _towards[T: real.Real](c: Campaign[T], player: int, a: Army) -> int {
+	let from = array(len(c.lands), -2)
+	let line = [a.at]
+	from[a.at] = -1
+	var found = -1
+	var i = 0
+	while i<len(line)&&found<0 {
+		for k in c.lands[line[i]].near {
+			if from[k]!=-2 { continue }
+			let entry = _entry(c, player, k)
+			if entry==_DENIED { continue }
+			from[k] = line[i]
+			if c.lands[k].owner!=player&&entry==_CONQUER {
+				found = k
+				break
+			}
+			push(line, k)
+		}
+		i++
+	}
+	if found<0 { return -1 }
+	var step = found
+	while from[step]!=a.at&&from[step]>=0 { step = from[step] }
+	let other = _may_take(c, player, step) ? _army_at(c, step, player) : -1
+	return other<0||_beats(c, a, other) ? step : -1
+}
+
+// Where an army goes: to a weaker army beside it, else into land without one, else towards the enemy.
+fn _aim[T: real.Real](c: Campaign[T], player: int, a: Army) -> int {
+	var target = -1
+	var weakest = real.whole(c.one, 0)
+	for p in c.lands[a.at].near {
+		if !_may_take(c, player, p) { continue }
+		let other = _army_at(c, p, player)
+		if other<0||!_beats(c, a, other) { continue }
+		let s = _strength(c, c.armies[other].units)
+		if target<0||s<weakest {
+			target = p
+			weakest = s
+		}
+	}
+	if target>=0 { return target }
+	for p in c.lands[a.at].near { if c.lands[p].owner!=player&&_army_at(c, p, player)<0&&_may_take(c, player, p) { return p } }
+	return _towards(c, player, a)
+}
+
+fn _bot_turn[T: real.Real](c: Campaign[T], player: int) {
+	if c.winner!=0||player!=c.current||len(c.pacts)>0&&!treaties.machine(c.pacts, player) { return }
+	_bot_recruits(c, player)
+	for id in map(filter(c.armies, a => a.owner==player), a => a.id) {
+		for _ in 0..4 {
+			if c.winner!=0 { break }
+			var i = len(c.armies)-1
+			while i>=0&&c.armies[i].id!=id { i -= 1 }
+			if i<0||c.armies[i].moves<=0 { break }
+			let target = _aim(c, player, c.armies[i])
+			if target<0||len(_move(c, player, id, target))>0 { break }
+			if c.duel!=none { return }
+		}
+	}
+	_end_turn(c, player)
+}
+
+// _REFUSED and why; or _DONE and what has changed; or _BATTLE, the province and what is needed for `battle_map`.
+fn _answer[T: real.Real+packet.Sent](c: Campaign[T], wrong: str) -> [long] {
+	let p = packet.new_packet()
+	if len(wrong)>0 {
+		packet.put(p, _REFUSED)
+		packet.text(p, wrong)
+	} else if let d = c.duel {
+		packet.put(p, _BATTLE)
+		packet.put(p, d.province)
+		packet.put(p, d.attacker)
+		_put_stacks(p, d.before_a)
+		packet.put(p, d.defender)
+		_put_stacks(p, d.before_d)
+	} else {
+		packet.put(p, _DONE)
+		_put_changing(p, c)
+	}
+	return p.n
+}
+
+// An order: what of _MOVE and so on. `results`: who is left in the battles that were played for it, a list of units for each side.
+fn act[T: real.Real+packet.Sent](n: [long], what, player, a, b: int, kind: str, results: [long], one: T) -> [long] {
+	let c = _take_all(packet.opened(n), one)
+	let r = packet.opened(results)
+	while r.at<len(results) { push(c.results, _take_stacks(r)) }
+	let wrong = match what {
+		_MOVE => _move(c, player, a, b)
+		_RECRUIT => _recruit(c, player, a, kind, b)
+		_END_TURN => _end_turn(c, player)
+		_ => _bot_order(c, player)
+	}
+	return _answer(c, wrong)
+}
+
+fn _bot_order[T: real.Real](c: Campaign[T], player: int) -> str {
+	_bot_turn(c, player)
+	return ""
+}

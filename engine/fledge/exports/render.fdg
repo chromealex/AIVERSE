@@ -36,6 +36,7 @@ use gi_bounce
 use gi_lattice
 use gi_pages
 use gi_tree
+use gpu
 use grain_count
 use grain_rays
 use grain_shapes
@@ -70,6 +71,7 @@ use macro_profile
 use macro_relief
 use macro_screen
 use macro_surface
+use material_match
 use meadow
 use mannequin
 use matter_skins
@@ -90,6 +92,7 @@ use noise/lattice
 use picked_model
 use picture_stones
 use plant_soil
+use pool_page
 use pose
 use pose_cut
 use pose_play as plays
@@ -107,7 +110,10 @@ use post_volumes
 use probe_grids
 use quality_steps
 use radiance
+use ray_mirror
+use ray_pose
 use ray_scene
+use ray_smooth
 use ray_tables
 use ray_tree
 use reach_body as limbs
@@ -4560,4 +4566,83 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 
 @export(nemi_fdg_batch_spent) fn batch_spent(c: batch_choice.BatchCost, us: f64, commands: long, submitted: bool) -> batch_choice.BatchCost {
 	return batch_choice.spent(c, us, commands, submitted)
+}
+
+// ---- rays: their reflections, taking out the noise, and models that bend (ray_mirror.fdg, ray_smooth.fdg, ray_pose.fdg)
+
+@export(nemi_fdg_ray_mirror_error) fn ray_mirror_error(code: int) -> str = ray_mirror.error_text(code)
+
+@export(nemi_fdg_ray_mirror_light) fn ray_mirror_light(c: f32) -> f32 = ray_mirror.light_of(c)
+
+@export(nemi_fdg_ray_mirror_refusal) fn ray_mirror_refusal(door: ptr, pictures: long) -> int = ray_mirror.refusal(gpu.Gpu { door }, pictures)
+
+@export(nemi_fdg_ray_mirror_open) fn ray_mirror_open(door: ptr, state: [long], metal, glsl: str, pictures: int) -> int {
+	return ray_mirror.open(gpu.Gpu { door }, state, metal, glsl, pictures)
+}
+
+@export(nemi_fdg_ray_mirror_close) fn ray_mirror_close(door: ptr, state: [long]) { ray_mirror.close(gpu.Gpu { door }, state) }
+
+@export(nemi_fdg_ray_mirror) fn ray_mirror_run(
+	door: ptr, state: [long], v: ray_mirror.MirrorView, from: ray_mirror.MirrorScene, matrix: [f32], eye: vec3, raster, glow, probes: [f32], grid: ray_mirror.MirrorGrid,
+	lights, cells, order, buffers: [u32],
+) -> int {
+	return ray_mirror.run(gpu.Gpu { door }, state, v, from, matrix, eye, ray_mirror.MirrorLight { raster, glow, probes }, grid, lights, cells, order, buffers)
+}
+
+@export(nemi_fdg_ray_smooth_matches) fn ray_smooth_matches(pictures: [int], w, h, full_w, full_h: int) -> bool = ray_smooth.matches(pictures, w, h, full_w, full_h)
+
+@export(nemi_fdg_ray_smooth_ensure) fn ray_smooth_ensure(door: ptr, pictures: [int], w, h, full_w, full_h: int) -> bool {
+	return ray_smooth.ensure(gpu.Gpu { door }, pictures, w, h, full_w, full_h)
+}
+
+@export(nemi_fdg_ray_smooth) fn ray_smooth_run(door: ptr, kernels, pictures: [int], v: ray_smooth.SmoothView, matrices, eyes: [f32], from: [int]) -> ray_smooth.SmoothDone {
+	return ray_smooth.run(gpu.Gpu { door }, kernels, pictures, v, matrices, eyes, from)
+}
+
+@export(nemi_fdg_ray_poses) fn ray_poses_of(ledger, facts: ptr, checked: bool) -> fn(ray_pose.PoseDo, ptr, ptr, ptr, long, long) -> long = ray_pose.open(ledger, facts, checked)
+
+@export(nemi_fdg_ray_poses_supported) fn ray_poses_supported(door: ptr, checked, readable: bool) -> bool = ray_pose.supported(gpu.Gpu { door }, checked, readable)
+
+@export(nemi_fdg_ray_pose_good) fn ray_pose_good(door: ptr, job: [long], numbers: [f32]) -> bool = ray_pose.is_good(gpu.Gpu { door }, job, numbers)
+
+@export(nemi_fdg_ray_pose_error) fn ray_pose_error(code: int) -> str = ray_pose.error_text(code)
+
+// Whether materials look the same to the card (material_match.fdg).
+@export(nemi_fdg_material_same) fn material_same(a, b: [f32], ka, kb: [u64]) -> bool = material_match.same(a, b, ka, kb)
+
+@export(nemi_fdg_material_word) fn material_word(h, word: u64) -> u64 = material_match.mix(h, word)
+
+@export(nemi_fdg_material_text) fn material_text(h: u64, bytes: [u8]) -> u64 = material_match.text(h, bytes)
+
+@export(nemi_fdg_material_number) fn material_number(start: u64, n: [u32], k: [u64]) -> u64 = material_match.number(start, n, k)
+
+@export(nemi_fdg_material_same_state) fn material_same_state(a, b: [u64]) -> bool = material_match.same_state(a, b)
+
+@export(nemi_fdg_material_same_pipeline) fn material_same_pipeline(a, b: [u64]) -> bool = material_match.same_pipeline(a, b)
+
+@export(nemi_fdg_material_pipeline_number) fn material_pipeline_number(k: [u64]) -> u64 = material_match.pipeline_number(k)
+
+@export(nemi_fdg_material_thin_and_deep) fn material_thin_and_deep(thin, deep: f32) -> f32 = material_match.thin_and_deep(thin, deep)
+
+// Models that share a buffer of the card (pool_page.fdg).
+@export(nemi_fdg_pool_settle) fn pool_settle(room: pool_page.PoolRoom, waiting, holes: [pool_page.PoolHole], completed: u64) -> pool_page.PoolRoom {
+	return pool_page.settle(room, waiting, holes, completed)
+}
+
+@export(nemi_fdg_pool_hole) fn pool_hole(list: [pool_page.PoolHole], vertex_bytes, triangle_bytes: long, completed: u64) -> int {
+	return pool_page.hole(list, vertex_bytes, triangle_bytes, completed)
+}
+
+@export(nemi_fdg_pool_fits) fn pool_fits(vertices, triangles, vertex_bytes, triangle_bytes: long) -> bool = pool_page.fits(vertices, triangles, vertex_bytes, triangle_bytes)
+
+@export(nemi_fdg_pool_done_count) fn pool_done_count(list: [pool_page.PoolHole], completed: u64) -> int = pool_page.done_count(list, completed)
+
+@export(nemi_fdg_pool_page_size) fn pool_page_size(bytes: long) -> long = pool_page.page_size(bytes)
+
+@export(nemi_fdg_pool_small_enough) fn pool_small_enough(vertices, vertex_bytes, corners: long) -> bool = pool_page.small_enough(vertices, vertex_bytes, corners)
+
+@export(nemi_fdg_pool_corners_good) fn pool_corners_good(corners: [u32], vertices: long) -> bool = pool_page.corners_good(corners, vertices)
+
+@export(nemi_fdg_pool_blocked) fn pool_blocked(meshes: [int], coarser: [pool_page.PoolCoarser], parts: [u8], allow_coarser: bool) -> int {
+	return pool_page.blocked(meshes, coarser, parts, allow_coarser)
 }

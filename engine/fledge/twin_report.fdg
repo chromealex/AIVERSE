@@ -1,0 +1,129 @@
+// What the twin bench tells (engine/compute/TwinBench.h): the time of an algorithm on the CPU and of its twin on the GPU, and whether both
+// gave the same.
+// GPU-TWIN: exempt — a report.
+// SIMD: exempt — as above.
+use amounts
+use json
+
+// The middle one, that below which 95 of 100 are, how many.
+value struct TwinSample {
+	median: f64
+	p95: f64
+	n: u32
+}
+
+// TwinBenchResult without its texts. Milliseconds.
+value struct TwinRow {
+	cpu: TwinSample
+	gpu: TwinSample // on the timeline of the GPU; none if it has no clock
+	wait: TwinSample // until the caller has the result
+	read: TwinSample
+	upload: u64
+	readback: u64
+	compared: u64
+	mismatches: u64
+	error: f64
+	elements: u32
+	supported: bool
+	ran: bool
+	same: bool // within what the twin promises
+	exact: bool
+}
+
+const TEXTS = 7 // of a row: algorithm, area, check, variant, unit, what went wrong, how both were compared
+
+fn summary(times: [f64]) -> TwinSample {
+	let n = len(times)
+	if n==0 { return TwinSample { median: 0.0, p95: 0.0, n: 0 } }
+	let v = copy(times)
+	sort(v)
+	let median = n%2==1 ? v[n/2] : 0.5*(v[n/2-1]+v[n/2])
+	return TwinSample { median, p95: v[min(n-1, int(f64(n-1)*0.95+0.5))], n }
+}
+
+// Above 1 the GPU is faster for a caller on the CPU, who waits for the result and reads it.
+fn speedup(r: TwinRow) -> f64 {
+	let gpu = r.wait.median+r.read.median
+	return gpu>0.0 ? r.cpu.median/gpu : 0.0
+}
+
+// Six digits that count.
+fn _number(v: f64) -> str {
+	var places = 5
+	var size = abs(v)
+	while size>=10.0&&places>0 {
+		size /= 10.0
+		places -= 1
+	}
+	while size>0.0&&size<1.0&&places<9 {
+		size *= 10.0
+		places += 1
+	}
+	if places>6 { return str(v) }
+	return amounts.short(v, places)
+}
+
+fn _pair(name, value: str) -> str = "\""+name+"\":"+value
+
+fn _text(name, s: str) -> str = _pair(name, json.quote(s))
+
+fn _object(parts: [str]) -> str = "{"+join(parts, ",")+"}"
+
+fn _sample(name: str, s: TwinSample) -> str {
+	return _pair(name, _object([_pair("median", _number(s.median)), _pair("p95", _number(s.p95)), _pair("n", str(s.n))]))
+}
+
+fn _row(r: TwinRow, t: [str]) -> str {
+	return _object([
+		_text("twin", t[0]), _text("area", t[1]), _text("check", t[2]), _text("variant", t[3]), _text("unit", t[4]), _pair("elements", str(r.elements)),
+		_pair("supported", str(r.supported)), _pair("ran", str(r.ran)), _text("error", t[5]), _sample("cpuMs", r.cpu), _sample("gpuMs", r.gpu),
+		_sample("gpuWallMs", r.wait), _sample("readbackMs", r.read), _pair("uploadBytes", str(r.upload)), _pair("readbackBytes", str(r.readback)),
+		_pair("speedup", _number(speedup(r))),
+		_pair("parity", _object([
+			_pair("ok", str(r.same)), _pair("exact", str(r.exact)), _pair("compared", str(r.compared)), _pair("mismatches", str(r.mismatches)),
+			_pair("maxError", _number(r.error)), _text("note", t[6])
+		]))
+	])
+}
+
+// `texts`: TEXTS for each row.
+fn document(rows: [TwinRow], texts: [str], backend, device: str, software: bool) -> str {
+	let list: [str] = []
+	for i in 0..len(rows) { push(list, _row(rows[i], texts[TEXTS*i..TEXTS*(i+1)])) }
+	return _object([
+		_pair("schema", "1"), _text("backend", backend), _text("device", device), _pair("softwareGpu", str(software)),
+		_pair("results", "["+join(list, ",")+"]")
+	])
+}
+
+fn _left(s: str, width: int) -> str = s+join(array(max(0, width-len(s)), " "), "")
+
+fn _right(s: str, width: int) -> str = join(array(max(0, width-len(s)), " "), "")+s
+
+fn _line(r: TwinRow, t: [str]) -> str {
+	let head = $"{_left(t[0], 22)} {_left(t[3], 28)} {_right(str(r.elements), 9)} "
+	if !r.ran { return head+" "+t[5] }
+	let gpu = r.gpu.n>0 ? amounts.decimal(r.gpu.median, 3) : "-"
+	let times = $"{_right(amounts.decimal(r.cpu.median, 3), 10)} {_right(gpu, 10)} {_right(amounts.decimal(r.wait.median, 3), 10)}"
+	let more = $"{_right(amounts.decimal(r.read.median, 3), 10)} {_right(amounts.decimal(speedup(r), 2), 7)}x"
+	return $"{head}{times} {more}  {r.same ? t[6] : "MISMATCH"} ({r.compared-r.mismatches}/{r.compared})"
+}
+
+fn table(rows: [TwinRow], texts: [str], backend, device: str, software: bool) -> str {
+	let out = [$"twin bench on {backend} ({device}{software ? ", software GPU: times are not representative" : ""})"]
+	push(out, "twin                   variant                       elements     cpu ms     gpu ms    wait ms    read ms  speedup  parity")
+	for i in 0..len(rows) { push(out, _line(rows[i], texts[TEXTS*i..TEXTS*(i+1)])) }
+	return join(out, "\n")
+}
+
+// Known drivers that draw on the CPU: OpenGL does not say it.
+fn is_software(device: str) -> bool = contains(device, "llvmpipe")||contains(device, "lavapipe")||contains(device, "SwiftShader")
+
+// Every case that this GPU supports ran, and gave the same if that is asked for.
+fn passed(rows: [TwinRow], same: bool) -> bool = all(rows, r => r.ran ? r.same||!same : !r.supported)
+
+test "a summary of times" {
+	let four = summary([4.0, 1.0, 3.0, 2.0])
+	assert four.median==2.5&&four.p95==4.0&&four.n==4&&summary([]).n==0&&summary([7.0]).p95==7.0
+	assert _number(0.0)=="0"&&_number(1234.5678)=="1234.57"&&_number(12.0)=="12"&&_number(0.0123456789)=="0.0123456789"
+}
