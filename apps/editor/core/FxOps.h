@@ -14,6 +14,9 @@ void registerFxOps(Workspace& ws);
 // The answer to what an operation of fx_ops.fdg asks; nothing for other questions.
 std::optional<Json> fxAnswer(const Workspace& ws, const std::string& what, const Json& with);
 
+// The same for fx_library_ops.fdg (SpectraFileOps.cpp).
+std::optional<Json> fxFileAnswer(const Workspace& ws, const std::string& what, const Json& with);
+
 bool validFxName(const std::string& n);   // a-z, 0-9, _ (1..48)
 
 } // namespace nemi::editor

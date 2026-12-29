@@ -66,7 +66,7 @@
     "apps/studio-web/src/panels/SpectraDockViewport.tsx",
     "apps/studio-native/StudioGpuEmitterPlayback.h",
     "apps/studio-web/src/panels/GpuEmitterPreview.tsx",
-    "apps/editor/core/SpectraGpuFileOps.cpp",
+    "apps/editor/core/SpectraFileOps.cpp",
     "apps/studio-web/src/panels/SpectraGpuFiles.tsx",
     "apps/studio-web/src/panels/SpectraGpuFiles.css",
     "apps/studio-web/src/panels/SpectraGpuSettings.tsx",

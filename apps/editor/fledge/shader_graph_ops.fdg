@@ -1,0 +1,195 @@
+// Shader graphs of the open project, shaders/NAME.json: for materials, for the whole picture and for particles. The engine compiles a graph;
+// here is what is saved, when, and what a saved graph is put on (the host: apps/editor/core/ShaderGraphOps.cpp).
+use game_data as data
+use ops
+
+const _MOST = 262144 // bytes of a file
+const _TOO_LONG = "graph exceeds 256 KiB"
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "shader."+what, with)
+
+fn _with(key: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, key, value)
+	return out
+}
+
+fn _named(a: ops.Ask) -> str! {
+	ops.project(a, "open a project first")?
+	let name = ops.text_param(a, "name", "")
+	var good = name!=""&&len(name)<=64
+	for c in name { good = good&&(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') }
+	if !good { fail("graph name: use 1..64 letters, digits, _ or -") }
+	return name
+}
+
+fn _catalog(a: ops.Ask) -> data.Node! {
+	if let nodes = ops.answer(a) {
+		let out = _with("nodes", nodes)
+		data.put(out, "domains", ops.words(["material", "postfx", "particle"]))
+		return ops.result(out)
+	}
+	return _ask("catalog", data.nothing())
+}
+
+fn _list(a: ops.Ask) -> data.Node! {
+	ops.project(a, "open a project first")?
+	if let files = ops.answer(a) {
+		let names = map(files.items, f => f.text)
+		sort(names)
+		return ops.result(_with("graphs", ops.words(names)))
+	}
+	return _ask("names", data.nothing())
+}
+
+fn _compiled(graph, program: data.Node) -> data.Node {
+	let out = _with("ok", ops.truth(true))
+	data.put(out, "graph", graph)
+	for key in ["nodes", "samples", "vertexGlsl", "vertexMsl", "glsl", "msl"] { data.put(out, key, data.member(program, key)) }
+	return out
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("graph", data.text_of(_named(a)?)) }
+	return len(got)==1 ? _ask("both", got[0]) : ops.result(_compiled(got[0], got[1]))
+}
+
+fn _validate(a: ops.Ask) -> data.Node! {
+	let graph = data.member(a.params, "graph")
+	if let program = ops.answer(a) { return ops.result(_compiled(graph, program)) }
+	return _ask("both", graph)
+}
+
+fn _create(a: ops.Ask) -> data.Node! {
+	let name = data.text_of(_named(a)?)
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("default", data.text_of(ops.text_param(a, "domain", ""))) }
+	if len(got)==1 {
+		let text = data.indented(got[0], 2)+"\n"
+		if len(text)>_MOST { fail(_TOO_LONG) }
+		let with = _with("name", name)
+		data.put(with, "text", data.text_of(text))
+		return _ask("create", with)
+	}
+	return ops.result(_with("name", name))
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	let graph = data.member(a.params, "graph")
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("both", graph) }
+	if len(got)==1 {
+		let with = _with("name", data.text_of(_named(a)?))
+		let text = data.indented(graph, 2)+"\n"
+		if len(text)>_MOST { fail(_TOO_LONG) }
+		data.put(with, "text", data.text_of(text))
+		data.put(with, "expected", data.member(a.params, "expected"))
+		return _ask("save", with)
+	}
+	return ops.result(_compiled(graph, got[0]))
+}
+
+// A copy of the saved graph goes where it is used, by the operation that owns that place.
+fn _apply(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("graph", data.text_of(_named(a)?)) }
+	let graph = got[0]
+	if ops.has_param(a, "expectedSource")&&ops.text_param(a, "expectedSource", "")!=data.indented(graph, 2) {
+		fail("Shader Graph changed before application; reload the graph before retrying.")
+	}
+	if len(got)==1 { return _ask("domain", graph) }
+	if got[1].text=="material" {
+		let with = _with("name", data.member(a.params, "target"))
+		data.put(with, "merge", ops.truth(true))
+		data.put(with, "material", _with("shaderGraph", graph))
+		return ops.hand_over("call", "material_set", with)
+	}
+	if got[1].text=="postfx" {
+		let with = _with("type", data.text_of("shaderGraph"))
+		data.put(with, "graph", graph)
+		data.put(with, "scope", data.text_of(ops.text_param(a, "scope", "game")))
+		return ops.hand_over("call", "postfx_add", with)
+	}
+	// The operations on effects check its name and write it as they always do.
+	let with = _with("name", data.text_of(ops.text_param(a, "target", "")))
+	if len(got)==2 {
+		let list = data.new_list()
+		push(list.items, data.text_of("fx_get"))
+		push(list.items, with)
+		return ops.hand_over("ask", "operation", list)
+	}
+	if data.has_name(got[2], "error") { fail(data.text_in(got[2], "error", "")) }
+	let effect = data.member(got[2], "json")
+	let emitters = data.member(effect, "emitters")
+	let at = ops.whole_param(a, "emitter", long(0))
+	if emitters.kind!=data.LIST||at<long(0)||at>=long(len(emitters.items)) { fail("particle emitter index is out of range") }
+	data.put(emitters.items[int(at)], "shaderGraph", graph)
+	data.put(with, "json", effect)
+	return ops.hand_over("call", "fx_set", with)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "shader_graph_catalog",
+			about: "Supported operations and domains; all ports are RGBA vectors, scalar constants splat.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _catalog,
+		},
+		ops.Op {
+			name: "shader_graph_list",
+			about: "List project shader graph assets.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _list,
+		},
+		ops.Op {
+			name: "shader_graph_get",
+			about: "Read and validate a project graph.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""},"+
+				@"""expected"":{""type"":[""object"",""null""]},""expectedSource"":{""type"":""string""},"+
+				@"""target"":{""type"":""string""},""emitter"":{""type"":""integer""},""scope"":{""type"":""string""}}}",
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "shader_graph_validate",
+			about: "Validate graph and generate GLSL/MSL statements without writing files.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""},"+
+				@"""expected"":{""type"":[""object"",""null""]},""expectedSource"":{""type"":""string""},"+
+				@"""target"":{""type"":""string""},""emitter"":{""type"":""integer""},""scope"":{""type"":""string""}}}",
+			needs: "",
+			run: _validate,
+		},
+		ops.Op {
+			name: "shader_graph_create",
+			about: "Create a new named Shader Graph from the engine default without replacing an existing asset.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""domain"":{""enum"":[""material"",""postfx"",""particle""]}},"+
+				@"""required"":[""name"",""domain""]}",
+			needs: "",
+			run: _create,
+		},
+		ops.Op {
+			name: "shader_graph_set",
+			about: "Validate and atomically save shaders/<name>.json. Existing assets require expected original graph; missing "+
+				"expected means create-only. Applying is separate.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""},"+
+				@"""expected"":{""type"":[""object"",""null""]},""expectedSource"":{""type"":""string""},"+
+				@"""target"":{""type"":""string""},""emitter"":{""type"":""integer""},""scope"":{""type"":""string""}}}",
+			needs: "",
+			run: _set,
+		},
+		ops.Op {
+			name: "shader_graph_apply",
+			about: "Apply a saved graph snapshot: target=material library name or existing particle effect name, emitter=0 by "+
+				"default; postfx scope=game|map. Reapply after edits.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""},"+
+				@"""expected"":{""type"":[""object"",""null""]},""expectedSource"":{""type"":""string""},"+
+				@"""target"":{""type"":""string""},""emitter"":{""type"":""integer""},""scope"":{""type"":""string""}}}",
+			needs: "",
+			run: _apply,
+		},
+	]
+}

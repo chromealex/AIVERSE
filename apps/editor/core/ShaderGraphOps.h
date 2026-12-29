@@ -1,3 +1,4 @@
 #pragma once
 #include "Workspace.h"
-namespace nemi::editor { void registerShaderGraphOps(Workspace& ws); }
+#include <optional>
+namespace nemi::editor { std::optional<Json> shaderAnswer(const Workspace& ws,const std::string& what,const Json& with); }

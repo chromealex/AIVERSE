@@ -3,6 +3,7 @@
 use asset_command as assets
 use build_modules as optional
 use command
+use content_pack as contents
 use game_data as data
 use json
 use mcp_server as mcp
@@ -166,7 +167,13 @@ fn _facts(list: [str]) -> {str: str} {
 	ask: fn(str, str, str) -> str
 ) -> ! {
 	let m = _machine(host, home, names, values, flags, system, mark, "")
-	platforms.build(platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask, plugins: native.nobody(m, say) }, target)?
+	platforms.build(platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask, contents: what => ask(what, "", ""), plugins: native.nobody(m, say) }, target)?
+}
+
+fn _contents(w: platforms.Work, what: str) -> str! {
+	if what=="content pack" { return contents.make(w)? }
+	if what=="pack folder" { return contents.folder(w)? }
+	return what=="content" ? contents.game(w)? : contents.audio_profile(w)
 }
 
 // The whole command `nemibuild`; gives the code it ends with. `facts` are those that C++ knows.
@@ -175,7 +182,9 @@ fn _facts(list: [str]) -> {str: str} {
 	ask: fn(str, str, str) -> str
 ) -> int! {
 	let m = _machine(host, home, names, values, flags, system, mark, "")
-	return command.run(platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask, plugins: native.nobody(m, say) }, args)?
+	let w = platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask, contents: what => ask(what, "", ""), plugins: native.nobody(m, say) }
+	w.contents = what => _contents(w, what)?
+	return command.run(w, args)?
 }
 
 // Writes plugins.cmake and plugin-notices.txt for a platform into `dir`; for tests, see Plugins.h. Voice and camera ("1" or ""), the

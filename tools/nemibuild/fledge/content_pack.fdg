@@ -1,0 +1,318 @@
+// The contents of a game as one file for a build: the archives it imports, its own files and those of the engine, sounds, atlases, the parts
+// of a split pack and the report. C++ (tools/nemibuild/main.cpp) keeps the pack that is written, the models and the atlases; it is asked for
+// each of these by "pack ...", with SEP between the texts of a list.
+use amounts
+use build_files as files
+use build_report as reports
+use build_settings as asks
+use fs
+use game_data as data
+use game_options as chosen
+use launch_look as start
+use platforms
+use project_use as uses
+use toolchains as chains
+
+const _SEP = 31
+
+fn _joined(list: [str]) -> str = join(list, chr(_SEP))
+
+fn _parts(s: str) -> [str] = s=="" ? [] : split(s, chr(_SEP))
+
+fn _do(w: platforms.Work, what, a, b: str) { let _ = w.ask(what, a, b) }
+
+fn _warn(w: platforms.Work, list: [str]) {
+	for x in list { platforms.tell(w, "предупреждение: "+x) }
+}
+
+fn _tell_lines(w: platforms.Work, text: str) {
+	for x in split(ends_with(text, "\n") ? text[..len(text)-1] : text, "\n") { platforms.tell(w, x) }
+}
+
+fn _key(name, text: str) -> str {
+	var h: u64 = 14695981039346656037
+	for c in text { h = (h^u64(c))*1099511628211 }
+	var out = ""
+	for i in 0..8 { out += chr("0123456789abcdef"[int(h>>(28-4*i)&15)]) }
+	return name+"-"+out
+}
+
+// ---- what the packs of two targets have to share to be the same
+
+struct _Kind {
+	atlas: str // "off" or its key
+	page: str // the largest one
+	audio: str // a profile of audio.json, or "off"
+	rules: str // of packaging.files
+	split: [asks.Split] // none, or one
+	parts: str
+}
+
+fn audio_profile(w: platforms.Work) -> str {
+	let asked = w.facts["audio"]
+	if asked!="auto" { return asked }
+	return match w.facts["profile"] {
+		"ios"|"android" => "mobile"
+		"web" => "web"
+		_ => "desktop"
+	}
+}
+
+fn _rules_key(game: data.Node, target: str) -> str {
+	let p = data.member(game, "packaging")
+	let own = data.member(data.member(p, "targets"), target)
+	let text = data.write(data.member(p, "files"))+"|"+data.write(data.member(own, "files"))
+	return text=="null|null" ? "" : _key("files", text)
+}
+
+fn _named(path: str, what: int) -> [str] = files.named(data.bytes_of(platforms.text_of(path)), what)
+
+fn _sheets(w: platforms.Work, game: data.Node) -> [str] {
+	if let rules = uses.rules_of(w.facts["project"], game) { return files.named(data.bytes_of(data.write(rules)), files.SHEETS_OF_RULES) }
+	return []
+}
+
+// The first map, its tileset and the picture of that.
+fn _first_map(w: platforms.Work, game: data.Node) -> [str] {
+	let maps = data.member(game, "maps")
+	if len(maps.items)==0 { return [] }
+	let out = [data.text_in(maps.items[0], "file", "")]
+	for what in [files.TILESET_OF_MAP, files.ATLAS_OF_TILESET] {
+		let found = _named(platforms.inside(w, w.facts["project"], out[len(out)-1]), what)
+		if len(found)==0 { break }
+		push(out, found[0])
+	}
+	return out
+}
+
+fn _split(w: platforms.Work, game: data.Node) -> [asks.Split]! {
+	let f = w.facts
+	let target = f["profile"]
+	if !asks.splits(game, target, f["split"]=="" ? -1 : f["split"]=="1" ? 1 : 0) { return [] }
+	let needed = _first_map(w, game)
+	for x in _sheets(w, game) { push(needed, x) }
+	let words = asks.SplitWords { chunk: f["chunk size"], base: f["base size"], total: f["total size"], fill: platforms.is_on(w, "fill base") ? 1 : -1 }
+	return [asks.split_of(game, target, words, start.first_pictures(game), needed)?]
+}
+
+fn _kind(w: platforms.Work, game: data.Node) -> _Kind! {
+	let atlas = _parts(w.ask("pack atlas key", "", ""))
+	let split = _split(w, game)?
+	return _Kind {
+		atlas: atlas[0], page: atlas[1], audio: audio_profile(w), rules: _rules_key(game, w.facts["profile"]), split: split,
+		parts: len(split)==0 ? "" : _key("split", asks.split_key(split[0]))
+	}
+}
+
+// <temp>/pack[/<atlas>][/<rules>][/audio-<profile>][/<parts>]
+fn _folder(w: platforms.Work, k: _Kind) -> str {
+	let sound = k.audio=="desktop"||k.audio=="off" ? "" : "audio-"+k.audio
+	let names = filter(["pack", k.atlas=="off" ? "" : k.atlas, k.rules, sound, k.parts], x => x!="")
+	return platforms.inside(w, w.facts["temp"], join(names, "/"))
+}
+
+fn folder(w: platforms.Work) -> str! = _folder(w, _kind(w, platforms.game_doc(w))?)
+
+// ---- sounds
+
+// The folder of the game with sounds and music for its profile, made once for each; the game itself if they stay as they are.
+fn game(w: platforms.Work) -> str! {
+	let profile = audio_profile(w)
+	if profile=="off" { return w.facts["project"] }
+	let known = "made audio "+profile
+	if has(w.facts, known) { return w.facts[known] }
+	platforms.step(w, "Звук: сжатие для профиля "+profile)
+	let dir = platforms.inside(w, w.facts["temp"], "audio/"+profile)
+	let made = _parts(w.ask("stage audio", dir, profile)) // the number of sounds and a report
+	_tell_lines(w, made[0]=="0" ? "без изменений" : made[1])
+	platforms.write_text(w, dir+"-report.txt", made[1])?
+	w.facts[known] = dir
+	return dir
+}
+
+// ---- archives of others
+
+// "~/x" and "${HOME}/x"; what is not a full path starts at the game.
+fn _source(w: platforms.Work, asked: str) -> str {
+	var s = asked
+	while true {
+		let a = find(s, "${")
+		if a<0 { break }
+		let size = find(s[a..], "}")
+		if size<0 { break }
+		s = s[..a]+chains.variable(w.m, s[a+2..a+size])+s[a+size+1..]
+	}
+	let home = chains.variable(w.m, "HOME")
+	if starts_with(s, "~")&&home!="" { s = home+s[1..] }
+	let full = starts_with(s, "/")||w.m.host=="windows"&&(starts_with(s, "\\")||len(s)>1&&s[1]==':')
+	return full ? s : platforms.inside(w, w.facts["project"], s)
+}
+
+// "imports" of game.json: archives that are unpacked into the pack, such as {"source": "~/Games/war2/DATA/MAINDAT.WAR", "prefix": "imported/war2",
+// "optional": true}. One that is optional may be missing on another computer. `without`: patterns of files that stay out of the pack.
+fn _imports(w: platforms.Work, game: data.Node, without, notes: [str]) -> ! {
+	let all = data.member(game, "imports")
+	if len(all.items)==0 { return }
+	for x in _parts(w.ask("pack readers", "", "")) { platforms.tell(w, "предупреждение: плагин пропущен: "+x) }
+	for x in all.items {
+		let asked = data.text_in(x, "source", "")
+		if asked=="" { fail("game.json: imports: у элемента нет \"source\"") }
+		let path = _source(w, asked)
+		if !fs.exists(path) {
+			if !_yes(x, "optional") { fail("game.json: imports: не найден "+path+" (добавьте \"optional\": true, если его может не быть)") }
+			platforms.tell(w, "импорт пропущен (нет файла): "+path)
+			push(notes, "пропущен импорт: "+asked)
+			continue
+		}
+		let inner = w.ask("inside the game", path, "")
+		if inner!=""&&inner[0]!='.' { push(without, inner) } // not as an archive too
+		let prefix = data.text_in(x, "prefix", "")
+		let how = [asked, data.text_in(x, "format", ""), prefix, _yes(x, "external") ? "1" : ""]
+		for g in data.member(x, "include").items { push(how, g.kind==data.TEXT ? g.text : "") }
+		let r = _parts(w.ask("pack archive", path, _joined(how))) // format, files, "1" if it is not for others
+		let to = prefix=="" ? "/" : prefix+"/"
+		platforms.tell(w, "импорт: "+asked+" ("+r[0]+") -> "+to+", файлов "+r[1]+(r[2]=="1" ? ", внешний контент" : ""))
+	}
+}
+
+fn _yes(at: data.Node, name: str) -> bool {
+	let x = data.member(at, name)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+// ---- the files
+
+// What of the folder of a game is no content.
+fn _not_content() -> [str] = [
+	"models/source/*", // sources and history of the editor; games use the exported GLB
+	"native/*", // code of game modules; only in the first folder, models/native is content
+	"unpackers/", // programs for the build
+	asks.WEBGPU_PACK, // lies next to index.html and is fetched only on WebGPU
+	"mods/*", // of players, whom the author tests with (docs/mods.md)
+	"Builds/", "Logs/", "logs/", "dist/", ".nemi/", ".aiverse/", "asset-licenses.json",
+	"*.nemi", "*.aiverse", "*.rtsproj", // the file that Studio opens, and its names before 6.0
+]
+
+fn _of_engine(w: platforms.Work) -> [str] {
+	let out: [str] = []
+	if !platforms.is_on(w, "roads") { push(out, "roads/markings.png") } // without it roads draw a picture of their own
+	if !platforms.is_on(w, "engine materials") {
+		push(out, "materials/")
+		platforms.tell(w, "engine/materials не нужен проекту (материалы копируются в проект): не входит в пак")
+	}
+	if !platforms.is_on(w, "physis fx") {
+		push(out, "fx/physis/")
+		platforms.tell(w, "engine/fx/physis (огонь и дым PHYSIS) не нужен проекту — в данных нет блока physis: не входит в пак")
+	}
+	return out
+}
+
+// Pictures whose frames are counted in pixels: they keep their size.
+fn _fixed(w: platforms.Work, game: data.Node) -> [str] {
+	let out = _sheets(w, game)
+	let tiles = platforms.inside(w, w.facts["project"], "tilesets")
+	for name in fs.list(tiles)??[] {
+		for x in _named(platforms.inside(w, tiles, name), files.ATLAS_OF_TILESET) { push(out, x) }
+	}
+	for path in _parts(w.ask("pack files", "", "")) {
+		if !ends_with(path, ".rcss")||ends_with(path, "/.rcss")||path==".rcss" { continue }
+		for x in files.sheets_of_style(w.ask("pack text", path, ""), path) {
+			push(out, x)
+			// A style of the engine can find the picture of the game first.
+			if starts_with(x, "engine/ui/") { push(out, "ui/"+x[10..]) }
+		}
+	}
+	return out
+}
+
+fn _models(w: platforms.Work) {
+	let said = _parts(w.ask("pack models", "", "")) // the number of models; "1" or "", path and result of each; warnings
+	let n = int(said[0])
+	for i in 0..n {
+		platforms.tell(w, (said[1+i*3]=="1" ? "модель " : "предупреждение: модель ")+said[2+i*3]+": "+said[3+i*3])
+	}
+	_warn(w, said[1+n*3..])
+}
+
+fn _by_rules(w: platforms.Work, fixed: [str]) {
+	let said = _parts(w.ask("pack file rules", _joined(fixed), "")) // the number of files; path, what, bytes before and after of each; warnings
+	let n = int(said[0])
+	_warn(w, said[1+n*4..])
+	for i in 0..n {
+		let at = 1+i*4
+		let bytes = said[at+3]=="0" ? "" : " ("+amounts.bytes_text(long(said[at+2]))+" → "+amounts.bytes_text(long(said[at+3]))+")"
+		platforms.tell(w, "файл "+said[at]+": "+said[at+1]+bytes)
+	}
+}
+
+// ---- the pack
+
+// The file; targets that agree in everything share one.
+fn make(w: platforms.Work) -> str! {
+	let doc = platforms.game_doc(w)
+	let k = _kind(w, doc)?
+	let known = "made pack "+k.atlas+"|"+k.audio+"|"+k.parts+"|"+k.rules
+	if has(w.facts, known) { return w.facts[known] }
+	let content = game(w)?
+	let pages = k.atlas=="off" ? "" : " (атласы: "+w.facts["profile"]+", страница до "+k.page+")"
+	platforms.step(w, "Контент: сборка ресурс-пака"+pages+(k.audio=="off" ? "" : " (звук: "+k.audio+")"))
+	_do(w, "pack new", "", "")
+	let without = _not_content()
+	let notes: [str] = []
+	_imports(w, doc, without, notes)?
+	if _yes(doc, "external") { _do(w, "pack external", "", "") } // tools/importers made it from data of others
+	let engine = _of_engine(w)
+	_do(w, "pack folder of game", content, _joined(without))
+	if !chosen.is_scene(w) { _do(w, "pack folder of engine", platforms.inside(w, w.facts["engine"], "engine/assets"), _joined(engine)) }
+	_models(w)
+	let fixed = _fixed(w, doc)
+	_by_rules(w, fixed)
+	_warn(w, _parts(w.ask("pack atlases", _joined(fixed), "")))
+	let asked = w.facts["pack level"]
+	let level = asked==""||asked=="0" ? (w.facts["config"]=="Debug" ? "3" : "9") : asked
+	if platforms.is_on(w, "protected") { platforms.tell(w, "защищённая сборка: ресурсы шифруются (keySource: "+w.facts["key source"]+")") }
+	let dir = _folder(w, k)
+	let file = platforms.inside(w, dir, "content.rpak")
+	_write(w, k, dir, file, level, notes)?
+	w.facts[known] = file
+	return file
+}
+
+fn _write(w: platforms.Work, k: _Kind, dir, file, level: str, notes: [str]) -> ! {
+	let how = [level]
+	for s in k.split {
+		for x in [str(s.chunk), str(s.base), str(s.total), s.fill ? "1" : "", str(len(s.first))] { push(how, x) }
+		for x in s.first { push(how, x) }
+		for x in s.order { push(how, x) }
+	}
+	_do(w, "remove", platforms.inside(w, dir, "chunks"), "")
+	let said = _parts(w.ask("pack write", file, _joined(how))) // the hash, the report, "1" for others' files, bytes of base and all, parts, warnings
+	let n = int(said[5])
+	_warn(w, said[6+n*4..])
+	var report = said[1]
+	let sources: [str] = []
+	for s in k.split {
+		let made = reports.SplitReport { base: long(said[3]), total: long(said[4]), limit: s.chunk, parts: [], sizes: [], sources: s.sources }
+		for i in 0..n {
+			let at = 6+i*4 // file, SHA-256, bytes, files
+			push(made.parts, said[at])
+			push(made.parts, said[at+1])
+			push(made.sizes, reports.SplitPart { size: long(said[at+2]), files: long(said[at+3]) })
+		}
+		report += reports.split_text(made, said[0])
+		for x in s.sources { push(sources, x) }
+	}
+	for x in notes { report += x+"\n" }
+	if said[2]=="1" {
+		report += "ВНИМАНИЕ: сборка содержит внешний контент (импорт из сторонних архивов) — только для личного использования, не распространять.\n"
+	}
+	_tell_lines(w, report)
+	platforms.write_text(w, platforms.inside(w, dir, "size-report.txt"), report)?
+	platforms.write_text(w, platforms.inside(w, dir, "size-report.json"), w.ask("pack document", _joined(sources), "")+"\n")?
+}
+
+test "keys" {
+	assert _key("split", "")=="split-84222325"&&_key("files", "a")=="files-8601ec8c"
+	let game = data.parse("{\"packaging\":{\"targets\":{\"web\":{\"files\":[]}}}}")??data.new_object()
+	assert _rules_key(game, "linux")==""&&starts_with(_rules_key(game, "web"), "files-")
+}

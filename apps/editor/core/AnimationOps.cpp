@@ -139,7 +139,7 @@ std::optional<Json> animationAnswer(Workspace& ws, const std::string& what, cons
     if (part == "bake") return bake(ws, with);
     if (part == "roles") {
         Json roles = Json::array();
-        for (const auto* role : mw::kHumanoidRoleNames) roles.push(Json::string(role));
+        for (const auto& role : mw::humanoidRoleNames()) roles.push(Json::string(role));
         return roles;
     }
     // The others only say whether a document is good.

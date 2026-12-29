@@ -203,7 +203,11 @@ int main() {
             if (what == "full path") return a;
             if (what == "game") return game;
             if (what == "numeric mode") return "deterministic lockstep";
-            if (what == "content pack") return utf8(b.root / "pack/content.rpak");
+            if (what == "pack atlas key") return "off\x1f" "0";
+            if (what == "stage audio") return "0\x1f";
+            if (what == "pack models" || what == "pack file rules") return "0";
+            if (what == "pack write") return "h\x1fpacked\x1f\x1f" "1\x1f" "1\x1f" "0"; // hash, report, for others, bytes of base and all, parts
+            if (what == "pack document") return "{}";
             return ask(what, a, to);
         };
         const std::string engine = b.work.facts["engine"];
@@ -235,8 +239,7 @@ int main() {
         check(with({}) == "3" && has(b.said, "NEMI_MISSING_TOOLCHAIN linux: cxx,cmake"), "tools are missing");
         check(set["project"] == dir && set["exe"] == "My_Game_" && set["build"] == "3" && set["config"] == "Release" &&
               set["numeric mode"] == "deterministic", "what C++ hears");
-        put(b.root / "pack/size-report.json", "{}");
-        check(with({"--estimate", "--out", dir + "/Builds/.temp/estimate"}) == "0" && read(b.root / "game/Builds/.temp/estimate/linux/size-report.json") == "{}" &&
+        check(with({"--estimate", "--out", dir + "/Builds/.temp/estimate"}) == "0" && read(b.root / "game/Builds/.temp/estimate/linux/size-report.json") == "{}\n" && has(b.said, "packed") &&
               path(set["temp"]) == b.root / "game/Builds/.temp/estimate/work", "an estimate");
         check(has(with({"--protect", "--config", "Debug"}), "--protect") && has(with({"--protect", "--no-pack"}), "--no-pack") &&
               has(with({"--protect", "--markup-release"}), "MARKUP"), "what protection does not go with");

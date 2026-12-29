@@ -63,7 +63,9 @@ use evolve
 use face_rig
 use factory
 use feeds
+use figure_fall
 use figure_map
+use figure_roles
 use forecast
 use forensics
 use game_data
@@ -166,6 +168,7 @@ use rhythm
 use road_grip
 use room_run
 use root_motion
+use root_track
 use ropes
 use rubble
 use rule_reader
@@ -1639,6 +1642,34 @@ fn motion_root(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], 
 @export(nemi_fdg_figure_stand) fn figure_stand(rows: [pose.Row], world: [mat4], parents, order: [int], hips: int, legs: [figure_map.FigureLeg], heights: [f32], s: figure_map.FigureStand) -> f32 {
 	return figure_map.stand(pose.Limb { rows, world, parents, order }, hips, legs, heights, s)
 }
+
+@export(nemi_fdg_figure_role_names) fn figure_role_names() -> [str] = figure_roles.roles()
+@export(nemi_fdg_figure_path) fn figure_path(names: [str], parents: [int], node: int) -> str! = figure_roles.path(figure_roles.Bones { names, parents }, node)
+@export(nemi_fdg_figure_find) fn figure_find(names: [str], parents: [int], path: str) -> int! = figure_roles.find(figure_roles.Bones { names, parents }, path)
+@export(nemi_fdg_figure_suggested) fn figure_suggested(names: [str]) -> [int] = figure_roles.suggested(names)
+@export(nemi_fdg_figure_profile) fn figure_profile(model: str, paths: [str]) -> str = game_data.write(figure_roles.profile(model, paths))
+@export(nemi_fdg_figure_profile_paths) fn figure_profile_paths(texts: [u8], rows: [game_data.TextSpot]) -> [str]! = figure_roles.profile_paths(game_data.tree(texts, texts, rows, 0))
+@export(nemi_fdg_figure_avatar) fn figure_avatar(names: [str], parents, order, wanted: [int], paths: [str]) -> [int]! = figure_roles.avatar(figure_roles.Bones { names, parents }, order, wanted, paths)
+@export(nemi_fdg_figure_leg) fn figure_leg(rows: [pose.Row], parents, order, nodes: [int]) -> f32 = figure_roles.leg(rows, parents, order, nodes)
+@export(nemi_fdg_figure_growth) fn figure_growth(from, to: f32) -> f32 = figure_roles.growth(from, to)
+@export(nemi_fdg_figure_pairs) fn figure_pairs(names: [str], parents: [int], target_names: [str], target_parents: [int], old_names, new_names: [str], rest, target_rest: [pose.Row]) -> [figure_map.FigurePair]! {
+	return figure_roles.pairs(figure_roles.Bones { names, parents }, figure_roles.Bones { names: target_names, parents: target_parents }, old_names, new_names, rest, target_rest)
+}
+
+// A figure that falls. `solid` gets the role of each solid, the result is the way from it to its bone; `scene` gets the document of the solids.
+@export(nemi_fdg_figure_fall) fn figure_fall_made(rows: [pose.Row], parents, order, nodes: [int], to_world: mat4, o: figure_fall.FallOptions, solid: fn(int), scene: fn(str)) -> [mat4]! {
+	let f = figure_fall.made(rows, parents, order, nodes, to_world, o)?
+	for r in f.roles { solid(r) }
+	scene(game_data.write(f.scene))
+	return f.to_bone
+}
+@export(nemi_fdg_figure_lie) fn figure_lie(rows: [pose.Row], parents, order, nodes: [int], to_bone: [mat4], bodies: [figure_fall.FallenBody], to_world: mat4) {
+	figure_fall.lie(rows, parents, order, nodes, to_bone, bodies, to_world)
+}
+
+@export(nemi_fdg_root_track_steps) fn root_track_steps(moved: [root_track.TrackStep]) -> [long]! = root_track.steps(moved)
+@export(nemi_fdg_root_track_document) fn root_track_document(clips: [root_track.TrackHead], numbers: [long]) -> str = game_data.write(root_track.document(clips, numbers))
+@export(nemi_fdg_root_track_read) fn root_track_read(texts: [u8], rows: [game_data.TextSpot]) -> [long]! = root_track.read(game_data.tree(texts, texts, rows, 0))
 
 @export(nemi_fdg_lipsync_hear) fn lipsync_hear(sound: [f32], rate: int, s: lipsync.MouthSettings) -> [lipsync.MouthKey] = lipsync.hear(sound, rate, s)
 

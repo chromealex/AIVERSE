@@ -242,4 +242,14 @@ Checked: 3,560 random calls, old server against new, and the files after them: t
 instead of twice. `modeling_asset_pack` (139 checks), `modeling_image_text_mcp` and `tests/fledge/editor_ops.cpp` pass. Not run: Studio, a build of
 the whole.
 
+## Stage 117: files beside the effects, baked light, shader graphs
+
+`fx_library_ops.fdg` (9 operations: libraries of functions for graphs, emitters and routes of the graphics card), `shader_graph_ops.fdg` (7) and
+`light_bake_ops.fdg` (4). They check names and parameters, choose what is read and written and make the answers; the small picture of a page of baked
+light is made in Fledge too, also for Studio (`lightBakeInfo`, `lightBakeAtlasPreview` run the same steps). `SpectraFileOps.cpp` (one file instead of
+two), `ShaderGraphOps.cpp` and `LightBakeOps.cpp` keep the locks, links and compilers of the engine.
+
+Checked: 5,400 random calls, old server against new, with the map and all files after them: the same. `tests/vfx_graph_ops_test.cpp` and
+`tests/fledge/editor_ops.cpp` pass. Not run: `tests/studio_plugins/lightbake_mcp.py` (needs Studio on a Mac), Studio, a build of the whole.
+
 Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
