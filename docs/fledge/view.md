@@ -467,6 +467,51 @@ Microseconds, GCC on Linux; in brackets the ratio with Clang:
 The three slower ones: two run once for a map and pay for the way from `Json` to rows, the third pays 0.06 us a picture for the call. To be measured again with the
 calls of Fledge PR 89.
 
+### Elements that help a player
+
+`overlay_look.fdg` reads the descriptions of rings, grids, lines, bars and labels (block "overlays"), lays the lists of a game over those that every
+game has, checks a list for the editor and reads the colours of the players; `overlay_texts.fdg` has the usual and the ready descriptions.
+`OverlayFile.cpp` is their C++ side, without a GPU, so the editor core uses it too. The structs in `GameOverlayData.h` whose names end with Row are the memory
+of Fledge field by field.
+
+27000 random pairs of lists, a third of them spoiled, gave the same definitions, merged documents and messages as the old C++, but for one thing: an
+"order" with an exponent (`1e3`) now says which element it belongs to.
+
+Microseconds, GCC on Linux; in brackets the ratio with Clang:
+
+| | C++ | Fledge | Ratio |
+| --- | --- | --- | --- |
+| the usual elements | 23.6 | 19.4 | 0.82 (0.95) |
+| a game with five of its own | 32.5 | 27.1 | 0.83 (0.98) |
+| checking a list | 10.9 | 3.5 | 0.32 (0.20) |
+| one element | 1.70 | 1.46 | 0.86 (1.16) |
+| a ring with nothing else said | 0.33 | 0.42 | 1.28 (1.9) |
+| colours of the players | 0.26 | 0.32 | 1.22 (1.2) |
+| laying a list over another | 1.16 | 3.05 | 2.6 (3.4) |
+
+The last one is an edit in the editor: 2 us more, for the way from `Json` to rows and back.
+
+`overlay_draw.fdg` makes the pictures: triangles and lines of the ground, what lies on the screen, the plan of the editor, and what is so about a cell.
+`OverlayShapes.h` is its C++ side. `GameOverlays` says which elements stand where, calls once for all of the ground and once for the screen, and gives the
+corners, some hundred at a time, to the renderer or to its own buffer. 11500 random scenes gave the same corners, marks of the minimap, calls of ImGui, plans and
+answers about cells as the old C++, in every bit.
+
+Microseconds for a frame with such an element, with a made-up ground of two waves; in brackets the ratio with Clang:
+
+| | C++ | Fledge | Ratio |
+| --- | --- | --- | --- |
+| 40 units with rings and bars | 150 | 123 | 0.82 (0.89) |
+| a ring on the ground | 4.00 | 3.22 | 0.81 (0.91) |
+| a filled ring | 26.8 | 15.7 | 0.59 (0.62) |
+| a grid around a building | 62.4 | 53.0 | 0.85 (0.83) |
+| borders of the players | 337 | 295 | 0.87 (0.89) |
+| cells around the cursor | 542 | 482 | 0.89 (0.80) |
+| a dashed line | 12.2 | 11.2 | 0.92 (1.06) |
+| a filled rectangle above all | 10.1 | 4.6 | 0.46 (0.73) |
+| the bar of one unit and nothing else | 0.12 | 0.25 | 2.1 (2.4) |
+
+A filled place asks for the height of each corner once, the old code did it up to four times. One bar alone pays 0.13 us for the call.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

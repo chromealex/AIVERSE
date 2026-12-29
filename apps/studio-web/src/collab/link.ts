@@ -1,6 +1,6 @@
 /**
  * COLLAB transport for the browser participant (docs/collab.md, C10): the TypeScript side of
- * engine/collab/Link.{h,cpp} and the participant half of Relay.cpp.
+ * engine/collab/Link.h and the participant half of Relay.h.
  *
  * Every WebSocket binary message is  nonce (24) || XChaCha20-Poly1305(invite key, nonce, ad, more || part),
  * more = 'M' (more frames follow) or 'E' (end of line). ad binds the direction and the per-connection challenge

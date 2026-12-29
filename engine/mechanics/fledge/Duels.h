@@ -22,7 +22,7 @@ template <class S> int32_t stepBlade(std::span<int64_t, kBladeWords> words, std:
 inline constexpr size_t kGunWords = 25, kGunNumbers = 26, kGunMemory = 16;
 template <class S> bool soundGun(std::span<const int64_t, kGunWords> words, std::span<const S, kGunNumbers> numbers);
 template <class S> bool soundGunMemory(std::span<const int64_t, 9> memory, std::span<const S, 2> beside);
-template <class S> bool soundShooter(int64_t id, int64_t team, int64_t health, std::span<const S, 10> numbers);
+template <class S> bool soundGunner(int64_t id, int64_t team, int64_t health, std::span<const S, 10> numbers);
 template <class S> bool soundCovers(LifeWords covers);
 template <class S> int32_t bestCover(int64_t costs, std::span<const S, 3> from, LifeWords covers);
 template <class S> int32_t stepGun(std::span<int64_t, kGunWords> words, std::span<S, kGunNumbers> numbers, FeedLaws laws, std::span<const uint32_t, 8> state, LifeWords seen, LifeWords covers, uint32_t tick, Random& rng);
