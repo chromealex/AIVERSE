@@ -25,6 +25,7 @@ struct SimRefs {
     Simulation& sim;
     game::GameCore& mod;
     std::map<std::string, Entity> ids;               // named objects
+    std::map<std::string, std::vector<Entity>> groups{}; // names of several of them, for `resolve`
     void resolve(const Json& ref, std::vector<Entity>& out) const;   // throws on unknown names
     Entity one(const Json& ref) const;               // first match (kNullEntity if a filter matches nothing)
     Json refJson(Entity e) const;                    // the name as a string, else the packed id as a number
@@ -37,6 +38,8 @@ std::map<std::string, Entity> mapEntityIds(Simulation& sim, game::GameCore& mod,
 
 // Player command from JSON (keys documented in play_command). defPlayer: slot when "player" is absent.
 Command commandFromJson(const SimRefs& refs, const Json& p, uint8_t defPlayer);
+// The text of an operation with the names of commands and events for {commands}, {command help} and {events} in it.
+std::string withSimNames(std::string text);
 extern const char* kCommandHelp;                  // description of the command keys for tool schemas
 const char* commandSchemaProps();                 // JSON schema "properties" body (no braces) for those keys
 

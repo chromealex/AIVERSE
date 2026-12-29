@@ -1,4 +1,4 @@
-# fledge-apps, stages 96-99: sequences of Motion Director, models, languages, layers of a map
+# fledge-apps, stages 96-103: sequences of Motion Director, models, languages, layers and roads of a map, campaigns, keys of rules, scenarios, scripts, mods, networks
 
 Owner: apps. Branch `claude/project-thread-cysi54`, after docs/agent-handoffs/fledge-apps-buildings.md, target `6.0.0`.
 
@@ -52,4 +52,39 @@ Checked: about 2,000 random calls of the old and the new server on maps of three
 maps are the same but for those points. `tests/fledge/editor_ops.cpp` passes. Not compared: nereid_flow_set where the map has such water, and
 the picture in the Studio. Not run: `water_editor_bake_and_restore` and `routes_editor_ops` of nemi_tests.
 
-Next step: scenarios, materials after `fs.is_link` of Fledge.
+## Stage 100: roads
+
+`apps/editor/fledge/road_ops.fdg` holds road_* (ten operations): they change the document "roadNetwork" itself, bays, entrances, bridges and
+bends included. `RoadOps.cpp` went from 456 lines to 178 and only reads networks, shows them and passes orders to `engine/fledge/road_edit.fdg`.
+
+Checked: about 1,000 random calls that work and 1,000 that fail, old server against new, on maps of three sizes. The same but for: which of
+two mistakes in one call is named, `unknown road type` with its place in the map, and the order of issues of a road that has bays and
+parking (bays come first, as after loading). Not run: Studio.
+
+## Stages 101 and 102: campaigns, keys of the rules, scenarios
+
+- `strategic_ops.fdg`: strategic_* (nine). `StrategicOps.cpp` keeps the campaign and answers "campaign.*". An order is made on a copy, so one that
+  fails changes nothing. Found in the old code: `strategic_save` without a campaign said there is none and had by then emptied the file of the last
+  save; a save into a folder that is not there said it was done and wrote nothing.
+- `schema_ops.fdg`: rules_lint, rules_schema and what rules_set, rules_merge and map_validate add about unread keys. rules_prune is still C++.
+- `scenario_ops.fdg`: scenario_run and scenario_timeline_preview: where the objects of a scenario stand, how checks are judged, the report, limits
+  of a preview. `ScenarioOps.cpp` plays and measures. The texts {commands}, {command help} and {events} in the description of an operation
+  are filled in by the host (`withSimNames`). Found in the old code: the number of a thing that has no place, as the target of a command or in a
+  check of "distance", ended the whole server; now it is an error of that command or check.
+
+Checked, old server against new: 13,500 calls of campaigns, 84 of rules, 7,500 scenarios and previews. The same but for: which of two mistakes is
+named; a check with an error after the end of a run is one line of the report and no longer the end of all of it; names of groups stay as they were
+written ("squad", not its members); `events` has no zero for an event that a check asks for; the order of `text` and `keys` in rules_schema. The five
+MCP tests of scenarios, simulation checks, playtests and the registry pass with the new server. Not run: Studio.
+
+## Stage 103: scripts, mods, networks, headsets
+
+`script_ops.fdg` (script_*), `mods_ops.fdg` (mods_*), `net_ops.fdg` (lockstep_*), `battle_ops.fdg` (battle_net_simulate, only where battles are built)
+and `xr_ops.fdg` (xr_*): 20 operations. The engine is asked for what it owns: compiling, mods, replays, battles. New for all operations: a step may
+hold a file that has to be new ("new") together with what it saves, both or none. `Workspace.cpp` declared six groups only where battles are built;
+that is gone.
+
+Checked: 5,400 random calls with their files, old server against new; the same but for the words when a file is not there. MCP tests of mods,
+lockstep, time travel, XR recordings and the registry pass with the new server. Not run: Studio, a build without battles.
+
+Next step: numbers and devices (their rules are in libraries/), terrain, materials after `fs.is_link` of Fledge.
