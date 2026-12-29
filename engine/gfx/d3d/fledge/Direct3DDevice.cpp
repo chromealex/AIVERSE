@@ -178,6 +178,7 @@ public:
         list_.data(send(), Begin, 0, row.data(), sizeof(row));
     }
     void endPass() override { list_.act(send(), End, 0); }
+    int64_t* commandList() override { return list_.shared(Commands::kAll & ~(1 << DrawIndexed)); }   // it looks at the instances
     void setViewport(const Rect& r) override { list_.add(send(), Viewport, 0, pair(r.x, r.y), pair(r.w, r.h)); }
     void setScissor(const Rect& r) override { list_.add(send(), Scissor, 0, pair(r.x, r.y), pair(r.w, r.h)); }
     void setPipeline(PipelineHandle h) override { list_.add(send(), Pipeline, h.id); }
@@ -197,7 +198,7 @@ public:
     }
 
 private:
-    enum Command { Pipeline, Texture, Uniforms, Vertices, Indices, Draw, DrawIndexed, Viewport, Scissor, Begin, End, Update, BeginFrame };   // draw.fdg
+    enum Command { Pipeline, Texture, Uniforms, Vertices, Indices, Draw, DrawIndexed, Viewport = 8, Scissor, Begin, End, Update, BeginFrame };   // draw.fdg
     struct Send {
         const Direct3D& backend;
         void operator()(int64_t n, void* cells) const { backend.op(D3dOp_PLAY, n, 0, cells); }
