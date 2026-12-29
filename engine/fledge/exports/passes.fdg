@@ -11,7 +11,9 @@ use post_draw
 use post_eye
 use post_finish
 use post_lens
+use post_frame
 use post_passes
+use post_picture
 use post_report
 use post_scene
 use post_store
@@ -217,10 +219,48 @@ value struct OutPass {
 	clear, clear_depth, linked: bool
 }
 
+fn _out(to: OutPass) -> gpu_draw.PassDesc = gpu_draw.PassDesc { color: to.color, depth: to.depth, clear: to.clear, clear_depth: to.clear_depth, r: to.r, g: to.g, b: to.b, a: to.a, far: to.far, linked: to.linked }
+
 @export(nemi_fdg_post_finish) fn post_finish_all(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, to: OutPass, e: post_finish.PostEnding, pipeline: int, numbers: [f32], textures: [int], smaa, fxaa, fsr: [f32], drawn: [int]) -> post_finish.PostEnded {
 	let d = _drawing(door, rows, pipelines, w)
-	let out = gpu_draw.PassDesc { color: to.color, depth: to.depth, clear: to.clear, clear_depth: to.clear_depth, r: to.r, g: to.g, b: to.b, a: to.a, far: to.far, linked: to.linked }
-	let done = post_finish.finish(d, out, e, pipeline, numbers, textures, smaa, fxaa, fsr)
+	let done = post_finish.finish(d, _out(to), e, pipeline, numbers, textures, smaa, fxaa, fsr)
 	drawn[0] = d.passes
 	return done
+}
+
+// ---- the end of a frame, see post_picture.fdg; `say` hears what went wrong
+
+fn _tell(d: post_draw.Drawing, drawn: [int], say: fn(str)) {
+	drawn[0] = d.passes
+	if d.error!="" { say(d.error) }
+}
+
+@export(nemi_fdg_picture_glow) fn picture_glow(
+	door: ptr, rows: [long], pipelines: [int], w: DrawnWith, source: post_draw.Picture, kinds: [int], values, view: [f32], l: post_picture.PictureLight, drawn: [int],
+	program: fn(int) -> bool, named: fn(int), say: fn(str),
+) -> post_picture.PictureGlow {
+	let d = _drawing(door, rows, pipelines, w)
+	let out = post_picture.glow(d, source, kinds, values, view, l, program, named)
+	_tell(d, drawn, say)
+	return out
+}
+
+@export(nemi_fdg_picture_smooth) fn picture_smooth(
+	door: ptr, rows: [long], pipelines: [int], w: DrawnWith, source: post_draw.Picture, v: [f32], level: int, flipped, graph: bool, drawn: [int], say: fn(str),
+) {
+	let d = _drawing(door, rows, pipelines, w)
+	_said(d, drawn, post_picture.smooth(d, source, v, level, flipped, graph))
+	_tell(d, drawn, say)
+}
+
+@export(nemi_fdg_picture_show) fn picture_show(
+	door: ptr, rows: [long], pipelines: [int], w: DrawnWith, to: OutPass, e: post_picture.PictureEnd, g: post_picture.PictureGlow, kinds: [int], values, view, waves: [f32],
+	water: post_frame.Underwater, wet: post_frame.LensWet, f: post_frame.PostView, drawn: [int], program: fn(int) -> bool, last: fn(int, bool) -> int, graph, picture: fn(int) -> int,
+	named: fn(int),
+) -> post_picture.PictureShown {
+	let d = _drawing(door, rows, pipelines, w)
+	let made = post_picture.PictureMakers { program, last, graph, picture }
+	let out = post_picture.show(d, _out(to), e, g, kinds, values, view, waves, water, wet, f, made, () => named(0))
+	drawn[0] = d.passes
+	return out
 }
