@@ -2651,10 +2651,10 @@ endif()
 
 if(NEMI_PLATFORM STREQUAL "macos")
     list(APPEND NEMI_RUNTIME_SRC engine/platform/macos/PlatformMac.cpp engine/platform/apple/PlatformApple.cpp
-        engine/gfx/metal/GfxMetal.mm engine/platform/apple/PluginsApple.mm)
+        engine/platform/apple/PluginsApple.mm)
 elseif(NEMI_PLATFORM STREQUAL "ios")
     list(APPEND NEMI_RUNTIME_SRC engine/platform/ios/PlatformIOS.cpp engine/platform/apple/PlatformApple.cpp
-        engine/gfx/metal/GfxMetal.mm engine/platform/apple/PluginsApple.mm)
+        engine/platform/apple/PluginsApple.mm)
 elseif(NEMI_PLATFORM STREQUAL "android")
     list(APPEND NEMI_RUNTIME_SRC engine/platform/android/PlatformAndroid.cpp engine/platform/android/ActivityAndroid.cpp)
 elseif(NEMI_PLATFORM STREQUAL "web")
@@ -2984,6 +2984,9 @@ else()
     list(APPEND NEMI_RUNTIME_SRC engine/render/PrismaDlssStub.cpp)
 endif()
 add_library(nemi_runtime OBJECT ${NEMI_RUNTIME_SRC})
+if(APPLE)
+    nemi_fledge_add_metal(nemi_runtime)
+endif()
 # GPU of machines with two of them (docs/gpu-choice.md): game.json "gpu", written here by nemibuild.
 set(NEMI_GPU_PREFERENCE "high-performance" CACHE STRING "GPU to ask for: high-performance, low-power or system")
 set_property(CACHE NEMI_GPU_PREFERENCE PROPERTY STRINGS high-performance low-power system)
@@ -3051,13 +3054,13 @@ endif()
 # NEREID world headers are engine code (engine/world/nereid): the runtime links no library package.
 
 if(APPLE)
-    set_source_files_properties(engine/gfx/metal/GfxMetal.mm engine/platform/apple/PluginsApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    set_source_files_properties(engine/platform/apple/PluginsApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(nemi_runtime PUBLIC nemi_apple)
     target_link_libraries(nemi_runtime PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     if(NEMI_PLATFORM STREQUAL "macos")
         target_link_libraries(nemi_runtime PUBLIC "-framework Cocoa")
     else()
-        # UIKit no longer re-exports CoreGraphics to the linker; GfxMetal and views use its rectangles.
+        # UIKit no longer re-exports CoreGraphics to the linker; Metal and views use its rectangles.
         target_link_libraries(nemi_runtime PUBLIC "-framework UIKit" "-framework CoreGraphics")
         if(_nemi_ar_native STREQUAL "arkit")
             target_link_libraries(nemi_runtime PUBLIC "-framework ARKit" "-framework AVFoundation")
@@ -6594,7 +6597,7 @@ if(NEMI_BUILD_STRATA)
         if(NEMI_PLATFORM STREQUAL "macos")
             enable_language(OBJCXX)
             target_sources(nemi_strata_spatial_benchmark PRIVATE
-                tests/render/strata_spatial_benchmark_metal.mm engine/gfx/metal/GfxMetal.mm)
+                tests/render/strata_spatial_benchmark_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             set_source_files_properties(tests/render/strata_spatial_benchmark_metal.mm
                 PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_strata_spatial_benchmark PRIVATE Threads::Threads
@@ -6731,7 +6734,7 @@ if(NEMI_BUILD_STRATA)
     # runtime. Keep it manual/opt-in: focused CPU/mocked CTests have no window.
     option(NEMI_STRATA_METAL_GPU_TESTS "Build actual Strata Metal GPU parity runner" OFF)
     if(NEMI_STRATA_METAL_GPU_TESTS AND NEMI_PLATFORM STREQUAL "macos")
-        add_executable(nemi_strata_metal_mesh_pages tests/render/strata_metal_mesh_pages.mm engine/gfx/metal/GfxMetal.mm)
+        add_executable(nemi_strata_metal_mesh_pages tests/render/strata_metal_mesh_pages.mm $<TARGET_OBJECTS:nemi_metal>)
         target_compile_options(nemi_strata_metal_mesh_pages PRIVATE -fobjc-arc)
         target_link_libraries(nemi_strata_metal_mesh_pages PRIVATE nemi_fledge nemi_strata_portable
             Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
@@ -6742,7 +6745,7 @@ if(NEMI_BUILD_STRATA)
         target_compile_options(nemi_metal_lod_fade PRIVATE -fobjc-arc)
         target_link_libraries(nemi_metal_lod_fade PRIVATE "-framework Metal" "-framework Foundation")
         add_test(NAME metal_lod_fade COMMAND nemi_metal_lod_fade)
-        add_executable(nemi_metal_two_pass_hiz tests/render/metal_two_pass_hiz.mm engine/gfx/metal/GfxMetal.mm)
+        add_executable(nemi_metal_two_pass_hiz tests/render/metal_two_pass_hiz.mm $<TARGET_OBJECTS:nemi_metal>)
         target_include_directories(nemi_metal_two_pass_hiz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         set_source_files_properties(tests/render/metal_two_pass_hiz.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_link_libraries(nemi_metal_two_pass_hiz PRIVATE nemi_fledge Threads::Threads
@@ -7619,7 +7622,7 @@ if(NEMI_BUILD_TESTS AND NEMI_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
         # Use the production runtime archive: MetalShaderAssets now needs
         # PlatformCommon::readContentFile, with the platform/pack/plugin
         # dependencies already owned by the runtime. Do not compile a
-        # duplicate GfxMetal.mm or provide a test-only content-reader stub.
+        # second Metal backend or provide a test-only content-reader stub.
         add_executable(nemi_macro_gpu_screen_metal tests/render/macro_gpu_screen_native.cpp)
         target_compile_definitions(nemi_macro_gpu_screen_metal PRIVATE NEMI_MACRO_TEST_METAL=1)
         target_link_libraries(nemi_macro_gpu_screen_metal PRIVATE
@@ -7726,7 +7729,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos"
    AND NEMI_TEXTURE_METAL_GPU_TESTS)
     add_executable(nemi_metal_texture_gpu_test
         tests/render/metal_texture_gpu.mm
-        engine/gfx/metal/GfxMetal.mm)
+        $<TARGET_OBJECTS:nemi_metal>)
     target_include_directories(nemi_metal_texture_gpu_test
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_source_files_properties(tests/render/metal_texture_gpu.mm
@@ -7748,7 +7751,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos"
    AND NEMI_TEXTURE_METAL_ICB_GPU_TESTS)
     add_executable(nemi_metal_texture_icb_graph_gpu_test
         tests/render/metal_icb_graph_gpu.mm
-        engine/gfx/metal/GfxMetal.mm)
+        $<TARGET_OBJECTS:nemi_metal>)
     target_include_directories(nemi_metal_texture_icb_graph_gpu_test
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_source_files_properties(tests/render/metal_icb_graph_gpu.mm
@@ -7846,7 +7849,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos"
    AND NEMI_TEXTURE_METAL_VT_BILINEAR_GPU_TESTS)
     add_executable(nemi_metal_vt_bilinear_gpu_test
         tests/render/metal_vt_bilinear_gpu.mm
-        engine/gfx/metal/GfxMetal.mm)
+        $<TARGET_OBJECTS:nemi_metal>)
     target_include_directories(nemi_metal_vt_bilinear_gpu_test
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_source_files_properties(tests/render/metal_vt_bilinear_gpu.mm
@@ -8025,7 +8028,7 @@ endif()
 # Explicitly compiles the production Metal backend without linking PlatformMac's main().
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
     add_executable(nemi_spectrafx_metal_rhi_test
-        tests/spectrafx_metal_rhi.mm engine/gfx/metal/GfxMetal.mm)
+        tests/spectrafx_metal_rhi.mm $<TARGET_OBJECTS:nemi_metal>)
     target_include_directories(nemi_spectrafx_metal_rhi_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_options(nemi_spectrafx_metal_rhi_test PRIVATE "-fobjc-arc")
@@ -9678,14 +9681,14 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     if(NEMI_PLATFORM STREQUAL "macos")
         option(NEMI_SPATIUM_METAL_GPU_TESTS "Build native Metal SPATIUM parity runner" OFF)
         if(NEMI_SPATIUM_METAL_GPU_TESTS)
-            add_executable(nemi_splat_gpu_metal tests/render/splat_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_splat_gpu_metal tests/render/splat_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_splat_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_splat_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/splat_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_splat_gpu_metal PRIVATE nemi_fledge nemi_splat Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME splat_gpu_metal COMMAND nemi_splat_gpu_metal)
             set_tests_properties(splat_gpu_metal PROPERTIES LABELS "SPLAT;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
-            add_executable(nemi_spatium_gpu_metal tests/render/spatium_gpu_metal.mm engine/gfx/metal/GfxMetal.mm
+            add_executable(nemi_spatium_gpu_metal tests/render/spatium_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>
                 engine/spatial/CubeSphere.cpp engine/core/FixedMath.cpp engine/core/Fixed.cpp)   # stage 48/49 sphere fixtures
             target_include_directories(nemi_spatium_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_spatium_gpu_metal PRIVATE cxx_std_20)
@@ -9695,14 +9698,14 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             # Debug CPU references dominate the runtime (Metal Debug gate 229 s, Release 18 s).
             set_tests_properties(spatium_gpu_metal PROPERTIES LABELS "SPATIUM;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             # Twin bench on Metal (same cases as nemi_twin_bench_vulkan / _gles)
-            add_executable(nemi_twin_bench_metal apps/twinbench/twin_bench_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_twin_bench_metal apps/twinbench/twin_bench_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_twin_bench_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_twin_bench_metal PRIVATE cxx_std_20)
             set_source_files_properties(apps/twinbench/twin_bench_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_twin_bench_metal PRIVATE nemi_engine nemi_fledge Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME twin_bench_metal COMMAND nemi_twin_bench_metal --reps 3 --sizes 2)
             set_tests_properties(twin_bench_metal PROPERTIES LABELS "GPU;METAL" TIMEOUT 900 SKIP_RETURN_CODE 77)
-            add_executable(nemi_nav_gpu_metal tests/render/nav_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_nav_gpu_metal tests/render/nav_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_nav_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_nav_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/nav_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
@@ -9712,7 +9715,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             add_test(NAME nav_gpu_metal COMMAND nemi_nav_gpu_metal)
             set_tests_properties(nav_gpu_metal PROPERTIES LABELS "NAV;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             # Game ORCA through the runtime CPU/GPU switch (same check as game_orca_gpu_vulkan / _gles)
-            add_executable(nemi_game_orca_gpu_metal tests/compute/game_orca_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_game_orca_gpu_metal tests/compute/game_orca_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_game_orca_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_game_orca_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/compute/game_orca_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
@@ -9720,7 +9723,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             add_test(NAME game_orca_gpu_metal COMMAND nemi_game_orca_gpu_metal)
             set_tests_properties(game_orca_gpu_metal PROPERTIES LABELS "NAV;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             # GPU twins of library/engine compute algorithms outside SPATIUM and NAV (integer noise, ...)
-            add_executable(nemi_compute_gpu_metal tests/render/compute_gpu_metal.mm engine/gfx/metal/GfxMetal.mm engine/game/gen/GenNoise.cpp engine/fx/SpectraFxGpuParticles.cpp engine/video/VideoColor.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
+            add_executable(nemi_compute_gpu_metal tests/render/compute_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal> engine/game/gen/GenNoise.cpp engine/fx/SpectraFxGpuParticles.cpp engine/video/VideoColor.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
             target_include_directories(nemi_compute_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_compute_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/compute_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
@@ -9730,21 +9733,21 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_compile_definitions(nemi_compute_gpu_metal PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
             add_test(NAME compute_gpu_metal COMMAND nemi_compute_gpu_metal)
             set_tests_properties(compute_gpu_metal PROPERTIES LABELS "GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
-            add_executable(nemi_video_mocap_gpu_metal tests/render/video_mocap_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_video_mocap_gpu_metal tests/render/video_mocap_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_video_mocap_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_video_mocap_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/video_mocap_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_video_mocap_gpu_metal PRIVATE nemi_fledge NEMI::animation_ecs Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME video_mocap_gpu_metal COMMAND nemi_video_mocap_gpu_metal)
             set_tests_properties(video_mocap_gpu_metal PROPERTIES LABELS "GPU;METAL;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
-            add_executable(nemi_motion_director_gpu_metal tests/render/motion_director_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_motion_director_gpu_metal tests/render/motion_director_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_motion_director_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_motion_director_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/motion_director_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_motion_director_gpu_metal PRIVATE nemi_fledge NEMI::animation_ecs Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME motion_director_gpu_metal COMMAND nemi_motion_director_gpu_metal)
             set_tests_properties(motion_director_gpu_metal PROPERTIES LABELS "GPU;METAL;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
-            add_executable(nemi_bake_gpu_metal tests/bake/bake_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_bake_gpu_metal tests/bake/bake_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_bake_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_bake_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/bake/bake_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
@@ -10535,7 +10538,7 @@ if(NEMI_BUILD_TESTS AND NEMI_TEXTURE_GRAPH_GPU_COPY_TESTS)
         set_tests_properties(texture_graph_gpu_copy_vulkan PROPERTIES LABELS "TEXTURE_GRAPH;GPU;Vulkan" TIMEOUT 120 RUN_SERIAL TRUE)
     endif()
     if(NEMI_PLATFORM STREQUAL "macos")
-        add_executable(nemi_texture_graph_gpu_copy_metal_test tests/render/texture_graph_gpu_copy_metal.mm engine/gfx/metal/GfxMetal.mm)
+        add_executable(nemi_texture_graph_gpu_copy_metal_test tests/render/texture_graph_gpu_copy_metal.mm $<TARGET_OBJECTS:nemi_metal>)
         target_include_directories(nemi_texture_graph_gpu_copy_metal_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_options(nemi_texture_graph_gpu_copy_metal_test PRIVATE "-fobjc-arc")
         target_compile_features(nemi_texture_graph_gpu_copy_metal_test PRIVATE cxx_std_20)
@@ -10584,7 +10587,7 @@ if(NEMI_BUILD_TESTS AND NEMI_TEXTURE_GRAPH_GPU_TESTS)
         set_tests_properties(texture_graph_vulkan_offscreen PROPERTIES LABELS "TEXTURE_GRAPH;GPU;Vulkan;EDITOR" TIMEOUT 240 RUN_SERIAL TRUE)
     endif()
     if(NEMI_PLATFORM STREQUAL "macos")
-        add_executable(nemi_texture_graph_metal_gpu_test tests/render/texture_graph_gpu_acceptance_metal.mm engine/gfx/metal/GfxMetal.mm)
+        add_executable(nemi_texture_graph_metal_gpu_test tests/render/texture_graph_gpu_acceptance_metal.mm $<TARGET_OBJECTS:nemi_metal>)
         target_compile_options(nemi_texture_graph_metal_gpu_test PRIVATE "-fobjc-arc")
         target_compile_features(nemi_texture_graph_metal_gpu_test PRIVATE cxx_std_20)
         target_link_libraries(nemi_texture_graph_metal_gpu_test PRIVATE nemi_fledge NEMI::texture_graph_gpu Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
@@ -10855,7 +10858,7 @@ endif()
 # The producer is Debug-only; a Release (NDEBUG) build exits 77 (skipped).
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
     add_executable(nemi_markup_causes_metal tests/markup/markup_causes.cpp tests/markup/markup_causes_metal.mm
-        engine/render/ImGuiLayer.cpp engine/gfx/metal/GfxMetal.mm)
+        engine/render/ImGuiLayer.cpp $<TARGET_OBJECTS:nemi_metal>)
     target_compile_definitions(nemi_markup_causes_metal PRIVATE NEMI_CAUSES_METAL=1)
     set_source_files_properties(tests/markup/markup_causes_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(nemi_markup_causes_metal PRIVATE nemi_engine nemi_imgui nemi_i18n_tables

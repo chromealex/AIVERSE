@@ -1,6 +1,6 @@
 // SpectraFX Stage 98: exercise the real gfx::Device Metal RHI with two
 // independent offscreen cameras, GPU-written particles, and 3-slot retirement.
-// No FPS/RTS/Editor code. This fixture links production GfxMetal.mm.
+// No FPS/RTS/Editor code. This fixture links production MetalDevice.mm.
 // Tests should SKIP (77), never claim PASS, when no usable Metal device exists.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>

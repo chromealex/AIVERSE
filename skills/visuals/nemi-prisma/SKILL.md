@@ -1460,7 +1460,7 @@ any further edits, plus the Stage96 baseline.
 ## Stage97 follow-up — MetalDevice scope and frame ownership
 
 Real Apple Mac Studio Stage97 Release build FAILED in
-`engine/gfx/metal/GfxMetal.mm`: `completedFrameSerial()` was missing
+`engine/gfx/metal/fledge/MetalDevice.mm`: `completedFrameSerial()` was missing
 its closing `}`, causing a cascade of abstract-class and missing-member
 errors for `MetalDevice`. The feature-branch fix inserts exactly
 one brace before `gpuSubmissionFence()`, with GPU fence semantics unchanged.

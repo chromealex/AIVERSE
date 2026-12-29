@@ -1200,7 +1200,7 @@ fixture and ran it on Mac Studio. The prior GPU cluster compute parity
 ```
 
 This does **not** prove a vertex/index geometry bug. Inspection of
-`GfxMetal.mm` revealed a test scheduling defect: when the current
+`MetalDevice.mm` revealed a test scheduling defect: when the current
 drawable is `framebufferOnly`, `captureNextFrame` sets
 `captureDelay_=1` and the requested image is copied in a *later*
 frame. The fixture requested its captures on frames 8, 19, 30 and
@@ -1340,7 +1340,7 @@ second GPU geometry pool.
   failure. The callback fires on the owning device thread at a later
   `beginFrame`. The caller must schedule it after the writing pass
   and keep the texture alive until the command completes.
-- `engine/gfx/metal/GfxMetal.mm`: bounded, non-stalling Metal
+- `engine/gfx/metal/fledge/MetalDevice.mm`: bounded, non-stalling Metal
   `Depth32Float` private-texture-to-shared-buffer GPU blit. It only
   accepts non-multisampled 2D depth texture; rejects open encoders,
   invalid handles, unsupported format, dimensions over 4096², more
