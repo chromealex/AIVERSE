@@ -68,6 +68,13 @@ def shared_vectors(header):
     return re.sub(r"^typedef struct (vec[234]) .*$", r"#ifndef FLEDGE_\1\n#define FLEDGE_\1\n\g<0>\n#endif", header, flags=re.M)
 
 
+def with_sizes(code):
+    """Memory functions of C that Fledge code declares with `long` for a size, which is no size_t on 32 bits: WebAssembly stops at a call
+    of a function with another type than it has."""
+    return re.sub(r"^extern (?:void|void \*|(int32_t)) (x_mem(?:cpy|move|cmp))\(void \*, void \*, u?int64_t\)",
+                  lambda m: f"extern {m[1] or 'void *'} {m[2]}(void *, void *, size_t)", code, flags=re.M)
+
+
 def without_local_paths(code):
     """The table of source files, for messages about errors, names the packages by their place on this computer."""
     def clean(match):
@@ -211,9 +218,9 @@ def make(name, compiler, folder, made_by=""):
             done.result()
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
     if name in ONLY_64_BITS:
-        code = wide_only(with_inlined_values(without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8"))), made_by)
+        code = wide_only(with_inlined_values(with_sizes(without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8")))), made_by)
     else:
-        wide, narrow = (with_inlined_values(with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8"))))
+        wide, narrow = (with_inlined_values(with_likely_loops(with_sizes(without_local_paths((folder / file).read_text(encoding="utf-8")))))
                         for file in (f"{name}.c", f"{name}32.c"))
         narrow = without_glue(name, narrow)
         if not LAYOUT.search(wide):
