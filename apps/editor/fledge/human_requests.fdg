@@ -1,0 +1,275 @@
+// Requests of the page that makes people in Studio (studio.human*): the name of a person as a type of the game, the clips next to a model,
+// the brush for faces, clothes that a model brings along, the names of pictures. Files and the preview stay with the host,
+// apps/studio-native/StudioHumanCreator.cpp.
+// GPU-TWIN: exempt — one request of a person.
+// SIMD: exempt — as above.
+use game_data as data
+use json_tree
+use ops
+
+fn _value(at: data.Node) -> f64 = at.kind==data.NUMBER&&is_f64(at.text) ? f64(at.text) : 1.0e308*10.0
+
+fn _is_finite(x: f64) -> bool = x-x==0.0
+
+fn _is_on(p: data.Node, name: str) -> bool = data.member(p, name).kind==data.TRUTH&&data.member(p, name).text=="true"
+
+fn _is_letter(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'
+
+fn _is_digit(c: int) -> bool = c>='0'&&c<='9'
+
+fn _is_type_name(name: str) -> bool {
+	let letters = data.bytes_of(name)
+	if len(letters)==0||len(letters)>48||_is_digit(letters[0]) { return false }
+	for c in letters { if !_is_letter(c)&&!_is_digit(c)&&c!='_' { return false } }
+	return true
+}
+
+fn _is_inside(path: str) -> bool = path!=""&&!starts_with(path, "/")&&!contains(path, "..")
+
+fn _name_of(path: str) -> str {
+	let parts = split(path, "/")
+	return parts[len(parts)-1]
+}
+
+// {"type", "path"}: may the person become a type of the game?
+fn _type(a: ops.Ask) -> data.Node! {
+	if !_is_type_name(ops.text_param(a, "type", "")) { fail("Имя типа: латиница, цифры и _ (до 48 символов)") }
+	let path = ops.text_param(a, "path", "")
+	let name = _name_of(path)
+	let is_model = ends_with(name, ".glb")&&name!=".glb"||ends_with(name, ".gltf")&&name!=".gltf"
+	if !_is_inside(path)||!is_model { fail("Нужна модель персонажа .glb из content") }
+	return data.nothing()
+}
+
+fn _pair(name: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, name, value)
+	return out
+}
+
+fn _number(text: str) -> data.Node = data.Node { kind: data.NUMBER, text: text, names: [], items: [] }
+
+// {"type", "name", "model": its file in the project, "known": does the game have the type already}: what goes into the rules.
+fn _record(a: ops.Ask) -> data.Node! {
+	let kind = ops.text_param(a, "type", "")
+	let view = data.new_object()
+	data.put(view, "model", data.member(a.params, "model"))
+	data.put(view, "height", _number("1.8"))
+	let of = _pair("view", view)
+	if !ops.flag_param(a, "known") {
+		let name = ops.text_param(a, "name", "")
+		data.put(of, "name", data.text_of(name=="" ? kind : name))
+		data.put(of, "move", _pair("speed", _number("3")))
+		data.put(of, "health", _pair("max", _number("100")))
+	}
+	let out = data.new_object()
+	data.put(out, "path", data.text_of("types"))
+	data.put(out, "value", _pair(kind, of))
+	return out
+}
+
+// ---- clips next to a model
+
+fn _clips(a: ops.Ask) -> data.Node {
+	let given = data.member(a.params, "doc")
+	if data.has_name(given, "format") { return given }
+	let out = data.new_object()
+	for i in 0..len(given.names) { data.put(out, given.names[i], given.items[i]) }
+	data.put(out, "format", data.text_of("aiverse-clips"))
+	data.put(out, "version", ops.whole_node(1))
+	data.put(out, "keepSource", ops.truth(true))
+	data.put(out, "clips", data.new_list())
+	return out
+}
+
+// {"name", "file", "there": is it a file of the project, "beside": the file as the model names it, "clip", "doc"}
+fn _clip_add(a: ops.Ask) -> data.Node! {
+	if !_is_inside(ops.text_param(a, "file", ""))||!ops.flag_param(a, "there") { fail("Выберите файл анимации из content") }
+	let name = ops.text_param(a, "name", "")
+	if name==""||len(name)>64 { fail("Имя клипа: 1..64 символа") }
+	let doc = _clips(a)
+	let list = data.member(doc, "clips")
+	if len(list.items)>=64 { fail("Не больше 64 клипов") }
+	for clip in list.items { if data.text_in(clip, "name", "")==name { fail("Клип «"+name+"» уже есть") } }
+	let clip = data.new_object()
+	data.put(clip, "name", data.text_of(name))
+	data.put(clip, "file", data.member(a.params, "beside"))
+	if ops.text_param(a, "clip", "")!="" { data.put(clip, "clip", data.member(a.params, "clip")) }
+	push(list.items, clip)
+	return doc
+}
+
+fn _clip_remove(a: ops.Ask) -> data.Node! {
+	let doc = _clips(a)
+	let list = data.member(doc, "clips")
+	let rest: [data.Node] = []
+	for clip in list.items {
+		if data.text_in(clip, "name", "")!=ops.text_param(a, "name", "")||!data.has_name(clip, "file") { push(rest, clip) }
+	}
+	if len(rest)==len(list.items) { fail("Нет такого внешнего клипа") }
+	list.items = rest
+	return doc
+}
+
+fn _clip_list(a: ops.Ask) -> data.Node! {
+	let out = data.new_list()
+	for clip in data.member(_clips(a), "clips").items {
+		if !data.has_name(clip, "file") { continue }
+		let row = _pair("name", data.member(clip, "name"))
+		data.put(row, "file", data.member(clip, "file"))
+		push(out.items, row)
+	}
+	return _pair("external", out)
+}
+
+// ---- the brush for faces
+
+// {"params", "armed", "face": are there parts of a face}: what changes of the brush.
+fn _brush(a: ops.Ask) -> data.Node! {
+	let p = data.member(a.params, "params")
+	let out = data.new_object()
+	if data.has_name(p, "enabled") { data.put(out, "armed", ops.truth(_is_on(p, "enabled"))) }
+	if data.has_name(p, "radius") {
+		let radius = _value(data.member(p, "radius"))
+		if !(radius>=0.01&&radius<=1.0) { fail("Brush radius must be 0.01..1") }
+		data.put(out, "radius", data.member(p, "radius"))
+	}
+	if data.has_name(p, "strength") {
+		let strength = _value(data.member(p, "strength"))
+		if !(strength>0.0&&strength<=0.25) { fail("Brush strength must be 0..0.25") }
+		data.put(out, "strength", data.member(p, "strength"))
+	}
+	if data.has_name(p, "mode") {
+		let mode = data.text_in(p, "mode", "")
+		if mode!="push"&&mode!="pull" { fail("Brush mode is push or pull") }
+		data.put(out, "pull", ops.truth(mode=="pull"))
+	}
+	if data.has_name(p, "symmetry") { data.put(out, "symmetry", ops.truth(_is_on(p, "symmetry"))) }
+	let armed = data.has_name(out, "armed") ? _is_on(out, "armed") : ops.flag_param(a, "armed")
+	if armed&&!ops.flag_param(a, "face") { fail("Сначала выберите меши лица: «Лицо → Пропорции и импорт»") }
+	return out
+}
+
+fn _is_place(at: data.Node) -> bool = at.kind==data.LIST&&len(at.items)==3&&at.items[0].kind==data.NUMBER&&at.items[1].kind==data.NUMBER&&
+	at.items[2].kind==data.NUMBER
+
+fn _stroke(a: ops.Ask) -> data.Node! {
+	for name in ["point", "normal"] { if !_is_place(data.member(a.params, name)) { fail("Sculpt "+name+" must be [x,y,z]") } }
+	return data.nothing()
+}
+
+// ---- the window that makes a person of numbers
+
+// {"params", "key", "low", "high"}
+fn _bounded(a: ops.Ask) -> data.Node! {
+	let key = ops.text_param(a, "key", "")
+	let at = data.member(data.member(a.params, "params"), key)
+	let value = _value(at)
+	if !_is_finite(value)||value<ops.number_param(a, "low", 0.0)||value>ops.number_param(a, "high", 0.0) { fail("Human Creator: invalid "+key) }
+	return at
+}
+
+fn _shift(a: ops.Ask) -> data.Node! {
+	if !_is_place(data.member(a.params, "translation")) { fail("Human Creator: translation must be [x,y,z]") }
+	return data.nothing()
+}
+
+fn _back(a: ops.Ask) -> data.Node! {
+	let of = ops.text_param(a, "target", "dna")
+	if of!="dna"&&of!="rig"&&of!="skin" { fail("Human Creator: undo target must be dna, rig or skin") }
+	return data.text_of(of)
+}
+
+fn _camera(a: ops.Ask) -> data.Node! {
+	let view = ops.text_param(a, "view", "")
+	if view!="face"&&view!="torso"&&view!="full" { fail("Camera view is face, torso or full") }
+	return _pair("view", data.text_of(view))
+}
+
+// ---- clothes
+
+fn _whole_places(of: data.Node) {
+	for name in ["translation", "rotation", "scale"] {
+		if data.has_name(of, name) { continue }
+		let zero = data.new_list()
+		for i in 0..3 { push(zero.items, ops.whole_node(name=="scale" ? 1 : 0)) }
+		data.put(of, name, zero)
+	}
+}
+
+// {"recipe", "assets": the files of the project by their paths}: the clothes that lie next to a model, with the identities of the files.
+fn _recipe(a: ops.Ask) -> data.Node! {
+	let recipe = data.member(a.params, "recipe")
+	let assets = data.member(a.params, "assets")
+	for socket in data.member(recipe, "sockets").items { _whole_places(socket) }
+	for item in data.member(recipe, "items").items {
+		_whole_places(item)
+		if !data.has_name(item, "finish") { data.put(item, "finish", data.text_of("source")) }
+		let model = data.member(assets, data.text_in(item, "asset", ""))
+		if data.text_in(model, "importer", "")!="model" { fail("Wardrobe model not found in project") }
+		data.put(item, "asset", data.member(model, "guid"))
+		for mask in data.member(item, "masks").items {
+			let picture = data.member(assets, data.text_in(mask, "texture", ""))
+			if data.text_in(picture, "importer", "")!="texture" { fail("Wardrobe mask not found in project") }
+			data.put(mask, "texture", data.member(picture, "guid"))
+		}
+	}
+	return recipe
+}
+
+// {"params", "previous": the saved look of that name or null}: a look belongs to one model.
+fn _look(a: ops.Ask) -> data.Node! {
+	let p = data.member(a.params, "params")
+	let before = data.member(a.params, "previous")
+	let own = data.has_name(p, "modelGuid")||data.has_name(p, "face")
+	let model = own ? data.text_in(p, "modelGuid", "") : ""
+	if own&&(model==""||!data.has_name(p, "face")) { fail("Supply both modelGuid and face") }
+	if data.has_name(before, "modelGuid")&&data.text_in(before, "modelGuid", "")!=model { fail("Preset belongs to a different model. Choose a new name.") }
+	return data.text_of(model)
+}
+
+fn _revision(a: ops.Ask) -> data.Node! {
+	let at = data.member(a.params, "revision")
+	if at.kind!=data.NUMBER||!(_value(at)>=0.0)||_value(at)!=f64(ops.whole_of(at, 0)) { fail("Invalid appearance revision") }
+	return ops.whole_node(ops.whole_of(at, 0))
+}
+
+fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a)?) }
+
+fn table() -> [ops.Op] = [_op("type", _type), _op("record", _record), _op("clip_add", _clip_add), _op("clip_remove", _clip_remove),
+	_op("clip_list", _clip_list), _op("brush", _brush), _op("stroke", _stroke), _op("bounded", _bounded), _op("shift", _shift), _op("back", _back),
+	_op("camera", _camera), _op("recipe", _recipe), _op("look", _look), _op("revision", _revision)]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "a person becomes a type" {
+	assert _said(_type, "{'type':'hero_1','path':'people/a.glb'}")=="null"
+	assert starts_with(_said(_type, "{'type':'1hero','path':'a.glb'}"), "Имя типа")&&starts_with(_said(_type, "{'type':'a','path':'../a.glb'}"), "Нужна")
+	assert _said(_record, "{'type':'a','model':'content/a.glb','known':true}")==
+		"{'path':'types','value':{'a':{'view':{'model':'content/a.glb','height':1.8}}}}"
+}
+
+test "clips of a model" {
+	let one = "{'format':'x','clips':[{'name':'run','file':'r.glb'},{'name':'own'}]}"
+	assert _said(_clip_list, "{'doc':"+one+"}")=="{'external':[{'name':'run','file':'r.glb'}]}"
+	assert _said(_clip_remove, "{'name':'run','doc':"+one+"}")=="{'format':'x','clips':[{'name':'own'}]}"
+	assert _said(_clip_remove, "{'name':'own','doc':"+one+"}")=="Нет такого внешнего клипа"
+	assert _said(_clip_add, "{'name':'run','file':'a','there':true,'doc':"+one+"}")=="Клип «run» уже есть"
+	assert contains(_said(_clip_add, "{'name':'b','file':'a','there':true,'beside':'../a','doc':{}}"), "'clips':[{'name':'b','file':'../a'}]")
+}
+
+test "the brush for faces" {
+	assert _said(_brush, "{'params':{'radius':0.5,'mode':'pull'}}")=="{'radius':0.5,'pull':true}"
+	assert _said(_brush, "{'params':{'radius':2}}")=="Brush radius must be 0.01..1"
+	assert starts_with(_said(_brush, "{'params':{'enabled':true}}"), "Сначала")
+}
+
+test "clothes get the identities of their files" {
+	let ask = "{'recipe':{'items':[{'asset':'a.glb','scale':[2,2,2],'masks':[{'texture':'m.png'}]}]},'assets':{'a.glb':{'guid':'1','importer':'model'},"
+	assert _said(_recipe, ask+"'m.png':{'guid':'2','importer':'texture'}}}")==
+		"{'items':[{'asset':'1','scale':[2,2,2],'masks':[{'texture':'2'}],'translation':[0,0,0],'rotation':[0,0,0],'finish':'source'}]}"
+	assert _said(_recipe, ask+"'m.png':{'guid':'2','importer':'model'}}}")=="Wardrobe mask not found in project"
+}

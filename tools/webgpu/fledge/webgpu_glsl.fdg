@@ -1,0 +1,115 @@
+// Shaders of the engine for WebGPU: GLSL is changed so that Tint can write WGSL from it, and the numbers of the varyings of two stages are
+// made to agree. A prelude and a few rewrites of text, never a change of what a shader does:
+//   * isnan and isinf test bits: WGSL has no NaN and no infinity, Tint refuses OpIsNan and OpIsInf;
+//   * uaddCarry and usubBorrow compare, imulExtended and umulExtended split into 16 bits: WGSL lacks the instructions;
+//   * memoryBarrier*() and groupMemoryBarrier() do nothing: the barrier() after them has the meaning in WGSL;
+//   * `writeonly` of storage buffers goes (WGSL can only read or read and write them); that of images stays;
+//   * push constants become a storage buffer that is only read, set 3, binding 0; std430 keeps each offset;
+//   * the bits of +-infinity become the largest finite number, those of NaN come from a private variable that Tint does not fold: constants
+//     of WGSL must be finite;
+//   * a vertex stage negates gl_Position.y after the remap of z. In WebGPU y of the clip space points up and rows of the picture go down, so
+//     the flip puts row 0 at the bottom, as in OpenGL and in Vulkan without a flip; reading of pictures and gl_FragCoord.y match theirs. The
+//     backend shows the picture through a flipped copy, as the one of Vulkan does.
+use regex
+
+const _REMAP = "gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;"
+
+fn _prelude() -> str {
+	return @"
+#define NEMI_WEBGPU 1
+uint nemi_nan_bits = 0x7fc00000u;
+bool nemi_isnan(float x){uint u=floatBitsToUint(x);return (u&0x7f800000u)==0x7f800000u&&(u&0x007fffffu)!=0u;}
+bvec2 nemi_isnan(vec2 v){return bvec2(nemi_isnan(v.x),nemi_isnan(v.y));}
+bvec3 nemi_isnan(vec3 v){return bvec3(nemi_isnan(v.x),nemi_isnan(v.y),nemi_isnan(v.z));}
+bvec4 nemi_isnan(vec4 v){return bvec4(nemi_isnan(v.x),nemi_isnan(v.y),nemi_isnan(v.z),nemi_isnan(v.w));}
+bool nemi_isinf(float x){return (floatBitsToUint(x)&0x7fffffffu)==0x7f800000u;}
+bvec2 nemi_isinf(vec2 v){return bvec2(nemi_isinf(v.x),nemi_isinf(v.y));}
+bvec3 nemi_isinf(vec3 v){return bvec3(nemi_isinf(v.x),nemi_isinf(v.y),nemi_isinf(v.z));}
+bvec4 nemi_isinf(vec4 v){return bvec4(nemi_isinf(v.x),nemi_isinf(v.y),nemi_isinf(v.z),nemi_isinf(v.w));}
+void nemi_umulExtended(uint a,uint b,out uint hi,out uint lo){
+ uint a0=a&0xffffu,a1=a>>16,b0=b&0xffffu,b1=b>>16;
+ uint p00=a0*b0,p01=a0*b1,p10=a1*b0,p11=a1*b1;
+ uint mid=(p00>>16)+(p01&0xffffu)+(p10&0xffffu);
+ lo=(p00&0xffffu)|(mid<<16);
+ hi=p11+(p01>>16)+(p10>>16)+(mid>>16);
+}
+void nemi_imulExtended(int a,int b,out int hi,out int lo){
+ uint uh,ul;nemi_umulExtended(uint(a),uint(b),uh,ul);
+ if(a<0)uh-=uint(b);
+ if(b<0)uh-=uint(a);
+ hi=int(uh);lo=int(ul);
+}
+uint nemi_uaddCarry(uint a,uint b,out uint carry){uint s=a+b;carry=s<a?1u:0u;return s;}
+uvec2 nemi_uaddCarry(uvec2 a,uvec2 b,out uvec2 carry){uvec2 s=a+b;carry=uvec2(lessThan(s,a));return s;}
+uint nemi_usubBorrow(uint a,uint b,out uint borrow){borrow=a<b?1u:0u;return a-b;}
+uvec2 nemi_usubBorrow(uvec2 a,uvec2 b,out uvec2 borrow){borrow=uvec2(lessThan(a,b));return a-b;}
+#define uaddCarry nemi_uaddCarry
+#define usubBorrow nemi_usubBorrow
+#define isnan nemi_isnan
+#define isinf nemi_isinf
+#define umulExtended nemi_umulExtended
+#define imulExtended nemi_imulExtended
+#define memoryBarrier()
+#define memoryBarrierBuffer()
+#define memoryBarrierShared()
+#define memoryBarrierImage()
+#define groupMemoryBarrier()
+"
+}
+
+fn _starts(line: str, at: int, with: str) -> bool { return at+len(with)<=len(line)&&line[at..at+len(with)]==with }
+
+// Where the prelude goes: after #version and the lines of #extension.
+fn _place(text: str) -> int {
+	var place = 0
+	var pos = 0
+	while pos<len(text) {
+		var end = pos
+		while end<len(text)&&text[end]!='\n' { end++ }
+		var first = pos
+		while first<end&&(text[first]==' '||text[first]=='\t') { first++ }
+		if first<end {
+			let line = text[first..end]
+			if _starts(line, 0, "#version")||_starts(line, 0, "#extension") {
+				place = min(end+1, len(text))
+			} else if line[0]!='/'&&!_starts(line, 0, "#define") {
+				break
+			}
+		}
+		pos = end+1
+	}
+	return place
+}
+
+// The buffer blocks that shaders may only write
+fn _readable(text: str) -> str {
+	var out = ""
+	var from = 0
+	for m in regex.find_all(@"\bwriteonly\b", text) {
+		var at = m.end
+		while at<len(text)&&!contains(";{}()", text[at..at+1]) { at++ }
+		if !regex.is_match(@"\bbuffer\b", text[m.end..at]) { continue }
+		out += text[from..m.start]
+		from = m.end
+	}
+	return out+text[from..]
+}
+
+// Ready for glslang
+fn prepared(source: str, vertex: bool) -> str {
+	let place = _place(source)
+	var text = _readable(source[..place]+_prelude()+source[place..])
+	text = regex.replace(@"layout\s*\(\s*push_constant\s*\)\s*uniform\b", text, "layout(std430, set = 3, binding = 0) readonly buffer")
+	text = regex.replace(@"uintBitsToFloat\s*\(\s*0x7[fF]800000u?\s*\)", text, "3.402823466e38")
+	text = regex.replace(@"uintBitsToFloat\s*\(\s*0x[fF][fF]800000u?\s*\)", text, "(-3.402823466e38)")
+	text = regex.replace(@"uintBitsToFloat\s*\(\s*0x[7fF][fF][89a-fA-F][0-9a-fA-F]{5}u?\s*\)", text, "uintBitsToFloat(nemi_nan_bits)")
+	if !vertex { return text }
+	var at = -1
+	var next = find(text, _REMAP)
+	while next>=0 { // the last one
+		at = next
+		let rest = find(text[at+1..], _REMAP)
+		next = rest<0 ? -1 : at+1+rest
+	}
+	return at<0 ? text : text[..at+len(_REMAP)]+"\n    gl_Position.y = -gl_Position.y;"+text[at+len(_REMAP)..]
+}

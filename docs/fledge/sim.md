@@ -12,6 +12,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | LIQUA: water with FLIP and APIC | `liquid_flip.fdg` | the step in `LiquaFlip.h` |
 | LIQUA: surface for pictures | `liquid_mesh.fdg` | the marching cubes in `LiquaMesh.h` |
 | Cloth | `cloth.fdg` | the solver in `Cloth.cpp` |
+| How often far cloths move | `cloth_lod.fdg` | the plan in `cloth/TemporalLod.cpp` |
 | Soft block of foam or gel under the hand, on the processor and the GPU | `volume.fdg`, `compute/shaders/volume.fdg` | `VolumeStep.inc`, `VolumeMetal.h.in` |
 | Destruction: debris that falls, rolls and topples, damage of a blast | `rubble.fdg` | the ticks in `Debris.h` |
 | Destruction: loads and bending of a building | `bearing.fdg` | the solver in `Load.h` |
@@ -35,6 +36,12 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Processes of the world: ECHO, AETHER, CIRCUIT, CROWD, EVOLVE, GRANULAR, IMPRINT, MORPH, SOCIETY | `processes.fdg` and a file with the name of each | `world/WorldProcesses.h`, `world/*Ecs.h` (their old place in `nemilib/world` leads there) |
 | PHYSIS on the ECS: sleeping chunks, response of the ground, storms and fronts that drift, pictures of the fields, contacts and strain of nature, things that break | `climate_grid.fdg`, `climate_chunks.fdg`, `climate_drift.fdg`, `climate_picture.fdg`, `nature_touch.fdg` | `physis/PhysisEnvironment.h`, `PhysisStreaming.h`, `PhysisStorm.h`, `PhysisDiagnostics.h`, `PhysisNature*.h`, `PhysisFractureOutbox.h` |
 | What a map says about PHYSIS, edits of its fields | `climate_files.fdg`, `climate_edits.fdg` | `physis/PhysisProjectConfig.h`, `Physis*Assets.h`, `PhysisFieldChangePlan.h`, `PhysisFieldRuntime.h` |
+| What the eye gets of the weather: fronts, funnels, hurricanes, lightning, clouds, rain | `seen_weather.fdg` | `world/PhysisWeatherPresentation.h`, `PhysisSkyBridge.h` |
+| Plants that nature broke, where its pictures look, the wind for plants and water, rules of a map for them | `plant_falls.fdg`, `nature_places.fdg` | `world/PhysisNatureFallHost.h`, `PhysisNaturePresentation.h`, `PhysisNatureRuntimeConfig.h`, parts of `PhysisNatureRuntime.h` |
+| Plates that answer to shots, the item of a station | `plates.fdg` | `mechanics/EcsReactiveTargets.h` |
+| Magazines, shots of a tick, windups and recoveries, health that grows back | `weapon_clock.fdg` | the rules in `mechanics/EcsTimedMechanics.h`, `EcsWeaponLaunchSystems.h`, `AttackTiming.h` |
+| Hits handed on (NEXUS), exact transfers (TRANSMUTE) | `trades.fdg` | the rules in `mechanics/EcsDamageSystems.h`, `EcsTransmute.h` |
+| Tones that break things and their way through a building; shadows that carry | `resonance.fdg`, `umbra.fdg` | `mechanics/Resonance.h`, `world/ResonanceLinks.h`, `mechanics/Umbra.h`, `UmbraSupport.h` |
 | Snow on planets | `planet_snow.fdg` | `world/PhysisPlanetSnow*.h` |
 | Statuses of an actor: slow, held, stunned, burning | `status_rules.fdg` | the rules in `mechanics/StatusEffects.h` |
 | When bosses come, what a boss does | `boss_schedule.fdg`, `boss_brain.fdg` | the steps in `mechanics/BossSchedule.h`, `BossEncounter.h` |
@@ -96,7 +103,25 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | SYNAPSE: the kernels of neural networks | `neural.fdg` | `NeuralOps.h`, `NeuralQuant.h` |
 | SYNAPSE: ONNX files and plans | `neural_model.fdg`, `neural_onnx.fdg`, `neural_plan.fdg` | `OnnxReader.cpp`, the planner of `NeuralSession.cpp` |
 | SYNAPSE: pictures for image networks, files of training examples | `neural_picture.fdg`, `neural_examples.fdg` | `NeuralImage.cpp`, `NeuralDataset.cpp` |
+| Models from documents: parts, joints, meshes, materials, bakes, fur, clips, report; the inspector | `document_*.fdg`, `model_shape.fdg`, `model_build.fdg`, `model_paint.fdg`, `model_scene.fdg`, `model_inspect.fdg` | `Document.cpp`, `Parts.cpp`, `Generators.cpp`, `Joints.cpp`, `MeshOps.cpp`, `TextureBake.cpp`, `Inspector.cpp` of `libraries/modeling` |
+| Questions about models: measures, bodies and joints of physics, room of a joint, pieces, snapping, placing, picking, drags, strokes, weights, clips, copies | `scene_tools.fdg`, `model_measure.fdg`, `model_motion.fdg`, `model_break.fdg`, `model_place.fdg`, `model_recipes.fdg` | `Describe.cpp`, `Collision.cpp`, `Joints.cpp`, `Fracture.cpp`, `Destruction.cpp`, `Edges.cpp`, `Viewport.cpp`, `Recipes.cpp` of `libraries/modeling` |
 | Streets: the net of roads, curved roads, drivers, ways on foot | `traffic.fdg` | `mechanics/Traffic.h` |
+| Wide roads for large vehicles, a way around a jam (package graphs) | `traffic_ways.fdg` | `mechanics/traffic/TrafficRoutes.h` |
+| Scenes of a story: lines, choices, people, consequences | `story_scenes.fdg`, `keyed.fdg` | the rules in `nemilib/mechanics/NarrativeScenes.h` |
+| Small stories: places, choices, facts | `small_stories.fdg`, `keyed.fdg` | `mechanics/Narrative.h` |
+| Kicks, spread and projectiles of hand weapons | `small_arms.fdg` | `mechanics/Weapons.h` |
+| Pedals from keys and sticks | `vehicle.fdg` | `mechanics/VehicleDrive.h` |
+| Promised parts of a stock | `stock.fdg` | `toolkit/Reservations.h` |
+| What a mind remembers to have seen, what a bot is told of it | `sightings.fdg` | `nemilib/systems/Perception.h`, `nemilib/bots/SensesPerception.h` |
+| Actions one after another, what may be done with something | `stages.fdg` | `nemilib/systems/Sequence.h`, `Interactions.h` |
+| Treaties that machines offer each other | `treaty_offers.fdg` | `mechanics/AiTreatyPolicy.h` |
+| Rests between waves | `wave_rests.fdg` | `mechanics/EncounterPacing.h` |
+| Pairs of magnets (many at once: the kernel `polaris.fdg`) | `magnets.fdg` | `mechanics/Polaris.h` |
+| Pieces of the ground of planets for the physics, digging | `planet_tiles.fdg` | `nemilib/world/PlanetTerrain*.h`, `GranularPlanetSoilGeometry.h` |
+| Whose turn it is to work in a tick | `entity_turns.fdg` | `nemilib/world/WorldProcessEntityBudget.h` |
+| Lamps and tyre marks of cars | `car_lights.fdg` | `nemilib/mechanics/vehicle-fx/` |
+| Places of things that are free, the best first | `smart_places.fdg` | `nemilib/BehaviorSmartObjects.h` |
+| A whole fight of a scripted hero with a boss | `boss_fight.fdg` | `nemilib/mechanics/EncounterScenario.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
 games open.
@@ -140,6 +165,7 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Perks: stat of 12 perks, open an offer, select | 0.14 us, 3.1 us, 0.14 us | 0.13 us, 4.0 us, 0.36 us |
 | A summon, the view of a banner, one tick of 200 orbs | 0.42 us, 0.07 us, 2.1 us | 0.80 us, 0.14 us, 2.9 us: the way from C++ |
 | 60 ticks of statuses, of a boss schedule, 120 ticks of a boss, 60 ticks of a mob, with the checks of a random test | 22 us, 23 us, 48 us, 50 us | 32 us, 46 us, 70 us, 51 us: the way from C++ |
+| A tick of a whole fight with a boss | 9.0 us | 4.7 us |
 | 40 ticks of a building that breaks, with the checks of a random test | 657 us | 261 us |
 | 60 ticks of wounds, 120 of trains, with the checks of a random test | 133 us, 56 us | 176 us, 66 us: the way from C++ |
 | Damage, seats, grip of a vehicle, a random test of each | 30 us, 26 us, 12 us | 50 us, 36 us, 15 us: the way from C++ |
@@ -250,6 +276,9 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Models: a picture as a model, views and likeness | 937 ms | 932 ms |
 | Models: 600 random volumes, cables, letters, logos and outlines | 1.8 s | 2.2 s: tune the volumes |
 | Models: all documents of `examples/modeling` | 8 to 14 s | 7.0 s |
+| Models: 4000 whole documents with their files, pictures and the inspector | 19.8 s | 13 to 17 s |
+| Models: 2000 questions of tools (bodies, pieces, snapping, drags, strokes, clips, joints) | 10.4 s, of it joints 8.8 s | 11.6 s, of it joints 9.8 s |
+| Models: one pick on the picture, a snap | 0.03 ms, 0.08 ms | 0.11 ms, 0.15 ms: tune, the whole model is handed over for each |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
@@ -275,6 +304,10 @@ Microseconds, C++ and Fledge, with 3,000 things of nature and a grid of 256 x 25
 6.3 and 2.0, sleeping chunks 3.8 and 2.1, active cells 324 and 311, a picture of a field 1652 and 744, one of the wind 7850 and 836, tiles of a picture 2356 and 1646, 4,096
 questions about the surroundings 154 and 135, storms 12.9 and 3.2. A planet with 2,400 cells of snow: beginning 1700 and 1200, a tick 1080 and 880. A plan for 2,000 fields 490
 and 510.
+
+A frame of the weather for the eye 1.78 and 2.45, of the sky 1.62 and 1.54, of nature with 64 x 64 cells 567 and 536, the wind for plants 7.91 and 7.93.
+
+A tone through a building of 1,000 members 251 and 149 microseconds; projecting a shadow 26 and 23 nanoseconds, being carried by it 58 and 44.
 
 ## Slow places left for the end of the move
 
@@ -302,10 +335,21 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Files of LIQUA, nanoseconds: reading a full pool 2517 and 4682, a lake 1096 and 2194, a flood 1769 and 3639, a small one 557 and 972; writing 10683 and 14785, 4687 and 7108,
   5602 and 10186, 2283 and 3932. Files of destruction, reading and writing: 15238 and 20199, 24207 and 27711, 3549 and 5825; settings 812 and 1826.
 - PHYSIS: reading a map 74 and 120 us, whether a field of an edit is sound 0.044 and 0.075 us, colours of 4,096 points 48 and 70 us.
+- PHYSIS: a frame of the weather for the eye 1.78 and 2.45 us, the rules of a map for its pictures 0.21 and 0.64 us.
+- Small steps of mechanics, nanoseconds: a plate 9 and 15, a hit on it 2 and 16, a tone 8 and 14, a weapon in a tick 23 and 46.
+- Stories, microseconds: a tick of a scene in which nothing happens 0.17 and 2.2, one with a command 3.1 and 12.3 (the story and the state cross the border at each
+  call), the check of a story 4.4 and 3.6. Small stories: what may be chosen 0.05 and 0.78, a choice 1.46 and 2.24.
+- Attacks, nanoseconds: a windup 1.8 and 5.1, a rest 1.8 and 12.
+- Small mechanics, nanoseconds: a kick 0.5 and 11, a spread 2 and 18, a projectile 44 and 74, a stick 3 and 11, a question to a stock with 20 tickets 147 and 585, keeping and
+  giving back 116 and 628, a sighting of 16 45 and 113, the worst of 16 40 and 71, a tick of a sequence 2 and 30, a menu of 8 125 and 363, what a bot is told of 12 targets 224
+  and 537. The lists cross the border at each call; it goes away with the C++ that calls.
+- What an edit of a cell of a planet touches, nanoseconds: 138 and 578. Digging 4700 and 6800; turns of 256 entities 1260 and 2330; a lamp 4 and 24, a step of a wheel 10
+  and 23. Faster: pieces around a place 40 cells wide 2580 and 520 microseconds, 32 free places 11 and 0.9 microseconds.
 - SHATTER: the beginning of many bodies at once (1.5 times), adding chunks one by one (1.25 times). Doors: 64 bodies at 8 doors (2.1 times).
 
 ## Differences
 
+- Baked textures: a ray that meets an edge of two triangles at the same distance may take the other triangle than the C++ took. One texel in 4000 random documents.
 - A rule file with several faults may be refused for another of them than before. With one fault the text is the same.
 - In a file of LIQUA a number with an exponent, one that is too large and a fault of a flood come back as the text of an error with its place (`liqua.volumes[0]: ...`);
   before, some of them came out as an exception.

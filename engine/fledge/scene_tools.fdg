@@ -1,0 +1,37 @@
+// What a tool asks of a model (docs/modeling.md), by the name of the request.
+// GPU-TWIN: exempt: once for a request.
+use answer
+use document_edit
+use game_data as data
+use model_break
+use model_inspect
+use model_measure
+use model_motion
+use model_place
+use model_recipes
+use model_scene
+
+fn _text(x: data.Node) -> str = x.kind==data.TEXT ? x.text : ""
+
+fn seen(what: str, s: model_scene.Scene, a: [data.Node]) -> data.Node! {
+	return match what {
+		"inspect" => model_inspect.inspect(s, a[0], answer.small_of(a[1], 0.0, "time")?)?
+		"describe" => model_measure.described(s)
+		"bounds" => model_place.bounds(s)
+		"collision" => model_measure.collision(s, a[0])?
+		"break" => model_break.begun(s, a[0], _text(a[1]), answer.whole_item(a[2], 0, 0), u64(answer.whole_item(a[2], 1, 0))<<48|u64(answer.whole_item(a[2], 2, 0))<<24|u64(answer.whole_item(a[2], 3, 0)))?
+		"broken" => model_break.broken(s, a[0], _text(a[1]))
+		"asset" => model_break.asset(s, a[0], _text(a[1]), a[2])?
+		"pick" => model_place.picked(s, a[0])
+		"snap" => model_place.snapped(s, a[0], a[1])?
+		"place" => model_place.placed(s, a[0], _text(a[1]), _text(a[2]), a[3])?
+		"drag" => model_place.dragged(s, a[0], _text(a[1]), _text(a[2]), a[3], a[4], a[5])?
+		"stroke" => model_place.drawn(s, a[0], a[1], a[2])?
+		"weights" => model_recipes.weighed(s, a[0], a[1], a[2], answer.whole_item(a[3], 0, 0), answer.whole_item(a[3], 1, 0))?
+		"clip" => model_recipes.clip(s, a[0], a[1])?
+		"duplicate" => model_recipes.doubled(s, a[0], a[1])?
+		"joint bodies" => model_motion.bodies(s, document_edit.plain(a[0])?, a[1], a[2])?
+		"joint sweep" => model_motion.swept(s, document_edit.plain(a[0])?, _text(a[1]), a[2], a[3], answer.small_of(a[4], 0.0, "size")?)?
+		_ => fail("unknown request '"+what+"'")
+	}
+}

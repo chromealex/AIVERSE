@@ -1,0 +1,360 @@
+// Mechanics for agents and Studio: the native ones on an entity of the map, and those that are composed from a description. The host knows the
+// tables of the mechanics, reads a description and plays the trial (apps/editor/core/MechanicOps.cpp).
+use game_data as data
+use ops
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "mechanic."+what, with)
+
+fn _param(a: ops.Ask, key: str) -> data.Node = data.member(a.params, key)
+
+fn _same(a, b: data.Node) -> bool = data.write(a)==data.write(b)
+
+// ---- native mechanics on an entity
+
+// A family of them: their component if there is only one, and what is said against a call.
+struct Family {
+	id: str
+	open: str
+	entity: str
+	spawned: str
+	stale: str
+	argument: str
+	remove: str
+}
+
+fn _native() -> Family = Family {
+	id: "", open: "Open a saved map first", entity: "Mechanics require a map entity", spawned: "Requires a spawned ECS entity",
+	stale: "Stale map or revision. Read mechanic_get again", argument: "Unknown mechanic_set argument",
+	remove: "Remove requires an existing mechanic and no patch",
+}
+
+fn _body() -> Family = Family {
+	id: "TransmuteBody", open: "Open a saved map before editing TRANSMUTE", entity: "TRANSMUTE requires a map entity",
+	spawned: "TRANSMUTE requires a spawned ECS entity", stale: "Stale map or revision. Read transmute_get again",
+	argument: "Unknown TRANSMUTE argument", remove: "Remove requires an existing component and no patch",
+}
+
+fn _id(a: ops.Ask, f: Family) -> str = f.id=="" ? ops.text_param(a, "componentId", "") : f.id
+
+fn _list(a: ops.Ask) -> data.Node! {
+	if len(a.params.names)>0 { fail("mechanic_list takes no arguments") }
+	if let all = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "mechanics", all)
+		return ops.result(out)
+	}
+	return _ask("catalog", data.nothing())
+}
+
+fn _config(id: str, original: data.Node) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "id", data.text_of(id))
+	if original.kind!=data.NOTHING { data.put(with, "original", original) }
+	return _ask("config", with)
+}
+
+// What the first two answers say: the entity and the settings of the mechanic on it.
+fn _seen(a: ops.Ask, present: bool, config: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "entityId", _param(a, "entityId"))
+	if ops.has_param(a, "componentId") { data.put(out, "componentId", _param(a, "componentId")) }
+	data.put(out, "map", data.member(a.around, "map.file"))
+	data.put(out, "revision", data.member(a.around, "map.revision"))
+	data.put(out, "present", ops.truth(present))
+	data.put(out, "config", config)
+	return out
+}
+
+// The next thing to ask before the mechanic of the entity is known, nothing after that.
+fn _look(a: ops.Ask, f: Family) -> data.Node! {
+	let got = ops.answers(a)
+	if data.text_in(a.around, "dir", "")==""||data.member(a.around, "map.path").text=="" { fail(f.open) }
+	let id = _id(a, f)
+	if len(got)==0 {
+		let with = data.new_object()
+		data.put(with, "id", data.text_of(id))
+		data.put(with, "entity", _param(a, "entityId"))
+		return _ask("place", with)
+	}
+	let place = got[0]
+	if data.member(place, "known").text!="true" { fail("Unknown mechanic. Use mechanic_list") }
+	if !data.has_name(place, "at") { fail(f.entity) }
+	let components = data.member(place, "components")
+	if components.kind!=data.NOTHING&&components.kind!=data.OBJECT { fail("Invalid components object") }
+	if len(got)==1 { return _config(id, _own(place, id)) }
+	return data.nothing()
+}
+
+fn _own(place: data.Node, id: str) -> data.Node {
+	let components = data.member(place, "components")
+	if !data.has_name(components, id) { return data.nothing() }
+	let own = data.member(components, id)
+	return own.kind==data.NOTHING ? data.new_list() : own // a null there is a wrong document, not a missing one
+}
+
+fn _get(a: ops.Ask, f: Family) -> data.Node! {
+	if f.id==""&&len(a.params.names)!=2 { fail("Expected entityId and componentId") }
+	let next = _look(a, f)?
+	if next.kind==data.OBJECT { return next }
+	let got = ops.answers(a)
+	return ops.result(_seen(a, data.has_name(data.member(got[0], "components"), _id(a, f)), got[1]))
+}
+
+fn _change(a: ops.Ask, id: str, config: data.Node, present: bool) -> data.Node {
+	let place = ops.answers(a)[0]
+	let old = data.member(place, "components")
+	let components = old.kind==data.OBJECT ? old : data.new_object()
+	let all = present ? components : data.without(components, id)
+	if present { data.put(all, id, config) }
+	let entity = data.new_object()
+	data.put(entity, "components", all)
+	let one = data.new_list()
+	push(one.items, data.member(place, "at"))
+	push(one.items, entity)
+	let list = data.new_list()
+	push(list.items, one)
+	let things = data.new_object()
+	data.put(things, "set", list)
+	let step = ops.result(_seen(a, present, config))
+	data.put(step, "revision", data.text_of("revision"))
+	data.put(step, "things", things)
+	return step
+}
+
+fn _set(a: ops.Ask, f: Family) -> data.Node! {
+	for x in a.params.names {
+		if !contains(split(f.id=="" ? "entityId componentId map revision patch remove" : "entityId map revision patch remove", " "), x) { fail(f.argument) }
+	}
+	let next = _look(a, f)?
+	if next.kind==data.OBJECT { return next }
+	let got = ops.answers(a)
+	let id = _id(a, f)
+	let present = data.has_name(data.member(got[0], "components"), id)
+	let prior = _seen(a, present, got[1])
+	if !_same(_param(a, "map"), data.member(prior, "map"))||!_same(_param(a, "revision"), data.member(prior, "revision")) {
+		fail(f.stale)
+	}
+	if ops.has_param(a, "remove")&&_param(a, "remove").kind!=data.TRUTH { fail("remove must be boolean") }
+	if ops.flag_param(a, "remove") {
+		if ops.has_param(a, "patch")||!present { fail(f.remove) }
+		return len(got)==2 ? _config(id, data.nothing()) : _change(a, id, got[2], false)
+	}
+	if data.member(got[0], "collider").text=="true" { fail(f.spawned) }
+	if len(got)==2 {
+		let with = data.new_object()
+		data.put(with, "id", data.text_of(id))
+		data.put(with, "original", got[1])
+		data.put(with, "patch", _param(a, "patch"))
+		return _ask("config", with)
+	}
+	if present&&_same(got[1], got[2]) { return ops.result(prior) }
+	return _change(a, id, got[2], true)
+}
+
+// ---- mechanics from a description
+
+fn _blocks(a: ops.Ask) -> data.Node! {
+	if let all = ops.answer(a) { return ops.result(all) }
+	return _ask("blocks", data.nothing())
+}
+
+fn _ready(a: ops.Ask) -> ! {
+	ops.project(a, "no game is open (open_game)")?
+	if data.member(a.around, "rules.types").kind!=data.OBJECT { fail("the open game has no unit types in rules.json") }
+	if ops.has_param(a, "text")==ops.has_param(a, "parts") { fail("pass either 'text' or 'parts'") }
+}
+
+fn _report(a: ops.Ask) -> data.Node! {
+	let plan = ops.answers(a)[0]
+	let parts = data.member(plan, "count").text
+	if parts=="0" {
+		fail("nothing in the text matches a building block (mechanic_blocks lists them); describe the effect, or write it with rules_merge or a script")
+	}
+	let out = data.member(plan, "trial")
+	let changes = data.member(plan, "changes")
+	let unknown = data.member(plan, "unknown")
+	data.put(out, "changes", changes)
+	if len(unknown.items)>0 { data.put(out, "notUnderstood", unknown) }
+	let good = len(filter(data.member(out, "parts").items, x => data.member(x, "pass").text=="true"))
+	let left = len(unknown.items)>0 ? $", {len(unknown.items)} clauses not understood" : ""
+	let done = $"{parts} parts, {good} do in a match what they promise, {len(changes.items)} changes of the rules{left}"
+	data.put(out, "summary", data.text_of(done))
+	return out
+}
+
+fn _compose(a: ops.Ask) -> data.Node! {
+	_ready(a)?
+	if len(ops.answers(a))==0 { return _ask("plan", a.params) }
+	return ops.result(_report(a)?)
+}
+
+fn _turn(changes: data.Node, back: bool) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "changes", changes)
+	data.put(with, "undo", ops.truth(back))
+	return _ask("turn", with)
+}
+
+fn _edit(name, path: str, value: data.Node) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "path", data.text_of(path))
+	if value.kind!=data.NOTHING { data.put(with, "value", value) }
+	let out = data.new_list()
+	push(out.items, data.text_of(name))
+	push(out.items, with)
+	push(out.items, data.text_of("mechanic"))
+	return out
+}
+
+// The checked, saved and announced edits of the rules that make `types` and `statuses` as `next` has them.
+fn _edits(a: ops.Ask, next: data.Node, back: bool) -> [data.Node] {
+	let types = data.member(next, "types")
+	let statuses = data.member(next, "statuses")
+	let old = data.member(a.around, "rules.statuses")
+	let new_types = !_same(types, data.member(a.around, "rules.types"))
+	let out: [data.Node] = []
+	if !back { // types and the statuses they name in one write
+		let both = data.new_object()
+		if new_types { data.put(both, "types", types) }
+		if !_same(statuses, old) { data.put(both, "statuses", statuses) }
+		return [_edit("rules_merge", "", both)]
+	}
+	if new_types { push(out, _edit("rules_set", "types", types)) } // first nobody names the status, then it goes
+	if statuses.kind==data.NOTHING {
+		if old.kind!=data.NOTHING { push(out, _edit("rules_delete", "statuses", statuses)) }
+	} else if !_same(statuses, old) {
+		push(out, _edit("rules_set", "statuses", statuses))
+	}
+	return out
+}
+
+fn _apply(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	let back = ops.has_param(a, "undo")
+	var out = data.new_object()
+	var first = 0 // of the answers, after the plan
+	if back {
+		ops.project(a, "no game is open (open_game)")?
+		if len(got)==0 { return _turn(_param(a, "undo"), true) }
+		if data.member(got[0], "count").text=="0" { fail("'undo' is empty") }
+	} else {
+		_ready(a)?
+		if len(got)==0 { return _ask("plan", a.params) }
+		out = _report(a)?
+		first = 1
+		let whole = data.member(out, "passed").text=="true"&&!data.has_name(out, "notUnderstood")
+		if !whole&&!ops.flag_param(a, "force") {
+			data.put(out, "saved", ops.truth(false))
+			data.put(out, "summary", data.text_of("not saved: "+data.text_in(out, "summary", "")+" ('force' saves anyway)"))
+			return ops.result(out)
+		}
+		if len(got)==1 { return _turn(data.member(out, "changes"), false) }
+	}
+	let edits = _edits(a, got[first], back)
+	let done = len(got)-first-1
+	if done>0&&data.has_name(got[len(got)-1], "error") { fail(data.text_in(got[len(got)-1], "error", "")) }
+	if done<len(edits) { return ops.hand_over("ask", "operation", edits[done]) }
+	data.put(out, "saved", ops.truth(true))
+	if back { data.put(out, "summary", data.text_of($"mechanic removed: {data.member(got[0], "count").text} changes taken back")) }
+	return ops.result(out)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "mechanic_list",
+			about: "List native mechanics, integer settings, ranges and defaults.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: _list,
+		},
+		ops.Op {
+			name: "mechanic_get",
+			about: "Inspect a scene_entity_list map entity. Returns defaults when absent and the map and revision for mechanic_set.",
+			schema: @"{""properties"":{""entityId"":{""type"":""string""},""componentId"":{""type"":""string"",""enum"":[""Chronos"","+
+				@"""Palimpsest"",""Parallax"",""Fold"",""Polaris"",""Resonance"",""Umbra"",""Nexus"",""Oath"",""Forensics"","+
+				@"""Glyph""]}},""required"":[""entityId"",""componentId""],""additionalProperties"":false}",
+			needs: "map.path map.file map.revision",
+			run: a => _get(a, _native()),
+		},
+		ops.Op {
+			name: "mechanic_set",
+			about: "Add or change a mechanic with patch, or remove with remove:true. Supply map and revision from mechanic_get. "+
+				"Undoable until map_save. Use mechanic_list for integer bounds.",
+			schema: @"{""properties"":{""entityId"":{""type"":""string""},""componentId"":{""type"":""string"",""enum"":[""Chronos"","+
+				@"""Palimpsest"",""Parallax"",""Fold"",""Polaris"",""Resonance"",""Umbra"",""Nexus"",""Oath"",""Forensics"","+
+				@"""Glyph""]},""map"":{""type"":""string""},""revision"":{""type"":""string""},""patch"":{""type"":""object"","+
+				@"""minProperties"":1,""additionalProperties"":{""type"":""integer""}},""remove"":{""type"":""boolean""}},"+
+				@"""required"":[""entityId"",""componentId"",""map"",""revision""],""additionalProperties"":false}",
+			needs: "map.path map.file map.revision",
+			run: a => _set(a, _native()),
+		},
+		ops.Op {
+			name: "mechanic_blocks",
+			about: "Building blocks of mechanics the engine already has: effects and what sets them off, with the ECS systems and "+
+				"components behind each, the numbers they take and what a trial measures.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: _blocks,
+		},
+		ops.Op {
+			name: "mechanic_compose",
+			about: "Compose a mechanic from a description out of existing ECS systems and components, without saving anything: the "+
+				"parts found, the systems and components each uses, every change of rules.json before and after, and a trial: "+
+				"the same small match with and without each part, with the numbers that show whether it works. Clauses that "+
+				"match nothing come back in 'notUnderstood'. Save it with mechanic_apply.",
+			schema: @"{""properties"":{""text"":{""type"":""string"",""maxLength"":4000,""description"":""what the unit does, Russian "+
+				@"or English: 'The archer slows enemies by 30 % for 4 seconds on a hit'""},""type"":{""type"":""string"","+
+				@"""description"":""the unit type when the text does not name it""},""parts"":{""type"":""array"",""maxItems"":16,"+
+				@"""description"":""instead of text: [{effect, trigger: hit|cast|pulse|death|always, type, target: "+
+				@"enemies|allies|self, other (type summoned or trained, resource earned), amount, percent, seconds, radius, "+
+				@"chance (percent), every (seconds), range, count}] with ids of mechanic_blocks; numbers left out get defaults"","+
+				@"""items"":{""type"":""object""}},""seed"":{""type"":""integer"",""minimum"":0}},""additionalProperties"":false}",
+			needs: "rules.types",
+			run: _compose,
+		},
+		ops.Op {
+			name: "mechanic_apply",
+			about: "Write a mechanic into rules.json: the same input as mechanic_compose. Runs the trial first and saves nothing "+
+				"when a part does not work or a clause was not understood, unless 'force' is true. Returns 'changes'; pass them "+
+				"as 'undo' to take the mechanic out again (refused when those places were edited since).",
+			schema: @"{""properties"":{""text"":{""type"":""string"",""maxLength"":4000,""description"":""what the unit does, Russian "+
+				@"or English: 'The archer slows enemies by 30 % for 4 seconds on a hit'""},""type"":{""type"":""string"","+
+				@"""description"":""the unit type when the text does not name it""},""parts"":{""type"":""array"",""maxItems"":16,"+
+				@"""description"":""instead of text: [{effect, trigger: hit|cast|pulse|death|always, type, target: "+
+				@"enemies|allies|self, other (type summoned or trained, resource earned), amount, percent, seconds, radius, "+
+				@"chance (percent), every (seconds), range, count}] with ids of mechanic_blocks; numbers left out get defaults"","+
+				@"""items"":{""type"":""object""}},""seed"":{""type"":""integer"",""minimum"":0},""force"":{""type"":""boolean""},"+
+				@"""undo"":{""type"":""array"",""items"":{""type"":""object""},""description"":""the 'changes' of an earlier "+
+				@"mechanic_apply""}},""additionalProperties"":false}",
+			needs: "rules.types rules.statuses",
+			run: _apply,
+		},
+		ops.Op {
+			name: "transmute_get",
+			about: "Inspect a scene_entity_list map entity. Returns defaults when absent, plus map and revision for transmute_set.",
+			schema: @"{""properties"":{""entityId"":{""type"":""string""}},""required"":[""entityId""],""additionalProperties"":false}",
+			needs: "map.path map.file map.revision",
+			run: a => _get(a, _body()),
+		},
+		ops.Op {
+			name: "transmute_set",
+			about: "Add or patch TransmuteBody, or remove it with remove:true. Supply map and revision from transmute_get. One undo "+
+				"step. Persist with map_save.",
+			schema: @"{""properties"":{""entityId"":{""type"":""string""},""map"":{""type"":""string""},"+
+				@"""revision"":{""type"":""string""},""remove"":{""type"":""boolean""},""patch"":{""type"":""object"","+
+				@"""minProperties"":1,""additionalProperties"":false,""properties"":{""massKg"":{""type"":""number"","+
+				@"""minimum"":0.001,""maximum"":10000},""minMassKg"":{""type"":""number"",""minimum"":0.001,""maximum"":10000},"+
+				@"""maxMassKg"":{""type"":""number"",""minimum"":0.001,""maximum"":10000},""restitution"":{""type"":""number"","+
+				@"""minimum"":0,""maximum"":1},""minRestitution"":{""type"":""number"",""minimum"":0,""maximum"":1},"+
+				@"""maxRestitution"":{""type"":""number"",""minimum"":0,""maximum"":1},""credits"":{""type"":""integer"","+
+				@"""minimum"":0,""maximum"":4294967295},""cost"":{""type"":""integer"",""minimum"":0,""maximum"":4294967295},"+
+				@"""maxDurationTicks"":{""type"":""integer"",""minimum"":0,""maximum"":4294967295},"+
+				@"""massEnabled"":{""type"":""boolean""},""restitutionEnabled"":{""type"":""boolean""},"+
+				@"""send"":{""type"":""boolean""},""receive"":{""type"":""boolean""},""allowCopy"":{""type"":""boolean""}}}},"+
+				@"""required"":[""entityId"",""map"",""revision""],""additionalProperties"":false}",
+			needs: "map.path map.file map.revision",
+			run: a => _set(a, _body()),
+		},
+	]
+}

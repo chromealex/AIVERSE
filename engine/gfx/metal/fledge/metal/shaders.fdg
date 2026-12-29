@@ -2,6 +2,7 @@
 // command buffers, which cannot bind textures, only an argument buffer with them.
 use c
 use metal/api as m
+use metal/assets
 use metal/state as s
 use objc
 
@@ -99,7 +100,7 @@ fn _wrong(source, message: str) -> str {
 }
 
 // A library that was made before for this text, or nil.
-fn _ready(d: s.Device, source: str) -> objc.id { return objc.take(d.host.library(source)) }
+fn _ready(d: s.Device, source: str) -> objc.id { return assets.library(d, source) }
 
 fn create(d: s.Device, text: str, linear: bool, label: str) -> int {
 	let source = full(d, text, linear)
@@ -261,7 +262,7 @@ fn _about(d: s.Device, row: ptr, h: s.Shader) -> objc.id {
 			_blend(a, s.int_at(row, s.P_BLEND))
 		}
 	}
-	d.host.prepare(objc.raw(p))
+	assets.prepare(d, p)
 	return p
 }
 
@@ -317,19 +318,19 @@ fn create_pipeline(d: s.Device, row: ptr) -> int {
 	}
 	let about = _about(d, row, d.shaders[s.int_at(row, s.P_SHADER)-1])
 	let e = s.no_error(d)
-	var state = m.new_render_state(d.device, about, d.host.options(), m.pointer(0), e)
+	var state = m.new_render_state(d.device, about, assets.options(d), m.pointer(0), e)
 	if objc.is_nil(state)&&m.takes_indirect(about) {
 		m.set_indirect(about, false)
 		s.no_error(d)
-		state = m.new_render_state(d.device, about, d.host.options(), m.pointer(0), e)
+		state = m.new_render_state(d.device, about, assets.options(d), m.pointer(0), e)
 	}
 	if objc.is_nil(state) {
 		let text = "pipeline: "+s.error_text(e, "?")
 		d.host.fault(text)
-		d.host.failed(text)
+		assets.failed(d, text)
 		return 0
 	}
-	d.host.remember(objc.raw(about))
+	assets.remember(d, about)
 	return _publish(d, state, row)
 }
 
@@ -343,7 +344,7 @@ fn start_pipeline(d: s.Device, row: ptr) -> int {
 	if why=="" {
 		about = _about(d, row, d.shaders[s.int_at(row, s.P_SHADER)-1])
 		job = m.job()
-		m.job_pipeline(d.device, about, d.host.options(), job)
+		m.job_pipeline(d.device, about, assets.options(d), job)
 	}
 	push(d.pipeline_jobs, s.PipelineJob { job, about, row: kept, plain: false, pipeline: 0, wrong: why })
 	return len(d.pipeline_jobs)
@@ -363,14 +364,14 @@ fn pipeline_done(d: s.Device, number: int) -> int {
 			j.plain = true
 			m.set_indirect(j.about, false)
 			j.job = m.job()
-			m.job_pipeline(d.device, j.about, d.host.options(), j.job)
+			m.job_pipeline(d.device, j.about, assets.options(d), j.job)
 			return WAITING
 		}
 		if objc.is_nil(state) {
 			j.wrong = objc.is_nil(error) ? "Metal pipeline compilation failed" : objc.text(m.description(error))
-			d.host.failed(j.wrong)
+			assets.failed(d, j.wrong)
 		} else {
-			d.host.remember(objc.raw(j.about))
+			assets.remember(d, j.about)
 			j.pipeline = _publish(d, state, j.row)
 		}
 		j.about = objc.nil()

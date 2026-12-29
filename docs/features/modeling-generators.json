@@ -30,9 +30,8 @@
     "libraries/include/nemilib/modeling/Generators.h",
     "libraries/include/nemilib/modeling/GpuGenerators.h",
     "libraries/modeling/Document.cpp",
-    "libraries/modeling/Generators.cpp",
+    "engine/fledge/document_parts.fdg",
     "libraries/modeling/Geometry.cpp",
-    "libraries/modeling/Parts.cpp",
     "libraries/modeling/Script.cpp",
     "skills/visuals/nemi-modeling/SKILL.md",
     "skills/visuals/nemi-modeling/references/text-to-model.md",
@@ -51,7 +50,7 @@
       "status": "pass",
       "note": "Seven parametric generators (building, room, stairs, fence, tree, bush, rock) with integer SplitMix64 seeds, per-parameter vary ranges, generatorVariants (1-64), generator nodes expanded before parts with document parameter references and material maps. Uses M9 curves: fence path curves, spiral stair handrail sweep.",
       "evidence": [
-        "libraries/modeling/Generators.cpp",
+        "engine/fledge/document_parts.fdg",
         "libraries/include/nemilib/modeling/Generators.h"
       ]
     },
@@ -59,7 +58,7 @@
       "status": "pass",
       "note": "Lives in NEMI::lib_modeling, no genre logic in engine; authoring-only float geometry (no simulation state, so no Real/fixed point). Small hooks in Geometry/Parts/Document/Script. Layout exempt: GPU-TWIN: exempt — branching parameter layout; element mesh twin by tolerance.",
       "evidence": [
-        "libraries/modeling/Generators.cpp",
+        "engine/fledge/document_parts.fdg",
         "engine/compute/ComputeTwinCatalog.h"
       ]
     },

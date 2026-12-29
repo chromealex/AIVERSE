@@ -45,29 +45,12 @@ inline terraweave::PlantFallEvent terraFallEvent(
 }
 
 // PHYSIS force is Fixed Q47.16; direction is signed integer permille.
-// Avoid floating-point and squared-magnitude overflow in authoritative code.
 // A zero horizontal wind uses canonical root failure direction (if present).
 inline std::pair<std::int32_t,std::int32_t> fractureFallDirection(
         const physis::NatureFractureEvent& event,
         const terraweave::RootState& root) {
-    // PHYSIS force publisher clamps inputs at 200000 N; repeat the clamp
-    // for trusted native callers that synthesize events directly.
-    constexpr std::int64_t cap = 200000 * kQ16One;
-    const auto x = std::clamp(q16(event.aerodynamicForceN.x),-cap,cap);
-    const auto z = std::clamp(q16(event.aerodynamicForceN.z),-cap,cap);
-    const auto absX = x >= 0 ? x : -x;
-    const auto absZ = z >= 0 ? z : -z;
-    const auto maxAxis = std::max(absX, absZ);
-    if (maxAxis == 0)
-        return {root.fallDirectionXPermille, root.fallDirectionZPermille};
-    // Divide before multiply: preserves 64-bit bounds for large Fixed loads.
-    // These components have magnitude <=1000; Box3D normalizes the vector.
-    const auto scaled = [maxAxis](std::int64_t raw) -> std::int32_t {
-        return static_cast<std::int32_t>(
-            (raw / maxAxis) * 1000 +
-            ((raw % maxAxis) * 1000) / maxAxis);
-    };
-    return {scaled(x),scaled(z)};
+    return natureFallWay(q16(event.aerodynamicForceN.x), q16(event.aerodynamicForceN.z),
+                         root.fallDirectionXPermille, root.fallDirectionZPermille);
 }
 
 inline std::optional<NatureFallRecord> makeNatureFallRecord(

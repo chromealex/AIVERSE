@@ -1,0 +1,340 @@
+// Pieces of the ground of a planet that the physics holds, what an edit of one cell touches, and how much soil it moves (nemilib/world/PlanetTerrain*.h,
+// GranularPlanetSoilGeometry.h).
+//
+// The cells of a planet lie in rows of a grid of all planets: rows*wide cells, of which the first `side` of each row are there; face*side+y is the row
+// of a cell and x its place in it. Heights are those of corners, in 1/16 above the radius, numbered as in cube_sphere.fdg.
+//
+// GPU-TWIN: exempt. The physics on the processor takes a few pieces when a planet changes.
+use cube_sphere as cube
+use real
+use space
+
+const TILE = 16 // cells along a side of a piece
+const ROW = 32 // pieces along the largest face
+const MOST_CELLS = 262144
+const MOST_RINGS = 64
+const LARGEST = 1500
+
+fn _tile(cell, wide, side: int) -> int {
+	let row = cell/wide
+	return (row/side*ROW+cell%wide/TILE)*ROW+row%side/TILE
+}
+
+// The pieces with all cells that are up to `rings` steps away from one of `cells`, corner to corner, as face, x and y of their first cells in turn,
+// rising. `around` has the 8 cells next to each cell, as numbers of a grid that begins `before` cells earlier, -1 for none. Nothing: they are more than
+// `most`, or there are too many cells.
+fn near(around: [int], before: long, wide, side, most: int, cells, rings: [int]) -> [int] {
+	let page_of = array(6*ROW*ROW, 0) // where the cells of a piece are in `left`, from 1 on
+	let left: [int] = [] // of each cell how many steps more go on from it, from 1 on
+	let waiting: [[int]] = []
+	for _ in 0..MOST_RINGS+1 { push(waiting, []) }
+	var tiles = 0
+	var many = 0
+	var r = MOST_RINGS
+	for i in 0..len(cells) { push(waiting[rings[i]], cells[i]) }
+	while r>=0 { // whoever has the most steps left goes first, so each cell goes on once
+		let now = waiting[r]
+		var next = 0
+		while next<len(now) {
+			let cell = now[next]
+			next += 1
+			let t = _tile(cell, wide, side)
+			if page_of[t]==0 {
+				tiles += 1
+				if tiles>most { return [] }
+				page_of[t] = len(left)+1
+				for _ in 0..TILE*TILE { push(left, 0) }
+			}
+			let place = page_of[t]-1+cell/wide%side%TILE*TILE+cell%wide%TILE
+			if left[place]>r { continue }
+			if left[place]==0 {
+				many += 1
+				if many>MOST_CELLS { return [] }
+			}
+			left[place] = r+1
+			if r==0 { continue }
+			for k in 0..8 {
+				let to = around[8*cell+k]
+				if to>=0 { push(waiting[r-1], int(to-before)) }
+			}
+		}
+		r -= 1
+	}
+	return _listed(page_of)
+}
+
+// All pieces of a planet, or nothing if they are more than `most`.
+fn whole(side, most: int) -> [int] {
+	let along = (side+TILE-1)/TILE
+	if 6*along*along>most { return [] }
+	let there = array(6*ROW*ROW, 0)
+	for f in 0..6 { for x in 0..along { for y in 0..along { there[(f*ROW+x)*ROW+y] = 1 } } }
+	return _listed(there)
+}
+
+fn _listed(there: [int]) -> [int] {
+	let out: [int] = []
+	for i in 0..len(there) {
+		if there[i]==0 { continue }
+		push(out, i/(ROW*ROW))
+		push(out, i/ROW%ROW*TILE)
+		push(out, i%ROW*TILE)
+	}
+	return out
+}
+
+// ---- What an edit of a cell touches ----
+
+const CORNER = 6 // numbers of a corner: the smallest one of its own, all of them (-1 for none), how many they are, its height
+
+// The four corners of a cell, rising, and then all cells that have one of them, rising, as numbers of a grid that begins `before` cells earlier. Nothing
+// if heights of the same corner differ.
+fn touched(heights: [i16], before: long, wide, side, face, x, y: int) -> [long] {
+	let s = _planet(side, real.Fix { raw: 0 })
+	let out: [long] = []
+	let cells: [long] = []
+	let corners: [[int]] = []
+	for k in 0..4 { push(corners, cube.same_corners(s, face, x+k%2, y+k/2)) }
+	sort_by(corners, all_of => all_of[0])
+	for all_of in corners {
+		let height = heights[all_of[0]]
+		push(out, all_of[0])
+		for i in 0..3 { push(out, i<len(all_of) ? all_of[i] : -1) }
+		push(out, len(all_of))
+		push(out, height)
+		for corner in all_of {
+			if heights[corner]!=height { return [] }
+			let rest = corner%((side+1)*(side+1))
+			let f = corner/((side+1)*(side+1))
+			for k in 0..4 {
+				let cx = rest%(side+1)-k%2
+				let cy = rest/(side+1)-k/2
+				if cx>=0&&cy>=0&&cx<side&&cy<side { push(cells, before+long(f*side+cy)*wide+cx) }
+			}
+		}
+	}
+	sort(cells)
+	for i in 0..len(cells) { if i==0||cells[i]!=cells[i-1] { push(out, cells[i]) } }
+	return out
+}
+
+fn _planet[T: real.Real](side: int, like: T) -> cube.CubeSphere[T] {
+	let none_of: [T] = []
+	return cube.CubeSphere { side, edges: none_of } // directions to corners need no table
+}
+
+// ---- Soil ----
+
+// In centimetres.
+value struct _Spot {
+	x, y, z: long
+	there: bool
+}
+
+fn _far[T: real.Real](radius: T, height: long) -> T = radius+real.ratio(radius, height, 16)
+fn _apart[T: real.Real](far: T) -> bool = real.whole(far, 0)<far&&!(real.whole(far, LARGEST)<far)
+
+fn _cm[T: real.Real](v: T) -> long {
+	let n = real.steps(v)*100
+	return n>=0 ? (n+32768)/65536 : -((-n+32768)/65536)
+}
+
+fn _spot[T: real.Real](s: cube.CubeSphere[T], heights: [i16], radius: T, face, i, j: int) -> _Spot {
+	let far = _far(radius, heights[cube.corner_id(s, face, i, j)])
+	if !_apart(far) { return _Spot { x: 0, y: 0, z: 0, there: false } }
+	let p = space.scaled(_way(s, far, face, i, j), far)
+	let r = _Spot { x: _cm(p.x), y: _cm(p.y), z: _cm(p.z), there: true }
+	return _Spot { x: r.x, y: r.y, z: r.z, there: max(abs(r.x), max(abs(r.y), abs(r.z)))<=150000 }
+}
+
+fn _way[T: real.Real](s: cube.CubeSphere[T], like: T, face, i, j: int) -> space.Three[T] = cube.towards(s, face, real.whole(like, i), real.whole(like, j))
+
+// With the middle of the planet; each triangle is rounded down by itself, so that an edit and its opposite leave nothing.
+fn _wedge(a, b, c: _Spot) -> long = abs(a.x*(b.y*c.z-b.z*c.y)+a.y*(b.z*c.x-b.x*c.z)+a.z*(b.x*c.y-b.y*c.x))/6
+
+// The volume under a cell in cubic centimetres, -1 if it is out of bounds.
+fn _volume[T: real.Real](s: cube.CubeSphere[T], heights: [i16], radius: T, face, x, y: int) -> long {
+	let a = _spot(s, heights, radius, face, x, y)
+	let b = _spot(s, heights, radius, face, x+1, y)
+	let c = _spot(s, heights, radius, face, x, y+1)
+	let d = _spot(s, heights, radius, face, x+1, y+1)
+	return a.there&&b.there&&c.there&&d.there ? _wedge(a, b, d)+_wedge(a, d, c) : -1
+}
+
+// Moves the corners of a cell, all of the same height, by `by`: `corners` has all their numbers, `cells` the cells that change. Gives the volume in
+// cubic centimetres; 0 if a height leaves its bounds, nothing measurable moves or it is more than `budget`, and then `heights` are spoiled.
+fn dig[T: real.Real](heights: [i16], before: long, wide, side: int, radius: T, cells: [long], corners: [int], by, least, most: int, budget: long) -> long {
+	let s = _planet(side, radius)
+	let old = array(len(cells), long(0))
+	for i in 0..len(cells) { old[i] = _under(s, heights, radius, cells[i]-before, wide) }
+	for c in corners {
+		let next = int(heights[c])+by
+		if next<least||next>most { return 0 }
+		heights[c] = next
+	}
+	var moved: long = 0
+	for i in 0..len(cells) {
+		let new = _under(s, heights, radius, cells[i]-before, wide)
+		let change = by>0 ? new-old[i] : old[i]-new
+		if old[i]<0||new<0||change<0||change>budget-moved { return 0 }
+		moved += change
+	}
+	return moved
+}
+
+fn _under[T: real.Real](s: cube.CubeSphere[T], heights: [i16], radius: T, cell: long, wide: int) -> long {
+	let row = int(cell/wide)
+	return _volume(s, heights, radius, row/s.side, int(cell%wide), row%s.side)
+}
+
+// ---- Triangles ----
+
+// The heights of the corners of a piece of w*h cells into `out`, row by row. False if one is out of bounds or the same corner has another height on another
+// face.
+fn piece[T: real.Real](heights: [i16], side, face, x, y, w, h: int, radius: T, out: [i16]) -> bool {
+	let s = _planet(side, radius)
+	for j in 0..h+1 {
+		for i in 0..w+1 {
+			let height = heights[cube.corner_id(s, face, x+i, y+j)]
+			if !_apart(_far(radius, height)) { return false }
+			if x+i==0||x+i==side||y+j==0||y+j==side { for c in cube.same_corners(s, face, x+i, y+j) { if heights[c]!=height { return false } } }
+			out[(w+1)*j+i] = height
+		}
+	}
+	return true
+}
+
+fn _put[T: real.Real](spots: [f32], p: space.Three[T]) {
+	push(spots, f32(real.float(p.x)))
+	push(spots, f32(real.float(p.y)))
+	push(spots, f32(real.float(p.z)))
+}
+
+// The corners of the triangles of a piece, `heights` as `piece` gives them; two triangles for each cell into `corners`.
+fn plain[T: real.Real](heights: [i16], side, face, x, y, w, h: int, radius: T, corners: [int]) -> [f32] {
+	let s = _planet(side, radius)
+	let spots: [f32] = []
+	for j in 0..h+1 { for i in 0..w+1 { _put(spots, space.scaled(_way(s, radius, face, x+i, y+j), _far(radius, heights[(w+1)*j+i]))) } }
+	var n = 0
+	for j in 0..h {
+		for i in 0..w {
+			let a = j*(w+1)+i
+			let c = a+w+1
+			for v in [a, c, c+1, a, c+1, a+1] {
+				corners[n] = v
+				n += 1
+			}
+		}
+	}
+	return spots
+}
+
+const MOST_SPOTS = 65536
+const MOST_TRIANGLES = 131072
+
+// Triangles between corners that are the same if they lie on the same place.
+struct _Welded {
+	spots: [f32]
+	places: [long]
+	table: [int] // a power of two of places, a corner + 1
+	corners: [int]
+	many: int
+}
+
+fn _corner[T: real.Real](m: _Welded, like: T, x, y, z: long) -> int {
+	let mask = len(m.table)-1
+	let mixed = unchecked((x*73856093)^(y*19349663)^(z*83492791))
+	var at = int((mixed^(mixed>>17))&mask)
+	while m.table[at]!=0 {
+		let c = m.table[at]-1
+		if m.places[3*c]==x&&m.places[3*c+1]==y&&m.places[3*c+2]==z { return c }
+		at = (at+1)&mask
+	}
+	let c = len(m.places)/3
+	if c>=MOST_SPOTS { return -1 }
+	m.table[at] = c+1
+	push(m.places, x)
+	push(m.places, y)
+	push(m.places, z)
+	_put(m.spots, space.Three { x: real.from_steps(like, x), y: real.from_steps(like, y), z: real.from_steps(like, z) })
+	return c
+}
+
+// False if it has no area or looks to the middle of the planet.
+fn _triangle(m: _Welded, a, b, c: int) -> bool {
+	if a<0||b<0||c<0||a==b||b==c||a==c||m.many>=MOST_TRIANGLES { return false }
+	let s = m.spots
+	let ax = f64(s[3*a])
+	let ay = f64(s[3*a+1])
+	let az = f64(s[3*a+2])
+	let ux = f64(s[3*b])-ax
+	let uy = f64(s[3*b+1])-ay
+	let uz = f64(s[3*b+2])-az
+	let vx = f64(s[3*c])-ax
+	let vy = f64(s[3*c+1])-ay
+	let vz = f64(s[3*c+2])-az
+	if (uy*vz-uz*vy)*ax+(uz*vx-ux*vz)*ay+(ux*vy-uy*vx)*az<=0.0 { return false }
+	m.corners[3*m.many] = a
+	m.corners[3*m.many+1] = b
+	m.corners[3*m.many+2] = c
+	m.many += 1
+	return true
+}
+
+// The same with cells that have triangles of their own, `fine` for each: where its places begin in `places` (three numbers each) and its corners in
+// `inside`, with one row more at the end; a cell without them has none of both. `corners` gets the triangles, their number is the last of `count`.
+// Nothing if a triangle is not sound or they are too many.
+fn detailed[T: real.Real](heights: [i16], side, face, x, y, w, h: int, radius: T, fine: [int], places: [long], inside: [u32], corners, count: [int]) -> [f32] {
+	let s = _planet(side, radius)
+	var room = 64
+	while room<4*(w*h+len(places)/3)&&room<4*MOST_SPOTS { room *= 2 }
+	let m = _Welded { spots: [], places: [], table: array(room, 0), corners, many: 0 }
+	for j in 0..h {
+		for i in 0..w {
+			let at = 2*(j*w+i)
+			let first = fine[at]
+			let from = fine[at+1]
+			let till = fine[at+3]
+			if till==from&&fine[at+2]==first {
+				let a = _coarse(m, s, heights, radius, face, x, y, w, i, j)
+				let b = _coarse(m, s, heights, radius, face, x, y, w, i+1, j)
+				let c = _coarse(m, s, heights, radius, face, x, y, w, i, j+1)
+				let d = _coarse(m, s, heights, radius, face, x, y, w, i+1, j+1)
+				if !_triangle(m, a, c, d)||!_triangle(m, a, d, b) { return [] }
+				continue
+			}
+			if (till-from)/3>MOST_TRIANGLES-m.many { return [] }
+			let own: [int] = []
+			for k in first..fine[at+2] {
+				let c = _corner(m, radius, places[3*k], places[3*k+1], places[3*k+2])
+				if c<0 { return [] }
+				push(own, c)
+			}
+			var k = from
+			while k<till {
+				if !_triangle(m, own[int(inside[k])], own[int(inside[k+1])], own[int(inside[k+2])]) { return [] }
+				k += 3
+			}
+		}
+	}
+	count[0] = m.many
+	return m.spots
+}
+
+fn _coarse[T: real.Real](m: _Welded, s: cube.CubeSphere[T], heights: [i16], radius: T, face, x, y, w, i, j: int) -> int {
+	let p = space.scaled(_way(s, radius, face, x+i, y+j), _far(radius, heights[(w+1)*j+i]))
+	return _corner(m, radius, real.steps(p.x), real.steps(p.y), real.steps(p.z))
+}
+
+test "pieces of a planet" {
+	assert len(whole(40, 100))==3*6*9&&len(whole(40, 53))==0
+	let flat: [i16] = array(6*41*41, 0)
+	let all_of = touched(flat, 100, 50, 40, 0, 0, 0)
+	assert len(all_of)>=4*CORNER+8
+	let one = real.Fix { raw: 65536 }
+	let cells: [long] = all_of[4*CORNER..len(all_of)]
+	let corners: [int] = []
+	for k in 0..4 { for i in 0..int(all_of[CORNER*k+4]) { push(corners, int(all_of[CORNER*k+1+i])) } }
+	let up = dig(flat, 100, 50, 40, real.whole(one, 30), cells, corners, 3, -9, 9, 1000000000)
+	assert up>0&&dig(flat, 100, 50, 40, real.whole(one, 30), cells, corners, -3, -9, 9, 1000000000)==up
+}

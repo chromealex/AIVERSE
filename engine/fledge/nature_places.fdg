@@ -1,0 +1,179 @@
+// Where the pictures of nature look and what they pass on (engine/world/PhysisNaturePresentation.h, PhysisNatureRuntimeConfig.h, PhysisNatureRuntime.h):
+// the part of the grid around the camera, its wind in a few numbers, the lattice of wind for plants, the wind of a tornado on water, and what a map
+// says about all that. Only for pictures and sound.
+//
+// GPU-TWIN: exempt. A handful of sums for each tick.
+use game_rows as doc
+use math
+use nature_view as view
+use real
+use rules_doc
+
+// The cells of a square around the camera and one more on every side, at most `most` each way, inside of the grid.
+fn region(grid: view.FieldGrid, x, z, radius: f32, most: int) -> view.FieldGrid {
+	let want = min(long(most), long(math.ceil(min(f64(radius*f32(2.0)/grid.size), 1e9)))+3)
+	let left = _corner(x, grid.size, want, grid.x0, grid.wide)
+	let near = _corner(z, grid.size, want, grid.z0, grid.long_)
+	return view.FieldGrid {
+		size: grid.size, x0: int(left), z0: int(near), wide: int(min(left+want, long(grid.x0)+grid.wide)-left), long_: int(min(near+want, long(grid.z0)+grid.long_)-near)
+	}
+}
+
+fn _corner(middle, size: f32, want: long, first, count: int) -> long = min(max(long(math.floor(min(max(f64(middle/size), -1e12), 1e12)))-want/2, long(first)), long(first)+count-1)
+
+value struct WindTold {
+	x, z: f32 // the mean
+	most: f32
+}
+
+fn winds(cells: [view.FieldCell]) -> WindTold {
+	var x = 0.0
+	var z = 0.0
+	var count = 0
+	var most = f32(0.0)
+	for c in cells {
+		if c.there==0 { continue }
+		x += f64(c.wind_x)
+		z += f64(c.wind_z)
+		count += 1
+		most = max(most, f32(math.sqrt(f64(c.wind_x*c.wind_x+c.wind_z*c.wind_z))))
+	}
+	if count==0 { return WindTold { x: 0.0, z: 0.0, most: 0.0 } }
+	return WindTold { x: f32(x/f64(count)), z: f32(z/f64(count)), most: most }
+}
+
+value struct WindLattice {
+	x, z, step: long // centimetres
+	metres: f64 // the step
+	columns, rows: int // 0: there is none
+}
+
+const _FAR_CM = 100.0
+
+// `nodes` places along the longer side of the region, as many as its length needs along the other one.
+fn lattice(g: view.FieldGrid, nodes: int, limit: long) -> WindLattice {
+	let none = WindLattice { x: 0, z: 0, step: 0, metres: 0.0, columns: 0, rows: 0 }
+	if nodes<2||g.wide<=0||g.long_<=0 { return none }
+	let n = min(nodes, 64)
+	let cell = f64(g.size)
+	let wide = f64(g.wide)*cell
+	let deep = f64(g.long_)*cell
+	let metres = max(wide, deep)/f64(n-1)
+	let step = _nearest(metres*_FAR_CM)
+	if step<100||step>10000000 { return none }
+	let x = _nearest(f64(g.x0)*cell*_FAR_CM)
+	let z = _nearest(f64(g.z0)*cell*_FAR_CM)
+	let more = step*(n-1)
+	if x<-limit||z<-limit||x+more>limit||z+more>limit { return none }
+	return WindLattice { x: x, z: z, step: step, metres: metres, columns: _along(wide, metres, n), rows: _along(deep, metres, n) }
+}
+
+fn _along(length, metres: f64, most: int) -> int = min(max(int(math.ceil(length/metres-1e-6))+1, 2), most)
+
+fn _nearest(v: f64) -> long = long(math.round(v))
+
+const SWIRL = 5 // middle x and z, outer radius, wind around, 1 when it turns with the clock
+
+// The wind on water at a place: that of the strongest tornado within three times its radius when it is stronger than the wind itself.
+// A vec of 65536ths of a metre in a second; `told` says whether a tornado won.
+value struct SwirlWind {
+	x, z: long
+	told: bool
+}
+
+fn swirl(tornadoes: [f32], x, z: f32, wind_x, wind_z: f64) -> SwirlWind {
+	var out = SwirlWind { x: 0, z: 0, told: false }
+	var best = math.hypot(wind_x, wind_z)
+	for i in 0..len(tornadoes)/SWIRL {
+		let at = i*SWIRL
+		let dx = f64(x-tornadoes[at])
+		let dz = f64(z-tornadoes[at+1])
+		let d = math.hypot(dx, dz)
+		let reach = f64(tornadoes[at+2])*3.0
+		if !(reach>0.0)||d>=reach { continue }
+		let speed = f64(tornadoes[at+3])*(1.0-d/reach)
+		if speed<=best { continue }
+		// Against the clock around the upward axis.
+		let turn = tornadoes[at+4]!=f32(0.0) ? -1.0 : 1.0
+		let way_x = d>1e-3 ? -dz/d : 1.0
+		let way_z = d>1e-3 ? dx/d : 0.0
+		out = SwirlWind { x: _nearest(way_x*turn*speed*65536.0), z: _nearest(way_z*turn*speed*65536.0), told: true }
+		best = speed
+	}
+	return out
+}
+
+// ---- what a map says ----
+
+value struct NatureRules {
+	radius, drift: f32 // metres of the region; how much wind takes particles along
+	cells, nodes: int // most cells along a side of the region; places of the lattice of wind, 0: the same wind for all plants
+	on: bool
+	fx, audio, plants, water, sky, tornado, weather: bool
+}
+
+fn _flag[T: real.Real](b: rules_doc.Book[T], o: doc.At, key: str, other: bool) -> bool! {
+	let v = rules_doc.at(b, o, key)
+	if rules_doc.is_null(b, v) { return other }
+	if !rules_doc.is_truth(b, v) { fail("PHYSIS presentation flag must be bool: "+key) }
+	return rules_doc.as_flag(b, v, other)
+}
+
+fn _number[T: real.Real](b: rules_doc.Book[T], o: doc.At, key: str, low, high, other: f64) -> f64! {
+	let v = rules_doc.at(b, o, key)
+	if rules_doc.is_null(b, v) { return other }
+	if !rules_doc.is_number(b, v) { fail("PHYSIS presentation number required: "+key) }
+	let x = real.float(rules_doc.as_real(b, v, b.one)?)
+	if !(x>=low&&x<=high) { fail("PHYSIS presentation bounds: "+key) }
+	return x
+}
+
+// "physis" of a map; `usual` holds what counts without a word about it. `on` is false when there is nothing to show.
+fn rules[T: real.Real](b: rules_doc.Book[T], usual: NatureRules) -> NatureRules! {
+	let physis = rules_doc.at(b, doc.At { row: 0 }, "physis")
+	var out = usual
+	out.on = false
+	if !rules_doc.is_object(b, physis) { return out }
+	let enabled = rules_doc.at(b, physis, "enabled")
+	if !rules_doc.is_null(b, enabled)&&!rules_doc.is_truth(b, enabled) { fail("PHYSIS enabled must be boolean") }
+	if !rules_doc.flag(b, physis, "enabled", true) { return out }
+	let p = rules_doc.at(b, physis, "presentation")
+	if rules_doc.is_truth(b, p) {
+		out.on = rules_doc.as_flag(b, p, true)
+		return out
+	}
+	out.on = true
+	if rules_doc.is_null(b, p) { return out }
+	if !rules_doc.is_object(b, p) { fail("PHYSIS presentation must be an object or boolean") }
+	out.fx = _flag(b, p, "fx", usual.fx)?
+	out.audio = _flag(b, p, "audio", usual.audio)?
+	out.plants = _flag(b, p, "vegetationWind", usual.plants)?
+	out.water = _flag(b, p, "waterWind", usual.water)?
+	out.sky = _flag(b, p, "sky", usual.sky)?
+	out.tornado = _flag(b, p, "tornado", usual.tornado)?
+	out.weather = _flag(b, p, "weather", usual.weather)?
+	out.radius = f32(_number(b, p, "radiusMeters", 10.0, 4000.0, f64(usual.radius))?)
+	out.cells = int(_number(b, p, "maxRegionCells", 2.0, 512.0, f64(usual.cells))?)
+	out.drift = f32(_number(b, p, "fxWindScale", 0.0, 4.0, f64(usual.drift))?)
+	let nodes = _number(b, p, "windFieldNodes", 0.0, 64.0, f64(usual.nodes))?
+	if nodes!=0.0&&nodes<2.0 { fail("PHYSIS presentation windFieldNodes: 0 or 2..64") }
+	out.nodes = int(nodes)
+	return out
+}
+
+test "the region stays inside of the grid" {
+	let grid = view.FieldGrid { size: 10.0, x0: -5, z0: 0, wide: 20, long_: 4 }
+	let g = region(grid, f32(-1000.0), f32(0.0), f32(20.0), 96)
+	assert g.x0==-5
+	assert g.wide==7
+	assert g.long_==4
+}
+
+test "a tornado blows around itself" {
+	let row = [f32(0.0), f32(0.0), f32(10.0), f32(60.0), f32(0.0)]
+	let w = swirl(row, f32(15.0), f32(0.0), 1.0, 0.0)
+	assert w.told
+	assert w.x==0
+	assert w.z==30*65536
+	assert !swirl(row, f32(31.0), f32(0.0), 1.0, 0.0).told
+}

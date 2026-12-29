@@ -1,0 +1,173 @@
+// What baked light of a scene of renderbench was made from: the files of its geometry, whose bytes are hashed once and remembered, and the part
+// of the recipe that changes light. A vertex that moves inside of a file changes the hash though the file keeps its size.
+use game_data as data
+
+const SEED: u64 = 0x9e3779b97f4a7c15
+
+const _STEP: u64 = 0x100000001b3
+
+// The hash with the next bytes of a file; only the last ones may be no multiple of eight.
+fn more(state: u64, bytes: [u8], count: int) -> u64 {
+	var h = state
+	var i = 0
+	while i+8<=count {
+		let low = u64(bytes[i])|u64(bytes[i+1])<<8|u64(bytes[i+2])<<16|u64(bytes[i+3])<<24
+		let high = u64(bytes[i+4])|u64(bytes[i+5])<<8|u64(bytes[i+6])<<16|u64(bytes[i+7])<<24
+		h = (h^(low|high<<32))*_STEP
+		h = h^(h>>29)
+		i += 8
+	}
+	while i<count {
+		h = (h^u64(bytes[i]))*_STEP
+		h = h^(h>>31)
+		i += 1
+	}
+	return h
+}
+
+fn finish(state, size: u64) -> u64 = state^(size*u64(0xff51afd7ed558ccd))
+
+fn _hex(x: u64) -> str {
+	let out: [u8] = array(16, 0)
+	for i in 0..16 {
+		let d = int(x>>(60-4*i)&u64(15))
+		out[i] = d<10 ? 48+d : 87+d
+	}
+	return str(out)
+}
+
+fn _from_hex(s: str) -> u64? {
+	if s==""||len(s)>16 { return none }
+	var x = u64(0)
+	for i in 0..len(s) {
+		let c = int(s[i])
+		let d = c>='0'&&c<='9' ? c-48 : c>='a'&&c<='f' ? c-87 : -1
+		if d<0 { return none }
+		x = x<<4|u64(d)
+	}
+	return x
+}
+
+fn _open(text: str) -> data.Node {
+	let t = data.parse(text)??data.nothing()
+	return t.kind==data.OBJECT ? t : data.new_object()
+}
+
+fn _size(row: data.Node) -> str = data.member(row, "size").text
+
+// The hashes that a file of an earlier run knows, for files whose size and time of change are the same. `known` says which those are. Gives
+// how many files the earlier run had.
+fn remembered(memo: str, names: [str], sizes: [long], times: [str], hashes: [u64], known: [bool]) -> int {
+	let old = _open(memo)
+	for i in 0..len(names) {
+		let row = data.member(old, names[i])
+		if _size(row)!=str(sizes[i])||data.text_in(row, "mtime", "")!=times[i] { continue }
+		if let h = _from_hex(data.text_in(row, "hash", "")) {
+			hashes[i] = h
+			known[i] = true
+		}
+	}
+	return len(old.names)
+}
+
+fn _number(s: str) -> data.Node = data.Node { kind: data.NUMBER, text: s, names: [], items: [] }
+
+// The document with the files, with their times for the memory of the hashes, without for what light was baked from.
+fn listed(names: [str], sizes: [long], times: [str], hashes: [u64]) -> str {
+	let out = data.new_object()
+	for i in 0..len(names) {
+		let row = data.new_object()
+		data.put(row, "size", _number(str(sizes[i])))
+		if len(times)>0 { data.put(row, "mtime", data.text_of(times[i])) }
+		data.put(row, "hash", data.text_of(_hex(hashes[i])))
+		data.put(out, names[i], row)
+	}
+	return data.indented(out, 2)
+}
+
+// A line for each file that is not what the light was baked from.
+fn changed(baked: str, names: [str], sizes: [long], hashes: [u64]) -> [str] {
+	let old = _open(baked)
+	let out: [str] = []
+	for i in 0..len(names) {
+		let row = data.member(old, names[i])
+		if row.kind!=data.OBJECT {
+			push(out, names[i]+": added")
+		} else if data.text_in(row, "hash", "")!=_hex(hashes[i]) {
+			push(out, names[i]+(_size(row)==str(sizes[i]) ? ": content changed, same size (vertex order or values; baked UVs / light no longer match)"
+				: ": content changed (size "+(_size(row)=="" ? "0" : _size(row))+" -> "+str(sizes[i])+")"))
+		}
+	}
+	for name in old.names {
+		if !contains(names, name) { push(out, name+": removed") }
+	}
+	return out
+}
+
+fn _without(t: data.Node, names: [str]) -> data.Node {
+	var out = t
+	for name in names { out = data.without(out, name) }
+	return out
+}
+
+// The part of a recipe that baked light depends on, as a text. Cameras, the look, occlusion of meshes, roughness and models that are only drawn
+// change nothing.
+fn light_recipe(recipe: str) -> str! {
+	var t = _without(data.parse(recipe)?, ["cameras", "postfx", "id", "sunStudy", "meshOcclusion", "volumetricLight", "look"])
+	if t.kind!=data.OBJECT { t = data.new_object() }
+	if data.has_name(t, "models") {
+		let models = data.new_list()
+		var dropped = false
+		let given = data.member(t, "models")
+		if given.kind==data.LIST {
+			for entry in given.items {
+				let bake = data.member(entry, "bake")
+				if bake.kind==data.TRUTH&&bake.text!="true" {
+					dropped = true
+					continue
+				}
+				var model = data.without(entry, "meshOcclusion")
+				if data.has_name(model, "materials") {
+					let given_materials = data.member(model, "materials")
+					let materials = data.new_object()
+					for i in 0..len(given_materials.names) {
+						let m = data.without(given_materials.items[i], "roughness")
+						if len(m.names)>0 { data.put(materials, given_materials.names[i], m) }
+					}
+					if len(materials.names)==0 { model = data.without(model, "materials") } else { data.put(model, "materials", materials) }
+				}
+				push(models.items, model)
+			}
+		}
+		if dropped&&len(models.items)==0 { t = data.without(t, "models") } else { data.put(t, "models", models) }
+	}
+	data.put(t, "probeGI", _without(data.member(t, "probeGI"), ["quality", "points", "sun", "sky"]))
+	return data.indented(t, 2)
+}
+
+test "a file and its hash" {
+	let bytes: [u8] = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+	let turned: [u8] = [5, 6, 7, 8, 1, 2, 3, 4, 9]
+	assert finish(more(SEED, bytes, 9), u64(9))!=finish(more(SEED, turned, 9), u64(9))
+	assert _from_hex(_hex(more(SEED, bytes, 9)))??u64(0)==more(SEED, bytes, 9)
+}
+
+test "what changed in the geometry" {
+	let hashes = [u64(0xa1), u64(0xb2)]
+	let memo = listed(["/a.bin", "/b.bin"], [5, 6], ["10", "11"], hashes)
+	let found = array(2, u64(0))
+	let known = array(2, false)
+	assert remembered(memo, ["/a.bin", "/b.bin"], [5, 6], ["10", "12"], found, known)==2&&known[0]&&found[0]==u64(0xa1)&&!known[1]
+	assert remembered("[", ["/a.bin"], [5], ["10"], found, known)==0
+	let baked = listed(["/a.bin", "/b.bin", "/c.bin"], [5, 6, 7], [], [u64(0xa1), u64(0xb3), u64(1)])
+	let said = changed(baked, ["/a.bin", "/b.bin", "/d.bin"], [5, 6, 7], [u64(0xa1), u64(0xb2), u64(1)])
+	assert len(said)==3&&starts_with(said[0], "/b.bin: content changed, same size")&&said[1]=="/d.bin: added"&&said[2]=="/c.bin: removed"
+	assert changed(baked, ["/a.bin", "/b.bin", "/c.bin"], [8, 6, 7], [u64(2), u64(0xb3), u64(1)])[0]=="/a.bin: content changed (size 5 -> 8)"
+}
+
+test "what light depends on" {
+	let same = "{\"model\":\"a\",\"models\":[{\"path\":\"b\"}]}"
+	let more_said = "{\"model\":\"a\",\"look\":{},\"models\":[{\"path\":\"b\",\"meshOcclusion\":1,\"materials\":{\"m\":{\"roughness\":1}}},{\"path\":\"c\",\"bake\":false}],\"id\":1}"
+	assert (light_recipe(same)??"")==(light_recipe(more_said)??"-")
+	assert contains(light_recipe("{\"a\":1}")??"", "\"probeGI\": null")
+}

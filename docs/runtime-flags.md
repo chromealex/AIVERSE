@@ -192,7 +192,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_MDI_GEOMETRY_SORT` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_MDI_INSTANCE_PALETTE` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_MDI_LAYOUT_CACHE` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
-| `NEMI_METAL_ARCHIVE_CAPTURE` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
+| `NEMI_METAL_ARCHIVE_CAPTURE` | engine/gfx | `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_CPU_MDI` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_CPU_MDI_EMPTY_TAIL` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_CPU_MDI_INHERIT_PIPELINE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
@@ -200,15 +200,15 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_METAL_GPU_WAIT_SECONDS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_ICB_DIRTY_UPDATES` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_LABELS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
-| `NEMI_METAL_LATE_DRAWABLE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
-| `NEMI_METAL_LIBRARIES` | engine/gfx | `apps/renderbench/main.cpp`, `engine/gfx/metal/MetalShaderAssets.h` |  |
+| `NEMI_METAL_LATE_DRAWABLE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` | 1 takes the screen drawable at the first screen pass, 0 at the start of the frame. Default: 1 on iOS, 0 on the Mac. |
+| `NEMI_METAL_LIBRARIES` | engine/gfx | `apps/renderbench/main.cpp`, `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_MDI_MIN_COMMANDS` | engine/render | `engine/render/Renderer3DModelDetails.h` |  |
 | `NEMI_METAL_MESH` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
-| `NEMI_METAL_PRECOMPILED` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
-| `NEMI_METAL_REQUIRE_PRECOMPILED` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h`, `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_METAL_PRECOMPILED` | engine/gfx | `engine/gfx/metal/fledge/metal/assets.fdg` |  |
+| `NEMI_METAL_REQUIRE_PRECOMPILED` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_SCOPE_DIAGNOSTICS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
-| `NEMI_METAL_SHADER_CACHE` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
-| `NEMI_METAL_SOURCE_CAPTURE` | engine/gfx | `apps/renderbench/Bench.h`, `engine/gfx/metal/MetalShaderAssets.h` |  |
+| `NEMI_METAL_SHADER_CACHE` | engine/gfx | `engine/gfx/metal/fledge/metal/assets.fdg` |  |
+| `NEMI_METAL_SOURCE_CAPTURE` | engine/gfx | `apps/renderbench/Bench.h`, `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_SOURCE_SALT` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` | salt ")+e+"\n":std::string();}(); |
 | `NEMI_METAL_TRACE_FRAME` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_TRACE_PATH` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
@@ -246,7 +246,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_OSK` | engine/ui | `engine/ui/UiLayer.cpp` |  |
 | `NEMI_OVERLAYS` | engine/view | `engine/view/game/GameOverlays.cpp` |  |
 | `NEMI_PACKAGES_HOME` | engine/pack | `engine/pack/Packages.h`, `engine/platform/TemplatesDir.h` |  |
-| `NEMI_PARTICLES` | engine/fx | `engine/fx/ParticleSystem.cpp` |  |
+| `NEMI_PARTICLES` | engine/fx | `engine/fx/fledge/ParticleSystem.cpp` |  |
 | `NEMI_PERF_LOG` | engine/platform | `engine/platform/android/PlatformAndroid.cpp` |  |
 | `NEMI_PERSISTENT_CPU_MODEL_CACHE` | engine/render | `engine/render/Renderer3DStaticModels.cpp` |  |
 | `NEMI_PERSISTENT_CPU_PACKETS` | engine/render | `engine/render/Renderer3DStaticModels.cpp` |  |
@@ -274,19 +274,19 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_PRISMA_MOTION_BLUR` | engine/render | `engine/render/Prisma.cpp` |  |
 | `NEMI_PRISMA_TEMPORAL` | engine/render | `engine/render/Prisma.cpp` |  |
 | `NEMI_PRISMA_UPSCALE` | engine/render | `engine/render/Prisma.cpp` |  |
-| `NEMI_PULSE_BASELINE` | apps/editor | `apps/editor/core/PulseOps.h` | Reference capture for the PULSE comparison operation. |
-| `NEMI_PULSE_CAPTURE` | apps/client | `apps/client/GameClient.cpp`, `apps/client/main.cpp`, `apps/editor/core/PulseOps.h` | Capture file written by the client and read by PULSE analysis tools. |
-| `NEMI_PULSE_EXPERIMENT` | apps/editor | `apps/editor/core/PulseOps.h` | Experiment report for the PULSE experiment operation. |
+| `NEMI_PULSE_BASELINE` | apps/editor | `apps/editor/fledge/pulse_ops.fdg` | Reference capture for the PULSE comparison operation. |
+| `NEMI_PULSE_CAPTURE` | apps/client | `apps/client/GameClient.cpp`, `apps/client/main.cpp`, `apps/editor/fledge/pulse_ops.fdg` | Capture file written by the client and read by PULSE analysis tools. |
+| `NEMI_PULSE_EXPERIMENT` | apps/editor | `apps/editor/fledge/pulse_ops.fdg` | Experiment report for the PULSE experiment operation. |
 | `NEMI_PULSE_GPU` | apps/client | `apps/client/GameClient.cpp` | Request shared GPU timings with 1 on Metal or Vulkan, or isolated timings with isolated on GL or GLES. |
 | `NEMI_PULSE_RECOVERY` | apps/client | `apps/client/GameClient.cpp` | Directory for recoverable PULSE capture data. |
 | `NEMI_PULSE_REPLAY_SHA256` | apps/client | `apps/client/GameClientMatch.cpp` | Expected SHA-256 digest of the local replay file. |
-| `NEMI_PULSE_REPRODUCTION` | apps/editor | `apps/editor/core/PulseOps.h` | Reproduction report for the PULSE reproduction operation. |
+| `NEMI_PULSE_REPRODUCTION` | apps/editor | `apps/editor/fledge/pulse_ops.fdg` | Reproduction report for the PULSE reproduction operation. |
 | `NEMI_PULSE_ROUTE` | apps/client | `apps/client/GameClient.cpp` | Load a recorded camera route for a PULSE capture. |
-| `NEMI_PULSE_SURVEY` | apps/editor | `apps/editor/core/PulseOps.h` | Survey report for the PULSE survey operation. |
+| `NEMI_PULSE_SURVEY` | apps/editor | `apps/editor/fledge/pulse_ops.fdg` | Survey report for the PULSE survey operation. |
 | `NEMI_PULSE_TEST_CAPTURE` | apps/studio-native | `apps/studio-native/tests/StudioSessionTests.cpp` | Enable the Studio test that reads a configured PULSE capture. |
 | `NEMI_PULSE_THRESHOLD_MS` | apps/client | `apps/client/GameClient.cpp` | Frame duration threshold in milliseconds for PULSE capture. |
 | `NEMI_PULSE_WEB_FRAMES` | apps/client | `apps/client/GameClient.cpp` | Limit an HTML5 capture to this many gameplay frames outside route replay. |
-| `NEMI_PYTHON` | apps/editor | `apps/editor/core/FledgeOps.cpp`, `apps/editor/core/FxOps.cpp`, `apps/editor/core/PackageTool.cpp` (+4) |  |
+| `NEMI_PYTHON` | apps/editor | `apps/editor/core/FledgeOps.cpp`, `apps/editor/core/FxOps.cpp`, `apps/editor/core/PackageTool.cpp` (+3) |  |
 | `NEMI_REFLECTION_PROBES` | apps/renderbench | `apps/renderbench/Bench.h`, `engine/gfx/metal/fledge/metal/shaders.fdg` |  |
 | `NEMI_RENDER_SAFE` | engine/render | `engine/render/GlobalGeometryPool.cpp`, `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_RENDER_SCALE` | engine/platform | `apps/renderbench/main.cpp`, `engine/platform/ios/PlatformIOS.cpp`, `engine/platform/web/PlatformWeb.cpp` (+1) | absolute render scale (0.25..1); overrides the adaptive scale |

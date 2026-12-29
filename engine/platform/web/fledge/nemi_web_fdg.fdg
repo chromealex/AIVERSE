@@ -1,10 +1,13 @@
 // What the engine asks of a browser, a library of its own: only WebAssembly has it (docs/fledge-in-engine.md). The C++ beside it is
 // engine/platform/web/fledge/Web.h.
+use web/camera
+use web/codecs
 use web/devices
 use web/page
 use web/plugins
 use web/requests
 use web/sockets
+use web/xr
 
 // Memory of handlers goes when calls take turns, and calls that give numbers do not: something that runs every frame calls this.
 @export(nemi_web_fdg_breathe) fn breathe() -> str { return "" }
@@ -67,3 +70,42 @@ use web/sockets
 @export(nemi_web_fdg_voice) fn voice() -> bool { return devices.has_voice() }
 @export(nemi_web_fdg_say) fn say(words, language: str, now: bool) { devices.say(words, language, now) }
 @export(nemi_web_fdg_hush) fn hush() { devices.hush() }
+
+// ---- codecs and cameras
+
+@export(nemi_web_fdg_codec_ears) fn codec_ears() -> ptr { return codecs.ears() }
+@export(nemi_web_fdg_codec_ask) fn codec_ask(ears: ptr, sound: bool) -> ptr { return codecs.ask(ears, sound) }
+@export(nemi_web_fdg_codec_can) fn codec_can(question: ptr) -> int { return codecs.can(question) }
+@export(nemi_web_fdg_encoder) fn encoder(ears: ptr, width, height, num, den, kbps, interval: int) -> ptr {
+	return codecs.open_pictures(ears, width, height, num, den, kbps, interval)
+}
+@export(nemi_web_fdg_sound_encoder) fn sound_encoder(ears: ptr, rate, channels: int) -> ptr { return codecs.open_sound(ears, rate, channels) }
+@export(nemi_web_fdg_decoder) fn decoder(ears: ptr, name: str, record: ptr, size, width, height: int) -> ptr { return codecs.open_movie(ears, name, record, size, width, height) }
+@export(nemi_web_fdg_encode) fn encode(one: ptr, pixels: ptr, width, height: int, time, length: f64) -> bool { return codecs.encode_picture(one, pixels, width, height, time, length) }
+@export(nemi_web_fdg_encode_sound) fn encode_sound(one: ptr, samples: ptr, count: int) -> bool { return codecs.encode_sound(one, samples, count) }
+@export(nemi_web_fdg_decode) fn decode(one: ptr, data: ptr, size: int, time, length: f64, key: bool) -> bool { return codecs.decode(one, data, size, time, length, key) }
+@export(nemi_web_fdg_codec_flush) fn codec_flush(ears, one: ptr) { codecs.flush(ears, one) }
+@export(nemi_web_fdg_codec_reset) fn codec_reset(one: ptr) { codecs.reset(one) }
+@export(nemi_web_fdg_codec_broken) fn codec_broken(one: ptr) -> bool { return codecs.is_broken(one) }
+@export(nemi_web_fdg_codec_waiting) fn codec_waiting(one: ptr, movie: bool) -> int { return codecs.waiting(one, movie) }
+@export(nemi_web_fdg_codec_config) fn codec_config(one, to: ptr) -> int { return codecs.config(one, to) }
+@export(nemi_web_fdg_codec_close) fn codec_close(one: ptr, movie: bool) { codecs.close(one, movie) }
+@export(nemi_web_fdg_chunk) fn chunk(one: ptr) -> codecs.WebChunk { return codecs.next_chunk(one) }
+@export(nemi_web_fdg_chunk_take) fn chunk_take(one, to: ptr) { codecs.take_chunk(one, to) }
+@export(nemi_web_fdg_picture) fn picture(one: ptr) -> codecs.WebPicture { return codecs.next_picture(one) }
+@export(nemi_web_fdg_picture_take) fn picture_take(one, to: ptr, width, height: int) { codecs.take_picture(one, to, width, height) }
+
+@export(nemi_web_fdg_camera_ears) fn camera_ears() -> ptr { return camera.ears() }
+@export(nemi_web_fdg_camera_open) fn camera_open(ears: ptr, width, height, fps: int, device: str) -> ptr { return camera.open(ears, width, height, fps, device) }
+@export(nemi_web_fdg_camera_state) fn camera_state(one: ptr) -> camera.CameraState { return camera.state(one) }
+@export(nemi_web_fdg_camera_take) fn camera_take(one: ptr, to: ptr, width, height: int) -> bool { return camera.take(one, to, width, height) }
+@export(nemi_web_fdg_camera_close) fn camera_close(one: ptr) { camera.close(one) }
+@export(nemi_web_fdg_camera_list) fn camera_list(ears: ptr, found: fn(str, str, int)) { camera.list(ears, found) }
+
+// ---- headsets and AR
+
+@export(nemi_web_fdg_xr_open) fn xr_open(supported: fn(bool, bool), started: fn(bool), ended: fn(), room: fn(int, bool) -> ptr, frame: fn(int, int, int)) -> ptr {
+	return xr.open(xr.XrHost { supported, started, ended, room, frame })
+}
+@export(nemi_web_fdg_xr_start) fn xr_start(home: ptr, ar: bool) { xr.start(home, ar) }
+@export(nemi_web_fdg_xr_stop) fn xr_stop(home: ptr) { xr.stop(home) }

@@ -1,0 +1,110 @@
+// Stocks of which parts are promised (engine/toolkit/Reservations.h): a ticket keeps amounts for its owner until they are taken or given back.
+//
+// A book is one list: ticket, owner, how many things, then thing and amount in turn, tickets and things rising. A stock is thing and amount in turn and
+// counts what is promised too.
+//
+// GPU-TWIN: exempt. A few tickets at a time.
+
+const OK = 0
+const SAME = 1 // the ticket is there with the same things
+const CONFLICT = 2 // another one has it
+const INVALID = 3
+const TOO_LITTLE = 4
+const MISSING = 5
+
+fn sound(amounts: [long]) -> bool {
+	for v in amounts { if v<=0 { return false } }
+	return len(amounts)>0
+}
+
+fn _find(rows: [long], thing: long) -> int {
+	var low = 0
+	var high = len(rows)/2
+	while low<high {
+		let mid = (low+high)/2
+		if rows[2*mid]<thing { low = mid+1 } else { high = mid }
+	}
+	return 2*low<len(rows)&&rows[2*low]==thing ? 2*low+1 : -1
+}
+
+fn _ticket(book: [long], ticket: long) -> int {
+	var at = 0
+	while at<len(book) {
+		if book[at]==ticket { return at }
+		at += 3+2*int(book[at+2])
+	}
+	return -1
+}
+
+// Takes from `have` what the tickets keep of a thing; -1: they keep more, -2: a ticket keeps nothing of it.
+fn _free(book: [long], thing, have: long) -> long {
+	var left = have
+	var at = 0
+	while at<len(book) {
+		let end = at+3+2*int(book[at+2])
+		var i = at+3
+		while i<end&&book[i]<thing { i += 2 }
+		if i<end&&book[i]==thing {
+			if book[i+1]<=0 { return -2 }
+			if book[i+1]>left { return -1 }
+			left -= book[i+1]
+		}
+		at = end
+	}
+	return left
+}
+
+fn may_keep(book, stock, asked: [long]) -> bool {
+	if !sound(asked) { return false }
+	for i in 0..len(asked)/2 {
+		let at = _find(stock, asked[2*i])
+		if at<0||stock[at]<asked[2*i+1]||_free(book, asked[2*i], stock[at]-asked[2*i+1])<0 { return false }
+	}
+	return true
+}
+
+// OK: the caller writes the ticket into the book.
+fn keep(book, stock: [long], ticket, owner: long, asked: [long]) -> int {
+	if ticket<=0||owner<=0||!sound(asked) { return INVALID }
+	let at = _ticket(book, ticket)
+	if at>=0 {
+		if book[at+1]!=owner||2*book[at+2]!=len(asked) { return CONFLICT }
+		for i in 0..len(asked) { if book[at+3+i]!=asked[i] { return CONFLICT } }
+		return SAME
+	}
+	return may_keep(book, stock, asked) ? OK : TOO_LITTLE
+}
+
+// OK: the caller takes the ticket out of the book.
+fn give_back(book: [long], ticket, owner: long) -> int {
+	let at = _ticket(book, ticket)
+	return at<0 ? MISSING : book[at+1]!=owner ? CONFLICT : OK
+}
+
+// The same, and what it kept leaves the stock.
+fn take(book, stock: [long], ticket, owner: long) -> int {
+	let found = give_back(book, ticket, owner)
+	if found!=OK { return found }
+	let at = _ticket(book, ticket)
+	let amounts = book[at+3..at+3+2*int(book[at+2])]
+	if !sound(amounts) { return INVALID }
+	for i in 0..len(amounts)/2 {
+		let s = _find(stock, amounts[2*i])
+		if s<0||stock[s]<0 { return TOO_LITTLE }
+		let left = _free(book, amounts[2*i], stock[s])
+		if left<0 { return left==-2 ? INVALID : TOO_LITTLE }
+	}
+	for i in 0..len(amounts)/2 {
+		let s = _find(stock, amounts[2*i])
+		stock[s] = stock[s]-amounts[2*i+1]
+	}
+	return OK
+}
+
+test "promises are kept" {
+	let stock: [long] = [1, 10, 4, 3]
+	let book: [long] = [7, 2, 1, 1, 6]
+	assert keep(book, stock, 8, 2, [1, 5])==TOO_LITTLE&&keep(book, stock, 8, 2, [1, 4, 4, 3])==OK
+	assert keep(book, stock, 7, 2, [1, 6])==SAME&&keep(book, stock, 7, 3, [1, 6])==CONFLICT
+	assert take(book, stock, 7, 3)==CONFLICT&&take(book, stock, 9, 3)==MISSING&&take(book, stock, 7, 2)==OK&&stock[1]==4
+}

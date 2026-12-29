@@ -1,0 +1,518 @@
+// Caves of TERRAWEAVE: the brush, the recipe, the shafts and, on a planet, the charts where caves are. A map keeps only what was
+// authored, whole centimetres and identities; the volume and its surface are made of that (engine/world). The host reads the document,
+// looks at the surface and checks what the operation makes (apps/editor/core/CaveOps.cpp).
+use game_data as data
+use geometry/space
+use math
+use ops
+
+const _FAR: long = 1000000000 // cm, as far as a point may be
+const _FLAT = "terraweaveCaverns"
+const _PLANET = "terraweavePlanetCaverns"
+const _STAMPS = 16384
+const _SHAFTS = 4096
+const _CHARTS = 32
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "caves."+what, with)
+
+fn _whole(n: long) -> data.Node = ops.whole_node(n)
+
+fn _wholes(all: [long]) -> data.Node {
+	let out = data.new_list()
+	for n in all { push(out.items, _whole(n)) }
+	return out
+}
+
+fn _in(of: data.Node, key: str) -> long = ops.whole_of(data.member(of, key), long(0))
+
+// ---- a ray
+
+fn _coordinate(a: ops.Ask, key: str, most: long) -> long! {
+	let x = data.member(a.params, key)
+	if x.kind!=data.NUMBER { fail("Caverns ray coordinate missing") }
+	let n = ops.whole_of(x, long(0))
+	if n<-most||n>most { fail("Caverns ray coordinate") }
+	return n
+}
+
+fn _hit(found: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "hit", ops.truth(len(found.items)==3))
+	for i in 0..len(found.items) { data.put(out, ["xCm", "yCm", "zCm"][i], found.items[i]) }
+	return ops.result(out)
+}
+
+// The camera may be outside of a chart, so the ray is cut to the cube of the chart: [x, y, z, ..., way, step], nothing if it misses.
+fn _inside(ray: [long], half: long) -> [long] {
+	let cap = f64(half)-1.0
+	var lo = 0.0
+	var hi = 50000.0
+	let turn = 1048576.0
+	for i in 0..3 {
+		let from = f64(ray[i])
+		let to = f64(ray[i+3])/turn
+		if abs(to)<0.000000001 {
+			if abs(from)>cap { hi = -1.0 }
+			continue
+		}
+		let a = (-cap-from)/to
+		let b = (cap-from)/to
+		lo = max(lo, min(a, b))
+		hi = min(hi, max(a, b))
+	}
+	if hi-lo<2.0 { return [] }
+	let t = math.ceil(lo)
+	let out = copy(ray)
+	for i in 0..3 { out[i] = long(math.round(f64(ray[i])+f64(ray[i+3])/turn*t)) }
+	let way = long(math.floor(hi-t))
+	let step = min(max(half/long(64), long(1)), long(25))
+	if way<step { return [] }
+	push(out, way)
+	push(out, step)
+	return out
+}
+
+// Where a ray meets the ground of a chart, whole centimetres; `corners` are x, y, z of the three corners of each triangle.
+fn ground_hit(ray: [long], corners: [f64]) -> [long] {
+	let turn = 1048576.0
+	let r = space.Ray { origin: space.Vec { x: f64(ray[0]), y: f64(ray[1]), z: f64(ray[2]) }, direction: space.Vec { x: f64(ray[3])/turn, y: f64(ray[4])/turn, z: f64(ray[5])/turn } }
+	if abs(space.dot(r.direction, r.direction)-1.0)>0.008 { return [] }
+	var best = 50000.0
+	var found = false
+	for i in 0..len(corners)/9 {
+		let at = i*9
+		let a = space.Vec { x: corners[at], y: corners[at+1], z: corners[at+2] }
+		let b = space.Vec { x: corners[at+3], y: corners[at+4], z: corners[at+5] }
+		let c = space.Vec { x: corners[at+6], y: corners[at+7], z: corners[at+8] }
+		if let hit = space.ray_triangle(r, space.Triangle { a, b, c }) {
+			if hit.t<best {
+				best = hit.t
+				found = true
+			}
+		}
+	}
+	if !found { return [] }
+	return [long(math.round(r.origin.x+r.direction.x*best)), long(math.round(r.origin.y+r.direction.y*best)), long(math.round(r.origin.z+r.direction.z*best))]
+}
+
+fn _pick(a: ops.Ask) -> data.Node! {
+	ops.project(a, "Caverns project required")?
+	let got = ops.answers(a)
+	if len(got)==2 { return _hit(got[1]) }
+	if len(got)==0 { return _ask("chart", ops.truth(ops.flag_param(a, "planetSurface"))) }
+	let half = got[0]
+	let ray = [_coordinate(a, "xCm", _FAR)?, _coordinate(a, "yCm", _FAR)?, _coordinate(a, "zCm", _FAR)?,
+		_coordinate(a, "dxQ20", long(1048576))?, _coordinate(a, "dyQ20", long(1048576))?, _coordinate(a, "dzQ20", long(1048576))?]
+	if ops.flag_param(a, "planetSurface") {
+		if half.kind!=data.NUMBER { fail("Planet chart required for surface picking") }
+		return _ask("ground", _wholes(ray))
+	}
+	if half.kind!=data.NUMBER { return _ask("wall", _wholes([ray[0], ray[1], ray[2], ray[3], ray[4], ray[5], long(50000), long(100)])) }
+	let cut = _inside(ray, ops.whole_of(half, long(0)))
+	return len(cut)==0 ? _hit(data.new_list()) : _ask("wall", _wholes(cut))
+}
+
+// ---- what a call may say
+
+const _MODES = " carve fill erase get settings entrance_add entrance_update entrance_erase "
+const _CHART_MODES = " planet_region planet_select_region planet_delete_region "
+
+fn _one_of(all, name: str) -> bool = !contains(name, " ")&&contains(all, " "+name+" ")
+
+// A whole number between two others; others are refused, not rounded.
+fn _bounded(of: data.Node, key: str, lo, hi: long) -> long! {
+	let x = data.member(of, key)
+	let d = x.kind==data.NUMBER ? f64(x.text) : 0.5
+	if math.floor(d)!=d||d<f64(lo)||d>f64(hi) { fail($"Caverns invalid integer: {key}") }
+	return long(d)
+}
+
+fn _digits(s: str) -> bool {
+	for i in 0..len(s) { if !contains("0123456789", s[i..i+1]) { return false } }
+	return true
+}
+
+// The digits of an identity without zeros before it, "" for what is none. JavaScript cannot hold all of them as numbers.
+fn _identity(x: data.Node) -> str {
+	if x.kind!=data.TEXT||len(x.text)==0||!_digits(x.text) { return "" }
+	var at = 0
+	while at<len(x.text)-1&&x.text[at..at+1]=="0" { at += 1 }
+	let short = x.text[at..]
+	return len(short)>19||(len(short)==19&&short>"9223372036854775807") ? "" : short
+}
+
+fn _decimal(x: data.Node, zero: bool) -> long! {
+	if x.kind!=data.TEXT { fail("Caverns decimal identity required") }
+	let id = _identity(x)
+	if id==""||(id=="0"&&!zero) { fail("Caverns invalid decimal identity") }
+	return long(id)
+}
+
+fn _chart_id(x: data.Node) -> str! {
+	if x.kind!=data.TEXT { fail("Caverns region ID must be decimal text") }
+	let id = _identity(x)
+	if id==""||id=="0" { fail("Caverns invalid region ID") }
+	return id
+}
+
+// ---- the document in work
+
+struct CaveWork {
+	planet: bool
+	active: str // the chart that is worked on, "" for none
+	next: long
+	charts: [data.Node] // {"anchor", "volume", "id"} by identity
+	volume: data.Node // of the chart, or of the flat map
+	changed: bool
+	all: bool // everything has to be made again, not only a part
+	stamp: long // what the answer names, 0 for nothing
+	shaft: long
+	dirty: [long] // least and most x, y, z of what changed
+}
+
+fn _open(got: data.Node) -> CaveWork {
+	let w = CaveWork {
+		planet: data.has_name(got, "charts"), active: data.text_in(got, "active", ""), next: _in(got, "next"),
+		charts: data.member(got, "charts").items, volume: data.member(got, "volume"), changed: false, all: false, stamp: long(0),
+		shaft: long(0), dirty: [],
+	}
+	_choose_volume(w, got)
+	return w
+}
+
+fn _place(w: CaveWork, id: str) -> int {
+	for i in 0..len(w.charts) { if data.text_in(w.charts[i], "id", "")==id { return i } }
+	return -1
+}
+
+// Without a chart the host's "volume" is an empty one.
+fn _choose_volume(w: CaveWork, got: data.Node) {
+	let at = _place(w, w.active)
+	w.volume = data.member(at<0 ? got : w.charts[at], "volume")
+}
+
+fn _spread(w: CaveWork, box: [long]) {
+	if len(w.dirty)==0 {
+		w.dirty = box
+	} else {
+		for i in 0..3 {
+			w.dirty[i] = min(w.dirty[i], box[i])
+			w.dirty[i+3] = max(w.dirty[i+3], box[i+3])
+		}
+	}
+}
+
+// What one stamp or one shaft touches, with a metre around it.
+fn _touch_stamp(w: CaveWork, s: data.Node) {
+	let r = _in(s, "radiusCm")+long(100)
+	let at = [_in(s, "xCm"), _in(s, "yCm"), _in(s, "zCm")]
+	_spread(w, [at[0]-r, at[1]-r, at[2]-r, at[0]+r+long(1), at[1]+r+long(1), at[2]+r+long(1)])
+}
+
+fn _touch_shaft(w: CaveWork, s: data.Node) {
+	let r = _in(s, "radiusCm")+long(100)
+	let x = _in(s, "xCm")
+	let z = _in(s, "zCm")
+	_spread(w, [x-r, _in(s, "caveYcm")-r, z-r, x+r+long(1), _in(s, "surfaceYcm")+r+long(1), z+r+long(1)])
+}
+
+const _LAST: long = 9223372036854775807
+
+fn _next_id(w: CaveWork, all: [data.Node], what: str) -> long! {
+	var id = _in(w.volume, "sourceRevision")
+	for one in all { id = max(id, _in(one, "id")) }
+	if id==_LAST { fail(what) }
+	return id+long(1)
+}
+
+fn _with(names: [str], values: [long]) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(names) { data.put(out, names[i], _whole(values[i])) }
+	return out
+}
+
+fn _shaft_of(values: [long]) -> data.Node = _with(["id", "xCm", "zCm", "surfaceYcm", "caveYcm", "radiusCm"], values)
+
+fn _list_of(w: CaveWork, key: str) -> data.Node = data.member(w.volume, key)
+
+fn _find(all: [data.Node], id: long, otherwise: str) -> int! {
+	for i in 0..len(all) { if _in(all[i], "id")==id { return i } }
+	fail(otherwise)
+}
+
+// ---- the edits
+
+fn _recipe(w: CaveWork, a: ops.Ask, fresh: bool) -> ! {
+	let p = data.member(a.params, "settings")
+	if p.kind!=data.OBJECT { fail("Caverns settings object required") }
+	let next = _with(["seed", "cellCm", "tunnelRadiusCm", "chamberRadiusCm", "tunnelChance", "chamberChance", "minYcm", "maxYcm"],
+		[_decimal(data.member(p, "seedText"), true)?, _bounded(p, "cellCm", long(100), long(10000))?, _bounded(p, "tunnelRadiusCm", long(1), long(10000))?,
+			_bounded(p, "chamberRadiusCm", long(1), long(10000))?, _bounded(p, "tunnelChance", long(0), long(1000))?,
+			_bounded(p, "chamberChance", long(0), long(1000))?, _bounded(p, "minYcm", -_FAR, _FAR)?, _bounded(p, "maxYcm", -_FAR, _FAR)?])
+	w.changed = fresh||data.write(next)!=data.write(data.member(w.volume, "settings"))
+	w.all = w.changed
+	data.put(w.volume, "settings", next)
+}
+
+fn _shaft(w: CaveWork, a: ops.Ask, mode: str) -> ! {
+	let list = _list_of(w, "entrances")
+	var at = -1
+	if mode!="entrance_add" {
+		w.shaft = _decimal(data.member(a.params, "entranceIdText"), false)?
+		at = _find(list.items, w.shaft, "Caverns entrance not found")?
+		_touch_shaft(w, list.items[at])
+		if mode=="entrance_erase" {
+			remove(list.items, at)
+			w.changed = true
+			return
+		}
+	}
+	let x = _bounded(a.params, "xCm", -_FAR, _FAR)?
+	let z = _bounded(a.params, "zCm", -_FAR, _FAR)?
+	let top = _bounded(a.params, "surfaceYcm", -_FAR, _FAR)?
+	let low = _bounded(a.params, "caveYcm", -_FAR, _FAR)?
+	let radius = _bounded(a.params, "radiusCm", long(1), long(1000000))?
+	if top<=low { fail("Caverns entrance needs positive depth") }
+	if at<0 {
+		if len(list.items)>=_SHAFTS { fail("Caverns entrance limit") }
+		w.shaft = _next_id(w, list.items, "Caverns entrance ID")?
+	}
+	let one = _shaft_of([w.shaft, x, z, top, low, radius])
+	w.changed = at<0||data.write(one)!=data.write(list.items[at])
+	if at<0 { push(list.items, one) } else { list.items[at] = one }
+	_touch_shaft(w, one)
+}
+
+fn _erase(w: CaveWork, a: ops.Ask) -> ! {
+	let old = ops.whole_param(a, "stampId", long(0))
+	let id = ops.has_param(a, "stampIdText") ? _decimal(data.member(a.params, "stampIdText"), false)? : max(old, long(0))
+	if id==long(0) { fail("Caverns erase stamp ID") }
+	let list = _list_of(w, "stamps")
+	let at = _find(list.items, id, "Caverns stamp not found")?
+	w.stamp = id
+	_touch_stamp(w, list.items[at])
+	remove(list.items, at)
+	w.changed = true
+}
+
+fn _brush(w: CaveWork, a: ops.Ask, mode: str) -> ! {
+	if any(["xCm", "yCm", "zCm"], k => data.member(a.params, k).kind!=data.NUMBER) { fail("Caverns brush requires xyz world cm") }
+	let radius = ops.whole_param(a, "radiusCm", long(400))
+	if radius<long(1)||radius>long(1000000) { fail("Caverns brush radius") }
+	let at = map(["xCm", "yCm", "zCm"], k => ops.whole_param(a, k, long(0)))
+	if any(at, v => v<-_FAR||v>_FAR) { fail("TerraWeave Caverns world extent") }
+	let list = _list_of(w, "stamps")
+	if len(list.items)>=_STAMPS { fail("Caverns stamp limit") }
+	w.stamp = _next_id(w, list.items, "Caverns stamp ID overflow")?
+	let one = _with(["id", "xCm", "yCm", "zCm", "radiusCm"], [w.stamp, at[0], at[1], at[2], radius])
+	data.put(one, "mode", data.text_of(mode))
+	push(list.items, one)
+	_touch_stamp(w, one)
+	w.changed = true
+}
+
+// A new chart with a recipe that fits into it. `made` is {"anchor", "volume"} of the host, with the usual recipe.
+fn _new_chart(w: CaveWork, made: data.Node) -> ! {
+	if len(w.charts)>=_CHARTS||w.next==_LAST { fail("Caverns planetary region capacity") }
+	let volume = data.member(made, "volume")
+	let half = _in(data.member(made, "anchor"), "halfExtentCm")
+	let cell = min(max(half/long(2), long(100)), long(4800))
+	let s = data.member(volume, "settings")
+	data.put(s, "cellCm", _whole(cell))
+	data.put(s, "tunnelRadiusCm", _whole(cell/long(10)))
+	data.put(s, "chamberRadiusCm", _whole(cell/long(4)))
+	data.put(s, "minYcm", _whole(-half*long(2)/long(3)))
+	data.put(s, "maxYcm", _whole(-max(long(1), half/long(10))))
+	w.active = str(w.next)
+	let one = data.new_object()
+	data.put(one, "anchor", data.member(made, "anchor"))
+	data.put(one, "volume", volume)
+	data.put(one, "id", data.text_of(w.active))
+	push(w.charts, one)
+	w.next = w.next+long(1)
+	w.changed = true
+}
+
+fn _choose_chart(w: CaveWork, a: ops.Ask, mode: str) -> ! {
+	let id = _chart_id(data.member(a.params, "regionId"))?
+	let at = _place(w, id)
+	if at<0 { fail("Caverns region not found") }
+	if mode=="planet_select_region" {
+		w.changed = w.active!=id
+		w.active = id
+		return
+	}
+	remove(w.charts, at)
+	w.changed = true
+	if w.active==id { w.active = len(w.charts)==0 ? "" : data.text_in(w.charts[0], "id", "") }
+}
+
+// ---- the answer
+
+fn _document(w: CaveWork) -> data.Node {
+	if !w.planet { return w.volume }
+	let out = data.new_object()
+	data.put(out, "version", _whole(long(2)))
+	data.put(out, "activeRegionId", data.text_of(w.active))
+	data.put(out, "nextRegionId", data.text_of(str(w.next)))
+	let list = data.new_list()
+	for c in w.charts {
+		let one = data.new_object()
+		data.put(one, "version", _whole(long(1)))
+		for key in ["anchor", "volume", "id"] { data.put(one, key, data.member(c, key)) }
+		push(list.items, one)
+	}
+	data.put(out, "regions", list)
+	return out
+}
+
+fn _ids(all: data.Node) -> data.Node {
+	let out = data.new_list()
+	for one in all.items { push(out.items, data.text_of(data.member(one, "id").text)) }
+	return out
+}
+
+fn _about(w: CaveWork, mode: str, bodies: data.Node) -> data.Node {
+	let revision = data.member(w.volume, "sourceRevision")
+	let stamps = _list_of(w, "stamps")
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "revision", revision)
+	data.put(out, "revisionText", data.text_of(revision.text))
+	data.put(out, "stampCount", data.number_of(len(stamps.items)))
+	if w.stamp!=long(0) {
+		data.put(out, "stampId", _whole(w.stamp))
+		data.put(out, "stampIdText", data.text_of(str(w.stamp)))
+	}
+	data.put(out, "changed", ops.truth(w.changed))
+	data.put(out, "fullRebuild", ops.truth(w.all))
+	if w.shaft!=long(0) { data.put(out, "entranceIdText", data.text_of(str(w.shaft))) }
+	if w.changed&&len(w.dirty)>0 { data.put(out, "dirtyBounds", _with(["minXcm", "minYcm", "minZcm", "maxXcm", "maxYcm", "maxZcm"], w.dirty)) }
+	data.put(out, "planetary", ops.truth(w.planet))
+	if w.planet {
+		data.put(out, "planetBodies", bodies)
+		let list = data.new_list()
+		for c in w.charts {
+			let one = data.new_object()
+			data.put(one, "id", data.member(c, "id"))
+			data.put(one, "anchor", data.member(c, "anchor"))
+			data.put(one, "revisionText", data.text_of(data.member(data.member(c, "volume"), "sourceRevision").text))
+			push(list.items, one)
+		}
+		data.put(out, "planetRegions", list)
+		data.put(out, "activeRegionId", data.text_of(w.active))
+		let at = _place(w, w.active)
+		if at>=0 { data.put(out, "planetAnchor", data.member(w.charts[at], "anchor")) }
+	}
+	if mode=="get" {
+		data.put(out, "snapshot", w.volume)
+		data.put(out, "stampIds", _ids(stamps))
+		data.put(out, "entranceIds", _ids(_list_of(w, "entrances")))
+		data.put(out, "seedText", data.text_of(data.member(data.member(w.volume, "settings"), "seed").text))
+		data.put(out, "generatorVersionText", data.text_of(data.member(w.volume, "generatorVersion").text))
+	}
+	data.put(out, "summary", data.text_of($"Caverns: {len(stamps.items)} SDF stamps, revision {revision.text}"))
+	return out
+}
+
+// ---- the operation: "open" says what the map has, then maybe a chart or a shaft is made on the real surface, then "check"
+
+fn _edit(a: ops.Ask) -> data.Node! {
+	ops.project(a, "Caverns needs an open project")?
+	let mode = ops.text_param(a, "mode", "carve")
+	let of_chart = _one_of(_CHART_MODES, mode)
+	if !_one_of(_MODES, mode)&&!of_chart&&mode!="planet_entrance" { fail("Caverns paint mode") }
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("open", data.nothing()) }
+	let w = _open(got[0])
+	if !w.planet&&(of_chart||mode=="planet_entrance") { fail("Caverns planetary map required") }
+	if w.planet&&mode!="get"&&(ops.has_param(a, "expectedRegionId")||data.has_name(got[0], "many")) {
+		let expected = data.member(a.params, "expectedRegionId")
+		if expected.kind!=data.TEXT||expected.text!=w.active { fail("Caverns selected region changed; refresh") }
+	}
+	if w.planet&&w.active==""&&mode!="get"&&!of_chart { fail("Create a planetary Caverns region first") }
+	if mode!="get"&&ops.has_param(a, "expectedRevision") {
+		if _decimal(data.member(a.params, "expectedRevision"), false)?!=_in(w.volume, "sourceRevision") { fail("Caverns document revision changed; refresh") }
+	}
+	let stroke = ops.flag_param(a, "withinStroke")
+	if of_chart&&stroke { fail("Caverns region change requires separate history step") }
+	let made = mode=="planet_region"||mode=="planet_entrance"
+	if made&&len(got)==1 {
+		if mode=="planet_region" { return _ask("anchor", data.member(a.params, "anchor")) }
+		let shafts = _list_of(w, "entrances").items
+		if len(shafts)>=_SHAFTS { fail("Caverns entrance limit") }
+		return _ask("shaft", _wholes([_next_id(w, shafts, "Caverns entrance ID")?, _bounded(a.params, "xCm", -_FAR, _FAR)?, _bounded(a.params, "zCm", -_FAR, _FAR)?,
+			_bounded(a.params, "depthCm", long(1), long(1000000))?, _bounded(a.params, "radiusCm", long(1), long(1000000))?]))
+	}
+	match mode {
+		"get" => {}
+		"planet_region" => { _new_chart(w, got[1])? }
+		"planet_select_region" => { _choose_chart(w, a, mode)? }
+		"planet_delete_region" => { _choose_chart(w, a, mode)? }
+		"planet_entrance" => {
+			w.shaft = _in(got[1], "id")
+			push(_list_of(w, "entrances").items, got[1])
+			_touch_shaft(w, got[1])
+			w.changed = true
+		}
+		"settings" => { _recipe(w, a, data.has_name(got[0], "fresh"))? }
+		"erase" => { _erase(w, a)? }
+		"carve" => { _brush(w, a, mode)? }
+		"fill" => { _brush(w, a, mode)? }
+		_ => { _shaft(w, a, mode)? }
+	}
+	if of_chart {
+		w.all = w.changed
+		_choose_volume(w, got[0])
+	}
+	if w.changed {
+		if (w.all||w.shaft!=long(0))&&stroke { fail("Caverns recipe/entrance edit requires its own undo step") }
+		if !of_chart {
+			let revision = _in(w.volume, "sourceRevision")
+			if revision==_LAST { fail("Caverns revision overflow") }
+			data.put(w.volume, "sourceRevision", _whole(revision+long(1)))
+		}
+	}
+	let next = w.changed ? _document(w) : data.nothing()
+	if w.changed&&len(got)==(made ? 2 : 1) { return _ask("check", next) }
+	let out = _about(w, mode, data.member(got[0], "bodies"))
+	if !w.changed { return ops.result(out) }
+	let step = ops.map_part(w.planet ? _PLANET : _FLAT, next, [], "TerraWeave Caverns authored SDF changed", out)
+	if stroke { data.put(step, "stroke", ops.truth(true)) }
+	return step
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "terraweave_caverns_pick",
+			about: "Read-only SDF surface raycast in cm and normalized Q20 direction.",
+			schema: @"{""properties"":{""xCm"":{""type"":""integer""},""yCm"":{""type"":""integer""},""zCm"":{""type"":""integer""},"+
+				@"""dxQ20"":{""type"":""integer""},""dyQ20"":{""type"":""integer""},""dzQ20"":{""type"":""integer""},"+
+				@"""planetSurface"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _pick,
+		},
+		ops.Op {
+			name: "terraweave_caverns_paint",
+			about: "Author carve/fill spherical cave SDF stamps in signed world centimetres. Use erase with stampId or get to "+
+				"inspect; settings changes the generator recipe, entrance_add/update/erase author shafts. MapDoc persistence, "+
+				"undo/redo, MCP and HTML5 share this operation. Caller owns runtime chunk invalidation.",
+			schema: @"{""properties"":{""mode"":{""type"":""string"",""enum"":[""carve"",""fill"",""erase"",""get"",""settings"","+
+				@"""entrance_add"",""entrance_update"",""entrance_erase"",""planet_region"",""planet_select_region"","+
+				@"""planet_delete_region"",""planet_entrance""]},""regionId"":{""type"":""string""},"+
+				@"""expectedRegionId"":{""type"":""string""},""anchor"":{""type"":""object""},""depthCm"":{""type"":""integer""},"+
+				@"""xCm"":{""type"":""integer""},""yCm"":{""type"":""integer""},""zCm"":{""type"":""integer""},"+
+				@"""radiusCm"":{""type"":""integer"",""minimum"":1,""maximum"":1000000},""stampId"":{""type"":""integer"","+
+				@"""minimum"":1},""stampIdText"":{""type"":""string""},""expectedRevision"":{""type"":""string""},"+
+				@"""withinStroke"":{""type"":""boolean""},""settings"":{""type"":""object"","+
+				@"""properties"":{""seedText"":{""type"":""string""},""cellCm"":{""type"":""integer""},"+
+				@"""tunnelRadiusCm"":{""type"":""integer""},""chamberRadiusCm"":{""type"":""integer""},"+
+				@"""tunnelChance"":{""type"":""integer""},""chamberChance"":{""type"":""integer""},"+
+				@"""minYcm"":{""type"":""integer""},""maxYcm"":{""type"":""integer""}}},""entranceIdText"":{""type"":""string""},"+
+				@"""surfaceYcm"":{""type"":""integer""},""caveYcm"":{""type"":""integer""}}}",
+			needs: "",
+			run: _edit,
+		},
+	]
+}

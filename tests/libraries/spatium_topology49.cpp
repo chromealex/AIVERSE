@@ -39,20 +39,12 @@ static void checkSteps(const SphereCellTopology& t){
         }
     }
 }
-// The isqrt fast path (double estimate + exact correction) equals the bit-by-bit reference.
-static uint64_t isqrtReference(ExactU128 v){
-    uint64_t r=0;
-    for(int bit=63;bit>=0;--bit){const uint64_t c=r|(uint64_t(1)<<bit);if(exactMul64(c,c)<=v)r=c;}
+// What GeodesicSphere does to a direction before it compares.
+static std::array<int64_t,3> reduced(Vec3 d){
+    std::array<int64_t,3> r{q16(d.x),q16(d.y),q16(d.z)};
+    auto big=[&]{for(auto x:r)if(x>=(int64_t(1)<<24)||x<=-(int64_t(1)<<24))return true;return false;};
+    while(big())for(auto& x:r)x>>=1;
     return r;
-}
-static void testIsqrt(){
-    std::mt19937_64 r{49};
-    for(int q=0;q<200000;++q){
-        const uint64_t v=q%4==0?r()>>12:q%4==1?r()>>(r()%64):q%4==2?[&]{const uint64_t a=(r()>>38);return a*a+uint64_t(int(r()%3)-1);}():(uint64_t(1)<<52)-1-(r()%1000);
-        CHECK(sphereIsqrtU128({0,v})==isqrtReference({0,v}));
-    }
-    for(uint64_t v:{uint64_t(0),uint64_t(1),uint64_t(2),uint64_t(3),uint64_t(4),(uint64_t(1)<<52)-1,uint64_t(1)<<52,~uint64_t(0)})
-        CHECK(sphereIsqrtU128({0,v})==isqrtReference({0,v}));
 }
 
 static void testGeodesic(int n,int queries){
@@ -78,7 +70,7 @@ static void testGeodesic(int n,int queries){
     std::mt19937 r{uint32_t(n*7919)};
     for(int q=0;q<queries;++q){
         const Vec3 d=randomVec(r,q,g);
-        const auto rd=GeodesicSphere::reduceDir(d);
+        const auto rd=reduced(d);
         int best=0;int64_t bd=INT64_MIN;
         for(int c=0;c<g.cellCount();++c){const auto p=g.cellCentre(c);const int64_t s=p[0]*rd[0]+p[1]*rd[1]+p[2]*rd[2];if(s>bd){bd=s;best=c;}}
         CHECK(g.cellFromDir(d)==best);
@@ -105,7 +97,6 @@ static void testCube(int faceSize){
 }
 
 int main(){
-    testIsqrt();
     for(int n:{1,2,3,4,5,8,13,16,40})testGeodesic(n,n>=40?3000:8000);
     for(int f:{1,2,4,16})testCube(f);
     if(failures){std::fprintf(stderr,"%d failures\n",failures);return 1;}

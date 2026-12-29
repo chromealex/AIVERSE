@@ -22,3 +22,33 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - How a person is shown (`people_show.fdg`: settings of a preview and of the quality, the way between faces, soft edges of hair cards, coarse levels) is the
   same to the bit on random settings, materials and models (`tests/fledge/people_show.cpp`). Levels take as long as before. Slower: a step between faces
   with its shapes 3.6 instead of 1.8, the edges of a set of cards 5.3 instead of 3.5, a document of settings 5.3 instead of 4.1.
+- The map of a match (`match_map.fdg`: walls, turned boxes, starts, ladders, places for the bomb, loot, cars, houses with things in them, surfaces) gives
+  the same worlds and texts of errors for 20,000 changed maps, and the look over a match before it is saved or taken in (`match_saved.fdg`) says the same
+  of 30,000 matches with wrong values (`tests/fledge/match_map.cpp`). A small match starts in 230 instead of 262. Slower: a save of a match with four
+  people and 12 ticks of history takes 79 instead of 66, as the match is written into a list of numbers first.
+- The pass that finds the triangle under the pointer (`sculpt_ids.fdg` behind `SculptGpuIdPass`) sends the card the same buffers, kernels and draws and
+  refuses the same on 18,000 random looks with wrong values and a card that fails at any call (`tests/fledge/sculpt_ids.cpp`). When one buffer cannot
+  be made, the others are not asked for any more. A look at 80,000 triangles takes 2.0 to 2.2 ms with the corners from the processor and 3.7 with those
+  from the card, on a card that does nothing.
+- The kernels that move a face (`face_card.fdg` behind `GpuActorStream`, `GpuMorphDeformer`, `GpuMorphMeshStream` and `GpuMorphSharedAsset`, which keep one
+  row of numbers each, `FaceCard.h`) see the same buffers, numbers and order on 6000 random scenes with two people, wrong values, lost frames and a card
+  that fails at any call, as Metal, Vulkan and GLES (`tests/fledge/face_card.cpp`). Without a fence on Vulkan a refusal now gives its reason, before it
+  was silent. A face of 50 shapes on 20,000 vertices takes 0.48 instead of 0.48 on Metal and 0.94 instead of 0.82 on Vulkan, on a card that does nothing.
+- The moving parts of buildings (`house_panes.fdg`, `lift_passage.fdg`, `room_sight.fdg`, the stairs in `building_route.fdg` and the orders of lifts in
+  `lift_frames.fdg`): boxes of doors, gates, windows and roofs that slide, doors and floors of lifts, ways over stairs, cells of the mesh of ways that a
+  box touches, the way out of a lift, passengers that ride, rooms one sees through doors. They are the same to the bit in both kinds of numbers for 400
+  houses, 24,000 views and 1500 rides (`tests/fledge/house_panes.cpp`). Slower: a place or the halves of a door take 0.05 instead of 0.002, as each is
+  a call now; the rooms one sees 3.7 instead of 2.9.
+- Tiles of a large ground (`ground_stream.fdg`: which stay loaded; `sparse_ground.fdg`: which a brush makes, which are flat, how fine each is drawn;
+  `authored_ground.fdg`: heights and slopes of tiles that somebody made; `snow_cover.fdg`: how snow on them looks) are the same to the bit on 3000 ways of
+  eyes, 600 painted grounds, 24,000 places and 4000 tiles with snow (`tests/fledge/ground.cpp`). 1600 tiles in sight take 266 instead of 1399. Slower: a
+  plan for one eye 1.7 instead of 1.3, for 32 eyes 66 instead of 39; which of 1600 tiles are flat 40 ms instead of 25; a tile of 33 corners for the eye 153
+  instead of 71 (the triangles are made twice); one height 0.055 instead of 0.022, a slope 0.47 instead of 0.16, the parts of a rectangle 5.5 instead
+  of 1.2, snow of a tile 5.5 instead of 3.6.
+- A forest (`forest_wind.fdg`: wind at a place and how a tree leans; `owned_ground.fdg`: which part of the ground has its trees from the forest and which
+  from the far picture; `forest_view.fdg`: which plants one sees after some were cut, fell, died or grow again, groups of the same tree and level, the
+  nearest tree, trees in a rectangle, squares around the eye, the box around a square) gives the same as before in 3000 winds, 6000 grounds, 600 pictures
+  and 3000 steps of 12 forests with wrong values among them (`tests/fledge/forest_view.cpp`). What is known of single plants lies in rows in order now
+  (`TerraWeaveForestPlants.h`); a single change among very many moves the rows behind it. The nearest tree takes 0.40 as before. Slower: what one sees of
+  9400 plants 2014 instead of 1295, groups of 20,000 plants 2226 instead of 1141, trees in 20 m 2.2 instead of 1.1, how a tree leans 0.036 instead of 0.028,
+  the wind at a place 0.055 instead of 0.034.

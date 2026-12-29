@@ -81,6 +81,5 @@ int main(){
     }
     verify(degenerate,{1e-6,32});
     verify({},{8,12});
-    std::cout<<"SPATIUM quantized BVH CPU parity PASS SIMD="
-             <<int(spatialSimdBackend())<<"\n";
+    std::cout<<"SPATIUM quantized BVH CPU parity PASS\n";
 }

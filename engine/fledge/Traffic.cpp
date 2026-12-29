@@ -71,7 +71,23 @@ std::vector<int32_t> walkWay(int32_t wide, int32_t high, std::span<const uint8_t
     return copiedAs<int32_t>(nemi_fdg_traffic_walk_way(wide, high, items(walk), start, goal, items(seen), stamp, items(steps), items(before), most));
 }
 
+int32_t wideExit(std::span<const DetourRoad> roads, int32_t junctions, std::span<const int32_t> sides, int32_t here, int32_t entered, int32_t from, int32_t destination, int32_t usual) {
+    static_assert(sizeof(DetourRoad) == sizeof(::DetourRoad));
+    const detail::ThreadMemory memory;
+    return nemi_fdg_traffic_wide_exit(items(roads), junctions, items(sides), here, entered, from, destination, usual);
+}
+template <class S> std::vector<BasicVec2<S>> roadAround(BasicVec2<S> start, BasicVec2<S> goal, const RoadAround<std::type_identity_t<S>>& how, bool (*clear)(void*, std::type_identity_t<S>, std::type_identity_t<S>), void* asked) {
+    struct Asked {
+        bool (*clear)(void*, S, S);
+        void* owner;
+    } who{clear, asked};
+    const auto ask = [](void* to, int64_t x, int64_t y) { return static_cast<Asked*>(to)->clear(static_cast<Asked*>(to)->owner, std::bit_cast<S>(x), std::bit_cast<S>(y)); };
+    const detail::ThreadMemory memory;
+    return places<S>(CALL(traffic_around)(value(start), value(goal), value(how.step), value(how.near), value(how.leg), how.radius, how.looks, {ask, &who}));
+}
+
 #define BOTH(S) \
+    template std::vector<BasicVec2<S>> roadAround(BasicVec2<S>, BasicVec2<S>, const RoadAround<S>&, bool (*)(void*, S, S), void*); \
     template std::vector<int32_t> streets(int32_t, int32_t, std::span<const uint8_t>, S, int32_t, int32_t, std::span<int32_t>, std::span<int32_t>); \
     template BasicVec2<S> roadHeading(const RoadLine<S>&, S); \
     template BasicVec2<S> roadMiddle(const RoadLine<S>&, S); \

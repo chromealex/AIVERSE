@@ -1,0 +1,216 @@
+// What a model is like in numbers (docs/modeling.md): how large its parts are and what of them hangs in the air, and the simple shapes that
+// a body of physics takes for it.
+// GPU-TWIN: exempt: one model for a request of an author.
+use answer
+use game_data as data
+use math
+use mesh_change
+use model_draft
+use model_given
+use model_scene
+use model_space
+use shapes
+use solids
+
+struct _Part {
+	node: int
+	material: str
+	low, high: vec3
+	triangles: int
+}
+
+fn _most(v: vec3) -> f32 = max(max(v.x, v.y), v.z)
+
+// The parts with triangles, in the order of the nodes.
+fn _parts(s: model_scene.Scene) -> [_Part] {
+	let out: [_Part] = []
+	for p in s.pieces {
+		if p.count==0 { continue }
+		let name = p.material>=0&&p.material<len(s.materials) ? s.materials[p.material] : ""
+		if len(out)==0||out[len(out)-1].node!=p.node { push(out, _Part { node: p.node, material: "", low: vec3(1e30), high: vec3(-1e30), triangles: 0 }) }
+		let part = out[len(out)-1]
+		if part.material=="" { part.material = name }
+		part.triangles += p.count/3
+		for k in p.first..p.first+p.count {
+			let at = model_scene.point(s, p, k)
+			part.low = min(part.low, at)
+			part.high = max(part.high, at)
+		}
+	}
+	return out
+}
+
+// As "%.3g" of C, with its unit.
+fn _metres(x: f32) -> str {
+	let v = f64(x)
+	if v==0.0 { return "0 m" }
+	var e = int(floor(math.log10(abs(v))))
+	var digits = abs(v)/math.pow(10.0, f64(e))
+	digits = math.round(digits*100.0)/100.0
+	if digits>=10.0 {
+		digits /= 10.0
+		e++
+	}
+	if e< -4||e>=3 { return (v<0.0 ? "-" : "")+answer.num(digits, 2).text+"e"+(e<0 ? "-" : "+")+(abs(e)<10 ? "0" : "")+str(abs(e))+" m" }
+	return answer.num(v, 2-e).text+" m"
+}
+
+fn _touch(a, b: _Part, slack: f32) -> bool = a.low.x<=b.high.x+slack&&b.low.x<=a.high.x+slack&&a.low.y<=b.high.y+slack&&b.low.y<=a.high.y+slack&&a.low.z<=b.high.z+slack&&b.low.z<=a.high.z+slack
+
+fn described(s: model_scene.Scene) -> data.Node {
+	let parts = _parts(s)
+	let warnings: [data.Node] = []
+	if len(parts)==0 { return answer.object(["parts", "warnings"], [data.new_list(), answer.list([data.text_of("model has no visible geometry")])]) }
+	var low = parts[0].low
+	var high = parts[0].high
+	for p in parts {
+		low = min(low, p.low)
+		high = max(high, p.high)
+	}
+	let size = high-low
+	let scale: f32 = max(_most(size), 1e-6)
+	let slack: f32 = max(1e-3, scale*0.005)
+	let list: [data.Node] = []
+	for p in parts {
+		push(list, answer.object(["node", "size", "center", "min", "max", "material", "triangles"], [data.text_of(s.names[p.node]), answer.vector(p.high-p.low, 4), answer.vector((p.low+p.high)*0.5, 4),
+			answer.vector(p.low, 4), answer.vector(p.high, 4), data.text_of(p.material), data.number_of(p.triangles)]))
+	}
+	// what rests on the ground, and what touches that
+	let held = map(parts, p => p.low.y<=low.y+slack)
+	let queue = filter(range(0, len(parts)), i => held[i])
+	var next = 0
+	while next<len(queue) {
+		let from = parts[queue[next]]
+		next++
+		for k in 0..len(parts) {
+			if !held[k]&&_touch(from, parts[k], slack) {
+				held[k] = true
+				push(queue, k)
+			}
+		}
+	}
+	let floating: [str] = []
+	for i in 0..len(parts) {
+		if held[i] { continue }
+		let name = s.names[parts[i].node]
+		push(floating, name)
+		push(warnings, data.text_of("part '"+name+"' touches nothing connected to the ground (floating)"))
+	}
+	for p in parts {
+		let most = _most(p.high-p.low)
+		if most<scale*0.002 { push(warnings, data.text_of("part '"+s.names[p.node]+"' is tiny ("+_metres(most)+") next to the model ("+_metres(scale)+")")) }
+	}
+	if abs(low.y)>slack { push(warnings, data.text_of("model bottom is at y = "+_metres(low.y)+"; objects normally rest on y = 0 (move the nodes or the root)")) }
+	return answer.object(["size", "min", "max", "parts", "floating", "warnings"], [answer.vector(size, 4), answer.vector(low, 4), answer.vector(high, 4), answer.list(list), answer.words(floating), answer.list(warnings)])
+}
+
+// ---- Bodies of physics ----
+
+fn _axis(m: mat4, i: int, usual: vec3) -> vec3 {
+	let way = model_draft.point(m, usual)-model_draft.point(m, vec3(0.0))
+	return model_space.size_of(way)>1e-8 ? model_draft.unit(way) : usual
+}
+
+fn _fitted(points, axes: [solids.Vec3]) -> data.Node {
+	let f = shapes.fit(points, axes)
+	let volume = shapes.volume(points)
+	let j = answer.object(["shape", "position", "rotation"], [data.text_of(f.kind==0 ? "box" : f.kind==1 ? "sphere" : "capsule"), answer.vector(mesh_change.wide(f.at), 5), answer.turn(vec4(f.turn.x, f.turn.y, f.turn.z, f.turn.w), 6)])
+	if f.kind==0 { data.put(j, "size", answer.vector(mesh_change.wide(f.size), 5)) } else { data.put(j, "radius", answer.num(f64(f.radius), 5)) }
+	if f.kind==2 { data.put(j, "halfHeight", answer.num(f64(f.half), 5)) }
+	data.put(j, "volume", answer.num(f64(f.volume), 6))
+	// how much larger it is than what it holds; nothing for an open mesh
+	if volume>1e-12 { data.put(j, "excess", answer.num(f64(f.volume)/volume-1.0, 3)) }
+	return j
+}
+
+fn collision(s: model_scene.Scene, options: data.Node) -> data.Node! {
+	let mode = data.text_in(options, "mode", "primitives")
+	if mode!="primitives"&&mode!="mesh" { fail("collision mode is primitives or mesh") }
+	let list: [data.Node] = []
+	let all: [solids.Vec3] = []
+	var next = 0
+	while next<len(s.pieces) {
+		let node = s.pieces[next].node
+		let own: [solids.Vec3] = []
+		while next<len(s.pieces)&&s.pieces[next].node==node {
+			let p = s.pieces[next]
+			for k in p.first..p.first+p.count {
+				let at = model_scene.point(s, p, k)
+				push(own, solids.Vec3 { x: at.x, y: at.y, z: at.z })
+			}
+			next++
+		}
+		if len(own)==0 { continue }
+		let m = s.at[node]
+		let x = _axis(m, 0, vec3(1.0, 0.0, 0.0))
+		let y = _axis(m, 1, vec3(0.0, 1.0, 0.0))
+		var z = _axis(m, 2, vec3(0.0, 0.0, 1.0))
+		if dot(cross(x, y), z)<0.0 { z = z*-1.0 }
+		let j = _fitted(own, map([x, y, z], v => solids.Vec3 { x: v.x, y: v.y, z: v.z }))
+		data.put(j, "node", data.text_of(s.names[node]))
+		push(list, j)
+		for p in own { push(all, p) }
+	}
+	if len(all)==0 { fail("model has no geometry to collide with") }
+	let out = answer.object(["shapes", "whole"], [answer.list(list), _fitted(all, [solids.Vec3 { x: 1.0, y: 0.0, z: 0.0 }, solids.Vec3 { x: 0.0, y: 1.0, z: 0.0 }, solids.Vec3 { x: 0.0, y: 0.0, z: 1.0 }])])
+	if mode=="mesh" { data.put(out, "mesh", _welded(all)?) }
+	return out
+}
+
+fn _bits(x: f32) -> long = long(model_given.bits(x==0.0 ? 0.0 : x))&4294967295
+
+// Triangles whose corners at one place are one.
+fn _welded(all: [solids.Vec3]) -> data.Node! {
+	let flat: {long: int} = {}
+	let known: {long: int} = {}
+	let points: [data.Node] = []
+	let corners: [data.Node] = []
+	for p in all {
+		let a = _bits(p.x)<<32|_bits(p.y)
+		if !has(flat, a) { flat[a] = len(flat) }
+		let b = long(flat[a])<<32|_bits(p.z)
+		if !has(known, b) {
+			known[b] = len(points)
+			push(points, answer.vector(vec3(p.x, p.y, p.z), 5))
+		}
+		push(corners, data.number_of(known[b]))
+	}
+	if len(points)>65536||len(corners)/3>131072 { fail("collision mesh exceeds 65536 vertices / 131072 triangles; decimate or use primitives") }
+	return answer.object(["vertices", "indices"], [answer.list(points), answer.list(corners)])
+}
+
+fn _number(x: data.Node) -> f32 = x.kind==data.NUMBER&&is_f64(x.text) ? f32(f64(x.text)) : 0.0
+
+fn _spot(x: data.Node) -> vec3 = vec3(_number(answer.item(x, 0)), _number(answer.item(x, 1)), _number(answer.item(x, 2)))
+
+fn _body(s: data.Node, id, motion: str, origin: vec3) -> data.Node {
+	let place = _spot(data.member(s, "position"))
+	let out = answer.object(["id", "motion", "shape", "position"], [data.text_of(id), data.text_of(motion), data.member(s, "shape"), answer.vector(place+origin, 5)])
+	// physics takes an axis and an angle
+	let r = data.member(s, "rotation")
+	var q = vec4(_number(answer.item(r, 0)), _number(answer.item(r, 1)), _number(answer.item(r, 2)), _number(answer.item(r, 3)))
+	if q.w<0.0 { q = vec4(-q.x, -q.y, -q.z, -q.w) }
+	let sine: f32 = sqrt(q.x*q.x+q.y*q.y+q.z*q.z)
+	if sine>1e-6 {
+		data.put(out, "axis", answer.vector(vec3(q.x, q.y, q.z)*(1.0/sine), 5))
+		let angle: f32 = 2.0*math.atan2f(sine, q.w)
+		data.put(out, "angle", answer.num(f64(angle), 6))
+	}
+	for k in ["size", "radius", "halfHeight"] {
+		if data.has_name(s, k) { data.put(out, k, data.member(s, k)) }
+	}
+	return out
+}
+
+fn bodies(collision: data.Node, prefix, motion: str, from: data.Node) -> data.Node! {
+	if !contains(["static", "dynamic", "kinematic"], motion) { fail("motion is static, dynamic or kinematic") }
+	let origin = _spot(from)
+	let mesh = data.member(collision, "mesh")
+	if motion=="static"&&mesh.kind==data.OBJECT {
+		return answer.list([answer.object(["id", "motion", "shape", "position", "vertices", "indices"], [data.text_of(prefix), data.text_of("static"), data.text_of("mesh"), answer.vector(origin, 5),
+			data.member(mesh, "vertices"), data.member(mesh, "indices")])])
+	}
+	// what stands still keeps the outline of its parts, what moves is one body
+	if motion=="static" { return answer.list(map(answer.items_in(collision, "shapes"), s => _body(s, prefix+"."+data.text_in(s, "node", ""), motion, origin))) }
+	return answer.list([_body(data.member(collision, "whole"), prefix, motion, origin)])
+}

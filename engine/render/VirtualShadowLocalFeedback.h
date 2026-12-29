@@ -4,6 +4,7 @@
 #include "VirtualShadowLocalRaster.h"
 #include "VirtualShadowLocalSampling.h"
 #include "SunShadowProjection.h"
+#include "ShadowPageCards.h"
 #include "engine/gfx/VirtualTextureFeedbackPass.h"
 #include "shaders/generated/page_views.h"
 
@@ -66,20 +67,8 @@ public:
         gfx::VirtualTexturePrefetchConfig prefetch;
         prefetch.tilesX=prefetch.tilesY=kLocalShadowTiles;prefetch.mipLevels=1;prefetch.virtualLayers=kLocalShadowLayers;
         if(!pass_.initialize(d,maxWidth,maxHeight,cfg,prefetch,8,true))return false;
-        gfx::ShaderDesc s;s.glslVertex=page_views::lamps::kVertex;s.glslFragment=page_views::lamps::kFragment;s.msl=page_views::lamps::kMetal;
-        s.textureSlots=1;s.uniformSlots=1;s.requireLinkedProgram=true;s.label="local VSM receiver feedback";
-        shader_=d.createShader(s);
-        if(!shader_.valid())return false;
-        auto p=gfx::virtualTextureFeedbackPipelineDesc(shader_,true);
-        p.depthTest=p.depthWrite=false;p.cull=gfx::CullMode::None;
-        p.attrs[0]={0,gfx::VertexFormat::Float2,0};p.attrCount=1;p.stride=2*sizeof(float);
-        pipe_=d.createPipeline(p);
-        if(!pipe_.valid())return false;
-        constexpr float vertices[]={-1,-1,3,-1,-1,3};
-        constexpr uint16_t indices[]={0,1,2};
-        vb_=d.createBuffer({gfx::BufferType::Vertex,gfx::Usage::Immutable,sizeof(vertices),vertices});
-        ib_=d.createBuffer({gfx::BufferType::Index,gfx::Usage::Immutable,sizeof(indices),indices});
-        ready_=vb_.valid()&&ib_.valid();return ready_;
+        ready_=card_.make(d,page_views::lamps::kVertex,page_views::lamps::kFragment,page_views::lamps::kMetal,"local VSM receiver feedback");
+        return ready_;
     }
     bool prepare(const LocalShadowProjectionSet& set){
         requests_.clear();current_={};
@@ -108,11 +97,7 @@ public:
         if(!localShadowMakeFeedbackUniforms(current_,vp,info.width,info.height,w,h,
             d.info().clipDepthZeroToOne,d.info().renderTargetFlipY,phase_,u))return false;
         if(!pass_.renderAndCapture([&](gfx::Device& gpu){
-            gpu.setViewport({0,0,w,h});gpu.setScissor({0,0,w,h});
-            if(!gpu.setPipelineChecked(pipe_))return false;
-            gpu.setVertexBuffer(vb_);gpu.setIndexBuffer(ib_);gpu.setTexture(0,depth);
-            gpu.setUniforms(0,&u,sizeof u);
-            return gpu.drawIndexedChecked(3,0,0,1,true)&&gpu.gpuHealthy();
+            return card_.ask(gpu,depth,w,h,&u,sizeof u);
         }))return false;
         captured_=current_;stats_.capturedFence=fence;stats_.pending=true;++phase_;return true;
     }
@@ -121,14 +106,11 @@ public:
     void releaseAfterIdle(){
         if(device_){
             pass_.shutdown();
-            if(pipe_.valid())device_->destroyPipeline(pipe_);
-            if(shader_.valid())device_->destroyShader(shader_);
-            if(vb_.valid())device_->destroyBuffer(vb_);
-            if(ib_.valid())device_->destroyBuffer(ib_);
+            card_.drop(*device_);
             if(budget_&&charged_)budget_->retire(charged_,0);
         }
         device_=nullptr;budget_.reset();charged_=0;ready_=false;phase_=0;
-        pipe_={};shader_={};vb_={};ib_={};current_={};captured_={};consumed_={};
+        current_={};captured_={};consumed_={};
         regions_.clear();requests_.clear();stats_={};
     }
 private:
@@ -136,9 +118,7 @@ private:
     std::shared_ptr<gfx::GpuAllocationBudget> budget_;
     size_t charged_=0;
     gfx::VirtualTextureFeedbackPass pass_;
-    gfx::ShaderHandle shader_{};
-    gfx::PipelineHandle pipe_{};
-    gfx::BufferHandle vb_{},ib_{};
+    ShadowAskCard card_;
     LocalShadowProjectionSet current_{},captured_{},consumed_{};
     std::vector<gfx::VirtualTextureVisibleRegion> regions_;
     std::vector<LocalShadowRequest> requests_;

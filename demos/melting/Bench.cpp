@@ -1,7 +1,8 @@
-// GPU-TWIN: exempt — builds one small scene; the heat is heat::HeatField.
 #include "Bench.h"
+#include "demos/shared/fledge/generated/nemi_demos_fdg.h"
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace nemi::meltdemo {
 namespace {
@@ -11,74 +12,50 @@ heat::HeatConfig config(float speed) {
     return c;
 }
 const int kStone = heat::findMaterial("stone") + 1;
-constexpr int kMidX = kSize[0] / 2, kMidZ = kSize[2] / 2, kTop = 7;     // the stand is seven cells high
+template<class List, class T> List list(const T& of) { return {const_cast<decltype(List{}.ptr)>(of.data()), int64_t(of.size())}; }
 }
 
 Bench::Bench() : field_(config(1)) { figure(0); }
 
-void Bench::stand() {
-    field_ = heat::HeatField(config(kFigures[size_t(which_)].speed));
-    // a basin with a rim, a plinth in it, a gutter to the front
-    field_.box({kMidX - 26, 0, kMidZ - 18}, {52, 1, 36}, "stone", 293);
-    for (int side : {0, 1}) {
-        field_.box({side ? kMidX + 25 : kMidX - 26, 1, kMidZ - 18}, {1, 2, 36}, "stone", 293);
-        field_.box({kMidX - 26, 1, side ? kMidZ + 17 : kMidZ - 18}, {52, 2, 1}, "stone", 293);
-    }
-    field_.box({kMidX - 11, 1, kMidZ - 9}, {22, 4, 18}, "stone", 293);
-    field_.box({kMidX - 9, 5, kMidZ - 7}, {18, 2, 14}, "stone", 293);
+void Bench::build(int shape, float speed) {
+    constexpr const char* materials[]{"stone", "ice", "basalt"};
+    field_ = heat::HeatField(config(speed));
+    const fl_arr_int made = nemi_demos_bench_shape(shape);
+    for (const int32_t* b = made.ptr; b < made.ptr + made.len; b += 8) field_.box({b[0], b[1], b[2]}, {b[3], b[4], b[5]}, materials[b[6]], float(b[7]));
+    steam_ = 0; left_ = 0; melted_ = frozen_ = 0;
 }
 void Bench::figure(int which) {
     which_ = std::clamp(which, 0, int(kFigures.size()) - 1);
-    stand();
     const Look& look = kFigures[size_t(which_)];
+    build(0, look.speed);
     const auto m = uint8_t(heat::findMaterial(look.material) + 1);
-    // a small castle tower: a round body, a belt, a crown of teeth, a gate through it
-    for (int z = -8; z <= 8; ++z) for (int y = 0; y < 22; ++y) for (int x = -8; x <= 8; ++x) {
-        const float r = std::hypot(float(x), float(z)), a = std::atan2(float(z), float(x)) * 8 / 6.2831853f;
-        const float width = y < 2 ? 7.3f : y < 15 ? 5.9f - .06f * float(y) : y < 18 ? 6.9f : 6.9f;
-        bool in = r <= width;
-        if (y >= 18 && (r < 4.4f || (y >= 19 && std::abs(a - std::round(a)) > .27f))) in = false;       // hollow top, teeth
-        if (std::abs(x) <= 2 && y < 6 - std::abs(x)) in = false;                                        // the gate
-        if (in) field_.set(kMidX + x, kTop + y, kMidZ + z, m, look.kelvin);
-    }
+    const fl_arr_int cells = nemi_demos_bench_shape(2);
+    for (const int32_t* c = cells.ptr; c < cells.ptr + cells.len; c += 3) field_.set(c[0], c[1], c[2], m, look.kelvin);
     at_ = {.5f, 1.35f, .32f};
-    steam_ = 0; left_ = 0; melted_ = frozen_ = 0;
     count();
 }
 void Bench::lava() {
     which_ = -1;
-    field_ = heat::HeatField(config(90));
-    field_.box({kMidX - 26, 0, kMidZ - 14}, {52, 1, 28}, "stone", 293);
-    for (int side : {0, 1}) field_.box({kMidX - 26, 1, side ? kMidZ + 13 : kMidZ - 14}, {52, 3, 1}, "stone", 293);
-    field_.box({kMidX + 25, 1, kMidZ - 13}, {1, 3, 26}, "stone", 293);
-    for (int i = 0; i < 16; ++i) field_.box({kMidX - 26 + i, 1, kMidZ - 13}, {1, 16 - i, 26}, "stone", 293);     // a slope
-    field_.box({kMidX - 9, 1, kMidZ - 13}, {18, 8, 26}, "ice", 263);
-    field_.box({kMidX - 25, 17, kMidZ - 9}, {9, 13, 18}, "basalt", 1900);
+    build(1, 90);
     tool_ = Tool::Off;
-    steam_ = 0; left_ = 0; melted_ = frozen_ = 0;
     count();
 }
 bool Bench::hit(Point from, Point d, Point& at) const {
-    const Point c = corner();
-    for (float t = 0; t < 40; t += kCell * .4f) {
-        const Point p{from[0] + d[0] * t, from[1] + d[1] * t, from[2] + d[2] * t};
-        const int x = int(std::floor((p[0] - c[0]) / kCell)), y = int(std::floor(p[1] / kCell)), z = int(std::floor((p[2] - c[2]) / kCell));
-        if (field_.at(x, y, z)) { at = p; return true; }
-        if (p[1] < 0) return false;
-    }
-    return false;
+    const vec4 p = nemi_demos_bench_hit(list<fl_arr_u8>(field_.matter()), kSize[0], kSize[1], kSize[2], from[0], from[1], from[2], d[0], d[1], d[2]);
+    if (p.w != 0) at = {p.x, p.y, p.z};
+    return p.w != 0;
 }
 float Bench::kelvinAt() const {
-    const Point c = corner();
-    return field_.kelvin(int(std::floor((at_[0] - c[0]) / kCell)), int(std::floor(at_[1] / kCell)), int(std::floor((at_[2] - c[2]) / kCell)));
+    const vec3 c = nemi_demos_bench_cell(at_[0], at_[1], at_[2], kSize[0], kSize[2]);
+    return field_.kelvin(int(std::floor(c.x)), int(std::floor(c.y)), int(std::floor(c.z)));
 }
 void Bench::update(double seconds) {
     left_ = std::min(left_ + seconds, .1);
     while (left_ >= 1 / 30.) {
         left_ -= 1 / 30.;
         field_.calm();
-        const Point c = corner();
-        const heat::HeatAir air{{(at_[0] - c[0]) / kCell, at_[1] / kCell, (at_[2] - c[2]) / kCell}, .45f / kCell, tool_ == Tool::Frost ? 90.f : which_ < 0 ? 2200.f : kFigures[size_t(which_)].flame, tool_ == Tool::Frost ? 200.f : 400.f};
+        const vec3 c = nemi_demos_bench_cell(at_[0], at_[1], at_[2], kSize[0], kSize[2]);
+        const heat::HeatAir air{{c.x, c.y, c.z}, .45f / kCell, tool_ == Tool::Frost ? 90.f : which_ < 0 ? 2200.f : kFigures[size_t(which_)].flame, tool_ == Tool::Frost ? 200.f : 400.f};
         if (tool_ != Tool::Off) field_.air(air);
         const auto r = field_.step();
         melted_ += r.melted; frozen_ += r.frozen;
@@ -87,16 +64,11 @@ void Bench::update(double seconds) {
     }
 }
 void Bench::count() {
-    solid_ = liquid_ = 0;
-    const auto m = field_.matter();
-    const auto warmth = field_.temperatures();
-    int32_t hottest = 0;
-    for (size_t i = 0; i < m.size(); ++i) {
-        if (!m[i] || m[i] == kStone) continue;
-        ++(field_.liquid(i) ? liquid_ : solid_);
-        hottest = std::max(hottest, warmth[i]);
-    }
-    hottest_ = float(hottest) / heat::kKelvin;
+    std::vector<int32_t> middles;
+    for (const heat::HeatLaw& law : field_.laws()) middles.push_back(law.meltFrom + (law.meltTo - law.meltFrom) / 2);
+    const DemosMelt sum = nemi_demos_bench_tally(list<fl_arr_u8>(field_.matter()), list<fl_arr_int>(field_.energies()), list<fl_arr_int>(field_.temperatures()), list<fl_arr_int>(middles), kStone);
+    solid_ = sum.solid; liquid_ = sum.liquid;
+    hottest_ = float(sum.hottest) / heat::kKelvin;
 }
 
 } // namespace nemi::meltdemo

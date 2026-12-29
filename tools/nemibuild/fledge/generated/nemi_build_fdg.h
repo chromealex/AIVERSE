@@ -74,6 +74,46 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
 typedef struct { fl_str (*fn)(void *ctx, fl_str, fl_str, fl_str); void *ctx; } fl_fn_str_str_str__str;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_str_str__str) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_arr_int
+#define FL_TYPE_fl_arr_int
+typedef struct { int32_t *ptr; int64_t len; } fl_arr_int;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_int) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_void__bool
+#define FL_TYPE_fl_fn_void__bool
+typedef struct { bool (*fn)(void *ctx); void *ctx; } fl_fn_void__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__bool) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_int__bool
+#define FL_TYPE_fl_fn_int__bool
+typedef struct { bool (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__bool) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_str__bool
+#define FL_TYPE_fl_fn_str__bool
+typedef struct { bool (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__bool) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_void__str
+#define FL_TYPE_fl_fn_void__str
+typedef struct { fl_str (*fn)(void *ctx); void *ctx; } fl_fn_void__str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__str) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_void__void
+#define FL_TYPE_fl_fn_void__void
+typedef struct { void (*fn)(void *ctx); void *ctx; } fl_fn_void__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_int__void
+#define FL_TYPE_fl_fn_int__void
+typedef struct { void (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_str_str__str
+#define FL_TYPE_fl_fn_str_str__str
+typedef struct { fl_str (*fn)(void *ctx, fl_str, fl_str); void *ctx; } fl_fn_str_str__str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_str__str) == FL_ALIGNOF(void *));
+#endif
 
 /* the library: nemi_build_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_BUILD_FDG_ABI_VERSION 1u
@@ -134,6 +174,11 @@ int32_t nemi_build_fdg_command(fl_str host, fl_str home, fl_arr_str names, fl_ar
 int32_t nemi_build_fdg_plugins_prepare(fl_str mark, fl_str engine, fl_str project, fl_str game, fl_str platform, fl_str only, fl_str dir, fl_fn_str__void say, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
 int32_t nemi_build_fdg_brand_files(fl_str project, fl_str game, fl_str name, fl_str program, fl_str id, fl_str orientation, fl_str platform, fl_str dir, fl_fn_str_str_str__str ask, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+int32_t nemi_build_fdg_assets(fl_str engine, fl_arr_str args, bool windows, fl_fn_str__void say, fl_fn_str__void note, fl_fn_str_str_str__str ask);
+/* the result lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+fl_arr_str nemi_build_fdg_mcp_options(fl_str engine, fl_arr_str args, int32_t port, fl_str here);
+/* the result lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+fl_str nemi_build_fdg_mcp_answer(fl_str line, fl_arr_str args, int32_t port, fl_arr_str about, fl_arr_int facts, fl_fn_void__bool connected, fl_fn_int__bool connect, fl_fn_str__bool say, fl_fn_int__bool receive, fl_fn_void__str heard, fl_fn_void__void close, fl_fn_void__str token, fl_fn_str__bool start, fl_fn_int__void wait, fl_fn_str__void trouble, fl_fn_void__str tools, fl_fn_str_str__str call);
 
 #ifdef __cplusplus
 }
