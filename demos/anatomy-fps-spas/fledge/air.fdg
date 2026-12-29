@@ -1,0 +1,141 @@
+// The sky, the fog and the lamps of the yard by day, in the evening and at night.
+
+const DAY = 0
+const DUSK = 1
+
+value struct AnatomyAir {
+	to_x, to_y, to_z, sun_r, sun_g, sun_b, sun: f32 // where the sun stands, its colour and strength
+	sky_r, sky_g, sky_b, ground_r, ground_g, ground_b: f32
+	fog_r, fog_g, fog_b, fog: f32
+	cover, base, thick, scale, blue, dust, shine, haze: f32 // clouds, and what the air scatters
+	phase, wide, moon, stars, glow: f32 // of the moon and the night
+}
+
+fn air(when: int) -> AnatomyAir {
+	if when==DAY {
+		return AnatomyAir {
+			to_x: -0.42
+			to_y: 0.56
+			to_z: 0.71
+			sun_r: 1.0
+			sun_g: 0.96
+			sun_b: 0.89
+			sun: 1.28
+			sky_r: 0.42
+			sky_g: 0.54
+			sky_b: 0.72
+			ground_r: 0.26
+			ground_g: 0.25
+			ground_b: 0.23
+			fog_r: 0.58
+			fog_g: 0.68
+			fog_b: 0.8
+			fog: 0.0038
+			cover: 0.48
+			base: 1100.0
+			thick: 1400.0
+			scale: 2200.0
+			blue: 1.2
+			dust: 1.1
+			shine: 24.0
+			haze: 0.000018
+			phase: 0.4
+			wide: 2.5
+			moon: 1.0
+			stars: 1.0
+			glow: 1.0
+		}
+	}
+	if when==DUSK {
+		return AnatomyAir {
+			to_x: -0.55
+			to_y: 0.16
+			to_z: 0.82
+			sun_r: 1.0
+			sun_g: 0.62
+			sun_b: 0.3
+			sun: 1.22
+			sky_r: 0.32
+			sky_g: 0.25
+			sky_b: 0.34
+			ground_r: 0.18
+			ground_g: 0.14
+			ground_b: 0.12
+			fog_r: 0.54
+			fog_g: 0.35
+			fog_b: 0.24
+			fog: 0.006
+			cover: 0.54
+			base: 1050.0
+			thick: 1500.0
+			scale: 2200.0
+			blue: 1.35
+			dust: 1.6
+			shine: 22.0
+			haze: 0.000042
+			phase: 0.4
+			wide: 2.5
+			moon: 1.0
+			stars: 1.0
+			glow: 1.0
+		}
+	}
+	return AnatomyAir {
+		to_x: 0.35
+		to_y: -0.32
+		to_z: 0.88
+		sun_r: 0.42
+		sun_g: 0.56
+		sun_b: 0.82
+		sun: 0.22
+		sky_r: 0.11
+		sky_g: 0.15
+		sky_b: 0.24
+		ground_r: 0.06
+		ground_g: 0.07
+		ground_b: 0.09
+		fog_r: 0.07
+		fog_g: 0.09
+		fog_b: 0.14
+		fog: 0.009
+		cover: 0.3
+		base: 1500.0
+		thick: 1500.0
+		scale: 2400.0
+		blue: 1.0
+		dust: 1.0
+		shine: 20.0
+		haze: 0.00001
+		phase: 0.46
+		wide: 3.2
+		moon: 2.4
+		stars: 1.8
+		glow: 1.4
+	}
+}
+
+const LAMP = 8 // numbers of a lamp: place, how far it reaches, colour, strength
+
+fn _put(out: [f32], x, y, z, reach, r, g, b, strength: f32) {
+	for v in [x, y, z, reach, r, g, b, strength] { push(out, v) }
+}
+
+// The four masts of the yard, the light on the targets, and the flash of a shot at x, y, z
+fn lamps(when: int, x, y, z, flash: f32) -> [f32] {
+	let out: [f32] = []
+	let strength: f32 = when==DAY ? 0.4 : when==DUSK ? 1.75 : 3.2
+	let g: f32 = when==DAY ? 0.9 : when==DUSK ? 0.8 : 0.86
+	let b: f32 = when==DAY ? 0.74 : when==DUSK ? 0.5 : 0.62
+	for pz in [-4.8, 8.8] {
+		_put(out, -11.2, 5.7, f32(pz), 22.0, 1.0, g, b, strength)
+		_put(out, 11.2, 5.7, f32(pz), 22.0, 1.0, g, b, strength)
+	}
+	let fill: f32 = when==DAY||when==DUSK ? 0.75 : 2.4
+	_put(out, 0.0, 4.8, 1.5, 16.0, 0.96, 0.94, 0.9, fill)
+	if flash>0.01 { _put(out, x, y, z, 11.0, 1.0, 0.72, 0.32, 4.2*flash) }
+	return out
+}
+
+test "light of the yard" {
+	assert(air(DAY).sun>air(2).sun&&len(lamps(DAY, 0.0, 0.0, 0.0, 0.0))==5*LAMP&&len(lamps(2, 1.0, 2.0, 3.0, 1.0))==6*LAMP)
+}

@@ -1,0 +1,181 @@
+// Events of Android's input queue: keys, a mouse, fingers and gamepads, as the events of desktop.fdg.
+// GPU-TWIN: exempt - calls of the operating system.
+use activity
+use desktop
+use native
+
+// The functions of libandroid, in the first places of the host's row
+const TYPE = 0
+const DEVICE = 1
+const SOURCE = 2
+const KEY_ACTION = 3
+const KEY_CODE = 4
+const KEY_META = 5
+const KEY_REPEAT = 6
+const ACTION = 7
+const META = 8
+const POINTERS = 9
+const POINTER = 10
+const TOOL = 11
+const BUTTONS = 12
+const X = 13
+const Y = 14
+const AXIS = 15
+const HELD = 16 // buttons of the mouse at the last event
+const PADS = 17 // the device of each pad plus 1, 0 for none
+const SIGNS = 21 // what activity.sign keeps
+const CELLS = 24
+let _names = ["AInputEvent_getType", "AInputEvent_getDeviceId", "AInputEvent_getSource", "AKeyEvent_getAction", "AKeyEvent_getKeyCode",
+	"AKeyEvent_getMetaState", "AKeyEvent_getRepeatCount", "AMotionEvent_getAction", "AMotionEvent_getMetaState", "AMotionEvent_getPointerCount",
+	"AMotionEvent_getPointerId", "AMotionEvent_getToolType", "AMotionEvent_getButtonState", "AMotionEvent_getX", "AMotionEvent_getY",
+	"AMotionEvent_getAxisValue"]
+
+const MOST_PADS = 4
+// A pad is a row of numbers: whether it is there, then its buttons as `PadButton`, 0 or 1, then its axes as `PadAxis`
+const PAD_BUTTONS = 1
+const PAD_AXES = 16
+const PAD_CELLS = 22
+const PAD_UP = 10
+
+const GAMEPAD = 0x401
+const JOYSTICK = 0x1000010
+const MOUSE = 3
+const FROM_KEY = 1
+const FROM_MOTION = 2
+const BACK = 4
+
+fn _ask(row: [long], what: int, event: long, a, b: long) -> int { return native.small(native.call(row[what], event, a, b, 0, 0)) }
+
+fn _mods(meta: int) -> int {
+	return (meta&1!=0 ? desktop.SHIFT : 0)|(meta&0x1000!=0 ? desktop.CONTROL : 0)|(meta&2!=0 ? desktop.ALT : 0)|(meta&0x10000!=0 ? desktop.SUPER : 0)
+}
+
+// One event; whether the game took it. `known`: whether a key means something to the game. `pads`: MOST_PADS rows. `scale`: pixels in a point.
+fn event(row: [long], pads: [f32], event, vm: long, scale: f32, known: fn(int) -> bool, tell: fn(int, f32, f32, f32, f32, long, int)) -> bool {
+	if row[TYPE]==0 {
+		let library = native.library(["libandroid.so"])
+		for i in 0..len(_names) { row[i] = native.symbol(library, _names[i]) }
+	}
+	let source = _ask(row, SOURCE, event, 0, 0)
+	let type = _ask(row, TYPE, event, 0, 0)
+	if source&GAMEPAD==GAMEPAD||source&JOYSTICK==JOYSTICK { if _pad(row, pads, event, type) { return true } }
+	if type==FROM_KEY { return _key(row, event, vm, known, tell) }
+	if type!=FROM_MOTION { return false }
+	if _ask(row, TOOL, event, 0, 0)==MOUSE { return _mouse(row, event, scale, tell) }
+	let action = _ask(row, ACTION, event, 0, 0)
+	let kind = action&0xff
+	let one = action>>8&0xff
+	if kind==0||kind==5 { _finger(row, event, scale, desktop.TOUCH_BEGIN, one, tell) } else if kind==1||kind==6 {
+		_finger(row, event, scale, desktop.TOUCH_END, one, tell)
+	} else if kind==2||kind==3 {
+		let n = _ask(row, POINTERS, event, 0, 0)
+		for i in 0..n { _finger(row, event, scale, kind==2 ? desktop.TOUCH_MOVE : desktop.TOUCH_CANCEL, i, tell) }
+	} else { return false }
+	return true
+}
+
+fn _finger(row: [long], event: long, scale: f32, kind, i: int, tell: fn(int, f32, f32, f32, f32, long, int)) {
+	let x = native.number(row[X], event, i, 0)/scale
+	let y = native.number(row[Y], event, i, 0)/scale
+	tell(kind, x, y, 0.0, 0.0, _ask(row, POINTER, event, i, 0), 0)
+}
+
+// A key that the game does not know, as those for the volume, stays with the system, but a sign is typed. The game takes Back too, so that it does
+// not end the program.
+fn _key(row: [long], event, vm: long, known: fn(int) -> bool, tell: fn(int, f32, f32, f32, f32, long, int)) -> bool {
+	let key = _ask(row, KEY_CODE, event, 0, 0)
+	let action = _ask(row, KEY_ACTION, event, 0, 0)
+	let meta = _ask(row, KEY_META, event, 0, 0)
+	if !known(key) {
+		let sign = action==0 ? activity.sign(vm, row, SIGNS, action, key, meta) : 0
+		if sign<32 { return false }
+		tell(desktop.CHAR, 0.0, 0.0, 0.0, 0.0, sign, 0)
+		return true
+	}
+	if action!=0&&action!=1 { return true }
+	let mods = _mods(meta)|(_ask(row, KEY_REPEAT, event, 0, 0)>0 ? desktop.REPEAT : 0)
+	tell(action==0 ? desktop.KEY_DOWN : desktop.KEY_UP, 0.0, 0.0, 0.0, 0.0, key, mods)
+	if action==0&&key!=BACK&&meta&(0x1000|0x10000)==0 {
+		let sign = activity.sign(vm, row, SIGNS, action, key, meta)
+		if sign>=32&&sign!=127 { tell(desktop.CHAR, 0.0, 0.0, 0.0, 0.0, sign, 0) }
+	}
+	return true
+}
+
+// A mouse or a touchpad has real buttons and a wheel. Only Android 13 tells the button of an event, so it comes from what changed.
+fn _mouse(row: [long], event: long, scale: f32, tell: fn(int, f32, f32, f32, f32, long, int)) -> bool {
+	let kind = _ask(row, ACTION, event, 0, 0)&0xff
+	let x = native.number(row[X], event, 0, 0)/scale
+	let y = native.number(row[Y], event, 0, 0)/scale
+	let mods = _mods(_ask(row, META, event, 0, 0))
+	let buttons = _ask(row, BUTTONS, event, 0, 0)
+	let changed = buttons^int(row[HELD])
+	row[HELD] = buttons
+	let one = changed!=0 ? changed&-changed : 1
+	let button = one==2 ? 1 : one==4 ? 2 : 0
+	if kind==11||kind==12 { tell(kind==11 ? desktop.MOUSE_DOWN : desktop.MOUSE_UP, x, y, 0.0, 0.0, button, mods) } else if kind==2||kind==7||kind==9 {
+		tell(desktop.MOUSE_MOVE, x, y, 0.0, 0.0, 0, mods)
+	} else if kind==8 {
+		tell(desktop.MOUSE_WHEEL, x, y, -native.number(row[AXIS], event, 10, 0), native.number(row[AXIS], event, 9, 0), 0, mods)
+	} else { return kind==0||kind==1 } // the buttons came with events of their own
+	return true
+}
+
+// Pads are numbered in the order in which they send something first.
+fn _place(row: [long], pads: [f32], device: int) -> int {
+	for i in 0..MOST_PADS { if row[PADS+i]==long(device)+1 { return i } }
+	for i in 0..MOST_PADS {
+		if row[PADS+i]==0 {
+			row[PADS+i] = long(device)+1
+			for k in 0..PAD_CELLS { pads[i*PAD_CELLS+k] = 0.0 }
+			pads[i*PAD_CELLS] = 1.0
+			return i
+		}
+	}
+	return -1
+}
+
+// The place of a key of Android among the buttons, -1 for other keys
+fn _button(key: int) -> int {
+	match key {
+		96 => return 0
+		97 => return 1
+		99 => return 2
+		100 => return 3
+		102 => return 4
+		103 => return 5
+		109 => return 6
+		108 => return 7
+		106 => return 8
+		107 => return 9
+		110 => return 14
+		_ => return key>=19&&key<=22 ? PAD_UP+key-19 : -1
+	}
+}
+
+fn _pad(row: [long], pads: [f32], event: long, type: int) -> bool {
+	let place = _place(row, pads, _ask(row, DEVICE, event, 0, 0))
+	if place<0 { return true }
+	let at = place*PAD_CELLS
+	if type==FROM_KEY {
+		let button = _button(_ask(row, KEY_CODE, event, 0, 0))
+		if button<0 { return false } // Back and others go to the game as keys
+		pads[at+PAD_BUTTONS+button] = _ask(row, KEY_ACTION, event, 0, 0)==0 ? 1.0 : 0.0
+		return true
+	}
+	let f = row[AXIS]
+	pads[at+PAD_AXES] = native.number(f, event, 0, 0)
+	pads[at+PAD_AXES+1] = native.number(f, event, 1, 0)
+	pads[at+PAD_AXES+2] = native.number(f, event, 11, 0)
+	pads[at+PAD_AXES+3] = native.number(f, event, 14, 0)
+	pads[at+PAD_AXES+4] = max(native.number(f, event, 17, 0), native.number(f, event, 23, 0))
+	pads[at+PAD_AXES+5] = max(native.number(f, event, 18, 0), native.number(f, event, 22, 0))
+	let x = native.number(f, event, 15, 0)
+	let y = native.number(f, event, 16, 0)
+	let up = at+PAD_BUTTONS+PAD_UP
+	pads[up] = y<-0.5 ? 1.0 : 0.0
+	pads[up+1] = y>0.5 ? 1.0 : 0.0
+	pads[up+2] = x<-0.5 ? 1.0 : 0.0
+	pads[up+3] = x>0.5 ? 1.0 : 0.0
+	return true
+}

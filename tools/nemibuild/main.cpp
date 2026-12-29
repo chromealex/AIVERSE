@@ -45,7 +45,6 @@
 #else
 #include <unistd.h>       // sysconf: Android compile job limit
 #endif
-#include "engine/core/UserData.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/net/lockstep/ProjectMultiplayer.h"
 #include "Notices.h"
@@ -54,18 +53,15 @@
 #include "engine/core/ApiVersion.h"
 #include "tools/migrate/ProjectMigrate.h"
 #include <algorithm>
-#include <cctype>
-#include <cmath>
 #include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
+#include <functional>
 #include <iostream>
 #include <map>
-#include <regex>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -84,14 +80,13 @@
 #include "ShellPath.h"
 #include "tools/nemibuild/FileRules.h"
 #include "tools/nemibuild/TextureCompress.h"
-#include "tools/nemibuild/Plugins.h"
+#include "tools/nemibuild/fledge/BuildModules.h"
+#include "tools/nemibuild/fledge/Platforms.h"
 #include "tools/nemibuild/Toolchains.h"
 #include "tools/nemibuild/ToolchainUtil.h"
 #include "apps/editor/fledge/BuildFiles.h"
-#include "apps/editor/fledge/BuildModules.h"
 #include "apps/editor/fledge/BuildReport.h"
 #include "apps/editor/fledge/BuildSettings.h"
-#include "engine/game/UserScriptEvidence.h"
 #include "tools/models/ModelConvert.h"
 
 #ifndef NEMI_SOURCE_DIR
@@ -106,59 +101,30 @@ namespace {
 // ------------------------------------------------------------------ utils
 #if defined(_WIN32)
 constexpr const char* kHost = "windows";
-constexpr char kPathSep = ';';
 #elif defined(__APPLE__)
 constexpr const char* kHost = "macos";
-constexpr char kPathSep = ':';
 #else
 constexpr const char* kHost = "linux";
-constexpr char kPathSep = ':';
 #endif
 
+// What command.fdg read from the command line and the game, under the names of the flags without dashes, and what C++ makes of it.
 struct Options {
-    fs::path project, engine, out;
-    std::string target, config = "Release", team;
-    std::string shaderWarmup; // --shader-warmup: overrides packaging.targets.web.shaderWarmup
-    std::string bridgeOrigin,bridgeBuild,bridgeProject; // nonsecret opt-in Debug identity
-    fs::path bridgeCa;      // --bridge-ca: local bridge CA (PEM) trusted by the Android Debug variant only
-    bool markup = false;    // --markup: Debug + the bridge profile written by tools/agent_bridge/run_bridge.py
-    // --markup-release or game.json "markup.release": MARKUP, LivePatch and the bridge client also in Release
-    // (docs/markup.md "MARKUP in a Release build"). Never together with the protected build.
-    bool markupRelease = false;
-    // --ar or game.json "xr.ar": the phone's AR backend (iOS ARKit; Android ARCore needs ARCORE_SDK_DIR, see
-    // docs/agents/xr.md); --ar-probe also logs AR tracking/planes/anchors to the device console (device check).
-    bool ar = false, arProbe = false;
-    fs::path bridgeHome;    // --bridge-home: the bridge home of run_bridge.py --home (else $NEMI_BRIDGE_HOME)
-    bool generateOnly = false;
-    bool estimate = false;    // --estimate: content packs and size-report.json only, no app build (editor Build window)
-    bool checkEngineModules = false;
-    bool pack = true;
-    int packLevel = 0;        // 0 = by config: 9 for Release, 3 for Debug
-    bool atlas = true;
-    std::string profile;      // current target: selects the atlas page size
+    std::map<std::string, std::string> facts;
+    const std::string& at(const char* name) const {
+        static const std::string none;
+        const auto it = facts.find(name);
+        return it == facts.end() ? none : it->second;
+    }
+    bool is(const char* name) const { return at(name) == "1"; }
+    int number(const char* name) const { return std::atoi(at(name).c_str()); }
+    fs::path path(const char* name) const { return nemi::build::tc::pathOf(at(name)); }
+
     Json gameJson;
     std::map<std::string, fs::path> packFiles; // atlas + audio + split settings key -> built pack (shared by targets with equal settings)
-    std::string audio = "auto";                 // auto (by target) | off | audio profile name
-    std::map<std::string, fs::path> staged;     // game folder with audio re-encoded, per audio profile
-    // Split builds: command-line overrides of game.json "packaging" (-1 / empty = not given).
-    int split = -1, fillBase = -1;
-    std::string chunkSize, baseSize, totalSize;
-    std::string plugins;      // --plugins a,b: native plugins instead of game.json "plugins" (tools/nemibuild/Plugins.h)
-    unsigned jobs = std::max(2u, std::thread::hardware_concurrency());
-    bool jobsGiven = false;        // --jobs on the command line: used as is, also for Android and the MSVC compiler cap
-    bool installMissing = false;   // --install-missing: install what the target needs, then build
-    bool install = false;          // --install (Android: adb install -r + start; iOS with --team: devicectl install + start); with --markup it also pairs (no code to type)
-    bool precompileMetal = false;  // --precompile-metal: macOS ships offline .metallib + pipeline archive
-    bool portablePaths = false;    // --portable-paths (or NEMI_PORTABLE_PATHS=ON): no build-machine paths in binaries
-    std::string numericMode;       // --numeric-mode deterministic|float; empty: game.json simulation.numericMode, else float
-    bool protect = false;          // --protect: protected build (game.json "protection" also turns it on)
-    // Protected build key, generated once per invocation (lazy, see protectedKey()): the plaintext
-    // key seals the resource pack; the scrambled form is compiled into the game binary.
-    bool keyReady = false;
+    std::map<std::string, fs::path> staged;    // game folder with audio re-encoded, per audio profile
+    // Protected build, made once for the whole command ("make keys"): the plaintext key seals the resource pack; the scrambled form is
+    // compiled into the game binary.
     nemi::pack::Key protectKey{};
-    // Debug build of a project whose game.json turns protection on: built unprotected (protection is
-    // Release-only), so development, MARKUP and LivePatch keep working.
-    bool protectSkip = false;
     // Online ("server") key source: build secret compiled in (scrambled), build id and the grant nonce.
     nemi::pack::Key buildSecret{};
     nemi::pack::BuildId buildId{};
@@ -185,90 +151,19 @@ double physicalMemoryGiB() {
 #endif
 }
 
-// Parallel compile jobs for the Android NDK build. Gradle's CMake/ninja otherwise runs one job per
-// core, and an engine translation unit can take several GB in clang: 32 jobs on a 32 GB machine run
-// out of memory ("LLVM ERROR: out of memory"). Without --jobs: about 5 GB per job, at most one per core.
-unsigned androidCompileJobs(const Options& o) {
-    if (o.jobsGiven) return std::max(1u, o.jobs);
-    const double gib = physicalMemoryGiB();
-    if (gib <= 0) return o.jobs;
-    return std::clamp(unsigned(gib / 5.0), 1u, o.jobs);
-}
-
-// Parallel cl.exe processes for the Visual Studio build (MultiToolTask CL_MPCount, a cap across the whole
-// build with EnforceProcessCountAcrossBuilds). The default is one per core; a Debug engine build with 21 cl.exe
-// peaked at 28.6 GB committed on a 32 GB machine. Without --jobs: about 2 GB of physical memory per cl.exe.
-unsigned msvcCompileJobs(const Options& o) {
-    if (o.jobsGiven) return std::max(1u, o.jobs);
-    const double gib = physicalMemoryGiB();
-    if (gib <= 0) return o.jobs;
-    return std::clamp(unsigned(gib / 2.0), 1u, o.jobs);
-}
-
 // game.json "module": "scene": the project has no game module. It ships the minimal scene client
 // (apps/client/SceneMain.cpp, CMake NEMI_SCENE_CLIENT) and only its own files, no engine/assets.
 bool sceneClient(const Options& o) { return o.gameJson.getStr("module", "") == "scene"; }
 
-// Spline roads anywhere in the project: a roads/ folder, rules "roadTypes", or a map "roadNetwork".
-bool projectUsesRoads(const Options& o) {
-    std::error_code ec;
-    if (fs::is_directory(o.project / "roads", ec)) return true;
-    try {
-        const Json rules = nemi::readComposedJson((o.project / o.gameJson.getStr("rules", "rules.json")).string(), nemi::fileReader());
-        if (!rules["roadTypes"].isNull()) return true;
-    } catch (const std::exception&) { return true; }   // unreadable rules: keep everything
-    for (auto it = fs::recursive_directory_iterator(o.project / "maps", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        if (!it->is_regular_file(ec) || it->path().extension() != ".json") continue;
-        try {
-            const Json m = Json::parseFile(it->path().string());
-            if (!m["roadNetwork"].isNull() || !m["rules"]["roadTypes"].isNull()) return true;
-        } catch (const std::exception&) { return true; }
-    }
-    return false;
+// What the project's files show that it needs of the engine: read once, for all targets.
+nemi::fledge::ProjectUse& used(const Options& o) {
+    static nemi::fledge::ProjectUse use = [&] {
+        const auto folder = o.path("project").generic_u8string();
+        return nemi::fledge::ProjectUse(std::string(folder.begin(), folder.end()), o.gameJson.dump(-1));
+    }();
+    use.target(o.at("profile"));
+    return use;
 }
-
-// True when any project data file (JSON, Lua, Fledge, RML/RCSS, glTF) contains one of `needles`; with `native`, the
-// project's native C++ sources count too. A project that cannot be scanned counts as using everything.
-bool projectTextContains(const Options& o, std::initializer_list<const char*> needles, bool native = false) {
-    std::error_code ec;
-    for (auto it = fs::recursive_directory_iterator(o.project, fs::directory_options::skip_permission_denied, ec);
-         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        const std::string name = it->path().filename().string();
-        if (it->is_directory(ec)) {
-            if (name == "Builds" || name == "Logs" || name == "logs" || name == "dist" || name == ".nemi" || name == ".aiverse" ||
-                name == "node_modules" || name == ".git" || (!native && name == "native") || name == "source")
-                it.disable_recursion_pending();
-            continue;
-        }
-        const std::string ext = it->path().extension().string();
-        const bool code = native && (ext == ".cpp" || ext == ".h" || ext == ".hpp" || ext == ".cc" || ext == ".mm");
-        if (!code && ext != ".json" && ext != ".lua" && ext != ".fdg" && ext != ".rml" && ext != ".rcss" && ext != ".gltf") continue;
-        if (it->file_size(ec) > 64ull * 1024 * 1024) continue;
-        std::ifstream in(it->path(), std::ios::binary);
-        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        for (const char* n : needles) if (text.find(n) != std::string::npos) return true;
-    }
-    return !!ec;   // could not scan the project: keep everything
-}
-
-// engine/assets/materials holds only the checkerboard terrain the editor's empty project copies;
-// the PBR libraries are catalog packages installed into the project (tools/pkg/nemi_pkg.py add
-// terrain-pbr / vegetation-pbr). The runtime never reads engine/materials. Ship it only to a
-// project whose own data names an engine/materials/ path.
-bool projectUsesEngineMaterials(const Options& o) { return projectTextContains(o, {"engine/materials/"}); }
-
-// engine/assets/fx/physis: the fire, smoke and fireball flipbooks (1.6 MB of PNG) of the PHYSIS nature
-// presentation (engine/world/PhysisNatureCues.h, PhysisTornadoCues.h). The game client runs it only for maps
-// with a "physis" block (engine/physis/PhysisAutoInstall.cpp); generated maps and native project code are
-// kept conservatively, and so is any project file that names the flipbooks or PHYSIS at all.
-bool projectUsesPhysisFx(const Options& o) { return projectTextContains(o, {"physis", "\"generate\""}, true); }
-
-struct Game {
-    std::string name = "Game", id = "com.example.game", version = "0.1.0", orientation = "landscape";
-    int build = 1;
-    std::string exe;   // file-system friendly name
-    std::string icon;  // relative to project
-};
 
 void step(const std::string& s) { std::cout << "\n==> " << s << std::endl; }
 void info(const std::string& s) { std::cout << "    " << s << std::endl; }
@@ -277,8 +172,7 @@ void info(const std::string& s) { std::cout << "    " << s << std::endl; }
 using nemi::build::quote;
 using nemi::build::removeTree;
 
-int run(const std::string& cmd) {
-    std::cout << "    $ " << cmd << std::endl;
+int shell(const std::string& cmd) {
     std::cout.flush();
     int rc = std::system(nemi::build::tc::sysCmd(cmd).c_str());
 #if !defined(_WIN32)
@@ -286,31 +180,8 @@ int run(const std::string& cmd) {
 #endif
     return rc;
 }
-void mustRun(const std::string& cmd) { if (run(cmd) != 0) die("команда завершилась с ошибкой"); }
 
-// Intermediates (CMake build trees, packs, staged audio, Gradle project, xcodebuild data) live in the
-// hidden <out>/.temp so <out> (the project's Builds/) holds only finished builds. Inside an output that is
-// already hidden (the editor's estimate in Builds/.temp/estimate) they go straight under it.
-fs::path tempDir(const Options& o) {
-    const std::string leaf = o.out.filename().string();
-    if (o.out.parent_path().filename() == ".temp" || (!leaf.empty() && leaf[0] == '.')) return o.out / "work";
-    return o.out / ".temp";
-}
-
-fs::path findTool(const std::string& name) {
-    const char* path = std::getenv("PATH");
-    if (!path) return {};
-    std::stringstream ss(path);
-    std::string dir;
-    while (std::getline(ss, dir, kPathSep)) {
-        for (const char* ext : {"", ".exe", ".bat", ".cmd"}) {
-            fs::path p = fs::path(dir) / (name + ext);
-            std::error_code ec;
-            if (fs::exists(p, ec) && !fs::is_directory(p, ec)) return p;
-        }
-    }
-    return {};
-}
+fs::path tempDir(const Options& o) { return o.path("temp"); } // hidden, for what only the build needs
 
 std::string readText(const fs::path& p) { std::ifstream f(p, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
 void writeText(const fs::path& p, const std::string& s) {
@@ -347,14 +218,6 @@ void copyFile(const fs::path& from, const fs::path& to) {
     if (to.has_parent_path()) fs::create_directories(to.parent_path(), ec);   // e.g. Builds/android removed by the user
     if (!nemi::pack::copyFileReplace(from, to, ec)) die("не удалось скопировать " + from.string() + " -> " + to.string() + ": " + ec.message());
 }
-std::string sanitize(const std::string& s) {
-    std::string o;
-    for (char c : s) o += (std::isalnum(static_cast<unsigned char>(c)) ? c : (c == ' ' || c == '-' || c == '_') ? '_' : '_');
-    while (o.find("__") != std::string::npos) o = replaceAll(o, "__", "_");
-    if (o.empty()) o = "Game";
-    return o;
-}
-
 // ------------------------------------------------------------------ content pack
 // "~/x", "${HOME}/x" and paths relative to the project.
 fs::path expandPath(const std::string& p, const fs::path& base) {
@@ -375,23 +238,23 @@ fs::path expandPath(const std::string& p, const fs::path& base) {
 // Optional sources may be missing (CI, other machines); the build then goes without them.
 void addImports(const Options& o, nemi::pack::PackWriter& w, nemi::pack::IgnoreRules& rules, std::vector<std::string>& notes) {
     Json m;
-    try { m = Json::parseFile((o.project / "game.json").string()); } catch (const std::exception&) { return; }
+    try { m = Json::parseFile((o.path("project") / "game.json").string()); } catch (const std::exception&) { return; }
     const Json& imports = m["imports"];
     if (imports.size() == 0) return;
     nemi::pack::UnpackerRegistry reg;
-    reg.addDefaultDirs(o.engine.string(), o.project.string());
+    reg.addDefaultDirs(o.path("engine").string(), o.path("project").string());
     for (auto& e : reg.errors()) info("предупреждение: плагин пропущен: " + e);
     for (auto& im : imports.items()) {
         std::string src = im.getStr("source");
         if (src.empty()) die("game.json: imports: у элемента нет \"source\"");
-        fs::path path = expandPath(src, o.project);
+        fs::path path = expandPath(src, o.path("project"));
         std::error_code ec;
         if (!fs::exists(path, ec)) {
             if (im.getBool("optional")) { info("импорт пропущен (нет файла): " + path.string()); notes.push_back("пропущен импорт: " + src); continue; }
             die("game.json: imports: не найден " + path.string() + " (добавьте \"optional\": true, если его может не быть)");
         }
         // An archive kept inside the game folder must not also land in the pack as a raw file.
-        fs::path rel = fs::relative(path, o.project, ec);
+        fs::path rel = fs::relative(path, o.path("project"), ec);
         if (!ec && !rel.empty() && rel.native()[0] != '.') rules.add(rel.generic_string());
         nemi::pack::ImportOptions io;
         io.format = im.getStr("format");
@@ -408,8 +271,8 @@ void addImports(const Options& o, nemi::pack::PackWriter& w, nemi::pack::IgnoreR
 
 nemi::atlas::AtlasConfig atlasConfig(const Options& o) {
     try {
-        nemi::atlas::AtlasConfig c = nemi::atlas::AtlasConfig::fromGame(o.gameJson, o.profile);
-        if (!o.atlas) c.enabled = false;
+        nemi::atlas::AtlasConfig c = nemi::atlas::AtlasConfig::fromGame(o.gameJson, o.at("profile"));
+        if (o.is("no atlas")) c.enabled = false;
         return c;
     } catch (const std::exception& e) {
         die(e.what());
@@ -447,7 +310,7 @@ struct SplitConfig {
 
 std::vector<std::string> spriteSheets(const Options& o) {
     try {
-        const Json rules = nemi::readComposedJson((o.project / o.gameJson.getStr("rules", "rules.json")).string(), nemi::fileReader());
+        const Json rules = nemi::readComposedJson((o.path("project") / o.gameJson.getStr("rules", "rules.json")).string(), nemi::fileReader());
         return nemi::fledge::namedFiles(rules.dump(-1), nemi::fledge::Names::SheetsOfRules);
     } catch (const std::exception&) { return {}; }
 }
@@ -456,21 +319,21 @@ SplitConfig splitConfig(const Options& o) {
     using nemi::fledge::Names;
     SplitConfig c;
     const std::string game = o.gameJson.dump(-1);
-    const nemi::fledge::SplitWords words{o.chunkSize, o.baseSize, o.totalSize, o.split, o.fillBase};
+    const nemi::fledge::SplitWords words{o.at("chunk size"), o.at("base size"), o.at("total size"), o.at("split").empty() ? -1 : o.number("split"), o.is("fill base") ? 1 : -1};
     try {
-        c.enabled = nemi::fledge::splitsPack(game, o.profile, words);
+        c.enabled = nemi::fledge::splitsPack(game, o.at("profile"), words);
         if (!c.enabled) return c;
         std::vector<std::string> needed;
         if (const Json& maps = o.gameJson["maps"]; maps.size() > 0) {
             needed.push_back(maps[size_t(0)].getStr("file"));
             for (const Names what : {Names::TilesetOfMap, Names::AtlasOfTileset}) { // the map, then its tileset
-                const auto named = nemi::fledge::namedFiles(readText(o.project / needed.back()), what);
+                const auto named = nemi::fledge::namedFiles(readText(o.path("project") / needed.back()), what);
                 if (named.empty()) break;
                 needed.push_back(named[0]);
             }
         }
         for (auto& sheet : spriteSheets(o)) needed.push_back(sheet);
-        auto s = nemi::fledge::packSplit(game, o.profile, words, nemi::build::splashBaseFiles(o.gameJson), needed);
+        auto s = nemi::fledge::packSplit(game, o.at("profile"), words, nemi::build::splashBaseFiles(o.gameJson), needed);
         c.settings = s.key;
         c.sources = std::move(s.sources);
         c.opt.chunkSize = s.chunk;
@@ -485,21 +348,21 @@ SplitConfig splitConfig(const Options& o) {
 
 // ------------------------------------------------------------------ audio
 std::string audioProfile(const Options& o) {
-    if (o.audio == "off") return "off";
-    return o.audio == "auto" ? nemi::audiopack::profileForTarget(o.profile) : o.audio;
+    if (o.at("audio") == "off") return "off";
+    return o.at("audio") == "auto" ? nemi::audiopack::profileForTarget(o.at("profile")) : o.at("audio");
 }
 
 // The game folder as it ships for the current target: a copy with sounds and music re-encoded
 // for its audio profile (once per profile), or the project itself with --audio off.
 fs::path gameContent(Options& o) {
     const std::string profile = audioProfile(o);
-    if (profile == "off") return o.project;
+    if (profile == "off") return o.path("project");
     if (auto it = o.staged.find(profile); it != o.staged.end()) return it->second;
     step("Звук: сжатие для профиля " + profile);
     const fs::path dir = tempDir(o) / "audio" / profile;
     nemi::audiopack::Report report;
     std::string err;
-    if (!nemi::audiopack::stageGame(o.project.string(), dir.string(), profile, report, &err)) die(err);
+    if (!nemi::audiopack::stageGame(o.path("project").string(), dir.string(), profile, report, &err)) die(err);
     std::stringstream ss(report.items.empty() ? std::string("без изменений\n") : report.text());
     for (std::string line; std::getline(ss, line);) info(line);
     writeText(tempDir(o) / "audio" / (profile + "-report.txt"), report.text());
@@ -513,7 +376,7 @@ fs::path gameContent(Options& o) {
 // Per-file rules (packaging.files) of the current target, as a short key for the pack cache.
 std::string fileRulesKey(const Options& o) {
     const Json& p = o.gameJson["packaging"];
-    std::string k = p["files"].dump(-1) + "|" + p["targets"][o.profile]["files"].dump(-1);
+    std::string k = p["files"].dump(-1) + "|" + p["targets"][o.at("profile")]["files"].dump(-1);
     if (k == "null|null") return "";
     char buf[24];
     std::snprintf(buf, sizeof buf, "files-%08llx", static_cast<unsigned long long>(nemi::pack::hashBytes(k.data(), k.size()) & 0xffffffffu));
@@ -528,17 +391,13 @@ fs::path packDir(const Options& o) {
     return split.empty() ? dir : dir / split;
 }
 
-bool protectionOn(const Options& o);
-std::string keySourceOf(const Options& o);
-const nemi::pack::Key& protectedKey(Options& o);
-
 fs::path contentPack(Options& o) {
     nemi::atlas::AtlasConfig ac = atlasConfig(o);
     SplitConfig sc = splitConfig(o);
     const std::string audio = audioProfile(o), key = ac.key() + "|" + audio + "|" + sc.key() + "|" + fileRulesKey(o);
     if (auto it = o.packFiles.find(key); it != o.packFiles.end()) return it->second;
     const fs::path game = gameContent(o);
-    step("Контент: сборка ресурс-пака" + (ac.key() == "off" ? std::string() : " (атласы: " + o.profile + ", страница до " + std::to_string(ac.pack.maxPage) + ")") +
+    step("Контент: сборка ресурс-пака" + (ac.key() == "off" ? std::string() : " (атласы: " + o.at("profile") + ", страница до " + std::to_string(ac.pack.maxPage) + ")") +
          (audio == "off" ? std::string() : " (звук: " + audio + ")"));
     nemi::pack::PackWriter w;
     nemi::pack::IgnoreRules rules;
@@ -556,22 +415,22 @@ fs::path contentPack(Options& o) {
     addImports(o, w, rules, notes);
     // Game folders produced by importers (tools/importers) carry converted third-party data.
     try {
-        if (Json::parseFile((o.project / "game.json").string()).getBool("external")) w.markExternal();
+        if (Json::parseFile((o.path("project") / "game.json").string()).getBool("external")) w.markExternal();
     } catch (const std::exception&) {}
     std::string err;
     // Engine assets only some games need: the road paint atlas (RoadView draws a generated one without it).
     nemi::pack::IgnoreRules engineRules;
-    if (!projectUsesRoads(o)) engineRules.add("roads/markings.png");
-    if (!projectUsesEngineMaterials(o)) {
+    if (!used(o).roads()) engineRules.add("roads/markings.png");
+    if (!used(o).engineMaterials()) {
         engineRules.add("materials/");
         info("engine/materials не нужен проекту (материалы копируются в проект): не входит в пак");
     }
-    if (!projectUsesPhysisFx(o)) {
+    if (!used(o).physisFx()) {
         engineRules.add("fx/physis/");
         info("engine/fx/physis (огонь и дым PHYSIS) не нужен проекту — в данных нет блока physis: не входит в пак");
     }
     if (w.addDirectory(game.string(), "", rules, &err) < 0 ||
-        (!sceneClient(o) && w.addDirectory((o.engine / "engine" / "assets").string(), "engine", engineRules, &err) < 0))
+        (!sceneClient(o) && w.addDirectory((o.path("engine") / "engine" / "assets").string(), "engine", engineRules, &err) < 0))
         die(err);
     // models in formats the runtime doesn't read (.blend, .lwo, .x, ...) ship as glTF sidecars
     // (tools/models/ModelConvert.h); their sources stay out of the pack
@@ -586,7 +445,7 @@ fs::path contentPack(Options& o) {
     std::vector<std::pair<std::string, int>> levelRules;
     std::vector<std::string> fixedImages = spriteSheets(o);   // frames addressed in pixels: sprite sheets, tile atlases
     std::error_code e3;
-    for (auto it = fs::directory_iterator(o.project / "tilesets", e3); !e3 && it != fs::directory_iterator(); it.increment(e3))
+    for (auto it = fs::directory_iterator(o.path("project") / "tilesets", e3); !e3 && it != fs::directory_iterator(); it.increment(e3))
         for (auto& atlas : nemi::fledge::namedFiles(readText(it->path()), nemi::fledge::Names::AtlasOfTileset)) fixedImages.push_back(atlas);
     for (const auto& path : w.paths()) {
         if (fs::path(path).extension() != ".rcss") continue;
@@ -602,7 +461,7 @@ fs::path contentPack(Options& o) {
     tcx.encoder = nemi::build::findAstcenc();
     tcx.cacheDir = (tempDir(o) / "astc-cache").string();
     tcx.tmpDir = (tempDir(o) / "astc-tmp").string();
-    if (!nemi::build::applyFileRules(w, o.gameJson.dump(-1), o.profile, levelRules, fr, &err, fixedImages, &tcx)) die(err);
+    if (!nemi::build::applyFileRules(w, o.gameJson.dump(-1), o.at("profile"), levelRules, fr, &err, fixedImages, &tcx)) die(err);
     for (auto& m : fr.warnings) info("предупреждение: " + m);
     for (auto& it : fr.items) info("файл " + it.path + ": " + it.what + (it.after ? " (" + nemi::pack::formatBytes(it.before) + " → " + nemi::pack::formatBytes(it.after) + ")" : ""));
     nemi::atlas::AtlasStats as;
@@ -610,10 +469,10 @@ fs::path contentPack(Options& o) {
     for (const auto& path : fixedImages) as.resizeFixes.erase(path);
     for (auto& m : as.warnings) info("предупреждение: " + m);
     nemi::pack::WriteOptions wo;
-    wo.level = o.packLevel ? o.packLevel : (o.config == "Debug" ? 3 : 9);
-    wo.threads = o.jobs;
+    wo.level = o.number("pack level") ? o.number("pack level") : (o.at("config") == "Debug" ? 3 : 9);
+    wo.threads = unsigned(std::strtoul(o.at("jobs").c_str(), nullptr, 10));
     wo.levelRules = levelRules;
-    if (protectionOn(o)) { wo.encrypt = true; wo.key = protectedKey(o); info("защищённая сборка: ресурсы шифруются (keySource: " + keySourceOf(o) + ")"); }
+    if (o.is("protected")) { wo.encrypt = true; wo.key = o.protectKey; info("защищённая сборка: ресурсы шифруются (keySource: " + o.at("key source") + ")"); }
     nemi::pack::WriteStats st;
     fs::path dir = packDir(o), out = dir / "content.rpak";
     nemi::pack::SplitResult sr;
@@ -641,14 +500,14 @@ fs::path contentPack(Options& o) {
     for (std::string line; std::getline(ss, line);) info(line);
     writeText(dir / "size-report.txt", report);
     writeText(dir / "size-report.json",
-              nemi::fledge::packJson(packReport(st, fr, o.profile, wo.level), as.summary(), sc.enabled ? &split : nullptr) + "\n");
+              nemi::fledge::packJson(packReport(st, fr, o.at("profile"), wo.level), as.summary(), sc.enabled ? &split : nullptr) + "\n");
     o.packFiles[key] = out;
     return out;
 }
 
 // Places the content next to a packaged game: content.rpak, or the loose folders with --no-pack.
 void placeContent(Options& o, const fs::path& contentDir) {
-    if (o.pack) {
+    if (o.is("pack")) {
         fs::create_directories(contentDir);
         copyFile(contentPack(o), contentDir / "content.rpak");
     } else {
@@ -656,64 +515,21 @@ void placeContent(Options& o, const fs::path& contentDir) {
         std::error_code ec;
         fs::remove(contentDir / nemi::fledge::kWebGpuPackPath, ec);   // as in the pack
         if (!sceneClient(o)) {
-            copyDir(o.engine / "engine" / "assets", contentDir / "engine");
-            if (!projectUsesEngineMaterials(o)) fs::remove_all(contentDir / "engine" / "materials", ec);   // as in the pack
-            if (!projectUsesPhysisFx(o)) fs::remove_all(contentDir / "engine" / "fx" / "physis", ec);              // as in the pack
+            copyDir(o.path("engine") / "engine" / "assets", contentDir / "engine");
+            if (!used(o).engineMaterials()) fs::remove_all(contentDir / "engine" / "materials", ec);   // as in the pack
+            if (!used(o).physisFx()) fs::remove_all(contentDir / "engine" / "fx" / "physis", ec);              // as in the pack
         }
     }
-}
-
-// Size of a built artifact (file or folder), for the report at the end of each target.
-uint64_t treeSize(const fs::path& p) {
-    std::error_code ec;
-    if (fs::is_regular_file(p, ec)) return fs::file_size(p, ec);
-    uint64_t n = 0;
-    for (auto it = fs::recursive_directory_iterator(p, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
-        if (it->is_regular_file(ec)) n += it->file_size(ec);
-    return n;
-}
-bool releaseSizeOn(const Options& o);   // shipped build size, defined with the CMake variables below
-void reportSize(const Options& o, const std::string& target, const fs::path& artifact) {
-    std::error_code ec;
-    if (!fs::exists(artifact, ec)) return;
-    std::string line = target + ": " + artifact.filename().string() + " — " + nemi::pack::formatBytes(treeSize(artifact));
-    info("размер: " + line);
-    // Split build: the chunks to upload go next to the artifact, not inside it.
-    if (o.pack && fs::is_directory(packDir(o) / "chunks", ec)) {
-        fs::remove_all(o.out / target / "chunks", ec);
-        copyDir(packDir(o) / "chunks", o.out / target / "chunks");
-        line += ", докачка: " + nemi::pack::formatBytes(treeSize(o.out / target / "chunks")) + " в " + (o.out / target / "chunks").string();
-        info("части для докачки: " + (o.out / target / "chunks").string());
-    }
-    std::string report = line + "\n";
-    if (!releaseSizeOn(o) && o.config == "Release") report += "оптимизация размера выключена (packaging.optimizeSize: false)\n";
-    if (o.pack && fs::exists(packDir(o) / "size-report.txt", ec)) report += "\nконтент (content.rpak):\n" + readText(packDir(o) / "size-report.txt");
-    if (const std::string p = audioProfile(o); p != "off" && fs::exists(tempDir(o) / "audio" / (p + "-report.txt"), ec))
-        report += "\nзвук (профиль " + p + "):\n" + readText(tempDir(o) / "audio" / (p + "-report.txt"));
-    writeText(o.out / target / "size-report.txt", report);
-    Json j = Json::object();
-    j.set("target", Json::string(target));
-    j.set("artifact", Json::string(artifact.filename().string()));
-    j.set("artifactBytes", Json::number(int64_t(treeSize(artifact))));
-    if (o.pack && fs::exists(packDir(o) / "size-report.json", ec)) {
-        try {
-            Json c = Json::parse(readText(packDir(o) / "size-report.json"));
-            j.set("pack", c["pack"]);
-            j.set("atlas", c["atlas"]);
-            if (c.has("split")) j.set("split", c["split"]);
-        } catch (const std::exception&) {}
-    }
-    writeText(o.out / target / "size-report.json", j.dump(2) + "\n");
 }
 
 std::string byteList(const uint8_t* data, size_t size);
 // The content pack of the target, plus (protected build, Stage 5) NEMI_PROTECT_CONTENT: the pack's TOC digest,
 // so the binary accepts only its own pack. Empty clears a cached value on reconfigure.
 std::string packVar(Options& o) {
-    if (!o.pack) return " -DNEMI_CONTENT_PACK= -DNEMI_PROTECT_CONTENT=";
+    if (!o.is("pack")) return " -DNEMI_CONTENT_PACK= -DNEMI_PROTECT_CONTENT=";
     const fs::path pack = contentPack(o);
     std::string out = " -DNEMI_CONTENT_PACK=" + quote(pack), digest;
-    if (protectionOn(o) && o.keyReady) {
+    if (o.is("protected")) {
         std::string err;
         auto p = nemi::pack::Pack::openFile(pack.string(), &o.protectKey, &err);   // the TOC is sealed too
         if (!p) die("защищённая сборка: не открыть ресурс-пак для привязки: " + err);
@@ -723,29 +539,21 @@ std::string packVar(Options& o) {
     return out + " -DNEMI_PROTECT_CONTENT=" + digest;
 }
 
-// Protected build (docs/protected-build.md). On when --protect or game.json "protection.encryptAssets".
-bool protectionOn(const Options& o) {
-    if (o.protectSkip) return false;
-    return o.protect || o.gameJson["protection"].getBool("encryptAssets", false);
+// Protected build (docs/protected-build.md): "protected", "strip", "key source" and "key server" are only set for one.
+bool serverKeyOn(const Options& o) { return o.at("key source") == "server"; }
+void makeKeys(Options& o) {
+    o.protectKey = nemi::pack::randomKey();
+    o.keyLayout = nemi::pack::randomKeyLayout();
+    const nemi::pack::Key r = nemi::pack::randomKey();
+    std::memcpy(&o.obfSeed, r.data(), sizeof o.obfSeed);
+    o.obfSeed &= 0x7fffffffffffffffull;
+    if (!o.obfSeed) o.obfSeed = 1;
+    if (!serverKeyOn(o)) return;
+    const nemi::pack::Key a = nemi::pack::randomKey(), b = nemi::pack::randomKey();
+    o.buildSecret = nemi::pack::randomKey();
+    std::memcpy(o.buildId.data(), a.data(), o.buildId.size());
+    std::memcpy(o.grantNonce.data(), b.data(), o.grantNonce.size());
 }
-// Symbol stripping (Stage 3) follows protection unless game.json "protection.stripSymbols" is false.
-bool stripOn(const Options& o) {
-    return protectionOn(o) && o.gameJson["protection"].getBool("stripSymbols", true);
-}
-// Offline "derived" key source for now; "server" (online activation) is a later stage.
-std::string keySourceOf(const Options& o) {
-    std::string ks = o.gameJson["protection"].getStr("keySource", "derived");
-    return ks.empty() ? "derived" : ks;
-}
-// The build's resource key, generated once from OS entropy and reused for the pack seal and the
-// scrambled copy compiled into the binary.
-const nemi::pack::Key& protectedKey(Options& o) {
-    if (!o.keyReady) { o.protectKey = nemi::pack::randomKey(); o.keyReady = true; }
-    return o.protectKey;
-}
-bool serverKeyOn(const Options& o) { return protectionOn(o) && keySourceOf(o) == "server"; }
-std::string keyServerOf(const Options& o) { return o.gameJson["protection"].getStr("keyServer", ""); }
-bool validKeyServer(const std::string& url) { return nemi::pack::validKeyServerUrl(url); }
 std::string byteList(const uint8_t* data, size_t size) {
     std::string bytes;
     for (size_t i = 0; i < size; ++i) { char b[8]; std::snprintf(b, sizeof b, "%s0x%02x", i ? "," : "", data[i]); bytes += b; }
@@ -760,18 +568,17 @@ std::string byteList(const uint8_t* data, size_t size) {
 //   NEMI_PROTECT_ANTIDEBUG      refuse to unlock the content under a debugger (game.json protection.antiDebug)
 //   NEMI_PROTECT_OBF_SEED       per-build obfuscation seed (game.json protection.obfuscateCode, default on)
 // NEMI_PROTECT_CONTENT (the pack's TOC digest) comes with packVar, since it is per target.
-// The key material is generated eagerly in main() before any configure, so this reads it const.
 std::string protectVar(const Options& o) {
-    std::string out = std::string(" -DNEMI_PROTECT_STRIP=") + (stripOn(o) ? "ON" : "OFF");
+    std::string out = std::string(" -DNEMI_PROTECT_STRIP=") + (o.is("strip") ? "ON" : "OFF");
     std::string key, url, build, kcv, cache, share, perm, antiDebug;
-    if (protectionOn(o) && o.keyReady) {
+    if (o.is("protected")) {
         share = byteList(o.keyLayout.share.data(), o.keyLayout.share.size());
         perm = byteList(o.keyLayout.perm.data(), o.keyLayout.perm.size());
         antiDebug = o.gameJson["protection"].getBool("antiDebug", false) ? "1" : "0";
         if (serverKeyOn(o)) {
             const nemi::pack::Key s = nemi::pack::wrapBuildKey(o.buildSecret, o.keyLayout);
             key = byteList(s.data(), s.size());
-            std::string u = keyServerOf(o);
+            std::string u = o.at("key server");
             nemi::pack::maskWithLayout(reinterpret_cast<uint8_t*>(u.data()), u.size(), o.keyLayout);   // not in `strings`
             url = byteList(reinterpret_cast<const uint8_t*>(u.data()), u.size());
             build = byteList(o.buildId.data(), o.buildId.size());
@@ -787,7 +594,7 @@ std::string protectVar(const Options& o) {
            " -DNEMI_PROTECT_KCV=" + kcv + " -DNEMI_PROTECT_CACHE=" + cache + " -DNEMI_PROTECT_SHARE=" + share +
            " -DNEMI_PROTECT_PERM=" + perm + " -DNEMI_PROTECT_ANTIDEBUG=" + antiDebug;
     std::string seed;
-    if (protectionOn(o) && o.keyReady && o.gameJson["protection"].getBool("obfuscateCode", true)) {
+    if (o.is("protected") && o.gameJson["protection"].getBool("obfuscateCode", true)) {
         char b[24];
         std::snprintf(b, sizeof b, "0x%016llx", static_cast<unsigned long long>(o.obfSeed));
         seed = b;
@@ -795,85 +602,14 @@ std::string protectVar(const Options& o) {
     out += " -DNEMI_PROTECT_OBF_SEED=" + seed;
     return out;
 }
-// Online key: the grant for the developer's key server, written next to the builds — never inside a
-// target folder, so it is not uploaded with the game. Holds the wrapped key, not the key itself.
-void writeKeyServerGrant(const Game& g, const Options& o);
-
-bool hasGlbSidecar(const fs::path& source) {
-    const fs::path sidecar = source.string() + ".glb";
-    std::error_code ec;
-    const uintmax_t size = fs::file_size(sidecar, ec);
-    if (ec || size < 20 || size > UINT32_MAX) return false;
-    std::ifstream in(sidecar, std::ios::binary);
-    unsigned char header[12]{};
-    if (!in.read(reinterpret_cast<char*>(header), sizeof header)) return false;
-    auto word = [&](int offset) { return uint32_t(header[offset]) | (uint32_t(header[offset + 1]) << 8) |
-                                     (uint32_t(header[offset + 2]) << 16) | (uint32_t(header[offset + 3]) << 24); };
-    return word(0) == 0x46546c67 && word(4) == 2 && word(8) == size;
-}
-
-bool hasFxFiles(const Options& o) {
-    return fs::exists(o.project / "fx" / "fx.json") || fs::exists(o.project / "fx" / "gpu" / "routes.json") || fs::exists(o.project / "fx" / "graphs");
-}
-
-// What the files of the project show by their kind; the parts of the simulation come from projectModules().
-void showModules(const Options& o, nemi::fledge::ShownModules& found) {
-    std::error_code ec;
-    for (auto it = fs::recursive_directory_iterator(o.project, fs::directory_options::skip_permission_denied, ec);
-         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        const auto& path = it->path();
-        if (it->is_directory(ec)) {
-            const std::string name = path.filename().string();
-            if (name == "Builds" || name == "logs" || name == "node_modules" || name == ".git" || name == ".nemi" || name == ".aiverse")
-                it.disable_recursion_pending();
-            continue;
-        }
-        if (!it->is_regular_file(ec)) continue;
-        std::string ext = path.extension().string();
-        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-        const bool legacy = ext == ".bsp" || ext == ".vox" || ext == ".vxl" || ext == ".ply" || ext == ".stl" ||
-                            ext == ".3ds" || ext == ".dae" || ext == ".mdx" || ext == ".mdl" ||
-                            ext == ".3do" || ext == ".w3d";
-        if ((ext == ".fbx" || ext == ".obj" || legacy) && !hasGlbSidecar(path)) {
-            if (ext == ".fbx") found.fbx = 1;
-            else if (ext == ".obj") found.obj = 1;
-            else found.legacy = 1;
-        }
-        if (ext == ".blp") found.blp = 1;
-        if (ext == ".json" && !found.fx) found.fx = nemi::fledge::namesFx(readText(path));
-    }
-    if (hasFxFiles(o)) found.fx = 1;
-}
-
-// The parts of the simulation and its presentation that the project's data needs: the composed rules, every map JSON under
-// maps/ and the maps game.json lists (their "rules" overrides and map-level blocks). Incomplete data and native code cannot
-// prove a part unused.
-int32_t projectModules(const Options& o) {
-    int32_t used = 0;
-    try {
-        used |= nemi::fledge::modulesOfRules(nemi::readComposedJson((o.project / o.gameJson.getStr("rules", "rules.json")).string(), nemi::fileReader()).dump(-1));
-    } catch (const std::exception&) { used |= nemi::fledge::kUnknownModules; }
-    std::set<fs::path> maps;
-    for (const auto& m : o.gameJson["maps"].items()) if (!m.getStr("file").empty()) maps.insert((o.project / m.getStr("file")).lexically_normal());
-    std::error_code ec;
-    for (auto it = fs::recursive_directory_iterator(o.project / "maps", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
-        if (it->is_regular_file(ec) && it->path().extension() == ".json") maps.insert(it->path().lexically_normal());
-    if (maps.empty() || (ec && fs::exists(o.project / "maps")) || fs::exists(o.project / "native" / "CMakeLists.txt")) used |= nemi::fledge::kUnknownModules;
-    if (o.gameJson.getStr("module") == "actor") used |= nemi::fledge::kActorSystems;
-    if (o.gameJson.getStr("module") == "voxel") used |= nemi::fledge::kVoxelSystems;
-    if (nemi::game::userScriptsModuleUsed(o.gameJson) || fs::exists(o.project / "scripts")) used |= nemi::fledge::kUserScripts;
-    for (const auto& path : maps) used |= nemi::fledge::modulesOfMap(readText(path)); // no text needs all that is unknown
-    return used;
-}
-
 // Explicit optional engine modules for packaged clients. Without a declaration
 // preserve the historical CMake defaults; an empty array selects none.
 static std::string engineModuleSelection(const Options& o);
 // Simulation numeric mode of the whole build (docs/numeric-mode.md) plus the module selection. Always explicit, so a
 // reused CMake cache follows the project: --numeric-mode, else game.json simulation.numericMode, else float.
 std::string engineModuleVars(const Options& o) {
-    const bool meshPhysics=!sceneClient(o)&&projectTextContains(o,{"\"box3dMesh\""});
-    return " -DNEMI_NUMERIC_MODE=" + (o.numericMode.empty() ? std::string("float") : o.numericMode) +
+    const bool meshPhysics=!sceneClient(o)&&used(o).meshPhysics();
+    return " -DNEMI_NUMERIC_MODE=" + (o.at("numeric mode").empty() ? std::string("float") : o.at("numeric mode")) +
            engineModuleSelection(o) + (meshPhysics?" -DNEMI_ENABLE_PHYSICS=ON":" -DNEMI_ENABLE_PHYSICS=OFF");
 }
 
@@ -881,17 +617,7 @@ std::string engineModuleVars(const Options& o) {
 // only the optional modules its data needs. ["all"] keeps the earlier default, every module.
 static std::string engineModuleSelection(const Options& o) {
     try {
-        nemi::fledge::ModuleOptions made;
-        if (sceneClient(o)) made = nemi::fledge::sceneModuleOptions();
-        else {
-            const std::string game = o.gameJson.dump(-1);
-            const auto asked = nemi::fledge::modulesAsked(game, o.profile);
-            nemi::fledge::ShownModules shown;
-            if (asked == nemi::fledge::ModuleList::Automatic) showModules(o, shown);
-            if (asked != nemi::fledge::ModuleList::All) shown.parts = projectModules(o);
-            shown.fxFiles = hasFxFiles(o);
-            made = nemi::fledge::moduleOptions(game, o.profile, shown);
-        }
+        const auto made = sceneClient(o) ? nemi::fledge::sceneModuleOptions() : used(o).modules();
         for (const auto& note : made.notes) info(note);
         return made.flags;
     } catch (const std::runtime_error& e) {
@@ -901,561 +627,89 @@ static std::string engineModuleSelection(const Options& o) {
 
 // Shipped build size (docs/build-size.md, apps/editor/fledge/BuildSettings.h).
 bool releaseSizeOn(const Options& o) {
-    try { return nemi::fledge::smallBuild(o.gameJson.dump(-1), o.profile, o.config); }
+    try { return nemi::fledge::smallBuild(o.gameJson.dump(-1), o.at("profile"), o.at("config")); }
     catch (const std::exception& e) { die(e.what()); }
 }
-std::string releaseSizeVar(const Options& o) { return std::string(" -DNEMI_RELEASE_SIZE=") + (releaseSizeOn(o) ? "ON" : "OFF"); }
 std::string androidAbiFilters(const Options& o) {
-    try { return nemi::fledge::androidAbiFilters(o.gameJson.dump(-1), o.config); }
+    try { return nemi::fledge::androidAbiFilters(o.gameJson.dump(-1), o.at("config")); }
     catch (const std::exception& e) { die(e.what()); }
 }
-// ARCore Maven version for --ar on Android (google-ar/arcore-android-sdk hello_ar_c uses the same one).
-constexpr const char* kArCoreVersion = "1.58.0";
-
-bool markupReleaseOn(const Options& o) { return o.config == "Release" && o.markupRelease; }
-
-std::string bridgeVars(const Options& o) {
-    // Always clear previously cached development identities when not enabled.
-    return std::string(" -DNEMI_MARKUP_RELEASE=") + (markupReleaseOn(o) ? "ON" : "OFF") +
-           " -DNEMI_BRIDGE_ORIGIN="+o.bridgeOrigin+
-           " -DNEMI_BRIDGE_BUILD="+o.bridgeBuild+
-           " -DNEMI_BRIDGE_PROJECT="+o.bridgeProject;
-}
-
-// View scripts in Fledge are compiled into the game (docs/fledge/clients.md). Always explicit, so that a reused CMake cache follows
-// the project.
-std::string scriptsVar(const Options& o) {
-    fs::path dir = o.engine / "engine" / "fledge" / "scripts" / "generated";
-    std::error_code ec;
-    bool own = false;
-    for (auto it = fs::recursive_directory_iterator(o.project / "scripts", ec); !ec && it != fs::recursive_directory_iterator();
-         it.increment(ec))
-        own = own || it->path().extension() == ".fdg";
-    if (own) {
-        dir = tempDir(o) / "scripts";
-#if defined(_WIN32)
-        const char* py = std::getenv("NEMI_PYTHON") ? std::getenv("NEMI_PYTHON") : "python";
-#else
-        const char* py = std::getenv("NEMI_PYTHON") ? std::getenv("NEMI_PYTHON") : "python3";
-#endif
-        mustRun(quote(py) + " " + quote(o.engine / "tools" / "fledge" / "scripts.py") + " --project " + quote(o.project) + " --out " +
-                quote(dir));
-    }
-    return " -DNEMI_SCRIPTS_DIR=" + quote(dir);
-}
-
-std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, const fs::path& gen) {
-    std::string s;
-    s += " -DCMAKE_BUILD_TYPE=" + o.config;
-    s += " -DNEMI_CONTENT_DIR=" + quote(content);
-    s += " -DNEMI_PROJECT_NOTICES=" + quote(tempDir(o) / "project-notices.txt");
-    // Each project selects its own native/ directory, including when reusing a CMake cache.
-    s += " -DNEMI_NATIVE_DIR=";
-    s += " -DNEMI_GAME_NAME=" + quote(g.name);
-    s += " -DNEMI_GAME_ID=" + g.id;
-    s += " -DNEMI_GAME_VERSION=" + g.version;
-    s += " -DNEMI_GAME_BUILD=" + std::to_string(g.build);
-    s += " -DNEMI_GAME_EXECUTABLE=" + g.exe;
-    s += " -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_SERVER=OFF -DNEMI_BUILD_FPS_CLIENT=OFF";
-    s += engineModuleVars(o) + scriptsVar(o) + bridgeVars(o) + protectVar(o) + releaseSizeVar(o);
-    // Release packages built on a developer's machine (tools/release, release.yml) carry no source, build or
-    // home paths (platform/cmake/PortablePaths.cmake). Always explicit, so a reused CMake cache follows the flag.
-    s += std::string(" -DNEMI_PORTABLE_PATHS=") + (o.portablePaths ? "ON" : "OFF");
-    if (!gen.empty()) s += " -DNEMI_GEN_DIR=" + quote(gen);
-    s += " -DNEMI_SPLASH_BACKGROUND=" + nemi::build::splashBackgroundHex(o.gameJson);   // window colour before the first frame
-    // Always explicit, so a reused CMake cache follows game.json "gpu" (docs/gpu-choice.md).
+// The last options of CMake, always there too.
+std::string lookVars(const Options& o) {
     for (const std::string& problem : nemi::platform::gpuSettingsProblems(o.gameJson["gpu"])) die("game.json " + problem);
-    s += std::string(" -DNEMI_GPU_PREFERENCE=") + nemi::gfx::gpuPreferenceName(nemi::platform::gpuPreferenceFor(o.gameJson, o.profile));
-    return s;
+    return " -DNEMI_SPLASH_BACKGROUND=" + nemi::build::splashBackgroundHex(o.gameJson) +   // window colour before the first frame
+           " -DNEMI_GPU_PREFERENCE=" + nemi::gfx::gpuPreferenceName(nemi::platform::gpuPreferenceFor(o.gameJson, o.at("profile")));   // docs/gpu-choice.md
 }
 
-void writeKeyServerGrant(const Game& g, const Options& o) {
+void writeKeyServerGrant(const Options& o) {
     namespace pk = nemi::pack;
     const pk::ServerGrant grant{o.grantNonce, pk::wrapServerKey(o.buildSecret, o.buildId, o.grantNonce, o.protectKey)};
     const std::string build = pk::toHex(o.buildId.data(), o.buildId.size());
     Json j = Json::object();
     j.set("schema", Json::number(int64_t(1)));
-    j.set("game", Json::string(g.id));
-    j.set("version", Json::string(g.version));
-    j.set("buildNumber", Json::number(int64_t(g.build)));
+    j.set("game", Json::string(o.at("id")));
+    j.set("version", Json::string(o.at("version")));
+    j.set("buildNumber", Json::number(int64_t(o.number("build"))));
     j.set("build", Json::string(build));
     j.set("nonce", Json::string(pk::toHex(grant.nonce.data(), grant.nonce.size())));
     j.set("wrapped", Json::string(pk::toHex(grant.wrapped.data(), grant.wrapped.size())));
-    j.set("keyServer", Json::string(keyServerOf(o)));
+    j.set("keyServer", Json::string(o.at("key server")));
     j.set("note", Json::string("Upload to your key server (docs/protected-build.md). Do not ship this file with the game."));
-    const fs::path dir = o.out / "protected-keys";
+    const fs::path dir = o.path("out") / "protected-keys";
     fs::create_directories(dir);
-    const fs::path file = dir / (g.id + "-" + g.version + "-" + std::to_string(g.build) + "-" + build.substr(0, 8) + ".json");
+    const fs::path file = dir / (o.at("id") + "-" + o.at("version") + "-" + o.at("build") + "-" + build.substr(0, 8) + ".json");
     writeText(file, j.dump(2) + "\n");
     info("онлайн-ключ: выдача для сервера ключей — " + file.string() + " (загрузите на свой сервер; не публикуйте вместе с игрой)");
 }
 
 // ------------------------------------------------------------------ icons + launch screens
 // game.json "icons" / "splash" -> per-platform files (tools/nemibuild/Branding.cpp, tools/branding).
-nemi::build::BrandingContext branding(const Game& g, const Options& o) {
-    return {o.project, o.gameJson, g.name, g.exe, g.id, g.orientation};
+nemi::build::BrandingContext branding(const Options& o) {
+    return {o.path("project"), o.gameJson, o.at("name"), o.at("exe"), o.at("id"), o.at("orientation")};
 }
 
 // ------------------------------------------------------------------ source export
 // Copies everything the runtime needs into `dst` so the generated project is self-contained.
 // Keep the folder list a literal in this loop: tests/tests_services_build.inc and tests/libraries/*.py read it.
 void exportSources(const Options& o, const fs::path& dst) {
-    for (const char* d : {"engine", "third_party", "platform", "libraries"}) copyDir(o.engine / d, dst / d);
-    copyDir(o.engine / "apps" / "client", dst / "apps" / "client");
+    for (const char* d : {"engine", "third_party", "platform", "libraries"}) copyDir(o.path("engine") / d, dst / d);
+    copyDir(o.path("engine") / "apps" / "client", dst / "apps" / "client");
     // Actor projects compile apps/actor/client.cpp into the game client (engine/actor/CMakeLists.txt), voxel projects
     // the game code of games/voxel-sandbox (its native/CMakeLists.txt; the root CMakeLists adds it when it is there).
-    if (fs::exists(o.engine / "apps" / "actor")) copyDir(o.engine / "apps" / "actor", dst / "apps" / "actor");
+    if (fs::exists(o.path("engine") / "apps" / "actor")) copyDir(o.path("engine") / "apps" / "actor", dst / "apps" / "actor");
     if (o.gameJson.getStr("module") == "voxel") {
         const fs::path voxel = fs::path("games") / "voxel-sandbox";
-        if (!fs::exists(o.engine / voxel / "native" / "CMakeLists.txt")) die("проект модуля voxel: в папке движка нет games/voxel-sandbox");
-        copyDir(o.engine / voxel, dst / voxel);
+        if (!fs::exists(o.path("engine") / voxel / "native" / "CMakeLists.txt")) die("проект модуля voxel: в папке движка нет games/voxel-sandbox");
+        copyDir(o.path("engine") / voxel, dst / voxel);
     }
-    if(fs::exists(o.engine / "tools" / "metal")) copyDir(o.engine / "tools" / "metal", dst / "tools" / "metal"); // optional post-link shader compilation
+    if(fs::exists(o.path("engine") / "tools" / "metal")) copyDir(o.path("engine") / "tools" / "metal", dst / "tools" / "metal"); // optional post-link shader compilation
     // The root CMakeLists always adds nemi_project_migrate (project format migrations, docs/api-versioning.md).
-    if (fs::exists(o.engine / "tools" / "migrate")) copyDir(o.engine / "tools" / "migrate", dst / "tools" / "migrate");
+    if (fs::exists(o.path("engine") / "tools" / "migrate")) copyDir(o.path("engine") / "tools" / "migrate", dst / "tools" / "migrate");
     // Desktop exports also get nemi_speech_say (root CMakeLists, editor-time voice line provider).
-    if (fs::exists(o.engine / "tools" / "speech" / "say.cpp")) copyFile(o.engine / "tools" / "speech" / "say.cpp", dst / "tools" / "speech" / "say.cpp");
+    if (fs::exists(o.path("engine") / "tools" / "speech" / "say.cpp")) copyFile(o.path("engine") / "tools" / "speech" / "say.cpp", dst / "tools" / "speech" / "say.cpp");
     // Every exported nemi_engine runs the same strict check, even with tests disabled.
     const fs::path ecsCheck = "tools/ecs/check_ecs.py";
-    copyFile(o.engine / ecsCheck, dst / ecsCheck);
-    copyFile(o.engine / "CMakeLists.txt", dst / "CMakeLists.txt");
-    copyFile(o.engine / "LICENSE", dst / "LICENSE");
+    copyFile(o.path("engine") / ecsCheck, dst / ecsCheck);
+    copyFile(o.path("engine") / "CMakeLists.txt", dst / "CMakeLists.txt");
+    copyFile(o.path("engine") / "LICENSE", dst / "LICENSE");
     copyFile(tempDir(o) / "project-notices.txt", dst / "project-notices.txt");
     // Source exports must retain compiled modules even when runtime data is packed.
-    if (fs::exists(o.project / "native" / "CMakeLists.txt"))
-        copyDir(o.project / "native", dst / "native");
+    if (fs::exists(o.path("project") / "native" / "CMakeLists.txt"))
+        copyDir(o.path("project") / "native", dst / "native");
 }
 
-// Native plugins for a target: report what goes in and write plugins.cmake into `dir`.
-nemi::build::PluginSet pluginsFor(const Options& o, const std::string& platform) {
-    nemi::build::PluginSet set = nemi::build::loadPlugins(o.engine, o.project, readText(o.project / "game.json"), platform, o.plugins);
-    for (auto& n : set.notes) info("плагин: " + n);
-    return set;
-}
-std::string pluginsVar(const Options& o, const std::string& platform, const fs::path& dir) {
-    return " -DNEMI_PLUGINS_FILE=" + quote(nemi::build::writePluginsCMake(pluginsFor(o, platform), dir));
-}
-
-// Shared libraries of desktop SDK plugins (steam_api64.dll, libsteam_api.so) next to the executable.
-void copyPluginRuntime(const Options& o, const std::string& platform, const fs::path& dir) {
-    nemi::build::PluginSet set = nemi::build::loadPlugins(o.engine, o.project, readText(o.project / "game.json"), platform, o.plugins);
-    for (const fs::path& f : nemi::build::runtimeFiles(set))
-        fs::copy_file(f, dir / f.filename(), fs::copy_options::overwrite_existing);
-}
-
+// Native plugins are in tools/nemibuild/fledge/plugin_files.fdg.
 // ------------------------------------------------------------------ targets
-void buildMac(const Game& g, Options& o) {
-    if (std::string(kHost) != "macos") {
-        step("macOS: иконка (приложение собирается только на Mac)");
-        nemi::build::brandMac(branding(g, o), tempDir(o) / "build" / "macos" / "gen", info);
-        info("macOS-сборка возможна только на Mac — пропускаю");
-        return;
-    }
-    fs::path out = o.out / "macos", bdir = tempDir(o) / "build" / "macos", gen = bdir / "gen";
-    fs::create_directories(gen);
-    step("macOS: иконка");
-    nemi::build::brandMac(branding(g, o), gen, info);
-
-    step("macOS: конфигурация CMake");
-    std::string gen_ = findTool("ninja").empty() ? "" : " -G Ninja";
-    // --precompile-metal: tools/metal/precompile.py runs the linked client on loose bundled
-    // content (captures the startup shader variants, compiles them offline, records the
-    // pipeline archive), so the first launch does not compile Metal shaders from source.
-    // It needs the Xcode Metal Toolchain and a GUI session, and loose content (no content.rpak).
-    std::string metalVars = " -DNEMI_PRECOMPILE_METAL=OFF";
-    std::string pack = packVar(o);
-    if (o.precompileMetal) {
-        if (o.pack) info("macOS: --precompile-metal собирает с распакованным контентом (без content.rpak)");
-        pack = " -DNEMI_CONTENT_PACK= -DNEMI_PROTECT_CONTENT=";
-        metalVars = " -DNEMI_PRECOMPILE_METAL=ON";
-    }
-    mustRun("cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), gen) + pack + metalVars + pluginsVar(o, "macos", gen) + " -DCMAKE_OSX_ARCHITECTURES=\"arm64;x86_64\" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0");
-    step("macOS: сборка");
-    mustRun("cmake --build " + quote(bdir) + " --target nemi_client --config " + o.config + " -j " + std::to_string(o.jobs));
-    fs::path app = bdir / (g.exe + ".app");
-    if (!fs::exists(app)) app = bdir / o.config / (g.exe + ".app");
-    if (!fs::exists(app)) die("не найден " + app.string());
-    fs::remove_all(out / (g.exe + ".app"));
-    fs::create_directories(out);
-    mustRun("ditto " + quote(app) + " " + quote(out / (g.exe + ".app")));
-    step("macOS: подпись (ad-hoc)");
-    run("codesign --force --deep --sign - " + quote(out / (g.exe + ".app")));
-    info("Готово: " + (out / (g.exe + ".app")).string());
-    reportSize(o, "macos", out / (g.exe + ".app"));
-}
-
-void buildIOS(const Game& g, Options& o) {
-    if (std::string(kHost) != "macos") {
-        step("iOS: иконки и экран запуска (Xcode-проект генерируется только на Mac)");
-        nemi::build::brandIOS(branding(g, o), tempDir(o) / "build" / "ios" / "gen", info);
-        info("Xcode-проект для iOS генерируется только на Mac — пропускаю");
-        return;
-    }
-    fs::path out = o.out / "ios", src = out / "src", xc = out / "xcode", gen = out / "gen";
-    step("iOS: экспорт исходников и контента");
-    fs::remove_all(src);
-    exportSources(o, src);
-    placeContent(o, src / "content");
-    nemi::build::PluginSet plugins = pluginsFor(o, "ios");
-    nemi::build::writePluginsCMake(plugins, src); // src/plugins.cmake travels with the exported project
-    step("iOS: иконки (asset catalog) и экран запуска");
-    fs::remove_all(gen);
-    nemi::build::brandIOS(branding(g, o), gen, info);
-
-    step("iOS: генерация Xcode-проекта");
-    std::string vars = cmakeVars(g, o, src / "content", gen);
-    vars += " -DNEMI_PROJECT_NOTICES=" + quote(src / "project-notices.txt");
-    vars += o.pack ? " -DNEMI_CONTENT_PACK=" + quote(src / "content" / "content.rpak") : std::string(" -DNEMI_CONTENT_PACK=");
-    if (!o.team.empty()) vars += " -DNEMI_APPLE_TEAM_ID=" + o.team;
-    // Always explicit, so a reused CMake cache follows the flags.
-    vars += std::string(" -DNEMI_ARKIT=") + (o.ar ? "ON" : "OFF") + " -DNEMI_AR_PROBE=" + (o.arProbe ? "ON" : "OFF");
-    mustRun("cmake -S " + quote(src) + " -B " + quote(xc) + " -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0" + vars);
-    fs::path proj = xc / "NEMI.xcodeproj";
-    std::string xcodeTarget = "-project " + quote(proj);
-    if (std::string pods = nemi::build::podfile(plugins, "15.0"); !pods.empty()) {
-        writeText(xc / "Podfile", pods);
-        if (!findTool("pod").empty()) {
-            step("iOS: CocoaPods (SDK плагинов)");
-            // CocoaPods (Ruby) aborts with Encoding::CompatibilityError when no UTF-8 locale is set, which is the
-            // case when the build is started from the editor or Finder rather than a terminal.
-            // Up to three tries. The system libcurl's HTTP/2 (SecureTransport) breaks when pod install fetches many specs
-            // at once ("Error in the HTTP2 framing layer"); tries 2 and 3 force HTTP/1.1 for CocoaPods' Typhoeus.
-            writeText(xc / ".pod-http11.rb",
-                      "begin\n  require 'typhoeus'\n  module NemiPodHttp11\n"
-                      "    def initialize(base_url, options = {})\n      super(base_url, options.merge(http_version: :httpv1_1))\n    end\n"
-                      "  end\n  Typhoeus::Request.prepend(NemiPodHttp11)\nrescue LoadError\nend\n");
-            mustRun("cd " + quote(xc) + " && for i in 1 2 3; do"
-                    " if [ $i -gt 1 ]; then echo \"pod install: retry $i of 3 over HTTP/1.1\"; sleep $((i * 10));"
-                    " export RUBYOPT=\"-r./.pod-http11.rb\"; fi;"
-                    " LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install --repo-update && exit 0; done; exit 1");
-            xcodeTarget = "-workspace " + quote(xc / "NEMI.xcworkspace");
-            info("Открывайте NEMI.xcworkspace (не .xcodeproj): в нём SDK плагинов.");
-        } else {
-            info("Нужен CocoaPods для SDK плагинов: brew install cocoapods, затем pod install в " + xc.string());
-            if (!o.generateOnly) { info("Проверочная сборка пропущена (нет pod)"); return; }
-        }
-    }
-    info("Проект: " + proj.string());
-    if (o.generateOnly) return;
-    step("iOS: проверочная сборка для симулятора (без подписи)");
-    const std::string simArgs = " -configuration " + o.config +
-        " -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath " + quote(tempDir(o) / "build" / "ios-derived") +
-        " CODE_SIGNING_ALLOWED=NO -quiet build";
-    // The CMake-generated nemi_client scheme does not build the CocoaPods aggregate target, so the link
-    // step could not find Pods_nemi_client.framework. Build the pods first into the same derived data.
-    if (xcodeTarget.rfind("-workspace", 0) == 0 && run("xcodebuild " + xcodeTarget + " -scheme Pods-nemi_client" + simArgs) != 0)
-        die("сборка CocoaPods для симулятора не прошла");
-    int rc = run("xcodebuild " + xcodeTarget + " -scheme nemi_client" + simArgs);
-    if (rc != 0) die("сборка для симулятора не прошла");
-    // The game's content must be inside the .app (platform/ios/BundleContent.cmake); it once landed in a sibling
-    // folder named <config>${EFFECTIVE_PLATFORM_NAME} and the game started with "game.json not found".
-    {
-        const fs::path products = xc / (o.config + "-iphonesimulator");
-        const char* need = o.pack ? "content/content.rpak" : "content/game.json";
-        bool found = false;
-        std::error_code ec;
-        for (const auto& e : fs::directory_iterator(products, ec))
-            if (e.path().extension() == ".app" && fs::exists(e.path() / need)) found = true;
-        if (!fs::is_directory(products)) info("не нашёл " + products.filename().string() + ": содержимое .app не проверено");
-        else if (!found) die(std::string("в .app для симулятора нет ") + need + " (" + products.filename().string() + ")");
-    }
-    // The device build runs only with --install: CI (game-build.yml, game-release.yml) passes --team without an
-    // Apple ID signed in to Xcode, where -allowProvisioningUpdates cannot fetch a profile.
-    if (o.team.empty() || !o.install) {
-        info("Симулятор: OK. На iPhone: nemibuild ... --team <Apple Team ID> --install, или откройте проект в Xcode, выберите Team в Signing & Capabilities и запустите.");
-        return;
-    }
-    info("Симулятор: OK");
-    // Device build: automatic signing with the given team; Xcode fetches or creates the development profile
-    // (-allowProvisioningUpdates needs an Apple ID signed in under Xcode > Settings > Accounts once).
-    step("iOS: сборка для устройства (подпись, команда " + o.team + ")");
-    const fs::path devData = tempDir(o) / "build" / "ios-device-derived";
-    const std::string devArgs = " -configuration " + o.config + " -sdk iphoneos -destination 'generic/platform=iOS'"
-        " -derivedDataPath " + quote(devData) + " -allowProvisioningUpdates DEVELOPMENT_TEAM=" + o.team + " -quiet build";
-    if (xcodeTarget.rfind("-workspace", 0) == 0 && run("xcodebuild " + xcodeTarget + " -scheme Pods-nemi_client" + devArgs) != 0)
-        die("сборка CocoaPods для устройства не прошла");
-    if (run("xcodebuild " + xcodeTarget + " -scheme nemi_client" + devArgs) != 0)
-        die("сборка для устройства не прошла (в Xcode > Settings > Accounts нужен Apple ID этой команды)");
-    fs::path app;
-    {
-        std::error_code ec;
-        for (const fs::path& dir : {xc / (o.config + "-iphoneos"), devData / "Build" / "Products" / (o.config + "-iphoneos")})
-            for (const auto& e : fs::directory_iterator(dir, ec))
-                if (e.path().extension() == ".app") app = e.path();
-    }
-    if (app.empty()) die("не нашёл .app для устройства (" + o.config + "-iphoneos)");
-    info("Устройство: " + app.filename().string());
-    // devicectl (Xcode 15+): the first paired iOS device that is reachable now, by USB or the local network.
-    step("iOS: установка на подключённый iPhone");
-    const fs::path listFile = tempDir(o) / "build" / "ios-devices.json";
-    nemi::build::tc::capture("xcrun devicectl list devices --json-output " + quote(listFile));
-    std::string device;
-    try {
-        const Json list = Json::parseFile(listFile.string());
-        for (auto& d : list["result"]["devices"].items()) {
-            if (d["hardwareProperties"].getStr("platform", "") != "iOS") continue;
-            const std::string tunnel = d["connectionProperties"].getStr("tunnelState", "");
-            const std::string pairing = d["connectionProperties"].getStr("pairingState", "");
-            if (pairing == "paired" && tunnel != "unavailable") { device = d.getStr("identifier", ""); break; }
-        }
-    } catch (const std::exception&) {}
-    if (device.empty()) die("нет доступного iPhone: подключите его кабелем (или сопрягите в Xcode > Devices) и включите режим разработчика");
-    mustRun("xcrun devicectl device install app --device " + device + " " + quote(app));
-    // Without --console devicectl returns at once; the AR probe log needs it (it streams until the app exits),
-    // so print the command instead of blocking the build.
-    if (run("xcrun devicectl device process launch --device " + device + " " + g.id) != 0)
-        info("Установлено, но не запущено: разблокируйте телефон и откройте " + g.name + " вручную");
-    else if (o.arProbe)
-        info("Лог AR-пробы (строки \"AR probe:\"): xcrun devicectl device process launch --console --terminate-existing --device " +
-             device + " " + g.id);
-}
-
-fs::path androidSdk() {
-    for (const char* v : {"ANDROID_HOME", "ANDROID_SDK_ROOT"}) if (const char* e = std::getenv(v)) if (fs::exists(e)) return e;
-    if (const char* home = std::getenv("HOME")) {
-        for (const char* rel : {"Library/Android/sdk", "Android/Sdk", "Android/sdk"}) {
-            fs::path p = fs::path(home) / rel;
-            if (fs::exists(p)) return p;
-        }
-    }
-    if (const char* la = std::getenv("LOCALAPPDATA")) { fs::path p = fs::path(la) / "Android" / "Sdk"; if (fs::exists(p)) return p; }
-    return {};
-}
-std::string newestSubdir(const fs::path& dir) {
-    std::vector<std::string> v;
-    std::error_code ec;
-    for (auto& e : fs::directory_iterator(dir, ec)) if (e.is_directory()) v.push_back(e.path().filename().string());
-    if (v.empty()) return {};
-    std::sort(v.begin(), v.end(), [](const std::string& a, const std::string& b) {
-        auto parts = [](const std::string& s) { std::vector<long> r; std::stringstream ss(s); std::string t; while (std::getline(ss, t, '.')) r.push_back(std::atol(t.c_str())); return r; };
-        return parts(a) < parts(b);
-    });
-    return v.back();
-}
-
-void buildAndroid(const Game& g, Options& o) {
-    // the Gradle project is the result with --generate-only (open it in Android Studio); otherwise an
-    // intermediate (hidden), and Builds/android gets only the APK
-    fs::path out = o.out / "android", proj = o.generateOnly ? out / g.exe : tempDir(o) / "build" / "android" / g.exe;
-    step("Android: генерация Gradle-проекта");
-    removeTree(proj);
-    fs::path tpl = o.engine / "platform" / "android" / "template";
-    fs::path sdk = androidSdk();
-    std::string ndkLine, cmakeLine;
-    if (!sdk.empty()) {
-        std::string ndk = newestSubdir(sdk / "ndk");
-        if (!ndk.empty()) ndkLine = "    ndkVersion '" + ndk + "'";
-        std::string cm = newestSubdir(sdk / "cmake");
-        if (!cm.empty()) cmakeLine = "            version '" + cm + "'";
-        info("Android SDK: " + sdk.string() + (ndk.empty() ? "  (NDK не найден)" : "  NDK " + ndk));
-    } else {
-        info("Android SDK не найден (ANDROID_HOME) — будет только проект");
-    }
-    std::string orientation = g.orientation == "portrait" ? "sensorPortrait" : g.orientation == "any" ? "fullUser" : "sensorLandscape";
-    nemi::build::PluginSet plugins = pluginsFor(o, "android");
-    const auto pluginText = nemi::build::androidPlaceholders(plugins);
-    const std::string moduleArgs = engineModuleVars(o) + bridgeVars(o) + releaseSizeVar(o);
-    std::string gradleModules;
-    for (size_t start = 0; start < moduleArgs.size();) {
-        while (start < moduleArgs.size() && moduleArgs[start] == ' ') ++start;
-        if (start == moduleArgs.size()) break;
-        size_t end = moduleArgs.find(' ', start);
-        if (end == std::string::npos) end = moduleArgs.size();
-        gradleModules += ", '" + moduleArgs.substr(start, end - start) + "'";
-        start = end;
-    }
-    // Phone AR (--ar / game.json "xr.ar", docs/agents/xr.md X8): ARCore from Maven (com.google.ar:core), its native
-    // library extracted from the AAR by Gradle, the C header from a clone of arcore-android-sdk (ARCORE_SDK_DIR), so
-    // the header's own licence stays with the developer's download. "optional": phones without ARCore still install.
-    std::map<std::string, std::string> arText = {{"@AR_CMAKE_ARGS@", ""}, {"@AR_DEPENDENCIES@", ""}, {"@AR_GRADLE@", ""}, {"@AR_GRADLE_HEAD@", ""},
-                                                 {"@AR_MANIFEST_ROOT@", ""}, {"@AR_MANIFEST_APPLICATION@", ""}};
-    fs::path arcoreHeader;
-    if (o.ar) {
-        const char* sdkEnv = std::getenv("ARCORE_SDK_DIR");
-        const fs::path sdkDir = sdkEnv ? fs::path(sdkEnv) : fs::path();
-        for (const char* rel : {"libraries/include/arcore_c_api.h", "include/arcore_c_api.h"})
-            if (!sdkDir.empty() && fs::exists(sdkDir / rel)) { arcoreHeader = sdkDir / rel; break; }
-        if (arcoreHeader.empty())
-            die("--ar для Android: нужен заголовок ARCore. Склонируйте https://github.com/google-ar/arcore-android-sdk "
-                "и задайте ARCORE_SDK_DIR (папка клона)");
-        const std::string ver = kArCoreVersion;
-        arText["@AR_CMAKE_ARGS@"] = ", '-DNEMI_ARCORE=ON', '-DARCORE_INCLUDE_DIR=' + file('src/main/cpp/arcore/include').absolutePath"
-                                    ", '-DARCORE_LIB_DIR=' + file('build/arcore-native/jni').absolutePath";
-        arText["@AR_DEPENDENCIES@"] = "    // phone AR: ARCore (Google Play Services for AR)\n    implementation 'com.google.ar:core:" + ver +
-                                      "'\n    arcoreNatives 'com.google.ar:core:" + ver + "'\n";
-        arText["@AR_GRADLE@"] =
-            "\n// Phone AR: libarcore_sdk_c.so from the ARCore AAR for the native build (nemibuild --ar).\n"
-            "tasks.register('extractArCoreNatives') {\n"
-            "    outputs.upToDateWhen { false }\n"
-            "    doFirst {\n"
-            "        configurations.arcoreNatives.files.each { f ->\n"
-            "            copy { from zipTree(f); into file('build/arcore-native'); include 'jni/**/*' }\n"
-            "        }\n"
-            "    }\n"
-            "}\n"
-            "tasks.configureEach { t ->\n"
-            "    if ((t.name.contains('external') || t.name.contains('CMake')) && !t.name.contains('Clean')) t.dependsOn('extractArCoreNatives')\n"
-            "}\n";
-        arText["@AR_GRADLE_HEAD@"] = "// Phone AR: the ARCore AAR whose native library is extracted below (nemibuild --ar).\nconfigurations { arcoreNatives }\n";
-        // REEL's "camera" plugin set may already ask for CAMERA: list the permission once.
-        arText["@AR_MANIFEST_ROOT@"] =
-            std::string(plugins.camera ? "" : "    <uses-permission android:name=\"android.permission.CAMERA\" />\n") +
-            "    <uses-feature android:name=\"android.hardware.camera.ar\" android:required=\"false\" />\n";
-        arText["@AR_MANIFEST_APPLICATION@"] = "        <meta-data android:name=\"com.google.ar.core\" android:value=\"optional\" />\n";
-        info("Android: AR (ARCore " + ver + ", optional)" + (o.arProbe ? " + AR-проба в логе (logcat nemi-ar)" : ""));
-        if (o.arProbe) arText["@AR_CMAKE_ARGS@"] += ", '-DNEMI_AR_PROBE=ON'";
-    }
-    const std::string abiFilters = androidAbiFilters(o);
-    info("Android ABI: " + replaceAll(abiFilters, "'", "") + (releaseSizeOn(o) ? "  (размер: неиспользуемый код вырезается, символы срезаются)" : ""));
-    const unsigned androidJobs = androidCompileJobs(o);
-    gradleModules += ", '-DCMAKE_JOB_POOLS=compile=" + std::to_string(androidJobs) + ";link=1'"
-                     ", '-DCMAKE_JOB_POOL_COMPILE=compile', '-DCMAKE_JOB_POOL_LINK=link'";
-    info("Android: заданий компиляции " + std::to_string(androidJobs) + " (без --jobs: по объёму памяти)");
-    for (auto& e : fs::recursive_directory_iterator(tpl)) {
-        if (!e.is_regular_file()) continue;
-        fs::path rel = fs::relative(e.path(), tpl);
-        std::string t = readText(e.path());
-        t = replaceAll(t, "@PROJECT_NAME@", g.exe);
-        t = replaceAll(t, "@APP_ID@", g.id);
-        t = replaceAll(t, "@APP_NAME@", g.name);
-        t = replaceAll(t, "@VERSION@", g.version);
-        t = replaceAll(t, "@VERSION_CODE@", std::to_string(g.build));
-        t = replaceAll(t, "@ORIENTATION@", orientation);
-        t = replaceAll(t, "@AGP_VERSION@", "8.7.3");
-        t = replaceAll(t, "@NDK_VERSION_LINE@", ndkLine);
-        t = replaceAll(t, "@CMAKE_VERSION_LINE@", cmakeLine);
-        t = replaceAll(t, "@ENGINE_MODULE_ARGS@", gradleModules);
-        t = replaceAll(t, "@ABI_FILTERS@", abiFilters);
-        for (auto& [key, value] : pluginText) t = replaceAll(t, key, value);
-        for (auto& [key, value] : arText) t = replaceAll(t, key, value);
-        writeText(proj / rel, t);
-    }
-    exportSources(o, proj / "app" / "src" / "main" / "cpp");
-    if (!arcoreHeader.empty()) copyFile(arcoreHeader, proj / "app" / "src" / "main" / "cpp" / "arcore" / "include" / "arcore_c_api.h");
-    nemi::build::writePluginsCMake(plugins, proj / "app" / "src" / "main" / "cpp");
-    nemi::build::copyAndroidJava(plugins, proj / "app" / "src" / "main" / "java");
-    placeContent(o, proj / "app" / "src" / "main" / "assets" / "content");
-    copyFile(out / "THIRD_PARTY_NOTICES.txt", proj / "THIRD_PARTY_NOTICES.txt");
-    step("Android: иконки и экран запуска");
-    nemi::build::brandAndroid(branding(g, o), proj, info);
-    if (!sdk.empty()) {
-        std::string sdkPath = sdk.generic_string();
-        writeText(proj / "local.properties", "sdk.dir=" + sdkPath + "\n");
-    }
-    if (!o.bridgeCa.empty() && markupReleaseOn(o)) {
-        // MARKUP in Release: the release variant trusts the developer's local bridge CA as well (base-config,
-        // not debug-overrides: a release APK is not debuggable). This is the risk the Studio warning names.
-        const fs::path rel = proj / "app" / "src" / "release";
-        copyFile(o.bridgeCa, rel / "res" / "raw" / "nemi_bridge_ca.pem");
-        writeText(rel / "res" / "xml" / "nemi_bridge_network.xml", nemi::fledge::bridgeNetworkSecurityXml(true));
-        writeText(rel / "AndroidManifest.xml",
-                  "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-                  "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
-                  "    <application android:networkSecurityConfig=\"@xml/nemi_bridge_network\" />\n"
-                  "</manifest>\n");
-        info("MARKUP в Release: локальный CA моста доверен и в release APK (не публикуйте эту сборку)");
-    } else if (!o.bridgeCa.empty()) {
-        // Agent Bridge on a LAN computer: trust its local CA in the Debug variant only (src/debug is not
-        // part of release). debug-overrides apply only to debuggable builds; system CAs stay trusted.
-        const fs::path dbg = proj / "app" / "src" / "debug";
-        copyFile(o.bridgeCa, dbg / "res" / "raw" / "nemi_bridge_ca.pem");
-        writeText(dbg / "res" / "xml" / "nemi_bridge_network.xml", nemi::fledge::bridgeNetworkSecurityXml(false));
-        const fs::path manifest = dbg / "AndroidManifest.xml";
-        std::string m = readText(manifest);
-        const std::string tag = "<application>";
-        if (m.find(tag) == std::string::npos) die("Android debug manifest: <application> not found for --bridge-ca");
-        writeText(manifest, replaceAll(m, tag, "<application android:networkSecurityConfig=\"@xml/nemi_bridge_network\">"));
-        info("Agent Bridge: local CA trusted by the Debug APK only (network security config debug-overrides)");
-    }
-    writeText(proj / ".gitignore", ".gradle/\nbuild/\napp/build/\napp/.cxx/\nlocal.properties\n");
-    info("Проект: " + proj.string() + "  (можно открыть в Android Studio)");
-    if (o.generateOnly) return;
-
-    fs::path gradle = findTool("gradle");
-    // no APK possible here: the Gradle project is then the result, so it moves into Builds/android
-    auto keepProject = [&] {
-        std::error_code ec;
-        removeTree(out / g.exe, ec);
-        fs::create_directories(out, ec);
-        fs::rename(proj, out / g.exe, ec);
-        if (ec) { copyDir(proj, out / g.exe); removeTree(proj, ec); }
-        info("Проект: " + (out / g.exe).string() + "  (можно открыть в Android Studio)");
-    };
-    if (sdk.empty()) { info("APK не собран: нет Android SDK"); keepProject(); return; }
-    if (gradle.empty()) {
-        info("APK не собран: нет gradle в PATH. Откройте проект в Android Studio или установите gradle (brew install gradle).");
-        keepProject();
-        return;
-    }
-    step("Android: gradle wrapper");
-#if defined(_WIN32)
-    mustRun("cd /d " + quote(proj) + " && " + quote(gradle) + " wrapper --gradle-version 8.10.2 -q");
-#else
-    mustRun("cd " + quote(proj) + " && " + quote(gradle) + " wrapper --gradle-version 8.10.2 -q");
-#endif
-    step("Android: сборка APK");
-    std::string task = o.config == "Debug" ? "assembleDebug" : "assembleRelease";
-#if defined(_WIN32)
-    mustRun("cd /d " + quote(proj) + " && gradlew.bat " + task);
-#else
-    mustRun("cd " + quote(proj) + " && ./gradlew " + task + " --console=plain");
-#endif
-    std::string variant = o.config == "Debug" ? "debug" : "release";
-    fs::path apk = proj / "app" / "build" / "outputs" / "apk" / variant / ("app-" + variant + ".apk");
-    if (fs::exists(apk)) {
-        copyFile(apk, out / (g.exe + "-" + variant + ".apk"));
-        info("APK: " + (out / (g.exe + "-" + variant + ".apk")).string());
-        const fs::path built = out / (g.exe + "-" + variant + ".apk");
-        fs::path adb = sdk / "platform-tools" / "adb";
-#if defined(_WIN32)
-        adb += ".exe";
-#endif
-        if (!fs::exists(adb)) adb = "adb";
-        if (o.install) {
-            step("Android: установка на подключённый телефон");
-            mustRun(quote(adb) + " install -r " + quote(built));
-            if (o.markup) {
-                // MARKUP pairs by itself (docs/agent-bridge.md "Pairing without typing a code"): a single-use
-                // code goes into the app's private files through adb run-as, then the app starts.
-#if defined(_WIN32)
-                const char* py = std::getenv("NEMI_PYTHON") ? std::getenv("NEMI_PYTHON") : "python";
-#else
-                const char* py = std::getenv("NEMI_PYTHON") ? std::getenv("NEMI_PYTHON") : "python3";
-#endif
-                std::string cmd = quote(py) + " " + quote(o.engine / "tools" / "agent_bridge" / "run_bridge.py");
-                if (!o.bridgeHome.empty()) cmd += " --home " + quote(o.bridgeHome);
-                // --usb: adb reverse of the bridge port, the app uses https://127.0.0.1 (works over USB and adb
-                // over Wi-Fi, also when the phone is not on the computer's LAN; falls back to the LAN address).
-                cmd += " pair --android " + g.id + " --usb --launch";
-                if (run(cmd) != 0) info("MARKUP: код сопряжения не передан (мост запущен? телефон подключён?); введите код вручную в MARKUP → Pair");
-            } else run(quote(adb) + " shell monkey -p " + g.id + " -c android.intent.category.LAUNCHER 1");
-        } else {
-            info("Установка: adb install -r " + quote(built));
-            if (o.markup)   // MARKUP pairs with the bridge by itself: a single-use code goes into the app's private files
-                info("MARKUP без ввода кода: nemibuild ... --install, или python3 tools/agent_bridge/run_bridge.py pair --android " + g.id + " --launch");
-        }
-        reportSize(o, "android", out / (g.exe + "-" + variant + ".apk"));
-    }
-}
-
-fs::path findEmcmake() {
-    fs::path p = findTool("emcmake");
-    if (!p.empty()) return p;
-    if (const char* e = std::getenv("EMSDK")) { fs::path c = fs::path(e) / "upstream" / "emscripten" / "emcmake"; if (fs::exists(c)) return c; }
-    if (const char* home = std::getenv("HOME")) { fs::path c = fs::path(home) / "emsdk" / "upstream" / "emscripten" / "emcmake"; if (fs::exists(c)) return c; }
-    return {};
-}
-
 // Web + online key: platform/web/protect-activate.js with this build's config, linked with --pre-js. The page
 // activates with the key server before main() (the URL and build id are public anyway: the request shows them).
-std::string webProtectVar(const Game& g, const Options& o, const fs::path& bdir) {
-    if (!serverKeyOn(o) || !o.keyReady) return " -DNEMI_WEB_PRE_JS=";
+std::string webProtectVar(const Options& o, const fs::path& bdir) {
+    if (!serverKeyOn(o)) return " -DNEMI_WEB_PRE_JS=";
     Json cfg = Json::object();
-    cfg.set("url", Json::string(keyServerOf(o)));
+    cfg.set("url", Json::string(o.at("key server")));
     cfg.set("build", Json::string(nemi::pack::toHex(o.buildId.data(), o.buildId.size())));
-    cfg.set("game", Json::string(g.id));
+    cfg.set("game", Json::string(o.at("id")));
     cfg.set("cache", Json::fromBool(o.gameJson["protection"].getBool("offlineAfterActivation", true)));
-    std::string js = readText(o.engine / "platform" / "web" / "protect-activate.js");
+    std::string js = readText(o.path("engine") / "platform" / "web" / "protect-activate.js");
     const std::string marker = "/*NEMI_PROTECT_CONFIG*/null";
     if (js.find(marker) == std::string::npos) die("platform/web/protect-activate.js: нет метки конфигурации");
     js = replaceAll(js, marker, cfg.dump());
@@ -1463,506 +717,134 @@ std::string webProtectVar(const Game& g, const Options& o, const fs::path& bdir)
     std::error_code ec;
     fs::create_directories(out.parent_path(), ec);
     writeText(out, js);
-    info("Web: онлайн-ключ — страница активируется на " + keyServerOf(o) + " до старта игры (серверу нужен CORS для домена игры)");
+    info("Web: онлайн-ключ — страница активируется на " + o.at("key server") + " до старта игры (серверу нужен CORS для домена игры)");
     return " -DNEMI_WEB_PRE_JS=" + quote(out);
 }
 
-void buildWeb(const Game& g, Options& o) {
-    // Resolve before touching generated output; always reset the cached mode.
-    const std::string game = o.gameJson.dump(-1);
-    std::string exceptions, warmup;
-    try {
-        exceptions = nemi::fledge::webExceptions(game);
-        warmup = nemi::fledge::webShaderWarmup(game, o.shaderWarmup);
-    } catch (const std::exception& e) { die(e.what()); }
-    info("Web C++ exceptions: " + exceptions);
-    info("Web shader warmup: " + warmup);
-    const auto webGraphics = nemi::fledge::webGraphicsPlan(game, o.project);
-    info("Web graphics: " + webGraphics.note);
-    fs::path emcmake = findEmcmake();
-    fs::path out = o.out / "web", bdir = tempDir(o) / "build" / "web";
-    step("Web: иконки, PWA manifest, заставка");
-    nemi::build::brandWeb(branding(g, o), out, info);
-    if (emcmake.empty()) die("Emscripten (emcmake) не найден, хотя проверка инструментов прошла — выполните nemibuild --check-toolchain web");
-    step("Web: конфигурация (Emscripten)");
-    std::string gen_ = findTool("ninja").empty() ? "" : " -G Ninja";
-    nemi::build::PluginSet plugins = pluginsFor(o, "web");
-    std::string pvar = " -DNEMI_PLUGINS_FILE=" + quote(nemi::build::writePluginsCMake(plugins, bdir / "gen"));
-    mustRun(quote(emcmake) + " cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + " -DNEMI_WEB_EXCEPTIONS=" + exceptions + " -DNEMI_WEB_SHADER_WARMUP=" + warmup + packVar(o) + pvar + webProtectVar(g, o, bdir) + webGraphics.cmakeVars());
-    step("Web: сборка");
-    mustRun("cmake --build " + quote(bdir) + " --target nemi_client -j " + std::to_string(o.jobs));
-    fs::create_directories(out);
-    // shaders.wgslpack: WebGPU programs (docs/webgpu.md), fetched by the page only when it runs on WebGPU.
-    for (const char* f : {"index.html", "index.js", "index.wasm", "index.data", "shaders.wgslpack"}) {
-        if (fs::exists(bdir / f)) copyFile(bdir / f, out / f);
-    }
-    std::string html = readText(out / "index.html");
-    writeText(out / "index.html", replaceAll(html, "<title>Nemi</title>", "<title>" + g.name + "</title>"));
-    nemi::build::brandWeb(branding(g, o), out, info);   // favicon / manifest links + splash colours into the fresh index.html
-    nemi::build::installWebPlugins(plugins, out);
-    info("Готово: " + out.string() + "  (проверка: python3 -m http.server -d " + quote(out) + ")");
-    reportSize(o, "web", out);
+std::string brand(const std::string& target, const nemi::build::BrandingContext& c, const fs::path& dir) {
+    using namespace nemi::build;
+    (target == "macos" ? brandMac : target == "ios" ? brandIOS : target == "android" ? brandAndroid : target == "web" ? brandWeb :
+     target == "windows" ? brandWindows : brandLinux)(c, dir, info);
+    return {};
 }
 
-void buildWindows(const Game& g, Options& o) {
-    fs::path out = o.out / "windows";
-    if (std::string(kHost) == "windows") {
-        // CMAKE_GENERATOR=Ninja... from a Visual C++ prompt: Ninja, which also takes ccache. Otherwise Visual Studio.
-        const char* wanted = std::getenv("CMAKE_GENERATOR");
-        const bool ninja = wanted && std::string(wanted).rfind("Ninja", 0) == 0;
-        fs::path bdir = tempDir(o) / "build" / (ninja ? "windows-ninja" : "windows");
-        step("Windows: иконка");
-        nemi::build::brandWindows(branding(g, o), bdir / "gen", info);
-        step(ninja ? "Windows: конфигурация (Ninja)" : "Windows: конфигурация (Visual Studio)");
-        // MultiToolTask compiles the files of a project in parallel; without it MSBuild runs one cl.exe at a time.
-        mustRun("cmake -S " + quote(o.engine) + " -B " + quote(bdir) + (ninja ? " -G \"Ninja Multi-Config\"" : " -A x64") + cmakeVars(g, o, gameContent(o), bdir / "gen") + packVar(o) + pluginsVar(o, "windows", bdir / "gen") +
-                (ninja ? "" : " \"-DCMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true\""));
-        step("Windows: сборка");
-        // -j leaves MSBuild worker nodes running after the build; "-- /nodeReuse:false" does not stop that, this variable does.
-        nemi::build::tc::setEnvVar("MSBUILDDISABLENODEREUSE", "1");
-        // Debug (/Zi) starts the PDB server mspdbsrv.exe, which by default stays 10 minutes after the last compile.
-        if (!std::getenv("_MSPDBSRV_")) nemi::build::tc::setEnvVar("_MSPDBSRV_", "-shutdowntime 30");
-        mustRun("cmake --build " + quote(bdir) + " --target nemi_client --config " + o.config + " -j " +
-                (ninja ? std::to_string(msvcCompileJobs(o)) : std::to_string(o.jobs) + " -- /p:CL_MPCount=" + std::to_string(msvcCompileJobs(o))));
-        // Only what the game runs with, as in the MinGW and Linux paths: build/<Config> also holds every engine .lib
-        // (about 260 MB) and the exes of earlier game names built in the same tree.
-        fs::path dir = bdir / o.config;
-        fs::remove_all(out / g.exe);
-        fs::create_directories(out / g.exe);
-        copyFile(dir / (g.exe + ".exe"), out / g.exe / (g.exe + ".exe"));
-        // MSVC builds have the engine's Fledge code in a DLL (platform/cmake/Fledge.cmake).
-        if (fs::exists(dir / "nemi_fdg.dll")) copyFile(dir / "nemi_fdg.dll", out / g.exe / "nemi_fdg.dll");
-        copyPluginRuntime(o, "windows", out / g.exe);
-        copyFile(out / "THIRD_PARTY_NOTICES.txt", out / g.exe / "THIRD_PARTY_NOTICES.txt");
-        placeContent(o, out / g.exe / "content");
-        info("Готово: " + (out / g.exe / (g.exe + ".exe")).string());
-        reportSize(o, "windows", out / g.exe);
+void printVersion(bool json) { // build/api-version-policy: one API version for native ABI, Lua, MCP, plugins and projects
+    if (!json) {
+        std::cout << "Nemi " << NEMI_ENGINE_VERSION << " (API " << nemi::kApiVersionString << ", project format "
+                  << nemi::migrate::currentProjectFormat() << ")" << std::endl;
         return;
     }
-    // Cross-compile with MinGW-w64 if present (brew install mingw-w64 / apt install mingw-w64).
-    std::string cxx;
-    for (const char* c : {"x86_64-w64-mingw32-g++", "x86_64-w64-mingw32-clang++"}) if (!findTool(c).empty()) { cxx = c; break; }
-    if (!cxx.empty()) {
-        fs::path bdir = tempDir(o) / "build" / "windows-mingw";
-        std::string cc = replaceAll(replaceAll(cxx, "g++", "gcc"), "clang++", "clang");
-        fs::path tc = bdir / "mingw-toolchain.cmake";
-        writeText(tc, "set(CMAKE_SYSTEM_NAME Windows)\nset(CMAKE_SYSTEM_PROCESSOR x86_64)\nset(CMAKE_C_COMPILER " + cc + ")\nset(CMAKE_CXX_COMPILER " + cxx +
-                      ")\nset(CMAKE_RC_COMPILER x86_64-w64-mingw32-windres)\nset(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n"
-                      "set(CMAKE_EXE_LINKER_FLAGS_INIT \"-static -static-libgcc -static-libstdc++\")\n");
-        step("Windows: иконка");
-        nemi::build::brandWindows(branding(g, o), bdir / "gen", info);
-        step("Windows: кросс-компиляция (" + cxx + ")");
-        std::string gen_ = findTool("ninja").empty() ? "" : " -G Ninja";
-        mustRun("cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + " -DCMAKE_TOOLCHAIN_FILE=" + quote(tc) + cmakeVars(g, o, gameContent(o), bdir / "gen") + packVar(o) + pluginsVar(o, "windows", bdir / "gen"));
-        mustRun("cmake --build " + quote(bdir) + " --target nemi_client -j " + std::to_string(o.jobs));
-        fs::remove_all(out / g.exe);
-        fs::create_directories(out / g.exe);
-        copyFile(bdir / (g.exe + ".exe"), out / g.exe / (g.exe + ".exe"));
-        copyPluginRuntime(o, "windows", out / g.exe);
-        copyFile(out / "THIRD_PARTY_NOTICES.txt", out / g.exe / "THIRD_PARTY_NOTICES.txt");
-        placeContent(o, out / g.exe / "content");
-        info("Готово: " + (out / g.exe / (g.exe + ".exe")).string());
-        reportSize(o, "windows", out / g.exe);
-        return;
-    }
-    step("Windows: экспорт исходников (компилятор для Windows не найден)");
-    fs::path src = out / (g.exe + "-src");
-    fs::remove_all(src);
-    exportSources(o, src);
-    nemi::build::writePluginsCMake(pluginsFor(o, "windows"), src);
-    placeContent(o, src / "content");
-    nemi::build::brandWindows(branding(g, o), src / "gen", info);
-    std::string splashBg = nemi::build::splashBackgroundHex(o.gameJson);
-    std::string packArg = o.pack ? " -DNEMI_CONTENT_PACK=%~dp0content\\content.rpak" : "";
-    writeText(src / "build.bat",
-              "@echo off\r\nsetlocal\r\nrem Requires Visual Studio 2022 (Desktop C++) and CMake.\r\n"
-              "cmake -S . -B build -A x64 \"-DCMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true\" -DNEMI_CONTENT_DIR=%~dp0content -DNEMI_GAME_NAME=\"" + g.name + "\" -DNEMI_GAME_ID=" + g.id +
-              " -DNEMI_GAME_EXECUTABLE=" + g.exe + packArg + " -DNEMI_GEN_DIR=%~dp0gen" +
-              (splashBg.empty() ? std::string() : " -DNEMI_SPLASH_BACKGROUND=" + splashBg) + " -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_SERVER=OFF -DNEMI_BUILD_FPS_CLIENT=OFF" + engineModuleVars(o) + bridgeVars(o) + " || exit /b 1\r\n"
-              // The target machine is unknown here: cap parallel cl.exe at half its logical processors.
-              "set MSBUILDDISABLENODEREUSE=1\r\n"
-              "if not defined _MSPDBSRV_ set _MSPDBSRV_=-shutdowntime 30\r\n"
-              "set /a CL_JOBS=%NUMBER_OF_PROCESSORS%/2\r\n"
-              "if %CL_JOBS% LSS 1 set CL_JOBS=1\r\n"
-              "cmake --build build --target nemi_client --config " + o.config + " -j %NUMBER_OF_PROCESSORS% -- /p:CL_MPCount=%CL_JOBS% || exit /b 1\r\n"
-              "echo Done: build\\" + o.config + "\\" + g.exe + ".exe\r\n");
-    info("Исходники: " + src.string() + " — на Windows запустите build.bat.");
-    info("Или установите кросс-компилятор: brew install mingw-w64");
+    Json j = Json::object();
+    j.set("engine", Json::string(NEMI_ENGINE_VERSION));
+    j.set("apiVersion", Json::string(nemi::kApiVersionString));
+    j.set("projectFormat", Json::number(int64_t(nemi::migrate::currentProjectFormat())));
+    std::cout << j.dump(2) << std::endl;
 }
 
-void buildLinux(const Game& g, Options& o) {
-    if (std::string(kHost) != "linux") { info("Linux-сборка выполняется на Linux — пропускаю"); return; }
-    fs::path out = o.out / "linux", bdir = tempDir(o) / "build" / "linux";
-    step("Linux: сборка");
-    std::string gen_ = findTool("ninja").empty() ? "" : " -G Ninja";
-    mustRun("cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + packVar(o) + pluginsVar(o, "linux", bdir / "gen"));
-    mustRun("cmake --build " + quote(bdir) + " --target nemi_client -j " + std::to_string(o.jobs));
-    fs::remove_all(out / g.exe);
-    fs::create_directories(out / g.exe);
-    copyFile(bdir / g.exe, out / g.exe / g.exe);
-    copyPluginRuntime(o, "linux", out / g.exe);
-    copyFile(out / "THIRD_PARTY_NOTICES.txt", out / g.exe / "THIRD_PARTY_NOTICES.txt");
-    placeContent(o, out / g.exe / "content");
-    nemi::build::brandLinux(branding(g, o), out / g.exe, info);   // share/icons/hicolor + share/applications/<exe>.desktop
-    info("Готово: " + (out / g.exe / g.exe).string());
-    reportSize(o, "linux", out / g.exe);
+// Same library as the MCP operation project_migrate (build/project-migrate-5). Gives an empty text if all went well.
+std::string migrate(const Options& o) {
+    const nemi::migrate::MigrationReport rep = nemi::migrate::migrateProject(o.path("project"), o.is("dry run"), NEMI_ENGINE_VERSION);
+    if (o.is("json")) std::cout << rep.toJson().dump(2) << std::endl;
+    else std::cout << rep.text() << std::flush;
+    return rep.errors.empty() ? "" : "failed";
 }
 
-void usage() {
-    std::cout << "usage: nemibuild --project <project dir or .nemi> --target <macos|ios|android|web|windows|linux|all>\n"
-                 "                [--engine <dir>] [--out <dir>] [--config Debug|Release] [--generate-only] [--team <AppleTeamID>] [--jobs N]\n"
-                 "                [--bridge-origin HTTPS_ORIGIN --bridge-build SHA --bridge-project HASH [--bridge-ca CA.pem]] (Debug only)\n"
-                 "                [--markup]  (Debug build with MARKUP Send to Agent: the bridge profile of tools/agent_bridge/run_bridge.py)\n"
-                 "                [--bridge-home DIR]  (the bridge home of run_bridge.py --home; default $NEMI_BRIDGE_HOME or ~/.nemi/agent-bridge)\n"
-                 "                [--markup-release]  (MARKUP, LivePatch and the bridge client also in Release: testers only, never with protection; game.json markup.release)\n"
-                 "                [--ar] [--ar-probe]  (phone AR, game.json xr.ar: iOS ARKit; Android ARCore, needs ARCORE_SDK_DIR = arcore-android-sdk clone;\n"
-                 "                                      --ar-probe logs AR tracking/planes to the console / logcat nemi-ar)\n"
-                 "                [--no-pack] [--pack-level 1..9] [--no-atlas] [--audio auto|off|desktop|mobile|web]\n"
-                 "                [--shader-warmup all|visible|after-first-frame]  (web: shader links before the first map frame)\n"
-              "                [--plugins name,name]   (native plugins; default: game.json \"plugins\")\n"
-                 "                [--split | --no-split] [--chunk-size 8MB] [--base-size 40MB] [--total-size 1GB] [--fill-base]\n"
-                 "                [--portable-paths]  (no source/build/home paths in binaries: release packages; env NEMI_PORTABLE_PATHS=ON)\n"
-                 "                [--numeric-mode deterministic|float]  (simulation numbers; default game.json simulation.numericMode, else float)\n"
-                 "                [--estimate]  (content pack + size-report.json per target only, for the editor)\n"
-                 "                [--check-engine-modules]  (show selected optional client modules without building)\n"
-                 "                [--install]  (android: adb install -r on the connected phone and start it; with --markup it pairs with the Agent Bridge by itself;\n"
-                 "                              ios with --team: signed device build, devicectl install and start; without --install ios builds only the simulator)\n"
-                 "                [--install-missing]  (install missing toolchains into ~/.nemi/toolchains first)\n"
-                 "                [--precompile-metal]  (macOS: offline Metal libraries + pipeline archive; Metal Toolchain, GUI)\n"
-                 "       nemibuild --project <dir> --migrate [--dry-run] [--json]  (bring a 4.x project to format 5, docs/api-versioning.md)\n"
-                 "       nemibuild --version [--json]  (engine version and API version)\n"
-                 "       nemibuild --check-toolchain <target> [--json]\n"
-                 "       nemibuild --install-toolchain <target|emsdk|cmake|jdk|android-sdk|android-ndk|android-cmake|gradle|xcode-clt>\n";
+std::string readGame(Options& o) {
+    try { o.gameJson = Json::parseFile((o.path("project") / "game.json").string()); }
+    catch (const std::exception& e) { die(std::string("game.json: ") + e.what()); }
+    return o.gameJson.dump(-1);
 }
 
-// What the target needs; installs it with --install-missing. false: missing (already reported).
-bool ensureToolchain(const std::string& target, const Options& o) {
-    if (o.generateOnly && target == "android") return true;   // a Gradle project needs no SDK
-    const nemi::build::ToolEnv env = nemi::build::ToolEnv::current();
-    nemi::build::ToolchainStatus st = nemi::build::checkToolchain(target, env);
-    nemi::build::applyToolchainEnv(st);
-    if (!st.hostSupported || st.ok()) return true;
-    if (o.installMissing) {
-        step("Установка недостающих инструментов для " + target);
-        std::string err = nemi::build::installToolchain(target, env, info);
-        st = nemi::build::checkToolchain(target, env);
-        nemi::build::applyToolchainEnv(st);
-        if (st.ok()) return true;
-        if (!err.empty()) { std::stringstream ss(err); for (std::string l; std::getline(ss, l);) info("ОШИБКА: " + l); }
-    }
-    step("Не хватает инструментов для " + target);
-    std::stringstream ss(st.table());
-    for (std::string l; std::getline(ss, l);) info(l);
-    std::string names;
-    for (auto& id : st.missing()) names += (names.empty() ? "" : ", ") + st.find(id)->name;
-    std::cout << "ОШИБКА: для сборки " << target << " не хватает: " << names << ".\n"
-              << "  Установить автоматически (в " << nemi::build::toolchainsDir(env).string() << "): nemibuild --install-toolchain " << target
-              << "  или сборка с --install-missing\n"
-              << nemi::build::machineLine(st) << std::endl;
-    return false;
+void checkLicenses(const Options& o) {
+    const auto report = nemi::licenses::audit(o.path("project"), true);
+    if (report.getBool("blocked")) die("asset-licenses.json " + report["issues"].dump(-1));
+    if (!report.getBool("ok")) info("asset-licenses.json " + report["issues"].dump(-1));
+}
+
+// The mode that the game asks for; " lockstep" after it: it must be the deterministic one.
+std::string numericMode(const Options& o) {
+    const auto mp = nemi::net::lockstep::checkProjectMultiplayer(o.gameJson);
+    if (!mp.ok()) die("game.json: " + mp.error);
+    return std::string(nemi::numericModeName(mp.numericMode)) + (mp.mode == nemi::net::lockstep::MultiplayerMode::Lockstep ? " lockstep" : "");
 }
 
 } // namespace
 
+// The command itself is tools/nemibuild/fledge/command.fdg, the builds are platforms.fdg; here is what they ask for.
 int main(int argc, char** argv) {
+    namespace nb = nemi::build;
+    using nb::tc::pathOf, nb::tc::utf8;
     Options o;
-    o.engine = nemi::platform::resolveEngineDir(NEMI_SOURCE_DIR, argc > 0 ? argv[0] : nullptr);
-    std::string checkTarget, installWhat;
-    bool json = false, migrate = false, dryRun = false, version = false;
-    if (const char* e = std::getenv("NEMI_PORTABLE_PATHS")) {
-        const std::string v = e;
-        o.portablePaths = v == "1" || v == "ON" || v == "on" || v == "true" || v == "TRUE" || v == "YES" || v == "yes";
-    }
-    for (int i = 1; i < argc; ++i) {
-        std::string a = argv[i];
-        auto next = [&]() -> std::string { if (i + 1 >= argc) { usage(); std::exit(2); } return argv[++i]; };
-        if (a == "--project") o.project = next();
-        else if (a == "--engine") o.engine = next();
-        else if (a == "--out") o.out = next();
-        else if (a == "--target") o.target = next();
-        else if (a == "--config") o.config = next();
-        else if (a == "--shader-warmup") o.shaderWarmup = next();
-        else if (a == "--bridge-origin") o.bridgeOrigin = next();
-        else if (a == "--bridge-build") o.bridgeBuild = next();
-        else if (a == "--bridge-project") o.bridgeProject = next();
-        else if (a == "--bridge-ca") o.bridgeCa = next();
-        else if (a == "--markup") o.markup = true;
-        else if (a == "--markup-release") o.markupRelease = true;
-        else if (a == "--ar") o.ar = true;
-        else if (a == "--ar-probe") o.ar = o.arProbe = true;
-        else if (a == "--bridge-home") o.bridgeHome = next();
-        else if (a == "--team") o.team = next();
-        else if (a == "--jobs") { o.jobs = unsigned(std::atoi(next().c_str())); o.jobsGiven = true; }
-        else if (a == "--generate-only") o.generateOnly = true;
-        else if (a == "--estimate") o.estimate = true;
-        else if (a == "--check-engine-modules") o.checkEngineModules = true;
-        else if (a == "--no-pack") o.pack = false;
-        else if (a == "--pack-level") o.packLevel = std::atoi(next().c_str());
-        else if (a == "--no-atlas") o.atlas = false;
-        else if (a == "--plugins") o.plugins = next();
-        else if (a == "--split") o.split = 1;
-        else if (a == "--no-split") o.split = 0;
-        else if (a == "--chunk-size") o.chunkSize = next();
-        else if (a == "--base-size") o.baseSize = next();
-        else if (a == "--total-size") o.totalSize = next();
-        else if (a == "--fill-base") o.fillBase = 1;
-        else if (a == "--audio") o.audio = next();
-        else if (a == "--install-missing") o.installMissing = true;
-        else if (a == "--install") o.install = true;
-        else if (a == "--precompile-metal") o.precompileMetal = true;
-        else if (a == "--protect") o.protect = true;
-        else if (a == "--portable-paths") o.portablePaths = true;
-        else if (a == "--numeric-mode") {
-            o.numericMode = next();
-            if (o.numericMode != "deterministic" && o.numericMode != "float") die("--numeric-mode must be deterministic or float");
-        }
-        else if (a == "--check-toolchain") checkTarget = next();
-        else if (a == "--install-toolchain") installWhat = next();
-        else if (a == "--json") json = true;
-        else if (a == "--migrate") migrate = true;
-        else if (a == "--dry-run") dryRun = true;
-        else if (a == "--version") version = true;
-        else if (a == "-h" || a == "--help") { usage(); return 0; }
-        else { usage(); return 2; }
-    }
-    if (version) {   // build/api-version-policy: one API version for native ABI, Lua, MCP, plugins and projects
-        if (json) {
-            Json j = Json::object();
-            j.set("engine", Json::string(NEMI_ENGINE_VERSION));
-            j.set("apiVersion", Json::string(nemi::kApiVersionString));
-            j.set("projectFormat", Json::number(int64_t(nemi::migrate::currentProjectFormat())));
-            std::cout << j.dump(2) << std::endl;
-        } else {
-            std::cout << "Nemi " << NEMI_ENGINE_VERSION << " (API " << nemi::kApiVersionString << ", project format "
-                      << nemi::migrate::currentProjectFormat() << ")" << std::endl;
-        }
-        return 0;
-    }
-    if (migrate) {   // build/project-migrate-5: same library as the MCP operation project_migrate
-        if (o.project.empty()) { usage(); return 2; }
-        const nemi::migrate::MigrationReport rep = nemi::migrate::migrateProject(o.project, dryRun, NEMI_ENGINE_VERSION);
-        if (json) std::cout << rep.toJson().dump(2) << std::endl;
-        else std::cout << rep.text();
-        return rep.errors.empty() ? 0 : 1;
-    }
-    if (!checkTarget.empty()) {
-        const nemi::build::ToolEnv env = nemi::build::ToolEnv::current();
-        nemi::build::ToolchainStatus st = nemi::build::checkToolchain(checkTarget, env);
-        if (json) {
-            Json j = st.toJson();
-            j.set("toolchainsDir", Json::string(nemi::build::toolchainsDir(env).string()));
-            std::cout << j.dump(2) << std::endl;
-            return 0;
-        }
-        std::cout << st.table() << "каталог установки: " << nemi::build::toolchainsDir(env).string() << std::endl;
-        if (!st.ok()) std::cout << nemi::build::machineLine(st) << std::endl;
-        return st.ok() ? 0 : nemi::build::kExitMissingToolchain;
-    }
-    if (!installWhat.empty()) {
-        std::string err = nemi::build::installToolchain(installWhat, nemi::build::ToolEnv::current(), info);
-        if (err.empty()) { std::cout << "\nУстановка завершена." << std::endl; return 0; }
-        std::stringstream ss(err);
-        for (std::string l; std::getline(ss, l);) std::cout << "ОШИБКА: " << l << std::endl;
-        return 1;
-    }
-    if (o.project.empty() || o.target.empty()) { usage(); return 2; }
-    std::error_code ec;
-    // --project takes the folder, its game.json or its .nemi / legacy .aiverse, .rtsproj (the file the editor opens)
-    if (fs::is_regular_file(o.project, ec) && (o.project.extension() == ".nemi" || o.project.extension() == ".aiverse" || o.project.extension() == ".rtsproj" || o.project.filename() == "game.json"))
-        o.project = fs::absolute(o.project, ec).parent_path();
-    o.project = fs::canonical(o.project, ec);
-    if (ec) die("папка проекта не найдена");
-    o.engine = fs::canonical(o.engine, ec);
-    if (ec || !fs::exists(o.engine / "engine" / "core" / "Fixed.h")) die("папка движка не найдена: " + o.engine.string());
-    if (o.out.empty()) o.out = o.project / "Builds";   // inside the project (like Unity); never packed
-    try {   // Studio's "MARKUP in Release" checkbox (game.json "markup.release"); read before the bridge checks
-        if (Json::parseFile((o.project / "game.json").string())["markup"].getBool("release", false)) o.markupRelease = true;
-        if (Json::parseFile((o.project / "game.json").string())["xr"].getBool("ar", false)) o.ar = true;
-    } catch (const std::exception&) {}   // game.json errors are reported below
-    if (o.markupRelease && o.config == "Release") {
-        std::cout << "\033[1;31m  ВНИМАНИЕ: MARKUP в Release-сборке. В игре есть MARKUP, LivePatch (живые правки идущей игры)"
-                     " и клиент Agent Bridge. Только для тестеров: не публикуйте эту сборку в магазинах и не"
-                     " совмещайте с защищённой сборкой.\033[0m" << std::endl;
-    }
-    o.out = fs::absolute(o.out);
-    if (o.markup) {
-        // MARKUP is a Debug-only development tool: never compiled into Release.
-        if (o.config != "Debug" && !o.markupRelease)
-            die("--markup builds Debug only (MARKUP and the Agent Bridge stay out of Release): add --config Debug, or turn on \"MARKUP in Release\" (--markup-release / game.json markup.release)");
-        fs::path home;
-        if (!o.bridgeHome.empty()) home = o.bridgeHome;
-        else if (const char* h = std::getenv("NEMI_BRIDGE_HOME"); h && *h) home = h;
+    const auto yes = [](bool on) { return std::string(on ? "1" : ""); };
+    const auto game = [&] { return o.gameJson.dump(-1); };
+    std::map<std::string, nemi::fledge::WebGraphicsPlan> graphics; // of a target
+    const auto web = [&]() -> nemi::fledge::WebGraphicsPlan& {
+        auto& made = graphics[o.at("profile")];
+        if (made.note.empty()) made = nemi::fledge::webGraphicsPlan(game(), o.path("project"));
+        return made;
+    };
+    // An empty answer where there is something to do and nothing to say.
+    using Answer = std::function<std::string(const std::string&, const std::string&)>;
+    const std::map<std::string, Answer> answers = {
+        {"set", [&](auto& name, auto& text) { o.facts[name] = text; return ""; }},
+        {"version", [&](auto&, auto&) { printVersion(o.is("json")); return ""; }},
+        {"migrate", [&](auto&, auto&) { return migrate(o); }},
+        {"java", [&](auto&, auto&) { return nb::tc::javaBehind(nb::ToolEnv::current()); }},
+        {"install tools", [&](auto& what, auto&) { return nb::installToolchain(what, nb::ToolEnv::current(), info); }},
+        {"full path", [&](auto& path, auto&) { return utf8(fs::absolute(pathOf(path))); }},
+        {"real path", [&](auto& path, auto&) { std::error_code ec; const fs::path p = fs::canonical(pathOf(path), ec); return ec ? std::string() : utf8(p); }},
+        {"hide", [&](auto& path, auto&) {
 #if defined(_WIN32)
-        else if (const char* u = std::getenv("USERPROFILE")) home = nemi::userData(u, "agent-bridge");
+            const std::wstring dir = pathOf(path).wstring();
+            SetFileAttributesW(dir.c_str(), GetFileAttributesW(dir.c_str()) | FILE_ATTRIBUTE_HIDDEN);
 #else
-        else if (const char* u = std::getenv("HOME")) home = nemi::userData(u, "agent-bridge");
+            (void)path;
 #endif
-        o.bridgeHome = home;   // --install hands the pairing code over with the same bridge home
-        Json prof;
-        try { prof = Json::parseFile((home / "build.json").string()); }
-        catch (const std::exception&) { die("--markup: no Agent Bridge profile in the bridge home; start the bridge first (tools/agent_bridge/run_bridge.py start --project <game>). A bridge started with run_bridge.py --home DIR: pass --bridge-home DIR or set NEMI_BRIDGE_HOME=DIR"); }
-        if (o.bridgeOrigin.empty()) o.bridgeOrigin = prof.getStr("origin");
-        if (o.bridgeBuild.empty()) o.bridgeBuild = prof.getStr("build");
-        if (o.bridgeProject.empty()) o.bridgeProject = prof.getStr("project");
-        if (o.bridgeCa.empty() && !prof.getStr("ca").empty()) o.bridgeCa = prof.getStr("ca");
-        std::cout << "  MARKUP: Debug build with Send to Agent via " << o.bridgeOrigin << std::endl;
-    }
-    if (!o.bridgeCa.empty()) {
-        std::error_code cec;
-        const auto size = fs::file_size(o.bridgeCa, cec);
-        if (cec || size == 0 || size > 16384 || o.bridgeOrigin.empty() ||
-            readText(o.bridgeCa).rfind("-----BEGIN CERTIFICATE-----", 0) != 0)
-            die("--bridge-ca: a PEM CA certificate (<=16 KiB) together with --bridge-origin is required");
-    }
-    if(!o.bridgeOrigin.empty()||!o.bridgeBuild.empty()||!o.bridgeProject.empty()) {
-        if((o.config!="Debug"&&!o.markupRelease)||
-           o.bridgeOrigin.size()>253||
-           !std::regex_match(o.bridgeOrigin,std::regex("https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?"))||
-           !std::regex_match(o.bridgeBuild,std::regex("[0-9a-f]{40}"))||
-           !std::regex_match(o.bridgeProject,std::regex("[0-9a-f]{64}")))
-            die("Agent Bridge requires Debug (or MARKUP in Release), HTTPS origin, build SHA and project hash");
-    }
-    if (o.config != "Debug" && o.config != "Release") die("--config должен быть Debug или Release");
-    {   // intermediates moved to <out>/.temp: drop the old visible ones (caches written by earlier nemibuild)
-        std::error_code ec;
-        for (const char* old : {"_build", "_pack", "_audio", "_estimate"})
-            if (fs::is_directory(o.out / old, ec)) { removeTree(o.out / old, ec); std::cout << "  убран старый промежуточный каталог " << (o.out / old).string() << std::endl; }
-        fs::create_directories(tempDir(o), ec);
-#if defined(_WIN32)
-        SetFileAttributesW(tempDir(o).wstring().c_str(), GetFileAttributesW(tempDir(o).wstring().c_str()) | FILE_ATTRIBUTE_HIDDEN);   // dot folders aren't hidden by Explorer
-#endif
-    }
-
-    Game g;
-    try {
-        Json m = Json::parseFile((o.project / "game.json").string());
-        o.gameJson = m;
-        g.name = m.getStr("name", g.name);
-        g.id = m.getStr("id", g.id);
-        g.version = m.getStr("version", g.version);
-        g.build = int(m.getInt("build", 1));
-        g.orientation = m.getStr("orientation", g.orientation);
-        g.icon = m.getStr("icon", "icon.png");
-        if (o.team.empty()) o.team = m.getStr("appleTeamId", "");
-        if (!o.packLevel) o.packLevel = int(m["packaging"]["level"].integer(0));   // Build window setting
-    } catch (const std::exception& e) {
-        die(std::string("game.json: ") + e.what());
-    }
-    // Lockstep multiplayer needs the deterministic numeric mode, named explicitly (engine/net/lockstep/Lockstep.h).
-    if (o.config == "Release") {
-        const auto report = nemi::licenses::audit(o.project, true);
-        if (report.getBool("blocked")) die("asset-licenses.json " + report["issues"].dump(-1));
-        if (!report.getBool("ok")) info("asset-licenses.json " + report["issues"].dump(-1));
-    }
-    if (const auto mp = nemi::net::lockstep::checkProjectMultiplayer(o.gameJson); !mp.ok()) die("game.json: " + mp.error);
-    else if (o.numericMode.empty()) o.numericMode = nemi::numericModeName(mp.numericMode);
-    else if (mp.mode == nemi::net::lockstep::MultiplayerMode::Lockstep && o.numericMode != "deterministic")
-        die("--numeric-mode float: game.json multiplayer.mode \"lockstep\" needs the deterministic numeric mode");
-
-    // Protected build: generate the key material up front so the pack seal and the native build
-    // (protectVar / cmakeVars) use the same one. Release only.
-    if (protectionOn(o)) {
-        if (o.config == "Debug") {
-            if (o.protect) die("--protect: защищённая сборка только для Release (Debug — LivePatch / Agent Bridge / MARKUP); соберите с --config Release");
-            o.protectSkip = true;
-            info("защита из game.json не применяется: Debug-сборки не защищаются (только Release)");
-        } else {
-            if (markupReleaseOn(o))
-                die("защищённая сборка несовместима с \"MARKUP в Release\": MARKUP, LivePatch и Agent Bridge открывают живые правки игры. Выключите одно из двух (game.json markup.release или protection.encryptAssets)");
-            const std::string ks = keySourceOf(o);
-            if (ks != "derived" && ks != "server") die("protection.keySource: ожидается \"derived\" (офлайн) или \"server\" (онлайн), получено \"" + ks + "\"");
-            // A protected game reads only its own encrypted pack (no loose files), so it needs content.rpak.
-            if (!o.pack) die("защищённая сборка: --no-pack несовместим с защитой (игра читает только свой зашифрованный content.rpak)");
-            if (o.precompileMetal) die("защищённая сборка: --precompile-metal собирает с распакованным контентом и несовместим с защитой");
-            protectedKey(o);   // eager: fills o.protectKey / keyReady
-            o.keyLayout = nemi::pack::randomKeyLayout();
-            {
-                const nemi::pack::Key r = nemi::pack::randomKey();
-                std::memcpy(&o.obfSeed, r.data(), sizeof o.obfSeed);
-                o.obfSeed &= 0x7fffffffffffffffull;
-                if (!o.obfSeed) o.obfSeed = 1;
-            }
-            if (ks == "server") {
-                const std::string url = keyServerOf(o);
-                if (!validKeyServer(url))
-                    die("protection.keyServer: нужен адрес https://… сервера ключей (http допустим только для localhost / 127.0.0.1), получено \"" + url + "\"");
-                const nemi::pack::Key a = nemi::pack::randomKey(), b = nemi::pack::randomKey();
-                o.buildSecret = nemi::pack::randomKey();
-                std::memcpy(o.buildId.data(), a.data(), o.buildId.size());
-                std::memcpy(o.grantNonce.data(), b.data(), o.grantNonce.size());
-            }
-            info("защищённая сборка включена (keySource: " + ks + (stripOn(o) ? ", символы срезаются" : ", символы не срезаются") + ")");
-        }
-    }
-    g.exe = sanitize(g.name);
-    for (char c : g.id) if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '_')) die("id в game.json может содержать только латиницу, цифры, точки и _");
-    if (serverKeyOn(o) && !o.estimate) writeKeyServerGrant(g, o);
-
-    std::cout << "nemibuild: " << g.name << " " << g.version << " (" << g.id << ")\n"
-              << "  проект: " << o.project.string() << "\n  движок: " << o.engine.string() << "\n  вывод:  " << o.out.string()
-              << "\n  хост:   " << kHost << ", конфигурация " << o.config << std::endl;
-    if (o.checkEngineModules) {
-        const auto targets = o.target == "all" ? std::vector<std::string>{"macos", "ios", "android", "web", "windows", "linux"}
-                                                : std::vector<std::string>{o.target};
-        for (const auto& target : targets) {
-            o.profile = target;
-            const std::string flags = engineModuleVars(o);
-            std::cout << target << ": " << (flags.find("NEMI_BUILD_STRATA") == std::string::npos ? "legacy defaults" : flags) << '\n';
-        }
-        return 0;
-    }
-    if (o.estimate) { // editor Build window: only the content as it would ship, per target
-        std::vector<std::string> ts = o.target == "all" ? std::vector<std::string>{"macos", "ios", "android", "web", "windows", "linux"} : std::vector<std::string>{o.target};
-        for (auto& t : ts) {
-            o.profile = t;
-            fs::path pack = contentPack(o);
-            std::error_code e2;
-            fs::create_directories(o.out / t, e2);
-            nemi::pack::copyFileReplace(pack.parent_path() / "size-report.json", o.out / t / "size-report.json", e2);
-            std::cout << "оценка " << t << ": " << (o.out / t / "size-report.json").string() << std::endl;
-        }
-        return 0;
-    }
-    try {
-    nemi::build::collectProjectNotices(o.project, o.out, tempDir(o) / "project-notices.txt");
-    std::vector<std::string> targets;
-    if (o.target == "all") targets = {"macos", "ios", "android", "web", "windows", "linux"};
-    else targets = {o.target};
-    std::vector<std::string> missing;
-    for (auto& t : targets) {
-        o.profile = t;
-        if (!ensureToolchain(t, o)) { missing.push_back(t); continue; }
-        const auto noticePlugins = pluginsFor(o, t);
-        const auto pluginNotices = nemi::build::writePluginNotices(noticePlugins, tempDir(o) / "notices" / t);
-        std::string toolchainNotices;
-        if (t == "android") {
-            const fs::path ndk = androidSdk() / "ndk" / newestSubdir(androidSdk() / "ndk");
-            for (const char* name : {"NOTICE", "NOTICE.toolchain"}) if (fs::exists(ndk / name)) {
-                if (!toolchainNotices.empty()) toolchainNotices += ";";
-                toolchainNotices += (ndk / name).string();
-            }
-        }
-        mustRun("cmake -DNEMI_NOTICE_ROOT=" + quote(o.engine) +
-                " -DNEMI_NOTICE_OUTPUT=" + quote(o.out / t / "THIRD_PARTY_NOTICES.txt") +
-                " -DNEMI_PROJECT_NOTICES=" + quote(tempDir(o) / "project-notices.txt") +
-                " -DNEMI_PLUGIN_NOTICES=" + quote(pluginNotices) +
-                " -DNEMI_TOOLCHAIN_NOTICES=" + quote(toolchainNotices) +
-                " -P " + quote(o.engine / "platform" / "cmake" / "GenerateNotices.cmake"));
-        if (t == "macos") buildMac(g, o);
-        else if (t == "ios") buildIOS(g, o);
-        else if (t == "android") buildAndroid(g, o);
-        else if (t == "web") buildWeb(g, o);
-        else if (t == "windows") buildWindows(g, o);
-        else if (t == "linux") buildLinux(g, o);
-        else die("неизвестная платформа: " + t);
-    }
-    if (!missing.empty()) {
-        std::string list;
-        for (auto& t : missing) list += " " + t;
-        std::cout << "\nСборка НЕ завершена: не хватает инструментов для" << list << std::endl;
-        return nemi::build::kExitMissingToolchain;
-    }
-    std::cout << "\nСборка завершена." << std::endl;
-    } catch (const std::exception& e) { die(e.what()); }
-    return 0;
+            return "";
+        }},
+        {"remove", [&](auto& path, auto&) { removeTree(pathOf(path)); return ""; }},
+        {"game", [&](auto&, auto&) { return readGame(o); }},
+        {"licenses", [&](auto&, auto&) { checkLicenses(o); return ""; }},
+        {"numeric mode", [&](auto&, auto&) { return numericMode(o); }},
+        {"is key server", [&](auto& url, auto&) { return yes(nemi::pack::validKeyServerUrl(url)); }},
+        {"make keys", [&](auto&, auto&) { makeKeys(o); return ""; }},
+        {"key grant", [&](auto&, auto&) { writeKeyServerGrant(o); return ""; }},
+        {"small", [&](auto&, auto&) { return yes(releaseSizeOn(o)); }},
+        {"project notices", [&](auto& file, auto&) { nb::collectProjectNotices(o.path("project"), o.path("out"), pathOf(file)); return ""; }},
+        {"content pack", [&](auto&, auto&) { return utf8(contentPack(o)); }},
+        {"pack folder", [&](auto&, auto&) { return utf8(packDir(o)); }},
+        {"audio profile", [&](auto&, auto&) { return audioProfile(o); }},
+        {"brand", [&](auto& what, auto& dir) { return brand(what, branding(o), pathOf(dir)); }},
+        {"export", [&](auto& dir, auto&) { exportSources(o, pathOf(dir)); return ""; }},
+        {"place", [&](auto& dir, auto&) { placeContent(o, pathOf(dir)); return ""; }},
+        {"content", [&](auto&, auto&) { return utf8(gameContent(o)); }},
+        {"module options", [&](auto&, auto&) { return engineModuleVars(o); }},
+        {"protect options", [&](auto&, auto&) { return protectVar(o); }},
+        {"look options", [&](auto&, auto&) { return lookVars(o); }},
+        {"pack options", [&](auto&, auto&) { return packVar(o); }},
+        {"abis", [&](auto&, auto&) { return androidAbiFilters(o); }},
+        {"bridge network", [&](auto& release, auto&) { return nemi::fledge::bridgeNetworkSecurityXml(release == "1"); }},
+        {"web exceptions", [&](auto&, auto&) { return nemi::fledge::webExceptions(game()); }},
+        {"web warmup", [&](auto&, auto&) { return nemi::fledge::webShaderWarmup(game(), o.at("shader warmup")); }},
+        {"web graphics", [&](auto&, auto&) { return web().note; }},
+        {"web graphics options", [&](auto&, auto&) { return web().cmakeVars(); }},
+        {"web key options", [&](auto& dir, auto&) { return webProtectVar(o, pathOf(dir)); }},
+        {"splash colour", [&](auto&, auto&) { return nb::splashBackgroundHex(o.gameJson); }},
+    };
+    nemi::fledge::PlatformWork work;
+    work.machine = nb::tc::machine(nb::ToolEnv::current());
+    work.facts = {{"engine", utf8(nemi::platform::resolveEngineDir(NEMI_SOURCE_DIR, argc > 0 ? argv[0] : nullptr))},
+                  {"jobs", std::to_string(std::max(2u, std::thread::hardware_concurrency()))},
+                  {"memory", std::to_string(physicalMemoryGiB())}};
+    o.facts = work.facts;
+    work.say = [](const std::string& line) { std::cout << line << std::endl; };
+    work.run = [](const std::string& line) { return shell(pathOf(line).string()); };
+    work.ask = [&](const std::string& what, const std::string& a, const std::string& b) -> std::string {
+        try { return answers.at(what)(a, b); }
+        catch (const std::exception& e) { die(e.what()); }
+    };
+    std::vector<std::string> args;
+    for (int i = 1; i < argc; ++i) args.push_back(utf8(fs::path(argv[i])));
+    try { return nemi::fledge::buildCommand(work, args); }
+    catch (const std::exception& e) { die(e.what()); }
 }

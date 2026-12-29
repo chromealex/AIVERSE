@@ -17,7 +17,9 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | The gamepad that plays like a mouse: cursor, what it holds on to, buttons and pairs of buttons | `engine/fledge/pad_cursor.fdg`, called through `engine/fledge/PadCursor.h` | Code in `apps/client/ClientGamepad.cpp` |
 | Files of saved and recorded matches, and a recorded way of the camera that a PULSE run plays again | `engine/fledge/{match_file,pulse_route}.fdg`, called through `engine/fledge/ClientFiles.h` | Their readers and writers in `apps/client/MatchFiles.h` and `ClientPulseRoute.h` |
 | The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
-| The demo `anatomy-fps-spas`: 28 pictures, 23 sounds, its weapons, the machine and the spider, what is left after a hit, the yard, how surfaces look; how people and machines limp, fall and walk, their bodies for the physics, shots, grenades, blood and pieces, the weapons in the hands | `demos/anatomy-fps-spas/fledge/*.fdg`, called through `Drawn.h`, `Called.h` and `JointMoves.h` of the demo | The code that made them in `Schism*Textures.h`, `SofArenaTextures.h`, `SpasAudioSynths.h`, `OrganicGore*.h`, `ArchetypeRigBuilders.h`, `Weapon*.h`, `SofArena*.h`, `VividEnemyPose.h` and in the headers that now call it |
+| The demo `anatomy-fps-spas`: 28 pictures, 23 sounds, its weapons, the machine and the spider, what is left after a hit, the yard, how surfaces look; how people and machines limp, fall and walk, their bodies for the physics, shots, grenades, blood and pieces, the weapons in the hands; bodies cut into zones, wounds in the skin, what breaks, the light of the yard | `demos/anatomy-fps-spas/fledge/*.fdg`, called through `Drawn.h`, `Called.h` and `JointMoves.h` of the demo | The code that made them in `Schism*Textures.h`, `SofArenaTextures.h`, `SpasAudioSynths.h`, `OrganicGore*.h`, `ArchetypeRigBuilders.h`, `Weapon*.h`, `SofArena*.h`, `VividEnemyPose.h`, `VividWoundMeshBrush.h` and in the headers that now call it |
+| The small web demos: the pictures of 11 scenes of `mechanics520` and of nine other demos as lists of solids, their round shapes and paved place, the ground with its hills and colours | `demos/shared/fledge/*.fdg`, drawn by `demos/shared/{Shapes,ShapeView,Stage}.h` | The drawing code of `demos/mechanics520/*.cpp` and of the `View.cpp` of each demo, the shapes in `ShapeView.h`, the ground in `Stage.h` |
+| The examples of breaking things: two buildings in parts with their joints, a car, a stone gate, what the player shoots at, the picture around them | `examples/destruction/fledge/*.fdg`, called by `building_demo.cpp` and `gate_demo.cpp` | The same in these two programs |
 
 ## View scripts
 
@@ -136,11 +138,15 @@ the materials. `Drawn.cpp` turns what comes back into models, pictures and sound
 - `poses.fdg` gives moves of joints by number, `JointMoves.h` puts them on a pose. `doll.fdg` has the bodies for the physics,
   `walking.fdg` and `yard.fdg` the ways of three kinds of enemies and what stops them, `loose.fdg` what flies, `spatter.fdg` what comes off,
   `shots.fdg` and `armoury.fdg` the weapons. Rows of numbers lie in the structs of C++ and are changed there.
+- `cuts.fdg` sorts the triangles of a skin into 14 zones and three pieces of each, `wounds.fdg` presses in, colours and cuts away the corners
+  around a hit and places what lies on it, `things.fdg` has the ray at a pane or a wall, what flies from it and the lines around zones,
+  `air.fdg` the sky and the lamps. The joints of zones have one list of names now; there were two that differed in shoulders, eyes and toes,
+  which gave the same zones, as the joint above such a joint is in both.
 - Random numbers are drawn one after another in the order of the text. The C++ before left the order to the compiler where a factor and a
   vector were both drawn, so with GCC its sparks and drops flew elsewhere; with Clang they are the same.
 - An ask for the corners, triangles or parts of a thing makes it anew, as only one array comes back from a call.
-- `fledge_anatomy` checks sizes, order of corners, the mean of pictures and sounds, and sums over poses, bodies, ways, what flies, shots and
-  the weapons in the hands.
+- `fledge_anatomy` checks sizes, order of corners, the mean of pictures and sounds, and sums over poses, bodies, ways, what flies, shots, the
+  weapons in the hands, cuts, wounds and what breaks.
 
 | Milliseconds, once at the start, x64, Release | C++ before | Fledge |
 | --- | --- | --- |
@@ -156,9 +162,17 @@ the materials. `Drawn.cpp` turns what comes back into models, pictures and sound
 | 40 sparks, 60 drops, 8 lumps | 0.7 to 1.1, 1.4 to 1.8, 0.7 to 1.1 | 1.2, 1.7, 1.0 to 1.2 |
 | The weapon in the hands, a frame | 0.13 to 0.18 | 0.33 to 0.36 |
 
+| Microseconds a call, x64, Clang on both sides | C++ before | Fledge |
+| --- | --- | --- |
+| A skin cut into zones, 1500 to 20 000 corners | 780 to 920 | 610 to 740 |
+| Shoes fitted, lists of a skin by zone (once for an actor) | 96 to 116, 239 to 279 | 89 to 113, 248 to 305 |
+| A wound in it, with the search for the place | 15.1 to 17.7 | 13.7 to 17.2 |
+| A ray at the pieces of a pane or a wall | 4.1 to 4.4 | 3.4 to 4.4 |
+| Zones moved with a body, their lines | 1.9 to 2.1, 9.2 to 10.3 | 1.9 to 2.4, 9.6 to 12.4 |
+
 What is still slower there is the call itself, 0.03 to 0.05 a call: light calls (Fledge PR 87) take that away. A frame has some dozens of them.
 
-Still C++: cuts and wounds in meshes, how ragdolls and shards are bound to the physics, the panel, the light of the yard and the scripted runs.
+Still C++: how ragdolls and shards are bound to the physics, the panel, presets, who appears where and the scripted runs.
 
 ## Place servers
 
@@ -209,3 +223,37 @@ A frame of the gamepad (`fledge_pad_cursor`: 360 000 frames with settings by cha
 
 Files of the client: 60 000 files of ways and 60 000 of matches, good ones and ones with faults, are read and refused with the same words as before, and
 what is written has the same bytes. A way of 1801 points takes 9.5 ms (C++ 18), a match of 60 MB is written in 20-25 ms (C++ 90) and read in as long as before.
+
+## The small web demos
+
+One library for all of them, `nemi_demos_fdg` (`demos/shared/fledge`, target `nemi_demos_fledge`). A scene is a file of its own (`softlock.fdg`,
+`town.fdg`). It gets what the demo reads from its simulation as numbers and rows and gives back a list of solids of `solids.fdg`: seven times four
+numbers for each, as `demo::Piece` lies in memory. `hills.fdg` makes the ground, `meshes.fdg` the shapes that the renderer has no maker for.
+`demos/shared/build.sh` compiles the generated C for the web.
+
+- 1500 steps of each of the 11 scenes with random buttons, three times: the lists are the same; in two of 16 500 pictures one thing that starts
+  its way anew does so a frame earlier or later. Nine demos in scripted runs of up to 420 frames: the largest difference in a list is 4e-6, in
+  shapes 6e-6.
+- The ground takes its noise from the package `noise`, and its slopes from there too, not from four more heights around each corner: they
+  differ by 0.0007 in the mean and 0.024 at most.
+- `fledge_small_demos` checks the number of solids and a sum for every scene, shape and ground.
+
+| x64, Release (GCC) | C++ before | Fledge |
+| --- | --- | --- |
+| The 11 scenes, one picture of each, microseconds | 52 to 64 | 39 to 45 |
+| The ground, once at the start, milliseconds | 24.8 to 25.4 (102 to 129 with the noise of the package) | 23.7 to 31.8 |
+
+Still C++: the simulations, texts and controls of the demos, and what puts lists into the renderer.
+
+## The examples of breaking things
+
+A library of their own, `nemi_wreck_fdg` (`examples/destruction/fledge`, target `nemi_wreck_fledge`). `tower.fdg` has the buildings, `joints.fdg`
+which parts hold on to each other and what a joint bears, `car.fdg`, `gate.fdg`, `aim.fdg` the player, `picture.fdg` the rest of the picture.
+`Rows.h` turns lists into rows and back.
+
+- Four runs of the building with and without `--layout`: the same checksum and the same `--export` file, byte for byte, with up to 13 550
+  pieces. 150 pictures of it and 60 of the gate are the same to the pixel. The start takes as long as before (1.41 to 1.51 s, 1.42 to 1.60 s).
+- `fledge_wreck` checks a sum for every list.
+
+Still C++: solids cut by planes and load paths come from the engine (`engine/destruction`), the run itself, `--export`, and the check of a
+frame without some parts (`NEMI_SHATTER_ANALYZE`).

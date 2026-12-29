@@ -10,56 +10,19 @@ demo::Stage stage;
 demo::Meadow meadow;
 demo::ShapeView view;
 std::unique_ptr<Town> town;
-constexpr uint32_t kColour[kServers]{0x3d8fe0, 0xe8862e, 0x35b36b, 0xc45ad0}, kOff = 0x6b7076;
 enum Widget { Stop, Call };
 
-demo::Paint paint(int server, float glow = 0) { return {town->up(server) ? kColour[server] : kOff, town->up(server) ? glow : 0, 1, .35f}; }
-
-void square(demo::Shapes& s) {
-    constexpr float half = kReach * kRegion;
-    s.box({0, -.12f, 0}, {half * 2 + 1.2f, .2f, half * 2 + 1.2f}, {0x55534e, 0, 1, .15f});
-    for (int x = -kReach; x < kReach; ++x) for (int z = -kReach; z < kReach; ++z) {
-        const int o = town->ownerOf(x, z);
-        const float cx = (float(x) + .5f) * kRegion, cz = (float(z) + .5f) * kRegion;
-        const uint32_t c = town->up(o) ? kColour[o] : kOff;
-        const auto mix = [&](int shift) { return uint32_t(float(c >> shift & 255) * .42f + 150 * .58f) << shift; };
-        s.box({cx, 0, cz}, {kRegion - .12f, .1f, kRegion - .12f}, {mix(16) | mix(8) | mix(0), 0, 1, .2f});
-        // A light strip where one server ends and the next begins.
-        for (const auto &[dx, dz] : {std::pair{1, 0}, std::pair{0, 1}}) {
-            if (x + dx >= kReach || z + dz >= kReach || town->ownerOf(x + dx, z + dz) == o) continue;
-            const float w = float(kRegion) / 2;
-            s.box({cx + float(dx) * w, .06f, cz + float(dz) * w}, {dx ? .22f : kRegion, .08f, dz ? .22f : kRegion}, {0xfff1c8, .8f});
-        }
-    }
-}
-// A server stands at each corner; its lamps go out with it.
-void servers(demo::Shapes& s) {
-    for (int i = 0; i < kServers; ++i) {
-        const float side = kReach * kRegion + 2.2f, x = i % 2 ? side : -side, z = i / 2 ? side : -side;
-        s.box({x, 2.6f, z}, {2.4f, 5.2f, 2.4f}, {0x2b3038, 0, 1, .5f}, 0, .15f);
-        for (int k = 0; k < 6; ++k) {
-            const bool lit = town->up(i) && (int(town->tick()) / 3 + k * 5 + i) % 7 != 0;
-            for (const float d : {-1.f, 1.f}) {
-                s.box({x, .8f + float(k) * .75f, z + d * 1.21f}, {1.8f, .34f, .06f}, {lit ? kColour[i] : 0x3a3f46, lit ? .9f : 0, 1, .4f});
-                s.box({x + d * 1.21f, .8f + float(k) * .75f, z}, {.06f, .34f, 1.8f}, {lit ? kColour[i] : 0x3a3f46, lit ? .9f : 0, 1, .4f});
-            }
-        }
-        s.box({x, 5.35f, z}, {2.6f, .3f, 2.6f}, paint(i, .25f), 0, .1f);
-    }
-}
-void people(demo::Shapes& s) {
+demo::Shapes picture() {
+    std::vector<int32_t> owners, up;
+    for (int x = -kReach; x < kReach; ++x) for (int z = -kReach; z < kReach; ++z) owners.push_back(town->ownerOf(x, z));
+    for (int i = 0; i < kServers; ++i) up.push_back(town->up(i));
+    std::vector<float> people;
     const float t = town->between();
     for (const auto& [id, p] : town->people()) {
-        const auto at = [&](int k) { return p.before[size_t(k)] + (p.now[size_t(k)] - p.before[size_t(k)]) * t; };
-        const demo::Shapes::Place here(s, demo::Shapes::at({at(0), .05f, at(2)}, p.yaw, p.young ? .8f : 1.15f));
-        const auto coat = paint(p.owner);
-        const demo::Paint dark{0x2c2f36, 0, 1, .3f}, skin{0xe9bd97, 0, 1, .3f};
-        const float swing = std::sin(p.step) * .16f;
-        s.rod({-.12f, .62f, 0}, {-.12f, .04f, swing}, .085f, dark);
-        s.rod({.12f, .62f, 0}, {.12f, .04f, -swing}, .085f, dark);
-        s.cone({0, .52f, 0}, {0, 1.62f, 0}, .36f, coat);
-        s.ball({0, 1.5f, .02f}, .2f, skin);
+        const auto at = [&](size_t k) { return p.before[k] + (p.now[k] - p.before[k]) * t; };
+        people.insert(people.end(), {at(0), at(2), p.yaw, p.step, float(p.owner), p.young ? .8f : 1.15f});
     }
+    return nemi_demos_town(demo::row(owners), demo::row(up), int(town->tick()), demo::row(people));
 }
 void tap(demo::float3 eye, demo::float3 d) {
     if (d.y > -.01f) return;
@@ -93,9 +56,7 @@ void command(int press, int widget, float value) {
 void frame(gfx::Device&, double dt) {
     town->update(dt);
     meadow.draw(stage, {1, 1, 1, 1}, {0, 0, 0, 0}, {});
-    demo::Shapes shapes;
-    square(shapes); servers(shapes); people(shapes);
-    view.draw(stage.renderer, shapes);
+    view.draw(stage.renderer, picture());
     report();
 }
 } // namespace

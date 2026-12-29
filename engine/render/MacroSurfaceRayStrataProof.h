@@ -9,40 +9,10 @@
 namespace nemi::render::macro {
 static_assert(maxSurfaceRayClusterFaces==maxSurfaceRayTriangleVirtualPatchFaces);
 using SurfaceRayStrataPatches=std::map<std::pair<uint32_t,uint32_t>,std::shared_ptr<const SurfaceRayTrianglePatch>>;
-inline bool buildSurfaceRayStrataLookup(const SurfaceRayTrianglePatch& source,SurfaceRayClusterIndexLookup& lookup)noexcept{
-    if(source.faces.empty()||source.faces.size()>maxSurfaceRayClusterSourceFaces||
-       source.indexCount!=source.faces.size()*3u)return false;
-    std::array<SurfaceRayIndexTriangle,maxSurfaceRayClusterSourceFaces> indices{};
-    for(size_t i=0;i<source.faces.size();++i){
-        const auto& c=source.faces[i].chart;
-        if(c.mesh!=source.mesh||c.primitive!=source.primitive||c.indexCount!=3||
-           uint64_t(c.firstIndex)!=uint64_t(source.firstIndex)+3u*i)return false;
-        indices[i]=source.faces[i].vertexIndices;
-    }
-    return lookup.build(std::span<const SurfaceRayIndexTriangle>(indices.data(),source.faces.size()));
-}
-inline std::shared_ptr<const SurfaceRayTrianglePatch> buildSurfaceRayStrataPatch(
+bool buildSurfaceRayStrataLookup(const SurfaceRayTrianglePatch& source,SurfaceRayClusterIndexLookup& lookup)noexcept;
+std::shared_ptr<const SurfaceRayTrianglePatch> buildSurfaceRayStrataPatch(
         const SurfaceRayTrianglePatch& source,const SurfaceRayClusterIndexLookup& lookup,
-        std::span<const uint32_t> selected,uint32_t logicalFirst)noexcept{
-    SurfaceRayClusterIndexMatch match;
-    if(!lookup.match(selected,match)||uint64_t(logicalFirst)+selected.size()>UINT32_MAX)return {};
-    try{
-        auto patch=std::make_shared<SurfaceRayTrianglePatch>();
-        patch->mesh=source.mesh;patch->primitive=source.primitive;patch->firstIndex=logicalFirst;
-        patch->indexCount=uint32_t(selected.size());patch->faces.reserve(match.count);
-        for(uint32_t i=0;i<match.count;++i){
-            if(match.sourceFaces[i]>=source.faces.size())return {};
-            auto face=source.faces[match.sourceFaces[i]];
-            const auto selectedKey=orientedSurfaceRayTriangle({selected[3u*i],selected[3u*i+1],selected[3u*i+2]});
-            if(orientedSurfaceRayTriangle(face.vertexIndices)!=selectedKey)return {};
-            // Preserve the original chart basis and normals. Logical node
-            // offsets, not transient streaming slot offsets, label faces.
-            face.chart.firstIndex=logicalFirst+3u*i;patch->faces.push_back(face);
-        }
-        if(!validSurfaceRayTrianglePatch(*patch))return {};
-        return patch;
-    }catch(...){return {};}
-}
+        std::span<const uint32_t> selected,uint32_t logicalFirst)noexcept;
 inline bool liveSurfaceRayStrataSource(const Model& source,const SurfaceRayPlanarCatalog& c)noexcept{
     return !source.hasPortableImageAlias()&&!source.geometry&&source.vb.valid()&&source.ib.valid()&&
         c.geometryRevision==source.geometryRevision&&c.vertex==source.vb&&c.index==source.ib&&
@@ -97,11 +67,7 @@ public:
         const auto* record=liveDraw(dev,alias,material,mesh,primitive,first,count,vertex,index,gpuFirst,gpuBase);
         if(!record||!material.macroSurfaceRay||!surfaceRayIdentityUv(material)||
            !record->patch||!validSurfaceRayTrianglePatch(*record->patch)||record->patch->indexCount!=count)return {};
-        const auto& metric=material.macroSurfaceRay->program.metric();
-        for(const auto& face:record->patch->faces)
-            if(!(std::abs(face.chart.tileMetres.x-metric.tileU)<=metric.tileU*1e-5f&&
-                 std::abs(face.chart.tileMetres.y-metric.tileV)<=metric.tileV*1e-5f))return {};
-        return record->patch;
+        return sameSurfaceRayTiles(record->patch->faces,material.macroSurfaceRay->program)?record->patch:nullptr;
     }
     size_t records()const noexcept{return records_.size();}
 };

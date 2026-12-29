@@ -3,6 +3,7 @@
 // and CMU MotionBuilder BVH mocap retargeting for the Schism anatomy demo.
 // Anatomy-zone slicing lives in VividMeshSlicer.h (included below so callers keep all symbols).
 
+#include "Called.h"
 #include "VividEnemyTypes.h"
 #include "VividMeshSlicer.h"
 #include "engine/character/vivid/HumanAppearance.h"
@@ -10,11 +11,9 @@
 #include "engine/character/vivid/HumanHairFringe.h"
 #include "engine/render/BvhWalkRetarget.h"
 #include <algorithm>
-#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -121,96 +120,24 @@ inline void compileMorphRoutes(const render::Model& model, VividModelBundle& bun
     }
 }
 
-inline constexpr float kShoeCuffStartFraction = 0.50f;
-inline constexpr float kMaxShoeInsetMeters = 0.015f;
-inline constexpr float kShoeInsetRadiusFactor = 0.22f;
-inline constexpr uint32_t kMinTrouserAnkleVerts = 16u;
+} // namespace vivid_loader_detail
 
-inline bool tagShoeAndOutfitVertices(const render::Model& model,
-                                     std::vector<uint8_t>& isShoeVert,
-                                     std::vector<uint8_t>& isOutfitVert,
-                                     float& shoeMinY,
-                                     float& shoeMaxY) {
-    bool hasShoe = false;
-    bool hasOutfit = false;
+// Prevents hidden upper shoe-lining cuffs from poking through MakeHuman trouser hems (fit_shoes in fledge/cuts.fdg).
+inline void fixShoeTrouserPokeThrough(render::Model& model) {
+    std::vector<uint8_t> kinds(model.vertices.size(), 0u); // 1 a shoe, 2 the outfit
     for (const auto& mesh : model.meshes) {
         for (const auto& prim : mesh.primitives) {
             if (prim.material < 0 || static_cast<std::size_t>(prim.material) >= model.materials.size()) continue;
-            const std::string& mName = model.materials[static_cast<std::size_t>(prim.material)].name;
-            const bool isShoe = (mName == "Shoes");
-            const bool isOutfit = (mName == "Outfit");
-            if ((!isShoe && !isOutfit) || prim.firstIndex + prim.indexCount > model.indices.size()) continue;
+            const std::string& name = model.materials[static_cast<std::size_t>(prim.material)].name;
+            const uint8_t kind = name == "Shoes" ? 1u : name == "Outfit" ? 2u : 0u;
+            if (kind == 0u || prim.firstIndex + prim.indexCount > model.indices.size()) continue;
             for (uint32_t i = 0; i < prim.indexCount; ++i) {
                 const uint32_t vi = model.indices[prim.firstIndex + i];
-                if (vi >= model.vertices.size()) continue;
-                if (isShoe) {
-                    isShoeVert[vi] = 1u;
-                    shoeMinY = std::min(shoeMinY, model.vertices[vi].pos.y);
-                    shoeMaxY = std::max(shoeMaxY, model.vertices[vi].pos.y);
-                    hasShoe = true;
-                } else {
-                    isOutfitVert[vi] = 1u;
-                    hasOutfit = true;
-                }
+                if (vi < kinds.size()) kinds[vi] |= kind;
             }
         }
     }
-    return hasShoe && hasOutfit && (shoeMaxY - shoeMinY) >= 0.04f;
-}
-
-inline void computeTrouserAnkleCenters(const render::Model& model,
-                                       const std::vector<uint8_t>& isOutfitVert,
-                                       float cuffStartY,
-                                       float shoeMaxY,
-                                       render::float3 (&ankleCenter)[2],
-                                       uint32_t (&ankleCount)[2]) noexcept {
-    for (std::size_t i = 0; i < model.vertices.size(); ++i) {
-        if (!isOutfitVert[i]) continue;
-        const render::float3 p = model.vertices[i].pos;
-        if (p.y < cuffStartY - 0.02f || p.y > shoeMaxY + 0.06f) continue;
-        const int side = (p.x >= 0.0f) ? 0 : 1;
-        ankleCenter[side] += p;
-        ++ankleCount[side];
-    }
-    for (int s = 0; s < 2; ++s) {
-        if (ankleCount[s] > 0u) ankleCenter[s] = ankleCenter[s] * (1.0f / static_cast<float>(ankleCount[s]));
-    }
-}
-
-} // namespace vivid_loader_detail
-
-// Prevents hidden upper shoe-lining cuffs from poking through MakeHuman trouser hems.
-inline void fixShoeTrouserPokeThrough(render::Model& model) {
-    using namespace vivid_loader_detail;
-    if (model.vertices.empty() || model.indices.empty()) return;
-
-    std::vector<uint8_t> isShoeVert(model.vertices.size(), 0u);
-    std::vector<uint8_t> isOutfitVert(model.vertices.size(), 0u);
-    float shoeMinY = std::numeric_limits<float>::max();
-    float shoeMaxY = std::numeric_limits<float>::lowest();
-    if (!tagShoeAndOutfitVertices(model, isShoeVert, isOutfitVert, shoeMinY, shoeMaxY)) return;
-
-    const float cuffStartY = shoeMinY + (shoeMaxY - shoeMinY) * kShoeCuffStartFraction;
-    render::float3 ankleCenter[2]{{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
-    uint32_t ankleCount[2]{0u, 0u};
-    computeTrouserAnkleCenters(model, isOutfitVert, cuffStartY, shoeMaxY, ankleCenter, ankleCount);
-
-    const float cuffSpan = std::max(0.02f, shoeMaxY - cuffStartY);
-    for (std::size_t i = 0; i < model.vertices.size(); ++i) {
-        if (!isShoeVert[i] || model.vertices[i].pos.y <= cuffStartY) continue;
-        auto& v = model.vertices[i];
-        const int side = (v.pos.x >= 0.0f) ? 0 : 1;
-        if (ankleCount[side] < kMinTrouserAnkleVerts) continue;
-        const float t = std::clamp((v.pos.y - cuffStartY) / cuffSpan, 0.0f, 1.0f);
-        const float dx = v.pos.x - ankleCenter[side].x;
-        const float dz = v.pos.z - ankleCenter[side].z;
-        const float rad = std::hypot(dx, dz);
-        if (rad > 0.015f) {
-            const float inset = std::min(rad * kShoeInsetRadiusFactor, kMaxShoeInsetMeters) * t;
-            v.pos.x -= (dx / rad) * inset;
-            v.pos.z -= (dz / rad) * inset;
-        }
-    }
+    nemi_anatomy_shoes(called::numbers(model.vertices), called::bytes(kinds));
 }
 
 inline void retargetBundleMocap(VividModelBundle& bundle,

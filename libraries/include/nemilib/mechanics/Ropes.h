@@ -18,10 +18,11 @@ inline bool valid(const RopeEnd& e){
     if(e.anchor==RopeAnchor::Load&&(e.mass<=Real{}||e.mass>kPhysMaxMass))return false;
     return true;
 }
-inline bool valid(const RopeDef& d){
-    return d.id>0&&d.length>Real{}&&d.length<=kPhysMaxExtent&&d.segments>=1&&d.segments<=kPhysMaxSegments&&d.particleMass>=Real::fromRatio(1,1000)&&d.particleMass<=kPhysMaxMass
-        &&d.compliance>=Real{}&&d.compliance<=1_fx&&d.breakForce>=Real{}&&d.breakForce<=kPhysMaxForce&&valid(d.a)&&valid(d.b);
+namespace detail_ropes {
+inline std::array<int64_t,7> words(int64_t key,const RopeDef& d){return {key,d.segments,int64_t(d.a.anchor),int64_t(d.b.anchor),d.a.body,d.b.body,key!=d.id};}
+inline std::array<Real,12> numbers(const RopeDef& d){return {d.length,d.particleMass,d.compliance,d.breakForce,d.a.point.x,d.a.point.y,d.a.point.z,d.a.mass,d.b.point.x,d.b.point.y,d.b.point.z,d.b.mass};}
 }
+inline bool valid(const RopeDef& d){return fledge::soundRope<Real>(detail_ropes::words(d.id,d),detail_ropes::numbers(d));}
 inline bool valid(const RopeDefs& defs){if(defs.size()>kPhysMaxObjects)return false;for(const auto& [id,d]:defs)if(id!=d.id||!valid(d))return false;return true;}
 
 struct RopeInstance {std::vector<Vec3> points,velocities;RopeEnd a,b;Real tension{};bool broken=false;};
@@ -35,80 +36,45 @@ struct RopeInput {std::vector<RopeBodyPose> bodies;std::vector<RopeCommand> comm
 struct RopeStatus {int64_t rope=0;Real tension{};Vec3 endA{},endB{},pullA{},pullB{};bool broken=false;};
 struct RopeReport {std::vector<RopeStatus> ropes;std::vector<InteractionEvent> events;};
 
-inline bool ropePinned(const RopeEnd& e){return e.anchor==RopeAnchor::Point||e.anchor==RopeAnchor::Body;}
 // Points interpolated from a to b (the solver straightens or slackens them from the first tick).
 inline std::optional<RopeInstance> makeRope(const RopeDef& d,Vec3 a,Vec3 b){
-    if(!valid(d)||!physBounded(a)||!physBounded(b))return std::nullopt;
-    RopeInstance r;
-    r.a=d.a;
-    r.b=d.b;
-    if(d.a.anchor==RopeAnchor::Point)a=d.a.point;
-    if(d.b.anchor==RopeAnchor::Point)b=d.b.point;
-    for(uint32_t i=0;i<=d.segments;++i)r.points.push_back(a+(b-a)*Real::fromRatio(i,d.segments));
-    r.velocities.assign(r.points.size(),Vec3{});
+    if(d.segments>kPhysMaxSegments)return std::nullopt;
+    RopeInstance r;r.a=d.a;r.b=d.b;r.points.resize(d.segments+1);r.velocities.resize(d.segments+1);
+    static_assert(sizeof(Vec3)==3*sizeof(Real));
+    if(!fledge::hangRope<Real>(detail_ropes::words(d.id,d),detail_ropes::numbers(d),std::array<Real,6>{a.x,a.y,a.z,b.x,b.y,b.z},{&r.points.front().x,3*r.points.size()}))return std::nullopt;
     return r;
-}
-inline bool valid(const RopeInstance& r,const RopeDef& d){
-    if(r.points.size()!=d.segments+1||r.velocities.size()!=r.points.size()||!valid(r.a)||!valid(r.b)||r.tension<Real{})return false;
-    for(std::size_t i=0;i<r.points.size();++i)if(!physBounded(r.points[i])||!physBounded(r.velocities[i],kPhysMaxSpeed))return false;
-    return true;
-}
-inline bool valid(const RopeState& s,const RopeDefs& defs){
-    if(s.ropes.size()>kPhysMaxObjects)return false;
-    for(const auto& [id,r]:s.ropes){
-        auto d=defs.find(id);
-        if(d==defs.end()||!valid(r,d->second))return false;
-    }
-    return true;
-}
-inline Real ropeInverseMass(const RopeDef& d,const RopeEnd& e){
-    switch(e.anchor){case RopeAnchor::Point:case RopeAnchor::Body:return {};case RopeAnchor::Load:return 1_fx/e.mass;default:return 1_fx/d.particleMass;}
 }
 
 // One tick: commands (ascending rope, end; input order kept per end), then each intact rope in ascending id.
 // dt must be at least 1/1000 s. A Body end whose pose is missing keeps its last position. Broken ropes stop simulating (owner removes them).
+// The rules are in engine/fledge/ropes.fdg.
 inline std::optional<RopeReport> stepRopes(const InteractionConfig& c,const RopeDefs& defs,RopeState& state,uint32_t tick,Real dt,const RopeInput& input){
-    using K=InteractionEventKind;
-    if(!valid(c)||!physDtOk(dt)||dt<Real::fromRatio(1,1000)||!physTickOk(state.initialized,state.lastTick,tick)||!valid(defs)||!valid(state,defs))return std::nullopt;
-    if(input.bodies.size()>kPhysMaxObjects||input.commands.size()>kPhysMaxCommands)return std::nullopt;
-    std::map<int64_t,Vec3> bodies;for(const auto& p:input.bodies)if(p.body<=0||!physBounded(p.position)||!bodies.emplace(p.body,p.position).second)return std::nullopt;
-    auto commands=input.commands;for(const auto& x:commands)if(!state.ropes.contains(x.rope)||x.end>1||uint8_t(x.action)>1||(x.action==RopeAction::Attach&&(!valid(x.anchor)||x.anchor.anchor==RopeAnchor::Free)))return std::nullopt;
-    std::stable_sort(commands.begin(),commands.end(),[](const auto& a,const auto& b){return a.rope!=b.rope?a.rope<b.rope:a.end<b.end;});
-    auto s=state;s.initialized=true;s.lastTick=tick;RopeReport report;auto& ev=report.events;
-    for(const auto& x:commands){
-        auto& r=s.ropes.at(x.rope);if(r.broken)continue;auto& end=x.end?r.b:r.a;auto& p=x.end?r.points.back():r.points.front();
-        if(x.action==RopeAction::Detach){if(end.anchor!=RopeAnchor::Free){end=RopeEnd{};ev.push_back({K::RopeDetached,x.rope,x.end,0,0,p});}continue;}
-        end=x.anchor;if(end.anchor==RopeAnchor::Point)p=end.point;if(end.anchor==RopeAnchor::Body){auto it=bodies.find(end.body);if(it!=bodies.end())p=it->second;}
-        (x.end?r.velocities.back():r.velocities.front())={};ev.push_back({K::RopeAttached,x.rope,end.body,int64_t(end.anchor),0,p});
+    std::optional<RopeReport> out;
+    if(!physTickOk(state.initialized,state.lastTick,tick)||input.bodies.size()>kPhysMaxObjects||input.commands.size()>kPhysMaxCommands)return out;
+    PhysRoom room;const auto ropes=room.rows(),now=room.rows(),who=room.rows(),change=room.rows();auto &beads=room.places(),&speeds=room.places(),&shown=room.places();
+    {auto* w=fledge::rowEnd(ropes.words,7*defs.size());auto* n=fledge::rowEnd(ropes.numbers,12*defs.size());
+    for(const auto& [id,d]:defs){w=std::ranges::copy(detail_ropes::words(id,d),w).out;n=std::ranges::copy(detail_ropes::numbers(d),n).out;}}
+    const auto end=[](PhysPlaces& to,const RopeEnd& e){fledge::rowAdd(to,e.point.x,e.point.y,e.point.z,e.mass);};
+    for(const auto& [id,r]:state.ropes){
+        const auto from=int64_t(beads.size()/3);const bool odd=r.points.size()!=r.velocities.size();
+        if(!odd&&!r.points.empty()){const Real *p=&r.points.front().x,*v=&r.velocities.front().x;beads.insert(beads.end(),p,p+3*r.points.size());speeds.insert(speeds.end(),v,v+3*r.points.size());}
+        fledge::rowAdd(now.words,id,int64_t(r.a.anchor),int64_t(r.b.anchor),r.a.body,r.b.body,r.broken,from,int64_t(beads.size()/3),odd);end(now.numbers,r.a);end(now.numbers,r.b);now.numbers.push_back(r.tension);
     }
-    const Real invDt=1_fx/dt,invDt2=invDt*invDt,damping=1_fx-Real::fromRatio(c.ropeDampingMilli,1000);
-    for(auto& [id,r]:s.ropes){
-        const auto& d=defs.at(id);if(r.broken){report.ropes.push_back({id,{},r.points.front(),r.points.back(),{},{},true});continue;}
-        const std::size_t n=r.points.size();std::vector<Real> w(n,1_fx/d.particleMass);w.front()=ropeInverseMass(d,r.a);w.back()=ropeInverseMass(d,r.b);
-        auto pin=[&](const RopeEnd& e,Vec3& p){if(e.anchor==RopeAnchor::Point)p=e.point;else if(e.anchor==RopeAnchor::Body){auto it=bodies.find(e.body);if(it!=bodies.end())p=it->second;}};
-        auto old=r.points;
-        for(std::size_t i=0;i<n;++i){
-            if(w[i] == Real{}){r.velocities[i]={};continue;}
-            r.velocities[i]=physClampSpeed((r.velocities[i]-Vec3{Real{},c.gravity*dt,Real{}})*damping);r.points[i]=physClampPosition(r.points[i]+r.velocities[i]*dt);
-        }
-        pin(r.a,r.points.front());pin(r.b,r.points.back());
-        const Real rest=d.length/int64_t(d.segments),alpha=d.compliance*invDt2;std::vector<Real> lambda(n-1);
-        for(uint32_t k=0;k<c.ropeIterations;++k)for(std::size_t i=0;i+1<n;++i){
-            auto delta=r.points[i+1]-r.points[i];auto len=delta.length();auto err=len-rest;if(err<=Real{}||len == Real{})continue;
-            auto sum=w[i]+w[i+1]+alpha;if(sum == Real{})continue;
-            auto dl=(Real{}-err-alpha*lambda[i])/sum;lambda[i]+=dl;auto dir=delta/len;
-            r.points[i]=r.points[i]-dir*(w[i]*dl);r.points[i+1]=r.points[i+1]+dir*(w[i+1]*dl);
-        }
-        Real tension{};for(auto l:lambda)tension=fxMax(tension,(Real{}-l)*invDt2);
-        for(std::size_t i=0;i<n;++i)if(q16(w[i]))r.velocities[i]=physClampSpeed((r.points[i]-old[i])*invDt);
-        r.tension=tension;
-        auto pull=[&](std::size_t at,std::size_t to){auto dlt=r.points[to]-r.points[at];return dlt==Vec3{}?Vec3{}:fxNormalize(dlt)*(Real{}-lambda[std::min(at,to)])*invDt2;};
-        RopeStatus status{id,tension,r.points.front(),r.points.back(),pull(0,1),pull(n-1,n-2),false};
-        if(q16(d.breakForce)&&tension>d.breakForce){
-            r.broken=true;status.broken=true;ev.push_back({K::RopeBroken,id,0,physMilli(tension),0,r.points[n/2]});
-        }
-        report.ropes.push_back(status);
+    std::vector<const RopeBodyPose*> poses;poses.reserve(input.bodies.size());for(const auto& p:input.bodies)poses.push_back(&p);
+    std::sort(poses.begin(),poses.end(),[](const auto* a,const auto* b){return a->body<b->body;});
+    for(const auto* p:poses){who.words.push_back(p->body);physPut(who.numbers,p->position);}
+    std::vector<const RopeCommand*> order;order.reserve(input.commands.size());for(const auto& x:input.commands)order.push_back(&x);
+    std::stable_sort(order.begin(),order.end(),[](const auto* a,const auto* b){return a->rope!=b->rope?a->rope<b->rope:a->end<b->end;});
+    for(const auto* x:order){fledge::rowAdd(change.words,x->rope,x->end,int64_t(x->action),int64_t(x->anchor.anchor),x->anchor.body);end(change.numbers,x->anchor);}
+    shown.resize(13*state.ropes.size());fledge::HandTold<Real> told{room.row(),room.places()};told.room(order.size()+state.ropes.size());
+    if(!fledge::stepRopeRows(interactionLaws(c),ropes,now,beads,speeds,dt,who,change,shown,told))return out;
+    auto& report=out.emplace();physEvents(report.events,told);report.ropes.reserve(state.ropes.size());
+    const int64_t* w=now.words.data();const Real *n=now.numbers.data(),*t=shown.data();
+    for(auto& [id,r]:state.ropes){
+        r.a={RopeAnchor(w[1]),physAt(n),w[3],n[3]};r.b={RopeAnchor(w[2]),physAt(n+4),w[4],n[7]};r.tension=n[8];r.broken=w[5]!=0;
+        std::copy_n(beads.data()+3*w[6],3*r.points.size(),&r.points.front().x);std::copy_n(speeds.data()+3*w[6],3*r.points.size(),&r.velocities.front().x);
+        report.ropes.push_back({id,t[0],physAt(t+1),physAt(t+4),physAt(t+7),physAt(t+10),r.broken});w+=9;n+=9;t+=13;
     }
-    state=std::move(s);return report;
+    state.lastTick=tick;state.initialized=true;return out;
 }
 }

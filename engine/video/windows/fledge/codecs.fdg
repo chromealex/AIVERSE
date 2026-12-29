@@ -1,0 +1,476 @@
+// H.264, HEVC and AAC through the transforms of Media Foundation: the decoders and encoders that Windows has. windows.fdg is made by
+// bind.sh; its functions with an underscore are the methods themselves, which give the HRESULT.
+// GPU-TWIN: exempt - input and output of the codecs of the system.
+use com
+use media_foundation/windows as w
+
+extern fn _copy(to, from: ptr, bytes: long) -> ptr = "memcpy"
+
+// Places in the memory of a codec
+const TRANSFORM = 0
+const COM = 8 // whether to close COM and Media Foundation again
+const STARTED = 12
+const WIDTH = 16
+const HEIGHT = 20
+const STRIDE = 24
+const LEFT = 28 // the part of the picture that is shown
+const TOP = 32
+const SHOWN = 36
+const LINES = 40
+const RANGE = 44 // plus 1: 0 not said, 1 limited, 2 whole
+const RATE = 48
+const CHANNELS = 52
+const KEY = 64
+const VALUE = 80
+const SLOT = 96
+const ROOM = 104
+const RESULT = 112 // MFT_OUTPUT_DATA_BUFFER
+const STATUS = 144
+const INFO = 148 // MFT_OUTPUT_STREAM_INFO
+const AREA = 160 // MFVideoArea
+const WANTED = 176 // MFT_REGISTER_TYPE_INFO
+const BYTES = 208
+
+fn _at(s: ptr, place: long) -> ptr { return com.offset(s, place) }
+
+fn _guid(s: ptr, place: long, g: com.GUID) -> ptr {
+	com.put_guid(s, place, g)
+	return _at(s, place)
+}
+
+fn _drop(p: ptr) {
+	if !com.is_null(p) { com.release(p) }
+}
+
+// A new object in the slot, or null
+fn _made(s: ptr, hr: int) -> ptr { return hr<0 ? com.null() : com.get_ptr(s, SLOT) }
+
+fn _slot(s: ptr) -> ptr {
+	com.put_ptr(s, SLOT, com.null())
+	return _at(s, SLOT)
+}
+
+fn _put_u32(s, on: ptr, key: com.GUID, v: long) { w._IMFAttributes_SetUINT32(on, _guid(s, KEY, key), v) }
+
+fn _put_pair(s, on: ptr, key: com.GUID, high, low: int) { w._IMFAttributes_SetUINT64(on, _guid(s, KEY, key), u64(high)<<32|u64(low)) }
+
+fn _put_guid(s, on: ptr, key, v: com.GUID) { w._IMFAttributes_SetGUID(on, _guid(s, KEY, key), _guid(s, VALUE, v)) }
+
+// A number of 32 bits, `other` when it is not there
+fn _u32(s, on: ptr, key: com.GUID, other: long) -> long {
+	return w._IMFAttributes_GetUINT32(on, _guid(s, KEY, key), _at(s, VALUE))<0 ? other : com.get_u32(s, VALUE)
+}
+
+fn _is(s, kind: ptr, subtype: com.GUID) -> bool {
+	com.put_guid(s, VALUE, com.GUID { lo: 0, hi: 0 })
+	w._IMFAttributes_GetGUID(kind, _guid(s, KEY, w.MF_MT_SUBTYPE()), _at(s, VALUE))
+	let found = com.get_guid(s, VALUE)
+	return found.lo==subtype.lo&&found.hi==subtype.hi
+}
+
+fn _kind(s: ptr, major, subtype: com.GUID) -> ptr {
+	let kind = _made(s, w._MFCreateMediaType(_slot(s)))
+	if !com.is_null(kind) {
+		_put_guid(s, kind, w.MF_MT_MAJOR_TYPE(), major)
+		_put_guid(s, kind, w.MF_MT_SUBTYPE(), subtype)
+	}
+	return kind
+}
+
+// Finds a transform of the category that takes (or gives) this kind of data.
+fn _open(s: ptr, category, major, subtype: com.GUID, encoder: bool) -> bool {
+	close(s) // an encoder may begin again
+	com.put_i32(s, COM, w._CoInitializeEx(com.null(), 0)>=0 ? 1 : 0) // a thread that has another kind of COM keeps it
+	com.put_i32(s, STARTED, w._MFStartup(w.MF_VERSION, w.MFSTARTUP_LITE)>=0 ? 1 : 0)
+	if com.get_i32(s, STARTED)==0 { return false }
+	let nothing = com.null()
+	let wanted = _guid(s, WANTED, major)
+	com.put_guid(s, WANTED+16, subtype)
+	let how = w.MFT_ENUM_FLAG_SYNCMFT|w.MFT_ENUM_FLAG_LOCALMFT|w.MFT_ENUM_FLAG_SORTANDFILTER
+	com.put_u32(s, STATUS, 0)
+	if w._MFTEnumEx(_guid(s, KEY, category), how, encoder ? nothing : wanted, encoder ? wanted : nothing, _slot(s), _at(s, STATUS))<0 { return false }
+	let list = com.get_ptr(s, SLOT)
+	for i in 0..int(com.get_u32(s, STATUS)) {
+		let one = com.get_ptr(list, long(i)*8)
+		if com.is_null(com.get_ptr(s, TRANSFORM)) {
+			if w._IMFActivate_ActivateObject(one, _guid(s, KEY, w.IMFTransform_iid()), _at(s, TRANSFORM))<0 { com.put_ptr(s, TRANSFORM, nothing) }
+		}
+		com.release(one)
+	}
+	w._CoTaskMemFree(list)
+	return !com.is_null(com.get_ptr(s, TRANSFORM))
+}
+
+fn close(s: ptr) {
+	_drop(com.get_ptr(s, TRANSFORM))
+	com.put_ptr(s, TRANSFORM, com.null())
+	if com.get_i32(s, STARTED)!=0 { w._MFShutdown() }
+	if com.get_i32(s, COM)!=0 { w._CoUninitialize() }
+	com.put_i32(s, STARTED, 0)
+	com.put_i32(s, COM, 0)
+}
+
+fn _say(s: ptr, message: int) { w._IMFTransform_ProcessMessage(com.get_ptr(s, TRANSFORM), message, 0) }
+
+fn _begin(s: ptr) -> bool {
+	_say(s, w.MFT_MESSAGE_NOTIFY_BEGIN_STREAMING)
+	_say(s, w.MFT_MESSAGE_NOTIFY_START_OF_STREAM)
+	return true
+}
+
+// After a jump the next sample stands alone.
+fn reset(s: ptr, pictures: bool) {
+	_say(s, w.MFT_MESSAGE_COMMAND_FLUSH)
+	if pictures { _say(s, w.MFT_MESSAGE_NOTIFY_START_OF_STREAM) }
+}
+
+// No more samples come: what is late may be taken now.
+fn flush(s: ptr) {
+	_say(s, w.MFT_MESSAGE_NOTIFY_END_OF_STREAM)
+	_say(s, w.MFT_MESSAGE_COMMAND_DRAIN)
+}
+
+fn _set_input(s, kind: ptr) -> bool { return w._IMFTransform_SetInputType(com.get_ptr(s, TRANSFORM), 0, kind, 0)>=0 }
+
+fn _set_output(s, kind: ptr) -> bool { return w._IMFTransform_SetOutputType(com.get_ptr(s, TRANSFORM), 0, kind, 0)>=0 }
+
+// The first output that the decoder offers in this format, chosen; the caller releases it.
+fn _choose(s: ptr, format: com.GUID) -> ptr {
+	var i = 0
+	while true {
+		let kind = _made(s, w._IMFTransform_GetOutputAvailableType(com.get_ptr(s, TRANSFORM), 0, i, _slot(s)))
+		if com.is_null(kind) { return kind }
+		if _is(s, kind, format) {
+			if _set_output(s, kind) { return kind }
+			com.release(kind)
+			return com.null()
+		}
+		com.release(kind)
+		i += 1
+	}
+	return com.null()
+}
+
+fn _choose_nv12(s: ptr) -> bool {
+	let kind = _choose(s, w.MFVideoFormat_NV12())
+	if com.is_null(kind) { return false }
+	com.put_u64(s, VALUE, 0)
+	w._IMFAttributes_GetUINT64(kind, _guid(s, KEY, w.MF_MT_FRAME_SIZE()), _at(s, VALUE))
+	let height = com.get_i32(s, VALUE)
+	let width = com.get_i32(s, VALUE+4)
+	let told = w._IMFAttributes_GetUINT32(kind, _guid(s, KEY, w.MF_MT_DEFAULT_STRIDE()), _at(s, VALUE))>=0
+	com.put_i32(s, STRIDE, max(told ? com.get_i32(s, VALUE) : width, width))
+	com.put_i32(s, WIDTH, width)
+	com.put_i32(s, HEIGHT, height)
+	let part = w._IMFAttributes_GetBlob(kind, _guid(s, KEY, w.MF_MT_MINIMUM_DISPLAY_APERTURE()), _at(s, AREA), 16, com.null())>=0
+	com.put_i32(s, LEFT, part ? com.get_i16(s, AREA+2) : 0) // MFOffset: 16 bits of fraction, then the whole number
+	com.put_i32(s, TOP, part ? com.get_i16(s, AREA+6) : 0)
+	com.put_i32(s, SHOWN, part ? com.get_i32(s, AREA+8) : width)
+	com.put_i32(s, LINES, part ? com.get_i32(s, AREA+12) : height)
+	let range = _u32(s, kind, w.MF_MT_VIDEO_NOMINAL_RANGE(), -1)
+	if range>=0 { com.put_i32(s, RANGE, range==w.MFNominalRange_0_255 ? 2 : 1) }
+	com.release(kind)
+	return true
+}
+
+fn open_pictures(s: ptr, hevc: bool, width, height: int) -> bool {
+	let format = hevc ? w.MFVideoFormat_HEVC() : w.MFVideoFormat_H264()
+	if !_open(s, w.MFT_CATEGORY_VIDEO_DECODER(), w.MFMediaType_Video(), format, false) { return false }
+	let kind = _kind(s, w.MFMediaType_Video(), format)
+	if com.is_null(kind) { return false }
+	_put_pair(s, kind, w.MF_MT_FRAME_SIZE(), width, height)
+	_put_u32(s, kind, w.MF_MT_INTERLACE_MODE(), w.MFVideoInterlace_Progressive)
+	let ok = _set_input(s, kind)&&_choose_nv12(s)
+	com.release(kind)
+	return ok&&_begin(s)
+}
+
+// `config`: the AudioSpecificConfig behind the 12 bytes of HEAACWAVEINFO that follow WAVEFORMATEX.
+fn open_sound(s: ptr, rate, channels: int, config: ptr, size: int) -> bool {
+	if !_open(s, w.MFT_CATEGORY_AUDIO_DECODER(), w.MFMediaType_Audio(), w.MFAudioFormat_AAC(), false) { return false }
+	let kind = _kind(s, w.MFMediaType_Audio(), w.MFAudioFormat_AAC())
+	if com.is_null(kind) { return false }
+	_put_u32(s, kind, w.MF_MT_AUDIO_SAMPLES_PER_SECOND(), rate)
+	_put_u32(s, kind, w.MF_MT_AUDIO_NUM_CHANNELS(), channels)
+	_put_u32(s, kind, w.MF_MT_AAC_PAYLOAD_TYPE(), 0) // bare access units
+	w._IMFAttributes_SetBlob(kind, _guid(s, KEY, w.MF_MT_USER_DATA()), config, size)
+	let taken = _set_input(s, kind)
+	com.release(kind)
+	if !taken { return false }
+	let out = _choose(s, w.MFAudioFormat_Float())
+	if com.is_null(out) { return false }
+	let real_rate = _u32(s, out, w.MF_MT_AUDIO_SAMPLES_PER_SECOND(), 0)
+	let real_channels = _u32(s, out, w.MF_MT_AUDIO_NUM_CHANNELS(), 0)
+	com.release(out)
+	com.put_i32(s, RATE, real_rate!=0 ? int(real_rate) : rate)
+	com.put_i32(s, CHANNELS, real_channels!=0 ? int(real_channels) : channels)
+	return _begin(s)
+}
+
+// A sample with an open buffer of this size, whose memory is in ROOM; null when Windows has none. `_send` closes it.
+fn _sample(s: ptr, size: long) -> ptr {
+	let sample = _made(s, w._MFCreateSample(_slot(s)))
+	if com.is_null(sample) { return sample }
+	let buffer = _made(s, w._MFCreateMemoryBuffer(size, _slot(s)))
+	if !com.is_null(buffer) {
+		if w._IMFMediaBuffer_Lock(buffer, _at(s, ROOM), com.null(), com.null())>=0 {
+			com.put_ptr(s, SLOT, buffer)
+			return sample
+		}
+		com.release(buffer)
+	}
+	com.release(sample)
+	return com.null()
+}
+
+// Times are in microseconds here and in tenths of them there. 1: taken, 0: failed, 2: the results must be taken first.
+fn _send(s, sample: ptr, size, time, length: long, key: bool) -> int {
+	let buffer = com.get_ptr(s, SLOT)
+	w._IMFMediaBuffer_Unlock(buffer)
+	w._IMFMediaBuffer_SetCurrentLength(buffer, size)
+	w._IMFSample_AddBuffer(sample, buffer)
+	com.release(buffer)
+	w._IMFSample_SetSampleTime(sample, time*10)
+	if length>=0 { w._IMFSample_SetSampleDuration(sample, length*10) }
+	if key { _put_u32(s, sample, w.MFSampleExtension_CleanPoint(), 1) }
+	let hr = w._IMFTransform_ProcessInput(com.get_ptr(s, TRANSFORM), 0, sample, 0)
+	com.release(sample)
+	return hr==w.MF_E_NOTACCEPTING ? 2 : hr<0 ? 0 : 1
+}
+
+fn put(s, data: ptr, size: int, time, length: long, key: bool) -> int {
+	let sample = _sample(s, size)
+	if com.is_null(sample) { return 0 }
+	_copy(com.get_ptr(s, ROOM), data, size)
+	return _send(s, sample, size, time, length, key)
+}
+
+// NV12 whose rows may have room behind them
+fn put_picture(s, light, color: ptr, stride, color_stride, width, height: int, time, length: long) -> int {
+	let row = long(width)
+	let size = row*height*3/2
+	let sample = _sample(s, size)
+	if com.is_null(sample) { return 0 }
+	let to = com.get_ptr(s, ROOM)
+	for y in 0..height { _copy(_at(to, row*y), _at(light, long(stride)*y), row) }
+	for y in 0..height/2 { _copy(_at(to, row*(height+y)), _at(color, long(color_stride)*y), row) }
+	return _send(s, sample, size, time, length, false)
+}
+
+// Asks for one result: an HRESULT, and the sample in SLOT or null.
+fn _pull(s: ptr, least: int) -> int {
+	let transform = com.get_ptr(s, TRANSFORM)
+	let nothing = com.null()
+	com.put_ptr(s, SLOT, nothing)
+	if w._IMFTransform_GetOutputStreamInfo(transform, 0, _at(s, INFO))<0 { return -1 }
+	let brings = com.get_u32(s, INFO)&(0x100|0x200)!=0 // MFT_OUTPUT_STREAM_PROVIDES_SAMPLES or CAN_PROVIDE
+	var sample = nothing
+	if !brings {
+		sample = _made(s, w._MFCreateSample(_slot(s)))
+		if com.is_null(sample) { return -1 }
+		let size = com.get_u32(s, INFO+4)
+		let buffer = _made(s, w._MFCreateMemoryBuffer(size!=0 ? size : long(least), _slot(s)))
+		let added = !com.is_null(buffer)&&w._IMFSample_AddBuffer(sample, buffer)>=0
+		_drop(buffer)
+		com.put_ptr(s, SLOT, nothing)
+		if !added {
+			com.release(sample)
+			return -1
+		}
+	}
+	com.put_i64(s, RESULT, 0)
+	com.put_ptr(s, RESULT+8, sample)
+	com.put_i64(s, RESULT+16, 0)
+	com.put_ptr(s, RESULT+24, nothing)
+	let hr = w._IMFTransform_ProcessOutput(transform, 0, 1, _at(s, RESULT), _at(s, STATUS))
+	_drop(com.get_ptr(s, RESULT+24)) // events
+	com.put_ptr(s, SLOT, brings ? com.get_ptr(s, RESULT+8) : sample)
+	return hr
+}
+
+// The memory of a sample in ROOM and its bytes in STATUS. Gives the open buffer, which `_done` closes, or null.
+fn _bytes(s, sample: ptr) -> ptr {
+	let buffer = _made(s, w._IMFSample_ConvertToContiguousBuffer(sample, _slot(s)))
+	if com.is_null(buffer) { return buffer }
+	com.put_u32(s, STATUS, 0)
+	if w._IMFMediaBuffer_Lock(buffer, _at(s, ROOM), com.null(), _at(s, STATUS))>=0 { return buffer }
+	com.release(buffer)
+	return com.null()
+}
+
+fn _done(buffer: ptr) {
+	w._IMFMediaBuffer_Unlock(buffer)
+	com.release(buffer)
+}
+
+// Time and length of a sample in microseconds, `other` when it has none
+fn _time(s, sample: ptr, other: long) -> long {
+	com.put_i64(s, VALUE, 0)
+	return w._IMFSample_GetSampleTime(sample, _at(s, VALUE))<0 ? other : com.get_i64(s, VALUE)/10
+}
+
+fn _length(s, sample: ptr) -> long {
+	com.put_i64(s, VALUE, 0)
+	return w._IMFSample_GetSampleDuration(sample, _at(s, VALUE))<0 ? 0 : com.get_i64(s, VALUE)/10
+}
+
+// Gives all pictures that are ready. False after an error.
+fn pictures(s: ptr, frame: fn(ptr, ptr, int, int, int, int, long, long)) -> bool {
+	for turn in 0..64 {
+		let hr = _pull(s, 1048576)
+		let sample = com.get_ptr(s, SLOT)
+		var ok = false
+		if hr==w.MF_E_TRANSFORM_STREAM_CHANGE { ok = _choose_nv12(s) } else if hr>=0&&!com.is_null(sample) { ok = _picture(s, sample, frame) }
+		_drop(sample)
+		if hr==w.MF_E_TRANSFORM_NEED_MORE_INPUT { return true }
+		if !ok { return false }
+	}
+	return true
+}
+
+fn _picture(s, sample: ptr, frame: fn(ptr, ptr, int, int, int, int, long, long)) -> bool {
+	let buffer = _bytes(s, sample)
+	if com.is_null(buffer) { return false }
+	let data = com.get_ptr(s, ROOM)
+	let size = com.get_u32(s, STATUS)
+	let stride = long(com.get_i32(s, STRIDE))
+	let height = long(com.get_i32(s, HEIGHT))
+	let left = com.get_i32(s, LEFT)
+	let top = com.get_i32(s, TOP)
+	let width = com.get_i32(s, SHOWN)
+	let lines = com.get_i32(s, LINES)
+	let ok = width>0&&lines>0&&stride*(height+(height+1)/2)<=size
+	if ok {
+		let light = _at(data, stride*top+left)
+		let color = _at(data, stride*(height+top/2)+left/2*2)
+		frame(light, color, int(stride), width, lines, com.get_i32(s, RANGE)-1, _time(s, sample, 0), _length(s, sample))
+	}
+	_done(buffer)
+	return ok
+}
+
+// Gives all sound that is ready; `time` is for a block that has none.
+fn sound(s: ptr, time: long, block: fn(ptr, int, int, int, long)) -> bool {
+	for turn in 0..16 {
+		let hr = _pull(s, 1048576)
+		let sample = com.get_ptr(s, SLOT)
+		var ok = false
+		if hr>=0&&!com.is_null(sample) {
+			let buffer = _bytes(s, sample)
+			ok = !com.is_null(buffer)
+			if ok {
+				block(com.get_ptr(s, ROOM), int(com.get_u32(s, STATUS)), com.get_i32(s, RATE), com.get_i32(s, CHANNELS), _time(s, sample, time))
+				_done(buffer)
+			}
+		}
+		_drop(sample)
+		if hr==w.MF_E_TRANSFORM_NEED_MORE_INPUT { return true }
+		if !ok { return false }
+	}
+	return true
+}
+
+fn _put_shape(s, kind: ptr, width, height, frames, per: int) {
+	_put_pair(s, kind, w.MF_MT_FRAME_SIZE(), width, height)
+	_put_pair(s, kind, w.MF_MT_FRAME_RATE(), max(1, frames), max(1, per))
+	_put_pair(s, kind, w.MF_MT_PIXEL_ASPECT_RATIO(), 1, 1)
+	_put_u32(s, kind, w.MF_MT_INTERLACE_MODE(), w.MFVideoInterlace_Progressive)
+}
+
+// H.264 from NV12: `frames` pictures in `per` seconds, a whole picture every `keys`.
+fn start_pictures(s: ptr, width, height, frames, per, kilobits, keys: int, header: fn(ptr, int)) -> bool {
+	if !_open(s, w.MFT_CATEGORY_VIDEO_ENCODER(), w.MFMediaType_Video(), w.MFVideoFormat_H264(), true) { return false }
+	let out = _kind(s, w.MFMediaType_Video(), w.MFVideoFormat_H264())
+	if com.is_null(out) { return false }
+	_put_u32(s, out, w.MF_MT_AVG_BITRATE(), long(max(100, kilobits))*1000&0xffffffff)
+	_put_shape(s, out, width, height, frames, per)
+	_put_u32(s, out, w.MF_MT_MPEG2_PROFILE(), 100) // eAVEncH264VProfile_High
+	_put_u32(s, out, w.MF_MT_MAX_KEYFRAME_SPACING(), max(1, keys))
+	_put_u32(s, out, w.MF_MT_YUV_MATRIX(), w.MFVideoTransferMatrix_BT709)
+	_put_u32(s, out, w.MF_MT_VIDEO_NOMINAL_RANGE(), w.MFNominalRange_16_235)
+	var ok = _set_output(s, out)
+	if !ok { // some encoders refuse High: let them choose
+		w._IMFAttributes_DeleteItem(out, _guid(s, KEY, w.MF_MT_MPEG2_PROFILE()))
+		ok = _set_output(s, out)
+	}
+	com.release(out)
+	if !ok { return false }
+	let input = _kind(s, w.MFMediaType_Video(), w.MFVideoFormat_NV12())
+	if com.is_null(input) { return false }
+	_put_shape(s, input, width, height, frames, per)
+	ok = _set_input(s, input)
+	com.release(input)
+	if !ok { return false }
+	let transform = com.get_ptr(s, TRANSFORM)
+	let own = _made(s, w._IMFTransform_GetAttributes(transform, _slot(s)))
+	if !com.is_null(own) {
+		_put_u32(s, own, w.MF_LOW_LATENCY(), 1) // pictures come out in order
+		com.release(own)
+	}
+	let chosen = _made(s, w._IMFTransform_GetOutputCurrentType(transform, 0, _slot(s)))
+	if !com.is_null(chosen) {
+		com.put_u32(s, VALUE, 0)
+		let there = w._IMFAttributes_GetBlobSize(chosen, _guid(s, KEY, w.MF_MT_MPEG_SEQUENCE_HEADER()), _at(s, VALUE))>=0
+		let size = com.get_u32(s, VALUE)
+		if there&&size>0 {
+			let room = com.alloc(size)
+			if w._IMFAttributes_GetBlob(chosen, _guid(s, KEY, w.MF_MT_MPEG_SEQUENCE_HEADER()), room, size, com.null())>=0 { header(room, int(size)) }
+			com.free(room)
+		}
+		com.release(chosen)
+	}
+	return _begin(s)
+}
+
+// AAC from 16-bit sound
+fn start_sound(s: ptr, rate, channels: int) -> bool {
+	if !_open(s, w.MFT_CATEGORY_AUDIO_ENCODER(), w.MFMediaType_Audio(), w.MFAudioFormat_AAC(), true) { return false }
+	let out = _kind(s, w.MFMediaType_Audio(), w.MFAudioFormat_AAC())
+	if com.is_null(out) { return false }
+	_put_sound(s, out, rate, channels)
+	_put_u32(s, out, w.MF_MT_AUDIO_AVG_BYTES_PER_SECOND(), channels>1 ? 20000 : 12000) // 160 or 96 kbit/s
+	_put_u32(s, out, w.MF_MT_AAC_PAYLOAD_TYPE(), 0) // bare access units
+	var ok = _set_output(s, out)
+	com.release(out)
+	if !ok { return false }
+	let input = _kind(s, w.MFMediaType_Audio(), w.MFAudioFormat_PCM())
+	if com.is_null(input) { return false }
+	_put_sound(s, input, rate, channels)
+	_put_u32(s, input, w.MF_MT_AUDIO_BLOCK_ALIGNMENT(), 2*channels)
+	_put_u32(s, input, w.MF_MT_AUDIO_AVG_BYTES_PER_SECOND(), 2*long(channels)*rate&0xffffffff)
+	ok = _set_input(s, input)
+	com.release(input)
+	return ok&&_begin(s)
+}
+
+fn _put_sound(s, kind: ptr, rate, channels: int) {
+	_put_u32(s, kind, w.MF_MT_AUDIO_BITS_PER_SAMPLE(), 16)
+	_put_u32(s, kind, w.MF_MT_AUDIO_SAMPLES_PER_SECOND(), rate)
+	_put_u32(s, kind, w.MF_MT_AUDIO_NUM_CHANNELS(), channels)
+}
+
+// Gives all samples that the encoder has ready.
+fn encoded(s: ptr, sample: fn(ptr, int, long, long, long, bool)) -> bool {
+	for turn in 0..1024 {
+		let hr = _pull(s, 2097152)
+		let one = com.get_ptr(s, SLOT)
+		var ok = hr==w.MF_E_TRANSFORM_STREAM_CHANGE
+		if hr>=0&&!com.is_null(one) {
+			let buffer = _bytes(s, one)
+			ok = !com.is_null(buffer)
+			if ok {
+				let size = int(com.get_u32(s, STATUS))
+				let data = com.get_ptr(s, ROOM)
+				let time = _time(s, one, 0)
+				let there = w._IMFAttributes_GetUINT64(one, _guid(s, KEY, w.MFSampleExtension_DecodeTimestamp()), _at(s, VALUE))>=0
+				let decoding = there ? com.get_i64(s, VALUE)/10 : time
+				sample(data, size, time, decoding, _length(s, one), _u32(s, one, w.MFSampleExtension_CleanPoint(), 0)!=0)
+				_done(buffer)
+			}
+		}
+		_drop(one)
+		if hr==w.MF_E_TRANSFORM_NEED_MORE_INPUT { return true }
+		if !ok { return false }
+	}
+	return true
+}
