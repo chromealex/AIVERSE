@@ -49,16 +49,6 @@ fn _has(d: rows.Doc, o: rows.At, name: str) -> bool = rows.value_of(d, o, name).
 
 fn _list(d: rows.Doc, o: rows.At, name: str) -> [rows.At] = rows.list_of(d, rows.value_of(d, o, name))
 
-// A number for the summary: without zeros at the end.
-fn _short(v: f64, places: int) -> str {
-	let s = amounts.decimal(v, places)
-	var end = len(s)
-	while s[end-1]=='0' { end-- }
-	if s[end-1]=='.' { end-- }
-	let short = s[0..end]
-	return short=="-0" ? "0" : short
-}
-
 // ---- runs
 
 // `kinds`: the kinds of its incidents.
@@ -124,7 +114,7 @@ fn _stats(all: [f64]) -> data.Node {
 	return out
 }
 
-fn _number_node(v: f64, places: int) -> data.Node = data.Node { kind: data.NUMBER, text: _short(v, places), names: [], items: [] }
+fn _number_node(v: f64, places: int) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(v, places), names: [], items: [] }
 
 fn _truth_node(v: bool) -> data.Node = data.Node { kind: data.TRUTH, text: v ? "true" : "false", names: [], items: [] }
 

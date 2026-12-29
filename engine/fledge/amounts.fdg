@@ -24,6 +24,16 @@ fn decimal(v: f64, places: int) -> str {
 	return $"{sign}{whole}.{places==3&&digits<100 ? "0" : ""}{places>=2&&digits<10 ? "0" : ""}{digits}"
 }
 
+// The same without zeros at the end, for documents.
+fn short(v: f64, places: int) -> str {
+	let s = decimal(v, places)
+	var end = len(s)
+	while s[end-1]=='0' { end-- }
+	if s[end-1]=='.' { end-- }
+	let out = s[0..end]
+	return out=="-0" ? "0" : out
+}
+
 // `n`/`unit` with `digits` places after the point, halves to the even one.
 fn ratio(n, unit: long, digits: int) -> str {
 	let tens: long = digits==1 ? 10 : 100

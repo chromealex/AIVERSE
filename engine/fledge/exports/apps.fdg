@@ -4,6 +4,9 @@ use foresight
 use game_data
 use game_rows
 use match_rules as rules
+use mechanic_blocks as blocks
+use mechanic_plan
+use mechanic_words
 use planet_map
 use playtest_report
 use real
@@ -202,3 +205,26 @@ fn _listed(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc {
 @export(nemi_fdg_playtest_html) fn playtest_html(texts: [u8], spots: [game_data.TextSpot]) -> str! {
 	return playtest_report.html(_listed(texts, spots))
 }
+
+// Mechanics from a description (mechanic_*.fdg, docs/mechanic-composer.md). Rules and parts come as rows, answers go as JSON.
+@export(nemi_fdg_mechanic_effects) fn mechanic_effects() -> str = blocks.effects_text()
+
+@export(nemi_fdg_mechanic_triggers) fn mechanic_triggers() -> str = blocks.triggers_text()
+
+@export(nemi_fdg_mechanic_read) fn mechanic_read(texts: [u8], spots: [game_data.TextSpot], text, type: str) -> str! {
+	let doc = game_data.resolve(game_data.tree(texts, texts, spots, 0))?
+	let read = mechanic_words.read(text, game_data.member(doc, "types"), type)?
+	return mechanic_plan.reading_text(read.parts, read.unknown)
+}
+
+// `spots`: a list of the rules and of the parts.
+@export(nemi_fdg_mechanic_plan) fn mechanic_plan_of(texts: [u8], spots: [game_data.TextSpot]) -> str! {
+	let given = game_data.tree(texts, texts, spots, 0)
+	return game_data.write(mechanic_plan.plan(given.items[0], given.items[1].items)?)
+}
+
+@export(nemi_fdg_mechanic_sign) fn mechanic_sign(effect, trigger, target: str) -> str! = blocks.sign(effect, trigger, target)
+
+@export(nemi_fdg_mechanic_systems) fn mechanic_systems(effect, trigger: str) -> str = blocks.systems(effect, trigger)
+
+@export(nemi_fdg_mechanic_components) fn mechanic_components(effect, trigger: str) -> str = blocks.components(effect, trigger)
