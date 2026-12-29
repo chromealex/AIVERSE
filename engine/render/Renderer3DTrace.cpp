@@ -1,4 +1,4 @@
-// Traced lighting ("trace" tier, Shaders.h NEMI_*_TRACE / NEMI_*_SSR). No ray-tracing API: the GLES 3.0
+// Traced lighting ("trace" tier, sun_shadow.fdg, screen_rays.fdg). No ray-tracing API: the GLES 3.0
 // floor has none, so the rays are marched in the fragment shaders against data every backend has.
 //
 //   * Terrain shadows: every lit shader marches the sun ray over a 16-bit height map of the whole

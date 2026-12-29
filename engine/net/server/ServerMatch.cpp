@@ -11,9 +11,24 @@
 #include <filesystem>
 #include <set>
 #include "../../data/Json.h"
+#include "../../fledge/Call.h"
 #include "../../sim/Replay.h"
 
 namespace nemi::net {
+
+namespace {
+using namespace nemi::fledge::detail;
+HostClock hostClock(const Match& m, uint32_t tickRate) {
+    HostClock c{};
+    c.ms = int64_t(m.clockMs); c.tick = m.clockTick; c.rate = m.clockRate; c.ticks = tickRate; c.frozen = m.frozen;
+    return c;
+}
+} // namespace
+
+uint32_t Match::nominal(uint64_t now, uint32_t tickRate) const { return uint32_t(nemi_fdg_match_tick(hostClock(*this, tickRate), int64_t(now))); }
+uint32_t Match::doneTo(uint64_t now, const RoomSettings& s, uint32_t ready, uint32_t last) const {
+    return uint32_t(nemi_fdg_match_done(hostClock(*this, s.tickRate), int64_t(now), s.lagToleranceMs, confirmedNext, ready, last));
+}
 
 Member* Server::Impl::member(Room& r, uint32_t clientId) {
     if (!r.match) return nullptr;
@@ -179,14 +194,12 @@ void Server::Impl::matchUpdate(Room& r) {
     // A reference simulation is real CPU work. Bound its catch-up burst per
     // relay update without changing confirmed tick order or deadlines.
     std::uint32_t systemSteps=0;
-    while (M.confirmedNext <= horizon && (!M.paused || M.confirmedNext < M.pauseAt)) {
+    const uint32_t last = M.paused ? std::min(horizon + 1, M.pauseAt) : horizon + 1;
+    uint32_t ready = last;
+    for (auto& m : M.members)
+        if (m.slot && m.connected && !m.left && m.synced && !m.slots.empty()) ready = std::min(ready, m.nextFrame);
+    for (const uint32_t to = M.doneTo(now, s, ready, last); M.confirmedNext < to;) {
         if(M.systemInput&&systemSteps++>=8)break;
-        const uint32_t T = M.confirmedNext;
-        bool all = true;
-        for (auto& m : M.members)
-            if (m.slot && m.connected && !m.left && m.synced && !m.slots.empty() && m.nextFrame <= T) all = false;
-        const uint64_t deadline = M.deadlineMs(T, s.tickRate) + s.lagToleranceMs;
-        if (!all && now < deadline) break;
         confirmNextTick(M);
     }
 
@@ -539,26 +552,26 @@ std::vector<std::pair<uint8_t, int32_t>> Server::Impl::applyOutcome(const MatchR
     }
     std::vector<std::pair<uint8_t, int32_t>> deltas;
     if (rec.matchmade && rec.queueId != kHostedQueue && rec.externalId.empty() && result > 0 && (verified || !rec.desync)) {   // hosted / external: meta rates
-        // Elo against the average rating of the other teams' humans (bots count as 1000).
-        std::map<uint8_t, std::vector<int>> teamRatings;
+        std::vector<Rating*> known;
+        std::vector<EloRow> rows;
+        std::vector<EloSeat> seats;
         for (auto& p : rec.players) {
-            auto k = rec.keyBySlot.find(p.slot);
-            teamRatings[p.team].push_back(k != rec.keyBySlot.end() ? rating(rec.queueId, k->second).value : 1000);
+            EloSeat seat{-1, p.team, 0};
+            if (auto k = rec.keyBySlot.find(p.slot); k != rec.keyBySlot.end()) {
+                Rating* mine = &rating(rec.queueId, k->second);
+                const auto at = std::find(known.begin(), known.end(), mine);
+                seat.who = int32_t(at - known.begin());
+                if (at == known.end()) { known.push_back(mine); rows.push_back({mine->value, mine->games}); }
+            }
+            seats.push_back(seat);
         }
-        for (auto& p : rec.players) {
-            auto k = rec.keyBySlot.find(p.slot);
-            if (k == rec.keyBySlot.end()) continue;
-            Rating& mine = rating(rec.queueId, k->second);
-            double opp = 0; int n = 0;
-            for (auto& [team, list] : teamRatings) if (team != p.team) for (int v : list) { opp += v; ++n; }
-            if (!n) continue;
-            const double expected = 1.0 / (1.0 + std::pow(10.0, (opp / n - mine.value) / 400.0));
-            const double k2 = mine.games < 20 ? 40 : 24;
-            const int delta = int(std::lround(k2 * ((p.team == result ? 1.0 : 0.0) - expected)));
-            mine.value += delta;
-            ++mine.games;
-            deltas.emplace_back(p.slot, delta);
+        const bool teams = std::any_of(seats.begin(), seats.end(), [&](const EloSeat& x) { return x.team != seats[0].team; });
+        {
+            const ThreadMemory memory;
+            nemi_fdg_match_rate(items(std::span(rows)), items(std::span(seats)), result);
         }
+        for (size_t i = 0; i < rows.size(); ++i) *known[i] = {rows[i].value, rows[i].games};
+        if (teams) for (size_t i = 0; i < seats.size(); ++i) if (seats[i].who >= 0) deltas.emplace_back(rec.players[i].slot, seats[i].change);
         saveRatings();
     }
     ++counters.matchesFinished;

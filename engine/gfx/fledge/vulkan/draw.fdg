@@ -1063,6 +1063,8 @@ const DRAW = 5 // count, first
 const DRAW_INDEXED = 6 // count, first | instances<<32, base vertex
 const DRAW_CANONICAL = 7
 const VIEWPORT = 8 // 0, x | y<<32, w | h<<32
+const SCISSOR = 9
+const UPDATE = 10 // buffer, where, bytes | writes joined to it<<20 | start<<32
 
 fn _low(v: long) -> int { return int(v<<32>>32) }
 
@@ -1084,7 +1086,8 @@ fn play(d: s.Device, list: ptr, count: int) {
 			DRAW_INDEXED => draw_indexed(d, head>>32&0xFFFFFFFF, a&0xFFFFFFFF, int(b), a>>32&0xFFFFFFFF, false, false)
 			DRAW_CANONICAL => draw_indexed(d, head>>32&0xFFFFFFFF, a&0xFFFFFFFF, int(b), a>>32&0xFFFFFFFF, true, false)
 			VIEWPORT => viewport(d, _low(a), _high(a), _low(b), _high(b))
-			_ => scissor(d, _low(a), _high(a), _low(b), _high(b))
+			SCISSOR => scissor(d, _low(a), _high(a), _low(b), _high(b))
+			_ => buffers.update_joined(d, x, vk.ptr_at(list, 3*i+1), b&0xFFFFF, b>>32, b>>20&0xFFF)
 		}
 	}
 }

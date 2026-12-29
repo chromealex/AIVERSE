@@ -23,7 +23,8 @@ inline std::string macros(const graph::Program& graph, bool metal, int first, bo
             define("SG_TEXTURE_GRAD(uv,dx,dy)", "textureGrad(" + t + ",uv,dx,dy)", t + ".sample(" + s + ",uv,gradient2d(dx,dy))");
         }
         define("SG_TEXTURE_LOD(uv,lod)", "textureLod(" + t + ",uv,lod)", t + ".sample(" + s + ",uv,level(lod))");
-        // Tables for vertices (WindRigShader.h) are read without a filter.
+        text += "#define SG_PICTURE" + n + " " + t + "\n";
+        // Without a filter.
         define("SG_TEXEL(x,y)", "texelFetch(" + t + ",ivec2(x,y),0)", t + ".read(uint2(uint(x),uint(y)))");
     }
     return text;
@@ -51,8 +52,11 @@ inline void place(std::string& text, bool metal, bool fragment, const graph::Pro
         const auto s = "constexpr sampler s" + n + "(coord::normalized, address::repeat, filter::linear, mip_filter::linear);\n";
         if (slot >= 16 && text.find(s) == std::string::npos) fixed += s;
     }
+    // Both graphs of a model may use the same ones.
+    const std::string functions = metal ? graph.mslFunctions : graph.glslFunctions;
+    const bool there = functions.empty() || text.find(functions) != std::string::npos;
     if (!metal) {
-        text = declared + text;
+        text = declared + (there ? "" : functions) + text;
         return;
     }
     const auto entry = text.find(fragment ? "\nfragment " : "\nvertex ");
@@ -66,7 +70,7 @@ inline void place(std::string& text, bool metal, bool fragment, const graph::Pro
         text.insert(text.find(takenMark) + takenMark.size(), given);
         text.insert(text.find(tableMark) + tableMark.size(), held);
     }
-    text = fixed + text;
+    text = fixed + (there ? "" : functions) + text;
 }
 
 inline void placeVertex(std::string& text, bool metal, const graph::Program& graph, int first) {

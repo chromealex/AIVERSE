@@ -145,7 +145,8 @@ public:
   if(slot<0||slot>=int(bindings_.size())){badBindings=true;return;}
   bindings_[slot]=h;geometrySlots&=~(1u<<slot);
  }
- bool bindComputeGeometryRead(int slot,gfx::BufferHandle h)override{
+ bool supportsComputeGeometryRead()const override{return info_.backend==gfx::Backend::Vulkan;}
+ bool bindComputeGeometryRead(int slot,gfx::BufferHandle h,bool)override{
   if(info_.backend!=gfx::Backend::Vulkan||!active_.valid()||slot<0||slot>=int(bindings_.size())||
      slot==refusedGeometrySlot||!computeReadable||!buffers_.count(h.id))return false;
   bindings_[slot]=h;geometrySlots|=1u<<slot;return true;
@@ -156,7 +157,7 @@ public:
  bool dispatchChecked(uint32_t x,uint32_t y)override{
   if(!active_.valid()||!x||y!=1)return false;
   const auto& label=pipelines_.at(active_.id);dispatches.push_back(label);
-  const unsigned expectedReads=label=="RtDeform storage"?4u:
+  const unsigned expectedReads=label=="RtDeform"?4u:
    (label=="Hybrid AO GPU triangle gather"||label=="Hybrid AO cutout gather")?3u:0u;
   if(geometrySlots!=(info_.backend==gfx::Backend::Vulkan?expectedReads:0u)){badBindings=true;return false;}
   const bool regionalCutout=label=="LumaWeave cutout BVH AO"||label=="LumaWeave transmission BVH AO";

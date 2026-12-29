@@ -1,5 +1,4 @@
-// Rays on the screen and the light they give, in pictures (engine/render/LumaWeaveHybrid{ScreenShaders,TracePass,FusedTrace,Resolve,
-// Upsample,Composite,AtlasPack,StreamingDepth,FallbackQueue}.h). The levels of the depth lie side by side in one picture: x is the
+// Rays on the screen and the light they give, in pictures (one ray without the graphics card: engine/fledge/screen_trace.fdg). The levels of the depth lie side by side in one picture: x is the
 // nearest and y the farthest depth of a block. A surface: its normal in two numbers, roughness (0: no surface).
 // shaders.py: march = march
 // shaders.py: screen_rays = screen_rays

@@ -2,6 +2,7 @@
 // The shaders of one variant of the model shader: what the renderer asks for (Renderer3DPipelines.cpp) and the texts that make it, from
 // engine/render/shaders/model_draw.fdg and model_shadow.fdg.
 #include "engine/gfx/GpuIcbMacroContract.h"
+#include "engine/render/MacroSurfaceRayText.h"
 #include "engine/render/ModelDrawText.h"
 #include "engine/render/ReflectionProbeShaders.h"
 #include "engine/render/shaders/generated/model_draw.h"
@@ -37,7 +38,7 @@ struct ModelVariant {
     bool graphOnlyPoints = false; // that of the wind
 
     model_draw_text::Macro macro;
-    const std::string *rayGlsl = nullptr, *rayMetal = nullptr; // the graph of a surface that rays meet: MacroSurfaceRayGpu.h
+    const macro::SurfaceRayText *rayGlsl = nullptr, *rayMetal = nullptr; // the graph of a surface that rays meet
 
     // Texture slots, for what the variant has.
     int graphSlot = 13, atlasSlot = -1, boxesSlot = -1, roomsSlot = -1;
@@ -135,7 +136,7 @@ inline ModelTexts modelTexts(const ModelVariant& v, bool metal = true) {
             continue;
         }
         if (v.graph && !v.graphOnlyPoints) model_draw_text::placeGraph(fragment, msl, *v.graph, v.graphSlot, int(v.pages), v.subsurface);
-        if (v.macro.graph) model_draw_text::placeSurfaceRay(fragment, msl, msl ? *v.rayMetal : *v.rayGlsl);
+        if (v.macro.graph) macro::placeSurfaceRay(fragment, msl ? *v.rayMetal : *v.rayGlsl);
         model_draw_text::place(fragment, msl, slots);
     }
     if (macro && v.macro.tile) model_draw_text::placeVertex(texts.vertex);

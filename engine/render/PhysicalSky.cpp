@@ -2,7 +2,6 @@
 #include "MobileGlslPolicy.h"
 #include "engine/render/shaders/generated/physical_sky.h"
 #include "Renderer3D.h"
-#include "Shaders.h"
 
 namespace nemi::render {
 namespace {

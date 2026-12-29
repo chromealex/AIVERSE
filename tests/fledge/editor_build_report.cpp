@@ -31,7 +31,7 @@ int main() {
     PackReport pack;
     pack.files = {{"a", 10, 2, true, false}, {"b", 10, 9, false, true}};
     pack.changed = {{"c.png", "resize", 5, 4}};
-    pack.raw = 20, pack.packed = 11, pack.copies = 1, pack.target = "android", pack.level = 9;
+    pack.whole = 20, pack.packed = 11, pack.copies = 1, pack.target = "android", pack.level = 9;
     const std::string whole = packJson(pack, atlas, &split);
     const size_t big = whole.find("\"b\""), small = whole.find("\"a\"");
     check(big < small && has(whole, "\"entries\": 2,") && has(whole, "\"duplicate\": true"), "the largest first");

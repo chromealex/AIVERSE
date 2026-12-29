@@ -5,7 +5,6 @@
 #include "engine/render/VirtualShadowLegacyGroundDemand.h"
 #include "engine/render/VirtualShadowLightMapShader.h"
 #include "engine/render/VirtualShadowSurfaceLights.h"
-#include "engine/render/Shaders.h"
 #include "engine/render/shaders/generated/lamp_draw.h"
 #include "ModelVariants.h"
 #include "tests/AlwaysCheck.h"
@@ -132,7 +131,8 @@ void receiver() {
         const auto sel=sunVsmReceiverSelection(p,f,vp.inverse(),cam.eye(),{.5f,.5f},depth,1920,1080,zeroToOne);
         NEMI_TEST_CHECK(sel.page.valid()&&sel.withinQualityLimit&&sel.texelMetres<=.02);
         SunVsmFeedbackUniforms u;
-        NEMI_TEST_CHECK(sunVsmMakeFeedbackUniforms(p,f,vp,cam.eye(),1920,1080,zeroToOne,u));
+        NEMI_TEST_CHECK(sunVsmMakeFeedbackUniforms(p,f,vp,cam.eye(),1920,1080,zeroToOne,u)&&u.source.w==0);
+        NEMI_TEST_CHECK(sunVsmMakeFeedbackUniforms(p,f,vp,cam.eye(),1920,1080,zeroToOne,u,0,0,0,true)&&u.source.w==1);
         NEMI_TEST_CHECK(u.source.x==1920&&u.source.y==1080&&u.source.z==(zeroToOne?1:0));
         NEMI_TEST_CHECK(u.grid.x==1920&&u.grid.y==1080&&u.grid.z==0&&u.grid.w==0);
         for(unsigned phase=0;phase<4;++phase){
@@ -187,9 +187,6 @@ void receiver() {
         !sunVsmFeedbackFresh(10,19)&&!sunVsmFeedbackFresh(10,9)&&!sunVsmFeedbackFresh(0,1));
     static_assert(SunShadowReceiverFeedback::targetBytes==960u*540u*8u);
     static_assert(SunShadowReceiverFeedback::readbackBytes==960u*540u*4u);
-    const auto glsl=sun_vsm_feedback_shader::glsl(),msl=sun_vsm_feedback_shader::metal();
-    NEMI_TEST_CHECK(glsl.find("nemiEncodeFeedback")!=std::string::npos&&
-                       msl.find("nemi_encode_feedback")!=std::string::npos);
 }
 void localReceiver(){
     LocalShadowProjectionSet set;
@@ -234,9 +231,6 @@ void localReceiver(){
     changed=set;changed.projections[0].position.x+=1;
     localShadowExpandRequests(regions,set,changed,requests,stats);
     NEMI_TEST_CHECK(stats.direct==1&&stats.stale==2); // same identity, changed matrix
-    const auto glsl=local_vsm_feedback_shader::glsl(),msl=local_vsm_feedback_shader::metal();
-    NEMI_TEST_CHECK(glsl.find("nemiEncodeFeedback")!=std::string::npos&&
-                       msl.find("nemi_encode_feedback")!=std::string::npos);
 }
 void localSurfacePacket(){
     PointLight spot;spot.key=11;spot.virtualShadowLifetime=1;

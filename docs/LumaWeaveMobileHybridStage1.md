@@ -3,7 +3,7 @@
 Base: main. Policy commit: 11239c86fd0db8e4bb46703a5c13dd9fd1452ff1.
 
 ## Delivered
-Header-only portable admission policy in engine/render/LumaWeaveHybridTracePolicy.h. makePlan selects screen, world and probe fallback based on ready resources, tier and thermal pressure. No GPU dispatch or renderer integration yet.
+Header-only portable admission policy in engine/fledge/probes.fdg (a header in C++ until 6.0.0). plan selects screen, world and probe fallback based on ready resources, tier and thermal pressure. No GPU dispatch or renderer integration yet.
 
 ## Architecture
 Reuse existing LumaWeave quality, adaptive budget, mobile fallback and GI infrastructure. Keep direct and indirect energy separate. Per-view history and resource readiness must be explicit. Use camera-relative coordinates for planetary worlds.

@@ -41,8 +41,8 @@ public:
         out.logicalBytes=i->second;return true;
     }
     gfx::ComputeHandle createCompute(const gfx::ComputeDesc& d)override{
-        NEMI_TEST_CHECK(d.vulkanLayout==gfx::VulkanComputeLayout::BufferPushConstants);
-        NEMI_TEST_CHECK(meta.backend==gfx::Backend::Metal?(d.msl&&!d.glsl):(!d.msl&&d.glsl));
+        NEMI_TEST_CHECK(d.vulkanLayout==gfx::VulkanComputeLayout::StorageUniforms);
+        NEMI_TEST_CHECK(meta.backend==gfx::Backend::Metal?(d.msl&&*d.msl):(d.glsl&&*d.glsl));
         ++created;return {next++};
     }
     void destroyCompute(gfx::ComputeHandle h)override{NEMI_TEST_CHECK(h.valid()&&!open);++destroyed;}
@@ -224,7 +224,7 @@ public:
         const Kind k=label.find("composition")!=std::string::npos?Composite:
             label.find("capture")!=std::string::npos?Capture:
             label.find("feather")!=std::string::npos?Feather:Resolve;
-        NEMI_TEST_CHECK(d.vulkanLayout==(k==Resolve?gfx::VulkanComputeLayout::BufferPushConstants:
+        NEMI_TEST_CHECK(d.vulkanLayout==(k==Resolve?gfx::VulkanComputeLayout::StorageUniforms:
             gfx::VulkanComputeLayout::TextureResources));
         const gfx::ComputeHandle h{next++};kinds[h.id]=k;++created;return h;
     }
@@ -234,10 +234,10 @@ public:
     void setComputeTexture(int slot,gfx::TextureHandle h)override{
         NEMI_TEST_CHECK(open&&slot>=0&&slot<8&&textures.count(h.id));
         if(kind==Feather){
-            NEMI_TEST_CHECK(slot==(meta.backend==gfx::Backend::Metal?4:0));
+            NEMI_TEST_CHECK(slot==0);
             NEMI_TEST_CHECK(textures.at(h.id).format==gfx::PixelFormat::RGBA16F);featherScene=h;
         }
-        if(kind==Composite&&slot==(meta.backend==gfx::Backend::Metal?5:1)){
+        if(kind==Composite&&slot==(meta.backend==gfx::Backend::Metal?2:1)){
             NEMI_TEST_CHECK(textures.at(h.id).format==gfx::PixelFormat::Depth);compositeDepth=h;
         }
     }

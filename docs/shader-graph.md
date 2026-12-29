@@ -155,8 +155,7 @@ use it. It is subject to the existing eight-sample graph budget.
 If the application enables this path via
 `renderer.setModelVirtualTextureResolver(...)`, the compiler
 creates a VT material shader permutation; `SG_SAMPLE_VIRTUAL`
-uses the canonical `VirtualTextureSampling.h` GLSL/MSL
-lookup and U6 layer/gutter parameters. If the resolver returns
+uses the lookup of `engine/render/shaders/virtual_pages.fdg` and U6 layer/gutter parameters. If the resolver returns
 no binding, the same graph runs with `SG_SAMPLE` on tex1.
 Shader Graph material GPU equivalence and hashing now include
 whether it declares the VT node. GPU Metal ICB batches remain

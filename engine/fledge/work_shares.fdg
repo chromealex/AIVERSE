@@ -1,0 +1,55 @@
+// Who gets how much of the time for what is seen (engine/animation): shares of work for threads, and how often each figure is drawn anew.
+value struct WorkShare {
+	begin, end: long
+	cost: long
+}
+
+// Shares of neighbours with about the same cost. `to` has room for all; gives how many there are.
+fn shares(costs: [u32], wanted, least: long, to: [WorkShare]) -> int {
+	let n = len(costs)
+	if n==0 { return 0 }
+	let most = min(max(wanted, 1), long(n))
+	let few = max(least, 1)
+	var total = long(0)
+	for c in costs { total += max(long(c), 1) }
+	let target = max((total+most-1)/most, 1)
+	var count = 0
+	var begin = 0
+	var sum = long(0)
+	for i in 0..n {
+		sum += max(long(costs[i]), 1)
+		if long(i+1-begin)>=few&&sum>=target&&long(count+1)<most {
+			to[count] = WorkShare { begin: long(begin), end: long(i+1), cost: sum }
+			count += 1
+			begin = i+1
+			sum = 0
+		}
+	}
+	if begin<n {
+		to[count] = WorkShare { begin: long(begin), end: long(n), cost: sum }
+		count += 1
+	}
+	return count
+}
+
+value struct WorkFigure {
+	id: long
+	matters: f32
+	always: int // 1: in every frame
+	pace: int // out: 0 every frame, 1 less often, 2 seldom
+	at: int
+}
+
+// The figures in the order of what matters most, and how often each is drawn anew.
+fn paces(list: [WorkFigure], full, medium: long) {
+	sort_by(list, (a, b) => a.always!=b.always ? a.always>b.always : (a.matters!=b.matters ? a.matters>b.matters : a.id<b.id))
+	var n = long(0)
+	for i in 0..len(list) {
+		if list[i].always!=0 {
+			list[i].pace = 0
+			continue
+		}
+		list[i].pace = n<full ? 0 : (n-full<medium ? 1 : 2)
+		n += 1
+	}
+}

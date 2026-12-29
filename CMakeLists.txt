@@ -1631,7 +1631,7 @@ target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxRender.cpp)
 # Metal compute subset + portable CPU fallback (opt-in SpectraFX v1).
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuParticles.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/EffectVolumes.cpp engine/fx/GasGrid.cpp)
 # Shared presentation world unifies compatible effects across graph instances.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
 # Optional generic tick-cue/attachment scheduler over shared CPU BatchWorld.
@@ -1816,7 +1816,7 @@ endif()
 # Programmable presentation animation graphs reuse the existing model sampler and IK.
 target_sources(nemi_models PRIVATE engine/render/SurfaceLocomotion.cpp engine/render/AnimationContacts.cpp engine/render/FullBodyIK.cpp engine/render/AnimationGraph.cpp engine/render/AnimationRig.cpp engine/render/AnimationMotion.cpp)
 # Unity animation import (agent-unity-anim): clip sidecars and the Mecanim-style controller node.
-target_sources(nemi_models PRIVATE engine/render/ModelClips.cpp engine/render/AnimationController.cpp)
+target_sources(nemi_models PRIVATE engine/render/ModelClips.cpp engine/render/AnimationController.cpp engine/render/Walks.cpp engine/render/WindRig.cpp)
 if((NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS) AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
     add_executable(nemi_clipinfo tools/unity_anim/clipinfo.cpp)
     target_link_libraries(nemi_clipinfo PRIVATE nemi_models)
@@ -3667,9 +3667,9 @@ endif()
 
 # Native Windows offscreen targets for engine integration and render probes.
 if(WIN32)
-    add_library(nemi_gfx_direct3d STATIC engine/gfx/d3d/Direct3D.cpp engine/gfx/d3d/GfxDirect3D.cpp)
-    target_include_directories(nemi_gfx_direct3d PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_gfx_direct3d PRIVATE d3d11 d3d9 dxgi user32 d3dcompiler)
+    add_library(nemi_gfx_direct3d STATIC engine/gfx/d3d/fledge/Direct3DDevice.cpp)
+    target_link_libraries(nemi_gfx_direct3d PRIVATE user32)
+    nemi_fledge_add_direct3d(nemi_gfx_direct3d)
     if(NEMI_BUILD_TESTS)
         add_executable(nemi_direct3d_device_tests tests/render/direct3d_device.cpp)
         target_link_libraries(nemi_direct3d_device_tests PRIVATE nemi_gfx_direct3d d3dcompiler)
@@ -3679,15 +3679,19 @@ if(WIN32)
         target_link_libraries(nemi_direct3d_rhi_tests PRIVATE nemi_gfx_direct3d)
         add_test(NAME render_direct3d11_rhi COMMAND nemi_direct3d_rhi_tests 11)
         add_test(NAME render_direct3d9_rhi COMMAND nemi_direct3d_rhi_tests 9)
+        add_executable(nemi_direct3d_random_tests tests/render/direct3d_random.cpp)
+        target_link_libraries(nemi_direct3d_random_tests PRIVATE nemi_gfx_direct3d)
+        add_test(NAME render_direct3d11_random COMMAND nemi_direct3d_random_tests 11)
+        add_test(NAME render_direct3d9_random COMMAND nemi_direct3d_random_tests 9)
         add_test(NAME render_direct3d11_window COMMAND nemi_direct3d_rhi_tests 11 --window)
         add_test(NAME render_direct3d9_window COMMAND nemi_direct3d_rhi_tests 9 --window)
-        set_tests_properties(render_direct3d9_hal render_direct3d9_rhi render_direct3d9_window render_direct3d11_window PROPERTIES LABELS "GPU")
+        set_tests_properties(render_direct3d9_hal render_direct3d9_rhi render_direct3d9_random render_direct3d9_window render_direct3d11_window PROPERTIES LABELS "GPU")
     endif()
 endif()
 
 # Self-contained headless software device. Native consumers opt in explicitly.
-add_library(nemi_gfx_cpu STATIC engine/gfx/cpu/GfxCpu.cpp)
-target_include_directories(nemi_gfx_cpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+add_library(nemi_gfx_cpu STATIC engine/gfx/cpu/fledge/CpuDevice.cpp)
+nemi_fledge_add_cpu(nemi_gfx_cpu)
 if(NEMI_BUILD_TESTS)   # ray tracing CPU contracts (instances, BLAS cache, masks, userId), no GPU
     add_executable(nemi_rt_scene_contract_tests tests/render/rt_scene_contract.cpp engine/render/RtScene.cpp)
     target_link_libraries(nemi_rt_scene_contract_tests PRIVATE nemi_gfx_cpu)
@@ -5172,7 +5176,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 
     add_executable(nemi_geometry_clipmap_gpu_test tests/geometry_clipmap_gpu_test.cpp)
     target_include_directories(nemi_geometry_clipmap_gpu_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_geometry_clipmap_gpu_test PRIVATE Threads::Threads nemi_macro)
+    target_link_libraries(nemi_geometry_clipmap_gpu_test PRIVATE Threads::Threads nemi_macro nemi_models)
     add_test(NAME geometry_clipmap_gpu_contract COMMAND nemi_geometry_clipmap_gpu_test)
     set_tests_properties(geometry_clipmap_gpu_contract PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
 
@@ -5867,7 +5871,7 @@ if(NEMI_BUILD_TESTS)
     # The Metal texts from Fledge are read by clang, so that a mistake in them shows without a Mac.
     if(Python3_Interpreter_FOUND AND NOT WIN32)
         add_executable(nemi_fledge_metal_texts tests/render/fledge_metal_texts.cpp)
-        target_link_libraries(nemi_fledge_metal_texts PRIVATE nemi_shader_graph)
+        target_link_libraries(nemi_fledge_metal_texts PRIVATE nemi_shader_graph nemi_macro nemi_models)
         add_test(NAME fledge_metal_texts COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/fledge/metal_check.py --texts $<TARGET_FILE:nemi_fledge_metal_texts>)
         set_tests_properties(fledge_metal_texts PROPERTIES SKIP_RETURN_CODE 77 LABELS "Compute;Render" TIMEOUT 300)
     endif()
@@ -7379,7 +7383,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_features(nemi_glsl_text_test PRIVATE cxx_std_20)
     add_test(NAME webgpu_glsl_text COMMAND nemi_glsl_text_test)
     add_executable(nemi_web_graphics_settings_test tests/webgpu/web_graphics_settings.cpp)
-    target_link_libraries(nemi_web_graphics_settings_test PRIVATE nemi_engine)
+    target_link_libraries(nemi_web_graphics_settings_test PRIVATE nemi_editor_fledge nemi_engine)
     target_include_directories(nemi_web_graphics_settings_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_web_graphics_settings_test PRIVATE cxx_std_20)
     add_test(NAME webgpu_web_graphics_settings COMMAND nemi_web_graphics_settings_test)
@@ -7555,9 +7559,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     find_package(Python3 QUIET COMPONENTS Interpreter)
     find_program(NEMI_GLSLANG_VALIDATOR NAMES glslangValidator)
     if(Python3_Interpreter_FOUND AND NEMI_GLSLANG_VALIDATOR)
-        add_test(NAME virtual_texture_feedback_shaders
-            COMMAND "${Python3_EXECUTABLE}"
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_feedback_shaders.py")
         add_test(NAME virtual_texture_sampling_glsl
             COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_sampling_shaders.py"
@@ -7570,9 +7571,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     if(APPLE AND Python3_Interpreter_FOUND)
         find_program(NEMI_XCRUN NAMES xcrun)
         if(NEMI_XCRUN)
-            add_test(NAME virtual_texture_feedback_msl
-                COMMAND "${Python3_EXECUTABLE}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_feedback_msl.py")
             add_test(NAME virtual_texture_sampling_msl
                 COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_sampling_shaders.py"
@@ -9288,7 +9286,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_include_directories(nemi_lighting_${lighting_fixture}_test
                                    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         # fixtures may use engine/data/Json (VirtualShadowHostSettings.h)
-        target_link_libraries(nemi_lighting_${lighting_fixture}_test PRIVATE nemi_engine)
+        target_link_libraries(nemi_lighting_${lighting_fixture}_test PRIVATE nemi_materials nemi_engine)
         add_test(NAME lighting_${lighting_fixture}
                  COMMAND nemi_lighting_${lighting_fixture}_test)
         set_tests_properties(lighting_${lighting_fixture} PROPERTIES LABELS "Lighting")

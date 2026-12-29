@@ -1,7 +1,8 @@
-// RT reflections stage 5: denoiser pass (RtDenoise.h), kernels in RtDenoiseShaders.h.
+// RT reflections stage 5: denoiser pass (RtDenoise.h), kernels in engine/compute/shaders/rt_denoise.fdg.
 #include "RtDenoise.h"
 
-#include "RtDenoiseShaders.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/rt_denoise.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,12 +10,22 @@
 
 namespace nemi::render {
 
-std::string rtDenoiseTemporalGlsl() { return rtdn::dnGlsl(rtdn::kDnTemporal, rtdn::kTemporalIo); }
-std::string rtDenoiseAtrousGlsl() { return rtdn::dnGlsl(rtdn::kDnAtrous, rtdn::kAtrousIo); }
-std::string rtDenoiseUpsampleGlsl() { return rtdn::dnGlsl(rtdn::kDnUpsample, rtdn::kUpsampleIo); }
-std::string rtDenoiseTemporalMsl() { return rtdn::dnMsl(rtdn::kDnTemporal, rtdn::kTemporalIo); }
-std::string rtDenoiseAtrousMsl() { return rtdn::dnMsl(rtdn::kDnAtrous, rtdn::kAtrousIo); }
-std::string rtDenoiseUpsampleMsl() { return rtdn::dnMsl(rtdn::kDnUpsample, rtdn::kUpsampleIo); }
+namespace {
+// `Params` of rt_denoise.fdg.
+struct Uniforms {
+    float invViewProj[16];      // current
+    float prevViewProj[16];     // previous frame
+    float prevInvViewProj[16];  // previous frame
+    float eye[4];               // xyz camera, w = flip (1: texel row 0 = screen top, Metal)
+    float prevEye[4];           // xyz previous camera, w = history valid
+    float size[4];              // reflection w, h, scene w, h
+    float p0[4];                // zeroToOne, history frames (max length), firefly clamp (0 = off), temporal on
+    float p1[4];                // a-trous step, maxRoughness, mirror roughness, max radius (reflection px)
+    float p2[4];                // sigma luminance, normal power, plane tolerance scale, sigma roughness
+    float p3[4];                // variance clip gamma, -, -, -
+};
+static_assert(sizeof(Uniforms) == 304);
+} // namespace
 
 bool RtDenoisePass::init(gfx::Device& dev) {
     if (dev_ == &dev && (ready() || failed_)) return ready();
@@ -25,19 +36,14 @@ bool RtDenoisePass::init(gfx::Device& dev) {
     return fail("RT compute denoiser unavailable in WebGL2");
 #else
     if (!dev.supportsCompute()) return fail("device has no compute");
-    const auto make = [&](const std::string& glsl, const std::string& msl, const char* label, gfx::ComputeHandle& out) {
-        gfx::ComputeDesc cd;
-        cd.glsl = glsl.c_str();
-        cd.msl = msl.c_str();
-        cd.label = label;
-        cd.vulkanLayout = gfx::VulkanComputeLayout::TextureResources;
-        out = dev.createCompute(cd);
+    const auto make = [&](const compute::Kernel& kernel, const char* label, gfx::ComputeHandle& out) {
+        out = compute::createPipeline(dev, kernel, label);
         if (!out.valid()) error_ = std::string("denoiser unavailable (") + label + "): " + dev.lastError();
         return out.valid();
     };
-    if (!make(rtDenoiseTemporalGlsl(), rtDenoiseTemporalMsl(), "RT denoise temporal", temporal_) ||
-        !make(rtDenoiseAtrousGlsl(), rtDenoiseAtrousMsl(), "RT denoise a-trous", atrous_) ||
-        !make(rtDenoiseUpsampleGlsl(), rtDenoiseUpsampleMsl(), "RT denoise upsample", upsample_)) {
+    if (!make(compute::rt_denoise::overFrames(), "RT denoise temporal", temporal_) ||
+        !make(compute::rt_denoise::overNeighbours(), "RT denoise a-trous", atrous_) ||
+        !make(compute::rt_denoise::enlarge(), "RT denoise upsample", upsample_)) {
         const std::string why = error_;
         shutdown();
         return fail(why);
@@ -87,8 +93,8 @@ bool RtDenoisePass::ensure(RtDenoiseImages& im, int width, int height, int scene
 
 bool RtDenoisePass::dispatch(gfx::ComputeHandle k, const void* u, size_t size, std::initializer_list<gfx::TextureHandle> outputs,
                              std::initializer_list<gfx::TextureHandle> inputs, int w, int h) {
-    // Metal shares one texture index space: sampled slot k is bound at 4 + k (RtDenoiseShaders.h).
-    const int sampledBase = dev_->info().backend == gfx::Backend::Metal ? 4 : 0;
+    // Metal counts images and textures together (compute::Kernel::textureSlot).
+    const int sampledBase = dev_->info().backend == gfx::Backend::Metal ? int(outputs.size()) : 0;
     if (!dev_->beginCompute(k)) { error_ = "beginCompute: " + dev_->lastError(); return false; }
     bool ok = true;
     int slot = 0;
@@ -107,7 +113,7 @@ bool RtDenoisePass::run(const RtDenoiseView& v, const RtDenoiseInputs& in, RtDen
     if (!dev_ || !ready()) { error_ = "denoiser not initialized"; return false; }
     if (!in.reflection.valid() || !in.aux.valid() || !in.depth.valid() || !in.surfaceGbuffer.valid() ||
         !matches(im, v.width, v.height, v.sceneWidth, v.sceneHeight)) { error_ = "denoiser inputs unavailable"; return false; }
-    rtdn::Uniforms u{};
+    Uniforms u{};
     std::memcpy(u.invViewProj, v.invViewProj, sizeof u.invViewProj);
     std::memcpy(u.prevViewProj, v.prevViewProj, sizeof u.prevViewProj);
     std::memcpy(u.prevInvViewProj, v.prevInvViewProj, sizeof u.prevInvViewProj);

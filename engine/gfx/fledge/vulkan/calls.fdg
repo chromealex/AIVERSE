@@ -31,6 +31,7 @@ enum GfxOp {
 	END_COMPUTE
 	COMPUTE_BUFFER // slot, buffer
 	COMPUTE_GEOMETRY
+	COMPUTE_GEOMETRY_NOW // the same for a buffer that changes
 	COMPUTE_TEXTURE
 	COMPUTE_IMAGE
 	COMPUTE_UNIFORMS // bytes, 0, data
@@ -289,8 +290,9 @@ fn _ask(d: s.Device, op: GfxOp, a, b: long, p: ptr) -> bool {
 fn _ask_compute(d: s.Device, op: GfxOp, a, b: long, p: ptr) -> bool {
 	return match op {
 		GfxOp.BEGIN_COMPUTE => compute.begin(d, int(a))
-		GfxOp.COMPUTE_BUFFER => compute.set_buffer(d, int(a), int(b), false)
-		GfxOp.COMPUTE_GEOMETRY => compute.set_buffer(d, int(a), int(b), true)
+		GfxOp.COMPUTE_BUFFER => compute.set_buffer(d, int(a), int(b), compute.WRITES)
+		GfxOp.COMPUTE_GEOMETRY => compute.set_buffer(d, int(a), int(b), compute.READS)
+		GfxOp.COMPUTE_GEOMETRY_NOW => compute.set_buffer(d, int(a), int(b), compute.READS_NOW)
 		GfxOp.COMPUTE_TEXTURE => compute.set_texture(d, int(a), int(b))
 		GfxOp.COMPUTE_IMAGE => compute.set_image(d, int(a), int(b))
 		GfxOp.COMPUTE_UNIFORMS => compute.set_uniforms(d, p, a)

@@ -1,4 +1,4 @@
-// Sun shadow receiver-plane slope bound (Shaders.h shadowAtSurface, GLSL and MSL twins).
+// Sun shadow receiver-plane slope bound (sun_shadow.fdg, GLSL and MSL).
 // A receiver almost parallel to the sun (a wall under a near-vertical sun) has an unbounded light-space depth
 // gradient; extrapolating it across the PCSS disk lifted taps above real casters and leaked the sun under a
 // closed roof (museum dark room, triangular bright bands on the walls). Checks that both twins bound the
@@ -12,8 +12,7 @@
 #include "engine/gfx/ColorSpace.h"
 #include "ModelVariants.h"
 #include "engine/view/game/GameTerrainProgram.h"
-#include "engine/render/Shaders.h"
-#include "engine/render/SunShadowFeedbackShaders.h"
+#include "engine/render/shaders/generated/page_views.h"
 #include <cstdio>
 #include <string>
 static bool compile(const char* label, const std::string& src, int version, EProfile profile) {
@@ -22,14 +21,6 @@ static bool compile(const char* label, const std::string& src, int version, EPro
     sh.setStrings(&s, 1);
     const bool ok = sh.parse(GetDefaultResources(), version, profile, false, true, EShMsgDefault);
     std::printf("%s: %s\n%s", label, ok ? "OK" : "FAILED", ok ? "" : sh.getInfoLog());
-    return ok;
-}
-static bool bounded(const char* label, const std::string& src, const char* clamp) {
-    const auto at = src.find("gradient = abs(det)");
-    const auto bound = src.find(clamp, at == std::string::npos ? 0 : at);
-    const auto use = src.find("dot(gradient", at == std::string::npos ? 0 : at);
-    const bool ok = at != std::string::npos && bound != std::string::npos && use != std::string::npos && bound < use;
-    std::printf("%s slope bound before first use: %s\n", label, ok ? "OK" : "FAILED");
     return ok;
 }
 static nemi::render::ModelVariant model(int instances, int quality, bool opaque = false) {
@@ -64,16 +55,15 @@ static bool linkModelES(int instances, bool opaque, int quality) {
 
 int main() {
     const std::string kLitFS = nemi::render::lit::whole::kFragment, kLitMSL = nemi::render::lit::whole::kMetal;
-    bool ok = bounded("GLSL", NEMI_GLSL_SHADOW, "if (slope > slopeLimit) gradient *= slopeLimit / slope;");
-    ok = bounded("MSL", NEMI_MSL_SHADOW, "if (slope > slopeLimit) gradient *= slopeLimit / slope;") && ok;
-    // The model shader has the same bound, before the first use of the slope.
+    bool ok = true;
+    // The bound comes before the first use of the slope.
     const auto normal = nemi::test::chosen(model(28, 2));
-    for (const std::string& text : {normal.fragment, normal.metal}) {
+    for (const std::string& text : {normal.fragment, normal.metal, kLitFS, kLitMSL}) {
         const std::string terms = nemi::test::terms(text);
         const auto use = terms.find("dotat.slope,");
         const auto bound = terms.find("ifsteep>steepest{");
         const bool found = bound < use && use != std::string::npos;
-        std::printf("model slope bound before first use: %s\n", found ? "OK" : "FAILED");
+        std::printf("slope bound before first use: %s\n", found ? "OK" : "FAILED");
         ok = found && ok;
     }
     // Both backends must evaluate material graphs and auxiliary outputs before bypassing lighting, then finish emission, fog and alpha for both
@@ -123,9 +113,8 @@ int main() {
                            : (isModel ? "VSM model GLSL 450 Vulkan" : "VSM lit GLSL 450 Vulkan"),
                      "#version 450\n#define NEMI_VULKAN 1\n" + nemi::gfx::colorShaderPrefix(false, false) + text, 450, ECoreProfile) && ok;
     }
-    ok=compile("VSM decimated feedback GLSL 450 Vulkan",
-        "#version 450\n#define NEMI_VULKAN 1\n"+nemi::render::sun_vsm_feedback_shader::glsl(),
-        450,ECoreProfile)&&ok;
+    for(const char* text:{nemi::render::page_views::sun::kFragment,nemi::render::page_views::own::kFragment,nemi::render::page_views::lamps::kFragment})
+        ok=compile("feedback of page shadows GLSL 450 Vulkan",std::string("#version 450\n#define NEMI_VULKAN 1\n")+text,450,ECoreProfile)&&ok;
     auto has = [&](const char* label, const std::string& src, const char* what) {
         const bool found = src.find(what) != std::string::npos;
         std::printf("%s: %s\n", label, found ? "OK" : "FAILED");
@@ -139,7 +128,6 @@ int main() {
     ok = !nemi::test::has(normal.fragment, "tex24") && ok; // Vulkan only
     has("GLSL lit uses the far cascade", kLitFS, "whole_sun_light(frame_1, tex0, tex24, ");
     has("MSL lit binds texture 24", kLitMSL, "texture2d<float> far_sun_map [[texture(24)]]");
-    has("GLSL far cascade is Vulkan-only", NEMI_GLSL_SHADOW, "#ifdef NEMI_VULKAN\nuniform highp sampler2D tex24;");
     auto cut = model(28, 0);
     cut.mask = true;
     ok = compile("mobile low quality alpha mask", "#version 300 es\nprecision highp float;\nprecision highp int;\n" +

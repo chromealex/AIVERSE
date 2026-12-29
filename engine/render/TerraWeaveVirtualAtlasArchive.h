@@ -270,7 +270,6 @@ inline VirtualTextureMaterialMapping terraWeaveAtlasMapping(
     map.addressU=v.addressU;
     map.addressV=v.addressV;
     map.mipLevels=v.mipLevels;
-    map.explicitMip=0;
     map.texelWidth=float(v.width);
     map.texelHeight=float(v.height);
     return map;
