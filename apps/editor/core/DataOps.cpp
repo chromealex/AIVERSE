@@ -4,6 +4,7 @@
 #include "ShellCommand.h"
 #include "SimTools.h"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -34,13 +35,6 @@ fs::path gamePath(const Workspace& ws, const std::string& rel) {
     return checked;
 }
 
-std::string ownerOf(const Workspace& ws, const fs::path& file, const fs::path& norm) {
-    if (norm == "rules.json" || norm == "game.json" || norm == fs::path(ws.project.rulesPath()).lexically_relative(ws.project.dir)) return "rules";
-    for (const auto& rules : ws.project.rulesFiles()) if (norm == fs::path(rules).lexically_normal()) return "included";
-    if (!ws.map.path.empty() && fs::path(ws.map.path).lexically_normal() == file.lexically_normal()) return "map";
-    return "";
-}
-
 std::string textOf(const fs::path& file, const std::string& rel) {
     std::ifstream f(file, std::ios::binary);
     if (!f) throw std::runtime_error("cannot open " + rel);
@@ -48,6 +42,45 @@ std::string textOf(const fs::path& file, const std::string& rel) {
     f.read(text.data(), std::streamsize(text.size()));
     text.resize(size_t(f.gcount()));
     return text;
+}
+
+// The same for files that may be links, as long as they lead to a place in the folder of the game.
+fs::path pathInside(const Workspace& ws, const std::string& rel) {
+    const fs::path given(rel);
+    if (rel.empty() || given.is_absolute() || given.has_root_name() || given.has_root_directory() || rel[0] == '/' || rel[0] == '\\')
+        throw std::runtime_error("expected a project-relative path");
+    const auto root = fs::weakly_canonical(ws.project.dir), target = fs::weakly_canonical(root / given);
+    const auto inside = target.lexically_relative(root);
+    if (inside.empty() || *inside.begin() == "..") throw std::runtime_error("path escapes the project");
+    return target;
+}
+
+Json documentInside(const Workspace& ws, const std::string& rel) {
+    const auto file = pathInside(ws, rel);
+    const bool exists = fs::is_regular_file(file);
+    Json out = Json::object();
+    out.set("exists", Json::fromBool(exists));
+    if (!exists) return out;
+    const auto text = textOf(file, rel);
+    out.set("size", Json::number(int64_t(text.size())));
+    out.set("now", Json::number(int64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count())));
+    out.set("json", Json::parse(text));
+    return out;
+}
+
+void writeAll(const fs::path& file, const std::string& text) {
+    std::ofstream o(file, std::ios::binary | std::ios::trunc);
+    if (!o) throw std::runtime_error("cannot write " + file.filename().string());
+    o << text;
+    o.close();
+    if (!o) throw std::runtime_error("cannot finish writing " + file.filename().string());
+}
+
+std::string ownerOf(const Workspace& ws, const fs::path& file, const fs::path& norm) {
+    if (norm == "rules.json" || norm == "game.json" || norm == fs::path(ws.project.rulesPath()).lexically_relative(ws.project.dir)) return "rules";
+    for (const auto& rules : ws.project.rulesFiles()) if (norm == fs::path(rules).lexically_normal()) return "included";
+    if (!ws.map.path.empty() && fs::path(ws.map.path).lexically_normal() == file.lexically_normal()) return "map";
+    return "";
 }
 
 Json look(const Workspace& ws, const Json& asked) {
@@ -144,6 +177,7 @@ std::optional<Json> projectAnswer(Workspace& ws, const std::string& what, const 
         const auto file = ws.project.dir + "/" + with.str();
         return fs::exists(file) ? Json::parseFile(file) : Json();
     }
+    if (what == "json") return documentInside(ws, with.str());
     if (what == "exist") {
         Json out = Json::array();
         for (const auto& rel : with.items()) out.push(Json::fromBool(fs::exists(fs::path(ws.project.dir) / rel.str())));
@@ -163,6 +197,27 @@ void writeProjectText(const Workspace& ws, const std::string& rel, const std::st
     std::ofstream o(file, std::ios::binary);
     if (!o) throw std::runtime_error("cannot write " + rel);
     o << text;
+}
+
+void removeProjectFile(const Workspace& ws, const std::string& rel) {
+    std::error_code ec;
+    pathInside(ws, rel);   // only checks: of a link, the link itself goes
+    fs::remove(fs::path(ws.project.dir) / rel, ec);
+    if (ec) throw std::runtime_error("cannot delete " + rel + ": " + ec.message());
+}
+
+void publishProjectTexts(const Workspace& ws, const Json& files, const std::string& lock) {
+    std::vector<fs::path> paths;
+    for (const auto& file : files.items()) paths.push_back(pathInside(ws, file[size_t(0)].str()));
+    for (size_t i = 0; i < paths.size(); ++i) {
+        const fs::path folder = paths[i].parent_path(), staging = folder / lock;
+        fs::create_directories(folder);
+        if (lock.empty()) { writeAll(paths[i], files[i][size_t(1)].str()); continue; }
+        if (!fs::create_directory(staging)) throw std::runtime_error(files[i][size_t(0)].str() + " is being saved already");
+        struct Cleanup { fs::path dir; ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); } } cleanup{staging};
+        writeAll(staging / paths[i].filename(), files[i][size_t(1)].str());
+        fs::rename(staging / paths[i].filename(), paths[i]);
+    }
 }
 
 } // namespace nemi::editor

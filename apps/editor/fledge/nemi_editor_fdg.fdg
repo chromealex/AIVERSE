@@ -25,6 +25,7 @@ use cloud_ops
 use curve_ops
 use file_types
 use fog_ops
+use fx_ops
 use game_data as data
 use game_files
 use game_rows
@@ -35,6 +36,7 @@ use ground_mesh
 use handles
 use haptics_ops
 use icon_art
+use online_ops
 use ops
 use package_ops
 use picking
@@ -1491,7 +1493,9 @@ fn _ops(group: str) -> [ops.Op] {
 		"cloud" => cloud_ops.table()
 		"curves" => curve_ops.table()
 		"fog" => fog_ops.table()
+		"fx" => fx_ops.table()
 		"haptics" => haptics_ops.table()
+		"online" => online_ops.table()
 		"packages" => package_ops.table()
 		"port" => port_ops.table()
 		"project" => project_ops.table()

@@ -4188,7 +4188,7 @@ if(NEMI_BUILD_TESTS)
     endif()
 endif()
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/FxOps.cpp apps/editor/core/FxTemplates.cpp apps/editor/core/SpectraGpuFileOps.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/FxOps.cpp apps/editor/core/SpectraGpuFileOps.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_game_fx)
 endif()
 

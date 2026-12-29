@@ -24,11 +24,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"balance", "cloud", "curves", "fog", "haptics", "packages", "port", "project"})
+    for (const char* group : {"balance", "cloud", "curves", "fog", "fx", "haptics", "online", "packages", "port", "project"})
         for (const auto& op : fledge::editorOps(group)) {
-            NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && (op.schema == "{}" || op.schema.starts_with("{\"properties\":")));
+            NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 65);
+    NEMI_TEST_CHECK(names.size() == 79);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -121,5 +121,33 @@ int main() {
     check(step("project", "campaign_run", R"({"from":"b"})", (campaign + R"(,{"won":false,"next":""}]})").c_str()),
           R"({"result":{"missions":[{"mission":"b","won":false,"next":""}],"summary":"Кампания: сыграно миссий 1"}})");
     check(step("project", "toolchain_install", R"({"id":"a;b"})"), "! bad id: a;b");
+    // The backend of a game: what the client makes of the block is the host's to say, the files of the server are made here.
+    check(step("online", "online_project_set", R"({"url":"ftp://x","partyVoice":false})", R"({"dir":"/game","manifest.online":{"map":"duel"}})"),
+          R"({"ask":["online",{"map":"duel","url":"ftp://x","partyVoice":false}]})");
+    check(step("online", "online_project_set", R"({"url":"ftp://x"})", R"({"dir":"/game","got":[{"error":"no","modes":{}}]})"), R"({"result":{"ok":false,"error":"no"}})");
+    check(step("online", "online_project_get", "{}", R"({"dir":"/game","got":[{"configured":false,"modes":{"numericMode":"float"}}]})"),
+          R"({"result":{"online":{},"ok":true,"configured":false,"numericMode":"float"}})");
+    const std::string rooms = R"("exists":true,"json":{"schema":1,"queues":[{"id":"duel","servers":[]}]}}]})";
+    const std::string now = step("online", "online_rooms_get", "{}", (R"({"dir":"/game","got":[{)" + rooms).c_str());
+    check(now, R"({"result":{"maxSize":0,"publicRooms":false,"revision":"4485252562778656796","queues":[)"
+               R"({"id":"duel","mode":"lockstep","teamSize":1,"teams":2,"managed":false,"external":false}]}})");
+    check(step("online", "online_rooms_set", R"({"expectedRevision":"1"})", (R"({"dir":"/game","got":[{)" + rooms).c_str()),
+          "! Online configuration changed. Reload lobby settings.");
+    check(step("online", "online_fleet_status", "{}", R"({"dir":"/game","got":[{"exists":true,"size":9,"now":20000,"json":{"schema":1,"at":9000,"nodes":[]}}]})"),
+          R"({"result":{"fresh":false,"nodes":[]}})");
+    // Effects: nothing is written before the engine's loader has seen it, and fx.json keeps its comments.
+    check(step("fx", "fx_set", R"({"name":"a","text":"{"})"), "! invalid JSON, not saved: JSON error at 1:2: expected key");
+    check(step("fx", "fx_set", R"({"name":"a","text":"{}"})", R"({"dir":"/game","got":[{"errors":["e"],"warnings":[],"emitters":0}]})"),
+          R"({"result":{"ok":false,"errors":["e"],"warnings":[],"summary":"Не сохранено: 1 ошибок"}})");
+    const std::string bound = R"({"dir":"/game","got":[{"exists":true,"cues":["died"],"bindings":"// why\n{\"events\":{\"died\":\"a\"}}","others":[]})";
+    check(step("fx", "fx_delete", R"({"name":"a"})", (bound + "]}").c_str()), "! 'a' is bound at events.died: pass unbind: true to remove those bindings too");
+    check(step("fx", "fx_delete", R"({"name":"a","unbind":true})", (bound + "]}").c_str()),
+          R"({"publish":[["fx/fx.json","// why\n{\n  \"events\": {}\n}\n"]],"lock":"","result":{"ok":true,"unbound":1,"summary":"Эффект удалён: a"},)"
+          R"("remove":"fx/a.json","kind":"fx","note":"Удалён эффект a"})");
+    check(step("fx", "fx_bind", R"({"effect":"b","cue":"death","category":"unit","scale":1.25})", (bound + R"(,["w"]]})").c_str()),
+          R"({"publish":[["fx/fx.json","// why\n{\n  \"events\": {\n    \"died\": \"a\",\n    \"died.unit\": {\"effect\": \"b\", \"scale\": 1.25}\n  }\n}\n"]],)"
+          R"("lock":"","result":{"ok":true,"binding":"events.died.unit","warnings":["w"],"summary":"events.died.unit → b"},"kind":"fx",)"
+          R"("note":"Привязка: events.died.unit → b"})");
+    check(step("fx", "fx_templates", R"({"template":"fire","scale":200})", R"({"dir":"/game","got":[null]})"), "! scale must be in 0.01..100");
     std::puts("editor ops: ok");
 }

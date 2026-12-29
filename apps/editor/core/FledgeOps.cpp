@@ -1,7 +1,9 @@
 #include "FledgeOps.h"
 #include "BalanceOps.h"
 #include "DataOps.h"
+#include "FxOps.h"
 #include "NativeBuildOps.h"
+#include "OnlineOps.h"
 #include "PackageTool.h"
 #include "PortOps.h"
 #include "StudioPlugin.h"
@@ -86,7 +88,10 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (what == "matches") return balanceMatches(ws, with);
     if (what == "trial") return balanceTrial(ws, with);
     if (what == "advice") return balanceAdvice(with);
+    if (what == "online") return onlineClient(ws, with);
+    if (what == "operation") return ws.call(with.items()[0].str(), with.items()[1]);
     if (auto answer = projectAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = fxAnswer(ws, what, with)) return *std::move(answer);
     return askScript(ws, what, with);
 }
 
@@ -128,6 +133,7 @@ void tell(Workspace& ws, const Json& step) {
     const std::string note = step.getStr("note");
     if (note.empty()) return;
     Change change{step.has("save") || step.has("write") ? Change::Project : Change::Rules, 0, 0, -1, -1, -1, note};
+    if (step.getStr("kind") == "fx") change.kind = Change::Fx;
     if (step.has("map")) {
         const auto at = [&step](size_t i) { return int(step["cells"][i].integer()); };
         change = {Change::Cells, at(0), at(1), at(2), at(3), -1, note};
@@ -171,6 +177,8 @@ Json make(Workspace& ws, const Json& step, const Json& params) {
     if (step.has("background")) inBackground(ws, step.getStr("background"), step);
     if (step.has("save")) save(ws, step);
     if (step.has("write")) writeProjectText(ws, step.getStr("write"), step.has("from") ? params.getStr(step.getStr("from")) : step.getStr("text"));
+    if (step.has("publish")) publishProjectTexts(ws, step["publish"], step.getStr("lock"));
+    if (step.has("remove")) removeProjectFile(ws, step.getStr("remove"));
     if (step.has("map")) changeMap(ws, step);
     Json out = step["result"];
     if (step.has("file")) out.set("text", Json::string(engineFile(ws, step.getStr("file"))));

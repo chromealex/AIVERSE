@@ -26,7 +26,7 @@ namespace nemi::editor { void registerActorOps(Workspace& ws); void registerWorl
 #ifdef NEMI_BATTLE_OPS
 namespace nemi::editor { void registerBattleNetOps(Workspace& ws); }   // agent-net-mobile
 namespace nemi::editor { void registerLockstepOps(Workspace& ws); }    // lockstep-module
-namespace nemi::editor { void registerOnlineOps(Workspace& ws); }      // online-backend
+#include "OnlineOps.h"
 namespace nemi::editor { void registerModsOps(Workspace& ws); }        // player-mods
 namespace nemi::editor { void registerTimeTravelOps(Workspace& ws); }  // time-travel debugger
 namespace nemi::editor { void registerGroundOps(Workspace& ws); }      // soft ground and soft bodies (engine/world/ground)
