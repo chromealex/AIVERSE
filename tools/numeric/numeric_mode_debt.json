@@ -161,6 +161,7 @@
   "engine/view/game/caverns/TerraWeaveCavernsPlanetMotorBridge.h": 11,
   "engine/view/game/caverns/TerraWeaveCavernsPlanetRuntimeBuild.h": 1,
   "engine/view/game/caverns/TerraWeaveCavernsPlanetTravel.h": 10,
+  "engine/world/fledge/SpatialWorld.cpp": 2,
   "engine/world/CaveEcsRouteFollow.h": 5,
   "engine/world/ChunkScene.cpp": 7,
   "engine/world/EvolvePlanetRootSupport.h": 5,
