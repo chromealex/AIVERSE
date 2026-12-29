@@ -1,0 +1,243 @@
+// Checks of a game for agents: matches of bots with a report, the proof that nobody gets stuck on a map, keys of the rules that say what a
+// missing key means anyway. Matches, proof and loader stay with the host, apps/editor/core/CheckOps.cpp.
+use amounts
+use game_data as data
+use ops
+
+const _CLOSED = "open a project first"
+const _NO_GAME = "no game is open (open_game)"
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "check."+what, with)
+
+fn _object(names: [str], items: [data.Node]) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(names) { data.put(out, names[i], items[i]) }
+	return out
+}
+
+fn _number(text: str) -> data.Node = data.Node { kind: data.NUMBER, text: text, names: [], items: [] }
+
+fn _one_place(x: data.Node) -> data.Node = _number(amounts.short(x.kind==data.NUMBER ? f64(x.text) : 0.0, 1))
+
+fn _limited(a: ops.Ask, key: str, otherwise, least, most: long) -> data.Node {
+	return ops.whole_node(min(max(ops.whole_param(a, key, otherwise), least), most))
+}
+
+// What a call does unless it says no.
+fn _does(a: ops.Ask, key: str) -> bool = data.member(a.params, key).kind!=data.TRUTH||ops.flag_param(a, key)
+
+fn _is_on(a: ops.Ask, key: str) -> data.Node = ops.truth(_does(a, key))
+
+fn _out(a: ops.Ask, otherwise: str) -> data.Node = data.text_of(ops.text_param(a, "out", otherwise))
+
+// ---- the proof
+
+fn _softlock(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let report = ops.answer(a) { return ops.result(report) }
+	return _ask("softlock", _object(["player", "unit", "destroyWalls", "budget", "frames", "out"], [
+		_limited(a, "player", 0, 0, 254),
+		data.text_of(ops.text_param(a, "unit", "")),
+		_is_on(a, "destroyWalls"),
+		_limited(a, "budget", 200000, 1000, 2000000),
+		_is_on(a, "frames"),
+		_out(a, "playtest/softlock"),
+	]))
+}
+
+// ---- matches of bots
+
+// Files of a report are named from its folder; an answer names them from the project.
+fn _put_file(to, from: data.Node, name, folder: str) {
+	if data.has_name(from, name) { data.put(to, name, data.text_of(folder+"/"+data.text_in(from, name, ""))) }
+}
+
+fn _brief_run(run, class: data.Node, folder: str) -> data.Node {
+	let out = _object(["seed", "class", "winner", "seconds"], [
+		ops.whole_node(ops.whole_of(data.member(run, "seed"), 0)),
+		class,
+		data.text_of(data.text_in(run, "winner", "")),
+		_one_place(data.member(run, "seconds")),
+	])
+	_put_file(out, run, "replay", folder)
+	let incidents = data.new_list()
+	for one in data.member(run, "incidents").items {
+		let row = _object(["kind", "second", "detail"], [data.member(one, "kind"), data.member(one, "second"), data.member(one, "detail")])
+		for name in ["player", "pos"] { if data.has_name(one, name) { data.put(row, name, data.member(one, name)) } }
+		_put_file(row, one, "frame", folder)
+		push(incidents.items, row)
+	}
+	data.put(out, "incidents", incidents)
+	return out
+}
+
+// The short answer about a report: `found` has its "summary", its "runs" and the class of each in "classes".
+fn _brief(found: data.Node, folder: str) -> data.Node {
+	let summary = data.member(found, "summary")
+	let failed = data.member(summary, "failed")
+	let out = _object(["ok", "summary", "out", "report", "reportMarkdown"], [
+		ops.truth(failed.kind!=data.TRUTH||failed.text!="true"),
+		data.text_of(data.text_in(summary, "headline", "")),
+		data.text_of(folder),
+		data.text_of(folder+"/report.html"),
+		data.text_of(folder+"/report.md"),
+	])
+	for name in ["classes", "incidents", "slots", "imbalance", "seconds"] { data.put(out, name, data.member(summary, name)) }
+	if data.has_name(summary, "softlock") {
+		let proof = data.member(summary, "softlock")
+		for one in data.member(proof, "findings").items { _put_file(one, one, "frame", folder) }
+		data.put(out, "softlock", proof)
+	}
+	let runs = data.new_list()
+	let all = data.member(found, "runs").items
+	for i in 0..len(all) { push(runs.items, _brief_run(all[i], data.member(found, "classes").items[i], folder)) }
+	data.put(out, "runs", runs)
+	return out
+}
+
+let _PATIENCE = ["stuckSeconds", "deadEndSeconds", "idleSeconds", "frozenSeconds"]
+
+fn _match(a: ops.Ask, start: data.Node, seed: long) -> data.Node {
+	let given = data.member(a.params, "seconds")
+	let seconds = given.kind==data.NUMBER ? min(max(f64(given.text), 10.0), 7200.0) : 900.0
+	let name = data.text_in(start, "name", "")
+	let file = data.text_in(start, "map", "")
+	let with = _object(["seed", "id", "map", "repro", "seconds", "difficulty", "frames", "twice", "out"], [
+		ops.whole_node(seed),
+		data.text_of(name+"-s"+str(seed)),
+		data.text_of(file=="" ? name : file),
+		data.text_of("playtest_run {\"seed\": "+str(seed)+", \"runs\": 1, \"seconds\": "+str(int(seconds))+"}"),
+		_number(str(seconds)),
+		ops.whole_node(ops.whole_param(a, "difficulty", 1)),
+		_is_on(a, "frames"),
+		_is_on(a, "checkDeterminism"),
+		_out(a, "playtest/latest"),
+	])
+	for key in _PATIENCE {
+		let wait = data.member(a.params, key)
+		if ops.has_param(a, key) { data.put(with, key, _number(str(max(wait.kind==data.NUMBER ? f64(wait.text) : 0.0, 1.0)))) }
+	}
+	return _ask("match", with)
+}
+
+fn _playtest(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _NO_GAME)?
+	let runs = int(min(max(ops.whole_param(a, "runs", 4), long(1)), long(32)))
+	let got = ops.answers(a)
+	let proves = _does(a, "softlock")
+	if len(got)==0 { return _ask("start", _out(a, "playtest/latest")) }
+	if len(got)<=runs { return _match(a, got[0], max(ops.whole_param(a, "seed", 1), long(0))+long(len(got)-1)) }
+	if proves&&len(got)==runs+1 {
+		return _ask("softlock", _object(["player", "destroyWalls", "budget", "frames", "report"], [
+			data.number_of(0), ops.truth(true), data.number_of(200000), _is_on(a, "frames"), _out(a, "playtest/latest"),
+		]))
+	}
+	if len(got)==runs+(proves ? 2 : 1) {
+		let all = data.new_list()
+		for i in 1..runs+1 { push(all.items, got[i]) }
+		let with = _object(["runs", "out"], [all, _out(a, "playtest/latest")])
+		if proves { data.put(with, "softlock", got[runs+1]) }
+		return _ask("finish", with)
+	}
+	let made = got[len(got)-1]
+	let out = _brief(made, data.text_in(made, "folder", ""))
+	if data.member(got[0], "unsaved").text=="true" {
+		data.put(out, "note", data.text_of("the open map has unsaved changes: the matches used them, but the replays name the saved file"))
+	}
+	return ops.result(out)
+}
+
+fn _report(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let found = ops.answer(a) { return ops.result(_brief(found, data.text_in(found, "folder", ""))) }
+	return _ask("report", _out(a, "playtest/latest"))
+}
+
+// ---- the rules
+
+fn _prune(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _NO_GAME)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("usual", ops.truth(false)) }
+	let all = data.member(got[0], "keys").items
+	let applies = ops.flag_param(a, "apply")&&len(all)>0
+	if applies&&len(got)==1 { return _ask("usual", ops.truth(true)) }
+	let shown = data.new_list()
+	let limit = ops.whole_param(a, "limit", 200)
+	for one in all { if limit<0||long(len(shown.items))<limit { push(shown.items, one) } }
+	let out = _object(["count", "bytesSaved", "keys"], [data.number_of(len(all)), data.member(got[0], "saved"), shown])
+	if !applies { return ops.result(out) }
+	data.put(out, "applied", ops.truth(true))
+	let step = ops.result(out)
+	data.put(step, "kind", data.text_of("rules"))
+	return ops.noted(step, "Правила: убраны значения по умолчанию")
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "map_softlock_check",
+			about: "Proves that the player of the open map cannot get stuck, or shows how: from every situation the player can "+
+				"reach there must be a way to the goal (maps without a goal: back to the start). Reads terrain, structures and "+
+				"triggers (areas, variables, resources, doors that triggers remove or build, victory and defeat) plus the "+
+				"optional map block 'softlock' (gates, links, actions, goals, puzzles) for logic that lives in scripts. Every "+
+				"finding has the steps into the dead end, the closed gates, what is missing and a top-down frame. 'proof' is "+
+				"true only when every rule was understood; 'notModelled' names the rest. Nothing is simulated and game data is "+
+				"not changed; the report goes to the project-relative folder 'out' (default playtest/softlock).",
+			schema: @"{""properties"":{""player"":{""type"":""integer"",""description"":""slot; default: the first with a movable "+
+				@"object""},""unit"":{""type"":""string"",""description"":""type id that explores; default: the player's hero or "+
+				@"first movable object""},""destroyWalls"":{""type"":""boolean"",""description"":""an armed player breaks "+
+				@"destructible enemy structures, default true""},""budget"":{""type"":""integer"",""description"":""situations to "+
+				@"visit at most, default 200000""},""frames"":{""type"":""boolean"",""description"":""one picture per finding, "+
+				@"default true""},""out"":{""type"":""string"",""description"":""project-relative output folder, default "+
+				@"playtest/softlock""}}}",
+			needs: "",
+			run: _softlock,
+		},
+		ops.Op {
+			name: "playtest_run",
+			about: "Agent playtest of the open map: bots play 'runs' matches over consecutive seeds through the ordinary player "+
+				"command stream and an observer reports crashes (exceptions), script errors, stuck objects (trying to move but "+
+				"not getting anywhere), dead ends (a player keeps commanding but nothing of theirs changes), idle players, a "+
+				"frozen world, matches without a winner and nondeterminism (each replay is re-simulated). Every incident gets a "+
+				"top-down frame; every run gets a replay (lockstep_replay_verify) and a repro. Also bot-vs-bot balance: win rate "+
+				"per slot with a 95% interval and an imbalance flag, match length. Also proves whether a player can get stuck on "+
+				"the map (section 'softlock', see map_softlock_check). Writes report.html / report.md / summary.json, frames and "+
+				"replays into the project-relative folder 'out' (default playtest/latest); game data is not changed. Hard "+
+				"crashes and hangs of the process are caught by tools/playtest/playtest.py over nemi_headless instead.",
+			schema: @"{""properties"":{""runs"":{""type"":""integer"",""description"":""1..32, default 4""},"+
+				@"""seed"":{""type"":""integer""},""seconds"":{""type"":""number"",""description"":""game-time limit per match, "+
+				@"default 900""},""difficulty"":{""type"":""integer"",""description"":""0 easy, 1 normal, 2 hard""},"+
+				@"""stuckSeconds"":{""type"":""number"",""description"":""default 30""},""deadEndSeconds"":{""type"":""number"","+
+				@"""description"":""default 180""},""idleSeconds"":{""type"":""number"",""description"":""default 240""},"+
+				@"""frozenSeconds"":{""type"":""number"",""description"":""default 90""},""frames"":{""type"":""boolean"","+
+				@"""description"":""incident and timeline frames, default true""},""softlock"":{""type"":""boolean"","+
+				@"""description"":""add the map_softlock_check verdict, default true""},"+
+				@"""checkDeterminism"":{""type"":""boolean"",""description"":""re-simulate each replay, default true""},"+
+				@"""out"":{""type"":""string"",""description"":""project-relative output folder, default playtest/latest""},"+
+				@"""reportMissingNativeModules"":{""type"":""boolean"",""description"":""When the host lacks project modules, "+
+				@"return status missing_native_modules and their IDs without running the simulation. Otherwise run the normal "+
+				@"check.""}}}",
+			needs: "simulation",
+			run: _playtest,
+		},
+		ops.Op {
+			name: "playtest_report_get",
+			about: "The last agent playtest report in a project-relative folder (default playtest/latest): headline, run classes, "+
+				"incidents with their frames, balance per slot and the report page paths. Nothing runs.",
+			schema: @"{""properties"":{""out"":{""type"":""string""}}}",
+			needs: "",
+			run: _report,
+		},
+		ops.Op {
+			name: "rules_prune",
+			about: "Find keys in rules.json (and its included files) set to exactly the value the engine uses when the key is "+
+				"missing, so they can be dropped: a smaller rules file, the same game. Runs the real loader; skips presentation "+
+				"blocks, level overrides and entries in \"extends\" chains. apply: true removes them, checks a bot match on the "+
+				"open map gives the same checksums, and saves (each part back to its file).",
+			schema: @"{""properties"":{""apply"":{""type"":""boolean""},""limit"":{""type"":""integer""}}}",
+			needs: "",
+			run: _prune,
+		},
+	]
+}
