@@ -33,8 +33,8 @@ differences:
 | 6000 strokes on ground | 18.0-18.9 ms | 18.3-19.3 ms |
 | Planet raised, smoothed | 0.22, 5.77 ms | 0.06, 1.47 ms |
 
-Still slower: the longer ramps (a click, on a map made of ramps), the turned map (0.2 ms on a click) and the smallest brushes, where the
-price of a call into Fledge shows (30 to 70 ns a stroke).
+Later: docs/agent-handoffs/fledge-apps-faster.md has ramps, names, JSON and small brushes after stage 43. Then still slower: the
+turned map (0.2 ms on a click) and the smallest brushes (price of a call).
 
 Not run: Studio itself, WebAssembly, MSVC, macOS, iOS, Android.
 

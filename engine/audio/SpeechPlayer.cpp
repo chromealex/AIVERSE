@@ -9,18 +9,6 @@ namespace nemi::audio {
 namespace fc = fledge::detail;
 namespace {
 
-uint64_t fnv(uint64_t h, const void* data, size_t n) {
-    auto* p = static_cast<const unsigned char*>(data);
-    for (size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 1099511628211ull; }
-    return h;
-}
-uint64_t voiceKey(const speech::Voice& v, speech::Lang lang, uint64_t h) {
-    const float f[] = {v.pitch, v.pitchRange, v.formantScale, v.rate, v.breathiness, v.roughness, v.tilt, v.volume};
-    h = fnv(h, f, sizeof f);
-    const uint32_t b[] = {v.whisper ? 1u : 0u, v.robot ? 1u : 0u, v.seed, uint32_t(lang)};
-    return fnv(h, b, sizeof b);
-}
-
 // The part "speech" of audio.json as engine/fledge/speech_line.fdg read it, part by part in the order of its structs.
 struct Reading : fledge::ReflectReader {
     bool flag() { return number<uint8_t>() != 0; }
@@ -164,16 +152,16 @@ std::vector<std::string> SpeechPlayer::voiceNames() const {
 SpeechPlayer::LineKey SpeechPlayer::lineKey(std::string_view voiceName, std::string_view text, uint32_t characterSeed) const {
     LineKey k;
     if (const auto* d = voice(voiceName)) k.def = *d;
-    k.voice = k.def.voice;
-    if (k.def.vary && characterSeed) k.voice = speech::varied(k.voice, characterSeed);
-    else if (characterSeed) k.voice.seed ^= characterSeed * 2654435761u;
-    uint64_t h = voiceKey(k.voice, k.def.lang, 1469598103934665603ull);
-    if (!k.def.neural.empty()) {
-        h = fnv(h, k.def.neural.data(), k.def.neural.size());
-        h = fnv(h, &k.def.speaker, sizeof k.def.speaker);
-        if (!k.def.style.empty()) h = fnv(h, k.def.style.data(), k.def.style.size());
-    }
-    k.key = fnv(h, text.data(), text.size());
+    const speech::Voice& v = k.def.voice;
+    const fc::SmallMemory memory;
+    const SpokenKey made = nemi_fdg_speech_spoken({v.pitch, v.pitchRange, v.formantScale, v.rate, v.breathiness, v.roughness, v.tilt, v.volume, v.seed, v.whisper, v.robot}, int(k.def.lang), k.def.vary, characterSeed,
+                                                  fc::given(k.def.neural), k.def.speaker, fc::given(k.def.style), fc::given(text));
+    k.key = uint64_t(made.key);
+    k.voice = v;   // a character changes only these
+    k.voice.pitch = made.voice.pitch;
+    k.voice.formantScale = made.voice.formant;
+    k.voice.rate = made.voice.rate;
+    k.voice.seed = made.voice.seed;
     return k;
 }
 

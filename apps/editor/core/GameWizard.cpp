@@ -61,7 +61,11 @@ std::string slugOf(const std::string& title) {
     return o;
 }
 
-Json askWizard(const char* part, const Json& game) { return Json::parse(fledge::wizardPart(part, game.dump(-1))); }
+Json askWizard(const char* part, const Json& game) {
+    JsonRows rows;
+    rows.add(game);
+    return Json::parse(fledge::wizardPart(part, rows));
+}
 
 } // namespace wiz
 
@@ -233,44 +237,59 @@ void GameMaker::Ctx::saveRules() {
 }
 
 Json GameMaker::Ctx::ask(const char* part) const {
-    Json g = Json::object();
-    auto put = [&](const char* name, const std::string& text) { g.set(name, Json::string(text)); };
-    g.set("spec", spec.toJson());
-    g.set("plan", plan);
+    JsonRows g;   // as they are: a copy of the rules for each part would take most of the time
+    const size_t game = g.object();
+    const auto put = [&](const char* name, const auto& value) {
+        g.member(game, name);
+        g.add(value);
+    };
+    put("spec", spec.toJson());
+    put("plan", plan);
     put("template", templ); put("idea", idea); put("lang", mainLang); put("mapFile", baseMapFile);
-    g.set("rules", rules);
-    g.set("manifest", manifest);
-    Json map = Json::object();   // maps are large: only what the wizard reads
-    for (const char* name : {"size", "players", "entities", "scripts", "viewScripts"}) if (baseMap.has(name)) map.set(name, baseMap[name]);
-    g.set("map", map);
-    g.set("hasMap", Json::fromBool(baseMap.size() > 0));
-    g.set("tutorialMap", Json::number(int64_t(tutorialMap)));
-    g.set("levels", levels);
-    Json known = Json::object(), kit = Json::object(), all = Json::object();
+    put("rules", rules);
+    put("manifest", manifest);
+    g.member(game, "map");   // maps are large: only what the wizard reads
+    const size_t map = g.object();
+    for (const char* name : {"size", "players", "entities", "scripts", "viewScripts"})
+        if (baseMap.has(name)) {
+            g.member(map, name);
+            g.add(baseMap[name]);
+        }
+    put("hasMap", Json::fromBool(baseMap.size() > 0));
+    put("tutorialMap", Json::number(int64_t(tutorialMap)));
+    put("levels", levels);
     std::set<std::string> langs(spec.languages.begin(), spec.languages.end());
     langs.insert({"ru", "en"});
-    for (auto& lang : langs) {
-        known.set(lang, readJsonFile(path("lang/" + lang + ".json")));
-        kit.set(lang, readJsonFile(kitDir + "/lang/" + lang + ".json"));
+    const auto putLangs = [&](const char* name, const std::string& folder) {
+        g.member(game, name);
+        const size_t all = g.object();
+        for (const auto& lang : langs) {
+            g.member(all, lang);
+            g.add(readJsonFile(folder + "/lang/" + lang + ".json"));
+        }
+    };
+    putLangs("langs", dir);
+    if (std::string_view(part) == "languages") putLangs("kitLangs", kitDir);
+    g.member(game, "texts");
+    const size_t all = g.object();
+    for (const auto& [key, by] : texts) {
+        g.member(all, key);
+        const size_t one = g.object();
+        for (const auto& [lang, text] : by) {
+            g.member(one, lang);
+            g.add(text);
+        }
     }
-    g.set("langs", known);
-    g.set("kitLangs", kit);
-    for (auto& [key, by] : texts) {
-        Json one = Json::object();
-        for (auto& [lang, text] : by) one.set(lang, Json::string(text));
-        all.set(key, one);
-    }
-    g.set("texts", all);
-    g.set("profile", readJsonFile(path("ui/profile.json")));
-    g.set("did", done);
-    g.set("warned", warnings);
-    g.set("assigned", assigned);
-    g.set("audio", readJsonFile(path("audio.json")));
-    g.set("files", files);
-    g.set("art", art);
+    put("profile", readJsonFile(path("ui/profile.json")));
+    put("did", done);
+    put("warned", warnings);
+    put("assigned", assigned);
+    put("audio", readJsonFile(path("audio.json")));
+    put("files", files);
+    put("art", art);
     put("icon", icon);
-    g.set("edge", edge);
-    return askWizard(part, g);
+    put("edge", edge);
+    return Json::parse(fledge::wizardPart(part, g));
 }
 
 void GameMaker::Ctx::apply(const Json& r) {

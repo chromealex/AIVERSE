@@ -1,8 +1,16 @@
 // C functions of the parts that belong to Studio, the programs and scripts.
 use amounts
 use foresight
+use game_data
+use game_rows
 use match_rules as rules
+use mechanic_blocks as blocks
+use mechanic_plan
+use mechanic_words
 use planet_map
+use playtest_frame
+use playtest_report
+use playtest_watch as watch
 use real
 use softlock
 use telemetry
@@ -143,36 +151,24 @@ use telemetry
 	return amounts.decimal(v, places)
 }
 
-@export(nemi_fdg_device_without_paths) fn device_without_paths(s: str) -> str {
-	return telemetry.without_paths(s)
+@export(nemi_fdg_device_without_paths) fn device_without_paths(s: [u8], out: [u8]) -> int {
+	return telemetry.clean(s, 0, len(s), out, 0)
 }
 
 @export(nemi_fdg_device_interval) fn device_interval(session: str, number: long, about: [str], size: [long], steps: [int], row: [f64]) -> str {
 	return telemetry.interval(session, number, about, size, steps, row)
 }
 
-// texts: the session, the kind, the name and the message, then the stack.
-fn _device_crash(texts: [str], uptime: f64) -> telemetry.Crash {
-	return telemetry.Crash { session: texts[0], kind: texts[1], name: texts[2], message: texts[3], frames: texts[4..], uptime }
+@export(nemi_fdg_device_crash) fn device_crash(s: [u8], ends: [int], uptime: f64, about: [str], size: [long]) -> str {
+	return telemetry.crash_report(s, ends, uptime, about, size)
 }
 
-@export(nemi_fdg_device_crash) fn device_crash(texts: [str], uptime: f64, about: [str], size: [long]) -> str {
-	return telemetry.crash_report(_device_crash(texts, uptime), about, size)
+@export(nemi_fdg_device_crash_key) fn device_crash_key(s: [u8], ends: [int], room: [u8]) -> u64 {
+	return telemetry.signature(s, ends, room)
 }
 
-@export(nemi_fdg_device_crash_key) fn device_crash_key(texts: [str]) -> u64 {
-	return telemetry.signature(_device_crash(texts, 0.0))
-}
-
-// The same texts, or none of them; the time before the crash goes to uptime[0].
-@export(nemi_fdg_device_read_crash) fn device_read_crash(all: str, uptime: [f64]) -> [str] {
-	if let c = telemetry.read_crash(all) {
-		uptime[0] = c.uptime
-		let texts = [c.session, c.kind, c.name, c.message]
-		for f in c.frames { push(texts, f) }
-		return texts
-	}
-	return []
+@export(nemi_fdg_device_read_crash) fn device_read_crash(s: [u8], out: [u8], spans: [int], uptime: [f64]) -> int {
+	return telemetry.read_crash(s, out, spans, uptime)
 }
 
 @export(nemi_fdg_device_may_send) fn device_may_send(url: str) -> bool {
@@ -188,3 +184,82 @@ fn _device_crash(texts: [str], uptime: f64) -> telemetry.Crash {
 	if wrong!="" { fail(wrong) }
 	return softlock.written(softlock.check(m, budget, most, reduce))
 }
+
+// The report of a playtest (playtest_report.fdg): the summary takes a list of runs and gives JSON, the pages take a list of the
+// summary and the runs.
+@export(nemi_fdg_playtest_class) fn playtest_class(kinds: [str], result: long) -> str {
+	return playtest_report.class_of(kinds, result)
+}
+
+// A document that C++ holds as a tree, see JsonRows.
+fn _listed(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc {
+	return game_rows.Doc { text: texts, plain: texts, rows: spots }
+}
+
+@export(nemi_fdg_playtest_summary) fn playtest_summary(texts: [u8], spots: [game_data.TextSpot]) -> str! {
+	return playtest_report.summary(_listed(texts, spots))
+}
+
+@export(nemi_fdg_playtest_markdown) fn playtest_markdown(texts: [u8], spots: [game_data.TextSpot]) -> str! {
+	return playtest_report.markdown(_listed(texts, spots))
+}
+
+@export(nemi_fdg_playtest_html) fn playtest_html(texts: [u8], spots: [game_data.TextSpot]) -> str! {
+	return playtest_report.html(_listed(texts, spots))
+}
+
+// What watches a playtest (playtest_watch.fdg) and its pictures (playtest_frame.fdg).
+@export(nemi_fdg_playtest_follow) fn playtest_follow(old: [watch.PlaytestMover], ids: [long], rows: [f64], tick: long, limits: watch.PlaytestLimits, stuck: [u8]) -> [watch.PlaytestMover] {
+	return watch.follow(old, ids, rows, tick, limits, stuck)
+}
+
+@export(nemi_fdg_playtest_groups) fn playtest_groups(spots: [f64], size: f64) -> [watch.PlaytestStuck] = watch.groups(spots, size)
+
+@export(nemi_fdg_playtest_look) fn playtest_look(before: watch.PlaytestWatch, objects: int, tick: long, rate, dead_end_seconds, idle_seconds: f64, plays: bool) -> watch.PlaytestWatch {
+	return watch.look(before, objects, tick, rate, dead_end_seconds, idle_seconds, plays)
+}
+
+@export(nemi_fdg_playtest_stuck_text) fn playtest_stuck_text(count, times: long, x, z, seconds, goal_x, goal_z: f64) -> str {
+	return watch.stuck_text(count, times, x, z, seconds, goal_x, goal_z)
+}
+
+@export(nemi_fdg_playtest_dead_end_text) fn playtest_dead_end_text(name: str, seconds: f64, objects: int) -> str {
+	return watch.dead_end_text(name, seconds, objects)
+}
+
+@export(nemi_fdg_playtest_idle_text) fn playtest_idle_text(name: str, seconds: f64) -> str = watch.idle_text(name, seconds)
+
+@export(nemi_fdg_playtest_frozen_text) fn playtest_frozen_text(seconds: f64) -> str = watch.frozen_text(seconds)
+
+@export(nemi_fdg_playtest_timeout_text) fn playtest_timeout_text(seconds: f64) -> str = watch.timeout_text(seconds)
+
+@export(nemi_fdg_playtest_view) fn playtest_view(bounds, spots: [f64], size: int) -> playtest_frame.PlaytestView {
+	return playtest_frame.view(bounds, spots, size)
+}
+
+@export(nemi_fdg_playtest_draw) fn playtest_draw(px: [u8], v: playtest_frame.PlaytestView, rock: [str], wide: int, spots: [f64], owners: [u8], focus: playtest_frame.PlaytestFocus) {
+	playtest_frame.draw(px, v, rock, wide, spots, owners, focus)
+}
+
+// Mechanics from a description (mechanic_*.fdg, docs/mechanic-composer.md). Rules and parts come as rows, answers go as JSON.
+@export(nemi_fdg_mechanic_effects) fn mechanic_effects() -> str = blocks.effects_text()
+
+@export(nemi_fdg_mechanic_triggers) fn mechanic_triggers() -> str = blocks.triggers_text()
+
+@export(nemi_fdg_mechanic_read) fn mechanic_read(texts: [u8], spots: [game_data.TextSpot], text, type: str) -> str! {
+	let doc = game_data.resolve(game_data.tree(texts, texts, spots, 0))?
+	let read = mechanic_words.read(text, game_data.member(doc, "types"), type)?
+	return mechanic_plan.reading_text(read.parts, read.unknown)
+}
+
+// `spots`: a list of the rules and of the parts.
+@export(nemi_fdg_mechanic_plan) fn mechanic_plan_of(texts: [u8], spots: [game_data.TextSpot]) -> str! {
+	let given = game_data.tree(texts, texts, spots, 0)
+	return game_data.write(mechanic_plan.plan(given.items[0], given.items[1].items)?)
+}
+
+@export(nemi_fdg_mechanic_sign) fn mechanic_sign(effect, trigger, target: str) -> str! = blocks.sign(effect, trigger, target)
+
+@export(nemi_fdg_mechanic_systems) fn mechanic_systems(effect, trigger: str) -> str = blocks.systems(effect, trigger)
+
+@export(nemi_fdg_mechanic_components) fn mechanic_components(effect, trigger: str) -> str = blocks.components(effect, trigger)

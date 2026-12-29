@@ -11,7 +11,7 @@
 // they are stopped. Scraping drags one surface over the other: the profile of the rougher one is the force.
 // Units are SI, sound is pressure in pascals one metre away. Presentation only, never simulation state.
 //
-// The code is Fledge (engine/fledge/contact_sound.fdg); only the reading of JSON is still here.
+// The code is Fledge (engine/fledge/contact_sound.fdg, contact_file.fdg).
 //
 // GPU-TWIN: exempt — a chain of resonators where every sample needs the one before it, due within one audio block; a
 // read-back from the GPU comes later than that. The compiler turns the loop over the vibrations into SIMD.
