@@ -2,9 +2,11 @@
 // Game-independent committed-state invalidations for procedural buildings.
 // Graph owners subscribe explicitly; this module never mutates an unrelated
 // graph's topology or impersonates its authoritative writer.
+#include "engine/buildings/BuildingRules.h"
 #include "engine/buildings/BuildingLiftColliderOwner.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -96,16 +98,17 @@ public:
     BuildingGraphDiagnostics diagnostics(uint64_t sceneId)const{
         BuildingGraphDiagnostics out;
         out.registeredDomains=registeredDomains();
-        const auto it=diagnostics_.find(sceneId);
-        if(it==diagnostics_.end())return out;
-        out.lastChange=it->second.change;
-        out.attempts=it->second.attempts;
-        out.callbackTimings=it->second.timings;
-        out.requestedDomains=it->second.change.domains;
-        out.pendingDomains=pendingDomains(sceneId,it->second.change.revision);
+        const auto it=scenes_.find(sceneId);
+        if(it==scenes_.end())return out;
+        const auto& scene=it->second;
+        out.lastChange=scene.change;
+        out.attempts=scene.attempts;
+        out.callbackTimings=scene.timings;
+        out.requestedDomains=scene.change.domains;
+        out.pendingDomains=scene.waiting;
         out.acknowledgedDomains=out.requestedDomains&~out.pendingDomains;
         out.missingOwners=out.pendingDomains&~out.registeredDomains;
-        out.refusedDomains=it->second.refused&out.pendingDomains;
+        out.refusedDomains=scene.refused&out.pendingDomains;
         return out;
     }
     // Input must originate from a successful authoritative physics/
@@ -119,96 +122,74 @@ public:
             out.error="Invalid building graph change identity or domain mask";
             return out;
         }
-        auto& latest=latest_[change.sceneId];
-        if(change.revision<latest){
-            out.error="Stale building graph change revision";
-            return out;
-        }
-        if(change.revision>latest){
-            // All earlier revisions must already be accepted; if not,
-            // advancing would silently discard pending graph updates.
-            for(const auto& [key,mask]:pending_)if(key.first==change.sceneId&&mask){
-                out.error="Earlier graph invalidation has not been acknowledged";
-                return out;
-            }
-            latest=change.revision;
-            pending_[{change.sceneId,change.revision}]=change.domains;
-            diagnostics_[change.sceneId]={change,0,0};
-        }
-        auto it=pending_.find({change.sceneId,change.revision});
-        if(it==pending_.end()){
-            out.error="Graph revision already finalized or mismatched";
-            return out;
-        }
-        if((it->second&~change.domains)!=0){
-            out.error="Retry cannot reduce original graph domain mask";
-            return out;
-        }
-        auto& diag=diagnostics_.at(change.sceneId);
-        const auto& original=diag.change;
+        const auto known=scenes_.find(change.sceneId);
+        const bool any=known!=scenes_.end();
+        const auto news=rules::news(any?known->second.change.revision:0,change.revision,any?known->second.waiting:0,change.domains,
+                                    any&&same(change,known->second.change));
+        switch(news){
+        case rules::News::Stale:out.error="Stale building graph change revision";return out;
+        // Advancing would silently discard pending graph updates.
+        case rules::News::Earlier:out.error="Earlier graph invalidation has not been acknowledged";return out;
+        case rules::News::Done:out.error="Graph revision already finalized or mismatched";return out;
+        case rules::News::Fewer:out.error="Retry cannot reduce original graph domain mask";return out;
         // A retry is the same committed event, not a new payload with an old
         // revision. Otherwise the diagnostic bounds and prior ACKs are false.
-        if(change.domains!=original.domains||change.kind!=original.kind||
-           change.featureIndex!=original.featureIndex||change.open!=original.open||
-           change.bounds.min.x!=original.bounds.min.x||change.bounds.min.y!=original.bounds.min.y||
-           change.bounds.min.z!=original.bounds.min.z||change.bounds.max.x!=original.bounds.max.x||
-           change.bounds.max.y!=original.bounds.max.y||change.bounds.max.z!=original.bounds.max.z){
-            out.error="Retry does not match original committed graph change";
+        case rules::News::Other:out.error="Retry does not match original committed graph change";return out;
+        default:break;
+        }
+        auto& scene=scenes_[change.sceneId];
+        if(news==rules::News::First)scene={change,change.domains,0,0,{}};
+        if(scene.attempts<std::numeric_limits<uint64_t>::max())++scene.attempts;
+        scene.refused=0;
+        struct Told{BuildingGraphChangeRouter& self;const BuildingGraphChange& change;Scene& scene;uint32_t& delivered;}
+            told{*this,change,scene,out.deliveredDomains};
+        scene.refused=rules::tellOwners(scene.waiting,registeredDomains(),&told,[](void* user,int32_t domain){
+            auto& t=*static_cast<Told*>(user);
+            if(!t.self.ask(t.scene,uint32_t(domain),t.change))return false;
+            t.scene.waiting&=~uint32_t(domain);
+            t.delivered|=uint32_t(domain);
+            return true;
+        });
+        if(scene.refused){
+            out.error="A graph owner refused committed building invalidation";
             return out;
         }
-        if(diag.attempts<std::numeric_limits<uint64_t>::max())++diag.attempts;
-        diag.refused=0;
-        for(const auto& [domain,consumer]:consumers_){
-            if(!(it->second&domain))continue;
-            bool accepted=false;
-            if(timingEnabled_){
-                const auto start=std::chrono::steady_clock::now();
-                accepted=consumer(change);
-                const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count();
-                for(size_t i=0;i<8;++i)if(domain==(1u<<i)){
-                    auto& t=diag.timings[i];const auto ns=uint64_t(std::max<int64_t>(0,elapsed));
-                    if(t.calls<UINT64_MAX)++t.calls;
-                    t.lastNs=ns;t.maxNs=std::max(t.maxNs,ns);
-                    t.totalNs+=std::min(UINT64_MAX-t.totalNs,ns);break;
-                }
-            }else accepted=consumer(change);
-            if(!accepted){
-                diag.refused=domain;
-                out.error="A graph owner refused committed building invalidation";
-                return out;
-            }
-            it->second &= ~domain;
-            out.deliveredDomains |= domain;
-        }
         // Unknown or unregistered domains remain pending (fail closed).
-        if(it->second){
+        if(scene.waiting){
             out.error="Graph change has domains without a ready owner";
             return out;
         }
-        pending_.erase(it);
         out.complete=true;
         return out;
     }
     uint32_t pendingDomains(uint64_t sceneId,uint64_t revision)const{
-        const auto it=pending_.find({sceneId,revision});
-        return it==pending_.end()?0:it->second;
+        const auto it=scenes_.find(sceneId);
+        return it==scenes_.end()||it->second.change.revision!=revision?0:it->second.waiting;
     }
     // Only call on authoritative world teardown after owners are detached.
-    void forgetScene(uint64_t sceneId){
-        latest_.erase(sceneId);
-        diagnostics_.erase(sceneId);
-        for(auto it=pending_.begin();it!=pending_.end();){
-            if(it->first.first==sceneId)it=pending_.erase(it);
-            else ++it;
-        }
-    }
+    void forgetScene(uint64_t sceneId){scenes_.erase(sceneId);}
 private:
-    struct DiagnosticRecord {BuildingGraphChange change;uint64_t attempts=0;uint32_t refused=0;std::array<BuildingGraphCallbackTiming,8> timings{};};
+    // The last news of a scene and the owners that have not taken it yet.
+    struct Scene {BuildingGraphChange change;uint32_t waiting=0;uint64_t attempts=0;uint32_t refused=0;std::array<BuildingGraphCallbackTiming,8> timings{};};
+    static bool same(const BuildingGraphChange& a,const BuildingGraphChange& b){
+        return a.domains==b.domains&&a.kind==b.kind&&a.featureIndex==b.featureIndex&&a.open==b.open&&
+            a.bounds.min==b.bounds.min&&a.bounds.max==b.bounds.max;
+    }
+    bool ask(Scene& scene,uint32_t domain,const BuildingGraphChange& change){
+        const auto& consumer=consumers_.at(domain);
+        if(!timingEnabled_)return consumer(change);
+        const auto start=std::chrono::steady_clock::now();
+        const bool accepted=consumer(change);
+        const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count();
+        auto& t=scene.timings[size_t(std::countr_zero(domain))];const auto ns=uint64_t(std::max<int64_t>(0,elapsed));
+        if(t.calls<UINT64_MAX)++t.calls;
+        t.lastNs=ns;t.maxNs=std::max(t.maxNs,ns);
+        t.totalNs+=std::min(UINT64_MAX-t.totalNs,ns);
+        return accepted;
+    }
     bool timingEnabled_=false;
-    std::map<uint64_t,DiagnosticRecord> diagnostics_;
+    std::map<uint64_t,Scene> scenes_;
     std::map<uint32_t,Consumer> consumers_;
-    std::map<uint64_t,uint64_t> latest_;
-    std::map<std::pair<uint64_t,uint64_t>,uint32_t> pending_;
 };
 
 // Existing nav::Mesh integration. This is one registered consumer, not

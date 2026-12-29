@@ -1,0 +1,229 @@
+// Somebody whom the computer leads through a house: through doors, over stairs and with lifts to a room, step by step. Asks for all that it has to know
+// or to do, so it knows neither the house nor the body.
+
+use real
+
+// what it knows, one number each
+const PHASE = 0
+const AT = 1 // the next place on the way
+const PLACES = 2 // how many the way has
+const SEQUENCE = 3
+const NEXT = 4 // the tick from which it may ask for something again
+const TICK = 5
+const FAULT = 6
+
+// what it is doing
+const IDLE = 0
+const TO_DOOR = 1
+const OPENS = 2
+const ENTERS = 3
+const PLANS = 4
+const WALKS = 5
+const CLIMBS = 6
+const TO_LIFT = 7
+const CALLS = 8
+const BOARDS = 9
+const CHOOSES = 10
+const RIDES = 11
+const LEAVES = 12
+const LEFT = 13
+const ARRIVED = 14
+const BLOCKED = 15
+
+// questions and orders
+const STOP = 0
+const MOVE = 1 // to a place, how: gives how it went
+const DOOR = 2 // knows the door
+const PASSES = 3 // may go through it now
+const MAKE = 4 // an order (door, call, board, floor, leave) for a floor: is there one?
+const SEND = 5 // it, with this number
+const RIDER = 6
+const READY = 7 // the lift stands open at the first (0) or the last (1) floor
+const HOME = 8
+const PLAN = 9 // the next piece of the way: how, or -1
+const LIFT = 10
+const PATH = 11 // finds a way there: how many places, 0 for none
+const STAIRS = 12 // how many places they have
+const CLIMB = 13 // adds them to the way
+const SAME = 14 // the ground is still what it was when the way was found
+const INSIDE = 15 // it is in the next room now
+
+// places, those of the way after them
+const APPROACH = 0
+const BOARD = 1
+const EXIT = 2
+const FOOT = 3 // where the piece of the way begins
+const END = 4
+const WAY = 5
+
+const ON_GROUND = 0
+const ON_STAIRS = 1
+const OVER_SILL = 2
+
+const REACHED = 1
+const STUCK = 2
+
+const O_DOOR = 0
+const O_CALL = 1
+const O_BOARD = 2
+const O_FLOOR = 3
+const O_LEAVE = 4
+
+const F_MOTOR = 1
+const F_NUMBERS = 2
+const F_DOOR = 3
+const F_LIFT = 4
+const F_TO_LIFT = 5
+const F_TO_STAIRS = 6
+const F_LONG = 7
+const F_ROOM = 8
+const F_RIDER = 9
+
+const MOST = 4096 // places of a way
+const NO_TICK: long = 4294967295
+
+
+fn _fault(w: [long], ask: fn(int, int, int) -> long, why: int) {
+	w[FAULT] = why
+	w[PHASE] = BLOCKED
+	ask(STOP, 0, 0)
+}
+
+fn _go(w: [long], ask: fn(int, int, int) -> long, place, how: int) -> bool {
+	let went = ask(MOVE, place, how)
+	if went==STUCK { _fault(w, ask, F_MOTOR) }
+	return went==REACHED
+}
+
+fn _order(w: [long], ask: fn(int, int, int) -> long, what, floor: int) {
+	if ask(MAKE, what, floor)==0||w[TICK]<w[NEXT] { return }
+	if w[SEQUENCE]==NO_TICK {
+		_fault(w, ask, F_NUMBERS)
+		return
+	}
+	w[SEQUENCE] = w[SEQUENCE]+1
+	w[NEXT] = min(w[TICK]+10, NO_TICK)
+	ask(SEND, 0, 0)
+}
+
+fn _way(w: [long], ask: fn(int, int, int) -> long, place: int) -> bool {
+	w[AT] = 0
+	w[PLACES] = ask(PATH, place, 0)
+	return w[PLACES]>0
+}
+
+// Is the end of the way reached?
+fn _follow(w: [long], ask: fn(int, int, int) -> long, how: int) -> bool {
+	if w[AT]<w[PLACES]&&_go(w, ask, WAY+int(w[AT]), how) { w[AT] = w[AT]+1 }
+	return w[AT]>=w[PLACES]
+}
+
+fn _plan(w: [long], ask: fn(int, int, int) -> long) {
+	if ask(HOME, 0, 0)!=0 {
+		ask(STOP, 0, 0)
+		w[PHASE] = ARRIVED
+		return
+	}
+	let how = ask(PLAN, 0, 0)
+	if how<0 { // a door or a lift may be on its way: the goal stays, and it is planned again from here
+		ask(STOP, 0, 0)
+		return
+	}
+	w[AT] = 0
+	if how==2 {
+		if ask(LIFT, 0, 0)==0 { _fault(w, ask, F_LIFT) } else if !_way(w, ask, APPROACH) { _fault(w, ask, F_TO_LIFT) } else { w[PHASE] = TO_LIFT }
+	} else if how==1 {
+		let steps = ask(STAIRS, 0, 0)
+		if steps<2||!_way(w, ask, FOOT) { _fault(w, ask, F_TO_STAIRS) } else if w[PLACES]+steps>MOST { _fault(w, ask, F_LONG) } else {
+			w[PLACES] = ask(CLIMB, 0, 0)
+			w[PHASE] = CLIMBS
+		}
+	} else if !_way(w, ask, END) { _fault(w, ask, F_ROOM) } else { w[PHASE] = WALKS }
+}
+
+fn _in_next(w: [long], ask: fn(int, int, int) -> long) {
+	ask(INSIDE, 0, 0)
+	w[PHASE] = PLANS
+}
+
+fn step(w: [long], ask: fn(int, int, int) -> long) {
+	let now = w[PHASE]
+	if now==TO_DOOR {
+		if ask(DOOR, 0, 0)==0 {
+			_fault(w, ask, F_DOOR)
+		} else if _go(w, ask, APPROACH, ON_GROUND) {
+			ask(STOP, 0, 0)
+			w[PHASE] = OPENS
+		}
+	} else if now==OPENS {
+		ask(STOP, 0, 0)
+		if ask(PASSES, 0, 0)!=0 { w[PHASE] = ENTERS } else { _order(w, ask, O_DOOR, 0) }
+	} else if now==ENTERS {
+		if ask(PASSES, 0, 0)==0 { w[PHASE] = OPENS } else if _go(w, ask, BOARD, OVER_SILL) { w[PHASE] = PLANS }
+	} else if now==PLANS {
+		_plan(w, ask)
+	} else if now==WALKS||now==TO_LIFT {
+		if ask(SAME, 0, 0)==0 {
+			w[PHASE] = PLANS
+			ask(STOP, 0, 0)
+		} else if _follow(w, ask, ON_GROUND) {
+			if now==WALKS { _in_next(w, ask) } else {
+				w[PHASE] = CALLS
+				ask(STOP, 0, 0)
+			}
+		}
+	} else if now==CLIMBS { // the steps stay where they are, even if a lift changes the ground meanwhile
+		if _follow(w, ask, ON_STAIRS) { _in_next(w, ask) }
+	} else if now==CALLS {
+		ask(STOP, 0, 0)
+		if ask(READY, 0, 0)!=0 { w[PHASE] = BOARDS } else { _order(w, ask, O_CALL, 0) }
+	} else if now==BOARDS {
+		if ask(RIDER, 0, 0)!=0 {
+			w[PHASE] = CHOOSES
+			ask(STOP, 0, 0)
+		} else if ask(READY, 0, 0)==0 {
+			w[PHASE] = CALLS
+		} else if _go(w, ask, BOARD, OVER_SILL) {
+			ask(STOP, 0, 0)
+			_order(w, ask, O_BOARD, 0)
+		}
+	} else if now==CHOOSES {
+		if ask(RIDER, 0, 0)==0 {
+			_fault(w, ask, F_RIDER)
+			return
+		}
+		ask(STOP, 0, 0)
+		_order(w, ask, O_FLOOR, 1)
+		w[PHASE] = RIDES
+	} else if now==RIDES {
+		ask(STOP, 0, 0)
+		if ask(RIDER, 0, 0)==0 { _fault(w, ask, F_RIDER) } else if ask(READY, 1, 0)!=0 { w[PHASE] = LEAVES } else if ask(READY, 0, 0)!=0 {
+			_order(w, ask, O_FLOOR, 1)
+		}
+	} else if now==LEAVES {
+		if ask(READY, 1, 0)==0 { ask(STOP, 0, 0) } else if _go(w, ask, EXIT, OVER_SILL) {
+			ask(STOP, 0, 0)
+			w[PHASE] = LEFT
+		}
+	} else if now==LEFT {
+		ask(STOP, 0, 0)
+		if ask(RIDER, 0, 0)!=0 { _order(w, ask, O_LEAVE, 1) } else { _in_next(w, ask) }
+	}
+}
+
+// Is a body at a place? The feet may be a little higher or lower.
+fn at[T: real.Real](here, place: [T], aside, up: T) -> bool =
+	!(aside<real.size(here[0]-place[0]))&&!(aside<real.size(here[2]-place[2]))&&!(up<real.size(here[1]-place[1]))
+
+test "through a door into a room" {
+	let w: [long] = [TO_DOOR, 0, 0, 0, 0, 1, 0]
+	step(w, (what, a, b) => what==DOOR||what==MOVE ? 1 : 0)
+	assert w[PHASE]==OPENS
+	step(w, (what, a, b) => what==MAKE ? 1 : 0)
+	assert w[PHASE]==OPENS&&w[SEQUENCE]==1&&w[NEXT]==11
+	step(w, (what, a, b) => 1)
+	step(w, (what, a, b) => 1)
+	assert w[PHASE]==PLANS
+	step(w, (what, a, b) => what==HOME ? 1 : 0)
+	assert w[PHASE]==ARRIVED
+}
