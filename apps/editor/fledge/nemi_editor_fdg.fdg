@@ -2,6 +2,7 @@
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use agent_settings as agents
 use agent_work
+use agent_runs as agent_journal
 use app_icons
 use launch_screens as launch
 use asset_links as links
@@ -1277,3 +1278,59 @@ fn _file_kind(names: [str]) -> file_types.Kind {
 }
 
 @export(nemi_editor_fdg_markup_words) fn shown_words(text: [u8]) -> [str] = markup_words.shown(text)
+
+// ---- agent_runs.fdg
+
+@export(nemi_editor_fdg_agent_word) fn agent_word(what, of, to: str) -> bool {
+	return match what {
+		"run" => agent_journal.is_run(of)
+		"verdict" => agent_journal.is_verdict(of)
+		"frame" => agent_journal.is_frame(of)
+		"next" => agent_journal.can_become(of, to)
+		_ => false
+	}
+}
+
+@export(nemi_editor_fdg_agent_link) fn agent_link(url: str) -> str = agent_journal.link_kind(url)
+
+// `head`: the run, what it answers, the program, its state and the code it ended with.
+fn _agent_run(head, references, captures, checks: [str]) -> agent_journal.Run {
+	return agent_journal.Run { id: head[0], feedback: head[1], client: head[2], state: head[3], code: head[4], references, captures, checks }
+}
+
+// The same as one list: the head, how many texts are in the first two lists, the lists.
+fn _agent_texts(r: agent_journal.Run) -> [str] {
+	let out = [r.id, r.feedback, r.client, r.state, r.code, $"{len(r.references)}", $"{len(r.captures)}"]
+	for x in r.references { push(out, x) }
+	for x in r.captures { push(out, x) }
+	for x in r.checks { push(out, x) }
+	return out
+}
+
+@export(nemi_editor_fdg_agent_good) fn agent_good(head, references, captures, checks: [str]) -> bool {
+	return agent_journal.is_good(_agent_run(head, references, captures, checks))
+}
+
+@export(nemi_editor_fdg_agent_encode) fn agent_encode(head, references, captures, checks: [str]) -> str! {
+	return agent_journal.encode(_agent_run(head, references, captures, checks))
+}
+
+@export(nemi_editor_fdg_agent_decode) fn agent_decode(record: str) -> [str]! = _agent_texts(agent_journal.decode(record)?)
+
+fn _agent_part(what: str) -> agent_journal.Part = what=="link" ? agent_journal.Part.Link : what=="picture" ? agent_journal.Part.Picture : agent_journal.Part.Verdict
+
+@export(nemi_editor_fdg_agent_check) fn agent_check(feedback, what, id, value, fresh: str) -> ! {
+	agent_journal.check_addition(feedback, agent_journal.Addition { part: _agent_part(what), id, value, fresh })?
+}
+
+// Nothing if the run holds it already.
+@export(nemi_editor_fdg_agent_add) fn agent_add(head, references, captures, checks: [str], feedback, what, id, value, fresh: str) -> [str]! {
+	let r = _agent_run(head, references, captures, checks)
+	let added = agent_journal.add(r, feedback, agent_journal.Addition { part: _agent_part(what), id, value, fresh })?
+	if !added { return [] }
+	return _agent_texts(r)
+}
+
+@export(nemi_editor_fdg_agent_without) fn agent_without(head, references, captures, checks: [str], what, id: str) -> [str]! {
+	return _agent_texts(agent_journal.without(_agent_run(head, references, captures, checks), _agent_part(what), id)?)
+}

@@ -1029,6 +1029,19 @@ fl_str nemi_editor_fdg_type_text(fl_str what, fl_arr_str names, fl_str of);
 fl_str nemi_editor_fdg_type_state(fl_arr_str names, fl_str program, fl_str entry, fl_str described, fl_str known, fl_str list, fl_str place, bool exists);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_str nemi_editor_fdg_markup_words(fl_arr_u8 text);
+bool nemi_editor_fdg_agent_word(fl_str what, fl_str of, fl_str to);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_agent_link(fl_str url);
+bool nemi_editor_fdg_agent_good(fl_arr_str head, fl_arr_str references, fl_arr_str captures, fl_arr_str checks);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_agent_encode(fl_arr_str head, fl_arr_str references, fl_arr_str captures, fl_arr_str checks, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_agent_decode(fl_str record, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_agent_check(fl_str feedback, fl_str what, fl_str id, fl_str value, fl_str fresh); /* 0: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_agent_add(fl_arr_str head, fl_arr_str references, fl_arr_str captures, fl_arr_str checks, fl_str feedback, fl_str what, fl_str id, fl_str value, fl_str fresh, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_agent_without(fl_arr_str head, fl_arr_str references, fl_arr_str captures, fl_arr_str checks, fl_str what, fl_str id, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 
 #ifdef __cplusplus
 }
