@@ -8,10 +8,10 @@
     "docs/agents/xr.md",
     "docs/enhanced-input.md",
     "engine/compute/ComputeTwinCatalog.h",
-    "engine/platform/web/webxr.js",
+    "engine/platform/web/fledge/web/xr.fdg",
     "engine/xr/WebXrProtocol.h",
     "tests/xr/fixtures/webxr_frames.json",
-    "tests/xr/webxr_pack.mjs",
+    "tests/web/xr/run.mjs",
     "tests/xr/webxr_protocol_tests.cpp"
   ],
   "traits": {
@@ -38,7 +38,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "decodeWebXrFrame, WebXrDecoded, WebXrArBackend public; webxr.js exposes createState/frameSize/pack.",
+      "note": "decodeWebXrFrame, WebXrDecoded, WebXrArBackend public; The browser half is web/xr.fdg.",
       "evidence": [
         "engine/xr/WebXrProtocol.h"
       ]

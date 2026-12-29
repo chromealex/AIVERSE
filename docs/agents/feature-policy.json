@@ -2440,7 +2440,7 @@
       },
       "api_paths": [
         "engine/xr/WebXrProtocol.h",
-        "engine/platform/web/webxr.js"
+        "engine/platform/web/fledge/web/xr.fdg"
       ]
     },
     "xr-webxr-host": {

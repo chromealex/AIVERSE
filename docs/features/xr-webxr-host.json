@@ -11,7 +11,7 @@
     "engine/platform/web/PlatformWeb.cpp",
     "engine/xr/WebXrHost.cpp",
     "engine/xr/WebXrHost.h",
-    "engine/platform/web/webxr.js",
+    "engine/platform/web/fledge/web/xr.fdg",
     "engine/xr/WebXrProtocol.h",
     "tests/xr/web/build.sh",
     "tests/xr/web/run.mjs",
