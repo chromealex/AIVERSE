@@ -1,5 +1,6 @@
 // C functions of the parts that belong to the graphics interfaces Vulkan, GLES, Metal and WebGPU.
 use compute_policy
+use compute_report
 use feedback_object
 use gles_compute
 use glsl_text
@@ -194,6 +195,20 @@ use virtual_prefetch
 }
 
 @export(nemi_fdg_compute_add) fn compute_add(sum, one: [compute_policy.ComputeStats]) { compute_policy.add(sum, one) }
+
+@export(nemi_fdg_compute_report) fn compute_report_text(
+	state: [compute_report.ComputeState],
+	device: str,
+	rows: [compute_report.ComputeRow], texts: [str], history: [f32], switches: [compute_policy.ComputeSwitch]
+) -> str {
+	return compute_report.document(state[0], device, rows, texts, history, switches)
+}
+
+@export(nemi_fdg_compute_refused) fn compute_refused(action, twin, mode: str, known: bool, frames: long) -> str {
+	return compute_report.refused(action, twin, mode, known, frames)
+}
+
+@export(nemi_fdg_compute_mode) fn compute_mode(name: str) -> int = compute_report.mode_named(name)
 
 // ---- a graphics device for code in Fledge (gpu.fdg, engine/compute/fledge/DeviceDoor.h); `door` is that of the device
 
