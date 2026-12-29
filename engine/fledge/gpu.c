@@ -1,5 +1,5 @@
 // How a module of Fledge calls a graphics device (gpu.fdg): a door is a pointer to a struct that starts with this function.
-// A part of generated/nemi_fdg.c, see WITH_C in tools/fledge/generate.py.
+// A part of the generated C, see WITH_C in tools/fledge/generate.py.
 #include <stdint.h>
 #include <string.h>
 

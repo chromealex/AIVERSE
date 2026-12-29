@@ -5,7 +5,7 @@
 # a MinGW build, to test it.
 option(NEMI_FLEDGE_DLL "Windows: the Fledge code is nemi_fdg.dll made by a MinGW-w64 compiler" ${MSVC})
 get_filename_component(NEMI_FLEDGE_ROOT ${CMAKE_CURRENT_LIST_DIR}/../.. ABSOLUTE)   # tests/libraries includes this file too
-set(NEMI_FLEDGE_C ${NEMI_FLEDGE_ROOT}/engine/fledge/generated/nemi_fdg.c)
+file(GLOB NEMI_FLEDGE_C CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/engine/fledge/generated/nemi_fdg*.c)   # one for each area, and the runtime
 # What `fledge build --release` gives to the C compiler: numbers must not depend on it.
 set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -fno-trapping-math -ffp-contract=off -fno-strict-aliasing -w)
 
@@ -69,7 +69,7 @@ function(nemi_fledge_add_c target name file)
         target_link_libraries(${target} PUBLIC m)
     endif()
 endfunction()
-nemi_fledge_add_c(nemi_fledge nemi_fdg ${NEMI_FLEDGE_C})
+nemi_fledge_add_c(nemi_fledge nemi_fdg "${NEMI_FLEDGE_C}")
 
 # An engine that is exported with a game has no tools (exportSources in tools/nemibuild/main.cpp).
 if(EXISTS ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)

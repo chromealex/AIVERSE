@@ -17,9 +17,8 @@ mkdir -p "$out"
 cd "$out"
 rm -f web.mp4 web.mov ref.rgba
 v="$root/engine/video"
-# The engine's Fledge code, with the flags of platform/cmake/Fledge.cmake.
-emcc -std=gnu11 -O1 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w -D__wasi__ -mno-simd128 -fno-lto \
-    -c "$root/engine/fledge/generated/nemi_fdg.c" -o "$out/nemi_fdg.o"
+# The engine's Fledge code.
+CC=emcc NEMI_FLEDGE_OPT=-O1 bash "$root/tools/fledge/object.sh" "$out/nemi_fdg.o"
 fledge=("$root/engine/fledge/VideoCodecConfig.cpp" "$root/engine/fledge/MovieFile.cpp" "$out/nemi_fdg.o")
 em++ -std=c++20 -O1 -I"$root" -DNEMI_VIDEO_WEB=1 "$root/tests/video/web/encode_probe.cpp" "$v/web/VideoCodecWeb.cpp" "$v/web/VideoEncoderWeb.cpp" \
     "$v/VideoCodec.cpp" "${fledge[@]}" "$v/Mp4.cpp" "$v/ClipRecorder.cpp" -sALLOW_MEMORY_GROWTH -sEXPORTED_RUNTIME_METHODS=FS \
