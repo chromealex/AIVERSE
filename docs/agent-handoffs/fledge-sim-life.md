@@ -18,6 +18,8 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
 - Times: `docs/fledge/sim.md`. Pipes 3.4 times, heat 1.8 times, herds 2 times as fast; steps of a single body or a few plants take 0.1 us more, as each
   call from C++ has its price.
 
+- Linux, gcc, release: 7 of 7 CTests passed (`ctest -R "fledge_life|policy_mechanics|rules_host|production_survival|anatomy_damage"`).
+
 ## Not run
 
 Metal, WebAssembly, MSVC, macOS, iOS, Android and the whole suite.
