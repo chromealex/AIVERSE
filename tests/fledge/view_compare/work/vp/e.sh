@@ -1,0 +1,3 @@
+cd @WORK@/vp; S=@REPO@; cp $S/engine/fledge/exports/view_pictures.fdg $S/engine/fledge/try_pictures.fdg; @FLEDGE@ build --release --lib static $S/engine/fledge/try_pictures.fdg -o try.a 2>&1 | cut -c1-300 | grep -v '"ok":true'; rm $S/engine/fledge/try_pictures.fdg; ld -r --whole-archive try.a -o try.o
+for n in $(nm try.o | awk '$2=="T"&&$3~/^try_pictures_/{print $3}'); do echo "$n nemi_fdg_${n#try_pictures_}"; done > names; objcopy --redefine-syms=names try.o
+g++ -std=c++17 -O2 -c main.cpp -o o/main.o; g++ -static -Wl,-z,muldefs -Wl,--unresolved-symbols=ignore-all o/*.o ../gr/x/n_Json.o ../gr/x/o_Json.o ../gr/x/n_Fixed.o try.o ../gx/o_gcc/{fdg,gpu,c_off}.o -lm -lpthread -o t 2>&1 | grep -v warning | head
