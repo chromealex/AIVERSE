@@ -349,6 +349,20 @@ fn part_node(p: blocks.MechanicPart) -> data.Node {
 	return out
 }
 
+// The same without what is empty, as people and agents read it.
+fn short_part(p: blocks.MechanicPart) -> data.Node {
+	let out = data.new_object()
+	for x in [["effect", p.effect], ["trigger", p.trigger], ["type", p.type], ["target", p.target]] { data.put(out, x[0], data.text_of(x[1])) }
+	if p.other!="" { data.put(out, "other", data.text_of(p.other)) }
+	let names = ["amount", "percent", "seconds", "radius", "chance", "every", "range"]
+	let numbers = [p.amount, p.percent, p.seconds, p.radius, p.chance, p.every, p.range]
+	for i in 0..len(names) { if numbers[i]>0.0 { data.put(out, names[i], _num(numbers[i])) } }
+	if p.count!=0 { data.put(out, "count", data.number_of(p.count)) }
+	if p.text!="" { data.put(out, "text", data.text_of(p.text)) }
+	if len(p.notes)>0 { data.put(out, "notes", _list_of(map(p.notes, s => data.text_of(s)))) }
+	return out
+}
+
 fn reading_text(parts: [blocks.MechanicPart], unknown: [str]) -> str {
 	let all = _list_of(map(parts, p => part_node(p)))
 	return data.write(_object_of(["parts", "unknown"], [all, _list_of(map(unknown, s => data.text_of(s)))]))
@@ -364,8 +378,10 @@ fn _part_of(x: data.Node) -> blocks.MechanicPart {
 	}
 }
 
-// {parts, changes}: the parts with every number, the changes as {path, before, after}, where what is absent is left out.
-fn plan(rules: data.Node, given: [data.Node]) -> data.Node! {
+// The rules with the mechanics in them, and the parts with every number.
+struct Planned { rules: data.Node, parts: [blocks.MechanicPart] }
+
+fn planned(rules: data.Node, given: [data.Node]) -> Planned! {
 	if len(given)==0 { fail("mechanic: nothing to add") }
 	if len(given)>16 { fail("mechanic: at most 16 parts at once") }
 	let parts = map(given, x => _part_of(x))
@@ -388,9 +404,15 @@ fn plan(rules: data.Node, given: [data.Node]) -> data.Node! {
 			data.put(now, "statuses", all)
 		}
 	}
+	return Planned { rules: now, parts }
+}
+
+// {parts, changes}: the parts with every number, the changes as {path, before, after}, where what is absent is left out.
+fn plan(rules: data.Node, given: [data.Node]) -> data.Node! {
+	let p = planned(rules, given)?
 	let changes: [data.Node] = []
-	_diff(rules, now, [], changes)
-	return _object_of(["parts", "changes"], [_list_of(map(parts, p => part_node(p))), _list_of(changes)])
+	_diff(rules, p.rules, [], changes)
+	return _object_of(["parts", "changes"], [_list_of(map(p.parts, x => part_node(x))), _list_of(changes)])
 }
 
 test "a mechanic in the rules" {

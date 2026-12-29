@@ -358,6 +358,9 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 Hits, weapons, shots, a shooting range, impacts in order, bags and the motion of characters as systems on `ecs_world.fdg`: 1,800 random matches in each number
 mode (about 55,000 ticks), the same components, queues, saves, sums and calls after every tick, with damaged saves and settings that make no sense.
 
+Properties that bodies exchange, statuses of an actor, buildings that break, factions with treaties, and what an author writes about a body: 900 random runs in each
+number mode (about 60,000 steps), the same answers, states and saves after every step, with damaged saves and orders that make no sense.
+
 - `engine/neural/GpuNeural.h`: `neural_gpu.fdg`
 - `engine/neural/NeuralDataset.cpp`: `neural_examples.fdg`
 - `engine/neural/NeuralDataset.h`: `neural_examples.fdg`
@@ -453,6 +456,16 @@ mode (about 55,000 ticks), the same components, queues, saves, sums and calls af
 - `engine/mechanics/EcsReactiveTargets.h`: `shooting_range.fdg`
 - `engine/mechanics/EcsOrderedImpactSystems.h`: `impact_queue.fdg`
 - `engine/mechanics/EcsLocomotionSystems.h`: `motion_world.fdg`
+- `engine/mechanics/EcsTransmute.h`: `transmute.fdg`
+- `engine/mechanics/EcsTransmuteLease.h`: `transmute.fdg`
+- `engine/mechanics/EcsTransmuteBody.h`: `transmute.fdg`
+- `engine/mechanics/EcsTransmuteHost.h`: `transmute.fdg`
+- `engine/mechanics/TransmuteDocument.h`: `transmute_document.fdg`
+- `engine/mechanics/StatusEffects.h`: `actor_statuses.fdg`
+- `engine/mechanics/StructureDestruction.h`: `broken_buildings.fdg`
+- `engine/mechanics/Diplomacy.h`: `foreign_affairs.fdg`
+- `engine/mechanics/AiTreatyPolicy.h`: `foreign_affairs.fdg`
+- `engine/mechanics/AiSocialPolicy.h`: `foreign_affairs.fdg`
 - `engine/mechanics/Locomotion.h`: `motion_world.fdg`
 - `libraries/include/nemilib/mechanics/EcsImpactQueueSystems.h`: `impact_queue.fdg`
 - `libraries/include/nemilib/mechanics/EcsInventorySystems.h`: `carried.fdg`

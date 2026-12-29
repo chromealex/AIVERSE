@@ -2,6 +2,7 @@
 use game/archive
 use game/campaign_fight
 use game/components
+use game/deformation_motion
 use game/driving
 use game/encounter_pacing
 use game/game
@@ -34,6 +35,15 @@ fn traffic(r: persistent_ecs.Registry, g: game.Game) {
 }
 
 fn dents(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.component(r, g.living, g.object_deformation, "game.deformation", 1, (a, x) => _deformation(a, x)) }
+
+// Of bodies that physics carries: for a host with physics, if a type of the rules has such a recipe (deformation_motion.carried).
+fn carried_dents(r: persistent_ecs.Registry, g: game.Game) {
+	let id = "game.deformation.motion"
+	persistent_ecs.component(r, g.living, g.deformation_motion, id, 3, (a, x) => deformation_motion.save(a, x))
+	persistent_ecs.older_component(r, g.living, g.deformation_motion, id, 2, (a, x) => deformation_motion.save_2(a, x))
+	persistent_ecs.older_component(r, g.living, g.deformation_motion, id, 1, (a, x) => deformation_motion.save_1(a, x))
+}
+
 fn poses(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.component(r, g.living, g.authored_pose, "game.authored_pose", 1, (a, x) => _pose(a, x)) }
 fn campaign_fights(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.component(r, g.living, g.campaign_fight, "game.campaign_fight", 1, (a, x) => _fight(a, x)) }
 fn wave_pacing(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.resource(r, "game.encounter.wave-pacing", 1, () => g.wave_pacing_state, x => _set_pacing(g, x), () => _no_rests(), (a, x) => _pacing(a, x)) }
