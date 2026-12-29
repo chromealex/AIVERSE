@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <memory>
 
 // The poses are made in Fledge: engine/fledge/pose.fdg, pose_play.fdg and pose_rules.fdg.
@@ -77,10 +78,37 @@ void put(const AnimClip& clip, float t, Pose& pose, float w, const std::vector<u
                              bytes(mask), added);
     };
     if (const PackedChannels* p = clip.packed.get()) return play(p->tracks, p->numbers, p->numbers);
-    for (const AnimChannel& c : clip.channels) {
-        const ClipTrack one = track(c, 0, 0);
-        play({&one, 1}, c.times, c.values);
+    if (added) { // needs the first keys too
+        const PackedChannels all = packed(clip);
+        return play(all.tracks, all.numbers, all.numbers);
     }
+    // The few keys around the time, packed as those of a whole clip.
+    thread_local PackedChannels some;
+    some.tracks.clear();
+    some.numbers.clear();
+    const AnimChannel* before = nullptr;
+    KeyPart part{};
+    size_t times = 0;
+    int keys = 0;
+    for (const AnimChannel& c : clip.channels) {
+        const ClipTrack whole = track(c, 0, 0);
+        if (whole.keys <= 0) continue;
+        if (!before || whole.keys != keys || before->times.size() != c.times.size() ||
+            std::memcmp(before->times.data(), c.times.data(), c.times.size() * sizeof(float)) != 0) {
+            keys = whole.keys;
+            part = nemi_fdg_pose_needed(view(std::span(c.times).first(size_t(keys))), t);
+            times = some.numbers.size();
+            some.numbers.insert(some.numbers.end(), c.times.begin() + part.first, c.times.begin() + part.first + part.count);
+            before = &c;
+        }
+        const size_t each = size_t(unit(c)), wide = size_t(whole.width) * (c.interp == AnimChannel::CubicSpline ? 3 : 1);
+        some.numbers.resize((some.numbers.size() + each - 1) / each * each);
+        ClipTrack one = track(c, times, some.numbers.size());
+        one.keys = part.count;
+        some.tracks.push_back(one);
+        some.numbers.insert(some.numbers.end(), c.values.begin() + long(size_t(part.first) * wide), c.values.begin() + long(size_t(part.first + part.count) * wide));
+    }
+    play(some.tracks, some.numbers, some.numbers);
 }
 } // namespace
 
@@ -373,8 +401,8 @@ static_assert(int(ProcAnim::Lean) == RuleKind_Lean && int(ProcAnim::AimPitch) ==
               int(ProcAnim::Align) == RuleKind_Ground && int(ProcAnim::Suspension) == RuleKind_Wheel);
 static_assert(int(ProcAnim::Scale) == RuleMove_Size && int(ProcAnim::Abs) == RuleWave_Bounce && int(ProcAnim::Const) == RuleWave_Steady);
 
-PoseRule given(const ProcAnim& a) {
-    PoseRule r{};
+// Written where it stays: a copy right after such small writes waits for them.
+void give(const ProcAnim& a, PoseRule& r) {
     r.node = a.node; r.event = a.on; r.when = int32_t(a.when); r.wheel = a.wheel;
     r.kind = decltype(r.kind)(a.special);
     r.move = decltype(r.move)(a.channel);
@@ -386,7 +414,6 @@ PoseRule given(const ProcAnim& a) {
     r.usual_speed = a.scaleBySpeed ? std::max(a.speedRef, 1e-3f) : 0.0f;
     r.by_way = a.by == ProcAnim::ByDistance;
     r.own_shift = a.randomPhase;
-    return r;
 }
 } // namespace
 
@@ -394,8 +421,8 @@ void applyProcedural(const std::vector<ProcAnim>& mods, const ProcInputs& in, st
     rt.resize(mods.size());
     if (mods.empty()) return;
     thread_local std::vector<PoseRule> rules;
-    rules.clear();
-    for (const ProcAnim& a : mods) rules.push_back(given(a));
+    rules.resize(mods.size());
+    for (size_t i = 0; i < mods.size(); ++i) give(mods[i], rules[i]);
     PoseNow now{};
     now.time = in.time; now.seconds = in.dt; now.speed = in.speed; now.way = in.distance;
     now.turning = in.turnRate; now.steering = in.steer; now.aim = in.aimYaw; now.aim_up = in.aimPitch;

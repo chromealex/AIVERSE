@@ -276,6 +276,68 @@ void escapeTo(std::string& out, const std::string& s) {
     }
     out += '"';
 }
+
+// Text without line breaks, for a call into Fledge: written into memory that is already there, not piece by piece at the end of a string.
+struct CompactJson {
+    std::string text;
+    size_t used = 0;
+    char* room(size_t n) {
+        if (text.size() - used < n) text.resize(std::max(text.size() * 2, used + n));
+        return text.data() + used;
+    }
+    void put(char c) { *room(1) = c; ++used; }
+    void put(std::string_view s) {
+        char* to = room(s.size());
+        for (size_t i = 0; i < s.size(); ++i) to[i] = s[i];
+        used += s.size();
+    }
+    void quoted(const std::string& s) {
+        char* to = room(s.size() + 2);
+        *to++ = '"';
+        for (const char c : s) {
+            if (static_cast<unsigned char>(c) < 0x20 || c == '"' || c == '\\') {
+                std::string changed;
+                escapeTo(changed, s);
+                return put(changed);
+            }
+            *to++ = c;
+        }
+        *to = '"';
+        used += s.size() + 2;
+    }
+    void value(const Json& j) {
+        switch (j.type()) {
+        case Json::Type::Null: put("null"); break;
+        case Json::Type::Bool: put(j.boolean() ? "true" : "false"); break;
+        case Json::Type::Number: put(j.numberLiteral()); break;
+        case Json::Type::String: quoted(j.numberLiteral()); break;
+        case Json::Type::Array: {
+            put('[');
+            bool more = false;
+            for (const Json& v : j.items()) {
+                if (more) put(',');
+                more = true;
+                value(v);
+            }
+            put(']');
+            break;
+        }
+        case Json::Type::Object: {
+            put('{');
+            bool more = false;
+            for (const auto& [k, v] : j.members()) {
+                if (more) put(',');
+                more = true;
+                quoted(k);
+                put(':');
+                value(v);
+            }
+            put('}');
+            break;
+        }
+        }
+    }
+};
 bool isScalar(const Json& j) { return !j.isArray() && !j.isObject(); }
 } // namespace
 
@@ -330,6 +392,13 @@ void Json::dumpTo(std::string& out, int indent, int depth) const {
 }
 
 std::string Json::dump(int indent) const {
+    if (indent < 0 && !accessLog_) {
+        CompactJson out;
+        out.text.resize(1024);
+        out.value(*this);
+        out.text.resize(out.used);
+        return std::move(out.text);
+    }
     std::string out;
     dumpTo(out, indent, 0);
     return out;

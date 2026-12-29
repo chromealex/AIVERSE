@@ -15,7 +15,7 @@ Agents build them through MCP (`ui_*` tools, below).
 | `ui/main.lua` | optional: runs once at start; `require('x')` loads `ui/x.lua` |
 | `lang/<language>.json` | texts: `@key` as a whole text node / attribute in documents, `game.tr('key', {n = 1})` in Lua |
 
-Engine side: `engine/assets/ui/lib/meta.lua` (ui / profile / shop, runs before `ui/main.lua`),
+Engine side: `engine/ui/fledge/menus.fdg` (ui / profile / shop), `engine/assets/ui/lib/meta.lua` (gives them to Lua, runs before `ui/main.lua`),
 `engine/assets/ui/screens.rcss` (styles), `engine/ui/templates/*.rml` (MCP templates).
 
 ## In documents
@@ -306,7 +306,7 @@ with `NEMI_UI_SAVE_DIR` (scratch saves) and `NEMI_UI_SAFE_AREA=l,t,r,b`.
 - `engine/ui/UiLua.h`: `luaSandbox`, `luaRunFile`, `luaRunString`, `luaPushJson`, `luaToJson`;
   `UiLayer::attachLua(L)` after `init()`, before loading documents; the caller closes the state after `shutdown()`.
 - `apps/client/ClientScript.cpp`: the state (to be replaced by the engine's shared one), `game` / `storage` /
-  `store` / `ads`, events, then `meta.lua`, `ui/main.lua`, `ui/screens.json` start.
+  `store` / `ads`, events, then the menus (`engine/ui/GameMenus.h`), `meta.lua`, `ui/main.lua`, `ui/screens.json` start.
 - `apps/editor/core/UiOps.cpp`: the MCP tools.
 
 ## Initial match variables

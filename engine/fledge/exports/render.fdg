@@ -110,9 +110,11 @@ fn _kind(colour, normal: bool) -> texture_pack.Kind {
 	return true
 }
 
-@export(nemi_fdg_texture_half) fn texture_half(rgba: [u8], width, height: int, colour, normal: bool) -> [u8] {
-	if width<1||height<1||long(len(rgba))!=long(width)*long(height)*4 { return [] }
-	return texture_pack.half(rgba, width, height, _kind(colour, normal))
+@export(nemi_fdg_texture_half) fn texture_half(rgba: [u8], width, height: int, colour, normal: bool, out: [u8]) -> bool {
+	if width<1||height<1||long(len(rgba))!=long(width)*long(height)*4 { return false }
+	if long(len(out))!=long(max(1, width/2))*long(max(1, height/2))*4 { return false }
+	texture_pack.half(rgba, width, height, _kind(colour, normal), out)
+	return true
 }
 
 @export(nemi_fdg_texture_pack) fn texture_pack_file(rgba: [u8], width, height: int, format: blocks.Format, colour, normal, mips: bool) -> [u8]! {
@@ -705,6 +707,10 @@ fn _tile(heights, normals: [f32], width, height: int, given: bool) -> macro_surf
 	let p = pose.Pose { rows: rows, numbers: numbers }
 	let n = pose.ClipNumbers { times: times, values: values, threes: threes, fours: fours }
 	if added { pose.add(p, clip, n, time, weight) } else { pose.sample(p, clip, n, time, weight, mask) }
+}
+
+@export(nemi_fdg_pose_needed) fn pose_needed(times: [f32], time: f32) -> pose.KeyPart {
+	return pose.needed(times, time)
 }
 
 @export(nemi_fdg_pose_place) fn pose_place(rows: [pose.Row], parents, order: [int], world: [mat4]) {

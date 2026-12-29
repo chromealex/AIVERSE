@@ -46,9 +46,11 @@ std::vector<uint8_t> encodeLevel(std::span<const uint8_t> rgba, int w, int h, Fo
 float linear(float x) { return nemi_fdg_texture_light(x); }
 
 std::vector<uint8_t> nextMip(std::span<const uint8_t> rgba, int w, int h, bool color, bool normal) {
-    if (rgba.size() > kMost) throw std::invalid_argument("Invalid BC source extent");
+    if (w < 1 || h < 1 || rgba.size() > kMost) throw std::invalid_argument("Invalid BC source extent");
+    std::vector<uint8_t> out(size_t(std::max(1, w / 2)) * size_t(std::max(1, h / 2)) * 4);
     const ThreadMemory memory;
-    return copiedAs<uint8_t>(nemi_fdg_texture_half(items(rgba), w, h, color, normal));
+    if (!nemi_fdg_texture_half(items(rgba), w, h, color, normal, items(std::span(out)))) throw std::invalid_argument("Invalid BC source extent");
+    return out;
 }
 
 Encoded wrapDds(int w, int h, Format f, bool color, int levels, std::span<const uint8_t> blocks) {

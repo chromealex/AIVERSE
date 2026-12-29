@@ -76,7 +76,7 @@ bool read(const Json& j, int height, bool library, MaterialProfile& out, std::st
 } // namespace
 
 MaterialProfile microstructurePreset(MicrostructurePreset preset) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     const auto names = nemi_fdg_macro_presets();
     return size_t(preset) < size_t(names.len) ? made(nemi_fdg_macro_preset(names.ptr[size_t(preset)])) : MaterialProfile{};
 }
