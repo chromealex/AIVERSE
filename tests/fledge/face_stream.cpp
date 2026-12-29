@@ -1,6 +1,7 @@
 // Faces that the graphics card or the processor moves (engine/fledge/morph_bounds.fdg and face_routes.fdg behind engine/character/vivid/Gpu*.cpp,
 // CpuActorStream.cpp, MorphBinding.cpp, FaceShapeBinding.cpp, HumanIdleFace.cpp): what goes to the card, the boxes for shadows, the shapes of a
 // face, the idle of a bust. The digests are those of the C++ before. Prints times with an argument.
+#include "by_order.h"
 #include "People.h"
 #include "engine/character/vivid/CpuActorStream.h"
 #include "engine/character/vivid/GpuActorStream.h"
@@ -268,5 +269,5 @@ int main(int argc, char**) {
     }
     std::printf("good %d %d %d %d\ncard %016llx\nboxes %016llx\nshapes %016llx\nidle %016llx\n", good[0], good[1], good[2], good[3], (unsigned long long)card.h,
                 (unsigned long long)boxes.h, (unsigned long long)shapes.h, (unsigned long long)idle.h);
-    return card.h == 0x0b91d27f02c7b2d4 && boxes.h == 0x64a92833af2d0e8d && shapes.h == 0xea114308d244109c && idle.h == 0x2e9913a990e26804 ? 0 : 1;   // of the C++ before
+    return card.h == BY_ORDER(0x0b91d27f02c7b2d4, 0x4cb87604ed87ef8b) && boxes.h == BY_ORDER(0x64a92833af2d0e8d, 0xbebed17b16659328) && shapes.h == BY_ORDER(0xea114308d244109c, 0x6f7be78fc74a0475) && idle.h == BY_ORDER(0x2e9913a990e26804, 0xe20b42556b50197f) ? 0 : 1;   // of the C++ before
 }

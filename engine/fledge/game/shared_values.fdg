@@ -1,5 +1,6 @@
 // Values that many entities have in common, such as the settings of a kind of thing: each is kept once, an entity has its number (0 is none).
 // Two values are the same when their bytes in a save are. `io` writes a value or reads into it, as the archive says, and gives it back.
+use ecs_world
 use game/archive
 use game/digest
 use game/pairs
@@ -98,7 +99,7 @@ fn through[T](a: archive.Archive, s: Shared[T]) {
 fn write_number(a: archive.Archive, n: int) -> int = int(archive.half(a, n))
 
 // What is wrong with the numbers that entities have, "" if nothing.
-fn check[T](s: Shared[T], living: pools.Living, numbers: pools.Pool[int]) -> str {
+fn check[T](s: Shared[T], living: ecs_world.Entities, numbers: pools.Pool[int]) -> str {
 	for i in 0..len(numbers.owner) {
 		let e = numbers.owner[i]
 		let n = pools.at(numbers, i)
@@ -108,7 +109,7 @@ fn check[T](s: Shared[T], living: pools.Living, numbers: pools.Pool[int]) -> str
 }
 
 // Forgets the values that no entity has, and gives the others new numbers in the same order. How many went.
-fn compact[T](s: Shared[T], living: pools.Living, numbers: pools.Pool[int]) -> int {
+fn compact[T](s: Shared[T], living: ecs_world.Entities, numbers: pools.Pool[int]) -> int {
 	if check(s, living, numbers)!="" { pairs.stop("cannot compact invalid shared references") }
 	let now = array(len(s.values)+1, 0)
 	for i in 0..len(numbers.owner) { now[pools.at(numbers, i)] = 1 }
@@ -138,13 +139,13 @@ fn seal[T](s: Shared[T]) -> Table[T] {
 fn in_table[T](t: Table[T], n: int) -> bool = n>0&&n<=len(t.values)
 
 // Binds an entity to a value of the table, once.
-fn bind[T](t: Table[T], fingerprint: long, living: pools.Living, numbers: pools.Pool[int], e: pools.Entity, n: int) -> bool {
+fn bind[T](t: Table[T], fingerprint: long, living: ecs_world.Entities, numbers: pools.Pool[int], e: pools.Entity, n: int) -> bool {
 	if !pools.alive(living, e)||pools.has(numbers, e)||!in_table(t, n)||fingerprint!=t.fingerprint { return false }
 	pools.put(numbers, e, n)
 	return true
 }
 
-fn is_sound[T](t: Table[T], fingerprint: long, living: pools.Living, numbers: pools.Pool[int]) -> bool {
+fn is_sound[T](t: Table[T], fingerprint: long, living: ecs_world.Entities, numbers: pools.Pool[int]) -> bool {
 	if fingerprint!=t.fingerprint { return false }
 	for i in 0..len(numbers.owner) {
 		if !pools.alive(living, numbers.owner[i])||!in_table(t, pools.at(numbers, i)) { return false }

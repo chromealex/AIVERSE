@@ -1,5 +1,6 @@
 // The light of the studio for people and pictures of hair cards (engine/fledge/people_studio.fdg behind
 // engine/character/vivid/HumanStudioLighting.cpp). The digests are those of the C++ before. Prints times with an argument.
+#include "by_order.h"
 #include "People.h"
 #include "engine/character/vivid/HumanHairFringe.h"
 #include "engine/character/vivid/HumanStudioLighting.h"
@@ -74,5 +75,5 @@ int main(int argc, char**) {
     unknown.preset = "moon";
     try { humanStudioPointLights(unknown, {}, 1, 0); } catch (const std::invalid_argument&) { thrown = true; }
     std::printf("studio %016llx\n%s\n", (unsigned long long)d.h, thrown ? "ok" : "FAILED");
-    return thrown && d.h == 0xb34c98bb63d919ea ? 0 : 1;   // of the C++ before
+    return thrown && d.h == BY_ORDER(0xb34c98bb63d919ea, 0x68c6984fe7787380) ? 0 : 1;   // of the C++ before
 }

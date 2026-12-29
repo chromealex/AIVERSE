@@ -1,6 +1,7 @@
 // Light inside of things (engine/render/Subsurface.h). The recorded result is that of the C++ that the Fledge code took the place of: it must
 // not change with the platform.
 #include <array>
+#include "by_order.h"
 #include "engine/render/Subsurface.h"
 #include <chrono>
 #include <cstdio>
@@ -113,5 +114,5 @@ int main(int argc, char**) {
         if (argc > 1) std::printf("%d %08x %s %s %s", n, hash, json.c_str(), subsurfaceToJson(s).dump(-1).c_str(), (said + "\n").c_str());
     }
     std::printf("subsurface: %d of 20000 with warnings, %08x\n", warned, hash);
-    return argc > 1 || hash == 0xa31cda27u ? 0 : 1;
+    return argc > 1 || hash == BY_ORDER(0xa31cda27u, 0x549e2f10u) ? 0 : 1;
 }

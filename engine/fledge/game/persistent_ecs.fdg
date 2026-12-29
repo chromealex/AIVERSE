@@ -1,10 +1,13 @@
 // The components and resources that native systems keep in the entities of a match (engine/sim/PersistentEcs.h): each has a name and a version of its
 // layout, and lies in saves and checksums in the order of the names. All are registered while the match is set up. A save that cannot be read leaves
 // some of them changed: the match (match.fdg) then puts all of itself back.
+use archive as plain
+use ecs_world
 use game/archive
 use game/digest
 use game/pairs
 use game/pools
+use world_saves
 
 const COMPONENT = 1
 const RESOURCE = 2
@@ -80,7 +83,7 @@ fn _write_pool[T](a: archive.Archive, p: pools.Pool[T], io: fn(archive.Archive, 
 	}
 }
 
-fn _read_pool[T](a: archive.Archive, living: pools.Living, p: pools.Pool[T], io: fn(archive.Archive, T) -> T) {
+fn _read_pool[T](a: archive.Archive, living: ecs_world.Entities, p: pools.Pool[T], io: fn(archive.Archive, T) -> T) {
 	let n = archive.half(a, 0)
 	if !a.ok||n>MOST_ENTITIES {
 		archive.fail(a)
@@ -109,7 +112,7 @@ fn _value[T](p: pools.Pool[T], version: long, io: fn(archive.Archive, T) -> T, e
 	return Reading { found: a.ok ? Found.Present : Found.Failed, bytes: a.data }
 }
 
-fn _put[T](living: pools.Living, p: pools.Pool[T], version: long, io: fn(archive.Archive, T) -> T, e: pools.Entity, bytes: [u8]?) -> str {
+fn _put[T](living: ecs_world.Entities, p: pools.Pool[T], version: long, io: fn(archive.Archive, T) -> T, e: pools.Entity, bytes: [u8]?) -> str {
 	if !pools.alive(living, e) { return "value does not decode" }
 	if let b = bytes {
 		let fresh = p.fresh
@@ -141,7 +144,7 @@ fn _same(a, b: [u8]) -> bool {
 }
 
 // `io` writes a component or reads into it, as the archive says, and gives it back.
-fn component[T](r: Registry, living: pools.Living, p: pools.Pool[T], id: str, version: long, io: fn(archive.Archive, T) -> T) {
+fn component[T](r: Registry, living: ecs_world.Entities, p: pools.Pool[T], id: str, version: long, io: fn(archive.Archive, T) -> T) {
 	_insert(r, Schema { id: id, kind: COMPONENT, version: version, write: a => _write_pool(a, p, io), read: a => _read_pool(a, living, p, io), older: [], value: e => _value(p, version, io, e), put: (e, b) => _put(living, p, version, io, e, b) })
 }
 
@@ -169,6 +172,29 @@ fn resource[T](r: Registry, id: str, version: long, now: fn() -> T?, set: fn(T?)
 	_insert(r, Schema { id: id, kind: RESOURCE, version: version, write: a => _write_one(a, now(), io), read: a => _read_one(a, set, fresh, io), older: [], value: e => Reading { found: Found.Failed, bytes: [] }, put: (e, b) => "unknown persistent component" })
 }
 
+// A part of a save that a module writes which stands on ecs_world.fdg. `kind`: COMPONENT, or RESOURCE if there is one of it for the whole match.
+fn part(r: Registry, p: world_saves.Part, kind: int) {
+	_insert(r, Schema {
+		id: p.name, kind: kind, version: p.version, write: a => _write_part(a, p), read: a => _read_part(a, p), older: [], value: e => Reading { found: Found.Failed, bytes: [] }
+		put: (e, b) => "only its module changes this component"
+	})
+}
+
+fn _write_part(a: archive.Archive, p: world_saves.Part) {
+	let own = plain.Archive { writing: true, data: a.data, at: 0, ok: true, from_steps: false }
+	let go = p.go
+	go(own)
+	if !own.ok { archive.fail(a) }
+}
+
+fn _read_part(a: archive.Archive, p: world_saves.Part) {
+	let own = plain.Archive { writing: false, data: a.data, at: a.at, ok: a.ok, from_steps: a.from_steps }
+	let go = p.go
+	go(own)
+	a.at = own.at
+	if !own.ok { archive.fail(a) }
+}
+
 fn _find(r: Registry, id: str) -> int {
 	for i in 0..len(r.all) {
 		if r.all[i].id==id { return i }
@@ -186,7 +212,7 @@ fn _older(r: Registry, kind: int, id: str, version: long, read: fn(archive.Archi
 }
 
 // How a layout before today's is read.
-fn older_component[T](r: Registry, living: pools.Living, p: pools.Pool[T], id: str, version: long, io: fn(archive.Archive, T) -> T) { _older(r, COMPONENT, id, version, a => _read_pool(a, living, p, io)) }
+fn older_component[T](r: Registry, living: ecs_world.Entities, p: pools.Pool[T], id: str, version: long, io: fn(archive.Archive, T) -> T) { _older(r, COMPONENT, id, version, a => _read_pool(a, living, p, io)) }
 fn older_resource[T](r: Registry, id: str, version: long, set: fn(T?), fresh: fn() -> T, io: fn(archive.Archive, T) -> T) { _older(r, RESOURCE, id, version, a => _read_one(a, set, fresh, io)) }
 
 fn validator(r: Registry, name: str, check: fn() -> str) {
@@ -231,7 +257,7 @@ fn _invalid(r: Registry) -> str {
 }
 
 // A component of a running match changed by an editor; what is wrong, and nothing is changed then.
-fn edit(r: Registry, living: pools.Living, op: Edit, id: str, e: pools.Entity, bytes: [u8]) -> str {
+fn edit(r: Registry, living: ecs_world.Entities, op: Edit, id: str, e: pools.Entity, bytes: [u8]) -> str {
 	let found = _of(r, id)
 	if found==none { return "unknown persistent component" }
 	if !pools.alive(living, e) { return "stale entity" }

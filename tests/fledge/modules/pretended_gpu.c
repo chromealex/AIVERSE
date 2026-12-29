@@ -77,7 +77,7 @@ static int64_t pretended_time(Pretended *d, int64_t *to) {
 }
 
 static int64_t pretended_call(Pretended *d, int32_t op, int64_t a, int64_t b, const PretendedMore *more) {
-    enum { CREATE_BUFFER = 0, DESTROY_BUFFER = 5, CREATE_KERNEL = 9, CREATE_COMPUTE = 10, COMPUTE_UNIFORMS = 17, BUFFER_INFO = 6, READ_BUFFER = 24, READ_SIZE = 32, READ_TAKE = 33, BEGIN_SCOPE = 47, TAKE_TIMES = 49, STATE = 37, CAN = 38, FACT = 39, NAME = 40, LAST_ERROR = 41 };
+    enum { CREATE_BUFFER = 0, DESTROY_BUFFER = 5, CREATE_KERNEL = 9, CREATE_COMPUTE = 10, COMPUTE_UNIFORMS = 17, SET_UNIFORMS = 95, BUFFER_INFO = 6, READ_BUFFER = 24, READ_SIZE = 32, READ_TAKE = 33, BEGIN_SCOPE = 47, TAKE_TIMES = 49, STATE = 37, CAN = 38, FACT = 39, NAME = 40, LAST_ERROR = 41 };
     if (op == STATE) {
         if (a == 0) return !d->set[5];
         if (a == 6) return !d->set[6];
@@ -102,7 +102,7 @@ static int64_t pretended_call(Pretended *d, int32_t op, int64_t a, int64_t b, co
     if (d->set[9] && op == TAKE_TIMES) return pretended_time(d, (int64_t *)more->data);
     pretended_add(d, (uint64_t)op);
     pretended_add(d, (uint64_t)a);
-    if (op == COMPUTE_UNIFORMS) pretended_bytes(d, (const void *)(intptr_t)b, a >> 32); // b is where they are
+    if (op == COMPUTE_UNIFORMS || op == SET_UNIFORMS) pretended_bytes(d, (const void *)(intptr_t)b, a >> 32); // b is where they are
     else pretended_add(d, (uint64_t)b);
     if (more) {
         for (int i = 0; more->row && op == CREATE_BUFFER && i < 3; ++i) pretended_add(d, (uint64_t)more->row[i]);
@@ -122,7 +122,9 @@ static int64_t pretended_call(Pretended *d, int32_t op, int64_t a, int64_t b, co
 }
 
 void *pretended_new(void) {
+    static int64_t none[8 + 3 * 256 + 128]; // as in DeviceDoor.cpp: a list that takes no command
     Pretended *d = calloc(1, sizeof *d);
+    d->list = none;
     d->call = pretended_call;
     d->set[1] = 1;
     d->set[7] = 3;
