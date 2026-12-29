@@ -154,40 +154,8 @@ inline SystemAccess nexusRouteAccess() {
 
 namespace nexus_detail {
 
-// GPU-TWIN: exempt — bounded ordered event dispatch, each hop depends on the previous receiver.
-// SIMD: exempt — serial generation checks and a walk of at most eight outgoing edges.
-inline bool stageDamage(World& world,DamageRequest hit,size_t maxHops) {
-    const auto canReceive=[&world](Entity entity) {
-        const auto* hp=world.tryGetConst<HitPointsComponent>(entity);
-        return hp && hp->current>0 && hp->maximum>0;
-    };
-    if(maxHops>kNexusMaxHops || hit.amount<=0 || !canReceive(hit.target))return false;
-
-    DamageRequest parts[kNexusMaxHops+1];
-    Entity visited[kNexusMaxHops+1];
-    size_t count=0;
-    for(size_t hop=0;hop<maxHops;++hop) {
-        visited[hop]=hit.target;
-        const auto* link=world.tryGetConst<NexusDamageLink>(hit.target);
-        if(!link || !link->shareBps)break;
-        if(!validNexusDamageLink(*link))return false;
-        // The current receiver keeps the remainder at a stale edge or cycle.
-        // Track even zero-retention hops so a 100% transfer cannot recirculate.
-        auto* end=visited+hop+1;
-        if(!canReceive(link->peer) || std::find(visited,end,link->peer)!=end)break;
-        const int32_t share=int32_t(int64_t(hit.amount)*link->shareBps/NexusDamageLink::kFullShare);
-        if(!share)break;
-        if(hit.amount>share)parts[count++]={hit.target,hit.source,hit.shotId,hit.amount-share};
-        hit.target=link->peer;
-        hit.amount=share;
-    }
-    parts[count++]=hit;
-    const auto* queue=world.resourceConst<DamageQueue>();
-    if(!queue || queue->pending.size()>DamageQueue::kMaxRequests-count)return false;
-    auto& pending=world.resource<DamageQueue>()->pending;
-    pending.insert(pending.end(),parts,parts+count);
-    return true;
-}
+// Shares a hit along at most maxHops links and queues what each receiver keeps. In Fledge: engine/fledge/trades.fdg.
+bool stageDamage(World& world,DamageRequest hit,size_t maxHops);
 
 } // namespace nexus_detail
 

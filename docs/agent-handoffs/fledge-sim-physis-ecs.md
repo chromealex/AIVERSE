@@ -16,8 +16,8 @@ Area sim of the move to Fledge, 2026-12-29.
 - Old and new C++ side by side, fixed and floating point: 6,300 random worlds in seven groups, 12,000 random maps (two of three with faults), 12,000 sets of edits, 1,600
   planets. Equal bit for bit.
 - `tests/fledge/climate.cpp`, `climate_files.cpp`, `planet_snow.cpp` keep digests of the old code; gcc and clang gave the same.
-- Engine tree: the three new tests pass (`climate`, `climate_files`, `planet_snow`). The older `physis` tests were still building when this landed; their
-  result comes with the next stage.
+- Engine tree: the three new tests pass (`climate`, `climate_files`, `planet_snow`). The older `physis` tests were built
+  after it landed: 52 of 53 passed; `fledge_physis` lacked `engine/data/Json.cpp` in its list, mended with the next stage.
 - Times: `docs/fledge/sim.md`, "PHYSIS on the ECS".
 
 ## Not run
