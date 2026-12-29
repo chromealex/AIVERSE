@@ -488,6 +488,16 @@ FL_STATIC_ASSERT(offsetof(IconLook, colour) == 12);
 FL_STATIC_ASSERT(offsetof(IconLook, has_colour) == 28);
 FL_STATIC_ASSERT(offsetof(IconLook, opaque) == 29);
 FL_STATIC_ASSERT(offsetof(IconLook, circle) == 30);
+typedef struct Launch { Color back; Color bar; float scale; int32_t w; int32_t h; bool icon; bool moving; } Launch; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Launch) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(Launch) == 4);
+FL_STATIC_ASSERT(offsetof(Launch, back) == 0);
+FL_STATIC_ASSERT(offsetof(Launch, bar) == 16);
+FL_STATIC_ASSERT(offsetof(Launch, scale) == 32);
+FL_STATIC_ASSERT(offsetof(Launch, w) == 36);
+FL_STATIC_ASSERT(offsetof(Launch, h) == 40);
+FL_STATIC_ASSERT(offsetof(Launch, icon) == 44);
+FL_STATIC_ASSERT(offsetof(Launch, moving) == 45);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -989,6 +999,12 @@ fl_arr_str nemi_editor_fdg_app_icon_preview_texts(void);
 fl_arr_int nemi_editor_fdg_app_icon_preview_rows(void);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_app_icon_sheet(fl_arr_str texts, fl_arr_int sizes, fl_arr_int places);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_launch_sizes(fl_str platform, float scale);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_launch_text(fl_str what, Launch l);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_launch_strip(fl_arr_f32 times, int32_t w, int32_t h, fl_arr_int size);
 
 #ifdef __cplusplus
 }

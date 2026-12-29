@@ -3,6 +3,7 @@
 use agent_settings as agents
 use agent_work
 use app_icons
+use launch_screens as launch
 use asset_links as links
 use atlas
 use atlas_rules
@@ -1181,4 +1182,31 @@ fn _split(numbers: [long], parts: [str], sizes: [reports.SplitPart], sources: [s
 
 @export(nemi_editor_fdg_app_icon_sheet) fn app_icon_sheet(texts: [str], sizes, places: [int]) -> [u8] {
 	return app_icons.sheet(texts, sizes, places)
+}
+
+// ---- launch_screens.fdg
+
+@export(nemi_editor_fdg_launch_sizes) fn launch_sizes(platform: str, scale: f32) -> [int] = launch.sizes(platform, scale)
+
+@export(nemi_editor_fdg_launch_text) fn launch_text(what: str, l: launch.Launch) -> str {
+	return match what {
+		"ios colour" => launch.ios_colour(l)
+		"ios images" => launch.ios_images()
+		"ios screen" => launch.ios_screen(l)
+		"android colour" => launch.android_colour(l)
+		"android window" => launch.android_window(l)
+		"android theme" => launch.android_theme()
+		"android 12 theme" => launch.android_12_theme(l)
+		"web head" => launch.web_head(l)
+		_ => ""
+	}
+}
+
+// `size` gets width and height of the strip and the distance from a frame to the next; the first is at the last two.
+@export(nemi_editor_fdg_launch_strip) fn launch_strip(times: [f32], w, h: int, size: [int]) -> [u8] {
+	size[0] = launch.frame_x(len(times), w)
+	size[1] = launch.strip_height(h)
+	size[2] = launch.frame_x(1, w)-launch.frame_x(0, w)
+	size[3] = launch.frame_x(0, w)
+	return launch.strip(times, w, h)
 }
