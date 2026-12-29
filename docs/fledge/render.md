@@ -34,6 +34,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Pages of shadows on the graphics card: the atlas, its table, the passes that draw pages | `shadow_atlas.fdg` | the code in `VirtualShadowDepthAtlas.h` |
 | The draw that asks which pages the picture needs | `shadow_seek.fdg` | the code in `SunShadowReceiverFeedback.h`, `VirtualShadowLocalFeedback.h` |
 | Pages of the sun for scenes with their own shaders: regions, copies, the atlas of what stays | `shadow_tiles.fdg` | the code in `SunVirtualShadows.h` |
+| Trees of boxes for shadows in corners (LUMA) that the graphics card builds: work of the kernels, room for sorting, how good trees stay, one tree of a scene, trees of its parts with one above them | `ao_build.fdg`, `ao_scratch.fdg`, `ao_meshes.fdg`, `ao_regions.fdg` | the code in `LumaWeaveHybridAo{GpuBuild,GpuMorton,AlphaGather,RegionalArena,InstanceBuild,Quality,MortonScratch,GpuGeometryOwner,RegionalOwner}.h` |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
@@ -942,3 +943,18 @@ work on speed before 6.0.0:** 600 curves of 300 keys on 100 bones 24.3 / 41 (put
 for each value and time).
 
 `GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.
+
+## Trees for shadows in corners, built on the graphics card
+
+`ao_build.fdg` gives the kernels their work, `ao_scratch.fdg` keeps the room they sort in and asks how good trees still are, `ao_meshes.fdg` keeps one tree
+of a whole scene (three versions), `ao_regions.fdg` the trees of its parts and one above them. A device gets the same calls as from the C++: 370000 for whole
+scenes and 833000 for parts (tests/fledge/ao_trees.cpp, GCC and Clang), also with parts that move, pictures with holes that grow, too little memory, a device
+that fails and is lost, and answers that come late or are wrong.
+
+Different from the C++ before: which triangles of a part have holes is compared by a sign of 128 bits and not by the list itself; budgets and fences above
+2^63 count as 2^63 - 1.
+
+**Slower, for the work on speed before 6.0.0**, microseconds before and now for a frame of 300 parts in 900 places, one of which moves: GCC 909 / 1136,
+Clang 808 / 972 (with ten parts moving 837 / 1016). Most of it is the comparing and copying of rows for each place.
+
+`GPU-TWIN`: these are the twins themselves, the kernels are in `engine/compute/shaders/ao_tree.fdg`. `SIMD: exempt`: lists of commands, no arithmetic on rows.
