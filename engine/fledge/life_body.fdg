@@ -1,0 +1,209 @@
+// The body of a survivor (nemilib/mechanics/Survival.h): how warm, wet, hungry, thirsty and tired it is, what weather, clothes and shelter do
+// to it, and how that wears it down. Whole numbers only: temperatures in thousandths of a degree, that of the core in millionths, meters up to 100000.
+
+const FULL = 100000
+const COLDEST = -200000
+const HOTTEST = 200000
+const CORE_TOP = 60000000
+
+// What the weather does to all.
+value struct WeatherLaws {
+	chill, wet, rated, grow_from, grow_best, grow_to, rain, storm: long
+}
+
+value struct WeatherTold {
+	ambient, chill, wet, sun, wind, growth, activity: long
+}
+
+fn weather_laws(c: [long], at: int) -> WeatherLaws = WeatherLaws { chill: c[at], wet: c[at+1], rated: c[at+2], grow_from: c[at+3], grow_best: c[at+4], grow_to: c[at+5], rain: c[at+6], storm: c[at+7] }
+
+fn _in(v, low, high: long) -> bool = v>=low&&v<=high
+fn _held(v, low, high: long) -> long = max(low, min(v, high))
+
+fn sound_weather(warm, wind, rain, sun: long) -> bool = _in(warm, COLDEST, HOTTEST)&&_in(wind, 0, 200000)&&_in(rain, 0, 1000)&&_in(sun, 0, 1000)
+
+fn sound_weather_laws(c: WeatherLaws) -> bool {
+	if !_in(c.chill, 0, 10000)||!_in(c.wet, 0, FULL)||!_in(c.rated, 1, 200000)||!_in(c.rain, 0, 1000)||c.storm<1 { return false }
+	return c.grow_from<c.grow_best&&c.grow_best<c.grow_to&&c.grow_from>=COLDEST&&c.grow_to<=HOTTEST
+}
+
+fn weather(c: WeatherLaws, warm, wind, rain, sun: long) -> WeatherTold {
+	var grows: long = 0
+	if warm>c.grow_from&&warm<c.grow_to {
+		grows = warm<=c.grow_best ? (warm-c.grow_from)*1000/(c.grow_best-c.grow_from) : (c.grow_to-warm)*1000/(c.grow_to-c.grow_best)
+	}
+	return WeatherTold {
+		ambient: warm,
+		chill: wind*c.chill/1000,
+		wet: rain*c.wet/1000,
+		sun: sun*(1000-rain/2)/1000,
+		wind: min(1000, wind*1000/c.rated),
+		growth: grows*(1000+rain*c.rain/1000)/1000,
+		activity: wind>=c.storm ? 300 : 1000-rain/2,
+	}
+}
+
+// The rules of bodies, in the order in which C keeps them; those of the weather follow.
+value struct _Laws {
+	normal, low, high, cooling, heating, recovery, cold, severe_cold, hot, severe_hot, exertion_heat, hunger, thirst, exertion_hunger, shiver, sweat, drain, regen, low_at, wet_chill, dry, dry_degree, starve, parch, freeze, burn, mend: long
+}
+
+const LAWS = 27
+
+fn _laws(c: [long]) -> _Laws = _Laws {
+	normal: c[0], low: c[1], high: c[2], cooling: c[3], heating: c[4], recovery: c[5], cold: c[6], severe_cold: c[7], hot: c[8], severe_hot: c[9], exertion_heat: c[10], hunger: c[11], thirst: c[12],
+	exertion_hunger: c[13], shiver: c[14], sweat: c[15], drain: c[16], regen: c[17], low_at: c[18], wet_chill: c[19], dry: c[20], dry_degree: c[21], starve: c[22], parch: c[23], freeze: c[24], burn: c[25], mend: c[26],
+}
+
+fn _fault(row: [long]) -> int {
+	let c = _laws(row)
+	if !_in(c.normal, COLDEST, HOTTEST)||c.low<COLDEST||c.high>HOTTEST||c.low>=c.high { return 1 }
+	if !(c.severe_cold<c.cold&&c.cold<c.normal&&c.normal<c.hot&&c.hot<c.severe_hot)||c.severe_cold<COLDEST||c.severe_hot>HOTTEST { return 2 }
+	if max(max(max(c.cooling, c.heating), max(c.recovery, c.exertion_heat)), c.dry_degree)>1000000||min(min(min(c.cooling, c.heating), min(c.recovery, c.exertion_heat)), c.dry_degree)<0 { return 3 }
+	let most = max(max(max(c.hunger, c.thirst), max(c.drain, c.regen)), max(max(max(c.low_at, c.dry), max(c.starve, c.parch)), max(max(c.freeze, c.burn), c.mend)))
+	let least = min(min(min(c.hunger, c.thirst), min(c.drain, c.regen)), min(min(min(c.low_at, c.dry), min(c.starve, c.parch)), min(min(c.freeze, c.burn), c.mend)))
+	if most>FULL||least<0 { return 4 }
+	if max(max(c.exertion_hunger, c.shiver), max(c.sweat, c.wet_chill))>100000||min(min(c.exertion_hunger, c.shiver), min(c.sweat, c.wet_chill))<0 { return 5 }
+	return sound_weather_laws(weather_laws(row, LAWS)) ? 0 : 6
+}
+
+fn _faults() -> [str] = ["", "survival: comfortLow < comfortHigh", "survival: severeCold < cold < coreNormal < hot < severeHot", "survival: micro rates 0..1000000", "survival: meter rates 0..100000", "survival: milli factors 0..100000", "survival.weather: invalid"]
+
+fn fault(row: [long]) -> str = _faults()[_fault(row)]
+
+// Bits of how a body is.
+const IS_COLD = 1
+const FREEZING = 2
+const HOT = 4
+const OVERHEATING = 8
+const HUNGRY = 16
+const STARVING = 32
+const THIRSTY = 64
+const DEHYDRATED = 128
+const EXHAUSTED = 256
+const WET = 512
+const SOAKED = 1024
+const ALL_STATES = 2047
+
+// A body in a row: id, core, wetness, hunger, thirst, stamina, condition, state, 1 for dead.
+const BODY = 9
+// What happens to it in a tick: 1 for sheltered, warmth of the shelter, its insulation, heat, 1 for in water, insulation, protection against wind and
+// against water by clothes, exertion, 1 for resting, food, drink.
+const CARE = 12
+
+fn _sound_body(b: [long], a: int) -> bool = b[a]>0&&_in(b[a+1], 0, CORE_TOP)&&_in(b[a+2], 0, FULL)&&_in(b[a+3], 0, FULL)&&_in(b[a+4], 0, FULL)&&_in(b[a+5], 0, FULL)&&_in(b[a+6], 0, FULL)&&_in(b[a+7], 0, ALL_STATES)
+
+fn sound(bodies: [long]) -> bool {
+	for i in 0..len(bodies)/BODY { if !_sound_body(bodies, BODY*i) { return false } }
+	return true
+}
+
+fn _sound_care(c: [long], a: int) -> bool {
+	if !_in(c[a+1], COLDEST, HOTTEST)||!_in(c[a+2], 0, 1000)||!_in(c[a+3], 0, HOTTEST) { return false }
+	return _in(c[a+5], 0, 1000)&&_in(c[a+6], 0, 1000)&&_in(c[a+7], 0, 1000)&&_in(c[a+8], 0, 1000)&&_in(c[a+10], 0, FULL)&&_in(c[a+11], 0, FULL)
+}
+
+// How warm it feels: the weather, the wind and wetness on the skin, shelter and sources of heat.
+fn felt(wet_chill, ambient, chill, wetness: long, care: [long], a: int) -> long {
+	let out = care[a]!=0 ? ambient+(care[a+1]-ambient)*care[a+2]/1000 : ambient-chill*(1000-care[a+6])/1000
+	return _held(out-wetness*wet_chill/FULL+care[a+3], COLDEST, HOTTEST)
+}
+
+// How much worse the state makes the mood.
+fn mood(state: int) -> long {
+	var m: long = 0
+	if state&FREEZING!=0 { m -= 25000 } else if state&IS_COLD!=0 { m -= 10000 }
+	if state&OVERHEATING!=0 { m -= 25000 } else if state&HOT!=0 { m -= 10000 }
+	if state&SOAKED!=0 { m -= 6000 } else if state&WET!=0 { m -= 2000 }
+	return state&EXHAUSTED!=0 ? m-5000 : m
+}
+
+fn _bit(when: bool, bit: long) -> long = when ? bit : 0
+
+const ON = 0
+const OFF = 1
+const DIED = 2
+
+fn _tell(events: [long], kind, body, value: long) {
+	push(events, kind)
+	push(events, body)
+	push(events, value)
+}
+
+// One tick for all bodies, in place; `cares` has a row for each of them, and `felts` gets how warm it was for each that lives, then the seven numbers of the weather. Gives the
+// events: kind, body, state. None, and nothing changes, when something is out of its limits.
+fn step(row, bodies, cares: [long], warm, wind, rain, sun: long, felts: [long]) -> [long]? {
+	if _fault(row)!=0||!sound(bodies)||!sound_weather(warm, wind, rain, sun) { return none }
+	for i in 0..len(bodies)/BODY { if !_sound_care(cares, CARE*i) { return none } }
+	let c = _laws(row)
+	let w = weather(weather_laws(row, LAWS), warm, wind, rain, sun)
+	let normal = c.normal*1000
+	let events: [long] = []
+	for i in 0..len(bodies)/BODY {
+		let b = BODY*i
+		if bodies[b+8]!=0 { continue }
+		let e = CARE*i
+		let sheltered = cares[e]!=0
+		let exertion = cares[e+8]
+		var wetness = bodies[b+2]
+		if cares[e+4]!=0 { wetness = FULL } else {
+			let first = felt(c.wet_chill, w.ambient, w.chill, wetness, cares, e)
+			if !sheltered { wetness += w.wet*(1000-cares[e+7])/1000 }
+			wetness = _held(wetness-(c.dry+max(0, first-c.low)*c.dry_degree/1000000), 0, FULL)
+		}
+		let now = felt(c.wet_chill, w.ambient, w.chill, wetness, cares, e)
+		felts[i] = now
+
+		var hunger = bodies[b+3]
+		var thirst = bodies[b+4]
+		var core = bodies[b+1]
+		let fed = hunger>0&&thirst>0
+		if now<c.low { core -= (c.low-now)*c.cooling/1000*(1000-cares[e+5])/1000 } else if now>c.high { core += (now-c.high)*c.heating/1000*(1000+cares[e+5])/1000 } else {
+			let back = fed ? c.recovery : c.recovery/2
+			core = core<normal ? min(normal, core+back) : max(normal, core-back)
+		}
+		core = _held(core+exertion*c.exertion_heat/1000, 0, CORE_TOP)
+
+		let shivers = core<normal-500000
+		hunger = _held(hunger-c.hunger*(1000+exertion*c.exertion_hunger/1000+(shivers ? c.shiver : 0))/1000+cares[e+10], 0, FULL)
+		thirst = _held(thirst-c.thirst*(1000+max(0, now-c.high)*c.sweat/1000)/1000+cares[e+11], 0, FULL)
+		var rest: long = exertion>0 ? 0 : cares[e+9]!=0 ? 2*c.regen : c.regen
+		if hunger<c.low_at { rest = rest/2 }
+		if thirst<c.low_at { rest = rest/2 }
+		if !fed { rest = 0 }
+		let stamina = _held(bodies[b+5]-exertion*c.drain/1000+rest, 0, FULL*(500+hunger*500/FULL)/1000)
+
+		let degree = core/1000
+		let harm = _bit(hunger==0, c.starve)+_bit(thirst==0, c.parch)+_bit(degree<c.severe_cold, c.freeze)+_bit(degree>c.severe_hot, c.burn)
+		var condition = bodies[b+6]
+		if harm!=0 { condition = max(0, condition-harm) } else if hunger>=c.low_at&&thirst>=c.low_at&&degree>=c.cold&&degree<=c.hot { condition = min(FULL, condition+c.mend) }
+
+		let state = _bit(degree<c.cold, IS_COLD)|_bit(degree<c.severe_cold, FREEZING)|_bit(degree>c.hot, HOT)|_bit(degree>c.severe_hot, OVERHEATING)|_bit(hunger<c.low_at, HUNGRY)|_bit(hunger==0, STARVING)|_bit(thirst<c.low_at, THIRSTY)|_bit(thirst==0, DEHYDRATED)|_bit(stamina<c.low_at, EXHAUSTED)|_bit(wetness>=FULL/4, WET)|_bit(wetness>=FULL*3/4, SOAKED)
+		let old = bodies[b+7]
+		if state!=old {
+			var bit: long = 1
+			while bit<=SOAKED {
+				if (state^old)&bit!=0 { _tell(events, state&bit!=0 ? ON : OFF, bodies[b], bit) }
+				bit = bit*2
+			}
+		}
+		bodies[b+8] = _bit(condition==0, 1)
+		if condition==0 { _tell(events, DIED, bodies[b], state) }
+		bodies[b+7] = state
+		bodies[b+6] = condition
+		bodies[b+5] = stamina
+		bodies[b+4] = thirst
+		bodies[b+3] = hunger
+		bodies[b+2] = wetness
+		bodies[b+1] = core
+	}
+	let end = len(bodies)/BODY
+	felts[end+6] = w.activity
+	felts[end+5] = w.growth
+	felts[end+4] = w.wind
+	felts[end+3] = w.sun
+	felts[end+2] = w.wet
+	felts[end+1] = w.chill
+	felts[end] = w.ambient
+	return events
+}

@@ -1,6 +1,7 @@
 // Operations of the editor that are written in Fledge (ops.fdg): what they are, and the step that one of them wants. The editor makes
 // the step, see apps/editor/core/FledgeOps.h.
 #pragma once
+#include "engine/data/Json.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,7 +14,11 @@ struct EditorOp {
 };
 std::vector<EditorOp> editorOps(std::string_view group);
 
-// JSON texts and the text of the file that the operation needs; throws std::runtime_error with what the operation says against its parameters.
-std::string editorOpStep(std::string_view group, std::string_view name, std::string_view params, std::string_view around, std::string_view file);
+// `around` is what the operation needs of the project, `file` the text of its file. Groups that are a part of a C++ class need neither.
+// Throws std::runtime_error with what the operation says against its parameters.
+Json editorStep(std::string_view group, std::string_view name, const Json& params, const Json& around = Json::object(), std::string_view file = {});
+
+// A step of building_requests.fdg. By itself, for programs that make buildings and have no editor.
+Json buildingStep(std::string_view name, const Json& params);
 
 } // namespace nemi::fledge

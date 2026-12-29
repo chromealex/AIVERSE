@@ -49,6 +49,8 @@ public:
     void loadFile(const std::string& path);
     bool ignored(const std::string& relPath, bool isDir) const;
 
+    const std::vector<std::string>& patterns() const { return patterns_; }
+
 private:
     std::vector<std::string> patterns_;
 };

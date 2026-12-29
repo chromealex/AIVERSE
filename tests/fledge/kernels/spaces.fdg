@@ -228,7 +228,7 @@ test "from brick to brick" {
 			record.numbers("costs", array(len(some), u32(0)))
 			record.numbers("near", array(2048, u32(0)))
 			record.buffer("items", array(4*13328, zero))
-			record.run("brick_paths costs_within", 4, [four.info, four.parts, four.bricks, four.caps], "space costs near items")
+			record.run("brick_paths costsWithin", 4, [four.info, four.parts, four.bricks, four.caps], "space costs near items")
 			record.check_numbers("costs", some)
 		}
 		let r = volume_regions.regions(s)
