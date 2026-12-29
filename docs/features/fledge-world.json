@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-headless-cow.md",
+    "tests/fledge/modules/headless_cow_test.fdg",
     "docs/agent-handoffs/fledge-world-actor-region-archive.md",
     "engine/fledge/game/actor_region_archive.fdg",
     "engine/fledge/game/actor_regions.fdg",

@@ -93,6 +93,7 @@ struct ModuleArchive {
 struct Run {
 	module: MatchModule?
 	module_archive: ModuleArchive?
+	sharing: [long]? // pending tick-boundary world shared by one or more snapshots
 	g: game.Game
 	seed: u64
 	delay: long // steps between a command and its step
@@ -128,6 +129,7 @@ struct Run {
 
 // A moment of a match, to come back to.
 struct Moment {
+	shared: bool // never reuse a buffer that another holder may still read
 	words: [long]
 	pending: {long: [command.Command]}
 	executed: int
@@ -144,7 +146,7 @@ fn new_run(seed: u64, tick_rate, delay: long, record: bool, role: Role) -> Run {
 }
 
 fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run = Run {
-	module: none, module_archive: none,
+	module: none, module_archive: none, sharing: none,
 	g: g,
 	seed: seed,
 	delay: delay,
@@ -208,6 +210,7 @@ fn _new_seat(from: simulation.PlayerInfo) -> simulation.PlayerInfo {
 
 // The sides are entities; those that are there stay the same ones.
 fn set_seats(r: Run, all: [simulation.PlayerInfo]) {
+	before_write(r)
 	let g = r.g
 	let roster = simulation.PlayerRoster { by_slot: [] }
 	if let old = g.player_roster { roster.by_slot = old.by_slot[..] }
@@ -361,6 +364,7 @@ fn _take_sent(r: Run) {
 
 fn is_ready_to_step(r: Run) -> bool {
 	if !runs(r.role)||r.role==Role.LockstepPeer&&!r.session { return false }
+	if len(r.gates)>0 { before_write(r) }
 	for gate in r.gates {
 		if !gate() { return false }
 	}
@@ -370,6 +374,7 @@ fn is_ready_to_step(r: Run) -> bool {
 // One step; false when it has to wait.
 fn step(r: Run) -> bool {
 	if !is_ready_to_step(r) { return false }
+	before_write(r)
 	let g = r.g
 	_take_sent(r)
 	let start = len(r.clock)>0 ? _now(r) : long(0)
@@ -510,6 +515,7 @@ fn trace_field(r: Run, e: pools.Entity, component, field: str) -> bool {
 
 // Something listens to event `i` of the step.
 fn deliver(r: Run, i: int, listen: fn()) {
+	before_write(r)
 	if let t = r.trace { execution_trace.begin_delivery(t, r.g.events, i) }
 	listen()
 	if let t = r.trace { execution_trace.end(t, r.g.events) }
@@ -585,6 +591,7 @@ fn _do_edit(r: Run, c: command.Command, made: [pools.Entity]) -> bool {
 }
 
 fn apply_edit(r: Run, edit: live_command.LiveEdit, made: [pools.Entity]) -> EditResult {
+	before_write(r)
 	r.why = ""
 	if !r.ready { return EditResult.NotReady }
 	if !_may_edit(r) { return EditResult.Hosted }
@@ -612,6 +619,7 @@ fn apply_edit(r: Run, edit: live_command.LiveEdit, made: [pools.Entity]) -> Edit
 
 // The edits that a session agreed on, between two steps, as the step would do them.
 fn apply_agreed(r: Run, all: [command.Command]) -> EditResult {
+	before_write(r)
 	if !r.ready { return EditResult.NotReady }
 	if r.role==Role.Replay||!_agreed_edits(r) { return EditResult.Hosted }
 	if !r.record { return EditResult.NotReady }
@@ -729,6 +737,7 @@ fn _fold_in(r: Run, target, payload: str) -> bool {
 }
 
 fn apply_data(r: Run, target: str, payload: [u8]) -> EditResult {
+	before_write(r)
 	if !r.ready { return EditResult.NotReady }
 	if !_may_edit(r) { return EditResult.Hosted }
 	if !r.record { return EditResult.NotReady } // the record carries the payload
@@ -858,7 +867,7 @@ fn state_checksum(r: Run) -> long {
 
 // Moments.
 
-fn new_moment() -> Moment = Moment { words: [], pending: {}, executed: 0, sequence: {}, reloaded: {} }
+fn new_moment() -> Moment = Moment { shared: false, words: [], pending: {}, executed: 0, sequence: {}, reloaded: {} }
 
 fn moment(r: Run) -> Moment {
 	let m = new_moment()
@@ -868,9 +877,39 @@ fn moment(r: Run) -> Moment {
 
 // The moment that is now, in the place of the one that m was. Its memory is used again: who keeps a moment of each step would fill gigabytes else.
 fn take_moment(r: Run, m: Moment) {
-	while len(m.words)>0 { pop(m.words) }
-	crossing.save(r.g, m.words, [])
-	if let part = r.module { part.keep(m.words) }
+	if m.shared {
+		m.shared = false
+		m.words = []
+	} else { while len(m.words)>0 { pop(m.words) } }
+	_keep_world(r, m.words)
+	_keep_commands(r, m)
+}
+
+// Share the live world until the first writer. Command queues can change
+// independently of the world, so each holder has its own queue and counters.
+// A host that writes directly to r.g must call before_write before doing so.
+// No writable reference may outlive the tick boundary.
+fn share_moment(r: Run) -> Moment {
+	let m = new_moment()
+	m.shared = true
+	if let live = r.sharing { m.words = live } else { r.sharing = m.words }
+	_keep_commands(r, m)
+	return m
+}
+
+fn before_write(r: Run) {
+	if let words = r.sharing {
+		r.sharing = none
+		_keep_world(r, words)
+	}
+}
+
+fn _keep_world(r: Run, words: [long]) {
+	crossing.save(r.g, words, [])
+	if let part = r.module { part.keep(words) }
+}
+
+fn _keep_commands(r: Run, m: Moment) {
 	_drop_pending(m.pending)
 	_copy_pending(r.pending, m.pending)
 	for p in keys(r.sequence) { m.sequence[p] = r.sequence[p] }
@@ -886,6 +925,7 @@ fn _copy_pending(from, to: {long: [command.Command]}) { for t in keys(from) { to
 fn _drop_pending(p: {long: [command.Command]}) { for t in keys(p) { remove(p, t) } }
 
 fn _put_back(r: Run, m: Moment) {
+	before_write(r)
 	let row = crossing.Row { w: m.words, at: 0 }
 	crossing.refresh(r.g, row) // in place, in the same memory
 	if let part = r.module { part.restore(row) }
@@ -1120,7 +1160,8 @@ fn _read(r: Run, a: archive.Archive, version: long, mode: int) -> str {
 	if !_is_sound(living) { return "invalid entity allocator state" }
 	if len(players)!=len(seats(r)) { return "player count differs (load into simulation set up from same map)" }
 	let g = r.g
-	let before = moment(r)
+	let before = r.sharing!=none ? share_moment(r) : moment(r)
+	before_write(r)
 	let old_executed = r.executed
 	let old_events = g.events
 	let old_behind = r.behind

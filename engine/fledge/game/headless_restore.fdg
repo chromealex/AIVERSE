@@ -8,7 +8,7 @@ use game/rule_scripts
 use headless_options as options
 
 struct Check {
-	enabled, started, done: bool
+	enabled, cow, started, done: bool
 	at, ticks, initial: long
 	fresh: fn() -> run.Run!
 	snapshot: run.Moment
@@ -21,7 +21,7 @@ struct End { code: int, error: str }
 
 fn begin(a: options.Args, r: run.Run, fresh: fn() -> run.Run!) -> Check! {
 	options.validate_restore(a, r.g.tick_rate, r.g.tick)?
-	return Check { enabled: a.verify_restore, started:false, done:false, at:a.restore_at*r.g.tick_rate, ticks:a.restore_ticks, initial:0, fresh, snapshot:run.new_moment(), bytes:[], players:map(run.seats(r), p=>p.slot), saved:[], expected:[] }
+	return Check { enabled: a.verify_restore, cow: a.cow_snapshots, started:false, done:false, at:a.restore_at*r.g.tick_rate, ticks:a.restore_ticks, initial:0, fresh, snapshot:run.new_moment(), bytes:[], players:map(run.seats(r), p=>p.slot), saved:[], expected:[] }
 }
 
 fn _memory(r:run.Run, player:int) -> str = host.save_state(r.g,disk._bot(r,player))
@@ -29,7 +29,7 @@ fn _memory(r:run.Run, player:int) -> str = host.save_state(r.g,disk._bot(r,playe
 fn before(c:Check,r:run.Run) -> ! {
 	if !c.enabled||c.started||r.g.tick!=c.at { return }
 	if game_core.ai_kind(r.g)!=none { fail("Restore failed: registered bot archive unavailable") }
-	run.take_moment(r,c.snapshot)
+	if c.cow { c.snapshot = run.share_moment(r) } else { run.take_moment(r, c.snapshot) }
 	c.bytes=run.write(r)
 	c.initial=run.checksum(r)
 	c.saved=map(c.players,p=>_memory(r,p))
