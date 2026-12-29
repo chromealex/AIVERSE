@@ -1,0 +1,485 @@
+// A match of people as the state of a large world that lasts (world_state.fdg): the bytes of each person, car, thing and shot by the id that the
+// regions gave it (actor_regions.fdg), and of the match itself, as engine/world/ActorDurableComponents.h wrote them. Nothing here names a handle, so a
+// match goes on in a program that gives other ones.
+//
+// Not for a match beside a grid, and not with regions that rest: `can_last` says so.
+use archive
+use game/actor
+use game/actor_bots
+use game/actor_gear
+use game/actor_host as host
+use game/actor_modes
+use game/actor_people as people
+use game/actor_regions
+use game/actor_save
+use game/actor_standing
+use game/pairs
+use game/pools
+use game/race_session
+use game/vehicle_race
+use game/vehicles
+use match_people as m
+use region_ledger as ledger
+use region_owners as owners
+use world_state as worlds
+
+const _BOT = "aiverse.actor.bot_memory"
+const _GEAR = "aiverse.actor.gear"
+const _WAYS = "aiverse.actor.locomotion"
+const _THING = "aiverse.actor.loot"
+const _SHOT = "aiverse.actor.projectile"
+const _CAR = "aiverse.actor.vehicle"
+const _DRIVE = "aiverse.vehicles.drive"
+const _MATCH = "aiverse.actor.match_state"
+const _RACE = "aiverse.vehicles.race_state"
+const _MARKS = "aiverse.world.region_dirty_queue"
+const _MOVES = "aiverse.world.region_move_requests"
+const _ID = "aiverse.actor.character.id"
+const _BODY = "aiverse.actor.character.body"
+
+fn _of_people() -> [str] = [
+	"aiverse.actor.character.action", _BODY, "aiverse.actor.character.control", "aiverse.actor.character.health", _ID, "aiverse.actor.character.inventory",
+	"aiverse.actor.character.melee", "aiverse.actor.character.weapons",
+]
+
+fn shared_parts() -> [str] = [_MATCH, _RACE, _MARKS, _MOVES]
+
+fn version(name: str) -> long {
+	if name==_SHOT||name==_MOVES { return 2 }
+	return any(_of_people(), n => n==name)||any([_BOT, _GEAR, _WAYS, _THING, _CAR, _DRIVE, _MATCH, _RACE, _MARKS], n => n==name) ? 1 : 0
+}
+
+fn can_last(h: host.Host) -> bool {
+	if h.shared!=none { return false }
+	if let r = h.regions { return r.radius==0 }
+	return false
+}
+
+// ---- parts of a person ----
+
+fn _person(a: archive.Archive, c: people.Crowd, k: int, name: str) {
+	let i = k-1
+	if name==_ID {
+		people.one(a, c.id1, m.ID1*i)
+		people.one(a, c.id1, m.ID1*i+m.TEAM)
+		people.four(a, c.id4, m.ID4*i+m.LIFE)
+		people.four(a, c.id4, m.ID4*i+m.KILLS)
+		if c.id1[m.ID1*i]==0||c.id4[m.ID4*i+m.LIFE]==0 { a.ok = false }
+	} else if name==_BODY {
+		people.spot(a, c.body, m.BODY*i)
+		people.spot(a, c.body, m.BODY*i+m.VELOCITY)
+		for at in [m.YAW, m.PITCH] { c.body[m.BODY*i+at] = archive.number(a, c.body[m.BODY*i+at]) }
+		for at in [m.GROUNDED, m.CROUCHED, m.PRONE, m.CLIMBING, m.FROZEN] { people.flag(a, c.body1, m.BODY1*i+at) }
+		people.four(a, c.body4, m.BODY4*i+m.VEHICLE)
+	} else if name=="aiverse.actor.character.health" {
+		people.four(a, c.health, m.HEALTH4*i)
+		people.four(a, c.health, m.HEALTH4*i+m.ARMOR)
+		people.flag(a, c.health1, m.HEALTH1*i+m.DOWNED)
+		for at in [m.RESPAWN, m.BLEED, m.BLIND, m.HURT] { people.four(a, c.health, m.HEALTH4*i+at) }
+	} else if name=="aiverse.actor.character.weapons" { _arms(a, c, i) } else if name=="aiverse.actor.character.inventory" {
+		c.bags[i] = archive.many(a, c.bags[i], 8, () => people.Thing { kind: 0, count: 0 }, t => people.thing(a, t))
+		if len(c.bags[i])>24 { a.ok = false }
+		people.four(a, c.money, i)
+	} else if name=="aiverse.actor.character.control" {
+		people.input(a, c, k)
+		people.four(a, c.keys4, m.KEYS4*i+m.I_LAST)
+		people.four(a, c.keys4, m.KEYS4*i+m.I_LAST_SEQUENCE)
+	} else if name=="aiverse.actor.character.action" {
+		people.one(a, c.act1, m.ACT1*i)
+		people.four(a, c.act4, m.ACT4*i+m.A_UNTIL)
+		people.four(a, c.act4, m.ACT4*i+m.A_TARGET)
+		people.spot(a, c.act, m.ACT*i+m.A_FROM)
+		if c.act1[m.ACT1*i]>m.VAULT { a.ok = false }
+	} else {
+		people.blade(a, c, k)
+		if len(c.strikes[i].hit)>255 { a.ok = false }
+	}
+}
+
+fn _arms(a: archive.Archive, c: people.Crowd, i: int) {
+	let four = m.ARMS4*i
+	let one = m.ARMS1*i
+	people.one(a, c.arms1, one)
+	people.four(a, c.arms4, four+m.ROUNDS)
+	people.four(a, c.arms4, four+m.RESERVE)
+	for j in 0..8 { people.four(a, c.arms4, four+m.KEPT_ROUNDS+j) }
+	for at in [m.SHOTS, m.HITS, m.SWITCH] { people.four(a, c.arms4, four+at) }
+	people.flag(a, c.arms1, one+m.HELD)
+	people.four(a, c.arms4, four+m.RELOAD)
+	people.four(a, c.arms4, four+m.NEXT)
+	c.arms[m.ARMS*i+m.RECOIL] = archive.number(a, c.arms[m.ARMS*i+m.RECOIL])
+	people.flag(a, c.arms1, one+m.AIMING)
+	people.one(a, c.arms1, one+m.OWNED)
+	for j in 0..4 { people.one(a, c.arms1, one+m.EXTRAS+j) }
+}
+
+fn _bot_bytes(a: archive.Archive, x: actor_bots.Memory) {
+	let one = archive.writer()
+	if !x.lost { actor_bots.bytes(one, x) }
+	archive.count(a, len(one.data), 1)
+	pairs.append(a.data, one.data)
+}
+
+fn _read_bot(a: archive.Archive) -> actor_bots.Memory {
+	let n = archive.count(a, 0, 1)
+	if n!=archive.left(a) { a.ok = false }
+	let one = archive.reader(a.ok ? a.data[a.at..] : [])
+	one.from_steps = a.from_steps
+	a.at = len(a.data)
+	return actor_bots.read(one)
+}
+
+// ---- the match ----
+
+fn _match_bytes(a: archive.Archive, s: actor_save.MatchParts, rules: actor_standing.Standing?) {
+	for i in 0..2 { s.round[i] = archive.signed(a, s.round[i], 4) }
+	s.next[0] = archive.wide(a, s.next[0], 4)
+	actor.round_bytes(a, s.when, s.when4, s.when1)
+	if !a.ok||s.round[0]==0||s.next[0]==0 {
+		a.ok = false
+		return
+	}
+	var before = long(-1)
+	let n = archive.count(a, len(s.past), 1)
+	if n>121 { a.ok = false }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(s.past, host.Frame { tick: 0, people: people.crowd(0) }) }
+		let f = s.past[i]
+		f.tick = archive.wide(a, f.tick, 4)
+		let count = archive.count(a, f.people.count, 1)
+		if f.tick<=before||count>255 { a.ok = false }
+		if !a.ok { return }
+		before = f.tick
+		if !a.writing { f.people = people.crowd(count) }
+		for k in 1..count+1 {
+			people.person(a, f.people, k)
+			people.blade(a, f.people, k)
+			if !a.ok||f.people.id1[m.ID1*(k-1)]!=k {
+				a.ok = false
+				return
+			}
+		}
+	}
+	if !archive.flag(a, s.last!=none) { return }
+	if !a.writing { if let r = rules { s.last = actor_standing.blank(r) } }
+	if let last = s.last { actor_standing.bytes(a, last, s.hurt_by, s.hurt_with) } else { a.ok = false }
+}
+
+// Whom a race and the seat of a driver name, by id in place of the handle.
+fn _named(ties: [owners.OwnedPair], e: pools.Entity) -> pools.Entity {
+	if e.index==pools.NONE { return pools.unpacked(0) }
+	for t in ties { if t.who==pools.packed(e) { return pools.unpacked(t.other) } }
+	return pools.nobody()
+}
+
+fn _found(ties: [owners.OwnedPair], e: pools.Entity) -> pools.Entity {
+	for t in ties { if t.other==pools.packed(e) { return pools.unpacked(t.who) } }
+	return pools.nobody()
+}
+
+// Both kinds of regions' orders and reports, with one byte before them: they are there.
+fn _shared_bytes(a: archive.Archive, name: str, s: actor_save.MatchParts, r: actor_regions.Regions, rules: actor_standing.Standing?) {
+	let there = archive.wide(a, name!=_RACE||s.race!=none ? 1 : 0, 1)
+	if there>1||name!=_RACE&&there==0 { a.ok = false }
+	if !a.ok||there==0 { return }
+	if name==_MATCH { _match_bytes(a, s, rules) } else if name==_MARKS {
+		actor_regions.marks_bytes(a, r)
+		if len(r.marks)>0 { a.ok = false }
+	} else if name==_MOVES { actor_regions.moves_bytes(a, r) } else {
+		if s.race==none { s.race = vehicle_race.RaceState { started: false, racers: [], grid: [], session: race_session.new_race_session_state(), winner_team: -1 } }
+		actor_save.race_bytes(a, pairs.the(s.race))
+	}
+}
+
+// ---- the world as it is ----
+
+fn _part(name: str, a: archive.Archive) -> worlds.WorldPart = worlds.WorldPart { name, version: version(name), data: a.data }
+
+// None if it cannot be saved so.
+fn state_of(h: host.Host, going_on: [u8], sequence: u64) -> worlds.WorldState? {
+	if !can_last(h) { return none }
+	let r = pairs.the(h.regions)
+	let s = worlds.start(ledger.copied(r.b))
+	s.restart = going_on
+	s.sequence = sequence
+	let had = actor_save.parts_of(h)
+	for t in r.ties {
+		let parts = _parts_of(h, had, r, pools.unpacked(t.who))
+		if len(parts)==0 { return none }
+		s.parts[t.other] = parts
+	}
+	if let race = had.race { had.race = vehicle_race.RaceState { started: race.started, racers: map(race.racers, e => _named(r.ties, e)), grid: race.grid, session: race.session, winner_team: race.winner_team } }
+	for name in shared_parts() {
+		let a = archive.writer()
+		_shared_bytes(a, name, had, r, none)
+		if !a.ok { return none }
+		push(s.shared, _part(name, a))
+	}
+	return s
+}
+
+fn _parts_of(h: host.Host, had: actor_save.MatchParts, r: actor_regions.Regions, e: pools.Entity) -> [worlds.WorldPart] {
+	let out: [worlds.WorldPart] = []
+	let k = 1+pairs.place_where(h.who, x => x==e)
+	if k<=len(h.who) {
+		if h.minds!=none {
+			let a = archive.writer()
+			_bot_bytes(a, had.minds[k-1])
+			push(out, _part(_BOT, a))
+		}
+		for name in _of_people() {
+			let a = archive.writer()
+			_person(a, h.people, k, name)
+			if !a.ok { return [] }
+			push(out, _part(name, a))
+		}
+		if len(h.gear)>0 {
+			let a = archive.writer()
+			actor_gear.bytes(a, h.gear[k-1])
+			push(out, _part(_GEAR, a))
+		}
+		if h.modes!=none {
+			let a = archive.writer()
+			actor_modes.bytes(a, had.ways[k-1])
+			push(out, _part(_WAYS, a))
+		}
+		return out
+	}
+	let a = archive.writer()
+	let row = pairs.place_where(h.cars.owner, x => x==e)
+	if row<len(h.cars.owner) {
+		actor.car_bytes(a, h.cars, row)
+		push(out, _part(_CAR, a))
+		if let d = vehicles.drive_of(h.g, e) {
+			let b = archive.writer()
+			let driver = d.driver
+			d.driver = _named(r.ties, driver)
+			actor_save.drive_bytes(b, d)
+			d.driver = driver
+			push(out, _part(_DRIVE, b))
+		}
+	} else if pools.has(h.things, e) {
+		actor.thing_bytes(a, pools.get(h.things, e))
+		push(out, _part(_THING, a))
+	} else if pools.has(h.shots, e)&&actor.lasting_shot(a, pools.get(h.shots, e), true) { push(out, _part(_SHOT, a)) }
+	return out
+}
+
+// ---- bytes that were read ----
+
+// As this version writes them; none if they cannot be. `rules`: those of the last one standing, if the match has them.
+fn renewed(p: worlds.WorldPart, rules: actor_standing.Standing?) -> [u8]? {
+	if p.version!=version(p.name)&&!(p.name==_SHOT&&p.version==1) { return none }
+	let from = archive.reader(p.data)
+	let to = archive.writer()
+	if any(_of_people(), n => n==p.name) {
+		let c = people.crowd(1)
+		_person(from, c, 1, p.name)
+		if from.ok { _person(to, c, 1, p.name) }
+	} else if p.name==_BOT {
+		_read_bot(from)
+		return from.ok ? p.data : none
+	} else if p.name==_GEAR {
+		let g = actor_gear.bare()
+		actor_gear.bytes(from, g)
+		actor_gear.bytes(to, g)
+	} else if p.name==_WAYS {
+		let w = actor_modes.new_ways()
+		actor_modes.bytes(from, w)
+		if !from.ok||!actor_save.sound_ways(w) { return none }
+		actor_modes.bytes(to, w)
+	} else if p.name==_CAR {
+		let c = host.blank_car()
+		actor.car_bytes(from, c, 0)
+		actor.car_bytes(to, c, 0)
+	} else if p.name==_DRIVE {
+		let d = vehicles.new_vehicle_drive()
+		actor_save.drive_bytes(from, d)
+		if !from.ok||!actor_save.sound_drive(d) { return none }
+		actor_save.drive_bytes(to, d)
+	} else if p.name==_THING {
+		let t = host.blank_thing()
+		actor.thing_bytes(from, t)
+		actor.thing_bytes(to, t)
+	} else if p.name==_SHOT {
+		let s = host.empty_shot()
+		if !actor.lasting_shot(from, s, p.version==2)||!actor.lasting_shot(to, s, true) { return none }
+	} else {
+		let s = _nothing()
+		let r = actor_regions.fresh()
+		_shared_bytes(from, p.name, s, r, rules)
+		if from.ok { _shared_bytes(to, p.name, s, r, rules) }
+	}
+	return from.ok&&to.ok&&archive.left(from)==0 ? to.data : none
+}
+
+fn _nothing() -> actor_save.MatchParts = actor_save.empty_parts(8, 16, 64)
+
+struct _Seats { cars: {long: u64}, riders: {long: long}, slot: {long: u64} } // ids of cars by number, the car of each person, ids of people
+
+// Does all of it fit together? Everything that lives is one person, car, thing or shot; seats and people say the same.
+fn fits_together(s: worlds.WorldState) -> bool {
+	let seats = _Seats { cars: {}, riders: {}, slot: {} }
+	let numbers: {long: bool} = {}
+	let shooters: [int] = []
+	for id in ledger.alive(s.book) {
+		if !has(s.parts, id) { return false }
+		let all = s.parts[id]
+		let kinds = filter(all, p => p.name==_ID||p.name==_CAR||p.name==_THING||p.name==_SHOT)
+		if len(kinds)!=1 { return false }
+		let a = archive.reader(kinds[0].data)
+		if kinds[0].name==_ID {
+			let slot = archive.wide(a, 0, 1)
+			if has(seats.slot, slot)||len(filter(all, p => any(_of_people(), n => n==p.name)))!=len(_of_people()) { return false }
+			seats.slot[slot] = id
+			let c = people.crowd(1)
+			_person(archive.reader(pairs.the(worlds.named(all, _BODY)).data), c, 1, _BODY)
+			seats.riders[slot] = people.as_long(people.vehicle(c, 1))
+			continue
+		}
+		let number = archive.wide(a, 0, 4)
+		if number==0||has(numbers, number)||worlds.named(all, _BODY)!=none { return false }
+		numbers[number] = true
+		if kinds[0].name==_CAR { seats.cars[number] = id }
+		if kinds[0].name==_SHOT { push(shooters, kinds[0].data[8]) }
+	}
+	let count = len(seats.slot)
+	if !all(range(0, count), i => has(seats.slot, i+1))||!all(shooters, x => x>=1&&x<=count) { return false }
+	if !all(keys(seats.riders), k => seats.riders[k]==0||has(seats.cars, seats.riders[k])) { return false }
+	for id in ledger.alive(s.book) { if let p = worlds.part_of(s, id, _DRIVE) { if !_sound_seats(s, seats, id, p) { return false } } }
+	return _sound_moves(s)&&_sound_racers(s)
+}
+
+fn _sound_seats(s: worlds.WorldState, seats: _Seats, id: u64, p: worlds.WorldPart) -> bool {
+	let d = vehicles.new_vehicle_drive()
+	actor_save.drive_bytes(archive.reader(p.data), d)
+	if let car = worlds.part_of(s, id, _CAR) {
+		let number = archive.wide(archive.reader(car.data), 0, 4)
+		let driver = pools.packed(d.driver)
+		if driver!=0&&!(has(seats.slot, d.player)&&seats.slot[d.player]==driver&&seats.riders[d.player]==number) { return false }
+		return all(keys(d.seats.occupants), k => has(seats.riders, d.seats.occupants[k])&&seats.riders[d.seats.occupants[k]]==number)
+	}
+	return false
+}
+
+fn _sound_moves(s: worlds.WorldState) -> bool {
+	if let p = worlds.named(s.shared, _MOVES) {
+		let r = actor_regions.fresh()
+		_shared_bytes(archive.reader(p.data), _MOVES, _nothing(), r, none)
+		return all(r.moves, x => worlds.lives(s, x.id))
+	}
+	return false
+}
+
+fn _race_of(s: worlds.WorldState) -> vehicle_race.RaceState? {
+	let to = _nothing()
+	if let p = worlds.named(s.shared, _RACE) { _shared_bytes(archive.reader(p.data), _RACE, to, actor_regions.fresh(), none) }
+	return to.race
+}
+
+fn _sound_racers(s: worlds.WorldState) -> bool {
+	if let r = _race_of(s) {
+		let ids = map(r.racers, e => pools.packed(e))
+		if len(r.grid)!=len(ids)||!r.started&&len(ids)>0 { return false }
+		return all(range(0, len(ids)), i => !any(ids[..i], x => x==ids[i])&&worlds.part_of(s, ids[i], _DRIVE)!=none&&has(r.session.race.racers, long(i+1)))
+	}
+	return true
+}
+
+// ---- back into a match ----
+
+// Puts the state into a match of the same rules and map. False changes nothing.
+fn put_into(h: host.Host, s: worlds.WorldState, tick: long) -> bool {
+	if !can_last(h)||!fits_together(s) { return false }
+	let before = actor_save.parts_of(h)
+	let regions = pairs.the(h.regions)
+	let made: [pools.Entity] = []
+	let good = _put(h, s, made)&&actor_save.sound_world(h, tick)
+	if !good {
+		actor_save.put_parts(h, before)
+		h.regions = regions
+	}
+	let leave = good ? _handles(before) : made
+	for e in leave { pools.gone(h.g.living, e) }
+	return good
+}
+
+fn _handles(s: actor_save.MatchParts) -> [pools.Entity] {
+	let out: [pools.Entity] = []
+	for list in [s.who, s.shot_of, s.thing_of, s.cars.owner] { pairs.append(out, list) }
+	return out
+}
+
+fn _put(h: host.Host, s: worlds.WorldState, made: [pools.Entity]) -> bool {
+	let n = len(h.who)
+	let to = actor_save.no_parts(h)
+	to.people = people.crowd(n)
+	to.who = array(n, pools.nobody())
+	if len(h.rules.gear)>0 { for _ in 0..n { push(to.gear, actor_gear.bare()) } }
+	if h.modes!=none { for _ in 0..n { push(to.ways, actor_modes.new_ways()) } }
+	let r = actor_regions.blank(pairs.the(h.regions))
+	r.b = ledger.copied(s.book)
+	for id in ledger.alive(s.book) {
+		let e = pools.born(h.g.living)
+		push(made, e)
+		push(r.ties, owners.OwnedPair { who: pools.packed(e), other: id })
+	}
+	for _ in 0..n { push(to.minds, actor_bots.no_memory()) }
+	var people_here = 0
+	for t in r.ties {
+		let e = pools.unpacked(t.who)
+		let all = s.parts[t.other]
+		if let id = worlds.named(all, _ID) {
+			let k = id.data[0]
+			if k>n { return false }
+			people_here += 1
+			to.who[k-1] = e
+			for name in _of_people() { _person(archive.reader(pairs.the(worlds.named(all, name)).data), to.people, k, name) }
+			if (worlds.named(all, _BOT)!=none)!=(h.minds!=none)||(worlds.named(all, _GEAR)!=none)!=(len(h.rules.gear)>0)||(worlds.named(all, _WAYS)!=none)!=(h.modes!=none) { return false }
+			if let p = worlds.named(all, _BOT) { to.minds[k-1] = _read_bot(archive.reader(p.data)) }
+			if let p = worlds.named(all, _GEAR) { actor_gear.bytes(archive.reader(p.data), to.gear[k-1]) }
+			if let p = worlds.named(all, _WAYS) { actor_modes.bytes(archive.reader(p.data), to.ways[k-1]) }
+		} else { _bring(to, r, e, all) }
+	}
+	if h.minds==none { to.minds = [] }
+	if people_here!=n||len(to.shots)>host.MOST_SHOTS||len(to.things)>host.MOST_THINGS||len(to.cars.owner)>host.MOST_CARS { return false }
+	for p in s.shared { _shared_bytes(archive.reader(p.data), p.name, to, r, h.last) }
+	if let race = to.race { race.racers = map(race.racers, e => _found(r.ties, e)) }
+	if (to.race!=none)!=(h.rides.race!=none) { return false }
+	sort_by(r.ties, t => t.who)
+	actor_save.put_parts(h, to)
+	h.regions = r
+	return true
+}
+
+fn _bring(to: actor_save.MatchParts, r: actor_regions.Regions, e: pools.Entity, all: [worlds.WorldPart]) {
+	if let p = worlds.named(all, _CAR) {
+		let c = host.blank_car()
+		actor.car_bytes(archive.reader(p.data), c, 0)
+		push(to.cars.owner, e)
+		pairs.append(to.cars.n, c.n)
+		pairs.append(to.cars.w, c.w)
+		pairs.append(to.cars.b, c.b)
+		let typed = actor_save.TypedPart { drive: none }
+		if let q = worlds.named(all, _DRIVE) {
+			let d = vehicles.new_vehicle_drive()
+			actor_save.drive_bytes(archive.reader(q.data), d)
+			d.driver = _found(r.ties, d.driver)
+			typed.drive = d
+		}
+		push(to.typed, typed)
+	}
+	if let p = worlds.named(all, _THING) {
+		let t = host.blank_thing()
+		actor.thing_bytes(archive.reader(p.data), t)
+		push(to.things, t)
+		push(to.thing_of, e)
+	}
+	if let p = worlds.named(all, _SHOT) {
+		let s = host.empty_shot()
+		actor.lasting_shot(archive.reader(p.data), s, true)
+		push(to.shots, s)
+		push(to.shot_of, e)
+	}
+}

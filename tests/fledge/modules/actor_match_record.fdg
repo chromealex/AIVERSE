@@ -19,6 +19,7 @@ use game/vehicles
 use game/vec
 use game_rows as doc
 use match_people as m
+use region_ledger
 use world_solids
 
 fn _add(s: [u64], v: long) { s[0] = unchecked((s[0]^u64(v))*1099511628211) }
@@ -156,7 +157,7 @@ fn _hand(h: host.Host, w: [str]) -> bool {
 	if let _ = _handed(h, e, map(w[6..9], x => int(x)), map(w[9..12], x => int(x))) { why = "" } else e { why = e }
 	actor_people.put(h.cars.n, row*m.CAR+m.C_AT, was)
 	let a = archive.writer()
-	actor_regions.ledger_bytes(a, pairs.the(h.regions).b)
+	region_ledger.bytes(a, pairs.the(h.regions).b)
 	let same = _sum(a.data)==w[12]&&(why=="" ? "1" : "0")==w[13]&&why==join(w[14..], " ")
 	if !same { print(join(w, " ")+" | "+_sum(a.data)+" "+why) }
 	return same
@@ -209,7 +210,7 @@ fn _regions(h: host.Host, told: [str]) -> bool {
 	if let r = h.regions {
 		var same = true
 		let see: fn(int, bool) -> bool = (i, ok) => _say(i, ok)
-		if !see(1, _part(told[1], r, (a, x) => actor_regions.ledger_bytes(a, x.b))) { same = false }
+		if !see(1, _part(told[1], r, (a, x) => region_ledger.bytes(a, x.b))) { same = false }
 		if !see(2, _part(told[2], r, (a, x) => actor_regions.marks_bytes(a, x))) { same = false }
 		if !see(3, _part(told[3], r, (a, x) => actor_regions.moves_bytes(a, x))) { same = false }
 		if told[4]!="-" {

@@ -269,12 +269,17 @@ fn owns(c: calls.Command) -> bool = c.type_==1&&len(c.args_)==8&&len(c.units)==0
 
 const _KEYS: long = 65535
 
+// Can these be the keys of a player?
+fn are_keys(a: [long]) -> bool {
+	let one = long(65536)
+	if len(a)!=8||a[0]<-1000||a[0]>1000||a[1]<-1000||a[1]>1000||a[2]<0||a[2]>=one||a[3]<-one/4+64||a[3]>one/4-64||a[4]<0||a[4]>_KEYS||(a[4]&224)>>5>4 { return false }
+	return a[5]>=0&&a[5]<=4294967295&&a[6]>=0&&a[6]<=m.VAULT&&a[7]>=0&&a[7]<=4294967295
+}
+
 // The keys of a player: forward, right, yaw, pitch, buttons, the tick that was seen, action, its argument.
 fn command(h: host.Host, slot: int, sequence: long, a: [long]) {
 	let p = h.people
-	let one = long(65536)
-	if slot<1||slot>p.count||len(a)!=8||a[0]<-1000||a[0]>1000||a[1]<-1000||a[1]>1000||a[2]<0||a[2]>=one||a[3]<-one/4+64||a[3]>one/4-64||a[4]<0||a[4]>_KEYS||(a[4]&224)>>5>4 { return }
-	if a[5]<0||a[5]>4294967295||a[6]<0||a[6]>m.VAULT||a[7]<0||a[7]>4294967295 { return }
+	if slot<1||slot>p.count||!are_keys(a) { return }
 	let last = actor_people.as_long(actor_people.key(p, slot, m.I_LAST_SEQUENCE))
 	if sequence==0||sequence<=last||a[5]>h.g.tick||last!=0&&actor_people.as_long(actor_people.key(p, slot, m.I_LAST))==h.g.tick { return }
 	let at = m.KEYS*(slot-1)

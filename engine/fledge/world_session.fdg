@@ -1,0 +1,508 @@
+// A large world that lasts (world_state.fdg) in a folder (world_files.fdg): every step is in the journal before it counts, a checkpoint now and then
+// makes the journal short, and after a crash `open` gives the last step that was written. One program has the folder at a time.
+//
+// `commit` and `checkpoint` wait for the disk. `begin_commit` and `begin_checkpoint` do not: a thread writes, and `poll` says when the step counts;
+// until then the session takes nothing else. `begin_open` reads a world on a thread. After an error of the disk nobody knows what is on it: the
+// session does nothing more, and the world has to be opened again.
+use digests
+use fs
+use kept_file as kept
+use region_book as book
+use region_ledger as ledger
+use world_files as files
+use world_state as worlds
+use world_wal as wals
+
+const _MARK = "UWT1" // before the name of a journal with parts
+
+enum SessionStep { Ok, Wait, Busy, Unsupported, Bad, Failed, NeedsRecovery }
+enum SessionPhase { Idle, Checkpoint, Replay, OpenWriter, AwaitingOwner, Ready, Cancelled, Failed }
+
+struct WorldSession {
+	rules: worlds.WorldRules
+	most: long // bytes of a checkpoint
+	dir: str
+	lock: kept.KeptFile
+	wal: wals.Wal
+	now: files.Checkpoint
+	state: worlds.WorldState
+	fits: fn(worlds.WorldState) -> str // a last look at a state that was read, never on a thread: what is wrong with it, "" if nothing
+	ready: bool
+	outcome: SessionPhase // of the last `begin_open`
+	// What a thread does.
+	next: worlds.WorldState
+	next_now: files.Checkpoint
+	writing: _Writing?
+	reading: _Reading?
+	seen: _Seen
+}
+
+struct _Writing { work: task[bool], ended: atomic, commit: bool }
+struct _Reading { work: task[_Found], ended: atomic }
+
+// How far a thread is with a world, and whether it should stop.
+struct _Seen { phase, bytes, total, wal, frames, stop: atomic }
+
+struct _Found { result: SessionStep, now: files.Checkpoint, state: worlds.WorldState, handle: long }
+
+struct SessionProgress { phase: SessionPhase, bytes, total, wal_bytes, frames: long }
+
+fn _blank() -> worlds.WorldState = worlds.start(ledger.empty())
+fn _seen() -> _Seen = _Seen { phase: atomic(0), bytes: atomic(0), total: atomic(0), wal: atomic(0), frames: atomic(0), stop: atomic(0) }
+
+fn session(rules: worlds.WorldRules, most: long) -> WorldSession = WorldSession {
+	rules, most, dir: "", lock: kept.closed(), wal: wals.closed(), now: files.blank(), state: _blank(), fits: x => "", ready: false, outcome: SessionPhase.Idle,
+	next: _blank(), next_now: files.blank(),
+	writing: none, reading: none, seen: _seen(),
+}
+
+fn _mark(rules: worlds.WorldRules) -> [u8] {
+	let out: [u8] = []
+	if !rules.only_book { for c in _MARK { push(out, c) } }
+	return out
+}
+
+fn is_ready(s: WorldSession) -> bool = s.ready&&s.writing==none
+fn is_waiting(s: WorldSession) -> bool = s.writing!=none
+fn is_opening(s: WorldSession) -> bool = s.reading!=none
+
+fn close(s: WorldSession) {
+	atomic_add(s.seen.stop, 1)
+	if let r = s.reading { _shut(wait(r.work)) }
+	if let w = s.writing { wait(w.work) }
+	s.reading = none
+	s.writing = none
+	s.ready = false
+	s.seen = _seen()
+	wals.close(s.wal)
+	kept.close(s.lock)
+	s.state = _blank()
+	s.next = _blank()
+}
+
+fn _shut(f: _Found) {
+	let file = kept.closed()
+	file.handle = f.handle
+	kept.close(file)
+}
+
+fn _enter(s: WorldSession, dir: str) -> SessionStep {
+	close(s)
+	let got = kept.hold(s.lock, fs.join(dir, "world-session.lock"), false)
+	s.dir = dir
+	return got==kept.OK ? SessionStep.Ok : got==kept.BUSY ? SessionStep.Busy : got==kept.UNSUPPORTED ? SessionStep.Unsupported : SessionStep.Failed
+}
+
+fn _leave(s: WorldSession, why: SessionStep) -> SessionStep {
+	close(s)
+	return why
+}
+
+// ---- a new world ----
+
+// In an empty folder; `first` is the world at its start.
+fn create(s: WorldSession, dir: str, world: [u8], first: worlds.WorldState) -> SessionStep {
+	if !files.named(world)||!_is_empty(dir) { return _leave(s, SessionStep.Bad) }
+	let entered = _enter(s, dir)
+	if entered!=SessionStep.Ok { return _leave(s, entered) }
+	if !_is_empty(dir) { return _leave(s, SessionStep.Bad) }
+	let state = worlds.copied(first)
+	state.sequence = 0
+	let data = worlds.checkpoint_bytes(s.rules, state, world, s.most)
+	if len(data)==0 { return _leave(s, SessionStep.Bad) }
+	if !_publish(s.wal, dir, _named(state, world, 1, data), data, _mark(s.rules)) { return _leave(s, SessionStep.NeedsRecovery) }
+	s.now = _named(state, world, 1, data)
+	s.state = state
+	s.ready = true
+	return SessionStep.Ok
+}
+
+fn _is_empty(dir: str) -> bool {
+	if let names = fs.list(dir) { return all(names, n => n=="world-session.lock") }
+	return false
+}
+
+fn _named(s: worlds.WorldState, world: [u8], generation: u64, data: [u8]) -> files.Checkpoint =
+	files.Checkpoint { world, digest: digests.sha256(data), sequence: s.sequence, revision: ledger.last(s.book), generation, size: u64(len(data)) }
+
+// A new generation and its journal, open.
+fn _publish(w: wals.Wal, dir: str, c: files.Checkpoint, data, mark: [u8]) -> bool =
+	files.publish(dir, c, data, mark)==files.Published.Ok&&wals.open(w, fs.join(dir, files.wal_name(c.generation)), c.sequence, false, files.wal_start(c, mark))==wals.Wrote.Ok&&w.last==c.sequence
+
+// ---- a world that is there ----
+
+// `repair` accepts a journal that ends with a piece of a frame, and cuts it off.
+fn open(s: WorldSession, dir: str, world: [u8], repair: bool) -> SessionStep {
+	let entered = _enter(s, dir)
+	if entered!=SessionStep.Ok { return _leave(s, entered) }
+	let f = _find(s.rules, s.most, dir, world, repair, s.seen)
+	if f.result==SessionStep.Ok&&!_fits(s, f.state) {
+		_shut(f)
+		return _leave(s, SessionStep.NeedsRecovery)
+	}
+	return _take(s, f)
+}
+
+fn _fits(s: WorldSession, state: worlds.WorldState) -> bool {
+	let look = s.fits
+	return look(state)==""
+}
+
+fn _take(s: WorldSession, f: _Found) -> SessionStep {
+	if f.result!=SessionStep.Ok { return _leave(s, f.result) }
+	s.wal.file.handle = f.handle
+	s.wal.last = f.state.sequence
+	s.now = f.now
+	s.state = f.state
+	s.ready = true
+	return SessionStep.Ok
+}
+
+fn _lost(why: SessionStep) -> _Found = _Found { result: why, now: files.blank(), state: _blank(), handle: -1 }
+
+fn _find(rules: worlds.WorldRules, most: long, dir: str, world: [u8], repair: bool, seen: _Seen) -> _Found {
+	if let now = files.present(dir) {
+		atomic_add(seen.phase, 1)
+		if let s = _replayed(rules, most, dir, now, world, repair, seen) {
+			atomic_add(seen.phase, 1)
+			let w = wals.closed()
+			let got = wals.open(w, fs.join(dir, files.wal_name(now.generation)), now.sequence, repair, files.wal_start(now, _mark(rules)))
+			if got==wals.Wrote.Ok&&w.last==s.sequence { return _Found { result: SessionStep.Ok, now, state: s, handle: w.file.handle } }
+			wals.close(w)
+		}
+	}
+	return _lost(SessionStep.NeedsRecovery)
+}
+
+// The last state of a generation.
+fn _replayed(rules: worlds.WorldRules, most: long, dir: str, c: files.Checkpoint, world: [u8], repair: bool, seen: _Seen) -> worlds.WorldState? {
+	let start = files.wal_start(c, _mark(rules))
+	let path = fs.join(dir, files.wal_name(c.generation))
+	if !digests.equal(c.world, world)||!wals.starts_with(path, start) { return none }
+	let tell: fn(long, long) -> bool = (done, total) => _tell(seen, done, total)
+	if let data = files.checkpoint(dir, c, most, tell) {
+		if let first = worlds.read_checkpoint(rules, data, world, c.sequence, c.revision) {
+			atomic_add(seen.phase, 1)
+			let at = [first]
+			let scan = wals.scan(path, len(start), c.sequence, (number, frame) => _forward(rules, at, number, frame, seen))
+			if scan.end==wals.WalEnd.End||repair&&scan.end==wals.WalEnd.Incomplete { return at[0] }
+		}
+	}
+	return none
+}
+
+fn _tell(seen: _Seen, done, total: long) -> bool {
+	atomic_set(seen.total, total)
+	atomic_set(seen.bytes, done)
+	return atomic_get(seen.stop)==0
+}
+
+fn _forward(rules: worlds.WorldRules, at: [worlds.WorldState], number: u64, frame: [u8], seen: _Seen) -> bool {
+	if atomic_get(seen.stop)!=0 { return false }
+	if let next = worlds.after(rules, at[0], number, frame) {
+		at[0] = next
+		atomic_add(seen.wal, wals.HEAD+len(frame))
+		atomic_add(seen.frames, 1)
+		return true
+	}
+	return false
+}
+
+// Opens on a thread, without repair. `poll_open` gives the end.
+fn begin_open(s: WorldSession, dir: str, world: [u8]) -> SessionStep {
+	if s.reading!=none||s.ready||s.writing!=none { return SessionStep.Busy }
+	s.outcome = SessionPhase.Failed
+	let entered = _enter(s, dir)
+	if entered!=SessionStep.Ok { return _leave(s, entered) }
+	let ended = atomic(0)
+	let rules = s.rules
+	let most = s.most
+	let seen = s.seen
+	let run: fn() -> _Found = () => _found(rules, most, dir, world, seen, ended)
+	s.reading = _Reading { work: spawn run(), ended }
+	return SessionStep.Wait
+}
+
+fn _found(rules: worlds.WorldRules, most: long, dir: str, world: [u8], seen: _Seen, ended: atomic) -> _Found {
+	let f = _find(rules, most, dir, world, false, seen)
+	atomic_add(seen.phase, 1)
+	atomic_add(ended, 1)
+	return f
+}
+
+fn cancel(s: WorldSession) { atomic_add(s.seen.stop, 1) }
+
+fn progress(s: WorldSession) -> SessionProgress {
+	let at = atomic_get(s.seen.phase)
+	let phase = s.ready ? SessionPhase.Ready : s.reading==none ? s.outcome : at<=1 ? SessionPhase.Checkpoint : at==2 ? SessionPhase.Replay : at==3 ? SessionPhase.OpenWriter : SessionPhase.AwaitingOwner
+	return SessionProgress { phase, bytes: atomic_get(s.seen.bytes), total: atomic_get(s.seen.total), wal_bytes: atomic_get(s.seen.wal), frames: atomic_get(s.seen.frames) }
+}
+
+fn poll_open(s: WorldSession) -> SessionStep {
+	if let r = s.reading {
+		if atomic_get(r.ended)==0 { return SessionStep.Wait }
+		let f = wait(r.work)
+		s.reading = none
+		s.outcome = atomic_get(s.seen.stop)!=0 ? SessionPhase.Cancelled : SessionPhase.Failed
+		if s.outcome==SessionPhase.Cancelled||f.result!=SessionStep.Ok||!_fits(s, f.state) {
+			_shut(f)
+			return _leave(s, SessionStep.NeedsRecovery)
+		}
+		return _take(s, f)
+	}
+	return SessionStep.Bad
+}
+
+// ---- steps ----
+
+// `good`: is the state after the step the one that was meant?
+fn commit(s: WorldSession, frame: [u8], good: fn(worlds.WorldState) -> bool) -> SessionStep {
+	if !is_ready(s) { return SessionStep.NeedsRecovery }
+	if let next = worlds.after(s.rules, s.state, s.state.sequence+1, frame) {
+		if !good(next) { return SessionStep.Bad }
+		if wals.append(s.wal, next.sequence, frame)!=wals.Wrote.Ok {
+			s.ready = false
+			return SessionStep.Failed
+		}
+		s.state = next
+		return SessionStep.Ok
+	}
+	return SessionStep.Bad
+}
+
+fn begin_commit(s: WorldSession, frame: [u8], good: fn(worlds.WorldState) -> bool) -> SessionStep {
+	if s.writing!=none { return SessionStep.Busy }
+	if !s.ready { return SessionStep.NeedsRecovery }
+	if let next = worlds.after(s.rules, s.state, s.state.sequence+1, frame) {
+		if !good(next) { return SessionStep.Bad }
+		s.next = next
+		s.next_now = s.now
+		let ended = atomic(0)
+		s.writing = _Writing { work: spawn _append(s.wal.file.handle, wals.frame(next.sequence, frame), ended), ended, commit: true }
+		return SessionStep.Wait
+	}
+	return SessionStep.Bad
+}
+
+fn _append(handle: long, data: [u8], ended: atomic) -> bool {
+	let file = kept.closed()
+	file.handle = handle
+	let good = len(data)>0&&kept.add(file, data)
+	atomic_add(ended, 1)
+	return good
+}
+
+// The bytes of the next generation, nothing if there can be none. The state without the things that are gone since long is in `next`.
+fn _prepare(s: WorldSession, generation, forget: u64, most_forgotten: long) -> [u8] {
+	if generation<=s.now.generation||forget>ledger.last(s.state.book) { return [] }
+	s.next = s.state
+	if forget>0 {
+		s.next = worlds.copied(s.state)
+		ledger.compact(s.next.book, forget, most_forgotten)
+	}
+	let data = worlds.checkpoint_bytes(s.rules, s.next, s.now.world, s.most)
+	if len(data)>0 { s.next_now = _named(s.next, s.now.world, generation, data) }
+	return data
+}
+
+// A new generation; it forgets things that are gone up to the revision `forget`, at most so many.
+fn checkpoint(s: WorldSession, generation, forget: u64, most_forgotten: long) -> SessionStep {
+	if !is_ready(s) { return SessionStep.NeedsRecovery }
+	let data = _prepare(s, generation, forget, most_forgotten)
+	if len(data)==0 { return SessionStep.Bad }
+	wals.close(s.wal)
+	s.ready = _publish(s.wal, s.dir, s.next_now, data, _mark(s.rules))
+	if !s.ready { return SessionStep.Failed }
+	s.state = s.next
+	s.now = s.next_now
+	return SessionStep.Ok
+}
+
+fn begin_checkpoint(s: WorldSession, generation, forget: u64, most_forgotten: long) -> SessionStep {
+	if s.writing!=none { return SessionStep.Busy }
+	if !s.ready { return SessionStep.NeedsRecovery }
+	let data = _prepare(s, generation, forget, most_forgotten)
+	if len(data)==0 { return SessionStep.Bad }
+	wals.close(s.wal)
+	let ended = atomic(0)
+	s.writing = _Writing { work: spawn _write(s.dir, s.next_now, data, _mark(s.rules), ended), ended, commit: false }
+	return SessionStep.Wait
+}
+
+fn _write(dir: str, c: files.Checkpoint, data, mark: [u8], ended: atomic) -> bool {
+	let good = files.publish(dir, c, data, mark)==files.Published.Ok
+	atomic_add(ended, 1)
+	return good
+}
+
+// Is what a thread wrote on the disk? Ok: yes, and the session goes on from there; Bad: there was nothing to wait for.
+fn poll(s: WorldSession) -> SessionStep {
+	if let w = s.writing {
+		if atomic_get(w.ended)==0 { return SessionStep.Wait }
+		s.writing = none
+		s.ready = wait(w.work)
+		if s.ready&&!w.commit { s.ready = wals.open(s.wal, fs.join(s.dir, files.wal_name(s.next_now.generation)), s.next_now.sequence, false, files.wal_start(s.next_now, _mark(s.rules)))==wals.Wrote.Ok&&s.wal.last==s.next_now.sequence }
+		if !s.ready { return SessionStep.Failed }
+		s.state = s.next
+		s.now = s.next_now
+		if w.commit { s.wal.last = s.state.sequence }
+		return SessionStep.Ok
+	}
+	return SessionStep.Bad
+}
+
+// ---- older generations ----
+
+enum BackupState { Unread, Good, BadStart, OtherWorld, NoCheckpoint, Broken }
+
+struct Backup {
+	generation: u64
+	present: bool
+	of: files.Checkpoint
+	state: BackupState // Unread: looks good, nobody read all of it
+	sequence, revision: u64 // of its last step, if it is Good
+}
+
+// The last one first; none if the folder cannot be read. `read`: try each one.
+fn backups(s: WorldSession, read: bool) -> [Backup]? {
+	if !is_ready(s) { return none }
+	if let all = files.journals(s.dir) { return map(all, g => _backup(s, g, read)) }
+	return none
+}
+
+fn _backup(s: WorldSession, generation: u64, read: bool) -> Backup {
+	let b = Backup { generation, present: generation==s.now.generation, of: files.blank(), state: BackupState.BadStart, sequence: 0, revision: 0 }
+	if let c = files.of_wal(s.dir, generation, _mark(s.rules)) {
+		b.of = c
+		let path = fs.join(s.dir, files.checkpoint_name(generation))
+		if !digests.equal(c.world, s.now.world) { b.state = BackupState.OtherWorld } else if b.present&&!files.same(c, s.now) { return b } else if !files.is_file(path) { b.state = BackupState.NoCheckpoint } else {
+			if let i = fs.info(path) { if u64(i.size)!=c.size { return b } } else e { return b }
+			b.state = BackupState.Unread
+			if read {
+				if let last = _recovered(s, c) {
+					b.state = BackupState.Good
+					b.sequence = last.sequence
+					b.revision = ledger.last(last.book)
+				} else { b.state = BackupState.Broken }
+			}
+		}
+	}
+	return b
+}
+
+fn _recovered(s: WorldSession, c: files.Checkpoint) -> worlds.WorldState? {
+	if let last = _replayed(s.rules, s.most, s.dir, c, s.now.world, false, _seen()) { return _fits(s, last) ? last : none }
+	return none
+}
+
+// Old generations that can be read and do not go beyond the present world; none if this one cannot be read itself.
+fn _good(s: WorldSession) -> [u64]? {
+	let out: [u64] = []
+	for b in backups(s, true)??[] {
+		if b.present {
+			if b.state!=BackupState.Good||!files.is_present(s.dir, s.now) { return none }
+		} else if b.generation<s.now.generation&&b.state==BackupState.Good&&b.sequence<=s.now.sequence&&b.revision<=s.now.revision { push(out, b.generation) }
+	}
+	return out
+}
+
+// Which old generations `clean` would remove. A world with parts keeps those that cannot be read; they do not count as backups.
+fn plan(s: WorldSession, keep: files.Keeping) -> files.CleanPlan {
+	if !is_ready(s) { return files.no_plan() }
+	if s.rules.only_book { return files.plan(s.dir, s.now, keep, none) }
+	if let good = _good(s) { return files.plan(s.dir, s.now, keep, good) }
+	return files.no_plan()
+}
+
+fn clean(s: WorldSession, keep: files.Keeping) -> files.Cleaned {
+	if !is_ready(s) { return files.not_cleaned() }
+	if s.rules.only_book { return files.clean(s.dir, s.now, keep, none) }
+	if let good = _good(s) { return files.clean(s.dir, s.now, keep, good) }
+	return files.not_cleaned()
+}
+
+// A new world in an empty folder that begins where a generation of this one ended.
+fn fork(s: WorldSession, generation: u64, dir: str, world: [u8]) -> SessionStep {
+	if !is_ready(s) { return SessionStep.NeedsRecovery }
+	if generation==0||generation>s.now.generation||!files.named(world)||digests.equal(world, s.now.world) { return SessionStep.Bad }
+	if let c = files.of_wal(s.dir, generation, _mark(s.rules)) {
+		if let last = _recovered(s, c) {
+			let other = session(s.rules, s.most)
+			let result = create(other, dir, world, last)
+			close(other)
+			return result
+		}
+	}
+	return SessionStep.NeedsRecovery
+}
+
+// ---- tests ----
+
+fn _seven(p: worlds.WorldPart) -> [u8]? = len(p.data)==7 ? p.data : none
+fn _rules() -> worlds.WorldRules = worlds.WorldRules { only_book: false, shared: ["clock"], version: n => n=="body"||n=="clock" ? 1 : 0, renew: _seven, sound: s => len(s.shared)==1 }
+
+fn _start() -> worlds.WorldState {
+	let s = _blank()
+	push(s.shared, worlds.WorldPart { name: "clock", version: 1, data: array(7, 0) })
+	return s
+}
+
+// The next step of a world: one more thing.
+fn _more(rules: worlds.WorldRules, s: worlds.WorldState) -> [u8] {
+	let n = worlds.copied(s)
+	let id = ledger.last(s.book)+1
+	ledger.room(n.book, 1)
+	assert book.spawn(n.book.rows, n.book.live, n.book.notes, n.book.before, n.book.book, book.Owned { id, x: 1, y: 2, z: 3, revision: 0, live: 0 }, 99)
+	worlds.put(n, id, worlds.WorldPart { name: "body", version: 1, data: array(7, int(id)) })
+	return worlds.step_bytes(rules, ledger.last(s.book), ledger.changes(n.book, ledger.last(s.book))??[], worlds.part_changes(s, n), [], [])
+}
+
+fn _any(s: worlds.WorldState) -> bool = true
+
+fn _end(s: WorldSession) -> SessionStep {
+	var got = poll(s)
+	while got==SessionStep.Wait { got = poll(s) }
+	return got
+}
+
+fn _opened(s: WorldSession) -> SessionStep {
+	var got = poll_open(s)
+	while got==SessionStep.Wait { got = poll_open(s) }
+	return got
+}
+
+test "a world lasts" {
+	let whole = _rules()
+	for rules in [whole, worlds.only_book()] {
+		let dir = fs.temp_dir()?
+		let world: [u8] = array(16, 4)
+		let s = session(rules, 100000)
+		let first = rules.only_book ? _blank() : _start()
+		assert open(s, dir, world, false)==SessionStep.NeedsRecovery&&create(s, dir, world, first)==SessionStep.Ok&&open(session(rules, 9), dir, world, false)==SessionStep.Busy
+		for _ in 0..3 { assert commit(s, _more(rules, s.state), _any)==SessionStep.Ok }
+		assert commit(s, [1, 2], _any)==SessionStep.Bad&&checkpoint(s, 1, 0, 0)==SessionStep.Bad&&checkpoint(s, 2, 0, 0)==SessionStep.Ok
+		assert begin_commit(s, _more(rules, s.state), _any)==SessionStep.Wait&&begin_commit(s, [], _any)==SessionStep.Busy&&_end(s)==SessionStep.Ok&&s.state.sequence==4
+		assert begin_checkpoint(s, 4, 0, 0)==SessionStep.Wait&&!is_ready(s)&&_end(s)==SessionStep.Ok&&commit(s, _more(rules, s.state), _any)==SessionStep.Ok
+		let last = s.state
+		let b = backups(s, true)??[]
+		assert len(b)==3&&b[0].present&&b[0].sequence==5&&b[2].sequence==3&&b[1].state==BackupState.Good
+		let dir2 = fs.temp_dir()?
+		assert fork(s, 2, dir2, world)==SessionStep.Bad&&fork(s, 2, dir2, array(16, 5))==SessionStep.Ok&&fork(s, 2, dir2, array(16, 5))==SessionStep.Bad
+		assert len(clean(s, files.Keeping { previous: 1, most: 0 }).removed)==1&&len(backups(s, false)??[])==2
+		close(s)
+		assert open(s, dir2, array(16, 5), false)==SessionStep.Ok&&s.state.sequence==0&&ledger.last(s.state.book)==4
+		close(s)
+		assert begin_open(s, dir, world)==SessionStep.Wait&&_opened(s)==SessionStep.Ok&&worlds.same(s.state, last)&&progress(s).phase==SessionPhase.Ready&&progress(s).frames==1
+		assert commit(s, _more(rules, s.state), _any)==SessionStep.Ok
+		close(s)
+		cancel(s)
+		assert begin_open(s, dir, world)==SessionStep.Wait
+		cancel(s)
+		assert _opened(s)==SessionStep.NeedsRecovery&&progress(s).phase==SessionPhase.Cancelled
+		fs.append(fs.join(dir, "wal-4.bin"), "WAL")?
+		assert open(s, dir, world, false)==SessionStep.NeedsRecovery&&open(s, dir, world, true)==SessionStep.Ok&&s.state.sequence==6
+		close(s)
+		fs.remove(dir)?
+		fs.remove(dir2)?
+	}
+}
