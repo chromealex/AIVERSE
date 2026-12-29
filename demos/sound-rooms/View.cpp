@@ -18,8 +18,9 @@ demo::Shapes picture() {
     std::vector<int32_t> points;
     for (const auto& w : house->wallList()) walls.insert(walls.end(), {w.x, w.z, w.width, w.depth});
     for (const auto& d : house->doors()) doors.insert(doors.end(), {d.x, d.z, d.alongX ? 1.f : 0.f, d.swing});
-    for (int i = 0; i < int(house->sources().size()); ++i) {
-        const auto& from = house->sources()[size_t(i)];
+    const auto heard = house->sources();
+    for (int i = 0; i < int(heard.size()); ++i) {
+        const auto& from = heard[size_t(i)];
         const auto p = house->path(i);
         sources.insert(sources.end(), {from.at[0], from.at[1], from.at[2], from.beat, p.gain, p.cutoff, p.from[0], p.from[1], p.from[2]});
         const auto way = house->field() ? house->field()->way(from.at) : std::vector<SoundPoint>{};

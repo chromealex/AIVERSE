@@ -1,0 +1,98 @@
+// What stands on the bench of the melting demo, what a ray meets there, and how much of it is solid. The heat is that of the engine;
+// demos/melting/Bench.h has the field. Cells are counted from the corner of the field, y up.
+use math
+
+const _MID_X = 32 // of 64 x 34 x 44 cells
+const _MID_Z = 22
+const _TOP = 7 // the stand is seven cells high
+const _CELL: f32 = 0.07 // metres
+const BOX = 8 // numbers of one box: corner, size, 0 stone, 1 ice, 2 basalt, its kelvin
+const _STONE = 0
+const _ICE = 1
+const _BASALT = 2
+
+fn _box(out: [int], x, y, z, wide, high, deep, material, kelvin: int) {
+	for n in [x, y, z, wide, high, deep, material, kelvin] { push(out, n) }
+}
+
+// A basin with a rim, a plinth in it, a gutter to the front
+fn stand() -> [int] {
+	let out: [int] = []
+	_box(out, _MID_X-26, 0, _MID_Z-18, 52, 1, 36, _STONE, 293)
+	for side in 0..2 {
+		_box(out, side==1 ? _MID_X+25 : _MID_X-26, 1, _MID_Z-18, 1, 2, 36, _STONE, 293)
+		_box(out, _MID_X-26, 1, side==1 ? _MID_Z+17 : _MID_Z-18, 52, 2, 1, _STONE, 293)
+	}
+	_box(out, _MID_X-11, 1, _MID_Z-9, 22, 4, 18, _STONE, 293)
+	_box(out, _MID_X-9, 5, _MID_Z-7, 18, 2, 14, _STONE, 293)
+	return out
+}
+
+// A slope of stone, a slab of ice below it and molten basalt at its top
+fn lava() -> [int] {
+	let out: [int] = []
+	_box(out, _MID_X-26, 0, _MID_Z-14, 52, 1, 28, _STONE, 293)
+	for side in 0..2 { _box(out, _MID_X-26, 1, side==1 ? _MID_Z+13 : _MID_Z-14, 52, 3, 1, _STONE, 293) }
+	_box(out, _MID_X+25, 1, _MID_Z-13, 1, 3, 26, _STONE, 293)
+	for i in 0..16 { _box(out, _MID_X-26+i, 1, _MID_Z-13, 1, 16-i, 26, _STONE, 293) }
+	_box(out, _MID_X-9, 1, _MID_Z-13, 18, 8, 26, _ICE, 263)
+	_box(out, _MID_X-25, 17, _MID_Z-9, 9, 13, 18, _BASALT, 1900)
+	return out
+}
+
+// The cells of a small castle tower, three numbers each: a round body, a belt, a crown of teeth, a gate through it
+fn tower() -> [int] {
+	let out: [int] = []
+	for z in -8..9 {
+		for y in 0..22 {
+			for x in -8..9 {
+				let r = math.hypot(f32(x), f32(z))
+				let turn = math.atan2(f32(z), f32(x))*8.0/6.2831853
+				let wide: f32 = y<2 ? 7.3 : y<15 ? 5.9-0.06*f32(y) : 6.9
+				if r>wide { continue }
+				if y>=18&&(r<4.4||y>=19&&abs(turn-math.round(turn))>0.27) { continue } // hollow top, teeth
+				if abs(x)<=2&&y<6-abs(x) { continue } // the gate
+				push(out, _MID_X+x)
+				push(out, _TOP+y)
+				push(out, _MID_Z+z)
+			}
+		}
+	}
+	return out
+}
+
+// From metres, 0 in the middle of the ground, to cells
+fn cell(p: vec3, wide, deep: int) -> vec3 { return vec3((p.x+f32(wide)*_CELL/2.0)/_CELL, p.y/_CELL, (p.z+f32(deep)*_CELL/2.0)/_CELL) }
+
+// Where a ray meets matter; the last number is 0 when it meets none.
+fn hit(matter: [u8], wide, high, deep: int, from, along: vec3) -> vec4 {
+	var t: f32 = 0.0
+	while t<40.0 {
+		let p = from+along*t
+		let at = cell(p, wide, deep)
+		let x = floor(at.x)
+		let y = floor(at.y)
+		let z = floor(at.z)
+		if x>=0.0&&y>=0.0&&z>=0.0&&x<f32(wide)&&y<f32(high)&&z<f32(deep) {
+			if matter[int(x)+wide*(int(y)+high*int(z))]!=0 { return vec4(p.x, p.y, p.z, 1.0) }
+		}
+		if p.y<0.0 { break }
+		t += _CELL*0.4
+	}
+	return vec4(0.0, 0.0, 0.0, 0.0)
+}
+
+// The cells of the figure, without the stand of material `stone`
+value struct DemosMelt { solid, liquid, hottest: int }
+
+// `middles`: for each material the energy where half of a cell has melted
+fn tally(matter: [u8], energies, warmth, middles: [int], stone: int) -> DemosMelt {
+	var sum = DemosMelt { solid: 0, liquid: 0, hottest: 0 }
+	for i in 0..len(matter) {
+		let m = int(matter[i])
+		if m==0||m==stone { continue }
+		if energies[i]>=middles[m] { sum.liquid++ } else { sum.solid++ }
+		sum.hottest = max(sum.hottest, warmth[i])
+	}
+	return sum
+}
