@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [HeroDuel ECS and rollback](../agent-handoffs/fledge-sim-battle-duel.md) | `game/battle_duel.fdg` over `hero_duel.fdg` | `apps/battle/HeroDuel.h` and HeroDuelGame of `BattleLoad.cpp`, pending the battle host switch |
 | Heat and phases of matter | `heat.fdg` | `HeatField.cpp`, `HeatKernels.inl` |
 | Soft ground: tracks, slopes, falls of snow | `soft_ground.fdg` | `SoftGround.cpp`, `GroundKernels.inl` |
 | Soft bodies: jelly, rubber, clay | `soft_body.fdg` | `SoftBody.cpp` |

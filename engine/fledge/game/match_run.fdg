@@ -75,7 +75,18 @@ struct Reloaded { base: str, current: str, sum: long }
 
 enum EditResult { Ok, NotReady, Hosted, Busy, Malformed, UnknownField, StaleEntity, Refused }
 
+// A match module without the grid rules. It owns its component pools. The
+// usual seats, entity allocator, clocks and command history stay with Run.
+// Like a native module without serializeState it supports rollback only.
+struct MatchModule {
+	hash: fn(digest.Hasher)
+	result: fn() -> int
+	keep: fn([long])
+	restore: fn(crossing.Row)
+}
+
 struct Run {
+	module: MatchModule?
 	g: game.Game
 	seed: u64
 	delay: long // steps between a command and its step
@@ -127,6 +138,7 @@ fn new_run(seed: u64, tick_rate, delay: long, record: bool, role: Role) -> Run {
 }
 
 fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run = Run {
+	module: none,
 	g: g,
 	seed: seed,
 	delay: delay,
@@ -437,7 +449,7 @@ fn _run_command(r: Run, c: command.Command) {
 	} else if has(r.shared, c.type_) {
 		let run = r.shared[c.type_]
 		run(c)
-	} else {
+	} else if r.module==none {
 		game_core.apply_command(r.g, c)
 	}
 	live_command.reset(r.pieces) // the pieces of a payload come one after another
@@ -815,9 +827,14 @@ fn _header(r: Run, h: digest.Hasher, with_data: bool) {
 fn hash(r: Run, h: digest.Hasher, with_data: bool) {
 	_header(r, h, with_data)
 	digest.section(h, "module", 0, 0)
-	game_core.hash_state(r.g, h)
+	if let m = r.module { m.hash(h) } else { game_core.hash_state(r.g, h) }
 	digest.section(h, "ecs.persistent", 0, 0)
 	persistent_ecs.hash(r.parts, h)
+}
+
+fn result(r: Run) -> int {
+	if let m = r.module { return m.result() }
+	return game_core.result(r.g)
 }
 
 fn checksum(r: Run) -> long {
@@ -847,6 +864,7 @@ fn moment(r: Run) -> Moment {
 fn take_moment(r: Run, m: Moment) {
 	while len(m.words)>0 { pop(m.words) }
 	crossing.save(r.g, m.words, [])
+	if let part = r.module { part.keep(m.words) }
 	_drop_pending(m.pending)
 	_copy_pending(r.pending, m.pending)
 	for p in keys(r.sequence) { m.sequence[p] = r.sequence[p] }
@@ -862,7 +880,9 @@ fn _copy_pending(from, to: {long: [command.Command]}) { for t in keys(from) { to
 fn _drop_pending(p: {long: [command.Command]}) { for t in keys(p) { remove(p, t) } }
 
 fn _put_back(r: Run, m: Moment) {
-	crossing.refresh(r.g, crossing.Row { w: m.words, at: 0 }) // in place, in the same memory
+	let row = crossing.Row { w: m.words, at: 0 }
+	crossing.refresh(r.g, row) // in place, in the same memory
+	if let part = r.module { part.restore(row) }
 	_drop_pending(r.pending)
 	_copy_pending(m.pending, r.pending)
 	r.sequence = {}
@@ -1008,6 +1028,7 @@ fn _is_sound(w: ecs_world.Entities) -> bool {
 
 // Empty when the match cannot be written.
 fn write(r: Run) -> [u8] {
+	if r.module!=none { return [] }
 	let g = r.g
 	let nothing: [u8] = []
 	_take_sent(r)
@@ -1039,6 +1060,7 @@ fn write(r: Run) -> [u8] {
 
 // What is wrong with a save, "" when the match now is what it says; else the match is as before.
 fn read(r: Run, bytes: [u8]) -> str {
+	if r.module!=none { return "match module does not support saves" }
 	let a = archive.reader(bytes)
 	let magic = archive.half(a, 0)
 	let version = archive.half(a, 0)

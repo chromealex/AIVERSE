@@ -1,0 +1,126 @@
+// The same command streams and hash order as tests/fledge/hero_duel.cpp.
+use encoding
+use game/battle_duel as battle
+use game/chance
+use game/command
+use game/components
+use game/digest
+use game/match_letters as letters
+use game/match_run as run
+use game/num
+use hero_duel as duel
+use hero_input
+
+fn _payload() -> letters.Payload = letters.Payload {
+	id: 0, compat: "", map_id: "", data: [], players: [], join_ms: 0, most_seconds: 0
+}
+
+fn _position(h: digest.Hasher, id: u64, x, z: f32) {
+	digest.wide(h, long(id))
+	digest.narrow(h, long(encoding.f32_bits(f64(x))))
+	digest.narrow(h, long(encoding.f32_bits(f64(z))))
+}
+
+fn _any(rng: chance.Random, slot: int, out: [command.Command]) {
+	if chance.below(rng, 3)!=0 { return }
+	let c = command.new_command()
+	c.player = slot
+	let stick = chance.below(rng, 4)!=0
+	c.type_ = stick ? components.CMD_DIRECT_CONTROL : components.CMD_DIRECT_CONTROL_ABILITY
+	let high = chance.next(rng)
+	let low = chance.next(rng)
+	c.param = unchecked(high<<32|low)
+	if chance.below(rng, 4)!=0 {
+		c.param = stick ? c.param|hero_input.AIM|hero_input.FIRE : c.param&0x3FFFFFFFE00
+	}
+	push(out, c)
+}
+
+fn _duels(many, ticks: int, bots: bool) -> u64! {
+	let h = digest.new_hasher()
+	let rng = chance.make_random(77, 0xda3e39cb94b95bdb)
+	for _ in 0..many {
+		let players = 1+int(chance.below(rng, 8))
+		let seed = u64(chance.next(rng))
+		let rate = 10+int(chance.below(rng, 4))*10
+		let payload = _payload()
+		for p in 0..players {
+			let loadout: [u8] = []
+			if chance.below(rng, 2)!=0 {
+				push(loadout, int(1+chance.below(rng, 255)))
+				push(loadout, int(chance.below(rng, 60)))
+			}
+			push(payload.players, letters.HostedPlayer { slot: p+1, team: 0, kind: 0, name: "", loadout })
+		}
+		let map_ = duel.map(players, ticks*3/4, 1+int(chance.below(rng, 12)))
+		let d = battle.create(map_, seed, rate, 2, payload, run.Role.Offline)?
+		let hands: [battle.DuelHands] = []
+		for p in 0..players { push(hands, battle.hands(u64(chance.next(rng)))) }
+		for t in 0..ticks {
+			let all: [command.Command] = []
+			for p in 0..players {
+				if bots {
+					battle.bot(d, hands[p], p+1, u64(t*1000/rate), all)
+				} else { _any(rng, p+1, all) }
+			}
+			for c in all {
+				digest.signed_wide(h, c.param)
+				run.submit(d.match_, c)
+			}
+			assert run.step(d.match_)
+			digest.wide(h, run.checksum(d.match_))
+			digest.signed_narrow(h, run.result(d.match_))
+			for e in d.match_.g.events {
+				digest.narrow(h, e.type_)
+				digest.narrow(h, e.player)
+				digest.signed_wide(h, e.value_)
+			}
+			battle.positions(d, (id, x, z) => _position(h, id, x, z))
+		}
+		digest.raw(h, battle.result_blob(d))
+	}
+	return unchecked(u64(h.at))
+}
+
+test "hero duels agree with the C++ simulation on every step" {
+	if !num.FLOAT {
+		assert _duels(80, 1200, true)?==0x1cfcca5d63929f59
+		assert _duels(80, 1200, false)?==0x6560262259c3d13f
+	}
+}
+
+test "hero and bullet rows, pending commands and result rewind with the match" {
+	let d = battle.create(duel.map(2, 45, 50), 7, 20, 2, none, run.Role.Offline)?
+	let r = d.match_
+	let c = command.new_command()
+	c.type_ = components.CMD_DIRECT_CONTROL
+	c.player = 1
+	c.param = hero_input.AIM|hero_input.FIRE
+	run.submit(r, c)
+	for _ in 0..4 { assert run.step(r) }
+	assert len(d.bullets.data)==1&&run.result(r)==0
+	let dash = command.new_command()
+	dash.player = 2
+	dash.type_ = components.CMD_DIRECT_CONTROL_ABILITY
+	dash.param = hero_input.button_said(0, 0, 0, 0, true)
+	run.submit(r, dash)
+	let snap = run.moment(r)
+	let original = run.checksum(r)
+	let sums: [long] = []
+	for _ in 0..50 {
+		assert run.step(r)
+		push(sums, run.checksum(r))
+	}
+	assert run.result(r)==-1
+	let done = battle.result_blob(d)
+	battle.corrupt(d, 1)
+	assert run.checksum(r)!=sums[49]
+	run.go_back(r, snap)
+	assert run.checksum(r)==original&&len(d.bullets.data)==1&&run.result(r)==0
+	for sum in sums {
+		assert run.step(r)
+		assert run.checksum(r)==sum
+	}
+	assert str(battle.result_blob(d))==str(done)
+	assert len(run.write(r))==0&&run.read(r, [])!=""
+}
