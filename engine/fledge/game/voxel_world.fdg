@@ -190,3 +190,8 @@ fn load(d:[long],known:int, generate:fn(int,int,int)->Chunk) -> World! {
 	}
 	return w
 }
+
+fn light(w: World, x, y, z: int) -> int {
+	if let c = chunk(w, x>>4, y>>4, z>>4) { return int(c.light[_at(x, y, z)]) }
+	return 0
+}

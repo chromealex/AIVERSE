@@ -1,0 +1,117 @@
+// VoxelHost::setup, ensureColumn and stream. GPU-TWIN and SIMD exempt
+// for ordered chunk selection, persistence and host dispatch.
+use game/num as n
+use game/vec
+use game/pairs
+use game/voxel_content as content
+use game/voxel_world as v
+use voxel_light as light
+use voxel_maker as gen
+
+struct Stream { c: content.Content, opacity, emission:[u8] }
+struct Column { x,z:int, distance:long }
+
+fn _bytes(a:[int]) -> [u8] {
+	let out:[u8] = array(len(a),0)
+	for i in 0..len(a) { out[i] = a[i] }
+	return out
+}
+
+fn stream(c:content.Content) -> Stream = Stream { c,opacity:_bytes(c.opacity),emission:_bytes(c.emission) }
+
+fn _piece(w:v.World,x,y,z:int) -> light.Piece? {
+	if let p = v.chunk(w,x,y,z) { return light.piece(x,y,z,p.blocks,p.light) }
+	return none
+}
+fn _tell(w:v.World,x,y,z:int) -> bool {
+	if let p = v.chunk(w,x,y,z) { p.render_dirty = true
+		return true }
+	return false
+}
+fn _lights(s:Stream,w:v.World) -> light.World = light.resident(s.opacity,s.emission,w.high,(x,y,z)=>_piece(w,x,y,z))
+fn change(s:Stream,w:v.World,x,y,z:int) {
+	let l = _lights(s,w)
+	light.change(l,x,y,z)
+	light.done(l,(a,b,c)=>_tell(w,a,b,c))
+}
+fn generate(s:Stream,x,y,z:int) -> v.Chunk {
+	let p = v.empty(x,y,z)
+	gen.make(s.c.maker,gen.Piece { cx:x,cy:y,cz:z,blocks:p.blocks })
+	return p
+}
+fn _lit(s:Stream,w:v.World,p:v.Chunk) {
+	let l = _lights(s,w)
+	light.arrive(l,p.x,p.y,p.z)
+	light.done(l,(a,b,c)=>_tell(w,a,b,c))
+	p.light_dirty = false
+}
+fn column(s:Stream,w:v.World,x,z:int) {
+	let added:[v.Chunk] = []
+	for i in 0..w.high-w.low+1 {
+		let y = w.high-i
+		if v.chunk(w,x,y,z)!=none { continue }
+		let p = v.unpark(w,x,y,z)??generate(s,x,y,z)
+		if v.insert(w,p) { push(added,p) }
+	}
+	for p in added { _lit(s,w,p) }
+}
+
+fn relight(s:Stream,w:v.World) {
+	let chunks = v.ordered(w)
+	pairs.sort_with(chunks,(a,b)=>a.x!=b.x ? a.x<b.x : a.z!=b.z ? a.z<b.z : a.y>b.y)
+	for p in chunks { _lit(s,w,p) }
+	for p in chunks { p.render_dirty=false }
+}
+
+fn spawn(s:Stream,w:v.World,x,z:int) -> vec.V3 {
+	let r = s.c.radius
+	for dx in -r..r+1 { for dz in -r..r+1 {
+		if dx*dx+dz*dz<=r*r { column(s,w,(x>>4)+dx,(z>>4)+dz) }
+	} }
+	var y = w.high*16+15
+	while y>w.low*16 {
+		let id = v.block(w,x,y,z)
+		if id>=0&&s.c.solid[id] { break }
+		y -= 1
+	}
+	return vec.V3 { x:n.of(x)+n.ratio(1,2),y:n.of(y+1),z:n.of(z)+n.ratio(1,2) }
+}
+
+fn _nearest(x,z:int,centres:[vec.V3]) -> long {
+	var best:long = 9223372036854775807
+	for p in centres {
+		let dx = long(x)-(n.floored(p.x)>>4)
+		let dz = long(z)-(n.floored(p.z)>>4)
+		best = min(best,dx*dx+dz*dz)
+	}
+	return best
+}
+fn _before(a,b:Column) -> bool = a.distance!=b.distance ? a.distance<b.distance : a.x!=b.x ? a.x<b.x : a.z<b.z
+
+fn step(s:Stream,w:v.World,centres:[vec.V3]) -> bool {
+	let r = s.c.radius
+	let seen:{long:bool} = {}
+	let wanted:[Column] = []
+	for p in centres {
+		for dx in -r..r+1 { for dz in -r..r+1 {
+			if dx*dx+dz*dz>r*r { continue }
+			let x = int(n.floored(p.x)>>4)+dx
+			let z = int(n.floored(p.z)>>4)+dz
+			let k = v.key_of(w,x,w.low,z)
+			if k<0||has(seen,k) { continue }
+			seen[k] = true
+			if has(w.chunks,k)&&v.chunk(w,x,w.high,z)!=none { continue }
+			push(wanted,Column { x,z,distance:_nearest(x,z,centres) })
+		} }
+	}
+	pairs.sort_with(wanted,_before)
+	for i in 0..min(len(wanted),s.c.per_tick) { column(s,w,wanted[i].x,wanted[i].z) }
+	var dropped = false
+	for p in v.ordered(w) {
+		if _nearest(p.x,p.z,centres)>s.c.keep*s.c.keep {
+			v.unload(w,p.x,p.y,p.z)
+			dropped = true
+		}
+	}
+	return dropped
+}

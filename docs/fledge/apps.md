@@ -470,3 +470,9 @@ with the existing native player before binding it to a voxel match.
 Use voxel_files and voxel_saves for edited and parked data. Compare
 block writes, revisions and the ordered world hash with VoxelWorld.h,
 including unloading and restoring a negative chunk coordinate.
+
+## Voxel streaming
+
+Generate and light columns from the top. Load nearest columns around
+spawn and active players first and evict only beyond the keep radius.
+Check spawn height and edited chunks after returning to a previous area.
