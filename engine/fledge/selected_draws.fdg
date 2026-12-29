@@ -1,0 +1,99 @@
+// Draws of the main picture that the grain of MACRO and its rays repeat for a part of the screen (engine/render/MacroSelectedCommands.h).
+// CPU-ONLY: a list of commands that the CPU hands to the graphics card
+
+const MESH = 0
+const DIRECT = 1
+const CANONICAL = 2
+const LIST = 3 // of the CPU
+const GPU_ONE = 4
+const GPU_CLUSTERS = 5
+const GPU_BUFFER = 6 // of commands that the graphics card writes
+const CUSTOM = 7
+
+const _MOST = 65536
+const _DRAW: long = 20 // bytes of the arguments of a draw
+const _SLOTS: long = 0x3fffffff
+
+value struct SelectedDraw {
+	slot, owner, custom, member: long // `member`: which instance of the command
+	count, instances, first_instance: long // for draws of the CPU
+	arguments_at, draws, stride, token: long // for those of the graphics card
+	ray_indices: long
+	kind, mode: int
+	pipeline, vertices, indices, arguments, palette, again, ray, ray_source: bool // `again`: the command of the source is known to be the same
+}
+
+// A number of the surface on the screen, never 0. Models, own draws and meshes do not meet.
+fn owner_of(kind: int, slot: long) -> long {
+	if slot<0||slot>=_SLOTS { return 0 }
+	return slot+1+(kind==MESH ? 0x80000000 : (kind==CUSTOM ? 0x40000000 : 0))
+}
+
+fn _by_gpu(kind: int) -> bool = kind==GPU_ONE||kind==GPU_CLUSTERS||kind==GPU_BUFFER
+
+fn _ray_good(c: SelectedDraw) -> bool {
+	if c.ray!=c.ray_source||(!c.ray&&c.ray_indices!=0) { return false }
+	if !c.ray { return true }
+	if c.mode!=3||c.palette { return false }
+	let whole = c.ray_indices!=0&&c.ray_indices%3==0&&c.count==0
+	if c.kind==GPU_CLUSTERS { return whole&&c.arguments_at==0 }
+	if c.kind==GPU_BUFFER { return whole&&c.again }
+	return c.ray_indices==0&&(c.kind==DIRECT||c.kind==CANONICAL||c.kind==LIST)
+}
+
+fn good(c: SelectedDraw) -> bool {
+	let custom = c.kind==CUSTOM
+	if c.owner==0||c.owner!=owner_of(c.kind, c.slot)||!c.pipeline||!c.vertices||!c.indices||c.mode>4 { return false }
+	if (c.again&&c.kind!=GPU_BUFFER)||(!custom&&c.custom!=0) { return false }
+	if custom&&(c.custom>=long(_MOST)||c.instances!=1||c.member!=0||c.first_instance!=0||c.palette||c.mode!=0) { return false }
+	if !_ray_good(c) { return false }
+	if !_by_gpu(c.kind) {
+		return c.kind>=0&&c.kind<=CUSTOM&&c.count!=0&&c.instances!=0&&c.member<c.instances&&!c.arguments&&c.arguments_at==0&&c.draws==0&&c.stride==0&&c.token==0
+	}
+	if c.kind!=GPU_BUFFER {
+		return c.arguments&&c.draws!=0&&c.arguments_at%4==0&&c.stride>=_DRAW&&c.stride%4==0&&c.token==0&&(c.kind!=GPU_ONE||c.draws==1)
+	}
+	if c.token==0 { return false }
+	if !c.again { return !c.arguments&&c.arguments_at==0&&c.draws==0&&c.stride==0 }
+	return !c.palette&&c.arguments&&c.arguments_at%_DRAW==0&&c.draws==1&&c.stride==_DRAW
+}
+
+// How many draws it takes to repeat the command, 0 if it cannot be. `bytes` of the buffer with its arguments, below 0 if there is none.
+fn cost(c: SelectedDraw, bytes: long, one_by_gpu, many, metal: bool) -> long {
+	if !good(c)||(c.kind==GPU_BUFFER&&!c.again) { return 0 }
+	if !_by_gpu(c.kind) { return 1 }
+	if c.kind==GPU_CLUSTERS ? !many : !one_by_gpu { return 0 }
+	if c.kind==GPU_BUFFER&&!metal { return 0 }
+	if bytes<0||c.arguments_at<0||c.arguments_at>bytes { return 0 }
+	let extent = u64(c.draws-1)*u64(c.stride)+u64(_DRAW)
+	return extent<=u64(bytes-c.arguments_at) ? c.draws : 0
+}
+
+// All indices of a list of draws of the CPU that shows `members` things one after another, 0 if it does not. Five numbers each: indices,
+// things, first index, first vertex, first thing.
+fn list_indices(draws: [u32], members: long) -> u64 {
+	if members==0||len(draws)==0||long(len(draws)/5)>members { return 0 }
+	var next: long = 0
+	var total: u64 = 0
+	for i in 0..len(draws)/5 {
+		let count = long(draws[i*5])
+		let things = long(draws[i*5+1])
+		if long(draws[i*5+4])!=next||things==0||things>members-next||count==0||count%3!=0||long(draws[i*5+3])>=0x80000000 { return 0 }
+		total += u64(count)*u64(things)
+		next += things
+	}
+	return next==members ? total : 0
+}
+
+// Whether the graphics card may take the draw from its own buffer: it stays inside of the indices and the vertices.
+fn fits(count, things, first, vertex, first_thing: long, index_bytes, vertex_bytes, stride: long) -> bool {
+	if stride<=0||index_bytes/4>0xffffffff||count==0||things!=1||first_thing!=0||vertex<0 { return false }
+	return first<=index_bytes/4&&count<=index_bytes/4-first&&vertex<vertex_bytes/stride
+}
+
+// What a pixel says of its surface: depth, both halves of the owner, and 2 if grain may replace it; the last is 0 if there is nothing to say.
+fn mark(owner: long, depth: f32, candidate, eligible: bool) -> vec4 {
+	if owner==0||!(depth>=0.0&&depth<=1.0) { return vec4(0.0) }
+	let kind: f32 = !candidate&&eligible ? 2.0 : 1.0
+	return vec4(depth, f32(owner&65535), f32(owner>>16), kind)
+}

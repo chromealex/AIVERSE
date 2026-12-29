@@ -289,7 +289,9 @@
     "engine/net/shard/WorldShard.cpp",
     "engine/net/shard/WorldShard.h",
     "engine/pack/http/HttpAndroid.cpp",
+    "engine/system/http/HttpAndroid.cpp",
     "engine/pack/http/HttpApple.cpp",
+    "engine/system/http/HttpApple.cpp",
     "engine/platform/DesktopWindow.h",
     "engine/platform/DeviceVitals.cpp",
     "engine/platform/EnhancedInputAdapter.h",
@@ -583,7 +585,48 @@
     "tests/xr/web/build.sh",
     "tools/fledge/generate.py",
     "tools/fledge/land.sh",
-    "tools/nemibuild/Unpackers.cpp"
+    "tools/nemibuild/Unpackers.cpp",
+    "demos/lift-cabin/build.sh",
+    "demos/planet-swell/web/build.sh",
+    "demos/shared/link.sh",
+    "demos/ui-model-view/build.sh",
+    "demos/xr-room/build.sh",
+    "engine/i18n/SystemLanguage.cpp",
+    "engine/pack/http/HttpWeb.cpp",
+    "engine/system/http/HttpWeb.cpp",
+    "engine/platform/gamepad/GamepadWeb.cpp",
+    "engine/platform/haptics/HapticsWeb.cpp",
+    "engine/platform/speech/SystemSpeechWeb.cpp",
+    "tools/agent_bridge/web_side_module_probe.sh",
+    "tools/fledge/object.sh",
+    "docs/agent-handoffs/fledge-media-web.md",
+    "engine/fledge/WebRandom.h",
+    "engine/platform/web/fledge/Page.cpp",
+    "engine/platform/web/fledge/Page.h",
+    "engine/platform/web/fledge/Web.cpp",
+    "engine/platform/web/fledge/Web.h",
+    "engine/platform/web/fledge/fledge.toml",
+    "engine/platform/web/fledge/generated/VERSION",
+    "engine/platform/web/fledge/generated/nemi_web_fdg.c",
+    "engine/platform/web/fledge/generated/nemi_web_fdg.h",
+    "engine/platform/web/fledge/generated/nemi_web_fdg.js",
+    "engine/platform/web/fledge/nemi_web_fdg.fdg",
+    "engine/platform/web/fledge/web/attempt.js",
+    "engine/platform/web/fledge/web/devices.fdg",
+    "engine/platform/web/fledge/web/page.fdg",
+    "engine/platform/web/fledge/web/plugins.fdg",
+    "engine/platform/web/fledge/web/requests.fdg",
+    "engine/platform/web/fledge/web/sockets.fdg",
+    "engine/platform/web/fledge/web/tools.fdg",
+    "tests/web/network/build.sh",
+    "tests/web/network/network.cpp",
+    "tests/web/network/run.mjs",
+    "tests/web/network/wanted.txt",
+    "tests/web/page/build.sh",
+    "tests/web/page/page.cpp",
+    "tests/web/page/run.mjs",
+    "tests/web/page/shell.html",
+    "tests/web/page/wanted.txt"
   ],
   "traits": {
     "editable": false,
@@ -594,7 +637,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Generated effects and notes (engine/fledge/sound.fdg), words to effects and music (sound_words.fdg, music.fdg) and the steps of the microphone (voice_sound.fdg) in Fledge behind engine/audio/Synth.h, gen/NoteRender.h, gen/SoundDescribe.h, gen/MusicCompose.h and engine/voice/VoiceDsp.h. Packets of voice, the buffer against jitter and the relay (voice_net.fdg) behind engine/voice/VoiceFormat.h, JitterBuffer.h, VoiceRelay.h. Movies (movie_file.fdg) and codec records (video_codec.fdg) behind engine/video/Mp4.h and CodecConfig.h. Messages over UDP (net_link.fdg), WebSocket and HTTP/1.1 (net_web.fdg), the messages of a match (net_message.fdg) behind engine/net/Protocol.h, BattleProtocol.h, Reliable.h, WebSocket.h and PlainHttp.h. Sounds of blows and friction (contact_modes.fdg, contact_sound.fdg) and descriptions of sounds in audio.json (contact_file.fdg, synth_file.fdg), the sound of a physics scene (physics_sound.fdg) and the lines of neural voices (neural_lines.fdg) behind engine/audio/contact/ModalShape.h, ContactSound.h, PhysicsSound.h, Synth.h and speech/NeuralVoice.h. Speech from text (speech_words.fdg, speech_plan.fdg, speech_ipa.fdg, speech_voice.fdg) behind engine/audio/speech/Speech.h. Packets and tickets of the encrypted way to a battle server (net_secure.fdg), the bad network for tests (net_air.fdg) and hosts in the local network (net_lan.fdg) behind engine/net/SecureUdp.h, MatchTicket.h, SimNet.h, Conn.h and LanDiscovery.h; the locks are those of the area core, random keys come from the system. Replication of objects (replica_layout.fdg, replica_server.fdg, replica_client.fdg) behind engine/net/replica/Replica.h; its messages, input frames and callbacks are still C++. Reports of desyncs and traces (desync.fdg), the pace of rollback and offsets of corrections (net_pace.fdg) behind engine/net/lockstep/Desync.h, TimeTravel.h, engine/net/Rollback.h and Smoothing.h. Ways of sound through a level (sound_space.fdg) behind engine/audio/propagation/SoundSpace.h and the mixer with its reverb and limiter (mixer.fdg) behind engine/audio/AudioMixer.h. The rest of audio, voice, video, net, platform and xr is still C++. Actions of a player (input_flow.fdg), their files and layouts (input_file.fdg, input_presets.fdg), fingers, spoken commands and hands (touch_motion.fdg, voice_command.fdg, xr_hands.fdg) behind engine/platform/input and EnhancedInputConfig.h. Windows, pointer and clipboard of Linux and Windows, cameras of Linux, pads and motors, voice, memory and version of the system (engine/system/fledge) behind engine/platform and engine/video. Codecs of Windows (engine/video/windows/fledge) and its voice.",
+      "note": "Generated effects and notes (engine/fledge/sound.fdg), words to effects and music (sound_words.fdg, music.fdg) and the steps of the microphone (voice_sound.fdg) in Fledge behind engine/audio/Synth.h, gen/NoteRender.h, gen/SoundDescribe.h, gen/MusicCompose.h and engine/voice/VoiceDsp.h. Packets of voice, the buffer against jitter and the relay (voice_net.fdg) behind engine/voice/VoiceFormat.h, JitterBuffer.h, VoiceRelay.h. Movies (movie_file.fdg) and codec records (video_codec.fdg) behind engine/video/Mp4.h and CodecConfig.h. Messages over UDP (net_link.fdg), WebSocket and HTTP/1.1 (net_web.fdg), the messages of a match (net_message.fdg) behind engine/net/Protocol.h, BattleProtocol.h, Reliable.h, WebSocket.h and PlainHttp.h. Sounds of blows and friction (contact_modes.fdg, contact_sound.fdg) and descriptions of sounds in audio.json (contact_file.fdg, synth_file.fdg), the sound of a physics scene (physics_sound.fdg) and the lines of neural voices (neural_lines.fdg) behind engine/audio/contact/ModalShape.h, ContactSound.h, PhysicsSound.h, Synth.h and speech/NeuralVoice.h. Speech from text (speech_words.fdg, speech_plan.fdg, speech_ipa.fdg, speech_voice.fdg) behind engine/audio/speech/Speech.h. Packets and tickets of the encrypted way to a battle server (net_secure.fdg), the bad network for tests (net_air.fdg) and hosts in the local network (net_lan.fdg) behind engine/net/SecureUdp.h, MatchTicket.h, SimNet.h, Conn.h and LanDiscovery.h; the locks are those of the area core, random keys come from the system. Replication of objects (replica_layout.fdg, replica_server.fdg, replica_client.fdg) behind engine/net/replica/Replica.h; its messages, input frames and callbacks are still C++. Reports of desyncs and traces (desync.fdg), the pace of rollback and offsets of corrections (net_pace.fdg) behind engine/net/lockstep/Desync.h, TimeTravel.h, engine/net/Rollback.h and Smoothing.h. Ways of sound through a level (sound_space.fdg) behind engine/audio/propagation/SoundSpace.h and the mixer with its reverb and limiter (mixer.fdg) behind engine/audio/AudioMixer.h. The rest of audio, voice, video, net, platform and xr is still C++. Actions of a player (input_flow.fdg), their files and layouts (input_file.fdg, input_presets.fdg), fingers, spoken commands and hands (touch_motion.fdg, voice_command.fdg, xr_hands.fdg) behind engine/platform/input and EnhancedInputConfig.h. Windows, pointer and clipboard of Linux and Windows, cameras of Linux, pads and motors, voice, memory and version of the system (engine/system/fledge) behind engine/platform and engine/video. Codecs of Windows (engine/video/windows/fledge) and its voice. The page of a browser (engine/platform/web/fledge).",
       "evidence": []
     },
     "architecture": {
@@ -664,12 +707,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/sound.cpp, voice_net.cpp, video_file.cpp, net.cpp, net_message.cpp, contact.cpp, speech.cpp and net_secure.cpp hold the results of the C++; voice_core, contact_sound, speech, speech_audio, audio_sound_gen_core, livepatch_sound_gen.",
+      "note": "tests/fledge/sound.cpp, voice_net.cpp, video_file.cpp, net.cpp, net_message.cpp, contact.cpp, speech.cpp and net_secure.cpp hold the results of the C++; voice_core, contact_sound, speech, speech_audio, audio_sound_gen_core, livepatch_sound_gen. tests/web/network and tests/web/page run in Chromium.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md, fledge-media-net-link.md, fledge-media-net-message.md, fledge-media-contact.md, fledge-media-speech.md, fledge-media-net-secure.md, fledge-media-apple.md, fledge-media-apple-window.md, fledge-media-phone-ar.md, fledge-media-android-http.md",
+      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md, fledge-media-net-link.md, fledge-media-net-message.md, fledge-media-contact.md, fledge-media-speech.md, fledge-media-net-secure.md, fledge-media-apple.md, fledge-media-apple-window.md, fledge-media-phone-ar.md, fledge-media-android-http.md, docs/agent-handoffs/fledge-media-web.md",
       "evidence": []
     },
     "documentation": {

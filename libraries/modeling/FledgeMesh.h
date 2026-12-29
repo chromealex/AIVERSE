@@ -18,10 +18,19 @@ inline void need(int32_t failed) {
 template <class T> auto all(const std::vector<T>& list) { return fledge::detail::items(std::span(list)); }
 template <class T> auto one(T& of) { return fledge::detail::items(std::span(&of, 1)); }
 
+struct Value {
+    const Json& json;
+    Value(const Json& json) : json(json) {}
+};
+
 // A document for a call.
 class Asked {
 public:
     explicit Asked(const Json& what) { given_.add(what); }
+    explicit Asked(std::initializer_list<Value> list) {
+        given_.list(list.size());
+        for (const Value& what : list) given_.add(what.json);
+    }
     auto texts() const { return fledge::detail::items(std::span(reinterpret_cast<const uint8_t*>(given_.texts.data()), given_.texts.size())); }
     auto rows() const { return fledge::detail::items(std::span(given_.rows.data(), given_.rows.size())); }
 
@@ -69,6 +78,16 @@ private:
     std::string file_;
     std::exception_ptr error_{};
 };
+
+// What document_tools.fdg makes of a few values.
+inline Json done(std::string_view what, std::initializer_list<Value> values = {}) {
+    const Asked asked(values);
+    const fledge::detail::ThreadMemory memory;
+    fl_str out{};
+    need(nemi_fdg_modeling_done(fledge::detail::given(what), asked.texts(), asked.rows(), &out));
+    return Json::parse(fledge::detail::text(out));
+}
+inline Json word(std::string_view text) { return Json::string(std::string(text)); }
 
 // `call(triangle, known, &vertices)` gives a mesh; false if it does not know what is asked.
 template <class Call> bool take(Mesh& to, Call&& call, const Shelf* shelf = nullptr) {

@@ -195,8 +195,8 @@ A call through the door costs 4 ns more than a virtual call in C++. A backend ne
 - What the users of a device share gives the same as the C++ on 1500 random runs (`tests/fledge/gpu_shares.cpp` has its hashes). Counts of 2^63
   bytes and more are held at 2^63-1.
 - The choice of a GPU and the twin bench give the same as the C++ on 20000 names with lists of GPUs and 400 reports (`tests/fledge/gpu_choice.cpp`).
-  Numbers in the JSON have the same six digits but no exponent. Whether a name is of a weak phone: 405 ns, 152 before, a few times a frame.
-- The report of the compute profiler is the same in 46 states of 12 random runs, and so are its errors. It takes 1.23 ms, 0.82 before, when the
+  Numbers in the JSON have the same six digits but no exponent. Whether a name is of a weak phone: 74 ns, 120 before, a few times a frame.
+- The report of the compute profiler is the same in 46 states of 12 random runs, and so are its errors. It takes 1.05 ms, 0.77 before, when the
   panel of Studio asks for it: half of that is reading the text again into `Json`, which goes when Studio takes the text.
 - The policy of `engine/compute` chooses the same on 60 random runs of 1500 frames as the C++ did, 3840 switches among them.
 

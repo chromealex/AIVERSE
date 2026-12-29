@@ -62,45 +62,6 @@ inline void io(Archive& archive, NatureContactComponent& component) {
 // No structural ECS mutations, no local RNG, no advancement of PHYSIS climate.
 // Missing/disabled probes are explicitly invalidated, never left with stale
 // sampled values from an earlier authoritative tick.
-inline void advanceNatureContacts(World& world, std::uint32_t simulationTick) {
-    auto* contacts = world.prepareExistingWrite<NatureContactComponent>();
-    if (!contacts) return;
-    const World& read = world;
-    for (std::size_t i = 0; i < contacts->size(); ++i) {
-        const Entity entity = contacts->entityAt(i);
-        if (!read.alive(entity)) continue;
-        world.notifyComponentChange<NatureContactComponent>(entity);
-        auto& output = contacts->dataAt(i);
-        output = NatureContactComponent{};
-        output.sampledSimulationTick = simulationTick;
-        const auto* probe = read.tryGetConst<NatureProbeComponent>(entity);
-        if (!probe || !probe->enabled) continue;
-
-        NatureFieldSample sampled;
-        if (!sampleNatureField(read, probe->position, sampled)) continue;
-        output.position = sampled.position;
-        output.windVelocity = sampled.windVelocity;
-        output.gravityAcceleration = sampled.gravityAcceleration;
-        output.pressureHpa = sampled.pressureHpa;
-        output.climateTick = sampled.tick;
-        output.hasAtmosphere = sampled.hasAtmosphere;
-        output.hasHazards = sampled.hasHazards;
-        if (sampled.hasAtmosphere) {
-            output.temperature = sampled.environment.temperature;
-            output.humidity = sampled.environment.humidity;
-            output.rain = sampled.environment.rain;
-            output.snow = sampled.environment.snow;
-            output.wetness = sampled.environment.wetness;
-            output.snowpack = sampled.environment.snowpack;
-            output.ice = sampled.environment.ice;
-            output.runoffPotential = sampled.environment.runoffPotential;
-        }
-        if (sampled.hasHazards) {
-            output.fire = sampled.hazards.fire;
-            output.quake = sampled.hazards.quake;
-        }
-        output.valid = true;
-    }
-}
+void advanceNatureContacts(World& world, std::uint32_t simulationTick);
 
 } // namespace nemi::physis

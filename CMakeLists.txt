@@ -953,11 +953,11 @@ set(NEMI_CONTENT_PACK "" CACHE FILEPATH "Prebuilt content.rpak to ship instead o
 if(NEMI_PLATFORM STREQUAL "windows")
     set(NEMI_PACK_HTTP engine/pack/http/HttpWin.cpp)
 elseif(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-    set(NEMI_PACK_HTTP engine/pack/http/HttpApple.cpp)
+    set(NEMI_PACK_HTTP engine/system/http/HttpApple.cpp)
 elseif(NEMI_PLATFORM STREQUAL "android")
-    set(NEMI_PACK_HTTP engine/pack/http/HttpAndroid.cpp)
+    set(NEMI_PACK_HTTP engine/system/http/HttpAndroid.cpp)
 elseif(NEMI_PLATFORM STREQUAL "web")
-    set(NEMI_PACK_HTTP engine/pack/http/HttpWeb.cpp)
+    set(NEMI_PACK_HTTP engine/system/http/HttpWeb.cpp)
 elseif(UNIX)
     set(NEMI_PACK_HTTP engine/pack/http/HttpCurl.cpp)
 else()
@@ -1027,7 +1027,7 @@ if(NEMI_PLATFORM STREQUAL "windows")
 elseif(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
     target_link_libraries(nemi_pack PUBLIC nemi_apple)
 elseif(NEMI_PLATFORM STREQUAL "web")
-    target_link_options(nemi_pack PUBLIC -sFETCH=1)
+    target_link_libraries(nemi_pack PUBLIC nemi_web)
 elseif(ANDROID)
     target_link_libraries(nemi_pack PUBLIC nemi_system)
 elseif(UNIX)
@@ -1089,7 +1089,7 @@ endif()
 if(WIN32)
     target_link_libraries(nemi_net PUBLIC ws2_32 bcrypt)
 elseif(EMSCRIPTEN)
-    target_link_options(nemi_net PUBLIC -lwebsocket.js)
+    target_link_libraries(nemi_net PUBLIC nemi_web)
 endif()
 
 # One world on several servers (engine/net/shard/WorldShard.h, docs/distributed-world.md). Messages only: the host brings the links.
@@ -2660,7 +2660,7 @@ elseif(NEMI_PLATFORM STREQUAL "ios")
 elseif(NEMI_PLATFORM STREQUAL "android")
     list(APPEND NEMI_RUNTIME_SRC engine/platform/android/PlatformAndroid.cpp engine/platform/android/ActivityAndroid.cpp)
 elseif(NEMI_PLATFORM STREQUAL "web")
-    list(APPEND NEMI_RUNTIME_SRC engine/platform/web/PlatformWeb.cpp)
+    list(APPEND NEMI_RUNTIME_SRC engine/platform/web/PlatformWeb.cpp engine/platform/web/fledge/Page.cpp)
     if(NEMI_WEB_XR)
         list(APPEND NEMI_RUNTIME_SRC engine/xr/WebXrHost.cpp)
     endif()
@@ -3106,6 +3106,7 @@ elseif(NEMI_PLATFORM STREQUAL "web")
     # -lidbfs.js: userDataDir() is persisted in IndexedDB (engine/platform/web)
     # Stack: a frame with PRISMA needs about 80 KB (issue 681), Emscripten gives 64 KB, and an overflow silently writes over
     # globals. The size stands here once: a value of the executable itself comes earlier on the link line and loses to this one.
+    target_link_libraries(nemi_runtime PUBLIC nemi_web)
     target_link_options(nemi_runtime PUBLIC -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=4MB -lidbfs.js)
 elseif(NEMI_PLATFORM STREQUAL "windows")
     target_link_libraries(nemi_runtime PUBLIC opengl32 user32 gdi32 shell32)
@@ -3570,7 +3571,7 @@ if(NEMI_BUILD_TOOLS)
     target_link_libraries(nemibuild PRIVATE nemi_engine nemi_pack_writer nemi_audiopack nemi_plugins nemi_project_migrate nemi_editor_fledge nemi_build_fledge nemi_unpackers)
     set_property(SOURCE tools/nemibuild/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS "NEMI_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
     add_executable(assetpipe tools/assetpipe/main.cpp)
-    target_link_libraries(assetpipe PRIVATE nemi_unpackers)
+    target_link_libraries(assetpipe PRIVATE nemi_unpackers nemi_build_fledge)
     target_compile_definitions(assetpipe PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
     target_compile_definitions(nemibuild PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
 endif()
@@ -5994,13 +5995,12 @@ if(NEMI_DESKTOP AND (TARGET nemi_editor_core OR NEMI_BUILD_TESTS))
     add_library(nemi_modeling STATIC libraries/modeling/Inspector.cpp libraries/modeling/Geometry.cpp
         libraries/modeling/Document.cpp libraries/modeling/Export.cpp
         libraries/modeling/Clips.cpp libraries/modeling/Recipes.cpp libraries/modeling/MeshOps.cpp
-        libraries/modeling/Parts.cpp libraries/modeling/Script.cpp
+        libraries/modeling/Script.cpp
         libraries/modeling/Viewport.cpp libraries/modeling/Describe.cpp
         libraries/modeling/Collision.cpp libraries/modeling/Fracture.cpp libraries/modeling/Destruction.cpp
         libraries/modeling/Edges.cpp
         libraries/modeling/Joints.cpp
         libraries/modeling/TextureBake.cpp
-        libraries/modeling/Generators.cpp
         libraries/modeling/Sculpt.cpp)
     # 3D text and logos, model from a picture (docs/modeling.md); built-in fonts embedded at configure time.
     include(cmake/ModelingEmbedFonts.cmake)
