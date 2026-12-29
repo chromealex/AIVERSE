@@ -12,7 +12,7 @@ StoneForm form(const RockProfile& p, uint64_t seed) {
     f.worn = int32_t(std::min(p.weatheringPermille, 0x7fffffffu)), f.repeat = p.textureRepeatCm;
     return f;
 }
-::Vec vec(render::float3 v) { return {v.x, v.y, v.z}; }
+::vectors_Vec vec(render::float3 v) { return {v.x, v.y, v.z}; }
 } // namespace
 
 std::unique_ptr<render::Model> makeRockModel(const RockProfile& profile, uint64_t seed) {
