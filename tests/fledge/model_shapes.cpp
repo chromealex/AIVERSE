@@ -2,6 +2,7 @@
 // element_mesh.fdg, fur_coat.fdg, view_draw.fdg, view_match.fdg. The digests come from the C++ that these took the place of. With a file as the second argument it
 // writes a digest for each case, to find the first one that differs.
 #include "engine/core/Hash.h"
+#include <nemilib/modeling/AssetPack.h>
 #include <nemilib/modeling/Fur.h>
 #include <nemilib/modeling/Generators.h>
 #include <nemilib/modeling/Inspector.h>
@@ -20,6 +21,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -83,6 +85,27 @@ void add(const Mesh& m) {
     add(uint64_t(m.vertices.size()));
     for (const auto& v : m.vertices) add(v.pos), add(v.nrm), add(v.uv.x), add(v.uv.y), add(uint64_t(v.color));
     addBytes(m.indices);
+}
+
+uint32_t wordAt(const std::string& s, size_t at) {
+    uint32_t v = 0;
+    std::memcpy(&v, s.data() + at, 4);
+    return v;
+}
+// A .glb with pictures by what it says: PNG files of the same picture may be packed in another way.
+void addFile(const std::string& glb) {
+    const size_t length = wordAt(glb, 12);
+    const Json root = Json::parse(glb.substr(20, length));
+    if (!root["images"].size()) return add(glb);
+    const std::string all = glb.substr(28 + length);
+    const auto bytes = [&](const Json& view) { return all.substr(size_t(root["bufferViews"][size_t(view.integer())]["byteOffset"].integer()), size_t(root["bufferViews"][size_t(view.integer())]["byteLength"].integer())); };
+    for (const auto& [k, v] : root.members()) if (k != "bufferViews" && k != "buffers") add(k), put(v);
+    for (const auto& a : root["accessors"].items()) add(bytes(a["bufferView"]));
+    for (const auto& i : root["images"].items()) {
+        Image image;
+        add(uint64_t(decodeImage(bytes(i["bufferView"]), image)));
+        add(uint64_t(image.width)), add(uint64_t(image.height)), addBytes(image.rgba);
+    }
 }
 
 bool attempt(const std::function<void()>& what) {
@@ -257,7 +280,7 @@ void model(const Json& doc, const std::string& name) {
     });
     if (made && m) {
         note(name + " report");
-        attempt([&] { add(exportGlb(*m)); });
+        attempt([&] { addFile(exportGlb(*m)); });
         for (const auto& image : m->images) addBytes(image.rgba);
         note(name + " file");
         attempt([&] { add(describeModel(*m)); });
@@ -1011,7 +1034,7 @@ void builds() {
         });
         note(name + " report");
         if (!m) return;
-        attempt([&] { add(exportGlb(*m)); });
+        attempt([&] { addFile(exportGlb(*m)); });
         note(name + " file");
         for (const auto& i : m->images) add(i.name), add(uint64_t(i.width)), add(uint64_t(i.repeat)), addBytes(i.rgba);
         note(name + " pictures");
@@ -1179,6 +1202,174 @@ void questions() {
     }
 }
 
+Json packed(size_t models) {
+    Json j = at(R"({"id":"tavern-props","version":"1.2.3","title":"Tavern props","title-ru":"\u0422\u0430\u0432\u0435\u0440\u043d\u0430","summary":"Four props.","summary-pt-BR":"Quatro",
+        "description":"Made \"by hand\".\nTwice.","description-de":"Von Hand","license":"CC0-1.0","authors":["A","B C"],"homepage":"https://example.org","tags":["props","wood","props"],
+        "minEngine":"5.0.0","dependencies":{"other-pack":"^1.0.0"},"mount":"models/a/b","models":[],"lod":{"levels":[{"ratio":0.4,"maxPixels":200}]},"includeSources":false,"thumbnails":false,
+        "previewYaw":0.3333333,"previewPitch":-0.2})");
+    for (const char* k : {"version", "title-ru", "summary-pt-BR", "description", "description-de", "license", "authors", "homepage", "tags", "minEngine", "dependencies", "mount", "lod", "includeSources",
+                          "thumbnails", "previewYaw", "previewPitch"})
+        if (once(3)) j.erase(k);
+    if (once(6)) j.set("lod", Json::fromBool(once(2)));
+    auto list = Json::array();
+    for (size_t i = 0; i < models; ++i) {
+        const std::string name = "m_" + std::to_string(i);
+        list.push(once(2) ? Json::string(name) : at((R"({"name":")" + name + R"(","title":")" + any({"Big one", "", "x"}) + R"(","title-ko":"k"})").c_str()));
+    }
+    j.set("models", list);
+    return j;
+}
+
+// Packages of models: what is asked for, the files, the pictures.
+void packs() {
+    for (int turn = 0; turn < 4000; ++turn) {
+        Json j = packed(size_t(pick(1, 5)));
+        for (int64_t k = pick(0, 2); k > 0; --k) j = spoiled(j);
+        if (once(3)) {
+            const std::string key = any({"id", "version", "license", "minEngine", "homepage", "mount", "summary", "summary-ru", "title-xx", "description-", "title-en-GB", "authors", "tags"});
+            const std::string value = any({"a", "ab", "A-b", "-ab", "a-", "1.2", "1.2.3", "1.2.3.4", "1..3", " 1.2.3", "01.2.30", "http://x", "https://", "a/b", "/a", "a//b", "a/", "../a", "a/./b", "a\\b", "c:/a", "Nemi",
+                                           "OFL-1.1", "ofl-1.1", "", "a.b"});
+            j.set(key, key == "authors" || key == "tags" ? row({}) : Json::string(value));
+            if (key == "authors" || key == "tags") {
+                auto all = Json::array();
+                for (int64_t k = pick(0, 26); k > 0; --k) all.push(Json::string(std::string(size_t(once(30) ? pick(0, 90) : 5), char(pick('a', 'e')))));
+                if (once(4)) all.push(Json::string(value));
+                j.set(key, all);
+            }
+        }
+        if (once(20)) {
+            std::string far;
+            for (int64_t k = pick(239, 241); k > 0; --k) far += once(2) ? "\xd1\x8f" : "a";
+            j.set("summary-ja", Json::string(far));
+        }
+        attempt([&] { add(assetPackSpec(j)); });
+        note("spec " + std::to_string(turn));
+    }
+    std::string content;
+    for (int turn = 0; turn < 40; ++turn) {
+        add(contentHash(content));
+        content.push_back(char(pick(0, 255)));
+    }
+    note("marks");
+    std::vector<Json> docs{robotDocument()};
+    for (size_t i = 0; i < 3; ++i) docs.push_back(Json::parse(whole[i]));
+    for (const char* kind : {"stairs", "rock", "fence"}) docs.push_back(generateDocument(kind, Json(), 2));
+    for (int turn = 0; turn < 60; ++turn) {
+        const auto built = build(docs[size_t(turn) % docs.size()]);
+        for (auto& v : built.model->vertices) if (once(3)) v.color = uint32_t(pick(0, 0xffffffffll));
+        attempt([&] { addBytes(renderThumbnail(*built.model, int(pick(once(9) ? 0 : 1, 90)), int(pick(1, 90)), part(-4, 4), part(-2, 2))); });
+        note("thumbnail " + std::to_string(turn));
+    }
+    for (const size_t many : {1, 2, 3, 4, 5, 9, 10, 17, 38, 1, 2, 3}) {
+        const Json spec = packed(many);
+        std::vector<AssetPackInput> all;
+        for (size_t i = 0; i < many; ++i) {
+            AssetPackInput in{"m_" + std::to_string(i), docs[size_t(pick(0, int64_t(docs.size()) - 1))], ""};
+            if (many > 5 && i > 1) in.document = docs[1];
+            if (once(4)) in.document.set("lod", at(R"({"levels":[{"ratio":0.7,"maxPixels":400},{"ratio":0.3,"maxPixels":80.125},{"ratio":0.1,"maxPixels":20}]})"));
+            if (once(4)) in.document.set("inspector", Json::object());
+            if (once(3) || many > 20) {
+                const int w = int(pick(1, 60)), h = int(pick(1, 60));
+                std::vector<uint8_t> rgb;
+                for (int k = 0; k < w * h * 3; ++k) rgb.push_back(uint8_t(pick(0, 255)));
+                in.previewImage = once(9) ? "no picture" : encodeJpeg(rgb, w, h, int(pick(0, 101)));
+            }
+            all.push_back(std::move(in));
+        }
+        if (once(12)) all.pop_back();
+        if (once(12)) std::swap(all.front(), all.back());
+        attempt([&] {
+            const auto pack = buildAssetPack(spec, all);
+            add(pack.manifest), add(pack.catalog), add(pack.report);
+            for (const auto& f : pack.files) {
+                add(f.path);
+                add(f.bytes);
+                if (std::getenv("SAY") || list) note(f.path);
+            }
+        });
+        note("pack of " + std::to_string(many));
+    }
+}
+
+// A model at a moment, and what moves as a clip.
+void moments() {
+    std::vector<Json> docs{robotDocument()};
+    for (size_t i = 0; i < 3; ++i) docs.push_back(Json::parse(whole[i]));
+    for (int turn = 0; turn < 200; ++turn) {
+        Json doc = docs[size_t(turn) % docs.size()];
+        const auto clips = evaluateDocument(doc)["clips"];
+        const auto clip = [&] { return clips.size() && !once(12) ? clips[size_t(pick(0, int64_t(clips.size()) - 1))].getStr("id") : std::string(any({"", "nothing"})); };
+        const auto graph = [&] {
+            const std::string node = evaluateDocument(doc)["nodes"][0].getStr("id");
+            return at((R"({"nodes":[{"id":"c","kind":"clip","clip":")" + clip() + R"("},{"id":"r","kind":"rig","input":"c","units":[{"op":"transform","bone":")" + node + R"(","rotation":[0,0,0.4]}]}],"output":")" + any({"c", "r", "r", "?"}) + "\"}").c_str());
+        };
+        Json request = Json::object();
+        request.set("clip", Json::string(clip()));
+        if (!once(9)) request.set("time", num(part(once(30) ? -1 : 0, 4)));
+        if (once(5)) request.set("graph", graph());
+        const auto model = build(doc).model;
+        attempt([&] { add(sample(*model, request)); });
+        note("sample " + std::to_string(turn));
+        if (!once(9)) request.set("duration", num(part(once(20) ? -1 : 0, once(9) ? 61 : 2)));
+        if (!once(9)) request.set("fps", Json::number(int64_t(pick(once(20) ? 0 : 1, once(9) ? 121 : 40))));
+        if (!once(9)) request.set("graph", graph());
+        attempt([&] { add(bake(doc, request)); });
+        note("bake " + std::to_string(turn));
+    }
+}
+
+// Models with all that a file can hold.
+void exported() {
+    std::vector<Json> docs{robotDocument()};
+    for (size_t i = 0; i < 3; ++i) docs.push_back(Json::parse(whole[i]));
+    const auto name = [] { return std::string(any({"a", "Left \"arm\"", "\xd0\xba\xd0\xbe\xd1\x82", "tab\tline\n", "", "x\\y"})); };
+    const auto index = [](size_t count) { return once(60) ? int(count) : int(pick(-1, int64_t(count) - 1)); };
+    for (int turn = 0; turn < 600; ++turn) {
+        auto built = build(docs[size_t(turn) % docs.size()]);
+        Model& m = *built.model;
+        for (auto& i : m.images) i.repeat = once(2), i.nearest = once(3);
+        for (int64_t k = pick(0, 2); k > 0; --k) {
+            Image i;
+            i.name = name(), i.width = int(pick(1, 9)), i.height = int(pick(once(40) ? 0 : 1, 7)), i.repeat = once(2);
+            for (int64_t c = i.width * i.height * 4; c > 0; --c) i.rgba.push_back(uint8_t(pick(0, 255)));
+            m.images.push_back(std::move(i));
+        }
+        for (auto& t : m.materials) {
+            if (once(3)) t.name = name();
+            if (once(2)) t.baseColor = {part(0, 1), part(0, 1), part(0, 2), part(0, 1)}, t.metallic = part(0, 1), t.roughness = part(0, 1), t.emissive = three(0, 4);
+            for (int* slot : {&t.baseTex, &t.mrTex, &t.normalTex, &t.occlusionTex, &t.emissiveTex}) if (once(3)) *slot = index(m.images.size());
+            if (once(3)) t.normalScale = part(0, 3), t.occlusionStrength = part(0, 1);
+            if (once(2)) t.alpha = AlphaMode(pick(0, 4)), t.alphaCutoff = part(0, 1);
+            if (once(3)) t.uvOffset = {part(-1, 1), 0}, t.uvScale = {1, part(-1, 3)}, t.uvRotation = part(-3, 3);
+            if (once(4)) t.shading = ShadingModel::Eye, t.eyeOptics = {part(0, 1), part(0, 1), part(-1, 1), part(0, 1)}, t.humanProfile.x = part(1, 2);
+            t.doubleSided = once(2), t.vertexColors = once(2);
+            if (once(3)) t.thinTransmission = part(0, 1);
+            if (once(3)) t.shadowDiffusion = part(0, 1);
+        }
+        for (auto& d : m.meshes) {
+            if (once(4)) d.name = name();
+            if (once(5)) for (int64_t k = pick(1, 3); k > 0; --k) d.weights.push_back(part(0, 1)), d.morphTargetNames.push_back(name());
+            if (once(6)) d.lods.push_back({int(pick(0, 3)), part(1, 900)});
+            for (auto& p : d.primitives)
+                if (once(5)) {
+                    p.morphTargets = int(pick(1, 3));
+                    for (size_t k = size_t(p.morphTargets) * p.vertexCount * 6 - size_t(once(20)); k > 0; --k) p.morphDeltas.push_back(part(-1, 1));
+                }
+        }
+        for (auto& n : m.nodes) {
+            if (once(5)) n.name = name();
+            if (once(4)) for (float& w : n.weights) w = part(0, 1);
+        }
+        for (auto& c : m.clips) {
+            if (once(3)) c.name = name();
+            if (once(3)) c.channels.push_back({int(pick(0, 2)), AnimChannel::Weights, AnimChannel::Interp(pick(0, 2)), {0, .5f}, {0, 1, .2f, .3f}, 2});
+        }
+        if (once(3)) for (auto& v : m.vertices) v.color = uint32_t(pick(0, 0xffffffff));
+        attempt([&] { addFile(once(3) ? exportGlb(m, at(R"({"made":"here","n":[1,2.5]})")) : exportGlb(m)); });
+        note("file " + std::to_string(turn));
+    }
+}
+
 struct Section {
     const char* name;
     void (*run)();
@@ -1192,7 +1383,7 @@ int main(int argc, char** argv) {
     examples = argv[1];
     if (argc > 2) list = std::fopen(argv[2], "w"), std::setvbuf(list, nullptr, _IOLBF, 1 << 12);
     const Section sections[] = {
-        {"brushes", brushes, 0x0a35e3634c8e7ad0}, {"joints", joints, 0x7d4835c5d094156f}, {"bakes", bakes, 0x2aac65ee38e2621f}, {"elements", elements, 0x5d05cf53a3b15f8a}, {"shapes", shapes, 0x8d7f8e45e1830a07}, {"furs", furs, 0x3dca18f4ce76927c}, {"changes", changes, 0xeeef5753083804e0}, {"solids", solids, 0x782d1831b6d8258a}, {"pictures", pictures, 0x0809029d9e4dfec0}, {"edits", edits, 0x345d868351019ad6}, {"builds", builds, 0xace6ac0d7d430532}, {"questions", questions, 0xe82dd48ef1b5334c}, {"documents", documents, 0xb9c3fa7ce01e6c4b},
+        {"brushes", brushes, 0x0a35e3634c8e7ad0}, {"joints", joints, 0x7d4835c5d094156f}, {"bakes", bakes, 0x2aac65ee38e2621f}, {"elements", elements, 0x5d05cf53a3b15f8a}, {"shapes", shapes, 0x8d7f8e45e1830a07}, {"furs", furs, 0x3dca18f4ce76927c}, {"changes", changes, 0xeeef5753083804e0}, {"solids", solids, 0x782d1831b6d8258a}, {"pictures", pictures, 0x0809029d9e4dfec0}, {"edits", edits, 0x345d868351019ad6}, {"builds", builds, 0x7f3dd2f370d6cc8b}, {"exported", exported, 0xae6262a140922d85}, {"packs", packs, 0x854b39e1db52318a}, {"moments", moments, 0x904ea45b71247c0b}, {"questions", questions, 0xe82dd48ef1b5334c}, {"documents", documents, 0x4ad1c1652c6df92d},
     };
     int wrong = 0;
     const char* only = std::getenv("ONLY");

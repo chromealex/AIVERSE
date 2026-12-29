@@ -820,7 +820,7 @@ validates function definitions, types and call DAGs even if
 dormant. `engine/fx/SpectraFunctionAssets.h` provides
 I/O-injected last-good hot reload and safe import of version-1
 function library packages `fx/functions/*.vfxfn.json`.
-`apps/editor/core/SpectraFunctionOps.cpp` implements
+`apps/editor/core/SpectraFileOps.cpp` implements
 `fx_function_list/get/set/import/export` and the graph
 editor exposes embedded function editing and import/export.
 Never execute arbitrary source code as a VFX function;

@@ -4,13 +4,13 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <set>
 #include <sstream>
 
 #include <ogg/ogg.h>
 #include <vorbis/vorbisenc.h>
 
 #include "apps/editor/fledge/AudioBank.h"
+#include "apps/editor/fledge/Call.h"
 #include "apps/editor/fledge/GameFiles.h"
 #include "engine/audio/Audio.h"
 #include "engine/data/Json.h"
@@ -23,11 +23,21 @@ namespace {
 
 constexpr const char* kCodecNames[] = {"keep", "pcm", "adpcm", "vorbis"};
 
-uint32_t fnv(const std::string& s) {
+uint32_t fnv(std::string_view s) {
     uint32_t h = 2166136261u;
     for (unsigned char c : s) { h ^= c; h *= 16777619u; }
     return h;
 }
+
+// The file that audio_files.fdg works on.
+struct Host {
+    const FileReader& read;
+    Output& out;
+    std::string bytes{}, encoded{}, wrong{};
+    audio::Clip clip{};
+    std::vector<uint64_t> sizes{}; // before and after, for each sound
+    static Host& of(void* c) { return *static_cast<Host*>(c); }
+};
 
 } // namespace
 
@@ -145,67 +155,52 @@ std::string Report::text() const {
 }
 
 bool convert(const Json& bank, const FileReader& read, const Settings& st, Output& out, std::string* error) {
+    using namespace fledge::detail;
     out = Output{};
-    auto fail = [&](const std::string& m) { if (error) *error = m; return false; };
+    Host host{read, out};
     const std::string text = bank.dump(-1);
-    fledge::AudioPlan plan;
-    try {
-        plan = fledge::audioPlan(text, {int(st.sounds), int(st.music), st.soundQuality, st.musicQuality, st.maxRate, st.monoSounds,
-                                        st.longSound, st.reencodeLossy});
-    } catch (const std::runtime_error& e) {
-        return fail(e.what());
+    const fledge::AudioChoice choice{int(st.sounds), int(st.music), st.soundQuality, st.musicQuality, st.maxRate, st.monoSounds, st.longSound, st.reencodeLossy};
+    const EditorMemory memory;
+    fl_arr_str made{};
+    const int failed = nemi_editor_fdg_audio_encode(
+        given(text), value(choice),
+        {[](void* c, fl_str path) {
+            Host& h = Host::of(c);
+            h.bytes.clear();
+            return h.read(fledge::detail::text(path), h.bytes) ? int64_t(h.bytes.size()) : int64_t(-1);
+        }, &host},
+        {[](void* c) { return given(std::string_view(Host::of(c).bytes).substr(0, 4)); }, &host},
+        {[](void* c, int32_t channels, int32_t rate) {
+            Host& h = Host::of(c);
+            h.wrong.clear();
+            if (!audio::decodeClipAs(h.bytes, channels, rate, h.clip, h.wrong) && h.wrong.empty()) h.wrong = "cannot decode";
+            return given(h.wrong);
+        }, &host},
+        {[](void* c, int32_t what) {
+            const audio::Clip& clip = Host::of(c).clip;
+            return what == 0 ? int32_t(clip.channels) : what == 1 ? int32_t(clip.sampleRate) : int32_t(clip.pcm.size());
+        }, &host},
+        {[](void* c) -> void* { return Host::of(c).clip.pcm.data(); }, &host},
+        {[](void* c, fl_str path, float quality) {
+            Host& h = Host::of(c);
+            const uint32_t serial = fnv(fledge::detail::text(path));
+            return encodeVorbis(h.clip.pcm, h.clip.channels, h.clip.sampleRate, quality, serial, h.encoded, &h.wrong) ? int64_t(h.encoded.size()) : int64_t(-1);
+        }, &host},
+        {[](void* c, fl_str bytes) { Host::of(c).encoded = fledge::detail::text(bytes); }, &host},
+        {[](void* c) { return given(Host::of(c).wrong); }, &host},
+        {[](void* c, fl_str name) { Host::of(c).out.files[fledge::detail::text(name)] = std::move(Host::of(c).encoded); }, &host},
+        {[](void* c, int64_t before, int64_t after) { for (const int64_t n : {before, after}) Host::of(c).sizes.push_back(uint64_t(n)); }, &host}, &made);
+    if (failed) {
+        if (error) *error = nemi_editor_fdg_error();
+        return false;
     }
-    out.report.warnings = std::move(plan.warnings);
-
-    std::set<std::string> taken(plan.paths.begin(), plan.paths.end()); // every path of the result
-    std::map<std::string, std::string> renamed;
-    for (size_t n = 0; n < plan.paths.size(); ++n) {
-        const std::string& path = plan.paths[n];
-        const fledge::AudioFile& j = plan.files[n];
-        std::string bytes;
-        if (!read(path, bytes)) { out.report.warnings.push_back("file not found '" + path + "'"); continue; }
-        Report::Item item{path, path, "keep", bytes.size(), bytes.size()};
-        Codec codec = Codec(j.codec);
-        float quality = j.quality;
-        const int channels = j.mono ? 1 : 0;
-        audio::Clip clip;
-        std::string why;
-        if (codec != Codec::Keep && (st.reencodeLossy || j.forced || !fledge::isLossyAudio(path, bytes))) {
-            if (!audio::decodeClipAs(bytes, channels, 0, clip, why)) {
-                out.report.warnings.push_back("'" + path + "': " + why + " — kept as is");
-                codec = Codec::Keep;
-            } else {
-                if (!j.music && clip.seconds() > st.longSound) { codec = Codec(j.longCodec); quality = j.longQuality; }
-                if (st.maxRate > 0 && clip.sampleRate > st.maxRate && !audio::decodeClipAs(bytes, channels, st.maxRate, clip, why))
-                    return fail("'" + path + "': resampling failed: " + why);
-            }
-        } else {
-            codec = Codec::Keep;
-        }
-        std::string encoded;
-        switch (codec) {
-        case Codec::Keep: break;
-        case Codec::Pcm: encoded = encodeWav(clip.pcm, clip.channels, clip.sampleRate); break;
-        case Codec::Adpcm: encoded = encodeAdpcm(clip.pcm, clip.channels, clip.sampleRate, j.repeats || j.music); break;
-        case Codec::Vorbis:
-            if (!encodeVorbis(clip.pcm, clip.channels, clip.sampleRate, quality, fnv(path), encoded, &why)) return fail("'" + path + "': " + why);
-            break;
-        }
-        if (codec != Codec::Keep && encoded.size() < bytes.size()) {
-            item.to = fledge::audioFileName(path, int(codec), false);
-            if (item.to != path && taken.count(item.to)) item.to = fledge::audioFileName(path, int(codec), true);
-            taken.insert(item.to);
-            item.codec = fledge::audioLabel(int(codec), quality, clip.channels == 1 && j.mono,
-                                            st.maxRate > 0 && clip.sampleRate == st.maxRate ? clip.sampleRate : 0);
-            item.after = encoded.size();
-            out.files[item.to] = std::move(encoded);
-            if (item.to != path) { renamed[path] = item.to; out.replaced.push_back(path); }
-        } else if (codec != Codec::Keep) {
-            item.codec = "keep (меньше не стало)";
-        }
-        out.report.items.push_back(item);
-    }
-    out.audioJson = fledge::bankWithNames(text, renamed);
+    const auto all = texts(made);
+    auto at = all.begin() + 2;
+    for (size_t i = 0; i < std::stoul(all.at(0)); ++i, at += 3) out.report.items.push_back({at[0], at[1], at[2], host.sizes[2 * i], host.sizes[2 * i + 1]});
+    const auto bankAt = at + std::stol(all.at(1));
+    out.replaced.assign(at, bankAt);
+    out.audioJson = *bankAt;
+    out.report.warnings.assign(bankAt + 1, all.end());
     return true;
 }
 

@@ -1,0 +1,42 @@
+// How a model stands at some moments, for documents: one moment as an answer, many of them as a clip.
+// GPU-TWIN: exempt: once for a request of an author.
+use answer
+use game_data as data
+
+// The moments of a clip that lasts request.duration seconds, request.fps of them in each.
+fn times(request, nodes: data.Node) -> data.Node! {
+	let long_: f32 = answer.small_as(request, "duration", 1.0, "duration")?
+	let fps = answer.whole(request, "fps", 30)
+	if long_<=0.0||long_>60.0||fps<1||fps>120 { fail("bake requires duration 0..60 and fps 1..120") }
+	let frames = int(ceil(long_*f32(fps)))+1
+	if long(frames)*long(len(nodes.items))*3>100000 { fail("bake key budget exceeded") }
+	return answer.list(map(range(0, frames), i => _eight(min(long_, f32(i)/f32(fps)))))
+}
+
+fn _eight(v: f32) -> data.Node = answer.num(f64(v), 8)
+
+// The numbers from..to of a node: place 0..3, turn 3..7, size 7..10, and the place in the model 10..13.
+fn _some(node: data.Node, from, to: int) -> data.Node = answer.list(map(slice(node.items, from, to), v => _eight(f32(f64(v.text)))))
+
+fn sampled(names, moment: data.Node) -> data.Node {
+	let out: [data.Node] = []
+	for i in 0..len(names.items) {
+		let n = moment.items[i]
+		push(out, answer.object(["id", "translation", "rotation", "scale", "worldPosition"], [names.items[i], _some(n, 0, 3), _some(n, 3, 7), _some(n, 7, 10), _some(n, 10, 13)]))
+	}
+	return answer.object(["nodes"], [answer.list(out)])
+}
+
+fn _channel(node: data.Node, path: str, times, moments: data.Node, i, from, to: int) -> data.Node {
+	return answer.object(["node", "path", "times", "values"], [node, data.text_of(path), times, answer.list(map(moments.items, m => _some(m.items[i], from, to)))])
+}
+
+fn baked(id, names, times, moments: data.Node) -> data.Node {
+	let out: [data.Node] = []
+	for i in 0..len(names.items) {
+		push(out, _channel(names.items[i], "translation", times, moments, i, 0, 3))
+		push(out, _channel(names.items[i], "rotation", times, moments, i, 3, 7))
+		push(out, _channel(names.items[i], "scale", times, moments, i, 7, 10))
+	}
+	return answer.object(["id", "channels"], [id, answer.list(out)])
+}

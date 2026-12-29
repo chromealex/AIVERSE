@@ -11,6 +11,7 @@ use bignum/huge
 use boats
 use body_scene_file
 use boss_brain
+use boss_fight
 use boss_schedule
 use box_house
 use breaking_things
@@ -3511,3 +3512,9 @@ fn _deaf(what, row: int, key, value: str) {}
 @export(nemi_fdg_skid_contact) fn skid_contact(at: vec3, ahead_x, ahead_z, half_track, half_base: f32, wheel: int, lift: f32) -> vec3 = car_lights.contact(at, ahead_x, ahead_z, half_track, half_base, wheel, lift)
 @export(nemi_fdg_smart_best) fn smart_best(places: [smart_places.SmartPlace], book, there: [long], many_tickets: long, q: whereabouts.MindWish, budget, most, tickets: long, told: [int]) -> [long] = smart_places.best(places, book, there, many_tickets, q, budget, most, tickets, told)
 @export(nemi_fdg_smart_ranked) fn smart_ranked(places: [smart_places.SmartPlace], q: whereabouts.MindWish, budget, most: long, told: [int]) -> [long] = smart_places.ranked(places, q, budget, most, told)
+
+// A whole fight with a boss: boss_fight.fdg for nemilib/mechanics/EncounterScenario.h.
+@export(nemi_fdg_boss_fight) fn boss_fight_run(id: long, phases, attacks: [long], ranges: [real.Fix], waves: [long], rings: [real.Fix], rage: [long], there: bool, heads: [long], areas: [real.Fix], blows, burdens, statuses, ways: [long], rules: [real.Fix], c: [long], n: [real.Fix], seed: long, out: [long]) -> [str] =
+	boss_fight.run(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage }, there, boss_fight.attacks_of(heads, areas, blows, burdens), statuses, ways, rules, c, n, seed, out)
+@export(nemi_fdg_boss_fight_float) fn boss_fight_run_float(id: long, phases, attacks: [long], ranges: [real.Float], waves: [long], rings: [real.Float], rage: [long], there: bool, heads: [long], areas: [real.Float], blows, burdens, statuses, ways: [long], rules: [real.Float], c: [long], n: [real.Float], seed: long, out: [long]) -> [str] =
+	boss_fight.run(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage }, there, boss_fight.attacks_of(heads, areas, blows, burdens), statuses, ways, rules, c, n, seed, out)

@@ -6,6 +6,19 @@
 
 namespace nemi::render {
 
+// What happened in a frame, see post_report.PostRan, and what became of an effect.
+struct PrismaRan {
+    uint32_t does = 0;
+    PrismaQuality quality = PrismaQuality::Off;
+    bool alive = false, shown = false, hdr = false, exposureOn = false, focusOn = false, shutterOn = false, togetherOn = false, larger = false, corners = false,
+         mirror = false, focus = false, shutter = false, together = false, fxaa = false, smaa = false, fsr = false, foreign = false, metresAsked = false, metres = false,
+         before = false, refused = false, wantsTogether = false, manual = false, manualShown = false, exposure = false, exposurePlace = false, histogramAsked = false,
+         histogram = false, frozen = false, graph = false, graphPictures = false, shafts = false, flare = false, streaks = false, halo = false, smaaReady = false,
+         smaaFailed = false, traced = false, tracedReady = false, hybrid = false, mirrorBehind = false, hasForeign = false;
+};
+Prisma::EffectExecution prismaTold(const PrismaRan&, std::span<const gfx::PipelineHandle> pipelines, const PrismaEffect&, const std::string& traced,
+                                   const std::string& foreign);
+
 struct PrismaDrawing {
     gfx::Device* device = nullptr;
     PrismaStore& store;
@@ -38,6 +51,25 @@ struct PrismaDrawing {
         bool kept = false, frozen = false, measured = false, histogram = false, lost = false;   // see post_eye.EyeSeen
     };
     Seen look(PrismaEye&, const PrismaEffect&, const EyeAsk&, const PrismaTarget& scene, void* self, bool (*program)(void*, int32_t)) const;
+
+    // The lens of close views, see post_lens.fdg. `view` and `governor` go on to the next frame if something was drawn.
+    struct LensAsk {
+        double time = 0;
+        const Prisma::ViewGpuTiming* measured = nullptr;
+        float2 turn{};                                       // of the scene, where its depth still has it
+        gfx::TextureHandle picture, black;
+        bool before = false, governed = false;               // there was a frame before; the governor is of it
+    };
+    struct Lens {
+        macro::MacroFocusPlan plan;
+        gfx::TextureHandle picture;                          // none: nothing was drawn
+        double ms = 0;
+        float spot = 0;
+        int taps = 0, ceiling = 0;
+        bool compact = false, adapts = false, timed = false, kept = false, metered = false, followed = false;
+    };
+    Lens lens(const macro::MacroFocusFrame&, const macro::MacroFocusSettings&, const PrismaPassView&, const LensAsk&, PrismaLensEye&, macro::MacroBokehGovernor&,
+              void* self, bool (*program)(void*, int32_t)) const;
 
     struct Ending {
         int width = 1, height = 1, outWidth = 1, outHeight = 1;   // of the picture that is made, of what the caller draws into

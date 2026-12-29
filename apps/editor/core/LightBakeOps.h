@@ -2,6 +2,7 @@
 // the map's "bake" settings block and the bake folder next to the map (maps/<map>.bake, engine/bake).
 // The desktop host supplies the runtime for lightbake_bake / lightbake_status. See docs/lightbake.md.
 #pragma once
+#include <optional>
 #include "Workspace.h"
 #include "engine/bake/BakeScene.h"
 
@@ -10,6 +11,7 @@ namespace nemi::editor {
 using LightBakeRuntimeHandler = std::function<Json(const std::string&,const Json&)>;
 void registerLightBakeRuntimeOps(Workspace& ws,const LightBakeRuntimeHandler& handler = {});
 void registerLightBakeOps(Workspace& ws);
+std::optional<Json> bakeAnswer(const Workspace& ws,const std::string& what,const Json& with);
 // Project-relative path of the saved map; empty for a map outside the project.
 std::string lightBakeMapRel(const Workspace& ws);
 // Settings of the open map: its "bake" block over the defaults.

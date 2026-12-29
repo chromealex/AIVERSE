@@ -41,7 +41,7 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   a call now; the rooms one sees 3.7 instead of 2.9.
 - Tiles of a large ground (`ground_stream.fdg`: which stay loaded; `sparse_ground.fdg`: which a brush makes, which are flat, how fine each is drawn;
   `authored_ground.fdg`: heights and slopes of tiles that somebody made; `snow_cover.fdg`: how snow on them looks) are the same to the bit on 3000 ways of
-  eyes, 600 painted grounds, 24,000 places and 4000 tiles with snow (`tests/fledge/ground.cpp`). 1600 tiles in sight take 266 instead of 1399. Slower: a
+  eyes, 600 painted grounds, 24,000 places and 4000 tiles with snow (`tests/fledge/ground_tiles.cpp`). 1600 tiles in sight take 266 instead of 1399. Slower: a
   plan for one eye 1.7 instead of 1.3, for 32 eyes 66 instead of 39; which of 1600 tiles are flat 40 ms instead of 25; a tile of 33 corners for the eye 153
   instead of 71 (the triangles are made twice); one height 0.055 instead of 0.022, a slope 0.47 instead of 0.16, the parts of a rectangle 5.5 instead
   of 1.2, snow of a tile 5.5 instead of 3.6.
@@ -52,3 +52,11 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   (`TerraWeaveForestPlants.h`); a single change among very many moves the rows behind it. The nearest tree takes 0.40 as before. Slower: what one sees of
   9400 plants 2014 instead of 1295, groups of 20,000 plants 2226 instead of 1141, trees in 20 m 2.2 instead of 1.1, how a tree leans 0.036 instead of 0.028,
   the wind at a place 0.055 instead of 0.034.
+- How trees are drawn (`forest_draw.fdg`: where each stands, how it turns and leans, its branches, how bright its crown is, colours of the seasons, which
+  squares are left out of the shadows; `wind_sway.fdg`: the numbers that the shaders of the wind get) is the same to the bit in 6000 frames with wrong trees
+  among them, 60,000 winds and 4000 lists of squares (`tests/fledge/forest_draw.cpp`). 2000 trees with parts that the card bends take 268 instead of 298.
+  Slower: 2000 trees with branches 1594 instead of 1317, 2000 cards 513 instead of 462, the wind of one crown 0.021 instead of 0.016.
+- What a large ground has to do when it changes or the eye moves (`ground_tasks.fdg`: tiles that a change touches, tiles to build now or later, IDs kept
+  for fine snow, the highest and lowest point of a tile and the box around it, grass near the eye) is the same to the bit in 90,000 random cases with wrong
+  ones among them (`tests/fledge/ground_tasks.cpp`). Slower: a change on 256 tiles 2.8 instead of 0.6, a step of the eye over 256 tiles 36 instead of 14,
+  400 pieces of grass 20 instead of 5, the heights of a tile 10 instead of 2.6 (each height is a call).

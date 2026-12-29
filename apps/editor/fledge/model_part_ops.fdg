@@ -1,0 +1,451 @@
+// Models from pictures, from generators and in packs for the catalog of packages. The library of models draws, measures and builds
+// (apps/editor/core/ModelPartOps.cpp); here is what a call may say, what is saved and what the answer tells.
+use game_data as data
+use ops
+
+const _PROJECT = "modeling: open a project first"
+const _LIMIT = 67108864 // bytes of a picture as base64
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "modelpart."+what, with)
+
+fn _param(a: ops.Ask, key: str) -> data.Node = data.member(a.params, key)
+
+fn _with(key: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, key, value)
+	return out
+}
+
+fn _some(from: data.Node, names: str) -> data.Node {
+	let out = data.new_object()
+	for name in split(names, " ") { if data.has_name(from, name) { data.put(out, name, data.member(from, name)) } }
+	return out
+}
+
+fn _call(name: str, with: data.Node) -> data.Node {
+	let list = data.new_list()
+	push(list.items, data.text_of(name))
+	push(list.items, with)
+	return ops.hand_over("ask", "operation", list)
+}
+
+fn _fine(answer: data.Node) -> data.Node! {
+	if data.has_name(answer, "error") { fail("modeling: "+data.text_in(answer, "error", "")) }
+	return answer
+}
+
+fn _whether(x: data.Node, otherwise: bool) -> bool = x.kind==data.TRUTH ? x.text=="true" : otherwise
+
+fn _object(x: data.Node) -> data.Node = x.kind==data.OBJECT ? x : data.new_object()
+
+// ---- generators
+
+fn _seed(a: ops.Ask) -> data.Node! {
+	let s = _param(a, "seed")
+	if s.kind==data.NOTHING { return data.number_of(1) }
+	let n = s.kind==data.NUMBER ? f64(s.text) : -1.0
+	if !(n>=0.0&&n<=2147483647.0)||n!=f64(long(n)) { fail("modeling: seed must be an integer in [0, 2147483647]") }
+	return ops.whole_node(long(n))
+}
+
+fn _wish(a: ops.Ask) -> data.Node! {
+	let options = ops.with_all(data.new_object(), _object(_param(a, "options")))
+	let path = _param(a, "path")
+	if path.kind==data.LIST||path.kind==data.OBJECT { data.put(options, "path", path) } // points or a curve
+	for key in ["vary", "expanded"] { if ops.has_param(a, key) { data.put(options, key, _param(a, key)) } }
+	let out = _with("kind", data.text_of(ops.text_param(a, "kind", "")))
+	data.put(out, "parameters", _object(_param(a, "parameters")))
+	data.put(out, "seed", _seed(a)?)
+	data.put(out, "options", options)
+	return out
+}
+
+fn _generators(a: ops.Ask) -> data.Node! {
+	if let all = ops.answer(a) { return ops.result(all) }
+	return _ask("generators", data.nothing())
+}
+
+// With a name the document becomes a source of a model, by the operations that keep its revisions.
+fn _generate(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("generate", _wish(a)?) }
+	let document = data.member(got[0], "document")
+	let out = _with("seed", _seed(a)?)
+	data.put(out, "parameters", data.member(data.member(document, "generated"), "parameters"))
+	data.put(out, "summary", data.member(got[0], "summary"))
+	if ops.text_param(a, "name", "")=="" {
+		data.put(out, "document", document)
+		return ops.result(out)
+	}
+	let with = _with("name", _param(a, "name"))
+	if len(got)==1 { return _call("modeling_get", with) }
+	if len(got)==2 {
+		if data.has_name(got[1], "error") {
+			data.put(with, "document", document)
+			return _call("modeling_create", with)
+		}
+		if _param(a, "expectedRevision").kind!=data.NUMBER { fail("modeling: model exists: pass expectedRevision to replace it") }
+		data.put(with, "expectedRevision", _param(a, "expectedRevision"))
+		let edit = _with("op", data.text_of("replace"))
+		data.put(edit, "document", document)
+		let edits = data.new_list()
+		push(edits.items, edit)
+		data.put(with, "commands", edits)
+		return _call("modeling_edit", with)
+	}
+	data.put(out, "name", _param(a, "name"))
+	data.put(out, "revision", data.member(_fine(got[2])?, "revision"))
+	return ops.result(out)
+}
+
+fn _variants(a: ops.Ask) -> data.Node! {
+	if let all = ops.answer(a) {
+		let out = _with("kind", data.text_of(ops.text_param(a, "kind", "")))
+		data.put(out, "variants", all)
+		return ops.result(out)
+	}
+	let with = _wish(a)?
+	data.put(with, "count", ops.whole_node(ops.whole_param(a, "count", long(6))))
+	data.put(with, "summary", ops.truth(_whether(_param(a, "summary"), true)))
+	data.put(with, "documents", ops.truth(!_whether(data.member(data.member(with, "options"), "expanded"), true)))
+	return _ask("variants", with)
+}
+
+// ---- pictures
+
+// The picture of a call, as base64 or as a file of the project; nothing if it has none.
+fn _picture(a: ops.Ask) -> data.Node! {
+	let path = _param(a, "picturePath")
+	let given = _param(a, "picture")
+	if given.kind==data.TEXT {
+		if len(given.text)>_LIMIT { fail("modeling: picture is larger than 48 MiB") }
+		return _with("picture", given)
+	}
+	if path.kind!=data.TEXT { return data.nothing() }
+	ops.project(a, _PROJECT)?
+	if path.text==""||len(path.text)>256||contains(path.text, "..") { fail("modeling: path must be project-relative") }
+	return _with("path", path)
+}
+
+const _MASK = "mode background threshold minArea keepLargest fillHoles"
+
+fn _view(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	let given = _param(a, "document").kind==data.OBJECT
+	if !given&&len(got)==0 { return _call("modeling_get", a.params) }
+	let state = given ? data.nothing() : _fine(got[0])?
+	if len(got)==(given ? 0 : 1) {
+		var document = ops.with_all(data.new_object(), given ? _param(a, "document") : data.member(state, "document"))
+		let set = _param(a, "parameters")
+		if set.kind==data.OBJECT { data.put(document, "parameters", ops.with_all(ops.with_all(data.new_object(), _object(data.member(document, "parameters"))), set)) }
+		let with = _with("document", document)
+		data.put(with, "view", _some(a.params, "view yaw pitch projection fov width height margin outline"))
+		let picture = _picture(a)?
+		if picture.kind==data.OBJECT {
+			ops.with_all(with, picture)
+			data.put(with, "mask", _some(a.params, _MASK))
+			let match_by = _with("fit", data.text_of(ops.text_param(a, "fit", "height")))
+			if ops.has_param(a, "bands") { data.put(match_by, "bands", _param(a, "bands")) }
+			data.put(with, "match", match_by)
+		}
+		return _ask("view", with)
+	}
+	let out = data.new_object()
+	if !given&&data.has_name(state, "revision") { data.put(out, "revision", data.member(state, "revision")) }
+	return ops.result(ops.with_all(out, got[len(got)-1]))
+}
+
+fn _reference(a: ops.Ask) -> data.Node! {
+	if let seen = ops.answer(a) {
+		let out = ops.with_all(data.new_object(), data.member(seen, "summary"))
+		data.put(out, "mask_png_base64", data.member(seen, "mask"))
+		if !data.has_name(seen, "contours") { return ops.result(out) } // the picture is empty
+		let outline = _with("kind", data.text_of("outline"))
+		data.put(outline, "depth", data.member(seen, "depth"))
+		data.put(outline, "contours", data.member(seen, "contours"))
+		data.put(out, "outline", outline)
+		let lathe = _with("kind", data.text_of("lathe"))
+		data.put(lathe, "segments", data.number_of(48))
+		data.put(lathe, "profile", data.member(seen, "profile"))
+		data.put(out, "lathe", lathe)
+		return ops.result(out)
+	}
+	let with = _picture(a)?
+	if with.kind!=data.OBJECT { fail("modeling: picture (base64) or picturePath is required") }
+	data.put(with, "mask", _some(a.params, _MASK))
+	ops.with_all(with, _some(a.params, "height tolerance"))
+	data.put(with, "samples", ops.whole_node(ops.whole_param(a, "samples", long(32))))
+	return _ask("reference", with)
+}
+
+fn _outline(a: ops.Ask) -> data.Node! {
+	if let info = ops.answer(a) { return ops.result(info) }
+	return _ask("outline", _param(a, "geometry"))
+}
+
+// ---- packs
+
+const _PACKS = "models/packs/"
+const _PACK_END = ".pack.json"
+
+// What is wrong with the id of a pack, "" if nothing.
+fn _id_fault(id: str) -> str {
+	var good = id!=""&&len(id)<=64
+	for i in 0..len(id) { good = good&&contains("abcdefghijklmnopqrstuvwxyz0123456789-", id[i..i+1]) }
+	return good ? "" : "modeling: pack id must contain lowercase letters, digits or '-'"
+}
+
+fn _pack_id(id: str) -> str! {
+	let fault = _id_fault(id)
+	if fault!="" { fail(fault) }
+	return id
+}
+
+fn _packs(a: ops.Ask) -> data.Node! {
+	ops.project(a, _PROJECT)?
+	if len(ops.answers(a))==0 { return _ask("packs", data.nothing()) }
+	let all = data.new_list()
+	for p in ops.answers(a)[0].items {
+		let spec = data.member(p, "pack")
+		let one = data.new_object()
+		// The file could not be read, or its id is wrong.
+		let fault = _id_fault(data.text_in(spec, "id", ""))
+		let wrong = spec.kind==data.NOTHING||fault=="" ? data.text_in(p, "error", "") : fault
+		if spec.kind!=data.NOTHING {
+			data.put(one, "id", data.member(spec, "id"))
+			data.put(one, "version", data.text_of(data.text_in(spec, "version", "1.0.0")))
+			data.put(one, "title", data.member(spec, "title"))
+			data.put(one, "models", data.number_of(len(data.member(spec, "models").items)))
+			if wrong=="" { data.put(one, "exported", data.member(p, "exported")) }
+		}
+		if wrong!="" {
+			data.put(one, "file", data.member(p, "file"))
+			data.put(one, "error", data.text_of(wrong))
+		}
+		push(all.items, one)
+	}
+	return ops.result(_with("packs", all))
+}
+
+// The first step of a call that names a pack, by itself or by the id of a saved one: {"pack"} or {"id"}.
+fn _named(a: ops.Ask) -> data.Node! {
+	if _param(a, "pack").kind==data.OBJECT { return _with("pack", _param(a, "pack")) }
+	let id = ops.text_param(a, "id", "")
+	if id=="" { fail("modeling: pass id of a saved pack or an inline pack object") }
+	_pack_id(id)?
+	ops.project(a, _PROJECT)?
+	return _with("id", data.text_of(id))
+}
+
+fn _pack_get(a: ops.Ask) -> data.Node! {
+	if let found = ops.answer(a) { return ops.result(found) }
+	return _ask("pack", _named(a)?)
+}
+
+fn _pack_save(a: ops.Ask) -> data.Node! {
+	let pack = _param(a, "pack")
+	if pack.kind!=data.OBJECT { fail("modeling: pack object is required") }
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("pack", _with("pack", pack)) }
+	ops.project(a, _PROJECT)?
+	let spec = data.member(got[0], "spec")
+	if len(got)==1 {
+		let names = data.new_list()
+		for m in data.member(spec, "models").items { push(names.items, data.member(m, "name")) }
+		return _ask("sources", names)
+	}
+	let path = _PACKS+_pack_id(data.text_in(spec, "id", ""))?+_PACK_END
+	let out = _with("ok", ops.truth(true))
+	data.put(out, "path", data.text_of(path))
+	data.put(out, "spec", spec)
+	return ops.publish([path], [data.indented(pack, 2)+"\n"], "", out)
+}
+
+fn _pack_export(a: ops.Ask) -> data.Node! {
+	if let made = ops.answer(a) { return ops.result(made) }
+	let with = _named(a)?
+	if _param(a, "previews").kind==data.OBJECT { data.put(with, "previews", _param(a, "previews")) }
+	return _ask("export", with)
+}
+
+// Nothing leaves this computer without the token of the summary, which a person has to agree to first.
+fn _pack_publish(a: ops.Ask) -> data.Node! {
+	let id = _pack_id(ops.text_param(a, "id", ""))?
+	ops.project(a, _PROJECT)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("exported", data.text_of(id)) }
+	if got[0].kind!=data.TEXT { fail("modeling: export the pack first (modeling_pack_export)") }
+	let args = ["--package", got[0].text]
+	if ops.has_param(a, "repo") {
+		push(args, "--repo")
+		push(args, ops.text_param(a, "repo", ""))
+	}
+	if ops.flag_param(a, "dryRun") { push(args, "--dry-run") }
+	if ops.has_param(a, "confirm") {
+		push(args, "--confirm")
+		push(args, ops.text_param(a, "confirm", ""))
+	} else {
+		push(args, "--plan")
+	}
+	return ops.tool("tools/pkg/publish_package.py", ops.words(args))
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "modeling_view",
+			about: "Render a model (name or document) from a view (front/back/left/right/top/bottom orthographic, iso or yaw/pitch "+
+				"perspective) without a GPU; with picture/picturePath also compare silhouettes: IoU, scale hints, per-band "+
+				"widths in metres and a red (picture only) / blue (model only) overlay.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""document"":{""type"":""object""},"+
+				@"""parameters"":{""type"":""object""},""view"":{""type"":""string"",""enum"":[""front"",""back"",""left"","+
+				@"""right"",""top"",""bottom"",""iso"",""custom""]},""yaw"":{""type"":""number""},""pitch"":{""type"":""number""},"+
+				@"""projection"":{""type"":""string"",""enum"":[""ortho"",""perspective""]},""fov"":{""type"":""number""},"+
+				@"""width"":{""type"":""integer""},""height"":{""type"":""integer""},""margin"":{""type"":""number""},"+
+				@"""outline"":{""type"":""boolean""},""picture"":{""type"":""string"",""description"":""base64 PNG/JPEG (or a "+
+				@"data: URL)""},""picturePath"":{""type"":""string"",""description"":""project-relative PNG/JPEG""},"+
+				@"""fit"":{""type"":""string"",""enum"":[""height"",""width"",""stretch""]},""bands"":{""type"":""integer""},"+
+				@"""mode"":{""type"":""string"",""enum"":[""auto"",""alpha"",""color""]},""background"":{""type"":""array""},"+
+				@"""threshold"":{""type"":""integer""},""minArea"":{""type"":""number""},""keepLargest"":{""type"":""boolean""},"+
+				@"""fillHoles"":{""type"":""boolean""},""tolerance"":{""type"":""number""},""samples"":{""type"":""integer""},"+
+				@"""geometry"":{""type"":""object""}}}",
+			needs: "",
+			run: _view,
+		},
+		ops.Op {
+			name: "modeling_reference",
+			about: "Read a picture's silhouette (transparent or plain background): box, aspect, width profile, notes, a mask "+
+				"preview, outline contours in metres (scaled to height) for geometry kind \"outline\", and a lathe profile for "+
+				"kind \"lathe\".",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""document"":{""type"":""object""},"+
+				@"""parameters"":{""type"":""object""},""view"":{""type"":""string"",""enum"":[""front"",""back"",""left"","+
+				@"""right"",""top"",""bottom"",""iso"",""custom""]},""yaw"":{""type"":""number""},""pitch"":{""type"":""number""},"+
+				@"""projection"":{""type"":""string"",""enum"":[""ortho"",""perspective""]},""fov"":{""type"":""number""},"+
+				@"""width"":{""type"":""integer""},""height"":{""type"":""integer""},""margin"":{""type"":""number""},"+
+				@"""outline"":{""type"":""boolean""},""picture"":{""type"":""string"",""description"":""base64 PNG/JPEG (or a "+
+				@"data: URL)""},""picturePath"":{""type"":""string"",""description"":""project-relative PNG/JPEG""},"+
+				@"""fit"":{""type"":""string"",""enum"":[""height"",""width"",""stretch""]},""bands"":{""type"":""integer""},"+
+				@"""mode"":{""type"":""string"",""enum"":[""auto"",""alpha"",""color""]},""background"":{""type"":""array""},"+
+				@"""threshold"":{""type"":""integer""},""minArea"":{""type"":""number""},""keepLargest"":{""type"":""boolean""},"+
+				@"""fillHoles"":{""type"":""boolean""},""tolerance"":{""type"":""number""},""samples"":{""type"":""integer""},"+
+				@"""geometry"":{""type"":""object""}}}",
+			needs: "",
+			run: _reference,
+		},
+		ops.Op {
+			name: "modeling_outline",
+			about: "Check a text / svg / outline geometry before adding it (size, regions, holes, points, triangles, applied bevel, "+
+				"warnings such as missing glyphs or skipped SVG elements); always lists the built-in fonts.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""document"":{""type"":""object""},"+
+				@"""parameters"":{""type"":""object""},""view"":{""type"":""string"",""enum"":[""front"",""back"",""left"","+
+				@"""right"",""top"",""bottom"",""iso"",""custom""]},""yaw"":{""type"":""number""},""pitch"":{""type"":""number""},"+
+				@"""projection"":{""type"":""string"",""enum"":[""ortho"",""perspective""]},""fov"":{""type"":""number""},"+
+				@"""width"":{""type"":""integer""},""height"":{""type"":""integer""},""margin"":{""type"":""number""},"+
+				@"""outline"":{""type"":""boolean""},""picture"":{""type"":""string"",""description"":""base64 PNG/JPEG (or a "+
+				@"data: URL)""},""picturePath"":{""type"":""string"",""description"":""project-relative PNG/JPEG""},"+
+				@"""fit"":{""type"":""string"",""enum"":[""height"",""width"",""stretch""]},""bands"":{""type"":""integer""},"+
+				@"""mode"":{""type"":""string"",""enum"":[""auto"",""alpha"",""color""]},""background"":{""type"":""array""},"+
+				@"""threshold"":{""type"":""integer""},""minArea"":{""type"":""number""},""keepLargest"":{""type"":""boolean""},"+
+				@"""fillHoles"":{""type"":""boolean""},""tolerance"":{""type"":""number""},""samples"":{""type"":""integer""},"+
+				@"""geometry"":{""type"":""object""}}}",
+			needs: "",
+			run: _outline,
+		},
+		ops.Op {
+			name: "modeling_generators",
+			about: "List parametric generators (building, room, stairs, fence, tree, bush, rock): styles, parameters with defaults, "+
+				"limits and the variation range drawn by the seed when a parameter is not given.",
+			schema: @"{""properties"":{""kind"":{""type"":""string"",""enum"":[""building"",""room"",""stairs"",""fence"",""tree"","+
+				@"""bush"",""rock""]},""parameters"":{""type"":""object""},""seed"":{""type"":""integer"",""minimum"":0,"+
+				@"""maximum"":2147483647},""count"":{""type"":""integer"",""minimum"":1,""maximum"":64},"+
+				@"""vary"":{""type"":""boolean""},""expanded"":{""type"":""boolean""},""path"":{""type"":[""array"",""object""]},"+
+				@"""options"":{""type"":""object""},""name"":{""type"":""string""},""expectedRevision"":{""type"":""integer""},"+
+				@"""summary"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _generators,
+		},
+		ops.Op {
+			name: "modeling_generate",
+			about: "Generate a model document from kind + parameters + seed (same inputs = same model). Unspecified parameters vary "+
+				"with the seed unless vary=false; expanded=false returns one compact generator node. With name, save it as a "+
+				"model source (expectedRevision when the model exists).",
+			schema: @"{""properties"":{""kind"":{""type"":""string"",""enum"":[""building"",""room"",""stairs"",""fence"",""tree"","+
+				@"""bush"",""rock""]},""parameters"":{""type"":""object""},""seed"":{""type"":""integer"",""minimum"":0,"+
+				@"""maximum"":2147483647},""count"":{""type"":""integer"",""minimum"":1,""maximum"":64},"+
+				@"""vary"":{""type"":""boolean""},""expanded"":{""type"":""boolean""},""path"":{""type"":[""array"",""object""]},"+
+				@"""options"":{""type"":""object""},""name"":{""type"":""string""},""expectedRevision"":{""type"":""integer""},"+
+				@"""summary"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _generate,
+		},
+		ops.Op {
+			name: "modeling_variants",
+			about: "Generate count (1..64) seeded variants of one generator description and report each seed, its drawn parameters "+
+				"and its size / triangles; summary=false skips the builds, documents are included only when expanded=false "+
+				"(compact) to keep replies small.",
+			schema: @"{""properties"":{""kind"":{""type"":""string"",""enum"":[""building"",""room"",""stairs"",""fence"",""tree"","+
+				@"""bush"",""rock""]},""parameters"":{""type"":""object""},""seed"":{""type"":""integer"",""minimum"":0,"+
+				@"""maximum"":2147483647},""count"":{""type"":""integer"",""minimum"":1,""maximum"":64},"+
+				@"""vary"":{""type"":""boolean""},""expanded"":{""type"":""boolean""},""path"":{""type"":[""array"",""object""]},"+
+				@"""options"":{""type"":""object""},""name"":{""type"":""string""},""expectedRevision"":{""type"":""integer""},"+
+				@"""summary"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _variants,
+		},
+		ops.Op {
+			name: "modeling_pack_list",
+			about: "List the asset pack definitions of the open project (models/packs/<id>.pack.json): id, version, title, models "+
+				"and whether an export exists in Builds/packages/models/<id>/.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""pack"":{""type"":""object""},""previews"":{""type"":""object""},"+
+				@"""repo"":{""type"":""string""},""confirm"":{""type"":""string""},""dryRun"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _packs,
+		},
+		ops.Op {
+			name: "modeling_pack_get",
+			about: "Read a saved asset pack definition (models/packs/<id>.pack.json) with its defaults filled in (spec).",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""pack"":{""type"":""object""},""previews"":{""type"":""object""},"+
+				@"""repo"":{""type"":""string""},""confirm"":{""type"":""string""},""dryRun"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _pack_get,
+		},
+		ops.Op {
+			name: "modeling_pack_save",
+			about: "Validate and save an asset pack definition to models/packs/<id>.pack.json. pack: {id, version, title, summary, "+
+				"description (+ -ru, -de, ... translations), license (MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, Zlib, CC0-1.0,"+
+				" CC-BY-4.0, OFL-1.1), authors, homepage, tags, dependencies, mount, models [{name, title, title-ru}], lod "+
+				"({levels:[{ratio,maxPixels}]} for documents without their own chain, or false), includeSources, thumbnails}. "+
+				"Every model must exist in models/source/.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""pack"":{""type"":""object""},""previews"":{""type"":""object""},"+
+				@"""repo"":{""type"":""string""},""confirm"":{""type"":""string""},""dryRun"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _pack_save,
+		},
+		ops.Op {
+			name: "modeling_pack_export",
+			about: "Build a catalog asset pack (AIVERSE-PACKAGES category models, schema 2) from a saved pack (id) or an inline "+
+				"pack: every model is built and exported as GLB with its LOD chain, plus catalog.json (triangles per LOD, bounds,"+
+				" document hashes), editable sources, thumbnails, preview.jpg contact sheet, README.md and aiverse.package.json, "+
+				"written to Builds/packages/models/<id>/ (replaced). previews: optional {modelName: base64 PNG/JPEG} of real "+
+				"engine frames (Studio passes modeling_preview frames); models without one get an offline thumbnail. Writes "+
+				"nothing outside that folder and publishes nothing.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""pack"":{""type"":""object""},""previews"":{""type"":""object""},"+
+				@"""repo"":{""type"":""string""},""confirm"":{""type"":""string""},""dryRun"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _pack_export,
+		},
+		ops.Op {
+			name: "modeling_pack_publish",
+			about: "Publish an exported asset pack (Builds/packages/models/<id>/) to the package catalog as a pull request to "+
+				"AIVERSE-PACKAGES (repo, default chromealex/AIVERSE-PACKAGES; a fork is used when you are not its owner). Needs "+
+				"the user's confirmation: a call without confirm only checks the folder and returns the summary (files, sizes, "+
+				"target folder, branch) and a confirm token; show that summary to the user and call again with confirm set to "+
+				"the token ONLY after the user explicitly agreed. dryRun:true clones the catalog, runs its check and commits "+
+				"locally without pushing. Needs git and the gh CLI signed in.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""pack"":{""type"":""object""},""previews"":{""type"":""object""},"+
+				@"""repo"":{""type"":""string""},""confirm"":{""type"":""string""},""dryRun"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _pack_publish,
+		},
+	]
+}
