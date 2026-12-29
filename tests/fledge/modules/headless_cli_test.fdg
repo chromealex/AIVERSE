@@ -27,12 +27,20 @@ test "headless records a game and resumes to the same checksum" {
 	assert len(split(str(files["ticks"]), "\n"))==61
 	let check = _run(files, ["--replay", "a.rpl"])
 	assert check.out=="Replay OK: 60 ticks, 0 commands, 3 checkpoints"&&check.code==0
+	let report = _run(files, ["--replay", "a.rpl", "--desync-report", "a.bin", "--at", "20", "--detail", "2", "--with-state"])
+	assert report.code==0&&starts_with(report.out, "Desync report: tick 20,")
+	let diff = _run(files, ["--desync-diff", "a.bin", "a.bin"])
+	assert diff.code==0&&ends_with(diff.out, "no difference")
 	let next = _run(files, ["--seed", "7", "--max-seconds", "3", "--load", "a.sav", "--checksum-log", "after"])
 	assert next.code==0&&starts_with(next.out, "Loaded a.sav: t=2s\n")
 	assert contains(next.out, "  t=   3s | ")&&contains(next.out, " u=  0 s= 1")
 	assert split(str(files["after"]), "\n")[1]==log[3]
+	let proof = _run(files, ["--seed", "7", "--max-seconds", "3", "--verify-restore-at", "1", "--verify-restore-ticks", "10", "--cow-snapshots", "--dump", "--profile"])
+	assert proof.code==0&&contains(proof.out, "Restore OK (fresh serialized): 10 per-tick checks, from tick 20")
+	assert contains(proof.out, "  Player 1: hall=1")&&contains(proof.out, "Profile (60 ticks, systems ")
+	assert ends_with(proof.out, "Checksum: "+split(log[3], " ")[1])
+	assert _run(files, ["--verify-restore-at", "1", "--verify-restore-ticks", "0"]).code==2
 	files["demo/map.json"] = bytes.letters("{}")
 	assert _run(files, ["--replay", "a.rpl"]).error=="replay: data files changed"
 	assert _run(files, ["--replay", "absent"]).code==2
-	assert _run(files, ["--playtest", "runs"]).code==2
 }

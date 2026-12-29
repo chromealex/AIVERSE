@@ -3,6 +3,7 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-headless-modes.md",
     "engine/fledge/game/headless_softlock.fdg",
     "engine/fledge/softlock_map.fdg",
     "tests/fledge/modules/headless_softlock_test.fdg",

@@ -6,10 +6,22 @@ use game/game_core
 use game/num
 use game/pools
 use game/sides
+use game/raid
+use game/raid_queries
+use game/progression
 use headless_report
 use places
+use game/headless_generate as generate
 use game/headless_project as projects
+use game/headless_actor as actors
+use game/headless_bench as benches
+use game/headless_restore as restore
+use game/headless_playtest as observed
+use game/pairs
+use game_data as data
 use game/headless_replay as files
+use game/headless_desync as diagnose
+use game/headless_twins as twins
 use game/headless_save as saves
 use game/headless_sums as sums
 use game/match_run as sim
@@ -69,30 +81,141 @@ fn _report(lines: [str], r: sim.Run, rep: replay.Replay, events: {int: int}, ms:
 		push(lines, $"Player: slot={p.slot} name={p.name} team={p.team} alive={alive} commands={get(counts, p.slot, 0)}")
 	}
 	push(lines, $"Events: spawned={get(events, ev.EV_SPAWNED, 0)} died={get(events, ev.EV_DIED, 0)} attacks={get(events, ev.EV_ATTACK, 0)} trained={get(events, ev.EV_TRAIN_DONE, 0)} built={get(events, ev.EV_BUILD_DONE, 0)} gathered={get(events, ev.EV_GATHERED, 0)} captured={get(events, ev.EV_CAPTURED, 0)}")
+	let g = r.g
+	if raid_queries.raid_active(g)&&raid.raid_store(g)!=none {
+		for at in sides.having(g, g.raid_player) {
+			let p = sides.of(g, g.raid_player, at)
+			push(lines, "Raid receipt: "+(p.receipt=="" ? raid.raid_receipt_json(g, p) : p.receipt))
+		}
+	}
+	if progression.progression_config(g)==none { return }
+	let store = progression.progression_store(g)
+	if store==none { return }
+	let st = pairs.the(store)
+	let defs = pairs.the(progression.progression_rules(g)).defs
+	for player in pairs.in_order_of_keys(st.perks.players) {
+		let p = st.perks.players[player]
+		let perks: [str] = []
+		for o in p.mods {
+			push(perks, has(defs.perks, o.perk)&&defs.perks[o.perk].key!="" ? defs.perks[o.perk].key : str(o.perk))
+		}
+		var recruits: long = 0
+		for slot in pairs.in_order_of_keys(p.recruits) {
+			if slot>0 { recruits += p.recruits[slot] }
+		}
+		let kills = player>=0&&player<sides.sides_of(g, g.side_progression) ? sides.of(g, g.side_progression, player).kills : 0
+		let names = join(perks, ",")
+		push(lines, $"Progression: player={player} level={p.level} xp={p.xp} kills={kills} perks=[{names}] recruits={recruits} orbs={len(st.pickups.orbs)}")
+	}
 }
 
-fn _play(a: options.Args, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply! {
+fn _dump(lines: [str], r: sim.Run) {
+	let g = r.g
+	if !game_core.has_grid(g) {
+		push(lines, "  --dump: no unit list, voxel projects run without the grid state")
+		return
+	}
+	let rules = game_core.rules(g)
+	for p in sim.seats(r) {
+		let counts: {str: int} = {}
+		let buildings: [str] = []
+		let workers: [str] = []
+		for i in 0..len(g.unit.owner) {
+			let e = g.unit.owner[i]
+			let owner = pools.row(g.owner, e)
+			if owner<0||g.owner.data[owner].player!=p.slot { continue }
+			let t = rules.types[g.unit.data[i].type_]
+			counts[t.id] = get(counts, t.id, 0)+1
+			let foot = pools.row(g.footprint, e)
+			if foot>=0 {
+				let f = g.footprint.data[foot]
+				push(buildings, $"    {t.id} [{f.x},{f.y} {f.w}x{f.h}]")
+			}
+			let order = pools.row(g.orders, e)
+			let at = pools.row(g.transform, e)
+			if !t.worker||order<0||at<0 { continue }
+			let q = g.orders.data[order].queue
+			let v = g.transform.data[at].pos
+			let kind = len(q)==0 ? -1 : ev.ordinal_order_type(q[0].type_)
+			let state = len(q)==0 ? -1 : q[0].state
+			push(workers, $"    {t.id} at ({places.fixed(num.float(v.x), 1)}, {places.fixed(num.float(v.z), 1)}) order={kind} state={state}")
+		}
+		push(lines, "  "+p.name+":"+join(map(pairs.in_order_of_keys(counts), k => $" {k}={counts[k]}"), ""))
+		let eco = sides.of(g, g.player_economy, p.slot)
+		var income = "    income:"
+		for i in 0..len(rules.resources) {
+			income += $" {rules.resources[i].id}={places.fixed(num.float(eco.income[i]), 2)}/s"
+		}
+		income += $"  supply {num.cut(eco.supply_used)}/{num.cut(eco.supply_cap)}"
+		let foundation = game_core.state(g).grid.foundation
+		if len(foundation)>0 {
+			var paved = 0
+			for x in foundation { if x==p.slot { paved++ } }
+			income += $"  concrete {paved}"
+		}
+		push(lines, income)
+		pairs.append(lines, buildings)
+		pairs.append(lines, workers)
+	}
+}
+
+fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply! {
 	let text: fn(str) -> str! = path => str(read(path)?)
-	let mode = options.mode(a, false)
-	if mode=="replay"&&a.desync_report=="" {
+	let actor = options.needs_project(a)&&data.text_in(data.parse(text(a.project+"/game.json")?)?, "module", "game")=="actor"
+	let mode = options.mode(a, actor)
+	if mode=="lua-twin-parity" {
+		let reply = twins.run(a, text)?
+		return Reply { code: reply.code, out: reply.out, error: reply.error }
+	}
+	if mode=="actor" { return Reply { code: 0, out: actors.play(a, read, write)?, error: "" } }
+	if mode=="desync-diff"||mode=="replay"&&a.desync_report!="" {
+		let reply = diagnose.run(a, build, read, write)
+		return Reply { code: reply.code, out: reply.out, error: reply.error }
+	}
+	if mode=="replay" {
 		if let bytes = read(a.replay) {
 			let answer = files.play(bytes, build, text, rep => projects.restore(rep, text))
 			return Reply { code: answer.code, out: answer.out, error: answer.error }
 		} else _ { return Reply { code: 2, out: "", error: "replay: cannot open "+a.replay } }
 	}
 	let part = options.play_mode(a)
-	if mode!="play"||(part!="match"&&part!="setup")||a.verify_restore||a.generate!=""||a.profile||a.dump||a.cow_snapshots||a.gen_out!="" {
-		fail("this headless mode still needs the native runner")
+	if mode=="play" { generate.stage(a, read, write)? }
+	if mode=="playtest-report"||mode=="play"&&(part=="playtest"||part=="softlock") {
+		var prefix = ""
+		if mode=="play"&&(a.generate!=""||a.gen_out!="") {
+			let note = generate.report(a, projects.open(a, text)?.generated, write)?
+			if note!="" { prefix = note+"\n" }
+		}
+		let reply = observed.run(a, build, read, write)?
+		return Reply { code: reply.code, out: prefix+reply.out, error: reply.error }
 	}
+	if mode!="play" { fail("unknown headless mode "+mode) }
+	let setup = time.monotonic()
 	let project = projects.open(a, text)?
-	if part=="setup" { return Reply { code: 0, out: "", error: "" } }
-	let r = project.run
-	let rep = files.recording(r, build, project.module, project.rules_path, project.map_path, text)
 	let lines: [str] = []
+	let r = project.run
+	if !a.quiet&&(a.bench_paths>0||data.member(data.parse(text(project.map_path)?)?, "world").kind==data.OBJECT) {
+		let cost = places.fixed(f64(time.monotonic()-setup)/1000000.0, 0)
+		push(lines, $"Setup: {cost} ms")
+	}
+	let generated = generate.report(a, project.generated, write)?
+	if generated!="" { push(lines, generated) }
+	if part=="setup" { return Reply { code: 0, out: join(lines, "\n"), error: "" } }
+	if starts_with(part, "bench-") {
+		let reply = benches.run(r, a, histogram)
+		if reply.out!="" { push(lines, reply.out) }
+		return Reply { code: reply.code, out: join(lines, "\n"), error: reply.error }
+	}
+	if a.profile { r.clock = [time.monotonic] }
+	let rep = files.recording(r, build, project.module, project.rules_path, project.map_path, text)
 	if a.load_file!="" {
 		if let note = saves.load(r, a.load_file, read) {
 			if !a.quiet { push(lines, note) }
 		} else why { return Reply { code: 2, out: why, error: "" } }
+	}
+	let verification = match restore.begin(a, r, () => projects.open(a, text)?.run) {
+		ok(value) => value
+		err(why) => return Reply { code: 2, out: join(lines, "\n"), error: why }
 	}
 	let limit = (a.max_seconds*r.g.tick_rate)&4294967295
 	let seats = sim.seats(r)
@@ -101,21 +224,31 @@ fn _play(a: options.Args, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8
 	if !a.quiet { push(lines, $"Match: {project.map_path}  seed={a.seed}") }
 	let start = time.monotonic()
 	while sim.result(r)==0&&r.g.tick<limit {
+		restore.before(verification, r)?
+		sim.before_write(r)
 		for p in seats { bots.computer_player_update(r.g, p.slot, unchecked(long(a.seed))) }
 		let before = a.tick_times!="" ? time.monotonic() : long(0)
 		if !sim.step(r) { fail("cannot step match") }
 		if a.tick_times!="" { push(times, $"{r.g.tick} {(time.monotonic()-before)/1000}\n") }
 		for e in r.g.events { events[e.type_] = get(events, e.type_, 0)+1 }
+		if !restore.after(verification, r, lines) { return Reply { code: 1, out: join(lines, "\n"), error: "" } }
 		sums.observe(rep, r)
 		if !a.quiet&&r.g.tick%(r.g.tick_rate*60)==0 { _status(lines, r) }
 		if a.save_at>0&&r.g.tick==a.save_at*r.g.tick_rate&&a.save_file!="" {
 			push(lines, saves.save(r, a.save_file, write)?)
 		}
 	}
+	let end = restore.finish(verification, r)
+	if end.code!=0 { return Reply { code: end.code, out: join(lines, "\n"), error: end.error } }
 	let ms = f64(time.monotonic()-start)/1000000.0
 	sums.finish(rep, r)
 	if !a.quiet { _status(lines, r) }
 	_report(lines, r, rep, events, ms)
+	if a.dump { _dump(lines, r) }
+	if a.profile {
+		let profile = headless_report.profile(map(r.systems, s => s.name), r.times, r.g.tick)
+		push(lines, profile[..len(profile)-1])
+	}
 	if a.tick_times!="" { write(a.tick_times, match_bytes.letters(join(times, ""))) }
 	sums.write_log(rep, a.checksum_log, write)
 	push(lines, sums.summary(rep))
@@ -128,7 +261,11 @@ fn _play(a: options.Args, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8
 }
 
 fn run(args: [str], default_project, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply {
+	return run_with_hist(args, default_project, build, read, write, false)
+}
+
+fn run_with_hist(args: [str], default_project, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, histogram: bool) -> Reply {
 	if let a = options.parse(args, default_project) {
-		if let reply = _play(a, build, read, write) { return reply } else why { return _error(why) }
+		if let reply = _play(a, build, histogram, read, write) { return reply } else why { return _error(why) }
 	} else why { return _error(why) }
 }

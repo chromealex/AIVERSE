@@ -434,3 +434,10 @@ Fledge executable and needs permission to link a directory.
 Connect the existing softlock search, puzzle verdicts and report renderer to
 the initial ECS state in `game/headless_softlock.fdg`. Compare with the native
 vault, trigger and puzzle fixtures before selecting the new runner.
+
+## Additional headless modes
+
+Wire actor runs, observed matches, report aggregation, dead-end checks,
+navigation benchmarks, restore verification and normal-match profile and
+unit output into the standalone host. Check the same CLI against native
+output before retiring any entry point.

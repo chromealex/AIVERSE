@@ -39,6 +39,14 @@ def compare(native, fledge, project, root):
         assert int.from_bytes(data[start - 4:start], "little") == len(data) - start
         prefixes.append(data[:start - 4])
     assert prefixes[0] == prefixes[1]
+    # Exercise native and Fledge rollback including the first bot write after sharing.
+    def rollback(program):
+        lines = run(program, "--cow-snapshots", "--verify-restore-at", "4",
+                    "--verify-restore-ticks", "40", "--dump")
+        assert report(lines) == reference
+        assert sum(line.startswith("Restore OK") for line in lines) == 3
+        return [line for line in lines if line.startswith(("Restore OK", "  "))]
+    assert rollback(native) == rollback(fledge)
     for program, other in ((native, "fledge"), (fledge, "native")):
         playback = run(program, "--replay", other + ".rpl")
         assert re.fullmatch(r"Replay OK: 300 ticks, [1-9][0-9]* commands, 15 checkpoints", playback[-1])
