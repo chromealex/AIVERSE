@@ -53,6 +53,7 @@ use heat
 use json
 use json_tree
 use lamp_cells
+use lamp_draw
 use lamp_frame
 use lamp_grid
 use lamp_choice
@@ -4724,3 +4725,45 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 }
 
 @export(nemi_fdg_ground_seam_good) fn ground_seam_good(x_high, z_high, x_low, z_low, height: f32) -> bool { return ground_triangle.seam_good(x_high, z_high, x_low, z_low, height) }
+
+// ---- lamps on the graphics card
+
+@export(nemi_fdg_lamps_make) fn lamps_make(door: ptr, own: [u32], texts: [str]) -> bool = lamp_draw.make(gpu.Gpu { door }, own, texts)
+
+@export(nemi_fdg_lamps_whole) fn lamps_whole(own: [u32], map: bool) -> bool = lamp_draw.whole(own, map)
+
+@export(nemi_fdg_lamps_drop) fn lamps_drop(door: ptr, own: [u32]) { lamp_draw.drop(gpu.Gpu { door }, own) }
+
+@export(nemi_fdg_lamps_take) fn lamps_take(own: [u32], at: int) -> lamp_draw.LampOld = lamp_draw.take(own, at)
+
+@export(nemi_fdg_lamps_replace) fn lamps_replace(door: ptr, own: [u32], at, w, h: int, bright: bool, label, depth_label: str) -> lamp_draw.LampOld {
+	return lamp_draw.replace(gpu.Gpu { door }, own, at, w, h, bright, label, depth_label)
+}
+
+@export(nemi_fdg_lamps_cone) fn lamps_cone(door: ptr, own: [u32], size: int) -> lamp_draw.LampOld = lamp_draw.cone(gpu.Gpu { door }, own, size)
+
+@export(nemi_fdg_lamps_swap_mirrors) fn lamps_swap_mirrors(own: [u32]) { lamp_draw.swap_mirrors(own) }
+
+@export(nemi_fdg_lamps_begin_mirror) fn lamps_begin_mirror(door: ptr, own: [u32], w, h: int, clear: vec3) { lamp_draw.begin_mirror(gpu.Gpu { door }, own, w, h, clear) }
+
+@export(nemi_fdg_lamps_grid) fn lamps_grid(door: ptr, own: [u32], at: ptr, rows: int) -> lamp_draw.LampOld = lamp_draw.grid(gpu.Gpu { door }, own, at, rows)
+
+@export(nemi_fdg_lamps_change) fn lamps_change(door: ptr, own, changed: [u32], at: ptr, rows: int) -> int = lamp_draw.change(gpu.Gpu { door }, own, changed, at, rows)
+
+@export(nemi_fdg_lamps_pages) fn lamps_pages(door: ptr, own: [u32], texts: [str]) -> bool = lamp_draw.pages(gpu.Gpu { door }, own, texts)
+
+@export(nemi_fdg_lamps_map) fn lamps_map(door: ptr, own: [u32], m: lamp_draw.GroundSheet, corners: ptr, squares: int, drawn: [int], entries: [f32]) -> int {
+	return lamp_draw.map(gpu.Gpu { door }, own, m, corners, squares, drawn, entries)
+}
+
+@export(nemi_fdg_lamps_dark_spots) fn lamps_dark_spots(door: ptr, own: [u32], spots: [lamp_frame.DarkSpot], view: [f32], out: [lamp_frame.GlowCorner], at: ptr) {
+	lamp_draw.dark_spots(gpu.Gpu { door }, own, spots, view, out, at)
+}
+
+@export(nemi_fdg_lamps_glows) fn lamps_glows(door: ptr, own: [u32], lamps, more: [lamp_frame.PointLamp], right, up: vec3, view: [f32], out: [lamp_frame.GlowCorner], at: ptr) -> lamp_draw.LampGlows {
+	return lamp_draw.glows(gpu.Gpu { door }, own, lamps, more, right, up, view, out, at)
+}
+
+@export(nemi_fdg_lamps_bind) fn lamps_bind(door: ptr, own: [u32], block: [f32], block_slot, light, light_slot, mirror_slot: int, mirrored: bool) {
+	lamp_draw.bind(gpu.Gpu { door }, own, block, block_slot, light, light_slot, mirror_slot, mirrored)
+}
