@@ -35,6 +35,17 @@ extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
 extern fn _floats_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
 extern fn _ints_at(a: [int], from: long) -> ptr = "fdg_c_offset"
 
+// Numbers and bytes as they lie in the file, from byte `at` of `to` on.
+fn lay_floats(to: [u8], at: int, all: [f32]) {
+	if len(all)>0 { _copy(_at(to, long(at)), _floats_at(all, 0), long(len(all))*4) }
+}
+fn lay_ints(to: [u8], at: int, all: [int]) {
+	if len(all)>0 { _copy(_at(to, long(at)), _ints_at(all, 0), long(len(all))*4) }
+}
+fn lay_bytes(to: [u8], at: int, all: [u8]) {
+	if len(all)>0 { _copy(_at(to, long(at)), _at(all, 0), long(len(all))) }
+}
+
 struct _Glb {
 	bytes: [u8] // has room for all; so many are written:
 	size: int

@@ -18,16 +18,8 @@ struct NereidVisualWind {
         return {east,north,gust,coupling};
     }
 };
-inline NereidVisualWind normalizeNereidWind(NereidVisualWind in) {
-    auto limit=[](float v,float low,float high) {
-        return std::isfinite(v)?std::clamp(v,low,high):low;
-    };
-    in.east=limit(in.east,-100.f,100.f);
-    in.north=limit(in.north,-100.f,100.f);
-    in.gust=limit(in.gust,0.f,1.f);
-    in.coupling=limit(in.coupling,0.f,1.f);
-    return in;
-}
+// Into the bounds above; what is no number becomes the least. Fledge: engine/fledge/water_scene.fdg.
+NereidVisualWind normalizeNereidWind(NereidVisualWind in);
 // Adapter for PHYSIS and any other weather/physics implementation which
 // produces a deterministic Fixed Vec3 wind and gust. Rendering converts
 // to float only after the host's ECS read barrier.

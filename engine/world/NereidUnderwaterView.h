@@ -26,6 +26,10 @@ struct NereidUnderwaterView {
     float silt=0; // authored turbidity of the winning body, 0..1
 };
 
+// Share of the picture that is under water, and of the light that comes through it (engine/fledge/water_scene.fdg).
+float nereidUnderwaterBlend(double depth);
+float nereidUnderwaterLight(double depth,float absorption);
+
 // Priority semantics follow shared NEREID samples where possible, but only
 // fully submerged camera volumes participate in this *visual* view query.
 template<class EachFn>
@@ -59,15 +63,14 @@ inline NereidUnderwaterView sampleNereidUnderwaterFrom(
     out.silt=std::clamp(winner->style.turbidity,0.f,1.f);
     out.submerged=camera.y<body.surfaceY;
     const double signedDepth=(body.surfaceY-camera.y).toDouble();
-    out.surfaceBlend=float(std::clamp(0.5+signedDepth/0.8,0.0,1.0));
+    out.surfaceBlend=nereidUnderwaterBlend(signedDepth);
     out.waterId=winnerId;
     out.waterSurfaceY=body.surfaceY.toDouble();
     out.depthMetres=std::max(0.0,signedDepth);
     // The spectral sea draws the water between the eye and what it sees itself: nothing is left for the compositor.
     if(winner->waves.enabled){out.surfaceBlend=0;out.silt=0;return out;}
     out.absorption=std::clamp(style.absorption,0.f,4.f);
-    out.transmission=float(std::exp(-std::clamp(out.depthMetres,0.0,10000.0)*
-                                     double(out.absorption)));
+    out.transmission=nereidUnderwaterLight(out.depthMetres,out.absorption);
     out.deepR=std::clamp(style.deepR,0.f,1.f);
     out.deepG=std::clamp(style.deepG,0.f,1.f);
     out.deepB=std::clamp(style.deepB,0.f,1.f);

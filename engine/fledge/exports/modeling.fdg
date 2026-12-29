@@ -7,6 +7,7 @@ use document_tools
 use element_mesh
 use fur_coat
 use game_data as data
+use glb_model
 use glyphs
 use joint_reach
 use mesh_brush
@@ -15,6 +16,7 @@ use mesh_field
 use model_build
 use model_draft
 use model_given
+use model_pack
 use model_scene
 use model_shape
 use outline_shape
@@ -311,3 +313,17 @@ fn _drawn(d: outline_shape.Drawn, end: fn(int), note: fn(str)) -> [curves.Flat] 
 		materials: map(all[1].items, x => x.text), colours: colours }
 	return data.write(scene_tools.seen(what, s, all[2..len(all)])?)
 }
+
+// The model as a .glb file. `rows` is the document that glb_model.write takes.
+@export(nemi_fdg_modeling_glb) fn modeling_glb(texts: [u8], rows: [data.TextSpot], vertices: [model_draft.DraftVertex], corners: [int], floats: [f32], pictures: [u8]) -> [u8]! {
+	return glb_model.write(data.tree(texts, texts, rows, 0), glb_model.Lying { vertices: vertices, corners: corners, floats: floats, pictures: pictures })
+}
+
+// The pictures of a package of models (model_pack.fdg).
+@export(nemi_fdg_modeling_thumbnail) fn modeling_thumbnail(at: [mat4], pieces: [model_scene.ScenePiece], corners: [int], vertices: [model_draft.DraftVertex], colours: [vec4], wide, high: int, view: [mat4], eye: vec3) -> [u8]! {
+	return model_pack.thumbnail(model_scene.Scene { names: [], parents: [], meshes: [], at: at, pieces: pieces, corners: corners, vertices: vertices, bones: [], materials: [], colours: colours }, wide, high, view[0], eye)
+}
+@export(nemi_fdg_modeling_tile) fn modeling_tile(from: [u8], from_wide, from_high, channels, wide, high: int) -> [u8]! = model_pack.tile(from, from_wide, from_high, channels, wide, high)
+@export(nemi_fdg_modeling_tile_side) fn modeling_tile_side(models: int) -> int = model_pack.tile_side(models)
+@export(nemi_fdg_modeling_sheet) fn modeling_sheet(models: int, tiles: [u8]) -> [u8]! = model_pack.sheet(models, tiles)
+@export(nemi_fdg_modeling_mark) fn modeling_mark(content: [u8]) -> str = model_pack.mark(content)

@@ -45,7 +45,18 @@ Fifth part, the same day:
   `Edges.cpp`, `Recipes.cpp` and `Joints.cpp` are gone. `parseJoints`, `jointMatrix` and `basisRotation` have no C++ name any more, only these files called them:
   `document_joints.joints_of`, `document_joints.matrix`, `model_space.upright`.
 
+Sixth part, the same day:
+
+- `glb_model.fdg` writes a model as a `.glb` file (`Export.cpp` lists the model for it), `model_pack.fdg` makes packages of models: the description, the catalog, the manifest, the
+  readme, the sheet and the pictures of models (`AssetPack.cpp` keeps the order of the work). `model_moments.fdg` gives a model at a moment and makes a clip of a graph.
+- PNG and JPEG files are still written by `stb_image_write` in `Export.cpp` and `AssetPack.cpp`: `use image` of Fledge brings a C library that `generate.py` refuses for WebAssembly.
+  When Fledge has a writer of its own these two calls go.
+- `Script.cpp` stays: it is the bridge from Lua, in which authors write scripts of models, to `document_tools.fdg`.
+
 ## Checked
+
+- `exported`, `packs` and `moments` in `tests/fledge/model_shapes.cpp`: 600 GLB files with random names, pictures, materials and shapes, 4000 package descriptions (about 1500 good
+  ones), 60 pictures of models, 12 whole packages with 1 to 38 models and 400 samples and clips are the same byte by byte, errors included.
 
 - `questions` in `tests/fledge/model_shapes.cpp`: 6344 answers to random and spoiled questions of 14 kinds are the same bit by bit, errors included. The test keeps the first 2000
   turns. The tests `modeling_physics`, `joints`, `edges`, `sculpt`, `viewport`, `parts`, `generators`, `script` and `examples` pass.
@@ -70,4 +81,4 @@ WebAssembly, MSVC, macOS, iOS, Android.
 
 ## Next
 
-Of `libraries/modeling`: export, packs, scripts, sampling of clips. The CPU animation of `engine/render` (`AnimationGraph`, `Animation`, ...) is Fledge already, its C++ only calls.
+Of `libraries/modeling` nothing but the writers of pictures above. The CPU animation of `engine/render` (`AnimationGraph`, `Animation`, ...) is Fledge already, its C++ only calls.

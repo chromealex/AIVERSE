@@ -1,0 +1,150 @@
+// The lens of close views of surfaces, drawn after frames were brought together (engine/render/Prisma.cpp): what is far behind the sharp part
+// gets blurred. The numbers are those of lens_focus.fdg. A picture of one point follows the distance that the middle of the view has; each
+// view has two that take turns. How many samples are taken may depend on the time that the graphics card needed for the view.
+use gpu
+use gpu_draw as draw
+use lens_focus as lens
+use post_draw
+use post_passes as passes
+use post_store as store
+
+const LENS = 32 // programs, as Prisma::Prog counts them
+const LENS_METER = 33
+const _TO_LENS = 50 // the target of the focus of a camera: only one of the two is drawn
+
+value struct LensEye {
+	time: f64
+	first, second: int // pictures of the distance, 0 before they are needed
+	now: int // which of the two holds
+	near, far, spot: f32 // what they were made with
+	flat, valid: bool
+}
+
+value struct LensFrame {
+	number, read, done: u64 // the last time that was measured: its number, the fence when it was read, the last fence that is done
+	time, ms: f64
+	turn_x, turn_y: f32 // of the scene, where its depth still has it
+	picture, black: int
+	before: bool // there was a frame before
+	timed: bool // the card gave a time
+	governed: bool // the governor is that of the frame before
+}
+
+value struct LensDrawn {
+	governor: lens.LensGovernor
+	eye: LensEye
+	ms: f64 // the time that counted, 0 if none did
+	plan: lens.LensPlan
+	spot: f32
+	picture: int // 0: nothing was drawn
+	taps, ceiling: u8
+	compact, adapts, timed: bool
+	kept: bool // the view has pictures of its own
+	metered, followed: bool // the distance was measured, and followed that of the frame before
+}
+
+fn _yes(on: bool) -> f32 = on ? 1.0 : 0.0
+
+fn _nothing(e: LensEye, g: lens.LensGovernor, p: lens.LensPlan) -> LensDrawn = LensDrawn {
+	governor: g, eye: e, ms: 0.0, plan: p, spot: 0.0, picture: 0, taps: 0, ceiling: 0, compact: false, adapts: false, timed: false, kept: false, metered: false,
+	followed: false
+}
+
+fn _pass(d: post_draw.Drawing, to, depth, width, height, pipeline: int, a: f32, numbers: [f32], textures: [int]) -> bool {
+	let color = draw.attachment(to, 0, 0)
+	color.a = a
+	if !draw.begin_targets(d.s.g, [color], draw.attachment(depth, 0, 0), 1.0, false) { return false }
+	var drawn = false
+	if draw.set_pipeline_checked(d.s.g, pipeline) {
+		draw.viewport(d.s.g, 0, 0, width, height)
+		draw.set_vertices(d.s.g, d.triangle, 0)
+		draw.set_floats(d.s.g, 0, numbers)
+		for i in 0..len(textures) { draw.set_texture(d.s.g, i, textures[i]) }
+		draw.draw(d.s.g, 3, 0)
+		drawn = gpu.healthy(d.s.g)
+	}
+	draw.end_pass(d.s.g)
+	return drawn&&gpu.healthy(d.s.g)
+}
+
+fn _is_depth(d: post_draw.Drawing, texture: int, s: passes.PassView) -> bool {
+	match draw.texture_info(d.s.g, texture) {
+		none => { return false }
+		some(i) => { return i.width==s.width&&i.height==s.height&&i.format==draw.DEPTH }
+	}
+}
+
+fn _put(to: [f32], row: int, x, y, z, w: f32) {
+	to[4*row] = x
+	to[4*row+1] = y
+	to[4*row+2] = z
+	to[4*row+3] = w
+}
+
+// `program` makes a program ready and says whether it can be used.
+fn blur(d: post_draw.Drawing, v: lens.LensView, l: lens.LensSettings, s: passes.PassView, a: LensFrame, before: LensEye, old: lens.LensGovernor, program: fn(int) -> bool) -> LensDrawn {
+	let p = lens.plan(v, l, s.depth_from, s.depth_to)
+	var out = _nothing(before, old, p)
+	if !p.valid||!program(LENS) { return out }
+	let to = post_draw.target(d, _TO_LENS, s.width, s.height)
+	let own = store.depth(d.s, d.owner, s.width, s.height, true)
+	let depth = store.depth(d.s, d.owner, s.width, s.height, false)
+	if to.texture==0||to.texture==a.picture||own==0||own==depth||!_is_depth(d, depth, s) { return out }
+	let t = lens.taps(l, s.width, s.height, s.level==3)
+	out.ceiling = t.most
+	out.taps = t.most
+	out.compact = t.compact
+	out.adapts = lens.adapts(l, t)
+	if out.adapts {
+		if a.governed&&a.before&&old.ceiling==t.most&&old.target==l.target_ms {
+			let w = lens.watch(old, a.number, a.ms, a.timed&&lens.fresh(a.number, a.read, a.done))
+			out.governor = w.governor
+			out.timed = w.used
+			if w.used { out.ms = a.ms }
+		} else { out.governor = lens.governed(t.most, l.target_ms, a.number) } // times from before this lens do not count
+		out.taps = out.governor.cap
+	}
+	let numbers = array(24, f32(0.0))
+	_put(numbers, 0, 1.0/f32(s.width), 1.0/f32(s.height), _yes(s.flipped), f32(l.mode))
+	_put(numbers, 1, s.depth_from, s.depth_to, _yes(s.straight), f32(out.taps))
+	_put(numbers, 2, p.distance, p.zoom, p.least_sharp, p.sharp_share)
+	_put(numbers, 3, p.most_blur, p.full_blur_half, _yes(p.automatic), _yes(t.compact))
+	out.spot = lens.spot(l, s.width, s.height)
+	_put(numbers, 4, a.turn_x, a.turn_y, 0.0, out.spot)
+	_put(numbers, 5, l.slope, l.fade_end, _yes(l.slow_far), 0.0)
+	var eye = before
+	var seen = 0
+	if p.automatic&&l.response>0.0&&gpu.can_with(d.s.g, gpu.FORMAT, draw.RGBA32F, 0)&&program(LENS_METER) {
+		out.kept = true
+		if eye.first==0 { eye.first = _point(d) }
+		if eye.second==0 { eye.second = _point(d) }
+		out.eye = eye
+		let point = store.depth(d.s, d.owner, 1, 1, true)
+		let elapsed = a.time-eye.time
+		let follows = eye.valid&&a.before&&eye.flat==s.straight&&eye.near==s.depth_from&&eye.far==s.depth_to&&eye.spot==out.spot&&lens.goes_on(elapsed)
+		if eye.first!=0&&eye.second!=0&&point!=0&&point!=depth {
+			let next = eye.now==0 ? eye.second : eye.first
+			numbers[18] = _yes(follows)
+			numbers[15] = lens.follow(elapsed, l.response)
+			if _pass(d, next, point, 1, 1, d.pipelines[LENS_METER], 0.0, numbers, [a.black, depth, follows ? _now(eye) : a.black]) {
+				seen = next
+				out.followed = follows
+				d.passes += 1
+			}
+			numbers[15] = _yes(t.compact)
+		}
+	}
+	numbers[18] = _yes(seen!=0)
+	if !_pass(d, to.texture, own, s.width, s.height, d.pipelines[LENS], 1.0, numbers, [a.picture, depth, seen!=0 ? seen : a.black]) { return out }
+	d.passes += 1
+	out.picture = to.texture
+	if seen!=0 {
+		out.metered = true
+		out.eye = LensEye { time: a.time, first: eye.first, second: eye.second, now: 1-eye.now, near: s.depth_from, far: s.depth_to, spot: out.spot, flat: s.straight, valid: true }
+	}
+	return out
+}
+
+fn _now(e: LensEye) -> int = e.now==0 ? e.first : e.second
+
+fn _point(d: post_draw.Drawing) -> int = draw.create_texture(d.s.g, draw.texture_desc(1, 1, draw.RGBA32F, draw.TARGET, "MACRO per-view autofocus history"), [])
