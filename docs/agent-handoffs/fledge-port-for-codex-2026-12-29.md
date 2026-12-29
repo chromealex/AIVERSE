@@ -94,7 +94,7 @@ cd <engine>/engine/fledge && $FLEDGE fetch --locked
 5. A line in `docs/fledge/AREA.md` under `## Ready, waits for its callers`, or delete the C++ if nothing needs it any more. Slower places with numbers in the same file.
 6. A handoff, a commit, `FLEDGE=... tools/fledge/land.sh`. Generated files are not pushed with a part; run `python3 tools/fledge/generate.py` after every merge.
 
-Programs that compared earlier parts are in `tests/fledge/compare/` as examples (see its README).
+Programs that compared earlier parts are listed under "Programs that compare with the old code" below: begin from the nearest one.
 
 ### The whole
 
@@ -120,31 +120,44 @@ Programs that compared earlier parts are in `tests/fledge/compare/` as examples 
 
 ## Who had what
 
-Each area has `docs/fledge/AREA.md` (parts, differences, speeds), handoffs `docs/agent-handoffs/fledge-AREA-*.md` and a branch of its worker. Finished stages are in the
-branch of the port; a branch matters only if it has unfinished work.
+Each area has `docs/fledge/AREA.md` (parts, differences, speeds). The handoff in the table tells what is left there in order, how to compare and the traps; read it before you begin in that area.
+Everything finished is in the branch of the port. **Unfinished code is only in the branches named in the last column** (`claude/project-thread-` and the name): merge one of
+them when you begin with its part.
 
-| Worker | Has | Branch `claude/project-thread-` | What is left there |
+| Worker | Has | Handoff `docs/agent-handoffs/` | Unfinished code |
 | --- | --- | --- | --- |
-| Core, whole builds, tests | `engine/core`, `bake`, STRATA, `Renderer3DRipples/Transparent/Surfaces/Water`, version of the compiler, full builds | `85kgdi` | `Renderer3DSurfaces.*` (written, being compared); the checks below |
-| Render | `Gi*`, `Luma*`, `GeometryScene*`, `CameraRenderPipeline.h`, sky, fog, weather | `nbcijd` | `GeometryScene*`, `CameraRenderPipeline.h`, `prepareStrataOnlySource`, drawing of sky, fog and weather |
-| Passes and FBX | `Prisma*`, `Renderer3DModel*`, `MainOpaque`, `OpaqueReplay`, `Submission*` | `uonxyl` | `Renderer3DModelPass`, `ModelReplay`, `MainOpaque`, `OpaqueReplay`, `Submission*`, rests of `Prisma.cpp` (state of views, sizes, live tuning, memory, `PrismaScreenLighting`, `PrismaDlssNgx`) |
-| Rays, shadows, reflections | `Renderer3DMotion`, `Reactive`, `RayTracing`, `Trace`, `RtHitShading.h`, `Probes`, `ReflectionProbes.h`, `Mirror`, `Reflect`, `VirtualShadows`, `Renderer3DShadows.cpp` | see its handoffs | begun on 2026-12-29, 18:00 UTC |
-| Graphics APIs | `engine/gfx`, `engine/compute`, all `Macro*`, `SunShadow*`, `Model.*` | `js72uj` | `Model.h`, `Model.cpp` and its parts; Direct3D on a real Windows |
-| Effects and interface | `engine/view`, `engine/fx`, `engine/ui` | `fwc56w` | ImGui out, renderer of RmlUi, `GameView`, `View.h`, `GameLook`, `GameAnimate`, `UiLayer` |
-| View of planets and land | `engine/view/game/caverns`, planets, terrain, `GameShoreView`, `GameLiquids`, `GameSprites`, `Game2DView` | see its handoffs | begun on 2026-12-29, 18:00 UTC |
-| Look and motion of models | `MotionWeave*`, attachments, `Appearance*`, `TextureGraphGpuOwner.h`, `VisibilityField.*`, `ModelComposition.h`, `GameViewScript`, `ScriptSound`, `GameAudio` | `lgj2ak` | begun on 2026-12-29, 18:00 UTC |
-| Simulation | PHYSIS, `mechanics`, `fluid`, World Processes | `gwrynk` | planets, `engine/world/Physis*.h`, rest of `engine/physis` and `engine/mechanics`, Colony |
-| Physics, animation, networks | `engine/physics`, `animation`, `neural`, `roads`, `cloth`, `destruction`, `libraries/modeling` | `5t7520` | `engine/physics` waits for box3d; `PhysisJournal*`, `PhysisField*`; `DestructionDebris.h`; `Script.cpp` of modeling |
-| Behaviour of characters | `nemilib/Behavior*.h`, `mechanics/Spectra*.h`, `EcsVfxPresentation.h`, `mechanics/project/*`, `nemilib/{app,net,devices,runtime}` | see its handoffs | begun on 2026-12-29, 18:00 UTC |
-| Game logic and world | `engine/game`, `engine/sim`, `engine/core/ECS.h`, `CubeSphere`, `SphereTopology`, water in a match | `1rl4ex` | components, systems and saves of NEREID, saves of a match, statistics, `Simulation` |
-| Characters and actors | `engine/actor`, `buildings`, land and forest of `engine/world` | `otji7q` | files of regions, region headers of `engine/mechanics/world`, `engine/buildings`, `TerraWeaveTerrainRuntime`, `ForestAdapter`, `HorizonScene` |
-| Sound, net, platforms | `audio`, `voice`, `video`, `net`, `platform`, `xr`, `pack`, `nav`, caves | `d9hega` | `NetClient`, online, city, replication, input, video recording, platform |
-| Game clients and Lua | `apps/client` and the small clients, `games`, `examples`, `tools`, start of a match | `y0t1j4` | systems of LIQUA, heat and ground in a match, `TransmuteBody`, then `apps/client` |
-| Studio and the editor | `apps/editor`, `engine/data/Json*`, `CameraPresets.h` | `cysi54` | `MapDoc.cpp`, operations, collaboration, journals |
-| Studio shells and services | `apps/studio-native`, `apps/renderbench`, services | `mg3t7w` | `StudioPlanetGlobe.h`, `CavernsRim`, `ForestTextures`, `PreviewPackagePage`, `DocumentIds`, `RegionBorders`; `StudioWebAsset.h`, `OverlayImages`, `MarkupAgentJournal`, `MarkupHistory`, `ProjectMigration`; all that draws waits for the renderer |
-| Editor operations and examples | `MocapOps`, `VideoOps`, `SplatOps`, `PhotoFoliageOps`, `NeuralMaterialOps`, `PrismaOps`, `HumanCreatorOps`, `PhysisOps` and four headers of `apps/editor`, C++ of `examples` | `1m68dx` | nothing was begun by 18:06 UTC |
-| Switch | the order of the switch | see `fledge-switch-map.md` | nothing deleted yet |
-| Box3D | package `box3d` | `qehr4v`, Fledge `claude/box3d-package` | merge of the pull requests, speed, threads, SIMD |
+| Core, whole builds, tests | `engine/core`, `bake`, STRATA, `Renderer3DRipples/Transparent/Surfaces/Water`, version of the compiler, full builds | `fledge-core-*.md`, the last one `fledge-core-render-surfaces.md` | none |
+| Render | `Luma*`, `GeometryScene*`, `CameraRenderPipeline.h`, sky, fog, weather | `fledge-render-*.md` | `nbcijd`, being finished now |
+| Passes and FBX | `Prisma*`, `Renderer3DModel*`, `MainOpaque`, `OpaqueReplay`, `Submission*` | `fledge-passes-*.md` | `uonxyl`, being finished now |
+| Rays, shadows, reflections | `Renderer3DMotion`, `Reactive`, `RayTracing`, `Trace`, `RtHitShading.h`, `Probes`, `ReflectionProbes.h`, `Mirror`, `Reflect`, `VirtualShadows`, `Renderer3DShadows.cpp` | `fledge-rays-to-codex.md` | none; only the first two are written |
+| Graphics APIs, models | `engine/gfx`, `engine/compute`, `Gi*`, `Macro*`, `SunShadow*`, `Model*`, `WindRig*`, trees | `fledge-gfx-codex.md` | none |
+| Effects and interface | `engine/view`, `engine/fx`, `engine/ui` | `fledge-view-handover.md` | none; stage 62 is planned there |
+| View of planets and land | `engine/view/game/caverns`, planets, terrain, `GameShoreView`, `GameLiquids`, `GameSprites`, `Game2DView` | `fledge-planets-codex.md` | `fwo2q4`: planets, not compared |
+| Look and motion of models | `MotionWeave*`, attachments, `Appearance*`, `TextureGraphGpuOwner.h`, `VisibilityField.*`, `ModelComposition.h`, `GameViewScript`, `ScriptSound`, `GameAudio` | `fledge-view-scenes.md` | `lgj2ak`: `View.h` and its neighbours, not compared |
+| Simulation | PHYSIS, `mechanics`, `fluid`, World Processes | `fledge-sim-*.md` | `gwrynk`, being finished now |
+| Physics, animation, networks | `engine/physics`, `animation`, `neural`, `roads`, `cloth`, `destruction`, `libraries/modeling` | `fledge-sim-*.md` | `5t7520`, being finished now |
+| Behaviour of characters | `nemilib/Behavior*.h`, `mechanics/Spectra*.h`, `EcsVfxPresentation.h`, `mechanics/project/*`, `nemilib/{app,net,devices,runtime}` | `fledge-minds-1-turns-plans-groups.md` | none; the first of eight groups is written |
+| Game logic and world | `engine/game`, `engine/sim`, `engine/core/ECS.h`, `CubeSphere`, `SphereTopology`, water in a match | `fledge-world-codex.md` | `1rl4ex`: people beside a grid as systems of a match, only `fledge check` |
+| Characters and actors | `engine/actor`, `buildings`, land and forest of `engine/world` | `fledge-actors-*.md` | `otji7q`, being finished now |
+| Sound, net, platforms | `audio`, `voice`, `video`, `net`, `platform`, `xr`, `pack`, `nav`, caves | `fledge-media-to-codex.md` | none |
+| Game clients and Lua | `apps/client` and the small clients, `games`, `examples`, `tools`, start of a match | `fledge-clients-*.md` | `y0t1j4`, being finished now |
+| Studio and the editor | `apps/editor`, `engine/data/Json*`, `CameraPresets.h`, assets of `apps/studio-native` | `fledge-apps-takeover.md` | `cysi54`: references between assets, not compared |
+| Studio shells and services | `apps/studio-native`, `apps/renderbench`, services | `fledge-apps-studio-codex.md` | `mg3t7w`: starting a game from Studio, borders, migration, marks, lamps, font; not compared |
+| Editor operations and examples | `MocapOps`, `VideoOps`, `SplatOps`, `PhotoFoliageOps`, `NeuralMaterialOps`, `PrismaOps`, `HumanCreatorOps`, `PhysisOps` and `PhysisNaturePreview.h`, `TerraWeaveForestPreview.h`, `PhysisLiveEdit.h`, `PhysisRemoteEdit.h` of `apps/editor`, C++ of `examples` | none | none; nothing was begun |
+| Switch | the order of the switch | `fledge-switch-map.md` | none; nothing deleted yet |
+| Box3D | package `box3d` | `fledge-box3d-package.md`, `fledge-box3d-*.md` | none here; package in chromealex/fledge `claude/box3d-package` |
+
+### Programs that compare with the old code
+
+| Where | What |
+| --- | --- |
+| `tests/fledge/compare/README.md` | list of all below `tests/fledge/compare/`; `build.py` for models, GI, MACRO, shadows, cameras |
+| `tests/fledge/compare/core/run.sh` | water and side pictures of the renderer |
+| `tests/fledge/compare/trail` | movement and covers of the renderer, pattern for rays, probes and shadows |
+| `tests/fledge/compare/{media,editor,studio}` | each has a README |
+| `tests/fledge/view_compare` | effects, interface, view |
+| `tests/fledge/lab_minds/compare.sh` | behaviour of characters in a real `Simulation` |
+| `tests/fledge/rules`, `tools/fledge/compare_match.py` | whole matches |
 
 ## Open checks
 
@@ -157,8 +170,8 @@ branch of the port; a branch matters only if it has unfinished work.
   `region_rest`, `atlas`, `people_show`, `people_edits`, `match_config`, `match_people`, `goals`, `encounters`, `progression`, `harm`, `vehicle_care`, `race_driver`, `diplomacy`, `capture`,
   `soft_ground`, `liquid`, `texture_files` (all `fledge_*`). 35 tests give other sums on ARM than on x86-64: not decided what to do. Others: `fledge_metal_texts` (`sin` is ambiguous in
   `engine_graph_crown_far`), `geometry_clipmap_gpu_contract`, `terraweave_grass_meadow`, `bunker_wars_mind`, `world_shard_processes`, `online_backend`, `authority_server_handoff`.
-- A build of 9e9efd7398 was at 2,200 of 3,741 steps when this was written; one failure: `nemi_fledge_luma_screen_tests` does not link (`LumaGpuReliefPacket::buildFixed`,
-  `LumaGpuAlphaFixedTail::matchesPrefix`). Generated files are whole at 3930e19e82.
+- A build of 9e9efd7398 was at 3,000 of 3,739 steps when this was written. It found four tests that did not build; they are mended in 333e614fc2 and 93a2843f38 and pass
+  (`luma_screen`, `cave_show`, `markup_causes`; `terraweave_native_micro_compile_test` compiles, it was not run). Generated files are whole at 3930e19e82.
 - The lock files kept old hashes until 02a6e025a8, so old machines built old packages (`unwrap`, `glyphs`, `geometry`, `linear`, `spatial`, `bignum`). Results that use them (baked light, fonts,
   meshes, ways) can differ now: compare them in the next full build before recording sums again.
 

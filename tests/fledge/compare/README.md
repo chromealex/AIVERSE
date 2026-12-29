@@ -31,8 +31,11 @@ device, and compare what they print. `metal_mock` pretends Metal on Linux (`buil
 A new comparison is best begun from `trees`: `Out` in `t.cpp` takes numbers and texts, `_give` in `trial.fdg` says them in the same order.
 Never put two calls of the dice into the arguments of one call or operands of one `+`: GCC and Clang order them differently.
 
-## Others
+## Others, with scripts of their own
 
+- `core/run.sh water|surfaces FROM TO`: water and the pictures beside the picture of the opaque pass, device calls (`FLEDGE`, `OLD`, `LIBS` in its head). Run again on 29 December 2026.
+- `trail/`: movement and covers of the renderer, device calls. `media/`, `editor/`, `studio/`: see the README there.
+- Elsewhere: `tests/fledge/view_compare` (view, effects, interface), `tests/fledge/lab_minds` (behaviour), `tests/fledge/rules` (whole matches).
 - `by_script/`: animation and rigid bodies, cases written to a file that both sides play; one command, see its README.
 - `neural_gpu`, `capture_gpu`, `cloth_gpu`, `wrecks`: what goes to the graphics card, call by call, over a device that writes the calls down (`dev.h`, `tests/fledge/recorder.h`). `old.cpp` prints
   the sums of the old C++, `new.cpp` those of `lab.fdg`, built as a static library with `--emit-c lab.c` beside the modules of `engine/fledge`. No build script: they were linked by hand and

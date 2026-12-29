@@ -1,0 +1,498 @@
+// A large world as its journal knows it: the book of its things (region_owners.fdg), the saved parts of each thing and of the world as bytes, and what
+// the program needs to go on (world_restart.fdg). A step of the journal gives a new state and leaves the old one as it is, so a step that cannot be
+// done or saved changes nothing; both share the parts that stay the same, which are therefore never written into.
+use archive
+use digests
+use region_book as book
+use region_ledger as ledger
+use region_owners as owners
+use world_restart as restart
+
+const _FRAME = 16777216
+const _MANY = 1000000
+const _RESOURCE = 33554432 // bytes of one part of the world
+
+struct WorldPart { name: str, version: long, data: [u8] }
+
+struct WorldState {
+	book: owners.Book
+	parts: {u64: [WorldPart]} // of each living thing, by name
+	shared: [WorldPart] // of the world, by name
+	restart: [u8] // nothing: the world does without
+	sequence: u64 // of the last step
+}
+
+// What a world may consist of.
+struct WorldRules {
+	only_book: bool // no parts: a checkpoint is the book, a step its changes
+	shared: [str] // names of the parts of the world, in order; each is there from the start
+	version: fn(str) -> long // that parts of this name are written with, 0: there are none of this name
+	renew: fn(WorldPart) -> [u8]? // the bytes as this version writes them, none if they are no good
+	sound: fn(WorldState) -> bool // does all fit together?
+}
+
+struct WorldChange { gone: bool, owner: u64, part: WorldPart }
+
+fn only_book() -> WorldRules = WorldRules { only_book: true, shared: [], version: name => 0, renew: p => p.data, sound: s => true }
+
+fn start(b: owners.Book) -> WorldState = WorldState { book: b, parts: {}, shared: [], restart: [], sequence: 0 }
+fn lives(s: WorldState, id: u64) -> bool = ledger.lives(s.book, id)
+
+// A state of its own with the same parts.
+fn copied(s: WorldState) -> WorldState =
+	WorldState { book: ledger.copied(s.book), parts: copy(s.parts), shared: copy(s.shared), restart: s.restart, sequence: s.sequence }
+
+fn is_name(s: str) -> bool = len(s)>0&&len(s)<=128&&all(range(0, len(s)), i => _is_letter(s[i]))
+fn _is_letter(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='.'||c=='_'||c=='-'||c==':'
+
+fn part_of(s: WorldState, id: u64, name: str) -> WorldPart? {
+	if !has(s.parts, id) { return none }
+	return named(s.parts[id], name)
+}
+
+fn named(all: [WorldPart], name: str) -> WorldPart? {
+	let at = _place(all, name)
+	return at<len(all)&&all[at].name==name ? all[at] : none
+}
+
+fn _place(all: [WorldPart], name: str) -> int {
+	var at = 0
+	while at<len(all)&&all[at].name<name { at += 1 }
+	return at
+}
+
+// Puts a part among others, in a list of its own.
+fn _with(all: [WorldPart], p: WorldPart) -> [WorldPart] {
+	let out = copy(all)
+	let at = _place(out, p.name)
+	if at<len(out)&&out[at].name==p.name { out[at] = p } else { insert(out, at, p) }
+	return out
+}
+
+fn put(s: WorldState, id: u64, p: WorldPart) { s.parts[id] = _with(has(s.parts, id) ? s.parts[id] : [], p) }
+
+fn _add(to, from: [u8]) { for b in from { push(to, b) } }
+
+fn _bytes(a: archive.Archive, n: long) -> [u8] {
+	if !a.ok||n>archive.left(a) {
+		a.ok = false
+		return []
+	}
+	a.at += int(n)
+	return a.data[a.at-int(n)..a.at]
+}
+
+// Letters without their count.
+fn _letters(a: archive.Archive, n: long) -> str {
+	let b = _bytes(a, n)
+	return all(b, c => c>32&&c<127) ? str(b) : ""
+}
+
+fn _write(a: archive.Archive, s: str) { for c in s { push(a.data, c) } }
+
+// ---- the parts in a frame ----
+
+fn _is_sound(c: WorldChange) -> bool = c.owner!=0&&c.part.version>0&&is_name(c.part.name)&&len(c.part.data)<=_FRAME&&(!c.gone||len(c.part.data)==0)
+fn _cost(c: WorldChange) -> long = long(19)+len(c.part.name)+len(c.part.data)
+
+fn _changes(all: [WorldChange]) -> [u8] {
+	if len(all)>_MANY { return [] }
+	let a = archive.writer()
+	archive.wide(a, 0x31544344, 4) // DCT1
+	archive.wide(a, 1, 4)
+	archive.wide(a, len(all), 4)
+	for c in all {
+		if !_is_sound(c)||_cost(c)>_FRAME-len(a.data) { return [] }
+		archive.wide(a, c.gone ? 2 : 1, 1)
+		archive.unsigned(a, c.owner)
+		archive.wide(a, c.part.version, 4)
+		archive.wide(a, len(c.part.name), 2)
+		archive.wide(a, len(c.part.data), 4)
+		_write(a, c.part.name)
+		_add(a.data, c.part.data)
+	}
+	return a.data
+}
+
+fn _read_changes(data: [u8]) -> [WorldChange]? {
+	if len(data)>_FRAME { return none }
+	let a = archive.reader(data)
+	if archive.wide(a, 0, 4)!=0x31544344||archive.wide(a, 0, 4)!=1 { return none }
+	let n = archive.wide(a, 0, 4)
+	if !a.ok||n>_MANY||n>archive.left(a)/20 { return none }
+	let out: [WorldChange] = []
+	for _ in 0..int(n) {
+		let op = archive.wide(a, 0, 1)
+		let owner = archive.unsigned(a, 0)
+		let version = archive.wide(a, 0, 4)
+		let letters = archive.wide(a, 0, 2)
+		let size = archive.wide(a, 0, 4)
+		let name = _letters(a, letters)
+		let c = WorldChange { gone: op==2, owner, part: WorldPart { name, version, data: _bytes(a, size) } }
+		if !a.ok||(op!=1&&op!=2)||!_is_sound(c) { return none }
+		push(out, c)
+	}
+	return archive.left(a)==0 ? out : none
+}
+
+fn _is_shared(p: WorldPart) -> bool = p.version>0&&is_name(p.name)&&len(p.data)>0&&len(p.data)<=_RESOURCE
+
+fn _shared(all: [WorldPart]) -> [u8] {
+	let a = archive.writer()
+	archive.wide(a, 0x31545244, 4) // DRT1
+	archive.wide(a, 1, 4)
+	archive.wide(a, len(all), 4)
+	var before = ""
+	for p in all {
+		if !_is_shared(p)||p.name<=before||10+len(p.name)+len(p.data)>_FRAME-len(a.data) { return [] }
+		before = p.name
+		archive.wide(a, len(p.name), 2)
+		archive.wide(a, p.version, 4)
+		archive.wide(a, len(p.data), 4)
+		_write(a, p.name)
+		_add(a.data, p.data)
+	}
+	return a.data
+}
+
+fn _read_shared(data: [u8]) -> [WorldPart]? {
+	if len(data)>_FRAME { return none }
+	let a = archive.reader(data)
+	if archive.wide(a, 0, 4)!=0x31545244||archive.wide(a, 0, 4)!=1 { return none }
+	let n = archive.wide(a, 0, 4)
+	if !a.ok||n>1024||n>archive.left(a)/12 { return none }
+	let out: [WorldPart] = []
+	var before = ""
+	for _ in 0..int(n) {
+		let letters = archive.wide(a, 0, 2)
+		let version = archive.wide(a, 0, 4)
+		let size = archive.wide(a, 0, 4)
+		let name = _letters(a, letters)
+		let p = WorldPart { name, version, data: _bytes(a, size) }
+		if !a.ok||!_is_shared(p)||p.name<=before { return none }
+		before = p.name
+		push(out, p)
+	}
+	return archive.left(a)==0 ? out : none
+}
+
+// ---- a step ----
+
+// The frame of a step from the revision `first` of the book; nothing if it changes nothing or cannot be saved.
+fn step_bytes(rules: WorldRules, first: u64, moved: [book.Owned], changes: [WorldChange], shared: [WorldPart], going_on: [u8]) -> [u8] {
+	let told = ledger.changes_bytes(first, moved)
+	if len(told)==0&&len(moved)>0 { return [] }
+	if rules.only_book { return told }
+	if len(moved)==0&&len(changes)==0&&len(shared)==0&&len(going_on)==0 { return [] }
+	let parts = _changes(changes)
+	let of_world = _shared(shared)
+	if len(parts)==0||len(of_world)==0||len(going_on)>0&&restart.read(going_on)==none { return [] }
+	let version = len(going_on)>0 ? 3 : len(shared)>0 ? 2 : 1
+	let a = archive.writer()
+	archive.wide(a, 0x31545755, 4) // UWT1
+	archive.wide(a, version, 4)
+	archive.unsigned(a, first)
+	archive.wide(a, len(told), 4)
+	archive.wide(a, len(parts), 4)
+	if version>1 { archive.wide(a, len(of_world), 4) }
+	if version>2 { archive.wide(a, len(going_on), 4) }
+	if long(len(a.data))+len(told)+len(parts)+(version>1 ? len(of_world) : 0)+len(going_on)>_FRAME { return [] }
+	_add(a.data, told)
+	_add(a.data, parts)
+	if version>1 { _add(a.data, of_world) }
+	_add(a.data, going_on)
+	return a.data
+}
+
+// The state after a step, none if the step does not fit on it.
+fn after(rules: WorldRules, old: WorldState, number: u64, data: [u8]) -> WorldState? {
+	if number==0||number-1!=old.sequence { return none }
+	let s = copied(old)
+	s.sequence = number
+	if rules.only_book { return ledger.redo(s.book, data) ? s : none }
+	return _step(rules, old, s, data)&&rules.sound(s) ? s : none
+}
+
+fn _step(rules: WorldRules, old, s: WorldState, data: [u8]) -> bool {
+	if len(data)>_FRAME { return false }
+	let a = archive.reader(data)
+	if archive.wide(a, 0, 4)!=0x31545755 { return false }
+	let version = archive.wide(a, 0, 4)
+	if version<1||version>3 { return false }
+	let first = archive.unsigned(a, 0)
+	let told = archive.wide(a, 0, 4)
+	let parts = archive.wide(a, 0, 4)
+	let of_world = version>1 ? archive.wide(a, 0, 4) : 0
+	let going_on = version>2 ? archive.wide(a, 0, 4) : 0
+	let moved = _bytes(a, told)
+	let changed = _bytes(a, parts)
+	let world_bytes = _bytes(a, of_world)
+	s.restart = _bytes(a, going_on)
+	if !a.ok||archive.left(a)>0||version==3&&len(s.restart)==0||first!=ledger.last(old.book) { return false }
+	if let all = _read_changes(changed) {
+		let nothing: [WorldPart] = []
+		if let shared = version>1 ? _read_shared(world_bytes) : nothing {
+			if version==2&&len(shared)==0||len(moved)==0&&len(all)==0&&len(shared)==0&&len(s.restart)==0 { return false }
+			if len(moved)>0&&!(ledger.redo(s.book, moved)&&_settle(old, s)) { return false }
+			return _change(rules, s, all)&&_replace(rules, s, shared)&&_goes_on(old, s)
+		}
+	}
+	return false
+}
+
+// What is gone loses its parts, what is new has none yet.
+fn _settle(old, s: WorldState) -> bool {
+	for i in 0..int(s.book.book[book.NOTES]) {
+		let note = s.book.notes[i]
+		if note.revision<=ledger.last(old.book) { continue }
+		if !lives(s, note.id)&&has(s.parts, note.id) { remove(s.parts, note.id) }
+	}
+	return true
+}
+
+fn _change(rules: WorldRules, s: WorldState, all: [WorldChange]) -> bool {
+	var total = long(0)
+	for c in all {
+		total += len(c.part.data)
+		if total>134217728||!lives(s, c.owner) { return false }
+		let now = rules.version(c.part.name)
+		if now==0||c.gone&&c.part.version!=now { return false }
+		if c.gone {
+			if has(s.parts, c.owner) { s.parts[c.owner] = filter(s.parts[c.owner], p => p.name!=c.part.name) }
+		} else if let data = rules.renew(c.part) { put(s, c.owner, WorldPart { name: c.part.name, version: now, data }) } else { return false }
+	}
+	return true
+}
+
+fn _replace(rules: WorldRules, s: WorldState, all: [WorldPart]) -> bool {
+	for p in all {
+		if !any(rules.shared, n => n==p.name) { return false }
+		if let data = rules.renew(p) { s.shared = _with(s.shared, WorldPart { name: p.name, version: rules.version(p.name), data }) } else { return false }
+	}
+	return true
+}
+
+// A world with something to go on with has it after every step.
+fn _goes_on(old, s: WorldState) -> bool {
+	if len(old.restart)==0||len(s.restart)==0 { return len(old.restart)==len(s.restart) }
+	if let a = restart.read(old.restart) { if let b = restart.read(s.restart) { return restart.follows(a, b)&&restart.is_sound(b, id => lives(s, id)) } }
+	return false
+}
+
+// ---- a checkpoint ----
+
+// All of the world; nothing if it needs more than `most` bytes or cannot be saved. `now` with the book of `b` after it forgot old things.
+fn checkpoint_bytes(rules: WorldRules, s: WorldState, world: [u8], most: long) -> [u8] {
+	let first = archive.writer()
+	ledger.bytes(first, s.book)
+	if rules.only_book { return len(first.data)<=most ? first.data : [] }
+	let sections: [[u8]] = [first.data, _things(s), _pages(s), _resources(rules, s)]
+	if len(s.restart)>0 { push(sections, s.restart) }
+	if any(sections, x => len(x)==0) { return [] }
+	if len(s.restart)>0 { if let r = restart.read(s.restart) { if !restart.is_sound(r, id => lives(s, id)) { return [] } } else { return [] } }
+	let a = archive.writer()
+	archive.wide(a, 0x31504355, 4) // UCP1
+	archive.wide(a, len(sections)==5 ? 2 : 1, 4)
+	archive.unsigned(a, s.sequence)
+	archive.unsigned(a, ledger.last(s.book))
+	_add(a.data, world)
+	archive.wide(a, len(sections), 4)
+	for i in 0..len(sections) {
+		if len(sections[i])>most-len(a.data)-16 { return [] }
+		archive.wide(a, i+1, 4)
+		archive.wide(a, 1, 4)
+		archive.wide(a, len(sections[i]), 8)
+		_add(a.data, sections[i])
+	}
+	return a.data
+}
+
+fn _things(s: WorldState) -> [u8] {
+	let a = archive.writer()
+	let all = ledger.alive(s.book)
+	archive.wide(a, len(all), 4)
+	for id in all { archive.unsigned(a, id) }
+	return a.data
+}
+
+// The parts of all things, in pages of a frame at most.
+fn _pages(s: WorldState) -> [u8] {
+	let a = archive.writer()
+	archive.wide(a, 0x31535043, 4) // CPS1
+	archive.wide(a, 0, 4)
+	var pages = 0
+	var used = long(12)
+	var page: [WorldChange] = []
+	for id in ledger.alive(s.book) {
+		if !has(s.parts, id) { continue }
+		for part in s.parts[id] {
+			let c = WorldChange { gone: false, owner: id, part }
+			if _cost(c)>_FRAME-used||len(page)==_MANY {
+				if !_page(a, page) { return [] }
+				pages += 1
+				page = []
+				used = 12
+			}
+			push(page, c)
+			used += _cost(c)
+		}
+	}
+	if len(page)>0 {
+		if !_page(a, page) { return [] }
+		pages += 1
+	}
+	for i in 0..4 { a.data[4+i] = pages>>8*i&255 }
+	return a.data
+}
+
+fn _page(a: archive.Archive, all: [WorldChange]) -> bool {
+	let data = _changes(all)
+	if len(data)==0 { return false }
+	archive.wide(a, len(data), 4)
+	_add(a.data, data)
+	return true
+}
+
+fn _resources(rules: WorldRules, s: WorldState) -> [u8] {
+	let a = archive.writer()
+	archive.wide(a, len(rules.shared), 4)
+	for name in rules.shared {
+		if let p = named(s.shared, name) {
+			archive.text(a, name)
+			archive.wide(a, p.version, 4)
+			archive.wide(a, len(p.data), 4)
+			_add(a.data, p.data)
+		} else { return [] }
+	}
+	return a.data
+}
+
+fn read_checkpoint(rules: WorldRules, data, world: [u8], sequence, revision: u64) -> WorldState? {
+	let s = start(ledger.empty())
+	s.sequence = sequence
+	let good = rules.only_book ? _read_book(s, data) : _read(rules, s, data, world)&&rules.sound(s)
+	return good&&s.sequence==sequence&&ledger.last(s.book)==revision ? s : none
+}
+
+fn _read_book(s: WorldState, data: [u8]) -> bool {
+	let a = archive.reader(data)
+	ledger.bytes(a, s.book)
+	return a.ok&&archive.left(a)==0
+}
+
+fn _read(rules: WorldRules, s: WorldState, data, world: [u8]) -> bool {
+	let a = archive.reader(data)
+	if archive.wide(a, 0, 4)!=0x31504355 { return false }
+	let version = archive.wide(a, 0, 4)
+	if version!=1&&version!=2 { return false }
+	s.sequence = archive.unsigned(a, 0)
+	let revision = archive.unsigned(a, 0)
+	if !digests.equal(_bytes(a, 16), world)||archive.wide(a, 0, 4)!=3+version { return false }
+	for i in 1..4+int(version) {
+		let kind = archive.wide(a, 0, 4)
+		let layout = archive.wide(a, 0, 4)
+		let size = archive.wide(a, 0, 8)
+		if !a.ok||kind!=i||layout!=1||size<0 { return false }
+		let b = _bytes(a, size)
+		if !a.ok||!_section(rules, s, i, b) { return false }
+		if i==1&&ledger.last(s.book)!=revision { return false }
+	}
+	return archive.left(a)==0
+}
+
+fn _section(rules: WorldRules, s: WorldState, kind: int, data: [u8]) -> bool {
+	if kind==1 { return _read_book(s, data) }
+	if kind==2 { return digests.equal(data, _things(s)) }
+	if kind==3 { return _read_pages(rules, s, data) }
+	if kind==4 { return _read_resources(rules, s, data) }
+	s.restart = data
+	if let r = restart.read(data) { return restart.is_sound(r, id => lives(s, id)) }
+	return false
+}
+
+fn _read_pages(rules: WorldRules, s: WorldState, data: [u8]) -> bool {
+	let a = archive.reader(data)
+	if archive.wide(a, 0, 4)!=0x31535043 { return false }
+	let pages = archive.wide(a, 0, 4)
+	if !a.ok||pages>archive.left(a)/16 { return false }
+	for _ in 0..int(pages) {
+		if let all = _read_changes(_bytes(a, archive.wide(a, 0, 4))) {
+			if len(all)==0 { return false }
+			for c in all { if c.gone||part_of(s, c.owner, c.part.name)!=none||!_change(rules, s, [c]) { return false } }
+		} else { return false }
+	}
+	return a.ok&&archive.left(a)==0
+}
+
+fn _read_resources(rules: WorldRules, s: WorldState, data: [u8]) -> bool {
+	let a = archive.reader(data)
+	if archive.wide(a, 0, 4)!=len(rules.shared) { return false }
+	for name in rules.shared {
+		let found = _letters(a, archive.wide(a, 0, 4))
+		let version = archive.wide(a, 0, 4)
+		let p = WorldPart { name: found, version, data: _bytes(a, archive.wide(a, 0, 4)) }
+		if !a.ok||found!=name||len(p.data)>_RESOURCE||!_replace(rules, s, [p]) { return false }
+	}
+	return a.ok&&archive.left(a)==0
+}
+
+// ---- the changes from one state to another ----
+
+// The parts that differ, for the things that live in `next`.
+fn part_changes(old, next: WorldState) -> [WorldChange] {
+	let out: [WorldChange] = []
+	let nothing: [WorldPart] = []
+	for id in ledger.alive(next.book) {
+		let was = has(old.parts, id)&&lives(old, id) ? old.parts[id] : nothing
+		let now = has(next.parts, id) ? next.parts[id] : nothing
+		let of: [WorldChange] = []
+		for p in was { if named(now, p.name)==none { push(of, WorldChange { gone: true, owner: id, part: WorldPart { name: p.name, version: p.version, data: [] } }) } }
+		for p in now { if !_same(named(was, p.name), p) { push(of, WorldChange { gone: false, owner: id, part: p }) } }
+		sort_by(of, c => c.part.name)
+		for c in of { push(out, c) }
+	}
+	return out
+}
+
+fn shared_changes(old, next: WorldState) -> [WorldPart] = filter(next.shared, p => !_same(named(old.shared, p.name), p))
+
+fn _same(a: WorldPart?, b: WorldPart) -> bool {
+	if let x = a { return x.version==b.version&&digests.equal(x.data, b.data) }
+	return false
+}
+
+fn same(a, b: WorldState) -> bool =
+	a.sequence==b.sequence&&ledger.same(a.book, b.book)&&digests.equal(a.restart, b.restart)&&len(a.shared)==len(b.shared)&&len(part_changes(a, b))==0&&len(shared_changes(a, b))==0
+
+fn _number(p: WorldPart) -> [u8]? = len(p.data)==1 ? p.data : none
+fn _part(name: str, x: int) -> WorldPart = WorldPart { name, version: 1, data: [x] }
+
+test "steps and checkpoints give the same world" {
+	let rules = WorldRules { only_book: false, shared: ["clock"], version: n => n=="hat"||n=="shoe"||n=="clock" ? 1 : 0, renew: _number, sound: s => all(keys(s.parts), id => len(s.parts[id])<3) }
+	let a = start(ledger.empty())
+	push(a.shared, _part("clock", 0))
+	let world = digests.sha256([3])[..16]
+	let first = read_checkpoint(rules, checkpoint_bytes(rules, a, world, 999), world, 0, 0)??start(ledger.empty())
+	assert same(a, first)&&len(checkpoint_bytes(rules, a, world, 99))==0&&read_checkpoint(rules, checkpoint_bytes(rules, a, world, 999), array(16, 4), 0, 0)==none
+	let b = copied(a)
+	ledger.room(b.book, 2)
+	for id in 5..7 { assert book.spawn(b.book.rows, b.book.live, b.book.notes, b.book.before, b.book.book, book.Owned { id: u64(id), x: id, y: 0, z: 0, revision: 0, live: 0 }, 9) }
+	put(b, 5, _part("shoe", 1))
+	put(b, 5, _part("hat", 2))
+	b.shared = [_part("clock", 9)]
+	b.sequence = 1
+	let step = step_bytes(rules, 0, ledger.changes(b.book, 0)??[], part_changes(a, b), shared_changes(a, b), [])
+	let c = after(rules, first, 1, step)??first
+	assert same(b, c)&&c.parts[5][0].name=="hat"&&after(rules, first, 2, step)==none&&after(rules, c, 2, step)==none&&len(first.parts)==0
+	let d = copied(b)
+	assert book.despawn(d.book.rows, d.book.live, d.book.notes, d.book.before, d.book.book, d.book.rows[0])
+	put(d, 6, _part("shoe", 1))
+	d.sequence = 2
+	let e = after(rules, c, 2, step_bytes(rules, 2, ledger.changes(d.book, 2)??[], part_changes(c, d), [], []))??c
+	assert !has(e.parts, 5)&&len(e.parts)==1&&len(c.parts)==1
+	let whole = checkpoint_bytes(rules, e, world, 999)
+	assert same(e, read_checkpoint(rules, whole, world, 2, 3)??c)&&read_checkpoint(rules, whole, world, 2, 2)==none
+	assert after(rules, e, 3, step_bytes(rules, 3, [], [WorldChange { gone: false, owner: 5, part: _part("hat", 1) }], [], []))==none
+	assert after(rules, e, 3, step_bytes(rules, 3, [], [WorldChange { gone: false, owner: 6, part: _part("cap", 1) }], [], []))==none
+	assert len((after(rules, e, 3, step_bytes(rules, 3, [], [WorldChange { gone: true, owner: 6, part: WorldPart { name: "shoe", version: 1, data: [] } }], [], []))??a).parts[6])==0
+}
