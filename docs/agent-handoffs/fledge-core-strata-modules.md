@@ -24,5 +24,5 @@
 
 ## Next
 
-- Views, sources and the choice of clusters with its trials and Metal draws (`strata_view`, `strata_source`, `strata_chooser`, `strata_trials`, `strata_icb`): written, being compared with the C++.
+- Views, sources and the choice of clusters with its trials and Metal draws: landed after this, see `fledge-core-strata-choosers.md`.
 - `GeometryScene*` and `prepareStrataOnlySource` belong to the render thread.

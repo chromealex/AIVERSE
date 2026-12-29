@@ -100,7 +100,7 @@ value struct AoDrawn {
 
 fn _no_ask() -> AoAsk = AoAsk { v: scene.no_view(), s: scene.no_set(), soft: scene.no_soft(), react: scene.no_react() }
 
-fn _no_tried() -> AoTried = AoTried {
+fn no_tried() -> AoTried = AoTried {
 	asked: false, ready: false, sent: false, counts: false, measured: false, comparable: false, chosen: false, warm: false, tried: false, world: 0, revision: 0, view: 0, fence: 0, rays: 0
 }
 
@@ -111,7 +111,7 @@ fn layer(o: own.AoOwners, slots: [int]) -> AoLayer {
 	return AoLayer {
 		g: o.g, o, slots, put: 0, used: -1, later: false, later_view: 0, later_room: 0, later_work: 0, now: false, own_take: false, after: scene.no_put(), ask: _no_ask()
 		take: _nobody, turn: 0, ran: own.no_run(), mixed: own.no_mix(), how: mixed_rays.NOBODY, status: scratch.IDLE, solid: own.no_solid(), wants_solid: false
-		native: own.no_hard(), checked: _no_tried(), ahead: _no_tried(), compared: 0, things: 0, rows: [], side: 0, side_width: 0, side_height: 0
+		native: own.no_hard(), checked: no_tried(), ahead: no_tried(), compared: 0, things: 0, rows: [], side: 0, side_width: 0, side_height: 0
 	}
 }
 
@@ -250,8 +250,8 @@ fn cancel(l: AoLayer) {
 	l.ask = _no_ask()
 	l.status = scratch.IDLE
 	l.native = own.no_hard()
-	l.checked = _no_tried()
-	l.ahead = _no_tried()
+	l.checked = no_tried()
+	l.ahead = no_tried()
 	l.ran = own.no_run()
 	l.mixed = own.no_mix()
 	l.how = mixed_rays.NOBODY
@@ -265,8 +265,8 @@ fn cancel(l: AoLayer) {
 // What was asked for another view is gone. `other`: this is not the view that has begun already.
 fn begin_view(l: AoLayer, other: bool) {
 	if other&&waits(l) { cancel(l) }
-	l.checked = _no_tried()
-	l.ahead = _no_tried()
+	l.checked = no_tried()
+	l.ahead = no_tried()
 	l.native = own.no_hard()
 	own.hear(l.o, gpu.done_fence(l.g))
 }
@@ -405,8 +405,8 @@ fn prepare(l: AoLayer, m: AoMaker, a: AoAround) {
 	l.later_view = 0
 	l.ask = _no_ask()
 	l.native = own.no_hard()
-	l.checked = _no_tried()
-	l.ahead = _no_tried()
+	l.checked = no_tried()
+	l.ahead = no_tried()
 	l.checked.asked = scene.tries_check(k.s)
 	l.ahead.asked = scene.tries_ahead(k.s)
 	l.ahead.measured = k.s.measured
