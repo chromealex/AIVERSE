@@ -1,0 +1,184 @@
+// Collision of several scenes in one world of shapes (engine/scene/SceneCollision*.h). Each place where a scene can be gets a range of
+// numbers for its shapes before the game begins, by its name, so numbers never depend on what is loaded first. The mark of all
+// ranges is part of saves.
+use archive
+use hashes
+use scene_manifest as list
+
+const MOST = 32768 // chunks of all scenes; a chunk has 65536 numbers
+
+value struct Range { first, count: int } // chunks; count 0: none
+
+struct Ranges {
+	asked: {str: int}
+	given: {str: Range}
+	used: {str: bool}
+	total: int
+	mark: u64
+	sealed: bool
+}
+
+fn ranges() -> Ranges = Ranges { asked: {}, given: {}, used: {}, total: 0, mark: 0, sealed: false }
+
+// `most`: chunks that a scene there can have. Two scenes of one asset need a name each.
+fn define(r: Ranges, name: str, most: int) -> bool {
+	if r.sealed||!list.is_key(name)||most<=0||most>MOST||has(r.asked, name)||r.total+most>MOST { return false }
+	r.asked[name] = most
+	r.total += most
+	return true
+}
+
+fn seal(r: Ranges) -> bool {
+	if r.sealed||len(r.asked)==0 { return false }
+	let names = keys(r.asked)
+	sort(names)
+	let a = archive.writer()
+	archive.text(a, "aiverse.scene.collider-namespace.v1")
+	archive.wide(a, len(names), 4)
+	var first = 0
+	for name in names {
+		let count = r.asked[name]
+		r.given[name] = Range { first, count }
+		archive.text(a, name)
+		archive.wide(a, first, 4)
+		archive.wide(a, count, 4)
+		first += count
+	}
+	r.mark = hashes.fnv64_bytes(hashes.FNV64, a.data)
+	r.sealed = true
+	return true
+}
+
+fn find_range(r: Ranges, name: str) -> Range = has(r.given, name) ? r.given[name] : Range { first: 0, count: 0 }
+
+// For one at a time, until `give_back`: after its shapes are gone.
+fn take(r: Ranges, name: str) -> Range {
+	if has(r.used, name) { return Range { first: 0, count: 0 } }
+	let out = find_range(r, name)
+	if out.count>0 { r.used[name] = true }
+	return out
+}
+
+fn give_back(r: Ranges, name: str) { remove(r.used, name) }
+
+// ---- in saves: the mark of the ranges that the world was made with, 0 before that
+
+fn bind(r: Ranges, mark: u64) -> u64? {
+	if !r.sealed||mark!=0&&mark!=r.mark { return none }
+	return r.mark
+}
+
+fn is_valid(r: Ranges, mark: u64) -> bool = r.sealed&&mark==r.mark
+
+fn mark(a: archive.Archive, m: u64) -> u64 = archive.unsigned(a, m)
+
+// ---- collision as one of the things that scenes need
+
+// A stream of chunks of shapes. Regions are 6 numbers each, as the stream has them.
+struct Flow[R] {
+	prepare: fn([R], int, int) -> bool // regions, most requests and publications: whether all shapes there are in place
+	covers: fn(R) -> bool
+	close: fn()
+}
+
+struct Source[R] {
+	place: str // of the ranges
+	open: fn(Range) -> Flow[R]!
+}
+
+struct _Open[R] { flow: Flow[R], place: str, users: int }
+
+struct Bridge[R] {
+	ranges: Ranges
+	sources: {str: Source[R]}
+	open: {str: _Open[R]}
+}
+
+fn bridge[R](r: Ranges) -> Bridge[R] = Bridge { ranges: r, sources: {}, open: {} }
+
+// `chunks`: how many its list has. A place belongs to one source.
+fn add[R](b: Bridge[R], key: str, chunks: int, s: Source[R]) -> bool {
+	if !list.is_key(key)||has(b.sources, key)||any(keys(b.sources), k => b.sources[k].place==s.place) { return false }
+	let room = find_range(b.ranges, s.place).count
+	if room==0||chunks>room { return false }
+	b.sources[key] = s
+	return true
+}
+
+fn acquire[R](b: Bridge[R], key: str) -> ! {
+	if has(b.open, key) {
+		b.open[key].users++
+		return
+	}
+	if !has(b.sources, key) { fail("unknown scene collision source: "+key) }
+	let s = b.sources[key]
+	let room = take(b.ranges, s.place)
+	if room.count==0 { fail("scene collision range already in use: "+key) }
+	if let flow = s.open(room) { b.open[key] = _Open { flow, place: s.place, users: 1 } } else e {
+		give_back(b.ranges, s.place)
+		fail(e)
+	}
+}
+
+fn release[R](b: Bridge[R], key: str) {
+	if !has(b.open, key) { return }
+	let o = b.open[key]
+	o.users--
+	if o.users>0 { return }
+	remove(b.open, key)
+	o.flow.close()
+	give_back(b.ranges, o.place)
+}
+
+fn users[R](b: Bridge[R], key: str) -> int = has(b.open, key) ? b.open[key].users : 0
+
+fn _names[R](b: Bridge[R]) -> [str] {
+	let out = keys(b.open)
+	sort(out)
+	return out
+}
+
+// Before a tick: false says that the tick has to wait.
+fn prepare[R](b: Bridge[R], regions: [R], requests, publications: int) -> bool {
+	var out = true
+	for key in _names(b) {
+		let go = b.open[key].flow.prepare
+		if !go(regions, requests, publications) { out = false }
+	}
+	return out
+}
+
+fn covers[R](b: Bridge[R], region: R) -> bool {
+	for key in _names(b) {
+		let ask = b.open[key].flow.covers
+		if !ask(region) { return false }
+	}
+	return true
+}
+
+fn _flow(log: [int], room: Range) -> Flow[int]! {
+	if room.first==9 { fail("broken") }
+	return Flow { prepare: (all_, _a, _b) => len(all_)==0||all_[0]<room.first+room.count, covers: x => x>=room.first, close: () => push(log, room.first) }
+}
+
+test "numbers of the shapes of scenes" {
+	let r = ranges()
+	assert define(r, "b", 4)&&define(r, "a", 9)&&define(r, "c", 2)&&!define(r, "a", 1)&&!define(r, "d", MOST)
+	assert find_range(r, "a").count==0&&seal(r)&&!seal(r)&&!define(r, "e", 1)
+	assert find_range(r, "a").first==0&&find_range(r, "b").first==9&&find_range(r, "c").first==13
+	assert (bind(r, 0)??0)==r.mark&&bind(r, 5)==none&&is_valid(r, r.mark)
+	let closed: [int] = []
+	let open: fn(Range) -> Flow[int]! = room => _flow(closed, room)
+	let b: Bridge[int] = bridge(r)
+	assert add(b, "x", 3, Source { place: "a", open })
+	assert add(b, "y", 1, Source { place: "b", open })
+	assert !add(b, "z", 1, Source { place: "a", open })&&!add(b, "z", 5, Source { place: "c", open })
+	acquire(b, "x")?
+	acquire(b, "x")?
+	if let _ = acquire(b, "y") { assert false } else e { assert e=="broken"&&len(r.used)==1 }
+	assert prepare(b, [8], 4, 4)&&!prepare(b, [9], 4, 4)&&covers(b, 0)
+	release(b, "x")
+	assert users(b, "x")==1&&len(closed)==0
+	release(b, "x")
+	assert len(closed)==1&&len(r.used)==0
+}

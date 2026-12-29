@@ -1,0 +1,210 @@
+// The parts of a scene that come and go with those who look (engine/scene/SceneStreamingCells.h): a room, a hall, a block of a town. What a
+// part needs is pinned in the stock when somebody is near or will soon be, and let go when all are far away. When that is, scene_cells.fdg says.
+// It belongs to the picture of one computer and not to the state of the game.
+use scene_cells as cells
+use scene_manifest as list
+use scene_supplies as supplies
+
+const AWAY = 0
+const LOADING = 1
+const THERE = 2
+const FAILED = 3
+
+struct Part {
+	id: str
+	low, high: vec3
+	near, far: f32 // asked for within `near`, let go beyond `far`
+	stay: f32 // seconds at least
+	again: f32 // seconds after it went wrong
+	wait: f32 // seconds that all have to be too far without a break
+	door: cells.ScenePortal // if it can be seen only through an opening; `shown` false: none
+	holds: bool // behind the opening it is only not asked for: what is there goes by the distance alone
+	needs: [str]
+}
+
+struct Now {
+	part: Part
+	state: int
+	wanted: bool // its needs are pinned
+	behind: bool
+	distance, box: f32 // `box`: without the opening
+	asked, there, failed: f64
+	away: f64 // since when all are too far, -1: they are not
+	kept: int // how often somebody came back in time
+	loads, releases, failures: int
+	last, longest: f64 // seconds that it took to load
+}
+
+struct Event {
+	what: int // LOADING: asked for; THERE; AWAY: let go; FAILED
+	part: str
+	time, took: f64
+	distance: f32
+	error: str
+}
+
+struct Stream { parts: [Now], events: [Event] }
+
+const _FAR: f32 = 1.0/0.0
+
+fn stream() -> Stream = Stream { parts: [], events: [] }
+
+// With the usual distances and times.
+fn part(id: str, low, high: vec3, needs: [str]) -> Part {
+	let none_ = cells.ScenePortal { point: vec3(0, 0, 0), normal: vec3(0, 0, 0), enter: 0.5, exit: 1.5, shown: false }
+	return Part { id, low, high, near: 16.0, far: 24.0, stay: 2.0, again: 5.0, wait: 0.0, door: none_, holds: false, needs }
+}
+
+fn _wrong(s: Stream, p: Part) -> str {
+	if !list.is_key(p.id) { return "invalid id" }
+	if any(s.parts, x => x.part.id==p.id) { return "duplicate id" }
+	let e = cells.fault(p.low, p.high, p.near, p.far, p.stay, p.again, p.wait)
+	if e!="" { return e }
+	if len(p.needs)==0 { return "no resources" }
+	if !all(p.needs, k => list.is_key(k)) { return "invalid resource key" }
+	if p.door.shown {
+		let door = cells.portal(p.door)
+		if !door.shown { return "invalid portal (normal, point, 0 <= enterMargin <= exitMargin)" }
+		p.door = door
+	}
+	return ""
+}
+
+fn add(s: Stream, p: Part) -> ! {
+	let e = _wrong(s, p)
+	if e!="" { fail($"streaming cell '{p.id}': {e}") }
+	push(s.parts, Now {
+		part: p, state: AWAY, wanted: false, behind: false, distance: _FAR, box: _FAR, asked: 0.0, there: 0.0, failed: -1e30, away: -1.0, kept: 0,
+		loads: 0, releases: 0, failures: 0, last: 0.0, longest: 0.0
+	})
+}
+
+fn _tell(s: Stream, c: Now, what: int, now, took: f64, error: str) {
+	push(s.events, Event { what, part: c.part.id, time: now, took, distance: c.distance, error })
+}
+
+fn _unpin[T](stock: supplies.Stock[T], needs: [str], count: int) {
+	for i in 0..count { supplies.unpin(stock, needs[count-1-i]) }
+}
+
+fn _fail(s: Stream, c: Now, now: f64, error: str) {
+	c.state = FAILED
+	c.failed = now
+	c.failures++
+	_tell(s, c, FAILED, now, 0.0, error)
+}
+
+fn _ask[T](s: Stream, stock: supplies.Stock[T], c: Now, now: f64) {
+	for i in 0..len(c.part.needs) {
+		if let _ = supplies.pin(stock, c.part.needs[i]) {} else e {
+			_unpin(stock, c.part.needs, i)
+			_fail(s, c, now, e=="" ? "pin refused" : e)
+			return
+		}
+	}
+	c.wanted = true
+	c.state = LOADING
+	c.asked = now
+	_tell(s, c, LOADING, now, 0.0, "")
+	_look(s, stock, c, now) // another part may have it already
+}
+
+fn _let_go[T](s: Stream, stock: supplies.Stock[T], c: Now, now: f64) {
+	_unpin(stock, c.part.needs, len(c.part.needs))
+	c.wanted = false
+	c.state = AWAY
+	c.releases++
+	_tell(s, c, AWAY, now, 0.0, "")
+}
+
+fn _look[T](s: Stream, stock: supplies.Stock[T], c: Now, now: f64) {
+	if !c.wanted||c.state!=LOADING { return }
+	let e = supplies.fault(stock, c.part.needs)
+	if e!="" {
+		_unpin(stock, c.part.needs, len(c.part.needs))
+		c.wanted = false
+		_fail(s, c, now, e)
+		return
+	}
+	if !supplies.all_there(stock, c.part.needs) { return }
+	c.state = THERE
+	c.there = now
+	c.last = now-c.asked
+	c.longest = max(c.longest, c.last)
+	c.loads++
+	_tell(s, c, THERE, now, c.last, "")
+}
+
+// Each frame. `people`: place, speed and the seconds to look ahead, 7 numbers for each. `now`: seconds that never go back.
+fn update[T](s: Stream, stock: supplies.Stock[T], people: [f32], now: f64) {
+	for c in s.parts {
+		_look(s, stock, c, now)
+		let r = cells.reach(c.part.low, c.part.high, c.part.door, c.behind, people)
+		c.distance = r.seen
+		c.box = r.box
+		c.behind = r.behind
+		if !c.wanted {
+			if (c.state!=FAILED||now-c.failed>=f64(c.part.again))&&c.distance<=c.part.near { _ask(s, stock, c, now) }
+		} else if _leaves(c, now) {
+			_let_go(s, stock, c, now)
+		}
+		if !c.wanted { c.away = -1.0 }
+	}
+}
+
+fn _leaves(c: Now, now: f64) -> bool {
+	let since = c.state==THERE ? c.there : c.asked
+	let r = cells.hold(
+		cells.SceneStay { since, away: c.away, gone: false, stayed: false }, c.part.door.shown&&c.part.holds ? c.box : c.distance, c.part.far, c.part.stay,
+		c.part.wait, now
+	)
+	c.away = r.away
+	if r.stayed { c.kept++ }
+	return r.gone
+}
+
+fn let_all_go[T](s: Stream, stock: supplies.Stock[T], now: f64) {
+	for c in s.parts { if c.wanted { _let_go(s, stock, c, now) } }
+}
+
+// Nothing that is wanted is still on its way.
+fn is_settled[T](s: Stream, stock: supplies.Stock[T]) -> bool {
+	return all(s.parts, c => !c.wanted||supplies.all_there(stock, c.part.needs)||supplies.fault(stock, c.part.needs)!="")
+}
+
+fn find_part(s: Stream, id: str) -> Now? {
+	for c in s.parts { if c.part.id==id { return c } }
+	return none
+}
+
+fn take_events(s: Stream) -> [Event] {
+	let out = s.events
+	s.events = []
+	return out
+}
+
+test "a part comes and goes" {
+	let stock: supplies.Stock[int] = supplies.stock()
+	let made: fn(str) -> fn() -> supplies.Work[int] = _key => (() => supplies.done(7))
+	supplies.add_kind(stock, supplies.RENDER, supplies.Kind { prepare: made, publish: (_key, _it) => _fine(), retire: _key => _nothing() })
+	supplies.define(stock, "hall", supplies.RENDER, supplies.Size { staging: 1, resident: 1, publish: 1 })
+	let s = stream()
+	add(s, part("a", vec3(0, 0, 0), vec3(4, 4, 4), ["hall"]))?
+	add(s, part("b", vec3(90, 0, 0), vec3(94, 4, 4), ["gone"]))?
+	if let _ = add(s, part("a", vec3(0, 0, 0), vec3(4, 4, 4), ["hall"])) { assert false } else e { assert e=="streaming cell 'a': duplicate id" }
+	let here: [f32] = [10.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	let there: [f32] = [80.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	update(s, stock, here, 0.0)
+	assert !is_settled(s, stock)
+	for _ in 0..2 { supplies.update(stock, 4, 4, 100) }
+	update(s, stock, here, 1.0)
+	assert s.parts[0].state==THERE&&s.parts[0].last==1.0&&is_settled(s, stock)
+	update(s, stock, there, 2.0)
+	update(s, stock, there, 3.0)
+	assert s.parts[0].state==AWAY&&s.parts[1].state==FAILED&&supplies.phase(stock, "hall")==supplies.UNKNOWN
+	assert join(map(take_events(s), e => $"{e.what}{e.part}"), " ")=="1a 2a 3b 0a"
+}
+
+fn _fine() -> ! {}
+
+fn _nothing() {}
