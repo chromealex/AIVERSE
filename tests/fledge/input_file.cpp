@@ -180,9 +180,9 @@ int main() {
     }
     // the names of the keys, one table with the rest of the engine
     const auto keys = c::detail::controlNames(c::ei::Device::Keyboard);
-    if (keys.size() != platform::kKeyNames.size()) return std::puts("keys"), 1;
+    if (keys.size() != size_t(platform::Key::Count)) return std::puts("keys"), 1;
     for (size_t i = 0; i < keys.size(); ++i)
-        if (keys[i] != platform::kKeyNames[i]) return std::puts("key names"), 1;
+        if (keys[i] != platform::keyName(platform::Key(i))) return std::puts("key names"), 1;
     bool thrown = false;
     try {
         c::Asset a;

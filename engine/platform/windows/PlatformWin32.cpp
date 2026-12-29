@@ -3,6 +3,7 @@
 #include "../PlatformCommon.h"
 #include "../../pulse/PlatformTiming.h"
 #include "../GraphicsSettings.h"
+#include "../KeyNames.h"
 #include "../WindowPresence.h"
 #include "../../gfx/Gfx.h"
 #if defined(NEMI_WITH_VULKAN)
@@ -61,24 +62,10 @@ uint8_t currentMods() {
 }
 
 Key mapVK(WPARAM vk, LPARAM lp) {
-    if (vk >= 'A' && vk <= 'Z') return Key(int(Key::A) + int(vk - 'A'));
-    if (vk >= '0' && vk <= '9') return Key(int(Key::Num0) + int(vk - '0'));
-    if (vk >= VK_F1 && vk <= VK_F12) return Key(int(Key::F1) + int(vk - VK_F1));
-    const bool ext = (lp >> 24) & 1;
-    switch (vk) {
-        case VK_ESCAPE: return Key::Escape; case VK_RETURN: return Key::Enter; case VK_TAB: return Key::Tab;
-        case VK_BACK: return Key::Backspace; case VK_DELETE: return Key::Delete; case VK_INSERT: return Key::Insert;
-        case VK_SPACE: return Key::Space; case VK_LEFT: return Key::Left; case VK_RIGHT: return Key::Right;
-        case VK_UP: return Key::Up; case VK_DOWN: return Key::Down; case VK_HOME: return Key::Home; case VK_END: return Key::End;
-        case VK_PRIOR: return Key::PageUp; case VK_NEXT: return Key::PageDown;
-        case VK_SHIFT: return MapVirtualKeyW(UINT((lp >> 16) & 0xff), MAPVK_VSC_TO_VK_EX) == VK_RSHIFT ? Key::RightShift : Key::LeftShift;
-        case VK_CONTROL: return ext ? Key::RightCtrl : Key::LeftCtrl;
-        case VK_MENU: return ext ? Key::RightAlt : Key::LeftAlt;
-        case VK_LWIN: return Key::LeftSuper; case VK_RWIN: return Key::RightSuper;
-        case VK_OEM_MINUS: return Key::Minus; case VK_OEM_PLUS: return Key::Equal; case VK_OEM_COMMA: return Key::Comma;
-        case VK_OEM_PERIOD: return Key::Period; case VK_OEM_2: return Key::Slash; case VK_OEM_1: return Key::Semicolon;
-        default: return Key::Unknown;
-    }
+    const bool right = vk == VK_SHIFT ? MapVirtualKeyW(UINT((lp >> 16) & 0xff), MAPVK_VSC_TO_VK_EX) == VK_RSHIFT
+                                      : (vk == VK_CONTROL || vk == VK_MENU) && ((lp >> 24) & 1);
+    const Key key = keyFromCode(KeyCodes::Windows, static_cast<unsigned long>(vk));   // the left one of two
+    return right ? Key(int(key) + 1) : key;
 }
 
 void updateSize() {
@@ -136,12 +123,9 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (!c.keepAspect || c.width <= 0 || c.height <= 0) break;
         auto* r = reinterpret_cast<RECT*>(lp);
         const SIZE fr = frameExtra(h);
-        const float aspect = float(c.width) / float(c.height);
-        LONG cw = (r->right - r->left) - fr.cx, ch = (r->bottom - r->top) - fr.cy;
-        if (wp == WMSZ_TOP || wp == WMSZ_BOTTOM) cw = LONG(float(ch) * aspect);
-        else ch = LONG(float(cw) / aspect);
-        if (wp == WMSZ_TOP || wp == WMSZ_TOPLEFT || wp == WMSZ_TOPRIGHT) r->top = r->bottom - ch - fr.cy; else r->bottom = r->top + ch + fr.cy;
-        if (wp == WMSZ_LEFT || wp == WMSZ_TOPLEFT || wp == WMSZ_BOTTOMLEFT) r->left = r->right - cw - fr.cx; else r->right = r->left + cw + fr.cx;
+        int32_t side[4] = {r->left, r->top, r->right, r->bottom};
+        detail::keepWindowShape(side, int(wp), fr.cx, fr.cy, float(c.width) / float(c.height));   // WMSZ_LEFT is 1 ... WMSZ_BOTTOMRIGHT 8
+        *r = {side[0], side[1], side[2], side[3]};
         return TRUE;
     }
     case WM_DPICHANGED: {
@@ -361,10 +345,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
         if (vulkan && capture.active() && frameNo + 1 >= capture.frames && !capture.path.empty()) {
             const std::string path = capture.path;   // Vulkan: read back inside endFrame (top-down rows)
             device->captureNextFrame([path](int w, int h, std::vector<uint8_t> px) {
-                const size_t row = size_t(w) * 4;
-                std::vector<uint8_t> up(px.size());
-                for (int y = 0; y < h; ++y) std::copy_n(px.data() + size_t(h - 1 - y) * row, row, up.data() + size_t(y) * row);
-                detail::writePPM(path, w, h, up.data());
+                detail::writePPM(path, w, h, px.data(), false);
             });
         }
         nemi::pulse::timed(nemi::pulse::Phase::Begin, [&] { device->beginFrame(S.fbW, S.fbH); });
@@ -392,7 +373,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
 bool setCursorImage(const uint8_t* pixels, int w, int h, int x, int y) {
     HCURSOR next = nullptr;
     if (pixels) {
-        if (w < 1 || h < 1 || w > 256 || h > 256 || x < 0 || y < 0 || x >= w || y >= h) return false;
+        if (!detail::pointerFits(w, h, x, y)) return false;
         BITMAPINFO info{};
         info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
         info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
@@ -400,12 +381,7 @@ bool setCursorImage(const uint8_t* pixels, int w, int h, int x, int y) {
         void* data = nullptr;
         HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &data, nullptr, 0);
         if (!bitmap) return false;
-        auto* dst = static_cast<uint8_t*>(data);
-        for (int i = 0; i < w*h; ++i) {
-            const auto* src = pixels + 4*i;
-            for (int c = 0; c < 3; ++c) dst[4*i+c] = uint8_t((unsigned(src[2-c])*src[3]+127)/255);
-            dst[4*i+3] = src[3];
-        }
+        detail::pointerPixels(pixels, static_cast<uint8_t*>(data), w, h);
         std::vector<uint8_t> maskBits(size_t((w+15)/16)*2*h, 0);
         HBITMAP mask = CreateBitmap(w,h,1,1,maskBits.data());
         if (mask) {
