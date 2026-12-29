@@ -241,6 +241,20 @@ The checks of a map (`MapDoc::validate`) and the order of writes with `fs.sync` 
 - `apps/studio-native/StudioSceneNavigationInput.h`: `scene_hands.fdg`
 - `apps/studio-native/StudioPanelInput.h`: `panel_hands.fdg`
 - `apps/studio-native/StudioPanelInputHost.h`: `panel_seats.fdg`
+- `apps/studio-native/StudioSceneShortcutInput.h`: `scene_keys.fdg`
+- `apps/studio-native/StudioSceneEditInput.h`: `scene_keys.fdg`
+- `apps/studio-native/StudioMarkupCapture.h`: `markup_captures.fdg` (without `StudioMarkupDrawable`, Metal)
+- `apps/studio-native/StudioSceneDocument.h`: `markup_captures.fdg`
+- `apps/studio-native/StudioSceneMarkupCapture.h`: `markup_captures.fdg`
+- `apps/studio-native/StudioMarkupDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupInspectorGate.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupObjectDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupFrameDelivery.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupReviewedDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupAgentRequest.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupFreshRecheck.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupObjectTransaction.h`: `markup_object_change.fdg`
+- `apps/studio-native/StudioMarkupObjectOutcome.h`: `markup_object_change.fdg`
 
 `apps/editor/core/MapDoc.cpp` and `MapDocPlanet.cpp` are `map_doc.fdg` and `map_edits.fdg` but for the checks.
 
