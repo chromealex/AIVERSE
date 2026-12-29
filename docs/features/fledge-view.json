@@ -400,6 +400,9 @@
     "engine/fx/fledge/GraphParticles.cpp",
     "engine/fledge/graph_pool.fdg",
     "engine/fledge/exports/view_graph_pool.fdg",
+    "engine/fledge/fx_cues.fdg",
+    "engine/fledge/exports/view_cues.fdg",
+    "engine/fx/fledge/CueScheduler.cpp",
     "engine/fx/fledge/GraphPool.cpp",
     "engine/fledge/exports/view_show.fdg"
   ],

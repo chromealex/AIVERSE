@@ -33,6 +33,7 @@ use exports/view_paint as _view_paint
 use exports/view_plants as _view_plants
 use exports/view_pool as _view_pool
 use exports/view_cloud as _view_cloud
+use exports/view_cues as _view_cues
 use exports/view_graph_pool as _view_graph_pool
 use exports/view_show as _view_show
 use exports/view_shores as _view_shores
