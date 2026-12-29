@@ -6493,9 +6493,11 @@ __attribute__((visibility("default"))) SpriteForm nemi_fdg_sprite_form(fl_arr_u8
 	return r;
 }
 __attribute__((visibility("default"))) SpriteEye nemi_fdg_sprite_eye(vec3 fl_a0, vec3 fl_a1, vec3 fl_a2, float fl_a3, float fl_a4, int32_t fl_a5, int32_t fl_a6) {
-	tn_lib_ok();
-	S_sprite_lay_SpriteEye x = f_eye_view_sprites(fl_in_vec3(fl_a0), fl_in_vec3(fl_a1), fl_in_vec3(fl_a2), (float)(fl_a3), (float)(fl_a4), (int32_t)(fl_a5), (int32_t)(fl_a6));
-	return fl_out_SpriteEye(x);
+	{
+		tn_lib_ok(); // a short call
+		S_sprite_lay_SpriteEye x = f_eye_view_sprites(fl_in_vec3(fl_a0), fl_in_vec3(fl_a1), fl_in_vec3(fl_a2), (float)(fl_a3), (float)(fl_a4), (int32_t)(fl_a5), (int32_t)(fl_a6));
+		return fl_out_SpriteEye(x);
+	}
 }
 __attribute__((visibility("default"))) SpriteCell nemi_fdg_sprite_cell(SpriteForm fl_a0, SpriteClip fl_a1, SpriteEye fl_a2, vec3 fl_a3, double fl_a4, int32_t fl_a5, int32_t fl_a6) {
 	tn_lib_frame fr;

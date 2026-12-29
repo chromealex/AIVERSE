@@ -6235,9 +6235,9 @@ v1 = p_106[i_106];
 o_106[i_106] = ((int64_t)((uint64_t)((int64_t)INT64_C(1)) << (v1 & 63)));
 }
 }
-struct c_mesh_reduce_1690 { S_nav_path_Hop__5728bbda * p_146; S_real_Fix *o_146; S_real_Flat__8bf_n v0; };
-static void w_mesh_reduce_1526(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1690 *c = c_;
+struct c_mesh_reduce_1686 { S_nav_path_Hop__5728bbda * p_146; S_real_Fix *o_146; S_real_Flat__8bf_n v0; };
+static void w_mesh_reduce_1522(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1686 *c = c_;
 S_nav_path_Hop__5728bbda * p_146 = c->p_146; S_real_Fix *o_146 = c->o_146;
 S_real_Flat__8bf_n v0 = c->v0;
 S_nav_path_Hop__5728bbda v2;
@@ -6251,9 +6251,9 @@ S_real_Fix t_151 = f___real(t_147, t_150);
 o_146[i_146] = t_151;
 }
 }
-struct c_mesh_reduce_1691 { S_nav_path__Reach * p_152; int64_t *o_152; };
-static void w_mesh_reduce_1527(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1691 *c = c_;
+struct c_mesh_reduce_1687 { S_nav_path__Reach * p_152; int64_t *o_152; };
+static void w_mesh_reduce_1523(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1687 *c = c_;
 S_nav_path__Reach * p_152 = c->p_152; int64_t *o_152 = c->o_152;
 S_nav_path__Reach v20;
 for (int64_t i_152 = lo; i_152 < hi; i_152++) {
@@ -6262,9 +6262,9 @@ int64_t t_153 = v20.f0;
 o_152[i_152] = t_153;
 }
 }
-struct c_mesh_reduce_1692 { S_nav_path_Hop_n * p_154; S_real_Float *o_154; S_real_Flat__5f2961e7 v0; };
-static void w_mesh_reduce_1528(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1692 *c = c_;
+struct c_mesh_reduce_1688 { S_nav_path_Hop_n * p_154; S_real_Float *o_154; S_real_Flat__5f2961e7 v0; };
+static void w_mesh_reduce_1524(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1688 *c = c_;
 S_nav_path_Hop_n * p_154 = c->p_154; S_real_Float *o_154 = c->o_154;
 S_real_Flat__5f2961e7 v0 = c->v0;
 S_nav_path_Hop_n v2;
@@ -6278,9 +6278,9 @@ S_real_Float t_159 = f___real_n_5(t_155, t_158);
 o_154[i_154] = t_159;
 }
 }
-struct c_mesh_reduce_1693 { S_nav_path__Reach * p_160; int64_t *o_160; };
-static void w_mesh_reduce_1529(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1693 *c = c_;
+struct c_mesh_reduce_1689 { S_nav_path__Reach * p_160; int64_t *o_160; };
+static void w_mesh_reduce_1525(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1689 *c = c_;
 S_nav_path__Reach * p_160 = c->p_160; int64_t *o_160 = c->o_160;
 S_nav_path__Reach v20;
 for (int64_t i_160 = lo; i_160 < hi; i_160++) {
@@ -97459,8 +97459,8 @@ int64_t n_1 = x_1->len;
 S_nav_path_Hop__5728bbda *p_1 = x_1->p;
 tn_arr *t_1 = tn_arr_new(n_1, sizeof(S_real_Fix), 74172072279);
 S_real_Fix *o_1 = t_1->p;
-struct c_mesh_reduce_1690 c_mesh_reduce_1690 = { p_1, o_1, v0 };
-if (tn_par(w_mesh_reduce_1526, &c_mesh_reduce_1690, sizeof c_mesh_reduce_1690, n_1, 0, 2)) {
+struct c_mesh_reduce_1686 c_mesh_reduce_1686 = { p_1, o_1, v0 };
+if (tn_par(w_mesh_reduce_1522, &c_mesh_reduce_1686, sizeof c_mesh_reduce_1686, n_1, 0, 2)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v2 = p_1[i_1];
@@ -98130,8 +98130,8 @@ int64_t n_59 = x_59->len;
 S_nav_path__Reach *p_59 = x_59->p;
 tn_arr *t_59 = tn_arr_new(n_59, 8, 74172072161);
 int64_t *o_59 = t_59->p;
-struct c_mesh_reduce_1691 c_mesh_reduce_1691 = { p_59, o_59 };
-if (tn_par(w_mesh_reduce_1527, &c_mesh_reduce_1691, sizeof c_mesh_reduce_1691, n_59, 6, 0)) {
+struct c_mesh_reduce_1687 c_mesh_reduce_1687 = { p_59, o_59 };
+if (tn_par(w_mesh_reduce_1523, &c_mesh_reduce_1687, sizeof c_mesh_reduce_1687, n_59, 6, 0)) {
 } else {
 for (int64_t i_59 = 0; i_59 < n_59; i_59++) {
 v20 = p_59[i_59];
@@ -98401,8 +98401,8 @@ int64_t n_1 = x_1->len;
 S_nav_path_Hop_n *p_1 = x_1->p;
 tn_arr *t_1 = tn_arr_new(n_1, sizeof(S_real_Float), 74172072279);
 S_real_Float *o_1 = t_1->p;
-struct c_mesh_reduce_1692 c_mesh_reduce_1692 = { p_1, o_1, v0 };
-if (tn_par(w_mesh_reduce_1528, &c_mesh_reduce_1692, sizeof c_mesh_reduce_1692, n_1, 167, 0)) {
+struct c_mesh_reduce_1688 c_mesh_reduce_1688 = { p_1, o_1, v0 };
+if (tn_par(w_mesh_reduce_1524, &c_mesh_reduce_1688, sizeof c_mesh_reduce_1688, n_1, 167, 0)) {
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
 v2 = p_1[i_1];
@@ -99072,8 +99072,8 @@ int64_t n_59 = x_59->len;
 S_nav_path__Reach *p_59 = x_59->p;
 tn_arr *t_59 = tn_arr_new(n_59, 8, 74172072161);
 int64_t *o_59 = t_59->p;
-struct c_mesh_reduce_1693 c_mesh_reduce_1693 = { p_59, o_59 };
-if (tn_par(w_mesh_reduce_1529, &c_mesh_reduce_1693, sizeof c_mesh_reduce_1693, n_59, 6, 0)) {
+struct c_mesh_reduce_1689 c_mesh_reduce_1689 = { p_59, o_59 };
+if (tn_par(w_mesh_reduce_1525, &c_mesh_reduce_1689, sizeof c_mesh_reduce_1689, n_59, 6, 0)) {
 } else {
 for (int64_t i_59 = 0; i_59 < n_59; i_59++) {
 v20 = p_59[i_59];
@@ -100897,24 +100897,31 @@ __attribute__((visibility("default"))) fl_arr_long nemi_fdg_sphere_quads(fl_arr_
 	return r;
 }
 __attribute__((visibility("default"))) int64_t nemi_fdg_sphere_chord(geodesic_Point fl_a0, geodesic_Point fl_a1) {
-	tn_lib_frame fr;
-	tn_lib_enter_num(&fr);
-	if (!sigsetjmp(fr.j, 0)) {
-		tn_lib_globals_ready();
-		S_geodesic_Point q0 = fl_in_geodesic_Point(fl_a0);
-		S_geodesic_Point q1 = fl_in_geodesic_Point(fl_a1);
-		int64_t x = f_sphere_chord(q0, q1);
-		tn_lib_ok();
-		int64_t r = (int64_t)(x);
-		tn_lib_leave_num(&fr);
-		return r;
+	{
+		tn_lib_ok(); // a short call
+		int64_t x = f_sphere_chord(fl_in_geodesic_Point(fl_a0), fl_in_geodesic_Point(fl_a1));
+		return (int64_t)(x);
 	}
-	tn_lib_failed(&fr);
-	int64_t r;
-	memset(&r, 0, sizeof r);
-	return r;
 }
 __attribute__((visibility("default"))) void nemi_fdg_sphere_chords(fl_arr_geodesic_Point fl_a0, fl_arr_int fl_a1, fl_arr_int fl_a2, fl_arr_int fl_a3) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len) && tn_lib_whole(fl_a2.ptr, fl_a2.len) && tn_lib_whole(fl_a3.ptr, fl_a3.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_arr s2 = { (tn_len)fl_a2.len, (tn_len)fl_a2.len, (void *)fl_a2.ptr };
+		tn_arr s3 = { (tn_len)fl_a3.len, (tn_len)fl_a3.len, (void *)fl_a3.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_sphere_chords(&s0, &s1, &s2, &s3);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -101689,6 +101696,21 @@ __attribute__((visibility("default"))) void nemi_fdg_mesh_atlas(fl_arr_Full fl_a
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) void nemi_fdg_mesh_project(fl_arr_Full fl_a0, int32_t fl_a1, float fl_a2) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_mesh_project(&s0, (int32_t)(fl_a1), (float)(fl_a2));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -101702,6 +101724,24 @@ __attribute__((visibility("default"))) void nemi_fdg_mesh_project(fl_arr_Full fl
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) Fit nemi_fdg_fit(fl_arr_Vec3 fl_a0, fl_arr_Vec3 fl_a1) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_shapes_Fit x = f_fit_nemi_fdg(&s0, &s1);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_Fit(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		Fit none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -101721,6 +101761,23 @@ __attribute__((visibility("default"))) Fit nemi_fdg_fit(fl_arr_Vec3 fl_a0, fl_ar
 	return r;
 }
 __attribute__((visibility("default"))) double nemi_fdg_volume(fl_arr_Vec3 fl_a0) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			double x = f_volume_nemi_fdg(&s0);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (double)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		double none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -102047,9 +102104,11 @@ __attribute__((visibility("default"))) bool nemi_fdg_rtl_language(fl_str fl_a0) 
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_rtl_char(int32_t fl_a0) {
-	tn_lib_ok();
-	uint8_t x = f_rtl_char((int32_t)(fl_a0));
-	return ((x) != 0);
+	{
+		tn_lib_ok(); // a short call
+		uint8_t x = f_rtl_char((int32_t)(fl_a0));
+		return ((x) != 0);
+	}
 }
 __attribute__((visibility("default"))) bool nemi_fdg_text_has_rtl(fl_arr_u8 fl_a0) {
 	tn_lib_frame fr;
@@ -102069,6 +102128,12 @@ __attribute__((visibility("default"))) bool nemi_fdg_text_has_rtl(fl_arr_u8 fl_a
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_text_first_strong(fl_arr_int fl_a0) {
+	if (TN_LIKELY(tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_ok(); // a short call
+		int32_t x = f_text_first_strong(&s0);
+		return (int32_t)(x);
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -102655,9 +102720,11 @@ __attribute__((visibility("default"))) double nemi_fdg_huge_approx(Huge fl_a0) {
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_huge_compare(Huge fl_a0, Huge fl_a1) {
-	tn_lib_ok();
-	int32_t x = f_huge_compare(fl_in_Huge(fl_a0), fl_in_Huge(fl_a1));
-	return (int32_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int32_t x = f_huge_compare(fl_in_Huge(fl_a0), fl_in_Huge(fl_a1));
+		return (int32_t)(x);
+	}
 }
 __attribute__((visibility("default"))) Huge nemi_fdg_huge_combine(Huge fl_a0, Huge fl_a1, int32_t fl_a2) {
 	tn_lib_frame fr;
@@ -102962,6 +103029,22 @@ __attribute__((visibility("default"))) fl_arr_str nemi_fdg_redact_terms(fl_str f
 	return r;
 }
 __attribute__((visibility("default"))) void nemi_fdg_redact_cover(fl_arr_u8 fl_a0, int32_t fl_a1, int32_t fl_a2, fl_arr_f32 fl_a3) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a3.ptr, fl_a3.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s3 = { (tn_len)fl_a3.len, (tn_len)fl_a3.len, (void *)fl_a3.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_redact_cover(&s0, (int32_t)(fl_a1), (int32_t)(fl_a2), &s3);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -102977,9 +103060,11 @@ __attribute__((visibility("default"))) void nemi_fdg_redact_cover(fl_arr_u8 fl_a
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_data_most_rows(int32_t fl_a0) {
-	tn_lib_ok();
-	int32_t x = f_data_most_rows((int32_t)(fl_a0));
-	return (int32_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int32_t x = f_data_most_rows((int32_t)(fl_a0));
+		return (int32_t)(x);
+	}
 }
 __attribute__((visibility("default"))) fl_str nemi_fdg_data_scan(fl_arr_u8 fl_a0, fl_arr_TextSpot fl_a1, fl_arr_u8 fl_a2) {
 	tn_lib_frame fr;
@@ -103238,6 +103323,23 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_crc32(fl_arr_u8 fl_a0) {
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_adler32(fl_arr_u8 fl_a0) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int32_t x = f_adler32_nemi_fdg(&s0);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int32_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int32_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -103332,6 +103434,24 @@ __attribute__((visibility("default"))) fl_arr_u8 nemi_fdg_from_hex(fl_arr_u8 fl_
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_bytes_equal(fl_arr_u8 fl_a0, fl_arr_u8 fl_a1) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			uint8_t x = f_bytes_equal(&s0, &s1);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return ((x) != 0);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		bool none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {

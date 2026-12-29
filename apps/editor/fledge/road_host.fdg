@@ -1,0 +1,253 @@
+// Roads of splines and routes of a map for the operations of road_ops.fdg and route_ops.fdg: what a network looks like, changes to it, and the
+// lines that armies walk.
+//
+// GPU-TWIN: exempt — once for a call of a person or an agent.
+use data_fields as fields
+use game/map_roads
+use game/num
+use game_data as data
+use game_rows as doc
+use json_out
+use json_tree
+use loaded_rules
+use map_doc
+use ops
+use real
+use road_data
+use road_edit
+use road_net
+use road_types
+use routes_data
+use rules_data
+use workspace as space
+
+struct _Network {
+	of: road_data.Found[num.Num]
+	others: data.Node // what its document says beside nodes and edges
+}
+
+fn _digits(x: num.Num) -> data.Node = data.Node { kind: data.NUMBER, text: json_tree.places(num.float(x), 5), names: [], items: [] }
+
+fn _whole(x: data.Node, otherwise: int) -> int = int(min(max(ops.whole_of(x, long(otherwise)), long(-2147483648)), long(2147483647)))
+
+fn _names(kinds: [road_types.Kind[num.Num]]) -> [str] = map(kinds, k => k.id)
+
+// Those of the engine, if the rules of the game cannot be read.
+fn _kinds(rules: data.Node) -> [road_types.Kind[num.Num]]! {
+	if let own = road_types.read(rules, num.zero()) { return own }
+	return road_types.read(data.nothing(), num.zero())?
+}
+
+fn _read(j: data.Node, kinds: [road_types.Kind[num.Num]]) -> _Network! {
+	let empty = _Network { of: road_data.Found { nodes: [], edges: [], bridges: [] }, others: data.nothing() }
+	if j.kind==data.NOTHING { return empty }
+	let lanes: [int] = []
+	for k in kinds { for n in [len(k.forward), len(k.backward)] { push(lanes, n) } }
+	if let rows = doc.open(data.bytes_of(data.write(j))) {
+		return _Network {
+			of: road_data.network(rows, doc.At { row: 0 }, _names(kinds), lanes, num.zero())?, others: data.without(data.without(j, "nodes"), "edges")
+		}
+	}
+	fail(road_data.PLACE+": broken document")
+}
+
+fn _written(n: _Network, kinds: [road_types.Kind[num.Num]]) -> data.Node! {
+	return data.parse(road_data.said(n.of, _names(kinds), len(n.others.names)>0 ? data.write(n.others) : "", num.zero())?)?
+}
+
+fn _net(n: _Network, kinds: [road_types.Kind[num.Num]], issues: [str]) -> road_net.Net[num.Num] {
+	return road_net.Net {
+		nodes: n.of.nodes, edges: n.of.edges, kinds: map(kinds, k => map_roads.kind(k)), step: num.ratio(1, 2), metres: num.of(4),
+		ground: (x, y) => num.zero(), has_ground: false, issue: s => push(issues, s)
+	}
+}
+
+// The network as it goes on the map, and what there is to know about it.
+fn _seen(n: _Network, kinds: [road_types.Kind[num.Num]]) -> data.Node! {
+	let issues: [str] = []
+	let network = _written(n, kinds)?
+	let shape = road_net.build(_net(n, kinds, issues))
+	let edges = data.new_list()
+	for i in 0..len(n.of.edges) {
+		let line = shape.lines[i]
+		let one = data.new_object()
+		data.put(one, "id", data.number_of(n.of.edges[i].id))
+		data.put(one, "length", _digits(line.long))
+		let tunnels = len(filter(line.spans, s => s.tunnel))
+		if len(line.spans)>tunnels { data.put(one, "bridges", data.number_of(len(line.spans)-tunnels)) }
+		if tunnels>0 { data.put(one, "tunnels", data.number_of(tunnels)) }
+		let kind = kinds[n.of.edges[i].kind]
+		data.put(one, "lanes", data.text_of($"{len(kind.forward)}+{len(kind.backward)}"))
+		push(edges.items, one)
+	}
+	let junctions = data.new_list()
+	for j in shape.junctions {
+		let one = data.new_object()
+		data.put(one, "node", data.number_of(j.node))
+		data.put(one, "arms", data.number_of(len(j.arms)))
+		data.put(one, "signal", ops.truth(j.signal))
+		if j.split { data.put(one, "split", ops.truth(true)) }
+		push(junctions.items, one)
+	}
+	let about = data.new_object()
+	data.put(about, "edgeInfo", edges)
+	data.put(about, "junctions", junctions)
+	data.put(about, "issues", ops.words(issues))
+	let out = data.new_object()
+	data.put(out, "network", network)
+	data.put(out, "about", about)
+	return out
+}
+
+// The order for road_edit.fdg: numbers as they are, the place of a kind of roads for its name, and for null the metres that a bridge beside the
+// water has.
+fn _order(given: data.Node, kinds: [road_types.Kind[num.Num]], rules: data.Node) -> [num.Num]! {
+	let out: [num.Num] = []
+	for x in given.items {
+		if x.kind==data.NUMBER {
+			push(out, fields.number(x, num.zero())?)
+		} else if x.kind==data.NOTHING {
+			push(out, num.of(16)/road_types.metres(rules, num.zero())?)
+		} else {
+			let at = find(_names(kinds), x.text)
+			if at<0 { fail("unknown road type '"+x.text+"' (road_types)") }
+			push(out, num.of(at))
+		}
+	}
+	return out
+}
+
+// An edge of the network after a change has bays, entrances and a bridge as the one that it was made of.
+fn _change(n: _Network, kinds: [road_types.Kind[num.Num]], order: [num.Num], d: map_doc.MapData) -> [int]! {
+	let said: [str] = []
+	let edit = road_edit.Edit { net: _net(n, kinds, said), from: range(0, len(n.of.edges)), said, made: [] }
+	let bays = map(n.of.edges, e => e.bays)
+	let entrances = map(n.of.edges, e => e.entrances)
+	road_edit.follow(edit, order, d.cells, d.w)?
+	let bridges: [road_data.Bridge[num.Num]] = []
+	for i in 0..len(edit.net.edges) {
+		let from = edit.from[i]
+		edit.net.edges[i].bays = from<0 ? [] : bays[from]
+		edit.net.edges[i].entrances = from<0 ? [] : entrances[from]
+		push(bridges, from<0 ? _no_bridge() : n.of.bridges[from])
+	}
+	n.of = road_data.Found { nodes: edit.net.nodes, edges: edit.net.edges, bridges }
+	return edit.made
+}
+
+fn _no_bridge() -> road_data.Bridge[num.Num] {
+	return road_data.Bridge { there: false, scheme: "", material: "steel", spans: 0, open: num.zero(), water: num.ratio(11, 5) }
+}
+
+fn _place(p: real.Flat[num.Num]) -> data.Node {
+	let out = data.new_list()
+	for x in [p.x, p.y] { push(out.items, _digits(x)) }
+	return out
+}
+
+// The points that would bend a straight road and leave it straight.
+fn _straight(n: road_net.Net[num.Num], e: road_net.Edge[num.Num]) -> data.Node {
+	let a = n.nodes[road_net.node_index(n, e.a)].p
+	let way = real.less(n.nodes[road_net.node_index(n, e.b)].p, a)
+	let out = data.new_list()
+	push(out.items, _place(real.plus(a, real.Flat { x: way.x/num.of(3), y: way.y/num.of(3) })))
+	push(out.items, _place(real.plus(a, real.scaled(way, num.ratio(2, 3)))))
+	return out
+}
+
+// Where along a road, 0 to 1, a point is nearest, and on which side of it.
+fn _nearest(n: road_net.Net[num.Num], edge: int, point: data.Node) -> data.Node! {
+	let line = road_net.build(n).lines[edge]
+	let at = map([0, 1], i => i<len(point.items) ? point.items[i] : data.nothing())
+	let found = road_net.project(line.points, real.Flat { x: fields.number(at[0], num.zero())?, y: fields.number(at[1], num.zero())? })
+	let out = data.new_object()
+	data.put(out, "at", _digits(num.zero()<line.long ? found.x/line.long : num.ratio(1, 2)))
+	data.put(out, "side", data.number_of(found.y<num.zero() ? -1 : 1))
+	return out
+}
+
+fn _types(rules: data.Node) -> data.Node! {
+	let out = data.new_object()
+	data.put(out, "cellMeters", _digits(road_types.metres(rules, num.zero())?))
+	data.put(out, "types", data.parse(road_types.describe(_kinds(rules)?))?)
+	return out
+}
+
+// `what` without "road." in front.
+fn answer(w: space.Workspace, what: str, with: data.Node) -> data.Node! {
+	let rules = data.member(space.rules(w), "roadTypes")
+	if what=="types" { return _types(rules)? }
+	if what=="check" {
+		let _ = road_types.read(with, num.zero())? // says what is wrong
+		return data.new_object()
+	}
+	let kinds = _kinds(rules)?
+	if what=="look" { return _seen(_read(with, kinds)?, kinds)? }
+	let n = _read(data.member(with, "network"), kinds)?
+	if what=="straight"||what=="nearest" {
+		let net = _net(n, kinds, [])
+		let id = _whole(data.member(with, "edge"), -1)
+		let at = road_net.edge_index(net, id)
+		if at<0 { fail($"no road edge {id}") }
+		return what=="straight" ? _straight(net, net.edges[at]) : (_nearest(net, at, data.member(with, "point"))?)
+	}
+	if what!="change" { return w.host.other(w, "road."+what, with)? }
+	let made = _change(n, kinds, _order(data.member(with, "order"), kinds, rules)?, w.map.doc.map)?
+	let _ = _read(_written(n, kinds)?, kinds)? // says what would be wrong on the map
+	let out = _seen(n, kinds)?
+	let ids = data.new_list()
+	for id in made { push(ids.items, data.number_of(id)) }
+	data.put(out, "made", ids)
+	return out
+}
+
+// ---- routes
+
+fn _route(j: data.Node, index: int) -> routes_data.Route[num.Num]! = routes_data.read_route(loaded_rules.opened(j)?, doc.At { row: 0 }, index)?
+
+fn _look(r: routes_data.Route[num.Num], rules: rules_data.RouteRules[num.Num]) -> data.Node {
+	let lines = routes_data.walk_lines(r, rules)
+	let out = data.new_object()
+	data.put(out, "route", json_out.tree(routes_data.write_route(r)))
+	data.put(out, "length", _digits(routes_data.length(lines[0], num.one())))
+	data.put(out, "aiLength", _digits(routes_data.felt_length(r, num.one())))
+	data.put(out, "lineCount", data.number_of(len(lines)))
+	return out
+}
+
+// To the nearest 1/65536, halves away from zero.
+fn _side(x: f32) -> num.Num {
+	let steps = floor(abs(f64(x))*65536.0+0.5)
+	return num.from_steps(x<0.0 ? -long(steps) : long(steps))
+}
+
+// A way on the ground between two things, with a point near each of them.
+fn _between(d: map_doc.MapData, pair: data.Node, in_out: num.Num) -> data.Node! {
+	let ends: [real.Flat[num.Num]] = []
+	for i in 0..2 {
+		let at = i<len(pair.items) ? ops.whole_of(pair.items[i], 0) : long(0)
+		if at<0||at>=len(d.things) { fail("no such object") }
+		push(ends, real.Flat { x: _side(d.things[int(at)].x), y: _side(d.things[int(at)].z) })
+	}
+	let points = routes_data.flight(ends[0], ends[1], in_out)
+	remove(points, 2) // no middle point on the ground
+	let r = routes_data.Route { from: "", to: "", points, offsets: [], zones: [], slow: [], lines: [], blockers: [], covered: [], flying: false }
+	return data.member(json_out.tree(routes_data.write_route(r)), "points")
+}
+
+// `what` without "route." in front.
+fn route_answer(w: space.Workspace, what: str, with: data.Node) -> data.Node! {
+	let rules = space.facts(w).routes
+	let d = w.map.doc.map
+	let out = data.new_list()
+	if what=="look" {
+		for i in 0..len(with.items) { push(out.items, _look(_route(with.items[i], i)?, rules)) }
+	} else if what=="straight" {
+		for pair in with.items { push(out.items, _between(d, pair, rules.in_out)?) }
+	} else if what=="screen" {
+		if with.kind!=data.NOTHING { let _ = routes_data.read_screen(loaded_rules.opened(with)?, doc.At { row: 0 }, long(d.w), long(d.h), num.of(10))? }
+	} else {
+		return w.host.other(w, "route."+what, with)?
+	}
+	return out
+}

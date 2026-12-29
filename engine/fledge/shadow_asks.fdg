@@ -1,0 +1,574 @@
+// Which pages of shadows a picture needs: a small picture of its depth names them on the graphics card, and some frames later its answer is a list for the
+// owners of the pages (engine/render/SunShadowReceiverFeedback.h, VirtualShadowLocalFeedback.h). One for the levels of the sun, one for the maps of lamps.
+//
+// An answer is a wish and nothing more: it never says that a page is there or that nothing else is needed.
+//
+// SIMD and GPU-TWIN: exempt: the card looks at the picture, this orders its work.
+use gpu
+use gpu_draw
+use lamp_pages
+use lamp_shadow
+use page_feedback
+use shadow_owner
+use shadow_pages
+use shadow_seek
+use shadow_wishes
+use sun_shadow
+use sun_space
+use virtual_prefetch
+use volume_pictures
+
+const WIDE = 960 // the sun, at most
+const HIGH = 540
+const LAMP_WIDE = 480
+const LAMP_HIGH = 270
+const SUN_AGE = 8 // frames that an answer counts
+const OWN_AGE = 60 // the same for a scene with shaders of its own, on the web too: what an old picture asked for is still the best guess there is
+const LAMP_AGE = 16
+const MOST_OTHERS = 7 // views beside the first one
+const SUN_BLOCK = 76 // numbers for the shader
+const LAMP_BLOCK = 348
+const _CORNER_BYTES = 30 // of the triangle
+
+// ---- a picture that asks
+
+struct ShadowAsker {
+	g: gpu.Gpu
+	account: volume_pictures.Account
+	own: [u32] // of shadow_seek
+	pass: page_feedback.Feedback
+	seen: [virtual_prefetch.Region] // the last answer
+	place: [int] // for shadow_wishes, all zero between calls
+	numbers: [int] // of shadow_wishes.expand
+	width, height: int
+	charged: long
+	asked, answered: long // the frames of the last question, and of the one whose answer is there; 0: none
+	turn: long // which place in a cell is looked at
+	good: bool
+}
+
+// What the depth of a picture is asked with.
+struct ShadowLook {
+	depth: int
+	from_w, from_h: int // the depth
+	w, h: int // the picture that asks
+	fence: long
+	off_x, off_y: f32 // from the middle of a cell that stands for several pixels
+}
+
+fn _asker(g: gpu.Gpu, account: volume_pictures.Account) -> ShadowAsker {
+	return ShadowAsker { g, account, own: array(shadow_seek.OWN, 0), pass: page_feedback.feedback(g), seen: [], place: [], numbers: array(shadow_wishes.NUMBERS, 0),
+		width: 0, height: 0, charged: 0, asked: 0, answered: 0, turn: 0, good: false }
+}
+
+fn _reserve(a: ShadowAsker, w, h: int) -> bool {
+	let bytes = long(w)*long(h)*8+_CORNER_BYTES
+	if !a.account.is_there()||!a.account.reserve(bytes) { return false }
+	a.width = w
+	a.height = h
+	a.charged = bytes
+	return true
+}
+
+fn _make(a: ShadowAsker, layers: int, texts: [str], label: str) -> bool {
+	let seen = virtual_prefetch.Limits { tiles_x: shadow_pages.SIDE, tiles_y: shadow_pages.SIDE, levels: 1, layers, regions: 256, candidates: 4096, examined: 16384, requests: 32, pin_coarsest: true }
+	let most = shadow_pages.MOST_WISHES
+	let s = page_feedback.Setup { width: a.width, height: a.height, depth: true, seen, pixels: long(a.width)*long(a.height), unique: most, most, frames: 8 }
+	a.place = array(layers<<shadow_pages.CELL_BITS, 0)
+	a.good = page_feedback.open(a.pass, s)&&shadow_seek.make(a.g, a.own, texts, label)
+	return a.good
+}
+
+fn _close(a: ShadowAsker) {
+	if a.charged==0 { return }
+	page_feedback.close(a.pass)
+	shadow_seek.drop(a.g, a.own)
+	a.account.give_back(a.charged, 0)
+	a.charged = 0
+	a.place = []
+	a.good = false
+	_forget(a)
+}
+
+fn _forget(a: ShadowAsker) {
+	a.seen = []
+	a.numbers = array(shadow_wishes.NUMBERS, 0)
+	a.asked = 0
+	a.answered = 0
+	a.turn = 0
+}
+
+// Whether there is a new answer.
+fn _listen(a: ShadowAsker) -> bool {
+	if !page_feedback.take(a.pass) { return false }
+	a.seen = a.pass.regions[0..len(a.pass.regions)]
+	a.answered = a.asked
+	return true
+}
+
+fn _waits(a: ShadowAsker) -> bool = page_feedback.pending(a.pass)||a.pass.fresh
+
+// None: the depth cannot be read, or this frame has asked already.
+fn _look(a: ShadowAsker, depth: int) -> ShadowLook? {
+	if depth==0||_waits(a) { return none }
+	let fence = gpu.fence(a.g)
+	if fence==0||fence<=a.asked { return none }
+	if let t = gpu_draw.texture_info(a.g, depth) {
+		if t.format!=gpu_draw.DEPTH||t.samples!=1||!t.replays||t.width<1||t.height<1 { return none }
+		let w = min(t.width, a.width)
+		let h = min(t.height, a.height)
+		let off_x: f32 = w<t.width ? (a.turn&1!=0 ? 0.25 : -0.25) : 0.0
+		let off_y: f32 = h<t.height ? (a.turn&2!=0 ? 0.25 : -0.25) : 0.0
+		return ShadowLook { depth, from_w: t.width, from_h: t.height, w, h, fence, off_x, off_y }
+	}
+	return none
+}
+
+fn _ask(a: ShadowAsker, l: ShadowLook, block: [f32]) -> bool {
+	if !page_feedback.begin(a.pass)||!page_feedback.end(a.pass, shadow_seek.seek(a.g, a.own, l.depth, l.w, l.h, block)) { return false }
+	a.asked = l.fence
+	return true
+}
+
+fn put_row(block: [f32], at: int, v: vec4) {
+	block[at] = v.x
+	block[at+1] = v.y
+	block[at+2] = v.z
+	block[at+3] = v.w
+}
+
+fn _put_matrix(block: [f32], at: int, m: mat4) {
+	for i in 0..4 { put_row(block, at+4*i, m[i]) }
+}
+
+fn _source(a: ShadowAsker, l: ShadowLook) -> vec4 {
+	return vec4(f32(l.from_w), f32(l.from_h), f32(gpu.fact(a.g, gpu.CLIP_FROM_ZERO)!=0 ? 1.0 : 0.0), f32(gpu.fact(a.g, gpu.TARGET_FLIPS)!=0 ? 1.0 : 0.0))
+}
+
+fn _grid(l: ShadowLook) -> vec4 = vec4(f32(l.w), f32(l.h), l.off_x, l.off_y)
+
+fn _finite(v: vec3) -> bool = v.x-v.x==0.0&&v.y-v.y==0.0&&v.z-v.z==0.0
+
+fn _dot(a, b: vec3) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+
+// ---- the sun
+
+struct SunAsker {
+	a: ShadowAsker
+	owns: bool // it asks with shaders of the scene, whose axes turn with the eye
+	tracker: sun_space.SunTracker
+	frame: shadow_owner.ShadowFrame? // of this frame of the game
+	asked_with: shadow_owner.ShadowFrame? // of the last question
+	seen_with: shadow_owner.ShadowFrame? // of the answer that is there
+	wishes: [shadow_pages.ShadowWish] // the first a.numbers[shadow_wishes.DIRECT] of them are read, the others stand beside them
+	prepared, age: long
+	expired: bool
+	times_expired, built, kept: int
+	tried: bool
+}
+
+// The axes of a scene in the world: a point of it is metres from the eye, the pages stand still in the world.
+struct ShadowScene {
+	x, y, z: vec3 // unit length
+	origin: vec3 // the eye in the world
+	pixel: f32 // metres that a pixel covers one metre away
+	unit: f32 // metres in a unit of the scene
+}
+
+fn sun_asker(g: gpu.Gpu, account: volume_pictures.Account) -> SunAsker {
+	return SunAsker { a: _asker(g, account), owns: false, tracker: sun_space.tracker(), frame: none, asked_with: none, seen_with: none, wishes: [], prepared: 0, age: 0, expired: false,
+		times_expired: 0, built: 0, kept: 0, tried: false }
+}
+
+// Once: if it fails it is not tried again until `close_sun`. `texts`: vertex, fragment and Metal. `owns`: they are of a scene that asks with `ask_scene`.
+fn open_sun(s: SunAsker, w, h: int, texts: [str], owns: bool) -> bool {
+	if s.tried { return s.a.good }
+	s.tried = true
+	if !gpu.can(s.a.g, gpu.DEPTH_ATLAS)||!gpu.healthy(s.a.g)||w<1||h<1||w>WIDE||h>HIGH { return false }
+	s.owns = owns
+	return _reserve(s.a, w, h)&&_make(s.a, sun_shadow.LEVELS, texts, "sun VSM receiver feedback")
+}
+
+fn _version(f: shadow_owner.ShadowFrame?) -> u64 {
+	if let a = f { return a.names[0].key }
+	return 0
+}
+
+fn _same_windows(a, b: shadow_owner.ShadowFrame?) -> bool {
+	if let p = a {
+		if let q = b {
+			if p.names[0].key!=q.names[0].key { return false }
+			for i in 0..len(p.layers) { if p.layers[i].x!=q.layers[i].x||p.layers[i].y!=q.layers[i].y { return false } }
+			return true
+		}
+	}
+	return false
+}
+
+// `was`: the windows when the question was asked. Sets `numbers`.
+fn _sun_wishes(a: ShadowAsker, was, now: shadow_owner.ShadowFrame?) -> [shadow_pages.ShadowWish] {
+	a.numbers = array(shadow_wishes.NUMBERS, 0)
+	if let p = was {
+		if let q = now {
+			if p.names[0].key==q.names[0].key {
+				if len(a.seen)==0 { return [] }
+				let layers: [shadow_pages.ShadowLayer] = []
+				for l in q.layers {
+					var k = l
+					k.kept = true
+					push(layers, k)
+				}
+				return shadow_wishes.expand(a.seen, p.layers, layers, [], a.place, shadow_pages.MOST_WISHES, a.numbers)
+			}
+		}
+	}
+	a.numbers[shadow_wishes.STALE] = len(a.seen)
+	return []
+}
+
+fn _hear(s: SunAsker, before: shadow_owner.ShadowFrame?) -> bool {
+	let a = s.a
+	let heard = _listen(a)
+	if heard {
+		s.seen_with = s.asked_with
+		s.expired = false
+	}
+	let fence = gpu.fence(a.g)
+	s.age = a.answered!=0&&fence>=a.answered ? fence-a.answered : 0
+	let late = a.answered!=0&&!s.expired&&(fence<a.answered||fence-a.answered>(s.owns ? OWN_AGE : SUN_AGE))
+	if late {
+		a.seen = []
+		s.seen_with = none
+		s.expired = true
+		s.times_expired++
+	}
+	if heard||late||!_same_windows(before, s.frame) {
+		s.wishes = _sun_wishes(a, s.seen_with, s.frame)
+		s.built++
+	} else { s.kept++ }
+	return s.frame!=none
+}
+
+// At the start of the picture whose depth will ask. The box is that of all that throws a shadow or shows one. False: there are no pages for this place.
+fn prepare_sun(s: SunAsker, sun, low, high, focus: vec3, world: u64, audience: sun_space.ShadowAudience) -> bool {
+	let before = s.frame
+	s.frame = none
+	s.prepared = 0
+	if !s.a.good||!gpu.healthy(s.a.g) {
+		s.wishes = []
+		return false
+	}
+	if sun_space.track(s.tracker, sun, low, high, world, audience) { s.frame = sun_space.frame_at(s.tracker.space, focus) }
+	if s.frame!=none { s.prepared = gpu.fence(s.a.g) }
+	return _hear(s, before)
+}
+
+// Only looks whether there is an answer, for a view that is not drawn in this frame.
+fn poll_sun(s: SunAsker) -> bool {
+	return s.a.good&&gpu.healthy(s.a.g)&&s.frame!=none&&_hear(s, s.frame)
+}
+
+fn _sun_block(s: SunAsker, l: ShadowLook, view: mat4, eye: vec3) -> [f32]? {
+	let v = sun_shadow.undone(view)
+	if !_finite(eye)||!v.good { return none }
+	let x = s.tracker.space.axes
+	let block: [f32] = array(SUN_BLOCK, 0.0)
+	_put_matrix(block, 0, v.matrix)
+	put_row(block, 16, vec4(eye.x, eye.y, eye.z, 0.0))
+	put_row(block, 20, vec4(x.right.x, x.right.y, x.right.z, 0.0))
+	put_row(block, 24, vec4(x.up.x, x.up.y, x.up.z, 0.0))
+	put_row(block, 28, vec4(x.to_sun.x, x.to_sun.y, x.to_sun.z, 0.0))
+	put_row(block, 32, vec4(x.low, x.high, 0.0, 0.0))
+	put_row(block, 36, _source(s.a, l))
+	if let f = s.frame {
+		for i in 0..sun_shadow.LEVELS { put_row(block, 40+4*i, window_row(f, i)) }
+	}
+	put_row(block, 72, _grid(l))
+	return block
+}
+
+// As shaders read a level.
+fn window_row(f: shadow_owner.ShadowFrame, level: int) -> vec4 {
+	let l = f.layers[level]
+	return vec4(f32(l.x), f32(l.y), f32(sun_shadow.span(level)), f32(sun_shadow.texel(level)))
+}
+
+fn _ask_sun(s: SunAsker, l: ShadowLook, block: [f32]) -> bool {
+	if !_ask(s.a, l, block) { return false }
+	s.asked_with = s.frame
+	if l.w<l.from_w||l.h<l.from_h { s.a.turn = s.a.turn+1&3 }
+	return true
+}
+
+// After the pass that wrote the depth, which has one sample and is kept, and outside of any pass. A picture larger than the one that asks is looked at in a
+// quarter of each cell a time.
+fn ask_sun(s: SunAsker, depth: int, view: mat4, eye: vec3) -> bool {
+	if s.owns||!s.a.good||s.frame==none { return false }
+	if let l = _look(s.a, depth) {
+		if let block = _sun_block(s, l, view, eye) { return _ask_sun(s, l, block) }
+	}
+	return false
+}
+
+// The same for a scene with shaders of its own.
+fn ask_scene(s: SunAsker, depth: int, view: mat4, o: ShadowScene) -> bool {
+	if !s.owns||!s.a.good||s.frame==none { return false }
+	if let l = _look(s.a, depth) {
+		if let block = _sun_block(s, l, view, vec3(0.0)) {
+			if !_finite(o.x)||!_finite(o.y)||!_finite(o.z)||!_finite(o.origin)||!(o.pixel-o.pixel==0.0)||!(o.pixel>0.0)||!(o.unit-o.unit==0.0)||!(o.unit>0.0) { return false }
+			let x = s.tracker.space.axes
+			let ways = [x.right, x.up, x.to_sun]
+			for i in 0..3 { put_row(block, 20+4*i, vec4(_dot(ways[i], o.x), _dot(ways[i], o.y), _dot(ways[i], o.z), _dot(ways[i], o.origin))) }
+			put_row(block, 16, vec4(o.unit, o.pixel, 0.0, 0.0))
+			return _ask_sun(s, l, block)
+		}
+	}
+	return false
+}
+
+// For another camera, without new memory. False: the card is not done with the last question yet.
+fn reuse_sun(s: SunAsker) -> bool {
+	let a = s.a
+	if !a.good||!gpu.healthy(a.g)||a.pass.targets.active||a.asked>gpu.done_fence(a.g)||page_feedback.pending(a.pass) { return false }
+	page_feedback.take(a.pass)
+	_clear_sun(s)
+	return true
+}
+
+fn _clear_sun(s: SunAsker) {
+	_forget(s.a)
+	s.tracker.space = sun_space.no_space()
+	s.frame = none
+	s.asked_with = none
+	s.seen_with = none
+	s.wishes = []
+	s.prepared = 0
+	s.age = 0
+	s.expired = false
+	s.times_expired = 0
+	s.built = 0
+	s.kept = 0
+}
+
+// The card has to be done with everything.
+fn close_sun(s: SunAsker) {
+	_close(s.a)
+	_clear_sun(s)
+	s.tried = false
+}
+
+// ---- several views of one sun
+
+// What one view asks for, to hand to another. It says nothing about what throws shadows there.
+struct SunDemand {
+	space: sun_space.SunSpace
+	frame: shadow_owner.ShadowFrame
+	fence: long // of its picture
+	wishes: [shadow_pages.ShadowWish]
+}
+
+fn _fresh(asked, now: long) -> bool = asked!=0&&now>=asked&&now-asked<=SUN_AGE
+
+fn demand(s: SunAsker) -> SunDemand? {
+	if !s.a.good||s.expired||!_fresh(s.a.answered, gpu.fence(s.a.g))||!sun_space.good(s.tracker.space)||len(s.wishes)==0 { return none }
+	if let f = s.frame { return SunDemand { space: s.tracker.space, frame: f, fence: s.a.answered, wishes: s.wishes } }
+	return none
+}
+
+fn _joins(s: sun_space.SunSpace, d: SunDemand, fence: long) -> bool {
+	let o = d.space
+	return sun_space.good(s)&&sun_space.sees_all(s.audience)&&sun_space.good(o)&&sun_space.sees_all(o.audience)&&sun_space.same_audience(s.audience, o.audience)&&s.audience.view!=o.audience.view&&
+		s.world==o.world&&d.frame.names[0].key==o.version&&_fresh(d.fence, fence)&&d.fence<fence&&sun_space.same_axes(s.axes, o.axes)
+}
+
+struct SunJoined {
+	wishes: [shadow_pages.ShadowWish]
+	views, refused: int // of the others
+	outside, twice, left_out: int
+}
+
+fn _append(all: [shadow_pages.ShadowWish], list: [shadow_pages.ShadowWish], f: shadow_owner.ShadowFrame) {
+	for w in list { push(all, shadow_pages.shown(f.layers, w.layer, w.x, w.y) ? w : shadow_pages.ShadowWish { layer: -1, x: 0, y: 0, priority: 0 }) }
+}
+
+// Joins what other views ask for to the wishes of the first one, whose windows count: each view gives one new page a round, the first view first.
+// None: there is nothing to join, and the wishes of the first view stay as they are. `place`: a zero for each cell of the levels.
+fn join_views(s: sun_space.SunSpace, f: shadow_owner.ShadowFrame?, wishes: [shadow_pages.ShadowWish], others: [SunDemand], fence: long, place: [int], most: int) -> SunJoined? {
+	if !sun_space.good(s)||_version(f)!=s.version||len(wishes)>shadow_pages.MOST_WISHES||len(others)>MOST_OTHERS { return none }
+	for d in others { if len(d.wishes)>shadow_pages.MOST_WISHES { return none } }
+	if let frame = f {
+		let row = others[0..len(others)]
+		for i in 1..len(row) {
+			var j = i
+			while j>0&&row[j].space.audience.view<row[j-1].space.audience.view {
+				let d = row[j]
+				row[j] = row[j-1]
+				row[j-1] = d
+				j--
+			}
+		}
+		let all: [shadow_pages.ShadowWish] = []
+		_append(all, wishes, frame)
+		let ends = [len(all)]
+		var refused = 0
+		for i in 0..len(row) {
+			let view = row[i].space.audience.view
+			let twice = i>0&&row[i-1].space.audience.view==view||i+1<len(row)&&row[i+1].space.audience.view==view
+			if twice||len(row[i].wishes)==0||!_joins(s, row[i], fence) {
+				refused++
+				continue
+			}
+			_append(all, row[i].wishes, row[i].frame)
+			push(ends, len(all))
+		}
+		if len(ends)==1 { return none }
+		let n = [0, 0, 0]
+		let list = shadow_wishes.merge(frame.layers, all, ends, place, most, n)
+		return SunJoined { wishes: list, views: len(ends)-1, refused, outside: n[0], twice: n[1], left_out: n[2] }
+	}
+	return none
+}
+
+// ---- lamps
+
+struct LampAsker {
+	a: ShadowAsker
+	maps, asked_with, seen_with: lamp_pages.LampMaps? // of this frame, of the last question, and of the answer that is there
+	wishes: [shadow_pages.ShadowWish] // layers are those of `maps`
+}
+
+fn lamp_asker(g: gpu.Gpu, account: volume_pictures.Account) -> LampAsker {
+	return LampAsker { a: _asker(g, account), maps: none, asked_with: none, seen_with: none, wishes: [] }
+}
+
+fn open_lamps(s: LampAsker, texts: [str]) -> bool {
+	let g = s.a.g
+	if s.a.charged!=0||!gpu.healthy(g)||!gpu.can(g, gpu.DEPTH_ATLAS)||gpu.fact(g, gpu.UNIFORM_BYTES)<4*LAMP_BLOCK { return false }
+	return _reserve(s.a, LAMP_WIDE, LAMP_HIGH)&&_make(s.a, lamp_pages.MAPS, texts, "local VSM receiver feedback")
+}
+
+fn close_lamps(s: LampAsker) {
+	_close(s.a)
+	s.maps = none
+	s.asked_with = none
+	s.seen_with = none
+	s.wishes = []
+}
+
+// The first map of the same lamp for a side of a cube, or -1.
+fn _cube(names: [shadow_owner.ShadowName], i: int) -> int {
+	let n = names[i]
+	if n.key==0||n.kind!=2 { return -1 }
+	for j in 0..i {
+		let m = names[j]
+		if m.kind==n.kind&&m.owner==n.owner&&m.key==n.key&&m.lifetime==n.lifetime { return j }
+	}
+	return i
+}
+
+fn _lamp_wishes(a: ShadowAsker, was, now: lamp_pages.LampMaps?) -> [shadow_pages.ShadowWish] {
+	a.numbers = array(shadow_wishes.NUMBERS, 0)
+	if let p = was {
+		if let q = now {
+			if len(a.seen)==0 { return [] }
+			if let old = lamp_pages.frame_of(p) {
+				if let f = lamp_pages.frame_of(q) {
+					let layers: [shadow_pages.ShadowLayer] = []
+					let faces: [shadow_wishes.ShadowFace] = []
+					for i in 0..len(f.layers) {
+						var l = f.layers[i]
+						l.kept = l.live&&shadow_owner.same_name(p.names[i], q.names[i])&&lamp_shadow.same(p.views[i], q.views[i])
+						push(layers, l)
+						let v = q.views[i]
+						push(faces, shadow_wishes.ShadowFace { right: v.right, up: v.up, ahead: v.ahead, lamp: _cube(q.names, i), side: q.names[i].side })
+					}
+					return shadow_wishes.expand(a.seen, old.layers, layers, faces, a.place, shadow_pages.MOST_WISHES, a.numbers)
+				}
+			}
+		}
+	}
+	a.numbers[shadow_wishes.STALE] = len(a.seen)
+	return []
+}
+
+// The maps of this frame. False: they are not good, and nothing is asked with them.
+fn prepare_lamps(s: LampAsker, maps: lamp_pages.LampMaps) -> bool {
+	let a = s.a
+	s.wishes = []
+	s.maps = none
+	if !a.good||!gpu.healthy(a.g)||lamp_pages.frame_of(maps)==none { return false }
+	s.maps = maps
+	if _listen(a) { s.seen_with = s.asked_with }
+	let fence = gpu.fence(a.g)
+	if a.answered==0||fence<a.answered||fence-a.answered>LAMP_AGE {
+		a.seen = []
+		s.seen_with = none
+	}
+	s.wishes = _lamp_wishes(a, s.seen_with, maps)
+	return true
+}
+
+// Each pixel asks for one map of a lamp, the next time for another: all have their turn.
+fn _lamp_block(a: ShadowAsker, l: ShadowLook, m: lamp_pages.LampMaps, view: mat4) -> [f32]? {
+	let v = sun_shadow.undone(view)
+	if !v.good { return none }
+	let block: [f32] = array(LAMP_BLOCK, 0.0)
+	_put_matrix(block, 0, v.matrix)
+	put_row(block, 16, _source(a, l))
+	put_row(block, 20, _grid(l))
+	var count = 0
+	for i in 0..len(m.names) {
+		if m.names[i].key==0 { continue }
+		let p = lamp_shadow.matrix(m.views[i], true)
+		if !p.good { return none }
+		_put_matrix(block, 28+16*count, p.matrix)
+		block[284+4*count] = f32(i)
+		count++
+	}
+	block[24] = f32(count)
+	block[25] = f32(a.turn%long(count))
+	return block
+}
+
+// As ask_sun.
+fn ask_lamps(s: LampAsker, depth: int, view: mat4) -> bool {
+	if !s.a.good { return false }
+	if let m = s.maps {
+		if let l = _look(s.a, depth) {
+			if let block = _lamp_block(s.a, l, m, view) {
+				if !_ask(s.a, l, block) { return false }
+				s.asked_with = m
+				s.a.turn += 1
+				return true
+			}
+		}
+	}
+	return false
+}
+
+test "views join only if they see the same sun" {
+	let t = sun_space.tracker()
+	let u = sun_space.tracker()
+	let low = vec3(-10.0, -10.0, -10.0)
+	let of: fn(u64) -> sun_space.ShadowAudience = view => sun_space.ShadowAudience { audience: 5, view, policy: 1, layers: u32(sun_space.ALL_LAYERS), viewer: 0 }
+	assert(sun_space.track(t, vec3(0.0, 1.0, 0.0), low, -low, 1, of(1))&&sun_space.track(u, vec3(0.0, 1.0, 0.0), low, -low, 1, of(2)))
+	let f = sun_space.frame_at(t.space, vec3(0.0))
+	let place = array(8<<14, 0)
+	let a = shadow_pages.ShadowWish { layer: 0, x: 0, y: 0, priority: 9 }
+	let b = shadow_pages.ShadowWish { layer: 0, x: 1, y: 0, priority: 3 }
+	if let g = sun_space.frame_at(u.space, vec3(0.0)) {
+		let other = SunDemand { space: u.space, frame: g, fence: 4, wishes: [a, b] }
+		if let j = join_views(t.space, f, [a], [other], 5, place, 100) {
+			assert(len(j.wishes)==2&&j.views==1&&j.twice==1&&j.wishes[1].x==1&&j.wishes[0].priority>j.wishes[1].priority)
+		} else { assert(false) }
+		assert(join_views(t.space, f, [a], [other], 4, place, 100)==none)
+		assert(join_views(t.space, f, [a], [other, other], 5, place, 100)==none)
+		assert(join_views(t.space, f, [a], [], 5, place, 100)==none)
+	} else { assert(false) }
+}
+
+test "sides of a cube know their lamp" {
+	let one: fn(u64, int) -> shadow_owner.ShadowName = (key, side) => shadow_owner.ShadowName { key, lifetime: 1, version: 1, owner: 0, kind: 2, side }
+	let names = [one(3, 0), one(4, 1), one(3, 5), shadow_owner.nobody()]
+	assert(_cube(names, 0)==0&&_cube(names, 1)==1&&_cube(names, 2)==0&&_cube(names, 3)==-1)
+}

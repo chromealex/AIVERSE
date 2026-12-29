@@ -1,0 +1,625 @@
+// The shadows of the sun for a scene with shaders of its own and a world without end, such as a planet: its axes turn with the eye, it says itself what is
+// drawn into a page (engine/render/SunVirtualShadows.h). Pages belong to one position of the sun and one place of the world, the anchor. When the sun has
+// moved or the eye is far away, a second view with half of the pages is filled, and is shown when it is whole.
+//
+// SIMD and GPU-TWIN: exempt: it orders the work of the graphics card.
+use gpu
+use gpu_draw
+use page_rows
+use shadow_asks
+use shadow_atlas
+use shadow_owner
+use shadow_pages
+use shadow_sampling
+use shadow_tiles
+use shadow_wishes
+use sun_shadow
+use sun_space
+use virtual_pages
+use volume_pictures
+
+extern fn exp2f(x: f32) -> f32
+extern fn sinf(x: f32) -> f32
+
+const BLOCK = 60 // numbers for the shader
+const PATIENCE = 90 // frames until a view that is not whole is shown all the same
+const MOST_CHANGES = 1024
+const _LAYERS = 16
+const _TABLE_BYTES = 128*128*_LAYERS*4
+const _SIDE = 2048 // of the target for regions
+
+struct SceneShadowsSetup {
+	pages: int // of 128x128 texels: 1024 take 64 MB, twice that if things move
+	pages_a_frame: int // drawn at most
+	ask_w, ask_h: int // of the picture that asks, up to 960x540
+	moving: bool // false: there is no second atlas and nothing that moves is drawn
+	step: f32 // degrees that the sun moves before it is drawn anew
+	reach: f64 // metres from the eye within which things throw and show shadows, up to 6000
+	bias: f32 // along the normal, in texels
+	asks: [str] // vertex, fragment and Metal of the shader that asks
+	copies: [str] // of shadow_tiles.make
+}
+
+value struct WorldPlace { x, y, z: f64 } // metres
+
+value struct ShadowBall {
+	at: WorldPlace
+	radius: f64
+}
+
+struct SceneFrame {
+	eye: WorldPlace
+	x, y, z: vec3 // the axes of the scene in the world, unit length
+	sun: vec3 // towards it, in the world
+	world: u64 // another number is another world, nothing is kept
+	pixel: f32 // metres that a pixel covers one metre away
+	unit: f32 // metres in a unit of the scene
+}
+
+// Several pages that are drawn together.
+struct ShadowRegion {
+	view: sun_shadow.SunRegion
+	level: int
+	moving: bool // draw what moves, not what stands still
+	x, y, w, h: int // in the target
+}
+
+struct SceneNumbers {
+	asked, resident, missing: int
+	drawn, regions: int // pages of what stands still, and the calls for them
+	moving_pages, moving_regions, merged: int
+	late: int // did not fit into this frame
+	bytes: long
+	steps, cuts: int // how often another view was shown: smoothly, and at once
+	filling: bool // the next view
+	answered: long // the frame whose picture chose the pages, 0: none yet
+	coarser: f32 // levels by which the picture reads coarser pages, to fit the pool
+}
+
+// What a slot shows.
+value struct _Page {
+	layer, x, y: int // layer -1: nothing
+	wanted: long
+	dirty: bool // something that stands still has changed
+	moved: bool // something that moves was drawn over it
+	fresh: bool // what is read is not made of it yet
+}
+
+struct _View {
+	asker: shadow_asks.SunAsker
+	anchor: WorldPlace
+	sun: vec3
+	world: u64
+	since: long
+	frames: int
+	on: bool
+	wishes: [shadow_pages.ShadowWish]
+	direct: int
+}
+
+struct SceneShadows {
+	g: gpu.Gpu
+	account: volume_pictures.Account
+	setup: SceneShadowsSetup
+	own: [u32]
+	written: [bool] // the atlas that is read, that of what stands still
+	columns, rows: int
+	flips: bool
+	charged: long
+	s: shadow_pages.Shadows
+	table: virtual_pages.Table
+	table_shown: long
+	versions: [u64] // of the spaces that the layers show
+	best: [int]
+	views: [_View]
+	shown: int
+	pages: [_Page]
+	changes: [ShadowBall]
+	wishes: [shadow_pages.ShadowWish]
+	frame: SceneFrame?
+	block: [f32]
+	numbers: SceneNumbers
+	serial: long
+	last_world, world: u64
+	coarser: f32
+	coarser_since: long
+	ready, begun: bool
+}
+
+fn _zero() -> WorldPlace = WorldPlace { x: 0.0, y: 0.0, z: 0.0 }
+
+fn _view(g: gpu.Gpu, account: volume_pictures.Account) -> _View {
+	return _View { asker: shadow_asks.sun_asker(g, account), anchor: _zero(), sun: vec3(0.0, 1.0, 0.0), world: 0, since: 0, frames: 0, on: false, wishes: [], direct: 0 }
+}
+
+fn _no_page() -> _Page = _Page { layer: -1, x: 0, y: 0, wanted: 0, dirty: false, moved: false, fresh: false }
+
+fn _no_numbers() -> SceneNumbers {
+	return SceneNumbers { asked: 0, resident: 0, missing: 0, drawn: 0, regions: 0, moving_pages: 0, moving_regions: 0, merged: 0, late: 0, bytes: 0, steps: 0, cuts: 0, filling: false,
+		answered: 0, coarser: 0.0 }
+}
+
+fn shadows(g: gpu.Gpu, account: volume_pictures.Account, setup: SceneShadowsSetup) -> SceneShadows {
+	return SceneShadows { g, account, setup, own: array(shadow_tiles.OWN, 0), written: [false, false], columns: 0, rows: 0, flips: false, charged: 0, s: shadow_owner.fresh_pages(0, 0),
+		table: shadow_owner.fresh_table(0), table_shown: -1, versions: [0, 0], best: [], views: [_view(g, account), _view(g, account)], shown: 0, pages: [], changes: [], wishes: [], frame: none,
+		block: array(BLOCK, 0.0), numbers: _no_numbers(), serial: 0, last_world: 0, world: 0, coarser: 0.0, coarser_since: 0, ready: false, begun: false }
+}
+
+// Once, outside a pass. False: the card cannot, or there is no memory left for it, and the scene keeps its ordinary shadow map.
+fn open(o: SceneShadows) -> bool {
+	let g = o.g
+	let c = o.setup
+	if o.charged!=0||c.pages<1||c.pages>shadow_owner.MOST_PAGES||!(c.step>=0.0)||!(c.bias>=0.0&&c.bias<=4.0)||!gpu.healthy(g)||!gpu.can(g, gpu.DEPTH_ATLAS)||
+		!gpu.can(g, gpu.TARGET_PASSES)||!gpu.can_with(g, gpu.DIMENSION, gpu_draw.D2_ARRAY, 0) { return false }
+	c.reach = min(max(c.reach, 64.0), 6000.0)
+	c.pages_a_frame = min(max(c.pages_a_frame, 1), shadow_wishes.SCRATCH*shadow_wishes.SCRATCH)
+	o.columns = shadow_atlas.columns(c.pages)
+	o.rows = (c.pages+o.columns-1)/o.columns
+	let bytes = long(o.columns*o.rows)*65536*(c.moving ? 2 : 1)+long(_SIDE*_SIDE*4+_TABLE_BYTES)+long(c.pages)*204
+	if !o.account.is_there()||!o.account.reserve(bytes) { return false }
+	o.charged = bytes
+	o.flips = gpu.fact(g, gpu.TARGET_FLIPS)!=0
+	o.s = shadow_owner.fresh_pages(c.pages, _LAYERS)
+	o.table = shadow_owner.fresh_table(_LAYERS)
+	o.table_shown = -1
+	o.versions = [0, 0]
+	o.best = array(_LAYERS<<shadow_pages.CELL_BITS, 0)
+	o.pages = array(c.pages, _no_page())
+	o.written = [false, false]
+	if !shadow_tiles.make(g, o.own, _sheet(o), c.pages, c.moving, 128, 128, _LAYERS, c.copies) { return false }
+	for v in o.views { if !shadow_asks.open_sun(v.asker, c.ask_w, c.ask_h, c.asks, true) { return false } }
+	o.ready = shadow_tiles.whole(o.own)
+	return o.ready
+}
+
+fn _sheet(o: SceneShadows) -> shadow_tiles.TileSheet {
+	return shadow_tiles.TileSheet { columns: o.columns, width: o.columns*128, height: o.rows*128, side: _SIDE, flips: o.flips }
+}
+
+// The card has to be done with everything.
+fn close(o: SceneShadows) {
+	for v in o.views {
+		shadow_asks.close_sun(v.asker)
+		v.on = false
+		v.wishes = []
+	}
+	if o.charged!=0 {
+		shadow_tiles.drop(o.g, o.own)
+		o.account.give_back(o.charged, 0)
+	}
+	o.charged = 0
+	o.s = shadow_owner.fresh_pages(0, 0)
+	o.table = shadow_owner.fresh_table(0)
+	o.pages = []
+	o.changes = []
+	o.wishes = []
+	o.block = array(BLOCK, 0.0)
+	o.numbers = _no_numbers()
+	o.ready = false
+	o.begun = false
+	o.shown = 0
+	o.world = 0
+	o.coarser = 0.0
+	o.coarser_since = 0
+}
+
+// ---- the views
+
+fn _dot(a, b: vec3) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _long(v: vec3) -> f32 = sqrt(_dot(v, v))
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+fn _finite3(v: vec3) -> bool = v.x-v.x==0.0&&v.y-v.y==0.0&&v.z-v.z==0.0
+
+fn _unit(v: vec3) -> bool = _finite3(v)&&abs(_long(v)-f32(1.0))<f32(0.01)
+
+fn _sane(f: SceneFrame) -> bool {
+	return _finite(f.eye.x)&&_finite(f.eye.y)&&_finite(f.eye.z)&&_unit(f.x)&&_unit(f.y)&&_unit(f.z)&&_finite3(f.sun)&&_long(f.sun)>f32(1e-6)&&f.world!=0&&
+		f.pixel-f.pixel==0.0&&f.pixel>0.0&&f.unit-f.unit==0.0&&f.unit>0.0
+}
+
+fn _from(v: _View, p: WorldPlace) -> vec3 = vec3(f32(p.x-v.anchor.x), f32(p.y-v.anchor.y), f32(p.z-v.anchor.z))
+
+fn _away(v: _View, p: WorldPlace) -> f64 {
+	let x = p.x-v.anchor.x
+	let y = p.y-v.anchor.y
+	let z = p.z-v.anchor.z
+	return sqrt(x*x+y*y+z*z)
+}
+
+fn _start(o: SceneShadows, v: _View, f: SceneFrame, fence: long) {
+	o.last_world += 1
+	v.anchor = f.eye
+	v.sun = f.sun
+	v.world = o.last_world
+	v.since = fence
+	v.frames = 0
+	v.on = true
+	v.wishes = []
+	v.direct = 0
+}
+
+fn _cross(a, b: vec3) -> vec3 = vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn _turned(a, b: vec3, degrees: f32) -> bool = _long(_cross(a, b))>sinf(degrees*f32(0.017453293))||_dot(a, b)<0.0
+
+// First in a frame, outside a pass. False: there are no shadows in this frame.
+fn begin(o: SceneShadows, given: SceneFrame) -> bool {
+	o.block = array(BLOCK, 0.0)
+	o.begun = false
+	if !o.ready||!gpu.healthy(o.g)||!_sane(given) { return false }
+	let sun = given.sun*(f32(1.0)/_long(given.sun))
+	let f = SceneFrame { eye: given.eye, x: given.x, y: given.y, z: given.z, sun, world: given.world, pixel: given.pixel, unit: given.unit }
+	o.frame = f
+	let fence = gpu.fence(o.g)
+	if fence==0 { return false }
+	let shown = o.views[o.shown]
+	let next = o.views[1-o.shown]
+	let most = o.setup.reach/4.0
+	if !shown.on||f.world!=o.world||_away(shown, f.eye)>most*2.0 {
+		if shown.on { o.numbers.cuts++ }
+		o.world = f.world
+		next.on = false
+		o.changes = []
+		_start(o, shown, f, fence)
+	} else if !next.on&&(_turned(shown.sun, f.sun, o.setup.step)||_away(shown, f.eye)>most) { _start(o, next, f, fence) }
+	for v in o.views {
+		if !v.on { continue }
+		let r = f32(o.setup.reach*1.25)
+		if !shadow_asks.prepare_sun(v.asker, v.sun, vec3(-r, -r, -r), vec3(r, r, r), _from(v, f.eye), v.world, sun_space.anybody()) {
+			v.on = false
+			continue
+		}
+		// If the card is late, what the last answer asked for stays.
+		if v.asker.expired { continue }
+		v.wishes = v.asker.wishes
+		v.direct = v.asker.a.numbers[shadow_wishes.DIRECT]
+	}
+	_fit(o, shown, fence)
+	o.begun = shown.on
+	return o.begun
+}
+
+// Each of the two views has half of the pages. If the picture asks for more, all of it reads coarser ones, and finer ones again when there is room.
+fn _fit(o: SceneShadows, v: _View, fence: long) {
+	if !v.on||v.direct==0||v.asker.a.answered<o.coarser_since { return }
+	var finer = 0
+	for i in 0..v.direct { if v.wishes[i].layer<sun_shadow.LEVELS-1 { finer++ } }
+	let now = shadow_wishes.fit(o.coarser, f64(finer)*1.25, f64(v.direct-finer), f64(o.setup.pages)/2.0) // with those two levels up
+	if now==o.coarser { return }
+	o.coarser = now
+	o.coarser_since = fence
+}
+
+// Where something that stands still came, went or changed: ground that was loaded, a tree, a door. Between `begin` and `render`.
+fn changed(o: SceneShadows, ball: ShadowBall) {
+	if len(o.changes)>=MOST_CHANGES { changed_all(o) } else { push(o.changes, ball) }
+}
+
+fn changed_all(o: SceneShadows) {
+	if let f = o.frame { o.changes = [ShadowBall { at: f.eye, radius: 1e9 }] } else { o.changes = [ShadowBall { at: _zero(), radius: 1e9 }] }
+}
+
+// The shadow of a ball in all levels of a view.
+fn _area(o: SceneShadows, view: int, b: ShadowBall) -> shadow_pages.ShadowArea {
+	let v = o.views[view]
+	let a = v.asker.tracker.space.axes
+	let x = b.at.x-v.anchor.x
+	let y = b.at.y-v.anchor.y
+	let z = b.at.z-v.anchor.z
+	let r = b.radius+0.01
+	let p = f64(a.right.x)*x+f64(a.right.y)*y+f64(a.right.z)*z
+	let q = f64(a.up.x)*x+f64(a.up.y)*y+f64(a.up.z)*z
+	return shadow_pages.ShadowArea { low_x: p-r, low_y: q-r, high_x: p+r, high_y: q+r, from: view*sun_shadow.LEVELS, to: (view+1)*sun_shadow.LEVELS }
+}
+
+fn _areas(o: SceneShadows, balls: [ShadowBall]) -> [shadow_pages.ShadowArea] {
+	let out: [shadow_pages.ShadowArea] = []
+	for i in 0..2 {
+		if !o.views[i].on { continue }
+		for b in balls {
+			let a = _area(o, i, b)
+			if shadow_owner.good_area(a) { push(out, a) }
+		}
+	}
+	return out
+}
+
+fn _covers(o: SceneShadows, areas: [shadow_pages.ShadowArea], p: _Page) -> bool = p.layer>=0&&shadow_pages.covered(o.s.layers, areas, p.layer, p.x, p.y)
+
+// ---- the frame
+
+fn _show(o: SceneShadows) {
+	let layers: [shadow_pages.ShadowLayer] = []
+	for i in 0..2 {
+		var version: u64 = 0
+		var of: [shadow_pages.ShadowLayer] = []
+		if o.views[i].on {
+			if let f = o.views[i].asker.frame {
+				version = f.names[0].key
+				of = f.layers
+			}
+		}
+		for l in 0..sun_shadow.LEVELS {
+			let rank = i*sun_shadow.LEVELS+l
+			if version==0 {
+				push(layers, shadow_pages.ShadowLayer { cell: sun_shadow.span(l), x: 0, y: 0, rank, live: false, kept: false })
+			} else { push(layers, shadow_pages.ShadowLayer { cell: of[l].cell, x: of[l].x, y: of[l].y, rank, live: true, kept: version==o.versions[i] }) }
+		}
+		o.versions[i] = version
+	}
+	o.s.layers = layers
+	shadow_pages.show(o.s)
+}
+
+// While the next view is filled each has half of the pages.
+fn _collect(o: SceneShadows, eye: WorldPlace) {
+	o.wishes = []
+	let pages = o.setup.pages
+	let room = pages/(o.views[0].on&&o.views[1].on ? 2 : 1)
+	for k in 0..2 {
+		let i = k==0 ? o.shown : 1-o.shown
+		let v = o.views[i]
+		if !v.on { continue }
+		let q = sun_shadow.place(v.asker.tracker.space.axes, _from(v, eye))
+		let list = shadow_wishes.ask(o.s.layers, o.best, i, v.wishes, v.direct, f64(q.x), f64(q.y), pages<512 ? 2 : 4, room, k==0 ? 4<<24 : 0)
+		for w in list { push(o.wishes, w) }
+	}
+}
+
+fn _cell(layer, x, y, slot: int) -> shadow_wishes.ShadowCell = shadow_wishes.ShadowCell { layer, x, y, slot, at_x: -1, at_y: -1 }
+
+fn _homeless(c: shadow_wishes.ShadowCell) -> shadow_wishes.ShadowCell = _cell(c.layer, c.x, c.y, c.slot)
+
+// Gives cells their places side by side and has them drawn. Those that could not be drawn lose their place.
+fn _regions(o: SceneShadows, f: SceneFrame, cells: [shadow_wishes.ShadowCell], draw: fn(ShadowRegion) -> bool, moving: bool) -> bool {
+	let blocks = shadow_wishes.gather(cells)
+	if len(blocks)==0 { return false }
+	let rects: [int] = []
+	for b in blocks {
+		let h = (b.y1-b.y0+1)*128
+		push(rects, b.at_x*128)
+		push(rects, _SIDE-b.at_y*128-h)
+		push(rects, (b.x1-b.x0+1)*128)
+		push(rects, h)
+	}
+	let one: fn(int) = i => _region(o, f, cells, blocks[i], rects[i*4..i*4+4], draw, moving)
+	if !shadow_tiles.regions(o.g, o.own, rects, one) { return false }
+	if moving { o.numbers.moving_regions = len(blocks) } else { o.numbers.regions = len(blocks) }
+	return true
+}
+
+fn _along(a, b: vec3) -> f64 = f64(a.x)*f64(b.x)+f64(a.y)*f64(b.y)+f64(a.z)*f64(b.z)
+
+fn _region(o: SceneShadows, f: SceneFrame, cells: [shadow_wishes.ShadowCell], b: shadow_wishes.ShadowBlock, rect: [int], draw: fn(ShadowRegion) -> bool, moving: bool) {
+	let v = o.views[b.layer/sun_shadow.LEVELS]
+	let level = b.layer%sun_shadow.LEVELS
+	let a = v.asker.tracker.space.axes
+	let eye = _from(v, f.eye)
+	let ask = sun_shadow.SunRegionAsk {
+		eye_x: _along(a.right, eye), eye_y: _along(a.up, eye), eye_z: _along(a.to_sun, eye), axis_x: f.x, axis_y: f.y, axis_z: f.z, right: a.right, up: a.up, to_sun: a.to_sun,
+		low: a.low, high: a.high, unit: f.unit, level, x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, zero_to_one: gpu.fact(o.g, gpu.CLIP_FROM_ZERO)!=0
+	}
+	if draw(ShadowRegion { view: sun_shadow.region(ask), level, moving, x: rect[0], y: rect[1], w: rect[2], h: rect[3] }) { return }
+	for i in 0..len(cells) {
+		let c = cells[i]
+		if c.at_x>=b.at_x&&c.at_x<=b.at_x+b.x1-b.x0&&c.at_y>=b.at_y&&c.at_y<=b.at_y+b.y1-b.y0 { cells[i] = _homeless(c) }
+	}
+}
+
+// Whether a ball can throw a shadow into a region. `at`: metres from the eye, in the axes of the scene.
+fn touches(r: ShadowRegion, at: vec3, radius: f32) -> bool {
+	let v = r.view
+	return abs(_dot(v.right, at)-v.middle_x)<=v.half_x+radius&&abs(_dot(v.up, at)-v.middle_y)<=v.half_y+radius
+}
+
+// Copies cells to their places in the atlas `into`, or (merge) what is nearer of them and what stands still.
+fn _tiles(o: SceneShadows, cells: [shadow_wishes.ShadowCell], still, merge: bool) -> bool {
+	let row: [int] = []
+	for c in cells {
+		push(row, c.slot)
+		push(row, c.at_x)
+		push(row, c.at_y)
+	}
+	let which = still ? 1 : 0
+	let how = shadow_tiles.tiles(o.g, o.own, _sheet(o), row, still ? shadow_tiles.STILL : shadow_tiles.ATLAS, merge, !o.written[which])
+	if how==shadow_tiles.DONE||how==shadow_tiles.BROKEN { o.written[which] = true }
+	return how==shadow_tiles.NOTHING||how==shadow_tiles.DONE
+}
+
+fn _draw_still(o: SceneShadows, f: SceneFrame, cells: [shadow_wishes.ShadowCell], jobs: [shadow_pages.ShadowJob], draw: fn(ShadowRegion) -> bool) -> bool {
+	let whole = _regions(o, f, cells, draw, false)&&_tiles(o, cells, o.setup.moving, false)
+	for i in 0..len(jobs) {
+		var j = jobs[i]
+		j.good = whole&&cells[i].at_x>=0
+		jobs[i] = j
+	}
+	shadow_pages.finish(o.s, jobs)
+	for i in 0..len(cells) {
+		let c = cells[i]
+		if i<len(jobs)&&!jobs[i].good { continue }
+		if !whole||c.at_x<0 {
+			o.numbers.late++
+			continue
+		}
+		o.pages[c.slot] = _Page { layer: c.layer, x: c.x, y: c.y, wanted: o.serial, dirty: false, moved: false, fresh: true }
+		o.numbers.drawn++
+	}
+	return whole
+}
+
+// What moves over what stands still. None if there was nothing to do.
+fn _draw_moving(o: SceneShadows, f: SceneFrame, balls: [ShadowBall], draw: (fn(ShadowRegion) -> bool)?) -> bool? {
+	let nobody: [ShadowBall] = []
+	let areas = _areas(o, draw==none ? nobody : balls)
+	let cells: [shadow_wishes.ShadowCell] = []
+	let tiles: [shadow_wishes.ShadowCell] = []
+	for i in 0..len(o.pages) {
+		let p = o.pages[i]
+		if p.wanted!=o.serial||p.layer<0 { continue }
+		if _covers(o, areas, p) {
+			push(cells, _cell(p.layer, p.x, p.y, i))
+		} else if p.fresh||p.moved { push(tiles, _cell(p.layer, p.x, p.y, i)) }
+	}
+	if len(cells)>0 {
+		o.numbers.moving_pages = len(cells)
+		var drawn = false
+		if let d = draw { drawn = _regions(o, f, cells, d, true) }
+		for c in cells {
+			// Without a place what was drawn in the last frame stays.
+			if drawn&&c.at_x>=0 {
+				push(tiles, c)
+			} else if o.pages[c.slot].fresh {
+				push(tiles, _homeless(c))
+			} else { o.numbers.late++ }
+		}
+	}
+	if len(tiles)==0 { return none }
+	let whole = _tiles(o, tiles, false, true)
+	for c in tiles {
+		var p = o.pages[c.slot]
+		if whole {
+			p.fresh = false
+			p.moved = c.at_x>=0
+		} else { p.fresh = true }
+		o.pages[c.slot] = p
+	}
+	o.numbers.merged = len(tiles)
+	return whole
+}
+
+// Outside a pass, once after `begin`. `still` and `moving` draw everything of their kind that touches a region with a pipeline of depth alone, and are false
+// if something is missing: the region is drawn again later. `balls` are around everything that `moving` can draw. False: there is nothing to read.
+fn render(o: SceneShadows, still: fn(ShadowRegion) -> bool, balls: [ShadowBall], moving: (fn(ShadowRegion) -> bool)?) -> bool {
+	if !o.begun { return false }
+	o.begun = false
+	if let f = o.frame { return _render(o, f, still, balls, moving) }
+	return false
+}
+
+fn _render(o: SceneShadows, f: SceneFrame, still: fn(ShadowRegion) -> bool, balls: [ShadowBall], moving: (fn(ShadowRegion) -> bool)?) -> bool {
+	let n = _no_numbers()
+	n.steps = o.numbers.steps
+	n.cuts = o.numbers.cuts
+	n.bytes = o.charged
+	n.coarser = o.coarser
+	o.numbers = n
+	_show(o)
+	o.serial += 1
+	if len(o.changes)>0 {
+		let areas = _areas(o, o.changes)
+		for i in 0..len(o.pages) {
+			var p = o.pages[i]
+			if p.dirty||!_covers(o, areas, p) { continue }
+			p.dirty = true
+			o.pages[i] = p
+		}
+		o.changes = []
+	}
+	_collect(o, f.eye)
+	let most = o.setup.pages_a_frame
+	let room = array(min(most, o.setup.pages), shadow_pages.ShadowJob { generation: 0, slot: -1, layer: -1, x: 0, y: 0, good: false })
+	let count = shadow_pages.plan(o.s, [], o.wishes, o.best, room, array(shadow_pages.NUMBERS, 0))
+	let jobs = room[0..count]
+	let cells: [shadow_wishes.ShadowCell] = []
+	for j in jobs { push(cells, _cell(j.layer, j.x, j.y, j.slot)) }
+	var missing_next = 0 // pages of the next view
+	for w in o.wishes {
+		let slot = shadow_pages.find(o.s.pages.slots, o.s.pages.index, o.s.places, o.s.layers, w.layer, w.x, w.y)
+		let other = w.layer/sun_shadow.LEVELS!=o.shown
+		if slot<0 {
+			n.missing++
+			if other { missing_next++ }
+			continue
+		}
+		var p = o.pages[slot]
+		p.wanted = o.serial
+		o.pages[slot] = p
+		if !p.dirty { continue }
+		if other { missing_next++ }
+		if len(cells)<most { push(cells, _cell(w.layer, w.x, w.y, slot)) }
+	}
+	var whole = len(cells)==0||_draw_still(o, f, cells, jobs, still)
+	if o.setup.moving {
+		if let w = _draw_moving(o, f, balls, moving) { whole = w }
+		// What is read is not what the pages say.
+		if !whole {
+			shadow_pages.forget_all(o.s)
+			for i in 0..len(o.pages) { o.pages[i] = _no_page() }
+		}
+	}
+	virtual_pages.rebuild(o.table, o.s.pages, o.table_shown)
+	o.table_shown = o.s.pages.head[virtual_pages.REVISION]
+	let sent = page_rows.send(o.g, o.table, int(o.own[shadow_tiles.TABLE]))
+	n.answered = o.views[o.shown].asker.a.answered
+	n.asked = len(o.wishes)
+	for s in o.s.pages.slots { if s.key!=virtual_pages.FREE&&s.ready { n.resident++ } }
+	let next = o.views[1-o.shown]
+	n.filling = next.on
+	if next.on {
+		next.frames++
+		if next.asker.a.answered>=next.since&&(missing_next==0||next.frames>PATIENCE) {
+			o.views[o.shown].on = false
+			o.shown = 1-o.shown
+			n.steps++
+		}
+	}
+	return sent.whole&&gpu.healthy(o.g)&&n.resident>0&&_pack(o, f)
+}
+
+fn _pixel(o: SceneShadows, f: SceneFrame) -> f32 = f.pixel*exp2f(o.coarser)
+
+fn _to_scene(f: SceneFrame, v: vec3) -> vec3 = vec3(_dot(v, f.x), _dot(v, f.y), _dot(v, f.z))
+
+fn _pack(o: SceneShadows, f: SceneFrame) -> bool {
+	let v = o.views[o.shown]
+	let fence = gpu.fence(o.g)
+	if let seen = v.asker.frame {
+		let sheet = shadow_owner.ShadowSheet { depth: int(o.own[shadow_tiles.ATLAS]), table: int(o.own[shadow_tiles.TABLE]), room: o.setup.pages, columns: o.columns, rows: o.rows, frame: seen, fence,
+			flips: o.flips, moving_depth: 0, moving_table: 0 }
+		if let rows = shadow_sampling.sun_rows(sheet, v.asker.tracker.space, fence, 1, 1, gpu.fact(o.g, gpu.CLIP_FROM_ZERO)!=0, o.setup.bias) {
+			let ends = [f.unit, f32(0.0), f32(o.shown*sun_shadow.LEVELS)]
+			for i in 0..3 {
+				let r: vec4 = rows[i]
+				let a = _to_scene(f, vec3(r.x, r.y, r.z))
+				rows[i] = vec4(a.x, a.y, a.z, ends[i])
+			}
+			let eye = _to_scene(f, _from(v, f.eye))
+			push(rows, vec4(eye.x, eye.y, eye.z, _pixel(o, f)))
+			for i in 0..len(rows) { shadow_asks.put_row(o.block, 4*i, rows[i]) }
+			return true
+		}
+	}
+	return false
+}
+
+// Inside a pass, also if `render` was false: a sampler needs a texture of its kind.
+fn bind(o: SceneShadows, atlas_slot, table_slot, block_slot: int) { shadow_tiles.bind(o.g, o.own, atlas_slot, table_slot, block_slot, o.block) }
+
+// After a pass that wrote the depth of the picture, or of its ground: which pages it needs. The answer comes some frames later. `view`: units of the scene
+// from the eye -> clip, as it was drawn.
+fn request(o: SceneShadows, depth: int, view: mat4) -> bool {
+	if !o.ready { return false }
+	var any = false
+	if let f = o.frame {
+		for v in o.views {
+			if !v.on { continue }
+			let s = shadow_asks.ShadowScene { x: f.x, y: f.y, z: f.z, origin: _from(v, f.eye), pixel: _pixel(o, f), unit: f.unit }
+			if shadow_asks.ask_scene(v.asker, depth, view, s) { any = true }
+		}
+	}
+	return any
+}
+
+// The sun that the shadows are drawn for: light from there meets what throws them exactly.
+fn shown_sun(o: SceneShadows) -> vec3 = o.views[o.shown].sun
+
+test "a ball throws a shadow into the regions around it" {
+	let o = vec3(0.0)
+	let view = sun_shadow.SunRegion { matrix: mat4(1.0), right: vec3(1.0, 0.0, 0.0), up: vec3(0.0, 0.0, 1.0), to_sun: vec3(0.0, 1.0, 0.0), middle_x: 10.0, middle_y: 0.0, half_x: 2.0, half_y: 2.0, texel: 0.1 }
+	let r = ShadowRegion { view, level: 0, moving: false, x: 0, y: 0, w: 128, h: 128 }
+	assert(!touches(r, o, 1.0)&&touches(r, o, 8.0)&&touches(r, vec3(11.0, 500.0, 1.0), 0.1)&&!touches(r, vec3(11.0, 0.0, 9.0), 1.0))
+	assert(_turned(vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0), 1.0)&&!_turned(vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), 1.0))
+}

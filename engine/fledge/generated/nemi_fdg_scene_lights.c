@@ -5051,6 +5051,23 @@ __attribute__((visibility("default"))) void nemi_fdg_lights_lamp(fl_arr_Glow fl_
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) float nemi_fdg_lights_level(fl_arr_Glow fl_a0, float fl_a1, float fl_a2, float fl_a3, bool fl_a4, float fl_a5) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			float x = f_level_scene_lights(&s0, (float)(fl_a1), (float)(fl_a2), (float)(fl_a3), (uint8_t)((fl_a4) != 0), (float)(fl_a5));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (float)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		float none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -5073,12 +5090,16 @@ __attribute__((visibility("default"))) float nemi_fdg_lights_level(fl_arr_Glow f
 	return r;
 }
 __attribute__((visibility("default"))) vec3 nemi_fdg_lights_sun(vec3 fl_a0, float fl_a1) {
-	tn_lib_ok();
-	S_vec3 x = f_sun(fl_in_vec3(fl_a0), (float)(fl_a1));
-	return fl_out_vec3(x);
+	{
+		tn_lib_ok(); // a short call
+		S_vec3 x = f_sun(fl_in_vec3(fl_a0), (float)(fl_a1));
+		return fl_out_vec3(x);
+	}
 }
 __attribute__((visibility("default"))) float nemi_fdg_lights_lightning(double fl_a0, float fl_a1) {
-	tn_lib_ok();
-	float x = f_lightning_scene_lights((double)(fl_a0), (float)(fl_a1));
-	return (float)(x);
+	{
+		tn_lib_ok(); // a short call
+		float x = f_lightning_scene_lights((double)(fl_a0), (float)(fl_a1));
+		return (float)(x);
+	}
 }

@@ -137,7 +137,7 @@ fn _no_numbers() -> ShadowNumbers {
 
 fn _no_place() -> shadow_pages.ShadowPlace = shadow_pages.ShadowPlace { generation: 0, x: 0, y: 0, layer: 0, stale: false }
 
-fn _pages(room, layers: int) -> shadow_pages.Shadows {
+fn fresh_pages(room, layers: int) -> shadow_pages.Shadows {
 	var places = room==0 ? 0 : 2
 	while places<2*room { places *= 2 }
 	let free = virtual_pages.PageSlot { key: virtual_pages.FREE, generation: 0, used: 0, ready: false, pinned: false }
@@ -150,13 +150,13 @@ fn _pages(room, layers: int) -> shadow_pages.Shadows {
 	return shadow_pages.Shadows { pages, places: array(room, _no_place()), layers: [] }
 }
 
-fn _table(layers: int) -> virtual_pages.Table {
+fn fresh_table(layers: int) -> virtual_pages.Table {
 	return virtual_pages.Table { cells: array(128*128*layers, 0), dirty: array(128*layers, true), width: 128, height: 128, selectors: 1 }
 }
 
 fn owner(g: gpu.Gpu, account: volume_pictures.Account, clock: ao_owners.AoClock) -> ShadowOwner {
 	return ShadowOwner {
-		g, account, clock, own: array(shadow_atlas.OWN, 0), s: _pages(0, 0), table: _table(0), table_shown: -1, frame: no_frame(), excluded: [], pending: [],
+		g, account, clock, own: array(shadow_atlas.OWN, 0), s: fresh_pages(0, 0), table: fresh_table(0), table_shown: -1, frame: no_frame(), excluded: [], pending: [],
 		fences: [], best: [], room: 0, columns: 0, rows: 0, charged: 0, tag: 0, tag_fence: 0, last: 0, begun: false, ready: false, wiped: false,
 		numbers: _no_numbers()
 	}
@@ -176,8 +176,8 @@ fn open(o: ShadowOwner, room, layers: int, texts: [str]) -> bool {
 	o.room = room
 	o.columns = columns
 	o.rows = rows
-	o.s = _pages(room, layers)
-	o.table = _table(layers)
+	o.s = fresh_pages(room, layers)
+	o.table = fresh_table(layers)
 	o.table_shown = -1
 	o.best = array(layers<<shadow_pages.CELL_BITS, 0)
 	if !shadow_atlas.make(g, o.own, columns*128, rows*128, 128, 128, layers, texts) { return false }

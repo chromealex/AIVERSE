@@ -1,5 +1,6 @@
 // The form of one entity that others can bump into: a standing circle (trunk, post, rock) or a lying capsule (log, fence, wall) around its
 // place, up to a height above it. For things whose size differs from one to the next. Who minds them is up to who asks.
+use ecs_world
 use game/archive
 use game/common_components
 use game/deformation_collision
@@ -39,7 +40,7 @@ fn io(a: archive.Archive, x: ColliderShape) -> ColliderShape {
 }
 
 // Saves have the shapes from then on; twice does nothing.
-fn keep(r: persistent_ecs.Registry, living: pools.Living, all: pools.Pool[ColliderShape]) {
+fn keep(r: persistent_ecs.Registry, living: ecs_world.Entities, all: pools.Pool[ColliderShape]) {
 	if !any(persistent_ecs.component_ids(r), s => s=="game.collider_shape") { persistent_ecs.component(r, living, all, "game.collider_shape", 1, (a, x) => io(a, x)) }
 }
 
