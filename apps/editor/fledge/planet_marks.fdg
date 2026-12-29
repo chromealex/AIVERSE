@@ -1,0 +1,365 @@
+// What Studio draws over a planet that is edited, and drags there: the areas where life grows, each a rectangle on the ground around its thing, and the
+// fields of gravity. A drag makes a request; the map itself is changed by whoever answers it.
+//
+// GPU-TWIN: exempt — some thousand lines, made once after a change of the map.
+use amounts
+use area_edit
+use climate_files
+use cube_sphere as cube
+use data_fields
+use game_data as data
+use map_doc
+use math
+use ops
+use planet_view as view
+use real
+use region_places
+use space
+use winds
+use zone_edits
+use zone_reader
+
+const MOST_LINES = 8192
+const _MOST_HANDLES = 64
+const _STEPS = 16 // lines of a side of an area
+const _FIRST: long = 8192 // where the middle of the first planet is in the simulation, on x
+const _NEXT: long = 4096 // and how far away the next one
+const _MOST_PLANETS = 16
+
+struct Line {
+	a, b: view.Spot
+	colour: int
+	owner: str // the thing of an area, "" for gravity
+}
+
+struct Marks {
+	lines: [Line]
+	cut: bool // there were too many lines
+	wrong: bool // the game would not read the climate of this map
+	clipped: bool // an area reaches around half of the planet
+}
+
+fn _add(m: Marks, a, b: view.Spot, colour: int, owner: str) {
+	if len(m.lines)>=MOST_LINES { m.cut = true } else { push(m.lines, Line { a, b, colour, owner }) }
+}
+
+// ---- areas
+
+// The ground around the middle of an area, laid flat: metres to the east and to the south.
+struct Chart[T] {
+	owner, body: str // the thing in Studio, and its planet
+	frame: [T] // up, east and south, three numbers for each
+	radius: T
+	x, z, half_x, half_z: long // the area in centimetres
+}
+
+fn _is_area(components: data.Node) -> bool {
+	let a = data.member(components, "EvolveArea")
+	return data.member(components, "EvolveRegion").kind==data.OBJECT&&a.kind==data.OBJECT&&data_fields.flag_in(a, "enabled", true)
+}
+
+// None for an area that no game takes.
+fn _chart[T: real.Real](e: map_doc.MapThing, owner: str, sphere: cube.CubeSphere[T], radius: T) -> [Chart[T]]! {
+	let a = data.member(data.member(e.extra, "components"), "EvolveArea")
+	let n = [data_fields.whole_in(a, "offsetXcm", 0)?, data_fields.whole_in(a, "offsetZcm", 0)?, data_fields.whole_in(a, "halfWidthCm", 1000)?, data_fields.whole_in(a, "halfDepthCm", 1000)?]
+	let face = data_fields.whole_in(e.at, "face", 0)?
+	if !region_places.sound(n[0], n[1], n[2], n[3])||!(real.whole(radius, 0)<radius)||face<0||face>5 { return [] }
+	let zero = real.whole(radius, 0)
+	let up = cube.towards(sphere, int(face), data_fields.number_in(e.at, "x", zero)?, data_fields.number_in(e.at, "y", zero)?)
+	let side = cube.spot_at(sphere, up).face
+	let east = cube.along(side, 1, up)
+	let south = cube.along(side, 2, up)
+	let frame = [up.x, up.y, up.z, east.x, east.y, east.z, south.x, south.y, south.z]
+	return [Chart { owner, body: data.text_in(e.at, "body", ""), frame, radius, x: n[0], z: n[1], half_x: n[2], half_z: n[3] }]
+}
+
+// The chart of the area of a thing that Studio shows on this planet; none if it has no area.
+fn chart[T: real.Real](d: map_doc.MapData, p: view.Planet, id: str, one: T) -> [Chart[T]]! {
+	if !starts_with(id, "entity:@") { return [] }
+	let i = map_doc.thing_at(d, str(id[8..]))
+	if i<0||!any(p.things, t => t.id==id)||!view.is_on(d.things[i], p.body)||!_is_area(data.member(d.things[i].extra, "components")) { return [] }
+	return _chart(d.things[i], id, cube.sphere(p.size, one), _radius(p, one))
+}
+
+fn _radius[T: real.Real](p: view.Planet, one: T) -> T = real.from_steps(one, long(math.round(f64(p.radius)*65536.0)))
+
+// The direction from the middle of the planet to a place of the chart; empty beyond half of the way around.
+fn _way[T: real.Real](c: Chart[T], x, z: T) -> [T] {
+	let out = array(3, x)
+	return region_places.ground_way(c.frame, c.radius, x, z, out) ? out : []
+}
+
+fn _above[T: real.Real](c: Chart[T], g: view.Ground, sphere: cube.CubeSphere[T], x, z: T, radius, lift: f32) -> [view.Spot] {
+	let w = _way(c, x, z)
+	return len(w)==0 ? [] : [view.above(g, sphere, space.Three { x: w[0], y: w[1], z: w[2] }, radius, lift)]
+}
+
+fn _outline[T: real.Real](m: Marks, c: Chart[T], g: view.Ground, sphere: cube.CubeSphere[T], radius, lift: f32) {
+	let xs = [c.x-c.half_x, c.x+c.half_x, c.x+c.half_x, c.x-c.half_x]
+	let zs = [c.z-c.half_z, c.z-c.half_z, c.z+c.half_z, c.z+c.half_z]
+	for edge in 0..4 {
+		let next = (edge+1)%4
+		var last: [view.Spot] = []
+		for i in 0.._STEPS+1 {
+			let j = long(i)
+			let x = real.ratio(c.radius, xs[edge]*(16-j)+xs[next]*j, 1600)
+			let z = real.ratio(c.radius, zs[edge]*(16-j)+zs[next]*j, 1600)
+			let now = _above(c, g, sphere, x, z, radius, lift)
+			if len(now)==0 { m.clipped = true }
+			if len(now)>0&&len(last)>0 { _add(m, last[0], now[0], view._rgb(105, 235, 125), c.owner) }
+			last = now
+		}
+	}
+}
+
+// ---- dragging an area
+
+enum Side { West, East, North, South, Middle }
+
+// Where a handle is on the chart, in centimetres.
+fn handle[T](c: Chart[T], side: Side) -> [long] {
+	return match side {
+		Side.West => [c.x-c.half_x, c.z]
+		Side.East => [c.x+c.half_x, c.z]
+		Side.North => [c.x, c.z-c.half_z]
+		Side.South => [c.x, c.z+c.half_z]
+		Side.Middle => [c.x, c.z]
+	}
+}
+
+// The place of a handle over the ground; empty beyond half of the way around.
+fn handle_place[T: real.Real](d: map_doc.MapBody, c: Chart[T], x, z: long, lift: f32) -> [view.Spot] {
+	let r = c.radius
+	return _above(c, view.ground(d, false), cube.sphere(d.size, r), real.ratio(r, x, 100), real.ratio(r, z, 100), f32(real.float(r)), lift)
+}
+
+// Where a direction from the middle of the planet is on the chart, in metres; empty near the other side of the planet.
+fn on_chart[T: real.Real](c: Chart[T], towards: space.Three[T]) -> [T] {
+	let zero = real.whole(c.radius, 0)
+	let way = cube.unit(towards)
+	if !(zero<space.dot(way, way)) { return [] }
+	let f = c.frame
+	let up = space.Three { x: f[0], y: f[1], z: f[2] }
+	let turns = cube.arc(up, way)
+	if !(turns<real.ratio(zero, 499, 1000)) { return [] }
+	if turns==zero { return [zero, zero] }
+	let flat = cube.unit(space.gap(way, space.scaled(up, space.dot(up, way))))
+	let far = turns*real.from_steps(zero, 411775)*c.radius
+	return [space.dot(flat, space.Three { x: f[3], y: f[4], z: f[5] })*far, space.dot(flat, space.Three { x: f[6], y: f[7], z: f[8] })*far]
+}
+
+fn _cm[T: real.Real](v: T, snaps: bool) -> long {
+	let cm = real.float(v)*100.0
+	return long(math.round(snaps ? math.round(cm/100.0)*100.0 : cm))
+}
+
+// The area after one handle was dragged to a place of the chart, for the picture and for the request alike; empty if it does not fit. `both`: the other side
+// goes as far, `snaps`: to whole metres.
+fn dragged[T: real.Real](c: Chart[T], side: Side, to: [T], both, snaps: bool) -> [long] {
+	let x = _cm(to[0], snaps)
+	let z = _cm(to[1], snaps)
+	var a = [c.x, c.z, c.half_x, c.half_z]
+	if side==Side.Middle {
+		a = [x, z, c.half_x, c.half_z]
+	} else {
+		let k = side==Side.West||side==Side.East ? 0 : 1
+		let way = side==Side.East||side==Side.South ? 1 : -1
+		var v = k==0 ? x : z
+		if both&&(v-a[k])*way<0 { v = a[k] } // past the middle: the smallest area, not one that is turned
+		let s = area_edit.dragged(area_edit.Span { center: a[k], half: a[k+2] }, way, v, both)
+		a[k] = s.center
+		a[k+2] = s.half
+	}
+	if !region_places.sound(a[0], a[1], a[2], a[3]) { return [] }
+	for i in 0..4 {
+		let px = real.ratio(c.radius, i<2 ? a[0]-a[2] : a[0]+a[2], 100)
+		let pz = real.ratio(c.radius, i%2==0 ? a[1]-a[3] : a[1]+a[3], 100)
+		if len(_way(c, px, pz))==0 { return [] }
+	}
+	return a
+}
+
+fn area_request[T](c: Chart[T], area: [long], revision: long) -> data.Node {
+	let p = data.new_object()
+	data.put(p, "entityId", data.text_of(c.owner))
+	data.put(p, "componentId", data.text_of("EvolveArea"))
+	data.put(p, "key", data.text_of("bounds"))
+	data.put(p, "expectedRevision", ops.whole_node(revision))
+	let v = data.new_object()
+	let names = ["offsetXcm", "offsetZcm", "halfWidthCm", "halfDepthCm"]
+	for i in 0..4 { data.put(v, names[i], ops.whole_node(area[i])) }
+	data.put(p, "value", v)
+	return p
+}
+
+// ---- gravity
+
+// The numbers of a field as winds.fdg takes them.
+struct _Pull[T] {
+	id: str
+	numbers: [T]
+	words: [int]
+	on: bool
+}
+
+fn _pulls[T: real.Real](config: data.Node, one: T) -> [_Pull[T]]! {
+	let out: [_Pull[T]] = []
+	for z in zone_reader.zones(config, one)? {
+		if z.numbers[0]!=climate_files.GRAVITY { continue }
+		let n = z.numbers
+		push(out, _Pull { id: z.name, numbers: map(n[2..10], v => real.held(one, v)), words: [int(n[1]), int(n[10]), int(n[11])], on: n[12]!=0 })
+	}
+	return out
+}
+
+// An arrow in the middle of each sixteenth of a face for what one field does there alone, not for all fields together.
+fn _arrows[T: real.Real](m: Marks, p: view.Planet, number: int, f: _Pull[T], g: view.Ground, sphere: cube.CubeSphere[T], lift: f32) {
+	let one = f.numbers[0]
+	let colour = f.words[0]==winds.AWAY ? view._rgb(255, 125, 130) : f.words[0]==winds.TOWARDS ? view._rgb(115, 180, 255) : view._rgb(240, 200, 100)
+	for i in 0..96 {
+		if m.cut { return }
+		let way = cube.towards(sphere, i/16, real.ratio(one, (2*(i%4)+1)*p.size, 8), real.ratio(one, (2*(i/4%4)+1)*p.size, 8))
+		let foot = view.above(g, sphere, way, p.radius, 0.0)
+		let own = view.exact(one, foot)
+		let at = space.Three { x: real.whole(one, _FIRST+number*_NEXT)+own.x, y: own.y, z: own.z }
+		let share = winds.pull_weight(f.numbers, f.words, 0, at)
+		if !(real.whole(one, 0)<share) { continue }
+		let pull = winds.pull(f.numbers, f.words, 0, at, share)
+		let strong = cube.long_of(pull)
+		if strong<real.ratio(one, 1, 100) { continue }
+		let ahead = view.spot(space.over(pull, strong))
+		let long = math.clamp(f32(real.float(strong))*0.2, 0.1, max(0.1, p.radius*0.12))
+		// It begins above the ground, so that the tip is seen where the pull is down.
+		let start = view.plus(foot, view.by(view.spot(way), lift+long))
+		let end = view.plus(start, view.by(ahead, long))
+		_add(m, start, end, colour, "")
+		let aside = view.unit(view.crossed(ahead, abs(ahead.y)<0.9 ? view.Spot { x: 0.0, y: 1.0, z: 0.0 } : view.Spot { x: 1.0, y: 0.0, z: 0.0 }))
+		let back = view.less(end, view.by(ahead, long*0.25))
+		_add(m, end, view.plus(back, view.by(aside, long*0.14)), colour, "")
+		_add(m, end, view.less(back, view.by(aside, long*0.14)), colour, "")
+	}
+}
+
+fn build[T: real.Real](d: map_doc.MapData, number: int, p: view.Planet, one: T) -> Marks! {
+	let m = Marks { lines: [], cut: false, wrong: false, clipped: false }
+	if number<0||number>=len(d.bodies) { return m }
+	let b = d.bodies[number]
+	if b.id!=p.body||b.size!=p.size||b.size<=0||p.radius<=0.0 { return m }
+	let sphere = cube.sphere(b.size, one)
+	let g = view.ground(b, false)
+	let lift = math.clamp(p.radius*0.004, 0.12, 2.0)
+	for e in d.things {
+		if m.cut { break }
+		if !view.is_on(e, b.id)||e.id==""||!has(p.ids, e.id)||!_is_area(data.member(e.extra, "components")) { continue }
+		for c in _chart(e, p.things[p.ids[e.id]].id, sphere, _radius(p, one))? { _outline(m, c, g, sphere, p.radius, lift) }
+	}
+	let config = data.member(d.extra, "physis")
+	if config.kind==data.NOTHING||!data_fields.flag_in(config, "enabled", true) { return m }
+	if let all = _pulls(config, one) {
+		for f in all { if f.on&&!m.cut { _arrows(m, p, number, f, g, sphere, lift) } }
+	} else {
+		m.wrong = true
+	}
+	return m
+}
+
+struct GravityHandle {
+	id, body: str
+	number: int // of the planet
+	middle: view.Spot
+	radius: f32
+}
+
+// Farther away a field would belong to the next planet.
+fn is_near(p: view.Spot) -> bool = abs(p.x)<2048.0&&abs(p.y)<2048.0&&abs(p.z)<2048.0
+
+fn _body_at(d: map_doc.MapData, id: str) -> int {
+	for i in 0..len(d.bodies) { if d.bodies[i].id==id { return i } }
+	return -1
+}
+
+// The fields that have a middle; one that is everywhere is changed by its numbers only.
+fn gravity_handles[T: real.Real](d: map_doc.MapData, body: str, one: T) -> [GravityHandle] {
+	let out: [GravityHandle] = []
+	let number = _body_at(d, body)
+	let config = data.member(d.extra, "physis")
+	if number<0||number>=_MOST_PLANETS||config.kind!=data.OBJECT||!data_fields.flag_in(config, "enabled", true)||!data_fields.flag_in(config, "enableGravityFields", false) { return out }
+	for f in _pulls(config, one)??[] {
+		if len(out)>=_MOST_HANDLES { break }
+		let n = f.numbers
+		if !f.on||!(real.whole(one, 0)<n[3]) { continue }
+		let middle = view.spot(space.Three { x: n[0]-real.whole(one, _FIRST+number*_NEXT), y: n[1], z: n[2] })
+		if is_near(middle) { push(out, GravityHandle { id: f.id, body, number, middle, radius: f32(real.float(n[3])) }) }
+	}
+	return out
+}
+
+// With all its digits, and never "-0".
+fn _exact(v: f64) -> data.Node {
+	let s = str(v+0.0)
+	return data.Node { kind: data.NUMBER, text: ends_with(s, ".0") ? str(s[..len(s)-2]) : s, names: [], items: [] }
+}
+
+// The request that moves a field or changes its radius; none if there is nothing to do or the game would not read the result. `now`: the revision of the map.
+fn gravity_request[T: real.Real](d: map_doc.MapData, now: long, h: GravityHandle, middle: view.Spot, radius: f32, revision: long, one: T) -> data.Node? {
+	if now!=revision||h.number<0||h.number>=_MOST_PLANETS||_body_at(d, h.body)!=h.number||!is_near(middle)||!(radius>=0.001&&radius<=100000.0) { return none }
+	let config = data.twin(data.member(d.extra, "physis"))
+	let place = zone_edits.find(config, h.id)
+	if place.group<0||zone_edits.GROUPS[place.group]!="gravityFields" { return none }
+	let list = data.member(config, "gravityFields")
+	let zone = data.twin(list.items[place.at])
+	let old = data.member(zone, "radiusMeters")
+	if !data_fields.flag_in(zone, "enabled", true)||old.kind!=data.NUMBER||!(f64(old.text)>0.0) { return none }
+	if middle.x!=h.middle.x||middle.y!=h.middle.y||middle.z!=h.middle.z {
+		let at = data.new_list()
+		for v in [f64(_FIRST+h.number*_NEXT)+f64(middle.x), f64(middle.y), f64(middle.z)] { push(at.items, _exact(v)) }
+		data.put(zone, "center", at)
+	}
+	if radius!=h.radius { data.put(zone, "radiusMeters", data.Node { kind: data.NUMBER, text: amounts.short(f64(radius), 3), names: [], items: [] }) }
+	if data.write(zone)==data.write(list.items[place.at]) { return none }
+	list.items[place.at] = zone
+	if !(zone_reader.check(config, one)??false) { return none }
+	let input = data.new_object()
+	data.put(input, "config", config)
+	data.put(input, "expectedRevision", ops.whole_node(revision))
+	let out = data.new_object()
+	data.put(out, "op", data.text_of("physis_set"))
+	data.put(out, "params", input)
+	return out
+}
+
+
+fn _map(extra: str) -> map_doc.MapData! = map_doc.from_json(data.parse("{\"entities\":[{\"id\":\"a\",\"type\":\"x\",\"at\":{\"body\":\"p\",\"face\":0,\"x\":1,\"y\":1},"+
+	"\"components\":{\"Transform\":{},\"EvolveRegion\":{},\"EvolveArea\":{\"halfWidthCm\":200,\"halfDepthCm\":300}}}],"+
+	"\"world\":{\"bodies\":[{\"id\":\"p\",\"faceSize\":2,\"radius\":20}]}"+extra+"}")?, map_doc._no_file)?.map
+
+const _GRAVITY = ",\"physis\":{\"grid\":{\"originX\":0,\"originZ\":0,\"width\":8,\"height\":8,\"cellSizeMeters\":4,\"seed\":1},\"climate\":{\"baseTemperature\":10,\"baseHumidity\":0.5},\"enableGravityFields\":true,\"gravityFields\":[{\"id\":\"g\",\"mode\":\"Attract\",\"center\":[8192,0,0],\"radiusMeters\":60}]}"
+
+fn _dragged_area() -> [long]! {
+	let one = real.Fix { raw: 65536 }
+	let d = _map("")?
+	let p = view.build(d, 0, false, view.Paint { kinds: [], layers: [] }, one)?
+	let c = chart(d, p, "entity:@a", one)?
+	assert len(build(d, 0, p, one)?.lines)==64&&len(c)==1
+	return dragged(c[0], Side.East, [real.Fix { raw: 65536*4 }, one], false, true)
+}
+
+test "the east side of an area" {
+	assert join(map(_dragged_area()??[], n => str(n)), " ")=="100 0 300 300"
+}
+
+fn _moved() -> str! {
+	let one = real.Fix { raw: 65536 }
+	let d = _map(_GRAVITY)?
+	let p = view.build(d, 0, false, view.Paint { kinds: [], layers: [] }, one)?
+	let h = gravity_handles(d, "p", one)
+	assert len(build(d, 0, p, one)?.lines)==64+96*3&&len(h)==1&&h[0].radius==60.0
+	let same = gravity_request(d, 0, h[0], h[0].middle, 60.0, 0, one)
+	assert same==none
+	let q = gravity_request(d, 0, h[0], view.Spot { x: 1.5, y: 0.0, z: -2.0 }, 61.0, 0, one)??data.nothing()
+	return data.write(data.member(data.member(data.member(q, "params"), "config"), "gravityFields"))
+}
+
+test "a field of gravity is moved" {
+	assert _moved()??""=="[{\"id\":\"g\",\"mode\":\"Attract\",\"center\":[8193.5,0,-2],\"radiusMeters\":61}]"
+}

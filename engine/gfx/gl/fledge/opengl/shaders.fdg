@@ -1,14 +1,10 @@
-// Programs and pipelines. A deferred shader is compiled when it is first drawn with. Where the driver, or threads of the C++ side, build
+// Programs and pipelines. A deferred shader is compiled when it is first drawn with. Where the driver, or threads (build_threads.fdg), build
 // in the background, the draws of a program are left out until it is ready, unless the pass or the shader asks to wait.
 use c
 use gl
 use opengl/buffers
+use opengl/build_threads as threads
 use opengl/state as s
-
-// Answers of a build thread, see Host.job.
-const WANT = 0 // the program is drawn with from now on
-const STATE = 1 // 1: done
-const TAKE = 2 // waits for it; 1: there is a binary, 0: build it here
 
 const READY = 0 // PipelineColorWarmStatus
 const PENDING = 1
@@ -68,44 +64,39 @@ fn _key(d: s.Device, x: s.Shader) -> long {
 	return k==0 ? 1 : k
 }
 
-// The binary of a job, or of the store when `job` is 0, as a program; 0 if the driver does not take it.
-fn _load(d: s.Device, job, key: long) -> int {
-	let row = d.store.row
-	if !d.host.binary(job, key, row) { return 0 }
+// A binary as a program; 0 if the driver does not take it.
+fn _load(data: [u8]) -> int {
 	let p = gl.create_program()
 	if p==0 { return 0 }
-	gl.program_binary(p, s.int_at(row, 2), gl.ptr_at(row, 0), s.int_at(row, 1))
+	gl.program_binary(p, threads.format(data), threads.start_of(data), threads.size(data))
 	if gl.program_value(p, gl.LINK_STATUS)!=0 { return p }
 	gl.delete_program(p)
-	if job==0 {
-		d.store.rejected += 1
-		d.host.keep(key, 0, gl.null(), 0) // a new driver: the file is of no use
-	}
 	return 0
 }
 
-fn _keep_binary(d: s.Device, x: s.Shader) {
-	let bytes = gl.program_value(x.program, gl.PROGRAM_BINARY_LENGTH)
-	if bytes<=0 { return }
-	let data = gl.alloc(bytes)
-	let got = [0]
-	let format = [0]
-	gl.get_program_binary(x.program, bytes, got, format, data)
-	if got[0]>0&&d.host.keep(x.key, format[0], data, got[0]) { d.store.stored += 1 }
-	gl.free_mem(data)
+fn _load_kept(d: s.Device, key: long) -> int {
+	let data = threads.read(d.threads, key)
+	if len(data)==0 { return 0 }
+	let p = _load(data)
+	if p==0 {
+		d.store.rejected += 1
+		let _ = gl.get_error() // of a format that the driver does not know; nothing else is wrong
+		threads.forget(d.threads, key) // a new driver: the file is of no use
+	}
+	return p
 }
 
 // A thread begins as soon as the shader exists, unless its program is in the store.
 fn _ahead(d: s.Device, x: s.Shader) {
 	if !d.store.threads||!d.deferred||x.strict||x.job!=0||x.stage!=s.Stage.SOURCE { return }
 	x.key = _key(d, x)
-	if d.store.on&&d.host.binary(0, x.key, gl.null()) { return }
+	if d.store.on&&threads.kept(d.threads, x.key) { return }
 	_submit(d, x)
 }
 
 fn _submit(d: s.Device, x: s.Shader) {
 	let head = x.prelude+_color(d, x)
-	x.job = d.host.build(d.prelude+head+x.vertex, d.prelude+head+x.fragment, x.key)
+	x.job = threads.build(d.threads, d.prelude+head+x.vertex, d.prelude+head+x.fragment, x.key)
 }
 
 // ---- building
@@ -128,7 +119,7 @@ fn _start(d: s.Device, x: s.Shader, background: bool) {
 	x.started = d.host.now()
 	if d.store.on||d.store.threads { x.key = _key(d, x) }
 	if d.store.on&&x.job==0&&d.host.alive() {
-		x.program = _load(d, 0, x.key)
+		x.program = _load_kept(d, x.key)
 		x.stored = x.program!=0
 		if x.stored {
 			x.stage = s.Stage.LINKING
@@ -138,7 +129,7 @@ fn _start(d: s.Device, x: s.Shader, background: bool) {
 	}
 	if background&&d.store.threads&&d.deferred&&!x.strict&&!d.pass.strict {
 		if x.job==0 { _submit(d, x) }
-		d.host.job(WANT, x.job)
+		threads.want(d.threads, x.job)
 		x.stage = s.Stage.LINKING // without a program until finish() takes that of the thread
 		return
 	}
@@ -165,7 +156,7 @@ fn _pending(d: s.Device, x: s.Shader) -> bool {
 	if !d.deferred||!d.has.parallel { return false }
 	if x.stage==s.Stage.SOURCE { _start(d, x, true) }
 	if x.stage!=s.Stage.LINKING { return false }
-	if x.job!=0 { return d.host.job(STATE, x.job)==0 }
+	if x.job!=0 { return !threads.done(d.threads, x.job) }
 	return d.has.khr&&gl.program_value(x.program, gl.COMPLETION_STATUS_KHR)==0
 }
 
@@ -211,7 +202,7 @@ fn _count(d: s.Device, x: s.Shader, seconds: f64) {
 	} else if !x.built { // a thread keeps its binary itself
 		store.compiled += 1
 		store.compiled_time += seconds
-		_keep_binary(d, x)
+		if threads.keep(d.threads, x.program, x.key) { store.stored += 1 }
 	}
 	if store.each {
 		let from = x.stored ? "from the cache" : x.built ? "from a build thread" : "from source"
@@ -223,8 +214,9 @@ fn _count(d: s.Device, x: s.Shader, seconds: f64) {
 fn _adopt(d: s.Device, x: s.Shader) -> bool {
 	let job = x.job
 	x.job = 0
-	if d.host.job(TAKE, job)==0 { return false }
-	x.program = _load(d, job, x.key)
+	if !threads.take(d.threads, job) { return false }
+	x.program = _load(threads.binary(d.threads, job))
+	threads.leave(d.threads, job)
 	x.built = x.program!=0
 	return x.built
 }
@@ -272,8 +264,10 @@ fn program(d: s.Device, id: int) -> int {
 	return finish(d, x) ? x.program : 0
 }
 
-// One line for a frame that built programs, on Android.
+// A line for a frame that built programs, on Android.
 fn tell(d: s.Device) {
+	let line = threads.frame(d.threads)
+	if line!="" { d.host.log(line) }
 	let t = d.store
 	if !t.on||t.compiled+t.loaded==t.told { return }
 	t.told = t.compiled+t.loaded

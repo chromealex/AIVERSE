@@ -12,6 +12,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Collada, DAE | `model_dae.fdg`, `dae_data.fdg` (sources, materials), `dae_shape.fdg`, `dae_nodes.fdg`, `dae_motion.fdg`; `xml.fdg` | `engine/render/ModelDae.cpp` |
 | glTF 2.0, .gltf and .glb | `model_gltf.fdg`, `gltf_data.fdg` (buffers, accessors), `gltf_looks.fdg` (pictures, materials), `gltf_shape.fdg`, `gltf_scene.fdg` | `engine/render/ModelGltf.cpp` |
 | Graphs of textures of the material editor: reading and checking, functions and parameters, formulas, drawing without the graphics card, the shaders of whole graphs and of single places, which places are made together and where their values stand | `texture_graphs.fdg`, `texture_ops.fdg`, `texture_fields.fdg`, `texture_formulas.fdg`, `texture_images.fdg`, `texture_draw.fdg`, `texture_shaders.fdg`, `graph_plan.fdg`; fine structure: `macro_fields.fdg` and `engine/render/shaders/macro_morph.fdg` | the code in `engine/render/graph/TextureGraph{,Gpu,KernelSource,CustomCompute,MacroSurface,Liveness,Fusion,DagLowering,PassSchedule,Incremental,OutputReuse}.h` |
+| Shader graphs of materials, particles and the finished picture: checks, the text of every node for GLSL and Metal, sums that an author writes, a graph put into a shader of particles | `shader_graph.fdg`, `shader_nodes.fdg`, `shader_sums.fdg` | `ShaderGraphNodes.h`, `ShaderGraphExpression.h`, the code in `ShaderGraph.cpp` |
 | Rays through the relief that such a graph makes: its steps, heights and how sure they are, one ray and two of different frames, how it goes over into the picture of heights, its lines for `macro_trace.fdg` | `relief_graph.fdg` | the code in `MacroSurfaceRayProgram.h`, `MacroSurfaceRayReintersection.h`, `MacroSurfaceRayText.h`, `MacroSurfaceRayTransition.h`, `MacroSurfaceGraphMetric.h` |
 | The same rays from one frame to the next: whether a matrix only turns and moves, the relief a pixel showed and shows, pieces and clusters of up to 128 triangles with a tree of boxes, which pixels are asked again, how many may be asked and drawn | `relief_history.fdg`, `relief_pieces.fdg`, `relief_pixels.fdg`, `relief_budget.fdg` | the code in `MacroRigidMotion.h`, `MacroTemporalReceivers.h`, `MacroSurfaceRay{History,PlanarModel,PlanarReplay,PlanarResolve,PlanarSchedule,ClusterIndices,RasterBudget,TriangleReplay,TriangleResolve,TriangleLargeBudget,TriangleLargeResolve,VirtualBvh,VirtualPage,StrataProof}.h` |
 | The lamps of a frame: which are shaded for each pixel, squares of the others in a map, glows, beams, dark spots under things, the block for the shaders; rooms that do not see the sky | `lamp_frame.fdg` | the code in `Lights.cpp`, `Lights.h`, `InteriorVolumes.h` |
@@ -271,8 +272,18 @@ Nanoseconds of one call before and now, GCC / Clang:
 
 Each of these is asked once a frame for a camera, so the way into the library (requests 83, 86, 87 and 89 of the Fledge repository) is most of what is slower.
 
-Still C++: reading the settings from Json, `CameraRigEvaluator`, `CameraDirector::choose` and small helpers of vectors.
 `GPU-TWIN: exempt`: one camera a frame, read by the CPU at once.
+
+`world_cameras.fdg` is what reads the components of a world: which cameras see something, the rig of each (its state too), rails, shaking, the angle of a lens,
+and the choice between cameras with a change from one to another. Its components keep `f64`: authored numbers of both numeric modes fit exactly, and no
+result goes back to the simulation. The tree of the scene gives places by a function (`stands`). Compared with `CameraRigEvaluator`, `visitEcsCameras` and
+`CameraDirector` of 71045111d8 on 6300 random games of 30 frames with six entities that come, go and change: 15.4 million numbers, all the same. The C++ takes the
+angle of a camera over a shoulder from its settings, checks it and does not use it; so does Fledge.
+
+`surface_history.fdg` names what a surface is made of by numbers that are never used again, where the C++ holds weak pointers; `lives` says what is still there.
+
+`walk_clips.fdg` makes clips of the numbers of `walk_loop.fdg` and its neighbours, for a `skeleton.Skeleton`. Compared with `Walks.cpp` on 520 random figures (whole
+motions, loops with their quality and held feet, walks by rule, spoiled files): 2.5 million numbers, names and errors, all the same.
 
 ## Shadow pages in detail
 
@@ -356,8 +367,11 @@ The numbers of a frame, nanoseconds before and now: the last pass 810 to 930 / 3
 brought together 105 / 60 and 117 / 75. `Prisma::runSteps` draws a chain that Fledge planned, directly or through the render graph
 (`NEMI_PRISMA_GRAPH_*`).
 
-Still C++: that a shader graph compiles (`graph/ShaderGraph.cpp`), the frame compositor, live tuning (`PrismaLiveTuning.h`) and the renderer `Prisma.cpp`.
+Still C++: the frame compositor, live tuning (`PrismaLiveTuning.h`) and the renderer `Prisma.cpp`.
 `tools/prisma/make_style_presets.py` writes `post_styles.fdg` now.
+
+Shader graphs: 400,000 random graphs, three quarters of them with something wrong, and those of the repository gave the same texts, numbers and errors as
+the C++. A graph takes 14.5 us, before 21.7. One text differs: "shader graph: " now stands before the error of a budget with an exponent, too.
 
 ## STRATA
 
@@ -1171,6 +1185,19 @@ Origins are whole centimetres of 32 bits, before of 64.
 
 `GPU-TWIN`: `gi_movers.fdg` makes the triangles that only the card knows. `SIMD`: the vertices in `moved_vertices.fdg`; lists and choices are exempt.
 
+## A model with all its parts
+
+`whole_model.fdg` holds what the renderer draws (`drawn_model.fdg`) and beside it what only loading and authors need: vertices, names, places of nodes, moves of
+shapes, clips, pictures. Lists with one entry for each node, mesh, material and picture have the same numbers in both. A file gives a `model_draft.Draft`;
+`take` makes a model of it, `finish` puts right the order of the nodes, places at rest and boxes after any change.
+
+`whole_merge.fdg` puts parts together: draws of materials that differ only in colour, one draw for the shadows of solid parts, all parts of one material of a model
+that nothing moves. `whole_cards.fdg` adds two crossed cards for far away. `GPU-TWIN: exempt`: once for each model when it is loaded.
+
+Compared with `Model::finalize`, `prepareMaterialBatches`, `prepareShadowBatches`, `mergeStaticPrimitives` and `appendStaticImpostorLod` of 71045111d8 on 32600 random
+models, spoiled ones too: 46 million numbers, all names and all errors the same. One difference by intent: a mesh that keeps its node when others are merged loses a
+shadow draw that was made before. The C++ keeps the place of its triangles in the old list, which draws wrong ones; nothing in the engine calls it in that order.
+
 ## Ready, waits for its callers
 
 The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
@@ -1380,4 +1407,18 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/VirtualShadowLocalFeedback.h`: `shadow_asks.fdg`
 - `engine/render/VirtualShadowLocalSampling.h`: `shadow_sampling.fdg`
 - `engine/render/VirtualShadowHostSettings.h`: `luma_host.fdg`
+- `engine/render/BvhWalkCycle.h`: `walk_clips.fdg`
+- `engine/render/BvhWalkRetarget.h`: `walk_clips.fdg`
+- `engine/render/CameraDirector.h`: `world_cameras.fdg`
+- `engine/render/CameraRig.h`: `world_cameras.fdg`
+- `engine/render/EcsCameraRender.h`: `world_cameras.fdg`
+- `engine/render/StaticSurfaceHistory.h`: `surface_history.fdg`
+- `engine/render/WalkCycleGenerator.h`: `walk_clips.fdg`
+- `engine/render/WalkLoopQuality.h`: `walk_clips.fdg`
+- `engine/render/Walks.cpp`: `walk_clips.fdg`
+- `engine/sim/CameraRigComponents.h`: `world_cameras.fdg`
+- `engine/sim/CameraViewportComponents.h`: `world_cameras.fdg`
 - `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`
+- `engine/render/ModelMerge.cpp`: `whole_merge.fdg`
+- `engine/render/ModelMerge.h`: `whole_merge.fdg`
+- `engine/render/StaticImpostorLod.h`: `whole_cards.fdg`

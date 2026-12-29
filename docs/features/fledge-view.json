@@ -549,7 +549,15 @@
     "engine/fledge/race_hud.fdg",
     "engine/fledge/ui_language.fdg",
     "docs/agent-handoffs/fledge-view-touch-controls.md",
-    "engine/fledge/ui_files.fdg"
+    "engine/fledge/ui_files.fdg",
+    "engine/fledge/shader_graph.fdg",
+    "engine/fledge/shader_nodes.fdg",
+    "engine/fledge/shader_sums.fdg",
+    "engine/render/graph/ShaderGraph.cpp",
+    "engine/render/graph/ShaderGraphNodes.h",
+    "engine/render/graph/ShaderGraphExpression.h",
+    "docs/agent-handoffs/fledge-view-shader-graphs.md",
+    "docs/fledge/render.md"
   ],
   "traits": {
     "editable": false,

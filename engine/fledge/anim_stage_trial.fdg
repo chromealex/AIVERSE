@@ -1,0 +1,204 @@
+// Figures on a stage by chance: the same frames one by one, in shares and in lanes, with all that can lie over a graph. The engine's C++ and these modules were
+// compared on the scenes of docs/agent-handoffs/fledge-sim-stage.md; the sums here only say that nothing has changed since.
+use anim_face as faces
+use anim_graph as ag
+use anim_montage as montages
+use anim_other as others
+use anim_play as ap
+use anim_sources as sources
+use anim_trial
+use anim_ways as ways
+use anim_wishes as hopes
+use anim_world as stages
+use capture_trial as trial
+use clip_rules
+use ecs
+use ecs_world
+use json
+use json_tree as jt
+use model_draft
+use pose
+use skeleton as sk
+use traversal
+
+const SMALL = "{\"parameters\":{\"speed\":0.4},\"nodes\":[{\"id\":\"a\",\"kind\":\"clip\",\"clip\":\"c0\",\"notifies\":[{\"time\":0.2,\"name\":\"in\"}]},{\"id\":\"b\",\"kind\":\"clip\",\"clip\":\"c1\"},"+
+	"{\"id\":\"c\",\"kind\":\"blend\",\"a\":\"a\",\"b\":\"b\",\"parameter\":\"speed\"}],\"states\":[{\"id\":\"go\",\"output\":\"c\"}]}"
+
+const FACE = "{\"version\":1,\"morphs\":[{\"parameter\":\"jaw\",\"node\":\"b7\",\"target\":\"open\",\"halfLife\":0.05}],\"rig\":[{\"bone\":\"b7\",\"op\":\"transform\",\"rotationParameter\":\"look\"}]}"
+
+struct Show {
+	stage: stages.Stage
+	skeleton: sk.Skeleton
+	small, all: ag.Graph
+}
+
+// A skeleton whose last joint has a mesh with one shape.
+fn with_face(d: trial.Dice, id: u64) -> sk.Skeleton {
+	let s = anim_trial.skeleton(d, id, 8, 3)
+	s.shapes[7] = ["open"]
+	s.shape_counts[7] = 1
+	return s
+}
+
+fn _face(s: sk.Skeleton) -> faces.Face! {
+	let usual = hopes.none_yet()
+	usual.numbers["jaw"] = 0.0
+	usual.vectors["look"] = vec3(0.0)
+	return faces.read(s, FACE, usual)?
+}
+
+fn _montage(s: sk.Skeleton) -> montages.Montage! {
+	return montages.make(s, "arm", 4, 0.1, 0.1, [montages.Section { name: "hit", clip: 1, begin: 0.1, end: 0.9, next: 1, marks: [ap.ClipMark { time: 0.4, name: "blow" }] },
+		montages.Section { name: "rest", clip: 2, begin: 0.0, end: 0.5, next: -1, marks: [] }])?
+}
+
+fn show(figures: int) -> Show! {
+	let d = trial.dice(11)
+	let s = with_face(d, 1)
+	let out = Show { stage: stages.stage(), skeleton: s, small: ag.read(1, s, json.parse(SMALL)?, ag.no_library())?, all: ag.read(2, s, json.parse(anim_trial.GRAPH)?, anim_trial.library())? }
+	let st = out.stage
+	for i in 0..figures {
+		let e = stages.figure(st, i%5==0 ? out.all : out.small, ecs.nobody())
+		if i%2==0 { ecs_world.put(st.told, e, stages.Told { marks: [] }) }
+		if i%3==0 { ecs_world.put(st.slots, e, stages.Slots { players: [], told: [] }) }
+		if i%4==1 { ecs_world.put(st.recoveries, e, stages.recovery()) }
+		if i%4==2 { ecs_world.put(st.physical, e, stages.Physical { local: sk.at_rest(s), parts: [], weight: 0.5, enabled: false }) }
+		if i%7==3 { ecs_world.put(st.faces, e, stages.face_layer(_face(s)?)) }
+		ecs_world.put(st.phases, e, stages.Phase { part: f32(i)/f32(figures) })
+		ecs_world.put(st.matters, e, stages.Matters { pixels: f32(i*37%100), importance: 1.0, visible: i%11!=10, always: i==4 })
+	}
+	return out
+}
+
+fn frame(x: Show, i: int) -> ! {
+	let st = x.stage
+	for k in 0..len(st.players.data) {
+		let e = st.players.owner[k]
+		if let w = stages.of(st.wishes, e) { w.numbers["speed"] = f32((i+k)%10)/10.0 }
+		if let l = stages.of(st.slots, e) { if (i+k)%25==3 { assert stages.play_slot(l, _montage(x.skeleton)?) } }
+		if let b = stages.of(st.physical, e) { b.enabled = i>10&&i<20 }
+		if let r = stages.of(st.recoveries, e) { if i==20 { r.asked = true } }
+		if let f = stages.of(st.faces, e) {
+			f.controls.numbers["jaw"] = f32(i%4)/4.0
+			f.controls.vectors["look"] = vec3(0.1, f32(i)/60.0, 0.0)
+		}
+	}
+	let many = stages.set_paces(st, stages.Paces { full: 10, medium: 10, medium_seconds: 0.05, low_seconds: 0.1, hidden_seconds: 100.0 })
+	assert many.full>=10&&many.forced==1&&many.hidden>0
+}
+
+fn sum(d: trial.Dice, st: stages.Stage) {
+	for i in 0..len(st.shown.data) {
+		anim_trial.add_pose(d, st.shown.data[i].local)
+		for m in st.shown.data[i].places { trial.add(d, long(round(pose.point(m, vec3(0.0)).x*16.0))) }
+	}
+	for t in st.status.data {
+		assert t.healthy
+		trial.add_text(d, t.state)
+		trial.add(d, t.evaluations)
+	}
+	for l in st.slots.data { for m in l.told { trial.add_text(d, m.name) } }
+	for t in st.told.data { for m in t.marks { trial.add_text(d, m.name) } }
+}
+
+fn _backwards(n: int, f: fn(int)) { for i in 0..n { f(n-1-i) } }
+
+test "one by one, in shares and in lanes" {
+	let sums: [u64] = []
+	for way in 0..3 {
+		let x = show(70)?
+		let d = trial.dice(1)
+		let by = stages.scheduler(3, _backwards, () => 0.0)
+		for i in 0..40 {
+			frame(x, i)?
+			if way==0 { stages.go_on(x.stage, 0.03) }
+			if way==1 {
+				let did = stages.go_on_together(x.stage, 0.03, by)
+				assert did.parallel&&did.together+did.alone==70&&did.alone>=14&&did.graphs==2&&did.batches>1
+			}
+			if way==2 { assert !stages.go_on_in_lanes(x.stage, 0.03, 4, _backwards) } // some ask the host
+			sum(d, x.stage)
+		}
+		push(sums, d.sum)
+	}
+	assert sums[0]==sums[1]&&sums[0]==sums[2]
+	assert sums[0]==17832073217713304435
+}
+
+test "figures of a game" {
+	let d = trial.dice(12)
+	let s = with_face(d, 1)
+	let twin = with_face(trial.dice(12), 2)
+	let j = json.parse(SMALL)?
+	let old = ag.read(1, s, j, ag.no_library())?
+	let anew = ag.read(2, twin, j, ag.no_library())?
+	let st = stages.stage()
+	let b = sources.bridge()
+	let first = sources.Source { id: 5, generation: 1, publication: 1, skeleton: s, graph: old, wishes: hopes.none_yet() }
+	let other = sources.Source { id: 6, generation: 1, publication: 1, skeleton: s, graph: old, wishes: hopes.none_yet() }
+	assert sources.sync(b, st, [first, other], false)?.created==2
+	assert sources.sample(b, st, 5, 1, 1)==none
+	stages.go_on(st, 0.4)
+	let sample = sources.sample(b, st, 5, 1, 1)
+	if let x = sample { assert contains(jt.write(x.value), "\"stateTime\":0.4,")&&x.program=="1:1" } else { assert false }
+	if let _ = sources.sync(b, st, [first, first], false) { assert false } else e { assert e=="MotionWeave bridge: duplicate source ID" }
+	// the model is read anew: clocks go over, once while the figure stays and once when it goes and comes back
+	let next = sources.Source { id: 5, generation: 1, publication: 2, skeleton: twin, graph: anew, wishes: hopes.none_yet() }
+	assert sources.forget_to_reread(b, st, [6])==1&&sources.count(b)==1
+	let back = sources.Source { id: 6, generation: 1, publication: 2, skeleton: twin, graph: anew, wishes: hopes.none_yet() }
+	let did = sources.sync(b, st, [next, back], false)?
+	assert did.restarted==1&&did.other_models==1&&did.created==1&&did.kept==2&&did.declined==0
+	stages.go_on(st, 0.0)
+	for id in [5, 6] {
+		if let p = stages.of(st.players, sources.find(b, u64(id))) {
+			assert p.taken==1
+			if let now = p.playing { assert abs((ag.clip_time(now, "a")??0.0)-0.4)<0.001 }
+		}
+	}
+	assert sources.sync(b, st, [next], false)?.removed==1&&sources.count(b)==1
+	sources.clear(b, st)
+	assert sources.count(b)==0&&len(st.players.data)==0
+}
+
+test "another graph and an asset that does not fit" {
+	let x = show(1)?
+	let st = x.stage
+	let e = st.players.owner[0]
+	stages.go_on(st, 0.1)
+	assert st.shown.data[0].valid
+	let did = stages.rebind(st, e, x.skeleton, x.small)
+	assert did.replaced&&did.kept&&!st.shown.data[0].valid&&!stages.rebind(st, e, x.skeleton, x.small).replaced
+	stages.go_on(st, 0.1)
+	assert st.shown.data[0].valid&&st.players.data[0].tries==1&&st.status.data[0].state=="go"
+	st.assets.data[0].skeleton = with_face(trial.dice(3), 9)
+	stages.go_on(st, 0.1)
+	assert !st.shown.data[0].valid&&st.status.data[0].fault=="missing or mismatched animation asset"
+}
+
+test "a round of steps, a pose on another skeleton, walls and news" {
+	let d = trial.dice(13)
+	let s = with_face(d, 1)
+	let r = ways.route(s, 0, [ways.Step { parameter: "walk", clip: 0, seconds: 0.5, loop: true }, ways.Step { parameter: "stand", clip: -1, seconds: 0.25, loop: false }])?
+	let at = ways.go_on(r, clip_rules.Walker { place: vec3(0.0), yaw: 0.0 }, 1.0)
+	let w = hopes.none_yet()
+	ways.tell_step(r, w)
+	assert w.numbers["walk"]==1.0&&w.numbers["stand"]==0.0&&r.now[0].done==2&&dot(at.place, at.place)>0.0
+	let seen = anim_trial.skeleton(trial.dice(13), 2, 5, 0)
+	let m = others.by_names(s, seen, 1.0)
+	if let p = others.plan(s, seen, m, 1, 1) {
+		if let f = others.follow(p, s, seen, 1, 1, sk.at_rest(s)) { assert abs(f.pose.rows[4].place.x-seen.bind.rows[4].place.x)<0.0001 } else { assert false }
+		assert others.follow(p, s, seen, 1, 2, sk.at_rest(s))==none&&others.status_text(others.status(p, s, seen, 1, 2))=="visual asset generation changed"
+	} else { assert false }
+	let run = traversal.next(traversal.TraversalShow { wall: 0.0, pull: 0.0, phase: 0.0, lift: 0.0 }, 1, vec3(0.0, 0.0, 6.0), 0.1)
+	assert run.wall>0.0&&ways.traversal_view(run, 1.0)>=1.0&&ways.traversal_body(run)[2].z>0.9
+	let e = ways.Edges { last: none }
+	let a = ways.actions(1, 1)
+	a.counters["blow"] = 3
+	a.flags["block"] = false
+	assert len(ways.look(e, a).grown)==0
+	a.counters["blow"] = 4
+	a.flags["block"] = true
+	a.revision = 2
+	let now = ways.look(e, a)
+	assert join(now.grown, " ")=="blow"&&join(now.up, " ")=="block"
+}

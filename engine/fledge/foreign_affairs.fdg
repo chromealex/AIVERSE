@@ -1,0 +1,316 @@
+// Factions of a campaign and what is between them (engine/mechanics/Diplomacy.h, AiTreatyPolicy.h, AiSocialPolicy.h): relations, treaties, deals, turns, advice
+// for those that a machine plays, and the save. The rules themselves are diplomacy.fdg, treaty_offers.fdg and ai_choices.fdg.
+//
+// GPU-TWIN: exempt. A few factions, once a turn.
+use ai_choices
+use archive
+use diplomacy as rules
+use keyed
+use state_saves
+use treaty_offers
+
+const KIND = 217 // of its saves
+const _MOST_ORDERS = 4096
+
+struct Affairs {
+	world: rules.World
+	turn: long
+	begun: bool
+}
+
+// What the owner tells in each turn; rising by id.
+struct Faction {
+	id, soldiers, wealth, land: long
+	machine: bool // a machine plays it
+}
+
+struct Thing { giver, resource, now, each: long } // each: in a turn
+
+struct Deal {
+	from, to: long
+	things: [Thing]
+	treaties: [int] // rules.WAR...
+}
+
+value struct Mood {
+	key, value, ends, fades: long
+}
+
+const ADD = 0
+const PROPOSE = 1
+const BREAK = 2
+const WAR = 3
+const MOOD = 4
+
+struct Order {
+	kind: int
+	a, b: long
+	treaty: int
+	mood: Mood
+	deal: Deal
+	forced: bool
+}
+
+// Kinds: rules.SIGNED, BROKEN...
+struct Event {
+	kind: int
+	a, b: long
+	treaty: int
+	value: long
+}
+
+struct Advice {
+	faction: long
+	stance: int // rules.EXPAND...
+	target: long // whom to attack, or 0
+	proposals: [Deal]
+}
+
+fn affairs() -> Affairs = Affairs { world: rules.World { pairs: [], factions: [] }, turn: 0, begun: false }
+
+fn usual_rules() -> rules.Rules {
+	return rules.Rules { rules: [1, -1000, 0, 2, 0, 150, 3, 100, 50, 4, 50, 100, 5, 400, 300, 6, -1000, 400], truce: 10, shared: 150, war: -300 }
+}
+// How many turns each treaty of the usual rules should last at least.
+fn least_turns(treaty: int) -> int = [0, 10, 10, 0, 10, 20, 0][treaty]
+
+fn no_deal() -> Deal = Deal { from: 0, to: 0, things: [], treaties: [] }
+fn order(kind: int, a, b: long) -> Order = Order { kind, a, b, treaty: rules.WAR, mood: Mood { key: 0, value: 0, ends: 0, fades: 0 }, deal: no_deal(), forced: false }
+fn propose(deal: Deal, forced: bool) -> Order {
+	let o = order(PROPOSE, 0, 0)
+	o.deal = deal
+	o.forced = forced
+	return o
+}
+
+fn _facts(all: [Faction]) -> [long] {
+	let out: [long] = []
+	for f in all { for v in [f.id, f.soldiers, f.wealth, f.land, f.machine ? 1 : 0] { push(out, v) } }
+	return out
+}
+
+fn relation(s: Affairs, c: rules.Rules, a, b: long) -> long = rules.relation(s.world, c, a, b)
+fn at_war(s: Affairs, a, b: long) -> bool = rules._has(s.world, a, b, rules.WAR)
+
+fn add_mood(s: Affairs, a, b: long, m: Mood) -> bool = rules._mood(s.world, a, b, m.key, m.value, m.ends, m.fades)
+
+// `worths`: what one of a resource is worth to a faction, by both; 1 where nothing is said.
+fn _things(to: [long], d: Deal, worths: keyed.Table) {
+	for x in d.things { for v in [x.giver, x.now, x.each, keyed.value_or(worths, d.to, x.resource, 1)] { push(to, v) } }
+}
+
+// What a deal is worth to the one who is asked, over so many turns: it takes one from 0 on.
+fn worth(s: Affairs, c: rules.Rules, d: Deal, all: [Faction], worths: keyed.Table, turns: long) -> long {
+	let things: [long] = []
+	_things(things, d, worths)
+	return rules.worth(s.world, c, _facts(all), d.from, d.to, things, map(d.treaties, t => long(t)), turns)
+}
+
+fn _twin(w: rules.World) -> rules.World {
+	return rules.World { pairs: map(w.pairs, p => rules.Pair { a: p.a, b: p.b, truce: p.truce, sum: 0, moods: copy(p.moods), treaties: copy(p.treaties) }), factions: copy(w.factions) }
+}
+
+// One turn: the orders one after the other, then moods fade. None, and nothing done, if the turn is not later than the last one or an order makes no sense.
+fn step(s: Affairs, c: rules.Rules, turn: long, orders: [Order], all: [Faction], worths: keyed.Table) -> [Event]? {
+	if s.begun&&turn<=s.turn||len(orders)>_MOST_ORDERS { return none }
+	let asks: [long] = []
+	for o in orders {
+		let d = o.deal
+		for v in [long(o.kind), o.a, o.b, long(o.treaty), o.mood.key, o.mood.value, o.mood.ends, o.mood.fades, o.forced ? 1 : 0, d.from, d.to, long(len(d.things)), long(len(d.treaties))] { push(asks, v) }
+		_things(asks, d, worths)
+		for t in d.treaties { push(asks, t) }
+	}
+	let w = _twin(s.world)
+	let told = rules.step(w, c, _facts(all), asks, turn)
+	if len(told)==0 { return none }
+	s.world = w
+	s.turn = turn
+	s.begun = true
+	return map(range(0, int(told[1])), i => Event { kind: int(told[5*i+4]), a: told[5*i+5], b: told[5*i+6], treaty: int(told[5*i+7]), value: told[5*i+8] })
+}
+
+fn _treaty_deal(from, to: long, treaty: int) -> Deal = Deal { from, to, things: [], treaties: [treaty] }
+
+// How a faction should stand, whom it should attack, and what it should propose. The owner makes orders of it.
+fn advise(s: Affairs, c: rules.Rules, all: [Faction], own: long) -> Advice {
+	let told = rules.advise(s.world, c, _facts(all), own)
+	return Advice { faction: own, stance: int(told[0]), target: told[1], proposals: map(range(0, len(told)/2-1), i => _treaty_deal(own, told[2*i+2], int(told[2*i+3]))) }
+}
+
+// ---- treaties that machines offer each other
+
+struct Offer {
+	id: u64
+	from, to: long
+	treaty: int
+}
+
+// An offer that both would take, and what it is worth to each.
+struct Quote {
+	id: u64
+	first, second: int
+}
+
+fn _row(w: rules.World) -> [long] {
+	let out: [long] = []
+	for p in w.pairs {
+		for v in [p.a, p.b, p.truce, long(len(p.moods)/rules.MOOD), long(len(p.treaties)/2)] { push(out, v) }
+		for v in p.moods { push(out, v) }
+		for v in p.treaties { push(out, v) }
+	}
+	return out
+}
+
+// None if something makes no sense. `may_it`: whether the owner of the campaign lets the offer be made. People are never asked here.
+fn quote(s: Affairs, c: rules.Rules, all: [Faction], from, to, least_first, least_second: long, offers: [Offer], budget: u64, may_it: fn(Offer) -> bool) -> [Quote]? {
+	if len(offers)>1024||len(s.world.pairs)>2016||len(all)>64 { return none }
+	let list = map(offers, o => treaty_offers.TreatyOffer { id: o.id, from: o.from, to: o.to, treaty: o.treaty })
+	let told = treaty_offers.worth(_row(s.world), s.world.factions, c, _facts(all), map(all, f => f.id), from, to, least_first, least_second, list, budget, i => may_it(offers[i]))?
+	return map(told, x => Quote { id: offers[x.place].id, first: x.first, second: x.second })
+}
+
+fn _same(a, b: Offer) -> bool = a.id==b.id&&a.from==b.from&&a.to==b.to&&a.treaty==b.treaty
+
+// The order for an offer that was chosen before, if it is still the same one and both would still take it. Give it to `step` of the same turn.
+fn order_of(s: Affairs, c: rules.Rules, all: [Faction], chosen, live: Offer, chosen_change, live_change: u64, turn, least_first, least_second: long, may_it: fn(Offer) -> bool) -> Order? {
+	if !_same(chosen, live)||chosen_change!=live_change||s.begun&&turn<=s.turn||live.treaty==rules.PEACE&&turn>rules.LATEST-c.truce { return none }
+	let quotes = quote(s, c, all, live.from, live.to, least_first, least_second, [live], 2, may_it)?
+	return len(quotes)==1 ? propose(_treaty_deal(live.from, live.to, live.treaty), false) : none
+}
+
+// ---- what a machine does with someone else
+
+struct SocialOption {
+	id, topics: u64 // topics: what it must know for it, a bit each
+	trust, least, wants: int // trust: as it is; least: as it must be
+	allowed: bool
+}
+
+struct SocialChoice {
+	sound: bool
+	id: u64 // 0: none
+}
+
+fn choose(knows: u64, options: [SocialOption], budget: long) -> SocialChoice {
+	let words: [u64] = []
+	let numbers: [int] = []
+	for o in options {
+		for v in [o.id, o.topics, 0, 0] { push(words, v) }
+		for v in [0, 0, 0, 0, o.trust, o.least, o.wants, o.allowed ? 1 : 0] { push(numbers, v) }
+	}
+	let best = ai_choices.act(knows, words, numbers, budget)
+	return SocialChoice { sound: best!=-2, id: best<0 ? u64(0) : options[best].id }
+}
+
+struct Party {
+	id: u64
+	least: int // what an offer must be worth to it
+}
+
+struct Share {
+	party: u64
+	value: int
+}
+
+struct Bargain {
+	id: u64
+	shares: [Share] // one for each party
+}
+
+struct Agreement {
+	sound: bool
+	id: u64 // 0: none
+	gain, sum: long // of the one that gains least, and of all
+}
+
+// The offer that several parties can take: it leaves most to the one that gains least.
+fn agree(parties: [Party], offers: [Bargain], budget: long) -> Agreement {
+	let bad = Agreement { sound: false, id: 0, gain: 0, sum: 0 }
+	if len(parties)<2||len(parties)>32||len(offers)>1024 { return bad }
+	let ids: [u64] = []
+	let least: [int] = []
+	for p in parties {
+		push(ids, p.id)
+		push(ids, 0)
+		for v in [0, 0, p.least, 0] { push(least, v) }
+	}
+	let who: [u64] = []
+	let worths: [int] = []
+	for o in offers {
+		if len(o.shares)!=len(parties) { return bad }
+		for x in o.shares {
+			push(who, x.party)
+			push(who, 0)
+			for v in [0, 0, x.value, 0] { push(worths, v) }
+		}
+	}
+	let out = array(3, long(0))
+	ai_choices.agree(ids, least, map(offers, o => o.id), who, worths, budget, out)
+	if out[0]==-2 { return bad }
+	return Agreement { sound: true, id: out[0]<0 ? u64(0) : offers[int(out[0])].id, gain: out[1], sum: out[2] }
+}
+
+// ---- saves
+
+fn sound(s: Affairs) -> bool {
+	let w = s.world
+	for i in 0..len(w.factions) { if w.factions[i]<=(i>0 ? w.factions[i-1] : 0) { return false } }
+	for i in 0..len(w.pairs) {
+		let p = w.pairs[i]
+		if p.a>=p.b||!contains(w.factions, p.a)||!contains(w.factions, p.b) { return false }
+		if i>0&&(p.a<w.pairs[i-1].a||p.a==w.pairs[i-1].a&&p.b<=w.pairs[i-1].b) { return false }
+		for t in 1..len(p.treaties)/2 { if p.treaties[2*t]<=p.treaties[2*t-2] { return false } }
+	}
+	return true
+}
+
+fn _go_words(a: archive.Archive, list: [long], sizes: [int]) -> [long] {
+	var least = 0
+	for n in sizes { least += n }
+	let n = archive.count(a, len(list)/len(sizes), least)
+	let out: [long] = []
+	for i in 0..n {
+		for k in 0..len(sizes) { push(out, archive.wide(a, a.writing ? list[len(sizes)*i+k] : 0, sizes[k])) }
+		if !a.ok { return out }
+	}
+	return out
+}
+
+fn _go_pair(a: archive.Archive, p: rules.Pair) -> rules.Pair {
+	let low = archive.wide(a, p.a, 8)
+	let high = archive.wide(a, p.b, 8)
+	let moods = _go_words(a, p.moods, [8, 8, 4, 8])
+	let treaties = _go_words(a, p.treaties, [1, 4])
+	return rules.Pair { a: low, b: high, truce: archive.wide(a, p.truce, 4), sum: 0, moods, treaties }
+}
+
+fn go(a: archive.Archive, s: Affairs) {
+	let w = s.world
+	w.pairs = archive.many(a, w.pairs, 16, () => rules.Pair { a: 0, b: 0, truce: 0, sum: 0, moods: [], treaties: [] }, p => _go_pair(a, p))
+	w.factions = _go_words(a, w.factions, [8])
+	s.turn = archive.wide(a, s.turn, 4)
+	s.begun = archive.flag(a, s.begun)
+}
+
+fn save(s: Affairs) -> [u8] = state_saves.save(KIND, s, sound, go)
+fn load(data: [u8]) -> Affairs? = state_saves.load(KIND, data, affairs(), sound, go)
+
+test "a war, a truce, a save" {
+	let s = affairs()
+	let c = usual_rules()
+	let all = [Faction { id: 1, soldiers: 100, wealth: 50, land: 9, machine: true }, Faction { id: 2, soldiers: 100, wealth: 50, land: 9, machine: true }]
+	let none_said = keyed.empty()
+	if let e = step(s, c, 1, [order(ADD, 1, 0), order(ADD, 2, 0), order(WAR, 1, 2)], all, none_said) { assert len(e)==1&&e[0].kind==rules.DECLARED } else { assert false }
+	assert at_war(s, 2, 1)&&relation(s, c, 1, 2)==-300&&step(s, c, 1, [], all, none_said)==none
+	let peace = Offer { id: 4, from: 1, to: 2, treaty: rules.PEACE }
+	if let q = quote(s, c, all, 1, 2, -0, 0, [peace], 9, _ => true) { assert len(q)==0 } else { assert false } // both think too badly of the other
+	assert add_mood(s, 1, 2, Mood { key: 3, value: 300, ends: 0, fades: 0 })
+	if let o = order_of(s, c, all, peace, peace, 1, 1, 2, 0, 0, _ => true) {
+		if let e = step(s, c, 2, [o], all, none_said) { assert len(e)==3&&e[0].kind==rules.PEACE_MADE } else { assert false }
+	} else { assert false }
+	let data = save(s)
+	if let again = load(data) { assert again.turn==2&&len(again.world.pairs)==1&&len(again.world.pairs[0].moods)==4 } else { assert false }
+	assert choose(1, [SocialOption { id: 5, topics: 1, trust: 10, least: 5, wants: 2, allowed: true }, SocialOption { id: 6, topics: 2, trust: 10, least: 5, wants: 9, allowed: true }], 9).id==5
+	let both = [Party { id: 1, least: 0 }, Party { id: 2, least: 1 }]
+	assert agree(both, [Bargain { id: 9, shares: [Share { party: 1, value: 3 }, Share { party: 2, value: 4 }] }], 99).gain==3
+}

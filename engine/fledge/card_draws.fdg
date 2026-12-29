@@ -1,0 +1,896 @@
+// Draws of models that the card chooses itself. The processor writes a record for each solid still thing of the main picture; a kernel
+// leaves out what is not seen, picks the level of detail and writes the commands (draw_commands.fdg). On Metal the kernel can also write
+// down whole lists of commands for things of different shapes that look alike; then each command may bring a material of its own
+// (engine/render/Renderer3DModelGpu.cpp, Renderer3DGpuDraws.h, GpuIcbPolicy.h).
+// GPU-TWIN: exempt, prepares the work of the kernels scene_draws.choose and scene_draws.runs. SIMD: exempt, short rows for each thing
+use card_materials
+use draw_commands
+use draw_hiding
+use drawn_model
+use gpu
+use gpu_rays
+use item_rows
+use look_match
+use look_rows
+use macro_optics
+use material_match
+use model_batches
+use model_choice
+use model_draft
+use model_queue
+use selected_draws
+
+const LEAST = 2 // commands in a list
+const _AUTO_LEAST = 64 // and of a scene, where the renderer finds the number itself
+const _AUTO_MOST = 256
+const _AUTO_MISSES = 3
+const _RECEIVERS = 32 // things that the card can tell apart in a picture that is kept
+const _MOST_PIXELS: long = 1920*1080
+const _MOST_SITES: long = 33554432
+const _GRAPH_SLOT = 13
+
+// ---- What was asked for
+
+struct Wishes {
+	on, asked: bool // records; asked: somebody said so, else only what is safe everywhere
+	levels, hiding: bool // the card picks the detail, and leaves out what others hide
+	compact: bool // also a list without gaps
+	lists: bool // Metal: lists of commands
+	moving: bool // things that move too
+	graphs: bool // materials with a graph
+	own_paged, mixed_paged: bool // each command brings its pages; also different ones in one list
+	own, mixed: bool // the same for materials. Both are needed
+	adaptive: bool // no list for few things
+	learns: bool // how few is found out
+	by_shapes: bool // repeated shapes are better drawn in the common way
+	receivers: bool // numbers for a picture that is kept
+	fine: bool // fine surfaces
+	least: int
+}
+
+fn _is_one(get: fn(str) -> str, name: str) -> bool = get(name)=="1"
+
+fn _least(text: str) -> int {
+	let n = is_int(text) ? int(text) : LEAST
+	return n>=2&&n<=256 ? n : LEAST
+}
+
+fn wishes(get: fn(str) -> str) -> Wishes {
+	let on = get("NEMI_GPU_AUTHORED_DRAWS")
+	let learns = _is_one(get, "NEMI_BATCH_AUTO")
+	return Wishes { on: draw_commands.is_on(on), asked: draw_commands.is_asked(on), levels: draw_commands.is_on(get("NEMI_GPU_ICB_LOD")),
+		hiding: draw_commands.is_on(get("NEMI_GPU_TWO_PASS_HIZ")), compact: draw_commands.is_asked(get("NEMI_GPU_COMPACT_DRAW_RECORDS")),
+		lists: _is_one(get, "NEMI_GPU_ENCODED_ICB"), moving: _is_one(get, "NEMI_GPU_ICB_RIGID"), graphs: _is_one(get, "NEMI_EXPERIMENTAL_ICB_SHADER_GRAPH"),
+		own_paged: _is_one(get, "NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT"), mixed_paged: _is_one(get, "NEMI_EXPERIMENTAL_ICB_MIXED_VT"),
+		own: _is_one(get, "NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR"), mixed: _is_one(get, "NEMI_EXPERIMENTAL_ICB_MIXED_PBR"),
+		adaptive: _is_one(get, "NEMI_GPU_ICB_ADAPTIVE")||learns, learns: learns, by_shapes: _is_one(get, "NEMI_ADAPTIVE_DRAW_GROUPS"),
+		receivers: _is_one(get, "NEMI_MACRO_TEMPORAL_RECEIVERS")&&_is_one(get, "NEMI_MACRO_TEMPORAL_MRT"), fine: _is_one(get, "NEMI_MACRO_GPU_ICB"),
+		least: _least(get("NEMI_GPU_ICB_MIN_COMMANDS")) }
+}
+
+// Commands that a list needs at least.
+fn least_commands(things, asked: int, adaptive: bool) -> int = max(asked, adaptive ? (things<256 ? 16 : 8) : LEAST)
+
+// A list costs something to begin; few shapes are cheaper drawn many times over.
+fn list_pays(things, shapes, least: int) -> bool = shapes>1&&things>=least&&shapes>=least
+
+// ---- What it keeps
+
+// Things of one look whose levels the card has chosen, in rows without gaps (GpuLodRuns.h). Metal only.
+struct RunPage {
+	from, to: int // of `items`
+	first, slots, used: int // of the rows; `slots` with those that are empty
+}
+
+struct Runs {
+	items: [int]
+	pages: [RunPage]
+	slots: int
+	early, late: long // what the device calls the commands of the two passes, or 0
+	lanes: int // rows that one thread looks at
+	sent: bool
+}
+
+fn no_runs() -> Runs = Runs { items: [], pages: [], slots: 0, early: 0, late: 0, lanes: 1, sent: false }
+
+struct _Place {
+	row: [long]
+	records, levels: [u32] // what the card has
+	runs: Runs
+}
+
+// Commands of things with rows of their own, in one list.
+struct Encoded {
+	which: [int]
+	token: long
+	receivers: u32 // bits: the numbers of its things in a picture that is kept, 0: not each has one
+	fine: bool
+	normals, heights: int // textures of the fine surface
+	shape_change, look_change: u64
+	look: drawn_model.Look? // of the first one, as it was; the program follows from it
+	paged: model_batches.Paged? // for all
+	cover: int
+	own_paged, own: bool // each command brings its pages, its material
+	mixed_paged, mixed, mixed_graphs: bool // and they do differ
+	graph: bool
+	ticket: card_materials.Ticket
+	tickets: [card_materials.Ticket] // of each command, or none
+}
+
+struct CardCounts {
+	fit, drawn, moving, levels: long // things
+	calls, commands: long // lists that ran
+	tried, made, refused, lost: long // lists
+	groups, kept, renewed: long // ways to group that were possible; the last one still held, or not
+	plain: bool // there was nothing worth a list
+	own_paged, mixed_paged, own, mixed, graphs, mixed_graphs: long // lists that ran
+}
+
+struct Hiding {
+	row, chain, waiting: [long]
+	cameras: [f32]
+	early: int // buffer
+	later: [Put] // what the second pass looks at again
+	again: long // commands of it
+}
+
+// Commands of a thing that were left to the second pass.
+value struct Put {
+	item: int
+	slot: int
+	which: int // bits of its two commands; BATCH, ORDERED
+}
+
+const BATCH = -1 // `draw_hiding.RUN` things from the slot on
+const ORDERED = -2 // `slot` is a page of `Runs`
+
+struct CardDraws {
+	wishes: Wishes
+	on: bool
+	hides: bool
+	choose, runs: ptr // the kernels
+	reduce, split, split_packed: ptr
+	run_kernel: int
+	row: [long]
+	places: [[_Place]] // by frame in flight
+	records: [u32]
+	slots: [int] // of each thing its first record, or -1
+	ready: bool
+	frame, place: long
+	lists: [Encoded]
+	covered: [bool] // things that a list has drawn
+	table: card_materials.Table
+	hiding: Hiding
+	counts: CardCounts
+	plan_rows: [u64]
+	plan: [[int]]
+	auto_least, auto_misses: int
+	numbers: [f32]
+}
+
+fn new_counts() -> CardCounts {
+	return CardCounts { fit: 0, drawn: 0, moving: 0, levels: 0, calls: 0, commands: 0, tried: 0, made: 0, refused: 0, lost: 0, groups: 0, kept: 0, renewed: 0,
+		plain: false, own_paged: 0, mixed_paged: 0, own: 0, mixed: 0, graphs: 0, mixed_graphs: 0 }
+}
+
+struct Kernels {
+	choose, runs, reduce, split, split_packed: ptr
+}
+
+fn card_draws(w: Wishes, k: Kernels) -> CardDraws {
+	return CardDraws { wishes: w, on: true, hides: true, choose: k.choose, runs: k.runs, reduce: k.reduce, split: k.split, split_packed: k.split_packed,
+		run_kernel: 0, row: array(draw_commands.OWNER, long(0)), places: [[], [], []], records: [], slots: [], ready: false, frame: 0, place: 0, lists: [],
+		covered: [], table: card_materials.table(),
+		hiding: Hiding { row: array(draw_hiding.OWNER, long(0)), chain: array(18, long(0)), waiting: array(97, long(0)), cameras: array(32, f32(0.0)), early: 0, later: [], again: 0 },
+		counts: new_counts(), plan_rows: [], plan: [], auto_least: _AUTO_LEAST, auto_misses: 0, numbers: [] }
+}
+
+fn _place(c: CardDraws) -> _Place? {
+	if !c.ready||!draw_commands.is_current(c.row, c.frame, c.place) { return none }
+	return c.places[int(c.frame%draw_commands.IN_FLIGHT)][int(c.place)]
+}
+
+// The commands that the kernel has written for this picture, or 0.
+fn output(c: CardDraws) -> int {
+	if let p = _place(c) { if p.row[draw_commands.COMMANDS]!=0 { return int(p.row[draw_commands.OUTPUT]) } }
+	return 0
+}
+
+fn input(c: CardDraws) -> int {
+	if let p = _place(c) { if p.row[draw_commands.COMMANDS]==len(c.records)/draw_commands.RECORD { return int(p.row[draw_commands.INPUT]) } }
+	return 0
+}
+
+fn runs(c: CardDraws) -> Runs? {
+	if let p = _place(c) { return p.runs }
+	return none
+}
+
+fn is_compact(c: CardDraws) -> bool {
+	if let p = _place(c) {
+		let r = p.row
+		return r[draw_commands.PACKED]!=0&&r[draw_commands.COMMANDS]!=0&&r[draw_commands.DENSE]!=0&&r[draw_commands.SEEN]!=0
+	}
+	return false
+}
+
+// Records, ranges and bytes that went to the card.
+fn sent(c: CardDraws) -> [long] {
+	if let p = _place(c) { return [p.row[draw_commands.SENT_RECORDS], p.row[draw_commands.SENT_RANGES], p.row[draw_commands.SENT_BYTES]] }
+	return [0, 0, 0]
+}
+
+// When the card does nothing.
+fn release(c: CardDraws, g: gpu.Gpu) {
+	let h = c.hiding
+	draw_hiding.release(g, h.row, h.chain, h.waiting)
+	h.early = 0
+	h.later = []
+	h.again = 0
+	for frame in c.places { for p in frame { draw_commands.release_place(g, p.row) } }
+	c.places = [[], [], []]
+	draw_commands.release(g, c.row)
+	if c.run_kernel!=0 { gpu.destroy_compute(g, c.run_kernel) }
+	c.run_kernel = 0
+	c.ready = false
+}
+
+// ---- Which things
+
+// What does not change from frame to frame.
+struct Scene {
+	many: bool // things may share commands at all
+	repeats: bool // and rows of many of them
+	scale: f32 // of the detail
+	probe: bool // clusters have commands of their own for the things in `reserved`
+	reserved: [int]
+}
+
+// What a look allows, once for all things with it.
+struct _Look {
+	good: bool
+	fine: bool
+	mixes: bool // may stand beside other materials
+	paged: model_batches.Paged?
+	pipeline: [u64]
+	number: u64
+}
+
+struct _Choice {
+	which: [int]
+	of: [int] // for each thing its look
+	looks: [_Look]
+	by_key: {u64: int}
+}
+
+// A graph that only paints, so that a list can bring its pictures.
+fn graph_fits(l: drawn_model.Look) -> bool {
+	if l.alpha!=model_draft.Alpha.Opaque||l.clear { return false }
+	if let g = l.graph {
+		if let c = g.code {
+			return g.pictures<=4&&c.point_gl==""&&c.point_metal==""&&!has(c.gives, "vertexOffset")&&!has(c.gives, "vertexNormal")&&has(c.gives, "color")
+		}
+	}
+	return false
+}
+
+fn _graph_good(c: CardDraws, p: model_choice.Pass, l: drawn_model.Look) -> bool {
+	if let g = l.graph {
+		return c.wishes.graphs&&!p.around&&p.quality>=g.quality&&graph_fits(l)&&_GRAPH_SLOT+g.pictures<=p.slots&&(!g.paged||_GRAPH_SLOT+1+g.pictures<p.slots)
+	}
+	return true
+}
+
+fn _look_good(c: CardDraws, p: model_choice.Pass, m: drawn_model.Model, l: drawn_model.Look, fine: bool) -> bool {
+	if m.alias||m.in_clusters||m.vertices==0||m.indices==0||l.clear||l.light!=drawn_model.Light.Real&&l.light!=drawn_model.Light.Plain { return false }
+	let solid = l.alpha==model_draft.Alpha.Opaque
+	if !solid&&(l.alpha!=model_draft.Alpha.Mask||look_rows.cover(m, l)==0) { return false }
+	if !c.wishes.asked&&(!solid||l.graph!=none||fine) { return false }
+	return !look_rows.has_inside(l)&&_graph_good(c, p, l)
+}
+
+fn _number(c: CardDraws, d: model_batches.Drawing, m: drawn_model.Model, l: drawn_model.Look, k: _Look) -> u64 {
+	var h = k.mixes ? material_match.pipeline_number(k.pipeline) : look_match.number(m, l, false, d.pass.heights)
+	if k.mixes {
+		if let g = l.graph {
+			for v in [drawn_model.code_id(g), u64(g.quality), g.paged ? u64(1) : u64(0), u64(g.pictures), u64(g.linear)] { h = material_match.mix(h, v) }
+		}
+	}
+	if let p = k.paged { h = material_match.mix(material_match.mix(h, 0x5654524849414c4f), _differ_paged(c) ? 0 : card_materials.number_of_pages(p)) }
+	return h
+}
+
+fn _differ_paged(c: CardDraws) -> bool = c.wishes.mixed_paged&&c.wishes.own_paged
+
+fn _new_look(c: CardDraws, d: model_batches.Drawing, it: model_queue.Item) -> _Look {
+	let l = it.look
+	let w = c.wishes
+	let fine = look_match.is_fine(l)
+	let k = _Look { good: _look_good(c, d.pass, it.model, l, fine), fine: fine, mixes: false, paged: none, pipeline: [], number: 0 }
+	if !k.good { return k }
+	k.paged = d.others.paged(it.model, l)
+	if let p = k.paged { if fine||p.levels!=0||d.pass.around { k.good = false } }
+	k.pipeline = look_match.pipeline(l)
+	k.mixes = w.mixed&&w.own&&(k.paged==none||w.own_paged)&&!fine&&(l.graph!=none ? _graph_good(c, d.pass, l) : material_match.same_pipeline(k.pipeline, k.pipeline))
+	k.number = _number(c, d, it.model, l, k)
+	return k
+}
+
+fn _look_of(c: CardDraws, d: model_batches.Drawing, x: _Choice, it: model_queue.Item) -> int {
+	let key: u64 = it.n.looks_key==0 ? u64(0) : material_match.mix(it.n.looks_key, u64(it.n.material))
+	if key!=0 {
+		let known = get(x.by_key, key, -1)
+		if known>=0 { return known }
+		x.by_key[key] = len(x.looks)
+	}
+	push(x.looks, _new_look(c, d, it))
+	return len(x.looks)-1
+}
+
+fn _bends(n: model_queue.ItemNumbers) -> bool = n.joints>=0||n.shapes>=0||n.baked
+
+// Only what is solid, whole and as the model has it: everything else is drawn in the common way.
+fn _thing_good(c: CardDraws, it: model_queue.Item) -> bool {
+	let n = it.n
+	let fades = n.card_fade>0.0
+	return n.in_view&&n.rigid&&n.side==0&&n.count!=0&&it.chosen==none&&it.stream==none&&!_bends(n)&&n.light==0&&n.colour_role==model_queue.WHOLE&&
+		n.shadow_role==model_queue.WHOLE&&len(it.looks)==0&&!n.asks_hidden&&n.tint.w>=0.99&&n.flags&(drawn_model.CLEAR|drawn_model.FADES_SOLID|drawn_model.REVEALS)==0&&
+		(n.flags&drawn_model.STATIC!=0||c.wishes.moving&&c.wishes.asked)&&(c.wishes.asked||n.burnt<=0.0&&n.outline.w==0.0)&&(n.fade>=1.0&&!n.fades_out||fades)
+}
+
+// Whether a list may draw this fine surface: `model_choice.Pass.card_fine`.
+fn may_draw_fine(w: Wishes, d: model_batches.Drawing, it: model_queue.Item) -> bool {
+	let p = d.pass
+	let n = it.n
+	let l = it.look
+	let m = it.model
+	if !w.fine||n.bends||p.backend!=model_choice.Backend.Metal||!gpu.can(d.g, gpu.ICB)||p.around||p.sky||p.rooms||!n.rigid||m.in_clusters||n.asks_hidden||
+		it.chosen!=none||n.card_count!=0||n.node<0||n.node>=len(m.nodes)||m.nodes[n.node].mesh!=n.mesh||_bends(n)||n.light!=0||it.stream!=none||
+		n.colour_role!=model_queue.WHOLE||n.shadow_role!=model_queue.WHOLE||len(it.looks)>0||n.fade<1.0||n.fades_out||n.tint.w<0.99||n.burnt>0.0||
+		n.flags&(drawn_model.CLEAR|drawn_model.FADES_SOLID|drawn_model.REVEALS)!=0 { return false }
+	if l.graph!=none||l.alpha!=model_draft.Alpha.Opaque||l.clear||l.light!=drawn_model.Light.Real||look_rows.has_inside(l)||p.quality==0||
+		look_rows.card(m, l, look_rows.Slot.Normal, 0)==0||!look_match.is_fine(l)||d.others.paged(m, l)!=none { return false }
+	return macro_optics.features(l.fine)&macro_optics.LOOKS!=0||p.slots>=model_choice.HEIGHTS_SLOTS&&p.heights(m, l)!=0
+}
+
+fn _choose(c: CardDraws, d: model_batches.Drawing, s: Scene) -> _Choice {
+	let x = _Choice { which: [], of: array(len(d.items), -1), looks: [], by_key: {} }
+	let kept = array(s.probe ? len(d.items) : 0, false)
+	if s.probe { for i in s.reserved { kept[i] = true } }
+	for i in 0..len(d.items) {
+		let it = d.items[i]
+		if s.probe&&kept[i]||!_thing_good(c, it) { continue }
+		let look = _look_of(c, d, x, it)
+		let k = x.looks[look]
+		if !k.good||k.fine&&!d.pass.card_fine(it)||it.n.card_fade>0.0&&(it.look.graph!=none||k.fine) { continue }
+		x.of[i] = look
+		push(x.which, i)
+		if it.n.flags&drawn_model.STATIC==0 { c.counts.moving += 1 }
+		if it.n.card_count!=0 { c.counts.levels += 1 }
+	}
+	c.counts.fit = len(x.which)
+	return x
+}
+
+// ---- Records
+
+fn _f(out: [u32], at: int, v: f32) { out[at] = u32(gpu.bits(v)&0xffffffff) }
+
+fn _v3(out: [u32], at: int, v: vec3) {
+	_f(out, at, v.x)
+	_f(out, at+1, v.y)
+	_f(out, at+2, v.z)
+}
+
+const _LOW = 16 // cells of a record
+const _HIGH = 20
+const _COMMAND = 24
+const _FIRST_INSTANCE = 28
+const _ENABLED = 29
+const _CHAIN = 30
+const _OTHER = 32
+const _PIXELS = 37
+const _ERROR = 38
+const _PICKS = 39
+const _FADE = 40
+const _HALF = 41
+const _SCALE = 42
+const _SHADOW_PIXELS = 43
+const _FIRST_ROW = 256 // number of the first instance where a thing fades: 64 for each row
+
+fn _again(records: [u32], from: int, half: int) {
+	for i in 0..draw_commands.RECORD { push(records, records[from+i]) }
+	records[len(records)-draw_commands.RECORD+_HALF] = u32(half)
+}
+
+// The levels of a thing, for a chain once.
+fn _chain(m: drawn_model.Model, mesh: int, chains: {str: int}, levels: [u32]) -> int {
+	let key = $"{long(m.id)} {mesh}"
+	let known = get(chains, key, -1)
+	if known>=0 { return known }
+	let first = len(levels)/draw_commands.LEVEL
+	chains[key] = first
+	for s in m.meshes[mesh].simpler {
+		let p = m.meshes[s.mesh].parts[0]
+		push(levels, p.first+m.first_index)
+		push(levels, p.count)
+		push(levels, u32(gpu.bits(s.pixels)&0xffffffff))
+	}
+	return first
+}
+
+fn _levels(c: CardDraws, it: model_queue.Item, at, rows: int, scale: f32, chains: {str: int}, levels: [u32]) {
+	let r = c.records
+	let n = it.n
+	let m = it.model
+	r[at+_COMMAND] = n.card_count
+	r[at+_COMMAND+2] = n.card_first
+	let simpler = m.meshes[n.card_mesh].simpler
+	if len(simpler)==1 {
+		let far = m.meshes[simpler[0].mesh].parts[0]
+		r[at+_OTHER] = far.count
+		r[at+_OTHER+1] = 1
+		r[at+_OTHER+2] = far.first+m.first_index
+		r[at+_OTHER+3] = m.base_vertex
+	} else {
+		r[at+_CHAIN] = u32(_chain(m, n.card_mesh, chains, levels))
+		r[at+_CHAIN+1] = u32(len(simpler))
+	}
+	_f(r, at+_PIXELS, n.card_pixels)
+	_f(r, at+_ERROR, n.card_error)
+	r[at+_PICKS] = 1
+	_f(r, at+_SCALE, scale)
+	_f(r, at+_SHADOW_PIXELS, n.card_shadow)
+	_f(r, at+_FADE, n.card_fade)
+	if n.card_fade>0.0 {
+		r[at+_HALF] = u32(max(n.card_part, 1))
+		r[at+_FIRST_INSTANCE] = u32(_FIRST_ROW+at/draw_commands.RECORD/2%rows*64)
+	}
+	_v3(r, at+_LOW, n.level_low)
+	_v3(r, at+_HIGH, n.level_high)
+}
+
+fn _record(c: CardDraws, d: model_batches.Drawing, i: int, scale: f32, chains: {str: int}, levels: [u32]) {
+	let it = d.items[i]
+	let n = it.n
+	let r = c.records
+	let at = len(r)
+	c.slots[i] = at/draw_commands.RECORD
+	// Both halves of a change keep the row even when the processor begins it.
+	if n.card_part==2&&i>0&&c.slots[i-1]>=0 {
+		let b = d.items[i-1].n
+		if b.card_part==1&&b.call==n.call&&b.node==n.node {
+			_again(r, c.slots[i-1]*draw_commands.RECORD, 2)
+			return
+		}
+	}
+	for _ in 0..draw_commands.RECORD { push(r, 0) }
+	for k in 0..4 {
+		let v = n.world[k]
+		_f(r, at+k*4, v.x)
+		_f(r, at+k*4+1, v.y)
+		_f(r, at+k*4+2, v.z)
+		_f(r, at+k*4+3, v.w)
+	}
+	r[at+_ENABLED] = 1
+	r[at+_COMMAND+1] = 1
+	r[at+_OTHER+1] = 1
+	r[at+_COMMAND+3] = it.model.base_vertex
+	if n.card_count==0 {
+		r[at+_COMMAND] = n.count
+		r[at+_COMMAND+2] = n.first+it.model.first_index
+		_f(r, at+_SCALE, 1.0)
+		_v3(r, at+_LOW, it.part.low)
+		_v3(r, at+_HIGH, it.part.high)
+		return
+	}
+	_levels(c, it, at, d.pass.instances, scale, chains, levels)
+	// With both levels in the card it alone decides about the change.
+	if n.card_fade>0.0&&n.card_part==0 { _again(r, at, 2) }
+}
+
+fn _write(c: CardDraws, d: model_batches.Drawing, levels: [u32]) -> bool {
+	c.frame = gpu.frame(d.g)
+	c.ready = false
+	let place = draw_commands.begin(d.g, c.row, c.choose, c.records, levels, c.frame)
+	if place<0 { return false }
+	let pool = c.places[int(c.frame%draw_commands.IN_FLIGHT)]
+	while len(pool)<=place { push(pool, _Place { row: array(draw_commands.PLACE, long(0)), records: [], levels: [], runs: no_runs() }) }
+	let p = pool[int(place)]
+	p.runs = no_runs()
+	while len(p.records)<len(c.records) { push(p.records, 0) }
+	while len(p.levels)<len(levels) { push(p.levels, 0) }
+	let camera: [f32] = []
+	for k in 0..4 { for v in [d.eye.clip[k].x, d.eye.clip[k].y, d.eye.clip[k].z, d.eye.clip[k].w] { push(camera, v) } }
+	let view = draw_commands.DrawnView { width: max(d.eye.width, 0), height: max(d.eye.height, 0), compact: c.wishes.compact }
+	if !draw_commands.write(d.g, c.row, p.row, c.records, p.records, levels, p.levels, camera, view) { return false }
+	c.place = place
+	c.ready = true
+	_tell_rows(c, d)
+	return true
+}
+
+// Where each thing that fades has its numbers when many share an array: the commands name that place, and the order may change after they were written.
+fn _tell_rows(c: CardDraws, d: model_batches.Drawing) {
+	d.card_rows = array(len(d.items), -1)
+	for i in 0..len(c.slots) {
+		if c.slots[i]<0 { continue }
+		let first = int(c.records[c.slots[i]*draw_commands.RECORD+_FIRST_INSTANCE])
+		if first>=_FIRST_ROW { d.card_rows[i] = (first-_FIRST_ROW)/64 }
+	}
+}
+
+// ---- Groups for lists
+
+fn _same_program(c: CardDraws, a, b: drawn_model.Look, ka, kb: _Look) -> bool {
+	if a.graph==none&&b.graph==none { return material_match.same_pipeline(ka.pipeline, kb.pipeline) }
+	return graph_fits(a)&&graph_fits(b)&&material_match.same_state(ka.pipeline, kb.pipeline)&&drawn_model.same_graph(a.graph, b.graph)
+}
+
+// Two things can stand in one list.
+fn _fit(c: CardDraws, d: model_batches.Drawing, x: _Choice, i, j: int) -> bool {
+	let a = d.items[i]
+	let b = d.items[j]
+	if a.model.vertices!=b.model.vertices||a.model.indices!=b.model.indices||a.model.clips!=b.model.clips||a.model.shapes!=b.model.shapes||a.n.flags!=b.n.flags { return false }
+	if x.of[i]==x.of[j] { return true }
+	let ka = x.looks[x.of[i]]
+	let kb = x.looks[x.of[j]]
+	let paged = ka.paged!=none
+	if paged!=(kb.paged!=none)||!(paged&&_differ_paged(c))&&!model_batches.same_pages(ka.paged, kb.paged) { return false }
+	if (ka.fine||kb.fine)&&(!ka.fine||!kb.fine||a.model.id!=b.model.id) { return false }
+	if ka.mixes&&kb.mixes { return _same_program(c, a.look, b.look, ka, kb) }
+	return look_match.same(a.model, a.look, b.model, b.look, false, d.pass.heights)
+}
+
+const _PLAN = 8
+
+fn _plan_rows(d: model_batches.Drawing, x: _Choice) -> [u64] {
+	let o: [u64] = []
+	for i in x.which {
+		let it = d.items[i]
+		let m = it.model
+		for v in [m.id, u64(i), u64(it.n.flags), u64(m.vertices), u64(m.indices), u64(m.clips), u64(m.shapes), x.looks[x.of[i]].number] { push(o, v) }
+	}
+	return o
+}
+
+fn _plan_holds(c: CardDraws, d: model_batches.Drawing, x: _Choice, rows: [u64]) -> bool {
+	if len(rows)!=len(c.plan_rows) { return false }
+	for i in 0..len(rows) { if rows[i]!=c.plan_rows[i] { return false } }
+	for g in c.plan { for i in g { if !_fit(c, d, x, g[0], i) { return false } } }
+	return true
+}
+
+fn _groups(c: CardDraws, d: model_batches.Drawing, x: _Choice) -> [[int]] {
+	let rows = _plan_rows(d, x)
+	if _plan_holds(c, d, x, rows) {
+		c.counts.kept += 1
+		return c.plan
+	}
+	c.counts.renewed += 1
+	let groups: [[int]] = []
+	let by_number: {u64: [int]} = {}
+	for i in x.which {
+		let n = x.looks[x.of[i]].number
+		if !has(by_number, n) { by_number[n] = [] }
+		let there = by_number[n]
+		var found = -1
+		for g in there {
+			if _fit(c, d, x, groups[g][0], i) {
+				found = g
+				break
+			}
+		}
+		if found<0 {
+			push(there, len(groups))
+			push(groups, [i])
+		} else { push(groups[found], i) }
+	}
+	c.plan_rows = rows
+	c.plan = groups
+	return groups
+}
+
+fn _enough(counts: {u64: int}, least, most: int) -> int {
+	var n = 0
+	for k in keys(counts) { if min(counts[k], most)>=least { n += 1 } }
+	return n
+}
+
+// Whether any group can be large enough: first only by buffers, then by looks too. Two that meet by chance only cost a look at them.
+fn _may_group(c: CardDraws, d: model_batches.Drawing, x: _Choice, least, most: int) -> bool {
+	let rough: {u64: int} = {}
+	let fine: {u64: int} = {}
+	for i in x.which {
+		let it = d.items[i]
+		var h: u64 = 14695981039346656037
+		for v in [it.model.vertices, it.model.indices, it.n.flags] { h = material_match.mix(h, u64(v)) }
+		rough[h] = get(rough, h, 0)+1
+		h = material_match.mix(h, x.looks[x.of[i]].number)
+		fine[h] = get(fine, h, 0)+1
+	}
+	if _enough(rough, least, most)==0 { return false }
+	c.counts.groups = _enough(fine, least, most)
+	return c.counts.groups>0
+}
+
+// Different shapes among them, counted up to `most`.
+fn _shapes(d: model_batches.Drawing, which: [int], from, to, most: int) -> int {
+	let seen: [int] = []
+	for i in from..to {
+		var is_new = true
+		for j in seen { if item_rows.same_part(d.items[j], d.items[which[i]]) { is_new = false } }
+		if is_new {
+			push(seen, which[i])
+			if len(seen)>=most { break }
+		}
+	}
+	return len(seen)
+}
+
+fn _pays(c: CardDraws, d: model_batches.Drawing, which: [int], from, to, least: int) -> bool {
+	return to-from>=least&&(!c.wishes.by_shapes||list_pays(to-from, _shapes(d, which, from, to, least), least))
+}
+
+// ---- Lists
+
+fn _solid_view() -> item_rows.View {
+	return item_rows.View { phase: item_rows.Phase.Solid, mask: false, levels: false, calls: false, call: vec4(1.0) }
+}
+
+// The row of a thing as every pass of solid things has it.
+fn put_row(d: model_batches.Drawing, i: int, extra: u32, out: [f32], at: int) {
+	let v = _solid_view()
+	v.levels = d.pass.main&&d.pass.view==_LEVELS_VIEW
+	v.calls = d.pass.main&&d.pass.calls
+	item_rows.row(d.items[i], v, model_batches.row_number(d, i, extra), out, at)
+}
+
+const _LEVELS_VIEW = 10 // of the editor
+
+fn _receivers_fit(d: model_batches.Drawing) -> bool {
+	let n = len(d.items)
+	if d.eye.width<=0||d.eye.height<=0||n==0||n>_RECEIVERS { return false }
+	let pixels = long(d.eye.width)*d.eye.height
+	return pixels<=_MOST_PIXELS&&pixels<=_MOST_SITES/n
+}
+
+// Bits of the numbers that the rows bring, or 0 if they are not all there and different.
+fn receiver_bits(rows: [f32], count: int) -> u32 {
+	if count<1||count>_RECEIVERS||len(rows)!=count*item_rows.ROW { return 0 }
+	var bits: u32 = 0
+	for i in 0..count {
+		let who = f32(rows[i*item_rows.ROW+34])
+		if !(who>=1.0&&who<=f32(_RECEIVERS))||floor(who)!=who { return 0 }
+		let bit = u32(1)<<u32(int(who)-1)
+		if bits&bit!=0 { return 0 }
+		bits |= bit
+	}
+	return bits
+}
+
+// What the card binds for a thing: its pages and its cut out shape, or its pictures and numbers, or both.
+fn bound(d: model_batches.Drawing, it: model_queue.Item, paged: model_batches.Paged?, own_paged, own: bool) -> card_materials.Bound {
+	let b = card_materials.nothing_bound()
+	let m = it.model
+	let l = it.look
+	if own_paged {
+		b.paged = paged
+		if l.alpha==model_draft.Alpha.Mask { b.cover = look_rows.cover(m, l) }
+	}
+	if !own { return b }
+	b.real = true
+	b.pictures = [look_rows.card(m, l, look_rows.Slot.Colour, d.white), look_rows.card(m, l, look_rows.Slot.Metal, d.white),
+		look_rows.card(m, l, look_rows.Slot.Normal, d.flat_normal), look_rows.card(m, l, look_rows.Slot.Occlusion, d.white),
+		look_rows.card(m, l, look_rows.Slot.Glow, d.white), look_rows.card(m, l, look_rows.Slot.Team, d.black)]
+	look_rows.row(m, l, look_rows.Extra { grains: none, snow: 0.0, reveal: vec4(0.0), reveal_axis: vec4(0.0) }, d.deep)
+	for i in 0..len(b.rows) { b.rows[i] = d.deep[i] }
+	if let g = l.graph {
+		b.graph_count = g.pictures
+		for i in 0..min(g.pictures, 4) { b.graph[i] = look_rows.graph_card(m, l, i, d.white) }
+	}
+	return b
+}
+
+fn _word(o: [u32], v: f32) { push(o, u32(gpu.bits(v)&0xffffffff)) }
+
+// As `gpu_rays.Icb.materials` wants it.
+fn _put_material(o: [u32], b: card_materials.Bound) {
+	if let p = b.paged {
+		let textures: [int] = [p.pages, p.table, b.cover]
+		for v in textures { push(o, u32(v)) }
+		for v in [f32(p.layer), p.border, f32(p.across), f32(p.down)] { _word(o, v) }
+	} else { for _ in 0..7 { push(o, 0) } }
+	push(o, b.paged!=none ? u32(1) : u32(0))
+	push(o, b.real ? u32(1) : u32(0))
+	for v in b.pictures { push(o, u32(v)) }
+	for v in b.rows { _word(o, v) }
+	push(o, u32(b.graph_count))
+	for v in b.graph { push(o, u32(v)) }
+}
+
+struct _Brought {
+	good: bool
+	words: [u32]
+	tickets: [card_materials.Ticket]
+	mixed_paged, mixed, mixed_graphs: bool
+}
+
+fn _bring(c: CardDraws, d: model_batches.Drawing, x: _Choice, which: [int], own_paged, own: bool) -> _Brought {
+	let o = _Brought { good: true, words: [], tickets: [], mixed_paged: false, mixed: false, mixed_graphs: false }
+	var first = card_materials.nothing_bound()
+	for k in 0..len(which) {
+		let b = bound(d, d.items[which[k]], x.looks[x.of[which[k]]].paged, own_paged, own)
+		let t = card_materials.put(c.table, b)
+		if !card_materials.is_given(t) {
+			o.good = false
+			return o
+		}
+		push(o.tickets, t)
+		_put_material(o.words, b)
+		if k==0 { first = b }
+		o.mixed_paged = o.mixed_paged||!model_batches.same_pages(first.paged, b.paged)
+		o.mixed = o.mixed||own&&!card_materials.same_material(first, b)
+		o.mixed_graphs = o.mixed_graphs||own&&!card_materials.same_graph(first, b)
+	}
+	return o
+}
+
+fn _encode(c: CardDraws, d: model_batches.Drawing, x: _Choice, which: [int]) {
+	c.counts.tried += 1
+	let it = d.items[which[0]]
+	let m = it.model
+	let k = x.looks[x.of[which[0]]]
+	let n = len(which)
+	let numbered = c.wishes.receivers&&_receivers_fit(d)
+	c.numbers = array(n*item_rows.ROW, f32(0.0))
+	let slots: [u32] = []
+	for i in 0..n {
+		push(slots, u32(c.slots[which[i]]))
+		put_row(d, which[i], numbered ? u32(selected_draws.owner_of(selected_draws.DIRECT, which[i])) : u32(0), c.numbers, i*item_rows.ROW)
+	}
+	let own_paged = c.wishes.own_paged&&k.paged!=none
+	let b = own_paged||k.mixes ? _bring(c, d, x, which, own_paged, k.mixes) :
+	_Brought { good: true, words: [], tickets: [], mixed_paged: false, mixed: false, mixed_graphs: false }
+	if !b.good {
+		c.counts.refused += 1
+		return
+	}
+	let token = gpu_rays.prepare_icb(d.g, gpu_rays.Icb { arguments: output(c), vertices: m.vertices, indices: m.indices, slots: slots, rows: c.numbers,
+		kind: own_paged ? gpu_rays.VIRTUAL : k.mixes ? gpu_rays.PBR : gpu_rays.SAME, materials: b.words })
+	let cover = it.look.alpha==model_draft.Alpha.Mask ? look_rows.cover(m, it.look) : 0
+	var ticket = card_materials.no_ticket()
+	if token!=0 {
+		if len(b.tickets)>0 { ticket = b.tickets[0] } else {
+			let all = card_materials.nothing_bound()
+			all.cover = cover
+			all.paged = k.paged
+			ticket = card_materials.put(c.table, all)
+		}
+	}
+	if !card_materials.is_given(ticket) {
+		c.counts.refused += 1
+		return
+	}
+	c.counts.made += 1
+	push(c.lists, Encoded { which: which, token: token, receivers: numbered ? receiver_bits(c.numbers, n) : 0, fine: k.fine,
+		normals: k.fine ? look_rows.card(m, it.look, look_rows.Slot.Normal, 0) : 0, heights: k.fine ? d.pass.heights(m, it.look) : 0,
+		shape_change: k.fine ? m.shape_change : 0, look_change: k.fine ? m.look_change : 0,
+		look: k.mixes||k.fine ? drawn_model.copied(it.look) : none, paged: k.paged, cover: cover, own_paged: own_paged, own: k.mixes,
+		mixed_paged: b.mixed_paged, mixed: b.mixed, mixed_graphs: b.mixed_graphs, graph: k.mixes&&it.look.graph!=none, ticket: ticket, tickets: b.tickets })
+}
+
+// After refusals only a larger scene tries again; lists that all went well make it easier.
+fn _learn(c: CardDraws) {
+	if c.counts.made>0&&c.counts.refused==0 {
+		c.auto_misses = 0
+		if c.auto_least>_AUTO_LEAST { c.auto_least = max(_AUTO_LEAST, c.auto_least/2) }
+	} else if c.counts.tried>0 {
+		c.auto_misses += 1
+		if c.auto_misses>=_AUTO_MISSES {
+			c.auto_least = min(_AUTO_MOST, c.auto_least*2)
+			c.auto_misses = 0
+		}
+	}
+}
+
+// ---- A picture
+
+fn _begin(c: CardDraws, g: gpu.Gpu) {
+	c.ready = false
+	c.frame = 0
+	c.place = 0
+	c.counts = new_counts()
+	c.lists = []
+	c.covered = []
+	c.slots = []
+	c.records = []
+	card_materials.begin(c.table, gpu.frame(g))
+}
+
+// Commands of clusters and those of whole things meet only where nothing else about them is open.
+fn _beside_probe(c: CardDraws, d: model_batches.Drawing, mixed: bool) -> bool {
+	let w = c.wishes
+	if !mixed||!w.lists||!w.asked||c.hides||w.adaptive||w.by_shapes { return false }
+	for it in d.items { if it.n.card_count!=0||it.n.card_fade>0.0 { return false } }
+	return true
+}
+
+// Before the main pass begins. `mixed`: lists are wished for beside those of clusters. Afterwards `slots`, `lists`, `counts` say what there is.
+fn prepare(c: CardDraws, d: model_batches.Drawing, s: Scene, mixed: bool) {
+	_begin(c, d.g)
+	d.card_rows = []
+	if s.probe&&!_beside_probe(c, d, mixed)||!gpu.healthy(d.g) { return }
+	let w = c.wishes
+	if d.pass.sky||d.pass.rooms||!c.on||!s.many||!draw_commands.available(d.g, w.on, w.asked)||gpu.frame(d.g)==0 { return }
+	let x = _choose(c, d, s)
+	if len(x.which)==0 { return }
+	let most = max(LEAST, d.pass.instances)
+	let least = w.learns ? max(w.least, c.auto_least) : least_commands(len(x.which), w.least, w.adaptive)
+	if w.learns&&w.lists&&len(x.which)<least { return }
+	let can = s.repeats&&gpu.can(d.g, gpu.ICB)
+	if w.adaptive&&w.lists&&can&&!_may_group(c, d, x, least, most) {
+		c.counts.plain = true
+		return
+	}
+	let levels: [u32] = []
+	let chains: {str: int} = {}
+	c.slots = array(len(d.items), -1)
+	for i in x.which { _record(c, d, i, s.scale, chains, levels) }
+	if !w.lists {
+		if !w.adaptive { _write(c, d, levels) }
+		return
+	}
+	if can { _lists(c, d, x, levels, least, most) }
+}
+
+fn _lists(c: CardDraws, d: model_batches.Drawing, x: _Choice, levels: [u32], least, most: int) {
+	let groups = _groups(c, d, x)
+	c.covered = array(len(d.items), false)
+	if c.wishes.adaptive {
+		var any = false
+		for g in groups { any = any||_pays(c, d, g, 0, min(len(g), most), least) }
+		if !any {
+			c.counts.plain = true
+			return
+		}
+	}
+	if !_write(c, d, levels) { return }
+	for g in groups {
+		var from = 0
+		while from<len(g) {
+			let to = min(len(g), from+most)
+			if to-from<least { break }
+			if _pays(c, d, g, from, to, least) { _encode(c, d, x, g[from..to]) }
+			from = to
+		}
+	}
+	gpu_rays.finish_icb(d.g) // one end for all lists: the commands are there before the picture begins
+	if c.wishes.learns { _learn(c) }
+}
+
+test "wishes" {
+	let none_said = wishes(_ => "")
+	assert none_said.on&&!none_said.asked&&none_said.least==2&&!none_said.lists
+	let w = wishes(name => name=="NEMI_GPU_ICB_MIN_COMMANDS" ? "40" : name=="NEMI_GPU_AUTHORED_DRAWS" ? "0" : "1")
+	assert !w.on&&w.least==40&&w.lists&&w.adaptive
+	assert wishes(_ => "300").least==2&&wishes(_ => "8x").least==2
+}
+
+test "how few commands make a list" {
+	assert least_commands(10, 0, false)==2
+	assert least_commands(10, 2, true)==16&&least_commands(256, 2, true)==8&&least_commands(256, 30, true)==30
+	assert list_pays(8, 8, 8)&&!list_pays(8, 7, 8)&&!list_pays(2, 1, 1)
+}
+
+test "numbers of receivers" {
+	let rows = array(2*item_rows.ROW, f32(0.0))
+	assert receiver_bits(rows, 2)==0
+	rows[34] = 1.0
+	rows[item_rows.ROW+34] = 32.0
+	assert receiver_bits(rows, 2)==0x80000001
+	rows[item_rows.ROW+34] = 1.0
+	assert receiver_bits(rows, 2)==0
+	rows[item_rows.ROW+34] = 1.5
+	assert receiver_bits(rows, 2)==0
+}

@@ -338,7 +338,7 @@ finds the classes of the frameworks while the program runs, so one C file serves
 - Make a handler once, keep it with `js.callback` and bind what it serves with `Function.bind` (`web/tools.fdg`). A handler made for each call dies.
 - What the page throws comes back as a value from `web/attempt.js`. Bytes go straight into the memory that the C++ gives (`room`).
 - `web::breathe()` frees what handlers left. 40,000 messages of a socket and 4000 requests leave the memory where it was.
-- `engine/fledge/WebRandom.h` gives `arc4random` to the C of Fledge: Emscripten has none, and the engine did not compile for the web without it.
+- The C of Fledge asks Emscripten for `getentropy` since Fledge daf7494932, so the engine needs no `arc4random` of its own for the web.
 - Tests in Chromium: `tests/web/network` (35 cases), `tests/web/page` (321 lines), `tests/web/video` (748) and `tests/web/xr` (310), each with `build.sh`, `run.mjs` and the results of the old code.
 - Other than before: after WebGPU gives way to WebGL2 a key is reported once, not twice. An event of a plugin with `null` as data gives `{}`. An answer
   that a plugin refuses may come two steps of the promise queue earlier.

@@ -26,7 +26,6 @@ typedef struct Pretended {
     struct PretendedScope { int64_t tag, fence; } scope[PRETENDED_SCOPES];
     int32_t scopes;
     int64_t size[PRETENDED_BUFFERS]; // of the buffer with this number; 0: none
-    int64_t none[1024]; // a list of commands (gpu_list.fdg) that takes none
 } Pretended;
 
 static void pretended_add(Pretended *d, uint64_t v) {
@@ -125,9 +124,10 @@ static int64_t pretended_call(Pretended *d, int32_t op, int64_t a, int64_t b, co
 }
 
 void *pretended_new(void) {
+    static int64_t none[8 + 3 * 256 + 128]; // as in DeviceDoor.cpp: a list that takes no command
     Pretended *d = calloc(1, sizeof *d);
+    d->list = none;
     d->call = pretended_call;
-    d->list = d->none;
     d->set[1] = 1;
     d->set[7] = 3;
     d->made = 100;
