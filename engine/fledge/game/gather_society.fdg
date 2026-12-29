@@ -1,0 +1,107 @@
+// Community.h and SocietyEcs.h. Only the original society.advance propagates
+// knowledge. Copy the people column before the step as in Processes.cpp.
+// GPU-TWIN and SIMD exempt for small ordered contacts and archive IO.
+use archive as ar
+use ecs
+use ecs_world as world
+use game/persistent_ecs as registry
+use processes
+use society
+use world_saves as saves
+
+struct Runtime {
+	people: world.Pool[society.SocietyPerson]
+	contacts: world.Pool[society.SocietyContact]
+	messages: world.Pool[society.SocietyMessage]
+	scopes: world.Pool[society.SocietyScope]
+}
+
+fn _person() -> society.SocietyPerson = society.SocietyPerson {
+	knowledge:0, credibility:1000, acceptance:250000, on:true, tick:4294967295
+}
+
+fn _read_person(a: ar.Archive, x: society.SocietyPerson) -> society.SocietyPerson {
+	let knowledge = ar.unsigned(a,x.knowledge)
+	let credibility = ar.wide(a,x.credibility,2)
+	let acceptance = ar.wide(a,x.acceptance,4)
+	let on = ar.flag(a,x.on)
+	let tick = ar.wide(a,x.tick,4)
+	if !a.writing&&(credibility>1000||acceptance>1000000) { a.ok = false }
+	return society.SocietyPerson { knowledge,credibility,acceptance,on,tick }
+}
+
+fn _contact(a: ar.Archive, x: society.SocietyContact) -> society.SocietyContact {
+	let source = ar.entity(a,x.source)
+	let target = ar.entity(a,x.target)
+	let trust = ar.wide(a,x.trust,2)
+	if !a.writing&&trust>1000 { a.ok = false }
+	return society.SocietyContact { source,target,trust,on:ar.flag(a,x.on) }
+}
+
+fn _message(a: ar.Archive, x: society.SocietyMessage) -> society.SocietyMessage {
+	let source = ar.entity(a,x.source)
+	let topics = ar.unsigned(a,x.topics)
+	return society.SocietyMessage { source,topics,on:ar.flag(a,x.on) }
+}
+
+fn _scope(a: ar.Archive, x: society.SocietyScope) -> society.SocietyScope {
+	let shares = ar.unsigned(a,x.shares)
+	return society.SocietyScope { shares,takes:ar.unsigned(a,x.takes) }
+}
+
+fn _register[T](parts: registry.Registry, w: world.World, pool: world.Pool[T], name: str, blank: T, io: fn(ar.Archive,T)->T) {
+	let part = saves.Part { name, version:1, go:a=>saves.pool(a,w,pool,blank,(e,x)=>io(a,x)) }
+	registry.part(parts,part,registry.COMPONENT)
+}
+
+fn install(w: world.World, parts: registry.Registry, actors: [ecs.Entity], slots: int) -> Runtime! {
+	if len(actors)!=3||slots<1||slots>16 { fail("Community demo requires three workers and 1-16 slots") }
+	let r = Runtime { people:world.member(w), contacts:world.member(w), messages:world.member(w), scopes:world.member(w) }
+	let nobody = ecs.nobody()
+	_register(parts,w,r.people,"society.person",_person(),_read_person)
+	_register(parts,w,r.contacts,"society.contact",society.SocietyContact { source:nobody,target:nobody,trust:1000,on:true },_contact)
+	_register(parts,w,r.messages,"society.message",society.SocietyMessage { source:nobody,topics:0,on:true },_message)
+	_register(parts,w,r.scopes,"society.disclosure.scope",society.SocietyScope { shares:0,takes:society.ALL },_scope)
+	let topics = (u64(1)<<slots)-1
+	for e in actors {
+		world.put(r.people,e,_person())
+		world.put(r.scopes,e,society.SocietyScope { shares:topics,takes:topics })
+		world.put(r.messages,e,society.SocietyMessage { source:e,topics:0,on:true })
+	}
+	for source in actors {
+		for target in actors {
+			if !ecs.same(source,target) {
+				world.put(r.contacts,world.create(w.entities),society.SocietyContact { source,target,trust:800,on:true })
+			}
+		}
+	}
+	return r
+}
+
+fn delivered(r: Runtime, e: ecs.Entity, key: long) {
+	let i = world.row(r.messages,e)
+	if key<1||key>16||i<0||!ecs.same(r.messages.data[i].source,e) { return }
+	world.changes(r.messages,i)
+	r.messages.data[i].topics |= u64(1)<<(key-1)
+}
+
+fn advance(r: Runtime, tick: long) -> bool {
+	let p = r.people
+	let next = ecs.Column { slot:p.slot, owner:p.owner, data:copy(p.data) }
+	let change = society.advance(next,saves.column(r.contacts),saves.column(r.messages),saves.column(r.scopes),tick)
+	if change==processes.CHANGED {
+		for i in 0..len(p.data) {
+			world.changes(p,i)
+			p.data[i] = next.data[i]
+		}
+	}
+	return change!=processes.REFUSED
+}
+
+fn trust(r: Runtime, source, target: ecs.Entity) -> int {
+	var best = -1
+	for c in r.contacts.data {
+		if c.on&&c.trust<=1000&&ecs.same(c.source,source)&&ecs.same(c.target,target) { best = max(best,int(c.trust)) }
+	}
+	return best
+}

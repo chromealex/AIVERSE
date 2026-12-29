@@ -419,3 +419,9 @@ persistence and the two levels of slot utility.
 Use mind_groups for the three offices in Community.h. Observe worker loss
 before the shared budget is distributed. Check leadership, appointment,
 delegation expiry and the second election after a leader leaves.
+
+### Gathering contacts
+
+Register SocietyEcs.h v1 components in the match and route verified depot
+topics through society.advance. Check one-hop disclosure, failed updates,
+duplicate steps, stale entity references and persistence.
