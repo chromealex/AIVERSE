@@ -14,7 +14,7 @@ CC=emcc bash tools/fledge/object.sh "$out/nemi_fdg.o"
 CC=emcc bash tools/fledge/object.sh "$out/nemi_gl_fdg.o" gl
 em++ -std=c++20 -O2 -fexceptions -I. demos/prisma-compositor/demo.cpp \
     engine/core/Fixed.cpp engine/data/Json.cpp engine/gfx/gl/fledge/OpenGLDevice.cpp engine/render/graph/ShaderGraph.cpp \
-    engine/fledge/Graphs.cpp engine/gfx/fledge/GpuShares.cpp "$out/nemi_fdg.o" "$out/nemi_gl_fdg.o" \
+    engine/fledge/Graphs.cpp engine/gfx/fledge/GpuChoice.cpp engine/gfx/fledge/GpuShares.cpp "$out/nemi_fdg.o" "$out/nemi_gl_fdg.o" \
     engine/render/{Prisma,PrismaData,PrismaCompositor,PrismaScreenLighting,PrismaVolumeData,PrismaDlssStub,PhysicalSky,LocalFog}.cpp \
     -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH -sNO_EXIT_RUNTIME=1 \
     -sEXPORTED_RUNTIME_METHODS=ccall -o "$out/prisma.js"
