@@ -86,6 +86,12 @@ fn _link(p: Runtime, item: doc.Item, key: str) -> ecs.Entity! {
 
 fn install(r: run.Run, items: [doc.Item]) -> ! {
 	if !any(items,x=>x.kind=="AetherGasCell"||x.kind=="AetherDuct"||x.kind=="AetherFlux") { return }
+	let p = bind(r,items)?
+	run.add(r,"aether.transport",false,g=>_tick(p,g.tick))
+}
+
+// The stratified variant shares these exact schemas and map links.
+fn bind(r: run.Run, items: [doc.Item]) -> Runtime! {
 	for id in ["aether.gas_cell","aether.duct","aether.flux"] {
 		if contains(registry.component_ids(r.parts),id) { fail("AETHER already installed") }
 	}
@@ -125,5 +131,5 @@ fn install(r: run.Run, items: [doc.Item]) -> ! {
 	parts.save_pool(r.g,r.parts,"aether.gas_cell",p.cells,aether.GasCell { smoke:0,toxin:0,oxygen:0,tick:4294967295,on:true },_cell)
 	parts.save_pool(r.g,r.parts,"aether.duct",p.ducts,aether.GasDuct { source:nobody,target:nobody,most:0,one_way:false,on:true },_duct)
 	parts.save_pool(r.g,r.parts,"aether.flux",p.fluxes,aether.GasFlux { cell:nobody,smoke:0,toxin:0,oxygen:0,on:true },_flux)
-	run.add(r,"aether.transport",false,g=>_tick(p,g.tick))
+	return p
 }

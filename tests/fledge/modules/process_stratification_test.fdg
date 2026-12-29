@@ -1,0 +1,147 @@
+// checkAetherStratification in tests/world_processes_gamecore_native_test.cpp
+use aether
+use ecs_world as world
+use game/common_components as common
+use game/game
+use game/match_new
+use game/match_run as run
+use game/num
+use game/pairs
+use game/pools
+use game/process_aether as gas
+use game/process_stratification as strat
+use game/surface
+use game/vec
+use nature_air
+use nature_parts as nature
+use real
+use winds
+
+fn _place(g: game.Game,e: pools.Entity,point: vec.V3) {
+	var tr = common.new_transform()
+	tr.pos = point
+	pools.put(g.transform,e,tr)
+}
+
+fn _cell() -> aether.GasCell = aether.GasCell { smoke:1000,toxin:1000,oxygen:1000,on:true,tick:4294967295 }
+
+fn _setup(r: run.Run,way: bool,cap: long,high: bool) -> gas.Runtime! {
+	let g = r.g
+	let n = nature.nature(g.world,num.zero())
+	g.nature = n
+	n.common[1] = num.of(-10)
+	let p = gas.bind(r,[])?
+	let lo = pools.born(g.living)
+	let hi = pools.born(g.living)
+	_place(g,lo,vec.new_v3())
+	if high { _place(g,hi,vec.V3 { x:num.zero(),y:num.of(2),z:num.zero() }) }
+	let a = pools.in_world(lo)
+	let b = pools.in_world(hi)
+	world.put(p.cells,a,_cell())
+	world.put(p.cells,b,_cell())
+	world.put(p.ducts,pools.in_world(pools.born(g.living)),aether.GasDuct {
+		source:a,target:b,most:cap,one_way:way,on:true
+	})
+	return p
+}
+
+fn _run() -> run.Run = run.new_run(1,20,0,false,run.Role.Offline)
+
+test "AETHER stratification preserves native rise, settling, one-way and zero gravity" {
+	for i in 0..3 {
+		let r = _run()
+		let p = _setup(r,i==1,1000,true)?
+		let n = pairs.the(r.g.nature)
+		if i==2 { n.common[1] = num.zero() }
+		for _ in 0..2 {
+			assert strat.advance(r.g,none,p,1,strat.usual())
+			let low = p.cells.data[0]
+			let high = p.cells.data[1]
+			assert low.smoke==(i==2 ? 1000 : 825)&&low.smoke+high.smoke==2000
+			assert low.toxin==(i==0 ? 1175 : 1000)&&low.toxin+high.toxin==2000
+			assert low.oxygen==1000&&high.oxygen==1000&&low.tick==1&&high.tick==1
+		}
+	}
+}
+
+test "AETHER stratification requires both endpoints to carry air and clamps temperature" {
+	for i in 0..3 {
+		let r = _run()
+		let p = _setup(r,false,1000,true)?
+		let n = pairs.the(r.g.nature)
+		var air = nature_air.no_air()
+		air.warm = real.bits(num.of(i==2 ? 300 : 100))
+		world.put(n.air,p.cells.owner[0],air)
+		world.put(n.air,i==0 ? p.ducts.owner[0] : p.cells.owner[1],air)
+		assert strat.advance(r.g,none,p,1,strat.usual())
+		assert p.cells.data[1].oxygen==[1000,1200,1450][i]
+	}
+}
+
+test "AETHER stratification refuses invalid live samples and skips closed ducts" {
+	let r = _run()
+	let p = _setup(r,false,1000,false)?
+	assert !strat.advance(r.g,none,p,1,strat.usual())
+	_place(r.g,pools.of_world(p.cells.owner[1]),vec.V3 { x:num.of(1000001),y:num.zero(),z:num.zero() })
+	assert !strat.advance(r.g,none,p,1,strat.usual())
+	assert p.cells.data[0].tick==4294967295&&p.cells.data[1].tick==4294967295
+	let closed = _run()
+	let q = _setup(closed,false,0,false)?
+	assert strat.valid([-1000,1000,0,20,-100])
+	assert !strat.advance(closed.g,none,q,1,[1001,0,0,5,20])
+	assert !strat.advance(closed.g,none,q,1,[0,0,0,21,20])
+	assert !strat.advance(closed.g,none,q,1,[0,0,0,0,201])
+	assert q.cells.data[0].tick==4294967295
+	assert strat.advance(closed.g,none,q,1,strat.usual())
+	assert q.cells.data[0].tick==1&&q.cells.data[1].smoke==1000
+}
+
+test "AETHER stratification installs one system and three schemas even on an empty map" {
+	let r = _run()
+	strat.install(r,[])?
+	assert len(r.systems)==1&&r.systems[0].name=="aether.transport"&&len(r.parts.all)==3
+	r.systems[0].run(r.g)
+	r.g.state = match_new.state()
+	r.systems[0].run(r.g)
+	if let _ = strat.install(r,[]) { assert false } else why { assert why=="AETHER already installed" }
+}
+
+test "AETHER stratification samples radial gravity on six faces and rejects interplanetary ducts" {
+	let terra = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let moon = surface.clone_body_def(terra)
+	moon.id = "moon"
+	let s = surface.Surface { bodies:[terra,moon],start_body:0,w:0,h:0,corners:[],tab:none }
+	surface.surface_build(s)
+	let r = _run()
+	let p = _setup(r,false,1000,true)?
+	let n = pairs.the(r.g.nature)
+	n.common[1] = num.zero()
+	let center = surface.anchor(0)
+	var pull = nature.no_pull()
+	pull.kind = winds.TOWARDS
+	pull.x = real.bits(center.x)
+	pull.y = real.bits(center.y)
+	pull.z = real.bits(center.z)
+	pull.radius = real.bits(num.of(200))
+	pull.strength = real.bits(num.of(10))
+	pull.alone = true
+	world.put(n.pull,pools.in_world(pools.born(r.g.living)),pull)
+	let low = pools.of_world(p.cells.owner[0])
+	let high = pools.of_world(p.cells.owner[1])
+	for face in 0..6 {
+		let point = surface.cell_center(s,surface.grid_cell(s,0,face,3,3))
+		_place(r.g,low,point)
+		_place(r.g,high,point+surface.up(s,point)*num.of(2))
+		for i in 0..2 { p.cells.data[i] = _cell() }
+		assert strat.advance(r.g,s,p,long(face+1),strat.usual())
+		assert p.cells.data[1].smoke>1000&&p.cells.data[1].toxin<1000
+		assert p.cells.data[0].smoke+p.cells.data[1].smoke==2000
+	}
+	_place(r.g,high,surface.cell_center(s,surface.grid_cell(s,1,0,3,3)))
+	assert !strat.advance(r.g,s,p,7,strat.usual())
+	assert p.cells.data[0].tick==6&&p.cells.data[1].tick==6
+}
