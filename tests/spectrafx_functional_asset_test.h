@@ -1,6 +1,6 @@
 #pragma once
 #include <cstring>
-#include "engine/fledge/EffectGraph.h"
+#include "engine/fx/fledge/EffectGraph.h"
 #include "engine/fx/SpectraVolumeGraph.h"
 namespace nemi::spectra::functional::tests {
 inline bool edited(Json& graph,const char* action,const char* name,const Json& value,std::string& error){

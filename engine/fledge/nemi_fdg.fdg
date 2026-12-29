@@ -962,7 +962,7 @@ fn _issues(out: [str], of: [string_table.Issue]) {
 	return string_table.map_stem(file)
 }
 
-// Checks and codes of bytes: engine/fledge/Digests.cpp. `count` is how many bytes there were before.
+// Checks and codes of bytes: engine/pack/fledge/Digests.cpp. `count` is how many bytes there were before.
 @export(nemi_fdg_sha_start) fn sha_start() -> [u32] {
 	return digests.sha_start()
 }

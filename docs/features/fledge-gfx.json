@@ -145,7 +145,13 @@
     "tools/flags/runtime_flags.json",
     "tools/flags/runtime_flags.py",
     "tools/fledge/generate.py",
-    "tools/webgpu/wgsl_corpus.py"
+    "tools/webgpu/wgsl_corpus.py",
+    "engine/compute/fledge/ComputePolicy.cpp",
+    "engine/compute/fledge/DeviceDoor.cpp",
+    "engine/compute/fledge/DeviceDoor.h",
+    "engine/spatial/fledge/GpuSort.cpp",
+    "engine/gfx/fledge/GlslText.cpp",
+    "engine/gfx/fledge/VirtualPages.cpp"
   ],
   "traits": {
     "editable": false,

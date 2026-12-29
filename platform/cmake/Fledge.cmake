@@ -11,11 +11,14 @@ set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -fno-trapping-math 
 
 enable_language(C)   # engine/meta and other parts also build in projects of C++ alone
 find_package(Threads REQUIRED)
-file(GLOB _parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/engine/fledge/*.cpp)
+# The C++ side of a part lies in the folder of the headers it carries out: `engine/fledge` for the lowest tier,
+# `engine/<folder>/fledge` for the others (docs/architecture-layers.md#tiers-inside-the-engine).
+file(GLOB _parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/engine/fledge/*.cpp ${NEMI_FLEDGE_ROOT}/engine/*/fledge/*.cpp)
+list(REMOVE_ITEM _parts ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/VulkanDevice.cpp)   # of nemi_gfx_vulkan
 add_library(nemi_fledge STATIC EXCLUDE_FROM_ALL ${_parts})   # built for what links it
 target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
 # Walls of caves are bodies of the physics; its headers are enough.
-set_source_files_properties(${NEMI_FLEDGE_ROOT}/engine/fledge/CaveBodies.cpp PROPERTIES
+set_source_files_properties(${NEMI_FLEDGE_ROOT}/engine/world/fledge/CaveBodies.cpp PROPERTIES
     INCLUDE_DIRECTORIES ${NEMI_FLEDGE_ROOT}/third_party/box3d/include)
 target_compile_features(nemi_fledge PUBLIC cxx_std_20)
 target_link_libraries(nemi_fledge PUBLIC Threads::Threads)

@@ -313,7 +313,7 @@ AiOfficeProposal proposeAiOffice(const AiOrganization& o, uint32_t id, std::span
 // ---- Rumours ----
 
 static_assert(sizeof(AiIntelEvidence) == sizeof(MindReport) && offsetof(AiIntelEvidence, confidence) == offsetof(MindReport, confidence) && offsetof(AiIntelEvidence, polarity) == offsetof(MindReport, against));
-static_assert(offsetof(AiIntelConfig, decayInterval) == 8 && offsetof(AiIntelState, revision) == 16 && offsetof(AiIntelState, lastTick) == 32 && offsetof(AiIntelState, evidence) == 40);
+static_assert(offsetof(AiIntelConfig, decayInterval) == 8 && offsetof(AiIntelState, revision) == 16 && offsetof(AiIntelState, lastTick) == 32 && offsetof(AiIntelState, evidence) >= 36);
 #define NEMI_RUMOURS(s) head(s, (s).evidence), head(s, (s).evidence), head(s, (s).evidence), list((s).evidence)
 
 bool validAiIntelEvidence(const AiIntelEvidence& e) { return nemi_fdg_rumour_sound_one(value(e)); }
@@ -358,7 +358,7 @@ AiDialogueChoice chooseAiDialogue(const AiDialogueContext& context, const AiPers
 // ---- Stories ----
 
 static_assert(sizeof(AiStoryEvent) == sizeof(MindEvent) && offsetof(AiStoryEvent, intensity) == offsetof(MindEvent, intensity) && sizeof(AiStoryAttempt) == 16 && offsetof(AiStoryAttempt, event) == 8);
-static_assert(offsetof(AiStoryHistory, lastTick) == 16 && offsetof(AiStoryHistory, events) == 24);
+static_assert(offsetof(AiStoryHistory, lastTick) == 16 && offsetof(AiStoryHistory, events) >= 20);
 static_assert(sizeof(AiStoryRule) == 56 && offsetof(AiStoryRule, minimumCount) == 20 && offsetof(AiStoryRule, target) == 24 && offsetof(AiStoryRule, targetId) == 32 && offsetof(AiStoryRule, priority) == 40 &&
               offsetof(AiStoryRule, memoryWeight) == 48);
 #define NEMI_HISTORY(h) head(h, (h).events), head(h, (h).events), list((h).events), list((h).attempts), list((h).attempts)

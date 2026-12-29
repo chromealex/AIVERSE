@@ -31,6 +31,7 @@ inline PointCm caveMeshOrigin(const Settings& s,ChunkKey3 key,uint32_t resolutio
 // What the GPU twin found (engine/render/TerraWeaveCavernsGpuMesh.h: edgeVertices, emitTriangles) as the same mesh.
 CaveMesh caveMeshFromEdges(const Settings& s,ChunkKey3 key,uint32_t resolution,int32_t spacingCm,
                            std::span<const int32_t> edges,std::span<const int32_t> triangles);
-CaveMesh caveMeshFromEdgesSampled(const Settings& s,ChunkKey3 key,uint32_t resolution,int32_t spacingCm,const std::function<int64_t(PointCm)>& field,
-                                  std::span<const int32_t> edges,std::span<const int32_t> triangles);
+// The same of any field, which is asked again where a vertex lies on half a centimetre.
+CaveMesh caveMeshFromEdges(const Settings& s,ChunkKey3 key,uint32_t resolution,int32_t spacingCm,const std::function<int64_t(PointCm)>& field,
+                           std::span<const int32_t> edges,std::span<const int32_t> triangles);
 } // namespace nemi::terraweave::caverns

@@ -5,7 +5,7 @@
 // This is a render-side view helper only (pending SHATTER D6); structural destruction state
 // and debris lifecycle are owned by SHATTER (engine/destruction/, docs/agents/destruction.md).
 
-#include "ProceduralPbrTextureUtil.h"
+#include "Drawn.h"
 #include "SchismMaterialBank.h"
 #include "engine/fledge/Breaking.h"
 #include "engine/render/AsyncResourceRetirementQueue.h"
@@ -211,7 +211,7 @@ struct FractureMeshAdapter final {
 
         auto model = std::make_unique<Model>();
         model->path = label ? label : "fracture/packed";
-        ProceduralPbrUtil::configureDynamicModelBatching(*model);
+        drawn::keepApart(*model);
 
         const int extMatIdx = bank.bindMaterial(*model, exteriorMat);
         const int capMatIdx = bank.bindMaterial(*model, capMat);

@@ -30,7 +30,7 @@ struct DataInterfaceBinding {
 };
 using DataInterfaceBindings=std::map<std::string,DataInterfaceBinding>;
 
-// In engine/fledge/EffectGraph.cpp. `output` stays as it is if a binding is wrong.
+// In engine/fx/fledge/EffectGraph.cpp. `output` stays as it is if a binding is wrong.
 bool loadDataInterfaceBindings(const Json& authored, const InstanceParameterTable& parameters, DataInterfaceBindings& output,
                                std::vector<std::string>& errors);
 

@@ -68,7 +68,7 @@ struct Methods {
     }
 };
 AiPlan planOf(const int64_t (&told)[2], const fl_arr_long& rows) { return {AiPlanStatus(told[0]), uint64_t(told[1]), {rows.ptr, rows.ptr + rows.len}}; }
-int64_t most(size_t n) { return int64_t(std::min<size_t>(n, size_t(1) << 40)); }
+int64_t most(size_t n) { return int64_t(std::min<uint64_t>(n, uint64_t(1) << 40)); }
 } // namespace
 
 // ---- Actions to a goal, tasks ----

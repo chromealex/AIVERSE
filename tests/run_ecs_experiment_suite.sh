@@ -93,7 +93,7 @@ done
 # the translation unit also references Sha256 from verifiedReader, so compile
 # both sources in this standalone runner (CMake tests link nemi_world).
 NEREID_WORLD_MANIFEST=(
-    engine/world/WorldAssets.cpp engine/fledge/Digests.cpp
+    engine/world/WorldAssets.cpp engine/pack/fledge/Digests.cpp
 )
 # Renderer/JSON contracts do not create a graphics Device or window.
 compile_run ecs-nereid-renderer-contract -Ilibraries/include \

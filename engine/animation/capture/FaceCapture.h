@@ -14,7 +14,7 @@
 // Per frame and channel the work is independent (smoothing is per channel over time): GPU twin GpuCapture.h
 // (faceChannels, faceSmooth; tolerance). calibrateFace is a percentile over the clip (CPU, selection).
 #include "engine/render/Math3D.h"
-#include "engine/fledge/Capture.h"
+#include "engine/animation/fledge/Capture.h"
 #include "engine/fledge/InPlace.h"
 #include <array>
 #include <map>

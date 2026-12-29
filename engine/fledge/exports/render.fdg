@@ -129,7 +129,7 @@ fn _kind(colour, normal: bool) -> texture_pack.Kind {
 	return colour ? texture_pack.Kind.Colour : normal ? texture_pack.Kind.Normal : texture_pack.Kind.Plain
 }
 
-// Pictures packed in blocks (engine/fledge/TexturePack.cpp). out has the size of the blocks.
+// Pictures packed in blocks (engine/render/fledge/TexturePack.cpp). out has the size of the blocks.
 @export(nemi_fdg_texture_pack_level) fn texture_pack_level(rgba: [u8], width, height: int, format: blocks.Format, out: [u8]) -> bool {
 	if !texture_pack.known(format)||width<1||height<1||long(len(rgba))!=long(width)*long(height)*4 { return false }
 	if long(len(out))!=blocks.size(format, width, height) { return false }

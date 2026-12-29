@@ -1,0 +1,38 @@
+// What the demo anatomy-fps-spas has in Fledge. Every @export is a C function; demos/anatomy-fps-spas/Drawn.h calls them.
+use arena
+use gunfit
+use models
+use pictures
+use shapes
+use sounds
+use surfaces
+
+// A picture by name: the bytes of its colours, directions and roughness, those of the three that it has
+@export(nemi_anatomy_picture) fn picture(name: str, size, seed: int) -> [u8] { return pictures.draw(name, size, seed) }
+
+// A sound by name, one channel of 44100 samples a second
+@export(nemi_anatomy_sound) fn sound(name: str) -> [i16] { return sounds.make(name) }
+
+// A thing of models.fdg by name: its corners, triangles, parts, nodes, surfaces, and the names of nodes and of surfaces, a line each
+@export(nemi_anatomy_corners) fn corners(name: str, look: int) -> [shapes.AnatomyCorner] { return models.make(name, look).model.corners }
+@export(nemi_anatomy_indices) fn indices(name: str) -> [int] { return models.make(name, 0).model.indices }
+@export(nemi_anatomy_parts) fn parts(name: str, look: int) -> [shapes.AnatomyPart] { return models.make(name, look).model.parts }
+@export(nemi_anatomy_nodes) fn nodes(name: str) -> [models.AnatomyNode] { return models.make(name, 0).nodes }
+@export(nemi_anatomy_looks) fn looks(name: str) -> [models.AnatomyLook] { return models.make(name, 0).looks }
+@export(nemi_anatomy_names) fn names(name: str, of_looks: bool) -> str {
+	let t = models.make(name, 0)
+	return join(of_looks ? t.look_names : t.names, "\n")
+}
+
+// What stops people and shots in the yard; and coloured shapes by name, see arena.marks
+@export(nemi_anatomy_solids) fn solids() -> [arena.AnatomySolid] { return arena.solids() }
+@export(nemi_anatomy_marks) fn marks(name: str) -> [arena.AnatomyMark] { return arena.marks(name) }
+
+// The surfaces of SchismMaterialId, see surfaces.fdg
+@export(nemi_anatomy_surfaces) fn surface_rows() -> [f32] { return surfaces.rows() }
+@export(nemi_anatomy_surface_names) fn surface_names() -> str { return surfaces.names() }
+
+// How a weapon from a file has to stand; lx to tz are the ends of its box
+@export(nemi_anatomy_fit) fn fit(corners: [f32], stride: int, lx, ly, lz, tx, ty, tz: f32) -> gunfit.AnatomyFit {
+	return gunfit.fit(corners, stride, vec3(lx, ly, lz), vec3(tx, ty, tz))
+}

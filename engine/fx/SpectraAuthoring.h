@@ -1,4 +1,4 @@
-// Graphs of effects in the editor. The steps are in engine/fledge/EffectGraph.h (editGraph, graphNodes).
+// Graphs of effects in the editor. The steps are in engine/fx/fledge/EffectGraph.h (editGraph, graphNodes).
 #pragma once
 #include "SpectraVolumeGraph.h"
 #include "VfxGraph.h"

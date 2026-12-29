@@ -86,6 +86,7 @@ docs/qa/vivid-unreal-animation-source-2026-11-20.md export-ignore
 engine/fledge/generated/* -merge
 apps/editor/fledge/generated/* -merge
 games/bunker-wars/fledge/generated/* -merge
+demos/anatomy-fps-spas/fledge/generated/* -merge
 engine/fledge/scripts/generated/* -merge
 engine/gfx/fledge/generated/* -merge
 engine/ui/fledge/generated/* -merge

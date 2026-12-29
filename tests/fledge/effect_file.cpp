@@ -1,5 +1,5 @@
 // Descriptions of particle effects over fx_read.fdg and fx_write.fdg: what is read is written again as the C++ before them wrote it.
-#include "engine/fledge/EffectFile.h"
+#include "engine/fx/fledge/EffectFile.h"
 #include "tests/TestCheck.h"
 #include <cstdio>
 
