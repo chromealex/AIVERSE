@@ -2,6 +2,8 @@
 // This file is for their tests: fledge test not_called.fdg. When the library uses one of them, take it out here.
 use card_hits as _card_hits
 use batch_trial as _batch_trial
+use card_trial as _card_trial
+use cluster_trial as _cluster_trial
 use choice_trial as _choice_trial
 use distance_bricks as _distance_bricks
 use distance_ground as _distance_ground

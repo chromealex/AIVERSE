@@ -1,0 +1,556 @@
+// Where each point of a moving model was in the picture before, for the filters of a frame: rigid things by sixteen, shapes that a picture cuts out,
+// skins, bent shapes and baked clips (engine/render/Renderer3DMotion.cpp). It keeps the poses of the last picture of each view, and the textures of a view
+// until the card is done with them. The covers of what has no known way follow in cover_pass.fdg.
+// GPU-TWIN: exempt, it tells the card what to draw. SIMD: exempt.
+use cover_pass
+use drawn_model
+use gpu
+use gpu_draw as draw
+use model_draft
+use model_queue
+use model_texts
+
+const MANY = 16 // things in one call
+
+// ---- Poses of one picture, found by the thing, its node and its part
+
+struct Poses {
+	table: [int] // where each may be, 0: nowhere; a power of two
+	n: int // rows in use: the arrays below keep their room
+	rows: [Pose]
+	joints, shapes: [f32] // of things that bend
+}
+
+value struct Pose {
+	place: mat4
+	clip: vec4
+	id, model: u64
+	part: long
+	node, kind: int
+}
+
+const _SKIN = 1
+const _CLIP = 2
+
+fn new_poses() -> Poses = Poses { table: array(64, 0), n: 0, rows: [], joints: [], shapes: [] }
+
+fn clear(p: Poses) {
+	for i in 0..len(p.table) { p.table[i] = 0 }
+	p.n = 0
+}
+
+fn _slot(p: Poses, id: u64, node: int, part: long) -> int {
+	let mask = len(p.table)-1
+	let mixed = unchecked((id^u64(node+1)*0x9E3779B97F4A7C15^u64(part+1)*0xC2B2AE3D27D4EB4F)*0xFF51AFD7ED558CCD)
+	var at = int(mixed>>33)&mask
+	while true {
+		let row = p.table[at]-1
+		if row<0||p.rows[row].id==id&&p.rows[row].node==node&&p.rows[row].part==part { return at }
+		at = (at+1)&mask
+	}
+	return at
+}
+
+fn find(p: Poses, id: u64, node: int, part: long) -> int = p.table[_slot(p, id, node, part)]-1
+
+fn _put(p: Poses, row: int, x: Pose) { if row<len(p.rows) { p.rows[row] = x } else { push(p.rows, x) } }
+
+// A new row for it.
+fn _add(p: Poses, x: Pose) -> int {
+	let row = p.n
+	let at = _slot(p, x.id, x.node, x.part)
+	_put(p, row, x)
+	p.n += 1
+	p.table[at] = p.n
+	if 2*p.n>len(p.table) {
+		p.table = array(4*len(p.table), 0)
+		for i in 0..p.n { p.table[_slot(p, p.rows[i].id, p.rows[i].node, p.rows[i].part)] = i+1 }
+	}
+	return row
+}
+
+fn _keep_still(p: Poses, it: model_queue.Item) {
+	if find(p, it.n.id, it.n.node, 0)>=0 { return } // the parts of a node move together
+	_add(p, Pose { place: it.n.world, clip: vec4(0.0), id: it.n.id, model: it.model.id, part: 0, node: it.n.node, kind: 0 })
+}
+
+fn _keep_bent(p: Poses, s: cover_pass.Shown, it: model_queue.Item) {
+	let n = it.n
+	if n.joints>=0&&n.joints+cover_pass.JOINTS>len(s.joints) { return }
+	let x = Pose { place: n.world, clip: n.motion, id: n.id, model: it.model.id, part: n.part_index, node: n.node, kind: (n.joints>=0 ? _SKIN : 0)|(n.baked ? _CLIP : 0) }
+	var row = find(p, x.id, x.node, x.part)
+	if row<0 { row = _add(p, x) } else { p.rows[row] = x } // the last one counts
+	while len(p.joints)<p.n*cover_pass.JOINTS { push(p.joints, 0.0) }
+	while len(p.shapes)<p.n*8 { push(p.shapes, 0.0) }
+	let at = row*cover_pass.JOINTS
+	for i in 0..cover_pass.JOINTS { p.joints[at+i] = n.joints>=0 ? s.joints[n.joints+i] : 0.0 }
+	let bent = n.shapes>=0&&n.shapes+cover_pass.STRENGTHS<=len(s.shapes)
+	for i in 0..8 { p.shapes[row*8+i] = bent ? s.shapes[n.shapes+i] : 0.0 }
+}
+
+// ---- Views
+
+struct View {
+	id: u64
+	trails: int // texture
+	to: cover_pass.Pictures
+	width, height: int
+	epoch: u64 // of the camera, which counts its cuts
+	known: bool // the poses are those of the picture before
+	still, bent: Poses
+	next_still, next_bent: Poses // room for the next picture
+}
+
+struct Retired { texture: int, fence: u64 }
+
+struct Counts {
+	view: u64
+	things, calls: int
+	cut, posed, clips: int
+	refused: int
+	done: bool
+	seed: bool // the first picture, or after a cut: there is nothing to compare with
+	covers: cover_pass.Counts
+}
+
+struct Trails {
+	texts: [model_texts.Source] // of shaders/object_motion.fdg, by the numbers below
+	all: [cover_pass.Program]
+	covers: cover_pass.Programs
+	views: [View]
+	retired: [Retired]
+	unknown: [int] // textures that go only when the card rests: nobody knows how long it needs them
+	counts: Counts
+}
+
+const _RIGID = 0
+const _GROUP = 1
+const _POSED = 2
+const _BAKED = 3
+const _MASKED = 4
+
+fn new_counts() -> Counts {
+	return Counts { view: 0, things: 0, calls: 0, cut: 0, posed: 0, clips: 0, refused: 0, done: false, seed: false, covers: cover_pass.new_counts() }
+}
+
+// `texts`: rigid, group, posed, clip, masked; `covers` as cover_pass.Kind.
+fn new_trails(texts, covers: [model_texts.Source]) -> Trails {
+	return Trails { texts: texts, all: [cover_pass.no_program(), cover_pass.no_program(), cover_pass.no_program(), cover_pass.no_program(), cover_pass.no_program()],
+		covers: cover_pass.new_programs(covers), views: [], retired: [], unknown: [], counts: new_counts() }
+}
+
+fn _view(t: Trails, id: u64) -> View? {
+	for v in t.views { if v.id==id { return v } }
+	return none
+}
+
+fn _new_view(id: u64) -> View {
+	return View { id: id, trails: 0, to: cover_pass.Pictures { depth: 0, covers: 0 }, width: 0, height: 0, epoch: 0, known: false,
+		still: new_poses(), bent: new_poses(), next_still: new_poses(), next_bent: new_poses() }
+}
+
+fn _forget(v: View) {
+	clear(v.still)
+	clear(v.bent)
+	v.known = false
+}
+
+fn forget(t: Trails, id: u64) { if let v = _view(t, id) { _forget(v) } }
+fn forget_all(t: Trails) { for v in t.views { _forget(v) } }
+
+// The texture goes when the card has finished what it was given up to now; `fence`: what the caller knows if the device does not.
+fn _retire(t: Trails, g: gpu.Gpu, texture: int, fence: u64) {
+	if texture==0 { return }
+	let now = u64(gpu.fence(g))
+	let last = now!=0 ? now : fence
+	if last!=0 { push(t.retired, Retired { texture: texture, fence: last }) } else { push(t.unknown, texture) }
+}
+
+fn _retire_all(t: Trails, g: gpu.Gpu, v: View, fence: u64) {
+	_retire(t, g, v.trails, fence)
+	_retire(t, g, v.to.depth, fence)
+	_retire(t, g, v.to.covers, fence)
+	v.trails = 0
+	v.to.depth = 0
+	v.to.covers = 0
+}
+
+fn _without(t: Trails, id: u64) {
+	t.views = filter(t.views, v => v.id!=id)
+	if t.counts.view==id { t.counts = new_counts() }
+}
+
+fn retire_view(t: Trails, g: gpu.Gpu, id, fence: u64) {
+	if let v = _view(t, id) {
+		_retire_all(t, g, v, fence)
+		_without(t, id)
+	}
+}
+
+// All views but these. Gives how many went.
+fn retire_others(t: Trails, g: gpu.Gpu, live: [u64]) -> int {
+	let gone = filter(map(t.views, v => v.id), id => !contains(live, id))
+	sort(gone)
+	for id in gone { retire_view(t, g, id, u64(gpu.fence(g))) }
+	return len(gone)
+}
+
+// The card has finished everything up to `done`.
+fn collect(t: Trails, g: gpu.Gpu, done: u64) -> int {
+	if done==0 { return 0 }
+	let before = len(t.retired)
+	for r in t.retired { if r.fence<=done { draw.destroy_texture(g, r.texture) } }
+	t.retired = filter(t.retired, r => r.fence>done)
+	return before-len(t.retired)
+}
+
+// The card rests.
+fn collect_all(t: Trails, g: gpu.Gpu) -> int {
+	let n = len(t.retired)+len(t.unknown)
+	for r in t.retired { draw.destroy_texture(g, r.texture) }
+	for x in t.unknown { draw.destroy_texture(g, x) }
+	t.retired = []
+	t.unknown = []
+	return n
+}
+
+fn _destroy(g: gpu.Gpu, v: View) {
+	for x in [v.trails, v.to.depth, v.to.covers] { if x!=0 { draw.destroy_texture(g, x) } }
+}
+
+// At once: the caller has waited for the card.
+fn drop_view(t: Trails, g: gpu.Gpu, id: u64) {
+	if let v = _view(t, id) {
+		_destroy(g, v)
+		_without(t, id)
+	}
+}
+
+fn close(t: Trails, g: gpu.Gpu) {
+	for v in t.views { _destroy(g, v) }
+	t.views = []
+	collect_all(t, g)
+	for p in t.all { cover_pass.drop(p, g) }
+	cover_pass.close(t.covers, g)
+}
+
+struct Waiting { views, fenced, unknown: int, bytes: long, done: u64 }
+
+fn _bytes(g: gpu.Gpu, texture: int) -> long {
+	if let i = draw.texture_info(g, texture) {
+		if i.width<=0||i.height<=0 { return 0 }
+		let one = i.format==draw.RGBA16F ? 8 : i.format==draw.RGBA32F ? 16 : i.format==draw.R8 ? 1 : 4
+		return long(i.width)*i.height*one
+	}
+	return 0
+}
+
+fn waiting(t: Trails, g: gpu.Gpu) -> Waiting {
+	var bytes: long = 0
+	for r in t.retired { bytes += _bytes(g, r.texture) }
+	for x in t.unknown { bytes += _bytes(g, x) }
+	return Waiting { views: len(t.views), fenced: len(t.retired), unknown: len(t.unknown), bytes: bytes, done: u64(gpu.done_fence(g)) }
+}
+
+// ---- Whose way is known
+
+fn _known(it: model_queue.Item) -> bool {
+	let n = it.n
+	let l = it.look
+	return n.id!=0&&n.node>=0&&n.in_view&&n.tint.w>=0.99&&n.burnt<=0.0&&n.colour_role!=model_queue.IN_BATCH&&n.shadow_role!=model_queue.BATCH&&
+		!cover_pass.fades(n)&&l.graph==none&&!l.clear&&n.flags&drawn_model.CLEAR==0&&!it.model.in_clusters&&it.model.vertices!=0&&it.model.indices!=0&&n.count>0
+}
+
+fn _is_still(it: model_queue.Item) -> bool {
+	let n = it.n
+	let l = it.look
+	return _known(it)&&n.rigid&&n.joints<0&&!n.baked&&n.shapes<0&&!cover_pass.is_bent(it)&&l.team==model_draft.Team.None&&
+		(l.alpha==model_draft.Alpha.Opaque||l.alpha==model_draft.Alpha.Mask)
+}
+
+fn _is_supple(it: model_queue.Item) -> bool {
+	if !_known(it)||it.look.alpha!=model_draft.Alpha.Opaque { return false }
+	if it.n.baked { return it.model.clips!=0&&len(it.part.joints)<=drawn_model.MOST_JOINTS&&(!cover_pass.is_bent(it)||it.part.shapes<=drawn_model.MOST_SHAPES) }
+	return it.n.joints>=0||cover_pass.is_bent(it)
+}
+
+fn _is_cut(it: model_queue.Item) -> bool = it.look.alpha==model_draft.Alpha.Mask
+
+// ---- Programs
+
+fn _corners(which: int) -> [draw.Attribute] {
+	let o = [draw.Attribute { location: 0, format: draw.FLOAT3, at: 0 }]
+	if which==_POSED||which==_BAKED {
+		push(o, draw.Attribute { location: 5, format: draw.UBYTE4, at: 52 })
+		push(o, draw.Attribute { location: 6, format: draw.UBYTE4N, at: 56 })
+	}
+	if which==_MASKED {
+		push(o, draw.Attribute { location: 2, format: draw.FLOAT2, at: 24 })
+		push(o, draw.Attribute { location: 4, format: draw.UBYTE4N, at: 48 })
+	}
+	return o
+}
+
+fn _make(t: Trails, g: gpu.Gpu) {
+	let labels = ["prisma rigid motion overlay", "prisma batched rigid velocity", "prisma skinned morph velocity", "prisma baked animation velocity", "prisma alpha-cutout velocity"]
+	let textures = [1, 1, 9, 9, 2]
+	let uniforms = [1, 1, 6, 6, 1]
+	for i in 0..len(t.all) {
+		let p = t.all[i]
+		if p.shader!=0 { continue }
+		let s = t.texts[i]
+		p.shader = draw.create_shader(g, draw.shader_desc(s.vertex, s.fragment, s.metal, labels[i], textures[i], uniforms[i]))
+		if p.shader!=0 { p.pipeline = draw.create_pipeline(g, cover_pass.overlay(p.shader, _corners(i), cover_pass.VERTEX, draw.RGBA16F, labels[i])) }
+	}
+}
+
+// ---- Drawing
+
+// What a picture needs besides `Shown`.
+struct Before {
+	view: u64
+	wanted: bool // some filter asks for it
+	known: bool // `clip` is that of the picture before
+	clip: mat4
+	epoch: u64
+}
+
+struct _Drawing {
+	t: Trails
+	g: gpu.Gpu
+	s: cover_pass.Shown
+	v: View
+	before: mat4
+	rows: f32 // of the picture, below 0 where the first one is the upper one
+}
+
+fn _set(d: _Drawing, u: [f32], now, then: mat4, a, b: f32) {
+	cover_pass.put_place(u, 0, drawn_model.times(d.s.clip, now))
+	cover_pass.put_place(u, 16, drawn_model.times(d.before, then))
+	cover_pass.put(u, 32, f32(d.s.width), d.rows, a, b)
+}
+
+// The row of the picture before, or -1.
+fn _last(d: _Drawing, it: model_queue.Item) -> int {
+	let row = find(d.v.still, it.n.id, it.n.node, 0)
+	return row>=0&&d.v.still.rows[row].model==it.model.id ? row : -1
+}
+
+fn _last_place(d: _Drawing, it: model_queue.Item) -> mat4 {
+	let row = _last(d, it)
+	return row<0 ? it.n.world : d.v.still.rows[row].place
+}
+
+fn _traced(d: _Drawing, i: int) -> bool = i<len(d.s.kept)&&d.s.kept[i]
+
+fn _earlier(a, b: model_queue.Item) -> int {
+	if a.model.id!=b.model.id { return a.model.id<b.model.id ? -1 : 1 }
+	if a.n.first!=b.n.first { return a.n.first<b.n.first ? -1 : 1 }
+	return a.n.count==b.n.count ? 0 : a.n.count<b.n.count ? -1 : 1
+}
+
+fn _draw_still(d: _Drawing) {
+	let items = d.s.items
+	let which: [int] = []
+	for i in 0..len(items) { if _is_still(items[i])&&!_is_cut(items[i])&&!_traced(d, i) { push(which, i) } }
+	sort_by(which, (a, b) => _earlier(items[a], items[b])<0)
+	let many = d.t.all[_GROUP].pipeline!=0 ? MANY : 1
+	var from = 0
+	while from<len(which) {
+		let it = items[which[from]]
+		var n = 1
+		while n<many&&from+n<len(which)&&_earlier(it, items[which[from+n]])==0 { n += 1 }
+		let u: [f32] = array(n>1 ? 32*MANY+4 : 36, 0.0)
+		if n>1 {
+			for i in 0..n {
+				let one = items[which[from+i]]
+				cover_pass.put_place(u, 16*i, drawn_model.times(d.s.clip, one.n.world))
+				cover_pass.put_place(u, 16*(MANY+i), drawn_model.times(d.before, _last_place(d, one)))
+			}
+			cover_pass.put(u, 32*MANY, f32(d.s.width), d.rows, 0.0, 0.0)
+		} else { _set(d, u, it.n.world, _last_place(d, it), 0.0, 0.0) }
+		draw.set_pipeline(d.g, d.t.all[n>1 ? _GROUP : _RIGID].pipeline)
+		draw.set_floats(d.g, 0, u)
+		cover_pass.draw_part(d.g, it, n)
+		d.t.counts.calls += 1
+		d.t.counts.things += n
+		from += n
+	}
+}
+
+// After those that fill their triangles, so that a hole does not count as a surface.
+fn _draw_cut(d: _Drawing) {
+	let pipeline = d.t.all[_MASKED].pipeline
+	if pipeline==0 { return }
+	draw.set_pipeline(d.g, pipeline)
+	for i in 0..len(d.s.items) {
+		let it = d.s.items[i]
+		if !_is_still(it)||!_is_cut(it)||_traced(d, i) { continue }
+		let row = _last(d, it)
+		if row<0 { continue }
+		let l = it.look
+		let u: [f32] = array(44, 0.0)
+		_set(d, u, it.n.world, d.v.still.rows[row].place, 0.0, 0.0)
+		cover_pass.put(u, 36, l.uv_at.x, l.uv_at.y, l.uv_size.x, l.uv_size.y)
+		cover_pass.put(u, 40, l.uv_turn, l.cutoff, l.colour.w, l.vertex_colours ? 1.0 : 0.0)
+		draw.set_floats(d.g, 0, u)
+		draw.set_texture(d.g, 1, _picture(d.s, it))
+		cover_pass.draw_part(d.g, it, 1)
+		d.t.counts.cut += 1
+	}
+}
+
+fn _picture(s: cover_pass.Shown, it: model_queue.Item) -> int = cover_pass.picture(s, it) // these have no team colour
+
+// The strengths of both pictures and where the shapes lie.
+fn _shapes(d: _Drawing, it: model_queue.Item, now, then: int) -> [f32] {
+	let o: [f32] = array(24, 0.0)
+	for i in 0..8 {
+		o[i] = d.v.next_bent.shapes[8*now+i]
+		o[8+i] = d.v.bent.shapes[8*then+i]
+	}
+	if cover_pass.is_bent(it) { cover_pass.put_shapes(o, it) }
+	return o
+}
+
+fn _draw_posed(d: _Drawing) {
+	let pipeline = d.t.all[_POSED].pipeline
+	if pipeline==0 { return }
+	draw.set_pipeline(d.g, pipeline)
+	let a = d.v.next_bent
+	let b = d.v.bent
+	for it in d.s.items {
+		if !_is_supple(it) { continue }
+		let now = find(a, it.n.id, it.n.node, it.n.part_index)
+		let then = find(b, it.n.id, it.n.node, it.n.part_index)
+		if now<0||then<0||a.rows[now].kind!=b.rows[then].kind||a.rows[now].model!=b.rows[then].model||it.n.baked {
+			d.t.counts.refused += 1
+			continue
+		}
+		let bent = cover_pass.is_bent(it)
+		let u: [f32] = array(36, 0.0)
+		_set(d, u, a.rows[now].place, b.rows[then].place, a.rows[now].kind&_SKIN!=0 ? 1.0 : 0.0, bent ? 1.0 : 0.0)
+		draw.set_floats(d.g, 0, u)
+		draw.set_floats(d.g, 3, _part(a.joints, now*cover_pass.JOINTS))
+		draw.set_floats(d.g, 4, _part(b.joints, then*cover_pass.JOINTS))
+		draw.set_floats(d.g, 5, _shapes(d, it, now, then))
+		if bent { draw.set_texture(d.g, 8, it.model.shapes) }
+		cover_pass.draw_part(d.g, it, 1)
+		d.t.counts.posed += 1
+	}
+}
+
+fn _part(all: [f32], from: int) -> [f32] = all[from..from+cover_pass.JOINTS]
+
+fn _draw_clips(d: _Drawing) {
+	let pipeline = d.t.all[_BAKED].pipeline
+	if pipeline==0 { return }
+	draw.set_pipeline(d.g, pipeline)
+	let a = d.v.next_bent
+	let b = d.v.bent
+	for it in d.s.items {
+		if !it.n.baked||!_is_supple(it) { continue }
+		let now = find(a, it.n.id, it.n.node, it.n.part_index)
+		let then = find(b, it.n.id, it.n.node, it.n.part_index)
+		if now<0||then<0||a.rows[now].model!=b.rows[then].model||b.rows[then].kind&_CLIP==0 { continue }
+		let bent = cover_pass.is_bent(it)
+		let u: [f32] = array(36, 0.0)
+		_set(d, u, a.rows[now].place, b.rows[then].place, bent ? 1.0 : 0.0, 0.0)
+		let rows: [f32] = array(8, 0.0)
+		let x = a.rows[now].clip
+		let y = b.rows[then].clip
+		cover_pass.put(rows, 0, x.x, x.y, x.z, x.w)
+		cover_pass.put(rows, 4, y.x, y.y, y.z, y.w)
+		draw.set_floats(d.g, 0, u)
+		draw.set_floats(d.g, 3, cover_pass.palette(it.part))
+		draw.set_floats(d.g, 4, rows)
+		draw.set_floats(d.g, 5, bent ? _shapes(d, it, now, then) : array(24, 0.0))
+		draw.set_texture(d.g, 7, it.model.clips)
+		draw.set_texture(d.g, 8, bent ? it.model.shapes : d.s.white)
+		cover_pass.draw_part(d.g, it, 1)
+		d.t.counts.clips += 1
+	}
+}
+
+fn _target(g: gpu.Gpu, s: cover_pass.Shown, format: int, label: str) -> int {
+	return draw.create_texture(g, draw.texture_desc(s.width, s.height, format, draw.TARGET, label), [])
+}
+
+fn _draw_all(t: Trails, g: gpu.Gpu, s: cover_pass.Shown, v: View, before: mat4) {
+	if v.trails==0 { v.trails = _target(g, s, draw.RGBA16F, "prisma rigid motion velocity") }
+	if v.to.depth==0 { v.to.depth = _target(g, s, draw.DEPTH, "prisma rigid motion scratch depth") }
+	_make(t, g)
+	if v.trails==0||v.to.depth==0||t.all[_RIGID].pipeline==0 { return }
+	let d = _Drawing { t: t, g: g, s: s, v: v, before: before, rows: gpu.fact(g, gpu.TARGET_FLIPS)!=0 ? -f32(s.height) : f32(s.height) }
+	let p = draw.pass_desc(v.trails, v.to.depth)
+	p.r = 0.0
+	p.g = 0.0
+	p.b = 0.0 // no thing here
+	p.a = 0.0
+	draw.begin_pass(g, p)
+	draw.viewport(g, 0, 0, s.width, s.height)
+	draw.set_pipeline(g, t.all[_RIGID].pipeline)
+	draw.set_texture(g, 0, s.depth)
+	_draw_still(d)
+	_draw_cut(d)
+	_draw_posed(d)
+	_draw_clips(d)
+	draw.end_pass(g)
+	t.counts.done = true
+}
+
+// What the filters get: textures, 0: nothing for this picture.
+struct Found { trails, covers: int }
+
+// After the scene, with no pass open. `s.width` and `s.height` are those of the scene.
+fn run(t: Trails, g: gpu.Gpu, s: cover_pass.Shown, b: Before) -> Found {
+	t.counts = new_counts()
+	let k = t.counts
+	let found = Found { trails: 0, covers: 0 }
+	if !b.wanted {
+		k.covers.own_lost = len(s.own)
+		return found
+	}
+	var kept = _view(t, b.view)
+	if kept==none {
+		push(t.views, _new_view(b.view))
+		kept = t.views[len(t.views)-1]
+	}
+	let v = kept??_new_view(b.view)
+	k.view = b.view
+	if v.epoch!=b.epoch {
+		_forget(v)
+		v.epoch = b.epoch
+	}
+	for it in s.items {
+		if _is_still(it) { _keep_still(v.next_still, it) }
+		if _is_supple(it) { _keep_bent(v.next_bent, s, it) }
+	}
+	let other = v.width!=0&&v.height!=0&&(v.width!=s.width||v.height!=s.height)
+	let ready = b.known&&v.known&&!other
+	k.seed = !ready
+	if other { _retire_all(t, g, v, 0) }
+	v.width = s.width
+	v.height = s.height
+	v.known = true
+	if s.depth!=0 {
+		if ready&&gpu.can_with(g, gpu.FORMAT, draw.RGBA16F, 0) { _draw_all(t, g, s, v, b.clip) }
+		if k.done { found.trails = v.trails }
+		cover_pass.run(t.covers, g, s, v.to, k.covers)
+		if k.covers.done { found.covers = v.to.covers }
+	} else { k.covers.own_lost = len(s.own) }
+	_turn(v)
+	return found
+}
+
+// What is now becomes what was before.
+fn _turn(v: View) {
+	let a = v.still
+	let b = v.bent
+	v.still = v.next_still
+	v.bent = v.next_bent
+	clear(a)
+	clear(b)
+	v.next_still = a
+	v.next_bent = b
+}

@@ -1,0 +1,157 @@
+// Hits that wait for their turn (nemilib/mechanics/EcsImpactQueueSystems.h, engine/mechanics/EcsOrderedImpactSystems.h): whoever moves shots puts them in,
+// each gets a number, and at one place of the tick the game answers them one after the other: first the target, then what follows from it, then all around.
+//
+// GPU-TWIN: exempt. The rules of a game answer each hit, and one depends on the last.
+use archive
+use ecs
+use hashes
+use real
+use space
+
+const MOST = 8192
+const MOST_BYTES = 1048576
+const _LAST: u64 = 18446744073709551615
+
+struct Impact[T] {
+	number: u64
+	shot, source, target: ecs.Entity
+	at: space.Three[T]
+	harm, around: T // around: as far as it reaches, 0: only the target
+}
+
+struct Queue[T] {
+	next: u64
+	waiting: [Impact[T]]
+}
+
+// What the game does with an impact.
+struct Answers[T] {
+	direct: fn(Impact[T], ecs.Entity) // also for a target that is gone
+	after: fn(Impact[T], ecs.Entity)
+	near: fn(Impact[T], fn(ecs.Entity)) // calls it for each that may be reached, always in the same order
+	may: fn(Impact[T], ecs.Entity) -> bool
+	splash: fn(Impact[T], ecs.Entity)
+}
+
+fn queue[T]() -> Queue[T] = Queue { next: 1, waiting: [] }
+
+// Its number, or 0 if there is no room.
+fn put[T](q: Queue[T], x: Impact[T]) -> u64 {
+	if len(q.waiting)>=MOST||q.next==0||q.next==_LAST { return 0 }
+	x.number = q.next
+	q.next += 1
+	push(q.waiting, x)
+	return x.number
+}
+
+fn _near[T](x: Impact[T], a: Answers[T], e: ecs.Entity) {
+	if !ecs.same(e, x.target)&&a.may(x, e) { a.splash(x, e) }
+}
+
+// One impact to its end: all of it before the next one, so shields and deaths come in the order of the hits. The target is never hit twice.
+fn answer[T: real.Real](x: Impact[T], a: Answers[T]) {
+	a.direct(x, x.target)
+	a.after(x, x.target)
+	if real.at_most(x.around, real.whole(x.around, 0)) { return }
+	a.near(x, e => _near(x, a, e))
+}
+
+// All that wait. What the answers put in is for the next time.
+fn resolve[T: real.Real](q: Queue[T], a: Answers[T]) {
+	if len(q.waiting)==0 { return }
+	let batch = q.waiting
+	q.waiting = []
+	for x in batch { answer(x, a) }
+}
+
+fn sound[T](q: Queue[T]) -> bool {
+	if q.next==0||len(q.waiting)>MOST { return false }
+	var last: u64 = 0
+	for x in q.waiting {
+		if x.number<=last||x.number>=q.next { return false }
+		last = x.number
+	}
+	return true
+}
+
+fn _impact[T: real.Real](a: archive.Archive, v: Impact[T]) -> Impact[T] {
+	let number = archive.unsigned(a, v.number)
+	let shot = archive.entity(a, v.shot)
+	let source = archive.entity(a, v.source)
+	let target = archive.entity(a, v.target)
+	let at = archive.point(a, v.at)
+	let harm = archive.number(a, v.harm)
+	return Impact { number, shot, source, target, at, harm, around: archive.number(a, v.around) }
+}
+fn _none[T: real.Real](zero: T) -> Impact[T] {
+	return Impact { number: 0, shot: ecs.nobody(), source: ecs.nobody(), target: ecs.nobody(), at: space.Three { x: zero, y: zero, z: zero }, harm: zero, around: zero }
+}
+
+// Writes or reads it; a queue that makes no sense breaks the save.
+fn go[T: real.Real](a: archive.Archive, zero: T, q: Queue[T]) {
+	if archive.wide(a, 1, 4)!=1 { a.ok = false }
+	if !a.ok { return }
+	q.next = archive.unsigned(a, q.next)
+	if a.writing&&len(q.waiting)>MOST {
+		a.ok = false
+		return
+	}
+	q.waiting = archive.many(a, q.waiting, 72, () => _none(zero), x => _impact(a, x))
+	if a.ok&&!sound(q) { a.ok = false }
+}
+
+// Nothing of a queue that makes no sense.
+fn saved[T: real.Real](zero: T, q: Queue[T]) -> [u8] {
+	if !sound(q) { return [] }
+	let a = archive.writer()
+	go(a, zero, q)
+	return a.data
+}
+
+// All of it or nothing: false leaves the queue as it was.
+fn load[T: real.Real](zero: T, q: Queue[T], data: [u8]) -> bool {
+	if len(data)>MOST_BYTES { return false }
+	let a = archive.reader(data)
+	let r: Queue[T] = queue()
+	go(a, zero, r)
+	if !a.ok||archive.left(a)!=0 { return false }
+	q.next = r.next
+	q.waiting = r.waiting
+	return true
+}
+
+fn _packed(e: ecs.Entity) -> u64 = u64(long(e.gen)<<32|long(e.index)&0xffffffff)
+fn _bits[T: real.Real](v: T) -> u64 = unchecked(u64(real.bits(v)))
+
+fn sum[T: real.Real](start: u64, q: Queue[T]) -> u64 {
+	var s = hashes.fnv64_word(hashes.fnv64_word(start, q.next, 8), u64(len(q.waiting)), 4)
+	for x in q.waiting {
+		for v in [x.number, _packed(x.shot), _packed(x.source), _packed(x.target), _bits(x.at.x), _bits(x.at.y), _bits(x.at.z), _bits(x.harm), _bits(x.around)] {
+			s = hashes.fnv64_word(s, v, 8)
+		}
+	}
+	return s
+}
+
+fn _list(visit: fn(ecs.Entity)) { for i in 0..4 { visit(ecs.Entity { index: i, gen: 0 }) } }
+
+test "each hit goes to its end before the next" {
+	let zero = real.Fix { raw: 0 }
+	let q: Queue[real.Fix] = queue()
+	for i in 0..2 {
+		let x = _none(zero)
+		x.target = ecs.Entity { index: i, gen: 0 }
+		x.around = real.Fix { raw: long(1-i) }
+		assert put(q, x)==u64(i+1)
+	}
+	let seen: [int] = []
+	let a: Answers[real.Fix] = Answers {
+		direct: (x, e) => push(seen, 100+e.index), after: (x, e) => push(seen, 200+e.index), near: (x, v) => _list(v), may: (x, e) => e.index!=2, splash: (x, e) => push(seen, e.index)
+	}
+	let data = saved(zero, q)
+	resolve(q, a)
+	assert len(seen)==6&&seen[0]==100&&seen[1]==200&&seen[2]==1&&seen[3]==3&&seen[4]==101&&len(q.waiting)==0&&q.next==3
+	assert len(data)==4+8+4+2*72&&load(zero, q, data)&&len(q.waiting)==2
+	data[4] = 1
+	assert !load(zero, q, data)&&len(q.waiting)==2
+}

@@ -525,6 +525,9 @@ add_library(nemi_engine STATIC
 target_include_directories(nemi_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 include(platform/cmake/Fledge.cmake)
 target_link_libraries(nemi_engine PUBLIC nemi_fledge)
+# Parts of nemi_fledge call the documents and rules of nemi_engine, and those call nemi_fledge: CMake
+# repeats both on the command line, as a linker reads each library once.
+target_link_libraries(nemi_fledge INTERFACE $<LINK_ONLY:nemi_engine>)
 
 # A direct engine build must enforce the same policy with CTest disabled.
 # Run on every build so newly added source files are checked without reconfiguration.
@@ -1648,6 +1651,7 @@ target_link_libraries(nemi_materials PUBLIC nemi_engine PRIVATE nemi_fledge)
 # Models (models agent): glTF / OBJ / procedural models, PBR materials, skeletal and procedural
 # animation. CPU side only (no platform code), so tests and tools can load models too.
 add_library(nemi_models STATIC
+    engine/animation/fledge/Sections.cpp   # looks for clips in models
     engine/render/Geometry.cpp
     engine/render/GeometrySceneData.cpp
     engine/render/MeshBuilder.cpp
@@ -2909,6 +2913,10 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux")
     target_compile_features(nemi_gl_state_cache_gpu_tests PRIVATE cxx_std_20)
     add_test(NAME gl_state_cache_gpu COMMAND nemi_gl_state_cache_gpu_tests)
     set_tests_properties(gl_state_cache_gpu PROPERTIES SKIP_RETURN_CODE 77 LABELS "GLES;GPU")
+    add_executable(nemi_gl_build_threads_gpu tests/render/gl_build_threads_gpu.cpp)
+    target_link_libraries(nemi_gl_build_threads_gpu PRIVATE nemi_gfx_gl EGL GLESv2)
+    add_test(NAME gl_build_threads_gpu COMMAND nemi_gl_build_threads_gpu)
+    set_tests_properties(gl_build_threads_gpu PROPERTIES SKIP_RETURN_CODE 77 LABELS "GLES;GPU")
 endif()
 
 # The platform files define main(); they are compiled into each executable through an OBJECT
@@ -4090,7 +4098,7 @@ if(NOT MSVC)
     target_compile_options(nemi_rmlui_lua PRIVATE -w)
 endif()
 
-add_library(nemi_ui STATIC engine/ui/UiLayer.cpp engine/ui/fledge/KeyboardFile.cpp engine/ui/UiPatch.cpp engine/ui/fledge/Tree.cpp engine/ui/fledge/Renderer.cpp engine/ui/fledge/Letters.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
+add_library(nemi_ui STATIC engine/ui/UiLayer.cpp engine/ui/UiPatch.cpp engine/ui/fledge/Tree.cpp engine/ui/fledge/Renderer.cpp engine/ui/fledge/Letters.cpp engine/ui/UiStb.cpp engine/ui/UiLua.cpp
     engine/ui/fledge/Linear.cpp engine/ui/UiModelView.cpp engine/ui/MatchDocuments.cpp engine/ui/GameMenus.cpp)   # linear UI blending (ui-linear)
 target_include_directories(nemi_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
 target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text nemi_fledge PRIVATE nemi_scripts nemi_menus)
@@ -8213,11 +8221,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(nemi_android_input_watchdog PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_android_input_watchdog PRIVATE nemi_engine)
     add_test(NAME android_input_watchdog COMMAND nemi_android_input_watchdog)
-    add_executable(nemi_gl_program_build_pool tests/gl_program_build_pool.cpp)
-    target_include_directories(nemi_gl_program_build_pool PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    find_package(Threads REQUIRED)
-    target_link_libraries(nemi_gl_program_build_pool PRIVATE Threads::Threads)
-    add_test(NAME gl_program_build_pool COMMAND nemi_gl_program_build_pool)
 endif()
 
 # Files that graphs of effects name.

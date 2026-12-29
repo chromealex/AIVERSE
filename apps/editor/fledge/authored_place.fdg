@@ -1,0 +1,92 @@
+// Where an object of a scene stands that has a Transform of its own: {"y", "rotation": [x, y, z] in degrees, "scale": n or [x, y, z]}. The older
+// "yaw" is the turn around y. Along the ground it stands where the map says. Numbers of the simulation (real.fdg).
+use data_fields
+use game_data as data
+use math
+use real
+use scene_tree
+
+const FAR = 1000000 // metres
+const _BAD = "entity Transform out of range"
+
+fn has_place(components: data.Node) -> bool = data.member(components, "Transform").kind==data.OBJECT
+
+fn rounded[T: real.Real](like: T, v: f32) -> T = real.from_steps(like, long(math.round(f64(v)*65536.0)))
+
+struct _Turn[T] { x, y, z, w: T }
+
+fn _around[T: real.Real](axis: int, degrees: T) -> _Turn[T] {
+	let half = real.part(degrees, 720)
+	let zero = real.whole(half, 0)
+	let s = real.sine(half)
+	return _Turn { x: axis==0 ? s : zero, y: axis==1 ? s : zero, z: axis==2 ? s : zero, w: real.cosine(half) }
+}
+
+fn _both[T: real.Real](a, b: _Turn[T]) -> _Turn[T] = _Turn {
+	x: a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y
+	y: a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x
+	z: a.w*b.z+a.x*b.y-a.y*b.x+a.z*b.w
+	w: a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z
+}
+
+fn _three[T: real.Real](list: data.Node, other: T, wrong: str) -> [T]! {
+	let out: [T] = []
+	for x in list.items {
+		if x.kind!=data.NUMBER { fail(wrong) }
+		push(out, data_fields.number(x, other)?)
+	}
+	return out
+}
+
+// Ten numbers as scene_tree.fdg has them: position, turn, scale.
+fn of[T: real.Real](x, z: f32, components: data.Node, one: T) -> [T]! {
+	if x-x!=0.0||z-z!=0.0||abs(x)>f32(FAR)||abs(z)>f32(FAR) { fail("entity position extent") }
+	let t = data.member(components, "Transform")
+	for key in ["y", "yaw"] {
+		if data.has_name(t, key)&&data.member(t, key).kind!=data.NUMBER { fail("entity Transform requires numeric fields") }
+	}
+	let zero = real.whole(one, 0)
+	let y = data_fields.number_in(t, "y", zero)?
+	if real.whole(one, FAR)<real.size(y) { fail(_BAD) }
+	var turns = [zero, zero, zero]
+	if data.has_name(t, "rotation") {
+		let r = data.member(t, "rotation")
+		if r.kind!=data.LIST||len(r.items)!=3 { fail("entity Transform rotation must be [x,y,z] degrees") }
+		turns = _three(r, zero, "entity Transform rotation must be numeric")?
+	} else {
+		turns[1] = data_fields.number_in(t, "yaw", zero)?
+	}
+	for v in turns { if real.whole(one, 360000)<real.size(v) { fail(_BAD) } }
+	let q = _both(_around(1, turns[1]), _both(_around(0, turns[0]), _around(2, turns[2]))) // z, then x, then y
+	let full = real.whole(one, 1)
+	var scale = [full, full, full]
+	if data.has_name(t, "scale") {
+		let s = data.member(t, "scale")
+		if s.kind==data.NUMBER {
+			let v = data_fields.number(s, full)?
+			scale = [v, v, v]
+		} else if s.kind==data.LIST&&len(s.items)==3 {
+			scale = _three(s, full, "entity Transform scale must be numeric")?
+		} else {
+			fail("entity Transform scale must be a number or [x,y,z]")
+		}
+	}
+	for v in scale { if v<real.ratio(one, 1, 1000)||real.whole(one, 10000)<v { fail(_BAD) } }
+	return [rounded(one, x), y, rounded(one, z), q.x, q.y, q.z, q.w, scale[0], scale[1], scale[2]]
+}
+
+// The matrix of such a place for the renderer, column after column.
+fn matrix[T: real.Real](local: [T]) -> [f32] {
+	let all = array(scene_tree.PLACE, local[0])
+	scene_tree.place(local, 0, all, 0)
+	return map(range(0, 16), i => i%4==3 ? (i==15 ? 1.0 : 0.0) : f32(real.float(all[scene_tree.MATRIX+i%4*4+i/4])))
+}
+
+fn _of(text: str) -> [real.Float]! = of(3.5, -2.0, data.parse("{\"Transform\":"+text+"}")?, real.Float { v: 1.0 })
+fn _is_bad(text: str) -> bool = len(_of(text)??[])==0
+
+test "a place and its limits" {
+	let m = matrix(_of("{\"y\":4,\"yaw\":90,\"scale\":2}")??[])
+	assert abs(m[0]+m[12]-3.5)<0.0001&&abs(m[1]+m[13]-4.0)<0.0001&&abs(m[2]+m[14]+4.0)<0.0001
+	assert _is_bad("{\"scale\":0}")&&_is_bad("{\"rotation\":[1,2]}")&&_is_bad("{\"y\":\"4\"}")&&_is_bad("{\"y\":1000001}")&&!_is_bad("{}")
+}

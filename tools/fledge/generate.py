@@ -67,7 +67,7 @@ FOR_WEB = {"nemi_webgpu_fdg", "nemi_web_fdg"}
 IN_UNITS = {"nemi_fdg"}
 # C that a library calls, and how its names start: a part of the file of the library, so whoever compiles that one file has it too, and
 # the compiler can inline it.
-WITH_C = {"nemi_fdg": ("engine/fledge/gpu.c", "nemi_gpu_")}
+WITH_C = {name: ("engine/fledge/gpu.c", "nemi_gpu_") for name in ("nemi_fdg", "nemi_game_fdg")}
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
 VALUES = re.compile(r"^static ((?:S_\w+|u?int(?:8|32|64)_t|double|float) f_\w+\()", re.M)
 QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)
@@ -307,7 +307,7 @@ def make_one(name, compiler, folder, made_by, features):
         code = code.replace("tn_prog_files", f"{name}_files")  # a global name that all libraries would have
         code = re.sub(r"\b(_?)fledge_(cb|objc)_", rf"\1{name}_\2_", code)  # and those of Objective-C, which stand in assembly too
     if name in WITH_C:
-        code = with_c(code, *WITH_C[name], source)
+        code = with_c(code, *WITH_C[name], OWNERS.get(name, source))
     return {
         f"{name}.c": code,
         f"{name}.h": shared_vectors((folder / f"{name}.h").read_text(encoding="utf-8")),
@@ -333,7 +333,7 @@ def in_units(name, source, wide, narrow, made_by, version, header):
     files = {f"{name}_start.h": portable(start, narrow_start, made_by)}
     for area, code in joined.items():
         if name in WITH_C and f" x_{WITH_C[name][1]}" in code:
-            code = with_c(code, *WITH_C[name], source)
+            code = with_c(code, *WITH_C[name], OWNERS.get(name, source))
         head = "" if area else "#define TN_UNIT_RT // the state of the runtime and of the standard library is here\n#define FDG_HOME\n"
         files[f"{name}_{area}.c" if area else f"{name}.c"] = f'{head}#include "{name}_start.h"\n{code}'
     return {**files, f"{name}.h": shared_vectors(units.with_instances(header, generic)), "VERSION": version}

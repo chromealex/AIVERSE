@@ -4,6 +4,7 @@
 // Places are in points, `density` pixels to a point. Colours: red in the lowest byte, alpha in the highest.
 //
 // SIMD: exempt: a few hundred shapes in a frame. GPU-TWIN: exempt: it makes the triangles that the GPU draws.
+use game_data as data
 use gpu
 use gpu_draw as draw
 use math
@@ -578,6 +579,26 @@ fn letters(d: FlatDraw, size, x, y, most: f32, colour: long, text: [u8]) {
 		from = l.next
 	}
 }
+
+// ---- for modules that draw with it
+
+// Room for the next shape.
+fn room(d: FlatDraw) { make_room(d, SHAPE_CORNERS, SHAPE_NUMBERS) }
+
+fn measure(d: FlatDraw, size: f32, text: str) -> TextSize {
+	let bytes = data.bytes_of(text)
+	prepare(d, size, gpu.inside(bytes, 0), len(bytes))
+	return text_size(d, size, 0.0, bytes)
+}
+
+fn write(d: FlatDraw, size, x, y: f32, colour: long, text: str) {
+	let bytes = data.bytes_of(text)
+	prepare(d, size, gpu.inside(bytes, 0), len(bytes))
+	make_room(d, 4*len(bytes), 6*len(bytes))
+	letters(d, size, x, y, 0.0, colour, bytes)
+}
+
+fn rgba(red, green, blue, alpha: int) -> long = long(red)|long(green)<<8|long(blue)<<16|long(alpha)<<24
 
 // ---- a panel: rows of text on a dark box that is as large as they need
 

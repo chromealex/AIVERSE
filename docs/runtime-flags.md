@@ -9,7 +9,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | Flag | Area | Read in | Summary |
 |---|---|---|---|
 | `NEMI_ADAPTIVE` | engine/render | `engine/render/QualityGovernor.cpp` |  |
-| `NEMI_ADAPTIVE_DRAW_GROUPS` | engine/render | `engine/render/Renderer3DModelGpu.cpp`, `engine/render/Renderer3DModelPass.cpp` |  |
+| `NEMI_ADAPTIVE_DRAW_GROUPS` | engine/render | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/render/Renderer3DModelGpu.cpp` (+1) |  |
 | `NEMI_ADAPTIVE_FAKE_MS` | engine/render | `apps/client/main.cpp`, `engine/render/QualityGovernor.cpp` |  |
 | `NEMI_ADAPTIVE_MIN_FPS` | engine/render | `engine/render/QualityGovernor.cpp` |  |
 | `NEMI_AGENT` | engine/platform | `engine/platform/WindowPresence.h` | marks an agent run: windows default to no focus (WindowPresence.h) |
@@ -27,7 +27,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_AUTO_SHADOW_BATCHES` | engine/render | `engine/render/Model.cpp` |  |
 | `NEMI_BACKGROUND` | engine/platform | `engine/platform/WindowPresence.h` | never activate, not even on a click; macOS: window off screen, no Dock icon (WindowPresence.h) |
 | `NEMI_BAKED` | engine/render | `engine/render/Renderer3DBaked.cpp` | testing override: off\|low\|high |
-| `NEMI_BATCH_AUTO` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg`, `engine/render/Renderer3DModelGpu.cpp`, `engine/render/Renderer3DModelPass.cpp` (+1) |  |
+| `NEMI_BATCH_AUTO` | engine/gfx | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/gfx/metal/fledge/metal/open.fdg` (+3) |  |
 | `NEMI_BATCH_AUTO_COST_TRACE` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_BATCH_AUTO_CPU_MIN_ITEMS` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_BATCH_AUTO_TRACE` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
@@ -69,8 +69,8 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_COMPUTE` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_CONTENT` | engine/platform | `apps/client/main.cpp`, `apps/editor/core/UiOps.cpp`, `engine/platform/linux/PlatformLinux.cpp` (+2) |  |
 | `NEMI_CONTENT_SOURCES` | engine/platform | `engine/platform/PlatformCommon.cpp` |  |
-| `NEMI_CPU_MDI_ADAPTIVE` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
-| `NEMI_CPU_MDI_MAX_US_PER_COMMAND` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
+| `NEMI_CPU_MDI_ADAPTIVE` | engine/render | `engine/fledge/model_costs.fdg`, `engine/render/Renderer3DCpuBatches.cpp` |  |
+| `NEMI_CPU_MDI_MAX_US_PER_COMMAND` | engine/render | `engine/fledge/model_costs.fdg`, `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_DEBUG_SSS` | engine/character | `engine/character/vivid/HumanAppearance.cpp` |  |
 | `NEMI_DEPTH_PREPASS` | engine/render | `engine/render/Renderer3DMainOpaque.cpp` |  |
 | `NEMI_DLSS_JITTER_SIGN` | engine/render | `engine/render/PrismaDlssNgx.cpp` |  |
@@ -80,11 +80,11 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_ECS_ACCESS_DISCOVERY` | engine/sim | `engine/sim/Simulation.cpp` | tools: file to append each system's real ECS reads/writes to (tools/ecs/declare_access.py) |
 | `NEMI_ENGINE_DIR` | engine/platform | `engine/platform/EngineDir.h` |  |
 | `NEMI_EXIT_AFTER_FRAMES` | engine/platform | `apps/client/ClientClip.cpp`, `apps/client/ClientCutscene.cpp`, `apps/client/ClientVideo.cpp` (+12) |  |
-| `NEMI_EXPERIMENTAL_ICB_MIXED_PBR` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
-| `NEMI_EXPERIMENTAL_ICB_MIXED_VT` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
-| `NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg`, `engine/render/Renderer3DModelGpu.cpp` |  |
-| `NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg`, `engine/render/Renderer3DModelGpu.cpp` |  |
-| `NEMI_EXPERIMENTAL_ICB_SHADER_GRAPH` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
+| `NEMI_EXPERIMENTAL_ICB_MIXED_PBR` | engine/render | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/render/Renderer3DModelGpu.cpp` |  |
+| `NEMI_EXPERIMENTAL_ICB_MIXED_VT` | engine/render | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/render/Renderer3DModelGpu.cpp` |  |
+| `NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR` | engine/gfx | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/gfx/metal/fledge/metal/open.fdg` (+1) |  |
+| `NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT` | engine/gfx | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/gfx/metal/fledge/metal/open.fdg` (+1) |  |
+| `NEMI_EXPERIMENTAL_ICB_SHADER_GRAPH` | engine/render | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/render/Renderer3DModelGpu.cpp` |  |
 | `NEMI_EXPERIMENTAL_METAL_ICB` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_FAST_FORWARD` | apps/client | `apps/client/GameClientMatch.cpp` | testing (screenshots): bots play N game seconds first |
 | `NEMI_FIELDS` | engine/view | `engine/view/game/GameFieldView.cpp` |  |
@@ -107,23 +107,23 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_GFX` | engine/platform | `engine/platform/GraphicsSettings.h` |  |
 | `NEMI_GL` | engine/platform | `engine/platform/linux/PlatformLinux.cpp` |  |
 | `NEMI_GLES_GPU_TIMING` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
-| `NEMI_GL_BUILD_THREADS` | engine/gfx | `engine/gfx/gl/fledge/ProgramThreads.h` | Android GLES background compiler threads. Defaults to one, zero disables the pool. |
+| `NEMI_GL_BUILD_THREADS` | engine/gfx | `engine/gfx/gl/fledge/opengl/build_threads.fdg` | Android GLES background compiler threads. Defaults to one, zero disables the pool. |
 | `NEMI_GL_NATIVE_BASE_VERTEX` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
-| `NEMI_GL_PROGRAM_CACHE` | engine/gfx | `engine/gfx/gl/fledge/ProgramThreads.h`, `engine/platform/android/PlatformAndroid.cpp` | Android GLES program binary cache directory. Set to 0 to disable. |
+| `NEMI_GL_PROGRAM_CACHE` | engine/gfx | `engine/gfx/gl/fledge/opengl/build_threads.fdg`, `engine/platform/android/PlatformAndroid.cpp` | Android GLES program binary cache directory. Set to 0 to disable. |
 | `NEMI_GL_PROGRAM_LOG` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` | Set to 1 to log per-program Android GLES build and cache results. |
 | `NEMI_GL_UBO` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
 | `NEMI_GL_UNIFORM_MAP` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
 | `NEMI_GPU` | engine/gfx | `engine/gfx/GpuPreference.h`, `engine/platform/GraphicsSettings.h` | high-performance \| low-power \| system: which GPU of a two-GPU machine; wins over --gpu and game.json (docs/gpu-choice.md) |
-| `NEMI_GPU_AUTHORED_DRAWS` | engine/render | `engine/render/fledge/GpuCommands.cpp` |  |
-| `NEMI_GPU_COMPACT_DRAW_RECORDS` | engine/render | `engine/render/fledge/GpuCommands.cpp` |  |
-| `NEMI_GPU_ENCODED_ICB` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg`, `engine/render/Renderer3DModelGpu.cpp`, `engine/render/Renderer3DModelQueue.cpp` |  |
-| `NEMI_GPU_ICB_ADAPTIVE` | engine/render | `engine/render/Renderer3DModelGpu.cpp`, `engine/render/Renderer3DModelPass.cpp`, `engine/render/Renderer3DModelQueue.cpp` |  |
-| `NEMI_GPU_ICB_LOD` | engine/render | `engine/render/fledge/GpuCommands.cpp` |  |
-| `NEMI_GPU_ICB_MIN_COMMANDS` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
-| `NEMI_GPU_ICB_RIGID` | engine/render | `engine/render/Renderer3DModelGpu.cpp` |  |
+| `NEMI_GPU_AUTHORED_DRAWS` | engine/render | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/render/fledge/GpuCommands.cpp` |  |
+| `NEMI_GPU_COMPACT_DRAW_RECORDS` | engine/render | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/render/fledge/GpuCommands.cpp` |  |
+| `NEMI_GPU_ENCODED_ICB` | engine/gfx | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/gfx/metal/fledge/metal/open.fdg` (+2) |  |
+| `NEMI_GPU_ICB_ADAPTIVE` | engine/render | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/render/Renderer3DModelGpu.cpp` (+2) |  |
+| `NEMI_GPU_ICB_LOD` | engine/render | `engine/fledge/card_draws.fdg`, `engine/render/fledge/GpuCommands.cpp` |  |
+| `NEMI_GPU_ICB_MIN_COMMANDS` | engine/render | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/render/Renderer3DModelGpu.cpp` |  |
+| `NEMI_GPU_ICB_RIGID` | engine/render | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/render/Renderer3DModelGpu.cpp` |  |
 | `NEMI_GPU_PASSES` | apps/renderbench | `apps/renderbench/GpuPassStats.h` |  |
 | `NEMI_GPU_SCENE_CULL` | engine/render | `engine/render/Renderer3DPersistentScene.cpp` |  |
-| `NEMI_GPU_TWO_PASS_HIZ` | engine/render | `engine/render/fledge/GpuCommands.cpp` |  |
+| `NEMI_GPU_TWO_PASS_HIZ` | engine/render | `engine/fledge/card_draws.fdg`, `engine/render/fledge/GpuCommands.cpp` |  |
 | `NEMI_GROUNDFX` | engine/view | `engine/view/game/GameGroundFx.cpp`, `engine/view/game/GamePlanetGroundFx.cpp` |  |
 | `NEMI_HAPTICS_PROBE` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_HDR` | engine/render | `engine/render/Prisma.cpp` |  |
@@ -155,7 +155,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_LUA_PROFILE_US` | engine/game | `engine/game/Script.cpp` |  |
 | `NEMI_LUMA_QUEUE_ORDERED` | engine/render | `engine/render/LumaScreen.cpp` |  |
 | `NEMI_MACRO_AUTO_DETAIL` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
-| `NEMI_MACRO_GPU_ICB` | engine/render | `engine/render/Renderer3DModelReplay.cpp` |  |
+| `NEMI_MACRO_GPU_ICB` | engine/render | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/render/Renderer3DModelReplay.cpp` |  |
 | `NEMI_MACRO_GPU_ICB_MODE` | engine/gfx | `engine/fledge/model_texts.fdg`, `engine/gfx/metal/fledge/metal/shaders.fdg` |  |
 | `NEMI_MACRO_LOCAL_TILES` | engine/render | `engine/render/GeometryClipmapMacroReplay.h`, `engine/render/Renderer3D.cpp` |  |
 | `NEMI_MACRO_SSAA` | engine/render | `apps/modelview/main.cpp`, `engine/render/Prisma.cpp` |  |
@@ -176,8 +176,8 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE` | engine/render | `engine/render/MacroSurfaceRayPlanarModel.h`, `engine/render/fledge/PrismaTogether.cpp` |  |
 | `NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE` | engine/render | `engine/render/MacroSurfaceRayPlanarModel.h` |  |
 | `NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE` | engine/render | `engine/render/fledge/PrismaTogether.cpp` |  |
-| `NEMI_MACRO_TEMPORAL_MRT` | engine/render | `engine/render/Renderer3DMainOpaque.cpp`, `engine/render/Renderer3DModelGpu.cpp` |  |
-| `NEMI_MACRO_TEMPORAL_RECEIVERS` | engine/render | `engine/render/Prisma.cpp`, `engine/render/Renderer3DModelGpu.cpp` |  |
+| `NEMI_MACRO_TEMPORAL_MRT` | engine/render | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/render/Renderer3DMainOpaque.cpp` (+1) |  |
+| `NEMI_MACRO_TEMPORAL_RECEIVERS` | engine/render | `engine/fledge/card_draws.fdg`, `engine/fledge/card_trial.fdg`, `engine/render/Prisma.cpp` (+1) |  |
 | `NEMI_MACRO_TILE_DEMANDS` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
 | `NEMI_MAC_FRAME_HZ` | engine/platform | `engine/platform/macos/PlatformMac.cpp` |  |
 | `NEMI_MARKUP_E2E` | apps/client | `apps/client/MarkupDebugHost.h` |  |
@@ -189,9 +189,9 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_MARKUP_HOST_FIXTURE` | apps/client | `apps/client/MarkupDebugHost.h` | Set to enable the MARKUP host integration fixture. Presence of the variable selects this mode. |
 | `NEMI_MARKUP_TRACE_FIXTURE` | apps/client | `apps/client/MarkupDebugHost.h` | Set to run the MARKUP end-to-end trace fixture. Presence of the variable selects this mode. |
 | `NEMI_MATERIALS` | engine/render | `engine/render/Renderer3DModels.cpp` | testing override: low\|medium\|high |
-| `NEMI_MDI_GEOMETRY_SORT` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
+| `NEMI_MDI_GEOMETRY_SORT` | engine/render | `engine/fledge/model_costs.fdg`, `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_MDI_INSTANCE_PALETTE` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
-| `NEMI_MDI_LAYOUT_CACHE` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
+| `NEMI_MDI_LAYOUT_CACHE` | engine/render | `engine/fledge/model_costs.fdg`, `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_METAL_ARCHIVE_CAPTURE` | engine/gfx | `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_CPU_MDI` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_CPU_MDI_EMPTY_TAIL` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
@@ -202,7 +202,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_METAL_LABELS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_LATE_DRAWABLE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` | 1 takes the screen drawable at the first screen pass, 0 at the start of the frame. Default: 1 on iOS, 0 on the Mac. |
 | `NEMI_METAL_LIBRARIES` | engine/gfx | `apps/renderbench/main.cpp`, `engine/gfx/metal/fledge/metal/assets.fdg` |  |
-| `NEMI_METAL_MDI_MIN_COMMANDS` | engine/render | `engine/render/Renderer3DModelDetails.h` |  |
+| `NEMI_METAL_MDI_MIN_COMMANDS` | engine/render | `engine/fledge/batch_trial.fdg`, `engine/fledge/model_costs.fdg`, `engine/render/Renderer3DModelDetails.h` |  |
 | `NEMI_METAL_MESH` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_PRECOMPILED` | engine/gfx | `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_REQUIRE_PRECOMPILED` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
@@ -233,14 +233,14 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_MUSEUM_MEMORY` | apps/renderbench | `apps/renderbench/main.cpp` |  |
 | `NEMI_NATIVE_BUILD_JOBS` | apps/editor | `apps/editor/core/NativeBuild.cpp` |  |
 | `NEMI_NEREID_CAPTURE_OPT` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
-| `NEMI_NEREID_DIAGNOSTIC` | engine/render | `engine/render/Renderer3DDevice.cpp`, `engine/render/Renderer3DRipples.cpp`, `engine/render/Renderer3DVirtualShadows.cpp` |  |
-| `NEMI_NEREID_MOBILE_LITE` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
-| `NEMI_NEREID_OPTICS_LOD` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
-| `NEMI_NEREID_RIPPLE_ATLAS` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
-| `NEMI_NEREID_RIPPLE_FEEDBACK` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
-| `NEMI_NEREID_RIPPLE_GPU_CULL` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
-| `NEMI_NEREID_RIPPLE_GPU_SELECTION` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
-| `NEMI_NEREID_WAVE_LOD` | engine/render | `engine/render/Renderer3DRipples.cpp` |  |
+| `NEMI_NEREID_DIAGNOSTIC` | engine/render | `engine/fledge/water_programs.fdg`, `engine/render/Renderer3DDevice.cpp`, `engine/render/Renderer3DRipples.cpp` (+1) |  |
+| `NEMI_NEREID_MOBILE_LITE` | engine/render | `engine/fledge/water_programs.fdg`, `engine/render/Renderer3DRipples.cpp` |  |
+| `NEMI_NEREID_OPTICS_LOD` | engine/render | `engine/fledge/water_programs.fdg`, `engine/render/Renderer3DRipples.cpp` |  |
+| `NEMI_NEREID_RIPPLE_ATLAS` | engine/render | `engine/fledge/water_programs.fdg`, `engine/render/Renderer3DRipples.cpp` |  |
+| `NEMI_NEREID_RIPPLE_FEEDBACK` | engine/render | `engine/fledge/water_programs.fdg`, `engine/render/Renderer3DRipples.cpp` |  |
+| `NEMI_NEREID_RIPPLE_GPU_CULL` | engine/render | `engine/fledge/water_programs.fdg`, `engine/render/Renderer3DRipples.cpp` |  |
+| `NEMI_NEREID_RIPPLE_GPU_SELECTION` | engine/render | `engine/fledge/water_programs.fdg`, `engine/render/Renderer3DRipples.cpp` |  |
+| `NEMI_NEREID_WAVE_LOD` | engine/render | `engine/fledge/water_programs.fdg`, `engine/render/Renderer3DRipples.cpp` |  |
 | `NEMI_NIGHT` | engine/view | `engine/view/fledge/SceneLights.cpp` |  |
 | `NEMI_NO_FOCUS` | engine/platform | `engine/platform/WindowPresence.h` | agent / test runs: window shown but never takes keyboard focus (WindowPresence.h) |
 | `NEMI_OSK` | engine/ui | `engine/ui/UiLayer.cpp` |  |
@@ -326,7 +326,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_SPLASH_FRAMES_EVERY` | apps/renderbench | `apps/renderbench/BenchSplash.h` |  |
 | `NEMI_SPRITE_STATS` | engine/view | `engine/view/game/GameSprites.cpp` |  |
 | `NEMI_STALL_MS` | apps/renderbench | `apps/renderbench/FrameStalls.h` |  |
-| `NEMI_STATIC_CROSS_MODEL_BATCHES` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
+| `NEMI_STATIC_CROSS_MODEL_BATCHES` | engine/render | `engine/fledge/model_costs.fdg`, `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_STORM` | engine/view | `engine/view/fledge/SceneLights.cpp` |  |
 | `NEMI_STRATA` | engine/render | `engine/render/GeometryScene.cpp` |  |
 | `NEMI_STRATA_COOK_REFRESH` | apps/renderbench | `apps/renderbench/Bench.h`, `apps/renderbench/BenchStreaming.h` |  |

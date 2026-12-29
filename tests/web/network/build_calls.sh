@@ -14,5 +14,5 @@ cat > "$out/main.c" <<'C'
 #include "calls_page.h"
 int main(void) { nemi_calls_start(); calls_page_keep(); }
 C
-emcc -O1 -w -std=gnu11 -fwrapv -fno-strict-aliasing -D__wasi__ -include "$root/engine/fledge/WebRandom.h" "$out/main.c" "$out/calls_page.c" \
+emcc -O1 -w -std=gnu11 -fwrapv -fno-strict-aliasing -D__wasi__ "$out/main.c" "$out/calls_page.c" \
   --js-library "$out/calls_page.js" -sALLOW_MEMORY_GROWTH -sEXIT_RUNTIME=0 -o "$out/index.html"

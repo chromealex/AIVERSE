@@ -1,0 +1,497 @@
+// All that throws shadows in one view of a scene, for rays of light: each drawn thing goes in once, on the way that shows it as it is drawn, or the
+// whole list is refused. A list holds for one submission to the card (engine/render/LumaMixedCasterRoster.h, LumaCasterDrawRoute.h,
+// LumaMixedSceneOwners.h; captureLumaModelDraws of LumaModelDrawCasterSource.h, LumaRtDeformCasterSource.h).
+// GPU-TWIN: gi_movers.fdg makes the triangles that only the card knows. SIMD: exempt, a few choices for each draw
+use cast_draw
+use cast_holes as holes
+use drawn_model
+use gi_movers
+use gi_tree
+use gpu
+use model_moves
+use model_queue
+use sun_sources
+
+const MOST_OWNERS = 64
+const _MOST_NODES = 65536
+const _MOST_SENT: long = 16777216 // bytes of holes on the card
+
+// Who draws the scene
+struct Painter {
+	id: long // nobody else has it
+	is_on: fn(gpu.Gpu) -> bool // whether it draws with this card
+	layers: fn() -> long
+	levels: fn() -> bool // simpler meshes from afar
+	blows: fn() -> bool // its wind is the one that rays know
+	rigs, relief: fn() -> bool // the same of leaves on twigs, and of relief
+	listen: fn(fn(drawn_model.Draw), fn()) // does the second one; the first one gets every draw of it, after those who listen already
+}
+
+// Who bends bodies on the card for the rays
+struct Bender {
+	owner: long // as in what it gives
+	fits: fn(gpu.Gpu) -> bool
+	bend: fn(drawn_model.Draw, bool, long, long, long, int) -> [gi_movers.Posed]? // levels, layers, scene, revision, most triangles
+}
+
+struct Counts {
+	draws, skipped, known, streams, posed: int
+	tris, vertices: int
+	from_owners, groups: int // triangles and choices of groups that owners gave
+}
+
+struct Roster {
+	g: gpu.Gpu
+	origin: ivec3 // centimetres, where the world of these rays begins
+	stamp: gi_movers.Stamp
+	layers: long
+	levels: bool
+	limit: int
+	bender: Bender?
+	failed, sealed, listens, looks_up: bool
+	n: Counts
+	work: holes.Work
+	owners: [long]
+	late: Late?
+	host: Host?
+	painter: Painter? // while it listens
+	blew, carved: Painter? // whose wind and relief is in the list
+	cuts: [holes.Cut]
+	rigs: [holes.Rig]
+	sides: holes.Sides
+	out: holes.Thrown
+	movers: gi_movers.Movers // without `known`
+}
+
+// An owner whose triangles are only known when the finer ground is
+struct Late {
+	give: fn(Around, ivec3, holes.Thrown, int) -> bool
+	still: fn() -> bool
+}
+
+struct Host { still: fn() -> bool } // what the host says about all of it
+
+// The ground that is drawn finer
+struct Around {
+	hidden: [long] // tiles of the plain ground that it replaces, in order
+	tris: long
+}
+
+fn open(g: gpu.Gpu, origin: ivec3, scene, revision, layers: long, levels: bool, limit: int, bender: Bender?) -> Roster {
+	let stamp = gi_movers.stamp(g, scene, revision)
+	return Roster {
+		g, origin, stamp, layers, levels, limit, bender, failed: !gi_movers.is_whole(stamp)||limit<=0||limit>gi_tree.MOST||!gpu.healthy(g), sealed: false, listens: false
+		looks_up: false, n: Counts { draws: 0, skipped: 0, known: 0, streams: 0, posed: 0, tris: 0, vertices: 0, from_owners: 0, groups: 0 }, work: holes.new_work(), owners: []
+		late: none, host: none, painter: none, blew: none, carved: none, cuts: [], rigs: [], sides: holes.new_sides(), out: holes.nothing()
+		movers: gi_movers.Movers { known: [], spans: [], groups: [], posed: [] }
+	}
+}
+
+fn refuse(r: Roster) -> bool {
+	if !r.sealed { r.failed = true }
+	return false
+}
+
+fn is_now(r: Roster, scene, revision: long) -> bool = !r.failed&&gpu.healthy(r.g)&&gi_movers.holds_now(r.stamp, r.g, scene, revision)
+
+fn _now(r: Roster) -> bool = is_now(r, r.stamp.scene, r.stamp.revision)
+
+fn is_sealed(r: Roster) -> bool = r.sealed&&!r.failed
+
+fn left(r: Roster) -> int = r.failed ? 0 : r.limit-r.n.tris
+
+fn is_same_origin(r: Roster, at: ivec3) -> bool = r.origin.x==at.x&&r.origin.y==at.y&&r.origin.z==at.z
+
+fn fits(r: Roster, p: Painter) -> bool {
+	let is_on = p.is_on
+	let layers = p.layers
+	let levels = p.levels
+	return is_on(r.g)&&layers()==r.layers&&levels()==r.levels
+}
+
+fn _is_new(r: Roster) -> bool = !r.sealed&&!r.listens&&_now(r)&&r.n.draws==0&&r.n.tris==0&&len(r.owners)==0&&r.late==none
+
+// Before anything is in the list: rays look holes up instead of meeting triangles that were cut.
+fn look_up(r: Roster) -> bool {
+	if r.looks_up||!_is_new(r) { return refuse(r) }
+	r.looks_up = true
+	return true
+}
+
+// Then: the same for grains, and with `relief` for relief too.
+fn look_up_fine(r: Roster, relief: bool) -> bool {
+	if !r.looks_up||!_is_new(r)||(relief ? r.sides.relief : r.sides.fine) { return refuse(r) }
+	r.sides.fine = true
+	r.sides.relief = r.sides.relief||relief
+	return true
+}
+
+// ---- who is in it
+
+fn may_own(r: Roster, p: Painter, origin: ivec3) -> bool = !r.sealed&&!r.listens&&_now(r)&&fits(r, p)&&is_same_origin(r, origin)
+
+// Each owner of things in the scene has a number of its own and comes once.
+fn begin_owner(r: Roster, owner: long, p: Painter, origin: ivec3) -> bool {
+	if owner==0||!may_own(r, p, origin)||len(r.owners)>=MOST_OWNERS||contains(r.owners, owner) { return refuse(r) }
+	push(r.owners, owner)
+	return true
+}
+
+// One owner may give its triangles only when the finer ground is known.
+fn set_late(r: Roster, owner: long, p: Painter, origin: ivec3, give: fn(Around, ivec3, holes.Thrown, int) -> bool, still: fn() -> bool) -> bool {
+	if r.late!=none||!still()||!begin_owner(r, owner, p, origin) { return refuse(r) }
+	r.late = Late { give, still }
+	return true
+}
+
+fn set_host(r: Roster, still: fn() -> bool) -> bool {
+	if r.sealed||r.listens||r.host!=none||!_now(r)||!still() { return refuse(r) }
+	r.host = Host { still }
+	return true
+}
+
+fn is_late_now(r: Roster) -> bool {
+	if let x = r.late {
+		let still = x.still
+		return still()
+	}
+	return true
+}
+
+fn _blows(p: Painter) -> bool {
+	let blows = p.blows
+	return blows()
+}
+
+fn _has_rigs(p: Painter) -> bool {
+	let rigs = p.rigs
+	return rigs()
+}
+
+fn _has_relief(p: Painter) -> bool {
+	let relief = p.relief
+	return relief()
+}
+
+// All that was looked at is still so.
+fn is_host_now(r: Roster) -> bool {
+	if let p = r.blew { if !fits(r, p)||!_blows(p) { return false } }
+	if len(r.rigs)>0 {
+		if let p = r.blew { if !_has_rigs(p)||!all(r.rigs, x => holes.is_rig_now(x, r.g)) { return false } } else { return false }
+	}
+	if len(r.cuts)>0&&(r.blew==none||!all(r.cuts, x => holes.is_cut_now(x, r.g))) { return false }
+	if r.looks_up {
+		if r.host==none||!holes.are_sides_now(r.sides, r.g) { return false }
+		if let p = r.carved { if !fits(r, p)||!_has_relief(p) { return false } }
+	}
+	if let x = r.host {
+		let still = x.still
+		return still()
+	}
+	return true
+}
+
+// Adds what the late owner has. `limit`: triangles in `out` after it.
+fn add_late(r: Roster, around: Around, origin: ivec3, out: holes.Thrown, limit: int) -> bool {
+	if !is_sealed(r)||!_now(r)||!is_same_origin(r, origin)||!is_late_now(r)||len(out.tris)>limit||limit>gi_tree.MOST { return false }
+	if let x = r.late {
+		let give = x.give
+		let made = holes.nothing()
+		let room = min(limit-len(out.tris), left(r))
+		if !give(around, origin, made, room)||len(made.tris)>room||!_now(r)||!is_late_now(r)||!all(made.tris, t => gi_tree.good_tri(t)) { return false }
+		holes.add(out, made)
+		return true
+	}
+	return false
+}
+
+fn _spend(r: Roster, much: int) -> bool = holes.spend(r.work, long(much))
+
+// Every node with a mesh is drawn, and only once. False: `order` says something else, or it is too much to look at.
+fn in_order(w: holes.Work, m: drawn_model.Model, visit: fn(int) -> bool) -> bool {
+	if len(m.nodes)>_MOST_NODES||len(m.meshes)>_MOST_NODES||len(m.order)>len(m.nodes)||!holes.spend(w, long(len(m.nodes))+len(m.order)+len(m.meshes)) { return false }
+	for x in m.meshes { if !holes.spend(w, long(len(x.parts))) { return false } }
+	let seen: [u8] = array(len(m.nodes), 0)
+	for n in m.order {
+		if n<0||n>=len(seen)||seen[n]!=0 { return false }
+		seen[n] = 1
+	}
+	for n in 0..len(m.nodes) {
+		let mesh = m.nodes[n].mesh
+		if mesh<0 { continue }
+		if seen[n]==0||mesh>=len(m.meshes)||!holes.spend(w, long(len(m.meshes[mesh].parts)))||!visit(n) { return false }
+	}
+	return true
+}
+
+// For an owner that adds its triangles itself: whether its model can be looked at.
+fn check_model(r: Roster, m: drawn_model.Model) -> bool {
+	if r.sealed||r.listens||!_now(r)||!_spend(r, 1)||!in_order(r.work, m, _n => true) { return refuse(r) }
+	return true
+}
+
+// ---- draws
+
+// 1 the triangles that are kept here, 2 a stream of vertices, 3 bent on the card, 4 nothing of these; 0 refused before that
+fn _way(r: Roster, d: drawn_model.Draw, k: holes.Kept?) -> int {
+	let m = d.model
+	let custom = d.stream!=none
+	if d.level>0&&!d.own_level||d.traced!=none||d.chosen!=none||len(d.chosen_parts)>0||len(d.chosen_shadows)>0||cast_draw.asks_clusters(d)||r.looks_up&&d.tint.w!=1.0 { return 0 }
+	if d.own_level&&(len(m.skins)>0||custom) { return 0 }
+	let bent = Bent { is: len(m.skins)>0 }
+	if !in_order(r.work, m, n => _look_at(r, d, n, custom, bent)) { return 0 }
+	if d.own_level||d.moves||r.looks_up {
+		let looks = len(d.looks)>0 ? len(d.looks) : len(m.looks)
+		if looks>_MOST_NODES||!_spend(r, looks) { return 0 }
+	}
+	if let s = d.stream {
+		if d.baked!=none||!model_moves.stream_ready(gi_movers.now(r.g), m, s)||(d.flags&drawn_model.STATIC)!=0 { return 0 }
+		bent.is = len(m.skins)>0||any(m.nodes, n => n.skin>=0)
+	}
+	if d.own_level&&(bent.is||!model_moves.own_level(d)) { return 0 }
+	let own = !m.in_clusters&&m.page==0&&m.base_vertex==0&&m.first_index==0&&m.vertices!=m.indices
+	let card = gi_movers.can_take_groups(r.g)&&(custom&&!bent.is ? gi_movers.can_read_streams(r.g) : _may_bend(r))
+	return sun_sources.way_to_rays(custom, bent.is, d.baked!=none, _is_kept(k), own, card)
+}
+
+struct Bent { is: bool }
+
+fn _look_at(r: Roster, d: drawn_model.Draw, n: int, custom: bool, bent: Bent) -> bool {
+	let m = d.model
+	let node = m.nodes[n]
+	let mesh = m.meshes[node.mesh]
+	if r.levels&&len(mesh.simpler)>0&&!custom&&!d.own_level { return false }
+	if node.skin>=0||mesh.bends||any(mesh.parts, p => p.shapes!=0||len(p.joints)>0) { bent.is = true }
+	if !d.own_level { return true }
+	if d.level<0 { return false }
+	let chosen = model_queue.fixed_level(node.mesh, mesh.simpler, d.level).mesh
+	return chosen>=0&&chosen<len(m.meshes)&&_spend(r, len(m.meshes[chosen].parts))
+}
+
+fn _is_kept(k: holes.Kept?) -> bool {
+	if let x = k { return len(x.vertices)>0&&len(x.indices)>0 }
+	return false
+}
+
+fn _may_bend(r: Roster) -> bool {
+	if let b = r.bender {
+		let fits = b.fits
+		return fits(r.g)
+	}
+	return false
+}
+
+// A draw of the scene, with what the processor still has of its model. Nothing is asked twice: false is the end of the list.
+fn add_draw(r: Roster, d: drawn_model.Draw, k: holes.Kept?) -> bool {
+	if r.sealed { return false }
+	if !_now(r)||r.n.draws>=gi_tree.MOST { return refuse(r) }
+	r.n.draws++
+	if !_spend(r, 1) { return refuse(r) }
+	if cast_draw.is_nothing(d, r.layers) {
+		r.n.skipped++
+		return true
+	}
+	let good = match _way(r, d, k) {
+		1 => _add_known(r, d, k)
+		2 => _add_stream(r, d)
+		3 => _add_posed(r, d)
+		_ => false
+	}
+	return good||refuse(r)
+}
+
+fn _add_known(r: Roster, d: drawn_model.Draw, kept: holes.Kept?) -> bool {
+	var blows = false
+	var rigs = false
+	if let p = r.painter {
+		blows = _blows(p)
+		rigs = blows&&_has_rigs(p)
+	}
+	if let k = kept {
+		let s = r.sides
+		if r.looks_up&&(!_spend(r, len(s.holes))||!_spend(r, len(s.pictures))||!_spend(r, len(s.grains))||!_spend(r, len(s.reliefs))) { return false }
+		let covers = len(r.out.covers)
+		let carved = s.with_relief
+		let before = len(r.out.tris)
+		let ask = cast_draw.Ask {
+			g: r.g, layers: r.layers, levels: r.levels, limit: before+r.limit-r.n.tris, bends: true, blows, rigs: rigs ? r.rigs : none
+			cuts: blows&&!r.looks_up ? r.cuts : none, sides: r.looks_up ? s : none, work: r.work
+		}
+		if !cast_draw.add_draw(ask, d, k, r.out)||s.bytes>_MOST_SENT { return false }
+		if let p = r.painter {
+			if !blows&&len(r.out.covers)>covers { return false }
+			if s.with_relief>carved {
+				if !_has_relief(p) { return false }
+				if let x = r.carved { if x.id!=p.id { return false } }
+				r.carved = p
+			}
+			if blows {
+				if let x = r.blew { if x.id!=p.id { return false } }
+				r.blew = p
+			}
+		}
+		r.n.tris += len(r.out.tris)-before
+		r.n.known++
+		return true
+	}
+	return false
+}
+
+fn _add_stream(r: Roster, d: drawn_model.Draw) -> bool {
+	let next: [gi_movers.Span] = []
+	let room = r.limit-r.n.tris
+	if room<=0||!gi_movers.add_spans(r.g, d, r.layers, r.stamp.scene, room, next) { return false }
+	let tris = gi_movers.count(gi_movers.Movers { known: [], spans: next, groups: [], posed: [] }, room)
+	if tris<0 { return false }
+	for s in next { push(r.movers.spans, s) }
+	r.n.tris += tris
+	r.n.streams++
+	return true
+}
+
+fn _add_posed(r: Roster, d: drawn_model.Draw) -> bool {
+	let room = r.limit-r.n.tris
+	if room<=0 { return false }
+	if let b = r.bender {
+		let bend = b.bend
+		if let next = bend(d, r.levels, r.layers, r.stamp.scene, r.stamp.revision, room) {
+			if len(next)>gi_movers.MOST_POSED-len(r.movers.posed) { return false }
+			var vertices = r.n.vertices
+			for p in next {
+				if !gi_movers.is_posed_now(r.g, p, r.stamp.scene, r.stamp.revision)||p.vertices>gi_movers.MOST_VERTICES-vertices { return false }
+				vertices += p.vertices
+			}
+			let tris = gi_movers.count(gi_movers.Movers { known: [], spans: [], groups: [], posed: next }, room)
+			if tris<0 { return false }
+			for p in next { push(r.movers.posed, p) }
+			r.n.tris += tris
+			r.n.vertices = vertices
+			r.n.posed++
+			return true
+		}
+	}
+	return false
+}
+
+// ---- triangles that an owner gives itself
+
+// Solid ones, or such that are already cut. `whole`: these are all it has.
+fn add_known(r: Roster, x: holes.Thrown, origin: ivec3, whole: bool) -> bool {
+	if r.sealed { return false }
+	if r.listens||!_now(r)||!whole||!is_same_origin(r, origin)||len(x.covers)>0||len(x.tris)>r.limit-r.n.tris||!all(x.tris, t => gi_tree.good_tri(t)) { return refuse(r) }
+	holes.add(r.out, x)
+	r.n.tris += len(x.tris)
+	r.n.from_owners += len(x.tris)
+	return true
+}
+
+// Groups that the card chose, each choice only once.
+fn add_groups(r: Roster, more: [gi_movers.Groups]) -> bool {
+	if r.sealed { return false }
+	if r.listens||!_now(r)||len(more)>gi_movers.MOST_GROUPS-len(r.movers.groups) { return refuse(r) }
+	let next = copy(r.movers.groups)
+	var tris = 0
+	for c in more {
+		if !gi_movers.are_groups_now(r.g, c, r.stamp.scene, r.stamp.revision)||gi_movers.room(c)>r.limit-r.n.tris-tris||any(next, x => gi_movers.clash(c, x)) { return refuse(r) }
+		tris += gi_movers.room(c)
+		push(next, c)
+	}
+	r.movers.groups = next
+	r.n.tris += tris
+	r.n.groups += len(more)
+	return true
+}
+
+// ---- all draws of an owner
+
+// Does `submit` once, whatever comes of it, and adds what it draws. `kept`: what the processor has of a model.
+fn listen(r: Roster, p: Painter, kept: fn(drawn_model.Model) -> holes.Kept?, submit: fn()) -> bool {
+	if r.sealed||r.listens||!_now(r)||!fits(r, p) {
+		submit()
+		return refuse(r)
+	}
+	r.listens = true
+	r.painter = p
+	let listen = p.listen
+	listen(d => _hear(r, p, kept, d), submit)
+	r.listens = false
+	r.painter = none
+	return fits(r, p)&&_now(r)||refuse(r)
+}
+
+fn _hear(r: Roster, p: Painter, kept: fn(drawn_model.Model) -> holes.Kept?, d: drawn_model.Draw) {
+	if r.failed { return }
+	if fits(r, p) { add_draw(r, d, kept(d.model)) } else { refuse(r) }
+}
+
+fn listen_to(r: Roster, owner: long, p: Painter, origin: ivec3, kept: fn(drawn_model.Model) -> holes.Kept?, submit: fn()) -> bool {
+	if !begin_owner(r, owner, p, origin) {
+		submit()
+		return false
+	}
+	return listen(r, p, kept, submit)
+}
+
+// The same without a list: only triangles that are kept here. False: `out` is as it was.
+fn hear_known(g: gpu.Gpu, p: Painter, kept: fn(drawn_model.Model) -> holes.Kept?, bends: bool, limit: int, out: holes.Thrown, submit: fn()) -> bool {
+	if limit<0||limit>gi_tree.MOST||len(out.tris)>limit {
+		submit()
+		return false
+	}
+	let made = holes.nothing()
+	let whole = Bent { is: true }
+	let listen = p.listen
+	listen(d => _hear_known(g, p, kept, bends, limit-len(out.tris), made, whole, d), submit)
+	if !whole.is { return false }
+	holes.add(out, made)
+	return true
+}
+
+fn _hear_known(g: gpu.Gpu, p: Painter, kept: fn(drawn_model.Model) -> holes.Kept?, bends: bool, limit: int, made: holes.Thrown, whole: Bent, d: drawn_model.Draw) {
+	if !whole.is { return }
+	let layers = p.layers
+	let levels = p.levels
+	let a = cast_draw.new_ask(g, limit)
+	a.layers = layers()
+	a.levels = levels()
+	a.bends = bends
+	if let k = kept(d.model) { whole.is = cast_draw.add_draw(a, d, k, made) } else { whole.is = cast_draw.is_nothing(d, a.layers) }
+}
+
+// Only bodies that the card bends. False: `out` is as it was.
+fn hear_posed(g: gpu.Gpu, p: Painter, b: Bender, scene, revision: long, limit: int, out: [gi_movers.Posed], submit: fn()) -> bool {
+	let used = gi_movers.count(gi_movers.Movers { known: [], spans: [], groups: [], posed: out }, limit)
+	let fits = b.fits
+	if !fits(g)||scene==0||revision==0||used<0||len(out)>0&&out[0].owner!=b.owner {
+		submit()
+		return false
+	}
+	let next = copy(out)
+	let whole = Bent { is: true }
+	let listen = p.listen
+	listen(d => _hear_posed(p, b, scene, revision, limit-used, next, whole, d), submit)
+	if !whole.is||gi_movers.count(gi_movers.Movers { known: [], spans: [], groups: [], posed: next }, limit)<0||!all(next, x => gi_movers.is_posed_now(g, x, scene, revision)) { return false }
+	for i in len(out)..len(next) { push(out, next[i]) }
+	return true
+}
+
+fn _hear_posed(p: Painter, b: Bender, scene, revision: long, limit: int, next: [gi_movers.Posed], whole: Bent, d: drawn_model.Draw) {
+	if !whole.is { return }
+	let layers = p.layers
+	let levels = p.levels
+	let bend = b.bend
+	if let more = bend(d, levels(), layers(), scene, revision, limit) { for x in more { push(next, x) } } else { whole.is = false }
+}
+
+// ---- the end
+
+// The host says that nothing is missing. From now on nothing changes.
+fn seal(r: Roster, whole: bool) -> bool {
+	let good = whole&&_now(r)&&is_late_now(r)&&is_host_now(r)
+	if r.sealed { return good }
+	if r.listens||!good { return refuse(r) }
+	let m = gi_movers.Movers { known: r.out.tris, spans: r.movers.spans, groups: r.movers.groups, posed: r.movers.posed }
+	if gi_movers.count(m, r.limit)!=r.n.tris||!gi_movers.are_sources_now(r.g, r.movers, r.stamp.scene, r.stamp.revision) { return refuse(r) }
+	r.sealed = true
+	return true
+}

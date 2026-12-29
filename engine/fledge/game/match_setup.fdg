@@ -26,9 +26,13 @@ use game/map_setup
 use game/match_new
 use game/match_run
 use game/match_start as start
+use game/matter_setup
 use game/modes_setup
+use game/nature_setup
 use game/num
 use game/pairs
+use game/planet_setup
+use game/planet_water
 use game/pools
 use game/progression
 use game/progression_loading
@@ -170,6 +174,11 @@ fn _systems(run: match_run.Run, s: start.Start, host: Host?) -> ! {
 	return
 }
 
+fn _seas_again(g: game.Game) {
+	let grid = pairs.the(g.state).grid
+	if grid.surf!=none&&!planet_setup.refresh_seas(g, pairs.the(grid.surf), grid) { pairs.stop("invalid restored conserved sea grid") }
+}
+
 fn _kept(run: match_run.Run, s: start.Start) {
 	let g = s.g
 	let parts = run.parts
@@ -177,7 +186,11 @@ fn _kept(run: match_run.Run, s: start.Start) {
 	if len(g.authored_pose.owner)>0 { saved_parts.poses(parts, g) }
 	if pairs.the(g.core.rules).possession.first_person { saved_parts.campaign_fights(parts, g) }
 	if g.wave_pacing_state!=none { saved_parts.wave_pacing(parts, g) }
-	if len(g.planet_sea_volume_component.owner)>0 { saved_parts.planet_seas(parts, g) }
+	if len(g.planet_sea_volume_component.owner)>0 {
+		saved_parts.planet_seas(parts, g)
+		// The cells of a loaded match follow its seas.
+		push(run.on_restored, () => _seas_again(g))
+	}
 	if traffic.traffic_data(g)!=none { saved_parts.traffic(parts, g) }
 	if g.shared_match!=none&&g.character_type!=none { saved_parts.characters(parts, g) }
 }
@@ -229,10 +242,14 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
 	g.core.gameplay_run = true
 	match_new.resources(g)
 	var both = _both(rules_, map_)?
+	var whole = map_
 	if map_made.wanted(map_) {
 		if w.host!=none&&data.member(data.member(map_, "world"), "bodies").kind==data.LIST { fail("map world: planets cannot share a match with actor or voxel systems") }
 		let own = map_made.made(both, made.whole, w.seed, len(g.side_roster.by_slot)-1, text => _planet(rules_, text))?
-		if own.kind!=data.NOTHING { both = _both(rules_, own)? }
+		if own.kind!=data.NOTHING {
+			both = _both(rules_, own)?
+			whole = own
+		}
 	}
 	let names = book.names_of(made.whole)
 	let top = doc.At { row: 0 }
@@ -273,6 +290,9 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
 	for text in wrong { rule_scripts.wrong(own, 0, text) }
 	g.core.script = script.of_rules(own)
 	let run = match_run.run_of(g, w.seed, w.delay, w.record, w.role)
+	planet_water.setup(s, run)
+	matter_setup.heat_of(s, run, at => nature_setup.kelvins(g, at))?
+	matter_setup.ground_of(s, run)?
 	_systems(run, s, w.host)?
 	g.match_outcome = game_core.MatchOutcome { result: 0, tick: 0, blob: [] }
 	world.sys_creep(g)
@@ -281,6 +301,7 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
 	game.flush(g)
 	_ways(g, w.ways)
 	_kept(run, s)
+	if start.has_part(s, "physis") { nature_setup.setup(s, run, _book(data.write(whole))?)? }
 	match_run.finish_setup(run)
 	rule_scripts.begin(g, own)
 	return Played { run, g, s, placed }
@@ -326,4 +347,25 @@ test "a small match begins, a wrong one says why" {
 	assert steps[0]=="gameplayClock"&&steps[len(steps)-1]=="outcome"&&!contains(steps, "traffic")
 	assert m.run.ready&&match_run.checksum(m.run)!=0
 	if let _ = begin(_small("{\"size\":[12,12],\"terrain\":["+rows+"],"+players+",\"rules\":{\"types\":{}}}")) { assert false } else why { assert starts_with(why, "map rules.types: this block cannot be overridden") }
+}
+
+// The checksum is that of the C++ this comes from (engine/game/GameCore.cpp), which took the same map.
+test "a match with matter that melts, soft ground and nature" {
+	let heat = "{\"volumes\":[{\"at\":[9.5,0,10],\"size\":[1,1,4],\"cell\":0.5,\"ambient\":38,\"speed\":60,\"walls\":true,\"matter\":[{\"is\":\"water\",\"at\":[0,0,0],\"size\":[1,1,4],\"temperature\":4}],\"climate\":true}],\"sources\":[{\"at\":[1.5,0.8,3.5],\"radius\":3,\"temperature\":634,\"wind\":1}]}"
+	let ground = "{\"fields\":[{\"at\":[1,0,5],\"size\":[6,7],\"is\":\"mud\",\"depth\":0.4}],\"loads\":{\"tank\":{\"kind\":\"tracks\",\"mass\":22948}}}"
+	let physis = "{\"grid\":{\"originX\":0,\"originZ\":0,\"width\":13,\"height\":11,\"cellSizeMeters\":2,\"seed\":62},\"climate\":{\"baseTemperature\":-8,\"baseHumidity\":0.67},\"enableStorms\":true,\"storms\":[{\"id\":\"s\",\"kind\":\"Hurricane\",\"center\":[5,0,5],\"eyeRadiusMeters\":2,\"outerRadiusMeters\":12}],\"snowpack\":{\"topology\":\"plane\",\"snowfallMmPerHour\":60000},\"trackedFields\":true}"
+	let map_ = "{\"size\":[24,16],\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"terrain\":{\"rows\":["+join(array(16, "\"........................\""), ",")+"]},\"entities\":[{\"type\":\"walker\",\"player\":1,\"x\":7,\"y\":3},{\"type\":\"rock\",\"player\":1,\"x\":5,\"y\":13},{\"type\":\"rock\",\"player\":2,\"x\":1,\"y\":8}],\"heat\":"+heat+",\"ground\":"+ground+",\"physis\":"+physis+"}"
+	let m = begin(Wish { rules: "{\"victory\":{\"mode\":\"score\",\"seconds\":1000000,\"keyLoses\":false},\"types\":{\"walker\":{\"hp\":60,\"speed\":3,\"radius\":0.3},\"tank\":{\"hp\":200,\"speed\":2,\"radius\":0.6},\"rock\":{\"hp\":50,\"speed\":0}}}", map_, seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline })?
+	assert unchecked(u64(match_run.checksum(m.run)))==433308118526272052
+	let g = m.g
+	assert g.heat!=none&&g.soft_ground!=none&&g.nature!=none
+	for _ in 0..40 {
+		for x in m.run.systems {
+			if starts_with(x.name, "heat.")||starts_with(x.name, "ground.")||x.name=="physis" {
+				let go = x.run
+				go(g)
+			}
+		}
+	}
+	assert pairs.the(g.nature).tick==40&&len(pairs.the(g.soft_ground).walkers.data)>0
 }

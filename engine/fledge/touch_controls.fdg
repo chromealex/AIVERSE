@@ -1,0 +1,282 @@
+// Controls on the screen for a game that hears actions of InputFlow, on a phone, a tablet or in a browser with a touch screen: a stick that stands where the
+// thumb comes down, buttons that work the binding of an action, pedals; a drag anywhere else looks around. They act through input_hands.fdg, so
+// a game sees only actions.
+//
+// game.json "touchControls": {"show": "auto" | "always" | "never", "scale": 0.5..2, "lookSpeed": 0.1..10}, without it auto, 1 and 2.5.
+//
+// GPU-TWIN and SIMD: exempt: ten fingers.
+use flat_draw as fd
+use game_data as data
+use game_rows as rows
+use input_hands as hands
+use input_names as names
+use touch_screen as screen
+
+struct ScreenButton {
+	action, label: str
+	from_x, from_y: f32 // the corner or edge of the safe area that it belongs to: 0 left or top, 1 right or bottom
+	x, y: f32 // its middle from there, in points at scale 1
+	radius: f32
+	toggle: bool // a tap switches it on, the next one off
+	look: bool // dragging it looks around too: fire and aim with one thumb
+	throttle: f32 // of a pedal: 1 forward, -1 back; it has no action
+	plain: bool // the host draws it
+}
+
+fn button(action, label: str, from_x, from_y, x, y: f32) -> ScreenButton = ScreenButton { action, label, from_x, from_y, x, y, radius: 26.0, toggle: false, look: false, throttle: 0.0, plain: false }
+
+// The window in points and what its edges cover.
+value struct Screen {
+	wide, high: f32
+	left, top, right, bottom: f32
+	touch: bool // it is a touch screen
+}
+
+const AUTO = 0
+const ALWAYS = 1
+const NEVER = 2
+
+value struct _Finger {
+	id: long
+	x, y, last_x, last_y: f32
+	down: bool
+	seen: bool // by a frame
+	ends: bool // it came and went between two frames: pressed in the next one, let go in the one after
+}
+
+struct TouchControls {
+	show: int
+	forced: bool // NEMI_TOUCH_CONTROLS=1: on a computer too, where the left button of the mouse is a finger
+	size, look_speed: f32
+	buttons: [ScreenButton]
+	steers: bool // the stick only steers, pedals drive
+	memory: screen.TouchMemory?
+	fingers: [_Finger] // in the order of their ids
+	held: [bool]
+	stick: screen.TouchWay
+}
+
+fn controls(forced: bool) -> TouchControls {
+	return TouchControls { show: AUTO, forced, size: 1.0, look_speed: 2.5, buttons: [], steers: false, memory: none, fingers: [], held: [], stick: _no_way() }
+}
+
+fn _no_way() -> screen.TouchWay = screen.TouchWay { x: 0.0, y: 0.0, middle_x: 0.0, middle_y: 0.0, active: false }
+
+fn _number(d: rows.Doc, block: rows.At, name: str, other: f64) -> f32 {
+	let at = rows.value_of(d, block, name)
+	return f32(rows.kind_of(d, at)==data.NUMBER ? rows.number(d, at) : other)
+}
+
+fn configure(t: TouchControls, d: rows.Doc, block: rows.At) {
+	let show = rows.word(d, rows.value_of(d, block, "show"), "auto")
+	t.show = show=="always" ? ALWAYS : show=="never" ? NEVER : AUTO
+	t.size = min(max(_number(d, block, "scale", 1.0), 0.5), 2.0)
+	t.look_speed = min(max(_number(d, block, "lookSpeed", 2.5), 0.1), 10.0)
+}
+
+fn active(t: TouchControls, s: Screen) -> bool = t.forced||t.show==ALWAYS||t.show==AUTO&&s.touch
+
+// 1 on a phone that is held sideways, more on a tablet.
+fn scale(t: TouchControls, s: Screen) -> f32 = min(max(min(s.wide, s.high)/390.0, 0.7), 1.5)*t.size
+
+// What the player can do now, in every frame. Other buttons than before: all that was held is let go.
+fn set_buttons(t: TouchControls, buttons: [ScreenButton], steers: bool, h: hands.Hands, f: names.Flow) {
+	var same = steers==t.steers&&len(buttons)==len(t.buttons)
+	for i in 0..len(buttons) { same = same&&buttons[i].action==t.buttons[i].action&&buttons[i].throttle==t.buttons[i].throttle }
+	if !same { cancel(t, h, f) }
+	t.buttons = buttons
+	t.steers = steers
+}
+
+fn cancel(t: TouchControls, h: hands.Hands, f: names.Flow) {
+	for b in t.buttons { if b.throttle==0.0 { hands.press(h, f, b.action, false) } }
+	hands.lean(h, _ACROSS, 0.0)
+	hands.lean(h, _ALONG, 0.0)
+	t.fingers = []
+	t.memory = none
+	t.held = []
+	t.stick.x = 0.0
+	t.stick.y = 0.0
+	t.stick.active = false
+}
+
+const _ACROSS = 0 // axes of the left stick
+const _ALONG = 1
+
+// ---- fingers
+
+const _MOUSE: long = -1
+
+// True if it is for the controls.
+fn hear(t: TouchControls, s: Screen, e: hands.Told) -> bool {
+	if !active(t, s) { return false }
+	match e.kind {
+		hands.TOUCH_BEGIN => { _begin(t, e.finger, e.x, e.y) }
+		hands.TOUCH_MOVE => { if !_move(t, e.finger, e.x, e.y) { _begin(t, e.finger, e.x, e.y) } } // it was there before the controls or their buttons changed
+		hands.TOUCH_END => { _end(t, e.finger, e.x, e.y) }
+		hands.TOUCH_CANCEL => { _end(t, e.finger, e.x, e.y) }
+		_ => {
+			if s.touch||e.kind>hands.MOUSE_MOVE { return false }
+			if e.kind==hands.MOUSE_MOVE { _move(t, _MOUSE, e.x, e.y) } else if e.button==0 {
+				if e.kind==hands.MOUSE_DOWN { _begin(t, _MOUSE, e.x, e.y) } else { _end(t, _MOUSE, e.x, e.y) }
+			}
+		}
+	}
+	return true
+}
+
+fn _begin(t: TouchControls, id: long, x, y: f32) {
+	var at = 0
+	while at<len(t.fingers)&&t.fingers[at].id<id { at++ }
+	let new = _Finger { id, x, y, last_x: x, last_y: y, down: true, seen: false, ends: false }
+	if at<len(t.fingers)&&t.fingers[at].id==id { t.fingers[at] = new } else { insert(t.fingers, at, new) }
+}
+
+fn _move(t: TouchControls, id: long, x, y: f32) -> bool {
+	for i in 0..len(t.fingers) {
+		if t.fingers[i].id!=id { continue }
+		t.fingers[i].x = x
+		t.fingers[i].y = y
+		return true
+	}
+	return false
+}
+
+fn _end(t: TouchControls, id: long, x, y: f32) {
+	if !_move(t, id, x, y) { return }
+	for i in 0..len(t.fingers) {
+		if t.fingers[i].id==id { if t.fingers[i].seen { t.fingers[i].down = false } else { t.fingers[i].ends = true } }
+	}
+}
+
+// ---- a frame
+
+fn _layout(t: TouchControls, s: Screen) -> screen.TouchLayout {
+	let l = screen.plain()
+	let k = scale(t, s)
+	push(l.sticks, screen.TouchStick {
+		x: s.left+108.0*k, y: s.high-s.bottom-104.0*k, radius: 62.0*k, dead: 0.05, left: 0.0, top: s.high*0.3, right: s.wide*0.42, bottom: s.high, floating: true
+	})
+	for b in t.buttons {
+		push(l.buttons, screen.TouchButton {
+			x: s.left+(s.wide-s.left-s.right)*b.from_x+b.x*k, y: s.top+(s.high-s.top-s.bottom)*b.from_y+b.y*k, radius: b.radius*k, toggle: b.toggle
+		})
+	}
+	return l
+}
+
+// Once a frame, before `pads` of input_hands.fdg and the frame of InputFlow.
+fn act(t: TouchControls, s: Screen, h: hands.Hands, f: names.Flow, seconds: f32) {
+	if !active(t, s) { return }
+	let l = _layout(t, s)
+	let m = t.memory??screen.begin(l)
+	t.memory = m
+	let done = screen.update(l, m, map(t.fingers, x => screen.ScreenFinger { id: x.id, x: x.x, y: x.y, down: x.down }), seconds)
+	var look_x: f32 = 0.0
+	var look_y: f32 = 0.0
+	let there: [_Finger] = []
+	for given in t.fingers {
+		var x = given
+		if x.seen&&_looks(t, m, x.id) {
+			look_x += x.x-x.last_x
+			look_y += x.y-x.last_y
+		}
+		x.last_x = x.x
+		x.last_y = x.y
+		x.seen = true
+		if !x.down { continue }
+		if x.ends { x.down = false }
+		push(there, x)
+	}
+	t.fingers = there
+	if look_x!=0.0 { names.move(f, names.control(hands.MOUSE_AXIS, 0, 0), look_x*t.look_speed) }
+	if look_y!=0.0 { names.move(f, names.control(hands.MOUSE_AXIS, 1, 0), look_y*t.look_speed) }
+	t.stick = done.sticks[0]
+	if t.steers { t.stick.y = 0.0 }
+	var throttle: f32 = 0.0
+	t.held = map(done.buttons, x => x.held)
+	for i in 0..len(t.buttons) {
+		let b = t.buttons[i]
+		if b.throttle==0.0 { hands.press(h, f, b.action, t.held[i]) } else if t.held[i] { throttle += b.throttle }
+	}
+	hands.lean(h, _ACROSS, t.stick.x)
+	hands.lean(h, _ALONG, -min(max(t.stick.y+throttle, -1.0), 1.0)) // on a gamepad down is more
+}
+
+fn _looks(t: TouchControls, m: screen.TouchMemory, id: long) -> bool {
+	for x in m._fingers { if x.id==id { return x.stick<0&&(x.button<0||t.buttons[x.button].look) } }
+	return false
+}
+
+// ---- how they look
+
+fn draw(t: TouchControls, s: Screen, d: fd.FlatDraw) {
+	if !active(t, s) { return }
+	let l = _layout(t, s)
+	let k = l.sticks[0]
+	let on = t.stick.active
+	let x = on ? t.stick.middle_x : k.x
+	let y = on ? t.stick.middle_y : k.y
+	fd.room(d)
+	fd.disc(d, x, y, k.radius, fd.rgba(12, 16, 22, 70), 48)
+	fd.room(d)
+	fd.circle(d, x, y, k.radius, fd.rgba(255, 255, 255, on ? 150 : 90), 48, 2.0)
+	fd.room(d)
+	fd.disc(d, x+t.stick.x*k.radius, y-t.stick.y*k.radius, k.radius*0.42, fd.rgba(255, 255, 255, on ? 170 : 90), 32)
+	for i in 0..len(t.buttons) {
+		if t.buttons[i].plain { continue }
+		let b = l.buttons[i]
+		let held = i<len(t.held)&&t.held[i]
+		fd.room(d)
+		fd.disc(d, b.x, b.y, b.radius, held ? fd.rgba(120, 200, 255, 150) : fd.rgba(12, 16, 22, 110), 32)
+		fd.room(d)
+		fd.circle(d, b.x, b.y, b.radius, fd.rgba(255, 255, 255, held ? 220 : 120), 32, 1.5)
+		let text = t.buttons[i].label
+		var size = min(d.size, b.radius*0.8)
+		let wide = fd.measure(d, size, text).wide
+		let most = b.radius*1.75
+		if wide>most { size *= most/wide } // long words in some languages
+		let is = fd.measure(d, size, text)
+		fd.write(d, size, b.x-is.wide/2.0, b.y-is.high/2.0, fd.rgba(255, 255, 255, 235), text)
+	}
+}
+
+// For panels that have to stay clear of the controls: the upper end of the stick and the left end of the upper buttons.
+fn stick_top(t: TouchControls, s: Screen) -> f32 = s.high-s.bottom-166.0*scale(t, s)
+
+fn upper_left(t: TouchControls, s: Screen) -> f32 {
+	var left = s.wide-s.right
+	for b in t.buttons { if b.from_y==0.0 { left = min(left, s.left+(s.wide-s.left-s.right)*b.from_x+(b.x-b.radius)*scale(t, s)) } }
+	return left
+}
+
+fn _phone() -> Screen = Screen { wide: 844.0, high: 390.0, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, touch: true }
+
+fn _finger(kind: int, id: long, x, y: f32) -> hands.Told {
+	var e = hands.told(kind, x, y)
+	e.finger = id
+	return e
+}
+
+test "a stick, a pedal and a short tap" {
+	let t = controls(false)
+	let f = names.input()
+	let h = hands.hands()
+	let s = _phone()
+	assert scale(t, s)==1.0&&!hear(t, s, hands.told(hands.KEY_DOWN, 0.0, 0.0))
+	var gas = button("", "Gas", 1.0, 1.0, -60.0, -60.0)
+	gas.throttle = 1.0
+	set_buttons(t, [gas, button("Fire", "Fire", 1.0, 0.0, -60.0, 60.0)], true, h, f)
+	assert hear(t, s, _finger(hands.TOUCH_BEGIN, 4, 100.0, 300.0))
+	act(t, s, h, f, 0.016)
+	hear(t, s, _finger(hands.TOUCH_MOVE, 4, 162.0, 300.0))
+	hear(t, s, _finger(hands.TOUCH_BEGIN, 5, 784.0, 330.0))
+	hear(t, s, _finger(hands.TOUCH_END, 5, 784.0, 330.0))
+	act(t, s, h, f, 0.016)
+	assert h.axes[_ACROSS]>0.999&&h.axes[_ALONG]==-1.0&&t.held[0]&&len(t.fingers)==2 // came and went between two frames
+	act(t, s, h, f, 0.016)
+	assert h.axes[_ALONG]==0.0&&!t.held[0]&&len(t.fingers)==1
+	assert upper_left(t, s)==758.0&&stick_top(t, s)==224.0
+	set_buttons(t, [], false, h, f)
+	assert h.axes[_ACROSS]==0.0&&len(t.fingers)==0
+}

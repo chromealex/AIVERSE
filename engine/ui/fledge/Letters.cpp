@@ -197,7 +197,7 @@ int UiFontEngine::GenerateString(Rml::RenderManager& rm, Rml::FontFaceHandle han
         Rml::TexturedMesh mesh;
         mesh.texture = state_->picture(rm, m[0], m[1], {int(uint32_t(m[2])), int(m[2] >> 32)});
         Rml::ColourbPremultiplied tint;
-        std::memcpy(&tint, &m[3], 4);
+        std::memcpy(static_cast<void*>(&tint), &m[3], 4);
         auto& to = mesh.mesh;
         to.vertices.reserve(size_t(m[4]) * 4);
         to.indices.reserve(size_t(m[4]) * 6);

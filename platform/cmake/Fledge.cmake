@@ -21,6 +21,7 @@ list(REMOVE_ITEM _parts ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/VulkanDevice.cpp) 
 list(REMOVE_ITEM _parts ${NEMI_FLEDGE_ROOT}/engine/game/fledge/MatchCrossing.cpp ${NEMI_FLEDGE_ROOT}/engine/game/fledge/MatchSession.cpp)   # of nemi_game
 list(REMOVE_ITEM _parts ${NEMI_FLEDGE_ROOT}/engine/ui/fledge/Tree.cpp ${NEMI_FLEDGE_ROOT}/engine/ui/fledge/Renderer.cpp ${NEMI_FLEDGE_ROOT}/engine/ui/fledge/Letters.cpp
     ${NEMI_FLEDGE_ROOT}/engine/ui/fledge/Linear.cpp)   # of nemi_ui
+list(REMOVE_ITEM _parts ${NEMI_FLEDGE_ROOT}/engine/animation/fledge/Sections.cpp)   # of nemi_models
 add_library(nemi_fledge STATIC EXCLUDE_FROM_ALL ${_parts})   # built for what links it
 target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
 # Walls of caves are bodies of the physics; its headers are enough.
@@ -74,7 +75,7 @@ function(nemi_fledge_add_c target name file)
     if(EMSCRIPTEN)
         # The runtime's form for WebAssembly. Without SIMD and LTO, as Clang else gives functions vector parameters, and
         # setjmp calls such functions through JavaScript, which cannot pass them on.
-        list(APPEND _flags -D__wasi__ -mno-simd128 -fno-lto -include ${NEMI_FLEDGE_ROOT}/engine/fledge/WebRandom.h)
+        list(APPEND _flags -D__wasi__ -mno-simd128 -fno-lto)
     elseif(ANDROID)
         # The runtime can start programs (posix_spawn, from Android 9), which a game never asks for: weak where it is missing.
         list(APPEND _flags -D__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__)

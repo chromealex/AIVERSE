@@ -1,0 +1,188 @@
+// What the card binds for each of many commands that it writes itself: pictures and numbers of a material as they were when the commands
+// were made (engine/render/GpuMaterialResourceTable.h). Before the commands run, every thing is compared with its entry again. The table
+// keeps only numbers of textures: who made them has to ask `uses` before one is destroyed.
+// GPU-TWIN: exempt, decides what the card is told. SIMD: exempt, short rows compared once for a thing
+use encoding
+use material_match
+use model_batches
+
+const MOST = 4096 // entries of one picture
+const _GRAPH = 4
+const _PICTURES = 6
+const _ROWS = 36
+const _LAYERS = 16
+
+struct Bound {
+	graph: [int] // four textures, 0 after `graph_count`
+	graph_count: int
+	cover: int // the texture with the alpha alone, or 0
+	real: bool // the six textures and the nine rows of the material are its own
+	pictures: [int]
+	rows: [f32]
+	paged: model_batches.Paged?
+}
+
+// Good for one picture only.
+value struct Ticket {
+	frame: long
+	turn: u64
+	index: int
+}
+
+struct Table {
+	turn: u64 // begins of pictures
+	frame: long
+	entries: [Bound]
+	by_number: {u64: [int]}
+}
+
+fn table() -> Table = Table { turn: 0, frame: 0, entries: [], by_number: {} }
+
+fn no_ticket() -> Ticket = Ticket { frame: 0, turn: 0, index: -1 }
+
+fn nothing_bound() -> Bound {
+	return Bound { graph: array(_GRAPH, 0), graph_count: 0, cover: 0, real: false, pictures: array(_PICTURES, 0), rows: array(_ROWS, f32(0.0)), paged: none }
+}
+
+// All tickets that were given are void, even for the same picture. Frame 0: nothing can be put in.
+fn begin(t: Table, frame: long) {
+	t.turn += 1
+	t.frame = frame
+	t.entries = []
+	t.by_number = {}
+}
+
+fn is_given(t: Ticket) -> bool = t.frame!=0&&t.turn!=0&&t.index>=0
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _pages_good(p: model_batches.Paged) -> bool {
+	if p.pages==0||p.table==0||p.layer<0||p.layer>=_LAYERS||!_finite(p.border)||p.border<0.0||p.across<0||p.across>2||p.down<0||p.down>2 { return false }
+	if p.levels==0 { return p.taps==1 }
+	return p.levels>=1&&p.levels<=30&&_finite(p.width)&&p.width>0.0&&_finite(p.height)&&p.height>0.0&&_finite(p.bias)&&
+		(p.taps==1||p.taps==2||p.taps==4||p.taps==8)
+}
+
+fn is_good(b: Bound) -> bool {
+	if b.graph_count<0||b.graph_count>_GRAPH||b.graph_count>0&&!b.real { return false }
+	for i in 0.._GRAPH { if (b.graph[i]!=0)!=(i<b.graph_count) { return false } }
+	for p in b.pictures { if (p!=0)!=b.real { return false } }
+	for x in b.rows { if b.real ? !_finite(x) : x!=0.0 { return false } }
+	if let p = b.paged { return _pages_good(p) }
+	return true
+}
+
+fn _same_row(a, b: [int]) -> bool {
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+// The part that is the material's own is the same.
+fn same_material(a, b: Bound) -> bool {
+	if !_same_row(a.pictures, b.pictures) { return false }
+	for i in 0.._ROWS { if a.rows[i]!=b.rows[i] { return false } }
+	return same_graph(a, b)
+}
+
+fn same_graph(a, b: Bound) -> bool = a.graph_count==b.graph_count&&_same_row(a.graph, b.graph)
+
+fn same(a, b: Bound) -> bool = a.cover==b.cover&&a.real==b.real&&same_material(a, b)&&model_batches.same_pages(a.paged, b.paged)
+
+fn _bits(x: f32) -> u64 = x==0.0 ? 0 : u64(encoding.f32_bits(f64(x)))
+
+// The same for equal pages.
+fn number_of_pages(p: model_batches.Paged) -> u64 {
+	var h: u64 = 14695981039346656037
+	for v in [p.pages, p.table, p.layer, p.across, p.down, p.levels, p.taps] { h = material_match.mix(h, u64(v)) }
+	for x in [p.border, p.width, p.height, p.bias] { h = material_match.mix(h, _bits(x)) }
+	return h
+}
+
+fn _number(b: Bound) -> u64 {
+	var h: u64 = 14695981039346656037
+	for v in [b.graph_count, b.cover, b.real ? 1 : 0] { h = material_match.mix(h, u64(v)) }
+	for v in b.graph { h = material_match.mix(h, u64(v)) }
+	if b.real {
+		for v in b.pictures { h = material_match.mix(h, u64(v)) }
+		for x in b.rows { h = material_match.mix(h, _bits(x)) }
+	}
+	if let p = b.paged { h = material_match.mix(h, number_of_pages(p)) }
+	return h
+}
+
+// The entry for it, a new one if there is none. No ticket: something of it is missing, or there is no room.
+fn put(t: Table, b: Bound) -> Ticket {
+	if t.frame==0||!is_good(b) { return no_ticket() }
+	let n = _number(b)
+	if !has(t.by_number, n) { t.by_number[n] = [] }
+	let there = t.by_number[n]
+	for i in there { if same(t.entries[i], b) { return Ticket { frame: t.frame, turn: t.turn, index: i } } }
+	if len(t.entries)>=MOST { return no_ticket() }
+	push(there, len(t.entries))
+	push(t.entries, b)
+	return Ticket { frame: t.frame, turn: t.turn, index: len(t.entries)-1 }
+}
+
+fn entry(t: Table, k: Ticket) -> Bound? {
+	return is_given(k)&&k.frame==t.frame&&k.turn==t.turn&&k.index<len(t.entries) ? t.entries[k.index] : none
+}
+
+// What the thing would get now is still what the commands were made with.
+fn holds(t: Table, k: Ticket, now: Bound) -> bool {
+	if !is_good(now) { return false }
+	if let e = entry(t, k) { return same(e, now) }
+	return false
+}
+
+fn uses(t: Table, texture: int) -> bool {
+	if texture==0 { return false }
+	for e in t.entries {
+		if e.cover==texture { return true }
+		if let p = e.paged { if p.pages==texture||p.table==texture { return true } }
+		for v in e.pictures { if v==texture { return true } }
+		for v in e.graph { if v==texture { return true } }
+	}
+	return false
+}
+
+fn _some(picture: int) -> Bound {
+	let b = nothing_bound()
+	b.real = true
+	for i in 0.._PICTURES { b.pictures[i] = picture+i }
+	b.rows[3] = 0.5
+	return b
+}
+
+test "equal materials share an entry, and tickets end with the picture" {
+	let t = table()
+	assert !is_given(put(t, _some(1)))
+	begin(t, 7)
+	let a = put(t, _some(1))
+	assert is_given(a)&&put(t, _some(1)).index==a.index&&put(t, _some(2)).index==1
+	assert holds(t, a, _some(1))&&!holds(t, a, _some(2))
+	assert uses(t, 7)&&!uses(t, 8)&&!uses(t, 0)
+	begin(t, 7)
+	assert entry(t, a)==none&&!holds(t, a, _some(1))
+}
+
+test "what is incomplete gets no ticket" {
+	let t = table()
+	begin(t, 1)
+	let hole = _some(1)
+	hole.pictures[2] = 0
+	let wild = _some(1)
+	wild.rows[0] = f32(1.0)/f32(0.0)
+	let graph = _some(1)
+	graph.graph_count = 1
+	let stray = nothing_bound()
+	stray.pictures[0] = 3
+	for b in [hole, wild, graph, stray] { assert !is_given(put(t, b)) }
+	assert is_given(put(t, nothing_bound()))
+}
+
+test "the table has an end" {
+	let t = table()
+	begin(t, 1)
+	for i in 0..MOST { assert is_given(put(t, _some(1+i*_PICTURES))) }
+	assert !is_given(put(t, _some(1000000)))&&is_given(put(t, _some(1)))
+}

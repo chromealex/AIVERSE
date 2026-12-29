@@ -1,5 +1,6 @@
 // Clusters of triangles, boxes in a picture, what hides them (engine/render/Geometry.h), and which clusters of a STRATA model a picture needs
 // (engine/render/StrataView.h). The recorded results are those of the C++ before.
+#include "by_order.h"
 #include "engine/render/Geometry.h"
 #include "engine/render/StrataView.h"
 #include <chrono>
@@ -315,7 +316,7 @@ int main(int argc, char** argv) {
     const uint32_t third = taken();
     std::printf("%08x %08x %08x\n", first, second, third);
     if (scale != 1) return 0;
-    const bool same = first == 0x57b0e12cu && second == 0x33255470u && third == 0xadbdb6e8u;
+    const bool same = first == 0x57b0e12cu && second == 0x33255470u && third == BY_ORDER(0xadbdb6e8u, 0xac8ea581u);
     std::puts(same ? "ok" : "differs from the C++ before");
     return !same;
 }

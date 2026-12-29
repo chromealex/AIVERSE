@@ -1,6 +1,7 @@
 #pragma once
 #include "PhysicsBindings.h"
 #include "engine/game/GameCore.h"
+#include "engine/game/fledge/MatchSession.h"
 #include "engine/mechanics/UmbraSupport.h"
 
 namespace nemi::lib::mechanics::authoring {
@@ -126,7 +127,8 @@ inline void guide(Simulation& sim, Entity source, MagnetGrip& grip) {
     auto& host = game::hostOf(sim);
     const auto& grid = host.state(sim).grid;
     if (!grid.inside(grid.cellX(goal.x),grid.cellY(goal.z))) { grip = {}; return; }
-    host.moveTo(sim,target,goal,0_fx);
+    game::callMatch(sim,game::MatchCall::MoveTo,game::MatchArgs{}.add(target).add(goal).add(0_fx));
+    sim.settle();   // the loop of step() goes on over the pools of the world
 }
 inline void step(Simulation& sim) {
     auto& world = sim.world();

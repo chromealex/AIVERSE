@@ -2376,10 +2376,10 @@ v3 = v4;
 }
 
 if ((v3 < 0)) {
-tn_arr * t_11 = tn_del_arr_new(0, 0, 4, 5136, 16978542764);
+tn_arr * t_11 = tn_del_arr_new(0, 0, 4, 5149, 16978542764);
 return t_11;
 }
-tn_arr * t_12 = tn_del_arr_new(0, 1, 4, 5136, 16978542766);
+tn_arr * t_12 = tn_del_arr_new(0, 1, 4, 5149, 16978542766);
 ((int32_t *)t_12->p)[0] = v3;
 v6 = t_12;
 int64_t t_13 = (int64_t)v3;
@@ -2433,7 +2433,7 @@ S_view_fields_Block * t_1 = f_open_view_fields(v0, ((S_game_rows_At){ .f0 = 0 })
 v5 = t_1;
 uint8_t t_2 = f_is_object_view_fields(v0, ((S_game_rows_At){ .f0 = 0 }));
 v6 = t_2;
-tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5139, 16978542778);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5152, 16978542778);
 v7 = t_3;
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_4 = tn_arr_new(0, 8, 16978542779);
@@ -4655,7 +4655,7 @@ tn_arr * v3;
 tn_arr * v4;
 int32_t v5;
 tn_str * v6;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5136, 16978543366);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5149, 16978543366);
 v2 = t_1;
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_2 = tn_arr_new(0, 8, 16978543367);
@@ -6733,7 +6733,9 @@ __attribute__((visibility("default"))) void nemi_fdg_unit_step(int32_t fl_a0, fl
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_unit_state(UnitMotion fl_a0, int32_t fl_a1, bool fl_a2) {
-	tn_lib_ok();
-	int32_t x = f_unit_state(fl_in_UnitMotion(fl_a0), (int32_t)(fl_a1), (uint8_t)((fl_a2) != 0));
-	return (int32_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int32_t x = f_unit_state(fl_in_UnitMotion(fl_a0), (int32_t)(fl_a1), (uint8_t)((fl_a2) != 0));
+		return (int32_t)(x);
+	}
 }

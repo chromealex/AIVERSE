@@ -1,0 +1,26 @@
+// Pairs of triangles on the GPU (engine/physics/MeshPairCompute.h), with the kernels engine/compute/shaders/triangle_pairs.fdg, in rows of four floats.
+// Part: the first triangle, the second as the first sees it, the way between their middles; gives the axis and in w how far they are apart.
+// Meet: six places at the start and six at the end, the skin in the first w; gives the last axis and the part of the way, 1 if they do not meet.
+// Bounce: speed and what one mass does, axis, both arms with what the inertia does, bounce and friction; gives the impulse.
+use box_gpu
+use gpu
+use gpu_kernels
+
+enum PairWork { Part, Meet, Bounce }
+
+const KERNELS = 3
+
+fn make(g: gpu.Gpu, source: fn(int) -> ptr) -> [u32] = gpu_kernels.make(g, KERNELS, "Mesh pairs", source)
+
+fn bytes(what: PairWork) -> long = what==PairWork.Part ? 112 : what==PairWork.Meet ? 192 : 80
+
+// `kernels` as `make` gives them. After false ask the processor.
+fn work(g: gpu.Gpu, kernels: [u32], what: PairWork, asked, answers: int, count: long) -> bool {
+	let at = what==PairWork.Part ? 0 : what==PairWork.Meet ? 1 : 2
+	if count<=0||count>4294967295||len(kernels)!=KERNELS||kernels[at]==0||!box_gpu.fit(g, [asked, answers], [count*bytes(what), count*16]) { return false }
+	return gpu.run(g, int(kernels[at]), [asked, answers], [count, 0, 0, 0], count, 1)
+}
+
+test "bytes of a pair" {
+	assert bytes(PairWork.Part)==7*16&&bytes(PairWork.Meet)==12*16&&bytes(PairWork.Bounce)==5*16
+}

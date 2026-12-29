@@ -1,0 +1,155 @@
+// What rules ask of careers, premises, traffic and its services beyond one call. All else is called where it is: career.fdg, commerce.fdg, prompts.fdg,
+// traffic.fdg, traffic_city.fdg, and the components of service_state.fdg are read by pools.look.
+use game/career
+use game/commerce
+use game/direct_control
+use game/game
+use game/game_core
+use game/num
+use game/pairs
+use game/pools
+use game/rule_scripts as rules
+use game/service_state
+use game/sides
+use game/traffic
+use game/traffic_city
+use game/vec
+
+fn career_of(g: game.Game, id: str) -> int {
+	let at = career.career_rules(g)==none ? -1 : career.career_index(g, id)
+	if at<0 { rules.mistake(g, "career: unknown career '"+id+"'") }
+	return at
+}
+
+// --- premises
+
+// The player behind an account of a match: 0 for no account, 255 while they are away.
+fn seat_of(g: game.Game, record: int) -> int {
+	if record==0 { return 0 }
+	let s = commerce.commerce_slot_of(g, record)
+	return s!=0 ? s : 255
+}
+
+// Day, week and day of the week, all from 1, and the part of the day that is over.
+struct Clock {
+	day, week, weekday: long
+	time: num.Num
+}
+fn clock(g: game.Game) -> Clock? {
+	if let c = commerce.commerce_rules(g) {
+		let d = commerce.commerce_day(g)
+		return Clock { day: d+1, week: d/c.week_days+1, weekday: d%c.week_days+1, time: num.part(num.of(g.tick%c.day_ticks), c.day_ticks) }
+	}
+	return none
+}
+
+// The parameter of a "commerce" command; -1 for a deal that names nothing. `value` is an amount, a business or an offer.
+fn deal(op: commerce.CommerceOp, premise: int, value: long) -> long {
+	if premise<0||value<0 { return -1 }
+	return long(commerce.ordinal_commerce_op(op))|(long(premise)&0xFFFF)<<8|value<<24
+}
+
+// --- traffic
+
+fn _city(g: game.Game) -> traffic.TrafficData? {
+	if let t = traffic.traffic_data(g) { if traffic.traffic_active(t) { return t } }
+	return none
+}
+
+// The light at a place for whoever drives along the road there; none where no lights are.
+fn light(g: game.Game, x, z: num.Num) -> traffic.TrafficLight? {
+	if let t = _city(g) {
+		let cx = num.floored(x)
+		let cz = num.floored(z)
+		if cx>=0&&cz>=0&&cx<t.net.w&&cz<t.net.h {
+			let piece = t.net.piece_at[int(cz)*t.net.w+int(cx)]
+			if piece>=0 { return light_along(g, x, z, t.net.pieces[piece].axis) }
+		}
+		return light_along(g, x, z, traffic.TrafficAxis.X)
+	}
+	return none
+}
+fn light_along(g: game.Game, x, z: num.Num, axis: traffic.TrafficAxis) -> traffic.TrafficLight? {
+	if let t = _city(g) {
+		let j = traffic.traffic_junction_at(t, x, z)
+		if j>=0&&t.net.junctions[j].signal { return traffic.traffic_light(g, j, axis) }
+	}
+	return none
+}
+
+// Something has happened (`traffic.INCIDENT_...`): the services answer. The number of the incident, 0 if nobody cares. A fire gets its flames.
+fn report(g: game.Game, kind: int, p: vec.V3, offender: pools.Entity) -> long {
+	if let t = _city(g) {
+		var subject = pools.nobody()
+		if kind==traffic.INCIDENT_FIRE&&t.rules.incidents.fire!=65535 {
+			subject = game_core.spawn_(g, t.rules.incidents.fire, 0, vec.V3 { x: p.x, y: num.zero(), z: p.z }, false)
+		}
+		return traffic_city.traffic_report(g, kind, vec.V2 { x: p.x, y: p.z }, subject, offender, false)
+	}
+	return 0
+}
+
+// --- services
+
+fn _there(g: game.Game, e: pools.Entity) -> bool = traffic.traffic_data(g)!=none&&pools.alive(g.living, e)
+
+fn _passenger(g: game.Game, e: pools.Entity) -> int {
+	if !_there(g, e) { return -1 }
+	if !pools.has(g.service_passenger, e) { pools.place(g.service_passenger, e, service_state.new_service_passenger()) }
+	return pools.row(g.service_passenger, e)
+}
+
+// Takes a person over from the pedestrians; 0 gives them back.
+fn claim(g: game.Game, e: pools.Entity, by: int) {
+	let i = _passenger(g, e)
+	if i<0 { return }
+	g.service_passenger.data[i].claim = clamp(by, 0, 255)
+	if by<=0 { g.service_passenger.data[i].aboard = false }
+}
+fn board(g: game.Game, e: pools.Entity, aboard: bool) {
+	let i = _passenger(g, e)
+	if i>=0 { g.service_passenger.data[i].aboard = aboard }
+}
+// Sends a claimed person along the sidewalks; `request` is a new number above 0 for each walk.
+fn walk(g: game.Game, e: pools.Entity, request: int, x, z: num.Num) {
+	let i = _passenger(g, e)
+	if i<0 { return }
+	g.service_passenger.data[i].walk_request = max(request, 0)
+	g.service_passenger.data[i].walk_x = x
+	g.service_passenger.data[i].walk_z = z
+}
+
+// Above 0 on, below 0 off, 0 as the car itself does.
+fn signals(g: game.Game, car: pools.Entity, beacon, siren: int) {
+	if !_there(g, car) { return }
+	if beacon==0&&siren==0 {
+		pools.drop(g.vehicle_signals, car)
+		return
+	}
+	pools.place(g.vehicle_signals, car, service_state.VehicleSignals { beacon: clamp(beacon, -1, 1), siren: clamp(siren, -1, 1) })
+}
+// 0 closed, -1 open on the left, 1 on the right.
+fn door(g: game.Game, car: pools.Entity, open: int) {
+	if _there(g, car) { pools.place(g.vehicle_door, car, service_state.VehicleDoor { open: clamp(open, -1, 1) }) }
+}
+// The rules do the work of the crew at the scene, until `on` is false.
+fn hold(g: game.Game, car: pools.Entity, on: bool) {
+	if !_there(g, car) { return }
+	if !on { pools.drop(g.service_hold, car) } else if !pools.has(g.service_hold, car) { pools.place(g.service_hold, car, service_state.new_service_hold()) }
+}
+
+fn set_citizen(g: game.Game, id: int, held, off: bool, journey: int) {
+	if traffic.traffic_data(g)==none { return }
+	if let s = traffic.traffic_store(g) {
+		if id<0||id>=len(s.citizens) { return }
+		s.citizens[id].held = held
+		s.citizens[id].off = off
+		s.citizens[id].journey = clamp(journey, 0, 2)
+	}
+}
+
+// Whether rules move the hero of a player, not the player.
+fn control(g: game.Game, player: int, held: bool) {
+	if direct_control.direct_control_rules(g)==none||player<=0||player>=sides.sides_of(g, g.direct_control_pilot) { return }
+	sides.of(g, g.direct_control_pilot, player).control_held = held
+}

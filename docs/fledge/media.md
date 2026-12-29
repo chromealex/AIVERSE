@@ -338,7 +338,7 @@ finds the classes of the frameworks while the program runs, so one C file serves
 - Make a handler once, keep it with `js.callback` and bind what it serves with `Function.bind` (`web/tools.fdg`). A handler made for each call dies.
 - What the page throws comes back as a value from `web/attempt.js`. Bytes go straight into the memory that the C++ gives (`room`).
 - `web::breathe()` frees what handlers left. 40,000 messages of a socket and 4000 requests leave the memory where it was.
-- `engine/fledge/WebRandom.h` gives `arc4random` to the C of Fledge: Emscripten has none, and the engine did not compile for the web without it.
+- The C of Fledge asks Emscripten for `getentropy` since Fledge daf7494932, so the engine needs no `arc4random` of its own for the web.
 - Tests in Chromium: `tests/web/network` (35 cases), `tests/web/page` (321 lines), `tests/web/video` (748) and `tests/web/xr` (310), each with `build.sh`, `run.mjs` and the results of the old code.
 - Other than before: after WebGPU gives way to WebGL2 a key is reported once, not twice. An event of a plugin with `null` as data gives `{}`. An answer
   that a plugin refuses may come two steps of the promise queue earlier.
@@ -414,6 +414,36 @@ the Studio. `SoundDevice.c` joins the build (`platform/cmake/Fledge.cmake`, libr
 - `engine/audio/speech/NeuralVoice.cpp`: `neural_voice.fdg`
 - `engine/audio/speech/Speech.h`: `speech.fdg`
 - `engine/audio/fledge/Speech.cpp`: `speech.fdg`
+- `engine/net/Conn.h`: `net_conn.fdg`
+- `engine/net/Loopback.cpp`: `net_conn.fdg`
+- `engine/net/NetEnd.cpp`: `net_udp.fdg`
+- `engine/net/Udp.h`: `net_udp.fdg`
+- `engine/net/SecureUdp.h`: `net_udp.fdg`
+- `engine/net/Datagram.h`: `net_udp.fdg`
+- `engine/net/SimNet.h`: `net_sim.fdg`
+- `engine/net/SimNet.cpp`: `net_sim.fdg`
+- `engine/net/MatchTicket.h`: `net_tickets.fdg`
+- `engine/net/MatchTicket.cpp`: `net_tickets.fdg`
+- `engine/net/Crypto.h`: `net_tickets.fdg`
+- `engine/net/Crypto.cpp`: `net_tickets.fdg`
+- `engine/net/WebSocket.h`: `net_ways.fdg`
+- `engine/net/WebSocket.cpp`: `net_ways.fdg`
+- `engine/net/Socket.h`: `net_ways.fdg`
+- `engine/net/Socket.cpp`: `net_ways.fdg`
+- `engine/net/LanDiscovery.h`: `net_ways.fdg`
+- `engine/net/LanDiscovery.cpp`: `net_ways.fdg`
+- `engine/net/PlainHttp.h`: `net_ways.fdg`
+- `engine/net/PlainHttp.cpp`: `net_ways.fdg`
+- `engine/net/server/Server.h`: `match_host.fdg`
+- `engine/net/server/Server.cpp`: `match_host.fdg`
+- `engine/net/server/ServerInternal.h`: `match_house.fdg`
+- `engine/net/server/ServerMatch.cpp`: `match_play.fdg`
+- `engine/net/server/ServerHosted.cpp`: `match_hosted.fdg`
+- `engine/net/server/ServerReserved.cpp`: `match_guests.fdg`
+- `engine/net/server/ServerVoice.cpp`: `match_host.fdg`
+- `engine/net/server/Matchmaker.cpp`: `match_guests.fdg`
+- `engine/net/server/BattleControl.h`: `match_ports.fdg`
+- `engine/net/server/BattleControl.cpp`: `battle_control.fdg`
 - `engine/platform/input/InputFlow.cpp`: `input_names.fdg`
 - `engine/platform/input/InputFlowCore.h`: `input_names.fdg`
 - `engine/platform/input/TouchMotion.h`: `input_hands.fdg`

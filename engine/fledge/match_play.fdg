@@ -1,0 +1,770 @@
+// Matches on the server (match_fdg): the relay of input. A tick is final when every player who is there sent input for it, or when its
+// time and the tolerance for lag are over; input that comes later goes into the next tick, so nobody waits longer for one who lags.
+// Who gets what and when is decided in match_relay.fdg, the end of a match is in match_end.fdg.
+// GPU-TWIN: exempt — a few players for each match.
+// SIMD: exempt — commands are copied by memcpy.
+use match_bytes as bytes
+use match_end
+use match_hosted
+use match_house as house
+use match_queue
+use match_relay
+
+const EMPTY = 0 // who controls a seat
+const PERSON = 1
+const COMPUTER = 2
+
+const MOST_COMMANDS = 64 // of a player for a tick
+const MOST_UNITS = 2000
+const FAR: long = 2000 // ticks that input may be ahead
+const MOST_VOTED = 10000
+const MOST_EDITS = 512
+const MOST_EDIT_NUMBERS = 1048576
+const MACHINE_STEPS = 8 // ticks at once with a machine that plays along
+const BEAT: long = 250 // ms
+
+fn new_member(slot: int) -> house.Member {
+	return house.Member { slots: [], waits: [], first: 0, input: bytes.bag(), used: 0, report: [], dropped: 0 }
+}
+
+fn add_member(m: house.Match, who: long, slot: int, next: long) {
+	push(m.seats, match_relay.RelaySeat {
+		hash: 0, client: who, next, sent: 0, tick: 0, speed: house.USUAL, result: 0, slot, slots: slot!=0 ? 1 : 0, connected: true, left: false, synced: true,
+		reported: false, here: false
+	})
+	let x = new_member(slot)
+	if slot!=0 { push(x.slots, slot) }
+	push(m.members, x)
+}
+
+fn _seat_command(m: house.Match, slot, who: int) {
+	bytes.new_command(m.carry, 0, house.SEAT_COMMAND, slot, 2, who, 0)
+}
+
+fn start(h: house.House, r: house.Room) {
+	let seed = match_hosted.seed_of(r)
+	let m = house.Match {
+		seed: seed!=0 ? seed : house.random(h)>>1, start: h.now,
+		clock: match_queue.HostClock { ms: h.now, tick: 0, rate: house.USUAL, ticks: r.rules.ticks, frozen: false },
+		pause: match_relay.RelayPause { at: 0, next: 0, by: 0, paused: false, gone: false }, paused_slot: 0, paused_name: [], patch: bytes.bag(), patches: 0,
+		patch_numbers: 0, players: [], sides: [], seats: [], members: [], next: 0, history: bytes.bag(), places: [], machine: false, machine_slots: [], carry: bytes.bag(),
+		votes: [], voted: 0, agreed: [], concluding: false, desync: false, beat: 0
+	}
+	for i in 0..len(r.seats) {
+		let s = r.seats[i]
+		let plays = s.kind==house.HUMAN
+		bytes.new_command(m.carry, 0, house.SEAT_COMMAND, i+1, 2, plays ? PERSON : s.kind==house.BOT ? COMPUTER : EMPTY, 1)
+		if !plays&&s.kind!=house.BOT { continue }
+		let p = house.Player { slot: i+1, team: int(r.chart.teams[i]), kind: s.kind, who: plays ? s.who : 0, name: bytes.slice(s.name, 0, len(s.name)), key: 0, known: false }
+		push(m.players, p)
+		push(m.sides, match_relay.RelaySide { slot: p.slot, team: p.team, bot: !plays })
+		if !plays { continue }
+		if let c = house.person(h, s.who) {
+			p.key = c.key
+			p.known = true
+		}
+		add_member(m, s.who, i+1, r.rules.delay)
+		if r.hosted!=none&&s.who==0 { m.seats[len(m.seats)-1].connected = false }     // may come late
+	}
+	for w in r.watchers { add_member(m, w, 0, 0) }
+	if h.machines { _new_machine(h, r, m) }
+	let restores = match_hosted.restore(h, r, m)
+	r.match_ = m
+	r.phase = house.IN_MATCH
+	let host = match_relay.keeper(m.seats, r.host)
+	if host>=0 {
+		for p in m.players { if p.kind==house.BOT { push(m.members[host].slots, p.slot) } }
+		m.seats[host].slots = len(m.members[host].slots)
+	}
+	h.counts.started++
+	house.log(h, "match in room #%: % players, seed @", r.id, len(m.players), long(m.seed), r.name)
+	house.tell_room(h, r)
+	for i in 0..len(m.seats) { tell_start(h, r, m, i, restores) }
+}
+
+fn tell_start(h: house.House, r: house.Room, m: house.Match, at: int, again: bool) {
+	if let p = house.person(h, m.seats[at].client) {
+		match_hosted.tell_payload(h, r, p)
+		let o = house.start(h, 69)
+		bytes.word(o, r.id)
+		bytes.wide(o, m.seed)
+		house.put_rules(o, r.rules)
+		house.put_chart(o, r.chart)
+		bytes.text(o, r.game)
+		bytes.word(o, len(m.players))
+		for x in m.players {
+			bytes.byte(o, x.slot)
+			bytes.byte(o, x.team)
+			bytes.byte(o, x.kind)
+			bytes.word(o, x.who)
+			bytes.text(o, x.name)
+		}
+		bytes.byte(o, m.seats[at].slot)
+		bytes.text(o, m.members[at].slots)
+		bytes.byte(o, again ? 1 : 0)
+		house.send(h, p)
+		if m.clock.rate!=house.USUAL {     // the match runs at another speed already
+			_write_speed(h, match_queue.tick_at(m.clock, h.now), m.clock.rate)
+			house.send(h, p)
+		}
+		if m.pause.paused {
+			_write_pause(h, m)
+			house.send(h, p)
+			_tell_patch(h, m, p)
+		}
+		m.seats[at].sent = 0
+	}
+}
+
+fn _write_speed(h: house.House, tick, rate: long) {
+	let o = house.start(h, 78)
+	bytes.word(o, tick)
+	bytes.word(o, rate)
+}
+
+fn _write_pause(h: house.House, m: house.Match) {
+	let o = house.start(h, 79)
+	bytes.byte(o, m.pause.paused ? 1 : 0)
+	bytes.byte(o, m.paused_slot)
+	bytes.byte(o, m.pause.gone ? 1 : 0)
+	bytes.word(o, m.pause.at)
+	bytes.word(o, m.pause.by)
+	bytes.text(o, m.paused_name)
+}
+
+// ---- a machine that plays along: commands of the server itself
+
+fn _new_machine(h: house.House, r: house.Room, m: house.Match) {
+	let o = h.out
+	o.n = 0
+	bytes.wide(o, m.seed)
+	bytes.text(o, r.game)
+	house.put_chart(o, r.chart)
+	house.put_rules(o, r.rules)
+	bytes.word(o, len(m.players))
+	for x in m.players {
+		bytes.byte(o, x.slot)
+		bytes.byte(o, x.team)
+		bytes.byte(o, x.kind)
+		bytes.word(o, x.who)
+		bytes.text(o, x.name)
+	}
+	let n = h.ask(house.ServerAsk.MACHINE, r.id, o.n, bytes.give(o))
+	if n==0 { return }
+	m.machine = true
+	house.answer(h, n-1)
+	let had = h.mail.b
+	var good = had.n<=len(m.players)
+	for i in 0..had.n {
+		let slot = int(had.d[i])
+		var bot = false
+		for p in m.players { if p.slot==slot&&p.kind==house.BOT { bot = true } }
+		if !bot { good = false }
+		for k in 0..i { if int(had.d[k])==slot { good = false } }
+	}
+	if !good {
+		no_machine(h, r)
+		m.machine = false
+		return
+	}
+	for i in 0..had.n { push(m.machine_slots, had.d[i]) }
+}
+
+fn no_machine(h: house.House, r: house.Room) {
+	if h.machines { let _done = h.ask(house.ServerAsk.MACHINE_GONE, r.id, 0, bytes.give(h.out)) }
+}
+
+fn _machine_command(h: house.House, r: house.Room, m: house.Match, tick: long) {
+	let n = h.ask(house.ServerAsk.MACHINE_TAKE, r.id, tick, bytes.give(h.out))
+	if n==0 { return }
+	if n>0 {
+		house.answer(h, n)
+		let d = h.mail.b.d
+		let units = bytes.units_of(d, 0)
+		if bytes.type_of(d, 0)==h.machine_kind&&bytes.player_of(d, 0)==0&&bytes.tick_of(d, 0)==tick&&bytes.seq_of(d, 0)==0&&units==1&&bytes.is_unit(d, 0)&&bytes.args_of(d, 0)<=32 {
+			_gather(h, d, 0)
+			return
+		}
+	}
+	no_machine(h, r)
+	m.machine = false
+}
+
+// ---- ticks
+
+fn _gather(h: house.House, d: [u8], at: int) {
+	push(h.batch_at, h.batch.n)
+	bytes.add(h.batch, d, at, bytes.command_size(d, at))
+}
+
+fn _gather_all(h: house.House, d: [u8], from, to: int) {
+	var at = from
+	while at<to {
+		_gather(h, d, at)
+		at += bytes.command_size(d, at)
+	}
+}
+
+// The next tick is final: its commands go into the history, by player, each player's in his own order and counted from 1 on.
+fn confirm(h: house.House, r: house.Room, m: house.Match) {
+	let tick = m.next
+	h.batch.n = 0
+	house.clear(h.batch_at)
+	if m.patches>0&&bytes.tick_of(m.patch.d, 0)==tick {     // the clients did these edits at the border of the tick
+		_gather_all(h, m.patch.d, 0, m.patch.n)
+		bytes.empty(m.patch)
+		m.patches = 0
+		m.patch_numbers = 0
+	}
+	for i in 0..len(m.members) {
+		let x = m.members[i]
+		if x.first>=len(x.waits)||x.waits[x.first].tick!=tick { continue }
+		let size = x.waits[x.first].size
+		_gather_all(h, x.input.d, x.used, x.used+size)
+		x.used += size
+		x.first++
+		_tidy(x)
+	}
+	_gather_all(h, m.carry.d, 0, m.carry.n)
+	m.carry.n = 0
+	if m.machine&&(m.desync||m.concluding) {
+		no_machine(h, r)
+		m.machine = false
+	}
+	if m.machine { _machine_command(h, r, m, tick) }
+	let before = m.history.n
+	_sort(h)
+	let d = h.batch.d
+	var count = 0
+	var last = -1
+	for i in 0..len(h.batch_at) {
+		let at = h.batch_at[h.order[i]]
+		let player = bytes.player_of(d, at)
+		count = player==last ? count+1 : 1
+		last = player
+		let to = m.history.n
+		push(m.places, to)
+		bytes.add(m.history, d, at, bytes.command_size(d, at))
+		bytes.put_tick(m.history, to, tick, count)
+	}
+	m.next++
+	if m.machine {
+		let o = h.out
+		o.n = 0
+		bytes.word(o, tick)
+		bytes.word(o, len(h.batch_at))
+		bytes.add(o, m.history.d, before, m.history.n-before)
+		if h.ask(house.ServerAsk.MACHINE_HEARS, r.id, o.n, bytes.give(o))==0 { m.machine = false }
+	}
+}
+
+fn _tidy(x: house.Member) {
+	if x.first==len(x.waits) {
+		house.clear(x.waits)
+		x.first = 0
+		x.used = 0
+		bytes.empty(x.input)
+	} else if x.first>=64&&2*x.first>=len(x.waits) {
+		let left = len(x.waits)-x.first
+		for i in 0..left { x.waits[i] = x.waits[x.first+i] }
+		for _ in 0..x.first { let _last = pop(x.waits) }
+		bytes.forget(x.input, x.used)
+		x.first = 0
+		x.used = 0
+	}
+}
+
+// h.order: the commands of the batch by player.
+fn _sort(h: house.House) {
+	let n = len(h.batch_at)
+	for _ in len(h.order)..n { push(h.order, 0) }
+	var sorted = true
+	for i in 0..n {
+		h.order[i] = i
+		if i>0&&bytes.player_of(h.batch.d, h.batch_at[i-1])>bytes.player_of(h.batch.d, h.batch_at[i]) { sorted = false }
+	}
+	if sorted { return }
+	let o = h.order
+	let d = h.batch.d
+	for i in 1..n {
+		let x = o[i]
+		let player = bytes.player_of(d, h.batch_at[x])
+		var at = i
+		while at>0&&bytes.player_of(d, h.batch_at[o[at-1]])>player {
+			o[at] = o[at-1]
+			at--
+		}
+		o[at] = x
+	}
+}
+
+// The first command of the history that is not before this tick.
+fn _from(m: house.Match, tick: long) -> int {
+	var low = 0
+	var high = len(m.places)
+	while low<high {
+		let mid = (low+high)/2
+		if bytes.tick_of(m.history.d, m.places[mid])<tick { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+fn _place_of(m: house.Match, i: int) -> int { return i<len(m.places) ? m.places[i] : m.history.n }
+
+// How many commands of the history are before this tick.
+fn before(m: house.Match, tick: long) -> int { return _from(m, tick) }
+
+// Final input from one tick to another.
+fn write_batch(h: house.House, m: house.Match, from, to, now: long) {
+	let first = _from(m, from)
+	let last = to>=m.next ? len(m.places) : _from(m, to)
+	let o = house.start(h, 70)
+	bytes.word(o, now)
+	bytes.word(o, from)
+	bytes.word(o, to-from)
+	bytes.word(o, max(0, last-first))
+	if last>first { bytes.add(o, m.history.d, _place_of(m, first), _place_of(m, last)-_place_of(m, first)) }
+}
+
+fn update(h: house.House, r: house.Room, m: house.Match) {
+	if m.concluding { return }
+	let rules = r.rules
+	let beat = h.now-m.beat>=BEAT
+	let n = len(m.seats)
+	for i in 0..n {
+		var here = false
+		if !m.seats[i].left { if let p = house.person(h, m.seats[i].client) { here = p.on&&p.room==r.id } }
+		m.seats[i].here = here
+	}
+	while len(h.until)<n { push(h.until, 0) }
+	m.clock.ticks = rules.ticks
+	let pace = match_relay.RelayPace { window: rules.delay+rules.window+2, lag: rules.lag, behind: rules.behind, most: 0x7fffffff }
+	let step = match_relay.step(m.clock, pace, m.seats, h.now, m.next, m.pause.paused ? m.pause.at : -1, beat, h.until)
+	m.clock.ms = step.ms
+	m.clock.tick = step.tick
+	m.clock.rate = step.rate
+	m.clock.frozen = step.frozen
+	if step.faster {
+		_write_speed(h, step.since, step.rate)
+		for i in 0..n { if m.seats[i].here { if let p = house.person(h, m.seats[i].client) { house.send(h, p) } } }
+	}
+	var steps = 0
+	while m.next<step.done {
+		if m.machine {
+			if steps>=MACHINE_STEPS { break }
+			steps++
+		}
+		confirm(h, r, m)
+	}
+	if m.next!=step.done { match_relay.share(m.seats, m.next, step.nominal-rules.behind, beat, h.until) }
+	let behind = max(long(0), step.nominal-rules.behind)
+	for i in 0..n {
+		let to = h.until[i]
+		if to<0 { continue }
+		if let p = house.person(h, m.seats[i].client) {
+			if !p.on { continue }
+			write_batch(h, m, m.seats[i].sent, to, m.seats[i].slot!=0 ? step.nominal : behind)
+			house.send(h, p)
+			m.seats[i].sent = to
+		}
+	}
+	if beat { m.beat = h.now }
+	if len(m.votes)>0 { _count_votes(h, r, m) }
+	if step.verdict==1 { match_end.finish(h, r, m, step.result, "", step.at, step.hash, false) }
+	else if step.verdict==2 {
+		m.desync = true
+		match_end.ask_arbiter(h, r, m, "net.end.result_mismatch")
+	}
+}
+
+// ---- checksums
+
+fn _count_votes(h: house.House, r: house.Room, m: house.Match) {
+	let strict = match_hosted.seed_of(r)!=0
+	let v = m.votes
+	var kept = 0
+	var i = 0
+	while i<len(v) {
+		let tick = v[i].tick
+		var end = i+1
+		while end<len(v)&&v[end].tick==tick { end++ }
+		let says = match_relay.agree(m.seats, v, i, end, strict, tick+10*r.rules.ticks<m.next)
+		if says==0 {
+			for k in i..end {
+				v[kept] = v[k]
+				kept++
+			}
+		} else {
+			m.voted--
+			if says==1 { agree(m, tick, v[i].hash) }
+			else if says==2 { _tell_desync(h, r, m, tick, v, i, end) }
+		}
+		i = end
+	}
+	while len(v)>kept { let _last = pop(v) }
+}
+
+fn _vote_place(v: [match_relay.Vote], tick: long, slot: int) -> int {
+	var low = 0
+	var high = len(v)
+	while low<high {
+		let mid = (low+high)/2
+		if v[mid].tick<tick||(v[mid].tick==tick&&v[mid].slot<slot) { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+fn agree(m: house.Match, tick: long, hash: u64) {
+	let at = _vote_place(m.agreed, tick, 0)
+	let x = match_relay.Vote { tick, hash, slot: 0 }
+	if at<len(m.agreed)&&m.agreed[at].tick==tick { m.agreed[at] = x } else { insert(m.agreed, at, x) }
+}
+
+fn _tell_desync(h: house.House, r: house.Room, m: house.Match, tick: long, v: [match_relay.Vote], from, to: int) {
+	if !m.desync { h.counts.desyncs++ }
+	m.desync = true
+	let o = house.start(h, 73)
+	bytes.word(o, tick)
+	bytes.word(o, to-from)
+	for i in from..to {
+		bytes.byte(o, v[i].slot)
+		bytes.wide(o, v[i].hash)
+	}
+	house.to_others(h, m, -1)
+	house.log(h, "room #%: DESYNC at tick %", r.id, tick, 0, r.name)
+}
+
+fn _checksum(h: house.House, r: house.Room, m: house.Match, at: int) {
+	let slot = m.seats[at].slot
+	let tick = bytes.get_word(h.mail)
+	let hash = bytes.get_wide(h.mail)
+	if slot==0||!h.mail.good||tick>m.next { return }
+	if m.machine {
+		let o = h.out
+		o.n = 0
+		bytes.wide(o, hash)
+		if h.ask(house.ServerAsk.MACHINE_SUM, r.id, tick, bytes.give(o))==0 {
+			house.log(h, "room #% system input disabled: confirmed reference mismatch at tick %", r.id, tick, 0, r.name)
+			m.machine = false
+		}
+	}
+	// One who came back sends old checksums again; they must be those that all agreed on.
+	let known = _vote_place(m.agreed, tick, 0)
+	if known<len(m.agreed)&&m.agreed[known].tick==tick {
+		let was = m.agreed[known].hash
+		if was!=hash {
+			house.clear(h.spare)
+			push(h.spare, match_relay.Vote { tick, hash: was, slot: 0 })
+			push(h.spare, match_relay.Vote { tick, hash, slot })
+			_tell_desync(h, r, m, tick, h.spare, 0, 2)
+		}
+		return
+	}
+	if m.voted>=MOST_VOTED { return }
+	let to = _vote_place(m.votes, tick, slot)
+	let x = match_relay.Vote { tick, hash, slot }
+	if to<len(m.votes)&&m.votes[to].tick==tick&&m.votes[to].slot==slot {
+		m.votes[to] = x
+		return
+	}
+	if !((to<len(m.votes)&&m.votes[to].tick==tick)||(to>0&&m.votes[to-1].tick==tick)) { m.voted++ }
+	insert(m.votes, to, x)
+}
+
+// ---- what players send
+
+fn hear(h: house.House, p: house.Person, r: house.Room, m: house.Match, kind: int) {
+	let at = house.seat_of(m, p.id)
+	let slot = at<0 ? 0 : m.seats[at].slot
+	let mail = h.mail
+	if kind==23 {
+		_patch(h, p, r, m, at)
+		return
+	}
+	if slot==0 { return }
+	if kind==15 { _input(h, r, m, at) }
+	else if kind==16 { _checksum(h, r, m, at) }
+	else if kind==17 {
+		let tick = bytes.get_word(mail)
+		let given = bytes.get_word(mail)
+		let hash = bytes.get_wide(mail)
+		if !mail.good { return }
+		m.seats[at].reported = true
+		m.seats[at].tick = tick
+		m.seats[at].result = int(given>=0x80000000 ? given-0x100000000 : given)
+		m.seats[at].hash = hash
+	} else if kind==21 {
+		let _tick = bytes.get_word(mail)
+		let rate = bytes.get_word(mail)
+		if mail.good&&rate>=house.USUAL/4&&rate<=house.USUAL*4 { m.seats[at].speed = rate }
+	} else if kind==22 {
+		let on = bytes.get_byte(mail)
+		if mail.good&&on<=1 { _pause(h, p, r, m, at, on==1) }
+	} else if kind==20 {
+		if bytes.get_byte(mail)!=0 { m.seats[at].synced = false }     // the app sleeps: nobody waits for it
+	} else if kind==19 {
+		let _tick = bytes.get_word(mail)
+		let n = bytes.get_word(mail)
+		if n>65536||!bytes.pass(mail, n)||!mail.good { return }
+		let x = m.members[at]
+		delete x.report
+		x.report = bytes.slice(mail.b.d, mail.at-int(n), int(n))
+	}
+}
+
+fn _has(a: [u8], x: int) -> bool {
+	for v in a { if int(v)==x { return true } }
+	return false
+}
+
+fn _input(h: house.House, r: house.Room, m: house.Match, at: int) {
+	let mail = h.mail
+	let d = mail.b.d
+	if m.seats[at].left { return }
+	let tick = bytes.get_word(mail)
+	let n = bytes.get_word(mail)
+	if n>bytes.MOST_LIST { return }
+	let begin = mail.at
+	for _ in 0..n {
+		bytes.pass_command(mail)
+		if !mail.good { break }
+	}
+	if !mail.good||tick>m.next+FAR||tick<m.seats[at].next { return }
+	let x = m.members[at]
+	let late = tick<m.next
+	let to = late ? m.carry : x.input
+	let before = to.n
+	var taken = 0
+	var place = begin
+	for _ in 0..n {
+		if taken>=MOST_COMMANDS { break }
+		let here = place
+		place += bytes.command_size(d, here)
+		let player = bytes.player_of(d, here)
+		let kind = bytes.type_of(d, here)
+		if player==0||kind==house.SEAT_COMMAND||kind==house.LIVE_COMMAND||(h.machine_kind!=0&&kind==h.machine_kind)||_has(m.machine_slots, player)||!_has(x.slots, player) { continue }
+		if !match_hosted.allows(r, kind, taken) {
+			x.dropped++
+			continue
+		}
+		let start = to.n
+		bytes.add_command(to, d, here, MOST_UNITS)
+		bytes.put_tick(to, start, tick, bytes.seq_of(d, here))
+		taken++
+	}
+	if !late {
+		push(x.waits, house.Frame { tick, size: to.n-before })
+		m.seats[at].synced = true
+	}
+	m.seats[at].next = tick+1
+}
+
+fn _pause(h: house.House, p: house.Person, r: house.Room, m: house.Match, at: int, on: bool) {
+	if m.seats[at].left||m.concluding { return }
+	m.pause.next = m.next
+	let what = match_relay.pause(m.pause, p.id, on)
+	if what==0 { return }
+	let slot = m.seats[at].slot
+	m.pause.by = p.id
+	m.paused_slot = slot
+	delete m.paused_name
+	m.paused_name = []
+	for x in m.players {
+		if x.slot==slot {
+			delete m.paused_name
+			m.paused_name = bytes.slice(x.name, 0, min(64, len(x.name)))
+		}
+	}
+	let tick = match_queue.tick_at(m.clock, h.now)
+	if what==2 {
+		m.pause.gone = false
+		house.log(h, "room #%: slot % took over the MARKUP pause at tick %", r.id, slot, m.pause.at, r.name)
+	} else if what==1 {     // where no client has been yet
+		m.pause.paused = true
+		m.pause.gone = false
+		m.clock.frozen = false
+		m.pause.at = max(tick+r.rules.delay+r.rules.window+2, m.next)
+		house.log(h, "room #%: slot % paused the match for MARKUP at tick %", r.id, slot, m.pause.at, r.name)
+	} else {
+		m.clock.tick = tick
+		m.clock.ms = h.now
+		m.clock.frozen = false
+		m.pause.paused = false
+		house.log(h, "room #%: slot % resumed the match at tick %", r.id, slot, tick, r.name)
+	}
+	_write_pause(h, m)
+	house.to_present(h, r, m)
+}
+
+fn _tell_patch(h: house.House, m: house.Match, p: house.Person) {
+	if m.patches==0 { return }
+	let o = house.start(h, 80)
+	bytes.word(o, m.pause.at)
+	bytes.word(o, m.pause.by)
+	bytes.word(o, 0)
+	bytes.word(o, m.patches)
+	bytes.add(o, m.patch.d, 0, m.patch.n)
+	house.send(h, p)
+}
+
+// Edits of the one who holds the pause, at the tick where the match stands. He sends all again after his connection was lost.
+fn _patch(h: house.House, p: house.Person, r: house.Room, m: house.Match, at: int) {
+	let mail = h.mail
+	let d = mail.b.d
+	let tick = bytes.get_word(mail)
+	let _by = bytes.get_word(mail)
+	let first = bytes.get_word(mail)
+	let n = bytes.get_word(mail)
+	if first>8*MOST_EDITS||n<1||n>MOST_EDITS { return }
+	let begin = mail.at
+	for _ in 0..n {
+		let here = mail.at
+		bytes.pass_command(mail)
+		if !mail.good { return }
+		if bytes.player_of(d, here)!=0||bytes.type_of(d, here)!=house.LIVE_COMMAND { return }
+	}
+	m.pause.next = m.next
+	let fits = match_relay.patch(m.pause, p.id, tick, first, m.patches)
+	if at<0||m.seats[at].slot==0||m.seats[at].left||m.concluding||m.desync||fits==1 {
+		house.log(h, "room #%: live patch from client #% refused (not the paused stop tick)", r.id, p.id, 0, r.name)
+		return
+	}
+	if fits==2 {
+		house.log(h, "room #%: live patch from client #% refused (gap)", r.id, p.id, 0, r.name)
+		return
+	}
+	let known = min(int(n), m.patches-int(first))
+	var mine = 0
+	for _ in 0..first { mine += bytes.command_size(m.patch.d, mine) }
+	let next = h.batch     // the new ones, as they travel
+	next.n = 0
+	var place = begin
+	var numbers: long = 0
+	for i in 0..n {
+		let here = place
+		place += bytes.command_size(d, here)
+		let start = next.n
+		bytes.add_command(next, d, here, bytes.MOST_UNITS)
+		if i<known {
+			if !bytes.same_command(m.patch.d, mine, next.d, start) {
+				house.log(h, "room #%: live patch from client #% refused (differs from the agreed commands)", r.id, p.id, 0, r.name)
+				return
+			}
+			mine += bytes.command_size(m.patch.d, mine)
+			next.n = start
+			continue
+		}
+		numbers += bytes.args_of(next.d, start)+bytes.units_of(next.d, start)
+		bytes.put_tick(next, start, m.pause.at, 0)
+	}
+	let more = int(n)-known
+	if m.patches+more>8*MOST_EDITS||m.patch_numbers+numbers>MOST_EDIT_NUMBERS {
+		house.log(h, "room #%: live patch from client #% refused (too large)", r.id, p.id, 0, r.name)
+		return
+	}
+	let o = house.start(h, 80)
+	bytes.word(o, m.pause.at)
+	bytes.word(o, p.id)
+	bytes.word(o, m.patches)
+	bytes.word(o, more)
+	bytes.add(o, next.d, 0, next.n)
+	bytes.add(m.patch, next.d, 0, next.n)
+	m.patches += more
+	m.patch_numbers += numbers
+	house.send(h, p)     // now he knows what is agreed
+	if more==0 { return }
+	// The players stand at this tick and do the edits there; those who watch get them as the first input of the tick.
+	for i in 0..len(m.seats) {
+		let s = m.seats[i]
+		if s.slot==0||s.client==p.id||s.left { continue }
+		if let x = house.person(h, s.client) { if x.on&&x.room==r.id { house.send(h, x) } }
+	}
+	house.note(h, "room #%: slot % live patch at tick %: % command(s)", r.id, m.seats[at].slot, m.pause.at, more, r.name, r.name, "", "", "")
+}
+
+// ---- who leaves and comes back
+
+// `m` may be over after this.
+fn dropped(h: house.House, r: house.Room, m: house.Match, who: long, left: bool) {
+	let at = house.seat_of(m, who)
+	if at<0||m.seats[at].left { return }
+	if m.pause.paused&&m.pause.by==who&&!m.pause.gone {
+		m.pause.gone = true     // anybody who plays may go on now
+		_write_pause(h, m)
+		house.to_present(h, r, m)
+	}
+	let slot = m.seats[at].slot
+	if slot!=0&&m.seats[at].connected { _seat_command(m, slot, EMPTY) }
+	if left { m.seats[at].left = true } else { m.seats[at].connected = false }
+	if slot==0 { return }
+	house.status(h, slot, left ? 2 : 1)
+	house.to_others(h, m, who)
+	if len(m.members[at].slots)>1 { share_bots(h, r, m) }
+	if !left { return }
+	let team = match_relay.last_team(m.seats, m.sides)
+	if h.surrender!=0 {     // he gives up in the input: all see the same, and the simulation says who won
+		bytes.new_command(m.carry, slot, h.surrender, 0, 0, 0, 0)
+		if team==-2 { match_end.ask_arbiter(h, r, m, "net.end.everyone_left") }
+		return
+	}
+	if team==-1 { return }
+	if m.carry.n>0 { confirm(h, r, m) }
+	match_end.finish(h, r, m, max(team, 0), team<0 ? "net.end.everyone_left" : "net.end.opponents_left", m.next, 0, false)
+}
+
+fn resumed(h: house.House, r: house.Room, m: house.Match, p: house.Person, seed: u64, tick: long) {
+	let at = house.seat_of(m, p.id)
+	if at<0||m.seats[at].left { return }
+	let slot = m.seats[at].slot
+	if slot!=0&&!m.seats[at].connected { _seat_command(m, slot, PERSON) }
+	m.seats[at].connected = true
+	m.seats[at].synced = false
+	if m.pause.paused&&m.pause.by==p.id { m.pause.gone = false }
+	if seed==m.seed&&tick<=m.next&&!m.concluding {
+		// His program still has the match: it goes on where he was. What he sent stays, what was lost comes again.
+		m.seats[at].sent = tick
+		house.note(h, "room #%: slot % resumed at tick % (server at %)", r.id, slot, tick, m.next, r.name, r.name, "", "", "")
+		_write_pause(h, m)
+		house.send(h, p)
+		_tell_patch(h, m, p)
+	} else {     // he started anew and simulates all again
+		let x = m.members[at]
+		house.clear(x.waits)
+		x.first = 0
+		x.used = 0
+		bytes.empty(x.input)
+		tell_start(h, r, m, at, true)
+	}
+	house.status(h, slot, 0)
+	house.to_others(h, m, p.id)
+	house.tell_room(h, r)
+}
+
+// The host of the room, or the first who plays, moves the computer players.
+fn share_bots(h: house.House, r: house.Room, m: house.Match) {
+	var bots = 0
+	for p in m.players { if p.kind==house.BOT { bots++ } }
+	if bots==0 { return }
+	let keeper = match_relay.keeper(m.seats, r.host)
+	for i in 0..len(m.members) {
+		let s = m.seats[i]
+		if s.slot==0 { continue }
+		let x = m.members[i]
+		if _slots_right(m, x, i==keeper, bots) { continue }
+		house.clear(x.slots)
+		push(x.slots, s.slot)
+		if i==keeper { for p in m.players { if p.kind==house.BOT { push(x.slots, p.slot) } } }
+		m.seats[i].slots = len(x.slots)
+		if !s.connected||s.left { continue }
+		if let p = house.person(h, s.client) {
+			let o = house.start(h, 71)
+			bytes.text(o, x.slots)
+			house.send(h, p)
+		}
+	}
+}
+
+// The bots never change in a match: how many he has tells it all.
+fn _slots_right(m: house.Match, x: house.Member, keeps: bool, bots: int) -> bool {
+	return len(x.slots)==(keeps ? 1+bots : 1)
+}

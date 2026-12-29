@@ -5,13 +5,17 @@ Code: `view`, `fx`, `ui`, `splash`, `spine`. Rules: [Fledge in the engine](../fl
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
 | Interface: stretched pictures of frames and buttons | `ui_patch.fdg` | the axes in `UiPatch.h`, `UiPatch.cpp` |
-| Interface: scrolling with a finger | `ui_touch.fdg` | the rules in `UiTouchScroll.h` |
+| Interface: scrolling with a finger | `ui_touch.fdg` | `UiTouchScroll.h` |
+| Interface: events, fields, what a finger scrolls, showing the keyboard | `ui_layer.fdg` | the events in `UiLayer.cpp`, `UiKeyboard.cpp` |
+| Interface: where files are looked for, texts `@key` of documents | `ui_files.fdg` | the same in `UiLayer.cpp`, `Renderer.cpp` |
 | Interface: linear colours with alpha | `ui_colour.fdg` | `UiColor.h` |
 | Interface: the documents of RmlUi, for all that works on them | `ui_tree.fdg`, `engine/ui/fledge/Tree.cpp` | |
 | Interface: the screen reader | `ui_reader.fdg` | `UiScreenReader.cpp` |
 | Interface: texts that do not fit | `ui_fit.fdg` | `UiTextFit.cpp` |
 | Picture of a flat map: ground, fog, dots, marks, frame | `minimap.fdg` | the drawing in `PlanarMinimap.h` |
 | Particles: descriptions of effects, reading and writing | `fx_effect.fdg`, `fx_read.fdg`, `fx_write.fdg` | the reading, checks and writing in `FxEffect.cpp` |
+| Particles: files of effects with their programs, graphs of shaders and volumes of distances, how long an effect lasts | `fx_files.fdg` | `FxEffect.cpp`, `fledge/EffectFile.cpp`, see "Ready" |
+| Particles: who owns the effects of a view, their names, pictures, meshes, files and what lies around | `effects.fdg` over `fx_show.fdg` | `fledge/ParticleSystem.cpp`, see "Ready" |
 | Graphs of effects: values and functions | `graph_values.fdg`, `json_tree.fdg` | `SpectraValueGraph.h` |
 | Graphs of effects: modules, links, programs, the way of particles | `effect_graph.fdg` | `VfxGraph.h`, `SpectraGraphV2.h`, `SpectraRuntimeCodegen.h` |
 | Graphs of effects: inputs from the game and their sources | `graph_inputs.fdg` | the readers in `SpectraInstanceParameters.h`, `SpectraDataInterfaces.h` |
@@ -27,7 +31,7 @@ Code: `view`, `fx`, `ui`, `splash`, `spine`. Rules: [Fledge in the engine](../fl
 | 2D skeletons: pose, constraints, paths, clipping, triangles | `spine_pose.fdg` | the calculations in `SpineSkeleton.cpp` |
 | 2D skeletons: animations, mixes, queues, events | `spine_play.fdg` | `AnimationState` in `SpineSkeleton.cpp` |
 | Gestures over regions of a map | `region_swipe.fdg` | the rules in `RegionSwipe.h` |
-| Keyboard on the screen | `ui_keyboard.fdg` | the rules in `UiKeyboard.cpp` |
+| Keyboard on the screen | `ui_keyboard.fdg` | `fledge/KeyboardFile.cpp` |
 | A hero led directly: settings, sticks, help with aiming, buttons | `hero_controls.fdg` | the rules in `DirectControls.cpp` |
 | Plants of planets | `planet_plants.fdg` | the growing in `GamePlanetFlora.cpp` |
 | Paint on the ground, owners, shores of painted cells | `paint_field.fdg` | the loops in `GamePaintLayers.cpp` |
@@ -566,7 +570,7 @@ A frame of 200 objects with 12 elements takes 2.45 us in C++ and 5.12 us in Fled
 Written first, sped up at the end of the port: "to do" marks what is slower than the old C++.
 
 - Gestures over regions (`region_swipe.fdg`, `view/game/RegionSwipe.h`): 30000 random maps, 70.6 million numbers, all equal in every bit.
-- The keyboard on the screen (`ui_keyboard.fdg`, `ui/fledge/KeyboardFile.cpp`): 20000 random files with 30 actions each, all answers equal.
+- The keyboard on the screen (`ui_keyboard.fdg`): 20000 random files with 30 actions each, all answers equal.
 - A hero that is led directly (`hero_controls.fdg`, `view/fledge/HeroControls.cpp`): settings, sticks, help with aiming and the pictures of the
   buttons. 3000 random files with 60 steps of fingers, sticks and keys each: all bytes equal.
 
@@ -785,13 +789,36 @@ The screen reader and the look for texts that do not fit: 3,000 random screens w
 before but for one thing: a long text in a report ends between two letters, not within one. A frame of the reader takes 1.1 of the time; its memory
 does not grow over 60,000 frames.
 
+What a person does (`ui_layer.fdg`): the pointer, keys, a finger through InputFlow, fields, the keyboard on the screen. `UiLayer.cpp` keeps what belongs to
+RmlUi and the window: interfaces, contexts, drawing, the model of `keyboard.rml`. 3,100 random screens, 150 steps each (fingers, a mouse, keys, letters,
+languages, documents that open, change and close, spoiled `keyboard.json`): the same events, answers, places of lists, values of fields and keys. One
+difference: a touch with the number -1 is nobody's, before it could end nothing and count as taken. The time is the same (0.95), memory stays at 8.5 MB
+over 200,000 steps. The comparison showed a crash of RmlUi, before the port too: an element pressed by a finger and a mouse at once that goes away
+before the release. It is mended in `third_party/rmlui/Source/Core/Context.cpp`.
+
 ## Ready, waits for its callers
 
 The host of a client starts the loading screen and shows the skeletons, so these C++ files go when `apps/client` moves. Compared through a
 device that notes every call: 11,500 random blocks of a project with whole starts, 16,600 random plays of the skeletons of `tests/data/spine` with
 spoiled files among them; no difference. A skeleton takes 0.66 of the time.
 
+Controls on the screen and the lines over a race: 9,500 random players with 200 steps of fingers, buttons and settings and 60 races each, 64 million numbers
+of what they do and draw: all equal in every bit. The report of texts that do not fit has a test of its own.
+
+Effects of particles (`effects.fdg`, over the same `fx_show.fdg` as the C++): 1.8 million random steps of all operations with the effects of `demos` and
+`examples`, broken files, effects that start others, a device that fails: the same handles, particles, lights, looks, texts of errors and calls of the device, 0.87
+of the time, memory flat over 8,000 frames. Two things differ: `init` that works clears the error of one before, and a graph of a shader that does not compile
+is told in `errors` only, not on stderr as well. 6,000 random files with programs, graphs, volumes and comments: equal, there and back.
+
+- `engine/fx/FxEffect.cpp`: `fx_files.fdg`
+- `engine/fx/fledge/EffectFile.h`: `fx_files.fdg`
+- `engine/fx/fledge/EffectFile.cpp`: `fx_files.fdg`
+- `engine/fx/ParticleSystem.h`: `effects.fdg`
+- `engine/fx/fledge/ParticleSystem.cpp`: `effects.fdg`
 - `engine/view/Frustum.h`: `plane_tests.fdg`
+- `engine/ui/TouchControls.h`: `touch_controls.fdg`
+- `engine/ui/RaceHud.h`: `race_hud.fdg`
+- `engine/ui/UiLanguage.h`: `ui_language.fdg`
 - `engine/splash/SplashData.h`: `splash_file.fdg`, `splash_play.fdg`, `splash_screen.fdg`
 - `engine/splash/SplashData.cpp`: `splash_file.fdg`, `splash_play.fdg`, `splash_screen.fdg`
 - `engine/splash/SplashScreen.h`: `splash_screen.fdg`

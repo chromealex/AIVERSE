@@ -12,6 +12,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Collada, DAE | `model_dae.fdg`, `dae_data.fdg` (sources, materials), `dae_shape.fdg`, `dae_nodes.fdg`, `dae_motion.fdg`; `xml.fdg` | `engine/render/ModelDae.cpp` |
 | glTF 2.0, .gltf and .glb | `model_gltf.fdg`, `gltf_data.fdg` (buffers, accessors), `gltf_looks.fdg` (pictures, materials), `gltf_shape.fdg`, `gltf_scene.fdg` | `engine/render/ModelGltf.cpp` |
 | Graphs of textures of the material editor: reading and checking, functions and parameters, formulas, drawing without the graphics card, the shaders of whole graphs and of single places, which places are made together and where their values stand | `texture_graphs.fdg`, `texture_ops.fdg`, `texture_fields.fdg`, `texture_formulas.fdg`, `texture_images.fdg`, `texture_draw.fdg`, `texture_shaders.fdg`, `graph_plan.fdg`; fine structure: `macro_fields.fdg` and `engine/render/shaders/macro_morph.fdg` | the code in `engine/render/graph/TextureGraph{,Gpu,KernelSource,CustomCompute,MacroSurface,Liveness,Fusion,DagLowering,PassSchedule,Incremental,OutputReuse}.h` |
+| Shader graphs of materials, particles and the finished picture: checks, the text of every node for GLSL and Metal, sums that an author writes, a graph put into a shader of particles | `shader_graph.fdg`, `shader_nodes.fdg`, `shader_sums.fdg` | `ShaderGraphNodes.h`, `ShaderGraphExpression.h`, the code in `ShaderGraph.cpp` |
 | Rays through the relief that such a graph makes: its steps, heights and how sure they are, one ray and two of different frames, how it goes over into the picture of heights, its lines for `macro_trace.fdg` | `relief_graph.fdg` | the code in `MacroSurfaceRayProgram.h`, `MacroSurfaceRayReintersection.h`, `MacroSurfaceRayText.h`, `MacroSurfaceRayTransition.h`, `MacroSurfaceGraphMetric.h` |
 | The same rays from one frame to the next: whether a matrix only turns and moves, the relief a pixel showed and shows, pieces and clusters of up to 128 triangles with a tree of boxes, which pixels are asked again, how many may be asked and drawn | `relief_history.fdg`, `relief_pieces.fdg`, `relief_pixels.fdg`, `relief_budget.fdg` | the code in `MacroRigidMotion.h`, `MacroTemporalReceivers.h`, `MacroSurfaceRay{History,PlanarModel,PlanarReplay,PlanarResolve,PlanarSchedule,ClusterIndices,RasterBudget,TriangleReplay,TriangleResolve,TriangleLargeBudget,TriangleLargeResolve,VirtualBvh,VirtualPage,StrataProof}.h` |
 | The lamps of a frame: which are shaded for each pixel, squares of the others in a map, glows, beams, dark spots under things, the block for the shaders; rooms that do not see the sky | `lamp_frame.fdg` | the code in `Lights.cpp`, `Lights.h`, `InteriorVolumes.h` |
@@ -32,6 +33,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Movements of a camera: behind a character, on a boom, on rails, around a planet, shaking, by mouse, for two eyes | `camera_ground.fdg`, `camera_boom.fdg`, `camera_rail.fdg`, `camera_planet.fdg`, `camera_lens.fdg`, `camera_rig.fdg` | the code in `Camera*.h` of `engine/render` and in `Camera.h`, `ThirdPersonCamera.h` of `engine/gameplay` |
 | Shadow maps in pages, for the sun and for lamps: which pages a picture reads, which are drawn again, the filter | `shadow_pages.fdg`, `shadow_wishes.fdg`, `sun_shadow.fdg`, `lamp_shadow.fdg` | the code in `SunShadow*.h`, `SunVirtualShadows.h`, `VirtualShadow*.h` |
 | Who owns pages of shadows: the atlas and its table, the space of the sun, casters of a frame, pages of the sun and of lamps | `shadow_owner.fdg`, `sun_space.fdg`, `shadow_draws.fdg`, `sun_pages.fdg`, `lamp_pages.fdg`, `page_rows.fdg` | the headers under "Ready, waits for its callers" |
+| What a picture asks for: pages for its receivers, joined views, numbers for shaders; shadows of the sun for scenes with their own shaders | `shadow_asks.fdg`, `shadow_sampling.fdg`, `scene_shadows.fdg` | the headers under "Ready, waits for its callers" |
 | Pages of shadows on the graphics card: the atlas, its table, the passes that draw pages | `shadow_atlas.fdg` | the code in `VirtualShadowDepthAtlas.h` |
 | The draw that asks which pages the picture needs | `shadow_seek.fdg` | the code in `SunShadowReceiverFeedback.h`, `VirtualShadowLocalFeedback.h` |
 | Pages of the sun for scenes with their own shaders: regions, copies, the atlas of what stays | `shadow_tiles.fdg` | the code in `SunVirtualShadows.h` |
@@ -45,6 +47,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Shadows in corners for a view: what is asked, trees for the rays, who traces, pictures of before, the pass that adds them; light of mixed rays | `ao_layer.fdg`, `ao_owners.fdg`, `ao_scene.fdg` | the other half of `LumaWeavePostProcess.h` with the state that the C++ around the `ao_*` files holds; moved, waits for the switch |
 | Who owns the light of LUMA: the block of the map, its lamps, triangles that move, mixed rays, probes; its place among the passes of a view | `luma_host.fdg`, `luma_view.fdg` | `LumaHost.h`, `LumaWeaveHybridHost.h`, `VirtualShadowHostSettings.h`; moved, waits for the switch |
 | How a scene is lit: its settings with their usual values, light from walls, lamps and shadows in corners for a program with a window, and what is told about them | `lighting_settings.fdg`, `lighting_host.fdg`, `ao_host.fdg` | `RenderLightingSettings.h`, `RenderLightingRuntime.h`, `HybridAoSceneHost.h`; moved, waits for the switch |
+| What throws shadows for rays of LUMA: draws as the card draws them, bent or swaying, with holes, grains and relief; the list of all of it for one submission; who owns what of a scene | `cast_draw.fdg`, `cast_holes.fdg`, `cast_roster.fdg`, `cast_owners.fdg` | `LumaMixedCasterRoster.h`, `LumaMixedSceneOwners.h`, `LumaModelDrawCasterSource.h`, `LumaRigidModelCasterSource.h`, `ModelChecked*.h`, `ModelCpuPosePrimitive.h`; moved, waits for the switch |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
@@ -107,6 +110,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Pictures of models on the way to the card: as blocks, unpacked, smaller, with copies that keep holes of leaves; which pictures are kept for clicks and rays; faces in one texture; settings beside a model; heads of KTX2 files | `image_upload.fdg`, `model_upload.fdg`, `model_batching.fdg`, `ktx2_check.fdg` | the code in `Model.cpp`, `AlphaCoverageMips.h`, `Ktx2Transcode.h`, `ModelImageUploadTransaction.h`; `MaterialTechniqueData.h` |
 | What a model needs before it is drawn: the order of its nodes, boxes, names of clips, tables for the graphics card | `model_rows.fdg` | the code in `Model.cpp`, `ModelMerge.cpp` |
 | How far the nearest triangle of a scene is, for software shadows of corners: a tree that moves with its triangles, packed for the card | `distance_tree.fdg` | the code in `engine/render/LumaWeaveHybridSdfBvh.h`, `LumaWeaveHybridSdfBvhController.h`, `LumaWeaveHybridSdfBvhCompose.h` |
+| The programs of LUMA and of shadows in corners that a card gets; a picture of what a scene shows to rays, kept on the processor; clusters as shadow casters; lamps for LUMA and for bounced light; pages of leaves with holes | `luma_kernels.fdg`, `cast_seen.fdg`, `cast_strata.fdg`, `lamp_sources.fdg`, `ao_pages.fdg` | the `create*` functions of `LumaWeave*.h`, the code in `LumaCpuAlphaDrawCapture.h`, `LumaStrataCasterSource.h`, `LumaWeaveLegacyBridge.h`, `ModelAlphaCoverage.h`, `LumaWeaveHybridAo{AlphaRegistry,AutoAlphaAtlas}.h` |
 | Points of lit surfaces in a table of cells for the card; what an answer of the ray tracing of the card proves | `surface_table.fdg`, `card_hits.fdg` | `LumaWeaveDdgiSpatial{Index,Materials}.h`, `LumaWeaveHybridNativeEvidence.h` |
 | Distances to surfaces for LumaWeave without the graphics card: edits cut into solids, terrain and planets, bricks and which of them are in memory, bricks made from a model | `distance_volume.fdg`, `distance_ground.fdg`, `distance_bricks.fdg`, `distance_surface.fdg` | 88 headers `LumaWeave{Sdf*,HybridSdf*,SparseSdf}.h` |
 | Light probes of LumaWeave: the grids, which probe is next, how many rays, lamps near a point, points on surfaces | `probes.fdg`, `lamp_light.fdg` | headers `LumaWeaveDdgi*.h`, `LumaWeaveHybrid{Probe*,Radiance*,RayBudget,TracePolicy,SurfaceAttribution}.h` |
@@ -269,8 +273,18 @@ Nanoseconds of one call before and now, GCC / Clang:
 
 Each of these is asked once a frame for a camera, so the way into the library (requests 83, 86, 87 and 89 of the Fledge repository) is most of what is slower.
 
-Still C++: reading the settings from Json, `CameraRigEvaluator`, `CameraDirector::choose` and small helpers of vectors.
 `GPU-TWIN: exempt`: one camera a frame, read by the CPU at once.
+
+`world_cameras.fdg` is what reads the components of a world: which cameras see something, the rig of each (its state too), rails, shaking, the angle of a lens,
+and the choice between cameras with a change from one to another. Its components keep `f64`: authored numbers of both numeric modes fit exactly, and no
+result goes back to the simulation. The tree of the scene gives places by a function (`stands`). Compared with `CameraRigEvaluator`, `visitEcsCameras` and
+`CameraDirector` of 71045111d8 on 6300 random games of 30 frames with six entities that come, go and change: 15.4 million numbers, all the same. The C++ takes the
+angle of a camera over a shoulder from its settings, checks it and does not use it; so does Fledge.
+
+`surface_history.fdg` names what a surface is made of by numbers that are never used again, where the C++ holds weak pointers; `lives` says what is still there.
+
+`walk_clips.fdg` makes clips of the numbers of `walk_loop.fdg` and its neighbours, for a `skeleton.Skeleton`. Compared with `Walks.cpp` on 520 random figures (whole
+motions, loops with their quality and held feet, walks by rule, spoiled files): 2.5 million numbers, names and errors, all the same.
 
 ## Shadow pages in detail
 
@@ -354,8 +368,11 @@ The numbers of a frame, nanoseconds before and now: the last pass 810 to 930 / 3
 brought together 105 / 60 and 117 / 75. `Prisma::runSteps` draws a chain that Fledge planned, directly or through the render graph
 (`NEMI_PRISMA_GRAPH_*`).
 
-Still C++: that a shader graph compiles (`graph/ShaderGraph.cpp`), the frame compositor, live tuning (`PrismaLiveTuning.h`) and the renderer `Prisma.cpp`.
+Still C++: the frame compositor, live tuning (`PrismaLiveTuning.h`) and the renderer `Prisma.cpp`.
 `tools/prisma/make_style_presets.py` writes `post_styles.fdg` now.
+
+Shader graphs: 400,000 random graphs, three quarters of them with something wrong, and those of the repository gave the same texts, numbers and errors as
+the C++. A graph takes 14.5 us, before 21.7. One text differs: "shader graph: " now stands before the error of a budget with an exponent, too.
 
 ## STRATA
 
@@ -796,6 +813,16 @@ draws 36 pages 26 / 23.
 Compared with the C++ of 71045111d8 on 1200 random games, with devices that refuse now and then: 4404229 calls of the device, 18496 frames, 215293 pages drawn,
 16400 runs by leaves of the sun and 42098 of lamps, 5808 that failed, all with the same calls, numbers and seats. Not measured: speed.
 
+### What a picture asks for
+
+`shadow_asks.fdg` asks with the depth of a picture which pages of the sun and of lamps it needs, keeps the answer for some frames and joins what several views of
+one sun ask for. `shadow_sampling.fdg` fills the numbers with which shaders read the atlas. `scene_shadows.fdg` is the whole shadow of the sun for a scene with
+shaders of its own and a world without end: two views, one shown and one that is filled, pages of what stands still and what moves over them.
+
+Compared with the C++ of 71045111d8 on 420 random games of each of the three kinds, with devices that refuse now and then: 8040428 calls of the device, 452080 pages
+drawn for scenes, 418 changes of the view, 15718942 wishes for the sun and 2527434 for lamps, all the same. One difference by intent: the matrices of lamps that
+are not there are zero in the numbers for the shader, which does not read them; C++ had ones on their diagonal. Not measured: speed.
+
 ## Groups of triangles and boxes
 
 `mesh_clusters.fdg` divides a model with many triangles into groups and makes a coarser form of each; `Renderer3D` asks once per draw which of them to
@@ -1147,6 +1174,56 @@ order of its few calls was only read. An exception of the C++ allocator had its 
 
 `CPU-ONLY`: a small document and a few choices for each picture. `SIMD: exempt`: the same.
 
+### What throws shadows for rays
+
+`cast_draw.fdg` turns a draw into the triangles that the card would draw, or refuses it; `cast_holes.fdg` keeps the proof that the pictures of a material are
+those on the card; `cast_roster.fdg` is the list of one submission. In 3000 random games (some 40000 calls: draws, triangles of owners, groups, changes of models
+and pictures in between) the answers, triangles, covers and counted work are those of the C++, GCC and Clang. Among them were 1587 accepted draws, 56 masks that
+were cut, 323 that are looked up, 20 rigs, 163 triangles with grains and 80 with relief, 233 choices of groups. Different on purpose: a list that has been refused
+answers `is_host_now` with whatever it saw last; `is_now` is false for it, as before.
+A body that the card bends comes from a `Bender`, which the passes of rays give (`RtDeformCasterSource.h`); this way and `hear_posed` were only read, not compared.
+Origins are whole centimetres of 32 bits, before of 64.
+
+`GPU-TWIN`: `gi_movers.fdg` makes the triangles that only the card knows. `SIMD`: the vertices in `moved_vertices.fdg`; lists and choices are exempt.
+
+### The small rest of LUMA
+
+`luma_kernels.fdg` answers by name (`"ao_screen.ask"`) which program a card gets; a renderer gives the texts (`LumaTexts`). 4000 random cards with
+79 programs each: the same ones are made, with the same texts, 183,860 times yes and 132,140 times no.
+
+`cast_seen.fdg` and `lamp_sources.fdg`: 8000 random scenes with draws, settings and cards that change, 2286 sealed pictures with 120 rays each and up
+to eight lamps: every number is the same. After a refusal the count of work can differ, because checks come in another order; nobody reads it then.
+
+`ao_pages.fdg` keeps covers of pictures (64 MB in all) and their pages. A cover has a number that is never given again, where the C++ compared
+addresses of shared objects; whoever has a cover gives it back with `drop`. 4000 random games with 19,673 covers and 11,181 pages, also with full
+memory: the same.
+
+`cast_strata.fdg` only asks `strata_drawn.fdg` and passes on to `cast_draw.fdg`. It was read against the C++, not compared by a run.
+
+All were run with GCC and Clang.
+## A model with all its parts
+
+`whole_model.fdg` holds what the renderer draws (`drawn_model.fdg`) and beside it what only loading and authors need: vertices, names, places of nodes, moves of
+shapes, clips, pictures. Lists with one entry for each node, mesh, material and picture have the same numbers in both. A file gives a `model_draft.Draft`;
+`take` makes a model of it, `finish` puts right the order of the nodes, places at rest and boxes after any change.
+
+`whole_merge.fdg` puts parts together: draws of materials that differ only in colour, one draw for the shadows of solid parts, all parts of one material of a model
+that nothing moves. `whole_cards.fdg` adds two crossed cards for far away. `GPU-TWIN: exempt`: once for each model when it is loaded.
+
+Compared with `Model::finalize`, `prepareMaterialBatches`, `prepareShadowBatches`, `mergeStaticPrimitives` and `appendStaticImpostorLod` of 71045111d8 on 32600 random
+models, spoiled ones too: 46 million numbers, all names and all errors the same. One difference by intent: a mesh that keeps its node when others are merged loses a
+shadow draw that was made before. The C++ keeps the place of its triangles in the old list, which draws wrong ones; nothing in the engine calls it in that order.
+
+## Models of trees
+
+`whole_trees.fdg` makes models of trees with three levels of detail: by the recipe of a profile, one node for each branch, one mesh of all branches, grown towards the
+light with pictures of real shoots, bare, and as a row of ages that are blended. Pictures of leaves and bark are painted once for all trees that share a `Paints`: who
+loads a place keeps one, there is no hidden store. `whole_tree_cards.fdg` makes what stands for a tree far away: one card out of its skeleton, or cards of wood and
+leaves with 4, 8 or 16 views, drawn from the near model, with relief if wanted, and cut to what they show. `GPU-TWIN: exempt`: once for each kind of tree.
+
+Compared with `TreeModel.cpp` and `ModelCards.cpp` of 71045111d8 on about 6000 random trees, wrong settings too: 230 million numbers, the pixels of all pictures, names
+and errors the same. To measure at the end: the C++ paints the four shoots of a leaf picture on four threads, here they are painted one after the other.
+
 ## Ready, waits for its callers
 
 The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
@@ -1163,14 +1240,9 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/AnimationMotion.h`: `anim_search.fdg`
 - `engine/render/AnimationRig.cpp`: `anim_rig.fdg`
 - `engine/render/AnimationRig.h`: `anim_rig.fdg`
+- `engine/render/DynamicGiHost.h`: `gi_host.fdg`
 - `engine/render/FullBodyIK.cpp`: `anim_rig.fdg`
 - `engine/render/FullBodyIK.h`: `anim_rig.fdg`
-- `engine/render/ModelClips.cpp`: `clip_sidecar.fdg`, `skeleton.fdg`
-- `engine/render/ModelClips.h`: `clip_sidecar.fdg`, `skeleton.fdg`
-- `engine/render/SurfaceLocomotion.cpp`: `anim_rig.fdg`
-- `engine/render/SurfaceLocomotion.h`: `anim_rig.fdg`
-- `engine/render/graph/GraphExecutionProfile.h`: `anim_graph.fdg`
-- `engine/render/DynamicGiHost.h`: `gi_host.fdg`
 - `engine/render/GiAttention.h`: `gi_queue.fdg`
 - `engine/render/GiChunkedGeometry.h`: `gi_world.fdg`
 - `engine/render/GiCpuAlphaImage.h`: `gi_holes.fdg`
@@ -1198,8 +1270,26 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/GiUpdateScheduler.h`: `gi_queue.fdg`
 - `engine/render/GiWorldDirtyAccumulator.h`: `gi_queue.fdg`
 - `engine/render/GpuResourceRetirement.h`: `gpu_owned.fdg`
+- `engine/render/HybridAoReactiveHistory.h`: `ao_scene.fdg`
+- `engine/render/HybridAoReceiverRegion.h`: `ao_scene.fdg`
 - `engine/render/HybridAoSceneHost.h`: `ao_host.fdg`
+- `engine/render/HybridAoScenePolicy.h`: `ao_scene.fdg`
+- `engine/render/LumaCasterDrawRoute.h`: `cast_roster.fdg`
+- `engine/render/LumaCheckedViewDemand.h`: `luma_layer.fdg`
+- `engine/render/LumaCpuAlphaDrawCapture.h`: `cast_seen.fdg`
 - `engine/render/LumaHost.h`: `luma_host.fdg`
+- `engine/render/LumaLightChoreography.h`: `moving_lamps.fdg`
+- `engine/render/LumaMixedCasterRoster.h`: `cast_roster.fdg`
+- `engine/render/LumaMixedSceneOwners.h`: `cast_owners.fdg`
+- `engine/render/LumaModelDrawCasterSource.h`: `cast_draw.fdg`
+- `engine/render/LumaRigidModelCasterSource.h`: `cast_draw.fdg`
+- `engine/render/LumaRtDeformCasterSource.h`: `cast_roster.fdg`
+- `engine/render/LumaSceneCasters.h`: `cast_holes.fdg`
+- `engine/render/LumaScreen.cpp`: `luma_screen.fdg`
+- `engine/render/LumaStrataCasterSource.h`: `cast_strata.fdg`
+- `engine/render/LumaWeaveAdaptiveBudget.h`: `luma_lights.fdg`
+- `engine/render/LumaWeaveAoMotionRaster.h`: `ao_scene.fdg`
+- `engine/render/LumaWeaveClusters.h`: `lamp_cells.fdg`
 - `engine/render/LumaWeaveDdgiAdaptiveBudget.h`: `probe_grids.fdg`
 - `engine/render/LumaWeaveDdgiAtlas.h`: `probe_grids.fdg`
 - `engine/render/LumaWeaveDdgiCascadeCompose.h`: `probe_rooms.fdg`
@@ -1223,21 +1313,88 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/LumaWeaveDdgiVisibilityDispatch.h`: `probe_rooms.fdg`
 - `engine/render/LumaWeaveDdgiVolume.h`: `probe_grids.fdg`
 - `engine/render/LumaWeaveDdgiVolumeRuntime.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDirectReference.h`: `luma_lights.fdg`
+- `engine/render/LumaWeaveGpuPacket.h`: `luma_lights.fdg`
+- `engine/render/LumaWeaveHybridAoAlphaAbi.h`: `ao_pages.fdg`
+- `engine/render/LumaWeaveHybridAoAlphaGather.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoAlphaRegistry.h`: `ao_pages.fdg`
+- `engine/render/LumaWeaveHybridAoAutoAlphaAtlas.h`: `ao_pages.fdg`
+- `engine/render/LumaWeaveHybridAoComposite.h`: `ao_scene.fdg`
+- `engine/render/LumaWeaveHybridAoComputeBackend.h`: `ao_scene.fdg`
+- `engine/render/LumaWeaveHybridAoGeometryCooker.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoGeometryRing.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoGpuBuild.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoGpuGeometryOwner.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoGpuMorton.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoGpuSources.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoInstanceAbi.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoInstanceBuild.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoMortonScratch.h`: `ao_build.fdg`
+- `engine/render/LumaWeaveHybridAoNativeAssist.h`: `ao_hardware.fdg`
+- `engine/render/LumaWeaveHybridAoNativeAssistAdaptive.h`: `ao_hardware.fdg`
+- `engine/render/LumaWeaveHybridAoNativeDiagnostic.h`: `ao_hardware.fdg`
+- `engine/render/LumaWeaveHybridAoNativeOpaqueOwner.h`: `ao_hardware.fdg`
+- `engine/render/LumaWeaveHybridAoNativeOpaquePlan.h`: `ao_hardware.fdg`
+- `engine/render/LumaWeaveHybridAoNativeOpaqueValidity.h`: `ao_hardware.fdg`
+- `engine/render/LumaWeaveHybridAoOwner.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoPoseHistoryBounds.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAoQuality.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAoRays.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAoReceivers.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAoRegionalArena.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoRegionalOwner.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoRendererCapture.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoRigidMotion.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAoSoftwareOwner.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoSoftwarePublication.h`: `ao_owners.fdg`
+- `engine/render/LumaWeaveHybridAoSoftwareTrace.h`: `ao_scene.fdg`
+- `engine/render/LumaWeaveHybridAoTemporal.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAoWeighted.h`: `ao_passes.fdg`
+- `engine/render/LumaWeaveHybridAtlas.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridAtlasPack.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridBackendPolicy.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridCompactAtlas.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridComposite.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridCompositeBridge.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridCoordinator.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridDepthDispatch.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridDepthPass.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridDepthResources.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridDepthScratch.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridEvidenceConvert.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridEvidenceFusion.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridFusedDispatch.h`: `mixed_rays.fdg`
 - `engine/render/LumaWeaveHybridHost.h`: `luma_host.fdg`
+- `engine/render/LumaWeaveHybridLightingDispatch.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridLightingResolver.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridNativeAoFrame.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridNativeBatch.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridNativeRuntime.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridRadianceQuery.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridResolution.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridResolutionGovernor.h`: `mixed_plan.fdg`
+- `engine/render/LumaWeaveHybridResolve.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridSdfBvh.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridSdfBvhController.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridSdfBvhUpload.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridSdfGpuGenerate.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridSdfGpuVolumeTrace.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridSdfLightingResolve.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridSdfTriangle.h`: `distance_tree.fdg`
+- `engine/render/LumaWeaveHybridStreamingDepth.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveHybridTraceFrame.h`: `mixed_rays.fdg`
+- `engine/render/LumaWeaveHybridViewRuntime.h`: `mixed_screen.fdg`
+- `engine/render/LumaWeaveLegacyBridge.h`: `lamp_sources.fdg`
+- `engine/render/LumaWeaveLights.h`: `lamp_cells.fdg`
+- `engine/render/LumaWeaveMobileFallback.h`: `luma_lights.fdg`
+- `engine/render/LumaWeavePagedGeometryUpload.h`: `luma_send.fdg`
 - `engine/render/LumaWeavePostProcess.h`: `ao_layer.fdg`
-- `engine/render/MacroAdaptiveReplay.h`: `macro_tiles.fdg`
-- `engine/render/MacroGpuScreen.cpp`: `macro_tiles.fdg`
-- `engine/render/MacroGpuScreen.h`: `macro_tiles.fdg`
-- `engine/render/MacroReplayFairness.h`: `macro_tiles.fdg`
-- `engine/render/MacroScreenDemand.h`: `macro_tiles.fdg`
-- `engine/render/MacroScreenTiles.h`: `macro_tiles.fdg`
-- `engine/render/MacroTileCapture.h`: `macro_sites.fdg`
-- `engine/render/MacroTileComposition.h`: `macro_sites.fdg`
-- `engine/render/MacroTileFeather.h`: `macro_sites.fdg`
-- `engine/render/MacroTileReplay.h`: `macro_tiles.fdg`
-- `engine/render/MacroTileScratchPool.h`: `macro_tiles.fdg`ue.fdg`
-- `engine/render/RenderLightingRuntime.h`: `lighting_host.fdg`
-- `engine/render/RenderLightingSettings.h`: `lighting_settings.fdg`
+- `engine/render/LumaWeaveQuality.h`: `luma_lights.fdg`
+- `engine/render/LumaWeaveScreenMetal.h`: `luma_screen.fdg`
+- `engine/render/LumaWeaveShadowDiagnostics.h`: `luma_send.fdg`
+- `engine/render/LumaWeaveShadowGpuPacket.h`: `shadow_packet.fdg`
+- `engine/render/LumaWeaveShadowGpuUpload.h`: `luma_send.fdg`
+- `engine/render/LumaWeaveTextureRetirement.h`: `luma_send.fdg`
 - `engine/render/Macro.cpp`: `macro_plan.fdg`
 - `engine/render/Macro.h`: `macro_plan.fdg`
 - `engine/render/MacroAdaptiveReplay.h`: `macro_tiles.fdg`
@@ -1330,21 +1487,64 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/MacroTileModel.h`: `macro_tiles.fdg`
 - `engine/render/MacroTileReplay.h`: `macro_tiles.fdg`
 - `engine/render/MacroTileScratchPool.h`: `macro_tiles.fdg`
+- `engine/render/MacroTileScratchPool.h`: `macro_tiles.fdg`ue.fdg`
 - `engine/render/MacroUploadedRelief.h`: `relief_heights.fdg`
 - `engine/render/MacroVirtualPoints.cpp`: `macro_points.fdg`
 - `engine/render/MacroVirtualPoints.h`: `macro_points.fdg`
-- `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`
-- `engine/render/VirtualShadowDepthAtlas.h`: `shadow_owner.fdg`
-- `engine/render/VirtualShadowPageCache.h`: `shadow_owner.fdg`
-- `engine/render/SunShadowDepthAtlas.h`: `shadow_owner.fdg`
-- `engine/render/SunShadowClipmap.h`: `shadow_owner.fdg`
-- `engine/render/SunShadowProjection.h`: `sun_space.fdg`
+- `engine/render/ModelAlphaCoverage.h`: `ao_pages.fdg`
+- `engine/render/ModelAlphaSpatialCoverage.h`: `ao_pages.fdg`
+- `engine/render/ModelCheckedAlphaDrawSidecars.h`: `cast_holes.fdg`
+- `engine/render/ModelCheckedNearestCutout.h`: `cast_holes.fdg`
+- `engine/render/ModelCheckedPackedWindRig.h`: `cast_holes.fdg`
+- `engine/render/ModelClips.cpp`: `clip_sidecar.fdg`, `skeleton.fdg`
+- `engine/render/ModelClips.h`: `clip_sidecar.fdg`, `skeleton.fdg`
+- `engine/render/ModelCpuPosePrimitive.h`: `cast_draw.fdg`
+- `engine/render/RenderLightingRuntime.h`: `lighting_host.fdg`
+- `engine/render/RenderLightingSettings.h`: `lighting_settings.fdg`
+- `engine/render/ShadowPageCards.h`: `shadow_seek.fdg`
 - `engine/render/SunShadowAudience.h`: `sun_space.fdg`
 - `engine/render/SunShadowCasterPages.h`: `sun_pages.fdg`
+- `engine/render/SunShadowClipmap.h`: `shadow_owner.fdg`
+- `engine/render/SunShadowDepthAtlas.h`: `shadow_owner.fdg`
+- `engine/render/SunShadowProjection.h`: `sun_space.fdg`
+- `engine/render/SunShadowReceiverFeedback.h`: `shadow_asks.fdg`
+- `engine/render/SunShadowSampling.h`: `shadow_sampling.fdg`
 - `engine/render/SunShadowStrataLeaves.h`: `shadow_draws.fdg`
+- `engine/render/SunVirtualShadows.h`: `scene_shadows.fdg`
+- `engine/render/SurfaceLocomotion.cpp`: `anim_rig.fdg`
+- `engine/render/SurfaceLocomotion.h`: `anim_rig.fdg`
+- `engine/render/VirtualShadowDepthAtlas.h`: `shadow_owner.fdg`
+- `engine/render/VirtualShadowHostSettings.h`: `luma_host.fdg`
+- `engine/render/VirtualShadowLegacyGroundDemand.h`: `lamp_shadow.fdg`
+- `engine/render/VirtualShadowLightRegistry.h`: `lamp_pages.fdg`
+- `engine/render/VirtualShadowLocalCasterPages.h`: `lamp_pages.fdg`
+- `engine/render/VirtualShadowLocalFeedback.h`: `shadow_asks.fdg`
 - `engine/render/VirtualShadowLocalPages.h`: `lamp_pages.fdg`
 - `engine/render/VirtualShadowLocalProjection.h`: `lamp_shadow.fdg`
 - `engine/render/VirtualShadowLocalRaster.h`: `lamp_pages.fdg`
-- `engine/render/VirtualShadowLocalCasterPages.h`: `lamp_pages.fdg`
-- `engine/render/VirtualShadowLightRegistry.h`: `lamp_pages.fdg`
+- `engine/render/VirtualShadowLocalSampling.h`: `shadow_sampling.fdg`
+- `engine/render/VirtualShadowPageCache.h`: `shadow_owner.fdg`
+- `engine/render/graph/GraphExecutionProfile.h`: `anim_graph.fdg`
 - `engine/render/VirtualShadowHostSettings.h`: `luma_host.fdg`
+- `engine/render/BvhWalkCycle.h`: `walk_clips.fdg`
+- `engine/render/BvhWalkRetarget.h`: `walk_clips.fdg`
+- `engine/render/CameraDirector.h`: `world_cameras.fdg`
+- `engine/render/CameraRig.h`: `world_cameras.fdg`
+- `engine/render/EcsCameraRender.h`: `world_cameras.fdg`
+- `engine/render/StaticSurfaceHistory.h`: `surface_history.fdg`
+- `engine/render/WalkCycleGenerator.h`: `walk_clips.fdg`
+- `engine/render/WalkLoopQuality.h`: `walk_clips.fdg`
+- `engine/render/Walks.cpp`: `walk_clips.fdg`
+- `engine/sim/CameraRigComponents.h`: `world_cameras.fdg`
+- `engine/sim/CameraViewportComponents.h`: `world_cameras.fdg`
+- `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`
+- `engine/render/ModelMerge.cpp`: `whole_merge.fdg`
+- `engine/render/ModelMerge.h`: `whole_merge.fdg`
+- `engine/render/StaticImpostorLod.h`: `whole_cards.fdg`
+- `engine/render/TreeModel.cpp`: `whole_trees.fdg`
+- `engine/render/TerraWeaveModelAdapter.h`: `whole_trees.fdg`
+- `engine/render/TerraWeaveGrownTreeModel.h`: `whole_trees.fdg`
+- `engine/render/ModelCards.cpp`: `whole_cards.fdg`, `whole_tree_cards.fdg`
+- `engine/render/TerraWeaveArborBillboard.h`: `whole_tree_cards.fdg`
+- `engine/render/TerraWeaveImpostorAtlas.h`: `whole_tree_cards.fdg`
+- `engine/render/ImpostorMaskBounds.h`: `whole_cards.fdg`, `model_cards.fdg`
