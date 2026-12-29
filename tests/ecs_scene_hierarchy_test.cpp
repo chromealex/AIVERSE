@@ -84,7 +84,8 @@ static void nonuniformScaleShear() {
     CHECK(g.update(w)==2);
     const auto* world=w.tryGetConst<WorldTransform>(child);
     CHECK(world);
-    auto result=hierarchy_detail::transformPoint(world->affine,Vec3{1_fx,Real{},Real{}});
+    const auto& m=world->affine;
+    const Vec3 result{m.at(0,0)+m.at(0,3),m.at(1,0)+m.at(1,3),m.at(2,0)+m.at(2,3)}; // of the point (1, 0, 0)
     CHECK(fxAbs(result.x-Real::fromRatio(1414214,1000000))<Real::fromRatio(1,100));
     CHECK(fxAbs(result.y-Real::fromRatio(707107,1000000))<Real::fromRatio(1,100));
     // The transformed basis vectors are non-orthogonal: real affine shear.

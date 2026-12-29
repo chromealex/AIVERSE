@@ -129,6 +129,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int_int__void) == FL_ALIGNOF(void *));
 typedef struct { bool (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__bool;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__bool) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_fn_ptr_long__void
+#define FL_TYPE_fl_fn_ptr_long__void
+typedef struct { void (*fn)(void *ctx, void *, int64_t); void *ctx; } fl_fn_ptr_long__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_long__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_f64
+#define FL_TYPE_fl_arr_f64
+typedef struct { double *ptr; int64_t len; } fl_arr_f64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f64) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_fn_ptr_int_long_long__void
 #define FL_TYPE_fl_fn_ptr_int_long_long__void
 typedef struct { void (*fn)(void *ctx, void *, int32_t, int64_t, int64_t); void *ctx; } fl_fn_ptr_int_long_long__void;
@@ -297,6 +307,25 @@ void nemi_system_fdg_java_leave(int64_t vm);
 bool nemi_system_fdg_android_event(fl_arr_long row, fl_arr_f32 pad_rows, void *event, int64_t vm, float scale, fl_fn_int__bool known, fl_fn_int_f32_f32_f32_f32_long_int__void tell);
 void nemi_system_fdg_android_wishes(fl_fn_str__void give);
 void nemi_system_fdg_android_fast_cores(void);
+void nemi_system_fdg_android_say(int32_t kind, fl_str line);
+int32_t nemi_system_fdg_android_density(int64_t assets);
+float nemi_system_fdg_android_fit(int64_t window, bool weak, float factor, fl_arr_int size);
+bool nemi_system_fdg_android_fit_asked(void);
+void nemi_system_fdg_android_window_size(int64_t window, fl_arr_int size);
+bool nemi_system_fdg_gles_begin(fl_arr_long row, fl_fn_str__void gpu);
+bool nemi_system_fdg_gles_open(fl_arr_long row, int64_t window);
+void nemi_system_fdg_gles_size(fl_arr_long row, fl_arr_int size);
+void nemi_system_fdg_gles_show(fl_arr_long row);
+void nemi_system_fdg_gles_close(fl_arr_long row);
+void nemi_system_fdg_gles_end(fl_arr_long row);
+bool nemi_system_fdg_apk_open(fl_arr_long row, int64_t assets, fl_str path);
+bool nemi_system_fdg_apk_read(fl_arr_long row, int64_t from, void *to, int64_t bytes);
+void nemi_system_fdg_apk_close(fl_arr_long row);
+bool nemi_system_fdg_apk_whole(int64_t assets, fl_str path, fl_fn_ptr_long__void take);
+int32_t nemi_system_fdg_android_catch_prints(void);
+bool nemi_system_fdg_android_next_prints(int32_t from, fl_arr_u8 kept, fl_arr_int held);
+int32_t nemi_system_fdg_android_drain(int64_t queue, fl_fn_int__bool known);
+bool nemi_system_fdg_android_frame(fl_arr_f64 row, fl_arr_f32 wall, fl_arr_f32 cpu, double start, double ms, double window, int64_t most, fl_str backend);
 int32_t nemi_system_fdg_apple_close(fl_arr_long row);
 int32_t nemi_system_fdg_apple_reset(fl_arr_long row);
 bool nemi_system_fdg_apple_open_pictures(fl_arr_long row, bool hevc, bool full, void *sets, fl_arr_long sizes, int32_t prefix);
