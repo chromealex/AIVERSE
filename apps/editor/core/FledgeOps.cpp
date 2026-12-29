@@ -182,6 +182,7 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = proxyAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = languageAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = modelAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = modelPartAnswer(ws, what, with)) return *std::move(answer);
 #ifdef NEMI_MOTION_DIRECTOR
     if (auto answer = motionAnswer(ws, what, with)) return *std::move(answer);
 #endif

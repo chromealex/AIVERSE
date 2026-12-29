@@ -229,7 +229,17 @@ name and makes a plan of them; `WorldPersistenceOps.cpp` opens the save with the
 servers belong to the `Workspace` (`worldOperators`).
 
 Checked: 6,100 random calls, old server against new, with real saves, forks, checkpoints and jobs, and the files after them: the same but for the order
-of refusals. `tests/world/world_persistence_mcp_test.py` passes without its part on servers: `nemi_actor_server` is not built here.
+of refusals. `tests/world/world_persistence_mcp_test.py` passes, with the pair of servers too (a server built before this stage).
 `tests/fledge/editor_ops.cpp` passes. `WorldOperatorJobs.h` (threads) and `AuthorityPools.h` (programs) are still C++. Not run: Studio, a build of the whole.
+
+## Stage 116: models from pictures, generators and packs
+
+`model_part_ops.fdg` has 11 operations: views and references of a picture, outlines, generators with their variants, packs for the catalog. It checks
+the parameters, chooses between creating and replacing a source, writes the definition of a pack and builds the call that publishes one.
+`ModelPartOps.cpp` (one file instead of three) reads pictures and packs and calls the library of models.
+
+Checked: 3,560 random calls, old server against new, and the files after them: the same, but an error of another operation has "modeling: " once
+instead of twice. `modeling_asset_pack` (139 checks), `modeling_image_text_mcp` and `tests/fledge/editor_ops.cpp` pass. Not run: Studio, a build of
+the whole.
 
 Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
