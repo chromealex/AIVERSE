@@ -94,6 +94,7 @@ use post_effects
 use post_frame
 use post_passes
 use post_settings
+use post_view
 use post_volumes
 use probe_grids
 use quality_steps
@@ -2797,6 +2798,20 @@ fn _post_settings(kind: int, on: bool, least: int, values: [f32], text: str) -> 
 @export(nemi_fdg_post_screen) fn post_screen(to: [f32], kind: int, v: [f32], width, height, from_width, from_height, level, each: int, flipped: bool) {
 	post_passes.screen(to, kind, v, width, height, from_width, from_height, level, each, flipped)
 }
+
+@export(nemi_fdg_post_known_bytes) fn post_known_bytes(parts: [u64]) -> u64 { return post_view.known_bytes(parts) }
+
+@export(nemi_fdg_post_own_time) fn post_own_time(t: post_view.PostTimed) -> bool { return post_view.own_time(t) }
+
+@export(nemi_fdg_post_sizing) fn post_sizing(v: [f32], a: post_view.PostAsk) -> post_view.PostSizing { return post_view.sizing(v, a) }
+
+@export(nemi_fdg_post_drawn_size) fn post_drawn_size(width, height: int, scale: f32) -> post_cost.PostSize { return post_view.drawn_size(width, height, scale) }
+
+@export(nemi_fdg_post_shift) fn post_shift(before: post_view.PostShift, l: post_view.PostLens, most: f32, width, height: int) -> post_view.Shifted {
+	return post_view.shifted(before, l, most, width, height)
+}
+
+@export(nemi_fdg_post_phase) fn post_phase(sequence: u64) -> vec2 { return post_view.phase(sequence) }
 
 // The name and the label of each class of devices, then its three sizes and its two times.
 @export(nemi_fdg_post_devices) fn post_devices(numbers: [int], times: [f32]) -> [str] {

@@ -4138,7 +4138,7 @@ nemi_game_module(NEMI_GAME_WITH_2D_VIEW "Include the 2D view (sprite types, map 
 target_link_libraries(nemi_game_view PUBLIC nemi_render2d)
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/TileOps.cpp)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/TerrainOps.cpp apps/editor/core/TerrainDetailOps.cpp apps/editor/core/PictureStoneOps.cpp apps/editor/core/TerrainScatterOps.cpp)   # terrain agent: sculpt, materials, heightmaps
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/TerrainOps.cpp apps/editor/core/TerrainDetailOps.cpp apps/editor/core/PictureStoneOps.cpp)   # terrain agent: sculpt, materials, heightmaps
     target_sources(nemi_editor_core PRIVATE apps/editor/core/GenOps.cpp)       # terrain-gen agent: map_generate, gen_presets
 endif()
 
