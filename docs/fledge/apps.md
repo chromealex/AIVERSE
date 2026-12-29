@@ -289,6 +289,13 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `apps/studio-native/StudioPreviewAssetAudit.h`: `project_lists.fdg`
 - `apps/studio-native/StudioPlaceGroup.h`: `place_group.fdg`
 - `apps/studio-native/StudioWizardDictation.h`: `field_dictation.fdg`
+- `apps/studio-native/StudioModelRepairBytes.h`: `resource_edits.fdg`
+- `apps/studio-native/StudioTextResourceRepair.h`: `resource_edits.fdg`
+- `apps/studio-native/StudioHistoryCoordinator.h`: `resource_edits.fdg`
+- `apps/studio-native/StudioAssetCatalog.h`: `asset_index.fdg`
+- `apps/studio-native/StudioAssetCatalog.cpp`: `asset_index.fdg`
+- `apps/studio-native/StudioBuildingDependencies.h`: `building_sources.fdg`
+- `apps/studio-native/StudioBuildingTextureResolver.h`: `asset_index.fdg`
 
 `apps/editor/core/MapDoc.cpp` is `map_doc.fdg`, `map_edits.fdg` and `map_issues.fdg` but for that match.
 
