@@ -160,6 +160,9 @@ use subsurface_presets
 use sun_costs
 use sun_fit
 use sun_shadow
+use sun_sources
+use selected_draws
+use ground_triangle
 use surface_walk
 use texture_blocks as blocks
 use texture_blp
@@ -4646,3 +4649,57 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 @export(nemi_fdg_pool_blocked) fn pool_blocked(meshes: [int], coarser: [pool_page.PoolCoarser], parts: [u8], allow_coarser: bool) -> int {
 	return pool_page.blocked(meshes, coarser, parts, allow_coarser)
 }
+
+// ---- what throws the shadow of the sun, draws that MACRO repeats, a triangle of the ground
+
+@export(nemi_fdg_sun_envelope_with) fn sun_envelope_with(e: sun_sources.Envelope, low, high: vec3, world: mat4) -> sun_sources.Envelope { return sun_sources.with(e, low, high, world) }
+
+@export(nemi_fdg_sun_envelope_whole) fn sun_envelope_whole(e: sun_sources.Envelope) -> sun_shadow.ShadowBox { return sun_sources.whole(e) }
+
+@export(nemi_fdg_sun_envelope_inside) fn sun_envelope_inside(low, high, out_low, out_high: vec3) -> bool { return sun_sources.inside(low, high, out_low, out_high) }
+
+@export(nemi_fdg_sun_box_good) fn sun_box_good(low, high: vec3) -> bool { return sun_shadow.good_box(low, high) }
+
+@export(nemi_fdg_sun_ground_box) fn sun_ground_box(numbers: [f32], step, other: int, sides: [int]) -> sun_shadow.ShadowBox { return sun_sources.ground_box(numbers, step, other, sides) }
+
+@export(nemi_fdg_sun_ground_level) fn sun_ground_level(eye, low, high: vec3, levels: int, reach: f32) -> sun_sources.GroundLevel { return sun_sources.ground_level(eye, low, high, levels, reach) }
+
+@export(nemi_fdg_sun_ground_height) fn sun_ground_height(p: vec3, next: f32, eye: vec3, start, end: f32) -> f32 { return sun_sources.ground_height(p, next, eye, start, end) }
+
+@export(nemi_fdg_sun_level_there) fn sun_level_there(wanted, levels: int, there: long) -> int { return sun_sources.level_there(wanted, levels, there) }
+
+@export(nemi_fdg_sun_names_good) fn sun_names_good(names: [u64]) -> bool { return sun_sources.names_good(names) }
+
+@export(nemi_fdg_sun_figure) fn sun_figure(names: [u64], seen: [u8], name: u64) -> bool { return sun_sources.figure(names, seen, name) }
+
+@export(nemi_fdg_sun_piece) fn sun_piece(names: [u64], seen: [u8], pieces: [sun_sources.FigurePiece], name: u64, slot: long) -> int { return sun_sources.piece(names, seen, pieces, name, slot) }
+
+@export(nemi_fdg_sun_all_seen) fn sun_all_seen(seen: [u8]) -> bool { return sun_sources.all_seen(seen) }
+
+@export(nemi_fdg_same_numbers) fn same_numbers(a, b: [f32]) -> bool { return sun_sources.same_numbers(a, b) }
+
+@export(nemi_fdg_way_to_rays) fn way_to_rays(custom, posed, baked, kept, own, card: bool) -> int { return sun_sources.way_to_rays(custom, posed, baked, kept, own, card) }
+
+@export(nemi_fdg_selected_owner) fn selected_owner(kind: int, slot: long) -> long { return selected_draws.owner_of(kind, slot) }
+
+@export(nemi_fdg_selected_good) fn selected_good(c: selected_draws.SelectedDraw) -> bool { return selected_draws.good(c) }
+
+@export(nemi_fdg_selected_cost) fn selected_cost(c: selected_draws.SelectedDraw, bytes: long, one_by_gpu, many, metal: bool) -> long { return selected_draws.cost(c, bytes, one_by_gpu, many, metal) }
+
+@export(nemi_fdg_selected_list_indices) fn selected_list_indices(draws: [u32], members: long) -> u64 { return selected_draws.list_indices(draws, members) }
+
+@export(nemi_fdg_selected_fits) fn selected_fits(count, things, first, vertex, first_thing: long, index_bytes, vertex_bytes, stride: long) -> bool {
+	return selected_draws.fits(count, things, first, vertex, first_thing, index_bytes, vertex_bytes, stride)
+}
+
+@export(nemi_fdg_selected_mark) fn selected_mark(owner: long, depth: f32, candidate, eligible: bool) -> vec4 { return selected_draws.mark(owner, depth, candidate, eligible) }
+
+@export(nemi_fdg_ground_triangle_place) fn ground_triangle_place(v: ground_triangle.GroundCorner, m: ground_triangle.GroundMiddle) -> vec3 { return ground_triangle.place(v, m) }
+
+@export(nemi_fdg_ground_triangle_up) fn ground_triangle_up(a, b, c: ground_triangle.GroundCorner, out: [f64]) { ground_triangle.up_of(a, b, c, out) }
+
+@export(nemi_fdg_ground_triangle_seen) fn ground_triangle_seen(a, b, c: ground_triangle.GroundCorner, a_at, b_at, c_at: vec2, m: ground_triangle.GroundMiddle, vp: mat4) -> ground_triangle.GroundTriangle {
+	return ground_triangle.seen(a, b, c, a_at, b_at, c_at, m, vp)
+}
+
+@export(nemi_fdg_ground_seam_good) fn ground_seam_good(x_high, z_high, x_low, z_low, height: f32) -> bool { return ground_triangle.seam_good(x_high, z_high, x_low, z_low, height) }

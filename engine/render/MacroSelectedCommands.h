@@ -24,16 +24,11 @@ enum class SelectedOpaqueBlocker : uint32_t {
     SceneCapture=1u<<3, SurfaceMrt=1u<<4,
     InvalidCommand=1u<<5, Truncated=1u<<6
 };
-constexpr uint32_t selectedOpaqueOwner(bool mesh,uint32_t sourceSlot) noexcept {
-    // Zero is background. Disjoint view-local model, custom, and mesh
-    // namespaces. Source slots, not draw ordinals, identify a surface.
-    return sourceSlot<0x3fffffffu?
-        ((mesh?0x80000000u:0u)|(sourceSlot+1u)):0u;
-}
-
-constexpr uint32_t selectedCustomOpaqueOwner(uint32_t sourceSlot) noexcept {
-    return sourceSlot<0x3fffffffu?(0x40000000u|(sourceSlot+1u)):0u;
-}
+// The checks and numbers are engine/fledge/selected_draws.fdg.
+// Zero is background. Disjoint view-local model, custom, and mesh
+// namespaces. Source slots, not draw ordinals, identify a surface.
+uint32_t selectedOpaqueOwner(bool mesh,uint32_t sourceSlot) noexcept;
+uint32_t selectedCustomOpaqueOwner(uint32_t sourceSlot) noexcept;
 
 struct SelectedOpaqueCommand {
     SelectedOpaqueKind kind=SelectedOpaqueKind::ModelDirect;
@@ -69,69 +64,12 @@ struct SelectedOpaqueCommand {
     }
 };
 
-inline bool validSelectedOpaqueCommand(const SelectedOpaqueCommand& c) noexcept {
-    const bool custom=c.kind==SelectedOpaqueKind::CustomOpaque;
-    const auto owner=custom?selectedCustomOpaqueOwner(c.sourceSlot):
-        selectedOpaqueOwner(c.kind==SelectedOpaqueKind::Mesh,c.sourceSlot);
-    if(!c.owner||c.owner!=owner||!c.pipeline.valid()||!c.vertex.valid()||!c.index.valid()||
-       c.macroMode>4||(c.icbSourceReplay&&c.kind!=SelectedOpaqueKind::GpuIcb)||(!custom&&c.customOrdinal))return false;
-    if(custom&&(c.customOrdinal>=maxSelectedOpaqueCommands||c.cpu.instanceCount!=1||
-       c.instanceOrdinal||c.cpu.firstInstance||c.instancePalette||c.macroMode))return false;
-    if(bool(c.surfaceRay)!=bool(c.surfaceRaySource)||(!c.surfaceRay&&c.surfaceRayIndexBound))return false;
-    if(c.surfaceRay){
-        if(c.macroMode!=3||c.instancePalette)return false;
-        if(c.kind==SelectedOpaqueKind::StrataIndirect){
-            // GPU arguments are authoritative. cpu.instanceCount defaults
-            // to one even for an unused CPU record; never interpret it.
-            if(!c.surfaceRayIndexBound||c.surfaceRayIndexBound%3u||c.gpuOffset||c.cpu.indexCount)return false;
-        }else if(c.kind==SelectedOpaqueKind::GpuIcb){
-            // No token-only graph receipt; replay borrows the certified
-            // original single-instance, fixed-range GPU argument.
-            if(!c.icbSourceReplay||!c.surfaceRayIndexBound||c.surfaceRayIndexBound%3u||c.cpu.indexCount)return false;
-        }else if(c.surfaceRayIndexBound||
-                 (c.kind!=SelectedOpaqueKind::ModelDirect&&c.kind!=SelectedOpaqueKind::ModelCanonical&&
-                  c.kind!=SelectedOpaqueKind::CpuMdi))return false;
-    }
-    switch(c.kind){
-    case SelectedOpaqueKind::CustomOpaque:
-    case SelectedOpaqueKind::Mesh:
-    case SelectedOpaqueKind::ModelDirect:
-    case SelectedOpaqueKind::ModelCanonical:
-    case SelectedOpaqueKind::CpuMdi:
-        return c.cpu.indexCount&&c.cpu.instanceCount&&c.instanceOrdinal<c.cpu.instanceCount&&
-               !c.gpuArguments.valid()&&!c.gpuOffset&&!c.gpuDrawCount&&!c.gpuStride&&!c.icbToken;
-    case SelectedOpaqueKind::GpuIndirect:
-    case SelectedOpaqueKind::StrataIndirect:
-        return c.gpuArguments.valid()&&c.gpuDrawCount&&!(c.gpuOffset%4u)&&
-               c.gpuStride>=sizeof(gfx::DrawIndexedIndirectCommand)&&!(c.gpuStride%4u)&&
-               !c.icbToken&&(c.kind!=SelectedOpaqueKind::GpuIndirect||c.gpuDrawCount==1);
-    case SelectedOpaqueKind::GpuIcb:
-        if(!c.icbToken)return false;
-        if(!c.icbSourceReplay)
-            return !c.gpuArguments.valid()&&!c.gpuOffset&&!c.gpuDrawCount&&!c.gpuStride;
-        return !c.instancePalette&&c.gpuArguments.valid()&&
-               !(c.gpuOffset%sizeof(gfx::DrawIndexedIndirectCommand))&&
-               c.gpuDrawCount==1&&c.gpuStride==sizeof(gfx::DrawIndexedIndirectCommand);
-    }
-    return false;
-}
+bool validSelectedOpaqueCommand(const SelectedOpaqueCommand& c) noexcept;
 
 // Exact packed CPU MDI work (including all instances) before choosing an
 // optional graph PSO. Preserve output on malformed coverage or overflow.
-inline bool surfaceRayMdiIndexCount(std::span<const gfx::DrawIndexedIndirectCommand> commands,
-        uint32_t members,uint64_t& indices)noexcept{
-    if(!members||commands.empty()||commands.size()>members)return false;
-    uint32_t next=0;uint64_t total=0;
-    for(const auto& c:commands){
-        if(c.firstInstance!=next||!c.instanceCount||c.instanceCount>members-next||
-           !c.indexCount||c.indexCount%3u||c.baseVertex<0)return false;
-        const uint64_t n=uint64_t(c.indexCount)*c.instanceCount;
-        if(n>UINT64_MAX-total)return false;
-        total+=n;next+=c.instanceCount;
-    }
-    if(next!=members)return false;
-    indices=total;return true;
-}
+bool surfaceRayMdiIndexCount(std::span<const gfx::DrawIndexedIndirectCommand> commands,
+        uint32_t members,uint64_t& indices)noexcept;
 
 // A short-lived request/receipt for a shared graph PSO. The actual source
 // members are pinned individually, not inferred from the first material.
@@ -150,38 +88,12 @@ struct SurfaceRayBatchReceipt {
 // these records and sets instanceCount to zero when culled. Stronger
 // vertex-stride validation also satisfies Metal ICB's min-stride guard.
 // No generated command is read back or reconstructed.
-inline bool validIcbSourceCommand(const gfx::DrawIndexedIndirectCommand& a,
-        size_t indexBytes,size_t vertexBytes,size_t vertexStride) noexcept {
-    const size_t indexCapacity=indexBytes/sizeof(uint32_t);
-    return vertexStride&&indexCapacity<=UINT32_MAX&&a.indexCount&&
-           a.instanceCount==1&&!a.firstInstance&&a.baseVertex>=0&&
-           size_t(a.firstIndex)<=indexCapacity&&a.indexCount<=indexCapacity-a.firstIndex&&
-           size_t(a.baseVertex)<vertexBytes/vertexStride;
-}
-inline bool attachIcbSourceReplay(gfx::Device& dev,SelectedOpaqueCommand& cmd,
+bool validIcbSourceCommand(const gfx::DrawIndexedIndirectCommand& a,
+        size_t indexBytes,size_t vertexBytes,size_t vertexStride) noexcept;
+bool attachIcbSourceReplay(gfx::Device& dev,SelectedOpaqueCommand& cmd,
         gfx::BufferHandle arguments,uint32_t source,
         std::span<const gfx::DrawIndexedIndirectCommand> alternatives,size_t vertexStride,
-        bool certifiedFusedMacro=false) {
-    if(cmd.kind!=SelectedOpaqueKind::GpuIcb||cmd.icbSourceReplay||!cmd.icbToken||
-       (cmd.macroMode&&(!certifiedFusedMacro||alternatives.size()!=1))||
-       cmd.instancePalette||!validSelectedOpaqueCommand(cmd)||
-       dev.info().backend!=gfx::Backend::Metal||!dev.supportsGpuAuthoredIndirectDraw()||
-       alternatives.empty()||alternatives.size()>2||!arguments.valid()||
-       arguments==cmd.vertex||arguments==cmd.index)return false;
-    gfx::BufferInfo vb{},ib{},args{};
-    if(!dev.bufferInfo(cmd.vertex,vb)||!dev.bufferInfo(cmd.index,ib)||
-       !dev.bufferInfo(arguments,args))return false;
-    const uint64_t offset=uint64_t(source)*sizeof(gfx::DrawIndexedIndirectCommand);
-    if(offset>args.logicalBytes||sizeof(gfx::DrawIndexedIndirectCommand)>args.logicalBytes-offset)return false;
-    for(const auto& a:alternatives)
-        if(!validIcbSourceCommand(a,ib.logicalBytes,vb.logicalBytes,vertexStride))return false;
-    auto next=cmd;
-    next.gpuArguments=arguments;next.gpuOffset=size_t(offset);
-    next.gpuDrawCount=1;next.gpuStride=sizeof(gfx::DrawIndexedIndirectCommand);
-    next.icbSourceReplay=true;
-    if(!validSelectedOpaqueCommand(next))return false;
-    cmd=next;return true;
-}
+        bool certifiedFusedMacro=false);
 
 // Only an armed main opaque view can add commands. On any failure mark
 // the entire inventory incomplete, never publish a partial draw set as
@@ -222,27 +134,8 @@ struct SelectedOpaqueReplayBudget {
     bool requireCheckedDraws=false; // production uses strict native RHI encode status
 };
 
-inline bool selectedOpaqueReplayCost(gfx::Device& dev,
-        std::span<const SelectedOpaqueCommand> commands,uint64_t& out) {
-    if(!dev.gpuHealthy()||commands.empty()||commands.size()>maxSelectedOpaqueCommands)return false;
-    uint64_t cost=0;
-    for(const auto& c:commands){
-        if(!validSelectedOpaqueCommand(c)||(c.kind==SelectedOpaqueKind::GpuIcb&&!c.icbSourceReplay))return false;
-        if(c.gpuSelected()){
-            if((c.kind==SelectedOpaqueKind::GpuIndirect||c.kind==SelectedOpaqueKind::GpuIcb)&&
-               !dev.supportsGpuAuthoredIndirectDraw())return false;
-            if(c.kind==SelectedOpaqueKind::GpuIcb&&dev.info().backend!=gfx::Backend::Metal)return false;
-            if(c.kind==SelectedOpaqueKind::StrataIndirect&&!dev.supportsMultiDrawIndirect())return false;
-            gfx::BufferInfo info{};
-            const uint64_t extent=uint64_t(c.gpuDrawCount-1u)*c.gpuStride+
-                sizeof(gfx::DrawIndexedIndirectCommand);
-            if(!dev.bufferInfo(c.gpuArguments,info)||c.gpuOffset>info.logicalBytes||
-               extent>info.logicalBytes-c.gpuOffset)return false;
-            cost+=c.gpuDrawCount;
-        }else ++cost;
-    }
-    out=cost;return true;
-}
+bool selectedOpaqueReplayCost(gfx::Device& dev,
+        std::span<const SelectedOpaqueCommand> commands,uint64_t& out);
 
 // Submit only from inside the scratch tile pass. Bind must provide the
 // compatible replay shader and all original per-source material/deformation
