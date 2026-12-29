@@ -1,8 +1,8 @@
 // Modeling library: parametric object generators (docs/modeling.md, "Generators"; header Generators.h).
 //
 // engine/fledge/generators.fdg makes the nodes and materials of each kind: lists of elements (boxes, skeleton tubes,
-// foliage cards), plus cone / sphere / volumeCsg / sweep nodes where those fit better. This file puts them into documents
-// and meshes the elements. A fence along a curve takes its points from the curves (sampleCurve).
+// foliage cards), plus cone / sphere / volumeCsg / sweep nodes where those fit better. This file puts them into documents;
+// engine/fledge/shape_asked.fdg meshes the elements. A fence along a curve takes its points from the curves (sampleCurve).
 //
 // GPU-TWIN: exempt — layout is control code (a few hundred elements decided by branching rules); the bulk
 // meshing of the emitted elements has its twin in GpuGenerators.h (modeling.generator_mesh), rocks reuse the
@@ -214,69 +214,6 @@ Json expandGenerators(const Json& doc) {
     next.set("nodes", nodes);
     next.set("materials", materials);
     return next;
-}
-
-bool generatorGeometry(const Json& s, Mesh& m) {
-    const auto kind = s.getStr("kind");
-    auto rows = [&](const char* key, size_t width, size_t cap) {
-        const Json& list = s[key];
-        require(list.isArray() && list.size() >= 1 && list.size() <= cap, kind + " needs 1.." + std::to_string(cap) + " " + key);
-        std::vector<std::vector<float>> out;
-        out.reserve(list.size());
-        for (auto& row : list.items()) {
-            require(row.isArray() && (row.size() == width || (kind == "boxes" && (row.size() == 6 || row.size() == 9 || row.size() == 11))),
-                    kind + " " + key + " entries have " + std::to_string(width) + " numbers");
-            std::vector<float> e;
-            for (auto& x : row.items()) e.push_back(number(x, 0, key));
-            out.push_back(std::move(e));
-        }
-        return out;
-    };
-    auto emit = [&](const GenVertex& g) {
-        ModelVertex v{};
-        v.pos = g.p;
-        v.nrm = g.n;
-        v.uv = g.uv;
-        m.vertices.push_back(v);
-    };
-    if (kind == "boxes") {
-        for (auto& e : rows("boxes", 13, 20000)) {
-            GenBox b{0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0};
-            for (size_t i = 0; i < e.size(); ++i) b[i] = e[i];
-            require(b[3] > 0 && b[4] > 0 && b[5] > 0, "box sizes must be positive");
-            require(b[9] >= 0 && b[9] <= 1 && b[10] >= 0 && b[10] <= 1, "box tapers must be 0..1");
-            require(std::abs(b[11]) <= 1 && std::abs(b[12]) <= 1, "box shifts must be -1..1");
-            const uint32_t base = uint32_t(m.vertices.size());
-            for (uint32_t k = 0; k < kGenBoxVertices; ++k) emit(genBoxVertex(b, k));
-            genQuadIndices(m.indices, base, 6);
-        }
-        return true;
-    }
-    if (kind == "skeleton") {
-        const int64_t sides = s.getInt("sides", 7);
-        require(sides >= 3 && sides <= 16, "skeleton sides must be 3..16");
-        for (auto& e : rows("segments", 8, 20000)) {
-            GenTube t;
-            std::copy(e.begin(), e.end(), t.begin());
-            require(t[6] > 0 && t[7] > 0, "skeleton radii must be positive");
-            const uint32_t base = uint32_t(m.vertices.size());
-            for (uint32_t k = 0; k < genTubeVertices(uint32_t(sides)); ++k) emit(genTubeVertex(t, k, uint32_t(sides)));
-            genTubeIndices(m.indices, base, uint32_t(sides));
-        }
-        return true;
-    }
-    if (kind == "foliage") {
-        for (auto& e : rows("cards", 8, 20000)) {
-            GenCard c;
-            std::copy(e.begin(), e.end(), c.begin());
-            require(c[6] > 0, "foliage card size must be positive");
-            const uint32_t base = uint32_t(m.vertices.size());
-            for (uint32_t k = 0; k < kGenCardVertices; ++k) emit(genCardVertex(c, k));
-            genQuadIndices(m.indices, base, 6);
-        }
-        return true;
-    }
-    return false;
 }
 
 } // namespace nemi::modeling

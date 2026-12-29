@@ -5993,13 +5993,12 @@ endif()
 # CPU tests. Link it as NEMI::lib_modeling. Header: <nemilib/modeling/Modeling.h>.
 if(NEMI_DESKTOP AND (TARGET nemi_editor_core OR NEMI_BUILD_TESTS))
     add_library(nemi_modeling STATIC libraries/modeling/Inspector.cpp libraries/modeling/VolumeCsg.cpp
-        libraries/modeling/Cable.cpp libraries/modeling/Geometry.cpp libraries/modeling/Boolean.cpp
-        libraries/modeling/Advanced.cpp libraries/modeling/Document.cpp libraries/modeling/Export.cpp
+        libraries/modeling/Cable.cpp libraries/modeling/Geometry.cpp
+        libraries/modeling/Document.cpp libraries/modeling/Export.cpp
         libraries/modeling/Clips.cpp libraries/modeling/Recipes.cpp libraries/modeling/MeshOps.cpp
         libraries/modeling/Parts.cpp libraries/modeling/Script.cpp
         libraries/modeling/Viewport.cpp libraries/modeling/Describe.cpp
         libraries/modeling/Collision.cpp libraries/modeling/Fracture.cpp libraries/modeling/Destruction.cpp
-        libraries/modeling/Curves.cpp
         libraries/modeling/Edges.cpp
         libraries/modeling/Joints.cpp
         libraries/modeling/TextureBake.cpp
@@ -6091,6 +6090,9 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
     add_executable(nemi_modeling_mesh_ops_tests tests/modeling/mesh_ops.cpp)
     target_link_libraries(nemi_modeling_mesh_ops_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_mesh_ops COMMAND nemi_modeling_mesh_ops_tests)
+    add_executable(nemi_fledge_model_shapes_tests tests/fledge/model_shapes.cpp)
+    target_link_libraries(nemi_fledge_model_shapes_tests PRIVATE nemi_modeling)
+    add_test(NAME fledge_model_shapes COMMAND nemi_fledge_model_shapes_tests ${CMAKE_CURRENT_SOURCE_DIR}/examples/modeling)
     add_executable(nemi_modeling_parts_tests tests/modeling/parts.cpp)
     target_link_libraries(nemi_modeling_parts_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_parts COMMAND nemi_modeling_parts_tests)
