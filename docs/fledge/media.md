@@ -8,6 +8,8 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Words to effects and music, in English and Russian | `engine/fledge/sound_words.fdg`, `music.fdg` | C++ of `gen/SoundDescribe.cpp`, `gen/DescribeWords.cpp`, `gen/MusicCompose.cpp` |
 | Microphone: rumble, noise, is somebody speaking, even loudness | `engine/fledge/voice_sound.fdg` | C++ of `engine/voice/VoiceDsp.cpp` |
 | Voice through the network: packets, the buffer against uneven arrival, the microphone, who hears whom, the chat of a player, the relay server | `engine/fledge/voice_net.fdg`, `voice_ends.fdg`, `voice_chat.fdg`, `voice_relay.fdg`, `voice_rooms.fdg` | C++ of `engine/voice/VoiceFormat.cpp`, `JitterBuffer.cpp`, `VoiceTransmitter.cpp`, `VoiceRelay.cpp`, `VoiceChat.cpp`, `VoiceRelayServer.cpp`, but for Opus and links |
+| The online service of a game: requests for accounts, saves, boards, queues and parties, what an answer means, how far the servers are | `engine/fledge/online.fdg` | C++ of `engine/net/online/Online.cpp`, but for the way out, callbacks and threads |
+| A video that plays: when a picture is decoded, which one is shown, loops and jumps | `engine/fledge/video_player.fdg` | C++ of `engine/video/VideoPlayer.cpp`, but for the file, the decoder and its thread |
 | Connections over UDP, open and encrypted: one end, and a server that lets clients in | `engine/fledge/net_channel.fdg`, `net_end.fdg`, `net_door.fdg` | `engine/net/Udp.cpp`, `SecureUdp.cpp`; sockets, addresses and locks are in `engine/net/NetEnd.cpp` |
 | Movies in MP4 and MOV files: tables of samples, reading and writing | `engine/fledge/movie_file.fdg` | C++ of `engine/video/Mp4.cpp`, but for files and memory |
 | Records of the codecs: H.264, HEVC and AAC settings, start codes and lengths | `engine/fledge/video_codec.fdg` | C++ of `engine/video/CodecConfig.cpp` |
@@ -327,4 +329,5 @@ New time (time of the C++). The price of a call from C++ goes away with the C++ 
 - Android: two fingers 0.12 µs (0.07), a key 0.20 (0.12), a pad 0.05 (0.01), a call of the activity 0.42 (0.38).
 - Apple: a small request 0.94 to 1.29 ms (0.91 to 1.22), a large one 1.44 to 1.65 ms (1.24 to 1.35), an AR frame 11.1 to 11.6 µs (9.8 to 10.1).
 - Camera: a picture through 221 ns (155), JPEG 12.7 µs (11.4). Plain sound of a movie 7.7 µs (6.6).
+- Online service: a request with its answer about 1.25 times the time of the C++, some microseconds.
 - gRPC header tables, addresses and time limits; JSON of plugins and windows; single keys and poses.

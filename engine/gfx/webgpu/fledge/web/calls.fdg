@@ -1,0 +1,180 @@
+// The one door of the backend. `open` gives a function that C++ calls for every operation of gfx::Device: what to do, two numbers
+// and a pointer, mostly to a row of 8-byte values. The rows are described where they are read. A result is a number: 1 for yes, an
+// id, or 0.
+use c
+use web/buffers
+use web/compute
+use web/draw
+use web/frame
+use web/open as device
+use web/programs
+use web/reads
+use web/samplers
+use web/state as s
+use web/textures
+use web/timing
+
+enum WebGpuOp {
+	PLAY // commands, 0, their list: see `play` of draw.fdg
+	DRAW_CHECKED // count | instances<<32, first | base vertex<<32
+	DRAW_INDIRECT // buffer, start
+	SET_PIPELINE
+	BIND_VIEW // slot, view | sampler<<32
+	BEGIN_PASS
+	BEGIN_TARGETS
+	END_PASS
+	UPDATE_BUFFER // buffer, start, row: data, bytes
+	BEGIN_COMPUTE
+	END_COMPUTE
+	COMPUTE_BUFFER // slot, buffer
+	COMPUTE_TEXTURE
+	COMPUTE_IMAGE
+	COMPUTE_UNIFORMS // bytes, 0, data
+	DISPATCH // x, y in threads
+	COMPUTE_DONE // the last dispatch
+	BEGIN_FRAME // width, height
+	END_FRAME
+	CAPTURE // ticket of the picture of the next frame that can be read
+	CREATE_BUFFER
+	DESTROY_BUFFER
+	UPDATE_STORAGE
+	COPY_STORAGE
+	BUFFER_SIZE
+	BUFFER_KIND // BufferType or -1
+	CREATE_TEXTURE
+	DESTROY_TEXTURE
+	UPDATE_TEXTURE
+	UPDATE_REGION
+	TEXTURE_INFO
+	CREATE_VIEW
+	DESTROY_VIEW
+	CREATE_SAMPLER
+	DESTROY_SAMPLER
+	CREATE_SHADER // colours for a linear target
+	USABLE_SHADER
+	DESTROY_SHADER
+	CREATE_PIPELINE
+	DESTROY_PIPELINE
+	CREATE_COMPUTE
+	DESTROY_COMPUTE
+	READ_BUFFER // buffer, ticket, row: start, bytes
+	READ_TEXTURE
+	DELIVER // what has come goes to C++ now
+	ASK_IDLE
+	TIME_PASSES // on
+	NAME_PASSES // name of those that follow
+	TAKE_TIMES
+	SUPPORTS // format
+	INFO
+	CLOSE // the last call
+}
+
+fn _yes(v: bool) -> long { return v ? 1 : 0 }
+
+// Row: textures and storage buffers of a stage, textures that a fragment shader may name, draws whose numbers a kernel writes, stamps.
+fn _info(d: s.Device, to: ptr) {
+	s.put(to, 0, min(d.limits.textures, d.limits.samplers))
+	s.put(to, 1, d.limits.storages)
+	s.put(to, 2, d.slots)
+	s.put(to, 3, _yes(d.indirect))
+	s.put(to, 4, _yes(d.stamps))
+}
+
+fn _capture(d: s.Device, ticket: long) { d.window.capture = ticket }
+
+fn _name(t: timing.Times, name: int) { t.name = name }
+
+// Operations without a result.
+fn _run(b: device.Backend, op: WebGpuOp, x, y: long, p: ptr) {
+	let d = b.d
+	match op {
+		WebGpuOp.PLAY => draw.play(d, p, int(x))
+		WebGpuOp.BEGIN_PASS => draw.begin(d, b.reads.times, p)
+		WebGpuOp.END_PASS => draw.end(d)
+		WebGpuOp.UPDATE_BUFFER => buffers.update(d, int(x), s.ptr_at(p, 0), s.at(p, 1), y)
+		WebGpuOp.END_COMPUTE => compute.end(b.compute)
+		WebGpuOp.COMPUTE_UNIFORMS => compute.set_uniforms(b.compute, p, x)
+		WebGpuOp.BEGIN_FRAME => frame.begin(d, b.frames, b.reads, int(x), int(y))
+		WebGpuOp.END_FRAME => frame.end(d, b.frames, b.reads)
+		WebGpuOp.CAPTURE => _capture(d, x)
+		WebGpuOp.DESTROY_BUFFER => buffers.destroy(d, int(x))
+		WebGpuOp.DESTROY_TEXTURE => textures.destroy(d, int(x))
+		WebGpuOp.UPDATE_TEXTURE => textures.update(d, int(x), p)
+		WebGpuOp.DESTROY_VIEW => textures.destroy_view(d, int(x))
+		WebGpuOp.DESTROY_SAMPLER => samplers.destroy(d, int(x))
+		WebGpuOp.DESTROY_SHADER => programs.destroy(d, int(x))
+		WebGpuOp.DESTROY_PIPELINE => programs.destroy_pipeline(d, int(x))
+		WebGpuOp.DESTROY_COMPUTE => compute.destroy(d, b.compute, int(x))
+		WebGpuOp.DELIVER => reads.deliver(d, b.reads)
+		WebGpuOp.ASK_IDLE => frame.ask_idle(d)
+		WebGpuOp.NAME_PASSES => _name(b.reads.times, int(x))
+		WebGpuOp.INFO => _info(d, p)
+		_ => device.close(b)
+	}
+}
+
+fn _make(b: device.Backend, op: WebGpuOp, x: long, p: ptr) -> long {
+	let d = b.d
+	return match op {
+		WebGpuOp.CREATE_BUFFER => buffers.create(d, p)
+		WebGpuOp.BUFFER_SIZE => buffers.size(d, int(x))
+		WebGpuOp.BUFFER_KIND => buffers.kind(d, int(x))
+		WebGpuOp.CREATE_TEXTURE => textures.create(d, p)
+		WebGpuOp.CREATE_VIEW => textures.create_view(d, int(x), p)
+		WebGpuOp.CREATE_SAMPLER => samplers.create(d, p)
+		WebGpuOp.CREATE_SHADER => programs.create(d, x!=0)
+		WebGpuOp.CREATE_PIPELINE => programs.create_pipeline(d, p)
+		_ => compute.create(d, b.compute, p)
+	}
+}
+
+fn _ask(b: device.Backend, op: WebGpuOp, x, y: long, p: ptr) -> bool {
+	let d = b.d
+	return match op {
+		WebGpuOp.SET_PIPELINE => programs.set_pipeline(d, int(x))
+		WebGpuOp.DRAW_CHECKED => draw.draw_checked(d, x&4294967295, y&4294967295, s.high(y), s.high(x))
+		WebGpuOp.DRAW_INDIRECT => draw.draw_indirect(d, int(x), y)
+		WebGpuOp.BIND_VIEW => textures.bind_view(d, int(x), s.low(y), s.high(y))
+		WebGpuOp.BEGIN_TARGETS => draw.begin_targets(d, b.reads.times, p)
+		WebGpuOp.BEGIN_COMPUTE => compute.begin(d, b.compute, int(x))
+		WebGpuOp.COMPUTE_BUFFER => compute.set_buffer(d, b.compute, int(x), int(y))
+		WebGpuOp.COMPUTE_TEXTURE => compute.set_texture(d, b.compute, int(x), int(y))
+		WebGpuOp.COMPUTE_IMAGE => compute.set_image(d, b.compute, int(x), int(y))
+		WebGpuOp.DISPATCH => compute.dispatch(d, b.compute, b.reads.times, x, y)
+		WebGpuOp.COMPUTE_DONE => b.compute.done
+		WebGpuOp.UPDATE_STORAGE => buffers.update_checked(d, int(x), s.ptr_at(p, 0), s.at(p, 1), y)
+		WebGpuOp.COPY_STORAGE => buffers.copy(d, p)
+		WebGpuOp.UPDATE_REGION => textures.update_region(d, int(x), p)
+		WebGpuOp.TEXTURE_INFO => textures.info(d, int(x), p)
+		WebGpuOp.USABLE_SHADER => programs.usable(d, int(x))
+		WebGpuOp.READ_BUFFER => reads.buffer(d, b.reads, int(x), s.at(p, 0), s.at(p, 1), y)
+		WebGpuOp.READ_TEXTURE => reads.texture(d, b.reads, int(x), p)
+		WebGpuOp.TIME_PASSES => timing.enable(d, b.reads.times, x!=0)
+		WebGpuOp.TAKE_TIMES => timing.take(b.reads.times, p)
+		_ => s.supports(d, int(x))
+	}
+}
+
+// 0: _run, 1: _make, 2: _ask
+fn _sort(op: WebGpuOp) -> int {
+	return match op {
+		WebGpuOp.CREATE_BUFFER|WebGpuOp.BUFFER_SIZE|WebGpuOp.BUFFER_KIND|WebGpuOp.CREATE_TEXTURE|WebGpuOp.CREATE_VIEW|WebGpuOp.CREATE_SAMPLER|WebGpuOp.CREATE_SHADER|WebGpuOp.CREATE_PIPELINE|WebGpuOp.CREATE_COMPUTE => 1
+		WebGpuOp.SET_PIPELINE|WebGpuOp.DRAW_CHECKED|WebGpuOp.DRAW_INDIRECT|WebGpuOp.BIND_VIEW|WebGpuOp.BEGIN_TARGETS|WebGpuOp.BEGIN_COMPUTE|WebGpuOp.COMPUTE_BUFFER|WebGpuOp.COMPUTE_TEXTURE|WebGpuOp.COMPUTE_IMAGE|WebGpuOp.DISPATCH|WebGpuOp.COMPUTE_DONE|WebGpuOp.UPDATE_STORAGE|WebGpuOp.COPY_STORAGE|WebGpuOp.UPDATE_REGION|WebGpuOp.TEXTURE_INFO|WebGpuOp.USABLE_SHADER|WebGpuOp.READ_BUFFER|WebGpuOp.READ_TEXTURE|WebGpuOp.TIME_PASSES|WebGpuOp.TAKE_TIMES|WebGpuOp.SUPPORTS => 2
+		_ => 0
+	}
+}
+
+fn _call(b: device.Backend, op: WebGpuOp, x, y: long, p: ptr) -> long {
+	let sort = _sort(op)
+	if sort==1 { return _make(b, op, x, p) }
+	if sort==2 { return _yes(_ask(b, op, x, y, p)) }
+	_run(b, op, x, y, p)
+	return 0
+}
+
+fn available() -> bool { return device.available() }
+
+fn open(host: s.Host, seen: ptr, selector, power, url, text: str) -> fn(WebGpuOp, long, long, ptr) -> long {
+	let b = device.open(host, seen, selector, power, url, text)
+	return (op, x, y, p) => _call(b, op, x, y, p)
+}

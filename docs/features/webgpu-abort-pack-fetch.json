@@ -3,7 +3,7 @@
   "id": "webgpu-abort-pack-fetch",
   "owner": "render",
   "changed_paths": [
-    "engine/gfx/webgpu/GfxWebGPU.cpp",
+    "engine/gfx/webgpu/fledge/WebGPUDevice.cpp",
     "tests/web/webgpu_pack_abort.mjs",
     "platform/web/smoke.mjs",
     "tools/web/smoke.mjs",

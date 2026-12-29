@@ -11,6 +11,7 @@ extern fn _floats(door: ptr, op: int, a, b: long, data: [f32], bytes: long) -> l
 extern fn word_uniforms(door: ptr, op, slot: int, data: [u32], bytes: long) -> long = "nemi_gpu_uniforms"
 extern fn float_uniforms(door: ptr, op, slot: int, data: [f32], bytes: long) -> long = "nemi_gpu_uniforms"
 extern fn answer(door: ptr, op: int, a, b: long, to: [long], bytes: long) -> long = "nemi_gpu_data"
+extern fn _ints(door: ptr, op: int, a, b: long, data: [int], bytes: long) -> long = "nemi_gpu_data"
 extern fn make(door: ptr, op: int, a: long, row: [long], none: ptr, bytes: long, label: str) -> long = "nemi_gpu_make"
 extern fn make_of(door: ptr, op: int, a: long, row: [long], data: [u8], bytes: long, label: str) -> long = "nemi_gpu_make"
 extern fn _make_words(door: ptr, op: int, a: long, row: [long], data: [u32], bytes: long, label: str) -> long = "nemi_gpu_make"
@@ -21,6 +22,10 @@ extern fn bits(x: f32) -> long = "nemi_gpu_bits" // of a float, for a row or for
 extern fn number(bits: long) -> f32 = "nemi_gpu_float"
 extern fn address(p: ptr) -> long = "nemi_gpu_address"
 extern fn nothing() -> ptr = "nemi_gpu_none"
+// Where a part of an array lies, `from` bytes after its start: for data that goes to the device without a copy.
+extern fn inside(a: [u8], from: long) -> ptr = "fdg_c_offset"
+extern fn copy(to, from: ptr, n: long) = "memcpy"
+extern fn inside_ints(a: [int], from: long) -> ptr = "fdg_c_offset"
 
 // The order is that of the enum in engine/compute/fledge/DeviceDoor.cpp.
 const CREATE_BUFFER = 0
@@ -388,6 +393,12 @@ fn take_into(g: Gpu, ticket: long, to: [u32]) -> bool {
 	let ok = ready(g, ticket)>=n
 	_words(g.door, READ_TAKE, ticket, 0, to, ok ? n : 0)
 	return ok
+}
+
+// `n` numbers from the place `from` on, which have to be there. The ticket stays: `drop` it at the end.
+fn take_part(g: Gpu, ticket, from: long, to: [int], n: int) {
+	assert n<=len(to)
+	_ints(g.door, READ_TAKE, ticket, 1+4*from, to, 4*long(n))
 }
 
 fn drop(g: Gpu, ticket: long) {

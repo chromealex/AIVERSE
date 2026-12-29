@@ -1,0 +1,689 @@
+// Textures, their uploads, views, samplers and the framebuffers that are kept.
+use gl
+use opengl/buffers
+use opengl/compute
+use opengl/state as s
+
+const LAST = 31 // levels that a size of 32 bits can have
+
+// How pixels are taken from memory, and what is bound: all of it is shared by everything that uploads, so it is put back.
+struct Unpack {
+	target: int
+	texture: int
+	buffer: int
+	alignment: int
+	length: int
+	height: int
+	pixels: int
+	rows: int
+	images: int
+}
+
+fn _binding(target: int) -> int {
+	return match target {
+		gl.TEXTURE_3D => gl.TEXTURE_BINDING_3D
+		gl.TEXTURE_2D_ARRAY => gl.TEXTURE_BINDING_2D_ARRAY
+		gl.TEXTURE_CUBE_MAP => gl.TEXTURE_BINDING_CUBE_MAP
+		_ => gl.TEXTURE_BINDING_2D
+	}
+}
+
+fn _set_unpack(alignment, length, height, pixels, rows, images: int) {
+	gl.pixel_storei(gl.UNPACK_ALIGNMENT, alignment)
+	gl.pixel_storei(gl.UNPACK_ROW_LENGTH, length)
+	gl.pixel_storei(gl.UNPACK_IMAGE_HEIGHT, height)
+	gl.pixel_storei(gl.UNPACK_SKIP_PIXELS, pixels)
+	gl.pixel_storei(gl.UNPACK_SKIP_ROWS, rows)
+	gl.pixel_storei(gl.UNPACK_SKIP_IMAGES, images)
+}
+
+fn _unpack(d: s.Device, target: int) -> Unpack {
+	return Unpack {
+		target,
+		texture: s.query(d, _binding(target)),
+		buffer: s.query(d, gl.PIXEL_UNPACK_BUFFER_BINDING),
+		alignment: s.query(d, gl.UNPACK_ALIGNMENT),
+		length: s.query(d, gl.UNPACK_ROW_LENGTH),
+		height: s.query(d, gl.UNPACK_IMAGE_HEIGHT),
+		pixels: s.query(d, gl.UNPACK_SKIP_PIXELS),
+		rows: s.query(d, gl.UNPACK_SKIP_ROWS),
+		images: s.query(d, gl.UNPACK_SKIP_IMAGES)
+	}
+}
+
+// With a buffer bound, a pointer to pixels is a place in it.
+fn _plain_unpack() {
+	gl.bind_buffer(gl.PIXEL_UNPACK_BUFFER, 0)
+	_set_unpack(1, 0, 0, 0, 0, 0)
+}
+
+fn _put_back(u: Unpack) {
+	gl.bind_texture(u.target, u.texture)
+	gl.bind_buffer(gl.PIXEL_UNPACK_BUFFER, u.buffer)
+	_set_unpack(u.alignment, u.length, u.height, u.pixels, u.rows, u.images)
+}
+
+fn _side(size, level: int) -> int { return max(1, size>>level) }
+
+fn _all_levels(w, h, depth: int) -> int {
+	var n = 1
+	while n<LAST&&max(w, max(h, depth))>>n>0 { n += 1 }
+	return n
+}
+
+fn _keep(d: s.Device, t: s.Texture) -> int {
+	let i = buffers.place(d.free_textures, len(d.textures))
+	if i==len(d.textures) {
+		push(d.textures, t)
+		return i+1
+	}
+	let old = d.textures[i]
+	old.live = true
+	old.id = t.id
+	old.format = t.format
+	old.dimension = t.dimension
+	old.target = t.target
+	old.w = t.w
+	old.h = t.h
+	old.depth = t.depth
+	old.layers = t.layers
+	old.levels = t.levels
+	old.samples = t.samples
+	old.mips = t.mips
+	old.compressed = t.compressed
+	old.attachable = t.attachable
+	old.compare = t.compare
+	old.storage = t.storage
+	old.renderbuffer = t.renderbuffer
+	return i+1
+}
+
+fn _undo(d: s.Device, id: int, why: str) -> int {
+	gl.delete_texture(id)
+	return s.no(d, why)
+}
+
+// A description of a texture, as the row of CREATE_TEXTURE has it: width, height, format, linear, repeat, target of a pass, compare,
+// mipmaps, data, levels given, their data, their sizes, storage, dimension, depth, layers, levels, samples.
+struct Wanted {
+	w: int
+	h: int
+	format: int
+	linear: bool
+	repeat: bool
+	attachable: bool
+	compare: bool
+	mipmaps: bool
+	data: ptr
+	given: int
+	level_data: ptr
+	level_sizes: ptr
+	storage: bool
+	dimension: int
+	depth: int
+	layers: int
+	levels: int
+	samples: int
+	packed: int // the format for OpenGL of a compressed one, else 0
+}
+
+fn _wanted(row: ptr) -> Wanted {
+	return Wanted {
+		w: s.int_at(row, 0), h: s.int_at(row, 1), format: s.int_at(row, 2), linear: s.flag_at(row, 3), repeat: s.flag_at(row, 4),
+		attachable: s.flag_at(row, 5), compare: s.flag_at(row, 6), mipmaps: s.flag_at(row, 7), data: gl.ptr_at(row, 8),
+		given: s.int_at(row, 9), level_data: gl.ptr_at(row, 10), level_sizes: gl.ptr_at(row, 11), storage: s.flag_at(row, 12),
+		dimension: s.int_at(row, 13), depth: s.int_at(row, 14), layers: s.int_at(row, 15), levels: s.int_at(row, 16),
+		samples: s.int_at(row, 17), packed: s.compressed_format(s.int_at(row, 2))
+	}
+}
+
+fn _levels_missing(t: Wanted) -> bool { return gl.is_null(t.level_data)||gl.is_null(t.level_sizes)||t.given<1 }
+
+fn _automatic(t: Wanted) -> bool {
+	return t.mipmaps&&t.packed==0&&t.format!=s.RGBA16F&&!s.only_nearest(t.format)&&!s.data_format(t.format)
+}
+
+fn _filters(target: int, linear, mipmapped: bool, wrap: int) {
+	gl.tex_parameteri(target, gl.TEXTURE_MAG_FILTER, linear ? gl.LINEAR : gl.NEAREST)
+	let small = linear ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST_MIPMAP_NEAREST
+	gl.tex_parameteri(target, gl.TEXTURE_MIN_FILTER, mipmapped ? small : linear ? gl.LINEAR : gl.NEAREST)
+	gl.tex_parameteri(target, gl.TEXTURE_WRAP_S, wrap)
+	gl.tex_parameteri(target, gl.TEXTURE_WRAP_T, wrap)
+	if target!=gl.TEXTURE_2D { gl.tex_parameteri(target, gl.TEXTURE_WRAP_R, wrap) }
+}
+
+fn _comparison(target: int) {
+	gl.tex_parameteri(target, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
+	gl.tex_parameteri(target, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL)
+}
+
+fn _wrap(t: Wanted) -> int { return t.repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE }
+
+// ---- arrays, cubes and volumes
+
+fn _dimensional_wrong(d: s.Device, t: Wanted) -> str {
+	if t.dimension<s.D2||t.dimension>s.CUBE||t.storage||t.samples!=1 { return "GL: texture dimension or usage unsupported" }
+	if t.format==s.DEPTH&&(t.dimension==s.D3||!gl.is_null(t.data)) { return "GL: texture dimension or usage unsupported" }
+	if t.format==s.RGBA16F&&!d.has.hdr { return "GL: HDR textures unsupported" }
+	if t.attachable&&s.data_format(t.format) { return "GL: typed R/RG render targets are not wired into the pipeline" }
+	if t.packed==0 { return "" }
+	if !s.supports(d, t.format) { return "GL: compressed texture not supported by this GPU" }
+	return _levels_missing(t)||t.dimension==s.D3 ? "GL: compressed arrays/cubes require complete block payloads" : ""
+}
+
+// "" or why it failed.
+fn _dimensional_level(t: Wanted, target, level: int) -> str {
+	let w = _side(t.w, level)
+	let h = _side(t.h, level)
+	let slices = t.dimension==s.D3 ? _side(t.depth, level) : t.layers
+	let internal = s.internal_format(t.format)
+	let external = s.external_format(t.format)
+	let kind = s.external_type(t.format)
+	if t.packed!=0 {
+		let from = gl.ptr_at(t.level_data, level)
+		let bytes = gl.u64_at(t.level_sizes, level)
+		if gl.is_null(from) { return "GL: missing mip payload" }
+		if t.dimension!=s.CUBE {
+			gl.compressed_tex_image_3d(target, level, t.packed, w, h, slices, 0, int(bytes), from)
+			return ""
+		}
+		if bytes%6!=0 { return "GL: bad cube payload" }
+		for face in 0..6 {
+			let part = gl.offset(from, face*(bytes/6))
+			gl.compressed_tex_image_2d(gl.TEXTURE_CUBE_MAP_POSITIVE_X+face, level, t.packed, w, h, 0, int(bytes/6), part)
+		}
+		return ""
+	}
+	let first = level==0&&!gl.is_null(t.data)
+	if t.dimension!=s.CUBE {
+		gl.tex_image_3d(target, level, internal, w, h, slices, 0, external, kind, first ? t.data : gl.null())
+		return ""
+	}
+	let bytes = long(w)*h*s.pixel_bytes(t.format)
+	for face in 0..6 {
+		let from = first ? gl.offset(t.data, face*bytes) : gl.null()
+		gl.tex_image_2d(gl.TEXTURE_CUBE_MAP_POSITIVE_X+face, level, internal, w, h, 0, external, kind, from)
+	}
+	return ""
+}
+
+fn _fill_dimensional(t: Wanted, target, levels: int) -> str {
+	for level in 0..levels {
+		let why = _dimensional_level(t, target, level)
+		if why!="" { return why }
+	}
+	gl.tex_parameteri(target, gl.TEXTURE_MAX_LEVEL, levels-1)
+	_filters(target, t.linear&&!s.only_nearest(t.format), levels>1, _wrap(t))
+	if t.format==s.DEPTH&&t.compare { _comparison(target) }
+	if _automatic(t)&&!gl.is_null(t.data)&&levels>1 { gl.generate_mipmap(target) }
+	return gl.get_error()==gl.NO_ERROR ? "" : "GL: unsupported dimensional texture allocation"
+}
+
+fn _create_dimensional(d: s.Device, t: Wanted) -> int {
+	let wrong = _dimensional_wrong(d, t)
+	if wrong!="" { return s.no(d, wrong) }
+	let target = t.dimension==s.D3 ? gl.TEXTURE_3D : t.dimension==s.D2_ARRAY ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_CUBE_MAP
+	let whole = _all_levels(t.w, t.h, t.depth)
+	let levels = t.packed!=0 ? t.given : t.levels>0 ? t.levels : _automatic(t) ? whole : 1
+	s.drain(d)
+	let before = _unpack(d, target)
+	_plain_unpack()
+	let id = gl.create_texture()
+	var why = "GL: texture allocation failed"
+	if id!=0 {
+		gl.bind_texture(target, id)
+		why = _fill_dimensional(t, target, levels)
+	}
+	_put_back(before)
+	if why!="" { return id==0 ? s.no(d, why) : _undo(d, id, why) }
+	return _keep(d, s.Texture {
+		live: true, id, format: t.format, dimension: t.dimension, target, w: t.w, h: t.h, depth: t.depth, layers: t.layers, levels, samples: 1,
+		mips: _automatic(t), compressed: t.packed!=0, attachable: t.attachable||t.format==s.DEPTH, compare: t.compare, storage: false,
+		renderbuffer: false
+	})
+}
+
+// ---- several samples
+
+// GLES 3 and WebGL 2 cannot read such a texture everywhere: it is a renderbuffer, resolved into ordinary textures by end_pass.
+fn _create_samples(d: s.Device, t: Wanted) -> int {
+	if t.format!=s.DEPTH&&t.format!=s.RGBA8&&t.format!=s.RGBA8_SRGB&&(t.format!=s.RGBA16F||!d.has.hdr) {
+		return s.no(d, "GL: unsupported multisample attachment format")
+	}
+	s.drain(d)
+	if t.samples>s.query(d, gl.MAX_SAMPLES) { return s.no(d, "GL: requested multisample count exceeds device limit") }
+	let id = gl.create_renderbuffer()
+	if id==0 { return s.no(d, "GL: multisample renderbuffer allocation failed") }
+	gl.bind_renderbuffer(gl.RENDERBUFFER, id)
+	gl.renderbuffer_storage_multisample(gl.RENDERBUFFER, t.samples, s.internal_format(t.format), t.w, t.h)
+	gl.bind_renderbuffer(gl.RENDERBUFFER, 0)
+	if gl.get_error()!=gl.NO_ERROR {
+		gl.delete_renderbuffer(id)
+		return s.no(d, "GL: multisample renderbuffer storage failed")
+	}
+	return _keep(d, s.Texture {
+		live: true, id, format: t.format, dimension: s.D2, target: gl.TEXTURE_2D, w: t.w, h: t.h, depth: 1, layers: 1, levels: 1,
+		samples: t.samples, mips: false, compressed: false, attachable: true, compare: false, storage: false, renderbuffer: true
+	})
+}
+
+// ---- ordinary textures
+
+fn _wrong(d: s.Device, c: compute.Compute, t: Wanted) -> str {
+	if t.storage {
+		let image = compute.supports(d, c)&&c.images&&d.has.hdr&&t.format==s.RGBA16F
+		if !image||t.compare||t.mipmaps||t.levels>1||t.given!=0||!gl.is_null(t.data)||!t.attachable {
+			return "GL: unsupported storage image descriptor"
+		}
+	}
+	if t.format==s.RGBA16F&&!d.has.hdr { return "RGBA16F rendering unsupported" }
+	if t.attachable&&s.data_format(t.format) { return "GL: typed R/RG render targets unsupported by current pipelines" }
+	if t.packed!=0 {
+		if !s.supports(d, t.format) { return "GL: requested compressed pixel format unsupported" }
+		return _levels_missing(t) ? "GL: compressed 2D texture needs complete mip payloads" : ""
+	}
+	if t.given<=0 { return "" }
+	if _levels_missing(t)||!gl.is_null(t.data)||t.mipmaps||t.attachable||t.format==s.DEPTH {
+		return "GL: invalid explicit uncompressed mip chain"
+	}
+	for i in 0..t.given {
+		let bytes = long(_side(t.w, i))*_side(t.h, i)*s.pixel_bytes(t.format)
+		if gl.is_null(gl.ptr_at(t.level_data, i))||bytes>gl.u64_at(t.level_sizes, i) { return "GL: truncated uncompressed mip chain" }
+	}
+	return ""
+}
+
+fn _fill_compressed(t: Wanted) -> str {
+	for i in 0..t.given {
+		let from = gl.ptr_at(t.level_data, i)
+		let bytes = gl.u64_at(t.level_sizes, i)
+		if gl.is_null(from)||bytes<0||bytes>0x7fffffff { return "GL: compressed 2D mip payload missing or too large" }
+		gl.compressed_tex_image_2d(gl.TEXTURE_2D, i, t.packed, _side(t.w, i), _side(t.h, i), 0, int(bytes), from)
+	}
+	gl.tex_parameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, t.given-1)
+	_filters(gl.TEXTURE_2D, t.linear, t.linear&&t.given>1, _wrap(t))
+	return ""
+}
+
+fn _attaches(d: s.Device, id: int) -> bool {
+	let draw = s.query(d, gl.DRAW_FRAMEBUFFER_BINDING)
+	let read = s.query(d, gl.READ_FRAMEBUFFER_BINDING)
+	let probe = gl.create_framebuffer()
+	gl.bind_framebuffer(gl.FRAMEBUFFER, probe)
+	gl.framebuffer_texture_2d(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, id, 0)
+	let complete = gl.check_framebuffer_status(gl.FRAMEBUFFER)==gl.FRAMEBUFFER_COMPLETE
+	gl.bind_framebuffer(gl.DRAW_FRAMEBUFFER, draw)
+	gl.bind_framebuffer(gl.READ_FRAMEBUFFER, read)
+	gl.delete_framebuffer(probe)
+	return complete
+}
+
+fn _fill(d: s.Device, t: Wanted, id, levels: int) -> str {
+	if t.storage {
+		gl.tex_storage_2d(gl.TEXTURE_2D, 1, gl.RGBA16F, t.w, t.h) // an image of a compute shader needs storage that cannot change
+	} else {
+		// Every level exists before one of them is attached to a framebuffer.
+		let internal = s.internal_format(t.format)
+		let external = s.external_format(t.format)
+		let kind = s.external_type(t.format)
+		for i in 0..levels {
+			let from = t.given>0 ? gl.ptr_at(t.level_data, i) : i==0&&t.format!=s.DEPTH ? t.data : gl.null()
+			gl.tex_image_2d(gl.TEXTURE_2D, i, internal, _side(t.w, i), _side(t.h, i), 0, external, kind, from)
+		}
+		if levels>1 { gl.tex_parameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, levels-1) }
+	}
+	if t.format==s.DEPTH&&t.compare { _comparison(gl.TEXTURE_2D) }
+	if _mips(t)&&!gl.is_null(t.data) { gl.generate_mipmap(gl.TEXTURE_2D) }
+	_filters(gl.TEXTURE_2D, t.linear&&!s.only_nearest(t.format), levels>1, _wrap(t))
+	return t.format==s.RGBA16F&&t.attachable&&!_attaches(d, id) ? "RGBA16F framebuffer allocation failed" : ""
+}
+
+fn _mips(t: Wanted) -> bool { return t.given==0&&t.format!=s.DEPTH&&!t.attachable&&_automatic(t) }
+
+fn create(d: s.Device, c: compute.Compute, row: ptr) -> int {
+	s.forget_units(d)
+	let t = _wanted(row)
+	if t.dimension!=s.D2 { return _create_dimensional(d, t) }
+	if t.samples>1 { return _create_samples(d, t) }
+	let wrong = _wrong(d, c, t)
+	if wrong!="" { return s.no(d, wrong) }
+	let ask = t.attachable||long(t.w)*t.h*4>=s.ASKED
+	s.drain_frame(d, ask)
+	let levels = t.given>0 ? t.given : t.levels>0 ? t.levels : _mips(t) ? _all_levels(t.w, t.h, 1) : 1
+	let before = _unpack(d, gl.TEXTURE_2D)
+	_plain_unpack()
+	let id = gl.create_texture()
+	var why = "GL: texture allocation returned zero name"
+	if id!=0 {
+		gl.bind_texture(gl.TEXTURE_2D, id)
+		why = t.packed!=0 ? _fill_compressed(t) : _fill(d, t, id, levels)
+		if why==""&&s.error(d, ask)!=gl.NO_ERROR {
+			why = t.packed!=0 ? "GL: compressed 2D texture upload failed" : "GL: uncompressed texture upload failed"
+		}
+	}
+	_put_back(before)
+	if why!="" { return id==0 ? s.no(d, why) : _undo(d, id, why) }
+	return _keep(d, s.Texture {
+		live: true, id, format: t.format, dimension: s.D2, target: gl.TEXTURE_2D, w: t.w, h: t.h, depth: 1, layers: 1, levels, samples: 1,
+		mips: _mips(t), compressed: t.packed!=0, attachable: t.attachable||t.format==s.DEPTH, compare: t.compare, storage: t.storage,
+		renderbuffer: false
+	})
+}
+
+// ---- uploads
+
+// Part of a texture, as the row of UPDATE_TEXTURE has it: level, layer, x, y, z, width, height, depth, bytes of a row and of a slice, data.
+struct Region {
+	level: int
+	layer: int
+	x: int
+	y: int
+	z: int
+	w: int
+	h: int
+	depth: int
+	row: long
+	slice: long
+	data: ptr
+}
+
+fn _region(row: ptr) -> Region {
+	let h = s.int_at(row, 6)
+	let bytes = s.at(row, 8)
+	let slice = s.at(row, 9)
+	return Region {
+		level: s.int_at(row, 0), layer: s.int_at(row, 1), x: s.int_at(row, 2), y: s.int_at(row, 3), z: s.int_at(row, 4), w: s.int_at(row, 5), h,
+		depth: s.int_at(row, 7), row: bytes, slice: slice>0 ? slice : bytes*h, data: gl.ptr_at(row, 10)
+	}
+}
+
+fn _fits(t: s.Texture, u: Region) -> bool {
+	if gl.is_null(u.data)||t.renderbuffer||t.compressed||t.format==s.DEPTH||u.level<0||u.level>=t.levels||u.layer<0 { return false }
+	if u.x<0||u.y<0||u.z<0||u.w<1||u.h<1||u.depth<1 { return false }
+	let volume = t.dimension==s.D3
+	let depth = volume ? _side(t.depth, u.level) : 1
+	if u.x>_side(t.w, u.level)-u.w||u.y>_side(t.h, u.level)-u.h||u.z>depth-u.depth||!volume&&(u.z!=0||u.depth!=1) { return false }
+	if t.dimension==s.D2&&u.layer!=0||t.dimension==s.CUBE&&u.layer>=6||t.dimension==s.D2_ARRAY&&u.layer>=t.layers { return false }
+	let bytes = s.pixel_bytes(t.format)
+	return bytes>0&&u.row>=long(u.w)*bytes&&u.row*u.h<=0x7fffffff&&u.slice>=u.row*u.h
+}
+
+// In one call where a row is a whole number of pixels and a slice a whole number of rows.
+fn _send(t: s.Texture, u: Region) {
+	let bytes = s.pixel_bytes(t.format)
+	let external = s.external_format(t.format)
+	let kind = s.external_type(t.format)
+	let rows = u.row%bytes==0
+	if rows { gl.pixel_storei(gl.UNPACK_ROW_LENGTH, int(u.row/bytes)) }
+	let step = rows ? u.h : 1
+	if t.dimension==s.D2||t.dimension==s.CUBE {
+		let target = t.dimension==s.CUBE ? gl.TEXTURE_CUBE_MAP_POSITIVE_X+u.layer : gl.TEXTURE_2D
+		for i in 0..u.h/step {
+			gl.tex_sub_image_2d(target, u.level, u.x, u.y+i, u.w, step, external, kind, gl.offset(u.data, i*u.row))
+		}
+		return
+	}
+	let z = t.dimension==s.D3 ? u.z : u.layer
+	if rows&&u.slice%u.row==0 {
+		gl.pixel_storei(gl.UNPACK_IMAGE_HEIGHT, int(u.slice/u.row))
+		gl.tex_sub_image_3d(t.target, u.level, u.x, u.y, z, u.w, u.h, u.depth, external, kind, u.data)
+		return
+	}
+	for k in 0..u.depth {
+		for i in 0..u.h/step {
+			let from = gl.offset(u.data, k*u.slice+i*u.row)
+			gl.tex_sub_image_3d(t.target, u.level, u.x, u.y+i, z+k, u.w, step, 1, external, kind, from)
+		}
+	}
+}
+
+// `checked`: it asks OpenGL whether all went well.
+fn update(d: s.Device, id: int, row: ptr, checked: bool) -> bool {
+	s.forget_units(d)
+	if !s.texture(d, id) { return false }
+	let t = d.textures[id-1]
+	let u = _region(row)
+	if !_fits(t, u) { return false }
+	if checked { s.drain_frame(d, false) }
+	let before = _unpack(d, t.target)
+	if checked&&s.error(d, false)!=gl.NO_ERROR { return s.refuse(d, "GL texture region: unable to inspect upload state") }
+	_plain_unpack()
+	gl.bind_texture(t.target, t.id)
+	_send(t, u)
+	if t.mips&&u.level==0 { gl.generate_mipmap(t.target) }
+	_put_back(before)
+	let e = checked ? s.error(d, false) : gl.NO_ERROR
+	if e!=gl.NO_ERROR { return s.refuse(d, $"GL texture region upload or state restore failed (GL error {e})") }
+	d.host.fault("")
+	return true
+}
+
+// Row: width, height, format, samples, can be read, dimension, depth, layers, levels, target of a pass, storage.
+fn info(d: s.Device, id: int, row: ptr) -> bool {
+	if !s.texture(d, id) { return false }
+	let t = d.textures[id-1]
+	s.put(row, 0, t.w)
+	s.put(row, 1, t.h)
+	s.put(row, 2, t.format)
+	s.put(row, 3, t.samples)
+	s.put(row, 4, t.renderbuffer ? 0 : 1)
+	s.put(row, 5, t.dimension)
+	s.put(row, 6, t.depth)
+	s.put(row, 7, t.layers)
+	s.put(row, 8, t.levels)
+	s.put(row, 9, t.attachable ? 1 : 0)
+	s.put(row, 10, t.storage ? 1 : 0)
+	return true
+}
+
+fn destroy(d: s.Device, c: compute.Compute, id: int) {
+	s.forget_units(d) // the driver takes the texture out of its units, and may use the name again
+	if !s.texture(d, id) { return }
+	for i in 0..len(d.views) {
+		if d.views[i]==id { destroy_view(d, i+1) }
+	}
+	let t = d.textures[id-1]
+	compute.forget_texture(c, t.id)
+	if t.renderbuffer {
+		gl.delete_renderbuffer(t.id)
+	} else {
+		gl.delete_texture(t.id)
+	}
+	t.live = false
+	push(d.free_textures, id-1)
+	forget_framebuffers(d, id, id, false)
+}
+
+// ---- views and samplers
+
+// OpenGL 3.3 and GLES 3 have no views of a part. The view of the whole texture is the texture.
+// Row: dimension, first level, levels, first layer, layers.
+fn create_view(d: s.Device, id: int, row: ptr) -> int {
+	if !s.texture(d, id)||d.textures[id-1].renderbuffer { return s.no(d, "GL texture view: invalid or multisampled parent") }
+	let t = d.textures[id-1]
+	if s.at(row, 0)!=t.dimension||s.at(row, 1)!=0||s.at(row, 2)!=t.levels||s.at(row, 3)!=0||s.at(row, 4)!=t.layers {
+		return s.no(d, "GL texture view: only whole-resource identity views are supported")
+	}
+	let i = buffers.place(d.free_views, len(d.views))
+	if i==len(d.views) {
+		push(d.views, id)
+	} else {
+		d.views[i] = id
+	}
+	return i+1
+}
+
+fn destroy_view(d: s.Device, id: int) {
+	if s.view(d, id)==0 { return }
+	d.views[id-1] = 0
+	push(d.free_views, id-1)
+}
+
+fn _address(mode: int) -> int {
+	return match mode {
+		1 => gl.REPEAT
+		2 => gl.MIRRORED_REPEAT
+		3 => gl.CLAMP_TO_BORDER
+		_ => gl.CLAMP_TO_EDGE
+	}
+}
+
+// CompareFunction of Gfx.h
+fn _compare(f: int) -> int {
+	return match f {
+		0 => gl.NEVER
+		1 => gl.LESS
+		3 => gl.EQUAL
+		4 => gl.GREATER
+		5 => gl.GEQUAL
+		6 => gl.NOTEQUAL
+		7 => gl.ALWAYS
+		_ => gl.LEQUAL
+	}
+}
+
+fn _small_filter(linear: bool, mips: int) -> int {
+	return match mips {
+		0 => linear ? gl.LINEAR : gl.NEAREST
+		1 => linear ? gl.LINEAR_MIPMAP_NEAREST : gl.NEAREST_MIPMAP_NEAREST
+		_ => linear ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST_MIPMAP_LINEAR
+	}
+}
+
+// Row: linear when smaller and larger, filter between levels, address of u, v and w, least and greatest level, bias, anisotropy, compare,
+// its function.
+fn create_sampler(d: s.Device, row: ptr) -> int {
+	let bias = s.float_at(row, 8)
+	let anisotropy = s.float_at(row, 9)
+	let border = s.at(row, 3)==3||s.at(row, 4)==3||s.at(row, 5)==3
+	if anisotropy>1.0&&!d.has.anisotropy||!d.desktop&&(bias!=0.0||border) {
+		return s.no(d, "GL sampler: unsupported addressing, anisotropy or LOD bias")
+	}
+	s.drain(d)
+	let id = gl.create_sampler()
+	if id==0 { return s.no(d, "GL sampler allocation failed") }
+	gl.sampler_parameteri(id, gl.TEXTURE_MIN_FILTER, _small_filter(s.flag_at(row, 0), s.int_at(row, 2)))
+	gl.sampler_parameteri(id, gl.TEXTURE_MAG_FILTER, s.flag_at(row, 1) ? gl.LINEAR : gl.NEAREST)
+	gl.sampler_parameteri(id, gl.TEXTURE_WRAP_S, _address(s.int_at(row, 3)))
+	gl.sampler_parameteri(id, gl.TEXTURE_WRAP_T, _address(s.int_at(row, 4)))
+	gl.sampler_parameteri(id, gl.TEXTURE_WRAP_R, _address(s.int_at(row, 5)))
+	gl.sampler_parameterf(id, gl.TEXTURE_MIN_LOD, s.float_at(row, 6))
+	gl.sampler_parameterf(id, gl.TEXTURE_MAX_LOD, s.float_at(row, 7))
+	if d.desktop&&bias!=0.0 { gl.sampler_parameterf(id, s.LOD_BIAS, bias) }
+	if anisotropy>1.0 { gl.sampler_parameterf(id, gl.TEXTURE_MAX_ANISOTROPY_EXT, min(anisotropy, d.has.max_anisotropy)) }
+	gl.sampler_parameteri(id, gl.TEXTURE_COMPARE_MODE, s.flag_at(row, 10) ? gl.COMPARE_REF_TO_TEXTURE : gl.NONE)
+	if s.flag_at(row, 10) { gl.sampler_parameteri(id, gl.TEXTURE_COMPARE_FUNC, _compare(s.int_at(row, 11))) }
+	if gl.get_error()!=gl.NO_ERROR {
+		gl.delete_sampler(id)
+		return s.no(d, "GL sampler settings rejected")
+	}
+	let i = buffers.place(d.free_samplers, len(d.samplers))
+	if i==len(d.samplers) {
+		push(d.samplers, id)
+	} else {
+		d.samplers[i] = id
+	}
+	return i+1
+}
+
+fn destroy_sampler(d: s.Device, id: int) {
+	if s.sampler(d, id)==0 { return }
+	gl.delete_sampler(d.samplers[id-1])
+	d.samplers[id-1] = 0
+	push(d.free_samplers, id-1)
+}
+
+fn bind_view(d: s.Device, slot, view, sampler: int) -> bool {
+	let id = s.view(d, view)
+	if slot<0||slot>=s.UNITS||!s.texture(d, id)||sampler!=0&&s.sampler(d, sampler)==0 { return false }
+	let t = d.textures[id-1]
+	s.drain_frame(d, false)
+	s.unit(d, slot)
+	gl.bind_texture(t.target, t.id)
+	gl.bind_sampler(slot, s.sampler(d, sampler))
+	d.known.units[slot] = false // the sampler is not that of the texture
+	return s.error(d, false)==gl.NO_ERROR
+}
+
+fn bind(d: s.Device, slot, id: int) {
+	if slot<0||slot>=s.UNITS { return }
+	let k = d.known
+	let usable = s.texture(d, id)&&!d.textures[id-1].renderbuffer
+	if usable&&k.units[slot]&&k.textures[slot]==d.textures[id-1].id&&k.targets[slot]==d.textures[id-1].target { return }
+	s.unit(d, slot)
+	gl.bind_sampler(slot, 0) // one of a view may still be there
+	k.units[slot] = usable
+	if usable {
+		let t = d.textures[id-1]
+		gl.bind_texture(t.target, t.id)
+		k.targets[slot] = t.target
+		k.textures[slot] = t.id
+		return
+	}
+	if s.texture(d, id) { d.host.fault("GL: multisample renderbuffers cannot be bound as sampled textures") }
+	for target in [gl.TEXTURE_2D, gl.TEXTURE_3D, gl.TEXTURE_2D_ARRAY, gl.TEXTURE_CUBE_MAP] { gl.bind_texture(target, 0) }
+}
+
+// ---- framebuffers
+
+// Of one colour and one depth texture, at their first level. 0: none. It may leave the new one bound.
+fn framebuffer(d: s.Device, color, depth: int) -> s.Framebuffer {
+	for f in d.framebuffers {
+		if f.color==color&&f.depth==depth { return f }
+	}
+	let id = gl.create_framebuffer()
+	gl.bind_framebuffer(gl.FRAMEBUFFER, id)
+	if s.texture(d, color) { attach(d.textures[color-1], gl.COLOR_ATTACHMENT0, 0, 0) }
+	if s.texture(d, depth) { attach(d.textures[depth-1], gl.DEPTH_ATTACHMENT, 0, 0) }
+	let shown = s.texture(d, color) ? gl.COLOR_ATTACHMENT0 : gl.NONE
+	d.out[0] = shown
+	gl.draw_buffers(1, d.out)
+	gl.read_buffer(shown)
+	let complete = gl.check_framebuffer_status(gl.FRAMEBUFFER)==gl.FRAMEBUFFER_COMPLETE
+	if !complete { d.host.fault("framebuffer incomplete") }
+	let f = s.Framebuffer { color, depth, id, complete }
+	push(d.framebuffers, f)
+	return f
+}
+
+fn attach(t: s.Texture, place, level, layer: int) {
+	if t.renderbuffer {
+		gl.framebuffer_renderbuffer(gl.FRAMEBUFFER, place, gl.RENDERBUFFER, t.id)
+	} else if t.dimension==s.D2||t.dimension==s.CUBE {
+		let target = t.dimension==s.CUBE ? gl.TEXTURE_CUBE_MAP_POSITIVE_X+layer : gl.TEXTURE_2D
+		gl.framebuffer_texture_2d(gl.FRAMEBUFFER, place, target, t.id, level)
+	} else {
+		gl.framebuffer_texture_layer(gl.FRAMEBUFFER, place, t.id, level, layer)
+	}
+}
+
+// Those with either texture, or (`pair`) only that with both.
+fn forget_framebuffers(d: s.Device, color, depth: int, pair: bool) {
+	let count = len(d.framebuffers)
+	for i in 0..count {
+		let at = count-1-i
+		let f = d.framebuffers[at]
+		if pair ? f.color==color&&f.depth==depth : f.color==color||f.depth==depth {
+			if f.id!=0 { gl.delete_framebuffer(f.id) }
+			remove(d.framebuffers, at)
+		}
+	}
+}
+
+// Both ends of a copy are bound. What is attached keeps its storage for life, so in the browser the answer of the time when the pair
+// was made is enough.
+fn complete(d: s.Device, read, draw: int) -> bool {
+	if d.ask {
+		return gl.check_framebuffer_status(gl.READ_FRAMEBUFFER)==gl.FRAMEBUFFER_COMPLETE&&
+			gl.check_framebuffer_status(gl.DRAW_FRAMEBUFFER)==gl.FRAMEBUFFER_COMPLETE
+	}
+	return _known(d, read)&&_known(d, draw)
+}
+
+fn _known(d: s.Device, id: int) -> bool {
+	if id==0 { return true } // that of the page
+	for f in d.framebuffers {
+		if f.id==id { return f.complete }
+	}
+	return false
+}

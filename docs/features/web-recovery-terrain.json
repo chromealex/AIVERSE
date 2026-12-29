@@ -6,7 +6,7 @@
     "engine/platform/web/PlatformWeb.cpp",
     "apps/client/ClientLoading.cpp",
     "engine/gfx/Gfx.h",
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/view/game/GameTerrainRender.cpp",
     "engine/splash/SplashBoot.cpp",
     "engine/splash/SplashScreen.cpp",
