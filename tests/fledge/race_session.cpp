@@ -33,7 +33,6 @@ struct Sum {
 
 uint64_t race(Random& g) {
     Sum s;
-    const auto some = [&](int most) { return Real::fromRatio(int(g.below(uint32_t(2 * most * 8 + 1))) - most * 8, 8); };
     std::vector<Vec3> corners;
     const int n = 4 + int(g.below(4));
     for (int i = 0; i < n; ++i) corners.push_back({fxSinTurns(Real::fromRatio(i, n)) * 40, Real{}, fxCosTurns(Real::fromRatio(i, n)) * 40});

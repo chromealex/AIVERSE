@@ -89,7 +89,7 @@ std::optional<HybridAoNativeOpaquePlan> makeHybridAoNativeOpaquePlan(gfx::Device
     for (const auto& c : v.chunks) {
         if (c.sources.size() != 1) return std::nullopt;
         wishes.push_back({.id = c.id, .revision = c.geometryRevision, .key = c.spatialKey, .order = c.topologyRevision, .triangles = c.triangleCount,
-                          .first = uint32_t(sources.size()), .count = 1});
+                          .first = uint32_t(sources.size()), .count = 1, .none = 0});
         sources.push_back(c.sources.front());
     }
     std::optional<HybridAoNativeOpaquePlan> out(std::in_place);
@@ -181,7 +181,11 @@ std::optional<HybridAoNativeOpaquePublication> HybridAoNativeOpaqueOwner::publis
     using Status = HybridAoNativeOpaqueStatus;
     if (!kept_ || (!kept_->state.known && !kept_->state.busy && &kept_->door.device() != &d)) kept_ = std::make_unique<Kept>(d);
     Kept& k = *kept_;
-    k.state = {.busy = k.state.busy, .broken = k.state.broken, .known = k.state.known};
+    k.state = [&old = k.state] {
+        AoHardState s{};
+        s.busy = old.busy, s.broken = old.broken, s.known = old.known;
+        return s;
+    }();
     const auto refuse = [&](Status s) { k.state.status = int32_t(s); return std::nullopt; };
     if (k.state.busy || k.state.broken || &k.door.device() != &d) return refuse(Status::Quarantined);
     const uint64_t fence = d.gpuSubmissionFence();

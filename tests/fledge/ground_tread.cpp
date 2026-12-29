@@ -34,8 +34,6 @@ template <class F> static void timed(const char* what, int n, F f) {
 static volatile double gKeep;
 
 
-static void put(const std::string& s) { for (char c : s) put(c); }
-
 static void walks() {
     size_t most = 0;
     for (int run = 0; run < 12; ++run) {

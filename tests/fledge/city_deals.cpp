@@ -12,7 +12,10 @@ std::mt19937 dice(7);
 int whole(int most) { return int(dice() % unsigned(most)); }
 int64_t money() { return whole(4) ? whole(100000) : int64_t(dice()) * 1000; }
 
-__attribute__((format(printf, 1, 2))) std::string printed(const char* format, ...) {
+#ifdef __GNUC__
+__attribute__((format(printf, 1, 2)))
+#endif
+std::string printed(const char* format, ...) {
     char out[256];
     va_list list;
     va_start(list, format);

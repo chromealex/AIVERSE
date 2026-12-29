@@ -1,6 +1,6 @@
 #pragma once
 // Presentation-only metric free-flight camera. No physics or gameplay dependency. The rules are in engine/fledge/bench_fly.fdg.
-#include "engine/fledge/BenchWalk.h"
+#include "engine/render/fledge/BenchWalk.h"
 #include "engine/render/CameraBehavior.h"
 #include "engine/platform/Platform.h"
 #include "engine/render/StaticPointShadows.h"

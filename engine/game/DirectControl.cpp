@@ -35,7 +35,6 @@ using namespace detail;
 static_assert(kCmdDirectControl == net::kCmdHeroInput && kCmdDirectControlAbility == net::kCmdHeroAbility, "one hero command scheme");
 
 namespace {
-const Real kSkin = Real::fromRatio(1, 64);   // bodies fit corridors exactly as wide as they are
 
 Real cosDegrees(Real deg) { return fxCosTurns(deg / 360); }
 
@@ -314,9 +313,9 @@ uint32_t directControlEscapeReadyAt(Simulation& sim, uint8_t player) {
     return st && player < sideCount<DirectControlPilot>(sim.world()) ? sideOf<DirectControlPilot>(sim.world(), player).escapeReadyAt : 0;
 }
 
-Real directControlEscapeBudget(Simulation& sim, GameCore& m, uint8_t player) { return matchReal(callMatch(sim, MatchCall::EscapeBudget, MatchArgs().add(int64_t(player)))); }
+Real directControlEscapeBudget(Simulation& sim, GameCore&, uint8_t player) { return matchReal(callMatch(sim, MatchCall::EscapeBudget, MatchArgs().add(int64_t(player)))); }
 
-bool directControlEscapeAllowed(Simulation& sim, GameCore& m, uint8_t player, Vec3 to, std::string* why) {
+bool directControlEscapeAllowed(Simulation& sim, GameCore&, uint8_t player, Vec3 to, std::string* why) {
     std::vector<int64_t> more;
     const bool may = callMatch(sim, MatchCall::EscapeAllowed, MatchArgs().add(int64_t(player)).add(to), &more) != 0;
     if (why && !may) *why = readMatchText(more);
@@ -344,7 +343,7 @@ bool directControlIsFollower(Simulation& sim, Entity e) {
 
 // ================================================================= per tick
 
-std::vector<DirectControlAimCandidate> directControlAimCandidates(Simulation& sim, GameCore& m, uint8_t player, Real range) {
+std::vector<DirectControlAimCandidate> directControlAimCandidates(Simulation& sim, GameCore&, uint8_t player, Real range) {
     std::vector<int64_t> w;
     callMatch(sim, MatchCall::AimCandidates, MatchArgs().add(int64_t(player)).add(range), &w);
     std::vector<DirectControlAimCandidate> out;
@@ -355,11 +354,11 @@ std::vector<DirectControlAimCandidate> directControlAimCandidates(Simulation& si
 
 // ================================================================= computer pilot
 
-bool directControlReachable(Simulation& sim, GameCore& m, Entity e, Vec3 to) { return callMatch(sim, MatchCall::Reachable, MatchArgs().add(e).add(to)) != 0; }
+bool directControlReachable(Simulation& sim, GameCore&, Entity e, Vec3 to) { return callMatch(sim, MatchCall::Reachable, MatchArgs().add(e).add(to)) != 0; }
 
-Real directControlBotOrbRange(Simulation& sim, GameCore& m, uint8_t player) { return matchReal(callMatch(sim, MatchCall::OrbRange, MatchArgs().add(int64_t(player)))); }
+Real directControlBotOrbRange(Simulation& sim, GameCore&, uint8_t player) { return matchReal(callMatch(sim, MatchCall::OrbRange, MatchArgs().add(int64_t(player)))); }
 
-bool directControlBotPickupGoal(Simulation& sim, GameCore& m, uint8_t player, Vec3& goal, Real& stand) {
+bool directControlBotPickupGoal(Simulation& sim, GameCore&, uint8_t player, Vec3& goal, Real& stand) {
     std::vector<int64_t> w;
     if (!callMatch(sim, MatchCall::PickupGoal, MatchArgs().add(int64_t(player)), &w)) return false;
     goal = {matchReal(w[0]), matchReal(w[1]), matchReal(w[2])};
@@ -367,7 +366,7 @@ bool directControlBotPickupGoal(Simulation& sim, GameCore& m, uint8_t player, Ve
     return true;
 }
 
-bool directControlSteerCommand(Simulation& sim, GameCore& m, uint8_t player, Vec3 goal, Real stand, Command& out, Real kite) {
+bool directControlSteerCommand(Simulation& sim, GameCore&, uint8_t player, Vec3 goal, Real stand, Command& out, Real kite) {
     std::vector<int64_t> w;
     return callMatch(sim, MatchCall::Steer, MatchArgs().add(int64_t(player)).add(goal).add(stand).add(kite), &w) && readSentCommand(w, out);
 }
