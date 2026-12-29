@@ -2237,9 +2237,9 @@ static inline uint8_t f_open_lambda_feedback_object(void * v0, uint8_t v1, int64
 static inline int64_t f_open_lambda_stream_object(void * v0, uint8_t v1, int64_t v2, int64_t v3, void * v4);
 static inline uint8_t f_see_lambda(void * v0, int64_t v1);
 static void f__write_layer_parallel_for(void * v0, int64_t v1, int64_t v2, tn_arr * v3);
-struct c_mesh_reduce_443 { int64_t * p_2; tn_str * *o_2; };
-static void w_mesh_reduce_411(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_443 *c = c_;
+struct c_mesh_reduce_442 { int64_t * p_2; tn_str * *o_2; };
+static void w_mesh_reduce_410(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_442 *c = c_;
 int64_t * p_2 = c->p_2; tn_str * *o_2 = c->o_2;
 int64_t v5;
 for (int64_t i_2 = lo; i_2 < hi; i_2++) {
@@ -2248,9 +2248,9 @@ tn_str * t_3 = tn_str_int(v5);
 o_2[i_2] = t_3;
 }
 }
-struct c_mesh_reduce_444 { uint32_t * p_4; tn_str * *o_4; };
-static void w_mesh_reduce_412(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_444 *c = c_;
+struct c_mesh_reduce_443 { uint32_t * p_4; tn_str * *o_4; };
+static void w_mesh_reduce_411(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_443 *c = c_;
 uint32_t * p_4 = c->p_4; tn_str * *o_4 = c->o_4;
 int64_t v5;
 for (int64_t i_4 = lo; i_4 < hi; i_4++) {
@@ -2259,9 +2259,9 @@ tn_str * t_5 = tn_str_int(v5);
 o_4[i_4] = t_5;
 }
 }
-struct c_mesh_reduce_445 { tn_u8 * p_6; tn_str * *o_6; };
-static void w_mesh_reduce_413(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_445 *c = c_;
+struct c_mesh_reduce_444 { tn_u8 * p_6; tn_str * *o_6; };
+static void w_mesh_reduce_412(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_444 *c = c_;
 tn_u8 * p_6 = c->p_6; tn_str * *o_6 = c->o_6;
 int32_t v8;
 for (int64_t i_6 = lo; i_6 < hi; i_6++) {
@@ -2270,9 +2270,9 @@ tn_str * t_7 = tn_str_int(v8);
 o_6[i_6] = t_7;
 }
 }
-struct c_mesh_reduce_446 { int64_t * p_8; tn_str * *o_8; };
-static void w_mesh_reduce_414(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_446 *c = c_;
+struct c_mesh_reduce_445 { int64_t * p_8; tn_str * *o_8; };
+static void w_mesh_reduce_413(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_445 *c = c_;
 int64_t * p_8 = c->p_8; tn_str * *o_8 = c->o_8;
 int64_t v7;
 for (int64_t i_8 = lo; i_8 < hi; i_8++) {
@@ -2281,9 +2281,9 @@ tn_str * t_9 = tn_str_int(v7);
 o_8[i_8] = t_9;
 }
 }
-struct c_mesh_reduce_447 { S_gpu_trace_PassTime * * p_10; tn_str * *o_10; };
-static void w_mesh_reduce_415(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_447 *c = c_;
+struct c_mesh_reduce_446 { S_gpu_trace_PassTime * * p_10; tn_str * *o_10; };
+static void w_mesh_reduce_414(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_446 *c = c_;
 S_gpu_trace_PassTime * * p_10 = c->p_10; tn_str * *o_10 = c->o_10;
 S_gpu_trace_PassTime * v3;
 for (int64_t i_10 = lo; i_10 < hi; i_10++) {
@@ -2301,9 +2301,9 @@ tn_str * t_20 = tn_concat_n((tn_str *[]){ t_11, ((tn_str *)&s_12), t_15, ((tn_st
 o_10[i_10] = t_20;
 }
 }
-struct c_mesh_reduce_448 { int64_t * p_21; tn_str * *o_21; };
-static void w_mesh_reduce_416(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_448 *c = c_;
+struct c_mesh_reduce_447 { int64_t * p_21; tn_str * *o_21; };
+static void w_mesh_reduce_415(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_447 *c = c_;
 int64_t * p_21 = c->p_21; tn_str * *o_21 = c->o_21;
 int64_t v5;
 for (int64_t i_21 = lo; i_21 < hi; i_21++) {
@@ -2312,9 +2312,9 @@ tn_str * t_22 = tn_str_int(v5);
 o_21[i_21] = t_22;
 }
 }
-struct c_mesh_reduce_449 { int64_t * p_23; tn_str * *o_23; };
-static void w_mesh_reduce_417(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_449 *c = c_;
+struct c_mesh_reduce_448 { int64_t * p_23; tn_str * *o_23; };
+static void w_mesh_reduce_416(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_448 *c = c_;
 int64_t * p_23 = c->p_23; tn_str * *o_23 = c->o_23;
 int64_t v6;
 for (int64_t i_23 = lo; i_23 < hi; i_23++) {
@@ -2323,9 +2323,9 @@ tn_str * t_24 = tn_str_int(v6);
 o_23[i_23] = t_24;
 }
 }
-struct c_mesh_reduce_450 { int64_t a_25; double *o_25; };
-static void w_mesh_reduce_418(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_450 *c = c_;
+struct c_mesh_reduce_449 { int64_t a_25; double *o_25; };
+static void w_mesh_reduce_417(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_449 *c = c_;
 int64_t a_25 = c->a_25; double *o_25 = c->o_25;
 int32_t v5;
 for (int64_t i_25 = lo; i_25 < hi; i_25++) {
@@ -2333,9 +2333,9 @@ v5 = a_25 + i_25;
 o_25[i_25] = (((double)v5) / (255.0));
 }
 }
-struct c_mesh_reduce_451 { S_twin_report_TwinRow * p_26; tn_u8 *o_26; uint8_t v1; };
-static void w_mesh_reduce_419(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_451 *c = c_;
+struct c_mesh_reduce_450 { S_twin_report_TwinRow * p_26; tn_u8 *o_26; uint8_t v1; };
+static void w_mesh_reduce_418(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_450 *c = c_;
 S_twin_report_TwinRow * p_26 = c->p_26; tn_u8 *o_26 = c->o_26;
 uint8_t v1 = c->v1;
 S_twin_report_TwinRow v2;
@@ -2364,9 +2364,9 @@ break;
 if (!t_27) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_452 { S_virtual_prefetch__Seen * p_33; int64_t *o_33; };
-static void w_mesh_reduce_420(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_452 *c = c_;
+struct c_mesh_reduce_451 { S_virtual_prefetch__Seen * p_33; int64_t *o_33; };
+static void w_mesh_reduce_419(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_451 *c = c_;
 S_virtual_prefetch__Seen * p_33 = c->p_33; int64_t *o_33 = c->o_33;
 S_virtual_prefetch__Seen v9;
 for (int64_t i_33 = lo; i_33 < hi; i_33++) {
@@ -2376,31 +2376,31 @@ int32_t t_35 = v9.f1;
 o_33[i_33] = (((- ((int64_t)((int64_t)t_34))) * INT64_C(4096)) + ((int64_t)((int64_t)t_35)));
 }
 }
-typedef struct { int64_t none; } c_mesh_reduce_453;
-static inline uint8_t l_mesh_reduce_33(c_mesh_reduce_453 *c, S_virtual_prefetch__Candidate v4, S_virtual_prefetch__Candidate v5) {
+typedef struct { int64_t none; } c_mesh_reduce_452;
+static inline uint8_t l_mesh_reduce_33(c_mesh_reduce_452 *c, S_virtual_prefetch__Candidate v4, S_virtual_prefetch__Candidate v5) {
 uint8_t t_1 = f__before_virtual_prefetch(v4, v5);
 uint8_t r = t_1;
 return r;
 }
-TN_SORT_BY(s_mesh_reduce_33, S_virtual_prefetch__Candidate, c_mesh_reduce_453, l_mesh_reduce_33)
-struct c_mesh_reduce_1205 { int64_t a_226; int32_t *o_226; int32_t v6; int32_t v10; int32_t v5; int32_t v1; int32_t v8; };
-static void w_mesh_reduce_1078(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1205 *c = c_;
-int64_t a_226 = c->a_226; int32_t *o_226 = c->o_226;
+TN_SORT_BY(s_mesh_reduce_33, S_virtual_prefetch__Candidate, c_mesh_reduce_452, l_mesh_reduce_33)
+struct c_mesh_reduce_1211 { int64_t a_233; int32_t *o_233; int32_t v6; int32_t v10; int32_t v5; int32_t v1; int32_t v8; };
+static void w_mesh_reduce_1084(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1211 *c = c_;
+int64_t a_233 = c->a_233; int32_t *o_233 = c->o_233;
 int32_t v6 = c->v6;
 int32_t v10 = c->v10;
 int32_t v5 = c->v5;
 int32_t v1 = c->v1;
 int32_t v8 = c->v8;
 int32_t v11;
-for (int64_t i_226 = lo; i_226 < hi; i_226++) {
-v11 = a_226 + i_226;
-int32_t t_227; if (__builtin_expect(__builtin_mul_overflow(v6, v10, &t_227), 0)) tn_panic(217, 20031995925, 0, 0);
-int32_t t_228; if (__builtin_expect(__builtin_add_overflow(t_227, v11, &t_228), 0)) tn_panic(217, 20031995925, 0, 0);
-int32_t t_229; if (__builtin_expect(__builtin_sub_overflow(t_228, v5, &t_229), 0)) tn_panic(217, 20031995925, 0, 0);
-int32_t t_230 = f__texel_page_archive(t_229, v1, v8);
-int32_t t_231; if (__builtin_expect(__builtin_mul_overflow(t_230, 4, &t_231), 0)) tn_panic(217, 20031995925, 0, 0);
-o_226[i_226] = t_231;
+for (int64_t i_233 = lo; i_233 < hi; i_233++) {
+v11 = a_233 + i_233;
+int32_t t_234; if (__builtin_expect(__builtin_mul_overflow(v6, v10, &t_234), 0)) tn_panic(217, 20031995925, 0, 0);
+int32_t t_235; if (__builtin_expect(__builtin_add_overflow(t_234, v11, &t_235), 0)) tn_panic(217, 20031995925, 0, 0);
+int32_t t_236; if (__builtin_expect(__builtin_sub_overflow(t_235, v5, &t_236), 0)) tn_panic(217, 20031995925, 0, 0);
+int32_t t_237 = f__texel_page_archive(t_236, v1, v8);
+int32_t t_238; if (__builtin_expect(__builtin_mul_overflow(t_237, 4, &t_238), 0)) tn_panic(217, 20031995925, 0, 0);
+o_233[i_233] = t_238;
 }
 }
 static tn_str * f_glsl_translated(tn_str * v0, tn_str * v1, uint8_t v2, tn_arr * v3) {
@@ -8699,8 +8699,8 @@ tn_arr *t_54 = tn_arr_new(n_54, 8, 59626225682);
 tn_arr *t_54 = tn_arr_new(n_54, 4, 59626225682);
 #endif
 tn_str * *o_54 = t_54->p;
-struct c_mesh_reduce_443 c_mesh_reduce_443 = { p_54, o_54 };
-if (tn_par(w_mesh_reduce_411, &c_mesh_reduce_443, sizeof c_mesh_reduce_443, n_54, 84, 0)) {
+struct c_mesh_reduce_442 c_mesh_reduce_442 = { p_54, o_54 };
+if (tn_par(w_mesh_reduce_410, &c_mesh_reduce_442, sizeof c_mesh_reduce_442, n_54, 84, 0)) {
 } else {
 for (int64_t i_54 = 0; i_54 < n_54; i_54++) {
 v5 = p_54[i_54];
@@ -8934,8 +8934,8 @@ tn_arr *t_42 = tn_arr_new(n_42, 8, 59626225720);
 tn_arr *t_42 = tn_arr_new(n_42, 4, 59626225720);
 #endif
 tn_str * *o_42 = t_42->p;
-struct c_mesh_reduce_444 c_mesh_reduce_444 = { p_42, o_42 };
-if (tn_par(w_mesh_reduce_412, &c_mesh_reduce_444, sizeof c_mesh_reduce_444, n_42, 84, 0)) {
+struct c_mesh_reduce_443 c_mesh_reduce_443 = { p_42, o_42 };
+if (tn_par(w_mesh_reduce_411, &c_mesh_reduce_443, sizeof c_mesh_reduce_443, n_42, 84, 0)) {
 } else {
 for (int64_t i_42 = 0; i_42 < n_42; i_42++) {
 v5 = p_42[i_42];
@@ -9010,8 +9010,8 @@ tn_arr *t_82 = tn_arr_new(n_82, 8, 59626225725);
 tn_arr *t_82 = tn_arr_new(n_82, 4, 59626225725);
 #endif
 tn_str * *o_82 = t_82->p;
-struct c_mesh_reduce_445 c_mesh_reduce_445 = { p_82, o_82 };
-if (tn_par(w_mesh_reduce_413, &c_mesh_reduce_445, sizeof c_mesh_reduce_445, n_82, 84, 0)) {
+struct c_mesh_reduce_444 c_mesh_reduce_444 = { p_82, o_82 };
+if (tn_par(w_mesh_reduce_412, &c_mesh_reduce_444, sizeof c_mesh_reduce_444, n_82, 84, 0)) {
 } else {
 for (int64_t i_82 = 0; i_82 < n_82; i_82++) {
 v8 = p_82[i_82];
@@ -9884,8 +9884,8 @@ tn_arr *t_59 = tn_arr_new(n_59, 8, 59626225863);
 tn_arr *t_59 = tn_arr_new(n_59, 4, 59626225863);
 #endif
 tn_str * *o_59 = t_59->p;
-struct c_mesh_reduce_446 c_mesh_reduce_446 = { p_59, o_59 };
-if (tn_par(w_mesh_reduce_414, &c_mesh_reduce_446, sizeof c_mesh_reduce_446, n_59, 84, 0)) {
+struct c_mesh_reduce_445 c_mesh_reduce_445 = { p_59, o_59 };
+if (tn_par(w_mesh_reduce_413, &c_mesh_reduce_445, sizeof c_mesh_reduce_445, n_59, 84, 0)) {
 } else {
 for (int64_t i_59 = 0; i_59 < n_59; i_59++) {
 v7 = p_59[i_59];
@@ -10060,8 +10060,8 @@ tn_arr *t_35 = tn_arr_new(n_35, 8, 59626225882);
 tn_arr *t_35 = tn_arr_new(n_35, 4, 59626225882);
 #endif
 tn_str * *o_35 = t_35->p;
-struct c_mesh_reduce_447 c_mesh_reduce_447 = { p_35, o_35 };
-if (tn_par(w_mesh_reduce_415, &c_mesh_reduce_447, sizeof c_mesh_reduce_447, n_35, 490, 0)) {
+struct c_mesh_reduce_446 c_mesh_reduce_446 = { p_35, o_35 };
+if (tn_par(w_mesh_reduce_414, &c_mesh_reduce_446, sizeof c_mesh_reduce_446, n_35, 490, 0)) {
 } else {
 for (int64_t i_35 = 0; i_35 < n_35; i_35++) {
 v3 = p_35[i_35];
@@ -10132,8 +10132,8 @@ tn_arr *t_71 = tn_arr_new(n_71, 8, 59626225885);
 tn_arr *t_71 = tn_arr_new(n_71, 4, 59626225885);
 #endif
 tn_str * *o_71 = t_71->p;
-struct c_mesh_reduce_448 c_mesh_reduce_448 = { p_71, o_71 };
-if (tn_par(w_mesh_reduce_416, &c_mesh_reduce_448, sizeof c_mesh_reduce_448, n_71, 84, 0)) {
+struct c_mesh_reduce_447 c_mesh_reduce_447 = { p_71, o_71 };
+if (tn_par(w_mesh_reduce_415, &c_mesh_reduce_447, sizeof c_mesh_reduce_447, n_71, 84, 0)) {
 } else {
 for (int64_t i_71 = 0; i_71 < n_71; i_71++) {
 v5 = p_71[i_71];
@@ -10154,8 +10154,8 @@ tn_arr *t_77 = tn_arr_new(n_77, 8, 59626225885);
 tn_arr *t_77 = tn_arr_new(n_77, 4, 59626225885);
 #endif
 tn_str * *o_77 = t_77->p;
-struct c_mesh_reduce_449 c_mesh_reduce_449 = { p_77, o_77 };
-if (tn_par(w_mesh_reduce_417, &c_mesh_reduce_449, sizeof c_mesh_reduce_449, n_77, 84, 0)) {
+struct c_mesh_reduce_448 c_mesh_reduce_448 = { p_77, o_77 };
+if (tn_par(w_mesh_reduce_416, &c_mesh_reduce_448, sizeof c_mesh_reduce_448, n_77, 84, 0)) {
 } else {
 for (int64_t i_77 = 0; i_77 < n_77; i_77++) {
 v6 = p_77[i_77];
@@ -12622,8 +12622,8 @@ if ((v3 < 2)) {
 int64_t a_2 = 0, n_2 = tn_range_len(a_2, 256, 17280532538);
 tn_arr *t_2 = tn_arr_new(n_2, 8, 17280532538);
 double *o_2 = t_2->p;
-struct c_mesh_reduce_450 c_mesh_reduce_450 = { a_2, o_2 };
-if (tn_par(w_mesh_reduce_418, &c_mesh_reduce_450, sizeof c_mesh_reduce_450, n_2, 7, 0)) {
+struct c_mesh_reduce_449 c_mesh_reduce_449 = { a_2, o_2 };
+if (tn_par(w_mesh_reduce_417, &c_mesh_reduce_449, sizeof c_mesh_reduce_449, n_2, 7, 0)) {
 } else {
 for (int64_t i_2 = 0; i_2 < n_2; i_2++) {
 v5 = a_2 + i_2;
@@ -18374,8 +18374,8 @@ tn_arr *x_1 = v0;
 int64_t n_1 = x_1->len;
 S_twin_report_TwinRow *p_1 = x_1->p;
 uint8_t t_1 = 1;
-struct c_mesh_reduce_451 c_mesh_reduce_451 = { p_1, 0, v1 };
-if (tn_par(w_mesh_reduce_419, &c_mesh_reduce_451, sizeof c_mesh_reduce_451, n_1, 11, 1)) {
+struct c_mesh_reduce_450 c_mesh_reduce_450 = { p_1, 0, v1 };
+if (tn_par(w_mesh_reduce_418, &c_mesh_reduce_450, sizeof c_mesh_reduce_450, n_1, 11, 1)) {
 t_1 = !tn_par_any();
 } else {
 for (int64_t i_1 = 0; i_1 < n_1; i_1++) {
@@ -19871,8 +19871,8 @@ int64_t n_31 = x_31->len;
 S_virtual_prefetch__Seen *p_31 = x_31->p;
 tn_arr *t_31 = tn_arr_new(n_31, 8, 83382763640);
 int64_t *o_31 = t_31->p;
-struct c_mesh_reduce_452 c_mesh_reduce_452 = { p_31, o_31 };
-if (tn_par(w_mesh_reduce_420, &c_mesh_reduce_452, sizeof c_mesh_reduce_452, n_31, 17, 0)) {
+struct c_mesh_reduce_451 c_mesh_reduce_451 = { p_31, o_31 };
+if (tn_par(w_mesh_reduce_419, &c_mesh_reduce_451, sizeof c_mesh_reduce_451, n_31, 17, 0)) {
 } else {
 for (int64_t i_31 = 0; i_31 < n_31; i_31++) {
 v9 = p_31[i_31];
@@ -20064,7 +20064,7 @@ int32_t v10;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_arr * t_1 = v0->f3;
 v3 = t_1;
-c_mesh_reduce_453 q_2 = { 0 };
+c_mesh_reduce_452 q_2 = { 0 };
 s_mesh_reduce_33(&q_2, v3, 0);
 int32_t t_3 = v3->len;
 int32_t t_4 = v1->f7;
@@ -26569,8 +26569,8 @@ v10 = t_3;
 int64_t a_4 = 0, n_4 = tn_range_len(a_4, v4, 20031995925);
 tn_arr *t_4 = tn_arr_new(n_4, 4, 20031995925);
 int32_t *o_4 = t_4->p;
-struct c_mesh_reduce_1205 c_mesh_reduce_1205 = { a_4, o_4, v6, v10, v5, v1, v8 };
-if (tn_par(w_mesh_reduce_1078, &c_mesh_reduce_1205, sizeof c_mesh_reduce_1205, n_4, 61, 0)) {
+struct c_mesh_reduce_1211 c_mesh_reduce_1211 = { a_4, o_4, v6, v10, v5, v1, v8 };
+if (tn_par(w_mesh_reduce_1084, &c_mesh_reduce_1211, sizeof c_mesh_reduce_1211, n_4, 61, 0)) {
 } else {
 for (int64_t i_4 = 0; i_4 < n_4; i_4++) {
 v11 = a_4 + i_4;

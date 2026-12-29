@@ -1,0 +1,2 @@
+namespace nemi::platform{float windowWidth(){return W;}float windowHeight(){return H;}float dpiScale(){return D;}bool isTouchDevice(){return false;}std::string clipboardText(){return "";}void setClipboardText(const std::string&){}
+bool readContentFile(const std::string&,std::string&o){FILE*f=fopen("@REPO@/engine/assets/fonts/ui.ttf","rb");if(!f)return false;char b[65536];size_t n;o.clear();while((n=fread(b,1,65536,f)))o.append(b,n);fclose(f);return true;}}

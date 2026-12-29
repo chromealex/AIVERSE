@@ -1,0 +1,196 @@
+use effects as fx
+use fx_files
+use fx_show
+use fx_world as fw
+use game_data
+use gpu
+use vectors
+use math
+use reflect
+
+struct XHost { names, texts: [str], e: [fx.Effects], retired: [long], report: [str], numbers: [f32], flags: int, looks: [fx.FxLook] }
+
+fn _hash(s: str) -> int {
+	var h = 7
+	for b in game_data.bytes_of(s) { h = (h*31+int(b))%100003 }
+	return h
+}
+
+fn _file(h: XHost, path: str) -> [u8]? {
+	for i in 0..len(h.names) { if h.names[i]==path { return game_data.bytes_of(h.texts[i]) } }
+	return none
+}
+
+fn _picture(name: str) -> fx.FxPicture? {
+	let h = _hash(name)
+	if h%7==0 { return none }
+	return fx.FxPicture { texture: h%11==0 ? 0 : 1000+h%5, u0: 0.25, v0: 0.0, u1: 0.5, v1: f32(h%3+1)/4.0 }
+}
+
+fn _shape(name: str) -> fx.FxShape? {
+	let h = _hash(name)
+	if h%5==0 { return none }
+	let places: [f32] = []
+	let normals: [f32] = []
+	let areas: [f32] = []
+	let corners: [int] = []
+	for i in 0..4+h%9 {
+		for k in 0..3 { push(places, f32((h+i*37+k*k*11)%17)/8.0-1.0) }
+		if h%2==0 { for k in 0..3 { push(normals, k==i%3 ? 1.0 : 0.0) } }
+		if h%3==0 { for k in 0..2 { push(areas, f32((i+k)%4)/4.0) } }
+	}
+	for i in 0..3*(2+h%5) { push(corners, (i*7+h)%(4+h%9)) }
+	return fx.FxShape { places, normals, areas, corners }
+}
+
+fn _sweep(v: [f32]) -> bool {
+	if v[4]>0.5||v[1]<0.0 { return false }
+	v[0] = 0.0
+	v[1] = 1.0
+	v[2] = 0.0
+	v[3] = 0.5
+	v[4] = 0.01
+	return true
+}
+
+fn _around(flags: int) -> fx.FxAround = fx.FxAround {
+	has: flags, up: p => vectors.unit(vectors.vec(p.x*0.1, 1.0, p.z*0.1)), altitude: p => p.y-0.25, ground: (x, z) => x*0.0625-z*0.03125, sweep: v => _sweep(v)
+}
+
+@export(nemi_fdg_x_make) fn x_make(door: ptr, names, texts, vertex, fragment, metal: [str]) -> fn(int, ptr, long, long, ptr) -> long {
+	let h = XHost { names: [], texts: [], e: [], retired: [], report: [], numbers: array(64, 0.0), flags: 0, looks: [] }
+	for x in names { push(h.names, x) }
+	for x in texts { push(h.texts, x) }
+	let g = gpu.Gpu { door }
+	let load = fx.FxLoaders { picture: n => _picture(n), shape: n => _shape(n), file: p => _file(h, p), retire: (k, i) => _retired(h, k, i) }
+	push(h.e, fx.effects(g, false, fx.FxShaders { vertex, fragment, metal }, load))
+	return (op, by, a, b, at) => _x(h, g, op, by, a, b, at)
+}
+
+extern fn _bring(to, from: ptr, bytes: long) = "memcpy"
+extern fn _float_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+
+fn _retired(h: XHost, k, i: int) { push(h.retired, long(k)<<32|i) }
+
+fn _v(h: XHost, k: int) -> vectors.Vec = vectors.vec(h.numbers[k], h.numbers[k+1], h.numbers[k+2])
+
+fn _x(h: XHost, g: gpu.Gpu, op: int, by: ptr, a, b: long, at: ptr) -> long {
+	g.door = by
+	let e = h.e[0]
+	let v = h.numbers
+	let handle = unchecked(int(a))
+	if gpu.address(at)!=0 { _bring(_float_at(v, 0), at, 128) }
+	match op {
+		0 => { return gpu.yes(fx.init(e)) }
+		1 => { return long(fx.play_named(e, h.names[int(a)][3..len(h.names[int(a)])-5], _v(h, 0), _v(h, 3), v[6], v[7..11]))&0xffffffff }
+		2 => { return long(fx.play(e, int(a), _v(h, 0), _v(h, 3), v[6], v[7..11], v[11..19]))&0xffffffff }
+		3 => { fx.move(e, handle, _v(h, 0)) }
+		4 => { fx.turn(e, handle, _v(h, 0), _v(h, 3)) }
+		5 => { fx.finish(e, handle, _v(h, 0)) }
+		6 => { fx.stop(e, handle) }
+		7 => { fx.kill(e, handle) }
+		8 => { return gpu.yes(fx.is_alive(e, handle))*2+gpu.yes(fx.is_playing(e, handle)) }
+		9 => { fx.call(e, handle) }
+		10 => { return gpu.yes(fx.tells(e, handle)) }
+		11 => { return fx.models(e) }
+		12 => { return fx.snapshot(e) }
+		13 => { fx.clear(e) }
+		14 => { fx.seed(e, handle) }
+		15 => { fx.set_view(e, v[0..26], int(a), int(b)) }
+		16 => { fx.update(e, v[0]) }
+		17 => { fx.draw(e, v[0], v[1], v[2], v[3], a!=0, false) }
+		18 => { return fx.is_reactive(e) ? 1+fx.reactive(e, 9, int(a), int(b)) : 0 }
+		19 => { return fx.has_display(e) ? 1+fx.display(e, 9, int(a), int(b)) : 0 }
+		20 => { return fx.lights(e, int(a)) }
+		21 => { fx.recount(e) }
+		22 => { fx.set_quality(e, int(a)) }
+		23 => { fx.set_budgets(e, int(v[0]), int(v[1]), int(v[2])) }
+		24 => { fx.set_around(e, _around(int(a)), int(b)) }
+		25 => {
+			e.wind = v[0..3]
+			fx.set_wind(e)
+		}
+		26 => {
+			e.light = v[0..3]
+			fx.set_light(e)
+		}
+		27 => { fx.set_space(e, a!=0 ? v[0..16] : []) }
+		28 => { fx.load_again(e, a!=0, b!=0) }
+		29 => { return gpu.yes(fx.undefine(e, int(a))) }
+		30 => {
+			let errors: [str] = []
+			if let f = fx_files.of_text(h.texts[int(a)], "d", false, p => _file(h, p), errors) { return fx.define(e, $"own{b}", f) }
+			return -5
+		}
+		31 => { return fx.effect(e, h.names[int(a)][3..len(h.names[int(a)])-5]) }
+		32 => { fx.forget_all(e, a!=0) }
+		33 => {
+			h.looks = fx.looks(e, int(a))
+			return len(h.looks)
+		}
+		34 => {
+			if len(h.looks)==0 { return -1 }
+			let x = h.looks[int(a)%len(h.looks)]
+			x.size = v[0]
+			x.r = v[1]
+			x.a = v[2]
+			return gpu.yes(fx.set_look(e, x))
+		}
+		35 => { return gpu.yes(fx.set_parameter(e, handle, int(b>>1), v[0], b&1!=0)) }
+		36 => {
+			let all: [f32] = array(29*int(b), 0.0)
+			for i in 0..len(all) { all[i] = v[i%29] }
+			return gpu.yes(fx.bring(e, int(a), all))
+		}
+		37 => { fx.shut(e, a!=0, b!=0) }
+		40 => { return len(e.errors) }
+		41 => { return _hash(e.errors[int(a)]) }
+		42 => { return _hash(e.error) }
+		43 => { return gpu.address(gpu_float(e)) }
+		44 => { return gpu.address(gpu_long(e)) }
+		45 => { return fx.count(e, int(a)) }
+		46 => { return e.hits[int(a)] }
+		47 => { return len(h.retired) }
+		48 => { return h.retired[int(a)] }
+		49 => { fx.end(e, false, false) }
+		50 => { return long(math.round(f64(a>=0 ? fx_files.lifetime(e.named[int(a)].file.effect) : 0.0)*1000.0)) }
+		52 => { print(e.errors[int(a)]) }
+		_ => {}
+	}
+	return 0
+}
+
+extern fn _long_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+fn gpu_float(e: fx.Effects) -> ptr = _float_at(e.show.out, 0)
+fn gpu_long(e: fx.Effects) -> ptr = _long_at(e.show.list, 0)
+
+// The whole of a file and what is wrong with it, as `reflect` writes it.
+struct XFile { errors: [str], file: fx_files.FxFile, back: str }
+@export(nemi_fdg_x_file) fn x_file(text, place: str, names: [str], hex: [str], distances: bool) -> [u8] {
+	let errors: [str] = []
+	let read: fn(str) -> [u8]? = p => _hexed(names, hex, p)
+	if let f = fx_files.of_text(text, place, false, read, errors) {
+		var back = ""
+		if let t = fx_files.write(f, distances) { back = t } else e { back = "!"+e }
+		return reflect.encode(XFile { errors, file: f, back })
+	}
+	return []
+}
+fn _hexed(names, hex: [str], p: str) -> [u8]? {
+	for i in 0..len(names) {
+		if names[i]==p {
+			let from = game_data.bytes_of(hex[i])
+			let to: [u8] = []
+			for k in 0..len(from)/2 { push(to, (int(from[2*k])-65)*16+int(from[2*k+1])-65) }
+			return to
+		}
+	}
+	return none
+}
+@export(nemi_fdg_x_times) fn x_times(text: str, out: [f32]) {
+	let errors: [str] = []
+	if let f = fx_files.of_text(text, "d", false, p => none, errors) {
+		out[0] = fx_files.lifetime(f.effect)
+		out[1] = fx_files.is_looping(f.effect) ? 1.0 : 0.0
+	}
+}

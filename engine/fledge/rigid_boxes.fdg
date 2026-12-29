@@ -1,0 +1,287 @@
+// Boxes of a level that never move and belong to entities (engine/physics/StaticBox*.h): each entity names an asset and where it is, the host knows the
+// boxes of an asset, and here each gets its bodies in a scene, all of them or none. Only the names are saved; bodies are made anew.
+// GPU-TWIN: exempt: bodies of a scene on the processor.
+use archive
+use body_rules as rules
+use ecs
+use ecs_world
+use encoding
+use geometry/space
+use static_boxes
+use world_saves
+
+const SCHEMA = "aiverse.physics.static-box-asset-ref"
+
+value struct BoxAsset {
+	asset, revision: u64
+	x, y, z: f64 // metres
+}
+
+struct BoxWanted {
+	key: long // of its entity
+	of: BoxAsset
+	owner: long // told by its bodies; never 0, never the same for two
+}
+
+struct _Lease {
+	wanted: BoxWanted
+	bodies: [long]
+}
+
+// What holds the bodies: a scene (rigid_forces.level_holder), or another thing in tests.
+struct BoxHolder {
+	count: fn() -> int
+	most: fn() -> int
+	create: fn(static_boxes.StaticBody, long) -> long // 0 if it is not possible
+	destroy: fn(long)
+}
+
+struct BoxLeases {
+	holder: BoxHolder
+	leases: [_Lease] // by keys without a sign
+	restored: long // the restore of the host that they belong to
+	known: bool
+}
+
+struct BoxSync {
+	attached, removed, failed: int
+	valid: bool
+}
+
+fn leases(holder: BoxHolder) -> BoxLeases = BoxLeases { holder, leases: [], restored: 0, known: false }
+
+fn sound(a: BoxAsset) -> bool = a.asset!=0&&a.revision!=0&&_near(a.x)&&_near(a.y)&&_near(a.z)
+
+fn _near(x: f64) -> bool = abs(x)<=static_boxes.FARTHEST
+
+fn _same(a, b: BoxAsset) -> bool = a.asset==b.asset&&a.revision==b.revision&&a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn _give_back(h: BoxHolder, bodies: [long]) {
+	for i in 0..len(bodies) { h.destroy(bodies[len(bodies)-1-i]) }
+}
+
+// The bodies of these boxes, or none.
+fn attach(h: BoxHolder, boxes: [static_boxes.GivenBox], at: space.Vec, owner: long) -> [long]? {
+	if owner==0 { return none }
+	let plan = static_boxes.prepare(boxes, at)
+	let there = h.count()
+	if len(plan)==0||there>h.most()||len(plan)>h.most()-there { return none }
+	let out: [long] = []
+	for b in plan {
+		let body = h.create(b, owner)
+		if body==0 {
+			_give_back(h, out)
+			return none
+		}
+		push(out, body)
+	}
+	return out
+}
+
+fn _wish(w: BoxWanted) -> rules.BoxWish = rules.BoxWish { key: w.key, asset: long(w.of.asset), revision: long(w.of.revision), x: w.of.x, y: w.of.y, z: w.of.z, owner: w.owner }
+
+// Makes the bodies what `wanted` says: first those go that nobody wants so any more, then new ones come. `boxes_of` gives none for an asset that is not
+// there. One that fails has no bodies, not its old ones.
+fn sync(l: BoxLeases, wanted: [BoxWanted], boxes_of: fn(BoxAsset) -> [static_boxes.GivenBox]?) -> BoxSync {
+	let out = BoxSync { attached: 0, removed: 0, failed: 0, valid: true }
+	let order = array(len(wanted), 0)
+	let gone = array(len(l.leases), false)
+	if !rules.reconcile(map(wanted, w => _wish(w)), map(l.leases, x => _wish(x.wanted)), order, gone) {
+		out.valid = false
+		out.failed = len(wanted)
+		out.removed = len(l.leases)
+		clear(l)
+		return out
+	}
+	let had: {long: _Lease} = {}
+	for i in 0..len(l.leases) {
+		if gone[i] {
+			_give_back(l.holder, l.leases[i].bodies)
+			out.removed++
+		} else {
+			had[l.leases[i].wanted.key] = l.leases[i]
+		}
+	}
+	let now: [_Lease] = []
+	for i in order {
+		let w = wanted[i]
+		let boxes = sound(w.of)&&w.owner!=0 ? boxes_of(w.of) : none
+		if let given = boxes {
+			if has(had, w.key) {
+				push(now, had[w.key])
+			} else if let bodies = attach(l.holder, given, space.Vec { x: w.of.x, y: w.of.y, z: w.of.z }, w.owner) {
+				push(now, _Lease { wanted: w, bodies })
+				out.attached++
+			} else {
+				out.failed++
+			}
+		} else {
+			if has(had, w.key) {
+				_give_back(l.holder, had[w.key].bodies)
+				out.removed++
+			}
+			out.failed++
+		}
+	}
+	l.leases = now
+	return out
+}
+
+// Before the scene goes, and before the world of entities is another one: numbers of entities can come again.
+fn clear(l: BoxLeases) {
+	for x in l.leases { _give_back(l.holder, x.bodies) }
+	l.leases = []
+}
+
+fn count(l: BoxLeases) -> int = len(l.leases)
+
+fn owner_of(l: BoxLeases, body: long) -> BoxWanted? {
+	if body==0 { return none }
+	for x in l.leases {
+		if contains(x.bodies, body) { return x.wanted }
+	}
+	return none
+}
+
+// ---- entities
+
+fn key_of(e: ecs.Entity) -> long = unchecked(long(e.gen)<<32)|long(e.index)&0xffffffff
+
+fn _entity(key: long) -> ecs.Entity = ecs.Entity { index: int(key&0xffffffff), gen: int(key>>32) }
+
+// After entities have come and gone, before rays and the tick. `token` gives the owner that the bodies of an entity tell.
+fn sync_world(l: BoxLeases, w: ecs_world.World, of: ecs_world.Pool[BoxAsset], token: fn(ecs.Entity) -> long, boxes_of: fn(BoxAsset) -> [static_boxes.GivenBox]?) -> BoxSync {
+	let wanted: [BoxWanted] = []
+	for r in 0..len(of.data) {
+		let e = of.owner[r]
+		if ecs_world.alive(w.entities, e) { push(wanted, BoxWanted { key: key_of(e), of: of.data[r], owner: token(e) }) }
+	}
+	return sync(l, wanted, boxes_of)
+}
+
+// The entity of a body, or nobody if it is gone or wants other boxes by now.
+fn entity_of(l: BoxLeases, w: ecs_world.World, of: ecs_world.Pool[BoxAsset], body: long) -> ecs.Entity {
+	if let x = owner_of(l, body) {
+		let e = _entity(x.key)
+		let r = ecs_world.alive(w.entities, e) ? ecs_world.row(of, e) : -1
+		if r>=0&&_same(of.data[r], x.of) { return e }
+	}
+	return ecs.nobody()
+}
+
+// All bodies go, and come again with the next tick: the state of the world was put back, or the level goes.
+fn invalidate(l: BoxLeases) {
+	clear(l)
+	l.known = false
+}
+
+// The tick of the scene with its boxes. `may`: this host has the say, never one that steps together with others, since bodies are numbers with a floating
+// point. `restored` counts how often the state was put back. After `failed` nobody may ask the scene in this tick.
+fn tick(l: BoxLeases, may: bool, restored: long, sync: fn() -> BoxSync, step, failed: fn()) -> bool {
+	if !may {
+		invalidate(l)
+		failed()
+		return false
+	}
+	if !l.known||l.restored!=restored {
+		invalidate(l)
+		l.known = true
+		l.restored = restored
+	}
+	let did = sync()
+	if !did.valid||did.failed>0 {
+		invalidate(l)
+		failed()
+		return false
+	}
+	step()
+	return true
+}
+
+// ---- saves
+
+fn _coordinate(a: archive.Archive, x: f64) -> f64 {
+	let bits = archive.unsigned(a, encoding.f64_bits(x==0.0 ? 0.0 : x))
+	if a.writing { return x }
+	if bits==0x8000000000000000 { a.ok = false } // zero is written without a sign
+	return encoding.f64_from_bits(bits)
+}
+
+// Five numbers of 8 bytes. What is not sound is neither written nor read.
+fn go(a: archive.Archive, v: BoxAsset) -> BoxAsset {
+	if !a.ok { return v }
+	if a.writing&&!sound(v) {
+		a.ok = false
+		return v
+	}
+	let next = BoxAsset { asset: archive.unsigned(a, v.asset), revision: archive.unsigned(a, v.revision), x: _coordinate(a, v.x), y: _coordinate(a, v.y), z: _coordinate(a, v.z) }
+	if !a.ok||!sound(next) {
+		a.ok = false
+		return v
+	}
+	return next
+}
+
+fn blank() -> BoxAsset = BoxAsset { asset: 0, revision: 0, x: 0.0, y: 0.0, z: 0.0 }
+
+fn part(w: ecs_world.World, of: ecs_world.Pool[BoxAsset]) -> world_saves.Part = world_saves.Part { name: SCHEMA, version: 1, go: a => world_saves.pool(a, w, of, blank(), (e, v) => go(a, v)) }
+
+test "the boxes of a level come, change and go" {
+	let there: [long] = []
+	let holder = BoxHolder { count: () => len(there), most: () => 5, create: (b, owner) => _add(there, owner), destroy: body => _drop(there, body) }
+	let l = leases(holder)
+	let w = ecs_world.world()
+	let of: ecs_world.Pool[BoxAsset] = ecs_world.member(w)
+	let a = ecs_world.create(w.entities)
+	let b = ecs_world.create(w.entities)
+	ecs_world.put(of, a, BoxAsset { asset: 1, revision: 1, x: 0.0, y: 0.0, z: 0.0 })
+	ecs_world.put(of, b, BoxAsset { asset: 2, revision: 1, x: 9.0, y: 0.0, z: 0.0 })
+	let said: [str] = []
+	let go: fn(long, bool) -> bool = (restored, may) => tick(l, may, restored, () => sync_world(l, w, of, e => long(e.index+1), x => _some(x)), () => push(said, "step"), () => push(said, "failed"))
+	assert go(0, true)&&len(there)==3&&count(l)==2
+	let first = there[0]
+	assert ecs.same(entity_of(l, w, of, first), a)&&go(0, true)&&there[0]==first // nothing new
+	of.data[ecs_world.row(of, a)].revision = 2
+	assert ecs.same(entity_of(l, w, of, first), ecs.nobody())&&go(0, true)&&!contains(there, first)&&len(there)==3
+	let old = copy(there)
+	assert go(1, true)&&all(there, x => !contains(old, x))&&len(there)==3 // the world was put back
+	ecs_world.destroy(w, b)
+	assert go(1, true)&&len(there)==1
+	assert !go(1, false)&&len(there)==0
+	of.data[ecs_world.row(of, a)].asset = 9
+	assert !go(1, true)&&len(there)==0&&join(said, " ")=="step step step step step failed failed"
+}
+
+fn _some(a: BoxAsset) -> [static_boxes.GivenBox]? {
+	if a.asset>2 { return none }
+	let v: fn(f64, f64, f64) -> space.Vec = (x, y, z) => space.Vec { x, y, z }
+	return map(range(0, int(a.asset)), i => static_boxes.GivenBox { center: v(3.0*f64(i), 0.0, 0.0), half: v(1.0, 1.0, 1.0), x: v(1.0, 0.0, 0.0), y: v(0.0, 1.0, 0.0), z: v(0.0, 0.0, 1.0) })
+}
+
+let _made: [long] = [0]
+
+fn _add(there: [long], owner: long) -> long {
+	_made[0] += 1
+	push(there, _made[0])
+	return _made[0]
+}
+
+fn _drop(there: [long], body: long) {
+	let i = find(there, body)
+	if i<0 { return }
+	there[i] = there[len(there)-1]
+	pop(there)
+}
+
+test "what is saved of a box" {
+	let v = BoxAsset { asset: 7, revision: 3, x: -0.0, y: 1.5, z: -100000.0 }
+	let a = archive.writer()
+	go(a, v)
+	assert a.ok&&len(a.data)==40&&_same(go(archive.reader(a.data), blank()), v)
+	a.data[23] = 128 // a zero below zero
+	let r = archive.reader(a.data)
+	assert go(r, blank()).asset==0&&!r.ok
+	let bad = archive.writer()
+	go(bad, BoxAsset { asset: 7, revision: 0, x: 0.0, y: 0.0, z: 0.0 })
+	assert !bad.ok&&len(bad.data)==0
+}

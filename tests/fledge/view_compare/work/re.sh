@@ -1,0 +1,1 @@
+cd @WORK@; python3 mini.py && wc -c mini/nemi_fdg.c && gcc -O3 -DNDEBUG -fno-fast-math -std=gnu11 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w $X -c mini/nemi_fdg.c -o so/fdg.o && g++ so/*.o -lm -lpthread -o sim

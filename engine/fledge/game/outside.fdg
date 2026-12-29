@@ -272,11 +272,6 @@ fn json_get_fx(me: json_values.Json, key: str, def: num.Num) -> num.Num {
 	return num.zero()
 }
 
-fn nereid_sphere_water_valid_water_sphere(g: game.Game, s: int) -> bool {
-	pairs.stop("nereid_sphere_water_valid_water_sphere")
-	return false
-}
-
 fn save_uses_gameplay_data(g: game.Game) -> bool {
 	pairs.stop("save_uses_gameplay_data")
 	return false
@@ -1115,7 +1110,6 @@ fn routes_data_polyline_length(pts: [vec.V2]) -> num.Num = engine_routes_data.le
 fn routes_data_route_ai_length(r: routes_data.RouteDef) -> num.Num = engine_routes_data.felt_length(_route(r), num.one())
 
 // Water of a planet touches a ship: C++ has these components and gives them when it takes the match back (MatchSession.cpp).
-fn nereid_sphere_interactions_attach_sphere_water_actor(g: game.Game, e: pools.Entity, o: nereid_sphere_interactions.SphereWaterActorOptions) { return }
 
 // Can a shot from `from` reach the character of a slot? The systems of the host in C++ know where it stands and what is in between.
 fn character_seen(me: script.ScriptEngine, slot: int, from: vec.V3) -> bool {
