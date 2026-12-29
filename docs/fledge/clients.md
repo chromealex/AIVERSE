@@ -793,3 +793,16 @@ of stale node handles. The PHYSIS gravity policy requires a frame owner.
 node, spring, force and impact pools. Its host contact entry point
 combines impulses on a single tick and rejects a conflicting schedule.
 The five focused tests passed in both fixed and float modes.
+
+### CROWD routes and local avoidance
+
+Use the ordinary world_processes CROWD installer on maps without
+Surface. Advance stored waypoint cursors before assigning slots and
+moving agents, then expose the same live agent pool to IMPRINT. Test
+route replacement, persistence and rejection of expired handles.
+
+`game/process_crowd.fdg` installs `crowd.nav_routes` followed by
+`crowd.avoidance`. The host supplies validated X,Z waypoint pairs
+and a navigation revision through `assign_route`. All five focused
+tests passed in fixed and float modes, including the final cursor when
+no new goal remains and competition for a slot in reversed pool order.
