@@ -1,0 +1,101 @@
+// Web requests of Linux through libcurl, which is looked for while the program runs. Each runs on a thread of its own from start to end.
+// GPU-TWIN: exempt - calls of the operating system.
+use http_java
+use native
+
+// Names of curl/curl.h
+const WRITE_DATA = 10001
+const URL = 10002
+const ERROR_BUFFER = 10010
+const POST_FIELDS = 10015
+const USER_AGENT = 10018
+const LOW_SPEED_LIMIT = 19
+const LOW_SPEED_TIME = 20
+const HTTP_HEADER = 10023
+const HEADER_DATA = 10029
+const CUSTOM_REQUEST = 10036
+const NO_BODY = 44
+const FOLLOW_LOCATION = 52
+const NO_SIGNAL = 99
+const TIMEOUT_MS = 155
+const CONNECT_TIMEOUT_MS = 156
+const WRITE_FUNCTION = 20011
+const HEADER_FUNCTION = 20079
+const POST_FIELD_SIZE_LARGE = 30120
+const RESPONSE_CODE = 0x200002
+const NOT_TAKEN = 23
+const TOO_LATE = 28
+
+// Where the bytes go: functions of C as curl calls them, and what they get
+struct Sink {
+	line: ptr
+	part: ptr
+	of: ptr
+}
+
+// The library, ready for requests, or 0
+fn open() -> long {
+	let lib = native.library(["libcurl.so.4", "libcurl.so", "libcurl-gnutls.so.4"])
+	if lib==0 { return 0 }
+	for name in ["init", "setopt", "perform", "getinfo", "cleanup", "strerror"] { if native.symbol(lib, "curl_easy_"+name)==0 { return 0 } }
+	for name in ["curl_slist_append", "curl_slist_free_all", "curl_global_init"] { if native.symbol(lib, name)==0 { return 0 } }
+	return native.small(native.call(native.symbol(lib, "curl_global_init"), 3, 0, 0, 0, 0))==0 ? lib : 0
+}
+
+fn request(lib: long, w: http_java.Wish, sink: Sink, why: fn(str)) -> int {
+	let set = native.symbol(lib, "curl_easy_setopt")
+	let append = native.symbol(lib, "curl_slist_append")
+	let c = native.call(native.symbol(lib, "curl_easy_init"), 0, 0, 0, 0, 0)
+	let wrong: [u8] = array(256, 0)
+	// All texts live until the end of this function; curl keeps copies of most.
+	let address = native.text(w.address)
+	let method = native.text(w.method)
+	let agent = native.text("Nemi/1")
+	var list: long = 0
+	for i in 0..len(w.headers)/2 { list = _with(append, list, w.headers[2*i]+": "+w.headers[2*i+1]) }
+	list = _with(append, list, "Expect:") // else a body waits for an answer first
+	let options: [long] = [
+		URL, native.at_bytes(address), CUSTOM_REQUEST, native.at_bytes(method), HTTP_HEADER, list, WRITE_FUNCTION, native.at(sink.part),
+		WRITE_DATA, native.at(sink.of), HEADER_FUNCTION, native.at(sink.line), HEADER_DATA, native.at(sink.of), ERROR_BUFFER, native.at_bytes(wrong),
+		USER_AGENT, native.at_bytes(agent), NO_SIGNAL, 1, CONNECT_TIMEOUT_MS, min(w.connect, w.alone ? 10000 : w.connect)
+	]
+	for i in 0..len(options)/2 { native.call(set, c, options[2*i], options[2*i+1], 0, 0) }
+	if w.alone {
+		native.call(set, c, TIMEOUT_MS, w.read, 0, 0)
+	} else { // it may take long, but not stand still
+		native.call(set, c, LOW_SPEED_LIMIT, 1, 0, 0)
+		native.call(set, c, LOW_SPEED_TIME, w.read/1000, 0, 0)
+	}
+	if w.method=="HEAD" {
+		native.call(set, c, NO_BODY, 1, 0, 0)
+	} else if w.method!="GET" {
+		native.call(set, c, POST_FIELD_SIZE_LARGE, w.size, 0, 0)
+		native.call(set, c, POST_FIELDS, native.at(w.body), 0, 0)
+	}
+	var out = 0
+	if native.small(native.call(set, c, FOLLOW_LOCATION, w.follow ? 1 : 0, 0, 0))!=0 {
+		why("redirect policy unavailable")
+		out = http_java.WAY
+	} else { out = _run(lib, c, w, wrong, why) }
+	native.call(native.symbol(lib, "curl_easy_cleanup"), c, 0, 0, 0, 0)
+	native.call(native.symbol(lib, "curl_slist_free_all"), list, 0, 0, 0, 0)
+	return out
+}
+
+fn _with(append, list: long, line: str) -> long {
+	let bytes = native.text(line)
+	return native.call(append, list, native.at_bytes(bytes), 0, 0, 0)
+}
+
+fn _run(lib, c: long, w: http_java.Wish, wrong: [u8], why: fn(str)) -> int {
+	let how = native.small(native.call(native.symbol(lib, "curl_easy_perform"), c, 0, 0, 0, 0))
+	if how==0 { return 0 }
+	if how==NOT_TAKEN { return http_java.REFUSED }
+	let status: [long] = [0]
+	native.call(native.symbol(lib, "curl_easy_getinfo"), c, RESPONSE_CODE, native.at_longs(status), 0, 0)
+	var from = native.at_bytes(wrong)
+	if wrong[0]==0 { from = native.call(native.symbol(lib, "curl_easy_strerror"), how, 0, 0, 0, 0) }
+	let text = native.from_text(from, 256)
+	why(w.alone||status[0]==0 ? text : $"{text} (HTTP {status[0]})")
+	return how==TOO_LATE ? http_java.ANSWER|http_java.LATE : http_java.ANSWER
+}

@@ -943,16 +943,12 @@ endif()
 set(NEMI_WEB_PRE_JS "" CACHE FILEPATH "Web protected build with an online key: activation pre-js (set by nemibuild)")
 set(NEMI_CONTENT_PACK "" CACHE FILEPATH "Prebuilt content.rpak to ship instead of loose content (set by nemibuild)")
 # HTTP fetcher for chunk downloads, per platform (see engine/pack/Chunks.h).
-if(NEMI_PLATFORM STREQUAL "windows")
-    set(NEMI_PACK_HTTP engine/pack/http/HttpWin.cpp)
-elseif(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
+if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
     set(NEMI_PACK_HTTP engine/system/http/HttpApple.cpp)
-elseif(NEMI_PLATFORM STREQUAL "android")
-    set(NEMI_PACK_HTTP engine/system/http/HttpAndroid.cpp)
 elseif(NEMI_PLATFORM STREQUAL "web")
     set(NEMI_PACK_HTTP engine/system/http/HttpWeb.cpp)
-elseif(UNIX)
-    set(NEMI_PACK_HTTP engine/pack/http/HttpCurl.cpp)
+elseif(TARGET nemi_system)
+    set(NEMI_PACK_HTTP engine/system/http/HttpNative.cpp)
 else()
     set(NEMI_PACK_HTTP engine/pack/http/HttpNone.cpp)
 endif()
@@ -1015,16 +1011,12 @@ if(WIN32)
     # PackCrypto::randomKey uses BCryptGenRandom (MSVC and MinGW).
     target_link_libraries(nemi_pack PUBLIC bcrypt)
 endif()
-if(NEMI_PLATFORM STREQUAL "windows")
-    target_link_libraries(nemi_pack PUBLIC winhttp)
-elseif(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
+if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
     target_link_libraries(nemi_pack PUBLIC nemi_apple)
 elseif(NEMI_PLATFORM STREQUAL "web")
     target_link_libraries(nemi_pack PUBLIC nemi_web)
-elseif(ANDROID)
+elseif(TARGET nemi_system)
     target_link_libraries(nemi_pack PUBLIC nemi_system)
-elseif(UNIX)
-    target_link_libraries(nemi_pack PUBLIC ${CMAKE_DL_LIBS})
 endif()
 target_link_libraries(nemi_pack PRIVATE nemi_fledge)
 target_include_directories(nemi_pack PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -1636,7 +1628,8 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxG
 target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
                                  engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
                                  engine/fx/fledge/EntityEffects.cpp engine/fx/fledge/Surroundings.cpp
-                                 engine/fx/fledge/GpuGas.cpp engine/fx/fledge/VolumePictures.cpp)
+                                 engine/fx/fledge/GpuGas.cpp engine/fx/fledge/VolumePictures.cpp
+                                 engine/fx/fledge/SceneVolumes.cpp engine/fx/fledge/SharedFields.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
 add_library(NEMI::spectrafx ALIAS nemi_fx)
@@ -1674,6 +1667,7 @@ add_library(nemi_models STATIC
     engine/render/ModelTextureBudget.cpp
     engine/render/ModelSurfacePicking.cpp
     engine/render/Model.cpp
+    engine/render/GeometryClipmapGpuRenderer.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
     engine/render/GpuMaterialState.cpp   # which materials may go in one call of the card
     engine/render/GlobalGeometryPool.cpp
@@ -4859,8 +4853,7 @@ if(NEMI_BUILD_TESTS)
 endif()
 
 if(NEMI_BUILD_TOOLS)
-    add_executable(nemi_meta_validate tools/meta/validate.cpp)
-    target_link_libraries(nemi_meta_validate PRIVATE nemi::meta)
+    nemi_fledge_program(nemi_meta_validate meta_validate)
 endif()
 
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
@@ -4909,8 +4902,7 @@ endif()
 
 # Extended meta service remains host-side, outside deterministic match callbacks.
 if(NEMI_BUILD_TOOLS)
-    add_executable(nemi_meta_service tools/meta/service_main.cpp)
-    target_link_libraries(nemi_meta_service PRIVATE nemi::meta)
+    nemi_fledge_program(nemi_meta_service meta_service)
 endif()
 # Online backend end to end (docs/online-backend.md): reference server + battle server + meta service + C++ client.
 if(NEMI_BUILD_TESTS AND TARGET nemi_online_tests AND TARGET nemi_battle AND TARGET nemi_server AND TARGET nemi_meta_service

@@ -3,14 +3,17 @@
 use human_fixture
 use inspect_spfx
 use lod_simplify
+use meta_programs
 use splatconv
 
-// Runs the program `name`; `say` gets its answers, `warn` its errors. The number is its exit code.
-@export(nemi_tool) fn tool(name: str, args: [str], say, warn: fn(str)) -> int {
+// Runs the program `name`; `line` gives the next line of its input, empty at the end, `say` gets its answers, `warn` its errors. The number is its exit code.
+@export(nemi_tool) fn tool(name: str, args: [str], line: fn() -> str, say, warn: fn(str)) -> int {
 	return match name {
 		"human_fixture" => human_fixture.run(args, say, warn)
 		"inspect_spfx" => inspect_spfx.run(args, say, warn)
 		"lod_simplify" => lod_simplify.run(args, warn)
+		"meta_service" => meta_programs.serve(args, line, say, warn)
+		"meta_validate" => meta_programs.validate(args, say, warn)
 		"splatconv" => splatconv.run(args, say, warn)
 		_ => 2
 	}

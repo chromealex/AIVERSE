@@ -1,0 +1,45 @@
+// Addresses and headers of web requests, for the systems that leave them to the program.
+struct Address {
+	host: str
+	port: int
+	path: str // with what follows a ?
+	secure: bool
+}
+
+// Nothing for other things than http and https
+fn address(url: str) -> Address? {
+	let at = find(url, "://")
+	if at<0 { return none }
+	let scheme = lower(url[..at])
+	if scheme!="http"&&scheme!="https" { return none }
+	let rest = split(url[at+3..], "#")[0]
+	var end = 0
+	while end<len(rest)&&rest[end]!='/'&&rest[end]!='?' { end++ }
+	let place = split(rest[..end], "@")
+	let host = place[len(place)-1]
+	let path = rest[end..]
+	var colon = len(host)
+	while colon>0&&host[colon-1]>='0'&&host[colon-1]<='9' { colon-- }
+	let given = colon>0&&host[colon-1]==':'
+	let name = given ? host[..colon-1] : host
+	var port = 0
+	for c in given ? host[colon..] : "" {
+		port = port*10+c-'0'
+		if port>65535 { return none }
+	}
+	if name=="" { return none }
+	if port==0 { port = scheme=="https" ? 443 : 80 }
+	return Address { host: name, port: port, path: starts_with(path, "/") ? path : "/"+path, secure: scheme=="https" }
+}
+
+// "Name: value" of each line; a block may begin with the line of the status.
+fn headers(block: str, take: fn(str, str)) {
+	for full in split(block, "\n") {
+		let line = ends_with(full, "\r") ? full[..len(full)-1] : full
+		let colon = find(line, ":")
+		if colon<0||starts_with(line, "HTTP/") { continue }
+		var from = colon+1
+		while from<len(line)&&line[from]==' ' { from++ }
+		take(line[..colon], line[from..])
+	}
+}

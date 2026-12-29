@@ -434,7 +434,14 @@
     "engine/fx/fledge/GraphOnCard.cpp",
     "engine/fledge/exports/view_entities.fdg",
     "engine/fx/fledge/EntityEffects.cpp",
-    "engine/fledge/exports/view_show.fdg"
+    "engine/fledge/exports/view_show.fdg",
+    "engine/fledge/shared_spans.fdg",
+    "engine/fledge/volume_scene.fdg",
+    "engine/fx/SpectraSceneVolumetricParticles.h",
+    "engine/fx/SpectraSharedSdfGpuCache.h",
+    "engine/fx/fledge/SceneVolumes.cpp",
+    "engine/fx/fledge/SharedFields.cpp",
+    "tools/art2d/UiControls.cpp"
   ],
   "traits": {
     "editable": false,
