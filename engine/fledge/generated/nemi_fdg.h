@@ -126,6 +126,8 @@ typedef uint8_t Shore;
 enum { Shore_Embankment = 0, Shore_Cliff = 1, Shore_Beach = 2, Shore_Natural = 3 };
 typedef uint8_t DollSkin;
 enum { DollSkin_Skin = 0, DollSkin_Teeth = 1, DollSkin_Sclera = 2, DollSkin_Iris = 3, DollSkin_Cornea = 4, DollSkin_Hair = 5, DollSkin_Top = 6, DollSkin_Bottom = 7, DollSkin_Shoes = 8 };
+typedef uint8_t SolidDo;
+enum { SolidDo_PUT = 0, SolidDo_FACE = 1, SolidDo_ERASE = 2, SolidDo_MOVE = 3, SolidDo_FILL = 4, SolidDo_BORN = 5, SolidDo_IS_BOX = 6, SolidDo_COUNT = 7, SolidDo_BOUNDS = 8, SolidDo_ALL = 9, SolidDo_QUERY = 10, SolidDo_CAST = 11, SolidDo_CAST_ONE = 12, SolidDo_BLOCKED = 13 };
 typedef uint8_t Pen;
 enum { Pen_Move = 0, Pen_Line = 1, Pen_Curve = 2, Pen_Cubic = 3 };
 typedef struct decimate_Point { float x; float y; float z; } decimate_Point; /* fields: largest first, as Fledge keeps them */
@@ -16615,6 +16617,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_LiftNow) == FL_ALIGNOF(int64_t));
 typedef struct { LiftRider *ptr; int64_t len; } fl_arr_LiftRider;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_LiftRider) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_SolidDo_long_u64_Fix_Fix_Fix_Fix_Fix_Fix_Fix_Fix_Fix_ptr_ptr_int__long
+#define FL_TYPE_fl_fn_SolidDo_long_u64_Fix_Fix_Fix_Fix_Fix_Fix_Fix_Fix_Fix_ptr_ptr_int__long
+typedef struct { int64_t (*fn)(void *ctx, SolidDo, int64_t, uint64_t, Fix, Fix, Fix, Fix, Fix, Fix, Fix, Fix, Fix, void *, void *, int32_t); void *ctx; } fl_fn_SolidDo_long_u64_Fix_Fix_Fix_Fix_Fix_Fix_Fix_Fix_Fix_ptr_ptr_int__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_SolidDo_long_u64_Fix_Fix_Fix_Fix_Fix_Fix_Fix_Fix_Fix_ptr_ptr_int__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_SolidDo_long_u64_Float_Float_Float_Float_Float_Float_Float_Float_Float_ptr_ptr_int__long
+#define FL_TYPE_fl_fn_SolidDo_long_u64_Float_Float_Float_Float_Float_Float_Float_Float_Float_ptr_ptr_int__long
+typedef struct { int64_t (*fn)(void *ctx, SolidDo, int64_t, uint64_t, Float, Float, Float, Float, Float, Float, Float, Float, Float, void *, void *, int32_t); void *ctx; } fl_fn_SolidDo_long_u64_Float_Float_Float_Float_Float_Float_Float_Float_Float_ptr_ptr_int__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_SolidDo_long_u64_Float_Float_Float_Float_Float_Float_Float_Float_Float_ptr_ptr_int__long) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_Step
 #define FL_TYPE_fl_arr_Step
 typedef struct { Step *ptr; int64_t len; } fl_arr_Step;
@@ -16630,6 +16642,10 @@ void nemi_fdg_thread_end(void); /* frees all memory of this thread; call before 
 const char *nemi_fdg_error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */
 int32_t nemi_fdg_error_code(void); /* the variant of an error enum after `fail`, else -1 */
 void nemi_fdg_on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */
+typedef struct fl_memory fl_memory; /* memory for data that stays between calls (spec/export.md, Memory of its own) */
+fl_memory *nemi_fdg_memory_new(int64_t bytes); /* bytes: about how much it will hold, or 0; NULL without memory */
+fl_memory *nemi_fdg_memory_use(fl_memory *m); /* calls on this thread keep what they make in m, NULL: as usual; gives what was used before */
+int32_t nemi_fdg_memory_free(fl_memory *m); /* frees all that is in m, on any thread; 0 when m is in use */
 
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_int nemi_fdg_mesh_reduce(fl_arr_decimate_Point points, fl_arr_int triangles, int32_t wanted, float limit, int32_t flags, fl_arr_f32 values, fl_arr_f32 weights, fl_arr_f32 info);
@@ -21254,6 +21270,14 @@ int32_t nemi_fdg_body_walk(fl_arr_Fix n, int32_t flags, int32_t ahead, int32_t a
 int32_t nemi_fdg_body_walk_float(fl_arr_Float n, int32_t flags, int32_t ahead, int32_t aside, int32_t keys, fl_fn_int_int__bool ask);
 int32_t nemi_fdg_body_walk_by(fl_arr_Fix n, int32_t flags, int32_t ahead, int32_t aside, int32_t keys, int32_t before, fl_fn_int_int__bool ask);
 int32_t nemi_fdg_body_walk_by_float(fl_arr_Float n, int32_t flags, int32_t ahead, int32_t aside, int32_t keys, int32_t before, fl_fn_int_int__bool ask);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_SolidDo_long_u64_Fix_Fix_Fix_Fix_Fix_Fix_Fix_Fix_Fix_ptr_ptr_int__long nemi_fdg_world_solids(int32_t size);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_SolidDo_long_u64_Float_Float_Float_Float_Float_Float_Float_Float_Float_ptr_ptr_int__long nemi_fdg_world_solids_float(int32_t size);
+bool nemi_fdg_box_hit(Fix x, Fix y, Fix z, Fix dx, Fix dy, Fix dz, Fix lx, Fix ly, Fix lz, Fix hx, Fix hy, Fix hz, fl_arr_Fix a12);
+bool nemi_fdg_box_hit_float(Float x, Float y, Float z, Float dx, Float dy, Float dz, Float lx, Float ly, Float lz, Float hx, Float hy, Float hz, fl_arr_Float a12);
+bool nemi_fdg_face_fits(fl_arr_Fix v);
+bool nemi_fdg_face_fits_float(fl_arr_Float v);
 int32_t nemi_fdg_font_open(fl_arr_u8 data, int32_t index, Tables *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_font_glyph(fl_arr_u8 data, Tables tables, int32_t code);
 Space nemi_fdg_font_space(fl_arr_u8 data, Tables tables, int32_t glyph);
