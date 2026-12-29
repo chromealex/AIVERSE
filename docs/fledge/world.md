@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[FRACTURE map components](../agent-handoffs/fledge-world-process-fracture.md) connect placed members and bonds to the match support graph and its persistent collapse records.
+
 [Courtyard rules](../agent-handoffs/fledge-world-courtyard-rules.md) schedule the guard house upgrade and let its player restart it.
 
 [Workshop rules](../agent-handoffs/fledge-world-workshop-rules.md) bind Nexus, Oath, Forensics and Glyph to existing match entities and dispatch five authorized actions.
