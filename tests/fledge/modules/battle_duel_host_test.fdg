@@ -3,6 +3,7 @@ use game/battle_duel_host
 use game/battle_load
 use game/chance
 use game/command
+use game/components
 use game/num
 
 fn _fill(rng: chance.Random, bytes: [u8]) {
@@ -41,4 +42,18 @@ test "the same virtual player keeps its controls after attaching again" {
 	let independent = other.create(text, 77, 20, 2, none)?
 	independent.bot(1, 1000, commands)
 	assert len(commands)==sent*2
+}
+
+// BattleLoad.cpp emits the ability before the stick when both flags are set.
+test "duel bot sends dash before steering on the same input" {
+	let h = battle_duel_host.host()
+	let factory = h.prepare(2)
+	let seat = factory.create(h.map_json(2, 45), 7, 20, 2, none)?
+	let out: [command.Command] = []
+	seat.bot(1, 0, out)
+	assert len(out)==2
+	assert out[0].player==1&&out[0].type_==components.CMD_DIRECT_CONTROL_ABILITY&&out[0].param==0
+	assert out[1].player==1&&out[1].type_==components.CMD_DIRECT_CONTROL
+	seat.bot(1, 0, out)
+	assert len(out)==2
 }

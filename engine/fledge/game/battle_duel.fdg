@@ -216,7 +216,7 @@ fn bot(d: Duel, h: DuelHands, slot: int, now: u64, out: [command.Command]) {
 	let t = h.t
 	if now<t[0].next_turn&&now<t[0].next_input { return }
 	_rows(d.heroes.data, d.places, d.facts)
-	let did = duel.think(t, h.rng.state, slot, now, d.places, d.facts)
+	let did = duel.think[num.Num](t, h.rng.state, slot, now, d.places, d.facts)
 	if did&duel.PRESSED!=0 { _send(out, slot, components.CMD_DIRECT_CONTROL_ABILITY, hero_input.button_said(0, 0, -1, 0, false)) }
 	if did&duel.STEERED!=0 { _send(out, slot, components.CMD_DIRECT_CONTROL, t[0].last) }
 }

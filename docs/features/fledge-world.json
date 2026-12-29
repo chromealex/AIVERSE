@@ -3,6 +3,9 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/battle_duel.fdg",
+    "tests/fledge/modules/battle_duel_host_test.fdg",
+    "docs/agent-handoffs/fledge-world-battle-duel-check.md",
     "engine/fledge/game/headless_replay.fdg",
     "engine/fledge/game/headless_rules.fdg",
     "engine/fledge/game/server_data.fdg",
