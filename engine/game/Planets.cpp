@@ -10,6 +10,8 @@
 #include "PlanetSeaGrid.h"
 #include "engine/world/nereid/NereidSphereDrift.h"
 #include "engine/core/FixedMath.h"
+#include "engine/fledge/Packet.h"
+#include "engine/fledge/RulesDoc.h"
 #include "engine/world/nereid/NereidSphereInteractions.h"
 #include <algorithm>
 #include <stdexcept>
@@ -17,15 +19,10 @@
 namespace nemi::game {
 using namespace detail;
 
-namespace {
-BodyKind parseKind(const std::string& k, const std::string& where) {
-    if (k == "planet") return BodyKind::Planet;
-    if (k == "moon") return BodyKind::Moon;
-    if (k == "star") return BodyKind::Star;
-    if (k == "plane") throw std::runtime_error(where + ": kind 'plane' is implicit (a map without a world block)");
-    throw std::runtime_error(where + ": unknown kind '" + k + "' (planet, moon, star)");
+// A body as world_block.fdg gives it.
+template <class F> void fields(BodyDef& b, F&& f) {
+    f(b.id, b.kind, b.radius, b.faceSize, b.seaLevel, b.orbitAltitude, b.parent, b.orbitRadius, b.orbitPeriod, b.orbitPhase, b.pos);
 }
-} // namespace
 
 const Surface* GameCore::surface(Simulation& sim) const {
     // Existing tick systems already declare the grid owner. Avoid an undeclared
@@ -186,15 +183,17 @@ Vec3 GameCore::mapPos(Simulation& sim, const Json& p) const {
         return v;
     }
     if (!s) throw std::runtime_error("map position {body, face, x, y}: the map has no world block");
-    int b = p["body"].isString() ? s->findBody(p.getStr("body")) : int(p["body"].integer(s->startBody));
-    if (b < 0 || size_t(b) >= s->bodies.size()) throw std::runtime_error("map position: unknown body '" + p.getStr("body") + "'");
-    const BodyDef& bd = s->bodies[size_t(b)];
-    if (!bd.hasSurface()) throw std::runtime_error("map position: body '" + bd.id + "' has no surface");
-    const int face = int(p.getInt("face", 0));
-    if (face < 0 || face > 5) throw std::runtime_error("map position: face must be 0..5");
-    const Real n = Real::fromInt(bd.faceSize);
-    const Real a = fxClamp(p.getFx("x"), Real{}, n), c = fxClamp(p.getFx("y"), Real{}, n);
-    return Surface::anchor(b) + s->facePoint(b, face, a, c);
+    std::vector<std::string> names;
+    std::vector<int> sides;
+    for (const BodyDef& b : s->bodies) names.push_back(b.id), sides.push_back(b.faceSize);
+    const fledge::RulesDoc doc(p);
+    const fledge::detail::ThreadMemory memory;
+    fl_arr_long out{};
+    doc.done(fledge::detail::pick<Real>(nemi_fdg_world_place, nemi_fdg_world_place_float)(doc.texts(), doc.spots(), doc.hears(), doc.tell(), fledge::detail::GivenTexts(names), fledge::detail::items(std::span(sides)), s->startBody, &out));
+    fledge::Unpacked in(out);
+    const int b = in.get<int>(), face = in.get<int>();
+    const Real x = in.get<Real>(), y = in.get<Real>();
+    return Surface::anchor(b) + s->facePoint(b, face, x, y);
 }
 
 void GameCore::setupWorld(Simulation& sim, const Json& map) {
@@ -202,123 +201,39 @@ void GameCore::setupWorld(Simulation& sim, const Json& map) {
     MapGrid& g = gs.grid;
     const Json& wj = map["world"];
     auto surf = std::make_shared<Surface>();
-    std::vector<std::string> parents;
     const auto& items = wj["bodies"].items();
-    if (items.empty()) throw std::runtime_error("map world: no bodies");
-    if (int(items.size()) > Surface::kMaxBodies) throw std::runtime_error("map world: at most " + std::to_string(Surface::kMaxBodies) + " bodies");
-    for (const Json& bj : items) {
-        BodyDef b;
-        b.id = bj.getStr("id", "body" + std::to_string(surf->bodies.size()));
-        const std::string where = "map world body '" + b.id + "'";
-        if (surf->findBody(b.id) >= 0) throw std::runtime_error(where + ": defined twice");
-        b.kind = parseKind(bj.getStr("kind", "planet"), where);
-        b.radius = bj.getFx("radius", Real::fromInt(32));
-        if (b.radius < Real::fromInt(2) || b.radius > Real::fromInt(1200)) throw std::runtime_error(where + ": radius must be 2..1200");
-        b.faceSize = b.kind == BodyKind::Star ? 0 : int(bj.getInt("faceSize", 0));
-        if (b.kind != BodyKind::Star && (b.faceSize < 2 || b.faceSize > 512)) throw std::runtime_error(where + ": faceSize must be 2..512");
-        b.seaLevel = bj.getFx("seaLevel");
-        b.orbitAltitude = bj.getFx("orbitAltitude", b.radius * Real::fromRatio(15, 100));
-        if (b.orbitAltitude <= Real{} || b.radius + b.orbitAltitude > Real::fromInt(1500)) throw std::runtime_error(where + ": orbitAltitude must be > 0 (radius + altitude <= 1500)");
-        const Json& o = bj["orbit"];
-        parents.push_back(o.isObject() ? o.getStr("around") : "");
-        if (o.isObject()) {
-            b.orbitRadius = o.getFx("radius");
-            b.orbitPeriod = o.getFx("period");
-            b.orbitPhase = o.getFx("phase");
-            if (b.orbitPeriod <= Real{}) throw std::runtime_error(where + ": orbit.period must be > 0 (seconds)");
-        }
-        if (bj["pos"].isArray()) b.pos = {bj["pos"][0].fx(), bj["pos"][1].fx(), bj["pos"][2].fx()};
-        surf->bodies.push_back(b);
+    const fledge::RulesDoc doc(wj);
+    {
+        const fledge::detail::ThreadMemory memory;
+        fl_arr_long out{};
+        doc.done(fledge::detail::pick<Real>(nemi_fdg_world_bodies, nemi_fdg_world_bodies_float)(doc.texts(), doc.spots(), doc.hears(), doc.tell(), &out));
+        fledge::Unpacked in(out);
+        in(surf->startBody, surf->bodies);
     }
-    for (size_t i = 0; i < parents.size(); ++i) {
-        if (parents[i].empty()) continue;
-        const int p = surf->findBody(parents[i]);
-        if (p < 0 || p >= int(i)) throw std::runtime_error("map world body '" + surf->bodies[i].id + "': orbit.around '" + parents[i] + "' must name an earlier body");
-        surf->bodies[i].parent = p;
-    }
-    surf->startBody = -1;
-    if (wj.has("start")) {
-        surf->startBody = surf->findBody(wj.getStr("start"));
-        if (surf->startBody < 0) throw std::runtime_error("map world: unknown start body '" + wj.getStr("start") + "'");
-    }
-    for (size_t i = 0; i < surf->bodies.size() && surf->startBody < 0; ++i) if (surf->bodies[i].hasSurface()) surf->startBody = int(i);
-    if (surf->startBody < 0) throw std::runtime_error("map world: no body with a surface");
     surf->build();
     if (surf->W * surf->H > 6 * 512 * 512 * 2) throw std::runtime_error("map world: too many cells (at most 3.1M)");
-    // corners per body (terrain.corners or terrain.cornersFile -> cornersBlob)
-    for (size_t bi = 0; bi < surf->bodies.size(); ++bi) {
-        const BodyDef& b = surf->bodies[bi];
-        if (!b.hasSurface()) continue;
-        const Json& t = items[bi]["terrain"];
-        const size_t n = size_t(6) * size_t(b.faceSize + 1) * size_t(b.faceSize + 1);
-        std::vector<int16_t> c(n, 0);
-        if (t["corners"].size() > 0) {
-            if (t["corners"].size() != n) throw std::runtime_error("map world body '" + b.id + "': terrain.corners needs 6*(faceSize+1)^2 = " + std::to_string(n) + " values");
-            for (size_t i = 0; i < n; ++i) c[i] = int16_t(t["corners"][i].integer());
-        } else if (t.has("cornersFile")) {
-            std::string err;
-            if (!decodeCorners(t, 6 * (b.faceSize + 1) - 1, b.faceSize, c, &err)) throw std::runtime_error("map world body '" + b.id + "': " + err);
+    const auto bodies = [&](auto&& each) {
+        for (size_t i = 0; i < surf->bodies.size(); ++i) {
+            const fledge::detail::ThreadMemory memory;
+            if (surf->bodies[i].hasSurface()) each(int(i), surf->bodies[i]);
         }
-        // seam corners are stored on 2-3 faces: average the duplicates (tools write them equal)
-        const spatial::CubeSphere& cs = surf->cubeOf(int(bi));
-        const int N = b.faceSize, S = (N + 1) * (N + 1);
-        for (int f = 0; f < 6; ++f)
-            for (int j = 0; j <= N; ++j)
-                for (int i = 0; i <= N; ++i) {
-                    if (i != 0 && j != 0 && i != N && j != N) continue;
-                    int ids[3];
-                    const int k = cs.cornerDuplicates(f, i, j, ids);
-                    if (ids[0] != cs.cornerId(f, i, j)) continue;
-                    int64_t sum = 0;
-                    for (int m = 0; m < k; ++m) sum += c[size_t(ids[m])];
-                    const int16_t v = int16_t(sum >= 0 ? (sum + k / 2) / k : -((-sum + k / 2) / k));
-                    for (int m = 0; m < k; ++m) c[size_t(ids[m])] = v;
-                }
-        std::copy(c.begin(), c.end(), surf->corners.begin() + long(b.cornerBase));
-        (void)S;
-    }
+    };
+    bool good = false;
+    bodies([&](int i, const BodyDef& b) {
+        const std::span own(surf->corners.data() + b.cornerBase, size_t(6) * size_t(b.faceSize + 1) * size_t(b.faceSize + 1));
+        doc.done(fledge::detail::pick<Real>(nemi_fdg_world_corners, nemi_fdg_world_corners_float)(doc.texts(), doc.spots(), doc.hears(), doc.tell(), i, b.faceSize, fledge::detail::items(own), &good));
+    });
     g.init(surf->W, surf->H);
     std::fill(g.flags.begin(), g.flags.end(), uint8_t(0));   // void cells of smaller bodies: never passable
-    for (size_t bi = 0; bi < surf->bodies.size(); ++bi) {
-        const BodyDef& b = surf->bodies[bi];
-        if (!b.hasSurface()) continue;
-        const int N = b.faceSize;
-        const Json& faces = items[bi]["terrain"]["faces"];
-        if (faces.size() != 0 && faces.size() != 6) throw std::runtime_error("map world body '" + b.id + "': terrain.faces needs 6 faces");
-        for (int f = 0; f < 6; ++f) {
-            const Json& fj = faces.size() ? faces[size_t(f)] : Json();
-            const Json& rows = fj["rows"];
-            const Json& levels = fj["levels"];
-            for (int y = 0; y < N; ++y) {
-                const std::string row = y < int(rows.size()) ? rows[size_t(y)].str() : std::string();
-                const std::string lv = y < int(levels.size()) ? levels[size_t(y)].str() : std::string();
-                for (int x = 0; x < N; ++x) {
-                    const size_t i = size_t(surf->gridCell(int(bi), f, x, y));
-                    const char ch = x < int(row.size()) ? row[size_t(x)] : '.';
-                    const int dk = rules_->findDiggable(ch);
-                    if (dk >= 0) { g.flags[i] = 0; g.dig[i] = uint8_t(dk + 1); g.digHp[i] = rules_->diggables[size_t(dk)].hardness; }
-                    else g.flags[i] = cellFlagsFromChar(ch);
-                    if (x < int(lv.size()) && lv[size_t(x)] >= '0' && lv[size_t(x)] <= '9') g.level[i] = int8_t(lv[size_t(x)] - '0');
-                }
-            }
-            // resource fields per face: "fields": {"metal": ["..19.."]} digits 1..9 of fieldCellMax
-            for (auto& [rid, fr] : fj["fields"].members()) {
-                const int ri = rules_->findResource(rid);
-                if (ri < 0) throw std::runtime_error("map world body '" + b.id + "' fields: unknown resource '" + rid + "'");
-                const ResourceDef& rd = rules_->resources[size_t(ri)];
-                for (int y = 0; y < N && y < int(fr.size()); ++y) {
-                    const std::string row = fr[size_t(y)].str();
-                    for (int x = 0; x < N && x < int(row.size()); ++x) {
-                        if (row[size_t(x)] < '1' || row[size_t(x)] > '9') continue;
-                        const size_t i = size_t(surf->gridCell(int(bi), f, x, y));
-                        if (!(g.flags[i] & kCellGround)) continue;
-                        g.fieldRes[i] = int16_t(ri);
-                        g.fieldAmt[i] = rd.fieldCellMax * (row[size_t(x)] - '0') / 9;
-                    }
-                }
-            }
-        }
-    }
+    fledge::Packed known;
+    known(rules_->diggables.size());
+    for (const DiggableDef& d : rules_->diggables) known(d.ch, d.hardness);
+    known(rules_->resources.size());
+    for (const ResourceDef& r : rules_->resources) known(r.id, r.fieldCellMax);
+    bodies([&](int i, const BodyDef& b) {
+        doc.done(fledge::detail::pick<Real>(nemi_fdg_world_cells, nemi_fdg_world_cells_float)(doc.texts(), doc.spots(), doc.hears(), doc.tell(), i, b.faceSize, b.rowBase, surf->W, fledge::detail::items(std::span(known.n)),
+            fledge::detail::items(std::span(g.flags)), fledge::detail::items(std::span(g.level)), fledge::detail::items(std::span(g.dig)), fledge::detail::items(std::span(g.digHp)), fledge::detail::items(std::span(g.fieldRes)), fledge::detail::items(std::span(g.fieldAmt)), &good));
+    });
     if (rules_->terrain.model == TerrainModel::Flat) std::fill(g.level.begin(), g.level.end(), int8_t(0));
     // NEREID seas (opt-in per body, "nereid": true | {...}): one WaterSphereComponent entity per sea, so
     // probes on units (native modules, scripts) get radial depth, buoyancy and the current. Maps without the

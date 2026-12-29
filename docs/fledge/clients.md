@@ -331,3 +331,12 @@ Times are from the Linux container, x64, old C++ against now; the same random do
   battle. If a match cannot begin, the campaign stays as it was; before, the army had lost its move. Faults in "diplomacy" of a document come as
   `std::runtime_error`, with the same text.
 - Slower than before, for the end of the port: all three, by an eighth to a quarter.
+
+## Maps with planets
+
+`engine/fledge/world_block.fdg` reads the block "world" of a map: the bodies, their corners with the seams between faces, the flags, levels and fields
+of the cells, and where a position on a body is. `engine/game/Planets.cpp` puts it into the grid.
+
+- 50,000 random maps, a third of them sound and the rest wrong in 20 ways: grid, bodies, places of units and texts of errors are the same, bit for bit.
+- Slower than before, for the end of the port: a match set up from such a map takes 0.61 against 0.48 ms.
+- Still C++ here: the sea, the bounds of a planet and the systems of a match.
