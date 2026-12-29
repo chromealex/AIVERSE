@@ -8,7 +8,7 @@ const _MOST_TEXTURES = 256
 const _MOST_MATERIALS = 64
 
 // FNV-1a, as the recipes keep it.
-fn _mark(s: str) -> str {
+fn mark(s: str) -> str {
 	var h = u64(14695981039346656037)
 	unchecked { for c in s { h = (h^u64(c))*1099511628211 } }
 	return str(h)
@@ -33,7 +33,7 @@ fn _of_material(d, library: data.Node) -> data.Node? {
 	let name = data.text_in(d, "name", "")
 	let now = data.member(library, name)
 	if now.kind!=data.OBJECT { return _changed(name, "Shared PBR material removed") }
-	return _mark(_text(now))==data.text_in(d, "fingerprint", "") ? none : _changed(name, "Shared PBR material parameters changed")
+	return mark(_text(now))==data.text_in(d, "fingerprint", "") ? none : _changed(name, "Shared PBR material parameters changed")
 }
 
 // `fact`: what the host found, {"settings", "wrong"} or {"settings", "bytes", "fingerprint"}; null for no texture.
@@ -48,7 +48,7 @@ fn _of_texture(d, fact: data.Node) -> str {
 }
 
 // {"recipe"}: the textures whose files the host is to look at.
-fn _watched(q: data.Node) -> data.Node! {
+fn watched(q: data.Node) -> data.Node! {
 	let out = data.new_list()
 	let list = data.member(data.member(q, "recipe"), "textureDependencies")
 	if _too_many(list, _MOST_TEXTURES) { return out }
@@ -60,7 +60,7 @@ fn _watched(q: data.Node) -> data.Node! {
 }
 
 // {"recipe", "library": the materials of the project, null for no such file, "facts": one for each texture}: what has changed since.
-fn _stale(q: data.Node) -> data.Node! {
+fn stale(q: data.Node) -> data.Node! {
 	let out = data.new_list()
 	let recipe = data.member(q, "recipe")
 	if recipe.kind!=data.OBJECT {
@@ -108,7 +108,7 @@ fn _steps_out(parts: [str]) -> bool {
 }
 
 // {"path": of a texture}: the list of the set it was baked with, "textures/<set>/texture-set.json"; "" for other textures.
-fn _set_of(q: data.Node) -> data.Node! {
+fn set_of(q: data.Node) -> data.Node! {
 	let path = data.text_in(q, "path", "")
 	let parts = _parts(path)
 	if starts_with(path, "/")||len(parts)!=3||parts[0]!="textures"||!ends_with(path, ".png")||len(parts[2])<5||_steps_out(parts) { return data.text_of("") }
@@ -118,7 +118,7 @@ fn _set_of(q: data.Node) -> data.Node! {
 fn _is_first(x: data.Node) -> bool = x.kind==data.NUMBER&&is_f64(x.text)&&floor(f64(x.text))==1.0
 
 // {"path", "set": the list}: the "output", the "graph" and its "overrides" that made the texture; an empty object if the list does not tell.
-fn _origin(q: data.Node) -> data.Node! {
+fn origin(q: data.Node) -> data.Node! {
 	let out = data.new_object()
 	let set = data.member(q, "set")
 	let files = data.member(set, "files")
@@ -143,7 +143,7 @@ fn _origin(q: data.Node) -> data.Node! {
 const _SUFFIX = ".glb.recipe.json"
 
 // {"path"}: refuses all but "GeneratedBuildings/<name>.glb.recipe.json".
-fn _recipe_path(q: data.Node) -> data.Node! {
+fn recipe_path(q: data.Node) -> data.Node! {
 	let path = data.text_in(q, "path", "")
 	if len(path)>240||starts_with(path, "/")||contains(path, "\\")||contains(path, ":") { fail("Building recipe path outside project Assets") }
 	let parts = _parts(path)
@@ -155,10 +155,10 @@ fn _recipe_path(q: data.Node) -> data.Node! {
 
 fn table() -> [ops.Op] {
 	return [
-		requests.part_of("watched", _watched),
-		requests.part_of("stale", _stale),
-		requests.part_of("set_of", _set_of),
-		requests.part_of("origin", _origin),
-		requests.part_of("recipe_path", _recipe_path),
+		requests.part_of("watched", watched),
+		requests.part_of("stale", stale),
+		requests.part_of("set_of", set_of),
+		requests.part_of("origin", origin),
+		requests.part_of("recipe_path", recipe_path),
 	]
 }
