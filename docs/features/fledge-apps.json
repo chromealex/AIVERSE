@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-apps-match-bits.md",
+    "engine/game/fledge/MatchCrossing.cpp",
+    "tests/tools/fledge_match_bits_test.py",
+    "tools/fledge/game_translator/repo_crossing.py",
     "docs/agent-handoffs/fledge-apps-module-discovery.md",
     "tests/tools/fledge_module_tests_test.py",
     "tools/fledge/module_tests.py",

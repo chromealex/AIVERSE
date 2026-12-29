@@ -149,6 +149,8 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 
 ## Checks during the port
 
+The [match translator check](../agent-handoffs/fledge-apps-match-bits.md) covers packed boolean fields that cross from C++ into Fledge. The translator must write each flag as a single 0 or 1 even when libc++ returns a proxy.
+
 The [module runner](../../tools/fledge/module_tests.py) also tries the modules listed under “Ready, waits for its callers”. A module there can have no tests. Report that case as skipped and keep the named suites, system tests and in-place tests mandatory. [Stage and verification](../agent-handoffs/fledge-apps-module-discovery.md).
 
 ## The library of the editor
