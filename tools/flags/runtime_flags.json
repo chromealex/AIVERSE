@@ -1449,10 +1449,6 @@
    "area": "apps/client",
    "summary": "testing: view script cost per frame"
   },
-  "NEMI_VISION": {
-   "area": "engine/game",
-   "summary": ""
-  },
   "NEMI_VIVID_FACE_STREAM": {
    "area": "apps/renderbench",
    "summary": ""
