@@ -230,7 +230,7 @@ uint64_t pictures(int rounds, int& good) {
 
 } // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char**) {
     const bool time = argc > 1;
     int bad = 0;
     const auto check = [&](const char* name, uint64_t (*of)(int, int&), int runs, uint64_t expected) {

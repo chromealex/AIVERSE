@@ -2150,7 +2150,7 @@
     "engine/world/nereid/NereidCascades.h",
     "engine/world/nereid/NereidRasterImport.h",
     "engine/world/nereid/NereidWaterSurfaceMesh.h",
-    "examples/spectrafx/functional_asset_export.cpp",
+    "examples/spectrafx/flame_pictures.fdg",
     "libraries/include/nemilib/animation/GenericRetarget.h",
     "libraries/include/nemilib/animation/LipSync.h",
     "libraries/include/nemilib/bots/ColonyPlanner.h",
@@ -2180,7 +2180,14 @@
     "tests/video/web/decode_probe.sh",
     "tests/video/web/encode_probe.sh",
     "tools/buildings/qa_batch_20.py",
-    "tools/genre/check_engine_genre_free.py"
+    "tools/genre/check_engine_genre_free.py",
+    "engine/gfx/fledge/GlslangHost.h",
+    "engine/gfx/fledge/GlslangHost.c",
+    "engine/gfx/vulkan/VkShaderCompiler.cpp",
+    "engine/video/VideoPlanes.cpp",
+    "engine/video/VideoCodecPlatform.h",
+    "engine/game/gen/GenWorld.cpp",
+    "apps/client/ClientFx.cpp"
   ],
   "traits": {
     "editable": false,

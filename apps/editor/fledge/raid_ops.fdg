@@ -87,11 +87,7 @@ fn _info(a: ops.Ask) -> data.Node! {
 
 // ---- changes
 
-fn _on_map(raid: data.Node, note: str, answer: data.Node) -> data.Node {
-	let step = ops.map_part("raid", raid, [], note, answer)
-	data.put(step, "kind", data.text_of("map"))
-	return step
-}
+fn _on_map(raid: data.Node, note: str, answer: data.Node) -> data.Node = ops.map_part("raid", raid, [], note, answer)
 
 fn _set(a: ops.Ask) -> data.Node! {
 	let _ = ops.project(a, _CLOSED)?

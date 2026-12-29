@@ -1,26 +1,31 @@
 // C functions of the parts that belong to rendering, effects and views.
 
+use ao_covers
 use camera_boom
 use camera_ground
 use camera_lens
 use camera_planet
 use camera_rail
 use camera_rig
+use cast_rows
 use controller as control
 use controller_settings
 use crystal
 use decimate
+use distance_tree
 use encoding
+use exr
 use far_ground
 use far_updates
+use flat_mirror
 use frame_plan
 use game_data
+use geometry/space
 use gi_bounce
 use gi_lattice
 use gi_pages
-use distance_tree
-use geometry/space
 use gi_tree
+use grain_count
 use grain_rays
 use grain_shapes
 use graph
@@ -35,12 +40,11 @@ use lamp_cells
 use lamp_frame
 use lamp_grid
 use lamp_shadow
-use luma_lights
-use moving_lamps
 use lens_focus
 use lightmap_uv
 use lit_probes
 use lit_scene
+use luma_lights
 use macro_fields
 use macro_look
 use macro_optics
@@ -54,10 +58,12 @@ use mesh_clusters
 use mesh_merge
 use mesh_open
 use mirror_rooms
+use mixed_plan
 use model_cards
 use model_draft
 use model_files
 use motion_capture
+use moving_lamps
 use noise/lattice
 use picture_stones
 use pose
@@ -70,17 +76,20 @@ use post_cost
 use post_effects
 use post_settings
 use post_volumes
+use probe_grids
 use quality_steps
+use radiance
 use ray_tree
 use reach_body as limbs
-use relief_graph
 use relief_budget
+use relief_graph
 use relief_history
 use relief_pieces
 use relief_pixels
 use relief_rays
 use rig_settings
 use screen_box
+use screen_needs
 use screen_tiles
 use sea_floor
 use sea_look
@@ -89,6 +98,7 @@ use shadow_casters
 use shadow_leaves
 use shadow_pages
 use shadow_wishes
+use sky_bands
 use splat_aspl
 use splat_cloud
 use splat_files
@@ -3603,3 +3613,228 @@ value struct GiWay {
 @export(nemi_fdg_distance_nearest) fn distance_nearest(nodes: [distance_tree.DistNode], tris: [space.Triangle], order: [int], p: space.Vec, most: long, stack: [int], ways: [f64]) -> f64 {
 	return distance_tree.nearest(nodes, tris, order, p, most, stack, ways)
 }
+
+// What covers triangles that cast shadows (engine/render/GiCpuAlphaVisibility.h, LumaGpuAlphaPacket.h, LumaGpuReliefPacket.h).
+@export(nemi_fdg_cast_check) fn cast_check(covers: [cast_rows.CastCover], pictures: [cast_rows.CastPicture], levels: [cast_rows.CastLevel], reliefs: int) -> long {
+	return cast_rows.check(covers, pictures, levels, reliefs)
+}
+
+@export(nemi_fdg_cast_charts) fn cast_charts(covers: [cast_rows.CastCover], tris: [gi_tree.GiTri], reliefs: [cast_rows.CastRelief], whole: bool) -> cast_rows.CastUp {
+	return cast_rows.charts(covers, tris, reliefs, whole)
+}
+
+@export(nemi_fdg_cast_words) fn cast_words(tris: int, covers: [cast_rows.CastCover], pictures: [cast_rows.CastPicture], levels: [cast_rows.CastLevel], reliefs: [cast_rows.CastRelief]) -> int {
+	return cast_rows.words(tris, covers, pictures, levels, reliefs)
+}
+
+@export(nemi_fdg_cast_write) fn cast_write(magic, tris: int, covers: [cast_rows.CastCover], pictures: [cast_rows.CastPicture], levels: [cast_rows.CastLevel], reliefs: [cast_rows.CastRelief], rows, starts: [int]) {
+	cast_rows.write(magic, tris, covers, pictures, levels, reliefs, rows, starts)
+}
+
+@export(nemi_fdg_cast_put) fn cast_put(bytes: [u8], first: int, rows: [int]) { cast_rows.put(bytes, first, rows) }
+
+@export(nemi_fdg_cast_heights) fn cast_heights(bytes: [u8], wide: bool, bound: f32, out: [f32]) { cast_rows.heights(bytes, wide, bound, out) }
+
+@export(nemi_fdg_cast_same_heights) fn cast_same_heights(bytes: [u8], wide: bool, bound: f32, of: [f32]) -> bool = cast_rows.same_heights(bytes, wide, bound, of)
+
+value struct CastRay {
+	from, way: vec3
+	limit, level, more: f32 // `more`: how far something is before a triangle at most
+	wide, wide_far: f32
+}
+
+@export(nemi_fdg_cast_trace) fn cast_trace(
+	nodes: [gi_tree.GiNode], tris: [gi_tree.GiTri], covers: [cast_rows.CastCover], of: [int], pictures: [cast_rows.CastPicture], levels: [cast_rows.CastLevel], r: CastRay, stack: [int],
+	byte: fn(int, int) -> int, relief: fn(int, f32, f32, f32) -> f32
+) -> gi_tree.GiHit {
+	let s = cast_rows.CastSkin { covers: covers, of: of, tris: tris, pictures: pictures, levels: levels, byte: byte, relief: relief, way: r.way, limit: r.limit, level: r.level, wide: r.wide,
+		wide_far: r.wide_far }
+	return gi_tree.trace(nodes, tris, s, r.from, r.way, r.limit, r.more, stack)
+}
+
+// Grids of light probes around the eye (engine/render/LumaWeaveDdgi*.h).
+@export(nemi_fdg_grid_place) fn grid_place(p: probe_grids.GridPlace) -> int = probe_grids.good_place(p)
+
+@export(nemi_fdg_grid_point) fn grid_point(p: probe_grids.GridPlace, i: int) -> probe_grids.GridPoint = probe_grids.point(p, i)
+
+@export(nemi_fdg_grid_picture) fn grid_picture(probes, side, most: int, budget: long) -> probe_grids.GridPicture = probe_grids.picture(probes, side, most, budget)
+
+@export(nemi_fdg_grid_good_picture) fn grid_good_picture(p: probe_grids.GridPicture) -> bool = probe_grids.good_picture(p)
+
+@export(nemi_fdg_grid_square) fn grid_square(p: probe_grids.GridPicture, probe: int) -> long = probe_grids.square(p, probe)
+
+@export(nemi_fdg_grid_levels) fn grid_levels(w: probe_grids.GridWish, out: [probe_grids.GridLevel]) -> bool = probe_grids.levels(w, out)
+
+@export(nemi_fdg_grid_weight) fn grid_weight(p: probe_grids.GridPlace, x, y, z, fade: f64) -> f64 = probe_grids.weight(p, x, y, z, fade)
+
+@export(nemi_fdg_grid_shift) fn grid_shift(old, next: probe_grids.GridPlace, before: [int]) -> probe_grids.GridMove = probe_grids.shift(old, next, before)
+
+@export(nemi_fdg_grid_carry) fn grid_carry(old, next: probe_grids.GridPlace, probes: [probe_grids.GridProbe], before: [int], out: [probe_grids.GridProbe]) -> bool {
+	return probe_grids.moves_to(old, next)&&probe_grids.carry(probes, before, out)
+}
+
+@export(nemi_fdg_grid_forget) fn grid_forget(probes: [probe_grids.GridProbe]) { probe_grids.forget(probes) }
+
+@export(nemi_fdg_grid_put_off) fn grid_put_off(probes: [probe_grids.GridProbe], i: int, spacing, x, y, z: f64) -> int = probe_grids.put_off(probes, i, spacing, x, y, z)
+
+@export(nemi_fdg_grid_fresh) fn grid_fresh(probes: [probe_grids.GridProbe]) -> int = probe_grids.fresh(probes)
+
+@export(nemi_fdg_grid_changed) fn grid_changed(old, now: [int]) -> probe_grids.GridSpan = probe_grids.changed(old, now)
+
+@export(nemi_fdg_grid_budget) fn grid_budget(least, most: u64) -> probe_grids.RayBudget = probe_grids.budget(least, most)
+
+@export(nemi_fdg_grid_measured) fn grid_measured(b: probe_grids.RayBudget, took, wanted: f64, hot: bool) -> probe_grids.RayBudget = probe_grids.measured(b, took, wanted, hot)
+
+@export(nemi_fdg_grid_share) fn grid_share(asks: [probe_grids.GridAsk], rays: u64, frame: long, out: [int]) -> bool = probe_grids.share(asks, rays, frame, out)
+
+@export(nemi_fdg_grid_turn) fn grid_turn(at, many, rays: int, budget: u64, most: int) -> probe_grids.GridTurn = probe_grids.turn(at, many, rays, budget, most)
+
+// Smaller copies of the depth and how fine rays are (engine/render/LumaWeaveHybrid*.h).
+@export(nemi_fdg_mixed_stacked) fn mixed_stacked(width, height, most: int, budget: long, out: [mixed_plan.DepthCopy]) -> mixed_plan.DepthPlan {
+	return mixed_plan.stacked(width, height, most, budget, out)
+}
+
+@export(nemi_fdg_mixed_compact) fn mixed_compact(width, height, most: int, budget: long, out: [mixed_plan.DepthCopy]) -> mixed_plan.DepthPlan {
+	return mixed_plan.compact(width, height, most, budget, out)
+}
+
+@export(nemi_fdg_mixed_pair) fn mixed_pair(levels: [mixed_plan.DepthCopy], count: int, budget: long) -> mixed_plan.DepthPair = mixed_plan.pair(levels, count, budget)
+
+@export(nemi_fdg_mixed_part) fn mixed_part(side, step: int) -> int = mixed_plan.part_of(side, step)
+
+@export(nemi_fdg_mixed_pace) fn mixed_pace(p: mixed_plan.MixedPace, took, wanted: f32, heat: int, full: bool) -> mixed_plan.MixedPace {
+	return mixed_plan.pace(p, took, wanted, heat, full)
+}
+
+@export(nemi_fdg_mixed_pace_from) fn mixed_pace_from(p: mixed_plan.MixedPace, best: int) -> mixed_plan.MixedPace = mixed_plan.pace_from(p, best)
+
+@export(nemi_fdg_mixed_trace_pace) fn mixed_trace_pace(p: mixed_plan.MixedPace, took, wanted: f32, hot: bool) -> mixed_plan.MixedPace {
+	return mixed_plan.trace_pace(p, took, wanted, hot)
+}
+
+// Holes of leaves for rays (engine/render/ModelAlpha*.h, LumaWeaveHybridAoAlpha*.h) and places of models in the tree of rays.
+@export(nemi_fdg_ao_good_copies) fn ao_good_copies(pictures: [ao_covers.CoverPicture], sizes: [long]) -> bool = ao_covers.good_copies(pictures, sizes)
+
+@export(nemi_fdg_ao_look) fn ao_look(bytes: [u8]) -> ao_covers.CoverLook = ao_covers.look(bytes)
+
+@export(nemi_fdg_ao_look_one) fn ao_look_one(bytes: [u8]) -> ao_covers.CoverLook = ao_covers.look_one(bytes)
+
+@export(nemi_fdg_ao_take) fn ao_take(bytes: [u8], out: [u8]) { ao_covers.take(bytes, out) }
+
+@export(nemi_fdg_ao_taps) fn ao_taps(c, cells, side: int) -> ao_covers.CoverTaps = ao_covers.taps(c, cells, side)
+
+@export(nemi_fdg_ao_start) fn ao_start(cells: [u16]) { ao_covers.start(cells) }
+
+@export(nemi_fdg_ao_include) fn ao_include(bytes: [u8], p: ao_covers.CoverPicture, repeat: bool, width, height: int, cells: [u16]) -> bool {
+	return ao_covers.include(bytes, p, repeat, width, height, cells)
+}
+
+@export(nemi_fdg_ao_good_cells) fn ao_good_cells(c: [u16], width, height: int) -> bool = ao_covers.good_cells(c, width, height)
+
+@export(nemi_fdg_ao_half) fn ao_half(from: [u8], width, height: int, out: [u8]) { ao_covers.half(from, width, height, out) }
+
+@export(nemi_fdg_ao_pairs) fn ao_pairs(low, high: [u8], out: [int]) -> bool = ao_covers.pairs(low, high, out)
+
+@export(nemi_fdg_ao_singles) fn ao_singles(bytes: [u8], first, step: int, out: [int]) { ao_covers.singles(bytes, first, step, out) }
+
+@export(nemi_fdg_ao_words) fn ao_words(c: [u16], out: [int]) { ao_covers.words(c, out) }
+
+@export(nemi_fdg_ao_varied) fn ao_varied(c: [u16], low, high: int) -> bool = ao_covers.varied(c, low, high)
+
+@export(nemi_fdg_ao_how) fn ao_how(a: ao_covers.CoverAsk, room: long) -> int = ao_covers.how(a, room)
+
+@export(nemi_fdg_ao_good_source) fn ao_good_source(s: ao_covers.CoverSource, words, step: long) -> bool = ao_covers.good_source(s, words, step)
+
+@export(nemi_fdg_ao_place) fn ao_place(m: mat4, origin: vec3) -> ao_covers.AoPlace = ao_covers.place(m, origin)
+
+// What a thing needs on the screen (engine/render/MacroScreenDemand.h, MacroProjectedDetail.h, MacroFrustumEstimate.h).
+@export(nemi_fdg_need_rect) fn need_rect(m: mat4, low, high: vec3, width, height: int, zero: bool) -> screen_needs.NeedRect {
+	return screen_needs.rect(m, low, high, width, height, zero)
+}
+
+@export(nemi_fdg_need_add) fn need_add(
+	m: mat4, low, high: vec3, zero: bool, a: screen_needs.NeedAsk, before: screen_needs.NeedCount, at: [int], wishes: [screen_tiles.TileWish]
+) -> screen_needs.NeedCount {
+	return screen_needs.add(m, low, high, zero, a, before, at, wishes)
+}
+
+@export(nemi_fdg_need_crop) fn need_crop(width, height: int, t: screen_tiles.PlacedTile) -> vec4 = screen_needs.crop(width, height, t)
+
+@export(nemi_fdg_need_cropped) fn need_cropped(by, p: vec4) -> vec4 = screen_needs.cropped(by, p)
+
+@export(nemi_fdg_need_pixels) fn need_pixels(m, world: mat4, low, high: vec3, width, height: int) -> f64 {
+	return screen_needs.pixels_of_metre(m, world, low, high, width, height)
+}
+
+@export(nemi_fdg_need_parts) fn need_parts(p: macro_profile.MacroMaterial, scale: f64, width, height: int) -> int = screen_needs.parts(p, scale, width, height)
+
+@export(nemi_fdg_grain_count) fn grain_count_of(faces: [grain_count.GrainFace], v: grain_count.GrainLens) -> grain_count.GrainCount = grain_count.count(faces, v)
+
+// Bright pictures and the light of the sky (engine/render/HdrTexture.h, EnvironmentIbl.h).
+@export(nemi_fdg_half_from) fn half_from(x: f32) -> int = radiance.to_half(x)
+
+@export(nemi_fdg_half_to) fn half_to(h: int) -> f32 = radiance.from_half(h)
+
+@export(nemi_fdg_hdr_head) fn hdr_head(file: [u8], most: long) -> radiance.HdrHead = radiance.head(file, most)
+
+@export(nemi_fdg_hdr_points) fn hdr_points(file: [u8], h: radiance.HdrHead, out: [u16]) -> radiance.HdrFault = radiance.points(file, h, out)
+
+@export(nemi_fdg_hdr_fault) fn hdr_fault(f: radiance.HdrFault) -> str = radiance.fault(f)
+
+@export(nemi_fdg_half_open) fn half_open(h: int) -> f32 = radiance.open_half(h)
+
+@export(nemi_fdg_half_close) fn half_close(x: f32) -> int = radiance.close_half(x)
+
+@export(nemi_fdg_half_close_all) fn half_close_all(from: [f32], out: [u16]) {
+	for i in 0..len(from) { out[i] = radiance.close_half(from[i]) }
+}
+
+@export(nemi_fdg_exr_size) fn exr_size(file: [u8], most: long) -> exr.ExrSize! = exr.size(file, most)
+
+@export(nemi_fdg_exr_points) fn exr_points(file: [u8], most: long, out: [u16]) -> int! = exr.points(file, most, out)
+
+@export(nemi_fdg_exr_file_size) fn exr_file_size(width, height: int) -> long = exr.file_size(width, height)
+
+@export(nemi_fdg_exr_write) fn exr_write(points: [u16], width, height: int, out: [u8]) { exr.write(points, width, height, out) }
+
+@export(nemi_fdg_sky_way) fn sky_way(u, v: f32) -> vec3 = sky_bands.way(u, v)
+
+@export(nemi_fdg_sky_even) fn sky_even(i: int) -> f32 = sky_bands.even(i)
+
+@export(nemi_fdg_sky_rough_way) fn sky_rough_way(rough, u, v: f32) -> sky_bands.SkyTry = sky_bands.rough_way(rough, u, v)
+
+@export(nemi_fdg_sky_dull_way) fn sky_dull_way(u, v: f32) -> sky_bands.SkyTry = sky_bands.dull_way(u, v)
+
+@export(nemi_fdg_sky_thrown) fn sky_thrown(cosine, rough: f32) -> sky_bands.ThrownBack {
+	let r = min(max(rough, 0.0), 1.0)
+	return sky_bands.thrown(cosine, r, sky_bands.halves(r))
+}
+
+@export(nemi_fdg_sky_table) fn sky_table(out: [u16]) { sky_bands.table(out) }
+
+@export(nemi_fdg_sky_good) fn sky_good(width, height: int, numbers: long) -> bool = sky_bands.good_sky(width, height, numbers)
+
+@export(nemi_fdg_sky_spread) fn sky_spread(source: [u16], width, height: int, out: [u16]) { sky_bands.spread(source, width, height, out) }
+
+@export(nemi_fdg_sky_good_square) fn sky_good_square(side: int, numbers: long) -> bool = sky_bands.good_square(side, numbers)
+
+@export(nemi_fdg_sky_from_square) fn sky_from_square(side: int, picture: [f32], out: [u16]) -> bool = sky_bands.from_square(side, picture, out)
+
+// Flat mirrors (engine/render/PlanarMirror.h).
+@export(nemi_fdg_mirror_plane) fn mirror_plane(center, normal: vec3) -> vec4 = flat_mirror.plane(center, normal)
+
+@export(nemi_fdg_mirror_over) fn mirror_over(p: vec4) -> mat4 = flat_mirror.over(p)
+
+@export(nemi_fdg_mirror_corners) fn mirror_corners(center, normal, up: vec3, wide, tall: f32) -> flat_mirror.FlatCorners {
+	return flat_mirror.corners(center, normal, up, wide, tall)
+}
+
+@export(nemi_fdg_mirror_near) fn mirror_near(clip: mat4, c: vec4, zero: bool) -> mat4 = flat_mirror.near_side(clip, c, zero)
+
+@export(nemi_fdg_mirror_seen) fn mirror_seen(view: mat4, q: flat_mirror.FlatCorners, zero: bool) -> flat_mirror.FlatSeen = flat_mirror.seen(view, q, zero)
+
+@export(nemi_fdg_mirror_away) fn mirror_away(center, normal, up: vec3, wide, tall: f32, p: vec3) -> f32 {
+	return flat_mirror.away(center, flat_mirror.corners(center, normal, up, wide, tall), wide, tall, p)
+}
+
+@export(nemi_fdg_mirror_read) fn mirror_read(text: str) -> [flat_mirror.FlatMirror]! = flat_mirror.read(json.parse(text)?)

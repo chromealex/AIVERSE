@@ -198,13 +198,12 @@ GiGpuChunkBvhCache::Stats GiGpuChunkBvhCache::refresh(const GiChunkedGeometrySna
 GiGpuBvh GiGpuChunkBvhCache::pack() const {
     std::vector<const Entry*> parts;
     std::vector<GiBounds> boxes;
-    size_t triangles = 0, nodes = 0;
+    size_t triangles = 0;
     for (const auto& [id, entry] : entries_) {
         if (entry->blas.nodes.empty()) continue;
         parts.push_back(entry.get());
         boxes.push_back(entry->bounds);
         triangles += entry->blas.triangles.size();
-        nodes += entry->blas.nodes.size();
     }
     GiGpuBvh result;
     if (parts.empty()) return result;

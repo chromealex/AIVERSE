@@ -5,7 +5,7 @@
 //
 // No GPU twin: device / system codec I/O and plane copies, under the exemption video.camera_capture (CameraCapture.h).
 #include "../CameraCapture.h"
-#include "../VideoCodecPlatform.h"
+#include "../VideoPlanes.h"
 #include "engine/system/fledge/Glue.h"
 
 namespace nemi::video {

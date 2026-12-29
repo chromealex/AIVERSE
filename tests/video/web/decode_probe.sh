@@ -17,7 +17,7 @@ v="$root/engine/video"
 # The engine's Fledge code.
 CC=emcc NEMI_FLEDGE_OPT=-O1 bash "$root/tools/fledge/object.sh" "$out/nemi_fdg.o"
 fledge=("$root/engine/video/fledge/VideoCodecConfig.cpp" "$root/engine/video/fledge/MovieFile.cpp" "$out/nemi_fdg.o")
-em++ -std=c++20 -O1 -I"$root" -DNEMI_VIDEO_WEB=1 "$root/tests/video/web/decode_probe.cpp" "$v/web/VideoCodecWeb.cpp" "$v/web/VideoEncoderWeb.cpp" "$v/VideoCodec.cpp" \
+em++ -std=c++20 -O1 -I"$root" -DNEMI_VIDEO_WEB=1 "$root/tests/video/web/decode_probe.cpp" "$v/web/VideoCodecWeb.cpp" "$v/web/VideoEncoderWeb.cpp" "$v/VideoCodec.cpp" "$v/VideoPlanes.cpp" \
     "${fledge[@]}" "$v/Mp4.cpp" "$v/VideoFrameReader.cpp" -sALLOW_MEMORY_GROWTH --embed-file clip.mp4@/clip.mp4 \
     --embed-file ref.rgba@/ref.rgba -o index.html
 NODE_PATH="${NODE_PATH:-$(npm root -g)}" REEL_PROBE_DIR="$out" node "$root/tests/video/web/decode_probe.cjs"

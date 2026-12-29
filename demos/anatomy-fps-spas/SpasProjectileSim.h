@@ -211,16 +211,9 @@ private:
 
     static void dispatchPhysicsContactAudio(SpasBallisticsWorld& w) {
         for (const auto& ch : w.physWorld.contactHits()) {
-            const float vol = std::clamp(ch.approachSpeed * 0.14f, 0.28f, 0.88f);
-            if (ch.material == SchismPhysicsMaterial::Glass) {
-                w.audio.play3D("glass_shatter", ch.point, vol * 0.65f, 1.22f);
-            } else if (ch.material == SchismPhysicsMaterial::Metal) {
-                w.audio.play3D("ricochet", ch.point, vol * 0.75f, 0.85f);
-            } else if (ch.material == SchismPhysicsMaterial::Concrete) {
-                w.audio.play3D("concrete_fracture", ch.point, vol * 0.60f, 1.05f);
-            } else {
-                w.audio.play3D("limb_thud", ch.point, vol * 0.70f);
-            }
+            const int stuff = static_cast<int>(ch.material);
+            const AnatomyKnock knock = nemi_anatomy_knock(stuff, ch.approachSpeed);
+            w.audio.play3D(called::text(nemi_anatomy_knock_sound(stuff)), ch.point, knock.loud, knock.high);
         }
         w.physWorld.clearContactHits();
     }

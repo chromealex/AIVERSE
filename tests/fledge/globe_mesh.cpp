@@ -55,7 +55,11 @@ int main() {
         NEMI_TEST_CHECK(fledge::globeHeight(ground, 5, float(n) + 3, -1) == heights[size_t(5 * (n * scale + 1)) * size_t(n * scale + 1) + size_t(n * scale)] / 16.f);
 
         // Squares of a running game: those with all corners meet the others in straight lines.
-        fledge::LiveGlobe live{.cells = n, .step = 2, .side = (n + 1) / 2 + 1, .radius = 20};
+        fledge::LiveGlobe live;
+        live.cells = n;
+        live.step = 2;
+        live.side = (n + 1) / 2 + 1;
+        live.radius = 20;
         const auto at = [&](int f, int x, int y) { return int16_t((f * 31 + x * 7 + y * 13) % 40); };
         for (int f = 0; f < 6; ++f)
             for (int y = 0; y < live.side; ++y)
