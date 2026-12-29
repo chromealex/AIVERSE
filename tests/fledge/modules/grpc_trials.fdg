@@ -1,0 +1,316 @@
+// The trials of a gRPC client against mock_grpc.fdg, over any wires: grpc_test.fdg has them inside of the program, tests/fledge/system/lines_test.fdg
+// over sockets and TLS. The same ones as tests/grpc/grpc_tests.cpp.
+use grpc
+use grpc_h2
+use grpc_talk as talk
+use grpc_web
+use mock_grpc as mock
+use test_pb
+use wire
+
+struct Field {
+	server: mock.Server
+	reach: wire.Reach
+	url: str
+	now: fn() -> long
+	rest: fn() // between two looks
+	refuse: [int] // how many calls "unavailable" the server still refuses
+}
+
+struct Got {
+	status: talk.Status
+	done, headed: bool
+	text: str
+	payload: [u8]
+	texts: [str]
+}
+
+fn got() -> Got { return Got { status: talk.status(-1, ""), done: false, headed: false, text: "", payload: [], texts: [] } }
+
+fn _keep(g: Got, s: talk.Status, m: test_pb.EchoReply?) {
+	g.status = s
+	g.done = true
+	if let r = m {
+		g.text = r.text
+		g.payload = r.payload
+	}
+}
+
+fn _end(g: Got, s: talk.Status) {
+	g.status = s
+	g.done = true
+}
+
+fn _head(g: Got, heads: [str]) { g.headed = talk.value(heads, "x-chat")!=none }
+
+fn ask(text: str) -> test_pb.EchoRequest {
+	let r = test_pb.echo_request()
+	r.text = text
+	return r
+}
+
+fn _reply(text: str, payload: [u8]) -> [u8] { return test_pb.pack_echo_reply(test_pb.EchoReply { text, payload }) }
+
+// The service that the trials ask
+fn serve(c: mock.ServerCall, m: mock.Moment, refuse: [int]) {
+	match c.path {
+		"/nemi_test.Echo/Say" => { if m==WHOLE { _say(c, refuse) } }
+		"/nemi_test.Echo/Chat" => _chat(c, m)
+		"/nemi_test.Echo/Fan" => {
+			if m!=WHOLE { return }
+			for i in 0..3 { mock.say(c, _reply(str(i), [])) }
+			mock.end(c, talk.OK, "", [])
+		}
+		_ => { if m==BEGINS { mock.end(c, talk.UNIMPLEMENTED, $"unknown method {c.path}", []) } }
+	}
+}
+
+fn _say(c: mock.ServerCall, refuse: [int]) {
+	let asked = len(c.received)==1 ? test_pb.parse_echo_request(c.received[0]) : none
+	if let r = asked {
+		if r.text=="never" { return }
+		if r.text=="unavailable"&&refuse[0]>0 {
+			refuse[0] -= 1
+			mock.end(c, talk.UNAVAILABLE, "try again", [])
+			return
+		}
+		if r.text=="fail" {
+			mock.end(c, talk.INVALID_ARGUMENT, "bad ✓ input: 100%", ["x-reason", "test"])
+			return
+		}
+		var text = r.text
+		if text=="auth" { text = talk.value(c.heads, "authorization")??"<none>" }
+		if text=="meta" {
+			text = (talk.value(c.heads, "x-blob-bin")??"<none>")+(talk.value(c.heads, "grpc-timeout")==none ? "|no-timeout" : "|timeout")
+			mock.greet(c, ["x-server", "mock"])
+		}
+		mock.say(c, r.text=="twice" ? [0xff] : _reply(text, r.payload))
+		mock.end(c, talk.OK, "", ["x-trailer-bin", str(_two())])
+	} else { mock.end(c, talk.INVALID_ARGUMENT, "bad request", []) }
+}
+
+fn _two() -> [u8] = [1, 2]
+
+fn _chat(c: mock.ServerCall, m: mock.Moment) {
+	match m {
+		BEGINS => mock.greet(c, ["x-chat", "1"])
+		MESSAGE => {
+			if let r = test_pb.parse_echo_request(c.received[len(c.received)-1]) {
+				if r.text=="boom" { mock.end(c, talk.ABORTED, "boom", []) } else { mock.say(c, _reply(r.text+"!", r.payload)) }
+			}
+		}
+		WHOLE => mock.end(c, talk.OK, "", [])
+		CANCELLED => {}
+	}
+}
+
+fn until(f: Field, ch: grpc.Channel, ready: fn() -> bool) -> bool {
+	let end = f.now()+5000
+	while f.now()<end {
+		grpc.step(ch)
+		mock.step(f.server, f.now())
+		if ready() { return true }
+		f.rest()
+	}
+	return false
+}
+
+fn _say_to(ch: grpc.Channel, r: test_pb.EchoRequest, o: grpc.Options, g: Got) -> grpc.Call { return test_pb.echo_say(ch, r, o, (s, m) => _keep(g, s, m)) }
+
+fn _chat_to(ch: grpc.Channel, g: Got) -> grpc.Call {
+	return test_pb.echo_chat(ch, grpc.usual(), h => _head(g, h), m => push(g.texts, m.text), s => _end(g, s))
+}
+
+fn _last_call(f: Field) -> mock.ServerCall = f.server.calls[len(f.server.calls)-1]
+
+fn _settings(f: Field) -> grpc.Config {
+	let c = grpc.config(f.now)
+	c.token = () => "tok-1"
+	return c
+}
+
+fn way(f: Field, bridge: bool) -> fn(talk.Target) -> talk.Carrier {
+	if f.server.http2 { return t => grpc_h2.carrier(t, "nemi-grpc/1.0", f.reach) }
+	return t => grpc_web.carrier(t, "nemi-grpc/1.0", f.reach, bridge, 12345)
+}
+
+// One way of the wire: all kinds of calls and of ends
+fn all(f: Field, bridge: bool) {
+	let ch = grpc.open(_settings(f), way(f, bridge), f.url)
+	_answers(f, ch)
+	_ends(f, ch)
+	_streams(f, ch)
+	_loss(f, ch)
+	assert grpc.count_active(ch)==0
+	grpc.close(ch)
+}
+
+fn _answers(f: Field, ch: grpc.Channel) {
+	let a = got()
+	_say_to(ch, ask("auth"), grpc.usual(), a)
+	assert until(f, ch, () => a.done)
+	assert a.status.code==talk.OK
+	assert a.text=="Bearer tok-1"
+	assert (talk.value(a.status.heads, "x-trailer-bin")??"")==str(_two())
+	// Raw bytes in the heads, a limit, and a megabyte both ways
+	let b = got()
+	let big = ask("meta")
+	big.payload = map(array(1<<20, 0), x => 120)
+	big.payload[12345] = 0
+	let raw: [u8] = [0xff, 0, 122]
+	_say_to(ch, big, grpc.Options { limit_ms: 5000, heads: ["X-Blob-Bin", str(raw)], gated: true, again: true }, b)
+	assert until(f, ch, () => b.done)
+	assert b.status.code==talk.OK&&b.text==str(raw)+"|timeout"
+	assert len(b.payload)==1<<20&&b.payload[12345]==0&&b.payload[12346]==120
+	let c = got()
+	_say_to(ch, ask("fail"), grpc.usual(), c)
+	assert until(f, ch, () => c.done)
+	assert c.status.code==talk.INVALID_ARGUMENT&&c.status.why=="bad ✓ input: 100%"&&(talk.value(c.status.heads, "x-reason")??"")=="test"
+	let d = got()
+	grpc.single(ch, "/nemi_test.Echo/Missing", [], grpc.usual(), (s, m) => _end(d, s))
+	assert until(f, ch, () => d.done)
+	assert d.status.code==talk.UNIMPLEMENTED
+	let e = got()
+	_say_to(ch, ask("twice"), grpc.usual(), e)
+	assert until(f, ch, () => e.done)
+	assert e.status.code==talk.INTERNAL&&e.status.why=="failed to parse response message"
+}
+
+fn _ends(f: Field, ch: grpc.Channel) {
+	let a = got()
+	let o = grpc.usual()
+	o.limit_ms = 150
+	let start = f.now()
+	_say_to(ch, ask("never"), o, a)
+	assert until(f, ch, () => a.done)
+	assert a.status.code==talk.DEADLINE_EXCEEDED&&f.now()-start>=140&&f.now()-start<2000
+	let b = got()
+	let before = len(f.server.calls)
+	let call = _say_to(ch, ask("never"), grpc.usual(), b)
+	assert until(f, ch, () => len(f.server.calls)>before)
+	grpc.cancel(ch, call)
+	assert !grpc.active(call)&&!b.done // told in the next step
+	assert until(f, ch, () => b.done&&_last_call(f).cancelled)
+	assert b.status.code==talk.CANCELLED
+}
+
+fn _streams(f: Field, ch: grpc.Channel) {
+	let a = got()
+	let chat = _chat_to(ch, a)
+	for t in ["a", "b", "c"] { assert test_pb.say_echo_chat(chat, ask(t)) }
+	assert until(f, ch, () => len(a.texts)==3)
+	assert a.headed
+	let big = ask("big")
+	big.payload = map(array(300000, 0), x => 113)
+	test_pb.say_echo_chat(chat, big)
+	assert until(f, ch, () => len(a.texts)==4)
+	grpc.finish(chat)
+	assert !test_pb.say_echo_chat(chat, big)
+	assert until(f, ch, () => a.done)
+	assert a.status.code==talk.OK&&join(a.texts, " ")=="a! b! c! big!"
+	// The server ends one, the client another.
+	let b = got()
+	test_pb.say_echo_chat(_chat_to(ch, b), ask("boom"))
+	assert until(f, ch, () => b.done)
+	assert b.status.code==talk.ABORTED&&b.status.why=="boom"
+	let c = got()
+	let before = len(f.server.calls)
+	let other = _chat_to(ch, c)
+	test_pb.say_echo_chat(other, ask("hi"))
+	assert until(f, ch, () => len(f.server.calls)>before&&len(_last_call(f).received)>0)
+	grpc.cancel(ch, other)
+	assert until(f, ch, () => c.done&&_last_call(f).cancelled)
+	assert c.status.code==talk.CANCELLED
+	let d = got()
+	let fan = test_pb.echo_fan(ch, grpc.usual(), h => _head(d, h), m => push(d.texts, m.text), s => _end(d, s))
+	test_pb.say_echo_fan(fan, ask(""))
+	grpc.finish(fan)
+	assert until(f, ch, () => d.done)
+	assert d.status.code==talk.OK&&join(d.texts, " ")=="0 1 2"
+}
+
+fn _loss(f: Field, ch: grpc.Channel) {
+	let a = got()
+	let before = len(f.server.calls)
+	_say_to(ch, ask("never"), grpc.usual(), a)
+	assert until(f, ch, () => len(f.server.calls)>before)
+	mock.drop_all(f.server)
+	assert until(f, ch, () => a.done)
+	assert a.status.code==talk.UNAVAILABLE
+	let b = got()
+	_say_to(ch, ask("again"), grpc.usual(), b)
+	assert until(f, ch, () => b.done)
+	assert b.status.code==talk.OK&&b.text=="again"
+}
+
+fn _note(order: [str], s: talk.Status, m: test_pb.EchoReply?) {
+	if let r = m { push(order, r.text) } else { push(order, talk.text(s)) }
+}
+
+// One single call at a time over two channels, in their order
+fn gates(f: Field) {
+	let config = grpc.config(f.now)
+	let gate = grpc.gate(1)
+	config.gate = gate
+	let a = grpc.open(config, way(f, false), f.url)
+	let b = grpc.open(config, way(f, false), f.url)
+	let order: [str] = []
+	let gone = got()
+	let slow = grpc.usual()
+	slow.limit_ms = 200
+	test_pb.echo_say(a, ask("never"), slow, (s, m) => _note(order, s, m))
+	test_pb.echo_say(b, ask("one"), grpc.usual(), (s, m) => _note(order, s, m))
+	let two = _say_to(a, ask("two"), grpc.usual(), gone)
+	test_pb.echo_say(b, ask("three"), grpc.usual(), (s, m) => _note(order, s, m))
+	grpc.step(a)
+	grpc.step(b)
+	assert gate.running==1&&len(gate.waiting)==3
+	grpc.cancel(a, two)
+	assert len(gate.waiting)==2
+	assert until(f, a, () => _also(b)&&len(order)==3)
+	assert join(order, ", ")=="DEADLINE_EXCEEDED: deadline exceeded, one, three"
+	assert gone.status.code==talk.CANCELLED&&gone.status.why=="RPC cancelled before completion"
+	for c in f.server.calls { for m in c.received { if let r = test_pb.parse_echo_request(m) { assert r.text!="two" } } }
+	assert gate.running==0
+	grpc.close(a)
+	grpc.close(b)
+}
+
+fn _also(ch: grpc.Channel) -> bool {
+	grpc.step(ch)
+	return true
+}
+
+fn retries(f: Field) {
+	let config = grpc.config(f.now)
+	config.retry.most = 3
+	config.retry.first_ms = 5
+	let ch = grpc.open(config, way(f, false), f.url)
+	f.refuse[0] = 2
+	let before = len(f.server.calls)
+	let a = got()
+	_say_to(ch, ask("unavailable"), grpc.usual(), a)
+	assert until(f, ch, () => a.done)
+	assert a.status.code==talk.OK&&a.text=="unavailable"&&len(f.server.calls)-before==3
+	f.refuse[0] = 5
+	let b = got()
+	let once = grpc.usual()
+	once.again = false
+	_say_to(ch, ask("unavailable"), once, b)
+	assert until(f, ch, () => b.done)
+	assert b.status.code==talk.UNAVAILABLE
+	f.refuse[0] = 0
+	// No word after the end of a channel
+	let c = got()
+	_say_to(ch, ask("never"), grpc.usual(), c)
+	grpc.step(ch)
+	grpc.close(ch)
+	mock.step(f.server, f.now())
+	grpc.step(ch)
+	assert !c.done
+	let bad = grpc.open(config, way(f, false), "ftp://x")
+	let d = got()
+	_say_to(bad, ask("x"), grpc.usual(), d)
+	grpc.step(bad)
+	assert d.done&&d.status.code==talk.INVALID_ARGUMENT
+}

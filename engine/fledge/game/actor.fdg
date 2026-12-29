@@ -1,6 +1,7 @@
 // A match of people: how it begins out of rules and a map, its tick and its checksum (engine/actor/ActorModule.cpp).
 use archive
 use combat
+use game/actor_bots
 use game/actor_gear
 use game/actor_host as host
 use game/actor_houses
@@ -58,7 +59,7 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 		spawns: array(3*count, num.zero()), blows: r.melee.enabled ? blows : [0], bots: array(count, 0), nobody: array(count, 0), teams, people: actor_people.crowd(count), who: [], gear: [],
 		shots: pools.pool(host.empty_shot), things: pools.pool(_nothing), cars: host.cars(), past: [], state: [1, 0], next: [1], round: array(8, num.zero()),
 		round4: array(16, 0), round1: array(64, 0), hurt_by: [], hurt_with: [], solids: world_solids.solids(32, num.zero()), made: [0], houses: [], soft: {}, first_things: [],
-		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none, rides: actor_vehicles.nothing()
+		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none, rides: actor_vehicles.nothing(), minds: none, pace: array(6, 0)
 	}
 	h.round1[m.S_CARRIER] = 1
 	let b = actor_rules.book(map_text)?
@@ -84,6 +85,7 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 	_standing(h, b)?
 	if len(r.gear)>0 { for _ in 0..count { push(h.gear, actor_gear.bare()) } }
 	actor_vehicles.begin(h, b)?
+	actor_bots.begin(h)?
 	actor_vehicles.begin_race(h, actor_rules.book(rules_text)?, b)?
 	if r.melee.enabled&&!combat.sound_blows(h.blows) { fail("actor.melee: invalid attack timing") }
 	_lists(h)
@@ -282,6 +284,7 @@ fn command(h: host.Host, slot: int, sequence: long, a: [long]) {
 // ---- a tick: buildings of the grid, programmed shots, other shots, people ----
 
 fn tick(h: host.Host) {
+	actor_bots.new_tick(h)
 	if h.shared!=none { _buildings(h) }
 	if h.state[1]==0 { actor_shots.tick(h) }
 	if h.state[1]==0&&h.rules.mechanics.enabled { actor_play.shots(h) }
@@ -307,12 +310,15 @@ fn _buildings(h: host.Host) {
 	let bodies = h.g.grid_body
 	let wanted: {long: pools.Entity} = {}
 	for r in 0..len(bodies.owner) { if pools.at(bodies, r).structure { wanted[host.BUILDINGS+bodies.owner[r].index] = bodies.owner[r] } }
+	let made = h.made[0]
+	let gone = [false]
 	let old = keys(h.buildings)
 	sort(old)
 	for id in old {
 		if has(wanted, id)&&wanted[id]==h.buildings[id] { continue }
 		world_solids.erase(h.solids, id)
 		remove(h.buildings, id)
+		gone[0] = true
 	}
 	let new = keys(wanted)
 	sort(new)
@@ -326,6 +332,7 @@ fn _buildings(h: host.Host) {
 		assert host.put_box(h, id, body.min_, body.max_)
 		h.buildings[id] = wanted[id]
 	}
+	if gone[0]||h.made[0]!=made { actor_bots.solids_changed(h) }
 	if len(new)==0 { return }
 	for k in 1..h.people.count+1 { _beside(h, k) }
 }
@@ -508,4 +515,9 @@ fn sum_up(h: host.Host, s: fnv_sum.Sum) {
 	}
 	for l in h.gear { fnv_sum.mask(s, actor_gear.mark(l)) }
 	actor_vehicles.sum_up(h, s)
+	if let bots = h.minds { for x in bots.minds {
+		let a = archive.writer()
+		if !x.lost { actor_bots.bytes(a, x) }
+		fnv_sum.bytes(s, a.data)
+		} }
 }

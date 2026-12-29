@@ -1,0 +1,629 @@
+// Made by tools/protoc/nemi_protoc.py from test.proto. Do not edit.
+use grpc
+use grpc_talk
+use pb
+
+const COLOR_UNSPECIFIED = 0 // Color
+const COLOR_RED = 1
+const COLOR_BLUE = 2
+
+struct Scalars {
+	d: f64
+	f: f32
+	i32: int
+	i64: long
+	u32: long
+	u64_: u64
+	s32: int
+	s64: long
+	fx32: long
+	fx64: u64
+	sfx32: int
+	sfx64: long
+	b: bool
+	s: str
+	raw: [u8]
+	color: int
+	maybe: int?
+	class: int
+}
+
+fn scalars() -> Scalars { return Scalars { d: 0.0, f: 0.0, i32: 0, i64: 0, u32: 0, u64_: 0, s32: 0, s64: 0, fx32: 0, fx64: 0, sfx32: 0, sfx64: 0, b: false, s: "", raw: [], color: 0, maybe: none, class: 0 } }
+
+fn pack_scalars(m: Scalars) -> [u8] {
+	let out: [u8] = []
+	if !pb.is_zero(m.d) {
+		pb.tag(out, 1, 1)
+		pb.raw_double(out, m.d)
+	}
+	if !pb.is_zero(f64(m.f)) {
+		pb.tag(out, 2, 5)
+		pb.raw_float(out, m.f)
+	}
+	if m.i32!=0 {
+		pb.tag(out, 3, 0)
+		pb.raw_int32(out, m.i32)
+	}
+	if m.i64!=0 {
+		pb.tag(out, 4, 0)
+		pb.raw_int64(out, m.i64)
+	}
+	if m.u32!=0 {
+		pb.tag(out, 5, 0)
+		pb.raw_uint32(out, m.u32)
+	}
+	if m.u64_!=0 {
+		pb.tag(out, 6, 0)
+		pb.raw_uint64(out, m.u64_)
+	}
+	if m.s32!=0 {
+		pb.tag(out, 7, 0)
+		pb.raw_sint32(out, m.s32)
+	}
+	if m.s64!=0 {
+		pb.tag(out, 8, 0)
+		pb.raw_sint64(out, m.s64)
+	}
+	if m.fx32!=0 {
+		pb.tag(out, 9, 5)
+		pb.raw_fixed32(out, m.fx32)
+	}
+	if m.fx64!=0 {
+		pb.tag(out, 10, 1)
+		pb.raw_fixed64(out, m.fx64)
+	}
+	if m.sfx32!=0 {
+		pb.tag(out, 11, 5)
+		pb.raw_sfixed32(out, m.sfx32)
+	}
+	if m.sfx64!=0 {
+		pb.tag(out, 12, 1)
+		pb.raw_sfixed64(out, m.sfx64)
+	}
+	if m.b {
+		pb.tag(out, 13, 0)
+		pb.raw_bool(out, m.b)
+	}
+	if m.s!="" {
+		pb.put_string(out, 14, m.s)
+	}
+	if len(m.raw)>0 {
+		pb.put_bytes(out, 15, m.raw)
+	}
+	if m.color!=0 {
+		pb.tag(out, 16, 0)
+		pb.raw_int32(out, m.color)
+	}
+	if let v = m.maybe {
+		pb.tag(out, 17, 0)
+		pb.raw_int32(out, v)
+	}
+	if m.class!=0 {
+		pb.tag(out, 18, 0)
+		pb.raw_int32(out, m.class)
+	}
+	return out
+}
+
+fn read_scalars(m: Scalars, r: pb.Reader) {
+	while pb.next(r) {
+		match r.field {
+			1 => {
+				m.d = pb.double_(r)
+			}
+			2 => {
+				m.f = pb.float_(r)
+			}
+			3 => {
+				m.i32 = pb.int32(r)
+			}
+			4 => {
+				m.i64 = pb.int64(r)
+			}
+			5 => {
+				m.u32 = pb.uint32(r)
+			}
+			6 => {
+				m.u64_ = pb.uint64(r)
+			}
+			7 => {
+				m.s32 = pb.sint32(r)
+			}
+			8 => {
+				m.s64 = pb.sint64(r)
+			}
+			9 => {
+				m.fx32 = pb.fixed32(r)
+			}
+			10 => {
+				m.fx64 = pb.fixed64(r)
+			}
+			11 => {
+				m.sfx32 = pb.sfixed32(r)
+			}
+			12 => {
+				m.sfx64 = pb.sfixed64(r)
+			}
+			13 => {
+				m.b = pb.bool_(r)
+			}
+			14 => {
+				m.s = pb.string(r)
+			}
+			15 => {
+				m.raw = pb.bytes(r)
+			}
+			16 => {
+				m.color = pb.int32(r)
+			}
+			17 => {
+				m.maybe = pb.int32(r)
+			}
+			18 => {
+				m.class = pb.int32(r)
+			}
+			_ => pb.skip(r)
+		}
+	}
+}
+
+// None for damaged bytes
+fn parse_scalars(d: [u8]) -> Scalars? {
+	let m = scalars()
+	let r = pb.reader(d)
+	read_scalars(m, r)
+	return r.ok ? m : none
+}
+
+struct ItemTag {
+	key: str
+}
+
+fn item_tag() -> ItemTag { return ItemTag { key: "" } }
+
+fn pack_item_tag(m: ItemTag) -> [u8] {
+	let out: [u8] = []
+	if m.key!="" {
+		pb.put_string(out, 1, m.key)
+	}
+	return out
+}
+
+fn read_item_tag(m: ItemTag, r: pb.Reader) {
+	while pb.next(r) {
+		match r.field {
+			1 => {
+				m.key = pb.string(r)
+			}
+			_ => pb.skip(r)
+		}
+	}
+}
+
+// None for damaged bytes
+fn parse_item_tag(d: [u8]) -> ItemTag? {
+	let m = item_tag()
+	let r = pb.reader(d)
+	read_item_tag(m, r)
+	return r.ok ? m : none
+}
+
+struct Item {
+	name: str
+	count: int
+	tags: [ItemTag]
+}
+
+fn item() -> Item { return Item { name: "", count: 0, tags: [] } }
+
+fn pack_item(m: Item) -> [u8] {
+	let out: [u8] = []
+	if m.name!="" {
+		pb.put_string(out, 1, m.name)
+	}
+	if m.count!=0 {
+		pb.tag(out, 2, 0)
+		pb.raw_int32(out, m.count)
+	}
+	for v in m.tags {
+		pb.put_bytes(out, 3, pack_item_tag(v))
+	}
+	return out
+}
+
+fn read_item(m: Item, r: pb.Reader) {
+	while pb.next(r) {
+		match r.field {
+			1 => {
+				m.name = pb.string(r)
+			}
+			2 => {
+				m.count = pb.int32(r)
+			}
+			3 => {
+				let v = item_tag()
+				push(m.tags, v)
+				let e = pb.open(r)
+				read_item_tag(v, e)
+				pb.close(r, e)
+			}
+			_ => pb.skip(r)
+		}
+	}
+}
+
+// None for damaged bytes
+fn parse_item(d: [u8]) -> Item? {
+	let m = item()
+	let r = pb.reader(d)
+	read_item(m, r)
+	return r.ok ? m : none
+}
+
+enum BagChoice { Nothing, Text(str), Item(Item), Number(long) }
+
+struct Bag {
+	ints: [int]
+	names: [str]
+	items: [Item]
+	counts: {str: int}
+	by_id: {long: Item}
+	colors: [int]
+	ds: [f64]
+	best: Item?
+	zz: [long]
+	next: Bag2?
+	choice: BagChoice
+}
+
+fn bag() -> Bag { return Bag { ints: [], names: [], items: [], counts: {}, by_id: {}, colors: [], ds: [], best: none, zz: [], next: none, choice: Nothing } }
+
+fn pack_bag(m: Bag) -> [u8] {
+	let out: [u8] = []
+	if len(m.ints)>0 {
+		let e: [u8] = []
+		for v in m.ints { pb.raw_int32(e, v) }
+		pb.put_bytes(out, 1, e)
+	}
+	for v in m.names {
+		pb.put_string(out, 2, v)
+	}
+	for v in m.items {
+		pb.put_bytes(out, 3, pack_item(v))
+	}
+	let keys_4 = keys(m.counts)
+	sort(keys_4)
+	for k in keys_4 {
+		let e: [u8] = []
+		pb.put_string(e, 1, k)
+		pb.tag(e, 2, 0)
+		pb.raw_int32(e, m.counts[k])
+		pb.put_bytes(out, 4, e)
+	}
+	let keys_5 = keys(m.by_id)
+	sort(keys_5)
+	for k in keys_5 {
+		let e: [u8] = []
+		pb.tag(e, 1, 0)
+		pb.raw_int64(e, k)
+		pb.put_bytes(e, 2, pack_item(m.by_id[k]))
+		pb.put_bytes(out, 5, e)
+	}
+	if len(m.colors)>0 {
+		let e: [u8] = []
+		for v in m.colors { pb.raw_int32(e, v) }
+		pb.put_bytes(out, 6, e)
+	}
+	if len(m.ds)>0 {
+		let e: [u8] = []
+		for v in m.ds { pb.raw_double(e, v) }
+		pb.put_bytes(out, 7, e)
+	}
+	if let v = m.best {
+		pb.put_bytes(out, 8, pack_item(v))
+	}
+	match m.choice {
+		Text(v) => {
+			pb.put_string(out, 9, v)
+		}
+		_ => {}
+	}
+	match m.choice {
+		Item(v) => {
+			pb.put_bytes(out, 10, pack_item(v))
+		}
+		_ => {}
+	}
+	match m.choice {
+		Number(v) => {
+			pb.tag(out, 11, 0)
+			pb.raw_int64(out, v)
+		}
+		_ => {}
+	}
+	if len(m.zz)>0 {
+		let e: [u8] = []
+		for v in m.zz { pb.raw_sint64(e, v) }
+		pb.put_bytes(out, 12, e)
+	}
+	if let v = m.next {
+		pb.put_bytes(out, 13, pack_bag2(v))
+	}
+	return out
+}
+
+fn read_bag(m: Bag, r: pb.Reader) {
+	while pb.next(r) {
+		match r.field {
+			1 => {
+				pb.each(r, 0, e => push(m.ints, pb.int32(e)))
+			}
+			2 => {
+				push(m.names, pb.string(r))
+			}
+			3 => {
+				let v = item()
+				push(m.items, v)
+				let e = pb.open(r)
+				read_item(v, e)
+				pb.close(r, e)
+			}
+			4 => {
+				let e = pb.open(r)
+				var k: str = ""
+				var v: int = 0
+				while pb.next(e) {
+					match e.field {
+						1 => { k = pb.string(e) }
+						2 => {
+							v = pb.int32(e)
+						}
+						_ => pb.skip(e)
+					}
+				}
+				if pb.close(r, e) { m.counts[k] = v }
+			}
+			5 => {
+				let e = pb.open(r)
+				var k: long = 0
+				let v: Item = item()
+				while pb.next(e) {
+					match e.field {
+						1 => { k = pb.int64(e) }
+						2 => {
+							let inner = pb.open(e)
+							read_item(v, inner)
+							pb.close(e, inner)
+						}
+						_ => pb.skip(e)
+					}
+				}
+				if pb.close(r, e) { m.by_id[k] = v }
+			}
+			6 => {
+				pb.each(r, 0, e => push(m.colors, pb.int32(e)))
+			}
+			7 => {
+				pb.each(r, 1, e => push(m.ds, pb.double_(e)))
+			}
+			8 => {
+				let v = m.best??item()
+				m.best = v
+				let e = pb.open(r)
+				read_item(v, e)
+				pb.close(r, e)
+			}
+			9 => {
+				m.choice = BagChoice.Text(pb.string(r))
+			}
+			10 => {
+				var v = item()
+				match m.choice {
+					Item(old) => { v = old }
+					_ => {}
+				}
+				m.choice = BagChoice.Item(v)
+				let e = pb.open(r)
+				read_item(v, e)
+				pb.close(r, e)
+			}
+			11 => {
+				m.choice = BagChoice.Number(pb.int64(r))
+			}
+			12 => {
+				pb.each(r, 0, e => push(m.zz, pb.sint64(e)))
+			}
+			13 => {
+				let v = m.next??bag2()
+				m.next = v
+				let e = pb.open(r)
+				read_bag2(v, e)
+				pb.close(r, e)
+			}
+			_ => pb.skip(r)
+		}
+	}
+}
+
+// None for damaged bytes
+fn parse_bag(d: [u8]) -> Bag? {
+	let m = bag()
+	let r = pb.reader(d)
+	read_bag(m, r)
+	return r.ok ? m : none
+}
+
+struct Bag2 {
+	children: [Bag2]
+	label: str
+}
+
+fn bag2() -> Bag2 { return Bag2 { children: [], label: "" } }
+
+fn pack_bag2(m: Bag2) -> [u8] {
+	let out: [u8] = []
+	for v in m.children {
+		pb.put_bytes(out, 1, pack_bag2(v))
+	}
+	if m.label!="" {
+		pb.put_string(out, 2, m.label)
+	}
+	return out
+}
+
+fn read_bag2(m: Bag2, r: pb.Reader) {
+	while pb.next(r) {
+		match r.field {
+			1 => {
+				let v = bag2()
+				push(m.children, v)
+				let e = pb.open(r)
+				read_bag2(v, e)
+				pb.close(r, e)
+			}
+			2 => {
+				m.label = pb.string(r)
+			}
+			_ => pb.skip(r)
+		}
+	}
+}
+
+// None for damaged bytes
+fn parse_bag2(d: [u8]) -> Bag2? {
+	let m = bag2()
+	let r = pb.reader(d)
+	read_bag2(m, r)
+	return r.ok ? m : none
+}
+
+struct EchoRequest {
+	text: str
+	delay_ms: int
+	payload: [u8]
+}
+
+fn echo_request() -> EchoRequest { return EchoRequest { text: "", delay_ms: 0, payload: [] } }
+
+fn pack_echo_request(m: EchoRequest) -> [u8] {
+	let out: [u8] = []
+	if m.text!="" {
+		pb.put_string(out, 1, m.text)
+	}
+	if m.delay_ms!=0 {
+		pb.tag(out, 2, 0)
+		pb.raw_int32(out, m.delay_ms)
+	}
+	if len(m.payload)>0 {
+		pb.put_bytes(out, 3, m.payload)
+	}
+	return out
+}
+
+fn read_echo_request(m: EchoRequest, r: pb.Reader) {
+	while pb.next(r) {
+		match r.field {
+			1 => {
+				m.text = pb.string(r)
+			}
+			2 => {
+				m.delay_ms = pb.int32(r)
+			}
+			3 => {
+				m.payload = pb.bytes(r)
+			}
+			_ => pb.skip(r)
+		}
+	}
+}
+
+// None for damaged bytes
+fn parse_echo_request(d: [u8]) -> EchoRequest? {
+	let m = echo_request()
+	let r = pb.reader(d)
+	read_echo_request(m, r)
+	return r.ok ? m : none
+}
+
+struct EchoReply {
+	text: str
+	payload: [u8]
+}
+
+fn echo_reply() -> EchoReply { return EchoReply { text: "", payload: [] } }
+
+fn pack_echo_reply(m: EchoReply) -> [u8] {
+	let out: [u8] = []
+	if m.text!="" {
+		pb.put_string(out, 1, m.text)
+	}
+	if len(m.payload)>0 {
+		pb.put_bytes(out, 2, m.payload)
+	}
+	return out
+}
+
+fn read_echo_reply(m: EchoReply, r: pb.Reader) {
+	while pb.next(r) {
+		match r.field {
+			1 => {
+				m.text = pb.string(r)
+			}
+			2 => {
+				m.payload = pb.bytes(r)
+			}
+			_ => pb.skip(r)
+		}
+	}
+}
+
+// None for damaged bytes
+fn parse_echo_reply(d: [u8]) -> EchoReply? {
+	let m = echo_reply()
+	let r = pb.reader(d)
+	read_echo_reply(m, r)
+	return r.ok ? m : none
+}
+
+fn echo_say(ch: grpc.Channel, m: EchoRequest, options: grpc.Options, done: fn(grpc_talk.Status, EchoReply?)) -> grpc.Call {
+	return grpc.single(ch, "/nemi_test.Echo/Say", pack_echo_request(m), options, (s, d) => _echo_say(s, d, done))
+}
+
+fn _echo_say(s: grpc_talk.Status, d: [u8], done: fn(grpc_talk.Status, EchoReply?)) {
+	if s.code!=grpc_talk.OK {
+		done(s, none)
+		return
+	}
+	let m = parse_echo_reply(d)
+	done(m==none ? grpc_talk.unread(s) : s, m)
+}
+
+// The caller says messages with `say_echo_chat`, then grpc.finish.
+fn echo_chat(ch: grpc.Channel, options: grpc.Options, heads: fn([str]), message: fn(EchoReply), end: fn(grpc_talk.Status)) -> grpc.Call {
+	return grpc.stream(ch, "/nemi_test.Echo/Chat", options, grpc.Ears { heads, message: d => _echo_chat(d, message), end })
+}
+
+fn _echo_chat(d: [u8], message: fn(EchoReply)) -> bool {
+	if let m = parse_echo_reply(d) {
+		message(m)
+		return true
+	}
+	return false
+}
+
+fn say_echo_chat(c: grpc.Call, m: EchoRequest) -> bool { return grpc.say(c, pack_echo_request(m)) }
+
+// The caller says one message with `say_echo_fan`, then grpc.finish.
+fn echo_fan(ch: grpc.Channel, options: grpc.Options, heads: fn([str]), message: fn(EchoReply), end: fn(grpc_talk.Status)) -> grpc.Call {
+	return grpc.stream(ch, "/nemi_test.Echo/Fan", options, grpc.Ears { heads, message: d => _echo_fan(d, message), end })
+}
+
+fn _echo_fan(d: [u8], message: fn(EchoReply)) -> bool {
+	if let m = parse_echo_reply(d) {
+		message(m)
+		return true
+	}
+	return false
+}
+
+fn say_echo_fan(c: grpc.Call, m: EchoRequest) -> bool { return grpc.say(c, pack_echo_request(m)) }

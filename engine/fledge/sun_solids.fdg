@@ -133,7 +133,7 @@ fn _turned(k: f32) -> mat4 = mat4(vec4(k, 0.0, 0.0, 0.0), vec4(0.0, k, 0.0, 0.0)
 fn _block() -> drawn_model.Model {
 	let p = drawn_model.Part {
 		first: 0, count: 36, first_vertex: 0, vertices: 8, material: 0, joints: [], looks: [], low: vec3(-1.0), high: vec3(1.0), shapes: 0, has_page: false,
-		in_shadow_batch: false
+		in_shadow_batch: false, groups: drawn_model.no_groups()
 	}
 	return drawn_model.Model {
 		id: 7, path: "", nodes: [drawn_model.Node { mesh: 0, skin: -1, loose: false, bent: [] }], order: [0], rest: [_turned(1.0)],

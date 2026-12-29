@@ -1,0 +1,797 @@
+// A model that is drawn in clusters (engine/render/StrataPortableRender.h): its indices on the card, and for each place where it is drawn a model whose
+// parts are the clusters that all pictures of the frame need. The vertices are those of the model itself, unless a file streams them too.
+//
+// What is drawn is decided in strata_frontier.fdg, what is in memory in strata_memory.fdg. A model that this makes borrows everything: it is
+// never sent to the card or freed, and it is right only until the source changes (`right`).
+use drawn_model
+use geometry_pool
+use gpu
+use model_draft
+use shadow_leaves
+use strata_disk
+use strata_frontier
+use strata_leaves
+use strata_memory
+use strata_model
+use strata_tree
+use sun_shadow
+
+const _MOST_BYTES: long = 268435456 // of the indices of all levels
+const _MOST_VIEWS = 8
+const MOST_CAPTURED = 196608 // indices
+const _KEEP = 16 // for how many more times an old list of indices stays, as a frame on its way may read it
+
+struct StrataAsked {
+	room: long // bytes of indices in memory; 0: all of them, always
+	steady: bool // see strata_memory.fdg
+	upload, vertex_room: long
+	disk: strata_disk.DiskPages?
+	reader: strata_disk.DiskReader
+	pool: geometry_pool.Pool? // that the model lies in
+	placed: geometry_pool.Placed?
+	proof: strata_leaves.StrataProof?
+	gather: bool // the chosen clusters are copied into one list for each place, so that a material is one draw
+	merge: bool // clusters whose indices are next to each other are one draw
+}
+
+fn plain(reader: strata_disk.DiskReader) -> StrataAsked {
+	return StrataAsked { room: 0, steady: false, upload: 0, vertex_room: 0, disk: none, reader, pool: none, placed: none, proof: none, gather: false, merge: false }
+}
+
+// How the model was when it was taken over.
+value struct StrataThen {
+	shape_change, look_change: u64
+	vertices, indices: int
+	base_vertex, first_index: long
+}
+
+struct StrataCounts {
+	prepared, clusters, refused, changes: long // changes: clusters that a calm choice replaced or put back
+	finest: bool // the last one was asked for in the finest clusters
+}
+
+struct StrataSource {
+	asked: StrataAsked
+	model: drawn_model.Model
+	clusters: strata_model.StrataModel
+	memory: strata_memory.StrataMemory?
+	with_vertices: bool // they stream too
+	buffer: int // indices; 0: only gathered ones are drawn
+	first, count: long
+	strip: geometry_pool.Strip? // else the buffer is our own
+	offsets: [int] // where the indices of each part begin
+	rest: [u8] // materials that are drawn as before; empty: none
+	packed: [int] // all indices, see strata_frontier.fdg
+	tables: [int] // of groups of triangles, for each part or 0
+	table_bytes: long
+	open: bool
+	age: long // counts whatever makes older answers wrong
+	then: StrataThen
+	proof: strata_leaves.StrataProof?
+	held: {int: [shadow_leaves.ShadowRange]} // where the finest clusters of a part are now
+	unsure: bool // the last update failed: no single clusters until one goes well
+	from_file: bool
+	vouched: long // bytes of the indices that prove what comes from a file
+	counts: StrataCounts
+}
+
+fn then(m: drawn_model.Model) -> StrataThen {
+	return StrataThen { shape_change: m.shape_change, look_change: m.look_change, vertices: m.vertices, indices: m.indices, base_vertex: long(m.base_vertex), first_index: long(m.first_index) }
+}
+
+fn same(a, b: StrataThen) -> bool {
+	return a.shape_change==b.shape_change&&a.look_change==b.look_change&&a.vertices==b.vertices&&a.indices==b.indices&&a.base_vertex==b.base_vertex&&
+		a.first_index==b.first_index
+}
+
+fn _good_model(m: drawn_model.Model, streamed: bool) -> bool {
+	return !m.alias&&(streamed||m.vertices!=0&&m.indices!=0)&&len(m.skins)==0&&!m.has_baked&&m.shapes==0&&len(m.nodes)>0&&len(m.meshes)>0&&
+		len(m.looks)>0&&len(m.rest)==len(m.nodes)&&long(m.base_vertex)<=2147483647&&!any(m.nodes, n => n.skin>=0||n.loose)
+}
+
+// The simpler meshes of a model do not count, clusters take their place.
+fn _good_part(m: drawn_model.Model, mesh, part, material: int) -> bool {
+	if mesh<0||mesh>=len(m.meshes)||material<0||material>=len(m.looks)||part<0||part>=len(m.meshes[mesh].parts) { return false }
+	let p = m.meshes[mesh].parts[part]
+	let l = m.looks[material]
+	return !m.meshes[mesh].bends&&p.material==material&&p.shapes==0&&len(p.joints)==0&&len(p.looks)==0&&p.count>0&&p.count%3==0&&
+		l.alpha==model_draft.Alpha.Opaque&&!l.clear&&l.graph==none
+}
+
+fn _place(mesh, part: int) -> long = long(mesh)<<32|long(part)
+
+// Which materials are drawn as before.
+fn _rest(m: drawn_model.Model, s: strata_model.StrataModel, left: {long: bool}) -> [u8]! {
+	let out: [u8] = []
+	if len(s.left)==0 { return out }
+	for _ in m.looks { push(out, 0) }
+	for i in 0..len(s.left)/2 {
+		let mesh = s.left[i*2]
+		let part = s.left[i*2+1]
+		if mesh>=len(m.meshes)||part>=len(m.meshes[mesh].parts) { fail("invalid skipped Strata primitive") }
+		let material = m.meshes[mesh].parts[part].material
+		if material<0||material>=len(out) { fail("skipped Strata primitive has no material") }
+		out[material] = 1
+		left[_place(mesh, part)] = true
+	}
+	for p in s.parts {
+		if p.material<len(out)&&out[p.material]!=0 { fail("partial Strata model shares a material between staged and legacy primitives") }
+	}
+	return out
+}
+
+// Checks all parts. `offsets` gets where each begins, the answer is the number of all indices.
+fn _check(m: drawn_model.Model, s: strata_model.StrataModel, streams: bool, left: {long: bool}, offsets: [int]) -> long! {
+	var ceiling: long = 0
+	for mesh in m.meshes {
+		for p in mesh.parts { ceiling = max(ceiling, long(p.first_vertex)+long(p.vertices)) }
+	}
+	if ceiling<=0||ceiling>4294967295 { fail("source vertex bounds unavailable after upload") }
+	let covered: {long: bool} = {}
+	var all: long = 0
+	for p in s.parts {
+		if has(covered, _place(p.mesh, p.part))||!_good_part(m, p.mesh, p.part, p.material)||!strata_tree.valid(p.nodes, p.numbers, p.roots)||
+			len(p.boxes)!=strata_model.clusters_of(p)*strata_tree.BOX { fail("invalid or duplicate staged rigid material primitive") }
+		covered[_place(p.mesh, p.part)] = true
+		let more = all+long(len(p.indices))
+		if len(p.indices)==0||!streams&&more>_MOST_BYTES/4||more>2147483647 { fail("portable Strata source index budget exceeded") }
+		let why = strata_frontier.trouble(p.nodes, p.numbers, p.roots, p.boxes, p.indices, ceiling, p.material, int(m.meshes[p.mesh].parts[p.part].count))
+		if why!="" { fail(why) }
+		push(offsets, int(all))
+		all = more
+	}
+	for n in m.nodes {
+		if n.mesh<0 { continue }
+		if n.mesh>=len(m.meshes) { fail("source node references invalid mesh") }
+		for p in 0..len(m.meshes[n.mesh].parts) {
+			if !has(covered, _place(n.mesh, p))&&!has(left, _place(n.mesh, p)) { fail("Strata stage misses a live source primitive") }
+		}
+	}
+	return all
+}
+
+fn source(g: gpu.Gpu, m: drawn_model.Model, clusters: strata_model.StrataModel, a: StrataAsked) -> StrataSource! {
+	let backend = gpu.fact(g, gpu.BACKEND)
+	if backend!=gpu.METAL&&backend!=gpu.VULKAN&&backend!=gpu.GLES&&backend!=gpu.GL||!gpu.healthy(g)||!_good_model(m, a.vertex_room!=0) {
+		fail("backend or source is not compatible with portable rigid Strata")
+	}
+	var file_vertices = false
+	if let d = a.disk { file_vertices = strata_disk.has_vertices(d) }
+	if a.vertex_room!=0&&(a.room==0||!a.steady||!file_vertices) { fail("STRATA vertex streaming needs an index budget, incremental RHI and a mesh-page archive") }
+	if len(clusters.parts)==0 { fail("no staged Strata primitives") }
+	let left: {long: bool} = {}
+	let rest = _rest(m, clusters, left)?
+	let s = StrataSource {
+		asked: a, model: m, clusters, memory: none, with_vertices: false, buffer: 0, first: 0, count: 0, strip: none, offsets: [], rest, packed: [], tables: [],
+		table_bytes: 0, open: false, age: 1, then: then(m), proof: a.proof, held: {}, unsure: false, from_file: a.disk!=none, vouched: 0,
+		counts: StrataCounts { prepared: 0, clusters: 0, refused: 0, changes: 0, finest: false }
+	}
+	s.count = _check(m, clusters, a.room!=0, left, s.offsets)?
+	if a.room!=0 {
+		let memory = strata_memory.memory(g, clusters, strata_memory.MemoryAsked { room: a.room, steady: a.steady, upload: a.upload, vertex_room: a.vertex_room, disk: a.disk, reader: a.reader })?
+		s.memory = memory
+		s.buffer = memory.buffer
+		s.with_vertices = memory.counts.has_vertices
+	} else { _send(g, s)? }
+	if a.room==0&&gpu.can(g, gpu.MESHLETS) { _send_tables(g, s) }
+	if s.with_vertices { s.proof = none } // it is about the buffers of the model
+	s.open = true
+	return s
+}
+
+fn _words(list: [int]) -> [u32] {
+	let out: [u32] = array(len(list), 0)
+	for i in 0..len(list) { out[i] = long(list[i])&0xffffffff }
+	return out
+}
+
+fn _send(g: gpu.Gpu, s: StrataSource) -> ! {
+	let all: [int] = []
+	for p in s.clusters.parts { for i in p.indices { push(all, i) } }
+	if s.asked.gather { // the card gets only what is gathered
+		s.packed = strata_frontier.pack(all)
+		return
+	}
+	let words = _words(all)
+	if let pool = s.asked.pool {
+		if let placed = s.asked.placed {
+			if let strip = geometry_pool.add(g, pool, placed, words) {
+				s.strip = strip
+				s.buffer = placed.page.buffer
+				s.first = strip.first
+				return
+			}
+		}
+	}
+	s.buffer = gpu.create_words(g, gpu.INDEX, words, 0, "Strata portable GLES3/Vulkan indexed LOD sidecar")
+	if s.buffer==0 { fail("portable Strata index-only GPU upload failed") }
+}
+
+fn _send_tables(g: gpu.Gpu, s: StrataSource) {
+	for p in s.clusters.parts {
+		let good = len(p.words)>0&&len(p.groups)==2*strata_model.clusters_of(p)&&long(len(p.words))<=(_MOST_BYTES-s.table_bytes)/4
+		let table = good ? gpu.create_words(g, gpu.STORAGE, _words(p.words), 0, "STRATA cooked mesh groups") : 0
+		push(s.tables, table)
+		if table!=0 { s.table_bytes += 4*long(len(p.words)) }
+	}
+}
+
+// Before the model itself goes.
+fn forget(g: gpu.Gpu, s: StrataSource) {
+	if !s.open { return }
+	s.open = false
+	s.age += 1
+	if let m = s.memory { strata_memory.forget(g, m) } else if let strip = s.strip {
+		if let pool = s.asked.pool { geometry_pool.drop(g, pool, strip) }
+	} else if s.buffer!=0 { gpu.destroy_buffer(g, s.buffer) }
+	for t in s.tables { if t!=0 { gpu.destroy_buffer(g, t) } }
+	s.buffer = 0
+}
+
+// Whether the model is still as it was, and everything is there.
+fn valid(g: gpu.Gpu, s: StrataSource) -> bool {
+	if !s.open||!gpu.healthy(g)||!same(s.then, then(s.model))||!s.with_vertices&&(s.model.vertices==0||s.model.indices==0) { return false }
+	if let m = s.memory { return strata_memory.valid(g, m)&&m.buffer==s.buffer }
+	if let strip = s.strip { return geometry_pool.valid(strip) }
+	return s.asked.gather||s.buffer!=0
+}
+
+fn is_partial(s: StrataSource) -> bool = len(s.rest)>0
+fn gathers(s: StrataSource) -> bool = len(s.packed)>0
+fn index_bytes(s: StrataSource) -> long = s.table_bytes+(gathers(s) ? 0 : s.count*4) // on the card, if all are there
+
+// ---- what stays in memory
+
+struct StrataView {
+	clip: mat4 // from the world to the picture
+	width, height: int
+	zero: bool // depth from 0 to 1
+	pixels: f32 // how wrong it may be
+}
+
+// What was chosen the last time at one place of a model, so that a small move does not change it back and forth.
+struct StrataPast {
+	model, shape_change: u64
+	views: int
+	replaced: {long: [u8]}
+}
+
+fn past() -> StrataPast = StrataPast { model: 0, shape_change: 0, views: 0, replaced: {} }
+
+fn _forget_past(p: StrataPast) {
+	p.model = 0
+	p.shape_change = 0
+	p.views = 0
+	p.replaced = {}
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+fn _finite4(v: vec4) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)&&_finite(v.w)
+fn _finite_all(m: mat4) -> bool = _finite4(m[0])&&_finite4(m[1])&&_finite4(m[2])&&_finite4(m[3])
+
+fn _askable(views: [StrataView], finest: bool, p: StrataPast?, calm: f32) -> bool {
+	return (finest||len(views)>0)&&len(views)<=_MOST_VIEWS&&_finite(calm)&&calm>=0.0&&calm<=0.45&&(calm==0.0||p!=none)
+}
+
+// The pictures of one part: each place of its mesh in each view.
+struct _Looks {
+	keys: [long]
+	sights: [strata_tree.StrataSight]
+	pixels: [f32]
+	had, before: [u8]
+}
+
+fn _looks(s: StrataSource, i: int, world: mat4, views: [StrataView], p: StrataPast?, calm: f32) -> _Looks {
+	let o = _Looks { keys: [], sights: [], pixels: [], had: [], before: [] }
+	let part = s.clusters.parts[i]
+	let count = strata_model.clusters_of(part)
+	for n in 0..len(s.model.nodes) {
+		if s.model.nodes[n].mesh!=part.mesh { continue }
+		for slot in 0..len(views) {
+			let v = views[slot]
+			// Shadows and reflections draw the same parts, so nothing is left out here; what no view sees only stays coarse.
+			push(o.sights, strata_tree.StrataSight { clip: v.clip*world*s.model.rest[n], width: f32(v.width), height: f32(v.height), zero: v.zero, cull: false, calm: true })
+			push(o.pixels, v.pixels)
+			let key = long(i)<<36|long(n)<<4|long(slot)
+			push(o.keys, key)
+			if calm<=0.0 { continue }
+			let old = _before(s, p, len(views), key, count)
+			push(o.had, len(old)>0 ? 1 : 0)
+			for k in 0..count { push(o.before, len(old)>0 ? old[k] : 0) }
+		}
+	}
+	return o
+}
+
+fn _before(s: StrataSource, p: StrataPast?, views: int, key: long, count: int) -> [u8] {
+	if let old = p {
+		if old.model==s.model.id&&old.shape_change==s.then.shape_change&&old.views==views&&has(old.replaced, key)&&len(old.replaced[key])==count {
+			return old.replaced[key]
+		}
+	}
+	return []
+}
+
+// The clusters that a place of the model would like to have in memory, added to `out`; false: it cannot say.
+fn wishes(g: gpu.Gpu, s: StrataSource, world: mat4, views: [StrataView], finest: bool, p: StrataPast?, calm: f32, out: [strata_memory.StrataWish]) -> bool {
+	if s.memory==none||!valid(g, s)||!_askable(views, finest, p, calm)||!_finite_all(world) { return false }
+	let mine: [strata_memory.StrataWish] = []
+	for i in 0..len(s.clusters.parts) {
+		let part = s.clusters.parts[i]
+		if finest {
+			for n in 0..strata_model.clusters_of(part) {
+				if part.nodes[n*strata_tree.WIDTH+1]==0 { push(mine, strata_memory.StrataWish { part: i, node: n, urgent: 3.0 }) }
+			}
+			continue
+		}
+		let looks = _looks(s, i, world, views, p, calm)
+		if len(looks.sights)==0 { return false }
+		let list = strata_frontier.wishes(part.nodes, part.numbers, part.roots, part.boxes, looks.sights, looks.pixels, calm, looks.had, looks.before)
+		if len(list)==0||list[0]<0 { return false }
+		for n in list { push(mine, strata_memory.StrataWish { part: i, node: n, urgent: 2.0 }) }
+	}
+	for w in mine { push(out, w) }
+	return true
+}
+
+// Once for a frame before anything of the model is drawn, with the wishes of all its places.
+fn update(g: gpu.Gpu, s: StrataSource, list: [strata_memory.StrataWish], upload: long) -> ! {
+	if !valid(g, s) { fail("portable Strata index streaming is unavailable") }
+	if let m = s.memory {
+		s.age += 1 // also when nothing changes or it fails: the buffer may use a place again
+		s.held = {}
+		s.unsure = true
+		strata_memory.update(g, m, list, upload)?
+		s.unsure = false
+		s.buffer = m.buffer
+	} else { fail("portable Strata index streaming is unavailable") }
+}
+
+// ---- what is drawn
+
+// The indices of one place of a model, for materials that are drawn at once.
+struct StrataGathered {
+	buffer: int
+	bytes: long
+	signature: u64
+	seen: [int] // the indices themselves, when somebody asked for them
+	seen_buffer: int
+	uploads, reuses, times: long
+	old: [int] // buffers, and
+	old_at: [long] // when they were replaced
+}
+
+fn gathered() -> StrataGathered = StrataGathered { buffer: 0, bytes: 0, signature: 0, seen: [], seen_buffer: 0, uploads: 0, reuses: 0, times: 0, old: [], old_at: [] }
+
+fn _collect(g: gpu.Gpu, c: StrataGathered) {
+	var kept = 0
+	for i in 0..len(c.old) {
+		if c.times-c.old_at[i]>=_KEEP {
+			gpu.destroy_buffer(g, c.old[i])
+			continue
+		}
+		c.old[kept] = c.old[i]
+		c.old_at[kept] = c.old_at[i]
+		kept += 1
+	}
+	while len(c.old)>kept {
+		pop(c.old)
+		pop(c.old_at)
+	}
+}
+
+fn forget_gathered(g: gpu.Gpu, c: StrataGathered) {
+	if c.buffer!=0 { gpu.destroy_buffer(g, c.buffer) }
+	for b in c.old { gpu.destroy_buffer(g, b) }
+	c.old = []
+	c.old_at = []
+	c.seen = []
+	c.buffer = 0
+	c.bytes = 0
+	c.signature = 0
+	c.seen_buffer = 0
+}
+
+struct StrataDrawAsk {
+	past: StrataPast?
+	calm: f32 // 0 to 0.45, see strata_tree.fdg
+	gathered: StrataGathered?
+	capture: int // give back the indices themselves if there are at most this many; 0: never
+	picks: bool // and which clusters
+	apart: bool // for a view beside those of the frame: nothing of the source changes
+}
+
+fn plain_ask() -> StrataDrawAsk = StrataDrawAsk { past: none, calm: 0.0, gathered: none, capture: 0, picks: false, apart: false }
+
+struct StrataShown {
+	source: StrataSource
+	age: long
+	model: drawn_model.Model
+	world: mat4
+	picks: [int] // part and cluster of each; without merging they are the parts of `model`, for each mesh in this order
+	captured: bool
+	corners: [[[int]]] // for each part of each mesh of `model`: its indices, if they were asked for
+	triangles: long
+}
+
+fn _borrowed(s: StrataSource) -> drawn_model.Model {
+	let m = s.model
+	let meshes: [drawn_model.Mesh] = []
+	for o in m.meshes {
+		push(meshes, drawn_model.Mesh { parts: [], shadow: _no_part(), batches: [], simpler: [], low: o.low, high: o.high, bends: o.bends })
+	}
+	var vertices = m.vertices
+	if s.with_vertices { if let memory = s.memory { vertices = memory.vertices } }
+	return drawn_model.Model {
+		id: m.id, path: m.path+"#strata-portable", nodes: m.nodes, order: m.order, rest: m.rest, meshes, looks: m.looks, skins: [], rules: [], sight: none,
+		pictures: m.pictures, low: m.low, high: m.high, least_pixels: m.least_pixels, own_shadow_detail: m.own_shadow_detail, in_clusters: false, alias: true,
+		vertices, indices: s.buffer, shapes: 0, pool: s.strip!=none&&m.pool, base_vertex: s.with_vertices ? u32(0) : m.base_vertex, first_index: u32(s.first),
+		index_bytes: 0, baked_skin: 0, baked_rate: 0.0, baked: [], has_baked: false, shape_change: m.shape_change, look_change: m.look_change
+	}
+}
+
+fn _no_part() -> drawn_model.Part {
+	return drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: vec3(0.0), high: vec3(0.0), shapes: 0,
+		has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
+}
+
+fn _refuse(s: StrataSource, a: StrataDrawAsk, why: str) -> ! {
+	if !a.apart { s.counts.refused += 1 }
+	fail(why)
+}
+
+fn _check_views(world: mat4, views: [StrataView], a: StrataDrawAsk) -> str {
+	for v in views {
+		if v.width<=0||v.height<=0||v.width>32768||v.height>32768||!_finite(v.pixels)||v.pixels<=0.0 { return "invalid portable Strata pass" }
+	}
+	if !_finite_all(world) { return "invalid instance transform" }
+	if a.apart&&any(views, v => !_finite_all(v.clip)) { return "invalid auxiliary Strata view projection" }
+	return ""
+}
+
+struct _Work {
+	keys: [long] // what the past gets if all goes well
+	after: [[u8]]
+	shown: [[int]] // clusters of each part
+	kept: int // of all parts
+	drawn: [drawn_model.Part?] // of each part, when they are gathered
+	signature: u64
+	indices: long
+}
+
+fn _run(s: StrataSource, i, k: int, rows: [int], boxes: [f32]) -> drawn_model.Part {
+	let part = s.clusters.parts[i]
+	let like = s.model.meshes[part.mesh].parts[part.part]
+	let at = k*strata_frontier.RUN
+	let b = k*strata_tree.BOX
+	let grouped = rows[at+5]>0
+	return drawn_model.Part {
+		first: u32(rows[at]), count: u32(rows[at+1]), first_vertex: s.with_vertices ? u32(rows[at+6]) : like.first_vertex,
+		vertices: s.with_vertices ? u32(rows[at+7]) : like.vertices, material: like.material, joints: [], looks: [], low: vec3(boxes[b], boxes[b+1], boxes[b+2]),
+		high: vec3(boxes[b+3], boxes[b+4], boxes[b+5]), shapes: 0, has_page: like.has_page, in_shadow_batch: false,
+		groups: grouped ? drawn_model.Groups { table: s.tables[i], first: rows[at+4], count: rows[at+5] } : drawn_model.no_groups()
+	}
+}
+
+// One part: which clusters, and the draws of them.
+fn _part(s: StrataSource, w: _Work, i: int, world: mat4, views: [StrataView], finest: bool, a: StrataDrawAsk, gather: bool, to: [drawn_model.Mesh]) -> str {
+	let part = s.clusters.parts[i]
+	if !_good_part(s.model, part.mesh, part.part, part.material) { return "live material or source became incompatible" }
+	let count = strata_model.clusters_of(part)
+	let finer: [u8] = array(count, 0)
+	let here: [u8] = []
+	if let m = s.memory {
+		for n in 0..count { push(here, strata_memory.span(m, i, n).count>0 ? 1 : 0) }
+	}
+	if finest { strata_frontier.refine_all(part.nodes, here, finer) } else {
+		let looks = _looks(s, i, world, views, a.past, a.calm)
+		if len(looks.sights)==0 { return "staged material mesh is unused by model nodes" }
+		let after: [u8] = array(a.calm>0.0 ? count*len(looks.sights) : 0, 0)
+		if !strata_frontier.refine(part.nodes, part.numbers, part.roots, part.boxes, looks.sights, looks.pixels, a.calm, here, looks.had, looks.before, after, finer) {
+			return "portable Strata CPU LOD plan failed"
+		}
+		if len(after)>0 {
+			for k in 0..len(looks.keys) {
+				push(w.keys, looks.keys[k])
+				push(w.after, after[k*count..(k+1)*count])
+			}
+		}
+	}
+	let shown = array(count, 0)
+	let drawn = strata_frontier.walk(part.nodes, part.roots, finer, part.material, strata_frontier.MOST-w.kept, long(s.offsets[i]), s.count, shown)
+	if drawn<0 { return drawn==strata_frontier.NO_CHILDREN ? "no resident children for requested Strata LOD" : "invalid portable Strata selected index frontier" }
+	while len(shown)>drawn { pop(shown) }
+	w.kept += drawn
+	push(w.shown, shown)
+	let spans: [int] = []
+	if let m = s.memory {
+		for n in shown {
+			let at = strata_memory.span(m, i, n)
+			if at.count!=part.nodes[n*strata_tree.WIDTH+3] { return "selected Strata node has no GPU-resident index range" }
+			let own = strata_memory.vertex_span(m, i, n)
+			if s.with_vertices&&own.count<=0 { return "selected Strata node has no GPU-resident vertex page" }
+			push(spans, at.first)
+			push(spans, own.first)
+			push(spans, own.count)
+		}
+	}
+	let rows = array(drawn*strata_frontier.RUN, 0)
+	let boxes: [f32] = array(drawn*strata_tree.BOX, 0.0)
+	let groups = i<len(s.tables)&&s.tables[i]!=0 ? part.groups : []
+	let made = strata_frontier.runs(part.nodes, part.boxes, shown, drawn, s.offsets[i], spans, groups, s.asked.merge, gather, rows, boxes)
+	if gather {
+		w.signature = strata_frontier.signature(w.signature, i, shown, drawn)
+		if made>0 { push(w.drawn, _run(s, i, 0, rows, boxes)) } else { push(w.drawn, none) }
+	}
+	for k in 0..made {
+		w.indices += long(rows[k*strata_frontier.RUN+1])
+		if !gather { push(to[part.mesh].parts, _run(s, i, k, rows, boxes)) }
+	}
+	return ""
+}
+
+fn _gather_all(s: StrataSource, w: _Work) -> [int] {
+	let out = array(int(w.indices), 0)
+	var at = 0
+	for i in 0..len(w.shown) {
+		let nodes = s.clusters.parts[i].nodes
+		for n in w.shown[i] {
+			let count = nodes[n*strata_tree.WIDTH+3]
+			strata_frontier.unpack(s.packed, s.offsets[i]+nodes[n*strata_tree.WIDTH+2], count, out, at)
+			at += count
+		}
+	}
+	return out
+}
+
+// The chosen clusters in one list, a new one only when others are chosen. The answer: whether `c.seen` has them.
+fn _gather(g: gpu.Gpu, s: StrataSource, w: _Work, c: StrataGathered, exact: bool, o: drawn_model.Model) -> bool {
+	c.times += 1
+	_collect(g, c)
+	let none_yet: [int] = []
+	// With `exact` the indices themselves are compared: two choices could have the same signature.
+	var all = exact ? _gather_all(s, w) : none_yet
+	let same = c.buffer!=0&&(exact ? c.seen_buffer==c.buffer&&_equal(c.seen, all) : c.signature==w.signature)
+	if !exact {
+		c.seen = []
+		c.seen_buffer = 0
+	}
+	if same { c.reuses += 1 } else {
+		if !exact { all = _gather_all(s, w) }
+		if c.buffer!=0 {
+			push(c.old, c.buffer)
+			push(c.old_at, c.times)
+		}
+		c.buffer = gpu.create_words(g, gpu.INDEX, _words(all), 0, "Strata compacted selection")
+		c.bytes = c.buffer!=0 ? 4*long(len(all)) : 0
+		c.signature = c.buffer!=0 ? w.signature : 0
+		if c.buffer==0 { return false }
+		c.uploads += 1
+		c.seen = exact ? all : none_yet
+		c.seen_buffer = exact ? c.buffer : 0
+	}
+	var at: long = 0
+	for i in 0..len(w.drawn) {
+		if let p = w.drawn[i] {
+			p.first = u32(at)
+			at += long(p.count)
+			push(o.meshes[s.clusters.parts[i].mesh].parts, p)
+		}
+	}
+	o.indices = c.buffer
+	o.first_index = 0
+	o.pool = false
+	return true
+}
+
+fn _equal(a, b: [int]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+// The indices of what is drawn, part by part.
+fn _corners(s: StrataSource, w: _Work, c: StrataGathered?, o: drawn_model.Model) -> [[[int]]] {
+	let out: [[[int]]] = []
+	for m in o.meshes {
+		let list: [[int]] = []
+		for p in m.parts { push(list, []) }
+		push(out, list)
+	}
+	if let all = c {
+		for m in 0..len(out) {
+			for p in 0..len(out[m]) {
+				let part = o.meshes[m].parts[p]
+				out[m][p] = all.seen[int(part.first)..int(part.first)+int(part.count)]
+			}
+		}
+		return out
+	}
+	let at = array(len(out), 0)
+	for i in 0..len(w.shown) {
+		let part = s.clusters.parts[i]
+		for n in w.shown[i] {
+			let first = part.nodes[n*strata_tree.WIDTH+2]
+			let count = part.nodes[n*strata_tree.WIDTH+3]
+			if first+count>len(part.indices) { return [] } // the file has them
+			let to = out[part.mesh][at[part.mesh]]
+			for k in first..first+count { push(to, part.indices[k]) }
+			if len(to)==int(o.meshes[part.mesh].parts[at[part.mesh]].count) { at[part.mesh] += 1 }
+		}
+	}
+	return out
+}
+
+fn _remember(s: StrataSource, w: _Work, views: int, finest: bool, a: StrataDrawAsk) {
+	if let p = a.past {
+		if finest||a.calm==0.0 {
+			_forget_past(p)
+			return
+		}
+		if p.model!=s.model.id||p.shape_change!=s.then.shape_change||p.views!=views {
+			_forget_past(p)
+			p.model = s.model.id
+			p.shape_change = s.then.shape_change
+			p.views = views
+		}
+		for k in 0..len(w.keys) {
+			if has(p.replaced, w.keys[k])&&len(p.replaced[w.keys[k]])==len(w.after[k]) {
+				let old = p.replaced[w.keys[k]]
+				for n in 0..len(old) { if old[n]!=w.after[k][n] { s.counts.changes += 1 } }
+			}
+			p.replaced[w.keys[k]] = w.after[k]
+		}
+	}
+}
+
+// The model at one place in the clusters that all views need together, never only those that the main one sees: every pass draws the same parts.
+// `finest`: a view that nobody has told, all in the finest clusters that are there. Without an answer nothing has changed, and the model is drawn as
+// before.
+fn prepare(g: gpu.Gpu, s: StrataSource, world: mat4, views: [StrataView], finest: bool, a: StrataDrawAsk) -> StrataShown! {
+	if a.apart&&(s.memory!=none||gathers(s)||is_partial(s)||s.buffer==0) {
+		fail("auxiliary Strata view requires an independent alias and complete immutable resident sidecar")
+	}
+	if !valid(g, s)||!_good_model(s.model, s.with_vertices)||!_askable(views, finest, a.past, a.calm) {
+		_refuse(s, a, "stale Strata source or unsupported pass configuration")?
+	}
+	let why = _check_views(world, views, a)
+	if why!="" { _refuse(s, a, why)? }
+	let gather = gathers(s)&&a.gathered!=none
+	if gathers(s)&&!gather { _refuse(s, a, "compacted-only Strata source needs a compact buffer")? }
+	let o = _borrowed(s)
+	let w = _Work { keys: [], after: [], shown: [], kept: 0, drawn: [], signature: 1469598103934665603, indices: 0 }
+	for i in 0..len(s.clusters.parts) {
+		let no = _part(s, w, i, world, views, finest, a, gather, o.meshes)
+		if no!="" { _refuse(s, a, no)? }
+	}
+	if w.kept==0 { _refuse(s, a, "no resident selected Strata clusters")? }
+	let capture = a.capture>0&&a.capture<=MOST_CAPTURED&&!is_partial(s)&&!s.with_vertices&&w.indices<=long(a.capture)
+	if gather {
+		if let c = a.gathered {
+			if !_gather(g, s, w, c, capture, o) { _refuse(s, a, "compacted Strata index buffer allocation failed")? }
+		}
+	}
+	_remember(s, w, len(views), finest, a)
+	let shown = StrataShown { source: s, age: s.age, model: o, world, picks: [], captured: false, corners: [], triangles: w.indices/3 }
+	if capture {
+		shown.corners = _corners(s, w, gather ? a.gathered : none, o)
+		shown.captured = len(shown.corners)>0
+	}
+	if a.picks {
+		for i in 0..len(w.shown) {
+			for n in w.shown[i] {
+				push(shown.picks, i)
+				push(shown.picks, n)
+			}
+		}
+	}
+	if !a.apart {
+		s.counts.prepared += 1
+		s.counts.clusters += long(w.kept)
+		s.counts.finest = finest
+	}
+	return shown
+}
+
+// Whether what was shown is still so.
+fn right(g: gpu.Gpu, s: StrataShown) -> bool = s.age==s.source.age&&valid(g, s.source)
+
+// ---- the finest clusters in the pages of the sun's shadow
+
+// Whether the finest clusters of each part were proved to be its triangles, and are on the card.
+fn proved(s: StrataSource) -> bool {
+	if let p = s.proof {
+		if s.buffer==0||p.change!=s.then.shape_change||len(p.leaves)!=len(s.clusters.parts) { return false }
+		for i in 0..len(s.clusters.parts) { if leaves(s, i)==none { return false } }
+		return true
+	}
+	return false
+}
+
+fn proved_coarse(s: StrataSource) -> bool {
+	if let p = s.proof { return p.coarse }
+	return false
+}
+
+struct StrataLeaves {
+	source: StrataSource
+	age: long
+	buffer: int
+	first: long
+	leaves: [shadow_leaves.ShadowLeaf]
+	held: [shadow_leaves.ShadowRange] // where each is now when they stream, `count` 0: nowhere; else empty, they follow `first`
+}
+
+fn right_leaves(l: StrataLeaves) -> bool = l.source.open&&l.age==l.source.age&&l.buffer!=0&&len(l.leaves)>0
+
+// Until the next `update`. Ask `valid` before.
+fn leaves(s: StrataSource, i: int) -> StrataLeaves? {
+	let part = s.clusters.parts[i]
+	if s.buffer==0||s.unsure||gathers(s)||!_good_part(s.model, part.mesh, part.part, part.material)||s.from_file&&(s.vouched==0||len(part.indices)==0) { return none }
+	if let p = s.proof {
+		if p.change!=s.then.shape_change||!has(p.leaves, i) { return none }
+		let list = p.leaves[i]
+		if let m = s.memory {
+			if !has(s.held, i) {
+				let held: [shadow_leaves.ShadowRange] = []
+				for l in list {
+					let at = strata_memory.span(m, i, l.node)
+					push(held, at.count==l.count ? shadow_leaves.ShadowRange { first: at.first, count: at.count } : shadow_leaves.ShadowRange { first: 0, count: 0 })
+				}
+				s.held[i] = held
+			}
+			return StrataLeaves { source: s, age: s.age, buffer: s.buffer, first: 0, leaves: list, held: s.held[i] }
+		}
+		return StrataLeaves { source: s, age: s.age, buffer: s.buffer, first: s.first+long(s.offsets[i]), leaves: list, held: [] }
+	}
+	return none
+}
+
+// What comes from a file is only proved while its indices stay in memory too: returns their bytes if they are at most `room`, else 0.
+fn vouch(s: StrataSource, room: long) -> long {
+	s.vouched = 0
+	if !s.from_file||s.memory==none||s.proof==none { return 0 }
+	let most = min(room, 16777216)
+	var bytes: long = 0
+	for p in s.clusters.parts {
+		bytes += 4*long(len(p.indices))
+		if len(p.indices)==0||bytes>most { return 0 }
+	}
+	s.vouched = bytes
+	return bytes
+}
+
+struct StrataSunAsk {
+	axes: sun_shadow.SunAxes
+	windows: [long]
+	pages: [sun_shadow.SunSpot] // level -1: outside of the windows
+	tests, leaves, wishes: long // how many of each are left for all models of the scene
+}
+
+// The finest clusters that pages of the shadow miss, after what cameras wish for.
+fn sun_wishes(g: gpu.Gpu, s: StrataSource, world: mat4, a: StrataSunAsk, out: [strata_memory.StrataWish]) {
+	if s.memory==none||!valid(g, s)||s.from_file&&s.vouched==0||len(a.pages)==0 { return }
+	if let proof = s.proof {
+		if proof.change!=s.then.shape_change { return }
+		for i in 0..len(s.clusters.parts) {
+			if a.tests<=0||a.leaves<=0||a.wishes<=0 { return }
+			let part = s.clusters.parts[i]
+			if !has(proof.leaves, i)||!_good_part(s.model, part.mesh, part.part, part.material)||s.from_file&&len(part.indices)==0||!s.model.looks[part.material].casts { continue }
+			let list = proof.leaves[i]
+			let rects = array(len(list), sun_shadow.ShadowRect { low_x: 0.0, low_y: 0.0, high_x: 0.0, high_y: 0.0 })
+			for n in 0..len(s.model.nodes) {
+				if s.model.nodes[n].mesh!=part.mesh { continue }
+				if a.tests<=0||a.wishes<=0||long(len(list))>a.leaves { return }
+				a.leaves -= long(len(list))
+				if !shadow_leaves.sun_rects(list, world*s.model.rest[n], a.axes, rects) { continue }
+				let left: [long] = [a.tests, 0]
+				let hits = shadow_leaves.hits(list, rects, a.windows, a.pages, int(min(a.wishes, 2147483647)), left)
+				a.tests = left[0]
+				for h in hits {
+					push(out, strata_memory.StrataWish { part: i, node: h.node, urgent: h.priority })
+					a.wishes -= 1
+				}
+			}
+		}
+	}
+}

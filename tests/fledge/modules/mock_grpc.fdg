@@ -1,0 +1,347 @@
+// A gRPC server inside of a test: HTTP/2, or gRPC-Web with the bridge over WebSockets. It gets its connections as wires.
+use grpc_answer
+use grpc_talk as talk
+use grpc_text
+use http2
+use http_in
+use net_web
+use wire
+
+enum Moment { BEGINS, MESSAGE, WHOLE, CANCELLED }
+
+struct ServerCall {
+	id: long // of its stream
+	path: str
+	heads: [str]
+	received: [[u8]]
+	whole, cancelled, ended: bool
+	greets, greeted: bool // the first heads were given, were sent
+	first: [str]
+	out: [[u8]]
+	ends: bool // the end waits
+	last: talk.Status
+}
+
+struct Server {
+	http2: bool
+	serve: fn(ServerCall, Moment)
+	calls: [ServerCall]
+	links: [_Link]
+}
+
+struct _Link {
+	line: wire.Wire
+	h: http2.Http2
+	live: [ServerCall]
+	pieces: {long: talk.Unpack} // by stream
+	reader: http_in.HttpIn
+	bridge, headed, dead: bool
+	call: ServerCall?
+	part: [u8]
+	parts: talk.Unpack
+}
+
+fn server(over_http2: bool, serve: fn(ServerCall, Moment)) -> Server { return Server { http2: over_http2, serve, calls: [], links: [] } }
+
+fn take(s: Server, line: wire.Wire) {
+	push(s.links, _Link { line, h: http2.open(false), live: [], pieces: {}, reader: http_in.reader(false), bridge: false, headed: false, dead: false, call: none, part: [], parts: talk.unpack() })
+}
+
+// ---------------------------------------------------------------- what a call says
+
+fn greet(c: ServerCall, heads: [str]) {
+	if c.greets||c.ended { return }
+	c.greets = true
+	c.first = heads
+}
+
+fn say(c: ServerCall, message: [u8]) {
+	if c.ended { return }
+	greet(c, [])
+	push(c.out, message)
+}
+
+// Without a word before it the end stands in the first heads.
+fn end(c: ServerCall, code: int, why: str, heads: [str]) {
+	if c.ended { return }
+	c.ended = true
+	c.ends = true
+	c.last = talk.Status { code, why, heads }
+}
+
+fn _on_wire(heads: [str]) -> [str] {
+	let out: [str] = []
+	for i in 0..len(heads)/2 {
+		push(out, heads[i*2])
+		push(out, talk.wire_value(heads[i*2], heads[i*2+1]))
+	}
+	return out
+}
+
+fn _last(s: talk.Status) -> [str] {
+	let out = ["grpc-status", str(s.code)]
+	if s.why!="" {
+		push(out, "grpc-message")
+		push(out, talk.escaped(s.why))
+	}
+	for h in _on_wire(s.heads) { push(out, h) }
+	return out
+}
+
+fn _call(id: long, path: str, heads: [str]) -> ServerCall {
+	return ServerCall {
+		id, path, heads: talk.open_raw(heads), received: [], whole: false, cancelled: false, ended: false, greets: false, greeted: false, first: [], out: [], ends: false,
+		last: talk.status(0, ""),
+	}
+}
+
+fn _begin(s: Server, c: ServerCall) {
+	push(s.calls, c)
+	s.serve(c, BEGINS)
+}
+
+fn _message(s: Server, c: ServerCall, m: [u8]) -> bool {
+	push(c.received, m)
+	s.serve(c, MESSAGE)
+	return true
+}
+
+fn _whole(s: Server, c: ServerCall) {
+	if c.whole { return }
+	c.whole = true
+	s.serve(c, WHOLE)
+}
+
+fn _cancel(s: Server, c: ServerCall) {
+	if c.ended||c.cancelled { return }
+	c.cancelled = true
+	s.serve(c, CANCELLED)
+}
+
+// ---------------------------------------------------------------- HTTP/2
+
+fn _news(s: Server, l: _Link, news: http2.Http2News) {
+	match news {
+		Heads(id, heads, last) => {
+			let own: [str] = []
+			var path = ""
+			for i in 0..len(heads)/2 {
+				if heads[i*2]==":path" { path = heads[i*2+1] }
+				if heads[i*2]==""||starts_with(heads[i*2], ":") { continue }
+				push(own, heads[i*2])
+				push(own, heads[i*2+1])
+			}
+			let c = _call(id, path, own)
+			push(l.live, c)
+			_begin(s, c)
+			if last { _whole(s, c) }
+		}
+		Data(id, bytes, last) => {
+			for c in l.live {
+				if c.id!=id { continue }
+				if !has(l.pieces, id) { l.pieces[id] = talk.unpack() }
+				let u = l.pieces[id]
+				talk.feed(u, bytes)
+				talk.each(u, (kind, m) => _message(s, c, m))
+				if last { _whole(s, c) }
+			}
+		}
+		Reset(id, code) => {
+			for c in l.live { if c.id==id { _cancel(s, c) } }
+			l.live = filter(l.live, c => c.id!=id)
+		}
+		_ => {}
+	}
+}
+
+fn _step_h2(s: Server, l: _Link) {
+	let used = http2.hear(l.h, l.line.inbox, news => _news(s, l, news))
+	if used<0 { l.dead = true } else { wire.drop(l.line, used) }
+	for c in l.live {
+		if c.greets&&!c.greeted {
+			let heads = [":status", "200", "content-type", "application/grpc"]
+			for h in _on_wire(c.first) { push(heads, h) }
+			http2.say_heads(l.h, c.id, heads, false)
+			c.greeted = true
+		}
+		for m in c.out { http2.say(l.h, c.id, talk.packed(m, 0), false) }
+		c.out = []
+		if !c.ends||http2.waits(l.h, c.id) { continue }
+		let heads: [str] = c.greeted ? [] : [":status", "200", "content-type", "application/grpc"]
+		for h in _last(c.last) { push(heads, h) }
+		http2.say_heads(l.h, c.id, heads, true)
+		if !c.whole { http2.reset(l.h, c.id, http2.NO_ERROR) }
+		c.ends = false
+		c.id = -1
+	}
+	l.live = filter(l.live, c => c.id>=0)
+	http2.flush(l.h)
+	if len(l.h.out)>0 { l.line.say(l.h.out) }
+	l.h.out = []
+}
+
+// ---------------------------------------------------------------- gRPC-Web
+
+fn _write(l: _Link, s: str) { l.line.say(talk.bytes(s)) }
+
+fn _step_web(s: Server, l: _Link) {
+	if l.bridge {
+		_step_bridge(s, l)
+		return
+	}
+	if let c = l.call { // it waits for whoever serves it
+		if c.ends { _answer(l, c) }
+		return
+	}
+	let r = l.reader
+	match http_in.hear(r, l.line, false) {
+		WRONG => {
+			l.dead = true
+			return
+		}
+		MORE => return
+		_ => {}
+	}
+	if lower(http_in.head(r, "upgrade")??"")=="websocket" {
+		let key = http_in.head(r, "sec-websocket-key")??""
+		if key==""||!contains(http_in.head(r, "sec-websocket-protocol")??"", grpc_answer.BRIDGE) {
+			_write(l, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+			l.dead = true
+			return
+		}
+		_write(l, $"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {net_web.accept_key(key)}\r\nSec-WebSocket-Protocol: {grpc_answer.BRIDGE}\r\n\r\n")
+		l.bridge = true
+		l.call = _call(0, r.target, [])
+		return
+	}
+	if r.method!="POST"||!starts_with(http_in.head(r, "content-type")??"", "application/grpc-web") {
+		_write(l, "HTTP/1.1 415 Unsupported Media Type\r\nContent-Length: 0\r\n\r\n")
+		l.reader = http_in.reader(false)
+		return
+	}
+	let own: [str] = []
+	for i in 0..len(r.heads)/2 {
+		if contains(["content-length", "host", "content-type"], r.heads[i*2]) { continue }
+		push(own, r.heads[i*2])
+		push(own, r.heads[i*2+1])
+	}
+	let c = _call(0, r.target, own)
+	l.call = c
+	_begin(s, c)
+	let u = talk.unpack()
+	talk.feed(u, r.body)
+	talk.each(u, (kind, m) => _message(s, c, m))
+	_whole(s, c)
+	if c.ends { _answer(l, c) }
+}
+
+const _HEXES = "0123456789abcdef"
+
+fn _hex(n: int) -> str {
+	var s = ""
+	var x = n
+	while x>0 {
+		s = chr(_HEXES[x&15])+s
+		x = x>>4
+	}
+	return s==""?"0" : s
+}
+
+fn _answer(l: _Link, c: ServerCall) {
+	let body: [u8] = []
+	for m in c.out { wire.add(body, talk.packed(m, 0)) }
+	var head = "HTTP/1.1 200 OK\r\nContent-Type: application/grpc-web+proto\r\n"
+	let first = _on_wire(c.first)
+	for i in 0..len(first)/2 { head += $"{first[i*2]}: {first[i*2+1]}\r\n" }
+	let last = _last(c.last)
+	if len(c.out)==0&&!c.greets {
+		for i in 0..len(last)/2 { head += $"{last[i*2]}: {last[i*2+1]}\r\n" }
+	} else { wire.add(body, talk.packed(talk.block(last), talk.BLOCK)) }
+	// In two pieces, for the client to put together
+	_write(l, head+"Transfer-Encoding: chunked\r\n\r\n")
+	let half = len(body)/2
+	for part in [body[..half], body[half..]] {
+		if len(part)==0 { continue }
+		_write(l, $"{_hex(len(part))}\r\n")
+		l.line.say(part)
+		_write(l, "\r\n")
+	}
+	_write(l, "0\r\n\r\n")
+	c.ends = false
+	l.call = none
+	l.reader = http_in.reader(false)
+}
+
+fn _step_bridge(s: Server, l: _Link) {
+	let none_: [u32] = []
+	if let c = l.call {
+		while true {
+			let next = http_in.next_frame(l.line, true)
+			if next==none { break }
+			if let f = next {
+				if f.wrong {
+					l.dead = true
+					return
+				}
+				if f.kind==net_web.WebFrameKind.Close {
+					http_in.say_frame(l.line, http_in.CLOSE, len(f.body)>2 ? f.body[..2] : f.body, none_)
+					_cancel(s, c)
+					l.dead = true
+					return
+				}
+				if f.kind==net_web.WebFrameKind.Ping||f.kind==net_web.WebFrameKind.Pong { continue }
+				wire.add(l.part, f.body)
+				if !f.last { continue }
+				talk.feed(l.parts, l.part)
+				l.part = []
+				talk.each(l.parts, (kind, m) => _bridge_piece(s, l, c, kind==grpc_text.PieceKind.Block, m))
+			}
+		}
+		if !l.headed { return }
+		if c.greets&&!c.greeted { http_in.say_frame(l.line, http_in.BYTES, talk.packed(talk.block(_on_wire(c.first)), talk.BLOCK), none_) }
+		c.greeted = c.greets
+		for m in c.out { // each in two, for the client to put together
+			let bytes = talk.packed(m, 0)
+			http_in.say_frame(l.line, http_in.BYTES, bytes[..len(bytes)/2], none_)
+			http_in.say_frame(l.line, http_in.BYTES, bytes[len(bytes)/2..], none_)
+		}
+		c.out = []
+		if c.ends { http_in.say_frame(l.line, http_in.BYTES, talk.packed(talk.block(_last(c.last)), talk.BLOCK), none_) }
+		c.ends = false
+	}
+}
+
+fn _bridge_piece(s: Server, l: _Link, c: ServerCall, block: bool, m: [u8]) -> bool {
+	if !block { return _message(s, c, m) }
+	if l.headed {
+		_whole(s, c)
+		return true
+	}
+	l.headed = true
+	c.heads = talk.open_raw(talk.from_block(m))
+	_begin(s, c)
+	return true
+}
+
+// ---------------------------------------------------------------- all connections
+
+fn drop_all(s: Server) {
+	for l in s.links { l.line.shut() }
+	s.links = []
+}
+
+fn step(s: Server, now: long) {
+	for l in s.links {
+		l.line.step(now)
+		if l.line.state==FAILED||l.line.state==SHUT { l.dead = true } else if l.line.state==OPEN {
+			if s.http2 { _step_h2(s, l) } else { _step_web(s, l) }
+			l.line.step(now)
+			if l.line.ended { l.dead = true }
+		}
+		if !l.dead { continue }
+		for c in l.live { _cancel(s, c) }
+		if let c = l.call { _cancel(s, c) }
+		l.line.shut()
+	}
+	s.links = filter(s.links, l => !l.dead)
+}

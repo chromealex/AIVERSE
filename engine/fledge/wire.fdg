@@ -1,0 +1,59 @@
+// A connection that never waits: what came stands in `inbox`, what `say` gives goes out as `step` gets rid of it. Who makes one gives the two
+// functions: the sockets and TLS of the system (engine/system/fledge/lines.fdg), or a test.
+// GPU-TWIN: exempt — bytes of a network. SIMD: exempt — the same.
+
+enum WireState { REACHING, SHAKING, OPEN, SHUT, FAILED }
+
+struct Wire {
+	state: WireState
+	why: str // it failed
+	protocol: str // that TLS chose
+	inbox: [u8]
+	ended: bool // the other side says nothing more
+	step: fn(long) // at this time in ms: goes on with everything
+	say: fn([u8])
+	left: fn() -> bool // did all go out?
+	shut: fn()
+}
+
+// Opens a connection at a time in ms. The protocols are for TLS, which the first number asks for.
+struct Reach {
+	open: fn(str, int, bool, [str], long) -> Wire
+}
+
+fn add(to, bytes: [u8]) { for b in bytes { push(to, b) } }
+
+fn add_text(to: [u8], s: str) { for c in s { push(to, c) } }
+
+// The first n bytes are done with.
+fn drop(w: Wire, n: int) { if n>0 { w.inbox = n==len(w.inbox) ? [] : w.inbox[n..] } }
+
+fn fail(w: Wire, why: str) {
+	if w.state==FAILED||w.state==SHUT { return }
+	w.why = why
+	w.state = FAILED
+}
+
+fn _put(from, to: Wire, bytes: [u8]) { if to.state!=SHUT { add(to.inbox, bytes) } }
+
+fn _shut(from, to: Wire) {
+	from.state = SHUT
+	to.ended = true
+}
+
+fn _loose(protocol: str) -> Wire {
+	return Wire { state: OPEN, why: "", protocol, inbox: [], ended: false, step: t => _none(), say: b => _none(), left: () => true, shut: () => _none() }
+}
+
+fn _none() {}
+
+// The two ends of a connection inside of the program
+fn pair(protocol: str) -> [Wire] {
+	let a = _loose(protocol)
+	let b = _loose(protocol)
+	a.say = bytes => _put(a, b, bytes)
+	b.say = bytes => _put(b, a, bytes)
+	a.shut = () => _shut(a, b)
+	b.shut = () => _shut(b, a)
+	return [a, b]
+}
