@@ -18,7 +18,8 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
   ones with gcc and clang.
 - Times are in `docs/fledge/sim.md`. Slower than before: the planner (0.8 us a tick instead of 0.4), check of a state, files, taking a job.
 
-RESULTS
+CTest on Linux: `fledge_colony`, `library_production_survival`,
+`library_production_survival_example`, `strategy_libraries` and `nemi_library_tests` pass; `nemi_headless` builds.
 
 ## Not run
 
