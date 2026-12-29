@@ -175,7 +175,7 @@ fn _has(all: [int], x: int) -> bool {
 fn _are_groups(c: Groups) -> bool = is_whole(c.stamp)&&!_has(_list(c.buffers), 0)&&c.numbers[16]>0&&c.numbers[16]<=MOST_CHOSEN&&room(c)>0&&room(c)<=gi_tree.MOST
 
 // Two choices that would write over each other
-fn _clash(a, b: Groups) -> bool = _has(_list(b.buffers), a.buffers.offsets)||_has(_list(a.buffers), b.buffers.offsets)||a.buffers.ranges==b.buffers.ranges||a.buffers.counters==b.buffers.counters
+fn clash(a, b: Groups) -> bool = _has(_list(b.buffers), a.buffers.offsets)||_has(_list(a.buffers), b.buffers.offsets)||a.buffers.ranges==b.buffers.ranges||a.buffers.counters==b.buffers.counters
 
 fn are_groups_now(g: gpu.Gpu, c: Groups, scene, revision: long) -> bool {
 	let still = c.still
@@ -242,7 +242,7 @@ fn count(m: Movers, limit: int) -> int {
 	for i in 0..len(m.groups) {
 		if !_are_groups(m.groups[i]) { return -1 }
 		n += long(room(m.groups[i]))
-		for j in 0..i { if _clash(m.groups[i], m.groups[j]) { return -1 } }
+		for j in 0..i { if clash(m.groups[i], m.groups[j]) { return -1 } }
 	}
 	var vertices = 0
 	for i in 0..len(m.posed) {
