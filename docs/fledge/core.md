@@ -250,6 +250,17 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/render/StrataMetalIcbArguments.h`: `strata_icb.fdg`
 - `engine/render/StrataMetalIcbProbe.h`: `strata_icb.fdg`
 - `engine/render/StrataGpuCasterFrontier.h`: `strata_casters.fdg`
+- `engine/render/Renderer3DRipples.cpp`: `mesh_draw.fdg`, `water_rings.fdg`, `water_programs.fdg`
+- `engine/render/Renderer3DTransparent.cpp`: `water_draws.fdg`
+- `engine/render/Renderer3DWater.h`: `water_rings.fdg`, `water_programs.fdg`, `water_draws.fdg`
+- `engine/render/NereidRippleAtlas.h`: `ripple_plan.fdg`, `water_rings.fdg`
+- `engine/render/NereidRippleGpuSelection.h`: `mesh_draw.fdg`, `water_rings.fdg`
+- `engine/render/NereidRippleGpuCull.h`: `water_rings.fdg`
+- `engine/render/NereidRippleFeedback.h`: `ripple_plan.fdg`, `water_rings.fdg`
+- `engine/render/NereidRippleScheduler.h`: `ripple_plan.fdg`
+- `engine/render/NereidFlowBinding.h`: `mesh_draw.fdg`
+- `engine/render/NereidRangeBatch.h`: `mesh_draw.fdg`, `water_looks.fdg`
+- `engine/render/NereidRangeBounds.h`: `water_looks.fdg`
 - `engine/render/GlobalGeometryPool.h`: `geometry_pool.fdg`
 - `engine/render/GlobalGeometryPool.cpp`: `geometry_pool.fdg`
 - `engine/render/GeometryPoolEligibility.h`: `geometry_pool.fdg`

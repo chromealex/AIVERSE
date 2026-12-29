@@ -2309,7 +2309,7 @@ break;
 }
 int64_t t_107 = f__color_hero_controls(255, 255, 255, t_103);
 v26 = t_107;
-tn_arr * t_108 = tn_del_arr_new(0, 6, 4, 5139, 16072573324);
+tn_arr * t_108 = tn_del_arr_new(0, 6, 4, 5149, 16072573324);
 ((int32_t *)t_108->p)[0] = 0;
 ((int32_t *)t_108->p)[1] = 1;
 ((int32_t *)t_108->p)[2] = 3;
