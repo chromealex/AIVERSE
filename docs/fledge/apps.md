@@ -542,3 +542,7 @@ variants against the native factory, including rollback and bot state.
 Run the Gather Lab authority with one private spool and a recorded
 future command. Playback must run without a spool or an inference worker.
 Compare request labels, session reset, CLI errors and replay checksums.
+
+### Project-specific Fledge installers
+
+Select a compiled project_native.fdg from the native source directory for headless. Keep the default installer generic and the planet demo gravity policy local to the example.

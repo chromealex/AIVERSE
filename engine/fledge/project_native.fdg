@@ -1,0 +1,13 @@
+// The standalone builder can replace this file in its temporary package.
+// A project owns the implementation for its declared IDs, including archives.
+use game/match_run as run
+use game/native
+use game/pools
+use game/rule_scripts
+use game_data as data
+
+fn handles(id: str) -> bool = false
+
+fn install(r: run.Run,s: rule_scripts.Scripts,id: str,cfg,map_: data.Node,placed: [pools.Entity],command: int) -> native.Entry! {
+	fail("no compiled project installer for "+id)
+}

@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/project_native.fdg",
+    "examples/native/world_processes/planet-demo/native/project_native.fdg",
+    "tests/fledge/modules/project_native_test.fdg",
+    "docs/agent-handoffs/fledge-apps-project-native.md",
     "engine/fledge/game/community_host.fdg",
     "engine/fledge/game/headless_build.fdg",
     "tests/fledge/modules/community_host_test.fdg",

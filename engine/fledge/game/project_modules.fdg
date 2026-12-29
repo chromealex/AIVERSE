@@ -16,6 +16,7 @@ use game/wave_rules
 use game/waypoint_module
 use game/workshop_module
 use game_data as data
+use project_native
 
 fn _unchanged(fields, saved: {str: long}) -> bool {
 	for k in keys(fields) { if !has(saved, k)||saved[k]!=fields[k] { return false } }
@@ -82,7 +83,7 @@ fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node,
 		let prefix = "native module '"+id+"': "
 		if has(ids, id) { fail(prefix+"duplicate id") }
 		ids[id] = true
-		if id!=process_module.ID&&id!="fogtour"&&id!="encounter"&&id!="courtyard"&&id!="selection_range"&&id!=workshop_module.ID&&id!="ai_gather_lab"&&id!="ai_director_lab"&&id!="ai_waypoints"&&!wave_rules.handles(id)&&!resource_goal.handles(id) { fail(prefix+"not compiled into this build") }
+		if !project_native.handles(id)&&id!=process_module.ID&&id!="fogtour"&&id!="encounter"&&id!="courtyard"&&id!="selection_range"&&id!=workshop_module.ID&&id!="ai_gather_lab"&&id!="ai_director_lab"&&id!="ai_waypoints"&&!wave_rules.handles(id)&&!resource_goal.handles(id) { fail(prefix+"not compiled into this build") }
 		if data.text_in(item, "modTwin", "")!="" { fail(prefix+"Lua mod twins are unavailable in standalone matches") }
 		let config = data.has_name(item, "config") ? data.member(item, "config") : data.new_object()
 		if config.kind!=data.OBJECT { fail(prefix+"config must be an object") }
@@ -96,7 +97,13 @@ fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node,
 			if has(commands, command) { fail(prefix+"duplicate command") }
 			commands[command] = true
 		}
-		_install(r, s, id, config, map_, command, placed, connect)?
+		if project_native.handles(id) {
+			let entry = project_native.install(r,s,id,config,map_,placed,command)?
+			if entry.id!=id||entry.command!=command||entry.version<1||entry.config!=data.write(config) { fail(prefix+"inconsistent project registration") }
+			push(r.g.core.native.entries,entry)
+		} else {
+			_install(r,s,id,config,map_,command,placed,connect)?
+		}
 	}
 	for c in s.commands {
 		if c.native!=""&&!has(ids, c.native) { fail("commands."+c.id+".native: module '"+c.native+"' is not listed in rules nativeModules") }

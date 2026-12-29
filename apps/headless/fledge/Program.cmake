@@ -47,6 +47,17 @@ if(NEMI_FLEDGE_RULES)
         "${_rules_document}" "${PROJECT_SOURCE_DIR}/tools/pkg/asset_packs.py" ${_rules_scripts})
     set(_rules_args --rules "${NEMI_FLEDGE_RULES}" --rules-project "${NEMI_CONTENT_DIR}")
 endif()
+# A project can provide its own installers alongside its native definitions.
+# Only the explicit standalone build selects them. Never stage host C++.
+set(_native_fledge "")
+if(_native_dir AND EXISTS "${_native_dir}/project_native.fdg")
+    set(_native_fledge "${_native_dir}/project_native.fdg")
+    list(APPEND _rules_args --native "${_native_fledge}")
+    list(APPEND _rules_inputs "${_native_fledge}")
+endif()
+if(_native_dir)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_native_dir}/project_native.fdg")
+endif()
 # Make also needs a changed prerequisite when switching modules, removing a
 # script or returning to the generic build with an older source timestamp.
 string(SHA256 _rules_key "${_rules_inputs}")

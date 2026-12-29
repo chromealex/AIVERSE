@@ -28,6 +28,16 @@ def stage(source, folder):
             shutil.copyfile(source, folder / source.name)
 
 
+def stage_sources(folder, rules=None, native=None):
+    for source in [*ENGINE.glob("*.fdg"), *ENGINE.glob("*.c"), ENGINE / "game"]:
+        if rules and source.name == "headless_binding.fdg":
+            continue
+        if native and source.name == "project_native.fdg":
+            shutil.copyfile(native, folder / source.name)
+        else:
+            stage(source, folder)
+
+
 def _document(path):
     from tools.pkg.asset_packs import strip_comments
 
@@ -82,6 +92,7 @@ def main():
     parser.add_argument("--target-arch", help="architecture of the CMake executable for replay compatibility")
     parser.add_argument("--release", action="store_true", help="enable native optimizations")
     parser.add_argument("--rules", type=Path, help="Fledge file defining register(s: rule_scripts.Scripts)")
+    parser.add_argument("--native", type=Path, help="Fledge project installer, compiled into the headless runner")
     parser.add_argument("--rules-project", type=Path, help="project whose Lua scripts were ported by --rules")
     args = parser.parse_args()
     if args.app == "battle" and args.numeric_mode == "float":
@@ -94,6 +105,8 @@ def main():
         if args.app != "headless" or not args.rules or not args.rules_project:
             parser.error("--rules and --rules-project must be paired with --app headless")
         sys.path.insert(0, str(ROOT))
+    if args.native and (args.app != "headless" or not args.native.is_file() or args.native.suffix != ".fdg"):
+        parser.error("--native requires --app headless and an existing .fdg installer")
     output = args.output.resolve()
     compiler = shutil.which(os.environ.get("FLEDGE", "fledge"))
     if not compiler:
@@ -106,10 +119,7 @@ def main():
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         folder = Path(temp)
-        for source in [*ENGINE.glob("*.fdg"), *ENGINE.glob("*.c"), ENGINE / "game"]:
-            if args.rules and source.name == "headless_binding.fdg":
-                continue
-            stage(source, folder)
+        stage_sources(folder, args.rules, args.native)
         if args.rules:
             try:
                 stage_rules(folder, args.rules, args.rules_project)
