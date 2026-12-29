@@ -1,6 +1,8 @@
 #include "apps/editor/core/ProjectAssetWriteLock.h"
 #include "apps/editor/fledge/ResourceRepair.h"
 #include "apps/editor/fledge/AssetMoves.h"
+#include "apps/editor/fledge/EditorOps.h"
+#include "apps/editor/fledge/Replays.h"
 #include "apps/studio-native/StudioMaterialPublicationJournal.h"
 #include "apps/studio-native/StudioAssetCatalog.h"
 #include "apps/studio-native/StudioContentDirectory.h"
@@ -11,14 +13,12 @@
 #endif
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstdint>
 #include <climits>
 #include <cmath>
 #include <fstream>
 #include <initializer_list>
 #include <random>
-#include <regex>
 #include <stdexcept>
 #include <system_error>
 #include <string_view>
@@ -45,13 +45,10 @@ std::string generateGuid() {
     bytes[8]=(bytes[8]&0x3fu)|0x80u;
     return fledge::bytesToHex({reinterpret_cast<const char*>(bytes.data()),bytes.size()});
 }
-bool isSidecar(const fs::path& p){
-    const auto name=p.filename().string();
-    return p.extension()==".meta" ||
-       name.find(".aiverse-meta-update")!=std::string::npos ||
-       name.find(".aiverse-tmp")!=std::string::npos ||
-       name.find(".aiverse-backup-")!=std::string::npos ||
-       name.starts_with(".aiverse-save-");
+Json recordStep(const char* what,std::initializer_list<std::pair<const char*,Json>> asked){
+    Json p=Json::object();
+    for(const auto& [name,value]:asked)p.set(name,value);
+    return fledge::editorStep("asset_records",what,p)["result"];
 }
 void writeMeta(const fs::path& path,const Json& doc) {
     const auto tmp=fs::path(path.string()+".aiverse-tmp");
@@ -81,12 +78,7 @@ StudioAssetEntry row(sqlite3_stmt* st) {
     return e;
 }
 }
-bool studioValidGuid(const std::string& guid) {
-    if(guid.size()!=32)return false;
-    return std::all_of(guid.begin(),guid.end(),[](unsigned char c){
-        return (c>='0'&&c<='9')||(c>='a'&&c<='f');
-    });
-}
+bool studioValidGuid(const std::string& guid) { return fledge::isReplayGuid(guid); }
 std::filesystem::path studioMetaPath(const fs::path& source) {
     return fs::path(source.string()+".meta"); // sibling Folder.meta or Ship.glb.meta
 }
@@ -155,12 +147,8 @@ StudioAssetEntry StudioAssetCatalog::inspect(const fs::path& source,bool directo
     if(fs::exists(status)) {
         if(!fs::is_regular_file(status))throw std::runtime_error("Invalid .meta entry: "+e.path);
         const Json json=Json::parseFile(meta.string());
-        const auto guid=json.getStr("guid");
-        if(!studioValidGuid(guid))throw std::runtime_error("Invalid GUID in "+meta.string());
-        if(json.getStr("importer")!=e.importer)
-            throw std::runtime_error("Importer type mismatch in "+meta.string());
-        if(!json["settings"].isObject())throw std::runtime_error("Invalid importer settings: "+e.path);
-        e.guid=guid;e.settings=json["settings"];
+        recordStep("read",{{"document",json},{"importer",Json::string(e.importer)},{"path",Json::string(e.path)},{"file",Json::string(meta.string())}});
+        e.guid=json.getStr("guid");e.settings=json["settings"];
     } else {
         // Preserve recoverable identities instead of silently assigning a new GUID.
         if(!directory&&e.path.starts_with("GeneratedBuildingMaterials/")){
@@ -171,12 +159,7 @@ StudioAssetEntry StudioAssetCatalog::inspect(const fs::path& source,bool directo
                         throw std::runtime_error("Missing recoverable metadata; use Material Library recovery before indexing: "+e.path);
         }
         e.guid=generateGuid();e.settings=studioDefaultSettings(e.importer);
-        Json json=Json::object();
-        json.set("schemaVersion",Json::number(int64_t(1)));
-        json.set("guid",Json::string(e.guid));
-        json.set("importer",Json::string(e.importer));
-        json.set("settings",e.settings);
-        writeMeta(meta,json);
+        writeMeta(meta,recordStep("record",{{"guid",Json::string(e.guid)},{"importer",Json::string(e.importer)},{"settings",e.settings}}));
     }
     if(!directory) {
         e.bytes=static_cast<std::int64_t>(
@@ -198,7 +181,7 @@ void StudioAssetCatalog::rebuild(bool createMissing) {
         const auto stat=it->symlink_status(ec);
         if(ec)throw std::runtime_error("Cannot stat asset: "+ec.message());
         if(fs::is_symlink(stat)){it.disable_recursion_pending();continue;}
-        if(isSidecar(it->path())){it.disable_recursion_pending();continue;}
+        if(fledge::isEditorSidecar(it->path().filename().string())){it.disable_recursion_pending();continue;}
         if(!fs::is_regular_file(stat) && !fs::is_directory(stat))continue;
         if(!createMissing){
             const auto sidecar=fs::symlink_status(studioMetaPath(it->path()),ec);
@@ -328,21 +311,9 @@ StudioAssetEntry StudioAssetCatalog::patchSettings(const std::string& guid,
     if(!fs::is_regular_file(status)||fs::is_symlink(status))
         throw std::runtime_error("Refusing to edit invalid asset .meta");
     const auto before=editor::readProjectFileBytes(meta);
-    Json document=Json::parse(before);
-    if(document.getStr("guid")!=guid||document.getStr("importer")!=existing->importer)
-        throw std::runtime_error("Asset metadata changed since the last index refresh");
-    Json settings=document["settings"];
-    if(!settings.isObject())throw std::runtime_error("Invalid importer settings");
-    if(key=="metalFormat"||key=="vulkanFormat"||key=="glesFormat"){
-        Json platforms=settings["platformFormats"];
-        if(!platforms.isObject())platforms=Json::object();
-        const char* name=key=="metalFormat"?"metal":key=="vulkanFormat"?"vulkan":"gles";
-        platforms.set(name,value);
-        settings.set("platformFormats",std::move(platforms));
-    }else settings.set(key,value);
-    const bool unchanged=settings.dump()==document["settings"].dump();
-    document.set("settings",std::move(settings));
-    const auto after=unchanged?before:document.dump(2)+"\n";
+    const Json document=recordStep("set",{{"document",Json::parse(before)},{"guid",Json::string(guid)},{"importer",Json::string(existing->importer)},
+        {"key",Json::string(key)},{"value",value}});
+    const auto after=document.isNull()?before:document.dump(2)+"\n"; // null: nothing changes
     std::vector<editor::ProjectFileEdit> plan={{meta,before,after}};
     const std::string label="Asset: "+existing->path+" / "+key;
     auto updated=staged?validateMetadataEdit(plan.front()):applyMetadataEdit(plan.front());
@@ -354,14 +325,8 @@ StudioAssetEntry StudioAssetCatalog::validateMetadataEdit(const editor::ProjectF
     // The sidecar is authoritative. A fresh existing-only scan catches
     // duplicated GUIDs and stale index rows without generating new sidecars.
     const auto before=Json::parse(edit.before),after=Json::parse(edit.after);
+    recordStep("same",{{"before",before},{"after",after}});
     const auto guid=before.getStr("guid");
-    if(!studioValidGuid(guid)||after.getStr("guid")!=guid||
-       !before["settings"].isObject()||!after["settings"].isObject())
-        throw std::runtime_error("Invalid asset metadata history identity");
-    auto oldIdentity=before,newIdentity=after;
-    oldIdentity.erase("settings");newIdentity.erase("settings");
-    if(oldIdentity.dump()!=newIdentity.dump())
-        throw std::runtime_error("Asset metadata history cannot change identity");
     rebuild(false);
     const auto current=byGuid(guid);
     if(!current||current->directory||current->importer!=before.getStr("importer"))

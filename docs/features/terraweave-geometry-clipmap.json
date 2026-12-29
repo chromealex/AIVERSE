@@ -120,7 +120,7 @@
     "engine/compute/shaders/vivid.fdg",
     "engine/character/vivid/GpuMorphMeshStream.cpp",
     "engine/character/vivid/GpuMorphSharedAsset.cpp",
-    "engine/character/vivid/VividComputePipeline.h",
+    "engine/character/vivid/FaceCard.h",
     "engine/gfx/Gfx.h",
     "engine/gfx/vulkan/VkCompute.cpp",
     "engine/gfx/vulkan/VkDevice.h",

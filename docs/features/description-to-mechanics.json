@@ -3,7 +3,7 @@
   "id": "description-to-mechanics",
   "owner": "agents",
   "changed_paths": [
-    "apps/editor/core/MechanicComposerOps.cpp",
+    "apps/editor/core/MechanicOps.cpp",
     "demos/mechanic-composer/Arena.cpp",
     "demos/mechanic-composer/Arena.h",
     "demos/mechanic-composer/README.md",
@@ -69,7 +69,7 @@
       "status": "pass",
       "note": "Operations mechanic_blocks, mechanic_compose, mechanic_apply, with a test over MCP.",
       "evidence": [
-        "apps/editor/core/MechanicComposerOps.cpp",
+        "apps/editor/core/MechanicOps.cpp",
         "tests/mechanics/mechanic_mcp.py"
       ]
     },

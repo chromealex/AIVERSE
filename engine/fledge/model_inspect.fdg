@@ -1,0 +1,470 @@
+// What an author sees of a model besides its picture: sizes, area and volume of the parts, sections through them, and marks with their
+// measures (docs/model-inspector.md has the form of the answer).
+// GPU-TWIN: exempt: one model of at most 65000 triangles for a request.
+use answer
+use game_data as data
+use math
+use model_draft
+use model_scene
+use model_space
+
+const _MOST = 65000
+
+fn _num(x: f64) -> data.Node! {
+	if x-x!=0.0 { fail("invalid inspection result") }
+	return answer.num(x, 9)
+}
+fn _say(to: [data.Node], p: vec3) -> ! {
+	push(to, _num(f64(p.x))?)
+	push(to, _num(f64(p.y))?)
+	push(to, _num(f64(p.z))?)
+}
+fn _point(p: vec3) -> data.Node! {
+	let out: [data.Node] = []
+	_say(out, p)?
+	return answer.list(out)
+}
+fn _read(x: data.Node) -> vec3! {
+	if len(x.items)!=3 { fail("expected three coordinates") }
+	return answer.vector_of(x, vec3(0.0), "inspection point")
+}
+
+struct _Surface {
+	soup: [vec3] // three of each triangle
+	points: [vec3] // those of the soup without doubles
+	ids: [int] // of the soup in `points`
+	near: [[int]]
+	low, high: vec3
+	closed: bool
+}
+
+value struct _Edge {
+	times, balance: int
+}
+
+// Vertices that are doubled for the texture are one point.
+fn _measured(s: _Surface) -> data.Node! {
+	if len(s.soup)==0||len(s.soup)%3!=0 { fail("invalid triangle mesh") }
+	s.low = s.soup[0]
+	s.high = s.soup[0]
+	for p in s.soup {
+		s.low = min(s.low, p)
+		s.high = max(s.high, p)
+	}
+	let step = max(1e-12, f64(model_space.size_of(s.high-s.low))*1e-6)
+	let known: {long: int} = {}
+	for p in s.soup {
+		let q = p-s.low
+		let key = (long(math.round(f64(q.x)/step))<<42)+(long(math.round(f64(q.y)/step))<<21)+long(math.round(f64(q.z)/step))
+		if !has(known, key) {
+			known[key] = len(s.points)
+			push(s.points, p)
+		}
+		push(s.ids, known[key])
+	}
+	s.near = map(s.points, p => _none())
+	let edges: {long: _Edge} = {}
+	var area = 0.0
+	var volume = 0.0
+	for t in 0..len(s.soup)/3 {
+		let i = 3*t
+		let a = s.ids[i]
+		let b = s.ids[i+1]
+		let c = s.ids[i+2]
+		if a==b||b==c||a==c { continue }
+		let n = cross(s.soup[i+1]-s.soup[i], s.soup[i+2]-s.soup[i])
+		area += f64(model_space.size_of(n))*0.5
+		volume += f64(dot(s.soup[i]-s.low, n))/6.0
+		for j in 0..3 {
+			let u = s.ids[i+j]
+			let v = s.ids[i+(j+1)%3]
+			let key = long(min(u, v))<<32|long(max(u, v))
+			let e = has(edges, key) ? edges[key] : _Edge { times: 0, balance: 0 }
+			edges[key] = _Edge { times: e.times+1, balance: e.balance+(u<v ? 1 : -1) }
+			push(s.near[u], v)
+			push(s.near[v], u)
+		}
+	}
+	s.closed = area>0.0
+	for k in keys(edges) {
+		let e = edges[k]
+		if e.times!=2||e.balance!=0 { s.closed = false }
+	}
+	return answer.object(["min", "max", "size", "area", "closed", "volume"], [_point(s.low)?, _point(s.high)?, _point(s.high-s.low)?, _num(area)?, answer.flag(s.closed), _volume(s, volume)?])
+}
+
+fn _volume(s: _Surface, v: f64) -> data.Node! {
+	if !s.closed { return data.nothing() }
+	return _num(abs(v))
+}
+
+fn _none() -> [int] = []
+
+value struct _Way {
+	far: f64
+	at: int
+}
+
+// The nearer first, then the lower number.
+fn _before(a, b: _Way) -> bool = a.far<b.far||a.far==b.far&&a.at<b.at
+
+fn _lift(h: [_Way], w: _Way) {
+	push(h, w)
+	var i = len(h)-1
+	while i>0&&_before(h[i], h[(i-1)/2]) {
+		let up = h[(i-1)/2]
+		h[(i-1)/2] = h[i]
+		h[i] = up
+		i = (i-1)/2
+	}
+}
+
+fn _first(h: [_Way]) -> _Way {
+	let out = h[0]
+	let last = h[len(h)-1]
+	pop(h)
+	if len(h)==0 { return out }
+	h[0] = last
+	var i = 0
+	while 2*i+1<len(h) {
+		var k = 2*i+1
+		if k+1<len(h)&&_before(h[k+1], h[k]) { k++ }
+		if !_before(h[k], h[i]) { break }
+		let down = h[i]
+		h[i] = h[k]
+		h[k] = down
+		i = k
+	}
+	return out
+}
+
+// The shortest way along the edges between points in two triangles.
+fn _route(s: _Surface, from: int, a: vec3, to: int, b: vec3) -> [vec3]! {
+	if from==to { return [a, b] }
+	let far = array(len(s.points), math.INF)
+	let back = array(len(s.points), -1)
+	let queue: [_Way] = []
+	for j in 0..3 {
+		let id = s.ids[3*from+j]
+		far[id] = f64(model_space.size_of(s.points[id]-a))
+		_lift(queue, _Way { far: far[id], at: id })
+	}
+	while len(queue)>0 {
+		let w = _first(queue)
+		if w.far!=far[w.at] { continue }
+		for v in s.near[w.at] {
+			let next = w.far+f64(model_space.size_of(s.points[w.at]-s.points[v]))
+			if next<far[v] {
+				far[v] = next
+				back[v] = w.at
+				_lift(queue, _Way { far: next, at: v })
+			}
+		}
+	}
+	var end = -1
+	var best = math.INF
+	for j in 0..3 {
+		let id = s.ids[3*to+j]
+		let d = far[id]+f64(model_space.size_of(s.points[id]-b))
+		if d<best {
+			best = d
+			end = id
+		}
+	}
+	if end<0 { fail("disconnected surface anchors") }
+	let path = [b]
+	while end>=0 {
+		push(path, s.points[end])
+		end = back[end]
+	}
+	push(path, a)
+	return map(range(0, len(path)), i => path[len(path)-1-i])
+}
+
+// ---- Sections ----
+
+value struct _Plane {
+	n: vec3
+	d: f32
+}
+
+value struct _Line {
+	a, b: vec3
+}
+
+fn _side(p: _Plane, at: vec3) -> f32 = dot(p.n, at)-p.d
+
+fn _planes(s: data.Node, time: f32) -> [_Plane]! {
+	let out: [_Plane] = []
+	let all = data.member(s, "planes")
+	if len(all.items)>6 { fail("at most six section planes") }
+	for p in all.items {
+		let n: vec3 = _read(data.member(p, "normal"))?
+		if !(model_space.size_of(n)>1e-7) { fail("zero plane normal") }
+		let offset: f32 = answer.small_as(p, "offset", 0.0, "offset")?
+		let speed: f32 = answer.small_as(p, "speed", 0.0, "speed")?
+		push(out, _Plane { n: model_draft.unit(n), d: offset+time*speed })
+	}
+	if data.has_name(s, "box") {
+		let box = data.member(s, "box")
+		let a: vec3 = _read(answer.item(box, 0))?
+		let b: vec3 = _read(answer.item(box, 1))?
+		if !(a.x<b.x&&a.y<b.y&&a.z<b.z) { fail("invalid section box") }
+		for n in [vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0)] {
+			push(out, _Plane { n: n, d: dot(n, b) })
+			push(out, _Plane { n: n*-1.0, d: -dot(n, a) })
+		}
+	}
+	return out
+}
+
+fn _cut(all: [vec3], plane: _Plane) -> [vec3] {
+	let out: [vec3] = []
+	if len(all)==0 { return out }
+	var a = all[len(all)-1]
+	for b in all {
+		let x = _side(plane, a)
+		let y = _side(plane, b)
+		if (x>0.0)!=(y>0.0) { push(out, a+(b-a)*(x/(x-y))) }
+		if y<=0.0 { push(out, b) }
+		a = b
+	}
+	return out
+}
+
+fn _at(e: _Line, axis: vec3, h: f32) -> vec3 {
+	let l = dot(axis, e.a)
+	let r = dot(axis, e.b)
+	return e.a+(e.b-e.a)*((h-l)/(r-l))
+}
+
+// Where the plane cuts a triangle.
+fn _through(s: _Surface, t: int, plane: _Plane) -> _Line? {
+	let ends: [vec3] = []
+	for j in 0..3 {
+		let a = s.soup[3*t+j]
+		let b = s.soup[3*t+(j+1)%3]
+		let x = _side(plane, a)
+		let y = _side(plane, b)
+		if (x>0.0)!=(y>0.0) { push(ends, a+(b-a)*(x/(x-y))) }
+	}
+	if len(ends)!=2||model_space.size_of(ends[1]-ends[0])<1e-9 { return none }
+	return _Line { a: ends[0], b: ends[1] }
+}
+
+// The part of a line that the other planes leave.
+fn _left(e: _Line, cuts: [_Plane], but: int) -> _Line? {
+	var a = e.a
+	var b = e.b
+	for k in 0..len(cuts) {
+		if k==but { continue }
+		let x = _side(cuts[k], a)
+		let y = _side(cuts[k], b)
+		if x>0.0&&y>0.0 { return none }
+		if (x>0.0)!=(y>0.0) {
+			let c = a+(b-a)*(x/(x-y))
+			if x>0.0 { a = c } else { b = c }
+		}
+	}
+	return _Line { a: a, b: b }
+}
+
+struct _Budget {
+	used: int
+}
+
+// Each plane on its own, its line and its filled strips cut by all others. Every second strip between the lines is filled: that keeps
+// holes, and outlines that do not touch.
+fn _section(s: _Surface, cuts: [_Plane], part: data.Node, budget: _Budget) -> ! {
+	let lines: [data.Node] = []
+	let caps: [data.Node] = []
+	for c in 0..len(cuts) {
+		let plane = cuts[c]
+		let segments: [_Line] = []
+		let other: vec3 = abs(plane.n.x)<0.8 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)
+		let axis: vec3 = model_draft.unit(cross(plane.n, other))
+		let across = cross(plane.n, axis)
+		let heights: [f32] = []
+		for t in 0..len(s.soup)/3 {
+			if let e = _through(s, t, plane) {
+				if let shown = _left(e, cuts, c) {
+					_say(lines, shown.a)?
+					_say(lines, shown.b)?
+				}
+				let from: vec3 = e.a
+				let to: vec3 = e.b
+				let one: f32 = dot(axis, from)
+				let two: f32 = dot(axis, to)
+				if one==two { continue }
+				push(segments, one>two ? _Line { a: e.b, b: e.a } : e)
+				push(heights, one)
+				push(heights, two)
+			}
+		}
+		if !s.closed||len(heights)==0 { continue }
+		sort(heights)
+		let levels = filter(range(0, len(heights)), i => i==0||heights[i]!=heights[i-1])
+		if long(len(levels))*long(len(segments))>8000000 { fail("section complexity limit") }
+		for l in 1..len(levels) {
+			let low = heights[levels[l-1]]
+			let high = heights[levels[l]]
+			let spans: [_Line] = []
+			for e in segments {
+				if dot(axis, e.a)<=low&&dot(axis, e.b)>=high { push(spans, _Line { a: _at(e, axis, low), b: _at(e, axis, high) }) }
+			}
+			sort_by(spans, e => dot(across, e.a+e.b))
+			for j in 0..len(spans)/2 {
+				let a = spans[2*j]
+				let b = spans[2*j+1]
+				var shape = [a.a, a.b, b.b, b.a]
+				for k in 0..len(cuts) {
+					if k!=c { shape = _cut(shape, cuts[k]) }
+				}
+				for k in 2..len(shape) {
+					budget.used++
+					if budget.used>_MOST { fail("section output too large") }
+					_say(caps, shape[0])?
+					_say(caps, shape[k-1])?
+					_say(caps, shape[k])?
+				}
+			}
+		}
+	}
+	data.put(part, "contour", answer.list(lines))
+	data.put(part, "caps", answer.list(caps))
+}
+
+// ---- Marks ----
+
+struct _Seen {
+	surfaces: {str: _Surface}
+	places: {str: mat4}
+}
+
+fn _mark(mark: data.Node, seen: _Seen) -> data.Node! {
+	let kind = data.text_in(mark, "kind", "")
+	let anchors = data.member(mark, "anchors").items
+	if len(anchors)<1||len(anchors)>64||len(data.text_in(mark, "text", ""))>1024 { fail("invalid annotation") }
+	var path: [vec3] = []
+	let faces: [int] = []
+	for a in anchors {
+		let node = data.text_in(a, "node", "")
+		if !has(seen.places, node) { fail("missing anchor node "+node) }
+		if data.has_name(a, "local") {
+			push(path, model_draft.point(seen.places[node], _read(data.member(a, "local"))?))
+			push(faces, -1)
+			continue
+		}
+		if !has(seen.surfaces, node) { fail("anchor has no surface") }
+		let soup = seen.surfaces[node].soup
+		let f = answer.whole(a, "face", -1)
+		let given = data.member(a, "face")
+		if f<0||f>=len(soup)/3||given.kind!=data.NUMBER||f64(given.text)!=f64(f) { fail("invalid anchor face") }
+		let w: vec3 = _read(data.member(a, "weights"))?
+		if !(w.x>=0.0&&w.y>=0.0&&w.z>=0.0&&abs(w.x+w.y+w.z-1.0)<1e-5) { fail("invalid barycentric weights") }
+		let a0: vec3 = soup[3*f]
+		let a1: vec3 = soup[3*f+1]
+		let a2: vec3 = soup[3*f+2]
+		push(path, a0*w.x+a1*w.y+a2*w.z)
+		push(faces, f)
+	}
+	let out = answer.copied(mark)
+	if kind=="surface" {
+		let node = data.text_in(anchors[0], "node", "")
+		if len(path)!=2||node!=data.text_in(anchors[1], "node", "")||faces[0]<0||faces[1]<0 { fail("pick two surface points on one mesh") }
+		path = _route(seen.surfaces[node], faces[0], path[0], faces[1], path[1])?
+	}
+	if contains(["surface", "line", "radius", "diameter"], kind) {
+		if len(path)<2||kind!="surface"&&kind!="line"&&len(path)!=2 { fail("expected two points") }
+		var far = 0.0
+		for i in 1..len(path) { far += f64(model_space.size_of(path[i]-path[i-1])) }
+		data.put(out, "value", _num(kind=="diameter" ? 2.0*far : far)?)
+	} else if kind=="angle" {
+		if len(path)!=3 { fail("pick start, vertex and end") }
+		let a = path[0]-path[1]
+		let b = path[2]-path[1]
+		if !(f64(model_space.size_of(a))>1e-8&&f64(model_space.size_of(b))>1e-8) { fail("coincident angle points") }
+		let turn: f32 = math.atan2f(model_space.size_of(cross(a, b)), dot(a, b))
+		data.put(out, "value", _num(f64(turn)*180.0/3.141592653589793)?)
+	} else if kind=="region" {
+		if len(path)<3 { fail("region needs three points") }
+		var n = vec3(0.0)
+		for i in 2..len(path) { n = n+cross(path[i-1]-path[0], path[i]-path[0]) }
+		data.put(out, "value", _num(f64(model_space.size_of(n))*0.5)?)
+	} else if kind=="arrow" {
+		if len(path)!=2 { fail("arrow needs two points") }
+	} else if !contains(["point", "label", "comment"], kind)||len(path)!=1 { fail("invalid annotation kind or count") }
+	let points: [data.Node] = []
+	for p in path { push(points, _point(p)?) }
+	data.put(out, "points", answer.list(points))
+	return out
+}
+
+fn inspect(m: model_scene.Scene, s: data.Node, time: f32) -> data.Node! {
+	if s.kind!=data.NOTHING&&s.kind!=data.OBJECT { fail("inspector must be an object") }
+	for key in ["marks", "planes", "hidden"] {
+		if data.has_name(s, key)&&data.member(s, key).kind!=data.LIST { fail("expected inspector array") }
+	}
+	let hidden = data.member(s, "hidden").items
+	if len(data.member(s, "marks").items)>128||len(hidden)>512 { fail("inspection limit") }
+	let cuts = _planes(s, time)?
+	let equations: [data.Node] = []
+	for p in cuts {
+		_say(equations, p.n)?
+		push(equations, _num(f64(p.d))?)
+	}
+	let seen = _Seen { surfaces: {}, places: {} }
+	let budget = _Budget { used: 0 }
+	let alone = data.text_in(s, "isolate", "")
+	let parts: [data.Node] = []
+	var next = 0
+	for i in 0..len(m.names) {
+		let name = m.names[i]
+		if !has(seen.places, name) { seen.places[name] = m.at[i] }
+		if m.meshes[i]<0 { continue }
+		let mesh = _Surface { soup: [], points: [], ids: [], near: [], low: vec3(0.0), high: vec3(0.0), closed: false }
+		let xyz: [data.Node] = []
+		let first = next
+		while next<len(m.pieces)&&m.pieces[next].node==i {
+			let p = m.pieces[next]
+			budget.used += p.count/3
+			if budget.used>_MOST { fail("reduce inspector mesh to 65000 triangles including caps") }
+			for k in p.first..p.first+p.count {
+				let at = model_scene.point(m, p, k)
+				_say(xyz, at)?
+				push(mesh.soup, at)
+			}
+			next++
+		}
+		let part = _measured(mesh)?
+		data.put(part, "node", data.text_of(name))
+		data.put(part, "triangles", answer.list(xyz))
+		_section(mesh, cuts, part, budget)?
+		let colour = m.colours[m.pieces[first].material]
+		data.put(part, "color", _point(colour.xyz)?)
+		let alpha: f32 = answer.small_of(data.member(data.member(s, "opacity"), name), colour.w, "opacity")?
+		if !(alpha>=0.0&&alpha<=1.0) { fail("opacity outside 0..1") }
+		let away = alone!=""&&name!=alone||_names(hidden, name)
+		data.put(part, "alpha", _num(away ? 0.0 : f64(alpha))?)
+		push(parts, part)
+		seen.surfaces[name] = mesh
+	}
+	if alone!=""&&!has(seen.surfaces, alone) { fail("unknown isolated mesh") }
+	let marks: [data.Node] = []
+	var routes = 0
+	for a in data.member(s, "marks").items {
+		if data.text_in(a, "kind", "")=="surface" {
+			routes++
+			if routes>16 { fail("surface route limit") }
+		}
+		push(marks, _mark(a, seen)?)
+	}
+	return answer.object(["planes", "parts", "marks"], [answer.list(equations), answer.list(parts), answer.list(marks)])
+}
+
+fn _names(all: [data.Node], name: str) -> bool {
+	for x in all {
+		if (x.kind==data.TEXT ? x.text : "")==name { return true }
+	}
+	return false
+}

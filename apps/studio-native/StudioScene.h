@@ -717,6 +717,7 @@ private:
     Json planetDragOriginal_,planetDragPlacement_;
     bool preparePlanetPreview(const editor::MapDoc& doc,const std::string& selectedId,
                               const std::string& projectPath,const Json& rules,int& body);
+    std::string planetStatus(bool liveTerrain,bool livePlanet,bool liveForest) const;
     void framePlanet(int width,int height,const editor::MapDoc& doc,const std::string& selectedId,
                      const std::string& projectPath,const Json& rules);
     std::string planetModelProject_;

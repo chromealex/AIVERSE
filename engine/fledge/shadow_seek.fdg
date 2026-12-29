@@ -1,0 +1,48 @@
+// A draw over the whole picture that reads its depth and writes which pages of shadows it needs, for page_feedback.fdg to read
+// (engine/render/SunShadowReceiverFeedback.h, VirtualShadowLocalFeedback.h).
+use gpu
+use gpu_draw as draw
+
+// Places in `own`.
+const SHADER = 0
+const PIPE = 1
+const CORNERS = 2
+const INDICES = 3
+const OWN = 4
+
+fn make(g: gpu.Gpu, own: [u32], texts: [str], label: str) -> bool {
+	let s = draw.shader_desc(texts[0], texts[1], texts[2], label, 1, 1)
+	s.linked = true
+	own[SHADER] = draw.create_shader(g, s)
+	if own[SHADER]==0 { return false }
+	let p = draw.pipeline_desc(int(own[SHADER]), [draw.Attribute { location: 0, format: draw.FLOAT2, at: 0 }], 8, "VirtualTextureFeedback")
+	p.indices = draw.UINT16
+	p.depth_test = false
+	p.depth_write = false
+	p.cull = draw.CULL_NONE
+	own[PIPE] = draw.create_pipeline(g, p)
+	if own[PIPE]==0 { return false }
+	own[CORNERS] = gpu.create_floats(g, gpu.VERTEX, [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0], 0, "")
+	own[INDICES] = gpu.create_bytes(g, gpu.INDEX, [0, 0, 1, 0, 2, 0], 0, "")
+	return own[CORNERS]!=0&&own[INDICES]!=0
+}
+
+fn drop(g: gpu.Gpu, own: [u32]) {
+	if own[PIPE]!=0 { draw.destroy_pipeline(g, int(own[PIPE])) }
+	if own[SHADER]!=0 { draw.destroy_shader(g, int(own[SHADER])) }
+	if own[CORNERS]!=0 { gpu.destroy_buffer(g, int(own[CORNERS])) }
+	if own[INDICES]!=0 { gpu.destroy_buffer(g, int(own[INDICES])) }
+	for i in 0..OWN { own[i] = 0 }
+}
+
+// Inside the pass of page_feedback.
+fn seek(g: gpu.Gpu, own: [u32], depth, w, h: int, block: [f32]) -> bool {
+	draw.viewport(g, 0, 0, w, h)
+	draw.scissor(g, 0, 0, w, h)
+	if !draw.set_pipeline_checked(g, int(own[PIPE])) { return false }
+	draw.set_vertices(g, int(own[CORNERS]), 0)
+	draw.set_indices(g, int(own[INDICES]), 0)
+	draw.set_texture(g, 0, depth)
+	draw.set_floats(g, 0, block)
+	return draw.draw_checked(g, 3, 0, 0, 1, true)&&gpu.healthy(g)
+}

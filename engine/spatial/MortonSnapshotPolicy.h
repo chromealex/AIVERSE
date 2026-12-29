@@ -1,4 +1,5 @@
 #pragma once
+// What a tree on the graphics device needs after a change: engine/fledge/morton_routes.fdg.
 #include <cstdint>
 
 namespace nemi::spatial {
@@ -14,9 +15,6 @@ struct MortonSnapshotStamp {
     bool valid()const {
         return scene&&storage&&topology&&geometry&&count&&previousGeometry<geometry;
     }
-    bool sameTopology(const MortonSnapshotStamp& b)const{
-        return scene==b.scene&&storage==b.storage&&topology==b.topology&&count==b.count;
-    }
 };
 struct MortonSnapshotUpdate {
     MortonSnapshotStamp stamp{};
@@ -26,24 +24,8 @@ struct MortonSnapshotUpdate {
 
 // Pure routing: cacheReady means exact retained handles and domain match.
 // A complete dirty list is relative to previousGeometry, not any older
-// revision. Revision gaps use a full refit; rollback rebuilds. Dirty
-// threshold is an explicit heuristic, not measured hardware performance.
-inline MortonSnapshotRoute chooseMortonSnapshotRoute(
-    bool cacheReady,const MortonSnapshotStamp& old,const MortonSnapshotUpdate& next){
-    const auto& s=next.stamp;
-    if(!s.valid()||next.dirtyCount>s.count)return MortonSnapshotRoute::Refused;
-    if(!cacheReady||!old.sameTopology(s)||next.forceRebuild||s.geometry<old.geometry)
-        return MortonSnapshotRoute::Rebuild;
-    if(s.geometry==old.geometry){
-        if(next.dirtyCount)return MortonSnapshotRoute::Refused;
-        return MortonSnapshotRoute::Reuse;
-    }
-    if(next.completeDirty&&s.previousGeometry==old.geometry){
-        if(!next.dirtyCount)return MortonSnapshotRoute::Reuse;
-        if(next.dirtyCount<=s.count/8u)return MortonSnapshotRoute::DirtyRefit;
-    }
-    return MortonSnapshotRoute::FullRefit;
-}
+// revision. Revision gaps use a full refit; rollback rebuilds.
+MortonSnapshotRoute chooseMortonSnapshotRoute(bool cacheReady,const MortonSnapshotStamp& old,const MortonSnapshotUpdate& next);
 
 // Single outstanding submission, including partial failure. Never wait
 // implicitly or permit an unknown completion value to retire a lease.

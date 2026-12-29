@@ -8,6 +8,7 @@
 #include "apps/studio-native/StudioHumanCharacterBuild.h"
 #include "apps/studio-native/StudioHumanLookDocument.h"
 #include "apps/studio-native/StudioHumanPackage.h"
+#include "apps/editor/fledge/EditorOps.h"
 #include "engine/character/vivid/HumanFaceShape.h"
 #include "engine/character/vivid/HumanWardrobe.h"
 #include "engine/character/vivid/MetaHumanAdapter.h"
@@ -24,6 +25,29 @@
 #include <utility>
 
 namespace nemi::studio {
+
+namespace {
+// The rules of these requests (human_requests.fdg).
+Json rule(const char* what, const Json& params) { return fledge::editorStep("human_requests", what, params)["result"]; }
+// The identity and the kind of the files that a wardrobe names by their paths.
+Json wardrobeAssets(const StudioAssetCatalog& catalog, const Json& recipe) {
+    Json out = Json::object();
+    const auto add = [&](const std::string& path) {
+        if (path.empty() || out.has(path)) return;
+        const auto asset = catalog.byPath(path);
+        if (!asset) return;
+        Json row = Json::object();
+        row.set("guid", Json::string(asset->guid));
+        row.set("importer", Json::string(asset->importer));
+        out.set(path, std::move(row));
+    };
+    for (const auto& item : recipe["items"].items()) {
+        add(item.getStr("asset"));
+        for (const auto& mask : item["masks"].items()) add(mask.getStr("texture"));
+    }
+    return out;
+}
+} // namespace
 
 void StudioHumanCreatorStateDeleter::operator()(StudioHumanCreatorState* state) const noexcept { delete state; }
 
@@ -83,9 +107,8 @@ void StudioSession::dispatchHuman(const std::string& method, const Json& params,
                 const auto path=(std::filesystem::path(source).parent_path()/"wardrobe.json").generic_string();
                 if(!reader(path,bytes)||bytes.size()>128*1024)throw std::runtime_error("No valid wardrobe.json beside this model");
                 auto recipe=Json::parse(bytes);vivid::validateHumanWardrobe(recipe);
-                if(recipe.has("sockets"))for(size_t i=0;i<recipe["sockets"].size();++i){auto& socket=recipe.member("sockets").at(i);for(const auto* field:{"translation","rotation","scale"})if(!socket.has(field))socket.set(field,Json::parse(std::string(field)=="scale"?"[1,1,1]":"[0,0,0]"));}
-                for(size_t i=0;i<recipe["items"].size();++i){auto& item=recipe.member("items").at(i);for(const auto* field:{"translation","rotation","scale"})if(!item.has(field))item.set(field,Json::parse(std::string(field)=="scale"?"[1,1,1]":"[0,0,0]"));if(!item.has("finish"))item.set("finish",Json::string("source"));auto asset=catalog.byPath(item.getStr("asset"));if(!asset||asset->importer!="model")throw std::runtime_error("Wardrobe model not found in project");item.set("asset",Json::string(asset->guid));for(size_t j=0;j<item["masks"].size();++j){auto& mask=item.member("masks").at(j);auto texture=catalog.byPath(mask.getStr("texture"));if(!texture||texture->importer!="texture")throw std::runtime_error("Wardrobe mask not found in project");mask.set("texture",Json::string(texture->guid));}}
-                reply.set("result",recipe);
+                auto asked=Json::object();asked.set("assets",wardrobeAssets(catalog,recipe));asked.set("recipe",std::move(recipe));
+                reply.set("result",rule("recipe",asked));
             } else if(method=="studio.humanWardrobeInfo") {
                 // Importing a full character takes seconds: answer repeat
                 // questions from a cache keyed by path + file time.
@@ -159,26 +182,16 @@ void StudioSession::dispatchHuman(const std::string& method, const Json& params,
         // "To the game": the built character becomes an RTS unit type
         // (view.model) and, when a map is open, one unit is placed.
         if(ws_.project.dir.empty())throw std::runtime_error("Open a project first");
-        const std::string type=params.getStr("type");
-        if(type.empty()||type.size()>48||!std::all_of(type.begin(),type.end(),[](unsigned char c){return std::isalnum(c)||c=='_';})||std::isdigit((unsigned char)type[0]))
-            throw std::invalid_argument("Имя типа: латиница, цифры и _ (до 48 символов)");
-        const std::string asset=params.getStr("path");
+        rule("type",params);
+        const std::string type=params.getStr("type"),asset=params.getStr("path");
         namespace fs=std::filesystem;
         const fs::path relative(asset);
-        if(asset.empty()||relative.is_absolute()||asset.find("..")!=std::string::npos||(relative.extension()!=".glb"&&relative.extension()!=".gltf"))
-            throw std::invalid_argument("Нужна модель персонажа .glb из content");
         const fs::path file=studioContentRoot(ws_.project.dir)/relative;
         if(!fs::is_regular_file(file))throw std::runtime_error("Модель персонажа не найдена: "+asset);
         const auto viewPath=fs::relative(file,fs::path(ws_.project.dir)).generic_string();
-        auto view=Json::object();view.set("model",Json::string(viewPath));view.set("height",Json::number(1.8));
-        auto def=Json::object();def.set("view",view);
-        if(ws_.project.rules.findType(type)<0){
-            def.set("name",Json::string(params.getStr("name").empty()?type:params.getStr("name")));
-            auto move=Json::object();move.set("speed",Json::number(3.));def.set("move",move);
-            auto health=Json::object();health.set("max",Json::number(100.));def.set("health",health);
-        }
-        auto value=Json::object();value.set(type,def);
-        auto args=Json::object();args.set("path",Json::string("types"));args.set("value",value);
+        auto args=Json::object();args.set("type",params["type"]);args.set("name",Json::string(params.getStr("name")));args.set("model",Json::string(viewPath));
+        args.set("known",Json::fromBool(ws_.project.rules.findType(type)>=0));
+        args=rule("record",args);
         const Json merged=ws_.call("rules_merge",args,"studio");
         if(merged.has("error"))throw std::runtime_error(merged.getStr("error"));
         bool placed=false;
@@ -207,30 +220,21 @@ void StudioSession::dispatchHuman(const std::string& method, const Json& params,
         if(fs::is_symlink(fs::symlink_status(sidecar)))throw std::runtime_error("Clip sidecar cannot be a symlink");
         Json doc=Json::object();
         if(fs::is_regular_file(sidecar)){std::ifstream in(sidecar,std::ios::binary);std::string b((std::istreambuf_iterator<char>(in)),{});if(b.size()>256*1024)throw std::runtime_error("Clip sidecar too large");doc=Json::parse(b);}
-        if(!doc.has("format")){doc.set("format",Json::string("aiverse-clips"));doc.set("version",Json::number(int64_t(1)));doc.set("keepSource",Json::fromBool(true));doc.set("clips",Json::array());}
-        auto write=[&]{{std::ofstream out(sidecar.string()+".pending",std::ios::binary|std::ios::trunc);out<<doc.dump(2)<<"\n";if(!out)throw std::runtime_error("Cannot write clip sidecar");}fs::rename(sidecar.string()+".pending",sidecar);facialPreview_.reload();};
+        auto asked=Json::object();
+        auto write=[&](const Json& next){{std::ofstream out(sidecar.string()+".pending",std::ios::binary|std::ios::trunc);out<<next.dump(2)<<"\n";if(!out)throw std::runtime_error("Cannot write clip sidecar");}fs::rename(sidecar.string()+".pending",sidecar);facialPreview_.reload();doc=next;};
+        asked.set("doc",doc);asked.set("name",Json::string(params.getStr("name")));
         if(method=="studio.humanClipAdd") {
-            std::string file=params.getStr("file");const std::string name=params.getStr("name");
+            std::string file=params.getStr("file");
             if(!file.empty()&&file.find('/')==std::string::npos&&!fs::is_regular_file(content/file)){ // a GUID from the asset picker
                 StudioAssetCatalog catalog(ws_.project.dir);catalog.rebuild();file=StudioFacialPreviewBinding::checkedModelPath(catalog,file);}
             const fs::path rel(file);
-            if(file.empty()||rel.is_absolute()||file.find("..")!=std::string::npos||!fs::is_regular_file(content/rel))throw std::invalid_argument("Выберите файл анимации из content");
-            if(name.empty()||name.size()>64)throw std::invalid_argument("Имя клипа: 1..64 символа");
-            if(doc["clips"].size()>=64)throw std::runtime_error("Не больше 64 клипов");
-            for(const auto& c:doc["clips"].items())if(c.getStr("name")==name)throw std::runtime_error("Клип «"+name+"» уже есть");
-            auto c=Json::object();c.set("name",Json::string(name));
-            c.set("file",Json::string(fs::relative(content/rel,model.parent_path()).generic_string()));
-            if(!params.getStr("clip").empty())c.set("clip",Json::string(params.getStr("clip")));
-            doc.member("clips").push(c);write();
-        } else if(method=="studio.humanClipRemove") {
-            auto& list=doc.member("clips").itemsMut();const auto before=list.size();
-            std::erase_if(list,[&](const Json& c){return c.getStr("name")==params.getStr("name")&&c.has("file");});
-            if(list.size()==before)throw std::runtime_error("Нет такого внешнего клипа");
-            write();
-        }
-        auto result=Json::object();auto ext=Json::array();
-        for(const auto& c:doc["clips"].items())if(c.has("file")){auto e=Json::object();e.set("name",c["name"]);e.set("file",c["file"]);ext.push(e);}
-        result.set("external",ext);reply.set("result",std::move(result));
+            const bool there=!file.empty()&&!rel.is_absolute()&&file.find("..")==std::string::npos&&fs::is_regular_file(content/rel);
+            asked.set("file",Json::string(file));asked.set("there",Json::fromBool(there));asked.set("clip",Json::string(params.getStr("clip")));
+            if(there)asked.set("beside",Json::string(fs::relative(content/rel,model.parent_path()).generic_string()));
+            write(rule("clip_add",asked));
+        } else if(method=="studio.humanClipRemove") write(rule("clip_remove",asked));
+        asked.set("doc",doc);
+        reply.set("result",rule("clip_list",asked));
     } else if(method=="studio.humanRuler") {
         facialPreview_.showRuler=params.getBool("enabled");
         auto result=Json::object();result.set("enabled",Json::fromBool(facialPreview_.showRuler));reply.set("result",std::move(result));
@@ -238,28 +242,25 @@ void StudioSession::dispatchHuman(const std::string& method, const Json& params,
         // Before/after: show the untouched source model while held.
         reply.set("result",facialPreview_.setCompareOriginal(params.getBool("original")));
     } else if(method=="studio.humanCamera") {
-        const auto view=params.getStr("view");
-        if(view!="face"&&view!="torso"&&view!="full")throw std::invalid_argument("Camera view is face, torso or full");
-        facialPreview_.cameraView=view;++facialPreview_.cameraSerial;
-        auto result=Json::object();result.set("view",Json::string(view));reply.set("result",std::move(result));
+        auto result=rule("camera",params);
+        facialPreview_.cameraView=result.getStr("view");++facialPreview_.cameraSerial;
+        reply.set("result",std::move(result));
     } else if(method=="studio.humanSculpt" || method=="studio.humanSculptStroke" || method=="studio.humanSculptUndo") {
         if(ws_.project.dir.empty())throw std::runtime_error("Open a project first");
         if(method=="studio.humanSculpt") {
             auto next=sculpt_;
-            if(params.has("enabled"))next.armed=params.getBool("enabled");
-            if(params.has("radius")){const double r=params["radius"].toDouble(-1);if(!(r>=.01&&r<=1))throw std::invalid_argument("Brush radius must be 0.01..1");next.radius=float(r);}
-            if(params.has("strength")){const double v=params["strength"].toDouble(-1);if(!(v>0&&v<=.25))throw std::invalid_argument("Brush strength must be 0..0.25");next.strength=float(v);}
-            if(params.has("mode")){const auto m=params.getStr("mode");if(m!="push"&&m!="pull")throw std::invalid_argument("Brush mode is push or pull");next.pull=m=="pull";}
-            if(params.has("symmetry"))next.symmetry=params.getBool("symmetry");
-            if(next.armed && (!facialPreview_.face() || facialPreview_.face()->meshes.empty()))
-                throw std::runtime_error("Сначала выберите меши лица: «Лицо → Пропорции и импорт»");
+            auto asked=Json::object();asked.set("params",params);asked.set("armed",Json::fromBool(sculpt_.armed));
+            asked.set("face",Json::fromBool(facialPreview_.face()&&!facialPreview_.face()->meshes.empty()));
+            const auto change=rule("brush",asked);
+            next.armed=change.getBool("armed",next.armed);next.pull=change.getBool("pull",next.pull);next.symmetry=change.getBool("symmetry",next.symmetry);
+            if(change.has("radius"))next.radius=float(change["radius"].toDouble());
+            if(change.has("strength"))next.strength=float(change["strength"].toDouble());
             if(next.armed)next.regionPick=false;
             sculpt_=next;
         } else if(method=="studio.humanSculptStroke") {
             // Sent by the native viewport after a hit test on the face meshes.
-            auto vec=[&](const char* key){const auto& a=params[key];
-                if(!a.isArray()||a.size()!=3||!a[0].isNumber()||!a[1].isNumber()||!a[2].isNumber())throw std::invalid_argument(std::string("Sculpt ")+key+" must be [x,y,z]");
-                return render::float3{float(a[0].toDouble()),float(a[1].toDouble()),float(a[2].toDouble())};};
+            rule("stroke",params);
+            const auto vec=[&](const char* key){const auto& a=params[key];return render::float3{float(a[0].toDouble()),float(a[1].toDouble()),float(a[2].toDouble())};};
             vivid::HumanFaceHit hit;hit.point=vec("point");hit.normal=vec("normal");
             const auto stroke=vivid::humanSculptLandmark(hit,sculpt_.radius,sculpt_.pull?-sculpt_.strength:sculpt_.strength);
             facialPreview_.sculptStroke(stroke);
@@ -282,23 +283,21 @@ void StudioSession::dispatchHuman(const std::string& method, const Json& params,
         // the full creator state so the window can redraw from one reply.
         std::string error;bool ok=true;
         auto creatorNum=[&](const char* key,double lo,double hi)->double {
-            const auto& v=params[key];
-            if(!v.isNumber()||!std::isfinite(v.toDouble())||v.toDouble()<lo||v.toDouble()>hi)
-                throw std::invalid_argument(std::string("Human Creator: invalid ")+key);
-            return v.toDouble();
+            auto asked=Json::object();asked.set("params",params);asked.set("key",Json::string(key));
+            asked.set("low",Json::number(lo));asked.set("high",Json::number(hi));
+            rule("bounded",asked);
+            return params[key].toDouble();
         };
-        const std::string which=params.getStr("target","dna");
         if(method=="studio.humanCreatorInfo") {
         } else if(method=="studio.humanCreatorSet") {
             ok=humanCreator_.set(params.getStr("key"),params["value"],&error);
         } else if(method=="studio.humanCreatorPreset") {
             ok=humanCreator_.preset(params.getStr("id"),&error);
         } else if(method=="studio.humanCreatorUndo" || method=="studio.humanCreatorRedo") {
-            const bool undo=method=="studio.humanCreatorUndo";
+            const bool undo=method=="studio.humanCreatorUndo";const auto which=rule("back",params).str();
             if(which=="dna")ok=undo?humanCreator_.undo():humanCreator_.redo();
             else if(which=="rig")ok=undo?humanCreator_.rigUndo():humanCreator_.rigRedo();
-            else if(which=="skin")ok=undo?humanCreator_.skinUndo():humanCreator_.skinRedo();
-            else throw std::invalid_argument("Human Creator: undo target must be dna, rig or skin");
+            else ok=undo?humanCreator_.skinUndo():humanCreator_.skinRedo();
             if(!ok)error="Nothing to "+std::string(undo?"undo":"redo");
         } else if(method=="studio.humanCreatorRoute") {
             const auto index=std::size_t(creatorNum("index",0,256));
@@ -306,8 +305,7 @@ void StudioSession::dispatchHuman(const std::string& method, const Json& params,
             else ok=humanCreator_.setRoute(index,params.getStr("channel"),params.getStr("target"),creatorNum("gain",0,4),&error);
         } else if(method=="studio.humanCreatorRig") {
             const auto& t=params["translation"];
-            if(!t.isArray()||t.size()!=3||!t[0].isNumber()||!t[1].isNumber()||!t[2].isNumber())
-                throw std::invalid_argument("Human Creator: translation must be [x,y,z]");
+            rule("shift",params);
             ok=humanCreator_.setRig(params.getStr("node"),{float(t[0].toDouble()),float(t[1].toDouble()),float(t[2].toDouble())},&error);
         } else if(method=="studio.humanCreatorSkin") {
             const auto vertex=std::uint32_t(creatorNum("vertex",0,double(std::numeric_limits<std::uint32_t>::max())));
@@ -364,19 +362,12 @@ void StudioSession::dispatchHuman(const std::string& method, const Json& params,
             reply.set("result",readStudioHumanLookThumbnails(ws_.project.dir));
         } else if(method=="studio.humanAppearanceSave") {
             auto preset=vivid::HumanLookPreset{requestedLook(),{},Json()};
-            if(params.has("modelGuid") || params.has("face")) {
-                preset.modelGuid=params.getStr("modelGuid");
-                if(preset.modelGuid.empty() || !params.has("face"))
-                    throw std::invalid_argument("Supply both modelGuid and face");
-                preset.face=params["face"];
-            }
-            (void)vivid::HumanAppearance::fromJson(preset.look);
             const auto name=params.getStr("name");
-            if(std::filesystem::exists(studioHumanLookFile(ws_.project.dir,name))) {
-                const auto previous=readStudioHumanLook(ws_.project.dir,name);
-                if(previous.has("modelGuid") && previous.getStr("modelGuid")!=preset.modelGuid)
-                    throw std::invalid_argument("Preset belongs to a different model. Choose a new name.");
-            }
+            auto asked=Json::object();asked.set("params",params);
+            if(std::filesystem::exists(studioHumanLookFile(ws_.project.dir,name)))asked.set("previous",readStudioHumanLook(ws_.project.dir,name));
+            preset.modelGuid=rule("look",asked).str();
+            if(params.has("face"))preset.face=params["face"];
+            (void)vivid::HumanAppearance::fromJson(preset.look);
             reply.set("result",saveStudioHumanLook(ws_.project.dir,params.getStr("name"),preset.document()));
         } else if(method=="studio.humanAppearanceLoad") {
             auto result=readStudioHumanLook(ws_.project.dir,params.getStr("name"));
@@ -387,9 +378,7 @@ void StudioSession::dispatchHuman(const std::string& method, const Json& params,
             reply.set("result",listStudioHumanLooks(ws_.project.dir));
         } else {
             if(method=="studio.humanAppearanceApply") {
-                const auto& rev=params["revision"];
-                if(!rev.isNumber() || rev.toDouble()<0 || rev.toDouble()!=double(rev.integer()))
-                    throw std::invalid_argument("Invalid appearance revision");
+                const auto rev=rule("revision",params);
                 StudioAssetCatalog catalog(ws_.project.dir);catalog.rebuild();
                 facialPreview_.bindAppearance(catalog,params.getStr("guid"),uint64_t(rev.integer()),requestedLook(),params.has("face")?&params["face"]:nullptr);
             }

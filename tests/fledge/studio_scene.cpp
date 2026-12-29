@@ -1,4 +1,5 @@
 // The Scene view of Studio: what the pointer meets (Picking.h), the handles of the selected object and the camera (Handles.h).
+#include "apps/editor/fledge/FlatMarks.h"
 #include "apps/editor/fledge/Handles.h"
 #include "apps/editor/fledge/Picking.h"
 #include "tests/TestCheck.h"
@@ -153,9 +154,35 @@ void behindPlanet() {
         NEMI_TEST_CHECK(!fledge::shellHides({0, 0, 5}, {0, 0, -1}, flat, {2, 0, -3}, .1f, inner));
     }
 }
+
+void marks() {
+    render::Camera camera;
+    camera.target = {};
+    camera.distance = 20;
+    const fledge::HandleView view(camera, 800, 600);
+    using enum fledge::MarkKind;
+    const fledge::FlatMark all[] = {{{0, 0, 0}, {2, 0, 0}, 2, 0, 1, Line}, {{0, 0, 0}, {}, 2, 7, 2, Ring}, {{0, 0, 0}, {2, 0, 0}, 2, 0, 3, Arrow},
+                                    {{0, 0, 0}, {}, 2, 4, 4, Cross}, {{5, 5, 0}, {50, 5, 0}, 4, 0, 5, Stroke}};
+    const auto drawn = fledge::markDrawing(view, all);
+    NEMI_TEST_CHECK(drawn.size() == 2 + 32 + 3 + 4 + 2);
+    NEMI_TEST_CHECK(drawn.back().color == 5 && near(drawn.back().ax, 5) && near(drawn.back().ay, 7));
+    const auto ground = fledge::brushDrawing(view, {{0, 0, 0}, 3, 0, 0}), ball = fledge::brushDrawing(view, {{0, 0, 0}, 3, 1, 1});
+    NEMI_TEST_CHECK(!ground.empty() && ball.size() > 2 * ground.size());
+    float3 corners[8];
+    for (int i = 0; i < 8; ++i) corners[i] = {float(i & 1), float(i >> 1 & 1), float(i >> 2)};
+    NEMI_TEST_CHECK(fledge::boxDrawing(view, corners).size() == 24);
+    NEMI_TEST_CHECK(fledge::marqueeDrawing(800, 600, .5f, .5f, .1f, .2f).size() == 10);
+    const float lamp[] = {1, 2, 3, 50};
+    const auto lines = fledge::lightLines(lamp);
+    NEMI_TEST_CHECK(lines.size() == 3 && lines[0].a.x == -1 && lines[0].b.x == 3);
+    const fledge::NatureArrow still[] = {{{0, 0, 0}, 0, 0, .5f, 1}};
+    NEMI_TEST_CHECK(fledge::natureLines(still).size() == 8);
+    NEMI_TEST_CHECK(fledge::borderColor('a', true) == 0xffffd77d && near(fledge::flashAt(1).lift, .35f));
+}
 } // namespace
 
 int main() {
+    marks();
     pulls();
     behindPlanet();
     others();

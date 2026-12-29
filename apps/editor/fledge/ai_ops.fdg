@@ -1,0 +1,269 @@
+// Plans of AI (GOAP, HTN, trees of behavior) and frozen models, for agents and Studio. The host reads and checks a document with the library of
+// behavior and keeps the history of files, see apps/editor/core/AiGraphOps.cpp; here are the names, the guards and the answers.
+use game_data as data
+use ops
+
+const _NAME = "AI graph name: 1..64 letters, digits, underscore or hyphen"
+const _KINDS = @"{""ok"":true,""schema"":1,""kinds"":[""goap"",""htn"",""tree""],"+
+	@"""nodeKinds"":[""sequence"",""selector"",""condition"",""intent""],""maxDefinitions"":1024,""maxNodes"":1024,""maxBytes"":262144,"+
+	@"""livingProfiles"":{""maxProfiles"":256,""traits"":[""caution"",""sociability"",""ambition"",""curiosity"",""compassion"",""discipline""],"+
+	@"""setupOnly"":true},""runtimeBinding"":""explicit native project setup""}"
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "ai."+what, with)
+
+fn _param(a: ops.Ask, key: str) -> data.Node = data.member(a.params, key)
+
+fn _plain(name: str) -> bool {
+	if name==""||len(name)>64 { return false }
+	return all(data.bytes_of(name), c => c>='0'&&c<='9'||c>='a'&&c<='z'||c>='A'&&c<='Z'||c=='_'||c=='-')
+}
+
+fn _name(a: ops.Ask) -> str! {
+	ops.project(a, "Open a project first")?
+	let name = ops.text_param(a, "name", "")
+	if !_plain(name) { fail(_NAME) }
+	return name
+}
+
+fn _lifetime(a: ops.Ask) -> data.Node = data.member(a.around, "lifetime")
+
+fn _guard(a: ops.Ask) -> ! {
+	let known = _param(a, "expectedProjectLifetime")
+	if known.kind!=data.TEXT||known.text!=_lifetime(a).text { fail("AI project changed; reload graph list") }
+}
+
+fn _file(name: str, model: bool) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "name", data.text_of(name))
+	data.put(out, "model", ops.truth(model))
+	return out
+}
+
+fn _list(a: ops.Ask, model: bool) -> data.Node! {
+	ops.project(a, "Open a project first")?
+	if let found = ops.answer(a) {
+		let names = filter(map(found.items, x => x.text), x => _plain(x))
+		sort(names)
+		if len(names)>1024 { fail(model ? "AI model list exceeds 1024 assets" : "AI graph list exceeds 1024 assets") }
+		let out = data.new_object()
+		data.put(out, "ok", ops.truth(true))
+		data.put(out, model ? "models" : "graphs", ops.words(names))
+		data.put(out, "projectLifetime", _lifetime(a))
+		return ops.result(out)
+	}
+	return _ask("names", ops.truth(model))
+}
+
+fn _get(a: ops.Ask, model: bool) -> data.Node! {
+	let name = _name(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("read", _file(name, model)) }
+	if len(got)==1 { return _check(got[0], model) }
+	data.put(got[1], "original", got[0])
+	data.put(got[1], "name", data.text_of(name))
+	return ops.result(got[1])
+}
+
+fn _check(document: data.Node, model: bool) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "document", document)
+	return _ask(model ? "model" : "graph", with)
+}
+
+// The graph of the parameters, as an object or as a text that stays with the host.
+fn _check_given(a: ops.Ask) -> data.Node! {
+	if ops.has_param(a, "graph")==ops.has_param(a, "text") { fail("Provide exactly one graph object or JSON text") }
+	if !ops.has_param(a, "text") { return _check(_param(a, "graph"), false) }
+	if _param(a, "text").kind!=data.TEXT { fail("AI graph text exceeds 256 KiB or is not a string") }
+	let with = data.new_object()
+	data.put(with, "from", data.text_of("text"))
+	return _ask("graph", with)
+}
+
+fn _validate(a: ops.Ask, model: bool) -> data.Node! {
+	if let checked = ops.answer(a) { return ops.result(checked) }
+	return model ? _check(_param(a, "model"), true) : _check_given(a)
+}
+
+// Writes the checked document if the file is still what the caller has seen.
+fn _publish(a: ops.Ask, name: str, model: bool) -> data.Node! {
+	let got = ops.answers(a)
+	let part = model ? "model" : "graph"
+	let next = data.member(got[0], part)
+	if len(got)==1 {
+		let with = _file(name, model)
+		data.put(with, "document", next)
+		data.put(with, "expected", _param(a, "expected"))
+		return _ask("publish", with)
+	}
+	let out = got[0]
+	let changed = data.member(got[1], "changed")
+	if model { data.put(out, "changed", changed) } // in the order that callers know
+	data.put(out, "historyRecorded", data.member(got[1], "recorded"))
+	data.put(out, "changed", changed)
+	if model { data.put(out, "name", _param(a, "name")) }
+	data.put(out, "original", next)
+	data.put(out, "name", _param(a, "name"))
+	let step = ops.result(out)
+	if changed.text!="true" { return step }
+	data.put(step, "kind", data.text_of("project"))
+	return ops.noted(step, model ? "AI model published" : "AI graph saved")
+}
+
+fn _graph_set(a: ops.Ask) -> data.Node! {
+	_guard(a)?
+	if !ops.has_param(a, "expected") { fail("Explicit original graph or null required") }
+	if len(ops.answers(a))==0 { return _check_given(a) }
+	return _publish(a, _name(a)?, false)
+}
+
+fn _model_set(a: ops.Ask) -> data.Node! {
+	_guard(a)?
+	for x in a.params.names {
+		if !contains(split("name model expected expectedProjectLifetime confirmed", " "), x) { fail("model publication."+x+": unknown field") }
+	}
+	if _param(a, "name").kind!=data.TEXT||!ops.has_param(a, "expected")||!ops.flag_param(a, "confirmed") {
+		fail("Explicit confirmed model publication and original (or null) required")
+	}
+	if len(ops.answers(a))==0 { return _check(_param(a, "model"), true) }
+	return _publish(a, _name(a)?, true)
+}
+
+fn _history_status(a: ops.Ask) -> data.Node! {
+	ops.project(a, "Open a project first")?
+	if let found = ops.answer(a) {
+		if found.kind==data.OBJECT { return ops.result(found) }
+		let out = data.new_object()
+		data.put(out, "ok", ops.truth(true))
+		data.put(out, "available", ops.truth(false))
+		data.put(out, "reason", data.text_of("Asset History owner is not installed in this host"))
+		data.put(out, "projectLifetime", _lifetime(a))
+		return ops.result(out)
+	}
+	return _ask("history", data.nothing())
+}
+
+fn _history_step(a: ops.Ask) -> data.Node! {
+	_guard(a)?
+	let direction = ops.text_param(a, "direction", "")
+	if len(a.params.names)!=4||!ops.flag_param(a, "confirmed")||ops.text_param(a, "expectedVersion", "")==""||direction!="undo"&&direction!="redo" {
+		fail("Confirm AI history direction against the current version")
+	}
+	if let done = ops.answer(a) {
+		if done.kind!=data.OBJECT { fail("Asset History owner is not installed in this host") }
+		return ops.result(done)
+	}
+	return _ask("history", a.params)
+}
+
+fn _train(a: ops.Ask) -> data.Node! {
+	if let done = ops.answer(a) { return ops.result(done) }
+	return _ask("train", a.params)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "ai_policy_train",
+			about: "Train a detached frozen integer policy from an explicit dataset offline. Returns model JSON and training-set "+
+				"match counts; never writes files or changes a running model.",
+			schema: @"{""properties"":{""model"":{""type"":""object""},""dataset"":{""type"":""object""},"+
+				@"""epochs"":{""type"":""integer"",""minimum"":1,""maximum"":16},""rate"":{""type"":""integer"",""minimum"":1,"+
+				@"""maximum"":100}},""required"":[""model"",""dataset"",""epochs"",""rate""],""additionalProperties"":false}",
+			needs: "",
+			run: _train,
+		},
+		ops.Op {
+			name: "ai_model_list",
+			about: "List published frozen AI models; includes project lifetime for guarded publication.",
+			schema: @"{""additionalProperties"":false,""properties"":{}}",
+			needs: "lifetime",
+			run: a => _list(a, true),
+		},
+		ops.Op {
+			name: "ai_model_get",
+			about: "Read a validated frozen model, canonical identity and original for optimistic publication.",
+			schema: @"{""properties"":{""name"":{""type"":""string""}},""required"":[""name""],""additionalProperties"":false}",
+			needs: "",
+			run: a => _get(a, true),
+		},
+		ops.Op {
+			name: "ai_model_validate",
+			about: "Validate a detached frozen model and return its canonical content hash.",
+			schema: @"{""properties"":{""model"":{""type"":""object""}},""required"":[""model""],""additionalProperties"":false}",
+			needs: "",
+			run: a => _validate(a, true),
+		},
+		ops.Op {
+			name: "ai_model_set",
+			about: "Explicitly publish a validated frozen model to ai-models with shared Asset History; never activates it in a "+
+				"running simulation.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""model"":{""type"":""object""},"+
+				@"""expected"":{""type"":[""object"",""null""]},""expectedProjectLifetime"":{""type"":""string""},"+
+				@"""confirmed"":{""type"":""boolean""}},""required"":[""name"",""model"",""expected"",""expectedProjectLifetime"","+
+				@"""confirmed""],""additionalProperties"":false}",
+			needs: "lifetime",
+			run: _model_set,
+		},
+		ops.Op {
+			name: "ai_graph_list",
+			about: "List AI planning assets in the current project; includes project lifetime for guarded writes.",
+			schema: @"{""additionalProperties"":false,""properties"":{}}",
+			needs: "lifetime",
+			run: a => _list(a, false),
+		},
+		ops.Op {
+			name: "ai_graph_get",
+			about: "Read a validated AI planning asset and its original document for optimistic save.",
+			schema: @"{""properties"":{""name"":{""type"":""string""}},""required"":[""name""],""additionalProperties"":false}",
+			needs: "",
+			run: a => _get(a, false),
+		},
+		ops.Op {
+			name: "ai_graph_validate",
+			about: "Validate and canonicalize GOAP, HTN, BT and optional Living World setup profiles without writing or executing.",
+			schema: @"{""properties"":{""graph"":{""type"":""object""},""text"":{""type"":""string"",""maxLength"":262144}},"+
+				@"""oneOf"":[{""required"":[""graph""]},{""required"":[""text""]}],""additionalProperties"":false}",
+			needs: "held:text",
+			run: a => _validate(a, false),
+		},
+		ops.Op {
+			name: "ai_graph_catalog",
+			about: "Discover native AI graph kinds and BT node kinds; runtime bindings are project-owned.",
+			schema: @"{""additionalProperties"":false,""properties"":{}}",
+			needs: "",
+			run: _ => ops.result(data.parse(_KINDS)?),
+		},
+		ops.Op {
+			name: "ai_graph_history_status",
+			about: "Read the shared Asset History cursor and whether its next undo/redo boundary is an AI graph. Never skips "+
+				"unrelated assets.",
+			schema: @"{""additionalProperties"":false,""properties"":{}}",
+			needs: "lifetime",
+			run: _history_status,
+		},
+		ops.Op {
+			name: "ai_graph_history_step",
+			about: "Undo or redo the exact current AI graph boundary in the shared Asset History. Requires explicit confirmation "+
+				"and a fresh status version and project lifetime.",
+			schema: @"{""properties"":{""direction"":{""type"":""string"",""enum"":[""undo"",""redo""]},"+
+				@"""expectedVersion"":{""type"":""string""},""expectedProjectLifetime"":{""type"":""string""},"+
+				@"""confirmed"":{""type"":""boolean""}},""required"":[""direction"",""expectedVersion"","+
+				@"""expectedProjectLifetime"",""confirmed""],""additionalProperties"":false}",
+			needs: "lifetime",
+			run: _history_step,
+		},
+		ops.Op {
+			name: "ai_graph_set",
+			about: "Validate and save AI asset. Requires current project lifetime and original graph (null for create only). Does "+
+				"not apply to live simulation.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""graph"":{""type"":""object""},""text"":{""type"":""string"","+
+				@"""maxLength"":262144},""expected"":{""type"":[""object"",""null""]},"+
+				@"""expectedProjectLifetime"":{""type"":""string""}},""required"":[""name"",""expected"","+
+				@"""expectedProjectLifetime""],""oneOf"":[{""required"":[""graph""]},{""required"":[""text""]}],"+
+				@"""additionalProperties"":false}",
+			needs: "held:text lifetime",
+			run: _graph_set,
+		},
+	]
+}

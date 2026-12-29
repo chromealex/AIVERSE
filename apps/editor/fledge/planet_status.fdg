@@ -1,0 +1,146 @@
+// The line under the picture of a planet in Studio: what is drawn, what of the running game is there and what did not fit.
+// The host is apps/studio-native/StudioScene.cpp: it adds the texts to its line.
+// GPU-TWIN: exempt — a text for a person.
+// SIMD: exempt — as above.
+use game_data as data
+use ops
+
+fn _on(at: data.Node, name: str) -> bool = data.member(at, name).kind==data.TRUTH&&data.member(at, name).text=="true"
+
+fn _whole(at: data.Node, name: str) -> str = str(ops.whole_of(data.member(at, name), 0))
+
+struct _Layer {
+	name, there, away: str
+}
+
+// In the order of the line.
+fn _layers() -> [_Layer] = [
+	_Layer { name: "society", there: "SOCIETY knowledge / trust / triggers", away: "SOCIETY unavailable" },
+	_Layer { name: "circuit", there: "CIRCUIT power / logic state", away: "CIRCUIT unavailable" },
+	_Layer { name: "crowd", there: "CROWD reservations / native routes", away: "CROWD unavailable" },
+	_Layer { name: "echo", there: "ECHO acoustic graph / hearing", away: "ECHO unavailable" },
+	_Layer { name: "morph", there: "MORPH bound node displacement", away: "MORPH unavailable" },
+	_Layer { name: "fracture", there: "FRACTURE live structural state", away: "FRACTURE unavailable" }]
+
+struct _Note {
+	name, text: str
+}
+
+fn _notes() -> [_Note] = [
+	_Note { name: "invalidPhysis", text: "invalid PHYSIS fields" },
+	_Note { name: "truncated", text: "overlay budget reached" },
+	_Note { name: "regionChartClipped", text: "EVOLVE chart clipped" },
+	_Note { name: "invalidForest", text: "invalid authored forest" },
+	_Note { name: "missingProfile", text: "missing ARBOR profile" },
+	_Note { name: "rejectedForest", text: "rejected forest placements" },
+	_Note { name: "forestTruncated", text: "forest overlay budget reached" }]
+
+fn _add(out: [str], text: str) { push(out, " · "+text) }
+
+fn _capped(at: data.Node) -> str = _on(at, "truncated") ? " (sample capped)" : ""
+
+// {"notes": flags of what did not fit, "live": the parts of the running game without their lists or null, "layer", "aetherLayer": what is
+// shown of them, "forest": are the plants of the game drawn, "terrain": {"step", "patches"} of its ground or null, "plants": how many are
+// drawn, "authored": are there plants of the map, "loading", "rejected": prototypes}.
+fn _picture(a: ops.Ask) -> data.Node! {
+	let p = a.params
+	let out = ["Planet authoring preview · rigid models and coarse surface"]
+	for n in _notes() { if _on(data.member(p, "notes"), n.name) { _add(out, n.text) } }
+	let live = data.member(p, "live")
+	let is_live = live.kind==data.OBJECT
+	let off = ops.text_param(a, "layer", "")=="off"
+	if _on(live, "overBudget") { _add(out, "Live payload budget reached") }
+	if data.has_name(live, "gravity") {
+		let good = _on(data.member(live, "gravity"), "available")
+		_add(out, good ? "effective PHYSIS gravity (cyan inward, orange outward, violet tangent, grey zero)" : "live PHYSIS gravity unavailable (budget/context)")
+	}
+	if data.has_name(live, "aether") {
+		let at = data.member(live, "aether")
+		let shown = ops.text_param(a, "aetherLayer", "")
+		_add(out, "AETHER "+shown+(shown!="off"&&_on(at, "available") ? " mass / duct potential" : " unavailable")+_capped(at))
+	}
+	let forest = data.member(live, "forest")
+	let is_forest = ops.flag_param(a, "forest")
+	if is_forest {
+		let ground = data.member(p, "terrain")
+		let is_ground = ground.kind==data.OBJECT
+		_add(out, is_ground ? "completed-tick terrain" : "authored terrain fallback (live unavailable)")
+		if is_ground { _add(out, "surface grid step "+_whole(ground, "step")+" · refined tiles "+_whole(ground, "patches")) }
+		_add(out, _whole(p, "plants")+"/"+_whole(forest, "focusPlantCount")+" native render candidates")
+		if _on(forest, "cameraPrioritized") { _add(out, "camera priority") }
+	}
+	if ops.flag_param(a, "loading") { _add(out, "ARBOR prototypes loading") }
+	if ops.flag_param(a, "rejected") { _add(out, "ARBOR preview budget or upload rejection") }
+	if !is_forest&&ops.flag_param(a, "authored") { _add(out, "authored forest: ARBOR skeleton / root footprint / capsule recipe") }
+	if !is_live { return data.text_of(join(out, "")) }
+	if data.has_name(live, "forest") {
+		_add(out, is_forest ? "live forest roots / actual capsule poses" : "live forest unavailable")
+		if _on(forest, "truncated") { push(out, " (detail budget)") }
+		if _on(forest, "stormsCapped")||_on(forest, "windZonesCapped") { _add(out, "wind field capped") }
+	}
+	for k in _layers() {
+		if !data.has_name(live, k.name) { continue }
+		let at = data.member(live, k.name)
+		_add(out, (_on(at, "available") ? k.there : k.away)+_capped(at))
+	}
+	if off { return data.text_of(join(out, "")) }
+	if data.has_name(live, "evolve") {
+		let at = data.member(live, "evolve")
+		_add(out, "live EVOLVE "+ops.text_param(a, "layer", "")+" tick "+_whole(at, "sampleTick")+_capped(at))
+		if ops.whole_of(data.member(at, "clipped"), 0)>0 { push(out, " (chart clipped)") }
+	}
+	let sand = data.member(live, "granular")
+	if _on(sand, "available") { _add(out, "GRANULAR diagnostic "+_whole(sand, "cellSizeCm")+" cm"+_capped(sand)) }
+	if data.has_name(live, "imprint") {
+		let at = data.member(live, "imprint")
+		_add(out, "live IMPRINT tick "+_whole(at, "sampleTick")+_capped(at))
+	}
+	return data.text_of(join(out, ""))
+}
+
+fn _some(out: [str], p: data.Node, name, before: str) {
+	if ops.whole_of(data.member(p, name), 0)>0 { _add(out, before+_whole(p, name)) }
+}
+
+// The pieces of the forest that are far away.
+fn _chunks(a: ops.Ask) -> data.Node! {
+	let p = a.params
+	let out: [str] = []
+	_add(out, "far forest proxies "+_whole(p, "drawn")+" · resident chunks "+_whole(p, "resident")+"/"+_whole(p, "asked"))
+	_some(out, p, "temporary", "temporary proxies ")
+	_add(out, "frustum rejected "+_whole(p, "beside")+" · horizon rejected "+_whole(p, "behind")+" · budget rejected "+_whole(p, "over")+
+		" · estimated GPU KiB "+_whole(p, "kib"))
+	_some(out, p, "pending", "pending far chunks ")
+	return data.text_of(join(out, ""))
+}
+
+// The plants that are near.
+fn _plants(a: ops.Ask) -> data.Node! {
+	let p = a.params
+	let out: [str] = []
+	_some(out, p, "simple", "prototype fallback ")
+	_some(out, p, "fading", "LOD blends ")
+	_add(out, "live forest meshes "+_whole(p, "drawn"))
+	_some(out, p, "missing", "missing live models ")
+	return data.text_of(join(out, ""))
+}
+
+fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a)?) }
+
+fn table() -> [ops.Op] = [_op("picture", _picture), _op("chunks", _chunks), _op("plants", _plants)]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return out.text } else e { return e }
+}
+
+test "the line of a planet" {
+	assert _said(_picture, "{'notes':{'truncated':true}}")=="Planet authoring preview · rigid models and coarse surface · overlay budget reached"
+	let live = "{'layer':'water','aetherLayer':'off','live':{'aether':{'available':true,'truncated':true},'evolve':{'sampleTick':5,'clipped':1}}}"
+	assert ends_with(_said(_picture, live), "surface · AETHER off unavailable (sample capped) · live EVOLVE water tick 5 (chart clipped)")
+}
+
+test "counts of the forest" {
+	assert _said(_plants, "{'simple':0,'fading':2,'drawn':7,'missing':0}")==" · LOD blends 2 · live forest meshes 7"
+	assert starts_with(_said(_chunks, "{'drawn':1,'resident':2,'asked':3,'kib':9,'pending':4}"), " · far forest proxies 1 · resident chunks 2/3 · frustum")
+}

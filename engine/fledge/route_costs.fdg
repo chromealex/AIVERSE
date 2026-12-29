@@ -1,0 +1,366 @@
+// What the ways to ask about boxes cost, measured, and which of them to take: a change needs fresh measurements of both ways and a clear win.
+// Only pictures: the simulation never decides by time.
+use box_tests
+
+const LEGACY = 0
+const WAYS = 5 // the usual way, then those of morton_routes.fdg by their numbers
+const FRESH: u64 = 128 // frames
+const _ENOUGH = 3 // measurements
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+// A device that is only a program says nothing about the real one.
+fn admissible(gpu: bool, source: int) -> bool = source==(gpu ? 1 : 0)
+
+fn better(cost, base, by: f64) -> bool = _finite(cost)&&_finite(base)&&_finite(by)&&cost>=0.0&&base>0.0&&by>=0.0&&by<1.0&&cost<base*(1.0-by)
+
+value struct WayCost {
+	cpu, gpu: f64 // milliseconds
+	frame: u64
+	samples: u32
+}
+
+// What is measured: every change of the device, the scene, the camera or the settings is another `epoch`.
+value struct WayKey {
+	workload, epoch, frame: u64
+	count, liked: u32 // boxes; bit i: way i was the better one
+}
+
+fn _nothing() -> WayCost = WayCost { cpu: 0.0, gpu: 0.0, frame: 0, samples: 0 }
+fn _fresh(c: WayCost, now: u64) -> bool = c.samples>0&&now>=c.frame&&now-c.frame<=FRESH
+fn key_fine(k: WayKey) -> bool = k.workload>0&&k.epoch>0&&k.count>0&&k.count<=4096
+fn _same(a, b: WayKey) -> bool = a.workload==b.workload&&a.epoch==b.epoch&&a.count==b.count
+
+fn forget(key: [WayKey], costs: [WayCost]) {
+	key[0] = WayKey { workload: 0, epoch: 0, frame: 0, count: 0, liked: 0 }
+	for i in 0..WAYS { costs[i] = _nothing() }
+}
+
+// The frame `asked.frame` begins.
+fn prepare(key: [WayKey], costs: [WayCost], asked: WayKey) -> bool {
+	if !key_fine(asked)||asked.frame==0 {
+		forget(key, costs)
+		return false
+	}
+	if !_same(asked, key[0])||asked.frame<key[0].frame { forget(key, costs) }
+	key[0] = WayKey { workload: asked.workload, epoch: asked.epoch, frame: asked.frame, count: asked.count, liked: key[0].liked }
+	return true
+}
+
+fn record(key: [WayKey], costs: [WayCost], asked: WayKey, way, source: int, cpu, gpu: f64) -> bool {
+	let k = key[0]
+	let frame = asked.frame
+	if !admissible(true, source)||!key_fine(k)||!_same(asked, k)||way<0||way>=WAYS||frame==0||frame>k.frame||k.frame-frame>FRESH { return false }
+	if !_finite(cpu)||!_finite(gpu)||cpu<0.0||gpu<=0.0||cpu>60000.0||gpu>60000.0 { return false }
+	var c = costs[way]
+	if frame<=c.frame { return false }
+	if !_fresh(c, frame) { c = _nothing() }
+	c.samples = min(32, c.samples+1)
+	let weight = 1.0/f64(min(8, c.samples))
+	c.cpu += (cpu-c.cpu)*weight
+	c.gpu += (gpu-c.gpu)*weight
+	c.frame = frame
+	costs[way] = c
+	return true
+}
+
+fn estimate(key: WayKey, costs: [WayCost], way: int) -> WayCost {
+	return way>=0&&way<WAYS&&_fresh(costs[way], key.frame) ? costs[way] : _nothing()
+}
+
+// Neither the processor nor the device may lose more than 5 %; 15 % less in all to change to `way`, 5 % to stay with it.
+fn prefer(key: [WayKey], costs: [WayCost], way: int, allowed: bool) -> bool {
+	if way<=LEGACY||way>=WAYS { return false }
+	let k = key[0]
+	let base = estimate(k, costs, LEGACY)
+	let cost = estimate(k, costs, way)
+	let bit = 1<<way
+	var yes = false
+	if allowed&&base.samples>=_ENOUGH&&cost.samples>=_ENOUGH&&!(cost.cpu>base.cpu*1.05)&&!(cost.gpu>base.gpu*1.05) {
+		yes = better(cost.cpu+cost.gpu, base.cpu+base.gpu, k.liked&bit!=0 ? 0.05 : 0.15)
+	}
+	let liked = yes ? k.liked|bit : k.liked&(31^bit)
+	key[0] = WayKey { workload: k.workload, epoch: k.epoch, frame: k.frame, count: k.count, liked }
+	return yes
+}
+
+// Classes of work for a group of boxes. 7 numbers: boxes, how many the view sees, then how many are at most 32, 128, 512 pixels large, larger,
+// and too near to tell. For costs only: it hides nothing.
+const CLASS = 7
+
+fn class_fine(c: [u32], at: int) -> bool {
+	var sum: u64 = 0
+	for i in 2..CLASS { sum += u64(c[at+i]) }
+	return c[at]>0&&c[at]<=4096&&c[at+1]<=c[at]&&sum==u64(c[at])
+}
+
+fn _band(b: [f32], at: int, m: [f32], width, height: f64) -> int {
+	var x0 = 0.0
+	var x1 = 0.0
+	var y0 = 0.0
+	var y1 = 0.0
+	for c in 0..8 {
+		let x = f64(b[at+(c&1)*4])
+		let y = f64(b[at+1+(c>>1&1)*4])
+		let z = f64(b[at+2+(c>>2&1)*4])
+		let w = f64(m[3])*x+f64(m[7])*y+f64(m[11])*z+f64(m[15])
+		let depth = f64(m[2])*x+f64(m[6])*y+f64(m[10])*z+f64(m[14])
+		if !_finite(w)||!_finite(depth)||w<=1e-8||depth<=0.0 { return 4 }
+		let px = (f64(m[0])*x+f64(m[4])*y+f64(m[8])*z+f64(m[12]))/w
+		let py = (f64(m[1])*x+f64(m[5])*y+f64(m[9])*z+f64(m[13]))/w
+		if !_finite(px)||!_finite(py) { return 4 }
+		x0 = c==0 ? px : min(x0, px)
+		x1 = c==0 ? px : max(x1, px)
+		y0 = c==0 ? py : min(y0, py)
+		y1 = c==0 ? py : max(y1, py)
+	}
+	let pixels = max((x1-x0)*width, (y1-y0)*height)*0.5
+	if !_finite(pixels) { return 4 }
+	return pixels<=32.0 ? 0 : pixels<=128.0 ? 1 : pixels<=512.0 ? 2 : 3
+}
+
+// False if something is wrong; then `out` stays as it is.
+fn classify(boxes, cells: [f32], words: [u32], m: [f32], width, height: long, out: [u32]) -> bool {
+	let n = len(boxes)/8
+	if n==0||n>4096||words[32]!=n||words[33]!=1||width==0||height==0||width>32768||height>32768 { return false }
+	let asked = box_tests.question(cells, words)
+	if asked==none { return false }
+	let q = asked??box_tests.trusted(cells, words)
+	for v in m {
+		if v-v!=0.0 { return false }
+	}
+	let next = array(CLASS, 0)
+	next[0] = n
+	for i in 0..n {
+		if !box_tests.sane(boxes, 8*i) { return false }
+		if box_tests.sees(q, boxes, 8*i) { next[1] += 1 }
+		next[2+_band(boxes, 8*i, m, f64(width), f64(height))] += 1
+	}
+	for i in 0..CLASS { out[i] = next[i] }
+	return true
+}
+
+// A few classes with costs of their own; the one that was not used for longest makes room. Which place `class` has, -1: none.
+fn place(classes, class: [u32]) -> int {
+	if !class_fine(class, 0) { return -1 }
+	for i in 0..len(classes)/CLASS {
+		var same = true
+		for k in 0..CLASS { same = same&&classes[i*CLASS+k]==class[k] }
+		if same { return i }
+	}
+	return -1
+}
+
+const NEW = 256 // added to a place: its costs are of another class
+const BACK = 512 // or the frames went back
+
+fn use_place(classes: [u32], used: [u64], class: [u32], frame: u64, create: bool) -> int {
+	if frame==0||!class_fine(class, 0) { return -1 }
+	let at = place(classes, class)
+	if at>=0 {
+		let back = frame<used[at]
+		used[at] = frame
+		return back ? at+BACK : at
+	}
+	if !create { return -1 }
+	var oldest = 0
+	for i in 1..len(used) {
+		if used[i]<used[oldest] { oldest = i }
+	}
+	for k in 0..CLASS { classes[oldest*CLASS+k] = class[k] }
+	used[oldest] = frame
+	return oldest+NEW
+}
+
+// Ways to ask about boxes, by number.
+const BVH8 = 5 // up to here with whole numbers
+const FLAT = 6 // from here for pictures
+const GPU = 9 // from here on the graphics device
+const BACKENDS = 15 // also: none
+
+// Work of one kind. Nothing is guessed from work of another one, or from another device.
+value struct BoxWork {
+	platform, kind: u64
+	objects, changed, queries: u32
+	semantics, input, output: u8 // whole numbers, boxes, views; in the memory of the processor, of the device, both
+	rebuild: bool
+}
+
+value struct BoxCost {
+	work: BoxWork
+	last: u64
+	recurring, change: f64 // microseconds; what changing to this way costs once
+	samples: u32
+	backend: u8
+}
+
+value struct BoxWay {
+	cpu, gpu, work: u64 // most memory while changing to it, and work
+	backend: u8
+	usable: bool // the device can, the results are the same, and what it needs can be copied
+}
+
+value struct BoxPolicy {
+	cpu, gpu, work: u64
+	dwell, age: u64 // ticks
+	win: f64
+	samples, horizon: u32 // over how many ticks a change must pay
+	allow_gpu, authoritative: bool
+	fallback: u8
+}
+
+value struct BoxRoute {
+	cost: f64
+	backend, reason: u8
+}
+
+const NO_ROUTE = 0
+const PINNED = 1
+const UNCALIBRATED = 2
+const DWELL = 3
+const HYSTERESIS = 4
+const SWITCH = 5
+const KEEP = 6
+
+fn work_fine(w: BoxWork) -> bool {
+	return w.platform>0&&w.kind>0&&w.queries>0&&w.changed<=w.objects&&w.semantics<=2&&w.input<=2&&w.output<=2
+}
+
+fn on_gpu(backend: int) -> bool = backend>=GPU&&backend<BACKENDS
+
+fn compatible(backend, semantics: int) -> bool {
+	return backend<BACKENDS&&(semantics==0 ? backend<=BVH8 : backend>=FLAT)
+}
+
+fn _alike(a, b: BoxWork) -> bool {
+	return (a.platform==b.platform&&a.kind==b.kind&&a.objects==b.objects&&a.changed==b.changed&&a.queries==b.queries&&a.semantics==b.semantics
+		&&a.input==b.input&&a.output==b.output&&a.rebuild==b.rebuild)
+}
+
+// `cost`: building, updating, asking, packing, copying, waiting, then what a change costs. `costs` has room for one more than `count`, but never
+// for more than all that are kept. How many there are then, -1 if this measurement cannot be taken.
+fn measure(costs: [BoxCost], count: int, w: BoxWork, backend: int, source: int, cost: [f64], tick, gap: u64) -> int {
+	if !work_fine(w)||!compatible(backend, w.semantics)||tick==0||!admissible(on_gpu(backend), source) { return -1 }
+	for x in cost {
+		if !_finite(x)||x<0.0||x>1e12 { return -1 }
+	}
+	let all = cost[0]+cost[1]+cost[2]+cost[3]+cost[4]+cost[5]
+	if !(all>0.0) { return -1 }
+	let fresh = BoxCost { work: w, last: tick, recurring: all, change: cost[6], samples: 1, backend }
+	for i in 0..count {
+		var c = costs[i]
+		if c.backend!=backend||!_alike(c.work, w) { continue }
+		if tick<=c.last { return -1 }
+		if tick-c.last>gap {
+			costs[i] = fresh
+			return count
+		}
+		c.recurring += (all-c.recurring)*0.25
+		c.change += (cost[6]-c.change)*0.25
+		c.last = tick
+		if c.samples<0xFFFFFFFF { c.samples += 1 }
+		costs[i] = c
+		return count
+	}
+	if count<len(costs) {
+		costs[count] = fresh
+		return count+1
+	}
+	var oldest = 0
+	for i in 1..count {
+		if costs[i].last<costs[oldest].last { oldest = i }
+	}
+	costs[oldest] = fresh
+	return count
+}
+
+fn measured(costs: [BoxCost], w: BoxWork, backend: int, now: u64, samples: long, age: u64) -> int {
+	for i in 0..len(costs) {
+		let c = costs[i]
+		if c.backend==backend&&_alike(c.work, w)&&c.samples>=samples&&now>=c.last&&now-c.last<=age { return i }
+	}
+	return -1
+}
+
+// Whether `backend` may be taken; not if it is described twice.
+fn _may(w: BoxWork, ways: [BoxWay], p: BoxPolicy, backend: int) -> bool {
+	var found = -1
+	for i in 0..len(ways) {
+		if ways[i].backend==backend {
+			if found>=0 { return false }
+			found = i
+		}
+	}
+	if found<0 { return false }
+	let c = ways[found]
+	if !compatible(backend, w.semantics)||!c.usable||c.cpu>p.cpu||c.gpu>p.gpu||c.work>p.work { return false }
+	return !on_gpu(backend)||p.allow_gpu&&!p.authoritative
+}
+
+// Changes nothing: the caller changes when the memory for the new way is there. Without a way that is safe there is none.
+fn route(w: BoxWork, ways: [BoxWay], costs: [BoxCost], p: BoxPolicy, current: int, now, changed: u64) -> BoxRoute {
+	let nothing = BoxRoute { cost: 0.0, backend: BACKENDS, reason: NO_ROUTE }
+	if !work_fine(w)||now==0||p.samples==0||p.horizon==0||!_finite(p.win)||p.win<0.0||p.win>=1.0 { return nothing }
+	let safe = !on_gpu(p.fallback)&&_may(w, ways, p, p.fallback)
+	if p.authoritative {
+		if !safe||w.semantics!=0||w.input==1||w.output==1 { return nothing }
+		return BoxRoute { cost: 0.0, backend: p.fallback, reason: PINNED }
+	}
+	var base = current
+	if !_may(w, ways, p, current) {
+		if !safe { return nothing }
+		base = p.fallback
+	}
+	var known = measured(costs, w, base, now, p.samples, p.age)
+	if on_gpu(base)&&(known<0||!safe) { // nothing holds a way on the device but measurements, and a way back
+		if !safe { return nothing }
+		base = p.fallback
+		known = measured(costs, w, base, now, p.samples, p.age)
+	}
+	if known<0 { return BoxRoute { cost: 0.0, backend: base, reason: UNCALIBRATED } }
+	let usual = costs[known].recurring
+	if current==base&&(now<changed||now-changed<p.dwell) { return BoxRoute { cost: usual, backend: base, reason: DWELL } }
+	var best = BoxRoute { cost: usual, backend: base, reason: KEEP }
+	for c in ways {
+		if c.backend==base||!_may(w, ways, p, c.backend)||on_gpu(c.backend)&&!safe { continue }
+		let at = measured(costs, w, c.backend, now, p.samples, p.age)
+		if at<0 { continue }
+		let cost = costs[at].recurring+costs[at].change/f64(p.horizon)
+		if cost<best.cost||cost==best.cost&&c.backend<best.backend {
+			best = BoxRoute { cost, backend: c.backend, reason: SWITCH }
+		}
+	}
+	if best.backend!=base&&!better(best.cost, usual, p.win) { return BoxRoute { cost: usual, backend: base, reason: HYSTERESIS } }
+	return best
+}
+
+test "costs of ways" {
+	let key = [WayKey { workload: 0, epoch: 0, frame: 0, count: 0, liked: 0 }]
+	let costs = array(WAYS, _nothing())
+	for f in 1..4 {
+		let k = WayKey { workload: 1, epoch: 1, frame: u64(f), count: 128, liked: 0 }
+		assert prepare(key, costs, k)
+		assert record(key, costs, k, 0, 1, 1.0, 2.0)&&record(key, costs, k, 4, 1, 0.8, 1.3)&&record(key, costs, k, 1, 1, 2.0, 3.0)
+		assert !record(key, costs, k, 4, 2, 0.8, 1.3)
+	}
+	assert prefer(key, costs, 4, true)&&!prefer(key, costs, 4, false)&&!prefer(key, costs, 1, true)&&!prefer(key, costs, 3, true)
+	assert prepare(key, costs, WayKey { workload: 1, epoch: 1, frame: 132, count: 128, liked: 0 })
+	assert !prefer(key, costs, 4, true)
+}
+
+test "a way to ask" {
+	let w = BoxWork { platform: 1, kind: 2, objects: 1000, changed: 10, queries: 16, semantics: 1, input: 0, output: 1, rebuild: false }
+	let ways = [BoxWay { cpu: 1, gpu: 1, work: 1, backend: 6, usable: true }, BoxWay { cpu: 1, gpu: 1, work: 1, backend: 9, usable: true }]
+	let p = BoxPolicy { cpu: 9, gpu: 9, work: 9, dwell: 30, age: 600, win: 0.15, samples: 3, horizon: 60, allow_gpu: true, authoritative: false, fallback: 6 }
+	let costs = array(2, BoxCost { work: w, last: 0, recurring: 0.0, change: 0.0, samples: 0, backend: 0 })
+	var n = 0
+	for t in 10..13 {
+		n = measure(costs, n, w, 6, 0, [0.0, 10.0, 80.0, 5.0, 5.0, 0.0, 0.0], u64(t), 600)
+		n = measure(costs, n, w, 9, 1, [0.0, 5.0, 10.0, 5.0, 5.0, 5.0, 60.0], u64(t), 600)
+	}
+	assert n==2
+	let r = route(w, ways, costs, p, 6, 100, 1)
+	assert r.backend==9&&int(r.reason)==SWITCH&&r.cost==31.0
+	assert int(route(w, ways, costs, p, 6, 100, 95).reason)==DWELL
+	assert int(route(w, ways, costs, p, 9, 1000, 1).reason)==UNCALIBRATED
+}
