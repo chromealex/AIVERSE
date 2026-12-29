@@ -75,4 +75,8 @@ std::string collapse(std::string_view text) {
     const ThreadMemory memory;
     return fledge::detail::text(nemi_fdg_ui_collapse(given(text)));
 }
+std::vector<std::string> uiPlaces(std::string_view path) {
+    const ThreadMemory memory;
+    return fledge::detail::texts(nemi_fdg_ui_places(given(path)));
+}
 } // namespace nemi::ui
