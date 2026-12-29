@@ -1,0 +1,231 @@
+// Shortcuts of the scene of Studio and its main button: which tool a key takes, and whether a press is a click, a drag or nothing. What the tools do
+// is the business of the scene.
+use input_file as file
+use input_flow as flow
+use input_names as names
+use math
+use studio_binds as binds
+
+const NONE = 0
+const CANCEL = 1
+const DELETE = 2
+const DUPLICATE = 3
+const HAND = 4
+const MOVE = 5
+const ROTATE = 6
+const SCALE = 7
+const PIVOT_ON = 8
+const PIVOT_OFF = 9
+const SMALLER = 10 // the brush
+const LARGER = 11
+const DISARM = 12
+
+const _KEY_V = 22
+const _LEFT_BRACKET = 74
+const _RIGHT_BRACKET = 75
+const _STATES = 10000 // no keys: what Studio is doing
+
+struct Key {
+	key: int
+	down, shift, ctrl, alt, command: bool
+	fly, brush, captured, focus, repeat: bool // flies, a brush is taken, a tool holds the mouse, the key belongs to the focus
+}
+
+fn key(k: int) -> Key = Key { key: k, down: true, shift: false, ctrl: false, alt: false, command: false, fly: false, brush: false, captured: false, focus: false, repeat: false }
+
+struct Shortcuts {
+	f: names.Flow
+	pivot: bool // V is held
+}
+
+let _modifiers = ["Shift", "Ctrl", "Alt", "Command"]
+
+let _states = ["Fly", "Brush", "Captured", "FocusKey"]
+
+let _tools = ["Delete", "Duplicate", "Hand", "Move", "Rotate", "Scale"] // from DELETE on
+
+fn _place(i: int) -> int {
+	return match i {
+		0 => binds.LEFT_SHIFT
+		1 => binds.LEFT_CTRL
+		2 => binds.LEFT_ALT
+		_ => binds.LEFT_SUPER
+	}
+}
+
+fn _without(actions: [str]) -> [file.Trigger] = map(actions, a => binds.without(a))
+
+fn _held(action: str, k: int) -> file.Binding = binds.bind(0, action, binds.key(k), [], [], false)
+
+fn _bind(action: str, k: int, when: [file.Trigger]) -> file.Binding = binds.bind(0, action, binds.key(k), [], when, true)
+
+fn shortcuts() -> Shortcuts {
+	let f = names.input()
+	binds.def(f, _modifiers[0..4], flow._BOOLEAN)
+	binds.def(f, _states[0..4], flow._BOOLEAN)
+	binds.def(f, _tools[0..6], flow._BOOLEAN)
+	binds.def(f, ["Cancel", "Pivot", "BrushSmaller", "BrushLarger", "BrushDisarm"], flow._BOOLEAN)
+	let all: [file.Binding] = []
+	for i in 0..4 { push(all, _held(_modifiers[i], _place(i))) }
+	for i in 0..4 { push(all, _held(_states[i], _STATES+i)) }
+	let tool = _without(["Ctrl", "Alt", "Command", "Captured", "Fly", "FocusKey", "Shift"])
+	let brush = _without(["Ctrl", "Alt", "Command", "Captured"])
+	push(brush, binds.with("Brush"))
+	let twice = _without(["Alt", "Shift", "Captured"])
+	push(twice, binds.with("Command"))
+	for b in [
+		_held("Cancel", binds.ESCAPE), _bind("Delete", binds.DELETE, _without(["Ctrl", "Alt", "Command", "Captured"])),
+		_bind("Duplicate", binds.KEY_D, twice), _bind("Hand", binds.KEY_Q, tool), _bind("Move", binds.KEY_W, tool),
+		_bind("Rotate", binds.KEY_E, tool), _bind("Scale", binds.KEY_R, tool),
+		_bind("Pivot", _KEY_V, _without(["Ctrl", "Alt", "Command", "Fly", "Shift", "FocusKey"])),
+		_bind("BrushSmaller", _LEFT_BRACKET, brush), _bind("BrushLarger", _RIGHT_BRACKET, brush),
+		binds.bind(0, "BrushDisarm", binds.key(binds.ESCAPE), [], brush, false)
+	] { push(all, b) }
+	names.register(f, binds.context("SceneShortcuts", all))
+	names.activate(f, "SceneShortcuts", 0)
+	return Shortcuts { f, pivot: false }
+}
+
+fn forget(s: Shortcuts) {
+	names.cancel_all(s.f)
+	s.pivot = false
+}
+
+fn _set(f: names.Flow, k: int, on: bool) { names.set(f, binds.key(k), on ? 1.0 : 0.0) }
+
+fn _on(f: names.Flow, action: str) -> bool = binds.moves(names.value(f, action))
+
+// What a key does. A key that repeats by itself changes only the size of the brush.
+fn press(s: Shortcuts, k: Key) -> int {
+	if !k.down { // the end of a pivot counts whatever else is held by then
+		if k.key!=_KEY_V||!s.pivot { return NONE }
+		s.pivot = false
+		return PIVOT_OFF
+	}
+	let f = s.f
+	names.cancel_all(f)
+	let held = [k.shift, k.ctrl, k.alt, k.command]
+	let state = [k.fly, k.brush, k.captured, k.focus]
+	for i in 0..4 { _set(f, _place(i), held[i]) }
+	for i in 0..4 { _set(f, _STATES+i, state[i]) }
+	if k.key!=0 { _set(f, k.key, true) }
+	names.frame(f, 0.0)
+	if _on(f, "Cancel") { return k.repeat ? NONE : _on(f, "BrushDisarm") ? DISARM : CANCEL }
+	if _on(f, "Pivot") {
+		if s.pivot { return NONE }
+		s.pivot = true
+		return PIVOT_ON
+	}
+	if _on(f, "BrushSmaller") { return SMALLER }
+	if _on(f, "BrushLarger") { return LARGER }
+	if !k.repeat { for i in 0..len(_tools) { if _on(f, _tools[i]) { return DELETE+i } } }
+	return NONE
+}
+
+// ---- the main button
+
+const IDLE = 0
+const BEGIN = 1
+const UPDATE = 2
+const END = 3
+
+const _FAR: f64 = 5.0 // pixels before a press is a drag
+
+struct Pointer {
+	f: names.Flow
+	held, edits, drags: bool
+	x, y: f64 // of the press
+}
+
+struct Edit {
+	phase: int
+	edit, click, drag, shift, toggle, invert: bool // edit: the press may change things, with alt it only looks around
+}
+
+fn _idle() -> Edit = Edit { phase: IDLE, edit: false, click: false, drag: false, shift: false, toggle: false, invert: false }
+
+// What a click does to what is chosen.
+fn choice(e: Edit) -> str = e.toggle ? "toggle" : e.shift ? "add" : "replace"
+
+fn pointer() -> Pointer {
+	let f = names.input()
+	binds.def(f, ["Primary", "EditPress", "PrimaryRelease"], flow._BOOLEAN)
+	binds.def(f, _modifiers[0..4], flow._BOOLEAN)
+	let main = binds.button(binds.MAIN)
+	let all = [
+		binds.bind(0, "Primary", main, [], [], false), binds.bind(0, "EditPress", main, [], [binds.pressed(), binds.without("Alt")], false),
+		binds.bind(0, "PrimaryRelease", main, [], [binds.released()], false)
+	]
+	for i in 0..4 { push(all, _held(_modifiers[i], _place(i))) }
+	names.register(f, binds.context("SceneEdit", all))
+	names.activate(f, "SceneEdit", 0)
+	return Pointer { f, held: false, edits: false, drags: false, x: 0.0, y: 0.0 }
+}
+
+fn _rest(p: Pointer) {
+	p.held = false
+	p.edits = false
+	p.drags = false
+}
+
+fn cancel(p: Pointer) {
+	names.cancel_all(p.f)
+	_rest(p)
+}
+
+// `phase` 0: down, 1: it moves, 2: up. `held`: shift, ctrl, alt and command.
+fn sample(p: Pointer, phase: int, x, y: f64, held: [bool]) -> Edit! {
+	if phase<0||phase>2||!binds.finite(x)||!binds.finite(y) { fail("Invalid Scene primary sample") }
+	let out = _idle()
+	if p.held==(phase==0) { return out }
+	let f = p.f
+	for i in 0..4 { _set(f, _place(i), held[i]) }
+	names.set(f, binds.button(binds.MAIN), phase==2 ? 0.0 : 1.0)
+	var starts = false
+	var ends = false
+	var edits = false
+	for e in names.frame(f, 0.0) {
+		starts = starts||e.action=="Primary"&&e.phase==flow._STARTED
+		ends = ends||e.action=="PrimaryRelease"&&e.phase==flow._TRIGGERED
+		edits = edits||e.action=="EditPress"&&e.phase==flow._TRIGGERED
+	}
+	out.shift = _on(f, "Shift")
+	out.toggle = _on(f, "Command")
+	out.invert = out.toggle||_on(f, "Ctrl")
+	if starts&&phase==0 {
+		p.held = true
+		p.edits = edits
+		p.drags = false
+		p.x = x
+		p.y = y
+		out.phase = BEGIN
+		out.edit = edits
+		return out
+	}
+	if !p.held { return out }
+	p.drags = p.drags||math.hypot(x-p.x, y-p.y)>=_FAR
+	out.edit = p.edits
+	out.drag = p.drags
+	if ends&&phase==2 {
+		out.phase = END
+		out.click = p.edits&&!p.drags&&!_on(f, "Alt")
+		_rest(p)
+	} else if phase==1&&_on(f, "Primary") { out.phase = UPDATE }
+	return out
+}
+
+test "keys take tools, and presses are clicks or drags" {
+	let s = shortcuts()
+	let k = key(binds.KEY_W)
+	assert press(s, k)==MOVE
+	k.fly = true
+	assert press(s, k)==NONE
+	let v = key(_KEY_V)
+	assert press(s, v)==PIVOT_ON&&press(s, v)==NONE
+	v.down = false
+	assert press(s, v)==PIVOT_OFF
+	let p = pointer()
+	let none = array(4, false)
+	assert sample(p, 0, 1.0, 1.0, none)?.edit&&sample(p, 2, 2.0, 1.0, none)?.click
+	assert sample(p, 0, 1.0, 1.0, none)?.phase==BEGIN&&sample(p, 1, 9.0, 1.0, none)?.drag&&!sample(p, 2, 1.0, 1.0, none)?.click
+}

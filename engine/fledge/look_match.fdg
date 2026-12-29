@@ -1,0 +1,164 @@
+// Whether two materials of models look the same to the graphics card, and a number for each look: `material_match` for the materials of
+// `drawn_model` (engine/render/GpuMaterialState.h). What counts is the texture that a picture has on the card, not its place in the model.
+// GPU-TWIN: exempt, decides what the card is told. SIMD: exempt, short rows compared once for a pair
+use drawn_model
+use encoding
+use look_rows
+use macro_optics
+use macro_profile
+use material_match
+use model_draft
+use subsurface
+
+// The heights of a fine surface come from a picture of their own or from the normals.
+fn has_heights(l: drawn_model.Look) -> bool = (l.fine.height>=0||l.heights>=0)&&macro_optics.features(l.fine)&macro_optics.RELIEF!=0
+
+fn has_grains(l: drawn_model.Look) -> bool {
+	return l.fine.mode==macro_profile.MacroMode.Granular&&macro_optics.features(l.fine)&macro_optics.GRAINS!=0
+}
+
+fn is_fine(l: drawn_model.Look) -> bool = has_heights(l)||has_grains(l)||macro_optics.features(l.fine)&macro_optics.LOOKS!=0
+
+fn _same_switches(a, b: drawn_model.Look) -> bool {
+	return a.light==b.light&&a.alpha==b.alpha&&a.both_sides==b.both_sides&&a.own_shade==b.own_shade&&a.back_shade==b.back_shade&&
+		a.vertex_colours==b.vertex_colours&&a.casts==b.casts&&a.takes_shadow==b.takes_shadow&&a.clear==b.clear&&a.fringe==b.fringe&&a.team==b.team
+}
+
+fn _same_numbers(a, b: drawn_model.Look) -> bool {
+	return a.cutoff==b.cutoff&&a.team_strength==b.team_strength&&a.bumps==b.bumps&&a.occlusion==b.occlusion&&drawn_model.same3(a.glow, b.glow)&&
+		a.glow_strength==b.glow_strength&&drawn_model.same2(a.uv_at, b.uv_at)&&drawn_model.same2(a.uv_size, b.uv_size)&&a.uv_turn==b.uv_turn&&
+		drawn_model.same4(a.fixed_light, b.fixed_light)&&a.through==b.through&&a.shadow_spread==b.shadow_spread&&
+		drawn_model.same2(a.fixed_shade, b.fixed_shade)&&a.scatter==b.scatter&&drawn_model.same3(a.scatter_colour, b.scatter_colour)&&
+		a.scatter_wide==b.scatter_wide&&a.scatter_deep==b.scatter_deep&&drawn_model.same2(a.human, b.human)&&drawn_model.same4(a.eye, b.eye)
+}
+
+let _SLOTS: [look_rows.Slot] = [look_rows.Slot.Colour, look_rows.Slot.Metal, look_rows.Slot.Normal, look_rows.Slot.Occlusion, look_rows.Slot.Glow, look_rows.Slot.Team]
+
+fn _pictures(l: drawn_model.Look) -> int {
+	if let g = l.graph { return min(g.pictures, 4) }
+	return 0
+}
+
+fn _thickness(m: drawn_model.Model, l: drawn_model.Look) -> int {
+	if let p = look_rows.picture_at(m, l.block.picture, 0) { return p.card }
+	return 0
+}
+
+fn _same_pictures(m: drawn_model.Model, a: drawn_model.Look, n: drawn_model.Model, b: drawn_model.Look) -> bool {
+	for s in _SLOTS { if look_rows.card(m, a, s, 0)!=look_rows.card(n, b, s, 0) { return false } }
+	if look_rows.cover(m, a)!=look_rows.cover(n, b) { return false }
+	if look_rows.is_linear(m, a, look_rows.Slot.Glow)!=look_rows.is_linear(n, b, look_rows.Slot.Glow) { return false }
+	if look_rows.is_linear(m, a, look_rows.Slot.Colour)!=look_rows.is_linear(n, b, look_rows.Slot.Colour)||look_rows.two_numbers(m, a)!=look_rows.two_numbers(n, b) { return false }
+	for i in 0.._pictures(a) { if look_rows.graph_card(m, a, i, 0)!=look_rows.graph_card(n, b, i, 0) { return false } }
+	return _thickness(m, a)==_thickness(n, b)
+}
+
+fn _same_grains(a, b: drawn_model.Grains?) -> bool {
+	if let x = a {
+		if let y = b { return x.material==y.material&&x.seed==y.seed&&x.part==y.part&&x.cell==y.cell&&x.by_alpha==y.by_alpha }
+		return false
+	}
+	return b==none
+}
+
+// `heights`: the picture of heights that a material can use, or 0. With `palette` the colour, metal and roughness come from elsewhere.
+fn same(m: drawn_model.Model, a: drawn_model.Look, n: drawn_model.Model, b: drawn_model.Look, palette: bool, heights: fn(drawn_model.Model, drawn_model.Look) -> int) -> bool {
+	if !palette&&(!drawn_model.same4(a.colour, b.colour)||a.metal!=b.metal||a.rough!=b.rough) { return false }
+	if !_same_switches(a, b)||!_same_numbers(a, b)||!drawn_model.same_block(a.block, b.block)||!_same_grains(a.grains, b.grains) { return false }
+	if !drawn_model.same_graph(a.graph, b.graph)||!_same_pictures(m, a, n, b) { return false }
+	let deep = has_heights(a)
+	if deep!=has_heights(b) { return false }
+	if a.fine.mode==macro_profile.MacroMode.Off&&b.fine.mode==macro_profile.MacroMode.Off { return true }
+	if !macro_optics.same_look(a.fine, b.fine)||!macro_optics.same_plate(a.fine, b.fine)||!macro_optics.same_grains(a.fine, b.fine) { return false }
+	return !deep||heights(m, a)==heights(n, b)&&macro_optics.same_relief(a.fine, b.fine)
+}
+
+fn _bits(x: f32) -> u32 = u32(encoding.f32_bits(f64(x)))
+
+fn _put(out: [u32], values: [f32]) { for v in values { push(out, _bits(v)) } }
+
+fn _numbers(l: drawn_model.Look, palette: bool) -> [u32] {
+	let o: [u32] = []
+	let one: f32 = 1.0
+	let none_of: f32 = 0.0
+	let c = palette ? vec4(1.0) : l.colour
+	let f = l.fine
+	let b = l.block
+	_put(o, [l.cutoff, l.team_strength, l.bumps, l.occlusion, c.x, c.y, c.z, c.w, palette ? none_of : l.metal, palette ? none_of : l.rough])
+	_put(o, [l.glow.x, l.glow.y, l.glow.z, l.glow_strength, l.uv_at.x, l.uv_at.y, l.uv_size.x, l.uv_size.y, l.uv_turn])
+	_put(o, [l.fixed_light.x, l.fixed_light.y, l.fixed_light.z, l.fixed_light.w, l.through, l.shadow_spread, l.fixed_shade.x, l.fixed_shade.y])
+	_put(o, [l.scatter, l.scatter_colour.x, l.scatter_colour.y, l.scatter_colour.z, l.scatter_wide, l.scatter_deep, l.human.x, l.human.y])
+	_put(o, [l.eye.x, l.eye.y, l.eye.z, l.eye.w, b.colour.x, b.colour.y, b.colour.z, b.free.x, b.free.y, b.free.z, b.strength, b.backlight, b.falloff, b.wrap, b.thin])
+	_put(o, [b.tint.x, b.tint.y, b.tint.z, b.thickness, b.forward, b.bends])
+	if let g = l.grains { _put(o, [g.cell, g.part]) } else { _put(o, [none_of, one]) }
+	_put(o, [f.tile_u, f.tile_v, f.contrast, f.chroma, f.first, f.least, f.persist, f.grain_mix, f.grain_tint, f.roughness, f.stretch, f.bends, f.couple])
+	_put(o, [f.coat_cover, f.coat_thick, f.coat_scale, f.through, f.through_bends, f.through_thick, f.absorb_red, f.absorb_green, f.absorb_blue])
+	_put(o, [f.shade, f.cell, f.small, f.large, f.tall, f.aspect, f.density, f.relief, f.fine_tall])
+	return o
+}
+
+fn _yes(x: bool) -> u64 = x ? 1 : 0
+
+fn _alpha(a: model_draft.Alpha) -> u64 {
+	return match a {
+		model_draft.Alpha.Opaque => 0
+		model_draft.Alpha.Mask => 1
+		model_draft.Alpha.Blend => 2
+		model_draft.Alpha.Add => 3
+		model_draft.Alpha.AddPlain => 4
+	}
+}
+
+fn _inside(m: subsurface.Mode) -> u64 {
+	return match m {
+		subsurface.Mode.None => 0
+		subsurface.Mode.Wrap => 1
+		subsurface.Mode.Thin => 2
+		subsurface.Mode.Volume => 3
+	}
+}
+
+fn _mode(m: macro_profile.MacroMode) -> u64 {
+	return match m {
+		macro_profile.MacroMode.Off => 0
+		macro_profile.MacroMode.Normal => 1
+		macro_profile.MacroMode.Height => 2
+		macro_profile.MacroMode.Granular => 3
+	}
+}
+
+fn _choices(m: drawn_model.Model, l: drawn_model.Look, heights: fn(drawn_model.Model, drawn_model.Look) -> int) -> [u64] {
+	let f = l.fine
+	let b = l.block
+	let has = macro_optics.features(f)
+	let deep = has_heights(l)
+	let k: [u64] = [u64(look_rows.light_number(l.light)), _alpha(l.alpha), _yes(l.both_sides), _yes(l.own_shade), _yes(l.back_shade), _yes(l.vertex_colours),
+		_yes(l.casts), _yes(l.takes_shadow), _yes(l.clear), _yes(l.fringe), u64(look_rows.team_number(l.team)), _inside(b.mode),
+		b.picture<0 ? 0xffffffffffffffff : u64(b.picture), u64(b.channel), _yes(b.lamps)|_yes(b.ambient)*2|_yes(b.occluded)*4, u64(_thickness(m, l))]
+	for s in _SLOTS { push(k, u64(look_rows.card(m, l, s, 0))) }
+	push(k, u64(look_rows.cover(m, l)))
+	push(k, _yes(look_rows.is_linear(m, l, look_rows.Slot.Glow)))
+	push(k, _yes(look_rows.is_linear(m, l, look_rows.Slot.Colour)))
+	push(k, _yes(look_rows.two_numbers(m, l)))
+	for i in 0..4 { push(k, i<_pictures(l) ? u64(look_rows.graph_card(m, l, i, 0)) : 0) }
+	push(k, u64(_pictures(l)))
+	if let g = l.grains { for v in [u64(g.material), u64(g.seed), _yes(g.by_alpha)] { push(k, v) } } else { for v in [u64(4294967295), u64(0), u64(0)] { push(k, v) } }
+	for v in [_yes(deep), deep ? u64(heights(m, l)) : u64(0), _yes(has&macro_optics.LOOKS!=0), _yes(has&macro_optics.COATED!=0), _yes(macro_optics.plate_shown(f)),
+		_yes(has_grains(l)), u64(f.seed), u64(f.detail), u64(f.octaves), u64(f.pattern), u64(f.coat), u64(f.layout), _mode(f.mode), u64(f.fine_u), u64(f.fine_v),
+		_yes(f.fine_both)] { push(k, v) }
+	return k
+}
+
+// The number of a look: the same for two that are the same.
+fn number(m: drawn_model.Model, l: drawn_model.Look, palette: bool, heights: fn(drawn_model.Model, drawn_model.Look) -> int) -> u64 {
+	var h: u64 = material_match.mix(14695981039346656037, l.graph!=none ? 1 : 0)
+	if let g = l.graph {
+		for v in [drawn_model.code_id(g), u64(g.quality), _yes(g.paged), u64(g.pictures), u64(g.linear)] { h = material_match.mix(h, v) }
+	}
+	return material_match.number(h, _numbers(l, palette), _choices(m, l, heights))
+}
+
+// What of a material chooses its program, for commands that the card writes itself: `material_match.same_pipeline`.
+fn pipeline(l: drawn_model.Look) -> [u64] {
+	return [_yes(l.graph!=none), _alpha(l.alpha), _yes(l.clear), _yes(l.both_sides), _yes(l.casts), _yes(l.takes_shadow), _yes(l.normals>=0), _yes(is_fine(l))]
+}

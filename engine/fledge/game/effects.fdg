@@ -2,6 +2,7 @@ use game/ability_data
 use game/chance
 use game/combat
 use game/components
+use game/digest
 use game/events
 use game/fidelity
 use game/game
@@ -393,7 +394,7 @@ fn tick_areas(g: game.Game) {
 		if tick>=ar.fire_at&&tick<=ar.end_at {
 			if e.delivery.trigger==ability_data.AreaTrigger.Contact {
 				let touch: [pools.Entity] = []
-				map_grid.query31(g, gs.hash_, g.transform.data[tr].pos, ar.radius+num.one(), p1 => _step(g, tr, e, ar, owner, touch, p1))
+				map_grid.query(g, gs.hash_, g.transform.data[tr].pos, ar.radius+num.one(), p1 => _step(g, tr, e, ar, owner, touch, p1))
 				// ellipses
 				pairs.sort_with(touch, (x, y) => pools.packed(x)<pools.packed(y))
 				for c in touch {
@@ -673,7 +674,7 @@ fn effect_targets(g: game.Game, e: ability_data.EffectDef, ctx: game_state.Effec
 		} else {
 			map_grid.query32(gs.hash_, center, r+num.of(2), p1 => _step_effect_targets(g, cand, p1))
 			if f.shape==ability_data.Shape.Line {
-				map_grid.query33(gs.hash_, caster_pos, r+num.of(2), p1 => _step_effect_targets2(g, cand, p1))
+				map_grid.query32(gs.hash_, caster_pos, r+num.of(2), p1 => _step_effect_targets2(g, cand, p1))
 			}
 		}
 		pairs.sort_with(cand, (a, b) => pools.packed(a)<pools.packed(b))
@@ -1348,4 +1349,69 @@ fn apply_payload(g: game.Game, payload: int, ctx: game_state.EffectCtx) {
 	for i in 0..len(list) {
 		apply_effect(g, list[i], payload, i, game_state.clone_effect_ctx(ctx))
 	}
+}
+
+fn hash_effects(g: game.Game, h: digest.Hasher) {
+	let gs = game_core.state(g)
+	for i in 0..len(g.statuses.owner) {
+		if i>=len(g.statuses.owner) { break }
+		let e = g.statuses.owner[i]
+		let st = pools.at(g.statuses, i)
+		if len(st.list)==0 {
+			continue
+		}
+		digest.entity(h, e)
+		for in_ in st.list {
+			digest.narrow(h, in_.def)
+			digest.narrow(h, in_.until)
+			digest.narrow(h, in_.stacks)
+			digest.number(h, in_.shield)
+			digest.narrow(h, in_.owner)
+			digest.number(h, in_.acc)
+		}
+	}
+	for i in 0..len(g.area.owner) {
+		if i>=len(g.area.owner) { break }
+		let e = g.area.owner[i]
+		let a = pools.at(g.area, i)
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		digest.entity(h, e)
+		digest.point(h, g.transform.data[t].pos)
+		digest.narrow(h, a.next_at)
+		digest.narrow(h, a.end_at)
+		digest.signed_narrow(h, a.triggers)
+	}
+	for i in 0..len(g.channel.owner) {
+		if i>=len(g.channel.owner) { break }
+		let e = g.channel.owner[i]
+		digest.entity(h, e)
+		digest.narrow(h, g.channel.data[i].next_at)
+		digest.narrow(h, g.channel.data[i].end_at)
+	}
+	for i in 0..len(g.group_tag.owner) {
+		if i>=len(g.group_tag.owner) { break }
+		let e = g.group_tag.owner[i]
+		digest.entity(h, e)
+		digest.narrow(h, g.group_tag.data[i].id)
+	}
+	for at_p in sides.all(g, g.player_economy) {
+		let p = sides.of(g, g.player_economy, at_p)
+		for in_ in p.statuses {
+			digest.narrow(h, in_.def)
+			digest.narrow(h, in_.until)
+			digest.narrow(h, in_.stacks)
+		}
+	}
+	for p in 0..sides.sides_of(g, g.side_abilities) {
+		for st in sides.of(g, g.side_abilities, p).list {
+			digest.narrow(h, st.owned ? 1 : 0)
+			digest.narrow(h, st.level)
+			digest.narrow(h, st.pending_at)
+			digest.narrow(h, st.stolen_until)
+			digest.narrow(h, st.next_auto)
+		}
+	}
+	digest.narrow(h, gs.next_group_id)
+	skill_objects.hash_skill_objects(g, h)
 }

@@ -271,3 +271,35 @@ fn new_mode_rect() -> ModeRect {
 		h: num.zero()
 	}
 }
+
+fn new_mode_point() -> ModePoint {
+	return ModePoint {
+		e: pools.new_entity(),
+		kind: 0,
+		last_owner: 0,
+		hold: num.zero()
+	}
+}
+
+fn clone_zone_state(x: ZoneState) -> ZoneState = ZoneState { start: x.start, cur: x.cur, rect: clone_mode_rect(x.rect), on: x.on }
+
+fn clone_side_match(x: SideMatch) -> SideMatch = SideMatch { zone: clone_zone_state(x.zone), rule_on: x.rule_on[..], level: x.level[..], decay_timer: x.decay_timer[..], last_stock: x.last_stock[..], last_gain: x.last_gain[..], stats: x.stats[..], ability_uses: x.ability_uses[..], outcome: x.outcome }
+
+fn side_match_with(zone: ZoneState, rule_on: [u8], level: [i16], decay_timer: [num.Num], last_stock: [num.Num], last_gain: [u32], stats_: [long], ability_uses: [int]) -> SideMatch {
+	let it = new_side_match()
+	it.zone = zone
+	it.rule_on = rule_on
+	it.level = level
+	it.decay_timer = decay_timer
+	it.last_stock = last_stock
+	it.last_gain = last_gain
+	it.stats = stats_
+	it.ability_uses = ability_uses
+	return it
+}
+
+fn zone_state_with(rect: ModeRect) -> ZoneState {
+	let it = new_zone_state()
+	it.rect = rect
+	return it
+}

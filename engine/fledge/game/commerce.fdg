@@ -1,6 +1,8 @@
+use game/archive
 use game/arsenal
 use game/command
 use game/components
+use game/digest
 use game/direct_control
 use game/game
 use game/game_core
@@ -10,6 +12,7 @@ use game/num
 use game/pairs
 use game/pools
 use game/sides
+use game/through
 use game/vec
 
 fn no_commerce() -> CommerceRules = commerce_rules_with([], [])
@@ -972,4 +975,119 @@ fn commerce_store(g: game.Game) -> CommerceStore? {
 
 fn commerce_rules(g: game.Game) -> CommerceRules? {
 	return g.commerce_rules
+}
+
+fn commerce_account_with(wallet: num.Num, debt: num.Num, day_net: num.Num, week_net: num.Num, last_week_net: num.Num, last_rent: num.Num, last_loan_payment: num.Num, last_wages: num.Num, cars: [pools.Entity]) -> CommerceAccount {
+	let it = new_commerce_account()
+	it.wallet = wallet
+	it.debt = debt
+	it.day_net = day_net
+	it.week_net = week_net
+	it.last_week_net = last_week_net
+	it.last_rent = last_rent
+	it.last_loan_payment = last_loan_payment
+	it.last_wages = last_wages
+	it.cars = cars
+	return it
+}
+
+fn io_commerce(g: game.Game, a: archive.Archive) {
+	let r = rules_of__commerce(g)
+	let st = commerce_store(g)
+	if st==none {
+		return
+	}
+	var n: long = len(pairs.the(st).premises)
+	var na: long = len(pairs.the(st).accounts)
+	var ns: long = len(pairs.the(st).slot_rec)
+	n = archive.half(a, n)
+	na = archive.half(a, na)
+	ns = archive.half(a, ns)
+	if !a.writing&&(n!=len(pairs.the(st).premises)||ns!=len(pairs.the(st).slot_rec)||na==0||na>65000) {
+		archive.fail(a)
+		return
+	}
+	// another map
+	if !a.writing {
+		pairs.assign_with(pairs.the(st).accounts, int(na), () => commerce_account_with(num.zero(), num.zero(), num.zero(), num.zero(), num.zero(), num.zero(), num.zero(), num.zero(), []))
+	}
+	for p in pairs.the(st).premises {
+		p.owner = archive.small(a, p.owner, 2)
+		p.tenant = archive.small(a, p.tenant, 2)
+		p.business = archive.signed(a, p.business, 2)
+		p.last_net = archive.number(a, p.last_net)
+		p.total = archive.number(a, p.total)
+		p.staff = archive.small(a, p.staff, 1)
+		p.manager = archive.flag(a, p.manager)
+		p.visited = archive.flag(a, p.visited)
+		p.served = archive.number(a, p.served)
+		p.stash_cash = archive.number(a, p.stash_cash)
+		through.through_list_int(a, p.stash_ammo)
+		p.attendance = archive.number(a, p.attendance)
+		if !a.writing&&(p.owner>=na||p.tenant>=na||p.business<-1||p.business>=len(r.businesses)) {
+			archive.fail(a)
+			return
+		}
+	}
+	for c in pairs.the(st).accounts {
+		c.id = archive.unsigned(a, c.id)
+		c.slot = archive.small(a, c.slot, 1)
+		c.wallet = archive.number(a, c.wallet)
+		c.last_seen_day = archive.half(a, c.last_seen_day)
+		c.debt = archive.number(a, c.debt)
+		c.missed = archive.small(a, c.missed, 1)
+		c.day_net = archive.number(a, c.day_net)
+		c.week_net = archive.number(a, c.week_net)
+		c.last_week_net = archive.number(a, c.last_week_net)
+		c.last_rent = archive.number(a, c.last_rent)
+		c.last_loan_payment = archive.number(a, c.last_loan_payment)
+		c.last_wages = archive.number(a, c.last_wages)
+		through.through_list_entity(a, c.cars)
+	}
+	let it = pairs.the(st)
+	for at_r in 0..len(it.slot_rec) {
+		it.slot_rec[at_r] = archive.small(a, it.slot_rec[at_r], 2)
+		if !a.writing&&it.slot_rec[at_r]>=na {
+			archive.fail(a)
+			return
+		}
+	}
+}
+
+fn hash_commerce(g: game.Game, h: digest.Hasher) {
+	let st = commerce_store(g)
+	if st==none {
+		return
+	}
+	digest.narrow(h, len(pairs.the(st).premises))
+	for p in pairs.the(st).premises {
+		digest.narrow(h, p.owner|(p.tenant<<16&4294967295))
+		digest.signed_narrow(h, p.business)
+		digest.number(h, p.last_net)
+		digest.number(h, p.total)
+		digest.narrow(h, p.staff|((p.manager ? 1 : 0)<<8&4294967295)|((p.visited ? 1 : 0)<<9&4294967295))
+		digest.number(h, p.served)
+		digest.number(h, p.attendance)
+		digest.number(h, p.stash_cash)
+		digest.narrow(h, len(p.stash_ammo))
+		for n in p.stash_ammo {
+			digest.signed_narrow(h, n)
+		}
+	}
+	digest.narrow(h, len(pairs.the(st).accounts))
+	for a in pairs.the(st).accounts {
+		digest.wide(h, unchecked(long(a.id)))
+		digest.narrow(h, a.slot)
+		digest.number(h, a.wallet)
+		digest.narrow(h, a.last_seen_day)
+		digest.number(h, a.debt)
+		digest.narrow(h, a.missed)
+		for f in [a.day_net, a.week_net, a.last_week_net, a.last_rent, a.last_loan_payment, a.last_wages] {
+			digest.number(h, f)
+		}
+		digest.narrow(h, len(a.cars))
+		for e in a.cars {
+			digest.entity(h, e)
+		}
+	}
 }

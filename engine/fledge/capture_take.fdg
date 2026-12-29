@@ -1,0 +1,245 @@
+// Motion of a person from video as one piece (engine/animation/capture): the frames, what they came from, and the steps from the points of a network to clean
+// places in space. The calculations are in capture_track.fdg, capture_feet.fdg and capture_lift.fdg, files in capture_file.fdg.
+//
+//     let t = capture_take.read(text's rows, wish)?
+//     capture_take.clean(t, capture_take.clean_rules(t))
+//     if t.image { capture_take.lift(t, capture_take.lift_rules(t), [])? }
+//     capture_take.stand(t, capture_feet rules, LEVEL|HELD)
+//     capture_rig.solve(t, rig, roles, settings)
+// GPU-TWIN: exempt — order of the steps; their kernels are asked by capture_gpu.fdg.
+// SIMD: exempt — order of the steps.
+use capture_face as face
+use capture_feet as feet
+use capture_file as file
+use capture_lift
+use capture_track as track
+use capture_trial as trial
+use game_data as data
+use game_rows as doc
+
+// In the order of capture_track.fdg.
+fn joint_names() -> [str] = ["pelvis", "neck", "head", "leftHip", "leftKnee", "leftAnkle", "leftHeel", "leftToe", "rightHip", "rightKnee", "rightAnkle", "rightHeel",
+	"rightToe", "leftShoulder", "leftElbow", "leftWrist", "leftHand", "rightShoulder", "rightElbow", "rightWrist", "rightHand", "nose", "leftEye", "rightEye",
+	"leftEar", "rightEar"]
+
+// The channels of a face, in the order of vivid::Channel.
+fn channel_names() -> [str] = ["browDownLeft", "browDownRight", "browInnerUp", "browOuterUpLeft", "browOuterUpRight", "cheekPuff", "cheekSquintLeft",
+	"cheekSquintRight", "eyeBlinkLeft", "eyeBlinkRight", "eyeLookDownLeft", "eyeLookDownRight", "eyeLookInLeft", "eyeLookInRight", "eyeLookOutLeft",
+	"eyeLookOutRight", "eyeLookUpLeft", "eyeLookUpRight", "eyeSquintLeft", "eyeSquintRight", "eyeWideLeft", "eyeWideRight", "jawForward", "jawLeft", "jawOpen",
+	"jawRight", "mouthClose", "mouthDimpleLeft", "mouthDimpleRight", "mouthFrownLeft", "mouthFrownRight", "mouthFunnel", "mouthLeft", "mouthLowerDownLeft",
+	"mouthLowerDownRight", "mouthPressLeft", "mouthPressRight", "mouthPucker", "mouthRight", "mouthRollLower", "mouthRollUpper", "mouthShrugLower",
+	"mouthShrugUpper", "mouthSmileLeft", "mouthSmileRight", "mouthStretchLeft", "mouthStretchRight", "mouthUpperUpLeft", "mouthUpperUpRight", "noseSneerLeft",
+	"noseSneerRight", "tongueOut"]
+
+struct Take {
+	image, hands_image: bool // places in a picture whose rows go up, instead of the world
+	rate: f32
+	wide, high: int
+	source: str // the set of points
+	frames: track.Track
+	hands: [f32] // both hands of each frame, or nothing
+}
+
+fn new_take(image: bool) -> Take {
+	return Take { image, hands_image: false, rate: 30.0, wide: 0, high: 0, source: "", frames: track.track([], []), hands: [] }
+}
+
+// Adds a frame without any joint. Its number.
+fn add_frame(t: track.Track, time: f32) -> int {
+	push(t.n, time)
+	for _ in 1..track.FRAME { push(t.n, 0.0) }
+	for _ in 0..track.FRAME_BYTES { push(t.marks, 0) }
+	t.many++
+	return t.many-1
+}
+
+fn seconds(t: Take) -> f32 = t.frames.many==0 ? 0.0 : track.time(t.frames, t.frames.many-1)-track.time(t.frames, 0)
+
+// ---- files
+
+fn of_file(f: file.Track) -> Take {
+	let t = Take { image: f.image, hands_image: f.hands_image, rate: f.rate, wide: f.wide, high: f.high, source: f.source, frames: track.track([], []), hands: f.hands }
+	for i in 0..len(f.frames)/file.FRAME {
+		let at = track.FRAME*add_frame(t.frames, 0.0)
+		for k in 0..file.FRAME { t.frames.n[at+k] = f.frames[i*file.FRAME+k] }
+	}
+	return t
+}
+
+fn to_file(t: Take) -> file.Track {
+	let frames: [f32] = []
+	for i in 0..t.frames.many { for k in 0..file.FRAME { push(frames, t.frames.n[track.FRAME*i+k]) } }
+	return file.Track { kind: "", source: t.source, image: t.image, hands_image: t.hands_image, rate: t.rate, wide: t.wide, high: t.high, frames, hands: t.hands }
+}
+
+fn read(d: doc.Doc, w: file.Wish) -> Take! = of_file(file.read(d, joint_names(), w)?)
+
+fn write(t: Take) -> str = file.write(to_file(t), joint_names())
+
+fn read_face(d: doc.Doc, rate: f32) -> file.FaceTrack! = file.read_face(d, channel_names(), rate)
+
+fn write_face(f: file.FaceTrack) -> str = file.write_face(f.frames, channel_names(), f.rate)
+
+// ---- cleaning
+
+// What suits most videos. `live` smooths as a camera needs it, without what comes later.
+fn clean_rules(t: Take) -> track.CleanRules {
+	let metre: f32 = t.image ? f32(max(t.high, 1))/1.7 : 1.0
+	return track.CleanRules { least: 0.3, gap: 12, factor: 6.0, floor: 0.05, window: 0.15, cutoff: 3.0, speed: 2.0, change: 1.0, metre, rate: t.rate, reject: true, fill: true,
+		smooth: true, live: false, even: !t.image }
+}
+
+struct Cleaned {
+	rejected, filled, missing: int // points that were thrown away, filled, and still are absent though the set has them
+	before, after: f32 // how much the joints shake
+	bones: [f32] // the usual length to the parent, 0 where it is not known
+}
+
+fn clean(t: Take, r: track.CleanRules) -> Cleaned {
+	let shaking: [f32] = [0.0, 0.0]
+	let bones: [f32] = array(track.JOINTS, 0.0)
+	let counts = [0, 0, 0]
+	track.clean(t.frames, r, shaking, bones, counts)
+	return Cleaned { rejected: counts[0], filled: counts[1], missing: counts[2], before: shaking[0], after: shaking[1], bones }
+}
+
+// ---- feet and ground
+
+fn feet_rules() -> feet.FeetRules = feet.FeetRules { low: 0.05, high: 0.08, slow: 0.35, fast: 0.7, frames: 3, ankle: 0.08, ease: 0.08, least: 0.3 }
+
+struct Stood {
+	points: int // of the ground, or -1 if it was not found
+	up: vec3
+	height: f32
+	left, right: [u8] // 1 in each frame in which the foot stands
+	steps: int
+	before, after: f32 // how fast standing feet slide, in metres a second
+	deep: f32 // the deepest point of a foot below the ground
+	reverted: bool // holding the feet made it worse, so they are as they were
+}
+
+// Finds the ground, makes it flat, and holds the feet that stand. `wish`: capture_feet.HELD, LEVEL and, for a network that tells places relative to the hips, HIPS.
+fn stand(t: Take, r: feet.FeetRules, wish: int) -> Stood {
+	let many = t.frames.many
+	if t.image||many<3 { return Stood { points: -1, up: vec3(0.0, 1.0, 0.0), height: 0.0, left: [], right: [], steps: 0, before: 0.0, after: 0.0, deep: 0.0, reverted: false } }
+	let left: [u8] = array(many, 0)
+	let right: [u8] = array(many, 0)
+	let plane: [f32] = array(7, 0.0)
+	let counts = [0, 0, 0]
+	feet.all(t.frames, r, wish, left, right, plane, counts)
+	let found = counts[0]>=0
+	return Stood { points: counts[0], up: found ? vec3(plane[0], plane[1], plane[2]) : vec3(0.0, 1.0, 0.0), height: found ? plane[3] : 0.0, left, right, steps: counts[1], before: plane[4], after: plane[5], deep: plane[6],
+		reverted: counts[2]!=0 }
+}
+
+// ---- from the picture to space
+
+fn lift_rules(t: Take) -> capture_lift.LiftRules {
+	return capture_lift.LiftRules { least: 0.3, height: 1.7, angle: 55.0, focal: 0.0, window: 9, wide: t.wide, high: t.high, depth: true, measure: true }
+}
+
+struct Lifted {
+	focal: f32 // in pixels
+	far: f32 // metres from the camera
+	mirrored: bool // the way that the person walks chose the other side
+}
+
+// `bones`: lengths that are known, 0 for others; may be empty.
+fn lift(t: Take, r: capture_lift.LiftRules, bones: [f32]) -> Lifted! {
+	if !t.image { fail("track is not an image track") }
+	let told: [f32] = [0.0, 0.0, 0.0]
+	let known: [f32] = array(track.JOINTS, 0.0)
+	for j in 0..min(len(bones), len(known)) { known[j] = bones[j] }
+	let wrong = capture_lift.lift(t.frames, r, known, told)
+	if wrong!="" { fail(wrong) }
+	t.image = false
+	return Lifted { focal: told[0], far: told[1], mirrored: told[2]!=0.0 }
+}
+
+// ---- faces
+
+// The channels of a face from 68 points of it in each frame, three numbers for each; an empty list for a frame without a face. `times` may be shorter.
+fn face_of(points: [[f32]], times: [f32], rate: f32) -> file.FaceTrack {
+	let many = len(points)
+	let t = file.FaceTrack { kind: "landmarks68", rate, frames: array(many*face.FRAME, 0.0) }
+	let seen: [u8] = array(many, 0)
+	let all: [f32] = array(3*face.POINTS*many, 0.0)
+	for i in 0..many {
+		t.frames[face.FRAME*i] = i<len(times) ? times[i] : f32(i)/rate
+		if len(points[i])<3*face.POINTS { continue }
+		seen[i] = 1
+		for k in 0..3*face.POINTS { all[3*face.POINTS*i+k] = points[i][k] }
+	}
+	face.from_points(all, seen, t.frames)
+	return t
+}
+
+// What a rig of a face gets for one frame.
+fn face_values(t: file.FaceTrack, i: int) -> {str: f32} {
+	let out: {str: f32} = {}
+	let names = channel_names()
+	for c in 0..face.CHANNELS { out[names[c]] = t.frames[face.FRAME*i+1+c] }
+	return out
+}
+
+// ---- tests
+
+test "the same as before" {
+	let d = trial.dice(1)
+	for k in 0..24 {
+		let image = k%3==1
+		let t = trial.take(d, image, k==7 ? 2 : 20+trial.pick(d, 40), k%4==0)
+		var r = clean_rules(t)
+		r.live = k%5==4
+		r.even = !image&&k%2==0
+		r.gap = 1+trial.pick(d, 12)
+		let c = clean(t, r)
+		for x in [c.rejected, c.filled, c.missing] { trial.add(d, x) }
+		trial.add_all(d, [c.before, c.after, seconds(t)])
+		trial.add_all(d, c.bones)
+		if image {
+			var l = lift_rules(t)
+			l.height = 1.5+trial.part(d)/2.0
+			l.measure = k%2==0
+			let bones: [f32] = array(track.JOINTS, 0.0)
+			if k%6==4 { bones[track.LEFT_KNEE] = 0.5 }
+			if k==22 { l.wide = 0 }
+			if let a = lift(t, l, bones) {
+				trial.add_all(d, [a.focal, a.far])
+				trial.add(d, a.mirrored ? 1 : 0)
+			} else e { trial.add_text(d, e) }
+		}
+		let s = stand(t, feet_rules(), trial.pick(d, 8))
+		trial.add(d, max(s.points, 0))
+		for x in [s.steps, s.reverted ? 1 : 0, len(s.left)] { trial.add(d, x) }
+		trial.add_all(d, [s.up.x, s.up.y, s.up.z, s.height, s.before, s.after, s.deep])
+		for i in 0..len(s.left) { trial.add(d, s.left[i]+2*s.right[i]) }
+		trial.add_take(d, t)
+		let again = read(_open(write(t)), file.Wish { rate: 30.0, image: -1, wide: 0, high: 0, turn_y: true, turn_z: true, scale: 1.0 })?
+		trial.add_take(d, again)
+	}
+	if let _ = lift(new_take(false), lift_rules(new_take(false)), []) { assert false } else e { assert e=="track is not an image track" }
+	assert $"{d.sum}"=="14428218418512848044"
+}
+
+fn _open(text: str) -> doc.Doc = doc.open(data.bytes_of(text))??doc.Doc { text: [], plain: [], rows: [] }
+
+test "faces, the same as before" {
+	let d = trial.dice(2)
+	let list: [[f32]] = []
+	for i in 0..40 {
+		let p: [f32] = []
+		if trial.pick(d, 9)!=0 { for k in 0..68 { for x in 0..3 { push(p, x==2 ? 0.0 : f32(trial.pick(d, 512)+(x==0 ? 7*k : 5*(k%11)))) } } }
+		push(list, p)
+	}
+	let t = face_of(list, map(range(0, 30), i => f32(i)/32.0), 30.0)
+	trial.add_all(d, t.frames)
+	face.smooth(t.frames, 0.05)
+	trial.add_all(d, t.frames)
+	let again = read_face(_open(write_face(t)), 10.0)?
+	trial.add_all(d, again.frames)
+	trial.add_all(d, [again.rate])
+	let v = face_values(t, 3)
+	for name in channel_names() { trial.add_all(d, [v[name]]) }
+	assert $"{d.sum}"=="5154580803957582311"
+}

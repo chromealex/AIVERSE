@@ -1,5 +1,6 @@
 use game/command
 use game/components
+use game/digest
 use game/events
 use game/game
 use game/game_core
@@ -731,7 +732,7 @@ fn mech_damage_taken(g: game.Game, e: pools.Entity, source: pools.Entity) -> num
 		if map_grid.inside(gs.grid, x[0], y[0])&&map_grid.index(gs.grid, x[0], y[0])<len(gs.mech.cover) {
 			lv[0] = gs.mech.cover[map_grid.index(gs.grid, x[0], y[0])]
 		}
-		map_grid.query55(g, gs.hash_, p, num.of(2), p1 => _step(g, lv, p, p1))
+		map_grid.query(g, gs.hash_, p, num.of(2), p1 => _step(g, lv, p, p1))
 		if lv[0]>0&&lv[0]<len(m.cover_levels) {
 			mul = mul*m.cover_levels[lv[0]]
 		}
@@ -1113,5 +1114,174 @@ fn apply_mech_command(g: game.Game, cmd: command.Command) -> bool {
 		return apply_mech_command(g, c)
 	} else {
 		return mech_units.apply_mech_command2(g, cmd)||mech_groups.apply_mech_command3(g, cmd)||mech_society.apply_mech_society_command(g, cmd)||mech_logistics.apply_mech_logistics_command(g, cmd)
+	}
+}
+
+fn new_round_unit() -> RoundUnit {
+	return RoundUnit {
+		owner: 0,
+		type_: 0,
+		pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+}
+
+fn new_objective() -> Objective {
+	return Objective {
+		id: "",
+		text: "",
+		state: 0,
+		player: 0,
+		primary: true
+	}
+}
+
+fn new_ground_item() -> GroundItem {
+	return GroundItem {
+		pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		item: 0,
+		charges: 0
+	}
+}
+
+fn new_dialog() -> Dialog {
+	return Dialog {
+		speaker: "",
+		portrait: "",
+		voice: "",
+		text: "",
+		duration: num.zero()
+	}
+}
+
+fn crafter_with(in_: [num.Num], out: [num.Num]) -> Crafter {
+	let it = new_crafter()
+	it.in_ = in_
+	it.out = out
+	return it
+}
+
+fn bridge_laid_with(cells: [int]) -> BridgeLaid {
+	let it = new_bridge_laid()
+	it.cells = cells
+	return it
+}
+
+fn hash_mech(g: game.Game, h: digest.Hasher, e: pools.Entity) {
+	let st = pools.row(g.stance, e)
+	if st>=0 {
+		digest.narrow(h, 0x57A1)
+		digest.narrow(h, g.stance.data[st].mode)
+		digest.point(h, g.stance.data[st].home)
+	}
+	let rt = pools.row(g.retreating, e)
+	if rt>=0 {
+		digest.narrow(h, 0x4E7E)
+		digest.entity(h, g.retreating.data[rt].to)
+	}
+	let tp = pools.find(g.transport, e)
+	if tp!=none {
+		digest.narrow(h, 0x7A45)
+		digest.narrow(h, len(pairs.the(tp).cargo))
+		digest.narrow(h, pairs.the(tp).used)
+		digest.narrow(h, pairs.the(tp).unloading ? 1 : 0)
+	}
+	let b = pools.row(g.boarded, e)
+	if b>=0 {
+		digest.narrow(h, 0xB0A7)
+		digest.entity(h, g.boarded.data[b].carrier)
+		digest.narrow(h, g.boarded.data[b].fires ? 1 : 0)
+	}
+	let v = pools.row(g.veteran, e)
+	if v>=0 {
+		digest.narrow(h, 0x7E7E)
+		digest.signed_narrow(h, g.veteran.data[v].level)
+		digest.number(h, g.veteran.data[v].xp)
+	}
+	let rp = pools.find(g.rally_path, e)
+	if rp!=none {
+		digest.narrow(h, 0x9A11)
+		digest.narrow(h, len(pairs.the(rp).points))
+	}
+	let fm = pools.row(g.formation, e)
+	if fm>=0 {
+		digest.narrow(h, 0xF0A3)
+		digest.narrow(h, g.formation.data[fm].group)
+		digest.point(h, g.formation.data[fm].offset)
+	}
+	let am = pools.find(g.ammo, e)
+	if am!=none {
+		digest.narrow(h, 0xA330)
+		for k in 0..4 {
+			digest.signed_narrow(h, pairs.the(am).left[k])
+		}
+	}
+	let tr = pools.row(g.trader, e)
+	if tr>=0 {
+		digest.narrow(h, 0x7DE4)
+		digest.entity(h, g.trader.data[tr].dest)
+		digest.narrow(h, g.trader.data[tr].loaded ? 1 : 0)
+	}
+	let inv = pools.find(g.item_bag, e)
+	if inv!=none {
+		digest.narrow(h, 0x1A7E)
+		for k in 0..len(pairs.the(inv).items) {
+			digest.signed_narrow(h, pairs.the(inv).items[k])
+			digest.signed_narrow(h, pairs.the(inv).charges[k])
+		}
+	}
+	let mg = pools.row(g.merging, e)
+	if mg>=0 {
+		digest.narrow(h, 0x3E26)
+		digest.entity(h, g.merging.data[mg].partner)
+	}
+	let sp = pools.row(g.suppression, e)
+	if sp>=0 {
+		digest.narrow(h, 0x5A99)
+		digest.number(h, g.suppression.data[sp].value_)
+	}
+	let bl = pools.find(g.bridge_laid, e)
+	if bl!=none&&!pairs.the(bl).laid {
+		digest.narrow(h, 0x10CC)
+	}
+	// locked gate
+	let al = pools.row(g.altitude, e)
+	if al>=0 {
+		digest.narrow(h, 0xA171)
+		digest.number(h, g.altitude.data[al].target_)
+		digest.number(h, g.altitude.data[al].y)
+	}
+	let tb = pools.row(g.turn_budget, e)
+	if tb>=0 {
+		digest.narrow(h, 0x7B7B)
+		digest.number(h, g.turn_budget.data[tb].move)
+		digest.signed_narrow(h, g.turn_budget.data[tb].shots)
+		digest.narrow(h, g.turn_budget.data[tb].turn)
+	}
+	let b2 = pools.row(g.belt, e)
+	if b2>=0 {
+		digest.narrow(h, 0xBE17)
+		digest.narrow(h, g.belt.data[b2].dir)
+	}
+	let c = pools.find(g.crafter, e)
+	if c!=none {
+		digest.narrow(h, 0xC4AF)
+		for v2 in pairs.the(c).in_ {
+			digest.number(h, v2)
+		}
+		for v2 in pairs.the(c).out {
+			digest.number(h, v2)
+		}
+		digest.number(h, pairs.the(c).timer)
+		digest.number(h, pairs.the(c).out_timer)
+	}
+	let mo = pools.row(g.morale, e)
+	if mo>=0 {
+		digest.narrow(h, 0x303A)
+		digest.number(h, g.morale.data[mo].value_)
+		digest.number(h, g.morale.data[mo].fatigue)
+		digest.number(h, g.morale.data[mo].run)
+		digest.narrow(h, g.morale.data[mo].state)
+		digest.narrow(h, g.morale.data[mo].out_of_supply ? 1 : 0)
+		digest.narrow(h, g.morale.data[mo].last_charge)
 	}
 }

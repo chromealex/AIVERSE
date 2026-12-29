@@ -9,9 +9,11 @@ use gpu_draw as draw
 use math
 use ui_font as uf
 
-const _FLOATS = 5 // of a corner: place, place in the picture, colour
+const FLOATS = 5 // of a corner: place, place in the picture, colour
 const _MOST_POINTS = 512 // of a circle
 const _MOST_ASKED = 8
+const SHAPE_CORNERS = 2048 // at most, of one shape
+const SHAPE_NUMBERS = 9216
 const _PI = 3.14159265358979
 
 value struct _Run {
@@ -42,14 +44,21 @@ struct FlatDraw {
 }
 
 const _MOST_CLIPS = 16
+const _MORE_RUNS = 8
 
 fn _quiet(_s: str) {}
 
 fn flat(font: [u8], size: f32) -> FlatDraw? {
 	let fonts = uf.fonts(_quiet)
 	if !uf.add(fonts, font, "", false, uf.ANY_WEIGHT) { return none }
+	return _flat(fonts, size)
+}
+
+fn empty() -> FlatDraw = _flat(uf.fonts(_quiet), 16.0) // without letters
+
+fn _flat(fonts: uf.Fonts, size: f32) -> FlatDraw {
 	let d = FlatDraw {
-		fonts, size: math.round(size), wide: 0.0, high: 0.0, density: 1.0, corners: array(_FLOATS*4096, 0.0), numbers: array(3*4096, 0), runs: array(64, _no_run()), corner_count: 0,
+		fonts, size: math.round(size), wide: 0.0, high: 0.0, density: 1.0, corners: array(FLOATS*4096, 0.0), numbers: array(3*8192, 0), runs: array(64, _no_run()), corner_count: 0,
 		number_count: 0, run_count: 0, face: 0, high_was: [], clips: array(4*_MOST_CLIPS, 0.0), clip_count: 0, path: array(2*(_MOST_POINTS+8), 0.0), points: 0, panel: Panel { x: 0.0, y: 0.0, room: 0.0, first: 0, end: 0, wide: 0.0, high: 0.0 }, textures: [], sides_of: [],
 		uniforms: array(20, 0.0), asked: array(_MOST_ASKED, 0.0), shader: 0, pipeline: 0, vertices: 0, indices: 0
 	}
@@ -98,13 +107,13 @@ fn _clip(d: FlatDraw) -> _Run {
 	return r
 }
 
-// Room for so many more corners and numbers and one more run. Older lists stay in the memory of the object, each half as long as the next.
-fn _make_room(d: FlatDraw, corners, numbers: int) {
-	if _FLOATS*(d.corner_count+corners)>len(d.corners) {
+// Room for so many more corners and numbers and some more runs, to be made before anything that draws. Older lists stay in the memory of the object, each half as long as the next.
+fn make_room(d: FlatDraw, corners, numbers: int) {
+	if FLOATS*(d.corner_count+corners)>len(d.corners) {
 		var n = 2*len(d.corners)
-		while n<_FLOATS*(d.corner_count+corners) { n *= 2 }
+		while n<FLOATS*(d.corner_count+corners) { n *= 2 }
 		let more: [f32] = array(n, 0.0)
-		for i in 0.._FLOATS*d.corner_count { more[i] = d.corners[i] }
+		for i in 0..FLOATS*d.corner_count { more[i] = d.corners[i] }
 		d.corners = more
 	}
 	if d.number_count+numbers>len(d.numbers) {
@@ -114,20 +123,15 @@ fn _make_room(d: FlatDraw, corners, numbers: int) {
 		for i in 0..d.number_count { more[i] = d.numbers[i] }
 		d.numbers = more
 	}
-	if d.run_count==len(d.runs) {
-		let more = array(2*d.run_count, _no_run())
+	if d.run_count+_MORE_RUNS>len(d.runs) {
+		let more = array(2*len(d.runs), _no_run())
 		for i in 0..d.run_count { more[i] = d.runs[i] }
 		d.runs = more
 	}
 }
 
-fn _open(d: FlatDraw, corners, numbers, texture, face: int) {
-	_make_room(d, corners, numbers)
-	_run_of(d, texture, face)
-}
-
 // The run that the next triangles go into; there is room for one more.
-fn _run_of(d: FlatDraw, texture, face: int) {
+fn _open(d: FlatDraw, texture, face: int) {
 	var r = _clip(d)
 	if d.run_count>0 {
 		let l = d.runs[d.run_count-1]
@@ -141,7 +145,7 @@ fn _run_of(d: FlatDraw, texture, face: int) {
 }
 
 fn _corner(d: FlatDraw, x, y, u, v, colour: f32) {
-	let at = _FLOATS*d.corner_count
+	let at = FLOATS*d.corner_count
 	d.corners[at] = x
 	d.corners[at+1] = y
 	d.corners[at+2] = u
@@ -173,8 +177,8 @@ fn _four(d: FlatDraw, x0, y0, x1, y1, u0, v0, u1, v1, colour: f32) {
 value struct _White { u, v: f32 }
 
 // Shapes are white places of the sheet that is in use, so that a bar and its label are one draw.
-fn _open_shape(d: FlatDraw, corners, numbers: int) -> _White {
-	_open(d, corners, numbers, 0, d.face)
+fn _open_shape(d: FlatDraw) -> _White {
+	_open(d, 0, d.face)
 	let s = d.fonts.faces[d.face].sheet
 	let g = uf.white(s)
 	return _White { u: (f32(g.x)+1.5)/f32(s.wide), v: (f32(g.y)+1.5)/f32(s.high) }
@@ -182,7 +186,7 @@ fn _open_shape(d: FlatDraw, corners, numbers: int) -> _White {
 
 fn _faint(colour: long, part: f32) -> long = colour&0xFFFFFF|long(f32(colour>>24&255)*part)<<24
 
-fn _point(d: FlatDraw, x, y: f32) {
+fn path_point(d: FlatDraw, x, y: f32) {
 	d.path[2*d.points] = x
 	d.path[2*d.points+1] = y
 	d.points++
@@ -206,11 +210,11 @@ fn _out(d: FlatDraw, i: int) -> _Way {
 	return _Way { x: (a.x+b.x)*by, y: (a.y+b.y)*by }
 }
 
-fn _fill(d: FlatDraw, colour: long) {
+fn fill(d: FlatDraw, colour: long) {
 	let n = d.points
 	d.points = 0
 	if n<3||colour>>24&255==0 { return }
-	let w = _open_shape(d, 2*n, 9*n)
+	let w = _open_shape(d)
 	d.points = n
 	let first = d.corner_count
 	let half = 0.5/d.density
@@ -245,7 +249,7 @@ fn _stroke(d: FlatDraw, given: long, thick, most: f32) {
 	}
 	d.points = 0
 	if n<3||colour>>24&255==0 { return }
-	let w = _open_shape(d, 4*n, 18*n)
+	let w = _open_shape(d)
 	d.points = n
 	let first = d.corner_count
 	let half = 0.5*pixel
@@ -284,7 +288,7 @@ fn _round(d: FlatDraw, x, y, radius: f32, sides: int) {
 	let n = sides<=0 ? sides_for(radius*d.density) : min(max(sides, 3), _MOST_POINTS)
 	for i in 0..n {
 		let a = f32(i)*2.0*_PI/f32(n)
-		_point(d, x+math.cos(a)*radius, y+math.sin(a)*radius)
+		path_point(d, x+math.cos(a)*radius, y+math.sin(a)*radius)
 	}
 }
 
@@ -292,10 +296,10 @@ fn _round(d: FlatDraw, x, y, radius: f32, sides: int) {
 fn _box(d: FlatDraw, x0, y0, x1, y1, round: f32) {
 	let r = min(round, min(abs(x1-x0), abs(y1-y0))*0.5-1.0)
 	if r*d.density<0.25 {
-		_point(d, x0, y0)
-		_point(d, x1, y0)
-		_point(d, x1, y1)
-		_point(d, x0, y1)
+		path_point(d, x0, y0)
+		path_point(d, x1, y0)
+		path_point(d, x1, y1)
+		path_point(d, x0, y1)
 		return
 	}
 	let n = sides_for(r*d.density)/4
@@ -304,7 +308,7 @@ fn _box(d: FlatDraw, x0, y0, x1, y1, round: f32) {
 		let y = k<2 ? y0+r : y1-r
 		for i in 0..n+1 {
 			let a = (f32(k+2)+f32(i)/f32(n))*0.5*_PI
-			_point(d, x+math.cos(a)*r, y+math.sin(a)*r)
+			path_point(d, x+math.cos(a)*r, y+math.sin(a)*r)
 		}
 	}
 }
@@ -326,12 +330,12 @@ fn rect(d: FlatDraw, x0, y0, x1, y1: f32, given: long, round: f32) {
 	}
 	if colour>>24&255==0 { return }
 	if round*d.density<0.25&&_is_whole(d, x0)&&_is_whole(d, y0)&&_is_whole(d, right)&&_is_whole(d, bottom) {
-		let w = _open_shape(d, 4, 6)
+		let w = _open_shape(d)
 		_four(d, x0, y0, right, bottom, w.u, w.v, w.u, w.v, gpu.number(colour))
 		return
 	}
 	_box(d, x0, y0, right, bottom, round)
-	_fill(d, colour)
+	fill(d, colour)
 }
 
 fn frame(d: FlatDraw, x0, y0, x1, y1: f32, colour: long, round, thick: f32) {
@@ -350,7 +354,7 @@ fn disc(d: FlatDraw, x, y, radius: f32, given: long, sides: int) {
 	let r = max(radius, least)
 	let colour = radius<least ? _faint(given, max(radius, 0.0)/least) : given
 	_round(d, x, y, r, sides)
-	_fill(d, colour)
+	fill(d, colour)
 }
 
 fn circle(d: FlatDraw, x, y, radius: f32, colour: long, sides: int, thick: f32) {
@@ -370,11 +374,11 @@ fn line(d: FlatDraw, x0, y0, x1, y1: f32, given: long, thick: f32) {
 	let half = 0.5*max(thick, pixel)/long_as
 	let x = (y0-y1)*half
 	let y = (x1-x0)*half
-	_point(d, x0-x, y0-y)
-	_point(d, x1-x, y1-y)
-	_point(d, x1+x, y1+y)
-	_point(d, x0+x, y0+y)
-	_fill(d, colour)
+	path_point(d, x0-x, y0-y)
+	path_point(d, x1-x, y1-y)
+	path_point(d, x1+x, y1+y)
+	path_point(d, x0+x, y0+y)
+	fill(d, colour)
 }
 
 // Three or four places x, y around a shape without a dent, from either side.
@@ -387,33 +391,33 @@ fn polygon(d: FlatDraw, places: [f32], count: int, colour: long) {
 	}
 	for i in 0..n {
 		let k = turn<0.0 ? n-1-i : i
-		_point(d, places[2*k], places[2*k+1])
+		path_point(d, places[2*k], places[2*k+1])
 	}
-	_fill(d, colour)
+	fill(d, colour)
 }
 
 // ---- pictures
 
 fn image(d: FlatDraw, texture: int, x0, y0, x1, y1, u0, v0, u1, v1: f32, colour: long) {
 	if texture==0||colour>>24&255==0 { return }
-	_open(d, 4, 6, texture, -1)
+	_open(d, texture, -1)
 	_four(d, x0, y0, x1, y1, u0, v0, u1, v1, gpu.number(colour))
 }
 
 // Triangles of somebody else, corners as they lie here, moved by x, y. Texture 0: only their colours.
 fn triangles(d: FlatDraw, texture: int, corners: ptr, bytes: int, x, y: f32) {
-	let n = bytes/(4*_FLOATS)/3*3
+	let n = bytes/(4*FLOATS)/3*3
 	if n==0 { return }
 	var w = _White { u: 0.0, v: 0.0 }
-	if texture==0 { w = _open_shape(d, n, n) } else { _open(d, n, n, texture, -1) }
+	if texture==0 { w = _open_shape(d) } else { _open(d, texture, -1) }
 	let first = d.corner_count
-	gpu.copy(gpu.inside_floats(d.corners, 4*_FLOATS*first), corners, 4*_FLOATS*n)
+	gpu.copy(gpu.inside_floats(d.corners, 4*FLOATS*first), corners, 4*FLOATS*n)
 	for i in first..first+n {
-		d.corners[_FLOATS*i] += x
-		d.corners[_FLOATS*i+1] += y
+		d.corners[FLOATS*i] += x
+		d.corners[FLOATS*i+1] += y
 		if texture==0 {
-			d.corners[_FLOATS*i+2] = w.u
-			d.corners[_FLOATS*i+3] = w.v
+			d.corners[FLOATS*i+2] = w.u
+			d.corners[FLOATS*i+3] = w.v
 		}
 	}
 	d.corner_count += n
@@ -464,7 +468,7 @@ fn prepare(d: FlatDraw, size: f32, bytes: ptr, many: int) {
 		// The corners of a run lie together, as its numbers do.
 		let from = d.numbers[d.runs[r].first]
 		let end = r+1==d.run_count ? d.corner_count : d.numbers[d.runs[r+1].first]
-		for k in from..end { d.corners[_FLOATS*k+3] *= by }
+		for k in from..end { d.corners[FLOATS*k+3] *= by }
 	}
 }
 
@@ -503,14 +507,14 @@ fn text_size(d: FlatDraw, size, most: f32, text: [u8]) -> TextSize {
 	return r
 }
 
-// After `prepare` and `_make_room`. A line that would be wider than `most` goes on below, 0: never.
+// After `prepare` and `make_room`. A line that would be wider than `most` goes on below, 0: never.
 fn letters(d: FlatDraw, size, x, y, most: f32, colour: long, text: [u8]) {
 	if colour>>24&255==0||len(text)==0 { return }
 	let face = _is_known(d, size)
 	let f = d.fonts.faces[face]
 	let codes = uf.line_of(text)
 	d.face = face
-	_run_of(d, 0, face)
+	_open(d, 0, face)
 	let s = f.sheet
 	let scale = size/f32(-f.size)
 	let left = math.floor(x*d.density)/d.density
@@ -539,11 +543,11 @@ fn letters(d: FlatDraw, size, x, y, most: f32, colour: long, text: [u8]) {
 
 // ---- a panel: rows of text on a dark box that is as large as they need
 
-const _BOX = 100.0 // points of the box before its size is known
+const BOX = 100.0 // points of the box before its size is known
 
 fn open_panel(d: FlatDraw, x, y, alpha, room: f32) {
 	let first = d.corner_count
-	rect(d, x, y, x+_BOX, y+_BOX, 0x262626|long(alpha*255.0+0.5)<<24, 6.0)
+	rect(d, x, y, x+BOX, y+BOX, 0x262626|long(alpha*255.0+0.5)<<24, 6.0)
 	d.panel = Panel { x, y, room, first, end: d.corner_count, wide: 0.0, high: 0.0 }
 }
 
@@ -565,11 +569,11 @@ fn add_row(d: FlatDraw, size, most: f32, colour: long, text: [u8]) {
 
 fn close_panel(d: FlatDraw) {
 	let p = d.panel
-	let across = p.wide+2.0*p.room-_BOX
-	let down = p.high+2.0*p.room-_BOX
+	let across = p.wide+2.0*p.room-BOX
+	let down = p.high+2.0*p.room-BOX
 	for i in p.first..p.end {
-		if d.corners[_FLOATS*i]>p.x+0.5*_BOX { d.corners[_FLOATS*i] += across }
-		if d.corners[_FLOATS*i+1]>p.y+0.5*_BOX { d.corners[_FLOATS*i+1] += down }
+		if d.corners[FLOATS*i]>p.x+0.5*BOX { d.corners[FLOATS*i] += across }
+		if d.corners[FLOATS*i+1]>p.y+0.5*BOX { d.corners[FLOATS*i+1] += down }
 	}
 }
 
@@ -581,7 +585,7 @@ fn open(g: gpu.Gpu, d: FlatDraw, texts: [str]) -> bool {
 	if d.shader==0 { return false }
 	let p = draw.pipeline_desc(d.shader, [
 		draw.Attribute { location: 0, format: draw.FLOAT2, at: 0 }, draw.Attribute { location: 1, format: draw.FLOAT2, at: 8 }, draw.Attribute { location: 2, format: draw.UBYTE4N, at: 16 }
-		], 4*_FLOATS, "flat")
+		], 4*FLOATS, "flat")
 	p.indices = draw.UINT32
 	p.cull = draw.CULL_NONE
 	p.blend = draw.ALPHA
@@ -625,7 +629,7 @@ fn paint(g: gpu.Gpu, d: FlatDraw) {
 	let wide = int(d.wide*d.density)
 	let high = int(d.high*d.density)
 	if d.number_count==0||wide<=0||high<=0 { return }
-	gpu.data_at(g.door, gpu.UPDATE_BUFFER, d.vertices, 0, gpu.inside_floats(d.corners, 0), 4*_FLOATS*d.corner_count)
+	gpu.data_at(g.door, gpu.UPDATE_BUFFER, d.vertices, 0, gpu.inside_floats(d.corners, 0), 4*FLOATS*d.corner_count)
 	gpu.data_at(g.door, gpu.UPDATE_BUFFER, d.indices, 0, gpu.inside_ints(d.numbers, 0), 4*d.number_count)
 	for r in 0..d.run_count { if d.runs[r].face>=0 { _send_sheet(g, d, d.runs[r].face) } }
 	let from_zero = gpu.fact(g, gpu.CLIP_FROM_ZERO)!=0
@@ -664,11 +668,12 @@ fn paint(g: gpu.Gpu, d: FlatDraw) {
 
 // ---- one function for the host
 
-enum FlatDo { BEGIN, CLIP, UNCLIP, RECT, FRAME, DISC, CIRCLE, LINE, POLYGON, IMAGE, TRIANGLES, LETTERS, SIZE, OPEN_PANEL, ROW, CLOSE_PANEL, PAINT, IS_READY, CLOSE }
+enum FlatDo { BEGIN, CLIP, UNCLIP, RECT, FRAME, DISC, CIRCLE, LINE, POLYGON, IMAGE, TRIANGLES, LETTERS, SIZE, OPEN_PANEL, ROW, CLOSE_PANEL, PAINT, IS_READY, CLOSE, WINDOW }
 
 // `count` numbers at `row`, `many` bytes at `bytes`.
 fn call(g: gpu.Gpu, d: FlatDraw, op: FlatDo, colour: long, a: int, row: ptr, count: int, bytes: ptr, many: int) -> long {
 	let x = d.asked
+	make_room(d, SHAPE_CORNERS+4*many, SHAPE_NUMBERS+6*many)
 	if count>0 { gpu.copy(gpu.inside_floats(x, 0), row, 4*min(count, _MOST_ASKED)) }
 	match op {
 		BEGIN => { begin(d, x[0], x[1], x[2]) }
@@ -684,7 +689,6 @@ fn call(g: gpu.Gpu, d: FlatDraw, op: FlatDo, colour: long, a: int, row: ptr, cou
 		TRIANGLES => { triangles(d, a, bytes, many, x[0], x[1]) }
 		LETTERS => {
 			prepare(d, x[0], bytes, many)
-			_make_room(d, 4*many, 6*many)
 			for _ in 0..1 { letters(d, x[0], x[1], x[2], x[3], colour, gpu.bytes_at(bytes, many)) }
 		}
 		SIZE => {
@@ -699,13 +703,13 @@ fn call(g: gpu.Gpu, d: FlatDraw, op: FlatDo, colour: long, a: int, row: ptr, cou
 		OPEN_PANEL => { open_panel(d, x[0], x[1], x[2], x[3]) }
 		ROW => {
 			prepare(d, x[0], bytes, many)
-			_make_room(d, 4*many, 6*many)
 			for _ in 0..1 { add_row(d, x[0], x[1], colour, gpu.bytes_at(bytes, many)) }
 		}
 		CLOSE_PANEL => { close_panel(d) }
 		PAINT => { for _ in 0..1 { paint(g, d) } }
 		IS_READY => { return gpu.yes(d.pipeline!=0) }
 		CLOSE => { close(g, d) }
+		WINDOW => {} // flat_window.fdg
 	}
 	return 0
 }

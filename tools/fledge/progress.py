@@ -53,9 +53,9 @@ def ready_names(rev):
     docs = subprocess.check_output(["git", "ls-tree", "--name-only", rev, "docs/fledge/"], text=True).split()
     out = []
     for d in docs:
-        _, found, rest = subprocess.check_output(["git", "show", f"{rev}:{d}"], text=True).partition("\n" + READY + "\n")
-        if found:
-            out += re.findall(r"^- `([^`]+)`", rest.split("\n## ")[0], re.M)
+        # a merge of two threads can leave the list twice
+        for part in subprocess.check_output(["git", "show", f"{rev}:{d}"], text=True).split("\n" + READY + "\n")[1:]:
+            out += re.findall(r"^- `([^`]+)`", part.split("\n## ")[0], re.M)
     return out
 
 

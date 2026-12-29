@@ -1,5 +1,7 @@
+use game/archive
 use game/command
 use game/components
+use game/digest
 use game/game
 use game/num
 use game/pairs
@@ -148,16 +150,8 @@ fn career_has_perk(g: game.Game, player: int, perk: str) -> bool {
 }
 
 fn career_rank(g: game.Game, player: int, career_: int) -> int {
-	let p = career_progress(g, player, career_)
+	let p = progress_mut(g, player, career_)
 	return p!=none&&pairs.the(p).joined ? rank_of(pairs.the(career_rules(g)).careers[career_], pairs.the(p).points) : -1
-}
-
-fn career_progress(g: game.Game, player: int, career_: int) -> CareerProgress? {
-	let r = career_rules(g)
-	if r==none||player==0||player>=sides.sides_of(g, g.side_career)||career_<0||career_>=len(pairs.the(r).careers) {
-		return none
-	}
-	return sides.of(g, g.side_career, player).careers[career_]
 }
 
 fn career_index(g: game.Game, id: str) -> int {
@@ -197,4 +191,38 @@ fn career_command(g: game.Game, cmd: command.Command) -> bool {
 
 fn career_rules(g: game.Game) -> CareerRules? {
 	return g.career_rules
+}
+
+fn io_careers(g: game.Game, a: archive.Archive) {
+	let r = career_rules(g)
+	if r==none {
+		return
+	}
+	var np: long = sides.sides_of(g, g.side_career)
+	var nc: long = len(pairs.the(r).careers)
+	np = archive.half(a, np)
+	nc = archive.half(a, nc)
+	if !a.writing&&(np!=sides.sides_of(g, g.side_career)||nc!=len(pairs.the(r).careers)) {
+		archive.fail(a)
+		return
+	}
+	// other rules
+	for s in 0..np {
+		for p in sides.of(g, g.side_career, s).careers {
+			p.joined = archive.flag(a, p.joined)
+			p.points = archive.number(a, p.points)
+		}
+	}
+}
+
+fn hash_careers(g: game.Game, h: digest.Hasher) {
+	if career_rules(g)==none {
+		return
+	}
+	for s in 0..sides.sides_of(g, g.side_career) {
+		for p in sides.of(g, g.side_career, s).careers {
+			digest.narrow(h, p.joined ? 1 : 0)
+			digest.number(h, p.points)
+		}
+	}
 }

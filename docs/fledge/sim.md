@@ -37,6 +37,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Processes of the world: ECHO, AETHER, CIRCUIT, CROWD, EVOLVE, GRANULAR, IMPRINT, MORPH, SOCIETY | `processes.fdg` and a file with the name of each | `world/WorldProcesses.h`, `world/*Ecs.h` (their old place in `nemilib/world` leads there) |
 | PHYSIS on the ECS: sleeping chunks, response of the ground, storms and fronts that drift, pictures of the fields, contacts and strain of nature, things that break | `climate_grid.fdg`, `climate_chunks.fdg`, `climate_drift.fdg`, `climate_picture.fdg`, `nature_touch.fdg` | `physis/PhysisEnvironment.h`, `PhysisStreaming.h`, `PhysisStorm.h`, `PhysisDiagnostics.h`, `PhysisNature*.h`, `PhysisFractureOutbox.h` |
 | FRACTURE and SHATTER as systems on a world of Fledge | `fracture.fdg`, `shatter_world.fdg`, `world_saves.fdg` | waits for its callers, see below |
+| Snow under what stands on it, on a flat map and on planets, and the snow of planets | `snow_prints.fdg`, `nature_prints.fdg`, `game/planet_snow_world.fdg` | waits for its callers, see below |
 | PHYSIS as systems on a world of Fledge: parts and saves, weather, snow, fires, storms, tornadoes, reading a map, questions in tiles, pictures | `nature_parts.fdg`, `nature_air.fdg`, `nature_world.fdg`, `nature_tornadoes.fdg`, `nature_map.fdg`, `nature_index.fdg` | waits for its callers, see below |
 | What a map says about PHYSIS, edits of its fields | `climate_files.fdg`, `climate_edits.fdg` | `physis/PhysisProjectConfig.h`, `Physis*Assets.h`, `PhysisFieldChangePlan.h`, `PhysisFieldRuntime.h` |
 | What the eye gets of the weather: fronts, funnels, hurricanes, lightning, clouds, rain | `seen_weather.fdg` | `world/PhysisWeatherPresentation.h`, `PhysisSkyBridge.h` |
@@ -93,6 +94,8 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Relations, treaties and deals between factions, advice for a machine | `diplomacy.fdg` | the rules in `mechanics/Diplomacy.h` |
 | Which act or offer a machine chooses | `ai_choices.fdg` | the choices in `mechanics/AiSocialPolicy.h` |
 | MIMIC: motion from video, cleaning of a track, its lifting into space, feet that stand, poses of a body and fingers, faces, pictures for the network | `capture_track.fdg`, `capture_lift.fdg`, `capture_feet.fdg`, `capture_pose.fdg`, `capture_face.fdg`, `capture_picture.fdg` | the steps in `animation/capture/` |
+| MIMIC as a whole: takes, clips for a rig, what finds a person in a picture, live cameras and videos, kernels | `capture_take.fdg`, `capture_rig.fdg`, `capture_eye.fdg`, `capture_net_eye.fdg`, `capture_live.fdg`, `capture_gpu.fdg` | nothing yet, `animation/capture/` waits for its callers |
+| Cloth as things with a state: sleep, many at once, copies of equal ones, the GPU, drawing, a soft block on the GPU | `cloth_state.fdg`, `cloth_batch.fdg`, `cloth_gpu.fdg`, `cloth_view.fdg`, `volume_press.fdg` | nothing yet, `cloth/` waits for its callers |
 | Guided motion: the way of the root, targets for hands and feet, poses on the way to others, how far a clip misses | `motion_path.fdg`, `motion_director.fdg` | the plan and the frames of `animation/director/` |
 | Files of guided motion, of clips for editing, of tools that make motion, and of motion from video | `motion_file.fdg`, `motion_clip_file.fdg`, `capture_file.fdg` | the readers and writers in `animation/director/`, `animation/capture/` |
 | Changes of whole poses: a pose that takes over smoothly, bones moved by physics, a pose on another skeleton, where a root goes, marks of a clip, shares of work | `pose_change.fdg`, `pose_other.fdg`, `root_motion.fdg`, `work_shares.fdg` | the numbers of `animation/*.h` of that name |
@@ -366,6 +369,35 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/neural/NeuralSession.h`: `neural_session.fdg`
 - `engine/neural/OnnxReader.cpp`: `neural_onnx.fdg`
 - `engine/neural/OnnxReader.h`: `neural_onnx.fdg`
+- `engine/animation/capture/CaptureSkeleton.h`: `capture_take.fdg`
+- `engine/animation/capture/LandmarkSets.h`: `capture_file.fdg`
+- `engine/animation/capture/LandmarkJson.h`: `capture_take.fdg`
+- `engine/animation/capture/FaceJson.h`: `capture_take.fdg`
+- `engine/animation/capture/FaceCapture.h`: `capture_take.fdg`
+- `engine/animation/capture/TrackCleanup.h`: `capture_take.fdg`
+- `engine/animation/capture/FootContacts.h`: `capture_take.fdg`
+- `engine/animation/capture/Lifting.h`: `capture_take.fdg`
+- `engine/animation/capture/PoseSolver.h`: `capture_rig.fdg`
+- `engine/animation/capture/FingerSolver.h`: `capture_rig.fdg`
+- `engine/animation/capture/PoseImage.h`: `capture_net_eye.fdg`
+- `engine/animation/capture/PoseEstimator.h`: `capture_eye.fdg`
+- `engine/animation/capture/NeuralPoseEstimator.h`: `capture_net_eye.fdg`
+- `engine/animation/capture/LiveCapture.h`: `capture_live.fdg`
+- `engine/animation/capture/CaptureVideo.h`: `capture_live.fdg`
+- `engine/animation/capture/GpuCapture.h`: `capture_gpu.fdg`
+- `engine/animation/capture/GpuPoseImage.h`: `capture_gpu.fdg`
+- `engine/cloth/Cloth.h`: `cloth_state.fdg`, `cloth_batch.fdg`, `cloth_trial.fdg`
+- `engine/cloth/Cloth.cpp`: `cloth_state.fdg`, `cloth_batch.fdg`
+- `engine/cloth/ClothColoring.h`: `cloth_gpu.fdg`
+- `engine/cloth/ClothGpu.h`: `cloth_gpu.fdg`
+- `engine/cloth/ClothGpu.cpp`: `cloth_gpu.fdg`
+- `engine/cloth/ClothRender.h`: `cloth_view.fdg`
+- `engine/cloth/ClothRender.cpp`: `cloth_view.fdg`
+- `engine/cloth/TemporalLod.h`: `cloth_batch.fdg`
+- `engine/cloth/TemporalLod.cpp`: `cloth_batch.fdg`
+- `engine/cloth/Volume.h`: `volume_press.fdg`
+- `engine/cloth/Volume.cpp`: `volume_press.fdg`
+- `engine/cloth/Xpbd.h`: `cloth.fdg`
 - `engine/fluid/GpuLiqua.h`: `liquid_gpu.fdg`
 - `engine/fluid/GpuLiquaFlip.h`: `liquid_gpu.fdg`
 - `engine/fluid/GpuLiquaFlood.h`: `liquid_gpu.fdg`
@@ -409,6 +441,16 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/physis/PhysisAutoInstall.cpp`: `nature_map.fdg`
 - `engine/world/FractureEcs.h`: `fracture.fdg`
 - `engine/destruction/Destruction.h`: `shatter_world.fdg`
+- `engine/physis/PhysisAreaSnowpack.h`: `snow_volume.fdg`
+- `engine/physis/PhysisPlanarSnowContacts.h`: `nature_prints.fdg`
+- `engine/physis/PhysisSnowContactFootprint.h`: `snow_prints.fdg`
+- `engine/physis/PhysisSnowContactIntegration.h`: `snow_prints.fdg`
+- `engine/physis/PhysisSnowContactKernel.h`: `snow_tracks.fdg`
+- `engine/physis/PhysisSnowContacts.h`: `snow_prints.fdg`
+- `engine/physis/PhysisSnowNativeLoad.h`: `snow_tracks.fdg`
+- `engine/world/PhysisPlanetSnowBridge.h`: `game/planet_snow_world.fdg`
+- `engine/world/PhysisPlanetSnowContacts.h`: `game/planet_snow_world.fdg`
+- `engine/world/PhysisPlanetSnowIntegration.h`: `game/planet_snow_world.fdg`
 
 PHYSIS above: one program held the old C++ simulation and the new world, gave both the same random options or maps, pieces, places and questions, and compared all
 saved bytes, moves, damage and answers after every tick: about 700 worlds in fixed point and in float, no difference. `nature_map.fdg` gives the fields of a map with
@@ -417,6 +459,9 @@ saved bytes, moves, damage and answers after every tick: about 700 worlds in fix
 FRACTURE and SHATTER the same way: 230 random worlds (walls with children, bonds, hits, blasts, splits, bodies, poses from outside, answers to news, entities that
 vanish, parts of saves with broken bytes) in both number modes, some 9,000 ticks: the same saves and answers. `world_saves.fdg` has the parts of a save for all
 worlds of Fledge.
+
+Snow and tracks in it the same way: 320 random worlds in both number modes (flat maps with sleeping parts, planets and moons, wrong weather, wrong loads, cells that
+are gone, broken saves), all bytes of the saves and all answers after every tick equal.
 
 ## Slow places left for the end of the move
 
@@ -509,6 +554,10 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Files of motion and of motion from video: numbers that are not finite are written as 0; the C++ wrote `nan`, which no reader took. A file of points that is
   refused gives an empty track without a name of its kind. `readHandFrame` is gone, as nothing called it.
 - Pictures for networks and files of training examples of more than 2 GB are refused. The sizes in a PPM must be plain digits.
+- Cloth in Fledge: grids with the same traits are the same grid, so cloths of two of them can share a step too. The cloths that move are taken in their order (the C++
+  took them in the order of hashes, which had the address of the grid in them). A step makes new lists for places and speeds, so that many can be solved at once.
+- MIMIC in Fledge: the kinds of eyes are a list of the host and not a global one; a kind with a known name is always refused, also the same one again. A video or
+  a camera gives pictures as RGBA. A film that fails gives only its error, not what was found before.
 - MIMIC: `smoothTrack(track, settings)` smooths all joints; `smoothJoint` is gone.
 - Scenes of rigid bodies: the whole file is read before the first body is made, so a fault of a later body is told before one that only Box3D can find in an
   earlier body. The turn of the frames of a distance joint is no turn at all; before it was four zeros.

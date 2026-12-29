@@ -363,4 +363,4 @@ a save that was cut off: the same documents, warnings and files, the history byt
 size is reported, and a scene in metres that names a file of corners which is not there is saved (the old code failed when it waited for that file).
 About stage 126: `bytes` of the history differed because the old code counts whole paths and a longer name of the run. Not run: Studio, a build of the whole.
 
-Next step: an editor with no window in Fledge (`Workspace`, answers for maps and projects), the checks of a map; collaboration on a map after `engine/collab`; journals now that Fledge has `fs.sync`.
+Next step: stage 128, docs/agent-handoffs/fledge-apps-headless.md.

@@ -1,4 +1,5 @@
 use game/battle_deck
+use game/clones
 use game/curves
 use game/num
 use game/outside
@@ -593,11 +594,6 @@ fn grant_xp(d: PerkDefinitions, c: PerkConfig, s: PerkState, player: long, amoun
 	return events(d, player, told)
 }
 
-fn progress_of2(s: PerkState, player: long) -> PlayerProgress? {
-	let it = player
-	return !has(s.players, it) ? none : s.players[it]
-}
-
 fn applies_to(o: ModOccurrence, slot: int) -> bool {
 	return o.scope==PerkScope.Player||o.slot==slot
 }
@@ -656,3 +652,76 @@ fn steps(d: PerkDefinitions, c: PerkConfig) -> PerkSteps {
 
 // Lists of a call: each is new here.
 fn row2(me: CallRows) -> [long] = []
+
+const PERK_MAX_PLAYERS: int = 64
+
+fn new_offer_item() -> OfferItem {
+	return OfferItem {
+		type_: OfferVariant.Recruit,
+		perk: 0,
+		slot: -1
+	}
+}
+
+fn new_player_progress() -> PlayerProgress {
+	return PlayerProgress {
+		deck: battle_deck.new_battle_deck(),
+		xp: 0,
+		xp_remainder_milli: 0,
+		level: 0,
+		offer: new_offer(),
+		mods: [],
+		next_occurrence: 1,
+		recruits: {}
+	}
+}
+
+fn new_mod_occurrence() -> ModOccurrence {
+	return ModOccurrence {
+		id: 0,
+		perk: 0,
+		scope: PerkScope.Player,
+		slot: -1,
+		tick: 0,
+		initial: false
+	}
+}
+
+fn clone_perk_state(x: PerkState) -> PerkState = PerkState { players: clones.clone_map_long_player_progress(x.players), rng_state: x.rng_state, rng_inc: x.rng_inc, seeded: x.seeded }
+
+fn new_offer() -> Offer {
+	return Offer {
+		open: false,
+		revision: 0,
+		level: 0,
+		rerolls_left: 0,
+		items: []
+	}
+}
+
+fn clone_player_progress(x: PlayerProgress) -> PlayerProgress = PlayerProgress { deck: battle_deck.clone_battle_deck(x.deck), xp: x.xp, xp_remainder_milli: x.xp_remainder_milli, level: x.level, offer: clone_offer(x.offer), mods: clones.clone_list_mod_occurrence(x.mods), next_occurrence: x.next_occurrence, recruits: clones.clone_map_int_long(x.recruits) }
+
+fn clone_offer(x: Offer) -> Offer = Offer { open: x.open, revision: x.revision, level: x.level, rerolls_left: x.rerolls_left, items: clones.clone_list_offer_item(x.items) }
+
+fn clone_mod_occurrence(x: ModOccurrence) -> ModOccurrence = ModOccurrence { id: x.id, perk: x.perk, scope: x.scope, slot: x.slot, tick: x.tick, initial: x.initial }
+
+fn clone_offer_item(x: OfferItem) -> OfferItem = OfferItem { type_: x.type_, perk: x.perk, slot: x.slot }
+
+fn valid(s: PerkState) -> bool {
+	if len(s.players)>PERK_MAX_PLAYERS {
+		return false
+	}
+	for key in pairs.in_order_of_keys(s.players) {
+		if key<=0||key!=s.players[key].deck.player||!valid2(s.players[key]) {
+			return false
+		}
+	}
+	return true
+}
+
+fn valid2(p: PlayerProgress) -> bool {
+	let room = new_call_rows()
+	let result = outside.perks_sound_perk_player(hand(room, p))
+	drop_call_rows(room)
+	return result
+}

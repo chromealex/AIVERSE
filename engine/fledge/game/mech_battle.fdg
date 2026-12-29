@@ -144,7 +144,7 @@ fn mech_morale_death(g: game.Game, victim: pools.Entity) {
 	let p = g.transform.data[pools.row(g.transform, victim)].pos
 	let gs = game_core.state(g)
 	let hit: [pools.Entity] = []
-	map_grid.query47(g, gs.hash_, p, r, p1 => _step(g, victim, owner, p, r, hit, p1))
+	map_grid.query(g, gs.hash_, p, r, p1 => _step(g, victim, owner, p, r, hit, p1))
 	for a in hit {
 		let mo = pools.row(g.morale, a)
 		g.morale.data[mo].value_ = num.most(num.zero(), g.morale.data[mo].value_-loss)
@@ -283,7 +283,7 @@ fn mech_tick_battle(g: game.Game) {
 		let general: [bool] = [false]
 		let sight = game_core.stat(g, e, game_data.Stat.Sight)
 		let qr = num.most(sight, m.general_radius)
-		map_grid.query48(g, gs.hash_, g.transform.data[tr].pos, qr, p1 => _step_mech_tick_battle(g, e, tr, owner, m, general, sight, enemy, ed, p1))
+		map_grid.query(g, gs.hash_, g.transform.data[tr].pos, qr, p1 => _step_mech_tick_battle(g, e, tr, owner, m, general, sight, enemy, ed, p1))
 		let routing = g.morale.data[mo].state==mech.ordinal_morale_mode(mech.MoraleMode.Routing)
 		var regen = m.morale_regen+(general[0] ? m.general_regen : num.zero())
 		if routing&&enemy[0].index!=4294967295 {

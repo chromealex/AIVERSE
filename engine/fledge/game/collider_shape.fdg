@@ -1,0 +1,212 @@
+// The form of one entity that others can bump into: a standing circle (trunk, post, rock) or a lying capsule (log, fence, wall) around its
+// place, up to a height above it. For things whose size differs from one to the next. Who minds them is up to who asks.
+use game/archive
+use game/common_components
+use game/deformation_collision
+use game/game
+use game/map_grid
+use game/num
+use game/pairs
+use game/persistent_ecs
+use game/pools
+use game/vec
+
+const CIRCLE = 0
+const CAPSULE = 1
+
+value struct ColliderShape {
+	kind: int
+	radius: num.Num // metres
+	half_length: num.Num // of the segment of a capsule through its place
+	dir: vec.V2 // of that segment
+	height: num.Num // above the place; 0 is not given
+	layer: int // bits
+}
+
+fn new_collider_shape() -> ColliderShape = ColliderShape { kind: CIRCLE, radius: num.zero(), half_length: num.zero(), dir: vec.V2 { x: num.of(1), y: num.zero() }, height: num.zero(), layer: 1 }
+
+fn shapes() -> pools.Pool[ColliderShape] = pools.pool(() => new_collider_shape())
+
+fn io(a: archive.Archive, x: ColliderShape) -> ColliderShape {
+	var c = x
+	c.kind = archive.small(a, x.kind, 1)
+	c.radius = archive.number(a, x.radius)
+	c.half_length = archive.number(a, x.half_length)
+	c.dir = archive.flat(a, x.dir)
+	c.height = archive.number(a, x.height)
+	c.layer = archive.small(a, x.layer, 1)
+	return c
+}
+
+// Saves have the shapes from then on; twice does nothing.
+fn keep(r: persistent_ecs.Registry, living: pools.Living, all: pools.Pool[ColliderShape]) {
+	if !any(persistent_ecs.component_ids(r), s => s=="game.collider_shape") { persistent_ecs.component(r, living, all, "game.collider_shape", 1, (a, x) => io(a, x)) }
+}
+
+// From a point to the edge over the ground, less than 0 inside.
+fn gap(c: ColliderShape, at, p: vec.V3) -> num.Num {
+	var d = vec.V2 { x: p.x-at.x, y: p.z-at.z }
+	if c.kind==CAPSULE { d = d-c.dir*num.within(vec.dot2(d, c.dir), -c.half_length, c.half_length) }
+	return vec.length2(d)-c.radius
+}
+
+fn reach(c: ColliderShape) -> num.Num = c.radius+(c.kind==CAPSULE ? c.half_length : num.zero())
+
+// The same with the dents that the entity has.
+fn dented_gap(g: game.Game, e: pools.Entity, c: ColliderShape, at, p: vec.V3) -> num.Num {
+	let plain = gap(c, at, p)
+	if g.core.rules==none { return plain }
+	let contact = deformation_collision.deformation_contact(g, pairs.the(g.core.rules), e, none)
+	if contact.shape==none { return plain }
+	return plain+c.radius-deformation_collision.radius(contact, vec.V3 { x: p.x-at.x, y: num.zero(), z: p.z-at.z }, c.radius)
+}
+
+fn _around(g: game.Game, reach, most_reach: num.Num) -> num.Num = reach+num.times(most_reach, g.deformation_contacts!=none ? 2 : 1)+num.of(1)
+
+// Each shape of `layers` whose edge is within `within` of `p`: seen(entity, shape, its place, gap). `most_reach` is the largest reach of a shape
+// that may be met: the hash knows places only.
+fn each_near(g: game.Game, all: pools.Pool[ColliderShape], hash: map_grid.SpatialHash, p: vec.V3, within, most_reach: num.Num, layers: int, seen: fn(pools.Entity, ColliderShape, vec.V3, num.Num)) {
+	map_grid.query(g, hash, p, _around(g, within, most_reach), e => _look(g, all, p, within, layers, seen, e))
+}
+
+fn _look(g: game.Game, all: pools.Pool[ColliderShape], p: vec.V3, within: num.Num, layers: int, seen: fn(pools.Entity, ColliderShape, vec.V3, num.Num), e: pools.Entity) {
+	let t = pools.row(g.transform, e)
+	if t<0||!pools.has(all, e) { return }
+	let c = pools.get(all, e)
+	if c.layer&layers==0 { return }
+	let place = g.transform.data[t].pos
+	let far = dented_gap(g, e, c, place, p)
+	if far<=within { seen(e, c, place, far) }
+}
+
+// To the nearest edge within `within`, which it is if there is none.
+fn nearest_gap(g: game.Game, all: pools.Pool[ColliderShape], hash: map_grid.SpatialHash, p: vec.V3, within, most_reach: num.Num, layers: int) -> num.Num {
+	let best = [within]
+	each_near(g, all, hash, p, within, most_reach, layers, (e, c, place, far) => _nearer(best, far))
+	return best[0]
+}
+
+fn _nearer(best: [num.Num], far: num.Num) { best[0] = num.least(best[0], far) }
+
+fn most_reach(all: pools.Pool[ColliderShape]) -> num.Num {
+	var best = num.zero()
+	for i in 0..len(all.owner) { best = num.most(best, reach(pools.at(all, i))) }
+	return best
+}
+
+struct _Met { x: f32, z: f32, top: f32, r: f32, half: f32, dx: f32, dz: f32, contact: deformation_collision.DeformedContact }
+
+fn _real(v: f32) -> num.Num = num.ratio(long(math.round(f64(v)*1024.0)), 1024)
+fn _single(v: num.Num) -> f32 = f32(num.float(v))
+
+fn _gap_of(s: _Met, x, z: f32) -> f32 {
+	var dx = x-s.x
+	var dz = z-s.z
+	if s.half>0.0 {
+		let t = min(max(dx*s.dx+dz*s.dz, -s.half), s.half)
+		dx -= s.dx*t
+		dz -= s.dz*t
+	}
+	let extent = s.contact.shape!=none ? _single(deformation_collision.radius(s.contact, vec.V3 { x: _real(x-s.x), y: num.zero(), z: _real(z-s.z) }, _real(s.r))) : s.r
+	return math.sqrt(dx*dx+dz*dz)-extent
+}
+
+// For what is drawn, a camera on its boom or an aim: how far a ball goes from `origin` along `dir` before it touches a shape or the ground
+// (`ground` gives its height, or nothing). It goes in steps of 3/8 of its radius. What it touches at the start, such as the trunk that somebody leans
+// on, does not hold it.
+fn sweep(g: game.Game, all: pools.Pool[ColliderShape], hash: map_grid.SpatialHash, origin, dir: vec3, most, radius: f32, most_reach: num.Num, layers: int, ground: fn(f32, f32) -> f32?) -> f32 {
+	if !(most>0.0)||!(radius>0.0) { return max(f32(0), most) }
+	let met: [_Met] = []
+	let half = most*0.5
+	let mid = vec.V3 { x: _real(origin.x+dir.x*half), y: _real(origin.y+dir.y*half), z: _real(origin.z+dir.z*half) }
+	map_grid.query(g, hash, mid, _around(g, _real(half+radius), most_reach), e => _meet(g, all, layers, origin, radius, met, e))
+	let step = radius*0.375
+	var free: f32 = 0.0
+	var d = step
+	while d<most {
+		let x = origin.x+dir.x*d
+		let y = origin.y+dir.y*d
+		let z = origin.z+dir.z*d
+		if let h = ground(x, z) {
+			if y<h+radius*0.86 { return free }
+		}
+		for s in met {
+			if y<=s.top+radius&&_gap_of(s, x, z)<radius { return free }
+		}
+		free = d
+		d += step
+	}
+	return most
+}
+
+fn _meet(g: game.Game, all: pools.Pool[ColliderShape], layers: int, origin: vec3, radius: f32, met: [_Met], e: pools.Entity) {
+	let t = pools.row(g.transform, e)
+	if t<0||!pools.has(all, e) { return }
+	let c = pools.get(all, e)
+	if c.layer&layers==0 { return }
+	let place = g.transform.data[t].pos
+	let h = _single(c.height)
+	let contact = g.core.rules==none ? deformation_collision.new_deformed_contact() : deformation_collision.deformation_contact(g, pairs.the(g.core.rules), e, none)
+	let s = _Met { x: _single(place.x), z: _single(place.z), top: h>0.0 ? _single(place.y)+h : f32(math.INF), r: _single(c.radius), half: c.kind==CAPSULE ? _single(c.half_length) : f32(0), dx: _single(c.dir.x), dz: _single(c.dir.y), contact: contact }
+	if _gap_of(s, origin.x, origin.z)<radius&&origin.y<=s.top+radius { return }
+	push(met, s)
+}
+
+fn _n(v: f64) -> num.Num = num.ratio(long(math.round(v*1000.0)), 1000)
+fn _p(x, z: f64) -> vec.V3 = vec.V3 { x: _n(x), y: num.zero(), z: _n(z) }
+fn _near(a: num.Num, b: f64) -> bool = math.abs(num.float(a)-b)<0.002
+
+fn _put(g: game.Game, all: pools.Pool[ColliderShape], hash: map_grid.SpatialHash, x, z: f64, c: ColliderShape) -> pools.Entity {
+	let e = pools.born(g.living)
+	var t = common_components.new_transform()
+	t.pos = _p(x, z)
+	pools.put(g.transform, e, t)
+	if c.radius>num.zero() { pools.put(all, e, c) }
+	map_grid.insert_(hash, e, _p(x, z))
+	return e
+}
+
+fn _count(n: [int], far: [num.Num], v: num.Num) {
+	n[0] += 1
+	push(far, v)
+}
+
+test "gaps to circles and logs" {
+	var circle = new_collider_shape()
+	circle.radius = _n(0.5)
+	assert _near(gap(circle, _p(10.0, 10.0), _p(12.0, 10.0)), 1.5)&&_near(gap(circle, _p(10.0, 10.0), _p(10.2, 10.0)), -0.3)
+	var log = new_collider_shape()
+	log.kind = CAPSULE
+	log.radius = _n(0.25)
+	log.half_length = _n(2.0)
+	assert _near(gap(log, _p(10.0, 10.0), _p(11.5, 11.0)), 0.75)&&_near(gap(log, _p(10.0, 10.0), _p(13.0, 10.0)), 0.75)
+	let g = game.new_game()
+	let all = shapes()
+	let hash = map_grid.SpatialHash { cell: 1, w: 0, h: 0, buckets: [], used: [], surf: none }
+	map_grid.spatial_hash_reset(hash, 64, 64, 4)
+	_put(g, all, hash, 20.0, 20.0, circle)
+	_put(g, all, hash, 26.0, 20.0, log)
+	var other = circle
+	other.layer = 2
+	_put(g, all, hash, 21.0, 21.0, other)
+	_put(g, all, hash, 20.5, 20.0, new_collider_shape())
+	let n = [0]
+	let far: [num.Num] = []
+	each_near(g, all, hash, _p(22.0, 20.0), _n(2.0), _n(2.25), 1, (e, c, at, d) => _count(n, far, d))
+	assert n[0]==2&&_near(num.least(far[0], far[1]), 1.5)&&_near(num.most(far[0], far[1]), 1.75)
+	assert _near(nearest_gap(g, all, hash, _p(22.0, 20.0), _n(4.0), _n(2.25), 1), 1.5)
+	assert _near(nearest_gap(g, all, hash, _p(22.0, 20.0), _n(4.0), _n(2.25), 2), 0.914)
+	assert _near(nearest_gap(g, all, hash, _p(50.0, 50.0), _n(4.0), _n(2.25), 255), 4.0)&&_near(most_reach(all), 2.25)
+	let east = vec3(1.0, 0.0, 0.0)
+	let north = vec3(0.0, 0.0, 1.0)
+	let hit = sweep(g, all, hash, vec3(17.0, 1.0, 20.0), east, 5.0, 0.28, _n(2.25), 1, (x, z) => none)
+	assert hit>1.9&&hit<=2.22
+	assert sweep(g, all, hash, vec3(17.0, 1.0, 20.0), north, 5.0, 0.28, _n(2.25), 1, (x, z) => none)==5.0
+	assert sweep(g, all, hash, vec3(17.0, 1.0, 20.0), east, 5.0, 0.28, _n(2.25), 1, (x, z) => x>18.0 ? f32(3.0) : f32(0.0))<1.1
+	assert sweep(g, all, hash, vec3(19.7, 1.0, 20.0), north, 1.5, 0.28, _n(2.25), 1, (x, z) => none)==1.5
+	var stump = circle
+	stump.height = _n(0.5)
+	_put(g, all, hash, 20.0, 26.0, stump)
+	assert sweep(g, all, hash, vec3(17.0, 1.2, 26.0), east, 5.0, 0.28, _n(2.25), 1, (x, z) => none)==5.0
+	assert sweep(g, all, hash, vec3(17.0, 0.5, 26.0), east, 5.0, 0.28, _n(2.25), 1, (x, z) => none)<2.3
+}

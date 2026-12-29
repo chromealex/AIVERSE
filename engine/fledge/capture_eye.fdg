@@ -1,0 +1,79 @@
+// What finds a person in a picture (engine/animation/capture/PoseEstimator.h): kinds by their names, of which the host adds its own; capture_net_eye.fdg has the one
+// with a network. Each stream of pictures has an Eye of its own, as it remembers where the person was. Programs outside of the engine are not kinds: they write a
+// file of points, which capture_file.fdg reads.
+// GPU-TWIN: exempt — choice of a kind by its name.
+// SIMD: exempt — choice of a kind by its name.
+use capture_file as file
+use capture_picture as picture
+
+struct View {
+	p: picture.Picture
+	at: long // microseconds
+}
+
+fn is_turned(v: View) -> bool = v.p.turn==90||v.p.turn==270
+
+// Of the upright picture.
+fn wide(v: View) -> int = is_turned(v) ? v.p.high : v.p.wide
+
+fn high(v: View) -> int = is_turned(v) ? v.p.wide : v.p.high
+
+// What was found in one picture. Places are pixels of the upright picture, its rows go down.
+struct Seen {
+	person: bool // false: nobody, then the rest is empty
+	points, sure: [f32] // three numbers for each point of the set, and how sure it is
+	part: [f32] // where it was looked: the middle, the width and the height
+	face: [f32] // 68 points in threes, or none
+	hands: [f32] // both as in capture_file.fdg, or none
+}
+
+fn nobody() -> Seen = Seen { person: false, points: [], sure: [], part: [0.0, 0.0, 0.0, 0.0], face: [], hands: [] }
+
+struct Eye {
+	kind: str
+	set: file.PointSet
+	next: [f32] // where the person should be in the next picture; a width of 0: anywhere
+	look: fn(Eye, View) -> Seen!
+}
+
+fn forget(e: Eye) { for k in 0..4 { e.next[k] = 0.0 } }
+
+fn see(e: Eye, v: View) -> Seen! {
+	let look = e.look
+	return look(e, v)
+}
+
+struct Kind {
+	name, about: str
+	open: fn({str: str}) -> Eye! // with settings as words
+}
+
+// False for a kind without a name or with that of another one.
+fn add(all: [Kind], k: Kind) -> bool {
+	if k.name==""||any(all, x => x.name==k.name) { return false }
+	push(all, k)
+	return true
+}
+
+fn open(all: [Kind], name: str, options: {str: str}) -> Eye! {
+	for k in all {
+		if k.name==name {
+			let make = k.open
+			return make(options)
+		}
+	}
+	fail("unknown pose estimator '"+name+"'; registered:"+join(map(all, k => " "+k.name), ""))
+}
+
+test "kinds" {
+	let all: [Kind] = []
+	let look: fn(Eye, View) -> Seen! = (e, v) => nobody()
+	let make: fn({str: str}) -> Eye! = o => Eye { kind: "a", set: file.point_sets()[1], next: [0.0, 0.0, 1.0, 1.0], look }
+	assert add(all, Kind { name: "a", about: "", open: make })&&!add(all, Kind { name: "a", about: "", open: make })&&!add(all, Kind { name: "", about: "", open: make })
+	let e = open(all, "a", {})?
+	forget(e)
+	assert e.next[2]==0.0
+	let v = View { p: picture.Picture { pixels: [], wide: 4, high: 3, turn: 90 }, at: 0 }
+	assert !see(e, v)?.person&&wide(v)==3&&high(v)==4
+	if let _ = open(all, "b", {}) { assert false } else e { assert e=="unknown pose estimator 'b'; registered: a" }
+}
