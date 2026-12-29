@@ -1,0 +1,345 @@
+// The times of frames that renderbench measures: what each frame spent and where, the frames that took too long, and the lines that a walk shows.
+// The program gives the numbers; nothing here changes what is drawn.
+use game_data as data
+use places
+
+let _EDGES = [8.34, 16.7, 25.0, 33.4, 50.0, 100.0, 250.0, 1000.0]
+
+const _SHOWN = 6
+
+// Which bar of the histogram a frame is in, from 0 to the number of edges.
+fn bar(ms: f64) -> int {
+	var i = 0
+	while i<len(_EDGES)&&ms>=_EDGES[i] { i += 1 }
+	return i
+}
+
+fn _bar_name(i: int) -> str {
+	if i==0 { return "<"+places.fixed(_EDGES[0], 1) }
+	if i==len(_EDGES) { return ">="+places.fixed(_EDGES[i-1], 0) }
+	return places.fixed(_EDGES[i-1], 1)+"-"+places.fixed(_EDGES[i], 1)
+}
+
+// The number that so much of the sorted ones is below.
+fn _share(sorted_ms: [f32], part: f64) -> f64 = len(sorted_ms)==0 ? 0.0 : f64(sorted_ms[min(len(sorted_ms)-1, int(part*f64(len(sorted_ms))))])
+
+fn _sorted(from: [f32]) -> [f32] {
+	let out = from[0..len(from)]
+	sort(out)
+	return out
+}
+
+fn _mean(list: [f32]) -> f64 {
+	var s = 0.0
+	for x in list { s += f64(x) }
+	return len(list)==0 ? 0.0 : s/f64(len(list))
+}
+
+fn _number(s: str) -> data.Node = data.Node { kind: data.NUMBER, text: s, names: [], items: [] }
+
+fn _ms(x: f64) -> data.Node = _number(places.text(x, 3))
+
+fn _truth(on: bool) -> data.Node = data.Node { kind: data.TRUTH, text: on ? "true" : "false", names: [], items: [] }
+
+// ---- one frame
+
+// A frame that is over. `names`, `ms` and `notes` are what the thread of the program did in it; `workers` and `told` what others tell about it.
+struct BenchFrame {
+	names, notes, workers, told: [str]
+	ms: [f64]
+	number, serial: long
+	at, interval, body: f64 // seconds since the start; milliseconds
+	startup: bool
+	context: str // a JSON object of the program, or nothing
+}
+
+// All work of one name as one row: the first one keeps the sum.
+fn merged(names, notes: [str], ms: [f64], out_names, out_notes: [str], out_ms: [f64]) {
+	let place: {str: int} = {}
+	for i in 0..len(names) {
+		let k = get(place, names[i], -1)
+		if k<0 {
+			place[names[i]] = len(out_names)
+			push(out_names, names[i])
+			push(out_notes, notes[i])
+			push(out_ms, ms[i])
+			continue
+		}
+		out_ms[k] += ms[i]
+		if notes[i]!="" { out_notes[k] = out_notes[k]+(out_notes[k]=="" ? "" : "; ")+notes[i] }
+	}
+}
+
+// What of the frame the streaming took.
+fn streamed(names: [str], ms: [f64]) -> f64 {
+	var s = 0.0
+	for i in 0..len(names) {
+		if starts_with(names[i], "stream") { s += ms[i] }
+	}
+	return s
+}
+
+// A line of the trace file. `f` holds merged work.
+fn trace_line(f: BenchFrame) -> str {
+	let parts: [str] = []
+	for i in 0..len(f.names) { push(parts, "\""+f.names[i]+"\":"+places.fixed(f.ms[i], 3)) }
+	return "{\"f\":"+str(f.number)+",\"serial\":"+str(f.serial)+",\"t\":"+places.fixed(f.at, 3)+",\"ms\":"+places.fixed(f.interval, 3)+",\"body\":"+places.fixed(f.body, 3)+
+		",\"startup\":"+(f.startup ? "true" : "false")+(f.context=="" ? "" : ",\"ctx\":"+f.context)+",\"s\":{"+join(parts, ",")+"}}"
+}
+
+// The record of a frame that took too long, and its lines for people. `f` holds merged work.
+fn slow(f: BenchFrame, lines: [str]) -> str {
+	let order = array(len(f.names), 0)
+	for i in 0..len(order) { order[i] = i }
+	sort_by(order, i => -f.ms[i])
+	var known = 0.0
+	for i in 0..len(f.names) {
+		if !contains(f.names[i], "/") { known += f.ms[i] } // a part of other work is in that already
+	}
+	let outside = max(0.0, f.interval-f.body)
+	let other = max(0.0, f.body-known)
+	let stream = streamed(f.names, f.ms)
+	let r = data.new_object()
+	data.put(r, "frame", _number(str(f.number)))
+	data.put(r, "t", _ms(f.at))
+	data.put(r, "ms", _ms(f.interval))
+	data.put(r, "bodyMs", _ms(f.body))
+	data.put(r, "outsideDrawMs", _ms(outside)) // showing the picture and the events of the window
+	data.put(r, "unattributedMs", _ms(other))
+	data.put(r, "ownerStreamMs", _ms(stream))
+	data.put(r, "startup", _truth(f.startup))
+	let owner = data.new_list()
+	let line: [str] = []
+	for i in order {
+		let p = data.new_object()
+		data.put(p, "name", data.text_of(f.names[i]))
+		data.put(p, "ms", _ms(f.ms[i]))
+		if f.notes[i]!="" { data.put(p, "note", data.text_of(f.notes[i])) }
+		push(owner.items, p)
+		if f.ms[i]>=0.5||len(order)<=_SHOWN { push(line, f.names[i]+" "+places.fixed(f.ms[i], 1)+(f.notes[i]=="" ? "" : " ["+f.notes[i]+"]")) }
+	}
+	data.put(r, "owner", owner)
+	if len(f.workers)>0 {
+		let list = data.new_list()
+		for i in 0..len(f.workers) {
+			let p = data.new_object()
+			data.put(p, "name", data.text_of(f.workers[i]))
+			data.put(p, "note", data.text_of(f.told[i]))
+			push(list.items, p)
+		}
+		data.put(r, "workers", list)
+	}
+	push(lines, "stall: frame "+str(f.number)+" t="+places.fixed(f.at, 2)+" s "+places.fixed(f.interval, 1)+" ms"+(f.startup ? " [startup]" : "")+" (body "+
+		places.fixed(f.body, 1)+", outside draw "+places.fixed(outside, 1)+", unattributed "+places.fixed(other, 1)+", owner streaming "+places.fixed(stream, 1)+"): "+
+		(len(line)==0 ? "-" : join(line, " | ")))
+	for i in 0..len(f.workers) { push(lines, "stall:   worker "+f.workers[i]+": "+f.told[i]) }
+	return data.write(r)
+}
+
+// ---- the report of a run
+
+// What a run counted: frames, slow frames, slow frames at the start.
+struct BenchRun {
+	threshold, longest, longest_stream: f64
+	counts: [long]
+	bars, startup_bars: [long]
+	intervals: [f32]
+	names: [str] // of the work, sorted
+	totals, longests: [f64]
+	frames, slow_frames: [long]
+	worst: [str] // records of `slow`, the longest first
+}
+
+fn _bars(counts: [long]) -> data.Node {
+	let out = data.new_list()
+	for i in 0..len(counts) {
+		let b = data.new_object()
+		data.put(b, "ms", data.text_of(_bar_name(i)))
+		data.put(b, "frames", _number(str(counts[i])))
+		push(out.items, b)
+	}
+	return out
+}
+
+fn report(r: BenchRun) -> str {
+	let out = data.new_object()
+	data.put(out, "enabled", _truth(true))
+	data.put(out, "thresholdMs", _ms(r.threshold))
+	data.put(out, "frames", _number(str(r.counts[0])))
+	data.put(out, "stallFrames", _number(str(r.counts[1])))
+	data.put(out, "startupStallFrames", _number(str(r.counts[2])))
+	data.put(out, "maxMs", _ms(r.longest))
+	data.put(out, "maxOwnerStreamMs", _ms(r.longest_stream))
+	data.put(out, "histogram", _bars(r.bars))
+	data.put(out, "startupHistogram", _bars(r.startup_bars))
+	if len(r.intervals)>0 {
+		let v = _sorted(r.intervals)
+		data.put(out, "p50Ms", _ms(_share(v, 0.5)))
+		data.put(out, "p95Ms", _ms(_share(v, 0.95)))
+		data.put(out, "p99Ms", _ms(_share(v, 0.99)))
+		data.put(out, "p999Ms", _ms(_share(v, 0.999)))
+	}
+	let scopes = data.new_list()
+	for i in 0..len(r.names) {
+		let s = data.new_object()
+		data.put(s, "name", data.text_of(r.names[i]))
+		data.put(s, "frames", _number(str(r.frames[i])))
+		data.put(s, "totalMs", _ms(r.totals[i]))
+		data.put(s, "maxMs", _ms(r.longests[i]))
+		data.put(s, "inStallFrames", _number(str(r.slow_frames[i])))
+		push(scopes.items, s)
+	}
+	data.put(out, "scopes", scopes)
+	let worst = data.new_list()
+	for w in r.worst { push(worst.items, data.parse(w)??data.nothing()) }
+	data.put(out, "worst", worst)
+	return data.write(out)
+}
+
+// ---- work of the graphics card
+
+// Work of the card overlaps: each piece of time belongs in equal parts to all that ran in it, so the sum is the time the card was busy.
+// `starts` and `ms` are the passes of a frame, `row` the name of each as a number below the length of `out`.
+fn card_shares(starts, ms: [f64], row: [int], out: [f32]) {
+	let n = len(starts)
+	let marks = array(2*n, 0) // a pass twice: its end is 2*i, its start 2*i+1, so that ends come first
+	for i in 0..2*n { marks[i] = i }
+	let at: fn(int) -> f64 = m => m%2==1 ? starts[m/2] : starts[m/2]+ms[m/2]
+	sort_by(marks, m => m%2)
+	sort_by(marks, at)
+	let active: [int] = []
+	var last = n==0 ? 0.0 : at(marks[0])
+	for m in marks {
+		let now = at(m)
+		if len(active)>0&&now>last {
+			let share = f32((now-last)/f64(len(active)))
+			for i in active { out[row[i]] += share }
+		}
+		last = now
+		if m%2==1 { push(active, m/2) } else {
+			for k in 0..len(active) {
+				if active[k]==m/2 {
+					remove(active, k)
+					break
+				}
+			}
+		}
+	}
+}
+
+fn card_line(frame: long, ms: f64, encoders: int, names: [str], shares: [f32]) -> str {
+	let parts: [str] = []
+	for i in 0..len(names) { push(parts, "\""+names[i]+"\":"+places.fixed(f64(shares[i]), 3)) }
+	return "{\"gpu\":"+str(frame)+",\"ms\":"+places.fixed(ms, 3)+",\"enc\":"+str(encoders)+",\"p\":{"+join(parts, ",")+"}}"
+}
+
+fn _summary(ms: [f32], frames: long) -> data.Node {
+	let o = data.new_object()
+	if len(ms)==0 { return o }
+	let v = _sorted(ms)
+	var s = 0.0
+	for x in v { s += f64(x) }
+	data.put(o, "frames", _number(str(len(v))))
+	data.put(o, "meanMs", _ms(s/f64(len(v))))
+	data.put(o, "perFrameMs", _ms(frames>0 ? s/f64(frames) : 0.0)) // over all frames that were timed
+	data.put(o, "p50Ms", _ms(_share(v, 0.5)))
+	data.put(o, "p95Ms", _ms(_share(v, 0.95)))
+	data.put(o, "maxMs", _ms(f64(v[len(v)-1])))
+	return o
+}
+
+// `ms` are the times of all names one after another, `counts` how many each has.
+fn card_report(frames, dropped: long, frame_ms: [f32], names: [str], encoders: [long], counts: [int], ms: [f32]) -> str {
+	let out = data.new_object()
+	data.put(out, "requested", _truth(true))
+	data.put(out, "enabled", _truth(true))
+	data.put(out, "note", data.text_of("GPU time share per label: stage-boundary timestamps per encoder, overlapping encoders share each interval equally (labels sum to the busy part of frameSpan)"))
+	data.put(out, "frames", _number(str(frames)))
+	data.put(out, "droppedEncoders", _number(str(dropped)))
+	data.put(out, "frameSpan", _summary(frame_ms, frames))
+	let labels = data.new_object()
+	var from = 0
+	for i in 0..len(names) {
+		let s = _summary(ms[from..from+counts[i]], frames)
+		data.put(s, "encoders", _number(str(encoders[i])))
+		data.put(labels, names[i], s)
+		from += counts[i]
+	}
+	data.put(out, "labels", labels)
+	return data.write(out)
+}
+
+// ---- the lines that a walk shows
+
+struct _Row { name: str, mean, high: f64 }
+
+// Rows of names with their times of the last frames, the largest mean first.
+fn _rows(names: [str], counts: [int], ms: [f32]) -> [_Row] {
+	let out: [_Row] = []
+	var from = 0
+	for i in 0..len(names) {
+		let v = ms[from..from+counts[i]]
+		from += counts[i]
+		if len(v)>0 { push(out, _Row { name: names[i], mean: _mean(v), high: _share(_sorted(v), 0.95) }) }
+	}
+	sort_by(out, r => -r.mean)
+	return out
+}
+
+fn _table(out: [str], rows: [_Row], top: int) {
+	for i in 0..min(top, len(rows)) {
+		let r = rows[i]
+		push(out, "  "+places.left(r.name, 18)+" "+places.right(places.fixed(r.mean, 2), 6)+" / "+places.right(places.fixed(r.high, 2), 6))
+	}
+}
+
+// `timed`: the device tells the times of its passes.
+fn walk_lines(intervals: [f32], names: [str], counts: [int], ms: [f32], card_names: [str], card_counts: [int], card_ms: [f32], timed: bool, top: int) -> [str] {
+	let out: [str] = []
+	let v = _sorted(intervals)
+	let middle = _share(v, 0.5)
+	push(out, "frame p50 "+places.fixed(middle, 1)+" ms ("+places.fixed(middle>0.0 ? 1000.0/middle : 0.0, 0)+" fps)  p95 "+places.fixed(_share(v, 0.95), 1)+" ms  ["+str(len(v))+" frames]")
+	let rows = _rows(names, counts, ms)
+	var all = 0.0
+	for r in rows { all += r.mean }
+	push(out, "CPU (mean / p95 ms), sections sum "+places.fixed(all, 1)+" ms; the rest of the frame is GPU, browser or vsync:")
+	_table(out, rows, top)
+	if !timed { push(out, "GPU per pass: not available on this device (no per-pass GPU timeline)") } else if len(card_names)==0 {
+		push(out, "GPU per pass: waiting for results")
+	} else {
+		push(out, "GPU per pass (mean / p95 ms):")
+		_table(out, _rows(card_names, card_counts, card_ms), top)
+	}
+	return out
+}
+
+fn _frame() -> BenchFrame = BenchFrame { names: ["draw", "stream/up", "stream"], notes: ["", "", "a; b"], workers: ["cook"], told: ["12 ms"], ms: [3.0, 1.0, 9.5], number: 7, serial: 2,
+	at: 1.5, interval: 30.0, body: 20.0, startup: false, context: "" }
+
+test "a frame" {
+	let names: [str] = []
+	let notes: [str] = []
+	let ms: [f64] = []
+	merged(["a", "b", "a"], ["x", "", "y"], [1.0, 2.0, 3.0], names, notes, ms)
+	assert len(names)==2&&ms[0]==4.0&&notes[0]=="x; y"&&streamed(["stream.a", "b"], [2.0, 3.0])==2.0
+	assert trace_line(_frame())=="{\"f\":7,\"serial\":2,\"t\":1.500,\"ms\":30.000,\"body\":20.000,\"startup\":false,\"s\":{\"draw\":3.000,\"stream/up\":1.000,\"stream\":9.500}}"
+	let lines: [str] = []
+	let record = slow(_frame(), lines)
+	assert contains(record, "\"unattributedMs\":7.5")&&contains(record, "\"outsideDrawMs\":10,")&&contains(record, "\"owner\":[{\"name\":\"stream\"")
+	assert lines[0]=="stall: frame 7 t=1.50 s 30.0 ms (body 20.0, outside draw 10.0, unattributed 7.5, owner streaming 10.5): stream 9.5 [a; b] | draw 3.0 | stream/up 1.0"
+	assert lines[1]=="stall:   worker cook: 12 ms"
+}
+
+test "bars" { assert bar(1.0)==0&&bar(25.0)==3&&bar(5000.0)==8&&_bar_name(0)=="<8.3"&&_bar_name(8)==">=1000"&&_bar_name(2)=="16.7-25.0" }
+
+test "what overlaps is shared" {
+	let out = array(2, f32(0.0))
+	card_shares([0.0, 2.0], [4.0, 4.0], [0, 1], out)
+	assert out[0]==3.0&&out[1]==3.0
+}
+
+test "the lines of a walk" {
+	let lines = walk_lines([10.0, 40.0], ["gi", "render"], [2, 2], [1.0, 1.0, 4.0, 6.0], [], [], [], false, 6)
+	assert lines[0]=="frame p50 40.0 ms (25 fps)  p95 40.0 ms  [2 frames]"&&lines[2]=="  render               5.00 /   6.00"&&len(lines)==5
+	assert contains(card_report(2, 0, [3.0, 4.0], ["scene"], [2], [2], [1.0, 2.0]), "\"labels\":{\"scene\":{\"frames\":2,\"meanMs\":1.5")
+}
