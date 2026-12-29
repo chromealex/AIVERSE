@@ -370,6 +370,7 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/neural/NeuralSession.h`: `neural_session.fdg`
 - `engine/neural/OnnxReader.cpp`: `neural_onnx.fdg`
 - `engine/neural/OnnxReader.h`: `neural_onnx.fdg`
+- `engine/animation/AnimationPlayback.h`: `anim_play.fdg`
 - `engine/animation/capture/CaptureSkeleton.h`: `capture_take.fdg`
 - `engine/animation/capture/LandmarkSets.h`: `capture_file.fdg`
 - `engine/animation/capture/LandmarkJson.h`: `capture_take.fdg`

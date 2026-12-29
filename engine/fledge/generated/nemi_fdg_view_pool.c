@@ -7265,23 +7265,6 @@ __attribute__((visibility("default"))) fl_str nemi_fdg_pool_error(int32_t fl_a0)
 	return r;
 }
 __attribute__((visibility("default"))) int64_t nemi_fdg_pool_bytes(fl_arr_long fl_a0) {
-	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
-		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
-		tn_lib_brief_frame b;
-		b.before = tn_guard;
-		if (!sigsetjmp(b.j, 0)) {
-			tn_guard = &b.j;
-			int64_t x = f_pool_bytes(&s0);
-			tn_guard = b.before;
-			tn_lib_ok(); // a short call
-			return (int64_t)(x);
-		}
-		tn_guard = b.before;
-		tn_lib_stopped();
-		int64_t none;
-		memset(&none, 0, sizeof none);
-		return none;
-	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7377,23 +7360,6 @@ __attribute__((visibility("default"))) void nemi_fdg_particle_order_drop(void *f
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) int64_t nemi_fdg_particle_order_bytes(fl_arr_long fl_a0) {
-	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
-		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
-		tn_lib_brief_frame b;
-		b.before = tn_guard;
-		if (!sigsetjmp(b.j, 0)) {
-			tn_guard = &b.j;
-			int64_t x = f_particle_order_bytes(&s0);
-			tn_guard = b.before;
-			tn_lib_ok(); // a short call
-			return (int64_t)(x);
-		}
-		tn_guard = b.before;
-		tn_lib_stopped();
-		int64_t none;
-		memset(&none, 0, sizeof none);
-		return none;
-	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7477,23 +7443,6 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_particle_sort(void *fl_a
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_particle_is_look(fl_arr_f32 fl_a0) {
-	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
-		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
-		tn_lib_brief_frame b;
-		b.before = tn_guard;
-		if (!sigsetjmp(b.j, 0)) {
-			tn_guard = &b.j;
-			uint8_t x = f_particle_is_look(&s0);
-			tn_guard = b.before;
-			tn_lib_ok(); // a short call
-			return ((x) != 0);
-		}
-		tn_guard = b.before;
-		tn_lib_stopped();
-		bool none;
-		memset(&none, 0, sizeof none);
-		return none;
-	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -7511,23 +7460,6 @@ __attribute__((visibility("default"))) bool nemi_fdg_particle_is_look(fl_arr_f32
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_particle_needs_names(fl_arr_f32 fl_a0) {
-	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
-		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
-		tn_lib_brief_frame b;
-		b.before = tn_guard;
-		if (!sigsetjmp(b.j, 0)) {
-			tn_guard = &b.j;
-			uint8_t x = f_particle_needs_names(&s0);
-			tn_guard = b.before;
-			tn_lib_ok(); // a short call
-			return ((x) != 0);
-		}
-		tn_guard = b.before;
-		tn_lib_stopped();
-		bool none;
-		memset(&none, 0, sizeof none);
-		return none;
-	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
