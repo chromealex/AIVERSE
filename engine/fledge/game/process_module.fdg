@@ -1,4 +1,7 @@
 // The regular world_processes native installer. No schemas on an empty map.
+use fracture
+use game/process_banks
+use game/process_bank_config as settings
 use game/match_run as run
 use game/pools
 use game/process_map as doc
@@ -31,7 +34,7 @@ fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
 	}
 	let world = data.member(map_,"world")
 	let forest = data.has_name(world,"planetForest") ? data.member(world,"planetForest") : data.member(cfg,"planetForest")
-	if forest.kind!=data.NOTHING||data.has_name(cfg,"planetBanks")||doc.flag(cfg,"planetForestPhysics") {
+	if forest.kind!=data.NOTHING||doc.flag(cfg,"planetForestPhysics") {
 		fail("World Processes: planetary pipelines require a linked planetary host")
 	}
 	// The three opt-in schema groups are owned exclusively by this installer.
@@ -40,7 +43,10 @@ fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
 	let support = plan.flags["crowdGravitySupport"]
 	if support&&!planet { fail("CROWD gravity support requires planetary Surface") }
 	process_echo.install(r,plan.items)?
-	process_fracture.install(r,plan.items)?
+	var graph: fracture.Structure? = none
+	if any(plan.items,x=>x.kind=="FractureBond"||x.kind=="FractureMember") {
+		graph = process_fracture.bind(r,plan.items)?
+	}
 	if plan.flags["aetherStratification"] { process_stratification.install(r,plan.items)? } else { process_aether.install(r,plan.items)? }
 	if plan.flags["morphGravity"] { process_morph_gravity.install(r,plan.items)? } else if plan.flags["morph"] { process_morph.install(r,plan.items)? }
 	if planet {
@@ -55,4 +61,8 @@ fn install(r: run.Run,cfg,map_: data.Node,placed: [pools.Entity]) -> ! {
 	if plan.flags["granular"] { process_granular.install(r,plan.items)? }
 	if plan.flags["evolve"] { process_evolve.install(r,plan.items,map_,placed)? }
 	if plan.flags["society"] { process_society.install(r,plan.items)? }
+	if data.has_name(cfg,"planetBanks") {
+		let banks = settings.parse(r.g,map_,data.member(cfg,"planetBanks"),placed,graph)?
+		process_banks.install(r,banks,graph)?
+	}
 }

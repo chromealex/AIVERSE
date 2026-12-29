@@ -544,3 +544,7 @@ Project canonical sea flow into the local shore frame. Test terrain edits, prior
 ### Scheduled banks on planets
 
 Validate cadence, terrain, water ownership and authored foundations against map placements before creating schemas.
+
+### Bank cadence and rollback
+
+Run scheduled erosion, reconcile foundations and ground units, then transport sediment. Reject a batch without leaving partial changes.

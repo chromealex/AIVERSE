@@ -3,6 +3,9 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_banks.fdg",
+    "tests/fledge/modules/process_banks_test.fdg",
+    "docs/agent-handoffs/fledge-core-scheduled-banks.md",
     "engine/fledge/game/process_bank_config.fdg",
     "tests/fledge/modules/process_bank_config_test.fdg",
     "docs/agent-handoffs/fledge-core-bank-config.md",

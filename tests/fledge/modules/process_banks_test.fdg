@@ -1,0 +1,129 @@
+use game/game_state as state
+use game/num
+use game/pairs
+use game/pools
+use game/process_bank as bank
+use game/process_bank_config as settings
+use game/process_fracture as structure
+use game/process_map as doc
+use fs
+use game/archive as ar
+use game/match_run as run
+use game/match_setup as setup
+use game/persistent_ecs as kept
+use game/process_banks as banks
+use game_data as data
+use process
+
+fn _file(name: str) -> data.Node! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/"+name
+	return data.parse(fs.read(path,0,fs.info(path)?.size)?)?
+}
+
+fn _wish(anchors: bool) -> setup.Wish! {
+	let rules = _file("rules.json")?
+	let m = _file("maps/planet.json")?
+	data.put(rules,"terrain",data.parse("{\"model\":\"heightfield\"}")?)
+	let terra = data.member(data.member(m,"world"),"bodies").items[0]
+	data.put(terra,"seaLevel",data.number_of(4))
+	data.put(terra,"nereid",data.parse("{\"current\":5,\"conserveVolume\":true}")?)
+	let cfg = data.member(data.member(rules,"nativeModules").items[0],"config")
+	let b = data.parse("{\"intervalTicks\":2,\"banks\":[{\"entity\":\"local_slot\",\"soil\":0}]}")?
+	if anchors { data.put(b,"foundations",data.parse("[\"station\"]")?) }
+	data.put(cfg,"planetBanks",b)
+	return setup.Wish {
+		rules:data.write(rules),map_:data.write(m),seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	}
+}
+
+fn _match(anchors: bool) -> run.Run! {
+	return setup.begin(_wish(anchors)?)?.run
+}
+
+fn _status(r: run.Run) -> banks.Status {
+	let index = kept._find(r.project_parts,banks.ID)
+	assert index>=0
+	let a = ar.reader(kept._chunk(r.project_parts.all[index]).bytes)
+	assert ar.flag(a,false)
+	let s = banks.io(a,banks.fresh())
+	assert a.ok
+	return s
+}
+
+test "scheduled planet banks replay erosion at ticks zero and two" {
+	let r = _match(true)?
+	assert run.step(r)
+	assert _status(r).success==0&&_status(r).completed==1
+	let h1 = run.checksum(r)
+	let chunks = map(r.parts.all,s=>kept._chunk(s))
+	let saved = run.moment(r)
+	let bytes = run.write(r)
+	assert run.step(r)&&_status(r).completed==1
+	let h2 = run.checksum(r)
+	assert run.step(r)&&_status(r).success==2&&_status(r).completed==2
+	let expected = run.checksum(r)
+	let after = run.write(r)
+	run.go_back(r,saved)
+	for i in 0..len(chunks) {
+		let original = chunks[i]
+		let current = kept._chunk(r.parts.all[i])
+		if str(original.bytes)!=str(current.bytes) { fail("restored different "+original.id) }
+	}
+	_same(bytes,run.write(r),1)?
+	assert run.checksum(r)==h1
+	assert run.step(r)&&run.checksum(r)==h2
+	assert run.step(r)
+	assert _status(r).success==2
+	_same(after,run.write(r),3)?
+	assert run.checksum(r)==expected
+	let peer = _match(true)?
+	assert run.read(peer,bytes)==""&&run.step(peer)&&run.step(peer)&&run.checksum(peer)==expected
+}
+
+test "scheduled planet banks reject incomplete foundation coverage" {
+	let r = _match(false)?
+	assert run.step(r)
+	let status = _status(r)
+	assert status.attempt==0&&status.rejected==1&&status.completed==0
+	assert run.step(r)&&_status(r).rejected==1
+}
+
+
+fn _same(a,b:[u8],tick:int) -> ! {
+	if len(a)!=len(b) { fail($"tick {tick} lengths {len(a)} {len(b)}") }
+	for i in 0..len(a) {
+		if a[i]!=b[i] { fail($"tick {tick} mismatch {i} of {len(a)} expected {a[i]} got {b[i]}") }
+	}
+}
+
+fn _capture(r: run.Run,m: data.Node,placed: [pools.Entity],cfg: data.Node,all: [banks.Runtime]) -> ! {
+	let plan = doc.prepare(r.g.living,m,data.new_object(),placed,(e,k)=>false)?
+	let graph = structure.bind(r,plan.items)?
+	push(all,banks.install(r,settings.parse(r.g,m,cfg,placed,graph)?,graph)?)
+}
+
+test "scheduled planet banks undo a terrain edit after transport refusal" {
+	let w = _wish(true)?
+	let cfg = data.member(data.member(data.parse(w.rules)?,"nativeModules").items[0],"config")
+	let all: [banks.Runtime] = []
+	let m = setup.begin_with(w,(r,s,defs,map_,placed)=>_capture(r,map_,placed,data.member(cfg,"planetBanks"),all))?
+	let p = all[0]
+	let g = m.g
+	let e = m.placed[4]
+	let b = pools.get(p.soils,e)
+	b.demand = -200
+	let revision = state.planet_surface_state2(g).revision
+	let surf = pairs.the(pairs.the(g.state).grid.surf)
+	let edit = pairs.the(bank.plan(g,surf,b,revision,g.tick,p.cfg.ms,num.zero(),0,0,0))
+	if edit.geometry==none { fail($"no edit demand {edit.bank.demand} wet bank {b.cell}") }
+	pools.get(p.rows,e).tick = g.tick
+	let before = run.write(m.run)
+	assert !banks.advance(g,p)
+	assert state.planet_surface_state2(g).revision==revision
+	assert pairs.the(p.status).rejected==1
+	p.status = banks.fresh()
+	_same(before,run.write(m.run),0)?
+	pools.get(p.rows,e).tick = 4294967295
+	assert banks.advance(g,p)
+	assert state.planet_surface_state2(g).revision>revision&&pairs.the(p.status).moved>0
+}
