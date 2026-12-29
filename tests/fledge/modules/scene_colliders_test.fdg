@@ -1,0 +1,114 @@
+// Layouts and load order from tests/ecs_scene_collision_bridge_test.cpp.
+// The four marks come from SceneCollisionNamespaces::fingerprint().
+use archive
+use digests
+use ecs_world
+use game/num
+use game/scene_walls
+use game/vec
+use game/wall_loads
+use game_data
+use scene_colliders as ids
+use scene_loading as scenes
+use scene_owners
+use scene_supplies as supplies
+use time
+use world_solids
+
+fn _layout(count: int) -> ids.Ranges {
+	let r = ids.ranges()
+	assert ids.define(r, "instances/town", 1)
+	assert ids.define(r, "instances/global", 1)
+	assert ids.define(r, "instances/cave", count)
+	assert ids.seal(r)
+	return r
+}
+
+fn _save(count: int) -> ids.Ranges {
+	let r = ids.ranges()
+	assert ids.define(r, "instances/a", count)&&ids.define(r, "instances/b", 1)&&ids.seal(r)
+	return r
+}
+
+test "collision marks survive an archive and reject changes to the layout" {
+	let r = _layout(1)
+	let other = _layout(2)
+	assert r.mark==17391851352481710470&&other.mark==15402298751514746615
+	assert ids.bind(other, r.mark)==none&&!ids.is_valid(other, r.mark)
+	let first = _save(2)
+	let changed = _save(1)
+	assert first.mark==17975318167814984004&&changed.mark==9311859896892004926
+	let a = archive.writer()
+	ids.mark(a, ids.bind(first, 0)??0)
+	assert a.ok&&len(a.data)==8
+	let b = archive.reader(a.data)
+	let restored = ids.mark(b, 0)
+	assert b.ok&&b.at==8&&ids.is_valid(_save(2), restored)
+	assert ids.bind(changed, restored)==none&&!ids.is_valid(changed, restored)
+}
+
+fn _read(asset: str) -> supplies.Work[scenes.Manifest] {
+	let name = asset[7..]
+	let text = $"{{\"version\":1,\"id\":\"{asset}\",\"dependencies\":[\"collision/{name}\"],\"objects\":[]}}"
+	if let m = scenes.opened(asset, text) { return supplies.done(m) } else e { return supplies.broken(e) }
+}
+
+fn _loader(b: ids.Bridge[wall_loads.Reach]) -> scenes.Loader {
+	let s = scene_owners.scenes(ecs_world.world(), none)
+	return scenes.loader(s, asset => (() => _read(asset)), key => ids.acquire(b, key), key => ids.release(b, key), none)
+}
+
+fn _point(n: long) -> vec.V3 = vec.V3 { x: num.of(n), y: num.of(n), z: num.of(n) }
+
+fn _await(b: ids.Bridge[wall_loads.Reach], region: wall_loads.Reach) {
+	let start = time.monotonic()
+	while !ids.prepare(b, [region], 2, 2) { assert time.monotonic()-start<5000000000 }
+}
+
+fn _exercise(threads: bool) -> ! {
+	let r = _layout(1)
+	let solids = world_solids.solids(32, num.zero())
+	let b: ids.Bridge[wall_loads.Reach] = ids.bridge(r)
+	let box = "{\"boxes\":[{\"min\":[0,0,0],\"max\":[3,3,3]}]}"
+	let digest = str(digests.hex(digests.sha256(game_data.bytes_of(box)), false))
+	let made: [u64] = [1]
+	let read: fn(str) -> str! = _file => box
+	assert !scene_walls.define(b, "collision/global", "instances/global", "{}", read, threads, solids, made)
+	for name in ["global", "town", "cave"] {
+		let path = "chunks/"+name+".json"
+		let text = "{\"async\":true,\"version\":1,\"cellSize\":16,\"maxResidentBytes\":1048576,\"maxStagingBytes\":1048576,\"maxResidentChunks\":4,\"assets\":{\""+path+"\":\""+digest+"\"},\"chunks\":[{\"cell\":[0,0,0],\"file\":\""+path+"\",\"reservedBytes\":8192}]}"
+		assert scene_walls.define(b, "collision/"+name, "instances/"+name, text, read, threads, solids, made)
+		assert !scene_walls.define(b, "collision/alias", "instances/"+name, text, read, threads, solids, made)
+	}
+	let l = _loader(b)
+	let global = scenes.request(l, "scenes/global", false, true)
+	let town = scenes.request(l, "scenes/town", false, false)
+	scenes.poll(l)
+	assert scenes.commit(l, global)&&scenes.commit(l, town)
+	let region = wall_loads.Reach { low: _point(-1), high: _point(8) }
+	assert !ids.covers(b, region)&&!ids.prepare(b, [region], 0, 0)
+	_await(b, region)
+	assert ids.covers(b, region)&&len(solids.near.row)==2&&len(r.used)==2
+	assert scenes.unload(l, town.scene)
+	assert len(solids.near.row)==1&&world_solids.row(solids, 2147549185)>=0&&len(r.used)==1
+	let second = _loader(b)
+	let shared = scenes.request(second, "scenes/global", false, false)
+	scenes.poll(second)
+	assert scenes.commit(second, shared)&&ids.users(b, "collision/global")==2&&len(b.open)==1
+	scenes.close(second)
+	assert ids.users(b, "collision/global")==1&&len(solids.near.row)==1
+	let cave = scenes.request(l, "scenes/cave", true, false)
+	scenes.poll(l)
+	assert scenes.commit(l, cave)
+	_await(b, region)
+	assert ids.covers(b, region)&&len(solids.near.row)==2&&len(r.used)==2
+	assert world_solids.row(solids, 2147483649)>=0&&world_solids.row(solids, 2147549185)>=0
+	assert scenes.unload(l, global.scene)&&scenes.unload(l, cave.scene)
+	assert len(solids.near.row)==0&&len(b.open)==0&&len(r.used)==0
+}
+
+
+test "global collision survives town unload, a second loader and cave replacement" {
+	_exercise(false)?
+	_exercise(true)?
+}

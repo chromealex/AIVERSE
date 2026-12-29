@@ -1,0 +1,23 @@
+// Streams for scene_colliders, sharing the game's static collision world.
+use game/actor_rules
+use game/num
+use game/wall_loads as walls
+use rules_doc as rules
+use scene_colliders as ids
+use world_papers
+use world_solids
+
+fn _open(room: ids.Range, world: rules.Book[num.Num], read: fn(str) -> str!, threads: bool, solids: world_solids.Solids[num.Num], made: [u64]) -> ids.Flow[walls.Reach]! {
+	let w = walls.open(world, read, threads, solids, made, room.first, room.count)?
+	return ids.Flow { prepare: (regions, asks, puts) => walls.bring_limited(w, regions, [], asks, puts), covers: r => walls.covers(w, r.low, r.high), close: () => walls.close_walls(w) }
+}
+
+// Reject bad manifests before a scene can request them. Open the stream only on the first lease.
+fn define(b: ids.Bridge[walls.Reach], key, place, manifest: str, read: fn(str) -> str!, threads: bool, solids: world_solids.Solids[num.Num], made: [u64]) -> bool {
+	if let world = actor_rules.book(manifest) {
+		if let files = world_papers.files(world) {
+			let open: fn(ids.Range) -> ids.Flow[walls.Reach]! = room => _open(room, world, read, threads, solids, made)
+			return ids.add(b, key, int(files[6]), ids.Source { place, open })
+		} else _ { return false }
+	} else _ { return false }
+}

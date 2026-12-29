@@ -236,7 +236,7 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `engine/scene/SceneResourceBackend.h`: `scene_supplies.fdg`
 - `engine/scene/SceneStreamingCells.h`: `scene_stream.fdg`, `scene_cells.fdg`
 - `engine/scene/SimulationHost.h`: `scene_worlds.fdg`
-- `engine/scene/SceneCollisionBridge.h`: `scene_colliders.fdg`
+- `engine/scene/SceneCollisionBridge.h`: `scene_colliders.fdg`, `game/scene_walls.fdg`
 - `engine/scene/SceneCollisionNamespaces.h`: `scene_colliders.fdg`
 - `engine/scene/SceneCollisionPersistence.h`: `scene_colliders.fdg`
 - `engine/scene/PrefabStaticAuthoring.h`: `scene_configs.fdg`
@@ -380,8 +380,15 @@ python3 tests/tools/fledge_battle_test.py "$BUILD_ROOT/battle-cli/nemi_battle"
 
 Add `--release` for native optimizations. The separate entry point in `apps/battle/fledge/main.fdg` uses the game and network modules from the engine. CMake continues to build the C++ program. Use a project content directory with `game.json` for `--project`. This standalone build has no per-game compiled rules.
 
-### Scene collision integration
+## Scene collision integration
 
-Check the collision namespace fingerprints and the scene loader against
-`tests/ecs_scene_collision_bridge_test.cpp`. Retain the C++ test until the
-Fledge simulation also registers the collision layout for native saves.
+`game/scene_walls.fdg` registers hashed world manifests with `scene_colliders`.
+Pass the same solids and ID counter to each source of a bridge. Bind the
+bridge's acquire and release callbacks to `scene_loading.loader`. Each stream
+receives the caller's request and publication limits. The game loop keeps its
+usual four requests and four publications per call to `wall_loads.bring`.
+
+`python3 tools/fledge/module_tests.py scene_colliders` checks the layouts,
+shared leases and scene lifetimes from `tests/ecs_scene_collision_bridge_test.cpp`.
+Keep the C++ test for native schema registration, simulation checksum, snapshot
+and cold restore until the host persists the collision resource in Fledge.
