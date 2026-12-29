@@ -358,6 +358,10 @@ struct Corners {
 	looks: [MixedLook] // one for each room
 }
 
+fn no_corners(g: gpu.Gpu) -> Corners = Corners { g, rooms: array(3, no_room()), looks: array(3, _no_look()) }
+
+fn no_scene() -> MixedScene = MixedScene { tree: 0, materials: 0, instances: 0, table: 0, textures: 0, instance_count: 0, material_count: 0, ready: false }
+
 fn drop_look(o: Corners, i: int) {
 	drop_room(o.g, o.rooms, i)
 	let x = o.looks[i]

@@ -1,0 +1,435 @@
+// Which program draws a thing: from what the thing and its material are, what the pass wants, and what the card can do. `choose` gives every
+// number that the text of the shader and the pipeline depend on, or a refusal: the caller then draws in another way (docs/fledge/passes.md).
+use drawn_model
+use item_rows
+use look_rows
+use macro_optics
+use macro_profile
+use model_draft
+use model_moves
+use model_queue
+use subsurface
+use texture_slots
+
+enum Backend { Metal, Vulkan, Gl, Gles, Other }
+
+// The picture takes what a surface is, not its light.
+enum Capture { None, Material, Surface }
+
+// Passes for a part of the picture with fine surfaces.
+enum Tile { None, Centre, Base, Candidate, Receiver }
+
+// More than the colour, in further targets. Motion: where each point was before; MotionBent: also for models that bend.
+enum Extra { None, Surface, Shine, Around, Motion, MotionBent }
+
+// Which fine surface the screen can show: bits.
+const FINE_COLOUR = 1
+const FINE_HEIGHTS = 2
+const FINE_GRAINS = 4
+const FINE_ALL = 7
+
+const SUN_ATLAS = 25 // slots of the pages of the sun's shadow and of those of lamps
+const SUN_TABLE = 26
+const SUN_MOVING_TABLE = 28
+const LAMP_SPOT = 27
+const BOTH_SPOT = 31
+const HEIGHTS_SLOTS = 14
+
+// What is the same for all things of one pass.
+struct Pass {
+	backend: Backend
+	slots: int // for pictures, of the card
+	instances: int // most in one draw
+	quality: int
+	main: bool // the picture that the player sees
+	aside: bool // a pass for something else within it
+	light: bool // the target keeps light, not colours
+	mask: bool // lines are a mask of what is selected
+	extra: Extra
+	capture: Capture
+	around: bool // light from all around
+	sky: bool // a picture of the sky lights the models
+	rooms: bool // reflections of rooms
+	view: int // of the editor, 0: none
+	calls: bool // shows calls
+	again: bool // draws the same things again to get what hides them from the light
+	depth_first: bool
+	rays: bool // reflections come from rays
+	plates: bool // clear plates can see what is behind them
+	coarse_light: bool // baked light of the lowest quality
+	one_tap: bool // the shadow is read once
+	sun_pages, sun_cuts, sun_split, lamp_pages: bool // pages of shadows are ready; also for shapes cut out of a picture; read in two parts
+	owner, owner_grains: int // whose grains the loose edge follows: `fine` of the last draw below it, and the kind of its grains
+	plain_only: bool // the browser cannot draw fine surfaces but for their colour
+	heights: fn(drawn_model.Model, drawn_model.Look) -> int // the picture of heights if it can be used now, or 0
+	pages: fn(drawn_model.Model, drawn_model.Look) -> int // the colour comes in pages: 0 no, 1 one level, 2 all levels
+	card_fine: fn(model_queue.Item) -> bool // the card may draw this fine surface on its own
+	stream_ready: fn(model_queue.Item) -> bool
+	refused: fn(str) // why a fine surface is not shown
+}
+
+struct Ask {
+	phase: item_rows.Phase
+	many: bool // more than one in the draw
+	card: bool // the card chose them
+	palette: bool // each has a material of its own
+	fine: bool // a fine surface may be shown
+	close: bool // and its heights and grains
+	screen: int // which of it the screen can show: FINE_*
+	tile: Tile
+	forced: int // the fine surface that has to come out, or -1
+	checked: bool // nothing but that is right
+	ray: u64 // the graph of the surface that rays meet, 0: none
+	sun, lamps: bool // reads the pages of shadows
+	ahead: bool // nothing is drawn yet
+}
+
+fn ask(phase: item_rows.Phase, many: bool) -> Ask {
+	return Ask { phase: phase, many: many, card: false, palette: false, fine: true, close: true, screen: FINE_ALL, tile: Tile.None, forced: -1, checked: false, ray: 0,
+		sun: false, lamps: false, ahead: false }
+}
+
+struct Choice {
+	// The text of the shader
+	instances: int
+	quality: int
+	shadow, from_card, unlit, one_tap: bool
+	joints, baked, shapes: bool
+	bumps, sky, mask, cover: bool
+	looks, palette, fades: bool // of a batch, of each thing
+	outline, selected, calls: bool
+	view: int
+	page, points, coarse_light, around: bool
+	inside: bool
+	extra: int
+	old_pose: bool
+	sun, sun_split, lamps: bool
+	capture: Capture
+	pages: int
+	graph: drawn_model.Graph?
+	graph_in_table, graph_points_only: bool
+	fine: int // 0 none, 1 colour, 2 grains, 3 heights, 4 both
+	side, owner, grains, owner_grains: int
+	tile: Tile
+	mud, plate: bool
+	ray: u64
+	graph_at, pages_at, around_at, rooms_at: int // slots, or -1
+	textures, uniforms: int
+	linear, linked: bool
+	// The pipeline
+	blend: model_draft.Alpha
+	both_sides, writes_depth, only_depth: bool
+	again, depth_first: bool
+	trouble: str // not empty: refused, and the user is told
+}
+
+fn _is_blended(a: model_draft.Alpha) -> bool = a!=model_draft.Alpha.Opaque&&a!=model_draft.Alpha.Mask
+
+fn _is_wind(g: drawn_model.Graph?) -> bool {
+	if let x = g { return x.kind==drawn_model.GraphKind.Wind }
+	return false
+}
+
+fn _is_canopy(g: drawn_model.Graph?) -> bool {
+	if let x = g { return x.kind==drawn_model.GraphKind.Canopy }
+	return false
+}
+
+// What `choose` finds out about a thing first.
+struct _Known {
+	it: model_queue.Item
+	pass: Pass
+	ask: Ask
+	solid, lit: bool // the pass of solid things; that or the one of clear things
+	bends: bool // joints, clips or shapes
+	mask, blend, bumps, fades, palette: bool
+	normal_card: bool
+	inside, thin: bool
+	pages: int
+	graph: drawn_model.Graph? // good enough for this quality
+	slots: texture_slots.Slots
+	used: drawn_model.Graph? // it has got its slots
+	pictures: int // of that
+	capture, surface: bool
+	extra: int
+	page, points: bool
+}
+
+fn _extra_number(e: Extra) -> int {
+	return match e {
+		Extra.None => 0
+		Extra.Surface => 1
+		Extra.Shine => 2
+		Extra.Around => 3
+		Extra.Motion => 4
+		Extra.MotionBent => 5
+	}
+}
+
+fn _look_at(p: Pass, it: model_queue.Item, a: Ask) -> _Known {
+	let l = it.look
+	let n = it.n
+	let solid = a.phase==item_rows.Phase.Solid
+	let clear = a.phase==item_rows.Phase.Clear
+	let lit = solid||clear
+	let lines = a.phase==item_rows.Phase.Outline
+	let shadow = a.phase==item_rows.Phase.Shadow
+	let mask = (!lines||p.mask)&&l.alpha==model_draft.Alpha.Mask
+	let drawn_clear = lit&&(_is_blended(l.alpha)||n.tint.w<0.99||n.flags&drawn_model.CLEAR!=0)
+	let palette = solid&&(len(it.looks)>0||a.palette)
+	var graph: drawn_model.Graph? = none
+	if let g = l.graph { if p.quality>=g.quality { graph = g } }
+	var pictures = 0
+	var paged = false
+	if let g = graph {
+		pictures = g.pictures
+		paged = g.paged
+	}
+	let may_page = lit&&!palette
+	let pages = may_page ? p.pages(it.model, l) : 0
+	let around = lit&&p.around
+	let slots = texture_slots.slots(texture_slots.Wants { slots: p.slots, graph: graph!=none, graph_pictures: pictures, graph_pages: paged, pages: pages>0,
+		around: around, cover: mask&&look_rows.cover(it.model, l)!=0 })
+	let surface = lit&&p.capture==Capture.Surface
+	let capture = lit&&p.capture!=Capture.None
+	return _Known { it: it, pass: p, ask: a, solid: solid, lit: lit, bends: n.joints>=0||n.baked||n.shapes>=0, mask: mask, blend: lines ? !p.mask : drawn_clear,
+		bumps: !shadow&&!lines&&l.normals>=0&&p.quality!=0, fades: n.fade<1.0||n.fades_out||solid&&n.card_fade>0.0, palette: palette,
+		normal_card: look_rows.card(it.model, l, look_rows.Slot.Normal, 0)!=0, inside: look_rows.has_inside(l),
+		thin: look_rows.inside(l).mode==subsurface.Mode.Thin, pages: pages, graph: graph, slots: slots, used: slots.graph ? graph : none, pictures: pictures,
+		capture: capture, surface: surface, extra: solid ? _extra_number(p.extra) : 0, page: lit&&n.light==1, points: lit&&n.light==2 }
+}
+
+fn _rooms_slot(k: _Known, used: int) -> int {
+	let p = k.pass
+	return !k.lit||k.capture||p.quality==0||!p.rooms||used<0||used>=p.slots ? -1 : used
+}
+
+// ---- Fine surfaces
+
+// The light from all around leaves room for one. Thin leaves with both cost three times the frame.
+fn _fits_around(k: _Known) -> bool {
+	let p = k.pass
+	if !(k.lit&&p.around) { return true }
+	return p.slots>=(p.rooms ? 16 : 15)&&k.ask.tile==Tile.None&&!(p.rooms&&k.inside&&k.thin)
+}
+
+fn _fits_wind(k: _Known) -> bool {
+	let p = k.pass
+	let need = (k.lit&&p.around ? 17 : 16)+(p.rooms ? 1 : 0)
+	return _is_wind(k.used)&&k.pages==0&&k.extra==0&&k.ask.tile==Tile.None&&p.slots>=need
+}
+
+// Why this one does not show its fine surface, or "".
+fn _why_not(k: _Known, card_fits, wind_fits: bool) -> str {
+	let p = k.pass
+	let l = k.it.look
+	if p.again { return "aoReplay" }
+	if p.calls||p.view!=0 { return "debugView" }
+	if !k.bumps { return "noNormalMap" }
+	if k.mask { return "alphaMask" }
+	if k.blend { return "blend" }
+	if k.fades { return "lodFade" }
+	if k.ask.card&&!card_fits { return "gpuInstances" }
+	if len(k.it.looks)>0 { return "palette" }
+	if k.bends { return "animated" }
+	if k.it.stream!=none { return "vertexOverride" }
+	if k.graph!=none&&!wind_fits { return "graph" }
+	if k.pages>0 { return "virtualTexture" }
+	if !_fits_around(k) { return "dynamicGi" }
+	if k.lit&&p.sky { return "environment" }
+	if k.capture&&!k.ask.checked { return "materialCapture" }
+	if k.lit&&!k.capture&&k.inside&&!k.thin { return "subsurface" }
+	if l.light!=drawn_model.Light.Real { return "shading" }
+	if l.alpha!=model_draft.Alpha.Opaque||l.clear { return "transparent" }
+	return k.normal_card ? "" : "normalTexture"
+}
+
+// Heights and grains want a rigid thing in its most detailed form.
+fn _close_fits(k: _Known) -> bool {
+	let p = k.pass
+	let n = k.it.n
+	if p.plain_only||!k.ask.close||!n.rigid||k.palette||k.extra!=0||p.rays||k.page||k.points { return false }
+	if n.flags&drawn_model.REVEALS!=0||n.burnt>0.0||p.backend==Backend.Other { return false }
+	return n.node>=0&&n.node<len(k.it.model.nodes)&&k.it.model.nodes[n.node].mesh==n.mesh
+}
+
+struct _Fine {
+	level: int // as Choice.fine; -1: refused
+	wind: bool
+}
+
+fn _fine(k: _Known) -> _Fine {
+	let p = k.pass
+	let a = k.ask
+	let l = k.it.look
+	let wind_fits = _fits_wind(k)
+	let there = k.solid&&p.main&&a.fine
+	let card_fits = a.card&&there&&p.card_fine(k.it)
+	let why = there ? _why_not(k, card_fits, wind_fits) : "pass"
+	let told = there&&!p.aside
+	if told&&l.fine.mode!=macro_profile.MacroMode.Off&&why!="" { p.refused(why) }
+	let may = there&&(!p.aside||a.checked)&&why==""
+	let has = macro_optics.features(l.fine)
+	let close = may&&_close_fits(k)
+	let tile = a.tile!=Tile.None
+	let grains = (tile ? a.forced==2||a.forced==4 : a.screen&FINE_GRAINS!=0)&&close&&l.fine.mode==macro_profile.MacroMode.Granular&&has&macro_optics.GRAINS!=0
+	let heights = (tile ? a.forced>=3 : a.screen&FINE_HEIGHTS!=0)&&close&&p.slots>=HEIGHTS_SLOTS+(p.rooms ? 1 : 0)&&p.heights(k.it.model, l)!=0
+	let colour = tile ? a.forced==1 : a.screen&FINE_COLOUR!=0
+	let coloured = has&macro_optics.LOOKS!=0
+	let level = heights ? (grains ? 4 : 3) : grains ? 2 : colour&&may&&coloured ? 1 : 0
+	if may&&level==0&&!tile&&told { p.refused(!colour ? "screenDetail" : !coloured ? "appearanceDisabled" : "other") }
+	if a.checked&&(!close||level!=a.forced||k.used!=none||k.lit&&p.around||k.it.n.side!=0||k.inside||l.both_sides||l.fringe) { return _Fine { level: -1, wind: false } }
+	if !tile { return _Fine { level: level, wind: wind_fits&&level!=0 } }
+	// The part of a picture has to come out as the whole one did.
+	let plain = k.extra==0&&!k.capture&&!k.palette&&!k.fades&&!k.blend&&k.graph==none&&k.pages==0&&!p.around&&!p.sky&&!k.page&&!k.points&&!k.inside&&
+		!p.rays&&k.it.n.flags&drawn_model.REVEALS==0
+	let same = a.forced>=2 ? a.forced==level&&a.tile!=Tile.Base : a.forced!=1||may&&coloured
+	return _Fine { level: plain&&same ? a.forced : -1, wind: false }
+}
+
+// A clear plate that bends what is behind it.
+fn plate_fits(p: Pass, it: model_queue.Item) -> bool {
+	let l = it.look
+	let n = it.n
+	if !n.in_view||!n.rigid||l.alpha!=model_draft.Alpha.Blend||l.clear||l.both_sides||l.fringe||l.light!=drawn_model.Light.Real||l.metal!=0.0||
+		l.graph!=none { return false }
+	if p.quality==0||p.slots<13||p.around||p.sky||p.rooms { return false }
+	if n.light!=0||n.joints>=0||n.baked||n.shapes>=0||it.stream!=none||n.bends||len(it.looks)>0||n.colour_role!=0||n.shadow_role!=0||it.chosen!=none||
+		n.card_count>0||n.fade<1.0||n.fades_out||n.tint.w<0.99||n.burnt>0.0 { return false }
+	if n.flags&(drawn_model.CLEAR|drawn_model.FADES_SOLID|drawn_model.REVEALS)!=0||!macro_optics.plate_shown(l.fine)||l.normals<0 { return false }
+	return look_rows.card(it.model, l, look_rows.Slot.Normal, 0)!=0&&!look_rows.has_inside(l)&&p.pages(it.model, l)==0
+}
+
+fn _plate(k: _Known) -> bool {
+	let p = k.pass
+	let a = k.ask
+	if !a.fine||a.phase!=item_rows.Phase.Clear||a.tile!=Tile.None||a.many||a.card||a.palette||!p.plates||!p.light||!p.main||p.aside||p.calls||p.view!=0 { return false }
+	return k.blend&&k.bumps&&!k.mask&&!k.capture&&k.graph==none&&plate_fits(p, k.it)
+}
+
+// ---- Pages of shadows
+
+// The thing is drawn from the same corners that its shadow was.
+fn _pages_fit(k: _Known, used, rooms_at: int, plate: bool, fine: int) -> bool {
+	let p = k.pass
+	let a = k.ask
+	let n = k.it.n
+	let l = k.it.look
+	let clip_only = n.baked&&n.joints<0&&n.shapes<0
+	let joints_only = n.joints>=0&&!n.baked&&n.shapes<0
+	let stream = !a.many&&n.sure_stream&&k.it.stream!=none&&p.stream_ready(k.it)
+	let pose = (!a.many||clip_only)&&n.sure_pose&&(k.it.stream==none||stream&&joints_only)
+	let of_wind = _is_wind(k.used)&&k.slots.graph_at==texture_slots.FIRST||_is_canopy(k.used)||k.used==none&&l.graph==none
+	let wind = n.sure_wind&&of_wind&&!(k.lit&&p.around)&&k.pages==0&&!(k.lit&&p.sky)&&!k.bends&&k.it.stream==none
+	if !(n.rigid&&k.it.stream==none||stream||pose||wind) { return false }
+	if k.mask&&!(p.sun_cuts&&(stream||pose||wind)&&model_moves.cuts_alike(l)&&(!a.many||wind||pose&&n.baked&&n.shapes<0)) { return false }
+	if !k.solid||a.card||a.palette||a.tile!=Tile.None||a.checked||a.ray!=0||k.blend||k.fades||k.bends&&!pose||n.bends&&!wind||l.graph!=none&&!wind { return false }
+	if k.it.chosen!=none||n.card_count>0||k.palette||k.capture||k.extra!=0||p.again||n.light!=0||k.slots.pages||k.lit&&!k.capture&&k.inside||plate||n.side!=0 { return false }
+	if l.shadow_spread>0.0||l.through>0.0||l.light!=drawn_model.Light.Real||used>SUN_ATLAS||rooms_at>=SUN_ATLAS { return false }
+	if a.sun&&(!p.sun_pages||fine!=0&&a.lamps) { return false }
+	if !a.lamps { return true }
+	return p.slots>(a.sun ? BOTH_SPOT : LAMP_SPOT)&&p.lamp_pages&&(!a.many||wind||pose&&clip_only)&&fine==0&&!(l.scatter>0.0)
+}
+
+fn _ray_fits(k: _Known, fine: int) -> bool {
+	let a = k.ask
+	if k.capture||a.checked||fine!=3||!k.solid||a.palette||k.it.look.both_sides||a.ahead||k.it.n.side!=0||k.graph!=none||k.lit&&k.pass.around||k.inside { return false }
+	if a.card&&(!a.many||k.pass.backend!=Backend.Metal) { return false }
+	return a.tile==Tile.None||!a.many&&!a.card&&(a.tile==Tile.Centre||a.tile==Tile.Candidate)
+}
+
+fn _ask_fits(a: Ask) -> bool {
+	let solid = a.phase==item_rows.Phase.Solid
+	if a.checked&&(!solid||a.many||a.card||a.palette||a.tile!=Tile.None||a.forced<2||a.forced>4) { return false }
+	if a.tile==Tile.None { return true }
+	return solid&&(!a.many&&!a.card||a.tile==Tile.Receiver)&&!a.palette&&a.forced>=0&&a.forced<=4
+}
+
+// ---- All of it
+
+fn _uniforms(c: Choice) -> int {
+	if c.lamps { return 8 }
+	if c.tile!=Tile.None { return c.tile==Tile.Receiver ? 7 : 8 }
+	if c.old_pose { return 8 }
+	if c.around { return c.pages>0||c.fine!=0 ? 8 : 7 }
+	return c.pages>0||c.sky||c.fine!=0||c.plate ? 7 : c.shadow ? 5 : 6
+}
+
+fn _textures(c: Choice, s: texture_slots.Slots, pictures: int) -> int {
+	if c.lamps { return (c.sun ? BOTH_SPOT : LAMP_SPOT)+1 }
+	if c.sun { return (c.sun_split ? SUN_MOVING_TABLE : SUN_TABLE)+1 }
+	var n = c.cover ? 16 : c.pages>0 ? s.table_at+1 : pictures>0 ? c.graph_at+pictures : c.shadow ? 9 : texture_slots.FIRST
+	if c.around { n = max(n, c.around_at+1) }
+	if c.sky||c.fine>=3 { n = max(n, HEIGHTS_SLOTS) }
+	if c.side==2&&c.owner==4 { n = max(n, 16) }
+	return max(n, c.rooms_at+1)
+}
+
+// The fragment graph alone reads pictures, so that draws which the card makes can take them from a table.
+fn _in_table(k: _Known, trilinear: bool) -> bool {
+	if let g = k.used {
+		let a = k.ask
+		if k.lit&&k.pass.around||!k.solid&&a.phase!=item_rows.Phase.Clear||k.mask||k.blend||k.fades||k.bends||k.palette||trilinear||g.pictures>4 { return false }
+		if let c = g.code { return c.point_gl==""&&c.point_metal==""&&!has(c.gives, "vertexOffset")&&!has(c.gives, "vertexNormal") }
+	}
+	return false
+}
+
+fn _nothing_cut(k: _Known, fine: int) -> bool {
+	let n = k.it.n
+	let l = k.it.look
+	let p = k.pass
+	return k.solid&&!k.ask.many&&!k.ask.card&&!k.palette&&!k.blend&&!k.fades&&!k.bumps&&k.used==none&&!k.slots.pages&&!k.capture&&k.extra==0&&!p.again&&
+		p.view==0&&!p.calls&&n.side==0&&fine==0&&n.burnt==0.0&&n.flags&drawn_model.REVEALS==0&&l.alpha==model_draft.Alpha.Opaque&&
+		l.light==drawn_model.Light.Plain&&l.fixed_light.w<=0.5
+}
+
+fn _is_mud(l: drawn_model.Look) -> bool = l.fine.pattern==5||l.fine.pattern==6 // sedimentLight, sedimentDark
+
+// None: this thing cannot be drawn so.
+fn choose(p: Pass, it: model_queue.Item, a: Ask) -> Choice? {
+	if !_ask_fits(a) { return none }
+	let k = _look_at(p, it, a)
+	let l = it.look
+	let n = it.n
+	let shadow = a.phase==item_rows.Phase.Shadow
+	let lines = a.phase==item_rows.Phase.Outline
+	let f = _fine(k)
+	if f.level<0||a.ray!=0&&!_ray_fits(k, f.level) { return none }
+	let plate = _plate(k)
+	let side = k.solid ? n.side : 0
+	let owner = side==0||!n.traced_grains ? 0 : side==2 ? p.owner : f.level==2||f.level==4 ? f.level : 0
+	let grains = side!=0&&(f.level==2||f.level==4) ? l.fine.layout : 0
+	let around = k.lit&&p.around
+	let sky = k.lit&&p.sky
+	let inside = k.lit&&!k.capture&&k.inside
+	let around_at = around&&f.level!=0 ? (f.wind ? 16 : 14) : k.slots.around_at
+	var trouble = ""
+	if sky&&(k.graph!=none||k.pages>0||around||k.page||k.points||k.capture||p.quality==0||p.slots<14) {
+		trouble = "model HDR environment conflicts with graph/VT/GI or material tier"
+	} else if around&&around_at>=p.slots { trouble = "dynamic GI exceeds base PBR fragment texture budget" }
+	let pictures = k.slots.graph ? k.pictures : 0
+	var used = texture_slots.used(k.slots, pictures, shadow, around, sky)
+	if f.level!=0 { used = max(used, texture_slots.fine_used(around, f.wind, pictures)) }
+	let rooms_at = _rooms_slot(k, used)
+	if trouble==""&&(a.sun||a.lamps)&&!_pages_fit(k, used, rooms_at, plate, f.level) { return none }
+	let unlit = _nothing_cut(k, f.level)
+	let fades_solid = k.blend&&!lines&&!_is_blended(l.alpha)&&n.flags&drawn_model.FADES_SOLID!=0&&n.flags&drawn_model.CLEAR==0
+	let c = Choice { instances: a.many ? p.instances : 1, quality: p.quality, shadow: shadow, from_card: a.card&&p.backend==Backend.Metal, unlit: unlit,
+		one_tap: !shadow&&!unlit&&p.one_tap, joints: n.joints>=0, baked: n.baked, shapes: n.shapes>=0, bumps: k.bumps, sky: sky, mask: k.mask, cover: k.slots.cover,
+		looks: k.palette, palette: a.palette, fades: k.fades, outline: lines, selected: lines&&p.mask, calls: k.lit&&p.main&&p.calls,
+		view: k.lit&&p.main&&p.view>=2&&!k.capture ? p.view : 0, page: k.page, points: k.points, coarse_light: p.coarse_light, around: around, inside: inside,
+		extra: k.extra, old_pose: false, sun: a.sun, sun_split: a.sun&&p.sun_split, lamps: a.lamps,
+		capture: k.surface ? Capture.Surface : k.capture ? Capture.Material : Capture.None, pages: k.slots.pages ? k.pages : 0, graph: k.used,
+		graph_in_table: _in_table(k, k.slots.pages&&k.pages==2), graph_points_only: f.wind, fine: f.level, side: side, owner: owner, grains: grains,
+		owner_grains: owner==0 ? 0 : side==2 ? p.owner_grains : grains, tile: a.tile, mud: f.level!=0&&_is_mud(l), plate: plate, ray: a.ray,
+		graph_at: f.wind ? 14 : k.slots.graph_at, pages_at: k.slots.pages_at, around_at: around_at, rooms_at: rooms_at, textures: 0, uniforms: 0,
+		linear: k.extra!=0||a.tile!=Tile.None||k.capture&&f.level>=2, linked: a.sun||a.lamps,
+		blend: k.blend||side==2 ? (side!=2&&!lines&&_is_blended(l.alpha) ? l.alpha : model_draft.Alpha.Blend) : model_draft.Alpha.Opaque,
+		both_sides: (!lines||p.mask)&&l.both_sides, writes_depth: !k.blend||fades_solid||side==2, only_depth: a.phase==item_rows.Phase.DepthAfter,
+		again: p.again&&k.solid, depth_first: p.depth_first&&k.solid, trouble: trouble }
+	c.old_pose = c.extra==5&&k.bends&&!k.bumps&&k.used==none&&!k.slots.pages&&!around&&!sky&&!k.page&&!k.points&&!inside&&!k.palette
+	c.uniforms = _uniforms(c)
+	c.textures = _textures(c, k.slots, pictures)
+	return c
+}

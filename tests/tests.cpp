@@ -17,7 +17,6 @@
 #include <cstdlib>
 #include "../engine/data/JsonCompose.h"
 #include "engine/ui/UiLua.h"
-#include "engine/ui/UiSpareBuffers.h"
 #include "engine/gfx/PendingProgramBind.h"
 extern "C" {
 #include <lauxlib.h>
