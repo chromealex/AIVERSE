@@ -1,0 +1,1566 @@
+// What buildings and bridges are made from: the numbers of a style (materials, panels, windows, doors, roofs), recipes of buildings with rooms and
+// of bridges, the results, and small things all generators share. Enums keep the order they have in C++.
+
+use house_mesh
+use random
+
+enum BridgeMaterialSystem { Steel, RcPrestressed, RcPrecast, StoneMasonry, Timber }
+
+enum BridgeScheme { Beam, ContinuousBeam, Cantilever, Frame, FrameSuspended, ArchUnder, ArchThrough, TrussDeck, TrussThrough, CableStayed, Suspension, Combined, MovableBascule, MovableLift, MovableSwing, Pontoon }
+
+enum BuildingBalconySupport { Cantilever, Columns }
+
+fn ordinal_building_balcony_support(x: BuildingBalconySupport) -> int {
+	return match x {
+		BuildingBalconySupport.Cantilever => 0
+		BuildingBalconySupport.Columns => 1
+	}
+}
+
+enum BuildingConnectionKind { Passage, Stair, Elevator, Ladder }
+
+fn ordinal_building_connection_kind(x: BuildingConnectionKind) -> int {
+	return match x {
+		BuildingConnectionKind.Passage => 0
+		BuildingConnectionKind.Stair => 1
+		BuildingConnectionKind.Elevator => 2
+		BuildingConnectionKind.Ladder => 3
+	}
+}
+
+enum BuildingDamageKind { Wall, Window, Roof }
+
+fn ordinal_building_damage_kind(x: BuildingDamageKind) -> int {
+	return match x {
+		BuildingDamageKind.Wall => 0
+		BuildingDamageKind.Window => 1
+		BuildingDamageKind.Roof => 2
+	}
+}
+
+enum BuildingDetailMode { Standard, Strata, Lod1, Lod2, Lod3 }
+
+enum BuildingElevatorShaftKind { Open, Concrete, SteelFrame, Glass }
+
+enum BuildingFeatureKind { LargeGate, SmallGate, PersonnelDoor, SlidingRoof, Window, Stairs, Elevator, FireEscape, Ladder }
+
+fn ordinal_building_feature_kind(x: BuildingFeatureKind) -> int {
+	return match x {
+		BuildingFeatureKind.LargeGate => 0
+		BuildingFeatureKind.SmallGate => 1
+		BuildingFeatureKind.PersonnelDoor => 2
+		BuildingFeatureKind.SlidingRoof => 3
+		BuildingFeatureKind.Window => 4
+		BuildingFeatureKind.Stairs => 5
+		BuildingFeatureKind.Elevator => 6
+		BuildingFeatureKind.FireEscape => 7
+		BuildingFeatureKind.Ladder => 8
+	}
+}
+
+enum BuildingFeatureSide { Front, Back, Left, Right }
+
+fn ordinal_building_feature_side(x: BuildingFeatureSide) -> int {
+	return match x {
+		BuildingFeatureSide.Front => 0
+		BuildingFeatureSide.Back => 1
+		BuildingFeatureSide.Left => 2
+		BuildingFeatureSide.Right => 3
+	}
+}
+
+enum BuildingFurnitureAction { Sit, Rest, Work, Inspect, Store, Operate }
+
+fn ordinal_building_furniture_action(x: BuildingFurnitureAction) -> int {
+	return match x {
+		BuildingFurnitureAction.Sit => 0
+		BuildingFurnitureAction.Rest => 1
+		BuildingFurnitureAction.Work => 2
+		BuildingFurnitureAction.Inspect => 3
+		BuildingFurnitureAction.Store => 4
+		BuildingFurnitureAction.Operate => 5
+	}
+}
+
+enum BuildingFurnitureKind { Sofa, Bed, Desk, Table, Cabinet, Bench, Counter, Machine, Shelf, Crate }
+
+fn ordinal_building_furniture_kind(x: BuildingFurnitureKind) -> int {
+	return match x {
+		BuildingFurnitureKind.Sofa => 0
+		BuildingFurnitureKind.Bed => 1
+		BuildingFurnitureKind.Desk => 2
+		BuildingFurnitureKind.Table => 3
+		BuildingFurnitureKind.Cabinet => 4
+		BuildingFurnitureKind.Bench => 5
+		BuildingFurnitureKind.Counter => 6
+		BuildingFurnitureKind.Machine => 7
+		BuildingFurnitureKind.Shelf => 8
+		BuildingFurnitureKind.Crate => 9
+	}
+}
+
+enum BuildingGraphPart { Floor, Wall, Trim, DoorLeaf, Roof, RoofPanel, WindowPane, Partition, StairTread, StairLanding, ElevatorPlatform, ElevatorGuide, StairStringer, StairRailing, LadderRail, LadderRung, ShaftWall }
+
+fn ordinal_building_graph_part(x: BuildingGraphPart) -> int {
+	return match x {
+		BuildingGraphPart.Floor => 0
+		BuildingGraphPart.Wall => 1
+		BuildingGraphPart.Trim => 2
+		BuildingGraphPart.DoorLeaf => 3
+		BuildingGraphPart.Roof => 4
+		BuildingGraphPart.RoofPanel => 5
+		BuildingGraphPart.WindowPane => 6
+		BuildingGraphPart.Partition => 7
+		BuildingGraphPart.StairTread => 8
+		BuildingGraphPart.StairLanding => 9
+		BuildingGraphPart.ElevatorPlatform => 10
+		BuildingGraphPart.ElevatorGuide => 11
+		BuildingGraphPart.StairStringer => 12
+		BuildingGraphPart.StairRailing => 13
+		BuildingGraphPart.LadderRail => 14
+		BuildingGraphPart.LadderRung => 15
+		BuildingGraphPart.ShaftWall => 16
+	}
+}
+
+enum BuildingInteriorProfile { None, Residential, Office, Industrial, Commercial, Mixed }
+
+fn ordinal_building_interior_profile(x: BuildingInteriorProfile) -> int {
+	return match x {
+		BuildingInteriorProfile.None => 0
+		BuildingInteriorProfile.Residential => 1
+		BuildingInteriorProfile.Office => 2
+		BuildingInteriorProfile.Industrial => 3
+		BuildingInteriorProfile.Commercial => 4
+		BuildingInteriorProfile.Mixed => 5
+	}
+}
+
+enum BuildingRoomUse { Lounge, Bedroom, Kitchen, Office, Meeting, Workshop, Storage, Retail, Circulation, Empty }
+
+fn ordinal_building_room_use(x: BuildingRoomUse) -> int {
+	return match x {
+		BuildingRoomUse.Lounge => 0
+		BuildingRoomUse.Bedroom => 1
+		BuildingRoomUse.Kitchen => 2
+		BuildingRoomUse.Office => 3
+		BuildingRoomUse.Meeting => 4
+		BuildingRoomUse.Workshop => 5
+		BuildingRoomUse.Storage => 6
+		BuildingRoomUse.Retail => 7
+		BuildingRoomUse.Circulation => 8
+		BuildingRoomUse.Empty => 9
+	}
+}
+
+enum BuildingStairKind { Switchback, PublicU, Straight, Spiral }
+
+fn ordinal_building_stair_kind(x: BuildingStairKind) -> int {
+	return match x {
+		BuildingStairKind.Switchback => 0
+		BuildingStairKind.PublicU => 1
+		BuildingStairKind.Straight => 2
+		BuildingStairKind.Spiral => 3
+	}
+}
+
+enum BuildingStairMaterial { Concrete, Steel, Timber, Stone }
+
+fn ordinal_building_stair_material(x: BuildingStairMaterial) -> int {
+	return match x {
+		BuildingStairMaterial.Concrete => 0
+		BuildingStairMaterial.Steel => 1
+		BuildingStairMaterial.Timber => 2
+		BuildingStairMaterial.Stone => 3
+	}
+}
+
+enum BuildingStylePropKind { Box, Mast, Tank, Stack, Dish }
+
+fn ordinal_building_style_prop_kind(x: BuildingStylePropKind) -> int {
+	return match x {
+		BuildingStylePropKind.Box => 0
+		BuildingStylePropKind.Mast => 1
+		BuildingStylePropKind.Tank => 2
+		BuildingStylePropKind.Stack => 3
+		BuildingStylePropKind.Dish => 4
+	}
+}
+
+enum FoundationKind { Pad, Plinth, Slab, Piles, None }
+
+enum FunctionalRoofProfile { Flat, Gable, Shed, Barrel, Hip, Dome, Terrace, Pagoda }
+
+fn ordinal_functional_roof_profile(x: FunctionalRoofProfile) -> int {
+	return match x {
+		FunctionalRoofProfile.Flat => 0
+		FunctionalRoofProfile.Gable => 1
+		FunctionalRoofProfile.Shed => 2
+		FunctionalRoofProfile.Barrel => 3
+		FunctionalRoofProfile.Hip => 4
+		FunctionalRoofProfile.Dome => 5
+		FunctionalRoofProfile.Terrace => 6
+		FunctionalRoofProfile.Pagoda => 7
+	}
+}
+
+enum InteriorDecor { Plain, Vessel, Crystal, Gauge, Terminal, Plant, Relic, Stack }
+
+enum InteriorFixture { Panel, Lantern, Ring, Strip, Cage, Orb, Layered }
+
+enum InteriorForm { Plain, Layered, Monumental, Ribbed, Faceted, Organic, Pressure }
+
+enum InteriorSupport { Legs, Trestle, Buttress, Pipe, Rail, Pedestal, Organic, Salvage, Column, Plinth, Sled }
+
+enum PortalKind { Shutter, TimberArch, Storefront, Industrial, Scrap }
+
+enum StructuralSystem { None, Masonry, Timber, RcFrame, SteelFrame, ScrapFrame }
+
+enum StructureBody { Armour, Gable, Spire, Barrel, Stacked, Facet, Bulb, Shed, Flat, Ziggurat, Pyramid, Pagoda, Greenhouse, Terrace, Dome }
+
+enum StructureFormKind { Pod, Silo, Pylon, Gantry, Arch, Dome, SweptHull }
+
+enum StructureMassing { Bastion, Spire, TwinBay, Terraced }
+
+enum WindowArch { None, Round, Pointed }
+
+enum WindowLightingMode { Day, EveningZones, AllLit }
+
+value struct PairBuildingdetailmodeF32 {
+	a: BuildingDetailMode
+	b: f32
+}
+
+value struct PairIntVec3 {
+	a: int
+	b: vec3
+}
+
+value struct PairIntF32 {
+	a: int
+	b: f32
+}
+
+value struct PairVec3Vec3 {
+	a: vec3
+	b: vec3
+}
+
+// 0 to 1, without 1, in steps of 1/65536.
+fn part(g: random.Pcg) -> f32 = f32(random.draw(g)>>16)/65536.0
+
+fn below(g: random.Pcg, n: int) -> int {
+	if n==0 { return 0 }
+	let least = (4294967296-long(n))%long(n)
+	var v = random.draw(g)
+	while v<least { v = random.draw(g) }
+	return int(v%long(n))
+}
+
+fn +(a: Spot, b: Spot) -> Spot = Spot { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+
+// n thousandths; `exact`: as the fixed point number of the simulation has it, in steps of 1/65536.
+fn thousandths(exact: bool, n: long) -> f64 {
+	if !exact { return f64(n)/1000.0 }
+	let v = abs(n)*65536
+	let steps = (v+500)/1000
+	return f64(n<0 ? -steps : steps)/65536.0
+}
+
+// A place of a footprint of w by d after quarter turns.
+fn turned(p: Spot, yaw: int, w, d: f64) -> Spot {
+	if yaw==1 { return Spot { x: d-p.z, y: p.y, z: p.x } }
+	if yaw==2 { return Spot { x: w-p.x, y: p.y, z: d-p.z } }
+	if yaw==3 { return Spot { x: p.z, y: p.y, z: w-p.x } }
+	return p
+}
+
+fn same_list[T](a, b: [T], same: fn(T, T) -> bool) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if !same(a[i], b[i]) { return false }
+	}
+	return true
+}
+
+fn stream(seed, step: long) -> random.Pcg = random.pcg(unchecked(u64(seed)), u64(step))
+
+// A number below 768 for a room: it has what choices from 3 and the lowest eight bits need.
+fn room_lot(seed: long, floor_, x, z: int) -> int {
+	var h = unchecked(u64(seed))^u64(floor_+1)<<32^u64(x+1)<<16^u64(z+1)
+	h = (h^h>>30)*u64(0xbf58476d1ce4e5b9)
+	h = (h^h>>27)*u64(0x94d049bb133111eb)
+	return int((h^h>>31)%768)
+}
+
+fn low32(n: long) -> long = n&0xFFFFFFFF
+
+fn mixed(from: long) -> long {
+	var x = from&0xFFFFFFFF
+	x ^= x>>16
+	x = x*0x7feb352d&0xFFFFFFFF
+	x ^= x>>15
+	x = x*0x846ca68b&0xFFFFFFFF
+	return x^x>>16
+}
+
+fn mixed_pixel(seed: long, x, y: int) -> long = mixed(seed^long(x)*0x9e3779b9^long(y)*0x85ebca6b)
+
+// What a struct of C++ holds, one number after the other; texts stand in one text, their lengths in the row.
+struct Row {
+	n: [f64]
+	text: str
+	at, text_at: int
+}
+
+struct BuildingStyle {
+	id: str
+	name: str
+	materials: [StyleMaterial]
+	palettes: [{int: vec3}]
+	shell: int
+	interior: int
+	roof: int
+	panels: Panels
+	base: Base
+	band: Band
+	corners: Corners
+	window: Window
+	door: Door
+	parapet: Parapet
+	roof_blocks: RoofBlocks
+	props: [BuildingStyleProp]
+	structure: StructureMaterials
+	structures: [StructureKind]
+	crown: Crown
+	skirt: Skirt
+	buttresses: Buttresses
+	pipes: Pipes
+	hazard: Hazard
+	ribs: Ribs
+	sign: Sign
+	interior_grammar: BuildingInteriorGrammar
+	foundation: Foundation
+	engineering: Engineering
+	portal: Portal
+	facade: Facade
+	roof_style: RoofStyle
+	proportions: Proportions
+}
+
+value struct Spot {
+	x: f64
+	y: f64
+	z: f64
+}
+
+value struct StructureSize {
+	width: f32
+	height: f32
+	depth: f32
+}
+
+struct BuildingGenerationOptions {
+	detail: BuildingDetailMode
+	target_triangles: int
+	footing_depth: f32
+	window_lighting: WindowLightingMode
+	exact: bool
+	facade_sign: str
+}
+
+struct StyledStructure {
+	mesh: StyledMesh
+	boxes: [SpotBox]
+	gates: [Spot]
+	construction_size: StructureSize
+	fit_residual: StructureSize
+	fit_error: str
+	fit_iterations: int
+	lights: [StyledBuildingLight]
+	room_visual_ranges: [BuildingRoomVisualRange]
+	visual_lods: [StyledBuildingLod]
+}
+
+struct StructureKind {
+	body: StructureBody
+	id: str
+	massing: StructureMassing
+	width: f32
+	depth: f32
+	height: StyleRange
+	taper: f32
+	chamfer: f32
+	roof_rise: f32
+	team_chance: f32
+	bands: int
+	modules_min: int
+	modules_max: int
+	module_width: StyleRange
+	module_depth: StyleRange
+	module_height: StyleRange
+	tower_chance: f32
+	tower_width: StyleRange
+	tower_depth: StyleRange
+	tower_height: StyleRange
+	door_width: f32
+	door_height: f32
+	doors: int
+	legs: bool
+	thrusters: int
+	pad: f32
+	props: [BuildingStyleProp]
+	forms: [StructureForm]
+	facade_bay: f32
+	facade_storey: f32
+	glazing_fraction: f32
+	profile_roof_scale: f32
+	wall_material: int
+	roof_material: int
+	jetty: f32
+	cantilever_step: f32
+	timber_frame: int
+	quoins_full_height: int
+	buttresses: int
+	battlements: int
+	chimney: int
+	dormers: int
+	shutters: int
+	window_arch: int
+	parapet: int
+	structural_system: int
+	foundation_kind: int
+	portal_kind: int
+	diagrid_facade: int
+	rooftop_billboard: int
+	facade_sign: str
+}
+
+value struct Foundation {
+	kind: FoundationKind
+	material: int
+	cap_material: int
+	beam_material: int
+	height: f32
+	out: f32
+	pile_radius: f32
+	footing_depth: f32
+	beacons: bool
+}
+
+struct StyledMesh {
+	dots: int
+	corners: int
+	materials: [StyleMaterial]
+	bounds_min: vec3
+	bounds_max: vec3
+}
+
+value struct SpotBox {
+	min_: Spot
+	max_: Spot
+}
+
+value struct StyleRange {
+	lo: f32
+	hi: f32
+}
+
+struct StyledBuildingLod {
+	detail_level: int
+	max_pixels: f32
+	mesh: StyledMesh
+}
+
+struct StyleMaterial {
+	id: str
+	color: vec3
+	metallic: f32
+	roughness: f32
+	emissive: vec3
+	emissive_strength: f32
+	textures: StyleTextureGuidSlots
+	uv_scale: vec2
+	uv_offset: vec2
+	uv_rotation: f32
+	normal_scale: f32
+	occlusion_strength: f32
+	surface_pattern: str
+	surface_seed: long
+	surface_resolution: int
+	sign_text: str
+}
+
+struct BridgeSpec {
+	scheme: BridgeScheme
+	material: BridgeMaterialSystem
+	length: f32
+	width: f32
+	deck_height: f32
+	water_level: f32
+	footing_depth: f32
+	spans: int
+	open_fraction: f32
+	lift_clearance: f32
+	sidewalks: bool
+	street_lamps: bool
+	seed: long
+	detail: BuildingDetailMode
+	exact: bool
+	target_triangles: int
+}
+
+struct GeneratedBridge {
+	structure: StyledStructure
+	piers: [BridgePierInfo]
+	pontoons: [BridgePontoonInfo]
+	traffic_passable: bool
+	deck_top_y: f32
+	clear_navigation_height: f32
+	main_span: f32
+	girder_depth: f32
+	error: str
+}
+
+struct BridgeMaterialPalette {
+	hull: int
+	plate: int
+	dark: int
+	pad: int
+	concrete: int
+	stone: int
+	timber: int
+	steel: int
+	frame: int
+	glow: int
+	road: int
+	walk: int
+	pier: int
+	main_struct: int
+	accent: int
+	glass: int
+	hazard: int
+}
+
+struct BridgeMetrics {
+	l: f32
+	w: f32
+	y_bed: f32
+	deck_thick: f32
+	y_deck: f32
+	y_deck_bot: f32
+	max_span: f32
+	base_girder_h: f32
+	strata_scale: f32
+	is_strata: bool
+	is_lod2: bool
+	is_lod3: bool
+	simplified: bool
+	stone_parapet: bool
+	movable: bool
+	joints: [f32]
+}
+
+struct BridgeBuilder {
+	spec: BridgeSpec
+	mats: BridgeMaterialPalette
+	metrics: BridgeMetrics
+	m: house_mesh.Mesher
+	out: GeneratedBridge
+}
+
+struct FunctionalBuildingRecipe {
+	width: f32
+	height: f32
+	depth: f32
+	seed: long
+	floors: int
+	rooms_x: int
+	rooms_z: int
+	features: [BuildingFeature]
+	roof_profile: FunctionalRoofProfile
+	roof_rise: f32
+	footprint: [str]
+	floor_footprints: [[str]]
+	walkable_setbacks: bool
+	corner_chamfers: vec4
+	interior_profile: BuildingInteriorProfile
+	furniture_density: int
+	interior_lighting: bool
+	interior_decor: bool
+	room_uses: [BuildingRoomUseOverride]
+	damage_zones: [BuildingDamageZone]
+	pgs_exterior: bool
+	footing_depth: f32
+	detail_mode: int
+	target_triangles: int
+	facade_sign: str
+	roof_parapet: bool
+	exact: bool
+}
+
+struct BuildingStructureGraph {
+	solids: [BuildingGraphSolid]
+	sockets: [BuildingGraphSocket]
+	rooms: [BuildingGraphRoom]
+	connections: [BuildingGraphConnection]
+	error: str
+	exterior_apertures: [BuildingExteriorAperture]
+	terraces: [BuildingGraphTerrace]
+	terrace_access: [BuildingTerraceAccess]
+	balconies: [BuildingGraphBalcony]
+	roof_sections: [BuildingRoofSection]
+	visual_prisms: [BuildingGraphVisualPrism]
+	footprint_polygon: [vec2]
+	room_uses: [BuildingGraphRoomUse]
+	furniture: [BuildingGraphFurniture]
+	furniture_sockets: [BuildingFurnitureSocket]
+	interior_lights: [BuildingGraphInteriorLight]
+	interior_decor: [BuildingGraphDecor]
+	removed_damage: [BuildingRemovedDamage]
+	stairs: [BuildingStairMetrics]
+	exterior_access: [BuildingExteriorAccess]
+}
+
+struct BuildingGraphSolid {
+	part: BuildingGraphPart
+	x0: f32
+	y0: f32
+	z0: f32
+	x1: f32
+	y1: f32
+	z1: f32
+	feature_index: int
+	roof_top: vec4
+	collision_only: bool
+	furniture_index: int
+	damage_cut: bool
+}
+
+struct Hole {
+	feature: int
+	copy_: int
+	value_: BuildingFeature
+	start: f32
+	end: f32
+	placed: bool
+}
+
+value struct VerticalCore {
+	kind: BuildingFeatureKind
+	feature: int
+	x0: f32
+	z0: f32
+	x1: f32
+	z1: f32
+	room_x: int
+	room_z: int
+	stair_kind: BuildingStairKind
+	stair_material: BuildingStairMaterial
+	shaft_kind: BuildingElevatorShaftKind
+	landing_depth: f32
+}
+
+struct ExteriorClimbSpec {
+	feature: int
+	value_: BuildingFeature
+}
+
+struct BuildingFeature {
+	kind: BuildingFeatureKind
+	side: BuildingFeatureSide
+	count_: int
+	width: f32
+	height: f32
+	depth: f32
+	open: f32
+	position: f32
+	position_z: f32
+	spacing: f32
+	floor_: int
+	sill: f32
+	wall_line: int
+	balcony_depth: f32
+	balcony_support: BuildingBalconySupport
+	stair_kind: BuildingStairKind
+	stair_material: BuildingStairMaterial
+	shaft_kind: BuildingElevatorShaftKind
+	safety_cage: bool
+	roof_access: bool
+	landing_depth: f32
+	operable: bool
+}
+
+struct BuildingGraphBalcony {
+	socket_id: str
+	floor_: int
+	x: int
+	z: int
+	x0: f32
+	y: f32
+	z0: f32
+	x1: f32
+	z1: f32
+	support: BuildingBalconySupport
+}
+
+struct BuildingGraphSocket {
+	id: str
+	kind: BuildingFeatureKind
+	side: BuildingFeatureSide
+	feature_index: int
+	repeat_index: int
+	x: f32
+	y: f32
+	z: f32
+	width: f32
+	height: f32
+	depth: f32
+	open: f32
+	wall_plane: f32
+	floor_: int
+	opening_bottom: f32
+	operable: bool
+}
+
+struct BuildingGraphRoom {
+	id: str
+	floor_: int
+	x: int
+	z: int
+	x0: f32
+	y0: f32
+	z0: f32
+	x1: f32
+	y1: f32
+	z1: f32
+}
+
+struct BuildingGraphConnection {
+	id: str
+	from: str
+	to: str
+	floor_: int
+	x: f32
+	y: f32
+	z: f32
+	width: f32
+	height: f32
+	kind: BuildingConnectionKind
+}
+
+struct BuildingExteriorAperture {
+	socket_id: str
+	room_id: str
+	start: f32
+	end: f32
+}
+
+struct BuildingTerraceAccess {
+	socket_id: str
+	room_id: str
+	floor_: int
+	x: int
+	z: int
+}
+
+value struct BuildingGraphTerrace {
+	floor_: int
+	x: int
+	z: int
+	x0: f32
+	y: f32
+	z0: f32
+	x1: f32
+	z1: f32
+}
+
+value struct BlondelStairSolution {
+	total_steps: int
+	riser: f32
+	tread: f32
+	blondel_sum: f32
+	run_length: f32
+}
+
+struct BuildingStairMetrics {
+	feature_index: int
+	floor_: int
+	kind: BuildingStairKind
+	material: BuildingStairMaterial
+	total_steps: int
+	riser: f32
+	tread: f32
+	blondel_sum: f32
+	landing_depth: f32
+	center_x: f32
+	center_z: f32
+	radius: f32
+	bottom_y: f32
+	top_y: f32
+	well_x0: f32
+	well_z0: f32
+	well_x1: f32
+	well_z1: f32
+}
+
+struct BuildingExteriorAccess {
+	id: str
+	kind: BuildingFeatureKind
+	side: BuildingFeatureSide
+	feature_index: int
+	floor_from: int
+	floor_to: int
+	entry_x: f32
+	entry_y: f32
+	entry_z: f32
+	exit_x: f32
+	exit_y: f32
+	exit_z: f32
+	width: f32
+	safety_cage: bool
+}
+
+value struct BuildingRoofSection {
+	x0: f32
+	z0: f32
+	x1: f32
+	z1: f32
+	base: f32
+	rise: f32
+	ridge_along_x: bool
+}
+
+struct FunctionalBuildingResult {
+	building: StyledStructure
+	graph: BuildingStructureGraph
+	anchors: [BuildingFeatureAnchor]
+	error: str
+}
+
+value struct StructureMaterials {
+	hull: int
+	plate: int
+	team: int
+	dark: int
+	pad: int
+	glow: int
+	beacon: int
+	exhaust: int
+	window: int
+}
+
+struct Facade {
+	ground_material: int
+	upper_material: int
+	corbel_material: int
+	jetty: f32
+	timber_frame: bool
+	timber_braces: bool
+	timber_on_ground: bool
+	timber_material: int
+	timber_width: f32
+	timber_depth: f32
+	quoins: bool
+	quoins_upper: bool
+	quoin_material: int
+	quoin_width: f32
+	quoin_height: f32
+	quoin_depth: f32
+	pilasters: bool
+	pilaster_material: int
+	pilaster_width: f32
+	pilaster_depth: f32
+	cornice_material: int
+	cornice_height: f32
+	cornice_out: f32
+	buttresses: bool
+	buttress_material: int
+	buttress_width: f32
+	buttress_out: f32
+}
+
+struct Engineering {
+	system: StructuralSystem
+	column_grid_min: f32
+	column_grid_max: f32
+	beam_span_ratio: f32
+	truss_span_ratio: f32
+	column_base_size: f32
+	cantilever_step: f32
+	scrap_irregularity: f32
+	spider_glazing: bool
+	corrugated_cladding: bool
+	cross_bracing: bool
+	exposed_trusses: bool
+	diagrid_facade: bool
+	rooftop_billboard: bool
+	frame_material: int
+	secondary_material: int
+	cladding_material: int
+}
+
+struct BuildingExteriorContext {
+	mesh: house_mesh.Mesher
+	style: BuildingStyle
+	recipe: FunctionalBuildingRecipe
+	graph: BuildingStructureGraph
+	collision_boxes: [SpotBox]
+	hull_mat: int
+	trim_mat: int
+	frame_mat: int
+	steel_mat: int
+	sign_board_mat: int
+	visual_detail: int
+}
+
+struct BuildingRoomVisualRange {
+	room_id: str
+	first_vertex: int
+	vertex_count: int
+}
+
+struct BuildingGraphFurniture {
+	id: str
+	room_id: str
+	floor_: int
+	kind: BuildingFurnitureKind
+	x0: f32
+	y0: f32
+	z0: f32
+	x1: f32
+	y1: f32
+	z1: f32
+}
+
+value struct Panels {
+	material: int
+	accent: int
+	width: f32
+	height: f32
+	gap: f32
+	accent_chance: f32
+	depth: StyleRange
+}
+
+struct BuildingGraphVisualPrism {
+	part: BuildingGraphPart
+	y0: f32
+	y1: f32
+	polygon: [vec2]
+}
+
+struct BuildingGraphInteriorLight {
+	id: str
+	room_id: str
+	floor_: int
+	x: f32
+	y: f32
+	z: f32
+	ceiling: f32
+	color: vec3
+	intensity: f32
+	range_: f32
+}
+
+struct StyledBuildingLight {
+	id: str
+	position: vec3
+	color: vec3
+	intensity: f32
+	range_: f32
+}
+
+value struct BuildingInteriorGrammar {
+	form: InteriorForm
+	support: InteriorSupport
+	fixture: InteriorFixture
+	decor: InteriorDecor
+	finish: int
+	frame: int
+	accent: int
+	emitter: int
+	light_tint: vec3
+	light_gain: f32
+}
+
+struct BuildingGraphDecor {
+	id: str
+	room_id: str
+	floor_: int
+	x0: f32
+	y0: f32
+	z0: f32
+	x1: f32
+	y1: f32
+	z1: f32
+}
+
+struct BuildingFeatureAnchor {
+	kind: BuildingFeatureKind
+	side: BuildingFeatureSide
+	index: int
+	feature_index: int
+	socket_id: str
+	outside: Spot
+	width: f32
+	height: f32
+	depth: f32
+	open: f32
+}
+
+struct HouseShape {
+	width: f32
+	depth: f32
+	floor_height: f32
+	wall: f32
+	slab: f32
+	floors: int
+	roof: bool
+	boxes: [HouseBox]
+	openings: [HouseOpening]
+}
+
+value struct HouseBox {
+	x0: f32
+	y0: f32
+	z0: f32
+	x1: f32
+	y1: f32
+	z1: f32
+}
+
+value struct Face {
+	side: int
+	x0: f32
+	z0: f32
+	x1: f32
+	z1: f32
+}
+
+value struct StyleLight {
+	material: int
+	height: f32
+	chance: f32
+}
+
+value struct Corners {
+	material: int
+	width: f32
+	depth: f32
+	chamfer: f32
+}
+
+value struct HouseOpening {
+	x0: f32
+	y0: f32
+	z0: f32
+	x1: f32
+	y1: f32
+	z1: f32
+	floor_: int
+	side: int
+	door: bool
+}
+
+struct Window {
+	frame: int
+	glass: int
+	lit: int
+	width: f32
+	depth: f32
+	lit_chance: f32
+	hood: f32
+	strip: StyleLight
+	recess: f32
+	sill_depth: f32
+	lintel_height: f32
+	mullion_cols: int
+	mullion_rows: int
+	shutters: bool
+	shutter_material: int
+	arch: WindowArch
+}
+
+value struct Skirt {
+	material: int
+	height: f32
+	out: f32
+	plate: f32
+	gap: f32
+}
+
+value struct Parapet {
+	material: int
+	height: f32
+	width: f32
+	light: StyleLight
+}
+
+value struct Door {
+	frame: int
+	width: f32
+	depth: f32
+	light: StyleLight
+	canopy: int
+	canopy_depth: f32
+	canopy_height: f32
+}
+
+value struct Base {
+	material: int
+	height: f32
+	depth: f32
+}
+
+value struct Band {
+	material: int
+	height: f32
+	depth: f32
+	light: StyleLight
+}
+
+value struct Crown {
+	material: int
+	height: f32
+	out: f32
+	light: StyleLight
+}
+
+value struct Hazard {
+	material: int
+	back: int
+	stripe: f32
+	height: f32
+}
+
+value struct Buttresses {
+	material: int
+	width: f32
+	out: f32
+	height: f32
+	chance: f32
+}
+
+value struct Pipes {
+	material: int
+	bracket: int
+	radius: f32
+	chance: f32
+}
+
+value struct Ribs {
+	material: int
+	width: f32
+	depth: f32
+	chance: f32
+	light: StyleLight
+}
+
+value struct Sign {
+	material: int
+	frame: int
+	chance: f32
+	width: f32
+	depth: f32
+	height: StyleRange
+}
+
+value struct RoofBlocks {
+	material: int
+	min_: int
+	max_: int
+	width: StyleRange
+	depth: StyleRange
+	height: StyleRange
+	light: StyleLight
+}
+
+value struct BuildingStyleProp {
+	kind: BuildingStylePropKind
+	material: int
+	min_: int
+	max_: int
+	x: StyleRange
+	y: StyleRange
+	z: StyleRange
+	tip: StyleLight
+}
+
+value struct Portal {
+	kind: PortalKind
+	frame: int
+	leaf: int
+	canopy: int
+	steps: int
+	accent: int
+	porch_depth: f32
+	has_porch: bool
+	has_steps: bool
+}
+
+value struct Top {
+	x0: f32
+	z0: f32
+	x1: f32
+	z1: f32
+	y: f32
+}
+
+struct RoofStyle {
+	eave_overhang: f32
+	gable_overhang: f32
+	thickness: f32
+	trim_material: int
+	gable_material: int
+	chimney_material: int
+	parapet_material: int
+	coping_material: int
+	bargeboard: bool
+	ridge_beam: bool
+	rafter_tails: bool
+	gable_timber: bool
+	chimney: bool
+	dormers: bool
+	parapet: bool
+	battlements: bool
+	parapet_height: f32
+}
+
+value struct ArchWall {
+	side: int
+	w: f32
+	d: f32
+	inset: f32
+}
+
+struct CurvedFacadeBuilder {
+	m: house_mesh.Mesher
+	ribbon_mat: int
+	glass_mat: int
+	steel_mat: int
+	dark_mat: int
+	w: f32
+	base: f32
+	wall_top: f32
+	storey_h: f32
+	rows: int
+	is_strata: bool
+	is_lod2: bool
+}
+
+value struct StructureForm {
+	kind: StructureFormKind
+	x: f32
+	z: f32
+	width: f32
+	height: f32
+	depth: f32
+	level: f32
+	taper: f32
+	chance: f32
+	step_x: f32
+	step_z: f32
+	repeat: int
+	material: int
+}
+
+value struct BuildingDamageZone {
+	kind: BuildingDamageKind
+	minimum: vec3
+	maximum: vec3
+}
+
+value struct BuildingRoomUseOverride {
+	floor_: int
+	x: int
+	z: int
+	use_: BuildingRoomUse
+	override_use: bool
+	furniture_density: int
+	lighting: int
+	decor: int
+}
+
+struct BuildingRemovedDamage {
+	zone: int
+	solid: BuildingGraphSolid
+}
+
+struct BuildingGraphRoomUse {
+	room_id: str
+	use_: BuildingRoomUse
+}
+
+struct BuildingFurnitureSocket {
+	id: str
+	furniture_id: str
+	room_id: str
+	floor_: int
+	action: BuildingFurnitureAction
+	x: f32
+	y: f32
+	z: f32
+	target_x: f32
+	target_y: f32
+	target_z: f32
+}
+
+value struct StyledVertex {
+	pos: vec3
+	nrm: vec3
+	uv: vec2
+}
+
+value struct BridgePontoonInfo {
+	x: f32
+	y: f32
+	z: f32
+	length: f32
+	width: f32
+	draft: f32
+	buoyancy_accel: f32
+	immersion_height: f32
+}
+
+value struct BridgePierInfo {
+	x: f32
+	z: f32
+	bottom_y: f32
+	top_y: f32
+	width: f32
+	length: f32
+	in_water: bool
+	has_cutwater: bool
+}
+
+value struct Proportions {
+	window: bool
+	door: bool
+	floor_height: bool
+	min_floors: int
+	max_floors: int
+	window_width: f64
+	window_height: f64
+	window_sill: f64
+	window_spacing: f64
+	door_width: f64
+	door_height: f64
+	floor_: f64
+}
+
+struct StyleTextureGuidSlots {
+	base_color: str
+	metallic_roughness: str
+	normal: str
+	occlusion: str
+	emissive: str
+}
+
+fn copy_bridge_spec(x: BridgeSpec) -> BridgeSpec {
+	return BridgeSpec { scheme: x.scheme, material: x.material, length: x.length, width: x.width, deck_height: x.deck_height, water_level: x.water_level, footing_depth: x.footing_depth, spans: x.spans, open_fraction: x.open_fraction, lift_clearance: x.lift_clearance, sidewalks: x.sidewalks, street_lamps: x.street_lamps, seed: x.seed, detail: x.detail, exact: x.exact, target_triangles: x.target_triangles }
+}
+
+fn copy_building_feature(x: BuildingFeature) -> BuildingFeature {
+	return BuildingFeature { kind: x.kind, side: x.side, count_: x.count_, width: x.width, height: x.height, depth: x.depth, open: x.open, position: x.position, position_z: x.position_z, spacing: x.spacing, floor_: x.floor_, sill: x.sill, wall_line: x.wall_line, balcony_depth: x.balcony_depth, balcony_support: x.balcony_support, stair_kind: x.stair_kind, stair_material: x.stair_material, shaft_kind: x.shaft_kind, safety_cage: x.safety_cage, roof_access: x.roof_access, landing_depth: x.landing_depth, operable: x.operable }
+}
+
+fn copy_building_graph_solid(x: BuildingGraphSolid) -> BuildingGraphSolid {
+	return BuildingGraphSolid { part: x.part, x0: x.x0, y0: x.y0, z0: x.z0, x1: x.x1, y1: x.y1, z1: x.z1, feature_index: x.feature_index, roof_top: x.roof_top, collision_only: x.collision_only, furniture_index: x.furniture_index, damage_cut: x.damage_cut }
+}
+
+fn copy_building_style(x: BuildingStyle) -> BuildingStyle {
+	return BuildingStyle { id: x.id, name: x.name, materials: map(x.materials, x => copy_style_material(x)), palettes: map(x.palettes, x => copy(x)), shell: x.shell, interior: x.interior, roof: x.roof, panels: x.panels, base: x.base, band: x.band, corners: x.corners, window: copy_window(x.window), door: x.door, parapet: x.parapet, roof_blocks: x.roof_blocks, props: copy(x.props), structure: x.structure, structures: map(x.structures, x => copy_structure_kind(x)), crown: x.crown, skirt: x.skirt, buttresses: x.buttresses, pipes: x.pipes, hazard: x.hazard, ribs: x.ribs, sign: x.sign, interior_grammar: x.interior_grammar, foundation: x.foundation, engineering: copy_engineering(x.engineering), portal: x.portal, facade: copy_facade(x.facade), roof_style: copy_roof_style(x.roof_style), proportions: x.proportions }
+}
+
+fn copy_functional_building_result(x: FunctionalBuildingResult) -> FunctionalBuildingResult {
+	return FunctionalBuildingResult { building: copy_styled_structure(x.building), graph: copy_building_structure_graph(x.graph), anchors: map(x.anchors, x => copy_building_feature_anchor(x)), error: x.error }
+}
+
+fn copy_style_material(x: StyleMaterial) -> StyleMaterial {
+	return StyleMaterial { id: x.id, color: x.color, metallic: x.metallic, roughness: x.roughness, emissive: x.emissive, emissive_strength: x.emissive_strength, textures: copy_style_texture_guid_slots(x.textures), uv_scale: x.uv_scale, uv_offset: x.uv_offset, uv_rotation: x.uv_rotation, normal_scale: x.normal_scale, occlusion_strength: x.occlusion_strength, surface_pattern: x.surface_pattern, surface_seed: x.surface_seed, surface_resolution: x.surface_resolution, sign_text: x.sign_text }
+}
+
+fn new_blondel_stair_solution() -> BlondelStairSolution {
+	return BlondelStairSolution { total_steps: 0, riser: 0.15, tread: 0.3, blondel_sum: 0.6, run_length: 0.0 }
+}
+
+fn new_bridge_material_palette() -> BridgeMaterialPalette {
+	return BridgeMaterialPalette { hull: 0, plate: 0, dark: 0, pad: 0, concrete: 0, stone: 0, timber: 0, steel: 0, frame: 0, glow: -1, road: 0, walk: 0, pier: 0, main_struct: 0, accent: 0, glass: -1, hazard: -1 }
+}
+
+fn new_bridge_metrics() -> BridgeMetrics {
+	return BridgeMetrics { l: 0.0, w: 0.0, y_bed: 0.0, deck_thick: 0.36, y_deck: 0.0, y_deck_bot: 0.0, max_span: 0.0, base_girder_h: 0.0, strata_scale: 1.0, is_strata: false, is_lod2: false, is_lod3: false, simplified: false, stone_parapet: false, movable: false, joints: [] }
+}
+
+fn new_building_feature_anchor() -> BuildingFeatureAnchor {
+	return BuildingFeatureAnchor { kind: BuildingFeatureKind.PersonnelDoor, side: BuildingFeatureSide.Front, index: 0, feature_index: 0, socket_id: "", outside: new_spot(), width: 0.0, height: 0.0, depth: 0.0, open: 0.0 }
+}
+
+fn new_building_graph_solid() -> BuildingGraphSolid {
+	return BuildingGraphSolid { part: BuildingGraphPart.Wall, x0: 0.0, y0: 0.0, z0: 0.0, x1: 0.0, y1: 0.0, z1: 0.0, feature_index: -1, roof_top: vec4(-1.0, -1.0, -1.0, -1.0), collision_only: false, furniture_index: -1, damage_cut: false }
+}
+
+fn new_building_structure_graph() -> BuildingStructureGraph {
+	return BuildingStructureGraph { solids: [], sockets: [], rooms: [], connections: [], error: "", exterior_apertures: [], terraces: [], terrace_access: [], balconies: [], roof_sections: [], visual_prisms: [], footprint_polygon: [], room_uses: [], furniture: [], furniture_sockets: [], interior_lights: [], interior_decor: [], removed_damage: [], stairs: [], exterior_access: [] }
+}
+
+fn new_functional_building_result() -> FunctionalBuildingResult {
+	return FunctionalBuildingResult { building: new_styled_structure(), graph: new_building_structure_graph(), anchors: [], error: "" }
+}
+
+fn new_generated_bridge() -> GeneratedBridge {
+	return GeneratedBridge { structure: new_styled_structure(), piers: [], pontoons: [], traffic_passable: true, deck_top_y: 0.0, clear_navigation_height: 0.0, main_span: 0.0, girder_depth: 0.0, error: "" }
+}
+
+fn new_spot() -> Spot {
+	return Spot { x: 0.0, y: 0.0, z: 0.0 }
+}
+
+fn new_structure_size() -> StructureSize {
+	return StructureSize { width: 0.0, height: 0.0, depth: 0.0 }
+}
+
+fn new_style_material() -> StyleMaterial {
+	return StyleMaterial { id: "", color: vec3(0.5, 0.5, 0.5), metallic: 0.0, roughness: 0.8, emissive: vec3(0.0, 0.0, 0.0), emissive_strength: 1.0, textures: new_style_texture_guid_slots(), uv_scale: vec2(1.0, 1.0), uv_offset: vec2(0.0, 0.0), uv_rotation: 0.0, normal_scale: 1.0, occlusion_strength: 1.0, surface_pattern: "", surface_seed: 0, surface_resolution: 128, sign_text: "" }
+}
+
+fn new_styled_mesh() -> StyledMesh {
+	return StyledMesh { dots: 0, corners: 0, materials: [], bounds_min: vec3(0.0, 0.0, 0.0), bounds_max: vec3(0.0, 0.0, 0.0) }
+}
+
+fn new_styled_structure() -> StyledStructure {
+	return StyledStructure { mesh: new_styled_mesh(), boxes: [], gates: [], construction_size: new_structure_size(), fit_residual: new_structure_size(), fit_error: "", fit_iterations: 0, lights: [], room_visual_ranges: [], visual_lods: [] }
+}
+
+fn same_spot_box(a, b: SpotBox) -> bool {
+	return same_spot(a.min_, b.min_)&&same_spot(a.max_, b.max_)
+}
+
+fn same_style_material(a, b: StyleMaterial) -> bool {
+	return a.id==b.id&&a.color.x==b.color.x&&a.color.y==b.color.y&&a.color.z==b.color.z&&a.metallic==b.metallic&&a.roughness==b.roughness&&a.emissive.x==b.emissive.x&&a.emissive.y==b.emissive.y&&a.emissive.z==b.emissive.z&&a.emissive_strength==b.emissive_strength&&same_style_texture_guid_slots(a.textures, b.textures)&&a.uv_scale.x==b.uv_scale.x&&a.uv_scale.y==b.uv_scale.y&&a.uv_offset.x==b.uv_offset.x&&a.uv_offset.y==b.uv_offset.y&&a.uv_rotation==b.uv_rotation&&a.normal_scale==b.normal_scale&&a.occlusion_strength==b.occlusion_strength&&a.surface_pattern==b.surface_pattern&&a.surface_seed==b.surface_seed&&a.surface_resolution==b.surface_resolution&&a.sign_text==b.sign_text
+}
+
+fn copy_building_feature_anchor(x: BuildingFeatureAnchor) -> BuildingFeatureAnchor {
+	return BuildingFeatureAnchor { kind: x.kind, side: x.side, index: x.index, feature_index: x.feature_index, socket_id: x.socket_id, outside: x.outside, width: x.width, height: x.height, depth: x.depth, open: x.open }
+}
+
+fn copy_building_structure_graph(x: BuildingStructureGraph) -> BuildingStructureGraph {
+	return BuildingStructureGraph { solids: map(x.solids, x => copy_building_graph_solid(x)), sockets: map(x.sockets, x => copy_building_graph_socket(x)), rooms: map(x.rooms, x => copy_building_graph_room(x)), connections: map(x.connections, x => copy_building_graph_connection(x)), error: x.error, exterior_apertures: map(x.exterior_apertures, x => copy_building_exterior_aperture(x)), terraces: copy(x.terraces), terrace_access: map(x.terrace_access, x => copy_building_terrace_access(x)), balconies: map(x.balconies, x => copy_building_graph_balcony(x)), roof_sections: copy(x.roof_sections), visual_prisms: map(x.visual_prisms, x => copy_building_graph_visual_prism(x)), footprint_polygon: copy(x.footprint_polygon), room_uses: map(x.room_uses, x => copy_building_graph_room_use(x)), furniture: map(x.furniture, x => copy_building_graph_furniture(x)), furniture_sockets: map(x.furniture_sockets, x => copy_building_furniture_socket(x)), interior_lights: map(x.interior_lights, x => copy_building_graph_interior_light(x)), interior_decor: map(x.interior_decor, x => copy_building_graph_decor(x)), removed_damage: map(x.removed_damage, x => copy_building_removed_damage(x)), stairs: map(x.stairs, x => copy_building_stair_metrics(x)), exterior_access: map(x.exterior_access, x => copy_building_exterior_access(x)) }
+}
+
+fn copy_engineering(x: Engineering) -> Engineering {
+	return Engineering { system: x.system, column_grid_min: x.column_grid_min, column_grid_max: x.column_grid_max, beam_span_ratio: x.beam_span_ratio, truss_span_ratio: x.truss_span_ratio, column_base_size: x.column_base_size, cantilever_step: x.cantilever_step, scrap_irregularity: x.scrap_irregularity, spider_glazing: x.spider_glazing, corrugated_cladding: x.corrugated_cladding, cross_bracing: x.cross_bracing, exposed_trusses: x.exposed_trusses, diagrid_facade: x.diagrid_facade, rooftop_billboard: x.rooftop_billboard, frame_material: x.frame_material, secondary_material: x.secondary_material, cladding_material: x.cladding_material }
+}
+
+fn copy_facade(x: Facade) -> Facade {
+	return Facade { ground_material: x.ground_material, upper_material: x.upper_material, corbel_material: x.corbel_material, jetty: x.jetty, timber_frame: x.timber_frame, timber_braces: x.timber_braces, timber_on_ground: x.timber_on_ground, timber_material: x.timber_material, timber_width: x.timber_width, timber_depth: x.timber_depth, quoins: x.quoins, quoins_upper: x.quoins_upper, quoin_material: x.quoin_material, quoin_width: x.quoin_width, quoin_height: x.quoin_height, quoin_depth: x.quoin_depth, pilasters: x.pilasters, pilaster_material: x.pilaster_material, pilaster_width: x.pilaster_width, pilaster_depth: x.pilaster_depth, cornice_material: x.cornice_material, cornice_height: x.cornice_height, cornice_out: x.cornice_out, buttresses: x.buttresses, buttress_material: x.buttress_material, buttress_width: x.buttress_width, buttress_out: x.buttress_out }
+}
+
+fn copy_roof_style(x: RoofStyle) -> RoofStyle {
+	return RoofStyle { eave_overhang: x.eave_overhang, gable_overhang: x.gable_overhang, thickness: x.thickness, trim_material: x.trim_material, gable_material: x.gable_material, chimney_material: x.chimney_material, parapet_material: x.parapet_material, coping_material: x.coping_material, bargeboard: x.bargeboard, ridge_beam: x.ridge_beam, rafter_tails: x.rafter_tails, gable_timber: x.gable_timber, chimney: x.chimney, dormers: x.dormers, parapet: x.parapet, battlements: x.battlements, parapet_height: x.parapet_height }
+}
+
+fn copy_structure_kind(x: StructureKind) -> StructureKind {
+	return StructureKind { body: x.body, id: x.id, massing: x.massing, width: x.width, depth: x.depth, height: x.height, taper: x.taper, chamfer: x.chamfer, roof_rise: x.roof_rise, team_chance: x.team_chance, bands: x.bands, modules_min: x.modules_min, modules_max: x.modules_max, module_width: x.module_width, module_depth: x.module_depth, module_height: x.module_height, tower_chance: x.tower_chance, tower_width: x.tower_width, tower_depth: x.tower_depth, tower_height: x.tower_height, door_width: x.door_width, door_height: x.door_height, doors: x.doors, legs: x.legs, thrusters: x.thrusters, pad: x.pad, props: copy(x.props), forms: copy(x.forms), facade_bay: x.facade_bay, facade_storey: x.facade_storey, glazing_fraction: x.glazing_fraction, profile_roof_scale: x.profile_roof_scale, wall_material: x.wall_material, roof_material: x.roof_material, jetty: x.jetty, cantilever_step: x.cantilever_step, timber_frame: x.timber_frame, quoins_full_height: x.quoins_full_height, buttresses: x.buttresses, battlements: x.battlements, chimney: x.chimney, dormers: x.dormers, shutters: x.shutters, window_arch: x.window_arch, parapet: x.parapet, structural_system: x.structural_system, foundation_kind: x.foundation_kind, portal_kind: x.portal_kind, diagrid_facade: x.diagrid_facade, rooftop_billboard: x.rooftop_billboard, facade_sign: x.facade_sign }
+}
+
+fn copy_style_texture_guid_slots(x: StyleTextureGuidSlots) -> StyleTextureGuidSlots {
+	return StyleTextureGuidSlots { base_color: x.base_color, metallic_roughness: x.metallic_roughness, normal: x.normal, occlusion: x.occlusion, emissive: x.emissive }
+}
+
+fn copy_styled_structure(x: StyledStructure) -> StyledStructure {
+	return StyledStructure { mesh: copy_styled_mesh(x.mesh), boxes: copy(x.boxes), gates: copy(x.gates), construction_size: x.construction_size, fit_residual: x.fit_residual, fit_error: x.fit_error, fit_iterations: x.fit_iterations, lights: map(x.lights, x => copy_styled_building_light(x)), room_visual_ranges: map(x.room_visual_ranges, x => copy_building_room_visual_range(x)), visual_lods: map(x.visual_lods, x => copy_styled_building_lod(x)) }
+}
+
+fn copy_window(x: Window) -> Window {
+	return Window { frame: x.frame, glass: x.glass, lit: x.lit, width: x.width, depth: x.depth, lit_chance: x.lit_chance, hood: x.hood, strip: x.strip, recess: x.recess, sill_depth: x.sill_depth, lintel_height: x.lintel_height, mullion_cols: x.mullion_cols, mullion_rows: x.mullion_rows, shutters: x.shutters, shutter_material: x.shutter_material, arch: x.arch }
+}
+
+fn new_style_texture_guid_slots() -> StyleTextureGuidSlots {
+	return StyleTextureGuidSlots { base_color: "", metallic_roughness: "", normal: "", occlusion: "", emissive: "" }
+}
+
+fn same_spot(a, b: Spot) -> bool {
+	return a.x==b.x&&a.y==b.y&&a.z==b.z
+}
+
+fn same_style_texture_guid_slots(a, b: StyleTextureGuidSlots) -> bool {
+	return a.base_color==b.base_color&&a.metallic_roughness==b.metallic_roughness&&a.normal==b.normal&&a.occlusion==b.occlusion&&a.emissive==b.emissive
+}
+
+fn copy_building_exterior_access(x: BuildingExteriorAccess) -> BuildingExteriorAccess {
+	return BuildingExteriorAccess { id: x.id, kind: x.kind, side: x.side, feature_index: x.feature_index, floor_from: x.floor_from, floor_to: x.floor_to, entry_x: x.entry_x, entry_y: x.entry_y, entry_z: x.entry_z, exit_x: x.exit_x, exit_y: x.exit_y, exit_z: x.exit_z, width: x.width, safety_cage: x.safety_cage }
+}
+
+fn copy_building_exterior_aperture(x: BuildingExteriorAperture) -> BuildingExteriorAperture {
+	return BuildingExteriorAperture { socket_id: x.socket_id, room_id: x.room_id, start: x.start, end: x.end }
+}
+
+fn copy_building_furniture_socket(x: BuildingFurnitureSocket) -> BuildingFurnitureSocket {
+	return BuildingFurnitureSocket { id: x.id, furniture_id: x.furniture_id, room_id: x.room_id, floor_: x.floor_, action: x.action, x: x.x, y: x.y, z: x.z, target_x: x.target_x, target_y: x.target_y, target_z: x.target_z }
+}
+
+fn copy_building_graph_balcony(x: BuildingGraphBalcony) -> BuildingGraphBalcony {
+	return BuildingGraphBalcony { socket_id: x.socket_id, floor_: x.floor_, x: x.x, z: x.z, x0: x.x0, y: x.y, z0: x.z0, x1: x.x1, z1: x.z1, support: x.support }
+}
+
+fn copy_building_graph_connection(x: BuildingGraphConnection) -> BuildingGraphConnection {
+	return BuildingGraphConnection { id: x.id, from: x.from, to: x.to, floor_: x.floor_, x: x.x, y: x.y, z: x.z, width: x.width, height: x.height, kind: x.kind }
+}
+
+fn copy_building_graph_decor(x: BuildingGraphDecor) -> BuildingGraphDecor {
+	return BuildingGraphDecor { id: x.id, room_id: x.room_id, floor_: x.floor_, x0: x.x0, y0: x.y0, z0: x.z0, x1: x.x1, y1: x.y1, z1: x.z1 }
+}
+
+fn copy_building_graph_furniture(x: BuildingGraphFurniture) -> BuildingGraphFurniture {
+	return BuildingGraphFurniture { id: x.id, room_id: x.room_id, floor_: x.floor_, kind: x.kind, x0: x.x0, y0: x.y0, z0: x.z0, x1: x.x1, y1: x.y1, z1: x.z1 }
+}
+
+fn copy_building_graph_interior_light(x: BuildingGraphInteriorLight) -> BuildingGraphInteriorLight {
+	return BuildingGraphInteriorLight { id: x.id, room_id: x.room_id, floor_: x.floor_, x: x.x, y: x.y, z: x.z, ceiling: x.ceiling, color: x.color, intensity: x.intensity, range_: x.range_ }
+}
+
+fn copy_building_graph_room(x: BuildingGraphRoom) -> BuildingGraphRoom {
+	return BuildingGraphRoom { id: x.id, floor_: x.floor_, x: x.x, z: x.z, x0: x.x0, y0: x.y0, z0: x.z0, x1: x.x1, y1: x.y1, z1: x.z1 }
+}
+
+fn copy_building_graph_room_use(x: BuildingGraphRoomUse) -> BuildingGraphRoomUse {
+	return BuildingGraphRoomUse { room_id: x.room_id, use_: x.use_ }
+}
+
+fn copy_building_graph_socket(x: BuildingGraphSocket) -> BuildingGraphSocket {
+	return BuildingGraphSocket { id: x.id, kind: x.kind, side: x.side, feature_index: x.feature_index, repeat_index: x.repeat_index, x: x.x, y: x.y, z: x.z, width: x.width, height: x.height, depth: x.depth, open: x.open, wall_plane: x.wall_plane, floor_: x.floor_, opening_bottom: x.opening_bottom, operable: x.operable }
+}
+
+fn copy_building_graph_visual_prism(x: BuildingGraphVisualPrism) -> BuildingGraphVisualPrism {
+	return BuildingGraphVisualPrism { part: x.part, y0: x.y0, y1: x.y1, polygon: copy(x.polygon) }
+}
+
+fn copy_building_removed_damage(x: BuildingRemovedDamage) -> BuildingRemovedDamage {
+	return BuildingRemovedDamage { zone: x.zone, solid: copy_building_graph_solid(x.solid) }
+}
+
+fn copy_building_room_visual_range(x: BuildingRoomVisualRange) -> BuildingRoomVisualRange {
+	return BuildingRoomVisualRange { room_id: x.room_id, first_vertex: x.first_vertex, vertex_count: x.vertex_count }
+}
+
+fn copy_building_stair_metrics(x: BuildingStairMetrics) -> BuildingStairMetrics {
+	return BuildingStairMetrics { feature_index: x.feature_index, floor_: x.floor_, kind: x.kind, material: x.material, total_steps: x.total_steps, riser: x.riser, tread: x.tread, blondel_sum: x.blondel_sum, landing_depth: x.landing_depth, center_x: x.center_x, center_z: x.center_z, radius: x.radius, bottom_y: x.bottom_y, top_y: x.top_y, well_x0: x.well_x0, well_z0: x.well_z0, well_x1: x.well_x1, well_z1: x.well_z1 }
+}
+
+fn copy_building_terrace_access(x: BuildingTerraceAccess) -> BuildingTerraceAccess {
+	return BuildingTerraceAccess { socket_id: x.socket_id, room_id: x.room_id, floor_: x.floor_, x: x.x, z: x.z }
+}
+
+fn copy_styled_building_light(x: StyledBuildingLight) -> StyledBuildingLight {
+	return StyledBuildingLight { id: x.id, position: x.position, color: x.color, intensity: x.intensity, range_: x.range_ }
+}
+
+fn copy_styled_building_lod(x: StyledBuildingLod) -> StyledBuildingLod {
+	return StyledBuildingLod { detail_level: x.detail_level, max_pixels: x.max_pixels, mesh: copy_styled_mesh(x.mesh) }
+}
+
+fn copy_styled_mesh(x: StyledMesh) -> StyledMesh {
+	return StyledMesh { dots: x.dots, corners: x.corners, materials: map(x.materials, x => copy_style_material(x)), bounds_min: x.bounds_min, bounds_max: x.bounds_max }
+}

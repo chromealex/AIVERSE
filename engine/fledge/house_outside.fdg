@@ -1,0 +1,680 @@
+// The outside of a house made of boxes (box_house): cladding, floor bands with light, plinth, corner pillars, frames and glass, parapet, blocks and
+// props on the roof. Every opening is exactly where the collision has it.
+
+use house_kit
+use house_mesh
+use math
+use random
+
+fn _side2(side: int) -> bool {
+	return side%2==0
+}
+
+fn _panel_fill(st: house_kit.BuildingStyle, g: random.Pcg, m: house_mesh.Mesher, fc: house_kit.Face, u0, u1, a, b: f32) {
+	if st.panels.material<0||u1-u0<0.1||b-a<0.1 {
+		return
+	}
+	let nu = max(int(long(math.round((u1-u0)/max(st.panels.width, 0.2)))), 1)
+	let nv: int = st.panels.height>0.0 ? max(int(long(math.round((b-a)/st.panels.height))), 1) : 1
+	let pu = (u1-u0)/f32(nu)
+	let pv = (b-a)/f32(nv)
+	let gap = st.panels.gap/2.0
+	for i in 0..nu {
+		for j in 0..nv {
+			let mat2: int = st.panels.accent>=0&&house_kit.part(g)<st.panels.accent_chance ? st.panels.accent : st.panels.material
+			face_box(fc, m, mat2, u0+pu*f32(i)+gap, a+pv*f32(j)+gap, 0.0, u0+pu*(f32(i+1))-gap, a+pv*(f32(j+1))-gap, house_mesh.pick(st.panels.depth, g))
+		}
+	}
+}
+
+fn _light(g: random.Pcg, m: house_mesh.Mesher, fc: house_kit.Face, l: house_kit.StyleLight, u0, u1, v, n: f32) {
+	if l.material<0||house_kit.part(g)>=l.chance {
+		return
+	}
+	face_box(fc, m, l.material, u0, v, n, u1, v+l.height, n+0.02)
+}
+
+fn _along_of(o: house_kit.HouseOpening, hi: bool) -> f32 {
+	return _side2(o.side) ? (hi ? o.x1 : o.x0) : (hi ? o.z1 : o.z0)
+}
+
+fn _door_span(d: house_kit.HouseShape, side: int, pad: f32) -> vec2 {
+	var r = vec2(1000000000.0, -1000000000.0)
+	for o in d.openings {
+		if o.door&&o.side==side {
+			r = vec2(_along_of(o, false)-pad, _along_of(o, true)+pad)
+		}
+	}
+	return r
+}
+
+fn _gap_centres(st: house_kit.BuildingStyle, d: house_kit.HouseShape, floors: int, w, d2, cw: f32, side: int, room: f32) -> [f32] {
+	let cols: [vec2] = []
+	let wf: f32 = st.window.frame>=0 ? st.window.width : 0.0
+	for o in d.openings {
+		if o.side==side&&o.floor_==floors-1&&!o.door {
+			push(cols, vec2(_along_of(o, false)-wf, _along_of(o, true)+wf))
+		}
+	}
+	sort_by(cols, x => x.y)
+	sort_by(cols, x => x.x)
+	let len_: f32 = side%2==0 ? w : d2
+	var cursor = cw+st.corners.chamfer
+	let out2: [f32] = []
+	push(cols, vec2(len_-cw-st.corners.chamfer, len_))
+	for c in cols {
+		if c.x-cursor>=room+0.2 {
+			push(out2, (cursor+c.x)/2.0)
+		}
+		cursor = c.y
+	}
+	return out2
+}
+
+fn _reach(w, d2, cw: f32, d: house_kit.HouseShape, st: house_kit.BuildingStyle, side: int, at_start: bool) -> f32 {
+	let len_2: f32 = side%2==0 ? w : d2
+	var limit = cw
+	for opening in d.openings {
+		if opening.side!=side {
+			continue
+		}
+		let pad: f32 = opening.door ? st.door.width : (st.window.frame>=0 ? st.window.width : 0.0)
+		let room: f32 = at_start ? _along_of(opening, false) : len_2-_along_of(opening, true)
+		limit = min(limit, max(room-pad-0.05, 0.0))
+	}
+	return limit
+}
+
+fn _ring(in_x, in_z, dpt, c2, cx, sx, cz, sz, k, y: f32) -> [vec3] {
+	let r2: [vec3] = []
+	for row in [vec2(-in_x+k, -in_z+k), vec2(dpt-k, -in_z+k), vec2(dpt-k, dpt-c2), vec2(dpt-c2, dpt-k), vec2(-in_x+k, dpt-k)] {
+		let a = row.x
+		let b = row.y
+		push(r2, vec3(cx+sx*a, y, cz+sz*b))
+	}
+	return r2
+}
+
+fn _fill(st: house_kit.BuildingStyle, g: random.Pcg, m: house_mesh.Mesher, fc: house_kit.Face, u0, u1, a, b: f32) {
+	_panel_fill(st, g, m, fc, u0, u1, a, b)
+}
+
+fn _stripes(st: house_kit.BuildingStyle, fc: house_kit.Face, m: house_mesh.Mesher, a, b, y0, y1, n: f32, upright: bool) {
+	let hz = st.hazard
+	face_box(fc, m, hz.back, a, y0, n-0.02, b, y1, n)
+	let sw = hz.stripe
+	if !upright {
+		let hh = y1-y0
+		var x = a+0.05
+		while x+sw+hh<=b-0.05 {
+			house_mesh.quad(m, hz.material, [house_mesh.at(fc, x, y0+0.02, n+0.005), house_mesh.at(fc, x+sw, y0+0.02, n+0.005), house_mesh.at(fc, x+sw+hh*0.9, y1-0.02, n+0.005), house_mesh.at(fc, x+hh*0.9, y1-0.02, n+0.005)], face_outward(fc), false)
+			x += sw*2.0
+		}
+	} else {
+		let ww = b-a
+		var y3 = y0+0.05
+		while y3+sw+ww<=y1-0.05 {
+			house_mesh.quad(m, hz.material, [house_mesh.at(fc, a+0.02, y3, n+0.005), house_mesh.at(fc, b-0.02, y3+ww*0.9, n+0.005), house_mesh.at(fc, b-0.02, y3+ww*0.9+sw, n+0.005), house_mesh.at(fc, a+0.02, y3+sw, n+0.005)], face_outward(fc), false)
+			y3 += sw*2.0
+		}
+	}
+}
+
+fn _free_at(taken: [vec4], x0, z0, x1, z1: f32) -> bool {
+	for r in taken {
+		if x0<r.z+0.2&&r.x<x1+0.2&&z0<r.w+0.2&&r.y<z1+0.2 {
+			return false
+		}
+	}
+	return true
+}
+
+fn _place(bx, ax, bz, az: f32, g: random.Pcg, taken: [vec4], sx, sz: f32, at_: [vec4]) -> bool {
+	if sx>bx-ax||sz>bz-az {
+		return false
+	}
+	for tries in 0..12 {
+		let x2 = ax+(bx-ax-sx)*house_kit.part(g)
+		let z = az+(bz-az-sz)*house_kit.part(g)
+		if _free_at(taken, x2, z, x2+sx, z+sz) {
+			at_[0] = vec4(x2, z, x2+sx, z+sz)
+			push(taken, at_[0])
+			return true
+		}
+	}
+	return false
+}
+
+fn dress_house(d: house_kit.HouseShape, st: house_kit.BuildingStyle, seed: long, ox, oy, oz: f32, yaw: int, m: house_mesh.Mesher) -> house_kit.StyledMesh {
+	let out = house_kit.new_styled_mesh()
+	let g = house_kit.stream(seed, 0x5717e)
+	out.materials = map(st.materials, x => house_kit.copy_style_material(x))
+	if !(len(st.palettes)==0) {
+		let p = st.palettes[house_kit.below(g, len(st.palettes))]
+		for m in keys(p) {
+			let c = p[m]
+			if m<0||m>=len(out.materials) {
+				continue
+			}
+			let mat = out.materials[m]
+			if mat.emissive.x+mat.emissive.y+mat.emissive.z>0.0 {
+				mat.emissive = c
+			} else {
+				mat.color = c
+			}
+		}
+	}
+	house_mesh.emptied(m, len(out.materials))
+	let w = d.width
+	let d2 = d.depth
+	let h = d.floor_height
+	let t = d.wall
+	let slab = d.slab
+	let floors = d.floors
+	let top: f32 = h*f32(floors)+(d.roof ? slab : 0.0)
+	// 1. The collision itself: outer walls, inside (slabs, stairs, partition) and the roof slab.
+	for b in d.boxes {
+		let x0 = b.x0
+		let y0 = b.y0
+		let z0 = b.z0
+		let x1 = b.x1
+		let y1 = b.y1
+		let z1 = b.z1
+		let roof_slab = d.roof&&y0>=h*f32(floors)-0.001
+		let outer = !roof_slab&&y1-y0>slab+0.001&&(x1<=t+0.001||x0>=w-t-0.001||z1<=t+0.001||z0>=d2-t-0.001)
+		house_mesh.mesher_box(m, roof_slab ? st.roof : outer ? st.shell : st.interior, x0, y0, z0, x1, y1, z1, 0)
+	}
+	let cw: f32 = st.corners.material>=0 ? st.corners.width : 0.0
+	// Door span on a side (u0, u1) padded by its jambs; empty when the door is elsewhere.
+	// Places between the window columns of a side (top floor columns; the same on every floor), clear by `room`.
+	// Ground-floor windows bound the skirt: it never covers a pane.
+	var low_window: f32 = 1000000000.0
+	for o in d.openings {
+		if !o.door&&o.floor_==0 {
+			low_window = min(low_window, o.y0-(st.window.frame>=0 ? st.window.width : 0.0)-0.05)
+		}
+	}
+	let skirt_h: f32 = st.skirt.material>=0 ? min(st.skirt.height, low_window) : 0.0
+	if cw>0.0&&st.corners.chamfer>0.0 {
+		// Heavy corner blocks with the outer edge cut at 45 degrees, and a narrower cap; (a, b) = outward along x / z.
+		let dpt = st.corners.depth
+		let c2 = st.corners.chamfer
+		let h2: f32 = top+(d.roof ? st.parapet.height : 0.0)+0.25
+		for row in [vec4(0.0, 0.0, f32(-1), f32(-1)), vec4(w, 0.0, 1.0, f32(-1)), vec4(w, d2, 1.0, 1.0), vec4(0.0, d2, f32(-1), 1.0)] {
+			let cx = row.x
+			let cz = row.y
+			let sx = row.z
+			let sz = row.w
+			// Bound inward reach on both adjacent faces against every
+			// authored opening, not only the ground-floor door. A wide
+			// chamfered corner must not cover the first/last window column.
+			let in_x: f32 = _reach(w, d2, cw, d, st, cz==0.0 ? 0 : 2, cx==0.0)
+			let in_z: f32 = _reach(w, d2, cw, d, st, cx==0.0 ? 3 : 1, cz==0.0)
+			// along the x wall / the z wall
+			house_mesh.prism(m, st.corners.material, _ring(in_x, in_z, dpt, c2, cx, sx, cz, sz, 0.0, 0.0), _ring(in_x, in_z, dpt, c2, cx, sx, cz, sz, 0.0, h2), true, false)
+			house_mesh.prism(m, st.corners.material, _ring(in_x, in_z, dpt, c2, cx, sx, cz, sz, 0.2, h2), _ring(in_x, in_z, dpt, c2, cx, sx, cz, sz, 0.2, h2+0.35), true, false)
+		}
+	}
+	for side in 0..4 {
+		let fc = house_kit.Face { side: side, x0: 0.0, z0: 0.0, x1: w, z1: d2 }
+		let len_3 = len_(fc)
+		// 2. Plinth, floor bands (with optional light strips) and the parapet run around the whole building.
+		if st.base.material>=0 {
+			// the plinth stops at the door jambs
+			var gap_from: f32 = 1000000000.0
+			var gap_to: f32 = -1000000000.0
+			for o in d.openings {
+				if o.door&&o.side==side {
+					gap_from = (side%2==0 ? o.x0 : o.z0)-st.door.width
+					gap_to = (side%2==0 ? o.x1 : o.z1)+st.door.width
+				}
+			}
+			if gap_from>gap_to {
+				face_box(fc, m, st.base.material, -st.base.depth, 0.0, 0.0, len_3+st.base.depth, st.base.height, st.base.depth)
+			} else {
+				face_box(fc, m, st.base.material, -st.base.depth, 0.0, 0.0, gap_from, st.base.height, st.base.depth)
+				face_box(fc, m, st.base.material, gap_to, 0.0, 0.0, len_3+st.base.depth, st.base.height, st.base.depth)
+			}
+		}
+		for fl in 1..floors {
+			if st.band.material>=0 {
+				let y = h*f32(fl)
+				face_box(fc, m, st.band.material, -st.band.depth, y, 0.0, len_3+st.band.depth, y+st.band.height, st.band.depth)
+				_light(g, m, fc, st.band.light, cw, len_3-cw, y+st.band.height*0.4, st.band.depth)
+			}
+		}
+		if d.roof&&st.parapet.material>=0 {
+			face_box(fc, m, st.parapet.material, -st.band.depth, h*f32(floors), -st.parapet.width, len_3+st.band.depth, top+st.parapet.height, max(st.band.depth, 0.02))
+			_light(g, m, fc, st.parapet.light, cw, len_3-cw, top+st.parapet.height*0.45, max(st.band.depth, 0.02))
+		}
+		if d.roof&&st.crown.material>=0 {
+			// The visor leans out from the parapet top: bottom edge on the wall line, top edge `out` further out;
+			// each end runs out as far as the visor does, so neighbouring sides meet in a 45-degree mitre.
+			let n0 = max(st.band.depth, 0.02)+0.01
+			let n1 = n0+st.crown.out
+			let y02 = top+st.parapet.height-st.crown.height*0.35
+			let y12 = y02+st.crown.height
+			house_mesh.quad(m, st.crown.material, [house_mesh.at(fc, -n0, y02, n0), house_mesh.at(fc, len_3+n0, y02, n0), house_mesh.at(fc, len_3+n1, y12, n1), house_mesh.at(fc, -n1, y12, n1)], face_outward(fc), true)
+			if st.crown.light.material>=0&&house_kit.part(g)<st.crown.light.chance {
+				let k: f32 = 0.45
+				let lh = st.crown.light.height
+				let a2 = n0+(n1-n0)*k
+				let b2 = n0+(n1-n0)*(k+lh/st.crown.height)
+				let ya = y02+st.crown.height*k
+				let yb = ya+lh
+				house_mesh.quad(m, st.crown.light.material, [house_mesh.at(fc, -a2, ya, a2+0.012), house_mesh.at(fc, len_3+a2, ya, a2+0.012), house_mesh.at(fc, len_3+b2, yb, b2+0.012), house_mesh.at(fc, -b2, yb, b2+0.012)], face_outward(fc), false)
+			}
+		}
+		if cw>0.0&&st.corners.chamfer<=0.0 {
+			face_box(fc, m, st.corners.material, -st.corners.depth, 0.0, -0.001, cw, top+(d.roof ? st.parapet.height : 0.0)+0.05, st.corners.depth)
+		}
+		// Sloped armour skirt: plates of `plate` metres leaning on the ground floor, mitred at the corners, cut at the door.
+		if skirt_h>0.3 {
+			let sk = st.skirt
+			let door = _door_span(d, side, st.door.width)
+			let prof = [vec2(0, 0), vec2(sk.out, 0), vec2(sk.out, 0.22), vec2(0, skirt_h)]
+			// (n, v)
+			let plates = max(int(long(math.round((len_3+sk.out*2.0)/max(sk.plate, 0.5)))), 1)
+			let step = len_3/f32(plates)
+			for i in 0..plates {
+				let u0: f32 = step*f32(i)+(i!=0 ? sk.gap/2.0 : 0.0)
+				let u1: f32 = step*(f32(i+1))-(i+1<plates ? sk.gap/2.0 : 0.0)
+				if u1>door.x&&u0<door.y {
+					// split around the door
+					if door.x-u0>0.3 {
+						let a3 = u0
+						let b3 = door.x
+						let ra: [vec3] = []
+						let rb: [vec3] = []
+						for row in prof {
+							let n = row.x
+							let v = row.y
+							push(ra, house_mesh.at(fc, i==0 ? -n : a3, v, n))
+							push(rb, house_mesh.at(fc, b3, v, n))
+						}
+						house_mesh.prism(m, sk.material, ra, rb, true, false)
+					}
+					if u1-door.y>0.3 {
+						let a4 = door.y
+						let b4 = u1
+						let ra2: [vec3] = []
+						let rb2: [vec3] = []
+						for row in prof {
+							let n2 = row.x
+							let v2 = row.y
+							push(ra2, house_mesh.at(fc, a4, v2, n2))
+							push(rb2, house_mesh.at(fc, i+1==plates ? len_3+n2 : b4, v2, n2))
+						}
+						house_mesh.prism(m, sk.material, ra2, rb2, true, false)
+					}
+					continue
+				}
+				let ra3: [vec3] = []
+				let rb3: [vec3] = []
+				for row in prof {
+					let n3 = row.x
+					let v3 = row.y
+					push(ra3, house_mesh.at(fc, i==0 ? -n3 : u0, v3, n3))
+					push(rb3, house_mesh.at(fc, i+1==plates ? len_3+n3 : u1, v3, n3))
+				}
+				house_mesh.prism(m, sk.material, ra3, rb3, true, false)
+			}
+		}
+		// 3. Cladding panels on every floor between the bands, cut around the openings of that floor.
+		for fl in 0..floors {
+			let y2 = h*f32(fl)
+			let v0: f32 = y2+(fl==0 ? max(max(st.base.height, slab), skirt_h*0.8) : min(st.band.height, h/3.0))
+			var v1 = y2+h
+			if fl+1==floors&&!d.roof {
+				v1 = top
+			}
+			let holes: [vec4] = []
+			// u0, u1, v0, v1 of this side's openings on this floor
+			for o in d.openings {
+				if o.side==side&&o.floor_==fl {
+					let a5: f32 = side%2==0 ? o.x0 : o.z0
+					let b5: f32 = side%2==0 ? o.x1 : o.z1
+					push(holes, vec4(a5, b5, o.y0, o.y1))
+				}
+			}
+			sort_by(holes, x => x.x)
+			var cursor2 = cw
+			let end = len_3-cw
+			for h in holes {
+				_fill(st, g, m, fc, cursor2, h.x, v0, v1)
+				_fill(st, g, m, fc, h.x, h.y, v0, max(v0, h.z))
+				_fill(st, g, m, fc, h.x, h.y, min(v1, h.w), v1)
+				cursor2 = h.y
+			}
+			_fill(st, g, m, fc, cursor2, end, v0, v1)
+		}
+		// 4. Window frames, glass (some panes lit), light strips under the sill; the door frame, light and canopy.
+		for o in d.openings {
+			if o.side!=side {
+				continue
+			}
+			let u02: f32 = side%2==0 ? o.x0 : o.z0
+			let u12: f32 = side%2==0 ? o.x1 : o.z1
+			let v02 = o.y0
+			let v12 = o.y1
+			if o.door {
+				let dr = st.door
+				let w2 = dr.width
+				face_box(fc, m, dr.frame, u02-w2, 0.0, 0.0, u02, v12+w2, dr.depth)
+				face_box(fc, m, dr.frame, u12, 0.0, 0.0, u12+w2, v12+w2, dr.depth)
+				face_box(fc, m, dr.frame, u02-w2, v12, 0.0, u12+w2, v12+w2, dr.depth)
+				if dr.light.material>=0 {
+					face_box(fc, m, dr.light.material, u02, v12+w2, 0.0, u12, v12+w2+dr.light.height, dr.depth*0.6)
+				}
+				if dr.canopy>=0 {
+					face_box(fc, m, dr.canopy, u02-w2*2.0, v12+w2+dr.light.height, 0.0, u12+w2*2.0, v12+w2+dr.light.height+dr.canopy_height, dr.canopy_depth)
+				}
+				if st.hazard.material>=0 {
+					// Stripes on the jambs' faces and on the canopy front.
+					_stripes(st, fc, m, u02-w2, u02, 0.05, v12, dr.depth+0.02, true)
+					_stripes(st, fc, m, u12, u12+w2, 0.05, v12, dr.depth+0.02, true)
+					if dr.canopy>=0 {
+						let cy = v12+w2+dr.light.height
+						_stripes(st, fc, m, u02-w2*2.0, u12+w2*2.0, cy, cy+dr.canopy_height, dr.canopy_depth+0.02, false)
+					}
+				}
+				continue
+			}
+			let wn = st.window
+			let w3 = wn.width
+			face_box(fc, m, wn.frame, u02-w3, v02-w3, 0.0, u02, v12+w3, wn.depth)
+			face_box(fc, m, wn.frame, u12, v02-w3, 0.0, u12+w3, v12+w3, wn.depth)
+			face_box(fc, m, wn.frame, u02, v12, 0.0, u12, v12+w3, wn.depth)
+			face_box(fc, m, wn.frame, u02, v02-w3, 0.0, u12, v02, wn.depth*1.4)
+			let glass: int = wn.lit>=0&&house_kit.part(g)<wn.lit_chance ? wn.lit : wn.glass
+			face_box(fc, m, glass, u02, v02, -t*0.55, u12, v12, -t*0.45)
+			_light(g, m, fc, wn.strip, u02, u12, v02-w3-wn.strip.height-0.04, wn.depth*0.5)
+			if wn.hood>0.0 {
+				// a sloped lid: thick at the wall, thin at the front
+				let ra4: [vec3] = []
+				let rb4: [vec3] = []
+				for row in [vec2(0, v12+w3), vec2(wn.hood, v12+w3), vec2(wn.hood, v12+w3+0.08), vec2(0, v12+w3+0.35)] {
+					let n4 = row.x
+					let v4 = row.y
+					push(ra4, house_mesh.at(fc, u02-w3-0.1, v4, n4))
+					push(rb4, house_mesh.at(fc, u12+w3+0.1, v4, n4))
+				}
+				house_mesh.prism(m, wn.frame, ra4, rb4, true, false)
+			}
+		}
+	}
+	// 5a. Buttresses and down pipes share the gaps between window columns (never in front of the door).
+	var side = 0
+	while side<4&&(st.buttresses.material>=0||st.pipes.material>=0) {
+		let fc2 = house_kit.Face { side: side, x0: 0.0, z0: 0.0, x1: w, z1: d2 }
+		let door2 = _door_span(d, side, st.door.width+0.5)
+		let room2: f32 = max(st.buttresses.material>=0 ? st.buttresses.width : 0.0, st.pipes.radius*2.0+0.2)
+		for c in _gap_centres(st, d, floors, w, d2, cw, side, room2) {
+			if c+room2/2.0>door2.x&&c-room2/2.0<door2.y {
+				continue
+			}
+			let r3 = house_kit.part(g)
+			if st.buttresses.material>=0&&r3<st.buttresses.chance {
+				let b6 = st.buttresses
+				let h3 = max(skirt_h+0.5, top*b6.height)
+				let hw = b6.width/2.0
+				let ra5: [vec3] = []
+				let rb5: [vec3] = []
+				for row in [vec2(0, 0), vec2(b6.out, 0), vec2(b6.out, min(h3*0.25, 1.0)), vec2(0.18, h3), vec2(0, h3)] {
+					let n5 = row.x
+					let v5 = row.y
+					push(ra5, house_mesh.at(fc2, c-hw, v5, n5))
+					push(rb5, house_mesh.at(fc2, c+hw, v5, n5))
+				}
+				house_mesh.prism(m, b6.material, ra5, rb5, true, false)
+			} else if st.pipes.material>=0&&r3<st.buttresses.chance+st.pipes.chance {
+				let pp = st.pipes
+				let n6 = pp.radius+0.06
+				let y03 = max(skirt_h, st.base.height)
+				let y13: f32 = top+(d.roof ? st.parapet.height : 0.0)+pp.radius
+				let at_ = house_mesh.at(fc2, c, y03, n6)
+				house_mesh.cylinder(m, pp.material, at_, 1, pp.radius, y13-y03, 8, true)
+				// Over the parapet: a short run back onto the roof.
+				if true {
+					let a6 = house_mesh.at(fc2, c, y13, n6)
+					let b7 = house_mesh.at(fc2, c, y13, -(st.parapet.width+0.6))
+					let axis: int = side%2==0 ? 2 : 0
+					let start: vec3 = a6[axis]<b7[axis] ? a6 : b7
+					house_mesh.cylinder(m, pp.material, start, axis, pp.radius, abs(a6[axis]-b7[axis]), 8, true)
+				}
+				var y4 = y03+1.2
+				while y4<y13-0.5 {
+					face_box(fc2, m, pp.bracket, c-pp.radius-0.05, y4, 0.0, c+pp.radius+0.05, y4+0.12, n6+pp.radius+0.04)
+					y4 += 2.4
+				}
+			}
+		}
+		side++
+	}
+	// 5. Ribs: vertical fins over every floor between the window columns of a side (the same columns on all floors),
+	// and an optional vertical light sign on one corner.
+	let rib_top: f32 = top+(d.roof ? st.parapet.height : 0.0)
+	if st.ribs.material>=0 {
+		for side in 0..4 {
+			let fc3 = house_kit.Face { side: side, x0: 0.0, z0: 0.0, x1: w, z1: d2 }
+			let cols2: [vec2] = []
+			for o in d.openings {
+				if o.side==side&&o.floor_==floors-1&&!o.door {
+					push(cols2, vec2(f32(side%2==0 ? o.x0 : o.z0), f32(side%2==0 ? o.x1 : o.z1)))
+				}
+			}
+			sort_by(cols2, x => x.y)
+			sort_by(cols2, x => x.x)
+			var i = 0
+			while i+1<len(cols2) {
+				if house_kit.part(g)>=st.ribs.chance {
+					i++
+					continue
+				}
+				let c3 = (cols2[i].y+(cols2[i+1]).x)/2.0
+				let hw2 = st.ribs.width/2.0
+				let wf2: f32 = st.window.frame>=0 ? st.window.width : 0.0
+				if (cols2[i+1]).x-cols2[i].y<st.ribs.width+wf2*2.0+0.1 {
+					i++
+					continue
+				}
+				var y04 = st.base.height
+				// a fin never covers the door: it starts above it
+				for o in d.openings {
+					if o.door&&o.side==side {
+						let a7: f32 = side%2==0 ? o.x0 : o.z0
+						let b8: f32 = side%2==0 ? o.x1 : o.z1
+						let pad2 = st.door.width*2.0+0.4
+						if c3+hw2>a7-pad2&&c3-hw2<b8+pad2 {
+							y04 = o.y1+st.door.width+st.door.light.height+st.door.canopy_height+0.3
+						}
+					}
+				}
+				face_box(fc3, m, st.ribs.material, c3-hw2, y04, 0.0, c3+hw2, rib_top, st.ribs.depth)
+				if st.ribs.light.material>=0&&house_kit.part(g)<st.ribs.light.chance {
+					face_box(fc3, m, st.ribs.light.material, c3-hw2*0.35, y04+0.3, st.ribs.depth, c3+hw2*0.35, rib_top-0.3, st.ribs.depth+0.02)
+				}
+				i++
+			}
+		}
+	}
+	if st.sign.material>=0&&house_kit.part(g)<st.sign.chance&&floors>=2 {
+		let side2 = house_kit.below(g, 4)
+		let fc4 = house_kit.Face { side: side2, x0: 0.0, z0: 0.0, x1: w, z1: d2 }
+		let at_end = house_kit.below(g, 2)!=0
+		let h4 = top*house_mesh.pick(st.sign.height, g)
+		let y14 = top-0.3
+		let y05 = max(st.base.height+2.5, y14-h4)
+		let u: f32 = at_end ? len_(fc4)-cw-0.6-st.sign.width : cw+0.6
+		if y14-y05>1.5 {
+			face_box(fc4, m, st.sign.frame, u-0.06, y05-0.06, 0.05, u+st.sign.width+0.06, y14+0.06, st.sign.depth)
+			face_box(fc4, m, st.sign.material, u, y05, st.sign.depth, u+st.sign.width, y14, st.sign.depth+0.04)
+			// Brackets to the wall above and below.
+			face_box(fc4, m, st.sign.frame, u+st.sign.width*0.3, y14+0.06, 0.0, u+st.sign.width*0.7, y14+0.2, st.sign.depth)
+			face_box(fc4, m, st.sign.frame, u+st.sign.width*0.3, y05-0.2, 0.0, u+st.sign.width*0.7, y05-0.06, st.sign.depth)
+		}
+	}
+	// 6. Roof: blocks (machine rooms, penthouses) and props (units, vents, masts) inside the parapet.
+	if d.roof {
+		let inset = max(st.parapet.width, t)+0.3
+		let ax = inset
+		let az = inset
+		let bx = w-inset
+		let bz = d2-inset
+		let taken: [vec4] = []
+		// x0, z0, x1, z1 on the roof
+		let rb6 = st.roof_blocks
+		let blocks: int = rb6.material<0 ? 0 : rb6.min_+(rb6.max_>rb6.min_ ? house_kit.below(g, rb6.max_-rb6.min_+1) : 0)
+		let block_tops: [[f32]] = []
+		// x0, z0, x1, z1, height
+		for i in 0..blocks {
+			let at_2: [vec4] = [vec4(0.0, 0.0, 0.0, 0.0)]
+			let sx2 = house_mesh.pick(rb6.width, g)*w
+			let sz2 = house_mesh.pick(rb6.depth, g)*d2
+			let h5 = house_mesh.pick(rb6.height, g)
+			if !(_place(bx, ax, bz, az, g, taken, sx2, sz2, at_2)) {
+				continue
+			}
+			house_mesh.mesher_box(m, rb6.material, at_2[0].x, top, at_2[0].y, at_2[0].z, top+h5, at_2[0].w, 0)
+			for side in 0..4 {
+				let bf = house_kit.Face { side: side, x0: at_2[0].x, z0: at_2[0].y, x1: at_2[0].z, z1: at_2[0].w }
+				_panel_fill(st, g, m, bf, 0.08, len_(bf)-0.08, top+0.1, top+h5-0.25)
+			}
+			if st.parapet.material>=0 {
+				house_mesh.mesher_box(m, st.parapet.material, at_2[0].x-0.08, top+h5, at_2[0].y-0.08, at_2[0].z+0.08, top+h5+0.15, at_2[0].w+0.08, 0)
+			}
+			if rb6.light.material>=0&&house_kit.part(g)<rb6.light.chance {
+				let ly = top+h5*0.7
+				house_mesh.mesher_box(m, rb6.light.material, at_2[0].x-0.02, ly, at_2[0].y-0.02, at_2[0].z+0.02, ly+rb6.light.height, at_2[0].w+0.02, 0)
+			}
+			push(block_tops, [at_2[0].x, at_2[0].y, at_2[0].z, at_2[0].w, top+h5+0.15])
+		}
+		for p in st.props {
+			if p.material<0 {
+				continue
+			}
+			let n7: int = p.min_+(p.max_>p.min_ ? house_kit.below(g, p.max_-p.min_+1) : 0)
+			for i in 0..n7 {
+				let sx3 = house_mesh.pick(p.x, g)
+				let sy = house_mesh.pick(p.y, g)
+				let sz3 = house_mesh.pick(p.z, g)
+				if house_kit.ordinal_building_style_prop_kind(p.kind)==house_kit.ordinal_building_style_prop_kind(house_kit.BuildingStylePropKind.Mast) {
+					// Masts stand on a block when there is one, otherwise on the roof.
+					var x3: f32 = 0.0
+					var z2: f32 = 0.0
+					var y06: f32 = 0.0
+					if !(len(block_tops)==0) {
+						let b9 = block_tops[house_kit.below(g, len(block_tops))]
+						x3 = b9[0]+(b9[2]-b9[0])*house_kit.part(g)
+						z2 = b9[1]+(b9[3]-b9[1])*house_kit.part(g)
+						y06 = b9[4]
+					} else {
+						let at_3: [vec4] = [vec4(0.0, 0.0, 0.0, 0.0)]
+						if !(_place(bx, ax, bz, az, g, taken, sx3, sz3, at_3)) {
+							continue
+						}
+						x3 = (at_3[0].x+at_3[0].z)/2.0
+						z2 = (at_3[0].y+at_3[0].w)/2.0
+						y06 = top
+					}
+					house_mesh.mesher_box(m, p.material, x3-sx3/2.0, y06, z2-sz3/2.0, x3+sx3/2.0, y06+sy, z2+sz3/2.0, 0)
+					if p.tip.material>=0&&house_kit.part(g)<p.tip.chance {
+						let r4 = max(sx3, sz3)*1.6
+						house_mesh.mesher_box(m, p.tip.material, x3-r4/2.0, y06+sy, z2-r4/2.0, x3+r4/2.0, y06+sy+p.tip.height, z2+r4/2.0, 0)
+					}
+					continue
+				}
+				if house_kit.ordinal_building_style_prop_kind(p.kind)==house_kit.ordinal_building_style_prop_kind(house_kit.BuildingStylePropKind.Tank)||house_kit.ordinal_building_style_prop_kind(p.kind)==house_kit.ordinal_building_style_prop_kind(house_kit.BuildingStylePropKind.Stack)||house_kit.ordinal_building_style_prop_kind(p.kind)==house_kit.ordinal_building_style_prop_kind(house_kit.BuildingStylePropKind.Dish) {
+					// Round props: size x = diameter, y = height.
+					let at_4: [vec4] = [vec4(0.0, 0.0, 0.0, 0.0)]
+					let dia = sx3
+					if !(_place(bx, ax, bz, az, g, taken, dia, dia, at_4)) {
+						continue
+					}
+					let cx2 = (at_4[0].x+at_4[0].z)/2.0
+					let cz2 = (at_4[0].y+at_4[0].w)/2.0
+					let r5 = dia/2.0
+					if house_kit.ordinal_building_style_prop_kind(p.kind)==house_kit.ordinal_building_style_prop_kind(house_kit.BuildingStylePropKind.Tank) {
+						house_mesh.mesher_box(m, p.material, cx2-r5*0.8, top, cz2-r5*0.8, cx2+r5*0.8, top+0.25, cz2+r5*0.8, 0)
+						// cradle
+						house_mesh.cylinder(m, p.material, vec3(cx2, top+0.25, cz2), 1, r5, sy, 12, true)
+						house_mesh.cylinder(m, p.material, vec3(cx2, top+0.25+sy*0.3, cz2), 1, r5*1.06, 0.12, 12, true)
+						house_mesh.cylinder(m, p.material, vec3(cx2, top+0.25+sy*0.75, cz2), 1, r5*1.06, 0.12, 12, true)
+						house_mesh.cylinder(m, p.material, vec3(cx2, top+0.25+sy, cz2), 1, r5*0.55, 0.2, 10, true)
+						if p.tip.material>=0&&house_kit.part(g)<p.tip.chance {
+							house_mesh.cylinder(m, p.tip.material, vec3(cx2, top+0.25+sy*0.5, cz2), 1, r5*1.03, p.tip.height, 12, false)
+						}
+					} else if house_kit.ordinal_building_style_prop_kind(p.kind)==house_kit.ordinal_building_style_prop_kind(house_kit.BuildingStylePropKind.Stack) {
+						house_mesh.mesher_box(m, p.material, cx2-r5*1.4, top, cz2-r5*1.4, cx2+r5*1.4, top+0.5, cz2+r5*1.4, 0)
+						house_mesh.cylinder(m, p.material, vec3(cx2, top+0.5, cz2), 1, r5, sy, 10, true)
+						house_mesh.cylinder(m, p.material, vec3(cx2, top+0.5+sy-0.3, cz2), 1, r5*1.15, 0.3, 10, true)
+						if p.tip.material>=0&&house_kit.part(g)<p.tip.chance {
+							house_mesh.cylinder(m, p.tip.material, vec3(cx2, top+0.5+sy, cz2), 1, r5*0.85, p.tip.height, 10, true)
+						}
+					} else {
+						// Radar dish: a mast, a yoke and an upturned shallow bowl.
+						let ym = top+sy
+						house_mesh.mesher_box(m, p.material, cx2-0.12, top, cz2-0.12, cx2+0.12, ym, cz2+0.12, 0)
+						house_mesh.mesher_box(m, p.material, cx2-0.5, top, cz2-0.5, cx2+0.5, top+0.3, cz2+0.5, 0)
+						let lo: [vec3] = []
+						let hi: [vec3] = []
+						let k2 = 14
+						for i in 0..k2 {
+							let a8 = 6.2831855*f32(i)/f32(k2)
+							push(lo, vec3(cx2+math.cosf(a8)*r5*0.25, ym, cz2+math.sinf(a8)*r5*0.25))
+							push(hi, vec3(cx2+math.cosf(a8)*r5, ym+r5*0.35, cz2+math.sinf(a8)*r5))
+						}
+						house_mesh.prism(m, p.material, lo, hi, true, false)
+						house_mesh.mesher_box(m, p.material, cx2-0.05, ym, cz2-0.05, cx2+0.05, ym+r5*0.9, cz2+0.05, 0)
+						if p.tip.material>=0&&house_kit.part(g)<p.tip.chance {
+							house_mesh.mesher_box(m, p.tip.material, cx2-0.09, ym+r5*0.9, cz2-0.09, cx2+0.09, ym+r5*0.9+p.tip.height, cz2+0.09, 0)
+						}
+					}
+					continue
+				}
+				let at_5: [vec4] = [vec4(0.0, 0.0, 0.0, 0.0)]
+				if !(_place(bx, ax, bz, az, g, taken, sx3, sz3, at_5)) {
+					continue
+				}
+				house_mesh.mesher_box(m, p.material, at_5[0].x, top, at_5[0].y, at_5[0].z, top+sy, at_5[0].w, 0)
+				if p.tip.material>=0&&house_kit.part(g)<p.tip.chance {
+					house_mesh.mesher_box(m, p.tip.material, at_5[0].x+sx3*0.15, top+sy, at_5[0].y+sz3*0.15, at_5[0].z-sx3*0.15, top+sy+p.tip.height, at_5[0].w-sz3*0.15, 0)
+				}
+			}
+		}
+	}
+	// Into world space: quarter-turn yaw about the footprint like building-gen's turn(), then the origin.
+	house_mesh.into_world(m, yaw, w, d2, ox, oy, oz, out)
+	house_mesh.counted(m, out)
+	return out
+}
+
+fn face_box(self: house_kit.Face, m: house_mesh.Mesher, mat: int, u0, v0, n0, u1, v1, n1: f32) {
+	// A box flush with the wall (n0 = 0) has its back face hidden against the wall: not emitted.
+	let flush = n0==0.0
+	if self.side==0 {
+		house_mesh.mesher_box(m, mat, self.x0+u0, v0, self.z0-n1, self.x0+u1, v1, self.z0-n0, flush ? 16 : 0)
+	} else if self.side==2 {
+		house_mesh.mesher_box(m, mat, self.x0+u0, v0, self.z1+n0, self.x0+u1, v1, self.z1+n1, flush ? 32 : 0)
+	} else if self.side==1 {
+		house_mesh.mesher_box(m, mat, self.x1+n0, v0, self.z0+u0, self.x1+n1, v1, self.z0+u1, flush ? 2 : 0)
+	} else {
+		house_mesh.mesher_box(m, mat, self.x0-n1, v0, self.z0+u0, self.x0-n0, v1, self.z0+u1, flush ? 1 : 0)
+	}
+}
+
+fn len_(self: house_kit.Face) -> f32 {
+	return self.side%2==0 ? self.x1-self.x0 : self.z1-self.z0
+}
+
+fn face_outward(self: house_kit.Face) -> vec3 {
+	if self.side==0 {
+		return vec3(0.0, 0.0, f32(-1))
+	} else if self.side==2 {
+		return vec3(0.0, 0.0, 1.0)
+	} else if self.side==1 {
+		return vec3(1.0, 0.0, 0.0)
+	} else {
+		return vec3(f32(-1), 0.0, 0.0)
+	}
+}

@@ -64,12 +64,10 @@ inline GrassHead head(const std::string& name,const std::string& where) {
 inline GrassSpecies parseGrassSpecies(const Json& j,const std::string& where) {
     using namespace grassjson;
     if(!j.isObject())throw std::invalid_argument(where+": species must be an object");
-    rejectUnknown(j,{"preset","name","weightPermille","heightCm","heightVariationPermille","halfWidthMm",
-        "widthVariationPermille","curvaturePermille","droopPermille","leanPermille","twistPermille",
-        "taperPermille","shoulderPermille","segments","rootColor","midColor","tipColor",
-        "colorJitterPermille","dryPermille","dryColor","head","headPermille","stemHeightPermille",
-        "headLengthMm","headHalfWidthMm","headColor","fieldAffinityPermille","fieldTolerancePermille",
-        "flexPermille","basalLeaves"},where);
+    const auto fields=grassSpeciesFields();
+    std::set<std::string> known(fields.begin(),fields.end());
+    known.insert({"preset","name"});
+    rejectUnknown(j,known,where);
     GrassSpecies s;
     if(j.has("preset")){
         const auto name=j["preset"].str();
@@ -78,34 +76,11 @@ inline GrassSpecies parseGrassSpecies(const Json& j,const std::string& where) {
         s=*preset;
     }
     if(j.has("name"))s.name=j["name"].str(s.name);
-    readU32(j,"weightPermille",s.weightPermille,where);
-    readU32(j,"heightCm",s.heightCm,where);
-    readU32(j,"heightVariationPermille",s.heightVariationPermille,where);
-    readU32(j,"halfWidthMm",s.halfWidthMm,where);
-    readU32(j,"widthVariationPermille",s.widthVariationPermille,where);
-    readU32(j,"curvaturePermille",s.curvaturePermille,where);
-    readU32(j,"droopPermille",s.droopPermille,where);
-    readU32(j,"leanPermille",s.leanPermille,where);
-    readU32(j,"twistPermille",s.twistPermille,where);
-    readU32(j,"taperPermille",s.taperPermille,where);
-    readU32(j,"shoulderPermille",s.shoulderPermille,where);
-    readU32(j,"basalLeaves",s.basalLeaves,where);
-    readU32(j,"segments",s.segments,where);
-    readRgb(j,"rootColor",s.rootColor,where);
-    readRgb(j,"midColor",s.midColor,where);
-    readRgb(j,"tipColor",s.tipColor,where);
-    readU32(j,"colorJitterPermille",s.colorJitterPermille,where);
-    readU32(j,"dryPermille",s.dryPermille,where);
-    readRgb(j,"dryColor",s.dryColor,where);
-    if(j.has("head"))s.head=head(j["head"].str(),where);
-    readU32(j,"headPermille",s.headPermille,where);
-    readU32(j,"stemHeightPermille",s.stemHeightPermille,where);
-    readU32(j,"headLengthMm",s.headLengthMm,where);
-    readU32(j,"headHalfWidthMm",s.headHalfWidthMm,where);
-    readRgb(j,"headColor",s.headColor,where);
-    readU32(j,"fieldAffinityPermille",s.fieldAffinityPermille,where);
-    readU32(j,"fieldTolerancePermille",s.fieldTolerancePermille,where);
-    readU32(j,"flexPermille",s.flexPermille,where);
+    for(const auto& field:fields){
+        if(const auto number=grassSpeciesNumber(field))readU32(j,field.c_str(),s.*number,where);
+        else if(const auto color=grassSpeciesColor(field))readRgb(j,field.c_str(),s.*color,where);
+        else if(j.has(field))s.head=head(j[field].str(),where);
+    }
     return s;
 }
 
