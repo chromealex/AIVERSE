@@ -2,8 +2,6 @@
 // Shared GPU geometry pool eligibility for rigid models; usable by any game
 // or asset importer before upload. Never caches camera/LOD/material decisions.
 #include "Model.h"
-#include <cmath>
-#include <cstddef>
 #include <cstdint>
 
 namespace nemi::render {
@@ -37,31 +35,8 @@ inline const char* rigidGeometryPoolBlockName(RigidGeometryPoolBlock reason) {
 // still require dedicated buffers. Rigid LODs only change indexed triangles
 // inside the original immutable GPU geometry. Renderer3D continues to select
 // visibility/LOD and check every material/MDI submission independently.
-inline RigidGeometryPoolBlock rigidGeometryPoolBlock(const Model& model,
-                                                    bool allowRigidLods) {
-    if (model.geometry) return RigidGeometryPoolBlock::ClusterGeometry;
-    if (!model.skins.empty()) return RigidGeometryPoolBlock::Skin;
-    if (!model.clips.empty()) return RigidGeometryPoolBlock::AnimationClips;
-    if (!model.variants.empty()) return RigidGeometryPoolBlock::MaterialVariants;
-    if (model.morphTex.valid()) return RigidGeometryPoolBlock::MorphTexture;
-    for (size_t mi = 0; mi < model.meshes.size(); ++mi) {
-        const MeshDef& mesh = model.meshes[mi];
-        if (mesh.deformable) return RigidGeometryPoolBlock::DeformableMesh;
-        if (!mesh.lods.empty() && !allowRigidLods)
-            return RigidGeometryPoolBlock::RigidLodsDisabled;
-        for (const ModelLod& level : mesh.lods)
-            if (level.mesh < 0 || size_t(level.mesh) >= model.meshes.size() ||
-                size_t(level.mesh) == mi || !std::isfinite(level.maxPixels) ||
-                level.maxPixels <= 0.0f)
-                return RigidGeometryPoolBlock::InvalidLodReference;
-        for (const Primitive& primitive : mesh.primitives) {
-            if (primitive.morphTargets) return RigidGeometryPoolBlock::MorphPrimitive;
-            if (!primitive.jointPalette.empty()) return RigidGeometryPoolBlock::JointPalette;
-            if (!primitive.variantMaterial.empty()) return RigidGeometryPoolBlock::PrimitiveVariant;
-        }
-    }
-    return RigidGeometryPoolBlock::None;
-}
+// engine/fledge/pool_page.fdg.
+RigidGeometryPoolBlock rigidGeometryPoolBlock(const Model& model, bool allowRigidLods);
 
 inline bool rigidGeometryPoolCandidate(const Model& model, bool allowRigidLods) {
     return rigidGeometryPoolBlock(model, allowRigidLods) == RigidGeometryPoolBlock::None;

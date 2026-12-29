@@ -1,0 +1,128 @@
+// Many models in one buffer of the graphics card: vertices grow from its start, triangles from its end. Pieces that models gave back are
+// used again when the card is done with them (engine/render/GlobalGeometryPool.cpp, GeometryPoolEligibility.h).
+// GPU-TWIN: exempt, plans memory of the card. SIMD: exempt, short lists
+
+// All in bytes.
+value struct PoolRoom {
+	size, vertices, triangles: long // vertices end here, triangles begin here
+	taken_back: long // pieces that were at the edge of the free middle and joined it
+	holes, waiting: int // how many of each list are left
+}
+
+value struct PoolHole {
+	vertex, triangle: long // where
+	frame: u64 // of the card, in which it was given back; 0: unknown
+	vertex_bytes, triangle_bytes: long
+}
+
+fn _done(h: PoolHole, completed: u64) -> bool = h.frame!=0&&h.frame<=completed
+
+// The first piece at the edge of the free middle that the card is done with, or -1.
+fn _edge(r: PoolRoom, list: [PoolHole], n: int, completed: u64) -> int {
+	for i in 0..n {
+		let h = list[i]
+		if _done(h, completed)&&h.vertex<=r.vertices&&r.vertices-h.vertex==h.vertex_bytes&&h.triangle==r.triangles&&h.triangle_bytes<=r.size-r.triangles { return i }
+	}
+	return -1
+}
+
+fn _joined(r: PoolRoom, h: PoolHole) -> PoolRoom {
+	var out = r
+	out.vertices = h.vertex
+	out.triangles = h.triangle+h.triangle_bytes
+	out.taken_back += 1
+	return out
+}
+
+// Gives the middle back what lies at its edge, one piece after the other. A piece that leaves a list is replaced by the last one.
+fn settle(room: PoolRoom, waiting, holes: [PoolHole], completed: u64) -> PoolRoom {
+	var r = room
+	if completed==0 { return r }
+	while true {
+		let w = _edge(r, waiting, r.waiting, completed)
+		if w>=0 {
+			r = _joined(r, waiting[w])
+			r.waiting -= 1
+			waiting[w] = waiting[r.waiting]
+			continue
+		}
+		let h = _edge(r, holes, r.holes, completed)
+		if h<0 { return r }
+		r = _joined(r, holes[h])
+		r.holes -= 1
+		holes[h] = holes[r.holes]
+	}
+	return r
+}
+
+// The first hole for this much that the card is done with, or -1. Holes are not cut or joined.
+fn hole(list: [PoolHole], vertex_bytes, triangle_bytes: long, completed: u64) -> int {
+	if completed==0 { return -1 }
+	for i in 0..len(list) {
+		let h = list[i]
+		if _done(h, completed)&&h.vertex_bytes>=vertex_bytes&&h.triangle_bytes>=triangle_bytes&&h.triangle%4==0 { return i }
+	}
+	return -1
+}
+
+fn fits(vertices, triangles, vertex_bytes, triangle_bytes: long) -> bool = triangles>=vertices&&vertex_bytes<=triangles-vertices&&triangle_bytes<=triangles-vertices-vertex_bytes
+
+fn done_count(list: [PoolHole], completed: u64) -> int {
+	var n = 0
+	for h in list { n += _done(h, completed) ? 1 : 0 }
+	return n
+}
+
+const _PAGE: long = 2097152 // small, so that less is wasted; larger models get a page of their own
+const _MOST: long = 16777216 // of a model
+
+fn page_size(bytes: long) -> long {
+	var size = _PAGE
+	while size<bytes { size *= 2 }
+	return size
+}
+
+// Whether a model of this many vertices and corners of triangles is small enough.
+fn small_enough(vertices, vertex_bytes, corners: long) -> bool = vertices<=_MOST/vertex_bytes&&corners<=_MOST/4&&vertices*vertex_bytes+corners*4<=_MOST
+
+fn corners_good(corners: [u32], vertices: long) -> bool {
+	for c in corners {
+		if long(c)>=vertices { return false }
+	}
+	return true
+}
+
+// Why a model needs memory of its own, in the order of RigidGeometryPoolBlock.
+const _FITS = 0
+const _BENDS = 6
+const _COARSER_OFF = 7
+const _COARSER_BAD = 8
+const _PART = 9 // shapes, joints, variants
+
+value struct PoolCoarser {
+	mesh: int
+	pixels: f32
+}
+
+// `meshes`: for each, three numbers: 1 if it bends, how many coarser forms, how many parts. `parts`: 1 shapes, 2 joints, 4 variants.
+fn blocked(meshes: [int], coarser: [PoolCoarser], parts: [u8], allow_coarser: bool) -> int {
+	let n = len(meshes)/3
+	var c = 0
+	var p = 0
+	for m in 0..n {
+		if meshes[3*m]!=0 { return _BENDS }
+		if meshes[3*m+1]>0&&!allow_coarser { return _COARSER_OFF }
+		for _ in 0..meshes[3*m+1] {
+			let f = coarser[c]
+			if f.mesh<0||f.mesh>=n||f.mesh==m||f.pixels-f.pixels!=0.0||f.pixels<=0.0 { return _COARSER_BAD }
+			c += 1
+		}
+		for _ in 0..meshes[3*m+2] {
+			for k in 0..3 {
+				if int(parts[p])>>k&1!=0 { return _PART+k }
+			}
+			p += 1
+		}
+	}
+	return _FITS
+}

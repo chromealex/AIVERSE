@@ -1,0 +1,87 @@
+// Which GPU a computer with several of them draws on (docs/gpu-choice.md), and what the name of a GPU says about it.
+// GPU-TWIN: exempt — a few names, once for a device.
+// SIMD: exempt — as above.
+
+// GpuKind
+const SOFTWARE = 1
+const VIRTUAL = 2
+const INTEGRATED = 3
+const DISCRETE = 4
+
+// GpuPreference
+const HIGH_PERFORMANCE = 0
+const LOW_POWER = 1
+const SYSTEM = 2 // the driver's order
+
+let _names = ["high-performance", "low-power", "system"]
+
+// One list of weak mobile GPUs for every default of quality (shadows, materials, lights, PRISMA, particles). Measured: a Galaxy A05s
+// (Adreno 610, 2400x1080, GLES 3.2) ran skirmish at 1.6 frames a second with the middle ones (shadows ~0.5 s, materials ~0.23 s a
+// frame); the small Adreno 6xx and Bifrost G3x and G5x belong here.
+let _weak = [
+	"Mali-4", "Mali-T", "Mali-G31", "Mali-G51", "Mali-G52", "Adreno (TM) 3", "Adreno (TM) 4", "Adreno (TM) 50", "Adreno (TM) 51", "Adreno (TM) 60",
+	"Adreno (TM) 610", "Adreno (TM) 612", "Adreno (TM) 613", "PowerVR SGX", "PowerVR Rogue GE", "PowerVR Rogue GX6"
+]
+
+let _mobile = ["Adreno", "Mali", "PowerVR", "Xclipse", "Immortalis", "Apple A"]
+
+fn is_weak(name: str) -> bool {
+	for p in _weak { if contains(name, p) { return true } }
+	return false
+}
+
+// Of a phone or a tablet.
+fn is_mobile(name: str) -> bool {
+	for p in _mobile { if contains(name, p) { return true } }
+	return false
+}
+
+// RayTracingTier: 0 none, 1 rays only where the screen has no reflection, 2 rays for every point.
+fn ray_tier(name: str, traces, tables: bool) -> int {
+	if !traces||!tables||is_weak(name) { return 0 }
+	return is_mobile(name) ? 1 : 2
+}
+
+fn named(name: str) -> int {
+	for i in 0..len(_names) { if _names[i]==name { return i } }
+	return -1
+}
+
+fn name_of(preference: int) -> str = _names[preference]
+
+fn _rank(kind, preference: int) -> int {
+	if kind==DISCRETE { return preference==LOW_POWER ? 3 : 4 }
+	if kind==INTEGRATED { return preference==HIGH_PERFORMANCE ? 3 : 4 }
+	return kind==VIRTUAL ? 2 : 1
+}
+
+// Whether one is to be taken instead of `best`. Its own memory decides between two of one kind.
+fn is_better(kind: int, bytes: long, best: int, best_bytes: long, preference: int) -> bool {
+	let a = _rank(kind, preference)
+	let b = _rank(best, preference)
+	return a>b||a==b&&preference==HIGH_PERFORMANCE&&kind==best&&bytes>best_bytes
+}
+
+// The first of the best that can draw and show here, -1 without any.
+fn choose(kinds: [int], bytes: [long], usable: [bool], preference: int) -> int {
+	var best = -1
+	for i in 0..len(kinds) {
+		if usable[i]&&(best<0||is_better(kinds[i], bytes[i], kinds[best], bytes[best], preference)) { best = i }
+	}
+	return best
+}
+
+test "the choice of a GPU" {
+	assert is_better(DISCRETE, 4, INTEGRATED, 8, HIGH_PERFORMANCE)&&!is_better(INTEGRATED, 8, DISCRETE, 4, HIGH_PERFORMANCE)
+	assert is_better(INTEGRATED, 8, DISCRETE, 4, LOW_POWER)&&!is_better(DISCRETE, 4, INTEGRATED, 8, LOW_POWER)
+	assert !is_better(INTEGRATED, 8, DISCRETE, 4, SYSTEM)&&!is_better(DISCRETE, 4, INTEGRATED, 8, SYSTEM)
+	assert is_better(DISCRETE, 9, DISCRETE, 4, HIGH_PERFORMANCE)&&!is_better(DISCRETE, 9, DISCRETE, 4, LOW_POWER)
+	assert !is_better(SOFTWARE, 99, INTEGRATED, 8, HIGH_PERFORMANCE)&&is_better(INTEGRATED, 8, SOFTWARE, 99, SYSTEM)
+	assert choose([INTEGRATED, DISCRETE], [1, 1], [true, false], HIGH_PERFORMANCE)==0&&choose([DISCRETE], [1], [false], SYSTEM)==-1
+}
+
+test "names of GPUs" {
+	assert is_weak("Adreno (TM) 610")&&!is_weak("Adreno (TM) 740")&&is_mobile("Mali-G715 Immortalis")&&!is_mobile("Apple M3 Max")
+	assert ray_tier("Apple A17 Pro GPU", true, true)==1&&ray_tier("Apple M3 Max", true, true)==2&&ray_tier("Apple M3 Max", true, false)==0
+	assert named("system")==SYSTEM&&named("System")==-1
+}

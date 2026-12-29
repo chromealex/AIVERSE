@@ -7,8 +7,12 @@
 #include "DocumentLightIdentity.h"
 #include "FieldOps.h"
 #include "FxOps.h"
+#include "CheckOps.h"
 #include "GameDocuments.h"
+#include "GenOps.h"
 #include "HeatOps.h"
+#include "PlanetOps.h"
+#include "TimeTravelOps.h"
 #include "LensOps.h"
 #include "LocalizationOps.h"
 #include "LockstepOps.h"
@@ -141,6 +145,10 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
 #endif
     if (auto answer = fieldAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = gameAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = generatorAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = planetAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = checkAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = timeAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = mapAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = groundAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = roadAnswer(ws, what, with)) return *std::move(answer);

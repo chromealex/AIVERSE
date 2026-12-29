@@ -42,7 +42,7 @@ target_compile_features(nemi_vivid_asset PUBLIC cxx_std_20)
 # wardrobe assembly, LOD build and the MetaHuman adapter. Studio and the MCP
 # human_* operations use it; game runtime does not need it.
 add_library(nemi_vivid_human STATIC
-    HumanPreview.cpp HumanCreatorSession.cpp HumanImport.cpp HumanWardrobe.cpp HumanLod.cpp MetaHumanAdapter.cpp MorphLod.cpp
+    HumanPreview.cpp HumanCreatorSession.cpp HumanEdits.cpp HumanShow.cpp HumanImport.cpp HumanWardrobe.cpp HumanLod.cpp MetaHumanAdapter.cpp MorphLod.cpp
     SculptPick.cpp SkinWeights.cpp RigEdits.cpp LodMapping.cpp ScalpSkinning.cpp ActorMouth.cpp
     HumanWalkPreview.cpp HumanStudioLighting.cpp HumanStudioRenderer.cpp SculptDraw.cpp
     SculptSent.cpp SculptSentRenderer.cpp HumanIdleFace.cpp)

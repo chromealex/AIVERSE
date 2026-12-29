@@ -22,12 +22,7 @@ inline bool sunVsmSamePoint(float3 a,float3 b) {
 }
 struct SunVsmWorldBounds {
     float3 lo{},hi{};
-    bool valid() const {
-        return sunVsmFinitePoint(lo)&&sunVsmFinitePoint(hi)&&
-            lo.x<=hi.x&&lo.y<=hi.y&&lo.z<=hi.z&&
-            std::max({std::abs(lo.x),std::abs(lo.y),std::abs(lo.z),
-                      std::abs(hi.x),std::abs(hi.y),std::abs(hi.z)})<=kSunVsmFiniteWorldLimit;
-    }
+    bool valid() const;
 };
 // The box around `local` moved by an affine matrix. False if either is not valid.
 bool sunVsmMoveBounds(const SunVsmWorldBounds& local,const mat4& world,SunVsmWorldBounds& out);
@@ -37,26 +32,13 @@ bool sunVsmMoveBounds(const SunVsmWorldBounds& local,const mat4& world,SunVsmWor
 // builder; never publish a partial envelope after an omitted source.
 class SunVsmEnvelopeBuilder {
 public:
-    bool append(const SunVsmWorldBounds& local,const mat4& world=mat4{}) {
-        if(failed_)return false;
-        SunVsmWorldBounds b;
-        if(count_>=65536||!sunVsmMoveBounds(local,world,b))return reject();
-        if(count_){bounds_.lo=min3(bounds_.lo,b.lo);bounds_.hi=max3(bounds_.hi,b.hi);}
-        else bounds_=b;
-        ++count_;return true;
-    }
+    bool append(const SunVsmWorldBounds& local,const mat4& world=mat4{});
     bool reject(){failed_=true;return false;}
-    bool finish(SunVsmWorldBounds& out)const{
-        if(failed_||!count_||!bounds_.valid())return false;
-        // A composed node transform can round differently than a model AABB
-        // transformed in two steps. Keep a centimetre of conservative slack.
-        const float3 margin{.01f,.01f,.01f},limit{kSunVsmFiniteWorldLimit,kSunVsmFiniteWorldLimit,kSunVsmFiniteWorldLimit};
-        out={max3(bounds_.lo-margin,limit*-1.f),min3(bounds_.hi+margin,limit)};return out.valid();
-    }
-    size_t count()const{return count_;}
+    bool finish(SunVsmWorldBounds& out)const;
+    size_t count()const{return size_t(count_);}
 private:
     SunVsmWorldBounds bounds_{};
-    size_t count_=0;
+    int count_=0;
     bool failed_=false;
 };
 struct SunVsmProjection {

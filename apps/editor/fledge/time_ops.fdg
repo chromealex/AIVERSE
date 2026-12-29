@@ -1,0 +1,286 @@
+// The debugger that goes back in time, for agents and the panel «Time Travel»: a replay of the project at any of its ticks, what its state is
+// there, and where two runs part. The replays are open in the host, apps/editor/core/TimeTravelOps.cpp.
+use game_data as data
+use ops
+
+const _TO_END = 4294967295
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "time."+what, with)
+
+fn _object(names: [str], items: [data.Node]) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(names) { data.put(out, names[i], items[i]) }
+	return out
+}
+
+fn _limited(a: ops.Ask, key: str, otherwise, least, most: long) -> data.Node {
+	return ops.whole_node(min(max(ops.whole_param(a, key, otherwise), least), most))
+}
+
+fn _tick(a: ops.Ask, key: str, otherwise: long) -> data.Node = _limited(a, key, otherwise, 0, _TO_END)
+
+fn _text(a: ops.Ask, key: str) -> data.Node = data.text_of(ops.text_param(a, key, ""))
+
+// The level of detail that a state is read with.
+fn _detail(a: ops.Ask) -> data.Node = data.number_of(ops.whole_param(a, "detail", 2)>=2 ? 2 : 1)
+
+fn _put_all(to, from: data.Node, names: [str]) {
+	for name in names { if data.has_name(from, name) { data.put(to, name, data.member(from, name)) } }
+}
+
+// The state of the debugger: `now` has the replay in hand as "a" and the one compared with it as "b".
+fn _status(now: data.Node) -> data.Node {
+	let a = data.member(now, "a")
+	let out = _object(["open"], [ops.truth(a.kind==data.OBJECT)])
+	if a.kind!=data.OBJECT { return out }
+	_put_all(out, a, ["replay", "tick", "endTick", "tickRate", "checksum", "recordedChecksum"])
+	if data.has_name(a, "recordedChecksum") {
+		data.put(out, "matchesRecording", ops.truth(data.text_in(a, "recordedChecksum", "")==data.text_in(a, "checksum", "")))
+	}
+	_put_all(out, a, ["keyframes", "commandsHere", "numericMode"])
+	let b = data.member(now, "b")
+	if b.kind==data.OBJECT {
+		let other = data.new_object()
+		_put_all(other, b, ["replay", "tick", "endTick", "checksum"])
+		let same = data.member(b, "tick").text==data.member(a, "tick").text&&data.text_in(b, "checksum", "")==data.text_in(a, "checksum", "")
+		data.put(other, "equal", ops.truth(same))
+		data.put(out, "compare", other)
+	}
+	return out
+}
+
+const _MOST_CHECKS = 400
+const _MOST_TICKS = 2000
+
+// What a line of time shows: some of the recorded checksums, and the ticks with commands.
+fn _timeline(line: data.Node) -> data.Node {
+	let checks = data.new_list()
+	let all = data.member(line, "checks").items
+	let step = max(1, (len(all)+_MOST_CHECKS-1)/_MOST_CHECKS)
+	for i in 0..(len(all)+step-1)/step { push(checks.items, all[i*step]) }
+	let ticks = data.new_list()
+	let commands = data.member(line, "commands").items
+	for i in 0..len(commands) {
+		if len(ticks.items)==_MOST_TICKS { break }
+		if i==0||commands[i].text!=commands[i-1].text { push(ticks.items, commands[i]) }
+	}
+	return _object(["checkpoints", "commandTicks", "commands"], [checks, ticks, data.number_of(len(commands))])
+}
+
+// Where two runs part; `limit`: how many sections of the state to name.
+fn _parting(found: data.Node, limit: int) -> data.Node {
+	let out = data.new_object()
+	_put_all(out, found, ["comparable", "problem", "diverged", "tick", "lastEqualTick", "comparedTicks", "checksumA", "checksumB"])
+	if !data.has_name(found, "sections") { return out }
+	let all = data.member(found, "sections")
+	let shown = data.new_list()
+	for one in all.items[0..min(limit, len(all.items))] { push(shown.items, one) }
+	data.put(out, "differingSections", data.number_of(len(all.items)))
+	data.put(out, "sections", shown)
+	data.put(out, "summary", data.member(found, "summary"))
+	return out
+}
+
+// ---- operations
+
+fn _open(a: ops.Ask) -> data.Node! {
+	let now = ops.answer(a)??data.nothing()
+	if now.kind==data.NOTHING {
+		return _ask("open", _object(["replay", "compare", "every"], [_text(a, "replay"), _text(a, "compare"), _limited(a, "keyframeInterval", 100, 1, 100000)]))
+	}
+	let out = _status(now)
+	data.put(out, "timeline", _timeline(data.member(now, "line")))
+	return ops.result(out)
+}
+
+fn _state_of(a: ops.Ask) -> data.Node! {
+	let now = ops.answer(a)??data.nothing()
+	if now.kind==data.NOTHING { return _ask("status", ops.truth(ops.flag_param(a, "timeline"))) }
+	let out = _status(now)
+	if data.has_name(now, "line") { data.put(out, "timeline", _timeline(data.member(now, "line"))) }
+	return ops.result(out)
+}
+
+fn _seek(a: ops.Ask) -> data.Node! {
+	if let now = ops.answer(a) { return ops.result(_status(now)) }
+	if ops.has_param(a, "tick") { return _ask("seek", _object(["tick"], [_tick(a, "tick", 0)])) }
+	return _ask("seek", _object(["delta"], [ops.whole_node(ops.whole_param(a, "delta", 1))]))
+}
+
+fn _close(a: ops.Ask) -> data.Node! {
+	if let now = ops.answer(a) { return ops.result(_status(now)) }
+	return _ask("close", data.nothing())
+}
+
+fn _state(a: ops.Ask) -> data.Node! {
+	if let found = ops.answer(a) { return ops.result(found) }
+	return _ask("state", _object(["other", "detail", "filter", "offset", "limit", "values"], [
+		ops.truth(ops.text_param(a, "replay", "a")=="b"),
+		_detail(a),
+		_text(a, "filter"),
+		ops.whole_node(max(ops.whole_param(a, "offset", 0), long(0))),
+		_limited(a, "limit", 100, 1, 2000),
+		_limited(a, "maxValues", 48, 0, 4096),
+	]))
+}
+
+fn _commands(a: ops.Ask) -> data.Node! {
+	if let found = ops.answer(a) { return ops.result(found) }
+	let with = _object(["limit"], [_limited(a, "limit", 200, 1, 5000)])
+	for key in ["from", "to"] { if ops.has_param(a, key) { data.put(with, key, _tick(a, key, 0)) } }
+	return _ask("commands", with)
+}
+
+fn _find(a: ops.Ask) -> data.Node! {
+	let found = ops.answer(a)??data.nothing()
+	if found.kind==data.NOTHING {
+		return _ask("part", _object(["from", "to", "stride", "detail"], [_tick(a, "from", 0), _tick(a, "to", _TO_END), _tick(a, "stride", 1), _detail(a)]))
+	}
+	let out = _parting(data.member(found, "found"), int(min(max(ops.whole_param(a, "limit", 50), long(1)), long(1000))))
+	data.put(out, "status", _status(found))
+	return ops.result(out)
+}
+
+fn _write_trace(a: ops.Ask) -> data.Node! {
+	let made = ops.answer(a)??data.nothing()
+	if made.kind==data.NOTHING {
+		let with = _object(["out", "from", "to"], [_text(a, "out"), _tick(a, "from", 0), _tick(a, "to", _TO_END)])
+		if data.member(a.params, "label").kind==data.TEXT { data.put(with, "label", _text(a, "label")) }
+		return _ask("trace", with)
+	}
+	return ops.result(_object(["ok", "startTick", "ticks", "status"], [
+		ops.truth(true), data.member(made, "start"), data.member(made, "ticks"), _status(made),
+	]))
+}
+
+fn _compare_trace(a: ops.Ask) -> data.Node! {
+	let found = ops.answer(a)??data.nothing()
+	if found.kind==data.NOTHING { return _ask("compare", _object(["trace", "report"], [_text(a, "trace"), _text(a, "reportOut")])) }
+	let out = _parting(data.member(found, "found"), 0)
+	_put_all(out, found, ["traceLabel", "traceBuild", "report"])
+	data.put(out, "status", _status(found))
+	return ops.result(out)
+}
+
+fn _check_restore(a: ops.Ask) -> data.Node! {
+	let saves = ops.text_param(a, "kind", "snapshot")=="save"
+	let made = ops.answer(a)??data.nothing()
+	if made.kind==data.NOTHING {
+		return _ask("restore", _object(["replay", "saves", "every", "window", "to"], [
+			_text(a, "replay"), ops.truth(saves), _tick(a, "every", 100), _tick(a, "window", 20), _tick(a, "to", _TO_END),
+		]))
+	}
+	let out = _object(["ok", "kind", "restores"], [data.member(made, "ok"), data.text_of(saves ? "save" : "snapshot"), data.member(made, "restores")])
+	_put_all(out, made, ["problem"])
+	let found = data.member(made, "found")
+	if data.member(found, "diverged").text=="true" {
+		data.put(out, "restoredAt", data.member(made, "restoredAt"))
+		data.put(out, "divergence", _parting(found, 50))
+	} else { data.put(out, "checkedTicks", data.member(made, "checked")) }
+	return ops.result(out)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "timetravel_open",
+			about: "Open a project replay (.rpl: a lockstep server replay, a client recording, a desync replay or an nemi_headless "+
+				"--record file) in the time-travel debugger, at tick 0. 'compare' opens a second replay of the same match (same "+
+				"data and seed) to find where the two runs part (timetravel_find_divergence). Returns the status and the "+
+				"timeline (recorded checkpoints, ticks with commands). Refuses replays this build cannot reproduce. Nothing is "+
+				"saved.",
+			schema: @"{""properties"":{""replay"":{""type"":""string""},""compare"":{""type"":""string""},"+
+				@"""keyframeInterval"":{""type"":""integer"",""minimum"":1}},""required"":[""replay""]}",
+			needs: "",
+			run: _open,
+		},
+		ops.Op {
+			name: "timetravel_status",
+			about: "The time-travel debugger's state: open replay, current tick, end tick, checksum here and the recorded checksum "+
+				"when the replay has a checkpoint at this tick (matchesRecording), keyframes, commands at this tick, and the "+
+				"compared replay's checksum at the same tick. 'timeline' adds the recorded checkpoints and command ticks.",
+			schema: @"{""properties"":{""timeline"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _state_of,
+		},
+		ops.Op {
+			name: "timetravel_seek",
+			about: "Move the debugger to 'tick' or by 'delta' ticks (negative = back). Back restores the nearest keyframe and "+
+				"re-runs the ticks after it; forward steps. The compared replay moves to the same tick. Returns the status.",
+			schema: @"{""properties"":{""tick"":{""type"":""integer"",""minimum"":0},""delta"":{""type"":""integer""}}}",
+			needs: "",
+			run: _seek,
+		},
+		ops.Op {
+			name: "timetravel_state",
+			about: "The simulation state at the debugger's tick: the sections of the checksum pass (sim.*, game.*, "+
+				"ecs.persistent.*; detail 2 adds one section per entity) with every hashed value and the component it belongs to "+
+				"(Unit, Transform, Combat, ... where the module names them). 'filter' keeps sections whose name or entity id "+
+				"contains the text; 'replay': 'b' reads the compared replay. Paged by offset/limit; values per section capped by "+
+				"maxValues.",
+			schema: @"{""properties"":{""detail"":{""type"":""integer"",""enum"":[1,2]},""filter"":{""type"":""string""},"+
+				@"""offset"":{""type"":""integer"",""minimum"":0},""limit"":{""type"":""integer"",""minimum"":1},"+
+				@"""maxValues"":{""type"":""integer"",""minimum"":0},""replay"":{""type"":""string"",""enum"":[""a"",""b""]}}}",
+			needs: "",
+			run: _state,
+		},
+		ops.Op {
+			name: "timetravel_commands",
+			about: "Recorded commands (player inputs) of the open replay that execute in [from, to] (default: the current tick): "+
+				"tick, player, type, units, target, param. At most 'limit' entries.",
+			schema: @"{""properties"":{""from"":{""type"":""integer"",""minimum"":0},""to"":{""type"":""integer"",""minimum"":0},"+
+				@"""limit"":{""type"":""integer"",""minimum"":1}}}",
+			needs: "",
+			run: _commands,
+		},
+		ops.Op {
+			name: "timetravel_find_divergence",
+			about: "Find the first tick where the open replay (A) and the compared replay (B, timetravel_open 'compare') differ: "+
+				"both are stepped side by side comparing checksums every 'stride' ticks, then narrowed to the exact tick, where "+
+				"the state is diffed: the sections, entities, components and first differing value. Both replays stay at that "+
+				"tick.",
+			schema: @"{""properties"":{""from"":{""type"":""integer"",""minimum"":0},""to"":{""type"":""integer"",""minimum"":0},"+
+				@"""stride"":{""type"":""integer"",""minimum"":1},""detail"":{""type"":""integer"",""enum"":[1,2]},"+
+				@"""limit"":{""type"":""integer"",""minimum"":1}}}",
+			needs: "",
+			run: _find,
+		},
+		ops.Op {
+			name: "timetravel_trace_write",
+			about: "Write this machine's checksum of every tick of the open replay (a .trace file, project-relative 'out') so "+
+				"another machine can find the exact tick where its run of the same replay differs (timetravel_trace_compare).",
+			schema: @"{""properties"":{""out"":{""type"":""string""},""from"":{""type"":""integer"",""minimum"":0},"+
+				@"""to"":{""type"":""integer"",""minimum"":0},""label"":{""type"":""string""}},""required"":[""out""]}",
+			needs: "",
+			run: _write_trace,
+		},
+		ops.Op {
+			name: "timetravel_trace_compare",
+			about: "Compare this machine's run of the open replay with another machine's checksum trace (project-relative 'trace'): "+
+				"the exact first divergent tick. The debugger stays there; with 'reportOut' a desync report with values is "+
+				"written at that tick, to diff with the other machine's report at the same tick (lockstep_desync_diff).",
+			schema: @"{""properties"":{""trace"":{""type"":""string""},""reportOut"":{""type"":""string""}},""required"":[""trace""]}",
+			needs: "",
+			run: _compare_trace,
+		},
+		ops.Op {
+			name: "timetravel_restore_check",
+			about: "Hidden-state check on a project replay: run it straight and, every 'every' ticks, restore a second simulation "+
+				"from that state ('kind' snapshot = rollback / seeking restore, save = save-state round trip) and step both "+
+				"'window' ticks. Reports the first restore whose continuation differs, the tick and what differs (state kept "+
+				"outside the snapshot or the save). Does not touch the open debugger session.",
+			schema: @"{""properties"":{""replay"":{""type"":""string""},""kind"":{""type"":""string"",""enum"":[""snapshot"","+
+				@"""save""]},""every"":{""type"":""integer"",""minimum"":1},""window"":{""type"":""integer"",""minimum"":1},"+
+				@"""to"":{""type"":""integer"",""minimum"":0}},""required"":[""replay""]}",
+			needs: "",
+			run: _check_restore,
+		},
+		ops.Op {
+			name: "timetravel_close",
+			about: "Close the time-travel debugger's replays and free their keyframes.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _close,
+		},
+	]
+}
