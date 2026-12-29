@@ -665,6 +665,11 @@ but still go on. Particles of a graph that are made again no longer start with t
   longer repeats an error of the one before. 2,400 random scenarios with refusals, no other difference, 1.09 times the time (to do); the process has
   the same size after 4,000 and 9,000 frames.
 
+- `fx_playback.fdg` plays the effects of the graphics card for cues (`SpectraFxHybridPlayback.h`, `HybridPlayback.cpp`): with a key or once for a time,
+  alone or in pools that alike ones share, bounds of all particles, what goes on when a pool or the graphics card fails, and what waits until the
+  graphics card is done with it. C++ owns the emitters and pools, names and settings. 3,300 random scenarios with refusals: no difference, the same time,
+  the same size of the process after 9,000 frames.
+
 Memory: the objects above answer in rounds that free what an operation makes (docs/fledge-in-engine.md, "Objects"). Until stage 40 they did not: a
 question to C++ went through a function value, and an object of the graph particles or of the pool grew with each frame. Now questions go through
 `engine/fledge/AskDoor.h`, and the process has the same size after 12,000 frames of the pool and 5,000 pictures of the particle system.
