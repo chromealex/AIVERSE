@@ -20,7 +20,9 @@
 #include "RaidOps.h"
 #include "RoadOps.h"
 #include "RouteOps.h"
+#include "ScenarioOps.h"
 #include "SchemaOps.h"
+#include "SimTools.h"
 #include "SoundGenOps.h"
 #include "StrategicOps.h"
 #include "StudioPlugin.h"
@@ -134,6 +136,7 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = tileAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = waterAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = campaignAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = scenarioAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = schemaAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = buildingAnswer(ws, what, with)) return *std::move(answer);
     return askScript(ws, what, with);
@@ -308,7 +311,7 @@ void registerFledgeOps(Workspace& ws, const char* group) {
             tell(ws, step);
             return out;
         };
-        Workspace::Op made{std::move(op.name), std::move(op.about), Json::parse(op.schema), run, op.needs == "window"};
+        Workspace::Op made{std::move(op.name), withSimNames(std::move(op.about)), Json::parse(op.schema), run, op.needs == "window"};
         if (op.needs.starts_with("simulation")) registerNativeSimulationCheck(ws, std::move(made));
         else ws.registerOp(std::move(made));
     }

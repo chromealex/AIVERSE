@@ -82,6 +82,7 @@ use replay_presets
 use replays
 use resource_repair as repair
 use sound_ops
+use scenario_ops
 use schema_ops
 use strategic_ops
 use studio_plugins
@@ -1532,6 +1533,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"replay_presets" => replay_presets.table()
 		"sound" => sound_ops.table()
 		"sound_rules" => sound_ops.rules()
+		"scenario" => scenario_ops.table()
 		"schema" => schema_ops.table()
 		"schema_rules" => schema_ops.rules()
 		"strategic" => strategic_ops.table()

@@ -144,6 +144,10 @@ void SimRefs::resolve(const Json& ref, std::vector<Entity>& out) const {
     if (ref.isNumber()) { out.push_back(Entity::fromPacked(uint64_t(ref.integer()))); return; }
     if (ref.isString()) {
         auto it = ids.find(ref.str());
+        if (const auto group = groups.find(ref.str()); it == ids.end() && group != groups.end()) {
+            out.insert(out.end(), group->second.begin(), group->second.end());
+            return;
+        }
         if (it == ids.end()) throw std::runtime_error("unknown object id '" + ref.str() + "'");
         out.push_back(it->second);
         return;
@@ -204,6 +208,16 @@ const char* kCommandHelp =
     "'phase' tap (default) / press / release / cancel, 'dir' [x, z] the button's stick, 'distance' 0..1 of the range; "
     "'escape': true sends the escape destination ('at', or 'dir' + 'distance' of the budget). "
     "progression (rules progression level-up offers): 'op' choose / reroll / close / open, 'card' (1-based) of the open offer.";
+
+std::string withSimNames(std::string text) {
+    const auto put = [&text](std::string_view name, const std::string& words) {
+        if (const size_t at = text.find(name); at != std::string::npos) text.replace(at, name.size(), words);
+    };
+    put("{commands}", commandNames());
+    put("{command help}", kCommandHelp);
+    put("{events}", simEventNames());
+    return text;
+}
 
 const char* commandSchemaProps() {
     return R"("command": {"type": "string"}, "player": {"type": "integer"},
