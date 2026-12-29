@@ -86,7 +86,7 @@ fn sound[T: real.Real](g: Net[T]) -> bool {
 }
 
 // The block of the first track of each train, or nothing if two would share one.
-fn placed[T: real.Real](g: Net[T]) -> [long] {
+fn poses[T: real.Real](g: Net[T]) -> [long] {
 	if !sound(g) { return [-1] }
 	let out: [long] = []
 	for i in 0..len(g.trains)/TRAIN {

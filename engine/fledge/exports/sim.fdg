@@ -1077,8 +1077,8 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 }
 @export(nemi_fdg_structures_sound_box) fn structures_sound_box(n: [real.Fix]) -> bool = structures.sound_box(n, 0)
 @export(nemi_fdg_structures_sound_piece) fn structures_sound_piece(words: [long], n: [real.Fix], halves: [int]) -> bool = structures.sound_piece(words, n, halves, 0)
-@export(nemi_fdg_structures_sound) fn structures_sound(words: [long], n: [real.Fix], halves: [int], rubble: [long], m: [real.Fix], next, next_rubble: long) -> bool = structures.sound(words, n, halves, rubble, m, next, next_rubble)
-@export(nemi_fdg_structures_sound_rules) fn structures_sound_rules(c: [real.Fix], pieces, rubble: long) -> bool = structures.sound_rules(c, pieces, rubble)
+@export(nemi_fdg_structures_sound) fn structures_sound(words: [long], n: [real.Fix], halves: [int], fallen: [long], m: [real.Fix], next, next_fallen: long) -> bool = structures.sound(words, n, halves, fallen, m, next, next_fallen)
+@export(nemi_fdg_structures_sound_rules) fn structures_sound_rules(c: [real.Fix], pieces, fallen: long) -> bool = structures.sound_rules(c, pieces, fallen)
 @export(nemi_fdg_structures_touch) fn structures_touch(a, b: [real.Fix], near: real.Fix) -> bool = structures.touch(a, 0, b, 0, near)
 @export(nemi_fdg_structures_gap) fn structures_gap(box, at: [real.Fix]) -> real.Fix = structures.gap(box, 0, at[0], at[1], at[2])
 @export(nemi_fdg_structures_held) fn structures_held(n: [real.Fix], halves: [int], near: real.Fix, marks: [u8]) {
@@ -1087,12 +1087,12 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_structures_part) fn structures_part(box: [real.Fix], x, y, z, across, up, along: int, out: [real.Fix]) {
 	structures.part(box, 0, x, y, z, across, up, along, out)
 }
-@export(nemi_fdg_structures_strike) fn structures_strike(words: [long], n: [real.Fix], halves: [int], hits: [long], h: [real.Fix], next, next_rubble, rubble, most, most_rubble: long) -> [long] = structures.strike(words, n, halves, hits, h, next, next_rubble, rubble, most, most_rubble)
+@export(nemi_fdg_structures_strike) fn structures_strike(words: [long], n: [real.Fix], halves: [int], hits: [long], h: [real.Fix], next, next_rubble, fallen, most, most_rubble: long) -> [long] = structures.strike(words, n, halves, hits, h, next, next_rubble, fallen, most, most_rubble)
 @export(nemi_fdg_structures_fall) fn structures_fall(c: [real.Fix], dt: real.Fix, tick, lasts: long, n: [real.Fix], halves: [u32], marks: [u8]) -> [long] = structures.fall(c, dt, tick, lasts, n, halves, marks)
 @export(nemi_fdg_structures_sound_box_float) fn structures_sound_box_float(n: [real.Float]) -> bool = structures.sound_box(n, 0)
 @export(nemi_fdg_structures_sound_piece_float) fn structures_sound_piece_float(words: [long], n: [real.Float], halves: [int]) -> bool = structures.sound_piece(words, n, halves, 0)
-@export(nemi_fdg_structures_sound_float) fn structures_sound_float(words: [long], n: [real.Float], halves: [int], rubble: [long], m: [real.Float], next, next_rubble: long) -> bool = structures.sound(words, n, halves, rubble, m, next, next_rubble)
-@export(nemi_fdg_structures_sound_rules_float) fn structures_sound_rules_float(c: [real.Float], pieces, rubble: long) -> bool = structures.sound_rules(c, pieces, rubble)
+@export(nemi_fdg_structures_sound_float) fn structures_sound_float(words: [long], n: [real.Float], halves: [int], fallen: [long], m: [real.Float], next, next_fallen: long) -> bool = structures.sound(words, n, halves, fallen, m, next, next_fallen)
+@export(nemi_fdg_structures_sound_rules_float) fn structures_sound_rules_float(c: [real.Float], pieces, fallen: long) -> bool = structures.sound_rules(c, pieces, fallen)
 @export(nemi_fdg_structures_touch_float) fn structures_touch_float(a, b: [real.Float], near: real.Float) -> bool = structures.touch(a, 0, b, 0, near)
 @export(nemi_fdg_structures_gap_float) fn structures_gap_float(box, at: [real.Float]) -> real.Float = structures.gap(box, 0, at[0], at[1], at[2])
 @export(nemi_fdg_structures_held_float) fn structures_held_float(n: [real.Float], halves: [int], near: real.Float, marks: [u8]) {
@@ -1101,17 +1101,17 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_structures_part_float) fn structures_part_float(box: [real.Float], x, y, z, across, up, along: int, out: [real.Float]) {
 	structures.part(box, 0, x, y, z, across, up, along, out)
 }
-@export(nemi_fdg_structures_strike_float) fn structures_strike_float(words: [long], n: [real.Float], halves: [int], hits: [long], h: [real.Float], next, next_rubble, rubble, most, most_rubble: long) -> [long] = structures.strike(words, n, halves, hits, h, next, next_rubble, rubble, most, most_rubble)
+@export(nemi_fdg_structures_strike_float) fn structures_strike_float(words: [long], n: [real.Float], halves: [int], hits: [long], h: [real.Float], next, next_rubble, fallen, most, most_rubble: long) -> [long] = structures.strike(words, n, halves, hits, h, next, next_rubble, fallen, most, most_rubble)
 @export(nemi_fdg_structures_fall_float) fn structures_fall_float(c: [real.Float], dt: real.Float, tick, lasts: long, n: [real.Float], halves: [u32], marks: [u8]) -> [long] = structures.fall(c, dt, tick, lasts, n, halves, marks)
 
 // Trains: rails.fdg for engine/mechanics/Railways.h.
 @export(nemi_fdg_rails_sound_tracks) fn rails_sound_tracks(words: [long], n: [real.Fix]) -> bool = rails.sound_tracks(words, n)
 @export(nemi_fdg_rails_sound) fn rails_sound(words: [long], n: [real.Fix], trains: [long], t: [real.Fix], route: [long]) -> bool = rails.sound(rails.Net { words, n, trains, t, route })
-@export(nemi_fdg_rails_placed) fn rails_placed(words: [long], n: [real.Fix], trains: [long], t: [real.Fix], route: [long]) -> [long] = rails.placed(rails.Net { words, n, trains, t, route })
+@export(nemi_fdg_rails_placed) fn rails_placed(words: [long], n: [real.Fix], trains: [long], t: [real.Fix], route: [long]) -> [long] = rails.poses(rails.Net { words, n, trains, t, route })
 @export(nemi_fdg_rails_step) fn rails_step(words: [long], n: [real.Fix], trains: [long], t: [real.Fix], route, s: [long], y: [real.Fix], blocks: [long], tick: long, dt: real.Fix) -> [long] = rails.step(rails.Net { words, n, trains, t, route }, s, y, blocks, tick, dt)
 @export(nemi_fdg_rails_sound_tracks_float) fn rails_sound_tracks_float(words: [long], n: [real.Float]) -> bool = rails.sound_tracks(words, n)
 @export(nemi_fdg_rails_sound_float) fn rails_sound_float(words: [long], n: [real.Float], trains: [long], t: [real.Float], route: [long]) -> bool = rails.sound(rails.Net { words, n, trains, t, route })
-@export(nemi_fdg_rails_placed_float) fn rails_placed_float(words: [long], n: [real.Float], trains: [long], t: [real.Float], route: [long]) -> [long] = rails.placed(rails.Net { words, n, trains, t, route })
+@export(nemi_fdg_rails_placed_float) fn rails_placed_float(words: [long], n: [real.Float], trains: [long], t: [real.Float], route: [long]) -> [long] = rails.poses(rails.Net { words, n, trains, t, route })
 @export(nemi_fdg_rails_step_float) fn rails_step_float(words: [long], n: [real.Float], trains: [long], t: [real.Float], route, s: [long], y: [real.Float], blocks: [long], tick: long, dt: real.Float) -> [long] = rails.step(rails.Net { words, n, trains, t, route }, s, y, blocks, tick, dt)
 
 // Seats, damage and roads of vehicles: vehicle_seats.fdg, vehicle_harm.fdg and road_grip.fdg for engine/mechanics/VehicleSeats.h, VehicleDamage.h and
