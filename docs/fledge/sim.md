@@ -132,6 +132,10 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Traces of those who move, on the plane and on planets | `trails.fdg` | `nemilib/world/ImprintTrails.h`, `ImprintSurfaceTrails.h` |
 | Switches and things of circuits | `switches.fdg` | `nemilib/world/CircuitDevices.h` |
 | Regions as rectangles on the plane and on planets, the drift of water between cells | `region_places.fdg` | `nemilib/world/EvolveArea.h`, `EvolveSimulationLod.h`, `EvolveSurfaceRegions.h`, `EvolvePlanetNutrients.h` |
+| What people do once they know something | `society.fdg` | `nemilib/world/SocietyNpcTriggers.h` |
+| Flames that take oxygen and give smoke; gases that rise and sink; the pull on grains and soft bodies | `aether.fdg`, `local_pull.fdg` | `nemilib/world/AetherPhysisBridge.h`, `AetherPhysisStratification.h`, `WorldProcessGravity.h` |
+| Shots without physics, bounces; areas shown on the ground | `homing_shots.fdg`, `area_marks.fdg` | `engine/mechanics/EcsKinematicProjectileSystems.h`, `EcsProjectileSystems.h`, `TelegraphDecals.h` |
+| Loads of bodies on snow | `snow_loads.fdg` | `engine/world/PhysisSnowBox3D.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
 games open.
@@ -182,6 +186,10 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Traces, things and switches of circuits: one of 4 | 51, 24, 32 ns | 36, 14, 29 ns |
 | The same: one of 2000 | 188, 25, 200 ns | 21, 3.0, 3.6 ns |
 | Traces on a planet: one of 300; a region at a place | 1.43, 0.42 us | 1.05, 0.44 us |
+| Triggers of news, fires in gas, layers of gas: one of 4 | 29, 29, 420 ns | 15, 31, 341 ns |
+| The same: one of 2000 | 31, 24, 311 ns | 6.7, 8.9, 222 ns |
+| Shots without physics: one of 4, one of 2000, one alone | 14, 11, 4.5 ns | 30, 16, 20 ns: to speed up |
+| A circle on the ground, 48 parts, two layers | 2.2 us | 1.6 us |
 | 40 ticks of a building that breaks, with the checks of a random test | 657 us | 261 us |
 | 60 ticks of wounds, 120 of trains, with the checks of a random test | 133 us, 56 us | 176 us, 66 us: the way from C++ |
 | Damage, seats, grip of a vehicle, a random test of each | 30 us, 26 us, 12 us | 50 us, 36 us, 15 us: the way from C++ |

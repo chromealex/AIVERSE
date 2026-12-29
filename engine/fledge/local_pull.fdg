@@ -1,0 +1,50 @@
+// The pull of PHYSIS in the frame of a place, east, up and south, for grains and soft bodies (nemilib/world/WorldProcessGravity.h).
+use real
+use space
+
+const MOST: long = 600 // PHYSIS holds each number to 200, a turned frame can add them up
+const MOST_PUSH: long = 1000
+
+const NONE = 0
+const DOWN = 1
+const UP = 2
+const LEFT = 3
+const RIGHT = 4
+
+// Not a number is out of bounds as well.
+fn _in[T: real.Real](v: T) -> bool {
+	let most = real.whole(v, MOST)
+	return (v<most||v==most)&&(real.minus(most)<v||real.minus(most)==v)
+}
+fn sound[T: real.Real](p: space.Three[T]) -> bool = _in(p.x)&&_in(p.y)&&_in(p.z)
+
+// Where grains in an upright field, which looks south, fall: along the larger of the two numbers. NONE up to `calm`, -1 if something is wrong.
+fn falls[T: real.Real](p: space.Three[T], calm: T) -> int {
+	let zero = real.whole(calm, 0)
+	if !sound(p)||calm<zero { return -1 }
+	let x = real.size(p.x)
+	let y = real.size(p.y)
+	let more = real.most(x, y)
+	if more<calm||more==calm { return NONE }
+	if !(y<x) { return p.y<zero ? DOWN : UP }
+	return p.x<zero ? LEFT : RIGHT
+}
+
+// The push of a tick in whole numbers, `scale` for each metre in a second and second. False if something is wrong.
+fn push[T: real.Real](p: space.Three[T], scale: T, out: [long]) -> bool {
+	if !sound(p)||scale<real.whole(scale, 0)||real.whole(scale, MOST_PUSH)<scale { return false }
+	out[0] = real.cut(p.x*scale)
+	out[1] = real.cut(p.y*scale)
+	out[2] = real.cut(p.z*scale)
+	return true
+}
+
+fn _pull(x, y, z: long) -> space.Three[real.Fix] = space.Three { x: real.Fix { raw: x*65536 }, y: real.Fix { raw: y*65536 }, z: real.Fix { raw: z*65536 } }
+
+test "grains fall along the larger pull" {
+	let calm = real.Fix { raw: 65536 }
+	assert falls(_pull(1, -9, 0), calm)==DOWN
+	assert falls(_pull(-12, -9, 0), calm)==LEFT
+	assert falls(_pull(1, 1, 9), calm)==NONE
+	assert falls(_pull(601, 0, 0), calm)==-1
+}

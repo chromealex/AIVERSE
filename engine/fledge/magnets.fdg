@@ -14,10 +14,13 @@ struct Pair[T] {
 	first, second: T // their answers
 }
 
+// What is not a number is not between.
+fn _between[T: real.Real](v, low, high: T) -> bool = (low<v||low==v)&&(v<high||v==high)
+
 fn sound[T: real.Real](m: Magnet[T]) -> bool {
 	let one = real.whole(m.reach, 1)
 	let least = real.ratio(one, 1, 1000)
-	return abs(m.pole)<=1&&!(m.answer<real.whole(one, 0))&&!(one<m.answer)&&!(m.reach<least)&&!(real.whole(one, 10000)<m.reach)&&!(m.strongest<least)&&!(real.whole(one, 1000000)<m.strongest)
+	return abs(m.pole)<=1&&_between(m.answer, real.whole(one, 0), one)&&_between(m.reach, least, real.whole(one, 10000))&&_between(m.strongest, least, real.whole(one, 1000000))
 }
 
 fn _near[T: real.Real](v, r: T) -> bool = real.minus(r)<v&&v<r
