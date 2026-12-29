@@ -15,6 +15,8 @@ use post_passes
 use post_report
 use post_scene
 use post_store
+use post_traced
+use ray_mirror
 
 fn _store(door: ptr, rows: [long]) -> post_store.Store = post_store.Store { g: gpu.Gpu { door }, rows }
 
@@ -167,6 +169,27 @@ fn _said(d: post_draw.Drawing, drawn: [int], picture: post_draw.Picture) {
 	out[2] = t.drawn
 	out[3] = t.worse
 	return t.why
+}
+
+// ---- reflections with rays, see post_traced.TracedFrom
+
+@export(nemi_fdg_traced_govern) fn traced_govern(before: post_traced.TracedGovernor, v: [f32], t: post_traced.TracedTimes) -> post_traced.TracedGovernor { return post_traced.govern(before, v, t) }
+
+@export(nemi_fdg_traced_paths) fn traced_paths(points: [u8], count: long) -> post_traced.TracedPaths { return post_traced.paths(points, count) }
+
+@export(nemi_fdg_traced) fn traced(
+	door: ptr, rows: [long], pipelines: [int], w: DrawnWith, v, mirror_numbers: [f32], s: post_passes.PassView, a: post_traced.TracedAsk, eye: post_traced.TracedEye,
+	view, before, before_inverse: [f32], scene: ray_mirror.MirrorScene, raster, glow, probes: [f32], grid: ray_mirror.MirrorGrid, lights, cells, order, buffers: [u32],
+	mirror: [long], kernels, smooth: [int], drawn: [int], why: str, program, open: fn(int) -> bool, say: fn(int, str),
+) -> post_traced.TracedDrawn {
+	let d = _drawing(door, rows, pipelines, w)
+	let from = post_traced.TracedFrom {
+		view, before, before_inverse, scene, light: ray_mirror.MirrorLight { raster, glow, probes }, grid, lights, cells, order, buffers, mirror, kernels, smooth,
+		program, open, say
+	}
+	let out = post_traced.trace(d, v, mirror_numbers, s, a, eye, from, why)
+	drawn[0] = d.passes
+	return out
 }
 
 // ---- the last passes

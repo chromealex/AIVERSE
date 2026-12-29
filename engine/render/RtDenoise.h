@@ -18,6 +18,7 @@
 
 #include "../gfx/Gfx.h"
 
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -78,6 +79,7 @@ public:
     // Encodes temporal + a-trous + upsample (inside a frame, outside passes). Swaps im.current.
     bool run(const RtDenoiseView& view, const RtDenoiseInputs& in, RtDenoiseImages& im, RtDenoiseResult& out);
     const std::string& lastError() const { return error_; }
+    std::array<int32_t, 3> kernels() const { return {int32_t(temporal_.id), int32_t(atrous_.id), int32_t(upsample_.id)}; }   // for post_traced.fdg
 private:
     gfx::Device* dev_ = nullptr;
     gfx::ComputeHandle temporal_, atrous_, upsample_;

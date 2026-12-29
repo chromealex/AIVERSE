@@ -1,5 +1,7 @@
 #include "engine/render/PrismaPasses.h"
 #include "PrismaGiven.h"
+#include "RayGiven.h"
+#include "engine/render/RtDenoise.h"
 #include "engine/compute/fledge/DeviceDoor.h"
 #include <bit>
 
@@ -109,6 +111,84 @@ PrismaDrawing::Lens PrismaDrawing::lens(const macro::MacroFocusFrame& frame, con
     eye = {{{uint32_t(e.first)}, {uint32_t(e.second)}}, e.now, n.metered, e.flat, e.near, e.far, e.spot, e.time};
     governor = std::bit_cast<macro::MacroBokehGovernor>(n.governor);
     return {std::bit_cast<macro::MacroFocusPlan>(n.plan), {uint32_t(n.picture)}, n.ms, n.spot, n.taps, n.ceiling, n.compact, n.adapts, n.timed, n.kept, n.metered, n.followed};
+}
+
+void prismaTracedPaths(const std::vector<uint8_t>& points, size_t count, float& share, float& length) {
+    const TracedPaths p = nemi_fdg_traced_paths({const_cast<uint8_t*>(points.data()), int64_t(points.size())}, int64_t(count));
+    share = p.share, length = p.length;
+}
+
+void Prisma::governTraced(RtGovernorView& g, PrismaEffect& e, const PrismaTracedTimes& t) {
+    static_assert(sizeof(RtGovernorView) == sizeof(TracedGovernor) && offsetof(RtGovernorView, seenView) == offsetof(TracedGovernor, seen_view) &&
+                  offsetof(RtGovernorView, known) == offsetof(TracedGovernor, known));
+    TracedTimes times{};
+    times.view = t.view, times.frame = t.frame, times.view_ms = t.viewMs, times.frame_ms = t.frameMs, times.tier = t.tier;
+    times.has_view = t.hasView, times.has_frame = t.hasFrame, times.full = t.full;
+    g = std::bit_cast<RtGovernorView>(nemi_fdg_traced_govern(std::bit_cast<TracedGovernor>(g), {e.values.data(), int64_t(e.values.size())}, times));
+}
+
+PrismaDrawing::Traced PrismaDrawing::traced(const PrismaEffect& e, const PrismaEffect& screen, const PrismaPassView& s, const TracedAsk& a, std::map<uint64_t, Prisma::RtView>& views,
+                                            uint64_t view, RtReflectionPass& rays, RtDenoisePass& smooth, void* self, bool (*program)(void*, int32_t)) const {
+    Call c(*this);
+    Traced out;
+    const auto three = [](float3 v) { return vec3{v.x, v.y, v.z}; };
+    static const RtFrameResources none;
+    const RtFrameResources& from = a.scene ? *a.scene : none;
+    ::TracedAsk t{};
+    t.sun = three(a.lighting.sunDir), t.sun_strength = a.lighting.sunIntensity, t.sun_colour = three(a.lighting.sunColor), t.sky = three(a.lighting.skyColor);
+    t.ground = three(a.lighting.groundColor), t.fog = three(a.lighting.fogColor), t.fog_density = a.lighting.fogDensity, t.distance = from.sceneRayDistance;
+    t.corner_radius = a.cornerRadius, t.picture = id(a.picture), t.depth = id(a.depth), t.surface = id(a.surface), t.surface_width = a.surfaceWidth;
+    t.surface_height = a.surfaceHeight, t.weight = id(a.weight), t.around = id(a.around), t.shine_width = a.shineWidth, t.shine_height = a.shineHeight;
+    t.turn = a.turn, t.governor_off = a.governorOff, t.device_off = a.deviceOff, t.fresh = a.scene != nullptr, t.available = from.available;
+    t.full = a.full, t.screen = a.screen;
+    const auto known = views.find(view);
+    Prisma::RtView v = known != views.end() ? known->second : Prisma::RtView{};
+    TracedEye eye{};
+    eye.at = three(v.previousCameraPos), eye.ahead = three(v.previousForward), eye.frame = v.frame, eye.light = id(v.reflection), eye.distances = id(v.aux);
+    eye.first = id(v.history[0]), eye.second = id(v.history[1]), eye.width = v.width, eye.height = v.height, eye.now = v.current;
+    eye.valid = v.valid, eye.smooth = v.denoiseValid;
+    static_assert(sizeof(RtDenoiseImages) == 16 * sizeof(int32_t) && offsetof(RtDenoiseImages, full) == 40 && offsetof(RtDenoiseImages, current) == 60);
+    std::array<int32_t, 3> kernels{};
+    struct Open {
+        gfx::Device& device;
+        RtReflectionPass& rays;
+        RtDenoisePass& smooth;
+        uint32_t pictures;
+        std::array<int32_t, 3>& kernels;
+        Traced& out;
+    } open{*device, rays, smooth, from.textureCapacity, kernels, out};
+    // Without the lights of LumaWeave if the kernel cannot have them or the author does not want them.
+    const RayScene scene(from, e.get("lumaLights") > 0.5f && rays.lumaShaderAvailable());
+    const TracedDrawn n = nemi_fdg_traced(
+        c.door.door(), c.rows(), c.pipelines(), c.with(), Numbers(&e), Numbers(&screen), given(s), t, eye, Seeing(s), numbers(v.previousViewProj), numbers(v.previousInvViewProj), scene.scene,
+        scene.raster, scene.glow, scene.probes, scene.grid, scene.lights, scene.cells, scene.order, scene.buffers, {rays.state().data(), int64_t(rays.state().size())},
+        {kernels.data(), 3}, {reinterpret_cast<int32_t*>(&v.denoise), 16}, c.out(), fledge::detail::given(from.reason), {program, self},
+        {+[](void* o, int32_t which) {
+             Open& x = *static_cast<Open*>(o);
+             if (which == 0) {
+                 if (x.rays.init(x.device, x.pictures)) return true;
+                 return x.out.why = x.rays.lastError(), false;
+             }
+             if (!x.smooth.init(x.device)) return x.out.whyNoisy = x.smooth.lastError(), false;
+             return x.kernels = x.smooth.kernels(), true;
+         }, &open},
+        {+[](void* o, int32_t which, fl_str why) { (which ? static_cast<Traced*>(o)->whyNoisy : static_cast<Traced*>(o)->why) = text(why); }, &out});
+    c.picture();
+    out.picture = {uint32_t(n.picture)};
+    out.width = n.width, out.height = n.height, out.samples = n.samples, out.bounces = n.bounces, out.askedBounces = n.asked_bounces, out.smoothPasses = n.smooth_passes;
+    out.kernels = n.kernels, out.lights = n.lights, out.scene = n.scene, out.traced = n.traced, out.mixed = n.mixed, out.together = n.together, out.smoothed = n.smoothed;
+    out.reset = n.reset, out.fallsBack = n.falls_back, out.glass = n.glass, out.corners = n.corners, out.shadows = n.shadows;
+    if (n.kept) {
+        const TracedEye& k = n.eye;
+        const auto back = [](vec3 p) { return float3{p.x, p.y, p.z}; };
+        v.previousCameraPos = back(k.at), v.previousForward = back(k.ahead), v.frame = uint32_t(k.frame), v.reflection = {uint32_t(k.light)}, v.aux = {uint32_t(k.distances)};
+        v.history[0] = {uint32_t(k.first)}, v.history[1] = {uint32_t(k.second)}, v.width = k.width, v.height = k.height, v.current = k.now;
+        v.valid = k.valid && n.picture, v.denoiseValid = k.smooth;
+        if (n.picture) v.previousViewProj = s.viewProj, v.previousInvViewProj = s.inverse;
+        else if (n.anew) v.previousViewProj = v.previousInvViewProj = mat4{};
+        views[view] = v;
+    } else if (known != views.end()) known->second.valid = false;
+    return out;
 }
 
 PrismaDrawing::Ended PrismaDrawing::finish(const gfx::PassDesc& out, const Ending& e, gfx::PipelineHandle pipe, std::span<const float> numbers,
