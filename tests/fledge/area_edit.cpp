@@ -1,4 +1,5 @@
 // Areas that Studio drags: the results behind the digest were compared with the C++ they were moved from.
+#include "by_order.h"
 #include "apps/editor/fledge/AreaEdit.h"
 #include "tests/TestCheck.h"
 
@@ -55,6 +56,6 @@ int main() {
     std::printf("dragged areas: %d groups refused, %d edges snapped, %016llx\n", refused, snapped, static_cast<unsigned long long>(digest));
     std::fflush(stdout);
     NEMI_TEST_CHECK(fledge::draggedArea({100, 200}, 1, 501, false).center == 200);
-    NEMI_TEST_CHECK(digest == 0x4d414ad87da42f83ull);
+    NEMI_TEST_CHECK(digest == BY_ORDER(0x4d414ad87da42f83ull, 0xb5e220e238a455a3ull));
     return 0;
 }

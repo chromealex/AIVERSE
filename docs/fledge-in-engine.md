@@ -403,6 +403,8 @@ what does not depend on the graph is Fledge, in one of two ways:
   `@uniform(N) c: [uvec4]` (`liqua.fdg`).
 - Compare a new kernel with the one before it on random input, every word, in both modes, before you delete that one. The CTest
   `fledge_kernels_spirv` compiles all of them for Vulkan; the tests of each twin compare them with the CPU.
+- **One random number in a statement of a test.** GCC and Clang work out the arguments of a call in opposite order, so `f(random(), random())` gives
+  other sums with each. Tests from before this rule have a second sum for Clang, `BY_ORDER` of `tests/fledge/by_order.h`.
 - **Test a kernel without C++.** A kernel is Fledge, so a test in Fledge calls it like any function. `tests/fledge/kernels/NAME.fdg`
   compares `engine/compute/shaders/NAME.fdg` with a package on the CPU and prints runs of it with `record.fdg`.
   `tools/fledge/kernel_tests.py NAME` runs it and writes `recorded/NAME.txt`. `nemi_compute_gpu_{metal,vulkan,gles}` repeat every

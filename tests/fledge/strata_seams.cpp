@@ -1,5 +1,6 @@
 // Borders of the parts of a model (engine/render/StrataSourceSeams.h). The recorded result is that of the C++ that the
 // Fledge code took the place of: it must not change with the platform.
+#include "by_order.h"
 #include "engine/render/StrataSourceSeams.h"
 #include <chrono>
 #include <cstdio>
@@ -99,5 +100,5 @@ int main(int argc, char**) {
                         (unsigned long long)r.nonmanifoldEdges, (unsigned long long)r.crowdedEdges, error.c_str());
     }
     std::printf("strata_seams: %d checked, %d refused, %08x\n", good, refused, hash);
-    return argc > 1 || hash == 0xd7950b2cu ? 0 : 1;
+    return argc > 1 || hash == BY_ORDER(0xd7950b2cu, 0xb99ec331u) ? 0 : 1;
 }
