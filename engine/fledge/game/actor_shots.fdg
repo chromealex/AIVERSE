@@ -1,0 +1,272 @@
+// Programmed shots of a match of people: flights.fdg moves them, here is what it asks. Who can be hit, the solid world, wounds and new shots.
+// All that a shot does happens at once, before the next one moves.
+use flights
+use game/actor_host as host
+use game/actor_people
+use game/actor_play
+use game/events
+use game/num
+use game/pools
+use game/projectile_data
+use game/projectile_program
+use game/simulation
+use game/vec
+use match_people as m
+
+struct _Flight {
+	h: host.Host
+	s: host.Shot
+	n, other: [num.Num]
+	w, other4: [long]
+	targets: [num.Num]
+	names: [long]
+	keys: [pools.Entity] // what a shot remembers of those who can be hit
+	grid: [pools.Entity]
+	prey: [pools.Entity] // what was hit last, and its unit of the grid
+	wall: [long]
+	young: [host.Shot]
+	live: int
+}
+
+const _MOST_HITS = 256
+
+fn _give(n: [num.Num], w: [long], s: projectile_program.State, speed: num.Num) {
+	actor_people.put(n, flights.N_WAY, s.direction)
+	n[flights.N_LEFT] = s.distance_left
+	n[flights.N_LIFE] = s.lifetime_left
+	n[flights.N_AGE] = s.age
+	n[flights.N_WIDE] = s.radius
+	n[flights.N_SCALE] = s.damage_scale
+	n[flights.N_PULL] = s.gravity
+	n[flights.N_RISE] = s.vertical_speed
+	n[flights.N_SPEED] = speed
+	w[flights.W_NEXT] = s.cursor
+	w[flights.W_USED] = s.consumed
+	w[flights.W_ROOM] = s.split_budget
+	w[flights.W_CURVED] = s.ballistic ? 1 : 0
+	for i in 0..len(s.remaining) { w[flights.W_COUNTS+i] = s.remaining[i] }
+}
+
+fn _take(s: projectile_program.State, speed, n: [num.Num], w: [long]) {
+	s.direction = actor_people.three(n, flights.N_WAY)
+	s.distance_left = n[flights.N_LEFT]
+	s.lifetime_left = n[flights.N_LIFE]
+	s.age = n[flights.N_AGE]
+	s.radius = n[flights.N_WIDE]
+	s.damage_scale = n[flights.N_SCALE]
+	s.gravity = n[flights.N_PULL]
+	s.vertical_speed = n[flights.N_RISE]
+	speed[0] = n[flights.N_SPEED]
+	s.cursor = int(w[flights.W_NEXT]&65535)
+	s.consumed = int(w[flights.W_USED]&65535)
+	s.split_budget = int(w[flights.W_ROOM]&65535)
+	for i in 0..len(s.remaining) { s.remaining[i] = int(w[flights.W_COUNTS+i]&65535) }
+}
+
+// The speed that others see, and how far it goes yet.
+fn settle(s: host.Shot) {
+	actor_people.put(s.n, m.F_VELOCITY, s.program.direction*s.speed[0]+host.up(s.program.vertical_speed))
+	s.n[m.F_LEFT] = s.program.distance_left
+}
+
+fn _taken(f: _Flight) {
+	for i in 0..3 { f.s.n[m.F_AT+i] = f.n[flights.N_AT+i] }
+	f.s.w[m.F_HARM] = int(f.w[flights.W_DAMAGE])
+	f.s.n[m.F_THROUGH] = f.n[flights.N_HARD]
+}
+
+fn _add(f: _Flight, key: pools.Entity, middle, low, high: vec.V3, feet, tall: num.Num, grid: pools.Entity) {
+	if projectile_program.seen(f.s.program, key) { return }
+	push(f.keys, key)
+	push(f.grid, grid)
+	for v in [middle, low, high] {
+		push(f.targets, v.x)
+		push(f.targets, v.y)
+		push(f.targets, v.z)
+	}
+	push(f.targets, feet)
+	push(f.targets, tall)
+	push(f.names, key.index)
+	push(f.names, key==f.s.target ? 1 : 0)
+}
+
+fn _halfway(a, b: vec.V3) -> vec.V3 = (a+b)/num.of(2)
+
+fn _targets(f: _Flight) {
+	let h = f.h
+	let p = h.people
+	let owner = f.s.b[m.F_OWNER]
+	let team = actor_people.team(p, owner)
+	let one = num.of(1)
+	let two = num.of(2)
+	while len(f.keys)>0 { pop(f.keys) }
+	while len(f.grid)>0 { pop(f.grid) }
+	while len(f.targets)>0 { pop(f.targets) }
+	while len(f.names)>0 { pop(f.names) }
+	for k in 1..p.count+1 {
+		if k==owner||actor_people.health(p, k)<=0||!h.rules.friendly&&actor_people.team(p, k)==team { continue }
+		let at = actor_people.pos(p, k)
+		let tall = host.tall(h, k)
+		let low = host.body_low(h, at)
+		let high = host.body_high(h, at, tall)
+		_add(f, pools.Entity { index: k, gen: actor_people.life(p, k) }, _halfway(low, high), low, high, at.y, tall, pools.nobody())
+	}
+	for r in host.rows_of_cars(h) {
+		if host.car_health(h.cars, r)<=0||host.car_driver(h.cars, r)==owner { continue }
+		let at = host.car_pos(h.cars, r)
+		_add(f, pools.Entity { index: 201+host.car_id(h.cars, r), gen: 0 }, at+host.up(one), at-host.v3(one, num.zero(), two), at+host.v3(one, two, two), num.zero(), num.zero(), pools.nobody())
+	}
+	let bodies = h.g.grid_body
+	for r in 0..len(bodies.owner) {
+		let b = pools.at(bodies, r)
+		if b.structure&&h.flights[f.s.b[m.F_GUN]].block_terrain { continue } // a solid: a wall
+		if !(b.team==255||b.team!=0&&b.team!=team)&&!(h.rules.friendly&&b.team!=0) { continue }
+		let e = bodies.owner[r]
+		_add(f, pools.Entity { index: host.UNITS|e.index, gen: e.gen+1 }, _halfway(b.min_, b.max_), b.min_, b.max_, num.zero(), num.zero(), e)
+	}
+	f.w[flights.W_TARGETS] = len(f.keys)
+}
+
+fn _wall(f: _Flight) -> bool {
+	let h = f.h
+	let b = f.s.b
+	let n = f.n
+	let thick = n[flights.N_THICK]
+	let half = host.v3(thick, thick, thick)
+	let from = actor_people.three(n, flights.N_AT)
+	let by = actor_people.three(n, flights.N_BY)
+	var wall: long = 0
+	for id in host.near(h, host.low_of(from, from+by)-half, host.high_of(from, from+by)+half) {
+		if _passed(f.s, id) { continue }
+		if let hit = host.cast_one(h, id, from, by, half) {
+			if hit.part<=n[flights.N_PART]&&(wall==0||hit.part<n[flights.N_PART]||id<wall) {
+				n[flights.N_PART] = hit.part
+				wall = id
+			}
+		}
+	}
+	f.wall[0] = wall
+	if wall==0 { return false }
+	let soft = has(h.soft, wall)&&h.soft[wall]<=n[flights.N_HARD]&&b[m.F_COUNT]<8
+	f.w[flights.W_WALL] = soft ? 1 : 0
+	if soft {
+		n[flights.N_WALL] = h.soft[wall]
+		f.s.w[m.F_PASSED+b[m.F_COUNT]] = actor_people.as_int(wall)
+		b[m.F_COUNT] += 1
+	}
+	return true
+}
+
+fn _passed(s: host.Shot, id: long) -> bool {
+	for i in 0..s.b[m.F_COUNT] { if actor_people.as_long(s.w[m.F_PASSED+i])==id { return true } }
+	return false
+}
+
+fn _answer(f: _Flight, kind, a, b: int) -> bool {
+	let h = f.h
+	let gun = f.s.b[m.F_GUN]
+	let owner = f.s.b[m.F_OWNER]
+	if kind==flights.ASK_TARGETS {
+		_targets(f)
+		return true
+	}
+	if kind==flights.ASK_WALL { return _wall(f) }
+	if kind==flights.ASK_CLEAR {
+		let thick = f.n[flights.N_THICK]
+		return host.cast(h, actor_people.three(f.n, flights.N_AT), actor_people.three(f.n, flights.N_BY), host.v3(thick, thick, thick))==none
+	}
+	if kind==flights.ASK_NEW {
+		if f.live+len(f.young)>=host.MOST_SHOTS { return false }
+		_taken(f)
+		let child = host.copy_shot(f.s)
+		child.w[0] = int(host.number(h))
+		child.program.origin = projectile_data.flight_origin_of(a)
+		_take(child.program, child.speed, f.other, f.other4)
+		child.target = b<0 ? pools.nobody() : f.keys[b]
+		settle(child)
+		push(f.young, child)
+		return true
+	}
+	if kind==flights.ASK_HIT {
+		if len(f.s.program.hit)>=_MOST_HITS { return false }
+		f.prey[0] = f.keys[a]
+		f.prey[1] = f.grid[a]
+		push(f.s.program.hit, f.keys[a])
+		return true
+	}
+	if kind==flights.ASK_HURT {
+		_taken(f)
+		let key = f.prey[0]
+		let unit = f.prey[1]
+		let grid = unit!=pools.nobody()
+		if grid { actor_play.hit_unit(h, owner, unit, a, gun) } else if key.gen!=0 { actor_play.damage(h, owner, int(key.index), a, b!=0) } else {
+			actor_play.damage_car(h, owner, key.index-201, a)
+		}
+		host.tell(h, 1, owner, grid ? 0 : key.index, actor_people.three(f.s.n, m.F_AT))
+		return true
+	}
+	if kind==flights.ASK_WALL_HIT {
+		if has(h.buildings, f.wall[0]) { actor_play.hit_unit(h, owner, h.buildings[f.wall[0]], a, gun) }
+		return true
+	}
+	return false
+}
+
+fn _fly(h: host.Host, s: host.Shot, young: [host.Shot], live: int) -> bool {
+	let gun = s.b[m.F_GUN]
+	let rules = h.rules.weapons[gun]
+	let way = h.flights[gun]
+	assert len(way.modifiers)<=flights.MOST&&len(s.program.remaining)==len(way.modifiers)
+	let changes: [num.Num] = []
+	let changes4: [long] = []
+	for c in way.modifiers {
+		push(changes, c.factor)
+		push(changes, c.radius)
+		push(changes, c.angle)
+		push(changes, c.after)
+		push(changes4, projectile_data.ordinal_projectile_mod_kind(c.kind))
+		push(changes4, c.count_)
+		push(changes4, c.timed ? 1 : 0)
+	}
+	let f = _Flight { h, s, n: array(24, num.zero()), other: array(flights.N_STATE, num.zero()), w: array(26, long(0)), other4: array(flights.W_STATE, long(0)), targets: [], names: [], keys: [], grid: [], prey: [pools.nobody(), pools.nobody()], wall: [0], young, live }
+	for i in 0..3 { f.n[flights.N_AT+i] = s.n[m.F_AT+i] }
+	f.n[flights.N_HARD] = s.n[m.F_THROUGH]
+	f.n[flights.N_LIMIT] = h.rules.limit
+	f.n[flights.N_HEAD] = rules.head
+	f.n[flights.N_LIMB] = rules.limb
+	f.w[flights.W_DAMAGE] = s.w[m.F_HARM]
+	f.w[flights.W_HOMING] = way.homing ? 1 : 0
+	f.w[flights.W_WALLS] = way.block_terrain ? 1 : 0
+	f.w[flights.W_PARTS] = h.rules.mechanics.enabled ? 1 : 0
+	_give(f.n, f.w, s.program, s.speed[0])
+	let shot = flights.Shot { n: f.n, w: f.w, changes, changes4, other: f.other, other4: f.other4, targets: f.targets, targets4: f.names, ask: (kind, a, b) => _answer(f, kind, a, b) }
+	let alive = flights.fly(shot, h.g.dt)
+	_taken(f)
+	_take(s.program, s.speed, f.n, f.w)
+	settle(s)
+	return alive
+}
+
+// The oldest first. New shots wait until all have moved, and those that end go then too.
+fn tick(h: host.Host) {
+	let young: [host.Shot] = []
+	let over: [pools.Entity] = []
+	let all = host.shots_in_order(h)
+	var live = len(all)
+	for e in all {
+		if let s = pools.find(h.shots, e) {
+			if !s.program.enabled||_fly(h, s, young, live) { continue }
+			events.emit(h.g, _finished(e, actor_people.three(s.n, m.F_AT), s.b[m.F_OWNER]))
+			push(over, e)
+			live -= 1 // makes room for later ones
+		}
+	}
+	for e in over { host.end_shot(h, e) }
+	for s in young { host.throw(h, s) }
+}
+
+fn _finished(e: pools.Entity, pos: vec.V3, player: int) -> simulation.SimEvent {
+	let out = simulation.sim_event_with(0, player, e, pools.nobody(), 0, pos)
+	out.presentation = simulation.Presentation.MotionFinished
+	return out
+}

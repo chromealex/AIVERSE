@@ -1,0 +1,174 @@
+// Reads the part "directControl" of a game's rules: a hero that a player moves himself.
+use game/direct_control
+use game/num
+use game/rule_book as book
+use game_rows as doc
+use rules_doc
+
+fn _types(r: book.Reader, j: doc.At, where: str) -> [u16]! {
+	let out: [u16] = []
+	if book.is_text(r, j) { push(out, book.some_type(r, book.text(r, j), where)?) }
+	for x in rules_doc.items(r.b, j) { push(out, book.some_type(r, book.text(r, x), where)?) }
+	return out
+}
+
+fn _at_least_one(r: book.Reader, j: doc.At, where: str) -> [u16]! {
+	let out = _types(r, j, where)?
+	if len(out)==0 { book.no(where, "list at least one unit type")? }
+	return out
+}
+
+fn _facing(degrees: num.Num) -> num.Num = num.cosine(num.part(degrees, 360))
+
+fn _count(r: book.Reader, j: doc.At, key: str, other: long) -> int! = rules_doc.int_of(book.whole(r, j, key, other)?)
+
+fn read(r: book.Reader, j: doc.At) -> direct_control.DirectControlRules! {
+	let out = direct_control.new_direct_control_rules()
+	if !book.is_object(r, j) { return out }
+	out.enabled = true
+	out.hero_types = _at_least_one(r, book.at(r, j, "heroes"), "directControl.heroes")?
+	out.respawn = book.not_negative(r, j, "respawn", num.zero(), "directControl")?
+	_move(r, out, book.at(r, j, "move"))?
+	_input(r, out, book.at(r, j, "input"))?
+	_aim(r, out, book.at(r, j, "aim"))?
+	let abilities = book.at(r, j, "abilities")
+	if book.is_object(r, abilities) {
+		let hold = book.at(r, abilities, "hold")
+		out.hold_ids = book.is_text(r, hold) ? [book.text(r, hold)][..] : book.texts(r, abilities, "hold")
+		out.root_while_casting = book.flag(r, abilities, "rootWhileCasting", false)
+	}
+	_squad(r, out.squad, book.at(r, j, "squad"))?
+	_escape(r, out.escape, book.at(r, j, "escape"))?
+	_auto_fire(r, out, book.at(r, j, "autoFire"))?
+	let bot = book.at(r, j, "bot")
+	out.bot_progression = book.flag(r, bot, "progression", false)
+	if book.is_object(r, bot) { _bot(r, out.bot, bot)? }
+	out.extended = out.free_fire||len(out.hold_ids)>0||out.root_while_casting||out.squad.enabled||out.escape.enabled
+	return out
+}
+
+fn _move(r: book.Reader, out: direct_control.DirectControlRules, j: doc.At) -> ! {
+	if !book.is_object(r, j) { return }
+	let w = "directControl.move"
+	out.accel = book.not_negative(r, j, "accel", out.accel, w)?
+	out.decel = book.not_negative(r, j, "decel", out.decel, w)?
+	out.turn_rate = num.part(book.not_negative(r, j, "turnRate", num.zero(), w)?, 360)
+	out.collide_units = book.flag(r, j, "collideUnits", true)
+}
+
+fn _input(r: book.Reader, out: direct_control.DirectControlRules, j: doc.At) -> ! {
+	if !book.is_object(r, j) { return }
+	let w = "directControl.input"
+	out.sectors = _count(r, j, "sectors", 0)?
+	out.magnitude_steps = _count(r, j, "magnitudeSteps", 0)?
+	if out.sectors<0||out.sectors>3600 { book.no(w+".sectors", "0 (full resolution) or 1..3600")? }
+	if out.magnitude_steps<0||out.magnitude_steps>1000 { book.no(w+".magnitudeSteps", "0 (full resolution) or 1..1000")? }
+	let dead = book.number(r, j, "deadzone", num.ratio(5, 100))?
+	if dead<num.zero()||dead>=num.of(1) { book.no(w+".deadzone", "0 <= deadzone < 1")? }
+	out.deadzone = int(num.cut(num.times(dead, 1000)))
+}
+
+fn _aim(r: book.Reader, out: direct_control.DirectControlRules, j: doc.At) -> ! {
+	let cone = book.number(r, j, "snapCone", num.of(15))?
+	if cone<num.zero()||cone>num.of(180) { book.no("directControl.aim.snapCone", "0..180 degrees")? }
+	out.snap_on = cone>num.zero()
+	out.snap_cos = _facing(cone)
+	out.aim_fires = book.flag(r, j, "fires", true)
+	out.aim_range = book.not_negative(r, j, "range", num.zero(), "directControl.aim")?
+	out.free_fire = book.flag(r, j, "freeFire", false)
+	out.face_target = book.flag(r, j, "faceTarget", false)
+}
+
+fn _squad(r: book.Reader, out: direct_control.Squad, j: doc.At) -> ! {
+	if !book.is_object(r, j) { return }
+	let w = "directControl.squad"
+	out.enabled = true
+	out.types = _at_least_one(r, book.at(r, j, "types"), w+".types")?
+	out.size = _count(r, j, "size", 0)?
+	if out.size<0||out.size>64 { book.no(w+".size", "0 (every unit) or 1..64")? }
+	out.radius = book.not_negative(r, j, "radius", out.radius, w)?
+	out.tolerance = book.not_negative(r, j, "tolerance", out.tolerance, w)?
+	out.rotate = book.flag(r, j, "rotate", true)
+	out.fire_while_moving = book.flag(r, j, "fireWhileMoving", false)
+	out.repath_seconds = book.not_negative(r, j, "repath", out.repath_seconds, w)?
+}
+
+fn _escape(r: book.Reader, out: direct_control.Escape, j: doc.At) -> ! {
+	if !book.is_object(r, j)&&!rules_doc.as_flag(r.b, j, false) { return }
+	let w = "directControl.escape"
+	out.enabled = book.flag(r, j, "enabled", true)
+	out.duration = book.not_negative(r, j, "duration", out.duration, w)?
+	out.cooldown = book.not_negative(r, j, "cooldown", out.cooldown, w)?
+	out.pause = book.flag(r, j, "pause", true)
+	if out.enabled&&out.duration<=num.zero() { book.no(w+".duration", "must be positive")? }
+}
+
+fn _auto_fire(r: book.Reader, out: direct_control.DirectControlRules, j: doc.At) -> ! {
+	if !book.is_object(r, j) {
+		out.auto_fire = rules_doc.as_flag(r.b, j, true) // "autoFire": false switches it off
+		return
+	}
+	let w = "directControl.autoFire"
+	out.auto_fire = book.flag(r, j, "enabled", true)
+	out.fire_while_moving = book.flag(r, j, "whileMoving", false)
+	let cone = book.number(r, j, "cone", num.of(360))?
+	if cone<=num.zero()||cone>num.of(360) { book.no(w+".cone", "0 < cone <= 360 degrees")? }
+	out.auto_cos = cone>=num.of(360) ? num.of(-2) : _facing(num.part(cone, 2))
+	out.auto_range = book.not_negative(r, j, "range", num.zero(), w)?
+	out.line_of_fire = book.flag(r, j, "lineOfFire", true)
+	out.prefer_armed = book.flag(r, j, "preferArmed", false)
+	let mode = book.word(r, j, "retarget", "nearest")
+	let picked = book.index_of(["nearest", "keep"], mode)
+	if picked<0 { book.no(w+".retarget", "'nearest' or 'keep' (got '"+mode+"')")? }
+	out.retarget = direct_control.retarget_mode_of(picked)
+	out.retarget_seconds = book.not_negative(r, j, "interval", num.zero(), w)?
+	out.switch_margin = book.not_negative(r, j, "switchMargin", num.zero(), w)?
+	out.priority = _types(r, book.at(r, j, "priority"), w+".priority")?
+	out.moving_speed = book.not_negative(r, j, "movingSpeed", out.moving_speed, w)?
+}
+
+// A share of the health as thousandths: 0.6 -> 600.
+fn _share(r: book.Reader, j: doc.At, key: str, other: long, where: str) -> long! {
+	if !book.has_key(r, j, key) { return other }
+	let v = book.number(r, j, key, num.zero())?
+	if !rules_doc.is_number(r.b, book.at(r, j, key))||v<num.zero()||v>num.of(1) { book.no(where+"."+key, "a share of max health, 0..1")? }
+	return (num.steps(v)*1000+32768)>>16
+}
+
+fn _bot(r: book.Reader, out: direct_control.Bot, j: doc.At) -> ! {
+	let w = "directControl.bot"
+	if book.is_text(r, book.at(r, j, "orbRange")) {
+		if book.word(r, j, "orbRange", "")!="weapon" { book.no(w+".orbRange", "cells or \"weapon\"")? }
+		out.orb_weapon = true
+	} else {
+		out.orb_range = book.not_negative(r, j, "orbRange", out.orb_range, w)?
+	}
+	let k = book.at(r, j, "kite")
+	if book.is_object(r, k) {
+		out.swarm_health_milli = _share(r, k, "swarmHealth", out.swarm_health_milli, w+".kite")?
+		out.hit_share_milli = _share(r, k, "hitShare", out.hit_share_milli, w+".kite")?
+		out.swarm_count = _count(r, k, "swarmCount", out.swarm_count)?
+		if out.swarm_count<1||out.swarm_count>64 { book.no(w+".kite.swarmCount", "1..64")? }
+		out.margin = book.not_negative(r, k, "margin", out.margin, w+".kite")?
+	}
+	let list = book.at(r, j, "pickups")
+	for i in 0..rules_doc.size(r.b, list) { push(out.pickups, _bot_pickup(r, rules_doc.item(r.b, list, i), w+".pickups["+str(i)+"]")?) }
+	out.path_check = book.flag(r, j, "pathCheck", false)
+}
+
+fn _bot_pickup(r: book.Reader, j: doc.At, w: str) -> direct_control.BotPickup! {
+	if !book.is_object(r, j) { book.no(w, "expected {\"type\": id, \"hurtBelow\": share, \"range\": cells}")? }
+	if !book.has_key(r, j, "type") { book.no(w+".type", "the pickup unit type expected")? }
+	let types = _types(r, book.at(r, j, "type"), w+".type")?
+	if len(types)!=1 { book.no(w+".type", "one unit type id")? }
+	return direct_control.BotPickup { type_: int(types[0]), hurt_below_milli: _share(r, j, "hurtBelow", 1000, w)?, range_: book.not_negative(r, j, "range", num.of(20), w)? }
+}
+
+fn _read(text: str) -> direct_control.DirectControlRules! = read(book.over(text, ["tank", "miner", "crate"])?, doc.At { row: 0 })?
+
+test "a hero, his squad and a bot" {
+	let r = _read("{\"heroes\": \"tank\", \"input\": {\"deadzone\": 0.25}, \"squad\": {\"types\": [\"miner\"], \"size\": 3}, \"autoFire\": false, \"bot\": {\"orbRange\": \"weapon\", \"kite\": {\"swarmHealth\": 0.6}}}")?
+	assert len(r.hero_types)==1&&r.hero_types[0]==0&&r.deadzone==250&&r.squad.enabled&&r.squad.size==3&&!r.auto_fire&&r.extended&&r.bot.orb_weapon&&r.bot.swarm_health_milli==600
+	assert book.why_not(_read("{}"))=="directControl.heroes: list at least one unit type"
+	assert book.why_not(_read("{\"heroes\": \"tank\", \"autoFire\": {\"retarget\": \"x\"}}"))=="directControl.autoFire.retarget: 'nearest' or 'keep' (got 'x')"
+}

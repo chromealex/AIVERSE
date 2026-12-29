@@ -401,7 +401,7 @@ value struct LumaLook {
 	shaded, gated, reads_state, maps, counts: bool
 }
 
-fn _no_done() -> LumaDone {
+fn no_done() -> LumaDone {
 	return LumaDone { drawn: false, queued: false, serial: 0, source: 0, geometry: 0, width: 0, height: 0, samples: 0, rays: 0, checks: 0, shaded: false, gated: false, reads_state: false, maps: false, counts: false }
 }
 
@@ -469,7 +469,7 @@ fn _direct(p: _Pass, u: [u32], out, ratio: int, count: long) -> bool {
 
 // Puts the whole frame down. `inverse` and `view`: the matrices of the camera, `kept` those that stay, all as the bits of their numbers.
 fn dispatch(g: gpu.Gpu, kernel: fn(int) -> int, s: [LumaScreen], k: [int], pictures: [u32], kept, grid, inverse, view: [u32], t: LumaTree, m: LumaMaps, a: LumaLook) -> LumaDone {
-	let no = _no_done()
+	let no = no_done()
 	s[0].drew = false
 	let x = s[0]
 	let made = casts(x)
@@ -646,6 +646,8 @@ fn _wait(g: gpu.Gpu, s: [LumaScreen], kept, view: [u32], eye: vec3, state, at: i
 	state: u32
 }
 
+fn no_end() -> LumaEnd = LumaEnd { done: false, good: false, serial: 0, gated: false, known: false, state: 0 }
+
 fn told(s: [LumaScreen], serial: long, good: bool) -> bool {
 	if !s[0].pending||s[0].pending_serial!=serial||!s[0].p_own||s[0].p_caster { return false }
 	s[0].p_good = good
@@ -654,7 +656,7 @@ fn told(s: [LumaScreen], serial: long, good: bool) -> bool {
 }
 
 fn poll(g: gpu.Gpu, s: [LumaScreen], kept: [u32]) -> LumaEnd {
-	var e = LumaEnd { done: false, good: false, serial: 0, gated: false, known: false, state: 0 }
+	var e = no_end()
 	let x = s[0]
 	if !x.pending { return e }
 	var answered = x.p_answered

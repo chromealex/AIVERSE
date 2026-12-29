@@ -46,13 +46,16 @@ one. The recorded sums are those of the C++ before. Its third group of scenes ha
 | Module | What it does | Instead of |
 | --- | --- | --- |
 | `drawn_model` | models and draws as the renderer uses them, which materials can go into a batch, rules of materials, rows of baked clips | the parts of `Model.h`, `ModelDraw.h`, `ModelMerge.h` that a frame reads |
-| `model_queue` | the parts of a draw: seen or not, the level of detail, material, pose, light, grains, whether the card can choose the level | most of `Renderer3DModelQueue.cpp`, `ModelLodTransition.h`, `ModelHostRigidLod.h` |
+| `model_queue` | the parts of a draw: seen or not, the level of detail, material, pose, light, grains, whether the card can choose the level | the rest of `Renderer3DModelQueue.cpp`, `ModelLodTransition.h`, `ModelHostRigidLod.h` |
 | `model_kept` | what is kept from picture to picture of draws that never move: places of nodes, and their parts | `Renderer3DStaticModels.*`, `StaticModelCachePolicy.h`, `ModelStaticEligibility.h` |
+| `model_moves` | the wind of the scene for a draw, streams of vertices that a kernel wrote, what an owner promises to the pages of the sun's shadow | `applyWindRig`, `Renderer3DModelShadowChecks.h`, the checks of `ModelVertexStreamOverride.h` |
+| `model_submit` | what a game calls for each model: all who collect draws, then the queue | `drawModel`, the start of `drawModelImpl` |
+| `look_rows` | the numbers of a material for the shader, light inside it, which picture stands in which slot | `MaterialSubsurface.h`, the rows of `Renderer3DModelDetails.h`, the finding of pictures in `Model.h` |
+| `item_rows` | the numbers of each thing, the commands that draw many at once, the colours of levels and calls for the editor | `packModelInstance`, `packModelIndirectCommands`, `LodDebugPalette.h` |
+| `texture_slots` | which slot of the card each picture gets, and what is left out when they do not suffice | `ModelSamplingPolicy.h` |
 | `model_trial` | random models, draws and pictures for the tests of these modules | |
 
-Still only in C++, of `Renderer3DModelQueue.cpp`: the wind that is worked out for a draw and its debug
-view, what tells the pages of the sun's shadow that a movement is sure (`Renderer3DModelShadowChecks.h`; here `Sure` of a draw), and the calls that hand a
-draw to rays, ambient occlusion, the light baker and the list of the last frame.
+What a tool wants to know about the queue (the entity behind a part, the time it took, models that a test follows by name) comes with the frame that owns it.
 
 A scene of `model_trial` was given to both: the C++ read it as numbers. 5998 scenes with 150,000 parts are the same in every bit, with GCC and Clang and
 with the card's fading on and off. The sums in the module are those of the C++. Speed: not measured yet.
@@ -62,6 +65,24 @@ its materials spares the comparison; there is no table of owners apart. 5996 sce
 but for two things that are meant to differ: a kept part gets the number of the call of today (the C++ left the old one), and a model whose given box says
 that its vertices move is tested as without keeping (the C++ then tested it with another box). A test in `model_trial` draws 798 scenes from eight
 places each, changes something in between, and needs the same queue with and without keeping.
+
+With a wind, streams, promises (most hold, some are broken in one place) and the editor's views of a rig: 6000 scenes are the same with both compilers.
+
+The rows of 19999 random materials, their layouts of slots, and the rows and commands of all things of 5998 scenes are the same too.
+
+## Ready, waits for its callers
+
+- `engine/render/Renderer3DModelQueue.cpp`: `model_queue.fdg`
+- `engine/render/Renderer3DStaticModels.cpp`: `model_kept.fdg`
+- `engine/render/Renderer3DStaticModels.h`: `model_kept.fdg`
+- `engine/render/StaticModelCachePolicy.h`: `model_kept.fdg`
+- `engine/render/ModelStaticEligibility.h`: `model_kept.fdg`
+- `engine/render/Renderer3DModelShadowChecks.h`: `model_moves.fdg`
+- `engine/render/ModelHostRigidLod.h`: `model_queue.fdg`
+- `engine/render/ModelLodTransition.h`: `model_queue.fdg`
+- `engine/render/ModelSamplingPolicy.h`: `texture_slots.fdg`
+- `engine/render/MaterialSubsurface.h`: `look_rows.fdg`
+- `engine/render/LodDebugPalette.h`: `item_rows.fdg`
 
 ## Speeds
 

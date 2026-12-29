@@ -5,6 +5,11 @@
 #include <span>
 #include <stdexcept>
 
+namespace nemi::render {
+struct GiEnvironmentLight;
+struct GiMovingLight;
+} // namespace nemi::render
+
 namespace nemi::render::lit {
 using namespace fledge::detail;
 
@@ -24,6 +29,9 @@ inline float3 back(vec3 v) { return {v.x, v.y, v.z}; }
 inline void need(const std::string& fault) {
     if (!fault.empty()) throw std::runtime_error(fault);
 }
+
+GiSky skyOf(const GiEnvironmentLight& e);
+std::vector<GiLamp> lampsOf(const std::vector<GiMovingLight>& lights);
 
 // The light of all probes as one list, kRows for each.
 std::vector<float4> rowsOf(const StaticDiffuseField& f);

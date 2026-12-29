@@ -56,6 +56,11 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | The check of `asset-licenses.json` in `nemibuild` and in the tests | `tools/nemibuild/fledge/asset_licenses.fdg` | `checkLicenses` of `tools/nemibuild/main.cpp`, `tests/asset_license_audit.cpp` |
 | The house of `demos/sound-rooms`: walls, doors, the walk, when things sound; the bench of `demos/melting`: its shapes, what a ray meets, how much is solid | `demos/shared/fledge/{house,bench}.fdg` | The same in `House.cpp` and `Bench.cpp` |
 
+Readers of the rules of a game in `engine/fledge/game`, for the match in Fledge; nothing in C++ calls them. They share `rule_book.fdg` and give the
+rules as the systems of the match hold them: `encounters_reader`, `arsenal_reader`, `direct_control_reader`, `commerce_reader`, `career_reader`,
+`traffic_reader` (with services, citizens and gangs), `script_commands` ("commands"). `live_edits.fdg` and `rules_tuning.fdg` are the edits of a running match
+for Studio. For the end of the port: reading takes 1.5 times as long as the C++ (traffic, 60,000 rules with their JSON: 1.27 s instead of 0.83 s).
+
 ## Ready, waits for its callers
 
 - `engine/data/AssetLicenses.h`: `asset_licenses.fdg` of nemibuild; the editor calls it still
@@ -65,6 +70,10 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 - `engine/meta/Client.cpp`: `meta_client.fdg`
 - `engine/meta/Client.h`: `meta_client.fdg`
 - `engine/meta/Service.cpp`: `meta_service.fdg`, `Service`
+- `engine/game/LiveEdits.cpp`: `live_edits.fdg`, `rules_tuning.fdg`
+- `engine/game/LiveRules.h`: `rules_tuning.fdg`
+- `engine/game/TrafficCity.cpp`: `traffic_city.fdg`, `traffic_reader.fdg`
+- `engine/game/TrafficGangs.cpp`: `traffic_gangs.fdg`, `traffic_reader.fdg`
 - `engine/assets/ui/lib/meta.lua`: `engine/ui/fledge/menus.fdg`; goes with the Lua of games
 
 ## View scripts

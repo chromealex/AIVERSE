@@ -885,7 +885,7 @@ fn apply_dungeon_command(g: game.Game, cmd: command.Command) {
 			}
 		} else {
 			var k = 0
-			while k<max(int(cmd.param), 1)&&k<len(hand) {
+			while k<max(num.low(cmd.param), 1)&&k<len(hand) {
 				push(drop, hand[len(hand)-1-k])
 				k += 1
 			}
