@@ -1,0 +1,980 @@
+// Graphs of poses as they play (engine/render/AnimationGraph.h): the nodes that a state needs one after the other, clips, mixes, rigs, searches,
+// controllers, graphs within graphs, and what the host adds itself. graph_settings.fdg reads them, graph.fdg has the clocks and the ways between states.
+use anim_control as control
+use anim_rig as rigs
+use anim_search as seek
+use anim_wishes as hopes
+use graph as g
+use graph_settings as settings
+use json
+use json_tree as jt
+use json_values as js
+use math
+use pose
+use skeleton as sk
+use surface_walk as walks
+use touch
+
+const MOST_TOLD = 1024
+
+// A node that the host makes: `numbers` are its own for each figure, 256 at most, 0.0 at the start of a state.
+struct Operation {
+	numbers: int
+	check: fn(sk.Skeleton, json.Value) -> str // "": the settings can be used
+	go_on: fn(json.Value, hopes.Wishes, f32, [f32])
+	pose: fn(sk.Skeleton, json.Value, hopes.Wishes, [f32], pose.Pose)
+}
+
+// What the host puts around a node. The answer false: it has failed, and is not asked again until the graph starts anew.
+struct Trait {
+	numbers: int
+	check: fn(sk.Skeleton, json.Value) -> str
+	before, after: (fn(json.Value, hopes.Wishes, f32, [f32]) -> bool)?
+	pose_before, pose_after: (fn(json.Value, hopes.Wishes, [f32], pose.Pose) -> bool)?
+}
+
+struct Library {
+	operations: {str: Operation}
+	traits: {str: Trait}
+	graphs: json.Value // more graphs by name, or Null
+}
+
+fn no_library() -> Library {
+	let operations: {str: Operation} = {}
+	let traits: {str: Trait} = {}
+	return Library { operations: operations, traits: traits, graphs: json.Value.Null }
+}
+
+struct NodeTrait {
+	own: Trait?
+	rig: rigs.Rig?
+	config: json.Value
+}
+
+struct Binding {
+	child, own: str
+}
+
+struct Node {
+	id, parameter, target, pole: str
+	rules: g.GraphNode
+	marks: [str]
+	mask: [u8]
+	operation: Operation?
+	config: json.Value
+	traits: [NodeTrait]
+	child: Graph?
+	binds: [Binding]
+	rig: rigs.Rig?
+	search: seek.Library?
+	controller: control.Controller?
+}
+
+struct State {
+	id: str
+	output: int
+	ways: [g.GraphWay]
+	conditions: [g.GraphCondition]
+	parameters: [str]
+	program: [int] // the nodes that it needs, in order
+}
+
+// Never changes once it is read; many figures play it.
+struct Graph {
+	id: u64 // nothing else has it: the host counts them
+	skeleton: sk.Skeleton
+	nodes: [Node]
+	states: [State]
+	clips: [g.GraphClip] // of each node
+	times: [f32] // of the marks
+	usual: hopes.Wishes
+	first: int
+	stands: bool // a rig in it stands on things
+	shapes: bool // something may change the use of shapes
+}
+
+struct _Open {
+	graph: Graph
+	settings: json.Value
+	next: Node // what is known already of the node that is read
+}
+
+struct _Reading {
+	skeleton: sk.Skeleton
+	library: Library
+	graphs: {str: json.Value}
+	open: [_Open]
+	left: Graph? // that was read last
+	fault: str
+}
+
+fn _node() -> Node {
+	let rules = g.GraphNode { kind: g.GraphKind.Bind, a: -1, b: -1, clip: -1, hip: -1, knee: -1, foot: -1, mask: -1, weight: 1.0, speed: 1.0, loop: true, sync: false }
+	return Node { id: "", parameter: "", target: "", pole: "", rules: rules, marks: [], mask: [], operation: none, config: json.Value.Null, traits: [],
+		child: none, binds: [], rig: none, search: none, controller: none }
+}
+
+fn _enter(r: _Reading, j: json.Value) {
+	let s = r.skeleton
+	push(r.open, _Open { graph: Graph { id: 0, skeleton: s, nodes: [], states: [], clips: [], times: [], usual: hopes.none_yet(), first: 0, stands: false, shapes: false },
+		settings: j, next: _node() })
+}
+
+fn _top(r: _Reading) -> _Open = r.open[len(r.open)-1]
+
+fn _of_node(r: _Reading, node: int) -> json.Value = json.at(_top(r).settings["nodes"], node)
+
+fn _trait(r: _Reading, number: int) -> NodeTrait {
+	let n = _top(r).next
+	while len(n.traits)<=number { push(n.traits, NodeTrait { own: none, rig: none, config: json.Value.Null }) }
+	return n.traits[number]
+}
+
+fn _rig(r: _Reading, node, number: int) -> bool {
+	let own = _of_node(r, node)
+	let units = number<0 ? own["units"] : json.at(own["traits"], number)["units"]
+	if let made = rigs.read(r.skeleton, units, _top(r).graph.usual) {
+		if number<0 { _top(r).next.rig = made } else { _trait(r, number).rig = made }
+		return true
+	} else e {
+		r.fault = e
+		return false
+	}
+}
+
+fn _search(r: _Reading, node: int) -> int {
+	if let made = seek.read(r.skeleton, _of_node(r, node)["database"], _top(r).graph.usual) {
+		_top(r).next.search = made
+		return len(made.moments)
+	} else e {
+		r.fault = e
+		return -1
+	}
+}
+
+fn _controller(r: _Reading, node: int) -> bool {
+	if let made = control.read(r.skeleton, _of_node(r, node)["controller"], _top(r).graph.usual) {
+		_top(r).next.controller = made
+		return true
+	} else e {
+		r.fault = e
+		return false
+	}
+}
+
+const _DONE = 0
+const _MISSING = 1
+const _STOPS = 2
+
+fn _operation(r: _Reading, node: int, name: str) -> int {
+	if !has(r.library.operations, name) { return _MISSING }
+	let o = r.library.operations[name]
+	if o.numbers<0||o.numbers>256 { return _MISSING }
+	let n = _top(r).next
+	n.operation = o
+	n.config = _of_node(r, node)["config"]
+	r.fault = o.check(r.skeleton, n.config)
+	return r.fault=="" ? _DONE : _STOPS
+}
+
+fn _own_trait(r: _Reading, node, number: int, name: str) -> int {
+	if !has(r.library.traits, name) { return _MISSING }
+	let t = r.library.traits[name]
+	if t.numbers<0||t.numbers>256 { return _MISSING }
+	let to = _trait(r, number)
+	to.own = t
+	to.config = json.at(_of_node(r, node)["traits"], number)["config"]
+	r.fault = t.check(r.skeleton, to.config)
+	return r.fault=="" ? _DONE : _STOPS
+}
+
+fn _take_node(r: _Reading, rules: g.GraphNode, id, parameter, target, pole: str) {
+	let o = _top(r)
+	let n = o.next
+	n.rules = rules
+	n.id = id
+	n.parameter = parameter
+	n.target = target
+	n.pole = pole
+	if rules.mask>=0 { n.mask = sk.mask(r.skeleton, rules.mask) }
+	if rules.kind==g.GraphKind.Child { n.child = r.left }
+	push(o.graph.clips, g.GraphClip { clock: len(o.graph.nodes), first: len(o.graph.times), count: 0, leader: -1, speed: 0.0,
+		length: rules.clip>=0 ? sk.length(r.skeleton, rules.clip) : 0.0, other_speed: 0.0, other_length: 0.0, part: 0.0, loop: rules.loop, pair: false, second: false })
+	push(o.graph.nodes, n)
+	o.next = _node()
+}
+
+fn _mark(r: _Reading, time: f32, name: str) {
+	let to = _top(r).graph
+	push(to.nodes[len(to.nodes)-1].marks, name)
+	push(to.times, time)
+	to.clips[len(to.clips)-1].count++
+}
+
+fn _bind(r: _Reading, child, own: str) {
+	let to = _top(r).graph
+	push(to.nodes[len(to.nodes)-1].binds, Binding { child: child, own: own })
+}
+
+fn _state(r: _Reading) -> State {
+	let to = _top(r).graph
+	return to.states[len(to.states)-1]
+}
+
+fn _new_state(r: _Reading, id: str, output: int, first: bool) {
+	let to = _top(r).graph
+	if first { to.first = len(to.states) }
+	push(to.states, State { id: id, output: output, ways: [], conditions: [], parameters: [], program: [] })
+}
+
+fn _way(r: _Reading, to: int, fade, after: f32) {
+	let s = _state(r)
+	push(s.ways, g.GraphWay { to: to, first: len(s.conditions), count: 0, fade: fade, after: after })
+}
+
+fn _condition(r: _Reading, name: str, test_is: g.GraphTest, value: f32) {
+	let s = _state(r)
+	var at = 0
+	while at<len(s.parameters)&&s.parameters[at]!=name { at++ }
+	if at==len(s.parameters) { push(s.parameters, name) }
+	push(s.conditions, g.GraphCondition { parameter: at, test_is: test_is, value: value })
+	s.ways[len(s.ways)-1].count++
+}
+
+fn _stands(r: rigs.Rig?) -> bool {
+	if let x = r { return rigs.touches(x) }
+	return false
+}
+
+fn _leave(r: _Reading) {
+	let o = _top(r)
+	o.graph.shapes = r.skeleton.bends
+	for n in o.graph.nodes {
+		if n.operation!=none||n.controller!=none { o.graph.shapes = true }
+		if let child = n.child {
+			o.graph.shapes = o.graph.shapes||child.shapes
+			o.graph.stands = o.graph.stands||child.stands
+		}
+		if _stands(n.rig) { o.graph.stands = true }
+		for t in n.traits {
+			if t.own!=none { o.graph.shapes = true }
+			if _stands(t.rig) { o.graph.stands = true }
+		}
+	}
+	r.left = o.graph
+	let _ = pop(r.open)
+}
+
+fn _child_is(r: _Reading, name: str) -> int {
+	if let x = r.left { return has(x.usual.numbers, name) ? 1 : has(x.usual.vectors, name) ? 2 : 0 }
+	return 0
+}
+
+fn read(id: u64, s: sk.Skeleton, j: json.Value, library: Library) -> Graph! {
+	let graphs: {str: json.Value} = {}
+	for list in [library.graphs, j["graphs"]] {
+		match list {
+			Obj(m) => for name in keys(m) { graphs[name] = m[name] }
+			_ => {}
+		}
+	}
+	let r = _Reading { skeleton: s, library: library, graphs: graphs, open: [], left: none, fault: "" }
+	_enter(r, j)
+	let host = settings.GraphHost { joint: name => sk.node(s, name), clip: name => sk.clip(s, name), length: i => sk.length(s, i), parents: s.parents,
+		number: (name, x) => hopes.set(_top(r).graph.usual, name, x), vector: (name, v) => hopes.aim(_top(r).graph.usual, name, v),
+		is_number: name => has(_top(r).graph.usual.numbers, name), is_vector: name => has(_top(r).graph.usual.vectors, name), child_is: name => _child_is(r, name),
+		rig: (node, number) => _rig(r, node, number), search: node => _search(r, node), controller: node => _controller(r, node),
+		operation: (node, name) => _operation(r, node, name), trait: (node, number, name) => _own_trait(r, node, number, name), enter: name => _enter(r, r.graphs[name]),
+		leave: () => _leave(r), node: (n, own, parameter, target, pole) => _take_node(r, n, own, parameter, target, pole), note: (time, name) => _mark(r, time, name),
+		bind: (child, own) => _bind(r, child, own), state: (name, output, first) => _new_state(r, name, output, first), step: node => _step_of(r, node),
+		way: (to, fade, after) => _way(r, to, fade, after), condition: (name, kind, x) => _condition(r, name, kind, x) }
+	if let _ = settings.read(j, library.graphs, host) {
+		_leave(r)
+		if let x = r.left {
+			x.id = id
+			return x
+		}
+		fail("animationGraph: nothing was read")
+	} else e { fail(e=="" ? r.fault : e) }
+}
+
+fn _step_of(r: _Reading, node: int) { push(_state(r).program, node) }
+
+// Playing
+
+struct Told {
+	node, name: str
+	part: f32 // of the last step, 0 to 1
+	cycle: long
+}
+
+struct TraitNow {
+	numbers: [f32]
+	on: bool
+	rig: rigs.RigNow?
+}
+
+struct NodeNow {
+	traits: [TraitNow]
+	numbers: [f32] // of an operation
+	child: Playing?
+	seeker: seek.Seeker?
+	led: control.Led?
+	rig: rigs.RigNow?
+}
+
+// One figure that plays a graph.
+struct Playing {
+	graph: Graph
+	wishes: hopes.Wishes
+	state: int
+	time, fade, fade_time: f32
+	from: pose.Pose? // where the change of the state began
+	last: pose.Pose
+	poses: [pose.Pose] // of each node
+	clocks: [g.GraphClock]
+	clips: [g.GraphClip] // with the pairs of this step
+	pending: [g.GraphClip] // that have not gone on yet
+	told: [Told]
+	nodes: [NodeNow]
+	healthy: bool
+	fault: str
+	profile: Profile?
+}
+
+fn _clock() -> g.GraphClock = g.GraphClock { all: 0.0, time: 0.0, fresh: true }
+
+fn playing(x: Graph) -> Playing {
+	let count = len(x.nodes)
+	return Playing { graph: x, wishes: hopes.copied(x.usual), state: x.first, time: 0.0, fade: 0.0, fade_time: 0.0, from: none, last: sk.at_rest(x.skeleton),
+		poses: map(x.nodes, n => sk.at_rest(x.skeleton)), clocks: array(count, _clock()), clips: copy(x.clips), pending: [], told: [], nodes: map(x.nodes, n => _fresh(n)),
+		healthy: true, fault: "", profile: none }
+}
+
+fn _fresh(n: Node) -> NodeNow {
+	let out = NodeNow { traits: map(n.traits, t => _fresh_trait(t)), numbers: [], child: none, seeker: none, led: none, rig: none }
+	if let o = n.operation { out.numbers = array(o.numbers, f32(0.0)) }
+	if let x = n.child { out.child = playing(x) }
+	if let l = n.search { out.seeker = seek.seeker(l) }
+	if let k = n.controller { out.led = control.led(k) }
+	if n.rig!=none { out.rig = rigs.rig_now() }
+	return out
+}
+
+fn _fresh_trait(t: NodeTrait) -> TraitNow {
+	let out = TraitNow { numbers: [], on: true, rig: none }
+	if let o = t.own { out.numbers = array(o.numbers, f32(0.0)) }
+	if t.rig!=none { out.rig = rigs.rig_now() }
+	return out
+}
+
+// Another figure in the same moment, with nothing in common but the graph. It is not measured.
+fn copied(p: Playing) -> Playing {
+	let out = Playing { graph: p.graph, wishes: hopes.copied(p.wishes), state: p.state, time: p.time, fade: p.fade, fade_time: p.fade_time, from: none, last: sk.copied(p.last),
+		poses: map(p.poses, x => sk.copied(x)), clocks: copy(p.clocks), clips: copy(p.clips), pending: copy(p.pending), told: copy(p.told), nodes: map(p.nodes, n => _twin(n)),
+		healthy: p.healthy, fault: p.fault, profile: none }
+	if let x = p.from { out.from = sk.copied(x) }
+	return out
+}
+
+fn _twin(n: NodeNow) -> NodeNow {
+	let out = NodeNow { traits: map(n.traits, t => TraitNow { numbers: copy(t.numbers), on: t.on, rig: _twin_rig(t.rig) }), numbers: copy(n.numbers), child: none, seeker: none,
+		led: none, rig: _twin_rig(n.rig) }
+	if let x = n.child { out.child = copied(x) }
+	if let x = n.seeker { out.seeker = seek.copied(x) }
+	if let x = n.led { out.led = control.copied(x) }
+	return out
+}
+
+fn _twin_rig(r: rigs.RigNow?) -> rigs.RigNow? {
+	if let x = r { return rigs.copied(x) }
+	return none
+}
+
+fn _bind_child(p: Playing, n: Node, child: Playing) {
+	child.wishes.around = p.wishes.around
+	for b in n.binds {
+		if has(child.graph.usual.numbers, b.child)&&has(p.wishes.numbers, b.own) {
+			let _ = hopes.set(child.wishes, b.child, p.wishes.numbers[b.own])
+		} else if has(p.wishes.vectors, b.own) { let _ = hopes.aim(child.wishes, b.child, p.wishes.vectors[b.own]) }
+	}
+}
+
+fn _wrong(p: Playing, node, t: int) {
+	p.nodes[node].traits[t].on = false
+	p.healthy = false
+	p.fault = $"trait failed at node '{p.graph.nodes[node].id}'"
+}
+
+fn _step_clips(p: Playing, seconds: f32) {
+	if len(p.pending)==0 { return }
+	let room = max(0, MOST_TOLD-len(p.told))
+	let marks = any(p.pending, k => k.count>0&&k.length>0.0)
+	let out = array(marks ? room : 0, g.GraphTold { round: 0, part: 0.0, clip: 0, note: 0 })
+	for i in 0..g.go_on(p.pending, p.clocks, p.graph.times, seconds, out) {
+		let n = p.graph.nodes[p.pending[out[i].clip].clock]
+		push(p.told, Told { node: n.id, name: n.marks[out[i].note], part: out[i].part, cycle: long(out[i].round) })
+	}
+	if len(p.told)>=MOST_TOLD&&marks {
+		p.healthy = false
+		p.fault = "animation notify budget exceeded"
+	}
+	p.pending = []
+}
+
+// Two clips that go around together: both know the speed and length of the other one.
+fn _pair(p: Playing, own, other: int, second: bool, part: f32) {
+	let n = p.graph.nodes[own]
+	let speed = hopes.usual(p.wishes, n.parameter, n.rules.speed)
+	p.clips[own].pair = true
+	p.clips[own].second = second
+	p.clips[own].part = part
+	p.clips[own].speed = speed
+	p.clips[other].other_speed = speed
+	p.clips[own].other_length = p.clips[other].length
+	if own>other { p.clips[own].leader = other }
+}
+
+fn go_on(p: Playing, wanted: f32) {
+	p.told = []
+	if !hopes.finite(wanted)||wanted<0.0 { return }
+	let seconds = min(wanted, 1.0) // after a long pause of the program
+	p.time = min(p.time+seconds, 1000000.0)
+	p.fade += seconds
+	let program = p.graph.states[p.state].program
+	for i in program {
+		let n = p.graph.nodes[i]
+		if n.rules.kind==g.GraphKind.Clip {
+			p.clips[i].pair = false
+			p.clips[i].leader = -1
+		}
+		if !n.rules.sync { continue }
+		let begin = _begin(p)
+		let part = hopes.usual(p.wishes, n.parameter, n.rules.weight)
+		_pair(p, n.rules.a, n.rules.b, false, part)
+		_pair(p, n.rules.b, n.rules.a, true, part)
+		_end(p, i, Phase.Sync, begin)
+	}
+	for i in program {
+		let begin = _begin(p)
+		_node_on(p, i, seconds)
+		_end(p, i, Phase.Update, begin)
+	}
+	_step_clips(p, seconds)
+	_in_order(p.told)
+	_change(p)
+}
+
+// The earliest first; those of the same moment stay as they were.
+fn _in_order(told: [Told]) {
+	for i in 1..len(told) {
+		let t = told[i]
+		var k = i
+		while k>0&&told[k-1].part>t.part {
+			told[k] = told[k-1]
+			k--
+		}
+		told[k] = t
+	}
+}
+
+fn _wait(r: rigs.RigNow?, seconds: f32) {
+	if let x = r { x.waiting = min(0.1, x.waiting+seconds) }
+}
+
+fn _node_on(p: Playing, i: int, seconds: f32) {
+	let n = p.graph.nodes[i]
+	let now = p.nodes[i]
+	if n.rules.kind==g.GraphKind.Clip {
+		if !p.clips[i].pair { p.clips[i].speed = hopes.usual(p.wishes, n.parameter, n.rules.speed) }
+		push(p.pending, p.clips[i])
+		if p.profile!=none { _step_clips(p, seconds) }
+		return
+	}
+	if n.child!=none||len(n.traits)>0 { _step_clips(p, seconds) } // what those tell or refuse comes after what the clips before them do
+	_wait(now.rig, seconds)
+	for t in now.traits {
+		if t.on { _wait(t.rig, seconds) }
+	}
+	for k in 0..len(n.traits) {
+		let t = len(n.traits)-1-k
+		if let own = n.traits[t].own { if let ask = own.before { if now.traits[t].on&&!ask(n.traits[t].config, p.wishes, seconds, now.traits[t].numbers) { _wrong(p, i, t) } } }
+	}
+	if let child = now.child {
+		_bind_child(p, n, child)
+		go_on(child, seconds)
+		for t in child.told { push(p.told, Told { node: n.id+"/"+t.node, name: t.name, part: t.part, cycle: t.cycle }) }
+		_sick(p, child)
+	}
+	if let s = now.seeker { seek.go_on(s, seconds, p.wishes) }
+	if let l = now.led { control.go_on(l, seconds, p.wishes) }
+	if let o = n.operation { o.go_on(n.config, p.wishes, seconds, now.numbers) }
+	for t in 0..len(n.traits) {
+		if let own = n.traits[t].own { if let ask = own.after { if now.traits[t].on&&!ask(n.traits[t].config, p.wishes, seconds, now.traits[t].numbers) { _wrong(p, i, t) } } }
+	}
+}
+
+fn _sick(p, child: Playing) {
+	if child.healthy { return }
+	p.healthy = false
+	p.fault = child.fault
+}
+
+fn _change(p: Playing) {
+	let s = p.graph.states[p.state]
+	if len(s.ways)==0 { return }
+	let way = g.open_way(s.ways, s.conditions, map(s.parameters, name => hopes.usual(p.wishes, name, 0.0)), p.time)
+	if way<0 { return }
+	let from = sk.at_rest(p.graph.skeleton)
+	pose_now(p, from)
+	p.from = from
+	p.state = s.ways[way].to
+	p.time = 0.0
+	p.fade = 0.0
+	p.fade_time = s.ways[way].fade
+	for i in 0..len(p.clocks) { p.clocks[i] = _clock() }
+	p.nodes = map(p.graph.nodes, n => _fresh(n))
+}
+
+// The pose of a trait takes the place of the one before only if all of it can be used.
+fn _by_trait(p: Playing, i, t: int, ask: (fn(json.Value, hopes.Wishes, [f32], pose.Pose) -> bool)?, to: pose.Pose) {
+	if let f = ask {
+		let now = p.nodes[i].traits[t]
+		if !now.on { return }
+		let next = sk.copied(to)
+		if !f(p.graph.nodes[i].traits[t].config, p.wishes, now.numbers, next)||len(next.rows)!=len(to.rows)||!sk.finite(next) {
+			_wrong(p, i, t)
+			return
+		}
+		sk.put(to, next, true)
+	}
+}
+
+fn _stack(p: Playing, i: int, to: pose.Pose) {
+	let n = p.graph.nodes[i]
+	for k in 0..len(n.traits) {
+		let t = len(n.traits)-1-k
+		if let own = n.traits[t].own { _by_trait(p, i, t, own.pose_before, to) }
+	}
+	for t in 0..len(n.traits) {
+		let now = p.nodes[i].traits[t]
+		if let r = n.traits[t].rig { if let keeps = now.rig { if now.on { rigs.play(r, p.wishes, to, keeps) } } }
+		if let own = n.traits[t].own { _by_trait(p, i, t, own.pose_after, to) }
+	}
+}
+
+fn _node_pose(p: Playing, i: int) {
+	let n = p.graph.nodes[i]
+	let to = p.poses[i]
+	let s = p.graph.skeleton
+	let shapes = p.graph.shapes
+	let part = min(max(hopes.usual(p.wishes, n.parameter, n.rules.weight), 0.0), 1.0)
+	let now = p.nodes[i]
+	match n.rules.kind {
+		Child => if let child = now.child {
+			_bind_child(p, n, child)
+			pose_now(child, to)
+			_sick(p, child)
+		}
+		Search => if let x = now.seeker { seek.pose_now(x, to) }
+		Control => if let l = now.led { control.pose_now(l, p.wishes, to) }
+		Bind => sk.put(to, s.bind, shapes)
+		Clip => {
+			sk.put(to, s.bind, shapes)
+			sk.sample(s, n.rules.clip, f32(p.clocks[i].time), to, 1.0, [])
+		}
+		_ => {
+			sk.put(to, p.poses[n.rules.a], shapes)
+			match n.rules.kind {
+				Stack => _stack(p, i, to)
+				Rig => if let r = n.rig { if let keeps = now.rig { rigs.play(r, p.wishes, to, keeps) } }
+				Blend => pose.blend(_seen(to, shapes), _seen(p.poses[n.rules.b], shapes), sk.empty(), part, n.mask)
+				Add => pose.blend(_seen(to, shapes), _seen(p.poses[n.rules.b], shapes), _seen(s.bind, shapes), part, n.mask)
+				Own => if let o = n.operation { o.pose(s, n.config, p.wishes, now.numbers, to) }
+				_ => if hopes.aimed(p.wishes, n.target)&&hopes.aimed(p.wishes, n.pole) {
+					let limb = pose.Limb { rows: to.rows, world: sk.places(s, to), parents: s.parents, order: s.order }
+					pose.reach(limb, n.rules.hip, n.rules.knee, n.rules.foot, p.wishes.vectors[n.target], p.wishes.vectors[n.pole], part)
+				}
+			}
+		}
+	}
+}
+
+fn _seen(p: pose.Pose, shapes: bool) -> pose.Pose = shapes ? p : pose.Pose { rows: p.rows, numbers: [] }
+
+// The pose of now; `to` has the size of the skeleton. The time does not go on.
+fn pose_now(p: Playing, to: pose.Pose) {
+	let s = p.graph.states[p.state]
+	for i in s.program {
+		let begin = _begin(p)
+		_node_pose(p, i)
+		_end(p, i, Phase.Evaluate, begin)
+	}
+	sk.put(to, p.poses[s.output], true)
+	if p.fade_time>0.0&&p.fade<p.fade_time {
+		if let from = p.from {
+			let part: f32 = min(max(p.fade/p.fade_time, 0.0), 1.0)
+			pose.blend(_seen(to, p.graph.shapes), _seen(from, p.graph.shapes), sk.empty(), 1.0-part, [])
+		}
+	}
+	sk.put(p.last, to, p.graph.shapes)
+}
+
+fn state(p: Playing) -> str = p.graph.states[p.state].id
+
+fn _place_of(x: Graph, id: str) -> int {
+	for i in 0..len(x.nodes) {
+		if x.nodes[i].id==id { return i }
+	}
+	return -1
+}
+
+fn child(p: Playing, id: str) -> Playing? {
+	let i = _place_of(p.graph, id)
+	return i<0 ? none : p.nodes[i].child
+}
+
+fn seeker(p: Playing, id: str) -> seek.Seeker? {
+	let i = _place_of(p.graph, id)
+	return i<0 ? none : p.nodes[i].seeker
+}
+
+fn led(p: Playing, id: str) -> control.Led? {
+	let i = _place_of(p.graph, id)
+	return i<0 ? none : p.nodes[i].led
+}
+
+// How well the figure stands, over all rigs of the state.
+
+fn _more(a, b: touch.TouchReport) -> touch.TouchReport {
+	var out = a
+	out.supports += b.supports
+	out.hits += b.hits
+	out.inside = max(out.inside, b.inside)
+	out.off_balance = max(out.off_balance, b.off_balance)
+	out.off_support = max(out.off_support, b.off_support)
+	return out
+}
+
+fn _by_rig(p: Playing, r: rigs.Rig, now: rigs.RigNow, world: [mat4], before: touch.TouchReport) -> touch.TouchReport {
+	var out = before
+	for i in 0..min(len(r.units), len(now.bodies)) {
+		if let b = r.units[i].body { if b.touch!=none { out = _more(out, rigs.report(b, p.wishes, p.last, world, now.bodies[i])) } }
+	}
+	return out
+}
+
+fn standing(p: Playing) -> touch.TouchReport {
+	var out = touch.no_report()
+	let world = sk.places(p.graph.skeleton, p.last)
+	for i in p.graph.states[p.state].program {
+		let n = p.graph.nodes[i]
+		let now = p.nodes[i]
+		if let r = n.rig { if let keeps = now.rig { out = _by_rig(p, r, keeps, world, out) } }
+		for t in 0..len(n.traits) {
+			if !now.traits[t].on { continue }
+			if let r = n.traits[t].rig { if let keeps = now.traits[t].rig { out = _by_rig(p, r, keeps, world, out) } }
+		}
+		if let c = now.child { out = _more(out, standing(c)) }
+	}
+	out.supported = out.supports>0
+	out.steady = out.supported&&out.off_support<0.005&&out.inside<0.005&&out.off_balance<0.005
+	return out
+}
+
+fn _first_walk(r: rigs.RigNow?) -> walks.WalkReport? {
+	if let x = r {
+		for w in x.walks {
+			if w.report.active { return w.report }
+		}
+	}
+	return none
+}
+
+// Of the first rig of the state that walks.
+fn walking(p: Playing) -> walks.WalkReport {
+	for i in p.graph.states[p.state].program {
+		let now = p.nodes[i]
+		if let w = _first_walk(now.rig) { return w }
+		for t in now.traits {
+			if t.on { if let w = _first_walk(t.rig) { return w } }
+		}
+		if let c = now.child {
+			let w = walking(c)
+			if w.active { return w }
+		}
+	}
+	return walks.start().report
+}
+
+// Clocks that go over to a graph that was read anew
+
+struct KeptClip {
+	node, clip: str
+	part: f32 // of the clip
+	loop: bool
+}
+
+// Where a figure is, by names: it holds nothing of the graph. No state: there is nothing to keep.
+struct Snapshot {
+	state: str
+	time: f32
+	clips: [KeptClip]
+}
+
+fn snapshot(p: Playing) -> Snapshot {
+	let out = Snapshot { state: "", time: 0.0, clips: [] }
+	if !p.healthy { return out }
+	out.state = state(p)
+	out.time = p.time
+	for i in 0..len(p.graph.nodes) {
+		let n = p.graph.nodes[i]
+		if n.rules.kind!=g.GraphKind.Clip { continue }
+		let c = p.graph.skeleton.clips[n.rules.clip]
+		let time = p.clocks[i].time
+		if !(c.length>0.0)||!hopes.finite(c.length)||time-time!=0.0 { continue }
+		push(out.clips, KeptClip { node: n.id, clip: c.name, part: min(max(f32(time/f64(c.length)), 0.0), 1.0), loop: n.rules.loop })
+	}
+	return out
+}
+
+// Right after `playing`. False: neither the state nor the clips are known here, and nothing has changed.
+fn restore(p: Playing, from: Snapshot) -> bool {
+	if from.state==""||!hopes.finite(from.time)||from.time<0.0 { return false }
+	var to = 0
+	while to<len(p.graph.states)&&p.graph.states[to].id!=from.state { to++ }
+	if to==len(p.graph.states) { return false }
+	let times: {int: f64} = {}
+	for i in 0..len(p.graph.nodes) {
+		let n = p.graph.nodes[i]
+		if n.rules.kind!=g.GraphKind.Clip { continue }
+		let c = p.graph.skeleton.clips[n.rules.clip]
+		if !(c.length>0.0)||!hopes.finite(c.length) { continue }
+		for k in from.clips {
+			if k.node!=n.id||k.clip!=c.name||k.loop!=n.rules.loop||!(k.part>=0.0&&k.part<=1.0) { continue }
+			times[i] = min(max(f64(k.part), 0.0), n.rules.loop ? 0.999999 : 1.0)*f64(c.length)
+			break
+		}
+	}
+	if len(from.clips)>0&&len(times)==0 { return false }
+	p.state = to
+	p.time = min(max(from.time, 0.0), 1000000.0)
+	p.fade = 0.0
+	p.fade_time = 0.0
+	p.told = []
+	for i in keys(times) { p.clocks[i] = g.GraphClock { all: times[i], time: times[i], fresh: false } } // what a clip tells at its start is not told again
+	return true
+}
+
+struct Rebound {
+	playing: Playing
+	restored: bool
+}
+
+fn rebound(p: Playing, next: Graph) -> Rebound {
+	if p.graph.id==next.id { return Rebound { playing: p, restored: true } }
+	let out = playing(next)
+	return Rebound { playing: out, restored: p.healthy&&restore(out, snapshot(p)) }
+}
+
+fn clip_time(p: Playing, node: str) -> f32? {
+	for i in 0..len(p.graph.nodes) {
+		if p.graph.nodes[i].id==node&&p.graph.nodes[i].rules.kind==g.GraphKind.Clip { return f32(p.clocks[i].time) }
+	}
+	return none
+}
+
+fn seek_clip(p: Playing, node: str, seconds: f32) -> bool {
+	if !hopes.finite(seconds)||seconds<0.0 { return false }
+	for i in 0..len(p.graph.nodes) {
+		let n = p.graph.nodes[i]
+		if n.id!=node||n.rules.kind!=g.GraphKind.Clip { continue }
+		let length = sk.length(p.graph.skeleton, n.rules.clip)
+		if length<=0.0 { return false }
+		let time = n.rules.loop ? g.in_round(f64(seconds), length) : min(f64(seconds), f64(length))
+		p.clocks[i] = g.GraphClock { all: time, time: time, fresh: false }
+		return true
+	}
+	return false
+}
+
+// All clocks of a graph that has nothing else that goes on, for a preview that changes over to another device.
+
+struct PreviewClip {
+	node, clip: str
+	length, clock: f64
+	loop: bool
+}
+
+struct PreviewClocks {
+	state: str
+	time: f32
+	states, nodes: [str]
+	kinds: [g.GraphKind]
+	bones: [str]
+	parents: [int]
+	clips: [PreviewClip]
+}
+
+fn _plain(n: Node) -> bool {
+	let k = n.rules.kind
+	return len(n.traits)==0&&(k==g.GraphKind.Bind||k==g.GraphKind.Clip||k==g.GraphKind.Blend||k==g.GraphKind.Add||k==g.GraphKind.Reach)
+}
+
+fn preview_clocks(p: Playing) -> PreviewClocks? {
+	if !p.healthy||!hopes.finite(p.time)||p.time<0.0||p.fade_time>0.0&&p.fade<p.fade_time { return none }
+	if any(p.graph.nodes, n => !_plain(n)) { return none }
+	let s = p.graph.skeleton
+	let out = PreviewClocks { state: state(p), time: p.time, states: map(p.graph.states, x => x.id), nodes: map(p.graph.nodes, n => n.id),
+		kinds: map(p.graph.nodes, n => n.rules.kind), bones: s.names, parents: s.parents, clips: [] }
+	for i in 0..len(p.graph.nodes) {
+		let n = p.graph.nodes[i]
+		if n.rules.kind!=g.GraphKind.Clip { continue }
+		let c = s.clips[n.rules.clip]
+		let clock = p.clocks[i].time
+		let length = f64(c.length)
+		if !(clock>=0.0&&clock<=length+0.0001)||length-length!=0.0 { return none }
+		push(out.clips, PreviewClip { node: n.id, clip: c.name, length: length, clock: clock, loop: n.rules.loop })
+	}
+	return out
+}
+
+fn _same(a, b: [str]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+fn _same_layout(a, b: PreviewClocks) -> bool {
+	if !_same(a.bones, b.bones)||!_same(a.states, b.states)||!_same(a.nodes, b.nodes)||len(a.clips)!=len(b.clips) { return false }
+	for i in 0..len(a.parents) {
+		if a.parents[i]!=b.parents[i] { return false }
+	}
+	for i in 0..len(a.kinds) {
+		if a.kinds[i]!=b.kinds[i] { return false }
+	}
+	for i in 0..len(a.clips) {
+		let x = a.clips[i]
+		let y = b.clips[i]
+		if x.node!=y.node||x.clip!=y.clip||x.loop!=y.loop||abs(x.length-y.length)>0.0001||!(y.clock>=0.0&&y.clock<=x.length+0.0001) { return false }
+	}
+	return true
+}
+
+// The host has to know that both graphs were made of the same settings.
+fn set_preview_clocks(p: Playing, from: PreviewClocks) -> bool {
+	if let now = preview_clocks(p) {
+		if !_same_layout(now, from)||!(from.time>=0.0&&from.time<=1000000.0) { return false }
+		for i in 0..len(now.states) {
+			if now.states[i]!=from.state { continue }
+			p.state = i
+			p.time = from.time
+			p.fade = 0.0
+			p.fade_time = 0.0
+			p.from = none
+			var k = 0
+			for n in 0..len(p.graph.nodes) {
+				if p.graph.nodes[n].rules.kind!=g.GraphKind.Clip { continue }
+				p.clocks[n].time = from.clips[k].clock
+				k++
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// How long the nodes take
+
+enum Phase { Sync, Update, Evaluate }
+
+value struct PhaseTime {
+	calls: long
+	total, most: f64 // microseconds
+}
+
+value struct PhaseEvent {
+	node: int
+	phase: Phase
+	start, length: f64
+}
+
+const _MOST_EVENTS = 512
+const _MOST_NODES = 128
+
+// Only where somebody asks for it: without it no clock is read.
+struct Profile {
+	clock: fn() -> f64 // microseconds
+	times: [PhaseTime] // three of each node
+	events: [PhaseEvent] // since `trace`
+	begun: f64
+	dropped: long
+}
+
+fn measure(p: Playing, clock: fn() -> f64) {
+	let nodes = len(p.graph.nodes)<=_MOST_NODES ? len(p.graph.nodes) : 0
+	p.profile = Profile { clock: clock, times: array(nodes*3, PhaseTime { calls: 0, total: 0.0, most: 0.0 }), events: [], begun: clock(), dropped: 0 }
+}
+
+fn trace(p: Playing) {
+	if let f = p.profile {
+		f.events = []
+		f.dropped = 0
+		f.begun = f.clock()
+	}
+}
+
+fn forget_times(p: Playing) {
+	if let f = p.profile { for i in 0..len(f.times) { f.times[i] = PhaseTime { calls: 0, total: 0.0, most: 0.0 } } }
+	trace(p)
+}
+
+// The measures of another figure of the same graph.
+fn take_times(p, from: Playing) -> bool {
+	if p.graph.id!=from.graph.id { return false }
+	if let f = from.profile {
+		p.profile = Profile { clock: f.clock, times: copy(f.times), events: copy(f.events), begun: f.begun, dropped: f.dropped }
+		return true
+	}
+	return false
+}
+
+fn _begin(p: Playing) -> f64 {
+	if let f = p.profile { return f.clock() }
+	return 0.0
+}
+
+fn _end(p: Playing, node: int, phase: Phase, begin: f64) {
+	if let f = p.profile {
+		let length = f.clock()-begin
+		let at = node*3+(phase==Phase.Sync ? 0 : phase==Phase.Update ? 1 : 2)
+		if at>=len(f.times) { return }
+		f.times[at].calls += 1
+		f.times[at].total += length
+		f.times[at].most = max(f.times[at].most, length)
+		if len(f.events)<_MOST_EVENTS { push(f.events, PhaseEvent { node: node, phase: phase, start: begin-f.begun, length: length }) } else { f.dropped += 1 }
+	}
+}
+
+const _NOTE = "Inclusive CPU wall-clock scopes. Subgraphs/rigs are included in parent node time; sync, transition and final pose work outside scopes is not fully attributed. Trace stores only the latest explicitly begun interval; instrumentation overhead is included."
+
+fn _phase(p: Phase) -> str = p==Phase.Sync ? "sync" : p==Phase.Update ? "update" : "evaluate"
+
+fn _time(t: PhaseTime) -> jt.Tree = jt.object(["calls", "totalUs", "maxUs"], [jt.text($"{t.calls}"), jt.decimals(t.total, 3), jt.decimals(t.most, 3)])
+
+// What the tools show of the times.
+fn times_report(p: Playing) -> jt.Tree {
+	if let f = p.profile {
+		let nodes: [jt.Tree] = []
+		for i in 0..len(f.times)/3 {
+			push(nodes, jt.object(["node", "sync", "update", "evaluate"], [jt.text(p.graph.nodes[i].id), _time(f.times[i*3]), _time(f.times[i*3+1]), _time(f.times[i*3+2])]))
+		}
+		let events = map(f.events, e => jt.object(["node", "phase", "startUs", "durationUs"], [jt.text(p.graph.nodes[e.node].id), jt.text(_phase(e.phase)),
+			jt.decimals(e.start, 3), jt.decimals(e.length, 3)]))
+		return jt.object(["available", "scope", "nodes", "events", "droppedEvents", "note"], [jt.flag(true), jt.text("root-node-inclusive-cpu-scopes"), jt.list(nodes),
+			jt.list(events), jt.text($"{f.dropped}"), jt.text(_NOTE)])
+	}
+	return jt.object(["available"], [jt.flag(false)])
+}
