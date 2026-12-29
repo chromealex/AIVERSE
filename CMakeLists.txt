@@ -497,6 +497,8 @@ add_library(nemi_engine STATIC
     engine/spatial/CubeSphere.cpp
     engine/data/Json.cpp
     engine/data/JsonCompose.cpp
+    engine/render/CameraSettings.cpp
+    engine/render/PhysicalSkySettings.cpp
     engine/platform/HapticsData.cpp
     engine/platform/HostRules.cpp
     engine/platform/KeyNames.cpp
@@ -660,14 +662,11 @@ add_library(nemi_game STATIC
     engine/game/Settlers.cpp
     engine/game/Lanes.cpp
     engine/game/Avoidance.cpp
-    engine/game/EffectsData.cpp
     engine/game/Effects.cpp
     engine/game/SkillObjects.cpp
     engine/game/Skills.cpp
     engine/game/ComputerPlayerHost.cpp
-    engine/game/OriginalsData.cpp
     engine/game/Originals.cpp
-    engine/game/FidelityData.cpp
     engine/game/Fidelity.cpp
     engine/game/ModesData.cpp
     engine/game/Modes.cpp
@@ -828,7 +827,7 @@ endif()
 file(GLOB NEMI_MECH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/Mech*.cpp)
 list(REMOVE_ITEM NEMI_MECH_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/engine/game/MechAI.cpp")
 target_sources(nemi_game PRIVATE ${NEMI_MECH_SOURCES} engine/game/Save.cpp engine/game/Campaign.cpp   # + save states, campaigns
-    engine/game/Strategic.cpp)   # strategic map: provinces, armies, battles on GameCore
+    engine/game/Strategic.cpp engine/game/StrategicDiplomacy.cpp)   # strategic map: provinces, armies, battles on GameCore
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_strategic_ai_diplomacy_test tests/strategic_ai_diplomacy_test.cpp)
     target_link_libraries(nemi_strategic_ai_diplomacy_test PRIVATE nemi_game)
@@ -1586,7 +1585,7 @@ endif()
 # REEL video (docs/video.md): MP4/MOV container, codec registry with the built-in Motion-JPEG/PCM backend, CPU
 # frame reader. No engine dependencies but the Fledge part; platform codec backends join in later stages.
 add_library(nemi_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp
-    engine/video/VideoPlayer.cpp engine/video/VideoClock.cpp engine/video/VideoColor.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
+    engine/video/VideoPlayer.cpp engine/video/VideoClock.cpp engine/video/VideoColor.cpp engine/video/VideoPlanes.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
 target_include_directories(nemi_video PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_video PUBLIC cxx_std_20)
 target_link_libraries(nemi_video PUBLIC nemi_fledge)   # movies, codec records, colours, clock, clips (engine/fledge)
@@ -1667,7 +1666,7 @@ endif()
 
 # Numbers of materials: light inside (docs/subsurface.md) and MACRO, also for programs that read no models.
 add_library(nemi_materials STATIC engine/render/Subsurface.cpp engine/render/MacroProfile.cpp engine/render/MacroOptics.cpp
-    engine/render/MacroGrains.cpp engine/render/MacroReliefRays.cpp)
+    engine/render/MacroGrains.cpp engine/render/MacroReliefRays.cpp engine/render/PlanarMirror.cpp)
 target_link_libraries(nemi_materials PUBLIC nemi_engine PRIVATE nemi_fledge)
 
 # Models (models agent): glTF / OBJ / procedural models, PBR materials, skeletal and procedural
@@ -1676,6 +1675,13 @@ add_library(nemi_models STATIC
     engine/render/Geometry.cpp
     engine/render/GeometrySceneData.cpp
     engine/render/MeshBuilder.cpp
+    engine/render/MatterSurfaces.cpp
+    engine/render/ProceduralMesh.cpp
+    engine/render/GroundTread.cpp
+    engine/render/SunShadowSkin.cpp
+    engine/render/GiModelGeometry.cpp
+    engine/render/ModelTextureBudget.cpp
+    engine/render/ModelSurfacePicking.cpp
     engine/render/Model.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
     engine/render/GlobalGeometryPool.cpp
@@ -1686,7 +1692,8 @@ add_library(nemi_models STATIC
     engine/render/neural/NeuralSurface.cpp
     engine/render/TextureGen.cpp
     engine/render/graph/TextureGraph.cpp
-    engine/render/MacroSurfaceRays.cpp engine/render/MacroSurfaceRayHistory.cpp engine/render/MacroSurfaceRayPieces.cpp)
+    engine/render/MacroSurfaceRays.cpp engine/render/MacroSurfaceRayHistory.cpp engine/render/MacroSurfaceRayPieces.cpp
+    engine/render/LumaCastRows.cpp engine/render/LumaReliefPacket.cpp)
 # STRATA hashes the imported normal bits. Fused dot products on ARM used
 # to invalidate an otherwise identical glTF archive cooked on x86 or Wasm.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
@@ -1759,7 +1766,7 @@ endif()
 
 # MACRO virtual microgeometry: isolated portable presentation reference.
 # No runtime render path until the RHI integration and parity gates land.
-add_library(nemi_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.cpp engine/render/MacroFocus.cpp engine/render/MacroScreenTiles.cpp engine/render/MacroSurface.cpp engine/render/MacroVirtualPoints.cpp engine/render/MacroScreen.cpp engine/render/MacroAppearance.cpp)
+add_library(nemi_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.cpp engine/render/MacroFocus.cpp engine/render/MacroScreenTiles.cpp engine/render/MacroScreenNeeds.cpp engine/render/MacroSurface.cpp engine/render/MacroVirtualPoints.cpp engine/render/MacroScreen.cpp engine/render/MacroAppearance.cpp)
 add_library(NEMI::macro ALIAS nemi_macro)
 target_include_directories(nemi_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_macro PUBLIC cxx_std_20)
@@ -3961,10 +3968,11 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME ecs_camera COMMAND nemi_ecs_camera_tests)
     add_executable(nemi_camera_scheduler_tests tests/render/camera_scheduler.cpp)
     target_include_directories(nemi_camera_scheduler_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_camera_scheduler_tests PRIVATE nemi_fledge)
+    target_link_libraries(nemi_camera_scheduler_tests PRIVATE nemi_engine)
     add_test(NAME camera_scheduler COMMAND nemi_camera_scheduler_tests)
     add_executable(nemi_camera_rt_pool_tests tests/render/camera_rt_pool.cpp)
     target_include_directories(nemi_camera_rt_pool_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_rt_pool_tests PRIVATE nemi_engine)
     add_test(NAME camera_rt_pool COMMAND nemi_camera_rt_pool_tests)
     add_executable(nemi_camera_rig_tests tests/render/camera_rig.cpp)
     target_include_directories(nemi_camera_rig_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -3980,13 +3988,15 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME camera_rail_path COMMAND nemi_camera_rail_path_tests)
     add_executable(nemi_camera_exr_tests tests/render/camera_exr.cpp)
     target_include_directories(nemi_camera_exr_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_exr_tests PRIVATE nemi_engine)
     add_test(NAME camera_exr COMMAND nemi_camera_exr_tests)
     add_executable(nemi_camera_temporal_tests tests/render/camera_temporal.cpp)
     target_include_directories(nemi_camera_temporal_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_temporal_tests PRIVATE nemi_engine)
     add_test(NAME camera_temporal COMMAND nemi_camera_temporal_tests)
     add_executable(nemi_camera_layout_tests tests/render/camera_layout.cpp)
     target_include_directories(nemi_camera_layout_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_camera_layout_tests PRIVATE nemi_fledge)
+    target_link_libraries(nemi_camera_layout_tests PRIVATE nemi_engine)
     add_test(NAME camera_layout COMMAND nemi_camera_layout_tests)
     add_executable(nemi_camera_capture_views_tests tests/render/camera_capture_views.cpp)
     target_include_directories(nemi_camera_capture_views_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -4002,9 +4012,11 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME camera_lens_physics COMMAND nemi_camera_lens_physics_tests)
     add_executable(nemi_camera_capture_graph_tests tests/render/camera_capture_graph.cpp)
     target_include_directories(nemi_camera_capture_graph_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_capture_graph_tests PRIVATE nemi_engine)
     add_test(NAME camera_capture_graph COMMAND nemi_camera_capture_graph_tests)
     add_executable(nemi_camera_oblique_tests tests/render/camera_oblique.cpp)
     target_include_directories(nemi_camera_oblique_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_oblique_tests PRIVATE nemi_engine)
     add_test(NAME camera_oblique COMMAND nemi_camera_oblique_tests)
     add_executable(nemi_camera_png_tests tests/render/camera_png.cpp)
     target_link_libraries(nemi_camera_png_tests PRIVATE nemi_fledge)
@@ -4012,9 +4024,11 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME camera_png COMMAND nemi_camera_png_tests)
     add_executable(nemi_camera_frustum_tests tests/render/camera_frustum.cpp)
     target_include_directories(nemi_camera_frustum_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_frustum_tests PRIVATE nemi_engine)
     add_test(NAME camera_frustum COMMAND nemi_camera_frustum_tests)
     add_executable(nemi_camera_hdr_resolve_tests tests/render/camera_hdr_resolve.cpp)
     target_include_directories(nemi_camera_hdr_resolve_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_hdr_resolve_tests PRIVATE nemi_engine)
     add_test(NAME camera_hdr_resolve COMMAND nemi_camera_hdr_resolve_tests)
     add_executable(nemi_camera_client_adapter_tests tests/render/camera_client_adapter.cpp)
     target_include_directories(nemi_camera_client_adapter_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -6215,6 +6229,9 @@ if(NEMI_ENABLE_PHYSICS)
             target_compile_options(nemi_physics_scene_tests PRIVATE -Wall -Wextra)
         endif()
         add_test(NAME physics_scene COMMAND nemi_physics_scene_tests ${PROJECT_SOURCE_DIR}/examples/physics/scene.json)
+        add_executable(nemi_fledge_body_scenes_tests tests/fledge/body_scenes.cpp)
+        target_link_libraries(nemi_fledge_body_scenes_tests PRIVATE NEMI::physics)
+        add_test(NAME fledge_body_scenes COMMAND nemi_fledge_body_scenes_tests)
         add_executable(nemi_static_box_batch_test tests/physics/static_box_batch.cpp)
         target_include_directories(nemi_static_box_batch_test PRIVATE ${PROJECT_SOURCE_DIR})
         target_link_libraries(nemi_static_box_batch_test PRIVATE nemi_fledge)
@@ -6888,7 +6905,7 @@ if(NEMI_BUILD_RENDERBENCH AND NEMI_DESKTOP)
     add_test(NAME walk_stats COMMAND nemi_walk_stats_test)
     add_executable(nemi_model_texture_budget_test tests/render/ModelTextureBudget.cpp)
     target_include_directories(nemi_model_texture_budget_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_model_texture_budget_test PRIVATE nemi_engine)
+    target_link_libraries(nemi_model_texture_budget_test PRIVATE nemi_models nemi_engine)
     nemi_keep_test_asserts(nemi_model_texture_budget_test)
     add_test(NAME model_texture_budget COMMAND nemi_model_texture_budget_test)
     add_executable(nemi_camera_tour_test tests/render/CameraTour.cpp)
@@ -7450,9 +7467,11 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME texture_asset COMMAND nemi_texture_asset_test)
     add_executable(nemi_hdr_texture_test tests/render/hdr_texture.cpp)
     target_include_directories(nemi_hdr_texture_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_hdr_texture_test PRIVATE nemi_engine)
     add_test(NAME hdr_texture COMMAND nemi_hdr_texture_test)
     add_executable(nemi_exr_texture_test tests/render/exr_texture.cpp)
     target_include_directories(nemi_exr_texture_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_exr_texture_test PRIVATE nemi_engine)
     if(NEMI_TEXTURE_WITH_OPENEXR)
         target_link_libraries(nemi_exr_texture_test PRIVATE OpenEXR::OpenEXR)
         target_compile_definitions(nemi_exr_texture_test PRIVATE NEMI_TEXTURE_WITH_OPENEXR=1)
@@ -7487,7 +7506,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME sun_vsm_receiver_feedback COMMAND nemi_sun_vsm_receiver_feedback_test)
     set_tests_properties(sun_vsm_receiver_feedback PROPERTIES LABELS "Render;Lighting;VSM")
     add_executable(nemi_sun_vsm_caster_roster_test tests/render/sun_vsm_caster_roster.cpp)
-    target_link_libraries(nemi_sun_vsm_caster_roster_test PRIVATE nemi_fledge)
+    target_link_libraries(nemi_sun_vsm_caster_roster_test PRIVATE nemi_models nemi_engine)
     target_sources(nemi_sun_vsm_caster_roster_test PRIVATE engine/render/StrataTree.cpp)
     target_include_directories(nemi_sun_vsm_caster_roster_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME sun_vsm_caster_roster COMMAND nemi_sun_vsm_caster_roster_test)
@@ -8030,7 +8049,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
     target_include_directories(nemi_spectrafx_metal_rhi_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_options(nemi_spectrafx_metal_rhi_test PRIVATE "-fobjc-arc")
-    target_link_libraries(nemi_spectrafx_metal_rhi_test PRIVATE nemi_fledge
+    target_link_libraries(nemi_spectrafx_metal_rhi_test PRIVATE nemi_fx nemi_materials nemi_fledge
         "-framework Metal" "-framework Foundation"
         "-framework QuartzCore")
     add_test(NAME spectrafx_metal_rhi COMMAND nemi_spectrafx_metal_rhi_test)
@@ -9356,18 +9375,21 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_lumaweave_hybrid_ao_alpha_registry_test tests/render/lumaweave_hybrid_ao_alpha_registry.cpp)
     target_include_directories(nemi_lumaweave_hybrid_ao_alpha_registry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_lumaweave_hybrid_ao_alpha_registry_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_lumaweave_hybrid_ao_alpha_registry_test PRIVATE nemi_engine)
     add_test(NAME lumaweave_hybrid_ao_alpha_registry COMMAND nemi_lumaweave_hybrid_ao_alpha_registry_test)
     set_tests_properties(lumaweave_hybrid_ao_alpha_registry PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
     add_executable(nemi_lumaweave_hybrid_ao_transmission_math_test tests/render/lumaweave_hybrid_ao_transmission_math.cpp)
     target_include_directories(nemi_lumaweave_hybrid_ao_transmission_math_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_lumaweave_hybrid_ao_transmission_math_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_lumaweave_hybrid_ao_transmission_math_test PRIVATE nemi_engine)
     add_test(NAME lumaweave_hybrid_ao_transmission_math COMMAND nemi_lumaweave_hybrid_ao_transmission_math_test)
     set_tests_properties(lumaweave_hybrid_ao_transmission_math PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
     add_executable(nemi_lumaweave_hybrid_ao_spatial_mips_test tests/render/lumaweave_hybrid_ao_spatial_mips.cpp)
     target_include_directories(nemi_lumaweave_hybrid_ao_spatial_mips_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_lumaweave_hybrid_ao_spatial_mips_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_lumaweave_hybrid_ao_spatial_mips_test PRIVATE nemi_engine)
     add_test(NAME lumaweave_hybrid_ao_spatial_mips COMMAND nemi_lumaweave_hybrid_ao_spatial_mips_test)
     set_tests_properties(lumaweave_hybrid_ao_spatial_mips PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
@@ -9720,7 +9742,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_compile_features(nemi_compute_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/compute_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_compute_gpu_metal PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
-            target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_video nemi_speech nemi_fledge)
+            target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_video nemi_fx nemi_speech nemi_fledge)
             target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_neural)
             target_compile_definitions(nemi_compute_gpu_metal PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
             add_test(NAME compute_gpu_metal COMMAND nemi_compute_gpu_metal)

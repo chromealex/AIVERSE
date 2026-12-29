@@ -1,0 +1,218 @@
+// Views for pictures that are not the one on the screen: the six sides of a cube, two eyes, portals, mirrors, headsets (engine/render/
+// CameraCaptureViews.h, CameraXrViews.h); which part of the screen a camera has and in what order (CameraCompositor.h); when the pictures of
+// before are of no use (CameraTemporalPolicy.h); light on a screen without HDR (CameraHdrResolve.h); when a recording takes its next picture
+// (CameraFrameRecorder.h); the camera over a shoulder by the angles of the player (CameraShoulder.h). A camera looks along its own -Z, +Y is up.
+// GPU-TWIN: exempt, a few cameras a frame. SIMD: exempt, the same
+use camera_boom
+use camera_rig
+use math
+use model_draft as places
+
+extern fn exp2f(x: f32) -> f32
+extern fn remainderf(x: f32, y: f32) -> f32
+
+const _PI: f32 = 3.1415927
+const _DEGREE: f32 = 0.017453292519943278
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _solid(v: vec3) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)
+
+fn _held(v, low, high: f32) -> f32 = v<low ? low : high<v ? high : v
+
+fn _right() -> vec3 = vec3(1.0, 0.0, 0.0)
+fn _upward() -> vec3 = vec3(0.0, 1.0, 0.0)
+fn _forward() -> vec3 = vec3(0.0, 0.0, -1.0)
+
+// Sides: +X, -X, +Y, -Y, +Z, -Z.
+fn cube_side(turn: vec4, side: int) -> vec4 {
+	let half: f32 = _PI*0.5
+	let by = side==0 ? places.turn(_upward(), -half) : side==1 ? places.turn(_upward(), half) : side==2 ? places.turn(_right(), half) : side==3 ? places.turn(_right(), -half) :
+	side==4 ? places.turn(_upward(), _PI) : places.no_turn()
+	return places.unit_turn(places.turned_by(turn, by))
+}
+
+value struct EyeView {
+	place: vec3
+	shift: f32 // of the middle of the picture
+}
+
+// `between` metres between the eyes, both pictures agree at `meet` metres.
+fn eye(turn: vec4, place: vec3, between, meet: f32, right: bool) -> EyeView {
+	let far: f32 = meet<0.01 ? 0.01 : meet
+	let half: f32 = _held(between, 0.0, 0.2)*0.5
+	let sign: f32 = right ? 1.0 : -1.0
+	return EyeView { place: place+places.turned(turn, _right())*(sign*half), shift: -sign*half/far }
+}
+
+// The turn of a camera that looks along `ahead`.
+fn facing(ahead, up: vec3) -> vec4 {
+	let f = places.unit(ahead)
+	let right = places.unit(cross(f, up))
+	let u = places.unit(cross(right, f))
+	return places.turn_of(right, u, -f)
+}
+
+// Who looks into one portal sees out of the other.
+fn portal(turn: vec4, place: vec3, entrance, exit: mat4) -> camera_rig.RigPose {
+	let c: f32 = cos(_PI)
+	let s: f32 = sin(_PI)
+	let round = mat4(vec4(c, 0.0, -s, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(s, 0.0, c, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+	let bridge = exit*round*places.inverse(entrance)
+	let ahead = places.unit(places.direction(bridge, places.turned(turn, _forward())))
+	let up = places.unit(places.direction(bridge, places.turned(turn, _upward())))
+	return camera_rig.RigPose { turn: facing(ahead, up), place: places.point(bridge, place) }
+}
+
+fn _thrown(v, n: vec3) -> vec3 = v-n*(2.0*dot(v, n))
+
+fn mirror(turn: vec4, place, normal: vec3, offset: f32) -> camera_rig.RigPose {
+	let n = places.unit(normal)
+	return camera_rig.RigPose {
+		turn: facing(_thrown(places.turned(turn, _forward()), n), _thrown(places.turned(turn, _upward()), n)), place: place-n*(2.0*(dot(place, n)+offset))
+	}
+}
+
+// ---- headsets
+
+value struct HeadEye {
+	turn: vec4
+	place: vec3
+	left, right, down, up: f32 // slopes of the edges of what the eye sees
+}
+
+// The height of the view in radians; -1 if the headset gave nothing that can be drawn.
+fn head_eye(e: HeadEye) -> f32 {
+	let t = e.turn
+	if !_solid(e.place)||!_finite(t.x)||!_finite(t.y)||!_finite(t.z)||!_finite(t.w)||!_finite(e.left)||!_finite(e.right)||!_finite(e.down)||!_finite(e.up) { return -1.0 }
+	let size: f32 = t.x*t.x+t.y*t.y+t.z*t.z+t.w*t.w
+	let wide: f32 = e.right-e.left
+	let tall: f32 = e.up-e.down
+	if !_finite(size)||size<0.00000001||!(wide>0.0)||!(tall>0.0)||!(e.left<0.0&&e.right>0.0&&e.down<0.0&&e.up>0.0) { return -1.0 }
+	return 2.0*f32(math.atan(tall*0.5))
+}
+
+// ---- layers on the screen
+
+fn _pixel(x: f32, size, least: int) -> int {
+	let at = math.round(x*f32(size))
+	return at<f32(least) ? least : at>f32(size) ? size : int(at)
+}
+
+// Left, top, width and height in pixels; no width if the part is not on the screen.
+fn screen_part(x, y, wide, tall: f32, width, height: int) -> ivec4 {
+	if !_finite(x)||!_finite(y)||!_finite(wide)||!_finite(tall)||x<0.0||y<0.0||wide<=0.0||tall<=0.0||x+wide>1.00001||y+tall>1.00001 { return ivec4(0, 0, 0, 0) }
+	let left = _pixel(x, width, 0)
+	let top = _pixel(y, height, 0)
+	return ivec4(left, top, _pixel(x+wide, width, left)-left, _pixel(y+tall, height, top)-top)
+}
+
+// From the farthest to the nearest: by `orders`, then by `ids`.
+fn layers(orders: [int], ids: [u64]) -> [int] {
+	let out: [int] = []
+	for i in 0..len(orders) {
+		push(out, i)
+		var at = i
+		while at>0 {
+			let other = out[at-1]
+			if orders[other]<orders[i]||orders[other]==orders[i]&&ids[other]<=ids[i] { break }
+			out[at] = other
+			at--
+		}
+		out[at] = i
+	}
+	return out
+}
+
+// ---- pictures of before
+
+value struct ShotSign {
+	target: u64
+	turn: vec4
+	eye, to: vec3
+	fov, half_height: f32
+	width, height: int
+	hdr, posed, flat, good: bool
+}
+
+fn _ahead(s: ShotSign) -> vec3 = places.unit(s.posed ? places.turned(s.turn, _forward()) : s.to-s.eye)
+
+// Whether a camera jumped so far that nothing of its last pictures can be used.
+fn starts_over(was, now: ShotSign) -> bool {
+	if !was.good||!now.good||was.width!=now.width||was.height!=now.height||was.target!=now.target||was.hdr!=now.hdr||was.flat!=now.flat { return true }
+	let way = was.eye-now.eye
+	if sqrt(dot(way, way))>2.0||abs(was.fov-now.fov)>0.08||now.flat&&abs(was.half_height-now.half_height)>0.5 { return true }
+	return dot(_ahead(was), _ahead(now))<0.94
+}
+
+// ---- pictures for files
+
+// Light as a screen shows it, 0..1. `stops`: brighter by that power of two.
+fn shown(light, stops: f32) -> f32 {
+	let x: f32 = light*exp2f(stops)
+	let v: f32 = 0.0<x ? x : 0.0
+	let m: f32 = v/(1.0+v)
+	return _held(m<=0.0031308 ? 12.92*m : 1.055*pow(m, 1.0/2.4)-0.055, 0.0, 1.0)
+}
+
+// `last` below 0: there was none.
+fn next_picture(last, now, rate: f64) -> bool = now-now==0.0&&!(last>=0.0&&now-last+0.000000001<1.0/rate)
+
+// ---- over the shoulder
+
+// The boom turned to where the player looks; angles in turns.
+fn over_shoulder(s: camera_boom.BoomState, to: vec3, yaw, pitch, dt: f32) -> camera_boom.BoomInput {
+	let heading: f32 = yaw*360.0
+	return camera_boom.BoomInput {
+		to, yaw: heading, look_yaw: s.started ? remainderf(heading-s.yaw, 360.0) : 0.0, look_pitch: -pitch*360.0-(s.started ? s.pitch : 10.0),
+		dt: 1.0<dt ? 1.0 : dt, swap: false, moving: true
+	}
+}
+
+value struct ShoulderView {
+	to: vec3 // one metre ahead of the eye
+	yaw, pitch, fov: f32 // radians
+}
+
+fn shoulder_view(s: camera_boom.BoomState, eye: vec3, fov: f32) -> ShoulderView = ShoulderView {
+	to: eye+camera_boom.ahead(s.yaw, s.pitch), yaw: s.yaw*_DEGREE+_PI, pitch: s.pitch*_DEGREE, fov: fov*_DEGREE
+}
+
+fn _sign() -> ShotSign = ShotSign {
+	target: 1, turn: places.no_turn(), eye: vec3(0.0), to: vec3(0.0, 0.0, -1.0), fov: 1.0, half_height: 1.0, width: 4, height: 4, hdr: false, posed: true, flat: false,
+	good: true
+}
+
+test "the sides of a cube look to all sides" {
+	let ways = [vec3(1.0, 0.0, 0.0), vec3(-1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, -1.0)]
+	for i in 0..6 { assert(dot(places.turned(cube_side(places.no_turn(), i), _forward()), ways[i])>0.9999) }
+}
+
+test "a mirror throws the camera to the other side" {
+	let m = mirror(places.no_turn(), vec3(0.0, 0.0, 5.0), vec3(0.0, 0.0, 1.0), 0.0)
+	assert(m.place.z==-5.0)
+	assert(places.turned(m.turn, _forward()).z>0.9999)
+}
+
+test "parts of the screen" {
+	let p = screen_part(0.5, 0.0, 0.5, 1.0, 1000, 800)
+	assert(p.x==500&&p.y==0&&p.z==500&&p.w==800)
+	assert(screen_part(0.6, 0.0, 0.5, 1.0, 1000, 800).z==0)
+	let o = layers([3, 1, 1], [1, 9, 2])
+	assert(o[0]==2&&o[1]==1&&o[2]==0)
+}
+
+test "a jump starts over" {
+	var now = _sign()
+	assert(!starts_over(_sign(), now))
+	now.eye = vec3(3.0, 0.0, 0.0)
+	assert(starts_over(_sign(), now))
+}
+
+test "a headset must see something" {
+	let e = HeadEye { turn: places.no_turn(), place: vec3(0.0), left: -1.0, right: 1.0, down: -1.0, up: 1.0 }
+	assert(abs(head_eye(e)-_PI*0.5)<0.0001)
+	var bad = e
+	bad.left = 0.5
+	assert(head_eye(bad)==-1.0)
+}

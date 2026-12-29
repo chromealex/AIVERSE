@@ -1,0 +1,53 @@
+#!/bin/bash
+# Brings the commits of this branch to the shared branch of the port: merge, syntax of what the branch changed, push.
+# `FLEDGE=... tools/fledge/land.sh [TARGET]`. A conflict in a source file stops it: solve it, `git commit`, start it again.
+#
+# Generated files stay as they are on the shared branch, so that branches do not meet in them. The checks run with new ones that are not pushed;
+# the core thread makes and pushes them before each build of the whole. `GENERATED=1` pushes them too.
+set -eo pipefail
+cd "$(dirname "$0")/../.."
+target=${1:-claude/project-thread-85kgdi}
+made=(engine/fledge/generated apps/editor/fledge/generated tools/nemibuild/fledge/generated)
+[ -z "$(git status --porcelain --untracked-files=no -- . "${made[@]/#/:!}")" ] || { echo "commit your work first"; exit 1; }
+git checkout -q -- "${made[@]}"
+
+join() {
+	git fetch -q origin "$target"
+	if ! git merge -q --no-edit FETCH_HEAD; then
+		if [ -n "$(git diff --name-only --diff-filter=U -- . "${made[@]/#/:!}")" ]; then
+			git diff --name-only --diff-filter=U -- . "${made[@]/#/:!}"
+			git checkout -q FETCH_HEAD -- "${made[@]}"
+			echo "solve these, then: git commit"
+			exit 1
+		fi
+		git checkout -q FETCH_HEAD -- "${made[@]}"
+		git commit -q --no-edit
+	fi
+	if [ -z "$GENERATED" ] && ! git diff --quiet FETCH_HEAD HEAD -- "${made[@]}"; then
+		git checkout -q FETCH_HEAD -- "${made[@]}"
+		git commit -qm "Generated files as they are on the shared branch"
+	fi
+}
+
+join
+python3 tools/fledge/generate.py | tail -1 | cut -c1-300
+{
+	git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- 'engine/fledge/*.cpp' 'engine/*/fledge/*.cpp' 'tests/fledge/*.cpp' | sort -u
+	ls engine/fledge/generated/nemi_fdg*.c
+} | xargs -P "$(nproc)" -I{} bash -c '
+	case {} in *.c) gcc -std=gnu11 -fsyntax-only -w {} ;; *) g++ -std=c++20 -fsyntax-only -w -I. -Iengine -isystem third_party -isystem third_party/box3d/include {} ;; esac' ||
+	{ echo "syntax: not pushed"; exit 1; }
+if [ -n "$GENERATED" ]; then
+	git add -A -- "${made[@]}"
+	git diff --cached --quiet || git commit -qm "Generated files of the merged parts"
+else
+	git checkout -q -- "${made[@]}"
+fi
+
+# What others push in the meantime does not start the checks again: the build of the whole sees it.
+for try in 1 2 3 4 5; do
+	if git push -q origin "HEAD:refs/heads/$target" 2>/dev/null; then git log --oneline -1; exit 0; fi
+	join
+done
+echo "not pushed"
+exit 1

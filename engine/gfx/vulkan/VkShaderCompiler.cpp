@@ -7,6 +7,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
+#ifdef NEMI_FLEDGE_DLL
+#include "engine/gfx/fledge/GlslangHost.h"
+#include <glslang/Include/glslang_c_interface.h>
+#include <glslang/Public/resource_limits_c.h>
+#endif
 #ifndef ENABLE_OPT
 #define ENABLE_OPT 0
 #endif
@@ -26,11 +31,25 @@ void* translated(void*, fl_str body, bool vertex, bool linear, void* shadow) {
     return kept[vertex].data();
 }
 
+#ifdef NEMI_FLEDGE_DLL
+void bindGlslang() {
+#define NEMI_X(result, name, parameters, arguments) reinterpret_cast<result(*) parameters>(&glslang_##name),
+#define NEMI_V(name, parameters, arguments) reinterpret_cast<void(*) parameters>(&glslang_##name),
+    static const nemi_glslang_host table = {NEMI_GLSLANG_HOST(NEMI_X, NEMI_V)};
+#undef NEMI_X
+#undef NEMI_V
+    nemi_glslang_bind(&table);
+}
+#else
+void bindGlslang() {}
+#endif
+
 void say(void*, fl_str line) { std::fprintf(stderr, "%.*s\n", int(line.len), line.ptr); }
 
 int64_t call(ShaderOp op, const std::string& a, const std::string& b, Answer& row) {
     // Made by a thread that never gives its memory back, as the function is there until the program ends.
     static const auto compiler = [] {
+        bindGlslang();
         const int cores = int(std::thread::hardware_concurrency());
         fl_fn_ShaderOp_str_str_ptr__long made{};
         std::thread([&] {

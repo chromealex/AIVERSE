@@ -1,0 +1,283 @@
+// Where the vertices of a drawn part of a model are, for those who need them outside of the graphics device: shadow and light rays, boxes. The same as
+// the shader makes: moved by faces and joints, by the wind of leaves and plants, or only by its node (engine/render/ModelCpuPosePrimitive.h,
+// ModelCanonicalVertexMotion.h, ModelCheckedPackedWindRig.h).
+// GPU-TWIN: engine/render/shaders/model_draw.fdg and the graphs of the wind. SIMD: `vec3`, `vec4`
+use model_draft
+use pose
+use texture_pack
+use wind_rig
+
+const _NEAR: f32 = 10000.0 // of a vertex in its model
+const _WORLD: f32 = 50000.0 // where wind may be
+const _ROUND: f32 = 6.2831855
+
+enum Moving { Still, Canopy, Spatial, Field, Parts, Posed }
+
+enum Checked { Parts, Card, White }
+
+// What moves the vertices of a part besides the matrix.
+struct Movers {
+	wind: vec4 // x and z, phase, gust
+	picture: [u32] // of the parts that sway
+	masks: [u8]
+	joints: [mat4]
+	moves: [f32] // of faces: for each of them and each vertex six numbers
+	faces: [int]
+	shares: [f32] // of the faces
+	first, count: int // the vertices of the part
+	most: f32 // metres, no place is farther
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn within(v: vec3, limit: f32) -> bool {
+	return _finite(v.x)&&_finite(v.y)&&_finite(v.z)&&abs(v.x)<=limit&&abs(v.y)<=limit&&abs(v.z)<=limit
+}
+
+// A wind that the graphs can have.
+fn good_wind(w: vec4) -> bool {
+	return _finite(w.x)&&_finite(w.y)&&_finite(w.z)&&_finite(w.w)&&abs(w.x)<=1.0&&abs(w.y)<=1.0&&abs(w.z)<=4096.0&&w.w>=0.0&&w.w<=1.0
+}
+
+// Only moves, turns and stretches.
+fn plain(m: mat4) -> bool {
+	for k in 0..4 {
+		let c = m[k]
+		if !(_finite(c.x)&&_finite(c.y)&&_finite(c.z)&&_finite(c.w)) { return false }
+	}
+	return m[0].w==0.0&&m[1].w==0.0&&m[2].w==0.0&&m[3].w==1.0
+}
+
+fn _nowhere() -> vec4 = vec4(0.0)
+
+fn _put(p: vec3, limit: f32) -> vec4 = within(p, limit) ? vec4(p, 1.0) : _nowhere()
+
+fn _channel(colour, shift: int) -> f32 = f32(colour>>shift&255)/255.0
+
+// `at` is where the vertex would be without wind.
+fn _canopy(p, at: vec3, colour: int, w: vec4) -> vec3 {
+	var weight = _channel(colour, 24)
+	weight *= weight
+	let phase = w.z+at.x*0.073+at.z*0.051+p.y*0.27
+	let wave = 0.62+0.38*sin(phase)+w.w*0.25*sin(phase*2.13+p.x*0.43)
+	return p+vec3(w.x*weight*wave, 0.0, w.y*weight*wave)
+}
+
+fn _spatial(p: vec3, colour: int, w: vec4) -> vec3 {
+	var weight = _channel(colour, 24)
+	weight *= weight
+	let angle = (_channel(colour, 0)*2.0-1.0)*0.5235988
+	let much = 0.75+_channel(colour, 8)*0.5
+	let c = cos(angle)
+	let s = sin(angle)
+	let phase = w.z+_channel(colour, 16)*_ROUND+p.y*0.27
+	let wave = 0.62+0.38*sin(phase)+w.w*0.25*sin(phase*2.13)
+	return p+vec3((w.x*c-w.y*s)*weight*much*wave, 0.0, (w.x*s+w.y*c)*weight*much*wave)
+}
+
+fn _field(p, at: vec3, colour: int, w: vec4) -> vec3 {
+	var weight = _channel(colour, 24)
+	weight *= weight
+	let x = clamp((_channel(colour, 0)*255.0-128.0)/127.0, -1.0, 1.0)
+	let z = clamp((_channel(colour, 8)*255.0-128.0)/127.0, -1.0, 1.0)
+	let phase = w.z+at.x*0.007+at.z*0.011+p.y*0.27
+	let wave = 0.62+0.38*sin(phase)+_channel(colour, 16)*0.25*sin(phase*2.13)
+	return p+vec3(x*w.x*weight*wave, 0.0, z*w.x*weight*wave)
+}
+
+// Parts
+
+// If the picture has the parts that the vertex hangs on, and the masks their curves.
+fn holds(picture: [u32], masks: [u8], colour: int) -> bool {
+	let parts = wind_rig.count(picture)
+	var n = colour&65535
+	if n==wind_rig.NO_PART { return true }
+	for level in 0..wind_rig.DEPTH {
+		if n==wind_rig.NO_PART { break }
+		if n>=parts { return false }
+		let up = int(picture[1+n*4+2]>>16)
+		let mask = int(picture[1+n*4+3]&255)
+		if (mask+1)*wind_rig.SAMPLES>len(masks)||up!=wind_rig.NO_PART&&up>=n { return false }
+		n = up
+	}
+	return true
+}
+
+// Metres of the shortest of all parts, a little less; 0 if one of them does not hold.
+fn shortest(picture: [u32], masks: [u8]) -> f32 {
+	let parts = wind_rig.count(picture)
+	let step = f64(wind_rig.step_of(picture))
+	var least: f64 = 1.0/0.0
+	for i in 0..parts {
+		if !holds(picture, masks, i) { return 0.0 }
+		least = min(least, max(0.01, f64(int(picture[1+i*4+1]>>16))*step))
+	}
+	return least<1e30 ? max(0.01, _below(f32(least))) : 0.0
+}
+
+extern fn nextafterf(x: f32, y: f32) -> f32
+
+fn _below(x: f32) -> f32 = nextafterf(x, 0.0)
+
+// The most that wind moves a vertex of a model whose shortest part has `least` metres; 0 if it is not known. A part keeps its length, so each of the
+// four levels adds what it loses in height; the rest is slack for the arithmetic of the graphics device.
+fn reach(w: vec4, least, limit: f32) -> f32 {
+	if !good_wind(w)||!_finite(least)||least<0.01 { return 0.0 }
+	let s = sqrt(f64(w.x)*f64(w.x)+f64(w.y)*f64(w.y))
+	let d = 3.25*s
+	let far = 4.0*(d+0.5*d*d/f64(least))+0.081*s
+	let padded = far+0.0001*(far+1.0)+0.001
+	if !(padded<f64(limit)) { return 0.0 }
+	let out = nextafterf(f32(padded), 1.0/0.0)
+	return out<=limit ? out : 0.0
+}
+
+// The normal as the graph makes it, also for nodes that mirror or stretch.
+fn _normal(m: mat4, n: vec3) -> vec4 {
+	let a = m[0].xyz
+	let b = m[1].xyz
+	let c = m[2].xyz
+	let size = dot(a, cross(b, c))
+	if !_finite(size)||abs(size)<1e-12 { return _nowhere() }
+	let side: f32 = size<0.0 ? -1.0 : 1.0
+	let g = (cross(b, c)*n.x+cross(c, a)*n.y+cross(a, b)*n.z)*side
+	let l = vec3(dot(a, g), dot(b, g)+0.000001, dot(c, g))
+	let far = sqrt(dot(l, l))
+	if !_finite(far)||far<=0.0 { return _nowhere() }
+	return vec4(l*(1.0/far), 1.0)
+}
+
+fn _swaying(v: model_draft.DraftVertex, m: mat4, x: Movers) -> vec4 {
+	let p = vec3(v.x, v.y, v.z)
+	let n = vec3(v.nx, v.ny, v.nz)
+	if !within(p, _NEAR)||!within(n, 2.0)||!holds(x.picture, x.masks, v.colour) { return _nowhere() }
+	if !within(pose.point(m, p), _WORLD) { return _nowhere() }
+	let own = _normal(m, n)
+	if own.w==0.0 { return _nowhere() }
+	let w = wind_rig.SwayWind { x: x.wind.x, z: x.wind.y, phase: x.wind.z, gust: x.wind.w }
+	return _put(pose.point(m, p+wind_rig.offset(x.picture, x.masks, p, own.xyz, v.colour, w)), x.most)
+}
+
+// Faces and joints
+
+fn _posed(v: model_draft.DraftVertex, i: int, m: mat4, x: Movers) -> vec4 {
+	var p = vec3(v.x, v.y, v.z)
+	if len(x.faces)>0 {
+		if i<x.first||i-x.first>=x.count { return _nowhere() }
+		for k in 0..len(x.faces) {
+			let at = (x.faces[k]*x.count+i-x.first)*6
+			p = p+vec3(x.moves[at], x.moves[at+1], x.moves[at+2])*x.shares[k]
+		}
+	}
+	if !within(p, 1.0/0.0) { return _nowhere() }
+	if len(x.joints)>0 {
+		var sum: f32 = 0.0
+		for k in 0..4 { sum += f32(v.weights>>8*k&255)/255.0 }
+		var a = vec4(0.0)
+		var b = vec4(0.0)
+		var c = vec4(0.0)
+		var d = vec4(0.0)
+		for k in 0..4 {
+			let weight = f32(v.weights>>8*k&255)/255.0
+			if weight==0.0 { continue }
+			let j = v.joints>>8*k&255
+			if j>=len(x.joints) { return _nowhere() }
+			let w = weight/max(sum, 0.00001)
+			a += x.joints[j][0]*w
+			b += x.joints[j][1]*w
+			c += x.joints[j][2]*w
+			d += x.joints[j][3]*w
+		}
+		p = a.xyz*p.x+b.xyz*p.y+c.xyz*p.z+d.xyz
+	}
+	return _put(pose.point(m, p), x.most)
+}
+
+fn _place(kind: Moving, v: model_draft.DraftVertex, i: int, m: mat4, x: Movers) -> vec4 {
+	let p = vec3(v.x, v.y, v.z)
+	if kind==Moving.Still { return _put(pose.point(m, p), x.most) }
+	if kind==Moving.Posed { return _posed(v, i, m, x) }
+	if kind==Moving.Parts { return _swaying(v, m, x) }
+	if !within(p, _NEAR) { return _nowhere() }
+	let at = pose.point(m, p)
+	if !within(at, _WORLD) { return _nowhere() }
+	let own: vec3 = kind==Moving.Canopy ? _canopy(p, at, v.colour, x.wind) : kind==Moving.Spatial ? _spatial(p, v.colour, x.wind) : _field(p, at, v.colour, x.wind)
+	return _put(pose.point(m, own), x.most)
+}
+
+// The places of the vertices that `sides` names. False if one of them is not a place, or not there.
+fn places(kind: Moving, vertices: [model_draft.DraftVertex], sides: [int], m: mat4, x: Movers, out: [vec3]) -> bool {
+	if kind!=Moving.Still&&kind!=Moving.Posed&&(!good_wind(x.wind)||!plain(m)) { return false }
+	let count = len(vertices)
+	for k in 0..len(sides) {
+		let i = sides[k]
+		if i<0||i>=count { return false }
+		let p = _place(kind, vertices[i], i, m, x)
+		if p.w==0.0 { return false }
+		out[k] = p.xyz
+	}
+	return true
+}
+
+// The smallest box around all vertices that `sides` names, in `box` its two corners, for those that only wind moves: parts that sway, or the two crossed
+// cards of a far plant, of which the first one is white. False if a vertex is not one of the part, or not as the graphs need it.
+fn checked_box(kind: Checked, vertices: [model_draft.DraftVertex], sides: [int], first, count: int, limit: f32, picture: [u32], masks: [u8], box: [vec3]) -> bool {
+	var low = box[0]
+	var high = box[1]
+	for i in sides {
+		if i<first||i-first>=count||i>=len(vertices) { return false }
+		let v = vertices[i]
+		let p = vec3(v.x, v.y, v.z)
+		if !within(p, limit) { return false }
+		if kind==Checked.Parts {
+			let n = sqrt(v.nx*v.nx+v.ny*v.ny+v.nz*v.nz)
+			if !(n>=0.25&&n<=2.0)||!holds(picture, masks, v.colour) { return false }
+		} else if !(v.u>=0.0&&v.u<=1.0&&v.v>=0.0&&v.v<=1.0)||kind==Checked.White&&v.colour!=-1 {
+			return false
+		}
+		low = min(low, p)
+		high = max(high, p)
+	}
+	box[0] = low
+	box[1] = high
+	return true
+}
+
+test "wind moves only what gives way" {
+	let v = model_draft.DraftVertex { x: 1.0, y: 2.0, z: 3.0, nx: 0.0, ny: 1.0, nz: 0.0, u: 0.0, v: 0.0, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0, colour: 0, joints: 0, weights: 0 }
+	let m = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(5.0, 0.0, 0.0, 1.0))
+	let x = Movers { wind: vec4(1.0, 0.0, 0.0, 0.0), picture: [], masks: [], joints: [], moves: [], faces: [], shares: [], first: 0, count: 1, most: 50000000.0 }
+	let out = [vec3(0.0)]
+	assert places(Moving.Canopy, [v], [0], m, x, out)&&out[0].x==6.0&&out[0].z==3.0
+	assert places(Moving.Still, [v], [0], m, x, out)&&out[0].y==2.0
+	assert !places(Moving.Still, [v], [1], m, x, out)
+	assert !places(Moving.Parts, [v], [0], m, x, out)
+	x.wind = vec4(2.0, 0.0, 0.0, 0.0)
+	assert !places(Moving.Canopy, [v], [0], m, x, out)
+	assert reach(vec4(0.5, 0.5, 1.0, 1.0), 0.01, 8192.0)>reach(vec4(0.5, 0.5, 1.0, 1.0), 1.0, 8192.0)
+}
+
+// The middle colour of a picture from about 32 by 32 of its pixels; white if it has too few. `light` is for colours that are not light yet.
+fn middle_colour(rgba: [u8], width, height: int, light: bool) -> vec3 {
+	if width<=0||height<=0||long(len(rgba))<long(width)*long(height)*4 { return vec3(1.0) }
+	var sum = vec3(0.0)
+	var count = 0
+	for y in 0..height {
+		if y%max(1, height/32)!=0 { continue }
+		for x in 0..width {
+			if x%max(1, width/32)!=0 { continue }
+			let i = (y*width+x)*4
+			var c = vec3(f32(rgba[i]), f32(rgba[i+1]), f32(rgba[i+2]))/255.0
+			if light { c = vec3(texture_pack.to_light(c.x), texture_pack.to_light(c.y), texture_pack.to_light(c.z)) }
+			sum += c
+			count++
+		}
+	}
+	return sum*(1.0/f32(count))
+}
+
+// What a surface throws back of the light on it, of each colour. `metal` is the middle colour of the picture that says how much of it is metal.
+fn thrown_back(colour, picture: vec3, metallic: f32, metal: vec3) -> vec3 {
+	let rough = 1.0-clamp(metallic*metal.z, 0.0, 1.0)
+	return vec3(clamp(picture.x*colour.x*rough, 0.0, 1.0), clamp(picture.y*colour.y*rough, 0.0, 1.0), clamp(picture.z*colour.z*rough, 0.0, 1.0))
+}

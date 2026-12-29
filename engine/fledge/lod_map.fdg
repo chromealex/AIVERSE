@@ -2,9 +2,9 @@
 // (engine/character/vivid/MorphLodMapping.h). And parts of a mesh that get vertices of their own where two skins meet (SkinSeamSplit.h).
 use encoding
 use face_shapes
-use json
-use json_part
-use json_values as js
+use game_data as data
+use game_rows as doc
+use json_out as put
 
 const _MOST_VERTICES = 16000000
 const _MOST_TRIANGLES = 5000000
@@ -46,6 +46,15 @@ fn check(m: LodMap) -> ! {
 	for i in 1..len(m.ids) { if (long(m.ids[i])&0xffffffff)<=(long(m.ids[i-1])&0xffffffff) { fail("VIVID LOD mapping: target IDs not strictly ordered") } }
 	for c in m.mark { if !(c>='0'&&c<='9'||c>='a'&&c<='f') { fail("VIVID LOD mapping: invalid fingerprint") } }
 	let low = f32(-0.0001)
+	// all at once, and one after the other only to say what is wrong
+	var wrong = 0
+	for i in 0..n {
+		let s = m.spots[i]
+		let sum = s.a+s.b+s.c-f32(1.0)
+		wrong = wrong|(s.triangle>=0 ? 0 : 1)|(s.triangle<m.triangles ? 0 : 1)|(s.square>=0.0 ? 0 : 1)|(s.square-s.square==0.0 ? 0 : 1)
+		wrong = wrong|(s.a>=low ? 0 : 1)|(s.b>=low ? 0 : 1)|(s.c>=low ? 0 : 1)|(abs(sum)<=f32(0.001) ? 0 : 1)
+	}
+	if wrong==0 { return }
 	for i in 0..n {
 		let s = m.spots[i]
 		if s.triangle>=0&&s.triangle<m.triangles&&s.square>=0.0&&s.square-s.square==0.0&&s.a>=low&&s.b>=low&&s.c>=low&&abs(s.a+s.b+s.c-f32(1.0))<=f32(0.001) { continue }
@@ -55,14 +64,34 @@ fn check(m: LodMap) -> ! {
 	}
 }
 
-fn write(m: LodMap) -> str! {
+// As json_out.fdg.
+fn write(m: LodMap) -> [int]! {
 	check(m)?
-	let spots = map(
-		m.spots, s => $"{{\"triangle\":{s.triangle},\"bary\":[{json_part.short(s.a, 9)},{json_part.short(s.b, 9)},{json_part.short(s.c, 9)}],\"distanceSquared\":{json_part.short(s.square, 9)}}}"
-	)
-	let head = $"{{\"version\":1,\"sourceVertices\":{m.vertices},\"sourceTriangles\":{m.triangles},\"sourceFingerprint\":\"{m.mark}\",\"samples\":["
-	let ids = len(m.ids)>0 ? ",\"targetVertexIds\":["+join(map(m.ids, i => str(long(i)&0xffffffff)), ",")+"]" : ""
-	return head+join(spots, ",")+"]"+ids+"}"
+	let o = put.new_out()
+	put.object(o, len(m.ids)>0 ? 6 : 5)
+	put.whole_at(o, "version", 1)
+	put.whole_at(o, "sourceVertices", m.vertices)
+	put.whole_at(o, "sourceTriangles", m.triangles)
+	put.word_at(o, "sourceFingerprint", m.mark)
+	put.name(o, "samples")
+	put.list(o, len(m.spots))
+	for s in m.spots {
+		put.object(o, 3)
+		put.whole_at(o, "triangle", s.triangle)
+		put.name(o, "bary")
+		put.list(o, 3)
+		put.short(o, s.a, 9)
+		put.short(o, s.b, 9)
+		put.short(o, s.c, 9)
+		put.name(o, "distanceSquared")
+		put.short(o, s.square, 9)
+	}
+	if len(m.ids)>0 {
+		put.name(o, "targetVertexIds")
+		put.list(o, len(m.ids))
+		for i in m.ids { put.whole(o, long(i)&0xffffffff) }
+	}
+	return o.rows
 }
 
 fn _bits(x: f32) -> int = unchecked(int(encoding.f32_bits(f64(x))))
@@ -81,66 +110,63 @@ fn row(m: LodMap) -> [int] {
 	return out
 }
 
-fn _count(v: json.Value) -> long {
-	let x = js.number(v, -1.0)
+fn _count(d: doc.Doc, at: doc.At) -> long {
+	if doc.kind_of(d, at)!=data.NUMBER { return -1 }
+	let x = doc.number(d, at)
 	return x>=-1.0&&x<9000000000.0 ? long(x) : -1
 }
 
-fn _list(j: json.Value, key: str) -> [json.Value]? {
-	return match j[key] {
-		Arr(a) => a
-		_ => none
-	}
-}
-
-fn read(text: str) -> LodMap! {
-	let j = json.parse(text)?
+fn read(d: doc.Doc) -> LodMap! {
+	let j = doc.At { row: 0 }
 	let schema = "VIVID LOD mapping: invalid schema/version"
-	if !js.is_object(j)||_count(j["version"])!=1||!js.is_number(j["sourceVertices"])||!js.is_number(j["sourceTriangles"]) { fail(schema) }
-	let mark = match j["sourceFingerprint"] {
-		Str(s) => s
-		_ => fail(schema)
-	}
-	let m = LodMap { vertices: _count(j["sourceVertices"]), triangles: _count(j["sourceTriangles"]), mark: mark, spots: [], ids: [] }
-	if let all = _list(j, "samples") {
-		if len(all)>_MOST_VERTICES { fail(schema) }
-		if m.vertices<1||m.vertices>_MOST_VERTICES||m.triangles<1||m.triangles>_MOST_TRIANGLES { fail("VIVID LOD mapping: invalid source dimensions") }
-		if js.has_key(j, "targetVertexIds") { _read_ids(j, len(all), m.ids)? }
-		for v in all { push(m.spots, _spot(v, m.triangles)?) }
-		check(m)?
-		return m
-	}
-	fail(schema)
-}
-
-fn _read_ids(j: json.Value, count: int, out: [int]) -> ! {
-	if let all = _list(j, "targetVertexIds") {
-		if len(all)==count {
-			for v in all {
-				if !js.is_number(v) { fail("VIVID LOD mapping: invalid target ID") }
-				let id = _count(v)
-				if id<0||id>4294967295 { fail("VIVID LOD mapping: out-of-range target ID") }
-				push(out, unchecked(int(id)))
-			}
-			return
+	let mark = doc.value_of(d, j, "sourceFingerprint")
+	let wide = doc.value_of(d, j, "sourceVertices")
+	let sides = doc.value_of(d, j, "sourceTriangles")
+	let samples = doc.value_of(d, j, "samples")
+	if _count(d, doc.value_of(d, j, "version"))!=1||doc.kind_of(d, wide)!=data.NUMBER||doc.kind_of(d, sides)!=data.NUMBER||doc.kind_of(d, mark)!=data.TEXT||
+		doc.kind_of(d, samples)!=data.LIST||doc.size_of(d, samples)>_MOST_VERTICES { fail(schema) }
+	let count = doc.size_of(d, samples)
+	let nowhere = face_shapes.ShapeSpot { triangle: 0, a: 0.0, b: 0.0, c: 0.0, square: 0.0 }
+	let m = LodMap { vertices: _count(d, wide), triangles: _count(d, sides), mark: doc.word(d, mark, ""), spots: array(count, nowhere), ids: [] }
+	if m.vertices<1||m.vertices>_MOST_VERTICES||m.triangles<1||m.triangles>_MOST_TRIANGLES { fail("VIVID LOD mapping: invalid source dimensions") }
+	let ids = doc.value_of(d, j, "targetVertexIds")
+	if ids.row>=0 {
+		if doc.kind_of(d, ids)!=data.LIST||doc.size_of(d, ids)!=count { fail("VIVID LOD mapping: malformed target IDs") }
+		m.ids = array(count, 0)
+		var at = doc.At { row: ids.row+1 }
+		for i in 0..count {
+			if doc.kind_of(d, at)!=data.NUMBER { fail("VIVID LOD mapping: invalid target ID") }
+			let id = _count(d, at)
+			if id<0||id>4294967295 { fail("VIVID LOD mapping: out-of-range target ID") }
+			m.ids[i] = unchecked(int(id))
+			at = doc.At { row: at.row+1 }
 		}
 	}
-	fail("VIVID LOD mapping: malformed target IDs")
+	let f = doc.fields(d, ["triangle", "bary", "distanceSquared"])
+	var at = samples.row+1
+	for i in 0..count {
+		doc.fill(f, doc.At { row: at })
+		m.spots[i] = _spot(d, f, m.triangles)?
+		at = doc.after(d, at)
+	}
+	check(m)?
+	return m
 }
 
-fn _spot(v: json.Value, triangles: long) -> face_shapes.ShapeSpot! {
-	if js.is_object(v)&&js.is_number(v["triangle"])&&js.is_number(v["distanceSquared"]) {
-		if let bary = _list(v, "bary") {
-			if len(bary)==3 {
-				let id = _count(v["triangle"])
-				if id<0||id>=triangles||!all(bary, x => js.is_number(x)) { fail("VIVID LOD mapping: invalid sample values") }
-				return face_shapes.ShapeSpot {
-					triangle: int(id), a: js.small(bary[0], 0.0), b: js.small(bary[1], 0.0), c: js.small(bary[2], 0.0), square: js.small(v["distanceSquared"], 0.0)
-				}
-			}
-		}
+fn _spot(d: doc.Doc, f: doc.Fields, triangles: long) -> face_shapes.ShapeSpot! {
+	let bary = doc.field(f, 1)
+	let square = doc.field(f, 2)
+	if doc.kind_of(d, doc.field(f, 0))!=data.NUMBER||doc.kind_of(d, square)!=data.NUMBER||doc.kind_of(d, bary)!=data.LIST||doc.size_of(d, bary)!=3 {
+		fail("VIVID LOD mapping: malformed sample")
 	}
-	fail("VIVID LOD mapping: malformed sample")
+	let id = _count(d, doc.field(f, 0))
+	let a = doc.At { row: bary.row+1 }
+	let b = doc.At { row: doc.after(d, a.row) }
+	let c = doc.At { row: doc.after(d, b.row) }
+	if id<0||id>=triangles||doc.kind_of(d, a)!=data.NUMBER||doc.kind_of(d, b)!=data.NUMBER||doc.kind_of(d, c)!=data.NUMBER {
+		fail("VIVID LOD mapping: invalid sample values")
+	}
+	return face_shapes.ShapeSpot { triangle: int(id), a: f32(doc.number(d, a)), b: f32(doc.number(d, b)), c: f32(doc.number(d, c)), square: f32(doc.number(d, square)) }
 }
 
 // The map with spots for vertices that are copies: pairs of an old and a new vertex.
@@ -197,14 +223,18 @@ test "a map is written and read again" {
 	let m = LodMap {
 		vertices: 3, triangles: 1, mark: "0123456789abcdef", spots: [face_shapes.ShapeSpot { triangle: 0, a: 0.25, b: 0.25, c: 0.5, square: 0.125 }], ids: [7]
 	}
-	let text = write(m)?
-	assert write(read(text)?)?==text
+	assert write(m)?[3]=='v'|'e'<<8|'r'<<16|'s'<<24
+	let text = "{\"version\":1,\"sourceVertices\":3,\"sourceTriangles\":1,\"sourceFingerprint\":\"0123456789abcdef\",\"samples\":[{\"triangle\":0,\"bary\":[0.25,0.25,0.5],\"distanceSquared\":0.125}],\"targetVertexIds\":[7]}"
+	if let d = doc.open(data.bytes_of(text)) {
+		let back = read(d)?
+		assert back.spots[0].c==0.5&&back.ids[0]==7&&back.vertices==3&&back.mark==m.mark
+	} else { assert false }
 	let more = with_copies(m, [7, 9])?
 	assert len(more.ids)==2&&more.ids[1]==9&&more.spots[1].c==0.5
 }
 
 test "a part gets its own vertices" {
 	let triangles = [5, 2, 9, 9, 2, 4]
-	let own = own_vertices(triangles, 10, 20) ?? []
+	let own = own_vertices(triangles, 10, 20)??[]
 	assert join(map(own, x => str(x)), " ")=="2 4 5 9"&&join(map(triangles, x => str(x)), " ")=="22 20 23 23 20 21"
 }

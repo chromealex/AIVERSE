@@ -1,0 +1,168 @@
+// The nearest triangle of a model that a ray meets, for picking with the mouse (engine/render/ModelSurfacePicking.h): sides that the material does
+// not draw and holes in its picture let the ray through.
+// GPU-TWIN: exempt, one ray for a click. SIMD: `vec3`
+use pose
+
+const _INF: f32 = 1.0/0.0
+const _WIDE = 15 // numbers of a vertex: place 0, uv 6, colour 12
+
+value struct PickRay {
+	from, way: vec3
+}
+
+// What of a material matters to a ray.
+value struct PickSkin {
+	place, scale: vec2 // of the picture
+	turn: f32
+	alpha, least: f32 // what is thinner than `least` is not there
+	width, height: int // of the picture
+	thin: bool // not opaque
+	both: bool // both sides are drawn
+	tinted: bool // the colours of the vertices count
+	picture: bool // it has a picture
+	repeat, nearest: bool
+}
+
+value struct PickedTriangle {
+	far: f32 // infinite if there is none
+	triangle: int
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _whole(v: vec3) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)
+
+// If a ray can be used: its way has the length 1.
+fn good_ray(r: PickRay) -> bool {
+	let l = dot(r.way, r.way)
+	return _finite(l)&&abs(l-1.0)<=0.01&&_whole(r.from)
+}
+
+// If the ray comes, before `far`, to the box around the box that `m` moves.
+fn through_box(r: PickRay, low, high: vec3, m: mat4, far: f32) -> bool {
+	var a = vec3(_INF)
+	var b = vec3(-_INF)
+	for i in 0..8 {
+		let x: f32 = i&1!=0 ? high.x : low.x
+		let y: f32 = i&2!=0 ? high.y : low.y
+		let z: f32 = i&4!=0 ? high.z : low.z
+		let p = pose.point(m, vec3(x, y, z))
+		a = min(a, p)
+		b = max(b, p)
+	}
+	var enter: f32 = 0.0
+	var leave = far
+	for k in 0..3 {
+		if abs(r.way[k])<0.00000001 {
+			if r.from[k]<a[k]||r.from[k]>b[k] { return false }
+			continue
+		}
+		let s = (a[k]-r.from[k])/r.way[k]
+		let t = (b[k]-r.from[k])/r.way[k]
+		enter = max(enter, min(s, t))
+		leave = min(leave, max(s, t))
+		if enter>leave { return false }
+	}
+	return true
+}
+
+value struct _Cross {
+	far, u, v: f32
+}
+
+fn _none() -> _Cross = _Cross { far: _INF, u: 0.0, v: 0.0 }
+
+fn _cross(r: PickRay, a, b, c: vec3) -> _Cross {
+	let e = b-a
+	let f = c-a
+	let p = cross(r.way, f)
+	let d = dot(e, p)
+	if !_finite(d)||abs(d)<0.0000001 { return _none() }
+	let back = 1.0/d
+	let t = r.from-a
+	let u = dot(t, p)*back
+	if !_finite(u)||u<0.0||u>1.0 { return _none() }
+	let q = cross(t, e)
+	let v = dot(r.way, q)*back
+	if !_finite(v)||v<0.0||u+v>1.0 { return _none() }
+	let far = dot(f, q)*back
+	return _finite(far)&&far>=0.0000001 ? _Cross { far, u, v } : _none()
+}
+
+// How far a ray goes to a triangle, seen from both sides; infinite if it misses.
+fn to_triangle(r: PickRay, a, b, c: vec3) -> f32 = _cross(r, a, b, c).far
+
+fn _pixel(s: PickSkin, pixels: [u8], x, y: int) -> f32 {
+	let i: int = s.repeat ? (x%s.width+s.width)%s.width : clamp(x, 0, s.width-1)
+	let j: int = s.repeat ? (y%s.height+s.height)%s.height : clamp(y, 0, s.height-1)
+	return f32(pixels[(j*s.width+i)*4+3])/255.0
+}
+
+fn _inside(x: f32, repeat: bool) -> f32 = repeat ? x-floor(x) : clamp(x, 0.0, 1.0)
+
+// How much the picture covers at a place; nothing if it has too few pixels.
+fn cover(s: PickSkin, pixels: [u8], at: vec2) -> f32 {
+	if s.width<1||s.height<1||long(len(pixels))<long(s.width)*long(s.height)*4 { return 0.0 }
+	let x = at.x*s.scale.x
+	let y = at.y*s.scale.y
+	let c = cos(s.turn)
+	let d = sin(s.turn)
+	let u = s.place.x+c*x-d*y
+	let v = s.place.y+d*x+c*y
+	if !_finite(u)||!_finite(v) { return 0.0 }
+	let px = _inside(u, s.repeat)*f32(s.width)-0.5
+	let py = _inside(v, s.repeat)*f32(s.height)-0.5
+	if s.nearest { return _pixel(s, pixels, int(floor(px+0.5)), int(floor(py+0.5))) }
+	let ix = int(floor(px))
+	let iy = int(floor(py))
+	let fx = px-f32(ix)
+	let fy = py-f32(iy)
+	let top = _pixel(s, pixels, ix, iy)*(1.0-fx)+_pixel(s, pixels, ix+1, iy)*fx
+	let low = _pixel(s, pixels, ix, iy+1)*(1.0-fx)+_pixel(s, pixels, ix+1, iy+1)*fx
+	return top*(1.0-fy)+low*fy
+}
+
+fn _place(corners: [f32], i: int, m: mat4) -> vec3 = pose.point(m, vec3(corners[i*_WIDE], corners[i*_WIDE+1], corners[i*_WIDE+2]))
+
+fn _tint(bytes: [u8], i: int) -> f32 = f32(bytes[(i*_WIDE+12)*4+3])
+
+fn _there(s: PickSkin, corners: [f32], bytes, pixels: [u8], a, b, c: int, u, v: f32) -> bool {
+	let w = 1.0-u-v
+	var alpha = s.alpha
+	if s.tinted { alpha *= _tint(bytes, a)*w/255.0+_tint(bytes, b)*u/255.0+_tint(bytes, c)*v/255.0 }
+	if s.picture {
+		let x = corners[a*_WIDE+6]*w+corners[b*_WIDE+6]*u+corners[c*_WIDE+6]*v
+		let y = corners[a*_WIDE+7]*w+corners[b*_WIDE+7]*u+corners[c*_WIDE+7]*v
+		alpha *= cover(s, pixels, vec2(x, y))
+	}
+	return !(alpha<s.least)
+}
+
+// The nearest one before `far` of the triangles of a part. `bytes` are the same numbers as `corners`.
+fn nearest(r: PickRay, m: mat4, corners: [f32], bytes: [u8], sides: [int], s: PickSkin, pixels: [u8], far: f32) -> PickedTriangle {
+	var hit = PickedTriangle { far, triangle: -1 }
+	let count = len(corners)/_WIDE
+	for t in 0..len(sides)/3 {
+		let i = sides[t*3]
+		let j = sides[t*3+1]
+		let k = sides[t*3+2]
+		if i<0||j<0||k<0||i>=count||j>=count||k>=count { continue }
+		let a = _place(corners, i, m)
+		let b = _place(corners, j, m)
+		let c = _place(corners, k, m)
+		let x = _cross(r, a, b, c)
+		if !(x.far<hit.far) { continue }
+		if !s.both&&dot(cross(b-a, c-a), r.way)>=0.0 { continue }
+		if s.thin&&!_there(s, corners, bytes, pixels, i, j, k, x.u, x.v) { continue }
+		hit.far = x.far
+		hit.triangle = t
+	}
+	return hit
+}
+
+test "a ray meets a triangle" {
+	let r = PickRay { from: vec3(0.25, 0.25, 5.0), way: vec3(0.0, 0.0, -1.0) }
+	assert good_ray(r)&&!good_ray(PickRay { from: r.from, way: vec3(0.0) })
+	assert to_triangle(r, vec3(0.0), vec3(2.0, 0.0, 0.0), vec3(0.0, 2.0, 0.0))==5.0
+	assert to_triangle(r, vec3(1.0), vec3(2.0, 1.0, 0.0), vec3(1.0, 2.0, 0.0))==_INF
+}

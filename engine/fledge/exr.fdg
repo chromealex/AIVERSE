@@ -1,0 +1,286 @@
+// Pictures of light in files of OpenEXR (.exr): one picture in rows that are not packed, with red, green, blue and perhaps alpha in numbers of 16 or
+// 32 bits. Other channels are stepped over. engine/render/ExrTexture.h
+use encoding
+use radiance
+
+value struct ExrSize {
+	width, height: int
+}
+
+value struct _Colour {
+	kind: int // 0 whole numbers, 1 of 16 bits, 2 of 32 bits
+	slot: int // red, green, blue, alpha, -1: another one
+}
+
+struct _Plan {
+	colours: [_Colour]
+	width, height: int
+	first: int // row of the file that is the top one
+	at: int // of the list where the rows lie
+}
+
+value struct _Name { from, to: int }
+
+fn _u32(b: [u8], at: int) -> long {
+	if at<0||at>len(b)-4 { return -1 }
+	return long(b[at])+long(b[at+1])*256+long(b[at+2])*65536+long(b[at+3])*16777216
+}
+
+fn _i32(b: [u8], at: int) -> long {
+	let x = _u32(b, at)
+	return x>=2147483648 ? x-4294967296 : x
+}
+
+// A name with a 0 at its end, at most 255 long; to -1: there is none.
+fn _name(b: [u8], from, end: int) -> _Name {
+	var i = from
+	while i<end&&b[i]!=0 { i += 1 }
+	return i>=end||i-from>255 ? _Name { from: from, to: -1 } : _Name { from: from, to: i }
+}
+
+fn _is(b: [u8], n: _Name, text: str) -> bool {
+	if n.to-n.from!=len(text) { return false }
+	for i in 0..len(text) {
+		if b[n.from+i]!=text[i] { return false }
+	}
+	return true
+}
+
+fn _slot(b: [u8], n: _Name) -> int = _is(b, n, "R") ? 0 : _is(b, n, "G") ? 1 : _is(b, n, "B") ? 2 : _is(b, n, "A") ? 3 : -1
+
+fn _colours(b: [u8], from, end: int) -> [_Colour]! {
+	let out: [_Colour] = []
+	let known = array(4, false)
+	var at = from
+	while at<end {
+		let n = _name(b, at, end)
+		if n.to<0 { fail("EXR: bad channel name") }
+		at = n.to+1
+		if n.to==n.from {
+			if at!=end { fail("EXR: unterminated channel list") }
+			return out
+		}
+		if end-at<16 { fail("EXR: truncated channel descriptor") }
+		let kind = _u32(b, at)
+		if kind>2||_u32(b, at+8)!=1||_u32(b, at+12)!=1||len(out)>=64 { fail("EXR: unsupported pixel type or subsampled channel") }
+		at += 16
+		let slot = _slot(b, n)
+		if slot>=0 {
+			if known[slot]||kind==0 { fail("EXR: duplicate or integer color channel") }
+			known[slot] = true
+		}
+		push(out, _Colour { kind: int(kind), slot: slot })
+	}
+	fail("EXR: unterminated channel list")
+}
+
+fn _has(colours: [_Colour], slot: int) -> bool {
+	for c in colours {
+		if c.slot==slot { return true }
+	}
+	return false
+}
+
+fn _bytes(c: _Colour) -> int = c.kind==1 ? 2 : 4
+
+// `most`: bytes that the picture may take, 8 for a point.
+fn _plan(b: [u8], most: long) -> _Plan! {
+	if _u32(b, 0)!=20000630||_u32(b, 4)!=2 { fail("EXR: unsupported signature, version, tiled or multipart image") }
+	var at = 8
+	var colours: [_Colour]? = none
+	var packed = -1
+	var window = -1
+	for _ in 0..256 {
+		let name = _name(b, at, len(b))
+		if name.to<0 { fail("EXR: malformed header attribute name") }
+		at = name.to+1
+		if name.to==name.from { break }
+		let kind = _name(b, at, len(b))
+		if kind.to<0 { fail("EXR: malformed header attribute type") }
+		at = kind.to+1
+		let size = _u32(b, at)
+		if size<0 { fail("EXR: missing attribute length") }
+		at += 4
+		if size>1048576||size>len(b)-at { fail("EXR: attribute exceeds file or header budget") }
+		if _is(b, name, "compression") {
+			if packed>=0||!_is(b, kind, "compression")||size!=1 { fail("EXR: invalid compression attribute") }
+			packed = int(b[at])
+		} else if _is(b, name, "dataWindow") {
+			if window>=0||!_is(b, kind, "box2i")||size!=16 { fail("EXR: invalid dataWindow") }
+			window = at
+		} else if _is(b, name, "channels") {
+			if colours!=none||!_is(b, kind, "chlist") { fail("EXR: malformed channel list") }
+			colours = _colours(b, at, at+int(size))?
+		}
+		at += int(size)
+	}
+	let list = colours??[]
+	if packed<0||window<0||!_has(list, 0)||!_has(list, 1)||!_has(list, 2) { fail("EXR: required RGB/format attributes are missing") }
+	if packed!=0 { fail("EXR: only uncompressed scanline storage is supported") }
+	let width = _i32(b, window+8)-_i32(b, window)+1
+	let height = _i32(b, window+12)-_i32(b, window+4)+1
+	if width<1||height<1||width>radiance.MOST_SIDE||height>radiance.MOST_SIDE||width*height*8>min(most, radiance.MOST_BYTES) {
+		fail("EXR: image extent or decoded size exceeds limits")
+	}
+	if height>(len(b)-at)/8 { fail("EXR: truncated scanline offset table") }
+	return _Plan { colours: list, width: int(width), height: int(height), first: int(_i32(b, window+4)), at: at }
+}
+
+fn size(b: [u8], most: long) -> ExrSize! {
+	let p = _plan(b, most)?
+	return ExrSize { width: p.width, height: p.height }
+}
+
+// Of 32 bits to 16, with its sign; -1: not finite.
+fn _short(bits: long) -> int {
+	let least = bits%2147483648
+	if least>=2139095040 { return -1 }
+	return radiance.to_half(f32(encoding.f32_from_bits(u64(least))))+(bits>=2147483648 ? 32768 : 0)
+}
+
+// Four numbers of 16 bits for each point, alpha is 1 where the file has none.
+fn points(b: [u8], most: long, out: [u16]) -> int! {
+	let p = _plan(b, most)?
+	var row_bytes = 0
+	for c in p.colours { row_bytes += p.width*_bytes(c) }
+	for i in 0..p.width*p.height { out[i*4+3] = radiance.ONE_HALF }
+	let known = array(p.height, false)
+	for i in 0..p.height {
+		let high = _u32(b, p.at+i*8+4)
+		let from = _u32(b, p.at+i*8)
+		if high!=0||from>len(b)-8 { fail("EXR: scanline chunk offset outside file") }
+		var at = int(from)+8
+		if _u32(b, at-4)!=row_bytes||row_bytes>len(b)-at { fail("EXR: invalid scanline data size") }
+		let y = _i32(b, at-8)-p.first
+		if y<0||y>=p.height||known[int(y)] { fail("EXR: out-of-range or duplicate scanline") }
+		known[int(y)] = true
+		let first = int(y)*p.width*4
+		for c in p.colours {
+			let to = first+c.slot
+			if c.slot>=0&&c.kind==1 {
+				for x in 0..p.width {
+					let h = int(b[at+x*2])+int(b[at+x*2+1])*256
+					if (h&31744)==31744 { fail("EXR: nonfinite or truncated half channel") }
+					out[to+x*4] = h
+				}
+			} else if c.slot>=0 {
+				for x in 0..p.width {
+					let h = _short(_u32(b, at+x*4))
+					if h<0 { fail("EXR: nonfinite or truncated float channel") }
+					out[to+x*4] = h
+				}
+			}
+			at += p.width*_bytes(c)
+		}
+	}
+	return p.width*p.height
+}
+
+// ---- To a file
+
+struct _Out {
+	b: [u8]
+	at: int
+}
+
+fn _byte(o: _Out, x: int) {
+	o.b[o.at] = x
+	o.at += 1
+}
+
+fn _number(o: _Out, x: int) {
+	for i in 0..4 { _byte(o, x>>(i*8)&255) }
+}
+
+fn _text(o: _Out, text: str) {
+	for i in 0..len(text) { _byte(o, int(text[i])) }
+	_byte(o, 0)
+}
+
+fn _attribute(o: _Out, name, kind: str, size: int) {
+	_text(o, name)
+	_text(o, kind)
+	_number(o, size)
+}
+
+const _HEAD = 331 // bytes before the list of rows
+const _ONE = 1065353216 // 1.0
+
+fn file_size(width, height: int) -> long = _HEAD+long(height)*(16+long(width)*8)
+
+fn _head(o: _Out, width, height: int) {
+	_number(o, 20000630)
+	_number(o, 2)
+	_attribute(o, "channels", "chlist", 73)
+	for name in ["A", "B", "G", "R"] {
+		_text(o, name)
+		_number(o, 1)
+		_number(o, 0)
+		_number(o, 1)
+		_number(o, 1)
+	}
+	_byte(o, 0)
+	_attribute(o, "compression", "compression", 1)
+	_byte(o, 0)
+	for name in ["dataWindow", "displayWindow"] {
+		_attribute(o, name, "box2i", 16)
+		_number(o, 0)
+		_number(o, 0)
+		_number(o, width-1)
+		_number(o, height-1)
+	}
+	_attribute(o, "lineOrder", "lineOrder", 1)
+	_byte(o, 0)
+	_attribute(o, "pixelAspectRatio", "float", 4)
+	_number(o, _ONE)
+	_attribute(o, "screenWindowCenter", "v2f", 8)
+	_number(o, 0)
+	_number(o, 0)
+	_attribute(o, "screenWindowWidth", "float", 4)
+	_number(o, _ONE)
+	_byte(o, 0)
+}
+
+// `points`: red, green, blue, alpha, from the top. `out`: `file_size` bytes.
+fn write(points: [u16], width, height: int, out: [u8]) {
+	let o = _Out { b: out, at: 0 }
+	_head(o, width, height)
+	let row = width*8
+	let first = long(o.at)+long(height)*8
+	for y in 0..height {
+		let at = first+long(y)*(8+row)
+		for i in 0..8 { _byte(o, int(at>>(i*8)&255)) }
+	}
+	for y in 0..height {
+		_number(o, y)
+		_number(o, row)
+		var at = o.at
+		for c in 0..4 {
+			let from = y*width*4+3-c
+			for x in 0..width {
+				let h = int(points[from+x*4])
+				out[at] = h&255
+				out[at+1] = h>>8
+				at += 2
+			}
+		}
+		o.at = at
+	}
+}
+
+test "there and back" {
+	let from: [u16] = array(3*2*4, 0)
+	for i in 0..len(from) { from[i] = 15000+i }
+	let b: [u8] = array(int(file_size(3, 2)), 0)
+	write(from, 3, 2, b)
+	let out: [u16] = array(24, 0)
+	assert (points(b, 1000, out)??0)==6
+	for i in 0..24 { assert out[i]==from[i] }
+}
+
+test "sixteen from thirty-two" {
+	assert _short(1065353216)==15360&&_short(3212836864)==48128&&_short(2139095040)==-1&&_short(2147483648)==32768
+	let empty: [u8] = array(3, 0)
+	let none_ = size(empty, 100)??ExrSize { width: -5, height: 0 }
+	assert none_.width==-5
+}

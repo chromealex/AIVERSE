@@ -13,6 +13,7 @@ use cave_index
 use cave_mesh
 use cave_rim
 use cave_seam
+use campaign_treaties
 use city_fill
 use city_plan
 use cube_sphere
@@ -70,6 +71,7 @@ use nature_view
 use near_surface
 use people_dna
 use people_doll
+use packet
 use people_files
 use people_look
 use people_motion
@@ -85,6 +87,11 @@ use pose
 use real
 use ripples
 use rival_ground
+use routes_data
+use rules_doc
+use rules_game
+use rules_packets
+use rules_read
 use road_rows
 use rocks
 use script_float
@@ -1188,10 +1195,10 @@ fn _surface(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids:
 	return d.texts
 }
 
-// The files of an imported person (engine/character/vivid/HumanImport.h). The first two take and give a row of texts, see people_files.row.
-@export(nemi_fdg_person_check) fn person_check(row: [str]) -> ! { people_files.check(people_files.of_row(row))? }
-@export(nemi_fdg_person_write) fn person_write(row: [str]) -> str! = people_files.write(people_files.of_row(row))
-@export(nemi_fdg_person_read) fn person_read(text: str) -> [str]! = people_files.row(people_files.read(text)?)
+// The files of an imported person (engine/character/vivid/HumanImport.h): what belongs to it as a text and the numbers of people_files.fdg.
+@export(nemi_fdg_person_check) fn person_check(text: [u8], n: [int]) -> ! { people_files.check(text, n)? }
+@export(nemi_fdg_person_write) fn person_write(text: [u8], n: [int]) -> [int]! = people_files.write(text, n)
+@export(nemi_fdg_person_read) fn person_read(texts: [u8], spots: [game_data.TextSpot]) -> [int]! = people_files.read(game_rows.Doc { text: texts, plain: texts, rows: spots })
 @export(nemi_fdg_person_shapes) fn person_shapes(text: str, vertices: long, told: fn(str, int)) -> [face_shapes.ShapeDelta]! = people_files.shapes(text, vertices, told)
 @export(nemi_fdg_vertex_range) fn vertex_range(triangles: [int], vertices: int, out: [int]) -> bool {
 	if let r = people_files.vertex_range(triangles, vertices) {
@@ -1220,11 +1227,11 @@ fn _surface(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids:
 @export(nemi_fdg_lod_check) fn lod_check(vertices, triangles: long, mark: str, spots: [face_shapes.ShapeSpot], ids: [int]) -> ! {
 	lod_map.check(lod_map.LodMap { vertices, triangles, mark, spots, ids })?
 }
-@export(nemi_fdg_lod_write) fn lod_write(vertices, triangles: long, mark: str, spots: [face_shapes.ShapeSpot], ids: [int]) -> str! {
+@export(nemi_fdg_lod_write) fn lod_write(vertices, triangles: long, mark: str, spots: [face_shapes.ShapeSpot], ids: [int]) -> [int]! {
 	return lod_map.write(lod_map.LodMap { vertices, triangles, mark, spots, ids })
 }
-@export(nemi_fdg_lod_read) fn lod_read(text: str, marked: fn(str)) -> [int]! {
-	let m = lod_map.read(text)?
+@export(nemi_fdg_lod_read) fn lod_read(texts: [u8], spots: [game_data.TextSpot], marked: fn(str)) -> [int]! {
+	let m = lod_map.read(game_rows.Doc { text: texts, plain: texts, rows: spots })?
 	marked(m.mark)
 	return lod_map.row(m)
 }
@@ -2013,3 +2020,108 @@ fn _face_fits[T: real.Real](v: [T]) -> bool = world_solids.bounds(world_solids.F
 @export(nemi_fdg_lanes_make) fn lanes_make(n, way, end: [real.Fix], left, right: int, planet: bool, ask: fn(int, int, int) -> bool) -> [real.Fix] = lanes.lanes(n, way, end, left, right, planet, ask)
 @export(nemi_fdg_lanes_door_float) fn lanes_door_float(n: [real.Float], left, top, wide, high: int, planet: bool, ask: fn(int, int, int) -> bool) { lanes.door(n, left, top, wide, high, planet, ask) }
 @export(nemi_fdg_lanes_make_float) fn lanes_make_float(n, way, end: [real.Float], left, right: int, planet: bool, ask: fn(int, int, int) -> bool) -> [real.Float] = lanes.lanes(n, way, end, left, right, planet, ask)
+
+// Diplomacy of campaigns: campaign_treaties.fdg for engine/game/StrategicDiplomacy.h.
+@export(nemi_fdg_treaties_read) fn treaties_read(texts: [u8], spots: [game_data.TextSpot], players, round: long) -> [long]! = campaign_treaties.read(game_rows.Doc { text: texts, plain: texts, rows: spots }, players, round)
+@export(nemi_fdg_treaties_write) fn treaties_write(n: [long]) -> [int] = campaign_treaties.write(n)
+@export(nemi_fdg_treaties_view) fn treaties_view(n, facts, routes: [long], names, goods: [str], turn: long) -> [int] = campaign_treaties.view(n, facts, routes, names, goods, turn)
+@export(nemi_fdg_treaties_known) fn treaties_known(n: [long], goods: [str]) -> bool = campaign_treaties.known(n, goods)
+@export(nemi_fdg_treaties_strange) fn treaties_strange(n: [long], goods: [str]) -> str = campaign_treaties.strange(n, goods)
+@export(nemi_fdg_treaties_machine) fn treaties_machine(n: [long], player: long) -> bool = campaign_treaties.machine(n, player)
+@export(nemi_fdg_treaties_protects) fn treaties_protects(n: [long], a, b, round: long) -> bool = campaign_treaties.protects(n, a, b, round)
+@export(nemi_fdg_treaties_passage) fn treaties_passage(n: [long], a, b: long) -> bool = campaign_treaties.passage(n, a, b)
+@export(nemi_fdg_treaties_request) fn treaties_request(n: [long], player: long, texts: [u8], spots: [game_data.TextSpot], round: long, facts, routes: [long], goods: [str], money: [real.Fix]) -> [long]! {
+	return campaign_treaties.request(n, player, game_rows.Doc { text: texts, plain: texts, rows: spots }, round, facts, routes, goods, money)
+}
+@export(nemi_fdg_treaties_request_float) fn treaties_request_float(n: [long], player: long, texts: [u8], spots: [game_data.TextSpot], round: long, facts, routes: [long], goods: [str], money: [real.Float]) -> [long]! {
+	return campaign_treaties.request(n, player, game_rows.Doc { text: texts, plain: texts, rows: spots }, round, facts, routes, goods, money)
+}
+@export(nemi_fdg_treaties_advance) fn treaties_advance(n: [long], round: long, facts, routes: [long], goods: [str], money: [real.Fix]) -> [long] = campaign_treaties.advance(n, round, facts, routes, goods, money)
+@export(nemi_fdg_treaties_advance_float) fn treaties_advance_float(n: [long], round: long, facts, routes: [long], goods: [str], money: [real.Float]) -> [long] = campaign_treaties.advance(n, round, facts, routes, goods, money)
+
+// Routes between points: routes_data.fdg for engine/game/RoutesData.h. Data go as packet.fdg says, `tell` gets the keys that were asked for.
+@export(nemi_fdg_routes_read) fn routes_read(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), index: int) -> [long]! {
+	let p = packet.new_packet()
+	routes_data.put_route(p, routes_data.read_route(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), game_rows.At { row: 0 }, index)?)
+	return p.n
+}
+@export(nemi_fdg_routes_write) fn routes_write(n: [long]) -> [int] = routes_data.write_route(routes_data.take_route(packet.opened(n), real.Fix { raw: 0 }))
+@export(nemi_fdg_routes_lines) fn routes_lines(n: [long]) -> [long] {
+	let one = real.Fix { raw: 0 }
+	let p = packet.opened(n)
+	let r = routes_data.take_route(p, one)
+	let out = packet.new_packet()
+	routes_data.put_lines(out, routes_data.walk_lines(r, rules_packets.take_route_rules(p, one)))
+	return out.n
+}
+@export(nemi_fdg_routes_length) fn routes_length(points: [real.Flat[real.Fix]]) -> real.Fix = routes_data.length(points, real.Fix { raw: 0 })
+@export(nemi_fdg_routes_felt) fn routes_felt(n: [long]) -> real.Fix = routes_data.felt_length(routes_data.take_route(packet.opened(n), real.Fix { raw: 0 }), real.Fix { raw: 0 })
+@export(nemi_fdg_routes_flight) fn routes_flight(n, out: [real.Fix]) {
+	let all = routes_data.flight(real.Flat { x: n[0], y: n[1] }, real.Flat { x: n[2], y: n[3] }, n[4])
+	for i in 0..len(all) {
+		out[i*2] = all[i].x
+		out[i*2+1] = all[i].y
+	}
+}
+@export(nemi_fdg_routes_screen) fn routes_screen(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), wide, high: long, smooth: real.Fix) -> [long]! {
+	let p = packet.new_packet()
+	routes_data.put_screen(p, routes_data.read_screen(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), game_rows.At { row: 0 }, wide, high, smooth)?)
+	return p.n
+}
+@export(nemi_fdg_routes_read_float) fn routes_read_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), index: int) -> [long]! {
+	let p = packet.new_packet()
+	routes_data.put_route(p, routes_data.read_route(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), game_rows.At { row: 0 }, index)?)
+	return p.n
+}
+@export(nemi_fdg_routes_write_float) fn routes_write_float(n: [long]) -> [int] = routes_data.write_route(routes_data.take_route(packet.opened(n), real.Float { v: 0.0 }))
+@export(nemi_fdg_routes_lines_float) fn routes_lines_float(n: [long]) -> [long] {
+	let one = real.Float { v: 0.0 }
+	let p = packet.opened(n)
+	let r = routes_data.take_route(p, one)
+	let out = packet.new_packet()
+	routes_data.put_lines(out, routes_data.walk_lines(r, rules_packets.take_route_rules(p, one)))
+	return out.n
+}
+@export(nemi_fdg_routes_length_float) fn routes_length_float(points: [real.Flat[real.Float]]) -> real.Float = routes_data.length(points, real.Float { v: 0.0 })
+@export(nemi_fdg_routes_felt_float) fn routes_felt_float(n: [long]) -> real.Float = routes_data.felt_length(routes_data.take_route(packet.opened(n), real.Float { v: 0.0 }), real.Float { v: 0.0 })
+@export(nemi_fdg_routes_flight_float) fn routes_flight_float(n, out: [real.Float]) {
+	let all = routes_data.flight(real.Flat { x: n[0], y: n[1] }, real.Flat { x: n[2], y: n[3] }, n[4])
+	for i in 0..len(all) {
+		out[i*2] = all[i].x
+		out[i*2+1] = all[i].y
+	}
+}
+@export(nemi_fdg_routes_screen_float) fn routes_screen_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), wide, high: long, smooth: real.Float) -> [long]! {
+	let p = packet.new_packet()
+	routes_data.put_screen(p, routes_data.read_screen(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), game_rows.At { row: 0 }, wide, high, smooth)?)
+	return p.n
+}
+@export(nemi_fdg_routes_together) fn routes_together(a, b: [int]) -> bool = routes_data.together(a, b)
+
+// Rules of games: rules_*.fdg for engine/game/GameData.cpp.
+@export(nemi_fdg_rules_read) fn rule_read(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), controllers: [str]) -> [long]! = rules_read.whole(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), controllers)
+@export(nemi_fdg_rules_raid) fn rule_raid(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.raid(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n)
+@export(nemi_fdg_rules_map_raid) fn rule_map_raid(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.map_raid(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n)
+@export(nemi_fdg_rules_map_fields) fn rule_map_fields(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.map_fields(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n)
+@export(nemi_fdg_rules_modes) fn rule_modes(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.modes(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n)
+@export(nemi_fdg_rules_timed) fn rule_timed(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long], where: str) -> [long]! = rules_read.timed_rules(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n, where)
+@export(nemi_fdg_rules_victory) fn rule_victory(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.victory(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n)
+@export(nemi_fdg_rules_flow_fields) fn rule_flow_fields(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long], where: str) -> [long]! = rules_read.flow_fields(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n, where)
+@export(nemi_fdg_rules_triggers) fn rule_triggers(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.triggers(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n)
+@export(nemi_fdg_rules_environment) fn rule_environment(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.environment(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n)
+@export(nemi_fdg_rules_computer_player) fn rule_computer_player(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), where: str) -> [long]! = rules_read.computer_player(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), where)
+@export(nemi_fdg_routes_rules) fn routes_rules(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.route_rules(rules_doc.open(texts, spots, real.Fix { raw: 0 }, hears, tell), n)
+@export(nemi_fdg_rules_read_float) fn rule_read_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), controllers: [str]) -> [long]! = rules_read.whole(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), controllers)
+@export(nemi_fdg_rules_raid_float) fn rule_raid_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.raid(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n)
+@export(nemi_fdg_rules_map_raid_float) fn rule_map_raid_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.map_raid(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n)
+@export(nemi_fdg_rules_map_fields_float) fn rule_map_fields_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.map_fields(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n)
+@export(nemi_fdg_rules_modes_float) fn rule_modes_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.modes(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n)
+@export(nemi_fdg_rules_timed_float) fn rule_timed_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long], where: str) -> [long]! = rules_read.timed_rules(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n, where)
+@export(nemi_fdg_rules_victory_float) fn rule_victory_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.victory(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n)
+@export(nemi_fdg_rules_flow_fields_float) fn rule_flow_fields_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long], where: str) -> [long]! = rules_read.flow_fields(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n, where)
+@export(nemi_fdg_rules_triggers_float) fn rule_triggers_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.triggers(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n)
+@export(nemi_fdg_rules_environment_float) fn rule_environment_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.environment(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n)
+@export(nemi_fdg_rules_computer_player_float) fn rule_computer_player_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), where: str) -> [long]! = rules_read.computer_player(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), where)
+@export(nemi_fdg_routes_rules_float) fn routes_rules_float(texts: [u8], spots: [game_data.TextSpot], hears: bool, tell: fn(int, int, str, str), n: [long]) -> [long]! = rules_read.route_rules(rules_doc.open(texts, spots, real.Float { v: 0.0 }, hears, tell), n)
+@export(nemi_fdg_rules_stat) fn rule_stat(name: str) -> int = rules_read.stat(name)
+@export(nemi_fdg_rules_preset) fn rule_preset(name: str) -> bool = rules_game.is_ai_preset(name)

@@ -62,7 +62,7 @@ inline std::optional<HerdReport> stepHerds(const HerdConfig& c,const std::map<in
     }
     steers.resize(2*members.size());ways.resize(4*members.size());left.assign(state.herds.size()+1,0);
     const std::array<Real,5> reach{c.cohesionRadius,c.spacing,c.wanderRadius,c.arriveRadius,c.fleeDistance};
-    const fledge::HerdPace pace{c.panicTicks,c.wanderPauseTicks,c.birthPerDayMicro,c.deathPerDayMicro,c.ticksPerDay,int64_t(std::min<std::size_t>(c.maxMembers,INT64_MAX))};
+    const fledge::HerdPace pace{c.panicTicks,c.wanderPauseTicks,c.birthPerDayMicro,c.deathPerDayMicro,c.ticksPerDay,int64_t(std::min<std::uint64_t>(c.maxMembers,INT64_MAX))};
     if(!fledge::stepHerdRows<Real>(reach,pace,herds,members,spots,who,at,state.seed,tick,steers,ways,left,events))return out;
     auto& r=out.emplace();state.initialized=true;state.lastTick=tick;
     const int64_t* h=herds.data();const Real* s=spots.data();const int32_t* n=left.data();

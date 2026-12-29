@@ -18,7 +18,7 @@ std::string fmt(const char* f, auto... args) {
 }
 long long whole(Real v) { return (long long)v.toInt(); }
 // A distance, not below 0, as a number of the same order.
-[[maybe_unused]] int64_t ordered(Fixed v) { return v.raw; }
+[[maybe_unused]] int64_t ordered(Fixed v) { return int64_t(v.bits()); }
 [[maybe_unused]] int64_t ordered(FloatReal v) { return std::bit_cast<int64_t>(v.v); }
 bool has(const std::vector<std::string>& v, const std::string& s) { return v.empty() || std::find(v.begin(), v.end(), s) != v.end(); }
 }

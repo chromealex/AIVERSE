@@ -1748,7 +1748,7 @@
     "modeling-joints": {
       "requires": ["modeling-library"],
       "roadmap": {"system": "studio", "id": "accept-modeling-joints"},
-      "api_paths": ["libraries/include/nemilib/modeling/Joints.h", "libraries/include/nemilib/modeling/JointSweep.h", "libraries/include/nemilib/modeling/GpuJointSweep.h", "engine/physics/JointJson.h"]
+      "api_paths": ["libraries/include/nemilib/modeling/Joints.h", "libraries/include/nemilib/modeling/JointSweep.h", "libraries/include/nemilib/modeling/GpuJointSweep.h", "engine/physics/SceneFile.h"]
     },
     "modeling-fur": {
       "requires": ["modeling-library"],

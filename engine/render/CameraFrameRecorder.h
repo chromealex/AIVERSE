@@ -15,6 +15,8 @@
 #include <utility>
 #include <vector>
 namespace nemi::render {
+// Whether a recording takes its next picture; `last` below 0: it has none. engine/fledge/camera_views.fdg
+bool cameraRecordsNext(double last,double now,double perSecond);
 struct CameraCapturedFrame {
     uint64_t index=0;
     double seconds=0;
@@ -49,8 +51,7 @@ public:
     bool tickTexture(gfx::Device& device,gfx::TextureHandle texture,double seconds) {
         if(!texture.valid() || !recording() || state_->pending ||
            !std::isfinite(seconds)) return false;
-        if(state_->previous>=0 && seconds-state_->previous+1e-9<1.0/state_->frequency)
-            return false;
+        if(!cameraRecordsNext(state_->previous,seconds,state_->frequency))return false;
         auto state=state_;
         state->pending=true;
         const uint64_t index=state->frameIndex;
@@ -74,8 +75,7 @@ public:
     // deliver an empty image on a failed capture or unsupported platform.
     bool tick(gfx::Device& device,double seconds) {
         if(!recording()||state_->pending||!std::isfinite(seconds))return false;
-        if(state_->previous>=0 && seconds-state_->previous+1e-9<1.0/state_->frequency)
-            return false;
+        if(!cameraRecordsNext(state_->previous,seconds,state_->frequency))return false;
         auto state=state_;
         state->pending=true;
         state->previous=seconds;
@@ -135,8 +135,7 @@ public:
     bool tick(gfx::Device& device,gfx::TextureHandle texture,double seconds) {
         if(!texture.valid()||!recording()||state_->pending||!std::isfinite(seconds))
             return false;
-        if(state_->previous>=0 && seconds-state_->previous+1e-9<1.0/state_->frequency)
-            return false;
+        if(!cameraRecordsNext(state_->previous,seconds,state_->frequency))return false;
         auto state=state_;
         state->pending=true;
         const uint64_t index=state->frameIndex;

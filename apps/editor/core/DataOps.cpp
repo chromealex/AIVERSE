@@ -20,7 +20,6 @@ namespace nemi::editor {
 namespace {
 using namespace nemi::game;
 Json str(const std::string& s) { return Json::string(s); }
-constexpr uintmax_t kMaxText = 2u << 20;
 
 // "lang/ru.json" -> absolute path inside the game folder; throws for anything outside it.
 fs::path gamePath(const Workspace& ws, const std::string& rel) {
@@ -213,6 +212,12 @@ void writeProjectText(const Workspace& ws, const std::string& rel, const std::st
     o << text;
 }
 
+fs::path newProjectFile(const Workspace& ws, const std::string& rel) {
+    const fs::path file = gamePath(ws, rel);
+    fs::create_directories(file.parent_path());
+    return file;
+}
+
 void removeProjectFile(const Workspace& ws, const std::string& rel) {
     std::error_code ec;
     pathInside(ws, rel);   // only checks: of a link, the link itself goes
@@ -220,7 +225,7 @@ void removeProjectFile(const Workspace& ws, const std::string& rel) {
     if (ec) throw std::runtime_error("cannot delete " + rel + ": " + ec.message());
 }
 
-void publishProjectTexts(const Workspace& ws, const Json& files, const std::string& lock) {
+void publishProjectTexts(const Workspace& ws, const Json& files, const std::string& lock, const Json& still) {
     std::vector<fs::path> paths;
     for (const auto& file : files.items()) paths.push_back(pathInside(ws, file[size_t(0)].str()));
     for (size_t i = 0; i < paths.size(); ++i) {
@@ -229,6 +234,8 @@ void publishProjectTexts(const Workspace& ws, const Json& files, const std::stri
         if (lock.empty()) { writeAll(paths[i], files[i][size_t(1)].str()); continue; }
         if (!fs::create_directory(staging)) throw std::runtime_error(files[i][size_t(0)].str() + " is being saved already");
         struct Cleanup { fs::path dir; ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); } } cleanup{staging};
+        if (i == 0 && !still.isNull() && still.integer() != (fs::exists(paths[i]) ? Json::parseFile(paths[i].string()).getInt("revision") : 0))
+            throw std::runtime_error(files[i][size_t(0)].str() + " has been changed meanwhile; get it and try again");
         writeAll(staging / paths[i].filename(), files[i][size_t(1)].str());
         fs::rename(staging / paths[i].filename(), paths[i]);
     }
