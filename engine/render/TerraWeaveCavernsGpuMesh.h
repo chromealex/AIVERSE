@@ -87,9 +87,6 @@ inline size_t gpuCaveTies(const std::vector<int32_t>& edges, const std::vector<i
 // Edge vertices (8 ints each, GpuCaveMesh::edgeVertices) and candidate triangles (3 references each,
 // emitTriangles) to the CPU mesh: same vertices, normals, culling and layout as generateCaveMesh.
 // ties (optional) counts triangle vertices that sat on an exact x.5 and were recomputed on the CPU.
-inline size_t gpuCaveTies(const std::vector<int32_t>& edges, const std::vector<int32_t>& tris, uint32_t total) {
-    return size_t(std::count_if(tris.begin(), tris.begin() + int64_t(total) * 3, [&](int32_t ref) { return edges[size_t(uint32_t(ref) >> 1) * 8 + 7] != 0; }));
-}
 inline CaveMesh gpuCaveCompact(const Settings& s, ChunkKey3 key, uint32_t resolution, int32_t spacingCm, const std::vector<int32_t>& edges,
                                const std::vector<int32_t>& tris, uint32_t total, size_t* ties = nullptr) {
     if (ties) *ties = gpuCaveTies(edges, tris, total);

@@ -39,6 +39,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | What a group knows, places to go, the budget of thinking | `whereabouts.fdg`, `attention.fdg` | `nemilib/BehaviorContext.h`, `BehaviorAdmission.h` |
 | What a character does next: plans to a goal, tasks, behaviour trees, several plans, whose turn it is | `plans.fdg`, Fledge's package `planning`, `attention.fdg` | `nemilib/BehaviorPlanning.h`, `BehaviorHtn.h`, `BehaviorRuntime.h`, `BehaviorCreativity.h`, `BehaviorSimulationLod.h` |
 | The clock of a world: weekdays, shifts of work, needs, errands; weather for its look | `daybook.fdg`, `showers.fdg` | `nemilib/systems/Calendar.h`, `WeatherTimeline.h` |
+| Houses, structures of games, buildings with rooms, bridges: boxes, meshes, levels of detail | `box_house.fdg`, `house_told.fdg` and the other `house_*.fdg` | `toolkit/BuildingGen.h`, `BuildingStyle.h`, `BuildingStructure.h`, `BuildingStructureGraph.h`, `BuildingFeatureGenerator.h`, `BuildingInteriorGrammar.h`, `BridgeGenerator.h`, `archon/` |
 | Production while nobody plays, prestige in layers | `growth.fdg`, `prestige.fdg`, Fledge's package `bignum` | `nemilib/strategy/Offline.h`, `mechanics/prestige/PrestigeLayers.h` |
 | How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
 | Buildings that break: blows, blasts, what holds up what, pieces that fall | `structures.fdg` | the step in `mechanics/StructureDestruction.h` |
@@ -151,6 +152,10 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Prestige: check of the layers, add to a value, gain, prestige | 1.26, 0.28, 0.97, 2.5 us | 1.62, 0.53, 0.81, 1.8 us |
 | Errands of 400 people for a day, those that begin now | 1.57, 0.042 us | 1.67, 0.092 us |
 | Clock, shift, next shift, need, weather | 0.003, 0.003, 0.003, 0.001, 0.035 us | 0.025, 0.018, 0.020, 0.018, 0.064 us: the way from C++, which ends with the C++ |
+| 448 bridges of all kinds | 146 ms | 114 ms |
+| 214 structures, with their coarser meshes | 482 ms | 324 ms |
+| 224 buildings with rooms asked for, 103 of them fit | 47 ms | 41 ms |
+| 224 houses from boxes: plans, outsides | 2.4, 102 ms | 2.3, 73 ms |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
@@ -185,6 +190,10 @@ https://github.com/chromealex/fledge/pull/86; the one in `generated/VERSION` is 
 
 - `advanceOffline` works with the amounts and not with a matrix for all amounts, so it also gives a result where only that matrix would have had more than 4104 digits.
 - `planDailyErrands` takes the engine's `Random` and no other generator.
+
+- Structures: a thin plate over a body whose lower edge is square and whose upper one has cut corners is left out. The C++ took corners from behind the end of
+  a list there.
+- `generateBuilding` gives `nullopt` when the door has no place on any side; the C++ divided by zero.
 
 - MIMIC: `smoothTrack(track, settings)` smooths all joints; `smoothJoint` is gone.
 

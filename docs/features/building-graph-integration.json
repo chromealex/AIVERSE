@@ -239,7 +239,6 @@
     "engine/toolkit/BuildingCpuCache.h",
     "engine/toolkit/BuildingGen.h",
     "engine/toolkit/BuildingInstances.h",
-    "engine/toolkit/BuildingInteriorGrammar.h",
     "engine/toolkit/BuildingStreamPolicy.h",
     "engine/toolkit/BuildingSurfaceCache.h",
     "engine/toolkit/CachedRuntimeBuildingGenerator.h",

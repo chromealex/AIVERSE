@@ -148,25 +148,4 @@ inline BridgeSpec readBridgeSpec(const Json& json, const std::string& path = "br
     return spec;
 }
 
-namespace bridgeDetail {
-
-inline Real toFixedMm(float v) {
-    return Real::fromRatio(int64_t(std::llround(double(v) * 1000.)), 1000);
-}
-
-inline const char* validateBridgeSpec(const BridgeSpec& spec, uint32_t yaw) {
-    if (yaw > 3) return "Invalid bridge yaw (expected 0..3)";
-    if (spec.spans > 12) return "Bridge span count outside supported bounds (expected 0..12)";
-    if (!std::isfinite(spec.length) || !std::isfinite(spec.width) || !std::isfinite(spec.deckHeight) ||
-        spec.length < 12.f || spec.length > 320.f || spec.width < 4.f || spec.width > 36.f ||
-        spec.deckHeight < 2.0f || spec.deckHeight > 45.f ||
-        !std::isfinite(spec.waterLevel) || spec.waterLevel < 0.f || spec.waterLevel > 30.f ||
-        !std::isfinite(spec.footingDepth) || spec.footingDepth < 0.f || spec.footingDepth > 10.f ||
-        !std::isfinite(spec.openFraction) || spec.openFraction < 0.f || spec.openFraction > 1.f ||
-        !std::isfinite(spec.liftClearance) || spec.liftClearance < 4.f || spec.liftClearance > 30.f)
-        return "Bridge dimensions or parameters outside supported bounds";
-    return nullptr;
-}
-
-} // namespace bridgeDetail
 } // namespace nemi::lib::systems
