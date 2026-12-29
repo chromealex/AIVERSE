@@ -14,6 +14,7 @@ git checkout -q -- "${made[@]}"
 join() {
 	git fetch -q origin "$target"
 	mapfile -t made < <(git ls-files "*/fledge/generated/VERSION" --with-tree=FETCH_HEAD | xargs -n1 dirname | sort -u | while read -r d; do ! git cat-file -e "FETCH_HEAD:$d" 2>/dev/null || echo "$d"; done)   # a new library of this branch stays
+	git clean -fdq -- "${made[@]}"   # files that generate.py made here and the shared branch may have by now
 	if ! git merge -q --no-edit FETCH_HEAD; then
 		if [ -n "$(git diff --name-only --diff-filter=U -- . "${made[@]/#/:!}")" ]; then
 			git diff --name-only --diff-filter=U -- . "${made[@]/#/:!}"

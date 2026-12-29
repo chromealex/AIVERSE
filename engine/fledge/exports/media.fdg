@@ -35,6 +35,7 @@ use net_end
 use net_link
 use net_message
 use net_pace
+use net_rollback
 use net_secure
 use net_web
 use online
@@ -744,8 +745,8 @@ use xr_tools
 	return net_pace.ahead(tick, server_tick, since, turn, tick_rate, rate)
 }
 
-@export(nemi_fdg_pace_speed) fn pace_speed(ahead: int) -> f64 {
-	return net_pace.speed(ahead)
+@export(nemi_fdg_net_peer) fn net_peer_of(ask: fn(net_rollback.PeerAsk, long, long, long, long) -> long, now: [net_rollback.PeerFacts], counts: [net_rollback.PeerCounts], delay, window, interval, budget: long, kept: bool) -> fn(net_rollback.PeerOp, long, long, f64) -> long {
+	return net_rollback.open(ask, now, counts, delay, window, interval, budget, kept)
 }
 
 @export(nemi_fdg_pace_asked) fn pace_asked(speed: f64) -> int {
