@@ -5,6 +5,7 @@
   "changed_paths": [
     ".github/workflows/ci.yml",
     "CMakeLists.txt",
+    "apps/actor/SnapshotView.h",
     "apps/actor/client.cpp",
     "apps/client/HostBoot.h",
     "apps/client/HostQuality.h",
@@ -15,7 +16,9 @@
     "docs/enhanced-input.md",
     "docs/fps.md",
     "docs/mechanics-packages.md",
+    "docs/runtime-flags.md",
     "docs/voxel.md",
+    "engine/actor/ActorSystems.cpp",
     "engine/actor/CMakeLists.txt",
     "engine/assets/lang/de.json",
     "engine/assets/lang/en.json",
@@ -27,6 +30,8 @@
     "engine/assets/lang/ru.json",
     "engine/assets/lang/zh-CN.json",
     "engine/gameplay/TouchAccessibility.h",
+    "engine/gfx/metal/GfxMetal.mm",
+    "engine/mechanics/VehicleDrive.h",
     "engine/platform/EngineDir.h",
     "engine/platform/EnhancedInputAdapter.h",
     "engine/platform/Platform.h",
@@ -49,12 +54,16 @@
     "skills/catalog.json",
     "skills/ui/nemi-input/SKILL.md",
     "skills/ui/nemi-touch-accessibility/SKILL.md",
+    "tests/actor/snapshot_view.inc",
+    "tests/actor/tests.cpp",
+    "tests/actor/vehicles.inc",
     "tests/hosted_view.cpp",
     "tests/libraries/enhanced_input_adapter_tests.cpp",
     "tests/libraries/policy_mechanics_batch4.inc",
     "tests/tools/ios_scene_lifecycle_test.py",
     "tools/nemibuild/main.cpp",
     "tools/compute/gpu_support_headers.json",
+    "tools/flags/runtime_flags.json",
     "tools/skills/audit.py",
     "tools/skills/policy_packages.py"
   ],
@@ -121,12 +130,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Measured on one Android phone (Galaxy A05s, 2026-12-28), no target was set: fps_arena 24 to 56 fps, racing 10 to 31 fps, voxel_sandbox 19-25 to 48-57 fps before and after the quality governor and the mobile shader defines, limited by GPU pixel work (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). Not measured on an iPhone.",
+      "note": "Measured on one Android phone (Galaxy A05s, 2026-12-28), no target was set: fps_arena 24 to 56 fps, racing 10 to 31 fps, voxel_sandbox 19-25 to 48-57 fps before and after the quality governor and the mobile shader defines, limited by GPU pixel work (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). iPhone 15 Pro, 2026-12-29: racing 30 to 60 fps after the late drawable became the iOS default; the shooter and voxel frame rates are not measured there.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Run: web in headless Chromium (desktop and phone emulation), Linux, Android arm64 APK builds. Also run on 2026-12-28: racing, fps_arena and voxel_sandbox in the iPhone simulator and on an Android phone (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). Not run: a real iPhone.",
+      "note": "Run: web in headless Chromium (desktop and phone emulation), Linux, Android arm64 APK builds. Also run on 2026-12-28: racing, fps_arena and voxel_sandbox in the iPhone simulator and on an Android phone (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). iPhone 15 Pro, 2026-12-29: touches in all three games; steering, smoothness, background and return in racing. Not run: Metal validation on the final build.",
       "evidence": []
     },
     "dependencies": {
@@ -150,7 +159,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Linux gcc: input adapter, hosted view with on-screen controls, touch library, voxel game. The full suite was not run.",
+      "note": "Linux gcc: input adapter, hosted view with on-screen controls, touch library, voxel game. Actor tests cover the presentation clock and the steering side. The full suite was not run.",
       "evidence": [
         "docs/evidence/mobile-web-project-hosts-linux.json"
       ]

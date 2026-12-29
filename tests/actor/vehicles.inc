@@ -28,6 +28,23 @@ void typedVehicles(const std::string& root) {
     send(1,enter);step(1);CHECK(character(*sim,1).vehicle==0&&(character(*sim,1).pos-vehiclesOf(*sim)[0].pos).length()<4_fx);
     CHECK(vehiclesOf(*sim)[0].driver==0||vehiclesOf(*sim)[0].driver==2);
 }
+// Right on the stick turns the car to the driver's right, typed and arcade cars alike: the side a walking character
+// steps to with the same input (cameraControls checks that side against the camera).
+void vehicleSteersRight(const std::string& root) {
+    auto types=Json::parseFile(root+"/../../libraries/mechanics/vehicles-sports/vehicles.json");
+    auto rules=Json::parse(R"({"actor":{"tickRate":20,"mode":"deathmatch","mechanics":{"enabled":true}}})");
+    Json only=Json::object();Json list=Json::array();list.push(types["vehicles"][0]);only.set("vehicles",list);
+    rules.member("actor").set("vehicleTypes",only);
+    for(const char* car:{R"({"pos":[0,0.01,5],"type":1})",R"({"pos":[0,0.01,5]})"})for(int side:{1000,-1000}){
+        auto map=Json::parse(std::string(R"({"players":[{"team":1}],"spawns":[[-1.5,0.01,5]],"colliders":[{"id":1,"min":[-200,-2,-200],"max":[200,0,200]}],"vehicles":[)")+car+"]}");
+        auto sim=simulation(rules,map);uint32_t seq=0;
+        const auto send=[&](actor::Input i){i.sequence=++seq;i.viewTick=sim->tick();auto c=actor::command(1,i);c.tick=sim->tick();sim->inject(c);sim->step();};
+        actor::Input enter;enter.action=actor::Action::Interact;send(enter);CHECK(character(*sim,1).vehicle!=0);
+        const auto start=vehiclesOf(*sim)[0].pos;   // faces +Z, so the driver's right is -X
+        for(int i=0;i<50;++i){actor::Input d;d.forward=1000;d.right=side;send(d);}
+        const auto moved=vehiclesOf(*sim)[0].pos.x-start.x;CHECK(side>0?moved<-1_fx:moved>1_fx);
+    }
+}
 // A map "race" (templates/racing, shared format docs/races.md): grid + countdown, race bots drive the typed cars over the race session, the race
 // decides the round; twins stay bit-identical and a mid-race save restores into the same continuation.
 // ECS shape (one vehicle system, engine/vehicles): the vehicles::RaceState resource holds the session and racer i's car

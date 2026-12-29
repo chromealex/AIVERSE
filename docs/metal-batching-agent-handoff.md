@@ -555,8 +555,9 @@ work above never reached them. Not compiled or measured on a Mac by the assistan
   culled count with `AIVERSE_FRAME_TRACE=1`. Known limits: FX emitted from attachment anchors of
   culled objects (e.g. smoke rising into view from an object just off screen) are not spawned;
   planar reflections of objects outside the camera are not drawn.
-- **Late drawable acquisition** in `GfxMetal`, opt-in `AIVERSE_METAL_LATE_DRAWABLE=1`: the
-  drawable is taken at the first screen pass (or a screen `copyColor`). Default stays early: on the
+- **Late drawable acquisition** in `GfxMetal`, on by default on iOS (an iPhone 15 Pro held racing at 30 fps
+  waiting for the drawable at frame start, 60 fps with it), opt-in on the Mac with `AIVERSE_METAL_LATE_DRAWABLE=1`: the
+  drawable is taken at the first screen pass (or a screen `copyColor`). The Mac default stays early: on the
   owner's Mac (qa-lua-lab, uncapped) one run showed equal frames (~9.3 ms), another ~8 ms late vs
   ~4 ms early; no gain was measured, so it is not the default until a repeated A/B says otherwise.
 - **`aiversebuild --precompile-metal`** (macOS): `-DAIVERSE_PRECOMPILE_METAL=ON` with loose
