@@ -1,8 +1,8 @@
-// How the fog of war looks: engine/view/VisibilityField.h has the meaning of every field, in the same order; C++ reads a `Look` in place.
+// How the fog of war looks: engine/view/VisibilityField.h has the meaning of every field, in the same order; C++ reads a `FogLook` in place.
 // Numbers out of range are moved into it, and what has the wrong type counts as not said.
 use json_tree as jt
 
-value struct Rgb { r, g, b: f32 }
+value struct FogColour { r, g, b: f32 }
 
 const SMOOTH = 0
 const CELLS = 1
@@ -17,53 +17,53 @@ const PIXEL = 4
 
 const SHROUD = 1
 
-value struct Volume {
+value struct FogVolume {
 	enabled, style: int
 	edge, height, density, explored: f32
-	colour: Rgb
+	colour: FogColour
 	scale, coverage, softness, wind_x, wind_z, self_shadow, ambient: f32
 }
 
-value struct Look {
+value struct FogLook {
 	show: int
-	colour: Rgb
+	colour: FogColour
 	unexplored, explored: f32
 	style, softness: int
 	fade, noise, height: f32
-	grid: Rgb
+	grid: FogColour
 	grid_alpha: f32
 	grid_everywhere, pattern: int
 	pattern_scale: f32
-	second: Rgb
+	second: FogColour
 	contrast: f32
-	explored_colour: Rgb
+	explored_colour: FogColour
 	explored_colour_set: int
-	edge_colour: Rgb
+	edge_colour: FogColour
 	edge, edge_width, desaturate, darken: f32
-	tint: Rgb
+	tint: FogColour
 	scanlines: f32
-	memory_tint: Rgb
+	memory_tint: FogColour
 	memory_opacity, memory_desaturate: f32
-	volume: Volume
+	volume: FogVolume
 }
 
-fn _rgb(r, g, b: f32) -> Rgb = Rgb { r: r, g: g, b: b }
+fn _rgb(r, g, b: f32) -> FogColour = FogColour { r: r, g: g, b: b }
 
-fn _bytes(r, g, b: int) -> Rgb = _rgb(f32(r)/255.0, f32(g)/255.0, f32(b)/255.0)
+fn _bytes(r, g, b: int) -> FogColour = _rgb(f32(r)/255.0, f32(g)/255.0, f32(b)/255.0)
 
-fn usual() -> Look = Look {
+fn usual() -> FogLook = FogLook {
 	show: 1, colour: _bytes(8, 10, 14), unexplored: 0.92, explored: 0.47, style: SMOOTH, softness: 2, fade: 0.3, noise: 0.0, height: 1.3,
 	grid: _rgb(1.0, 1.0, 1.0), grid_alpha: 0.0, grid_everywhere: 0, pattern: FLAT, pattern_scale: 1.0, second: _rgb(0.55, 0.58, 0.66), contrast: 1.0,
 	explored_colour: _bytes(8, 10, 14), explored_colour_set: 0, edge_colour: _rgb(1.0, 1.0, 1.0), edge: 0.0, edge_width: 0.08, desaturate: 0.0, darken: 0.0,
 	tint: _rgb(1.0, 1.0, 1.0), scanlines: 0.0, memory_tint: _rgb(0.78, 0.82, 0.92), memory_opacity: 0.85, memory_desaturate: 0.6,
-	volume: Volume {
+	volume: FogVolume {
 		enabled: 0, style: 0, edge: 0.0, height: 6.0, density: 2.5, explored: 0.12, colour: _rgb(0.8, 0.82, 0.86), scale: 5.0, coverage: 0.7, softness: 0.3,
 		wind_x: 0.35, wind_z: 0.15, self_shadow: 1.0, ambient: 0.3
 	}
 }
 
 // Sets `to[0]` to a named look. False, and the classic one, if there is none of that name.
-fn preset(to: [Look], name: str) -> bool {
+fn preset(to: [FogLook], name: str) -> bool {
 	var l = usual()
 	match name {
 		"classic"|"" => {}
@@ -163,7 +163,7 @@ fn _part(x: jt.Tree) -> f32 {
 }
 
 // [8, 10, 14] or [0.03, 0.04, 0.05].
-fn _colour(t: jt.Tree, name: str, now: Rgb) -> Rgb {
+fn _colour(t: jt.Tree, name: str, now: FogColour) -> FogColour {
 	let c = jt.part(t, name)
 	if _size(c)<3 { return now }
 	if c.kind==jt.OBJECT { return _rgb(0.0, 0.0, 0.0) }
@@ -187,14 +187,14 @@ fn _flag(t: jt.Tree, name: str, other: bool) -> bool {
 
 fn _choice(name: str, words: [str]) -> int = max(find(words, name), 0)
 
-fn _volume(t: jt.Tree, now: Volume) -> Volume {
+fn _volume(t: jt.Tree, now: FogVolume) -> FogVolume {
 	var v = now
 	if t.kind==jt.FLAG { v.enabled = t.text!="" ? 1 : 0 }
 	if t.kind!=jt.OBJECT { return v }
 	v.enabled = _flag(t, "enabled", true) ? 1 : 0
 	if jt.has_name(t, "style") {
 		if jt.text_of(t, "style", "")=="shroud" { // its own usual values, which the names below may change
-			v = Volume {
+			v = FogVolume {
 				enabled: v.enabled, style: SHROUD, edge: 0.5, height: 1.8, density: 2.6, explored: 0.45, colour: _rgb(0.02, 0.025, 0.045), scale: 2.5, coverage: 0.75,
 				softness: 0.4, wind_x: 0.25, wind_z: 0.1, self_shadow: 0.0, ambient: 0.1
 			}
@@ -219,7 +219,7 @@ fn _volume(t: jt.Tree, now: Volume) -> Volume {
 }
 
 // What a block "fogOfWar" says changes `to[0]`.
-fn read(to: [Look], t: jt.Tree) {
+fn read(to: [FogLook], t: jt.Tree) {
 	if t.kind!=jt.OBJECT { return }
 	var l = to[0]
 	if jt.has_name(t, "show") { l.show = _flag(t, "show", true) ? 1 : 0 }
@@ -273,7 +273,7 @@ fn read(to: [Look], t: jt.Tree) {
 }
 
 // The look of the rules of a game, then what the view says about it. Gives the name of the look they start from.
-fn of(to: [Look], rules, view: jt.Tree) -> str {
+fn of(to: [FogLook], rules, view: jt.Tree) -> str {
 	let name = jt.text_of(view, "preset", jt.text_of(rules, "preset", "classic"))
 	let known = preset(to, name)
 	read(to, rules)
@@ -281,7 +281,7 @@ fn of(to: [Look], rules, view: jt.Tree) -> str {
 	return known&&name!="" ? name : "classic"
 }
 
-fn _four(to: [f32], at: int, c: Rgb, a: f32) {
+fn _four(to: [f32], at: int, c: FogColour, a: f32) {
 	to[at] = c.r
 	to[at+1] = c.g
 	to[at+2] = c.b
@@ -293,7 +293,7 @@ fn _is_hard(style: int) -> bool = style==CELLS||style==GRID
 const STYLE = 28 // numbers of a packed look: FogStyleGpu
 
 // For the shaders (engine/render/shaders/fog_of_war.fdg), from `at` on. `low`: no noise and nothing that moves.
-fn pack(l: [Look], time: f64, low: bool, to: [f32], at: int) {
+fn pack(l: [FogLook], time: f64, low: bool, to: [f32], at: int) {
 	_four(to, at, l[0].colour, l[0].unexplored)
 	_four(to, at+4, l[0].explored_colour_set!=0 ? l[0].explored_colour : l[0].colour, l[0].explored)
 	_four(to, at+8, l[0].edge_colour, l[0].edge)
@@ -313,7 +313,7 @@ fn pack(l: [Look], time: f64, low: bool, to: [f32], at: int) {
 fn _clock(time: f64) -> f32 = f32(time-f64(long(time/10000.0))*10000.0)
 
 // The numbers of fog_sheet.fdg behind its matrix.
-fn sheet(l: [Look], time: f64, low, outside: bool, wide, high: int, to: [f32]) {
+fn sheet(l: [FogLook], time: f64, low, outside: bool, wide, high: int, to: [f32]) {
 	_four(to, 0, l[0].colour, l[0].unexplored)
 	// Hard cells only where the look has them: on weak GPUs a smooth one keeps its shape and loses the cubic lookup.
 	_four(to, 4, _rgb(l[0].explored, f32(wide), f32(high)), f32(l[0].style))

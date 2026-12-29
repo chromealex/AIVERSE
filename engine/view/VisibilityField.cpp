@@ -21,10 +21,10 @@ struct Uniforms { float viewProj[16]; float color[4]; float p0[4]; float grid[4]
 
 
 static_assert(sizeof(Uniforms) == (16 + 48) * 4);
-static_assert(offsetof(VisibilityLook, preset) == sizeof(fog_look_Look) && offsetof(VisibilityLook, volume) == offsetof(fog_look_Look, volume));
+static_assert(offsetof(VisibilityLook, preset) == sizeof(FogLook) && offsetof(VisibilityLook, volume) == offsetof(FogLook, volume));
 
-fl_arr_fog_look_Look row(const VisibilityLook& look) {
-    return {reinterpret_cast<fog_look_Look*>(const_cast<int*>(&look.show)), 1};
+fl_arr_FogLook row(const VisibilityLook& look) {
+    return {reinterpret_cast<FogLook*>(const_cast<int*>(&look.show)), 1};
 }
 
 fl_arr_u8 cells(std::span<const uint8_t> list) { return {const_cast<uint8_t*>(list.data()), int64_t(list.size())}; }

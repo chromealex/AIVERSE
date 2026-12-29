@@ -14297,9 +14297,9 @@ typedef struct S_339_Shape S_339_Shape;
 typedef struct S_339_Air S_339_Air;
 typedef struct S_339_Piece S_339_Piece;
 typedef struct S_340_Line S_340_Line;
-typedef struct S_341_Rgb S_341_Rgb;
-typedef struct S_341_Volume S_341_Volume;
-typedef struct S_341_Look S_341_Look;
+typedef struct S_341_FogColour S_341_FogColour;
+typedef struct S_341_FogVolume S_341_FogVolume;
+typedef struct S_341_FogLook S_341_FogLook;
 typedef struct S_342_Drawn S_342_Drawn;
 typedef struct S_342_Run S_342_Run;
 typedef struct S_342_View S_342_View;
@@ -26014,73 +26014,73 @@ _Static_assert(sizeof(struct S_339_Piece) == 12, "layout");
 #endif
 static inline S_339_Piece *B_S_339_Piece(S_339_Piece v) { S_339_Piece *p = tn_alloc(sizeof(S_339_Piece)); *p = v; return p; }
 static inline S_339_Piece *BI_S_339_Piece(S_339_Piece v, tn_side *s) { S_339_Piece *p = tn_alloc_in(s, sizeof(S_339_Piece)); *p = v; return p; }
-struct S_341_Rgb { float f0; float f1; float f2; };
+struct S_341_FogColour { float f0; float f1; float f2; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_341_Rgb) + 7) / 8 == 2, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Rgb, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Rgb, f1) == 4, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Rgb, f2) == 8, "layout");
-_Static_assert(sizeof(struct S_341_Rgb) == 12, "layout");
+_Static_assert((sizeof(struct S_341_FogColour) + 7) / 8 == 2, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogColour, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogColour, f1) == 4, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogColour, f2) == 8, "layout");
+_Static_assert(sizeof(struct S_341_FogColour) == 12, "layout");
 #endif
-static inline S_341_Rgb *B_S_341_Rgb(S_341_Rgb v) { S_341_Rgb *p = tn_alloc(sizeof(S_341_Rgb)); *p = v; return p; }
-static inline S_341_Rgb *BI_S_341_Rgb(S_341_Rgb v, tn_side *s) { S_341_Rgb *p = tn_alloc_in(s, sizeof(S_341_Rgb)); *p = v; return p; }
-struct S_341_Volume { int32_t f0; int32_t f1; float f2; float f3; float f4; float f5; S_341_Rgb f6; float f7; float f8; float f9; float f10; float f11; float f12; float f13; };
+static inline S_341_FogColour *B_S_341_FogColour(S_341_FogColour v) { S_341_FogColour *p = tn_alloc(sizeof(S_341_FogColour)); *p = v; return p; }
+static inline S_341_FogColour *BI_S_341_FogColour(S_341_FogColour v, tn_side *s) { S_341_FogColour *p = tn_alloc_in(s, sizeof(S_341_FogColour)); *p = v; return p; }
+struct S_341_FogVolume { int32_t f0; int32_t f1; float f2; float f3; float f4; float f5; S_341_FogColour f6; float f7; float f8; float f9; float f10; float f11; float f12; float f13; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_341_Volume) + 7) / 8 == 8, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f1) == 4, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f2) == 8, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f3) == 12, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f4) == 16, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f5) == 20, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f6) == 24, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f7) == 36, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f8) == 40, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f9) == 44, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f10) == 48, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f11) == 52, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f12) == 56, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Volume, f13) == 60, "layout");
-_Static_assert(sizeof(struct S_341_Volume) == 64, "layout");
+_Static_assert((sizeof(struct S_341_FogVolume) + 7) / 8 == 8, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f1) == 4, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f2) == 8, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f3) == 12, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f4) == 16, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f5) == 20, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f6) == 24, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f7) == 36, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f8) == 40, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f9) == 44, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f10) == 48, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f11) == 52, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f12) == 56, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogVolume, f13) == 60, "layout");
+_Static_assert(sizeof(struct S_341_FogVolume) == 64, "layout");
 #endif
-static inline S_341_Volume *B_S_341_Volume(S_341_Volume v) { S_341_Volume *p = tn_alloc(sizeof(S_341_Volume)); *p = v; return p; }
-static inline S_341_Volume *BI_S_341_Volume(S_341_Volume v, tn_side *s) { S_341_Volume *p = tn_alloc_in(s, sizeof(S_341_Volume)); *p = v; return p; }
-struct S_341_Look { int32_t f0; S_341_Rgb f1; float f2; float f3; int32_t f4; int32_t f5; float f6; float f7; float f8; S_341_Rgb f9; float f10; int32_t f11; int32_t f12; float f13; S_341_Rgb f14; float f15; S_341_Rgb f16; int32_t f17; S_341_Rgb f18; float f19; float f20; float f21; float f22; S_341_Rgb f23; float f24; S_341_Rgb f25; float f26; float f27; S_341_Volume f28; };
+static inline S_341_FogVolume *B_S_341_FogVolume(S_341_FogVolume v) { S_341_FogVolume *p = tn_alloc(sizeof(S_341_FogVolume)); *p = v; return p; }
+static inline S_341_FogVolume *BI_S_341_FogVolume(S_341_FogVolume v, tn_side *s) { S_341_FogVolume *p = tn_alloc_in(s, sizeof(S_341_FogVolume)); *p = v; return p; }
+struct S_341_FogLook { int32_t f0; S_341_FogColour f1; float f2; float f3; int32_t f4; int32_t f5; float f6; float f7; float f8; S_341_FogColour f9; float f10; int32_t f11; int32_t f12; float f13; S_341_FogColour f14; float f15; S_341_FogColour f16; int32_t f17; S_341_FogColour f18; float f19; float f20; float f21; float f22; S_341_FogColour f23; float f24; S_341_FogColour f25; float f26; float f27; S_341_FogVolume f28; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_341_Look) + 7) / 8 == 29, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f1) == 4, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f2) == 16, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f3) == 20, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f4) == 24, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f5) == 28, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f6) == 32, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f7) == 36, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f8) == 40, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f9) == 44, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f10) == 56, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f11) == 60, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f12) == 64, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f13) == 68, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f14) == 72, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f15) == 84, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f16) == 88, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f17) == 100, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f18) == 104, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f19) == 116, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f20) == 120, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f21) == 124, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f22) == 128, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f23) == 132, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f24) == 144, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f25) == 148, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f26) == 160, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f27) == 164, "layout");
-_Static_assert(__builtin_offsetof(struct S_341_Look, f28) == 168, "layout");
-_Static_assert(sizeof(struct S_341_Look) == 232, "layout");
+_Static_assert((sizeof(struct S_341_FogLook) + 7) / 8 == 29, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f1) == 4, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f2) == 16, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f3) == 20, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f4) == 24, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f5) == 28, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f6) == 32, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f7) == 36, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f8) == 40, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f9) == 44, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f10) == 56, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f11) == 60, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f12) == 64, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f13) == 68, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f14) == 72, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f15) == 84, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f16) == 88, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f17) == 100, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f18) == 104, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f19) == 116, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f20) == 120, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f21) == 124, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f22) == 128, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f23) == 132, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f24) == 144, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f25) == 148, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f26) == 160, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f27) == 164, "layout");
+_Static_assert(__builtin_offsetof(struct S_341_FogLook, f28) == 168, "layout");
+_Static_assert(sizeof(struct S_341_FogLook) == 232, "layout");
 #endif
-static inline S_341_Look *B_S_341_Look(S_341_Look v) { S_341_Look *p = tn_alloc(sizeof(S_341_Look)); *p = v; return p; }
-static inline S_341_Look *BI_S_341_Look(S_341_Look v, tn_side *s) { S_341_Look *p = tn_alloc_in(s, sizeof(S_341_Look)); *p = v; return p; }
+static inline S_341_FogLook *B_S_341_FogLook(S_341_FogLook v) { S_341_FogLook *p = tn_alloc(sizeof(S_341_FogLook)); *p = v; return p; }
+static inline S_341_FogLook *BI_S_341_FogLook(S_341_FogLook v, tn_side *s) { S_341_FogLook *p = tn_alloc_in(s, sizeof(S_341_FogLook)); *p = v; return p; }
 struct S_348_Colour { float f0; float f1; float f2; float f3; };
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(struct S_348_Colour) + 7) / 8 == 2, "layout");
@@ -52630,22 +52630,22 @@ static void f_sheet_points(int32_t v0, int32_t v1, tn_arr * v2, float v3, tn_arr
 static inline int32_t f_sheet_corners(int32_t v0, int32_t v1, tn_arr * v2);
 static void f_heights_fog_field(tn_arr * v0, tn_arr * v1, tn_arr * v2);
 static inline uint64_t f_sign_fog_field(tn_arr * v0);
-static inline S_341_Rgb f__rgb_fog_look(float v0, float v1, float v2);
-static inline S_341_Rgb f__bytes_fog_look(int32_t v0, int32_t v1, int32_t v2);
-static inline S_341_Look f_usual_fog_look(void);
+static inline S_341_FogColour f__rgb_fog_look(float v0, float v1, float v2);
+static inline S_341_FogColour f__bytes_fog_look(int32_t v0, int32_t v1, int32_t v2);
+static inline S_341_FogLook f_usual_fog_look(void);
 static inline uint8_t f_preset_fog_look(tn_arr * v0, tn_str * v1);
 static inline int32_t f__size_fog_look(S_355_Tree * v0);
 static inline float f__part_fog_look(S_355_Tree * v0);
-static inline S_341_Rgb f__colour_fog_look(S_355_Tree * v0, tn_str * v1, S_341_Rgb v2);
+static inline S_341_FogColour f__colour_fog_look(S_355_Tree * v0, tn_str * v1, S_341_FogColour v2);
 static inline float f__within_fog_look(double v0, float v1, float v2);
 static inline float f__number_fog_look(S_355_Tree * v0, tn_str * v1, float v2, float v3, float v4);
 static inline float f__if_number(S_355_Tree * v0, tn_str * v1, float v2, float v3, float v4);
 static inline uint8_t f__flag_fog_look(S_355_Tree * v0, tn_str * v1, uint8_t v2);
 static inline int32_t f__choice_fog_look(tn_str * v0, tn_arr * v1);
-static inline S_341_Volume f__volume_fog_look(S_355_Tree * v0, S_341_Volume v1);
+static inline S_341_FogVolume f__volume_fog_look(S_355_Tree * v0, S_341_FogVolume v1);
 static void f_read_fog_look(tn_arr * v0, S_355_Tree * v1);
 static tn_str * f_of_fog_look(tn_arr * v0, S_355_Tree * v1, S_355_Tree * v2);
-static void f__four_fog_look(tn_arr * v0, int32_t v1, S_341_Rgb v2, float v3);
+static void f__four_fog_look(tn_arr * v0, int32_t v1, S_341_FogColour v2, float v3);
 static inline uint8_t f__is_hard_fog_look(int32_t v0);
 static void f_pack_fog_look(tn_arr * v0, double v1, uint8_t v2, tn_arr * v3, int32_t v4);
 static inline float f__clock(double v0);
@@ -584782,30 +584782,30 @@ v1 = ((v1 ^ ((uint64_t)(((int64_t)((int64_t)v2)) & INT64_C(4294967295)))) * UINT
 }
 return v1;
 }
-static inline S_341_Rgb f__rgb_fog_look(float v0, float v1, float v2) {
-return ((S_341_Rgb){ .f0 = v0, .f1 = v1, .f2 = v2 });
+static inline S_341_FogColour f__rgb_fog_look(float v0, float v1, float v2) {
+return ((S_341_FogColour){ .f0 = v0, .f1 = v1, .f2 = v2 });
 }
-static inline S_341_Rgb f__bytes_fog_look(int32_t v0, int32_t v1, int32_t v2) {
-S_341_Rgb t193910 = f__rgb_fog_look((((float)v0) / (255.0f)), (((float)v1) / (255.0f)), (((float)v2) / (255.0f)));
+static inline S_341_FogColour f__bytes_fog_look(int32_t v0, int32_t v1, int32_t v2) {
+S_341_FogColour t193910 = f__rgb_fog_look((((float)v0) / (255.0f)), (((float)v1) / (255.0f)), (((float)v2) / (255.0f)));
 return t193910;
 }
-static inline S_341_Look f_usual_fog_look(void) {
-S_341_Rgb t193911 = f__bytes_fog_look(8, 10, 14);
-S_341_Rgb t193912 = f__rgb_fog_look((1.0f), (1.0f), (1.0f));
-S_341_Rgb t193913 = f__rgb_fog_look((0.55f), (0.58f), (0.66f));
-S_341_Rgb t193914 = f__bytes_fog_look(8, 10, 14);
-S_341_Rgb t193915 = f__rgb_fog_look((1.0f), (1.0f), (1.0f));
-S_341_Rgb t193916 = f__rgb_fog_look((1.0f), (1.0f), (1.0f));
-S_341_Rgb t193917 = f__rgb_fog_look((0.78f), (0.82f), (0.92f));
-S_341_Rgb t193918 = f__rgb_fog_look((0.8f), (0.82f), (0.86f));
-S_341_Volume t193919 = (S_341_Volume){ .f0 = 0, .f1 = 0, .f2 = (0.0f), .f3 = (6.0f), .f4 = (2.5f), .f5 = (0.12f), .f6 = t193918, .f7 = (5.0f), .f8 = (0.7f), .f9 = (0.3f), .f10 = (0.35f), .f11 = (0.15f), .f12 = (1.0f), .f13 = (0.3f) };
-S_341_Look t193920 = (S_341_Look){ .f0 = 1, .f1 = t193911, .f2 = (0.92f), .f3 = (0.47f), .f4 = 0, .f5 = 2, .f6 = (0.3f), .f7 = (0.0f), .f8 = (1.3f), .f9 = t193912, .f10 = (0.0f), .f11 = 0, .f12 = 0, .f13 = (1.0f), .f14 = t193913, .f15 = (1.0f), .f16 = t193914, .f17 = 0, .f18 = t193915, .f19 = (0.0f), .f20 = (0.08f), .f21 = (0.0f), .f22 = (0.0f), .f23 = t193916, .f24 = (0.0f), .f25 = t193917, .f26 = (0.85f), .f27 = (0.6f), .f28 = t193919 };
+static inline S_341_FogLook f_usual_fog_look(void) {
+S_341_FogColour t193911 = f__bytes_fog_look(8, 10, 14);
+S_341_FogColour t193912 = f__rgb_fog_look((1.0f), (1.0f), (1.0f));
+S_341_FogColour t193913 = f__rgb_fog_look((0.55f), (0.58f), (0.66f));
+S_341_FogColour t193914 = f__bytes_fog_look(8, 10, 14);
+S_341_FogColour t193915 = f__rgb_fog_look((1.0f), (1.0f), (1.0f));
+S_341_FogColour t193916 = f__rgb_fog_look((1.0f), (1.0f), (1.0f));
+S_341_FogColour t193917 = f__rgb_fog_look((0.78f), (0.82f), (0.92f));
+S_341_FogColour t193918 = f__rgb_fog_look((0.8f), (0.82f), (0.86f));
+S_341_FogVolume t193919 = (S_341_FogVolume){ .f0 = 0, .f1 = 0, .f2 = (0.0f), .f3 = (6.0f), .f4 = (2.5f), .f5 = (0.12f), .f6 = t193918, .f7 = (5.0f), .f8 = (0.7f), .f9 = (0.3f), .f10 = (0.35f), .f11 = (0.15f), .f12 = (1.0f), .f13 = (0.3f) };
+S_341_FogLook t193920 = (S_341_FogLook){ .f0 = 1, .f1 = t193911, .f2 = (0.92f), .f3 = (0.47f), .f4 = 0, .f5 = 2, .f6 = (0.3f), .f7 = (0.0f), .f8 = (1.3f), .f9 = t193912, .f10 = (0.0f), .f11 = 0, .f12 = 0, .f13 = (1.0f), .f14 = t193913, .f15 = (1.0f), .f16 = t193914, .f17 = 0, .f18 = t193915, .f19 = (0.0f), .f20 = (0.08f), .f21 = (0.0f), .f22 = (0.0f), .f23 = t193916, .f24 = (0.0f), .f25 = t193917, .f26 = (0.85f), .f27 = (0.6f), .f28 = t193919 };
 return t193920;
 }
 static inline uint8_t f_preset_fog_look(tn_arr * v0, tn_str * v1) {
-S_341_Look v2;
+S_341_FogLook v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
-S_341_Look t193921 = f_usual_fog_look();
+S_341_FogLook t193921 = f_usual_fog_look();
 v2 = t193921;
 tn_str * t193922 = v1;
 static const struct { int32_t len; char d[8]; } s193923 = { 7, { 99,108,97,115,115,105,99,0 } };
@@ -584818,89 +584818,89 @@ static const struct { int32_t len; char d[6]; } s193929 = { 5, { 112,105,120,101
 if (tn_streq(t193922, ((tn_str *)&s193923)) || tn_streq(t193922, ((tn_str *)&s193924))) {
 } else
 if (tn_streq(t193922, ((tn_str *)&s193925))) {
-S_341_Rgb t193930 = f__bytes_fog_look(6, 7, 10);
+S_341_FogColour t193930 = f__bytes_fog_look(6, 7, 10);
 v2.f1 = t193930;
 v2.f2 = (0.95f);
 v2.f3 = (0.12f);
-S_341_Rgb t193931 = f__bytes_fog_look(30, 36, 48);
+S_341_FogColour t193931 = f__bytes_fog_look(30, 36, 48);
 v2.f16 = t193931;
 v2.f17 = 1;
 v2.f21 = (0.85f);
 v2.f22 = (0.2f);
-S_341_Rgb t193932 = f__rgb_fog_look((0.78f), (0.86f), (1.0f));
+S_341_FogColour t193932 = f__rgb_fog_look((0.78f), (0.86f), (1.0f));
 v2.f23 = t193932;
 v2.f27 = (0.9f);
 v2.f26 = (0.8f);
 } else
 if (tn_streq(t193922, ((tn_str *)&s193926))) {
-S_341_Rgb t193933 = f__bytes_fog_look(214, 218, 228);
+S_341_FogColour t193933 = f__bytes_fog_look(214, 218, 228);
 v2.f1 = t193933;
 v2.f2 = (1.0f);
 v2.f3 = (0.32f);
-S_341_Rgb t193934 = f__bytes_fog_look(190, 198, 215);
+S_341_FogColour t193934 = f__bytes_fog_look(190, 198, 215);
 v2.f16 = t193934;
 v2.f17 = 1;
 v2.f12 = 1;
-S_341_Rgb t193935 = f__bytes_fog_look(130, 138, 156);
+S_341_FogColour t193935 = f__bytes_fog_look(130, 138, 156);
 v2.f14 = t193935;
 v2.f7 = (0.8f);
 v2.f5 = 3;
 v2.f6 = (0.6f);
 v2.f21 = (0.25f);
-S_341_Rgb t193936 = f__rgb_fog_look((0.92f), (0.95f), (1.0f));
+S_341_FogColour t193936 = f__rgb_fog_look((0.92f), (0.95f), (1.0f));
 v2.f23 = t193936;
-S_341_Rgb t193937 = f__rgb_fog_look((0.9f), (0.92f), (1.0f));
+S_341_FogColour t193937 = f__rgb_fog_look((0.9f), (0.92f), (1.0f));
 v2.f25 = t193937;
 v2.f27 = (0.4f);
 } else
 if (tn_streq(t193922, ((tn_str *)&s193927))) {
-S_341_Rgb t193938 = f__bytes_fog_look(220, 200, 155);
+S_341_FogColour t193938 = f__bytes_fog_look(220, 200, 155);
 v2.f1 = t193938;
 v2.f2 = (1.0f);
 v2.f3 = (0.22f);
-S_341_Rgb t193939 = f__bytes_fog_look(205, 185, 140);
+S_341_FogColour t193939 = f__bytes_fog_look(205, 185, 140);
 v2.f16 = t193939;
 v2.f17 = 1;
 v2.f12 = 2;
-S_341_Rgb t193940 = f__bytes_fog_look(120, 95, 60);
+S_341_FogColour t193940 = f__bytes_fog_look(120, 95, 60);
 v2.f14 = t193940;
 v2.f7 = (0.45f);
 v2.f5 = 2;
 v2.f19 = (0.85f);
-S_341_Rgb t193941 = f__bytes_fog_look(72, 46, 20);
+S_341_FogColour t193941 = f__bytes_fog_look(72, 46, 20);
 v2.f18 = t193941;
 v2.f20 = (0.06f);
 v2.f21 = (1.0f);
 v2.f22 = (0.05f);
-S_341_Rgb t193942 = f__rgb_fog_look((1.0f), (0.86f), (0.62f));
+S_341_FogColour t193942 = f__rgb_fog_look((1.0f), (0.86f), (0.62f));
 v2.f23 = t193942;
-S_341_Rgb t193943 = f__rgb_fog_look((1.0f), (0.9f), (0.7f));
+S_341_FogColour t193943 = f__rgb_fog_look((1.0f), (0.9f), (0.7f));
 v2.f25 = t193943;
 v2.f27 = (1.0f);
 } else
 if (tn_streq(t193922, ((tn_str *)&s193928))) {
-S_341_Rgb t193944 = f__bytes_fog_look(8, 16, 36);
+S_341_FogColour t193944 = f__bytes_fog_look(8, 16, 36);
 v2.f1 = t193944;
 v2.f2 = (0.96f);
 v2.f3 = (0.2f);
-S_341_Rgb t193945 = f__bytes_fog_look(6, 20, 40);
+S_341_FogColour t193945 = f__bytes_fog_look(6, 20, 40);
 v2.f16 = t193945;
 v2.f17 = 1;
 v2.f12 = 3;
 v2.f13 = (4.0f);
-S_341_Rgb t193946 = f__bytes_fog_look(40, 120, 180);
+S_341_FogColour t193946 = f__bytes_fog_look(40, 120, 180);
 v2.f14 = t193946;
 v2.f15 = (0.8f);
 v2.f19 = (0.7f);
-S_341_Rgb t193947 = f__bytes_fog_look(40, 170, 240);
+S_341_FogColour t193947 = f__bytes_fog_look(40, 170, 240);
 v2.f18 = t193947;
 v2.f20 = (0.05f);
 v2.f21 = (1.0f);
 v2.f22 = (0.1f);
-S_341_Rgb t193948 = f__rgb_fog_look((0.45f), (0.9f), (1.0f));
+S_341_FogColour t193948 = f__rgb_fog_look((0.45f), (0.9f), (1.0f));
 v2.f23 = t193948;
 v2.f24 = (0.25f);
-S_341_Rgb t193949 = f__rgb_fog_look((0.5f), (0.9f), (1.0f));
+S_341_FogColour t193949 = f__rgb_fog_look((0.5f), (0.9f), (1.0f));
 v2.f25 = t193949;
 v2.f27 = (1.0f);
 v2.f26 = (0.75f);
@@ -584908,26 +584908,26 @@ v2.f26 = (0.75f);
 if (tn_streq(t193922, ((tn_str *)&s193929))) {
 v2.f4 = 1;
 v2.f12 = 4;
-S_341_Rgb t193950 = f__bytes_fog_look(10, 8, 16);
+S_341_FogColour t193950 = f__bytes_fog_look(10, 8, 16);
 v2.f1 = t193950;
 v2.f2 = (0.95f);
 v2.f3 = (0.55f);
 v2.f5 = 1;
 v2.f10 = (0.1f);
-S_341_Rgb t193951 = f__rgb_fog_look((0.0f), (0.0f), (0.0f));
+S_341_FogColour t193951 = f__rgb_fog_look((0.0f), (0.0f), (0.0f));
 v2.f9 = t193951;
 v2.f21 = (0.3f);
 } else
 if (1) {
 int64_t t193952 = (int64_t)0;
 if (__builtin_expect((uint64_t)t193952 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808022, t193952, v0->len);
-((S_341_Look *)v0->p)[t193952] = v2;
+((S_341_FogLook *)v0->p)[t193952] = v2;
 return 0;
 } else
 __builtin_unreachable();
 int64_t t193953 = (int64_t)0;
 if (__builtin_expect((uint64_t)t193953 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808026, t193953, v0->len);
-((S_341_Look *)v0->p)[t193953] = v2;
+((S_341_FogLook *)v0->p)[t193953] = v2;
 return 1;
 }
 static inline int32_t f__size_fog_look(S_355_Tree * v0) {
@@ -584973,7 +584973,7 @@ break;
 }
 return ((float)t193962);
 }
-static inline S_341_Rgb f__colour_fog_look(S_355_Tree * v0, tn_str * v1, S_341_Rgb v2) {
+static inline S_341_FogColour f__colour_fog_look(S_355_Tree * v0, tn_str * v1, S_341_FogColour v2) {
 S_355_Tree * v3;
 S_355_Tree * t193964 = f_part_json_tree(v0, v1);
 v3 = t193964;
@@ -584983,7 +584983,7 @@ return v2;
 }
 int32_t t193966 = v3->f0;
 if ((t193966 == 5)) {
-S_341_Rgb t193967 = f__rgb_fog_look((0.0f), (0.0f), (0.0f));
+S_341_FogColour t193967 = f__rgb_fog_look((0.0f), (0.0f), (0.0f));
 return t193967;
 }
 tn_arr * t193968 = v3->f3;
@@ -585001,7 +585001,7 @@ int64_t t193977 = (int64_t)2;
 if (__builtin_expect((uint64_t)t193977 >= (uint64_t)t193976->len, 0)) tn_panic(1, 5737808042, t193977, t193976->len);
 S_355_Tree * t193978 = ((S_355_Tree * *)t193976->p)[t193977];
 float t193979 = f__part_fog_look(t193978);
-S_341_Rgb t193980 = f__rgb_fog_look(t193971, t193975, t193979);
+S_341_FogColour t193980 = f__rgb_fog_look(t193971, t193975, t193979);
 return t193980;
 }
 static inline float f__within_fog_look(double v0, float v1, float v2) {
@@ -585103,8 +585103,8 @@ int32_t t194003 = (int32_t)tn_index_str(v1, (int64_t)v0);
 int32_t t194004 = 0 > t194003 ? 0 : t194003;
 return t194004;
 }
-static inline S_341_Volume f__volume_fog_look(S_355_Tree * v0, S_341_Volume v1) {
-S_341_Volume v2;
+static inline S_341_FogVolume f__volume_fog_look(S_355_Tree * v0, S_341_FogVolume v1) {
+S_341_FogVolume v2;
 S_355_Tree * v3;
 char *mark = tn_mark();
 v2 = v1;
@@ -585129,7 +585129,7 @@ v2.f0 = t194006;
 }
 int32_t t194010 = v0->f0;
 if ((t194010 != 5)) {
-S_341_Volume t194011 = v2;
+S_341_FogVolume t194011 = v2;
 tn_release(mark); return t194011;
 }
 int32_t t194012;
@@ -585157,8 +585157,8 @@ tn_str * t194020 = f_text_of_json_tree(v0, ((tn_str *)&s194018), ((tn_str *)&s19
 static const struct { int32_t len; char d[7]; } s194021 = { 6, { 115,104,114,111,117,100,0 } };
 if (((uint8_t)tn_streq(t194020, ((tn_str *)&s194021)))) {
 int32_t t194022 = v2.f0;
-S_341_Rgb t194023 = f__rgb_fog_look((0.02f), (0.025f), (0.045f));
-S_341_Volume t194024 = (S_341_Volume){ .f0 = t194022, .f1 = 1, .f2 = (0.5f), .f3 = (1.8f), .f4 = (2.6f), .f5 = (0.45f), .f6 = t194023, .f7 = (2.5f), .f8 = (0.75f), .f9 = (0.4f), .f10 = (0.25f), .f11 = (0.1f), .f12 = (0.0f), .f13 = (0.1f) };
+S_341_FogColour t194023 = f__rgb_fog_look((0.02f), (0.025f), (0.045f));
+S_341_FogVolume t194024 = (S_341_FogVolume){ .f0 = t194022, .f1 = 1, .f2 = (0.5f), .f3 = (1.8f), .f4 = (2.6f), .f5 = (0.45f), .f6 = t194023, .f7 = (2.5f), .f8 = (0.75f), .f9 = (0.4f), .f10 = (0.25f), .f11 = (0.1f), .f12 = (0.0f), .f13 = (0.1f) };
 v2 = t194024;
 } else {
 v2.f1 = 0;
@@ -585201,8 +585201,8 @@ float t194050 = v2.f13;
 float t194051 = f__if_number(v0, ((tn_str *)&s194049), t194050, (0.0f), (10.0f));
 v2.f13 = t194051;
 static const struct { int32_t len; char d[6]; } s194052 = { 5, { 99,111,108,111,114,0 } };
-S_341_Rgb t194053 = v2.f6;
-S_341_Rgb t194054 = f__colour_fog_look(v0, ((tn_str *)&s194052), t194053);
+S_341_FogColour t194053 = v2.f6;
+S_341_FogColour t194054 = f__colour_fog_look(v0, ((tn_str *)&s194052), t194053);
 v2.f6 = t194054;
 static const struct { int32_t len; char d[5]; } s194055 = { 4, { 119,105,110,100,0 } };
 S_355_Tree * t194056 = f_part_json_tree(v0, ((tn_str *)&s194055));
@@ -585230,11 +585230,11 @@ double t194069 = f_number_of_json_tree(t194068);
 float t194070 = f__within_fog_look(t194069, (-1000.0f), (1000.0f));
 v2.f11 = t194070;
 }
-S_341_Volume t194071 = v2;
+S_341_FogVolume t194071 = v2;
 tn_release(mark); return t194071;
 }
 static void f_read_fog_look(tn_arr * v0, S_355_Tree * v1) {
-S_341_Look v2;
+S_341_FogLook v2;
 tn_str * v3;
 S_355_Tree * v4;
 S_355_Tree * v5;
@@ -585249,7 +585249,7 @@ return;
 }
 int64_t t194073 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194073 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808096, t194073, v0->len);
-S_341_Look t194074 = ((S_341_Look *)v0->p)[t194073];
+S_341_FogLook t194074 = ((S_341_FogLook *)v0->p)[t194073];
 v2 = t194074;
 static const struct { int32_t len; char d[5]; } s194075 = { 4, { 115,104,111,119,0 } };
 uint8_t t194076 = f_has_name_json_tree(v1, ((tn_str *)&s194075));
@@ -585285,8 +585285,8 @@ if (t194085) {
 v2.f0 = 0;
 }
 static const struct { int32_t len; char d[6]; } s194087 = { 5, { 99,111,108,111,114,0 } };
-S_341_Rgb t194088 = v2.f1;
-S_341_Rgb t194089 = f__colour_fog_look(v1, ((tn_str *)&s194087), t194088);
+S_341_FogColour t194088 = v2.f1;
+S_341_FogColour t194089 = f__colour_fog_look(v1, ((tn_str *)&s194087), t194088);
 v2.f1 = t194089;
 static const struct { int32_t len; char d[11]; } s194090 = { 10, { 117,110,101,120,112,108,111,114,101,100,0 } };
 float t194091 = v2.f2;
@@ -585374,8 +585374,8 @@ float t194139 = v2.f13;
 float t194140 = f__number_fog_look(v1, ((tn_str *)&s194138), t194139, (0.05f), (64.0f));
 v2.f13 = t194140;
 static const struct { int32_t len; char d[7]; } s194141 = { 6, { 99,111,108,111,114,50,0 } };
-S_341_Rgb t194142 = v2.f14;
-S_341_Rgb t194143 = f__colour_fog_look(v1, ((tn_str *)&s194141), t194142);
+S_341_FogColour t194142 = v2.f14;
+S_341_FogColour t194143 = f__colour_fog_look(v1, ((tn_str *)&s194141), t194142);
 v2.f14 = t194143;
 static const struct { int32_t len; char d[16]; } s194144 = { 15, { 112,97,116,116,101,114,110,67,111,110,116,114,97,115,116,0 } };
 float t194145 = v2.f15;
@@ -585386,8 +585386,8 @@ S_355_Tree * t194148 = f_part_json_tree(v1, ((tn_str *)&s194147));
 int32_t t194149 = f__size_fog_look(t194148);
 if ((t194149 >= 3)) {
 static const struct { int32_t len; char d[14]; } s194150 = { 13, { 101,120,112,108,111,114,101,100,67,111,108,111,114,0 } };
-S_341_Rgb t194151 = v2.f16;
-S_341_Rgb t194152 = f__colour_fog_look(v1, ((tn_str *)&s194150), t194151);
+S_341_FogColour t194151 = v2.f16;
+S_341_FogColour t194152 = f__colour_fog_look(v1, ((tn_str *)&s194150), t194151);
 v2.f16 = t194152;
 v2.f17 = 1;
 }
@@ -585397,8 +585397,8 @@ v4 = t194154;
 int32_t t194155 = v4->f0;
 if ((t194155 == 5)) {
 static const struct { int32_t len; char d[6]; } s194156 = { 5, { 99,111,108,111,114,0 } };
-S_341_Rgb t194157 = v2.f18;
-S_341_Rgb t194158 = f__colour_fog_look(v4, ((tn_str *)&s194156), t194157);
+S_341_FogColour t194157 = v2.f18;
+S_341_FogColour t194158 = f__colour_fog_look(v4, ((tn_str *)&s194156), t194157);
 v2.f18 = t194158;
 static const struct { int32_t len; char d[9]; } s194159 = { 8, { 115,116,114,101,110,103,116,104,0 } };
 float t194160 = v2.f19;
@@ -585432,14 +585432,14 @@ float t194178 = v2.f24;
 float t194179 = f__number_fog_look(v5, ((tn_str *)&s194177), t194178, (0.0f), (1.0f));
 v2.f24 = t194179;
 static const struct { int32_t len; char d[5]; } s194180 = { 4, { 116,105,110,116,0 } };
-S_341_Rgb t194181 = v2.f23;
-S_341_Rgb t194182 = f__colour_fog_look(v5, ((tn_str *)&s194180), t194181);
+S_341_FogColour t194181 = v2.f23;
+S_341_FogColour t194182 = f__colour_fog_look(v5, ((tn_str *)&s194180), t194181);
 v2.f23 = t194182;
 }
 static const struct { int32_t len; char d[7]; } s194183 = { 6, { 118,111,108,117,109,101,0 } };
 S_355_Tree * t194184 = f_part_json_tree(v1, ((tn_str *)&s194183));
-S_341_Volume t194185 = v2.f28;
-S_341_Volume t194186 = f__volume_fog_look(t194184, t194185);
+S_341_FogVolume t194185 = v2.f28;
+S_341_FogVolume t194186 = f__volume_fog_look(t194184, t194185);
 v2.f28 = t194186;
 static const struct { int32_t len; char d[11]; } s194187 = { 10, { 109,101,109,111,114,121,76,111,111,107,0 } };
 S_355_Tree * t194188 = f_part_json_tree(v1, ((tn_str *)&s194187));
@@ -585447,8 +585447,8 @@ v6 = t194188;
 int32_t t194189 = v6->f0;
 if ((t194189 == 5)) {
 static const struct { int32_t len; char d[5]; } s194190 = { 4, { 116,105,110,116,0 } };
-S_341_Rgb t194191 = v2.f25;
-S_341_Rgb t194192 = f__colour_fog_look(v6, ((tn_str *)&s194190), t194191);
+S_341_FogColour t194191 = v2.f25;
+S_341_FogColour t194192 = f__colour_fog_look(v6, ((tn_str *)&s194190), t194191);
 v2.f25 = t194192;
 static const struct { int32_t len; char d[8]; } s194193 = { 7, { 111,112,97,99,105,116,121,0 } };
 float t194194 = v2.f26;
@@ -585523,8 +585523,8 @@ break;
 }
 v2.f10 = t194212;
 static const struct { int32_t len; char d[6]; } s194220 = { 5, { 99,111,108,111,114,0 } };
-S_341_Rgb t194221 = v2.f9;
-S_341_Rgb t194222 = f__colour_fog_look(v7, ((tn_str *)&s194220), t194221);
+S_341_FogColour t194221 = v2.f9;
+S_341_FogColour t194222 = f__colour_fog_look(v7, ((tn_str *)&s194220), t194221);
 v2.f9 = t194222;
 } else {
 int32_t t194223 = v7->f0;
@@ -585554,7 +585554,7 @@ v2.f10 = t194224;
 }
 int64_t t194230 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194230 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808144, t194230, v0->len);
-((S_341_Look *)v0->p)[t194230] = v2;
+((S_341_FogLook *)v0->p)[t194230] = v2;
 }
 static tn_str * f_of_fog_look(tn_arr * v0, S_355_Tree * v1, S_355_Tree * v2) {
 tn_str * v3;
@@ -585594,7 +585594,7 @@ break;
 }
 return t194237;
 }
-static void f__four_fog_look(tn_arr * v0, int32_t v1, S_341_Rgb v2, float v3) {
+static void f__four_fog_look(tn_arr * v0, int32_t v1, S_341_FogColour v2, float v3) {
 int64_t t194242 = (int64_t)v1;
 float t194243 = v2.f0;
 if (__builtin_expect((uint64_t)t194242 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808157, t194242, v0->len);
@@ -585624,57 +585624,57 @@ return t194252;
 static void f_pack_fog_look(tn_arr * v0, double v1, uint8_t v2, tn_arr * v3, int32_t v4) {
 int64_t t194253 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194253 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808169, t194253, v0->len);
-S_341_Rgb t194254 = ((S_341_Look *)v0->p)[t194253].f1;
+S_341_FogColour t194254 = ((S_341_FogLook *)v0->p)[t194253].f1;
 int64_t t194255 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194255 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808169, t194255, v0->len);
-float t194256 = ((S_341_Look *)v0->p)[t194255].f2;
+float t194256 = ((S_341_FogLook *)v0->p)[t194255].f2;
 f__four_fog_look(v3, v4, t194254, t194256);
 int32_t t194257; if (__builtin_expect(__builtin_add_overflow(v4, 4, &t194257), 0)) tn_panic(217, 5737808170, 0, 0);
-S_341_Rgb t194258;
+S_341_FogColour t194258;
 int64_t t194259 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194259 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808170, t194259, v0->len);
-int32_t t194260 = ((S_341_Look *)v0->p)[t194259].f17;
+int32_t t194260 = ((S_341_FogLook *)v0->p)[t194259].f17;
 uint8_t t194261 = (t194260 != 0);
 switch (t194261) {
 case INT64_C(1):
 {
 int64_t t194262 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194262 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808170, t194262, v0->len);
-S_341_Rgb t194263 = ((S_341_Look *)v0->p)[t194262].f16;
+S_341_FogColour t194263 = ((S_341_FogLook *)v0->p)[t194262].f16;
 t194258 = t194263;
 break;
 }
 default: {
 int64_t t194264 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194264 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808170, t194264, v0->len);
-S_341_Rgb t194265 = ((S_341_Look *)v0->p)[t194264].f1;
+S_341_FogColour t194265 = ((S_341_FogLook *)v0->p)[t194264].f1;
 t194258 = t194265;
 break;
 }
 }
 int64_t t194266 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194266 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808170, t194266, v0->len);
-float t194267 = ((S_341_Look *)v0->p)[t194266].f3;
+float t194267 = ((S_341_FogLook *)v0->p)[t194266].f3;
 f__four_fog_look(v3, t194257, t194258, t194267);
 int32_t t194268; if (__builtin_expect(__builtin_add_overflow(v4, 8, &t194268), 0)) tn_panic(217, 5737808171, 0, 0);
 int64_t t194269 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194269 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808171, t194269, v0->len);
-S_341_Rgb t194270 = ((S_341_Look *)v0->p)[t194269].f18;
+S_341_FogColour t194270 = ((S_341_FogLook *)v0->p)[t194269].f18;
 int64_t t194271 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194271 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808171, t194271, v0->len);
-float t194272 = ((S_341_Look *)v0->p)[t194271].f19;
+float t194272 = ((S_341_FogLook *)v0->p)[t194271].f19;
 f__four_fog_look(v3, t194268, t194270, t194272);
 int32_t t194273; if (__builtin_expect(__builtin_add_overflow(v4, 12, &t194273), 0)) tn_panic(217, 5737808173, 0, 0);
 int64_t t194274 = (int64_t)t194273;
 int32_t t194275;
 int64_t t194276 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194276 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808173, t194276, v0->len);
-int32_t t194277 = ((S_341_Look *)v0->p)[t194276].f12;
+int32_t t194277 = ((S_341_FogLook *)v0->p)[t194276].f12;
 uint8_t t194278 = (t194277 == 0);
 if (t194278) {
 int64_t t194279 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194279 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808173, t194279, v0->len);
-int32_t t194280 = ((S_341_Look *)v0->p)[t194279].f4;
+int32_t t194280 = ((S_341_FogLook *)v0->p)[t194279].f4;
 t194278 = (t194280 == 3);
 }
 uint8_t t194281 = t194278;
@@ -585687,7 +585687,7 @@ break;
 default: {
 int64_t t194282 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194282 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808173, t194282, v0->len);
-int32_t t194283 = ((S_341_Look *)v0->p)[t194282].f12;
+int32_t t194283 = ((S_341_FogLook *)v0->p)[t194282].f12;
 t194275 = t194283;
 break;
 }
@@ -585698,7 +585698,7 @@ int32_t t194284; if (__builtin_expect(__builtin_add_overflow(v4, 13, &t194284), 
 int64_t t194285 = (int64_t)t194284;
 int64_t t194286 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194286 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808174, t194286, v0->len);
-float t194287 = ((S_341_Look *)v0->p)[t194286].f13;
+float t194287 = ((S_341_FogLook *)v0->p)[t194286].f13;
 if (__builtin_expect((uint64_t)t194285 >= (uint64_t)v3->len, 0)) tn_panic(1, 5737808174, t194285, v3->len);
 ((float *)v3->p)[t194285] = t194287;
 int32_t t194288; if (__builtin_expect(__builtin_add_overflow(v4, 14, &t194288), 0)) tn_panic(217, 5737808175, 0, 0);
@@ -585714,7 +585714,7 @@ break;
 default: {
 int64_t t194292 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194292 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808175, t194292, v0->len);
-float t194293 = ((S_341_Look *)v0->p)[t194292].f7;
+float t194293 = ((S_341_FogLook *)v0->p)[t194292].f7;
 t194290 = t194293;
 break;
 }
@@ -585743,21 +585743,21 @@ int32_t t194299; if (__builtin_expect(__builtin_add_overflow(v4, 16, &t194299), 
 int64_t t194300 = (int64_t)t194299;
 int64_t t194301 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194301 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808177, t194301, v0->len);
-float t194302 = ((S_341_Look *)v0->p)[t194301].f21;
+float t194302 = ((S_341_FogLook *)v0->p)[t194301].f21;
 if (__builtin_expect((uint64_t)t194300 >= (uint64_t)v3->len, 0)) tn_panic(1, 5737808177, t194300, v3->len);
 ((float *)v3->p)[t194300] = t194302;
 int32_t t194303; if (__builtin_expect(__builtin_add_overflow(v4, 17, &t194303), 0)) tn_panic(217, 5737808178, 0, 0);
 int64_t t194304 = (int64_t)t194303;
 int64_t t194305 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194305 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808178, t194305, v0->len);
-float t194306 = ((S_341_Look *)v0->p)[t194305].f22;
+float t194306 = ((S_341_FogLook *)v0->p)[t194305].f22;
 if (__builtin_expect((uint64_t)t194304 >= (uint64_t)v3->len, 0)) tn_panic(1, 5737808178, t194304, v3->len);
 ((float *)v3->p)[t194304] = t194306;
 int32_t t194307; if (__builtin_expect(__builtin_add_overflow(v4, 18, &t194307), 0)) tn_panic(217, 5737808179, 0, 0);
 int64_t t194308 = (int64_t)t194307;
 int64_t t194309 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194309 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808179, t194309, v0->len);
-float t194310 = ((S_341_Look *)v0->p)[t194309].f24;
+float t194310 = ((S_341_FogLook *)v0->p)[t194309].f24;
 if (__builtin_expect((uint64_t)t194308 >= (uint64_t)v3->len, 0)) tn_panic(1, 5737808179, t194308, v3->len);
 ((float *)v3->p)[t194308] = t194310;
 int32_t t194311; if (__builtin_expect(__builtin_add_overflow(v4, 19, &t194311), 0)) tn_panic(217, 5737808180, 0, 0);
@@ -585765,7 +585765,7 @@ int64_t t194312 = (int64_t)t194311;
 float t194313;
 int64_t t194314 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194314 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808180, t194314, v0->len);
-int32_t t194315 = ((S_341_Look *)v0->p)[t194314].f4;
+int32_t t194315 = ((S_341_FogLook *)v0->p)[t194314].f4;
 uint8_t t194316 = f__is_hard_fog_look(t194315);
 uint8_t t194317 = t194316;
 switch (t194317) {
@@ -585784,18 +585784,18 @@ if (__builtin_expect((uint64_t)t194312 >= (uint64_t)v3->len, 0)) tn_panic(1, 573
 int32_t t194318; if (__builtin_expect(__builtin_add_overflow(v4, 20, &t194318), 0)) tn_panic(217, 5737808181, 0, 0);
 int64_t t194319 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194319 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808181, t194319, v0->len);
-S_341_Rgb t194320 = ((S_341_Look *)v0->p)[t194319].f23;
+S_341_FogColour t194320 = ((S_341_FogLook *)v0->p)[t194319].f23;
 int64_t t194321 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194321 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808181, t194321, v0->len);
-float t194322 = ((S_341_Look *)v0->p)[t194321].f20;
+float t194322 = ((S_341_FogLook *)v0->p)[t194321].f20;
 f__four_fog_look(v3, t194318, t194320, t194322);
 int32_t t194323; if (__builtin_expect(__builtin_add_overflow(v4, 24, &t194323), 0)) tn_panic(217, 5737808182, 0, 0);
 int64_t t194324 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194324 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808182, t194324, v0->len);
-S_341_Rgb t194325 = ((S_341_Look *)v0->p)[t194324].f14;
+S_341_FogColour t194325 = ((S_341_FogLook *)v0->p)[t194324].f14;
 int64_t t194326 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194326 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808182, t194326, v0->len);
-float t194327 = ((S_341_Look *)v0->p)[t194326].f15;
+float t194327 = ((S_341_FogLook *)v0->p)[t194326].f15;
 f__four_fog_look(v3, t194323, t194325, t194327);
 }
 static inline float f__clock(double v0) {
@@ -585805,25 +585805,25 @@ return ((float)(v0 - (((double)t194328) * (10000.0))));
 static void f_sheet_fog_look(tn_arr * v0, double v1, uint8_t v2, uint8_t v3, int32_t v4, int32_t v5, tn_arr * v6) {
 int64_t t194329 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194329 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808189, t194329, v0->len);
-S_341_Rgb t194330 = ((S_341_Look *)v0->p)[t194329].f1;
+S_341_FogColour t194330 = ((S_341_FogLook *)v0->p)[t194329].f1;
 int64_t t194331 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194331 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808189, t194331, v0->len);
-float t194332 = ((S_341_Look *)v0->p)[t194331].f2;
+float t194332 = ((S_341_FogLook *)v0->p)[t194331].f2;
 f__four_fog_look(v6, 0, t194330, t194332);
 int64_t t194333 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194333 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808191, t194333, v0->len);
-float t194334 = ((S_341_Look *)v0->p)[t194333].f3;
-S_341_Rgb t194335 = f__rgb_fog_look(t194334, ((float)v4), ((float)v5));
+float t194334 = ((S_341_FogLook *)v0->p)[t194333].f3;
+S_341_FogColour t194335 = f__rgb_fog_look(t194334, ((float)v4), ((float)v5));
 int64_t t194336 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194336 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808191, t194336, v0->len);
-int32_t t194337 = ((S_341_Look *)v0->p)[t194336].f4;
+int32_t t194337 = ((S_341_FogLook *)v0->p)[t194336].f4;
 f__four_fog_look(v6, 4, t194335, ((float)t194337));
 int64_t t194338 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194338 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808192, t194338, v0->len);
-S_341_Rgb t194339 = ((S_341_Look *)v0->p)[t194338].f9;
+S_341_FogColour t194339 = ((S_341_FogLook *)v0->p)[t194338].f9;
 int64_t t194340 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194340 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808192, t194340, v0->len);
-float t194341 = ((S_341_Look *)v0->p)[t194340].f10;
+float t194341 = ((S_341_FogLook *)v0->p)[t194340].f10;
 f__four_fog_look(v6, 8, t194339, t194341);
 float t194342;
 uint8_t t194343 = v2;
@@ -585836,7 +585836,7 @@ break;
 default: {
 int64_t t194344 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194344 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808193, t194344, v0->len);
-float t194345 = ((S_341_Look *)v0->p)[t194344].f7;
+float t194345 = ((S_341_FogLook *)v0->p)[t194344].f7;
 t194342 = t194345;
 break;
 }
@@ -585845,7 +585845,7 @@ float t194346 = f__clock(v1);
 float t194347;
 int64_t t194348 = (int64_t)0;
 if (__builtin_expect((uint64_t)t194348 >= (uint64_t)v0->len, 0)) tn_panic(1, 5737808193, t194348, v0->len);
-int32_t t194349 = ((S_341_Look *)v0->p)[t194348].f11;
+int32_t t194349 = ((S_341_FogLook *)v0->p)[t194348].f11;
 uint8_t t194350 = (t194349 != 0);
 switch (t194350) {
 case INT64_C(1):
@@ -585858,7 +585858,7 @@ t194347 = (0.0f);
 break;
 }
 }
-S_341_Rgb t194351 = f__rgb_fog_look(t194342, t194346, t194347);
+S_341_FogColour t194351 = f__rgb_fog_look(t194342, t194346, t194347);
 float t194352;
 uint8_t t194353 = v2;
 switch (t194353) {
@@ -585887,7 +585887,7 @@ t194354 = (0.0f);
 break;
 }
 }
-S_341_Rgb t194356 = f__rgb_fog_look(t194354, (0.0f), (0.0f));
+S_341_FogColour t194356 = f__rgb_fog_look(t194354, (0.0f), (0.0f));
 f__four_fog_look(v6, (16 + 28), t194356, (0.0f));
 }
 static S_342_View * f_view_fx_draw(tn_arr * v0, S_348_World * v1, uint8_t v2) {
@@ -1064355,61 +1064355,61 @@ FL_STATIC_ASSERT(offsetof(SpineRun, blend) == 4);
 FL_STATIC_ASSERT(offsetof(SpineRun, first) == 8);
 FL_STATIC_ASSERT(offsetof(SpineRun, count) == 12);
 FL_STATIC_ASSERT(offsetof(SpineRun, base) == 16);
-typedef struct Rgb { float r; float g; float b; } Rgb; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Rgb) == 12);
-FL_STATIC_ASSERT(FL_ALIGNOF(Rgb) == 4);
-FL_STATIC_ASSERT(offsetof(Rgb, r) == 0);
-FL_STATIC_ASSERT(offsetof(Rgb, g) == 4);
-FL_STATIC_ASSERT(offsetof(Rgb, b) == 8);
-typedef struct Volume { int32_t enabled; int32_t style; float edge; float height; float density; float explored; Rgb colour; float scale; float coverage; float softness; float wind_x; float wind_z; float self_shadow; float ambient; } Volume; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Volume) == 64);
-FL_STATIC_ASSERT(FL_ALIGNOF(Volume) == 4);
-FL_STATIC_ASSERT(offsetof(Volume, enabled) == 0);
-FL_STATIC_ASSERT(offsetof(Volume, style) == 4);
-FL_STATIC_ASSERT(offsetof(Volume, edge) == 8);
-FL_STATIC_ASSERT(offsetof(Volume, height) == 12);
-FL_STATIC_ASSERT(offsetof(Volume, density) == 16);
-FL_STATIC_ASSERT(offsetof(Volume, explored) == 20);
-FL_STATIC_ASSERT(offsetof(Volume, colour) == 24);
-FL_STATIC_ASSERT(offsetof(Volume, scale) == 36);
-FL_STATIC_ASSERT(offsetof(Volume, coverage) == 40);
-FL_STATIC_ASSERT(offsetof(Volume, softness) == 44);
-FL_STATIC_ASSERT(offsetof(Volume, wind_x) == 48);
-FL_STATIC_ASSERT(offsetof(Volume, wind_z) == 52);
-FL_STATIC_ASSERT(offsetof(Volume, self_shadow) == 56);
-FL_STATIC_ASSERT(offsetof(Volume, ambient) == 60);
-typedef struct fog_look_Look { int32_t show; Rgb colour; float unexplored; float explored; int32_t style; int32_t softness; float fade; float noise; float height; Rgb grid; float grid_alpha; int32_t grid_everywhere; int32_t pattern; float pattern_scale; Rgb second; float contrast; Rgb explored_colour; int32_t explored_colour_set; Rgb edge_colour; float edge; float edge_width; float desaturate; float darken; Rgb tint; float scanlines; Rgb memory_tint; float memory_opacity; float memory_desaturate; Volume volume; } fog_look_Look; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(fog_look_Look) == 232);
-FL_STATIC_ASSERT(FL_ALIGNOF(fog_look_Look) == 4);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, show) == 0);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, colour) == 4);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, unexplored) == 16);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, explored) == 20);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, style) == 24);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, softness) == 28);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, fade) == 32);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, noise) == 36);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, height) == 40);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, grid) == 44);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, grid_alpha) == 56);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, grid_everywhere) == 60);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, pattern) == 64);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, pattern_scale) == 68);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, second) == 72);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, contrast) == 84);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, explored_colour) == 88);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, explored_colour_set) == 100);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, edge_colour) == 104);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, edge) == 116);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, edge_width) == 120);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, desaturate) == 124);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, darken) == 128);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, tint) == 132);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, scanlines) == 144);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, memory_tint) == 148);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, memory_opacity) == 160);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, memory_desaturate) == 164);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, volume) == 168);
+typedef struct FogColour { float r; float g; float b; } FogColour; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FogColour) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(FogColour) == 4);
+FL_STATIC_ASSERT(offsetof(FogColour, r) == 0);
+FL_STATIC_ASSERT(offsetof(FogColour, g) == 4);
+FL_STATIC_ASSERT(offsetof(FogColour, b) == 8);
+typedef struct FogVolume { int32_t enabled; int32_t style; float edge; float height; float density; float explored; FogColour colour; float scale; float coverage; float softness; float wind_x; float wind_z; float self_shadow; float ambient; } FogVolume; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FogVolume) == 64);
+FL_STATIC_ASSERT(FL_ALIGNOF(FogVolume) == 4);
+FL_STATIC_ASSERT(offsetof(FogVolume, enabled) == 0);
+FL_STATIC_ASSERT(offsetof(FogVolume, style) == 4);
+FL_STATIC_ASSERT(offsetof(FogVolume, edge) == 8);
+FL_STATIC_ASSERT(offsetof(FogVolume, height) == 12);
+FL_STATIC_ASSERT(offsetof(FogVolume, density) == 16);
+FL_STATIC_ASSERT(offsetof(FogVolume, explored) == 20);
+FL_STATIC_ASSERT(offsetof(FogVolume, colour) == 24);
+FL_STATIC_ASSERT(offsetof(FogVolume, scale) == 36);
+FL_STATIC_ASSERT(offsetof(FogVolume, coverage) == 40);
+FL_STATIC_ASSERT(offsetof(FogVolume, softness) == 44);
+FL_STATIC_ASSERT(offsetof(FogVolume, wind_x) == 48);
+FL_STATIC_ASSERT(offsetof(FogVolume, wind_z) == 52);
+FL_STATIC_ASSERT(offsetof(FogVolume, self_shadow) == 56);
+FL_STATIC_ASSERT(offsetof(FogVolume, ambient) == 60);
+typedef struct FogLook { int32_t show; FogColour colour; float unexplored; float explored; int32_t style; int32_t softness; float fade; float noise; float height; FogColour grid; float grid_alpha; int32_t grid_everywhere; int32_t pattern; float pattern_scale; FogColour second; float contrast; FogColour explored_colour; int32_t explored_colour_set; FogColour edge_colour; float edge; float edge_width; float desaturate; float darken; FogColour tint; float scanlines; FogColour memory_tint; float memory_opacity; float memory_desaturate; FogVolume volume; } FogLook; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FogLook) == 232);
+FL_STATIC_ASSERT(FL_ALIGNOF(FogLook) == 4);
+FL_STATIC_ASSERT(offsetof(FogLook, show) == 0);
+FL_STATIC_ASSERT(offsetof(FogLook, colour) == 4);
+FL_STATIC_ASSERT(offsetof(FogLook, unexplored) == 16);
+FL_STATIC_ASSERT(offsetof(FogLook, explored) == 20);
+FL_STATIC_ASSERT(offsetof(FogLook, style) == 24);
+FL_STATIC_ASSERT(offsetof(FogLook, softness) == 28);
+FL_STATIC_ASSERT(offsetof(FogLook, fade) == 32);
+FL_STATIC_ASSERT(offsetof(FogLook, noise) == 36);
+FL_STATIC_ASSERT(offsetof(FogLook, height) == 40);
+FL_STATIC_ASSERT(offsetof(FogLook, grid) == 44);
+FL_STATIC_ASSERT(offsetof(FogLook, grid_alpha) == 56);
+FL_STATIC_ASSERT(offsetof(FogLook, grid_everywhere) == 60);
+FL_STATIC_ASSERT(offsetof(FogLook, pattern) == 64);
+FL_STATIC_ASSERT(offsetof(FogLook, pattern_scale) == 68);
+FL_STATIC_ASSERT(offsetof(FogLook, second) == 72);
+FL_STATIC_ASSERT(offsetof(FogLook, contrast) == 84);
+FL_STATIC_ASSERT(offsetof(FogLook, explored_colour) == 88);
+FL_STATIC_ASSERT(offsetof(FogLook, explored_colour_set) == 100);
+FL_STATIC_ASSERT(offsetof(FogLook, edge_colour) == 104);
+FL_STATIC_ASSERT(offsetof(FogLook, edge) == 116);
+FL_STATIC_ASSERT(offsetof(FogLook, edge_width) == 120);
+FL_STATIC_ASSERT(offsetof(FogLook, desaturate) == 124);
+FL_STATIC_ASSERT(offsetof(FogLook, darken) == 128);
+FL_STATIC_ASSERT(offsetof(FogLook, tint) == 132);
+FL_STATIC_ASSERT(offsetof(FogLook, scanlines) == 144);
+FL_STATIC_ASSERT(offsetof(FogLook, memory_tint) == 148);
+FL_STATIC_ASSERT(offsetof(FogLook, memory_opacity) == 160);
+FL_STATIC_ASSERT(offsetof(FogLook, memory_desaturate) == 164);
+FL_STATIC_ASSERT(offsetof(FogLook, volume) == 168);
 typedef struct Size { int32_t height; int32_t crown; int32_t branches; int32_t leaves; } Size; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Size) == 16);
 FL_STATIC_ASSERT(FL_ALIGNOF(Size) == 4);
@@ -1064459,26 +1064459,26 @@ FL_STATIC_ASSERT(FL_ALIGNOF(TreeFace) == 4);
 FL_STATIC_ASSERT(offsetof(TreeFace, a) == 0);
 FL_STATIC_ASSERT(offsetof(TreeFace, b) == 4);
 FL_STATIC_ASSERT(offsetof(TreeFace, c) == 8);
-typedef struct tree_curves_Look { int32_t sides; int32_t planes; int32_t rings; int32_t curve_rings; int32_t sprays; int32_t cover; int32_t bent; int32_t dead; float droop; bool two_sided; bool needles; bool compact; bool broad; bool flare; bool leader; bool roots; bool curved; } tree_curves_Look; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(tree_curves_Look) == 44);
-FL_STATIC_ASSERT(FL_ALIGNOF(tree_curves_Look) == 4);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, sides) == 0);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, planes) == 4);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, rings) == 8);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, curve_rings) == 12);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, sprays) == 16);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, cover) == 20);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, bent) == 24);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, dead) == 28);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, droop) == 32);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, two_sided) == 36);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, needles) == 37);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, compact) == 38);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, broad) == 39);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, flare) == 40);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, leader) == 41);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, roots) == 42);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, curved) == 43);
+typedef struct Look { int32_t sides; int32_t planes; int32_t rings; int32_t curve_rings; int32_t sprays; int32_t cover; int32_t bent; int32_t dead; float droop; bool two_sided; bool needles; bool compact; bool broad; bool flare; bool leader; bool roots; bool curved; } Look; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Look) == 44);
+FL_STATIC_ASSERT(FL_ALIGNOF(Look) == 4);
+FL_STATIC_ASSERT(offsetof(Look, sides) == 0);
+FL_STATIC_ASSERT(offsetof(Look, planes) == 4);
+FL_STATIC_ASSERT(offsetof(Look, rings) == 8);
+FL_STATIC_ASSERT(offsetof(Look, curve_rings) == 12);
+FL_STATIC_ASSERT(offsetof(Look, sprays) == 16);
+FL_STATIC_ASSERT(offsetof(Look, cover) == 20);
+FL_STATIC_ASSERT(offsetof(Look, bent) == 24);
+FL_STATIC_ASSERT(offsetof(Look, dead) == 28);
+FL_STATIC_ASSERT(offsetof(Look, droop) == 32);
+FL_STATIC_ASSERT(offsetof(Look, two_sided) == 36);
+FL_STATIC_ASSERT(offsetof(Look, needles) == 37);
+FL_STATIC_ASSERT(offsetof(Look, compact) == 38);
+FL_STATIC_ASSERT(offsetof(Look, broad) == 39);
+FL_STATIC_ASSERT(offsetof(Look, flare) == 40);
+FL_STATIC_ASSERT(offsetof(Look, leader) == 41);
+FL_STATIC_ASSERT(offsetof(Look, roots) == 42);
+FL_STATIC_ASSERT(offsetof(Look, curved) == 43);
 typedef struct Capsule { vectors_Vec a; vectors_Vec b; float radius; int32_t branch; } Capsule; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Capsule) == 32);
 FL_STATIC_ASSERT(FL_ALIGNOF(Capsule) == 4);
@@ -1068149,10 +1068149,10 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SpineCorner) == FL_ALIGNOF(int64_t));
 typedef struct { SpineRun *ptr; int64_t len; } fl_arr_SpineRun;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SpineRun) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_fog_look_Look
-#define FL_TYPE_fl_arr_fog_look_Look
-typedef struct { fog_look_Look *ptr; int64_t len; } fl_arr_fog_look_Look;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_fog_look_Look) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_FogLook
+#define FL_TYPE_fl_arr_FogLook
+typedef struct { FogLook *ptr; int64_t len; } fl_arr_FogLook;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FogLook) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_Sprig
 #define FL_TYPE_fl_arr_Sprig
@@ -1071210,11 +1071210,11 @@ bool nemi_fdg_state_read(fl_arr_u8 from, int32_t named, fl_arr_f32 f, fl_arr_int
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_u8 nemi_fdg_moment_write(fl_arr_u8 state, int32_t tick, int32_t bursts);
 bool nemi_fdg_moment_check(fl_arr_u8 from, fl_arr_int clock);
-bool nemi_fdg_fog_preset(fl_arr_fog_look_Look to, fl_str name);
+bool nemi_fdg_fog_preset(fl_arr_FogLook to, fl_str name);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_str nemi_fdg_fog_look(fl_arr_fog_look_Look to, fl_str rules, fl_str view);
-void nemi_fdg_fog_pack(fl_arr_fog_look_Look look, double time, bool low, fl_arr_f32 to);
-void nemi_fdg_fog_sheet(fl_arr_fog_look_Look look, double time, bool low, bool outside, int32_t wide, int32_t high, fl_arr_f32 to);
+fl_str nemi_fdg_fog_look(fl_arr_FogLook to, fl_str rules, fl_str view);
+void nemi_fdg_fog_pack(fl_arr_FogLook look, double time, bool low, fl_arr_f32 to);
+void nemi_fdg_fog_sheet(fl_arr_FogLook look, double time, bool low, bool outside, int32_t wide, int32_t high, fl_arr_f32 to);
 bool nemi_fdg_fog_same(fl_arr_u8 seen, fl_arr_u8 wanted);
 int32_t nemi_fdg_fog_step(fl_arr_u8 seen, fl_arr_u8 wanted, fl_arr_u8 now, float dt, float fade, int32_t state);
 void nemi_fdg_fog_blur(fl_arr_u8 cells, int32_t w, int32_t h, int32_t r);
@@ -1071250,16 +1071250,16 @@ fl_arr_Skin nemi_fdg_tree_dressed(fl_arr_int growth, fl_arr_int form, uint64_t s
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Skin nemi_fdg_tree_wood(fl_arr_int growth, fl_arr_int form, uint64_t seed, fl_arr_int owner, Detail d, fl_fn_TreeFace__void face);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Skin nemi_fdg_tree_mesh(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, float height, tree_curves_Look look, int32_t only, bool outer, fl_fn_TreeFace__void face, fl_arr_int problem);
+fl_arr_Skin nemi_fdg_tree_mesh(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, float height, Look look, int32_t only, bool outer, fl_fn_TreeFace__void face, fl_arr_int problem);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Skin nemi_fdg_tree_mesh_at_age(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, float height, tree_curves_Look look, fl_arr_f32 visible, fl_arr_f32 from, fl_arr_f32 to, fl_arr_f32 taper, fl_arr_f32 leaf_at, fl_arr_f32 leaf_size, fl_arr_u32 bark, fl_arr_u32 tint, int64_t moss_colour, float moss, fl_fn_TreeFace__void face, fl_arr_int problem);
+fl_arr_Skin nemi_fdg_tree_mesh_at_age(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, float height, Look look, fl_arr_f32 visible, fl_arr_f32 from, fl_arr_f32 to, fl_arr_f32 taper, fl_arr_f32 leaf_at, fl_arr_f32 leaf_size, fl_arr_u32 bark, fl_arr_u32 tint, int64_t moss_colour, float moss, fl_fn_TreeFace__void face, fl_arr_int problem);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Capsule nemi_fdg_tree_capsules(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, tree_curves_Look look, Hard hard, bool aged, fl_arr_f32 visible, fl_arr_f32 from, fl_arr_f32 to, fl_arr_f32 taper, fl_arr_f32 leaf_at, fl_arr_f32 leaf_size, fl_arr_int problem);
+fl_arr_Capsule nemi_fdg_tree_capsules(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, Look look, Hard hard, bool aged, fl_arr_f32 visible, fl_arr_f32 from, fl_arr_f32 to, fl_arr_f32 taper, fl_arr_f32 leaf_at, fl_arr_f32 leaf_size, fl_arr_int problem);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_f32 nemi_fdg_tree_curves(fl_arr_Bough branches, uint64_t seed, tree_curves_Look look, fl_arr_int problem);
+fl_arr_f32 nemi_fdg_tree_curves(fl_arr_Bough branches, uint64_t seed, Look look, fl_arr_int problem);
 vectors_Vec nemi_fdg_tree_curve_at(fl_arr_f32 points, int32_t spacing, float t);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_ShootLeaf nemi_fdg_tree_shoots(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, tree_curves_Look look, fl_str name, int32_t most, fl_fn_TreeShoot__void give, fl_arr_int problem);
+fl_arr_ShootLeaf nemi_fdg_tree_shoots(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, Look look, fl_str name, int32_t most, fl_fn_TreeShoot__void give, fl_arr_int problem);
 vectors_Vec nemi_fdg_tree_shoot_at(fl_arr_TreeShoot shoot, float station);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_SprigCopy nemi_fdg_tree_sprig_copies(fl_arr_TreeShoot shoots, fl_arr_ShootLeaf leaves, fl_str name);
@@ -1073631,15 +1073631,15 @@ FL_STATIC_ASSERT(sizeof(SpineCorner) == sizeof(S_361_SpineCorner));
 static inline SpineRun fl_out_SpineRun(S_361_SpineRun v) { SpineRun r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_361_SpineRun fl_in_SpineRun(SpineRun v) { S_361_SpineRun r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(SpineRun) == sizeof(S_361_SpineRun));
-static inline Rgb fl_out_Rgb(S_341_Rgb v) { Rgb r; memcpy(&r, &v, sizeof r); return r; }
-static inline S_341_Rgb fl_in_Rgb(Rgb v) { S_341_Rgb r; memcpy(&r, &v, sizeof r); return r; }
-FL_STATIC_ASSERT(sizeof(Rgb) == sizeof(S_341_Rgb));
-static inline Volume fl_out_Volume(S_341_Volume v) { Volume r; memcpy(&r, &v, sizeof r); return r; }
-static inline S_341_Volume fl_in_Volume(Volume v) { S_341_Volume r; memcpy(&r, &v, sizeof r); return r; }
-FL_STATIC_ASSERT(sizeof(Volume) == sizeof(S_341_Volume));
-static inline fog_look_Look fl_out_fog_look_Look(S_341_Look v) { fog_look_Look r; memcpy(&r, &v, sizeof r); return r; }
-static inline S_341_Look fl_in_fog_look_Look(fog_look_Look v) { S_341_Look r; memcpy(&r, &v, sizeof r); return r; }
-FL_STATIC_ASSERT(sizeof(fog_look_Look) == sizeof(S_341_Look));
+static inline FogColour fl_out_FogColour(S_341_FogColour v) { FogColour r; memcpy(&r, &v, sizeof r); return r; }
+static inline S_341_FogColour fl_in_FogColour(FogColour v) { S_341_FogColour r; memcpy(&r, &v, sizeof r); return r; }
+FL_STATIC_ASSERT(sizeof(FogColour) == sizeof(S_341_FogColour));
+static inline FogVolume fl_out_FogVolume(S_341_FogVolume v) { FogVolume r; memcpy(&r, &v, sizeof r); return r; }
+static inline S_341_FogVolume fl_in_FogVolume(FogVolume v) { S_341_FogVolume r; memcpy(&r, &v, sizeof r); return r; }
+FL_STATIC_ASSERT(sizeof(FogVolume) == sizeof(S_341_FogVolume));
+static inline FogLook fl_out_FogLook(S_341_FogLook v) { FogLook r; memcpy(&r, &v, sizeof r); return r; }
+static inline S_341_FogLook fl_in_FogLook(FogLook v) { S_341_FogLook r; memcpy(&r, &v, sizeof r); return r; }
+FL_STATIC_ASSERT(sizeof(FogLook) == sizeof(S_341_FogLook));
 static inline Size fl_out_Size(S_180_Size v) { Size r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_180_Size fl_in_Size(Size v) { S_180_Size r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Size) == sizeof(S_180_Size));
@@ -1073655,9 +1073655,9 @@ FL_STATIC_ASSERT(sizeof(Skin) == sizeof(S_407_Skin));
 static inline TreeFace fl_out_TreeFace(S_19_TreeFace v) { TreeFace r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_19_TreeFace fl_in_TreeFace(TreeFace v) { S_19_TreeFace r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(TreeFace) == sizeof(S_19_TreeFace));
-static inline tree_curves_Look fl_out_tree_curves_Look(S_406_Look v) { tree_curves_Look r; memcpy(&r, &v, sizeof r); return r; }
-static inline S_406_Look fl_in_tree_curves_Look(tree_curves_Look v) { S_406_Look r; memcpy(&r, &v, sizeof r); return r; }
-FL_STATIC_ASSERT(sizeof(tree_curves_Look) == sizeof(S_406_Look));
+static inline Look fl_out_Look(S_406_Look v) { Look r; memcpy(&r, &v, sizeof r); return r; }
+static inline S_406_Look fl_in_Look(Look v) { S_406_Look r; memcpy(&r, &v, sizeof r); return r; }
+FL_STATIC_ASSERT(sizeof(Look) == sizeof(S_406_Look));
 static inline Capsule fl_out_Capsule(S_409_Capsule v) { Capsule r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_409_Capsule fl_in_Capsule(Capsule v) { S_409_Capsule r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Capsule) == sizeof(S_409_Capsule));
@@ -1113221,14 +1113221,14 @@ __attribute__((visibility("default"))) bool nemi_fdg_moment_check(fl_arr_u8 fl_a
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) bool nemi_fdg_fog_preset(fl_arr_fog_look_Look fl_a0, fl_str fl_a1) {
+__attribute__((visibility("default"))) bool nemi_fdg_fog_preset(fl_arr_FogLook fl_a0, fl_str fl_a1) {
 	tn_lib_frame fr;
 	volatile bool r;
 	memset((void *)&r, 0, sizeof r);
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_341_Look));
+		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_341_FogLook));
 		tn_str * q1 = tn_lib_str((fl_a1).ptr, (fl_a1).len);
 		uint8_t x = f_fog_preset(q0, q1);
 		tn_lib_ok();
@@ -1113237,14 +1113237,14 @@ __attribute__((visibility("default"))) bool nemi_fdg_fog_preset(fl_arr_fog_look_
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) fl_str nemi_fdg_fog_look(fl_arr_fog_look_Look fl_a0, fl_str fl_a1, fl_str fl_a2) {
+__attribute__((visibility("default"))) fl_str nemi_fdg_fog_look(fl_arr_FogLook fl_a0, fl_str fl_a1, fl_str fl_a2) {
 	tn_lib_frame fr;
 	volatile fl_str r;
 	memset((void *)&r, 0, sizeof r);
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_341_Look));
+		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_341_FogLook));
 		tn_str * q1 = tn_lib_str((fl_a1).ptr, (fl_a1).len);
 		tn_str * q2 = tn_lib_str((fl_a2).ptr, (fl_a2).len);
 		tn_str * x = f_fog_look_of(q0, q1, q2);
@@ -1113254,12 +1113254,12 @@ __attribute__((visibility("default"))) fl_str nemi_fdg_fog_look(fl_arr_fog_look_
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) void nemi_fdg_fog_pack(fl_arr_fog_look_Look fl_a0, double fl_a1, bool fl_a2, fl_arr_f32 fl_a3) {
+__attribute__((visibility("default"))) void nemi_fdg_fog_pack(fl_arr_FogLook fl_a0, double fl_a1, bool fl_a2, fl_arr_f32 fl_a3) {
 	tn_lib_frame fr;
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_341_Look));
+		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_341_FogLook));
 		double q1 = (double)(fl_a1);
 		uint8_t q2 = (uint8_t)((fl_a2) != 0);
 		tn_arr * q3 = tn_lib_view((fl_a3).ptr, (fl_a3).len, sizeof(float));
@@ -1113268,12 +1113268,12 @@ __attribute__((visibility("default"))) void nemi_fdg_fog_pack(fl_arr_fog_look_Lo
 		tn_lib_leave(&fr);
 	} else tn_lib_failed(&fr);
 }
-__attribute__((visibility("default"))) void nemi_fdg_fog_sheet(fl_arr_fog_look_Look fl_a0, double fl_a1, bool fl_a2, bool fl_a3, int32_t fl_a4, int32_t fl_a5, fl_arr_f32 fl_a6) {
+__attribute__((visibility("default"))) void nemi_fdg_fog_sheet(fl_arr_FogLook fl_a0, double fl_a1, bool fl_a2, bool fl_a3, int32_t fl_a4, int32_t fl_a5, fl_arr_f32 fl_a6) {
 	tn_lib_frame fr;
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_341_Look));
+		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_341_FogLook));
 		double q1 = (double)(fl_a1);
 		uint8_t q2 = (uint8_t)((fl_a2) != 0);
 		uint8_t q3 = (uint8_t)((fl_a3) != 0);
@@ -1113706,7 +1113706,7 @@ __attribute__((visibility("default"))) fl_arr_Skin nemi_fdg_tree_wood(fl_arr_int
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) fl_arr_Skin nemi_fdg_tree_mesh(fl_arr_Bough fl_a0, fl_arr_Tuft fl_a1, uint64_t fl_a2, float fl_a3, tree_curves_Look fl_a4, int32_t fl_a5, bool fl_a6, fl_fn_TreeFace__void fl_a7, fl_arr_int fl_a8) {
+__attribute__((visibility("default"))) fl_arr_Skin nemi_fdg_tree_mesh(fl_arr_Bough fl_a0, fl_arr_Tuft fl_a1, uint64_t fl_a2, float fl_a3, Look fl_a4, int32_t fl_a5, bool fl_a6, fl_fn_TreeFace__void fl_a7, fl_arr_int fl_a8) {
 	tn_lib_frame fr;
 	volatile fl_arr_Skin r;
 	memset((void *)&r, 0, sizeof r);
@@ -1113717,7 +1113717,7 @@ __attribute__((visibility("default"))) fl_arr_Skin nemi_fdg_tree_mesh(fl_arr_Bou
 		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(S_180_Tuft));
 		uint64_t q2 = (uint64_t)(fl_a2);
 		float q3 = (float)(fl_a3);
-		S_406_Look q4 = fl_in_tree_curves_Look(fl_a4);
+		S_406_Look q4 = fl_in_Look(fl_a4);
 		int32_t q5 = (int32_t)(fl_a5);
 		uint8_t q6 = (uint8_t)((fl_a6) != 0);
 		void * q7 = tn_lib_closure((void *)fl_tramp88, (void *)(fl_a7).fn, (fl_a7).ctx);
@@ -1113729,7 +1113729,7 @@ __attribute__((visibility("default"))) fl_arr_Skin nemi_fdg_tree_mesh(fl_arr_Bou
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) fl_arr_Skin nemi_fdg_tree_mesh_at_age(fl_arr_Bough fl_a0, fl_arr_Tuft fl_a1, uint64_t fl_a2, float fl_a3, tree_curves_Look fl_a4, fl_arr_f32 fl_a5, fl_arr_f32 fl_a6, fl_arr_f32 fl_a7, fl_arr_f32 fl_a8, fl_arr_f32 fl_a9, fl_arr_f32 fl_a10, fl_arr_u32 fl_a11, fl_arr_u32 fl_a12, int64_t fl_a13, float fl_a14, fl_fn_TreeFace__void fl_a15, fl_arr_int fl_a16) {
+__attribute__((visibility("default"))) fl_arr_Skin nemi_fdg_tree_mesh_at_age(fl_arr_Bough fl_a0, fl_arr_Tuft fl_a1, uint64_t fl_a2, float fl_a3, Look fl_a4, fl_arr_f32 fl_a5, fl_arr_f32 fl_a6, fl_arr_f32 fl_a7, fl_arr_f32 fl_a8, fl_arr_f32 fl_a9, fl_arr_f32 fl_a10, fl_arr_u32 fl_a11, fl_arr_u32 fl_a12, int64_t fl_a13, float fl_a14, fl_fn_TreeFace__void fl_a15, fl_arr_int fl_a16) {
 	tn_lib_frame fr;
 	volatile fl_arr_Skin r;
 	memset((void *)&r, 0, sizeof r);
@@ -1113740,7 +1113740,7 @@ __attribute__((visibility("default"))) fl_arr_Skin nemi_fdg_tree_mesh_at_age(fl_
 		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(S_180_Tuft));
 		uint64_t q2 = (uint64_t)(fl_a2);
 		float q3 = (float)(fl_a3);
-		S_406_Look q4 = fl_in_tree_curves_Look(fl_a4);
+		S_406_Look q4 = fl_in_Look(fl_a4);
 		tn_arr * q5 = tn_lib_view((fl_a5).ptr, (fl_a5).len, sizeof(float));
 		tn_arr * q6 = tn_lib_view((fl_a6).ptr, (fl_a6).len, sizeof(float));
 		tn_arr * q7 = tn_lib_view((fl_a7).ptr, (fl_a7).len, sizeof(float));
@@ -1113760,7 +1113760,7 @@ __attribute__((visibility("default"))) fl_arr_Skin nemi_fdg_tree_mesh_at_age(fl_
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) fl_arr_Capsule nemi_fdg_tree_capsules(fl_arr_Bough fl_a0, fl_arr_Tuft fl_a1, uint64_t fl_a2, tree_curves_Look fl_a3, Hard fl_a4, bool fl_a5, fl_arr_f32 fl_a6, fl_arr_f32 fl_a7, fl_arr_f32 fl_a8, fl_arr_f32 fl_a9, fl_arr_f32 fl_a10, fl_arr_f32 fl_a11, fl_arr_int fl_a12) {
+__attribute__((visibility("default"))) fl_arr_Capsule nemi_fdg_tree_capsules(fl_arr_Bough fl_a0, fl_arr_Tuft fl_a1, uint64_t fl_a2, Look fl_a3, Hard fl_a4, bool fl_a5, fl_arr_f32 fl_a6, fl_arr_f32 fl_a7, fl_arr_f32 fl_a8, fl_arr_f32 fl_a9, fl_arr_f32 fl_a10, fl_arr_f32 fl_a11, fl_arr_int fl_a12) {
 	tn_lib_frame fr;
 	volatile fl_arr_Capsule r;
 	memset((void *)&r, 0, sizeof r);
@@ -1113770,7 +1113770,7 @@ __attribute__((visibility("default"))) fl_arr_Capsule nemi_fdg_tree_capsules(fl_
 		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_180_Bough));
 		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(S_180_Tuft));
 		uint64_t q2 = (uint64_t)(fl_a2);
-		S_406_Look q3 = fl_in_tree_curves_Look(fl_a3);
+		S_406_Look q3 = fl_in_Look(fl_a3);
 		S_409_Hard q4 = fl_in_Hard(fl_a4);
 		uint8_t q5 = (uint8_t)((fl_a5) != 0);
 		tn_arr * q6 = tn_lib_view((fl_a6).ptr, (fl_a6).len, sizeof(float));
@@ -1113787,7 +1113787,7 @@ __attribute__((visibility("default"))) fl_arr_Capsule nemi_fdg_tree_capsules(fl_
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) fl_arr_f32 nemi_fdg_tree_curves(fl_arr_Bough fl_a0, uint64_t fl_a1, tree_curves_Look fl_a2, fl_arr_int fl_a3) {
+__attribute__((visibility("default"))) fl_arr_f32 nemi_fdg_tree_curves(fl_arr_Bough fl_a0, uint64_t fl_a1, Look fl_a2, fl_arr_int fl_a3) {
 	tn_lib_frame fr;
 	volatile fl_arr_f32 r;
 	memset((void *)&r, 0, sizeof r);
@@ -1113796,7 +1113796,7 @@ __attribute__((visibility("default"))) fl_arr_f32 nemi_fdg_tree_curves(fl_arr_Bo
 		tn_lib_globals_ready();
 		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_180_Bough));
 		uint64_t q1 = (uint64_t)(fl_a1);
-		S_406_Look q2 = fl_in_tree_curves_Look(fl_a2);
+		S_406_Look q2 = fl_in_Look(fl_a2);
 		tn_arr * q3 = tn_lib_view((fl_a3).ptr, (fl_a3).len, sizeof(int32_t));
 		tn_arr * x = f_tree_curves_of(q0, q1, q2, q3);
 		tn_lib_ok();
@@ -1113822,7 +1113822,7 @@ __attribute__((visibility("default"))) vectors_Vec nemi_fdg_tree_curve_at(fl_arr
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) fl_arr_ShootLeaf nemi_fdg_tree_shoots(fl_arr_Bough fl_a0, fl_arr_Tuft fl_a1, uint64_t fl_a2, tree_curves_Look fl_a3, fl_str fl_a4, int32_t fl_a5, fl_fn_TreeShoot__void fl_a6, fl_arr_int fl_a7) {
+__attribute__((visibility("default"))) fl_arr_ShootLeaf nemi_fdg_tree_shoots(fl_arr_Bough fl_a0, fl_arr_Tuft fl_a1, uint64_t fl_a2, Look fl_a3, fl_str fl_a4, int32_t fl_a5, fl_fn_TreeShoot__void fl_a6, fl_arr_int fl_a7) {
 	tn_lib_frame fr;
 	volatile fl_arr_ShootLeaf r;
 	memset((void *)&r, 0, sizeof r);
@@ -1113832,7 +1113832,7 @@ __attribute__((visibility("default"))) fl_arr_ShootLeaf nemi_fdg_tree_shoots(fl_
 		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_180_Bough));
 		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(S_180_Tuft));
 		uint64_t q2 = (uint64_t)(fl_a2);
-		S_406_Look q3 = fl_in_tree_curves_Look(fl_a3);
+		S_406_Look q3 = fl_in_Look(fl_a3);
 		tn_str * q4 = tn_lib_str((fl_a4).ptr, (fl_a4).len);
 		int32_t q5 = (int32_t)(fl_a5);
 		void * q6 = tn_lib_closure((void *)fl_tramp89, (void *)(fl_a6).fn, (fl_a6).ctx);

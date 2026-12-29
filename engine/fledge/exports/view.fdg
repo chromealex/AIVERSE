@@ -626,19 +626,19 @@ fn _lattice(side: int, head: [f32]) -> lattices.Lattice = lattices.Lattice { sid
 @export(nemi_fdg_moment_check) fn moment_check(from: [u8], clock: [int]) -> bool = checkpoints.check_moment(from, clock)
 
 // The fog of war (fog_look.fdg, fog_field.fdg). A look is one row, the memory of a VisibilityLook.
-@export(nemi_fdg_fog_preset) fn fog_preset(to: [fog_look.Look], name: str) -> bool = fog_look.preset(to, name)
+@export(nemi_fdg_fog_preset) fn fog_preset(to: [fog_look.FogLook], name: str) -> bool = fog_look.preset(to, name)
 
 // `rules`, `view`: JSON. Gives the name of the look they start from.
-@export(nemi_fdg_fog_look) fn fog_look_of(to: [fog_look.Look], rules, view: str) -> str = fog_look.of(to, _tree(rules), _tree(view))
+@export(nemi_fdg_fog_look) fn fog_look_of(to: [fog_look.FogLook], rules, view: str) -> str = fog_look.of(to, _tree(rules), _tree(view))
 
 fn _tree(text: str) -> json_tree.Tree {
 	if let t = json_tree.read(text) { return t }
 	return json_tree.nothing()
 }
 
-@export(nemi_fdg_fog_pack) fn fog_pack(look: [fog_look.Look], time: f64, low: bool, to: [f32]) { fog_look.pack(look, time, low, to, 0) }
+@export(nemi_fdg_fog_pack) fn fog_pack(look: [fog_look.FogLook], time: f64, low: bool, to: [f32]) { fog_look.pack(look, time, low, to, 0) }
 
-@export(nemi_fdg_fog_sheet) fn fog_sheet(look: [fog_look.Look], time: f64, low, outside: bool, wide, high: int, to: [f32]) { fog_look.sheet(look, time, low, outside, wide, high, to) }
+@export(nemi_fdg_fog_sheet) fn fog_sheet(look: [fog_look.FogLook], time: f64, low, outside: bool, wide, high: int, to: [f32]) { fog_look.sheet(look, time, low, outside, wide, high, to) }
 
 @export(nemi_fdg_fog_same) fn fog_same(seen, wanted: [u8]) -> bool = fog_field.is_same(seen, wanted)
 

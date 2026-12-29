@@ -6905,61 +6905,61 @@ FL_STATIC_ASSERT(offsetof(SpineRun, blend) == 4);
 FL_STATIC_ASSERT(offsetof(SpineRun, first) == 8);
 FL_STATIC_ASSERT(offsetof(SpineRun, count) == 12);
 FL_STATIC_ASSERT(offsetof(SpineRun, base) == 16);
-typedef struct Rgb { float r; float g; float b; } Rgb; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Rgb) == 12);
-FL_STATIC_ASSERT(FL_ALIGNOF(Rgb) == 4);
-FL_STATIC_ASSERT(offsetof(Rgb, r) == 0);
-FL_STATIC_ASSERT(offsetof(Rgb, g) == 4);
-FL_STATIC_ASSERT(offsetof(Rgb, b) == 8);
-typedef struct Volume { int32_t enabled; int32_t style; float edge; float height; float density; float explored; Rgb colour; float scale; float coverage; float softness; float wind_x; float wind_z; float self_shadow; float ambient; } Volume; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(Volume) == 64);
-FL_STATIC_ASSERT(FL_ALIGNOF(Volume) == 4);
-FL_STATIC_ASSERT(offsetof(Volume, enabled) == 0);
-FL_STATIC_ASSERT(offsetof(Volume, style) == 4);
-FL_STATIC_ASSERT(offsetof(Volume, edge) == 8);
-FL_STATIC_ASSERT(offsetof(Volume, height) == 12);
-FL_STATIC_ASSERT(offsetof(Volume, density) == 16);
-FL_STATIC_ASSERT(offsetof(Volume, explored) == 20);
-FL_STATIC_ASSERT(offsetof(Volume, colour) == 24);
-FL_STATIC_ASSERT(offsetof(Volume, scale) == 36);
-FL_STATIC_ASSERT(offsetof(Volume, coverage) == 40);
-FL_STATIC_ASSERT(offsetof(Volume, softness) == 44);
-FL_STATIC_ASSERT(offsetof(Volume, wind_x) == 48);
-FL_STATIC_ASSERT(offsetof(Volume, wind_z) == 52);
-FL_STATIC_ASSERT(offsetof(Volume, self_shadow) == 56);
-FL_STATIC_ASSERT(offsetof(Volume, ambient) == 60);
-typedef struct fog_look_Look { int32_t show; Rgb colour; float unexplored; float explored; int32_t style; int32_t softness; float fade; float noise; float height; Rgb grid; float grid_alpha; int32_t grid_everywhere; int32_t pattern; float pattern_scale; Rgb second; float contrast; Rgb explored_colour; int32_t explored_colour_set; Rgb edge_colour; float edge; float edge_width; float desaturate; float darken; Rgb tint; float scanlines; Rgb memory_tint; float memory_opacity; float memory_desaturate; Volume volume; } fog_look_Look; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(fog_look_Look) == 232);
-FL_STATIC_ASSERT(FL_ALIGNOF(fog_look_Look) == 4);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, show) == 0);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, colour) == 4);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, unexplored) == 16);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, explored) == 20);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, style) == 24);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, softness) == 28);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, fade) == 32);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, noise) == 36);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, height) == 40);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, grid) == 44);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, grid_alpha) == 56);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, grid_everywhere) == 60);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, pattern) == 64);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, pattern_scale) == 68);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, second) == 72);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, contrast) == 84);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, explored_colour) == 88);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, explored_colour_set) == 100);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, edge_colour) == 104);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, edge) == 116);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, edge_width) == 120);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, desaturate) == 124);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, darken) == 128);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, tint) == 132);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, scanlines) == 144);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, memory_tint) == 148);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, memory_opacity) == 160);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, memory_desaturate) == 164);
-FL_STATIC_ASSERT(offsetof(fog_look_Look, volume) == 168);
+typedef struct FogColour { float r; float g; float b; } FogColour; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FogColour) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(FogColour) == 4);
+FL_STATIC_ASSERT(offsetof(FogColour, r) == 0);
+FL_STATIC_ASSERT(offsetof(FogColour, g) == 4);
+FL_STATIC_ASSERT(offsetof(FogColour, b) == 8);
+typedef struct FogVolume { int32_t enabled; int32_t style; float edge; float height; float density; float explored; FogColour colour; float scale; float coverage; float softness; float wind_x; float wind_z; float self_shadow; float ambient; } FogVolume; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FogVolume) == 64);
+FL_STATIC_ASSERT(FL_ALIGNOF(FogVolume) == 4);
+FL_STATIC_ASSERT(offsetof(FogVolume, enabled) == 0);
+FL_STATIC_ASSERT(offsetof(FogVolume, style) == 4);
+FL_STATIC_ASSERT(offsetof(FogVolume, edge) == 8);
+FL_STATIC_ASSERT(offsetof(FogVolume, height) == 12);
+FL_STATIC_ASSERT(offsetof(FogVolume, density) == 16);
+FL_STATIC_ASSERT(offsetof(FogVolume, explored) == 20);
+FL_STATIC_ASSERT(offsetof(FogVolume, colour) == 24);
+FL_STATIC_ASSERT(offsetof(FogVolume, scale) == 36);
+FL_STATIC_ASSERT(offsetof(FogVolume, coverage) == 40);
+FL_STATIC_ASSERT(offsetof(FogVolume, softness) == 44);
+FL_STATIC_ASSERT(offsetof(FogVolume, wind_x) == 48);
+FL_STATIC_ASSERT(offsetof(FogVolume, wind_z) == 52);
+FL_STATIC_ASSERT(offsetof(FogVolume, self_shadow) == 56);
+FL_STATIC_ASSERT(offsetof(FogVolume, ambient) == 60);
+typedef struct FogLook { int32_t show; FogColour colour; float unexplored; float explored; int32_t style; int32_t softness; float fade; float noise; float height; FogColour grid; float grid_alpha; int32_t grid_everywhere; int32_t pattern; float pattern_scale; FogColour second; float contrast; FogColour explored_colour; int32_t explored_colour_set; FogColour edge_colour; float edge; float edge_width; float desaturate; float darken; FogColour tint; float scanlines; FogColour memory_tint; float memory_opacity; float memory_desaturate; FogVolume volume; } FogLook; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FogLook) == 232);
+FL_STATIC_ASSERT(FL_ALIGNOF(FogLook) == 4);
+FL_STATIC_ASSERT(offsetof(FogLook, show) == 0);
+FL_STATIC_ASSERT(offsetof(FogLook, colour) == 4);
+FL_STATIC_ASSERT(offsetof(FogLook, unexplored) == 16);
+FL_STATIC_ASSERT(offsetof(FogLook, explored) == 20);
+FL_STATIC_ASSERT(offsetof(FogLook, style) == 24);
+FL_STATIC_ASSERT(offsetof(FogLook, softness) == 28);
+FL_STATIC_ASSERT(offsetof(FogLook, fade) == 32);
+FL_STATIC_ASSERT(offsetof(FogLook, noise) == 36);
+FL_STATIC_ASSERT(offsetof(FogLook, height) == 40);
+FL_STATIC_ASSERT(offsetof(FogLook, grid) == 44);
+FL_STATIC_ASSERT(offsetof(FogLook, grid_alpha) == 56);
+FL_STATIC_ASSERT(offsetof(FogLook, grid_everywhere) == 60);
+FL_STATIC_ASSERT(offsetof(FogLook, pattern) == 64);
+FL_STATIC_ASSERT(offsetof(FogLook, pattern_scale) == 68);
+FL_STATIC_ASSERT(offsetof(FogLook, second) == 72);
+FL_STATIC_ASSERT(offsetof(FogLook, contrast) == 84);
+FL_STATIC_ASSERT(offsetof(FogLook, explored_colour) == 88);
+FL_STATIC_ASSERT(offsetof(FogLook, explored_colour_set) == 100);
+FL_STATIC_ASSERT(offsetof(FogLook, edge_colour) == 104);
+FL_STATIC_ASSERT(offsetof(FogLook, edge) == 116);
+FL_STATIC_ASSERT(offsetof(FogLook, edge_width) == 120);
+FL_STATIC_ASSERT(offsetof(FogLook, desaturate) == 124);
+FL_STATIC_ASSERT(offsetof(FogLook, darken) == 128);
+FL_STATIC_ASSERT(offsetof(FogLook, tint) == 132);
+FL_STATIC_ASSERT(offsetof(FogLook, scanlines) == 144);
+FL_STATIC_ASSERT(offsetof(FogLook, memory_tint) == 148);
+FL_STATIC_ASSERT(offsetof(FogLook, memory_opacity) == 160);
+FL_STATIC_ASSERT(offsetof(FogLook, memory_desaturate) == 164);
+FL_STATIC_ASSERT(offsetof(FogLook, volume) == 168);
 typedef struct Size { int32_t height; int32_t crown; int32_t branches; int32_t leaves; } Size; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Size) == 16);
 FL_STATIC_ASSERT(FL_ALIGNOF(Size) == 4);
@@ -7009,26 +7009,26 @@ FL_STATIC_ASSERT(FL_ALIGNOF(TreeFace) == 4);
 FL_STATIC_ASSERT(offsetof(TreeFace, a) == 0);
 FL_STATIC_ASSERT(offsetof(TreeFace, b) == 4);
 FL_STATIC_ASSERT(offsetof(TreeFace, c) == 8);
-typedef struct tree_curves_Look { int32_t sides; int32_t planes; int32_t rings; int32_t curve_rings; int32_t sprays; int32_t cover; int32_t bent; int32_t dead; float droop; bool two_sided; bool needles; bool compact; bool broad; bool flare; bool leader; bool roots; bool curved; } tree_curves_Look; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(tree_curves_Look) == 44);
-FL_STATIC_ASSERT(FL_ALIGNOF(tree_curves_Look) == 4);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, sides) == 0);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, planes) == 4);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, rings) == 8);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, curve_rings) == 12);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, sprays) == 16);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, cover) == 20);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, bent) == 24);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, dead) == 28);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, droop) == 32);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, two_sided) == 36);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, needles) == 37);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, compact) == 38);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, broad) == 39);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, flare) == 40);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, leader) == 41);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, roots) == 42);
-FL_STATIC_ASSERT(offsetof(tree_curves_Look, curved) == 43);
+typedef struct Look { int32_t sides; int32_t planes; int32_t rings; int32_t curve_rings; int32_t sprays; int32_t cover; int32_t bent; int32_t dead; float droop; bool two_sided; bool needles; bool compact; bool broad; bool flare; bool leader; bool roots; bool curved; } Look; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Look) == 44);
+FL_STATIC_ASSERT(FL_ALIGNOF(Look) == 4);
+FL_STATIC_ASSERT(offsetof(Look, sides) == 0);
+FL_STATIC_ASSERT(offsetof(Look, planes) == 4);
+FL_STATIC_ASSERT(offsetof(Look, rings) == 8);
+FL_STATIC_ASSERT(offsetof(Look, curve_rings) == 12);
+FL_STATIC_ASSERT(offsetof(Look, sprays) == 16);
+FL_STATIC_ASSERT(offsetof(Look, cover) == 20);
+FL_STATIC_ASSERT(offsetof(Look, bent) == 24);
+FL_STATIC_ASSERT(offsetof(Look, dead) == 28);
+FL_STATIC_ASSERT(offsetof(Look, droop) == 32);
+FL_STATIC_ASSERT(offsetof(Look, two_sided) == 36);
+FL_STATIC_ASSERT(offsetof(Look, needles) == 37);
+FL_STATIC_ASSERT(offsetof(Look, compact) == 38);
+FL_STATIC_ASSERT(offsetof(Look, broad) == 39);
+FL_STATIC_ASSERT(offsetof(Look, flare) == 40);
+FL_STATIC_ASSERT(offsetof(Look, leader) == 41);
+FL_STATIC_ASSERT(offsetof(Look, roots) == 42);
+FL_STATIC_ASSERT(offsetof(Look, curved) == 43);
 typedef struct Capsule { vectors_Vec a; vectors_Vec b; float radius; int32_t branch; } Capsule; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Capsule) == 32);
 FL_STATIC_ASSERT(FL_ALIGNOF(Capsule) == 4);
@@ -10699,10 +10699,10 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SpineCorner) == FL_ALIGNOF(int64_t));
 typedef struct { SpineRun *ptr; int64_t len; } fl_arr_SpineRun;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SpineRun) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_fog_look_Look
-#define FL_TYPE_fl_arr_fog_look_Look
-typedef struct { fog_look_Look *ptr; int64_t len; } fl_arr_fog_look_Look;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_fog_look_Look) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_FogLook
+#define FL_TYPE_fl_arr_FogLook
+typedef struct { FogLook *ptr; int64_t len; } fl_arr_FogLook;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FogLook) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_Sprig
 #define FL_TYPE_fl_arr_Sprig
@@ -13760,11 +13760,11 @@ bool nemi_fdg_state_read(fl_arr_u8 from, int32_t named, fl_arr_f32 f, fl_arr_int
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_u8 nemi_fdg_moment_write(fl_arr_u8 state, int32_t tick, int32_t bursts);
 bool nemi_fdg_moment_check(fl_arr_u8 from, fl_arr_int clock);
-bool nemi_fdg_fog_preset(fl_arr_fog_look_Look to, fl_str name);
+bool nemi_fdg_fog_preset(fl_arr_FogLook to, fl_str name);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_str nemi_fdg_fog_look(fl_arr_fog_look_Look to, fl_str rules, fl_str view);
-void nemi_fdg_fog_pack(fl_arr_fog_look_Look look, double time, bool low, fl_arr_f32 to);
-void nemi_fdg_fog_sheet(fl_arr_fog_look_Look look, double time, bool low, bool outside, int32_t wide, int32_t high, fl_arr_f32 to);
+fl_str nemi_fdg_fog_look(fl_arr_FogLook to, fl_str rules, fl_str view);
+void nemi_fdg_fog_pack(fl_arr_FogLook look, double time, bool low, fl_arr_f32 to);
+void nemi_fdg_fog_sheet(fl_arr_FogLook look, double time, bool low, bool outside, int32_t wide, int32_t high, fl_arr_f32 to);
 bool nemi_fdg_fog_same(fl_arr_u8 seen, fl_arr_u8 wanted);
 int32_t nemi_fdg_fog_step(fl_arr_u8 seen, fl_arr_u8 wanted, fl_arr_u8 now, float dt, float fade, int32_t state);
 void nemi_fdg_fog_blur(fl_arr_u8 cells, int32_t w, int32_t h, int32_t r);
@@ -13800,16 +13800,16 @@ fl_arr_Skin nemi_fdg_tree_dressed(fl_arr_int growth, fl_arr_int form, uint64_t s
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Skin nemi_fdg_tree_wood(fl_arr_int growth, fl_arr_int form, uint64_t seed, fl_arr_int owner, Detail d, fl_fn_TreeFace__void face);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Skin nemi_fdg_tree_mesh(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, float height, tree_curves_Look look, int32_t only, bool outer, fl_fn_TreeFace__void face, fl_arr_int problem);
+fl_arr_Skin nemi_fdg_tree_mesh(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, float height, Look look, int32_t only, bool outer, fl_fn_TreeFace__void face, fl_arr_int problem);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Skin nemi_fdg_tree_mesh_at_age(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, float height, tree_curves_Look look, fl_arr_f32 visible, fl_arr_f32 from, fl_arr_f32 to, fl_arr_f32 taper, fl_arr_f32 leaf_at, fl_arr_f32 leaf_size, fl_arr_u32 bark, fl_arr_u32 tint, int64_t moss_colour, float moss, fl_fn_TreeFace__void face, fl_arr_int problem);
+fl_arr_Skin nemi_fdg_tree_mesh_at_age(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, float height, Look look, fl_arr_f32 visible, fl_arr_f32 from, fl_arr_f32 to, fl_arr_f32 taper, fl_arr_f32 leaf_at, fl_arr_f32 leaf_size, fl_arr_u32 bark, fl_arr_u32 tint, int64_t moss_colour, float moss, fl_fn_TreeFace__void face, fl_arr_int problem);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Capsule nemi_fdg_tree_capsules(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, tree_curves_Look look, Hard hard, bool aged, fl_arr_f32 visible, fl_arr_f32 from, fl_arr_f32 to, fl_arr_f32 taper, fl_arr_f32 leaf_at, fl_arr_f32 leaf_size, fl_arr_int problem);
+fl_arr_Capsule nemi_fdg_tree_capsules(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, Look look, Hard hard, bool aged, fl_arr_f32 visible, fl_arr_f32 from, fl_arr_f32 to, fl_arr_f32 taper, fl_arr_f32 leaf_at, fl_arr_f32 leaf_size, fl_arr_int problem);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_f32 nemi_fdg_tree_curves(fl_arr_Bough branches, uint64_t seed, tree_curves_Look look, fl_arr_int problem);
+fl_arr_f32 nemi_fdg_tree_curves(fl_arr_Bough branches, uint64_t seed, Look look, fl_arr_int problem);
 vectors_Vec nemi_fdg_tree_curve_at(fl_arr_f32 points, int32_t spacing, float t);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_ShootLeaf nemi_fdg_tree_shoots(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, tree_curves_Look look, fl_str name, int32_t most, fl_fn_TreeShoot__void give, fl_arr_int problem);
+fl_arr_ShootLeaf nemi_fdg_tree_shoots(fl_arr_Bough branches, fl_arr_Tuft leaves, uint64_t seed, Look look, fl_str name, int32_t most, fl_fn_TreeShoot__void give, fl_arr_int problem);
 vectors_Vec nemi_fdg_tree_shoot_at(fl_arr_TreeShoot shoot, float station);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_SprigCopy nemi_fdg_tree_sprig_copies(fl_arr_TreeShoot shoots, fl_arr_ShootLeaf leaves, fl_str name);
