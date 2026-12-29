@@ -41,6 +41,7 @@ use climate_files
 use climate_grid
 use climate_picture
 use cloth
+use cloth_lod
 use combat
 use crowd
 use culture
@@ -76,6 +77,7 @@ use house_told
 use imprint
 use items as gear_items
 use json
+use keyed
 use last_field
 use last_table
 use life_body
@@ -175,6 +177,7 @@ use shatter_loads
 use shots
 use showers
 use sign_glyphs
+use small_stories
 use small_talk
 use snow
 use snow_tracks
@@ -188,6 +191,7 @@ use sports
 use sports_team
 use squads
 use status_rules
+use story_scenes
 use strategies
 use structures
 use style_file
@@ -208,6 +212,7 @@ use time_domains
 use tornado
 use trades as deals
 use traffic
+use traffic_ways
 use transit
 use traversal
 use turn_order
@@ -3352,3 +3357,46 @@ fn _deaf(what, row: int, key, value: str) {}
 @export(nemi_fdg_plate_stray) fn plate_stray(shot: long, seed: u64) -> u64 = plates.stray(shot, seed)
 @export(nemi_fdg_trade_shared) fn trade_shared(first: u64, amount: int, peers: [u64], shares: [int], takes: [bool]) -> [deals.NexusPart] = deals.shared(first, amount, peers, shares, takes)
 @export(nemi_fdg_weapon_reloaded) fn weapon_reloaded(m: weapon_clock.Magazine, holds: int, takes, tick: long, asked: bool) -> weapon_clock.Magazine = weapon_clock.reloaded(m, holds, takes, tick, asked)
+
+// Scenes of a story: story_scenes.fdg for engine/mechanics/fledge/Stories.h.
+@export(nemi_fdg_story_fault) fn story_fault(story: [long]) -> str = story_scenes.story_fault(story_scenes.Story { n: story })
+@export(nemi_fdg_story_limits_fault) fn story_limits_fault(limits: story_scenes.StoryLimits) -> str = story_scenes.limits_fault(limits)
+@export(nemi_fdg_story_begin) fn story_begin(story: [long], limits: story_scenes.StoryLimits, others: [long]) -> [long] {
+	if let s = story_scenes.begin(story_scenes.Story { n: story }, limits, others) { return story_scenes.state_out(s) }
+	return []
+}
+@export(nemi_fdg_story_holds) fn story_holds(story, state: [long], list: int) -> bool = story_scenes.all_hold(story_scenes.Story { n: story }, story_scenes.state_of(state), list)
+@export(nemi_fdg_story_choices) fn story_choices(story, state: [long]) -> [long] = story_scenes.choices(story_scenes.Story { n: story }, story_scenes.state_of(state))
+@export(nemi_fdg_story_goes_on) fn story_goes_on(line, own, usual: long) -> long = story_scenes.goes_on(line, own, usual)
+@export(nemi_fdg_story_step) fn story_step(story: [long], limits: story_scenes.StoryLimits, state: [long], tick: long, orders: [story_scenes.StoryCommand], requests: [long]) -> [long] {
+	if let turn = story_scenes.step(story_scenes.Story { n: story }, limits, story_scenes.state_of(state), tick, orders, story_scenes.requests_of(requests)) { return story_scenes.turn_out(turn) }
+	return []
+}
+@export(nemi_fdg_story_state_fault) fn story_state_fault(story: [long], limits: story_scenes.StoryLimits, state: [long]) -> str = story_scenes.state_fault(story_scenes.Story { n: story }, limits, story_scenes.state_of(state))
+
+// Ways of vehicles, clocks of attacks, small stories, how often cloth moves.
+@export(nemi_fdg_attack_waited) fn attack_waited(wait, passed: real.Fix) -> real.Flat[real.Fix] = weapon_clock.attack_waited(wait, passed)
+@export(nemi_fdg_attack_waited_float) fn attack_waited_float(wait, passed: real.Float) -> real.Flat[real.Float] = weapon_clock.attack_waited(wait, passed)
+@export(nemi_fdg_attack_rested) fn attack_rested(clocks: [real.Fix], passed: real.Fix) -> real.Fix = weapon_clock.attack_rested(clocks, passed)
+@export(nemi_fdg_attack_rested_float) fn attack_rested_float(clocks: [real.Float], passed: real.Float) -> real.Float = weapon_clock.attack_rested(clocks, passed)
+
+@export(nemi_fdg_traffic_wide_exit) fn traffic_wide_exit(roads: [traffic_ways.DetourRoad], junctions: int, sides: [int], here, entered, from, destination, usual: int) -> int = traffic_ways.wide_exit(roads, junctions, sides, here, entered, from, destination, usual)
+@export(nemi_fdg_traffic_around) fn traffic_around(start, goal: real.Flat[real.Fix], step, near, leg: real.Fix, radius, looks: int, clear: fn(long, long) -> bool) -> [real.Fix] = traffic_ways.around(start, goal, traffic_ways.Around { step, near, leg, radius, looks }, clear)
+@export(nemi_fdg_traffic_around_float) fn traffic_around_float(start, goal: real.Flat[real.Float], step, near, leg: real.Float, radius, looks: int, clear: fn(long, long) -> bool) -> [real.Float] = traffic_ways.around(start, goal, traffic_ways.Around { step, near, leg, radius, looks }, clear)
+
+@export(nemi_fdg_small_story_valid) fn small_story_valid(places: [small_stories.TalePlace], choices: [small_stories.TaleChoice], facts: [small_stories.TaleFact]) -> bool = small_stories.valid(small_stories.Tale { places, choices, facts })
+@export(nemi_fdg_small_story_may_begin) fn small_story_may_begin(places: [small_stories.TalePlace], choices: [small_stories.TaleChoice], facts: [small_stories.TaleFact], place: long, known: [long]) -> bool = small_stories.may_begin(small_stories.Tale { places, choices, facts }, place, known)
+@export(nemi_fdg_small_story_choices) fn small_story_choices(places: [small_stories.TalePlace], choices: [small_stories.TaleChoice], facts: [small_stories.TaleFact], place: long, known, values: [long]) -> [long] = small_stories.choices(small_stories.Tale { places, choices, facts }, place, keyed.of(known, values))
+// The next place or -1, how many facts, their keys and values, the keys and numbers of the visits.
+@export(nemi_fdg_small_story_choose) fn small_story_choose(places: [small_stories.TalePlace], choices: [small_stories.TaleChoice], facts: [small_stories.TaleFact], place, id: long, known, values, visited, times: [long]) -> [long] {
+	let now = keyed.of(known, values)
+	let visits = keyed.of(visited, times)
+	let next = small_stories.choose(small_stories.Tale { places, choices, facts }, place, id, now, visits)
+	let out: [long] = [next, long(len(now.a))]
+	for list in [now.a, now.v, visits.a, visits.v] { for v in list { push(out, v) } }
+	return out
+}
+
+@export(nemi_fdg_cloth_lod_fault) fn cloth_lod_fault(far: [f32], periods: [int], slack: f32) -> int = cloth_lod.fault(cloth_lod.Rates { far, periods, slack, spread: false })
+@export(nemi_fdg_cloth_lod_wait) fn cloth_lod_wait(far: [f32], periods: [int], slack: f32, hangs: [cloth_lod.ClothHang], i: int, distance: f32, asked: int, all: bool) -> f32 = cloth_lod.wait(cloth_lod.Rates { far, periods, slack, spread: false }, hangs, i, distance, asked, all)
+@export(nemi_fdg_cloth_lod_plan) fn cloth_lod_plan(far: [f32], periods: [int], spread: bool, hangs: [cloth_lod.ClothHang], leaders: [int], seconds: [f32], counts: [long], lowest, lanes: int, tick: long) { cloth_lod.plan(cloth_lod.Rates { far, periods, slack: 0.0, spread }, hangs, leaders, seconds, counts, lowest, lanes, tick) }
