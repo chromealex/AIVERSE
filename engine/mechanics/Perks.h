@@ -11,11 +11,10 @@
 #include "engine/core/progression/Progression.h"
 #include "engine/toolkit/Curves.h"
 #include "engine/core/Random.h"
+#include "engine/fledge/InPlace.h"
 #include <functional>
 #include <optional>
-#include <set>
 #include <span>
-#include <tuple>
 #include <utility>
 namespace nemi::lib::mechanics {
 inline constexpr int64_t kPerkMilli=1000,kPerkMaxValue=1000000000000,kPerkMaxMul=1000000,kPerkMaxWeight=1000000,kPerkMaxXp=1000000000000;
@@ -53,55 +52,45 @@ struct PerkConfig {
     uint32_t choices=3,rerolls=0,maxLevel=0,maxRecruitsPerSlot=0,maxSquad=15; // 0 = unlimited (maxLevel: table/curve end)
     bool rerollAvoidsRepeat=true;int64_t xpGrowth=0;                          // xp added per level past the table, 0 = cap
 };
-inline std::string perkConfigError(const PerkConfig& c){
-    if(c.choices<1||c.choices>kPerkMaxChoices)return "perks.offerChoices: must be 1..8";
-    if(c.rerolls>100)return "perks.offerRerolls: must be 0..100";
-    if(c.maxLevel>kPerkMaxLevels)return "perks.maxLevel: must be 0..1000";
-    if(c.maxRecruitsPerSlot>1000||c.maxSquad>1000)return "perks.maxSquad: must be 0..1000";
-    if(c.xpGrowth<0||c.xpGrowth>kPerkMaxXp/int64_t(kPerkMaxLevels))return "perks.xpGrowthPerLevel: must be 0..1000000000";
-    return {};
+inline std::string perkConfigError(const PerkConfig& c){return fledge::perkConfigWrong(c.choices,c.rerolls,c.maxLevel,c.maxRecruitsPerSlot,c.maxSquad,c.xpGrowth);}
+// The definitions as the book of perks.fdg.
+namespace perkDetail {
+using deckDetail::Book;
+// The entry of a perk in `rows`, and its effects.
+inline void entry(Book& b,int64_t id,const PerkDef& p,std::vector<int64_t>& effects){
+    b.rows.insert(b.rows.end(),{id,p.id,int64_t(p.scope),p.bearer,int64_t(p.maxSelections),int64_t(p.minLevel),p.weight,p.upgrades,int64_t(p.offerable),p.aiPriority,p.aiPriorityLowHealth,int64_t(effects.size()/5),int64_t(p.effects.size())});
+    for(const auto& e:p.effects)effects.insert(effects.end(),{e.stat,int64_t(e.op),e.value,int64_t(e.stage),e.bearer});
+    for(const auto* list:{&p.needs,&p.excludes,&p.units,&p.tags})b.list(*list,b.rows);
 }
-inline bool perkIds(const std::vector<int64_t>& v){return deckSortedIds(v);}
-inline std::string perkDefinitionsError(const PerkDefinitions& d){
-    if(d.perks.size()>kPerkMaxDefs||d.stats.size()>kPerkMaxDefs||d.units.size()>kPerkMaxDefs)return "perks: at most 4096 perks/stats/units";
-    for(const auto& [id,s]:d.stats)if(id<=0||s.id!=id||s.minimum>s.maximum||s.minimum< -kPerkMaxValue||s.maximum>kPerkMaxValue)return "stat "+std::to_string(id)+": invalid id or bounds";
-    for(const auto& [id,p]:d.perks){
-        auto path="perk "+std::to_string(id);
-        if(id<=0||p.id!=id)return path+": id must be positive";
-        if(p.effects.size()>kPerkMaxEffects)return path+": at most 32 effects";
-        for(const auto& e:p.effects){
-            if(e.stat<=0||uint8_t(e.op)>uint8_t(ModOp::Set)||e.stage< -1||e.stage>15||e.bearer<0)return path+": effect stat/op/stage invalid";
-            if(e.op==ModOp::Multiply?(e.value<0||e.value>kPerkMaxMul):(e.value< -kPerkMaxValue||e.value>kPerkMaxValue))return path+": effect value out of range";
-        }
-        if(p.maxSelections>1000||p.minLevel>kPerkMaxLevels||p.weight<0||p.weight>kPerkMaxWeight||p.bearer<0)return path+": maxSelections/minLevel/weight out of range";
-        if(!perkIds(p.needs)||!perkIds(p.excludes)||!perkIds(p.units)||!perkIds(p.tags))return path+": id lists must be sorted unique positive ids";
-        for(auto r:p.needs)if(!d.perks.contains(r))return path+": requires unknown perk "+std::to_string(r);
-        for(auto r:p.excludes)if(!d.perks.contains(r))return path+": excludes unknown perk "+std::to_string(r);
-        if(p.upgrades){auto u=d.perks.find(p.upgrades);if(p.upgrades==id||u==d.perks.end()||u->second.scope!=p.scope)return path+": upgrades must name another perk of the same scope";}
-        for(auto u:p.units)if(!d.units.contains(u))return path+": unknown unit "+std::to_string(u);
-    }
-    // Upgrade chains must not loop.
-    for(const auto& [id,p]:d.perks){std::size_t n=0;for(auto u=p.upgrades;u;u=d.perks.at(u).upgrades)if(++n>d.perks.size())return "perk "+std::to_string(id)+": upgrade chain loops";}
-    for(const auto& [id,u]:d.units){if(u.id!=id)return "unit "+std::to_string(id)+": id mismatch";if(auto e=deckUnitError(u);!e.empty())return e;for(auto p:u.perks)if(!d.perks.contains(p))return "unit "+std::to_string(id)+": unknown perk "+std::to_string(p);}
-    if(auto e=deckRulesError(d.deck);!e.empty())return e;
-    if(d.xpToNext.size()>kPerkMaxLevels||d.xpCurve.size()>kPerkMaxLevels)return "perks.xp: at most 1000 levels";
-    for(auto x:d.xpToNext)if(x<1||x>kPerkMaxXp)return "perks.xp: each level needs 1..1000000000000 xp";
-    for(std::size_t i=0;i<d.xpCurve.size();++i)if(d.xpCurve[i].x<0||d.xpCurve[i].y<1||d.xpCurve[i].y>kPerkMaxXp||(i&&d.xpCurve[i].x<=d.xpCurve[i-1].x))return "perks.xpCurve: levels increasing, xp 1..1000000000000";
-    auto variants=[&](const std::vector<VariantDef>& v)->std::string{
-        if(v.size()>kPerkMaxChoices)return "at most 8 variants";
-        for(const auto& x:v){
-            if(uint8_t(x.type)>uint8_t(OfferVariant::AnyPerk))return "unknown variant";
-            if(x.perk){auto p=d.perks.find(x.perk);if(x.type==OfferVariant::Recruit||p==d.perks.end())return "explicit perk "+std::to_string(x.perk)+" unknown or on a recruit variant";
-                if((x.type==OfferVariant::SlotPerk&&p->second.scope!=PerkScope::Slot)||(x.type==OfferVariant::PlayerPerk&&p->second.scope!=PerkScope::Player))return "explicit perk "+std::to_string(x.perk)+" has the wrong scope";}
-        }
-        return {};
+inline const std::vector<int64_t>& book(fledge::PerkRoom& room,const PerkDefinitions& d,const PerkConfig& c={}){
+    Book b(room);auto &rows=b.rows,&effects=room.row(),&variants=room.row();
+    for(const auto& [id,s]:d.stats)rows.insert(rows.end(),{id,s.id,s.minimum,s.maximum});
+    b.section(deckDetail::Stats,rows,4);rows.clear();
+    for(const auto& [id,p]:d.perks)entry(b,id,p,effects);
+    b.section(deckDetail::Perks,rows,21);b.section(deckDetail::Effects,effects,5);b.units(d.units);b.section(deckDetail::Choices,deckDetail::choices(d.deck),2);
+    rows.clear();
+    auto level=[&](int64_t at,const std::vector<VariantDef>& list){
+        rows.insert(rows.end(),{at,int64_t(variants.size()/2),int64_t(list.size())});for(const auto& v:list){variants.push_back(int64_t(v.type));variants.push_back(v.perk);}
     };
-    if(auto e=variants(d.defaultVariants);!e.empty())return "perks.defaultVariants: "+e;
-    for(const auto& [level,v]:d.levels){if(level<1||level>kPerkMaxLevels)return "perks.levels: level must be 1..1000";if(auto e=variants(v);!e.empty())return "perks.levels."+std::to_string(level)+": "+e;}
-    for(auto [kind,xp]:d.killXp)if(kind<=0||xp<0||xp>kPerkMaxXp)return "perks.killXp: kind positive, xp 0..1000000000000";
-    if(d.preferNewRecruitAtLevel>kPerkMaxLevels||d.recruitWeight<0||d.recruitWeight>kPerkMaxWeight)return "perks.recruit: weight/level out of range";
-    return {};
+    level(0,d.defaultVariants);for(const auto& [at,list]:d.levels)level(at,list);
+    b.section(deckDetail::Variants,variants,2);b.section(deckDetail::Levels,rows,3);rows.clear();
+    for(auto [kind,xp]:d.killXp){rows.push_back(kind);rows.push_back(xp);}
+    b.section(deckDetail::Kills,rows,2);
+    b.section(deckDetail::Rules,std::array<int64_t,13>{int64_t(d.deck.maxSlots),int64_t(d.deck.maxSameUnit),d.deck.budget,int64_t(d.deck.heroSlot0),int64_t(d.preferNewRecruitAtLevel),d.recruitWeight,int64_t(d.recruitAiPriority),
+        int64_t(c.choices),int64_t(c.rerolls),int64_t(c.maxLevel),int64_t(c.maxRecruitsPerSlot),int64_t(c.maxSquad),int64_t(c.rerollAvoidsRepeat)},13);
+    return b.words;
 }
+// The same with one perk alone, for questions about it; without units and rules.
+inline const std::vector<int64_t>& book(fledge::PerkRoom& room,const PerkDefinitions& d,int64_t perk){
+    Book b(room);auto& effects=room.row();if(const auto it=d.perks.find(perk);it!=d.perks.end())entry(b,perk,it->second,effects);
+    b.section(deckDetail::Perks,b.rows,21);b.section(deckDetail::Effects,effects,5);return b.words;
+}
+inline fledge::PerkSteps steps(const PerkDefinitions& d,const PerkConfig& c){
+    static_assert(sizeof(systems::CurvePoint)==2*sizeof(int64_t));
+    return {d.xpToNext,{reinterpret_cast<const int64_t*>(d.xpCurve.data()),2*d.xpCurve.size()},c.maxLevel,c.xpGrowth};
+}
+}
+inline std::string perkDefinitionsError(const PerkDefinitions& d){fledge::PerkRoom room;return fledge::perksWrong(perkDetail::book(room,d),perkDetail::steps(d,{}));}
 inline bool valid(const PerkDefinitions& d){return perkDefinitionsError(d).empty();}
 
 // ---- Dynamic state (PerksPersistence.h, record kind 104).
@@ -125,71 +114,85 @@ inline void seedPerks(PerkState& s,uint64_t seed){Random r(seed,0x5045524bull);s
 inline PlayerProgress* progressOf(PerkState& s,int64_t player){auto it=s.players.find(player);return it==s.players.end()?nullptr:&it->second;}
 inline const PlayerProgress* progressOf(const PerkState& s,int64_t player){auto it=s.players.find(player);return it==s.players.end()?nullptr:&it->second;}
 
+// What a player has as perks.fdg takes it, and what comes back.
+namespace perkDetail {
+inline std::array<int64_t,12> head(const PlayerProgress& p){
+    const auto& o=p.offer;
+    return {p.deck.player,p.deck.techLevel,int64_t(p.deck.choiceCount),int64_t(p.deck.enforceUnlocks),p.xp,p.xpRemainderMilli,int64_t(p.level),int64_t(o.open),int64_t(o.revision),int64_t(o.level),int64_t(o.rerollsLeft),int64_t(p.nextOccurrence)};
+}
+inline fledge::PerkHand hand(fledge::PerkRoom& room,const PlayerProgress& p){
+    auto h=deckDetail::hand(room,p.deck);const auto& o=p.offer;const auto first=head(p);h.player.assign(first.begin(),first.end());
+    h.gains.resize(6*p.mods.size());auto* w=h.gains.data();
+    for(const auto& m:p.mods){w[0]=int64_t(m.id);w[1]=m.perk;w[2]=int64_t(m.scope);w[3]=m.slot;w[4]=m.tick;w[5]=m.initial;w+=6;}
+    for(auto [slot,n]:p.recruits){h.units.push_back(slot);h.units.push_back(n);}
+    for(const auto& i:o.items)h.offer.insert(h.offer.end(),{int64_t(i.type),i.perk,int64_t(i.slot)});
+    return h;
+}
+inline void back(std::span<const int64_t> w,PlayerProgress& p){
+    p.xp=w[4];p.xpRemainderMilli=w[5];p.level=uint32_t(w[6]);p.offer.open=w[7]!=0;p.offer.revision=uint32_t(w[8]);p.offer.level=uint32_t(w[9]);p.offer.rerollsLeft=uint32_t(w[10]);p.nextOccurrence=uint64_t(w[11]);
+}
+inline std::string hookOf(const PerkDefinitions& d,int64_t perk){auto it=d.perks.find(perk);return it==d.perks.end()?std::string{}:it->second.hook;}
+inline std::vector<PerkEvent> events(const PerkDefinitions& d,int64_t player,std::span<const int64_t> told){
+    std::vector<PerkEvent> out;out.reserve(told.size()/5);
+    for(std::size_t i=0;i+4<told.size();i+=5)out.push_back({PerkEventKind(told[i]),player,told[i+1],int32_t(told[i+2]),told[i+3],told[i+4],told[i+1]?hookOf(d,told[i+1]):std::string{}});
+    return out;
+}
+// The new offer and the events of a step that Fledge made, and what they mean for the player.
+inline std::optional<std::vector<PerkEvent>> apply(const PerkDefinitions& d,int64_t player,const std::vector<int64_t>& told,const fledge::PerkHand& h,uint32_t tick,PlayerProgress& p){
+    if(told.empty())return std::nullopt;
+    back(h.player,p);const auto end=std::size_t(1+3*told[0]);p.offer.items.clear();
+    for(std::size_t i=1;i<end;i+=3)p.offer.items.push_back({OfferVariant(told[i]),told[i+1],int32_t(told[i+2])});
+    auto ev=events(d,player,std::span(told).subspan(end));
+    for(const auto& e:ev){
+        if(e.kind==PerkEventKind::Recruit)p.recruits[e.slot]=uint32_t(e.value);
+        else if(e.kind==PerkEventKind::PerkReplaced)std::erase_if(p.mods,[&](const ModOccurrence& o){return o.id==uint64_t(e.extra);});
+        else if(e.kind==PerkEventKind::PerkSelected)p.mods.push_back({uint64_t(e.value),e.perk,d.perks.at(e.perk).scope,e.slot,tick,false});
+    }
+    return ev;
+}
+struct Weigher {const PerkHooks& hooks;int64_t player;};
+inline int64_t weigh(void* owner,int64_t kind,int64_t perk,int64_t slot,int64_t weight){
+    const auto& w=*static_cast<const Weigher*>(owner);return w.hooks.weight?w.hooks.weight(w.player,{OfferVariant(kind),perk,int32_t(slot)},weight):weight;
+}
+}
+
 // ---- Level curve.
 inline std::optional<int64_t> xpToNext(const PerkDefinitions& d,const PerkConfig& c,uint32_t level){
-    if(c.maxLevel&&level>=c.maxLevel)return std::nullopt;
-    if(!d.xpToNext.empty()){
-        if(level<d.xpToNext.size())return d.xpToNext[level];
-        if(!c.xpGrowth)return std::nullopt;
-        return std::min<int64_t>(kPerkMaxXp,d.xpToNext.back()+c.xpGrowth*int64_t(level-d.xpToNext.size()+1));
-    }
-    if(d.xpCurve.empty())return std::nullopt;
-    if(!c.maxLevel&&level>=kPerkMaxLevels)return std::nullopt;
-    return systems::curve(std::span<const systems::CurvePoint>(d.xpCurve),int64_t(level),systems::CurveMode::Linear);
+    const auto need=fledge::perkPointsToNext(perkDetail::steps(d,c),level);if(need<0)return std::nullopt;
+    return need;
 }
-inline uint32_t availableLevels(const PerkDefinitions& d,const PerkConfig& c,const PlayerProgress& p){
-    int64_t xp=p.xp;uint32_t level=p.level,n=0;
-    while(n<kPerkMaxLevels){auto need=xpToNext(d,c,level);if(!need||xp<*need)break;xp-=*need;++level;++n;}
-    return n;
-}
+inline uint32_t availableLevels(const PerkDefinitions& d,const PerkConfig& c,const PlayerProgress& p){return uint32_t(fledge::perkLevelsReady(perkDetail::steps(d,c),p.xp,p.level));}
 // Progress to the next level in milli (HUD ring), 1000 when a level is ready, 0 at the cap.
-inline int64_t levelProgressMilli(const PerkDefinitions& d,const PerkConfig& c,const PlayerProgress& p){
-    auto need=xpToNext(d,c,p.level);if(!need)return 0;return p.xp>=*need?kPerkMilli:p.xp*kPerkMilli / *need;
-}
+inline int64_t levelProgressMilli(const PerkDefinitions& d,const PerkConfig& c,const PlayerProgress& p){return fledge::perkProgress(perkDetail::steps(d,c),p.xp,p.level);}
 inline int64_t killXp(const PerkDefinitions& d,int64_t kind){auto it=d.killXp.find(kind);return it==d.killXp.end()?0:it->second;}
 
 // ---- Stat pipeline.
 struct StatStep {int64_t perk=0;uint64_t occurrence=0;ModOp op=ModOp::Add;int64_t value=0,after=0;};
 inline bool appliesTo(const ModOccurrence& o,int32_t slot){return o.scope==PerkScope::Player||o.slot==slot;}
-inline int64_t perkSaturate(int64_t v){return std::clamp(v,-kPerkMaxValue,kPerkMaxValue);}
 // Effective value of `stat` for a bearer of a slot (slot -1 = player-level query, only player-scoped perks).
 inline int64_t evaluateStat(const PerkDefinitions& d,const PlayerProgress& p,int64_t stat,int64_t base,int32_t slot=-1,int64_t bearer=0,std::vector<StatStep>* explain=nullptr){
-    struct Entry {int32_t stage;int scopeOrder;uint64_t occurrence;std::size_t index;const ModEffect* effect;int64_t perk;};
-    std::vector<Entry> list;
+    // Seven words for each effect on this stat, and whose they are.
+    static thread_local std::vector<int64_t> rows;static thread_local std::vector<int32_t> order;static thread_local std::vector<const ModOccurrence*> from;
+    rows.clear();from.clear();
     for(const auto& o:p.mods){
-        if(!appliesTo(o,slot))continue;
         auto def=d.perks.find(o.perk);if(def==d.perks.end())continue;
-        for(std::size_t i=0;i<def->second.effects.size();++i){
-            const auto& e=def->second.effects[i];if(e.stat!=stat)continue;
-            auto b=e.bearer?e.bearer:def->second.bearer;if(b&&bearer&&b!=bearer)continue;if(b&&!bearer)continue;
-            list.push_back({effectStage(e),o.scope==PerkScope::Slot?0:1,o.id,i,&e,o.perk});
+        for(const auto& e:def->second.effects){
+            if(e.stat!=stat)continue;
+            rows.insert(rows.end(),{int64_t(e.stage),int64_t(e.op),e.value,e.bearer?e.bearer:def->second.bearer,int64_t(o.scope==PerkScope::Slot),int64_t(o.slot),0});from.push_back(&o);
         }
     }
-    std::sort(list.begin(),list.end(),[](const Entry& a,const Entry& b){return std::tie(a.stage,a.scopeOrder,a.occurrence,a.index)<std::tie(b.stage,b.scopeOrder,b.occurrence,b.index);});
-    int64_t v=perkSaturate(base);
-    for(const auto& x:list){
-        switch(x.effect->op){
-            case ModOp::Set:v=x.effect->value;break;
-            case ModOp::Add:v=perkSaturate(v+x.effect->value);break;
-            case ModOp::Multiply:v=perkSaturate(v/kPerkMilli*x.effect->value+(v%kPerkMilli)*x.effect->value/kPerkMilli);break;
-        }
-        if(explain)explain->push_back({x.perk,x.occurrence,x.effect->op,x.effect->value,v});
+    order.resize(from.size());auto s=d.stats.find(stat);const bool held=s!=d.stats.end();
+    const auto value=fledge::perkValue(rows,base,slot,bearer,held?s->second.minimum:1,held?s->second.maximum:0,order);
+    if(explain)for(auto i:order){
+        if(i<0)break;
+        const auto* e=&rows[7*std::size_t(i)];explain->push_back({from[std::size_t(i)]->perk,from[std::size_t(i)]->id,ModOp(e[1]),e[2],e[6]});
     }
-    if(auto s=d.stats.find(stat);s!=d.stats.end())v=std::clamp(v,s->second.minimum,s->second.maximum);
-    return v;
+    return value;
 }
 // Damage/heal scaling by a milli multiplier with saturation (incoming/outgoing damage pipelines).
-inline uint32_t scaleAmount(uint32_t amount,int64_t multiplierMilli){
-    if(multiplierMilli<=0)return 0;
-    auto v=uint64_t(amount)*uint64_t(std::min<int64_t>(multiplierMilli,kPerkMaxMul))/uint64_t(kPerkMilli);
-    return v>UINT32_MAX?UINT32_MAX:uint32_t(v);
-}
+inline uint32_t scaleAmount(uint32_t amount,int64_t multiplierMilli){return uint32_t(fledge::perkScaled(amount,multiplierMilli));}
 // Max health change: growth keeps the health fraction (floor), shrink only clamps; dead units unchanged.
-inline int64_t rescaleHealth(int64_t health,int64_t oldMax,int64_t newMax){
-    if(health<=0||oldMax<=0||newMax<=0)return health<=0?health:std::min(health,std::max<int64_t>(newMax,0));
-    if(newMax>oldMax)return std::min(health,oldMax)*newMax/oldMax;
-    return std::min(health,newMax);
-}
+inline int64_t rescaleHealth(int64_t health,int64_t oldMax,int64_t newMax){return fledge::perkHealth(health,oldMax,newMax);}
 
 // ---- Selection rules.
 inline uint32_t perkCount(const PlayerProgress& p,int64_t perk,PerkScope scope,int32_t slot){
@@ -207,104 +210,14 @@ inline const DeckSlot* deckSlot(const PlayerProgress& p,int32_t slot){
 inline uint32_t recruitsOf(const PlayerProgress& p,int32_t slot){auto it=p.recruits.find(slot);return it==p.recruits.end()?0:it->second;}
 inline uint32_t squadSize(const PlayerProgress& p){uint32_t n=0;for(auto [slot,c]:p.recruits)if(slot>0)n+=c;return n;}
 inline bool slotActive(const PlayerProgress& p,int32_t slot){return deckSlot(p,slot)&&recruitsOf(p,slot)>0;}
-inline bool canRecruit(const PerkDefinitions& d,const PerkConfig& c,const PlayerProgress& p,int32_t slot){
-    const auto* s=deckSlot(p,slot);if(!s||!recruitable(p.deck,*s))return false;
-    if(auto u=d.units.find(s->unit);u==d.units.end()||u->second.hero)return false;
-    if(c.maxRecruitsPerSlot&&recruitsOf(p,slot)>=c.maxRecruitsPerSlot)return false;
-    return !c.maxSquad||squadSize(p)<c.maxSquad;
-}
+inline bool canRecruit(const PerkDefinitions& d,const PerkConfig& c,const PlayerProgress& p,int32_t slot){fledge::PerkRoom room;return fledge::canRecruitUnit(perkDetail::book(room,d,c),perkDetail::hand(room,p),slot);}
 // Can the player take `perk` for `slot` (-1 for player scope) as the next level's choice?
-inline bool canSelect(const PerkDefinitions& d,const PlayerProgress& p,int64_t perk,int32_t slot){
-    auto it=d.perks.find(perk);if(it==d.perks.end())return false;const auto& def=it->second;
-    if(def.scope==PerkScope::Player){if(slot!=-1)return false;}
-    else{
-        if(!slotActive(p,slot))return false;
-        if(!def.units.empty()&&!std::binary_search(def.units.begin(),def.units.end(),deckSlot(p,slot)->unit))return false;
-    }
-    if(def.minLevel>p.level+1)return false;
-    if(def.maxSelections&&perkCount(p,perk,def.scope,slot)>=def.maxSelections)return false;
-    for(auto r:def.needs)if(!hasPerkFor(p,r,slot))return false;
-    for(auto x:def.excludes)if(hasPerkFor(p,x,slot))return false;
-    if(def.upgrades&&!perkCount(p,def.upgrades,def.scope,slot))return false;
-    return true;
-}
+inline bool canSelect(const PerkDefinitions& d,const PlayerProgress& p,int64_t perk,int32_t slot){fledge::PerkRoom room;return fledge::canSelectPerk(perkDetail::book(room,d,perk),perkDetail::hand(room,p),perk,slot);}
 inline bool itemValid(const PerkDefinitions& d,const PerkConfig& c,const PlayerProgress& p,const OfferItem& i){
-    switch(i.type){
-        case OfferVariant::Recruit:return i.perk==0&&canRecruit(d,c,p,i.slot);
-        case OfferVariant::SlotPerk:{auto it=d.perks.find(i.perk);return it!=d.perks.end()&&it->second.scope==PerkScope::Slot&&canSelect(d,p,i.perk,i.slot);}
-        case OfferVariant::PlayerPerk:{auto it=d.perks.find(i.perk);return it!=d.perks.end()&&it->second.scope==PerkScope::Player&&canSelect(d,p,i.perk,i.slot);}
-        default:return false;
-    }
+    fledge::PerkRoom room;return fledge::soundPerkItem(i.type==OfferVariant::Recruit?perkDetail::book(room,d,c):perkDetail::book(room,d,i.perk),perkDetail::hand(room,p),int64_t(i.type),i.perk,i.slot);
 }
 
-namespace detail {
-inline uint64_t perkDraw(PerkState& s,uint64_t total){ // uniform in [1,total], total <= 2^62
-    Random r;r.restore(s.rngState,s.rngInc);uint64_t limit=UINT64_MAX-UINT64_MAX%total,v=0;
-    do{v=(uint64_t(r.next())<<32)|r.next();}while(v>=limit);
-    s.rngState=r.state();s.rngInc=r.inc();return v%total+1;
-}
-inline void candidates(const PerkDefinitions& d,const PerkConfig& c,const PlayerProgress& p,OfferVariant type,uint32_t level,std::vector<std::pair<OfferItem,int64_t>>& out){
-    if(type==OfferVariant::Recruit){
-        std::vector<std::pair<OfferItem,int64_t>> fresh;
-        for(const auto& s:p.deck.slots)if(canRecruit(d,c,p,s.slot)){out.push_back({{OfferVariant::Recruit,0,s.slot},d.recruitWeight});if(!recruitsOf(p,s.slot))fresh.push_back(out.back());}
-        if(d.preferNewRecruitAtLevel&&level==d.preferNewRecruitAtLevel&&!fresh.empty())out=fresh;
-        return;
-    }
-    if(type==OfferVariant::PlayerPerk||type==OfferVariant::AnyPerk)for(const auto& [id,def]:d.perks)if(def.offerable&&def.scope==PerkScope::Player&&def.weight>0&&canSelect(d,p,id,-1))out.push_back({{OfferVariant::PlayerPerk,id,-1},def.weight});
-    if(type==OfferVariant::SlotPerk||type==OfferVariant::AnyPerk)for(const auto& s:p.deck.slots)if(slotActive(p,s.slot))for(const auto& [id,def]:d.perks)if(def.offerable&&def.scope==PerkScope::Slot&&def.weight>0&&canSelect(d,p,id,s.slot))out.push_back({{OfferVariant::SlotPerk,id,s.slot},def.weight});
-}
-inline std::vector<OfferItem> buildOffer(const PerkDefinitions& d,const PerkConfig& c,PerkState& s,int64_t player,PlayerProgress& p,const PerkHooks& hooks,const std::vector<OfferItem>& avoid){
-    const uint32_t level=p.level+1;
-    auto lv=d.levels.find(level);std::vector<VariantDef> variants=lv!=d.levels.end()?lv->second:d.defaultVariants;
-    uint32_t count=deckChoiceCount(d.deck,p.deck,variants.empty()?c.choices:uint32_t(variants.size()));
-    if(variants.empty())variants.push_back({OfferVariant::AnyPerk,0});
-    while(variants.size()<count)variants.push_back(variants.back());
-    variants.resize(count);
-    std::vector<std::optional<OfferItem>> picks(count);
-    auto taken=[&](const OfferItem& i){for(const auto& x:picks)if(x&&*x==i)return true;return false;};
-    // Explicit perks first (reserved), each once; the first valid slot for slot-scoped explicit perks.
-    for(std::size_t k=0;k<count;++k){
-        const auto& v=variants[k];if(!v.perk)continue;
-        const auto& def=d.perks.at(v.perk);
-        if(def.scope==PerkScope::Player){OfferItem i{OfferVariant::PlayerPerk,v.perk,-1};if(!taken(i)&&itemValid(d,c,p,i))picks[k]=i;}
-        else for(const auto& sl:p.deck.slots){OfferItem i{OfferVariant::SlotPerk,v.perk,sl.slot};if(!taken(i)&&itemValid(d,c,p,i)){picks[k]=i;break;}}
-    }
-    for(std::size_t k=0;k<count;++k){
-        if(variants[k].perk)continue;
-        std::vector<std::pair<OfferItem,int64_t>> pool;candidates(d,c,p,variants[k].type,level,pool);
-        if(pool.size()>kPerkMaxPool)pool.resize(kPerkMaxPool);
-        std::vector<std::pair<OfferItem,int64_t>> filtered;
-        for(auto& [item,w]:pool){
-            if(taken(item))continue;
-            auto weight=hooks.weight?hooks.weight(player,item,w):w;
-            if(weight>0)filtered.push_back({item,std::min(weight,kPerkMaxWeight)});
-        }
-        if(c.rerollAvoidsRepeat&&!avoid.empty()){
-            std::vector<std::pair<OfferItem,int64_t>> fresh;
-            for(const auto& f:filtered)if(std::find(avoid.begin(),avoid.end(),f.first)==avoid.end())fresh.push_back(f);
-            if(!fresh.empty())filtered=std::move(fresh);
-        }
-        if(filtered.empty())continue; // unavailable position is skipped, no substitute
-        uint64_t total=0;for(const auto& f:filtered)total+=uint64_t(f.second);
-        auto n=int64_t(perkDraw(s,total));
-        for(const auto& f:filtered){if(n<=f.second){picks[k]=f.first;break;}n-=f.second;}
-    }
-    std::vector<OfferItem> out;for(auto& x:picks)if(x)out.push_back(*x);return out;
-}
-inline std::string hookOf(const PerkDefinitions& d,int64_t perk){auto it=d.perks.find(perk);return it==d.perks.end()?std::string{}:it->second.hook;}
-inline void addOccurrence(PlayerProgress& p,int64_t perk,PerkScope scope,int32_t slot,uint32_t tick,bool initial){
-    p.mods.push_back({p.nextOccurrence++,perk,scope,scope==PerkScope::Slot?slot:-1,tick,initial});
-}
-}
-
-inline bool valid(const PlayerProgress& p){
-    if(p.xp<0||p.xp>kPerkMaxXp||p.xpRemainderMilli<0||p.xpRemainderMilli>=kPerkMilli||p.level>kPerkMaxLevels||p.mods.size()>kPerkMaxOccurrences)return false;
-    if(p.offer.items.size()>kPerkMaxChoices||(!p.offer.open&&!p.offer.items.empty())||p.offer.rerollsLeft>100)return false;
-    uint64_t last=0;for(const auto& o:p.mods){if(o.id<=last||o.id>=p.nextOccurrence||o.perk<=0||uint8_t(o.scope)>1||(o.scope==PerkScope::Player)!=(o.slot==-1))return false;last=o.id;}
-    for(auto [slot,n]:p.recruits)if(slot<0||std::size_t(slot)>=p.deck.slots.size()||n>1000)return false;
-    return p.deck.slots.size()<=kDeckMaxSlots;
-}
-
+inline bool valid(const PlayerProgress& p){fledge::PerkRoom room;return fledge::soundPerkPlayer(perkDetail::hand(room,p));}
 inline bool valid(const PerkState& s){
 
     if(s.players.size()>kPerkMaxPlayers)return false;
@@ -317,104 +230,65 @@ inline bool valid(const PerkState& s){
 inline std::optional<std::vector<PerkEvent>> addPlayer(const PerkDefinitions& d,PerkState& s,const BattleDeck& deck,uint32_t tick=0){
     if(s.players.contains(deck.player)||s.players.size()>=kPerkMaxPlayers||!s.seeded)return std::nullopt;
     if(!battleDeckError(d.units,d.deck,deck,[&](int64_t id){return d.perks.contains(id);}).empty())return std::nullopt;
-    PlayerProgress p;p.deck=deck;std::vector<PerkEvent> ev;ev.push_back({PerkEventKind::PlayerAdded,deck.player,0,-1,int64_t(deck.slots.size())});
-    if(d.deck.heroSlot0)p.recruits[0]=1;
-    std::set<int64_t> playerPerks;
-    for(const auto& sl:deck.slots){
-        std::vector<int64_t> ids=d.units.at(sl.unit).perks;ids.insert(ids.end(),sl.perks.begin(),sl.perks.end());
-        std::sort(ids.begin(),ids.end());ids.erase(std::unique(ids.begin(),ids.end()),ids.end());
-        for(auto id:ids){
-            const auto& def=d.perks.at(id);
-            if(def.scope==PerkScope::Player&&!playerPerks.insert(id).second)continue;
-            detail::addOccurrence(p,id,def.scope,sl.slot,tick,true);ev.push_back({PerkEventKind::InitialPerk,deck.player,id,def.scope==PerkScope::Slot?sl.slot:-1,0,0,def.hook});
-        }
-    }
-    if(p.mods.size()>kPerkMaxOccurrences)return std::nullopt;
+    fledge::PerkRoom room;const auto told=fledge::firstPerks(perkDetail::book(room,d),deckDetail::hand(room,deck));if(told.empty())return std::nullopt;
+    PlayerProgress p;p.deck=deck;if(d.deck.heroSlot0)p.recruits[0]=1;
+    auto ev=perkDetail::events(d,deck.player,told);
+    for(const auto& e:ev)if(e.kind==PerkEventKind::InitialPerk)p.mods.push_back({p.nextOccurrence++,e.perk,d.perks.at(e.perk).scope,e.slot,tick,true});
     s.players.emplace(deck.player,std::move(p));return ev;
 }
 // Grant xp (kills, pickups, objectives). With pickupBonus the player's PickupXp stat (milli, base 1000)
 // scales the amount and the fractional remainder is kept for the next grant.
 inline std::optional<std::vector<PerkEvent>> grantXp(const PerkDefinitions& d,const PerkConfig& c,PerkState& s,int64_t player,int64_t amount,bool pickupBonus=false){
     auto* p=progressOf(s,player);if(!p||amount<0||amount>kPerkMaxXp)return std::nullopt;
-    int64_t gained=amount;
-    if(pickupBonus){
-        auto mult=std::clamp<int64_t>(evaluateStat(d,*p,perk_stat::PickupXp,kPerkMilli),0,kPerkMaxMul);
-        auto whole=amount/kPerkMilli*mult;auto part=(amount%kPerkMilli)*mult+p->xpRemainderMilli;
-        gained=whole+part/kPerkMilli;p->xpRemainderMilli=part%kPerkMilli;
-    }
-    auto before=availableLevels(d,c,*p);p->xp=std::min(kPerkMaxXp,p->xp+gained);auto after=availableLevels(d,c,*p);
-    std::vector<PerkEvent> ev{{PerkEventKind::XpGained,player,0,-1,gained,p->xp}};
-    if(after>before)ev.push_back({PerkEventKind::LevelReady,player,0,-1,int64_t(after),int64_t(p->level+after)});
-    return ev;
+    auto h=perkDetail::head(*p);
+    const auto told=fledge::getPerkPoints(perkDetail::steps(d,c),h,amount,pickupBonus?std::max<int64_t>(0,evaluateStat(d,*p,perk_stat::PickupXp,kPerkMilli)):-1);
+    perkDetail::back(h,*p);return perkDetail::events(d,player,told);
 }
 // Open the level-up offer when a level is available and none is open. Empty offers close immediately
 // without spending xp (OfferEmpty).
 inline std::optional<std::vector<PerkEvent>> openOffer(const PerkDefinitions& d,const PerkConfig& c,PerkState& s,int64_t player,const PerkHooks& hooks={}){
     auto* p=progressOf(s,player);if(!p||p->offer.open||!availableLevels(d,c,*p))return std::nullopt;
-    auto items=detail::buildOffer(d,c,s,player,*p,hooks,{});++p->offer.revision;
-    if(items.empty()){p->offer=Offer{false,p->offer.revision,p->level+1,0,{}};return std::vector<PerkEvent>{{PerkEventKind::OfferEmpty,player,0,-1,p->offer.revision}};}
-    p->offer=Offer{true,p->offer.revision,p->level+1,c.rerolls,std::move(items)};
-    return std::vector<PerkEvent>{{PerkEventKind::OfferOpened,player,0,-1,p->offer.revision,int64_t(p->offer.items.size())}};
+    fledge::PerkRoom room;auto h=perkDetail::hand(room,*p);perkDetail::Weigher w{hooks,player};
+    return perkDetail::apply(d,player,fledge::openPerkOffer(perkDetail::book(room,d,c),perkDetail::steps(d,c),h,{fledge::inPlace<int64_t,2>(s.rngState),&w,perkDetail::weigh}),h,0,*p);
 }
 // Reroll the open offer (spends one reroll). Explicit picks stay; random positions avoid the previous items
 // when an alternative exists. The revision changes, so stale UI clicks are rejected.
 inline std::optional<std::vector<PerkEvent>> rerollOffer(const PerkDefinitions& d,const PerkConfig& c,PerkState& s,int64_t player,uint32_t revision,const PerkHooks& hooks={}){
     auto* p=progressOf(s,player);if(!p||!p->offer.open||p->offer.revision!=revision||!p->offer.rerollsLeft)return std::nullopt;
-    auto items=detail::buildOffer(d,c,s,player,*p,hooks,p->offer.items);if(items.empty())return std::nullopt;
-    p->offer.items=std::move(items);--p->offer.rerollsLeft;++p->offer.revision;
-    return std::vector<PerkEvent>{{PerkEventKind::OfferRerolled,player,0,-1,p->offer.revision,int64_t(p->offer.items.size())}};
+    fledge::PerkRoom room;auto h=perkDetail::hand(room,*p);perkDetail::Weigher w{hooks,player};
+    return perkDetail::apply(d,player,fledge::rerollPerkOffer(perkDetail::book(room,d,c),h,{fledge::inPlace<int64_t,2>(s.rngState),&w,perkDetail::weigh},revision),h,0,*p);
 }
 // Accept item `index` of offer `revision`: re-validates, spends the level's xp, applies the perk (upgrade
 // replaces its predecessor) or reports a Recruit for the owner to spawn, then opens the next offer if more
 // levels are banked. nullopt (state untouched) for stale/invalid choices.
 inline std::optional<std::vector<PerkEvent>> selectOffer(const PerkDefinitions& d,const PerkConfig& c,PerkState& s,int64_t player,uint32_t revision,std::size_t index,uint32_t tick,const PerkHooks& hooks={}){
     auto* p=progressOf(s,player);if(!p||!p->offer.open||p->offer.revision!=revision||index>=p->offer.items.size())return std::nullopt;
-    auto item=p->offer.items[index];auto need=xpToNext(d,c,p->level);
-    if(!need||p->xp<*need||!itemValid(d,c,*p,item))return std::nullopt;
-    auto copy=*p;std::vector<PerkEvent> ev;
-    copy.xp-=*need;++copy.level;copy.offer.open=false;copy.offer.items.clear();
-    if(item.type==OfferVariant::Recruit){++copy.recruits[item.slot];ev.push_back({PerkEventKind::Recruit,player,0,item.slot,int64_t(copy.recruits[item.slot]),int64_t(copy.level)});}
-    else{
-        const auto& def=d.perks.at(item.perk);
-        if(def.upgrades){
-            auto it=std::find_if(copy.mods.begin(),copy.mods.end(),[&](const ModOccurrence& o){return o.perk==def.upgrades&&o.scope==def.scope&&o.slot==item.slot;});
-            ev.push_back({PerkEventKind::PerkReplaced,player,def.upgrades,item.slot,0,int64_t(it->id),detail::hookOf(d,def.upgrades)});copy.mods.erase(it);
-        }
-        if(copy.mods.size()>=kPerkMaxOccurrences)return std::nullopt;
-        detail::addOccurrence(copy,item.perk,def.scope,item.slot,tick,false);
-        ev.push_back({PerkEventKind::PerkSelected,player,item.perk,item.slot,int64_t(copy.mods.back().id),int64_t(copy.level),def.hook});
-    }
-    *p=std::move(copy);
-    if(auto next=openOffer(d,c,s,player,hooks))ev.insert(ev.end(),next->begin(),next->end());
-    return ev;
+    fledge::PerkRoom room;auto h=perkDetail::hand(room,*p);perkDetail::Weigher w{hooks,player};
+    // The one perk is enough unless the points are enough for another offer.
+    const auto& i=p->offer.items[index];const auto& book=i.type!=OfferVariant::Recruit&&availableLevels(d,c,*p)<2?perkDetail::book(room,d,i.perk):perkDetail::book(room,d,c);
+    return perkDetail::apply(d,player,fledge::selectPerkItem(book,perkDetail::steps(d,c),h,{fledge::inPlace<int64_t,2>(s.rngState),&w,perkDetail::weigh},revision,int64_t(index),tick),h,tick,*p);
 }
 // Owner-side cancel (e.g. the hero left the station): the offer closes, xp and level stay.
 inline bool closeOffer(PerkState& s,int64_t player){auto* p=progressOf(s,player);if(!p||!p->offer.open)return false;p->offer.open=false;p->offer.items.clear();++p->offer.revision;return true;}
 // Grant a perk directly (console/debug/scripted rewards) under the normal selection rules, without xp.
 inline std::optional<PerkEvent> grantPerk(const PerkDefinitions& d,PerkState& s,int64_t player,int64_t perk,int32_t slot,uint32_t tick){
-    auto* p=progressOf(s,player);if(!p||!canSelect(d,*p,perk,slot)||p->mods.size()>=kPerkMaxOccurrences)return std::nullopt;
-    const auto& def=d.perks.at(perk);
-    if(def.upgrades){auto it=std::find_if(p->mods.begin(),p->mods.end(),[&](const ModOccurrence& o){return o.perk==def.upgrades&&o.scope==def.scope&&o.slot==slot;});p->mods.erase(it);}
-    detail::addOccurrence(*p,perk,def.scope,slot,tick,false);return PerkEvent{PerkEventKind::PerkSelected,player,perk,slot,int64_t(p->mods.back().id),int64_t(p->level),def.hook};
+    auto* p=progressOf(s,player);if(!p)return std::nullopt;
+    fledge::PerkRoom room;auto h=perkDetail::hand(room,*p);const auto told=fledge::grantPerkTo(perkDetail::book(room,d,perk),h,perk,slot);if(told.empty())return std::nullopt;
+    std::erase_if(p->mods,[&](const ModOccurrence& o){return told[0]&&o.id==uint64_t(told[0]);});const auto& def=d.perks.at(perk);
+    p->nextOccurrence=uint64_t(h.player[11]);p->mods.push_back({uint64_t(told[1]),perk,def.scope,slot,tick,false});
+    return PerkEvent{PerkEventKind::PerkSelected,player,perk,slot,told[1],int64_t(p->level),def.hook};
 }
 // Remove selected perks: slot -2 = all, -1 = player scope only, >= 0 = that slot. keepInitial keeps the
 // match-start grants. Occurrence ids stay monotonic.
 inline uint32_t clearPerks(PerkState& s,int64_t player,int32_t slot=-2,bool keepInitial=true){
     auto* p=progressOf(s,player);if(!p)return 0;auto before=p->mods.size();
-    std::erase_if(p->mods,[&](const ModOccurrence& o){return !(keepInitial&&o.initial)&&(slot==-2||o.slot==slot);});
+    std::erase_if(p->mods,[&](const ModOccurrence& o){return fledge::perkCleared(o.initial,o.slot,slot,keepInitial);});
     return uint32_t(before-p->mods.size());
 }
 
 // Bot helper: index of the best item (lowest priority; perks may raise defensive picks when low on health).
 inline std::optional<std::size_t> botOfferChoice(const PerkDefinitions& d,const PerkConfig& c,const PlayerProgress& p,bool lowHealth){
-    if(!p.offer.open)return std::nullopt;
-    std::optional<std::size_t> best;int32_t bestPriority=INT32_MAX;
-    for(std::size_t i=0;i<p.offer.items.size();++i){
-        const auto& item=p.offer.items[i];if(!itemValid(d,c,p,item))continue;
-        int32_t prio=d.recruitAiPriority;
-        if(item.type!=OfferVariant::Recruit){const auto& def=d.perks.at(item.perk);prio=lowHealth&&def.aiPriorityLowHealth>=0?def.aiPriorityLowHealth:def.aiPriority;}
-        if(prio<bestPriority){bestPriority=prio;best=i;}
-    }
-    return best;
+    fledge::PerkRoom room;const auto best=fledge::botPerkChoice(perkDetail::book(room,d,c),perkDetail::hand(room,p),lowHealth);if(best<0)return std::nullopt;
+    return std::size_t(best);
 }
 }

@@ -62,7 +62,31 @@ fn sediment_band(cell: ivec2, f: vec2, seed: u32, band: u32, ratio: float, field
 	return 0.23*field+pigment*2.8
 }
 
+// Where the grids of the look begin, for ground far from the corner of the world: whole cells in xy, and the part of a cell in zw as a
+// fraction of 2^32. For the pockets of sediment, the two ways in which bands lie by turns, and the fine band.
+struct Origins {
+	pocket: uvec4
+	even: uvec4
+	odd: uvec4
+	fine: uvec4
+}
+
+fn fraction(origin: uvec4) -> vec2 { return vec2(float(origin.z), float(origin.w))*0.00000000023283064365386963 }
+
+fn shifted(origin: uvec4, cell: ivec2) -> ivec2 { return ivec2(int(origin.x+u32(cell.x)), int(origin.y+u32(cell.y))) }
+
+// The origin for cells that are 2^i times smaller.
+fn finer(origin: uvec4, i: u32) -> uvec4 {
+	if i==0 { return origin }
+	return uvec4((origin.x<<i)+(origin.z>>(32-i)), (origin.y<<i)+(origin.w>>(32-i)), origin.z<<i, origin.w<<i)
+}
+
 fn refine_albedo(base: vec3, uv: vec2, du: vec2, dv: vec2, metric: vec4, detail: vec4, keys: uvec4) -> vec3 {
+	let none = uvec4(0)
+	return refine_albedo_from(Origins { pocket: none, even: none, odd: none, fine: none }, base, uv, du, dv, metric, detail, keys)
+}
+
+fn refine_albedo_from(from: Origins, base: vec3, uv: vec2, du: vec2, dv: vec2, metric: vec4, detail: vec4, keys: uvec4) -> vec3 {
 	if !finite3(base)||!finite2(uv)||!finite2(du)||!finite2(dv)||min(base.x, min(base.y, base.z))<0.0||max(base.x, max(base.y, base.z))>1.0 ||
 		detail.x<=0.0||detail.w<=0.0||keys.y==0||part(keys.z, 0)==0 {
 		return base
@@ -92,21 +116,21 @@ fn refine_albedo(base: vec3, uv: vec2, du: vec2, dv: vec2, metric: vec4, detail:
 	if meso<1.0 {
 		let last_band = metric.z*exp2(1.0-float(bands))
 		let fine_scale = min(metric.z, max(last_band, metric.w*32.0))
-		let q = p/fine_scale
+		let q = p/fine_scale+fraction(from.fine)
 		if fine_scale<metric.z*0.125&&footprint<0.5*fine_scale&&max(abs(q.x), abs(q.y))<1048576.0 {
 			var t = q-floor(q)
 			t = t*t*(3.0-2.0*t)
-			fine = 0.16*detail.x*(1.0-smoothstep(0.125, 0.5, footprint/fine_scale))*noise(keys.x^600618129, ivec2(floor(q)), t, 0)
+			fine = 0.16*detail.x*(1.0-smoothstep(0.125, 0.5, footprint/fine_scale))*noise(keys.x^600618129, shifted(from.fine, ivec2(floor(q))), t, 0)
 		}
 		if meso==0.0 { return base+min(base, vec3(1.0)-base)*fine }
 	}
 	var pocket = float(0.0)
 	if sediment {
-		let q = p/metric.z
+		let q = p/metric.z+fraction(from.pocket)
 		if max(abs(q.x), abs(q.y))<1048576.0 {
 			var f = q-floor(q)
 			f = f*f*(3.0-2.0*f)
-			pocket = clamp(0.05+1.5*noise(keys.x^3894978971, ivec2(floor(q)), f, 0), -0.9, 0.95)
+			pocket = clamp(0.05+1.5*noise(keys.x^3894978971, shifted(from.pocket, ivec2(floor(q))), f, 0), -0.9, 0.95)
 		}
 	}
 	var scale = metric.z
@@ -121,9 +145,11 @@ fn refine_albedo(base: vec3, uv: vec2, du: vec2, dv: vec2, metric: vec4, detail:
 			let axis = select(vec2(0.8, 0.6), vec2(0.28, -0.96), (i&1)!=0)
 			lattice = vec2(dot(axis, lattice), dot(vec2(-axis.y, axis.x), lattice))
 		}
+		let origin = finer(select(from.even, from.odd, (i&1)!=0), i)
+		lattice += fraction(origin)
 		if !finite2(lattice)||max(abs(lattice.x), abs(lattice.y))>=1048576.0 { break }
 		let floor_cell = floor(lattice)
-		let cell = ivec2(floor_cell)
+		let cell = shifted(origin, ivec2(floor_cell))
 		var t = lattice-floor_cell
 		t = t*t*(3.0-2.0*t)
 		let weight = amplitude*(1.0-smoothstep(0.125, 0.5, ratio))

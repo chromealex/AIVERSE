@@ -4,7 +4,7 @@
 
 namespace nemi::fledge {
 using detail::Items;
-using detail::ThreadMemory;
+using detail::SmallMemory;
 using detail::items;
 using detail::pick;
 using detail::value;
@@ -14,8 +14,8 @@ template <class V, size_t N> Items flat(std::span<V, N> list) { return {const_ca
 template <class T> Items one(T& v) { return {&v, 1, sizeof(T)}; }
 template <class T, size_t N> Items all(const T (&list)[N]) { return {const_cast<T*>(list), N, sizeof(T)}; }
 } // namespace
-#define CALL(name) const ThreadMemory memory; return pick<S>(nemi_fdg_tornado_##name, nemi_fdg_tornado_##name##_float)
-#define CALL_S(name, ...) const ThreadMemory memory; return std::bit_cast<S>(pick<S>(nemi_fdg_tornado_##name, nemi_fdg_tornado_##name##_float)(__VA_ARGS__))
+#define CALL(name) const SmallMemory memory; return pick<S>(nemi_fdg_tornado_##name, nemi_fdg_tornado_##name##_float)
+#define CALL_S(name, ...) const SmallMemory memory; return std::bit_cast<S>(pick<S>(nemi_fdg_tornado_##name, nemi_fdg_tornado_##name##_float)(__VA_ARGS__))
 #define RULE(type) template <class S> type TornadoRules<S>
 
 RULE(S)::envelope(uint64_t age, uint32_t lasts, uint32_t ramp) { CALL_S(envelope, int64_t(age), int64_t(lasts), int64_t(ramp), value(S{})); }
@@ -70,7 +70,7 @@ RULE(uint32_t)::drop(std::span<S> things, Words words, std::span<BasicVec3<S>> p
 }
 
 int32_t findGround(std::span<const int32_t> at, int32_t x, int32_t z) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return nemi_fdg_tornado_ground({const_cast<int32_t*>(at.data()), int64_t(at.size())}, x, z);
 }
 
