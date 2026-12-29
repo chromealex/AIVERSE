@@ -122,7 +122,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide down(S1_Wide a,
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide wide_op_sub(S1_Wide a, S1_Wide b) {
-    return S1_Wide{a.low - b.low, a.high - b.high - select(uint(0), uint(1), a.low < b.low)};
+    return S1_Wide{a.low - b.low, (a.high - b.high) - select(uint(0), uint(1), a.low < b.low)};
 }
 
 )"),
@@ -146,7 +146,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide product_u32(uin
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide wide_op_mul(S1_Wide a, S1_Wide b) {
     S1_Wide p = product_u32(a.low, b.low);
-    return S1_Wide{p.low, p.high + product_u32(a.low, b.high).low + product_u32(a.high, b.low).low};
+    return S1_Wide{p.low, (p.high + product_u32(a.low, b.high).low) + product_u32(a.high, b.low).low};
 }
 
 )"),
@@ -162,7 +162,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide one() {
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide wide_op_add(S1_Wide a, S1_Wide b) {
     uint low = a.low + b.low;
-    return S1_Wide{low, a.high + b.high + select(uint(0), uint(1), low < a.low)};
+    return S1_Wide{low, (a.high + b.high) + select(uint(0), uint(1), low < a.low)};
 }
 
 )"),

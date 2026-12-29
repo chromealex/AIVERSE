@@ -1,4 +1,4 @@
-// On-screen keyboard layouts (engine/ui/UiKeyboard.cpp). A game overrides the whole file with
+// On-screen keyboard layouts (engine/fledge/ui_keyboard.fdg). A game overrides the whole file with
 // ui/keyboard.json, and the looks with ui/keyboard.rcss / ui/keyboard.rml.
 //
 // Each layout is a list of rows; a row is a string of keys separated by spaces, or an array of keys.

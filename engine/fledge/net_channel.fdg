@@ -12,6 +12,8 @@ extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
 
 extern fn _tell(to: ptr, from: [int], n: long) = "memcpy"
 
+extern fn _is_nowhere(p: ptr) -> bool = "fdg_c_is_null"
+
 // The operations: two numbers and a pointer.
 enum NetOp {
 	QUEUE // bytes, 0, the message
@@ -77,7 +79,7 @@ fn _parts(a: [net_link.NetPart], n: int) {
 	for _ in len(a)..n { push(a, net_link.NetPart { number: 0, start: 0, size: 0, more: false }) }
 }
 
-// `facts`: FACTS numbers of the host that tell how things are after each operation.
+// `facts`: FACTS numbers of the host that tell how things are after each operation; nowhere: they are only in the channel.
 fn open(out: fn(ptr, int), facts: ptr) -> fn(NetOp, long, long, ptr) -> long {
 	let s = new_channel(out, facts)
 	return (op, x, y, p) => _call(s, op, x, y, p)
@@ -115,7 +117,7 @@ fn _facts(s: Channel) {
 	s.facts[ROUND] = int(s.link[0].round)
 	s.facts[UNANSWERED] = s.last-s.first
 	s.facts[FAILED] = s.link[0].failed ? 1 : 0
-	_tell(s.host, s.facts, 4*FACTS)
+	if !_is_nowhere(s.host) { _tell(s.host, s.facts, 4*FACTS) }
 }
 
 fn say(s: Channel, size: int, p: ptr) {

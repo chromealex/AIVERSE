@@ -1,6 +1,7 @@
 use game/command
 use game/num
 use game/pools
+use game/rule_scripts
 use game/vec
 
 const HOOK_DAMAGE = 1
@@ -14,6 +15,7 @@ struct ScriptEngine {
 	standard: int // which of StdFn are the engine's own, one bit each
 	user: bool
 	host: fn(int, ptr, long) -> long // what is asked, and its numbers
+	rules: rule_scripts.Scripts? // the rules of the game in Fledge; none while they are Lua, which the host runs
 }
 
 enum StdFn { Victory, Waves, Triggers, AutoBuild, Sell, Count }
@@ -70,7 +72,19 @@ const MODULE = 12 // a command of a native module
 const FILTER = 13
 const SIGHT = 14 // of a character that the systems of the host move
 
-fn new_engine(hooks, standard: int, user: bool, host: fn(int, ptr, long) -> long) -> ScriptEngine = ScriptEngine { hooks: hooks, standard: standard, user: user, host: host }
+fn new_engine(hooks, standard: int, user: bool, host: fn(int, ptr, long) -> long) -> ScriptEngine = ScriptEngine { hooks: hooks, standard: standard, user: user, host: host, rules: none }
+
+// For a match whose rules are Fledge: no host is asked.
+fn of_rules(s: rule_scripts.Scripts) -> ScriptEngine {
+	var hooks = 0
+	if s.damage!=none { hooks |= HOOK_DAMAGE }
+	if s.may_order!=none { hooks |= HOOK_COMMAND }
+	if s.may_build!=none { hooks |= HOOK_BUILD }
+	if s.may_train!=none { hooks |= HOOK_TRAIN }
+	if s.may_cast!=none { hooks |= HOOK_CAST }
+	let user = hooks!=0||len(s.handlers)>0||len(s.actions)>0||len(s.conditions)>0||len(s.orders)>0||len(s.own)>0||len(s.vetoes)>0
+	return ScriptEngine { hooks, standard: 255, user, host: (what, at, n) => 0, rules: s }
+}
 
 fn ask(me: ScriptEngine, what: int, words: [long]) -> long {
 	let h = me.host

@@ -437,23 +437,23 @@ static inline uint8_t f_scan_real_Fix_(S_view_orb_marks_OrbPieces * v0, tn_arr *
 static inline uint8_t f_scan_real_Float_(S_view_orb_marks_OrbPieces * v0, tn_arr * v1, tn_arr * v2, S_view_marks2_MarkCells * v3, S_view_marks2_MarkCells * v4, tn_arr * v5, tn_arr * v6, tn_arr * v7, int32_t v8, uint8_t v9, uint8_t v10);
 static inline int32_t f__part_real_Fix__view_orb_marks(S_real_Fix v0, S_real_Fix v1);
 static inline int32_t f__part_real_Float__view_orb_marks(S_real_Float v0, S_real_Float v1);
-struct c_mesh_reduce_937 { int64_t a_307; S_vec3 *o_307; S_vec3 v2; S_vec3 v3; int32_t v4; };
-static void w_mesh_reduce_843(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_937 *c = c_;
-int64_t a_307 = c->a_307; S_vec3 *o_307 = c->o_307;
+struct c_mesh_reduce_935 { int64_t a_293; S_vec3 *o_293; S_vec3 v2; S_vec3 v3; int32_t v4; };
+static void w_mesh_reduce_841(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_935 *c = c_;
+int64_t a_293 = c->a_293; S_vec3 *o_293 = c->o_293;
 S_vec3 v2 = c->v2;
 S_vec3 v3 = c->v3;
 int32_t v4 = c->v4;
 int32_t v5;
-for (int64_t i_307 = lo; i_307 < hi; i_307++) {
-v5 = a_307 + i_307;
-S_vec3 t_308 = f_between_view_marks(v2, v3, (((float)v5) / ((float)v4)));
-o_307[i_307] = t_308;
+for (int64_t i_293 = lo; i_293 < hi; i_293++) {
+v5 = a_293 + i_293;
+S_vec3 t_294 = f_between_view_marks(v2, v3, (((float)v5) / ((float)v4)));
+o_293[i_293] = t_294;
 }
 }
-struct c_mesh_reduce_1510 { S_real_Fix * p_11; float *o_11; };
-static void w_mesh_reduce_1358(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1510 *c = c_;
+struct c_mesh_reduce_1514 { S_real_Fix * p_11; float *o_11; };
+static void w_mesh_reduce_1362(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1514 *c = c_;
 S_real_Fix * p_11 = c->p_11; float *o_11 = c->o_11;
 S_real_Fix v11;
 for (int64_t i_11 = lo; i_11 < hi; i_11++) {
@@ -462,9 +462,9 @@ double t_12 = f_float_real(v11);
 o_11[i_11] = ((float)t_12);
 }
 }
-struct c_mesh_reduce_1511 { S_real_Float * p_13; float *o_13; };
-static void w_mesh_reduce_1359(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_1511 *c = c_;
+struct c_mesh_reduce_1515 { S_real_Float * p_13; float *o_13; };
+static void w_mesh_reduce_1363(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_1515 *c = c_;
 S_real_Float * p_13 = c->p_13; float *o_13 = c->o_13;
 S_real_Float v11;
 for (int64_t i_13 = lo; i_13 < hi; i_13++) {
@@ -595,7 +595,7 @@ S_view_marks2_MarkMesh * v10;
 S_view_marks2_MarkMesh * t_1 = f__mesh_view_marks(v8, v9, INT64_C(0));
 v10 = t_1;
 tn_arr * t_2 = tn_arr_new(0, sizeof(S_view_marks2_RockLook), 10200547386);
-tn_arr * t_3 = tn_del_arr_new(0, 0, 1, 5123, 10200547386);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 1, 5134, 10200547386);
 tn_arr * t_4 = tn_arr_new(0, sizeof(S_vec3), 10200547386);
 S_view_marks2_Rocks * t_5 = f__rocks(v0, v1, v2, t_2, v3, t_3, t_4, v6, 1);
 f_wanted_view_marks_n(v10, t_5, v4, v5, v7);
@@ -607,7 +607,7 @@ S_view_marks2_MarkMesh * v13;
 S_view_marks2_MarkMesh * t_1 = f__mesh_view_marks(v11, v12, INT64_C(0));
 v13 = t_1;
 tn_arr * t_2 = tn_arr_new(0, sizeof(S_view_marks2_RockLook), 10200547395);
-tn_arr * t_3 = tn_del_arr_new(0, 0, 1, 5123, 10200547395);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 1, 5134, 10200547395);
 tn_arr * t_4 = tn_arr_new(0, sizeof(S_vec3), 10200547395);
 S_view_marks2_Rocks * t_5 = f__rocks(v0, v1, v2, t_2, v4, t_3, t_4, v10, 1);
 f_progress_real_Fix_(v13, t_5, v3, v5, v6, v7, v8, v9);
@@ -619,7 +619,7 @@ S_view_marks2_MarkMesh * v13;
 S_view_marks2_MarkMesh * t_1 = f__mesh_view_marks(v11, v12, INT64_C(0));
 v13 = t_1;
 tn_arr * t_2 = tn_arr_new(0, sizeof(S_view_marks2_RockLook), 10200547403);
-tn_arr * t_3 = tn_del_arr_new(0, 0, 1, 5123, 10200547403);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 1, 5134, 10200547403);
 tn_arr * t_4 = tn_arr_new(0, sizeof(S_vec3), 10200547403);
 S_view_marks2_Rocks * t_5 = f__rocks(v0, v1, v2, t_2, v4, t_3, t_4, v10, 1);
 f_progress_real_Float_(v13, t_5, v3, v5, v6, v7, v8, v9);
@@ -641,10 +641,10 @@ int64_t t_4 = f_told_view_marks(v9);
 return t_4;
 }
 static inline int32_t f_learn_view_marks(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4) {
-tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5123, 10200547416);
-tn_arr * t_2 = tn_del_arr_new(0, 0, 1, 5123, 10200547416);
-tn_arr * t_3 = tn_del_arr_new(0, 0, 1, 5123, 10200547416);
-tn_arr * t_4 = tn_del_arr_new(0, 0, 1, 5123, 10200547416);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5134, 10200547416);
+tn_arr * t_2 = tn_del_arr_new(0, 0, 1, 5134, 10200547416);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 1, 5134, 10200547416);
+tn_arr * t_4 = tn_del_arr_new(0, 0, 1, 5134, 10200547416);
 tn_arr * t_5 = tn_arr_new(0, 2, 10200547416);
 S_view_marks2_MarkCells * t_6 = tn_alloc(sizeof(S_view_marks2_MarkCells));
 t_6->f0 = t_1;
@@ -660,7 +660,7 @@ return t_7;
 static tn_arr * f_scan_view_marks(int32_t v0, int32_t v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, tn_arr * v6, tn_arr * v7, tn_arr * v8, tn_arr * v9, tn_arr * v10, tn_arr * v11, tn_arr * v12, tn_arr * v13, tn_arr * v14, tn_arr * v15, tn_arr * v16, tn_arr * v17, int32_t v18, uint8_t v19, uint8_t v20) {
 S_view_marks2_MarkCells * v21;
 S_view_marks2_MarkCells * v22;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5123, 10200547423);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5134, 10200547423);
 S_view_marks2_MarkCells * t_2 = tn_alloc(sizeof(S_view_marks2_MarkCells));
 t_2->f0 = v5;
 t_2->f1 = v6;
@@ -700,7 +700,7 @@ f_change_view_marks_n(t_2, v3, v4, v5, v6, v7, v8);
 tn_release(mark); tn_del_out(dr_1);
 }
 static tn_arr * f_in_view_view_marks(int32_t v0, int32_t v1, tn_arr * v2, float v3, float v4) {
-tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5123, 10200547431);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5134, 10200547431);
 S_view_marks2_MarkPieces * t_2 = tn_alloc(sizeof(S_view_marks2_MarkPieces));
 t_2->f0 = v0;
 t_2->f1 = v1;
@@ -714,7 +714,7 @@ f_grain_view_marks_n(v0, v1, v2);
 static inline S_view_planet_Orb * f__orb_view_marks(int32_t v0, int32_t v1, float v2, tn_arr * v3) {
 tn_arr * t_1 = tn_arr_new(0, sizeof(S_vec3), 10200547435);
 tn_arr * t_2 = tn_arr_new(0, sizeof(S_vec3), 10200547435);
-tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5128, 10200547435);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5139, 10200547435);
 S_view_planet_Orb * t_4 = tn_alloc(sizeof(S_view_planet_Orb));
 t_4->f0 = v0;
 t_4->f1 = v1;
@@ -821,8 +821,8 @@ int64_t t_3 = f_told_view_marks(v11);
 return t_3;
 }
 static inline S_view_marks2_MarkCells * f__orb_cells(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3) {
-tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5123, 10200547481);
-tn_arr * t_2 = tn_del_arr_new(0, 0, 1, 5123, 10200547481);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 1, 5134, 10200547481);
+tn_arr * t_2 = tn_del_arr_new(0, 0, 1, 5134, 10200547481);
 tn_arr * t_3 = tn_arr_new(0, 2, 10200547481);
 S_view_marks2_MarkCells * t_4 = tn_alloc(sizeof(S_view_marks2_MarkCells));
 t_4->f0 = v0;
@@ -842,7 +842,7 @@ t_1->f1 = v1;
 t_1->f2 = v2;
 t_1->f3 = v3;
 v19 = t_1;
-tn_arr * t_2 = tn_del_arr_new(0, 0, 1, 5123, 10200547488);
+tn_arr * t_2 = tn_del_arr_new(0, 0, 1, 5134, 10200547488);
 S_view_marks2_MarkCells * t_3 = f__orb_cells(v6, v7, v8, t_2);
 S_view_marks2_MarkCells * t_4 = f__orb_cells(v9, v10, v11, v12);
 uint8_t t_5 = f_scan_real_Fix_(v19, v4, v5, t_3, t_4, v13, v14, v15, v16, v17, v18);
@@ -856,7 +856,7 @@ t_1->f1 = v1;
 t_1->f2 = v2;
 t_1->f3 = v3;
 v19 = t_1;
-tn_arr * t_2 = tn_del_arr_new(0, 0, 1, 5123, 10200547495);
+tn_arr * t_2 = tn_del_arr_new(0, 0, 1, 5134, 10200547495);
 S_view_marks2_MarkCells * t_3 = f__orb_cells(v6, v7, v8, t_2);
 S_view_marks2_MarkCells * t_4 = f__orb_cells(v9, v10, v11, v12);
 uint8_t t_5 = f_scan_real_Float_(v19, v4, v5, t_3, t_4, v13, v14, v15, v16, v17, v18);
@@ -969,20 +969,20 @@ return ((v0 + ((v3 - v2) * v4)) + ((v2 - v0) * v5));
 static inline int32_t f_side_view_planet(S_view_planet_Orb * v0) {
 int32_t t_1 = v0->f0;
 int32_t t_2 = v0->f1;
-int32_t t_3; if (__builtin_expect(__builtin_mul_overflow(t_1, t_2, &t_3), 0)) tn_panic(217, 16005464095, 0, 0);
+int32_t t_3; if (__builtin_expect(__builtin_mul_overflow(t_1, t_2, &t_3), 0)) tn_panic(217, 15988686879, 0, 0);
 return t_3;
 }
 static inline int32_t f_at_view_planet(S_view_planet_Orb * v0, int32_t v1, int32_t v2, int32_t v3) {
 int32_t v4;
 int32_t t_1 = v0->f0;
 int32_t t_2 = v0->f1;
-int32_t t_3; if (__builtin_expect(__builtin_mul_overflow(t_1, t_2, &t_3), 0)) tn_panic(217, 16005464097, 0, 0);
-int32_t t_4; if (__builtin_expect(__builtin_add_overflow(t_3, 1, &t_4), 0)) tn_panic(217, 16005464097, 0, 0);
+int32_t t_3; if (__builtin_expect(__builtin_mul_overflow(t_1, t_2, &t_3), 0)) tn_panic(217, 15988686881, 0, 0);
+int32_t t_4; if (__builtin_expect(__builtin_add_overflow(t_3, 1, &t_4), 0)) tn_panic(217, 15988686881, 0, 0);
 v4 = t_4;
-int32_t t_5; if (__builtin_expect(__builtin_mul_overflow(v1, v4, &t_5), 0)) tn_panic(217, 16005464098, 0, 0);
-int32_t t_6; if (__builtin_expect(__builtin_add_overflow(t_5, v3, &t_6), 0)) tn_panic(217, 16005464098, 0, 0);
-int32_t t_7; if (__builtin_expect(__builtin_mul_overflow(t_6, v4, &t_7), 0)) tn_panic(217, 16005464098, 0, 0);
-int32_t t_8; if (__builtin_expect(__builtin_add_overflow(t_7, v2, &t_8), 0)) tn_panic(217, 16005464098, 0, 0);
+int32_t t_5; if (__builtin_expect(__builtin_mul_overflow(v1, v4, &t_5), 0)) tn_panic(217, 15988686882, 0, 0);
+int32_t t_6; if (__builtin_expect(__builtin_add_overflow(t_5, v3, &t_6), 0)) tn_panic(217, 15988686882, 0, 0);
+int32_t t_7; if (__builtin_expect(__builtin_mul_overflow(t_6, v4, &t_7), 0)) tn_panic(217, 15988686882, 0, 0);
+int32_t t_8; if (__builtin_expect(__builtin_add_overflow(t_7, v2, &t_8), 0)) tn_panic(217, 15988686882, 0, 0);
 return t_8;
 }
 static inline S_vec3 f_unit_view_planet(S_vec3 v0) {
@@ -1212,37 +1212,37 @@ int32_t t_4 = v0->f1;
 v5 = (v3 * ((float)t_4));
 int32_t t_5 = tn_f2i32(v4);
 int32_t t_6 = f_side_view_planet(v0);
-int32_t t_7; if (__builtin_expect(__builtin_sub_overflow(t_6, 1, &t_7), 0)) tn_panic(217, 16005464167, 0, 0);
+int32_t t_7; if (__builtin_expect(__builtin_sub_overflow(t_6, 1, &t_7), 0)) tn_panic(217, 15988686951, 0, 0);
 int32_t t_8 = t_7 < t_5 ? t_7 : t_5;
 v6 = t_8;
 int32_t t_9 = tn_f2i32(v5);
 int32_t t_10 = f_side_view_planet(v0);
-int32_t t_11; if (__builtin_expect(__builtin_sub_overflow(t_10, 1, &t_11), 0)) tn_panic(217, 16005464168, 0, 0);
+int32_t t_11; if (__builtin_expect(__builtin_sub_overflow(t_10, 1, &t_11), 0)) tn_panic(217, 15988686952, 0, 0);
 int32_t t_12 = t_11 < t_9 ? t_11 : t_9;
 v7 = t_12;
 int32_t t_13 = f_at_view_planet(v0, v1, v6, v7);
 v8 = t_13;
 int32_t t_14 = f_side_view_planet(v0);
-int32_t t_15; if (__builtin_expect(__builtin_add_overflow(v8, t_14, &t_15), 0)) tn_panic(217, 16005464170, 0, 0);
-int32_t t_16; if (__builtin_expect(__builtin_add_overflow(t_15, 1, &t_16), 0)) tn_panic(217, 16005464170, 0, 0);
+int32_t t_15; if (__builtin_expect(__builtin_add_overflow(v8, t_14, &t_15), 0)) tn_panic(217, 15988686954, 0, 0);
+int32_t t_16; if (__builtin_expect(__builtin_add_overflow(t_15, 1, &t_16), 0)) tn_panic(217, 15988686954, 0, 0);
 v9 = t_16;
 tn_arr * t_17 = v0->f4;
 int64_t t_18 = (int64_t)v8;
-if (__builtin_expect((uint64_t)t_18 >= (uint64_t)t_17->len, 0)) tn_panic(1, 16005464171, t_18, t_17->len);
+if (__builtin_expect((uint64_t)t_18 >= (uint64_t)t_17->len, 0)) tn_panic(1, 15988686955, t_18, t_17->len);
 float t_19 = ((float *)t_17->p)[t_18];
 tn_arr * t_20 = v0->f4;
-int32_t t_21; if (__builtin_expect(__builtin_add_overflow(v8, 1, &t_21), 0)) tn_panic(217, 16005464171, 0, 0);
+int32_t t_21; if (__builtin_expect(__builtin_add_overflow(v8, 1, &t_21), 0)) tn_panic(217, 15988686955, 0, 0);
 int64_t t_22 = (int64_t)t_21;
-if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_20->len, 0)) tn_panic(1, 16005464171, t_22, t_20->len);
+if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_20->len, 0)) tn_panic(1, 15988686955, t_22, t_20->len);
 float t_23 = ((float *)t_20->p)[t_22];
 tn_arr * t_24 = v0->f4;
 int64_t t_25 = (int64_t)v9;
-if (__builtin_expect((uint64_t)t_25 >= (uint64_t)t_24->len, 0)) tn_panic(1, 16005464171, t_25, t_24->len);
+if (__builtin_expect((uint64_t)t_25 >= (uint64_t)t_24->len, 0)) tn_panic(1, 15988686955, t_25, t_24->len);
 float t_26 = ((float *)t_24->p)[t_25];
 tn_arr * t_27 = v0->f4;
-int32_t t_28; if (__builtin_expect(__builtin_add_overflow(v9, 1, &t_28), 0)) tn_panic(217, 16005464171, 0, 0);
+int32_t t_28; if (__builtin_expect(__builtin_add_overflow(v9, 1, &t_28), 0)) tn_panic(217, 15988686955, 0, 0);
 int64_t t_29 = (int64_t)t_28;
-if (__builtin_expect((uint64_t)t_29 >= (uint64_t)t_27->len, 0)) tn_panic(1, 16005464171, t_29, t_27->len);
+if (__builtin_expect((uint64_t)t_29 >= (uint64_t)t_27->len, 0)) tn_panic(1, 15988686955, t_29, t_27->len);
 float t_30 = ((float *)t_27->p)[t_29];
 float t_31 = f_between_view_ground(t_19, t_23, t_26, t_30, (v4 - ((float)v6)), (v5 - ((float)v7)));
 return t_31;
@@ -4366,7 +4366,7 @@ int32_t v34;
 int32_t v35;
 int32_t v36;
 int32_t v37;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5128, 16206791364);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5139, 16206791364);
 v8 = t_1;
 int32_t t_2 = v1->len;
 v9 = t_2;
@@ -4865,7 +4865,7 @@ int32_t v15;
 int32_t v16;
 uint8_t v17;
 S_vec3 v18;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5128, 16206791443);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5139, 16206791443);
 v4 = t_1;
 tn_arr * t_2 = tn_arr_new(0, sizeof(S_vec3), 16206791445);
 v5 = t_2;
@@ -6920,8 +6920,8 @@ int32_t t_12; if (__builtin_expect(__builtin_add_overflow(v4, 1, &t_12), 0)) tn_
 int64_t a_13 = 0, n_13 = tn_range_len(a_13, t_12, 16240345249);
 tn_arr *t_13 = tn_arr_new(n_13, sizeof(S_vec3), 16240345249);
 S_vec3 *o_13 = t_13->p;
-struct c_mesh_reduce_937 c_mesh_reduce_937 = { a_13, o_13, v2, v3, v4 };
-if (tn_par(w_mesh_reduce_843, &c_mesh_reduce_937, sizeof c_mesh_reduce_937, n_13, 92, 0)) {
+struct c_mesh_reduce_935 c_mesh_reduce_935 = { a_13, o_13, v2, v3, v4 };
+if (tn_par(w_mesh_reduce_841, &c_mesh_reduce_935, sizeof c_mesh_reduce_935, n_13, 92, 0)) {
 } else {
 for (int64_t i_13 = 0; i_13 < n_13; i_13++) {
 v5 = a_13 + i_13;
@@ -7108,8 +7108,8 @@ int64_t n_5 = x_5->len;
 S_real_Fix *p_5 = x_5->p;
 tn_arr *t_5 = tn_arr_new(n_5, 4, 16206791199);
 float *o_5 = t_5->p;
-struct c_mesh_reduce_1510 c_mesh_reduce_1510 = { p_5, o_5 };
-if (tn_par(w_mesh_reduce_1358, &c_mesh_reduce_1510, sizeof c_mesh_reduce_1510, n_5, 19, 0)) {
+struct c_mesh_reduce_1514 c_mesh_reduce_1514 = { p_5, o_5 };
+if (tn_par(w_mesh_reduce_1362, &c_mesh_reduce_1514, sizeof c_mesh_reduce_1514, n_5, 19, 0)) {
 } else {
 for (int64_t i_5 = 0; i_5 < n_5; i_5++) {
 v11 = p_5[i_5];
@@ -7222,8 +7222,8 @@ int64_t n_5 = x_5->len;
 S_real_Float *p_5 = x_5->p;
 tn_arr *t_5 = tn_arr_new(n_5, 4, 16206791199);
 float *o_5 = t_5->p;
-struct c_mesh_reduce_1511 c_mesh_reduce_1511 = { p_5, o_5 };
-if (tn_par(w_mesh_reduce_1359, &c_mesh_reduce_1511, sizeof c_mesh_reduce_1511, n_5, 16, 0)) {
+struct c_mesh_reduce_1515 c_mesh_reduce_1515 = { p_5, o_5 };
+if (tn_par(w_mesh_reduce_1363, &c_mesh_reduce_1515, sizeof c_mesh_reduce_1515, n_5, 16, 0)) {
 } else {
 for (int64_t i_5 = 0; i_5 < n_5; i_5++) {
 v11 = p_5[i_5];
@@ -8492,6 +8492,22 @@ __attribute__((visibility("default"))) fl_arr_int nemi_fdg_marks_scan(int32_t fl
 	return r;
 }
 __attribute__((visibility("default"))) void nemi_fdg_marks_owners(fl_arr_u8 fl_a0, fl_arr_u8 fl_a1) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_owners_view_marks(&s0, &s1);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {

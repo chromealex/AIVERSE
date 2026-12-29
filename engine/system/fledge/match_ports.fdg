@@ -1,0 +1,274 @@
+// Where a server of matches listens (engine/net/server/Server.h, BattleControl.h): UDP and WebSocket for players, encrypted UDP for those with tickets, and
+// a line for whoever makes the matches: one signed request in a line of JSON, one signed answer (battle_control.fdg says what they are). That line carries
+// no secrets and belongs into a private network.
+//
+//   let p = match_ports.listen(server, false)?
+//   while true { match_ports.update(p, now) ... }
+// GPU-TWIN: exempt — sockets.
+// SIMD: exempt — sockets.
+use battle_control as control
+use map_info
+use match_bytes as bytes
+use match_host as host
+use match_server
+use net_udp
+use net_ways
+use sockets
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+// ---- players
+
+struct Ports {
+	server: host.Server
+	udp: net_udp.Door?
+	web: net_ways.WebDoor?
+}
+
+// The ports of the settings; 0 is none.
+fn listen(s: host.Server, loopback: bool) -> Ports! {
+	let p = Ports { server: s, udp: none, web: none }
+	if s.settings.udp_port!=0 {
+		if let port = net_ways.udp_port(s.settings.udp_port, loopback) { p.udp = net_ways.udp_door(port) } else { fail("cannot bind UDP port "+str(s.settings.udp_port)) }
+	}
+	if s.settings.web_port!=0 {
+		p.web = net_ways.web_door(s.settings.web_port, loopback)
+		if p.web==none {
+			close(p)
+			fail("cannot bind TCP port "+str(s.settings.web_port))
+		}
+	}
+	return p
+}
+
+// Those with tickets.
+fn listen_safe(s: host.Server, number: int, key: [u8], loopback: bool) -> ! {
+	if let port = net_ways.udp_port(number, loopback) {
+		host.attach(s, port, key, () => net_ways.wall(), net_udp.safe_times(), net_udp.SAFE_REPEAT)
+		return
+	}
+	fail("cannot bind secure UDP port "+str(number))
+}
+
+fn update(p: Ports, now: long) {
+	if let d = p.udp { for g in net_udp.poll(d, now, 0) { host.add(p.server, g.conn) } }
+	if let d = p.web { for c in net_ways.poll_web(d, now) { host.add(p.server, c) } }
+	host.update(p.server, now)
+}
+
+// The ports; close the server before, so that its players hear of it.
+fn close(p: Ports) {
+	if let d = p.udp { net_udp.close(d) }
+	if let d = p.web { net_ways.close_web(d) }
+	p.udp = none
+	p.web = none
+}
+
+// ---- who makes the matches
+
+const _PEERS = 16
+const _MOST_LINE = 1048576
+const _PIECE = 4096
+
+struct DeskSettings {
+	key: [u8]
+	most: long      // matches that this program takes
+	address: str    // "host:port" for the players
+	late: long      // ms that the clocks may differ
+	clock: fn() -> u64
+	games: {str: str} // folders
+}
+
+struct _Peer {
+	socket: long
+	came: bytes.Bag
+	goes: [u8]
+	sent: int
+}
+
+struct _Call { call: fn(control.ControlAsk, long, long, ptr) -> long }
+
+struct Desk {
+	server: host.Server
+	settings: DeskSettings
+	object: [_Call] // one
+	said: [u8]      // to the last question
+	socket: long    // -1: only in this program
+	number: int
+	peers: [_Peer]
+}
+
+fn desk(s: host.Server, settings: DeskSettings) -> Desk = Desk { server: s, settings, object: [_Call { call: control.desk() }], said: [], socket: -1, number: 0, peers: [] }
+
+fn listen_desk(d: Desk, number: int, loopback: bool) -> ! {
+	d.socket = sockets.tcp_listen(number, loopback)
+	if d.socket<0 { fail("cannot bind control port "+str(number)) }
+	d.number = sockets.local_port(d.socket)
+}
+
+fn _taken(p: ptr, n: long) -> bytes.Bag {
+	let b = bytes.bag()
+	bytes.take(b, p, int(n))
+	return b
+}
+
+fn _asked(d: Desk, what: control.ControlAsk, x, y: long, p: ptr) -> long {
+	let s = d.server
+	match what {
+		control.ControlAsk.CLOCK => { return long(d.settings.clock()) }
+		control.ControlAsk.HOSTED => { return _operated(d, host.ask(s, match_server.ServerOp.HOSTED, 0)) }
+		control.ControlAsk.ALLOCATE => { return _operated(d, host.operate(s, match_server.ServerOp.ALLOCATE, _taken(p, x))) }
+		control.ControlAsk.CHECKPOINT => { return _operated(d, host.ask(s, match_server.ServerOp.CHECKPOINT, x)) }
+		control.ControlAsk.RELEASE => { return host.release(s, unchecked(u64(x))) ? 1 : 0 }
+		control.ControlAsk.EXPIRE => host.expire(s, unchecked(u64(x)))
+		control.ControlAsk.STATS => {
+			let n = host.stats(s)
+			let b = bytes.bag()
+			for v in [n.clients, n.rooms, n.matches, n.queued, n.started, n.finished, n.desyncs, n.verdicts] { bytes.wide(b, u64(v)) }
+			d.said = b.d[..b.n]
+		}
+		control.ControlAsk.REPORTS => { d.said = _reports(host.take_reports(s)) }
+		control.ControlAsk.MAP => { return _map(d, _taken(p, x)) }
+		_ => { return d.object[0].call(what, x, y, p) }
+	}
+	return 0
+}
+
+fn _operated(d: Desk, done: long) -> long {
+	d.said = d.server.letter
+	return done
+}
+
+fn _flag(b: bytes.Bag, x: bool) { bytes.byte(b, x ? 1 : 0) }
+
+// As battle_control.fdg reads them.
+fn _reports(all: [host.Report]) -> [u8] {
+	let b = bytes.bag()
+	for r in all {
+		bytes.wide(b, r.id)
+		bytes.word(b, long(r.result)&0xFFFFFFFF)
+		bytes.words(b, r.reason)
+		bytes.word(b, r.end)
+		bytes.wide(b, r.sum)
+		bytes.wide(b, u64(r.lasted))
+		_flag(b, r.verified)
+		_flag(b, r.desync)
+		_flag(b, r.aborted)
+		_flag(b, r.agreed)
+		bytes.text(b, r.report)
+		bytes.words(b, r.replay)
+		bytes.word(b, len(r.players))
+		for p in r.players {
+			bytes.words(b, p.id)
+			bytes.byte(b, p.slot)
+			bytes.byte(b, p.team)
+			_flag(b, p.joined)
+			_flag(b, p.left)
+			_flag(b, p.here)
+			bytes.word(b, p.dropped)
+			bytes.text(b, p.report)
+		}
+	}
+	return b.d[..b.n]
+}
+
+fn _map(d: Desk, b: bytes.Bag) -> long {
+	let m = bytes.mail()
+	m.b = b
+	let game = str(bytes.get_text(m, 1<<30))
+	let file = str(bytes.get_text(m, 1<<30))
+	if !has(d.settings.games, game) { return 0 }
+	if let found = map_info.describe(d.settings.games[game], file, "rules.json", "") {
+		let o = bytes.bag()
+		map_info.put(o, found)
+		d.said = o.d[..o.n]
+		return 1
+	} else e {
+		d.said = bytes.letters(e)
+		return 2
+	}
+}
+
+// Matches that run or wait.
+fn running(d: Desk) -> int = control.running((what, x, y, p) => _asked(d, what, x, y, p), () => d.said)
+
+// The answer to one line, also without a network.
+fn answer(d: Desk, line: [u8]) -> str {
+	let s = d.settings
+	return control.answer(line, s.key, s.most, s.late, s.address, (what, x, y, p) => _asked(d, what, x, y, p), () => d.said)
+}
+
+fn _drop(p: _Peer) {
+	if p.socket>=0 { sockets.close(p.socket) }
+	p.socket = -1
+}
+
+// The next whole line, without its end.
+fn _line(b: bytes.Bag, from: int) -> int {
+	for i in from..b.n { if b.d[i]=='\n' { return i } }
+	return -1
+}
+
+fn _hear(d: Desk, p: _Peer, piece: [u8]) {
+	let before = p.came.n
+	while true {
+		let n = sockets.tcp_recv(p.socket, _at(piece, 0), _PIECE)
+		if n<0 {
+			_drop(p)
+			return
+		}
+		if n==0 { break }
+		bytes.take(p.came, _at(piece, 0), n)
+		if p.came.n>_MOST_LINE { // a line like that is not ours
+			_drop(p)
+			return
+		}
+	}
+	var from = 0
+	var end = _line(p.came, before)
+	while end>=0 {
+		let last = end>from&&p.came.d[end-1]=='\r' ? end-1 : end
+		for c in answer(d, p.came.d[from..last])+"\n" { push(p.goes, c) }
+		from = end+1
+		end = _line(p.came, from)
+	}
+	if from>0 {
+		bytes.forget(p.came, from)
+	}
+	while p.sent<len(p.goes) {
+		let n = sockets.tcp_send(p.socket, _at(p.goes, p.sent), len(p.goes)-p.sent)
+		if n<0 {
+			_drop(p)
+			return
+		}
+		if n==0 { return }
+		p.sent += n
+	}
+	p.goes = []
+	p.sent = 0
+}
+
+fn update_desk(d: Desk) {
+	control.expire((what, x, y, p) => _asked(d, what, x, y, p))
+	if d.socket<0 { return }
+	let from: [u8] = array(net_udp.ADDRESS, 0)
+	while true {
+		let s = sockets.tcp_accept(d.socket, from)
+		if s<0 { break }
+		if len(d.peers)<_PEERS { push(d.peers, _Peer { socket: s, came: bytes.bag(), goes: [], sent: 0 }) } else { sockets.close(s) }
+	}
+	if len(d.peers)==0 { return }
+	let piece: [u8] = array(_PIECE, 0)
+	for p in d.peers { _hear(d, p, piece) }
+	var i = 0
+	while i<len(d.peers) { if d.peers[i].socket<0 { remove(d.peers, i) } else { i += 1 } }
+}
+
+fn close_desk(d: Desk) {
+	for p in d.peers { _drop(p) }
+	d.peers = []
+	if d.socket>=0 { sockets.close(d.socket) }
+	d.socket = -1
+}

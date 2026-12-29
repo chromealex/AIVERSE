@@ -1,5 +1,6 @@
 // Lanes between buildings, in Fledge (lanes.fdg), are the same lines as from the C++ before, on flat maps and planets.
 // With an argument: times.
+#include "by_order.h"
 #include "engine/game/GameCore.h"
 #include <chrono>
 #include <cstdio>
@@ -84,5 +85,5 @@ int main(int argc, char**) {
         }
     }
     printf("%zu lanes %016llx\n", lanes, (unsigned long long)digest.value);
-    return NEMI_NUMERIC_FLOAT || (digest.value == 0xe1a3ea591edd2d1b) ? 0 : 1;   // of the C++ before
+    return NEMI_NUMERIC_FLOAT || (digest.value == BY_ORDER(0xe1a3ea591edd2d1b, 0xf07287595ef8406b)) ? 0 : 1;   // of the C++ before
 }

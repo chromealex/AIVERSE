@@ -1,5 +1,6 @@
 // Store, ads, analytics and the other services of a game: what their plugins are told and how the answers are read, with the digest
 // of the C++ before the move.
+#include "by_order.h"
 #include "engine/platform/PluginJson.h"
 #include "engine/platform/Plugins.h"
 #include "engine/services/Ads.h"
@@ -193,5 +194,5 @@ int main() {
     if (std::getenv("NEMI_SERVICES_TRACE")) std::fputs(heard.c_str(), stdout);
     std::printf("services: %zu bytes, %016llx\n", heard.size(), static_cast<unsigned long long>(digest));
     std::fflush(stdout);
-    NEMI_TEST_CHECK(digest == 0xcd4002c9c01fa147ull);
+    NEMI_TEST_CHECK(digest == BY_ORDER(0xcd4002c9c01fa147ull, 0xc2df522d70defb5cull));
 }

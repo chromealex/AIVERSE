@@ -226,7 +226,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   several live panels work (see X6c below).
 - GPU-TWIN: exempt (presentation glue), catalog row `xr.panel_view`.
 - Demo: `demos/xr-room` panel with a Reset cubes button; build.sh packs engine/assets/fonts/ui.ttf and
-  engine/assets/ui (UiKeyboard loads keyboard.rml at init) under /xr and strips the output path from the loader.
+  engine/assets/ui (UiLayer loads keyboard.rml at init) under /xr and strips the output path from the loader.
 - Checks: `xr_panel_view` PASS (GCC -Werror -pedantic, Fixed and float); root ctest `xr_` 10/10;
   `demos/xr-room/check.cjs` PASS (left laser presses the button once at frame ~176). NOT RUN: real headset,
   Metal (flip path), finger poke on a device.

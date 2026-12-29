@@ -60,7 +60,7 @@ fn _finite(x: f32) -> bool = x-x==0.0
 
 fn _unit(x: f32) -> bool = x>=0.0&&x<=1.0
 
-fn _ground(c: CastCover) -> profile.MacroMaterial {
+fn ground(c: CastCover) -> profile.MacroMaterial {
 	var p = profile.plain()
 	p.mode = profile.MacroMode.Granular
 	p.relief = c.tall
@@ -105,7 +105,7 @@ fn check(covers: [CastCover], pictures: [CastPicture], levels: [CastLevel], reli
 			if special>MOST_SPECIAL||c.source<0||c.source>=reliefs { return -1 }
 		} else if c.kind==GRAINS {
 			special += 1
-			if special>MOST_SPECIAL||!rays.ray_grains(_ground(c)) { return -1 }
+			if special>MOST_SPECIAL||!rays.ray_grains(ground(c)) { return -1 }
 			if !_one(c.ua, c.cell)||!_one(c.ub, c.cell)||!_one(c.uc, c.cell) { return -1 }
 		} else {
 			if c.source<0||c.source>=len(pictures)||!_unit(c.base)||!_unit(c.cutoff) { return -1 }
@@ -142,7 +142,7 @@ fn charts(covers: [CastCover], tris: [gi_tree.GiTri], reliefs: [CastRelief], who
 		if c.kind==PICTURE { continue }
 		let t = tris[c.at]
 		if c.kind==GRAINS {
-			if !rays.good_triangle(_ground(c), _xyz(t.a), _xyz(t.b), _xyz(t.c), c.ua, c.ub, c.uc) { return up }
+			if !rays.good_triangle(ground(c), _xyz(t.a), _xyz(t.b), _xyz(t.c), c.ua, c.ub, c.uc) { return up }
 			up.grains_up = max(up.grains_up, 2.0*c.tall)
 			up.grains += 1
 		} else {
@@ -338,7 +338,7 @@ impl gi_tree.Skin for CastSkin {
 		}
 		if v.kind==GRAINS {
 			let t = s.tris[at]
-			return rays.to_grains(_ground(v), rays.TriangleRay { a: _xyz(t.a), b: _xyz(t.b), c: _xyz(t.c), way: s.way, ua: v.ua, ub: v.ub, uc: v.uc, u: b, v: c, at: distance, most: s.limit, wide: s.wide, wide_far: s.wide_far })
+			return rays.to_grains(ground(v), rays.TriangleRay { a: _xyz(t.a), b: _xyz(t.b), c: _xyz(t.c), way: s.way, ua: v.ua, ub: v.ub, uc: v.uc, u: b, v: c, at: distance, most: s.limit, wide: s.wide, wide_far: s.wide_far })
 		}
 		let two = f64(b)
 		let three = f64(c)

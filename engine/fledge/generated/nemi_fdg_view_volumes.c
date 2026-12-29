@@ -149,7 +149,7 @@ static inline int32_t f_create_buffer(S_gpu_Gpu * v0, int32_t v1, int64_t v2, in
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 void * t_2 = v0->f0;
-tn_arr * t_3 = tn_del_arr_new(0, 3, 8, 5132, 92073361553);
+tn_arr * t_3 = tn_del_arr_new(0, 3, 8, 5143, 92073361553);
 ((int64_t *)t_3->p)[0] = ((int64_t)((int64_t)v1));
 ((int64_t *)t_3->p)[1] = ((int64_t)((int64_t)v3));
 ((int64_t *)t_3->p)[2] = v2;
@@ -176,7 +176,7 @@ char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 void * t_2 = v0->f0;
 int64_t t_3 = f_address_gpu(v1);
-tn_arr * t_4 = tn_del_arr_new(0, 1, 8, 5132, 92073361656);
+tn_arr * t_4 = tn_del_arr_new(0, 1, 8, 5143, 92073361656);
 ((int64_t *)t_4->p)[0] = ((int64_t)((int64_t)v2));
 void * t_5 = f_nothing_gpu();
 int64_t t_6 = f_make_gpu(t_2, 9, t_3, t_4, t_5, INT64_C(0), v3);
@@ -1202,9 +1202,11 @@ fl_str nemi_fdg_gas_gpu_step(void *door, fl_arr_u32 parts, fl_arr_long now, fl_a
 fl_str nemi_fdg_gas_gpu_clear(void *door, fl_arr_u32 parts, fl_arr_long now, fl_arr_u32 walls, fl_arr_f32 box, int32_t n, int32_t rounds, fl_arr_f32 sources, fl_arr_f32 once, float seconds);
 fl_str nemi_fdg_gas_gpu_give(void *door, fl_arr_u32 parts, fl_arr_long now, fl_arr_f32 box, int32_t n, int32_t states, int64_t slots, float smoke, float heat, float fuel);
 __attribute__((visibility("default"))) int64_t nemi_fdg_gas_gpu_bytes(int64_t fl_a0) {
-	tn_lib_ok();
-	int64_t x = f_gas_gpu_bytes((int64_t)(fl_a0));
-	return (int64_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int64_t x = f_gas_gpu_bytes((int64_t)(fl_a0));
+		return (int64_t)(x);
+	}
 }
 __attribute__((visibility("default"))) bool nemi_fdg_gas_gpu_make(void *fl_a0, int64_t fl_a1, void *fl_a2, fl_arr_u32 fl_a3) {
 	tn_lib_frame fr;

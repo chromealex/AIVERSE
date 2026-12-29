@@ -74,7 +74,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number whole(int n) 
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number op_sub(S1_Number a, S1_Number b) {
-    return _number(a.low - b.low, a.high - b.high - select(uint(0), uint(1), a.low < b.low));
+    return _number(a.low - b.low, (a.high - b.high) - select(uint(0), uint(1), a.low < b.low));
 }
 
 )"),
@@ -168,7 +168,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number _up16(S1_Numb
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number op_add(S1_Number a, S1_Number b) {
     uint low = a.low + b.low;
-    return _number(low, a.high + b.high + select(uint(0), uint(1), low < a.low));
+    return _number(low, (a.high + b.high) + select(uint(0), uint(1), low < a.low));
 }
 
 )"),

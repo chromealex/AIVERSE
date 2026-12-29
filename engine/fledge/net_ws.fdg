@@ -10,6 +10,8 @@ extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
 
 extern fn _tell(to: ptr, from: [int], n: long) = "memcpy"
 
+extern fn _is_nowhere(p: ptr) -> bool = "fdg_c_is_null"
+
 // What the host does: (what, p, n).
 enum WsAsk {
 	REACHED // a client: 1 if the socket is connected, 0 not yet, -1 it failed
@@ -99,13 +101,19 @@ fn _box() -> Box = Box { row: _row(), sizes: [], first: 0, last: 0, part: 0 }
 
 // `key`: of a client, "" for a server. `masks`: where a client's masks begin. `dead`: there is no socket.
 fn open(ask: fn(WsAsk, ptr, long) -> long, host, path, key: str, masks: long, dead: bool, facts: ptr) -> fn(WsOp, long, ptr) -> long {
+	let e = new_end(ask, host, path, key, masks, dead, facts)
+	return (op, x, p) => call(e, op, x, p)
+}
+
+// `facts` may be nowhere: the end has them in `facts`.
+fn new_end(ask: fn(WsAsk, ptr, long) -> long, host, path, key: str, masks: long, dead: bool, facts: ptr) -> WsEnd {
 	let e = WsEnd {
 		ask, server: key=="", host: host+"", path: path+"", key: key+"", masks, phase: key=="" ? SHAKING : REACHING, state: dead ? CLOSED : CONNECTING,
 		came: _row(), goes: _row(), inbox: _box(), early: _box(), partial: 0, begun: false, started: 0, heard: 0, pinged: 0, asked: 0, round: 0,
 		word: array(8, 0), good: [false], facts: array(FACTS, 0), out: facts
 	}
 	_facts(e)
-	return (op, x, p) => _call(e, op, x, p)
+	return e
 }
 
 fn _facts(e: WsEnd) {
@@ -113,10 +121,10 @@ fn _facts(e: WsEnd) {
 	e.facts[STATE] = e.state
 	e.facts[SIZE] = b.first<b.last ? b.sizes[b.first] : -1
 	e.facts[ROUND] = e.round
-	_tell(e.out, e.facts, 4*FACTS)
+	if !_is_nowhere(e.out) { _tell(e.out, e.facts, 4*FACTS) }
 }
 
-fn _call(e: WsEnd, op: WsOp, x: long, p: ptr) -> long {
+fn call(e: WsEnd, op: WsOp, x: long, p: ptr) -> long {
 	match op {
 		WsOp.SAY => {
 			if e.state!=CLOSED { _say(e, int(x), p) }

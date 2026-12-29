@@ -355,6 +355,9 @@ Networks: 17 of `tests/neural/fixtures` with four settings and random numbers gi
 bytes to a device that runs the kernels on the processor, sometimes refuses a call and sometimes gives back a wrong bit (340 cases; 2 differ on purpose: after
 a refusal `GPU` asks the device again instead of going to the processor in silence). Entities with networks are the same in both number modes.
 
+Hits, weapons, shots, a shooting range, impacts in order, bags and the motion of characters as systems on `ecs_world.fdg`: 1,800 random matches in each number
+mode (about 55,000 ticks), the same components, queues, saves, sums and calls after every tick, with damaged saves and settings that make no sense.
+
 - `engine/neural/GpuNeural.h`: `neural_gpu.fdg`
 - `engine/neural/NeuralDataset.cpp`: `neural_examples.fdg`
 - `engine/neural/NeuralDataset.h`: `neural_examples.fdg`
@@ -370,6 +373,7 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/neural/NeuralSession.h`: `neural_session.fdg`
 - `engine/neural/OnnxReader.cpp`: `neural_onnx.fdg`
 - `engine/neural/OnnxReader.h`: `neural_onnx.fdg`
+- `engine/animation/AnimationPlayback.h`: `anim_play.fdg`
 - `engine/animation/capture/CaptureSkeleton.h`: `capture_take.fdg`
 - `engine/animation/capture/LandmarkSets.h`: `capture_file.fdg`
 - `engine/animation/capture/LandmarkJson.h`: `capture_take.fdg`
@@ -411,6 +415,21 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/mechanics/GpuUmbra.h`: `mechanic_gpu.fdg`
 - `engine/mechanics/GpuResonance.h`: `mechanic_gpu.fdg`
 - `engine/mechanics/GpuPolaris.h`: `mechanic_gpu.fdg`
+- `engine/mechanics/EcsMechanicSystems.h`: `ecs_world.fdg`
+- `engine/mechanics/EcsDamageSystems.h`: `hit_points.fdg`
+- `engine/mechanics/EcsTimedMechanics.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsWeaponLaunchSystems.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsProjectileSystems.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsKinematicProjectileSystems.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsHitscanSystems.h`: `hitscan.fdg`
+- `engine/mechanics/EcsSweepQuerySystems.h`: `hitscan.fdg`
+- `engine/mechanics/EcsHitscanResolutionSystems.h`: `hitscan.fdg`
+- `engine/mechanics/EcsReactiveTargets.h`: `shooting_range.fdg`
+- `engine/mechanics/EcsOrderedImpactSystems.h`: `impact_queue.fdg`
+- `engine/mechanics/EcsLocomotionSystems.h`: `motion_world.fdg`
+- `engine/mechanics/Locomotion.h`: `motion_world.fdg`
+- `libraries/include/nemilib/mechanics/EcsImpactQueueSystems.h`: `impact_queue.fdg`
+- `libraries/include/nemilib/mechanics/EcsInventorySystems.h`: `carried.fdg`
 - `engine/physis/Physis.h`: `nature_world.fdg`
 - `engine/physis/PhysisIntegration.h`: `nature_world.fdg`
 - `engine/physis/PhysisClimate.h`: `nature_world.fdg`
@@ -463,10 +482,32 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/world/PhysisPlanetSnowBridge.h`: `game/planet_snow_world.fdg`
 - `engine/world/PhysisPlanetSnowContacts.h`: `game/planet_snow_world.fdg`
 - `engine/world/PhysisPlanetSnowIntegration.h`: `game/planet_snow_world.fdg`
+- `engine/world/PhysisNaturePresentation.h`: `nature_frame.fdg`
+- `engine/world/PhysisNatureGrass.h`: `nature_frame.fdg`
+- `engine/world/PhysisWeatherPresentation.h`: `nature_eye.fdg`
+- `engine/world/PhysisSkyBridge.h`: `nature_eye.fdg`
+- `engine/world/PhysisNatureFallHost.h`: `nature_falls.fdg`
+- `engine/world/PhysisTerraWeaveFallBridge.h`: `nature_falls.fdg`
+- `engine/world/PhysisNatureRuntime.h`: `nature_runtime.fdg`
+- `engine/world/PhysisNatureRuntimeConfig.h`: `nature_places.fdg`
+- `engine/world/PhysisNatureFxHost.h`: `nature_runtime.fdg`
+- `engine/world/PhysisNatureAudioHost.h`: `nature_runtime.fdg`
+- `engine/world/PhysisNatureCues.h`: `nature_cues.fdg`
+- `engine/world/PhysisTornadoCues.h`: `nature_cues.fdg`
+- `engine/world/NereidPhysisWindBridge.h`: `nature_runtime.fdg`
+- `engine/world/fledge/NatureView.cpp`: `nature_frame.fdg`
+- `engine/world/fledge/SeenWeather.cpp`: `nature_eye.fdg`
+- `engine/world/fledge/NatureFalls.cpp`: `nature_falls.fdg`
 
 PHYSIS above: one program held the old C++ simulation and the new world, gave both the same random options or maps, pieces, places and questions, and compared all
 saved bytes, moves, damage and answers after every tick: about 700 worlds in fixed point and in float, no difference. `nature_map.fdg` gives the fields of a map with
 `trackedFields` to whoever keeps the list of runtime fields (`PhysisRuntimeFields.h`), which has not moved. Times were not taken.
+
+What a client sees of nature and the plants that wind breaks, the same way: 308 random worlds in both number modes, some 7,000 ticks, with frames, weather for the
+eye, clouds, all calls to effects, voices, plants, water and sky, the ledger of falls, repairs, bodies that a lab program made up, and damaged saves. No difference.
+One was left out: a camera at a place that is not a number, where the C++ asked the C library what is undefined. Hosts give `nature_runtime.fdg` their effects,
+voices, scenery and sky as functions; the owner of the land gives `nature_falls.fdg` its plants. Still in C++: putting the built-in sounds into a bank
+(`addPhysisNatureSounds`), it goes with the bank, and `PhysisNereidNatureBridge.h`, which waits for the water contacts of NEREID.
 
 FRACTURE and SHATTER the same way: 230 random worlds (walls with children, bonds, hits, blasts, splits, bodies, poses from outside, answers to news, entities that
 vanish, parts of saves with broken bytes) in both number modes, some 9,000 ticks: the same saves and answers. `world_saves.fdg` has the parts of a save for all

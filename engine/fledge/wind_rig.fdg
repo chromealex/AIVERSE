@@ -8,7 +8,7 @@ const SAMPLES = 32 // of a curve, a byte each
 const DEPTH = 4 // parts of a chain that count
 const NO_PART = 65535
 const LEVEL_MASK = -1
-const _WIDTH = 64
+const WIDTH = 64
 const _ROUND: f32 = 6.2831855
 
 value struct SwayPart {
@@ -180,7 +180,7 @@ fn _steps(metres, scale: f32) -> int {
 
 // Rows of the picture for so many parts.
 fn rows(parts: int) -> int {
-	return (1+parts*4+_WIDTH-1)/_WIDTH
+	return (1+parts*4+WIDTH-1)/WIDTH
 }
 
 fn _word(low, high: int) -> long {

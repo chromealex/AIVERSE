@@ -219,7 +219,7 @@ static inline uint8_t f__owns_graph_pool(S_graph_pool_Source * v0, int32_t v1);
 static tn_arr * f__groups_of(S_graph_pool_Source * v0);
 static inline uint8_t f__has_look_graph_pool(S_graph_pool_Pool * v0, S_graph_pool_Source * v1);
 static inline uint8_t f__set_look_graph_pool(S_graph_pool_Pool * v0, int32_t v1, int64_t v2, S_vec4 v3);
-static inline uint8_t f_is_shown(S_graph_pool_Pool * v0);
+static inline uint8_t f_is_shown_graph_pool(S_graph_pool_Pool * v0);
 static inline uint8_t f__paint_graph_pool(S_graph_pool_Pool * v0);
 static void f_draw_graph_pool(S_graph_pool_Pool * v0);
 static inline uint8_t f_redraw(S_graph_pool_Pool * v0);
@@ -254,39 +254,39 @@ static inline float f_shader_fn_clamp_float_float_float(float v0, float v1, floa
 static inline float f_shader_at_vec4(S_vec4 v0, int32_t v1);
 static inline S_vec3 f_shader_add_vec3_vec3(S_vec3 v0, S_vec3 v1);
 static inline int64_t f_graph_pool_of_lambda(void * v0, uint8_t v1, void * v2, int64_t v3, int64_t v4, void * v5);
-struct c_mesh_reduce_949 { int32_t * p_361; tn_u8 *o_361; tn_arr * v3; };
-static void w_mesh_reduce_855(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_949 *c = c_;
-int32_t * p_361 = c->p_361; tn_u8 *o_361 = c->o_361;
+struct c_mesh_reduce_947 { int32_t * p_347; tn_u8 *o_347; tn_arr * v3; };
+static void w_mesh_reduce_853(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_947 *c = c_;
+int32_t * p_347 = c->p_347; tn_u8 *o_347 = c->o_347;
 tn_arr * v3 = c->v3;
 int32_t v14;
-for (int64_t i_361 = lo; i_361 < hi; i_361++) {
-v14 = p_361[i_361];
-int32_t t_362 = v3->len;
-uint8_t t_363 = (v14 < t_362);
-if (t_363) {
-int64_t t_364 = (int64_t)v14;
-if (__builtin_expect((uint64_t)t_364 >= (uint64_t)v3->len, 0)) tn_panic(1, 16793994229, t_364, v3->len);
-uint8_t t_365 = ((tn_u8 *)v3->p)[t_364];
-t_363 = t_365;
+for (int64_t i_347 = lo; i_347 < hi; i_347++) {
+v14 = p_347[i_347];
+int32_t t_348 = v3->len;
+uint8_t t_349 = (v14 < t_348);
+if (t_349) {
+int64_t t_350 = (int64_t)v14;
+if (__builtin_expect((uint64_t)t_350 >= (uint64_t)v3->len, 0)) tn_panic(1, 16793994229, t_350, v3->len);
+uint8_t t_351 = ((tn_u8 *)v3->p)[t_350];
+t_349 = t_351;
 }
-if (!t_363) { *acc = 1; return; }
+if (!t_349) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_950 { int32_t * p_366; int64_t *o_366; S_graph_pool_Pool * v0; };
-static void w_mesh_reduce_856(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_950 *c = c_;
-int32_t * p_366 = c->p_366; int64_t *o_366 = c->o_366;
+struct c_mesh_reduce_948 { int32_t * p_352; int64_t *o_352; S_graph_pool_Pool * v0; };
+static void w_mesh_reduce_854(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_948 *c = c_;
+int32_t * p_352 = c->p_352; int64_t *o_352 = c->o_352;
 S_graph_pool_Pool * v0 = c->v0;
 int32_t v6;
-for (int64_t i_366 = lo; i_366 < hi; i_366++) {
-v6 = p_366[i_366];
-tn_arr * t_367 = v0->f16;
-int64_t t_368 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t_368 >= (uint64_t)t_367->len, 0)) tn_panic(1, 16793994309, t_368, t_367->len);
-S_graph_pool_Source * t_369 = ((S_graph_pool_Source * *)t_367->p)[t_368];
-int64_t t_370 = t_369->f23;
-o_366[i_366] = t_370;
+for (int64_t i_352 = lo; i_352 < hi; i_352++) {
+v6 = p_352[i_352];
+tn_arr * t_353 = v0->f16;
+int64_t t_354 = (int64_t)v6;
+if (__builtin_expect((uint64_t)t_354 >= (uint64_t)t_353->len, 0)) tn_panic(1, 16793994309, t_354, t_353->len);
+S_graph_pool_Source * t_355 = ((S_graph_pool_Source * *)t_353->p)[t_354];
+int64_t t_356 = t_355->f23;
+o_352[i_352] = t_356;
 }
 }
 static tn_str * f_pool_text_view_graph_pool(int32_t v0) {
@@ -613,9 +613,9 @@ v1 = (v1 + INT64_C(1));
 return v1;
 }
 static inline S_graph_pool_Rules * f__empty_rules(void) {
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5128, 16793993497);
-tn_arr * t_2 = tn_del_arr_new(0, 0, 4, 5131, 16793993497);
-tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5131, 16793993497);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5139, 16793993497);
+tn_arr * t_2 = tn_del_arr_new(0, 0, 4, 5142, 16793993497);
+tn_arr * t_3 = tn_del_arr_new(0, 0, 4, 5142, 16793993497);
 S_graph_pool_Rules * t_4 = tn_alloc(sizeof(S_graph_pool_Rules));
 t_4->f0 = 0;
 t_4->f1 = t_1;
@@ -710,19 +710,19 @@ tn_arr * t_18 = tn_arr_new(0, 8, 16793993516);
 #else
 tn_arr * t_18 = tn_arr_new(0, 4, 16793993516);
 #endif
-tn_arr * t_19 = tn_del_arr_new(0, 0, 4, 5128, 16793993516);
+tn_arr * t_19 = tn_del_arr_new(0, 0, 4, 5139, 16793993516);
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_20 = tn_arr_new(0, 8, 16793993516);
 #else
 tn_arr * t_20 = tn_arr_new(0, 4, 16793993516);
 #endif
-tn_arr * t_21 = tn_del_arr_new(0, 0, 1, 5135, 16793993516);
+tn_arr * t_21 = tn_del_arr_new(0, 0, 1, 5146, 16793993516);
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_22 = tn_arr_new(0, 8, 16793993517);
 #else
 tn_arr * t_22 = tn_arr_new(0, 4, 16793993517);
 #endif
-tn_arr * t_23 = tn_del_arr_new(0, 0, 4, 5128, 16793993517);
+tn_arr * t_23 = tn_del_arr_new(0, 0, 4, 5139, 16793993517);
 S_graph_pool_Pool * t_24 = tn_alloc(sizeof(S_graph_pool_Pool));
 t_24->f0 = t_9;
 t_24->f1 = t_10;
@@ -830,7 +830,7 @@ int64_t t_4 = (int64_t)0;
 int64_t t_5 = f__live_groups(v0);
 if (__builtin_expect((uint64_t)t_4 >= (uint64_t)t_3->len, 0)) tn_panic(1, 16793993537, t_4, t_3->len);
 ((int64_t *)t_3->p)[t_4] = t_5;
-tn_arr * t_6 = tn_del_arr_new(0, 0, 4, 5128, 16793993538);
+tn_arr * t_6 = tn_del_arr_new(0, 0, 4, 5139, 16793993538);
 v1 = t_6;
 tn_arr * t_7 = v0->f12;
 tn_arr * t_8 = t_7;
@@ -852,7 +852,7 @@ if (__builtin_expect(v1->len == v1->cap, 0)) tn_grow(v1, 4);
 
 
 tn_sort(v1, 4);
-tn_arr * t_13 = tn_del_arr_new(ks, 0, 4, 5128, 16793993543);
+tn_arr * t_13 = tn_del_arr_new(ks, 0, 4, 5139, 16793993543);
 v3 = t_13;
 tn_arr * t_14 = v1;
 for (int64_t it_14 = 0; it_14 < t_14->len; it_14++) { 
@@ -1291,11 +1291,11 @@ S_vec3 t_9 = f_shader_new_vec3_float((0.0f));
 S_vec3 t_10 = f_shader_new_vec3_float((0.0f));
 S_vec3 t_11 = f_shader_new_vec3_float_float_float((0.0f), (1.0f), (0.0f));
 S_vec4 t_12 = f_shader_new_vec4_float((1.0f));
-tn_arr * t_13 = tn_del_arr_new(0, 0, 8, 5132, 16793993641);
+tn_arr * t_13 = tn_del_arr_new(0, 0, 8, 5143, 16793993641);
 S_vec4 t_14 = f_shader_new_vec4_float((1.0f));
 S_vec3 t_15 = f_shader_new_vec3_float((0.0f));
-tn_arr * t_16 = tn_del_arr_new(0, 0, 4, 5128, 16793993642);
-tn_arr * t_17 = tn_del_arr_new(0, 0, 4, 5131, 16793993642);
+tn_arr * t_16 = tn_del_arr_new(0, 0, 4, 5139, 16793993642);
+tn_arr * t_17 = tn_del_arr_new(0, 0, 4, 5142, 16793993642);
 S_graph_pool_Source * t_18 = tn_alloc(sizeof(S_graph_pool_Source));
 t_18->f0 = v1;
 t_18->f1 = t_5;
@@ -1453,7 +1453,7 @@ v2->f4 = 0;
 v2->f5 = 0;
 v2->f2 = INT64_C(0);
 v2->f7 = INT64_C(0);
-tn_arr * t_4 = tn_del_arr_new(ks, 0, 8, 5132, 16793993681);
+tn_arr * t_4 = tn_del_arr_new(ks, 0, 8, 5143, 16793993681);
 v2->f21 = t_4;
 v2->f23 = INT64_C(0);
 v2->f24 = INT64_C(1);
@@ -1464,7 +1464,7 @@ v2->f27 = 0;
 v2->f28 = 0;
 v2->f30 = 0;
 v2->f32 = (-1);
-tn_arr * t_6 = tn_del_arr_new(ks, 0, 4, 5128, 16793993690);
+tn_arr * t_6 = tn_del_arr_new(ks, 0, 4, 5139, 16793993690);
 v2->f33 = t_6;
 v2->f35 = 0;
 v2->f9 = 0;
@@ -1613,7 +1613,7 @@ int64_t t_7 = f__tell_graph_pool(v0, 14, v2, INT64_C(0));
 }
 
 
-tn_arr * t_8 = tn_del_arr_new(ks, 0, 8, 5132, 16793993733);
+tn_arr * t_8 = tn_del_arr_new(ks, 0, 8, 5143, 16793993733);
 v1->f21 = t_8;
 }
 tn_arr * t_9 = v0->f1;
@@ -2197,7 +2197,7 @@ tn_arr * t_12 = v1->f21;
 int32_t t_13 = t_12->len;
 int32_t t_14 = v1->f22;
 if ((t_13 >= t_14)) {
-tn_arr * t_15 = tn_del_arr_new(ks, 0, 8, 5132, 16793993856);
+tn_arr * t_15 = tn_del_arr_new(ks, 0, 8, 5143, 16793993856);
 v4 = t_15;
 tn_arr * t_16 = v1->f21;
 tn_arr * t_17 = t_16;
@@ -2439,7 +2439,7 @@ continue;
 }
 uint8_t t_36 = v5->f35;
 if (t_36) {
-tn_arr * t_37 = tn_del_arr_new((ks ? ks : &sv0), 0, 4, 5128, 16793993923);
+tn_arr * t_37 = tn_del_arr_new((ks ? ks : &sv0), 0, 4, 5139, 16793993923);
 v6 = t_37;
 tn_arr * t_38 = v5->f33;
 tn_arr * t_39 = t_38;
@@ -3132,7 +3132,7 @@ float t_77 = v1->f13.f0;
 float t_78 = v1->f13.f1;
 float t_79 = v1->f13.f2;
 float t_80 = v1->f13.f3;
-tn_arr * t_81 = tn_del_arr_new(0, 10, 4, 5131, 16793994058);
+tn_arr * t_81 = tn_del_arr_new(0, 10, 4, 5142, 16793994058);
 ((float *)t_81->p)[0] = (0.0f);
 ((float *)t_81->p)[1] = (0.0f);
 ((float *)t_81->p)[2] = (0.0f);
@@ -3528,11 +3528,11 @@ int32_t t_3 = v0->f8;
 t_2 = (t_3 < 0);
 }
 if (t_2) {
-tn_arr * t_4 = tn_del_arr_new(0, 0, 4, 5128, 16793994131);
+tn_arr * t_4 = tn_del_arr_new(0, 0, 4, 5139, 16793994131);
 return t_4;
 }
 int32_t t_5 = v0->f8;
-tn_arr * t_6 = tn_del_arr_new(0, 1, 4, 5128, 16793994132);
+tn_arr * t_6 = tn_del_arr_new(0, 1, 4, 5139, 16793994132);
 ((int32_t *)t_6->p)[0] = t_5;
 v1 = t_6;
 tn_arr * t_7 = v0->f33;
@@ -3544,7 +3544,7 @@ for (int64_t it_8 = 0; it_8 < t_8->len; it_8++) { tn_release(m_9); tn_del_round(
 v2 = ((int32_t *)t_8->p)[it_8];
 uint8_t t_11 = tn_index_i32(v1, (int64_t)((int64_t)v2)) >= 0;
 if (t_11) {
-tn_arr * t_12 = tn_del_arr_new(&sv0, 0, 4, 5128, 16793994134);
+tn_arr * t_12 = tn_del_arr_new(&sv0, 0, 4, 5139, 16793994134);
 tn_arr * t_13 = t_12;
 tn_side_exit(&sv0);
 tn_arr * t_14 = t_13;
@@ -3562,7 +3562,7 @@ if ((t_15 >= 0)) {
 int32_t t_16 = v0->f32;
 uint8_t t_17 = tn_index_i32(v1, (int64_t)((int64_t)t_16)) >= 0;
 if (t_17) {
-tn_arr * t_18 = tn_del_arr_new(0, 0, 4, 5128, 16793994138);
+tn_arr * t_18 = tn_del_arr_new(0, 0, 4, 5139, 16793994138);
 return t_18;
 }
 int32_t t_19 = v0->f32;
@@ -3576,7 +3576,7 @@ uint8_t t_22 = (t_21 > (4 + 1));
 switch (t_22) {
 case INT64_C(1):
 {
-tn_arr * t_23 = tn_del_arr_new(0, 0, 4, 5128, 16793994141);
+tn_arr * t_23 = tn_del_arr_new(0, 0, 4, 5139, 16793994141);
 t_20 = t_23;
 break;
 }
@@ -3781,7 +3781,7 @@ v4->f27 = 1;
 uint8_t t_38 = 1;
 tn_release(mark); tn_del_out(dr_1); return t_38;
 }
-static inline uint8_t f_is_shown(S_graph_pool_Pool * v0) {
+static inline uint8_t f_is_shown_graph_pool(S_graph_pool_Pool * v0) {
 S_graph_pool_Source * v1;
 tn_arr * t_1 = v0->f16;
 tn_arr * t_2 = t_1;
@@ -3824,7 +3824,7 @@ int64_t t_3 = (int64_t)20;
 if (__builtin_expect((uint64_t)t_3 >= (uint64_t)t_2->len, 0)) tn_panic(1, 16793994185, t_3, t_2->len);
 ((int64_t *)t_2->p)[t_3] = INT64_C(0);
 v1 = 1;
-uint8_t t_4 = f_is_shown(v0);
+uint8_t t_4 = f_is_shown_graph_pool(v0);
 v2 = (!t_4);
 int32_t t_5;
 uint8_t t_6 = v2;
@@ -4023,8 +4023,8 @@ tn_arr *x_78 = v13;
 int64_t n_78 = x_78->len;
 int32_t *p_78 = x_78->p;
 uint8_t t_78 = 1;
-struct c_mesh_reduce_949 c_mesh_reduce_949 = { p_78, 0, v3 };
-if (tn_par(w_mesh_reduce_855, &c_mesh_reduce_949, sizeof c_mesh_reduce_949, n_78, 7, 1)) {
+struct c_mesh_reduce_947 c_mesh_reduce_947 = { p_78, 0, v3 };
+if (tn_par(w_mesh_reduce_853, &c_mesh_reduce_947, sizeof c_mesh_reduce_947, n_78, 7, 1)) {
 t_78 = !tn_par_any();
 } else {
 for (int64_t i_78 = 0; i_78 < n_78; i_78++) {
@@ -4052,7 +4052,7 @@ tn_release(m_68); tn_del_round(dr_69);
  tn_del_out(dr_69);
 uint8_t t_83 = v1;
 if (t_83) {
-uint8_t t_84 = f_is_shown(v0);
+uint8_t t_84 = f_is_shown_graph_pool(v0);
 t_83 = t_84;
 }
 uint8_t t_85 = t_83;
@@ -4439,7 +4439,7 @@ int32_t v6;
 int64_t v7;
 int32_t v8;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
-tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5128, 16793994304);
+tn_arr * t_1 = tn_del_arr_new(0, 0, 4, 5139, 16793994304);
 v3 = t_1;
 tn_arr * t_2 = v0->f16;
 int32_t t_3 = t_2->len;
@@ -4466,8 +4466,8 @@ int64_t n_9 = x_9->len;
 int32_t *p_9 = x_9->p;
 tn_arr *t_9 = tn_arr_new(n_9, 8, 16793994309);
 int64_t *o_9 = t_9->p;
-struct c_mesh_reduce_950 c_mesh_reduce_950 = { p_9, o_9, v0 };
-if (tn_par(w_mesh_reduce_856, &c_mesh_reduce_950, sizeof c_mesh_reduce_950, n_9, 10, 0)) {
+struct c_mesh_reduce_948 c_mesh_reduce_948 = { p_9, o_9, v0 };
+if (tn_par(w_mesh_reduce_854, &c_mesh_reduce_948, sizeof c_mesh_reduce_948, n_9, 10, 0)) {
 } else {
 for (int64_t i_9 = 0; i_9 < n_9; i_9++) {
 v6 = p_9[i_9];
@@ -4932,7 +4932,7 @@ int64_t t_52 = ((int64_t *)d_36)[t_51];
 }
 
 int64_t t_53 = f__tell_graph_pool(v0, 29, INT64_C(0), INT64_C(0));
-tn_arr * t_54 = tn_del_arr_new(0, 6, 4, 5128, 16793994410);
+tn_arr * t_54 = tn_del_arr_new(0, 6, 4, 5139, 16793994410);
 ((int32_t *)t_54->p)[0] = 18;
 ((int32_t *)t_54->p)[1] = 20;
 ((int32_t *)t_54->p)[2] = 19;
@@ -5156,7 +5156,7 @@ t_26 = t_29;
 break;
 }
 default: {
-tn_arr * t_30 = tn_del_arr_new(0, 0, 4, 5131, 16793994463);
+tn_arr * t_30 = tn_del_arr_new(0, 0, 4, 5142, 16793994463);
 t_26 = t_30;
 break;
 }
@@ -5311,7 +5311,7 @@ break;
 }
 case INT64_C(36):
 {
-uint8_t t_86 = f_is_shown(v0);
+uint8_t t_86 = f_is_shown_graph_pool(v0);
 int64_t t_87 = f_yes_gpu(t_86);
 return t_87;
 break;

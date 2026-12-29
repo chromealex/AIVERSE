@@ -1022,7 +1022,7 @@ fn apply_effect(g: game.Game, e: ability_data.EffectDef, list: int, index: int, 
 	} else if e.kind==ability_data.EffectKind.Script {
 		// deferred to the scripts phase of this tick (never runs inside a system's loop)
 		if g.core.script!=none {
-			outside.script_engine_queue_effect(pairs.the(g.core.script), e, ctx, _targets(g, e, ctx))
+			outside.script_engine_queue_effect(g, pairs.the(g.core.script), e, ctx, _targets(g, e, ctx))
 		}
 	} else if e.kind==ability_data.EffectKind.Area||e.kind==ability_data.EffectKind.Reveal {
 		if list<0 {

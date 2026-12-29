@@ -156,6 +156,10 @@ fn update_texture(g: gpu.Gpu, texture, x, y, w, h: int, data: [u8], pitch: int) 
 
 extern fn _make_floats(door: ptr, op: int, a: long, row: [long], data: [f32], bytes: long, label: str) -> long = "nemi_gpu_make"
 
+fn create_floats(g: gpu.Gpu, d: TextureDesc, data: [f32]) -> int {
+	return int(_make_floats(g.door, CREATE_TEXTURE, 0, _texture_cells(d, 4*long(len(data))), data, 4*long(len(data)), d.label))
+}
+
 // The same for pixels of floats.
 fn update_floats(g: gpu.Gpu, texture, x, y, w, h: int, data: [f32], pitch: int) {
 	_make_floats(g.door, UPDATE_TEXTURE, texture, [0, x, y, w, h, pitch], data, 4*long(len(data)), "")

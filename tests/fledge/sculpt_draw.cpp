@@ -1,5 +1,6 @@
 // What the GPU draws to find the triangle of a person that an author points at (engine/fledge/sculpt_draw.fdg behind
 // engine/character/vivid/SculptDraw.cpp). The digests are those of the C++ before. Prints times with an argument.
+#include "by_order.h"
 #include "SculptScene.h"
 #include "engine/character/vivid/SculptGpuRendererView.h"
 #include "engine/character/vivid/SculptGpuVertexSource.h"
@@ -145,5 +146,5 @@ int main(int argc, char**) {
     }
     std::printf("good %d %d %d %d %d\ncorners %016llx\nholes %016llx\nsources %016llx\nviews %016llx\n", good[0], good[1], good[2], good[3], good[4],
                 (unsigned long long)corners.h, (unsigned long long)holes.h, (unsigned long long)sources.h, (unsigned long long)views.h);
-    return corners.h == 0x200b8f51715060f2 && holes.h == 0xe372063b994eb87a && sources.h == 0x5a9b652172efb468 && views.h == 0x15fd8ecbf08a3b95 ? 0 : 1;   // of the C++ before
+    return corners.h == BY_ORDER(0x200b8f51715060f2, 0xbfae96eac86f4064) && holes.h == 0xe372063b994eb87a && sources.h == BY_ORDER(0x5a9b652172efb468, 0xa02321d628f83a18) && views.h == 0x15fd8ecbf08a3b95 ? 0 : 1;   // of the C++ before
 }

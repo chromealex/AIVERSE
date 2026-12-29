@@ -1,5 +1,6 @@
 // Pictures drawn from a description (engine/render/TextureGen.h). The recorded result is that of the C++ that the Fledge code
 // took the place of: it must not change with the platform.
+#include "by_order.h"
 #include "engine/render/TextureGen.h"
 #include <chrono>
 #include <cstdio>
@@ -90,5 +91,5 @@ int main(int argc, char**) {
             generateTexture(Json::parse("{\"size\": 1024, \"pattern\": \"" + name + "\"}"), image);
             std::printf("%s %.1f ms\n", name.c_str(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
         }
-    return argc > 1 || hash == 0x77fd3f6cu ? 0 : 1;
+    return argc > 1 || hash == BY_ORDER(0x77fd3f6cu, 0x1466d83cu) ? 0 : 1;
 }

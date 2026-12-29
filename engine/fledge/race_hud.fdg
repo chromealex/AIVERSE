@@ -1,0 +1,85 @@
+// What a racer sees over the picture (docs/races.md): the countdown, place and lap, the order, "wrong way" and the result.
+//
+// GPU-TWIN and SIMD: exempt: a dozen lines of text.
+use flat_draw as fd
+use game_texts as texts
+use math
+
+// The race as one racer sees it.
+struct RaceSeen {
+	phase: int // 0 before the start, 1 on the way, 2 over
+	racer, winner: long
+	place, racers, lap, laps, checkpoint: int
+	countdown: int // ticks
+	wrong_way, finished: bool
+	order: [long] // racers by their place
+}
+
+value struct RaceRoom {
+	left, top, right: f32 // covered edges of the window
+	list_bottom: f32 // the order ends above it, 0: nothing is there
+}
+
+const _MOST_ROWS = 8
+
+let _dark = fd.rgba(10, 14, 18, 170)
+let _gold = fd.rgba(255, 214, 90, 255)
+let _sun = fd.rgba(255, 236, 120, 255)
+
+fn _none() -> texts.Values = texts.no_values()
+
+fn _placed(r: RaceSeen) -> texts.Values = texts.number(texts.number(_none(), "place", long(r.place)), "racers", long(r.racers))
+
+fn _big(d: fd.FlatDraw, text: str, y: f32, colour: long, scale: f32) {
+	let size = d.size*scale
+	let is = fd.measure(d, size, text)
+	let middle = d.wide/2.0
+	fd.room(d)
+	fd.rect(d, middle-is.wide/2.0-14.0, y-6.0, middle+is.wide/2.0+14.0, y+is.high+6.0, _dark, 6.0)
+	fd.write(d, size, middle-is.wide/2.0, y, colour, text)
+}
+
+fn draw(d: fd.FlatDraw, t: texts.Texts, r: RaceSeen, tick, rate: long, room: RaceRoom) {
+	if r.place!=0 { _place(d, t, r, room) }
+	_order(d, t, r, room)
+	_messages(d, t, r, tick, max(1, rate))
+}
+
+fn _place(d: fd.FlatDraw, t: texts.Texts, r: RaceSeen, room: RaceRoom) {
+	let place = texts.say(t, "race.place", _placed(r))
+	let lap = texts.say(t, "race.lap", texts.number(texts.number(_none(), "lap", long(max(1, r.lap))), "laps", long(r.laps)))
+	let size = d.size*2.2
+	let wide = max(fd.measure(d, size, place).wide, fd.measure(d, size*0.55, lap).wide)
+	let right = d.wide-room.right
+	fd.room(d)
+	fd.rect(d, right-wide-40.0, room.top+14.0, right-14.0, room.top+14.0+size*2.0+18.0, _dark, 6.0)
+	fd.write(d, size, right-wide-27.0, room.top+20.0, _gold, place)
+	fd.write(d, size*0.55, right-wide-27.0, room.top+24.0+size, fd.rgba(220, 228, 236, 255), lap)
+}
+
+fn _order(d: fd.FlatDraw, t: texts.Texts, r: RaceSeen, room: RaceRoom) {
+	let rows = min(len(r.order), _MOST_ROWS)
+	var y = d.high*0.32
+	var size = d.size
+	if room.list_bottom>0.0&&rows>0 {
+		size = min(max((room.list_bottom-room.top-16.0)/f32(rows)-3.0, 8.0), size)
+		y = max(room.top+16.0, min(y, room.list_bottom-f32(rows)*(size+3.0)))
+	}
+	for i in 0..rows {
+		let line = texts.say(t, "race.row", texts.number(texts.number(_none(), "place", long(i)+1), "slot", r.order[i]))
+		fd.write(d, size, 18.0+room.left, y, r.order[i]==r.racer ? _gold : fd.rgba(200, 208, 216, 255), line)
+		y += size+3.0
+	}
+}
+
+fn _messages(d: fd.FlatDraw, t: texts.Texts, r: RaceSeen, tick, rate: long) {
+	let counts = r.countdown
+	if r.phase==0&&counts>0 {
+		_big(d, str((long(counts)+rate-1)/rate), d.high*0.28, _sun, 4.0)
+	} else if r.phase==1&&counts==0&&r.lap<=1&&r.checkpoint==0&&!r.finished&&tick%(rate*2)<rate { _big(d, texts.say(t, "race.go", _none()), d.high*0.28, fd.rgba(120, 255, 140, 255), 3.0) }
+	if r.wrong_way&&!r.finished { _big(d, texts.say(t, "race.wrongWay", _none()), d.high*0.4, fd.rgba(255, 90, 70, 255), 2.4) }
+	if r.phase==2 {
+		let won = r.winner==r.racer&&r.racer!=0
+		_big(d, won ? texts.say(t, "race.won", _none()) : texts.say(t, "race.result", _placed(r)), d.high*0.22, _sun, 2.6)
+	} else if r.finished { _big(d, texts.say(t, "race.finished", texts.number(_none(), "place", long(r.place))), d.high*0.22, _sun, 2.2) }
+}

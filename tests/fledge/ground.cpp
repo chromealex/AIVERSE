@@ -1,5 +1,6 @@
 // The ground of a map in the editor (Ground.h): corners, heights, borders of regions and the top of models. The digest was
 // recorded when 300000 random results were equal to those of the C++ before.
+#include "by_order.h"
 #include "apps/editor/fledge/Ground.h"
 #include "engine/data/Checksums.h"
 #include "engine/render/MeshBuilder.h"
@@ -62,8 +63,8 @@ int main() {
         NEMI_TEST_CHECK(borders.stride > 1 && borders.segments.size() <= 32768);
     }
     const uint32_t made = data::crc32(digest.all);
-    if (made != 0xd531a003u) std::fprintf(stderr, "digest %08x\n", made);
-    NEMI_TEST_CHECK(made == 0xd531a003u);
+    if (made != BY_ORDER(0xd531a003u, 0xa9a2282du)) std::fprintf(stderr, "digest %08x\n", made);
+    NEMI_TEST_CHECK(made == BY_ORDER(0xd531a003u, 0xa9a2282du));
     digest.all.clear();
     for (int turn = 0; turn < 60; ++turn) {
         const int w = 1 + int(random() % 30), h = 1 + int(random() % 30), scale = 1 + int(random() % 3), step = 1 + int(random() % 4);

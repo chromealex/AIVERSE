@@ -61,7 +61,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint sum(uint a, uint b
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Wide op_add(S5_Wide a, S5_Wide b) {
     uint low = a.low + b.low;
-    return S5_Wide{low, a.high + b.high + select(uint(0), uint(1), low < a.low)};
+    return S5_Wide{low, (a.high + b.high) + select(uint(0), uint(1), low < a.low)};
 }
 
 )"),
@@ -95,7 +95,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Wide _half(S5_Wide a
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S5_Wide op_sub(S5_Wide a, S5_Wide b) {
-    return S5_Wide{a.low - b.low, a.high - b.high - select(uint(0), uint(1), a.low < b.low)};
+    return S5_Wide{a.low - b.low, (a.high - b.high) - select(uint(0), uint(1), a.low < b.low)};
 }
 
 )"),

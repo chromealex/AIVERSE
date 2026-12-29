@@ -386,7 +386,7 @@ int64_t t_5 = f_yes_gpu(t_4);
 uint8_t t_6 = v2->f9;
 int64_t t_7 = f_yes_gpu(t_6);
 int32_t t_8 = v2->f10;
-tn_arr * t_9 = tn_del_arr_new(0, 5, 8, 5132, 95126815050);
+tn_arr * t_9 = tn_del_arr_new(0, 5, 8, 5143, 95126815054);
 ((int64_t *)t_9->p)[0] = ((int64_t)t_2);
 ((int64_t *)t_9->p)[1] = ((int64_t)t_3);
 ((int64_t *)t_9->p)[2] = t_5;
@@ -405,12 +405,12 @@ static inline int32_t f_create_shader(S_gpu_Gpu * v0, S_gpu_draw_ShaderDesc * v1
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 int64_t t_2 = f__shader_gpu_draw(v0, 75, v1);
-if (__builtin_expect((int32_t)t_2 != t_2, 0)) tn_panic(17, 95126815055, t_2, 4);
+if (__builtin_expect((int32_t)t_2 != t_2, 0)) tn_panic(17, 95126815059, t_2, 4);
 int32_t t_3 = ((int32_t)t_2);
 tn_release(mark); tn_del_out(dr_1); return t_3;
 }
 static inline S_gpu_draw_PipelineDesc * f_pipeline_desc(int32_t v0, tn_arr * v1, int32_t v2, tn_str * v3) {
-tn_arr * t_1 = tn_del_arr_new(0, 1, 4, 5128, 95126815133);
+tn_arr * t_1 = tn_del_arr_new(0, 1, 4, 5139, 95126815137);
 ((int32_t *)t_1->p)[0] = 0;
 S_gpu_draw_PipelineDesc * t_2 = tn_alloc(sizeof(S_gpu_draw_PipelineDesc));
 t_2->f0 = v0;
@@ -446,7 +446,7 @@ tn_arr * t_4 = v2->f17;
 int32_t t_5 = t_4->len;
 t_3 = (t_5 <= 4);
 }
-if (__builtin_expect(!t_3, 0)) tn_panic(8, 95126815137, 0, 0);
+if (__builtin_expect(!t_3, 0)) tn_panic(8, 95126815141, 0, 0);
 int32_t t_6 = v2->f0;
 int32_t t_7 = v2->f2;
 int32_t t_8 = v2->f3;
@@ -476,7 +476,7 @@ tn_arr * t_31 = v2->f17;
 int32_t t_32 = t_31->len;
 tn_arr * t_33 = v2->f1;
 int32_t t_34 = t_33->len;
-tn_arr * t_35 = tn_del_arr_new(0, 18, 8, 5132, 95126815138);
+tn_arr * t_35 = tn_del_arr_new(0, 18, 8, 5143, 95126815142);
 ((int64_t *)t_35->p)[0] = ((int64_t)t_6);
 ((int64_t *)t_35->p)[1] = ((int64_t)t_7);
 ((int64_t *)t_35->p)[2] = ((int64_t)t_8);
@@ -500,7 +500,7 @@ tn_arr * t_36 = v2->f17;
 tn_arr * t_37 = t_36;
 for (int64_t it_37 = 0; it_37 < t_37->len; it_37++) { 
 v4 = ((int32_t *)t_37->p)[it_37];
-tn_del_alive(v3, 0, 95126815139);
+tn_del_alive(v3, 0, 95126815143);
 if (__builtin_expect(v3->len == v3->cap, 0)) tn_grow(v3, 8);
 ((int64_t *)v3->p)[v3->len++] = ((int64_t)v4);
 }
@@ -511,15 +511,15 @@ tn_arr * t_39 = t_38;
 for (int64_t it_39 = 0; it_39 < t_39->len; it_39++) { 
 v5 = ((S_gpu_draw_Attribute *)t_39->p)[it_39];
 int32_t t_40 = v5.f0;
-tn_del_alive(v3, 0, 95126815141);
+tn_del_alive(v3, 0, 95126815145);
 if (__builtin_expect(v3->len == v3->cap, 0)) tn_grow(v3, 8);
 ((int64_t *)v3->p)[v3->len++] = ((int64_t)t_40);
 int32_t t_41 = v5.f1;
-tn_del_alive(v3, 0, 95126815142);
+tn_del_alive(v3, 0, 95126815146);
 if (__builtin_expect(v3->len == v3->cap, 0)) tn_grow(v3, 8);
 ((int64_t *)v3->p)[v3->len++] = ((int64_t)t_41);
 int32_t t_42 = v5.f2;
-tn_del_alive(v3, 0, 95126815143);
+tn_del_alive(v3, 0, 95126815147);
 if (__builtin_expect(v3->len == v3->cap, 0)) tn_grow(v3, 8);
 ((int64_t *)v3->p)[v3->len++] = ((int64_t)t_42);
 }
@@ -535,7 +535,7 @@ static inline int32_t f_create_pipeline(S_gpu_Gpu * v0, S_gpu_draw_PipelineDesc 
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 int64_t t_2 = f__pipeline_gpu_draw(v0, 78, v1);
-if (__builtin_expect((int32_t)t_2 != t_2, 0)) tn_panic(17, 95126815149, t_2, 4);
+if (__builtin_expect((int32_t)t_2 != t_2, 0)) tn_panic(17, 95126815153, t_2, 4);
 int32_t t_3 = ((int32_t)t_2);
 tn_release(mark); tn_del_out(dr_1); return t_3;
 }
@@ -983,7 +983,7 @@ uint8_t t_16 = v0.f4;
 uint8_t t_17 = v0.f5;
 uint8_t t_18 = v0.f6;
 uint8_t t_19 = v0.f7;
-tn_arr * t_20 = tn_del_arr_new(0, 5, 1, 5135, 15183380535);
+tn_arr * t_20 = tn_del_arr_new(0, 5, 1, 5146, 15183380535);
 ((tn_u8 *)t_20->p)[0] = t_15;
 ((tn_u8 *)t_20->p)[1] = t_16;
 ((tn_u8 *)t_20->p)[2] = t_17;
@@ -1474,7 +1474,7 @@ switch (t_28) {
 case INT64_C(1):
 {
 int32_t t_29 = v6.f2;
-tn_arr * t_30 = tn_del_arr_new(0, 2, 4, 5128, 15183380613);
+tn_arr * t_30 = tn_del_arr_new(0, 2, 4, 5139, 15183380613);
 ((int32_t *)t_30->p)[0] = t_29;
 ((int32_t *)t_30->p)[1] = 3;
 t_26 = t_30;
@@ -1482,7 +1482,7 @@ break;
 }
 default: {
 int32_t t_31 = v6.f2;
-tn_arr * t_32 = tn_del_arr_new(0, 1, 4, 5128, 15183380613);
+tn_arr * t_32 = tn_del_arr_new(0, 1, 4, 5139, 15183380613);
 ((int32_t *)t_32->p)[0] = t_31;
 t_26 = t_32;
 break;
@@ -2474,7 +2474,7 @@ int32_t t_31 = v3->len;
 int32_t t_32 = v4->len;
 int32_t t_33 = v5->len;
 int32_t t_34 = v6->len;
-tn_arr * t_35 = tn_del_arr_new(0, 5, 4, 5128, 15183380801);
+tn_arr * t_35 = tn_del_arr_new(0, 5, 4, 5139, 15183380801);
 ((int32_t *)t_35->p)[0] = t_30;
 ((int32_t *)t_35->p)[1] = (t_31 / 2);
 ((int32_t *)t_35->p)[2] = t_32;
@@ -2947,16 +2947,37 @@ __attribute__((visibility("default"))) LandMade nemi_fdg_land_make(void *fl_a0, 
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_land_may(LandAsk fl_a0) {
-	tn_lib_ok();
-	uint8_t x = f_land_may(fl_in_LandAsk(fl_a0));
-	return ((x) != 0);
+	{
+		tn_lib_ok(); // a short call
+		uint8_t x = f_land_may(fl_in_LandAsk(fl_a0));
+		return ((x) != 0);
+	}
 }
 __attribute__((visibility("default"))) LandWear nemi_fdg_land_look(LandAsk fl_a0, bool fl_a1, bool fl_a2, bool fl_a3) {
-	tn_lib_ok();
-	S_land_passes_LandWear x = f_land_look(fl_in_LandAsk(fl_a0), (uint8_t)((fl_a1) != 0), (uint8_t)((fl_a2) != 0), (uint8_t)((fl_a3) != 0));
-	return fl_out_LandWear(x);
+	{
+		tn_lib_ok(); // a short call
+		S_land_passes_LandWear x = f_land_look(fl_in_LandAsk(fl_a0), (uint8_t)((fl_a1) != 0), (uint8_t)((fl_a2) != 0), (uint8_t)((fl_a3) != 0));
+		return fl_out_LandWear(x);
+	}
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_land_free(fl_arr_LandRoom fl_a0, int64_t fl_a1) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int32_t x = f_land_free(&s0, (int64_t)(fl_a1));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int32_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int32_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -2975,6 +2996,25 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_land_free(fl_arr_LandRoo
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_land_good_mask(LandMask fl_a0, int32_t fl_a1, fl_arr_Ring fl_a2, fl_arr_int fl_a3, fl_arr_BlockDraw fl_a4) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a2.ptr, fl_a2.len) && tn_lib_whole(fl_a3.ptr, fl_a3.len) && tn_lib_whole(fl_a4.ptr, fl_a4.len))) {
+		tn_arr s2 = { (tn_len)fl_a2.len, (tn_len)fl_a2.len, (void *)fl_a2.ptr };
+		tn_arr s3 = { (tn_len)fl_a3.len, (tn_len)fl_a3.len, (void *)fl_a3.ptr };
+		tn_arr s4 = { (tn_len)fl_a4.len, (tn_len)fl_a4.len, (void *)fl_a4.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			uint8_t x = f_land_good_mask(fl_in_LandMask(fl_a0), (int32_t)(fl_a1), &s2, &s3, &s4);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return ((x) != 0);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		bool none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -2997,6 +3037,13 @@ __attribute__((visibility("default"))) bool nemi_fdg_land_good_mask(LandMask fl_
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_land_good_seams(fl_arr_SeamVertex fl_a0, fl_arr_int fl_a1) {
+	if (TN_LIKELY(tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_ok(); // a short call
+		uint8_t x = f_land_good_seams(&s0, &s1);
+		return ((x) != 0);
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
