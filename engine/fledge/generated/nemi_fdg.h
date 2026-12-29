@@ -10564,8 +10564,8 @@ FL_STATIC_ASSERT(offsetof(UnitShadow, lift) == 16);
 FL_STATIC_ASSERT(offsetof(UnitShadow, colour) == 20);
 FL_STATIC_ASSERT(offsetof(UnitShadow, flip_u) == 24);
 FL_STATIC_ASSERT(offsetof(UnitShadow, flip_v) == 28);
-typedef struct UnitClips { float speed; float speed_ref; float fade; int32_t layer; int32_t mask; int32_t loops; int32_t clips; int32_t events; int32_t blends; } UnitClips; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(UnitClips) == 36);
+typedef struct UnitClips { float speed; float speed_ref; float fade; int32_t layer; int32_t mask; int32_t loops; int32_t clips; int32_t events; int32_t blends; int32_t first; } UnitClips; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(UnitClips) == 40);
 FL_STATIC_ASSERT(FL_ALIGNOF(UnitClips) == 4);
 FL_STATIC_ASSERT(offsetof(UnitClips, speed) == 0);
 FL_STATIC_ASSERT(offsetof(UnitClips, speed_ref) == 4);
@@ -10576,6 +10576,7 @@ FL_STATIC_ASSERT(offsetof(UnitClips, loops) == 20);
 FL_STATIC_ASSERT(offsetof(UnitClips, clips) == 24);
 FL_STATIC_ASSERT(offsetof(UnitClips, events) == 28);
 FL_STATIC_ASSERT(offsetof(UnitClips, blends) == 32);
+FL_STATIC_ASSERT(offsetof(UnitClips, first) == 36);
 typedef struct UnitMove { vec3 axis; float amp; float freq; float phase; float spin; float attack; float decay; float fade; float limit; float turn; float speed_ref; int32_t channel; int32_t wave; int32_t by_way; int32_t own_phase; int32_t on; int32_t when; int32_t special; int32_t by_speed; int32_t wheel; } UnitMove; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(UnitMove) == 88);
 FL_STATIC_ASSERT(FL_ALIGNOF(UnitMove) == 4);
@@ -10622,6 +10623,54 @@ FL_STATIC_ASSERT(offsetof(UnitPart, third) == 48);
 FL_STATIC_ASSERT(offsetof(UnitPart, when) == 52);
 FL_STATIC_ASSERT(offsetof(UnitPart, cargo) == 56);
 FL_STATIC_ASSERT(offsetof(UnitPart, fits) == 60);
+typedef struct UnitMotion { vec3 last; vec3 aim; float yaw; float speed; float distance; float turn_rate; float accel; float attack; float hit; float spawn; float death; float cast; float lying; float time0; float time1; float time2; int32_t clip0; int32_t clip1; int32_t clip2; int32_t kind; bool dead; } UnitMotion; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(UnitMotion) == 100);
+FL_STATIC_ASSERT(FL_ALIGNOF(UnitMotion) == 4);
+FL_STATIC_ASSERT(offsetof(UnitMotion, last) == 0);
+FL_STATIC_ASSERT(offsetof(UnitMotion, aim) == 12);
+FL_STATIC_ASSERT(offsetof(UnitMotion, yaw) == 24);
+FL_STATIC_ASSERT(offsetof(UnitMotion, speed) == 28);
+FL_STATIC_ASSERT(offsetof(UnitMotion, distance) == 32);
+FL_STATIC_ASSERT(offsetof(UnitMotion, turn_rate) == 36);
+FL_STATIC_ASSERT(offsetof(UnitMotion, accel) == 40);
+FL_STATIC_ASSERT(offsetof(UnitMotion, attack) == 44);
+FL_STATIC_ASSERT(offsetof(UnitMotion, hit) == 48);
+FL_STATIC_ASSERT(offsetof(UnitMotion, spawn) == 52);
+FL_STATIC_ASSERT(offsetof(UnitMotion, death) == 56);
+FL_STATIC_ASSERT(offsetof(UnitMotion, cast) == 60);
+FL_STATIC_ASSERT(offsetof(UnitMotion, lying) == 64);
+FL_STATIC_ASSERT(offsetof(UnitMotion, time0) == 68);
+FL_STATIC_ASSERT(offsetof(UnitMotion, time1) == 72);
+FL_STATIC_ASSERT(offsetof(UnitMotion, time2) == 76);
+FL_STATIC_ASSERT(offsetof(UnitMotion, clip0) == 80);
+FL_STATIC_ASSERT(offsetof(UnitMotion, clip1) == 84);
+FL_STATIC_ASSERT(offsetof(UnitMotion, clip2) == 88);
+FL_STATIC_ASSERT(offsetof(UnitMotion, kind) == 92);
+FL_STATIC_ASSERT(offsetof(UnitMotion, dead) == 96);
+typedef struct UnitNow { vec3 place; vec3 facing; float seconds; float turn_speed; float wanted; float stride; int32_t state; } UnitNow; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(UnitNow) == 44);
+FL_STATIC_ASSERT(FL_ALIGNOF(UnitNow) == 4);
+FL_STATIC_ASSERT(offsetof(UnitNow, place) == 0);
+FL_STATIC_ASSERT(offsetof(UnitNow, facing) == 12);
+FL_STATIC_ASSERT(offsetof(UnitNow, seconds) == 24);
+FL_STATIC_ASSERT(offsetof(UnitNow, turn_speed) == 28);
+FL_STATIC_ASSERT(offsetof(UnitNow, wanted) == 32);
+FL_STATIC_ASSERT(offsetof(UnitNow, stride) == 36);
+FL_STATIC_ASSERT(offsetof(UnitNow, state) == 40);
+typedef struct UnitStep { int32_t state; int32_t masks0; int32_t masks1; int32_t masks2; bool moving; } UnitStep; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(UnitStep) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(UnitStep) == 4);
+FL_STATIC_ASSERT(offsetof(UnitStep, state) == 0);
+FL_STATIC_ASSERT(offsetof(UnitStep, masks0) == 4);
+FL_STATIC_ASSERT(offsetof(UnitStep, masks1) == 8);
+FL_STATIC_ASSERT(offsetof(UnitStep, masks2) == 12);
+FL_STATIC_ASSERT(offsetof(UnitStep, moving) == 16);
+typedef struct UnitExtra { int32_t clip; int32_t when; float weight; } UnitExtra; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(UnitExtra) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(UnitExtra) == 4);
+FL_STATIC_ASSERT(offsetof(UnitExtra, clip) == 0);
+FL_STATIC_ASSERT(offsetof(UnitExtra, when) == 4);
+FL_STATIC_ASSERT(offsetof(UnitExtra, weight) == 8);
 typedef struct Size { int32_t height; int32_t crown; int32_t branches; int32_t leaves; } Size; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Size) == 16);
 FL_STATIC_ASSERT(FL_ALIGNOF(Size) == 4);
@@ -16310,6 +16359,21 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_UnitMove) == FL_ALIGNOF(int64_t));
 typedef struct { UnitPart *ptr; int64_t len; } fl_arr_UnitPart;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_UnitPart) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_UnitMotion
+#define FL_TYPE_fl_arr_UnitMotion
+typedef struct { UnitMotion *ptr; int64_t len; } fl_arr_UnitMotion;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_UnitMotion) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_UnitStep
+#define FL_TYPE_fl_arr_UnitStep
+typedef struct { UnitStep *ptr; int64_t len; } fl_arr_UnitStep;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_UnitStep) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_UnitExtra
+#define FL_TYPE_fl_arr_UnitExtra
+typedef struct { UnitExtra *ptr; int64_t len; } fl_arr_UnitExtra;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_UnitExtra) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_Sprig
 #define FL_TYPE_fl_arr_Sprig
 typedef struct { Sprig *ptr; int64_t len; } fl_arr_Sprig;
@@ -20917,6 +20981,8 @@ fl_str nemi_fdg_unit_shadow(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_UnitS
 fl_arr_int nemi_fdg_unit_first_models(fl_arr_u8 texts, fl_arr_TextSpot spots, int32_t most);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_unit_kind_name(int32_t kind);
+void nemi_fdg_unit_step(int32_t what, fl_arr_UnitMotion motion, UnitNow now, fl_arr_UnitStep step, fl_arr_UnitClips kinds, fl_arr_f32 numbers, int32_t events, fl_arr_PlayLayer layers, fl_arr_PlayExtra extras, fl_arr_UnitExtra wishes, int32_t count, fl_fn_int__f32 length, int32_t weapon, int32_t node, bool shoots, fl_fn_int__void tell);
+int32_t nemi_fdg_unit_state(UnitMotion motion, int32_t told, bool moving);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_tree_species_texts(void);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

@@ -467,6 +467,35 @@ Microseconds, GCC on Linux; in brackets the ratio with Clang:
 The three slower ones: two run once for a map and pay for the way from `Json` to rows, the third pays 0.06 us a picture for the call. To be measured again with the
 calls of Fledge PR 89.
 
+### How units look and move
+
+`unit_look.fdg` reads the "view" of a type: sizes and colours, the clips for each kind of action, motions without clips, and what is fastened to the nodes of
+a model. `UnitLook.cpp` gives it only the members that it asks for and finds nodes, clips and resources for it; `GameLook.cpp` keeps the loading of models.
+120000 random descriptions gave the same looks and warnings as the old C++, but for two things: a weapon whose model is missing is still checked, so its other
+faults are told too, and a clip without a name is listed among those that a model has.
+
+`unit_motion.fdg` is a frame of one object: turning, speed, state, which clips play, their times (`pose_play.fdg`) and the events of clips. One call does it,
+`UnitMotion.cpp`; with a graph the way comes first and the clips do not play. The state of an object is the memory of Fledge (`GameView::MotionState`).
+8000 random objects of 200 frames each, with events, scripts and weapons, came out the same in every bit as with the old C++.
+
+| Microseconds for an object and frame | C++ before the port | Fledge | Ratio |
+| --- | --- | --- | --- |
+| without clips | 0.034 | 0.084 | 2.4, to do |
+| walks, two clips mixed | 0.087 | 0.167 | 1.9, to do |
+| walks, with events of clips | 0.108 | 0.225 | 2.1, to do |
+
+Objects that stand still and have no clips never get there. To make it faster: one call for all objects of a frame.
+
+Microseconds for a type with everything, GCC on Linux; types are read once:
+
+| | C++ | Fledge | Ratio |
+| --- | --- | --- | --- |
+| sizes and colours | 1.43 | 1.50 | 1.05 |
+| clips | 1.50 | 2.39 | 1.59, to do |
+| motions | 2.41 | 1.85 | 0.77 |
+| what is fastened | 2.45 | 2.92 | 1.19, to do |
+| clips found by their names | 5.31 | 4.15 | 0.78 |
+
 ### Elements that help a player
 
 `overlay_look.fdg` reads the descriptions of rings, grids, lines, bars and labels (block "overlays"), lays the lists of a game over those that every

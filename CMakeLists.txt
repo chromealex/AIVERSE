@@ -3144,7 +3144,7 @@ nemi_game_module(NEMI_GAME_WITH_ROADS "Include the spline road view (map \"roadN
 
 add_library(nemi_game_view STATIC engine/view/game/GameView.cpp engine/view/game/GameTerrain.cpp
     engine/view/game/GameShoreView.cpp engine/view/game/GameGroundCover.cpp engine/view/game/GamePictureStones.cpp engine/view/game/GameLiquids.cpp engine/view/game/GameHeat.cpp engine/view/game/GameGround.cpp
-    engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/fledge/UnitLook.cpp engine/view/game/GameAnimate.cpp
+    engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/fledge/UnitLook.cpp engine/view/fledge/UnitMotion.cpp engine/view/game/GameAnimate.cpp
     engine/view/game/GameViewDraw.cpp engine/view/game/GamePortrait.cpp
     engine/view/game/GameLights.cpp engine/view/fledge/SceneLights.cpp engine/view/game/GameGroundFx.cpp engine/view/fledge/MarkLook.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
     engine/view/game/GameFieldView.cpp engine/view/game/GridSceneView.cpp
