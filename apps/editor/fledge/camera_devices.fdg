@@ -1,0 +1,188 @@
+// What all cameras of Studio share: how a person swapped mouse buttons, sticks and triggers (one saved profile for all of them), gamepads and fingers.
+use input_file as file
+use input_flow as flow
+use input_hands as hands
+use input_names as names
+use studio_binds as binds
+
+const PREVIEW = "PreviewControls" // the context that the saved profile names
+
+// Buttons of a gamepad (engine/platform/Gamepad.h).
+const _Y = 3
+const _LB = 4
+const _RB = 5
+const _BUTTONS = 15
+
+struct Devices {
+	swap_mouse, swap_sticks, swap_triggers: bool
+	pad: [int] // the buttons for up, down and focus
+}
+
+fn devices() -> Devices = Devices { swap_mouse: false, swap_sticks: false, swap_triggers: false, pad: [_RB, _LB, _Y] }
+
+fn look_button(d: Devices) -> int = d.swap_mouse ? binds.MIDDLE : binds.SECOND
+
+fn pan_button(d: Devices) -> int = d.swap_mouse ? binds.SECOND : binds.MIDDLE
+
+fn good(d: Devices) -> bool = all(d.pad, b => b>=0&&b<_BUTTONS)&&binds.differ(d.pad)
+
+const _AXIS_3D = 3
+
+let _sticks: [long] = [401, 402, 405, 406]
+
+let _pad: [long] = [403, 404, 409]
+
+fn _other(out: [file.Rebound], id: long, device, code: int) { push(out, file.Rebound { context: PREVIEW, id, control: names.control(device, code, 0) }) }
+
+// What is not as usual, for the profile.
+fn write(d: Devices, out: [file.Rebound]) {
+	if d.swap_mouse {
+		_other(out, 5, hands.MOUSE_BUTTON, 2)
+		_other(out, 6, hands.MOUSE_BUTTON, 1)
+	}
+	if d.swap_sticks { for i in 0..4 { _other(out, _sticks[i], hands.PAD_AXIS, i^2) } }
+	if d.swap_triggers {
+		_other(out, 407, hands.PAD_AXIS, 5)
+		_other(out, 408, hands.PAD_AXIS, 4)
+	}
+	let usual = devices()
+	for i in 0..3 { if d.pad[i]!=usual.pad[i] { _other(out, _pad[i], hands.PAD_BUTTON, d.pad[i]) } }
+}
+
+// The rows of a profile back again. Half a swap is wrong, and so is a button that does two things.
+fn read(all: [file.Rebound]) -> Devices? {
+	let d = devices()
+	let mouse = [1, 2]
+	let sticks = [0, 1, 2, 3]
+	let triggers = [4, 5]
+	for r in all {
+		if r.context!=PREVIEW||r.control.index!=0 { return none }
+		let device = r.control.device
+		let code = r.control.code
+		if r.id==5||r.id==6 {
+			if device!=hands.MOUSE_BUTTON||code!=1&&code!=2 { return none }
+			mouse[int(r.id)-5] = code
+		} else if r.id==407||r.id==408 {
+			if device!=hands.PAD_AXIS||code!=4&&code!=5 { return none }
+			triggers[int(r.id)-407] = code
+		} else {
+			var known = false
+			for i in 0..4 {
+				if r.id!=_sticks[i] { continue }
+				if device!=hands.PAD_AXIS||code<0||code>3 { return none }
+				sticks[i] = code
+				known = true
+			}
+			for i in 0..3 {
+				if r.id!=_pad[i] { continue }
+				if device!=hands.PAD_BUTTON||code<0||code>=_BUTTONS { return none }
+				d.pad[i] = code
+				known = true
+			}
+			if !known { return none }
+		}
+	}
+	d.swap_mouse = mouse[0]==2
+	d.swap_sticks = sticks[0]==2
+	d.swap_triggers = triggers[0]==5
+	if mouse[0]==mouse[1]||triggers[0]==triggers[1] { return none }
+	for i in 0..4 { if sticks[i]!=(d.swap_sticks ? i^2 : i) { return none } }
+	return good(d) ? d : none
+}
+
+// A gamepad as browsers tell it: their buttons 6 and 7 are the triggers.
+struct Pad {
+	there: bool
+	axes: [f64] // 4
+	buttons: [f64] // 17
+}
+
+fn no_pad() -> Pad = Pad { there: false, axes: array(4, 0.0), buttons: array(17, 0.0) }
+
+fn pad_good(p: Pad) -> bool = all(p.axes, v => binds.bounded(v, 1.0))&&all(p.buttons, v => v>=0.0&&v<=1.0)
+
+fn _place(button: int) -> int = button<6 ? button : button+2
+
+fn native(p: hands.Pad) -> Pad {
+	let out = no_pad()
+	if !p.there { return out }
+	out.there = true
+	for i in 0..4 { out.axes[i] = f64(p.axes[i]) }
+	for i in 0.._BUTTONS { out.buttons[_place(i)] = p.buttons[i] ? 1.0 : 0.0 }
+	out.buttons[6] = f64(p.axes[4])
+	out.buttons[7] = f64(p.axes[5])
+	return out
+}
+
+// Gives whether the pad counts from now on: one that was held while another window had it must come to rest first.
+fn feed(p: Pad, f: names.Flow, ready: bool) -> bool {
+	if !p.there||!pad_good(p) {
+		names.cancel_devices(f, [hands.PAD_AXIS, hands.PAD_BUTTON], 0)
+		return false
+	}
+	if !ready&&(any(p.axes, v => abs(v)>0.15)||any(p.buttons, v => v>0.15)) { return false }
+	for i in 0..4 { names.set(f, names.control(hands.PAD_AXIS, i, 0), f32(p.axes[i])) }
+	for i in 4..6 { names.set(f, names.control(hands.PAD_AXIS, i, 0), f32(p.buttons[i+2])) }
+	for i in 0.._BUTTONS { names.set(f, names.control(hands.PAD_BUTTON, i, 0), p.buttons[_place(i)]>0.5 ? 1.0 : 0.0) }
+	return true
+}
+
+const BEGIN = 0
+const MOVE = 1
+const END = 2
+const CANCEL = 3
+
+struct Finger {
+	phase: int
+	id: long
+	x, y: f64
+}
+
+fn finger_good(t: Finger) -> bool = t.id>=0&&t.id<=2147483647&&binds.bounded(t.x, 32768.0)&&binds.bounded(t.y, 32768.0)
+
+fn told(t: Finger) -> hands.Told {
+	var e = hands.told(hands.TOUCH_BEGIN+t.phase, f32(t.x), f32(t.y))
+	e.finger = t.id
+	return e
+}
+
+// The actions of a gamepad and what they are bound to, for a flow of any camera.
+fn pad_actions(f: names.Flow) {
+	binds.def(f, ["PadFocus"], flow._BOOLEAN)
+	binds.def(f, ["PadLook"], flow._AXIS_2D)
+	binds.def(f, ["PadZoom"], flow._AXIS_1D)
+	names.define(f, file.Action { name: "PadMove", type: _AXIS_3D, modifiers: [binds.normalize()], triggers: [] })
+}
+
+fn _axis(id: long, action: str, code: int, more: [file.Modifier]) -> file.Binding {
+	let modifiers = [file.modifier(file.DEAD_ZONE, 0.15)]
+	for m in more { push(modifiers, m) }
+	return binds.bind(id, action, names.control(hands.PAD_AXIS, code, 0), modifiers, [], true)
+}
+
+fn _button(id: long, action: str, code: int, modifiers: [file.Modifier], triggers: [file.Trigger]) -> file.Binding =
+	binds.bind(id, action, names.control(hands.PAD_BUTTON, code, 0), modifiers, triggers, true)
+
+fn pad_bindings() -> [file.Binding] = [
+	_axis(401, "PadMove", 0, []), _axis(402, "PadMove", 1, [binds.negate(), binds.ahead()]),
+	_button(403, "PadMove", _RB, [binds.swap()], []), _button(404, "PadMove", _LB, [binds.negate(), binds.swap()], []),
+	_axis(405, "PadLook", 2, []), _axis(406, "PadLook", 3, [binds.swap()]),
+	_axis(407, "PadZoom", 4, []), _axis(408, "PadZoom", 5, [binds.negate()]),
+	_button(409, "PadFocus", _Y, [], [binds.pressed()])
+]
+
+test "devices of a profile and back" {
+	let d = Devices { swap_mouse: true, swap_sticks: true, swap_triggers: false, pad: [_LB, _RB, 0] }
+	let rows: [file.Rebound] = []
+	write(d, rows)
+	assert len(rows)==9
+	if let e = read(rows) { assert e.swap_mouse&&e.swap_sticks&&!e.swap_triggers&&e.pad[2]==0 } else { assert false }
+	assert read(rows[1..9])==none
+}
+
+test "a pad that is held has to rest first" {
+	let p = no_pad()
+	p.there = true
+	p.axes[0] = 1.0
+	assert !feed(p, names.input(), false)&&feed(p, names.input(), true)
+}
