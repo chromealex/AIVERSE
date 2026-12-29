@@ -98,10 +98,38 @@ const LOOKS = 16 // tinted sources in one group
 const MOST_PRIOR = 4 // private programs of one source
 const NOBODY: long = -1
 
-enum SwarmAsk {
-	SAY, SAY_IF_SILENT, EXPLAIN, OUT_OF_RANGE, MATCH, MAKE, CPU_DEFINE, CPU_RELEASE, LOOK, SHARE, SAMPLE, BIRTH, CPU_PLAY, CPU_ALIVE, CPU_KILL,
-	KILL, VIEW, CPU_VIEW, COLLECT, READING, PROVE, RETIRE, FREE, CPU_STEP, STEP, ASK_CHILDREN, CPU_DRAW, DRAW, CLEAR, CPU_CLEAR, PUBLICATION
-}
+// What C is asked, through a door as in gpu.c, so that an operation can free what it makes. engine/fx/fledge/GraphPool.cpp has the same list.
+const ASK_SAY = 0
+const ASK_SAY_IF_SILENT = 1
+const ASK_EXPLAIN = 2
+const ASK_OUT_OF_RANGE = 3
+const ASK_MATCH = 4
+const ASK_MAKE = 5
+const ASK_CPU_DEFINE = 6
+const ASK_CPU_RELEASE = 7
+const ASK_LOOK = 8
+const ASK_SHARE = 9
+const ASK_SAMPLE = 10
+const ASK_BIRTH = 11
+const ASK_CPU_PLAY = 12
+const ASK_CPU_ALIVE = 13
+const ASK_CPU_KILL = 14
+const ASK_KILL = 15
+const ASK_VIEW = 16
+const ASK_CPU_VIEW = 17
+const ASK_COLLECT = 18
+const ASK_READING = 19
+const ASK_PROVE = 20
+const ASK_RETIRE = 21
+const ASK_FREE = 22
+const ASK_CPU_STEP = 23
+const ASK_STEP = 24
+const ASK_ASK_CHILDREN = 25
+const ASK_CPU_DRAW = 26
+const ASK_DRAW = 27
+const ASK_CLEAR = 28
+const ASK_CPU_CLEAR = 29
+const ASK_PUBLICATION = 30
 
 enum SwarmDo {
 	FACTS, DEFINE, GRAPH_KNOWN, SHED, DEFAULT, DEFAULTS, MAKE_SOURCE, EXISTS, IS_CURRENT, IS_ACTIVE, PAUSE, RESUME, RETIRE, CAN_STOP, KILL, STOP, PLACE,
@@ -164,7 +192,7 @@ struct Pool {
 	tints, shape, row: [f32]
 	list: [long]
 	g: gpu.Gpu
-	ask: fn(SwarmAsk, long, long, ptr) -> long
+	host: ptr // answers the questions ASK_…
 	effects: [Effect]
 	cpu: [int]
 	groups: [Group]
@@ -208,10 +236,10 @@ fn pool_text(code: int) -> str {
 	}
 }
 
-fn _tell(s: Pool, what: SwarmAsk, a, b: long) -> long = s.ask(what, a, b, gpu.nothing())
+fn _tell(s: Pool, what: int, a, b: long) -> long = gpu.data_at(s.host, what, a, b, gpu.nothing(), 0)
 
 fn _say(s: Pool, code: int) -> bool {
-	_tell(s, SwarmAsk.SAY, code, 0)
+	_tell(s, ASK_SAY, code, 0)
 	return code==CLEAR_TEXT
 }
 
@@ -232,7 +260,7 @@ fn _lives(g: Group) -> bool = g.made&&!g.retired
 
 fn _is_group(s: Pool, i: int) -> bool = i>=0&&i<len(s.groups)&&_lives(s.groups[i])
 
-fn _look(s: Pool, group: int) { _tell(s, SwarmAsk.LOOK, group, 0) }
+fn _look(s: Pool, group: int) { _tell(s, ASK_LOOK, group, 0) }
 
 fn _is_drained(s: Pool, group: int) -> bool {
 	_look(s, group)
@@ -264,12 +292,12 @@ fn _rules(flags: int, v: [f32]) -> Rules {
 	return r
 }
 
-fn pool(g: gpu.Gpu, has_device: bool, limits: [long], ask: fn(SwarmAsk, long, long, ptr) -> long) -> Pool {
+fn pool(g: gpu.Gpu, has_device: bool, limits: [long], host: ptr) -> Pool {
 	let own: [long] = array(LIMITS, 0)
 	for i in 0..LIMITS { own[i] = limits[i] }
 	let s = Pool {
 		now: array(NOW, 0), stats: array(STATS, 0), seen: array(SEEN, 0), tokens: array(LOOKS, 0), facts: array(8, 0), limits: own,
-		tints: array(LOOKS*4, 0.0), shape: array(8, 0.0), row: array(24, 0.0), list: array(16, 0), g, ask, effects: [], cpu: [], groups: [], accepted: [],
+		tints: array(LOOKS*4, 0.0), shape: array(8, 0.0), row: array(24, 0.0), list: array(16, 0), g, host, effects: [], cpu: [], groups: [], accepted: [],
 		sources: [], free: [], revision: 1, token: 1, first_group: 0, first_source: 0, many: false, reading: false
 	}
 	s.now[IS_READY] = 1
@@ -304,7 +332,7 @@ fn _recount(s: Pool) {
 	var at = 0
 	for id in s.cpu {
 		while at<len(used)&&used[at]<id { at++ }
-		if at==len(used)||used[at]!=id { _tell(s, SwarmAsk.CPU_RELEASE, id, 0) }
+		if at==len(used)||used[at]!=id { _tell(s, ASK_CPU_RELEASE, id, 0) }
 	}
 	s.cpu = used
 }
@@ -344,26 +372,26 @@ fn define(s: Pool, effect, flags: int, v: [f32]) -> bool {
 		if flags&ELIGIBLE!=0&&flags&AVAILABLE!=0 {
 			for i in 0..len(s.groups) {
 				let g = s.groups[i]
-				if _lives(g)&&_tell(s, SwarmAsk.MATCH, i, 0)!=0 {
+				if _lives(g)&&_tell(s, ASK_MATCH, i, 0)!=0 {
 					e.group = i
 					return _bind(s, effect, e)
 				}
 			}
 			let at = _free_group(s)
 			if _live_groups(s)<s.limits[MOST_GROUPS] {
-				if _tell(s, SwarmAsk.MAKE, at, 0)!=0 {
+				if _tell(s, ASK_MAKE, at, 0)!=0 {
 					_put_group(s, at, _group(flags, false, v))
 					e.group = at
 					return _bind(s, effect, e)
 				}
 			} else { _say(s, 10) }
-		} else if flags&ELIGIBLE==0 { _tell(s, SwarmAsk.EXPLAIN, NOBODY, 0) } else { _say(s, 11) }
+		} else if flags&ELIGIBLE==0 { _tell(s, ASK_EXPLAIN, NOBODY, 0) } else { _say(s, 11) }
 	}
 	if flags&REQUIRED!=0 {
-		_tell(s, SwarmAsk.SAY_IF_SILENT, 12, 0)
+		_tell(s, ASK_SAY_IF_SILENT, 12, 0)
 		return false
 	}
-	let id = _tell(s, SwarmAsk.CPU_DEFINE, 0, 0)
+	let id = _tell(s, ASK_CPU_DEFINE, 0, 0)
 	if id<0 { return false }
 	e.cpu = int(id)
 	return _bind(s, effect, e)
@@ -398,7 +426,7 @@ fn _new_source(s: Pool, effect: int, generation: long) -> Source {
 		flows: false, birth_version: 1, changed: false, birth: vec3(0.0), moved: -1, prior: [], program: 1, started: false, before: []
 	}
 	s.token += 1
-	if x.group>=0 { x.publication = _tell(s, SwarmAsk.PUBLICATION, 0, 0) }
+	if x.group>=0 { x.publication = _tell(s, ASK_PUBLICATION, 0, 0) }
 	s.stats[SOURCES] += 1
 	s.now[GIVEN] = generation
 	_say(s, CLEAR_TEXT)
@@ -473,10 +501,10 @@ fn can_stop(s: Pool, x: Source, kills: bool) -> bool {
 }
 
 fn _kill_clouds(s: Pool, x: Source) -> bool {
-	if !can_stop(s, x, true)||_tell(s, SwarmAsk.KILL, x.group, x.token)==0 { return false }
-	if x.moved>=0&&_tell(s, SwarmAsk.KILL, x.moved, x.token)==0 { return false }
+	if !can_stop(s, x, true)||_tell(s, ASK_KILL, x.group, x.token)==0 { return false }
+	if x.moved>=0&&_tell(s, ASK_KILL, x.moved, x.token)==0 { return false }
 	for i in x.prior {
-		if _tell(s, SwarmAsk.KILL, i, x.token)==0 { return false }
+		if _tell(s, ASK_KILL, i, x.token)==0 { return false }
 	}
 	return true
 }
@@ -485,7 +513,7 @@ fn kill(s: Pool, x: Source) -> bool {
 	if x.group>=0 {
 		if !_kill_clouds(s, x) { return _say(s, 9) }
 	} else {
-		for h in x.handles { _tell(s, SwarmAsk.CPU_KILL, h, 0) }
+		for h in x.handles { _tell(s, ASK_CPU_KILL, h, 0) }
 		x.handles = []
 	}
 	s.stats[KILLS] += 1
@@ -563,17 +591,17 @@ fn _burst(s: Pool, effect: int, v, values: [f32], whose: Source?) -> bool {
 		let slot = rules.slots[i]
 		let value = row[10+slot]
 		if !(value>=rules.lows[i]&&value<=rules.highs[i]) {
-			_tell(s, SwarmAsk.OUT_OF_RANGE, from, i)
+			_tell(s, ASK_OUT_OF_RANGE, from, i)
 			return _refuse(s, 0)
 		}
 	}
 	let at = _float_at(row, 0)
 	if rules.flags&DATA!=0 {
 		s.now[SAMPLED] = 1
-		if s.ask(SwarmAsk.SAMPLE, from, 0, at)==0 { return _refuse(s, 0) }
+		if gpu.data_at(s.host, ASK_SAMPLE, from, 0, at, 0)==0 { return _refuse(s, 0) }
 	} else if s.now[SAMPLED]!=0 {
 		s.now[SAMPLED] = 0
-		_tell(s, SwarmAsk.SAMPLE, NOBODY, 0)
+		_tell(s, ASK_SAMPLE, NOBODY, 0)
 	}
 	s.now[HANDLE] = 0
 	if group>=0 {
@@ -585,10 +613,10 @@ fn _burst(s: Pool, effect: int, v, values: [f32], whose: Source?) -> bool {
 		}
 		if !_is_group(s, group) { return false }
 		s.now[TOKEN] = token
-		if s.ask(SwarmAsk.BIRTH, group, (rules.flags&USES!=0 ? 1 : 0)+(changed ? 2 : 0), at)==0 { return _refuse(s, 0) }
+		if gpu.data_at(s.host, ASK_BIRTH, group, (rules.flags&USES!=0 ? 1 : 0)+(changed ? 2 : 0), at, 0)==0 { return _refuse(s, 0) }
 	} else {
 		if changed { return false }
-		s.now[HANDLE] = s.ask(SwarmAsk.CPU_PLAY, e.cpu, 0, at)
+		s.now[HANDLE] = gpu.data_at(s.host, ASK_CPU_PLAY, e.cpu, 0, at, 0)
 		if s.now[HANDLE]==0 { return _refuse(s, 4) }
 	}
 	s.stats[BIRTHS] += 1
@@ -611,13 +639,13 @@ fn emit(s: Pool, x: Source, v: [f32]) -> bool {
 	if len(x.handles)>=x.prune {
 		let left: [long] = []
 		for h in x.handles {
-			if _tell(s, SwarmAsk.CPU_ALIVE, h, 0)!=0 { push(left, h) }
+			if _tell(s, ASK_CPU_ALIVE, h, 0)!=0 { push(left, h) }
 		}
 		x.handles = left
 		x.prune = max(64, len(left)*2)
 	}
 	if len(x.handles)>=65536 {
-		_tell(s, SwarmAsk.CPU_KILL, x.handles[0], 0)
+		_tell(s, ASK_CPU_KILL, x.handles[0], 0)
 		remove(x.handles, 0)
 	}
 	push(x.handles, handle)
@@ -633,18 +661,18 @@ fn begin(s: Pool, can_see: bool) -> bool {
 		if x.active&&x.moved>=0 { x.started = true }
 	}
 	_retire(s)
-	_tell(s, SwarmAsk.COLLECT, 0, 0)
+	_tell(s, ASK_COLLECT, 0, 0)
 	s.now[OPEN] = 1
 	s.now[STEPPED] = 0
 	s.now[DRAWN] = 0
 	s.stats[FRAME_BIRTHS] = 0
 	s.stats[GPU_DRAWS] = 0
 	s.stats[CPU_DRAWS] = 0
-	_tell(s, SwarmAsk.CPU_VIEW, 0, 0)
+	_tell(s, ASK_CPU_VIEW, 0, 0)
 	for i in 0..len(s.groups) {
 		let g = s.groups[i]
 		g.stepped = false
-		if _lives(g) { _tell(s, SwarmAsk.VIEW, i, 0) }
+		if _lives(g) { _tell(s, ASK_VIEW, i, 0) }
 	}
 	return _say(s, CLEAR_TEXT)
 }
@@ -692,7 +720,7 @@ fn _retire(s: Pool) {
 			let g = s.groups[i]
 			if !g.own||!_lives(g)||!drains[i]&&used[i]||_is_drained(s, i) { continue }
 			if g.proof<PROOF_FRAMES { g.proof += 1 }
-			if g.proof>=PROOF_FRAMES&&asked<PROOFS&&_tell(s, SwarmAsk.PROVE, i, 0)!=0 {
+			if g.proof>=PROOF_FRAMES&&asked<PROOFS&&_tell(s, ASK_PROVE, i, 0)!=0 {
 				g.proof = 0
 				asked++
 			}
@@ -702,7 +730,7 @@ fn _retire(s: Pool) {
 			if !_lives(g)||used[i]||g.own&&!_is_drained(s, i) { continue }
 			g.retired = true
 			g.stepped = false
-			_tell(s, SwarmAsk.RETIRE, i, 0)
+			_tell(s, ASK_RETIRE, i, 0)
 		}
 		s.stats[GROUPS] = _live_groups(s)
 	}
@@ -718,7 +746,7 @@ fn _retire(s: Pool) {
 		gpu.end_retirement(s.g, g.ticket, false)
 		g.ticket = 0
 		g.made = false
-		_tell(s, SwarmAsk.FREE, i, 0)
+		_tell(s, ASK_FREE, i, 0)
 	}
 }
 
@@ -741,7 +769,7 @@ fn _auto_budget(s: Pool, left: long) -> long {
 	if l[MOST_AUTO]>0 { budget = min(budget, l[MOST_AUTO]) }
 	budget = min(budget, max(left-l[KEPT], 0))
 	s.many = _latch(s.many, s.stats[CPU_PARTICLES]+s.stats[GPU_PARTICLES], l[SOFT], l[RECOVER])
-	s.reading = _latch(s.reading, _tell(s, SwarmAsk.READING, 0, 0), l[MOST_READING], l[RECOVER])
+	s.reading = _latch(s.reading, _tell(s, ASK_READING, 0, 0), l[MOST_READING], l[RECOVER])
 	if s.many||s.reading { budget = 0 }
 	s.stats[PRESSURE] = gpu.yes(s.many||s.reading||budget<left)
 	return budget
@@ -838,7 +866,7 @@ fn step(s: Pool, dt: f32) -> bool {
 	if is_blocked(s)||s.now[OPEN]==0||s.now[STEPPED]!=0||!(dt>=0.0&&dt<=1.0) { return _say(s, 6) }
 	_tick(s, dt)
 	s.now[STEPPED] = 1
-	_tell(s, SwarmAsk.CPU_STEP, 0, 0)
+	_tell(s, ASK_CPU_STEP, 0, 0)
 	var ok = true
 	var asked = 0
 	let n = len(s.groups)
@@ -848,11 +876,11 @@ fn step(s: Pool, dt: f32) -> bool {
 	for k in 0..n {
 		let i = (first+k)%n
 		let g = s.groups[i]
-		g.stepped = _lives(g)&&_tell(s, SwarmAsk.STEP, i, 0)!=0
+		g.stepped = _lives(g)&&_tell(s, ASK_STEP, i, 0)!=0
 		if !_lives(g) { continue }
 		if !g.stepped {
 			ok = false
-		} else if dt>0.0&&asked<CHILDREN_ASKS&&g.child&&_tell(s, SwarmAsk.ASK_CHILDREN, i, 0)!=0 {
+		} else if dt>0.0&&asked<CHILDREN_ASKS&&g.child&&_tell(s, ASK_ASK_CHILDREN, i, 0)!=0 {
 			asked++
 			s.stats[CHILD_ASKS] += 1
 		}
@@ -866,7 +894,7 @@ fn step(s: Pool, dt: f32) -> bool {
 		s.stats[GPU_PARTICLES] += s.seen[S_ALIVE]
 		s.stats[BYTES] += s.seen[S_BYTES]
 	}
-	_tell(s, SwarmAsk.SHARE, 0, 0)
+	_tell(s, ASK_SHARE, 0, 0)
 	for i in 0..5 { s.stats[SHARED+i] = s.seen[S_SHARED+i] }
 	s.stats[BYTES] += s.seen[S_SHARED]
 	s.stats[CPU_PARTICLES] = s.seen[S_SHARED+5]
@@ -972,7 +1000,7 @@ fn _paint(s: Pool) -> bool {
 				continue
 			}
 		}
-		let draws = _tell(s, SwarmAsk.DRAW, i, count)
+		let draws = _tell(s, ASK_DRAW, i, count)
 		s.stats[GPU_DRAWS] += draws
 		if draws==0 {
 			if unseen||count>0 { ok = false }
@@ -990,14 +1018,14 @@ fn _paint(s: Pool) -> bool {
 fn draw(s: Pool) {
 	if is_blocked(s)||s.now[OPEN]==0||s.now[STEPPED]==0||s.now[DRAWN]!=0 { return }
 	s.now[DRAWN] = 1
-	s.stats[CPU_DRAWS] = _tell(s, SwarmAsk.CPU_DRAW, 0, 0)
+	s.stats[CPU_DRAWS] = _tell(s, ASK_CPU_DRAW, 0, 0)
 	_paint(s)
 }
 
 // What was drawn last, once more, without a new frame.
 fn redraw(s: Pool) -> bool {
 	if is_blocked(s)||s.now[OPEN]!=0 { return false }
-	_tell(s, SwarmAsk.CPU_DRAW, 0, 0)
+	_tell(s, ASK_CPU_DRAW, 0, 0)
 	return _paint(s)
 }
 
@@ -1102,7 +1130,7 @@ fn _describe(s: Pool, x: Source) {
 fn _succeed(s: Pool, x: Source, flags: int, v: [f32]) -> bool {
 	if _live_groups(s)>=s.limits[MOST_GROUPS] { return _say(s, 14) }
 	let at = _free_group(s)
-	if _tell(s, SwarmAsk.MAKE, at, 1)==0 { return false }
+	if _tell(s, ASK_MAKE, at, 1)==0 { return false }
 	_put_group(s, at, _group(flags, true, v))
 	if x.moved>=0 { push(x.prior, x.moved) }
 	x.before = x.values
@@ -1155,14 +1183,14 @@ fn reset(s: Pool) -> bool {
 		let g = s.groups[i]
 		g.stepped = false
 		if s.accepted[i] { continue }
-		if _lives(g)&&_tell(s, SwarmAsk.CLEAR, i, now[ACCEPTED])==0 {
+		if _lives(g)&&_tell(s, ASK_CLEAR, i, now[ACCEPTED])==0 {
 			now[FAILED] = i
 			return false
 		}
 		s.accepted[i] = true
 		now[ACCEPTED] += 1
 	}
-	_tell(s, SwarmAsk.CPU_CLEAR, 0, 0)
+	_tell(s, ASK_CPU_CLEAR, 0, 0)
 	for k in [FRAME_BIRTHS, GPU_DRAWS, CPU_DRAWS, CPU_PARTICLES, GPU_PARTICLES, SOURCES] { s.stats[k] = 0 }
 	for i in 0..len(s.sources) {
 		let x = s.sources[i]
@@ -1176,13 +1204,20 @@ fn reset(s: Pool) -> bool {
 // ---- for C
 
 // `at` has the numbers that an operation wants, `a` and `b` whole ones. A source is its place and generation.
-fn operate(s: Pool, what: SwarmDo, g: gpu.Gpu, a, b: long, at: ptr) -> long {
+fn operate(s: Pool, what: SwarmDo, door: ptr, a, b: long, at: ptr) -> long {
 	if what==SwarmDo.FACTS { return gpu.address(_long_at(a==0 ? s.now : s.stats, 0)) }
 	// C may ask again while it answers.
 	let before = s.g.door
-	s.g.door = g.door
+	s.g.door = door
 	var r: long = 0
-	for _ in 0..1 { r = _work(s, what, a, b, at) }
+	// What makes an effect or a group keeps it: nothing of that is freed before the pool is.
+	if what==SwarmDo.DEFINE {
+		r = gpu.yes(define(s, int(a), int(b), _definition_at(at)))
+	} else if what==SwarmDo.SUCCEED {
+		r = gpu.yes(_succeed(s, s.sources[int(a)], int(b), _definition_at(at)))
+	} else {
+		for _ in 0..1 { r = _work(s, what, a, b, at) }
+	}
 	s.g.door = before
 	return r
 }
@@ -1200,7 +1235,6 @@ fn _definition_at(at: ptr) -> [f32] = _floats(at, DEFINITION+3*int(_floats(at, D
 fn _work(s: Pool, what: SwarmDo, a, b: long, at: ptr) -> long {
 	match what {
 		FACTS => {}
-		DEFINE => { return gpu.yes(define(s, int(a), int(b), _definition_at(at))) }
 		GRAPH_KNOWN => { s.effects[int(a)].rules.flags |= int(b) }
 		SHED => {
 			let v: [long] = array(6, 0)
@@ -1208,7 +1242,7 @@ fn _work(s: Pool, what: SwarmDo, a, b: long, at: ptr) -> long {
 			return gpu.yes(shed(s, v))
 		}
 		DEFAULT => { s.effects[int(a)].defaults[int(b)] = _floats(at, 1)[0] }
-		DEFAULTS => { s.effects[int(a)].defaults = _floats(at, 8) }
+		DEFAULTS => { _bring(_float_at(s.effects[int(a)].defaults, 0), at, 32) }
 		MAKE_SOURCE => { return make_source(s, int(a)) }
 		BURST => { return gpu.yes(_burst(s, int(a), _floats(at, 10), b!=0 ? _floats(at, 18)[10..18] : [], none)) }
 		BEGIN => { return gpu.yes(begin(s, a!=0)) }
@@ -1229,7 +1263,6 @@ fn _work(s: Pool, what: SwarmDo, a, b: long, at: ptr) -> long {
 			return gpu.yes(!is_blocked(s)&&_set_look(s, int(a), b, vec4(v[0], v[1], v[2], v[3])))
 		}
 		SET_BIRTH => { return gpu.yes(!is_blocked(s)&&_set_birth(s, s.sources[int(a)], b, _place(_floats(at, 3), 0))) }
-		SUCCEED => { return gpu.yes(_succeed(s, s.sources[int(a)], int(b), _definition_at(at))) }
 		BACK => { return gpu.yes(_take_back(s, s.sources[int(a)], b)) }
 		SHOWN => { return gpu.yes(is_shown(s)) }
 		RESET => { return gpu.yes(reset(s)) }

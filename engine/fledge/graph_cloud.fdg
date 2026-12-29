@@ -220,7 +220,14 @@ const K_SORT = 13
 const KERNELS = 14
 
 // What C is asked while an operation runs.
-enum CloudAsk { LEDGER, RESERVE, RETIRE, SHARE, SHARE_OFFSET, SHARE_READY, PROVE }
+// What C is asked, through a door as in gpu.c, so that an operation can free what it makes. engine/fx/fledge/GraphParticles.cpp has the same list.
+const ASK_LEDGER = 0
+const ASK_RESERVE = 1
+const ASK_RETIRE = 2
+const ASK_SHARE = 3
+const ASK_SHARE_OFFSET = 4
+const ASK_SHARE_READY = 5
+const ASK_PROVE = 6
 
 enum CloudDo { FACTS, CLOSE, CLEAR, SHUFFLE, SEED_BIRTHS, BURST, PARAMETER, KILL_OF, VIEW, DEPTH, DRAG, STEP, SORT, LIGHT, DRAW, MARK, OBSERVED, AUDIT, RESTORE, BREAK, BEHIND }
 
@@ -240,7 +247,7 @@ const U = 92 // words that the kernels get
 struct Cloud {
 	now, stats: [long]
 	g: gpu.Gpu
-	ask: fn(CloudAsk, long, long) -> long
+	host: ptr // answers the questions ASK_…
 	kernels: [long] // addresses
 	made: [int]
 	wish, params, cache: [f32]
@@ -377,7 +384,7 @@ fn _mark(s: Cloud) {
 }
 
 fn _retire(s: Cloud, bytes, fence: long) {
-	if bytes!=0 { s.ask(CloudAsk.RETIRE, bytes, fence) }
+	if bytes!=0 { gpu.ask(s.host, ASK_RETIRE, bytes, fence) }
 }
 
 // ---- making
@@ -472,7 +479,7 @@ fn _first_view() -> [f32] {
 }
 
 // How the cloud is to be: MAKING whole numbers and WISH others. If it cannot be made `now[IS_READY]` is 0, and it still has to be closed.
-fn cloud(g: gpu.Gpu, m: [long], wish: [f32], vertex, fragment, metal: str, ask: fn(CloudAsk, long, long) -> long) -> Cloud {
+fn cloud(g: gpu.Gpu, m: [long], wish: [f32], vertex, fragment, metal: str, host: ptr) -> Cloud {
 	let kernels: [long] = array(KERNELS, 0)
 	_copy(_long(kernels, 0), gpu.pointer(m[M_KERNELS]), KERNELS*8)
 	let limit = int(m[M_LIMIT])
@@ -480,7 +487,7 @@ fn cloud(g: gpu.Gpu, m: [long], wish: [f32], vertex, fragment, metal: str, ask: 
 	let own: [f32] = array(WISH, 0.0)
 	for i in 0..WISH { own[i] = wish[i] }
 	let s = Cloud {
-		now: array(NOW, 0), stats: array(STATS, 0), g, ask, kernels, made: array(KERNELS, 0), wish: own, params: array(8, 0.0), cache: array(here*8, 0.0),
+		now: array(NOW, 0), stats: array(STATS, 0), g, host, kernels, made: array(KERNELS, 0), wish: own, params: array(8, 0.0), cache: array(here*8, 0.0),
 		tail: (m[M_SHARES]!=0 ? 0 : (m[M_SOURCES+1]-4)*4)+(wish[W_HITS]!=0.0 ? HIT_BYTES-4 : 0),
 		ages: array(here, -1.0), pages: array((here+PAGE-1)/PAGE, 0), tokens: array(here, 0), free: array(here, 0), living: array(here, 0), kills: array(here, 0),
 		held: array(here, 0), held_frames: array(here, 0), births: [], birth_params: [], birth_slots: [], birth_owners: [], source_kills: array(QUEUE, 0),
@@ -522,22 +529,22 @@ fn _make(s: Cloud, m: [long], vertex, fragment, metal: str) -> bool {
 	now[TOKENS_WAIT] = now[TOKENS]
 	now[ROOM] = now[GROWS]!=0 ? first_room(now[LIMIT]) : now[LIMIT]
 	let room = now[ROOM]
-	if s.ask(CloudAsk.LEDGER, 0, 0)==0 { return _fail(s, 28) }
+	if gpu.ask(s.host, ASK_LEDGER, 0, 0)==0 { return _fail(s, 28) }
 	let charge = _charge(s, room)
-	if s.ask(CloudAsk.RESERVE, charge, 1)==0 {
+	if gpu.ask(s.host, ASK_RESERVE, charge, 1)==0 {
 		s.stats[DENIED] += 1
 		return _fail(s, 29)
 	}
 	now[CHARGE] = charge
 	// Private memory first: then a page that is too large can still be a buffer of its own within what is left.
 	if m[M_SHARES]!=0 {
-		now[SOURCES] = s.ask(CloudAsk.SHARE, 0, 0)
+		now[SOURCES] = gpu.ask(s.host, ASK_SHARE, 0, 0)
 		if now[SOURCES]==0 {
 			s.stats[DENIED] += 1
 			return _fail(s, 30)
 		}
 		now[SHARED] = 1
-		now[OFFSET] = s.ask(CloudAsk.SHARE_OFFSET, 0, 0)
+		now[OFFSET] = gpu.ask(s.host, ASK_SHARE_OFFSET, 0, 0)
 	}
 	let first: [int] = [K_ADMIT, K_GIVE, K_BIRTH, K_MOVE, K_GATHER, K_DRAW, K_COMMAND]
 	for k in first {
@@ -595,7 +602,7 @@ fn _make_picture(s: Cloud, m: [long]) -> bool {
 	}
 	if !gpu.can_with(g, gpu.DIMENSION, draw.D3, 0) { return _fail(s, 31) }
 	let charge = m[M_PICTURE+4]+m[M_MAP+3]
-	if s.ask(CloudAsk.RESERVE, charge, 0)==0 { return _fail(s, 32) }
+	if gpu.ask(s.host, ASK_RESERVE, charge, 0)==0 { return _fail(s, 32) }
 	now[PICTURE_CHARGE] = charge
 	if m[M_MAP]!=0 {
 		let d = draw.texture_desc(int(m[M_MAP+1]), int(m[M_MAP+2]), draw.RGBA8, 0, "SpectraFX sparse volume brick indirection")
@@ -1048,7 +1055,7 @@ fn step(s: Cloud, seconds: f32) -> long {
 		_fail(s, 4)
 		return 0
 	}
-	if now[SHARED]!=0&&s.ask(CloudAsk.SHARE_READY, 0, 0)==0 {
+	if now[SHARED]!=0&&gpu.ask(s.host, ASK_SHARE_READY, 0, 0)==0 {
 		s.stats[UPLOAD_FAILURES] += 1
 		_dark(s)
 		_fail(s, 5)
@@ -1287,7 +1294,7 @@ fn _replace(s: Cloud, room: long, empty, packs: bool) -> bool {
 	if now[GROWS]==0||!gpu.healthy(g)||!gpu.can_update_shared(g)||room<=0||room>now[LIMIT]||(less ? room>=old : room<=old) { return false }
 	// The whole of the new one is in the ledger before it is made; the old one stays there until the GPU is done with it.
 	let charge = _charge(s, room)
-	if s.ask(CloudAsk.RESERVE, charge, 1)==0 {
+	if gpu.ask(s.host, ASK_RESERVE, charge, 1)==0 {
 		s.stats[DENIED] += 1
 		if less { s.stats[SHRINK_FAILURES] += 1 } else {
 			s.stats[GROWTH_FAILURES] += 1
@@ -1430,7 +1437,7 @@ fn _rest(s: Cloud) {
 	now[REST_STEPS] += 1
 	if now[REST_STEPS]<REST { return }
 	now[REST_STEPS] = 0
-	if s.ask(CloudAsk.PROVE, now[EPOCH], 0)!=0 { s.stats[PROOFS] += 1 }
+	if gpu.ask(s.host, ASK_PROVE, now[EPOCH], 0)!=0 { s.stats[PROOFS] += 1 }
 }
 
 // The answer to PROVE: how many live and how many places are free. `only_empty`: C asked for itself and wants to know whether all is over.
@@ -1627,7 +1634,7 @@ fn sort_far(s: Cloud) -> bool {
 	if kernel==0 { return _fail(s, 14) }
 	if now[SORT_ROOM]<n {
 		let charge = n*48
-		if s.ask(CloudAsk.RESERVE, charge, 0)==0 { return _fail(s, 15) }
+		if gpu.ask(s.host, ASK_RESERVE, charge, 0)==0 { return _fail(s, 15) }
 		let keys = _storage(s, n*8, "SpectraFX volume sort keys")
 		let rows = _storage(s, n*40, "SpectraFX sorted volume records")
 		if keys==0||rows==0 {
@@ -2020,11 +2027,11 @@ fn restore(s: Cloud, r: [long]) -> bool {
 // ---- for C
 
 // `at` has the numbers that an operation wants, `a` and `b` whole ones.
-fn operate(s: Cloud, what: CloudDo, g: gpu.Gpu, a, b: long, at: ptr) -> long {
+fn operate(s: Cloud, what: CloudDo, door: ptr, a, b: long, at: ptr) -> long {
 	if what==CloudDo.FACTS { return gpu.address(_long(a==0 ? s.now : s.stats, 0)) }
 	// An answer of the device may come in the middle of another operation.
 	let before = s.g.door
-	s.g.door = g.door
+	s.g.door = door
 	var r: long = 0
 	s.now[SAID] = SAID_NOTHING
 	for _ in 0..1 { r = _work(s, what, a, b, at) }
