@@ -1,6 +1,9 @@
 #pragma once
-#include "LumaWeaveHybridSdfBvhCompose.h"
-#include "LumaWeaveHybridSdfGpuDispatch.h"
+#include "LumaWeaveHybridSdfBvhController.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/field_make.h"
+#include "LumaWeaveHybridSdfBvh.h"
+#include "../gfx/Gfx.h"
 #include <cstring>
 #include <type_traits>
 #include <utility>

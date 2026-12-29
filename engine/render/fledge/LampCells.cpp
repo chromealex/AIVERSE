@@ -1,5 +1,5 @@
 // Calls engine/fledge/lamp_cells.fdg.
-#include "LumaWeaveClusters.h"
+#include "engine/render/LumaWeaveClusters.h"
 #include "engine/fledge/Call.h"
 #include <bit>
 #include <limits>

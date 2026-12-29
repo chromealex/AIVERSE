@@ -1,7 +1,8 @@
 #pragma once
 #include "engine/compute/Pipeline.h"
 #include "engine/compute/shaders/generated/mixed_rays.h"
-#include "LumaWeaveHybridNativeEvidence.h"
+#include "LumaWeaveHybridNativeQuery.h"
+#include <cmath>
 namespace nemi::render::hybrid {
 struct alignas(16) HybridTraceEvidence {
  float interval[4]; // certified nearest distance bounds, unused

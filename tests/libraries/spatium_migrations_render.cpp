@@ -8,6 +8,7 @@
 #include "engine/render/LumaWeaveHybridSdfBvh.h"
 #include "engine/render/MacroSurfaceRayVirtualBvh.h"
 #include "tests/libraries/spatium_migrations_render_legacy.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -149,7 +150,12 @@ static void hybridSdf(){
         CHECK(np&&op);
         if(np&&op){
             CHECK(sameBytes(np->nodes,op->nodes));
-            CHECK(sameBytes(np->triangles,op->triangles));
+            // Which triangles a leaf has is fixed, not their order in it.
+            auto nt=np->triangles,ot=op->triangles;
+            const auto less=[](const SdfGpuTriangle& a,const SdfGpuTriangle& b){return std::memcmp(&a,&b,sizeof a)<0;};
+            for(const auto& n:np->nodes)if(n.links[1])for(auto* v:{&nt,&ot})
+                std::sort(v->begin()+n.links[0],v->begin()+n.links[0]+n.links[1],less);
+            CHECK(sameBytes(nt,ot));
             CHECK(np->coordinateError==op->coordinateError);
         }
     }
