@@ -295,7 +295,7 @@ Pixels are packed RGBA8, one `uint` per pixel (`gpuBcPackPixels`).
 
 Limits, checked by `gpuGenNoiseParams` and `gpuGenNoiseFits`: octaves 0..30, gain at most 65536 (1.0) and every
 coordinate inside +-2^32 (Q16, 65536 lattice cells). The generator stays far inside them. `distanceToSources` was
-moved out of `GenTerrain.cpp` unchanged so the reference and the twin share one header.
+moved out of the terrain stage unchanged so the reference and the twin share one header.
 
 The domain-warp offsets use their own function (`genFbmWarp`: 3 octaves, exact halving, no ridge) instead of the
 shared octave loop with constant arguments. On Metal the shared form gave warped results as if the warp calls had
