@@ -52,6 +52,7 @@
 #include "TileOps.h"
 #include "UiOps.h"
 #include "WaterOps.h"
+#include "WorldPersistenceOps.h"
 #include "XrOps.h"
 #include "apps/editor/fledge/EditorOps.h"
 
@@ -197,6 +198,7 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = groundAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = terraWeaveAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = caveAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = worldSaveAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = roadAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = routeAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = tileAnswer(ws, what, with)) return *std::move(answer);

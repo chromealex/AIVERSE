@@ -27,11 +27,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"ai", "animation", "balance", "battle", "branding", "building", "caves", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "mechanics", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "pulse", "raid", "roads", "routes", "scenario", "scene", "schema", "scripts", "sound", "strategic", "terrain", "terraweave", "tiles", "time", "ui", "voice", "water", "xr"})
+    for (const char* group : {"ai", "animation", "balance", "battle", "branding", "building", "caves", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "mechanics", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "pulse", "raid", "roads", "routes", "scenario", "scene", "schema", "scripts", "sound", "strategic", "terrain", "terraweave", "tiles", "time", "ui", "voice", "water", "worlds", "xr"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 517);
+    NEMI_TEST_CHECK(names.size() == 540);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -454,6 +454,12 @@ int main() {
     check(step("world_tree", "settings", R"({"editor":{"hierarchy":{"label":"name","previewTicks":900,"groupings":[{"title":"A","by":["owner","x"]}]}}})", "{}"),
           R"x({"errors":["editor.hierarchy.groupings: unknown key 'x' (owner, type, kind, category, origin, region, parent, tag, component, data:<key>)"],)x"
           R"("previewTicks":600,"label":"name","categories":[],"groupings":[{"title":"A","by":["owner"]}]})");
+    // Saves of worlds (world_save_ops.fdg).
+    check(step("worlds", "world_save_retention_preview", R"({"world":"0000000000000000000000000000000a","maxBytes":"007"})", "{}"),
+          R"({"ask":["worlds.work",{"do":"retention_preview","world":"0000000000000000000000000000000a","seed":"1","keepPrevious":"2","maxBytes":"7"}]})");
+    check(step("worlds", "world_save_status", R"({"world":"00000000000000000000000000000000"})", "{}"), "! zero world UUID");
+    check(step("worlds", "world_job_start", R"({"operation":"world_save_page","params":{"world":"q"}})", "{}"),
+          R"({"ask":["worlds.start",{"wrong":"world must be a 32-character lowercase hex UUID","name":"world_save_page"}]})");
     // Caves (cave_ops.fdg).
     const char* flat = R"({"dir":"/game","got":[{"volume":{"sourceRevision":4,"settings":{},"stamps":[{"id":7,"xCm":1,"yCm":2,"zCm":3,"radiusCm":5,"mode":"carve"}],"entrances":[]}},true]})";
     check(step("caves", "terraweave_caverns_paint", R"({"mode":"erase","stampId":7})", flat),

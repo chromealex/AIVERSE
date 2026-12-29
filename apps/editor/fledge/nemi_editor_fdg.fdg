@@ -165,6 +165,7 @@ use wizard_kit
 use wizard_meta
 use wizard_plan
 use wizard_tutorial
+use world_save_ops
 use world_tree
 use zone_edits
 
@@ -1780,6 +1781,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"ui" => ui_ops.table()
 		"branding" => branding_ops.table()
 		"neural" => neural_ops.table()
+		"worlds" => world_save_ops.table()
 		"caves" => cave_ops.table()
 		"building" => building_ops.table()
 		"voice" => voice_ops.table()
