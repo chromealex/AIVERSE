@@ -1,0 +1,138 @@
+#include "FledgeOps.h"
+#include "PackageTool.h"
+#include "PortOps.h"
+#include "StudioPlugin.h"
+#include "apps/editor/fledge/EditorOps.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <stdexcept>
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
+namespace fs = std::filesystem;
+
+namespace nemi::editor {
+namespace {
+
+std::string quoted(const std::string& s) {
+    if (s.find_first_of("\r\n") != std::string::npos) throw std::runtime_error("newline in argument");
+#if defined(_WIN32)
+    if (s.find_first_of("\"%!^&|<>") != std::string::npos) throw std::runtime_error("unsupported shell character in argument");
+    return "\"" + s + "\"";
+#else
+    std::string o = "'";
+    for (char c : s) o += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    return o + "'";
+#endif
+}
+
+std::string python() {
+    const char* env = std::getenv("NEMI_PYTHON");
+    if (env && *env) return env;
+#if defined(_WIN32)
+    return "python";
+#else
+    return "python3";
+#endif
+}
+
+// A secret never goes on a command line: the script reads it from a file for this user alone, and deletes that.
+std::string privateFile(const std::string& value) {
+    static std::atomic<unsigned> counter{0};
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path p = fs::temp_directory_path() / ("nemi-op-" + std::to_string(stamp) + "-" + std::to_string(counter++) + ".txt");
+    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    if (!f) throw std::runtime_error("cannot write a temp file");
+#if !defined(_WIN32)
+    ::chmod(p.string().c_str(), S_IRUSR | S_IWUSR);
+#endif
+    f << value;
+    return p.string();
+}
+
+std::vector<std::string> arguments(const Json& list) {
+    std::vector<std::string> out;
+    for (const auto& a : list.items()) out.push_back(a.isObject() ? privateFile(a.getStr("secret")) : a.str());
+    return out;
+}
+
+void inBackground(Workspace& ws, const std::string& name, const Json& step) {
+    if (ws.building()) throw std::runtime_error("another build or download is running (build_status, build_cancel)");
+    const auto script = fs::absolute(fs::path(ws.engineDir) / name);
+    if (!fs::is_regular_file(script)) throw std::runtime_error(name + " not found in the engine directory");
+    std::string cmd = quoted(python()) + " " + quoted(script.string());
+    for (const auto& a : arguments(step["args"])) cmd += " " + quoted(a);
+    ws.startCommand(cmd, step.getStr("shown"), step.getStr("label"));
+}
+
+std::string engineFile(const Workspace& ws, const std::string& path) {
+    std::ifstream f(fs::path(ws.engineDir) / path, std::ios::binary);
+    if (!f) throw std::runtime_error(path + " not found in the engine directory");
+    return std::string(std::istreambuf_iterator<char>(f), {});
+}
+
+void save(Workspace& ws, const Json& step) {
+    Json next = ws.project.manifest;
+    const std::string key = step.getStr("save");
+    if (step["value"].isNull()) next.erase(key);
+    else next.set(key, step["value"]);
+    std::swap(next, ws.project.manifest);
+    std::string error;
+    if (ws.project.saveManifest(&error, step.getStr("history"))) return;
+    ws.project.manifest = std::move(next);
+    throw std::runtime_error(error);
+}
+
+Json around(const Workspace& ws, const std::string& needs, std::string& file) {
+    Json out = Json::object();
+    out.set("dir", Json::string(ws.project.dir));
+    const bool open = !ws.project.dir.empty(); // without a project the operations see none of the last one
+    std::istringstream words(needs);
+    for (std::string need; words >> need;) {
+        if (need.starts_with("file:")) file = engineFile(ws, need.substr(5));
+        else if (!open) continue;
+        else if (need.starts_with("rules.")) out.set(need, ws.project.rulesJson[need.substr(6)]);
+        else out.set(need, ws.project.manifest[need.substr(9)]); // "manifest."
+    }
+    return out;
+}
+
+Json make(Workspace& ws, const Json& step) {
+    const auto first = [&step](const char* kind) { return step[kind].items()[0].str(); };
+    const auto with = [&step](const char* kind) -> const Json& { return step[kind].items()[1]; };
+    if (step.has("tool")) return runPythonJsonTool(ws.engineDir, step.getStr("tool"), arguments(step["args"]));
+    if (step.has("call")) return ws.call(first("call"), with("call"));
+    if (step.has("port")) return runProjectPort(ws.engineDir, first("port"), with("port"));
+    if (step.has("plugins"))
+        return first("plugins") == "runtime" ? studioPluginRuntime() : manageStudioPlugins(ws.engineDir, first("plugins"), with("plugins").str());
+    if (step.has("background")) inBackground(ws, step.getStr("background"), step);
+    if (step.has("save")) save(ws, step);
+    Json out = step["result"];
+    if (step.has("file")) out.set("text", Json::string(engineFile(ws, step.getStr("file"))));
+    return out;
+}
+
+} // namespace
+
+void registerFledgeOps(Workspace& ws, const char* group) {
+    for (auto& op : fledge::editorOps(group)) {
+        const auto run = [&ws, group = std::string(group), name = op.name, needs = op.needs](const Json& p) {
+            std::string file;
+            const Json project = around(ws, needs, file);
+            const Json step = Json::parse(fledge::editorOpStep(group, name, p.dump(-1), project.dump(-1), file));
+            Json out = make(ws, step);
+            if (step.has("note")) ws.note({step.has("save") ? Change::Project : Change::Rules, 0, 0, -1, -1, -1, step.getStr("note")});
+            return out;
+        };
+        ws.registerOp({std::move(op.name), std::move(op.about), Json::parse(op.schema), run, false});
+    }
+}
+
+} // namespace nemi::editor

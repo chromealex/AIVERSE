@@ -1,0 +1,176 @@
+// Operations of the editor (MCP and Studio) that are written in Fledge. An operation gets its parameters and what it asks of the
+// project, and answers with one step for its host, apps/editor/fledge/EditorOps.cpp, which has the open project and runs programs:
+//   result       the answer itself
+//   tool         run a script of the engine with `args`; its answer is the answer
+//   background   the same with its output in the build log, at once; then `result`
+//   port         ask the importer of foreign projects: [operation, parameters]
+//   plugins      ask the manager of Studio plugins: [action, name]
+//   call         run another operation: [name, parameters]
+//   save         a part of game.json, then `result`
+//   file         `result` with the text of a file of the engine as "text"
+// `note` tells the windows after a step that rules changed.
+use game_data as data
+
+struct Ask {
+	params: data.Node
+	file: [u8] // the text of the file that the operation needs
+	around: data.Node // "dir" of the open project or "", "engine", and what the operation needs, each under its name
+}
+
+struct Op {
+	name: str
+	about: str
+	schema: str // of the parameters: JSON, or words for `schema`
+	needs: str // of the project, with spaces between: "rules.NAME", "manifest.NAME", or one "file:PATH" for a file of the engine
+	run: fn(Ask) -> data.Node!
+}
+
+// ---- parameters
+
+fn has_param(a: Ask, key: str) -> bool = data.has_name(a.params, key)
+
+fn text_param(a: Ask, key, otherwise: str) -> str = data.text_in(a.params, key, otherwise)
+
+fn flag_param(a: Ask, key: str) -> bool {
+	let x = data.member(a.params, key)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+// The whole part of a number; that is what an integer of the schema is.
+fn whole_param(a: Ask, key: str, otherwise: long) -> long {
+	let x = data.member(a.params, key)
+	if x.kind!=data.NUMBER { return otherwise }
+	let short = len(x.text)<=18&&!contains(x.text, ".")&&!contains(x.text, "e")&&!contains(x.text, "E")
+	return short ? long(x.text) : long(min(max(f64(x.text), -9.0e18), 9.0e18))
+}
+
+// A number, 0 for something else in its place.
+fn number_param(a: Ask, key: str, otherwise: f64) -> f64 {
+	if !has_param(a, key) { return otherwise }
+	let x = data.member(a.params, key)
+	return x.kind==data.NUMBER ? f64(x.text) : 0.0
+}
+
+fn project(a: Ask, otherwise: str) -> str! {
+	let dir = data.text_in(a.around, "dir", "")
+	if dir=="" { fail(otherwise) }
+	return dir
+}
+
+// ---- answers
+
+fn _step(kind: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, kind, value)
+	return out
+}
+
+fn result(value: data.Node) -> data.Node = _step("result", value)
+
+fn words(list: [str]) -> data.Node {
+	let out = data.new_list()
+	for x in list { push(out.items, data.text_of(x)) }
+	return out
+}
+
+fn tool(script: str, args: data.Node) -> data.Node {
+	let out = _step("tool", data.text_of(script))
+	data.put(out, "args", args)
+	return out
+}
+
+// A text that a program must not get in its arguments, where others can see it: the host puts it into a file for it alone.
+fn secret(value: str) -> data.Node = _step("secret", data.text_of(value))
+
+fn add_words(to: data.Node, list: [str]) {
+	for x in list { push(to.items, data.text_of(x)) }
+}
+
+fn background(script: str, args: data.Node, shown, label, summary: str) -> data.Node {
+	let out = _step("background", data.text_of(script))
+	data.put(out, "args", args)
+	data.put(out, "shown", data.text_of(shown))
+	data.put(out, "label", data.text_of(label))
+	data.put(out, "result", done(summary))
+	return out
+}
+
+fn done(summary: str) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "ok", truth(true))
+	data.put(out, "summary", data.text_of(summary))
+	return out
+}
+
+fn truth(value: bool) -> data.Node = data.Node { kind: data.TRUTH, text: str(value), names: [], items: [] }
+
+// One of the steps that ask another part of the editor.
+fn hand_over(to: str, what: str, with: data.Node) -> data.Node {
+	let list = data.new_list()
+	push(list.items, data.text_of(what))
+	push(list.items, with)
+	return _step(to, list)
+}
+
+// Puts `value` under `key` of game.json, or takes it out for null: one step of the history with the name `what`.
+fn save(key: str, value: data.Node, what, note: str, answer: data.Node) -> data.Node {
+	let out = _step("save", data.text_of(key))
+	data.put(out, "value", value)
+	data.put(out, "history", data.text_of(what))
+	data.put(out, "note", data.text_of(note))
+	data.put(out, "result", answer)
+	return out
+}
+
+fn file(path: str, value: data.Node) -> data.Node {
+	let out = _step("file", data.text_of(path))
+	data.put(out, "result", value)
+	return out
+}
+
+fn noted(step: data.Node, note: str) -> data.Node {
+	data.put(step, "note", data.text_of(note))
+	return step
+}
+
+// ---- schemas
+
+// The JSON schema of parameters written as "id! limit:integer config:Release|Debug": a name, "!" for one that has to be there, and after
+// ":" its type, or the texts that it may be. Without one it is a text; "list" is a text or a list of them.
+fn schema(of: str) -> str {
+	if starts_with(of, "{") { return of }
+	let all = data.new_object()
+	let required = data.new_list()
+	for x in split(trim(of), " ") {
+		if x=="" { continue }
+		let at = find(x, ":")
+		let first = at<0 ? x : x[..at]
+		let must = ends_with(first, "!")
+		let name = must ? first[..len(first)-1] : first
+		data.put(all, name, _kind(at<0 ? "string" : x[at+1..]))
+		if must { push(required.items, data.text_of(name)) }
+	}
+	let out = data.new_object()
+	data.put(out, "properties", all)
+	if len(required.items)>0 { data.put(out, "required", required) }
+	return data.write(out)
+}
+
+fn _kind(of: str) -> data.Node {
+	let out = data.new_object()
+	if of=="list" {
+		data.put(out, "type", words(["array", "string"]))
+		data.put(out, "items", _kind("string"))
+	} else if contains(of, "|") {
+		data.put(out, "type", data.text_of("string"))
+		data.put(out, "enum", words(split(of, "|")))
+	} else {
+		data.put(out, "type", data.text_of(of))
+	}
+	return out
+}
+
+test "a schema from words" {
+	assert schema("")=="{\"properties\":{}}"
+	assert schema("id! n:integer how:a|b")==@"{""properties"":{""id"":{""type"":""string""},""n"":{""type"":""integer""},""how"":{""type"":""string"",""enum"":[""a"",""b""]}},""required"":[""id""]}"
+}

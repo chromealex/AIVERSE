@@ -20,7 +20,9 @@ use build_report as reports
 use build_settings as asks
 use cell_rows
 use cells as layers
+use cloud_ops
 use file_types
+use fog_ops
 use game_data as data
 use game_files
 use game_rows
@@ -29,9 +31,13 @@ use globe_mesh
 use ground
 use ground_mesh
 use handles
+use haptics_ops
 use icon_art
+use ops
+use package_ops
 use picking
 use pictures
+use port_ops
 use preview_view
 use place_samples
 use plant
@@ -1471,4 +1477,40 @@ fn _kit(frame, button: [u8], accent, base, trim: pictures.Color, painted, flat: 
 @export(nemi_editor_fdg_ui_component) fn ui_component(texts: [u8], spots: [int], frame, button: [u8], accent, base, trim: pictures.Color, painted, flat: bool, scale: int, image: [u8], w, h: int) -> [u8]! {
 	let from = _kit(frame, button, accent, base, trim, painted, flat)
 	return ui_controls.packed(ui_controls.sheet(data.tree(texts, texts, _spots(spots), 0), from, scale, pictures.Picture { w: w, h: h, px: image })?)
+}
+
+// ---- ops.fdg: operations of the editor (EditorOps.h)
+
+// Every group by itself: a call builds the texts of the one that it needs.
+fn _ops(group: str) -> [ops.Op] {
+	return match group {
+		"cloud" => cloud_ops.table()
+		"fog" => fog_ops.table()
+		"haptics" => haptics_ops.table()
+		"packages" => package_ops.table()
+		"port" => port_ops.table()
+		_ => []
+	}
+}
+
+// Name, description, schema and needs of each operation of a group.
+@export(nemi_editor_fdg_op_table) fn op_table(group: str) -> [str] {
+	let out: [str] = []
+	for op in _ops(group) {
+		push(out, op.name)
+		push(out, op.about)
+		push(out, ops.schema(op.schema))
+		push(out, op.needs)
+	}
+	return out
+}
+
+// The step that a host makes for an operation, as JSON; `params` and `around` are JSON objects.
+@export(nemi_editor_fdg_op_step) fn op_step(group, name, params, around: str, file: [u8]) -> str! {
+	for op in _ops(group) {
+		if op.name==name {
+			return data.write(op.run(ops.Ask { params: data.parse(params)?, file: file, around: data.parse(around)? })?)
+		}
+	}
+	fail("unknown operation '"+name+"'")
 }

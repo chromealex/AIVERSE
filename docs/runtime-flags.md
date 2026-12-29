@@ -280,7 +280,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_PULSE_TEST_CAPTURE` | apps/studio-native | `apps/studio-native/tests/StudioSessionTests.cpp` | Enable the Studio test that reads a configured PULSE capture. |
 | `NEMI_PULSE_THRESHOLD_MS` | apps/client | `apps/client/GameClient.cpp` | Frame duration threshold in milliseconds for PULSE capture. |
 | `NEMI_PULSE_WEB_FRAMES` | apps/client | `apps/client/GameClient.cpp` | Limit an HTML5 capture to this many gameplay frames outside route replay. |
-| `NEMI_PYTHON` | apps/editor | `apps/editor/core/CloudBuildOps.cpp`, `apps/editor/core/FxOps.cpp`, `apps/editor/core/PackageTool.cpp` (+4) |  |
+| `NEMI_PYTHON` | apps/editor | `apps/editor/core/FledgeOps.cpp`, `apps/editor/core/FxOps.cpp`, `apps/editor/core/PackageTool.cpp` (+4) |  |
 | `NEMI_REFLECTION_PROBES` | apps/renderbench | `apps/renderbench/Bench.h` |  |
 | `NEMI_RENDER_SAFE` | engine/render | `engine/render/GlobalGeometryPool.cpp`, `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_RENDER_SCALE` | engine/platform | `apps/renderbench/main.cpp`, `engine/platform/android/PlatformAndroid.cpp`, `engine/platform/ios/PlatformIOS.mm` (+1) | absolute render scale (0.25..1); overrides the adaptive scale |
