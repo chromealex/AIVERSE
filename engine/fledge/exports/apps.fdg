@@ -1,8 +1,11 @@
 // C functions of the parts that belong to Studio, the programs and scripts.
+use amounts
 use foresight
 use match_rules as rules
 use planet_map
 use real
+use softlock
+use telemetry
 
 // Rules of a match (StdRules of engine/game, MatchRules.h), for both numbers of the simulation.
 @export(nemi_fdg_match_lost) fn match_lost(r: rules.MatchRules, sides: [rules.MatchSide], tickets: [real.Fix]) -> [int] {
@@ -125,4 +128,63 @@ use real
 
 @export(nemi_fdg_foresee_lift) fn foresee_lift(start, way: vec3, period: f32, tick: long, dt: f32) -> vec3 {
 	return foresight.lift(start, way, period, tick, dt)
+}
+
+// What telemetry.fdg says about frames, reports and crashes. The lists are described there.
+@export(nemi_fdg_device_step) fn device_step(ms: f64) -> int {
+	return telemetry.step_of(ms)
+}
+
+@export(nemi_fdg_device_percentile) fn device_percentile(steps: [int], count, longest, share: f64) -> f64 {
+	return telemetry.percentile(steps, count, longest, share)
+}
+
+@export(nemi_fdg_device_decimal) fn device_decimal(v: f64, places: int) -> str {
+	return amounts.decimal(v, places)
+}
+
+@export(nemi_fdg_device_without_paths) fn device_without_paths(s: str) -> str {
+	return telemetry.without_paths(s)
+}
+
+@export(nemi_fdg_device_interval) fn device_interval(session: str, number: long, about: [str], size: [long], steps: [int], row: [f64]) -> str {
+	return telemetry.interval(session, number, about, size, steps, row)
+}
+
+// texts: the session, the kind, the name and the message, then the stack.
+fn _device_crash(texts: [str], uptime: f64) -> telemetry.Crash {
+	return telemetry.Crash { session: texts[0], kind: texts[1], name: texts[2], message: texts[3], frames: texts[4..], uptime }
+}
+
+@export(nemi_fdg_device_crash) fn device_crash(texts: [str], uptime: f64, about: [str], size: [long]) -> str {
+	return telemetry.crash_report(_device_crash(texts, uptime), about, size)
+}
+
+@export(nemi_fdg_device_crash_key) fn device_crash_key(texts: [str]) -> u64 {
+	return telemetry.signature(_device_crash(texts, 0.0))
+}
+
+// The same texts, or none of them; the time before the crash goes to uptime[0].
+@export(nemi_fdg_device_read_crash) fn device_read_crash(all: str, uptime: [f64]) -> [str] {
+	if let c = telemetry.read_crash(all) {
+		uptime[0] = c.uptime
+		let texts = [c.session, c.kind, c.name, c.message]
+		for f in c.frames { push(texts, f) }
+		return texts
+	}
+	return []
+}
+
+@export(nemi_fdg_device_may_send) fn device_may_send(url: str) -> bool {
+	return telemetry.may_send_to(url)
+}
+
+// Whether the player of a map can get stuck (softlock.fdg): the map and the answer are rows of whole numbers.
+@export(nemi_fdg_softlock) fn softlock_check(
+	row: [long], names: [str], walkable: [u8], step: [int], steps: fn(int, int) -> int, budget: long, most: int, reduce: bool
+) -> [long]! {
+	let m = softlock.read(row, names, walkable, step, steps)
+	let wrong = softlock.wrong(m)
+	if wrong!="" { fail(wrong) }
+	return softlock.written(softlock.check(m, budget, most, reduce))
 }

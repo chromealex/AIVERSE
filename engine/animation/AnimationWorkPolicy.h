@@ -1,6 +1,7 @@
 // MotionWeave work-cost heuristics and deterministic chunk boundaries.
 // Only presentation work is scheduled; never modifies simulation state.
 #pragma once
+#include "engine/fledge/PoseChange.h"
 #include "engine/render/AnimationGraph.h"
 #include <algorithm>
 #include <cmath>
@@ -46,29 +47,18 @@ struct AnimationWorkChunk {
     size_t begin=0,end=0;
     uint64_t estimatedCost=0;
 };
-// Stable contiguous output ranges. Heavy actors get smaller batches and
-// an atomic work queue distributes these batches to available CPU threads.
+// Stable contiguous output ranges (engine/fledge/work_shares.fdg). Heavy actors
+// get smaller batches and an atomic work queue distributes them to CPU threads.
 inline std::vector<AnimationWorkChunk> partitionAnimationWork(
         const std::vector<uint32_t>& cost,size_t preferredChunks,
         size_t minimumActorsPerChunk=1) {
+    if(cost.empty())return {};
+    const size_t most=std::clamp<size_t>(preferredChunks,1,cost.size());
+    std::vector<fledge::WorkShare> shares(most);
+    shares.resize(size_t(fledge::workShares(cost,int64_t(most),int64_t(std::min(minimumActorsPerChunk,cost.size())),shares)));
     std::vector<AnimationWorkChunk> chunks;
-    if(cost.empty())return chunks;
-    preferredChunks=std::clamp<size_t>(preferredChunks,1,cost.size());
-    const size_t minActors=std::max<size_t>(1,minimumActorsPerChunk);
-    uint64_t total=0;
-    for(uint32_t v:cost)total+=std::max<uint32_t>(1,v);
-    const uint64_t target=std::max<uint64_t>(1,(total+preferredChunks-1)/preferredChunks);
-    size_t begin=0;
-    uint64_t accumulated=0;
-    for(size_t i=0;i<cost.size();++i) {
-        accumulated+=std::max<uint32_t>(1,cost[i]);
-        if(i+1-begin>=minActors && accumulated>=target &&
-           chunks.size()+1<preferredChunks) {
-            chunks.push_back({begin,i+1,accumulated});
-            begin=i+1;accumulated=0;
-        }
-    }
-    if(begin<cost.size())chunks.push_back({begin,cost.size(),accumulated});
+    chunks.reserve(shares.size());
+    for(const auto& s:shares)chunks.push_back({size_t(s.begin),size_t(s.end),uint64_t(s.cost)});
     return chunks;
 }
 } // namespace nemi::lib::animation

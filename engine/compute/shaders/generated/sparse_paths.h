@@ -2325,7 +2325,7 @@ NEMI_COMPUTE_GLSL(R"(void weigh_buf20_(uint ends_4, uint count_3, uint at_2, ive
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint links_table = 0u;
     uint edges = 0u;
@@ -2996,7 +2996,7 @@ R"(            } else {
     return;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uvec4 b_ends[]; };
 
 )"),

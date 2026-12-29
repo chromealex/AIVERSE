@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RENDER = ROOT / "engine/render/shaders/generated"
 STAND_IN = Path(__file__).with_name("metal_stand_in.h")
 NUMBERS = {"NEMI_INST": 1, "NEMI_Q": 2, "NEMI_GIQ": 2, "NEMI_SURFACES": 2, "NEMI_BONES": 20, "STUDIO_DEBUG_VIEW": 0, "NEMI_MACRO": 4,
-           "NEMI_MACRO_SIDE": 0, "NEMI_MACRO_OWNER": 0, "NEMI_MACRO_KIND": 4, "NEMI_MACRO_OWNER_KIND": 4, "NEMI_TILE_PASS": 0}
+           "NEMI_MACRO_SIDE": 0, "NEMI_MACRO_OWNER": 0, "NEMI_MACRO_KIND": 4, "NEMI_MACRO_OWNER_KIND": 4, "NEMI_TILE_PASS": 0, "NEMI_MACRO_ROWS": 241}
 # These come from the compiler, or are not for Metal.
 FIXED = {"GL_ES", "__METAL_VERSION__", "NEMI_VULKAN"}
 

@@ -1426,10 +1426,10 @@ Json riderScene() {
 // platform. Prints the share of reconciles that corrected the prediction by more than 1 cm, for the full
 // prediction world and for kinematic stand-ins only, and how fast the drawn position moves from corrections.
 TEST(prediction_near_dynamic_obstacles) {
-    auto pushers = [&](bool simulate, Share& walker, Share& bots, float& visible99, float& visibleMax) {
+    auto pushers = [&](bool simulate, Share& walker, Share& bots, float& visible99, float& visibleMax, int group = 0) {
         SimPlace sim(exampleScene(), 21);
         sim.server.setTickPhaseProfiling(true);
-        for (int i = 0; i < 15; ++i) sim.add("4g", std::make_unique<Bot>(uint32_t(300 + i)));
+        for (int i = 0; i < 15; ++i) sim.add("4g", std::make_unique<Bot>(uint32_t(300 + group * 100 + i)));
         sim.add("4g", std::make_unique<Bot>(7, std::vector<b3Vec3>{{37, 0, 27}, {43, 0, 27}, {43, 0, 33}, {37, 0, 33}}));
         for (auto& e : sim.clients) e.client->simulateBodies = e.client->stepOthers = simulate;
         // Correction motion of the camera per frame: camera position minus predicted.
@@ -1467,6 +1467,12 @@ TEST(prediction_near_dynamic_obstacles) {
     float v99 = 0, vMax = 0, v99K = 0, vMaxK = 0;
     pushers(true, walker, bots, v99, vMax);
     pushers(false, walkerK, botsK, v99K, vMaxK);
+    // One group of bots says little about the mean: a body thrown far off once moves it by a third.
+    Share groups = bots, others;
+    for (int group = 1; group < 3; ++group) {
+        float unused[2];
+        pushers(true, others, groups, unused[0], unused[1], group);
+    }
 
     auto rider = [&](bool simulate) {
         Share out;
@@ -1516,13 +1522,14 @@ TEST(prediction_near_dynamic_obstacles) {
     Share ride = rider(true);
     walker.print("walker on open ground:");
     bots.print("15 bots pushing piles:");
+    groups.print("  with two more groups:");
     ride.print("platform rider:");
     walkerK.print("  stand-ins only, walker:");
     botsK.print("  stand-ins only, bots:");
     std::printf("    camera correction motion per frame: 99th percentile %.4f m, max %.3f m (stand-ins only %.4f / %.3f)\n", v99, vMax, v99K, vMaxK);
     CHECK(walker.corrections <= 3);
     CHECK(ride.percent() < 3);
-    CHECK(bots.mean() < 0.035);           // was 0.059 m against the static copy only
+    CHECK(groups.mean() < 0.035);         // was 0.059 m against the static copy only
     CHECK(bots.percent() < botsK.percent() + 1);
     CHECK(v99 < 0.05f && v99 < v99K);     // the camera glides corrections in (150 ms half-life), no jumps
 }

@@ -1,13 +1,10 @@
 #include "CityNet.h"
 #include <algorithm>
-#include <cctype>
 #include <chrono>
-#include <cmath>
 #include <ctime>
 #include <fstream>
 #include "engine/net/Crypto.h"
-#include "engine/spatial/SortedCellGrid.h"
-#include <tuple>
+#include "engine/fledge/Call.h"
 #include "engine/net/HeroInput.h"
 #include "engine/core/Archive.h"
 #include "engine/game/Career.h"
@@ -22,42 +19,22 @@ namespace nemi { void io(Archive& a, Command& c); }   // engine/sim/Simulation.c
 namespace nemi::net::city {
 namespace {
 using game::GameCore;
-constexpr uint32_t kMagic = 0x43495459;   // "CITY"
+using namespace nemi::fledge::detail;
+// The kinds of packets; engine/fledge/city.fdg writes and reads them.
 enum class Msg : uint8_t { Hello = 1, Command = 2, Welcome = 3, Snapshot = 4, Account = 5, Event = 6, Fixed = 7, Gone = 8, Sim = 9, Premises = 10 };
-constexpr size_t kEntityBytes = 14;
+constexpr size_t kEntityBytes = 14, kNewsBytes = 39, kTextBytes = 8272, kPremiseBytes = 41;
+static_assert(sizeof(EntityState) == sizeof(CityUnit) && sizeof(Shot) == sizeof(CityFlying) && sizeof(PremiseState) == sizeof(CityPremise));
 
-struct Out {
-    Bytes b;
-    explicit Out(Msg m) { b.push_back(uint8_t(m)); }
-    void u8(uint8_t v) { b.push_back(v); }
-    void u16(uint16_t v) { b.push_back(uint8_t(v)); b.push_back(uint8_t(v >> 8)); }
-    void u32(uint32_t v) { u16(uint16_t(v)); u16(uint16_t(v >> 16)); }
-    void text(const std::string& value, size_t limit) {
-        size_t n = std::min(value.size(), limit);
-        while (n && n < value.size() && (uint8_t(value[n]) & 0xc0) == 0x80) --n;
-        u16(uint16_t(n)); b.insert(b.end(), value.begin(), value.begin() + n);
-    }
-    void u64(uint64_t v) { u32(uint32_t(v)); u32(uint32_t(v >> 32)); }
-};
-struct In {
-    const Bytes& b; size_t at = 1; bool ok = true;
-    explicit In(const Bytes& bytes) : b(bytes) {}
-    uint8_t u8() { if (at + 1 > b.size()) { ok = false; return 0; } return b[at++]; }
-    uint16_t u16() { const uint16_t lo = u8(); return uint16_t(lo | uint16_t(u8()) << 8); }
-    uint32_t u32() { const uint32_t lo = u16(); return lo | uint32_t(u16()) << 16; }
-    uint64_t u64() { const uint64_t lo = u32(); return lo | uint64_t(u32()) << 32; }
-    std::string text(size_t limit) {
-        const size_t n = u16();
-        if (!ok || n > limit || n > b.size() - at) { ok = false; return {}; }
-        std::string result(reinterpret_cast<const char*>(b.data() + at), n);
-        at += n;
-        return result;
-    }
-    bool end() const { return ok && at == b.size(); }
-};
+template <class T> Items items(std::vector<T>& list) { return fledge::detail::items(std::span(list)); }
+fl_arr_u8 bytes(const uint8_t* data, size_t n) { return {const_cast<uint8_t*>(data), int64_t(n)}; }
+fl_arr_u8 bytes(const Bytes& b) { return bytes(b.data(), b.size()); }
+Bytes small(Msg kind, std::initializer_list<int64_t> numbers) {
+    Bytes out(40);
+    out.resize(size_t(nemi_fdg_city_small_packet(int32_t(kind), {const_cast<int64_t*>(numbers.begin()), int64_t(numbers.size())}, bytes(out))));
+    return out;
+}
+uint32_t packetTick(const Bytes& b) { return uint32_t(b[1]) | uint32_t(b[2]) << 8 | uint32_t(b[3]) << 16 | uint32_t(b[4]) << 24; }
 uint16_t q64(Real v) { return uint16_t(std::clamp<int64_t>((q16(v) * 64) >> kQ16FracBits, 0, 65535)); }
-void put(Out& o, const EntityState& e) { o.u32(e.id); o.u16(e.type); o.u8(e.owner); o.u16(e.x); o.u16(e.z); o.u8(e.yaw); o.u8(e.hp); o.u8(e.flags); }
-EntityState get(In& i) { EntityState e; e.id = i.u32(); e.type = i.u16(); e.owner = i.u8(); e.x = i.u16(); e.z = i.u16(); e.yaw = i.u8(); e.hp = i.u8(); e.flags = i.u8(); return e; }
 }
 
 uint64_t contentId(const Json& rules, const Json& map) {
@@ -100,33 +77,16 @@ void prepare(Json& rules, Json& map, int seats) {
     }
 }
 std::vector<uint8_t> ticket(const std::vector<uint8_t>& key, const std::string& player, int64_t expiresUnix) {
-    if (key.size() != 32) return {};
-    Key k;
-    std::copy(key.begin(), key.end(), k.begin());
-    std::vector<uint8_t> msg(player.begin(), player.end());
-    for (int i = 0; i < 8; ++i) msg.push_back(uint8_t(uint64_t(expiresUnix) >> (i * 8)));
-    std::vector<uint8_t> out;
-    for (int i = 0; i < 8; ++i) out.push_back(uint8_t(uint64_t(expiresUnix) >> (i * 8)));
-    const auto mac = keyedHash(k, msg.data(), msg.size(), 32);
-    out.insert(out.end(), mac.begin(), mac.end());
-    return out;   // expiry (8 bytes) + mac (32)
+    const ThreadMemory memory;
+    return copiedAs<uint8_t>(nemi_fdg_city_ticket(bytes(key), given(player), expiresUnix));
 }
-std::string toHex(const std::vector<uint8_t>& bytes) {
-    static const char* digits = "0123456789abcdef";
-    std::string out;
-    for (uint8_t b : bytes) { out.push_back(digits[b >> 4]); out.push_back(digits[b & 15]); }
-    return out;
+std::string toHex(const std::vector<uint8_t>& list) {
+    const ThreadMemory memory;
+    return text(nemi_fdg_city_hex(bytes(list)));
 }
-std::vector<uint8_t> fromHex(const std::string& text) {
-    std::vector<uint8_t> out;
-    if (text.size() % 2) return out;
-    auto digit = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
-    for (size_t i = 0; i < text.size(); i += 2) {
-        const int hi = digit(text[i]), lo = digit(text[i + 1]);
-        if (hi < 0 || lo < 0) return {};
-        out.push_back(uint8_t(hi << 4 | lo));
-    }
-    return out;
+std::vector<uint8_t> fromHex(const std::string& from) {
+    const ThreadMemory memory;
+    return copiedAs<uint8_t>(nemi_fdg_city_from_hex(given(from)));
 }
 uint64_t accountId(const std::string& player) { Hasher h; h.str("city-account"); h.str(player); const uint64_t v = h.value(); return v ? v : 1; }
 
@@ -214,40 +174,37 @@ void Server::queueController(uint8_t slot, SeatController kind, bool initial) {
     sim_->inject(std::move(cmd));
 }
 
+void Server::send(Peer& p, const uint8_t* packet, size_t n) {
+    p.conn->send({packet, packet + n});
+    stats_.reliableBytes += n;
+}
+
 void Server::welcome(Peer& p) {
     if (!p.ready) queueController(p.slot, SeatController::Human);
     p.ready = true;
     p.premises.clear();
-    Out w(Msg::Welcome);
-    w.u8(p.slot); w.u32(game::directControlHeroOf(*sim_, p.slot).index); w.u32(sim_->tickRate()); w.u16(uint16_t(opt_.radius));
-    w.u32(uint32_t(opt_.keepaliveMs));
-    p.conn->send(w.b);
-    stats_.reliableBytes += w.b.size();
+    const Bytes w = small(Msg::Welcome, {p.slot, game::directControlHeroOf(*sim_, p.slot).index, sim_->tickRate(), opt_.radius, opt_.keepaliveMs});
+    send(p, w.data(), w.size());
 }
 
 // The hello of a connection. A seated one (attach) only has to know the content; a waiting one also says who it
 // is and gets a seat. false: refused, the connection is closed.
 bool Server::hello(Peer& p, const Bytes& packet, bool seated) {
-    In in(packet);
-    const uint32_t magic = in.u32(), proto = in.u32();
-    const uint64_t id = in.u64();
-    std::string name(in.u8(), '\0');
-    for (char& ch : name) ch = char(in.u8());
-    std::vector<uint8_t> tk(in.u8());
-    for (uint8_t& b : tk) b = in.u8();
+    const int32_t from = nemi_fdg_city_read_hello(bytes(packet), kProtocol, int64_t(content_));
     auto refuse = [&] { ++stats_.rejected; p.conn->close(); return false; };
-    if (!in.end() || magic != kMagic || proto != kProtocol || id != content_) return refuse();
+    if (from < 0) return refuse();
     if (seated) { welcome(p); return true; }
+    const std::string name(reinterpret_cast<const char*>(packet.data()) + from, packet[size_t(from) - 1]);
+    const std::vector<uint8_t> tk(packet.begin() + from + long(name.size()) + 1, packet.end());
     std::string player;
     if (opt_.key.size() == 32) {
         if (name.empty() || tk.size() != 40) return refuse();
-        int64_t expires = 0;
-        for (int i = 0; i < 8; ++i) expires |= int64_t(uint64_t(tk[size_t(i)]) << (i * 8));
+        const int64_t expires = nemi_fdg_city_until(bytes(tk));
         const auto good = ticket(opt_.key, name, expires);
         if (good.size() != 40 || !equalBytes(good.data(), tk.data(), 40) || expires < opt_.clock()) return refuse();
         player = name;
     } else {
-        for (char ch : name) if (!(std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' || ch == '_')) return refuse();
+        if (!nemi_fdg_city_guest_name(given(name))) return refuse();
         player = "guest-" + (name.empty() ? std::to_string(++guests_) : name);
     }
     const uint8_t slot = freeSeat();
@@ -429,31 +386,60 @@ void Server::tellPremises(Peer& p) {
     if (!st) return;
     if (p.premises.size() != st->premises.size()) p.premises.assign(st->premises.size(), PremiseState{});
     const uint16_t me = p.slot < st->slotRec.size() ? st->slotRec[p.slot] : uint16_t(0);
-    std::vector<uint16_t> changed;
+    std::vector<PremiseState> now(st->premises.size());
     for (size_t i = 0; i < st->premises.size(); ++i) {
         const game::Premise& pr = st->premises[i];
-        PremiseState s;
+        PremiseState& s = now[i];
         s.owner = pr.owner == 0 ? 0 : me && pr.owner == me ? 1 : 2;
         s.tenant = pr.tenant == 0 ? 0 : me && pr.tenant == me ? 1 : 2;
         s.business = pr.business; s.staff = pr.staff;
-        s.flags = uint8_t((pr.manager ? 1 : 0) | (pr.visited ? 2 : 0));
-        s.attendance = uint8_t(std::clamp<int64_t>((q16(pr.attendance) * 255) >> kQ16FracBits, 0, 255));
+        s.flags = (pr.manager ? 1 : 0) | (pr.visited ? 2 : 0);
+        s.attendance = int32_t(std::clamp<int64_t>((q16(pr.attendance) * 255) >> kQ16FracBits, 0, 255));
         const bool mine = me && pr.runBy() == me;
         if (mine) { s.lastNet = q16(pr.lastNet); s.total = q16(pr.total); s.served = q16(pr.served); s.stashCash = q16(pr.stashCash); }   // the books are the owner's business
-        if (!(s == p.premises[i])) { p.premises[i] = s; changed.push_back(uint16_t(i)); }
     }
-    for (size_t at = 0; at < changed.size(); at += 24) {
-        Out o(Msg::Premises);
-        const size_t k = std::min<size_t>(24, changed.size() - at);
-        o.u16(uint16_t(st->premises.size())); o.u8(uint8_t(k));
-        for (size_t i = 0; i < k; ++i) {
-            const PremiseState& s = p.premises[changed[at + i]];
-            o.u16(changed[at + i]); o.u8(s.owner); o.u8(s.tenant); o.u16(uint16_t(s.business)); o.u8(s.staff); o.u8(s.flags); o.u8(s.attendance);
-            o.u64(uint64_t(s.lastNet)); o.u64(uint64_t(s.total)); o.u64(uint64_t(s.served)); o.u64(uint64_t(s.stashCash));
+    std::vector<int32_t> sizes(now.size() / 24 + 1);
+    Bytes out(now.size() * kPremiseBytes + sizes.size() * 4);
+    const int32_t packets = nemi_fdg_city_premises(items(now), items(p.premises), bytes(out), items(sizes));
+    size_t at = 0;
+    for (int32_t i = 0; i < packets; ++i) {
+        const auto n = size_t(sizes[size_t(i)]);
+        send(p, out.data() + at, n);
+        stats_.premisesTold += out[at + 3];
+        at += n;
+    }
+}
+
+// What the simulation said since the last snapshot.
+void Server::tellNews(Peer& p, uint32_t tick) {
+    std::vector<CityNews> list;
+    std::vector<fl_str> texts;
+    size_t most = 6;
+    list.reserve(p.events.size());
+    for (const RemoteEvent& r : p.events) {
+        CityNews n{};
+        n.value = r.value; n.key = int64_t(r.subjectKey);
+        n.kind = r.type; n.player = r.player; n.a = int32_t(r.a); n.b = int32_t(r.b); n.x = r.x; n.z = r.z;
+        n.flags = r.flags; n.resource = r.resource; n.subject = r.subjectType; n.owner = r.subjectOwner;
+        n.from_x = r.chainX; n.from_z = r.chainZ; n.load = r.chainPayload; n.jumps = r.type == game::kEvChainJump;
+        n.text = -1;
+        if (r.message) {
+            n.lasts = int64_t(std::clamp(double(r.message->duration) * 1000, 0.0, 4294967295.0));
+            n.text = int32_t(texts.size());
+            texts.push_back(given(r.message->text));
+            texts.push_back(given(r.message->style));
+            most += kTextBytes;
         }
-        p.conn->send(o.b);
-        stats_.reliableBytes += o.b.size(); stats_.premisesTold += k;
+        most += kNewsBytes + 12;
+        list.push_back(n);
     }
+    Bytes out(most);
+    std::vector<int32_t> sizes(list.size());
+    const int32_t packets = nemi_fdg_city_news(items(list), {texts.data(), int64_t(texts.size())}, int32_t(tick), bytes(out), items(sizes));
+    size_t at = 0;
+    for (int32_t i = 0; i < packets; ++i) { send(p, out.data() + at, size_t(sizes[size_t(i)])); at += size_t(sizes[size_t(i)]); }
+    stats_.simEvents += p.events.size();
+    p.events.clear();
 }
 
 void Server::broadcast() {
@@ -466,180 +452,87 @@ void Server::broadcast() {
 
     const uint32_t rest = std::max<uint32_t>(1, uint32_t(uint64_t(opt_.restMs) * sim.tickRate() / 1000));
     if (tick % (sim.tickRate() * 30) < sim.tickRate() / uint32_t(opt_.snapshotRate) + 1)   // the dead leave the book
-        for (auto it = known_.begin(); it != known_.end();) it = tick - it->second.seen > sim.tickRate() * 5 ? known_.erase(it) : std::next(it);
-    // What may be told at all, in a grid of 16-cell buckets.
-    struct Cand { EntityState s; Vec2 p; bool moving = false; };
+        nemi_fdg_city_forget(items(known_), int32_t(tick), int32_t(sim.tickRate() * 5));
+    // What may be told at all.
     std::vector<uint8_t> human(256, 0);
     for (auto& p : peers_) human[p.slot] = 1;
     std::unordered_map<uint32_t, uint8_t> driven;   // car index -> driver's slot
-    std::unordered_set<uint32_t> inside;            // heroes in a vehicle
+    std::unordered_map<uint32_t, uint8_t> inside;   // heroes in a vehicle
     if (game::drivingData(sim.world()))
         for (const Entity e : vehicles::vehicleEntities(sim.world())) {
             const auto& c = *vehicles::driveOf(sim.world(), e);
-            if (c.player) { driven[e.index] = c.player; if (c.driver.valid()) inside.insert(c.driver.index); }
+            if (c.player) { driven[e.index] = c.player; if (c.driver.valid()) inside[c.driver.index] = 1; }
         }
     std::unordered_map<uint32_t, uint8_t> involved;
     auto* ts = game::trafficData(sim.world()) ? game::trafficStore(sim) : nullptr;
     if (ts && opt_.replicate == Replicate::Involved)
         for (auto& inc : ts->incidents) { if (inc.subject.valid()) involved[inc.subject.index] = 1; }
-    // Candidates live in a SPATIUM sorted-cell snapshot (16-unit cells).
-    std::vector<Cand> cands;
+    std::vector<CityThing> things;
     w.each<game::Unit, Transform>([&](Entity e, game::Unit& u, Transform& t) {
         if (u.type >= types.size() || types[u.type].structure) return;
         const uint8_t owner = w.has<Owner>(e) ? w.get<Owner>(e).player : uint8_t(0);
         const auto dr = driven.find(e.index);
         const bool players = human[owner] || dr != driven.end();
         if (opt_.replicate == Replicate::Involved && !players && !involved.count(e.index)) return;
-        Cand c;
-        c.p = Vec2{t.pos.x, t.pos.z};
-        c.s.id = e.index; c.s.type = u.type; c.s.owner = dr != driven.end() ? dr->second : owner;
-        c.s.x = q64(t.pos.x); c.s.z = q64(t.pos.z);
-        c.s.yaw = uint8_t(int(std::lround(std::atan2(u.facing.z.toDouble(), u.facing.x.toDouble()) * (128.0 / 3.14159265358979323846))) & 255);
-        const Real max = types[u.type].maxHp;
-        c.s.hp = max > Real{} ? uint8_t(std::clamp<int64_t>((q16(u.hp) * 255) / q16(max), 0, 255)) : uint8_t(0);
-        c.s.flags = uint8_t((players ? 1 : 0) | (inside.count(e.index) ? 2 : 0));
-        Known& k = known_[e.index];
-        if (k.seen && !(k.state == c.s)) { k.moving = true; k.changed = tick; }
-        else if (k.moving && tick - k.changed >= rest) k.moving = false;
-        k.state = c.s; k.seen = tick;
-        c.moving = k.moving;
-        cands.push_back(c);
+        CityThing c{};
+        c.x = q16(t.pos.x); c.z = q16(t.pos.z);
+        c.hp = q16(u.hp); c.most = q16(types[u.type].maxHp);
+        c.face_x = u.facing.x.toDouble(); c.face_z = u.facing.z.toDouble();
+        c.id = int32_t(e.index); c.kind = u.type; c.owner = dr != driven.end() ? dr->second : owner;
+        c.flags = (players ? 1 : 0) | (inside.count(e.index) ? 2 : 0);
+        if (e.index >= known_.size()) known_.resize(size_t(e.index) + 1 + known_.size() / 2);
+        things.push_back(c);
     });
-    std::vector<nemi::lib::algorithms::BvhEntry<2, uint32_t>> rows;
-    rows.reserve(cands.size());
-    for (uint32_t i = 0; i < cands.size(); ++i) {
-        const int64_t x = int(cands[i].p.x.toInt()), z = int(cands[i].p.y.toInt());
-        rows.push_back({i, {{x, z}, {x, z}}});
-    }
-    nemi::lib::algorithms::SortedCellGrid<2, uint32_t> grid;
-    grid.build(rows, 16);
-    nemi::lib::algorithms::SortedCellGrid<2, uint32_t>::Scratch gridScratch;
-    std::vector<uint32_t> near;
+    std::vector<CityState> states(things.size());
+    std::vector<int64_t> order(things.size()), kinds(types.size());
+    nemi_fdg_city_look(items(things), items(known_), int32_t(tick), int32_t(rest), items(states));
+    nemi_fdg_city_squares(items(states), items(order));
 
-    struct Flying { Shot s; Vec2 p; };
-    std::vector<Flying> flying;   // projectiles: few and short-lived, told whole in every snapshot
+    std::vector<CityShot> flying;   // projectiles: few and short-lived, told whole in every snapshot
     w.each<game::Projectile, Transform>([&](Entity e, game::Projectile& pr, Transform& t) {
-        Flying f;
-        f.p = Vec2{t.pos.x, t.pos.z};
-        f.s.id = e.index; f.s.source = pr.source.valid() ? pr.source.index : UINT32_MAX;
-        f.s.x = q64(t.pos.x); f.s.z = q64(t.pos.z);
-        f.s.y = uint8_t(std::clamp<int64_t>((q16(t.pos.y) * 8) >> kQ16FracBits, 0, 255));
-        flying.push_back(f);
+        flying.push_back({q16(t.pos.x), q16(t.pos.y), q16(t.pos.z), int32_t(e.index), pr.source.valid() ? int32_t(pr.source.index) : -1});
     });
 
     const Real r = Real::fromInt(opt_.radius), r2 = r * r;
-    std::vector<const Cand*> changed, same, fresh;
-    std::vector<uint32_t> gone;
+    std::vector<int32_t> work, sizes;
+    Bytes out;
     for (auto& p : peers_) {
         if (!p.ready) continue;
         const Entity hero = game::directControlHeroOf(sim, p.slot);
         if (!hero.valid() || !w.alive(hero)) continue;
         const Vec3 hp3 = w.get<Transform>(hero).pos;
         const Vec2 hp{hp3.x, hp3.z};
-        changed.clear(); same.clear(); fresh.clear(); gone.clear();
-        // Superset by integer box (+1 for Fixed truncation), then the exact
-        // Fixed radius. Order matches the former bucket walk: 16-unit
-        // column (x>>4), row (z>>4), then ECS order.
-        const int64_t hx = int(hp.x.toInt()), hz = int(hp.y.toInt());
-        grid.query({{hx - opt_.radius - 1, hz - opt_.radius - 1}, {hx + opt_.radius + 1, hz + opt_.radius + 1}}, near, gridScratch);
-        std::sort(near.begin(), near.end(), [&](uint32_t a, uint32_t b) {
-            const auto ka = std::make_tuple(rows[a].bounds.min[0] >> 4, rows[a].bounds.min[1] >> 4, a);
-            const auto kb = std::make_tuple(rows[b].bounds.min[0] >> 4, rows[b].bounds.min[1] >> 4, b);
-            return ka < kb;
-        });
-        for (const uint32_t ci : near) {
-            const Cand& c = cands[ci];
-            if ((c.p - hp).lengthSq() > r2) continue;
-            if (!c.moving) {   // a thing that stands: told once, reliably
-                const auto f = p.fixed.try_emplace(c.s.id, tick);
-                if (f.second) fresh.push_back(&c);
-                f.first->second = tick;
-                continue;
-            }
-            const auto s = p.sent.find(c.s.id);
-            if (s == p.sent.end() || !(s->second.state == c.s)) changed.push_back(&c);
-            else if (tick - s->second.tick >= keep) same.push_back(&c);
+        CityEye eye{};
+        eye.x = q16(hp.x); eye.z = q16(hp.y); eye.id = int32_t(hero.index); eye.radius = opt_.radius;
+        eye.tick = int32_t(tick); eye.keep = int32_t(keep); eye.most = opt_.maxEntities;
+        for (eye.told = p.unitsUsed;; eye.told = p.unitsUsed) {
+            const size_t n = states.size(), rows = p.units.size();
+            work.resize(3 * n + rows);
+            sizes.resize(n / 60 + rows / 120 + 3);
+            out.resize(1024 + 2 * n * (kEntityBytes + 1) + rows * 5);
+            nemi_fdg_city_see(items(states), items(order), items(flying), items(p.units), Items{&eye, 1, sizeof eye}, items(work), items(kinds), bytes(out), items(sizes));
+            if (eye.told >= 0) break;
+            size_t larger = rows * 2;   // the table was too small: a larger one, and once more
+            while (larger < size_t(eye.room)) larger *= 2;
+            std::vector<Told> next(larger);
+            nemi_fdg_city_moved(items(p.units), items(next));
+            p.units = std::move(next);
         }
-        Out o(Msg::Snapshot);
-        o.u32(tick); o.u32(hero.index);
-        const size_t n = std::min<size_t>(changed.size() + same.size(), size_t(opt_.maxEntities));
-        o.u16(uint16_t(n));
-        size_t put_ = 0;
-        for (auto* list : {&changed, &same})
-            for (const Cand* c : *list) {
-                if (put_ == n) break;
-                put(o, c->s);
-                p.sent[c->s.id] = {c->s, tick};
-                ++stats_.byType[c->s.type];
-                ++put_;
-            }
-        size_t shots = 0;
-        const size_t shotsAt = o.b.size();
-        o.u8(0);
-        for (const Flying& f : flying) {
-            if (shots == 64 || (f.p - hp).lengthSq() > r2) continue;
-            o.u32(f.s.id); o.u32(f.s.source); o.u16(f.s.x); o.u16(f.s.z); o.u8(f.s.y);
-            ++shots;
-        }
-        o.b[shotsAt] = uint8_t(shots);
-        p.conn->sendLatest(o.b);
-        ++stats_.snapshots; stats_.entities += n; stats_.snapshotBytes += o.b.size();
-        if (tick % (keep * 8) == 0)
-            for (auto it = p.sent.begin(); it != p.sent.end();) it = tick - it->second.tick > keep * 4 ? p.sent.erase(it) : std::next(it);
+        p.unitsUsed = eye.told;
+        p.conn->sendLatest({out.begin(), out.begin() + sizes[0]});
+        ++stats_.snapshots; stats_.entities += uint64_t(eye.units); stats_.snapshotBytes += uint64_t(sizes[0]); stats_.fixedTold += uint64_t(eye.stood);
+        for (size_t i = 1, at = size_t(sizes[0]); i < size_t(eye.packets); at += size_t(sizes[i++])) send(p, out.data() + at, size_t(sizes[i]));
 
-        for (auto it = p.fixed.begin(); it != p.fixed.end();)   // out of view, dead, or it started to move
-            if (it->second != tick) { gone.push_back(it->first); it = p.fixed.erase(it); } else ++it;
-        for (size_t at = 0; at < fresh.size(); at += 60) {
-            Out f(Msg::Fixed);
-            const size_t k = std::min<size_t>(60, fresh.size() - at);
-            f.u32(tick); f.u16(uint16_t(k));
-            for (size_t i = 0; i < k; ++i) put(f, fresh[at + i]->s);
-            p.conn->send(f.b);
-            stats_.reliableBytes += f.b.size(); stats_.fixedTold += k;
-        }
-        for (size_t at = 0; at < gone.size(); at += 120) {
-            Out g(Msg::Gone);
-            const size_t k = std::min<size_t>(120, gone.size() - at);
-            g.u32(tick); g.u16(uint16_t(k));
-            for (size_t i = 0; i < k; ++i) g.u32(gone[at + i]);
-            p.conn->send(g.b);
-            stats_.reliableBytes += g.b.size();
-        }
-
-        if (!p.events.empty()) {   // what the simulation said since the last snapshot
-            Out ev(Msg::Sim);
-            ev.u32(tick); ev.u8(0);
-            auto flush = [&] {
-                if (!ev.b[5]) return;
-                p.conn->send(ev.b);
-                stats_.reliableBytes += ev.b.size();
-                ev.b.resize(6); ev.b[5] = 0;
-            };
-            for (const RemoteEvent& r : p.events) {
-                if (ev.b.size() + 39 + (r.type == game::kEvChainJump ? 6 : 0) + (r.message ? 8272 : 0) > 64000) flush();
-                ++ev.b[5];
-                ev.u16(r.type); ev.u8(r.player); ev.u32(r.a); ev.u32(r.b); ev.u64(uint64_t(r.value)); ev.u16(r.x); ev.u16(r.z);
-                ev.u16(r.flags); ev.u16(r.resource); ev.u16(r.subjectType); ev.u16(r.subjectOwner); ev.u64(r.subjectKey);
-                if (r.type == game::kEvChainJump) { ev.u16(r.chainX); ev.u16(r.chainZ); ev.u16(r.chainPayload); }
-                if (r.message) {
-                    ev.u32(uint32_t(std::clamp(double(r.message->duration) * 1000, 0.0, 4294967295.0)));
-                    ev.text(r.message->text, 8192); ev.text(r.message->style, 64);
-                }
-            }
-            flush();
-            stats_.simEvents += p.events.size();
-            p.events.clear();
-        }
+        if (!p.events.empty()) tellNews(p, tick);
         if (tick % sim.tickRate() == (uint32_t(p.slot) * 2) % sim.tickRate() || tick % sim.tickRate() == (uint32_t(p.slot) * 2 + 1) % sim.tickRate()) tellPremises(p);   // once a second, the players in turn
 
         // What happened in view since the last look.
         if (ts)
             for (auto& inc : ts->incidents) {
                 if (inc.id <= lastIncident_ || (inc.pos - hp).lengthSq() > r2) continue;
-                Out ev(Msg::Event);
-                ev.u32(tick); ev.u32(inc.id); ev.u8(inc.kind); ev.u16(q64(inc.pos.x)); ev.u16(q64(inc.pos.y)); ev.u32(inc.subject.valid() ? inc.subject.index : 0);
-                p.conn->send(ev.b);
-                ++stats_.events; stats_.reliableBytes += ev.b.size();
+                const Bytes ev = small(Msg::Event, {tick, inc.id, inc.kind, q64(inc.pos.x), q64(inc.pos.y), inc.subject.valid() ? inc.subject.index : 0u});
+                send(p, ev.data(), ev.size());
+                ++stats_.events;
             }
         // His own account, when it changed (looked at once a second).
         if (const game::CommerceRules* c = game::commerceRules(sim.world()); c && tick % sim.tickRate() < uint32_t(sim.tickRate() / opt_.snapshotRate + 1)) {
@@ -648,14 +541,13 @@ void Server::broadcast() {
             if (const game::CommerceAccount* acc = game::commerceAccount(sim, p.slot)) a.debt = q16(acc->debt);
             a.day = game::commerceDay(sim);
             if (!p.toldAny || !(a == p.told)) {
-                Out ac(Msg::Account);
-                ac.u64(uint64_t(a.cash)); ac.u64(uint64_t(a.debt)); ac.u32(a.day);
-                p.conn->send(ac.b);
+                const Bytes ac = small(Msg::Account, {a.cash, a.debt, a.day});
+                send(p, ac.data(), ac.size());
                 p.told = a; p.toldAny = true;
-                stats_.reliableBytes += ac.b.size();
             }
         }
     }
+    for (size_t i = 0; i < kinds.size(); ++i) if (kinds[i]) stats_.byType[uint16_t(i)] += uint64_t(kinds[i]);
     if (ts) for (auto& inc : ts->incidents) lastIncident_ = std::max(lastIncident_, inc.id);
 }
 
@@ -685,14 +577,10 @@ bool Client::submit(const Command& command) {
 void Client::poll(uint64_t now) {
     conn_->update(now);
     if (!sentHello_ && conn_->state() == ConnState::Connected) {
-        Out o(Msg::Hello);
-        o.u32(kMagic); o.u32(kProtocol); o.u64(content_);
-        o.u8(uint8_t(player_.size()));
-        for (char ch : player_) o.u8(uint8_t(ch));
-        o.u8(uint8_t(ticket_.size()));
-        for (uint8_t b : ticket_) o.u8(b);
-        conn_->send(o.b);
-        bytesOut_ += o.b.size();
+        Bytes o(32 + player_.size() + ticket_.size());
+        o.resize(size_t(nemi_fdg_city_hello(kProtocol, int64_t(content_), given(player_), bytes(ticket_), bytes(o))));
+        conn_->send(o);
+        bytesOut_ += o.size();
         sentHello_ = true;
     }
     Bytes packet;
@@ -700,106 +588,86 @@ void Client::poll(uint64_t now) {
     while (count++ < 256 && conn_->recv(packet)) {
         if (packet.empty() || packet.size() > 131072) continue;
         bytesIn_ += packet.size();
-        In in(packet);
+        int64_t v[6]{};
+        const Items small{v, 6, sizeof v[0]};
+        auto& units = unitsRead_;
+        const auto room = [&] { if (const size_t n = packet.size() / kEntityBytes; units.size() < n) units.resize(n); };
         switch (Msg(packet[0])) {
         case Msg::Welcome: {
-            const uint8_t slot = in.u8();
-            const uint32_t hero = in.u32(), rate = in.u32();
-            (void)in.u16();
-            const uint32_t keepMs = in.u32();
-            if (!in.end() || slot == 0 || rate == 0 || rate > 1000) break;
-            slot_ = slot; hero_ = hero; tickRate_ = rate;
-            expire_ = std::max<uint32_t>(rate, uint32_t(uint64_t(keepMs) * rate * 5 / 2000));
+            if (!nemi_fdg_city_read_small(bytes(packet), small) || v[0] == 0 || v[2] == 0 || v[2] > 1000) break;
+            const auto rate = uint32_t(v[2]);
+            slot_ = uint8_t(v[0]); hero_ = uint32_t(v[1]); tickRate_ = rate;
+            expire_ = std::max<uint32_t>(rate, uint32_t(uint64_t(v[4]) * rate * 5 / 2000));
             break;
         }
         case Msg::Snapshot: {
-            const uint32_t tick = in.u32(), hero = in.u32();
-            const uint16_t n = in.u16();
-            if (!in.ok || packet.size() < 12 + size_t(n) * kEntityBytes || tick < tick_) break;   // late or malformed
-            const size_t shotsAt = 11 + size_t(n) * kEntityBytes;
-            const size_t shots = packet[shotsAt];
-            if (packet.size() != shotsAt + 1 + shots * 13) break;
-            tick_ = tick; hero_ = hero;
-            for (uint16_t i = 0; i < n; ++i) { const EntityState e = get(in); entities_[e.id] = {e, tick, false}; }
-            (void)in.u8();
-            shots_.clear();
-            for (size_t i = 0; i < shots; ++i) { Shot sh; sh.id = in.u32(); sh.source = in.u32(); sh.x = in.u16(); sh.z = in.u16(); sh.y = in.u8(); shots_.push_back(sh); }
+            room();
+            shotsRead_.resize(256);
+            const CityHead head = nemi_fdg_city_read_snapshot(bytes(packet), int32_t(tick_), items(units), items(shotsRead_));
+            if (head.tick < 0) break;   // late or malformed
+            const uint32_t tick = uint32_t(head.tick);
+            tick_ = tick; hero_ = uint32_t(head.hero);
+            for (size_t i = 0; i < size_t(head.units); ++i) entities_[units[i].id] = {units[i], tick, false};
+            shots_.assign(shotsRead_.begin(), shotsRead_.begin() + head.shots);
             ++snapshots_;
             for (auto it = entities_.begin(); it != entities_.end();) it = !it->second.fixed && tick - it->second.tick > expire_ ? entities_.erase(it) : std::next(it);
             break;
         }
         case Msg::Fixed: {
-            const uint32_t tick = in.u32();
-            const uint16_t n = in.u16();
-            if (!in.ok || packet.size() != 7 + size_t(n) * kEntityBytes) break;
-            for (uint16_t i = 0; i < n; ++i) {
-                const EntityState e = get(in);
-                auto& seen = entities_[e.id];
-                if (seen.tick <= tick) seen = {e, tick, true};
+            room();
+            const int32_t n = nemi_fdg_city_read_standing(bytes(packet), items(units));
+            const uint32_t tick = n < 0 ? 0 : packetTick(packet);
+            for (int32_t i = 0; i < n; ++i) {
+                auto& seen = entities_[units[size_t(i)].id];
+                if (seen.tick <= tick) seen = {units[size_t(i)], tick, true};
             }
             break;
         }
         case Msg::Gone: {
-            const uint32_t tick = in.u32();
-            const uint16_t n = in.u16();
-            if (!in.ok || packet.size() != 7 + size_t(n) * 4) break;
-            for (uint16_t i = 0; i < n; ++i) {
-                const auto it = entities_.find(in.u32());
+            std::vector<uint32_t> ids(packet.size() / 4);
+            const int32_t n = nemi_fdg_city_read_gone(bytes(packet), items(ids));
+            const uint32_t tick = n < 0 ? 0 : packetTick(packet);
+            for (int32_t i = 0; i < n; ++i) {
+                const auto it = entities_.find(ids[size_t(i)]);
                 if (it != entities_.end() && (it->second.fixed || it->second.tick < tick)) entities_.erase(it);   // a newer moving state stays
             }
             break;
         }
         case Msg::Sim: {
-            (void)in.u32();
-            const uint8_t n = in.u8();
-            if (!in.ok || n > 96 || packet.size() < 6 + size_t(n) * 39) break;
-            std::vector<RemoteEvent> batch;
-            batch.reserve(n);
-            for (uint8_t i = 0; i < n; ++i) {
-                RemoteEvent r;
-                r.type = in.u16(); r.player = in.u8(); r.a = in.u32(); r.b = in.u32(); r.value = int64_t(in.u64()); r.x = in.u16(); r.z = in.u16();
-                r.flags = in.u16(); r.resource = in.u16(); r.subjectType = in.u16(); r.subjectOwner = in.u16(); r.subjectKey = in.u64();
-                if (r.type == game::kEvChainJump) { r.chainX = in.u16(); r.chainZ = in.u16(); r.chainPayload = in.u16(); }
-                if (r.type == game::kEvMessage || r.type == game::kEvChat) {
-                    auto msg = std::make_shared<MatchMessage>();
-                    msg->duration = float(in.u32()) / 1000.f;
-                    msg->text = in.text(8192); msg->style = in.text(64);
-                    r.message = std::move(msg);
-                }
-                if (!in.ok) break;
-                batch.push_back(std::move(r));
+            std::vector<CityNews> list(packet.size() / kNewsBytes);
+            const int32_t n = nemi_fdg_city_read_news(bytes(packet), game::kEvChainJump, game::kEvMessage, game::kEvChat, items(list));
+            if (n < 0 || simEvents_.size() + size_t(n) > 4096) break;
+            for (int32_t i = 0; i < n; ++i) {
+                const CityNews& e = list[size_t(i)];
+                RemoteEvent& r = simEvents_.emplace_back();
+                r.type = uint16_t(e.kind); r.player = uint8_t(e.player); r.a = uint32_t(e.a); r.b = uint32_t(e.b); r.value = e.value; r.x = uint16_t(e.x); r.z = uint16_t(e.z);
+                r.flags = uint16_t(e.flags); r.resource = uint16_t(e.resource); r.subjectType = uint16_t(e.subject); r.subjectOwner = uint16_t(e.owner); r.subjectKey = uint64_t(e.key);
+                r.chainX = uint16_t(e.from_x); r.chainZ = uint16_t(e.from_z); r.chainPayload = uint16_t(e.load);
+                if (e.text < 0) continue;
+                auto msg = std::make_shared<MatchMessage>();
+                const char* text = reinterpret_cast<const char*>(packet.data()) + e.text;
+                msg->duration = float(e.lasts) / 1000.f;
+                msg->text.assign(text, size_t(e.letters));
+                msg->style.assign(text + e.letters + 2, size_t(e.style));
+                r.message = std::move(msg);
             }
-            if (in.end() && simEvents_.size() + batch.size() <= 4096)
-                simEvents_.insert(simEvents_.end(), batch.begin(), batch.end());
             break;
         }
         case Msg::Premises: {
-            const uint16_t total = in.u16();
-            const uint8_t n = in.u8();
-            if (!in.ok || total > 20000 || packet.size() != 4 + size_t(n) * 41) break;
-            if (premises_.size() != total) premises_.assign(total, PremiseState{});
-            for (uint8_t i = 0; i < n; ++i) {
-                const uint16_t index = in.u16();
-                PremiseState s;
-                s.owner = in.u8(); s.tenant = in.u8(); s.business = int16_t(in.u16()); s.staff = in.u8(); s.flags = in.u8(); s.attendance = in.u8();
-                s.lastNet = int64_t(in.u64()); s.total = int64_t(in.u64()); s.served = int64_t(in.u64()); s.stashCash = int64_t(in.u64());
-                if (index < premises_.size()) premises_[index] = s;
-            }
+            const int32_t total = nemi_fdg_city_premises_of(bytes(packet));
+            if (total < 0) break;
+            if (premises_.size() != size_t(total)) premises_.assign(size_t(total), PremiseState{});
+            nemi_fdg_city_read_premises(bytes(packet), items(premises_));
             ++premisesVersion_;
             break;
         }
-        case Msg::Account: {
-            AccountState a;
-            a.cash = int64_t(in.u64()); a.debt = int64_t(in.u64()); a.day = in.u32();
-            if (in.end()) account_ = a;
+        case Msg::Account:
+            if (nemi_fdg_city_read_small(bytes(packet), small)) account_ = {v[0], v[1], uint32_t(v[2])};
             break;
-        }
-        case Msg::Event: {
-            Event e;
-            e.tick = in.u32(); e.id = in.u32(); e.kind = in.u8(); e.x = in.u16(); e.z = in.u16(); e.subject = in.u32();
-            if (in.end() && events_.size() < 4096) events_.push_back(e);
+        case Msg::Event:
+            if (nemi_fdg_city_read_small(bytes(packet), small) && events_.size() < 4096)
+                events_.push_back({uint32_t(v[0]), uint32_t(v[1]), uint8_t(v[2]), uint16_t(v[3]), uint16_t(v[4]), uint32_t(v[5])});
             break;
-        }
         default: break;
         }
     }

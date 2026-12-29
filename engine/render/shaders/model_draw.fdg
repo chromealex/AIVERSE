@@ -45,9 +45,9 @@ use virtual_pages
 // shaders.py: bytes extra
 // shaders.py: inline vertex_graph
 // shaders.py: inline fragment_graph
-// shaders.py: inline surface_size macro
-// shaders.py: inline surface_weight macro
-// shaders.py: inline surface_ray macro
+// shaders.py: hole relief: relief_morph
+// shaders.py: hole relief_limits
+// shaders.py: hole relief_size
 // shaders.py: table 8 = NEMI_ICB_PBR: 0 1 2 3 4 5 6 9 10 11 12 | 43 41 42 15 45 | 24
 // shaders.py: only model_vertex.extra = defined(SKINNED) || defined(BAKED) || defined(LIGHTMAP)
 // shaders.py: only model_vertex.weights = defined(SKINNED) || defined(BAKED) || defined(MATERIAL_PALETTE)

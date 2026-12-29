@@ -1,7 +1,7 @@
 #pragma once
 // Source-specialization building blocks. The renderer must still own the
 // native PSO, exact selected-command receipt, view admission and retirement.
-#include "MacroSurfaceRayGpu.h"
+#include "MacroSurfaceRayText.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -11,11 +11,11 @@ inline constexpr size_t maxSurfaceRaySourceVariants=16;
 inline constexpr size_t maxSurfaceRaySourceBytes=512u*1024u;
 
 struct SurfaceRayShaderSource {
-    const std::string key,msl,glsl;
+    const std::string key;
+    const SurfaceRayText msl,glsl;
     explicit SurfaceRayShaderSource(const SurfaceRayProgram& p)
-        :key(p.specializationKey()),msl(texture_graph::gpu::metalSource(surfaceRayShaderFunctions(p))),
-         glsl(texture_graph::gpu::materializedGlsl(surfaceRayShaderFunctions(p))){}
-    size_t bytes()const noexcept{return key.size()+msl.size()+glsl.size();}
+        :key(p.specializationKey()),msl(surfaceRayText(p,true)),glsl(surfaceRayText(p,false)){}
+    size_t bytes()const noexcept{return key.size()+msl.bytes()+glsl.bytes();}
 };
 
 // Owner-thread source cache with a hard, fail-closed budget. No LRU eviction

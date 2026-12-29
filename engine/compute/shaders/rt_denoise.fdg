@@ -1,0 +1,366 @@
+// Less noise in traced reflections (engine/render/RtDenoise.h): one ray in a pixel, summed over frames, then over neighbours,
+// then brought to the size of the picture. Colors are multiplied by how sure they are, which is their fourth number.
+
+struct Params {
+	from_clip: mat4
+	to_clip_before: mat4
+	from_clip_before: mat4
+	eye: vec4 // w: 1 where the first row of a picture is the top one
+	eye_before: vec4 // w: 1 where there is a history
+	size: vec4 // of the reflections, of the scene
+	sums: vec4 // 1 where the nearest depth is 0 and not -1; the most frames; how far over its neighbours a color may be, 0 any; 1 to sum over frames
+	reach: vec4 // step; the roughest surface, the roughest mirror; the largest radius
+	limits: vec4 // of brightness, power of the normal, of the plane, of roughness
+	box: vec4 // how many deviations wide the neighbourhood is
+}
+
+fn normal_of(e: vec2) -> vec3 {
+	let z = 1.0-abs(e.x)-abs(e.y)
+	let t = max(-z, 0.0)
+	return normalize(vec3(e.x+select(t, -t, e.x>=0.0), e.y+select(t, -t, e.y>=0.0), z))
+}
+
+fn on_octahedron(normal: vec3) -> vec2 {
+	let n = normal/max(abs(normal.x)+abs(normal.y)+abs(normal.z), 0.000001)
+	if n.z>=0.0 { return n.xy }
+	return vec2((1.0-abs(n.y))*select(-1.0, 1.0, n.x>=0.0), (1.0-abs(n.x))*select(-1.0, 1.0, n.y>=0.0))
+}
+
+fn luma(c: vec3) -> float { return dot(c, vec3(0.2126, 0.7152, 0.0722)) }
+// Brightness and two differences: a box of them holds the colors of a neighbourhood closer than one of red, green and blue.
+fn split(c: vec3) -> vec3 { return vec3(0.25*c.r+0.5*c.g+0.25*c.b, 0.5*c.r-0.5*c.b, -0.25*c.r+0.5*c.g-0.25*c.b) }
+fn joined(y: vec3) -> vec3 { return vec3(y.x+y.y-y.z, y.x+y.z, y.x-y.y-y.z) }
+
+// Moved towards the middle of the box until it lies in it.
+fn into_box(h, middle, half_size: vec3) -> vec3 {
+	let d = h-middle
+	let u = abs(d)/max(half_size, vec3(0.00001))
+	let m = max(u.x, max(u.y, u.z))
+	if m>1.0 { return middle+d/m }
+	return h
+}
+
+// The direction in which the eye sees a pixel of the scene.
+fn ray(pixel: ivec2, size: vec2, from_clip: mat4, eye: vec3, flip, zero_to_one: float) -> vec3 {
+	var at = (vec2(pixel)+vec2(0.5))/size
+	if flip>0.5 { at.y = 1.0-at.y }
+	let h = from_clip*vec4(at*2.0-vec2(1.0), select(0.0, 0.5, zero_to_one>0.5), 1.0)
+	return normalize(h.xyz/h.w-eye)
+}
+
+// The pixel of the scene that a pixel of the reflections was traced from, and back from a place in the scene.
+fn in_scene(p: ivec2, size: vec4) -> ivec2 { return clamp(ivec2((vec2(p)+vec2(0.5))*size.zw/size.xy), ivec2(0), ivec2(size.zw)-ivec2(1)) }
+fn in_reflections(at: vec2, size: vec4) -> vec2 {
+	let r = size.zw/size.xy
+	return (at-vec2(0.5)-floor(r*0.5))/r
+}
+
+fn ray_now(p: ivec2, u: Params) -> vec3 { return ray(p, u.size.zw, u.from_clip, u.eye.xyz, u.eye.w, u.sums.x) }
+
+fn is_outside(q, size: ivec2) -> bool { return q.x<0||q.y<0||q.x>=size.x||q.y>=size.y }
+
+// The part of one of four pixels around a place.
+fn part(i, j: int, at: vec2) -> float { return select(at.x, 1.0-at.x, i==0)*select(at.y, 1.0-at.y, j==0) }
+
+struct Past {
+	color: vec4
+	moments: vec4
+	weight: float
+}
+
+// colors: moments, geometry and variance go with them. moments: brightness, its square, frames, distance of what is reflected.
+// geometry: normal, roughness, distance; 0 where nothing is reflected.
+@compute(64)
+fn over_frames(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) colors, moments, geometry, variance: image2d, reflection, about, surface, colors_before, moments_before, geometry_before: texture2d, u: Params) {
+	let p = ivec2(id.xy)
+	let low = ivec2(u.size.xy)
+	if is_outside(p, low) { return }
+	let zero = vec4(0.0)
+	let info = load(about, p) // distance of the hit, roughness, distance to the eye
+	if info.z<=0.0 {
+		store(colors, p, zero)
+		store(moments, p, zero)
+		store(geometry, p, zero)
+		store(variance, p, zero)
+		return
+	}
+	let rough = info.y
+	let far = info.z
+	let source = in_scene(p, u.size)
+	let way = ray_now(source, u)
+	let position = u.eye.xyz+way*far
+	var n = normal_of(load(surface, source).xy)
+	if dot(n, way)>0.0 { n = -n }
+
+	var sum = vec3(0.0)
+	var squares = vec3(0.0)
+	var least = 1.0
+	var most = 0.0
+	var luma_sum = 0.0
+	var luma_squares = 0.0
+	var count = 0.0
+	var hit_sum = 0.0
+	var hits = 0.0
+	var brightest = 0.0
+	var second = 0.0
+	for y in -1..2 {
+		for x in -1..2 {
+			if x==0&&y==0 { continue }
+			let q = clamp(p+ivec2(x, y), ivec2(0), low-ivec2(1))
+			let its = load(about, q)
+			if its.z<=0.0 { continue }
+			if its.x>0.0 {
+				hit_sum += its.x
+				hits += 1.0
+			}
+			let c = load(reflection, q)
+			let color = c.rgb*c.a
+			let s = split(color)
+			sum += s
+			squares += s*s
+			least = min(least, c.a)
+			most = max(most, c.a)
+			let l = luma(color)
+			luma_sum += l
+			luma_squares += l*l
+			count += 1.0
+			if l>brightest {
+				second = brightest
+				brightest = l
+			} else if l>second {
+				second = l
+			}
+		}
+	}
+	let sample = load(reflection, p)
+	var now = vec4(sample.rgb*sample.a, sample.a)
+	var bright = luma(now.rgb)
+	// One bright pixel alone is noise. A thin bright line goes on through two neighbours and stays whole: against the mean of a mostly
+	// dark neighbourhood it would be cut into steps. The rays of a mirror have no noise.
+	let is_mirror = rough<u.reach.z
+	if u.sums.z>0.0&&count>0.0&&!is_mirror {
+		let limit = max(u.sums.z*luma_sum/count, second)+0.0001
+		if bright>limit {
+			now = vec4(now.rgb*(limit/bright), now.a)
+			bright = limit
+		}
+	}
+	let own = split(now.rgb)
+	sum += own
+	squares += own*own
+	least = min(least, now.a)
+	most = max(most, now.a)
+	count += 1.0
+	luma_sum += bright
+	luma_squares += bright*bright
+	let mean = sum/count
+	let deviation = sqrt(max(squares/count-mean*mean, vec3(0.0)))
+	let luma_mean = luma_sum/count
+	let around = max(luma_squares/count-luma_mean*luma_mean, 0.0)
+
+	// Where it was: 0 the surface itself, 1 the reflected point behind it, at the distance of the hit, as the picture in a mirror moves.
+	// The distance is a mean of the neighbours: that of one ray would scatter the places.
+	let pixel_size = length(ray_now(source+ivec2(1, 0), u)-way)*far*(u.size.z/u.size.x)
+	let off_plane = 0.01+0.01*far
+	if info.x>0.0 {
+		hit_sum += info.x
+		hits += 1.0
+	}
+	var hit = 0.0
+	if hits>0.0 { hit = hit_sum/hits }
+	var on_surface = Past { color: zero, moments: zero, weight: 0.0 }
+	var behind = on_surface
+	if u.eye_before.w>0.5&&u.sums.w>0.5 {
+		for k in 0..2 {
+			if k==1&&!(hit>0.0&&rough<0.7) { break }
+			var point = position
+			if k==1 { point = position+way*hit }
+			let clip = u.to_clip_before*vec4(point, 1.0)
+			if clip.w<=0.00001 { continue }
+			var uv = clip.xy/clip.w*0.5+vec2(0.5)
+			if u.eye.w>0.5 { uv.y = 1.0-uv.y }
+			if uv.x<0.0||uv.y<0.0||uv.x>1.0||uv.y>1.0 { continue }
+			let at = in_reflections(uv*u.size.zw, u.size)
+			let base = floor(at)
+			let rest = at-base
+			var past = Past { color: zero, moments: zero, weight: 0.0 }
+			for j in 0..2 {
+				for i in 0..2 {
+					let t = ivec2(base)+ivec2(i, j)
+					if is_outside(t, low) { continue }
+					let w = part(i, j, rest)
+					if w<=0.0001 { continue }
+					let g = load(geometry_before, t)
+					if g.w<=0.0||dot(normal_of(g.xy), n)<0.9||abs(g.z-rough)>0.1 { continue }
+					let there = u.eye_before.xyz+ray(in_scene(t, u.size), u.size.zw, u.from_clip_before, u.eye_before.xyz, u.eye.w, u.sums.x)*g.w
+					if abs(dot(there-position, n))>off_plane { continue }
+					if k==0&&length(there-position)>3.0*pixel_size+off_plane { continue }
+					past.color += load(colors_before, t)*w
+					past.moments += load(moments_before, t)*w
+					past.weight += w
+				}
+			}
+			if past.weight<0.05 { continue }
+			past.color = past.color/past.weight
+			past.moments = past.moments/past.weight
+			if k==0 { on_surface = past } else { behind = past }
+		}
+	}
+	var color = now
+	var told = vec4(bright, bright*bright, 1.0, hit)
+	if on_surface.weight>0.0||behind.weight>0.0 {
+		// Only very rough surfaces reflect so wide that their own movement counts.
+		var by_point = 0.0
+		if behind.weight>0.0 {
+			by_point = 1.0
+			if on_surface.weight>0.0 { by_point = 1.0-smoothstep(0.5, 0.7, rough) }
+		}
+		let old = mix(on_surface.color, behind.color, by_point)
+		let old_told = mix(on_surface.moments, behind.moments, by_point)
+		// A mirror needs no history, it would only lag; what is nearly one needs a short one.
+		var longest = 1.0
+		if !is_mirror { longest = max(1.0, mix(min(4.0, u.sums.y), u.sums.y, smoothstep(u.reach.z, 0.2, rough))) }
+		let frames = min(old_told.z+1.0, longest)
+		let kept = vec4(joined(into_box(split(old.rgb), mean, deviation*u.box.x+vec3(0.0001))), clamp(old.a, least, most))
+		let part_now = 1.0/frames
+		color = mix(kept, now, part_now)
+		let part_told = max(part_now, 0.1)
+		var distance = old_told.w
+		if hit>0.0 {
+			distance = hit
+			if old_told.w>0.0 { distance = mix(old_told.w, hit, part_told) }
+		}
+		told = vec4(mix(old_told.xy, vec2(bright, bright*bright), part_told), frames, distance)
+	}
+	store(colors, p, max(color, zero))
+	store(moments, p, told)
+	store(geometry, p, vec4(on_octahedron(n), rough, far))
+	store(variance, p, vec4(select(max(told.y-told.x*told.x, 0.0), around, told.z<4.0), 0.0, 0.0, 0.0))
+}
+
+fn share(i: int) -> float { return select(select(0.0625, 0.25, i==1||i==-1), 0.375, i==0) }
+
+// Neighbours at a step that doubles with each pass, if they lie on the same plane, look the same way, are as rough and as bright, and not
+// farther than the surface spreads what it reflects. Mirrors stay as they are.
+@compute(64)
+fn over_neighbours(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) colors, variance: image2d, colors_in, variance_in, geometry, moments: texture2d, u: Params) {
+	let p = ivec2(id.xy)
+	let low = ivec2(u.size.xy)
+	if is_outside(p, low) { return }
+	let c = load(colors_in, p)
+	let v = load(variance_in, p)
+	let g = load(geometry, p)
+	let rough = g.z
+	let far = g.w
+	if far<=0.0||rough<u.reach.z {
+		store(colors, p, c)
+		store(variance, p, v)
+		return
+	}
+	let n = normal_of(g.xy)
+	let source = in_scene(p, u.size)
+	let way = ray_now(source, u)
+	let position = u.eye.xyz+way*far
+	let told = load(moments, p)
+	let hit = select(0.5*far, told.w, told.w>0.0)
+	// How wide it spreads, seen from the eye, in pixels.
+	let angle = length(ray_now(source+ivec2(1, 0), u)-way)*(u.size.z/u.size.x)
+	let a = rough*rough
+	let spread = a/sqrt(max(1.0-a*a, 0.01))
+	let radius = min(max(hit*spread/max(far*angle, 0.000001), select(1.0, 3.0, told.z<4.0)), u.reach.w)
+	let step = u.reach.x
+	if step>radius {
+		store(colors, p, c)
+		store(variance, p, v)
+		return
+	}
+	var smooth_variance = 0.0
+	for y in -1..2 {
+		for x in -1..2 {
+			let q = clamp(p+ivec2(x, y), ivec2(0), low-ivec2(1))
+			smooth_variance += select(0.25, 0.5, x==0)*select(0.25, 0.5, y==0)*load(variance_in, q).x
+		}
+	}
+	let bright = luma(c.rgb)
+	let bright_limit = u.limits.x*sqrt(max(smooth_variance, 0.0))+0.0001
+	let off_plane = u.limits.z*(0.01+0.01*far)
+	let falloff = 1.0/(2.0*radius*radius)
+	let stride = int(step+0.5)
+	var sum = vec4(0.0)
+	var weights = 0.0
+	var variances = 0.0
+	for j in -2..3 {
+		for i in -2..3 {
+			let q = p+ivec2(i, j)*stride
+			if is_outside(q, low) { continue }
+			let its = load(geometry, q)
+			if its.w<=0.0 { continue }
+			let color = load(colors_in, q)
+			var w = share(i)*share(j)
+			if i!=0||j!=0 {
+				let there = u.eye.xyz+ray_now(in_scene(q, u.size), u)*its.w
+				w *= exp(-float(i*i+j*j)*step*step*falloff)
+				w *= pow(max(dot(n, normal_of(its.xy)), 0.0), u.limits.y)
+				w *= exp(-abs(dot(there-position, n))/off_plane)
+				w *= exp(-abs(its.z-rough)/u.limits.w)
+				w *= exp(-abs(luma(color.rgb)-bright)/bright_limit)
+			}
+			sum += color*w
+			weights += w
+			variances += w*w*load(variance_in, q).x
+		}
+	}
+	store(colors, p, sum/max(weights, 0.000001))
+	store(variance, p, vec4(variances/max(weights*weights, 1e-12), 0.0, 0.0, 0.0))
+}
+
+// Four reflections around a pixel of the scene, as much as each is like its surface. At an edge the likest of sixteen.
+@compute(64)
+fn enlarge(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) result: image2d, colors, geometry, depths, surface: texture2d, u: Params) {
+	let p = ivec2(id.xy)
+	if is_outside(p, ivec2(u.size.zw)) { return }
+	let low = ivec2(u.size.xy)
+	let depth = load(depths, p).x
+	let g = load(surface, p)
+	let rough = g.z
+	if depth>=0.99999||rough<=0.02||rough>u.reach.y {
+		store(result, p, vec4(0.0))
+		return
+	}
+	var screen = (vec2(p)+vec2(0.5))/u.size.zw
+	if u.eye.w>0.5 { screen.y = 1.0-screen.y }
+	let h = u.from_clip*vec4(screen*2.0-vec2(1.0), select(depth*2.0-1.0, depth, u.sums.x>0.5), 1.0)
+	let position = h.xyz/h.w
+	var n = normal_of(g.xy)
+	if dot(n, u.eye.xyz-position)<0.0 { n = -n }
+	let off_plane = 0.01+0.01*length(position-u.eye.xyz)
+	let at = in_reflections(vec2(p)+vec2(0.5), u.size)
+	let base = floor(at)
+	let rest = at-base
+	var sum = vec4(0.0)
+	var weights = 0.0
+	var best = vec4(0.0)
+	var best_weight = 0.0
+	for j in -1..3 {
+		for i in -1..3 {
+			let t = clamp(ivec2(base)+ivec2(i, j), ivec2(0), low-ivec2(1))
+			let its = load(geometry, t)
+			if its.w<=0.0 { continue }
+			let there = u.eye.xyz+ray_now(in_scene(t, u.size), u)*its.w
+			let like = exp(-abs(dot(there-position, n))/off_plane)*pow(max(dot(n, normal_of(its.xy)), 0.0), 16.0)*exp(-abs(its.z-rough)/0.1)
+			let c = load(colors, t)
+			if i>=0&&i<=1&&j>=0&&j<=1 {
+				let w = part(i, j, rest)*like
+				sum += c*w
+				weights += w
+			}
+			if like>best_weight {
+				best_weight = like
+				best = c
+			}
+		}
+	}
+	var color = vec4(0.0)
+	if weights>0.05 { color = sum/weights } else if best_weight>0.05 { color = best }
+	store(result, p, color)
+}

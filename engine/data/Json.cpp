@@ -1,155 +1,204 @@
 #include "Json.h"
+#include "engine/fledge/Call.h"
 #include <charconv>
 #include <system_error>
 #include <fstream>
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace nemi {
+using namespace fledge::detail;
 
 namespace { const Json kNullJson{}; }
 
-class JsonParser {
-public:
-    explicit JsonParser(const std::string& s) : s_(s) {}
-
-    Json parseRoot() {
-        Json v = value();
-        ws();
-        if (p_ != s_.size()) fail("trailing characters");
-        return v;
-    }
-
-private:
-    [[noreturn]] void fail(const std::string& msg) {
-        size_t line = 1, col = 1;
-        for (size_t i = 0; i < p_ && i < s_.size(); ++i) { if (s_[i] == '\n') { ++line; col = 1; } else ++col; }
-        throw JsonError("JSON error at " + std::to_string(line) + ":" + std::to_string(col) + ": " + msg);
-    }
-    void ws() {
-        for (;;) {
-            while (p_ < s_.size() && (s_[p_] == ' ' || s_[p_] == '\t' || s_[p_] == '\n' || s_[p_] == '\r')) ++p_;
-            // Extension: // line comments are allowed in data files.
-            if (p_ + 1 < s_.size() && s_[p_] == '/' && s_[p_ + 1] == '/') {
-                while (p_ < s_.size() && s_[p_] != '\n') ++p_;
-                continue;
-            }
-            break;
-        }
-    }
-    bool match(const char* lit) {
-        size_t n = std::char_traits<char>::length(lit);
-        if (s_.compare(p_, n, lit) == 0) { p_ += n; return true; }
-        return false;
-    }
-    Json value() {
-        ws();
-        if (p_ >= s_.size()) fail("unexpected end");
-        char c = s_[p_];
-        Json j;
-        if (c == '{') return object();
-        if (c == '[') return array();
-        if (c == '"') { j.type_ = Json::Type::String; j.text_ = string(); return j; }
-        if (match("true")) { j.type_ = Json::Type::Bool; j.bool_ = true; return j; }
-        if (match("false")) { j.type_ = Json::Type::Bool; j.bool_ = false; return j; }
-        if (match("null")) return j;
-        if (c == '-' || (c >= '0' && c <= '9')) {
-            size_t start = p_;
-            ++p_;
-            while (p_ < s_.size() && ((s_[p_] >= '0' && s_[p_] <= '9') || s_[p_] == '.' || s_[p_] == 'e' || s_[p_] == 'E' || s_[p_] == '+' || s_[p_] == '-')) ++p_;
-            j.type_ = Json::Type::Number;
-            j.text_ = s_.substr(start, p_ - start);
-            return j;
-        }
-        fail(std::string("unexpected character '") + c + "'");
-    }
-    std::string string() {
-        ++p_; // opening quote
-        std::string out;
-        while (p_ < s_.size() && s_[p_] != '"') {
-            char c = s_[p_++];
-            if (c == '\\') {
-                if (p_ >= s_.size()) fail("bad escape");
-                char e = s_[p_++];
-                switch (e) {
-                    case 'n': out += '\n'; break; case 't': out += '\t'; break; case 'r': out += '\r'; break;
-                    case 'b': out += '\b'; break; case 'f': out += '\f'; break;
-                    case 'u': {
-                        if (p_ + 4 > s_.size()) fail("bad \\u escape");
-                        // Exactly four hex digits; from_chars takes no sign, space or 0x prefix and never throws.
-                        unsigned cp = 0;
-                        const char* first = s_.data() + p_;
-                        const auto [end, error] = std::from_chars(first, first + 4, cp, 16);
-                        if (error != std::errc() || end != first + 4) fail("bad \\u escape");
-                        p_ += 4;
-                        if (cp < 0x80) out += char(cp);
-                        else if (cp < 0x800) { out += char(0xC0 | (cp >> 6)); out += char(0x80 | (cp & 0x3F)); }
-                        else { out += char(0xE0 | (cp >> 12)); out += char(0x80 | ((cp >> 6) & 0x3F)); out += char(0x80 | (cp & 0x3F)); }
-                        break;
-                    }
-                    default: out += e;
-                }
-            } else out += c;
-        }
-        if (p_ >= s_.size()) fail("unterminated string");
-        ++p_;
-        return out;
-    }
-    // Guards array()/object() recursion; see Json::kMaxParseDepth.
-    struct DepthGuard {
-        JsonParser& p;
-        explicit DepthGuard(JsonParser& parser) : p(parser) {
-            if (p.depth_ >= Json::kMaxParseDepth)
-                p.fail("nesting deeper than " + std::to_string(Json::kMaxParseDepth) + " levels");
-            ++p.depth_;
-        }
-        ~DepthGuard() { --p.depth_; }
-        DepthGuard(const DepthGuard&) = delete;
-        DepthGuard& operator=(const DepthGuard&) = delete;
-    };
-    Json array() {
-        DepthGuard guard(*this);
-        ++p_;
-        Json j; j.type_ = Json::Type::Array;
-        ws();
-        if (p_ < s_.size() && s_[p_] == ']') { ++p_; return j; }
-        for (;;) {
-            j.array_.push_back(value());
-            ws();
-            if (p_ < s_.size() && s_[p_] == ',') { ++p_; ws(); if (p_ < s_.size() && s_[p_] == ']') { ++p_; return j; } continue; }
-            if (p_ < s_.size() && s_[p_] == ']') { ++p_; return j; }
-            fail("expected ',' or ']'");
-        }
-    }
-    Json object() {
-        DepthGuard guard(*this);
-        ++p_;
-        Json j; j.type_ = Json::Type::Object;
-        ws();
-        if (p_ < s_.size() && s_[p_] == '}') { ++p_; return j; }
-        for (;;) {
-            ws();
-            if (p_ >= s_.size() || s_[p_] != '"') fail("expected key");
-            std::string key = string();
-            ws();
-            if (p_ >= s_.size() || s_[p_] != ':') fail("expected ':'");
-            ++p_;
-            j.object_.emplace_back(std::move(key), value());
-            ws();
-            if (p_ < s_.size() && s_[p_] == ',') { ++p_; ws(); if (p_ < s_.size() && s_[p_] == '}') { ++p_; return j; } continue; }
-            if (p_ < s_.size() && s_[p_] == '}') { ++p_; return j; }
-            fail("expected ',' or '}'");
-        }
-    }
-
-    const std::string& s_;
-    size_t p_ = 0;
-    int depth_ = 0;
+// The kinds of values in engine/fledge/game_data.fdg are those of Json::Type; it reads and writes the text.
+namespace {
+constexpr int32_t kName = 6;
+constexpr size_t kSmall = 32768;
+struct TextSpot {
+    int32_t kind, from, to, count;
+};
+struct Row {
+    int32_t kind, size;
 };
 
-Json Json::parse(const std::string& text) { return JsonParser(text).parseRoot(); }
+Items bytes(const std::string& text) { return fledge::detail::items(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())); }
+} // namespace
+
+struct JsonText {
+    // Places in the text of a document that is read, see TextSpot in game_data.fdg.
+    struct Reading {
+        const char *source, *plain; // the second has the texts that had escapes
+        const TextSpot* at;
+
+        void text(std::string& out) {
+            const auto& x = *at++;
+            out.assign((x.count ? plain : source) + x.from, size_t(x.to - x.from));
+        }
+
+        void value(Json& to) {
+            const auto& x = *at;
+            to.type_ = Json::Type(x.kind);
+            switch (to.type_) {
+            case Json::Type::Null: ++at; return;
+            case Json::Type::Bool: to.bool_ = source[x.from] == 't'; ++at; return;
+            case Json::Type::Number:
+            case Json::Type::String: text(to.text_); return;
+            case Json::Type::Array:
+                ++at;
+                to.array_.resize(size_t(x.count));
+                for (auto& item : to.array_) value(item);
+                return;
+            case Json::Type::Object:
+                ++at;
+                to.object_.resize(size_t(x.count));
+                for (auto& [name, item] : to.object_) {
+                    text(name);
+                    value(item);
+                }
+                return;
+            }
+        }
+    };
+
+    static int32_t size(size_t of) {
+        if (of > kMost) throw JsonError("JSON text is too large");
+        return int32_t(of);
+    }
+
+    // Rows and texts of a document in memory that is not filled first.
+    template <class T> struct Kept {
+        std::unique_ptr<T[]> list;
+        size_t used = 0, room = 0;
+
+        T* more(size_t count) {
+            if (room - used < count) {
+                const size_t next = std::max({size_t(1024), room * 2, used + count});
+                std::unique_ptr<T[]> larger(new T[next]);
+                if (used) std::memcpy(larger.get(), list.get(), used * sizeof(T));
+                list = std::move(larger);
+                room = next;
+            }
+            return list.get() + used;
+        }
+        // Most documents are small, and the next one needs no new memory. A large one gives it back.
+        void clear() {
+            used = 0;
+            if (room > (size_t(1) << 20) / sizeof(T)) list.reset(), room = 0;
+        }
+    };
+    struct Listing {
+        Kept<Row> rows;
+        Kept<char> texts;
+
+        void row(int32_t kind, int32_t of) { *rows.more(1) = {kind, of}, ++rows.used; }
+        void text(int32_t kind, const std::string& s) {
+            row(kind, size(s.size()));
+            char* to = texts.more(s.size() + 16);
+            if (s.size() <= 16 && s.capacity() >= 15) std::memcpy(to, s.data(), 16); // of a fixed size: faster
+            else std::memcpy(to, s.data(), s.size());
+            texts.used += s.size();
+        }
+        void value(const Json& j) {
+            const auto kind = int32_t(j.type_);
+            switch (j.type_) {
+            case Json::Type::Null: return row(kind, 0);
+            case Json::Type::Bool: return row(kind, j.bool_);
+            case Json::Type::Number:
+            case Json::Type::String: return text(kind, j.text_);
+            case Json::Type::Array:
+                row(kind, size(j.array_.size()));
+                for (const auto& item : j.array_) value(item);
+                return;
+            case Json::Type::Object:
+                row(kind, size(j.object_.size()));
+                for (const auto& [name, item] : j.object_) {
+                    text(kName, name);
+                    value(item);
+                }
+                return;
+            }
+        }
+        void clear() { rows.clear(), texts.clear(); }
+    };
+
+    // One line without spaces, for documents that go to Fledge and to other programs many times in a second: two passes, one over the tree
+    // of C++ and one in Fledge, take twice the time. It goes with this tree; Fledge writes its own documents with `write`.
+    struct OneLine {
+        Kept<char> to;
+
+        void put(std::string_view s) {
+            char* out = to.more(s.size());
+            for (size_t i = 0; i < s.size(); ++i) out[i] = s[i]; // most are short: faster than memcpy
+            to.used += s.size();
+        }
+        void quoted(const std::string& s) {
+            char* out = to.more(s.size() + 2);
+            *out++ = '"';
+            for (const char c : s) {
+                if (static_cast<unsigned char>(c) < 0x20 || c == '"' || c == '\\') return put(written(Json::string(s), -1));
+                *out++ = c;
+            }
+            *out = '"';
+            to.used += s.size() + 2;
+        }
+        template <class List, class Item> void list(char open, const List& items, char close, Item&& item) {
+            put({&open, 1});
+            bool more = false;
+            for (const auto& x : items) {
+                if (more) put(",");
+                more = true;
+                item(x);
+            }
+            put({&close, 1});
+        }
+        void value(const Json& j) {
+            switch (j.type_) {
+            case Json::Type::Null: return put("null");
+            case Json::Type::Bool: return put(j.bool_ ? "true" : "false");
+            case Json::Type::Number: return put(j.text_);
+            case Json::Type::String: return quoted(j.text_);
+            case Json::Type::Array: return list('[', j.array_, ']', [&](const Json& item) { value(item); });
+            case Json::Type::Object:
+                return list('{', j.object_, '}', [&](const auto& member) {
+                    quoted(member.first);
+                    put(":");
+                    value(member.second);
+                });
+            }
+        }
+    };
+
+    static std::string written(const Json& j, int indent);
+};
+
+Json Json::parse(const std::string& text) {
+    if (text.size() > kMost) throw JsonError("JSON text is too large");
+    const BriefMemory memory;
+    const auto most = size_t(nemi_fdg_data_most_rows(int32_t(text.size())));
+    // Memory that is not filled first: a document uses a small part of it.
+    struct Room {
+        std::unique_ptr<TextSpot[]> rows;
+        std::unique_ptr<uint8_t[]> plain;
+        explicit Room(size_t count) : rows(new TextSpot[count]), plain(new uint8_t[count * 2]) {}
+    };
+    static thread_local std::optional<Room> small;
+    std::optional<Room> large;
+    if (most > kSmall) large.emplace(most);
+    else if (!small) small.emplace(kSmall);
+    const Room& room = large ? *large : *small;
+    const fl_str error = nemi_fdg_data_scan(bytes(text), fledge::detail::items(std::span(room.rows.get(), most)),
+                                            fledge::detail::items(std::span(room.plain.get(), text.size())));
+    if (error.len) throw JsonError(fledge::detail::text(error));
+    Json made;
+    JsonText::Reading{text.data(), reinterpret_cast<const char*>(room.plain.get()), room.rows.get()}.value(made);
+    return made;
+}
 
 Json Json::parseFile(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
@@ -259,153 +308,40 @@ bool Json::operator==(const Json& o) const {
     return false;
 }
 
-namespace {
-void escapeTo(std::string& out, const std::string& s) {
-    out += '"';
-    size_t from = 0;    // plain characters go over together
-    for (size_t i = 0; i < s.size(); ++i) {
-        const auto c = static_cast<unsigned char>(s[i]);
-        if (c >= 0x20 && c != '"' && c != '\\') continue;
-        out.append(s, from, i - from);
-        from = i + 1;
-        switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default: { char b[8]; std::snprintf(b, sizeof b, "\\u%04x", c); out += b; }
-        }
-    }
-    out.append(s, from, s.size() - from);
-    out += '"';
-}
-
-// Text without line breaks, for a call into Fledge: written into memory that is already there, not piece by piece at the end of a string.
-struct CompactJson {
-    std::string text;
-    size_t used = 0;
-    char* room(size_t n) {
-        if (text.size() - used < n) text.resize(std::max(text.size() * 2, used + n));
-        return text.data() + used;
-    }
-    void put(char c) { *room(1) = c; ++used; }
-    void put(std::string_view s) {
-        char* to = room(s.size());
-        for (size_t i = 0; i < s.size(); ++i) to[i] = s[i];
-        used += s.size();
-    }
-    void quoted(const std::string& s) {
-        char* to = room(s.size() + 2);
-        *to++ = '"';
-        for (const char c : s) {
-            if (static_cast<unsigned char>(c) < 0x20 || c == '"' || c == '\\') {
-                std::string changed;
-                escapeTo(changed, s);
-                return put(changed);
-            }
-            *to++ = c;
-        }
-        *to = '"';
-        used += s.size() + 2;
-    }
-    void value(const Json& j) {
-        switch (j.type()) {
-        case Json::Type::Null: put("null"); break;
-        case Json::Type::Bool: put(j.boolean() ? "true" : "false"); break;
-        case Json::Type::Number: put(j.numberLiteral()); break;
-        case Json::Type::String: quoted(j.numberLiteral()); break;
-        case Json::Type::Array: {
-            put('[');
-            bool more = false;
-            for (const Json& v : j.items()) {
-                if (more) put(',');
-                more = true;
-                value(v);
-            }
-            put(']');
-            break;
-        }
-        case Json::Type::Object: {
-            put('{');
-            bool more = false;
-            for (const auto& [k, v] : j.members()) {
-                if (more) put(',');
-                more = true;
-                quoted(k);
-                put(':');
-                value(v);
-            }
-            put('}');
-            break;
-        }
-        }
-    }
-};
-bool isScalar(const Json& j) { return !j.isArray() && !j.isObject(); }
-} // namespace
-
-void Json::dumpTo(std::string& out, int indent, int depth) const {
-    auto nl = [&](int d) { if (indent >= 0) { out += '\n'; out.append(size_t(d * indent), ' '); } };
-    switch (type_) {
-    case Type::Null: out += "null"; break;
-    case Type::Bool: out += bool_ ? "true" : "false"; break;
-    case Type::Number: out += text_; break;
-    case Type::String: escapeTo(out, text_); break;
-    case Type::Array: {
-        if (array_.empty()) { out += "[]"; break; }
-        // rows of terrain strings / short numeric tuples read best on one line each or inline
-        bool inlineArr = indent < 0;
-        if (!inlineArr) {
-            bool allScalar = true;
-            size_t len = 0;
-            for (auto& v : array_) { if (!isScalar(v)) allScalar = false; len += v.text_.size() + 2; }
-            inlineArr = allScalar && (len < 80 || !array_[0].isString());
-        }
-        out += '[';
-        for (size_t i = 0; i < array_.size(); ++i) {
-            if (i) out += indent >= 0 && inlineArr ? ", " : ",";
-            if (!inlineArr) nl(depth + 1);
-            array_[i].dumpTo(out, inlineArr ? -1 : indent, depth + 1);
-        }
-        if (!inlineArr) nl(depth);
-        out += ']';
-        break;
-    }
-    case Type::Object: {
-        if (object_.empty()) { out += "{}"; break; }
-        // small flat objects ({"x": 1, "y": 2}) stay on one line
-        bool small = indent >= 0 && object_.size() <= 4;
-        size_t len = 0;
-        for (auto& [k, v] : object_) { if (!isScalar(v) && !(v.isArray() && v.array_.size() <= 4 && std::all_of(v.array_.begin(), v.array_.end(), isScalar))) small = false; len += k.size() + v.text_.size() + 6; }
-        if (len > 90) small = false;
-        out += '{';
-        for (size_t i = 0; i < object_.size(); ++i) {
-            if (i) out += ',';
-            if (small) out += i ? " " : "";
-            else nl(depth + 1);
-            escapeTo(out, object_[i].first);
-            out += indent >= 0 ? ": " : ":";
-            object_[i].second.dumpTo(out, small ? -1 : indent, depth + 1);
-        }
-        if (!small) nl(depth);
-        out += '}';
-        break;
-    }
+std::string JsonText::written(const Json& j, int indent) {
+    static thread_local Listing kept;
+    struct Clear {
+        ~Clear() { kept.clear(); }
+    } const clear;
+    kept.value(j);
+    const auto& [rows, texts] = kept;
+    size(texts.used);
+    const BriefMemory memory;
+    // Room for most documents; one with deep lines or many escapes is written again with the size that Fledge asks for.
+    size_t most = texts.used + texts.used / 8 + rows.used * size_t(indent < 0 ? 4 : 8 + 3 * std::min(indent, 64)) + 16;
+    static thread_local std::unique_ptr<uint8_t[]> small;
+    std::unique_ptr<uint8_t[]> large;
+    for (;;) {
+        most = std::min(std::max(most, kSmall), kMost);
+        if (most > kSmall) large.reset(new uint8_t[most]); // not filled
+        else if (!small) small.reset(new uint8_t[kSmall]);
+        uint8_t* out = large ? large.get() : small.get();
+        const auto size = size_t(nemi_fdg_data_dump(fledge::detail::items(std::span(rows.list.get(), rows.used)),
+                                                    fledge::detail::items(std::span(reinterpret_cast<const uint8_t*>(texts.list.get()), texts.used)), indent,
+                                                    fledge::detail::items(std::span(out, most))));
+        if (size <= most) return std::string(reinterpret_cast<const char*>(out), size);
+        most = size;
     }
 }
 
 std::string Json::dump(int indent) const {
-    if (indent < 0 && !accessLog_) {
-        CompactJson out;
-        out.text.resize(1024);
-        out.value(*this);
-        out.text.resize(out.used);
-        return std::move(out.text);
-    }
-    std::string out;
-    dumpTo(out, indent, 0);
-    return out;
+    if (indent >= 0) return JsonText::written(*this, indent);
+    static thread_local JsonText::OneLine kept;
+    struct Clear {
+        ~Clear() { kept.to.clear(); }
+    } const clear;
+    kept.value(*this);
+    return std::string(kept.to.list.get(), kept.to.used);
 }
 
 } // namespace nemi

@@ -40,6 +40,29 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Parts of models that sway in the wind: curves, tables for the graphics card, which vertex hangs on what, their files | `wind_rig.fdg`, `wind_settings.fdg` | the code in `engine/render/WindRig.h`, `WindRigModel.h` |
 | Files of STRATA models that are ready to use (`.stratack`) | `strata_cook.fdg` | the code in `engine/render/StrataCooked.cpp` |
 | Archives of STRATA pages (`.strataidx`) | `strata_pages.fdg` | the format in `engine/render/StrataDiskPages.cpp` |
+| Distances to surfaces for LumaWeave without the graphics card: edits cut into solids, terrain and planets, bricks and which of them are in memory, bricks made from a model | `distance_volume.fdg`, `distance_ground.fdg`, `distance_bricks.fdg`, `distance_surface.fdg` | 88 headers `LumaWeave{Sdf*,HybridSdf*,SparseSdf}.h` |
+| Light probes of LumaWeave: the grids, which probe is next, how many rays, lamps near a point, points on surfaces | `probes.fdg`, `lamp_light.fdg` | headers `LumaWeaveDdgi*.h`, `LumaWeaveHybrid{Probe*,Radiance*,RayBudget,TracePolicy,SurfaceAttribution}.h` |
+| Rays through the depth of a picture; two copies of a thing on the graphics card, one read and one written; which pages of a texture rays need | `screen_trace.fdg`, `double_buffer.fdg`, `page_wishes.fdg` | `LumaWeave{DepthPyramid,ScreenTrace}.h`, `LumaWeaveHybrid{HistoryRegistry,Vt*}.h` and others |
+
+## Distances, probes and lamps of LumaWeave
+
+No part of the engine called the C++ of these nine modules: its shaders and their hosts were made in stages and never connected. The shaders
+moved earlier (`field_*`, `mixed_*`, `probe_*` in `engine/compute/shaders`). The modules have no C++ header either: the renderer in Fledge
+calls them when it is there. They are not in the C library; `fledge test not_called.fdg` runs their tests.
+
+The C++ also had about 80 small headers that only bound buffers to these shaders. They are gone without a new text: slots 0 to 7 are the
+buffers of a program in their order and slot 8 is its block of numbers.
+
+Different from the C++:
+
+- A brick, an edit or a page that cannot be used gives no value; the C++ had a flag for each case.
+- The file of a proof has 112 bytes and version 2: the number of samples is not in it.
+- Lamps are sorted into cells up to 524 288 cells from the origin, the C++ went twice as far. A lamp beyond counts everywhere.
+- `distance_surface.nearest` walks through the tree of the package `spatial/bvh` itself. A search by a distance of the caller belongs into the package.
+
+Milliseconds of C++ and of Fledge (Linux container, x64, other work on the machine), with sums that are equal to 9 digits: 64 bricks of 11^3
+points from 9800 triangles 384 / 304, their tree 3.1 / 11; 2000 questions to 2000 edits 2.98 / 2.06;
+20 000 rays through a picture of 640 x 360 depths 57 / 49, its levels 2.4 / 2.8.
 
 ## Textures
 

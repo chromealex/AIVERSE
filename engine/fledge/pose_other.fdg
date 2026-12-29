@@ -1,0 +1,199 @@
+// A pose on another skeleton (engine/animation/ModelPoseRetarget.h): each node of a model that is seen follows a node of the model that plays,
+// by how that one has moved from its rest. A map is checked once, and then the poses are quick.
+use model_draft
+use pose
+use vector
+
+const _BENT = 10
+
+enum FollowFault {
+	None
+	NoGeneration
+	Shape
+	Scale
+	NoNodes
+	Source
+	Twice
+	Circle
+	Parent
+	Family
+	Bends
+	NotFinite
+	NoSize
+	Other
+}
+
+struct Rig {
+	rows: [pose.Row] // at rest
+	parents: [int]
+	bends: [int] // how many shapes the mesh of a node has
+}
+
+// For each node that is seen: the node that it follows or -1, and pose.BENDS numbers of shapes or -1. The shapes may be empty.
+struct Follows {
+	nodes: [int]
+	bends: [int]
+	scale: f32 // of places
+}
+
+value struct FollowReport {
+	fault: FollowFault
+	node: int // the first that is wrong
+	mapped, unbound: int
+}
+
+fn _finite(r: pose.Row) -> bool {
+	let sum = dot(r.place, r.place)*0.0+dot(r.turn, r.turn)*0.0+dot(r.size, r.size)*0.0
+	return sum==0.0
+}
+
+fn _flat(size: vec3) -> bool = abs(size.x)<0.000001||abs(size.y)<0.000001||abs(size.z)<0.000001
+
+fn _under(source: Rig, node, above: int) -> bool {
+	let n = len(source.parents)
+	var up = source.parents[node]
+	for step in 0..n {
+		if up==above { return true }
+		if up<0||up>=n||source.parents[up]==up { return false }
+		up = source.parents[up]
+	}
+	return false
+}
+
+fn _in_circle(parents: [int], node: int) -> FollowFault {
+	let n = len(parents)
+	var up = parents[node]
+	for step in 0..n {
+		if up<0 { return FollowFault.None }
+		if up==node { return FollowFault.Circle }
+		up = parents[up]
+		if up< -1||up>=n { return FollowFault.Parent }
+	}
+	return up<0 ? FollowFault.None : FollowFault.Circle
+}
+
+fn _node_fault(source, visual: Rig, m: Follows, seen: [u8], i: int) -> FollowFault {
+	let n = len(visual.parents)
+	let from = m.nodes[i]
+	if from< -1||from>=len(source.parents) { return FollowFault.Source }
+	let up = visual.parents[i]
+	if up< -1||up>=n { return FollowFault.Parent }
+	let circle = _in_circle(visual.parents, i)
+	if circle!=FollowFault.None { return circle }
+	if !_finite(visual.rows[i]) { return FollowFault.NotFinite }
+	if from>=0 {
+		if seen[from]!=0 { return FollowFault.Twice }
+		seen[from] = 1
+		if !_finite(source.rows[from]) { return FollowFault.NotFinite }
+		if _flat(source.rows[from].size) { return FollowFault.NoSize }
+		// A node must not hang on a family that it does not belong to. Parents that follow nothing keep their rest.
+		if up>=0&&m.nodes[up]>=0&&!_under(source, from, m.nodes[up]) { return FollowFault.Family }
+	}
+	if len(m.bends)==0 { return FollowFault.None }
+	for k in 0..pose.BENDS {
+		let b = m.bends[i*pose.BENDS+k]
+		if b< -1||(b>=0&&(from<0||k>=visual.bends[i]||b>=source.bends[from])) { return FollowFault.Bends }
+	}
+	return FollowFault.None
+}
+
+fn check(source, visual: Rig, m: Follows) -> FollowReport {
+	let n = len(visual.parents)
+	if len(m.nodes)!=n||(len(m.bends)>0&&len(m.bends)!=n*pose.BENDS) { return FollowReport { fault: FollowFault.Shape, node: 0, mapped: 0, unbound: 0 } }
+	if !(m.scale>=0.0&&m.scale<=1000.0) { return FollowReport { fault: FollowFault.Scale, node: 0, mapped: 0, unbound: 0 } }
+	var seen: [u8] = array(len(source.parents), 0)
+	var mapped = 0
+	for i in 0..n {
+		let fault = _node_fault(source, visual, m, seen, i)
+		if fault!=FollowFault.None { return FollowReport { fault, node: i, mapped, unbound: i-mapped } }
+		if m.nodes[i]>=0 { mapped += 1 }
+	}
+	return FollowReport { fault: mapped>0 ? FollowFault.None : FollowFault.NoNodes, node: 0, mapped, unbound: n-mapped }
+}
+
+// What a node needs for each pose, so that nothing of the models is read again.
+value struct FollowStep {
+	turn, back: vec4 // of the rest that is seen; the source's at rest, turned back
+	place, size: vec3
+	from_place, from_size: vec3
+	source: int // -1: stays at rest
+	first, count: int // its shapes in `bends`: pairs of its own and the source's
+}
+
+fn steps(source, visual: [pose.Row], nodes, shapes: [int], to: [FollowStep]) -> [int] {
+	var bends: [int] = []
+	for i in 0..len(to) {
+		let rest: pose.Row = visual[i]
+		let from = nodes[i]
+		let first = len(bends)
+		if from<0 {
+			to[i] = FollowStep { turn: model_draft.unit_turn(rest.turn), back: model_draft.no_turn(), place: rest.place, size: rest.size, from_place: vec3(0.0),
+				from_size: vec3(1.0), source: -1, first, count: 0 }
+			continue
+		}
+		if len(shapes)>0 {
+			for k in 0..pose.BENDS {
+				let b = shapes[i*pose.BENDS+k]
+				if b<0 { continue }
+				push(bends, k)
+				push(bends, b)
+			}
+		}
+		let s: pose.Row = source[from]
+		let q = model_draft.unit_turn(s.turn)
+		to[i] = FollowStep { turn: model_draft.unit_turn(rest.turn), back: vec4(-q.x, -q.y, -q.z, q.w), place: rest.place, size: rest.size, from_place: s.place,
+			from_size: s.size, source: from, first, count: (len(bends)-first)/2 }
+	}
+	return bends
+}
+
+fn _usable(all: [FollowStep], bends: [int], from: pose.Pose) -> bool {
+	var sum: f32 = 0.0
+	for i in 0..len(all) {
+		let s = all[i].source
+		if s<0 { continue }
+		let at = s*pose.ROW
+		for k in at..at+_BENT { sum += from.numbers[k]*0.0 }
+		let first = all[i].first
+		for k in 0..all[i].count { sum += from.numbers[at+_BENT+bends[first+2*k+1]]*0.0 }
+	}
+	return sum==0.0
+}
+
+// `to` is the pose at rest before. False: the source has numbers that are not finite, or the result has.
+fn follow(all: [FollowStep], bends: [int], scale: f32, from, to: pose.Pose) -> bool {
+	if !_usable(all, bends, from) { return false }
+	var sum: f32 = 0.0
+	for i in 0..len(all) {
+		let s = all[i].source
+		if s<0 { continue }
+		let place = all[i].place+(from.rows[s].place-all[i].from_place)*scale
+		let size = all[i].size*(from.rows[s].size/all[i].from_size)
+		to.rows[i].place = place
+		to.rows[i].turn = model_draft.unit_turn(vector.quat_mul(all[i].turn, vector.quat_mul(all[i].back, from.rows[s].turn)))
+		to.rows[i].size = size
+		sum += place.x*0.0+place.y*0.0+place.z*0.0+size.x*0.0+size.y*0.0+size.z*0.0
+		let first = all[i].first
+		for k in 0..all[i].count { to.numbers[i*pose.ROW+_BENT+bends[first+2*k]] = from.numbers[s*pose.ROW+_BENT+bends[first+2*k+1]] }
+	}
+	return sum==0.0
+}
+
+// For each shape of a node its number at the source by name, else -1. False: a name is empty or is there twice.
+fn by_name(source, visual: [str], to: [int]) -> bool {
+	for list in [source, visual] {
+		for i in 0..len(list) {
+			if len(list[i])==0 { return false }
+			for k in 0..i {
+				if list[k]==list[i] { return false }
+			}
+		}
+	}
+	for i in 0..len(visual) {
+		to[i] = -1
+		for k in 0..len(source) {
+			if source[k]==visual[i] { to[i] = k }
+		}
+	}
+	return true
+}

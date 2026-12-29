@@ -10,6 +10,7 @@
 // Not a compute algorithm (document encoding for the collaborative session); no GPU twin applies.
 #pragma once
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
 #include "apps/editor/core/MapDoc.h"
@@ -18,15 +19,14 @@ namespace nemi::editor {
 
 class MapCollabCodec {
 public:
-    static constexpr int kTile = 32;
     // Encodes the document; tiles whose bytes did not change since the last call are reused.
     Json encode(const MapDoc& map);
     // Rebuilds map data from a document (grid layers sized from the document).
     static bool decode(const Json& doc, MapData& out, std::string* err = nullptr);
 
 private:
-    struct Layer { int w = 0, h = 0; size_t elem = 0; std::vector<uint8_t> data; Json tiles = Json::object(); };
-    Json encodeLayer(const std::string& name, int w, int h, size_t elem, const std::vector<uint8_t>& data, uint8_t fill);
+    struct Layer { int w = 0, h = 0; size_t elem = 0; std::vector<uint8_t> data; std::map<std::string, std::string> tiles; };
+    Json encodeLayer(const std::string& name, int w, int h, size_t elem, std::span<const uint8_t> data, uint8_t fill);
     std::map<std::string, Layer> cache_;
 };
 

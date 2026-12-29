@@ -557,7 +557,7 @@ NEMI_COMPUTE_GLSL(R"(vec3 farthest_buf0_(uint first, uint count, vec3 d_1) {
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint status = 0u;
     vec4 out_a = vec4(0.0);
@@ -1411,7 +1411,7 @@ R"(                                        }
     return;
 }
 
-)")};
+)"))};
 
 inline Kernel pairs() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}),

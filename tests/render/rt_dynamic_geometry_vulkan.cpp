@@ -373,7 +373,9 @@ int nemiMain(int argc, char** argv) {
         job.poseKey = 1; job.model = quad.get(); job.source = quad->vb; job.bufferVertices = 4; job.firstVertex = 0; job.vertexCount = 4;
         const uint32_t j = deform.addJob(job);
         const gfx::BufferHandle pose = deform.poseBuffer(d, 1, 4);
-        CHECK(pose.valid() && deform.dispatch(d, j));
+        const bool sent = deform.dispatch(d, j);
+        if (!sent) std::printf("D refused: %s / %s\n", deform.lastError().c_str(), d.lastError().c_str());
+        CHECK(pose.valid() && sent);
         d.endFrame();
         const auto v = readPose(d, pose, 4);
         bool same = true;

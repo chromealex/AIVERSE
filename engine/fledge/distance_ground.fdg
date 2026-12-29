@@ -1,0 +1,434 @@
+// Distances to ground that is given by heights: a flat piece with y up, and a planet whose radius depends on the direction. For the distance
+// fields of LumaWeave; the twins on the graphics card are the kernels of engine/compute/shaders/field_make.fdg.
+use distance_volume as volume
+use geometry/space
+use math
+
+// Heights at the crossings of a grid with squares of `step` metres, row after row along x; between them a value is mixed. Nothing is
+// known about the ground outside of the grid.
+struct Ground {
+	wide, deep: int // crossings
+	x, z, step: f64
+	slope: f64 // the most that the ground rises for a metre
+	heights: [f64]
+	levels: [_Level]
+}
+
+// The lowest and the highest ground of a square; a square of one level has four of the level before.
+value struct _Range {
+	low, high: f64
+}
+
+struct _Level {
+	wide, deep: int
+	cells: [_Range]
+}
+
+// The distance is not less than `low` and not more than `high`.
+value struct Limits {
+	low, high: f64
+}
+
+fn _add(a, b: _Range) -> _Range = _Range { low: min(a.low, b.low), high: max(a.high, b.high) }
+
+fn _cell(g: Ground, level, i, j: int) -> _Range {
+	if level==0 {
+		let k = j*g.wide+i
+		let a = g.heights[k]
+		let b = g.heights[k+1]
+		let c = g.heights[k+g.wide]
+		let d = g.heights[k+g.wide+1]
+		return _Range { low: min(min(a, b), min(c, d)), high: max(max(a, b), max(c, d)) }
+	}
+	let p = g.levels[level-1]
+	let right = min(i*2+1, p.wide-1)
+	let below = min(j*2+1, p.deep-1)*p.wide
+	return _add(_add(p.cells[j*2*p.wide+i*2], p.cells[j*2*p.wide+right]), _add(p.cells[below+i*2], p.cells[below+right]))
+}
+
+fn _slope(g: Ground, i0, j0, i1, j1: int) -> f64 {
+	var across = 0.0
+	var along = 0.0
+	for j in j0..j1+1 {
+		for i in i0..i1+1 {
+			let k = j*g.wide+i
+			if i>0 { across = max(across, abs(g.heights[k]-g.heights[k-1])/g.step) }
+			if j>0 { along = max(along, abs(g.heights[k]-g.heights[k-g.wide])/g.step) }
+		}
+	}
+	return math.hypot(across, along)
+}
+
+fn ground(wide, deep: int, x, z, step: f64, heights: [f64], most: long) -> Ground? {
+	if wide<2||deep<2||long(wide)*deep!=len(heights)||long(wide)*deep>most||!volume.finite(x)||!volume.finite(z)||!volume.finite(step)||step<=0.0 { return none }
+	if !volume.finite(x+f64(wide)*step)||!volume.finite(z+f64(deep)*step) { return none }
+	for h in heights {
+		if !volume.finite(h) { return none }
+	}
+	let g = Ground { wide, deep, x, z, step, slope: 0.0, heights: copy(heights), levels: [] }
+	g.slope = _slope(g, 0, 0, wide-1, deep-1)
+	if !volume.finite(g.slope) { return none }
+	var w = wide-1
+	var d = deep-1
+	while true {
+		let cells: [_Range] = []
+		let at = len(g.levels)
+		for j in 0..d {
+			for i in 0..w { push(cells, _cell(g, at, i, j)) }
+		}
+		push(g.levels, _Level { wide: w, deep: d, cells: cells })
+		if w==1&&d==1 { break }
+		w = (w+1)/2
+		d = (d+1)/2
+	}
+	return g
+}
+
+// The height straight under or over a point tells how far the ground is at least and at most.
+fn distance(g: Ground, p: space.Vec) -> Limits? {
+	let u = (p.x-g.x)/g.step
+	let v = (p.z-g.z)/g.step
+	if !space.valid(p)||!(u>=0.0&&v>=0.0&&u<=f64(g.wide-1)&&v<=f64(g.deep-1)) { return none }
+	let i = min(int(u), g.wide-2)
+	let j = min(int(v), g.deep-2)
+	let a = u-f64(i)
+	let b = v-f64(j)
+	let k = j*g.wide+i
+	let h = (1.0-b)*((1.0-a)*g.heights[k]+a*g.heights[k+1])+b*((1.0-a)*g.heights[k+g.wide]+a*g.heights[k+g.wide+1])
+	let d = abs(p.y-h)
+	return Limits { low: d/math.hypot(1.0, g.slope), high: d }
+}
+
+fn _out(v, low, high: f64) -> f64 = max(max(low-v, v-high), 0.0)
+
+fn _to_cell(g: Ground, p: space.Vec, level, i, j: int) -> f64 {
+	let l = g.levels[level]
+	let r = l.cells[j*l.wide+i]
+	let span = g.step*f64(1<<level)
+	let dx = _out(p.x, g.x+f64(i)*span, g.x+min(f64(i+1)*span, f64(g.wide-1)*g.step))
+	let dz = _out(p.z, g.z+f64(j)*span, g.z+min(f64(j+1)*span, f64(g.deep-1)*g.step))
+	let dy = _out(p.y, r.low, r.high)
+	return math.sqrt(dx*dx+dy*dy+dz*dz)
+}
+
+value struct _Way {
+	d: f64
+	level, i, j: int
+}
+
+// The ground of this piece is at least so far away, also from points beside it: from squares of a level, or of a level before it if
+// there would be more than `most` of them to look at. `level` 0 is the finest.
+fn at_least(g: Ground, p: space.Vec, level, most: int) -> f64? {
+	if !space.valid(p)||level<0||level>=len(g.levels)||most<1 { return none }
+	var top = _Way { d: 0.0, level: len(g.levels)-1, i: 0, j: 0 }
+	top.d = _to_cell(g, p, top.level, 0, 0)
+	let open: [_Way] = [top]
+	var used = 1
+	while true {
+		var best = 0
+		for i in 1..len(open) {
+			if open[i].d<open[best].d { best = i }
+		}
+		let a = open[best]
+		if a.level==level||most-used<4 { return a.d }
+		let last = pop(open)
+		if best<len(open) { open[best] = last }
+		let l = g.levels[a.level-1]
+		for j in a.j*2..min(a.j*2+2, l.deep) {
+			for i in a.i*2..min(a.i*2+2, l.wide) {
+				push(open, _Way { d: _to_cell(g, p, a.level-1, i, j), level: a.level-1, i: i, j: j })
+				used++
+			}
+		}
+	}
+	return none
+}
+
+// New heights for the crossings x0..x1, z0..z1, both ends included, row after row. Gives the box around the ground that changed, as it was
+// and as it is; none, and no change, if something is not valid.
+fn change(g: Ground, x0, z0, x1, z1: int, heights: [f64]) -> space.Box? {
+	if x0<0||z0<0||x0>x1||z0>z1||x1>=g.wide||z1>=g.deep||long(x1-x0+1)*(z1-z0+1)!=len(heights) { return none }
+	for h in heights {
+		if !volume.finite(h) { return none }
+	}
+	var a = max(x0-1, 0)
+	var b = max(z0-1, 0)
+	var c = min(x1, g.wide-2)
+	var d = min(z1, g.deep-2)
+	let around = [a, b, min(x1+1, g.wide-1), min(z1+1, g.deep-1)]
+	var range = _Range { low: math.INF, high: -math.INF }
+	for turn in 0..2 {
+		for j in around[1]..around[3]+1 {
+			for i in around[0]..around[2]+1 { range = _add(range, _Range { low: g.heights[j*g.wide+i], high: g.heights[j*g.wide+i] }) }
+		}
+		if turn==0 {
+			for j in z0..z1+1 {
+				for i in x0..x1+1 { g.heights[j*g.wide+i] = heights[(j-z0)*(x1-x0+1)+i-x0] }
+			}
+		}
+	}
+	g.slope = max(g.slope, _slope(g, a, b, around[2], around[3]))
+	for level in 0..len(g.levels) {
+		let l = g.levels[level]
+		for j in b..d+1 {
+			for i in a..c+1 { l.cells[j*l.wide+i] = _cell(g, level, i, j) }
+		}
+		a /= 2
+		b /= 2
+		c /= 2
+		d /= 2
+	}
+	let low = space.vec(g.x+f64(around[0])*g.step, range.low, g.z+f64(around[1])*g.step)
+	return space.Box { low: low, high: space.vec(g.x+f64(around[2])*g.step, range.high, g.z+f64(around[3])*g.step) }
+}
+
+// A planet: its six faces are those of a cube, in the order +x, -x, +y, -y, +z, -z. u and v go from -1 to 1 over a face; beyond that they
+// are on another face, see `project`.
+value struct Spot {
+	face: int
+	u, v: f64
+}
+
+fn direction(face: int, u, v: f64) -> space.Vec? {
+	if !volume.finite(u)||!volume.finite(v)||face<0||face>5 { return none }
+	let p = match face {
+		0 => space.vec(1.0, v, -u)
+		1 => space.vec(-1.0, v, u)
+		2 => space.vec(u, 1.0, -v)
+		3 => space.vec(u, -1.0, v)
+		4 => space.vec(u, v, 1.0)
+		_ => space.vec(-u, v, -1.0)
+	}
+	let size = math.sqrt(space.dot(p, p))
+	if !volume.finite(size) { return none }
+	return p*(1.0/size)
+}
+
+// An edge belongs to the first face that has it, so both sides of it agree.
+fn project(p: space.Vec) -> Spot? {
+	let x = abs(p.x)
+	let y = abs(p.y)
+	let z = abs(p.z)
+	if !space.valid(p)||x+y+z==0.0 { return none }
+	if x>=y&&x>=z { return p.x>=0.0 ? Spot { face: 0, u: -p.z/x, v: p.y/x } : Spot { face: 1, u: p.z/x, v: p.y/x } }
+	if y>=z { return p.y>=0.0 ? Spot { face: 2, u: p.x/y, v: -p.z/y } : Spot { face: 3, u: p.x/y, v: p.z/y } }
+	return p.z>=0.0 ? Spot { face: 4, u: p.x/z, v: p.y/z } : Spot { face: 5, u: -p.x/z, v: p.y/z }
+}
+
+// A flat place on a planet with y away from its middle: big coordinates of the world become small ones.
+value struct Frame {
+	origin, right, up, forward: space.Vec
+}
+
+fn local(f: Frame, p: space.Vec) -> space.Vec = turned(f, p-f.origin)
+
+// A direction, such as that of the fall, as the frame sees it.
+fn turned(f: Frame, d: space.Vec) -> space.Vec = space.vec(space.dot(d, f.right), space.dot(d, f.up), space.dot(d, f.forward))
+
+fn world(f: Frame, p: space.Vec) -> space.Vec = f.origin+f.right*p.x+f.up*p.y+f.forward*p.z
+
+// The box in a frame around a box of the world: what an edit of a planet changes in each part of it.
+fn local_box(f: Frame, b: space.Box) -> space.Box {
+	var low = local(f, b.low)
+	var high = low
+	for i in 1..8 {
+		let p = local(f, space.vec(i&1!=0 ? b.high.x : b.low.x, i&2!=0 ? b.high.y : b.low.y, i&4!=0 ? b.high.z : b.low.z))
+		low = space.vec(min(low.x, p.x), min(low.y, p.y), min(low.z, p.z))
+		high = space.vec(max(high.x, p.x), max(high.y, p.y), max(high.z, p.z))
+	}
+	return space.Box { low: low, high: high }
+}
+
+fn frame(middle: space.Vec, radius: f64, s: Spot) -> Frame? {
+	if !space.valid(middle)||!(radius>0.0&&radius<=space.LIMIT)||!(abs(s.u)<=1.0&&abs(s.v)<=1.0) { return none }
+	let up = direction(s.face, s.u, s.v)?
+	let side = space.cross(up, abs(up.y)<0.9 ? space.vec(0.0, 1.0, 0.0) : space.vec(1.0, 0.0, 0.0))
+	let right = side*(1.0/math.sqrt(space.dot(side, side)))
+	return Frame { origin: middle+up*radius, right: right, up: up, forward: space.cross(right, up) }
+}
+
+const DEEPEST = 28
+
+// One of 4^level squares of a face.
+value struct Part {
+	face, level, x, y: int
+}
+
+fn valid_part(p: Part) -> bool = p.face>=0&&p.face<6&&p.level>=0&&p.level<=DEEPEST&&p.x>=0&&p.x<1<<p.level&&p.y>=0&&p.y<1<<p.level
+
+// A number of its own for each part of a planet, with its level and face; 0 for one that is not valid.
+fn part_id(p: Part) -> long {
+	if !valid_part(p) { return 0 }
+	return long(p.level+1)<<59|long(p.face)<<56|long(p.x)<<28|p.y
+}
+
+fn part_at(level: int, way: space.Vec) -> Part? {
+	if level<0||level>DEEPEST { return none }
+	let s = project(way)?
+	let n = f64(1<<level)
+	let x = int(math.clamp(floor((s.u+1.0)*0.5*n), 0.0, n-1.0))
+	return Part { face: s.face, level: level, x: x, y: int(math.clamp(floor((s.v+1.0)*0.5*n), 0.0, n-1.0)) }
+}
+
+// The direction at u, v of a part, 0 to 1 inside of it. Beyond that it is right too, so samples beside a part agree with its neighbour.
+fn part_way(p: Part, u, v: f64) -> space.Vec? {
+	if !valid_part(p) { return none }
+	let n = f64(1<<p.level)
+	return direction(p.face, 2.0*(f64(p.x)+u)/n-1.0, 2.0*(f64(p.y)+v)/n-1.0)
+}
+
+// The part on the other side of an edge: one of dx, dy is 1 or -1, the other 0.
+fn beside(p: Part, dx, dy: int) -> Part? {
+	if abs(dx)+abs(dy)!=1 { return none }
+	return part_at(p.level, part_way(p, f64(dx)+0.5, f64(dy)+0.5)?)
+}
+
+// The ground in one direction from the middle of a planet.
+value struct Radius {
+	radius, error: f64
+}
+
+// `lowest` is the smallest radius of the whole ground, `slope` the most that the radius changes for a radian. `error` is what the
+// calculation may be wrong by.
+fn planet_distance(from_middle: space.Vec, lowest, slope, error: f64, at: fn(space.Vec) -> Radius?) -> Limits? {
+	if !volume.finite(lowest)||lowest<=0.0||!volume.finite(slope)||slope<0.0||!volume.finite(error)||error<0.0 { return none }
+	let r = math.sqrt(space.dot(from_middle, from_middle))
+	if !volume.finite(r)||r<=0.0 { return none }
+	let h = at(from_middle*(1.0/r))?
+	if !volume.finite(h.radius)||h.radius<=0.0||!volume.finite(h.error)||h.error<0.0 { return none }
+	// For each point q of the ground the angle to it is at most PI/2 times the way between the directions, and that way is at most
+	// |p-q|/sqrt(r*|q|). The radius differs by at most |p-q|.
+	let scale = 1.0+0.5*math.PI*(slope/math.sqrt(r)/math.sqrt(lowest))
+	let all = h.error+error
+	let gap = abs(r-h.radius)
+	if !volume.finite(scale)||!volume.finite(gap+all) { return none }
+	return Limits { low: max(0.0, gap-all)/scale, high: gap+all }
+}
+
+// A tunnel through the ground of a planet: places with a radius each, joined by straight lines, for edits in the frame of a region.
+struct Below {
+	spot: Spot
+	radius: f64
+}
+
+fn planet_tunnel(s: volume.Edits, f: Frame, middle: space.Vec, way: [Below], radius, error: f64, first, life, change: long, most: int) -> bool {
+	let points: [space.Vec] = []
+	if !space.valid(middle) { return false }
+	for b in way {
+		if !(b.radius>0.0&&b.radius<=space.LIMIT&&abs(b.spot.u)<=1.0&&abs(b.spot.v)<=1.0) { return false }
+		if let d = direction(b.spot.face, b.spot.u, b.spot.v) {
+			push(points, turned(f, middle-f.origin+d*b.radius)) // the big numbers go away before the small ones come
+		} else { return false }
+	}
+	return volume.tunnel(s, points, radius, error, first, life, change, most)
+}
+
+fn _hills(n: int) -> [f64] = map(range(0, n*n), i => 3.0*math.sin(f64(i%n)*0.4)*math.cos(f64(i/n)*0.3))
+
+test "distances to hills" {
+	if let g = ground(33, 33, -5.0, 2.0, 0.5, _hills(33), 100000) {
+		assert len(g.levels)==6
+		for i in 0..40 {
+			let p = space.vec(f64(i)*0.35-4.0, f64(i%7)-2.0, f64(i*13%16)+2.0)
+			var near = 1e9 // to the nearest of many points of the ground
+			for j in 0..129 {
+				for k in 0..129 {
+					let x = f64(k)*0.125-5.0
+					let z = f64(j)*0.125+2.0
+					if let d = distance(g, space.vec(x, 100.0, z)) {
+						let q = space.vec(x, 100.0-d.high, z)-p
+						near = min(near, math.sqrt(space.dot(q, q)))
+					}
+				}
+			}
+			let d = distance(g, p)??Limits { low: 9e9, high: 0.0 }
+			assert d.low<=near&&d.high+0.2>=near
+			let fine = at_least(g, p, 0, 100000)??9e9
+			let coarse = at_least(g, p, 3, 100000)??9e9
+			let quick = at_least(g, p, 0, 30)??9e9
+			assert fine<=near&&fine>near-0.8&&coarse<=fine&&quick<=fine
+		}
+		if let _ = distance(g, space.vec(-5.1, 0.0, 3.0)) { assert false }
+	} else { assert false }
+}
+
+test "ground that changes" {
+	let before = _hills(20)
+	if let g = ground(20, 20, 0.0, 0.0, 1.0, before, 100000) {
+		if let box = change(g, 4, 19, 5, 19, [50.0, -40.0]) {
+			assert box.low.x==3.0&&box.high.x==6.0&&box.low.z==18.0&&box.high.z==19.0
+			assert box.low.y==-40.0&&box.high.y==50.0
+		} else { assert false }
+		before[19*20+4] = 50.0
+		before[19*20+5] = -40.0
+		if let same = ground(20, 20, 0.0, 0.0, 1.0, before, 100000) {
+			assert g.slope==same.slope
+			for l in 0..len(g.levels) {
+				for i in 0..len(g.levels[l].cells) {
+					assert g.levels[l].cells[i].low==same.levels[l].cells[i].low&&g.levels[l].cells[i].high==same.levels[l].cells[i].high
+				}
+			}
+		} else { assert false }
+		if let _ = change(g, 4, 19, 5, 20, [50.0, -40.0]) { assert false }
+	} else { assert false }
+}
+
+test "faces and parts of a planet" {
+	let seen: {long: int} = {}
+	for face in 0..6 {
+		for i in 0..16 {
+			let p = Part { face: face, level: 2, x: i%4, y: i/4 }
+			assert !has(seen, part_id(p))
+			seen[part_id(p)] = 1
+			if let d = part_way(p, 0.5, 0.5) {
+				assert abs(space.dot(d, d)-1.0)<1e-12
+				if let q = part_at(2, d) { assert part_id(q)==part_id(p) } else { assert false }
+			}
+			for side in 0..4 {
+				let dx = side==0 ? 1 : side==1 ? -1 : 0
+				let dy = side==2 ? 1 : side==3 ? -1 : 0
+				if let q = beside(p, dx, dy) {
+					var back = 0
+					for other in 0..4 {
+						if let r = beside(q, other==0 ? 1 : other==1 ? -1 : 0, other==2 ? 1 : other==3 ? -1 : 0) { if part_id(r)==part_id(p) { back++ } }
+					}
+					assert back==1
+				} else { assert false }
+			}
+		}
+	}
+	assert part_id(Part { face: 0, level: 2, x: 4, y: 0 })==0
+}
+
+test "a flat place on a planet" {
+	let middle = space.vec(1000.0, -2000.0, 500.0)
+	let spot = Spot { face: 3, u: 0.3, v: -0.7 }
+	if let f = frame(middle, 6000.0, spot) {
+		let p = space.vec(3.0, -4.0, 5.0)
+		let back = local(f, world(f, p))-p
+		assert space.dot(back, back)<1e-18
+		let down = turned(f, middle-f.origin)
+		assert abs(down.y+6000.0)<1e-8&&abs(down.x)<1e-8&&abs(down.z)<1e-8
+		let s = volume.Edits { world: 1, region: 1, tick: 1, whole: true, list: [] }
+		let shaft = [Below { spot: spot, radius: 6000.0 }, Below { spot: spot, radius: 5900.0 }]
+		assert planet_tunnel(s, f, middle, shaft, 2.0, 0.01, 1, 1, 1, 10)
+		assert abs(s.list[0].b.y+100.0)<1e-8&&abs(s.list[0].a.y)<1e-8
+	} else { assert false }
+	let hill: fn(space.Vec) -> Radius? = d => Radius { radius: 100.0+d.y*5.0, error: 0.0 }
+	if let d = planet_distance(space.vec(0.0, 110.0, 0.0), 95.0, 5.0, 0.001, hill) {
+		assert d.low>4.5&&d.low<=5.0&&d.high>=5.0&&d.high<5.01
+	} else { assert false }
+}
+
+test "a box of the world in a frame" {
+	if let s = project(space.vec(0.3, 0.8, -0.5)) {
+		if let f = frame(space.vec(5.0, 6.0, 7.0), 100.0, s) {
+			let b = space.Box { low: space.vec(1.0, 2.0, 3.0), high: space.vec(4.0, 8.0, 5.0) }
+			let own = local_box(f, b)
+			for i in 0..50 {
+				let p = local(f, space.vec(1.0+f64(i%4), 2.0+f64(i%7), 3.0+f64(i%3)))
+				assert p.x>=own.low.x-0.000001&&p.y>=own.low.y-0.000001&&p.z>=own.low.z-0.000001&&p.x<=own.high.x+0.000001&&p.y<=own.high.y+0.000001&&p.z<=own.high.z+0.000001
+			}
+		} else { assert false }
+	} else { assert false }
+}

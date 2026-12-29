@@ -4190,7 +4190,7 @@ NEMI_COMPUTE_GLSL(R"(bool closed_buf12_res(uint count_7, uint start_7, uint goal
 }
 
 )"),
-NEMI_COMPUTE_GLSL(R"(void main() {
+NEMI_COMPUTE_GLSL((R"(void main() {
     uvec3 id_3 = gl_GlobalInvocationID;
     uint edges_3 = 0u;
     int c_3 = 0;
@@ -4600,7 +4600,7 @@ R"(                        uint _e424 = best;
     return;
 }
 
-)"),
+)")),
 NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     uvec4 caps;

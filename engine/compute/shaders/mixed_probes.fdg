@@ -1,4 +1,4 @@
-// Light kept in probes that look in six ways (engine/render/LumaWeaveHybrid{Irradiance,Directional*,ProbeFeedback,RadianceCache}.h).
+// Light kept in probes that look in six ways (which probe is next: engine/fledge/probes.fdg).
 // A probe is six lobes one after another: +x, -x, +y, -y, +z, -z.
 // shaders.py: from_probes = from_probes
 // shaders.py: falls_from_probes = from_probes: falls

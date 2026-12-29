@@ -292,14 +292,13 @@ void arbor() {
 void shaderText() {
     const auto& g = windRigGraph();
     CHECK(g->textures.size() == 2 && g->outputs.at("vertexOffset") == "wr_offset");
-    CHECK(g->vertexGlsl.find("%VEC") == std::string::npos && g->vertexMsl.find("%MAT") == std::string::npos);
-    CHECK(g->vertexGlsl.find("vec3") != std::string::npos);
+    CHECK(std::string(g->glslFunctions).find("vec4 wind_offset(") != std::string::npos);
 #if defined(__EMSCRIPTEN__)
     CHECK(g->vertexMsl.empty());
 #else
-    CHECK(g->vertexMsl.find("float3") != std::string::npos);
+    CHECK(std::string(g->mslFunctions).find("float4 wind_offset(") != std::string::npos);
 #endif
-    CHECK(g->vertexGlsl.find("SG_TEXEL0") != std::string::npos && g->vertexGlsl.find("SG_TEXEL1") != std::string::npos);
+    CHECK(g->vertexGlsl.find("SG_PICTURE0") != std::string::npos && g->vertexGlsl.find("SG_PICTURE1") != std::string::npos);
     CHECK(windRigMaxOffsetMetres({0.5f, 0, 0, 0}) > 0.5f);
 }
 
@@ -335,8 +334,7 @@ void decodeAndParams() {
     for (auto v : {WindDebugView::Parts, WindDebugView::Depth, WindDebugView::Weight}) {
         const auto g = windRigDebugGraph(v);
         CHECK(g && g->vertexGlsl == windRigGraph()->vertexGlsl && g->textures.size() == 2);
-        CHECK(g->outputs.at("color") == "wd_color" && g->glsl.find("%VEC") == std::string::npos &&
-              g->msl.find("%VEC") == std::string::npos && g->glsl.find("%MODE%") == std::string::npos);
+        CHECK(g->outputs.at("color") == "wd_color" && g->glsl.find("," + std::to_string(int(v)) + ",") != std::string::npos);
         CHECK(g == windRigDebugGraph(v));
     }
     CHECK(!windRigDebugGraph(WindDebugView::Off) && !windRigDebugGraph(WindDebugView::Skeleton));

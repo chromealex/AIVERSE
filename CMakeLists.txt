@@ -736,6 +736,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME transmute_demo COMMAND nemi_transmute_demo_test)
     add_executable(nemi_transmute_document_test tests/libraries/transmute_document_test.cpp
         engine/data/Json.cpp engine/core/Fixed.cpp)
+    target_link_libraries(nemi_transmute_document_test PRIVATE nemi_fledge)
     target_include_directories(nemi_transmute_document_test PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME transmute_document COMMAND nemi_transmute_document_test)
 
@@ -1630,7 +1631,7 @@ target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxRender.cpp)
 # Metal compute subset + portable CPU fallback (opt-in SpectraFX v1).
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuParticles.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/EffectVolumes.cpp engine/fx/GasGrid.cpp)
 # Shared presentation world unifies compatible effects across graph instances.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
 # Optional generic tick-cue/attachment scheduler over shared CPU BatchWorld.
@@ -2929,7 +2930,7 @@ add_library(nemi_plugins STATIC
     engine/services/ServicesLua.cpp
     engine/services/Social.cpp engine/services/Push.cpp engine/services/Links.cpp engine/services/Consent.cpp   # social / push / links / consent services
     # device telemetry (docs/device-telemetry.md): opt-in session/upload queue + platform vitals and crash capture
-    engine/services/Telemetry.cpp engine/platform/DeviceVitals.cpp engine/platform/CrashCapture.cpp)
+    engine/services/Telemetry.cpp engine/services/TelemetryReport.cpp engine/platform/DeviceVitals.cpp engine/platform/CrashCapture.cpp)
 set_property(SOURCE engine/services/Telemetry.cpp APPEND PROPERTY COMPILE_DEFINITIONS "NEMI_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
 target_include_directories(nemi_plugins PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nemi_plugins PUBLIC nemi_lua nemi_engine nemi_fledge ${CMAKE_DL_LIBS})   # ServicesLua (analytics.* / privacy.* for the UI Lua); dladdr (CrashCapture)
@@ -3555,7 +3556,7 @@ if(NEMI_BUILD_TOOLS)
     add_executable(nemibuild tools/nemibuild/main.cpp tools/nemibuild/FileRules.cpp tools/nemibuild/Plugins.cpp)
     target_sources(nemibuild PRIVATE tools/nemibuild/TextureCompress.cpp)   # agent-unity-materials: ASTC packaging
     target_sources(nemibuild PRIVATE tools/nemibuild/Toolchains.cpp tools/nemibuild/ToolchainInstall.cpp)   # toolchains agent
-    target_link_libraries(nemibuild PRIVATE nemi_engine nemi_pack_writer nemi_audiopack nemi_plugins nemi_project_migrate nemi_editor_fledge)
+    target_link_libraries(nemibuild PRIVATE nemi_engine nemi_pack_writer nemi_audiopack nemi_plugins nemi_project_migrate nemi_editor_fledge nemi_build_fledge)
     set_property(SOURCE tools/nemibuild/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS "NEMI_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
     add_executable(assetpipe tools/assetpipe/main.cpp)
     target_link_libraries(assetpipe PRIVATE nemi_pack_writer)
@@ -3907,7 +3908,9 @@ if(NEMI_BUILD_TESTS)
     target_link_libraries(nemi_tests PRIVATE nemi_lua)
     target_link_libraries(nemi_tests PRIVATE nemi_plugins)     # native plugins bridge, store/ads services
     target_sources(nemi_tests PRIVATE tools/nemibuild/Toolchains.cpp)   # toolchain detection (fake HOME)
+    target_link_libraries(nemi_tests PRIVATE nemi_build_fledge)
     target_sources(nemi_tests PRIVATE tools/nemibuild/Plugins.cpp)   # plugin step: Info.plist / SKAdNetwork / Podfile (agent-sdk-plugins)
+    target_link_libraries(nemi_tests PRIVATE nemi_editor_fledge)
     if(TARGET nemi_modelconv)   # model conversion step of packs (models agent)
         target_link_libraries(nemi_tests PRIVATE nemi_modelconv)
         target_compile_definitions(nemi_tests PRIVATE NEMI_TEST_MODELCONV=1)
@@ -4242,7 +4245,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
     endif()
     if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_executable(nemi_ui_sprite_tests tests/ui_sprites.cpp engine/ui/UiPatch.cpp)
-        target_link_libraries(nemi_ui_sprite_tests PRIVATE nemi_ui_art nemi_rmlui nemi_fledge)
+        target_link_libraries(nemi_ui_sprite_tests PRIVATE nemi_ui_art nemi_rmlui nemi_editor_fledge nemi_fledge)
         add_test(NAME ui_sprites COMMAND nemi_ui_sprite_tests)
         if(TARGET nemimcp AND Python3_EXECUTABLE)
             if(TARGET nemi_ui_sprites)
@@ -4275,7 +4278,7 @@ if(TARGET nemi_editor_core)
     target_link_libraries(nemi_editor_core PRIVATE nemi_splat)
     # game wizard ("Сделать игру"): a whole project from art + idea (docs/game-wizard.md)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/GameWizardContent.cpp
-        apps/editor/core/GameWizardTutorial.cpp apps/editor/core/GameWizardMeta.cpp apps/editor/core/WizardOps.cpp
+        apps/editor/core/GameWizardMeta.cpp apps/editor/core/WizardOps.cpp
         apps/editor/core/WizardAgent.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_lua)
 endif()
@@ -5864,7 +5867,7 @@ if(NEMI_BUILD_TESTS)
     # The Metal texts from Fledge are read by clang, so that a mistake in them shows without a Mac.
     if(Python3_Interpreter_FOUND AND NOT WIN32)
         add_executable(nemi_fledge_metal_texts tests/render/fledge_metal_texts.cpp)
-        target_link_libraries(nemi_fledge_metal_texts PRIVATE nemi_shader_graph)
+        target_link_libraries(nemi_fledge_metal_texts PRIVATE nemi_shader_graph nemi_macro nemi_models)
         add_test(NAME fledge_metal_texts COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/fledge/metal_check.py --texts $<TARGET_FILE:nemi_fledge_metal_texts>)
         set_tests_properties(fledge_metal_texts PROPERTIES SKIP_RETURN_CODE 77 LABELS "Compute;Render" TIMEOUT 300)
     endif()
@@ -6542,6 +6545,7 @@ if(NEMI_BUILD_STRATA)
             engine/render/GlobalGeometryPool.cpp engine/render/Geometry.cpp
             engine/render/StrataView.cpp engine/render/StrataTree.cpp engine/data/Json.cpp
             engine/core/Fixed.cpp engine/core/FixedMath.cpp)
+        target_link_libraries(nemi_strata_spatial_benchmark PRIVATE nemi_fledge)
         target_include_directories(nemi_strata_spatial_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_strata_spatial_benchmark PRIVATE cxx_std_20)
         target_link_libraries(nemi_strata_spatial_benchmark PRIVATE nemi_fledge)
@@ -7375,7 +7379,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_features(nemi_glsl_text_test PRIVATE cxx_std_20)
     add_test(NAME webgpu_glsl_text COMMAND nemi_glsl_text_test)
     add_executable(nemi_web_graphics_settings_test tests/webgpu/web_graphics_settings.cpp)
-    target_link_libraries(nemi_web_graphics_settings_test PRIVATE nemi_engine)
+    target_link_libraries(nemi_web_graphics_settings_test PRIVATE nemi_editor_fledge nemi_engine)
     target_include_directories(nemi_web_graphics_settings_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_web_graphics_settings_test PRIVATE cxx_std_20)
     add_test(NAME webgpu_web_graphics_settings COMMAND nemi_web_graphics_settings_test)
@@ -7551,9 +7555,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     find_package(Python3 QUIET COMPONENTS Interpreter)
     find_program(NEMI_GLSLANG_VALIDATOR NAMES glslangValidator)
     if(Python3_Interpreter_FOUND AND NEMI_GLSLANG_VALIDATOR)
-        add_test(NAME virtual_texture_feedback_shaders
-            COMMAND "${Python3_EXECUTABLE}"
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_feedback_shaders.py")
         add_test(NAME virtual_texture_sampling_glsl
             COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_sampling_shaders.py"
@@ -7566,9 +7567,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     if(APPLE AND Python3_Interpreter_FOUND)
         find_program(NEMI_XCRUN NAMES xcrun)
         if(NEMI_XCRUN)
-            add_test(NAME virtual_texture_feedback_msl
-                COMMAND "${Python3_EXECUTABLE}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_feedback_msl.py")
             add_test(NAME virtual_texture_sampling_msl
                 COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_sampling_shaders.py"

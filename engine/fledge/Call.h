@@ -20,9 +20,45 @@ namespace nemi::fledge::detail {
 inline constexpr size_t kMost = size_t(std::numeric_limits<int32_t>::max());
 
 // Frees what the calls of this thread gave, however the scope is left. Every call needs one: a thread_local that frees at
-// the end of the thread would run after nemi_fdg.dll has given up its memory for the thread.
+// the end of the thread would run after nemi_fdg.dll has given up its memory for the thread. Inside of another
+// one (documents of Json, functions that Fledge calls) it keeps what the outer one got and leaves the memory to it.
 struct ThreadMemory {
-    ~ThreadMemory() { nemi_fdg_thread_end(); }
+    ThreadMemory() {
+        if (open++ > 0) nemi_fdg_keep();
+    }
+    ~ThreadMemory() {
+        if (--open == 0) nemi_fdg_thread_end();
+    }
+    ThreadMemory(const ThreadMemory&) = delete;
+    ThreadMemory& operator=(const ThreadMemory&) = delete;
+
+private:
+    friend struct BriefMemory;
+    static inline thread_local int open = 0;
+};
+
+// The same for calls that are made very often and leave next to nothing: that stays until the next call or the end of the thread,
+// because giving it back would take longer than the call.
+struct BriefMemory {
+    BriefMemory() {
+        if (ThreadMemory::open > 0) nemi_fdg_keep();
+#ifndef _WIN32
+        else {
+            struct End {
+                ~End() { nemi_fdg_thread_end(); }
+            };
+            static thread_local const End end;
+            (void)&end;
+        }
+#endif
+    }
+#ifdef _WIN32 // see ThreadMemory: the end of a thread is too late there
+    ~BriefMemory() {
+        if (ThreadMemory::open == 0) nemi_fdg_thread_end();
+    }
+#endif
+    BriefMemory(const BriefMemory&) = delete;
+    BriefMemory& operator=(const BriefMemory&) = delete;
 };
 
 // The same for small calls that come many times in a frame: what they gave stays until the next call of the thread, and all of it

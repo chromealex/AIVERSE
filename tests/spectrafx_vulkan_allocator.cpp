@@ -4,7 +4,7 @@
 #include "engine/fx/SpectraGpuVmDispatch.h"
 #include "engine/fx/SpectraGpuParticles.h"
 #include "engine/fx/SpectraSceneVolumeWorld.h"
-#include "engine/fx/SpectraFunctionalPresets.h"
+#include "engine/fx/SpectraFunctionalAssetTypes.h"
 #include <cstring>
 #include <algorithm>
 #include <chrono>
@@ -415,9 +415,10 @@ void functionalVolumeParity(gfx::Device& d){
         const int e=(h>>10)&31;const float m=float(h&1023);
         return e?std::ldexp(1024.f+m,e-25):std::ldexp(m,-24); // no negative or infinite light here
     };
-    const std::pair<const char*,shapes::Definition> effects[]={{"fire",shapes::presets::fire()},
-        {"fire of fronts",shapes::presets::fireIso()},{"smoke",shapes::presets::smoke()},{"magic",shapes::presets::magic()}};
-    for(const auto& [name,definition]:effects)for(float level:{1.f,3.f}){
+    for(const char* name:{"fire_tongues","fire_fronts","smoke","magic"})for(float level:{1.f,3.f}){
+        shapes::SceneFunctionalAsset asset;
+        require(shapes::makeFunctionalPreset(name,asset),"functional preset");
+        const auto& definition=asset.definition;
         shapes::Field field;shapes::GpuProgram program;
         require(field.compile(definition)&&shapes::compileGpuProgramContinuous(definition,1.3f,level,program)&&program.count,"functional effect");
         // The box of the effect fills most of the picture and lies between the planes at 0 and 1.

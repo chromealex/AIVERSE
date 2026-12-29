@@ -178,11 +178,4 @@ inline uint32_t restrictSurfaceRayStrataPointRows(ReceiverMotionMappings& mappin
     }
     return removed;
 }
-inline void appendSurfaceRayPlanarResolveFields(std::vector<std::string>& names,bool second=false){
-    const std::string base=second?"pair2":"pair";
-    for(const auto* name:{"Gate","Origin","U","V","N","Metric","Corners0","Corners1",
-            "Corners2","CurrentRay","PreviousRay"})names.emplace_back(base+name);
-    for(const auto* suffix:{"CurrentP","CurrentI","PreviousP","PreviousI"})
-        for(uint32_t i=0;i<4;++i)names.emplace_back(base+suffix+std::to_string(i));
-}
 } // namespace nemi::render::macro

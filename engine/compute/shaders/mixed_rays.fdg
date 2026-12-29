@@ -1,4 +1,4 @@
-// The lighting that mixes rays on the screen, through distances and of the hardware (engine/render/LumaWeaveHybrid*): which rays to ask
+// The lighting that mixes rays on the screen, through distances and of the hardware (what to trace with: engine/fledge/probes.fdg): which rays to ask
 // for and what the answers mean. No textures.
 // shaders.py: fuse = fuse
 // shaders.py: one_distance = one_distance

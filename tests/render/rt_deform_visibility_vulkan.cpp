@@ -3,6 +3,7 @@
 #include "engine/render/RtDeformCasterSource.h"
 #include "engine/compute/Pipeline.h"
 #include "engine/compute/shaders/generated/ray_casters.h"
+#include "engine/compute/shaders/generated/rt_deform.h"
 #include "engine/compute/shaders/generated/luma_direct.h"
 #include "engine/compute/shaders/generated/luma_rays.h"
 #include "engine/render/LumaGpuReliefPacket.h"
@@ -22,7 +23,7 @@ int nemiMain(int argc,char** argv){
     const bool requireDevice=argc==2&&std::string_view(argv[1])=="--require-device";
     if(argc>2||(argc==2&&!compileOnly&&!requireDevice))return 2;
     std::vector<uint32_t> spirv;std::string error;
-    NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(rtDeformVisibilityKernelGlsl(),spirv,error));
+    NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(compute::rt_deform::bendChecked().glsl,spirv,&error));
     NEMI_TEST_CHECK(spirv.size()>20&&spirv.front()==0x07230203u);
     NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(compute::ray_casters::fromVertices().glsl,spirv,&error));
     NEMI_TEST_CHECK(spirv.size()>20&&spirv.front()==0x07230203u);
