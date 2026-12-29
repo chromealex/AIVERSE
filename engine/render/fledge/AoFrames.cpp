@@ -23,7 +23,7 @@ gfx::ComputeHandle made(gfx::Device& d, int32_t which) {
     case 8: return createHybridAoWeighted(d);
     case 9: return createHybridAoTemporal(d);
     case 10: return createHybridAoPoseHistoryBounds(d);
-    default: return createHybridAoSoftwareTrace(d, which - 2 & 1, which - 2 & 6, which - 2 & 4);
+    default: return createHybridAoSoftwareTrace(d, (which - 2) & 1, (which - 2) & 6, (which - 2) & 4);
     }
 }
 int32_t traceKernel(const HybridAoSoftwareScene& s) { return 2 + int32_t(s.instanced()) + (s.transmission() ? 4 : s.cutout() ? 2 : 0); }
@@ -113,7 +113,7 @@ bool dispatchHybridAoComposite(gfx::Device& dev, gfx::ComputeHandle pipeline, gf
 struct HybridAoSoftwareOwner::Kept {
     explicit Kept(gfx::Device& d) : door(d) {}
     gfx::DeviceDoor door;
-    AoLookState state{.slot = -1};
+    AoLookState state{.slot = -1, .busy = false, .broken = false, .encoded = false};
     std::array<uint32_t, 12> kernels{};
     std::array<AoLook, 3> rooms{};
 
@@ -272,7 +272,7 @@ HybridAoMotionInput HybridAoRigidMotionOwner::run(gfx::Device& dev, gfx::Texture
 struct HybridAoTemporalOwner::Kept {
     explicit Kept(gfx::Device& d) : door(d) {}
     gfx::DeviceDoor door;
-    AoSteadyState state{.entry = -1, .target = -1};
+    AoSteadyState state{.entry = -1, .target = -1, .busy = false, .broken = false, .encoded = false, .used = false};
     std::array<uint32_t, 12> kernels{};
     std::array<AoPast, 4> entries{};
     std::array<AoPastBuffer, 12> buffers{};
