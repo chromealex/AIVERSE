@@ -1639,7 +1639,7 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
 # Optional generic tick-cue/attachment scheduler over shared CPU BatchWorld.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraCueScheduler.cpp engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxGpuParticles.cpp)
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuPoolWorld.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphPool.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.

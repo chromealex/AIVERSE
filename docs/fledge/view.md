@@ -640,6 +640,11 @@ Differences: a step of gas that is not ready counts as refused; the numbers of t
 `shutdown`; a birth in particles that are not ready no longer counts as refused; sorting and packing notice a failed dispatch as the step does,
 but still go on. Particles of a graph that are made again no longer start with the view of the ones before.
 
+- `graph_pool.fdg` shares clouds between many sources (`GpuPoolWorld`, `GraphPool.cpp`): effects, groups, births by time and way, less births under
+  load, looks and programs that change while a source lives, and the reset. 18,000 random scenarios through a device that writes down each call, 3,000 of
+  them with groups on the graphics card: no difference, 1.06 times the time (to do). Texts, definitions and the particles of the processor stay C++ until
+  their owners move.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

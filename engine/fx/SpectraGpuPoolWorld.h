@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
-#include <set>
+#include <optional>
 #include <memory>
 #include <limits>
 #include <string>
@@ -217,8 +217,8 @@ struct LivePoolGraphTarget {
 };
 class GpuPoolWorld final {
 public:
-    GpuPoolWorld() = default;
-    ~GpuPoolWorld() { shutdown(); }
+    GpuPoolWorld();
+    ~GpuPoolWorld();
     GpuPoolWorld(const GpuPoolWorld&) = delete;
     GpuPoolWorld& operator=(const GpuPoolWorld&) = delete;
 
@@ -238,7 +238,7 @@ public:
     // The registry and immutable provider snapshots are owned by the host.
     // Bind between frames, after init/recovery. Successful rollback detaches it.
     bool setDataInterfaceRegistry(const DataInterfaceRegistry* registry) {
-        if(!initialized_ || frameOpen_)return false;
+        if(!at(Ready) || at(Open))return false;
         dataRegistry_=registry;dataStats_={};return true;
     }
     const DataInterfaceSampleStats& dataInterfaceStats() const {return dataStats_;}
@@ -339,14 +339,14 @@ public:
     // Host recovery must never "replace" an unhealthy Device with the same
     // physical graphics object, even if its health flag becomes true later.
     bool boundToDevice(const gfx::Device* device) const {
-        return initialized_ && device_==device;
+        return at(Ready) && device_==device;
     }
-    bool ready() const {return initialized_;}
+    bool ready() const {return at(Ready);}
     const std::string& reason() const {return reason_;}
     const PoolWorldStats& stats() const {return stats_;}
     // On-demand, no GPU readback. Reflects callbacks delivered since step().
     PoolCheckpointStats checkpointStats() const;
-    size_t gpuGroupCount() const {return gpuGroups_.size();}
+    size_t gpuGroupCount() const {return clouds_.size();}
     bool gpuGroupSummary(size_t index,PoolGpuGroupSummary& result) const;
     // Opt-in nonblocking capture of one GPU group's current particle state.
     // Enqueue only inside an open Device graphics frame, outside encoders.
@@ -371,90 +371,45 @@ public:
     const BatchWorld& cpuBatchWorld() const {return cpu_;}
     bool isGpuEffect(const std::string& effectName) const;
 private:
-    struct Binding {
-        int cpuId = -1;
-        size_t gpuIndex = 0;
-        bool gpu = false, usesRuntimeParams = false;
-        std::array<float,8> defaults{};
-        InstanceParameterTable named;
-        DataInterfaceBindings dataBindings;
-        uint64_t revision=0;
-    };
-    struct Source {
-        std::string effectName;
-        std::array<float,8> values{};
-        uint64_t bindingRevision=0;
-        uint32_t generation=0;
-        bool active=false, paused=false, exhausted=false;
-        uint64_t token=0;
-        bool gpu=false;
-        size_t gpuIndex=0;
-        bool transformAttached=false;
-        fx::float3 position{},lastStepPosition{},direction{0,1,0};
-        fx::float4 tint{1,1,1,1};
-        PoolContinuousEmission continuous{};
-        float accumulatedRate=0, accumulatedDistance=0, elapsed=0;
-        std::vector<fx::FxHandle> cpuHandles;
-        size_t cpuHandlePruneAt=64; // amortized pruning of finished handles
-        fx::LiveGpuFxAppearanceState appearance;
-        bool emitted=false,appearancePending=false;
-        bool emissionConfigured=false;
-        uint64_t emissionVersion=1;
-        std::optional<fx::LiveGraphEmission> emissionOverride;
-        // Original shared group plus bounded private immutable generations.
-        // Only migrationGroup receives births. Prior groups drain in place.
-        std::optional<size_t> migrationGroup;
-        std::vector<size_t> priorProgramGroups;
-        uint64_t programVersion=1;
-        bool migrationStarted=false; // rollback closes on first normal frame
-        std::array<float,8> rollbackProgramValues{};
-    };
-    struct Group {
+    // Places in the numbers of graph_pool.fdg.
+    enum At : uint8_t {Ready,Open,Stepped,Retry=6,IsLost,ResetGroups,Accepted,FailedGroup,Attempts,Token,Given=15,SeenAt,TokensAt,TintsAt,ListAt,
+        FactsAt,ShapeAt};
+    struct Effect {int id;PoolRecoveryEffect recipe;};
+    // The cloud of a group. A group that the GPU is done with has none.
+    struct Cloud {
         std::string key;
         std::unique_ptr<ComputeParticles> particles;
-        bool stepOk=false; // never draw stale GPU vertices after a failed step
-        // No binding or active source references the group any more (e.g.
-        // its effect was redefined). Retired groups are never stepped, drawn,
-        // shared or counted toward maxGpuGroups; their GPU resources are
-        // released only after a device retirement token completes, and the
-        // emptied slot (particles == nullptr) is reused by a later group.
-        bool retired=false;
-        uint64_t retireToken=0;
-        bool live() const {return particles && !retired;}
         std::string collisionChild{};
         std::shared_ptr<GpuCollisionBatch> collisionInbox{}; // one completed batch, weak callback lease
-        bool privateProgram=false;
-        Json programSource{};
-        std::optional<PoolRecoveryEffect> privateDefinition{};
-        uint32_t drainProofFrames=0;
+        std::optional<PoolRecoveryEffect> own{}; // made for one source only
     };
-    static std::optional<LiveProgramGroupSet> appearanceGroups(const Source& source)noexcept;
-    static bool sourceOwnsGroup(const Source& source,size_t index)noexcept;
-    std::optional<fx::LiveFxTarget> liveTarget(const Source& source) const;
-    std::optional<fx::LiveGraphEmissionTarget> emissionTarget(const Source& source)const;
-    std::optional<LivePoolProgramTarget> programTarget(const Source& source)const;
-    std::optional<LivePoolGraphTarget> graphTarget(const Source& source)const;
-    const PoolRecoveryEffect* currentProgramDefinition(const Source& source)const;
-    bool migrationEligible(const Source& source)const;
-    bool publishSuccessor(Source& source,uint64_t version,PoolRecoveryEffect next,const std::array<float,8>& values);
-    bool drawPublishedGroups(const fx::FxFog& fog);
-    void retireUnusedGroups();
+    struct Wish; // the effect that is being made ready
+    struct State;
+    static const int64_t kNothing[32];
+    int64_t at(At i)const noexcept{return now_[i];}
+    int64_t query(int what,int64_t a=0,int64_t b=0,const void* data=nullptr)const;
+    int64_t call(int what,int64_t a=0,int64_t b=0,const void* data=nullptr);
+    int64_t ofSource(int what,PoolSourceId id,const void* data=nullptr);
+    int64_t slotOf(PoolSourceId id)const{return id.valid()&&id.worldEpoch==sourceWorldEpoch_&&state_?int64_t(id.slot):-1;}
+    int64_t asked(int what,int64_t a,int64_t b,void* data);
+    void make(Cloud& cloud,const Wish& wish);
+    void say(int code);
+    bool live(size_t group)const{return query(kGroup,int64_t(group))&1;}
+    static const int kGroup;
+    const PoolRecoveryEffect& definition(int64_t which)const;
+    const std::string& nameOf(int64_t effect)const{return *names_[size_t(effect)];}
+    int64_t find(uint64_t publication,int kind)const;
+    std::vector<int64_t> targets(int kind,size_t limit)const;
+    fx::LiveFxTarget appearanceOf(int64_t slot)const;
+    fx::LiveGraphEmissionTarget emissionOf(int64_t slot)const;
+    LivePoolProgramTarget programOf(int64_t slot)const;
+    LivePoolGraphTarget graphOf(int64_t slot)const;
+    bool publishSuccessor(int64_t slot,uint64_t version,PoolRecoveryEffect next,const std::array<float,8>& values);
     bool defineCompiled(const std::string& name,const fx::EffectDef& effect,
                         const GraphRuntimeOptions& options,
                         const InstanceParameterTable& named,
                         const DataInterfaceBindings& dataBindings = {});
-    static std::string groupKey(const fx::EffectDef& effect,
-                                const GraphRuntimeOptions& options,
-                                uint32_t capacity);
-    bool burstImpl(const std::string& effectName,fx::float3 position,
-                   fx::float3 direction,fx::float4 tint,
-                   const std::array<float,8>* sourceParams,uint64_t sourceToken,
-                   fx::FxHandle* cpuHandle,const fx::LiveGraphEmission* birthOverride=nullptr,
-                   std::optional<size_t> birthGroup=std::nullopt);
-    void tickContinuous(float dt);
-    void recountBindings();
-    Source* getSource(PoolSourceId source);
-    const Source* getSource(PoolSourceId source) const;
+    GraphRuntimeOptions bounded(const GraphRuntimeOptions& options)const;
 
     const DataInterfaceRegistry* dataRegistry_=nullptr;
     DataInterfaceSampleStats dataStats_{};
@@ -462,27 +417,23 @@ private:
     BatchWorld cpu_;
     PoolWorldBudgets budgets_{};
     PoolWorldStats stats_{};
+    PoolResetReport resetReport_{};
     std::shared_ptr<CheckpointReadbackBudget> checkpointBudget_;
     std::shared_ptr<GpuAllocationBudget> allocationBudget_;
     std::shared_ptr<SharedSdfGpuCache> sharedSdfCache_;
-    std::vector<Group> gpuGroups_;
-    PoolResetReport resetReport_{};
-    std::vector<uint8_t> resetAccepted_; // per GPU group, retained across retries
-    std::map<std::string,Binding> bindings_;
-    std::set<int> cpuDefinitionIds_; // CPU fallback ids bound at the last recount
-    std::map<std::string,PoolRecoveryEffect> definitions_;
-    std::vector<Source> sources_;
-    std::vector<uint32_t> freeSourceSlots_;
-    uint64_t sourceWorldEpoch_=0, nextBindingRevision_=1;
-    uint64_t nextSourceToken_=1;
-    // Round-robin dispatch start prevents persistent budget starvation when
-    // several GPU groups request checkpoint captures in the same cadence.
-    size_t nextGroupStart_ = 0;
-    size_t nextContinuousSource_ = 0; // rotate start to avoid slot-order starvation
-    bool particlePressureLatched_=false;
-    bool readbackPressureLatched_=false;
-    bool initialized_ = false, frameOpen_ = false, stepped_ = false, drawn_ = false;
-    bool groupsDirty_ = false; // bindings/sources changed: rescan group references
+    std::unique_ptr<State> state_;
+    const int64_t* now_=kNothing;
+    const int64_t* counted_=nullptr;
+    std::vector<Cloud> clouds_;
+    std::map<std::string,Effect> effects_;
+    std::vector<const std::string*> names_; // of the effects, by number
+    uint64_t sourceWorldEpoch_=0;
+    // For what is asked while an operation runs.
+    const Wish* wish_=nullptr;
+    const fx::SpectraFxView* view_=nullptr;
+    const fx::FxFog* fog_=nullptr;
+    render::Renderer3D* renderer_=nullptr;
+    float dt_=0;
     std::string reason_;
 };
 
