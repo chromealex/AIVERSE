@@ -13,6 +13,7 @@ const BACKEND = 7 // see gpu.fdg
 const CAN = 8 // the answer to every gpu.can()
 const ANSWERS = 9 // reads bring what answer() gave, when their fence is done; scopes of time have about 100 ms
 const EXECUTION = 10 // see gpu.fdg
+const FROM_ZERO = 11 // depth begins at 0
 
 extern fn device() -> ptr = "pretended_new"
 extern fn set(door: ptr, what: int, value: long) = "pretended_set"
