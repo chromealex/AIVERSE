@@ -1,4 +1,5 @@
 #pragma once
+#include "Asked.h"
 // What makes the characters of a game act like persons: memory, character, groups, learning, customs, offices, rumours, stories and forecasts. All of it is plain
 // data of the game that these functions read and change; they never look at the world, never act and draw no random numbers but those of a seed in the
 // data. A `revision` that is not the one of the data, an id that is not after the last one or a tick before the last one changes nothing.
@@ -16,17 +17,6 @@
 #include <span>
 #include <type_traits>
 #include <vector>
-
-namespace nemi::fledge {
-// Asks the caller something; Fledge calls it while it works.
-struct Asked {
-    int64_t (*fn)(void*, int64_t);
-    void* self;
-};
-template <class F> Asked asked(F& f) {
-    return {[](void* self, int64_t v) { return int64_t((*static_cast<F*>(self))(v)); }, &f};
-}
-} // namespace nemi::fledge
 
 namespace nemi::lib {
 

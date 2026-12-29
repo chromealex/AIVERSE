@@ -37,6 +37,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Groups with a leader, offices, customs, rumours, stories | `teams.fdg`, `offices.fdg`, `culture.fdg`, `rumours.fdg`, `tales.fdg` | `nemilib/BehaviorGroup.h`, `BehaviorOrganization.h`, `BehaviorCulture.h`, `BehaviorIntelligence.h`, `BehaviorEmergentStory.h` |
 | Learning, strategies, forecasts, how hard a match is | `habits.fdg`, `strategies.fdg`, `forecast.fdg`, `tension.fdg` | `nemilib/BehaviorLearning.h`, `BehaviorCapture.h`, `BehaviorEvolution.h`, `BehaviorPrediction.h`, `BehaviorCounterfactual.h`, `BehaviorAdaptive.h` |
 | What a group knows, places to go, the budget of thinking | `whereabouts.fdg`, `attention.fdg` | `nemilib/BehaviorContext.h`, `BehaviorAdmission.h` |
+| What a character does next: plans to a goal, tasks, behaviour trees, several plans, whose turn it is | `plans.fdg`, Fledge's package `planning`, `attention.fdg` | `nemilib/BehaviorPlanning.h`, `BehaviorHtn.h`, `BehaviorRuntime.h`, `BehaviorCreativity.h`, `BehaviorSimulationLod.h` |
 | How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
 | Buildings that break: blows, blasts, what holds up what, pieces that fall | `structures.fdg` | the step in `mechanics/StructureDestruction.h` |
 | Wounds, bleeding, illnesses and their cure | `wounds.fdg` | the step in `mechanics/WoundsDisease.h` |
@@ -138,6 +139,12 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Minds: 300 to 2000 places, influence of 200 | 65, 72 us | 19, 20 us |
 | Minds: a forecast of up to 4 actions, of up to 32 | 0.37, 1.8 us | 0.41, 2.2 us |
 | Minds: a feeling, a fitness, the director, a grant | 0.047, 0.072, 0.054, 0.044 us | 0.063, 0.099, 0.069, 0.063 us: the way from C++ |
+| Plans: to a goal with up to 12 actions, with 20 to 60, tasks | 0.83, 1.76, 0.81 us | 0.81, 1.39, 0.79 us |
+| Plans: a behaviour tree of up to 20 nodes, of 60 to 300 | 0.13, 0.66 us | 0.16, 0.72 us |
+| Plans: a decision by a goal, tasks, a tree | 0.46, 1.18, 0.31 us | 0.48, 0.68, 0.30 us |
+| Plans: several good ones, whose turn it is among 3000 | 0.95, 0.92 us | 1.02, 0.59 us |
+| Plans: state of an action, a look at the distance, a check of a sequence | 0.030, 0.032, 0.052 us | 0.051, 0.051, 0.095 us: the way from C++ |
+| Plans to a goal while a debugger looks on | 1.11 us | 1.37 us |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 

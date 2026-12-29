@@ -46,6 +46,7 @@ use objectives
 use offices
 use perks
 use pickups
+use plans as next_plans
 use pose
 use pose_change
 use pose_other
@@ -2074,3 +2075,25 @@ fn _town(folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets:
 @export(nemi_fdg_board_may_erase) fn board_may_erase(many: long, revision: u64, first: long, expected: u64, fact: long, there: bool) -> bool = whereabouts.may_erase(many, revision, first, expected, fact, there)
 @export(nemi_fdg_places_rank) fn places_rank(the_places: [whereabouts.MindPlace], q: whereabouts.MindWish, budget, most: long, told: [int]) -> [long] = whereabouts.rank(the_places, q, budget, most, told)
 @export(nemi_fdg_places_influence) fn places_influence(sources: [whereabouts.MindForce], links: [whereabouts.MindReach], budget: long, told: [int]) -> [long] = whereabouts.influence(sources, links, budget, told)
+
+// What a character does next: plans.fdg for engine/fledge/Plans.h. `want`: how many events a debugger has room for, the kind and the id that it waits for.
+@export(nemi_fdg_plan_goap) fn plan_goap(facts, yes, no: u64, actions: [u64], states, work: long, out: [long]) -> [long] = next_plans.goap_row(facts, yes, no, actions, states, work, out)
+@export(nemi_fdg_plan_goap_told) fn plan_goap_told(facts, yes, no: u64, actions: [u64], states, work: long, want, out: [long]) -> [next_plans.PlanEvent] = next_plans.goap_told(facts, yes, no, actions, states, work, want, out)
+@export(nemi_fdg_plan_split) fn plan_split(facts: u64, root: long, actions, methods: [u64], parts: [u32], work: long, out: [long]) -> [long] = next_plans.split_row(facts, root, actions, methods, parts, work, out)
+@export(nemi_fdg_plan_split_told) fn plan_split_told(facts: u64, root: long, actions, methods: [u64], parts: [u32], work: long, want, out: [long]) -> [next_plans.PlanEvent] = next_plans.split_told(facts, root, actions, methods, parts, work, want, out)
+@export(nemi_fdg_plan_walk) fn plan_walk(nodes: [u32], conditions: [u64], edges: [u32], facts: u64, work: long, state: fn(long) -> long) -> long = next_plans.walk_row(nodes, conditions, edges, facts, work, state)
+@export(nemi_fdg_plan_walk_told) fn plan_walk_told(nodes: [u32], conditions: [u64], edges: [u32], facts: u64, work: long, state: fn(long) -> long, want, out: [long]) -> [next_plans.PlanEvent] = next_plans.walk_told(nodes, conditions, edges, facts, work, state, want, out)
+@export(nemi_fdg_plan_tree) fn plan_tree(nodes: [u32], conditions: [u64], edges: [u32]) -> bool = next_plans.is_tree(nodes, conditions, edges)
+@export(nemi_fdg_plan_sound) fn plan_sound(head: [long], actions, methods: [u64], parts, nodes: [u32], conditions: [u64], edges: [u32]) -> bool = next_plans.sound(head, actions, methods, parts, nodes, conditions, edges)
+@export(nemi_fdg_plan_decide) fn plan_decide(head: [long], actions, methods: [u64], parts, nodes: [u32], conditions: [u64], edges: [u32], facts, yes, no: u64, feedback: [u32], out: [long]) = next_plans.decide(head, actions, methods, parts, nodes, conditions, edges, facts, next_plans.goal(yes, no), feedback, none, out)
+@export(nemi_fdg_plan_decide_told) fn plan_decide_told(head: [long], actions, methods: [u64], parts, nodes: [u32], conditions: [u64], edges: [u32], facts, yes, no: u64, feedback: [u32], want, out: [long]) -> [next_plans.PlanEvent] = next_plans.decide_told(head, actions, methods, parts, nodes, conditions, edges, facts, yes, no, feedback, want, out)
+@export(nemi_fdg_plan_sound_feedback) fn plan_sound_feedback(feedback: [u32]) -> bool = next_plans.sound_feedback(feedback)
+@export(nemi_fdg_plan_feedback) fn plan_feedback(feedback: [u32], action: long) -> int = next_plans.feedback_of(feedback, action)
+@export(nemi_fdg_plan_sound_steps) fn plan_sound_steps(ids: [u32]) -> bool = next_plans.sound_steps(ids)
+@export(nemi_fdg_plan_leads) fn plan_leads(facts, yes, no: u64, actions: [u64], ids: [u32], cost: u64) -> bool = next_plans.leads_to(facts, yes, no, actions, ids, cost)
+@export(nemi_fdg_plan_before) fn plan_before(score, other: long, cost, cost2: u64, ids, ids2: [u32]) -> bool = next_plans.before_ids(score, other, cost, cost2, ids, ids2)
+@export(nemi_fdg_plan_sound_past) fn plan_sound_past(revision, last: u64, past: [u64], ids: [u32]) -> bool = next_plans.sound_past(revision, last, past, ids)
+@export(nemi_fdg_plan_used) fn plan_used(revision, last: u64, past: [u64], ids: [u32], expected, receipt, context, model: u64, done: [u32]) -> int = next_plans.used(revision, last, past, ids, expected, receipt, context, model, done)
+@export(nemi_fdg_plan_sound_limits) fn plan_sound_limits(limits: [long]) -> bool = next_plans.sound_limits(limits)
+@export(nemi_fdg_plan_explore) fn plan_explore(facts, yes, no: u64, actions: [u64], feedback: [u32], revision, last: u64, past: [u64], ids: [u32], context, model: u64, limits: [long], ranks: [long], f: [u32], budget: long, out: [long]) -> [long] = next_plans.explore(facts, next_plans.goal(yes, no), actions, feedback, revision, last, past, ids, context, model, limits, ranks, f, budget, out)
+@export(nemi_fdg_plan_turns) fn plan_turns(ids: [u64], last: u64, begun: bool, credits, each, period: long, out: [int]) -> bool = next_plans.turns(ids, last, begun, credits, each, period, out)

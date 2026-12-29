@@ -1,5 +1,5 @@
 #include "Minds.h"
-#include "Call.h"
+#include "RawMemory.h"
 #include <algorithm>
 #include <limits>
 
@@ -11,33 +11,10 @@ using fledge::detail::items;
 using fledge::detail::SmallMemory;
 using fledge::detail::value;
 
-// Memory that Fledge reads and writes in place, as numbers of the size that a parameter has.
-struct Raw {
-    const void* data;
-    size_t bytes;
-    template <class Array> operator Array() const {
-        using Item = std::remove_pointer_t<decltype(Array::ptr)>;
-        return {static_cast<Item*>(const_cast<void*>(data)), int64_t(bytes / sizeof(Item))};
-    }
-};
-template <class T> Raw raw(const T& object) { return {&object, sizeof(T)}; }
-template <class T> Raw list(const std::vector<T>& from) { return {from.data(), from.size() * sizeof(T)}; }
-template <class T, size_t N> Raw list(std::span<T, N> from) { return {from.data(), from.size() * sizeof(T)}; }
-template <class T, size_t N> Raw list(const std::array<T, N>& from) { return {from.data(), sizeof(from)}; }
-// The part of an object before its lists.
-template <class T, class M> Raw head(const T& object, const M& member) {
-    return {&object, size_t(reinterpret_cast<const char*>(&member) - reinterpret_cast<const char*>(&object))};
-}
-// A callback of the C code.
-struct Call {
-    fledge::Asked asked;
-    template <class Fn> operator Fn() const {
-        Fn out{};
-        out.fn = asked.fn;
-        out.ctx = asked.self;
-        return out;
-    }
-};
+using fledge::detail::Call;
+using fledge::detail::head;
+using fledge::detail::list;
+using fledge::detail::raw;
 int32_t count(size_t n) { return int32_t(std::min<size_t>(n, 1 << 30)); }
 
 #define NEMI_MEMORY(m) head(m, (m).episodes), head(m, (m).episodes), list((m).episodes)
