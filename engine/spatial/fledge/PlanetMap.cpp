@@ -14,15 +14,15 @@ int systemMapAt(std::span<const SkyBody> bodies, float u, float v) {
     return nemi_fdg_map_system_at(items(bodies), u, v);
 }
 
-std::vector<uint32_t> mapGround(std::span<const float> heights, std::span<const uint8_t> flags, float low, float high, float sea, bool moon) {
+std::vector<uint32_t> mapGround(int side, std::span<const float> corners, std::span<const uint8_t> flags, float low, float high, float sea, bool moon) {
     const ThreadMemory memory;
-    return copied(nemi_fdg_map_ground(view(heights), items(flags), low, high, sea, moon));
+    return copied(nemi_fdg_map_ground(side, view(corners), items(flags), low, high, sea, moon));
 }
 
-void mapGlobe(std::span<int32_t> cells, std::span<float> shades, const MapGlobe& globe, render::float3 sun, MapCellAt cellAt) {
+void mapGlobe(std::span<int32_t> cells, std::span<float> shades, const MapGlobe& globe, render::float3 sun, int side) {
     const ThreadMemory memory;
     if (cells.size() != size_t(kPlanetMapPixels) || shades.size() != cells.size()) return;
-    nemi_fdg_map_globe(items(cells), items(shades), value(globe), value(sun), {cellAt.ask, cellAt.context});
+    nemi_fdg_map_globe(items(cells), items(shades), value(globe), value(sun), side);
 }
 
 void planetMap(std::span<uint32_t> pixels, std::span<const uint32_t> colors, std::span<const int32_t> cells, std::span<const float> shades,

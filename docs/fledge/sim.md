@@ -41,6 +41,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | The clock of a world: weekdays, shifts of work, needs, errands; weather for its look | `daybook.fdg`, `showers.fdg` | `nemilib/systems/Calendar.h`, `WeatherTimeline.h` |
 | Houses, structures of games, buildings with rooms, bridges: boxes, meshes, levels of detail | `box_house.fdg`, `house_told.fdg` and the other `house_*.fdg` | `toolkit/BuildingGen.h`, `BuildingStyle.h`, `BuildingStructure.h`, `BuildingStructureGraph.h`, `BuildingFeatureGenerator.h`, `BuildingInteriorGrammar.h`, `BridgeGenerator.h`, `archon/` |
 | Pictures of walls and signs, lifts, ways through the rooms of a building | `house_surface.fdg`, `house_sign.fdg`, `building_lift.fdg`, `building_route.fdg` | `toolkit/BuildingSurfacePattern.h`, `BuildingCirculationRuntime.h` |
+| Files of building styles, buildings with rooms, bridges and houses; what a style changes about a house | `style_file.fdg`, `recipe_file.fdg`, `file_kit.fdg`, `house_usual.fdg` | the readers in `toolkit/BuildingStyle.h`, `BuildingGen.h`, `archon/buildings/FunctionalRecipeReader.h`, `archon/bridges/BridgeTypes.h` |
 | Production while nobody plays, prestige in layers | `growth.fdg`, `prestige.fdg`, Fledge's package `bignum` | `nemilib/strategy/Offline.h`, `mechanics/prestige/PrestigeLayers.h` |
 | How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
 | Buildings that break: blows, blasts, what holds up what, pieces that fall | `structures.fdg` | the step in `mechanics/StructureDestruction.h` |
@@ -159,6 +160,9 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | 224 houses from boxes: plans, outsides | 2.4, 102 ms | 2.3, 73 ms |
 | Walls and signs: 76 surfaces with 128 or 256 points, 24 signs | 201 ms | 43 ms |
 | 600 buildings: 3600 ways through the rooms, with the making of the buildings | 9.9 ms | 7.4 ms |
+| 5600 files of styles, most of them spoiled: the 1607 good ones | 147 ms | 132 ms |
+| 3698 recipes of buildings, 24361 bridges | 25 ms, 35 ms | 24 ms, 34 ms |
+| 10151 houses from boxes; 80000 times a style on a house | 11.6 ms, 6.2 ms | 13.5 ms, 10.7 ms (the cost of a call) |
 | Lifts: 127 thousand orders and ticks | 11.5 ms | 16 ms: the way from C++ for each |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
@@ -179,6 +183,8 @@ https://github.com/chromealex/fledge/pull/86; the one in `generated/VERSION` is 
 - `HeatField` and `GroundField` have no choice of a SIMD backend any more: there is one code.
 - A soft body that is thrown stops 1 km from the corner of the field. The C++ ran over the end of its numbers there and could
   loop for ever. Up to that place the numbers are the same.
+- Files of bridges: spans, seeds and triangle counts beyond any whole number (1e20 written out) become the largest allowed value; the C++ had an
+  undefined result.
 - The graph of a building must be mutual: if chunk A names B as a neighbour, B names A. A graph that does not is refused; the C++ took it
   and gave loads without a meaning.
 - Wind, storms and gravity are gathered from the world once (`windRows`, `gravityRows`) and then asked for many places, instead of a walk

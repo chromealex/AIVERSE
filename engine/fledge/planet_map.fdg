@@ -2,6 +2,7 @@
 // star system seen from above. A picture has SIDE x SIDE numbers, one for each pixel, red in the low byte.
 
 use math
+use view_planet
 
 const SIDE = 192
 
@@ -146,11 +147,12 @@ fn _clear(pixels: [int]) {
 	for i in 0..len(pixels) { pixels[i] = _NIGHT }
 }
 
-// Colours of the cells from their height and what they are. `sea` is below -1e8 on a body without one.
-fn ground(heights: [f32], flags: [u8], low, high, sea: f32, moon: bool) -> [int] {
+// Colours of the cells from the heights of their corners and what they are. `sea` is below -1e8 on a body without one.
+fn ground(side: int, corners: [f32], flags: [u8], low, high, sea: f32, moon: bool) -> [int] {
 	let wet = sea>-1.0e8
 	let bottom = wet ? math.min(low, sea) : low
 	let range = math.max(high-bottom, 0.5)
+	let heights = view_planet.cell_heights(side, corners)
 	return map(range(0, math.min(len(heights), len(flags))), i => _ground(heights[i], int(flags[i]), low, range, sea, wet, moon))
 }
 
@@ -182,9 +184,9 @@ fn _way(g: MapGlobe, u, v, rr: f32) -> vec3 {
 	return cross(g.f, g.d)*u+g.f*v+g.d*up
 }
 
-// The cell under every pixel, -1 beside the globe, and how bright the sun makes it. `cell_at` tells the cell for a way from
-// the centre of the body.
-fn globe(cells: [int], shades: [f32], g: MapGlobe, sun: vec3, cell_at: fn(f32, f32, f32) -> int) {
+// The cell under every pixel, -1 beside the globe, and how bright the sun makes it. The body has `side` x `side` cells
+// on each of its six faces.
+fn globe(cells: [int], shades: [f32], g: MapGlobe, sun: vec3, side: int) {
 	let r = f32(SIDE)*0.48
 	let half: f32 = 96.0
 	for y in 0..SIDE {
@@ -197,7 +199,7 @@ fn globe(cells: [int], shades: [f32], g: MapGlobe, sun: vec3, cell_at: fn(f32, f
 			shades[i] = 0.0
 			if rr>=1.0 { continue }
 			let d = _way(g, u, v, rr)
-			cells[i] = cell_at(d.x, d.y, d.z)
+			cells[i] = view_planet.cell_at(side, d)
 			shades[i] = 0.25+0.75*math.clamp(dot(d, sun)*1.5+0.35, 0.0, 1.0)
 		}
 	}

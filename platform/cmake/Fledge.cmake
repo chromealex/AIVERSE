@@ -75,6 +75,15 @@ function(nemi_fledge_add_c target name file)
 endfunction()
 nemi_fledge_add_c(nemi_fledge nemi_fdg "${NEMI_FLEDGE_C}")
 
+# What the engine asks of the operating system itself: sockets, TLS, cameras, windows, pads. A page in a browser has none of it.
+if(NOT EMSCRIPTEN)
+    set(_dir ${NEMI_FLEDGE_ROOT}/engine/system/fledge)
+    add_library(nemi_system STATIC EXCLUDE_FROM_ALL ${_dir}/System.cpp)
+    target_include_directories(nemi_system PUBLIC ${NEMI_FLEDGE_ROOT})
+    target_compile_features(nemi_system PUBLIC cxx_std_20)
+    nemi_fledge_add_c(nemi_system nemi_system_fdg "${_dir}/generated/nemi_system_fdg.c;${_dir}/SocketHost.c;${_dir}/NativeCall.c" -lws2_32)
+endif()
+
 # An engine that is exported with a game has no tools (exportSources in tools/nemibuild/main.cpp).
 if(EXISTS ${NEMI_FLEDGE_ROOT}/tools/nemibuild/fledge)
     # The Fledge code of Studio and the editor tools (apps/editor/fledge): nemi_editor_fledge. A game never links it.

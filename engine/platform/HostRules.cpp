@@ -181,11 +181,6 @@ void keepWindowShape(int32_t (&rect)[4], int edge, int borderX, int borderY, flo
     nemi_fdg_window_shape(items(std::span(rect)), edge, borderX, borderY, aspect);
 }
 
-double memoryLine(const std::string& meminfo, const std::string& name) {
-    const SmallMemory memory;
-    return nemi_fdg_host_memory(given(meminfo), given(name));
-}
-
 int heatLevel(int status, bool android) { return nemi_fdg_host_heat(status, android); }
 
 } // namespace detail

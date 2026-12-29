@@ -41,20 +41,5 @@ std::optional<BuildingLayout> generateBuilding(const BuildingDef& d,uint64_t see
 // {"width":12,"depth":10,"floors":2,"floorHeight":3.2,"wall":0.25,"door":[1.4,2.3],"window":[1.2,1.2,0.9,4],
 //  "stair":[1.4,0.3,0.25],"partition":true,"roof":true}  (metres; window = width, height, sill, spacing;
 //  stair = width, run, max rise). Errors: JsonError("<path>.<key>: ...").
-inline BuildingDef readBuildingDef(const Json& j,const std::string& path="building"){
-    if(!j.isObject())throw JsonError(path+": expected object");
-    static const char* names[]={"width","depth","floors","floorHeight","wall","slab","door","window","stair","partition","roof"};
-    for(const auto& [k,v]:j.members()){(void)v;if(std::none_of(std::begin(names),std::end(names),[&](const char* n){return k==n;}))throw JsonError(path+": unknown key '"+k+"'");}
-    BuildingDef d;
-    auto num=[&](const Json& v,const std::string& p){bool ok=false;if(!v.isNumber())throw JsonError(p+": expected number");auto f=Real::parse(v.numberLiteral(),&ok);if(!ok)throw JsonError(p+": expected number");return f;};
-    auto list=[&](const char* key,std::initializer_list<Real*> out){if(!j.has(key))return;const auto& a=j[key];if(!a.isArray()||a.size()!=out.size())throw JsonError(path+"."+key+": expected "+std::to_string(out.size())+" numbers");
-        size_t i=0;for(auto* o:out){*o=num(a[i],path+"."+key+"["+std::to_string(i)+"]");++i;}};
-    if(j.has("width"))d.width=num(j["width"],path+".width");if(j.has("depth"))d.depth=num(j["depth"],path+".depth");
-    if(j.has("floorHeight"))d.floorHeight=num(j["floorHeight"],path+".floorHeight");if(j.has("wall"))d.wall=num(j["wall"],path+".wall");if(j.has("slab"))d.slab=num(j["slab"],path+".slab");
-    if(j.has("floors")){auto f=num(j["floors"],path+".floors");if(q16(f)%kQ16One||f<1_fx||f>10_fx)throw JsonError(path+".floors: expected 1..10");d.floors=uint32_t(f.toInt());}
-    list("door",{&d.doorWidth,&d.doorHeight});list("window",{&d.windowWidth,&d.windowHeight,&d.windowSill,&d.windowSpacing});list("stair",{&d.stairWidth,&d.stairRun,&d.maxStepRise});
-    if(j.has("partition"))d.partition=j["partition"].boolean(true);if(j.has("roof"))d.roof=j["roof"].boolean(true);
-    if(!valid(d))throw JsonError(path+": does not fit (footprint 6..200 m, floors 1..10, the stairwell, doors and windows must fit the walls and the agent)");
-    return d;
-}
+BuildingDef readBuildingDef(const Json& j,const std::string& path="building");
 }

@@ -14,9 +14,11 @@ use encoding
 use far_ground
 use far_updates
 use frame_plan
+use game_data
 use grain_rays
 use grain_shapes
 use graph
+use graph_plan
 use graph_settings
 use ground_cover
 use ground_heights
@@ -27,6 +29,7 @@ use lamp_cells
 use lamp_shadow
 use lens_focus
 use lightmap_uv
+use macro_fields
 use macro_look
 use macro_optics
 use macro_plan
@@ -56,6 +59,7 @@ use post_settings
 use post_volumes
 use quality_steps
 use reach_body as limbs
+use relief_graph
 use relief_rays
 use rig_settings
 use screen_box
@@ -84,9 +88,15 @@ use sun_shadow
 use surface_walk
 use texture_blocks as blocks
 use texture_blp
+use texture_draw
+use texture_fields
 use texture_files
 use texture_gen
+use texture_graphs
+use texture_images
+use texture_ops
 use texture_pack
+use texture_shaders
 use touch
 use trees
 use virtual_pages
@@ -2605,9 +2615,9 @@ fn _post_settings(kind: int, on: bool, least: int, values: [f32], text: str) -> 
 	return post_settings.Settings { values, issues: [], text, kind, least, on }
 }
 
-// Names and values by turns, see post_settings.write.
-@export(nemi_fdg_post_write) fn post_write(kind: int, on: bool, least: int, values: [f32], text: str) -> [str] {
-	return post_settings.write(_post_settings(kind, on, least, values, text))
+// Names and values by turns, and kinds[], what each value is, see post_settings.write.
+@export(nemi_fdg_post_write) fn post_write(kind: int, on: bool, least: int, values: [f32], text: str, kinds: [int]) -> [str] {
+	return post_settings.write(_post_settings(kind, on, least, values, text), kinds)
 }
 
 @export(nemi_fdg_post_quality) fn post_quality(name: str) -> int { return post_settings.quality(name) }
@@ -2702,3 +2712,250 @@ fn _post_settings(kind: int, on: bool, least: int, values: [f32], text: str) -> 
 	bytes[1] = long(len(p.slots))
 	return p.order
 }
+
+// ---- graphs of textures
+
+fn _yes(marks: [int]) -> [bool] {
+	let out: [bool] = array(len(marks), false)
+	for i in 0..len(marks) { out[i] = marks[i]!=0 }
+	return out
+}
+
+// How long the places of a graph are needed. `out` has room for 3n+3 numbers: the most at once, how many stay, the place of each step, where
+// the list of its freed places starts (n+1), the freed places. Gives the number of steps.
+@export(nemi_fdg_graph_lifetime) fn graph_lifetime(starts, links, order, asked, out: [int]) -> int! {
+	let p = graph_plan.lifetime(starts, links, order, asked)?
+	let n = len(order)
+	out[0] = p.most
+	out[1] = p.kept
+	for i in 0..n {
+		out[2+i] = p.nodes[i]
+		out[3+n+i] = p.starts[i+1]
+		out[3+2*n+i] = p.freed[i]
+	}
+	out[2+n] = 0
+	return p.steps
+}
+
+// Which places one shader works out together: how many are needed, how many shaders, then for each place its members and their inputs.
+@export(nemi_fdg_graph_regions) fn graph_regions(starts, links, order, asked, simple: [int], most: int) -> [int]! {
+	let r = graph_plan.regions(starts, links, order, asked, _yes(simple), most)?
+	let out = [r.reached, r.passes]
+	for i in 0..len(simple) {
+		push(out, r.node_starts[i+1]-r.node_starts[i])
+		for k in r.node_starts[i]..r.node_starts[i+1] { push(out, r.nodes[k]) }
+		push(out, r.input_starts[i+1]-r.input_starts[i])
+		for k in r.input_starts[i]..r.input_starts[i+1] { push(out, r.inputs[k]) }
+	}
+	return out
+}
+
+// Where the values stand. `out` has room for 3+4n numbers: the bytes, the most places at once, the number of stores, their sizes, the place
+// of each step, the store it writes, the store of each place. Gives the number of steps.
+@export(nemi_fdg_graph_stores) fn graph_stores(starts, links, order, asked: [int], sizes: [long], budget: long, most_read: int, keep: bool, out: [long]) -> int! {
+	let s = graph_plan.stores(starts, links, order, asked, sizes, budget, most_read, keep)?
+	let n = len(order)
+	out[0] = s.bytes
+	out[1] = long(s.most)
+	out[2] = long(s.count)
+	for i in 0..n {
+		out[3+i] = s.sizes[i]
+		out[3+n+i] = long(s.nodes[i])
+		out[3+2*n+i] = long(s.places[i])
+		out[3+3*n+i] = long(s.of[i])
+	}
+	return s.steps
+}
+
+@export(nemi_fdg_graph_runs) fn graph_runs(row: [long], budget: long) -> bool = graph_plan.runs(row, budget)
+
+@export(nemi_fdg_graph_keeps) fn graph_keeps(stores, ready: int, places, starts, inputs: [int]) -> bool {
+	return graph_plan.keeps(stores, ready, places, starts, inputs)
+}
+
+@export(nemi_fdg_graph_stale) fn graph_stale(same, starts, inputs, out: [int]) {
+	let again = graph_plan.stale(_yes(same), starts, inputs)
+	for i in 0..len(again) { out[i] = again[i] ? 1 : 0 }
+}
+
+@export(nemi_fdg_graph_keys) fn graph_keys(starts, links, order: [int], names: [str], asked: [int], setup: str) -> [str]! {
+	return graph_plan.output_keys(starts, links, order, names, asked, setup)
+}
+
+// A texture graph without its parameters and functions, checked, as JSON.
+@export(nemi_fdg_texture_graph) fn texture_graph(text, own: str) -> str! { return texture_graphs.write(texture_graphs.read(text, own)?) }
+
+// For each kind of place its name, what it gives and what it reads, as numbers of the kinds.
+@export(nemi_fdg_texture_ops) fn texture_ops_all() -> [str] {
+	let out: [str] = []
+	for op in texture_ops.catalog() {
+		var reads = ""
+		for k in op.reads { reads += str(k) }
+		push(out, op.name)
+		push(out, str(op.gives)+reads)
+	}
+	return out
+}
+
+@export(nemi_fdg_texture_properties) fn texture_properties(op: str) -> str { return texture_ops.describe(op) }
+
+@export(nemi_fdg_texture_catalog) fn texture_catalog() -> str! { return texture_ops.describe_all() }
+
+@export(nemi_fdg_texture_output) fn texture_output(name: str) -> int! { return texture_ops.output_kind(name) }
+
+@export(nemi_fdg_texture_name) fn texture_name(id: str) -> bool { return texture_fields.is_name(id) }
+
+@export(nemi_fdg_texture_number) fn texture_number(text: str, other, low, high: f32) -> f32! { return texture_fields.number(game_data.parse(text)?, other, low, high) }
+
+@export(nemi_fdg_texture_whole) fn texture_whole(text: str, other, low, high: int) -> int! { return texture_fields.whole(game_data.parse(text)?, other, low, high) }
+
+// The field of one place from those it reads; its picture, if it has one, is `colours` or `light` with `levels`.
+@export(nemi_fdg_texture_draw) fn texture_field(op, properties: str, size: int, a, b, c: [f32], colours: [u32], light: [f32], levels: [int], clear: bool, out: [f32]) -> ! {
+	let picture = texture_images.Picture { colours, light, levels, clear }
+	texture_draw.draw(texture_draw.Job { op, q: game_data.parse(properties)?, size, a, b, c, picture, out })?
+}
+
+@export(nemi_fdg_texture_bytes) fn texture_bytes(field: [f32], light: bool, out: [u8]) { texture_draw.bytes(field, light, out) }
+
+@export(nemi_fdg_texture_shown) fn texture_shown(v, gain: f32, bent: bool) -> f32 { return texture_draw.shown(v, gain, bent) }
+
+@export(nemi_fdg_texture_levels) fn texture_levels(width, height, budget, bytes_of_point: int) -> [int]! {
+	return texture_images.plan(width, height, budget, bytes_of_point)
+}
+
+@export(nemi_fdg_texture_shrink) fn texture_shrink(colours: [u32], light: [f32], levels: [int], clear: bool) {
+	texture_images.shrink(texture_images.Picture { colours, light, levels, clear })
+}
+
+// The points of a picture that is written into a graph; its size goes to `size`.
+@export(nemi_fdg_texture_written) fn texture_written(properties: str, size: [int]) -> [u32]! {
+	let q = game_data.parse(properties)?
+	size[0] = texture_images.width_of(q)?
+	size[1] = texture_images.height_of(q)?
+	return texture_images.written(q)
+}
+
+@export(nemi_fdg_texture_row) fn texture_row(properties: str, colours: bool, budget: int) -> [f32]! {
+	return texture_images.row(game_data.parse(properties)?, colours, budget)
+}
+
+// Whether a picture that the host has read is one that a graph can use.
+@export(nemi_fdg_texture_check) fn texture_check(width, height, budget: int, whole_file, must_be_light: bool, colours: [u32], light: [f32], levels: [int], clear: bool) -> ! {
+	let p = texture_images.Picture { colours, light, levels, clear }
+	texture_images.check_file(width, height, budget, whole_file, must_be_light, p, len(colours), len(light))?
+}
+
+@export(nemi_fdg_surface_morph_kind) fn surface_morph_kind(name: str) -> int { return macro_fields.kind_of(name) }
+
+@export(nemi_fdg_surface_morph) fn surface_morph(kind: int, properties: str) -> macro_fields.SurfaceMorph! {
+	return macro_fields.read(kind, game_data.parse(properties)?)
+}
+
+@export(nemi_fdg_surface_morph_at) fn surface_morph_at(m: macro_fields.SurfaceMorph, u, v, fade: f32) -> f32 { return macro_fields.at(m, u, v, fade) }
+
+@export(nemi_fdg_surface_morph_fade) fn surface_morph_fade(m: macro_fields.SurfaceMorph, size: int) -> f32 { return macro_fields.fade_of(m, size) }
+
+@export(nemi_fdg_surface_morph_far) fn surface_morph_far(m: macro_fields.SurfaceMorph, footprint: f32) -> f32 { return macro_fields.fade_at(m, footprint) }
+
+@export(nemi_fdg_surface_height) fn surface_height(properties: str) -> macro_fields.SurfaceHeight! { return macro_fields.read_height(game_data.parse(properties)?) }
+
+@export(nemi_fdg_surface_normal) fn surface_normal(properties: str) -> macro_fields.SurfaceNormal! { return macro_fields.read_normal(game_data.parse(properties)?) }
+
+// ---- shaders of texture graphs: for each two texts, for Metal and for GLSL
+
+fn _shader_graph(names, properties: [str], starts, links, order, flags, level_starts, levels: [int]) -> texture_shaders.Graph {
+	return texture_shaders.Graph { names, properties, starts, links, order, flags, level_starts, levels }
+}
+
+fn _both(all: [texture_shaders.Texts]) -> [str] {
+	let out: [str] = []
+	for t in all {
+		push(out, t.metal)
+		push(out, t.glsl)
+	}
+	return out
+}
+
+@export(nemi_fdg_texture_shader_literal) fn texture_shader_literal(v: f32) -> str { return texture_shaders.literal(v) }
+
+@export(nemi_fdg_texture_shader_whole) fn texture_shader_whole(names, properties: [str], starts, links, order, flags, level_starts, levels: [int], target, size: int, heights: bool) -> [str]! {
+	return _both([texture_shaders.whole(_shader_graph(names, properties, starts, links, order, flags, level_starts, levels), target, size, heights)?])
+}
+
+@export(nemi_fdg_texture_shader_plan) fn texture_shader_plan(names, properties: [str], starts, links, order, flags, level_starts, levels: [int], target, size: int, shared: bool) -> [str]! {
+	return _both(texture_shaders.plan(_shader_graph(names, properties, starts, links, order, flags, level_starts, levels), target, size, shared)?)
+}
+
+// `regions`: how many places one shader works out, which, how many it reads and which; then the next shader.
+@export(nemi_fdg_texture_shader_places) fn texture_shader_places(names, properties: [str], starts, links, order, flags, level_starts, levels, regions: [int], size: int) -> [str]! {
+	let g = _shader_graph(names, properties, starts, links, order, flags, level_starts, levels)
+	let all: [texture_shaders.Texts] = []
+	var at = 0
+	while at<len(regions) {
+		let from = at+1
+		let end = from+regions[at]
+		at = end+1+regions[end]
+		push(all, texture_shaders.region(g, slice(regions, from, end), slice(regions, end+1, at), size)?)
+	}
+	return _both(all)
+}
+
+@export(nemi_fdg_texture_simple) fn texture_simple(op: str, reads_inputs: bool) -> bool { return texture_shaders.is_simple(op, reads_inputs) }
+
+@export(nemi_fdg_texture_shader_kernel) fn texture_shader_kernel(output: int, inputs: [int], size: int, body, common: str, picture: bool) -> [str]! {
+	return _both([texture_shaders.kernel(output, inputs, size, body, common, picture)?])
+}
+
+// `form`: 0 one number or 1 four of a point as bytes, 2 light as bytes, 3 light as f32, 4 light as f16.
+@export(nemi_fdg_texture_shader_pack) fn texture_shader_pack(form, size, stride: int) -> [str]! {
+	if form==3 { return _both([texture_shaders.pack_light(size, stride)?]) }
+	if form==4 { return _both([texture_shaders.pack_halves(size, stride)?]) }
+	return _both([texture_shaders.pack_bytes(min(form, 1), size, stride, form==2)?])
+}
+
+// ---- rays through the relief of a graph
+
+fn _relief_places(names, properties: [str], kinds, starts, links, order: [int], height, normal, size: int) -> relief_graph.Places {
+	return relief_graph.Places { names, properties, kinds, starts, links, order, height, normal, size }
+}
+
+@export(nemi_fdg_relief_graph_metric) fn relief_graph_metric(names, properties: [str], kinds, starts, links, order: [int], height, normal, size: int) -> macro_fields.SurfaceNormal! {
+	return relief_graph.check(_relief_places(names, properties, kinds, starts, links, order, height, normal, size))?.metric
+}
+
+// `steps` has room for 24.
+@export(nemi_fdg_relief_graph_compile) fn relief_graph_compile(names, properties: [str], kinds, starts, links, order: [int], height, normal, size: int, steps: [relief_graph.ReliefStep]) -> relief_graph.ReliefGraph! {
+	return relief_graph.compile(_relief_places(names, properties, kinds, starts, links, order, height, normal, size), steps)
+}
+
+// The height from 0 to 1 and how much it may differ within the radius.
+@export(nemi_fdg_relief_graph_field) fn relief_graph_field(g: relief_graph.ReliefGraph, steps: [relief_graph.ReliefStep], u, v, radius_u, radius_v, foot: f32) -> vec2 {
+	return relief_graph.field(g, steps, vec2(u, v), vec2(radius_u, radius_v), foot, array(relief_graph.MOST_STEPS, vec2(0.0)))
+}
+
+@export(nemi_fdg_relief_graph_unsure) fn relief_graph_unsure(m: macro_fields.SurfaceMorph, radius_u, radius_v, fade, value: f32) -> f32 {
+	return relief_graph.unsure(m, vec2(radius_u, radius_v), fade, value)
+}
+
+@export(nemi_fdg_relief_graph_trace) fn relief_graph_trace(g: relief_graph.ReliefGraph, steps: [relief_graph.ReliefStep], ray: relief_graph.GraphRay) -> relief_graph.GraphHit {
+	return relief_graph.trace(g, steps, ray, array(24, vec2(0.0)), array(relief_graph.MOST_STEPS, vec2(0.0)))
+}
+
+@export(nemi_fdg_relief_graph_trace_both) fn relief_graph_trace_both(g: relief_graph.ReliefGraph, steps: [relief_graph.ReliefStep], now, before: relief_graph.GraphRay) -> relief_graph.GraphPair {
+	return relief_graph.trace_both(g, steps, now, before, array(24, vec2(0.0)), array(relief_graph.MOST_STEPS, vec2(0.0)))
+}
+
+@export(nemi_fdg_relief_graph_shows) fn relief_graph_shows(foot, coarsest: f32, stays: bool, cosine: f32) -> f32 = relief_graph.shows(foot, coarsest, stays, cosine)
+
+@export(nemi_fdg_relief_graph_blended) fn relief_graph_blended(baked, direct, weight: f32) -> f32 = relief_graph.blended(baked, direct, weight)
+
+// The lines of three functions of macro_trace.fdg.
+@export(nemi_fdg_relief_graph_text) fn relief_graph_text(g: relief_graph.ReliefGraph, steps: [relief_graph.ReliefStep], metal: bool) -> [str] = relief_graph.text(g, steps, metal)
+
+@export(nemi_fdg_relief_graph_key) fn relief_graph_key(g: relief_graph.ReliefGraph, steps: [relief_graph.ReliefStep]) -> str = relief_graph.key(g, steps)
+
+@export(nemi_fdg_relief_graph_good_ray) fn relief_graph_good_ray(g: relief_graph.ReliefGraph, ray: relief_graph.GraphRay) -> bool = relief_graph.good_ray(g, ray)
+
+@export(nemi_fdg_relief_graph_fine) fn relief_graph_fine(g: relief_graph.ReliefGraph, ray: relief_graph.GraphRay) -> bool = relief_graph.fine(g, ray)
+
+@export(nemi_fdg_relief_graph_sure) fn relief_graph_sure(g: relief_graph.ReliefGraph, hit: relief_graph.GraphHit) -> bool = relief_graph.sure(g, hit)

@@ -1,0 +1,252 @@
+// Pictures that a texture graph reads: small ones written into the graph, rows of values, and files that the host has opened. The colours
+// are packed (0xAARRGGBB) or, for light without an upper limit, four f32 for each point.
+//
+// Smaller copies of a picture (levels) stand behind it, each as width, height and first point in `levels`.
+use game_data as data
+use math
+use texture_fields as fields
+
+const MOST_BYTES = 16777216
+const MOST_SIDE = 1024 // of a picture written into the graph
+const MOST_POINTS = 32768
+const MOST_FILE_SIDE = 4096
+const MOST_LIGHT = 65504.0
+
+struct Picture {
+	colours: [u32]
+	light: [f32]
+	levels: [int]
+	clear: bool // the packed colours have an alpha
+}
+
+fn _is_light(p: Picture) -> bool = len(p.light)>0
+
+fn _point(p: Picture, i: int) -> vec4 {
+	if len(p.light)>0 { return vec4(p.light[i*4], p.light[i*4+1], p.light[i*4+2], p.light[i*4+3]) }
+	let c = p.colours[i]
+	let w: f32 = p.clear ? f32((c>>24)&255)/255.0 : 1.0
+	return vec4(f32((c>>16)&255)/255.0, f32((c>>8)&255)/255.0, f32(c&255)/255.0, w)
+}
+
+fn _mix(a, b: vec4, t: f32) -> vec4 = a+(b-a)*t
+
+fn _byte(v: f32) -> long {
+	let x: f32 = v<0.0 ? 0.0 : v>1.0 ? 1.0 : v
+	return long(floor(f64(x*255.0)+0.5))
+}
+
+// The levels of a picture down to one point: every side is halved, upwards, and a point is the mean of up to four. Each row is width,
+// height and first point.
+fn plan(width, height, budget, bytes_of_point: int) -> [int]! {
+	var w = width
+	var h = height
+	let levels = [w, h, 0]
+	var points = w*h
+	while w>1||h>1 {
+		w = (w+1)/2
+		h = (h+1)/2
+		if points>budget/bytes_of_point||w*h>budget/bytes_of_point-points { fail("image mip chain exceeds source byte budget") }
+		push(levels, w)
+		push(levels, h)
+		push(levels, points)
+		points += w*h
+	}
+	return levels
+}
+
+fn points_of(levels: [int]) -> int {
+	let last = len(levels)-3
+	return levels[last]*levels[last+1]+levels[last+2]
+}
+
+// Fills the levels after the first one; `p` has room for all of them.
+fn shrink(p: Picture) {
+	let light = _is_light(p)
+	for level in 1..len(p.levels)/3 {
+		let aw = p.levels[level*3-3]
+		let ah = p.levels[level*3-2]
+		let from = p.levels[level*3-1]
+		let w = p.levels[level*3]
+		let h = p.levels[level*3+1]
+		var to = p.levels[level*3+2]
+		for y in 0..h {
+			let rows = y*2+1<ah ? 2 : 1
+			for x in 0..w {
+				let columns = x*2+1<aw ? 2 : 1
+				var sum = vec4(0.0, 0.0, 0.0, 0.0)
+				for dy in 0..rows { for dx in 0..columns { sum = sum+_point(p, from+(y*2+dy)*aw+x*2+dx) } }
+				let mean = sum/f32(rows*columns)
+				if light {
+					p.light[to*4] = mean.x
+					p.light[to*4+1] = mean.y
+					p.light[to*4+2] = mean.z
+					p.light[to*4+3] = mean.w
+				} else {
+					p.colours[to] = (_byte(mean.w)<<24)|(_byte(mean.x)<<16)|(_byte(mean.y)<<8)|_byte(mean.z)
+				}
+				to += 1
+			}
+		}
+	}
+}
+
+// Whether levels that came with a file are what its size says: each side halved, downwards.
+fn check_levels(levels: [int], width, height, most_points: int) -> ! {
+	let count = len(levels)/3
+	if count<1||count>13 { fail("invalid authored mip count") }
+	var points = 0
+	var w = width
+	var h = height
+	for i in 0..count {
+		if levels[i*3]!=w||levels[i*3+1]!=h||levels[i*3+2]!=points { fail("invalid authored mip layout") }
+		if w*h>most_points-points { fail("authored mip chain exceeds source byte budget") }
+		points += w*h
+		if w==1&&h==1&&i+1<count { fail("authored mip chain exceeds extent") }
+		w = max(1, w/2)
+		h = max(1, h/2)
+	}
+}
+
+const NEAREST = 0
+const BILINEAR = 1
+const TRILINEAR = 2
+const FILTERS_WRONG = "invalid image filter"
+const MODES_WRONG = "invalid image mip mode"
+
+fn filter_of(q: data.Node) -> int! = fields.word_in(q, "filter", ["nearest", "bilinear", "trilinear"], FILTERS_WRONG)
+
+// 0: always the picture itself, 1: the level that fits the texture, 2: the one that is named.
+fn mode_of(q: data.Node) -> int! = fields.word_in(q, "mipMode", ["base", "auto", "explicit"], MODES_WRONG)
+
+// Which one or two levels a texture reads and how much of the second.
+value struct Sampling {
+	first: int
+	second: int
+	blend: f32
+	smooth: bool
+}
+
+fn sampling_of(q: data.Node, levels: [int], size: int) -> Sampling! {
+	let filter = filter_of(q)?
+	let mode = mode_of(q)?
+	if mode==0 { return Sampling { first: 0, second: 0, blend: 0.0, smooth: filter!=NEAREST } }
+	let last = len(levels)/3-1
+	let wanted = mode==1 ? math.log2(f32(max(levels[0], levels[1]))/f32(size))+(fields.number_in(q, "mipBias", 0.0, -8.0, 8.0)?) : (fields.number_in(q, "mipLevel", 0.0, 0.0, 12.0)?)
+	let level: f32 = wanted<0.0 ? 0.0 : wanted>f32(last) ? f32(last) : wanted
+	let first = int(floor(filter==TRILINEAR ? level : level+0.5))
+	let second = filter==TRILINEAR ? min(first+1, last) : first
+	return Sampling { first, second, blend: second==first ? 0.0 : level-f32(first), smooth: filter!=NEAREST }
+}
+
+fn _read(p: Picture, level, x, y, size: int, smooth: bool) -> vec4 {
+	let w = p.levels[level*3]
+	let h = p.levels[level*3+1]
+	let from = p.levels[level*3+2]
+	if !smooth { return _point(p, from+y*h/size*w+x*w/size) }
+	let fx = (f32(x)+0.5)*f32(w)/f32(size)-0.5
+	let fy = (f32(y)+0.5)*f32(h)/f32(size)-0.5
+	let ix = int(floor(fx))
+	let iy = int(floor(fy))
+	let left = max(0, min(ix, w-1))
+	let right = max(0, min(ix+1, w-1))
+	let up = from+max(0, min(iy, h-1))*w
+	let down = from+max(0, min(iy+1, h-1))*w
+	let tx = fx-f32(ix)
+	let ty = fy-f32(iy)
+	return _mix(_mix(_point(p, up+left), _point(p, up+right), tx), _mix(_point(p, down+left), _point(p, down+right), tx), ty)
+}
+
+// Point (x, y) of a texture of `size`*`size` that shows the whole picture.
+fn read(p: Picture, s: Sampling, x, y, size: int) -> vec4 {
+	let a = _read(p, s.first, x, y, size, s.smooth)
+	return s.blend>0.0 ? _mix(a, _read(p, s.second, x, y, size, s.smooth), s.blend) : a
+}
+
+fn _digit(c: int) -> int! {
+	if c>='0'&&c<='9' { return c-'0' }
+	if c>='a'&&c<='f' { return c-'a'+10 }
+	fail("invalid image hex digit")
+}
+
+// The side of a picture that is written into the graph.
+fn _side(q: data.Node, name: str) -> int! = fields.whole_in(q, name, 1, 1, MOST_SIDE)
+
+// A picture written into the graph: six digits for each point.
+fn written(q: data.Node) -> [u32]! {
+	let w = _side(q, "width")?
+	let h = _side(q, "height")?
+	if w*h>MOST_POINTS { fail("embedded image pixel budget exceeded") }
+	let text = data.text_in(q, "rgb", "808080")
+	if len(text)!=w*h*6 { fail("image RGB payload extent mismatch") }
+	let out: [u32] = array(w*h, 0)
+	for i in 0..w*h {
+		var v = 0
+		for k in 0..6 { v = v*16+(_digit(text[i*6+k])?) }
+		out[i] = v
+	}
+	return out
+}
+
+fn width_of(q: data.Node) -> int! = _side(q, "width")
+
+fn height_of(q: data.Node) -> int! = _side(q, "height")
+
+fn _channel(x: data.Node) -> f32! {
+	if x.kind!=data.NUMBER { fail("buffer channel must be numeric") }
+	return fields.number(x, 0.0, 0.0, 1.0)
+}
+
+// A row of values as a picture of light one point high.
+fn row(q: data.Node, colours: bool, budget: int) -> [f32]! {
+	let given = data.member(q, "values")
+	let known = data.has_name(q, "values")
+	let count = known ? len(given.items) : 3
+	if known&&given.kind!=data.LIST||count<1||count>4096||count>budget/16 { fail("invalid buffer extent or source budget") }
+	let out: [f32] = array(count*4, 1.0)
+	for i in 0..count {
+		if !known {
+			for c in 0..3 { out[i*4+c] = f32(i)*0.5 }
+		} else if colours {
+			let v = given.items[i]
+			if v.kind!=data.LIST||len(v.items)!=3 { fail("bufferColor requires RGB triples") }
+			for c in 0..3 { out[i*4+c] = _channel(v.items[c])? }
+		} else {
+			let v = _channel(given.items[i])?
+			for c in 0..3 { out[i*4+c] = v }
+		}
+	}
+	return out
+}
+
+// What a host has read from a file: `levels` stand behind the picture where `whole_file`.
+fn check_file(width, height, budget: int, whole_file, must_be_light: bool, p: Picture, colours, numbers: int) -> ! {
+	if width<1||height<1||width>MOST_FILE_SIDE||height>MOST_FILE_SIDE { fail("image source extent exceeded") }
+	let light = numbers>0
+	let most = budget/(light ? 16 : 4)
+	if width*height>most { fail("image source byte budget exceeded") }
+	if whole_file {
+		check_levels(p.levels, width, height, most)?
+	} else if len(p.levels)>0 {
+		fail("resolver must return base image or authored mip chain")
+	}
+	let points = whole_file ? points_of(p.levels) : width*height
+	if must_be_light&&!light { fail("hdrAsset requires a linear HDR source") }
+	if !light {
+		if colours!=points { fail("invalid RGB snapshot layout") }
+		return
+	}
+	if colours>0||!p.clear||numbers!=points*4 { fail("invalid HDR snapshot layout") }
+	for v in p.light { if v-v!=0.0||abs(v)>MOST_LIGHT { fail("invalid HDR snapshot value") } }
+}
+
+test "levels of a small picture" {
+	let levels = plan(3, 1, 1000, 4)?
+	assert len(levels)==9&&levels[3]==2&&levels[6]==1&&points_of(levels)==6
+	let p = Picture { colours: [4278190335, 4278190080, 4278255360, 0, 0, 0], light: [], levels, clear: true }
+	shrink(p)
+	assert p.colours[3]==4278190208&&p.colours[4]==4278255360
+	if let _ = plan(64, 64, 100, 4) { assert false } else e { assert contains(e, "budget") }
+	assert len(written(data.parse("{\"width\":2,\"rgb\":\"0000ffff0000\"}")?)?)==2
+	if let _ = written(data.parse("{\"rgb\":\"0000FF\"}")?) { assert false } else e { assert contains(e, "digit") }
+	assert row(data.parse("{}")?, false, 1000)?[4]==0.5
+}

@@ -181,19 +181,19 @@ PrismaEffect parsePrismaEffect(const Json& j, bool strict, std::vector<std::stri
 }
 
 Json prismaEffectJson(const PrismaEffect& e) {
+    enum { kText, kNumber, kTrue, kFalse, kColour }; // of post_settings.fdg
     Json out = Json::object();
+    std::array<int32_t, kNumbers> kinds;
     const ThreadMemory memory;
-    const fl_arr_str rows = nemi_fdg_post_write(int(e.type), e.enabled, int(e.minQuality), items(std::span(e.values)), given(e.text));
-    for (int64_t i = 0; i < rows.len; i += 2) {
-        std::string value = text(rows.ptr[i + 1]);
-        const char what = value[0]; // see write() of post_settings.fdg
-        value.erase(0, 1);
-        Json v;
-        if (what == 's') v = Json::string(std::move(value));
-        else if (what == 'n') v = Json::numberText(std::move(value));
-        else if (what != 'c') v = Json::fromBool(what == 't');
-        else for (int k = 0; k < 3; ++k) v.push(Json::numberText(text(rows.ptr[++i + 1])));
-        out.set(what == 'c' ? text(rows.ptr[i - 3]) : text(rows.ptr[i]), std::move(v));
+    const fl_arr_str rows = nemi_fdg_post_write(int(e.type), e.enabled, int(e.minQuality), items(std::span(e.values)), given(e.text), items(std::span(kinds)));
+    const fl_str* at = rows.ptr;
+    for (size_t i = 0; at != rows.ptr + rows.len; ++i) {
+        Json& value = out.set(text(*at++), Json());
+        const int kind = kinds[i];
+        if (kind == kText) value = Json::string(text(*at++));
+        else if (kind == kNumber) value = Json::numberText(text(*at++));
+        else if (kind == kColour) for (int k = 0; k < 3; ++k) value.push(Json::numberText(text(*at++)));
+        else value = Json::fromBool(kind == kTrue), ++at;
         if (i == 0 && e.type == PrismaType::ShaderGraph) out.set("graph", e.shaderGraph);
     }
     return out;

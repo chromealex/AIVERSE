@@ -208,8 +208,8 @@ compiler that has Fledge 103.
 
 ### Functions of the system
 
-A library that the system may not have, or that only one system has, needs no C++: `engine/net/fledge/native.fdg` looks for it while the program runs
-and calls its functions with numbers and addresses (`tls_openssl.fdg`, `tls_schannel.fdg`). A struct of C is then an array of `long`, whose layout a test
+A library that the system may not have, or that only one system has, needs no C++: `engine/system/fledge/native.fdg` looks for it while the program runs
+and calls its functions with numbers and addresses (`tls_openssl.fdg`, `window_x11.fdg`). A struct of C is then an array of `long`, whose layout a test
 holds against the header (`tests/fledge/tls_layout.cpp`). Take a result that is an `int` in C through `small`: the rest of it is undefined. Floats
 and variadic functions cannot go this way.
 

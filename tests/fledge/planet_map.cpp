@@ -1,6 +1,7 @@
 // The small map of planets and star systems (engine/spatial/fledge/PlanetMap.h).
 #include "engine/spatial/fledge/PlanetMap.h"
 #include "tests/TestCheck.h"
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -11,8 +12,6 @@ namespace {
 constexpr int kSide = fledge::kPlanetMapSide;
 constexpr uint32_t kSpace = 6u | 8u << 8 | 14u << 16 | 230u << 24;
 constexpr uint32_t kWhite = 0xffffffffu;
-
-int32_t oneCell(void* asked, float, float, float) { ++*static_cast<int*>(asked); return 0; }
 
 void systems() {
     std::vector<uint32_t> pixels(static_cast<size_t>(fledge::kPlanetMapPixels));
@@ -31,15 +30,16 @@ void globes() {
     const fledge::MapGlobe globe{{0, 1, 0}, {0, 0, -1}};
     std::vector<int32_t> cells(static_cast<size_t>(fledge::kPlanetMapPixels));
     std::vector<float> shades(cells.size());
-    int asked = 0;
-    fledge::mapGlobe(cells, shades, globe, {0, 1, 0}, {oneCell, &asked});
-    NEMI_TEST_CHECK(cells[0] == -1 && cells[size_t(96 * kSide + 96)] == 0 && shades[size_t(96 * kSide + 96)] == 1);
-    NEMI_TEST_CHECK(asked > 26000 && asked < 27000);   // the area of the globe
+    fledge::mapGlobe(cells, shades, globe, {0, 1, 0}, 1);
+    NEMI_TEST_CHECK(cells[0] == -1 && cells[size_t(96 * kSide + 96)] == 2 && shades[size_t(96 * kSide + 96)] == 1);
+    const auto shown = cells.size() - size_t(std::count(cells.begin(), cells.end(), -1));
+    NEMI_TEST_CHECK(shown > 26000 && shown < 27000);   // the area of the globe
+    for (int32_t& c : cells) c = std::min(c, 0);
 
-    const float height[] = {1};
-    const uint8_t flags[] = {1}, unseen[] = {0};
-    const auto dry = fledge::mapGround(height, flags, 0, 2, -1e9f, false), wet = fledge::mapGround(height, flags, 0, 2, 1.5f, false);
-    NEMI_TEST_CHECK(dry.size() == 1 && dry[0] == (70u | 110u << 8 | 55u << 16 | 255u << 24));
+    const std::vector<float> height(24, 1.f);   // the corners of six cells
+    const std::vector<uint8_t> flags(6, 1), unseen(6, 0);
+    const auto dry = fledge::mapGround(1, height, flags, 0, 2, -1e9f, false), wet = fledge::mapGround(1, height, flags, 0, 2, 1.5f, false);
+    NEMI_TEST_CHECK(dry.size() == 6 && dry[0] == (70u | 110u << 8 | 55u << 16 | 255u << 24));
     NEMI_TEST_CHECK(wet[0] == (40u | 85u << 8 | 140u << 16 | 255u << 24));
 
     std::vector<uint32_t> pixels(cells.size());

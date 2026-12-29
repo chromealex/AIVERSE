@@ -1,5 +1,6 @@
 // Brushes on a height map and on the weights of its four materials (engine/world/TerrainBrush.h). Heights are whole numbers, 16 for one
 // step. One invocation takes one sample of the rectangle.
+use smooth_noise
 
 struct Params {
 	info: uvec4 // what to do or which material, samples along x and z, the seed of the noise
@@ -8,26 +9,6 @@ struct Params {
 	shape: vec4 // hardness, how fine the noise is, cosine and sine of the stamp
 	stamp: uvec4 // width, height, 1 if there is one
 	cell: vec4 // size of a cell
-}
-
-fn value(x, y: int, seed: u32) -> float {
-	var h = u32(x)*374761393+u32(y)*668265263+seed*2246822519
-	h = (h^(h>>13))*1274126177
-	return float((h^(h>>16))&65535)*(2.0/65535.0)-1.0
-}
-
-fn noise(x, y: float, seed: u32) -> float {
-	let xi = int(floor(x))
-	let yi = int(floor(y))
-	var fx = x-float(xi)
-	var fy = y-float(yi)
-	fx = fx*fx*(3.0-2.0*fx)
-	fy = fy*fy*(3.0-2.0*fy)
-	let a = value(xi, yi, seed)
-	let b = value(xi, yi+1, seed)
-	let low = a+(value(xi+1, yi, seed)-a)*fx
-	let high = b+(value(xi+1, yi+1, seed)-b)*fx
-	return low+(high-low)*fy
 }
 
 // 1 in the middle of the brush, 0 at its edge.
@@ -122,7 +103,7 @@ fn sculpt(@builtin(global_invocation_id) id: uvec3, grid, out: [int], stamp, mea
 		h = h+(mean[0]-h)*f*part
 	} else if what==4 {
 		let fine = params.shape.y
-		let n = noise(x*fine, z*fine, seed)*0.6+noise(x*fine*3.1, z*fine*3.1, seed+5)*0.3+(1.0-abs(noise(x*fine*7.3, z*fine*7.3, seed+9)))*0.1
+		let n = smooth_noise.noise(vec2(x*fine, z*fine), seed)*0.6+smooth_noise.noise(vec2(x*fine*3.1, z*fine*3.1), seed+5)*0.3+(1.0-abs(smooth_noise.noise(vec2(x*fine*7.3, z*fine*7.3), seed+9)))*0.1
 		h = h+strength*f*n
 	} else if what==2 {
 		var sum = 0.0
@@ -144,7 +125,7 @@ fn sculpt(@builtin(global_invocation_id) id: uvec3, grid, out: [int], stamp, mea
 			let up = there-h
 			if up>steep { flow = flow+(up-steep)*0.2 }
 		}
-		flow = flow*(1.0+0.5*noise(x*4.0, z*4.0, seed+17))
+		flow = flow*(1.0+0.5*smooth_noise.noise(vec2(x*4.0, z*4.0), seed+17))
 		h = h+flow*f*part
 	} else if what==7&&params.stamp.z!=0 {
 		let width = int(params.stamp.x)

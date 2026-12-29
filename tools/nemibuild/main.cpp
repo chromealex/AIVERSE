@@ -77,7 +77,7 @@
 #include "engine/pack/Pack.h"
 #include "engine/pack/PackWriter.h"
 #include "engine/pack/ProtectedKey.h"
-#include "engine/pack/Unpacker.h"
+#include "tools/nemibuild/Unpackers.h"
 #include "tools/atlas/AtlasBuild.h"
 #include "tools/audiopack/AudioPack.h"
 #include "tools/nemibuild/Branding.h"

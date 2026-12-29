@@ -119,7 +119,9 @@ int main(int argc,char** argv){
             generateBridgeVisualLods(modernStyle,spec,b);
             buildingExport::Glb glb;
             glb.addSemanticLods(b.structure,"cable-stayed");
-            CHECK(!glb.bin.empty()&&glb.nMesh>=3);
+            const auto file=glb.file();
+            const std::string text(file.begin(),file.end());
+            CHECK(text.find("\"aiverseLods\"")!=std::string::npos&&text.find("cable-stayed/lod2")!=std::string::npos);
         }
 
         // 7. QA regression: MovableBascule at openFraction=0.65 (finite bounds, impassable, navigation clearance,
