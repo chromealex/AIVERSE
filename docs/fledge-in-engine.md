@@ -160,6 +160,42 @@ cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 
 `engine/fledge/generated/VERSION` names the compiler that made the files. `--check` needs the same one.
 
+## Objects with state
+
+Exports keep no globals. An object that lives between calls (a device, a connection, a player) is a struct that a function value has
+captured. An export makes the struct and gives that one function; C holds the function and calls it with an operation.
+
+```
+enum NetOp { QUEUE TAKE FLUSH }
+
+fn open(out: fn(ptr, int), facts: ptr) -> fn(NetOp, long, long, ptr) -> long {
+	let s = Channel { ... }
+	return (op, x, y, p) => _call(s, op, x, y, p)
+}
+```
+
+- **Memory.** What a call allocates goes when the next calls end, so the object needs memory of its own. Either its library is only for such
+  objects and never resets its memory (`engine/gfx/fledge`, `engine/gfx/cpu/fledge`), or, in the common library, C gives each object
+  one: `nemi_fdg_memory_new(bytes)`, `nemi_fdg_memory_use(m)` before each call, which gives what was in use before and is to be put back
+  after it, and `nemi_fdg_memory_free(m)` at the end. All that the object made goes at once with the last one. Any thread may use a memory, one at a time. In C++ write a small guard class for `use`.
+  This needs [Fledge 103](https://github.com/chromealex/fledge/pull/103). Until `engine/fledge/generated/VERSION` has it, keep such code out of this library.
+- **Nothing in an operation may be left over.** In such a memory temporary data stays until the end of the object. Keep buffers in the
+  struct and use them again: `[T]` for numbers, `[u8]` for texts that change, a `[Struct]` of one item for what a function changes.
+  Where an operation has to make temporary data, call it in a loop of one round, which frees what it made (about 15 ns):
+  `var r: long = 0`, `for _ in 0..1 { r = _work(s, op) }`, `return r`.
+- **`delete`** an array, a map or a struct before another takes its place in the object, and buffers that grew large when they are empty again.
+- **Sizes instead of slices.** A slice of an array is a copy. Give functions the array with the first and the last index.
+- **What C asks often** needs no call: the object writes it into a few numbers of C (`facts`), after the operations that change them.
+- **Bytes** go in and out by `memcpy` as `extern fn _copy(to, from: ptr, n: long) = "memcpy"`; the address inside an array is
+  `extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"`.
+- **Calls of the system** are `extern fn` too. What exists on one platform only gets a library of its own for that platform.
+- **Speed.** Entering a memory and going back costs a few nanoseconds, a call with it about 30 to 50. Put more into one operation rather than calling a tiny one often.
+- **Check** that memory stays the same after some million operations, and that a new object gives the bytes of the old one.
+
+The first one in the common library is a connection (messages in order, and snapshots of which the newest counts). On Linux with gcc, two sides and one
+tick each: with nothing to say 0.065 microseconds instead of 0.160 with the old C++, a message of 60 bytes 0.33 instead of 0.35, 20,000 bytes 5.0 instead of 17.3. It lands with the
+compiler that has Fledge 103.
+
 ## Numbers of the simulation
 
 `Real` is `Fixed` in one numeric mode and a double in the other (docs/numeric-mode.md). `engine/fledge/real.fdg` has both, as
