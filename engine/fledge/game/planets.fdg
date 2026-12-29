@@ -3,6 +3,7 @@ use game/clones
 use game/command
 use game/components
 use game/deformation_collision
+use game/digest
 use game/effects
 use game/events
 use game/game
@@ -22,6 +23,7 @@ use game/planet_sea_volume
 use game/planet_surface_state
 use game/pools
 use game/projectile_data
+use game/save
 use game/sides
 use game/simulation
 use game/surface
@@ -302,7 +304,7 @@ fn move_sphere(g: game.Game) {
 			let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
 			let acc: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
 			let any_: [bool] = [false]
-			map_grid.query46(g, gs.hash_, g.transform.data[tr].pos, deformation_collision.contact_span(g, num.times(t.radius, 2)+num.one(), t.radius), p1 => _step(g, e, t, s, tr, m, acc, any_, p1))
+			map_grid.query(g, gs.hash_, g.transform.data[tr].pos, deformation_collision.contact_span(g, num.times(t.radius, 2)+num.one(), t.radius), p1 => _step(g, e, t, s, tr, m, acc, any_, p1))
 			if !any_[0] {
 				continue
 			}
@@ -536,7 +538,7 @@ fn grid_save_version(g: game.Game) -> long {
 		return 19
 	}
 	// native commands without a Lua script stream
-	if outside.save_uses_gameplay_data(g) {
+	if save.uses_gameplay_data(g) {
 		return 18
 	}
 	// gameplay data written by game code (SpeedModifier ... UpgradeModifier)
@@ -572,4 +574,39 @@ fn minimum_save_version(g: game.Game) -> long {
 fn _rising(a: [u64]) -> bool {
 	for i in 1..len(a) { if a[i]<a[i-1] { return false } }
 	return true
+}
+
+fn hash_world(g: game.Game, h: digest.Hasher) {
+	let s = pairs.the(game_core.state(g).grid.surf)
+	digest.narrow(h, len(s.bodies))
+	for b in s.bodies {
+		digest.narrow(h, b.face_size)
+		digest.number(h, b.radius)
+		digest.number(h, b.orbit_period)
+	}
+	var i = 0
+	while i<len(s.corners) {
+		digest.signed_narrow(h, s.corners[i])
+		i += 17
+	}
+	let planet = game_state.planet_surface_state2(g)
+	if planet.revision!=0 {
+		digest.text(h, "game.planet.terrain.v1")
+		digest.wide(h, unchecked(long(planet.revision)))
+		digest.wide(h, unchecked(long(planet_surface_state.planet_surface_recipe_hash(pairs.the(planet.authored_surface)))))
+		digest.wide(h, unchecked(long(u64(len(s.corners)))))
+		for corner in s.corners {
+			digest.signed_narrow(h, corner)
+		}
+	}
+	for i2 in 0..len(g.transit.owner) {
+		if i2>=len(g.transit.owner) { break }
+		let e = g.transit.owner[i2]
+		digest.entity(h, e)
+		digest.signed_narrow(h, g.transit.data[i2].from)
+		digest.signed_narrow(h, g.transit.data[i2].to)
+		digest.narrow(h, g.transit.data[i2].depart)
+		digest.narrow(h, g.transit.data[i2].arrive)
+		digest.point(h, g.transit.data[i2].arrival)
+	}
 }

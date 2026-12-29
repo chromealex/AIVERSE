@@ -4,9 +4,9 @@ use game/num
 use game/objectives
 use game/outside
 use game/pairs
-use race as engine_race
 use game/vec
 use game/vehicle_controllers
+use race as engine_race
 
 const RACE_MAX_RACERS: int = 256
 
@@ -386,3 +386,22 @@ fn valid3(c: RaceCourse) -> bool {
 	return engine_race.sound_course(p.checks, p.slots, c.laps)
 }
 // deep
+
+fn new_race_grid_slot() -> RaceGridSlot {
+	return RaceGridSlot {
+		position: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		yaw: num.zero()
+	}
+}
+
+fn new_race_standing() -> RaceStanding {
+	return RaceStanding {
+		racer: 0,
+		place: 0,
+		lap: 0,
+		next_checkpoint: 0,
+		distance_to_next: num.zero(),
+		finished: false,
+		wrong_way: false
+	}
+}

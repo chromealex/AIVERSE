@@ -1,7 +1,9 @@
+use game/archive
 use game/combat
 use game/command
 use game/common_components
 use game/components
+use game/digest
 use game/direct_control
 use game/direct_control_input
 use game/driving
@@ -9,6 +11,7 @@ use game/events
 use game/game
 use game/game_core
 use game/game_data
+use game/game_state
 use game/helpers
 use game/map_grid
 use game/num
@@ -293,7 +296,7 @@ fn hitscan(g: game.Game, hero: pools.Entity, player: int, weapon: int, from: vec
 	}
 	let best: [pools.Entity] = [pools.new_entity()]
 	let best_along: [num.Num] = [num.zero()]
-	map_grid.query11(g, game_core.state(g).hash_, from+dir*num.part(reach, 2), num.part(reach, 2)+num.of(2), p1 => _step(g, hero, wd, player, r, from, dir, reach, best, best_along, p1))
+	map_grid.query(g, game_core.state(g).hash_, from+dir*num.part(reach, 2), num.part(reach, 2)+num.of(2), p1 => _step(g, hero, wd, player, r, from, dir, reach, best, best_along, p1))
 	if best[0].index!=4294967295 {
 		combat.deal_damage(g, best[0], damage_, wd.damage_type, hero, player, wd)
 	}
@@ -334,7 +337,7 @@ fn snap(g: game.Game, hero: pools.Entity, player: int, dir: vec.V3, range_: num.
 	let pos = g.transform.data[pools.row(g.transform, hero)].pos
 	let best: [pools.Entity] = [pools.new_entity()]
 	let best_d: [num.Num] = [num.zero()]
-	map_grid.query12(g, game_core.state(g).hash_, pos, range_+num.of(2), p1 => _step_snap(g, hero, player, pos, range_, dir, tr, best, best_d, p1))
+	map_grid.query(g, game_core.state(g).hash_, pos, range_+num.of(2), p1 => _step_snap(g, hero, player, pos, range_, dir, tr, best, best_d, p1))
 	if !(best[0].index!=4294967295) {
 		return dir
 	}
@@ -646,4 +649,131 @@ fn arsenal_store2(g: game.Game) -> ArsenalStore? {
 
 fn arsenal_rules(g: game.Game) -> ArsenalRules? {
 	return g.arsenal_rules
+}
+
+fn new_arsenal_hand() -> ArsenalHand {
+	return ArsenalHand {
+		hero: pools.nobody(),
+		current: 0,
+		ready_at: 0,
+		ammo: [],
+		aim_active: false,
+		aim_trigger: false,
+		aim_pending: false,
+		aim_slot: -1,
+		aim_until: 0,
+		precise_remaining: num.zero()
+	}
+}
+
+fn arsenal_hand_with(ammo: [int]) -> ArsenalHand {
+	let it = new_arsenal_hand()
+	it.ammo = ammo
+	return it
+}
+
+fn _step_io_arsenal(g: game.Game, a: archive.Archive, r: ArsenalRules, c: int) {
+	g.arsenal_crate.data[c].kind = archive.small(a, g.arsenal_crate.data[c].kind, 2)
+	g.arsenal_crate.data[c].respawn_at = archive.half(a, g.arsenal_crate.data[c].respawn_at)
+	if g.arsenal_crate.data[c].kind>=len(r.pickups) {
+		archive.fail(a)
+	}
+}
+
+fn io_arsenal(g: game.Game, a: archive.Archive) {
+	let r = rules_of(g)
+	let st = arsenal_store(g)
+	if st==none {
+		return
+	}
+	let fractional_header: long = 0x41435731
+	// ACW1
+	var n: long = len(pairs.the(st).hands)
+	var header: long = r.precise_cadence ? fractional_header : n
+	header = archive.half(a, header)
+	let stored_fractional = header==fractional_header
+	if stored_fractional {
+		if !r.precise_cadence {
+			archive.fail(a)
+			return
+		}
+		n = archive.half(a, n)
+	} else {
+		n = header
+	}
+	// Legacy saves begin with the hand count and retain the readyAt tick.
+	if !a.writing {
+		if n>256 {
+			archive.fail(a)
+			return
+		}
+		pairs.assign_with(pairs.the(st).hands, int(n), () => arsenal_hand_with([]))
+	}
+	for hd in pairs.the(st).hands {
+		var k: long = len(hd.ammo)
+		hd.hero = archive.entity(a, hd.hero)
+		hd.current = archive.signed(a, hd.current, 2)
+		hd.ready_at = archive.half(a, hd.ready_at)
+		k = archive.half(a, k)
+		if !a.writing {
+			if k>32 {
+				archive.fail(a)
+				return
+			}
+			pairs.assign(hd.ammo, int(k), 0)
+		}
+		for at_x in 0..len(hd.ammo) {
+			hd.ammo[at_x] = archive.signed(a, hd.ammo[at_x], 4)
+		}
+		hd.aim_active = archive.flag(a, hd.aim_active)
+		hd.aim_trigger = archive.flag(a, hd.aim_trigger)
+		hd.aim_pending = archive.flag(a, hd.aim_pending)
+		hd.aim_slot = archive.signed(a, hd.aim_slot, 2)
+		hd.aim_until = archive.half(a, hd.aim_until)
+		if stored_fractional {
+			hd.precise_remaining = archive.number(a, hd.precise_remaining)
+			if hd.precise_remaining<num.zero() {
+				archive.fail(a)
+				return
+			}
+		}
+	}
+	// crates: ArsenalCrate components (ECS-only E2.4), ascending entity index
+	game_state.io_by_index6(g, a, p1 => _step_io_arsenal(g, a, r, p1))
+}
+
+fn hash_arsenal(g: game.Game, h: digest.Hasher, include_cadence: bool) {
+	let r = rules_of(g)
+	let st = arsenal_store(g)
+	if st==none {
+		return
+	}
+	digest.narrow(h, len(pairs.the(st).hands))
+	for a in pairs.the(st).hands {
+		digest.entity(h, a.hero)
+		digest.signed_narrow(h, a.current)
+		digest.narrow(h, a.ready_at)
+		if include_cadence&&r.precise_cadence {
+			digest.number(h, a.precise_remaining)
+		}
+		digest.narrow(h, len(a.ammo))
+		for n in a.ammo {
+			digest.signed_narrow(h, n)
+		}
+		if r.aim_windup {
+			digest.narrow(h, a.aim_active ? 1 : 0)
+			digest.narrow(h, a.aim_trigger ? 1 : 0)
+			digest.narrow(h, a.aim_pending ? 1 : 0)
+			digest.signed_narrow(h, a.aim_slot)
+			digest.narrow(h, a.aim_until)
+		}
+	}
+	let crates2 = pools.by_index(g.arsenal_crate)
+	digest.narrow(h, len(crates2))
+	for e in crates2 {
+		let c = pools.row(g.arsenal_crate, e)
+		digest.entity(h, e)
+		digest.narrow(h, g.arsenal_crate.data[c].kind)
+		digest.narrow(h, g.arsenal_crate.data[c].respawn_at)
+	}
 }
