@@ -1,0 +1,261 @@
+use camera_ground
+use ecs
+use ecs_world
+use gpu
+use model_draft
+use pose
+use skeleton
+use walk_clips
+use walk_loop
+use walk_maker
+use walk_measure
+use world_cameras as wc
+
+struct In {
+	f: [f64]
+	at: int
+}
+fn _n(i: In) -> f64 {
+	i.at += 1
+	return i.f[i.at-1]
+}
+fn _i(i: In) -> int = int(_n(i))
+fn _b(i: In) -> bool = _n(i)!=0.0
+fn _spot(i: In) -> wc.Spot {
+	let x = _n(i)
+	let y = _n(i)
+	let z = _n(i)
+	return wc.Spot { x, y, z }
+}
+fn _put[C](i: In, p: ecs_world.Pool[C], e: ecs.Entity, make: fn() -> C) {
+	if _b(i) { ecs_world.put(p, e, make()) } else { ecs_world.drop(p, e) }
+}
+fn _three(say: fn(f32), v: vec3) {
+	say(v.x)
+	say(v.y)
+	say(v.z)
+}
+fn _shot(say: fn(f32), s: wc.Shot) {
+	_three(say, s.place)
+	_three(say, s.turn.xyz)
+	say(s.turn.w)
+	_three(say, s.to)
+	for x in [s.fov, s.half_height, s.near_end, s.far_end] { say(x) }
+}
+struct Hand { pull: f32 }
+
+@export fn gi_trial_cameras(f: [f64], say: fn(f32), whole: fn(int)) {
+	let i = In { f, at: 0 }
+	let w = ecs_world.world()
+	let at: ecs_world.Pool[wc.Standing] = ecs_world.member(w)
+	let c = wc.cameras(w, e => _of(at, e))
+	let r = wc.rigs()
+	let d = wc.director(f32(_n(i)))
+	let hand = Hand { pull: 1.0 }
+	let es: [ecs.Entity] = []
+	for k in 0..6 { push(es, ecs_world.create(w.entities)) }
+	let frames = _i(i)
+	for frame in 0..frames {
+		let seconds = _n(i)
+		let dt = f32(_n(i))
+		let origin = _spot(i)
+		let gone = _i(i)
+		if gone>=0 {
+			ecs_world.destroy(w, es[gone])
+			es[gone] = ecs_world.create(w.entities)
+		}
+		let mode = _i(i)
+		hand.pull = f32(_n(i))
+		if mode==0 { r.sweep = none } else { r.sweep = (from, along, most, radius) => min(most, abs(from.x)*0.37+along.y+radius)*hand.pull }
+		let lx = f32(_n(i))
+		r.look = vec2(lx, f32(_n(i)))
+		r.moving = _b(i)
+		if _b(i) { r.aim = e => e.index==4 ? none : wc.Aim { at: vec3(1.0, 2.0, f32(e.index)), ahead: vec3(0.6, 0.0, -0.8) } } else { r.aim = none }
+		if _b(i) { wc.start_over(d) }
+		if _b(i) { wc.cut(d) }
+		if _b(i) { wc.reset(r) }
+		for e in es {
+			_put(i, at, e, () => _stand(i))
+			_put(i, c.eyes, e, () => _eye(i))
+			_put(i, c.outputs, e, () => wc.CameraOutput { texture: 1, to_screen: _b(i), width: 0, height: 0, hdr: false, depth: true })
+			_put(i, c.rigs, e, () => _rig(i, es))
+			_put(i, c.follows, e, () => _follow(i))
+			_put(i, c.shoulders, e, () => _shoulder(i))
+			_put(i, c.rails, e, () => _rail(i))
+			_put(i, c.shakes, e, () => _shake(i))
+			_put(i, c.glasses, e, () => _glass(i))
+		}
+		let list = wc.sights(c, origin)
+		whole(len(list))
+		for s in list {
+			whole(wc.apply(c, r, s, seconds, dt, origin) ? 1 : 0)
+			whole(s.entity.index)
+			_shot(say, s.shot)
+		}
+		let shown = wc.direct(d, list, wc.choose(c, list), dt)
+		whole((shown.good ? 1 : 0)+(shown.cut ? 2 : 0))
+		say(shown.share)
+		if shown.good {
+			whole(shown.source.index)
+			_shot(say, shown.shot)
+		}
+	}
+}
+fn _of(p: ecs_world.Pool[wc.Standing], e: ecs.Entity) -> wc.Standing? {
+	let r = ecs_world.row(p, e)
+	if r<0 { return none }
+	return p.data[r]
+}
+fn _stand(i: In) -> wc.Standing {
+	let at = _spot(i)
+	let x = _n(i)
+	let y = _n(i)
+	let z = _n(i)
+	return wc.Standing { at, turn_x: x, turn_y: y, turn_z: z, turn_w: _n(i) }
+}
+fn _eye(i: In) -> wc.CameraEye {
+	let q = array(7, 0.0)
+	for k in 0..7 { q[k] = _n(i) }
+	return wc.CameraEye { flat: q[0]!=0.0, fov: q[1], half_height: q[2], near_end: q[3], far_end: q[4], seen: 1, priority: int(q[5]), on: q[6]!=0.0 }
+}
+fn _rig(i: In, es: [ecs.Entity]) -> wc.CameraRig {
+	let mode = _i(i)
+	let to = _i(i)
+	let offset = _spot(i)
+	let q = array(6, 0.0)
+	for k in 0..6 { q[k] = _n(i) }
+	return wc.CameraRig { mode, target: to<0 ? ecs.nobody() : es[to], offset, distance: q[0], yaw: q[1], pitch: q[2], smoothing: q[3], looks: q[4]!=0.0, on: q[5]!=0.0 }
+}
+fn _follow(i: In) -> wc.CameraFollow {
+	let q = array(20, 0.0)
+	for k in 0..20 { q[k] = _n(i) }
+	return wc.CameraFollow { pitch: q[0], yaw: q[1], distance: q[2], nearest: q[3], farthest: q[4], smoothing: q[5], ahead_smoothing: q[6], speed_ahead: q[7], most_ahead: q[8],
+		speed_from: q[9], speed_to: q[10], speed_distance: q[11], speed_smoothing: q[12], fov: q[13], bounds: q[14]!=0.0, least_x: q[15], least_z: q[16], most_x: q[17], most_z: q[18], margin: q[19] }
+}
+fn _shoulder(i: In) -> wc.CameraShoulder {
+	let q = array(15, 0.0)
+	for k in 0..15 { q[k] = _n(i) }
+	return wc.CameraShoulder { nearest: q[0], radius: q[1], least_pitch: q[2], most_pitch: q[3], pitch: q[4], pull_in: q[5], push_out: q[6], turning: q[7], heading: q[8], rest_after: q[9], rest: q[10],
+		rests_moving: q[11]!=0.0, orbit_rate: q[12], pitch_rate: q[13], fov: q[14] }
+}
+fn _rail(i: In) -> wc.CameraRail {
+	let points: [wc.Spot] = []
+	for k in 0.._i(i) { push(points, _spot(i)) }
+	let q = array(5, 0.0)
+	for k in 0..5 { q[k] = _n(i) }
+	return wc.CameraRail { points, seconds: q[0], loop: q[1]!=0.0, even: q[2]!=0.0, shape: int(q[3]), ease: int(q[4]) }
+}
+fn _shake(i: In) -> wc.CameraShake {
+	let q = array(8, 0.0)
+	for k in 0..8 { q[k] = _n(i) }
+	return wc.CameraShake { place: q[0], turn: q[1], rate: q[2], start: q[3], seconds: q[4], fade: q[5], style: int(q[6]), seed: long(q[7]) }
+}
+fn _glass(i: In) -> wc.CameraGlass {
+	let q = array(7, 0.0)
+	for k in 0..7 { q[k] = _n(i) }
+	return wc.CameraGlass { sensor: q[0], focal: q[1], stop: q[2], focus: q[3], shutter: q[4], iso: q[5], real_fov: q[6]!=0.0 }
+}
+
+fn _int(s: str) -> int = int(s)
+fn _clip(say: fn(f32), whole: fn(int), name: fn(str), c: model_draft.Clip) {
+	name(c.name)
+	say(c.length)
+	whole(len(c.channels))
+	for h in c.channels {
+		whole(h.node)
+		whole(h.path==model_draft.Path.Turn ? 1 : h.path==model_draft.Path.Place ? 0 : 7)
+		whole(len(h.times))
+		for t in h.times { say(t) }
+		for v in h.values { say(v) }
+	}
+}
+fn _legs(all: [int], names: [str]) -> [walk_clips.WalkLeg] {
+	return [walk_clips.WalkLeg { hip: all[0], knee: all[1], ankle: all[2], ball: all[3], from_ankle: names[0], from_ball: names[1] },
+		walk_clips.WalkLeg { hip: all[4], knee: all[5], ankle: all[6], ball: all[7], from_ankle: names[2], from_ball: names[3] }]
+}
+// kind 0: whole, 1: loop, 2: by rule
+@export fn gi_trial_walk(kind: int, text: str, parents: [int], rows: [f32], bones, leg_names: str, n: [int], f: [f32], say: fn(f32), whole: fn(int), name: fn(str)) {
+	let nodes: [model_draft.Node] = []
+	for i in 0..len(parents) {
+		let o = i*10
+		push(nodes, model_draft.Node { name: "", parent: parents[i], mesh: -1, skin: -1, at: vec3(rows[o], rows[o+1], rows[o+2]), turn: vec4(rows[o+3], rows[o+4], rows[o+5], rows[o+6]),
+			size: vec3(rows[o+7], rows[o+8], rows[o+9]), light: -1, bent: [] })
+	}
+	let s = skeleton.of(1, nodes, [], [])
+	if let _ = _go(kind, text, s, bones, split(leg_names, ","), n, f, say, whole, name) {} else e { name(e) }
+}
+fn _go(kind: int, text: str, s: skeleton.Skeleton, bones: str, leg_names: [str], n: [int], f: [f32], say: fn(f32), whole: fn(int), name: fn(str)) -> ! {
+	if kind==2 {
+		let a = walk_clips.arm_rest(s, n[7], n[9])
+		whole(a==walk_maker.ArmRest.Unknown ? 0 : a==walk_maker.ArmRest.Relaxed ? 1 : a==walk_maker.ArmRest.Half ? 2 : 3)
+		_clip(say, whole, name, walk_clips.by_rule(s, walk_maker.WalkBones { root: n[0], left_hip: n[1], left_knee: n[2], left_ankle: n[3], right_hip: n[4], right_knee: n[5], right_ankle: n[6],
+			left_shoulder: n[7], right_shoulder: n[8], left_elbow: n[9], right_elbow: n[10], neck: n[11], head: n[12], torso: n[13] },
+			walk_maker.WalkMaking { length: f[0], hips: f[1], knees: f[2], arms: f[3], bob: f[4], speed: f[5], keys: n[14] })?)
+		return
+	}
+	let m = walk_clips.motion(text)?
+	if kind==0 {
+		let by: {str: int} = {}
+		for b in split(bones, ";") {
+			let p = split(b, ",")
+			if len(p)==2 { by[p[0]] = _int(p[1]) }
+		}
+		_clip(say, whole, name, walk_clips.whole(m, s, n[0], by)?)
+		return
+	}
+	let list: [walk_clips.WalkBone] = []
+	for b in split(bones, ";") {
+		let p = split(b, ",")
+		if len(p)<8 { continue }
+		push(list, walk_clips.WalkBone { from: p[0], to: _int(p[1]), aim: p[2], aim_to: _int(p[3]), left: p[4], right: p[5], left_to: _int(p[6]), right_to: _int(p[7]) })
+	}
+	var w = walk_clips.usual()
+	w.cycles = n[2]
+	w.holds = n[3]!=0
+	w.toes = n[4]!=0
+	w.heels = n[5]!=0
+	w.trunk_base = n[6]
+	w.trunk_top = n[7]
+	w.neck_base = n[8]
+	w.head = n[9]
+	w.blend = f[0]
+	w.full_at = f[1]
+	let low = vec3(f[2], f[3], f[4])
+	let high = vec3(f[5], f[6], f[7])
+	let legs = _legs(n[10..18], leg_names)
+	let k = walk_clips.loop(m, s, low, high, n[0], n[1], list, legs, n[18..len(n)], w, "mocap_walk")?
+	_clip(say, whole, name, k.clip)
+	let q = k.found
+	for x in [q.stride, q.speed, q.mismatch, q.lean, q.gaze, q.gaze_low, q.gaze_high, k.step, q.slide] { say(x) }
+	for x in [q.first, q.last, q.bones, k.cycles, q.blended, q.left_toe, q.right_toe] { whole(x) }
+	for side in 0..2 {
+		whole(len(k.stands[side]))
+		for x in k.stands[side] { say(x) }
+		whole(len(k.toes[side]))
+		for x in k.toes[side] { say(x) }
+	}
+	_three(say, q.left_toe_at)
+	_three(say, q.right_toe_at)
+	let check = walk_measure.StrideCheck { contact: f[8], floor: f[9], stands: f[10], left_toe: q.left_toe, right_toe: q.right_toe, left_toe_at: q.left_toe_at, right_toe_at: q.right_toe_at }
+	let worth = walk_clips.quality(s, low, high, k.clip, legs, k.stands[0], k.stands[1], k.step, check)
+	let g = worth.whole
+	for x in [g.step, g.gap, g.jump, g.ratio, g.turn_jump, g.turn_ratio] { say(x) }
+	_three(say, g.stride)
+	for x in [g.keys, g.jump_node, g.ratio_node, g.turn_node, worth.feet[0].plants, worth.feet[1].plants] { whole(x) }
+	for t in worth.feet { for x in [t.part, t.mean_speed, t.top_speed, t.drift, t.slides, t.heel_slides, t.toe_slides, t.sinks, t.heel_sinks, t.toe_sinks, t.clear, t.slide_speed] { say(x) } }
+	let held = walk_clips.held()
+	for i in 0..40 {
+		let t = f32(i)/30.0
+		let p = pose.Pose { rows: map(s.bind.rows, r => r), numbers: [] }
+		let a = [walk_clips.sure(k, 0, t), walk_clips.sure(k, 1, t-3.0)]
+		say(a[0])
+		say(a[1])
+		let place = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(t*f[11], 0.0, t, 1.0))
+		say(walk_clips.hold(held, s, p, place, legs, a))
+		for j in [0, 1, 2, 4, 6] {
+			let v = p.rows[n[10+j]].turn
+			_three(say, v.xyz)
+			say(v.w)
+		}
+	}
+}
