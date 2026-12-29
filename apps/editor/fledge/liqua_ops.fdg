@@ -1,0 +1,328 @@
+// Volumes of LIQUA, the liquids of a map (engine/fluid, docs/liqua.md), for agents and Studio: the section "liqua" of the open map and runs
+// without a game. The host reads volumes with the parser of the engine and runs them, see apps/editor/core/LiquaOps.cpp; it tells of a volume
+// {"volume": all of it as the map has it, "facts": what a list says about it}.
+use amounts
+use game_data as data
+use ops
+use sound_ops as sound
+
+const _MOST_VOLUMES = 32
+const _MOST_CELLS = 32768
+const _MOST_UPDATES = 1048576
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "liqua."+what, with)
+
+fn _short(x: data.Node, places: int) -> data.Node = sound.digits(amounts.short(sound.number(x), places))
+
+fn _shorts(list: data.Node, places: int) -> data.Node {
+	let out = data.new_list()
+	for x in list.items { push(out.items, _short(x, places)) }
+	return out
+}
+
+fn _is_on(at: data.Node, key: str) -> bool = data.member(at, key).text=="true"
+
+fn _one(key: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, key, value)
+	return out
+}
+
+fn _copy(to, from: data.Node, keys: [str]) {
+	for key in keys { if data.has_name(from, key) { data.put(to, key, data.member(from, key)) } }
+}
+
+// ---- volumes of the map
+
+fn _summary(one: data.Node) -> data.Node {
+	let from = data.member(one, "facts")
+	let out = data.new_object()
+	_copy(out, from, ["id", "solver", "materials"])
+	for key in ["lo", "hi"] { data.put(out, key, _shorts(data.member(from, key), 4)) }
+	_copy(out, from, ["fills", "emitters", "drains", "nereid", "terrain", "floodSurfaceId", "floodPorts", "walls", "surface", "bounds"])
+	for key in ["limitLo", "limitHi"] { if data.has_name(from, key) { data.put(out, key, _shorts(data.member(from, key), 4)) } }
+	let size = data.text_in(from, "resolution", "")
+	data.put(out, "resolution", data.text_of(size))
+	if data.has_name(from, "zone") {
+		let zone = data.member(from, "zone")
+		let round = data.new_object()
+		for key in ["radius", "depth"] { data.put(round, key, _short(data.member(zone, key), 4)) }
+		data.put(round, "follow", data.member(zone, "follow"))
+		if data.has_name(zone, "level") { data.put(round, "level", _short(data.member(zone, "level"), 4)) }
+		data.put(out, "zone", round)
+	}
+	_copy(out, from, ["particles"])
+	return out
+}
+
+fn _id(one: data.Node) -> str = data.text_in(data.member(one, "facts"), "id", "")
+
+fn _section(a: ops.Ask) -> data.Node = _ask("read", data.member(a.around, "map.liqua"))
+
+fn _list(a: ops.Ask) -> data.Node! {
+	if let found = ops.answer(a) {
+		let all = data.new_list()
+		for one in found.items { push(all.items, _summary(one)) }
+		return ops.result(_one("volumes", all))
+	}
+	return _section(a)
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	let id = ops.text_param(a, "id", "")
+	if let found = ops.answer(a) {
+		for one in found.items { if _id(one)==id { return ops.result(data.member(one, "volume")) } }
+		fail("liqua_get: no volume '"+id+"'")
+	}
+	return _section(a)
+}
+
+fn _stored(volumes: data.Node, answer: data.Node) -> data.Node {
+	let section = len(volumes.items)==0 ? data.nothing() : _one("volumes", volumes)
+	return ops.map_part("liqua", section, [], "", answer)
+}
+
+fn _ok() -> data.Node = _one("ok", ops.truth(true))
+
+fn _set(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 {
+		let with = _one("volume", data.member(a.params, "volume"))
+		data.put(with, "who", data.text_of("liqua_set"))
+		return _ask("volume", with)
+	}
+	if len(got)==1 { return _section(a) }
+	var replaced = false
+	let volumes = data.new_list()
+	for one in got[1].items {
+		let same = _id(one)==_id(got[0])
+		replaced = replaced||same
+		push(volumes.items, data.member(same ? got[0] : one, "volume"))
+	}
+	if !replaced {
+		if len(volumes.items)>=_MOST_VOLUMES { fail("liqua_set: at most 32 volumes per map") }
+		push(volumes.items, data.member(got[0], "volume"))
+	}
+	if len(got)==2 { return _ask("check", volumes) }
+	let out = _ok()
+	data.put(out, "replaced", ops.truth(replaced))
+	data.put(out, "volume", _summary(got[0]))
+	return _stored(volumes, out)
+}
+
+fn _delete(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _section(a) }
+	let id = ops.text_param(a, "id", "")
+	let volumes = data.new_list()
+	for one in got[0].items { if _id(one)!=id { push(volumes.items, data.member(one, "volume")) } }
+	if len(volumes.items)==len(got[0].items) { fail("liqua_delete: no volume '"+id+"'") }
+	if len(got)==1 { return _ask("check", volumes) }
+	return _stored(volumes, _ok())
+}
+
+fn _presets(a: ops.Ask) -> data.Node! {
+	if let all = ops.answer(a) { return ops.result(_one("presets", all)) }
+	return _ask("presets", data.nothing())
+}
+
+// ---- runs without a game
+
+// Whole numbers as they are written: a broken one is a mistake, never the next cell.
+fn _count(x: data.Node, least, most: int, field: str) -> int! {
+	var good = x.kind==data.NUMBER&&len(x.text)>0&&len(x.text)<10
+	if good { for i in 0..len(x.text) { if x.text[i]<'0'||x.text[i]>'9' { good = false } } }
+	if !good||int(x.text)<least||int(x.text)>most { fail("liqua_preview: invalid lattice."+field) }
+	return int(x.text)
+}
+
+fn _triple(x: data.Node, bounds: [int], least: int, field: str) -> [int]! {
+	if x.kind!=data.LIST||len(x.items)!=3 { fail("liqua_preview: expected three integers for lattice."+field) }
+	let out: [int] = []
+	for i in 0..3 { push(out, _count(x.items[i], least, bounds[i], field)?) }
+	return out
+}
+
+fn _cell(x: data.Node, size: [int], field: str) -> int! {
+	let at = _triple(x, [size[0]-1, size[1]-1, size[2]-1], 0, field)?
+	return at[0]+size[0]*(at[1]+size[1]*at[2])
+}
+
+// One pulse of pressure in a closed grid.
+fn _lattice(a: ops.Ask) -> data.Node! {
+	let of = data.member(a.params, "lattice")
+	if let ran = ops.answer(a) {
+		let out = data.new_object()
+		_copy(out, ran, ["smoke", "smokeMass"])
+		data.put(out, "solver", data.text_of("D3Q19"))
+		_copy(out, ran, ["steps", "cells", "mass", "density"])
+		data.put(out, "velocity", _shorts(data.member(ran, "velocity"), 4))
+		_copy(out, ran, ["hash"])
+		return ops.result(out)
+	}
+	var alone = of.kind==data.OBJECT
+	for key in ["volume", "id", "seconds", "solver"] { alone = alone&&!ops.has_param(a, key) }
+	if !alone { fail("liqua_preview: supply lattice alone") }
+	let size = _triple(data.member(of, "size"), [128, 128, 128], 1, "size")?
+	let cells = size[0]*size[1]*size[2]
+	let steps = data.has_name(of, "steps") ? _count(data.member(of, "steps"), 0, 256, "steps")? : 8
+	if cells>_MOST_CELLS||cells*steps>_MOST_UPDATES { fail("liqua_preview: lattice exceeds 32768 cells or 1048576 cell updates") }
+	let solid = data.new_list()
+	if data.has_name(of, "solid") {
+		let given = data.member(of, "solid")
+		if given.kind!=data.LIST||len(given.items)>=cells { fail("liqua_preview: lattice.solid must leave fluid cells") }
+		let taken: [bool] = array(cells, false)
+		for one in given.items {
+			let at = _cell(one, size, "solid")?
+			if taken[at] { fail("liqua_preview: duplicate lattice.solid cell") }
+			taken[at] = true
+			push(solid.items, data.number_of(at))
+		}
+	}
+	let source = _cell(data.member(of, "source"), size, "source")?
+	let probe = data.has_name(of, "probe") ? _cell(data.member(of, "probe"), size, "probe")? : source
+	if data.has_name(of, "smoke")&&data.member(of, "smoke").kind!=data.NUMBER { fail("liqua_preview: lattice.smoke must be in [0,1]") }
+	let with = data.new_object()
+	_copy(with, of, ["size", "omega", "density", "smoke"])
+	data.put(with, "steps", data.number_of(steps))
+	data.put(with, "solid", solid)
+	data.put(with, "source", data.number_of(source))
+	data.put(with, "probe", data.number_of(probe))
+	return _ask("lattice", with)
+}
+
+fn _preview(a: ops.Ask) -> data.Node! {
+	if ops.has_param(a, "lattice") { return _lattice(a) }
+	let asked = data.member(a.params, "seconds")
+	let seconds = asked.kind==data.NUMBER ? f64(asked.text) : 1.0
+	if let ran = ops.answer(a) {
+		let out = data.new_object()
+		_copy(out, ran, ["flood", "solver", "surface", "id"])
+		data.put(out, "seconds", sound.digits(amounts.short(seconds, 3)))
+		_copy(out, ran, ["steps", "particles", "emitted", "drained", "lost", "zoneSpawned", "zoneReturned", "frozen"])
+		for key in ["meanY", "maxY"] { data.put(out, key, _short(data.member(ran, key), 4)) }
+		for key in ["extentX", "extentZ"] { data.put(out, key, _shorts(data.member(ran, key), 4)) }
+		data.put(out, "maxSpeed", _short(data.member(ran, "maxSpeed"), 3))
+		data.put(out, "meanTemperature", _short(data.member(ran, "meanTemp"), 1))
+		_copy(out, ran, ["hash"])
+		return ops.result(out)
+	}
+	if !(seconds>=0.0&&seconds<=10.0) { fail("liqua_preview: seconds 0..10") }
+	let with = data.new_object()
+	if ops.has_param(a, "volume") {
+		data.put(with, "volume", data.member(a.params, "volume"))
+	} else {
+		data.put(with, "section", data.member(a.around, "map.liqua"))
+		data.put(with, "id", data.text_of(ops.text_param(a, "id", "")))
+	}
+	if ops.has_param(a, "solver") {
+		let solver = ops.text_param(a, "solver", "")
+		if solver!="flip"&&solver!="pbf"&&solver!="apic" { fail("liqua_preview: unknown solver") }
+		data.put(with, "solver", data.text_of(solver))
+	}
+	data.put(with, "ticks", data.number_of(int(seconds*60.0+0.5)))
+	return _ask("run", with)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "liqua_presets",
+			about: "LIQUA liquid material presets (water, oil, honey, mud, lava) with their solver parameters (viscosity, cohesion, "+
+				"yield speed, temperature behaviour) and the fields a volume's materials[] entry may override.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _presets,
+		},
+		ops.Op {
+			name: "liqua_list",
+			about: "Liquid volumes of the open map (its liqua section): id, materials, container box, counts of fills, emitters and "+
+				"drains, NEREID hand-over and the number of particles the fills create.",
+			schema: @"{""properties"":{}}",
+			needs: "map.liqua",
+			run: _list,
+		},
+		ops.Op {
+			name: "liqua_get",
+			about: "One liquid volume of the open map as full JSON (the format liqua_set takes).",
+			schema: @"{""properties"":{""id"":{""type"":""string""}},""required"":[""id""]}",
+			needs: "map.liqua",
+			run: _get,
+		},
+		ops.Op {
+			name: "liqua_set",
+			about: "Add or replace (by id) a liquid volume in the open map. The volume is validated by the engine parser; on any "+
+				"error nothing changes and the error names the field. Undoable. Example: {\"volume\":{\"id\":\"pool\","+
+				"\"box\":{\"lo\":[0,0,0],\"hi\":[2,1,1]},\"materials\":[{\"preset\":\"water\"}],\"fills\":[{\"lo\":[0,0,0],"+
+				"\"hi\":[0.6,0.6,1]}]}}.",
+			schema: @"{""properties"":{""volume"":{""type"":""object"",""description"":""A LIQUA volume as in the map's liqua.volumes "+
+				@"(docs/liqua.md): id, solver pbf (default), flip or apic (closed water box aligned to h), box {lo,hi}, h, "+
+				@"spacing, substeps, iterations, gravity, ambient, density, materials [{preset, overrides}], fills [{lo,hi,"+
+				@"material,temperature}], emitters [{position,velocity,radius,material,temperature}], drains [{lo,hi}], nereid, "+
+				@"terrain (the game map's ground is a boundary; ignored by the headless preview), bounds box|open (open: no "+
+				@"container walls, the liquid flows over the whole map; box only anchors where fills and emitters start; "+
+				@"neighbour search is hashed so the area is unbounded), limit {lo,hi} (open only: particles leaving it are "+
+				@"removed; default the map's extents), zone {radius, depth, margin, center [x,z], level, follow fixed|camera} "+
+				@"(open only: particles only in a cylinder around center or, in the game view, the camera; filled from the NEREID "+
+				@"water there (the map's nereidWater surfaces) or from level; fills and emitters not allowed; camera zones are "+
+				@"view-only and never touch the simulation), render {radius, resolution auto|full|half, walls (box only), surface "+
+				@"mesh (one closed water tank) or splats (default)}."",""properties"":{""flood"":{""type"":""object"","+
+				@"""description"":""One initially dry NEREID grid. Explicit surfaceId from nereidWater.surfaces, gridCm, optional "+
+				@"originXcm and originZcm, sorted cells [[x,z,groundCm]], ports [{kind:inflow|outflow,x,z,maxCmPerTick}]. Inflow "+
+				@"may specify lipCm and maxIntake. Outflow may specify jetCmPerSec."",""required"":[""surfaceId"",""gridCm"","+
+				@"""cells"",""ports""]},""render"":{""type"":""object"",""properties"":{""surface"":{""type"":""string"","+
+				@"""enum"":[""splats"",""mesh""]}}}}}},""required"":[""volume""]}",
+			needs: "map.liqua",
+			run: _set,
+		},
+		ops.Op {
+			name: "liqua_delete",
+			about: "Remove a liquid volume from the open map by id. Undoable.",
+			schema: @"{""properties"":{""id"":{""type"":""string""}},""required"":[""id""]}",
+			needs: "map.liqua",
+			run: _delete,
+		},
+		ops.Op {
+			name: "liqua_preview",
+			about: "Run one liquid volume headless for some seconds (default 1, at most 10; 60 ticks per second) with its emitters "+
+				"and drains, without touching the map or a running game. Reports particles, emitted, drained, frozen (solid "+
+				"lava), mean and max height, horizontal extent, max speed, mean temperature and a state hash (equal hashes = "+
+				"identical result in the deterministic numeric mode); lost = particles that left an open volume's limit; "+
+				"zoneSpawned / zoneReturned = a zone volume filled from its level / given back. Pass id (a map volume) or volume "+
+				"(unsaved JSON). Use solver flip or apic for a short preview of a closed water box with dimensions aligned to h. "+
+				"Alternatively pass lattice alone to probe flow from one pressure pulse in a sealed D3Q19 grid, with static "+
+				"obstacles, up to 32768 cells and 1048576 updates. Returns mass, density and velocity.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""volume"":{""type"":""object"",""description"":""A LIQUA volume "+
+				@"as in the map's liqua.volumes (docs/liqua.md): id, solver pbf (default), flip or apic (closed water box aligned "+
+				@"to h), box {lo,hi}, h, spacing, substeps, iterations, gravity, ambient, density, materials [{preset, "+
+				@"overrides}], fills [{lo,hi,material,temperature}], emitters [{position,velocity,radius,material,temperature}], "+
+				@"drains [{lo,hi}], nereid, terrain (the game map's ground is a boundary; ignored by the headless preview), "+
+				@"bounds box|open (open: no container walls, the liquid flows over the whole map; box only anchors where fills "+
+				@"and emitters start; neighbour search is hashed so the area is unbounded), limit {lo,hi} (open only: particles "+
+				@"leaving it are removed; default the map's extents), zone {radius, depth, margin, center [x,z], level, follow "+
+				@"fixed|camera} (open only: particles only in a cylinder around center or, in the game view, the camera; filled "+
+				@"from the NEREID water there (the map's nereidWater surfaces) or from level; fills and emitters not allowed; "+
+				@"camera zones are view-only and never touch the simulation), render {radius, resolution auto|full|half, walls "+
+				@"(box only), surface mesh (one closed water tank) or splats (default)}."","+
+				@"""properties"":{""flood"":{""type"":""object"",""description"":""One initially dry NEREID grid. Explicit "+
+				@"surfaceId from nereidWater.surfaces, gridCm, optional originXcm and originZcm, sorted cells [[x,z,groundCm]], "+
+				@"ports [{kind:inflow|outflow,x,z,maxCmPerTick}]. Inflow may specify lipCm and maxIntake. Outflow may specify "+
+				@"jetCmPerSec."",""required"":[""surfaceId"",""gridCm"",""cells"",""ports""]},""render"":{""type"":""object"","+
+				@"""properties"":{""surface"":{""type"":""string"",""enum"":[""splats"",""mesh""]}}}}},"+
+				@"""solver"":{""type"":""string"",""enum"":[""pbf"",""flip"",""apic""]},""seconds"":{""type"":""number"","+
+				@"""minimum"":0,""maximum"":10},""lattice"":{""type"":""object"",""description"":""Closed D3Q19 pressure pulse. "+
+				@"Coordinates are zero-based cells."",""required"":[""size"",""source""],"+
+				@"""properties"":{""size"":{""type"":""array"",""items"":{""type"":""integer"",""minimum"":1,""maximum"":128},"+
+				@"""minItems"":3,""maxItems"":3},""source"":{""type"":""array"",""items"":{""type"":""integer"",""minimum"":0},"+
+				@"""minItems"":3,""maxItems"":3},""probe"":{""type"":""array"",""items"":{""type"":""integer"",""minimum"":0},"+
+				@"""minItems"":3,""maxItems"":3},""solid"":{""type"":""array"",""items"":{""type"":""array"","+
+				@"""items"":{""type"":""integer"",""minimum"":0},""minItems"":3,""maxItems"":3}},""steps"":{""type"":""integer"","+
+				@"""minimum"":0,""maximum"":256},""omega"":{""type"":""number"",""exclusiveMinimum"":0,""maximum"":1},"+
+				@"""smoke"":{""type"":""number"",""minimum"":0,""maximum"":1,""description"":""Passive smoke mass at source. "+
+				@"Reports smoke at probe and total smokeMass.""},""density"":{""type"":""number"",""minimum"":0.5,"+
+				@"""maximum"":1.5}}}}}",
+			needs: "map.liqua",
+			run: _preview,
+		},
+	]
+}

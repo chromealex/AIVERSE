@@ -1,0 +1,25 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, viewport-fit=cover">
+<style>html, body { margin: 0 } canvas { position: absolute; left: 20.5px; top: 30px; width: 400px; height: 300px; }</style>
+<script>
+  // Before the engine: the registry of the shell, a plugin with every kind of answer, played pads and a played voice.
+  window.nemiLog = [];
+  window.NemiPlugins = { plugins: {}, queue: [], register: function (n, i) { this.plugins[n] = i; }, emit: function (p, e, d) { this.queue.push([p, e, d]); } };
+  NemiPlugins.register('shop', {
+    products: function (a) { return { got: a, n: 1 }; }, later: function () { return new Promise(function (r) { setTimeout(function () { r('soon'); }, 30); }); },
+    nothing: function () {}, throws: function () { throw new Error('no money'); }, refuses: function () { return Promise.reject('closed'); } });
+  NemiPlugins.emit('shop', 'early', { a: [1, 'ш'] });
+  window.nemiPads = [null, { connected: true, mapping: 'standard', buttons: Array.from({ length: 17 }, function (_, i) { return { value: i % 3 ? 0 : i / 16 }; }), axes: [0.25, -0.5, 1],
+    vibrationActuator: { playEffect: function (k, o) { nemiLog.push('motors ' + k + ' ' + [o.startDelay, o.duration, o.strongMagnitude, o.weakMagnitude]); return Promise.reject('busy'); }, reset: function () { nemiLog.push('motors reset'); } } }, null, null];
+  navigator.getGamepads = function () { return nemiPads; };
+  navigator.vibrate = function (p) { nemiLog.push('vibrate ' + Array.from(typeof p === 'number' ? [p] : p)); return true; };
+  Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 });
+  Object.defineProperty(window, 'speechSynthesis', { value: { speak: function (u) { nemiLog.push('speak ' + u.text + '|' + u.lang); }, cancel: function () { nemiLog.push('cancel'); } } });
+  window.SpeechSynthesisUtterance = function (t) { this.text = t; this.lang = ''; };
+  window.open = function (u, n, f) { nemiLog.push('open ' + [u, n, f]); };
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText: function (t) { nemiLog.push('copied ' + t); return Promise.reject(new Error('no')); } } });
+</script></head>
+<body><canvas id="canvas" tabindex="-1"></canvas>
+<script>var Module = { canvas: document.getElementById('canvas'), print: function (t) { nemiLog.push(t); }, printErr: function (t) { console.warn(t); } };</script>
+{{{ SCRIPT }}}
+</body></html>
