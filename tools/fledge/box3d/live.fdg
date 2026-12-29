@@ -1,0 +1,376 @@
+use access
+use bodies
+use defs
+use hulls
+use joints
+use maths
+use movers
+use probes
+use shapes
+use types
+use worlds
+
+// Random calls of the public functions between two steps, and what the world tells after a step
+struct Live { kind: int, step: int }
+fn seen_pair(a: types.ShapeId, b: types.ShapeId) -> bool { return (a.index1+b.index1)%7!=0 }
+fn holds(a: types.ShapeId, b: types.ShapeId, normal: vec3) -> bool { return (a.index1+b.index1)%5!=0||normal.y>0.5||normal.y< -0.5 }
+fn new_live(kind: int) -> Live { return Live { kind, step: 0 } }
+
+fn pick(n: int) -> int { return int(probes.rnd(0.0, f32(n)-0.01)) }
+fn at(s: f32) -> vec3 {
+	let x = probes.rnd(-s, s)
+	let y = probes.rnd(0.0, s)
+	let z = probes.rnd(-s, s)
+	return vec3(x, y, z)
+}
+
+fn change_kind(s: probes.Scene, l: Live, id: types.JointId) {
+	let r = pick(24)
+	if l.kind==0 { access.change_distance_joint(s.world, id, r) }
+	if l.kind==1 { access.change_motor_joint(s.world, id, r) }
+	if l.kind==2 { access.change_mover_joint(s.world, id, r) }
+	if l.kind==3 { access.change_pogo_joint(s.world, id, r) }
+	if l.kind==5 { access.change_parallel_joint(s.world, id, r) }
+	if l.kind==6 { access.change_prismatic_joint(s.world, id, r) }
+	if l.kind==7 { access.change_revolute_joint(s.world, id, r) }
+	if l.kind==8 { access.change_spherical_joint(s.world, id, r) }
+	if l.kind==9 { access.change_weld_joint(s.world, id, r) }
+	if l.kind==10 { access.change_wheel_joint(s.world, id, r) }
+}
+fn look_kind(s: probes.Scene, l: Live, id: types.JointId, k: probes.Hash) {
+	if l.kind==0 { access.look_distance_joint(s.world, id, k) }
+	if l.kind==1 { access.look_motor_joint(s.world, id, k) }
+	if l.kind==2 { access.look_mover_joint(s.world, id, k) }
+	if l.kind==3 { access.look_pogo_joint(s.world, id, k) }
+	if l.kind==5 { access.look_parallel_joint(s.world, id, k) }
+	if l.kind==6 { access.look_prismatic_joint(s.world, id, k) }
+	if l.kind==7 { access.look_revolute_joint(s.world, id, k) }
+	if l.kind==8 { access.look_spherical_joint(s.world, id, k) }
+	if l.kind==9 { access.look_weld_joint(s.world, id, k) }
+	if l.kind==10 { access.look_wheel_joint(s.world, id, k) }
+}
+
+fn act(s: probes.Scene, l: Live) {
+	let w = s.world
+	for _i in 0..2 {
+		let op = pick(20)
+		if probes.R.trace { print($" op {op}") }
+		let n = len(s.bodies)
+		if n<3 { return }
+		let bi = 1+pick(n-1)
+		let b = s.bodies[bi]
+		if op==0 {
+			let d = defs.default_body_def()
+			d.type = pick(8)==0 ? 1 : 2
+			d.position = at(6.0)
+			d.linear_velocity = probes.any3()
+			d.is_bullet = pick(5)==0
+			let c = bodies.create_body(w, d)
+			push(s.bodies, c)
+			let e = defs.default_shape_def()
+			e.enable_sensor_events = true
+			e.enable_contact_events = true
+			e.is_sensor = pick(3)==0
+			let h = pick(2)==0 ? hulls.make_box_hull(0.5, 0.4, 0.3) : s.hulls[pick(3)]
+			push(s.shapes, shapes.create_hull_shape(w, c, e, h))
+		} else if op==1&&n>5 {
+			bodies.destroy_body(w, b)
+			s.bodies[bi] = s.bodies[n-1]
+			pop(s.bodies)
+		} else if op==2 {
+			let j = 3.0*probes.any3()
+			bodies.body_apply_linear_impulse(w, b, 100.0*j, bodies.body_get_position(w, b)+vec3(0.1, 0.0, 0.0), pick(2)==0)
+		} else if op==3 {
+			let p = at(6.0)
+			bodies.body_set_transform(w, b, p, probes.qr())
+		} else if op==4 {
+			bodies.body_set_type(w, b, pick(3))
+		} else if op==5 {
+			if bodies.body_is_enabled(w, b) { bodies.body_disable(w, b) } else { bodies.body_enable(w, b) }
+		} else if op==6&&len(s.joints)>0 {
+			let ji = pick(len(s.joints))
+			let j = s.joints[ji]
+			if worlds.joint_is_valid(w, j)&&pick(4)==0 { joints.destroy_joint(w, j, pick(2)==0) }
+		} else if op<=8 {
+			access.change_body(w, b, pick(access.CHANGES_BODY))
+		} else if op<=10&&len(s.shapes)>0 {
+			let q = s.shapes[pick(len(s.shapes))]
+			if worlds.shape_is_valid(w, q) { access.change_shape(w, q, pick(access.CHANGES_SHAPE)) }
+		} else if op<=13&&len(s.joints)>0 {
+			let j = s.joints[pick(len(s.joints))]
+			if worlds.joint_is_valid(w, j) {
+				if pick(3)==0 { access.change_joint(w, j, pick(access.CHANGES_JOINT)) } else { change_kind(s, l, j) }
+			}
+		} else if op==14&&probes.R.scene!=26 {
+			var e = joints.default_explosion_def()
+			e.position = at(5.0)
+			e.radius = 3.0
+			e.falloff = 1.0
+			e.impulse_per_area = 500.0
+			worlds.world_explode(w, e)
+		} else if op==15 {
+			let c = s.bodies[1+pick(n-1)]
+			if c.index1!=b.index1&&l.kind==9 {
+				var d = joints.default_weld_joint_def()
+				d.base.body_id_a = b
+				d.base.body_id_b = c
+				d.linear_hertz = 2.0
+				push(s.joints, joints.create_weld_joint(w, d))
+			}
+		} else if op==16 {
+			bodies.body_set_motion_locks(w, b, types.MotionLocks { linear_x: pick(4)==0, linear_y: false, linear_z: false, angular_x: pick(3)==0, angular_y: pick(3)==0, angular_z: pick(3)==0 })
+		} else if op==17 {
+			let p = at(6.0)
+			bodies.body_set_target_transform(w, b, types.Transform { p, q: probes.qr() }, 0.5, true)
+		} else if op==18&&len(s.shapes)>0 {
+			let q = s.shapes[pick(len(s.shapes))]
+			if worlds.shape_is_valid(w, q) {
+				let r = pick(4)
+				if r==0 { shapes.shape_set_sphere(w, q, types.Sphere { center: vec3(0.0, 0.0, 0.0), radius: 0.4 }) }
+				if r==1 { shapes.shape_set_capsule(w, q, types.Capsule { center1: vec3(0.0, 0.0, 0.0), center2: vec3(0.0, 0.5, 0.0), radius: 0.4 }) }
+				if r==2 { shapes.shape_set_hull(w, q, s.hulls[1]) }
+				if r==3 { shapes.shape_set_filter(w, q, types.Filter { category_bits: 2, mask_bits: u64(pick(4)+1), group_index: pick(3)-1 }, pick(2)==0) }
+			}
+		} else if op==19&&len(s.shapes)>5 {
+			let si = pick(len(s.shapes))
+			let q = s.shapes[si]
+			if worlds.shape_is_valid(w, q) {
+				if pick(3)==0 { shapes.destroy_shape(w, q, true) }
+			} else {
+				s.shapes[si] = s.shapes[len(s.shapes)-1]
+				pop(s.shapes)
+			}
+		}
+	}
+}
+
+fn stats(k: probes.Hash, t: types.TreeStats) {
+	probes.whole(k, t.node_visits)
+	probes.whole(k, t.leaf_visits)
+}
+
+fn on_ray(k: probes.Hash, id: types.ShapeId, point: vec3, normal: vec3, fraction: f32, triangle: int, child: int, nearest: bool) -> f32 {
+	probes.whole(k, id.index1)
+	probes.vector(k, point)
+	probes.vector(k, normal)
+	probes.whole(k, triangle)
+	probes.whole(k, child)
+	return nearest||fraction>0.5 ? fraction : 1.0
+}
+fn on_shape(k: probes.Hash, id: types.ShapeId) -> bool {
+	probes.whole(k, id.index1)
+	return true
+}
+fn on_planes(k: probes.Hash, planes: [types.CollisionPlane], id: types.ShapeId, found: [types.PlaneResult], count: int) -> bool {
+	probes.whole(k, id.index1)
+	for i in 0..count {
+		probes.vector(k, found[i].plane.normal)
+		probes.number(k, found[i].plane.offset)
+		if len(planes)<16 { push(planes, types.CollisionPlane { plane: found[i].plane, push_limit: 1000.0, push_: 0.0, clip_velocity: true }) }
+	}
+	return true
+}
+
+fn look(s: probes.Scene, l: Live) -> u64 {
+	let w = s.world
+	let k = probes.Hash { h: 77 }
+	l.step += 1
+	probes.tell("events")
+	let ce = worlds.world_get_contact_events(w)
+	probes.whole(k, ce.begin_count)
+	for i in 0..ce.begin_count {
+		let e = ce.begin_events[i]
+		probes.whole(k, e.shape_id_a.index1)
+		probes.whole(k, e.shape_id_b.index1)
+		probes.whole(k, e.contact_id.index1)
+	}
+	probes.whole(k, ce.end_count)
+	for i in 0..ce.end_count {
+		let e = ce.end_events[i]
+		probes.whole(k, e.shape_id_a.index1)
+		probes.whole(k, e.shape_id_b.index1)
+	}
+	probes.whole(k, ce.hit_count)
+	for i in 0..ce.hit_count {
+		let e = ce.hit_events[i]
+		probes.vector(k, e.point)
+		probes.vector(k, e.normal)
+		probes.number(k, e.approach_speed)
+	}
+	probes.tell("sensors")
+	let se = worlds.world_get_sensor_events(w)
+	probes.whole(k, se.begin_count)
+	for i in 0..se.begin_count {
+		probes.whole(k, se.begin_events[i].sensor_shape_id.index1)
+		probes.whole(k, se.begin_events[i].visitor_shape_id.index1)
+	}
+	probes.whole(k, se.end_count)
+	for i in 0..se.end_count {
+		probes.whole(k, se.end_events[i].sensor_shape_id.index1)
+		probes.whole(k, se.end_events[i].visitor_shape_id.index1)
+	}
+	probes.tell("moves")
+	let be = worlds.world_get_body_events(w)
+	probes.whole(k, be.move_count)
+	for i in 0..be.move_count {
+		let e = be.move_events[i]
+		probes.whole(k, e.body_id.index1)
+		probes.pose(k, e.transform)
+		probes.yes(k, e.fell_asleep)
+	}
+	probes.tell("joint events")
+	let je = worlds.world_get_joint_events(w)
+	probes.whole(k, je.count)
+	for i in 0..je.count { probes.whole(k, je.joint_events[i].joint_id.index1) }
+	probes.tell("all the getters")
+	access.look_world(w, k)
+	let n = len(s.bodies)
+	probes.tell("body")
+	access.look_body(w, s.bodies[l.step%n], k)
+	if len(s.shapes)>0 {
+		let q = s.shapes[l.step%len(s.shapes)]
+		if worlds.shape_is_valid(w, q) { access.look_shape(w, q, k) }
+	}
+	if len(s.joints)>0 {
+		let j = s.joints[l.step%len(s.joints)]
+		if worlds.joint_is_valid(w, j) {
+			access.look_joint(w, j, k)
+			look_kind(s, l, j, k)
+		}
+	}
+	probes.tell("contacts")
+	let data = map(range(0, 16), _i => types.new_contact_data())
+	let got = bodies.body_get_contact_data(w, s.bodies[l.step%n], data, 16)
+	probes.whole(k, got)
+	for i in 0..got {
+		probes.whole(k, data[i].manifold_count)
+		for j in 0..data[i].manifold_count {
+			let m = data[i].manifolds[j]
+			probes.vector(k, m.normal)
+			for p in 0..m.point_count {
+				probes.number(k, m.points[p].total_normal_impulse)
+				probes.number(k, m.points[p].separation)
+				probes.whole(k, m.points[p].feature_id)
+			}
+		}
+	}
+	probes.tell("queries")
+	let from = at(6.0)
+	let to = at(6.0)-vec3(0.0, 6.0, 0.0)
+	let f = defs.default_query_filter()
+	let r = worlds.world_cast_ray_closest(w, from, to, f)
+	probes.yes(k, r.hit)
+	if r.hit {
+		probes.whole(k, r.shape_id.index1)
+		probes.number(k, r.fraction)
+		probes.vector(k, r.point)
+		probes.vector(k, r.normal)
+	}
+	probes.tell("ray")
+	stats(k, worlds.world_cast_ray(w, from, to, f, (id, point, normal, fraction, _material, triangle, child) => on_ray(k, id, point, normal, fraction, triangle, child, false)))
+	let area = types.AABB { lower_bound: from-vec3(1.0, 1.0, 1.0), upper_bound: from+vec3(1.0, 1.5, 1.0) }
+	probes.tell("area")
+	stats(k, worlds.world_overlap_aabb(w, area, f, id => on_shape(k, id)))
+	let ball = types.ShapeProxy { points: [vec3(0.0, 0.0, 0.0), vec3(0.3, 0.2, 0.0)], count: 2, radius: 0.5 }
+	probes.tell("ball")
+	stats(k, worlds.world_overlap_shape(w, from, ball, f, id => on_shape(k, id)))
+	probes.tell("cast")
+	stats(k, worlds.world_cast_shape(w, from, ball, to, f, (id, point, normal, fraction, _material, triangle, child) => on_ray(k, id, point, normal, fraction, triangle, child, true)))
+	let walker = types.Capsule { center1: vec3(0.0, 0.0, 0.0), center2: vec3(0.0, 1.0, 0.0), radius: 0.4 }
+	probes.tell("mover")
+	probes.number(k, worlds.world_cast_mover(w, from, walker, to, f, _id => true))
+	probes.tell("planes")
+	let planes: [types.CollisionPlane] = []
+	worlds.world_collide_mover(w, from, walker, f, (id, found, count) => on_planes(k, planes, id, found, count))
+	probes.tell("solved")
+	let solved = movers.solve_planes(vec3(0.1, 0.0, 0.0), planes, len(planes))
+	probes.vector(k, solved.delta)
+	probes.whole(k, solved.iteration_count)
+	probes.vector(k, movers.clip_vector(vec3(1.0, -1.0, 0.5), planes, len(planes)))
+	return k.h
+}
+
+fn text_sum(k: probes.Hash, t: str) {
+	if probes.R.trace { print($"   '{t}'") }
+	for i in 0..len(t) { k.h = (k.h^u64(t[i]))*1099511628211 }
+}
+fn colour(k: probes.Hash, kind: int, c: int) {
+	probes.whole(k, kind)
+	probes.whole(k, c)
+}
+fn on_shape_drawn(k: probes.Hash, u: u64, t: types.Transform, c: int) {
+	colour(k, 1, c)
+	probes.whole(k, int(u))
+	probes.pose(k, t)
+}
+fn on_segment(k: probes.Hash, p: vec3, q: vec3, c: int) {
+	colour(k, 2, c)
+	probes.vector(k, p)
+	probes.vector(k, q)
+}
+fn on_transform(k: probes.Hash, t: types.Transform) {
+	probes.whole(k, 3)
+	probes.pose(k, t)
+}
+fn on_point(k: probes.Hash, p: vec3, size: f32, c: int) {
+	colour(k, 4, c)
+	probes.vector(k, p)
+	probes.number(k, size)
+}
+fn on_ball(k: probes.Hash, p: vec3, r: f32, c: int, a: f32) {
+	on_point(k, p, r, c)
+	probes.number(k, a)
+}
+fn on_capsule(k: probes.Hash, p: vec3, q: vec3, r: f32, c: int, a: f32) {
+	on_segment(k, p, q, c)
+	probes.number(k, r)
+	probes.number(k, a)
+}
+fn on_bounds(k: probes.Hash, b: types.AABB, c: int) { on_segment(k, b.lower_bound, b.upper_bound, c) }
+fn on_box(k: probes.Hash, e: vec3, t: types.Transform, c: int) {
+	colour(k, 5, c)
+	probes.vector(k, e)
+	probes.pose(k, t)
+}
+fn on_text(k: probes.Hash, p: vec3, t: str, c: int) {
+	colour(k, 6, c)
+	probes.vector(k, p)
+	text_sum(k, t)
+}
+
+// Everything that the world draws, each step with other wishes
+fn drawn(s: probes.Scene, l: Live) -> u64 {
+	let k = probes.Hash { h: 99 }
+	probes.tell("drawing")
+	let d = defs.default_debug_draw()
+	d.draw_shape_fcn = (u, t, c) => on_shape_drawn(k, u, t, c)
+	d.draw_segment_fcn = (p, q, c) => on_segment(k, p, q, c)
+	d.draw_transform_fcn = t => on_transform(k, t)
+	d.draw_point_fcn = (p, r, c) => on_point(k, p, r, c)
+	d.draw_sphere_fcn = (p, r, c, a) => on_ball(k, p, r, c, a)
+	d.draw_capsule_fcn = (p, q, r, c, a) => on_capsule(k, p, q, r, c, a)
+	d.draw_bounds_fcn = (b, c) => on_bounds(k, b, c)
+	d.draw_box_fcn = (e, t, c) => on_box(k, e, t, c)
+	d.draw_string_fcn = (p, t, c) => on_text(k, p, t, c)
+	let w = l.step*40503
+	let r: f32 = l.step%5==0 ? 4.0 : 500.0
+	d.drawing_bounds = types.AABB { lower_bound: vec3(-r, -r, -r), upper_bound: vec3(r, r, r) }
+	d.force_scale = 0.5
+	d.joint_scale = 1.5
+	d.draw_shapes = w>>0&1==1
+	d.draw_joints = w>>1&1==1
+	d.draw_joint_extras = w>>2&1==1
+	d.draw_bounds = w>>3&1==1
+	d.draw_mass = w>>4&1==1
+	d.draw_sleep = w>>5&1==1
+	d.draw_body_names = w>>6&1==1
+	d.draw_contacts = w>>7&1==1
+	d.draw_anchor_a = w>>8&1==1
+	d.draw_graph_colors = w>>9&1==1
+	d.draw_contact_features = w>>10&1==1
+	d.draw_contact_normals = w>>11&1==1
+	d.draw_contact_forces = w>>12&1==1
+	d.draw_islands = w>>13&1==1
+	worlds.world_draw(s.world, d, l.step%7==0 ? u64(2) : u64(18446744073709551615))
+	return k.h
+}

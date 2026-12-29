@@ -1,0 +1,124 @@
+Box3D functions that the engine calls (Fledge port branch, 2026-12-29), number of calls, files
+b3Body_ApplyAngularImpulse: engine/fluid/LiquaBox3D.h 
+b3Body_ApplyForceToCenter: engine/physics/Scene.cpp 
+b3Body_ApplyLinearImpulse: engine/physics/Scene.cpp engine/physics/SceneSweep.cpp 
+b3Body_ApplyLinearImpulseToCenter: engine/fluid/LiquaBox3D.h engine/physics/Scene.cpp engine/physics/World.cpp 
+b3Body_ApplyTorque: engine/physics/Scene.cpp 
+b3Body_GetAngularVelocity: engine/physics/Character.cpp engine/physics/Scene.cpp engine/physics/SceneSweep.cpp engine/physics/World.cpp 
+b3Body_GetContactCapacity: engine/world/PhysisSnowBox3D.h 
+b3Body_GetContactData: engine/physics/Scene.cpp engine/world/PhysisSnowBox3D.h 
+b3Body_GetGravityScale: engine/physics/PhysisBox3D.h 
+b3Body_GetLinearVelocity: engine/physics/Character.cpp engine/physics/Scene.cpp engine/physics/SceneSweep.cpp engine/physics/World.cpp 
+b3Body_GetLocalCenter: engine/physics/SceneSweep.cpp 
+b3Body_GetMass: apps/place/PlaceServer.cpp engine/physics/PhysisBox3D.h engine/physics/PolarisBox3D.h engine/physics/Scene.cpp engine/physics/SceneSweep.cpp 
+b3Body_GetMassData: engine/physics/Scene.cpp 
+b3Body_GetPosition: engine/fluid/LiquaBox3D.h engine/physics/Character.cpp engine/physics/Scene.cpp engine/physics/World.cpp examples/physics/main.cpp libraries/include/nemilib/animation/PhysicsRagdollBridge.h 
+b3Body_GetRotation: engine/fluid/LiquaBox3D.h engine/physics/Scene.cpp engine/physics/World.cpp libraries/include/nemilib/animation/PhysicsRagdollBridge.h 
+b3Body_GetShapeCount: engine/physics/World.cpp 
+b3Body_GetShapes: apps/place/PlaceServer.cpp engine/audio/contact/PhysicsSound.cpp engine/physics/Scene.cpp engine/physics/SceneSweep.cpp engine/physics/World.cpp 
+b3Body_GetTransform: engine/physics/Scene.cpp engine/physics/Scene.h engine/physics/SceneFile.cpp engine/physics/SceneSweep.cpp examples/physics/main.cpp 
+b3Body_GetType: engine/physics/Character.cpp 
+b3Body_GetUserData: engine/physics/Scene.cpp 
+b3Body_GetWorldCenter: engine/physics/Character.cpp engine/physics/Scene.cpp engine/world/PhysisSnowBox3D.h 
+b3Body_GetWorldInverseRotationalInertia: engine/physics/SceneSweep.cpp 
+b3Body_GetWorldPointVelocity: engine/physics/Character.cpp engine/physics/Scene.cpp 
+b3Body_IsAwake: engine/physics/Scene.cpp engine/physics/World.cpp 
+b3Body_IsEnabled: engine/physics/Scene.cpp engine/physics/SceneSweep.cpp 
+b3Body_IsValid: engine/physics/PhysisBox3D.h engine/physics/Scene.cpp engine/physics/World.cpp 
+b3Body_SetAngularVelocity: engine/physics/Scene.cpp engine/physics/SceneSweep.cpp 
+b3Body_SetAwake: engine/physics/Scene.cpp engine/physics/SceneSweep.cpp 
+b3Body_SetLinearVelocity: engine/physics/Scene.cpp engine/physics/SceneSweep.cpp 
+b3Body_SetMassData: engine/physics/Scene.cpp 
+b3Body_SetTargetTransform: engine/physics/Scene.cpp 
+b3Body_SetTransform: engine/physics/Scene.cpp engine/physics/SceneSweep.cpp 
+b3ClipVector: engine/physics/Character.cpp 
+b3ComputeCosSin: engine/physics/SceneSweep.cpp 
+b3Contact_GetData: engine/physics/Scene.cpp 
+b3Contact_IsValid: engine/physics/Scene.cpp 
+b3CreateBody: engine/physics/Scene.cpp engine/physics/World.cpp 
+b3CreateCapsuleShape: engine/physics/Scene.cpp engine/physics/World.cpp 
+b3CreateDistanceJoint: engine/physics/SceneFile.cpp 
+b3CreateHullShape: engine/physics/Scene.cpp engine/physics/World.cpp 
+b3CreateMesh: engine/physics/Scene.cpp 
+b3CreateMeshShape: engine/physics/Scene.cpp 
+b3CreatePlayer: engine/physics/World.cpp 
+b3CreatePrismaticJoint: engine/physics/SceneFile.cpp 
+b3CreateRecording: engine/physics/World.cpp 
+b3CreateRevoluteJoint: engine/physics/SceneFile.cpp 
+b3CreateSphereShape: engine/physics/Scene.cpp engine/physics/World.cpp 
+b3CreateSphericalJoint: engine/physics/SceneFile.cpp 
+b3CreateWeldJoint: engine/physics/Scene.h engine/physics/SceneFile.cpp 
+b3CreateWorld: engine/physics/Scene.cpp engine/physics/World.cpp 
+b3DefaultBodyDef: engine/physics/Scene.cpp engine/physics/World.cpp 
+b3DefaultDistanceJointDef: engine/physics/SceneFile.cpp 
+b3DefaultPrismaticJointDef: engine/physics/SceneFile.cpp 
+b3DefaultRevoluteJointDef: engine/physics/SceneFile.cpp 
+b3DefaultShapeDef: engine/physics/Scene.cpp engine/physics/World.cpp 
+b3DefaultSphericalJointDef: engine/physics/SceneFile.cpp 
+b3DefaultWeldJointDef: engine/physics/Scene.h engine/physics/SceneFile.cpp 
+b3DefaultWorldDef: engine/physics/Scene.cpp engine/physics/World.cpp 
+b3DestroyBody: engine/physics/Scene.cpp 
+b3DestroyJoint: engine/physics/Scene.cpp engine/physics/Scene.h 
+b3DestroyMesh: engine/physics/Scene.cpp 
+b3DestroyPlayer: engine/physics/World.cpp 
+b3DestroyRecording: engine/physics/World.cpp 
+b3DestroyWorld: engine/physics/Scene.cpp engine/physics/World.cpp 
+b3Distance: libraries/include/nemilib/world/PolarisHost.h 
+b3DotQuat: engine/physics/Character.cpp 
+b3GetLengthUnitsPerMeter: engine/physics/Scene.cpp 
+b3GetSweepTransform: engine/physics/SceneSweep.cpp 
+b3InvMulWorldTransforms: engine/physics/Scene.h 
+b3IsValidQuat: engine/physics/Character.cpp engine/view/game/caverns/TerraWeaveCavernsNativeCheckpoint.h engine/view/game/caverns/TerraWeaveCavernsPlanetMotorBridge.h engine/world/TerraWeaveCavernsPlanetPhysics.h 
+b3Joint_IsValid: engine/physics/Scene.cpp engine/physics/Scene.h engine/physics/World.cpp 
+b3Length: engine/audio/contact/PhysicsSound.cpp engine/view/game/DeformationMesh.cpp 
+b3MakeBoxHull: engine/physics/Scene.cpp engine/physics/World.cpp 
+b3MakeQuatFromAxisAngle: engine/physics/Character.cpp engine/physics/SceneFile.h engine/view/game/DeformationMesh.cpp engine/world/TerraWeaveFallenPhysics.h 
+b3MakeQuatFromMatrix: engine/view/game/caverns/TerraWeaveCavernsPlanetMotorBridge.h engine/world/TerraWeaveCavernsPlanetPhysics.h 
+b3Neg: engine/audio/contact/PhysicsSound.cpp 
+b3Normalize: engine/view/game/DeformationMesh.cpp 
+b3NormalizeQuat: engine/physics/Character.cpp engine/view/game/caverns/TerraWeaveCavernsPlanetMotorBridge.h engine/world/TerraWeaveCavernsPlanetPhysics.h 
+b3RecPlayer_GetBodyCount: engine/physics/World.cpp 
+b3RecPlayer_GetBodyId: engine/physics/World.cpp 
+b3RecPlayer_GetWorldId: engine/physics/World.cpp 
+b3Recording_GetData: engine/physics/World.cpp 
+b3Recording_GetSize: engine/physics/World.cpp 
+b3RotateVector: engine/physics/Character.cpp engine/physics/Scene.cpp engine/view/game/DeformationMesh.cpp engine/view/game/caverns/TerraWeaveCavernsPlanetMotorBridge.h 
+b3ShapeDistance: engine/physics/SceneSweep.cpp 
+b3Shape_CanSweepMeshPair: engine/physics/SceneSweep.cpp 
+b3Shape_EnableContactEvents: engine/physics/Scene.cpp 
+b3Shape_EnableMeshPairs: engine/physics/Scene.cpp 
+b3Shape_GetAABB: engine/physics/SceneSweep.cpp 
+b3Shape_GetBody: engine/physics/Character.cpp engine/physics/Scene.cpp engine/physics/SceneSweep.cpp engine/world/PhysisSnowBox3D.h 
+b3Shape_GetCapsule: engine/audio/contact/PhysicsSound.cpp 
+b3Shape_GetDensity: apps/place/PlaceServer.cpp 
+b3Shape_GetFilter: engine/physics/Character.cpp engine/physics/SceneSweep.cpp 
+b3Shape_GetFriction: apps/place/PlaceServer.cpp engine/physics/SceneSweep.cpp 
+b3Shape_GetHull: engine/audio/contact/PhysicsSound.cpp 
+b3Shape_GetMesh: engine/audio/contact/PhysicsSound.cpp 
+b3Shape_GetMeshGuardProxy: engine/physics/Scene.cpp engine/physics/SceneSweep.cpp 
+b3Shape_GetRestitution: engine/physics/SceneSweep.cpp 
+b3Shape_GetSphere: engine/audio/contact/PhysicsSound.cpp 
+b3Shape_GetType: engine/audio/contact/PhysicsSound.cpp engine/physics/Scene.cpp 
+b3Shape_IsSensor: engine/physics/Character.cpp engine/physics/Scene.cpp engine/physics/SceneSweep.cpp engine/world/PhysisSnowBox3D.h 
+b3Shape_IsValid: engine/physics/Scene.cpp engine/physics/World.cpp engine/world/PhysisSnowBox3D.h 
+b3Shape_SetCapsule: engine/physics/Scene.cpp 
+b3Shape_SetMesh: engine/physics/Scene.cpp 
+b3SolvePlanes: engine/physics/Character.cpp 
+b3Sub: engine/audio/contact/PhysicsSound.cpp engine/physics/Scene.cpp 
+b3TimeOfImpact: engine/physics/SceneSweep.cpp 
+b3World_CastMover: engine/physics/Character.cpp 
+b3World_CastRay: engine/physics/Character.cpp engine/physics/Scene.cpp 
+b3World_CastShape: engine/physics/Scene.cpp 
+b3World_CollideMover: engine/physics/Character.cpp 
+b3World_GetBodyEvents: engine/physics/Scene.cpp 
+b3World_GetContactEvents: engine/physics/Scene.cpp 
+b3World_GetGravity: engine/physics/PhysisBox3D.h 
+b3World_GetRestitutionThreshold: engine/physics/SceneSweep.cpp 
+b3World_GetSensorEvents: engine/physics/Scene.cpp 
+b3World_IsValid: engine/physics/Character.cpp engine/physics/Scene.cpp engine/physics/World.cpp 
+b3World_OverlapAABB_Static: engine/physics/SceneSweep.cpp 
+b3World_OverlapShape: engine/physics/Scene.cpp 
+b3World_StartRecording: engine/physics/World.cpp 
+b3World_Step: engine/physics/World.cpp 
+b3World_StepWithCurveTrace: engine/physics/Scene.cpp 
+b3World_StopRecording: engine/physics/World.cpp 
