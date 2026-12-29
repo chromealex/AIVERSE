@@ -503,19 +503,19 @@ public:
     }
     void endFrame() override {
         endedSerial_ = frameSerial();
-        op(GfxOp_END_FRAME, captureTicket_);
+        call_.fn(call_.ctx, GfxOp_END_FRAME, captureTicket_, list_.take(), list_.cells());
         tellAll();
     }
 
     // ---- drawing
     void beginPass(const PassDesc& d) override {
         Row row(d.colorTarget.id, d.depthTarget.id, d.clearColorEnabled, d.clearDepthEnabled, d.clearColor[0], d.clearColor[1],
-                d.clearColor[2], d.clearColor[3], d.clearDepth);
-        op(GfxOp_BEGIN_PASS, 0, 0, row.data());
+                d.clearColor[2], d.clearColor[3], d.clearDepth, list_.cells());
+        call_.fn(call_.ctx, GfxOp_BEGIN_PASS, list_.take(), 0, row.data());
     }
     bool beginRenderTargets(const RenderTargetPassDesc& d) override {
         if (!validateRenderTargetPassDesc(d)) { error_ = "Vulkan: invalid or nested render-target pass"; return false; }
-        Row<2 + 5 * 11> row;
+        Row<2 + 5 * 11 + 1> row;
         size_t at = 0;
         row.put(at, d.colorCount);
         row.put(at, d.clearDepth);
@@ -530,9 +530,13 @@ public:
             row.put(at, a.resolveMipLevel);
             row.put(at, a.resolveArrayLayer);
         }
-        return op(GfxOp_BEGIN_TARGETS, 0, 0, row.data()) != 0;
+        row.put(at, list_.cells());
+        return call_.fn(call_.ctx, GfxOp_BEGIN_TARGETS, list_.take(), 0, row.data()) != 0;
     }
-    void endPass() override { op(GfxOp_END_PASS); }
+    void endPass() override {
+        act(EndPass, 0);
+        seen_[InPass] = 0;
+    }
     int64_t* commandList() override { return list_.shared(Commands::kAll); }
     void setViewport(const Rect& r) override { add(Viewport, 0, pair(r.x, r.y), pair(r.w, r.h)); }
     void setScissor(const Rect& r) override { add(Scissor, 0, pair(r.x, r.y), pair(r.w, r.h)); }
@@ -635,7 +639,7 @@ private:
     };
 
     // Commands of `play` in vulkan/draw.fdg. They go to Fledge together, before any other operation.
-    enum Command { Pipeline, Texture, Uniforms, Vertices, Indices, Draw, DrawIndexed, DrawCanonical, Viewport, Scissor, Update };
+    enum Command { Pipeline, Texture, Uniforms, Vertices, Indices, Draw, DrawIndexed, DrawCanonical, Viewport, Scissor, Update, EndPass };
     struct Send {
         const VulkanDevice& to;
         void operator()(int64_t n, void* cells) const { to.call_.fn(to.call_.ctx, GfxOp_PLAY, n, 0, cells); }
@@ -759,8 +763,10 @@ private:
     // Pictures of earlier frames are given first, so that a callback can still make resources outside the frame.
     bool canBegin() {
         if (!gpuHealthy() || seen_[Recording]) return false;
-        op(GfxOp_DELIVER);
-        tellAll();
+        if (!waiting_.empty()) {
+            op(GfxOp_DELIVER);
+            tellAll();
+        }
         return true;
     }
 
