@@ -16,7 +16,7 @@
 - `fledge check` accepts all modules of `engine/fledge`, but for `packed_rows.fdg`, which the old compiler refuses in the same way: it is only whole
   together with the kernels.
 - 17 module tests and 22 tests of kernels pass, with the sums that were recorded with the old compiler.
-- 32 scripts of tests of the compiler itself pass.
+- 26 scripts of tests of the compiler itself pass.
 
 ## Not run, open
 

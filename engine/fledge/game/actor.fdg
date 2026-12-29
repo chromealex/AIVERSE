@@ -14,6 +14,7 @@ use game/actor_rules
 use game/actor_shots
 use game/actor_standing
 use game/actor_vehicles
+use game/command as calls
 use game/fnv_sum
 use game/game
 use game/host_systems
@@ -263,6 +264,9 @@ fn _lists(h: host.Host) {
 // ---- keys ----
 
 const COMMAND = 1
+// Are these the keys of a person? A match beside a grid gets both kinds of commands.
+fn owns(c: calls.Command) -> bool = c.type_==1&&len(c.args_)==8&&len(c.units)==0&&c.target_.index==pools.NONE
+
 const _KEYS: long = 65535
 
 // The keys of a player: forward, right, yaw, pitch, buttons, the tick that was seen, action, its argument.
@@ -437,6 +441,12 @@ fn _entity(a: archive.Archive, e: pools.Entity) -> pools.Entity {
 	return pools.Entity { index, gen: archive.wide(a, e.gen, 4) }
 }
 
+fn _origin_bytes(a: archive.Archive, p: projectile_program.State) {
+	let from = int(archive.wide(a, projectile_data.ordinal_flight_origin(p.origin), 1))
+	p.origin = projectile_data.flight_origin_of(from)
+	if from>projectile_data.ordinal_flight_origin(projectile_data.FlightOrigin.Ricochet) { a.ok = false }
+}
+
 fn program_bytes(a: archive.Archive, s: host.Shot, origin: bool) {
 	let p = s.program
 	p.enabled = archive.flag(a, p.enabled)
@@ -454,13 +464,36 @@ fn program_bytes(a: archive.Archive, s: host.Shot, origin: bool) {
 	p.gravity = archive.number(a, p.gravity)
 	p.vertical_speed = archive.number(a, p.vertical_speed)
 	p.ballistic = archive.flag(a, p.ballistic)
-	if origin {
-		let from = int(archive.wide(a, projectile_data.ordinal_flight_origin(p.origin), 1))
-		p.origin = projectile_data.flight_origin_of(from)
-		if from>projectile_data.ordinal_flight_origin(projectile_data.FlightOrigin.Ricochet) { a.ok = false }
-	}
+	if origin { _origin_bytes(a, p) }
 	s.speed[0] = archive.number(a, s.speed[0])
 	s.target = _entity(a, s.target)
+}
+
+// The least version of a save that can hold this match: since 13 it says where a shot of a program comes from.
+fn least_version(h: host.Host) -> int = any(range(0, len(h.shots.owner)), i => pools.at(h.shots, i).program.origin!=projectile_data.FlightOrigin.Unknown) ? 13 : 0
+
+const _MOST_KINDS = 4
+const _PEOPLE = 200
+
+// What a shot may be after or has hit: a person (slot, life), a car (201 and its id, 0), a unit of a grid (its handle, marked in the highest bit).
+fn _names_target(e: pools.Entity, nobody: bool) -> bool {
+	if e==pools.nobody() { return nobody }
+	if e.index==pools.NONE { return false }
+	return e.gen!=0 ? e.index>=1&&e.index<=_PEOPLE||e.index&2147483648!=0 : e.index>_PEOPLE+1
+}
+
+// A shot in the file of a region, where nothing else vouches for it. False: it cannot be one. `origin`: the file says where it comes from.
+fn lasting_shot(a: archive.Archive, s: host.Shot, origin: bool) -> bool {
+	let p = s.program
+	if a.writing&&(p.cursor>16||p.split_budget>256||len(p.remaining)>16||len(p.hit)>256) { return false }
+	if !a.writing&&!origin { p.origin = projectile_data.FlightOrigin.Unknown }
+	shot_bytes(a, s)
+	program_bytes(a, s, false)
+	if origin { _origin_bytes(a, p) } // here it stands at the end
+	if !a.ok||p.cursor>16||p.split_budget>256||len(p.remaining)>16||len(p.hit)>256 { return false }
+	for i in 0..len(p.hit) { if !_names_target(p.hit[i], false)||any(p.hit[..i], x => x==p.hit[i]) { return false } }
+	let owner = s.b[m.F_OWNER]
+	return s.w[0]!=0&&owner!=0&&owner<=_PEOPLE&&s.b[m.F_KIND]<=_MOST_KINDS&&s.b[m.F_COUNT]<=8&&_names_target(s.target, true)&&(!p.enabled||p.cursor<=len(p.remaining))
 }
 
 fn thing_bytes(a: archive.Archive, t: host.Lying) {

@@ -1,6 +1,9 @@
 // The entities of a match and the columns of their components. A column is `slot` (the row of an entity by its index, -1 for none), `owner` (whose row it
 // is) and `data`. While the World is C++, `slot`, `owner` and the components of numbers are its own memory (`lend` brings them, and does what adds or
 // removes rows), and a component with lists or texts is brought when it is first asked for.
+use ecs
+use ecs_world
+
 @c value struct Entity {
 	index: u32
 	gen: u32
@@ -14,14 +17,11 @@ fn nobody() -> Entity = Entity { index: NONE, gen: 0 }
 fn packed(e: Entity) -> u64 = u64(e.gen)<<32|u64(e.index)
 fn unpacked(n: u64) -> Entity = Entity { index: long(n&4294967295), gen: long(n>>32) }
 
-struct Living {
-	gens: [u32]
-	alive: [u8]
-	free: [u32]
-	later: [Entity]
-}
+// Modules that stand on ecs_world.fdg count the same entities in their own kind.
+fn in_world(e: Entity) -> ecs.Entity = e.index==NONE ? ecs.nobody() : ecs.Entity { index: int(e.index), gen: int(e.gen) }
+fn of_world(e: ecs.Entity) -> Entity = e.index<0 ? nobody() : Entity { index: e.index, gen: e.gen }
 
-fn new_living() -> Living = Living { gens: [], alive: [], free: [], later: [] }
+fn new_living() -> ecs_world.Entities = ecs_world.entities()
 
 enum Ask { PUT, DROP, LEND }
 
@@ -149,24 +149,9 @@ fn by_packed[T](p: Pool[T]) -> [Entity] {
 }
 
 // Another entity.
-fn born(w: Living) -> Entity {
-	if len(w.free)>0 {
-		let i = pop(w.free)
-		w.alive[i] = 1
-		return Entity { index: i, gen: w.gens[i] }
-	}
-	push(w.gens, 0)
-	push(w.alive, 1)
-	return Entity { index: len(w.gens)-1, gen: 0 }
-}
-
-fn gone(w: Living, e: Entity) {
-	w.alive[int(e.index)] = 0
-	w.gens[int(e.index)] = long(w.gens[int(e.index)])+1&4294967295
-	push(w.free, e.index)
-}
-
-fn alive(w: Living, e: Entity) -> bool = e.index<len(w.gens)&&w.alive[int(e.index)]!=0&&w.gens[int(e.index)]==e.gen
+fn born(w: ecs_world.Entities) -> Entity = of_world(ecs_world.create(w))
+fn gone(w: ecs_world.Entities, e: Entity) { ecs_world.gone(w, in_world(e)) }
+fn alive(w: ecs_world.Entities, e: Entity) -> bool = e.index<len(w.gens)&&w.alive[int(e.index)]!=0&&w.gens[int(e.index)]==e.gen
 
 test "a column" {
 	let p = pool(() => 0)
