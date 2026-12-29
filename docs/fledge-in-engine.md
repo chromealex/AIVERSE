@@ -154,6 +154,9 @@ Rule of the owner (2026-12-29): no time goes into the C++ between Fledge and C++
   and then the plainest one: no tuning, no polish, no description of it.
 - If the C++ that calls a module will move soon, bring the module without connecting it. A test of its own compares it with the old code
   and records the result (`fledge test`). The old C++ stays until its callers move, and goes with them.
+- A module that works on a graphics device is tested without C++ in `tests/fledge/modules/NAME_test.fdg` with `pretended_gpu.fdg`: a device that draws
+  nothing and keeps a sum of everything it is asked for. Compare once with the C++ on `tests/fledge/trace_device.h`, then record the sums
+  (`strata_memory_test.fdg` is an example).
 - List such a file in `docs/fledge/AREA.md` under the heading `## Ready, waits for its callers`, one in a line, so that nobody moves it again:
   ``- `engine/core/Name.h`: `name.fdg` ``. Who moves the last caller deletes the file and the line. The heading and the form
   matter: `tools/fledge/progress.py` reads them.
