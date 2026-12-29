@@ -5,6 +5,7 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/fledge-gfx-shader-text.md",
+    "docs/agent-handoffs/fledge-gfx-virtual-textures.md",
     "docs/agent-handoffs/fledge-gfx-vulkan.md",
     "docs/agents/feature-policy.json",
     "docs/features/fledge-gfx.json",
@@ -13,10 +14,24 @@
     "docs/vulkan.md",
     "docs/webgpu.md",
     "engine/fledge/GlslText.cpp",
+    "engine/fledge/VirtualPages.cpp",
     "engine/fledge/exports/gfx.fdg",
     "engine/fledge/generated/nemi_fdg.c",
     "engine/fledge/generated/nemi_fdg.h",
     "engine/fledge/glsl_text.fdg",
+    "engine/fledge/page_archive.fdg",
+    "engine/fledge/page_mips.fdg",
+    "engine/fledge/texture_residency.fdg",
+    "engine/fledge/virtual_pages.fdg",
+    "engine/fledge/virtual_prefetch.fdg",
+    "engine/gfx/TextureMipResidency.h",
+    "engine/gfx/VirtualTextureFeedback.h",
+    "engine/gfx/VirtualTexturePageArchiveWriter.h",
+    "engine/gfx/VirtualTexturePageTable.h",
+    "engine/gfx/VirtualTexturePages.h",
+    "engine/gfx/VirtualTexturePhysicalMips.h",
+    "engine/gfx/VirtualTexturePrefetch.h",
+    "engine/gfx/VirtualTexturePrefetchWrap.h",
     "engine/gfx/fledge/VulkanDevice.cpp",
     "engine/gfx/fledge/fledge.lock",
     "engine/gfx/fledge/fledge.toml",
@@ -55,6 +70,7 @@
     "tests/compute/game_orca_gpu_vulkan.cpp",
     "tests/fledge/gfx_vulkan.cpp",
     "tests/fledge/glsl_text.cpp",
+    "tests/fledge/virtual_pages.cpp",
     "tests/render/vulkan_cached_readback.cpp",
     "tests/render/vulkan_scope_timing.cpp",
     "third_party/vulkan/README.md",
@@ -69,7 +85,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Shader text (engine/fledge/glsl_text.fdg) and the whole Vulkan device (engine/gfx/fledge/vulkan) in Fledge. The other backends, texture streaming and engine/compute are open.",
+      "note": "Shader text (engine/fledge/glsl_text.fdg), virtual textures and texture streaming (engine/fledge/virtual_pages.fdg and others) and the whole Vulkan device (engine/gfx/fledge/vulkan) in Fledge. The other backends and engine/compute are open.",
       "evidence": []
     },
     "architecture": {
@@ -114,7 +130,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Before and now in docs/fledge/gfx.md: milliseconds for the text, instructions and nanoseconds per call for Vulkan.",
+      "note": "Before and now in docs/fledge/gfx.md: milliseconds for the text, nanoseconds per operation for Vulkan, microseconds for virtual textures.",
       "evidence": []
     },
     "platforms": {
@@ -139,7 +155,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/glsl_text.cpp, tests/webgpu/glsl_text_test.cpp, tests/fledge/gfx_vulkan.cpp, tests in the .fdg files, and the ctests with vulkan in their names.",
+      "note": "tests/fledge/glsl_text.cpp, tests/webgpu/glsl_text_test.cpp, tests/fledge/gfx_vulkan.cpp, tests/fledge/virtual_pages.cpp, tests in the .fdg files, and the ctests with vulkan in their names.",
       "evidence": []
     },
     "handoff": {
