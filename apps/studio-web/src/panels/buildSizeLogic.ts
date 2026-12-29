@@ -3,10 +3,10 @@ export type BuildSizeSettings = { optimizeSize: boolean; engineModules: 'all' | 
 export type BuildSizeChanges = Partial<{ optimizeSize: boolean; autoModules: boolean; androidEmulatorAbi: boolean }>;
 export type BuildSizeInfo = { optimizeSize?: boolean; engineModules?: string; androidAbis?: unknown } | null | undefined;
 
-/** Defaults match nemibuild: size optimisation on, engine modules selected automatically (since 4.1.0), Release APK arm64-v8a only. */
+/** Defaults match nemibuild: size optimisation on, engine modules selected automatically (since 4.1.0), every Android ABI (since 5.2.1). */
 export function buildSizeSettings(info: BuildSizeInfo): BuildSizeSettings {
   const modules = info?.engineModules === 'all' || info?.engineModules === 'custom' ? info.engineModules : 'auto';
-  const abis = Array.isArray(info?.androidAbis) ? info.androidAbis : [];
+  const abis = Array.isArray(info?.androidAbis) ? info.androidAbis : ['x86_64'];
   return { optimizeSize: info?.optimizeSize !== false, engineModules: modules, androidEmulatorAbi: abis.includes('x86_64') };
 }
 
@@ -28,4 +28,4 @@ export const OPTIMIZE_INFO = 'Release builds drop code nothing calls, strip the 
   'Debug builds are never changed. Measured on a small demo: Linux 63.6 → 49.7 MB.';
 export const MODULES_INFO = 'Link only the optional engine modules the project data needs (FX, Spine, gamepad, model loaders, simulation systems). ' +
   'The default since 4.1.0; off links every optional module (packaging.engineModules: ["all"]). Add a module by name if only a script uses it. Measured on a small web demo: 18 % smaller download.';
-export const ABI_INFO = 'The Release APK carries arm64-v8a only (every 64-bit phone). Add x86_64 only to run Release builds in the Android emulator: it doubles the native code.';
+export const ABI_INFO = 'One APK installs everywhere: 64-bit phones, phones with a 32-bit Android, Chromebooks and emulators. Without x86_64 the APK is smaller and builds faster, for phones only.';

@@ -1,0 +1,10 @@
+{
+  "sha": "762cfa4241341878044ae29c7a6b540b9b06b9d6",
+  "argv": [
+    "sh",
+    "tests/build/build-size/run.sh"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/android-32bit-settings.log.txt",
+  "sha256": "fa660ed17700eac66f426ec7dcbbea2ebf4461fc9c95a64d08bf0e8eb24eb065"
+}

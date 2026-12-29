@@ -10660,6 +10660,16 @@
           "textEn": "On computers with two graphics cards a game asks for the discrete one. Studio's Build window can pick the power-saving card or leave it to the system, separately for Windows, Linux, macOS and the web."
         },
         {
+          "id": "android-32bit",
+          "status": "done",
+          "date": "2026-12-28",
+          "target": "5.2.1",
+          "title": "Игры на телефонах с 32-битным Android",
+          "titleEn": "Games on phones with a 32-bit Android",
+          "text": "На многих недорогих телефонах, например на Galaxy A13, стоит 32-битный Android, и APK на них не устанавливался. Теперь один APK ставится на 64-битные и 32-битные телефоны, хромбуки и эмулятор.",
+          "textEn": "Many budget phones, the Galaxy A13 for one, run a 32-bit Android and refused to install an APK. One APK now installs on 64-bit and 32-bit phones, Chromebooks and the emulator."
+        },
+        {
           "id": "windows-build-cache",
           "status": "done",
           "target": "5.2.0",
