@@ -1,0 +1,398 @@
+use game/chance
+use game/clones
+use game/game
+use game/helpers
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/recurring_work
+use game/traffic
+use game/traffic_commute
+use game/vec
+
+struct Slot {
+	place: int
+	shift: int
+}
+
+fn in_window(minute: int, from: int, to: int) -> bool {
+	return from<=to ? minute>=from&&minute<to : minute>=from||minute<to
+}
+
+fn ticks_of__traffic_population(seconds: num.Num, rate: long) -> long {
+	return max(num.cut(num.times(seconds, rate)), 0)
+}
+
+fn v2__traffic_population(p: vec.V3) -> vec.V2 {
+	return vec.V2 { x: p.x, y: p.z }
+}
+
+fn tr_population(g: game.Game, st: traffic.TrafficStore, foci: [vec.V2]) {
+	let t = traffic.traffic_data_of(g)
+	if len(st.citizens)==0 {
+		return
+	}
+	let pr = t.rules.population
+	let minute = traffic_minute_of_day(g)
+	let rate = outside.simulation_tick_rate(g)
+	let minute_ticks = max(pr.day_ticks/1440, 1)
+	let live: [int] = [0]
+	let driving_: [int] = [0]
+	let parked: [int] = [0]
+	for i in 0..len(g.traffic_person.owner) {
+		if i>=len(g.traffic_person.owner) { break }
+		let p = pools.look_at(g.traffic_person, i)
+		live[0] += p.citizen>=0 ? 1 : 0
+	}
+	for i in 0..len(g.traffic_car.owner) {
+		if i>=len(g.traffic_car.owner) { break }
+		let c = pools.look_at(g.traffic_car, i)
+		driving_[0] += c.citizen>=0 ? 1 : 0
+	}
+	if pr.car_share>0 {
+		for c in st.citizens {
+			parked[0] += c.car.index!=4294967295 ? 1 : 0
+		}
+	}
+	let cap = pr.live
+	let car_cap = max(t.rules.max_cars/2, 4)
+	// Recurring discretionary population decisions use the existing saved
+	// cursor. Do not apply this budget to vehicle physics, pedestrian motion,
+	// collision, or service incidents, which retain their ordinary tick order.
+	let n = len(st.citizens)
+	let plan = recurring_work.plan_recurring_work(n, pr.update_period_ticks!=0 ? pr.update_period_ticks : (rate*2&4294967295), pr.max_updates_per_tick)
+	if !plan.valid {
+		return
+	}
+	for k in 0..plan.visits_per_tick {
+		let at_citizen_cursor = [st.citizen_cursor]
+		let id = int(pairs.the(recurring_work.next_recurring_index(n, at_citizen_cursor)))
+		st.citizen_cursor = at_citizen_cursor[0]
+		let c = st.citizens[id]
+		if c.held {
+			continue
+		}
+		// a script / native module runs him (TrafficCitizen::held)
+		if c.state==traffic.CITIZEN_DEAD||c.state==traffic.CITIZEN_GANG {
+			continue
+		}
+		if c.state==traffic.CITIZEN_JAIL {
+			if g.tick>=c.eta {
+				c.state = traffic.CITIZEN_HOME
+			}
+			continue
+		}
+		if c.e.index!=4294967295&&!(pools.alive(g.living, c.e)&&g.unit.data[pools.row(g.unit, c.e)].hp>num.zero()) {
+			// his body (his car) vanished without a report: assume the hospital
+			c.e = pools.nobody()
+			if c.state==traffic.CITIZEN_TO_WORK||c.state==traffic.CITIZEN_TO_HOME {
+				c.state = traffic.CITIZEN_HOSPITAL
+				c.eta = g.tick+t.rules.incidents.treat_ticks
+			}
+		}
+		if c.commute==traffic.COMMUTE_CAR {
+			traffic_commute.tr_keep_car(g, st, c, foci, parked)
+		}
+		if c.state==traffic.CITIZEN_HOSPITAL {
+			// nobody brought him back: he is home again after a while
+			if g.tick>=c.eta {
+				c.state = traffic.CITIZEN_HOME
+				c.leg = traffic.LEG_WALK
+			}
+			continue
+		}
+		// A trip a script / native module asked for (TrafficCitizen::journey): 1 to work, 2 home (from home: via the school).
+		let off = c.off
+		let request = c.journey
+		if request!=0&&(c.state==traffic.CITIZEN_HOME||c.state==traffic.CITIZEN_WORK) {
+			let saved_work = c.work
+			if request==2&&c.state==traffic.CITIZEN_HOME {
+				c.work = c.home
+			}
+			if c.work>=0 {
+				traffic_commute.tr_depart(g, st, id, request==1 ? traffic.CITIZEN_TO_WORK : traffic.CITIZEN_TO_HOME)
+			}
+			c.work = saved_work
+			c.journey = 0
+			continue
+		}
+		if c.state==traffic.CITIZEN_HOME {
+			if off||c.work<0 {
+				continue
+			}
+			// leave early enough to get there, and not all at the same minute
+			let way: long = c.school>=0 ? traffic_commute.tr_trip_ticks(t, c, c.home, c.school, rate)+traffic_commute.tr_trip_ticks(t, c, c.school, c.work, rate) : traffic_commute.tr_trip_ticks(t, c, c.home, c.work, rate)
+			let lead = int(min(way/minute_ticks, 600))+int(id*2654435761%20)
+			if tr_on_shift(t, c, minute, lead) {
+				traffic_commute.tr_depart(g, st, id, traffic.CITIZEN_TO_WORK)
+			}
+			continue
+		}
+		if c.state==traffic.CITIZEN_WORK {
+			if off||!tr_on_shift(t, c, minute, 120) {
+				traffic_commute.tr_depart(g, st, id, traffic.CITIZEN_TO_HOME)
+			}
+			// in early is not "after work"
+			continue
+		}
+		// on his way
+		if c.e.index!=4294967295 {
+			continue
+		}
+		// as a real person or in his real car: Traffic::people / Traffic::cars move him
+		if t.cold_trip_catch_up&&!(c.car.index!=4294967295)&&g.tick>=c.eta {
+			if !traffic_commute.tr_advance_virtual_trip(t, c, g.tick, rate) {
+				pairs.stop("traffic: invalid virtual trip catch-up")
+				return
+			}
+			if c.state!=traffic.CITIZEN_TO_WORK&&c.state!=traffic.CITIZEN_TO_HOME {
+				continue
+			}
+			// The remaining leg is already at its correct virtual time;
+			// the existing pedestrian/car spawn path below may reify it.
+		} else if g.tick>=c.eta {
+			// the end of the leg
+			if (c.leg==traffic.LEG_TO_STOP||c.leg==traffic.LEG_AT_STOP)&&c.stop_a>=0 {
+				traffic_commute.tr_travel(g, c, traffic.LEG_RIDE, t.stops[c.stop_a].kerb)
+			} else if c.leg==traffic.LEG_RIDE&&c.stop_b>=0 {
+				traffic_commute.tr_travel(g, c, traffic.LEG_WALK, t.stops[c.stop_b].kerb)
+			} else if c.via!=0 {
+				let school = traffic_commute.tr_leg_target(t, c)
+				c.via = 0
+				traffic_commute.tr_travel(g, c, c.leg, school)
+			} else {
+				// by the school, then on
+				traffic_commute.tr_arrive(c)
+			}
+			continue
+		}
+		let to = traffic.tr_dest_of(c)
+		if len(foci)==0||c.leg==traffic.LEG_RIDE {
+			continue
+		}
+		// a rider gets off when a bus calls at his stop (Traffic::passengers)
+		let t2 = num.ratio(g.tick-c.left&4294967295, max(c.eta-c.left&4294967295, 1))
+		let at = c.from+(traffic_commute.tr_leg_target(t, c)-c.from)*t2
+		var d2 = num.of(1<<20)
+		for f in foci {
+			d2 = num.least(d2, vec.square2(f-at))
+		}
+		if c.leg==traffic.LEG_DRIVE {
+			// his car drives into sight
+			if driving_[0]<car_cap&&d2<=t.rules.spawn_max*t.rules.spawn_max&&d2>=t.rules.spawn_min*t.rules.spawn_min&&traffic_commute.tr_spawn_trip(g, st, id, at) {
+				driving_[0] += 1
+			}
+			continue
+		}
+		if live[0]>=cap {
+			continue
+		}
+		// into sight from the edge of it; out of a door he may come right in front of the hero
+		let at_door = (g.tick-c.left&4294967295)<=(rate*3&4294967295)
+		if d2>t.rules.people_max*t.rules.people_max||!at_door&&d2<t.rules.people_min*t.rules.people_min {
+			continue
+		}
+		let cell = at_door ? traffic_commute.tr_sidewalk_near(t, c.from, 6, true) : traffic_commute.tr_sidewalk_near(t, at, 5, true)
+		let goal = c.leg==traffic.LEG_TO_STOP&&c.stop_a>=0 ? t.stop_cell[c.stop_a] : t.places[to].cell
+		if cell<0 {
+			continue
+		}
+		let spot = vec.V3 { x: num.of(cell%t.net.w)+helpers.half(), y: num.zero(), z: num.of(cell/t.net.w)+helpers.half() }
+		if traffic_commute.tr_citizen_person(g, st, id, spot, goal).index!=4294967295 {
+			live[0] += 1
+		}
+	}
+}
+
+fn _step(g: game.Game, pr: traffic.TrafficPopulationRules, t: traffic.TrafficData, slot: Slot) -> bool {
+	let k = pr.kinds[t.places[slot.place].kind]
+	return k.id=="tow_depot"||k.live_within>0
+}
+
+// Homes fill in place order, jobs shift by shift; who is left over stays at home (out of work).
+fn tr_populate(g: game.Game, st: traffic.TrafficStore) {
+	let t = traffic.traffic_data_of(g)
+	let pr = t.rules.population
+	if pr.count_<=0||len(st.citizens)>0 {
+		return
+	}
+	let beds: [int] = []
+	let jobs: [Slot] = []
+	for i in 0..len(t.places) {
+		let k = pr.kinds[t.places[i].kind]
+		var n = 0
+		while n<k.lives&&len(beds)<pr.count_ {
+			push(beds, i)
+			n += 1
+		}
+		for s in 0..len(k.shifts) {
+			var n2 = 0
+			while n2<k.jobs&&len(jobs)<pr.count_*2 {
+				push(jobs, Slot { place: i, shift: s })
+				n2 += 1
+			}
+		}
+	}
+	if len(beds)==0 {
+		return
+	}
+	// nowhere to live: no population on this map
+	// shuffle the jobs (Fisher-Yates): who works where is random, every job has the same chance to be taken
+	var i = len(jobs)
+	while i>1 {
+		let kept = jobs[i-1]
+		jobs[i-1] = jobs[chance.below(g.chance, i)]
+		jobs[chance.below(g.chance, i)] = kept
+		i -= 1
+	}
+	let service_jobs: [Slot] = []
+	for i2 in 0..len(t.places) {
+		let kind = pr.kinds[t.places[i2].kind]
+		if kind.id!="tow_depot"&&kind.live_within<=0 {
+			continue
+		}
+		for shift in 0..len(kind.shifts) {
+			for j in 0..kind.jobs {
+				push(service_jobs, Slot { place: i2, shift: shift })
+			}
+		}
+	}
+	pairs.drop_where(jobs, p1 => _step(g, pr, t, p1))
+	pairs.put_in(jobs, 0, service_jobs)
+	let n = min(pr.count_, len(beds))
+	pairs.resize_with(st.citizens, n, () => traffic.new_traffic_citizen())
+	for i2 in 0..n {
+		let c = st.citizens[i2]
+		c.type_ = traffic.tr_pick(g, pr.types)
+		c.home = beds[i2]
+		if i2<len(jobs) {
+			c.work = jobs[i2].place
+			c.shift = jobs[i2].shift
+		}
+		c.state = traffic.CITIZEN_HOME
+		// how he gets about: one draw each, so the shares hold whatever the map
+		let roll = int(chance.below(g.chance, 100))
+		c.commute = roll<pr.car_share ? traffic.COMMUTE_CAR : (roll<pr.car_share+pr.bus_share ? traffic.COMMUTE_BUS : traffic.COMMUTE_WALK)
+		if c.commute==traffic.COMMUTE_CAR {
+			c.car_type = traffic.tr_pick(g, pr.car_types)
+		}
+	}
+	// workers who must live near their work (bus drivers by the depot): they swap homes with a neighbour of the
+	// workplace whose own work has no such need, and walk to work
+	for c in st.citizens {
+		if c.work<0 {
+			continue
+		}
+		let within = pr.kinds[t.places[c.work].kind].live_within
+		if within<=0 {
+			continue
+		}
+		let at = t.places[c.work].pos
+		let r2 = num.of(within)*num.of(within)
+		c.commute = traffic.COMMUTE_WALK
+		if vec.square2(t.places[c.home].pos-at)<=r2 {
+			continue
+		}
+		var best: traffic.TrafficCitizen? = none
+		var best_d = num.zero()
+		for o in st.citizens {
+			if clones.one_traffic_citizen(o, c)||o.work>=0&&pr.kinds[t.places[o.work].kind].live_within>0 {
+				continue
+			}
+			let d = vec.square2(t.places[o.home].pos-at)
+			if d<=r2&&(best==none||d<best_d) {
+				best = o
+				best_d = d
+			}
+		}
+		if best!=none {
+			let kept = c.home
+			c.home = pairs.the(best).home
+			pairs.the(best).home = kept
+		}
+	}
+	// children: a working parent with a day shift who walks or drives takes his to the nearest school with room
+	let room = array(len(t.places), 0)
+	var schools = false
+	for i2 in 0..len(t.places) {
+		room[i2] = pr.kinds[t.places[i2].kind].children
+		schools = schools||room[i2]>0
+	}
+	if schools&&pr.parents>0 {
+		for c in st.citizens {
+			if c.work<0||c.commute==traffic.COMMUTE_BUS {
+				continue
+			}
+			let from = pr.kinds[t.places[c.work].kind].shifts[c.shift].a
+			if from<5*60||from>12*60||int(chance.below(g.chance, 100))>=pr.parents {
+				continue
+			}
+			var best = num.zero()
+			for i2 in 0..len(t.places) {
+				if room[i2]<=0 {
+					continue
+				}
+				let d = vec.square2(t.places[i2].pos-t.places[c.home].pos)
+				if c.school<0||d<best {
+					best = d
+					c.school = i2
+				}
+			}
+			if c.school>=0 {
+				room[c.school] -= 1
+			}
+		}
+	}
+	// whoever is on shift at the start is at work already
+	let minute = traffic_minute_of_day(g)
+	for c in st.citizens {
+		if tr_on_shift(t, c, minute, 0) {
+			c.state = traffic.CITIZEN_WORK
+		}
+	}
+}
+
+// Is it his working time (`lead` minutes early: time to leave home)?
+fn tr_on_shift(t: traffic.TrafficData, c: traffic.TrafficCitizen, minute: int, lead: int) -> bool {
+	if c.work<0 {
+		return false
+	}
+	let sh = t.rules.population.kinds[t.places[c.work].kind].shifts[c.shift]
+	return in_window(minute, ((sh.a-lead)%1440+1440)%1440, sh.b)
+}
+
+fn traffic_present(g: game.Game, place: int) -> int {
+	let st = traffic.traffic_store(g)
+	var n = 0
+	if st!=none {
+		for c in pairs.the(st).citizens {
+			n += c.work==place&&c.state==traffic.CITIZEN_WORK ? 1 : 0
+		}
+	}
+	return n
+}
+
+fn traffic_minute_of_day(g: game.Game) -> int {
+	let t = traffic.traffic_data_of(g)
+	let pr = t.rules.population
+	return int((pr.start_minute+g.tick*1440/pr.day_ticks)%1440)
+}
+
+fn traffic_citizen_of(g: game.Game, e: pools.Entity) -> traffic.TrafficCitizen? {
+	let st = traffic.traffic_store(g)
+	if st==none {
+		return none
+	}
+	var id = -1
+	let p = pools.look(g.traffic_person, e)
+	if p!=none {
+		id = pairs.the(p).citizen
+	} else {
+		let c = pools.look(g.traffic_car, e)
+		if c!=none {
+			id = pairs.the(c).citizen
+		}
+	}
+	return id>=0&&id<len(pairs.the(st).citizens) ? pairs.the(st).citizens[id] : none
+}

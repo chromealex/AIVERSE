@@ -1,0 +1,47 @@
+// What each side of a match has of its own: components of the seats 1 to N, and one value for the neutral side 0. They are there while the feature
+// that needs them is on.
+use game/game
+use game/pools
+
+struct Roster { by_slot: [pools.Entity] } // the seat of each side; the first one is nobody
+
+fn slots(g: game.Game) -> int = len(g.side_roster.by_slot)
+
+fn sides_of[T](g: game.Game, p: pools.Pool[T]) -> int = len(p.neutral)>0 ? slots(g) : 0
+
+fn of[T](g: game.Game, p: pools.Pool[T], slot: long) -> T {
+	if slot==0 { return p.neutral[0] }
+	return pools.get(p, g.side_roster.by_slot[int(slot)])
+}
+
+// The side's own, if it is a seat that has one.
+fn maybe[T](g: game.Game, p: pools.Pool[T], slot: long) -> T? {
+	if slot<1||slot>=slots(g) { return none }
+	return pools.find(p, g.side_roster.by_slot[int(slot)])
+}
+
+fn all[T](g: game.Game, p: pools.Pool[T]) -> [int] {
+	let out: [int] = []
+	for i in 0..sides_of(g, p) { push(out, i) }
+	return out
+}
+
+// The seats that have one.
+fn having[T](g: game.Game, p: pools.Pool[T]) -> [int] {
+	let out: [int] = []
+	for i in 1..slots(g) {
+		if pools.has(p, g.side_roster.by_slot[i]) { push(out, i) }
+	}
+	return out
+}
+
+fn assign[T](g: game.Game, p: pools.Pool[T], make: fn() -> T) {
+	while len(p.neutral)>0 { pop(p.neutral) }
+	push(p.neutral, make())
+	for i in 1..slots(g) { pools.put(p, g.side_roster.by_slot[i], make()) }
+}
+
+fn clear[T](g: game.Game, p: pools.Pool[T]) {
+	while len(p.neutral)>0 { pop(p.neutral) }
+	for i in 1..slots(g) { pools.drop(p, g.side_roster.by_slot[i]) }
+}

@@ -82,10 +82,8 @@ struct RaidStore {
 void setupRaid(Simulation& sim, GameCore& m, const Json& map);   // after mechSetup (items, ground items)
 const RaidRules* raidRules(const World& w);                       // null before setup
 bool raidActive(const World& w);                                   // rules "raid" enabled
-void tickRaid(Simulation& sim, GameCore& m);                       // the "raid" system (before "death")
 void hashRaid(Simulation& sim, Hasher& h);
 void ioRaid(Simulation& sim, Archive& a);
-bool raidCommand(Simulation& sim, GameCore& m, const Command& cmd);   // kCmdRaid
 RaidStore* raidStore(Simulation& sim);
 
 // ---- queries (Lua, bot, editor, tools)
@@ -105,6 +103,5 @@ bool raidGive(Simulation& sim, GameCore& m, uint8_t player, int item, int count,
 
 // Raid bot (headless matches, match_run, raid_run): a player with raiders loots, completes required
 // objectives and extracts. Pure function of the state; submits Commands like a human.
-void raidBotThink(Simulation& sim, GameCore& m, uint8_t player);
 
 } // namespace nemi::game

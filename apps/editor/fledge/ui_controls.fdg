@@ -1,5 +1,5 @@
 // Single controls of a kit for games: a frame, a button, check marks, sliders or all buttons at once, as a sheet with its parts, the styles
-// for them and the places of the parts. tools/art2d/UiControls.cpp says more.
+// for them and the places of the parts. docs/ui-scripting.md says more.
 
 use game_data as data
 use math
@@ -70,6 +70,11 @@ fn _hex(c: int) -> int {
 	if c>='0'&&c<='9' { return c-'0' }
 	let low = c|32
 	return low>='a'&&low<='f' ? low-'a'+10 : -1
+}
+
+fn colour(s: str) -> pictures.Color? {
+	if let c = _colour(s, "") { return c }
+	return none
 }
 
 fn _colour(s, key: str) -> pictures.Color! {
@@ -535,11 +540,8 @@ fn _bytes(out: [u8], at: int, from: [u8]) -> int {
 
 // The length of the styles, the styles, the same for the document with "parts" and "sprites"; then pictures: width, height,
 // pixels. The parts come first, then the patch if there is one.
-fn packed(s: Sheet) -> [u8] {
-	let all = data.new_object()
-	data.put(all, "sprites", s.sprites)
-	data.put(all, "parts", s.places)
-	let texts = [data.bytes_of(s.styles), data.bytes_of(data.write(all))]
+fn packed(s: Sheet, about: data.Node) -> [u8] {
+	let texts = [data.bytes_of(s.styles), data.bytes_of(data.write(about))]
 	let shown = copy(s.parts)
 	for p in s.patch { push(shown, p) }
 	var size = 0

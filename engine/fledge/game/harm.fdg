@@ -1,0 +1,5 @@
+struct WoundRules {
+	kinds: [long]
+	illnesses: [long]
+	seed: u64
+}

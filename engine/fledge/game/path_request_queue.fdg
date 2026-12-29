@@ -1,0 +1,294 @@
+use game/game
+use game/map_grid
+use game/pairs
+use game/vec
+
+struct PathQueueConfig {
+	budget_per_tick: long
+	aging_ticks: long
+	cache_entries: int
+	max_active: long
+}
+
+struct PathRequestQueue {
+	hits: u64
+	misses: u64
+	evictions: u64
+	stale: u64
+	cfg: PathQueueConfig
+	pending: [Request]
+	active: [Active]
+	cache: {long: Entry}
+	next_id: long
+	clock: u64
+}
+
+struct Completion {
+	id: long
+	result: [vec.V3]
+	found: bool
+	submit_tick: u64
+	done_tick: u64
+	work: long
+	cached: bool
+}
+
+struct Request {
+	id: long
+	key: long
+	priority: int
+	submit_tick: u64
+	cacheable: bool
+}
+
+struct Entry {
+	result: [vec.V3]
+	found: bool
+	version: u64
+	last_use: u64
+}
+
+struct PathRequestQueue2 {
+	hits: u64
+	misses: u64
+	evictions: u64
+	stale: u64
+	cfg: PathQueueConfig
+	pending: [Request2]
+	active: [Active2]
+	next_id: long
+	clock: u64
+}
+
+struct Active {
+	req: Request
+	job: PathNoJob?
+	version: u64
+	work: long
+}
+
+struct Request2 {
+	id: long
+	key: map_grid.MapPathKey
+	priority: int
+	submit_tick: u64
+	cacheable: bool
+}
+
+struct Active2 {
+	req: Request2
+	job: map_grid.MapPathJob?
+	version: u64
+	work: long
+}
+
+struct PathNoJob {
+}
+
+fn new_path_queue_config() -> PathQueueConfig {
+	return PathQueueConfig {
+		budget_per_tick: 8,
+		aging_ticks: 30,
+		cache_entries: 256,
+		max_active: 4
+	}
+}
+
+fn new_path_request_queue() -> PathRequestQueue {
+	return PathRequestQueue {
+		hits: 0,
+		misses: 0,
+		evictions: 0,
+		stale: 0,
+		cfg: new_path_queue_config(),
+		pending: [],
+		active: [],
+		cache: {},
+		next_id: 1,
+		clock: 0
+	}
+}
+
+fn clone_path_queue_config(x: PathQueueConfig) -> PathQueueConfig = PathQueueConfig { budget_per_tick: x.budget_per_tick, aging_ticks: x.aging_ticks, cache_entries: x.cache_entries, max_active: x.max_active }
+
+fn become_path_queue_config(x, from: PathQueueConfig) {
+	x.budget_per_tick = from.budget_per_tick
+	x.aging_ticks = from.aging_ticks
+	x.cache_entries = from.cache_entries
+	x.max_active = from.max_active
+}
+
+fn clone_request(x: Request) -> Request = Request { id: x.id, key: x.key, priority: x.priority, submit_tick: x.submit_tick, cacheable: x.cacheable }
+
+fn become_request(x, from: Request) {
+	x.id = from.id
+	x.key = from.key
+	x.priority = from.priority
+	x.submit_tick = from.submit_tick
+	x.cacheable = from.cacheable
+}
+
+fn new_path_request_queue2() -> PathRequestQueue2 {
+	return PathRequestQueue2 {
+		hits: 0,
+		misses: 0,
+		evictions: 0,
+		stale: 0,
+		cfg: new_path_queue_config(),
+		pending: [],
+		active: [],
+		next_id: 1,
+		clock: 0
+	}
+}
+
+struct PathRequestQueueEntry {
+	found: bool
+	version: u64
+	last_use: u64
+}
+
+// search(key, Result& out, uint32_t& work) -> found. version: the world version the results belong to.
+fn tick(g: game.Game, me: PathRequestQueue, tick2: u64, version: u64, search: fn(long, [vec.V3], [long]) -> bool) -> [Completion] {
+	let out: [Completion] = []
+	pairs.sort_with(me.pending, (a, b) => before(me, a, b, tick2))
+	var budget = me.cfg.budget_per_tick
+	let rest: [Request] = []
+	var ran_any = false
+	for r in me.pending {
+		if r.cacheable {
+			let e = path_request_queue_find(me, r.key, version)
+			if e!=none {
+				push(out, Completion { id: r.id, result: pairs.the(e).result[..], found: pairs.the(e).found, submit_tick: r.submit_tick, done_tick: tick2, work: 0, cached: true })
+				continue
+			}
+		}
+		if ran_any&&budget==0 {
+			push(rest, clone_request(r))
+			continue
+		}
+		let c = Completion { id: r.id, result: [], found: false, submit_tick: r.submit_tick, done_tick: tick2, work: 0, cached: false }
+		let work: [long] = [0]
+		c.found = search(r.key, c.result, work)
+		c.work = max(work[0], 1)
+		budget = budget-min(budget, c.work)&4294967295
+		ran_any = true
+		if r.cacheable {
+			store(me, r.key, version, c.result, c.found)
+		}
+		push(out, c)
+	}
+	me.pending = rest
+	return out
+}
+
+fn store(me: PathRequestQueue, k: long, version: u64, r: [vec.V3], found: bool) {
+	if me.cfg.cache_entries==0 {
+		return
+	}
+	let e = me.cache[k]
+	e.result = r[..]
+	e.found = found
+	e.version = version
+	me.clock += 1
+	e.last_use = me.clock
+	trim_(me)
+}
+
+fn before(me: PathRequestQueue, a: Request, b: Request, tick2: u64) -> bool {
+	let ea = effective(me, a, tick2)
+	let eb = effective(me, b, tick2)
+	if ea!=eb {
+		return ea>eb
+	}
+	if a.submit_tick!=b.submit_tick {
+		return a.submit_tick<b.submit_tick
+	}
+	return a.id<b.id
+}
+
+fn effective(me: PathRequestQueue, r: Request, tick2: u64) -> long {
+	let waited: u64 = tick2>r.submit_tick ? tick2-r.submit_tick : u64(0)
+	return r.priority+(me.cfg.aging_ticks!=0 ? long(waited/u64(me.cfg.aging_ticks)) : long(0))
+}
+
+fn submit(me: PathRequestQueue, key: long, priority: int, tick2: u64, cacheable: bool) -> long {
+	let was = me.next_id
+	me.next_id += 1
+	let id = was
+	push(me.pending, Request { id: id, key: key, priority: priority, submit_tick: tick2, cacheable: cacheable })
+	return id
+}
+
+fn make_path_request_queue(cfg: PathQueueConfig) -> PathRequestQueue {
+	let me = new_path_request_queue()
+	me.cfg = new_path_queue_config()
+	me.pending = []
+	me.active = []
+	me.cache = {}
+	configure(me, clone_path_queue_config(cfg))
+	return me
+}
+
+fn configure(me: PathRequestQueue, cfg: PathQueueConfig) {
+	me.cfg = clone_path_queue_config(cfg)
+	if me.cfg.budget_per_tick==0 {
+		me.cfg.budget_per_tick = 1
+	}
+	if me.cfg.max_active==0 {
+		me.cfg.max_active = 1
+	}
+	trim_(me)
+}
+
+fn clear_cache(me: PathRequestQueue2) {
+}
+
+fn path_request_queue_make_path_request_queue(cfg: PathQueueConfig) -> PathRequestQueue2 {
+	let me = new_path_request_queue2()
+	me.cfg = new_path_queue_config()
+	me.pending = []
+	me.active = []
+	path_request_queue_configure(me, clone_path_queue_config(cfg))
+	return me
+}
+
+fn path_request_queue_configure(me: PathRequestQueue2, cfg: PathQueueConfig) {
+	me.cfg = clone_path_queue_config(cfg)
+	if me.cfg.budget_per_tick==0 {
+		me.cfg.budget_per_tick = 1
+	}
+	if me.cfg.max_active==0 {
+		me.cfg.max_active = 1
+	}
+	path_request_queue_trim(me)
+}
+
+// deep
+fn trim_(me: PathRequestQueue) {
+	while len(me.cache)>me.cfg.cache_entries {
+		let ks = keys(me.cache)
+		sort(ks)
+		var best = ks[0]
+		for k in ks { if me.cache[k].last_use<me.cache[best].last_use { best = k } }
+		remove(me.cache, best)
+		me.evictions += 1
+	}
+}
+// Ways over the map grid keep no answers here.
+fn path_request_queue_trim(me: PathRequestQueue2) {}
+fn path_request_queue_find(me: PathRequestQueue, k: long, version: u64) -> Entry? {
+	if me.cfg.cache_entries==0 { return none }
+	if !has(me.cache, k)||me.cache[k].version!=version {
+		if has(me.cache, k) {
+			remove(me.cache, k)
+			me.stale += 1
+		}
+		me.misses += 1
+		return none
+	}
+	me.hits += 1
+	me.clock += 1
+	me.cache[k].last_use = me.clock
+	return me.cache[k]
+}

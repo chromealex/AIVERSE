@@ -1,0 +1,179 @@
+use game/arsenal
+use game/components
+use game/direct_control
+use game/game
+use game/game_core
+use game/hero_input
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/service_state
+use game/sides
+use game/traffic
+use game/vec
+
+fn _unarmed(g: game.Game, bare: [str], id: str) -> bool {
+	return !(pairs.place(bare, id)==len(bare))
+}
+
+fn offender_armed(g: game.Game, e: pools.Entity) -> bool {
+	let u = pools.row(g.unit, e)
+	if u<0 {
+		return false
+	}
+	let bare: [str] = traffic.traffic_data(g)!=none ? pairs.the(traffic.traffic_data(g)).rules.incidents.unarmed : []
+	let a = arsenal.arsenal_rules(g)
+	if a!=none {
+		let st = arsenal.arsenal_store(g)
+		if st!=none {
+			for hand in pairs.the(st).hands {
+				if hand.hero==e {
+					let slots = pairs.the(a).weapons
+					var i = 0
+					while i<len(slots)&&i<len(hand.ammo) {
+						if g.unit.data[u].type_<len(slots[i].index)&&slots[i].index[g.unit.data[u].type_]>=0&&!_unarmed(g, bare, slots[i].weapon)&&hand.ammo[i]!=0 {
+							return true
+						}
+						i += 1
+					}
+					return false
+				}
+			}
+		}
+	}
+	for weapon in game_core.rules(g).types[g.unit.data[u].type_].weapons {
+		if !_unarmed(g, bare, weapon.id) {
+			return true
+		}
+	}
+	return false
+}
+
+fn custody_body(g: game.Game, victim: pools.Entity, type_: int, owner: int, at: vec.V3) -> pools.Entity {
+	let existing: [pools.Entity] = [pools.nobody()]
+	for i in 0..len(g.stand_in.owner) {
+		if i>=len(g.stand_in.owner) { break }
+		let e = g.stand_in.owner[i]
+		if g.stand_in.data[i].victim==victim&&!(existing[0].index!=4294967295) {
+			existing[0] = e
+		}
+	}
+	if existing[0].index!=4294967295 {
+		return existing[0]
+	}
+	let proxy = traffic.traffic_data(g)!=none ? pairs.the(traffic.traffic_data(g)).rules.incidents.patient : 65535
+	let body = game_core.spawn_(g, proxy!=65535 ? proxy : type_, owner, at, false)
+	if !(body.index!=4294967295) {
+		return body
+	}
+	pools.put(g.stand_in, body, service_state.StandIn { victim: victim, original: type_ })
+	g.service_passenger.data[pools.put(g.service_passenger, body, service_state.new_service_passenger())].claim = service_state.CLAIM_CUSTODY
+	let at2 = pools.row(g.unit, body)
+	g.unit.data[at2].flags = g.unit.data[at2].flags|components.UNIT_DISABLED
+	if direct_control.direct_control_rules(g)!=none {
+		if direct_control.direct_control_store(g)!=none {
+			if owner<sides.sides_of(g, g.direct_control_pilot)&&(sides.of(g, g.direct_control_pilot, owner).hero==victim||!pools.alive(g.living, sides.of(g, g.direct_control_pilot, owner).hero)&&sides.of(g, g.direct_control_pilot, owner).hero_type==type_) {
+				let p = sides.of(g, g.direct_control_pilot, owner)
+				p.hero = body
+				p.respawn_at = 0
+				p.vel = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+				p.input = hero_input.new_input()
+				p.target_ = pools.nobody()
+				let held = service_state.custody_of(g, outside.simulation_player_entity(g, owner))
+				if held>=0 {
+					g.custody_player.data[held].phase = service_state.HELD_CUFFED
+				}
+			}
+		}
+	}
+	return body
+}
+
+fn victim_pilot(g: game.Game, victim: pools.Entity) -> int {
+	if direct_control.direct_control_rules(g)!=none {
+		if traffic.traffic_store(g)!=none {
+			for i in 1..sides.sides_of(g, g.direct_control_pilot) {
+				if sides.of(g, g.direct_control_pilot, i).hero==victim {
+					return i
+				}
+			}
+		}
+	}
+	return 0
+}
+
+// Custody (traffic.services.<id>.custody): who counts as an officer, whether an offender is armed, and the
+// stand-in body a fallen hero leaves for the officers to take away. State: ServiceState.h.
+fn custody_officer(g: game.Game, e: pools.Entity) -> bool {
+	let t = traffic.traffic_data(g)
+	if t!=none&&traffic.traffic_store(g)!=none {
+		for at_c in pools.by_index(g.traffic_car) {
+			let c = pools.get(g.traffic_car, at_c)
+			if c.service>=0&&pairs.the(t).rules.services[c.service].answers==traffic.INCIDENT_CRIME {
+				if !(pairs.place_where(c.crew, it => it==e)==len(c.crew)) {
+					return true
+				}
+			}
+		}
+	}
+	let u = pools.row(g.unit, e)
+	if u<0||t==none {
+		return false
+	}
+	for sv in pairs.the(t).rules.services {
+		if sv.custody&&(sv.crew==g.unit.data[u].type_||!(pairs.place(sv.officers, g.unit.data[u].type_)==len(sv.officers))) {
+			return true
+		}
+	}
+	return false
+}
+
+fn custody_victim(g: game.Game, victim: pools.Entity) -> bool {
+	let stand_in: [bool] = [false]
+	for i in 0..len(g.stand_in.owner) {
+		if i>=len(g.stand_in.owner) { break }
+		stand_in[0] = stand_in[0]||g.stand_in.data[i].victim==victim
+	}
+	return victim_pilot(g, victim)>0||stand_in[0]
+}
+
+// A prisoner whose custody vehicle is destroyed is free again (a hero gets his controls back).
+fn custody_guard(g: game.Game) {
+	let freed: [pools.Entity] = []
+	for i in 0..len(g.in_custody.owner) {
+		if i>=len(g.in_custody.owner) { break }
+		let e = g.in_custody.owner[i]
+		let car = pools.row(g.unit, g.in_custody.data[i].car)
+		if !pools.alive(g.living, g.in_custody.data[i].car)||car<0||g.unit.data[car].hp<=num.zero() {
+			push(freed, e)
+		}
+	}
+	for e in freed {
+		let u = pools.row(g.unit, e)
+		g.unit.data[u].flags = g.unit.data[u].flags&~components.UNIT_IN_CARGO
+		pools.drop(g.in_custody, e)
+		let sp = pools.row(g.service_passenger, e)
+		if sp>=0 {
+			g.service_passenger.data[sp].claim = 0
+			g.service_passenger.data[sp].aboard = false
+		}
+		if pools.has(g.stand_in, e) {
+			continue
+		}
+		g.unit.data[u].flags = g.unit.data[u].flags&~components.UNIT_DISABLED
+		if direct_control.direct_control_rules(g)!=none {
+			if direct_control.direct_control_store(g)!=none {
+				for i in 1..sides.sides_of(g, g.direct_control_pilot) {
+					if sides.of(g, g.direct_control_pilot, i).hero==e {
+						g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_POSSESSED
+						let held = service_state.custody_of(g, outside.simulation_player_entity(g, i))
+						if held>=0 {
+							g.custody_player.data[held].phase = service_state.HELD_NONE
+						}
+					}
+				}
+			}
+		}
+	}
+}

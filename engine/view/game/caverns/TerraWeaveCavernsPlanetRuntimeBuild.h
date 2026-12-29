@@ -25,10 +25,8 @@ inline bool samePlanetRuntimeSnapshot(const CaveVolumeSnapshot& a,const CaveVolu
        x.seed!=y.seed||x.cellCm!=y.cellCm||x.tunnelRadiusCm!=y.tunnelRadiusCm||
        x.chamberRadiusCm!=y.chamberRadiusCm||x.tunnelChance!=y.tunnelChance||
        x.chamberChance!=y.chamberChance||x.minYcm!=y.minYcm||x.maxYcm!=y.maxYcm||
-       a.entrances!=b.entrances||a.stamps.size()!=b.stamps.size())return false;
-    for(size_t i=0;i<a.stamps.size();++i)
-        if(!authority_detail::sameStamp(a.stamps[i],b.stamps[i]))return false;
-    return true;
+       a.entrances!=b.entrances)return false;
+    return a.stamps==b.stamps;
 }
 struct CavePlanetRuntimeCandidate {
     uint64_t generation=0,nativeRevision=0;

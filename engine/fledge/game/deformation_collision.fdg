@@ -1,0 +1,169 @@
+use game/game
+use game/game_data
+use game/num
+use game/object_deformation
+use game/outside
+use game/pairs
+use game/pools
+use game/surface
+use game/vec
+
+struct DeformedContact {
+	shape: object_deformation.DeformationShape?
+	sprite: bool
+	forward: vec.V3
+	up: vec.V3
+	side: vec.V3
+	scale: num.Num
+	health: num.Num
+}
+
+fn new_deformed_contact() -> DeformedContact {
+	return DeformedContact {
+		shape: none,
+		sprite: false,
+		forward: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		up: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		side: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		scale: num.zero(),
+		health: num.zero()
+	}
+}
+
+struct DeformationContacts {
+	types: [Body]
+	max_reach: num.Num
+}
+
+struct Body {
+	enabled: bool
+	sprite: bool
+	scale: num.Num
+	defaults: object_deformation.DeformationShape
+}
+
+// Sample the surface of the gameplay disk/sphere in the contact direction.
+// The projected radius never exceeds twice the original broad-phase radius.
+fn radius(me: DeformedContact, from_direction: vec.V3, base: num.Num) -> num.Num {
+	var direction = from_direction
+	if me.shape==none||base<=num.zero()||vec.square(direction)==num.zero() {
+		return base
+	}
+	let one = num.of(1)
+	direction = outside.fixed_math_fx_normalize(direction)
+	var normal = vec.V3 { x: vec.dot(me.forward, direction), y: vec.dot(me.up, direction), z: vec.dot(me.side, direction) }
+	var sample = vec.new_v3()
+	if me.sprite {
+		normal = vec.V3 { x: normal.x, y: normal.z, z: num.zero() }
+		sample = vec.V3 { x: num.part(one+normal.x, 2), y: num.part(one+normal.y, 2), z: num.zero() }
+	} else {
+		sample = normal*(base/me.scale)
+	}
+	var change = num.zero()
+	for p in pairs.the(me.shape).points {
+		var d = sample-vec.V3 { x: p.x, y: p.y, z: me.sprite ? num.zero() : p.z }
+		if num.size(d.x)>=p.radius||num.size(d.y)>=p.radius||num.size(d.z)>=p.radius {
+			continue
+		}
+		d = d/p.radius
+		let w = num.most(num.zero(), one-vec.square(d))
+		let push_ = vec.V3 { x: p.dx, y: p.dy, z: me.sprite ? num.zero() : p.dz }
+		var amplitude = p.strength
+		if me.sprite {
+			amplitude = amplitude*num.ratio(44, 100)*p.radius/num.most(one, vec.length(push_))
+		}
+		change += vec.dot(push_, normal)*amplitude*w*w
+	}
+	change = change*me.health*(me.sprite ? num.times(base, 2) : me.scale)
+	return num.within(base+change, num.zero(), num.times(base, 2))
+}
+
+fn deformation_contact(g: game.Game, rules: game_data.Rules, entity: pools.Entity, surface_: surface.Surface?) -> DeformedContact {
+	let data_ = g.deformation_contacts
+	if data_==none {
+		return new_deformed_contact()
+	}
+	let u = pools.row(g.unit, entity)
+	if u<0||g.unit.data[u].type_>=len(pairs.the(data_).types) {
+		return new_deformed_contact()
+	}
+	let b = pairs.the(data_).types[g.unit.data[u].type_]
+	if !b.enabled||b.scale<=num.zero() {
+		return new_deformed_contact()
+	}
+	let component = pools.look(g.object_deformation, entity)
+	let shape = component!=none&&pairs.the(component).shape!=none ? pairs.the(pairs.the(component).shape) : b.defaults
+	if len(shape.points)==0 {
+		return new_deformed_contact()
+	}
+	let one = num.of(1)
+	let max_hp = rules.types[g.unit.data[u].type_].max_hp
+	let strength = shape.by_health&&max_hp>num.zero() ? one-num.within(g.unit.data[u].hp/max_hp, num.zero(), one) : one
+	if strength==num.zero() {
+		return new_deformed_contact()
+	}
+	var up = vec.V3 { x: num.zero(), y: one, z: num.zero() }
+	let east: [vec.V3] = [vec.V3 { x: one, y: num.zero(), z: num.zero() }]
+	let south: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: one }]
+	if surface_!=none {
+		let tr = pools.row(g.transform, entity)
+		if tr<0 {
+			return new_deformed_contact()
+		}
+		up = surface.up(pairs.the(surface_), g.transform.data[tr].pos)
+		surface.frame(pairs.the(surface_), g.transform.data[tr].pos, east, south)
+	}
+	var forward = east[0]
+	if !b.sprite {
+		let tangent = g.unit.data[u].facing-up*vec.dot(g.unit.data[u].facing, up)
+		if vec.square(tangent)>num.zero() {
+			forward = outside.fixed_math_fx_normalize(tangent)
+		}
+	}
+	let side = b.sprite ? south[0] : vec.V3 { x: forward.y*up.z-forward.z*up.y, y: forward.z*up.x-forward.x*up.z, z: forward.x*up.y-forward.y*up.x }
+	return DeformedContact { shape: shape, sprite: b.sprite, forward: forward, up: up, side: side, scale: b.scale, health: strength }
+}
+
+fn contact_span(g: game.Game, fallback: num.Num, own: num.Num) -> num.Num {
+	let data_ = g.deformation_contacts
+	return data_!=none&&pairs.the(data_).max_reach>num.zero() ? num.most(fallback, num.times(own, 2)+pairs.the(data_).max_reach) : fallback
+}
+
+fn _inside(offset: vec.V3, dir: vec.V3, body: DeformedContact, base: num.Num, padding: num.Num, t: num.Num) -> bool {
+	let d = offset+dir*t
+	return vec.length(d)<=radius(body, d, base)+padding
+}
+
+// Refine only the interval crossing the conservative bound. Include the
+// closest approach explicitly so grazing contacts survive short intervals.
+fn swept_deformation(body: DeformedContact, offset: vec.V3, dir: vec.V3, length: num.Num, base: num.Num, padding: num.Num, entry: num.Num) -> num.Num? {
+	let closest = num.within(-vec.dot(offset, dir), entry, length)
+	let end = num.least(length, closest+num.times(base, 2)+padding)
+	if _inside(offset, dir, body, base, padding, entry) {
+		return entry
+	}
+	var before = entry
+	for bound in [closest, end] {
+		let start = before
+		for i in 1..16+1 {
+			var after = start+num.part(num.times(bound-start, i), 16)
+			if _inside(offset, dir, body, base, padding, after) {
+				for k in 0..12 {
+					let mid = before+num.part(after-before, 2)
+					if _inside(offset, dir, body, base, padding, mid) {
+						after = mid
+					} else {
+						before = mid
+					}
+				}
+				return after
+			}
+			before = after
+		}
+	}
+	return none
+}
+
+fn deformed_contact_op_x(me: DeformedContact) -> bool {
+	return me.shape!=none
+}

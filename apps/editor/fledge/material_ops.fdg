@@ -1,0 +1,288 @@
+// Operations on the materials of a game: the library, the materials of types, rules of technique for a model, and made-up textures. The rules are
+// in material_rules.fdg, the files in material_library.fdg, models and pictures at the host, apps/editor/core/MaterialLibrary.cpp.
+use fs
+use game_data as data
+use material_library as library
+use material_rules as rules
+use ops
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "material."+what, with)
+
+fn _root(a: ops.Ask) -> str! = ops.project(a, "no game is open (open_game first)")
+
+fn _with(names: [str], items: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: names, items: items }
+
+fn _ok(names: [str], items: [data.Node]) -> data.Node {
+	let out = _with(["ok"], [ops.truth(true)])
+	for i in 0..len(names) { data.put(out, names[i], items[i]) }
+	return ops.result(out)
+}
+
+fn _text(a: ops.Ask, key: str) -> str = ops.text_param(a, key, "")
+
+fn _part(a: ops.Ask, key: str) -> data.Node = data.member(a.params, key)
+
+fn _types(a: ops.Ask) -> data.Node = data.member(a.around, "rules.types")
+
+fn _views(a: ops.Ask) -> data.Node {
+	let out = data.new_object()
+	let all = _types(a)
+	for i in 0..len(all.names) { data.put(out, all.names[i], data.member(all.items[i], "view")) }
+	return out
+}
+
+// ---- rules of technique next to a model, NAME.batching.json
+
+fn _size(x: data.Node) -> int = x.kind>=data.LIST ? len(x.items) : 0
+
+fn _techniques(a: ops.Ask, saves: bool) -> data.Node! {
+	_root(a)?
+	let got = ops.answers(a)
+	let model = data.text_of(_text(a, "model"))
+	if len(got)==0 { return _ask("sidecar", model) }
+	let is_there = data.has_name(got[0], "text")
+	let before = data.text_in(got[0], "text", "")
+	let config = is_there ? (data.parse(before)?) : data.new_object()
+	if config.kind!=data.OBJECT { fail("model batching sidecar must be an object") }
+	let now = data.has_name(config, "materialTechniques") ? data.member(config, "materialTechniques") : data.new_list()
+	if saves {
+		if ops.has_param(a, "expected")&&data.write(_part(a, "expected"))!=data.write(now) { fail("material techniques changed; reload before saving") }
+		data.put(config, "materialTechniques", _part(a, "rules"))
+	}
+	let after = data.text_of(data.indented(config, 2)+"\n")
+	if len(got)==1 { return _ask("names", _with(["model", "sidecar"], [model, after])) }
+	if saves&&(is_there||_size(_part(a, "rules"))>0)&&len(got)==2 {
+		let with = _with(["model", "after"], [model, after])
+		if is_there { data.put(with, "before", data.text_of(before)) }
+		return _ask("techniques", with)
+	}
+	return _ok(["materials", "rules"], [got[1], saves ? _part(a, "rules") : now])
+}
+
+fn _techniques_get(a: ops.Ask) -> data.Node! = _techniques(a, false)
+
+fn _techniques_set(a: ops.Ask) -> data.Node! = _techniques(a, true)
+
+// ---- the library
+
+fn _list(a: ops.Ask) -> data.Node! {
+	let root = _root(a)?
+	let types = rules.types(_with(["views", "type"], [_views(a), data.text_of(_text(a, "type"))]))?
+	let files = data.new_list()
+	for t in types.items { for f in data.member(t, "models").items { push(files.items, f) } }
+	let materials = library.library(root)?
+	let read = ops.answer(a)??data.nothing()
+	if read.kind!=data.LIST { return _ask("models", files) }
+	var n = 0
+	for t in types.items {
+		let models = data.new_list()
+		for _ in data.member(t, "models").items {
+			push(models.items, read.items[n])
+			n++
+		}
+		data.put(t, "models", models)
+	}
+	return _ok(["library", "files", "types"], [materials, library.paths(library.index(root)?), types])
+}
+
+fn _triplanar(a: ops.Ask) -> data.Node! {
+	let wrong = ops.has_param(a, "repeatMetres")&&_part(a, "repeatMetres").kind!=data.NUMBER||ops.has_param(a, "normalMap")&&_part(a, "normalMap").kind!=data.TEXT
+	if wrong { fail("Invalid triplanar material parameters") }
+	if let made = ops.answer(a) { return _ok(["material"], [made]) }
+	return _ask("triplanar", a.params)
+}
+
+fn _subsurface(a: ops.Ask) -> data.Node! {
+	if let all = ops.answer(a) { return _ok(all.names, all.items) }
+	return _ask("subsurface", data.nothing())
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	let parts = rules.resolved(_with(["library", "name"], [library.library(_root(a)?)?, data.text_of(_text(a, "name"))]))?
+	return _ok(parts.names, parts.items)
+}
+
+fn _problems(material, found: data.Node) -> data.Node! = rules.check(_with(["material", "found"], [material, found]))?
+
+fn _set(a: ops.Ask) -> data.Node! {
+	let root = _root(a)?
+	let got = ops.answers(a)
+	if len(got)==2 { return ops.result(got[1]) }
+	rules.named(a.params)?
+	let made = rules.draft(_with(["library", "params"], [library.library(root)?, a.params]))?
+	if len(got)==0 { return _ask("found", made) }
+	return _ask("set", _with(["params", "checked", "problems"], [a.params, made, _problems(made, got[0])?]))
+}
+
+fn _delete(a: ops.Ask) -> data.Node! {
+	_root(a)?
+	if let done = ops.answer(a) { return ops.result(done) }
+	return _ask("delete", _with(["name", "views", "force"], [data.text_of(_text(a, "name")), _views(a), ops.truth(ops.flag_param(a, "force"))]))
+}
+
+fn _apply(a: ops.Ask) -> data.Node! {
+	let root = _root(a)?
+	let got = ops.answers(a)
+	let type = _text(a, "type")
+	let of = data.member(_types(a), type)
+	if of.kind!=data.OBJECT { fail("unknown type '"+type+"'") }
+	let view = data.member(of, "view")
+	let material = _part(a, "material")
+	let gives = !ops.flag_param(a, "remove")
+	let materials = gives&&material.kind==data.TEXT ? (library.library(root)?) : data.nothing()
+	var next = 0
+	var problems = data.new_list()
+	if gives&&material.kind==data.OBJECT {
+		if len(got)==0 { return _ask("found", material) }
+		problems = _problems(material, got[0])?
+		next = 1
+	}
+	let files = rules.asked(_with(["params", "view", "library", "problems"], [a.params, view, materials, problems]))?
+	if len(got)==next { return _ask("models", files) }
+	let applied = rules.applied(_with(["params", "view", "models"], [a.params, view, got[next]]))?
+	if len(got)==next+1 {
+		return _ask("view", _with(["type", "block", "value", "note"], [
+			data.text_of(type), data.member(applied, "block"), data.member(applied, "value"),
+			data.text_of($"Материал: {type} / {data.text_in(applied, "key", "")}")
+		]))
+	}
+	return _ok(["summary", "warnings"], [data.member(applied, "summary"), data.member(applied, "warnings")])
+}
+
+// ---- made-up textures
+
+fn _patterns(a: ops.Ask) -> data.Node! {
+	if let all = ops.answer(a) { return _ok(all.names, all.items) }
+	return _ask("patterns", data.nothing())
+}
+
+fn _generate(a: ops.Ask) -> data.Node! {
+	_root(a)?
+	var path = _text(a, "path")
+	if path=="" {
+		let output = ops.text_param(a, "output", "color")
+		path = $"textures/{_text(a, "pattern")}_{ops.whole_param(a, "seed", 1)}{output=="color" ? "" : "_"+output}.png"
+	}
+	if let made = ops.answer(a) { return _ok(["path", "size", "bytes"], [data.text_of(path), data.member(made, "size"), data.member(made, "bytes")]) }
+	if fs.ext(path)!=".png" { fail("path must end with .png") }
+	let with = _with(["params", "path", "note"], [a.params, data.text_of(path), data.text_of("Текстура: "+path)])
+	data.put(with, "overwrite", ops.truth(!ops.has_param(a, "overwrite")||_part(a, "overwrite").text!="false"))
+	return _ask("generate", with)
+}
+
+const _KEYS = @"Material keys: color [r,g,b(,a)] linear 0..1, metallic 0..1, roughness 0..1, thinTransmission 0..1, shadowDiffusion 0..1 "+
+	@"world units, sssStrength 0..1, sssScale 0..1, sssThickness 0..1 world units (0 = artistic backlight), sssColor [r,g,b] "+
+	@"linear 0..1 (older keys; prefer subsurface), subsurface: a preset name (foliage, grass, skin, wax, marble, jade, snow, ice, "+
+	@"cloth_thin, paper, lampshade, plastic, fruit) or {preset, mode none|wrap|thin|volume, color [r,g,b], mfp metres or [r,g,b], "+
+	@"strength, backlight, backlightFalloff, wrap, thinTransmission, transmissionTint [r,g,b], thickness metres, thicknessMap "+
+	@"(texture path), thicknessChannel r|g|b|a, anisotropy -0.95..0.95, ior 1..3, localLights, ambientTransmission, "+
+	@"occlusionAffectsScatter} (material_subsurface_catalog lists ranges and presets), emissive [r,g,b], emissiveStrength, alpha "+
+	@"opaque|mask|blend|additive|additive-unweighted, cutoff, doubleSided, unlit, castShadow, receiveShadow, vertexColors, team "+
+	@"tint|mask|alpha|vertex|none, teamStrength, texture / normalMap / emissiveMap / teamMask (PNG/JPEG/TGA/KTX2 paths in the game "+
+	@"folder, e.g. made by texture_generate), metallicRoughnessMap (glTF layout: G roughness, B metallic) / occlusionMap (R) with "+
+	@"occlusionStrength, normalScale, uvScale [u,v] tiling, uvOffset [u,v], base (inherit another library material), replace "+
+	@"(start from a blank material instead of the model's), description. aiverseMacro: version 1 profile {mode "+
+	@"off|normal|normalHeight|granular, tileMetres [u,v], maxDetail 1..3, maxDisplacementMetres, density, heightTexture "+
+	@"(project-relative path, required for normalHeight, optional substrate for granular), grain {seed (decimal uint64 string), "+
+	@"cellMetres,minDiameter,maxDiameter,maxHeight,minAspect}, appearance "+
+	@"{strength,chroma,firstScaleMetres,minScaleMetres,persistence,maxOctaves,grainMix,grainTint,pattern "+
+	@"(isotropic|fibresU|fibresV|brushedU|brushedV|sedimentLight|sedimentDark)}}. Physical bounds are validated by the engine; off "+
+	@"preserves ordinary rendering. Runtime support depends on source/backend."
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "material_techniques_get"
+			about: @"List a model's material names and ordered technique rules."
+			schema: @"{""properties"": {""model"": {""type"": ""string""}}, ""required"": [""model""]}"
+			needs: "", run: _techniques_get
+		},
+		ops.Op {
+			name: "material_techniques_set"
+			about: @"Replace technique rules. Use [] to clear. Pass the previous rules as expected to detect a concurrent edit."
+			schema: @"{""properties"": {""model"": {""type"": ""string""}, ""rules"": {""type"": ""array"", ""items"": {""type"": ""object""}}, ""expected"": {""type"": "+
+				@"""array""}}, ""required"": [""model"", ""rules""]}"
+			needs: "", run: _techniques_set
+		},
+		ops.Op {
+			name: "material_list"
+			about: @"Resolved project materials (library), indexed project-relative asset paths by material name (files), and per-type overrides, "+
+				@"node assignments, the model's own material names and mesh nodes (targets for material_apply)."
+			schema: @"{""properties"": {""type"": {""type"": ""string"", ""description"": ""only this type""}}}"
+			needs: "rules.types", run: _list
+		},
+		ops.Op {
+			name: "material_triplanar"
+			about: @"Build a UV-free world-space material. Color and optional OpenGL tangent normal maps repeat every repeatMetres world units. "+
+				@"Save the returned material with material_set and assign with material_apply."
+			schema: @"{""properties"": {""colorMap"": {""type"": ""string""}, ""normalMap"": {""type"": ""string""}, ""repeatMetres"": {""type"": ""number"", "+
+				@"""minimum"": 0.001, ""maximum"": 100000}}, ""required"": [""colorMap""]}"
+			needs: "", run: _triplanar
+		},
+		ops.Op {
+			name: "material_subsurface_catalog"
+			about: @"Subsurface / translucency parameters of the universal material block (key, type, range, default) and the data presets "+
+				@"(engine/assets/materials/subsurface-presets.json). Use them in a material's ""subsurface"" key with material_set or "+
+				@"material_apply."
+			schema: @"{""properties"": {}}"
+			needs: "", run: _subsurface
+		},
+		ops.Op {
+			name: "material_get"
+			about: @"One library material, flattened with its ""base"" chain."
+			schema: @"{""properties"": {""name"": {""type"": ""string""}}, ""required"": [""name""]}"
+			needs: "", run: _get
+		},
+		ops.Op {
+			name: "material_set"
+			about: @"Create or replace a material asset. New files are saved under content/materials/ and indexed by materials.json. Returns the "+
+				@"saved project-relative path in file. Assign a material by name using material_apply, or a view's ""materials"" / ""assign"". "+_KEYS+@" merge: true keeps the existing keys and changes only the given ones."
+			schema: @"{""properties"": {""name"": {""type"": ""string"", ""description"": ""e.g. steel, rusty_iron, team_cloth""}, ""material"": {""type"": "+
+				@"""object"", ""description"": ""material keys (see description)""}, ""merge"": {""type"": ""boolean""}, ""createOnly"": {""type"": "+
+				@"""boolean""}, ""requireExisting"": {""type"": ""boolean""}}, ""required"": [""name"", ""material""]}"
+			needs: "", run: _set
+		},
+		ops.Op {
+			name: "material_delete"
+			about: @"Delete a library material. Refuses while types or other materials use it, unless force."
+			schema: @"{""properties"": {""name"": {""type"": ""string""}, ""force"": {""type"": ""boolean""}}, ""required"": [""name""]}"
+			needs: "rules.types", run: _delete
+		},
+		ops.Op {
+			name: "material_apply"
+			about: @"Give a type's model a material: a library name (""steel"") or an inline material object. target = a material name of the model "+
+				@"(material_list shows them) or ""*"" for all: the material's keys override that material (textures are kept unless given; "+
+				@"replace: true starts blank). node = a mesh node name or glob (""Turret"", ""Wheel*""): the meshes of that node and of everything "+
+				@"under it get a fresh material. remove: true deletes the override / assignment. "+_KEYS
+			schema: @"{""properties"": {""type"": {""type"": ""string""}, ""material"": {""description"": ""library name or material object""}, ""target"": "+
+				@"{""type"": ""string"", ""description"": ""model material name, or * (default)""}, ""node"": {""type"": ""string"", ""description"": ""mesh "+
+				@"node name or glob; instead of target""}, ""remove"": {""type"": ""boolean""}}, ""required"": [""type""]}"
+			needs: "rules.types", run: _apply
+		},
+		ops.Op {
+			name: "texture_patterns"
+			about: @"Procedural texture patterns of texture_generate, with the keys each one reads."
+			schema: @"{}"
+			needs: "", run: _patterns
+		},
+		ops.Op {
+			name: "texture_generate"
+			about: @"Make a tileable texture (PNG in the game folder) for a material: bricks, metal panels, wood, camouflage, scales, noise, "+
+				@"stripes, ... Also its normal map (output: normal) or a team mask (output: mask). Use the path in material_set / "+
+				@"material_apply (texture, normalMap, teamMask) and uvScale for tiling."
+			schema: @"{""properties"": {""path"": {""type"": ""string"", ""description"": ""PNG inside the game folder (default "+
+				@"textures/<pattern>_<seed>.png)""}, ""overwrite"": {""type"": ""boolean"", ""description"": ""False refuses an existing destination; "+
+				@"legacy default true""}, ""pattern"": {""type"": ""string"", ""description"": ""solid, noise, stripes, checker, brick, tiles, panels, "+
+				@"metal, wood, camo, gradient, dots, hex, scales (texture_patterns explains each)""}, ""size"": {""type"": ""integer"", "+
+				@"""description"": ""pixels per side, 8..2048 (default 256)""}, ""colors"": {""type"": ""array"", ""items"": {""type"": ""array"", ""items"": "+
+				@"{""type"": ""number""}}, ""description"": ""sRGB [r,g,b] 0..1 per colour (pattern defaults otherwise)""}, ""scale"": {""type"": "+
+				@"""number"", ""description"": ""repetitions / cells per side (default 8)""}, ""width"": {""type"": ""number"", ""description"": ""line / "+
+				@"mortar / stripe / dot share 0..1""}, ""variation"": {""type"": ""number"", ""description"": ""per-cell brightness variation 0..1 "+
+				@"(default 0.15)""}, ""angle"": {""type"": ""number"", ""description"": ""stripes: 0, 45 or 90""}, ""octaves"": {""type"": ""integer""}, "+
+				@"""seed"": {""type"": ""integer""}, ""output"": {""type"": ""string"", ""enum"": [""color"", ""normal"", ""mask""], ""description"": ""normal = "+
+				@"normal map of the same relief, mask = team mask (white where the second colour is)""}, ""strength"": {""type"": ""number"", "+
+				@"""description"": ""normal map strength (default 2)""}}, ""required"": [""pattern""]}"
+			needs: "", run: _generate
+		},
+	]
+}

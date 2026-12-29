@@ -23,6 +23,8 @@ struct CaveEnvironmentCostSettings {
     uint32_t maxCost=100000;
     uint32_t waterSurcharge=0;
 };
+// `grip` in 65536ths, negative where the ground does not matter (engine/fledge/cave_planet.fdg).
+uint32_t caveStepCost(const CaveEnvironmentCostSettings& settings,bool wet,int64_t grip);
 struct CaveEnvironmentSource {
     uint64_t sdfRevision=0;
     uint64_t simulationTick=0;
@@ -65,27 +67,15 @@ inline CaveNavigationCallbacks makeCaveEnvironmentCallbacks(
     cb.submerged=submergedAt;
     cb.traversalCost=[ecs,submergedAt,settings,cellAt](
         PointCm p,CaveTraversal traversal)->uint32_t {
-        uint64_t cost=settings.baseCost;
-        if(submergedAt(p) && traversal!=CaveTraversal::Swimming)
-            cost+=settings.waterSurcharge;
-        if(const auto cell=cellAt(p)){
-            physis::EnvironmentalResponse environment;
-            if(physis::environmentAt(*ecs,cell->first,cell->second,environment)) {
-                // Low traction (ice/wetness) increases ground routing cost.
-                // Integer-only fixed point. No bogus weather solver under
-                // Caverns; read PHYSIS already committed response.
-                if(traversal==CaveTraversal::Ground ||
-                   traversal==CaveTraversal::Climbing){
-                    const int64_t traction=std::max<int64_t>(
-                        1,q16(environment.tractionMultiplier));
-                    const uint64_t penalty=
-                        (uint64_t(settings.baseCost)*kQ16One+
-                         uint64_t(traction)-1)/uint64_t(traction);
-                    cost=std::max<uint64_t>(cost,penalty);
-                }
+        // Low traction (ice/wetness) increases ground routing cost; PHYSIS has the response already.
+        int64_t grip=-1;
+        if(traversal==CaveTraversal::Ground||traversal==CaveTraversal::Climbing)
+            if(const auto cell=cellAt(p)){
+                physis::EnvironmentalResponse environment;
+                if(physis::environmentAt(*ecs,cell->first,cell->second,environment))
+                    grip=std::max<int64_t>(0,q16(environment.tractionMultiplier));
             }
-        }
-        return uint32_t(std::min<uint64_t>(cost,settings.maxCost));
+        return caveStepCost(settings,submergedAt(p)&&traversal!=CaveTraversal::Swimming,grip);
     };
     return cb;
 }

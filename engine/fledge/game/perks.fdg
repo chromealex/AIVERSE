@@ -1,0 +1,658 @@
+use game/battle_deck
+use game/curves
+use game/num
+use game/outside
+use game/pairs
+use perks as engine_perks
+
+const HEALTH_REGEN: long = 15
+const OUTGOING_DAMAGE: long = 2
+const MOVE_SPEED: long = 3
+const FIRE_INTERVAL: long = 4
+const ATTACK_RANGE: long = 6
+const MAX_HEALTH: long = 7
+const PERK_MAX_XP: long = 1000000000000
+const PICKUP_XP: long = 10
+const PERK_MILLI: long = 1000
+const FIRE_COUNT: long = 5
+const SPLASH_RADIUS: long = 8
+const CRIT_CHANCE: long = 11
+const CRIT_DAMAGE: long = 12
+const INCOMING_DAMAGE: long = 1
+const PICKUP_RADIUS: long = 9
+
+enum PerkScope { Player, Slot }
+
+fn ordinal_perk_scope(x: PerkScope) -> int {
+	return match x {
+		Player => 0
+		Slot => 1
+	}
+}
+
+fn perk_scope_of(n: int) -> PerkScope {
+	if n==1 { return PerkScope.Slot }
+	return PerkScope.Player
+}
+
+struct PerkDefinitions {
+	stats: {long: StatDef}
+	perks: {long: PerkDef}
+	units: {long: battle_deck.DeckUnitDef}
+	deck: battle_deck.DeckRules
+	xp_to_next: [long]
+	xp_curve: [curves.CurvePoint]
+	default_variants: [VariantDef]
+	levels: {long: [VariantDef]}
+	kill_xp: {long: long}
+	prefer_new_recruit_at_level: long
+	recruit_weight: long
+	recruit_ai_priority: int
+}
+
+struct PerkConfig {
+	choices: long
+	rerolls: long
+	max_level: long
+	max_recruits_per_slot: long
+	max_squad: long
+	reroll_avoids_repeat: bool
+	xp_growth: long
+}
+
+struct PlayerProgress {
+	deck: battle_deck.BattleDeck
+	xp: long
+	xp_remainder_milli: long
+	level: long
+	offer: Offer
+	mods: [ModOccurrence]
+	next_occurrence: u64
+	recruits: {int: long}
+}
+
+struct PerkState {
+	players: {long: PlayerProgress}
+	rng_state: u64
+	rng_inc: u64
+	seeded: bool
+}
+
+struct CallRows {
+	before: int
+}
+
+struct PerkEvent {
+	kind: PerkEventKind
+	player: long
+	perk: long
+	slot: int
+	value_: long
+	extra: long
+	hook: str
+}
+
+enum PerkEventKind { PlayerAdded, InitialPerk, XpGained, LevelReady, OfferOpened, OfferRerolled, OfferEmpty, PerkSelected, PerkReplaced, Recruit, PerksCleared }
+
+fn ordinal_perk_event_kind(x: PerkEventKind) -> int {
+	return match x {
+		PlayerAdded => 0
+		InitialPerk => 1
+		XpGained => 2
+		LevelReady => 3
+		OfferOpened => 4
+		OfferRerolled => 5
+		OfferEmpty => 6
+		PerkSelected => 7
+		PerkReplaced => 8
+		Recruit => 9
+		PerksCleared => 10
+	}
+}
+
+fn perk_event_kind_of(n: int) -> PerkEventKind {
+	if n==1 { return PerkEventKind.InitialPerk }
+	if n==2 { return PerkEventKind.XpGained }
+	if n==3 { return PerkEventKind.LevelReady }
+	if n==4 { return PerkEventKind.OfferOpened }
+	if n==5 { return PerkEventKind.OfferRerolled }
+	if n==6 { return PerkEventKind.OfferEmpty }
+	if n==7 { return PerkEventKind.PerkSelected }
+	if n==8 { return PerkEventKind.PerkReplaced }
+	if n==9 { return PerkEventKind.Recruit }
+	if n==10 { return PerkEventKind.PerksCleared }
+	return PerkEventKind.PlayerAdded
+}
+
+struct PerkHooks {
+	weight: (fn(long, OfferItem, long) -> long)?
+}
+
+struct Weigher {
+	hooks: PerkHooks
+	player: long
+}
+
+struct PerkChance {
+	state: [long]
+	owner: Weigher?
+}
+
+struct PerkHand {
+	player: [long]
+	slots: [long]
+	gains: [long]
+	units: [long]
+	offer: [long]
+	deck: int
+}
+
+struct OfferItem {
+	type_: OfferVariant
+	perk: long
+	slot: int
+}
+
+enum OfferVariant { Recruit, SlotPerk, PlayerPerk, AnyPerk }
+
+fn ordinal_offer_variant(x: OfferVariant) -> int {
+	return match x {
+		Recruit => 0
+		SlotPerk => 1
+		PlayerPerk => 2
+		AnyPerk => 3
+	}
+}
+
+fn offer_variant_of(n: int) -> OfferVariant {
+	if n==1 { return OfferVariant.SlotPerk }
+	if n==2 { return OfferVariant.PlayerPerk }
+	if n==3 { return OfferVariant.AnyPerk }
+	return OfferVariant.Recruit
+}
+
+struct ModOccurrence {
+	id: u64
+	perk: long
+	scope: PerkScope
+	slot: int
+	tick: long
+	initial: bool
+}
+
+struct VariantDef {
+	type_: OfferVariant
+	perk: long
+}
+
+struct PerkDef {
+	id: long
+	key: str
+	hook: str
+	scope: PerkScope
+	bearer: long
+	effects: [ModEffect]
+	max_selections: long
+	min_level: long
+	weight: long
+	upgrades: long
+	needs: [long]
+	excludes: [long]
+	units: [long]
+	tags: [long]
+	offerable: bool
+	ai_priority: int
+	ai_priority_low_health: int
+}
+
+enum ModOp { Add, Multiply, Set }
+
+fn ordinal_mod_op(x: ModOp) -> int {
+	return match x {
+		Add => 0
+		Multiply => 1
+		Set => 2
+	}
+}
+
+fn mod_op_of(n: int) -> ModOp {
+	if n==1 { return ModOp.Multiply }
+	if n==2 { return ModOp.Set }
+	return ModOp.Add
+}
+
+struct StatStep {
+	perk: long
+	occurrence: u64
+	op: ModOp
+	value_: long
+	after: long
+}
+
+struct SummonSpots {
+	points: [long]
+	players: [long]
+	places: [num.Num]
+	spots: [num.Num]
+}
+
+struct PickupRows {
+	orbs: int
+	many: int
+	room: int
+	drops: int
+	dropped: int
+	takers: int
+	taking: int
+}
+
+struct StatDef {
+	id: long
+	name: str
+	minimum: long
+	maximum: long
+}
+
+struct Offer {
+	open: bool
+	revision: long
+	level: long
+	rerolls_left: long
+	items: [OfferItem]
+}
+
+struct ModEffect {
+	stat: long
+	op: ModOp
+	value_: long
+	stage: int
+	bearer: long
+}
+
+fn new_perk_hooks() -> PerkHooks {
+	return PerkHooks {
+		weight: none
+	}
+}
+
+fn new_call_rows() -> CallRows {
+	return CallRows {
+		before: 0
+	}
+}
+
+fn new_perk_hand() -> PerkHand {
+	return PerkHand {
+		player: [],
+		slots: [],
+		gains: [],
+		units: [],
+		offer: [],
+		deck: 0
+	}
+}
+
+fn clone_perk_event(x: PerkEvent) -> PerkEvent = PerkEvent { kind: x.kind, player: x.player, perk: x.perk, slot: x.slot, value_: x.value_, extra: x.extra, hook: x.hook }
+
+fn become_perk_event(x, from: PerkEvent) {
+	x.kind = from.kind
+	x.player = from.player
+	x.perk = from.perk
+	x.slot = from.slot
+	x.value_ = from.value_
+	x.extra = from.extra
+	x.hook = from.hook
+}
+
+struct PerkSteps {
+	to_next: [long]
+	curve: [long]
+	most: long
+	growth: long
+}
+
+fn available_levels(d: PerkDefinitions, c: PerkConfig, p: PlayerProgress) -> long {
+	return outside.perks_perk_levels_ready(steps(d, c), p.xp, p.level)
+}
+
+fn progress_of(s: PerkState, player: long) -> PlayerProgress? {
+	let it = player
+	return !has(s.players, it) ? none : s.players[it]
+}
+
+fn drop_call_rows(me: CallRows) {
+	return
+}
+
+fn deck_slot(p: PlayerProgress, slot: int) -> battle_deck.DeckSlot? {
+	if slot<0||slot>=len(p.deck.slots) {
+		return none
+	}
+	return p.deck.slots[slot]
+}
+
+// Owner-side cancel (e.g. the hero left the station): the offer closes, xp and level stay.
+fn close_offer(s: PerkState, player: long) -> bool {
+	let p = progress_of(s, player)
+	if p==none||!pairs.the(p).offer.open {
+		return false
+	}
+	pairs.the(p).offer.open = false
+	pairs.clear(pairs.the(p).offer.items)
+	pairs.the(p).offer.revision += 1
+	return true
+}
+
+// Open the level-up offer when a level is available and none is open. Empty offers close immediately
+// without spending xp (OfferEmpty).
+fn open_offer(d: PerkDefinitions, c: PerkConfig, s: PerkState, player: long, hooks: PerkHooks) -> [PerkEvent]? {
+	let p = progress_of(s, player)
+	if p==none||pairs.the(p).offer.open||available_levels(d, c, pairs.the(p))==0 {
+		return none
+	}
+	let room = new_call_rows()
+	let h = hand(room, pairs.the(p))
+	let w = Weigher { hooks: hooks, player: player }
+	let at_rng_state: [long] = [unchecked(long(s.rng_state)), unchecked(long(s.rng_inc))]
+	let result = apply(d, player, outside.perks_open_perk_offer(book(room, d, c), steps(d, c), h, PerkChance { state: at_rng_state, owner: w }), h, 0, pairs.the(p))
+	s.rng_state = unchecked(u64(at_rng_state[0]))
+	drop_call_rows(room)
+	return result
+}
+
+// The new offer and the events of a step that Fledge made, and what they mean for the player.
+fn apply(d: PerkDefinitions, player: long, told: [long], h: PerkHand, tick: long, p: PlayerProgress) -> [PerkEvent]? {
+	if len(told)==0 {
+		return none
+	}
+	back(h.player, p)
+	let end = int(1+3*told[0])
+	pairs.clear(p.offer.items)
+	var i = 1
+	while i<end {
+		push(p.offer.items, OfferItem { type_: offer_variant_of(int(told[i])), perk: told[i+1], slot: int(told[i+2]) })
+		i += 3
+	}
+	let ev = events(d, player, told[end..])
+	for e in ev {
+		if e.kind==PerkEventKind.Recruit {
+			p.recruits[e.slot] = e.value_
+		} else if e.kind==PerkEventKind.PerkReplaced {
+			pairs.drop_where(p.mods, o => o.id==u64(e.extra))
+		} else if e.kind==PerkEventKind.PerkSelected {
+			push(p.mods, ModOccurrence { id: u64(e.value_), perk: e.perk, scope: d.perks[e.perk].scope, slot: e.slot, tick: tick, initial: false })
+		}
+	}
+	return ev
+}
+
+fn events(d: PerkDefinitions, player: long, told: [long]) -> [PerkEvent] {
+	let out: [PerkEvent] = []
+	var i = 0
+	while i+4<len(told) {
+		push(out, PerkEvent { kind: perk_event_kind_of(int(told[i])), player: player, perk: told[i+1], slot: int(told[i+2]), value_: told[i+3], extra: told[i+4], hook: told[i+1]!=0 ? hook_of(d, told[i+1]) : "" })
+		i += 5
+	}
+	return out
+}
+
+fn hook_of(d: PerkDefinitions, perk: long) -> str {
+	let it = perk
+	return !has(d.perks, it) ? "" : d.perks[it].hook
+}
+
+fn back(w: [long], p: PlayerProgress) {
+	p.xp = w[4]
+	p.xp_remainder_milli = w[5]
+	p.level = w[6]
+	p.offer.open = w[7]!=0
+	p.offer.revision = w[8]
+	p.offer.level = w[9]
+	p.offer.rerolls_left = w[10]
+	p.next_occurrence = u64(w[11])
+}
+
+fn _level(rows: [long], variants: [long], at: long, list: [VariantDef]) {
+	pairs.append(rows, [at, len(variants)/2, len(list)])
+	for v in list {
+		push(variants, ordinal_offer_variant(v.type_))
+		push(variants, v.perk)
+	}
+}
+
+fn book(room: CallRows, d: PerkDefinitions, c: PerkConfig) -> [long] {
+	let b = battle_deck.make_book(room)
+	let rows = b.rows
+	let effects_ = row2(room)
+	let variants = row2(room)
+	for key in pairs.in_order_of_keys(d.stats) {
+		pairs.append(rows, [key, d.stats[key].id, d.stats[key].minimum, d.stats[key].maximum])
+	}
+	battle_deck.section(b, battle_deck.STATS, rows, 4)
+	pairs.clear(rows)
+	for key in pairs.in_order_of_keys(d.perks) {
+		entry(b, key, d.perks[key], effects_)
+	}
+	battle_deck.section(b, battle_deck.PERKS, rows, 21)
+	battle_deck.section(b, battle_deck.EFFECTS, effects_, 5)
+	battle_deck.book_units(b, d.units)
+	battle_deck.section(b, battle_deck.CHOICES, battle_deck.choices(d.deck), 2)
+	pairs.clear(rows)
+	_level(rows, variants, 0, d.default_variants)
+	for key in pairs.in_order_of_keys(d.levels) {
+		_level(rows, variants, key, d.levels[key])
+	}
+	battle_deck.section(b, battle_deck.VARIANTS, variants, 2)
+	battle_deck.section(b, battle_deck.LEVELS, rows, 3)
+	pairs.clear(rows)
+	for key in pairs.in_order_of_keys(d.kill_xp) {
+		push(rows, key)
+		push(rows, d.kill_xp[key])
+	}
+	battle_deck.section(b, battle_deck.KILLS, rows, 2)
+	battle_deck.section(b, battle_deck.RULES, [d.deck.max_slots, d.deck.max_same_unit, d.deck.budget, d.deck.hero_slot0 ? 1 : 0, d.prefer_new_recruit_at_level, d.recruit_weight, d.recruit_ai_priority, c.choices, c.rerolls, c.max_level, c.max_recruits_per_slot, c.max_squad, c.reroll_avoids_repeat ? 1 : 0], 13)
+	return b.words
+}
+
+// The entry of a perk in `rows`, and its effects.
+fn entry(b: battle_deck.Book, id: long, p: PerkDef, effects_: [long]) {
+	pairs.append(b.rows, [id, p.id, ordinal_perk_scope(p.scope), p.bearer, p.max_selections, p.min_level, p.weight, p.upgrades, p.offerable ? 1 : 0, p.ai_priority, p.ai_priority_low_health, len(effects_)/5, len(p.effects)])
+	for e in p.effects {
+		pairs.append(effects_, [e.stat, ordinal_mod_op(e.op), e.value_, e.stage, e.bearer])
+	}
+	for list in [p.needs, p.excludes, p.units, p.tags] {
+		battle_deck.list(b, pairs.the(list), b.rows)
+	}
+}
+
+fn hand(room: CallRows, p: PlayerProgress) -> PerkHand {
+	let h = battle_deck.hand(room, p.deck)
+	let o = p.offer
+	let first = head(p)
+	pairs.become(h.player, first)
+	pairs.resize(h.gains, 6*len(p.mods), 0)
+	var w = 0
+	for m in p.mods {
+		h.gains[w] = long(m.id)
+		h.gains[w+1] = m.perk
+		h.gains[w+2] = ordinal_perk_scope(m.scope)
+		h.gains[w+3] = m.slot
+		h.gains[w+4] = m.tick
+		h.gains[w+5] = m.initial ? 1 : 0
+		w += 6
+	}
+	for key in pairs.in_order_of_keys(p.recruits) {
+		push(h.units, key)
+		push(h.units, p.recruits[key])
+	}
+	for i in o.items {
+		pairs.append(h.offer, [ordinal_offer_variant(i.type_), i.perk, i.slot])
+	}
+	return h
+}
+
+fn head(p: PlayerProgress) -> [long] {
+	let o = p.offer
+	return [p.deck.player, p.deck.tech_level, p.deck.choice_count, p.deck.enforce_unlocks ? 1 : 0, p.xp, p.xp_remainder_milli, p.level, o.open ? 1 : 0, o.revision, o.level, o.rerolls_left, long(p.next_occurrence)]
+}
+
+fn make_perk_hand(room: CallRows) -> PerkHand {
+	let me = new_perk_hand()
+	me.player = row2(room)
+	me.slots = row2(room)
+	me.gains = row2(room)
+	me.units = row2(room)
+	me.offer = row2(room)
+	return me
+}
+
+// Reroll the open offer (spends one reroll). Explicit picks stay; random positions avoid the previous items
+// when an alternative exists. The revision changes, so stale UI clicks are rejected.
+fn reroll_offer(d: PerkDefinitions, c: PerkConfig, s: PerkState, player: long, revision: long, hooks: PerkHooks) -> [PerkEvent]? {
+	let p = progress_of(s, player)
+	if p==none||!pairs.the(p).offer.open||pairs.the(p).offer.revision!=revision||pairs.the(p).offer.rerolls_left==0 {
+		return none
+	}
+	let room = new_call_rows()
+	let h = hand(room, pairs.the(p))
+	let w = Weigher { hooks: hooks, player: player }
+	let at_rng_state: [long] = [unchecked(long(s.rng_state)), unchecked(long(s.rng_inc))]
+	let result = apply(d, player, outside.perks_reroll_perk_offer(book(room, d, c), h, PerkChance { state: at_rng_state, owner: w }, revision), h, 0, pairs.the(p))
+	s.rng_state = unchecked(u64(at_rng_state[0]))
+	drop_call_rows(room)
+	return result
+}
+
+// Accept item `index` of offer `revision`: re-validates, spends the level's xp, applies the perk (upgrade
+// replaces its predecessor) or reports a Recruit for the owner to spawn, then opens the next offer if more
+// levels are banked. nullopt (state untouched) for stale/invalid choices.
+fn select_offer(d: PerkDefinitions, c: PerkConfig, s: PerkState, player: long, revision: long, index: int, tick: long, hooks: PerkHooks) -> [PerkEvent]? {
+	let p = progress_of(s, player)
+	if p==none||!pairs.the(p).offer.open||pairs.the(p).offer.revision!=revision||index>=len(pairs.the(p).offer.items) {
+		return none
+	}
+	let room = new_call_rows()
+	let h = hand(room, pairs.the(p))
+	let w = Weigher { hooks: hooks, player: player }
+	// The one perk is enough unless the points are enough for another offer.
+	let i = pairs.the(p).offer.items[index]
+	let book3 = i.type_!=OfferVariant.Recruit&&available_levels(d, c, pairs.the(p))<2 ? book2(room, d, i.perk) : book(room, d, c)
+	let at_rng_state: [long] = [unchecked(long(s.rng_state)), unchecked(long(s.rng_inc))]
+	let result = apply(d, player, outside.perks_select_perk_item(book3, steps(d, c), h, PerkChance { state: at_rng_state, owner: w }, revision, index, tick), h, tick, pairs.the(p))
+	s.rng_state = unchecked(u64(at_rng_state[0]))
+	drop_call_rows(room)
+	return result
+}
+
+// The same with one perk alone, for questions about it; without units and rules.
+fn book2(room: CallRows, d: PerkDefinitions, perk: long) -> [long] {
+	let b = battle_deck.make_book(room)
+	let effects_ = row2(room)
+	let it = perk
+	if !!has(d.perks, it) {
+		entry(b, perk, d.perks[it], effects_)
+	}
+	battle_deck.section(b, battle_deck.PERKS, b.rows, 21)
+	battle_deck.section(b, battle_deck.EFFECTS, effects_, 5)
+	return b.words
+}
+
+// Grant a perk directly (console/debug/scripted rewards) under the normal selection rules, without xp.
+fn grant_perk(d: PerkDefinitions, s: PerkState, player: long, perk: long, slot: int, tick: long) -> PerkEvent? {
+	let p = progress_of(s, player)
+	if p==none {
+		return none
+	}
+	let room = new_call_rows()
+	let h = hand(room, pairs.the(p))
+	let told = outside.perks_grant_perk_to(book2(room, d, perk), h, perk, slot)
+	if len(told)==0 {
+		let result: PerkEvent? = none
+		drop_call_rows(room)
+		return result
+	}
+	pairs.drop_where(pairs.the(p).mods, o => told[0]!=0&&o.id==u64(told[0]))
+	let def = d.perks[perk]
+	pairs.the(p).next_occurrence = u64(h.player[11])
+	push(pairs.the(p).mods, ModOccurrence { id: u64(told[1]), perk: perk, scope: def.scope, slot: slot, tick: tick, initial: false })
+	let result = PerkEvent { kind: PerkEventKind.PerkSelected, player: player, perk: perk, slot: slot, value_: told[1], extra: pairs.the(p).level, hook: def.hook }
+	drop_call_rows(room)
+	return result
+}
+
+// Grant xp (kills, pickups, objectives). With pickupBonus the player's PickupXp stat (milli, base 1000)
+// scales the amount and the fractional remainder is kept for the next grant.
+fn grant_xp(d: PerkDefinitions, c: PerkConfig, s: PerkState, player: long, amount: long, pickup_bonus: bool) -> [PerkEvent]? {
+	let p = progress_of(s, player)
+	if p==none||amount<0||amount>PERK_MAX_XP {
+		return none
+	}
+	let h = head(pairs.the(p))
+	let told = outside.perks_get_perk_points(steps(d, c), h, amount, pickup_bonus ? max(evaluate_stat(d, pairs.the(p), PICKUP_XP, PERK_MILLI, -1, 0, none), 0) : long(-1))
+	back(h, pairs.the(p))
+	return events(d, player, told)
+}
+
+fn progress_of2(s: PerkState, player: long) -> PlayerProgress? {
+	let it = player
+	return !has(s.players, it) ? none : s.players[it]
+}
+
+fn applies_to(o: ModOccurrence, slot: int) -> bool {
+	return o.scope==PerkScope.Player||o.slot==slot
+}
+
+// Bot helper: index of the best item (lowest priority; perks may raise defensive picks when low on health).
+fn bot_offer_choice(d: PerkDefinitions, c: PerkConfig, p: PlayerProgress, low_health: bool) -> int? {
+	let room = new_call_rows()
+	let best = outside.perks_bot_perk_choice(book(room, d, c), hand(room, p), low_health)
+	if best<0 {
+		let result: int? = none
+		drop_call_rows(room)
+		return result
+	}
+	let result = best
+	drop_call_rows(room)
+	return result
+}
+
+fn can_recruit(d: PerkDefinitions, c: PerkConfig, p: PlayerProgress, slot: int) -> bool {
+	let room = new_call_rows()
+	let result = outside.perks_can_recruit_unit(book(room, d, c), hand(room, p), slot)
+	drop_call_rows(room)
+	return result
+}
+
+fn evaluate_stat(d: PerkDefinitions, p: PlayerProgress, stat: long, base: long, slot: int, bearer: long, explain: [StatStep]?) -> long {
+	// Seven words for each effect on this stat, and whose they are.
+	let rows: [long] = []
+	let from: [ModOccurrence] = []
+	for o in p.mods {
+		if !has(d.perks, o.perk) { continue }
+		let def = d.perks[o.perk]
+		for e in def.effects {
+			if e.stat!=stat { continue }
+			pairs.append(rows, [e.stage, ordinal_mod_op(e.op), e.value_, e.bearer!=0 ? e.bearer : def.bearer, o.scope==PerkScope.Slot ? 1 : 0, o.slot, 0])
+			push(from, o)
+		}
+	}
+	let order = array(len(from), 0)
+	let held = has(d.stats, stat)
+	let value_ = engine_perks.value(rows, base, slot, bearer, held ? d.stats[stat].minimum : long(1), held ? d.stats[stat].maximum : long(0), order)
+	if explain!=none {
+		for i in order {
+			if i<0 { break }
+			push(pairs.the(explain), StatStep { perk: from[i].perk, occurrence: from[i].id, op: mod_op_of(int(rows[7*i+1])), value_: rows[7*i+2], after: rows[7*i+6] })
+		}
+	}
+	return value_
+}
+
+fn steps(d: PerkDefinitions, c: PerkConfig) -> PerkSteps {
+	let curve: [long] = []
+	for p in d.xp_curve { pairs.append(curve, [p.x, p.y]) }
+	return PerkSteps { to_next: d.xp_to_next, curve: curve, most: c.max_level, growth: c.xp_growth }
+}
+
+// Lists of a call: each is new here.
+fn row2(me: CallRows) -> [long] = []

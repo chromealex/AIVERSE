@@ -1,0 +1,360 @@
+use game/num
+use game/outside
+use game/pairs
+use game/perks
+use summons as engine_summons
+use game/vec
+
+const SUMMON_MAX_POINTS: int = 4096
+const SUMMON_MAX_PLAYERS: int = 64
+
+struct SummonConfig {
+	progress_ticks: long
+	cooldown_ticks: long
+	max_allies: long
+	charges: long
+	charge_recharge: long
+	reset_on_exit: bool
+}
+
+struct AllyRecord {
+	entity: long
+	owner: long
+	unit: long
+	slot: int
+	spawned_at: long
+	expires_at: long
+	alive: bool
+	acquired: bool
+}
+
+struct SummonState {
+	points: {long: SummonPointState}
+	allies: {long: AllyRecord}
+	players: {long: PlayerSummons}
+	last_tick: long
+	initialized: bool
+}
+
+struct SummonPointState {
+	occupant: long
+	progress: long
+	ready_at: long
+	used: bool
+	pending: bool
+}
+
+struct PlayerSummons {
+	charges: long
+	next_charge_at: long
+}
+
+struct SummonPointDef {
+	id: long
+	team: long
+	position: vec.V3
+	radius: num.Num
+	progress_ticks: long
+	cooldown_ticks: long
+	single_use: bool
+	action: SummonAction
+}
+
+struct SummonInput {
+	players: [SummonPresence]
+	died: [long]
+	removed: [long]
+}
+
+struct SummonPresence {
+	player: long
+	team: long
+	position: vec.V3
+	can_summon: bool
+}
+
+enum SummonEventKind { Entered, Left, ProgressReset, Requested, Confirmed, Cancelled, PointUsed, PointReady, AllyDied, AllyExpired, AllyRemoved, ChargeGained, ChargeUsed }
+
+fn ordinal_summon_event_kind(x: SummonEventKind) -> int {
+	return match x {
+		Entered => 0
+		Left => 1
+		ProgressReset => 2
+		Requested => 3
+		Confirmed => 4
+		Cancelled => 5
+		PointUsed => 6
+		PointReady => 7
+		AllyDied => 8
+		AllyExpired => 9
+		AllyRemoved => 10
+		ChargeGained => 11
+		ChargeUsed => 12
+	}
+}
+
+fn summon_event_kind_of(n: int) -> SummonEventKind {
+	if n==1 { return SummonEventKind.Left }
+	if n==2 { return SummonEventKind.ProgressReset }
+	if n==3 { return SummonEventKind.Requested }
+	if n==4 { return SummonEventKind.Confirmed }
+	if n==5 { return SummonEventKind.Cancelled }
+	if n==6 { return SummonEventKind.PointUsed }
+	if n==7 { return SummonEventKind.PointReady }
+	if n==8 { return SummonEventKind.AllyDied }
+	if n==9 { return SummonEventKind.AllyExpired }
+	if n==10 { return SummonEventKind.AllyRemoved }
+	if n==11 { return SummonEventKind.ChargeGained }
+	if n==12 { return SummonEventKind.ChargeUsed }
+	return SummonEventKind.Entered
+}
+
+struct SummonRequest {
+	point: long
+	player: long
+	restore: long
+	unit: long
+	slot: int
+	recruit: bool
+}
+
+enum SummonAction { Restore, Recruit, RestoreOrRecruit }
+
+fn ordinal_summon_action(x: SummonAction) -> int {
+	return match x {
+		Restore => 0
+		Recruit => 1
+		RestoreOrRecruit => 2
+	}
+}
+
+fn summon_action_of(n: int) -> SummonAction {
+	if n==1 { return SummonAction.Recruit }
+	if n==2 { return SummonAction.RestoreOrRecruit }
+	return SummonAction.Restore
+}
+
+struct SummonReport {
+	events: [SummonEvent]
+	requests: [SummonRequest]
+	despawn: [long]
+}
+
+struct SummonEvent {
+	kind: SummonEventKind
+	point: long
+	player: long
+	ally: long
+	value_: long
+}
+
+fn new_summon_report() -> SummonReport {
+	return SummonReport {
+		events: [],
+		requests: [],
+		despawn: []
+	}
+}
+
+fn new_summon_input() -> SummonInput {
+	return SummonInput {
+		players: [],
+		died: [],
+		removed: []
+	}
+}
+
+fn new_summon_config() -> SummonConfig {
+	return SummonConfig {
+		progress_ticks: 180,
+		cooldown_ticks: 0,
+		max_allies: 15,
+		charges: 0,
+		charge_recharge: 0,
+		reset_on_exit: true
+	}
+}
+
+fn clone_summon_point_state(x: SummonPointState) -> SummonPointState = SummonPointState { occupant: x.occupant, progress: x.progress, ready_at: x.ready_at, used: x.used, pending: x.pending }
+
+fn become_summon_point_state(x, from: SummonPointState) {
+	x.occupant = from.occupant
+	x.progress = from.progress
+	x.ready_at = from.ready_at
+	x.used = from.used
+	x.pending = from.pending
+}
+
+fn clone_player_summons(x: PlayerSummons) -> PlayerSummons = PlayerSummons { charges: x.charges, next_charge_at: x.next_charge_at }
+
+fn become_player_summons(x, from: PlayerSummons) {
+	x.charges = from.charges
+	x.next_charge_at = from.next_charge_at
+}
+
+fn clone_ally_record(x: AllyRecord) -> AllyRecord = AllyRecord { entity: x.entity, owner: x.owner, unit: x.unit, slot: x.slot, spawned_at: x.spawned_at, expires_at: x.expires_at, alive: x.alive, acquired: x.acquired }
+
+fn become_ally_record(x, from: AllyRecord) {
+	x.entity = from.entity
+	x.owner = from.owner
+	x.unit = from.unit
+	x.slot = from.slot
+	x.spawned_at = from.spawned_at
+	x.expires_at = from.expires_at
+	x.alive = from.alive
+	x.acquired = from.acquired
+}
+
+// Register an ally spawned outside points (recruit from a level-up, scripted reinforcements).
+fn register_ally(s: SummonState, a: AllyRecord) -> bool {
+	let room = perks.new_call_rows()
+	let ally = perks.row2(room)
+	add(ally, a.entity, a)
+	let told = outside.perks_register_called(words(room, s), ally)
+	if len(told)==0 {
+		let result = false
+		perks.drop_call_rows(room)
+		return result
+	}
+	back(told, s)
+	let result = true
+	perks.drop_call_rows(room)
+	return result
+}
+
+fn words(room: perks.CallRows, s: SummonState) -> [long] {
+	let out = perks.row2(room)
+	pairs.append(out, [len(s.points), len(s.allies), len(s.players)])
+	for key in pairs.in_order_of_keys(s.points) {
+		pairs.append(out, [key, s.points[key].occupant, s.points[key].progress, s.points[key].ready_at, s.points[key].used ? 1 : 0, s.points[key].pending ? 1 : 0])
+	}
+	for key in pairs.in_order_of_keys(s.allies) {
+		add(out, key, s.allies[key])
+	}
+	for key in pairs.in_order_of_keys(s.players) {
+		pairs.append(out, [key, s.players[key].charges, s.players[key].next_charge_at])
+	}
+	return out
+}
+
+fn add(out: [long], id: long, a: AllyRecord) {
+	pairs.append(out, [id, a.entity, a.owner, a.unit, a.slot, a.spawned_at, a.expires_at, a.alive ? 1 : 0, a.acquired ? 1 : 0])
+}
+
+// The owner spawned the unit of a request: register the ally (restores replace the dead record), consume or
+// cool down the point. lifetime 0 = permanent; acquired allies can be restored after death.
+fn confirm_summon(c: SummonConfig, defs: [SummonPointDef], s: SummonState, q: SummonRequest, entity: long, unit: long, slot: int, tick: long, lifetime: long, acquired: bool) -> bool {
+	let def: [long] = []
+	for d in defs {
+		if d.id==q.point {
+			let w = point(d)
+			pairs.become(def, w)
+		}
+	}
+	let call_: [long] = [q.point, q.player, q.restore, q.unit, q.slot, q.recruit ? 1 : 0]
+	let ally: [long] = [entity, unit, slot, tick, lifetime, acquired ? 1 : 0]
+	let room = perks.new_call_rows()
+	let told = outside.perks_confirm_call(rules(c), def, words(room, s), call_, ally)
+	if len(told)==0 {
+		let result = false
+		perks.drop_call_rows(room)
+		return result
+	}
+	back(told, s)
+	let result = true
+	perks.drop_call_rows(room)
+	return result
+}
+
+fn rules(c: SummonConfig) -> [long] {
+	return [c.progress_ticks, c.cooldown_ticks, c.max_allies, c.charges, c.charge_recharge, c.reset_on_exit ? 1 : 0]
+}
+
+fn point(p: SummonPointDef) -> [long] {
+	return [p.id, p.team, p.progress_ticks, p.cooldown_ticks, p.single_use ? 1 : 0, ordinal_summon_action(p.action)]
+}
+
+// The owner could not spawn (no free spot, match ended): the point becomes available again, charge refunded.
+fn cancel_summon(c: SummonConfig, s: SummonState, q: SummonRequest) -> bool {
+	let room = perks.new_call_rows()
+	let told = outside.perks_cancel_call(rules(c), words(room, s), q.point, q.player)
+	if len(told)==0 {
+		let result = false
+		perks.drop_call_rows(room)
+		return result
+	}
+	back(told, s)
+	let result = true
+	perks.drop_call_rows(room)
+	return result
+}
+
+fn request(w: [long]) -> SummonRequest {
+	return SummonRequest { point: w[0], player: w[1], restore: w[2], unit: w[3], slot: int(w[4]), recruit: w[5]!=0 }
+}
+
+// The state after a step, in the words of summons.fdg from `w[at]` on; gives where they end. Who is still there keeps its place in memory.
+fn _back(w: [long], from: int, s: SummonState) -> int {
+	var at = from+3
+	let points: {long: bool} = {}
+	for _ in 0..int(w[from]) {
+		let p = SummonPointState { occupant: w[at+1], progress: w[at+2], ready_at: w[at+3], used: w[at+4]!=0, pending: w[at+5]!=0 }
+		if has(s.points, w[at]) { become_summon_point_state(s.points[w[at]], p) } else { s.points[w[at]] = p }
+		points[w[at]] = true
+		at += 6
+	}
+	for k in keys(s.points) { if !has(points, k) { remove(s.points, k) } }
+	let allies: {long: bool} = {}
+	for _ in 0..int(w[from+1]) {
+		let a = AllyRecord { entity: w[at+1], owner: w[at+2], unit: w[at+3], slot: int(w[at+4]), spawned_at: w[at+5], expires_at: w[at+6], alive: w[at+7]!=0, acquired: w[at+8]!=0 }
+		if has(s.allies, w[at]) { become_ally_record(s.allies[w[at]], a) } else { s.allies[w[at]] = a }
+		allies[w[at]] = true
+		at += 9
+	}
+	for k in keys(s.allies) { if !has(allies, k) { remove(s.allies, k) } }
+	let players: {long: bool} = {}
+	for _ in 0..int(w[from+2]) {
+		let p = PlayerSummons { charges: w[at+1], next_charge_at: w[at+2] }
+		if has(s.players, w[at]) { become_player_summons(s.players[w[at]], p) } else { s.players[w[at]] = p }
+		players[w[at]] = true
+		at += 3
+	}
+	for k in keys(s.players) { if !has(players, k) { remove(s.players, k) } }
+	return at
+}
+
+fn back(from: [long], s: SummonState) -> int = _back(from, 0, s)
+
+fn step_summons(c: SummonConfig, defs: [SummonPointDef], state: SummonState, tick: long, in_: SummonInput) -> SummonReport? {
+	if state.initialized&&tick<=state.last_tick||len(defs)>SUMMON_MAX_POINTS||len(in_.players)>SUMMON_MAX_PLAYERS { return none }
+	let points: [long] = []
+	let players: [long] = []
+	let places: [num.Num] = []
+	let spots: [num.Num] = []
+	for p in defs {
+		pairs.append(points, point(p))
+		pairs.append(places, [p.position.x, p.position.y, p.position.z, p.radius])
+	}
+	for p in in_.players {
+		pairs.append(players, [p.player, p.team, p.can_summon ? 1 : 0])
+		pairs.append(spots, [p.position.x, p.position.y, p.position.z])
+	}
+	let told = engine_summons.step(rules(c), points, places, words(perks.new_call_rows(), state), players, spots, in_.died, in_.removed, tick)
+	if len(told)==0 { return none }
+	let r = new_summon_report()
+	var w = 2
+	for _ in 0..int(told[0]) {
+		push(r.requests, request(told[w..w+6]))
+		w += 6
+	}
+	for i in 0..int(told[1]) { push(r.despawn, told[w+i]) }
+	w = _back(told, w+int(told[1]), state)
+	state.last_tick = tick
+	state.initialized = true
+	while w<len(told) {
+		push(r.events, SummonEvent { kind: summon_event_kind_of(int(told[w])), point: told[w+1], player: told[w+2], ally: told[w+3], value_: told[w+4] })
+		w += 5
+	}
+	return r
+}
+// deep

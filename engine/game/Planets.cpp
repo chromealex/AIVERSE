@@ -166,15 +166,6 @@ uint8_t GameCore::cellVision(Simulation& sim, uint8_t player, int body, int face
     return game::sideOf<game::SideVision>(sim.world(), player).cells[size_t(s->gridCell(body, face, x, y))];
 }
 
-Vec3 GameCore::lift(Simulation& sim, Vec3 p, Real h) const {
-    const Surface* s = surface(sim);
-    if (!s) { p.y = groundHeight(sim, p) + h; return p; }
-    if (!Surface::onSphere(p)) return p;
-    // airborne / orbit positions keep their altitude; ground positions go to the surface + h
-    if (s->altitude(p) > s->heightAt(p) + Real::fromInt(1)) return p;
-    return s->project(p, h);
-}
-
 Vec3 GameCore::mapPos(Simulation& sim, const Json& p) const {
     const Surface* s = surface(sim);
     if (!p.isObject()) {
@@ -358,129 +349,6 @@ void GameCore::setupWorld(Simulation& sim, const Json& map) {
 
 // ================================================================= movement on spheres
 
-void GameCore::moveSphere(Simulation& sim) {
-    World& w = sim.world();
-    GameState& gs = state(sim);
-    MapGrid& g = gs.grid;
-    const Surface& S = *gs.grid.surf;
-    const Real dt = sim.dt();
-    auto place = [&](const UnitType& t, Vec3 p) {   // keep a position on its layer
-        if (t.layer & kLayerOrbit) return S.toShell(p, S.bodies[size_t(S.bodyAt(p))].shellRadius());
-        if((t.layer&kLayerNaval)&&!(t.layer&kLayerAir)&&g.liveSeaRadius(S.bodyAt(p))>Real{})return placePlanetNaval(S,g,p);
-        return S.project(p);
-    };
-    // 1) path following on the tangent plane, re-projected onto the surface / shell every step
-    w.each<Mobile, Unit, Transform>([&](Entity e, Mobile& m, Unit& u, Transform& tr) {
-        if (!m.moving || m.pathWait || (u.flags & (kUnitInHand | kUnitPossessed))) return;
-        auto* b = w.tryGet<Buffs>(e);
-        if (b && b->stunUntil > sim.tick()) return;
-        if (rules_->advancedEffects && (statusFlags(sim, e) & (kStStun | kStRoot))) return;
-        const UnitType& t = rules_->types[u.type];
-        if (m.goalRadius > Real{} && dist2D(tr.pos, m.goal) <= m.goalRadius) { m.moving = false; m.path.clear(); return; }
-        Real step = stat(sim, e, Stat::Speed) * dt;
-        const bool free = (t.layer & kLayerAir) != 0;
-        while (m.pathPos < m.path.size() && step > Real{}) {
-            const Vec3 wp = m.path[m.pathPos];
-            Vec3 d = S.tangent(tr.pos, wp - tr.pos);
-            Real len = dist2D(tr.pos, wp);
-            const Real dl = d.length();
-            if (dl > Real{} && g.hf && !free) {          // uphill slower, downhill faster
-                const Vec3 ahead = S.project(tr.pos + d * (kHalf / dl));
-                const Real climb = (S.heightAt(ahead) - S.heightAt(tr.pos)) * 2;
-                const Real f = climb > Real{} ? kOne - rules_->terrain.uphillSpeed * climb : kOne - rules_->terrain.downhillSpeed * climb;
-                step = step * fxClamp(f, Real::fromRatio(1, 4), Real::fromInt(2));
-            }
-            Vec3 next = len <= step || dl == Real{} ? place(t, wp) : place(t, tr.pos + d * (step / dl));
-            if (!free) {
-                const int c0 = g.cellOf(tr.pos), c1 = g.cellOf(next);
-                if((t.layer&kLayerNaval)&&g.liveSeaRadius(S.bodyAt(tr.pos))>Real{}&&
-                   c0!=c1&&(c1<0||!g.passable(c1%g.w,c1/g.w,t.pathLayer))){m.stuck+=dt;break;}
-                if (c0 != c1 && c0 >= 0 && g.passable(c0 % g.w, c0 / g.w, t.pathLayer) && !g.canMoveCells(c0, c1, t.pathLayer)) {
-                    // flow-field followers slide along the wall (the move split on the face axes); others stop as before
-                    bool slid = false;
-                    if (m.flow && dl > Real{}) {
-                        Vec3 east, south;
-                        S.frame(tr.pos, east, south);
-                        const Vec3 mv = d * (fxMin(step, len) / dl);
-                        for (const Vec3 axis : {east, south}) {
-                            const Vec3 np = place(t, tr.pos + axis * mv.dot(axis));
-                            const int cn = g.cellOf(np);
-                            if (cn == c0 || g.canMoveCells(c0, cn, t.pathLayer)) { tr.pos = np; slid = true; break; }
-                        }
-                    }
-                    m.stuck += dt;
-                    if (slid) m.stuck -= dt / 2;
-                    break;
-                }
-            }
-            if (dl > Real{}) u.facing = d / dl;
-            if (len <= step) { tr.pos = next; step -= len; ++m.pathPos; }
-            else { tr.pos = next; step = Real{}; }
-        }
-        if (m.pathPos >= m.path.size()) { m.moving = false; m.path.clear(); }
-        if (m.stuck > kOne) {
-            m.stuck = Real{};
-            // on a flow field: re-sample it (crowds clear by themselves; the field already holds the way around the
-            // obstacles). Only a unit stuck over and over (a new wall the field can't see yet) falls back to A*.
-            if (m.flow && ++m.flowStuck < 6) { m.path.clear(); m.pathPos = 0; m.path.push_back(m.goal); }
-            else {
-            m.flow = false;
-            unitPath(sim, e, m, t, tr.pos, 40000, MapGrid::clearanceFor(t.radius), true, 0);
-            m.moving = !m.path.empty() || m.pathWait;
-            }
-        }
-    });
-    // 2) separation of overlapping units on the same layer (tangent plane)
-    if (rules_->movement.separation) {
-    struct Push { Entity e; Vec3 d; };
-    std::vector<Push> pushes;
-    w.each<Mobile, Unit, Transform>([&](Entity e, Mobile& m, Unit& u, Transform& tr) {
-        if (u.flags & kUnitInHand) return;
-        const UnitType& t = rules_->types[u.type];
-        Vec3 acc{};
-        bool any = false;
-        gs.hash.query(tr.pos, contactSpan(w,t.radius * 2 + kOne,t.radius), [&](Entity o) {
-            if (o == e) return;
-            auto* ou = w.tryGet<Unit>(o);
-            if (!ou || !w.has<Mobile>(o) || (ou->flags & kUnitInHand)) return;
-            const UnitType& ot = rules_->types[ou->type];
-            if (((ot.layer ^ t.layer) & kLayerOrbit) || !(ot.layer & t.layer)) return;
-            Vec3 d = S.tangent(tr.pos, tr.pos - w.get<Transform>(o).pos);
-            Real len = d.length();
-            const Real overlap = deformationContact(w,*rules_,e,&S).radius(d*Real::fromInt(-1),t.radius)
-                         + deformationContact(w,*rules_,o,&S).radius(d,ot.radius) - len - Real::fromRatio(3, 100);
-            if (overlap <= Real{}) return;
-            if (len == Real{}) {
-                Vec3 east, south;
-                S.frame(tr.pos, east, south);
-                d = e.index < o.index ? east : east * Real::fromInt(-1);
-                len = kOne;
-            }
-            const Real share = (m.moving ? Real::fromRatio(2, 3) : Real::fromRatio(1, 3));
-            acc += d * (overlap * share / len);
-            any = true;
-        });
-        if (!any) return;
-        const Real maxPush = t.speed * dt / 2 + Real::fromRatio(1, 50);
-        const Real len = acc.length();
-        if (len > maxPush) acc = acc * (maxPush / len);
-        pushes.push_back({e, acc});
-    });
-    for (auto& p : pushes) {
-        Transform& tr = w.get<Transform>(p.e);
-        const UnitType& t = rules_->types[w.get<Unit>(p.e).type];
-        const Vec3 np = place(t, tr.pos + p.d);
-        if (!(t.layer & kLayerAir)) {
-            const int c0 = g.cellOf(tr.pos), c1 = g.cellOf(np);
-            if((t.layer&kLayerNaval)&&g.liveSeaRadius(S.bodyAt(tr.pos))>Real{}&&
-               c0!=c1&&(c1<0||!g.passable(c1%g.w,c1/g.w,t.pathLayer)))continue;
-            if (c0 != c1 && !g.canMoveCells(c0, c1, t.pathLayer) && c0 >= 0 && g.passable(c0 % g.w, c0 / g.w, t.pathLayer)) continue;
-        }
-        tr.pos = np;
-    }
-    }
-}
-
 // ================================================================= interplanetary transit
 
 bool GameCore::canTransit(Simulation& sim, Entity e, int body) const {
@@ -491,55 +359,6 @@ bool GameCore::canTransit(Simulation& sim, Entity e, int body) const {
     if (!u || u->hp <= Real{} || (u->flags & (kUnitInHand | kUnitUnderConstruction)) || !w.has<Mobile>(e)) return false;
     if (!(rules_->types[u->type].layer & kLayerOrbit)) return false;
     return S->bodyAt(w.get<Transform>(e).pos) != body;
-}
-
-void GameCore::applyTransit(Simulation& sim, const Command& cmd) {
-    World& w = sim.world();
-    const Surface* S = surface(sim);
-    if (!S || cmd.param < 0 || cmd.param >= int64_t(S->bodies.size())) return;
-    const int to = int(cmd.param);
-    for (Entity e : cmd.units) {
-        if (!w.alive(e) || !w.has<Owner>(e) || w.get<Owner>(e).player != cmd.player || !canTransit(sim, e, to)) continue;
-        Transform& tr = w.get<Transform>(e);
-        const UnitType& t = rules_->types[w.get<Unit>(e).type];
-        const int from = S->bodyAt(tr.pos);
-        const uint32_t now = sim.tick();
-        Transit tx;
-        tx.from = int16_t(from); tx.to = int16_t(to); tx.depart = now;
-        tx.fromWorld = bodyWorldPosition(sim, from, now) + (tr.pos - Surface::anchor(from));
-        // arrive on the side of the target shell that faces the departure point (positions at departure)
-        const Vec3 tc = bodyWorldPosition(sim, to, now);
-        Vec3 dir = fxNormalize(tx.fromWorld - tc);
-        if (dir.lengthSq() == Real{}) dir = {kOne, Real{}, Real{}};
-        tx.arrival = dir * S->bodies[size_t(to)].shellRadius();
-        tx.toWorld = tc + tx.arrival;
-        const Real speed = fxMax(t.transitSpeed, Real::fromRatio(1, 10));
-        const Real secs = (tx.toWorld - tx.fromWorld).length() / speed;
-        tx.arrive = now + std::max<uint32_t>(1, uint32_t((secs * int64_t(sim.tickRate())).toInt()));
-        stopMoving(sim, e);
-        if (auto* ord = w.tryGet<Orders>(e)) ord->queue.clear();
-        if (auto* c = w.tryGet<Combat>(e)) c->target = kNullEntity;
-        w.get<Unit>(e).flags |= uint8_t(kUnitInHand | kUnitInTransit);
-        if (w.has<Transit>(e)) w.get<Transit>(e) = tx; else w.add<Transit>(e, tx);
-        sim.emit({kEvTransitStart, cmd.player, e, kNullEntity, to, tr.pos});
-    }
-}
-
-void sysTransit(Simulation& sim) {
-    World& w = sim.world();
-    std::vector<Entity> arrived;
-    w.each<Transit>([&](Entity e, Transit& t) { if (sim.tick() >= t.arrive) arrived.push_back(e); });
-    for (Entity e : arrived) {
-        const Transit t = w.get<Transit>(e);
-        w.remove<Transit>(e);
-        if (!w.has<Unit>(e)) continue;
-        Unit& u = w.get<Unit>(e);
-        u.flags &= uint8_t(~(kUnitInHand | kUnitInTransit));
-        Transform& tr = w.get<Transform>(e);
-        tr.pos = Surface::anchor(t.to) + t.arrival;
-        tr.prevPos = tr.pos;
-        sim.emit({kEvTransitEnd, w.get<Owner>(e).player, e, kNullEntity, t.to, tr.pos});
-    }
 }
 
 void GameCore::hashWorld(Simulation& sim, Hasher& h) {

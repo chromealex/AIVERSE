@@ -1,0 +1,230 @@
+// What PRISMA makes once and keeps: the programs of its passes, the last pass in each variant that a frame asks for, tables and pictures that
+// the author gives. The texts of the shaders come from C++, where shaders.py puts them.
+use gpu
+use gpu_draw as draw
+use post_frame as frame
+use post_picture as picture
+
+struct PostMade {
+	shader, pipeline: int // 0: it failed
+	error: str // empty for what the frame can do without
+}
+
+struct _Pass {
+	label: str
+	textures: int
+	// An extra of MACRO that writes light instead of colours for a screen: the frame goes on without it if the device does not take it.
+	extra: bool
+	format: int
+}
+
+fn _of(label: str, textures: int) -> _Pass = _Pass { label, textures, extra: false, format: draw.RGBA8 }
+
+fn _extra(label: str, textures: int, format: int) -> _Pass = _Pass { label, textures, extra: true, format }
+
+// By the numbers of Prisma::Prog.
+fn _pass(program: int) -> _Pass = match program {
+	0 => _of("prisma bloom prefilter", 1)
+	1 => _of("prisma bloom down", 1)
+	2 => _of("prisma bloom up", 2)
+	3 => _of("prisma blur", 1)
+	4 => _of("prisma sun shafts mask", 1)
+	5 => _of("prisma sun shafts", 1)
+	6 => _of("prisma fxaa", 1)
+	7 => _of("prisma depth of field", 2)
+	8 => _of("prisma exposure luminance", 1)
+	9 => _of("prisma exposure reduce", 1)
+	10 => _of("prisma exposure adapt", 2)
+	11 => _of("prisma camera motion vectors", 3)
+	12 => _of("prisma shutter motion blur", 4)
+	13 => _of("prisma HDR temporal resolve", 5)
+	14 => _of("prisma ambient occlusion", 1)
+	15 => _of("prisma ambient occlusion apply", 3)
+	16 => _of("prisma screen-space reflections", 2)
+	17 => _of("prisma lens flare ghosts", 1)
+	18 => _of("prisma smaa edges", 1)
+	19 => _of("prisma smaa weights", 3)
+	20 => _of("prisma smaa blend", 2)
+	21 => _of("prisma fsr easu", 1)
+	22 => _of("prisma fsr rcas", 1)
+	23 => _of("prisma exposure histogram", 1)
+	24 => _of("prisma exposure histogram percentiles", 1)
+	25 => _of("prisma screen-space reflections (surface G-buffer)", 3)
+	26 => _of("prisma SSR hit (RT reflections hybrid)", 3)
+	27 => _of("prisma RT reflection temporal", 3)
+	28 => _of("prisma RT reflection composite", 7)
+	29 => _of("prisma MACRO raster box resolve", 1)
+	30 => _extra("PRISMA receiver-aware temporal resolve", 7, draw.RGBA16F)
+	31 => _extra("PRISMA verified receiver history store", 6, draw.RGBA16F)
+	32 => _extra("PRISMA MACRO far defocus", 3, draw.RGBA16F)
+	33 => _extra("PRISMA MACRO autofocus meter", 3, draw.RGBA32F)
+	// The resolve with the relief of a material: a plane, up to 2, 16 or 128 triangles.
+	34 => _extra("PRISMA paired planar graph history", 7, draw.RGBA16F)
+	35 => _extra("PRISMA paired triangle graph history", 7, draw.RGBA16F)
+	36 => _extra("PRISMA paired large triangle graph history", 7, draw.RGBA16F)
+	_ => _extra("PRISMA paired virtual triangle graph history", 8, draw.RGBA16F)
+}
+
+// Covers its target with one triangle and knows no depth.
+fn _pipeline(g: gpu.Gpu, shader: int, label: str, format: int) -> int {
+	let d = draw.pipeline_desc(shader, [draw.Attribute { location: 0, format: draw.FLOAT2, at: 0 }], 8, label)
+	d.indices = draw.NO_INDICES
+	d.cull = draw.CULL_NONE
+	d.depth_test = false
+	d.depth_write = false
+	d.colors = [format]
+	return draw.create_pipeline(g, d)
+}
+
+fn program(g: gpu.Gpu, which: int, vertex, fragment, metal: str) -> PostMade {
+	let p = _pass(which)
+	let s = draw.shader_desc(vertex, fragment, metal, p.label, p.textures, 1)
+	s.linear = p.extra
+	let shader = draw.create_shader(g, s)
+	if shader==0 { return PostMade { shader, pipeline: 0, error: p.extra ? "" : $"{p.label}: {gpu.last_error(g)}" } }
+	return PostMade { shader, pipeline: _pipeline(g, shader, p.label, p.format), error: "" }
+}
+
+// ---- the last pass
+
+// Names in shaders/prisma_composite.fdg of what the last pass does, by the bits of post_frame.fdg.
+fn _names() -> [str] = [
+	"PIXELATE", "CA", "SHARPEN", "TILT", "BLOOM", "SHAFTS", "GRADE", "LUT", "POSTERIZE", "VIGNETTE", "GRAIN", "FADE", "LETTERBOX", "AUTO_EXPOSURE", "UNDERWATER", "UNDERWATER_DEPTH",
+	"LENS_WATER", "WATERLINE", "DISTORT", "HAZE", "SHOCK", "FLARE", "DIRT_TEX", "STREAKS", "HALATION"
+]
+
+// A graph of the author, as engine/render/graph/ShaderGraph.h makes it.
+struct PostGraph {
+	glsl, metal: str // its statements
+	color: str // the name of what it gives
+	pictures: int // below 0: there is none
+}
+
+fn _place(count, does, bit, at: int) -> int = (does&bit)!=0 ? max(count, at+1) : count
+
+// How many places for textures the program has. `pictures` as in PostGraph.
+fn places(does, pictures: int) -> int {
+	var count = pictures>=0 ? picture.AT_GRAPH+picture.MOST_PICTURES : picture.AT_GRAPH
+	count = _place(count, does, picture.DOES_EXPOSURE, picture.AT_EXPOSURE)
+	count = _place(count, does, frame.DOES_FLARE, picture.AT_FLARE)
+	count = _place(count, does, frame.DOES_DIRT, picture.AT_DIRT)
+	count = _place(count, does, frame.DOES_STREAKS, picture.AT_STREAKS)
+	count = _place(count, does, frame.DOES_HALATION, picture.AT_HALO)
+	return _place(count, does, frame.DOES_UNDER_DEPTH, picture.AT_DEPTH)
+}
+
+const _PLACE = "/*graph_over*/" // of the graph in the shader (shaders/postfx_hole.fdg); without a graph nothing calls that function
+
+fn _sample(texture, at: str, metal: bool) -> str = metal ? $"{texture}.sample({texture}_sampler,{at})" : $"texture({texture},{at})"
+
+fn _graph(g: PostGraph, metal: bool) -> str {
+	if g.pictures<0 { return "return sg_input;" }
+	let pair = metal ? "float2" : "vec2"
+	let four = metal ? "float4" : "vec4"
+	let seen = _sample("sg_picture", $"(sg_flip>0.5?{pair}((uv).x,1.0-(uv).y):(uv))", metal)
+	var out = $"\n#define SG_SAMPLE(uv) {seen}\n#define SG_SCENE(uv) {four}(display({seen}.xyz,sg_filt),1.0)\n"
+	let names: [str] = ["sg_first", "sg_second", "sg_third", "sg_fourth"]
+	for i in 0..g.pictures { out += $"#define SG_TEXTURE{i}(uv) {_sample(names[i], "uv", metal)}\n" }
+	return out+(metal ? g.metal : g.glsl)+"return "+g.color+";"
+}
+
+fn text(shader: str, does: int, g: PostGraph, metal: bool) -> str {
+	if !contains(shader, _PLACE) { return shader } // no such text in this build
+	var defines = g.pictures>=0 ? "#define PF_GRAPH 1\n" : ""
+	let names = _names()
+	for i in 0..len(names) { if (does&1<<(len(names)-1-i))!=0 { defines = $"#define PF_{names[len(names)-1-i]} 1\n{defines}" } }
+	return defines+replace(shader, _PLACE, _graph(g, metal))
+}
+
+fn last(g: gpu.Gpu, does: int, vertex, fragment, metal: str, a: PostGraph) -> PostMade {
+	if a.pictures>picture.MOST_PICTURES { return PostMade { shader: 0, pipeline: 0, error: "postfx composite: Shader Graph exceeds four independent textures" } }
+	let shader = draw.create_shader(g, draw.shader_desc(vertex, text(fragment, does, a, false), text(metal, does, a, true), "postfx composite", places(does, a.pictures), 1))
+	if shader==0 { return PostMade { shader, pipeline: 0, error: "postfx composite: "+gpu.last_error(g) } }
+	let pipeline = _pipeline(g, shader, "postfx composite", draw.RGBA8)
+	if pipeline==0 { draw.destroy_shader(g, shader) }
+	return PostMade { shader, pipeline, error: "" }
+}
+
+// ---- pictures
+
+struct PostImage {
+	texture: int // 0: it failed
+	error: str
+}
+
+// What a picture of the author is for.
+const COLOURS = 0 // a table: a strip of n squares of n
+const DIRT = 1
+const OF_GRAPH = 2
+
+// Four bytes for a point; no bytes if the file could not be read.
+fn image(g: gpu.Gpu, use_for: int, path: str, bytes: [u8], width, height: int) -> PostImage {
+	let whole = width>0&&height>0&&len(bytes)/4/max(width, 1)>=height
+	if use_for==COLOURS {
+		if len(bytes)==0 { return PostImage { texture: 0, error: $"postfx LUT: cannot read image '{path}'" } }
+		if height<2||width!=height*height||!whole { return PostImage { texture: 0, error: $"postfx LUT: invalid strip dimensions for '{path}' (expected N^2 x N, e.g. 256x16)" } }
+	}
+	let label = use_for==COLOURS ? "postfx lut" : use_for==DIRT ? "prisma lens dirt" : "prisma graph picture"
+	let texture = whole ? _texture(g, width, height, true, label, bytes) : 0
+	if texture!=0 { return PostImage { texture, error: "" } }
+	let error = match use_for {
+		COLOURS => $"postfx LUT: GPU upload failed for '{path}': {gpu.last_error(g)}"
+		DIRT => $"lensFlare: cannot load dirt texture '{path}'"
+		_ => whole ? $"shader graph: GPU texture upload failed for '{path}': {gpu.last_error(g)}" : $"shader graph: cannot load texture '{path}'"
+	}
+	return PostImage { texture: 0, error }
+}
+
+fn _texture(g: gpu.Gpu, width, height: int, smooth: bool, label: str, bytes: [u8]) -> int {
+	let d = draw.texture_desc(width, height, draw.RGBA8, smooth ? draw.LINEAR : 0, label)
+	return draw.create_texture(g, d, bytes)
+}
+
+struct PostTables {
+	area, search: int // 0: they failed
+	error: str
+}
+
+// The tables of SMAA (third_party/smaa): two bytes and one byte for a point. Both are read by their own places, so the rows stay as they are.
+fn tables(g: gpu.Gpu, area, search: [u8], area_width, search_width: int) -> PostTables {
+	let a = _texture(g, area_width, len(area)/2/area_width, true, "prisma smaa area", _four(area, 2))
+	let s = _texture(g, search_width, len(search)/search_width, false, "prisma smaa search", _four(search, 1))
+	if a!=0&&s!=0 { return PostTables { area: a, search: s, error: "" } }
+	let error = "smaa: lookup texture upload failed: "+gpu.last_error(g)
+	if a!=0 { draw.destroy_texture(g, a) }
+	if s!=0 { draw.destroy_texture(g, s) }
+	return PostTables { area: 0, search: 0, error }
+}
+
+fn _four(bytes: [u8], each: int) -> [u8] {
+	let count = len(bytes)/each
+	let out: [u8] = array(4*count, 0)
+	for i in 0..count {
+		for k in 0..each { out[4*i+k] = bytes[each*i+k] }
+		out[4*i+3] = 255
+	}
+	return out
+}
+
+test "places of the last pass" {
+	for n in 0..picture.MOST_PICTURES+1 { assert(places(0, n)==9&&places(picture.DOES_EXPOSURE, n)==10) }
+	assert(places(0, -1)==5&&places(frame.DOES_UNDER_DEPTH|frame.DOES_FLARE, -1)==15)
+	assert(picture.AT_GRAPH+picture.MOST_PICTURES==picture.AT_EXPOSURE)
+}
+
+test "the text of the last pass" {
+	let none = PostGraph { glsl: "", metal: "", color: "", pictures: -1 }
+	assert(text("a/*graph_over*/b", frame.DOES_BLOOM|1, none, false)=="#define PF_PIXELATE 1\n#define PF_BLOOM 1\nareturn sg_input;b")
+	assert(text("", 1, none, true)=="")
+	let one = PostGraph { glsl: "vec4 x;", metal: "float4 x;", color: "x", pictures: 1 }
+	let whole = text("/*graph_over*/", 0, one, true)
+	assert(contains(whole, "#define PF_GRAPH 1")&&contains(whole, "SG_TEXTURE0(uv) sg_first.sample(sg_first_sampler,uv)")&&contains(whole, "float4 x;return x;"))
+	assert(len(_names())==25)
+}
+
+test "bytes of a table get room for four" {
+	let want: [u8] = [1, 2, 0, 255, 3, 4, 0, 255]
+	let got = _four([1, 2, 3, 4], 2)
+	assert(len(got)==len(want))
+	for i in 0..len(want) { assert(got[i]==want[i]) }
+}

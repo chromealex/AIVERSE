@@ -1,0 +1,50 @@
+use game/num
+use game/vehicle_controllers
+
+struct DriveScreenStick {
+	angle: num.Num
+	magnitude: num.Num
+	handbrake: bool
+}
+
+enum DriveStick { Tank, Steer }
+
+fn ordinal_drive_stick(x: DriveStick) -> int {
+	return match x {
+		Tank => 0
+		Steer => 1
+	}
+}
+
+fn drive_stick_of(n: int) -> DriveStick {
+	if n==1 { return DriveStick.Steer }
+	return DriveStick.Tank
+}
+
+fn vehicle_input_from_stick(mode: DriveStick, s: DriveScreenStick, car: vehicle_controllers.VehicleState) -> vehicle_controllers.VehicleInput {
+	let in_ = vehicle_controllers.new_vehicle_input()
+	in_.handbrake = s.handbrake
+	let one = num.of(1)
+	if mode==DriveStick.Tank {
+		// up the screen is -z, so throttle is -cos; a turn to the right on screen is a negative library yaw
+		let boost = num.ratio(3, 2)
+		let t = -num.cosine(s.angle)*s.magnitude*boost
+		let st = -num.sine(s.angle)*s.magnitude*boost
+		in_.throttle = num.within(t, num.zero(), one)
+		in_.brake = num.within(-t, num.zero(), one)
+		in_.steer = num.within(st, -one, one)
+		return in_
+	}
+	let v = vehicle_controllers.vehicle_forward_speed(car)
+	if s.magnitude<=num.zero() {
+		if v>num.ratio(1, 2) {
+			in_.brake = num.ratio(3, 10)
+		}
+		return in_
+	}
+	// let go: roll to a stop
+	let diff = vehicle_controllers.wrap(s.angle-car.yaw)
+	in_.steer = num.within(num.times(diff, 6), -one, one)
+	in_.throttle = num.size(diff)>num.ratio(1, 4) ? num.part(s.magnitude, 2) : s.magnitude
+	return in_
+}

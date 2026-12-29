@@ -270,11 +270,39 @@ steps with all files that they write, the report. `wizard_ops.fdg` has its three
 command that starts it. The host is `GameWizard.cpp`: downloads, pictures, matches with bots, the open project. `WizardSpec` is gone: the answers are a
 document. `GameWizardContent.cpp`, `GameWizardMeta.cpp`, `WizardOps.cpp`, `Wizard.cpp` and `StudioGameWizard.h` went.
 
-Checked against the old code: 190 games made from random answers, templates and folders of art, 27 of these with matches of bots, all files of the
+Checked against the old code: 300 games made from random answers, templates and folders of art, 15 of these with matches of bots, all files of the
 projects the same; 2,900 random plans; 20,000 random sets of answers of the window of Studio; seven places of the programs `claude` and `codex` with
 made-up programs, and what they get. Differences: a game whose rules have no resources gets no empty "resources" when the start of resources is changed; a number
 such as `1.7e3` is accepted for a whole number; texts in a folder of art are read in the order of their names, before in that of the disk.
 `tests/fledge/wizard.cpp` and `tests/fledge/editor_ops.cpp` (574 names) pass. Not run: `tests/tests_editor.cpp` (its wizard tests are changed, syntax
 only), `StudioHost.cpp` (its headers are not here), Windows, macOS, a build of the whole.
+
+## Stage 120: the library of materials
+
+`material_ops.fdg` has eleven operations: the material_* ones, texture_patterns and texture_generate. `material_library.fdg` reads and writes
+materials.json and the files of the materials, puts all back if something goes wrong, and gives old materials files. The host is `MaterialLibrary.cpp`:
+the lock of the project, models, what the engine says about a graph, a neural material, MACRO relief and light under the skin, made-up pictures. The C++
+functions of `MaterialOps.h` stay as calls of the steps, for Studio. `MaterialOps.cpp` still has the graphs of textures.
+
+Checked against the old code: 25,918 random calls in 36 projects, answers and all files the same; 600 random libraries through the C++ functions (moved files,
+old materials, links, a busy lock), the same. Differences: a PNG has other bytes with the same picture, made by the one encoder of
+`tools/branding`; of two wrong parameters of texture_generate the path may be named first; a refused change leaves no empty `asset-history.lock`.
+`tests/fledge/editor_ops.cpp` (585 names) and the tests in `material_rules.fdg` pass; `StudioSession.cpp` and `tests_gameplay_kits.cpp`: syntax only.
+Not run: `StudioHost.cpp` (its headers are not here), Windows, macOS, a build of the whole.
+
+## Stage 121: graphs of textures
+
+`texture_graph_ops.fdg` has 24 operations: graphs of textures and MACRO surfaces read, checked, saved, shown and baked, publications that were
+interrupted, materials of baked pictures. `texture_graph_files.fdg` has the files: names, places, which format an output may have, pictures behind no
+link. `MaterialOps.cpp` is now their host: 595 lines of it (of 1,118 before stage 120) became 519 that check and draw a graph with the engine, encode a picture and write
+it in one class, `NewTexture`, where there were five copies. The cache of drawn graphs is `Workspace::textureCache`. The journal of publications waits for
+`fs.sync` of Fledge.
+
+Checked against the old code: 29,016 random calls in 72 projects, answers and files the same. Differences: a wrong name of a texture is said before
+the graph is checked, so the numbers of the cache may differ after such a call; some words of refusals are now the same for all formats; a wrong JSON file
+is named without its path. Pass: `tests/fledge/editor_ops.cpp` (609 names), `tests/vfx_graph_ops_test.cpp`, the tests in the two files. Not run: formats that a program
+outside makes (ASTC, BC7, BC6H), publication of what a graphics card drew, `StudioScene.cpp` and `StudioHost.cpp` (their headers are not here), Windows, macOS, a build of the whole.
+
+Mended on the way: `TextureGraphContainerSource.h` and `Ktx2Libktx.h` called `ktx2_bridge_detail`, which went when `Ktx2Transcode.h` got its Fledge code.
 
 Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.

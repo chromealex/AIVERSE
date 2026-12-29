@@ -1,6 +1,5 @@
-// The C++ side of engine/fledge/cue_graph.fdg, emitter_files.fdg and effect_routes.fdg: the order of cues, files of emitters
+// The C++ side of engine/fledge/emitter_files.fdg and effect_routes.fdg: files of emitters
 // and the routes of events.
-#include "SpectraFxCuePriority.h"
 #include "SpectraFxGpuEmitterAsset.h"
 #include "SpectraFxGpuRoutes.h"
 #include "engine/fledge/Call.h"
@@ -53,12 +52,6 @@ bool isDocument(const fl_arr_str& texts, const std::string& text, std::string* e
 
 Items letters(const std::string& text) { return items(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())); }
 } // namespace
-
-size_t rankCues(std::span<const uint64_t> keys, std::span<const uint8_t> actions, std::span<const double> scores,
-                size_t limit, std::span<uint32_t> out) {
-    const SmallMemory memory;
-    return size_t(nemi_fdg_cue_rank(items(keys), items(actions), items(scores), int32_t(limit), items(out)));
-}
 
 namespace {
 template<class Call> bool readGpu(SpectraFxHybridEmitter::Config& output, std::string* error, const std::string* text_, Call call) {

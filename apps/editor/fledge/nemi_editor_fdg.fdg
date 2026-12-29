@@ -120,7 +120,10 @@ use water_ops
 use map_tiles
 use markup_records
 use markup_words
-use material_rules
+use material_library
+use material_ops
+use texture_graph_files
+use texture_graph_ops
 use mechanic_ops
 use map_strew
 use model_part_ops
@@ -165,10 +168,8 @@ use terrain_ops
 use time_series
 use ui_art
 use ui_controls
-use ui_icons
 use ui_ops
-use ui_sheet
-use ui_tiles
+use ui_sprites
 use voice_ops
 use wizard_content
 use wizard_kit
@@ -408,60 +409,6 @@ fn _sheets(d: game_rows.Doc) -> [str] = map(atlas_rules.sheets(d), s => $"{s.wid
 }
 
 // Pictures of UI kits (UiKit.h).
-@export(nemi_editor_fdg_ui_palette) fn ui_palette(style: str) -> ui_tiles.Palette! {
-	return ui_tiles.named(style)
-}
-
-@export(nemi_editor_fdg_ui_design) fn ui_design(seed: long) -> ui_tiles.Palette {
-	return ui_tiles.generated(seed)
-}
-
-@export(nemi_editor_fdg_ui_control) fn ui_control(p: ui_tiles.Palette, name: str, w, h, scale: int) -> [u8] {
-	let t = ui_tiles.tile(p, w, h, scale)
-	ui_tiles.control(t, name)
-	return ui_tiles.finished(t, scale)
-}
-
-@export(nemi_editor_fdg_ui_design_words) fn ui_design_words(p: ui_tiles.Palette) -> str {
-	return ui_sheet.design(p)
-}
-
-// Its styles, then the rectangles of its sprites.
-@export(nemi_editor_fdg_ui_sheet_words) fn ui_sheet_words(expanded: bool, scale: int) -> [str] {
-	return [ui_sheet.styles(expanded, scale), ui_sheet.sprites(expanded, scale)]
-}
-
-// `px`: 640 points wide, without colours. One place in a call: the memory of the last one serves the next. Returns if there are more.
-@export(nemi_editor_fdg_ui_sheet_draw) fn ui_sheet_draw(px: [u8], p: ui_tiles.Palette, expanded: bool, scale, i: int) -> bool {
-	let all = ui_sheet.places(expanded)
-	ui_sheet.draw(pictures.Picture { w: ui_sheet.WIDTH*scale, h: ui_sheet.height(expanded)*scale, px: px }, p, all[i], scale)
-	return i+1<len(all)
-}
-
-@export(nemi_editor_fdg_ui_painted) fn ui_painted(art: [u8], art_w, art_h: int, name: str, resource: bool, w, h, scale: int, cool: bool, accent: pictures.Color) -> [u8] {
-	return ui_sheet.painted(pictures.Picture { w: art_w, h: art_h, px: art }, name, resource, w, h, scale, cool, accent)
-}
-
-@export(nemi_editor_fdg_ui_sign) fn ui_sign(name: str, c: pictures.Color) -> [u8]! {
-	return ui_icons.sign(name, c)
-}
-
-@export(nemi_editor_fdg_ui_cut) fn ui_cut(sheet: [u8], w, h, rows, columns: int) -> [u8]! {
-	return ui_art.cut(pictures.Picture { w: w, h: h, px: sheet }, rows, columns)
-}
-
-@export(nemi_editor_fdg_ui_state) fn ui_state(px: [u8], name: str) {
-	ui_art.state(px, name)
-}
-
-@export(nemi_editor_fdg_ui_dye) fn ui_dye(px: [u8], w, h: int, dyes: ui_art.Dyes) {
-	ui_art.dye(pictures.Picture { w: w, h: h, px: px }, dyes)
-}
-
-@export(nemi_editor_fdg_ui_plate) fn ui_plate(w, h, scale: int, flat: bool, c, rim: pictures.Color) -> [u8] {
-	return ui_art.plate(w, h, scale, flat, c, rim)
-}
-
 // The ground of a map as the editor shows it (Ground.h).
 fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.Land {
 	return ground.Land { w: w, h: h, corners: corners, fine: fine, levels: levels, level: level }
@@ -1658,28 +1605,44 @@ fn _agent_part(what: str) -> agent_journal.Part = what=="link" ? agent_journal.P
 	return area_edit.near(points, x, y, reach)
 }
 
-// ---- ui_controls.fdg
+// ---- ui_sprites.fdg: sheets of pictures for the UI of a game (UiKit.h)
 
-fn _kit(frame, button: [u8], accent, base, trim: pictures.Color, painted, flat: bool) -> ui_controls.Source {
-	return ui_controls.Source {
-		frame: pictures.Picture { w: 256, h: 256, px: frame },
-		button: pictures.Picture { w: 320, h: 128, px: button },
-		accent,
-		base,
-		trim,
-		painted,
-		flat,
-	}
+fn _recipe(texts: [u8], spots: [int]) -> ui_sprites.Recipe! = ui_sprites.recipe(data.tree(texts, texts, _spots(spots), 0))
+
+@export(nemi_editor_fdg_ui_pack_plan) fn ui_pack_plan(texts: [u8], spots: [int], chance: long) -> str! {
+	return ui_sprites.written(ui_sprites.plan(_recipe(texts, spots)?, chance)?)
 }
 
-@export(nemi_editor_fdg_ui_component_size) fn ui_component_size(texts: [u8], spots: [int], accent: pictures.Color, scale: int) -> [int]! {
-	return ui_controls.size(data.tree(texts, texts, _spots(spots), 0), _kit([], [], accent, accent, accent, false, false), scale)?
+// One place in a call: the memory of the last one serves the next. `px`: an empty picture as large as the plan says.
+@export(nemi_editor_fdg_ui_pack_draw) fn ui_pack_draw(texts: [u8], spots: [int], chance: long, place: int, art: [u8], art_w, art_h: int, px: [u8], w, h: int) -> ! {
+	let p = ui_sprites.plan(_recipe(texts, spots)?, chance)?
+	ui_sprites.draw(p, place, pictures.Picture { w: art_w, h: art_h, px: art }, pictures.Picture { w: w, h: h, px: px })
 }
 
-@export(nemi_editor_fdg_ui_component) fn ui_component(texts: [u8], spots: [int], frame, button: [u8], accent, base, trim: pictures.Color, painted, flat: bool, scale: int, image: [u8], w, h: int) -> [u8]! {
-	let from = _kit(frame, button, accent, base, trim, painted, flat)
-	return ui_controls.packed(ui_controls.sheet(data.tree(texts, texts, _spots(spots), 0), from, scale, pictures.Picture { w: w, h: h, px: image })?)
+@export(nemi_editor_fdg_ui_pack_control) fn ui_pack_control(texts: [u8], spots: [int], chance: long, frame: [u8], frame_w, frame_h: int, button: [u8], button_w, button_h: int, px: [u8], w, h: int) -> [u8]! {
+	let p = ui_sprites.plan(_recipe(texts, spots)?, chance)?
+	let made = ui_sprites.control(p, pictures.Picture { w: frame_w, h: frame_h, px: frame }, pictures.Picture { w: button_w, h: button_h, px: button }, pictures.Picture { w: w, h: h, px: px })?
+	return ui_controls.packed(made, p.manifest)
 }
+
+@export(nemi_editor_fdg_ui_gallery_art) fn ui_gallery_art(place: int) -> int = ui_sprites.gallery_art(place)
+
+@export(nemi_editor_fdg_ui_gallery_draw) fn ui_gallery_draw(place: int, art: [u8], art_w, art_h: int, px: [u8]) {
+	ui_sprites.draw_in_gallery(place, pictures.Picture { w: art_w, h: art_h, px: art }, pictures.Picture { w: ui_sprites.GALLERY_WIDTH, h: ui_sprites.GALLERY_HEIGHT, px: px })
+}
+
+// The pictures of a sheet of artwork (ui_sprites.sheet_names)
+@export(nemi_editor_fdg_ui_cut) fn ui_cut(sheet: [u8], w, h, number: int) -> [u8]! {
+	return ui_art.cut(pictures.Picture { w: w, h: h, px: sheet }, 5, ui_sprites.sheet_columns(number))
+}
+
+// Empty if there are too few or too many words
+@export(nemi_editor_fdg_ui_pack_words) fn ui_pack_words(words: [str]) -> str! {
+	let q = ui_sprites.from_words(words)?
+	return q.kind==data.NOTHING ? "" : data.write(q)
+}
+
+@export(nemi_editor_fdg_ui_pack_usage) fn ui_pack_usage() -> str = ui_sprites.USAGE
 
 // ---- time_series.fdg
 
@@ -1773,7 +1736,10 @@ fn _ops(group: str) -> [ops.Op] {
 		"wizard" => wizard_ops.table()
 		"wizard_work" => wizard_work.table()
 		"studio_telemetry" => studio_telemetry.table()
-		"material_rules" => material_rules.table()
+		"texture_graph_files" => texture_graph_files.table()
+		"textures" => texture_graph_ops.table()
+		"material_library" => material_library.table()
+		"materials" => material_ops.table()
 		"asset_repairs" => asset_repairs.table()
 		"replay_presets" => replay_presets.table()
 		"sound" => sound_ops.table()

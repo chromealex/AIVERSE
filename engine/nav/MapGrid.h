@@ -21,6 +21,7 @@
 #include "engine/spatial/DenseBuckets.h"
 #include <memory>
 
+namespace nemi { struct MatchCrossing; }
 namespace nemi { class WorkerPool; }
 
 namespace nemi::game {
@@ -382,6 +383,7 @@ struct MapGrid {
     void enableSphereHeights(Real levelHeight);
 
 private:
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     bool pathTelemetryEnabled_=false;
     MapPathTelemetry pathTelemetry_{};
     using TelemetryClock=std::chrono::steady_clock;

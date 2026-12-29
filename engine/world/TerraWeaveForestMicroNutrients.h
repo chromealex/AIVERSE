@@ -4,11 +4,10 @@
 // The v2 32m untagged dissolved nutrient pool is never implicitly re-labeled.
 #pragma once
 #include "engine/world/TerraWeaveForestDeadwood.h"
+#include "engine/world/fledge/LandMoves.h"
 #include <algorithm>
 #include <cstdint>
 #include <functional>
-#include <map>
-#include <set>
 #include <span>
 #include <stdexcept>
 #include <tuple>
@@ -140,60 +139,10 @@ inline uint64_t claimForestLegacyWater(
     if(!isVerifiedWetBody || claims.size()>256)
         throw std::invalid_argument("TerraWeave invalid legacy split plan");
     if(claims.empty())return 0;
-    using OldKey=std::pair<int64_t,int64_t>;
-    std::map<OldKey,uint64_t> coarse;
-    for(const auto& cell:resource.water)
-        coarse.emplace(OldKey{cell.x,cell.z},cell.dissolvedUnits);
-    std::map<ForestMicroKey,uint64_t> micro;
-    for(const auto& cell:resource.microWater)
-        micro.emplace(microKeyOf(cell),cell.dissolvedUnits);
-    std::set<OldKey> seen;
-    uint64_t totalClaimed=0;
-    const auto checkedAdd=[](uint64_t& a,uint64_t b) {
-        if(a>UINT64_MAX-b)
-            throw std::overflow_error("TerraWeave legacy claim units");
-        a+=b;
-    };
-    for(const auto& claim:claims){
-        const OldKey old{claim.coarseX,claim.coarseZ};
-        if(!seen.insert(old).second || claim.allocations.empty() ||
-           claim.allocations.size()>64)
-            throw std::invalid_argument("TerraWeave duplicate/empty legacy claim");
-        const auto prior=coarse.find(old);
-        if(prior==coarse.end())
-            throw std::invalid_argument("TerraWeave unknown legacy 32m water cell");
-        uint64_t subtotal=0;
-        std::set<ForestMicroKey> local;
-        for(const auto& allocation:claim.allocations){
-            validateForestMicroKey(allocation.key);
-            if(!allocation.units || !local.insert(allocation.key).second ||
-               microToCoarse(allocation.key)!=old ||
-               !isVerifiedWetBody(allocation.key))
-                throw std::invalid_argument(
-                    "TerraWeave invalid/unverified 4m legacy allocation");
-            checkedAdd(subtotal,allocation.units);
-        }
-        if(subtotal!=prior->second)
-            throw std::invalid_argument(
-                "TerraWeave legacy split must conserve entire coarse cell");
-        for(const auto& allocation:claim.allocations)
-            checkedAdd(micro[allocation.key],allocation.units);
-        checkedAdd(totalClaimed,subtotal);
-        coarse.erase(prior);
-    }
     if(resource.revision==UINT64_MAX)
         throw std::overflow_error("TerraWeave legacy split revision");
     ForestDeadwoodResource next=resource;
-    next.water.clear();
-    for(const auto& [key,units]:coarse)
-        next.water.push_back({key.first,key.second,units});
-    next.microWater.clear();
-    next.microWater.reserve(micro.size());
-    for(const auto& [key,units]:micro)
-        if(units)next.microWater.push_back({
-            key.bodyKey,key.x,key.z,units});
-    if(next.microWater.size()>ForestDeadwoodResource::kMaxMicroWaterCells)
-        throw std::length_error("TerraWeave legacy 4m allocation budget");
+    const uint64_t totalClaimed=fledge::splitWater(next.water,next.microWater,claims,isVerifiedWetBody);
     ++next.revision;
     validateForestDeadwoodResource(next);
     resource=std::move(next);

@@ -921,7 +921,19 @@ void ScriptEngine::callAction(Simulation& sim, const std::string& fn, const Json
 
 void ScriptEngine::queueEffect(const EffectDef& e, const EffectCtx& ctx, std::vector<Entity> targets) {
     if constexpr (!kUserScriptDispatch) return;
-    impl_->effects.push_back({e.scriptFn, &e.scriptArgs, ctx, std::move(targets)});
+    queueEffect(e.scriptFn, &e.scriptArgs, ctx, std::move(targets));
+}
+
+void ScriptEngine::queueEffect(const std::string& fn, const Json* args, const EffectCtx& ctx, std::vector<Entity> targets) {
+    if constexpr (!kUserScriptDispatch) return;
+    impl_->effects.push_back({fn, args, ctx, std::move(targets)});
+}
+
+uint32_t ScriptEngine::ownStandard() const {
+    uint32_t bits = 0;
+    for (size_t i = 0; i < size_t(StdFn::Count); ++i)
+        if (impl_->stdNative[i] || (StdFn(i) == StdFn::Triggers && !impl_->vm.sources.count("scripts/std/triggers.lua"))) bits |= 1u << i;
+    return bits;
 }
 
 Real ScriptEngine::beforeDamage(Simulation& sim, Entity target, Entity source, uint8_t sourceOwner, Real amount, uint16_t dmgType) {

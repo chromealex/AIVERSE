@@ -1,0 +1,7 @@
+use game/pairs
+use game/vehicles
+
+fn type_(me: vehicles.DriveRules, t: long) -> vehicles.VehicleType? {
+	let it = pairs.lower_by(me.vehicles, t, (v, x) => v.type_<x)
+	return !(it==len(me.vehicles))&&me.vehicles[it].type_==t ? me.vehicles[it] : none
+}

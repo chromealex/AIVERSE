@@ -43,7 +43,6 @@
     "engine/fx/SpectraFX.h",
     "engine/fx/SpectraFunctionAssets.h",
     "engine/fx/SpectraFxCueInbox.h",
-    "engine/fx/SpectraFxCuePriority.h",
     "engine/fx/SpectraFxEntityEffects.h",
     "engine/fx/SpectraFxGpuSpawnScheduler.h",
     "engine/fx/SpectraFxSceneHost.h",

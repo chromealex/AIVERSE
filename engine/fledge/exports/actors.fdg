@@ -1,11 +1,14 @@
 // People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
 use authored_ground
+use bridge_water
 use building_route
+use dead_wood
 use decimate
 use face_card
 use face_mix
 use face_routes
 use face_shapes
+use fallen_tree
 use flights
 use follow_rig
 use forest_draw
@@ -13,6 +16,7 @@ use forest_view
 use forest_wind
 use game_data
 use gpu
+use grass_cover
 use ground_stream
 use ground_tasks
 use house_damage
@@ -23,6 +27,8 @@ use house_orders
 use house_panes
 use house_rider
 use house_walker
+use land_news
+use leaf_news
 use lift_frame
 use lift_frames
 use lift_passage
@@ -48,10 +54,13 @@ use rules_doc
 use sculpt_draw
 use sculpt_ids
 use sculpt_sent
+use shore_banks
 use snow_cover
 use sparse_ground
 use vectors
 use wind_sway
+use wood_split
+use world_tiles
 
 // Walks (engine/character/vivid/HumanWalkPreview.h).
 @export(nemi_fdg_people_walk_roots) fn people_walk_roots(names: [str]) -> [int] = people_walk.roots(names)
@@ -603,3 +612,72 @@ fn _forest(cut, fallen, dead, growing, care, roots: [u64], tick: u64) -> forest_
 @export(nemi_fdg_order_lifts) fn order_lifts(many: int, shut, sensor: bool, ask: fn(int, int, int) -> long) -> int = house_orders.lifts(many, shut, sensor, ask)
 @export(nemi_fdg_order_retire) fn order_retire(many: int, ask: fn(int, int, int) -> long) -> int = house_orders.retire(many, ask)
 @export(nemi_fdg_order_newer) fn order_newer(tick, last: u64, some: bool, now, before: [u64]) -> int = house_orders.newer(tick, last, some, now, before)
+
+// Shores, trees that fall, food in the water of an old save and news about the land (engine/world/fledge/LandMoves.cpp).
+@export(nemi_fdg_shore_corners) fn shore_corners(r: shore_banks.CornerRules, water: fn(long, long) -> shore_banks.CornerWater) -> [shore_banks.CornerBank] {
+	return shore_banks.banks(r, water)
+}
+@export(nemi_fdg_fallen_good) fn fallen_good(s: fallen_tree.ToppledForm) -> bool = fallen_tree.good(s)
+@export(nemi_fdg_fallen_body) fn fallen_body(x, z: long, ground, to_x, to_z: int, s: fallen_tree.ToppledForm) -> fallen_tree.ToppledBody {
+	return fallen_tree.falls(x, z, ground, to_x, to_z, s)
+}
+@export(nemi_fdg_fallen_covers) fn fallen_covers(at: vec3, turn: vec4, height, size: u32, clear: int, edge: long) -> fallen_tree.Footprint {
+	return fallen_tree.covers(at, turn, height, size, clear, edge)
+}
+@export(nemi_fdg_wood_split) fn wood_split_cells(
+	coarse: [dead_wood.SoilFood],
+	fine: [dead_wood.WaterFood],
+	claims: [wood_split.SplitClaim],
+	shares: [dead_wood.WaterFood],
+	wet: fn(int) -> bool,
+	taken: [int],
+	report: [u64]
+) -> [dead_wood.WaterFood] {
+	return wood_split.split(coarse, fine, claims, shares, wet, taken, report)
+}
+@export(nemi_fdg_wood_nearest) fn wood_nearest(x, z: long, reach: int, water: fn(long, long) -> int) -> wood_split.NearCell = wood_split.nearest(x, z, reach, water)
+@export(nemi_fdg_land_news) fn land_news_fault(
+	corners: [grass_cover.EarthEdit],
+	roots: [land_news.RootNews],
+	grass: [land_news.GrassNews],
+	falls: [land_news.FallNews],
+	patches: int,
+	tick, was, now: u64
+) -> int {
+	return land_news.check(corners, roots, grass, falls, patches, tick, was, now)
+}
+
+// Pieces of a world, bridges in rivers, news about doors (engine/world/fledge/WorldTiles.cpp, engine/buildings/fledge/BridgeWater.cpp).
+@export(nemi_fdg_chunk_good) fn chunk_good(r: [long], edge: long) -> bool = world_tiles.good(r, edge)
+@export(nemi_fdg_chunk_tidy) fn chunk_tidy(r: [long]) -> [long] = world_tiles.tidy(r)
+@export(nemi_fdg_chunk_piece) fn chunk_piece(x, z: long, side: int, edge: long) -> [long] = world_tiles.piece(x, z, side, edge)
+@export(nemi_fdg_chunk_covered) fn chunk_covered(boxes: [real.Fix], x, z, edge: long) -> [long] = world_tiles.covered(boxes, x, z, edge)
+@export(nemi_fdg_chunk_covered_float) fn chunk_covered_float(boxes: [real.Float], x, z, edge: long) -> [long] = world_tiles.covered(boxes, x, z, edge)
+@export(nemi_fdg_chunk_heights) fn chunk_heights(from: [real.Fix], out: [int]) { world_tiles.heights(from, out) }
+@export(nemi_fdg_chunk_heights_float) fn chunk_heights_float(from: [real.Float], out: [int]) { world_tiles.heights(from, out) }
+@export(nemi_fdg_chunk_corners) fn chunk_corners(side, count: int) -> [long] = world_tiles.corners(real.Fix { raw: 0 }, side, count)
+@export(nemi_fdg_chunk_corners_float) fn chunk_corners_float(side, count: int) -> [long] = world_tiles.corners(real.Float { v: 0.0 }, side, count)
+@export(nemi_fdg_chunk_ground) fn chunk_ground(vertices: [f32], scale, east, south: f32) { world_tiles.ground(vertices, scale, east, south) }
+@export(nemi_fdg_chunk_put) fn chunk_put(place, turn, size: vec3) -> mat4 = world_tiles.put(place, turn, size)
+@export(nemi_fdg_chunk_stays) fn chunk_stays(at: mat4, low, high: vec3, side, over: f32) -> bool = world_tiles.stays(at, low, high, side, over)
+@export(nemi_fdg_chunk_region) fn chunk_region(cells: [int], there: [bool], side: int, x0, z0, x1, z1: f64) -> bool {
+	return world_tiles.region_there(cells, there, side, x0, z0, x1, z1)
+}
+@export(nemi_fdg_bridge_pier) fn bridge_pier(p: bridge_water.PierForm, wide, deep: f32, turn: int) -> bridge_water.PierInWater {
+	return bridge_water.pier(p, wide, deep, turn)
+}
+@export(nemi_fdg_bridge_float) fn bridge_float(p: bridge_water.FloatForm, wide, deep: f32, turn: int) -> bridge_water.FloatInWater {
+	return bridge_water.floats(p, wide, deep, turn)
+}
+@export(nemi_fdg_bridge_river) fn bridge_river(
+	a, b: vec2,
+	bank_a, bank_b: f32,
+	ground: fn(f32, f32) -> f32,
+	surface: fn(int, f32, f32, f32) -> vec2
+) -> bridge_water.River {
+	return bridge_water.river(a, b, bank_a, bank_b, ground, surface)
+}
+@export(nemi_fdg_bridge_fits) fn bridge_fits(r: bridge_water.River, bank_a, bank_b, width, clear: f32) -> bridge_water.RiverBridge {
+	return bridge_water.fits(r, bank_a, bank_b, width, clear)
+}
+@export(nemi_fdg_leaf_news) fn leaf_heard(a, b: leaf_news.LeafWas, settled: bool) -> int = leaf_news.news(a, b, settled)

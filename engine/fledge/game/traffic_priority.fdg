@@ -1,0 +1,39 @@
+use game/driving
+use game/game
+use game/num
+use game/pairs
+use game/pools
+use game/traffic
+
+fn beacon_enabled(g: game.Game, e: pools.Entity) -> bool {
+	if !pools.alive(g.living, e)||g.unit.data[pools.row(g.unit, e)].hp<=num.zero() {
+		return false
+	}
+	let sig = pools.row(g.vehicle_signals, e)
+	if sig>=0&&g.vehicle_signals.data[sig].beacon!=0 {
+		return g.vehicle_signals.data[sig].beacon>0
+	}
+	return active_response(g, e)
+}
+
+fn active_response(g: game.Game, e: pools.Entity) -> bool {
+	if driving.driving_data(g)!=none {
+		let car = driving.driving_car(g, e)
+		if car!=none {
+			if pairs.the(car).player!=0 {
+				return false
+			}
+		}
+	}
+	if traffic.traffic_data(g)==none||traffic.traffic_store(g)==none {
+		return false
+	}
+	let carry = pools.row(g.carry_car, e)
+	let transporting = carry>=0&&g.carry_car.data[carry].owned
+	let tc = pools.look(g.traffic_car, e)
+	if tc!=none {
+		let c = pairs.the(tc)
+		return c.kind==traffic.TRAFFIC_EMERGENCY&&(c.task==traffic.TASK_NONE||c.task==traffic.TASK_GOING||c.task==traffic.TASK_HOME&&transporting)
+	}
+	return false
+}

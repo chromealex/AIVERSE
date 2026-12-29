@@ -17,12 +17,7 @@ struct HybridAoResourceAlphaPolicy {
  uint64_t epoch{1}; // change to reset an exhausted registry at a safe boundary
  float uvError{1e-6f},alphaError{1e-5f};
  bool operator==(const HybridAoResourceAlphaPolicy&)const=default;
- bool valid()const{
-  return !enabled||(epoch&&maxTexels&&maxTexels<=kHybridAoAlphaMaxTexels&&maxPages&&maxPages<=4096&&
-   (mode==HybridAoResourceAlphaMode::AllMipsEnvelope||mode==HybridAoResourceAlphaMode::BaseLevel||
-    mode==HybridAoResourceAlphaMode::SpatialMipEnvelope)&&
-   uvError>=0&&uvError<=.25f&&alphaError>=0&&alphaError<=1);
- }
+ bool valid()const; // engine/fledge/ao_sources.fdg
 };
 // Owner-thread append-only registry. Weak source keys do not pin unloaded
 // model texture leases. Offsets are never recycled within one epoch.

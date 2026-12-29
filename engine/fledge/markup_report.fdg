@@ -1,0 +1,405 @@
+// MARKUP: what is written for the agent that is to look at a marked picture: the marks, the camera, what the pixels belong to, the interface
+// over them, how long the frame took, and what came of the changes. Plain text without paths; numbers as C writes them.
+use answer
+use markup_shapes as shapes
+use math
+use places
+
+let _TOOLS = ["pen", "rectangle", "ellipse", "arrow"]
+const _MOST_WORDS = 8192
+const _MOST_NOTE = 512
+const _MOST_THINGS = 8192
+const _LISTED = 32 // for one mark
+const _LISTED_ALL = 128
+const _NO_ENTITY: u64 = 4294967295
+
+// ---- Words of people ----
+
+fn _blank(c: int) -> bool = c==' '||c==9||c==10||c==13
+
+fn says(s: str) -> bool {
+	for i in 0..len(s) { if !_blank(int(s[i])) { return true } }
+	return false
+}
+
+fn _has_zero(s: str) -> bool {
+	for i in 0..len(s) { if int(s[i])==0 { return true } }
+	return false
+}
+
+fn words_good(s: str) -> bool = len(s)<=_MOST_WORDS&&!_has_zero(s)
+
+// One line that can be printed, so the text stays made of lines.
+fn note_good(s: str) -> bool {
+	if len(s)>_MOST_NOTE { return false }
+	for i in 0..len(s) {
+		let c = int(s[i])
+		if c<32||c==127 { return false }
+	}
+	return true
+}
+
+// Someone has to say what is wrong: of the picture or of one mark.
+fn asks(notes: [str], comment: str) -> bool = says(comment)||any(notes, n => says(n))
+
+// ---- Numbers ----
+
+fn _six(v: f32) -> str = answer.fixed(f64(v), 6)
+
+fn _yes(v: bool) -> str = v ? "1" : "0"
+
+fn _low(id: u64) -> str = str(id&_NO_ENTITY)
+
+fn _high(id: u64) -> str = str(id>>32)
+
+// Six digits that count, as "%g" of C.
+fn general(v: f64) -> str {
+	if v==0.0 { return 1.0/v<0.0 ? "-0" : "0" }
+	let x = abs(v)
+	var power = 0
+	var top = x
+	while top>=10.0 {
+		power += 1
+		top = x/math.pow(10.0, f64(power))
+	}
+	while top<1.0 {
+		power -= 1
+		top = x*math.pow(10.0, f64(-power))
+	}
+	// Rounding may give one digit more: 999999.5
+	if places.fixed(top, 5)=="10.00000" {
+		power += 1
+		top = 1.0
+	}
+	if power>=-4&&power<6 { return power>=0 ? places.text(v, 5-power) : _small(v, 5-power) }
+	let size = abs(power)
+	return (v<0.0 ? "-" : "")+places.text(power>=6 ? _six_digits(x, power) : top, 5)+(power<0 ? "e-" : "e+")+(size<10 ? "0" : "")+str(size)
+}
+
+// x as d.ddddd of a large number; a number exactly between two goes to the even one, as in C.
+fn _six_digits(x: f64, power: int) -> f64 {
+	let unit = math.pow(10.0, f64(power-5))
+	let n = math.floor(x/unit)
+	let rest = x-n*unit
+	let up = rest*2.0>unit||(rest*2.0==unit&&n-2.0*math.floor(n/2.0)==1.0)
+	return (up ? n+1.0 : n)/100000.0
+}
+
+fn _small(v: f64, digits: int) -> str = places.text(v, min(digits, 9))
+
+// ---- The marks and the camera ----
+
+// What a camera saw: eye, target and angle; then for each thing its number, where it is in the picture and in the world, its type.
+struct Seen {
+	frame: u64
+	camera: [f32]
+	flat, cut: bool
+	ids: [u64]
+	places: [f32] // five numbers each: x, y of the picture, x, y, z of the world
+	types: [u32]
+}
+
+fn _finite(v: f32) -> bool = v-v==0.0
+
+fn seen_good(s: Seen, f: [u64]) -> bool {
+	if !shapes.frame_good(f, 0)||s.frame!=f[1]||len(s.ids)>_MOST_THINGS { return false }
+	for v in s.camera { if !_finite(v) { return false } }
+	if s.camera[6]<=0.0||s.camera[6]>=f32(3.141593) { return false }
+	for i in 0..len(s.ids) {
+		if s.ids[i]&_NO_ENTITY==_NO_ENTITY||!shapes.point_good(s.places[i*5], s.places[i*5+1]) { return false }
+		for k in 2..5 { if !_finite(s.places[i*5+k]) { return false } }
+	}
+	return true
+}
+
+fn _three(p: [f32], at: int) -> str = "("+_six(p[at])+","+_six(p[at+1])+","+_six(p[at+2])+")"
+
+fn _commit_good(s: str) -> bool {
+	if len(s)==0 { return true }
+	if len(s)!=40 { return false }
+	for i in 0..40 {
+		let c = int(s[i])
+		if !(c>='0'&&c<='9'||c>='a'&&c<='f'||c>='A'&&c<='F') { return false }
+	}
+	return true
+}
+
+// "" when the marks are none that can be sent. `about`: the frame of the marks, then the one that the rest belongs to; `tick` and `map`: the number,
+// or nothing in the list.
+fn brief(about: [u64], m: shapes.Marks, comment: str, tick, map_: [u64], commit: str, camera: Seen?) -> str {
+	let n = len(m.tools)
+	if !shapes.frame_good(about, 0)||!shapes.frames_same(about, about, 4)||n==0||n>shapes.MOST_MARKS||!words_good(comment)||!asks(m.notes, comment)||!_commit_good(commit) { return "" }
+	let out = ["Nemi MARKUP / 1\nInvestigate the annotated gameplay region and implement the requested correction. Verify against the original frame and provide a regression test where applicable.\nFrame: epoch="]
+	push(out, str(about[0])+" serial="+str(about[1])+" resolution="+str(about[2])+"x"+str(about[3])+"\nTick: "+(len(tick)>0 ? str(tick[0]) : "unknown"))
+	push(out, "\nMap index: "+(len(map_)>0 ? str(map_[0]) : "unknown")+"\nCommit: "+(len(commit)>0 ? commit : "unknown"))
+	push(out, "\nCoordinates: normalized image space, top-left origin. Annotated screenshot is a separate attachment; if absent, request it if needed.\nComponent diagnostics: unavailable. GPU pixel ownership: see appended report if present; otherwise unavailable.\n")
+	var seen: Seen? = none
+	match camera {
+		some(s) => { if seen_good(s, about) { seen = s } }
+		none => {}
+	}
+	match seen {
+		some(s) => {
+			push(out, "Camera render-view eye="+_three(s.camera, 0)+" target="+_three(s.camera, 3)+" fovY(rad)="+_six(s.camera[6])+" orthographic="+_yes(s.flat)+"\n")
+			push(out, "ECS candidates: projected object origins in region bounding boxes; may include occluded objects and omit geometry with origins outside the mark. IDs are runtime-local, not persistent document IDs.\n")
+			if s.cut { push(out, "Candidate snapshot truncated.\n") }
+		}
+		none => { push(out, "Camera/ECS candidates: unavailable or frame serial mismatch.\n") }
+	}
+	var from = 0
+	var listed = 0
+	for i in 0..n {
+		if !shapes.mark_good(m, i) { return "" }
+		let count = m.counts[i]
+		match shapes.bounds(m.points, from, count) {
+			some(b) => {
+				if shapes.empty(b)||!note_good(m.notes[i]) { return "" }
+				push(out, "Region "+str(i+1)+" ("+_TOOLS[m.tools[i]]+"): bounds=["+_six(b.left)+","+_six(b.top)+","+_six(b.right)+","+_six(b.bottom)+"]")
+				if m.tools[i]==shapes.ARROW {
+					push(out, " from=("+_six(m.points[from*2])+","+_six(m.points[from*2+1])+") to=("+_six(m.points[from*2+2])+","+_six(m.points[from*2+3])+")")
+				}
+				push(out, "\n")
+				if says(m.notes[i]) { push(out, "  note: "+m.notes[i]+"\n") }
+				match seen {
+					some(s) => { listed += _things(out, s, b, listed) }
+					none => {}
+				}
+			}
+			none => { return "" }
+		}
+		from += count
+	}
+	push(out, "\nDeveloper comment:\n"+(says(comment) ? comment : "(none; see region notes)")+"\n")
+	return join(out, "")
+}
+
+fn _things(out: [str], s: Seen, b: shapes.MarkBox, before: int) -> int {
+	var count = 0
+	for i in 0..len(s.ids) {
+		let x = s.places[i*5]
+		let y = s.places[i*5+1]
+		if x<b.left||x>b.right||y<b.top||y>b.bottom { continue }
+		if count>=_LISTED||before+count>=_LISTED_ALL {
+			push(out, "  candidate list truncated\n")
+			break
+		}
+		count += 1
+		let id = s.ids[i]
+		push(out, "  entity="+str(id)+" index="+_low(id)+" generation="+_high(id)+" typeIndex="+str(s.types[i])+" screen=("+_six(x)+","+_six(y)+") viewPosition="+_three(s.places, i*5+2)+"\n")
+	}
+	if count==0 { push(out, "  no projected origins listed (not proof of empty geometry)\n") }
+	return count
+}
+
+// ---- What the pixels belong to ----
+
+// `draws`: how often each owner was drawn, or nothing. The picture of owners was looked at with shapes.owned_good before.
+fn owners(f: [u64], m: shapes.Marks, covers: int, rgba: [u8], depth: [f32], who: [u64], draws: [u32]) -> str {
+	let n = len(m.tools)
+	if n==0||n>shapes.MOST_MARKS { return "" }
+	let out = ["\nGPU pixel ownership (renderer-declared coverage: "+["partial", "opaque only", "complete"][covers]+"). Native depth values are device [0,1], not metres.\n"]
+	let names = ["rectangle", "ellipse", "closed freehand", "arrow tip", "open pen bounds"]
+	let work = [u64(64000000)]
+	var from = 0
+	var listed = 0
+	for i in 0..n {
+		match shapes.region(f, m.tools[i], m.points, from, m.counts[i], rgba, depth, who, work) {
+			some(r) => {
+				push(out, "Region "+str(i+1)+" GPU: ")
+				if r.too_much { push(out, "unavailable (work limit)\n") }
+				else if r.wrong { push(out, "unavailable (invalid owner token)\n") }
+				else {
+					push(out, names[r.shape]+", pixels="+str(r.pixels)+", nonECS="+str(r.plain)+", unresolved="+str(r.unknown)+"\n")
+					if len(r.hits)==0 { push(out, "  no resolved ECS pixel owners\n") }
+					var count = 0
+					for hit in r.hits {
+						if count>=_LISTED||listed>=_LISTED_ALL {
+							push(out, "  owner list truncated\n")
+							break
+						}
+						count += 1
+						listed += 1
+						push(out, "  world="+str(hit.world)+" entity="+str(hit.thing)+" index="+_low(hit.thing)+" generation="+_high(hit.thing)+" pixels="+str(hit.pixels))
+						if hit.deep>0 { push(out, " depth01=["+_six(hit.near)+","+_six(hit.far)+"] depthSamples="+str(hit.deep)) }
+						if len(draws)*2==len(who) {
+							var times: long = 0
+							for k in 0..len(draws) { if who[k*2]==hit.world&&who[k*2+1]==hit.thing { times += long(draws[k]) } }
+							push(out, " opaqueDraws="+str(times))
+						}
+						push(out, "\n")
+					}
+				}
+			}
+			none => { return "" }
+		}
+		from += m.counts[i]
+	}
+	return join(out, "")
+}
+
+// ---- The interface over the picture ----
+
+// `alpha`: 0 there is none of this frame, 1 it is on its way, 2 it is in `mask`.
+fn interface_(f: [u64], m: shapes.Marks, draws: long, everywhere: bool, boxes: [f32], alpha: int, mask: [u8]) -> str {
+	let n = len(m.tools)
+	if n==0||n>shapes.MOST_MARKS { return "" }
+	let out = ["\nRmlUi submitted geometry: "+str(draws)+" draws; conservative draw bounds (not element IDs).\n"]
+	if everywhere { push(out, "  Bounds uncertain: conservatively cover the full frame.\n") }
+	if alpha==2 { push(out, "  Linear layer alpha: native UNORM8 texels, region bounding rectangles (not element IDs).\n") }
+	else { push(out, "  Linear layer alpha: "+(alpha==1 ? "pending" : "unavailable")+".\n") }
+	let work = [u64(16000000)]
+	let s: [u64] = array(5, u64(0))
+	var from = 0
+	for i in 0..n {
+		let tool = m.tools[i]
+		let count = m.counts[i]
+		let over = shapes.overlaps(f, tool, m.points, from, count, everywhere, boxes)
+		push(out, "  Region "+str(i+1)+": "+(over<0 ? "unknown" : over>0 ? "possible RmlUi overlap; opaque owner may be behind UI" : "no RmlUi draw bounds overlap")+"\n")
+		if alpha==2 {
+			if shapes.mask_mark(f, tool, m.points, from, count, mask, work, s) {
+				push(out, "    Alpha bounds pixels="+str(s[0])+" zero="+str(s[0]-s[1]-s[2])+" partial="+str(s[1])+" opaque="+str(s[2])+" maxAlpha8="+str(s[4])+" alphaSum8="+str(s[3])+"\n")
+			} else { push(out, "    Alpha bounds unavailable (empty/invalid region or work limit).\n") }
+		}
+		from += count
+	}
+	push(out, "  Other HUD/overlays, transparent scene and post-processing are not certified.\n")
+	return join(out, "")
+}
+
+// The mask of what moves by itself, which tells the upscaler to trust the frame before less. `draws`: rigid, animated, other meshes, water, others;
+// `ready` as `alpha` above.
+fn reactive(f: [u64], m: shapes.Marks, draws: [u32], ready: int, mask: [u8]) -> str {
+	let n = len(m.tools)
+	if n==0||n>shapes.MOST_MARKS||!shapes.frame_good(f, 0) { return "" }
+	let out = ["\nPRISMA motion-reactive mask (conservative suppression weights; NOT opacity, colour contribution or IDs).\n"]
+	push(out, "  Encoded frame-wide providers: rigid draws="+str(draws[0])+" animated draws="+str(draws[1])+" immediate mesh draws="+str(draws[2])+" (water subset="+str(draws[3])+") extension callbacks invoked="+str(draws[4])+"\n")
+	if ready!=2 {
+		push(out, "  Mask readback: "+(ready==0 ? "unavailable" : "pending")+".\n")
+		return join(out, "")
+	}
+	push(out, "  Native red-channel UNORM8; bounding rectangles, arrow-tip 5-pixel radius bounds, pen bounds expanded by 2 pixels.\n")
+	let work = [u64(16000000)]
+	let s: [u64] = array(5, u64(0))
+	var from = 0
+	for i in 0..n {
+		push(out, "  Region "+str(i+1)+": ")
+		if shapes.mask_mark(f, m.tools[i], m.points, from, m.counts[i], mask, work, s) {
+			push(out, "pixels="+str(s[0])+" zero="+str(s[0]-s[1]-s[2])+" intermediate="+str(s[1])+" saturated="+str(s[2])+" maxWeight8="+str(s[4])+" weightSum8="+str(s[3])+"\n")
+		} else { push(out, "unavailable (invalid/empty region or work limit)\n") }
+		from += m.counts[i]
+	}
+	push(out, "  Zero weight does not prove absence of translucency. Water/particle/material source IDs and exact final pixel coverage are not certified.\n")
+	return join(out, "")
+}
+
+// ---- Effects over the whole picture ----
+
+fn effect_name(s: str) -> bool {
+	if len(s)==0||len(s)>64 { return false }
+	for i in 0..len(s) {
+		let c = int(s[i])
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { return false }
+	}
+	return true
+}
+
+// `n`: the view, its frame number, width and height of the scene, quality, passes. `is`: scene ready, hdr, composite, tone, exposure by hand, graph
+// fell back, reactive and speed taken, list cut. `did`: for each effect bits of authored, requested, prepared, encoded, degraded.
+fn effects_good(f, mine, n: [u64], by_hand: bool, exposure: f32, count: int) -> bool {
+	let most = u64(16384)
+	return shapes.frame_good(mine, 0)&&shapes.frames_same(mine, f, 0)&&n[0]>0&&n[1]>0&&n[2]>0&&n[3]>0&&n[2]<=most&&n[3]<=most&&n[4]<=u64(3)&&count<=64&&(!by_hand||_finite(exposure))
+}
+
+fn effects(f, n: [u64], is: [bool], exposure: f32, names: [str], did: [u8]) -> str {
+	let out = ["\nPRISMA primary-camera execution (frame-wide CPU encoding evidence; NOT measured pixel contribution or GPU completion).\n"]
+	push(out, "  view="+str(n[0])+" sequence="+str(n[1])+" scene="+str(n[2])+"x"+str(n[3])+" output="+str(f[2])+"x"+str(f[3])+" quality="+str(n[4]))
+	push(out, " sceneReady="+_yes(is[0])+" HDR="+_yes(is[1])+" compositeEncoded="+_yes(is[2])+"\n  toneMappingEncoded="+_yes(is[3])+" manualExposureEncoded="+_yes(is[4]))
+	if is[4] { push(out, " EV="+general(f64(exposure))) }
+	push(out, " compositorPasses="+str(n[5])+" graphFallback="+_yes(is[5])+" reactiveAccepted="+_yes(is[6])+" velocityAccepted="+_yes(is[7])+"\n")
+	for i in 0..len(names) {
+		if !effect_name(names[i]) { return "" }
+		let d = int(did[i])
+		push(out, "  "+names[i]+": authored="+_yes(d&1!=0)+" requested="+_yes(d&2!=0)+" prepared="+_yes(d&4!=0)+" encoded="+_yes(d&8!=0)+" degraded="+_yes(d&16!=0)+"\n")
+	}
+	if is[8] { push(out, "  Effect list truncated or invalid ID omitted.\n") }
+	push(out, "  Effects can share a composite pass; no per-region effect attribution is certified.\n")
+	return join(out, "")
+}
+
+// ---- How long the frame took ----
+
+const _MOST_LABEL = 64
+const _MOST_PARTS = 64
+
+fn label(s: str) -> str {
+	let out: [u8] = []
+	for i in 0..min(len(s), _MOST_LABEL) {
+		let c = int(s[i])
+		push(out, c<32||c=='"' ? int('?') : c)
+	}
+	return len(out)==0 ? "unnamed" : str(out)
+}
+
+struct FramePart {
+	name: str
+	ms: f64
+}
+
+// Parts with the same name together, the longest first.
+fn parts(names: [str], ms: [f64]) -> [FramePart] {
+	let at: {str: int} = {}
+	let out: [FramePart] = []
+	for i in 0..len(names) {
+		let v = ms[i]
+		if !(v>=0.0&&v<1e7) { continue }
+		let name = label(names[i])
+		let k = get(at, name, -1)
+		if k>=0 { out[k].ms += v }
+		else {
+			at[name] = len(out)
+			push(out, FramePart { name, ms: v })
+		}
+	}
+	sort_by(out, p => p.name)
+	sort_by(out, p => -p.ms)
+	return len(out)>_MOST_PARTS ? out[0.._MOST_PARTS] : out
+}
+
+fn _ms(v: f64) -> str = answer.fixed(v, 3)
+
+// `n`: draw calls, encoders, encoders that were left out. `whole` below 0: the device tells no times.
+fn time(frame: u64, device: str, names: [str], ms: [f64], n: [u32], whole: f64, passes: [str], pass_ms: [f64]) -> str {
+	let out = ["\nPerformance of the marked frame (serial "+str(frame)+(len(device)>0 ? ", "+device : "")+"; paused frame, same scene and view):\n"]
+	var all = 0.0
+	for v in ms { all += v }
+	push(out, "CPU render sections: "+_ms(all)+" ms total, draw calls "+str(n[0])+"\n")
+	for i in 0..len(names) { push(out, "  cpu "+names[i]+" "+_ms(ms[i])+" ms\n") }
+	if whole<0.0 { push(out, "GPU pass timeline: unavailable for this frame/backend\n") }
+	else {
+		push(out, "GPU frame span "+_ms(whole)+" ms, "+str(n[1])+" encoders"+(n[2]>0 ? ", some encoders dropped" : "")+" (pass times can overlap)\n")
+		for i in 0..len(passes) { push(out, "  gpu "+passes[i]+" "+_ms(pass_ms[i])+" ms\n") }
+	}
+	push(out, "Overdraw: not measured. Per-entity contributors: see GPU pixel ownership (pixels, opaqueDraws).\n")
+	return join(out, "")
+}
+
+test "words and numbers" {
+	assert general(0.0)=="0"&&general(1.5)=="1.5"&&general(999999.5)=="1e+06"&&general(-0.0001)=="-0.0001"&&general(0.00001234567)=="1.23457e-05"
+	assert general(19002350.0)=="1.90024e+07"&&general(17937250.0)=="1.79372e+07"&&general(1234567.0)=="1.23457e+06"
+	assert general(123456.7)=="123457"&&general(-2.75)=="-2.75"&&general(0.1)=="0.1"
+	assert says(" a")&&!says(" \t\r\n")&&note_good("fine")&&!note_good("a\nb")
+	assert label("")=="unnamed"&&label("a\"b")=="a?b"
+	let p = parts(["b", "a", "b", "c"], [1.0, 2.5, 2.0, -1.0])
+	assert len(p)==2&&p[0].name=="b"&&p[0].ms==3.0
+}
+
+test "a brief" {
+	let f = [u64(1), u64(2), u64(100), u64(50), u64(1), u64(2), u64(100), u64(50)]
+	let m = shapes.Marks { tools: [3], counts: [2], points: [0.25, 0.5, 0.5, 0.75], notes: ["look here"] }
+	let t = brief(f, m, "", [u64(7)], [], "", none)
+	assert contains(t, "Tick: 7\nMap index: unknown")&&contains(t, "Region 1 (arrow): bounds=[0.250000,0.500000,0.500000,0.750000] from=(0.250000,0.500000) to=(0.500000,0.750000)\n  note: look here\n")
+	let s = Seen { frame: u64(2), camera: [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 1.0], flat: false, cut: false, ids: [u64(4294967301)], places: [0.3, 0.6, 1.0, 2.0, 3.0], types: [4] }
+	assert contains(brief(f, m, "x", [], [], "", s), "  entity=4294967301 index=5 generation=1 typeIndex=4 ")
+	f[5] = u64(3)
+	assert brief(f, m, "x", [], [], "", none)==""
+}

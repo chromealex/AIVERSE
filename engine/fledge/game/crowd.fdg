@@ -1,0 +1,35 @@
+use game/num
+use game/vec
+
+struct CrowdOther {
+	place: vec.V2
+	velocity: vec.V2
+	radius: num.Num
+	share: num.Num
+}
+
+struct CrowdBody {
+	place: vec.V2
+	velocity: vec.V2
+	wish: vec.V2
+	radius: num.Num
+	speed: num.Num
+}
+
+enum Formation { Line, Box, Wedge, Loose }
+
+fn ordinal_formation(x: Formation) -> int {
+	return match x {
+		Line => 0
+		Box => 1
+		Wedge => 2
+		Loose => 3
+	}
+}
+
+fn formation_of(n: int) -> Formation {
+	if n==1 { return Formation.Box }
+	if n==2 { return Formation.Wedge }
+	if n==3 { return Formation.Loose }
+	return Formation.Line
+}

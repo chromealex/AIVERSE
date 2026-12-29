@@ -45,34 +45,6 @@ SystemAccess promptCommandAccess() {
         .write<SidePrompt>().writeResource<PromptStore>().hasOrderedEffects();
 }
 
-std::optional<PromptInvocation> consumePrompt(Simulation& sim, const Command& cmd) {
-    if (cmd.type != kCmdPrompt) return {};
-    auto* st = promptStore(sim);
-    if (!st || cmd.player == 0 || cmd.player >= sideCount<SidePrompt>(sim.world())) return {};
-    Prompt& p = sideOf<SidePrompt>(sim.world(), cmd.player).prompt;
-    std::erase_if(st->picks, [&](const PromptPick& k) { return k.tick != sim.tick(); });
-    if (cmd.param == kPromptInteract) {
-        if (p.open()) return {};
-        st->picks.push_back({sim.tick(), cmd.player, {}, 0});
-        return PromptInvocation{"on_interact", {}};
-    }
-    if (!p.open() || cmd.param < 0 || cmd.param >= int64_t(p.options.size())) return {};
-    const auto option = int32_t(cmd.param + 1);
-    PromptInvocation call{"on_prompt", p.id + ":" + std::to_string(option)};
-    st->picks.push_back({sim.tick(), cmd.player, std::move(p.id), option});
-    p = {};
-    return call;
-}
-
-bool promptCommand(Simulation& sim, GameCore& m, const Command& cmd) {
-    if (cmd.type != kCmdPrompt) return false;
-    if (auto* vm = m.scripts()) {
-        if (auto call = consumePrompt(sim, cmd))
-            vm->allowNamed(sim, call->function, cmd.player, call->argument);
-    }
-    return true;
-}
-
 void hashPrompts(Simulation& sim, Hasher& h) {
     auto* st = promptStore(sim);
     if (!st) return;

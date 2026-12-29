@@ -14,13 +14,7 @@ struct HybridAoSoftwareCertificate {
  bool alphaCutoutCertified{};
  bool transmissionCertified{}; // independent scalar per-crossing opacity, not refraction/volume
  float transmissionTolerance{0.02f}; // maximum admitted visibility interval width
- bool valid()const{
-  return uploadVersion&&sceneToken&&geometryRevision&&maxVisits&&maxVisits<=65536&&
-   snapshotCertified&&opaqueTwoSided&&completeCoverage&&numericsCertified&&
-   (!transmissionCertified||(alphaCutoutCertified&&transmissionTolerance>=0&&transmissionTolerance<=1))&&
-   boundsPadding>=0&&boundsPadding<=1e6f&&distanceError>=0&&distanceError<=1e6f&&
-   barycentricGuard>=0&&barycentricGuard<=0.01f&&parallelGuard>0&&parallelGuard<=0.01f;
- }
+ bool valid()const; // engine/fledge/ao_policy.fdg
 };
 // No second BVH allocation or GPU copy. Pinning is deliberately conservative:
 // even a rejected view holds the borrowed upload until the submission completes.

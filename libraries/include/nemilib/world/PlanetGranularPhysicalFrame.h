@@ -1,6 +1,7 @@
 // Explicit native presentation/physics placement for planetary GRANULAR.
 // No ECS state, no terrain mutation and no independent gravity solver.
 #pragma once
+#include "engine/fledge/PlanetSteps.h"
 #include "PlanetProcessGeometry.h"
 #include <string>
 #include <string_view>
@@ -37,10 +38,8 @@ inline std::optional<PlanetGranularPhysicalFrame> resolvePlanetGranularPhysicalF
     if(!frame||surface.bodies[size_t(frame->body)].id!=expectedBody||
        (!localBody.empty()&&localBody!=expectedBody))return {};
     const auto radius=surface.bodies[size_t(frame->body)].radius;
-    const auto circumference=radius*spatial::kFxTwoPi;
-    if(radius <= Real{}||Real::fromRatio(int64_t(field->width)*scale.cellSizeCm,200)>=circumference/4||
-       Real::fromRatio(scale.depthCm,200)>=circumference/4||
-       fxAbs(surface.altitude(tr->pos)-surface.heightAt(tr->pos))>Real::fromRatio(1,8))return {};
+    if(!fledge::fieldFits(radius,field->width,scale.cellSizeCm,scale.depthCm)||
+       !fledge::grounded(surface.altitude(tr->pos),surface.heightAt(tr->pos)))return {};
     PlanetGranularPhysicalFrame result;
     result.body=frame->body;result.bodyId=std::string(expectedBody);
     result.placement={tr->pos,scale.cellSizeCm,scale.bottomClearanceCm};

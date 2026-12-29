@@ -1,0 +1,239 @@
+use game/clones
+use game/cube_sphere
+use game/fixed
+use game/game
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/surface
+use game/vec
+
+const MAX_RADIUS_CM: int = 150000
+const WEIGHT_SCALE: u64 = 1<<24
+const DENOMINATOR: u64 = 6*WEIGHT_SCALE
+const MAX_FACE_SIZE: int = 128
+
+struct Change {
+	entity: pools.Entity
+	solution: PlanetSeaVolumeSolution
+}
+
+struct PlanetSeaVolumeSolution {
+	radius: num.Num
+	represented_cm3: u64
+	unresolved_cm3: u64
+}
+
+struct Columns {
+	weights_by_floor: {int: u64}
+	minimum_level: int
+}
+
+fn new_columns() -> Columns {
+	return Columns {
+		weights_by_floor: {},
+		minimum_level: 1
+	}
+}
+
+fn clone_planet_sea_volume_solution(x: PlanetSeaVolumeSolution) -> PlanetSeaVolumeSolution = PlanetSeaVolumeSolution { radius: x.radius, represented_cm3: x.represented_cm3, unresolved_cm3: x.unresolved_cm3 }
+
+fn become_planet_sea_volume_solution(x, from: PlanetSeaVolumeSolution) {
+	x.radius = from.radius
+	x.represented_cm3 = from.represented_cm3
+	x.unresolved_cm3 = from.unresolved_cm3
+}
+
+@c value struct PlanetSeaVolumeComponent {
+	target_cm3: u64
+	unresolved_cm3: u64
+}
+
+fn new_planet_sea_volume_component() -> PlanetSeaVolumeComponent {
+	return PlanetSeaVolumeComponent {
+		target_cm3: 0,
+		unresolved_cm3: 0
+	}
+}
+
+fn sea_body(g: game.Game, s: surface.Surface, sea: int) -> int {
+	if !outside.nereid_sphere_water_valid_water_sphere(g, sea) {
+		return -1
+	}
+	for b in 0..len(s.bodies) {
+		if surface.has_surface(s.bodies[b])&&g.water_sphere_component.data[sea].center==surface.anchor(b) {
+			return b
+		}
+	}
+	return -1
+}
+
+// The terrain owner passes its staged World. All opted-in seas are solved
+// against the candidate before any writes. A failure rejects the edit.
+// No automatic water volume exchange between bodies or rainfall sources.
+fn reconcile_planet_sea_volumes(g: game.Game, previous: surface.Surface, candidate: surface.Surface) -> bool {
+	if !clones.one_sphere_tables(previous.tab, candidate.tab)||len(g.planet_sea_volume_component.owner)>surface.MAX_BODIES {
+		return false
+	}
+	let changes: [Change] = []
+	let bodies: [int] = []
+	let valid: [bool] = [true]
+	for i in 0..len(g.planet_sea_volume_component.owner) {
+		if i>=len(g.planet_sea_volume_component.owner) { break }
+		let e = g.planet_sea_volume_component.owner[i]
+		if !pools.alive(g.living, e) {
+			continue
+		}
+		let sea = pools.row(g.water_sphere_component, e)
+		let waves = pools.row(g.water_sphere_waves_component, e)
+		if sea<0||waves>=0&&g.water_sphere_waves_component.data[waves].amplitude!=num.zero()||g.planet_sea_volume_component.data[i].unresolved_cm3>g.planet_sea_volume_component.data[i].target_cm3 {
+			valid[0] = false
+			continue
+		}
+		let body = sea_body(g, previous, sea)
+		if body<0||!(pairs.place(bodies, body)==len(bodies)) {
+			valid[0] = false
+			continue
+		}
+		push(bodies, body)
+		let def = previous.bodies[body]
+		let n = 6*(def.face_size+1)*(def.face_size+1)
+		if len(previous.corners)!=len(candidate.corners)||def.corner_base>len(previous.corners)||n>len(previous.corners)-def.corner_base {
+			valid[0] = false
+			continue
+		}
+		if _same_corners(previous, candidate, def.corner_base, n) {
+			continue
+		}
+		let solution = solve_planet_sea_volume(candidate, body, g.water_sphere_component.data[sea].floor_radius, g.planet_sea_volume_component.data[i].target_cm3)
+		if solution==none {
+			valid[0] = false
+			continue
+		}
+		push(changes, Change { entity: e, solution: clone_planet_sea_volume_solution(pairs.the(solution)) })
+	}
+	if !valid[0] {
+		return false
+	}
+	for change in changes {
+		g.water_sphere_component.data[pools.row(g.water_sphere_component, change.entity)].surface_radius = change.solution.radius
+		g.planet_sea_volume_component.data[pools.row(g.planet_sea_volume_component, change.entity)].unresolved_cm3 = change.solution.unresolved_cm3
+	}
+	return true
+}
+
+fn solve_planet_sea_volume(surface_: surface.Surface, body: int, floor_radius: num.Num, target_cm3: u64) -> PlanetSeaVolumeSolution? {
+	if target_cm3==0||target_cm3>30000000000000000 {
+		return none
+	}
+	let columns = build_columns(surface_, body, floor_radius)
+	if columns==none||volume(pairs.the(columns), MAX_RADIUS_CM)<target_cm3||volume(pairs.the(columns), pairs.the(columns).minimum_level)>target_cm3 {
+		return none
+	}
+	var lo = pairs.the(columns).minimum_level
+	var hi = MAX_RADIUS_CM
+	while lo<hi {
+		let mid = lo+(hi-lo+1)/2
+		if volume(pairs.the(columns), mid)<=target_cm3 {
+			lo = mid
+		} else {
+			hi = mid-1
+		}
+	}
+	let represented = volume(pairs.the(columns), lo)
+	return PlanetSeaVolumeSolution { radius: num.ratio(lo, 100), represented_cm3: represented, unresolved_cm3: target_cm3-represented }
+}
+
+fn volume(me: Columns, level: int) -> u64 {
+	var result: u64 = 0
+	let upper_ = cube(level)
+	for key in pairs.in_order_of_keys(me.weights_by_floor) {
+		if key>=level {
+			break
+		}
+		result += weighted_volume(upper_-cube(key), me.weights_by_floor[key])
+	}
+	return result
+}
+
+// Split before multiplication. Bounds: radius <=150000 cm, total
+// direction weight <=32*2^24, remainder <6*2^24.
+fn weighted_volume(radial_cube: u64, weight: u64) -> u64 {
+	return radial_cube/DENOMINATOR*weight+radial_cube%DENOMINATOR*weight/DENOMINATOR
+}
+
+fn cube(cm: int) -> u64 {
+	return u64(cm)*u64(cm)*u64(cm)
+}
+
+fn build_columns(surface_: surface.Surface, body: int, floor_radius: num.Num) -> Columns? {
+	if surface_.tab==none||body<0||body>=len(surface_.bodies)||floor_radius<num.zero()||floor_radius>=num.of(1500) {
+		return none
+	}
+	let def = surface_.bodies[body]
+	let n = def.face_size
+	if n<2||n>MAX_FACE_SIZE||def.radius<=num.zero()||def.radius>num.of(1500) {
+		return none
+	}
+	let cs = surface.cube_of(surface_, body)
+	if cube_sphere.face_size(cs)!=n {
+		return none
+	}
+	let per = (n+1)*(n+1)
+	if def.corner_base>len(surface_.corners)||6*per>len(surface_.corners)-def.corner_base {
+		return none
+	}
+	let floor_cm = int((num.steps(floor_radius)*100+fixed.Q16_ONE-1)/fixed.Q16_ONE)
+	let out = new_columns()
+	out.minimum_level = floor_cm+1
+	var total_weight: u64 = 0
+	// Cache directions per face to avoid four normalizations per cell.
+	let directions = array(per, vec.new_v3())
+	for face in 0..6 {
+		for y in 0..n+1 {
+			for x in 0..n+1 {
+				directions[y*(n+1)+x] = cube_sphere.corner_dir(cs, face, x, y)
+			}
+		}
+		for y in 0..n {
+			for x in 0..n {
+				let k = y*(n+1)+x
+				let a = directions[k]
+				let b = directions[k+1]
+				let c = directions[k+n+1]
+				let d = directions[k+n+2]
+				let weight = (determinant(a, b, d)+determinant(a, d, c))>>24
+				if weight==0 {
+					return none
+				}
+				total_weight += weight
+				if total_weight>32*WEIGHT_SCALE {
+					return none
+				}
+				let ground = def.radius+surface.cell_height(surface_, surface.grid_cell(surface_, body, face, x, y))
+				if ground<=num.zero()||ground>num.of(1500) {
+					return none
+				}
+				let at = max(floor_cm, rounded_cm(ground))
+				out.weights_by_floor[at] += weight
+			}
+		}
+	}
+	return out
+}
+
+fn rounded_cm(v: num.Num) -> int {
+	let raw = num.steps(v)*100
+	return int(raw>=0 ? (raw+fixed.Q16_ONE/2)/fixed.Q16_ONE : -((-raw+fixed.Q16_ONE/2)/fixed.Q16_ONE))
+}
+
+fn determinant(a: vec.V3, b: vec.V3, c: vec.V3) -> u64 {
+	let det = num.steps(a.x)*(num.steps(b.y)*num.steps(c.z)-num.steps(b.z)*num.steps(c.y))+num.steps(a.y)*(num.steps(b.z)*num.steps(c.x)-num.steps(b.x)*num.steps(c.z))+num.steps(a.z)*(num.steps(b.x)*num.steps(c.y)-num.steps(b.y)*num.steps(c.x))
+	return u64(det<0 ? -det : det)
+}
+
+fn _same_corners(a, b: surface.Surface, from, n: int) -> bool {
+	for i in from..from+n { if a.corners[i]!=b.corners[i] { return false } }
+	return true
+}
