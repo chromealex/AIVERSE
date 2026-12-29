@@ -450,7 +450,10 @@
     "engine/fledge/kept_files.fdg",
     "engine/fledge/program_alone.fdg",
     "engine/fx/fledge/KeptFiles.cpp",
-    "engine/fx/fledge/ProgramAlone.cpp"
+    "engine/fx/fledge/ProgramAlone.cpp",
+    "engine/fledge/splash_screen.fdg",
+    "engine/fledge/splash_boot.fdg",
+    "engine/fledge/spine_figure.fdg"
   ],
   "traits": {
     "editable": false,

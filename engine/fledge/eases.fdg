@@ -1,0 +1,191 @@
+// Curves of one number, for the numbers of the simulation and for floats. A curve through places is asked for each axis.
+// Checked curves of places: package linear.
+use encoding
+use real
+
+interface Smooth {
+	fn +(a: Self, b: Self) -> Self
+	fn -(a: Self, b: Self) -> Self
+	fn *(a: Self, b: Self) -> Self
+	fn /(a: Self, b: Self) -> Self
+	fn <(a: Self, b: Self) -> bool
+	fn many(a: Self, n: long) -> Self // a, n times
+	fn count(a: Self, n: long) -> Self // n as a number of the type of a
+}
+
+impl Smooth for real.Fix {
+	fn many(a: real.Fix, n: long) -> real.Fix = real.times(a, n)
+	fn count(a: real.Fix, n: long) -> real.Fix = real.whole(a, n)
+}
+
+impl Smooth for real.Float {
+	fn many(a: real.Float, n: long) -> real.Float = real.times(a, n)
+	fn count(a: real.Float, n: long) -> real.Float = real.whole(a, n)
+}
+
+impl Smooth for f32 {
+	fn many(a: f32, n: long) -> f32 = a*f32(n)
+	fn count(a: f32, n: long) -> f32 = f32(n)
+}
+
+fn share[S: Smooth](t: S) -> S {
+	if t<count(t, 0) { return count(t, 0) }
+	return count(t, 1)<t ? count(t, 1) : t
+}
+
+// From a to b, leaving a with the speed `out` and coming to b with the speed `into`.
+fn hermite[S: Smooth](a, b, out, into, at: S) -> S {
+	let t = share(at)
+	let t2 = t*t
+	let t3 = t2*t
+	return a*(many(t3, 2)-many(t2, 3)+count(t, 1))+out*(t3-many(t2, 2)+t)+b*(many(t2, 3)-many(t3, 2))+into*(t3-t2)
+}
+
+fn hermite_speed[S: Smooth](a, b, out, into, at: S) -> S {
+	let t = share(at)
+	let t2 = t*t
+	return a*(many(t2, 6)-many(t, 6))+out*(many(t2, 3)-many(t, 4)+count(t, 1))+b*(many(t, 6)-many(t2, 6))+into*(many(t2, 3)-many(t, 2))
+}
+
+// Through b at 0 and c at 1. `half` is 1/2 as the caller has it.
+fn catmull_rom[S: Smooth](a, b, c, d, t, half: S) -> S = hermite(b, c, (c-a)*half, (d-b)*half, t)
+fn catmull_rom_speed[S: Smooth](a, b, c, d, t, half: S) -> S = hermite_speed(b, c, (c-a)*half, (d-b)*half, t)
+
+// The same curve times two, written out; the caller halves it. `t2` and `t3` are the powers of t.
+fn catmull_rom_twice[S: Smooth](a, b, c, d, t, t2, t3: S) -> S {
+	return many(b, 2)+(c-a)*t+(many(a, 2)-many(b, 5)+many(c, 4)-d)*t2+(many(b, 3)-a-many(c, 3)+d)*t3
+}
+
+// The same curve in the order of operations that the heights between points of a picture need.
+fn catmull_rom_nested[S: Smooth](a, b, c, d, t, half: S) -> S {
+	return b+half*t*(c-a+t*(many(a, 2)-many(b, 5)+many(c, 4)-d+t*(many(b-c, 3)+d-a)))
+}
+
+// One piece of a B-spline.
+fn b_spline[S: Smooth](a, b, c, d, at: S) -> S {
+	let t = share(at)
+	let t2 = t*t
+	let t3 = t2*t
+	let u = count(t, 1)-t
+	return (a*(u*u*u)+b*(many(t3, 3)-many(t2, 6)+count(t, 4))+c*(many(t3, -3)+many(t2, 3)+many(t, 3)+count(t, 1))+d*t3)/count(t, 6)
+}
+
+// `sums` are the lengths of a curve up to equal steps of its parameter, from 0 and never less than the one before. The parameter
+// at which the curve is `far` long.
+fn at_length[S: Smooth](sums: [S], far: S) -> S {
+	let zero = count(far, 0)
+	let all = sums[len(sums)-1]
+	if !(zero<far)||!(zero<all) { return zero }
+	if !(far<all) { return count(far, 1) }
+	var low = 0
+	var high = len(sums)
+	while low<high {
+		let middle = (low+high)/2
+		if sums[middle]<far { low = middle+1 } else { high = middle }
+	}
+	let t = (far-sums[low-1])/(sums[low]-sums[low-1])
+	return (count(far, low-1)+t)/count(far, len(sums)-1)
+}
+
+// ---- only for the simulation
+
+enum Way { LINE, SLOW_START, SLOW_END, SLOW_BOTH, SMOOTH, SMOOTHER }
+
+fn ease[T: real.Real](at: T, way: Way) -> T {
+	let one = real.whole(at, 1)
+	let zero = real.whole(at, 0)
+	let t = real.within(at, zero, one)
+	let u = one-t
+	return match way {
+		Way.LINE => t
+		Way.SLOW_START => t*t
+		Way.SLOW_END => one-u*u
+		Way.SLOW_BOTH => real.steps(t)<32768 ? real.times(t*t, 2) : one-real.times(u*u, 2)
+		Way.SMOOTH => real.within(t*t*(real.whole(t, 3)-real.times(t, 2)), zero, one)
+		Way.SMOOTHER => real.within(t*t*t*(t*(real.times(t, 6)-real.whole(t, 15))+real.whole(t, 10)), zero, one)
+	}
+}
+
+const _FAR: long = 1152921504606846976
+
+// None for numbers so far from 0 that their difference may not fit.
+fn between[T: real.Real](a, b, t: T) -> T? {
+	let x = real.steps(a)
+	let y = real.steps(b)
+	if x<-_FAR||x>_FAR||y<-_FAR||y>_FAR { return none }
+	return a+(b-a)*real.within(t, real.whole(t, 0), real.whole(t, 1))
+}
+
+fn bezier[T: real.Real](a, b, c, d, t: T) -> T? {
+	let ab = between(a, b, t)?
+	let bc = between(b, c, t)?
+	let cd = between(c, d, t)?
+	return between(between(ab, bc, t)?, between(bc, cd, t)?, t)
+}
+
+// ---- compared with engine/core/CurveKernels.h and FixedInterpolation.h
+
+struct _Dice { s: u64 }
+
+fn _roll(d: _Dice, below: long) -> long {
+	d.s = unchecked(d.s*6364136223846793005+1442695040888963407)
+	return long(d.s>>33)%below
+}
+
+fn _mix(sum: u64, x: long) -> u64 = unchecked((sum^u64(x))*1099511628211)
+
+fn _all[S: Smooth](make: fn(long) -> S, bits: fn(S) -> long) -> u64 {
+	let dice = _Dice { s: 5 }
+	var sum: u64 = 14695981039346656037
+	for _ in 0..20000 {
+		let a = make(_roll(dice, 2000000)-1000000)
+		let b = make(_roll(dice, 2000000)-1000000)
+		let c = make(_roll(dice, 2000000)-1000000)
+		let d = make(_roll(dice, 2000000)-1000000)
+		let t = make(_roll(dice, 80000)-7000)
+		let half = make(32768)
+		sum = _mix(sum, bits(hermite(a, b, c, d, t)))
+		sum = _mix(sum, bits(hermite_speed(a, b, c, d, t)))
+		sum = _mix(sum, bits(catmull_rom(a, b, c, d, t, half)))
+		sum = _mix(sum, bits(catmull_rom_speed(a, b, c, d, t, half)))
+		sum = _mix(sum, bits(catmull_rom_twice(a, b, c, d, t, t*t, t*t*t)))
+		sum = _mix(sum, bits(catmull_rom_nested(a, b, c, d, t, half)))
+		sum = _mix(sum, bits(b_spline(a, b, c, d, t)))
+		let sums = [make(0)]
+		let n = _roll(dice, 6)+1
+		var at: long = 0
+		for _ in 0..n {
+			at += _roll(dice, 3)*_roll(dice, 50000)
+			push(sums, make(at))
+		}
+		sum = _mix(sum, bits(at_length(sums, make(_roll(dice, 200000)-1000))))
+	}
+	return sum
+}
+
+fn _ways[T: real.Real](one: T) -> u64 {
+	let dice = _Dice { s: 9 }
+	var sum: u64 = 14695981039346656037
+	for _ in 0..20000 {
+		let t = real.from_steps(one, _roll(dice, 80000)-7000)
+		for way in [Way.LINE, Way.SLOW_START, Way.SLOW_END, Way.SLOW_BOTH, Way.SMOOTH, Way.SMOOTHER] {
+			sum = _mix(sum, real.bits(ease(t, way)))
+		}
+		let p: [T] = []
+		for _ in 0..4 {
+			let far = _roll(dice, 50)==0 ? _FAR : 65536
+			push(p, real.from_steps(one, unchecked((_roll(dice, 2000)-1000)*(far/500))))
+		}
+		let at = bezier(p[0], p[1], p[2], p[3], t)
+		if let x = at { sum = _mix(sum, real.bits(x)) } else { sum = _mix(sum, 7) }
+	}
+	return sum
+}
+
+test "as in C++" {
+	assert _all(n => real.Fix { raw: n }, x => x.raw)==12479849413486957406
+	assert _all(n => real.Float { v: f64(n)/65536.0 }, x => real.bits(x))==17758978206105131955
+	assert _all(n => f32(n)/65536.0, x => long(encoding.f32_bits(f64(x))))==16932048685305857384
+	assert _ways(real.Fix { raw: 65536 })==12263426814918405913
+	assert _ways(real.Float { v: 1.0 })==18431632515222442782
+}

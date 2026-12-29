@@ -1,0 +1,51 @@
+// A setting that may change while things run: the new one is read and checked at once, and comes into force only at a moment that is safe for it.
+// For views and tools; what changes the rules of a game has to go as a command.
+
+struct Staged[T] {
+	live: [T] // one
+	waiting: [T] // one or none
+	revision: long
+}
+
+fn staged[T](first: T) -> Staged[T] = Staged { live: [first], waiting: [], revision: 0 }
+
+fn current[T](s: Staged[T]) -> T = s.live[0]
+
+fn cancel[T](s: Staged[T]) { _none(s.waiting) }
+
+// `value` is none if it could not be read. What waited before is gone in any case.
+fn stage[T](s: Staged[T], value: T?, good: fn(T) -> bool) -> bool {
+	_none(s.waiting)
+	if let v = value {
+		if good(v) {
+			push(s.waiting, v)
+			return true
+		}
+	}
+	return false
+}
+
+// `revision` is the one that the caller has seen last.
+fn commit[T](s: Staged[T], safe: bool, revision: long) -> bool {
+	if !safe||revision!=s.revision||len(s.waiting)==0||s.revision==9223372036854775807 { return false }
+	s.live[0] = pop(s.waiting)
+	s.revision += 1
+	return true
+}
+
+test "a value waits for its moment" {
+	let s = staged(3)
+	assert stage(s, 5, x => x>0)
+	assert !commit(s, false, 0)&&!commit(s, true, 1)&&current(s)==3
+	assert commit(s, true, 0)&&current(s)==5&&s.revision==1
+	assert !commit(s, true, 1)
+	assert stage(s, 7, x => x>0)&&!stage(s, -1, x => x>0)&&!commit(s, true, 1)
+	assert !stage(s, none, x => x>0)&&current(s)==5
+	assert stage(s, 8, x => x>0)
+	cancel(s)
+	assert !commit(s, true, 1)
+}
+
+fn _none[T](a: [T]) {
+	while len(a)>0 { pop(a) }
+}
