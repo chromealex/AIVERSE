@@ -1,0 +1,281 @@
+// How much a picture may spend on water (engine/render/NereidWaterGovernor.h): by measured pictures the steps full, moderate, reduced and least, the way
+// from one step to the next without a jump, and how many rings far water gets. Only for the picture; nothing here goes back into the simulation.
+// CPU-ONLY: a few numbers once a picture
+use math
+
+const FULL = 0
+const MODERATE = 1
+const REDUCED = 2
+const LEAST = 3
+
+const PICTURES = 12 // from one step to the next
+const HALF = 6 // pictures in which what water mirrors fades out, and the same to come back
+const QUEUE = 64 // pictures that wait for the time of the graphics card
+
+// As in C++.
+@c value struct WaterBudget {
+	tier: u8
+	near, foot: f32 // factors of the distances of detail and of the footprint
+	rings, divisor: u32 // rings of far water; what it mirrors has the size of the picture divided by this
+	capacity: f32 // of rings, with a part for the last one
+	weight: f32 // of what it mirrors
+	second: u32 // the divisor of the other picture during a change, or 0
+	second_weight: f32
+	pair_bytes: u64
+}
+
+fn budget(tier: int) -> WaterBudget {
+	let moderate = tier==MODERATE
+	let reduced = tier==REDUCED
+	let least = tier==LEAST
+	let rings = moderate ? 12 : reduced ? 8 : least ? 4 : 16
+	return WaterBudget {
+		tier: moderate||reduced||least ? tier : FULL, near: moderate ? f32(0.85) : reduced ? f32(0.70) : least ? f32(0.55) : f32(1.0),
+		foot: moderate ? f32(1.25) : reduced ? f32(1.5) : least ? f32(2.0) : f32(1.0), rings, divisor: reduced ? 3 : least ? 4 : 2, capacity: f32(rings), weight: 1.0,
+		second: 0, second_weight: 0.0, pair_bytes: 0
+	}
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+fn _known(x: f64) -> bool = x-x==0.0
+fn _soft(u: f32) -> f32 = u*u*(f32(3.0)-f32(2.0)*u)
+
+// The mark of a step in the numbers of a draw, and the mark of a footprint between the steps in parts of 256.
+fn mark(tier: int) -> f32 = tier==MODERATE ? f32(0.3125) : tier==REDUCED ? f32(0.375) : tier==LEAST ? f32(0.4375) : f32(0.25)
+fn mark_of(foot: f32) -> f32 {
+	let s = _finite(foot) ? min(max(foot, f32(1.0)), f32(2.0)) : f32(1.0)
+	let m = s<=f32(1.5) ? f32(0.25)+(s-f32(1.0))*f32(0.25) : f32(0.375)+(s-f32(1.5))*f32(0.125)
+	return f32(floor(f64(m*f32(256.0))+0.5))/f32(256.0)
+}
+
+fn _pixels(w, h, divisor: int) -> u64 = u64(max(w/divisor, 16))*u64(max(h/divisor, 16))
+
+const NO_BYTES: u64 = 18446744073709551615
+
+// Bytes that two mirrored pictures of these divisors take at most.
+fn pair_bytes(w, h, a, b: int) -> u64 {
+	if w<=0||h<=0||w>32768||h>32768||a<2||a>4||b<2||b>4||a==b { return NO_BYTES }
+	return (_pixels(w, h, a)+_pixels(w, h, b))*16
+}
+
+fn room_for_two(fps: int, cost: f64, measured: bool) -> bool = measured&&fps>=15&&fps<=240&&_known(cost)&&cost>0.0&&cost<=1000.0/f64(fps)*0.55
+
+// What water mirrors fades out, gets its new size, and comes back. `fade`: the divisor now, the one wanted, how many of HALF pictures it is there.
+fn fade_from(fade: [int], divisor: int) {
+	fade[0] = min(max(divisor, 2), 4)
+	fade[1] = fade[0]
+	fade[2] = HALF
+}
+fn fade_on(fade: [int], divisor: int) {
+	fade[1] = min(max(divisor, 2), 4)
+	if fade[0]!=fade[1] {
+		if fade[2]>0 { fade[2] -= 1 }
+		if fade[2]==0 { fade[0] = fade[1] }
+	} else if fade[2]<HALF { fade[2] += 1 }
+}
+fn fade_weight(step: int) -> f32 = _soft(f32(step)/f32(HALF))
+fn faded(fade: [int]) -> bool = fade[0]==fade[1]&&fade[2]==HALF
+
+// The way from one step to another. `b`: the budget now, where it came from, where it goes; `at`: pictures of the way that are done.
+fn still(b: [WaterBudget], fade: [int]) -> int {
+	for i in 0..3 { b[i] = budget(FULL) }
+	fade_from(fade, 2)
+	return PICTURES
+}
+
+// The next picture. Gives `at`.
+fn go(b: [WaterBudget], fade: [int], at: int, tier: int, fades: bool, two: u64) -> int {
+	var n = at
+	if int(b[2].tier)!=tier {
+		b[1] = b[0]
+		b[2] = budget(tier)
+		n = 0
+	}
+	let from = b[1]
+	let to = b[2]
+	var now = b[0]
+	if n<PICTURES {
+		n++
+		let u = f32(n)/f32(PICTURES)
+		let k = _soft(u)
+		now.tier = tier
+		now.near = from.near+(to.near-from.near)*k
+		now.foot = from.foot+(to.foot-from.foot)*k
+		now.capacity = from.capacity+(to.capacity-from.capacity)*u
+		now.rings = int(math.ceil(f64(now.capacity)))
+		now.divisor = from.divisor
+		if n>=PICTURES { now = to }
+	}
+	if fades||two!=0 {
+		fade_on(fade, int(to.divisor))
+		now.divisor = fade[0]
+		now.weight = fade_weight(fade[2])
+	} else {
+		if n>=PICTURES { now.divisor = to.divisor }
+		fade_from(fade, int(now.divisor))
+		now.weight = 1.0
+	}
+	now.second = 0
+	now.second_weight = 0.0
+	now.pair_bytes = 0
+	if two!=0&&n<PICTURES&&from.divisor!=to.divisor {
+		let mix = _soft(f32(n)/f32(PICTURES))
+		let old = now.divisor==from.divisor
+		now.second = old ? to.divisor : from.divisor
+		now.second_weight = old ? mix : f32(1.0)-mix
+		now.pair_bytes = two
+	}
+	b[0] = now
+	return n
+}
+
+// How many rings water gets, and how strong the last one is.
+value struct RingShare {
+	last: f32
+	count: int
+}
+const ALL_RINGS = 16
+const NEAR = 24.0 // metres in which water keeps all its rings
+
+fn share(capacity: f32) -> RingShare {
+	if !_finite(capacity) { return RingShare { last: 1.0, count: ALL_RINGS } }
+	let c = min(max(capacity, f32(1.0)), f32(16.0))
+	let count = int(math.ceil(f64(c)))
+	return RingShare { last: _soft(c-f32(count-1)), count }
+}
+
+fn share_at(capacity: f32, rings: u32, x, z, west, east, south, north: f64) -> RingShare {
+	let all = RingShare { last: 1.0, count: ALL_RINGS }
+	if !_known(x)||!_known(z)||!_known(west)||!_known(east)||!_known(south)||!_known(north)||west>east||south>north { return all }
+	let dx = max(max(west-x, 0.0), x-east)
+	let dz = max(max(south-z, 0.0), z-north)
+	if math.hypot(dx, dz)<=NEAR { return all }
+	let whole = f32(rings)
+	return share(whole<capacity ? whole : capacity)
+}
+
+// Chooses the step by the time of the pictures. As in C++.
+@c value struct WaterGuard {
+	revision, last: u64
+	mean, reason: f64 // milliseconds: of the last pictures, and what made it change the step
+	fps, over, under, dwell: int // pictures over and under the time, and since the change
+	tier: u8
+	measured: bool // the graphics card has told its time before the change
+}
+
+fn _ms(x: f64) -> bool = _known(x)&&x>0.0&&x<=1000.0
+
+fn guard_for(all: [WaterGuard], fps: int) {
+	let wanted = fps<15||fps>240 ? 0 : fps
+	if wanted==all[0].fps { return }
+	all[0] = WaterGuard { revision: all[0].revision+1, last: 0, mean: 0.0, reason: 0.0, fps: wanted, over: 0, under: 0, dwell: 0, tier: FULL, measured: false }
+}
+
+// A picture was measured. Says if the step has changed.
+fn watch(all: [WaterGuard], serial, revision: u64, cpu, card: f64, seen: bool) -> bool {
+	var g = all[0]
+	if g.fps<15||g.fps>240||serial==0||serial<=g.last||revision!=g.revision { return false }
+	g.last = serial
+	if !seen||(!_ms(cpu)&&!_ms(card)) {
+		g.over = 0
+		g.under = 0
+		g.dwell = 0
+		g.mean = 0.0
+		all[0] = g
+		return false
+	}
+	let cost = max(_ms(cpu) ? cpu : 0.0, _ms(card) ? card : 0.0)
+	g.mean = g.mean>0.0 ? g.mean*0.85+cost*0.15 : cost
+	let target = 1000.0/f64(g.fps)
+	if g.mean>target*1.08 {
+		g.over = min(g.over+1, 60)
+		g.under = 0
+	} else if g.mean<target*0.80 {
+		g.under = min(g.under+1, 60)
+		g.over = 0
+	} else {
+		g.over = 0
+		g.under = 0
+	}
+	g.dwell = min(g.dwell+1, 60)
+	let tier = int(g.tier)
+	let next = g.dwell>=12&&g.over>=6&&tier!=LEAST ? tier+1 : g.dwell>=12&&g.under>=45&&tier!=FULL ? tier-1 : tier
+	if next!=tier {
+		g.reason = g.mean
+		g.measured = _ms(card)
+		g.tier = next
+		g.revision += 1
+		g.over = 0
+		g.under = 0
+		g.dwell = 0
+		g.mean = 0.0
+	}
+	all[0] = g
+	return next!=tier
+}
+
+// Pictures in their order until the graphics card has told their time. As in C++.
+@c value struct WaterPicture {
+	serial, revision: u64
+	cpu, card: f64
+	camera: int
+	seen, waits: bool
+}
+
+// How many at the front wait no more.
+fn ready(all: [WaterPicture], n: int) -> int {
+	var k = 0
+	while k<n&&!all[k].waits { k++ }
+	return k
+}
+
+// Puts a picture behind the `n` that are there, if it is newer than `last`. With a full queue the first one waits no more. There is room for one more
+// than QUEUE.
+fn wait(all: [WaterPicture], n: int, last: u64, p: WaterPicture) -> bool {
+	if p.serial==0||p.serial<=last { return false }
+	if n>=QUEUE {
+		var first = all[0]
+		first.waits = false
+		all[0] = first
+	}
+	all[n] = p
+	return true
+}
+
+fn told(all: [WaterPicture], n: int, serial: u64, card: f64) -> bool {
+	for i in 0..n {
+		if all[i].serial!=serial { continue }
+		if !all[i].waits { return false }
+		var p = all[i]
+		p.card = card
+		p.waits = false
+		all[i] = p
+		return true
+	}
+	return false
+}
+
+test "budgets" {
+	assert(int(budget(LEAST).divisor)==4&&int(budget(9).rings)==16)
+	assert(mark_of(1.5)==mark(REDUCED)&&mark_of(1.0)==mark(FULL))
+	assert(pair_bytes(100, 100, 2, 2)==NO_BYTES&&pair_bytes(64, 64, 2, 4)==(32*32+16*16)*16)
+}
+
+test "a slow picture takes a step down, a fast one brings it back" {
+	let g = [WaterGuard { revision: 1, last: 0, mean: 0.0, reason: 0.0, fps: 0, over: 0, under: 0, dwell: 0, tier: FULL, measured: false }]
+	guard_for(g, 60)
+	var serial: u64 = 0
+	var pictures = 0
+	while int(g[0].tier)==FULL {
+		serial += 1
+		pictures++
+		watch(g, serial, g[0].revision, 30.0, -1.0, true)
+	}
+	assert(pictures==12)
+	while int(g[0].tier)!=FULL {
+		serial += 1
+		pictures++
+		watch(g, serial, g[0].revision, 1.0, -1.0, true)
+	}
+	assert(pictures==57)
+}
