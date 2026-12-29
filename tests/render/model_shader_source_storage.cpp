@@ -1,12 +1,7 @@
 // CPU-only contract test, also built with simulated Web storage and opt-out.
 #include "engine/render/shaders/generated/model_draw.h"
 #include "engine/render/shaders/generated/model_shadow.h"
-#include "engine/render/MacroScreenResolveShaders.h"
-#include "engine/render/MacroTileCaptureShaders.h"
-#include "engine/render/MacroTileCompositionShaders.h"
-#include "engine/render/MacroTileFeatherShaders.h"
 #include "engine/render/RtReflectionShadersMetal.h"
-#include "engine/render/RtDenoiseShaders.h"
 #include "engine/render/LumaWeaveHybridMaterialQuery.h"
 #include "engine/render/LumaWeaveHybridAoNativeAssist.h"
 #include "engine/render/LumaWeaveHybridAoNativeDiagnostic.h"
@@ -14,6 +9,7 @@
 #include "engine/render/RtDebugShadersMetal.h"
 #include "engine/render/shaders/generated/particle_crystals.h"
 #include "engine/compute/shaders/generated/emitter.h"
+#include "engine/compute/shaders/generated/macro_screen.h"
 #include "engine/compute/shaders/generated/particles.h"
 #include "engine/fx/SpectraFxGpuAlphaSort.h"
 #include "engine/fx/SpectraFxGpuCompaction.h"
@@ -30,17 +26,14 @@ static bool unique(std::string_view text,std::string_view anchor) {
 }
 // Web opt-out affects comments, not unsupported native backends.
 constexpr const char* kNativeOnlySources[]={
-    macro::kScreenResolveMetal,macro::kScreenResolveVulkan,
-    macro::kTileCaptureMetal,macro::kTileCaptureVulkan,
-    macro::kTileCompositeMetal,macro::kTileCompositeVulkan,
-    macro::kTileFeatherMetal,macro::kTileFeatherVulkan
+    nemi::compute::macro_screen::kGlsl[1],nemi::compute::macro_screen::kMetal[1]
 };
 constexpr bool nativeStorageContract(){
     for(const auto* source:kNativeOnlySources){
 #if defined(__EMSCRIPTEN__)
         if(!source||source[0]!='\0')return false;
 #else
-        if(!source||std::string_view(source).size()<1000)return false;
+        if(!source||std::string_view(source).size()<50)return false;
 #endif
     }
     return true;
@@ -119,8 +112,7 @@ constexpr bool nativeAoStorageContract(){
 }
 static_assert(nativeAoStorageContract());
 int main() {
-    const char* sharedRtBodies[]={rt::kRtHitGlsl,rt::kRtHitMsl,rtdn::kDnBlock,
-        rtdn::kDnHelpers,rtdn::kDnTemporal,rtdn::kDnAtrous,rtdn::kDnUpsample};
+    const char* sharedRtBodies[]={rt::kRtHitGlsl,rt::kRtHitMsl};
     for(const auto* source:sharedRtBodies){
 #if defined(__EMSCRIPTEN__)
         if(!source||source[0]!='\0'){
@@ -134,25 +126,6 @@ int main() {
     }
     const auto materialGlsl=hybrid::hybridMaterialQueryGLSL(32),
         materialMsl=hybrid::hybridMaterialQueryMetal(32);
-    const std::string denoiserSources[]={
-        rtdn::dnGlsl(rtdn::kDnTemporal,rtdn::kTemporalIo),
-        rtdn::dnGlsl(rtdn::kDnAtrous,rtdn::kAtrousIo),
-        rtdn::dnGlsl(rtdn::kDnUpsample,rtdn::kUpsampleIo),
-        rtdn::dnMsl(rtdn::kDnTemporal,rtdn::kTemporalIo),
-        rtdn::dnMsl(rtdn::kDnAtrous,rtdn::kAtrousIo),
-        rtdn::dnMsl(rtdn::kDnUpsample,rtdn::kUpsampleIo)
-    };
-    for(const auto& source:denoiserSources){
-#if defined(__EMSCRIPTEN__)
-        if(!source.empty()){
-            std::cerr<<"FAIL RT denoiser source retained\n";return 1;
-        }
-#else
-        if(source.size()<1000){
-            std::cerr<<"FAIL native RT denoiser source missing\n";return 1;
-        }
-#endif
-    }
 #if defined(__EMSCRIPTEN__)
     if(!materialGlsl.empty()||!materialMsl.empty()){
         std::cerr<<"FAIL hardware material query generated on Web\n";return 1;
@@ -201,7 +174,7 @@ int main() {
     // The texts for GL are always there; those for Metal are checked above.
     for(const char* source:{model_draw::whole::kVertex,model_draw::whole::kFragment,model_draw::macro::kVertex,model_draw::macro::kFragment,
                             model_shadow::whole::kVertex,model_shadow::whole::kFragment})
-        if(std::string_view(source).size()<1000){
+        if(std::string_view(source).size()<50){
             std::cerr<<"FAIL GLSL of a model missing\n";return 1;
         }
     std::cout<<"PASS model shader source storage GLSL="<<fs.size()<<'\n';

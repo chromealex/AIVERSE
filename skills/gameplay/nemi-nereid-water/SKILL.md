@@ -18,7 +18,7 @@ Sky stays with PRISMA, climate with PHYSIS, VFX with SpectraFX; compose owners.
 
 Planets: the sea of cube-sphere bodies draws with NEREID's wave model from `engine/render/shaders/nereid_waves.fdg`
 (shared with plane water; `nereidSphereNormal` / `nereidSpherePatch` / `nereidSphereFoam` sample it triplanar),
-colour by depth and coast foam (`engine/view/game/GamePlanetShaders.h` only calls them). Water bodies on spheres:
+colour by depth and coast foam (`engine/render/shaders/planet.fdg` only calls them). Water bodies on spheres:
 `"engine/world/nereid/NereidSphereWater.h"` (`WaterSphereComponent` shells, `sampleSphereWater`,
 `addSphereWaterSamplingSystem` / `addSphereWaterBuoyancySystem`, `registerNereidSphereWaterPersistence`; radial depth
 and up, a current about an axis, optional `WaterSphereWavesComponent` swell, `waterSphereFromJson` / `spawnWaterSpheres`;

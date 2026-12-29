@@ -23,7 +23,7 @@ fn kept(lens: sea_lens.Lens, air: Air, light: vec3, position: vec4) -> vec3 {
 	if air.sun.w<1.5 { return sqrt(light) }
 	if air.sun.w<2.5 { return vec3(1.0, 0.0, 0.0) }
 	if air.sun.w<3.5 { return vec3(select(0.0, 1.0, abs(position.z-0.5)>0.0001&&position.z>0.0&&position.z<1.0), 0.0, 0.0) }
-	let d = sea_lens.ray(lens, position.xy/lens.size.xy)
+	let d = sea_lens.ray(lens, sea_lens.rows(lens, position.xy/lens.size.xy))
 	return vec3(select(0.0, 1.0, lens.up.w+dot(d, lens.up.xyz)*sea_lens.far(lens, 1.0-position.z, sea_lens.along(lens, d))>0.12))
 }
 

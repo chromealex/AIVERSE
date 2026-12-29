@@ -42,6 +42,9 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Relations, treaties and deals between factions, advice for a machine | `diplomacy.fdg` | the rules in `mechanics/Diplomacy.h` |
 | Which act or offer a machine chooses | `ai_choices.fdg` | the choices in `mechanics/AiSocialPolicy.h` |
 | MIMIC: motion from video, cleaning of a track, its lifting into space, feet that stand, poses of a body and fingers, faces, pictures for the network | `capture_track.fdg`, `capture_lift.fdg`, `capture_feet.fdg`, `capture_pose.fdg`, `capture_face.fdg`, `capture_picture.fdg` | the steps in `animation/capture/` |
+| Guided motion: the way of the root, targets for hands and feet, poses on the way to others, how far a clip misses | `motion_path.fdg`, `motion_director.fdg` | the plan and the frames of `animation/director/` |
+| Changes of whole poses: a pose that takes over smoothly, bones moved by physics, a pose on another skeleton, where a root goes, marks of a clip, shares of work | `pose_change.fdg`, `pose_other.fdg`, `root_motion.fdg`, `work_shares.fdg` | the numbers of `animation/*.h` of that name |
+| Figures that move as others, feet on uneven ground, lips that talk, runs along walls | `figure_map.fdg`, `lipsync.fdg` (was a package in `libraries/fledge`), `traversal.fdg` | the numbers of `nemilib/animation/*Retarget.h`, `LipSync.h`, `animation/LocomotionPresentation.h`, `TraversalPresentation.h` |
 | Orbs of experience that fly to who collects them | `pickups.fdg` | the step in `mechanics/XpPickups.h` |
 | Summons with points, pity and rates | `summons.fdg` | the rules in `mechanics/Summons.h` |
 | Vehicles: wheels with gears, tyres and springs, tracks, hovercraft, aircraft | `vehicle.fdg` | the steps in `VehicleControllers.h` |

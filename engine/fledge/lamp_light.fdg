@@ -1,0 +1,368 @@
+// The light of lamps on points of surfaces, without the graphics card: which lamps are near a point, points spread over triangles, and what
+// a ray hits. The twin on the graphics card is engine/compute/shaders/probe_lamps.fdg.
+use geometry/space
+use math
+
+enum Kind { Ball, Cone, Tube, Sun }
+
+value struct Lamp {
+	kind: Kind
+	place: space.Vec
+	way: space.Vec // where a cone or the sun shines, or along a tube; length 1
+	r, g, b: f64 // times its brightness
+	range: f64
+	radius: f64
+	half: f64 // half the length of a tube
+	inner, outer: f64 // cosines of the edges of a cone
+}
+
+fn _dot(a, b: space.Vec) -> f64 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _cross(a, b: space.Vec) -> space.Vec = space.vec(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn _finite(x: f64) -> bool = abs(x)<math.INF
+
+fn _unit(v: space.Vec) -> bool = abs(_dot(v, v)-1.0)<=0.01
+
+fn valid(l: Lamp) -> bool {
+	if !_finite(l.r)||!_finite(l.g)||!_finite(l.b)||min(l.r, min(l.g, l.b))<0.0 { return false }
+	if l.kind==Kind.Sun { return _unit(l.way) }
+	if !space.valid(l.place)||!(l.range>0.0&&l.range<=space.LIMIT)||!(l.radius>=0.0&&l.radius<=space.LIMIT) { return false }
+	if l.kind==Kind.Cone { return _unit(l.way)&&l.outer>=-1.0&&l.inner<=1.0&&l.inner>=l.outer }
+	return l.kind!=Kind.Tube||_unit(l.way)&&l.half>=0.0&&l.half<=space.LIMIT
+}
+
+value struct Colour { r, g, b: f64 }
+
+const _BRIGHTEST = 65504.0 // of a number in 16 bits
+
+fn _smooth(l: Lamp, cosine: f64) -> f64 {
+	let a = min(max((cosine-l.outer)/max(l.inner-l.outer, 0.00001), 0.0), 1.0)
+	return a*a*(3.0-2.0*a)
+}
+
+// The light that falls on a point with a normal. `seen(way, far)` is how much of the light comes through, 0..1, below 0 if that is not known:
+// then there is no answer. The sun is `sun_far` away. A tube shines from three places.
+fn falls(p, n: space.Vec, lamps: [Lamp], sun_far: f64, seen: fn(space.Vec, f64) -> f64) -> Colour? {
+	if !space.valid(p)||!_unit(n)||!(sun_far>0.0&&sun_far<math.INF) { return none }
+	var r = 0.0
+	var g = 0.0
+	var b = 0.0
+	for l in lamps {
+		if !valid(l) { return none }
+		let parts = l.kind==Kind.Tube ? 3 : 1
+		for i in 0..parts {
+			var to = l.kind==Kind.Sun ? l.way*-1.0 : l.place-p
+			if parts==3 { to = to+l.way*(f64(i-1)*l.half) }
+			var far = math.sqrt(_dot(to, to))
+			if far<0.00000001 { continue }
+			to = to*(1.0/far)
+			var share = max(0.0, _dot(n, to))/f64(parts)
+			if l.kind==Kind.Sun {
+				far = sun_far
+			} else {
+				if far>=l.range { continue }
+				let t = far/l.range
+				let fall = 1.0-t*t
+				share *= fall*fall/max(far*far, max(l.radius*l.radius, 0.0001))
+				if l.kind==Kind.Cone { share *= _smooth(l, -_dot(to, l.way)) }
+			}
+			if share<=0.0 { continue }
+			let through = seen(to, far)
+			if !(through>=0.0&&through<=1.0) { return none }
+			r += l.r*share*through
+			g += l.g*share*through
+			b += l.b*share*through
+		}
+	}
+	return max(r, max(g, b))<=_BRIGHTEST ? Colour { r: r, g: g, b: b } : none
+}
+
+value struct Cell {
+	x, y, z: int
+	first, count: int // in `indices`
+}
+
+// Which lamps reach a cube of space. The graphics card reads the same lists.
+struct Cells {
+	size: f64
+	cells: [Cell] // sorted by x, y, z
+	indices: [int] // first those of `wide` lamps
+	wide: int // lamps that count everywhere
+}
+
+const _EDGE = 524288.0 // cells from the origin; the graphics card goes twice as far
+const _BITS = 21
+
+fn _cell(x, size: f64) -> int {
+	let c = floor(x/size)
+	return abs(c)<=_EDGE ? int(c) : -9999999
+}
+
+fn _key(x, y, z: int) -> long = ((long(x+524288)<<_BITS|long(y+524288))<<_BITS)|long(z+524288)
+
+// A lamp in more than `most_cells` cells counts everywhere; there are at most `most_wide` of them. None if a list would have to be cut: a lamp
+// that is missing would be dark without a sign.
+fn cells(lamps: [Lamp], size: f64, most_cells, most_wide, most: int) -> Cells? {
+	if !(size>0.0&&size<=space.LIMIT)||most_cells<1 { return none }
+	let wide: [int] = []
+	let lists: {long: [int]} = {}
+	let places: [Cell] = []
+	var used = 0
+	for i in 0..len(lamps) {
+		let l = lamps[i]
+		if !valid(l) { return none }
+		let along = l.kind==Kind.Tube ? l.half : 0.0
+		let reach = space.vec(l.range+abs(l.way.x)*along, l.range+abs(l.way.y)*along, l.range+abs(l.way.z)*along)
+		let low = l.place-reach
+		let high = l.place+reach
+		let from = [_cell(low.x, size), _cell(low.y, size), _cell(low.z, size)]
+		let to = [_cell(high.x, size), _cell(high.y, size), _cell(high.z, size)]
+		var volume: long = 1
+		for k in 0..3 { volume = min(volume*(to[k]-from[k]+1), 1<<40) }
+		if l.kind==Kind.Sun||min(from[0], min(from[1], from[2]))<-1048576||min(to[0], min(to[1], to[2]))<-1048576||volume>most_cells {
+			push(wide, i)
+			used++
+			if len(wide)>most_wide||used>most { return none }
+			continue
+		}
+		used += int(volume)
+		if used>most { return none }
+		for x in from[0]..to[0]+1 {
+			for y in from[1]..to[1]+1 {
+				for z in from[2]..to[2]+1 {
+					let k = _key(x, y, z)
+					if !has(lists, k) {
+						lists[k] = []
+						push(places, Cell { x: x, y: y, z: z, first: 0, count: 0 })
+					}
+					push(lists[k], i)
+				}
+			}
+		}
+	}
+	let out = Cells { size: size, cells: [], indices: wide, wide: len(wide) }
+	sort_by(places, c => _key(c.x, c.y, c.z))
+	for c in places {
+		let list = lists[_key(c.x, c.y, c.z)]
+		push(out.cells, Cell { x: c.x, y: c.y, z: c.z, first: len(out.indices), count: len(list) })
+		for i in list { push(out.indices, i) }
+	}
+	return out
+}
+
+// The lamps that can reach a point.
+fn near(c: Cells, p: space.Vec) -> [int]? {
+	let x = _cell(p.x, c.size)
+	let y = _cell(p.y, c.size)
+	let z = _cell(p.z, c.size)
+	if min(x, min(y, z))<-1048576 { return none }
+	let out = c.indices[0..c.wide]
+	let k = _key(x, y, z)
+	var low = 0
+	var high = len(c.cells)
+	while low<high {
+		let middle = (low+high)/2
+		let there = c.cells[middle]
+		if _key(there.x, there.y, there.z)<k { low = middle+1 } else { high = middle }
+	}
+	if low<len(c.cells)&&_key(c.cells[low].x, c.cells[low].y, c.cells[low].z)==k {
+		for i in c.cells[low].first..c.cells[low].first+c.cells[low].count { push(out, c.indices[i]) }
+	}
+	return out
+}
+
+value struct Point {
+	place, normal: space.Vec
+	radius: f64
+	surface: int
+}
+
+// Points over triangles, not farther apart than `step`. None if there would be more than `most`.
+fn spread(triangles: [space.Triangle], surfaces: [int], step: f64, most: int) -> [Point]? {
+	if !(step>0.0&&step<=space.LIMIT)||len(surfaces)!=len(triangles) { return none }
+	let out: [Point] = []
+	for i in 0..len(triangles) {
+		let t = triangles[i]
+		if !space.valid(t.a)||!space.valid(t.b)||!space.valid(t.c) { return none }
+		let ab = t.b-t.a
+		let ac = t.c-t.a
+		let bc = t.c-t.b
+		var n = _cross(ab, ac)
+		let area = math.sqrt(_dot(n, n))
+		if area<0.000000000001 { continue }
+		n = n*(1.0/area)
+		let parts = math.ceil(math.sqrt(max(_dot(ab, ab), max(_dot(ac, ac), _dot(bc, bc))))/step)
+		if parts>4096.0 { return none }
+		let m = max(1, int(parts))
+		if m*(m+1)/2>most-len(out) { return none }
+		for u in 0..m {
+			for v in 0..m-u {
+				let p = t.a+ab*((f64(u)+1.0/3.0)/f64(m))+ac*((f64(v)+1.0/3.0)/f64(m))
+				push(out, Point { place: p, normal: n, radius: step*1.5, surface: surfaces[i] })
+			}
+		}
+	}
+	return out
+}
+
+value struct Part {
+	id, revision: long // the revision changes with anything the points or their light are made from
+}
+
+struct _Made {
+	revision: long
+	points: [Point]
+}
+
+// Points of a world in parts: only parts that changed are made again.
+struct Parts {
+	made: {long: _Made}
+	count: int
+}
+
+fn parts() -> Parts = Parts { made: {}, count: 0 }
+
+// How many parts were made again, -1 if the points do not fit into `most`: then nothing changed. `make(id)` gives the points of a part.
+fn refresh(all: Parts, now: [Part], most: int, make: fn(long) -> [Point]?) -> int {
+	let next: {long: _Made} = {}
+	var again = 0
+	var total = 0
+	for p in now {
+		if p.revision==0||has(next, p.id) { return -1 }
+		if has(all.made, p.id)&&all.made[p.id].revision==p.revision {
+			next[p.id] = all.made[p.id]
+		} else if let points = make(p.id) {
+			next[p.id] = _Made { revision: p.revision, points: points }
+			again++
+		} else { return -1 }
+		total += len(next[p.id].points)
+		if total>most { return -1 }
+	}
+	all.made = next
+	all.count = total
+	return again
+}
+
+// All points, the parts in the order of their ids.
+fn points(all: Parts) -> [Point] {
+	let out: [Point] = []
+	let ids = keys(all.made)
+	sort(ids)
+	for id in ids {
+		for p in all.made[id].points { push(out, p) }
+	}
+	return out
+}
+
+value struct Hit {
+	triangle: int // -1 if nothing is sure
+	distance: f64
+	b, c: f64 // shares of its second and third corner
+}
+
+// The triangle that a ray hits first. There is no answer if the next one is not farther than `apart`: either could be the first.
+fn hit(triangles: [space.Triangle], from, way: space.Vec, far, apart: f64) -> Hit {
+	let nothing = Hit { triangle: -1, distance: far, b: 0.0, c: 0.0 }
+	let long_way = math.sqrt(_dot(way, way))
+	if !space.valid(from)||!(long_way>0.0&&long_way<math.INF)||!(far>0.0&&far<math.INF)||!(apart>0.0&&apart<math.INF) { return nothing }
+	let d = way*(1.0/long_way)
+	var best = nothing
+	var second = far+apart
+	for i in 0..len(triangles) {
+		let t = triangles[i]
+		let ab = t.b-t.a
+		let ac = t.c-t.a
+		let h = _cross(d, ac)
+		let det = _dot(ab, h)
+		if det==0.0 { continue }
+		let s = from-t.a
+		let u = _dot(s, h)/det
+		let q = _cross(s, ab)
+		let v = _dot(d, q)/det
+		let there = _dot(ac, q)/det
+		if !(_finite(u)&&_finite(v)&&_finite(there)) { return nothing }
+		if u<0.0||v<0.0||u+v>1.0||there<=0.0||there>far { continue }
+		if best.triangle<0||there<best.distance {
+			if best.triangle>=0 { second = best.distance }
+			best = Hit { triangle: i, distance: there, b: u, c: v }
+		} else { second = min(second, there) }
+	}
+	return second-best.distance<=apart ? nothing : best
+}
+
+fn _up() -> space.Vec = space.vec(0.0, 1.0, 0.0)
+
+fn _ball(x, y, z, range: f64) -> Lamp = Lamp { kind: Kind.Ball, place: space.vec(x, y, z), way: _up(), r: 4.0, g: 2.0, b: 1.0, range: range, radius: 0.0, half: 0.0, inner: 1.0, outer: 0.0 }
+
+fn _count(turns: [int], out: int) -> int {
+	turns[0]++
+	return out
+}
+
+test "the light of each kind of lamp" {
+	let all: fn(space.Vec, f64) -> f64 = (w, d) => 1.0
+	let zero = space.vec(0.0, 0.0, 0.0)
+	let ball = _ball(0.0, 2.0, 0.0, 4.0)
+	let own = 0.75*0.75/4.0
+	if let c = falls(zero, _up(), [ball], 100.0, all) { assert abs(c.r-4.0*own)<0.000001&&abs(c.b-own)<0.000001 } else { assert false }
+	let down = space.vec(0.0, -1.0, 0.0)
+	let cone = Lamp { kind: Kind.Cone, place: ball.place, way: down, r: 4.0, g: 2.0, b: 1.0, range: 4.0, radius: 0.0, half: 0.0, inner: 0.9, outer: 0.8 }
+	if let c = falls(zero, _up(), [cone], 100.0, all) { assert abs(c.r-4.0*own)<0.000001 } else { assert false }
+	if let c = falls(space.vec(2.0, 0.0, 0.0), _up(), [cone], 100.0, all) { assert c.r==0.0 } else { assert false }
+	let sun = Lamp { kind: Kind.Sun, place: zero, way: down, r: 1.0, g: 1.0, b: 1.0, range: 0.0, radius: 0.0, half: 0.0, inner: 1.0, outer: 0.0 }
+	if let c = falls(zero, _up(), [sun], 100.0, (w, d) => d==100.0 ? 0.5 : 0.0) { assert c.g==0.5 } else { assert false }
+	let tube = Lamp { kind: Kind.Tube, place: ball.place, way: space.vec(1.0, 0.0, 0.0), r: 3.0, g: 3.0, b: 3.0, range: 4.0, radius: 0.0, half: 1.0, inner: 1.0, outer: 0.0 }
+	let turns = [0]
+	if let c = falls(zero, _up(), [tube], 100.0, (w, d) => f64(_count(turns, 1))) { assert c.r>own&&c.r<3.0*own } else { assert false }
+	assert turns[0]==3
+	if let _ = falls(zero, _up(), [ball], 100.0, (w, d) => -1.0) { assert false }
+	if let _ = falls(zero, zero, [ball], 100.0, all) { assert false }
+}
+
+test "lamps near a point" {
+	let lamps: [Lamp] = []
+	for i in 0..60 { push(lamps, _ball(f64(i*37%50)-25.0, f64(i*11%9), f64(i*23%50)-25.0, i%20==0 ? 90.0 : 3.0+f64(i%3))) }
+	if let c = cells(lamps, 4.0, 200, 5, 100000) {
+		assert c.wide==3
+		for i in 1..len(c.cells) {
+			let a = c.cells[i-1]
+			let b = c.cells[i]
+			assert a.x<b.x||a.x==b.x&&(a.y<b.y||a.y==b.y&&a.z<b.z)
+		}
+		for i in 0..200 {
+			let p = space.vec(f64(i*7%61)-30.0, f64(i%12)-1.0, f64(i*13%61)-30.0)
+			if let list = near(c, p) {
+				for k in 0..len(lamps) {
+					if space.squared_distance(lamps[k].place, p)<=lamps[k].range*lamps[k].range { assert contains(list, k) }
+				}
+				assert len(list)<40
+			} else { assert false }
+		}
+	} else { assert false }
+	if let _ = cells(lamps, 4.0, 200, 2, 100000) { assert false }
+	if let _ = cells(lamps, 4.0, 200, 5, 100) { assert false }
+}
+
+test "points of parts" {
+	let t = space.Triangle { a: space.vec(0.0, 0.0, 0.0), b: space.vec(0.0, 0.0, 2.0), c: space.vec(2.0, 0.0, 0.0) }
+	let turns = [0]
+	let make: fn(long) -> [Point]? = id => spread([t], [_count(turns, int(id))], 1.0, 100)
+	let all = parts()
+	assert refresh(all, [Part { id: 2, revision: 1 }, Part { id: 1, revision: 1 }], 100, make)==2
+	let list = points(all)
+	assert len(list)==12&&list[0].surface==1&&list[11].surface==2&&list[0].normal.y==1.0&&list[0].radius==1.5
+	assert refresh(all, [Part { id: 2, revision: 1 }, Part { id: 3, revision: 1 }], 100, make)==1&&turns[0]==3
+	assert refresh(all, [Part { id: 2, revision: 2 }, Part { id: 3, revision: 1 }], 11, make)==-1&&all.count==12
+	if let _ = spread([t], [0], 1.0, 5) { assert false }
+}
+
+test "what a ray hits" {
+	let flat: fn(f64) -> space.Triangle = y => space.Triangle { a: space.vec(-2.0, y, -2.0), b: space.vec(-2.0, y, 4.0), c: space.vec(4.0, y, -2.0) }
+	let from = space.vec(0.0, 5.0, -0.5)
+	let down = space.vec(0.0, -2.0, 0.0)
+	let h = hit([flat(0.0), flat(2.0), flat(1.0)], from, down, 100.0, 0.01)
+	assert h.triangle==1&&h.distance==3.0&&abs(h.b-0.25)<0.000001&&abs(h.c-1.0/3.0)<0.000001
+	assert hit([flat(0.0), flat(2.0), flat(1.995)], from, down, 100.0, 0.01).triangle==-1
+	assert hit([flat(0.0)], from, down, 4.0, 0.01).triangle==-1
+}

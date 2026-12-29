@@ -1,0 +1,147 @@
+// For tests: what the pages of shadows say (tests/render/sun_vsm_depth_atlas_gpu.cpp, sun_virtual_shadows_fixture.h) and those of virtual textures
+// (metal_texture_gpu.mm, metal_vt_bilinear_gpu.mm, webgl2_vt_integration.cpp, WebGL2VtSeamOracle.h). `scene` and `squeezed` are also the shortest pattern for a scene with shaders of its own: see sun_own.fdg.
+// shaders.py: program sun = probe_vertex sun_fragment
+// shaders.py: program lamps = probe_vertex lamps_fragment
+// shaders.py: program scene = box_vertex box_fragment
+// shaders.py: program shade = box_vertex shade_fragment
+// shaders.py: program squeezed = view_vertex squeezed_fragment
+// shaders.py: program texture_page = all_vertex texture_page_fragment
+// shaders.py: program colours = all_vertex colours_fragment
+
+use local_pages
+use page_feedback
+use sun_own
+use sun_pages
+use virtual_pages
+
+struct Screen {
+	@builtin(position) position: vec4
+	@location(0) screen: vec2
+}
+
+@vertex
+fn probe_vertex(@location(0) at: vec2) -> Screen { return Screen { position: vec4(at, 0.0, 1.0), screen: at*0.5+0.5 } }
+
+@vertex
+fn view_vertex(@location(0) at: vec2) -> Screen { return Screen { position: vec4(at, 0.0, 1.0), screen: at*0.5+0.5 } }
+
+// How much light arrives as a grey, an eighth where the pages do not know.
+fn grey(lit: float) -> vec4 { return vec4(vec3(select(0.125, lit, lit>=0.0)), 1.0) }
+
+// Eight places: in the middle of pages, at their borders and where there is none.
+@fragment
+fn sun_fragment(corner: Screen, @slot(0) pages: sun_pages.Pages, @slot(0) picture: texture2d, @slot(1) table: texture2d_array) -> vec4 {
+	let i = int(floor(corner.screen.x*8.0))
+	if i<4 {
+		var x = float(2.5)
+		if i==0 { x = 0.2 }
+		if i==1 { x = 1.2 }
+		if i==2 { x = 0.9375 }
+		return grey(sun_pages.visible(pages, vec3(x, 0.3, 0.6), vec3(0.0, 0.0, 1.0), 10.0, 0.001, 3, picture, table, false, picture, table))
+	}
+	let t = pages.near_levels[0].w
+	var q = vec2(-0.2, 0.3)
+	if i==4 { q = vec2(1.2, 126.5*t) }
+	if i==5 { q = vec2(1.2, 127.0*t) }
+	if i==6 { q = vec2(128.0*t, 127.0*t) }
+	return grey(sun_pages.filtered(pages, q, 0.4, vec2(0.0), 0, picture, table, false, picture, table))
+}
+
+@fragment
+fn lamps_fragment(corner: Screen, @slot(0) @uniform(26) rows: [vec4], @slot(0) picture: texture2d, @slot(1) table: texture2d_array) -> vec4 {
+	let i = int(floor(corner.screen.x*8.0))%4
+	var place = vec3(0.0, 0.0, 1.0)
+	if i==0 { place = vec3(0.0078125, 0.0078125, -1.0) }
+	if i==1 { place = vec3(0.0234375, 0.0234375, -3.0) }
+	if i==2 { place = vec3(0.6, 0.6, -3.0) }
+	return grey(local_pages.visible(rows, 0, place, 0.0, picture, table))
+}
+
+struct Box {
+	to_clip: mat4
+	middle: vec4 // from the eye, in units of the scene
+	x: vec4 // half its sizes
+	y: vec4
+	z: vec4
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) place: vec3
+	@location(1) n: vec3
+}
+
+@vertex
+fn box_vertex(@location(0) at: vec3, @location(1) n: vec3, @slot(0) box: Box) -> Corner {
+	let place = box.middle.xyz+box.x.xyz*at.x+box.y.xyz*at.y+box.z.xyz*at.z
+	return Corner {
+		position: box.to_clip*vec4(place, 1.0),
+		place: place,
+		n: normalize(box.x.xyz)*n.x+normalize(box.y.xyz)*n.y+normalize(box.z.xyz)*n.z
+	}
+}
+
+// Red: the sun, green: a page was there.
+@fragment
+fn box_fragment(corner: Corner, @slot(1) own: sun_own.Own, @slot(3) picture: texture2d, @slot(5) table: texture2d_array) -> vec4 {
+	let lit = sun_own.light(own, corner.place, normalize(corner.n), -1.0, picture, table)
+	return vec4(max(lit, 0.0), step(0.0, lit), 0.5, 1.0)
+}
+
+@fragment
+fn shade_fragment() {}
+
+// The depth of this scene shows a quarter of the way to a place.
+@fragment
+fn squeezed_fragment(corner: Screen, @slot(0) view: sun_own.View, @slot(0) depths: texture2d) -> vec4 {
+	let shown = sun_own.shown(view, corner.screen, depths)
+	if shown.place.w<0.5 { return vec4(0.0) }
+	return sun_own.wanted(view, shown.place.xyz*4.0)
+}
+
+struct All { @builtin(position) position: vec4 }
+
+@vertex
+fn all_vertex(@builtin(vertex_index) i: int) -> All { return All { position: vec4(float((i<<1)&2)*2.0-1.0, float(i&2)*2.0-1.0, 0.0, 1.0) } }
+
+struct Asked { at: vec4 } // uv, level, layer
+
+@fragment
+fn texture_page_fragment(@slot(0) asked: Asked) -> vec4 {
+	let uv = asked.at.xy
+	if uv.x<0.0||uv.y<0.0||uv.x>1.0||uv.y>1.0 { return vec4(0.0) }
+	return page_feedback.page(uv, int(asked.at.z), int(asked.at.w), ivec2(8), ivec2(0))
+}
+
+// tests/render/PageColours.h has the same.
+struct Colours {
+	first: vec4 // for the four columns of the picture: uv, layer, level
+	second: vec4
+	third: vec4
+	fourth: vec4
+	how: vec4 // rim; 0 one level, 1 between levels, 2 along the pixel; levels; the most places along it
+	modes: vec4 // beyond the edges in x and y; the bias of the level
+	steps: vec4 // of uv to the next pixel in x and in y
+	other: vec4 // where no page is
+	texels: vec4 // of the whole texture
+}
+
+@fragment
+fn colours_fragment(all: All, @slot(0) c: Colours, @slot(0) atlas: texture2d_array, @slot(0) atlas_sampler: sampler, @slot(1) table: texture2d_array) -> vec4 {
+	let column = int(all.position.x)%4
+	var at = c.first
+	if column==1 { at = c.second }
+	if column==2 { at = c.third }
+	if column==3 { at = c.fourth }
+	let layer = int(at.z)
+	let kind = int(c.how.y)
+	let levels = int(c.how.z)
+	let modes = ivec2(c.modes.xy)
+	if kind==1 {
+		return virtual_pages.between_levels(atlas, atlas_sampler, table, at.xy, layer, c.how.x, c.other, c.steps.xy, c.steps.zw, at.w, levels, modes)
+	}
+	if kind==2 {
+		return virtual_pages.along_pixel(atlas, atlas_sampler, table, at.xy, layer, c.how.x, c.other, c.steps.xy, c.steps.zw, c.texels.xy, c.modes.z, levels, int(c.how.w), modes)
+	}
+	return virtual_pages.colour_at(atlas, atlas_sampler, table, at.xy, layer, c.how.x, c.other, modes)
+}

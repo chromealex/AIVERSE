@@ -1,12 +1,45 @@
 // Per-view, per-bank local receiver feedback owner. Reuses the existing VT
 // pass/decoder and exact captured map identity. No shadow atlas allocation.
 #pragma once
-#include "VirtualShadowLocalFeedbackShaders.h"
+#include "VirtualShadowLocalRaster.h"
 #include "VirtualShadowLocalSampling.h"
 #include "engine/gfx/VirtualTextureFeedbackPass.h"
+#include "shaders/generated/page_views.h"
 #include <map>
 
 namespace nemi::render {
+// One map of a lamp for each asked pixel, `phase` turns which one: all have their turn. What was not asked still
+// has the shadow map without pages.
+struct alignas(16) LocalShadowFeedbackUniforms {
+    mat4 inverseViewProj;
+    float4 source{},grid{},control{}; // width,height,clip convention,flipY; grid; count,phase
+    std::array<mat4,kLocalShadowLayers> projections{};
+    std::array<float4,kLocalShadowLayers> layers{}; // x = actual layer
+};
+static_assert(sizeof(LocalShadowFeedbackUniforms)==(7+5*kLocalShadowLayers)*16);
+inline bool localShadowMakeFeedbackUniforms(const LocalShadowProjectionSet& set,
+        const mat4& vp,int width,int height,int w,int h,bool zeroToOne,bool flipY,
+        unsigned phase,LocalShadowFeedbackUniforms& out){
+    out={};
+    if(!set.valid()||width<1||height<1||w<1||h<1||w>width||h>height)return false;
+    for(float a:vp.m)if(!std::isfinite(a))return false;
+    const auto inv=vp.inverse(),check=vp*inv;
+    for(int r=0;r<4;++r)for(int c=0;c<4;++c)
+        if(!std::isfinite(check.at(r,c))||std::abs(check.at(r,c)-(r==c?1.f:0.f))>.02f)return false;
+    LocalShadowFeedbackUniforms u{};
+    u.inverseViewProj=inv;
+    u.source={float(width),float(height),zeroToOne?1.f:0.f,flipY?1.f:0.f};
+    u.grid={float(w),float(h),w<width?((phase&1u)?.25f:-.25f):0.f,
+        h<height?((phase&2u)?.25f:-.25f):0.f};
+    size_t count=0;
+    for(size_t layer=0;layer<set.frame.maps.size();++layer){
+        if(!set.frame.maps[layer].valid())continue;
+        if(!set.projections[layer].matrix(true,u.projections[count]))return false;
+        u.layers[count++]={float(layer),0,0,0};
+    }
+    u.control={float(count),float(phase%count),0,0};
+    out=u;return true;
+}
 inline constexpr uint64_t kLocalShadowFeedbackAge=16;
 struct LocalShadowFeedbackStats {
     uint64_t capturedFence=0,consumedFence=0;
@@ -104,8 +137,7 @@ public:
         gfx::VirtualTexturePrefetchConfig prefetch;
         prefetch.tilesX=prefetch.tilesY=kLocalShadowTiles;prefetch.mipLevels=1;prefetch.virtualLayers=kLocalShadowLayers;
         if(!pass_.initialize(d,maxWidth,maxHeight,cfg,prefetch,8,true))return false;
-        const auto glsl=local_vsm_feedback_shader::glsl(),msl=local_vsm_feedback_shader::metal();
-        gfx::ShaderDesc s;s.glslVertex=local_vsm_feedback_shader::vs;s.glslFragment=glsl.c_str();s.msl=msl.c_str();
+        gfx::ShaderDesc s;s.glslVertex=page_views::lamps::kVertex;s.glslFragment=page_views::lamps::kFragment;s.msl=page_views::lamps::kMetal;
         s.textureSlots=1;s.uniformSlots=1;s.requireLinkedProgram=true;s.label="local VSM receiver feedback";
         shader_=d.createShader(s);
         if(!shader_.valid())return false;

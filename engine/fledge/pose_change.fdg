@@ -1,0 +1,117 @@
+// Changes of whole poses for what is seen (engine/animation): a new pose that takes over smoothly, bones that physics moves, and the pose of
+// one skeleton on another one.
+use model_draft
+use pose
+use vector
+
+extern fn atan2f(y: f32, x: f32) -> f32
+
+// What is left of the old pose for one node: places, turns, sizes and the use of shapes, each with its speed.
+const LEFT = 146 // numbers of a node: 6 threes and then twice the shapes
+const _SHAPES = 18
+const SPEEDS = 73 // of a node: 3 threes and the shapes
+const _BENT = 10
+
+fn _back(q: vec4) -> vec4 = vec4(-q.x, -q.y, -q.z, q.w)
+
+fn _size(v: vec3) -> f32 = sqrt(dot(v, v))
+
+// A turn as its axis times its angle.
+fn _angles(turn: vec4) -> vec3 {
+	var q = model_draft.unit_turn(turn)
+	if q.w<0.0 { q = -q }
+	let axis = vec3(q.x, q.y, q.z)
+	let long = _size(axis)
+	if long<0.0000001 { return axis*2.0 }
+	return axis*(2.0*atan2f(long, q.w)/long)
+}
+
+fn _turn(r: vec3) -> vec4 {
+	let angle = _size(r)
+	if angle<0.000001 { return model_draft.unit_turn(vec4(r*0.5, 1.0)) }
+	let k = sin(angle*0.5)/angle
+	return model_draft.unit_turn(vec4(r*k, cos(angle*0.5)))
+}
+
+fn _put(to: [f32], at: int, v: vec3) {
+	to[at] = v.x
+	to[at+1] = v.y
+	to[at+2] = v.z
+}
+
+fn _take(from: [f32], at: int) -> vec3 = vec3(from[at], from[at+1], from[at+2])
+
+// How `old` differs from `now` and how fast that changes. The speeds may be empty.
+fn leave(old, now: pose.Pose, old_speeds, speeds: [f32], to: [f32]) {
+	let old_numbers = old.numbers
+	let now_numbers = now.numbers
+	for n in 0..len(now.rows) {
+		let at = n*LEFT
+		let a: pose.Row = old.rows[n]
+		let b: pose.Row = now.rows[n]
+		_put(to, at, a.place-b.place)
+		_put(to, at+6, _angles(vector.quat_mul(a.turn, _back(b.turn))))
+		_put(to, at+12, a.size-b.size)
+		let row = n*pose.ROW+_BENT
+		for k in 0..pose.BENDS { to[at+_SHAPES+k] = old_numbers[row+k]-now_numbers[row+k] }
+		for k in 0..3 {
+			_put(to, at+3+6*k, vec3(0.0))
+		}
+		for k in 0..pose.BENDS { to[at+_SHAPES+pose.BENDS+k] = 0.0 }
+		if len(old_speeds)>0 { _speeds(old_speeds, n, 1.0, to) }
+		if len(speeds)>0 { _speeds(speeds, n, -1.0, to) }
+	}
+}
+
+fn _speeds(from: [f32], n: int, sign: f32, to: [f32]) {
+	let at = n*LEFT
+	let row = n*SPEEDS
+	for k in 0..9 { to[at+3+6*(k/3)+k%3] += from[row+k]*sign }
+	for k in 0..pose.BENDS { to[at+_SHAPES+pose.BENDS+k] += from[row+9+k]*sign }
+}
+
+// Adds what is left after `time` of `all` seconds: nothing at the end, and it comes to rest there.
+fn settle(left: [f32], time, all: f32, p: pose.Pose) {
+	let x: f32 = min(max(time/all, 0.0), 1.0)
+	let a: f32 = 1.0-3.0*x*x+2.0*x*x*x
+	let b: f32 = x-2.0*x*x+x*x*x
+	let rows = p.rows
+	let numbers = p.numbers
+	for n in 0..len(rows) {
+		let at = n*LEFT
+		rows[n].place += _take(left, at)*a+_take(left, at+3)*all*b
+		rows[n].size += _take(left, at+12)*a+_take(left, at+15)*all*b
+		rows[n].turn = model_draft.unit_turn(vector.quat_mul(_turn(_take(left, at+6)*a+_take(left, at+9)*all*b), rows[n].turn))
+		let row = n*pose.ROW+_BENT
+		for k in 0..pose.BENDS { numbers[row+k] += left[at+_SHAPES+k]*a+left[at+_SHAPES+pose.BENDS+k]*all*b }
+	}
+}
+
+fn _usable(p: pose.Pose) -> bool {
+	if !pose.finite(p.numbers) { return false }
+	var least: f32 = 1.0
+	for r in p.rows { least = min(least, dot(r.turn, r.turn)) }
+	return least>0.00000001
+}
+
+// The bones as physics has them, by a part for each if there are such. False, and no change: numbers that cannot be used.
+fn physical(p, other: pose.Pose, parts: [f32], part: f32) -> bool {
+	if !(part>=0.0&&part<=1.0)||len(p.rows)!=len(other.rows)||(len(parts)>0&&len(parts)!=len(p.rows)) { return false }
+	for x in parts {
+		if !(x>=0.0&&x<=1.0) { return false }
+	}
+	if !_usable(p)||!_usable(other) { return false }
+	if part==0.0 { return true }
+	for n in 0..len(p.rows) {
+		let t: f32 = len(parts)>0 ? part*parts[n] : part
+		if t<=0.0 { continue }
+		let to: pose.Row = other.rows[n]
+		let place = p.rows[n].place
+		let size = p.rows[n].size
+		p.rows[n].place = place+(to.place-place)*t
+		p.rows[n].turn = vector.slerp(model_draft.unit_turn(p.rows[n].turn), model_draft.unit_turn(to.turn), t)
+		p.rows[n].size = size+(to.size-size)*t
+		for k in n*pose.ROW+_BENT..(n+1)*pose.ROW { p.numbers[k] += (other.numbers[k]-p.numbers[k])*t }
+	}
+	return true
+}

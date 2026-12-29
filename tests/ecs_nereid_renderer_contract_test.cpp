@@ -5,7 +5,6 @@
 #include "engine/world/NereidWaterManifest.h"
 #include "engine/world/NereidEcsPresentation.h"
 #include "engine/world/NereidUnderwaterView.h"
-#include "engine/render/Shaders.h"
 #include "engine/render/PostFx.h"
 #include "engine/render/shaders/generated/lit.h"
 #include "engine/render/shaders/generated/prisma_composite.h"
