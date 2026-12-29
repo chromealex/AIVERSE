@@ -1,0 +1,336 @@
+// What Studio writes when files that others name are moved: new links in models, materials and libraries of materials. And a page of
+// the list that shows what hangs together. The host, apps/studio-native/StudioAssetReferences.h, reads and writes the files; how a
+// link leads to a file is in asset_links.fdg.
+use asset_links as links
+use digests
+use game_data as data
+use game_rows as rows
+use ops
+use resource_repair as repair
+
+const _MOST_MODELS = 32
+let _PICTURES = ["texture", "normalMap", "emissiveMap", "teamMask", "metallicRoughnessMap", "occlusionMap"]
+let _GROUPS = ["buffers", "images"]
+
+// ---- links in models
+
+struct _Slot {
+	document, slot, was, now: str
+}
+
+// The changes that keep all links, four texts each: the document, the place in it, the link before and after. The first text is the
+// number of those in glTF files, which come first. For an OBJ or DAE file without a change of its own the last three are empty.
+// `held`: the file that has the link, an MTL file or the document itself. `retained`: files whose text from before is known; their links
+// are written again when they move, though they may still be right.
+fn plan(all: links.Links, held, slot: [str], m: links.Moves, retained: [str]) -> [str]! {
+	let kept: {str: bool} = {}
+	for x in retained { kept[x] = true }
+	let out = [""]
+	let models: {str: bool} = {}
+	let wanted: [_Slot] = [] // of texts: each place once, whoever looks at it
+	let place: {str: int} = {}
+	let touched: {str: bool} = {}
+	for i in 0..len(all.path) {
+		let document = all.document[i]
+		let owner = links.moved(document, m)
+		let target = links.moved(all.path[i], m)
+		let safe = all.path[i]==""||links.stays(all, i, m)
+		let change = !safe||all.path[i]!=""&&owner!=document&&has(kept, held[i])
+		if change&&target==all.path[i]&&links.is_taken(target, m) { fail("Move would adopt an existing destination reference") }
+		if all.kind[i]!=links.GLTF {
+			var now = all.link[i]
+			if change {
+				if all.kind[i]==links.OBJ { now = _wavefront(owner, target, slot[i])? } else { now = _uri(owner, target)? }
+				touched[held[i]] = true
+			}
+			let key = held[i]+"\n"+slot[i]
+			if !has(place, key) {
+				place[key] = len(wanted)
+				push(wanted, _Slot { document: held[i], slot: slot[i], was: all.link[i], now })
+			} else {
+				let one = wanted[place[key]]
+				if one.was!=all.link[i]||one.now!=now { fail("Shared MTL requires incompatible resource paths: "+held[i]) }
+			}
+			continue
+		}
+		if !change { continue }
+		if !ends_with(document, ".gltf")&&!ends_with(document, ".glb")||owner==document&&target==all.path[i] {
+			fail("Model resource cannot be repaired safely: "+document+" "+slot[i])
+		}
+		models[document] = true
+		if len(models)>_MOST_MODELS { fail("glTF repair document count exceeded") }
+		_add(out, document, slot[i], all.link[i], _uri(owner, target)?)
+	}
+	out[0] = str(len(out)/4)
+	let written: {str: bool} = {}
+	for x in wanted {
+		if x.was==x.now||!has(touched, x.document) { continue }
+		written[x.document] = true
+		_add(out, x.document, x.slot, x.was, x.now)
+	}
+	for document in keys(touched) {
+		if !has(written, document) { _add(out, document, "", "", "") }
+	}
+	return out
+}
+
+fn _add(out: [str], a, b, c, d: str) {
+	push(out, a)
+	push(out, b)
+	push(out, c)
+	push(out, d)
+}
+
+fn _uri(owner, target: str) -> str! {
+	let uri = links.link_to(links.GLTF, owner, target)
+	if uri=="" { fail("Cannot encode safe relative glTF URI") }
+	return uri
+}
+
+// Options of a picture end at a space, so its name cannot have one.
+fn _wavefront(owner, target, slot: str) -> str! {
+	let name = links.link_to(links.OBJ, owner, target)
+	let gaps = contains(name, " ")||contains(name, "\t")||contains(name, "\r")||contains(name, "\n")
+	if name==""||gaps&&!ends_with(slot, "/mtllib") { fail("Wavefront loader cannot represent repaired resource name") }
+	return name
+}
+
+fn _copied(list: data.Node) -> data.Node = data.Node { kind: list.kind, text: list.text, names: [], items: copy(list.items) }
+
+// `node` with another value of a member that it has.
+fn _other(node: data.Node, name: str, value: data.Node) -> data.Node {
+	let out = data.Node { kind: node.kind, text: node.text, names: copy(node.names), items: copy(node.items) }
+	data.put(out, name, value)
+	return out
+}
+
+// {"buffers", "images", "links": [[place, link before, link after]]}: the two lists with the new links.
+fn _model(q: data.Node) -> data.Node! {
+	let out = data.new_object()
+	for group in _GROUPS {
+		if data.has_name(q, group) { data.put(out, group, _copied(data.member(q, group))) }
+	}
+	for x in data.member(q, "links").items {
+		let way = split(x.items[0].text, "/") // "", the group, the number, "uri"
+		let list = data.member(out, len(way)==4 ? way[1] : "")
+		let at = len(way)==4 ? int(way[2]) : -1
+		if at<0||at>=len(list.items) { fail("Unknown glTF repair slot") }
+		if data.text_in(list.items[at], "uri", "")!=x.items[1].text { fail("glTF URI changed during repair planning") }
+		list.items[at] = _other(list.items[at], "uri", x.items[2])
+	}
+	return out
+}
+
+// {"source", "buffers", "images"}: the two lists with the files that the links mean.
+fn _model_files(q: data.Node) -> data.Node! {
+	let source = data.text_in(q, "source", "")
+	let out = data.new_object()
+	for group in _GROUPS {
+		let list = data.member(q, group)
+		if list.kind!=data.LIST { continue }
+		let now = _copied(list)
+		for i in 0..len(list.items) {
+			let path = links.gltf_path(source, data.text_in(list.items[i], "uri", ""))
+			if path!="" { now.items[i] = _other(list.items[i], "uri", data.text_of(path)) }
+		}
+		data.put(out, group, now)
+	}
+	return out
+}
+
+// {"path", "slots": [[place, link]]}: what the links of an OBJ, MTL or DAE file mean, by their places.
+fn _text_files(q: data.Node) -> data.Node! {
+	let path = data.text_in(q, "path", "")
+	let out = data.new_object()
+	for x in data.member(q, "slots").items {
+		let link = x.items[1].text
+		if ends_with(path, ".dae") {
+			let file = links.dae_path(path, link)
+			if file!="" { data.put(out, x.items[0].text, data.text_of(repair.escaped(file))) }
+		} else if link!=""&&link[0]!='/'&&!contains(link, ":")&&!contains(link, "\\") {
+			data.put(out, x.items[0].text, data.text_of(data.clean(link)))
+		}
+	}
+	return out
+}
+
+// ---- materials and types
+
+// The files that a library of materials and the types of a game name, four texts each: the material or the type, the place in it, the
+// path, and "1" for a place that Studio may write. `d` is a list of the library and the values of "view.model" by types. A material may
+// be a path itself, of its own file: then the place is empty.
+fn named_files(d: rows.Doc) -> [str] {
+	let out: [str] = []
+	let both = rows.list_of(d, rows.At { row: 0 })
+	let names = copy(_PICTURES)
+	push(names, "aiverseMacro") // also of a material whose relief is switched off
+	push(names, "neural")
+	let of = rows.fields(d, names)
+	let materials = rows.object_of(d, both[0])
+	for i in 0..len(materials.names) {
+		let at = materials.values[i]
+		let kind = rows.kind_of(d, at)
+		if kind!=data.OBJECT&&kind!=data.TEXT { continue }
+		let owner = rows.text_of(d, materials.names[i])
+		if kind==data.TEXT { _name(out, d, owner, "", at, "1") }
+		rows.fill(of, at)
+		for k in 0..len(_PICTURES) { _name(out, d, owner, _PICTURES[k], rows.field(of, k), "1") }
+		_name(out, d, owner, "aiverseMacro.heightTexture", rows.value_of(d, rows.field(of, len(names)-2), "heightTexture"), "1")
+		let learned = rows.field(of, len(names)-1)
+		if learned.row<0 { continue }
+		for x in rows.list_of(d, rows.value_of(d, learned, "features")) { _name(out, d, owner, "neural.features", x, "") }
+	}
+	let models = rows.object_of(d, both[1])
+	for i in 0..len(models.names) {
+		let owner = rows.text_of(d, models.names[i])
+		_name(out, d, owner, "view.model", models.values[i], "")
+		let list = rows.list_of(d, models.values[i])
+		for k in 0..len(list) {
+			_name(out, d, owner, $"view.model[{k}]", list[k], "")
+			_name(out, d, owner, $"view.model[{k}].file", rows.value_of(d, list[k], "file"), "")
+		}
+	}
+	return out
+}
+
+// The paths that change when files move: the material, the place in it, the new path.
+fn relinked(d: rows.Doc, m: links.Moves) -> [str] {
+	let alone = !contains(m.folder, 1)
+	let to: {str: str} = {}
+	if alone {
+		for i in 0..len(m.from) {
+			if !has(to, m.from[i]) { to[m.from[i]] = m.to[i] }
+		}
+	}
+	let all = named_files(d)
+	let out: [str] = []
+	for i in 0..len(all)/4 {
+		let path = all[i*4+2]
+		if all[i*4+3]=="" { continue }
+		let now = alone ? get(to, path, path) : links.moved(path, m)
+		if now==path { continue }
+		push(out, all[i*4])
+		push(out, all[i*4+1])
+		push(out, now)
+	}
+	return out
+}
+
+fn _name(out: [str], d: rows.Doc, owner, field: str, at: rows.At, writable: str) {
+	if rows.kind_of(d, at)!=data.TEXT { return }
+	let path = rows.text_of(d, at.row)
+	if path!="" { _add(out, owner, field, path, writable) }
+}
+
+// ---- the list of what hangs together
+
+struct Owners {
+	owner, field, guid: [str]
+	writable: [int]
+}
+
+// What the window asks for: the file or folder without "content/", how far to go (0: only what names it or what it names), the side,
+// and which rows of the list.
+struct Wish {
+	start: str
+	folder: bool
+	depth: int
+	direction: str
+	from, count: int
+	seen: str // the token of the first page, or empty
+}
+
+struct _Found {
+	link, depth, cycle: int
+	side: str
+}
+
+// `coverage`: JSON that belongs to the list. The token is a digest of the whole list, so that pages of two different lists do not mix.
+fn page(all: links.Links, owners: Owners, w: Wish, coverage: str) -> str! {
+	if w.depth<0||w.depth>16||w.count<1||w.count>100||w.from<0||w.from>65536||w.direction!="all"&&w.direction!="incoming"&&w.direction!="outgoing"||w.depth==0&&w.direction!="all" {
+		fail("Invalid dependency page")
+	}
+	let start = links.ROOT+w.start
+	let found: [_Found] = []
+	if w.depth==0 {
+		for i in 0..len(all.path) {
+			if links.is_in(all.path[i], start, w.folder)||links.is_in(all.document[i], start, w.folder) { push(found, _Found { link: i, depth: 0, cycle: 0, side: "all" }) }
+		}
+	} else {
+		let graph = links.graph(all.document, all.path)
+		for side in ["incoming", "outgoing"] {
+			let way = links.reached(graph, start, w.folder, side=="incoming", w.depth)
+			for i in 0..len(way)/3 { push(found, _Found { link: way[i*3], depth: way[i*3+1], cycle: way[i*3+2], side }) }
+		}
+	}
+	let whole = [w.start, str(w.depth), w.folder ? "folder" : "file", coverage]
+	let items = data.new_list()
+	var total = 0
+	var incoming = 0
+	var outgoing = 0
+	var unresolved = 0
+	for x in found {
+		let i = x.link
+		let of = [x.side, str(x.depth), str(x.cycle), all.document[i], owners.owner[i], owners.field[i], all.path[i], owners.guid[i], str(owners.writable[i]), all.link[i]]
+		for s in of { push(whole, s) }
+		if owners.guid[i]=="" { unresolved++ }
+		if x.side=="incoming" { incoming++ }
+		if x.side=="outgoing" { outgoing++ }
+		if w.direction!="all"&&w.direction!=x.side { continue }
+		if total>=w.from&&len(items.items)<w.count { push(items.items, _row(all, owners, x)) }
+		total++
+	}
+	let token = str(digests.hex(digests.sha256(data.bytes_of(join(map(whole, s => str(len(s))+":"+s), ""))), false))
+	if w.seen!=""&&w.seen!=token { fail("Dependency graph changed; refresh from page one") }
+	let out = data.new_object()
+	data.put(out, "items", items)
+	data.put(out, "token", data.text_of(token))
+	data.put(out, "total", data.number_of(total))
+	data.put(out, "incoming", data.number_of(incoming))
+	data.put(out, "outgoing", data.number_of(outgoing))
+	data.put(out, "unresolved", data.number_of(unresolved))
+	data.put(out, "coverage", data.parse(coverage)?)
+	data.put(out, "depth", data.number_of(w.depth))
+	return data.write(out)
+}
+
+fn _row(all: links.Links, owners: Owners, x: _Found) -> data.Node {
+	let row = data.new_object()
+	data.put(row, "document", data.text_of(all.document[x.link]))
+	data.put(row, "owner", data.text_of(owners.owner[x.link]))
+	data.put(row, "field", data.text_of(owners.field[x.link]))
+	data.put(row, "path", data.text_of(all.path[x.link]))
+	data.put(row, "guid", data.text_of(owners.guid[x.link]))
+	data.put(row, "writable", ops.truth(owners.writable[x.link]!=0))
+	if x.depth>0 {
+		data.put(row, "direction", data.text_of(x.side))
+		data.put(row, "depth", data.number_of(x.depth))
+		data.put(row, "cycle", ops.truth(x.cycle!=0))
+	}
+	return row
+}
+
+// ----
+
+fn _part_of(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op {
+	return ops.Op { name: name, about: "", schema: "{}", needs: "", run: a => run(a.params) }
+}
+
+// The functions by their names, as a group of ops.fdg that is not in the list of operations.
+fn table() -> [ops.Op] {
+	return [
+		_part_of("model", _model),
+		_part_of("model_files", _model_files),
+		_part_of("text_files", _text_files),
+	]
+}
+
+test "links of a moved picture" {
+	let all = links.Links { kind: [links.GLTF, links.OBJ, links.OBJ], document: ["content/a.gltf", "content/b.obj", "content/b.obj"], path: ["content/t/x.png", "content/b.mtl", "content/t/x.png"], link: ["t/x.png", "b.mtl", "t/x.png"] }
+	let held = ["content/a.gltf", "content/b.obj", "content/b.mtl"]
+	let slot = ["/images/0/uri", "1/mtllib", "2/map_Kd"]
+	let one = links.Moves { from: ["content/t"], to: ["content/n"], folder: [1] }
+	assert join(plan(all, held, slot, one, [])??[], " ")=="1 content/a.gltf /images/0/uri t/x.png n/x.png content/b.mtl 2/map_Kd t/x.png n/x.png"
+	let gaps = links.Moves { from: ["content/t/x.png"], to: ["content/t/x y.png"], folder: [0] }
+	assert len(plan(all, held, slot, gaps, [])??[])==0
+}

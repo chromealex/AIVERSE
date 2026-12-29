@@ -210,8 +210,7 @@ void registerFledgeOps(Workspace& ws, const char* group) {
             std::string file;
             Json asked = p;
             Json project = around(ws, needs, asked, file);
-            const std::string params = asked.dump(-1);
-            const auto next = [&] { return Json::parse(fledge::editorOpStep(group, name, params, project.dump(-1), file)); };
+            const auto next = [&] { return fledge::editorStep(group, name, asked, project, file); };
             Json step = next(), got = Json::array();
             for (; step.has("ask"); step = next()) {
                 const auto& ask = step["ask"].items();

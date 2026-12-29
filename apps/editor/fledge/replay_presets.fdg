@@ -20,7 +20,7 @@ fn _is_truth(at: data.Node, key: str) -> bool = data.member(at, key).kind==data.
 fn _version(at: data.Node, key: str, otherwise: long) -> long = ops.whole_of(data.member(at, key), otherwise)
 
 fn _within(at: data.Node, low, high: f64) -> bool {
-	if at.kind!=data.NUMBER { return false }
+	if at.kind!=data.NUMBER||!is_f64(at.text) { return false }
 	let x = f64(at.text)
 	return x>=low&&x<=high
 }

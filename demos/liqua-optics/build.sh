@@ -4,9 +4,7 @@ set -eu
 [ "$#" = 3 ] && [ "$1" = --target ] && [ "$2" = web ] || { echo "usage: build.sh --target web OUTPUT"; exit 2; }
 out="$3"
 mkdir -p "$out"
-# The engine's Fledge code, with the flags of platform/cmake/Fledge.cmake.
-emcc -std=gnu11 -O3 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w -D__wasi__ -mno-simd128 \
-    -c engine/fledge/generated/nemi_fdg.c -o "$out/nemi_fdg.o"
+CC=emcc bash tools/fledge/object.sh "$out/nemi_fdg.o"
 em++ -std=c++20 -I. -O2 -msimd128 -fno-fast-math -ffp-contract=off -DNDEBUG \
     -ffile-prefix-map="$PWD"=. -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 \
     -sALLOW_MEMORY_GROWTH -sENVIRONMENT=web \

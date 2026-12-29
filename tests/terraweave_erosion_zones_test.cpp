@@ -43,7 +43,7 @@ int main() {
         {"id":"soft-bank","shape":"circle","x":5,"z":0,"radius":1.5,"soil":"sand","coefficient":3},
         {"id":"ledge","shape":"polygon","points":[[9,-1],[11,-1],[11,1],[9,1]],"soil":"rock","coefficient":1}
     ])"));
-    assert(zones.zones().size() == 2);
+    assert(zones.count() == 2);
     assert(zones.at(500, 0).inside && zones.at(500, 0).ratePermille == 3000);
     assert(zones.at(1000, 0).inside && *zones.at(1000, 0).soil == lib::nereid::ShoreSoil::Rock);
     assert(!zones.at(0, 0).inside && zones.at(0, 0).ratePermille == 1000);

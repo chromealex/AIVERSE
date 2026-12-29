@@ -1,5 +1,9 @@
 // C functions of the parts that belong to the simulation, the world and physics.
 use ai_choices
+use anatomy
+use anatomy_file
+use anatomy_hits
+use animals
 use attention
 use bearing
 use bignum/huge
@@ -25,6 +29,7 @@ use culture
 use daybook
 use diplomacy
 use disasters
+use ecology
 use factory
 use figure_map
 use forecast
@@ -33,12 +38,14 @@ use game_rows
 use growth as absence
 use habits
 use heat
+use herds
 use house_kit
 use house_rows
 use house_sign
 use house_surface
 use house_told
 use json
+use life_body
 use lightning
 use lipsync
 use liquid
@@ -59,6 +66,7 @@ use objectives
 use offices
 use perks
 use pickups
+use pipes
 use plans as next_plans
 use pose
 use pose_change
@@ -2196,3 +2204,79 @@ fn _sheet(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows
 @export(nemi_fdg_lift_wrong) fn lift_wrong(floors: [long], x0, z0, x1, z1, thick: f32) -> str = building_lift.wrong(floors, x0, z0, x1, z1, thick)
 @export(nemi_fdg_lift_opening) fn lift_opening(phase, elapsed: int) -> f32 = building_lift.opening(phase, elapsed)
 @export(nemi_fdg_building_route) fn way_in_building(rooms, ids, from, to: [str], kinds: [int], start, goal: str, stairs, elevators, need_lift: bool, lifts: [int]) -> [int]! = building_route.plan(rooms, ids, from, to, kinds, start, goal, stairs, elevators, need_lift, lifts)
+
+// Bodies in layers (anatomy, anatomy_hits, anatomy_file).
+fn _layered_body(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound]) -> anatomy.Body = anatomy.Body { laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, wounds: hurt, parents: [] }
+@export(nemi_fdg_anatomy_fault) fn anatomy_fault(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], what: int) -> str = anatomy.wrong_with(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), what)
+@export(nemi_fdg_anatomy_step) fn anatomy_step(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], tick: long, hits: [anatomy.AnatomyHit], repairs: [anatomy.AnatomyFix]) -> [long] = anatomy.step(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), u32(tick), hits, repairs)??[]
+// `ok` gets 1 when everything was sound.
+@export(nemi_fdg_anatomy_shot) fn anatomy_shot(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], stand: [real.Fix], way: [real.Fix], shot: anatomy_hits.AnatomyBullet, bases: [anatomy_hits.AnatomyBasis], ok: [int]) -> [anatomy.AnatomyHit] {
+	let found = anatomy_hits.shot(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), stand, anatomy.AnatomyVec { x: way[0], y: way[1], z: way[2] }, anatomy.AnatomyVec { x: way[3], y: way[4], z: way[5] }, shot, bases)
+	ok[0] = found==none ? 0 : 1
+	return found??[]
+}
+@export(nemi_fdg_anatomy_blast) fn anatomy_blast(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], stand: [real.Fix], ball: [real.Fix], harm, power, push_most: int, bases: [anatomy_hits.AnatomyBasis], ok: [int]) -> [anatomy.AnatomyHit] {
+	let found = anatomy_hits.blast(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), stand, anatomy.AnatomyVec { x: ball[0], y: ball[1], z: ball[2] }, ball[3], harm, power, push_most, bases)
+	ok[0] = found==none ? 0 : 1
+	return found??[]
+}
+@export(nemi_fdg_anatomy_bounds) fn anatomy_bounds(laws: anatomy.AnatomyLaws, zones: [anatomy.AnatomyZone], layers: [int], parts: [anatomy.AnatomyAbility], disarm: [int], shapes: [real.Fix], head: [long], now_count: int, now: [anatomy.AnatomyZoneNow], left: [int], pieces: [anatomy.AnatomyPiece], hurt: [anatomy.AnatomyWound], stand: [real.Fix], bases: [anatomy_hits.AnatomyBasis], corners: [long]) -> bool = anatomy_hits.bounds(_layered_body(laws, zones, layers, parts, disarm, shapes, head, now_count, now, left, pieces, hurt), stand, bases, corners)
+@export(nemi_fdg_anatomy_read) fn anatomy_read(texts: [u8], spots: [game_data.TextSpot], path: str) -> [long]! = anatomy_file.read(_sheet(texts, spots), path)
+@export(nemi_fdg_anatomy_layer) fn anatomy_layer(sort, id, strength, tag: int, layer: [int]) = anatomy.usual_layer(sort, id, strength, tag, layer)
+@export(nemi_fdg_anatomy_wounds) fn anatomy_wounds(zones, severed, broken, cues: [long]) -> [long] = anatomy.wounds_of(zones, severed, broken, cues)
+@export(nemi_fdg_anatomy_along) fn anatomy_along(a, b: [real.Fix]) -> int = anatomy.along(anatomy.AnatomyVec { x: a[0], y: a[1], z: a[2] }, anatomy.AnatomyVec { x: b[0], y: b[1], z: b[2] })
+
+// Survivors, populations, animals, pipes, rooms and herds: life_body.fdg, ecology.fdg, animals.fdg, pipes.fdg, herds.fdg.
+// Life: bodies of survivors, populations, what grows again, animals, pipes and rooms, herds. `ok` gets 1 when everything was sound.
+fn _told(rows: [long]?, ok: [int]) -> [long] {
+	ok[0] = rows==none ? 0 : 1
+	return rows??[]
+}
+@export(nemi_fdg_life_fault) fn life_fault(laws: [long]) -> str = life_body.fault(laws)
+@export(nemi_fdg_life_weather_sound) fn life_weather_sound(laws: [long]) -> bool = life_body.sound_weather_laws(life_body.weather_laws(laws, 0))
+@export(nemi_fdg_life_weather) fn life_weather(laws: [long], warm, wind, rain, sun: long) -> life_body.WeatherTold = life_body.weather(life_body.weather_laws(laws, 0), warm, wind, rain, sun)
+@export(nemi_fdg_life_sound) fn life_sound(bodies: [long]) -> bool = life_body.sound(bodies)
+@export(nemi_fdg_life_felt) fn life_felt(wet_chill, ambient, chill, wetness: long, care: [long]) -> long = life_body.felt(wet_chill, ambient, chill, wetness, care, 0)
+@export(nemi_fdg_life_mood) fn life_mood(state: int) -> long = life_body.mood(state)
+@export(nemi_fdg_life_step) fn life_step(laws, bodies, cares: [long], warm, wind, rain, sun: long, felts: [long], ok: [int]) -> [long] = _told(life_body.step(laws, bodies, cares, warm, wind, rain, sun, felts), ok)
+@export(nemi_fdg_ecology_fault) fn ecology_fault(period, noise: long, kinds, diets, places, rooms, near: [long]) -> str = ecology.fault(ecology.Laws { period, noise, kinds, diets, places, rooms, near })
+@export(nemi_fdg_ecology_sound) fn ecology_sound(groups: [long]) -> bool = ecology.sound(groups)
+// Gives how many numbers follow for the groups, the events and the changes.
+@export(nemi_fdg_ecology_step) fn ecology_step(period, noise: long, kinds, diets, places, rooms, near, groups: [long], tick: long, harvests, factors: [long], growth: long, dice: [long], ok: [int]) -> [long] {
+	let now = groups[0..len(groups)]
+	let events: [long] = []
+	let changes = _told(ecology.step(ecology.Laws { period, noise, kinds, diets, places, rooms, near }, now, tick, harvests, factors, growth, dice, events), ok)
+	let out: [long] = [long(len(now)), long(len(events)), long(len(changes))]
+	for v in now { push(out, v) }
+	for v in events { push(out, v) }
+	for v in changes { push(out, v) }
+	return out
+}
+@export(nemi_fdg_ecology_bushes_sound) fn ecology_bushes_sound(bushes: [long]) -> bool = ecology.sound_bushes(bushes)
+@export(nemi_fdg_ecology_grow) fn ecology_grow(bushes: [long], tick: long, harvests, factors: [long], growth: long, ok: [int]) -> [long] = _told(ecology.grow(bushes, tick, harvests, factors, growth), ok)
+@export(nemi_fdg_animals_sound) fn animals_sound(all: [long]) -> bool = animals.sound(all)
+@export(nemi_fdg_animals_fault) fn animals_fault(hour: long, bounds: [real.Fix], kinds, ids: [long], reach: [real.Fix]) -> str = animals.fault(animals.Laws { hour, bounds, kinds, ids, reach })
+@export(nemi_fdg_animals_fault_float) fn animals_fault_float(hour: long, bounds: [real.Float], kinds, ids: [long], reach: [real.Float]) -> str = animals.fault(animals.Laws { hour, bounds, kinds, ids, reach })
+@export(nemi_fdg_animals_step) fn animals_step(hour: long, bounds: [real.Fix], kinds, ids: [long], reach: [real.Fix], all: [long], spots: [real.Fix], moved: [int], tick: long, seen: [long], at: [real.Fix], facts: [long], fact_at: [real.Fix], green: [long], activity: long, dice: [long], dead, ok: [int]) -> [long] = _told(animals.step(animals.Laws { hour, bounds, kinds, ids, reach }, all, spots, moved, tick, animals.Senses { seen, at, facts, fact_at }, green, activity, dice, dead), ok)
+@export(nemi_fdg_animals_step_float) fn animals_step_float(hour: long, bounds: [real.Float], kinds, ids: [long], reach: [real.Float], all: [long], spots: [real.Float], moved: [int], tick: long, seen: [long], at: [real.Float], facts: [long], fact_at: [real.Float], green: [long], activity: long, dice: [long], dead, ok: [int]) -> [long] = _told(animals.step(animals.Laws { hour, bounds, kinds, ids, reach }, all, spots, moved, tick, animals.Senses { seen, at, facts, fact_at }, green, activity, dice, dead), ok)
+@export(nemi_fdg_pipes_sound) fn pipes_sound(sweeps: long, nodes, tubes: [long]) -> bool = pipes.sound(sweeps, nodes, tubes)
+@export(nemi_fdg_pipes_flow) fn pipes_flow(sweeps: long, nodes, tubes: [long], ok: [int]) -> [long] = _told(pipes.flow(sweeps, nodes, tubes), ok)
+@export(nemi_fdg_rooms_sound) fn rooms_sound(rooms, walls, devices: [long]) -> bool = pipes.sound_rooms(rooms, walls, devices)
+@export(nemi_fdg_rooms_warm) fn rooms_warm(rooms, walls, devices: [long], outside: long, ok: [int]) -> long {
+	let gone = pipes.warm(rooms, walls, devices, outside)
+	ok[0] = gone==none ? 0 : 1
+	return gone??0
+}
+@export(nemi_fdg_herds_chance) fn herds_chance(seed, tick, herd, salt: long) -> long = herds.chance(seed, tick, herd, salt)
+@export(nemi_fdg_herds_goal) fn herds_goal(wide: [real.Fix], seed, tick, herd: long) { herds.goal(wide, seed, tick, herd) }
+@export(nemi_fdg_herds_goal_float) fn herds_goal_float(wide: [real.Float], seed, tick, herd: long) { herds.goal(wide, seed, tick, herd) }
+@export(nemi_fdg_herds_step) fn herds_step(reach: [real.Fix], pace: herds.HerdTimes, rows, members: [long], places: [real.Fix], who: [long], at: [real.Fix], seed, tick: long, steers: [long], ways: [real.Fix], left, ok: [int]) -> [long] = _told(herds.step(reach, pace, herds.Herds { herds: rows, members, places }, herds.Facts { who, at }, seed, tick, steers, ways, left), ok)
+@export(nemi_fdg_herds_step_float) fn herds_step_float(reach: [real.Float], pace: herds.HerdTimes, rows, members: [long], places: [real.Float], who: [long], at: [real.Float], seed, tick: long, steers: [long], ways: [real.Float], left, ok: [int]) -> [long] = _told(herds.step(reach, pace, herds.Herds { herds: rows, members, places }, herds.Facts { who, at }, seed, tick, steers, ways, left), ok)
+// Gives the bonds, `count[0]` numbers, and then the events.
+@export(nemi_fdg_herds_tame) fn herds_tame(tastes, bonds, wishes: [long], tick: long, day_ends: bool, count: [int]) -> [long] {
+	let out = bonds[0..len(bonds)]
+	let events = herds.tame(tastes, out, wishes, tick, day_ends)
+	count[0] = len(out)
+	for v in events { push(out, v) }
+	return out
+}

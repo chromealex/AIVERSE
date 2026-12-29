@@ -375,7 +375,7 @@ struct Told {
 };
 
 template <class T> T number(double x) {
-    if constexpr (kExact) return T::fromRaw(int64_t(x * 65536.0));
+    if constexpr (kExact) return T::fromRatio(int64_t(x * 65536.0), 65536);
     else return T::fromDouble(x);
 }
 

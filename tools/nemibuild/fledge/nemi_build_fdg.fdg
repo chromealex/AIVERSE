@@ -1,7 +1,9 @@
 // The code of nemibuild that works with files and programs of this computer and so cannot be in the library of the editor, which
 // Studio on the web has too. Every @export is a C function; the headers next to this file call them (docs/fledge/apps.md).
+use json
 use tool_install as setup
 use toolchains as chains
+use unpackers
 
 // ---- programs that a build needs, see BuildTools.h
 
@@ -33,4 +35,58 @@ fn _machine(host, home: str, names, values: [str], flags: int, system: [str], ma
 ) -> str {
 	let m = _machine(host, home, names, values, flags, system, mark, java)
 	return setup.install(setup.Work { m: m, arm: flags&4!=0, say: say, run: run, start: start, state: state }, what)
+}
+
+// ---- programs that read archives, see Unpackers.h
+
+// The rows of those found so far and a list of folders to look in, or the file of one manifest.
+@export(nemi_build_fdg_unpackers_find) fn unpackers_find(known, folders: [str], file: str, windows: bool, errors: fn(str)) -> [str] {
+	let s = unpackers.search(windows)
+	if len(known)>0 { s.found = unpackers.all_of(known) }
+	for f in folders { unpackers.look(s, f) }
+	if file!="" { unpackers.load(s, file) }
+	for e in s.errors { errors(e) }
+	let out: [str] = []
+	for u in s.found { unpackers.put(out, u) }
+	return out
+}
+
+@export(nemi_build_fdg_unpackers_usual) fn unpackers_usual(engine, project: str, windows: bool) -> [str] {
+	return unpackers.usual(engine, project, windows)
+}
+
+@export(nemi_build_fdg_unpackers_detect) fn unpackers_detect(known: [str], file: str, say: fn(str)) -> int! {
+	return unpackers.detect(unpackers.all_of(known), file, say)?
+}
+
+@export(nemi_build_fdg_unpacker_probe) fn unpacker_probe(row: [str], file: str, say: fn(str)) -> bool! {
+	return unpackers.probe(unpackers.of(row), file, say)?
+}
+
+@export(nemi_build_fdg_unpacker_check) fn unpacker_check(row: [str], say: fn(str)) -> bool! {
+	return unpackers.check(unpackers.of(row), say)?
+}
+
+@export(nemi_build_fdg_unpacker_list) fn unpacker_list(row: [str], file: str, say: fn(str)) -> [str]! {
+	return unpackers.list(unpackers.of(row), file, say)?
+}
+
+@export(nemi_build_fdg_unpacker_extract) fn unpacker_extract(row: [str], file, folder: str, say: fn(str)) -> bool! {
+	return unpackers.extract(unpackers.of(row), file, folder, say)?
+}
+
+@export(nemi_build_fdg_unpacker_new) fn unpacker_new(dir, name, engine: str) -> bool! {
+	return unpackers.make(dir, name, engine)?
+}
+
+@export(nemi_build_fdg_folder_files) fn folder_files(root: str, keep, without: [str]) -> [str]! {
+	return unpackers.files(root, keep, without)?
+}
+
+@export(nemi_build_fdg_scratch) fn scratch(base: str) -> str! {
+	return unpackers.scratch(base)?
+}
+
+@export(nemi_build_fdg_quoted) fn quoted(text: str) -> str {
+	return json.quote(text)
 }

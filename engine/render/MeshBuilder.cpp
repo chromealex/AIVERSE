@@ -123,18 +123,18 @@ MeshBuilder& MeshBuilder::disc(float3 c, float r, int seg) {
     return *this;
 }
 
-Mesh MeshBuilder::upload(gfx::Device& dev) const {
+Mesh uploadMesh(gfx::Device& dev, std::span<const MeshVertex> points, std::span<const uint32_t> corners) {
     Mesh m;
     m.boundsMin = {1e9f, 1e9f, 1e9f}; m.boundsMax = {-1e9f, -1e9f, -1e9f};
-    for (auto& v : verts_) {
+    for (auto& v : points) {
         m.boundsMin = {std::min(m.boundsMin.x, v.pos.x), std::min(m.boundsMin.y, v.pos.y), std::min(m.boundsMin.z, v.pos.z)};
         m.boundsMax = {std::max(m.boundsMax.x, v.pos.x), std::max(m.boundsMax.y, v.pos.y), std::max(m.boundsMax.z, v.pos.z)};
     }
-    gfx::BufferDesc vb; vb.type = gfx::BufferType::Vertex; vb.size = verts_.size() * sizeof(MeshVertex); vb.data = verts_.data();
+    gfx::BufferDesc vb; vb.type = gfx::BufferType::Vertex; vb.size = points.size() * sizeof(MeshVertex); vb.data = points.data();
     // Keep both handles local and unpublished until allocation succeeds.
     // A failed index upload must release its new vertex allocation; otherwise
     // callers cannot recover the missing first handle.
-    if(idx_.empty())return m;
+    if(corners.empty())return m;
     try {
         m.vb=dev.createBuffer(vb);
         if(!m.vb.valid())
@@ -142,8 +142,8 @@ Mesh MeshBuilder::upload(gfx::Device& dev) const {
         // GLES3/WebGL2/Metal support 32-bit indices.
         gfx::BufferDesc ib;
         ib.type=gfx::BufferType::Index;
-        ib.size=idx_.size()*sizeof(uint32_t);
-        ib.data=idx_.data();
+        ib.size=corners.size()*sizeof(uint32_t);
+        ib.data=corners.data();
         m.ib=dev.createBuffer(ib);
         if(!m.ib.valid())
             throw std::runtime_error("MeshBuilder: index upload failed");
@@ -152,7 +152,7 @@ Mesh MeshBuilder::upload(gfx::Device& dev) const {
         if(m.vb.valid())dev.destroyBuffer(m.vb);
         throw;
     }
-    m.indexCount=uint32_t(idx_.size());
+    m.indexCount=uint32_t(corners.size());
     return m;
 }
 

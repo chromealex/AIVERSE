@@ -21,8 +21,10 @@ use face_idle
 use face_mix
 use face_shapes
 use flood
+use flow_map
 use fog_sight
 use forest
+use glb_out
 use globe
 use grass_cover
 use grass_picture
@@ -32,6 +34,8 @@ use hair
 use hair_contacts
 use far_ground
 use horizon
+use json
+use key_spans
 use horizon_archive
 use land
 use lift_frames
@@ -41,6 +45,7 @@ use lift_model
 use lift_layout
 use building_ground
 use leaf
+use lod_map
 use look_fields
 use look_graph
 use map_cells
@@ -59,8 +64,12 @@ use nature_cues
 use nature_looks
 use nature_view
 use near_surface
+use people_dna
+use people_doll
+use people_files
 use people_look
 use people_motion
+use people_rig
 use people_surfaces
 use planet_fill
 use planet_land
@@ -70,15 +79,20 @@ use plant_macro
 use plant_soil
 use pose
 use real
+use ripples
 use road_rows
 use rocks
 use shore
 use skin_pick
 use skin_repair
 use skin_weights
+use slopes
+use snow_grid
+use snow_ground
 use soft_ground
 use sprig
 use sprig_picture
+use terrain_patch
 use traffic_net
 use tree_curves
 use tree_foliage
@@ -88,10 +102,12 @@ use tree_shoots
 use tree_species
 use trees
 use vectors
+use wardrobe
 use water
 use water_files
 use water_cells
 use water_sheet
+use zones
 
 // Trees (engine/fledge/Trees.h). A form, a recipe, a growth and a skeleton are each one list, see trees.fdg.
 @export(nemi_fdg_tree_species_texts) fn tree_species_texts() -> [str] {
@@ -1142,6 +1158,73 @@ fn _surface(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids:
 	return w.roughness>=0
 }
 
+// What a person is made of (engine/character/vivid/HumanDNA.h). `read` and `preset` change the lists and give the texts.
+@export(nemi_fdg_dna_check) fn dna_check(numbers: [f32], whole: [long], texts: [str]) -> ! {
+	people_dna.check(people_dna.Dna { numbers, whole, texts })?
+}
+@export(nemi_fdg_dna_write) fn dna_write(numbers: [f32], whole: [long], texts: [str]) -> str! = people_dna.write(people_dna.Dna { numbers, whole, texts })
+@export(nemi_fdg_dna_read) fn dna_read(text: str, numbers: [f32], whole: [long], texts: [str]) -> [str]! {
+	let d = people_dna.Dna { numbers, whole, texts: copy(texts) }
+	people_dna.read(text, d)?
+	return d.texts
+}
+@export(nemi_fdg_dna_preset) fn dna_preset(name: str, numbers: [f32], whole: [long], texts: [str]) -> [str]! {
+	let d = people_dna.Dna { numbers, whole, texts: copy(texts) }
+	people_dna.preset(name, d)?
+	return d.texts
+}
+
+// The files of an imported person (engine/character/vivid/HumanImport.h). The first two take and give a row of texts, see people_files.row.
+@export(nemi_fdg_person_check) fn person_check(row: [str]) -> ! { people_files.check(people_files.of_row(row))? }
+@export(nemi_fdg_person_write) fn person_write(row: [str]) -> str! = people_files.write(people_files.of_row(row))
+@export(nemi_fdg_person_read) fn person_read(text: str) -> [str]! = people_files.row(people_files.read(text)?)
+@export(nemi_fdg_person_shapes) fn person_shapes(text: str, vertices: long, told: fn(str, int)) -> [face_shapes.ShapeDelta]! = people_files.shapes(text, vertices, told)
+@export(nemi_fdg_vertex_range) fn vertex_range(triangles: [int], vertices: int, out: [int]) -> bool {
+	if let r = people_files.vertex_range(triangles, vertices) {
+		out[0] = r[0]
+		out[1] = r[1]
+		return true
+	}
+	return false
+}
+
+// The joints of a person (engine/character/vivid/HumanRig.h, RigAuthoring.h, BindPoseRebind.h).
+@export(nemi_fdg_joints_check) fn joints_check(parents: [int], j: people_rig.FaceJoints) -> ! { people_rig.check(parents, j)? }
+@export(nemi_fdg_joints_face) fn joints_face(j: people_rig.FaceJoints, parents: [int], world: [mat4], face: [f32], strength: f32, out: [mat4]) -> bool {
+	return people_rig.compose(j, parents, world, face, strength, out)
+}
+@export(nemi_fdg_joints_move) fn joints_move(world: [mat4], parents, nodes: [int], by: [vec3]) -> bool = people_rig.move_bones(world, parents, nodes, by)
+@export(nemi_fdg_joints_rebind) fn joints_rebind(rows: [people_rig.BoneRest], places: [vec3], counts, joints: [int], back, world: [mat4]) -> ! {
+	people_rig.rebind(rows, places, counts, joints, back, world)?
+}
+@export(nemi_fdg_joints_held) fn joints_held(vertices: [model_draft.DraftVertex], indices: [int], pieces: [skin_weights.SkinPiece], palettes: [int]) -> int! {
+	return people_rig.held(vertices, indices, pieces, palettes)
+}
+
+// How a coarse face lies on the fine one (engine/character/vivid/MorphLodMapping.h), and vertices for parts where skins meet (SkinSeamSplit.h).
+@export(nemi_fdg_lod_mark) fn lod_mark(points, triangles: [int]) -> u64! = lod_map.mark(points, triangles)
+@export(nemi_fdg_lod_check) fn lod_check(vertices, triangles: long, mark: str, spots: [face_shapes.ShapeSpot], ids: [int]) -> ! {
+	lod_map.check(lod_map.LodMap { vertices, triangles, mark, spots, ids })?
+}
+@export(nemi_fdg_lod_write) fn lod_write(vertices, triangles: long, mark: str, spots: [face_shapes.ShapeSpot], ids: [int]) -> str! {
+	return lod_map.write(lod_map.LodMap { vertices, triangles, mark, spots, ids })
+}
+@export(nemi_fdg_lod_read) fn lod_read(text: str, marked: fn(str)) -> [int]! {
+	let m = lod_map.read(text)?
+	marked(m.mark)
+	return lod_map.row(m)
+}
+@export(nemi_fdg_lod_copies) fn lod_copies(vertices, triangles: long, mark: str, spots: [face_shapes.ShapeSpot], ids, pairs: [int]) -> [int]! {
+	return lod_map.row(lod_map.with_copies(lod_map.LodMap { vertices, triangles, mark, spots, ids }, pairs)?)
+}
+@export(nemi_fdg_own_vertices) fn own_vertices(triangles: [int], vertices, base: int, out: [int]) -> int {
+	if let own = lod_map.own_vertices(triangles, vertices, base) {
+		for i in 0..len(own) { out[i] = own[i] }
+		return len(own)
+	}
+	return -1
+}
+
 // The mixer of a face (engine/character/vivid/Face.h), what a face does by itself and the faces to try a character with.
 @export(nemi_fdg_face_names) fn face_names() -> [str] = face_mix.names()
 @export(nemi_fdg_face_show) fn face_show(wishes: [f32], there: [u8], layer, shape: int, amount: f32) { face_mix.show(wishes, there, layer, shape, amount) }
@@ -1404,6 +1487,158 @@ fn _surface(nodes: [near_surface.NearNode], points: [vectors.Vec], corners, ids:
 	ranges: [building_pages.RoomRange], vertices: int, parts: [building_pages.RoomPart], materials: int, before, after: [int], limit: int, out: [int]
 ) -> [building_pages.RoomGroup] {
 	return building_pages.rooms(ranges, vertices, parts, materials, before, after, limit, out)
+}
+
+// Ground that slides (engine/world/TerraWeaveSlopeFailure.h): slopes.fdg.
+@export(nemi_fdg_slope_good) fn slope_good(r: slopes.SlopeRules) -> bool = slopes.good(r)
+@export(nemi_fdg_slope_rest) fn slope_rest(soil: int) -> int = slopes.rest(soil)
+@export(nemi_fdg_slope_holds) fn slope_holds(soil, wet, roots: int, r: slopes.SlopeRules) -> int = slopes.holds(soil, wet, roots, r)
+@export(nemi_fdg_slope_slide) fn slope_slide(
+	changed: [long], side, rock: int, r: slopes.SlopeRules, height: fn(long, long) -> int, soil: fn(long, long) -> long, out: [slopes.Slide]
+) -> int {
+	return slopes.slide(changed, side, rock, r, height, soil, out)
+}
+@export(nemi_fdg_slope_edits) fn slope_edits(slides: [slopes.Slide]) -> [grass_cover.EarthEdit] = slopes.edits(slides)
+
+// Areas where the ground wears off in its own way (engine/world/TerraWeaveErosionZones.h): zones.fdg.
+@export(nemi_fdg_zones_read) fn zones_read(text: str) -> [long]! = zones.read(json.parse(text)?)
+@export(nemi_fdg_zones_mark) fn zones_mark(shapes, corners: [long], rates: [int], places: [long], out: [int]) { zones.mark(shapes, corners, rates, places, out) }
+@export(nemi_fdg_zones_soil) fn zones_soil(k: int) -> str = zones.soil_name(k)
+@export(nemi_fdg_zones_soil_named) fn zones_soil_named(name: str) -> int = zones.soil_named(name)
+
+// Rings on drawn water (engine/world/NereidRipples.h): ripples.fdg, key_spans.fdg.
+@export(nemi_fdg_spans_order) fn spans_order(all: [key_spans.KeySpan]) -> bool = key_spans.order(all)
+@export(nemi_fdg_spans_touching) fn spans_touching(all: [key_spans.KeySpan], key: u64, west, east, south, north: f64) -> [int] {
+	return key_spans.touching(all, key, west, east, south, north)
+}
+@export(nemi_fdg_ripple_begin) fn ripple_begin(all: [ripples.Ripple]) -> int = ripples.begin(all)
+@export(nemi_fdg_ripple_grow) fn ripple_grow(all: [ripples.Ripple], flow: [f64], seconds: f32) -> int = ripples.grow(all, flow, seconds)
+@export(nemi_fdg_ripple_blow) fn ripple_blow(all: [ripples.Ripple], wind: [ripples.RippleWind], seconds: f32) { ripples.blow(all, wind, seconds) }
+@export(nemi_fdg_ripple_spans) fn ripple_spans(all: [ripples.Ripple], out: [key_spans.KeySpan]) -> int = ripples.spans(all, out)
+@export(nemi_fdg_ripple_nearest) fn ripple_nearest(all: [ripples.Ripple], name: u64, x, z, at_x, at_z: f64, most: int, scores: [f64], at: [int], out: [f32]) -> ripples.RippleCount {
+	return ripples.nearest(all, name, x, z, at_x, at_z, most, scores, at, out)
+}
+@export(nemi_fdg_ripple_of_tile) fn ripple_of_tile(
+	all: [ripples.Ripple], index: [key_spans.KeySpan], indexed: bool, name: u64, x, z: f64, t: ripples.RippleBox, most: int, scores: [f64], at: [int], out: [f32]
+) -> ripples.RippleCount {
+	return ripples.of_tile(all, index, indexed, name, x, z, t, most, scores, at, out)
+}
+@export(nemi_fdg_ripple_events) fn ripple_events(all: [ripples.Ripple], x, z: f64, out: [ripples.RippleEvent], places: [ripples.RipplePlace]) -> int {
+	return ripples.events(all, x, z, out, places)
+}
+@export(nemi_fdg_ripple_of_events) fn ripple_of_events(
+	all: [ripples.RippleEvent], places: [ripples.RipplePlace], name: u64, t: ripples.RippleBox, most: int, scores: [f64], at: [int], out: [f32]
+) {
+	ripples.of_events(all, places, name, t, most, scores, at, out)
+}
+@export(nemi_fdg_ripple_bands) fn ripple_bands(all: [ripples.Ripple], x, y, z: f64, clear: [int]) -> [f32] = ripples.bands(all, x, y, z, clear)
+
+// The current of a water for its picture (engine/world/NereidFlowMap.h): flow_map.fdg.
+@export(nemi_fdg_flow_grid) fn flow_grid(x0, z0, x1, z1, cell: f64, most_side: int, most: long) -> flow_map.FlowGrid {
+	return flow_map.grid(x0, z0, x1, z1, cell, most_side, most)
+}
+@export(nemi_fdg_flow_cells) fn flow_cells(
+	g: flow_map.FlowGrid, base, grade, sloped: [real.Fix], river, slides: bool, nodes, currents: [real.Fix], fade: real.Fix, eddies, out: [real.Fix]
+) {
+	flow_map.flows(g, base, grade, sloped, river, slides, nodes, currents, fade, eddies, out)
+}
+@export(nemi_fdg_flow_cells_float) fn flow_cells_float(
+	g: flow_map.FlowGrid, base, grade, sloped: [real.Float], river, slides: bool, nodes, currents: [real.Float], fade: real.Float, eddies, out: [real.Float]
+) {
+	flow_map.flows(g, base, grade, sloped, river, slides, nodes, currents, fade, eddies, out)
+}
+@export(nemi_fdg_flow_texels) fn flow_texels(from: [real.Fix], foams, calm: f32, out: [f32]) { flow_map.texels(from, foams, calm, out) }
+@export(nemi_fdg_flow_texels_float) fn flow_texels_float(from: [real.Float], foams, calm: f32, out: [f32]) { flow_map.texels(from, foams, calm, out) }
+@export(nemi_fdg_flow_sample) fn flow_sample(g: flow_map.FlowGrid, map: [f32], x, z: f64, out: [f32]) { flow_map.sample(g, map, x, z, out) }
+
+// Snow on flat ground and a tile of it: see snow_grid.fdg, snow_ground.fdg, terrain_patch.fdg.
+@export(nemi_fdg_snow_grid_count) fn snow_grid_count(base, fine, edges, most: int) -> int = snow_grid.count(base, fine, edges, most)
+@export(nemi_fdg_snow_grid) fn snow_grid_triangles(base, fine, edges, most: int, out: [snow_grid.GridTriangle]) -> int = snow_grid.triangles(base, fine, edges, most, out)
+@export(nemi_fdg_snow_tiles_mark) fn snow_tiles_mark(known: [snow_grid.SnowTile], rects: [snow_grid.SnowRect], metres, most: int) -> [snow_grid.SnowTile]! {
+	if let all = snow_grid.mark(known, rects, metres, most) { return all }
+	fail("too many tiles")
+}
+@export(nemi_fdg_snow_tile_at) fn snow_tile_at(all: [snow_grid.SnowTile], x, z: int) -> int = snow_grid.find_tile(all, x, z)
+@export(nemi_fdg_snow_tile_legal) fn snow_tile_legal(x, z: long, metres: int) -> bool = snow_grid.legal(x, z, metres)
+@export(nemi_fdg_snow_tiles_sound) fn snow_tiles_sound(all: [snow_grid.SnowTile], metres: int) -> bool = snow_grid.sound(all, metres)
+@export(nemi_fdg_snow_tiles_of) fn snow_tiles_of(tracks: [snow_ground.SnowTrack], metres, parts, side, most: int) -> [snow_grid.SnowTile]! {
+	if let all = snow_ground.tiles(tracks, metres, parts, side, most) { return all }
+	fail("too many tiles")
+}
+@export(nemi_fdg_snow_cover) fn snow_cover(c: snow_ground.SnowCells, depths: [u16], x, z: long) -> int = snow_ground.cover(c, depths, x, z)
+@export(nemi_fdg_snow_pressed) fn snow_pressed(base: int, tracks, means: [snow_ground.SnowTrack], x, z: long, metres, parts: int) -> int {
+	return snow_ground.pressed(base, tracks, means, x, z, metres, parts)
+}
+@export(nemi_fdg_snow_height) fn snow_height(c: snow_ground.SnowCells, depths: [u16], tracks, means: [snow_ground.SnowTrack], x, z: long) -> int {
+	return snow_ground.pressed(snow_ground.cover(c, depths, x, z), tracks, means, x, z, c.metres, c.parts)
+}
+@export(nemi_fdg_snow_track_order) fn snow_track_order(all: [snow_ground.SnowTrack]) -> bool = snow_ground.order(all)
+@export(nemi_fdg_snow_changed) fn snow_changed(c: snow_ground.SnowCells, before, now: [u16]) -> [snow_grid.SnowRect]! {
+	if let all = snow_ground.changed(c, before, now) { return all }
+	fail("too many changes")
+}
+@export(nemi_fdg_snow_tracks_changed) fn snow_tracks_changed(before, now: [snow_ground.SnowTrack], metres, parts, room: int) -> [snow_grid.SnowRect]! {
+	if let all = snow_ground.changed_tracks(before, now, metres, parts, room) { return all }
+	fail("too many changes")
+}
+@export(nemi_fdg_patch_lines) fn patch_lines(p: terrain_patch.PatchPlace, spacing: int, north: bool, lines: [long], line, beyond: [int]) -> int {
+	return terrain_patch.lines(real.Fix { raw: 0 }, p, spacing, north, lines, line, beyond)
+}
+@export(nemi_fdg_patch_lines_float) fn patch_lines_float(p: terrain_patch.PatchPlace, spacing: int, north: bool, lines: [long], line, beyond: [int]) -> int {
+	return terrain_patch.lines(real.Float { v: 0.0 }, p, spacing, north, lines, line, beyond)
+}
+@export(nemi_fdg_patch_heights) fn patch_heights(count, spacing, wide: int, known, column, across, row, along: [int], out: [int]) -> bool {
+	return terrain_patch.heights(count, spacing, wide, known, column, across, row, along, out)
+}
+@export(nemi_fdg_patch_raise) fn patch_raise(p: terrain_patch.PatchPlace, ask: fn(long, long) -> int, heights: [int], snow: [u16]) -> int {
+	return terrain_patch.raise(real.Fix { raw: 0 }, p, ask, heights, snow)
+}
+@export(nemi_fdg_patch_raise_float) fn patch_raise_float(p: terrain_patch.PatchPlace, ask: fn(long, long) -> int, heights: [int], snow: [u16]) -> int {
+	return terrain_patch.raise(real.Float { v: 0.0 }, p, ask, heights, snow)
+}
+@export(nemi_fdg_patch_triangles) fn patch_triangles(p: terrain_patch.PatchPlace, heights: [int], base, edges: int, out: [real.Fix]) -> bool {
+	return terrain_patch.triangles(real.Fix { raw: 0 }, p, heights, base, edges, out)
+}
+@export(nemi_fdg_patch_triangles_float) fn patch_triangles_float(p: terrain_patch.PatchPlace, heights: [int], base, edges: int, out: [real.Float]) -> bool {
+	return terrain_patch.triangles(real.Float { v: 0.0 }, p, heights, base, edges, out)
+}
+
+// What a person wears: see wardrobe.fdg.
+@export(nemi_fdg_wardrobe_check) fn wardrobe_check(text: str) -> ! { wardrobe.check(text)? }
+@export(nemi_fdg_wardrobe_hide) fn wardrobe_hide(picture: [u8], wide, high: int, mask: [u8], mask_wide, mask_high: int) {
+	wardrobe.hide(picture, wide, high, mask, mask_wide, mask_high)
+}
+@export(nemi_fdg_body_stand) fn body_stand(order: [int], nodes: [wardrobe.BodyNode], warped, world: [mat4], moves: [vec3]) {
+	wardrobe.stand(order, nodes, warped, world, moves)
+}
+@export(nemi_fdg_body_space) fn body_space(joints: [int], world, back: [mat4]) -> mat4! { return wardrobe.space(joints, world, back)? }
+@export(nemi_fdg_body_bake) fn body_bake(
+	vertices, from: [model_draft.DraftVertex], indices: [int], first, count: int, warped, world: [mat4], plain: mat4, shapes: int, deltas: [f32]
+) -> ! {
+	wardrobe.bake(vertices, from, indices, first, count, warped, world, plain, shapes, deltas)?
+}
+@export(nemi_fdg_body_tie) fn body_tie(joints: [int], now, before, back: [mat4]) { wardrobe.tie(joints, now, before, back) }
+@export(nemi_fdg_body_shift) fn body_shift(keys: [f32], by: vec3, curves: bool) { wardrobe.shift(keys, by, curves) }
+
+// A person of round shapes: see people_doll.fdg.
+@export(nemi_fdg_doll_names) fn doll_names(figure: bool) -> [str] = people_doll.part_names(figure)
+@export(nemi_fdg_doll_joint_names) fn doll_joint_names() -> [str] = people_doll.joint_names()
+@export(nemi_fdg_doll_shape_names) fn doll_shape_names() -> [str] = people_doll.shape_names()
+@export(nemi_fdg_doll_parts) fn doll_parts(a: people_doll.DollBuild, figure: bool) -> [people_doll.DollPart] = people_doll.parts(a, figure)
+@export(nemi_fdg_doll_joints) fn doll_joints(a: people_doll.DollBuild) -> [people_doll.DollJoint] = people_doll.joints(a)
+@export(nemi_fdg_doll_iris) fn doll_iris(a: people_doll.DollBuild) -> f32 = people_doll.iris_radius(a)
+@export(nemi_fdg_doll_moves) fn doll_moves(
+	a: people_doll.DollBuild, shape: int, name: str, part: people_doll.DollPart, vertices: [model_draft.DraftVertex], first, count: int
+) -> [people_doll.DollMove] {
+	return people_doll.moves(a, shape, name, part, vertices, first, count)
+}
+
+// Buildings as a glTF file (engine/buildings/BuildingGlbWriter.h).
+@export(nemi_fdg_glb_write) fn glb_write(
+	points: [f32], corners: [int], meshes: [glb_out.GlbMesh], names: [str], parts: [glb_out.GlbPart], looks: [glb_out.GlbLook],
+	look_names, pictures: [str], lights: [glb_out.GlbLight], light_names: [str]
+) -> [u8]! {
+	return glb_out.write(points, corners, meshes, names, parts, looks, look_names, pictures, lights, light_names)?
 }
 
 // What a server tells about the lifts of a building (engine/buildings/BuildingLiftReplication.h).

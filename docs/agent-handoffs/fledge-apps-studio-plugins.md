@@ -4,7 +4,7 @@
   right, versions and requirements, the order in which native packages load, permissions, operations of a page, windows, the list for the
   page, the arguments and the answer of the manager.
 - `StudioPlugin.cpp` (745 lines, now 450) reads the folder, checks SHA-256, loads modules and calls them. It asks with one object of JSON
-  through `editorOpStep("studio_plugins", ...)`; this group of `ops.fdg` is not in the list of operations.
+  through `editorStep("studio_plugins", ...)`; this group of `ops.fdg` is not in the list of operations.
 - The module of one plugin is given without checking the files of all the others.
 
 Compared outside of the tree with the C++ from before: 1500 random folders of plugins with wrong manifests, damaged files, links,

@@ -15,6 +15,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -127,6 +128,21 @@ public:
         const auto [x,z]=worldPosition(key);
         const auto it=heights_.find(key);
         return it==heights_.end()?base_(x,z):it->second;
+    }
+    // Of all vertices on these columns and rows, both in order, row by row. As heightAt, but it goes through the changed ones in their order.
+    void heightsAt(std::span<const int64_t> columns,std::span<const int64_t> rows,std::span<int32_t> out)const {
+        for(size_t c=0;c<columns.size();++c){
+            auto it=heights_.end();
+            int left=0;
+            for(size_t r=0;r<rows.size();++r){
+                const EarthVertex key{columns[c],rows[r]};
+                const auto [x,z]=worldPosition(key);
+                while(left>0&&it!=heights_.end()&&it->first<key){++it;--left;}
+                if(left==0)it=heights_.lower_bound(key);
+                left=8;
+                out[r*columns.size()+c]=it!=heights_.end()&&it->first==key?it->second:base_(x,z);
+            }
+        }
     }
     int32_t heightAtWorldVertex(int64_t xCm,int64_t zCm)const {
         if(xCm%spacingCm_||zCm%spacingCm_)
