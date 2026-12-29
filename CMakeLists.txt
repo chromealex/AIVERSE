@@ -494,6 +494,7 @@ add_library(nemi_engine STATIC
     engine/core/Fixed.cpp
     engine/core/FixedMath.cpp
     engine/spatial/CubeSphere.cpp
+    engine/game/Surface.cpp   # of engine/spatial/Surface.h; caves on planets need it without the game
     engine/data/Json.cpp
     engine/data/JsonCompose.cpp
     engine/render/CameraSettings.cpp
@@ -648,7 +649,6 @@ add_library(nemi_game STATIC
     engine/game/MapHpa.cpp
     engine/game/MapGridSphere.cpp
     engine/game/FlowField.cpp
-    engine/game/Surface.cpp
     engine/game/GameCore.cpp
     engine/game/TransmuteMap.cpp
     engine/game/GameCoreAccess.cpp
