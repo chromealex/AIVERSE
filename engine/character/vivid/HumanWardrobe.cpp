@@ -99,7 +99,7 @@ void mask(Model& model,const Json& entry,const FileReader& reader,int size) {
 // pivots and translation keys by the corresponding bind offset. Runtime retains
 // the original single skeleton/Animator, with no live body modifier required.
 void body(Model& m,const HumanAppearance& look) {
- bool active=false;for(const auto& f:appearanceFields)if(std::string_view(f.key).starts_with("body.")&&look.get(f.key)!=1)active=true;if(!active)return;
+ bool active=false;for(const auto& f:appearanceFields())if(std::string_view(f.key).starts_with("body.")&&look.get(f.key)!=1)active=true;if(!active)return;
  const auto sourceVertices=m.vertices;
  const auto old=m.bindWorld;auto warped=old;applyHumanBody(m,look,warped);
  auto next=old;std::vector<bool> joints(m.nodes.size());for(const auto& skin:m.skins)for(int n:skin.joints)joints.at(size_t(n))=true;

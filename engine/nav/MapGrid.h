@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 #include "engine/data/Json.h"
+#include "engine/fledge/MapCells.h"
 #include "engine/fledge/MapWays.h"
 #include "engine/core/ECS.h"
 #include "engine/core/Fixed.h"
@@ -487,8 +488,7 @@ private:
         if (nx == cx || ny == cy) return true;
         return canStep(cx, cy, nx, cy, layer) && canStep(cx, cy, cx, ny, layer) && canStep(nx, cy, nx, ny, layer) && canStep(cx, ny, nx, ny, layer);
     }
-    void updateClearanceRect(int x0, int y0, int x1, int y1);
-    std::vector<uint8_t> closedGround() const;   // 1 for cells where no ground unit can be
+    fledge::MapCells cells() const;
     PathRequests pathRequests_{nav::PathQueueConfig{4096, 30, 256, 4}};   // requestPath / servePathRequests
     uint32_t pathEpoch_ = 0;             // bumps on invalidatePathing (reload): restarts queued searches
     void finishPath(const PathSearch& s, MapPathJob& j, const std::vector<int>& cells, bool found) const;

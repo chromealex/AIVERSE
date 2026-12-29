@@ -1,0 +1,236 @@
+// What units see on planets (engine/game/Vision.cpp): cells near enough that no hill, rock, building or the planet itself hides. Cells are those of the
+// map: row by row, `w` wide, a planet has six squares of `side` rows from the row `base` on. Points and directions lie as x, y, z one after another.
+use cube_sphere
+use fog_sight
+use real
+use space
+
+interface Sight {
+	fn farther(square: Self, far: Self) -> bool // root(square)>far
+	fn reaches(edge: Self, off, out: Self) -> bool // edge<=off/out of an `out` above 0
+}
+impl Sight for real.Fix {
+	fn farther(square: real.Fix, far: real.Fix) -> bool {
+		if square.raw<=0 { return 0>far.raw }
+		if far.raw<0 { return true }
+		if square.raw>=140737488355328||far.raw>=2147483647 { return real.root(square).raw>far.raw }
+		return unchecked(square.raw*65536>=(far.raw+1)*(far.raw+1))
+	}
+	fn reaches(edge: real.Fix, off, out: real.Fix) -> bool {
+		if abs(off.raw)>=1073741824||out.raw>=1073741824 { return edge.raw<=(off/out).raw }
+		// Without a division, which cuts towards 0.
+		return unchecked(off.raw>=0 ? edge.raw*out.raw<=off.raw*65536 : (edge.raw-1)*out.raw<off.raw*65536)
+	}
+}
+impl Sight for real.Float {
+	fn farther(square: real.Float, far: real.Float) -> bool = real.root(square).v>far.v
+	fn reaches(edge: real.Float, off, out: real.Float) -> bool = edge.v<=off.v/out.v
+}
+
+// The cell of a face for a place to the side, looked for from another cell on.
+fn _walk[T: real.Real+Sight](edges: [T], side, from: int, off, out: T) -> int {
+	var i = from
+	while i+1<side&&reaches(edges[i+1], off, out) { i += 1 }
+	while i>0&&!reaches(edges[i], off, out) { i -= 1 }
+	return i
+}
+
+struct SightPlanet[T] {
+	w, base: int
+	ball: cube_sphere.CubeSphere[T]
+	corner: [i16] // of this planet: heights in 1/16
+	middle, radius, size: T // x of the middle, y and z are 0; size of a cell
+	ways, places: [T] // to the cells and where they are; an x of 0: not known yet
+	walls, squares: [T] // what stands on cells; the square of how far their top is from the middle, 0: not known yet
+}
+
+fn _height[T: real.Real](p: SightPlanet[T], c: int) -> T {
+	let side = p.ball.side
+	let row = c/p.w-p.base
+	let i = (row/side*(side+1)+row%side)*(side+1)+c%p.w
+	return real.from_steps(p.radius, (long(p.corner[i])+p.corner[i+1]+p.corner[i+side+1]+p.corner[i+side+2])*1024)
+}
+fn _on_map[T](p: SightPlanet[T], c: int) -> int = (p.base+c/p.ball.side)*p.w+c%p.ball.side
+
+// All cells of the square around one, over the edges of the cube too.
+fn _around[T: real.Real](p: SightPlanet[T], c, r: int) -> [int] {
+	let side = p.ball.side
+	if r>=side { return map(range(0, 6*side*side), i => _on_map(p, i)) }
+	let out: [int] = []
+	let at = cube_sphere.cell_of(p.ball, c)
+	if at.x>=r&&at.y>=r&&at.x+r<side&&at.y+r<side {
+		let from = _on_map(p, c)
+		for y in -r..r+1 { for x in -r..r+1 { push(out, from+y*p.w+x) } }
+		return out
+	}
+	for y in -r..r+1 {
+		let mid = cube_sphere.beside(p.ball, c, 0, y)
+		for x in -r..r+1 {
+			var i = cube_sphere.beside(p.ball, c, x, y)
+			if i<0&&mid>=0 { i = cube_sphere.beside(p.ball, mid, x, 0) }
+			if i>=0 { push(out, _on_map(p, i)) }
+		}
+	}
+	return out
+}
+
+// The cells that a unit at `at` sees not farther than `sight`. With `hides` lines go from `eye` to `up` over the ground of a cell, a step for each cell or so,
+// and end where they are nearer to the middle than the top of the cell under them. Cells that are 2 in `lit` do not count. The list begins with how many
+// cells follow; with `tiles` the tiles of 16 by 16 cells on the way of lines come after them.
+fn seen[T: real.Real+Sight](p: SightPlanet[T], at, eye: [T], sight, up: T, hides: bool, lit: [u8], tiles: bool) -> [int] {
+	let ball = p.ball
+	let side = ball.side
+	let edges = ball.edges
+	let half = side/2
+	let zero = real.whole(sight, 0)
+	let tiny = real.from_steps(sight, 1)
+	let ax = at[0]
+	let ay = at[1]
+	let az = at[2]
+	let ex = eye[0]
+	let ey = eye[1]
+	let ez = eye[2]
+	let middle = p.middle
+	let across = (p.w+15)/16
+	let marks: [u8] = array(tiles ? across*((p.base+6*side+15)/16) : 0, 0)
+	let parts: [[T]] = [] // for each number of steps: how far each is
+	let from = cube_sphere.cell_at(ball, space_of(ax-middle, ay, az))
+	// Cells near the corners of the cube are smaller.
+	let r = int(real.floored(sight/(p.size*real.ratio(sight, 8, 10))))+1
+	let out: [int] = [0]
+	for c in _around(p, from, r) {
+		if len(lit)>0&&lit[c]==2 { continue }
+		if p.places[c*3]==zero {
+			let far = p.radius+_height(p, c)
+			p.places[c*3] = middle+p.ways[c*3]*far
+			p.places[c*3+1] = p.ways[c*3+1]*far
+			p.places[c*3+2] = p.ways[c*3+2]*far
+		}
+		let cx = p.places[c*3]
+		let cy = p.places[c*3+1]
+		let cz = p.places[c*3+2]
+		let square = (cx-ax)*(cx-ax)+(cy-ay)*(cy-ay)+(cz-az)*(cz-az)
+		if farther(square, sight) { continue }
+		if !hides {
+			push(out, c)
+			continue
+		}
+		let steps = int(real.floored(real.root(square)/p.size))+1
+		while len(parts)<=steps { push(parts, []) }
+		if len(parts[steps])==0 { parts[steps] = map(range(0, steps), k => real.ratio(sight, k, steps)) }
+		let part = parts[steps]
+		let dx = cx+p.ways[c*3]*up-ex
+		let dy = cy+p.ways[c*3+1]*up-ey
+		let dz = cz+p.ways[c*3+2]*up-ez
+		var free = true
+		var face = -1
+		var a = 0
+		var b = 0
+		for s in 1..len(part) {
+			let x = ex+dx*part[s]-middle
+			let y = ey+dy*part[s]
+			let z = ez+dz*part[s]
+			// Which face is under it, and where; as in cube_sphere.cell_at.
+			let sx = real.size(x)
+			let sy = real.size(y)
+			let sz = real.size(z)
+			var now = 0
+			var front = sx
+			var right = z
+			var down = real.minus(y)
+			if !(sx<sy)&&!(sx<sz) {
+				if x<zero { now = 1 } else { right = real.minus(z) }
+			} else if !(sy<sz) {
+				now = y<zero ? 3 : 2
+				front = sy
+				right = x
+				down = y<zero ? real.minus(z) : z
+			} else {
+				now = z<zero ? 5 : 4
+				front = sz
+				right = z<zero ? real.minus(x) : x
+			}
+			if now!=face {
+				face = now
+				a = half
+				b = half
+			}
+			if front==zero {
+				a = half
+				b = half
+			} else {
+				a = _walk(edges, side, a, right, front)
+				b = _walk(edges, side, b, down, front)
+			}
+			let under = (p.base+face*side+b)*p.w+a
+			if tiles { marks[under/p.w/16*across+a/16] = 1 }
+			var top = p.squares[under]
+			if top==zero {
+				let far = p.radius+(_height(p, under)+p.walls[under])+tiny
+				top = far*far
+				p.squares[under] = top
+			}
+			if x*x+y*y+z*z<top {
+				free = false
+				break
+			}
+		}
+		if free { push(out, c) }
+	}
+	out[0] = len(out)-1
+	for i in 0..len(marks) { if marks[i]!=0 { push(out, i) } }
+	return out
+}
+fn space_of[T: real.Real](x, y, z: T) -> space.Three[T] = space.Three { x, y, z }
+
+// What stands on cells after changes: undug rock in `dig`, or nothing, and things on `cells`, `highs` each; the lists `was_...` are from before and `was_dig`
+// becomes like `dig`. Gives the tiles where a unit may see something else now, and marks them.
+fn renew[T: real.Real](
+	w: int, dig, was_dig: [u8], rock: T, cells: [int], highs: [T], was_cells: [int], was_highs, walls, squares: [T], marks: [u8]
+) -> [int] {
+	let t = fog_sight.SightTiles { w, across: (w+15)/16, marks, list: [] }
+	let zero = real.whole(rock, 0)
+	let touched = fog_sight.news(dig, was_dig)
+	var same = len(cells)==len(was_cells)
+	if same { for k in 0..len(cells) { if cells[k]!=was_cells[k]||!(highs[k]==was_highs[k]) { same = false } } }
+	if !same {
+		for c in cells { push(touched, c) }
+		for c in was_cells { push(touched, c) }
+	}
+	let before = map(touched, c => walls[c])
+	for c in touched { walls[c] = len(dig)>0&&dig[c]!=0 ? rock : zero }
+	_raise(cells, highs, walls)
+	for k in 0..len(touched) {
+		if walls[touched[k]]==before[k] { continue }
+		squares[touched[k]] = zero
+		fog_sight.mark(t, touched[k])
+	}
+	return t.list
+}
+fn _raise[T: real.Real](cells: [int], highs, walls: [T]) {
+	for k in 0..len(cells) { if walls[cells[k]]<highs[k] { walls[cells[k]] = highs[k] } }
+}
+
+test "a planet hides its other side" {
+	let one = real.Fix { raw: 65536 }
+	let ball = cube_sphere.sphere(8, one)
+	let ways: [real.Fix] = []
+	for d in cube_sphere.cell_ways(ball) {
+		push(ways, d.x)
+		push(ways, d.y)
+		push(ways, d.z)
+	}
+	let flat: [i16] = array(6*81, 0)
+	let places: [real.Fix] = array(6*64*3, real.Fix { raw: 0 })
+	let walls: [real.Fix] = array(6*64, real.Fix { raw: 0 })
+	let squares: [real.Fix] = array(6*64, real.Fix { raw: 0 })
+	let far = real.whole(one, 8192)
+	let p = SightPlanet { w: 8, base: 0, ball, corner: flat, middle: far, radius: real.whole(one, 10), size: real.whole(one, 2), ways, places, walls, squares }
+	let at = [real.whole(one, 8202), real.whole(one, 0), real.whole(one, 0)]
+	let eye = [real.whole(one, 8203), real.whole(one, 0), real.whole(one, 0)]
+	let all = seen(p, at, eye, real.whole(one, 30), one, false, [], false)
+	let some = seen(p, at, eye, real.whole(one, 30), one, true, [], true)
+	assert all[0]==6*64&&some[0]>4&&some[0]<100&&len(some)>some[0]+1
+	let near = seen(p, at, eye, real.whole(one, 3), one, true, [], false)
+	assert near[0]>0&&near[0]<some[0]
+}

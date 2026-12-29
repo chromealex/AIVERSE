@@ -13,8 +13,7 @@ namespace nemi::game {
 // have a node of a drivable road within 6.5 cells (an open road end, a junction on the bank) becomes a piece between
 // those nodes (the lanes of a road there), so traffic crosses it.
 lib::mechanics::TrafficNet buildTrafficNetFromRoads(int w, int h, const roads::RoadNetwork& n, const std::vector<roads::RoadTypeDef>& types,
-                                                const roads::RoadGeometry& G, const lib::mechanics::TrafficNetConfig& cfg,
-                                                std::vector<uint8_t>& sidewalk,
+                                                const lib::mechanics::TrafficNetConfig& cfg, std::vector<uint8_t>& sidewalk,
                                                 const std::vector<std::vector<Vec2>>& decks = {});
 
 } // namespace nemi::game

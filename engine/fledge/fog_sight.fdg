@@ -1,0 +1,195 @@
+// What units see on a flat map (engine/game/Vision.cpp): the cells of an ellipse around them that no ground, rock, building or smoke hides. Heights are
+// whole numbers in 1/64 of a unit, so every machine sees the same. `ground` is the height of each cell, `tops` the same with what stands on it.
+
+// The highest thing at each distance or nearer.
+fn _highest(tops: [long], w, h, x, y, r: int) -> [long] {
+	let out: [long] = array(max(r, 0)+1, -9223372036854775807)
+	for b in max(y-r, 0)..min(y+r, h-1)+1 {
+		for a in max(x-r, 0)..min(x+r, w-1)+1 {
+			let k = max(abs(a-x), abs(b-y))
+			out[k] = max(out[k], tops[b*w+a])
+		}
+	}
+	// The eye does not hide anything from itself.
+	for k in 2..len(out) { out[k] = max(out[k], out[k-1]) }
+	return out
+}
+
+// Is the line from an eye in a cell to one `x`, `y` further free? It passes as many cells as the longer of both is long; the other way is rounded, halves
+// away from the eye.
+fn free_line(tops: [long], w, from, x, y: int, eye, target: long) -> bool {
+	let k = max(abs(x), abs(y))
+	let along = abs(x)==k ? (x<0 ? -1 : 1) : (y<0 ? -w : w)
+	let aside = abs(x)==k ? (y<0 ? -w : w) : (x<0 ? -1 : 1)
+	let part = 2*min(abs(x), abs(y))
+	var at = from
+	var rest = k
+	unchecked {
+		// The line, k times as high.
+		let rise = target-eye
+		var line = eye*k
+		for s in 1..k {
+			line += rise
+			rest += part
+			at += along
+			if rest>=2*k {
+				at += aside
+				rest -= 2*k
+			}
+			if tops[at]*k>line { return false }
+		}
+	}
+	return true
+}
+
+// The cells x*x+flat*y*y<=r*r around a place that an eye sees, row by row; `up` is how high a cell shows over its ground.
+fn seen(tops, ground: [long], w, h, x, y, r, flat: int, eye, up: long) -> [int] {
+	let highest = _highest(tops, w, h, x, y, r)
+	let out: [int] = []
+	for b in max(y-r, 0)..min(y+r, h-1)+1 {
+		for a in max(x-r, 0)..min(x+r, w-1)+1 {
+			if (a-x)*(a-x)+(b-y)*(b-y)*flat>r*r { continue }
+			let cell = b*w+a
+			let target = ground[cell]+up
+			let k = max(abs(a-x), abs(b-y))
+			// A line that stays above everything on its way needs no steps.
+			if k>1 { if highest[k-1]>min(eye, target) { if !free_line(tops, w, y*w+x, a-x, b-y, eye, target) { continue } } }
+			push(out, cell)
+		}
+	}
+	return out
+}
+// Who only cannot see up a cliff: cells of the ellipse that are not higher than `level`.
+fn seen_below(levels: [i8], w, h, x, y, r, flat, level: int) -> [int] {
+	let out: [int] = []
+	var wide = r
+	for b in max(y-r, 0)..min(y+r, h-1)+1 {
+		// How far the ellipse goes in this row.
+		let left = r*r-(b-y)*(b-y)*flat
+		if left<0 { continue }
+		while wide>0&&wide*wide>left { wide -= 1 }
+		while (wide+1)*(wide+1)<=left { wide += 1 }
+		for c in b*w+max(x-wide, 0)..b*w+min(x+wide, w-1)+1 { if levels[c]<=level { push(out, c) } }
+	}
+	return out
+}
+// The cells of a list as marks in the square around a place.
+fn square(cells: [int], w, x, y, r: int) -> [u8] {
+	let side = 2*r+1
+	let out: [u8] = array(side*side, 0)
+	for c in cells { out[(c/w-y+r)*side+c%w-x+r] = 1 }
+	return out
+}
+
+fn _corners(corner: [i16], w, x, y: int) -> long {
+	let i = y*(w+1)+x
+	return long(corner[i])+corner[i+1]+corner[i+w+1]+corner[i+w+2]
+}
+
+// All heights anew. `corner` has the corners of all cells or nothing, then the level of a cell counts, `step` for each. `dig` marks undug rock, or nothing.
+// `stands` has pairs: a cell and how high something on it is.
+fn build(w, h: int, corner: [i16], level: [i8], step: long, dig: [u8], rock: long, stands, ground, tops: [long]) {
+	for y in 0..h {
+		for x in 0..w { ground[y*w+x] = len(corner)>0 ? _corners(corner, w, x, y) : level[y*w+x]*step }
+	}
+	for i in 0..w*h { tops[i] = len(dig)>0&&dig[i]!=0 ? max(ground[i], ground[i]+rock) : ground[i] }
+	_raise(stands, ground, tops)
+}
+fn _raise(stands, ground, tops: [long]) {
+	for k in 0..len(stands)/2 {
+		let c = int(stands[k*2])
+		tops[c] = max(tops[c], ground[c]+stands[k*2+1])
+	}
+}
+
+// Where two lists differ; `was` becomes like `now`.
+fn news[T: num](now, was: [T]) -> [int] {
+	let out: [int] = []
+	for p in 0..(len(now)+255)/256 {
+		let from = p*256
+		let to = min(from+256, len(now))
+		var other = 0
+		for i in from..to { other |= int(now[i])^int(was[i]) }
+		if other==0 { continue }
+		for i in from..to {
+			if now[i]==was[i] { continue }
+			was[i] = now[i]
+			push(out, i)
+		}
+	}
+	return out
+}
+
+struct SightTiles {
+	w, across: int
+	marks: [u8]
+	list: [int]
+}
+fn mark(t: SightTiles, c: int) {
+	let i = c/t.w/16*t.across+c%t.w/16
+	if t.marks[i]!=0 { return }
+	t.marks[i] = 1
+	push(t.list, i)
+}
+// Only what changed since the lists `was_...`, which become like the new ones. With `sees` false only levels count. Gives the tiles of 16 by 16 cells where a
+// unit may see something else now, and marks them.
+fn renew(
+	w, h: int, sees: bool, corner, was_corner: [i16], level, was_level: [i8], step: long, dig, was_dig: [u8], rock: long, stands, was_stands, ground, tops: [long],
+	marks: [u8]
+) -> [int] {
+	let t = SightTiles { w, across: (w+15)/16, marks, list: [] }
+	let touched: [int] = []
+	for i in news(level, was_level) {
+		mark(t, i)
+		if sees&&len(corner)==0 {
+			ground[i] = level[i]*step
+			push(touched, i)
+		}
+	}
+	if !sees { return t.list }
+	for i in news(corner, was_corner) {
+		let x = i%(w+1)
+		let y = i/(w+1)
+		for b in max(y-1, 0)..min(y+1, h) {
+			for a in max(x-1, 0)..min(x+1, w) {
+				let c = b*w+a
+				push(touched, c)
+				let g = _corners(corner, w, a, b)
+				if g==ground[c] { continue }
+				ground[c] = g
+				mark(t, c)
+			}
+		}
+	}
+	for i in news(dig, was_dig) { push(touched, i) }
+	var same = len(stands)==len(was_stands)
+	if same { for k in 0..len(stands) { if stands[k]!=was_stands[k] { same = false } } }
+	if !same {
+		for k in 0..len(stands)/2 { push(touched, int(stands[k*2])) }
+		for k in 0..len(was_stands)/2 { push(touched, int(was_stands[k*2])) }
+	}
+	if len(touched)==0 { return t.list }
+	let before = map(touched, c => tops[c])
+	for c in touched { tops[c] = len(dig)>0&&dig[c]!=0 ? max(ground[c], ground[c]+rock) : ground[c] }
+	_raise(stands, ground, tops)
+	for k in 0..len(touched) { if tops[touched[k]]!=before[k] { mark(t, touched[k]) } }
+	return t.list
+}
+
+test "a wall hides what is behind it" {
+	let ground: [long] = array(400, 0)
+	let tops: [long] = array(400, 0)
+	let no_corner: [i16] = []
+	let level: [i8] = array(400, 0)
+	let dig: [u8] = []
+	let wall: [long] = [10*20+12, 200, 9*20+12, 200, 11*20+12, 200]
+	build(20, 20, no_corner, level, 64, dig, 0, wall, ground, tops)
+	let cells = seen(tops, ground, 20, 20, 10, 10, 6, 1, 100, 60)
+	assert contains(cells, 10*20+12)&&!contains(cells, 10*20+14)&&contains(cells, 10*20+5)
+	assert len(seen(ground, ground, 20, 20, 10, 10, 6, 1, 100, 60))==113&&len(seen(ground, ground, 20, 20, 0, 0, -1, 1, 100, 60))==0
+	assert len(seen_below(level, 20, 20, 0, 0, 1, 1, 0))==3
+	let was: [i8] = array(400, 0)
+	let marks: [u8] = array(4, 0)
+	level[0] = 1
+	assert len(renew(20, 20, true, no_corner, no_corner, level, was, 64, dig, dig, 0, [], wall, ground, tops, marks))==1&&ground[0]==64&&tops[10*20+12]==0
+}
