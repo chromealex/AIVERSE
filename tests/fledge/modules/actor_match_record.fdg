@@ -131,19 +131,77 @@ const _PATIENCE = 300
 // What is there of a world that comes in pieces, after so many calls in vain.
 fn _pieces(h: host.Host, many: int) -> str {
 	if let l = h.land { if let w = l.walls {
-			let c = w.loads.now
-			let land = [u64(1469598103934665603)]
-			let ids = keys(h.solids.near.row)
-			sort(ids)
-			for id in ids {
-				if id>=host.BUILDINGS&&id<2147483648 { continue }
-				_add(land, id)
-				let r = world_solids.row(h.solids, id)
-				for x in h.solids.sides[6*r..6*r+6] { _add(land, num.steps(x)) }
-			}
-			return $"{many} {c.wanted} {c.resident} {c.bytes} {c.pending} {c.blocked} {len(w.loads.out)} {w.loads.bytes} {w.loads.thrown} {land[0]};{w.loads.wrong};{l.no_room};{l.no_rooms}"
+		let c = w.loads.now
+		let land = [u64(1469598103934665603)]
+		let ids = keys(h.solids.near.row)
+		sort(ids)
+		for id in ids {
+			if id>=host.BUILDINGS&&id<2147483648 { continue }
+			_add(land, id)
+			let r = world_solids.row(h.solids, id)
+			for x in h.solids.sides[6*r..6*r+6] { _add(land, num.steps(x)) }
+		}
+		return $"{many} {c.wanted} {c.resident} {c.bytes} {c.pending} {c.blocked} {len(w.loads.out)} {w.loads.bytes} {w.loads.thrown} {land[0]};{w.loads.wrong};{l.no_room};{l.no_rooms}"
 		} }
 	return "nothing"
+}
+
+// Y car (index, gen), where it stands, from, to, sum of the book, did it go, error.
+fn _hand(h: host.Host, w: [str]) -> bool {
+	let e = pools.Entity { index: long(w[1]), gen: long(w[2]) }
+	let row = pairs.place_where(h.cars.owner, x => x==e)
+	let was = host.car_pos(h.cars, row)
+	actor_people.put(h.cars.n, row*m.CAR+m.C_AT, _v(w, 3))
+	var why = ""
+	if let _ = _handed(h, e, map(w[6..9], x => int(x)), map(w[9..12], x => int(x))) { why = "" } else e { why = e }
+	actor_people.put(h.cars.n, row*m.CAR+m.C_AT, was)
+	let a = archive.writer()
+	actor_regions.ledger_bytes(a, pairs.the(h.regions).b)
+	let same = _sum(a.data)==w[12]&&(why=="" ? "1" : "0")==w[13]&&why==join(w[14..], " ")
+	if !same { print(join(w, " ")+" | "+_sum(a.data)+" "+why) }
+	return same
+}
+
+fn _handed(h: host.Host, e: pools.Entity, from, to: [int]) -> bool! {
+	actor_regions.hand_over(h, e, from, to)?
+	return true
+}
+
+// Z shot, with its origin?, good?, size, sum, then changes: place, byte, read?, sum of what was read.
+fn _lasting(h: host.Host, w: [str]) -> bool {
+	for e in host.shots_in_order(h) {
+		let s = pools.get(h.shots, e)
+		if s.w[0]!=int(w[1]) { continue }
+		let a = archive.writer()
+		let good = actor.lasting_shot(a, s, w[2]=="1")
+		if (good ? "1" : "0")!=w[3] { return false }
+		if good&&(str(len(a.data))!=w[4]||_sum(a.data)!=w[5]) {
+			print($"{len(a.data)} bytes, old {w[4]}")
+			return false
+		}
+		var i = 6
+		while i<len(w) {
+			let bad = a.data[..]
+			bad[int(w[i])] = int(w[i+1])
+			let back = host.empty_shot()
+			let took = actor.lasting_shot(archive.reader(bad), back, w[2]=="1")
+			if (took ? "1" : "0")!=w[i+2] {
+				print("byte "+w[i]+" is "+w[i+1]+": old "+w[i+2])
+				return false
+			}
+			if took {
+				let again = archive.writer()
+				actor.lasting_shot(again, back, w[2]=="1")
+				if _sum(again.data)!=w[i+3] {
+					print("byte "+w[i]+" is "+w[i+1]+": another shot")
+					return false
+				}
+			}
+			i += 4
+		}
+		return true
+	}
+	return false
 }
 
 // Who owns what: the book, reports, orders, wishes, sleepers, and which thing has which id.
@@ -207,6 +265,7 @@ fn play(path: str, show: int) -> int! {
 		let queue: [[str]] = []
 		let files: {str: str} = {}
 		var waits = ""
+		var reads = false
 		var t = 0
 		while i<len(lines)&&!starts_with(lines[i], "M ") {
 			let w = split(lines[i], " ")
@@ -229,12 +288,30 @@ fn play(path: str, show: int) -> int! {
 				if let _ = actor_regions.send_id(h, u64(long(w[1])), _v(w, 2)) { why = "" } else e { why = e }
 				if (why=="" ? "1" : "0")!=w[5]&&!bad { print("order "+lines[i-1]+": "+why) }
 			}
+			if len(files)>0&&w[0]!="N"&&!reads {
+				let reader: fn(str) -> str! = f => has(files, f) ? files[f] : fail("no file")
+				actor_land.reads(h, reader, false)?
+				reads = true
+			}
+			if w[0]=="Y"&&!bad&&!_hand(h, w) {
+				print($"match {matches-1} kind {head[2]} tick {t}: a car given over DIFFERS")
+				bad = true
+				wrong += 1
+			}
+			if w[0]=="K"&&!bad&&(actor.least_version(h)!=int(w[1])) {
+				print($"match {matches-1} kind {head[2]} tick {t}: version of a save DIFFERS")
+				bad = true
+				wrong += 1
+			}
+			if w[0]=="Z"&&!bad&&!_lasting(h, w) {
+				print($"match {matches-1} kind {head[2]} tick {t}: a shot in a file DIFFERS")
+				bad = true
+				wrong += 1
+			}
 			if w[0]=="U" {
 				pools.put(g.grid_body, units[int(w[1])], host_systems.GridBody { team: int(w[2]), structure: w[3]=="1", radius: num.from_steps(long(w[4])), min_: _v(w, 5), max_: _v(w, 8) })
 			}
 			if w[0]=="A"&&!bad {
-				let reader: fn(str) -> str! = f => has(files, f) ? files[f] : fail("no file")
-				if h.g.tick==0 { actor_land.reads(h, reader, false)? }
 				var many = 0
 				while !actor.ready(h)&&many<_PATIENCE { many += 1 }
 				let now = _pieces(h, many)
