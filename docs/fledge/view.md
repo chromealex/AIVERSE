@@ -309,6 +309,35 @@ the engine's own mark too. 4800 random blocks, a third of them broken, gave the 
 
 What is slower is the price of a call, about 20 ns with the pinned Fledge, once or twice in a frame of the loading screen.
 
+### The ground of a map
+
+`view_ground.fdg` makes the triangles and colours of the ground from its levels or corner heights, `view_ground_fine.fdg` those of a fine surface,
+`view_water.fdg` finds the lakes and makes their surface, `view_cells.fdg` paints cells, fog, snow, ice and seasons. `ViewGround.h` is the C++ side.
+The noise is one module, `smooth_noise.fdg`: the brush for terrain on the graphics card (`terrain_brush.fdg`) and the processor take the same.
+
+6000 random maps (levels and corner heights, ramps, water, rocks, floods, fine surfaces, brushes) gave the same bytes for triangles, colours, lakes, pictures
+and files as the old C++. Microseconds for a map of 128 x 128 cells, GCC, the pinned Fledge:
+
+| Work | Before | Now | Ratio |
+| --- | --- | --- | --- |
+| triangles of a piece | 267 | 243 | 0.91 |
+| colours and materials of all cells | 261 | 276 | 1.06 |
+| fields and creep | 137 | 122 | 0.89 |
+| sight | 11.9 | 3.4 | 0.29 |
+| heights as a picture | 720 | 664 | 0.92 |
+| lakes | 1708 | 258 | 0.15 |
+| surface of the lakes | 1064 | 633 | 0.59 |
+| snow and ice | 105 | 107 | 1.02 |
+| all fine samples | 30401 | 15548 | 0.51 |
+| fine samples of a part | 284 | 162 | 0.57 |
+| fine surface in another scale | 84 | 43 | 0.51 |
+| fine surface to a file and back | 2036 | 2245 | 1.04-1.10 |
+| pictures of a fine surface | 26374 | 17741 | 0.67 |
+| triangles of a fine piece | 208 | 156 | 0.75 |
+| what differs between two fine surfaces | 454 | 277 | 0.61 |
+
+Still in C++: single questions for the height at a place (`GameTerrainSurface.h`, `DetailSurface::at`), which game code asks one by one, and the drawing.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

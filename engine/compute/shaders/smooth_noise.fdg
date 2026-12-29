@@ -1,0 +1,22 @@
+// Smooth noise over the ground, for brushes and fine relief: a number for each corner of a grid with sides of 1, eased between them. Shaders (terrain_brush.fdg) and the processor take the same.
+
+// From -1 to 1.
+fn value(x, y: int, seed: u32) -> float {
+	var h = u32(x)*374761393+u32(y)*668265263+seed*2246822519
+	h = (h^(h>>13))*1274126177
+	return float((h^(h>>16))&65535)*(2.0/65535.0)-1.0
+}
+
+fn noise(p: vec2, seed: u32) -> float {
+	let xi = int(floor(p.x))
+	let yi = int(floor(p.y))
+	var fx = p.x-float(xi)
+	var fy = p.y-float(yi)
+	fx = fx*fx*(3.0-2.0*fx)
+	fy = fy*fy*(3.0-2.0*fy)
+	let a = value(xi, yi, seed)
+	let b = value(xi, yi+1, seed)
+	let low = a+(value(xi+1, yi, seed)-a)*fx
+	let high = b+(value(xi+1, yi+1, seed)-b)*fx
+	return low+(high-low)*fy
+}
