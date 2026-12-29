@@ -17,7 +17,8 @@ Date: 2026-12-29. Branch: `claude/project-thread-5t7520`, stages go into `claude
 - `tests/fledge/body_scenes.cpp` and `figure_controls.cpp` run random and spoiled input; built against the old C++ they give the digests that the new code must meet, with two
   exceptions that were looked at one by one: ten scenes with two faults tell the other one, and among triangles that meet at the same moment the lowest numbers win. With the
   same rule put into the old code all 3200 ticks (1399 impacts) are the same, bit by bit.
-- @TESTS@
+- Linux, Release with physics: all 55 tests of physics, animation and neural networks that need no GPU and no editor pass (`ctest -R` over `fledge_body_scenes`,
+  `fledge_figure_controls`, `neural_*`, `animation_*`, `physics_scene`, `*nexus*`, `*polaris*`, `static_box*`, `deformation_mesh`, `object_deformation`).
 - Times and differences: `docs/fledge/sim.md`.
 
 ## Not run
