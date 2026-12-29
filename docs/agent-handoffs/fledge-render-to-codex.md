@@ -3,7 +3,7 @@
 2026-12-29. Owner so far: the render thread. Everything ready is in `claude/project-thread-85kgdi` (the shared port branch, target `6.0.0`). What is half done is on
 `claude/project-thread-nbcijd`, in its last commit only. No pull request is open, the port does not go to `main`, and nobody sets the tag 6.0.0.
 
-Read first: `docs/fledge-in-engine.md` (rules), `docs/fledge/render.md` (every part, what differs, what is slower), `docs/features/fledge-render.json`,
+The port as a whole: `docs/agent-handoffs/fledge-port-for-codex-2026-12-29.md`. Read first: `docs/fledge-in-engine.md` (rules), `docs/fledge/render.md` (every part, what differs, what is slower), `docs/features/fledge-render.json`,
 the newest `docs/agent-handoffs/fledge-render-*.md`.
 
 ## What the owner has decided
@@ -23,8 +23,8 @@ the newest `docs/agent-handoffs/fledge-render-*.md`.
 shaders (docs/fledge/view.md). Shaders themselves are Fledge in `engine/compute/shaders`: do not port them a second time.
 
 Done: LUMA with all its parts, light from walls, probes, lamps, MACRO, shadows in pages, cameras, textures, models but the class `Model`, walks, wind, relief, the scene of rays, sprites,
-scans, the ground around the eye. `python3 tools/fledge/left.py` lists what no list calls ready, largest first; `left.py engine/gfx` for another folder.
-A file with calls of Fledge in the second column is often only a cover and may lack nothing but its line in the list.
+scans, the ground around the eye. `python3 tools/fledge/progress.py --left` lists what no list calls ready.
+A file that calls `nemi_fdg_*` everywhere is often only a cover and may lack nothing but its line in the list.
 
 ## Half done: materials of the ground
 
@@ -61,7 +61,7 @@ Still to write for this stage:
 3. `CameraRenderPipeline.h` and the `Camera*` around it (pools, scheduler, capture, compositor).
 4. What draws in `PhysicalSky.*`, `LocalFog.*`, `WeatherVolumes.*`; their numbers are Fledge already.
 5. Small pure parts: `Math3D.h`, the addresses of `SunShadowSampling.h`, `uploadRadianceHdr`, `loadOpenExr` (`ExrOpenExr.h`).
-6. Go through `left.py` once and mark the covers that are whole. The rest of its list has no owner that I know of but the threads named in the documents above.
+6. Go through that list of files once and mark the covers that are whole. The rest of its list has no owner that I know of but the threads named in the documents above.
 7. After the port: every "Slower" of `docs/fledge/render.md`.
 
 What a renderer in Fledge has to give to the parts that wait for it: `ao_host.AoRenderer`; `cast_roster.Painter`; the kernels by name for `luma_kernels.LumaTexts`;
