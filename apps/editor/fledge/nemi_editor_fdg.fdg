@@ -32,6 +32,7 @@ use pictures
 use preview_view
 use place_samples
 use plant
+use map_check
 use map_tiles
 use markup_words
 use names as naming
@@ -1348,4 +1349,18 @@ fn _agent_part(what: str) -> agent_journal.Part = what=="link" ? agent_journal.P
 
 @export(nemi_editor_fdg_place_status) fn place_status(network, first, second: str, profiles: [str]) -> str {
 	return place_samples.status(network, first, second, profiles)
+}
+
+// ---- map_check.fdg
+
+@export(nemi_editor_fdg_map_objects) fn map_objects(x, z: [f32], owner, kind: [int], ids, types: [str], cells: [u8], wide, tall: int, planet, roads: bool, players: int) -> [str] {
+	return map_check.objects(map_check.Objects { x, z, owner, kind, ids, types }, map_check.Ground { cells, wide, tall, planet, roads }, players)
+}
+
+@export(nemi_editor_fdg_map_players) fn map_players(names, factions: [str], flags, owner: [int], scripted: bool) -> [str] {
+	return map_check.players(map_check.Players { names, factions, flags, scripted }, owner)
+}
+
+@export(nemi_editor_fdg_map_overlaps) fn map_overlaps(x, z: [f32], kind: [int], types: [str], wide, tall: [int]) -> [str] {
+	return map_check.overlaps(map_check.Objects { x, z, owner: [], kind, ids: [], types }, wide, tall)
 }

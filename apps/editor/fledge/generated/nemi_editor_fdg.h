@@ -1048,6 +1048,12 @@ int32_t nemi_editor_fdg_agent_add(fl_arr_str head, fl_arr_str references, fl_arr
 int32_t nemi_editor_fdg_agent_without(fl_arr_str head, fl_arr_str references, fl_arr_str captures, fl_arr_str checks, fl_str what, fl_str id, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_place_status(fl_str network, fl_str first, fl_str second, fl_arr_str profiles);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_map_objects(fl_arr_f32 x, fl_arr_f32 z, fl_arr_int owner, fl_arr_int kind, fl_arr_str ids, fl_arr_str types, fl_arr_u8 cells, int32_t wide, int32_t tall, bool planet, bool roads, int32_t players);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_map_players(fl_arr_str names, fl_arr_str factions, fl_arr_int flags, fl_arr_int owner, bool scripted);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_map_overlaps(fl_arr_f32 x, fl_arr_f32 z, fl_arr_int kind, fl_arr_str types, fl_arr_int wide, fl_arr_int tall);
 
 #ifdef __cplusplus
 }

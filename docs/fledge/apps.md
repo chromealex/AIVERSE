@@ -36,6 +36,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Words in documents of the interface that no translation reaches | `apps/editor/fledge/markup_words.fdg` | `tools/i18n/main.cpp` |
 | Journal of MARKUP about work given to agents: records, addresses, what may be added or taken away | `apps/editor/fledge/agent_runs.fdg` | `apps/studio-native/StudioMarkupAgentJournal.h` (rest: files) |
 | Status of the network of a Place group from the files of its player | `apps/editor/fledge/place_samples.fdg` | `apps/studio-native/StudioPlaceGroup.h` (rest: the process and its files) |
+| Check of a map: objects, players, buildings that stand in each other | `apps/editor/fledge/map_check.fdg` | `apps/editor/core/MapDoc.cpp` (rest: slopes, the trial load) |
 | Moves of files in Studio that can be taken back: allowed paths, where a file ends up, the states of a chain of moves | `apps/editor/fledge/asset_moves.fdg` | `apps/studio-native/StudioAssetTransfers.cpp`, `StudioMoveJournal.h` (rest of them: files, journals, reviews) |
 | Kinds of imported files, their usual settings and allowed values | `apps/editor/fledge/asset_settings.fdg` | `apps/studio-native/StudioAssetCatalog.cpp` (rest of it: files and the SQLite index) |
 | The engine's server in the settings of AI clients (JSON and TOML as text) | `apps/editor/fledge/agent_settings.fdg` | `McpInstall.cpp` (rest of it: files, commands) |
