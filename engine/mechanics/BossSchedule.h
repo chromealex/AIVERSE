@@ -6,9 +6,13 @@
 // or one shared request, at most one successful spawn per request, breathers after a win, and the "may this
 // participant get ordinary waves now" gate. The owner places the boss and reports spawn / defeat / cancel.
 #include "engine/core/Random.h"
+#include "engine/fledge/Encounters.h"
+#include "engine/fledge/Perks.h"
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -24,96 +28,79 @@ struct EncounterRequest {int64_t window=0,participant=0,boss=0,entity=0;uint32_t
 struct ScheduleState {uint32_t next=0,lastTick=0;std::vector<int64_t> selected;std::vector<EncounterRequest> requests;BossRotation rotation;bool initialized=false;};
 enum class ScheduleEventKind:uint8_t {WindowOpened,Pending,Expired};
 struct ScheduleEvent {ScheduleEventKind kind=ScheduleEventKind::WindowOpened;int64_t window=0,participant=0,boss=0;};
-inline bool valid(const ScheduleDef& d){
-    if(d.windows.size()>kScheduleMaxWindows||(d.rotation&&(d.archetypes==0||d.archetypes>8)))return false;
-    uint32_t previous=0;
-    for(std::size_t i=0;i<d.windows.size();++i){
-        const auto& w=d.windows[i];
-        if(w.id<=0||w.end<=w.start||w.start<previous||w.breather>3600000||w.variants.empty()||w.variants.size()>kScheduleMaxVariants)return false;
-        for(std::size_t j=0;j<i;++j)if(d.windows[j].id==w.id)return false;
-        for(const auto& v:w.variants)if(v.boss<=0||v.weight==0||v.weight>1000000||v.archetype>8||(d.rotation&&v.archetype>d.archetypes))return false;
-        previous=w.start;
+// Fledge works on these in place.
+static_assert(sizeof(EncounterRequest)==48&&offsetof(EncounterRequest,entity)==24&&offsetof(EncounterRequest,spawnedAt)==32&&offsetof(EncounterRequest,breatherUntil)==36
+    &&offsetof(EncounterRequest,spawned)==40&&offsetof(EncounterRequest,cancelled)==42);
+namespace scheduleDetail {
+// Rules, windows and their variants as boss_schedule.fdg takes them.
+struct Plan {
+    std::array<int64_t,3> rules;std::vector<int64_t> &windows,&variants;
+    Plan(fledge::PerkRoom& room,const ScheduleDef& d):rules{d.personal,d.rotation,d.archetypes},windows(room.row()),variants(room.row()){}
+    Plan(fledge::PerkRoom& room,const ScheduleDef& d,std::span<const EncounterWindowDef> list):Plan(room,d){
+        for(const auto& w:list){
+            fledge::put(windows,w.id,w.start,w.end,w.breather,w.excludePrevious,w.pauseWaves,int64_t(variants.size()/3),int64_t(w.variants.size()));
+            for(const auto& v:w.variants)fledge::put(variants,v.boss,v.weight,v.archetype);
+        }
     }
-    return true;
+    operator fledge::BossPlan()const{return {rules,windows,variants};}
+};
+static_assert(sizeof(EncounterWindowDef)%8==0&&offsetof(EncounterWindowDef,id)==0&&offsetof(EncounterWindowDef,breather)==16&&offsetof(EncounterWindowDef,pauseWaves)==offsetof(EncounterWindowDef,excludePrevious)+1);
+inline fledge::BossWindows windows(const ScheduleDef& d){return {fledge::memoryOf(d.windows),sizeof(EncounterWindowDef),offsetof(EncounterWindowDef,excludePrevious)};}
+struct Chance {
+    Random& rng;std::array<int64_t,2> words;
+    explicit Chance(Random& r):rng(r),words{std::bit_cast<int64_t>(r.state()),std::bit_cast<int64_t>(r.inc())}{}
+    ~Chance(){rng.restore(std::bit_cast<uint64_t>(words[0]),rng.inc());}
+};
+}
+inline bool valid(const ScheduleDef& d){
+    if(d.windows.size()>kScheduleMaxWindows)return false;
+    fledge::PerkRoom room;return fledge::soundSchedule(scheduleDetail::Plan(room,d,d.windows));
 }
 inline uint8_t rotationFull(const ScheduleDef& d){return uint8_t((1u<<d.archetypes)-1u);}
 inline bool rotationAllows(const ScheduleDef& d,const BossRotation& r,uint8_t archetype){
-    if(!d.rotation||archetype==0)return true;
-    auto bit=uint8_t(1u<<(archetype-1));
-    return (r.seenMask&rotationFull(d))==rotationFull(d)?archetype!=r.last:(r.seenMask&bit)==0;
+    const std::array<int64_t,3> rules{d.personal,d.rotation,d.archetypes};return fledge::scheduleAllows(rules,r.seenMask,r.last,archetype);
 }
 inline void rotationRecord(const ScheduleDef& d,BossRotation& r,uint8_t archetype){
-    if(!d.rotation||archetype==0)return;
-    if((r.seenMask&rotationFull(d))==rotationFull(d))r.seenMask=0;
-    r.seenMask|=uint8_t(1u<<(archetype-1));r.last=archetype;
+    const std::array<int64_t,3> rules{d.personal,d.rotation,d.archetypes};r.seenMask=uint8_t(fledge::scheduleRecorded(rules,r.seenMask,archetype));
+    if(d.rotation&&archetype)r.last=archetype;
 }
 // Weighted pick among allowed variants; 0 when none is allowed (the window then has no boss). One rng draw at most.
 inline int64_t selectBossVariant(const ScheduleDef& d,const EncounterWindowDef& w,BossRotation& r,int64_t previous,Random& rng){
-    auto allowed=[&](const BossVariant& v){return rotationAllows(d,r,v.archetype)&&!(!d.rotation&&w.excludePrevious&&v.boss==previous&&w.variants.size()>1);};
-    uint64_t total=0;for(const auto& v:w.variants)if(allowed(v))total+=v.weight;if(!total)return 0;
-    uint64_t roll=total>1?rng.below(uint32_t(total)):0;
-    for(const auto& v:w.variants){if(!allowed(v))continue;if(roll<v.weight){rotationRecord(d,r,v.archetype);return v.boss;}roll-=v.weight;}
-    return 0;
-}
-namespace detail {
-inline bool participantsValid(std::span<const int64_t> p){
-    if(p.size()>kScheduleMaxParticipants)return false;
-    for(std::size_t i=0;i<p.size();++i)if(p[i]<=0||(i&&p[i]<=p[i-1]))return false;
-    return true;
-}
+    fledge::PerkRoom room;const scheduleDetail::Plan plan(room,d,{&w,1});scheduleDetail::Chance chance(rng);
+    std::array<int64_t,5> state{0,0,0,r.seenMask,r.last};const auto boss=fledge::chooseBoss(plan,state,previous,chance.words);
+    r={uint8_t(state[3]),uint8_t(state[4])};return boss;
 }
 // Once per tick. participants: living, still playing ids in ascending order (personal: each gets a request when a
 // window opens; shared: one request with participant 0). Returns WindowOpened (boss 0: none allowed), then one
 // Pending per unspawned request (keep trying to place it), then Expired for requests dropped at window end.
 inline std::optional<std::vector<ScheduleEvent>> stepSchedule(const ScheduleDef& d,ScheduleState& state,uint32_t tick,std::span<const int64_t> participants,Random& rng){
-    if(!valid(d)||!detail::participantsValid(participants)||(state.initialized&&tick<=state.lastTick)||state.next>d.windows.size()||state.selected.size()!=state.next)return std::nullopt;
-    auto s=state;s.initialized=true;s.lastTick=tick;std::vector<ScheduleEvent> out;
-    while(s.next<d.windows.size()&&tick>=d.windows[s.next].start){
-        const auto& w=d.windows[s.next];int64_t previous=s.selected.empty()?0:s.selected.back();
-        auto boss=tick<w.end?selectBossVariant(d,w,s.rotation,previous,rng):0;s.selected.push_back(boss);++s.next;
-        out.push_back({ScheduleEventKind::WindowOpened,w.id,0,boss});
-        if(!boss)continue;
-        if(d.personal)for(auto p:participants)s.requests.push_back({w.id,p,boss});
-        else s.requests.push_back({w.id,0,boss});
-    }
-    for(auto& r:s.requests){
-        if(r.spawned||r.cancelled)continue;
-        const EncounterWindowDef* w=nullptr;for(const auto& x:d.windows)if(x.id==r.window)w=&x;
-        if(!w||tick>=w->end){r.cancelled=true;out.push_back({ScheduleEventKind::Expired,r.window,r.participant,r.boss});continue;}
-        if(r.participant&&!std::binary_search(participants.begin(),participants.end(),r.participant))continue;
-        out.push_back({ScheduleEventKind::Pending,r.window,r.participant,r.boss});
-    }
-    state=std::move(s);return out;
+    if(d.windows.size()>kScheduleMaxWindows)return std::nullopt;
+    fledge::PerkRoom room;const scheduleDetail::Plan plan(room,d,d.windows);auto& told=room.row();scheduleDetail::Chance chance(rng);
+    std::array<int64_t,5> words{state.next,state.lastTick,state.initialized,state.rotation.seenMask,state.rotation.last};
+    fledge::stepSchedule(plan,words,state.selected,fledge::memoryOf(state.requests),tick,participants,chance.words,told);
+    if(told.empty()||told[0]<0)return std::nullopt;
+    state.next=uint32_t(words[0]);state.lastTick=tick;state.initialized=true;state.rotation={uint8_t(words[3]),uint8_t(words[4])};
+    auto at=told.begin()+1;state.selected.insert(state.selected.end(),at,at+told[0]);at+=told[0];
+    for(auto n=*at++;n>0;--n,at+=4){EncounterRequest r{at[0],at[1],at[2]};r.cancelled=at[3];state.requests.push_back(r);}
+    std::optional<std::vector<ScheduleEvent>> out(std::in_place);out->reserve(std::size_t(told.end()-at)/4);
+    for(;at!=told.end();at+=4)out->push_back({ScheduleEventKind(at[0]),at[1],at[2],at[3]});
+    return out;
 }
 inline EncounterRequest* findRequest(ScheduleState& s,int64_t window,int64_t participant){
-    for(auto& r:s.requests)if(r.window==window&&r.participant==participant)return &r;
-    return nullptr;
+    const auto i=fledge::findBossRequest(fledge::memoryOf(s.requests),window,participant);return i<0?nullptr:&s.requests[std::size_t(i)];
 }
 inline bool markBossSpawned(ScheduleState& s,int64_t window,int64_t participant,int64_t entity,uint32_t tick){
-    auto r=findRequest(s,window,participant);if(!r||r->spawned||r->cancelled||entity<=0)return false;r->spawned=true;r->entity=entity;r->spawnedAt=tick;return true;
+    return fledge::bossCame(fledge::memoryOf(s.requests),window,participant,entity,tick);
 }
 // A kill (not a removal): starts the breather. Cancel (participant left, boss removed) is never a win.
 inline bool markBossDefeated(const ScheduleDef& d,ScheduleState& s,int64_t entity,uint32_t tick){
-    for(auto& r:s.requests)if(r.spawned&&!r.defeated&&!r.cancelled&&r.entity==entity){
-        r.defeated=true;uint32_t breather=0;for(const auto& w:d.windows)if(w.id==r.window)breather=w.breather;
-        r.breatherUntil=uint32_t(std::min<uint64_t>(uint64_t(tick)+breather,std::numeric_limits<uint32_t>::max()));return true;
-    }
-    return false;
+    return fledge::bossWon(scheduleDetail::windows(d),fledge::memoryOf(s.requests),entity,tick);
 }
-inline uint32_t cancelBossRequests(ScheduleState& s,int64_t participant){
-    uint32_t n=0;for(auto& r:s.requests)if(r.participant==participant&&!r.defeated&&!r.cancelled){r.cancelled=true;++n;}return n;
-}
+inline uint32_t cancelBossRequests(ScheduleState& s,int64_t participant){return uint32_t(fledge::cancelBosses(fledge::memoryOf(s.requests),participant));}
 // Ordinary waves for this participant (0 = everyone in shared mode): none while an own boss is pending in its window
 // or alive (pauseWaves), and none during the breather after it died.
 inline bool ordinaryWavesAllowed(const ScheduleDef& d,const ScheduleState& s,uint32_t tick,int64_t participant){
-    for(const auto& r:s.requests){
-        if(r.participant!=participant&&r.participant!=0)continue;
-        if(r.cancelled)continue;
-        bool pause=true;for(const auto& w:d.windows)if(w.id==r.window)pause=w.pauseWaves;
-        if(r.defeated){if(tick<r.breatherUntil)return false;continue;}
-        if(pause)return false;
-    }
-    return true;
+    return fledge::usualWaves(scheduleDetail::windows(d),fledge::memoryOf(s.requests),tick,participant);
 }
-inline uint32_t bossesDefeated(const ScheduleState& s,int64_t participant){uint32_t n=0;for(const auto& r:s.requests)if(r.participant==participant&&r.defeated)++n;return n;}
+inline uint32_t bossesDefeated(const ScheduleState& s,int64_t participant){return uint32_t(fledge::bossWins(fledge::memoryOf(s.requests),participant));}
 }

@@ -1,5 +1,7 @@
 // C functions of the parts that belong to the simulation, the world and physics.
 use bearing
+use boss_brain
+use boss_schedule
 use climate
 use cloth
 use combat
@@ -12,6 +14,7 @@ use liquid_lattice
 use liquid_mesh
 use locomotion
 use match_rounds
+use mobs
 use neural
 use neural_model
 use neural_onnx
@@ -30,6 +33,7 @@ use soft_body
 use soft_ground
 use space
 use splinters
+use status_rules
 use summons
 use telegraph
 use tornado
@@ -1014,3 +1018,41 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_pickups_wrong_float) fn pickups_wrong_float(n: [real.Float], c: [long]) -> str = pickups.rules_wrong(n, c)
 @export(nemi_fdg_pickups_sound_float) fn pickups_sound_float(w: [long], n: [real.Float], h: [u32], many: int, next: long) -> bool = pickups.sound(w, n, h, many, next)
 @export(nemi_fdg_pickups_step_float) fn pickups_step_float(n: [real.Float], c, w: [long], o: [real.Float], h: [u32], many: int, next: long, drops: [long], places: [real.Float], takers: [long], spots: [real.Float], marks: [u8], tick: long) -> [long] = pickups.step(n, c, w, o, h, many, next, drops, places, takers, spots, marks, tick)
+
+// Statuses of an actor: status_rules.fdg for engine/mechanics/StatusEffects.h.
+@export(nemi_fdg_statuses_sound) fn statuses_sound(d: [long]) -> bool = status_rules.sound(d, 0)
+@export(nemi_fdg_statuses_apply) fn statuses_apply(d, words: [long], ticks: [u32], held: int, immune: bool, source, serial, last, tick: long) -> long = status_rules.apply(d, words, ticks, held, immune, source, serial, last, tick)
+@export(nemi_fdg_statuses_step) fn statuses_step(defs, words: [long], ticks: [u32], tick: long) -> [long] = status_rules.step(defs, words, ticks, tick)
+@export(nemi_fdg_statuses_game) fn statuses_game(d: [long], slow, every: str) -> str = status_rules.game_rules(d, slow, every)
+
+// When bosses come: boss_schedule.fdg for engine/mechanics/BossSchedule.h.
+@export(nemi_fdg_schedule_sound) fn schedule_sound(c, windows, variants: [long]) -> bool = boss_schedule.sound(boss_schedule.Plan { c, windows, variants })
+@export(nemi_fdg_schedule_allows) fn schedule_allows(c: [long], seen, latest, archetype: long) -> bool = boss_schedule.allows(c, seen, latest, archetype)
+@export(nemi_fdg_schedule_recorded) fn schedule_recorded(c: [long], seen, archetype: long) -> long = boss_schedule.recorded(c, seen, archetype)
+@export(nemi_fdg_schedule_choose) fn schedule_choose(c, windows, variants, s: [long], before: long, chance: [long]) -> long = boss_schedule.choose(boss_schedule.Plan { c, windows, variants }, 0, s, before, chance)
+@export(nemi_fdg_schedule_step) fn schedule_step(c, windows, variants, s, chosen, words: [long], ticks: [u32], marks: [u8], tick: long, players, chance: [long]) -> [long] = boss_schedule.step(boss_schedule.Plan { c, windows, variants }, s, chosen, boss_schedule.Requests { words, ticks, marks }, tick, players, chance)
+@export(nemi_fdg_schedule_find) fn schedule_find(words: [long], window, player: long) -> int = boss_schedule.find(words, window, player)
+@export(nemi_fdg_schedule_came) fn schedule_came(words: [long], ticks: [u32], marks: [u8], window, player, entity, tick: long) -> bool = boss_schedule.came(boss_schedule.Requests { words, ticks, marks }, window, player, entity, tick)
+@export(nemi_fdg_schedule_won) fn schedule_won(w: [long], spans: [u32], bytes: [u8], step, mark: int, words: [long], ticks: [u32], marks: [u8], entity, tick: long) -> bool = boss_schedule.won(boss_schedule.Windows { words: w, ticks: spans, marks: bytes, step, mark }, boss_schedule.Requests { words, ticks, marks }, entity, tick)
+@export(nemi_fdg_schedule_cancel) fn schedule_cancel(words: [long], ticks: [u32], marks: [u8], player: long) -> int = boss_schedule.cancel(boss_schedule.Requests { words, ticks, marks }, player)
+@export(nemi_fdg_schedule_waves) fn schedule_waves(w: [long], spans: [u32], bytes: [u8], step, mark: int, words: [long], ticks: [u32], marks: [u8], tick, player: long) -> bool = boss_schedule.waves(boss_schedule.Windows { words: w, ticks: spans, marks: bytes, step, mark }, boss_schedule.Requests { words, ticks, marks }, tick, player)
+@export(nemi_fdg_schedule_wins) fn schedule_wins(words: [long], ticks: [u32], marks: [u8], player: long) -> int = boss_schedule.wins(boss_schedule.Requests { words, ticks, marks }, player)
+
+// What a boss does: boss_brain.fdg for engine/mechanics/BossEncounter.h. How mobs behave: mobs.fdg for engine/mechanics/MobBehaviour.h.
+@export(nemi_fdg_boss_share) fn boss_share(harm, thousandths: long) -> long = boss_brain.share(harm, thousandths)
+@export(nemi_fdg_boss_sound) fn boss_sound(id: long, phases, attacks: [long], ranges: [real.Fix], waves: [long], rings: [real.Fix], rage: [long]) -> bool = boss_brain.sound(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage })
+@export(nemi_fdg_boss_sound_phase) fn boss_sound_phase(id: long, phases, attacks: [long], ranges: [real.Fix], waves: [long], rings: [real.Fix], rage: [long], first: bool) -> bool = boss_brain.sound_phase(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage }, 0, first)
+@export(nemi_fdg_boss_step) fn boss_step(id: long, phases, attacks: [long], ranges: [real.Fix], waves: [long], rings: [real.Fix], rage: [long], s: [long], tick, health, most: long, far: real.Fix, there, busy: bool, rest: long, chance: [long]) -> [long] = boss_brain.step(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage }, s, tick, health, most, far, there, busy, rest, chance)
+@export(nemi_fdg_mobs_sound) fn mobs_sound(c: [long], n: [real.Fix]) -> bool = mobs.sound(c, n)
+@export(nemi_fdg_mobs_apart) fn mobs_apart(c: [long], n: [real.Fix], id: long, at: [real.Fix], x, y: real.Fix, ids: [long], near, out: [real.Fix]) {
+	mobs.apart(c, n, id, at, x, y, ids, near, out)
+}
+@export(nemi_fdg_mobs_step) fn mobs_step(c: [long], n: [real.Fix], s: [long], y: [real.Fix], tick: long, m: [long], x: [real.Fix], ids: [long], places: [real.Fix], marks: [u8], near_ids: [long], near: [real.Fix], chance: [long], point: [real.Fix], walks: fn() -> bool, out: [real.Fix]) -> int = mobs.step(c, n, s, y, tick, m, x, ids, places, marks, near_ids, near, chance, point, walks, out)
+@export(nemi_fdg_boss_sound_float) fn boss_sound_float(id: long, phases, attacks: [long], ranges: [real.Float], waves: [long], rings: [real.Float], rage: [long]) -> bool = boss_brain.sound(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage })
+@export(nemi_fdg_boss_sound_phase_float) fn boss_sound_phase_float(id: long, phases, attacks: [long], ranges: [real.Float], waves: [long], rings: [real.Float], rage: [long], first: bool) -> bool = boss_brain.sound_phase(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage }, 0, first)
+@export(nemi_fdg_boss_step_float) fn boss_step_float(id: long, phases, attacks: [long], ranges: [real.Float], waves: [long], rings: [real.Float], rage: [long], s: [long], tick, health, most: long, far: real.Float, there, busy: bool, rest: long, chance: [long]) -> [long] = boss_brain.step(boss_brain.Boss { id, phases, attacks, ranges, waves, rings, rage }, s, tick, health, most, far, there, busy, rest, chance)
+@export(nemi_fdg_mobs_sound_float) fn mobs_sound_float(c: [long], n: [real.Float]) -> bool = mobs.sound(c, n)
+@export(nemi_fdg_mobs_apart_float) fn mobs_apart_float(c: [long], n: [real.Float], id: long, at: [real.Float], x, y: real.Float, ids: [long], near, out: [real.Float]) {
+	mobs.apart(c, n, id, at, x, y, ids, near, out)
+}
+@export(nemi_fdg_mobs_step_float) fn mobs_step_float(c: [long], n: [real.Float], s: [long], y: [real.Float], tick: long, m: [long], x: [real.Float], ids: [long], places: [real.Float], marks: [u8], near_ids: [long], near: [real.Float], chance: [long], point: [real.Float], walks: fn() -> bool, out: [real.Float]) -> int = mobs.step(c, n, s, y, tick, m, x, ids, places, marks, near_ids, near, chance, point, walks, out)

@@ -31,6 +31,9 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Goals of a match: zones, a cart, lives, ways out, a bomb, gates, the clock, whom one watches | `objectives.fdg` | the steps in `mechanics/MatchObjectives.h` |
 | Races over checkpoints: laps, order, the wrong way, starting again | `race.fdg` | the step in `mechanics/RaceCourse.h` |
 | Perks: stats, choices, experience, checks of a definition, decks of a battle | `perks.fdg` | the rules in `mechanics/Perks.h`, `BattleDeck.h` |
+| Statuses of an actor: slow, held, stunned, burning | `status_rules.fdg` | the rules in `mechanics/StatusEffects.h` |
+| When bosses come, what a boss does | `boss_schedule.fdg`, `boss_brain.fdg` | the steps in `mechanics/BossSchedule.h`, `BossEncounter.h` |
+| How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
 | Orbs of experience that fly to who collects them | `pickups.fdg` | the step in `mechanics/XpPickups.h` |
 | Summons with points, pity and rates | `summons.fdg` | the rules in `mechanics/Summons.h` |
 | Vehicles: wheels with gears, tyres and springs, tracks, hovercraft, aircraft | `vehicle.fdg` | the steps in `VehicleControllers.h` |
@@ -79,6 +82,7 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | One decision of a driver in traffic | 1 | 0.67 times as long |
 | Perks: stat of 12 perks, open an offer, select | 0.14 us, 3.1 us, 0.14 us | 0.13 us, 4.0 us, 0.36 us |
 | A summon, the view of a banner, one tick of 200 orbs | 0.42 us, 0.07 us, 2.1 us | 0.80 us, 0.14 us, 2.9 us: the way from C++ |
+| 60 ticks of statuses, of a boss schedule, 120 ticks of a boss, 60 ticks of a mob, with the checks of a random test | 22 us, 23 us, 48 us, 50 us | 32 us, 46 us, 70 us, 51 us: the way from C++ |
 | Longest ways on foot in a city | 4.8 ms | 3.4 ms |
 | Soft blocks, 300 random tests | 150 ms | 116 ms |
 | Network, product of matrices 256x256, plain and turned | 2.4 ms, 16.1 ms | 1.5 ms, 2.9 ms |
@@ -97,6 +101,7 @@ https://github.com/chromealex/fledge/pull/86; the one in `generated/VERSION` is 
 
 ## Differences
 
+- A boss whose attack in progress is unknown (a broken save) gets no rest after it; the C++ threw an exception.
 - `confirmSummon` that refuses leaves the points as they are; before it wrote an empty record of points.
 
 - `HeatField` and `GroundField` have no choice of a SIMD backend any more: there is one code.

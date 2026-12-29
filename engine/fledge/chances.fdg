@@ -1,0 +1,34 @@
+// The random numbers of the simulation (engine/core/Random.h): a stream is its state and its step, which the owner keeps.
+use random
+use real
+
+fn _stream(state: [long]) -> random.Pcg = random.Pcg { state: unchecked(u64(state[0])), step: unchecked(u64(state[1])) }
+
+// 0 to n-1, each as likely, from 32 bits; 0 when n is 0.
+fn below(state: [long], n: long) -> long {
+	if n==0 { return 0 }
+	let g = _stream(state)
+	let least = (4294967296-n)%n
+	var v = random.draw(g)
+	while v<least { v = random.draw(g) }
+	state[0] = unchecked(long(g.state))
+	return v%n
+}
+
+// 0 to 1, without 1, in steps of 1/65536, as a number of the type of `like`.
+fn unit[T: real.Real](state: [long], like: T) -> T {
+	let g = _stream(state)
+	let v = random.draw(g)>>16
+	state[0] = unchecked(long(g.state))
+	return real.from_steps(like, v)
+}
+
+test "a stream" {
+	let s: [long] = [1, 3]
+	for _ in 0..100 {
+		let v = below(s, 7)
+		assert v>=0&&v<7
+	}
+	assert below(s, 0)==0
+	assert unit(s, real.Float { v: 0.0 }).v<1.0
+}
