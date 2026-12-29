@@ -1,0 +1,56 @@
+// What the card chooses itself among random things (card_draws.fdg, card_runs.fdg, card_materials.fdg): the numbers of the pictures and every call to a
+// pretended card. The scenes are those of engine/fledge/card_trial.fdg, on which each call was equal to the ones of engine/render/Renderer3DModelGpu.cpp.
+use card_draws
+use card_runs
+use card_trial
+use choice_trial
+use gpu
+use model_trial
+use pretended_gpu
+
+fn _camera() -> [f32] {
+	let o: [f32] = array(28, 0.0)
+	for i in [0, 5, 10, 15] { o[i] = 1.0 }
+	o[18] = 8.0
+	o[24] = 1.0
+	return o
+}
+
+fn _sum(seed, backend: int, h: u64, told: [int]) -> u64 {
+	let sc = card_trial.some_scene(seed, none, none)
+	sc.c.backend = backend==gpu.METAL ? 0 : 1
+	let door = pretended_gpu.device()
+	pretended_gpu.set(door, pretended_gpu.CAN, 1)
+	pretended_gpu.set(door, pretended_gpu.BACKEND, backend)
+	pretended_gpu.set(door, pretended_gpu.FAILS, seed%3==0 ? 30 : 0)
+	let at = [sc.fence]
+	let calls: [long] = []
+	let metal = card_runs.Metal { run_slots: (b, x) => _told(calls, [b, len(x)], seed%5)!=0,
+		make_runs: (a, b, c, d, e, p) => _told(calls, [a, b, c, d, e, len(p)], seed%7), draw_runs: (a, b, c) => _told(calls, [a, b, c], seed%11)!=0 }
+	let k = card_draws.Kernels { choose: gpu.nothing(), runs: gpu.nothing(), reduce: gpu.nothing(), split: gpu.nothing(), split_packed: gpu.nothing() }
+	var sum = h
+	for row in card_trial.run(sc, gpu.Gpu { door: door }, choice_trial.stubs(), _camera(), k, metal, step => _next(door, at, step)) { sum = model_trial.fold(sum, row) }
+	told[0] += len(calls)
+	return model_trial.fold(model_trial.fold(sum, calls), [long(pretended_gpu.sum(door)>>1)])
+}
+
+fn _told(calls: [long], row: [long], odd: int) -> long {
+	for x in row { push(calls, x) }
+	return odd==1&&len(calls)%2==0 ? 0 : len(calls)
+}
+
+fn _next(door: ptr, at: [int], step: int) {
+	at[0] += step
+	pretended_gpu.set(door, pretended_gpu.FRAME, at[0])
+}
+
+test "the card gets the same records, lists and draws as always" {
+	let told = [0]
+	var metal: u64 = 1469598103934665603
+	for seed in 0..300 { metal = _sum(seed, gpu.METAL, metal, told) }
+	var vulkan: u64 = 1469598103934665603
+	for seed in 300..400 { vulkan = _sum(seed, gpu.VULKAN, vulkan, told) }
+	assert told[0]>1000
+	assert metal==12641027467599432415
+	assert vulkan==6485485305399853576
+}

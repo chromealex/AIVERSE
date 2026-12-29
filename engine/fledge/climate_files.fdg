@@ -192,6 +192,13 @@ const GRAVITY = 2
 
 // A list of names, and for each its kind and numbers. `on`: whether the map allows wind, storms and gravity.
 fn fields[T: real.Real](s: Source[T], on: [bool]) -> [long]! {
+	let out = packet.new_packet()
+	_send(out, zones(s, on)?)
+	return out.n
+}
+
+// The same one by one, by name.
+fn zones[T: real.Real](s: Source[T], on: [bool]) -> [Named]! {
 	if !rules_doc.is_object(s.book, s.block) { fail("PHYSIS block must be object") }
 	let list: [Named] = []
 	let keys = ["windZones", "storms", "gravityFields"]
@@ -213,9 +220,7 @@ fn fields[T: real.Real](s: Source[T], on: [bool]) -> [long]! {
 			push(list, Named { name, numbers: p.n })
 		}
 	}
-	let out = packet.new_packet()
-	_send(out, _in_order(list, "PHYSIS duplicate field id: ")?)
-	return out.n
+	return _in_order(list, "PHYSIS duplicate field id: ")
 }
 
 fn _wind[T: real.Real](s: Source[T], o: doc.At, id: str, p: packet.Packet) -> int! {
