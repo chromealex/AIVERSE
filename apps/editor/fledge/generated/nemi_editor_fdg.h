@@ -1086,6 +1086,14 @@ fl_str nemi_editor_fdg_markup_summary(fl_str text);
 fl_arr_str nemi_editor_fdg_panel_ops(fl_str panel);
 bool nemi_editor_fdg_panel_op_allowed(fl_str op);
 bool nemi_editor_fdg_panel_op_reads(fl_str op);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_rows_that_fit(fl_arr_int sizes, fl_arr_int counts, int64_t used, int64_t most);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_asset_names(fl_arr_u8 text);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_asset_names_beside(fl_arr_u8 text);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_asset_mentions(fl_arr_u8 text, fl_arr_u8 name, int32_t most);
 int32_t nemi_editor_fdg_preview_key(fl_str code);
 bool nemi_editor_fdg_request_changes(fl_str method);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */

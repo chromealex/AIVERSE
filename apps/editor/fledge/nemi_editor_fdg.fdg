@@ -1,5 +1,6 @@
 // The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
+use asset_names
 use agent_runs as agent_journal
 use agent_settings as agents
 use agent_work
@@ -49,6 +50,7 @@ use process_drag
 use scene_marks
 use studio_forms
 use studio_inspector
+use studio_layers
 use studio_map
 use studio_overlays
 use studio_preview
@@ -1521,6 +1523,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"scene_marks" => scene_marks.table()
 		"studio_forms" => studio_forms.table()
 		"studio_inspector" => studio_inspector.table()
+		"studio_layers" => studio_layers.table()
 		"studio_map" => studio_map.table()
 		"studio_overlays" => studio_overlays.table()
 		"studio_preview" => studio_preview.table()
@@ -1591,6 +1594,14 @@ fn _ops(group: str) -> [ops.Op] {
 @export(nemi_editor_fdg_panel_op_allowed) fn panel_op_allowed(op: str) -> bool = studio_tools.is_allowed(op)
 
 @export(nemi_editor_fdg_panel_op_reads) fn panel_op_reads(op: str) -> bool = studio_tools.only_reads(op)
+
+@export(nemi_editor_fdg_rows_that_fit) fn rows_that_fit(sizes, counts: [int], used, most: long) -> [int] = studio_layers.rows_that_fit(sizes, counts, used, most)
+
+@export(nemi_editor_fdg_asset_names) fn names_of_assets(text: [u8]) -> [int] = asset_names.named(text)
+
+@export(nemi_editor_fdg_asset_names_beside) fn names_beside(text: [u8]) -> [int] = asset_names.named_beside(text)
+
+@export(nemi_editor_fdg_asset_mentions) fn mentions_of(text, name: [u8], most: int) -> [int] = asset_names.mentions(text, name, most)
 
 @export(nemi_editor_fdg_preview_key) fn preview_key(code: str) -> int = studio_preview.key_of(code)
 

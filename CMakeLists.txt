@@ -5404,7 +5404,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME world_processes_linked_test COMMAND nemi_world_processes_linked_test)
     # Optional real native game host, using the same fixture as the existing native RTS tests.
     add_executable(nemi_world_processes_gamecore_native_test tests/world_processes_gamecore_native_test.cpp)
-    target_link_libraries(nemi_world_processes_gamecore_native_test PRIVATE nemi_game NEMI::libraries)
+    target_link_libraries(nemi_world_processes_gamecore_native_test PRIVATE nemi_editor_fledge nemi_game NEMI::libraries)
     if(TARGET NEMI::physics)
         target_link_libraries(nemi_world_processes_gamecore_native_test PRIVATE NEMI::physics)
         target_compile_definitions(nemi_world_processes_gamecore_native_test PRIVATE NEMI_PLANET_FOREST_PHYSICS_HOST=1)
