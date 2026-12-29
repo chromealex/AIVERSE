@@ -1185,6 +1185,19 @@ Origins are whole centimetres of 32 bits, before of 64.
 
 `GPU-TWIN`: `gi_movers.fdg` makes the triangles that only the card knows. `SIMD`: the vertices in `moved_vertices.fdg`; lists and choices are exempt.
 
+## A model with all its parts
+
+`whole_model.fdg` holds what the renderer draws (`drawn_model.fdg`) and beside it what only loading and authors need: vertices, names, places of nodes, moves of
+shapes, clips, pictures. Lists with one entry for each node, mesh, material and picture have the same numbers in both. A file gives a `model_draft.Draft`;
+`take` makes a model of it, `finish` puts right the order of the nodes, places at rest and boxes after any change.
+
+`whole_merge.fdg` puts parts together: draws of materials that differ only in colour, one draw for the shadows of solid parts, all parts of one material of a model
+that nothing moves. `whole_cards.fdg` adds two crossed cards for far away. `GPU-TWIN: exempt`: once for each model when it is loaded.
+
+Compared with `Model::finalize`, `prepareMaterialBatches`, `prepareShadowBatches`, `mergeStaticPrimitives` and `appendStaticImpostorLod` of 71045111d8 on 32600 random
+models, spoiled ones too: 46 million numbers, all names and all errors the same. One difference by intent: a mesh that keeps its node when others are merged loses a
+shadow draw that was made before. The C++ keeps the place of its triangles in the old list, which draws wrong ones; nothing in the engine calls it in that order.
+
 ## Ready, waits for its callers
 
 The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
@@ -1406,3 +1419,6 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/sim/CameraRigComponents.h`: `world_cameras.fdg`
 - `engine/sim/CameraViewportComponents.h`: `world_cameras.fdg`
 - `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`
+- `engine/render/ModelMerge.cpp`: `whole_merge.fdg`
+- `engine/render/ModelMerge.h`: `whole_merge.fdg`
+- `engine/render/StaticImpostorLod.h`: `whole_cards.fdg`
