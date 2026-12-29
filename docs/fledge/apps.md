@@ -458,3 +458,9 @@ The compiler also builds an optimized reference executable in
 `headless-fledge`. The CMake target uses the chosen build configuration.
 The option defaults to off while external native modules, Lua twin
 comparison and voxel worlds still require their old hosts.
+
+## Voxel match inputs and movement
+
+Move the player part of VoxelGame.cpp onto game/command, game/num and
+voxel_ways. Compare steps, edge sneaking, jumping, swimming and landing
+with the existing native player before binding it to a voxel match.

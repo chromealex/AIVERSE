@@ -1,0 +1,112 @@
+// VoxelGame.cpp. Solver shared with the world queries in voxel_ways.
+// GPU-TWIN and SIMD exempt for one authoritative command and its ordered sweeps.
+use game/command
+use game/num as n
+use game/vec
+use voxel_ways as query
+
+struct Input { forward, right, buttons, slot: int, yaw, pitch: n.Num, sequence: long }
+struct Body {
+	pos, velocity: vec.V3
+	yaw, pitch, fall_from: n.Num
+	grounded, in_fluid: bool
+}
+struct Cells { solid, fluid: fn(int, int, int) -> bool }
+
+fn encode(player: int, input: Input) -> command.Command {
+	let c = command.new_command()
+	c.player = player
+	c.type_ = 1
+	c.seq = input.sequence
+	c.args_ = [long(input.forward), long(input.right), n.steps(input.yaw), n.steps(input.pitch), long(input.buttons), long(input.slot), input.sequence]
+	return c
+}
+
+fn decode(c: command.Command) -> Input? {
+	let a = c.args_
+	if c.type_!=1||len(a)!=7 { return none }
+	if a[0]<-1000||a[0]>1000||a[1]<-1000||a[1]>1000||a[4]<0||a[4]>31||a[5]<0||a[5]>9||a[6]<0||a[6]>2147483647 { return none }
+	if a[2]<-1048576||a[2]>1048576||a[3]<-65536||a[3]>65536 { return none }
+	return Input { forward: int(a[0]), right: int(a[1]), yaw: n.from_steps(a[2]), pitch: n.from_steps(a[3]), buttons: int(a[4]), slot: int(a[5]), sequence: a[6] }
+}
+
+fn dark(time: u64, day: int) -> int {
+	let t = int(time%u64(day))
+	let ramp = max(1, day/12)
+	let start = day/2-ramp/2
+	if t<start { return 0 }
+	if t<day/2+ramp/2 { return (t-start)*11/ramp }
+	if t<day-ramp/2 { return 11 }
+	return 11-(t-(day-ramp/2))*11/ramp
+}
+
+fn _v(x, y, z: n.Num) -> vec.V3 = vec.V3 { x, y, z }
+fn _box(p: vec.V3) -> [n.Num] {
+	let r = n.ratio(3,10)
+	return [p.x-r, p.y, p.z-r, p.x+r, p.y+n.ratio(18,10), p.z+r]
+}
+
+fn _sweep(c: Cells, p: vec.V3, by: [n.Num]) -> int = query.go(_box(p), by, n.of(16), c.solid)
+fn _ground(c: Cells, p: vec.V3, depth: n.Num) -> bool = (_sweep(c, p, [n.zero(), -depth, n.zero()])&2)!=0
+
+fn move(p: Body, input: Input, c: Cells, dt: n.Num) {
+	let zero = n.zero()
+	let one = n.one()
+	p.yaw = input.yaw
+	p.pitch = n.within(input.pitch, n.ratio(-248,1000), n.ratio(248,1000))
+	let wet = c.fluid
+	let x = int(n.floored(p.pos.x))
+	let z = int(n.floored(p.pos.z))
+	p.in_fluid = wet(x, int(n.floored(p.pos.y+n.ratio(4,10))), z)||wet(x, int(n.floored(p.pos.y+n.ratio(162,100))), z)
+	let sy = n.sine(p.yaw)
+	let cy = n.cosine(p.yaw)
+	let f = n.ratio(input.forward,1000)
+	let r = n.ratio(input.right,1000)
+	var wish = _v(sy*f-cy*r, zero, cy*f+sy*r)
+	if vec.square(wish)>one { wish = wish/vec.length(wish) }
+	let sneak = (input.buttons&2)!=0
+	let jump = (input.buttons&1)!=0
+	var speed = (input.buttons&4)!=0 ? n.ratio(56,10) : n.ratio(43,10)
+	if sneak { speed = speed*n.ratio(3,10) }
+	if p.in_fluid { speed = speed*n.ratio(6,10) }
+	let was = p.grounded
+	var vy = p.velocity.y
+	if p.in_fluid {
+		vy = n.most(n.of(-2), vy-n.of(7)*dt)
+		if jump { vy = n.of(3) }
+	} else {
+		vy = n.most(n.of(-50), vy-n.of(28)*dt)
+		if jump&&was { vy = n.ratio(84,10) }
+	}
+	let velocity = _v(wish.x*speed, vy, wish.z*speed)
+	let want = velocity*dt
+	let by = [want.x, want.y, want.z]
+	let hit = _sweep(c, p.pos, by)
+	var landed = (hit&2)!=0&&want.y<zero
+	var stopped = (hit&2)!=0
+	if (hit&5)!=0&&was&&!p.in_fluid&&!sneak {
+		let up = [zero, one, zero]
+		_sweep(c, p.pos, up)
+		if up[1]==one {
+			let side = [want.x, zero, want.z]
+			_sweep(c, p.pos+_v(zero, one, zero), side)
+			if n.size(side[0])+n.size(side[2])>n.size(by[0])+n.size(by[2])+n.ratio(1,100) {
+				let down = [zero, -one, zero]
+				_sweep(c, p.pos+_v(side[0], one, side[2]), down)
+				by[0] = side[0]
+				by[1] = one+down[1]
+				by[2] = side[2]
+				stopped = true
+				landed = true
+			}
+		}
+	}
+	if sneak&&was&&!p.in_fluid&&!_ground(c, p.pos+_v(by[0],zero,by[2]), n.ratio(6,10)) {
+		by[0] = zero
+		by[2] = zero
+	}
+	p.pos = p.pos+_v(by[0],by[1],by[2])
+	p.velocity = _v(velocity.x, stopped ? zero : vy, velocity.z)
+	p.grounded = landed||p.velocity.y<=zero&&_ground(c, p.pos, n.from_steps(64))
+	p.fall_from = !was&&p.grounded&&!p.in_fluid ? -vy : zero
+}
