@@ -21,6 +21,9 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Player mods: manifests, versions, trust, load order, conflicts, merge patches | `engine/fledge/mods.fdg`; `engine/mods/Mods.{h,cpp}` holds the result for the client | `engine/mods/Ed25519.{h,cpp}` and the rules of `Mods.cpp` |
 | MessagePack | `engine/fledge/msgpack.fdg` | `engine/meta/MsgPack.cpp` |
 | Ways in three dimensions: cheapest, with free turns, over regions, fields of costs, lines, straightening | package `navigation` of Fledge, `engine/fledge/space_ways.fdg`, `SpaceWays.h` | `SparseVolumeHierarchy.h`, `SparseVolumeFlowField.h`, `SparseVolumeAnyAngle.h` and the search of `VolumeNavigation.h` in `engine/nav` |
+| Ways through any graph: the cheapest, costs from everywhere to goals, long ways over groups, a graph that stays and is read again where the world has changed. **Moved, waits for its callers** (caves, a match) | `engine/fledge/graph_ways.fdg`, in a match `engine/fledge/game/graph_search.fdg` | `GraphSearch.h`, `GraphHierarchy.h`, `GraphRegionCache.h` in `engine/nav`, which go with the last C++ that includes them |
+| Ways through air and water: a box of cells from boxes, lines, the cheapest way with few turns, with joins. **Moved, waits for its callers** (`nemilib/bots/VolumeNav.h`) | `engine/fledge/air_ways.fdg` | `engine/nav/VolumeNavigation.h` |
+| The navigation of a match: grid of the map, links, ways over regions, questions for ways. **Moved, waits for the switch of the game layer** | `engine/fledge/game/map_grid.fdg`, `grid_links.fdg`, `composite_planner.fdg`, `path_request_queue.fdg`; what they leave out (cancel, hurry) is in `navigation/queue` | `MapGrid.h`, `GridLinks.h`, `CompositePlanner.h`, `PathRequestQueue.h` in `engine/nav` |
 | Ways over a sphere: cheapest, with a coarse search first, fields of costs, straight walks, straightening, round routes, coarser spheres | package `navigation` of Fledge, `engine/fledge/sphere_tables.fdg` for the kernels (`tests/fledge/kernels/cells.fdg`, `sphere_walks.fdg`) | `SphereNavigation.h`, `SphereNavigationLod.h`, `SphereRoute.h`, `GpuSphereNavigation.h` in `engine/nav` |
 | Ways over the cells of the map grid, flat or on bodies in space: possible steps, room, straight lines, cheapest ways in parts, long ways over tiles, fields of costs, tables for the GPU | `engine/fledge/map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`, `map_tables.fdg`, `MapWays.h` | `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`, `CellRouteGraph.h`, `GridStepMasks.h`, `GpuCellSearch.h` in `engine/nav`, `engine/game/MapHpaSphere.cpp` |
 | Hashes (BLAKE2b, SHA-512), hidden bytes (XChaCha20-Poly1305), signatures (Ed25519) | `engine/fledge/blake.fdg`, `sealing.fdg`, `signing.fdg`, `Secrets.h` | `third_party/monocypher`, SHA-512 and base64 of `engine/mods/Ed25519.cpp` |
@@ -148,6 +151,37 @@ and receipt as with the C++. One difference: the kernels of a mask are made once
 processor keeps; `StrataPortableRender.cpp` has the buffers, the models and the receipts. `strata_debug.fdg` draws clusters as boxes, edges and
 triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 more models with 116,000 prepared draws gave the same bits.
 
+## Ready, waits for its callers
+
+The code is in Fledge and gives what the C++ gives (the digests in the tests of the modules are those of the C++); the C++ stays until nobody includes it.
+`python3 tools/fledge/module_tests.py` runs these tests.
+
+- `engine/core/Fixed.h`: `real.fdg`, `game/num.fdg`, `game/vec.fdg`
+- `engine/core/Fixed.cpp`: `real.fdg`
+- `engine/core/FixedMath.h`: `real.fdg`
+- `engine/core/FixedMath.cpp`: `real.fdg`
+- `engine/core/FixedInterpolation.h`: `eases.fdg`
+- `engine/core/CurveKernels.h`: `eases.fdg`
+- `engine/core/FixedQuaternion.h`: `quaternions.fdg`
+- `engine/core/SweptShapes.h`: `game/swept_shapes.fdg`
+- `engine/core/SnapshotDelta.h`: `snapshot_delta.fdg`
+- `engine/core/SceneRows.h`: `scene_rows.fdg`
+- `engine/core/progression/Progression.h`: `drawing_lots.fdg`
+- `engine/core/progression/Loot.h`: `drawing_lots.fdg`
+- `engine/core/HashPrimitives.h`: `hashes.fdg`
+- `engine/core/HotReload.h`: `staged_value.fdg`
+- `engine/core/UserData.h`: `user_folder.fdg`
+- `engine/core/ApiVersion.h`: `api_version.fdg`
+- `engine/core/Random.h`: `game/chance.fdg`
+- `engine/core/NumericMode.h`: `game/num.fdg` (`feature("float")`)
+- `engine/core/GraphSupportCache.h`: `support_graph.fdg`
+- `engine/core/GraphPowerAllocation.h`: `support_graph.fdg`
+- `engine/core/Graphs.h`: package `graphs`
+- `engine/core/ExactNumber.h`: `$"{v}"` has the same digits; it ends whole numbers with `.0` and writes large ones without an exponent
+- `engine/core/Indirect.h`: nothing, it only keeps headers small
+- `engine/nav/NavMesh.h`: `game/nav_mesh.fdg` (sums of `game/nav_trials.fdg`)
+- `engine/nav/OffMeshLinks.h`: `game/off_mesh_links.fdg` (as before; saving a `LinkTraversal` goes with the archive of `engine/mechanics`)
+
 ## Slower than the C++ was
 
 To speed up when all has moved. Times are C++ / Fledge.
@@ -163,4 +197,5 @@ To speed up when all has moved. Times are C++ / Fledge.
 - Boxes of whole numbers asked from C++ (`BoxIndex`), 20 / 256 / 4000 boxes: a point 26 / 74 / 304 ns before, 256 / 309 / 678 ns now; 20 boxes built 4.4 / 43 us; a box moved
   111 / 237 / 105 ns before, 286 / 712 / 3435 ns now. Most of it is the way across, which goes with the callers. A segment 405 / 2086 / 15476 before, 493 / 1476 / 8905 ns now.
 - Editing together: a document crosses as text and is read again after each change of it.
+- Navigation mesh in a match: each question for a path writes the lists of rectangles and ways of the whole mesh anew (`_search` of `game/nav_mesh.fdg`); not measured.
 - STRATA: one choice of clusters with all calls of a test device 13 / 16 us (gcc -O1 on both sides, with the cost of the test itself).
