@@ -6,6 +6,7 @@
 // simulation, is not on a per-frame path and is dominated by the simulation step it watches (docs/playtest.md).
 #include "Playtest.h"
 #include <algorithm>
+#include <bit>
 #include <span>
 #include "../sim/CommonComponents.h"
 #include "../fledge/Call.h"
@@ -75,7 +76,7 @@ void Observer::begin(Simulation& sim) {
         s.slot = p.slot; s.team = p.team; s.name = p.name; s.alive = p.alive;
         s.passive = contains(cfg_.passiveSlots, p.slot);
         players_.push_back(s);
-        nemi_fdg_PlaytestWatch w{}; w.progress = w.command = sim.tick();
+        Watch w; w.progress = w.command = sim.tick();
         watch_.push_back(w);
     }
     Json in;
@@ -128,7 +129,7 @@ void Observer::sample(Simulation& sim) {
         if (const auto* p = sim.player(s.slot)) s.alive = p->alive;
         s.objectsPeak = std::max(s.objectsPeak, owned[i]);
         s.objectsFinal = owned[i];
-        w = nemi_fdg_playtest_look(w, int32_t(owned[i]), tick, tickRate_, cfg_.deadEndSeconds, cfg_.idleSeconds, s.alive && !s.passive);
+        w = std::bit_cast<Watch>(nemi_fdg_playtest_look(std::bit_cast<PlaytestWatch>(w), int32_t(owned[i]), tick, tickRate_, cfg_.deadEndSeconds, cfg_.idleSeconds, s.alive && !s.passive));
         if (w.found & 1) tell(sim, IncidentKind::DeadEnd, s.slot, text(nemi_fdg_playtest_dead_end_text(given(s.name), double(tick - w.progress) / tickRate_, w.objects)));
         if (w.found & 2) tell(sim, IncidentKind::Idle, s.slot, text(nemi_fdg_playtest_idle_text(given(s.name), double(tick - w.command) / tickRate_)));
     }
@@ -154,18 +155,17 @@ void Observer::sampleStuck(Simulation& sim) {
         for (size_t i = 1; i < 5; ++i) rows.push_back(row[i].toDouble());
     }
     std::vector<uint8_t> stuck(ids.size());
-    const nemi_fdg_PlaytestLimits limits{uint32_t(cfg_.stuckSeconds * tickRate_), cfg_.stuckDistance, cfg_.stuckArriveRadius};
+    const PlaytestLimits limits{uint32_t(cfg_.stuckSeconds * tickRate_), cfg_.stuckDistance, cfg_.stuckArriveRadius};
     const auto now = nemi_fdg_playtest_follow(items(std::span(movers_)), items(std::span(ids)), items(std::span(rows)), sim.tick(), limits, items(std::span(stuck)));
-    movers_.assign(now.ptr, now.ptr + now.len);
+    static_assert(sizeof(Mover) == sizeof(PlaytestMover));
+    movers_ = copiedAs<Mover>(now);
     std::vector<size_t> hits;
     std::vector<double> spots;
     for (size_t i = 0; i < ids.size(); ++i)
         if (stuck[i]) { hits.push_back(i); spots.insert(spots.end(), {rows[4 * i], rows[4 * i + 1]}); }
     if (hits.empty()) return;
     const World& world = static_cast<const Simulation&>(sim).world();
-    const auto groups = nemi_fdg_playtest_groups(items(std::span(spots)), std::max(1.0, cfg_.stuckClusterCell));
-    for (int64_t i = 0; i < groups.len; ++i) {   // one incident per cluster cell
-        const auto& group = groups.ptr[i];
+    for (const PlaytestStuck& group : copiedAs<PlaytestStuck>(nemi_fdg_playtest_groups(items(std::span(spots)), std::max(1.0, cfg_.stuckClusterCell)))) {   // one incident per cluster cell
         const std::pair key{group.cell_x, group.cell_z};
         const auto detail = [&](const Incident& st) { return text(nemi_fdg_playtest_stuck_text(st.count, st.repeats, st.x, st.z, cfg_.stuckSeconds, st.goalX, st.goalZ)); };
         if (auto seen = stuckCells_.find(key); seen != stuckCells_.end() && seen->second < incidents_.size()) {   // same spot again
@@ -240,8 +240,8 @@ int Observer::captureFrame(Simulation& sim, const std::string& label, const Inci
         const auto& rows = terrain_["rows"].items();
         if (wide > 0 && !rows.empty() && int64_t(rows.size()) == terrain_.getInt("h")) for (auto& r : rows) rock.push_back(r.str());
     }
-    nemi_fdg_PlaytestFocus at{};
-    if (focus) at = {true, focus->hasPos, focus->hasGoal, focus->x, focus->z, focus->goalX, focus->goalZ};
+    PlaytestFocus at{};
+    if (focus) at = {focus->x, focus->z, focus->goalX, focus->goalZ, true, focus->hasPos, focus->hasGoal};
     std::vector<uint8_t> px(size_t(view.width) * size_t(view.height) * 4);
     nemi_fdg_playtest_draw(items(std::span(px)), view, GivenTexts(rock), wide, items(std::span(spots)), items(std::span(owners)), at);
     Frame f;

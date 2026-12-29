@@ -12,7 +12,6 @@
 #include <string>
 #include <vector>
 #include "../data/Json.h"
-#include "../fledge/generated/nemi_fdg.h"
 #include "../sim/Simulation.h"
 
 namespace nemi::playtest {
@@ -101,6 +100,10 @@ public:
     Json toJson(const Simulation& sim, const std::string& framePrefix) const;
 
 private:
+    // As in engine/fledge/playtest_watch.fdg.
+    struct Mover { int64_t id = 0; double x = 0, z = 0; int64_t since = 0; bool told = false; };
+    struct Watch { int64_t progress = 0, command = 0; int32_t objects = 0, found = 0; bool deadEnd = false, idle = false; };
+
     void sample(Simulation& sim);
     void sampleStuck(Simulation& sim);
     void tell(Simulation& sim, IncidentKind kind, uint8_t player, std::string detail);
@@ -116,8 +119,8 @@ private:
     std::vector<Incident> incidents_;
     std::vector<Frame> frames_;
     std::vector<PlayerStats> players_;
-    std::vector<nemi_fdg_PlaytestWatch> watch_;
-    std::vector<nemi_fdg_PlaytestMover> movers_;
+    std::vector<Watch> watch_;
+    std::vector<Mover> movers_;
     std::map<std::pair<int64_t, int64_t>, size_t> stuckCells_;   // cluster cell -> incident index (repeats merge)
     size_t commandCursor_ = 0;
     uint32_t lastActivityTick_ = 0, nextTimeline_ = 0;
