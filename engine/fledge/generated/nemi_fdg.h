@@ -5488,6 +5488,157 @@ FL_STATIC_ASSERT(offsetof(PostRan, traced_ready) == 46);
 FL_STATIC_ASSERT(offsetof(PostRan, hybrid) == 47);
 FL_STATIC_ASSERT(offsetof(PostRan, mirror_behind) == 48);
 FL_STATIC_ASSERT(offsetof(PostRan, has_foreign) == 49);
+typedef struct RayQuality { float scale; int32_t bounces; int32_t passes; int32_t samples; float rough; bool full; bool shadows; } RayQuality; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(RayQuality) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(RayQuality) == 4);
+FL_STATIC_ASSERT(offsetof(RayQuality, scale) == 0);
+FL_STATIC_ASSERT(offsetof(RayQuality, bounces) == 4);
+FL_STATIC_ASSERT(offsetof(RayQuality, passes) == 8);
+FL_STATIC_ASSERT(offsetof(RayQuality, samples) == 12);
+FL_STATIC_ASSERT(offsetof(RayQuality, rough) == 16);
+FL_STATIC_ASSERT(offsetof(RayQuality, full) == 20);
+FL_STATIC_ASSERT(offsetof(RayQuality, shadows) == 21);
+typedef struct RayState { double smooth; RayQuality asked; RayQuality now; int32_t level; int32_t slow; int32_t quick; int32_t since_change; int32_t penalty; int32_t changes; int32_t last_up; int32_t tier; bool started; bool locked; } RayState; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(RayState) == 96);
+FL_STATIC_ASSERT(FL_ALIGNOF(RayState) == 8);
+FL_STATIC_ASSERT(offsetof(RayState, smooth) == 0);
+FL_STATIC_ASSERT(offsetof(RayState, asked) == 8);
+FL_STATIC_ASSERT(offsetof(RayState, now) == 32);
+FL_STATIC_ASSERT(offsetof(RayState, level) == 56);
+FL_STATIC_ASSERT(offsetof(RayState, slow) == 60);
+FL_STATIC_ASSERT(offsetof(RayState, quick) == 64);
+FL_STATIC_ASSERT(offsetof(RayState, since_change) == 68);
+FL_STATIC_ASSERT(offsetof(RayState, penalty) == 72);
+FL_STATIC_ASSERT(offsetof(RayState, changes) == 76);
+FL_STATIC_ASSERT(offsetof(RayState, last_up) == 80);
+FL_STATIC_ASSERT(offsetof(RayState, tier) == 84);
+FL_STATIC_ASSERT(offsetof(RayState, started) == 88);
+FL_STATIC_ASSERT(offsetof(RayState, locked) == 89);
+typedef struct TracedGovernor { RayState state; uint64_t seen_view; uint64_t seen_frame; bool known; } TracedGovernor; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TracedGovernor) == 120);
+FL_STATIC_ASSERT(FL_ALIGNOF(TracedGovernor) == 8);
+FL_STATIC_ASSERT(offsetof(TracedGovernor, state) == 0);
+FL_STATIC_ASSERT(offsetof(TracedGovernor, seen_view) == 96);
+FL_STATIC_ASSERT(offsetof(TracedGovernor, seen_frame) == 104);
+FL_STATIC_ASSERT(offsetof(TracedGovernor, known) == 112);
+typedef struct TracedTimes { uint64_t view; uint64_t frame; double view_ms; double frame_ms; int32_t tier; bool has_view; bool has_frame; bool full; } TracedTimes; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TracedTimes) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(TracedTimes) == 8);
+FL_STATIC_ASSERT(offsetof(TracedTimes, view) == 0);
+FL_STATIC_ASSERT(offsetof(TracedTimes, frame) == 8);
+FL_STATIC_ASSERT(offsetof(TracedTimes, view_ms) == 16);
+FL_STATIC_ASSERT(offsetof(TracedTimes, frame_ms) == 24);
+FL_STATIC_ASSERT(offsetof(TracedTimes, tier) == 32);
+FL_STATIC_ASSERT(offsetof(TracedTimes, has_view) == 36);
+FL_STATIC_ASSERT(offsetof(TracedTimes, has_frame) == 37);
+FL_STATIC_ASSERT(offsetof(TracedTimes, full) == 38);
+typedef struct TracedPaths { float share; float length; } TracedPaths; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TracedPaths) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(TracedPaths) == 4);
+FL_STATIC_ASSERT(offsetof(TracedPaths, share) == 0);
+FL_STATIC_ASSERT(offsetof(TracedPaths, length) == 4);
+typedef struct TracedEye { int64_t frame; vec3 at; vec3 ahead; int32_t light; int32_t distances; int32_t first; int32_t second; int32_t width; int32_t height; int32_t now; bool valid; bool smooth; } TracedEye; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TracedEye) == 64);
+FL_STATIC_ASSERT(FL_ALIGNOF(TracedEye) == 8);
+FL_STATIC_ASSERT(offsetof(TracedEye, frame) == 0);
+FL_STATIC_ASSERT(offsetof(TracedEye, at) == 8);
+FL_STATIC_ASSERT(offsetof(TracedEye, ahead) == 20);
+FL_STATIC_ASSERT(offsetof(TracedEye, light) == 32);
+FL_STATIC_ASSERT(offsetof(TracedEye, distances) == 36);
+FL_STATIC_ASSERT(offsetof(TracedEye, first) == 40);
+FL_STATIC_ASSERT(offsetof(TracedEye, second) == 44);
+FL_STATIC_ASSERT(offsetof(TracedEye, width) == 48);
+FL_STATIC_ASSERT(offsetof(TracedEye, height) == 52);
+FL_STATIC_ASSERT(offsetof(TracedEye, now) == 56);
+FL_STATIC_ASSERT(offsetof(TracedEye, valid) == 60);
+FL_STATIC_ASSERT(offsetof(TracedEye, smooth) == 61);
+typedef struct TracedDrawn { TracedEye eye; int32_t picture; int32_t width; int32_t height; int32_t samples; int32_t bounces; int32_t asked_bounces; int32_t smooth_passes; int32_t kernels; int32_t lights; bool kept; bool anew; bool scene; bool traced; bool mixed; bool together; bool smoothed; bool reset; bool falls_back; bool glass; bool corners; bool shadows; } TracedDrawn; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TracedDrawn) == 112);
+FL_STATIC_ASSERT(FL_ALIGNOF(TracedDrawn) == 8);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, eye) == 0);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, picture) == 64);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, width) == 68);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, height) == 72);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, samples) == 76);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, bounces) == 80);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, asked_bounces) == 84);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, smooth_passes) == 88);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, kernels) == 92);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, lights) == 96);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, kept) == 100);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, anew) == 101);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, scene) == 102);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, traced) == 103);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, mixed) == 104);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, together) == 105);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, smoothed) == 106);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, reset) == 107);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, falls_back) == 108);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, glass) == 109);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, corners) == 110);
+FL_STATIC_ASSERT(offsetof(TracedDrawn, shadows) == 111);
+typedef struct TracedAsk { vec3 sun; float sun_strength; vec3 sun_colour; vec3 sky; vec3 ground; vec3 fog; float fog_density; float distance; float corner_radius; int32_t picture; int32_t depth; int32_t surface; int32_t surface_width; int32_t surface_height; int32_t weight; int32_t around; int32_t shine_width; int32_t shine_height; int32_t turn; bool governor_off; bool device_off; bool fresh; bool available; bool full; bool screen; } TracedAsk; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TracedAsk) == 124);
+FL_STATIC_ASSERT(FL_ALIGNOF(TracedAsk) == 4);
+FL_STATIC_ASSERT(offsetof(TracedAsk, sun) == 0);
+FL_STATIC_ASSERT(offsetof(TracedAsk, sun_strength) == 12);
+FL_STATIC_ASSERT(offsetof(TracedAsk, sun_colour) == 16);
+FL_STATIC_ASSERT(offsetof(TracedAsk, sky) == 28);
+FL_STATIC_ASSERT(offsetof(TracedAsk, ground) == 40);
+FL_STATIC_ASSERT(offsetof(TracedAsk, fog) == 52);
+FL_STATIC_ASSERT(offsetof(TracedAsk, fog_density) == 64);
+FL_STATIC_ASSERT(offsetof(TracedAsk, distance) == 68);
+FL_STATIC_ASSERT(offsetof(TracedAsk, corner_radius) == 72);
+FL_STATIC_ASSERT(offsetof(TracedAsk, picture) == 76);
+FL_STATIC_ASSERT(offsetof(TracedAsk, depth) == 80);
+FL_STATIC_ASSERT(offsetof(TracedAsk, surface) == 84);
+FL_STATIC_ASSERT(offsetof(TracedAsk, surface_width) == 88);
+FL_STATIC_ASSERT(offsetof(TracedAsk, surface_height) == 92);
+FL_STATIC_ASSERT(offsetof(TracedAsk, weight) == 96);
+FL_STATIC_ASSERT(offsetof(TracedAsk, around) == 100);
+FL_STATIC_ASSERT(offsetof(TracedAsk, shine_width) == 104);
+FL_STATIC_ASSERT(offsetof(TracedAsk, shine_height) == 108);
+FL_STATIC_ASSERT(offsetof(TracedAsk, turn) == 112);
+FL_STATIC_ASSERT(offsetof(TracedAsk, governor_off) == 116);
+FL_STATIC_ASSERT(offsetof(TracedAsk, device_off) == 117);
+FL_STATIC_ASSERT(offsetof(TracedAsk, fresh) == 118);
+FL_STATIC_ASSERT(offsetof(TracedAsk, available) == 119);
+FL_STATIC_ASSERT(offsetof(TracedAsk, full) == 120);
+FL_STATIC_ASSERT(offsetof(TracedAsk, screen) == 121);
+typedef struct MirrorScene { int64_t things_count; int64_t materials_count; int32_t top; int32_t materials; int32_t things; int32_t table; int32_t around; int32_t light_picture; int32_t glow_picture; int32_t probe_picture; int32_t depth; int32_t surface; int32_t screen; int32_t colour; int32_t distances; float turn; float strength; bool lights; bool glow; bool probes; } MirrorScene; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(MirrorScene) == 80);
+FL_STATIC_ASSERT(FL_ALIGNOF(MirrorScene) == 8);
+FL_STATIC_ASSERT(offsetof(MirrorScene, things_count) == 0);
+FL_STATIC_ASSERT(offsetof(MirrorScene, materials_count) == 8);
+FL_STATIC_ASSERT(offsetof(MirrorScene, top) == 16);
+FL_STATIC_ASSERT(offsetof(MirrorScene, materials) == 20);
+FL_STATIC_ASSERT(offsetof(MirrorScene, things) == 24);
+FL_STATIC_ASSERT(offsetof(MirrorScene, table) == 28);
+FL_STATIC_ASSERT(offsetof(MirrorScene, around) == 32);
+FL_STATIC_ASSERT(offsetof(MirrorScene, light_picture) == 36);
+FL_STATIC_ASSERT(offsetof(MirrorScene, glow_picture) == 40);
+FL_STATIC_ASSERT(offsetof(MirrorScene, probe_picture) == 44);
+FL_STATIC_ASSERT(offsetof(MirrorScene, depth) == 48);
+FL_STATIC_ASSERT(offsetof(MirrorScene, surface) == 52);
+FL_STATIC_ASSERT(offsetof(MirrorScene, screen) == 56);
+FL_STATIC_ASSERT(offsetof(MirrorScene, colour) == 60);
+FL_STATIC_ASSERT(offsetof(MirrorScene, distances) == 64);
+FL_STATIC_ASSERT(offsetof(MirrorScene, turn) == 68);
+FL_STATIC_ASSERT(offsetof(MirrorScene, strength) == 72);
+FL_STATIC_ASSERT(offsetof(MirrorScene, lights) == 76);
+FL_STATIC_ASSERT(offsetof(MirrorScene, glow) == 77);
+FL_STATIC_ASSERT(offsetof(MirrorScene, probes) == 78);
+typedef struct MirrorGrid { int64_t x; int64_t y; int64_t z; int64_t lights; int64_t cells; vec3 origin; vec3 cell; float bounded; } MirrorGrid; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(MirrorGrid) == 72);
+FL_STATIC_ASSERT(FL_ALIGNOF(MirrorGrid) == 8);
+FL_STATIC_ASSERT(offsetof(MirrorGrid, x) == 0);
+FL_STATIC_ASSERT(offsetof(MirrorGrid, y) == 8);
+FL_STATIC_ASSERT(offsetof(MirrorGrid, z) == 16);
+FL_STATIC_ASSERT(offsetof(MirrorGrid, lights) == 24);
+FL_STATIC_ASSERT(offsetof(MirrorGrid, cells) == 32);
+FL_STATIC_ASSERT(offsetof(MirrorGrid, origin) == 40);
+FL_STATIC_ASSERT(offsetof(MirrorGrid, cell) == 52);
+FL_STATIC_ASSERT(offsetof(MirrorGrid, bounded) == 64);
 typedef struct PostEnded { bool smaa; bool fxaa; bool larger; } PostEnded; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PostEnded) == 3);
 FL_STATIC_ASSERT(FL_ALIGNOF(PostEnded) == 1);
@@ -7391,32 +7542,6 @@ FL_STATIC_ASSERT(offsetof(QualityState, gain_wanted) == 174);
 FL_STATIC_ASSERT(offsetof(QualityState, gain_known) == 175);
 FL_STATIC_ASSERT(offsetof(QualityState, last_down) == 176);
 FL_STATIC_ASSERT(offsetof(QualityState, restoring) == 177);
-typedef struct RayQuality { float scale; int32_t bounces; int32_t passes; int32_t samples; float rough; bool full; bool shadows; } RayQuality; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(RayQuality) == 24);
-FL_STATIC_ASSERT(FL_ALIGNOF(RayQuality) == 4);
-FL_STATIC_ASSERT(offsetof(RayQuality, scale) == 0);
-FL_STATIC_ASSERT(offsetof(RayQuality, bounces) == 4);
-FL_STATIC_ASSERT(offsetof(RayQuality, passes) == 8);
-FL_STATIC_ASSERT(offsetof(RayQuality, samples) == 12);
-FL_STATIC_ASSERT(offsetof(RayQuality, rough) == 16);
-FL_STATIC_ASSERT(offsetof(RayQuality, full) == 20);
-FL_STATIC_ASSERT(offsetof(RayQuality, shadows) == 21);
-typedef struct RayState { double smooth; RayQuality asked; RayQuality now; int32_t level; int32_t slow; int32_t quick; int32_t since_change; int32_t penalty; int32_t changes; int32_t last_up; int32_t tier; bool started; bool locked; } RayState; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(RayState) == 96);
-FL_STATIC_ASSERT(FL_ALIGNOF(RayState) == 8);
-FL_STATIC_ASSERT(offsetof(RayState, smooth) == 0);
-FL_STATIC_ASSERT(offsetof(RayState, asked) == 8);
-FL_STATIC_ASSERT(offsetof(RayState, now) == 32);
-FL_STATIC_ASSERT(offsetof(RayState, level) == 56);
-FL_STATIC_ASSERT(offsetof(RayState, slow) == 60);
-FL_STATIC_ASSERT(offsetof(RayState, quick) == 64);
-FL_STATIC_ASSERT(offsetof(RayState, since_change) == 68);
-FL_STATIC_ASSERT(offsetof(RayState, penalty) == 72);
-FL_STATIC_ASSERT(offsetof(RayState, changes) == 76);
-FL_STATIC_ASSERT(offsetof(RayState, last_up) == 80);
-FL_STATIC_ASSERT(offsetof(RayState, tier) == 84);
-FL_STATIC_ASSERT(offsetof(RayState, started) == 88);
-FL_STATIC_ASSERT(offsetof(RayState, locked) == 89);
 typedef struct LensAt { float blur; float sharp; } LensAt; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(LensAt) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(LensAt) == 4);
@@ -10761,40 +10886,6 @@ FL_STATIC_ASSERT(offsetof(MirrorView, falls_back) == 152);
 FL_STATIC_ASSERT(offsetof(MirrorView, glass) == 153);
 FL_STATIC_ASSERT(offsetof(MirrorView, luma) == 154);
 FL_STATIC_ASSERT(offsetof(MirrorView, names) == 155);
-typedef struct MirrorScene { int64_t things_count; int64_t materials_count; int32_t top; int32_t materials; int32_t things; int32_t table; int32_t around; int32_t light_picture; int32_t glow_picture; int32_t probe_picture; int32_t depth; int32_t surface; int32_t screen; int32_t colour; int32_t distances; float turn; float strength; bool lights; bool glow; bool probes; } MirrorScene; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(MirrorScene) == 80);
-FL_STATIC_ASSERT(FL_ALIGNOF(MirrorScene) == 8);
-FL_STATIC_ASSERT(offsetof(MirrorScene, things_count) == 0);
-FL_STATIC_ASSERT(offsetof(MirrorScene, materials_count) == 8);
-FL_STATIC_ASSERT(offsetof(MirrorScene, top) == 16);
-FL_STATIC_ASSERT(offsetof(MirrorScene, materials) == 20);
-FL_STATIC_ASSERT(offsetof(MirrorScene, things) == 24);
-FL_STATIC_ASSERT(offsetof(MirrorScene, table) == 28);
-FL_STATIC_ASSERT(offsetof(MirrorScene, around) == 32);
-FL_STATIC_ASSERT(offsetof(MirrorScene, light_picture) == 36);
-FL_STATIC_ASSERT(offsetof(MirrorScene, glow_picture) == 40);
-FL_STATIC_ASSERT(offsetof(MirrorScene, probe_picture) == 44);
-FL_STATIC_ASSERT(offsetof(MirrorScene, depth) == 48);
-FL_STATIC_ASSERT(offsetof(MirrorScene, surface) == 52);
-FL_STATIC_ASSERT(offsetof(MirrorScene, screen) == 56);
-FL_STATIC_ASSERT(offsetof(MirrorScene, colour) == 60);
-FL_STATIC_ASSERT(offsetof(MirrorScene, distances) == 64);
-FL_STATIC_ASSERT(offsetof(MirrorScene, turn) == 68);
-FL_STATIC_ASSERT(offsetof(MirrorScene, strength) == 72);
-FL_STATIC_ASSERT(offsetof(MirrorScene, lights) == 76);
-FL_STATIC_ASSERT(offsetof(MirrorScene, glow) == 77);
-FL_STATIC_ASSERT(offsetof(MirrorScene, probes) == 78);
-typedef struct MirrorGrid { int64_t x; int64_t y; int64_t z; int64_t lights; int64_t cells; vec3 origin; vec3 cell; float bounded; } MirrorGrid; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(MirrorGrid) == 72);
-FL_STATIC_ASSERT(FL_ALIGNOF(MirrorGrid) == 8);
-FL_STATIC_ASSERT(offsetof(MirrorGrid, x) == 0);
-FL_STATIC_ASSERT(offsetof(MirrorGrid, y) == 8);
-FL_STATIC_ASSERT(offsetof(MirrorGrid, z) == 16);
-FL_STATIC_ASSERT(offsetof(MirrorGrid, lights) == 24);
-FL_STATIC_ASSERT(offsetof(MirrorGrid, cells) == 32);
-FL_STATIC_ASSERT(offsetof(MirrorGrid, origin) == 40);
-FL_STATIC_ASSERT(offsetof(MirrorGrid, cell) == 52);
-FL_STATIC_ASSERT(offsetof(MirrorGrid, bounded) == 64);
 typedef struct SmoothDone { int32_t picture; int32_t passes; int32_t wrong; } SmoothDone; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(SmoothDone) == 12);
 FL_STATIC_ASSERT(FL_ALIGNOF(SmoothDone) == 4);
@@ -20679,6 +20770,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_More_str__void) == FL_ALIGNOF(void *));
 typedef struct { ScenePiece *ptr; int64_t len; } fl_arr_ScenePiece;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ScenePiece) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_int_str__void
+#define FL_TYPE_fl_fn_int_str__void
+typedef struct { void (*fn)(void *ctx, int32_t, fl_str); void *ctx; } fl_fn_int_str__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_str__void) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_fn_str_bool__int
 #define FL_TYPE_fl_fn_str_bool__int
 typedef struct { int32_t (*fn)(void *ctx, fl_str, bool); void *ctx; } fl_fn_str_bool__int;
@@ -20703,11 +20799,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__str) == FL_ALIGNOF(void *));
 #define FL_TYPE_fl_fn_int__str
 typedef struct { fl_str (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__str;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__str) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_int_str__void
-#define FL_TYPE_fl_fn_int_str__void
-typedef struct { void (*fn)(void *ctx, int32_t, fl_str); void *ctx; } fl_fn_int_str__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_str__void) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_fn_int_str_str__void
 #define FL_TYPE_fl_fn_int_str_str__void
@@ -26925,6 +27016,9 @@ EyeSeen nemi_fdg_eye_look(void *door, fl_arr_long rows, fl_arr_int pipelines, Dr
 LensDrawn nemi_fdg_lens_blur(void *door, fl_arr_long rows, fl_arr_int pipelines, DrawnWith w, LensView v, LensSettings l, PassView s, LensFrame a, LensEye before, LensGovernor old, fl_arr_int drawn, fl_fn_int__bool program);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_effect_told(PostRan r, fl_arr_int pipelines, int32_t kind, fl_arr_f32 v, bool on, int32_t least, bool has_text, fl_str traced, fl_str foreign, fl_arr_bool a9);
+TracedGovernor nemi_fdg_traced_govern(TracedGovernor before, fl_arr_f32 v, TracedTimes t);
+TracedPaths nemi_fdg_traced_paths(fl_arr_u8 points, int64_t count);
+TracedDrawn nemi_fdg_traced(void *door, fl_arr_long rows, fl_arr_int pipelines, DrawnWith w, fl_arr_f32 v, fl_arr_f32 mirror_numbers, PassView s, TracedAsk a, TracedEye eye, fl_arr_f32 view, fl_arr_f32 before, fl_arr_f32 before_inverse, MirrorScene scene, fl_arr_f32 raster, fl_arr_f32 glow, fl_arr_f32 probes, MirrorGrid grid, fl_arr_u32 lights, fl_arr_u32 cells, fl_arr_u32 order, fl_arr_u32 buffers, fl_arr_long mirror, fl_arr_int kernels, fl_arr_int smooth, fl_arr_int drawn, fl_str why, fl_fn_int__bool program, fl_fn_int__bool open, fl_fn_int_str__void say);
 PostEnded nemi_fdg_post_finish(void *door, fl_arr_long rows, fl_arr_int pipelines, DrawnWith w, OutPass to, PostEnding e, int32_t pipeline, fl_arr_f32 numbers, fl_arr_int textures, fl_arr_f32 smaa, fl_arr_f32 fxaa, fl_arr_f32 fsr, fl_arr_int drawn);
 bool nemi_fdg_texture_block(Format format, fl_arr_u8 data, fl_arr_u8 a2);
 bool nemi_fdg_texture_picture(Format format, fl_arr_u8 data, int32_t width, int32_t height, bool solid, fl_arr_u8 a5);
