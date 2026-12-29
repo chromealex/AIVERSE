@@ -1,12 +1,17 @@
 // People that are put together from several skeletons and what actors do (engine/character/vivid, engine/actor).
+use building_route
 use decimate
-use face_mix
 use face_card
+use face_mix
 use face_routes
 use face_shapes
 use flights
 use follow_rig
 use game_data
+use gpu
+use house_panes
+use lift_frames
+use lift_passage
 use match_config
 use match_map
 use match_people
@@ -23,8 +28,8 @@ use real
 use region_book
 use region_owners
 use region_rest
+use room_sight
 use rules_doc
-use gpu
 use sculpt_draw
 use sculpt_ids
 use sculpt_sent
@@ -386,3 +391,52 @@ fn _edits_book(texts: [u8], spots: [game_data.TextSpot]) -> rules_doc.Book[real.
 @export(nemi_fdg_people_show_levels) fn people_show_levels(points: [decimate.Point], corners: [int], parts: [people_show.LevelPart], made_part: fn(int, int), made_level: fn(int, int, bool)) -> [int] = people_show.levels(points, corners, parts, made_part, made_level)
 @export(nemi_fdg_people_show_bytes) fn people_show_bytes(pairs: [u64]) -> u64 = people_show.bytes(pairs)
 @export(nemi_fdg_people_show_room) fn people_show_room(waiting, most, held, next, limit: u64) -> bool = people_show.room(waiting, most, held, next, limit)
+
+// The moving parts of buildings, their lifts and stairs, and what one sees inside (engine/buildings/BuildingBoxes.h, BuildingLiftCommandWire.h).
+@export(nemi_fdg_house_spots) fn house_spots(site: [real.Fix], turn: int, wide, deep: f32, from: [f32], out: [real.Fix]) { house_panes.spots(site, turn, wide, deep, from, out) }
+@export(nemi_fdg_house_spots_float) fn house_spots_float(site: [real.Float], turn: int, wide, deep: f32, from: [f32], out: [real.Float]) { house_panes.spots(site, turn, wide, deep, from, out) }
+@export(nemi_fdg_house_boxes) fn house_boxes(site: [real.Fix], turn: int, wide, deep: f32, from: [f32], out: [real.Fix]) { house_panes.boxes(site, turn, wide, deep, from, out) }
+@export(nemi_fdg_house_boxes_float) fn house_boxes_float(site: [real.Float], turn: int, wide, deep: f32, from: [f32], out: [real.Float]) { house_panes.boxes(site, turn, wide, deep, from, out) }
+@export(nemi_fdg_house_halves) fn house_halves(b: [real.Fix], share: int, rises: bool, out: [real.Fix]) { house_panes.halves(b, share, rises, out) }
+@export(nemi_fdg_house_halves_float) fn house_halves_float(b: [real.Float], share: int, rises: bool, out: [real.Float]) { house_panes.halves(b, share, rises, out) }
+@export(nemi_fdg_house_slab) fn house_slab(b: [real.Fix], share: int, out: [real.Fix]) { house_panes.slab(b, share, out) }
+@export(nemi_fdg_house_slab_float) fn house_slab_float(b: [real.Float], share: int, out: [real.Float]) { house_panes.slab(b, share, out) }
+@export(nemi_fdg_house_lift_doors) fn house_lift_doors(site: [real.Fix], turn: int, wide, deep: f32, x0, x1, front: f32, y: long, out: [real.Fix]) { house_panes.lift_doors(site, turn, wide, deep, x0, x1, front, y, out) }
+@export(nemi_fdg_house_lift_doors_float) fn house_lift_doors_float(site: [real.Float], turn: int, wide, deep: f32, x0, x1, front: f32, y: long, out: [real.Float]) { house_panes.lift_doors(site, turn, wide, deep, x0, x1, front, y, out) }
+@export(nemi_fdg_house_lift_leaves) fn house_lift_leaves(site: [real.Fix], turn: int, wide, deep: f32, x0, x1, front: f32, y: long, open: f32, out: [real.Fix]) { house_panes.lift_leaves(site, turn, wide, deep, x0, x1, front, y, open, out) }
+@export(nemi_fdg_house_lift_leaves_float) fn house_lift_leaves_float(site: [real.Float], turn: int, wide, deep: f32, x0, x1, front: f32, y: long, open: f32, out: [real.Float]) { house_panes.lift_leaves(site, turn, wide, deep, x0, x1, front, y, open, out) }
+@export(nemi_fdg_house_lift_floor) fn house_lift_floor(site: [real.Fix], turn: int, wide, deep: f32, x0, z0, x1, z1, thick: f32, y: long, out: [real.Fix]) { house_panes.lift_floor(site, turn, wide, deep, x0, z0, x1, z1, thick, y, out) }
+@export(nemi_fdg_house_lift_floor_float) fn house_lift_floor_float(site: [real.Float], turn: int, wide, deep: f32, x0, z0, x1, z1, thick: f32, y: long, out: [real.Float]) { house_panes.lift_floor(site, turn, wide, deep, x0, z0, x1, z1, thick, y, out) }
+@export(nemi_fdg_house_landings) fn house_landings(site: [real.Fix], turn: int, wide, deep: f32, room: [f32], out: [real.Fix]) { house_panes.landings(site, turn, wide, deep, room, out) }
+@export(nemi_fdg_house_landings_float) fn house_landings_float(site: [real.Float], turn: int, wide, deep: f32, room: [f32], out: [real.Float]) { house_panes.landings(site, turn, wide, deep, room, out) }
+@export(nemi_fdg_house_shown) fn house_shown(b: [real.Fix], along: int, rises: bool, share: int, spent, most: long, out: [real.Fix]) {
+	b[5] = house_panes.follow(b[5], share, spent, most)
+	house_panes.shown(b, b[3], b[4], b[5], along, rises, out)
+}
+@export(nemi_fdg_house_shown_float) fn house_shown_float(b: [real.Float], along: int, rises: bool, share: int, spent, most: long, out: [real.Float]) {
+	b[5] = house_panes.follow(b[5], share, spent, most)
+	house_panes.shown(b, b[3], b[4], b[5], along, rises, out)
+}
+@export(nemi_fdg_lift_gap) fn lift_gap(one, other: [real.Fix], along: int, out: [real.Fix]) -> bool = lift_passage.gap(one, other, along, out)
+@export(nemi_fdg_lift_gap_float) fn lift_gap_float(one, other: [real.Float], along: int, out: [real.Float]) -> bool = lift_passage.gap(one, other, along, out)
+@export(nemi_fdg_lift_moved) fn lift_moved(from, to: [real.Fix]) -> bool = lift_passage.moved(from, to)
+@export(nemi_fdg_lift_moved_float) fn lift_moved_float(from, to: [real.Float]) -> bool = lift_passage.moved(from, to)
+@export(nemi_fdg_lift_through) fn lift_through(from, to, space: [real.Fix], along: int, list: [real.Fix]) -> bool = lift_passage.slips_through(from, to, space, along, list)
+@export(nemi_fdg_lift_through_float) fn lift_through_float(from, to, space: [real.Float], along: int, list: [real.Float]) -> bool = lift_passage.slips_through(from, to, space, along, list)
+@export(nemi_fdg_lift_hits) fn lift_hits(box, list: [real.Fix]) -> bool = lift_passage.hits(box, list)
+@export(nemi_fdg_lift_hits_float) fn lift_hits_float(box, list: [real.Float]) -> bool = lift_passage.hits(box, list)
+@export(nemi_fdg_lift_carried) fn lift_carried(body, list, loose: [real.Fix]) -> bool = lift_passage.carried(body, list, loose[0])
+@export(nemi_fdg_lift_carried_float) fn lift_carried_float(body, list, loose: [real.Float]) -> bool = lift_passage.carried(body, list, loose[0])
+@export(nemi_fdg_lift_together) fn lift_together(from, to: [real.Fix], groups: [u64]) -> bool = lift_passage.together(from, to, groups)
+@export(nemi_fdg_lift_together_float) fn lift_together_float(from, to: [real.Float], groups: [u64]) -> bool = lift_passage.together(from, to, groups)
+@export(nemi_fdg_lift_collide) fn lift_collide(from, to: [real.Fix], groups: [u64], parts, ends: [real.Fix]) -> bool = lift_passage.collide(from, to, groups, parts, ends)
+@export(nemi_fdg_lift_collide_float) fn lift_collide_float(from, to: [real.Float], groups: [u64], parts, ends: [real.Float]) -> bool = lift_passage.collide(from, to, groups, parts, ends)
+@export(nemi_fdg_building_lift_of) fn building_lift_of(id: str) -> int = building_route.lift_of(id)
+@export(nemi_fdg_house_opening) fn house_opening(kind, side: int, s: [f32], high: f32, out: [f32]) -> bool = house_panes.opening(kind, side, s, high, out)
+@export(nemi_fdg_house_cells) fn house_cells(b: [long], size: long, columns, rows: int, out: [int]) -> bool = house_panes.cells(b, size, columns, rows, out)
+@export(nemi_fdg_house_step) fn house_step(time, rate: long, most: int) -> int = house_panes.step(time, rate, most)
+@export(nemi_fdg_house_climb) fn house_climb(solids: [f32], parts: [long], feature: long, low, high: f32, up: bool) -> [f32] = building_route.climb(solids, parts, feature, low, high, up)
+@export(nemi_fdg_room_sight) fn room_sight_look(rooms: [f32], doors: [room_sight.RoomDoor], eye: [f64], most: long, seen: [u8]) -> bool = room_sight.look(rooms, doors, eye, most, seen)
+@export(nemi_fdg_lift_ask_good) fn lift_ask_good(a: lift_frames.LiftAsk) -> bool = lift_frames.good_ask(a)
+@export(nemi_fdg_lift_ask_packed) fn lift_ask_packed(a: lift_frames.LiftAsk) -> [u8] = lift_frames.ask_packed(a)
+@export(nemi_fdg_lift_ask_read) fn lift_ask_read(from: [u8]) -> lift_frames.LiftAsk! = lift_frames.ask_read(from)

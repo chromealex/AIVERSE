@@ -367,32 +367,7 @@ public:
     static std::pair<world::Bounds,world::Bounds> leafBounds(
         const world::Bounds& b,uint16_t value,
         BuildingFeatureKind kind=BuildingFeatureKind::PersonnelDoor){
-        const Real width=b.max.x-b.min.x,depth=b.max.z-b.min.z;
-        const bool alongX=width>=depth;
-        const Real half=(alongX?width:depth)/2;
-        if(kind==BuildingFeatureKind::Window){
-            const Real rise=(b.max.y-b.min.y)*Real::fromRatio(value,1000);
-            world::Bounds first=b,second=b;
-            first.min.y+=rise;first.max.y+=rise;
-            second.min.y+=rise;second.max.y+=rise;
-            if(alongX){first.max.x=b.min.x+half;second.min.x=b.min.x+half;}
-            else{first.max.z=b.min.z+half;second.min.z=b.min.z+half;}
-            return {first,second};
-        }
-        const Real shift=half*Real::fromRatio(value,1000);
-        world::Bounds first=b,second=b;
-        if(alongX){
-            first.max.x=b.min.x+half-shift;
-            first.min.x=b.min.x-shift;
-            second.min.x=b.min.x+half+shift;
-            second.max.x=b.max.x+shift;
-        }else{
-            first.max.z=b.min.z+half-shift;
-            first.min.z=b.min.z-shift;
-            second.min.z=b.min.z+half+shift;
-            second.max.z=b.max.z+shift;
-        }
-        return {first,second};
+        return buildingPaneHalves(b,value,kind==BuildingFeatureKind::Window);
     }
 private:
     std::map<std::string,Entry> entries_;
