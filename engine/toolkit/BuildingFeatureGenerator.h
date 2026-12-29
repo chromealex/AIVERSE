@@ -35,6 +35,9 @@ struct FunctionalBuildingResult {
     }
 };
 
+// What Studio tells of the building as a JSON object, or what the file beside its model keeps (engine/fledge/house_report.fdg). Throws if it can not be made.
+std::string functionalBuildingReport(const BuildingStyle& style, const FunctionalBuildingRecipe& recipe, bool saved);
+
 // Reads and checks a portable recipe (engine/fledge/recipe_file.fdg).
 FunctionalBuildingRecipe readFunctionalBuildingRecipe(
     const Json& json, const std::string& path = "building.features");

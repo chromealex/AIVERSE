@@ -96,14 +96,7 @@ struct SpectraFxHybridPlayback::State {
         e.drainGpuImpacts([&](const SpectraFxGpuImpact& hit) {
             bool ok;
             if (plays) ok = cpu.play(name, hit.position).valid();
-            else {
-                SpectraFxEmitterEventRecord record;
-                record.emitterKey = uint64_t(row[0]);
-                record.type = SpectraFxEmitterEvent::Impact;
-                record.marker = hit.particle.index;
-                record.position = hit.position;
-                ok = router->publish(record);
-            }
+            else ok = (*teller)(uint64_t(row[0]), hit);
             ++(ok ? good : lost);
         }, size_t(row[1]));
         return good | lost << 32;
@@ -204,7 +197,7 @@ struct SpectraFxHybridPlayback::State {
     // Of this call
     const Route* playing = nullptr;
     const SpectraFxGpuEmitterLibrary::Entry* entry = nullptr;
-    SpectraFxEmitterEventRouter* router = nullptr;
+    const ImpactTeller* teller = nullptr;
     const render::mat4* viewProj = nullptr;
     render::float3 eye{}, forward{}, right{}, up{}, lastEye{};
     fl_memory* memory = nemi_fdg_memory_new(0);
@@ -307,8 +300,8 @@ void SpectraFxHybridPlayback::renderGpu(const render::mat4& viewProj, render::fl
     call(PlaybackDo_SHOW);
 }
 
-void SpectraFxHybridPlayback::publishGpuImpacts(SpectraFxEmitterEventRouter& router, size_t maxEvents) {
-    state_->router = &router;
+void SpectraFxHybridPlayback::publishGpuImpacts(const ImpactTeller& tell, size_t maxEvents) {
+    state_->teller = &tell;
     call(PlaybackDo_TELL_HITS, int64_t(std::min<size_t>(maxEvents, INT32_MAX)));
 }
 void SpectraFxHybridPlayback::playGpuImpactEffects(size_t maxEffects) { call(PlaybackDo_PLAY_HITS, int64_t(std::min<size_t>(maxEffects, INT32_MAX))); }

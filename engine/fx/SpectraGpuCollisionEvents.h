@@ -1,6 +1,7 @@
 // Bounded GPU collision feedback: visual-only, historical physical slot IDs.
 #pragma once
-#include "engine/fx/SpectraFxEmitterEvents.h"
+#include "engine/render/Math3D.h"
+#include <cstdint>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -45,19 +46,5 @@ inline bool decodeGpuCollisionBatch(const std::vector<uint8_t>& bytes,uint32_t c
         e.kind=GpuCollisionKind(kind);decoded.push_back(e);
     }
     batch.events=std::move(decoded);batch.dropped=count-n;return true;
-}
-// Use existing bounded presentation event router, not simulation events.
-// Caller supplies a stable presentation key and drains at a safe CPU phase.
-inline size_t publishGpuCollisionBatch(const GpuCollisionBatch& batch,uint64_t emitterKey,
-                                        fx::SpectraFxEmitterEventRouter& router,size_t maxEvents=64) {
-    size_t accepted=0;
-    for(size_t i=0;i<std::min(maxEvents,batch.events.size());++i){
-        const auto& e=batch.events[i];
-        fx::SpectraFxEmitterEventRecord record;
-        record.emitterKey=emitterKey;record.type=fx::SpectraFxEmitterEvent::Impact;
-        record.marker=uint32_t(e.kind);record.position=e.position;record.direction=e.normal;
-        if(router.publish(record))++accepted;
-    }
-    return accepted;
 }
 }

@@ -19,9 +19,8 @@
 #include "apps/editor/core/LegacyCameraBookmarks.h"
 #include "StudioNetworkPlay.h"
 #include "apps/editor/core/NativeBuildOps.h"
-#include "StudioGameWizard.h"
+#include "apps/editor/core/GameWizard.h"
 #include "apps/editor/core/PortOps.h"
-#include "apps/editor/core/WizardOps.h"
 #include "engine/game/Script.h"
 #include "apps/editor/core/StudioPlayTools.h"
 #include "apps/studio-native/StudioHost.h"
@@ -6906,7 +6905,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                     else if (method == "studio.pluginRuntime") *result = editor::studioPluginRuntime();
                     else if (method == "studio.pluginModule") *result = editor::studioPluginModule(params.getStr("plugin"));
                     else if (method == "studio.pluginWindow") *result = editor::studioPluginWindow(params.getStr("plugin"), params.getStr("window"));
-                    else if (method == "studio.wizardPlan") *result = editor::planGame(engineDir, studioWizardSpec(engineDir, params, approvedArt));
+                    else if (method == "studio.wizardPlan") *result = editor::planGame(engineDir, editor::wizardStudioAnswers(engineDir, params, approvedArt));
                     else *result = hubTemplatesJson(engineDir, params);
                 }
                 catch (const std::exception& e) { *error = e.what(); }
@@ -6967,16 +6966,16 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         const auto id = req["id"];
         if (wizardCreating_) { sendError(id, "A game is already being created"); return true; }
         const auto engine = session_->workspace().engineDir;
-        auto spec = studioWizardSpec(engine, params, session_->wizardArtDir());
-        if (spec.title.empty() || spec.title.size() > 120) { sendError(id, "Give the game a title of up to 120 bytes"); return true; }
+        auto spec = editor::wizardStudioAnswers(engine, params, session_->wizardArtDir());
+        if (spec.getStr("title").empty() || spec.getStr("title").size() > 120) { sendError(id, "Give the game a title of up to 120 bytes"); return true; }
         wizardCreating_ = true;
         auto alive = alive_;
         const auto epoch = packageProjectEpoch_;
-        platform_.chooseFolder("Choose the parent folder for " + spec.title, editor::defaultProjectsDir(),
+        platform_.chooseFolder("Choose the parent folder for " + spec.getStr("title"), editor::defaultProjectsDir(),
             [this, alive, id, engine, epoch, spec](std::string parent) mutable {
                 if (!*alive) return;
                 if (parent.empty()) { wizardCreating_ = false; sendProjectCancelled(id.integer()); return; }
-                spec.location = parent;
+                spec.set("location", Json::string(parent));
                 auto dir = std::make_shared<std::string>();
                 auto error = std::make_shared<std::string>();
                 platform_.runInBackground([engine, spec, dir, error] {

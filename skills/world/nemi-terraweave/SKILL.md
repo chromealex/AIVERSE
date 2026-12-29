@@ -1442,7 +1442,7 @@ for rocks. Cache a bounded prototype pool; ordinary Renderer3D owns 1280/320/80
 triangle LOD and GPU resources. Integer placement accepts an immutable authored
 height snapshot and a road/water exclusion callback. Nine-point support is a
 conservative visual approximation, not collision or authority. Native source
-uses no new renderer. `nemi_terraweave_rocks` exports the same generated models
+uses no new renderer. `tools/terrain/rock_files.fdg` exports the same generated models
 with existing glTF rtsLods and four shared PBR maps, refusing existing output dirs.
 Test `terraweave_rocks` and inspect real captures before visual acceptance.
 

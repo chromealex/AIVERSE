@@ -1,6 +1,6 @@
 // The C++ side of the rules in engine/buildings/BuildingRules.h.
 #include "engine/buildings/BuildingRules.h"
-#include "engine/fledge/Call.h"
+#include "engine/buildings/fledge/Asked.h"
 #include <cstring>
 #include <exception>
 
@@ -11,27 +11,8 @@ namespace {
 std::span<const Real> reals(std::span<const world::Bounds> list) { return {list.empty() ? nullptr : &list.data()->min.x, 6 * list.size()}; }
 template <class T, class Array> std::vector<T> copied(const Array& a) { return {a.ptr, a.ptr + a.len}; }
 
-struct Asked {
-    Asker to;
-    std::exception_ptr thrown;
-    static int64_t at(void* user, int32_t what, int32_t a, int32_t b) {
-        auto& self = *static_cast<Asked*>(user);
-        if (self.thrown) return 0;
-        try {
-            return self.to.answer(self.to.user, what, a, b);
-        } catch (...) {
-            self.thrown = std::current_exception();
-            return 0;
-        }
-    }
-};
 template <class Step> void stepped(Step step, Row& row, Asker ask) {
-    Asked asked{ask, {}};
-    {
-        const ThreadMemory memory;
-        step(items(std::span(row)), {&Asked::at, &asked});
-    }
-    if (asked.thrown) std::rethrow_exception(asked.thrown);
+    asked(ask, [&](auto at, auto user) { return step(items(std::span(row)), {at, user}), 0; });
 }
 }
 

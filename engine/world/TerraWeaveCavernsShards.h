@@ -49,76 +49,30 @@ public:
     }
     // Mutations are owner-thread operations. A replacement for one chunk
     // invalidates only that shard, never adjacent shard scene assets.
-    void upsert(ChunkKey3 key,uint64_t sourceRevision){
-        if(!sourceRevision)throw std::invalid_argument("Caverns zero source revision");
-        const auto shard=caveShardFor(key,config_);
-        auto& group=groups_[shard];
-        auto it=group.chunks.find(key);
-        if(it!=group.chunks.end()&&it->second==sourceRevision)return;
-        it=group.chunks.insert_or_assign(key,sourceRevision).first;
-        (void)it;invalidate(group);
-    }
-    void erase(ChunkKey3 key){
-        const auto shard=caveShardFor(key,config_);
-        auto it=groups_.find(shard);
-        if(it==groups_.end())return;
-        if(it->second.chunks.erase(key))invalidate(it->second);
-    }
+    void upsert(ChunkKey3 key,uint64_t sourceRevision);
+    void erase(ChunkKey3 key);
     // At most maxCount rebuild operations per pump; issue newest generation
     // only once until an ACK, so a busy caller cannot duplicate GPU uploads.
-    std::vector<CaveShardBuild> pump(uint32_t maxCount=4){
-        if(!maxCount||maxCount>config_.maxPending)
-            throw std::invalid_argument("Caverns shard pump budget");
-        std::vector<CaveShardBuild> out;
-        for(auto& [shard,group]:groups_){
-            if(out.size()>=maxCount)break;
-            if(group.dirty && !group.inFlight){
-                group.inFlight=true;
-                CaveShardBuild request;request.shard=shard;request.generation=group.generation;
-                for(const auto& [key,rev]:group.chunks){(void)rev;request.keys.push_back(key);}
-                out.push_back(std::move(request));
-            }
-        }
-        return out;
-    }
+    std::vector<CaveShardBuild> pump(uint32_t maxCount=4);
     // Call only after the new GeometryScene has been staged AND published;
     // a failed stage must be retried by fail(), never acknowledged as ready.
-    bool acknowledge(CaveShardBuild req){
-        auto it=groups_.find(req.shard);
-        if(it==groups_.end()||!it->second.inFlight||
-           it->second.generation!=req.generation)return false;
-        auto& group=it->second;
-        group.inFlight=false;group.dirty=false;
-        group.publishedGeneration=req.generation;
-        if(group.chunks.empty())groups_.erase(it);
-        return true;
-    }
-    bool fail(CaveShardBuild req){
-        auto it=groups_.find(req.shard);
-        if(it==groups_.end()||!it->second.inFlight||
-           it->second.generation!=req.generation)return false;
-        it->second.inFlight=false;
-        return true;
-    }
+    bool acknowledge(const CaveShardBuild& req){return answer(req,true);}
+    bool fail(const CaveShardBuild& req){return answer(req,false);}
     size_t shardCount()const{return groups_.size();}
-    size_t dirtyShards()const{
-        size_t result=0;
-        for(const auto& [k,g]:groups_){(void)k;result+=g.dirty;}
-        return result;
-    }
+    size_t dirtyShards()const;
 private:
     struct Group{
-        std::map<ChunkKey3,uint64_t,KeyLess> chunks;
+        CaveShardKey key{};
         uint64_t generation=0,publishedGeneration=0;
-        bool dirty=false,inFlight=false;
+        int32_t state=0; // 1: it is old, 2: it is made
     };
-    void invalidate(Group& g){
-        if(next_==UINT64_MAX)throw std::overflow_error("Caverns shard generations exhausted");
-        g.generation=++next_;
-        g.dirty=true;g.inFlight=false;
-    }
+    friend struct CaveShardCalls;
+    bool answer(const CaveShardBuild& req,bool done);
+    std::vector<ChunkKey3> chunksOf(CaveShardKey shard)const;
+    void invalidate(CaveShardKey shard);
     CaveShardConfig config_{};
     uint64_t next_=0;
-    std::map<CaveShardKey,Group,CaveShardLess> groups_;
+    std::map<ChunkKey3,uint64_t,KeyLess> chunks_;
+    std::vector<Group> groups_; // in the order of CaveShardLess
 };
 } // namespace nemi::terraweave::caverns

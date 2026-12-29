@@ -1,11 +1,12 @@
 // SpectraFX — Nemi's game-independent visual effects system.
-// Public entry for graph compilation, asset variants and CPU effect rendering.
+// Public entry for graph compilation and CPU effect rendering.
 // This is the supported public name; prior Vfx* symbols are compatibility APIs.
 // A basic v1 node canvas exists in the Nemi Editor; full graph dataflow and
 // A limited opt-in Metal compute backend is available; full Niagara dataflow
 // and production GPU parity remain future work.
 #pragma once
-#include "VfxGraphAssets.h"
+#include "ParticleSystem.h"
+#include "VfxGraph.h"
 #include "SpectraAuthoring.h"
 #include "SpectraFunctionAssets.h"
 #include "SpectraSdfBinary.h"
@@ -25,9 +26,7 @@
 #include "SpectraBatchWorld.h"
 #include "SpectraCueScheduler.h"
 #include "SpectraGpuPoolWorld.h"
-#include "SpectraGpuCueBridge.h"
 #include "SpectraFxSignificance.h"
-#include "SpectraFxCuePriority.h"
 #include "SpectraFxAccelerationFields.h"
 
 namespace nemi::spectra {
@@ -38,8 +37,6 @@ using Effect = fx::EffectDef;
 using Runtime = fx::ParticleSystem;
 using Handle = fx::FxHandle;
 using Quality = fx::FxQuality;
-using GraphAssets = fx::SpectraGraphAssets;
-using GraphLoadResult = fx::SpectraGraphLoadResult;
 
 inline constexpr const char* kName = "Nemi SpectraFX";
 inline constexpr int kGraphVersion = 2; // latest authoring format

@@ -125,6 +125,15 @@ fn create_texture_at(g: gpu.Gpu, d: TextureDesc, data: ptr, bytes: long) -> int 
 	return int(gpu.make(g.door, CREATE_TEXTURE, 0, _texture_cells(d, bytes), data, bytes, d.label))
 }
 
+// Each level from an address of its own.
+fn create_texture_apart(g: gpu.Gpu, d: TextureDesc, at, bytes: [long]) -> int {
+	assert len(at)==len(bytes)
+	let cells: [long] = [d.width, d.height, d.format, d.flags, d.dimension, d.depth, d.layers, d.levels, d.samples, -len(at)]
+	for n in bytes { push(cells, n) }
+	for p in at { push(cells, p) }
+	return int(gpu.make(g.door, CREATE_TEXTURE, 0, cells, gpu.nothing(), 0, d.label))
+}
+
 fn _texture_cells(d: TextureDesc, given: long) -> [long] {
 	let cells: [long] = [d.width, d.height, d.format, d.flags, d.dimension, d.depth, d.layers, d.levels, d.samples, len(d.level_bytes)]
 	var bytes: long = 0
