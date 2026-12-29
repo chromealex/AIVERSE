@@ -1,22 +1,8 @@
 // Planes of system buffers as frames (engine/fledge/video_planes.fdg).
 // GPU-TWIN: exempt — plane copies between system buffers and frames (I/O), as VideoCodecPlatform.h.
-#include "VideoCodecPlatform.h"
-#include "engine/fledge/Call.h"
+#include "VideoPlanes.h"
 
 namespace nemi::video {
-
-namespace {
-// An empty NV12 frame, and views of planes for engine/fledge/video_planes.fdg.
-VideoFrame nv12Room(int w, int h, YuvColorSpace cs, int64_t ptsUs) {
-    VideoFrame f;
-    f.width = w; f.height = h; f.ptsUs = ptsUs;
-    f.layout = PixelLayout::Nv12;
-    f.yuv = YuvImage::allocate(w, h, YuvLayout::Nv12, cs);
-    return f;
-}
-fl_arr_u8 planeView(const uint8_t* p, size_t stride, int rows) { return {const_cast<uint8_t*>(p), int64_t(stride) * rows}; }
-fl_arr_u8 planeView(std::vector<uint8_t>& p) { return {p.data(), int64_t(p.size())}; }
-} // namespace
 
 VideoFrame nv12Frame(int w, int h, YuvColorSpace cs, const uint8_t* yPlane, size_t yStride,
                             const uint8_t* uvPlane, size_t uvStride, int64_t ptsUs, bool swapUv) {
