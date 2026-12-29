@@ -1,0 +1,374 @@
+// Caves in the ground (engine/world/TerraWeaveCaverns.h, docs/terrain): tunnels and chambers in a lattice of cells, shafts to the surface, and balls that
+// somebody dug or filled. All of it is one number at each place, in whole centimetres: above 0 is empty, and near a wall it is about how far the wall is.
+// engine/compute/shaders/caves.fdg is the same for a graphics card.
+use map_shape
+
+const CAP: long = 100000 // no number is farther from 0
+const LIMIT: long = 1000000000 // of the world
+const _GOLD: u64 = 0x9e3779b97f4a7c15
+
+value struct CaveForm {
+	seed: u64
+	bottom, top: long // caves are below top
+	cell: int // of the lattice
+	tunnel, chamber: int // radius
+	tunnels, chambers: int // chance, of 1000
+}
+
+value struct CavePoint {
+	x, y, z: long
+}
+
+// From the surface down to a cave.
+value struct CaveShaft {
+	id: u64
+	x, z: long
+	top, floor: long
+	radius: int
+}
+
+value struct CaveBall {
+	id: u64
+	x, y, z: long
+	radius: int
+	fill: bool
+}
+
+// Numbers by chance that belong to a cell.
+fn mix(n: u64) -> u64 = map_shape.next(n-_GOLD)
+fn hash(seed: u64, x, y, z: long, salt: u64) -> u64 = mix(seed^_x(x)^_y(y)^_z(z)^mix(salt))
+fn _x(x: long) -> u64 = mix(unchecked(u64(x))+_GOLD)
+fn _y(y: long) -> u64 = mix(unchecked(u64(y))+0xd1b54a32d192ed03)
+fn _z(z: long) -> u64 = mix(unchecked(u64(z))+0x94d049bb133111eb)
+const _MIDDLE: u64 = 0x3462d848f53abb6d // mix(11)
+const _ROOM: u64 = 0xe34a1ed09841f857 // mix(19)
+const _EAST: u64 = 0xa7d485d747130317 // mix(101)
+const _UP: u64 = 0x973d7f79fc81e7f3 // mix(102)
+const _NORTH: u64 = 0x51b6e610eb969d89 // mix(103)
+fn _way(way: int) -> u64 = way==0 ? _EAST : (way==1 ? _UP : _NORTH)
+
+fn floor_of(a, b: long) -> long = a/b-(a%b<0 ? 1 : 0)
+
+fn _moved(f: CaveForm, cell: long, h: u64) -> long {
+	return cell*f.cell+f.cell/2+(long(h&65535)*2-65535)*long(f.cell/8)/65535
+}
+// The place in a cell from which tunnels go to its neighbours.
+fn middle(f: CaveForm, x, y, z: long) -> CavePoint = _middle(f, x, y, z, f.seed^_x(x)^_y(y)^_z(z))
+fn _middle(f: CaveForm, x, y, z: long, own: u64) -> CavePoint {
+	let h = mix(own^_MIDDLE)
+	return CavePoint { x: _moved(f, x, h), y: _moved(f, y, mix(h^17)), z: _moved(f, z, mix(h^31)) }
+}
+
+// From a, by d; `long` is the square of its length.
+value struct _Tube {
+	x, y, z: long
+	dx, dy, dz, square: long
+}
+
+// Everything that matters in a box.
+struct Caves {
+	form: CaveForm
+	cap: long // half of a cube around 0 outside of which all is ground, or 0
+	x0, y0, z0, wide, high: long // cells
+	rooms, tubes: [_Tube]
+	first_room, first_tube: [int] // of a cell, and of the one after the last
+	shafts: [CaveShaft]
+	dug, filled: [CaveBall]
+}
+
+fn plain(f: CaveForm, low, high: CavePoint) -> Caves = around(f, [], [], 0, low, high)
+
+fn around(f: CaveForm, shafts: [CaveShaft], balls: [CaveBall], cap: long, low, high: CavePoint) -> Caves {
+	let size = long(f.cell)
+	let x0 = floor_of(low.x, size)
+	let y0 = floor_of(low.y, size)
+	let z0 = floor_of(low.z, size)
+	let c = Caves {
+		form: f, cap, x0, y0, z0, wide: floor_of(high.x, size)-x0+1, high: floor_of(high.y, size)-y0+1, rooms: [], tubes: [], first_room: [], first_tube: [],
+		shafts: [], dug: [], filled: []
+	}
+	_cells(c, floor_of(high.z, size)-z0+1)
+	for s in shafts {
+		let r = long(s.radius)
+		if s.x-r-CAP<=high.x&&s.x+r+CAP>=low.x&&s.z-r-CAP<=high.z&&s.z+r+CAP>=low.z&&s.floor-r<=high.y&&s.top+r>=low.y { push(c.shafts, s) }
+	}
+	for b in balls {
+		let r = long(b.radius)
+		if b.x-r>high.x||b.x+r<low.x||b.y-r>high.y||b.y+r<low.y||b.z-r>high.z||b.z+r<low.z { continue }
+		if b.fill { push(c.filled, b) } else { push(c.dug, b) }
+	}
+	return c
+}
+
+// Nothing that is more than one cell away reaches a place.
+fn _cells(c: Caves, deep: long) {
+	let f = c.form
+	let wide = int(c.wide)+3
+	let high = int(c.high)+3
+	let spots: [CavePoint] = []
+	let has: [int] = []
+	for k in 0..int(deep)+3 {
+		let z = c.z0-1+k
+		for j in 0..high {
+			let y = c.y0-1+j
+			let row = f.seed^_z(z)^_y(y)
+			for i in 0..wide {
+				let own = row^_x(c.x0-1+i)
+				push(spots, _middle(f, c.x0-1+i, y, z, own))
+				var bits = mix(own^_ROOM)%1000<u64(f.chambers) ? 8 : 0
+				for way in 0..3 { if mix(own^_way(way))%1000<u64(f.tunnels) { bits |= 1<<way } }
+				push(has, bits)
+			}
+		}
+	}
+	for z in 0..int(deep) {
+		for y in 0..int(c.high) {
+			for x in 0..int(c.wide) {
+				push(c.first_room, len(c.rooms))
+				push(c.first_tube, len(c.tubes))
+				for k in 0..27 {
+					let i = ((z+k/9)*high+y+k/3%3)*wide+x+k%3
+					let a = spots[i]
+					if has[i]&8!=0 { push(c.rooms, _Tube { x: a.x, y: a.y, z: a.z, dx: 0, dy: 0, dz: 0, square: 0 }) }
+					for way in 0..3 {
+						if has[i]&1<<way==0 { continue }
+						push(c.tubes, _tube(a, spots[i+(way==0 ? 1 : (way==1 ? wide : wide*high))]))
+					}
+				}
+			}
+		}
+	}
+	push(c.first_room, len(c.rooms))
+	push(c.first_tube, len(c.tubes))
+}
+
+fn _in_cap(n: long) -> long = min(max(n, -CAP), CAP)
+// About how far a place is inside of a ball, from the square of its distance to the middle.
+fn _depth(square, radius: long) -> long = _in_cap((radius*radius-square)/(2*radius))
+
+// The square of the distance from a place to a tube.
+fn _square_to(t: _Tube, x, y, z: long) -> long {
+	var ex = x-t.x
+	var ey = y-t.y
+	var ez = z-t.z
+	let dot = ex*t.dx+ey*t.dy+ez*t.dz
+	if dot>=t.square {
+		ex -= t.dx
+		ey -= t.dy
+		ez -= t.dz
+	} else if dot>0 {
+		let part = dot*65536/t.square
+		ex -= t.dx*part/65536
+		ey -= t.dy*part/65536
+		ez -= t.dz*part/65536
+	}
+	return ex*ex+ey*ey+ez*ez
+}
+
+const _FAR: long = 9223372036854775807
+
+// The number from the lattice alone, for one place.
+fn lattice(f: CaveForm, x, y, z: long) -> long {
+	if y<f.bottom||y>=f.top { return -CAP }
+	let size = long(f.cell)
+	let cx = floor_of(x, size)
+	let cy = floor_of(y, size)
+	let cz = floor_of(z, size)
+	var room = _FAR
+	var tube = _FAR
+	for kz in cz-1..cz+2 {
+		let hz = f.seed^_z(kz)
+		let north = _z(kz)^_z(kz+1)
+		for ky in cy-1..cy+2 {
+			let hy = hz^_y(ky)
+			let up = _y(ky)^_y(ky+1)
+			var next = hy^_x(cx-1)
+			for kx in cx-1..cx+2 {
+				let own = next
+				next = hy^_x(kx+1)
+				let a = _middle(f, kx, ky, kz, own)
+				if mix(own^_ROOM)%1000<u64(f.chambers) { room = min(room, _square_between(a, x, y, z)) }
+				if mix(own^_EAST)%1000<u64(f.tunnels) { tube = min(tube, _square_to(_tube(a, _middle(f, kx+1, ky, kz, next)), x, y, z)) }
+				if mix(own^_UP)%1000<u64(f.tunnels) { tube = min(tube, _square_to(_tube(a, _middle(f, kx, ky+1, kz, own^up)), x, y, z)) }
+				if mix(own^_NORTH)%1000<u64(f.tunnels) { tube = min(tube, _square_to(_tube(a, _middle(f, kx, ky, kz+1, own^north)), x, y, z)) }
+			}
+		}
+	}
+	let best = max(room==_FAR ? -CAP : _depth(room, long(f.chamber)), tube==_FAR ? -CAP : _depth(tube, long(f.tunnel)))
+	return min(best, min(y-f.bottom, f.top-y))
+}
+fn _square_between(a: CavePoint, x, y, z: long) -> long = (x-a.x)*(x-a.x)+(y-a.y)*(y-a.y)+(z-a.z)*(z-a.z)
+fn _tube(a, b: CavePoint) -> _Tube {
+	let dx = b.x-a.x
+	let dy = b.y-a.y
+	let dz = b.z-a.z
+	return _Tube { x: a.x, y: a.y, z: a.z, dx, dy, dz, square: dx*dx+dy*dy+dz*dz }
+}
+
+fn _lattice(c: Caves, x, y, z: long) -> long {
+	let f = c.form
+	if y<f.bottom||y>=f.top { return -CAP }
+	let size = long(f.cell)
+	let cell = int(((floor_of(z, size)-c.z0)*c.high+floor_of(y, size)-c.y0)*c.wide+floor_of(x, size)-c.x0)
+	var best = -CAP
+	var near = _FAR
+	for i in c.first_room[cell]..c.first_room[cell+1] {
+		let r = c.rooms[i]
+		let ex = x-r.x
+		let ey = y-r.y
+		let ez = z-r.z
+		near = min(near, ex*ex+ey*ey+ez*ez)
+	}
+	if c.first_room[cell]<c.first_room[cell+1] { best = _depth(near, long(f.chamber)) }
+	near = _FAR
+	for i in c.first_tube[cell]..c.first_tube[cell+1] {
+		near = min(near, _square_to(c.tubes[i], x, y, z))
+	}
+	if c.first_tube[cell]<c.first_tube[cell+1] { best = max(best, _depth(near, long(f.tunnel))) }
+	return min(best, min(y-f.bottom, f.top-y))
+}
+
+fn in_shaft(s: CaveShaft, x, y, z: long) -> long {
+	let r = long(s.radius)
+	if y<s.floor-r||y>s.top+r { return -CAP }
+	let dx = x-s.x
+	let dz = z-s.z
+	return _in_cap(min((r*r-dx*dx-dz*dz)/(2*r), min(y-(s.floor-r), s.top+r-y)))
+}
+
+fn in_ball(b: CaveBall, x, y, z: long) -> long {
+	let r = long(b.radius)
+	let dx = x-b.x
+	let dy = y-b.y
+	let dz = z-b.z
+	if dx>r||dx<-r||dy>r||dy<-r||dz>r||dz<-r { return -CAP }
+	return _depth(dx*dx+dy*dy+dz*dz, r)
+}
+
+// The number at a place of the box. What is filled wins over what is dug.
+fn at(c: Caves, x, y, z: long) -> long {
+	var n = _lattice(c, x, y, z)
+	for s in c.shafts { n = max(n, in_shaft(s, x, y, z)) }
+	for b in c.dug { n = max(n, in_ball(b, x, y, z)) }
+	for b in c.filled { n = min(n, -in_ball(b, x, y, z)) }
+	if c.cap>0 { n = min(n, c.cap-max(abs(x), max(abs(y), abs(z)))) }
+	return n
+}
+
+// One place alone.
+fn single(f: CaveForm, shafts: [CaveShaft], balls: [CaveBall], p: CavePoint) -> long {
+	var n = lattice(f, p.x, p.y, p.z)
+	for s in shafts { n = max(n, in_shaft(s, p.x, p.y, p.z)) }
+	for b in balls { if !b.fill { n = max(n, in_ball(b, p.x, p.y, p.z)) } }
+	for b in balls { if b.fill { n = min(n, -in_ball(b, p.x, p.y, p.z)) } }
+	return n
+}
+
+// --- Cells of ground and air -------------------------------------------------------------------------------------------------------------------
+
+// Whether a place is empty, with the distance itself instead of the number for it.
+fn is_empty(c: Caves, x, y, z: long) -> bool {
+	let f = c.form
+	if y<f.bottom||y>=f.top { return false }
+	let size = long(f.cell)
+	let cell = int(((floor_of(z, size)-c.z0)*c.high+floor_of(y, size)-c.y0)*c.wide+floor_of(x, size)-c.x0)
+	for i in c.first_room[cell]..c.first_room[cell+1] {
+		let r = c.rooms[i]
+		if (x-r.x)*(x-r.x)+(y-r.y)*(y-r.y)+(z-r.z)*(z-r.z)<=long(f.chamber)*f.chamber { return true }
+	}
+	for i in c.first_tube[cell]..c.first_tube[cell+1] { if _square_to(c.tubes[i], x, y, z)<=long(f.tunnel)*f.tunnel { return true } }
+	return false
+}
+// The same for one place alone.
+fn is_empty_at(f: CaveForm, x, y, z: long) -> bool {
+	if y<f.bottom||y>=f.top { return false }
+	let size = long(f.cell)
+	let cx = floor_of(x, size)
+	let cy = floor_of(y, size)
+	for kz in floor_of(z, size)-1..floor_of(z, size)+2 {
+		for ky in cy-1..cy+2 {
+			for kx in cx-1..cx+2 {
+				let own = f.seed^_x(kx)^_y(ky)^_z(kz)
+				let a = _middle(f, kx, ky, kz, own)
+				if mix(own^_ROOM)%1000<u64(f.chambers)&&_square_between(a, x, y, z)<=long(f.chamber)*f.chamber { return true }
+				for way in 0..3 {
+					if mix(own^_way(way))%1000>=u64(f.tunnels) { continue }
+					let b = middle(f, kx+(way==0 ? 1 : 0), ky+(way==1 ? 1 : 0), kz+(way==2 ? 1 : 0))
+					if _square_to(_tube(a, b), x, y, z)<=long(f.tunnel)*f.tunnel { return true }
+				}
+			}
+		}
+	}
+	return false
+}
+
+// 1 for each empty one of n by n by n cells, by x, then y, then z.
+fn cells(f: CaveForm, from: CavePoint, n, size: int) -> [u8] {
+	let far = long(n)*size
+	let c = plain(f, from, CavePoint { x: from.x+far, y: from.y+far, z: from.z+far })
+	let out: [u8] = array(n*n*n, 0)
+	for i in 0..len(out) {
+		if is_empty(c, from.x+long(i%n)*size+size/2, from.y+long(i/n%n)*size+size/2, from.z+long(i/(n*n))*size+size/2) { out[i] = 1 }
+	}
+	return out
+}
+
+// --- Shafts ------------------------------------------------------------------------------------------------------------------------------------
+
+value struct CaveShaftForm {
+	seed: u64
+	spacing, radius: int
+	least, most, step: int // depth
+	chance: int // of 1000
+}
+
+// Shafts in a part of the world, from the surface to the first cave below; not where a place is taken.
+fn shafts_in(f: CaveForm, e: CaveShaftForm, x0, z0, x1, z1: long, surface: fn(long, long) -> long, taken: fn(long, long) -> bool) -> [CaveShaft] {
+	let out: [CaveShaft] = []
+	let size = long(e.spacing)
+	for z in floor_of(z0, size)..floor_of(z1-1, size)+1 {
+		for x in floor_of(x0, size)..floor_of(x1-1, size)+1 {
+			let id = hash(e.seed, x, 0, z, 0xe11)
+			if id%1000>=u64(e.chance) { continue }
+			let px = x*size+size/2+(long(id>>10&65535)-32767)*size/8/32768
+			let pz = z*size+size/2+(long(id>>27&65535)-32767)*size/8/32768
+			if px<x0||px>=x1||pz<z0||pz>=z1||taken(px, pz) { continue }
+			let top = surface(px, pz)
+			if top>LIMIT-e.radius||top<e.most-LIMIT { continue }
+			let deep = depth_of_cave(f, e, px, top, pz)
+			if deep>=0 { push(out, CaveShaft { id, x: px, z: pz, top, floor: top-deep, radius: e.radius }) }
+		}
+	}
+	return out
+}
+
+// How deep below a place of the surface the first cave is, or -1.
+fn depth_of_cave(f: CaveForm, e: CaveShaftForm, x, top, z: long) -> int {
+	let c = plain(f, CavePoint { x, y: top-e.most, z }, CavePoint { x, y: top-e.least, z })
+	for d in range(0, (e.most-e.least)/e.step+1) {
+		let deep = e.least+d*e.step
+		let y = top-deep
+		if y>=f.bottom&&y<f.top&&_lattice(c, x, y, z)>0 { return deep }
+	}
+	return -1
+}
+
+test "caves are the same from any box" {
+	let f = CaveForm { seed: 5, bottom: -20000, top: -300, cell: 1200, tunnel: 200, chamber: 500, tunnels: 600, chambers: 300 }
+	let shafts = [CaveShaft { id: 1, x: 100, z: -300, top: 50, floor: -900, radius: 150 }]
+	let balls = [
+		CaveBall { id: 1, x: 0, y: -800, z: 0, radius: 400, fill: false }, CaveBall { id: 2, x: 200, y: -900, z: 100, radius: 300, fill: true }
+	]
+	let c = around(f, shafts, balls, 0, CavePoint { x: -3000, y: -4000, z: -3000 }, CavePoint { x: 3000, y: 200, z: 3000 })
+	var empty = 0
+	for i in 0..3000 {
+		let p = CavePoint { x: -3000+long(i*37%6000), y: -4000+long(i*91%4200), z: -3000+long(i*53%6000) }
+		let n = at(c, p.x, p.y, p.z)
+		assert n==single(f, shafts, balls, p)
+		if n>0 { empty += 1 }
+	}
+	assert empty>300&&empty<2700
+	assert at(c, 200, -900, 100)==-150&&at(c, 100, -100, -300)==75
+	let all = cells(f, CavePoint { x: -1600, y: -4000, z: 0 }, 8, 400)
+	assert len(filter(all, n => n==1))>0
+}

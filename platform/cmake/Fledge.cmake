@@ -14,6 +14,9 @@ find_package(Threads REQUIRED)
 file(GLOB _parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/engine/fledge/*.cpp)
 add_library(nemi_fledge STATIC EXCLUDE_FROM_ALL ${_parts})   # built for what links it
 target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
+# Walls of caves are bodies of the physics; its headers are enough.
+set_source_files_properties(${NEMI_FLEDGE_ROOT}/engine/fledge/CaveBodies.cpp PROPERTIES
+    INCLUDE_DIRECTORIES ${NEMI_FLEDGE_ROOT}/third_party/box3d/include)
 target_compile_features(nemi_fledge PUBLIC cxx_std_20)
 target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
 
