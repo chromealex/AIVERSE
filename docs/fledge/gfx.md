@@ -64,7 +64,7 @@ Nanoseconds per operation, two runs each on a machine with other work:
 | `setUniforms` alone | 25, 28 | 8 |
 | `setTexture` alone | 3 | 3 |
 | `updateBuffer` of 64 bytes, one after another in a buffer | 12 | 9 |
-| `updateBuffer` of 64 bytes, anywhere | 12 | 17 |
+| `updateBuffer` of 64 bytes, anywhere | 12 | 12 |
 
 Sets and draws go into a list (`engine/gfx/fledge/Commands.h`); a texture or uniforms set again before a draw take the place of the ones
 before. Up to 4 KB of `updateBuffer` go into the list too, and a write that goes on where the one before ended becomes part of it.

@@ -1071,8 +1071,13 @@ fn _low(v: long) -> int { return int(v<<32>>32) }
 fn _high(v: long) -> int { return int(v>>32) }
 
 fn play(d: s.Device, list: ptr, count: int) {
-	for i in 0..count {
+	var i = 0
+	while i<count {
 		let head = s.at(list, 3*i)
+		if int(head&15)==UPDATE {
+			i = buffers.updates(d, list, i, count)
+			continue
+		}
 		let x = _high(head)
 		let a = s.at(list, 3*i+1)
 		let b = s.at(list, 3*i+2)
@@ -1086,9 +1091,9 @@ fn play(d: s.Device, list: ptr, count: int) {
 			DRAW_INDEXED => draw_indexed(d, head>>32&0xFFFFFFFF, a&0xFFFFFFFF, int(b), a>>32&0xFFFFFFFF, false, false)
 			DRAW_CANONICAL => draw_indexed(d, head>>32&0xFFFFFFFF, a&0xFFFFFFFF, int(b), a>>32&0xFFFFFFFF, true, false)
 			VIEWPORT => viewport(d, _low(a), _high(a), _low(b), _high(b))
-			SCISSOR => scissor(d, _low(a), _high(a), _low(b), _high(b))
-			_ => buffers.update_joined(d, x, vk.ptr_at(list, 3*i+1), b&0xFFFFF, b>>32, b>>20&0xFFF)
+			_ => scissor(d, _low(a), _high(a), _low(b), _high(b))
 		}
+		i++
 	}
 }
 

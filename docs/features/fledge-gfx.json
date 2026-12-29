@@ -3,7 +3,11 @@
   "id": "fledge-gfx",
   "owner": "render",
   "changed_paths": [
+    ".github/workflows/mechanics520-portable.yml",
     "CMakeLists.txt",
+    "demos/liqua-optics/build.sh",
+    "demos/physical-sky-mobile/web/build.sh",
+    "demos/prisma-compositor/build.sh",
     "docs/agent-handoffs/fledge-gfx-compute.md",
     "docs/agent-handoffs/fledge-gfx-device.md",
     "docs/agent-handoffs/fledge-gfx-direct3d-cpu.md",

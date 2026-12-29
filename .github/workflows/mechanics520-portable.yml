@@ -102,7 +102,7 @@ jobs:
           g++ -std=c++20 -O0 -DNDEBUG -ffunction-sections -fdata-sections -fno-fast-math -ffp-contract=off \
             -I. -Ilibraries/include -Ithird_party/imgui tests/render/spatium_gpu_gles.cpp \
             engine/gfx/gl/GfxGL.cpp engine/core/{Fixed,FixedMath}.cpp engine/spatial/CubeSphere.cpp \
-            engine/fledge/{Convex,Delaunay,DeviceDoor,Geodesic,GpuSort,SpaceIndex}.cpp nemi_fdg.o \
+            engine/fledge/{Convex,Delaunay,DeviceDoor,Geodesic,GpuShares,GpuSort,SpaceIndex}.cpp nemi_fdg.o \
             -Wl,--gc-sections -lEGL -lGLESv2 -pthread -ldl -lm -o lab-gles
           for scene in polaris resonance umbra; do
             NEMI_SPATIUM_GPU_ONLY="$scene" ./lab-gles | tee "$scene.log"

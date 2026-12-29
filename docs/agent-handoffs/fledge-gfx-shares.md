@@ -19,3 +19,9 @@ Slower than the C++: a call costs 11 to 24 ns more, see the table in `docs/fledg
 
 Next: the archives of pages, streaming, render targets and the feedback of pages, GLES/WebGL and WebGPU wait for the next version of
 Fledge in `generated/VERSION`.
+
+With it: small writes anywhere in a Vulkan buffer take 12 ns, not 17, as in C++: several that follow one another go in at once
+(`updates` of `engine/gfx/fledge/vulkan/buffers.fdg`). `nemi_vulkan_tests` links `nemi_fx`, which it needs since the steps of particles moved.
+The web demos `physical-sky-mobile` and `liqua-optics` compile the Fledge code of the engine; both link with Emscripten when `arc4random`
+is there, which the pinned Fledge lacks on the web until Fledge 88. `demos/prisma-compositor/build.sh` does not link: files of
+`engine/render` that its passes need now (reflections, weather, the quality of rays) are missing in its list, also before this stage.
