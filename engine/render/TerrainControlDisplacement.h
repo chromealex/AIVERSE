@@ -254,8 +254,7 @@ inline GeometryClipmapDisplacementLease prepareGeometryClipmapDisplacement(
     const auto& source=*near.source;
     if(near.stamp!=source.stamp()||!validTerrainDisplacementAssets(*assets,source.palette()))return {};
     const std::array<float,16> identity{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
-    for(uint32_t level=0;level<plan.count;++level)
-        (void)makeGeometryClipmapDrawUniforms(plan,level,identity,{},0);
+    (void)makeGeometryClipmapLevelUniforms(plan,identity,{},0);
     const uint32_t n=4*plan.quarterCells+1;
     const size_t count=size_t(n)*n*plan.count;
     if(count>settings.maxVertices)return {};
