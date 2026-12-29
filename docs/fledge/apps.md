@@ -577,3 +577,9 @@ three-seed checksum gate separate.
 Pass the repository root, one game name and its seed to catalog_check.fdg
 to compare a single end state with the three-seed baseline. Use a separate
 process for each case to bound the lifetime of the match. The regular check.sh gate exercises the compiled binary.
+
+### Standalone server and bot entry points
+
+Stage shared transport sources and the standard build identifier for
+the dedicated server and client bot. Check the two programs without
+starting a listener. Keep native targets until live loopback verification.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a standalone battle or headless CLI with FLEDGE and the locked engine packages."""
+"""Build a standalone network or headless CLI with FLEDGE and the locked engine packages."""
 import argparse
 import hashlib
 import json
@@ -82,10 +82,26 @@ def stage_rules(folder, module, project):
     shutil.copyfile(module, folder / "project_rules.fdg")
 
 
+NETWORK = ("battle", "server", "netbot")
+
+
+def stage_host(folder, app):
+    if app in NETWORK:
+        modules = TRANSPORT + (("match_ports",) if app == "server" else ())
+        for name in modules:
+            stage(SYSTEM / (name + ".fdg"), folder)
+        for name in ("SocketHost.c", "NativeCall.c", "AppleCalls.c"):
+            stage(SYSTEM / name, folder)
+    entry = ROOT / "apps" / app / "fledge/main.fdg"
+    if app == "community":
+        entry = ROOT / "apps/headless/fledge/community.fdg"
+    shutil.copyfile(entry, folder / "main.fdg")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--app", choices=("battle", "headless", "community"), default="battle")
+    parser.add_argument("--app", choices=(*NETWORK, "headless", "community"), default="battle")
     parser.add_argument("--numeric-mode", choices=("deterministic", "float"), default="deterministic",
                         help="headless simulation number format")
     parser.add_argument("--emit-c-only", action="store_true", help="keep generated C for the headless CMake target")
@@ -95,9 +111,9 @@ def main():
     parser.add_argument("--native", type=Path, help="Fledge project installer, compiled into the headless runner")
     parser.add_argument("--rules-project", type=Path, help="project whose Lua scripts were ported by --rules")
     args = parser.parse_args()
-    if args.app == "battle" and args.numeric_mode == "float":
+    if args.app in NETWORK and args.numeric_mode == "float":
         parser.error("float mode requires --app headless or community")
-    if args.emit_c_only and (args.app == "battle" or not args.release):
+    if args.emit_c_only and (args.app in NETWORK or not args.release):
         parser.error("--emit-c-only requires --app headless or community with --release")
     if args.target_arch and not args.emit_c_only:
         parser.error("--target-arch requires --emit-c-only")
@@ -125,22 +141,14 @@ def main():
                 stage_rules(folder, args.rules, args.rules_project)
             except (OSError, ValueError) as error:
                 parser.error(str(error))
-        if args.app == "battle":
-            for name in TRANSPORT:
-                stage(SYSTEM / (name + ".fdg"), folder)
-            for name in ("SocketHost.c", "NativeCall.c", "AppleCalls.c"):
-                stage(SYSTEM / name, folder)
-        else:
+        stage_host(folder, args.app)
+        if args.app not in ("battle", "netbot"):
             # Replay::currentBuildId takes the same engine version as the CMake project.
             release = ROOT / "tools/release/release_assets.py"
             engine = subprocess.check_output([sys.executable, "-B", release, "version"], text=True).strip()
             prefix = f"nemi-{engine}|{version.replace(' ', '_')}|"
             (folder / "standalone_build.fdg").write_text(
                 f"const PREFIX = {json.dumps(prefix)}\n", encoding="utf-8")
-        entry = ROOT / "apps" / args.app / "fledge/main.fdg"
-        if args.app == "community":
-            entry = ROOT / "apps/headless/fledge/community.fdg"
-        shutil.copyfile(entry, folder / "main.fdg")
         for path in (ENGINE / "fledge.toml", ENGINE / "fledge.lock"):
             shutil.copyfile(path, folder / path.name)
         env = dict(os.environ, TMPDIR=temp)

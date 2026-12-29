@@ -1,0 +1,137 @@
+// apps/server/main.cpp. GPU-TWIN and SIMD exempt for serial transport I/O.
+use c
+use cli
+use fs
+use game/headless_build
+use game/server_session as session
+use game/texts
+use match_host as host
+use match_ports as ports
+use net_tickets
+use net_ways
+use server_options as options
+use standalone_build
+use time
+
+link "SocketHost.c"
+link "NativeCall.c"
+link "AppleCalls.c"
+
+extern fn _stderr(text:str) = "fdg_cli_eprint"
+extern fn _flush(stream:ptr) -> int = "fflush"
+
+fn _out(text:str) {
+	print(text)
+	_flush(c.null())
+}
+
+fn _read(file:str) -> str! {
+	let info = fs.info(file)?
+	if !info.is_file { fail("expected a file") }
+	return fs.read(file,0,info.size)?
+}
+
+fn _key(path:str) -> [u8]! {
+	if path=="" { fail("") }
+	let raw = _read(path)??""
+	var i = 0
+	while i<len(raw)&&texts.isspace(raw[i])!=0 { i++ }
+	var j = i
+	while j<len(raw)&&texts.isspace(raw[j])==0 { j++ }
+	if j-i==2*net_tickets.KEY {
+		if let k = net_tickets.key_of(raw[i..j]) { return k }
+	}
+	fail("error: "+path+" does not hold a 64-digit hex key (nemi_battle keygen)")
+}
+
+struct State { player:ports.Ports, desk:ports.Desk?, server_key,control_key:[u8] }
+
+fn _close(p:State) {
+	if let d = p.desk { ports.close_desk(d) }
+	ports.close(p.player)
+	for k in [p.server_key,p.control_key] { for i in 0..len(k) { k[i] = 0 } }
+}
+
+fn _control(p:State) { if let d = p.desk { ports.update_desk(d) } }
+
+fn _open(p:State,a:options.Args,status:[int]) -> session.Listeners! {
+	let server = p.player.server
+	var secure = 0
+	var control = 0
+	if a.battle_port!=0 {
+		status[0] = 2
+		p.server_key = _key(a.server_key_file)?
+		status[0] = 1
+		ports.listen_safe(server,a.battle_port,p.server_key,a.loopback)?
+		if let door = server.safe { secure = door.port.number }
+		if let bc = options.control(a,secure) {
+			status[0] = 2
+			p.control_key = _key(a.control_key_file)?
+			status[0] = 1
+			let d = ports.desk(server,ports.DeskSettings {key:p.control_key,most:bc.most,address:bc.address,
+				late:bc.late,clock:net_ways.wall,games:a.settings.games})
+			p.desk = d
+			ports.listen_desk(d,bc.port,bc.loopback)?
+			control = d.number
+		}
+	}
+	var udp = 0
+	var web = 0
+	if let d = p.player.udp { udp = d.port.number }
+	if let d = p.player.web { web = d.number }
+	return session.Listeners {udp,web,secure,control,fence:()=>_control(p),update:t=>ports.update(p.player,t),close:()=>_close(p)}
+}
+
+fn _listen(s:host.Server,a:options.Args,status:[int]) -> session.Listeners! {
+	let player = match ports.listen(s,false) { ok(p)=>p,err(why)=>fail("error: "+why) }
+	let state = State {player,desk:none,server_key:[],control_key:[]}
+	if let l = _open(state,a,status) { return l } else why {
+		_close(state)
+		fail(status[0]==1 ? "error: "+why : why)
+	}
+}
+
+// POSIX process lifetime. Poll blocked INT and TERM on the main thread,
+// avoiding calls into the Fledge runtime from an asynchronous handler.
+if target.os=="macos"||target.os=="linux" {
+	extern fn _mask(how:int,set:[long],old:ptr) -> int = "pthread_sigmask"
+	extern fn _pending(set:[long]) -> int = "sigpending"
+	fn _signals() -> bool {
+		let mask:[long] = array(16,0)
+		mask[0] = 2|16384
+		return _mask(target.os=="macos" ? 1 : 0,mask,c.null())==0
+	}
+	fn _running(mask:[long]) -> bool = _pending(mask)==0&&(mask[0]&(2|16384))==0
+} else {
+	fn _signals() -> bool = false
+	fn _running(mask:[long]) -> bool = false
+}
+
+fn _now() -> long = long(time.monotonic()/1000000)
+
+fn main() {
+	let a = match options.parse(args(),_read,net_ways.random) {
+		ok(value)=>value
+		err(why)=>{
+			if why==options.USAGE { print(why[..len(why)-1]) } else { _stderr(why+"\n") }
+			exit(2)
+		}
+	}
+	if !_signals() { _stderr("error: server requires POSIX signal handling\n"); exit(1) }
+	let status = [2]
+	let build = headless_build.id(standalone_build.PREFIX)
+	let s = match session.open(a,[],_read,build,_now(),(server,opts)=>_listen(server,opts,status),_out,status) {
+		ok(value)=>value
+		err(why)=>{
+			if why!="" { _stderr(why+"\n") }
+			exit(status[0])
+		}
+	}
+	let pending:[long] = array(16,0)
+	while _running(pending) {
+		session.update(s,_now(),_out)
+		time.sleep(1)
+	}
+	_out("shutting down")
+	session.close(s)
+}

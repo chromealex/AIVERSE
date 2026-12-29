@@ -3,6 +3,9 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "apps/server/fledge/main.fdg",
+    "tests/tools/fledge_server_staging.py",
+    "docs/agent-handoffs/fledge-apps-network-programs.md",
     "docs/agent-handoffs/fledge-apps-catalog-endings.md",
     "docs/agent-handoffs/fledge-apps-catalog-default.md",
     "tests/fledge/rules/catalog_check.fdg",
