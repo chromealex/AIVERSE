@@ -18,4 +18,7 @@ std::vector<EditorOp> editorOps(std::string_view group);
 // Throws std::runtime_error with what the operation says against its parameters.
 Json editorStep(std::string_view group, std::string_view name, const Json& params, const Json& around = Json::object(), std::string_view file = {});
 
+// A step of building_requests.fdg. By itself, for programs that make buildings and have no editor.
+Json buildingStep(std::string_view name, const Json& params);
+
 } // namespace nemi::fledge

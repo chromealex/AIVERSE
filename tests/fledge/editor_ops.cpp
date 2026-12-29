@@ -212,6 +212,21 @@ int main() {
           "! glTF URI changed during repair planning");
     check(step("asset_repairs", "text_files", R"({"path":"content/m/a.mtl","slots":[["2/map_Kd","x/../y.png"],["3/map_Kd","/abs.png"]]})", "{}"),
           R"({"2/map_Kd":"y.png"})");
+    // Requests for buildings (building_requests.fdg): what the recipe beside a building starts with, and materials that replace a style's.
+    const auto building = [](const char* name, const char* params) {
+        try {
+            return fledge::buildingStep(name, Json::parse(params)).dump(-1);
+        } catch (const std::exception& e) {
+            return std::string("! ") + e.what();
+        }
+    };
+    check(building("is_material", R"({"id":"hazardY"})") + building("is_style", R"({"id":"hazardY"})"), "truefalse");
+    check(building("building", R"({"style":"scifi","function":"depot","seed":1.5})"), "! Building seed must be an integer from 0 to 2147483647");
+    check(building("building", R"({"style":"scifi-space","setting":"scifi","function":"depot","seed":1,"width":9,"height":9,"depth":9})"),
+          "! Style does not belong to the selected setting");
+    check(building("bridge", R"({"seed":7,"detailMode":"strata"})"), R"({"style":"modern","seed":7,"detailMode":"strata"})");
+    check(building("paint", R"({"slots":["wall","hull"],"bindings":{"hull":"a","x":"a"},"library":{"a":{"metallic":0.25,"texture":"content/a.png"}}})"),
+          R"([{"slot":1,"set":{"metallic":0.25},"maps":[["texture","content/a.png"]],"error":"Material binding references a missing architecture style slot"}])");
     // Plugins of Studio (studio_plugins.fdg): the next one to load has all that it needs; a disabled one is not in the list of the page.
     check(step("studio_plugins", "next", R"({"from":0,"ready":[],"pending":[{"id":"aa","reason":"","needs":[["bb",">=2.0.0"]],"plan":{}},)"
                                          R"({"id":"bb","reason":"","needs":[],"plan":{}}]})", "{}"), R"({"at":1,"reason":""})");
