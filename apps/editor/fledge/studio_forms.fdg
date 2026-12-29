@@ -123,10 +123,8 @@ fn _value(at: data.Node) -> f64 = is_f64(at.text) ? f64(at.text) : 1.0e308*10.0
 
 fn _is_number(at: data.Node, form: int, key: str) -> bool = at.kind==data.NUMBER&&is_number(form, key, _value(at))
 
-// One change of the light of a map: {"key", "value"}, and whether the shadows of the sun know this "mode". Gives what changes.
-fn _map_light(a: ops.Ask) -> data.Node! {
-	let key = data.text_in(a.params, "key", "")
-	let value = data.member(a.params, "value")
+// One change of the light of a map; `mode`: the shadows of the sun know the text in `value`. Gives what changes.
+fn map_light(key: str, value: data.Node, mode: bool) -> data.Node! {
 	let out = data.new_object()
 	if key=="weather" {
 		if value.kind!=data.OBJECT||len(value.names)!=3 { fail("Invalid weather settings") }
@@ -135,27 +133,31 @@ fn _map_light(a: ops.Ask) -> data.Node! {
 			data.put(out, name, data.member(value, name))
 		}
 		data.put(out, "dayLength", data.number_of(0))
-		return ops.result(out)
+		return out
 	}
 	let preset = key=="preset"&&value.kind==data.TEXT&&(value.text==""||_in(" desert snow volcanic overcast cave ", value.text))
-	let mode = key=="sunVsmMode"&&value.kind==data.TEXT&&ops.flag_param(a, "mode")
+	let shadows = key=="sunVsmMode"&&value.kind==data.TEXT&&mode
 	let remove = key=="remove"&&value.kind==data.TRUTH&&value.text=="true"
-	if !preset&&!mode&&!remove&&!_is_number(value, LIGHTING, key) { fail("Invalid lighting parameter") }
+	if !preset&&!shadows&&!remove&&!_is_number(value, LIGHTING, key) { fail("Invalid lighting parameter") }
 	data.put(out, key, value)
-	return ops.result(out)
+	return out
 }
 
-// May a light have this value? {"key", "value"}
-fn _light(a: ops.Ask) -> data.Node! {
-	let key = data.text_in(a.params, "key", "")
-	let value = data.member(a.params, "value")
+// {"key", "value", "mode"}
+fn _map_light(a: ops.Ask) -> data.Node! = ops.result(map_light(data.text_in(a.params, "key", ""), data.member(a.params, "value"), ops.flag_param(a, "mode"))?)
+
+// May a light have this value?
+fn is_light(key: str, value: data.Node) -> bool {
 	if key=="color" {
-		if value.kind!=data.LIST||len(value.items)!=3 { return ops.result(ops.truth(false)) }
-		for c in value.items { if c.kind!=data.NUMBER||!(_value(c)>=0.0&&_value(c)<=1.0) { return ops.result(ops.truth(false)) } }
-		return ops.result(ops.truth(true))
+		if value.kind!=data.LIST||len(value.items)!=3 { return false }
+		for c in value.items { if c.kind!=data.NUMBER||!(_value(c)>=0.0&&_value(c)<=1.0) { return false } }
+		return true
 	}
-	return ops.result(ops.truth(_is_number(value, LIGHT, key)||value.kind==data.TEXT&&is_text(LIGHT, key, value.text)||value.kind==data.TRUTH&&is_flag(LIGHT, key)))
+	return _is_number(value, LIGHT, key)||value.kind==data.TEXT&&is_text(LIGHT, key, value.text)||value.kind==data.TRUTH&&is_flag(LIGHT, key)
 }
+
+// {"key", "value"}
+fn _light(a: ops.Ask) -> data.Node! = ops.result(ops.truth(is_light(data.text_in(a.params, "key", ""), data.member(a.params, "value"))))
 
 // ---- rigs of faces: {"version": 1, "morphs": [...], "rig": [...]}
 

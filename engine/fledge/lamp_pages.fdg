@@ -1,0 +1,361 @@
+// The shadow maps of lamps: which lamps have maps, what throws shadows into them, and the atlas of their pages (engine/render/VirtualShadowLocalRaster.h,
+// VirtualShadowLocalCasterPages.h, VirtualShadowLightRegistry.h). A lamp with a cone has one map, one that shines all around has six.
+//
+// SIMD and GPU-TWIN: exempt: it orders the work of the graphics card.
+use gpu
+use lamp_choice
+use lamp_shadow
+use shadow_casters
+use shadow_draws
+use shadow_leaves
+use shadow_owner
+use shadow_pages
+use sun_shadow
+
+const MAPS = 16
+const PAGES = 256 // of the atlas
+const MOST_LEAVES = 65536 // that are looked at in a frame
+const MOST_TESTS: long = 262144
+const MOST_SOURCES = 5120 // lamps to choose from
+
+struct LampMaps {
+	names: [shadow_owner.ShadowName]
+	views: [lamp_shadow.LampView]
+}
+
+// ---- which lamps have maps
+
+// `last` never goes back: a version names one look of a map for ever.
+struct LampSeats {
+	maps: LampMaps
+	world, last: u64
+	numbers: [int] // of lamp_choice.choose
+}
+
+fn _no_view() -> lamp_shadow.LampView {
+	let o = vec3(0.0)
+	return lamp_shadow.LampView { place: o, ahead: o, up: o, right: o, near_end: 0.0, far_end: 0.0, half: 0.0 }
+}
+
+fn no_maps() -> LampMaps = LampMaps { names: array(MAPS, shadow_owner.nobody()), views: array(MAPS, _no_view()) }
+
+fn seats() -> LampSeats = LampSeats { maps: no_maps(), world: 0, last: 0, numbers: array(7, 0) }
+
+// The maps as lamp_choice takes them.
+fn plain(m: LampMaps) -> [lamp_choice.LampMap] {
+	let out: [lamp_choice.LampMap] = []
+	for n in m.names { push(out, lamp_choice.LampMap { key: n.key, lifetime: n.lifetime, owner: n.owner, kind: n.kind, side: n.side, live: n.key!=0 }) }
+	return out
+}
+
+fn _live(m: LampMaps) -> [bool] {
+	let out: [bool] = []
+	for n in m.names { push(out, n.key!=0) }
+	return out
+}
+
+fn frame_of(m: LampMaps) -> shadow_owner.ShadowFrame? {
+	if len(m.names)!=MAPS||len(m.views)!=MAPS||!lamp_shadow.all_good(m.views, _live(m)) { return none }
+	return shadow_owner.lamp_frame(m.names)
+}
+
+fn clear(s: LampSeats) {
+	s.maps = no_maps()
+	s.world = 0
+}
+
+// Chooses the lamps for a camera at `eye`, at most `most` maps. A lamp that keeps its look keeps its map. False: there are no maps.
+fn seat(s: LampSeats, lamps: [lamp_choice.LampSource], eye: vec3, world: u64, most: int) -> bool {
+	s.numbers = array(7, 0)
+	if world==0||!(eye.x-eye.x==0.0&&eye.y-eye.y==0.0&&eye.z-eye.z==0.0)||len(lamps)>MOST_SOURCES {
+		clear(s)
+		return false
+	}
+	let old = world==s.world ? s.maps : no_maps()
+	let out = array(MAPS, lamp_choice.LampSeat { view: _no_view(), source: -1, side: 0, fresh: 0 })
+	let used = lamp_choice.choose(lamps, eye, min(most, MAPS), plain(old), old.views, out, s.numbers)
+	let next = no_maps()
+	var fresh = 0
+	for i in 0..MAPS {
+		let p = out[i]
+		if p.source<0 { continue }
+		let l = lamps[p.source]
+		let version: u64 = p.fresh!=0 ? s.last+u64(long(p.fresh)) : old.names[i].version
+		next.names[i] = shadow_owner.ShadowName { key: l.key, lifetime: l.lifetime, version, owner: l.owner, kind: l.kind, side: p.side }
+		next.views[i] = p.view
+		fresh = max(fresh, p.fresh)
+	}
+	s.last += u64(long(fresh))
+	if used==0||frame_of(next)==none {
+		clear(s)
+		return false
+	}
+	s.maps = next
+	s.world = world
+	return true
+}
+
+// ---- the pages
+
+struct LampPages {
+	g: gpu.Gpu
+	room: int
+	texts: [str]
+	atlas: shadow_owner.ShadowOwner
+	old: shadow_draws.ShadowScene
+	world: u64 // of the old casters, 0: there are none
+	drawn: LampMaps // what the pages in the atlas were drawn with
+	drawn_good: bool
+	maps: LampMaps // of the last frame that went well
+	sheet: shadow_owner.ShadowSheet?
+	last: long
+	tried: bool
+	work: shadow_draws.ShadowWork
+	budget, casters, changed, dirty, excluded, placed: int // `placed`: boxes in maps
+	whole, all: bool
+}
+
+fn pages(g: gpu.Gpu, atlas: shadow_owner.ShadowOwner, room: int, texts: [str]) -> LampPages {
+	return LampPages {
+		g, room, texts, atlas, old: shadow_draws.scene(), world: 0, drawn: no_maps(), drawn_good: false, maps: no_maps(), sheet: none, last: 0, tried: false,
+		work: shadow_draws.no_work(), budget: 0, casters: 0, changed: 0, dirty: 0, excluded: 0, placed: 0, whole: false, all: false
+	}
+}
+
+fn begin(p: LampPages) {
+	p.sheet = none
+	p.work = shadow_draws.no_work()
+	p.budget = 0
+	p.casters = 0
+	p.changed = 0
+	p.dirty = 0
+	p.excluded = 0
+	p.placed = 0
+	p.whole = false
+	p.all = false
+}
+
+fn _forget(p: LampPages) {
+	p.old = shadow_draws.scene()
+	p.world = 0
+}
+
+fn suspend(p: LampPages) {
+	begin(p)
+	_forget(p)
+}
+
+fn _stop(p: LampPages) -> bool {
+	suspend(p)
+	return false
+}
+
+fn sheet_of(p: LampPages, fence: long) -> shadow_owner.ShadowSheet? {
+	if let s = p.sheet {
+		if s.fence==fence { return s }
+	}
+	return none
+}
+
+struct _Frame {
+	painter: shadow_draws.ShadowPainter
+	scene: shadow_draws.ShadowScene
+	maps: LampMaps
+	places: [lamp_shadow.LampTouch]
+	seen: {int: [lamp_shadow.LampRect]} // the leaves of a caster in a map, none if they cannot be shown
+	leaves: int // that may still be looked at
+	tests: long
+	picked, ranges: [shadow_leaves.ShadowRange]
+	casts: [shadow_casters.ShadowCast]
+	zero_to_one: bool
+}
+
+fn _range() -> shadow_leaves.ShadowRange = shadow_leaves.ShadowRange { first: 0, count: 0 }
+
+fn _place(f: _Frame, c: shadow_casters.ShadowCaster, leaves: [shadow_leaves.ShadowLeaf], layer: int) -> [lamp_shadow.LampRect] {
+	let r = sun_shadow.ShadowRect { low_x: 0.0, low_y: 0.0, high_x: 0.0, high_y: 0.0 }
+	let out = array(len(leaves), lamp_shadow.LampRect { rect: r, how: lamp_shadow.WRONG })
+	if len(leaves)<=shadow_leaves.MOST&&shadow_leaves.lamp_rects(leaves, c.world, f.maps.views[layer], out) { return out }
+	return []
+}
+
+// The ranges of a model that touch a page, in f.ranges; -1: all of it is drawn.
+fn _pick(f: _Frame, i: int, c: shadow_casters.ShadowCaster, parts: shadow_draws.ShadowParts, j: shadow_pages.ShadowJob, w: shadow_draws.ShadowWork) -> int {
+	let count = len(parts.leaves)
+	let key = i*MAPS+j.layer
+	if !has(f.seen, key) {
+		if count>f.leaves {
+			w.misses++
+			return -1
+		}
+		f.leaves -= count
+		w.leaves += long(count)
+		f.seen[key] = _place(f, c, parts.leaves, j.layer)
+	}
+	if long(count)>f.tests {
+		w.misses++
+		return -1
+	}
+	let rects = f.seen[key]
+	if len(rects)!=count { return -1 }
+	f.tests -= long(count)
+	w.tests += long(count)
+	while len(f.picked)<count { push(f.picked, _range()) }
+	let n = shadow_leaves.lamp_ranges(parts.leaves, rects, shadow_leaves.square(-1, j.x, j.y), f.picked)
+	if n<0 { return -1 }
+	let held: [shadow_leaves.ShadowRange] = parts.streamed ? parts.held : []
+	let there = shadow_leaves.resolve(parts.leaves, held, parts.first, f.picked[0..n], f.ranges, shadow_draws.MOST_RANGES)
+	if there<0&&parts.streamed { w.streamed_misses++ }
+	return there
+}
+
+fn _draw(p: LampPages, f: _Frame, j: shadow_pages.ShadowJob) -> bool {
+	let v = lamp_shadow.page_view(f.maps.views[j.layer], j.x, j.y, f.zero_to_one)
+	if !v.good { return false }
+	let s = f.scene
+	let w = p.work
+	let seen = [0]
+	let count = shadow_casters.lamp_cast(s.c, f.places, j.layer, shadow_leaves.square(-1, j.x, j.y), shadow_draws.limit(f.painter), f.casts, seen)
+	w.tested += seen[0]
+	for k in 0..count {
+		let i = f.casts[k].at
+		let c = s.c.list[i]
+		var how = shadow_draws.NOT_SO
+		if c.holes==0&&c.stream==0&&c.packet<0 {
+			if let parts = s.parts[i] {
+				if shadow_draws.usable(parts) {
+					let n = _pick(f, i, c, parts, j, w)
+					if n>=0 { how = shadow_draws.by_ranges(p.g, s, f.painter, i, parts, f.ranges, n, v.matrix, w) }
+				}
+			}
+		}
+		if how==shadow_draws.BROKEN { return false }
+		if how==shadow_draws.NOT_SO {
+			let members = array(f.casts[k].many, 0)
+			for m in 0..len(members) { members[m] = f.casts[k+m].at }
+			if !shadow_draws.whole(s, f.painter, members, v.matrix, w) { return false }
+			w.triangles += (long(c.count)&0xFFFFFFFF)/3
+		}
+		w.encoded++
+	}
+	return true
+}
+
+fn _area(t: lamp_shadow.LampTouch) -> shadow_pages.ShadowArea {
+	return shadow_pages.ShadowArea { low_x: t.rect.low_x, low_y: t.rect.low_y, high_x: t.rect.high_x, high_y: t.rect.high_y, from: t.layer, to: t.layer+1 }
+}
+
+// One place with layer -1 alone: a box or a map is not good.
+fn _wrong(list: [lamp_shadow.LampTouch]) -> bool = len(list)==1&&list[0].layer<0
+
+// A map with the same name has the same look. If not, a page of it would be read with another matrix than it was drawn with.
+fn _looks_as_before(p: LampPages, m: LampMaps) -> bool {
+	for i in 0..MAPS {
+		if m.names[i].key==0 { continue }
+		for k in 0..MAPS {
+			if shadow_owner.same_name(m.names[i], p.drawn.names[k])&&!lamp_shadow.same(m.views[i], p.drawn.views[k]) { return false }
+		}
+	}
+	return true
+}
+
+// Once a frame, outside a pass. `scene` in the order in which it is drawn (shadow_draws.in_order); `excluded`: boxes where something is missing;
+// `low`..`high`: the box of the world. False: nothing can be read.
+fn update(p: LampPages, maps: LampMaps, scene: shadow_draws.ShadowScene, excluded: [vec3], low, high: vec3, world: u64, wishes: [shadow_pages.ShadowWish], jobs: int, whole: bool,
+	painter: shadow_draws.ShadowPainter) -> bool {
+	begin(p)
+	p.budget = jobs
+	let fence = gpu.fence(p.g)
+	if fence==0||fence<=p.last { return _stop(p) }
+	p.last = fence
+	if !whole||world==0||!sun_shadow.good_box(low, high)||len(scene.c.list)>shadow_casters.MOST { return _stop(p) }
+	if let frame = frame_of(maps) { return _update(p, maps, frame, scene, excluded, low, high, world, wishes, jobs, painter, fence) }
+	return _stop(p)
+}
+
+fn _update(p: LampPages, maps: LampMaps, frame: shadow_owner.ShadowFrame, given: shadow_draws.ShadowScene, excluded: [vec3], low, high: vec3, world: u64, wishes: [shadow_pages.ShadowWish],
+	jobs: int, painter: shadow_draws.ShadowPainter, fence: long) -> bool {
+	let g = given.c
+	let order = array(len(g.list), 0)
+	for i in 0..len(order) { order[i] = i }
+	let scene = shadow_draws.ShadowScene {
+		c: shadow_casters.Casters { list: g.list, order, words: g.words, numbers: g.numbers, looks: g.looks }, parts: given.parts, moving: given.moving
+	}
+	let live = _live(maps)
+	let empty = lamp_shadow.LampTouch { rect: sun_shadow.ShadowRect { low_x: 0.0, low_y: 0.0, high_x: 0.0, high_y: 0.0 }, box: 0, layer: 0 }
+	let dirty = array(shadow_casters.CHANGES, empty)
+	let n = array(shadow_casters.NUMBERS, 0)
+	if !shadow_casters.lamp_seal(scene.c, p.old.c, p.world==world, maps.views, live, low, high, excluded, dirty, n) { return _stop(p) }
+	let missing = lamp_shadow.rects(maps.views, live, excluded)
+	if _wrong(missing)||len(missing)>shadow_owner.MOST_EXCLUDED { return _stop(p) }
+	let all = n[shadow_casters.DIRTY]<0
+	let changes: [shadow_pages.ShadowArea] = []
+	for i in 0..n[shadow_casters.DIRTY] { push(changes, _area(dirty[i])) }
+	let without: [shadow_pages.ShadowArea] = []
+	for t in missing { push(without, _area(t)) }
+	p.casters = len(g.list)
+	p.changed = n[shadow_casters.REMOVED]+n[shadow_casters.ADDED]
+	p.dirty = len(changes)
+	p.excluded = len(without)
+	p.all = all
+	p.whole = true
+	if !p.tried&&jobs>0&&len(wishes)>0 {
+		p.tried = true
+		shadow_owner.open(p.atlas, p.room, MAPS, p.texts)
+	}
+	if !p.atlas.ready {
+		_forget(p)
+		return false
+	}
+	let anew = all||!p.drawn_good
+	p.drawn_good = false
+	if gpu.healthy(p.g)&&_looks_as_before(p, maps) {
+		let corners: [vec3] = []
+		for c in g.list {
+			push(corners, c.low)
+			push(corners, c.high)
+		}
+		let places = lamp_shadow.rects(maps.views, live, corners)
+		if !_wrong(places) {
+			p.placed = len(places)
+			let fr = _Frame {
+				painter, scene, maps, places, seen: {}, leaves: MOST_LEAVES, tests: MOST_TESTS, picked: [], ranges: array(shadow_draws.MOST_RANGES, _range()),
+				casts: array(len(places), shadow_casters.ShadowCast { at: 0, many: 0 }), zero_to_one: gpu.fact(p.g, gpu.CLIP_FROM_ZERO)!=0
+			}
+			p.sheet = shadow_owner.update(p.atlas, frame, wishes, jobs, changes, anew, without, j => _draw(p, fr, j))
+		}
+	}
+	// Good also while the first pages are still on their way.
+	if p.atlas.numbers.fence==fence&&p.atlas.numbers.table_ready {
+		p.drawn = maps
+		p.drawn_good = true
+		p.maps = maps
+		p.old = scene
+		p.world = world
+	} else { _forget(p) }
+	return p.sheet!=none
+}
+
+// The card has to be done with everything.
+fn close(p: LampPages) {
+	shadow_owner.close(p.atlas)
+	suspend(p)
+	p.drawn = no_maps()
+	p.drawn_good = false
+	p.maps = no_maps()
+	p.tried = false
+	p.last = 0
+}
+
+test "a lamp that stays keeps its map" {
+	let s = seats()
+	let a = lamp_choice.LampSource {
+		key: 5, lifetime: 1, place: vec3(0.0, 3.0, 0.0), way: vec3(0.0, -1.0, 0.0), colour: vec3(1.0), radius: 10.0, power: 1.0, rank: -1.0, wish: 1.0, outer: 0.7, owner: 0, kind: 1
+	}
+	assert(seat(s, [a], vec3(0.0), 1, 16)&&s.maps.names[0].version==1&&s.last==1)
+	assert(seat(s, [a], vec3(0.0), 1, 16)&&s.maps.names[0].version==1&&s.last==1)
+	var b = a
+	b.place = vec3(1.0, 3.0, 0.0)
+	assert(seat(s, [b], vec3(0.0), 1, 16)&&s.maps.names[0].version==2)
+	assert(!seat(s, [], vec3(0.0), 1, 16)&&s.last==2&&s.maps.names[0].key==0)
+}

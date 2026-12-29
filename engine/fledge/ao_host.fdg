@@ -1,0 +1,271 @@
+// Who asks for shadows in corners in a program with a window (engine/render/HybridAoSceneHost.h): before the things of a picture are drawn it decides
+// whether and how, afterwards it says what became of it. It never changes the game and never goes round the camera by itself.
+// CPU-ONLY: a few choices for each picture
+use ao_ahead
+use ao_build
+use ao_capture
+use ao_layer
+use ao_owners as own
+use ao_policy
+use ao_ranges
+use ao_scene as scene
+use ao_sources
+use gpu
+use luma_host
+use luma_layer
+use luma_view
+use mixed_rays
+
+// Names of worlds that are only shown. One for a program; they never come back, also when a map is loaded again.
+struct Names { next: u64 }
+
+const _FIRST: u64 = 9223372036854775808
+const _LAST: u64 = 18446744073709551615
+
+fn names() -> Names = Names { next: _FIRST }
+
+fn _name(n: Names) -> u64 {
+	if n.next==_LAST { return 0 }
+	n.next += 1
+	return n.next-1
+}
+
+// The renderer that draws the things. What is drawn late (marks, lines) and what light goes through never gives shadows here.
+struct AoRenderer {
+	begin: fn(ao_capture.AoCaptureRules, ao_sources.AoPageRules, long, long) -> bool // the last two: bytes and work for the hardware, 0: not prepared
+	cancel: fn()
+	captured: fn() -> ao_capture.AoCaptured
+	in_region: fn() -> bool // the last ask was for a part of the world
+	eye: fn() -> ao_policy.AoEye
+}
+
+// SceneAoController: one for the renderer that shows.
+struct Corners {
+	names: Names
+	p: ao_policy.AoPolicy
+	plan: ao_policy.AoPlan
+	world, turn, epoch: u64
+	last: ao_policy.AoEye
+	admitted: bool
+	status: str
+	backend: long
+}
+
+fn _no_eye() -> ao_policy.AoEye = ao_policy.AoEye { eye: vec3(0.0), target: vec3(0.0), flat: false, known: false }
+
+fn _no_plan() -> ao_policy.AoPlan = ao_policy.AoPlan {
+	status: ao_policy.WRONG, width: 0, height: 0, divisor: 0, geometry: 0, scratch: 0, target: 0, trace_work: 0, build_work: 0, poses: 0, history: 0, history_work: 0
+}
+
+fn corners(names: Names, p: ao_policy.AoPolicy) -> Corners {
+	let c = Corners { names, p, plan: _no_plan(), world: 0, turn: 0, epoch: 1, last: _no_eye(), admitted: false, status: "off", backend: gpu.GL }
+	configure(c, p)
+	return c
+}
+
+fn wanted(c: Corners) -> bool = int(c.p.mode)!=ao_policy.OFF
+
+fn configure(c: Corners, p: ao_policy.AoPolicy) {
+	c.p = p
+	c.world = wanted(c) ? _name(c.names) : 0
+	c.admitted = false
+	c.plan = _no_plan()
+	c.epoch = 1
+	c.last.known = false
+	c.status = wanted(c) ? "waiting for view" : "off"
+}
+
+fn _of_plan(status: int) -> str {
+	return ["off", "coverage not certified", "backend unavailable", "invalid settings or viewport", "HDR target budget exceeded", "ray work/scratch budget exceeded",
+		"geometry arena budget exceeded", "admitted"][status]
+}
+
+// HybridAoCaptureRejection
+fn why(refused: int) -> str {
+	let all = ["none", "uncertified producer geometry", "uncertified custom opaque callback", "uncertified or already consumed external provider", "uncertified late draw",
+		"unsupported model draw or geometry contract", "unsupported material coverage", "invalid source descriptor or primitive limit",
+		"unreadable or invalid source buffer span", "unsupported or invalid deformation", "pose budget exceeded", "invalid affine instance transform",
+		"source identity unavailable or inconsistent", "geometry arena capacity exceeded", "invalid snapshot or source encoding", "no certified opaque sources",
+		"stale or unhealthy GPU submission", "alpha atlas seal failed", "model resources invalidated", "capture exception"]
+	return refused>=0&&refused<len(all) ? all[refused] : "unknown"
+}
+
+const _MB: long = 1048576
+const _MILLION: long = 1000000
+const _POINT: long = 60 // bytes of ModelVertex
+const _SPATIAL = 2 // HybridAoResourceAlphaMode::SpatialMipEnvelope
+
+fn _forget(c: Corners, v: luma_view.LumaView) { own.forget(v.a.o, c.world, 1) }
+
+// The picture before counts only while the camera moves on without a jump; the maker of the scene proves the rest.
+fn _past(c: Corners, v: luma_view.LumaView, r: AoRenderer, asked: scene.AoSet, region: bool) -> scene.AoSet {
+	var s = asked
+	if region||c.plan.history==0||c.plan.history_work==0 {
+		_forget(c, v)
+		c.last.known = false
+		return s
+	}
+	var now = r.eye()
+	let move = ao_policy.look(c.last, now, c.p.radius)
+	if move!=ao_policy.EYE_NEAR {
+		_forget(c, v)
+		if c.epoch!=_LAST { c.epoch += 1 }
+	}
+	now.known = move!=ao_policy.EYE_LOST
+	c.last = now
+	if !now.known||c.epoch==_LAST { return s }
+	var t = scene.no_past()
+	t.on = true
+	t.still = true
+	t.world = c.world
+	t.camera = 1
+	t.epoch = c.epoch
+	t.view = c.turn
+	t.revision = c.turn // the scene tells the real one before anything is drawn
+	t.memory = c.plan.history
+	t.work = c.plan.history_work
+	t.weight = c.p.history_part
+	t.most = c.p.history_frames
+	s.past = t
+	s.auto_still = true
+	s.auto_reacts = c.p.moving
+	s.auto_bent = c.p.moving&&c.p.bent
+	return s
+}
+
+// After the scene has begun and before anything is drawn. `proven`: all that this view shows is known to the rays. `shine`: the effects read how things
+// shine. False: the picture goes on without it.
+fn begin(c: Corners, h: luma_host.LumaHost, r: AoRenderer, a: luma_layer.LumaAround, shine: bool, width, height: long, proven: bool, region: ao_policy.AoRegion) -> bool {
+	let g = h.g
+	let p = c.p
+	c.admitted = false
+	let holes = int(p.alpha)!=0
+	let replay = gpu.can(g, gpu.DEPTH_REPLAY)
+	let able = a.active&&ao_layer.can_put(g)&&scene.can_trace(g, true, holes)&&(!shine||replay)
+	let known = proven&&ao_policy.region_good(region)&&(!region.on||p.region&&!holes&&!p.own_sources)
+	c.plan = ao_policy.plan(p, width, height, able, known, shine)
+	c.status = _of_plan(int(c.plan.status))
+	if c.world==0||c.turn==_LAST { return false }
+	// A view that is refused is a gap: what was seen before it does not count.
+	c.turn += 1
+	if int(c.plan.status)!=ao_policy.READY {
+		if let v = h.view { _forget(c, v) }
+		c.last.known = false
+		return false
+	}
+	if let v = luma_host.corners(h) {} else {
+		if !luma_host.start_corners(h) {
+			c.status = "AO wrapper unavailable"+(h.corner_error!="" ? ": "+h.corner_error : "")
+			return false
+		}
+	}
+	if let v = h.view { return _begin(c, v, r, a, region) }
+	return false
+}
+
+fn _begin(c: Corners, v: luma_view.LumaView, r: AoRenderer, a: luma_layer.LumaAround, region: ao_policy.AoRegion) -> bool {
+	let g = v.g
+	let p = c.p
+	let holes = int(p.alpha)!=0
+	luma_view.begin_view(v, c.turn)
+	var view = scene.no_view()
+	view.width = long(c.plan.width)
+	view.height = long(c.plan.height)
+	view.samples = long(p.samples)
+	view.memory = c.plan.scratch
+	view.work = c.plan.trace_work
+	view.radius = p.radius
+	view.bias = p.bias
+	view.epsilon = p.epsilon
+	view.error = p.distance
+	view.materials = true
+	view.complete = true
+	var s = scene.no_set()
+	s.target = c.plan.target
+	s.work = c.plan.trace_work
+	s.strength = p.strength
+	s.replay = gpu.can(g, gpu.DEPTH_REPLAY)
+	// The hardware may know things that are not shown, so it only goes along until both are proven to be the same.
+	s.software = true
+	s.region = region
+	s = _past(c, v, r, s, region.on)
+	if (p.proof||p.ahead)&&int(p.mode)==1&&gpu.fact(g, gpu.RAY_HARDWARE)!=0&&gpu.can(g, gpu.RAYS)&&!region.on&&!holes&&!p.own_sources&&!p.steady {
+		s.ahead = p.ahead&&!p.proof
+		s.measured = s.ahead&&p.ahead_measured
+		s.room = long(p.proof_geometry_mb)*_MB
+		s.scratch = long(p.proof_scratch_mb)*_MB
+		s.build = long(p.proof_build_work)*_MILLION
+		s.check = long(p.proof_work)*_MILLION
+	}
+	let rules = ao_capture.AoCaptureRules {
+		world: c.world
+		about: ao_policy.AoCertificate {
+			upload: 0, token: c.turn, revision: c.turn, visits: p.visits, padding: p.padding, distance: p.distance, inside: p.inside, parallel: p.parallel
+			snapshot: true, two_sided: true, complete: true, numbers: true, holes: holes, through: int(p.alpha)==2, tolerance: 0.0
+		}
+		region: region, quality: ao_build.AoWorthRules { enabled: false, probes: 32, least_refits: 2, cost_growth: 1.35, overlap_growth: 0.2 }, origin: vec3(0.0)
+		halo: s.auto_reacts ? ao_ranges.nextafterf(f32(ao_policy.least_halo(p.radius, p.bias, p.epsilon, p.distance, p.padding)+f64(s.past.distance)), 1024.0) : f32(0.0)
+		triangles: p.triangles, nodes: p.nodes, places: p.places, most: p.things, pose_bytes: c.plan.poses, pose_points: c.plan.poses/_POINT, order: 1
+		own_sources: p.own_sources, others: false, pages: holes, page_rules: true, atlas: false, atlas_good: false, asks: false
+		steady: !region.on, moving: s.auto_reacts, bent: s.auto_bent, hardware: s.room>0
+	}
+	let pages = ao_sources.AoPageRules { enabled: holes, mode: holes ? _SPATIAL : 0, most_texels: 2097152, most_pages: 4096, epoch: 1, uv_error: 1e-6, alpha_error: 1e-5 }
+	if !_ask(v, r, rules, pages, view, s, c.plan, a) {
+		ao_layer.cancel(v.a)
+		r.cancel()
+		c.status = "view request rejected"
+		return false
+	}
+	c.backend = gpu.fact(g, gpu.BACKEND)
+	c.admitted = true
+	c.status = "pending"
+	return true
+}
+
+fn _ask(v: luma_view.LumaView, r: AoRenderer, rules: ao_capture.AoCaptureRules, pages: ao_sources.AoPageRules, view: scene.AoView, s: scene.AoSet, plan: ao_policy.AoPlan,
+	a: luma_layer.LumaAround) -> bool {
+	let c = rules.about
+	if rules.region.on&&f64(rules.region.halo)<ao_policy.least_halo(view.radius, view.bias, view.epsilon, c.distance, c.padding) { return false }
+	if !scene.view_fits(view, long(c.visits), true, c.holes, c.through)||!r.begin(rules, pages, s.room, s.build) { return false }
+	return ao_layer.ask_later(v.a, view, s, scene.no_react(), plan.geometry, plan.build_work, luma_view.around(v, a))
+}
+
+// After the effects.
+fn finish(c: Corners, h: luma_host.LumaHost, r: AoRenderer) {
+	if !c.admitted { return }
+	c.admitted = false
+	let k = r.captured()
+	if let v = h.view { _finish(c, v, k, r.in_region()) } else {
+		c.status = "AO wrapper unavailable"
+		return
+	}
+	r.cancel() // what was made for this view is of no use for the next one
+}
+
+fn _finish(c: Corners, v: luma_view.LumaView, k: ao_capture.AoCaptured, region: bool) {
+	let l = v.a
+	if l.ran.taken { c.status = ao_policy.tell(_told(c, l, k, region)) } else {
+		_forget(c, v)
+		if k.refused { c.status = $"geometry coverage rejected: {why(int(k.why))} (captured primitives={long(k.things)})" }
+		else if !k.published { c.status = "geometry publication unavailable" }
+		else { c.status = "AO budget, receiver or composite rejected" }
+	}
+}
+
+fn _told(c: Corners, l: ao_layer.AoLayer, k: ao_capture.AoCaptured, region: bool) -> ao_policy.AoTold {
+	let p = c.p
+	let h = p.ahead&&!p.proof ? l.ahead : ao_layer.no_tried()
+	var n = own.news(l.o.ahead, h.world)
+	if n.revision!=h.revision { n = ao_ahead.no_news() }
+	let t = h.comparable ? own.paces(l.o, h.world, h.revision) : ao_ahead.paces(ao_ahead.no_trials())
+	let q = p.proof ? l.checked : ao_layer.no_tried()
+	let m = own.news(l.o.check, q.world)
+	return ao_policy.AoTold {
+		hardware: l.how==mixed_rays.HARDWARE, backend: c.backend, region: region, ahead: p.ahead, ahead_encoded: h.sent, ahead_scene: h.ready, ahead_asked: h.asked
+		ahead_measured: h.measured, ahead_compared: h.comparable, ahead_chosen: h.chosen, counts: n.valid, proof: p.proof, proof_sent: q.sent, proof_scene: q.ready, proof_asked: q.asked
+		proof_counts: m.valid, proof_geometry: m.whole, steady: p.steady, steady_used: l.mixed.taken, steady_old: l.mixed.used, bent: p.bent, width: c.plan.width, height: c.plan.height
+		software_times: t.soft_samples, ahead_times: t.hard_samples, software_ms: t.soft_ms, ahead_ms: t.hard_ms, view: n.view, fence: u64(n.fence), accepted: u64(n.c), unproven: u64(n.b)
+		refused: u64(n.d), wrong: u64(n.a), proof_view: m.view, proof_fence: u64(m.fence), hits: u64(m.a), misses: u64(m.b), conflicts: u64(m.c), unknown: u64(m.d)
+		moving: k.moving, boxes: u64(k.boxes), poses: u64(k.poses)
+	}
+}

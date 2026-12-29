@@ -1,0 +1,303 @@
+// Things that break, as files (engine/destruction/Asset.h, Preview.h): read, written, put into a world all or not at all, looked at, and tried out with a few
+// shots. The rules for the file are in wreck_file.fdg.
+use archive
+use ecs
+use ecs_world
+use game_rows as doc
+use hashes
+use json_tree as tree
+use real
+use rule_rows as rows
+use shatter
+use shatter_world as world
+use space
+use wreck_file
+
+struct Part[T] {
+	id, node: str
+	parent: int // an earlier part, -1: it is there at once
+	chunk: world.Chunk[T] // its own `parent` counts for nothing
+}
+
+struct Tie {
+	a, b: int
+	strength: long
+}
+
+struct Wreck[T] {
+	id, model, inside: str // `inside`: the material of new surfaces
+	material: long
+	parts: [Part[T]]
+	ties: [Tie]
+	splits: bool // parts without children split by `plan`
+	plan: world.Splitting
+}
+
+fn _exact[T: real.Real](zero: T) -> bool = !world.may_be_moved(zero)
+
+fn key_of(id: str) -> u64 {
+	var h = hashes.fnv64_word(hashes.FNV64, 0x4153534554534854, 8) // "ASSETSHT"
+	for c in id { h = hashes.fnv64_word(h, u64(c), 4) }
+	return h!=0 ? h : 1
+}
+
+fn _open(text: str) -> doc.Doc! {
+	let bytes: [u8] = []
+	for c in text { push(bytes, c) }
+	if let d = doc.open(bytes) { return d }
+	fail("not JSON")
+}
+
+fn _corner[T: real.Real](r: rows.Row, zero: T) -> space.Three[T] {
+	let x = real.held(zero, rows.taken(r))
+	let y = real.held(zero, rows.taken(r))
+	return space.Three { x, y, z: real.held(zero, rows.taken(r)) }
+}
+
+fn _or(r: rows.Row, other: long) -> long {
+	let v = rows.taken(r)
+	return v==rows.ABSENT ? other : v
+}
+fn _flag_or(r: rows.Row, other: bool) -> bool = _or(r, other ? 1 : 0)!=0
+
+// Fails with the first fault of the file.
+fn read[T: real.Real](text: str, zero: T) -> Wreck[T]! {
+	let s = rows.sheet(_open(text)?, _exact(zero))
+	wreck_file.read(s, doc.At { row: 0 })
+	let r = rows.Row { row: rows.done(s)?, at: 0, exact: s.exact }
+	let id = rows.taken_text(r)
+	let model = rows.taken_text(r)
+	let inside = rows.taken_text(r)
+	let material = rows.taken(r)
+	let parts: [Part[T]] = []
+	for _ in 0..int(rows.taken(r)) {
+		let name = rows.taken_text(r)
+		let node = rows.taken_text(r)
+		let parent = int(rows.taken(r))
+		let anchored = rows.taken(r)!=0
+		let health = rows.taken(r)
+		let armor = rows.taken(r)
+		let mass = rows.taken(r)
+		let low = _corner(r, zero)
+		push(parts, Part { id: name, node, parent, chunk: world.Chunk { parent: ecs.nobody(), health, armor, anchored, low, high: _corner(r, zero), mass } })
+	}
+	let ties: [Tie] = []
+	for _ in 0..int(rows.taken(r)) {
+		let a = int(rows.taken(r))
+		let b = int(rows.taken(r))
+		push(ties, Tie { a, b, strength: rows.taken(r) })
+	}
+	let splits = rows.taken(r)!=0
+	var plan = world.usual_splitting(zero)
+	if splits {
+		plan.pieces = rows.taken(r)
+		plan.grid = rows.taken(r)
+		plan.deepest = int(rows.taken(r))
+		plan.per_face = rows.taken(r)
+		plan.least = _or(r, plan.least)
+	}
+	return Wreck { id, model, inside, material, parts, ties, splits, plan }
+}
+
+fn write[T: real.Real](w: Wreck[T], zero: T) -> str {
+	let s = rows.Row { row: [], at: 0, exact: _exact(zero) }
+	for word in [w.id, w.model, w.inside] { _put_text(s.row, word) }
+	push(s.row, w.material)
+	push(s.row, long(len(w.parts)))
+	for p in w.parts {
+		_put_text(s.row, p.id)
+		_put_text(s.row, p.node)
+		let c = p.chunk
+		for v in [long(p.parent), long(c.anchored ? 1 : 0), c.health, c.armor, c.mass] { push(s.row, v) }
+		for v in [c.low.x, c.low.y, c.low.z, c.high.x, c.high.y, c.high.z] { push(s.row, real.bits(v)) }
+	}
+	push(s.row, long(len(w.ties)))
+	for t in w.ties { for v in [long(t.a), long(t.b), t.strength] { push(s.row, v) } }
+	push(s.row, w.splits ? 1 : 0)
+	if w.splits { for v in [long(w.plan.pieces), long(w.plan.grid), long(w.plan.deepest), w.plan.least, w.plan.per_face] { push(s.row, v) } }
+	return wreck_file.write(s)
+}
+
+fn _put_text(out: [long], word: str) {
+	push(out, long(len(word)))
+	var at = 0
+	while at<len(word) {
+		var eight: u64 = 0
+		for k in 0..min(8, len(word)-at) { eight |= u64(word[at+k])<<(8*k) }
+		push(out, unchecked(long(eight)))
+		at += 8
+	}
+}
+
+struct Placed {
+	thing: ecs.Entity
+	chunks: [ecs.Entity] // in the order of the parts
+}
+
+// `offset` moves all of it. Nothing if it does not fit; then nothing of it is left in the world. `show`: its pieces are only for the eye.
+fn place[T: real.Real](b: world.Breaks[T], w: Wreck[T], offset: space.Three[T], show: bool) -> Placed? {
+	let root = world.need_root(b)
+	let most = long(b.rules.data[b.rules.slot[root.index]].most)
+	if len(w.parts)==0||long(len(b.chunks.owner)+len(w.parts))>most||len(b.frame.bonds.owner)+len(w.ties)>shatter.MOST_BONDS { return none }
+	let made = [world.thing(b, world.Thing { asset: key_of(w.id), material: w.material, show })]
+	if w.splits { ecs_world.put(b.splitting, made[0], w.plan) }
+	let chunks: [ecs.Entity] = []
+	for p in w.parts {
+		if p.parent>=len(chunks) { return _undo(b, made) }
+		let c = p.chunk
+		let e = world.add_chunk(b, made[0], world.Chunk {
+			parent: p.parent<0 ? ecs.nobody() : chunks[p.parent], health: c.health, armor: c.armor, anchored: c.anchored, low: space.plus(c.low, offset),
+			high: space.plus(c.high, offset), mass: c.mass
+		})
+		if e.index<0 { return _undo(b, made) }
+		push(chunks, e)
+		push(made, e)
+	}
+	for t in w.ties {
+		if t.a<0||t.b<0||t.a>=len(chunks)||t.b>=len(chunks) { return _undo(b, made) }
+		let e = world.add_bond(b, chunks[t.a], chunks[t.b], t.strength)
+		if e.index<0 { return _undo(b, made) }
+		push(made, e)
+	}
+	return Placed { thing: made[0], chunks }
+}
+
+fn _undo[T: real.Real](b: world.Breaks[T], made: [ecs.Entity]) -> Placed? {
+	for i in 0..len(made) { ecs_world.destroy(b.w, made[len(made)-1-i]) }
+	return none
+}
+
+// The settings of all destruction in a world, as in tools: {"loadPaths", "sharedLoad", "bendingLoad", "debris": {..}}. After a fault nothing has changed.
+fn set[T: real.Real](b: world.Breaks[T], text: str) -> ! {
+	let root = world.need_root(b)
+	let s = rows.sheet(_open(text)?, _exact(b.zero))
+	wreck_file.settings(s, doc.At { row: 0 })
+	let r = rows.Row { row: rows.done(s)?, at: 0, exact: s.exact }
+	let at = b.rules.slot[root.index]
+	let to = b.falling.slot[root.index]
+	var rules = b.rules.data[at]
+	var f = b.falling.data[to]
+	rules.loads = _flag_or(r, rules.loads)
+	rules.shared = _flag_or(r, rules.shared)
+	rules.bends = _flag_or(r, rules.bends)
+	rules.pending = true
+	f.brittle = _flag_or(r, f.brittle)
+	f.splits = _flag_or(r, f.splits)
+	f.scatter = _part_or(r, f.scatter, b.zero)
+	f.impact = _part_or(r, f.impact, b.zero)
+	f.tumble = int(_or(r, long(f.tumble)))
+	f.topple = int(_or(r, long(f.topple)))
+	f.most = _or(r, long(f.most))
+	f.lifetime = _or(r, long(f.lifetime))
+	ecs_world.changes(b.rules, at)
+	ecs_world.changes(b.falling, to)
+	b.rules.data[at] = rules
+	b.falling.data[to] = f
+}
+
+// In 1/256.
+fn _part_or[T: real.Real](r: rows.Row, other: long, zero: T) -> long {
+	let v = rows.taken(r)
+	return v==rows.ABSENT ? other : real.bits(real.ratio(zero, v, 256))
+}
+
+// ---- for tools ----
+
+fn _whole(n: long) -> tree.Tree = tree.literal(str(n))
+
+// What is in the file, and what is probably wrong with it.
+fn look[T](w: Wreck[T]) -> tree.Tree {
+	let level = array(len(w.parts), 0)
+	let tied = array(len(w.parts), false)
+	for t in w.ties {
+		tied[t.a] = true
+		tied[t.b] = true
+	}
+	var anchors = 0
+	var mass: long = 0
+	var deepest = 0
+	for i in 0..len(w.parts) {
+		let p = w.parts[i]
+		level[i] = p.parent<0 ? 0 : level[p.parent]+1
+		deepest = max(deepest, level[i])
+		if p.chunk.anchored { anchors += 1 }
+		if level[i]==0 { mass += p.chunk.mass }
+	}
+	let said: [tree.Tree] = []
+	if anchors==0 { push(said, tree.text("no anchored chunk: the whole object falls as debris on the first tick")) }
+	for i in 0..len(w.parts) {
+		if !tied[i]&&!w.parts[i].chunk.anchored&&len(w.parts)>1 { push(said, tree.text("chunk "+w.parts[i].id+" has no bond and no anchor: it falls once active")) }
+	}
+	return tree.object(
+		["id", "chunks", "bonds", "levels", "anchoredChunks", "topLevelMass", "runtimeFracture", "warnings"],
+		[tree.text(w.id), _whole(len(w.parts)), _whole(len(w.ties)), _whole(deepest+1), _whole(anchors), _whole(mass), tree.flag(w.splits), tree.list(said)]
+	)
+}
+
+struct Shot[T] {
+	chunk: str // the id of a part; "" for a blast at `at`
+	at: space.Three[T]
+	radius: T
+	amount: long
+}
+
+const _RATE = 20 // ticks of a second in a trial
+
+// A world of its own with only this in it: one tick for each shot, then `ticks` more. Tells what broke, what fell and what became of it. `settings` as for `set`, or "".
+fn trial[T: real.Real](w: Wreck[T], shots: [Shot[T]], ticks: int, show: bool, settings: str, zero: T) -> tree.Tree! {
+	if ticks<1||ticks>2000||len(shots)>64 { fail("ticks 1..2000, shots 0..64") }
+	let b = world.breaks(ecs_world.world(), zero)
+	let root = world.need_root(b)
+	b.falling.data[b.falling.slot[root.index]].rate = _RATE
+	if settings!="" { set(b, settings)? }
+	if let p = place(b, w, space.Three { x: zero, y: zero, z: zero }, show) {
+		for i in 0..len(shots) {
+			_shoot(b, w, p, shots[i], u64(i))?
+			world.tick(b, i)
+		}
+		for t in 0..ticks { world.tick(b, len(shots)+t) }
+		return _report(b, w, p, len(shots)+ticks)
+	}
+	fail("asset does not fit the budgets")
+}
+
+fn _shoot[T: real.Real](b: world.Breaks[T], w: Wreck[T], p: Placed, s: Shot[T], before: u64) -> ! {
+	let key = before+1
+	if s.chunk=="" {
+		if !world.blast(b, key, s.at, s.radius, s.amount) { fail("shot: radius 1/256..128 m, amount 1..2^30") }
+		return
+	}
+	for i in 0..len(w.parts) {
+		if w.parts[i].id!=s.chunk { continue }
+		if world.hit(b, shatter.ShatterHit { key, target: p.chunks[i], amount: s.amount }) { return }
+	}
+	fail("shot: unknown chunk or bad amount: "+s.chunk)
+}
+
+fn _report[T: real.Real](b: world.Breaks[T], w: Wreck[T], p: Placed, ticks: int) -> tree.Tree {
+	let list: [tree.Tree] = []
+	for i in 0..len(w.parts) {
+		let e = p.chunks[i]
+		let c = b.chunks.data[b.chunks.slot[e.index]]
+		let m = ecs_world.row(b.frame.members, e)
+		let state = c.dormant ? "dormant" : m>=0&&b.frame.members.data[m].broken ? "broken" : m>=0&&b.frame.members.data[m].detached ? "fallen" : "standing"
+		let box = map(world.chunk_box(b, e), v => tree.decimals(real.float(v), _exact(v) ? 5 : 6))
+		push(list, tree.object(["id", "health", "state", "box"], [tree.text(w.parts[i].id), _whole(c.health), tree.text(state), tree.list(box)]))
+	}
+	let s = world.stats(b)
+	return tree.object(
+		["chunks", "splitPieces", "debrisBodies", "restingBodies", "droppedIslands", "activeChunks", "ticks", "checksum"],
+		[tree.list(list), _whole(len(b.shards.owner)), _whole(s.bodies), _whole(s.resting), _whole(s.dropped), _whole(s.awake), _whole(ticks), tree.text(str(checksum(b)))]
+	)
+}
+
+// Of all that a save would hold. Two runs with the same input give the same.
+fn checksum[T: real.Real](b: world.Breaks[T]) -> u64 {
+	var h = hashes.FNV64
+	for part in world.parts(b) {
+		let a = archive.writer()
+		part.go(a)
+		h = hashes.fnv64_bytes(h, a.data)
+	}
+	return h
+}

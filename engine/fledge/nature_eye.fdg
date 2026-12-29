@@ -1,0 +1,213 @@
+// The weather for the eye, read from the world of a finished tick (engine/world/PhysisWeatherPresentation.h, PhysisSkyBridge.h): what falls, walls of dust,
+// lightning, funnels, the nearest hurricane, and the clouds of the sky. For pictures only.
+//
+// GPU-TWIN: exempt. It gathers what the world holds; the sums are in seen_weather.fdg.
+use air_sky
+use drawn_weather as drawn
+use ecs_world
+use lightning
+use math
+use nature_air as skies
+use nature_frame as frame
+use nature_parts as parts
+use real
+use seen_frame
+use seen_weather as seen
+use space
+use weather
+
+const _TORNADO = 1
+
+struct Eye {
+	token: u64
+	seen: [seen.WeatherEye]
+	turned: [seen.FunnelTurn]
+}
+
+fn _seen() -> seen.WeatherEye = seen.WeatherEye {
+	storm: 0, wall: 0, clock: 0.0, storm_turned: 0.0, front: _no_wall(), fall: _no_fall(), front_speed: 0.0, shade: 0.0, started: false
+}
+fn _no_wall() -> drawn.DustWall = drawn.DustWall {
+	rolled: 0.0, center: vec3(0.0, 0.0, 0.0), way: vec3(0.0, 0.0, 1.0), colour: vec3(0.7, 0.49, 0.3), wide: 20000.0, height: 1500.0, grown: 1.0, strength: 1.0, on: false
+}
+fn _no_fall() -> drawn.DrawnFall = drawn.DrawnFall {
+	fallen: 0.0, carried_x: 0.0, carried_y: 0.0, carried_z: 0.0, wind: vec3(0.0, 0.0, 0.0), colour: vec3(0.8, 0.84, 0.9), amount: 0.0, snow: 0.0, speed: 6.5, loss: 0.0
+	grains: 0.0
+}
+fn _no_storm() -> drawn.DrawnHurricane = drawn.DrawnHurricane {
+	turned: 0.0, center: vec3(0.0, 0.0, 0.0), eye: 2000.0, outer: 40000.0, height: 9000.0, strength: 1.0, on: false, backward: false
+}
+
+fn eye() -> Eye = Eye { token: ~u64(0), seen: [_seen()], turned: [] }
+
+fn forget(e: Eye) {
+	e.token = ~u64(0)
+	e.seen[0] = _seen()
+	e.turned = []
+}
+
+struct View {
+	now: drawn.WeatherNow
+	funnels: [drawn.DrawnFunnel]
+	bolts: [drawn.BoltRow]
+	points: [drawn.BoltPoint]
+}
+
+fn view() -> View {
+	return View {
+		now: drawn.WeatherNow { seconds: 0.0, fall: _no_fall(), hurricane: _no_storm(), front: _no_wall(), flash: 0.0, daylight: 1.0, on: false }
+		funnels: map(range(0, drawn.FUNNELS), i => drawn.usual_funnel()), bolts: [], points: []
+	}
+}
+
+fn _finite(v: f64) -> bool = abs(v)<1.0/0.0
+fn _number[T: real.Real](zero: T, metres: f32) -> T = real.ratio(zero, long(math.round(min(max(f64(metres), -10000000.0), 10000000.0)*256.0)), 256)
+
+// `late`: seconds since the tick was there. `dt`: since the last picture, 0 in a pause. Another token begins afresh.
+fn update[T: real.Real](n: parts.Nature[T], e: Eye, place: vec3, late, step, dt: f64, token: u64) -> View {
+	if token!=e.token {
+		forget(e)
+		e.token = token
+	}
+	let v = view()
+	if !n.begun||!seen_frame.finite(place.x)||!seen_frame.finite(place.y)||!seen_frame.finite(place.z) { return v }
+	let gone = _finite(dt) ? min(max(dt, 0.0), 0.25) : 0.0
+	let since = _finite(late) ? min(max(late, 0.0), max(step, 0.0)) : 0.0
+	e.seen[0].clock += gone
+	v.now.on = true
+	v.now.seconds = e.seen[0].clock
+	let at = space.Three { x: _number(n.zero, place.x), y: _number(n.zero, place.y), z: _number(n.zero, place.z) }
+	var dust: f32 = 0.0
+	if n.airy&&n.sky_kind!=weather.NONE {
+		let b = skies.banks(n)
+		dust = seen.front(e.seen, b.list, b.words, map(n.bank.owner, x => frame.packed(x)), n.tick, at, place.x, place.z, since, step, gone, n.sky_kind==weather.DUST)
+		if e.seen[0].wall!=0 { v.now.front = e.seen[0].front }
+	}
+	v.now.daylight = seen.fall(e.seen, _air(n, at), dust, gone)
+	v.now.fall = e.seen[0].fall
+	let s = _storms(n)
+	e.turned = seen.funnels(s.numbers, s.words, s.keys, place.x, place.z, gone, e.turned, v.funnels)
+	v.now.hurricane = seen.hurricane(e.seen, s.numbers, s.words, s.keys, place.x, place.z, gone)
+	if n.airy {
+		let flash: [f32] = [0.0]
+		let lit = seen.lit(_strokes(n), n.tick, since, step, place.x, place.z, flash)
+		v.now.flash = flash[0]
+		for i in 0..min(len(lit), drawn.BOLTS) { _bolt(n, v, n.strokes[lit[i].row], lit[i].light) }
+	}
+	return v
+}
+
+// weather.sample at the eye, then what its dust hides of a km and the wind; nothing where the climate knows nothing.
+fn _air[T: real.Real](n: parts.Nature[T], at: space.Three[T]) -> [f64] {
+	let w = skies.weather_at(n, at)??skies.Weather { numbers: [], wind: at }
+	if len(w.numbers)==0 { return [] }
+	let out = map(w.numbers, v => real.float(v))
+	push(out, real.float(weather.dust_hides(w.numbers[6])))
+	push(out, real.float(w.wind.x))
+	push(out, real.float(w.wind.y))
+	push(out, real.float(w.wind.z))
+	return out
+}
+
+struct _Storms {
+	numbers: [f64]
+	words: [int]
+	keys: [u64]
+}
+
+fn _storms[T: real.Real](n: parts.Nature[T]) -> _Storms {
+	let out = _Storms { numbers: [], words: [], keys: [] }
+	for r in 0..len(n.storm.data) {
+		let s = n.storm.data[r]
+		if !skies.blows(n.tick, s) { continue }
+		let e = n.storm.owner[r]
+		let whirls = int(s.kind)==_TORNADO
+		let t = whirls ? ecs_world.row(n.track, e) : -1
+		let v = whirls ? ecs_world.row(n.vortex, e) : -1
+		for bits in [s.x, s.y, s.z, s.eye, s.rim, s.height, s.around] { push(out.numbers, real.float(real.held(n.zero, bits))) }
+		push(out.numbers, t>=0 ? real.float(real.held(n.zero, n.track.data[t].strong)) : 1.0)
+		push(out.numbers, v>=0 ? real.float(real.held(n.zero, n.vortex.data[v].fiery)) : 0.0)
+		push(out.words, int(s.kind))
+		push(out.words, s.clockwise ? 1 : 0)
+		push(out.words, v>=0&&n.vortex.data[v].is_spout ? 1 : 0)
+		push(out.keys, frame.packed(e))
+	}
+	return out
+}
+
+fn _strokes[T: real.Real](n: parts.Nature[T]) -> [seen.SeenStroke] {
+	let f: fn(long) -> f32 = bits => frame.small(real.held(n.zero, bits))
+	return map(n.strokes, s => seen.SeenStroke {
+		tick: s.tick, id: s.name, flashes: s.flashes, x: f(s.to_x), z: f(s.to_z), power: f(s.power), hidden: int(s.kind)==lightning.CLOUD
+	})
+}
+
+fn _bolt[T: real.Real](n: parts.Nature[T], v: View, s: parts.Stroke, light: f32) {
+	let h: fn(long) -> T = bits => real.held(n.zero, bits)
+	let points = seen.channel(space.Three { x: h(s.from_x), y: h(s.from_y), z: h(s.from_z) }, space.Three { x: h(s.to_x), y: h(s.to_y), z: h(s.to_z) }, s.seed)
+	push(v.bolts, drawn.BoltRow { from: len(v.points), count: len(points), light })
+	for p in points { push(v.points, p) }
+}
+
+// ---- clouds of the sky ----
+
+fn cloud_rules() -> seen.CloudRules = seen.CloudRules { dry: 0.15, humid: 0.65, storm: 0.9, loss: 2.0, haze: 3.0 }
+
+struct Clouds {
+	drift: seen.CloudDrift
+}
+
+fn clouds() -> Clouds = Clouds { drift: _still() }
+fn _still() -> seen.CloudDrift = seen.CloudDrift { source: 0, tick: 0, x: 0.0, z: 0.0, step: 0.0, wind_x: 0.0, wind_z: 0.0, scale: 0.0, on: false }
+fn forget_clouds(c: Clouds) { c.drift = _still() }
+
+struct SkyFrame {
+	settings: air_sky.AirSettings
+	x, z: f32 // metres that the clouds have gone
+	tick: u64
+	has_air: bool
+}
+
+// The sky under the weather of a place; `authored` is that of the map.
+fn sky_of[T: real.Real](f: skies.Felt[T], authored: air_sky.AirSettings, rules: seen.CloudRules, zero: T) -> air_sky.AirSettings {
+	var s = air_sky.within_limits(authored)
+	if !f.has_air { return s }
+	let falls = real.most(real.most(real.held(zero, f.air.rain), real.held(zero, f.air.snow)), f.storm.rain)
+	let c = seen.clouds(real.float(real.held(zero, f.air.damp)), real.float(falls), rules, s.loss, s.mist)
+	s.cover = c.x
+	s.loss = c.y
+	s.mist = c.z
+	s.wind_x = frame.small(f.wind.x)
+	s.wind_z = frame.small(f.wind.z)
+	return air_sky.within_limits(s)
+}
+
+// One `Clouds` for each view and source. Another source token begins anew.
+fn sky[T: real.Real](n: parts.Nature[T], c: Clouds, at: space.Three[T], source: u64, step: f64, authored: air_sky.AirSettings, rules: seen.CloudRules) -> SkyFrame {
+	let plain = SkyFrame { settings: air_sky.within_limits(authored), x: 0.0, z: 0.0, tick: 0, has_air: false }
+	let felt = source!=0&&_finite(step)&&step>0.0&&step<=60.0 ? skies.felt(n, at) : none
+	match felt {
+		some(f) => {
+			if f.has_air {
+				let s = sky_of(f, authored, rules, n.zero)
+				c.drift = seen.carried(c.drift, source, f.tick, step, s.wind_x, s.wind_z, s.scale)
+				return SkyFrame { settings: s, x: f32(c.drift.x), z: f32(c.drift.z), tick: f.tick, has_air: true }
+			}
+		}
+		none => {}
+	}
+	forget_clouds(c)
+	return plain
+}
+
+test "an eye without a world sees no weather" {
+	let n = parts.nature(ecs_world.world(), real.Fix { raw: 0 })
+	let e = eye()
+	let v = update(n, e, vec3(0.0, 2.0, 0.0), 0.0, 0.05, 0.02, 1)
+	assert !v.now.on
+	assert len(v.funnels)==drawn.FUNNELS
+	assert e.token==u64(1)
+	let k = sky(n, clouds(), space.Three { x: n.zero, y: n.zero, z: n.zero }, 1, 0.05, air_sky.usual(), cloud_rules())
+	assert !k.has_air
+	assert k.settings.cover==f32(0.45)
+}

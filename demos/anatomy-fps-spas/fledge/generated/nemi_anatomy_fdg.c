@@ -3844,7 +3844,7 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
     const int64_t worth = 400000; // ns: a loop that takes less runs on one thread
     if (cost ? n < worth * 4 / cost : n < 2) return 0;
     if (tn_part || tn_guard || tn_threads() < 2) return 0;
-    int64_t at = 0, acc = 0, rest = worth; // rest: time that is left
+    int64_t at = 0, acc = 0;
     if (!cost || mode & TN_PAR_FIRST) { // the first items, on this thread
         int64_t step = cost ? 200000 / cost + 1 : 1, start = tn_monotonic(), t;
         jmp_buf j;
@@ -3860,15 +3860,15 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
         } while (!cost && at < n && t < 50000);
         tn_part = 0;
         if (!cost) cost = t * 4 / at + 1;
-        rest = cost / 4 * (n - at);
     }
     if (at == n || (mode & TN_PAR_FIRST && acc)) { tn_pool.one = acc; tn_pool.done = &tn_pool.one; return 1; }
+    double rest = (double)cost * (n - at) / 4; // the time that is left; also right for items of under 1 ns
     if (rest < worth) return 0; // no more than 50 us are lost
     // Before the first parallel loop there are no helpers: making them takes memory (their stacks and buffers, 0.1 to
     // 0.2 MB) and about 30 us each, which a loop of under 2 ms does not win back
     if (!tn_pool.helpers && rest < worth * 5) return 0;
     // helpers enough that each has about 200 us of the loop
-    if (!tn_par_open(f, ctx, (size_t)size, (int)mode, rest / 200000)) return 0;
+    if (!tn_par_open(f, ctx, (size_t)size, (int)mode, rest < 1e15 ? (int64_t)(rest / 200000) : INT64_MAX)) return 0;
     int parts = 4 * tn_pool.threads, p = at > 0;
     if (parts > TN_PARTS - 1) parts = TN_PARTS - 1;
     if (parts > n - at) parts = (int)(n - at);
@@ -6082,6 +6082,14 @@ TN tn_map *tn_map_copy(tn_map *m, int64_t s) {
         if (x) { void *p = tn_map_put(r, x->key, s); memcpy(p, &x->val, 8); }
     }
     return r;
+}
+// the place of value i of a map that was just copied; 0 after the last
+TN int64_t *tn_map_nth_val(tn_map *m, int64_t i) { return i < m->n ? &tn_map_nth(m, i)->val : 0; }
+// gives such a map value structs of its own, of `size` bytes each
+TN tn_map *tn_map_own(tn_map *m, int64_t size) {
+    int64_t *v;
+    for (int64_t i = 0; (v = tn_map_nth_val(m, i)); i++) *v = (int64_t)(intptr_t)memcpy(tn_alloc(size), (void *)(intptr_t)*v, (size_t)size);
+    return m;
 }
 
 // The keys of sort_by are an array that only the compiler made for it: once sorted, its items go back now, not
@@ -9688,6 +9696,18 @@ TN_INLINE void tn_lib_leave_num(tn_lib_frame *f) {
         tn_guard = 0; tn_lib_depth = 0; tn_lib_nforeign = f->nforeign;
     } else tn_lib_leave(f);
 }
+// after a runtime error whose text is in tn_lib_msg: tells the host
+static void tn_lib_tell(void) {
+    tn_lib_status = 101;
+    void (*h)(void *, const char *) = __atomic_load_n(&tn_lib_handler, __ATOMIC_ACQUIRE);
+    if (h) h(tn_lib_handler_ctx, tn_lib_msg);
+    else if (tn_lib_check) fprintf(stderr, "%s\n", tn_lib_msg); // a debug library is loud
+}
+// after a runtime error in a short call, which has no frame
+TN void tn_lib_stopped(void) {
+    snprintf(tn_lib_msg, sizeof tn_lib_msg, "%s", tn_err);
+    tn_lib_tell();
+}
 // after a runtime error, which jumped to f->j
 TN void tn_lib_failed(tn_lib_frame *f) {
     tn_lib_leave(f);
@@ -9695,10 +9715,7 @@ TN void tn_lib_failed(tn_lib_frame *f) {
     tn_unlock_to(f->held);
     snprintf(tn_lib_msg, sizeof tn_lib_msg, "%s", tn_err);
     if (f->mark && !tn_lib_tasks()) { tn_del_close(-1); tn_release(f->mark); }
-    tn_lib_status = 101;
-    void (*h)(void *, const char *) = __atomic_load_n(&tn_lib_handler, __ATOMIC_ACQUIRE);
-    if (h) h(tn_lib_handler_ctx, tn_lib_msg);
-    else if (tn_lib_check) fprintf(stderr, "%s\n", tn_lib_msg); // a debug library is loud
+    tn_lib_tell();
 }
 // an error that a function gave with `fail`: its text, and the variant of an error enum or -1
 TN void tn_lib_fail(const char *s, int64_t n, int32_t code) {
@@ -9709,6 +9726,16 @@ TN void tn_lib_fail(const char *s, int64_t n, int32_t code) {
 }
 // after the Fledge function returned: calls of exported functions from inside it do not count
 TN_INLINE void tn_lib_ok(void) { tn_lib_status = 0; }
+// The short calls of export.rs, for functions that only compute (`light`): no frame, and no memory of an arena.
+typedef struct { sigjmp_buf j; sigjmp_buf *before; } tn_lib_brief_frame;
+typedef struct { tn_len len; char d[252]; } tn_lib_text; // a tn_str in memory of the wrapper
+static inline __attribute__((unused)) int tn_lib_whole(const void *p, int64_t len) { return p ? len >= 0 && len <= INT32_MAX : len == 0; }
+static inline __attribute__((unused)) int tn_lib_brief(const char *p, int64_t len) { return p && len >= 0 && len < 252; }
+static inline __attribute__((unused)) void tn_lib_fill(tn_lib_text *s, const char *p, int64_t len) {
+    s->len = (tn_len)len;
+    memcpy(s->d, p, (size_t)len);
+    s->d[len] = 0;
+}
 TN const char *tn_lib_error(void) { return tn_lib_status ? tn_lib_msg : 0; }
 TN int32_t tn_lib_error_code(void) { return tn_lib_status == 1 ? tn_lib_code : -1; }
 TN void tn_lib_on_error(void (*h)(void *, const char *), void *ctx) {
@@ -10068,9 +10095,11 @@ static int tn_foreign(const void *p) {
 #ifndef __wasi__ // the playground has no embed.rs: no signals, no second stack
 // Machine code of an embedded program stops with an illegal instruction at the places in its trap table; the
 // handler turns them into runtime errors as tn_init's does, and leaves other ones to the handler of the host.
+// A call catches them, or on its own thread the handler of a server that the program started.
+#define TN_CAUGHT (tn_catching || tn_guard)
 #ifdef _WIN32
 static LONG CALLBACK tn_embed_exception(EXCEPTION_POINTERS *e) {
-    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION && tn_catching) tn_trap_at((char *)TN_WIN_PC(e), 0);
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION && TN_CAUGHT) tn_trap_at((char *)TN_WIN_PC(e), 0);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 TN void tn_embed_traps(void) {
@@ -10091,7 +10120,7 @@ static void tn_embed_ill(int s, siginfo_t *i, void *u) {
 #else
     char *pc = i->si_addr;
 #endif
-    if (tn_catching && tn_trap_at(pc, u)) return;
+    if (TN_CAUGHT && tn_trap_at(pc, u)) return;
     // not ours: as the host would have it
     if (tn_host_ill.sa_flags & SA_SIGINFO) { if (tn_host_ill.sa_sigaction) { tn_host_ill.sa_sigaction(s, i, u); return; } }
     else if (tn_host_ill.sa_handler != SIG_DFL && tn_host_ill.sa_handler != SIG_IGN) { tn_host_ill.sa_handler(s); return; }
@@ -10106,6 +10135,15 @@ TN void tn_embed_traps(void) {
     sigaction(SIGILL, &sa, &tn_host_ill);
 }
 #endif
+// The program that runs now starts a server, whose threads run its code after the call too: its table stays. Without room
+// for one more table every program counts as kept. Both run inside a call or in fledge_free, see ONE in embed.rs.
+TN int32_t tn_embed_kept(const char *t) {
+    int n = __atomic_load_n(&tn_n_more_traps, __ATOMIC_ACQUIRE);
+    if (n == TN_MORE_TRAPS) return 1;
+    while (n--) if (tn_more_traps[n] == t) return 1;
+    return 0;
+}
+TN void tn_embed_keep_traps(void) { if (!tn_embed_kept(tn_traps)) tn_add_traps(tn_traps); }
 TN const char *tn_embed_set_traps(const char *t) { const char *old = tn_traps; tn_traps = t; return old; }
 
 #endif // __wasi__
@@ -33684,9 +33722,11 @@ __attribute__((visibility("default"))) fl_arr_AnatomyMove nemi_anatomy_falling(f
 	return r;
 }
 __attribute__((visibility("default"))) float nemi_anatomy_stride(float fl_a0, float fl_a1, float fl_a2) {
-	tn_lib_ok();
-	float x = f_stride_nemi_anatomy_fdg((float)(fl_a0), (float)(fl_a1), (float)(fl_a2));
-	return (float)(x);
+	{
+		tn_lib_ok(); // a short call
+		float x = f_stride_nemi_anatomy_fdg((float)(fl_a0), (float)(fl_a1), (float)(fl_a2));
+		return (float)(x);
+	}
 }
 __attribute__((visibility("default"))) fl_arr_AnatomyMove nemi_anatomy_machine(float fl_a0, float fl_a1, float fl_a2, float fl_a3, float fl_a4, float fl_a5, int32_t fl_a6, float fl_a7, float fl_a8, int32_t fl_a9) {
 	tn_lib_frame fr;
@@ -33749,6 +33789,12 @@ __attribute__((visibility("default"))) fl_str nemi_anatomy_doll_joints(fl_str fl
 	return r;
 }
 __attribute__((visibility("default"))) AnatomyWalk nemi_anatomy_walk(fl_arr_AnatomySolid fl_a0, int32_t fl_a1, int32_t fl_a2, AnatomyWalk fl_a3, AnatomySpot fl_a4, AnatomySpot fl_a5, float fl_a6, float fl_a7, float fl_a8) {
+	if (TN_LIKELY(tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_ok(); // a short call
+		S_21_AnatomyWalk x = f_walk(&s0, (int32_t)(fl_a1), (int32_t)(fl_a2), fl_in_AnatomyWalk(fl_a3), fl_in_AnatomySpot(fl_a4), fl_in_AnatomySpot(fl_a5), (float)(fl_a6), (float)(fl_a7), (float)(fl_a8));
+		return fl_out_AnatomyWalk(x);
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -33774,21 +33820,33 @@ __attribute__((visibility("default"))) AnatomyWalk nemi_anatomy_walk(fl_arr_Anat
 	return r;
 }
 __attribute__((visibility("default"))) float nemi_anatomy_person_speed(float fl_a0, float fl_a1, bool fl_a2, float fl_a3, float fl_a4) {
-	tn_lib_ok();
-	float x = f_person_speed_nemi_anatomy_fdg((float)(fl_a0), (float)(fl_a1), (uint8_t)((fl_a2) != 0), (float)(fl_a3), (float)(fl_a4));
-	return (float)(x);
+	{
+		tn_lib_ok(); // a short call
+		float x = f_person_speed_nemi_anatomy_fdg((float)(fl_a0), (float)(fl_a1), (uint8_t)((fl_a2) != 0), (float)(fl_a3), (float)(fl_a4));
+		return (float)(x);
+	}
 }
 __attribute__((visibility("default"))) float nemi_anatomy_ease(int32_t fl_a0, float fl_a1, float fl_a2) {
-	tn_lib_ok();
-	float x = f_ease_nemi_anatomy_fdg((int32_t)(fl_a0), (float)(fl_a1), (float)(fl_a2));
-	return (float)(x);
+	{
+		tn_lib_ok(); // a short call
+		float x = f_ease_nemi_anatomy_fdg((int32_t)(fl_a0), (float)(fl_a1), (float)(fl_a2));
+		return (float)(x);
+	}
 }
 __attribute__((visibility("default"))) AnatomySag nemi_anatomy_sag(float fl_a0, float fl_a1, float fl_a2) {
-	tn_lib_ok();
-	S_21_AnatomySag x = f_sag_nemi_anatomy_fdg((float)(fl_a0), (float)(fl_a1), (float)(fl_a2));
-	return fl_out_AnatomySag(x);
+	{
+		tn_lib_ok(); // a short call
+		S_21_AnatomySag x = f_sag_nemi_anatomy_fdg((float)(fl_a0), (float)(fl_a1), (float)(fl_a2));
+		return fl_out_AnatomySag(x);
+	}
 }
 __attribute__((visibility("default"))) AnatomySpot nemi_anatomy_stand(fl_arr_AnatomySolid fl_a0, float fl_a1, float fl_a2, float fl_a3) {
+	if (TN_LIKELY(tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_ok(); // a short call
+		S_23_AnatomySpot x = f_stand_nemi_anatomy_fdg(&s0, (float)(fl_a1), (float)(fl_a2), (float)(fl_a3));
+		return fl_out_AnatomySpot(x);
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -33809,6 +33867,23 @@ __attribute__((visibility("default"))) AnatomySpot nemi_anatomy_stand(fl_arr_Ana
 	return r;
 }
 __attribute__((visibility("default"))) AnatomyEnd nemi_anatomy_ray(fl_arr_AnatomySolid fl_a0, float fl_a1, float fl_a2, float fl_a3, float fl_a4, float fl_a5, float fl_a6, float fl_a7) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_23_AnatomyEnd x = f_ray_nemi_anatomy_fdg(&s0, (float)(fl_a1), (float)(fl_a2), (float)(fl_a3), (float)(fl_a4), (float)(fl_a5), (float)(fl_a6), (float)(fl_a7));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_AnatomyEnd(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		AnatomyEnd none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -33833,6 +33908,12 @@ __attribute__((visibility("default"))) AnatomyEnd nemi_anatomy_ray(fl_arr_Anatom
 	return r;
 }
 __attribute__((visibility("default"))) float nemi_anatomy_stain(fl_arr_AnatomySolid fl_a0, float fl_a1, float fl_a2, float fl_a3, float fl_a4, float fl_a5, float fl_a6, float fl_a7) {
+	if (TN_LIKELY(tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_ok(); // a short call
+		float x = f_stain_nemi_anatomy_fdg(&s0, (float)(fl_a1), (float)(fl_a2), (float)(fl_a3), (float)(fl_a4), (float)(fl_a5), (float)(fl_a6), (float)(fl_a7));
+		return (float)(x);
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -33857,6 +33938,21 @@ __attribute__((visibility("default"))) float nemi_anatomy_stain(fl_arr_AnatomySo
 	return r;
 }
 __attribute__((visibility("default"))) void nemi_anatomy_drift(fl_arr_f32 fl_a0, int32_t fl_a1, int32_t fl_a2, float fl_a3, float fl_a4, bool fl_a5) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_drift_nemi_anatomy_fdg(&s0, (int32_t)(fl_a1), (int32_t)(fl_a2), (float)(fl_a3), (float)(fl_a4), (uint8_t)((fl_a5) != 0));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -33873,6 +33969,21 @@ __attribute__((visibility("default"))) void nemi_anatomy_drift(fl_arr_f32 fl_a0,
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) void nemi_anatomy_cases(fl_arr_f32 fl_a0, int32_t fl_a1, float fl_a2) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_cases_nemi_anatomy_fdg(&s0, (int32_t)(fl_a1), (float)(fl_a2));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -33886,6 +33997,24 @@ __attribute__((visibility("default"))) void nemi_anatomy_cases(fl_arr_f32 fl_a0,
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) int32_t nemi_anatomy_grenade(fl_arr_AnatomySolid fl_a0, fl_arr_f32 fl_a1, float fl_a2) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int32_t x = f_grenade_nemi_anatomy_fdg(&s0, &s1, (float)(fl_a2));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int32_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int32_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -33906,6 +34035,24 @@ __attribute__((visibility("default"))) int32_t nemi_anatomy_grenade(fl_arr_Anato
 	return r;
 }
 __attribute__((visibility("default"))) AnatomyLanding nemi_anatomy_piece(fl_arr_AnatomySolid fl_a0, fl_arr_f32 fl_a1, float fl_a2) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_9_AnatomyLanding x = f_piece_nemi_anatomy_fdg(&s0, &s1, (float)(fl_a2));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_AnatomyLanding(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		AnatomyLanding none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -33926,6 +34073,23 @@ __attribute__((visibility("default"))) AnatomyLanding nemi_anatomy_piece(fl_arr_
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_anatomy_blown(fl_arr_f32 fl_a0, float fl_a1, float fl_a2, float fl_a3) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			uint8_t x = f_blown_nemi_anatomy_fdg(&s0, (float)(fl_a1), (float)(fl_a2), (float)(fl_a3));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return ((x) != 0);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		bool none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -33946,6 +34110,21 @@ __attribute__((visibility("default"))) bool nemi_anatomy_blown(fl_arr_f32 fl_a0,
 	return r;
 }
 __attribute__((visibility("default"))) void nemi_anatomy_grow(fl_arr_f32 fl_a0, int32_t fl_a1, float fl_a2) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_grow_nemi_anatomy_fdg(&s0, (int32_t)(fl_a1), (float)(fl_a2));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -34151,9 +34330,11 @@ __attribute__((visibility("default"))) fl_arr_f32 nemi_anatomy_kick(fl_arr_long 
 	return r;
 }
 __attribute__((visibility("default"))) AnatomyShot nemi_anatomy_shot(int32_t fl_a0, int32_t fl_a1) {
-	tn_lib_ok();
-	S_16_AnatomyShot x = f_shot_nemi_anatomy_fdg((int32_t)(fl_a0), (int32_t)(fl_a1));
-	return fl_out_AnatomyShot(x);
+	{
+		tn_lib_ok(); // a short call
+		S_16_AnatomyShot x = f_shot_nemi_anatomy_fdg((int32_t)(fl_a0), (int32_t)(fl_a1));
+		return fl_out_AnatomyShot(x);
+	}
 }
 __attribute__((visibility("default"))) fl_arr_f32 nemi_anatomy_pellets(fl_arr_long fl_a0, float fl_a1, float fl_a2, float fl_a3, float fl_a4, float fl_a5, float fl_a6, float fl_a7, float fl_a8, float fl_a9, int32_t fl_a10, float fl_a11) {
 	tn_lib_frame fr;
@@ -34203,6 +34384,23 @@ __attribute__((visibility("default"))) fl_arr_int nemi_anatomy_joined(fl_arr_int
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_anatomy_first(fl_arr_f32 fl_a0, float fl_a1, float fl_a2, float fl_a3, float fl_a4, float fl_a5, float fl_a6, float fl_a7) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int32_t x = f_first_nemi_anatomy_fdg(&s0, (float)(fl_a1), (float)(fl_a2), (float)(fl_a3), (float)(fl_a4), (float)(fl_a5), (float)(fl_a6), (float)(fl_a7));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int32_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int32_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -34227,9 +34425,11 @@ __attribute__((visibility("default"))) int32_t nemi_anatomy_first(fl_arr_f32 fl_
 	return r;
 }
 __attribute__((visibility("default"))) float nemi_anatomy_push(int32_t fl_a0, int32_t fl_a1) {
-	tn_lib_ok();
-	float x = f_push_on((int32_t)(fl_a0), (int32_t)(fl_a1));
-	return (float)(x);
+	{
+		tn_lib_ok(); // a short call
+		float x = f_push_on((int32_t)(fl_a0), (int32_t)(fl_a1));
+		return (float)(x);
+	}
 }
 __attribute__((visibility("default"))) fl_str nemi_anatomy_told(fl_str fl_a0, fl_str fl_a1, fl_str fl_a2, bool fl_a3, int32_t fl_a4, int32_t fl_a5, int32_t fl_a6, int32_t fl_a7) {
 	tn_lib_frame fr;
@@ -34291,9 +34491,11 @@ __attribute__((visibility("default"))) AnatomyGun nemi_anatomy_gun(void) {
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_anatomy_gun_holds(int32_t fl_a0) {
-	tn_lib_ok();
-	int32_t x = f_gun_holds((int32_t)(fl_a0));
-	return (int32_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int32_t x = f_gun_holds((int32_t)(fl_a0));
+		return (int32_t)(x);
+	}
 }
 __attribute__((visibility("default"))) fl_str nemi_anatomy_gun_sound(int32_t fl_a0) {
 	tn_lib_frame fr;
@@ -34709,9 +34911,11 @@ __attribute__((visibility("default"))) fl_arr_f32 nemi_anatomy_on_wound(float fl
 	return r;
 }
 __attribute__((visibility("default"))) AnatomyAir nemi_anatomy_air(int32_t fl_a0) {
-	tn_lib_ok();
-	S_1_AnatomyAir x = f_air_of((int32_t)(fl_a0));
-	return fl_out_AnatomyAir(x);
+	{
+		tn_lib_ok(); // a short call
+		S_1_AnatomyAir x = f_air_of((int32_t)(fl_a0));
+		return fl_out_AnatomyAir(x);
+	}
 }
 __attribute__((visibility("default"))) fl_arr_f32 nemi_anatomy_lamps(int32_t fl_a0, float fl_a1, float fl_a2, float fl_a3, float fl_a4) {
 	tn_lib_frame fr;
@@ -34735,6 +34939,24 @@ __attribute__((visibility("default"))) fl_arr_f32 nemi_anatomy_lamps(int32_t fl_
 	return r;
 }
 __attribute__((visibility("default"))) AnatomyMeet nemi_anatomy_meet(fl_arr_AnatomyBreakCorner fl_a0, fl_arr_AnatomyBreakTriangle fl_a1, float fl_a2, float fl_a3, float fl_a4, float fl_a5, float fl_a6, float fl_a7, float fl_a8) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_20_AnatomyMeet x = f_meet_nemi_anatomy_fdg(&s0, &s1, (float)(fl_a2), (float)(fl_a3), (float)(fl_a4), (float)(fl_a5), (float)(fl_a6), (float)(fl_a7), (float)(fl_a8));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_AnatomyMeet(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		AnatomyMeet none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -34885,9 +35107,11 @@ __attribute__((visibility("default"))) fl_arr_f32 nemi_anatomy_square(fl_arr_f32
 	return r;
 }
 __attribute__((visibility("default"))) AnatomyHurt nemi_anatomy_after(int32_t fl_a0, int32_t fl_a1, float fl_a2, float fl_a3, float fl_a4, float fl_a5, int32_t fl_a6) {
-	tn_lib_ok();
-	S_8_AnatomyHurt x = f_after_nemi_anatomy_fdg((int32_t)(fl_a0), (int32_t)(fl_a1), (float)(fl_a2), (float)(fl_a3), (float)(fl_a4), (float)(fl_a5), (int32_t)(fl_a6));
-	return fl_out_AnatomyHurt(x);
+	{
+		tn_lib_ok(); // a short call
+		S_8_AnatomyHurt x = f_after_nemi_anatomy_fdg((int32_t)(fl_a0), (int32_t)(fl_a1), (float)(fl_a2), (float)(fl_a3), (float)(fl_a4), (float)(fl_a5), (int32_t)(fl_a6));
+		return fl_out_AnatomyHurt(x);
+	}
 }
 __attribute__((visibility("default"))) fl_arr_f32 nemi_anatomy_falls(int32_t fl_a0, float fl_a1, float fl_a2) {
 	tn_lib_frame fr;
@@ -34932,6 +35156,22 @@ __attribute__((visibility("default"))) fl_arr_f32 nemi_anatomy_off(int32_t fl_a0
 	return r;
 }
 __attribute__((visibility("default"))) AnatomyMess nemi_anatomy_mess(bool fl_a0, float fl_a1) {
+	if (TN_LIKELY(tn_lib_ready)) {
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_8_AnatomyMess x = f_mess_nemi_anatomy_fdg((uint8_t)((fl_a0) != 0), (float)(fl_a1));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_AnatomyMess(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		AnatomyMess none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -34985,6 +35225,22 @@ __attribute__((visibility("default"))) fl_str nemi_anatomy_state(int32_t fl_a0, 
 	return r;
 }
 __attribute__((visibility("default"))) AnatomyLegs nemi_anatomy_legs(int32_t fl_a0, int32_t fl_a1, int32_t fl_a2) {
+	if (TN_LIKELY(tn_lib_ready)) {
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_8_AnatomyLegs x = f_legs_nemi_anatomy_fdg((int32_t)(fl_a0), (int32_t)(fl_a1), (int32_t)(fl_a2));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_AnatomyLegs(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		AnatomyLegs none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -35044,9 +35300,11 @@ __attribute__((visibility("default"))) fl_arr_f32 nemi_anatomy_blast(float fl_a0
 	return r;
 }
 __attribute__((visibility("default"))) AnatomyPreset nemi_anatomy_preset(int32_t fl_a0) {
-	tn_lib_ok();
-	S_13_AnatomyPreset x = f_preset_nemi_anatomy_fdg((int32_t)(fl_a0));
-	return fl_out_AnatomyPreset(x);
+	{
+		tn_lib_ok(); // a short call
+		S_13_AnatomyPreset x = f_preset_nemi_anatomy_fdg((int32_t)(fl_a0));
+		return fl_out_AnatomyPreset(x);
+	}
 }
 __attribute__((visibility("default"))) AnatomySpot nemi_anatomy_spot(int32_t fl_a0, fl_arr_f32 fl_a1) {
 	tn_lib_frame fr;
@@ -35084,14 +35342,18 @@ __attribute__((visibility("default"))) fl_str nemi_anatomy_knock_sound(int32_t f
 	return r;
 }
 __attribute__((visibility("default"))) AnatomyKnock nemi_anatomy_knock(int32_t fl_a0, float fl_a1) {
-	tn_lib_ok();
-	S_13_AnatomyKnock x = f_knock_nemi_anatomy_fdg((int32_t)(fl_a0), (float)(fl_a1));
-	return fl_out_AnatomyKnock(x);
+	{
+		tn_lib_ok(); // a short call
+		S_13_AnatomyKnock x = f_knock_nemi_anatomy_fdg((int32_t)(fl_a0), (float)(fl_a1));
+		return fl_out_AnatomyKnock(x);
+	}
 }
 __attribute__((visibility("default"))) AnatomyBreak nemi_anatomy_breaks(bool fl_a0, int32_t fl_a1) {
-	tn_lib_ok();
-	S_13_AnatomyBreak x = f_breaks_nemi_anatomy_fdg((uint8_t)((fl_a0) != 0), (int32_t)(fl_a1));
-	return fl_out_AnatomyBreak(x);
+	{
+		tn_lib_ok(); // a short call
+		S_13_AnatomyBreak x = f_breaks_nemi_anatomy_fdg((uint8_t)((fl_a0) != 0), (int32_t)(fl_a1));
+		return fl_out_AnatomyBreak(x);
+	}
 }
 __attribute__((visibility("default"))) fl_str nemi_anatomy_zones_said(fl_str fl_a0, fl_str fl_a1) {
 	tn_lib_frame fr;

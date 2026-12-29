@@ -1,0 +1,261 @@
+// Values that a script of the rules keeps in the state of a match: whole numbers, numbers with a fraction, texts, flags and tables of them.
+// A table has whole numbers and texts for keys. The bytes are those of saves and checksums since the first scripts of 4.0: keys in order,
+// numbers before texts. A view script reads the same bytes (engine/fledge/scripts/state.fdg).
+use game/num
+use game/pairs
+use game/pools
+use json_tree
+use real
+
+enum Value { Nothing, Flag(bool), Whole(long), Number(num.Num), Text(str), Group(Table) }
+
+struct Table {
+	by_number: {long: Value}
+	by_name: {str: Value}
+}
+
+fn table() -> Table = Table { by_number: {}, by_name: {} }
+
+// `m.k` is Nothing where there is none.
+fn at(t: Table, k: str) -> Value = get(t.by_name, k, Nothing)
+fn of(t: Table, k: long) -> Value = get(t.by_number, k, Nothing)
+fn holds(t: Table, k: str) -> bool = has(t.by_name, k)
+
+fn put(t: Table, k: str, v: Value) {
+	if is_nothing(v) { pairs.forget(t.by_name, k) } else { t.by_name[k] = v }
+}
+fn put_at(t: Table, k: long, v: Value) {
+	if is_nothing(v) { pairs.forget(t.by_number, k) } else { t.by_number[k] = v }
+}
+
+fn is_nothing(v: Value) -> bool = match v {
+	Nothing => true
+	_ => false
+}
+
+// What a value is, and `other` where it is something else.
+fn as_whole(v: Value, other: long) -> long = match v {
+	Whole(n) => n
+	_ => other
+}
+fn as_number(v: Value, other: num.Num) -> num.Num = match v {
+	Whole(n) => num.of(n)
+	Number(x) => x
+	_ => other
+}
+fn as_text(v: Value, other: str) -> str = match v {
+	Text(s) => s
+	_ => other
+}
+fn as_flag(v: Value) -> bool = match v { // as a condition: all but nothing and false
+	Nothing => false
+	Flag(on) => on
+	_ => true
+}
+fn as_unit(v: Value) -> pools.Entity = pools.unpacked(unchecked(u64(as_whole(v, 0))))
+
+fn whole(t: Table, k: str) -> long = as_whole(at(t, k), 0)
+fn number(t: Table, k: str) -> num.Num = as_number(at(t, k), num.zero())
+fn text(t: Table, k: str) -> str = as_text(at(t, k), "")
+fn flag(t: Table, k: str) -> bool = as_flag(at(t, k))
+fn unit(t: Table, k: str) -> pools.Entity = as_unit(at(t, k))
+fn group(t: Table, k: str) -> Table = _group(at(t, k), g => put(t, k, Group(g))) // made if it is not there
+fn group_at(t: Table, k: long) -> Table = _group(of(t, k), g => put_at(t, k, Group(g)))
+
+fn _group(v: Value, keep: fn(Table)) -> Table {
+	match v {
+		Group(g) => return g
+		_ => {}
+	}
+	let g = table()
+	keep(g)
+	return g
+}
+
+fn set_whole(t: Table, k: str, n: long) { put(t, k, Whole(n)) }
+fn set_number(t: Table, k: str, x: num.Num) { put(t, k, Number(x)) }
+fn set_text(t: Table, k, s: str) { put(t, k, Text(s)) }
+fn set_flag(t: Table, k: str, on: bool) { put(t, k, Flag(on)) }
+fn set_unit(t: Table, k: str, e: pools.Entity) { put(t, k, unit_value(e)) }
+fn unit_value(e: pools.Entity) -> Value = Whole(unchecked(long(pools.packed(e))))
+
+fn add_whole(t: Table, k: str, n: long) { put(t, k, Whole(whole(t, k)+n)) }
+fn add_number(t: Table, k: str, x: num.Num) { put(t, k, Number(number(t, k)+x)) }
+
+// The keys that are numbers, in order: of a list 1, 2, .. and of a table of units their handles.
+fn numbers(t: Table) -> [long] = pairs.in_order_of_keys(t.by_number)
+fn names(t: Table) -> [str] = pairs.in_order_of_keys(t.by_name)
+fn size(t: Table) -> int = len(t.by_number)+len(t.by_name)
+// Values of a list, which begins with 1.
+fn add(t: Table, v: Value) { put_at(t, long(length(t))+1, v) }
+fn length(t: Table) -> int {
+	var n = 0
+	while has(t.by_number, long(n)+1) { n += 1 }
+	return n
+}
+
+fn point(x, z: num.Num) -> Value {
+	let t = table()
+	set_number(t, "x", x)
+	set_number(t, "z", z)
+	return Group(t)
+}
+
+// What the rules say in JSON; a list begins with 1.
+fn of_json(j: json_tree.Tree) -> Value {
+	if j.kind==json_tree.FLAG { return Flag(j.text!="") }
+	if j.kind==json_tree.TEXT { return Text(j.text) }
+	if j.kind==json_tree.NUMBER {
+		let digits: [u8] = []
+		for b in j.text { push(digits, b) }
+		if let x = real.read(num.zero(), digits, 0, len(digits)) { return num.is_whole(x) ? Whole(num.floored(x)) : Number(x) }
+		return Nothing
+	}
+	if j.kind!=json_tree.LIST&&j.kind!=json_tree.OBJECT { return Nothing }
+	let t = table()
+	for i in 0..len(j.items) {
+		if j.kind==json_tree.LIST { put_at(t, i+1, of_json(j.items[i])) } else { put(t, j.names[i], of_json(j.items[i])) }
+	}
+	return Group(t)
+}
+
+// --- bytes
+
+fn _wide(out: [u8], v: u64) {
+	for i in 0..8 { push(out, int(v>>8*i&255)) }
+}
+fn _put_text(out: [u8], s: str) {
+	push(out, 's')
+	_wide(out, u64(len(s)))
+	for b in s { push(out, b) }
+}
+fn _put_whole(out: [u8], n: long) {
+	push(out, 'i')
+	_wide(out, unchecked(u64(n)))
+}
+
+fn write(out: [u8], v: Value) {
+	match v {
+		Nothing => {}
+		Flag(on) => push(out, on ? 't' : 'f')
+		Whole(n) => _put_whole(out, n)
+		Number(x) => {
+			push(out, 'x')
+			_wide(out, unchecked(u64(num.bits(x))))
+		}
+		Text(s) => _put_text(out, s)
+		Group(t) => {
+			push(out, '{')
+			_wide(out, u64(size(t)))
+			for k in numbers(t) {
+				_put_whole(out, k)
+				write(out, t.by_number[k])
+			}
+			for k in names(t) {
+				_put_text(out, k)
+				write(out, t.by_name[k])
+			}
+		}
+	}
+}
+
+fn bytes(v: Value) -> [u8] {
+	let out: [u8] = []
+	write(out, v)
+	return out
+}
+fn as_bytes(t: Table) -> str = str(bytes(Group(t)))
+
+struct _Reader {
+	from: str
+	at: int
+}
+
+fn _read_wide(r: _Reader) -> u64! {
+	if r.at+8>len(r.from) { fail("the state of the scripts ends too early") }
+	var v: u64 = 0
+	for i in 0..8 { v = v|u64(r.from[r.at+i])<<8*i }
+	r.at += 8
+	return v
+}
+fn _read_text(r: _Reader) -> str! {
+	let n = _read_wide(r)?
+	if n>u64(len(r.from)-r.at) { fail("the state of the scripts ends too early") }
+	r.at += int(n)
+	return r.from[r.at-int(n)..r.at]
+}
+
+fn _read(r: _Reader, depth: int) -> Value! {
+	if r.at>=len(r.from)||depth>40 { fail("the state of the scripts is damaged") }
+	r.at += 1
+	let kind = int(r.from[r.at-1])
+	if kind=='t' { return Flag(true) }
+	if kind=='f' { return Flag(false) }
+	if kind=='i' { return Whole(unchecked(long(_read_wide(r)?))) }
+	if kind=='x' { return Number(num.of_bits(_read_wide(r)?)) }
+	if kind=='s' { return Text(_read_text(r)?) }
+	if kind!='{' { fail("the state of the scripts is damaged") }
+	let n = _read_wide(r)?
+	let t = table()
+	for _ in 0..long(min(n, u64(len(r.from)))) {
+		let k = _read(r, depth+1)?
+		let v = _read(r, depth+1)?
+		match k {
+			Whole(i) => put_at(t, i, v)
+			Text(s) => put(t, s, v)
+			_ => fail("a key of the state of the scripts is no number and no text")
+		}
+	}
+	return Group(t)
+}
+
+fn read(from: str) -> Value! = _read(_Reader { from, at: 0 }, 0)?
+fn _nowhere(t: Table) { return }
+
+// The table of these bytes; an empty one of others.
+fn table_of(from: str) -> Table = match read(from) {
+	ok(v) => _group(v, _nowhere)
+	err(e) => table()
+}
+
+test "numbers before names, both in order" {
+	let t = table()
+	set_whole(t, "b", 2)
+	set_text(t, "a", "x")
+	put_at(t, 10, Flag(true))
+	put_at(t, -1, Flag(false))
+	let b = bytes(Group(t))
+	assert len(b)==1+8+2*(9+1)+(1+8+1+1+8+1)+(1+8+1+1+8)
+	assert b[0]=='{'&&b[1]==4&&b[9]=='i'&&b[10]==255&&b[18]=='f'
+	let back = table_of(str(b))
+	assert whole(back, "b")==2&&text(back, "a")=="x"&&as_flag(of(back, 10))&&!as_flag(of(back, -1))&&size(back)==4
+	assert str(bytes(Group(back)))==str(b)
+}
+
+test "nothing takes a key away, a group is made" {
+	let t = table()
+	add_whole(group(t, "count"), "gold", 3)
+	add_whole(group(t, "count"), "gold", 4)
+	assert whole(group(t, "count"), "gold")==7
+	put(t, "count", Nothing)
+	assert !holds(t, "count")&&size(t)==0
+	add(t, Whole(5))
+	add(t, Whole(6))
+	assert length(t)==2&&as_whole(of(t, 2), 0)==6
+}
+
+test "of the rules" {
+	let v = of_json(json_tree.read("{\"a\": [2, 1.5, \"x\"], \"on\": true, \"no\": null}")?)
+	let t = _group(v, _nowhere)
+	let a = group(t, "a")
+	assert length(a)==3&&as_whole(of(a, 1), 0)==2&&as_number(of(a, 2), num.zero())==num.ratio(3, 2)&&flag(t, "on")&&!holds(t, "no")
+}
+
+test "damaged bytes" {
+	assert size(table_of("{"))==0&&size(table_of(""))==0
+	let bad = match read("{12") {
+		ok(v) => false
+		err(e) => true
+	}
+	assert bad
+}

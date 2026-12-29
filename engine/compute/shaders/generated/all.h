@@ -568,6 +568,7 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"strata_select selectClusters", strata_select::selectClusters()},
         {"strata_select clear", strata_select::clear()},
         {"strata_select finish", strata_select::finish()},
+        {"strata_select encode", strata_select::encode()},
         {"swept_boxes contacts", swept_boxes::contacts()},
         {"terrain_brush measure", terrain_brush::measure()},
         {"terrain_brush sculpt", terrain_brush::sculpt()},

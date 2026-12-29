@@ -47,7 +47,7 @@ struct VoiceFile {
 	numbers: [long]
 }
 
-fn _packed(s: str) -> long {
+fn packed(s: str) -> long {
 	var out: long = 0
 	for i in 0..len(s) { out |= long(s[i])<<(8*i) }
 	return out
@@ -73,7 +73,7 @@ fn read(v: json.Value) -> VoiceFile {
 					_ => {}
 				}
 				// no letter has more bytes
-				if len(out.numbers)>from&&len(k)<=8 { push(rows, VoiceSymbol { letters: _packed(k), from, count: len(out.numbers)-from }) }
+				if len(out.numbers)>from&&len(k)<=8 { push(rows, VoiceSymbol { letters: packed(k), from, count: len(out.numbers)-from }) }
 			}
 			if !out.kokoro&&len(m)==0 { out.fault = "none" }
 		}
@@ -96,7 +96,7 @@ fn read(v: json.Value) -> VoiceFile {
 		return out
 	}
 	for need in ["_", "^", "$"] {
-		if _find(rows, _packed(need))<0 {
+		if _find(rows, packed(need))<0 {
 			out.fault = "voice config: phoneme_id_map lacks '"+need+"'"
 			return out
 		}

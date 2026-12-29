@@ -19,7 +19,7 @@
     "engine/assets/ui/theme.rcss",
     "engine/ui/UiLayer.cpp",
     "engine/ui/UiLayer.h",
-    "engine/ui/UiTextFit.cpp",
+    "engine/fledge/ui_fit.fdg",
     "engine/ui/UiTouchScroll.h",
     "skills/ui/nemi-input/SKILL.md",
     "tests/ui_touch_scroll.cpp",
