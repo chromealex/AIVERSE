@@ -1,0 +1,1675 @@
+// The rules of a game as the readers give them (rules_data.fdg) become the rules that the systems of a match hold (game/game_data.fdg and its
+// neighbours): the same fields, with the numbers of a match and its own kinds of vectors and names. "progression" is read apart.
+use game_rows as doc
+use game/ability_data
+use game/environment
+use game/game_data
+use game/grid_field_data
+use game/json_values
+use game/mech_data
+use game/modes_data
+use game/num
+use game/pairs
+use game/projectile_data
+use game/raid_data
+use game/routes_data
+use game/triggers
+use game/vec
+use json_tree
+use rules_data
+use rules_doc
+
+fn json(b: rules_doc.Book[num.Num], j: doc.At) -> json_values.Json {
+	if j.row<0 { return json_values.new_json() }
+	return match json_tree.read(rules_doc.json(b, j)) {
+		ok(t) => json_values.of_tree(t)
+		err(_) => json_values.new_json()
+	}
+}
+
+fn _point(p: rules_data.Place[num.Num]) -> vec.V3 = vec.V3 { x: p.x, y: p.y, z: p.z }
+
+fn _stat_mod(x: rules_data.StatMod[num.Num]) -> game_data.StatMod {
+	return game_data.StatMod {
+		stat: game_data.stat_of(rules_data.ordinal_stat(x.stat))
+		add: x.add
+		mul: x.mul
+		lerp: x.lerp
+		floor_: x.floor_
+		stacking_group: x.stacking_group
+	}
+}
+fn _veterancy_table(x: rules_data.VeterancyTable[num.Num]) -> mech_data.VeterancyTable {
+	return mech_data.VeterancyTable {
+		xp: x.xp
+		per_level: map(x.per_level, x => _stat_mod(x))
+		set: x.set
+	}
+}
+fn _amount(x: rules_data.Amount[num.Num]) -> game_data.Amount {
+	return game_data.Amount {
+		res: x.res
+		value_: x.value
+	}
+}
+fn _item_def(x: rules_data.ItemDef[num.Num]) -> mech_data.ItemDef {
+	return mech_data.ItemDef {
+		id: x.id
+		name: x.name
+		cost: map(x.cost, x => _amount(x))
+		mods: map(x.mods, x => _stat_mod(x))
+		heal: x.heal
+		energy: x.energy
+		status: x.status
+		status_duration: x.status_duration
+		charges: x.charges
+		consumable: x.consumable
+	}
+}
+fn _cycle_phase(x: rules_data.CyclePhase[num.Num]) -> mech_data.CyclePhase {
+	return mech_data.CyclePhase {
+		id: x.id
+		until: x.until
+		status: x.status
+	}
+}
+fn _cycle_def(x: rules_data.CycleDef[num.Num]) -> mech_data.CycleDef {
+	return mech_data.CycleDef {
+		id: x.id
+		length: x.length
+		offset: x.offset
+		phases: map(x.phases, x => _cycle_phase(x))
+	}
+}
+fn _hazard_def(x: rules_data.HazardDef[num.Num]) -> mech_data.HazardDef {
+	return mech_data.HazardDef {
+		field: x.field
+		area: x.area
+		status: x.status
+		damage: x.damage
+		tags: x.tags
+		layers: x.layers
+	}
+}
+fn _mech_rules(x: rules_data.MechRules[num.Num]) -> mech_data.MechRules {
+	return mech_data.MechRules {
+		any_: x.any
+		defend_radius: x.defend_radius
+		retreat: x.retreat
+		retreat_speed: x.retreat_speed
+		retreat_damage_taken: x.retreat_damage_taken
+		transports: x.transports
+		detection: x.detection
+		max_detect: x.max_detect
+		toggles: x.toggles
+		veterancy: x.veterancy
+		vet: _veterancy_table(x.vet)
+		vet_heal: x.vet_heal
+		vet_from_cost: x.vet_from_cost
+		walls: x.walls
+		gates: x.gates
+		bridges: x.bridges
+		tunnels: x.tunnels
+		ammo: x.ammo
+		merge: x.merge
+		tunnel_nets: x.tunnel_nets
+		market: x.market
+		currency: x.currency
+		base_price: x.base_price
+		market_fee: x.market_fee
+		price_step: x.price_step
+		lot: x.lot
+		tribute_fee: x.tribute_fee
+		tribute: x.tribute
+		diplomacy: x.diplomacy
+		traders: x.traders
+		items: map(x.items, x => _item_def(x))
+		has_items: x.has_items
+		cycles: map(x.cycles, x => _cycle_def(x))
+		hazards: map(x.hazards, x => _hazard_def(x))
+		deck: x.deck
+		hand: x.hand
+		deploy_near: x.deploy_near
+		deploy_own_half: x.deploy_own_half
+		cover_levels: x.cover_levels
+		cover_tags: x.cover_tags
+		suppression: x.suppression
+		sup_decay: x.sup_decay
+		sup_suppressed: x.sup_suppressed
+		sup_pinned: x.sup_pinned
+		sup_speed: x.sup_speed
+		sup_attack: x.sup_attack
+		sup_tags: x.sup_tags
+		combat3: x.combat3
+		staffing: x.staffing
+		growth: x.growth
+		autonomy: x.autonomy
+		power: x.power
+		infection: x.infection
+		ruins_any: x.ruins_any
+		rounds: x.rounds
+		prepare_time: x.prepare_time
+		fight_time: x.fight_time
+		round_count: x.round_count
+		round_reset: x.round_reset
+		lives_res: x.lives_res
+		damage_per_unit: x.damage_per_unit
+		round_income: map(x.round_income, x => _amount(x))
+		morale: x.morale
+		morale_max: x.morale_max
+		morale_regen: x.morale_regen
+		hit_loss: x.hit_loss
+		ally_death: x.ally_death
+		ally_radius: x.ally_radius
+		flank_side: x.flank_side
+		flank_rear: x.flank_rear
+		waver_at: x.waver_at
+		rout_at: x.rout_at
+		rally_at: x.rally_at
+		rout_speed: x.rout_speed
+		waver_attack: x.waver_attack
+		general_regen: x.general_regen
+		general_radius: x.general_radius
+		general_death: x.general_death
+		morale_tags: x.morale_tags
+		general_tags: x.general_tags
+		fatigue: x.fatigue
+		fat_run: x.fat_run
+		fat_fight: x.fat_fight
+		fat_recover: x.fat_recover
+		tired_at: x.tired_at
+		exhausted_at: x.exhausted_at
+		tired_mul: x.tired_mul
+		exhausted_mul: x.exhausted_mul
+		fatigue_tags: x.fatigue_tags
+		charge: x.charge
+		supply: x.supply
+		supply_tags: x.supply_tags
+		supply_attrition: x.supply_attrition
+		supply_speed: x.supply_speed
+		supply_attack: x.supply_attack
+		army_block: x.army_block
+		conveyors: x.conveyors
+		altitude: x.altitude
+		turns: x.turns
+		turn_move_seconds: x.turn_move_seconds
+		turn_attacks: x.turn_attacks
+		turn_time_limit: x.turn_time_limit
+	}
+}
+fn _resource_def(x: rules_data.ResourceDef[num.Num]) -> game_data.ResourceDef {
+	return game_data.ResourceDef {
+		id: x.id
+		name: x.name
+		kind: game_data.resource_kind_of(rules_data.ordinal_resource_kind(x.kind))
+		start: x.start
+		storage: x.storage
+		capped: x.capped
+		field: x.field
+		field_regrow: x.field_regrow
+		field_cell_max: x.field_cell_max
+		deficit_production_mult: x.deficit_production_mult
+		deficit_disable_tags: x.deficit_disable_tags
+		global: x.global
+		convert_to: x.convert_to
+		regen: x.regen
+		convert_rate: x.convert_rate
+		gain_kill: x.gain_kill
+		gain_capture: x.gain_capture
+		gain_captured: x.gain_captured
+		gain_upgrade: x.gain_upgrade
+		gain_lost: x.gain_lost
+		gain_defended: x.gain_defended
+		min_: x.min
+		hud_label_format: x.hud_label_format
+		per_unit_mods: map(x.per_unit_mods, x => pairs.Pair { a: x.a, b: _stat_mod(x.b) })
+	}
+}
+fn _transport_def(x: rules_data.TransportDef[num.Num]) -> mech_data.TransportDef {
+	return mech_data.TransportDef {
+		slots: x.slots
+		accept_tags: x.accept_tags
+		accept_layers: x.accept_layers
+		fire_from: x.fire_from
+		load_range: x.load_range
+		unload_interval: x.unload_interval
+		kill_on_death: x.kill_on_death
+		kill_on_death_set: x.kill_on_death_set
+		heal: x.heal
+		damage_per_cargo: x.damage_per_cargo
+		weapon_from_cargo: x.weapon_from_cargo
+	}
+}
+fn _toggle_def(x: rules_data.ToggleDef[num.Num]) -> mech_data.ToggleDef {
+	return mech_data.ToggleDef {
+		ability: x.ability
+		status: x.status
+		drain: x.drain
+	}
+}
+fn _item_drop(x: rules_data.ItemDrop[num.Num]) -> mech_data.ItemDrop {
+	return mech_data.ItemDrop {
+		item: x.item
+		chance: x.chance
+	}
+}
+fn _mech_type(x: rules_data.MechType[num.Num]) -> mech_data.MechType {
+	return mech_data.MechType {
+		stance: mech_data.stance_mode_of(rules_data.ordinal_stance_mode(x.stance))
+		stance_set: x.stance_set
+		retreat_point: x.retreat_point
+		cargo_size: x.cargo_size
+		transport: _transport_def(x.transport)
+		detects: x.detects
+		toggles: map(x.toggles, x => _toggle_def(x))
+		veterancy: x.veterancy
+		vet_table: _veterancy_table(x.vet_table)
+		kill_xp: x.kill_xp
+		wall: x.wall
+		gate: x.gate
+		bridge: x.bridge
+		tunnel: x.tunnel
+		ammo: x.ammo
+		dock_slots: x.dock_slots
+		rearm_time: x.rearm_time
+		merge_with: x.merge_with
+		merge_result: x.merge_result
+		split_type: x.split_type
+		split_count: x.split_count
+		market: x.market
+		trade_rate: x.trade_rate
+		inventory_slots: x.inventory_slots
+		shop_items: map(x.shop_items, v => v)
+		shop_radius: x.shop_radius
+		drops: map(x.drops, x => _item_drop(x))
+		gives_cover: x.gives_cover
+		arcs: x.arcs
+		arc_side: x.arc_side
+		arc_rear: x.arc_rear
+		suppress: x.suppress
+		turret_rate: x.turret_rate
+		crater: x.crater
+		infect: map(x.infect, v => v)
+		ruins: x.ruins
+		crush_damage: x.crush_damage
+		crush_tags: x.crush_tags
+		staff: x.staff
+		grow_unit: x.grow_unit
+		grow_interval: x.grow_interval
+		grow_cost: map(x.grow_cost, x => _amount(x))
+		autonomous: x.autonomous
+		power_field: x.power_field
+		needs_power: x.needs_power
+		infect_spawn: x.infect_spawn
+		infect_count: x.infect_count
+		morale_max: x.morale_max
+		charge_bonus: x.charge_bonus
+		charge_run: x.charge_run
+		charge_shock: x.charge_shock
+		charge_cooldown: x.charge_cooldown
+		supply_radius: x.supply_radius
+		belt_speed: x.belt_speed
+		belt_accepts: x.belt_accepts
+		out_res: x.out_res
+		out_amount: x.out_amount
+		out_interval: x.out_interval
+		craft_in: map(x.craft_in, x => _amount(x))
+		craft_out: map(x.craft_out, x => _amount(x))
+		craft_time: x.craft_time
+		alt_min: x.alt_min
+		alt_max: x.alt_max
+		alt_climb: x.alt_climb
+		alt_start: x.alt_start
+	}
+}
+fn projectile_modifier(x: rules_data.ProjectileModifier[num.Num]) -> projectile_data.ProjectileModifier {
+	return projectile_data.ProjectileModifier {
+		kind: projectile_data.projectile_mod_kind_of(rules_data.ordinal_projectile_mod_kind(x.kind))
+		factor: x.factor
+		radius: x.radius
+		angle: x.angle
+		after: x.after
+		count_: x.count
+		timed: x.timed
+	}
+}
+fn projectile_flight(x: rules_data.ProjectileFlight[num.Num]) -> projectile_data.ProjectileFlight {
+	return projectile_data.ProjectileFlight {
+		enabled: x.enabled
+		homing: x.homing
+		block_terrain: x.block_terrain
+		radius: x.radius
+		max_distance: x.max_distance
+		lifetime: x.lifetime
+		gravity: x.gravity
+		vertical_speed: x.vertical_speed
+		split_budget: x.split_budget
+		modifiers: map(x.modifiers, x => projectile_modifier(x))
+		arc: x.arc
+		arc_height: x.arc_height
+		arc_height_per_distance: x.arc_height_per_distance
+	}
+}
+fn _class_attack(x: rules_data.ClassAttack[num.Num]) -> game_data.ClassAttack {
+	return game_data.ClassAttack {
+		cls: x.cls
+		amount: x.amount
+	}
+}
+fn _weapon_def(x: rules_data.WeaponDef[num.Num]) -> game_data.WeaponDef {
+	return game_data.WeaponDef {
+		flight: projectile_flight(x.flight)
+		id: x.id
+		range_: x.range
+		min_range: x.min_range
+		damage: x.damage
+		cooldown: x.cooldown
+		precise_cooldown: x.precise_cooldown
+		windup: x.windup
+		backswing: x.backswing
+		targets: x.targets
+		target_tags: x.target_tags
+		ignore_tags: x.ignore_tags
+		extra_targets: x.extra_targets
+		extra_target_tags: x.extra_target_tags
+		extra_ignore_tags: x.extra_ignore_tags
+		projectile_speed: x.projectile_speed
+		splash: x.splash
+		damage_type: x.damage_type
+		on_hit: x.on_hit
+		on_hit_chance: x.on_hit_chance
+		charge_time: x.charge_time
+		range_aspect: x.range_aspect
+		armor_class: x.armor_class
+		attack_light: x.attack_light
+		hits_walls: x.hits_walls
+		wrecks_tag: x.wrecks_tag
+		bonus: map(x.bonus, x => pairs.Pair { a: x.a, b: x.b })
+		kills_crew: x.kills_crew
+		attacks: map(x.attacks, x => _class_attack(x))
+	}
+}
+fn _target_filter(x: rules_data.TargetFilter[num.Num]) -> ability_data.TargetFilter {
+	return ability_data.TargetFilter {
+		shape: ability_data.shape_of(rules_data.ordinal_shape(x.shape))
+		width: x.width
+		angle: x.angle
+		ring: x.ring
+		enemies: x.enemies
+		allies: x.allies
+		self_: x.self
+		neutral: x.neutral
+		layers: x.layers
+		units: x.units
+		structures: x.structures
+		garrisons: x.garrisons
+		in_transit: x.in_transit
+		tags: x.tags
+		ignore_tags: x.ignore_tags
+		type_: x.type
+		min_level: x.min_level
+		max_level: x.max_level
+		max_targets: x.max_targets
+		sort_: ability_data.sort_by_of(rules_data.ordinal_sort_by(x.sort_))
+		own_first: x.own_first
+		area: x.area
+		explicit_shape: x.explicit_shape
+		route: x.route
+		aspect: x.aspect
+	}
+}
+fn _delivery_def(x: rules_data.DeliveryDef[num.Num]) -> ability_data.DeliveryDef {
+	return ability_data.DeliveryDef {
+		flight: projectile_flight(x.flight)
+		speed: x.speed
+		homing: x.homing
+		arc: x.arc
+		collide: x.collide
+		arc_height: x.arc_height
+		scatter: x.scatter
+		falloff: x.falloff
+		delay: x.delay
+		lifetime: x.lifetime
+		interval: x.interval
+		trigger: ability_data.area_trigger_of(rules_data.ordinal_area_trigger(x.trigger))
+		motion: ability_data.area_motion_of(rules_data.ordinal_area_motion(x.motion))
+		max_triggers: x.max_triggers
+		sight: x.sight
+		blocks_vision: x.blocks_vision
+		teleport: x.teleport
+		teleport_offset: _point(x.teleport_offset)
+		death_spawn: x.death_spawn
+		jumps: x.jumps
+		jump_radius: x.jump_radius
+		jump_falloff: x.jump_falloff
+		origins: x.origins
+		consume: x.consume
+		goal: x.goal
+		on_arrive: x.on_arrive
+		on_expire: x.on_expire
+		on_death: x.on_death
+		lifetime_max: x.lifetime_max
+		accel: x.accel
+		min_speed: x.min_speed
+		max_speed: x.max_speed
+		from_point: x.from_point
+		grow: x.grow
+		orbit_a: x.orbit_a
+		orbit_b: x.orbit_b
+		orbit_speed: x.orbit_speed
+		orbit_expand: x.orbit_expand
+		stagger: x.stagger
+		offsets: map(x.offsets, p => vec.V2 { x: p.x, y: p.y })
+		shuffle: x.shuffle
+		shots: x.shots
+	}
+}
+fn _effect_def(b: rules_doc.Book[num.Num], x: rules_data.EffectDef[num.Num]) -> ability_data.EffectDef {
+	return ability_data.EffectDef {
+		kind: ability_data.effect_kind_of(rules_data.ordinal_effect_kind(x.kind))
+		amount: x.amount
+		amount_max: x.amount_max
+		random_amount: x.random_amount
+		chain_fx: x.chain_fx
+		use_weapon_damage: x.use_weapon_damage
+		weapon_damage: x.weapon_damage
+		weapon_index: x.weapon_index
+		percent: x.percent
+		radius: x.radius
+		duration: x.duration
+		chance: x.chance
+		damage_type: x.damage_type
+		mod: _stat_mod(x.mod)
+		spawn_type: x.spawn_type
+		count_: x.count
+		limit: x.limit
+		enemies: x.enemies
+		allies: x.allies
+		filter_: _target_filter(x.filter)
+		status: x.status
+		payload: x.payload
+		delivery: _delivery_def(x.delivery)
+		resource: x.resource
+		transfer: x.transfer
+		gain: map(x.gain, x => _amount(x))
+		to_type: x.to_type
+		keep_chance: x.keep_chance
+		level_delta: x.level_delta
+		dispel_tags: x.dispel_tags
+		dispel_from: x.dispel_from
+		mode: x.mode
+		fake: x.fake
+		of_lost: x.of_lost
+		from_caster: x.from_caster
+		kill_tags: x.kill_tags
+		tp_from: x.tp_from
+		tp_to: x.tp_to
+		script_fn: x.script_fn
+		script_args: json(b, x.script_args)
+		field_name: x.field_name
+		field: x.field
+		field_op: x.field_op
+		field_amount: x.field_amount
+		field_value: x.field_value
+		budget: x.budget
+		area_radius: x.area_radius
+		levels: x.levels
+		levels_max: x.levels_max
+		slot_mask: x.slot_mask
+		duration_max: x.duration_max
+		every: x.every
+		run_to: x.run_to
+		max_points: x.max_points
+		target_chance: x.target_chance
+		swap_type: x.swap_type
+	}
+}
+fn _ability_def(b: rules_doc.Book[num.Num], x: rules_data.AbilityDef[num.Num]) -> ability_data.AbilityDef {
+	return ability_data.AbilityDef {
+		id: x.id
+		name: x.name
+		target_: ability_data.target_kind_of(rules_data.ordinal_target_kind(x.target))
+		range_: x.range
+		cooldown: x.cooldown
+		initial_cooldown: x.initial_cooldown
+		energy_cost: x.energy_cost
+		cost: map(x.cost, x => _amount(x))
+		required_level: x.required_level
+		requires: x.requires
+		autocast: x.autocast
+		effects: map(x.effects, x => _effect_def(b, x))
+		payload: x.payload
+		aura: x.aura
+		aura_radius: x.aura_radius
+		cast_time: x.cast_time
+		backswing: x.backswing
+		channel: x.channel
+		channel_time: x.channel_time
+		channel_interval: x.channel_interval
+		charges_max: x.charges_max
+		smart: ability_data.smart_rule_of(rules_data.ordinal_smart_rule(x.smart))
+		levels: map(x.levels, x => _ability_def(b, x))
+		card_slot: json(b, x.card_slot)
+	}
+}
+fn _gather_def(x: rules_data.GatherDef[num.Num]) -> game_data.GatherDef {
+	return game_data.GatherDef {
+		res: x.res
+		carry: x.carry
+		time: x.time
+	}
+}
+fn _requirement(x: rules_data.Requirement) -> game_data.Requirement {
+	return game_data.Requirement {
+		tech: x.tech
+		index: x.index
+	}
+}
+fn _need_def(x: rules_data.NeedDef[num.Num]) -> game_data.NeedDef {
+	return game_data.NeedDef {
+		enabled: x.enabled
+		interval: x.interval
+		room: x.room
+		structure: x.structure
+		starve: x.starve
+		time: x.time
+		cost: map(x.cost, x => _amount(x))
+	}
+}
+fn _needs_def(x: rules_data.NeedsDef[num.Num]) -> game_data.NeedsDef {
+	return game_data.NeedsDef {
+		hunger: _need_def(x.hunger)
+		sleep: _need_def(x.sleep)
+		pay_interval: x.pay_interval
+		pay: map(x.pay, x => _amount(x))
+		works: map(x.works, v => v)
+		work_time: x.work_time
+		happy_start: x.happy_start
+		unmet_rate: x.unmet_rate
+		recovery: x.recovery
+		slap_loss: x.slap_loss
+		unpaid_loss: x.unpaid_loss
+		leave_below: x.leave_below
+		leave_after: x.leave_after
+	}
+}
+fn _attract_def(x: rules_data.AttractDef[num.Num]) -> game_data.AttractDef {
+	return game_data.AttractDef {
+		rooms: map(x.rooms, x => pairs.Pair { a: x.a, b: x.b })
+		resources: map(x.resources, x => _amount(x))
+		weight: x.weight
+	}
+}
+fn _recipe_def(x: rules_data.RecipeDef[num.Num]) -> game_data.RecipeDef {
+	return game_data.RecipeDef {
+		enabled: x.enabled
+		in_: map(x.in_, x => _amount(x))
+		out: map(x.out, x => _amount(x))
+		time: x.time
+		from_res: x.from_res
+		radius: x.radius
+		buffer: x.buffer
+	}
+}
+fn _mod_target(x: rules_data.ModTarget) -> game_data.ModTarget {
+	return game_data.ModTarget {
+		tags: x.tags
+		type_: x.type
+		all_: x.all
+	}
+}
+fn _field_emit_def(x: rules_data.FieldEmitDef[num.Num]) -> grid_field_data.FieldEmitDef {
+	return grid_field_data.FieldEmitDef {
+		field: x.field
+		amount: x.amount
+		radius: x.radius
+		mode: x.mode
+		period: x.period
+		while_building: x.while_building
+	}
+}
+fn _unit_type(b: rules_doc.Book[num.Num], x: rules_data.UnitType[num.Num]) -> game_data.UnitType {
+	return game_data.UnitType {
+		mech: _mech_type(x.mech)
+		id: x.id
+		name: x.name
+		tags: x.tags
+		structure: x.structure
+		walls: map(x.walls, v => v)
+		collider: x.collider
+		max_hp: x.max_hp
+		armor: x.armor
+		armor_type: x.armor_type
+		regen: x.regen
+		invulnerable: x.invulnerable
+		selectable: x.selectable
+		radius: x.radius
+		vision_block: x.vision_block
+		eye_height: x.eye_height
+		sees_over: x.sees_over
+		mass: x.mass
+		layer: x.layer
+		path_layer: x.path_layer
+		max_slope: x.max_slope
+		speed: x.speed
+		transit_speed: x.transit_speed
+		footprint_w: x.footprint_w
+		footprint_h: x.footprint_h
+		body_height: x.body_height
+		sight: x.sight
+		weapons: map(x.weapons, x => _weapon_def(x))
+		max_energy: x.max_energy
+		energy_regen: x.energy_regen
+		start_energy: x.start_energy
+		abilities: map(x.abilities, x => _ability_def(b, x))
+		statuses: map(x.statuses, v => v)
+		level: x.level
+		blocks_lanes: x.blocks_lanes
+		hero: x.hero
+		xp_levels: x.xp_levels
+		per_level: map(x.per_level, x => _stat_mod(x))
+		xp_value: x.xp_value
+		bounty: map(x.bounty, x => _amount(x))
+		unique_: x.unique_
+		members: x.members
+		reinforce_cost: map(x.reinforce_cost, x => _amount(x))
+		reinforce_time: x.reinforce_time
+		cost: map(x.cost, x => _amount(x))
+		build_time: x.build_time
+		supply_used: x.supply_used
+		supply_provided: x.supply_provided
+		income: map(x.income, x => _amount(x))
+		storage: map(x.storage, x => _amount(x))
+		provides: map(x.provides, x => _amount(x))
+		consumes: map(x.consumes, x => _amount(x))
+		produces: map(x.produces, v => v)
+		researches: map(x.researches, v => v)
+		builds: map(x.builds, v => v)
+		build_mode: game_data.build_mode_of(rules_data.ordinal_build_mode(x.build_mode))
+		build_power: x.build_power
+		gathers: map(x.gathers, x => _gather_def(x))
+		resource_node: x.resource_node
+		resource_amount: x.resource_amount
+		owner_only: x.owner_only
+		dropoff_mask: x.dropoff_mask
+		requires: map(x.requires, x => _requirement(x))
+		charges_max: x.charges_max
+		charge_interval: x.charge_interval
+		warp_field: x.warp_field
+		warp_time: x.warp_time
+		place_on: x.place_on
+		takes_over_node: x.takes_over_node
+		terrain_req: game_data.terrain_req_of(rules_data.ordinal_terrain_req(x.terrain_req))
+		extends_base: x.extends_base
+		creep_radius: x.creep_radius
+		field_spawn_rate: x.field_spawn_rate
+		field_spawn_res: x.field_spawn_res
+		field_spawn_radius: x.field_spawn_radius
+		deploys_to: x.deploys_to
+		wreck: map(x.wreck, x => _amount(x))
+		sellable: x.sellable
+		garrison_max: x.garrison_max
+		spawn_unit: x.spawn_unit
+		spawn_interval: x.spawn_interval
+		capturable: x.capturable
+		garrison_defense: x.garrison_defense
+		garrison_decay: x.garrison_decay
+		enters_garrison: x.enters_garrison
+		capture_time: x.capture_time
+		capture_radius: x.capture_radius
+		victory_point: x.victory_point
+		captures_region: x.captures_region
+		leash: x.leash
+		wanders: x.wanders
+		wander_radius: x.wander_radius
+		worker: x.worker
+		counts_for_victory: x.counts_for_victory
+		key: x.key
+		wave_unit: x.wave_unit
+		wave_count: x.wave_count
+		upgrades: map(x.upgrades, v => v)
+		score: x.score
+		dig_rate: x.dig_rate
+		claimer_time: x.claimer_time
+		claim_radius: x.claim_radius
+		claim_rate: x.claim_rate
+		claimed_by_territory: x.claimed_by_territory
+		has_needs: x.has_needs
+		needs: _needs_def(x.needs)
+		attractable: x.attractable
+		attract: _attract_def(x.attract)
+		portal_interval: x.portal_interval
+		portal_pool: map(x.portal_pool, v => v)
+		store_capacity: x.store_capacity
+		recipe: _recipe_def(x.recipe)
+		carrier_capacity: x.carrier_capacity
+		train_from: x.train_from
+		auto_train_unit: x.auto_train_unit
+		auto_train_interval: x.auto_train_interval
+		armor2: x.armor2
+		class_armors: x.class_armors
+		class_mask: x.class_mask
+		shield_max: x.shield_max
+		shield_regen: x.shield_regen
+		shield_delay: x.shield_delay
+		shield_armor: x.shield_armor
+		max_gatherers: x.max_gatherers
+		field_id: x.field_id
+		field_radius: x.field_radius
+		needs_field: x.needs_field
+		queue_slots: x.queue_slots
+		crewed: x.crewed
+		crew: x.crew
+		crew_open: x.crew_open
+		crew_accepts: x.crew_accepts
+		crews: x.crews
+		infect_by: x.infect_by
+		infect_spawn: x.infect_spawn
+		infect_count: x.infect_count
+		eats: x.eats
+		resurface: x.resurface
+		on_death: x.on_death
+		upgrade_garrison: x.upgrade_garrison
+		capture_as: x.capture_as
+		garrison_keep: x.garrison_keep
+		clash: x.clash
+		player_mods: map(x.player_mods, x => pairs.Pair { a: _mod_target(x.a), b: _stat_mod(x.b) })
+		player_mods_max: x.player_mods_max
+		player_mods_by_count: map(x.player_mods_by_count, v => v)
+		learn_at: x.learn_at
+		cost_growth: x.cost_growth
+		crush_tags: x.crush_tags
+		faction_mask: x.faction_mask
+		auto_train_advance: x.auto_train_advance
+		requires_regions: x.requires_regions
+		owns_region: x.owns_region
+		death_field_res: x.death_field_res
+		death_field_radius: x.death_field_radius
+		death_field_amount: x.death_field_amount
+		foundation: x.foundation
+		weathers: x.weathers
+		trap: x.trap
+		field_emit: map(x.field_emit, x => _field_emit_def(x))
+		view: json(b, x.view)
+		card_slot: json(b, x.card_slot)
+		hotkey: x.hotkey
+	}
+}
+fn _tech_def(b: rules_doc.Book[num.Num], x: rules_data.TechDef[num.Num]) -> game_data.TechDef {
+	return game_data.TechDef {
+		id: x.id
+		name: x.name
+		cost: map(x.cost, x => _amount(x))
+		levels: x.levels
+		cost_growth: x.cost_growth
+		time: x.time
+		requires: map(x.requires, x => _requirement(x))
+		effects: map(x.effects, x => pairs.Pair { a: _mod_target(x.a), b: _stat_mod(x.b) })
+		requires_any_count: x.requires_any_count
+		requires_any: map(x.requires_any, v => v)
+		card_slot: json(b, x.card_slot)
+		hotkey: x.hotkey
+	}
+}
+fn _faction_start(x: rules_data.FactionStart[num.Num]) -> game_data.FactionStart {
+	return game_data.FactionStart {
+		type_: x.type
+		dx: x.dx
+		dz: x.dz
+		count_: x.count
+	}
+}
+fn _faction_def(x: rules_data.FactionDef[num.Num]) -> game_data.FactionDef {
+	return game_data.FactionDef {
+		id: x.id
+		name: x.name
+		start: map(x.start, x => _faction_start(x))
+	}
+}
+fn _upkeep_tier(x: rules_data.UpkeepTier[num.Num]) -> game_data.UpkeepTier {
+	return game_data.UpkeepTier {
+		supply: x.supply
+		gather_mult: x.gather_mult
+		res_mask: x.res_mask
+		income_mult: x.income_mult
+	}
+}
+fn victory_rules(x: rules_data.VictoryRules[num.Num]) -> game_data.VictoryRules {
+	return game_data.VictoryRules {
+		mode: game_data.victory_mode_of(rules_data.ordinal_victory_mode(x.mode))
+		tickets: x.tickets
+		ticket_drain: x.ticket_drain
+		survive_seconds: x.survive_seconds
+		key_loses: x.key_loses
+		share: x.share
+	}
+}
+fn _height_rules(x: rules_data.HeightRules[num.Num]) -> game_data.HeightRules {
+	return game_data.HeightRules {
+		block_vision: x.block_vision
+		miss_uphill: x.miss_uphill
+		range_per_level: x.range_per_level
+		damage_per_level: x.damage_per_level
+	}
+}
+fn _ai_rules(x: rules_data.AIRules) -> game_data.AIRules {
+	return game_data.AIRules {
+		workers_per_base: x.workers_per_base
+		first_attack_army: x.first_attack_army
+		army_growth: x.army_growth
+		max_attack_army: x.max_attack_army
+		towers: x.towers
+		scouts: x.scouts
+		invasion_size: x.invasion_size
+		climb_weight: x.climb_weight
+		exposure_weight: x.exposure_weight
+		escalate_seconds: x.escalate_seconds
+		terrain: x.terrain
+	}
+}
+fn _fog_rules(x: rules_data.FogRules[num.Num]) -> game_data.FogRules {
+	return game_data.FogRules {
+		mode: game_data.fog_mode_of(rules_data.ordinal_fog_mode(x.mode))
+		share_allies: x.share_allies
+		line_of_sight: x.line_of_sight
+		rock_height: x.rock_height
+		ellipse: x.ellipse
+		memory: x.memory
+	}
+}
+fn _terrain_rules(x: rules_data.TerrainRules[num.Num]) -> game_data.TerrainRules {
+	return game_data.TerrainRules {
+		model: game_data.terrain_model_of(rules_data.ordinal_terrain_model(x.model))
+		max_slope_ground: x.max_slope_ground
+		max_slope_sand: x.max_slope_sand
+		build_slope: x.build_slope
+		uphill_speed: x.uphill_speed
+		downhill_speed: x.downhill_speed
+		eye_height: x.eye_height
+		target_height: x.target_height
+		slope_classes: x.slope_classes
+	}
+}
+fn _region_rules(x: rules_data.RegionRules[num.Num]) -> game_data.RegionRules {
+	return game_data.RegionRules {
+		enabled: x.enabled
+		claim_cost: map(x.claim_cost, x => _amount(x))
+		claim_cost_growth: x.claim_cost_growth
+		build_only_owned: x.build_only_owned
+		production_per_region: x.production_per_region
+		require_explored: x.require_explored
+		supply_lines: x.supply_lines
+		clear_first: x.clear_first
+	}
+}
+fn _diggable_def(x: rules_data.DiggableDef[num.Num]) -> game_data.DiggableDef {
+	return game_data.DiggableDef {
+		ch: x.ch
+		hardness: x.hardness
+		yields: map(x.yields, x => _amount(x))
+		infinite: x.infinite
+		fortifiable: x.fortifiable
+	}
+}
+fn _room_def(b: rules_doc.Book[num.Num], x: rules_data.RoomDef[num.Num]) -> game_data.RoomDef {
+	return game_data.RoomDef {
+		id: x.id
+		name: x.name
+		cost: map(x.cost, x => _amount(x))
+		supply: x.supply
+		income: map(x.income, x => _amount(x))
+		storage: map(x.storage, x => _amount(x))
+		provides: map(x.provides, x => _amount(x))
+		work_yield: map(x.work_yield, x => _amount(x))
+		work_cost: map(x.work_cost, x => _amount(x))
+		work_xp: x.work_xp
+		view: json(b, x.view)
+	}
+}
+fn _territory_rules(x: rules_data.TerritoryRules[num.Num]) -> game_data.TerritoryRules {
+	return game_data.TerritoryRules {
+		enabled: x.enabled
+		claim_by: game_data.claim_by_of(rules_data.ordinal_claim_by(x.claim_by))
+		start_from_regions: x.start_from_regions
+		start_radius: x.start_radius
+		build_only_owned: x.build_only_owned
+		income_per_cell: map(x.income_per_cell, x => _amount(x))
+		fortify_time: x.fortify_time
+	}
+}
+fn _hand_rules(x: rules_data.HandRules[num.Num]) -> game_data.HandRules {
+	return game_data.HandRules {
+		max_: x.max
+		own_territory_only: x.own_territory_only
+		slap_damage: x.slap_damage
+		slap_duration: x.slap_duration
+		slap_speed: x.slap_speed
+		slap_work: x.slap_work
+	}
+}
+fn _possession_rules(x: rules_data.PossessionRules[num.Num]) -> game_data.PossessionRules {
+	return game_data.PossessionRules {
+		enabled: x.enabled
+		first_person: x.first_person
+		cost: map(x.cost, x => _amount(x))
+		drain: map(x.drain, x => _amount(x))
+	}
+}
+fn _player_ability_def(b: rules_doc.Book[num.Num], x: rules_data.PlayerAbilityDef[num.Num]) -> ability_data.PlayerAbilityDef {
+	return ability_data.PlayerAbilityDef {
+		id: x.id
+		name: x.name
+		cost: map(x.cost, x => _amount(x))
+		cooldown: x.cooldown
+		initial_cooldown: x.initial_cooldown
+		charges_max: x.charges_max
+		rearm_cost: map(x.rearm_cost, x => _amount(x))
+		rearm_time: x.rearm_time
+		target_: ability_data.target_kind_of(rules_data.ordinal_target_kind(x.target))
+		effects: map(x.effects, x => _effect_def(b, x))
+		payload: x.payload
+		cast_time: x.cast_time
+		requires: x.requires
+		passive: x.passive
+		status: x.status
+		auto_every: x.auto_every
+		smart: ability_data.smart_rule_of(rules_data.ordinal_smart_rule(x.smart))
+		levels: map(x.levels, x => _player_ability_def(b, x))
+	}
+}
+fn _status_def(b: rules_doc.Book[num.Num], x: rules_data.StatusDef[num.Num]) -> ability_data.StatusDef {
+	return ability_data.StatusDef {
+		id: x.id
+		name: x.name
+		tags: x.tags
+		flags: x.flags
+		mods: map(x.mods, x => _stat_mod(x))
+		tick_amount: x.tick_amount
+		tick_damage_type: x.tick_damage_type
+		tick_interval: x.tick_interval
+		tick_payload: x.tick_payload
+		shield: x.shield
+		stacking: ability_data.stacking_of(rules_data.ordinal_stacking(x.stacking))
+		max_stacks: x.max_stacks
+		on_expire: x.on_expire
+		on_captured: x.on_captured
+		on_hit: x.on_hit
+		income_mult: map(x.income_mult, x => _amount(x))
+		garrison_per_second: x.garrison_per_second
+		send_share: x.send_share
+		capture_sent: x.capture_sent
+		view: json(b, x.view)
+		spread_chance: x.spread_chance
+		slots: x.slots
+		on_spawn: x.on_spawn
+		end_on_capture: x.end_on_capture
+		commandable: x.commandable
+		command_capture: x.command_capture
+		command_percent: x.command_percent
+		transfer: x.transfer
+		transfer_grab: x.transfer_grab
+		transfer_fill: x.transfer_fill
+		transfer_speed: x.transfer_speed
+		transfer_percent: x.transfer_percent
+		collect: x.collect
+		collect_add: x.collect_add
+		hit_cap: x.hit_cap
+		end_when_empty: x.end_when_empty
+		death_gain: map(x.death_gain, x => _amount(x))
+	}
+}
+fn _road_network_rules(x: rules_data.RoadNetworkRules[num.Num]) -> game_data.RoadNetworkRules {
+	return game_data.RoadNetworkRules {
+		enabled: x.enabled
+		cost: map(x.cost, x => _amount(x))
+		speed: x.speed
+		required: x.required
+	}
+}
+fn _lane_rules(x: rules_data.LaneRules[num.Num]) -> game_data.LaneRules {
+	return game_data.LaneRules {
+		enabled: x.enabled
+		left: x.left
+		right: x.right
+		spacing: x.spacing
+	}
+}
+fn route_rules(x: rules_data.RouteRules[num.Num]) -> routes_data.RouteRules {
+	return routes_data.RouteRules {
+		lines: x.lines
+		column_padding: x.column_padding
+		fly_column_padding: x.fly_column_padding
+		trim_: x.trim
+		smooth: x.smooth
+		in_out: x.in_out
+		jitter: x.jitter
+		fade: x.fade
+		coverage_step: x.coverage_step
+		groups: x.groups
+		row_spacing: x.row_spacing
+		fly_row_spacing: x.fly_row_spacing
+		fly_all: x.fly_all
+		fly_single: x.fly_single
+	}
+}
+fn flow_field_rules(x: rules_data.FlowFieldRules[num.Num]) -> game_data.FlowFieldRules {
+	return game_data.FlowFieldRules {
+		min_group: x.min_group
+		min_cells: x.min_cells
+		waves: x.waves
+		spread: x.spread
+		max_fields: x.max_fields
+		budget_mb: x.budget_mb
+	}
+}
+fn _movement_rules(x: rules_data.MovementRules[num.Num]) -> game_data.MovementRules {
+	return game_data.MovementRules {
+		rvo: x.rvo
+		separation: x.separation
+		neighbors: x.neighbors
+		time_horizon: x.time_horizon
+		flow: flow_field_rules(x.flow)
+		blocked_goal_nearest: x.blocked_goal_nearest
+		path_mode: x.path_mode
+		hybrid_maze_ratio: x.hybrid_maze_ratio
+		air_over_rock: x.air_over_rock
+		planet_hpa_cells: x.planet_hpa_cells
+		async_paths: x.async_paths
+		pipelined_avoidance: x.pipelined_avoidance
+		path_budget: x.path_budget
+		path_aging: x.path_aging
+		magic_box: x.magic_box
+	}
+}
+fn _armor_rules(x: rules_data.ArmorRules[num.Num]) -> game_data.ArmorRules {
+	return game_data.ArmorRules {
+		model: game_data.armor_model_of(rules_data.ordinal_armor_model(x.model))
+		negative_exp: x.negative_exp
+		plain_floor: x.plain_floor
+		classes: x.classes
+		base_classes: x.base_classes
+		per_point: x.per_point
+		min_damage: x.min_damage
+		min_share: x.min_share
+	}
+}
+fn _hero_rules(x: rules_data.HeroRules[num.Num]) -> game_data.HeroRules {
+	return game_data.HeroRules {
+		skills: x.skills
+		max_: x.max
+		free_first: x.free_first
+		tiers: map(x.tiers, v => v)
+		revive: x.revive
+		revive_share: x.revive_share
+		revive_per_level: x.revive_per_level
+		revive_time_share: x.revive_time_share
+		revive_max_time: x.revive_max_time
+		revive_max_cost: map(x.revive_max_cost, x => _amount(x))
+	}
+}
+fn _foundation_rules(x: rules_data.FoundationRules[num.Num]) -> game_data.FoundationRules {
+	return game_data.FoundationRules {
+		enabled: x.enabled
+		start_hp: x.start_hp
+		decay: x.decay
+		floor_: x.floor_
+		lost_with_building: x.lost_with_building
+	}
+}
+fn _trap_def(x: rules_data.TrapDef[num.Num]) -> game_data.TrapDef {
+	return game_data.TrapDef {
+		radius: x.radius
+		filter_: _target_filter(x.filter)
+		payload: x.payload
+		charges: x.charges
+		rearm: x.rearm
+		arm_time: x.arm_time
+		hidden: x.hidden
+		reveal_for: x.reveal_for
+		remove_when_empty: x.remove_when_empty
+	}
+}
+fn _field_fuel_def(x: rules_data.FieldFuelDef) -> grid_field_data.FieldFuelDef {
+	return grid_field_data.FieldFuelDef {
+		field: x.field
+		field_min: x.field_min
+		materials: map(x.materials, v => v)
+		terrain: x.terrain
+		tags: x.tags
+	}
+}
+fn _field_kernel_def(x: rules_data.FieldKernelDef) -> grid_field_data.FieldKernelDef {
+	return grid_field_data.FieldKernelDef {
+		kind: grid_field_data.field_kernel_kind_of(rules_data.ordinal_field_kernel_kind(x.kind))
+		period: x.period
+		phase: x.phase
+		amount: x.amount
+		percent: x.percent
+		rate: x.rate
+		eight: x.eight
+		above: x.above
+		below: x.below
+		set: x.set
+		chance: x.chance
+		fuel_chance: x.fuel_chance
+		fuel: _field_fuel_def(x.fuel)
+		units_per_height: x.units_per_height
+		min_depth: x.min_depth
+		fuel_field: x.fuel_field
+		out: x.out
+	}
+}
+fn _field_effect_def(x: rules_data.FieldEffectDef[num.Num]) -> grid_field_data.FieldEffectDef {
+	return grid_field_data.FieldEffectDef {
+		kind: grid_field_data.field_effect_kind_of(rules_data.ordinal_field_effect_kind(x.kind))
+		above: x.above
+		period: x.period
+		per_second: x.per_second
+		damage_type: x.damage_type
+		mul: x.mul
+		height: x.height
+		status: x.status
+		seconds: x.seconds
+		resource: x.resource
+		scaled: x.scaled
+		who: grid_field_data.field_who_of(rules_data.ordinal_field_who(x.who))
+		tags: x.tags
+		not_tags: x.not_tags
+		units: x.units
+		structures: x.structures
+		all_: x.all
+	}
+}
+fn grid_field_def(b: rules_doc.Book[num.Num], x: rules_data.GridFieldDef[num.Num]) -> grid_field_data.GridFieldDef {
+	return grid_field_data.GridFieldDef {
+		id: x.id
+		fixed: x.fixed
+		resolution: x.resolution
+		def: x.def
+		min_: x.min
+		max_: x.max
+		per_player: x.per_player
+		kernels: map(x.kernels, x => _field_kernel_def(x))
+		effects: map(x.effects, x => _field_effect_def(x))
+		view: json(b, x.view)
+		initial: json(b, x.initial)
+	}
+}
+fn _raid_loot_entry(x: rules_data.RaidLootEntry[num.Num]) -> raid_data.RaidLootEntry {
+	return raid_data.RaidLootEntry {
+		item: x.item
+		res: x.res
+		count_min: x.count_min
+		count_max: x.count_max
+		amount: x.amount
+		weight: x.weight
+	}
+}
+fn _raid_loot_table(x: rules_data.RaidLootTable[num.Num]) -> raid_data.RaidLootTable {
+	return raid_data.RaidLootTable {
+		id: x.id
+		rolls_min: x.rolls_min
+		rolls_max: x.rolls_max
+		entries: map(x.entries, x => _raid_loot_entry(x))
+		total: x.total
+	}
+}
+fn _raid_interact_def(x: rules_data.RaidInteractDef[num.Num]) -> raid_data.RaidInteractDef {
+	return raid_data.RaidInteractDef {
+		on: x.on
+		hold: x.hold
+		range_: x.range
+		loot: x.loot
+		objective: x.objective
+		fn_: x.fn_
+		uses: x.uses
+		cooldown: x.cooldown
+		consume: x.consume
+		single: x.single
+		interrupt_on_damage: x.interrupt_on_damage
+		leave: raid_data.raid_leave_of(rules_data.ordinal_raid_leave(x.leave))
+	}
+}
+fn _raid_point_def(x: rules_data.RaidPointDef[num.Num]) -> raid_data.RaidPointDef {
+	return raid_data.RaidPointDef {
+		id: x.id
+		x: x.x
+		z: x.z
+		radius: x.radius
+		channel: x.channel
+		opens_at: x.opens_at
+		open: x.open
+		sleep: x.sleep
+		arrival: x.arrival
+		departure: x.departure
+		requires: x.requires
+		scope: raid_data.raid_scope_of(rules_data.ordinal_raid_scope(x.scope))
+		contest: raid_data.raid_contest_of(rules_data.ordinal_raid_contest(x.contest))
+		leave: raid_data.raid_leave_of(rules_data.ordinal_raid_leave(x.leave))
+		interrupt_on_damage: x.interrupt_on_damage
+		capacity: x.capacity
+		call: x.call
+		follow: x.follow
+		team: x.team
+		fn_: x.fn_
+	}
+}
+fn _raid_objective_def(x: rules_data.RaidObjectiveDef[num.Num]) -> raid_data.RaidObjectiveDef {
+	return raid_data.RaidObjectiveDef {
+		id: x.id
+		text: x.text
+		kind: raid_data.raid_obj_kind_of(rules_data.ordinal_raid_obj_kind(x.kind))
+		item: x.item
+		type_: x.type
+		x: x.x
+		z: x.z
+		radius: x.radius
+		count_: x.count
+		shared: x.shared
+		required: x.required
+		reward: map(x.reward, x => pairs.Pair { a: x.a, b: x.b })
+	}
+}
+fn raid_rules(x: rules_data.RaidRules[num.Num]) -> raid_data.RaidRules {
+	return raid_data.RaidRules {
+		enabled: x.enabled
+		pvp: x.pvp
+		duration: x.duration
+		start_delay: x.start_delay
+		raider_types: map(x.raider_types, v => v)
+		raider_tags: x.raider_tags
+		loss: raid_data.raid_loss_of(rules_data.ordinal_raid_loss(x.loss))
+		pickup_radius: x.pickup_radius
+		remove_all: x.remove_all
+		end_on_first_extract: x.end_on_first_extract
+		item_value: x.item_value
+		item_asset: x.item_asset
+		loot: map(x.loot, x => _raid_loot_table(x))
+		interact: map(x.interact, x => _raid_interact_def(x))
+		any_interact: x.any_interact
+		point_defaults: _raid_point_def(x.point_defaults)
+		points: map(x.points, x => _raid_point_def(x))
+		objectives: map(x.objectives, x => _raid_objective_def(x))
+	}
+}
+fn _time_slot(x: rules_data.TimeSlot[num.Num]) -> modes_data.TimeSlot {
+	return modes_data.TimeSlot {
+		check_time: x.check_time
+		inverse: x.inverse
+		from: x.from
+		to: x.to
+		iterate: x.iterate
+		every: x.every
+		duration: x.duration
+		level_behind: x.level_behind
+		behind: x.behind
+		every_abilities: x.every_abilities
+	}
+}
+fn timed_rule(x: rules_data.TimedRule[num.Num]) -> modes_data.TimedRule {
+	return modes_data.TimedRule {
+		status: x.status
+		slots: map(x.slots, x => _time_slot(x))
+		level_res: x.level_res
+	}
+}
+fn _mode_rect(x: rules_data.ModeRect[num.Num]) -> modes_data.ModeRect {
+	return modes_data.ModeRect {
+		x: x.x
+		z: x.z
+		w: x.w
+		h: x.h
+	}
+}
+fn _zone_step(x: rules_data.ZoneStep[num.Num]) -> modes_data.ZoneStep {
+	return modes_data.ZoneStep {
+		rect: _mode_rect(x.rect)
+		stay: x.stay
+		move: x.move
+		next: x.next
+	}
+}
+fn _level_def(x: rules_data.LevelDef[num.Num]) -> modes_data.LevelDef {
+	return modes_data.LevelDef {
+		at: x.at
+		mod_tags: x.mod_tags
+		mod_stat: map(x.mod_stat, v => v)
+		mod_add: x.mod_add
+		mod_mul: x.mod_mul
+		decay_every: x.decay_every
+		decay_amount: x.decay_amount
+		decay_after: x.decay_after
+	}
+}
+fn _resource_levels(x: rules_data.ResourceLevels[num.Num]) -> modes_data.ResourceLevels {
+	return modes_data.ResourceLevels {
+		res: x.res
+		levels: map(x.levels, x => _level_def(x))
+	}
+}
+fn modes_rules(x: rules_data.ModesRules[num.Num]) -> modes_data.ModesRules {
+	return modes_data.ModesRules {
+		any_: x.any
+		stats: x.stats
+		garrison_points: x.garrison_points
+		domination: x.domination
+		dom_hold: x.dom_hold
+		dom_rule: modes_data.domination_rule_of(rules_data.ordinal_domination_rule(x.dom_rule))
+		dom_type: x.dom_type
+		dom_garrison: x.dom_garrison
+		koh: x.koh
+		koh_score: x.koh_score
+		koh_team_score: x.koh_team_score
+		koh_rate: x.koh_rate
+		koh_alarm: x.koh_alarm
+		koh_type: x.koh_type
+		koh_garrison: x.koh_garrison
+		time_limit: x.time_limit
+		time_seconds: x.time_seconds
+		time_win: modes_data.time_win_of(rules_data.ordinal_time_win(x.time_win))
+		time_coef: x.time_coef
+		time_speed: map(x.time_speed, x => pairs.Pair { a: x.a, b: x.b })
+		sudden_death: x.sudden_death
+		sd_at: x.sd_at
+		sd_preview: x.sd_preview
+		sd_preview_speed: x.sd_preview_speed
+		sd_end: x.sd_end
+		sd_counter: x.sd_counter
+		sd_status: x.sd_status
+		sd_rule_sets: map(x.sd_rule_sets, x => map(x, x => timed_rule(x)))
+		zones: x.zones
+		zone_start: map(x.zone_start, x => _zone_step(x))
+		zone_steps: map(x.zone_steps, x => _zone_step(x))
+		zone_neutral_type: x.zone_neutral_type
+		zone_sd_delay: x.zone_sd_delay
+		conquest_team: x.conquest_team
+		timed_rules: map(x.timed_rules, x => timed_rule(x))
+		levels: map(x.levels, x => _resource_levels(x))
+	}
+}
+fn rules(b: rules_doc.Book[num.Num], x: rules_data.Rules[num.Num]) -> game_data.Rules {
+	return game_data.Rules {
+		acquisition_order: game_data.acquisition_order_of(rules_data.ordinal_acquisition_order(x.acquisition_order))
+		modifier_groups: x.modifier_groups
+		has_min_unit_speed: x.has_min_unit_speed
+		has_max_unit_speed: x.has_max_unit_speed
+		min_unit_speed: x.min_unit_speed
+		max_unit_speed: x.max_unit_speed
+		scripted_ai: x.scripted_ai
+		ai_controller: x.ai_controller
+		mech: _mech_rules(x.mech)
+		overkill: x.overkill
+		resources: map(x.resources, x => _resource_def(x))
+		tag_names: x.tag_names
+		armor_types: x.armor_types
+		damage_types: x.damage_types
+		damage_table: map(x.damage_table, v => v)
+		types: map(x.types, x => _unit_type(b, x))
+		techs: map(x.techs, x => _tech_def(b, x))
+		factions: map(x.factions, x => _faction_def(x))
+		upkeep: map(x.upkeep, x => _upkeep_tier(x))
+		supply_cap: x.supply_cap
+		max_queue: x.max_queue
+		cost_model: game_data.cost_model_of(rules_data.ordinal_cost_model(x.cost_model))
+		sell_refund: x.sell_refund
+		build_radius: x.build_radius
+		level_height: x.level_height
+		wave_clock: x.wave_clock
+		auto_build_pool: map(x.auto_build_pool, v => v)
+		auto_build_cost: map(x.auto_build_cost, x => _amount(x))
+		auto_build_growth: x.auto_build_growth
+		victory: victory_rules(x.victory)
+		heights: _height_rules(x.heights)
+		ai: _ai_rules(x.ai)
+		fog: _fog_rules(x.fog)
+		terrain: _terrain_rules(x.terrain)
+		regions: _region_rules(x.regions)
+		diggables: map(x.diggables, x => _diggable_def(x))
+		rooms: map(x.rooms, x => _room_def(b, x))
+		territory: _territory_rules(x.territory)
+		hand: _hand_rules(x.hand)
+		possession: _possession_rules(x.possession)
+		player_abilities: map(x.player_abilities, x => _player_ability_def(b, x))
+		payloads: map(x.payloads, x => map(x, x => _effect_def(b, x)))
+		statuses: map(x.statuses, x => _status_def(b, x))
+		status_tag_names: x.status_tag_names
+		st_temp: x.st_temp
+		st_link: x.st_link
+		st_redirect: x.st_redirect
+		st_fake: x.st_fake
+		any_collect: x.any_collect
+		any_hit_cap: x.any_hit_cap
+		any_death_gain: x.any_death_gain
+		user_statuses: x.user_statuses
+		loadout_slots: x.loadout_slots
+		building_storage: x.building_storage
+		road_network: _road_network_rules(x.road_network)
+		lanes: _lane_rules(x.lanes)
+		routes: route_rules(x.routes)
+		movement: _movement_rules(x.movement)
+		settlers: x.settlers
+		advanced_effects: x.advanced_effects
+		dungeon: x.dungeon
+		armor: _armor_rules(x.armor)
+		heroes: _hero_rules(x.heroes)
+		originals: x.originals
+		player_mod_types: map(x.player_mod_types, v => v)
+		per_unit_resources: map(x.per_unit_resources, v => v)
+		foundation: _foundation_rules(x.foundation)
+		traps: map(x.traps, x => _trap_def(x))
+		fidelity: x.fidelity
+		st_trap_hidden: x.st_trap_hidden
+		st_trap_seen: x.st_trap_seen
+		grid_fields: map(x.grid_fields, x => grid_field_def(b, x))
+		raid: raid_rules(x.raid)
+		progression: none
+		perk_hits: x.perk_hits
+		modes: modes_rules(x.modes)
+	}
+}
+fn _trig_filter(x: rules_data.TrigFilter) -> triggers.TrigFilter {
+	return triggers.TrigFilter {
+		type_: x.type
+		tags: x.tags
+		structures: x.structures
+		units: x.units
+	}
+}
+fn _trig_player(x: rules_data.TrigPlayer) -> triggers.TrigPlayer {
+	return triggers.TrigPlayer {
+		slot: x.slot
+		rel: x.rel
+	}
+}
+fn _trig_condition(b: rules_doc.Book[num.Num], x: rules_data.TrigCondition[num.Num]) -> triggers.TrigCondition {
+	return triggers.TrigCondition {
+		kind: x.kind
+		player: _trig_player(x.player)
+		filter_: _trig_filter(x.filter)
+		area: x.area
+		index: x.index
+		name: x.name
+		cmp: triggers.trig_cmp_of(rules_data.ordinal_trig_cmp(x.cmp))
+		value_: x.value
+		negate: x.negate
+		args_: json(b, x.args)
+	}
+}
+fn _trig_action(b: rules_doc.Book[num.Num], x: rules_data.TrigAction[num.Num]) -> triggers.TrigAction {
+	return triggers.TrigAction {
+		kind: x.kind
+		player: _trig_player(x.player)
+		filter_: _trig_filter(x.filter)
+		area: x.area
+		triggering_unit: x.triggering_unit
+		type_: x.type
+		count_: x.count
+		index: x.index
+		amount: x.amount
+		duration: x.duration
+		mod: _stat_mod(x.mod)
+		at: _point(x.at)
+		has_at: x.has_at
+		attack_move: x.attack_move
+		text: x.text
+		name: x.name
+		op: x.op
+		speaker: x.speaker
+		portrait: x.portrait
+		voice: x.voice
+		flag: x.flag
+		args_: json(b, x.args)
+	}
+}
+fn _trigger_def(b: rules_doc.Book[num.Num], x: rules_data.TriggerDef[num.Num]) -> triggers.TriggerDef {
+	return triggers.TriggerDef {
+		id: x.id
+		once: x.once
+		enabled: x.enabled
+		for_each_player: x.for_each_player
+		event: triggers.trig_event_of(rules_data.ordinal_trig_event(x.event))
+		seconds: x.seconds
+		area: x.area
+		filter_: _trig_filter(x.filter)
+		player: _trig_player(x.player)
+		index: x.index
+		name: x.name
+		cmp: triggers.trig_cmp_of(rules_data.ordinal_trig_cmp(x.cmp))
+		value_: x.value
+		conditions: map(x.conditions, x => _trig_condition(b, x))
+		actions: map(x.actions, x => _trig_action(b, x))
+	}
+}
+fn _trig_area(x: rules_data.TrigArea[num.Num]) -> triggers.TrigArea {
+	return triggers.TrigArea {
+		x: x.x
+		z: x.z
+		w: x.w
+		h: x.h
+	}
+}
+fn trigger_set(b: rules_doc.Book[num.Num], x: rules_data.TriggerSet[num.Num]) -> triggers.TriggerSet {
+	return triggers.TriggerSet {
+		defs: map(x.defs, x => _trigger_def(b, x))
+		area_names: x.area_names
+		areas: map(x.areas, x => _trig_area(x))
+	}
+}
+fn _env_weather_def(x: rules_data.EnvWeatherDef[num.Num]) -> environment.EnvWeatherDef {
+	return environment.EnvWeatherDef {
+		rain: x.rain
+		snow: x.snow
+		lightning: x.lightning
+		blizzard: x.blizzard
+		winter: x.winter
+		puddles_fill: x.puddles_fill
+		puddles_dry: x.puddles_dry
+		rain_wait: x.rain_wait
+		no_rain_wait: x.no_rain_wait
+		snow_restore: x.snow_restore
+		snow_wait: x.snow_wait
+		snow_fill_chance: x.snow_fill_chance
+		snow_fill_min: x.snow_fill_min
+		snow_fill_max: x.snow_fill_max
+		blizzard_wait: x.blizzard_wait
+		blizzard_fill: x.blizzard_fill
+		blizzard_kill_speed: x.blizzard_kill_speed
+		blizzard_speed: x.blizzard_speed
+		blizzard_resist_min: x.blizzard_resist_min
+		blizzard_resist_max: x.blizzard_resist_max
+		lightning_kill_time: x.lightning_kill_time
+		lightning_range: x.lightning_range
+		lightning_time: x.lightning_time
+		lightning_wait: x.lightning_wait
+		lightning_kill_chance: x.lightning_kill_chance
+		lightning_structure_kill: x.lightning_structure_kill
+		burn_id: x.burn_id
+		rain_spread: x.rain_spread
+		blizzard_var: x.blizzard_var
+		burn_field: x.burn_field
+		burn_value: x.burn_value
+		burn_radius: x.burn_radius
+	}
+}
+fn _env_wind_def(x: rules_data.EnvWindDef[num.Num]) -> environment.EnvWindDef {
+	return environment.EnvWindDef {
+		enabled: x.enabled
+		idle_min: x.idle_min
+		idle_max: x.idle_max
+		blow_min: x.blow_min
+		blow_max: x.blow_max
+		force_min: x.force_min
+		force_max: x.force_max
+	}
+}
+fn _env_zone(x: rules_data.EnvZone[num.Num]) -> environment.EnvZone {
+	return environment.EnvZone {
+		id: x.id
+		tag: x.tag
+		kind: environment.env_zone_kind_of(rules_data.ordinal_env_zone_kind(x.kind))
+		poly: map(x.poly, x => _point(x))
+		center: _point(x.center)
+		radius: x.radius
+		slowdown: x.slowdown
+	}
+}
+fn _env_spline(x: rules_data.EnvSpline[num.Num]) -> environment.EnvSpline {
+	return environment.EnvSpline {
+		id: x.id
+		points: map(x.points, x => _point(x))
+		nodes: map(x.nodes, x => _point(x))
+		cum: x.cum
+		length: x.length
+		loop: x.loop
+		skill: x.skill
+		velocity: x.velocity
+		emit_period: x.emit_period
+		first_emission: x.first_emission
+		enabled: x.enabled
+	}
+}
+fn _env_trample_def(x: rules_data.EnvTrampleDef[num.Num]) -> environment.EnvTrampleDef {
+	return environment.EnvTrampleDef {
+		field_id: x.field_id
+		kill_id: x.kill_id
+		field: x.field
+		per_second: x.per_second
+		speed: map(x.speed, x => pairs.Pair { a: x.a, b: x.b })
+		lerp_speed: x.lerp_speed
+		restore: x.restore
+		snow_restore: x.snow_restore
+		kill_field: x.kill_field
+		kill_above: x.kill_above
+		hide_status: x.hide_status
+		hide_above: x.hide_above
+		skip_roads: x.skip_roads
+	}
+}
+fn _env_fog_def(x: rules_data.EnvFogDef[num.Num]) -> environment.EnvFogDef {
+	return environment.EnvFogDef {
+		memory: x.memory
+		start_size: x.start_size
+		start_time: x.start_time
+	}
+}
+fn env_def(x: rules_data.EnvDef[num.Num]) -> environment.EnvDef {
+	return environment.EnvDef {
+		active: x.active
+		scale: x.scale
+		weather: _env_weather_def(x.weather)
+		wind: _env_wind_def(x.wind)
+		zones: map(x.zones, x => _env_zone(x))
+		splines: map(x.splines, x => _env_spline(x))
+		trample: map(x.trample, x => _env_trample_def(x))
+		fog: _env_fog_def(x.fog)
+	}
+}
+fn ai_player_rules(x: rules_data.AIPlayerRules) -> game_data.AIPlayerRules {
+	return game_data.AIPlayerRules {
+		set: x.set
+		preset: x.preset
+		knobs: _ai_rules(x.knobs)
+		think_ticks: x.think_ticks
+		aggression_milli: x.aggression_milli
+	}
+}

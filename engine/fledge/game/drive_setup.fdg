@@ -1,0 +1,397 @@
+// Cars that a hero drives, their roads on two levels and their race, when a match is made: rules "driving", "race", "roadTypes" and map "surfaces",
+// "decks", "roadNetwork", "race".
+use game/driving
+use game/map_roads
+use game/match_start as start
+use game/num
+use game/pairs
+use game/race_bot
+use game/race_course
+use game/race_session
+use game/row_in as row
+use game/rule_book as book
+use game/vec
+use game/vehicle_controllers as controllers
+use game/vehicle_race
+use game/vehicle_seats
+use game/vehicle_surfaces
+use game/vehicles
+use game_rows as doc
+use gameplay_settings
+use game/match_objectives
+use race_driver
+use road_grip
+use rule_rows as rows
+use rules_doc
+
+const _SURFACES = 4 // of rule_reader.fdg
+const _ZONES = 5
+const _WHEELED = 6
+const _RACE = 7
+const _TRACK = 8
+const _MOST_SURFACES = 256
+const _MOST_DECKS = 32000
+
+// ---- Rules "driving".
+fn _surface(t: vehicle_surfaces.VehicleSurfaceTable, name: str) -> long {
+	for s in t.surfaces { if s.name==name { return s.id } }
+	return -1
+}
+
+fn _surfaces(s: start.Start, j: doc.At, path: str) -> vehicle_surfaces.VehicleSurfaceTable! {
+	let r = row.of_block(s.r.b, j, _SURFACES, path)?
+	let t = vehicle_surfaces.default_vehicle_surfaces()
+	for _ in 0..int(row.next(r)) {
+		let name = row.text(r)
+		var id = _surface(t, name)
+		if id<0 {
+			if len(t.surfaces)>=_MOST_SURFACES { fail($"{path}.{name}: at most {_MOST_SURFACES} surfaces") }
+			id = t.surfaces[len(t.surfaces)-1].id+1
+			push(t.surfaces, vehicle_surfaces.VehicleSurfaceDef { id, name, grip: num.one(), rolling: num.one() })
+		}
+		for x in t.surfaces {
+			if x.id!=id { continue }
+			x.grip = row.milli(r, x.grip)
+			x.rolling = row.milli(r, x.rolling)
+			break
+		}
+	}
+	let ids: [long] = []
+	let numbers: [num.Num] = []
+	for x in t.surfaces {
+		push(ids, x.id)
+		push(numbers, x.grip)
+		push(numbers, x.rolling)
+	}
+	let wide: [long] = []
+	for i in ids {
+		push(wide, i)
+		push(wide, 0)
+	}
+	if !road_grip.sound(wide, numbers, 2, 0, map(t.surfaces, x => x.name)) { fail(path+": invalid surface table") }
+	return t
+}
+
+fn _curve(r: rows.Row, before: [controllers.VehicleCurvePoint], parts: long) -> [controllers.VehicleCurvePoint] {
+	if row.skip(r) { return before }
+	let out: [controllers.VehicleCurvePoint] = []
+	for _ in 0..int(row.next(r)) {
+		let x = row.part(r, parts, num.zero())
+		push(out, controllers.VehicleCurvePoint { x, y: row.part(r, parts, num.zero()) })
+	}
+	return out
+}
+
+fn _wheel(r: rows.Row) -> controllers.VehicleWheelDef {
+	let offset = row.milli_spot(r, vec.new_v3())
+	let radius = row.milli(r, num.ratio(33, 100))
+	let driven = row.yes(r, false)
+	let steered = row.yes(r, false)
+	let braked = row.yes(r, true)
+	return controllers.VehicleWheelDef { offset, radius, driven, steered, braked, handbrake: row.yes(r, false) }
+}
+
+fn _wheeled(s: start.Start, j: doc.At, path: str, c: controllers.VehicleWheeledConfig) -> ! {
+	let r = row.of_block(s.r.b, j, _WHEELED, path)?
+	c.mass = row.milli(r, c.mass)
+	c.cg_height = row.milli(r, c.cg_height)
+	c.torque = _curve(r, c.torque, 1)
+	c.idle_rpm = row.part(r, 1, c.idle_rpm)
+	c.redline_rpm = row.part(r, 1, c.redline_rpm)
+	c.shift_up_rpm = row.part(r, 1, c.shift_up_rpm)
+	c.shift_down_rpm = row.part(r, 1, c.shift_down_rpm)
+	if !row.skip(r) { c.gears = map(range(0, int(row.next(r))), _ => row.milli(r, num.zero())) }
+	c.reverse_gear = row.milli(r, c.reverse_gear)
+	c.final_drive = row.milli(r, c.final_drive)
+	c.efficiency = row.milli(r, c.efficiency)
+	c.shift_ticks = row.whole(r, c.shift_ticks)
+	c.automatic = row.yes(r, c.automatic)
+	c.brake_force = row.part(r, 1, c.brake_force)
+	c.handbrake_force = row.part(r, 1, c.handbrake_force)
+	c.handbrake_grip = row.milli(r, c.handbrake_grip)
+	c.max_steer = row.milli(r, c.max_steer)
+	c.steer_rate = row.milli(r, c.steer_rate)
+	c.steer_falloff_speed = row.milli(r, c.steer_falloff_speed)
+	c.friction = row.milli(r, c.friction)
+	c.longitudinal_grip = _curve(r, c.longitudinal_grip, 1000)
+	c.lateral_grip = _curve(r, c.lateral_grip, 1000)
+	c.drag = row.milli(r, c.drag)
+	c.rolling = row.milli(r, c.rolling)
+	c.drift_enter = row.milli(r, c.drift_enter)
+	c.drift_exit = row.milli(r, c.drift_exit)
+	c.drift_min_speed = row.milli(r, c.drift_min_speed)
+	if !row.skip(r) { c.wheels = map(range(0, int(row.next(r))), _ => _wheel(r)) }
+	let p = c.suspension
+	p.stiffness = row.part(r, 1, p.stiffness)
+	p.damping = row.milli(r, p.damping)
+	p.travel = row.milli(r, p.travel)
+	p.bump_stop = row.milli(r, p.bump_stop)
+	p.anti_roll = row.part(r, 1, p.anti_roll)
+	let d = controllers.usual_vehicle()
+	d.wheeled = c
+	if !controllers.sound(d) { fail(path+": inconsistent wheeled parameters (rpm order idle <= shiftDown < shiftUp <= redline)") }
+}
+
+fn _vehicle(s: start.Start, v: rules_doc.Member, ids: [str]) -> vehicles.VehicleType! {
+	let where = "driving.vehicles."+v.name
+	var kind = -1 // the last one of that name
+	for i in 0..len(ids) { if ids[i]==v.name { kind = i } }
+	if kind<0 { fail(where+": unknown type '"+v.name+"'") }
+	let length = book.positive(s.r, v.value, "length", num.one(), where)?
+	let width = book.positive(s.r, v.value, "width", num.ratio(1, 2), where)?
+	if width>length { fail(where+": width must not exceed length") }
+	if length>num.of(8) { fail(where+".length: at most 8 cells") }
+	let def = controllers.usual_vehicle()
+	let own = book.at(s.r, v.value, "wheeled")
+	if book.is_object(s.r, own) { _wheeled(s, own, where+".wheeled", def.wheeled)? }
+	if !controllers.sound(def) { fail(where+".wheeled: invalid controller parameters") }
+	return vehicles.VehicleType { type_: kind, length, width, def, seats: vehicle_seats.VehicleSeatsDef { seats: [], max_enter_speed: num.of(2), max_exit_speed: num.of(3) } }
+}
+
+fn drive_rules(s: start.Start, j: doc.At, ids: [str]) -> vehicles.DriveRules! {
+	let to = vehicles.new_drive_rules()
+	let r = s.r
+	if !book.is_object(r, j) { return to }
+	to.enabled = true
+	to.meters_per_cell = book.positive(r, j, "metersPerCell", to.meters_per_cell, "driving")?
+	to.enter_range = book.not_negative(r, j, "enterRange", to.enter_range, "driving")?
+	to.exit_speed = book.not_negative(r, j, "exitSpeed", to.exit_speed, "driving")?
+	to.wreck_damage = book.not_negative(r, j, "wreckDamage", to.wreck_damage, "driving")?
+	to.door_seconds = book.not_negative(r, j, "doorTime", to.door_seconds, "driving")?
+	let controls = book.word(r, j, "controls", "tank")
+	if controls!="tank"&&controls!="stick" { fail("driving.controls: 'tank' or 'stick' (got '"+controls+"')") }
+	to.controls = controls=="tank" ? vehicles.DriveControls.Tank : vehicles.DriveControls.Stick
+	let crash = book.at(r, j, "crash")
+	if book.is_object(r, crash) {
+		to.crash_min_speed = book.not_negative(r, crash, "minSpeed", to.crash_min_speed, "driving.crash")?
+		to.crash_damage = book.not_negative(r, crash, "damage", to.crash_damage, "driving.crash")?
+		to.restitution = book.not_negative(r, crash, "restitution", to.restitution, "driving.crash")?
+		if to.restitution>num.one() { fail("driving.crash.restitution: 0..1") }
+	}
+	let over = book.at(r, j, "runOver")
+	if book.is_object(r, over) {
+		to.run_over_min_speed = book.not_negative(r, over, "minSpeed", to.run_over_min_speed, "driving.runOver")?
+		to.run_over_damage = book.not_negative(r, over, "damage", to.run_over_damage, "driving.runOver")?
+	}
+	if book.has_key(r, j, "surfaces") { to.surfaces = _surfaces(s, book.at(r, j, "surfaces"), "driving.surfaces")? }
+	for v in book.members(r, j, "vehicles") {
+		let one = _vehicle(s, v, ids)?
+		if !any(to.vehicles, x => x.type_==one.type_) { book.place(to.vehicles, one, (a, b) => a.type_<b.type_) }
+	}
+	if len(to.vehicles)==0 { fail("driving.vehicles: list at least one unit type") }
+	return to
+}
+
+fn cars(s: start.Start) -> ! {
+	let g = s.g
+	g.driving_config = none
+	let rules_ = drive_rules(s, start.rule(s, "driving"), start.names(s))?
+	if !rules_.enabled { return }
+	let types = start.rules_of(s).types
+	let data = driving.new_driving_data()
+	data.rules = rules_
+	g.driving_config = driving.DrivingConfig { data }
+	if g.direct_control_config==none { fail("driving: needs the 'directControl' block (the hero is the driver)") }
+	rules_.door_ticks = start.cut_ticks(s, rules_.door_seconds)
+	// How far a body of each type reaches from its centre: the cheap first test of a sweep.
+	data.reach = map(types, t => t.radius)
+	for v in rules_.vehicles { data.reach[int(v.type_)] = num.most(num.part(v.length, 2), num.part(v.width, 2)) }
+	g.driving_decks = driving.new_driving_decks()
+	driving.dr_adopt_and_drop(g)
+	return
+}
+
+// ---- What the map has for cars.
+fn _deck(s: start.Start, j: doc.At) -> driving.DrivingDeck! {
+	let id = book.word(s.r, j, "id", "")
+	let where = "map decks"+(id=="" ? "" : " '"+id+"'")
+	let width = book.positive(s.r, j, "width", num.of(2), where)?
+	let path = book.at(s.r, j, "path")
+	if !book.is_list(s.r, path)||rules_doc.size(s.r.b, path)<2 { fail(where+".path: needs at least two points [x, z] or [x, z, height]") }
+	let row_: [num.Num] = []
+	for p in rules_doc.items(s.r.b, path) {
+		let size = rules_doc.size(s.r.b, p)
+		if !book.is_list(s.r, p)||size<2||size>3 { fail(where+".path: a point is [x, z] or [x, z, height]") }
+		for i in 0..2 { push(row_, start.number_at(s, p, i)?) }
+		push(row_, size>2 ? (start.number_at(s, p, 2)?) : num.zero())
+	}
+	return _laid(id, where, width, row_)
+}
+
+fn _laid(id, where: str, width: num.Num, path: [num.Num]) -> driving.DrivingDeck! {
+	let pts: [vec.V3] = []
+	let at: [num.Num] = []
+	for i in 0..len(path)/3 {
+		let p = vec.V3 { x: path[3*i], y: path[3*i+2], z: path[3*i+1] }
+		var far = num.zero()
+		if i>0 {
+			let last = pts[i-1]
+			let step = vec.length(vec.V3 { x: p.x-last.x, y: num.zero(), z: p.z-last.z })
+			if step<num.ratio(1, 16) { fail(where+".path: two points in the same place") }
+			far = at[i-1]+step
+		}
+		push(pts, p)
+		push(at, far)
+	}
+	return driving.DrivingDeck { id, width, pts, at }
+}
+
+fn _zones(s: start.Start, j: doc.At, t: vehicle_surfaces.VehicleSurfaceTable) -> [vehicle_surfaces.VehicleSurfaceZone]! {
+	let r = row.of_block(s.r.b, j, _ZONES, "map surfaces")?
+	let out: [vehicle_surfaces.VehicleSurfaceZone] = []
+	for i in 0..int(row.next(r)) {
+		let name = row.text(r)
+		let surface = _surface(t, name)
+		if surface<0 { fail($"map surfaces[{i}].surface: unknown surface '{name}'") }
+		let min_x = row.exact(r, num.zero())
+		let min_z = row.exact(r, num.zero())
+		let max_x = row.exact(r, num.zero())
+		push(out, vehicle_surfaces.VehicleSurfaceZone { min_x, min_z, max_x, max_z: row.exact(r, num.zero()), surface })
+	}
+	return out
+}
+
+fn ways(s: start.Start) -> ! {
+	let g = s.g
+	if g.driving_config==none { return }
+	let data = driving.driving_data_of(g)
+	let to = pairs.the(g.driving_decks)
+	to.decks = []
+	data.surface_zones = []
+	if start.has_part(s, "surfaces") { data.surface_zones = _zones(s, start.part(s, "surfaces"), data.rules.surfaces)? }
+	let list = start.part(s, "decks")
+	if !book.is_null(s.r, list)&&!book.is_list(s.r, list) { fail("map decks: expected a list") }
+	// The bridges and tunnels of spline roads are decks too, with heights above the ground.
+	let roads = start.part(s, "roadNetwork")
+	let more: [map_roads.Deck] = []
+	if book.is_object(s.r, roads) {
+		let kinds = map_roads.kinds_of(s.r.b, start.rule(s, "roadTypes"))?
+		for d in map_roads.decks(map_roads.read(s.r.b, roads, kinds, num.ratio(1, 2), num.of(4))?) { push(more, d) }
+	}
+	for j in rules_doc.items(s.r.b, list) { push(to.decks, _deck(s, j)?) }
+	for d in more { push(to.decks, _laid(d.id, "map decks '"+d.id+"'", d.width, d.path)?) }
+	if len(to.decks)>_MOST_DECKS { fail("map decks: too many") }
+	return
+}
+
+// ---- The race.
+struct _Race { session: race_session.RaceSessionConfig, laps: long, crash_damage: bool }
+
+fn _race_rules(s: start.Start) -> _Race! {
+	let j = start.rule(s, "race")
+	let r = row.of_block(s.r.b, j, _RACE, "race")?
+	let rate = s.g.tick_rate
+	let c = race_session.RaceSessionConfig {
+		countdown_ticks: row.whole(r, 3*rate), finish_grace_ticks: row.whole(r, 10*rate), timeout_ticks: row.whole(r, 0),
+		race: race_course.RaceConfig { wrong_way_ticks: 45, wrong_way_speed: num.of(2), respawn_wrong_way_ticks: 240, stuck_speed: num.ratio(1, 2), stuck_ticks: 0 }, bot: _usual_bot()
+	}
+	var laps = row.whole(r, 0)
+	let crash_damage = row.yes(r, false)
+	if book.has_key(s.r, j, "vehicles") {
+		let own = book.at(s.r, j, "vehicles")
+		let wrong: [str] = []
+		let n = gameplay_settings.section("{\"schemaVersion\":1,\"vehicles\":"+rules_doc.json(s.r.b, own)+"}", "vehicles", wrong)?
+		if len(wrong)>0 { fail("race."+wrong[0]) }
+		if n["respawnWrongWayTicks"]!=0&&n["respawnWrongWayTicks"]<n["wrongWayTicks"] { fail("race.vehicles.respawnWrongWayTicks: must be 0 or at least wrongWayTicks") }
+		if n["stuckTicks"]!=0&&n["stuckSpeedMilli"]==0 { fail("race.vehicles.stuckSpeedMilli: must be positive when stuckTicks is set") }
+		c.race = race_course.RaceConfig {
+			wrong_way_ticks: n["wrongWayTicks"], wrong_way_speed: _milli(n, "wrongWaySpeedMilli"), respawn_wrong_way_ticks: n["respawnWrongWayTicks"],
+			stuck_speed: _milli(n, "stuckSpeedMilli"), stuck_ticks: n["stuckTicks"]
+		}
+		let b = c.bot
+		b.lookahead = _milli(n, "botLookaheadMilli")
+		b.lookahead_time = _milli(n, "botLookaheadTimeMilli")
+		b.max_speed = _milli(n, "botMaxSpeedMilli")
+		b.corner_accel = _milli(n, "botCornerAccelMilli")
+		b.brake_decel = _milli(n, "botBrakeDecelMilli")
+		b.brake_horizon = _milli(n, "botBrakeHorizonMilli")
+		b.steer_gain = _milli(n, "botSteerGainMilli")
+		b.lane_offset = _milli(n, "botLaneOffsetMilli")
+		b.overtake_distance = _milli(n, "botOvertakeDistanceMilli")
+		b.skill_milli = n["botSkillMilli"]
+		b.rubber_band_milli = n["botRubberBandMilli"]
+		if laps==0&&book.has_key(s.r, own, "raceLaps") { laps = n["raceLaps"] }
+	}
+	if !race_session.valid(c) { fail("race: invalid race settings") }
+	return _Race { session: c, laps, crash_damage }
+}
+
+fn _milli(n: {str: long}, key: str) -> num.Num = num.ratio(n[key], 1000)
+
+fn _usual_bot() -> race_bot.RaceBotConfig = race_bot.RaceBotConfig {
+	lookahead: num.of(6), lookahead_time: num.ratio(35, 100), max_speed: num.of(60), corner_accel: num.of(9), brake_decel: num.of(8), brake_horizon: num.of(90),
+	speed_margin: num.one(), steer_gain: num.ratio(15, 10), max_steer: num.ratio(1, 10), lane_offset: num.ratio(25, 10), lane_step: num.ratio(5, 100),
+	overtake_distance: num.of(14), lane_width: num.of(3), car_length: num.of(5), car_width: num.of(2), follow_distance: num.of(10), handbrake_angle: num.zero(),
+	handbrake_speed: num.of(15), skill_milli: 1000, rubber_band_milli: 0
+}
+
+struct _Track { course: race_course.RaceCourse, line: race_bot.RaceLine?, own_grid: bool }
+
+fn _spot(r: rows.Row, metres: num.Num) -> vec.V3 {
+	let x = row.exact(r, num.zero())
+	return vec.V3 { x: x*metres, y: num.zero(), z: row.exact(r, num.zero())*metres }
+}
+
+fn _track(s: start.Start, metres: num.Num) -> _Track! {
+	let path = "map race"
+	let r = row.of_block(s.r.b, start.part(s, "race"), _TRACK, path)?
+	let course = race_course.new_race_course()
+	course.laps = row.whole(r, course.laps)
+	for i in 0..int(row.next(r)) {
+		let center = _spot(r, metres)
+		if !controllers.vehicle_bounded(center, controllers.vehicle_coord_limit()) { fail($"{path}.checkpoints[{i}]: outside the world") }
+		let yaw = row.exact(r, num.zero())
+		let normal = vec.V3 { x: num.sine(yaw), y: num.zero(), z: num.cosine(yaw) }
+		let radius = num.part(row.exact(r, num.zero())*metres, 2)
+		if radius<=num.zero() { fail($"{path}.checkpoints[{i}].width: must be positive") }
+		push(course.checkpoints, race_course.RaceCheckpoint { gate: match_objectives.RouteGate { id: i+1, center, normal, radius }, respawn: row.next(r)!=0 ? _spot(r, metres) : center, respawn_yaw: yaw })
+	}
+	let own_grid = !row.skip(r)
+	if own_grid {
+		for i in 0..int(row.next(r)) {
+			let position = _spot(r, metres)
+			if !controllers.vehicle_bounded(position, controllers.vehicle_coord_limit()) { fail($"{path}.grid[{i}]: outside the world") }
+			push(course.grid, race_course.RaceGridSlot { position, yaw: row.exact(r, num.zero()) })
+		}
+	}
+	var line: race_bot.RaceLine? = none
+	if !row.skip(r) {
+		let points = map(range(0, int(row.next(r))), _ => _spot(r, metres))
+		line = race_line(points)
+		if line==none { fail(path+".line: a closed loop of at least 3 distinct points inside the world") }
+	}
+	if !race_course.valid3(course) { fail(path+": invalid track") }
+	return _Track { course, line, own_grid }
+}
+
+// A closed line that bots follow; none if it has too few points, too many or the same twice.
+fn race_line(points: [vec.V3]) -> race_bot.RaceLine? {
+	if len(points)<3||len(points)>race_bot.RACE_BOT_MAX_POINTS { return none }
+	let distance = array(len(points), num.zero())
+	let curvature = array(len(points), num.zero())
+	let long_ = [num.zero()]
+	if !race_driver.measure(race_bot.numbers(points), distance, curvature, long_) { return none }
+	return race_bot.RaceLine { points, distance, curvature, length: long_[0] }
+}
+
+fn race_of(s: start.Start) -> ! {
+	let g = s.g
+	let on = g.driving_config!=none
+	if on { driving.driving_data_of(g).race = none }
+	if !start.has_part(s, "race") { return }
+	if !on { fail("map race: the cars are the vehicles of rules \"driving\"") }
+	let data = driving.driving_data_of(g)
+	g.race_state = none
+	let r = _race_rules(s)?
+	let t = _track(s, data.rules.meters_per_cell)?
+	if r.laps!=0 { t.course.laps = r.laps }
+	// The bots steer in units of the cars' steering lock.
+	if len(data.rules.vehicles)>0&&data.rules.vehicles[0].def.wheeled.max_steer>num.zero() { r.session.bot.max_steer = data.rules.vehicles[0].def.wheeled.max_steer }
+	if !race_session.valid(r.session) { fail("race: invalid race settings") }
+	data.race = vehicle_race.VehicleRace {
+		config: r.session, course: t.course, line: t.line, map_grid: t.own_grid, crash_damage: r.crash_damage,
+		bots: map(rules_doc.items(s.r.b, start.part(s, "players")), p => book.flag(s.r, p, "bot", false))
+	}
+	g.race_state = vehicle_race.RaceState { started: false, racers: [], grid: [], session: race_session.new_race_session_state(), winner_team: -1 }
+	return
+}
