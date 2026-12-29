@@ -1,0 +1,147 @@
+// The picture of a camera with the light of LUMA and with shadows in corners (engine/render/LumaWeavePostProcess.h): both parts, luma_layer.fdg and
+// ao_layer.fdg, as one step between the scene and the effects. `begin` goes before the scene is drawn, `resolve` after it and before the effects.
+// CPU-ONLY: order of calls
+use ao_layer
+use gpu
+use gpu_draw
+use gpu_trace
+use luma_layer
+use luma_lights
+use luma_owner
+
+struct LumaView {
+	g: gpu.Gpu
+	l: luma_layer.LumaLayer
+	a: ao_layer.AoLayer
+	alone: bool // shadows in corners without the light of lamps
+	rooms: [LumaRoom] // nothing outside gets light of the lamps; empty: outside of their cells
+	mixed: ao_layer.AoMixedLight? // several sources at once, for this view
+	in_picture: long // the kinds of it that are there
+	material, shine, shine_around: int
+	shine_width, shine_height: int
+	rays: ao_layer.AoRays? // rays that somebody gave
+	rays_drawn: bool
+}
+
+value struct LumaRoom {
+	low, high: vec3
+}
+
+// The vertices, the pixels and Metal: texts of the shader luma_compose.
+struct LumaTexts {
+	vertex, fragment, metal: str
+	ordered: bool // the card does one frame after the other
+}
+
+fn view(l: luma_layer.LumaLayer, a: ao_layer.AoLayer) -> LumaView = LumaView {
+	g: l.g, l, a, alone: false, rooms: [], mixed: none, in_picture: 0, material: 0, shine: 0, shine_around: 0, shine_width: 0, shine_height: 0, rays: none, rays_drawn: false
+}
+
+// ---- its life
+
+fn start(v: LumaView, t: LumaTexts) -> bool = stop(v)&&luma_layer.start(v.l, t.vertex, t.fragment, t.metal, t.ordered)
+
+// Only shadows in corners, for a card that cannot do more. Tells what is wrong, or "".
+fn start_alone(v: LumaView) -> str {
+	if !ao_layer.can_put(v.g) { return "HDR compute backend unavailable" }
+	if !stop(v) { return "previous AO resources not retired" }
+	if !ao_layer.start_alone(v.a) { return "guided diffuse composite pipeline: "+gpu.last_error(v.g) }
+	v.alone = true
+	return ""
+}
+
+// False: the card may still use something.
+fn stop(v: LumaView) -> bool {
+	if !luma_layer.may_stop(v.l)||!ao_layer.may_stop(v.a)||!luma_layer.stop(v.l) { return false }
+	ao_layer.stop(v.a)
+	v.alone = false
+	v.mixed = none
+	v.rays = none
+	return true
+}
+
+// The card has done all that it was given.
+fn drain(v: LumaView) -> bool {
+	if !luma_layer.drain(v.l) { return false }
+	ao_layer.drain(v.a)
+	return true
+}
+
+fn _ready(v: LumaView) -> bool = luma_layer.ready(v.l)||v.alone
+
+// Whether shadows in corners can be asked for.
+fn corners(v: LumaView) -> bool = _ready(v)&&ao_layer.can_put(v.g)
+
+fn set_on(v: LumaView, on: bool) { v.l.on = on&&!v.alone }
+
+fn around(v: LumaView, a: luma_layer.LumaAround) -> ao_layer.AoAround = ao_layer.AoAround {
+	ready: _ready(v), alone: v.alone, linear: a.linear, view: v.l.view, width: v.l.width, height: v.l.height
+}
+
+// ---- a view
+
+fn begin_view(v: LumaView, view: u64) {
+	ao_layer.begin_view(v.a, v.l.view!=0&&v.l.view!=view)
+	luma_layer.begin_view(v.l, view)
+}
+
+// `scene`: the pass into which the effects want the scene drawn.
+fn begin(v: LumaView, scene: gpu_draw.PassDesc, w, h: int, a: luma_layer.LumaAround) {
+	ao_layer.begin_passes(v.a)
+	v.shine = 0
+	v.shine_around = 0
+	v.in_picture = 0
+	luma_layer.begin(v.l, scene, w, h, a)
+}
+
+// Which pictures the scene has to give beside its colour: the sides of what is seen, and what it mirrors.
+fn wants_sides(v: LumaView) -> bool {
+	if let m = v.mixed { return true }
+	return ao_layer.waits(v.a)
+}
+
+fn wants_shine(v: LumaView) -> bool {
+	if let m = v.mixed { return m.modes&1!=0 }
+	return false
+}
+
+fn set_shine(v: LumaView, shine, shine_around, w, h: int) {
+	v.shine = shine
+	v.shine_around = shine_around
+	v.shine_width = w
+	v.shine_height = h
+}
+
+// Whether the sun may use maps for its shadows in this view.
+fn takes_sun_maps(v: LumaView, a: luma_layer.LumaAround) -> bool = !wants_sides(v)&&luma_layer.takes_sun_maps(v.l, a)
+
+// The boxes outside of which lamps give no light.
+fn lit_rooms(v: LumaView) -> [LumaRoom] {
+	if len(v.rooms)>0 { return v.rooms }
+	let low: [f32] = array(3, 0.0)
+	let high: [f32] = array(3, 0.0)
+	if !luma_owner.bounds(v.l.o, low, high) { return [] }
+	return [LumaRoom { low: vec3(low[0], low[1], low[2]), high: vec3(high[0], high[1], high[2]) }]
+}
+
+// The scene is drawn. `back`: the matrix `view` turned round; both as numbers and as the words of the card. `mirrors`: the effects have reflections of their own.
+fn resolve(v: LumaView, view, back: [f32], view_words, back_words: [u32], eye: luma_layer.LumaEye, mirrors: bool, a: luma_layer.LumaAround) {
+	let scene = v.l.scene
+	v.rays_drawn = false
+	if let r = v.rays { v.rays_drawn = ao_layer.trace_rays(v.a, r) }
+	v.rays = none
+	ao_layer.finish(v.a, scene.color, scene.depth, eye.width, eye.height, view, back, around(v, a))
+	let material = v.l.material
+	luma_layer.light(v.l, back_words, view_words, eye, a)
+	if let m = v.mixed {
+		let w = v.l.width
+		let h = v.l.height
+		let own = material.view==v.l.view&&material.width==w&&material.height==h
+		let shines = v.shine_width==w&&v.shine_height==h&&v.shine!=0&&v.shine_around!=0
+		v.in_picture = ao_layer.mix_light(v.a, m, scene.color, scene.depth, own ? material.color : 0, shines ? v.shine : 0, shines ? v.shine_around : 0, w, h, mirrors, a.linear)
+	}
+	v.mixed = none
+	gpu_trace.set_label(v.g, "post")
+	ao_layer.leave(v.a)
+	luma_layer.leave(v.l)
+}
