@@ -1,0 +1,412 @@
+// EvolvePlanetDeadwood.h and EvolvePlanetNutrients.h. Coordinates in the
+// ledger are stacked Surface cells. dead_wood owns the mass accounting.
+use dead_wood as wood
+use forest
+use game/archive as ar
+use game/game
+use game/match_run as run
+use game/nereid_sphere_water as sea
+use game/num
+use game/persistent_ecs as kept
+use game/pools
+use game/process_forest_placement as placement
+use game/process_roots as roots
+use game/process_water as water
+use game/surface
+use game/vec
+use nature_falls as terra
+use plant_soil as soil
+use processes
+use region_places
+
+const ID = "evolve.planet_deadwood"
+const FULL: u64 = 18446744073709551615
+
+struct Resource {
+	topology: u64
+	baseline: int
+	revision,last,last_nutrient,outflow,micro_cursor: u64
+	initialized,nutrient_initialized: bool
+	book: [u64]
+	logs: [wood.DeadLog]
+	soil,water: [wood.SoilFood]
+}
+
+struct Runtime {value: Resource?}
+struct Address {x,z: long}
+struct Context {
+	g: game.Game
+	s: surface.Surface
+	land: terra.Land
+	delivery: roots.Delivery
+	lives: [forest.ForestLife]
+	tick: long
+}
+
+fn fresh() -> Resource = Resource {
+	topology:0,baseline:500,revision:0,last:0,last_nutrient:0,outflow:0,micro_cursor:0,initialized:false,
+	nutrient_initialized:false,book:array(wood.BOOK,u64(0)),logs:[],soil:[],water:[]
+}
+
+fn clone(v: Resource) -> Resource = Resource {
+	topology:v.topology,baseline:v.baseline,revision:v.revision,last:v.last,last_nutrient:v.last_nutrient,
+	outflow:v.outflow,micro_cursor:v.micro_cursor,initialized:v.initialized,nutrient_initialized:v.nutrient_initialized,
+	book:copy(v.book),logs:copy(v.logs),soil:copy(v.soil),water:copy(v.water)
+}
+
+fn init(s: surface.Surface,baseline: int) -> Resource? {
+	if s.tab==none||baseline<0||baseline>1000 {return none}
+	let r = fresh()
+	r.topology = placement.topology(s)
+	r.baseline = baseline
+	return r
+}
+
+fn _set(p: Runtime,v: Resource?) {p.value=v}
+fn install(r: run.Run,s: surface.Surface,baseline: int) -> Runtime! {
+	if kept._find(r.parts,ID)>=0||kept._find(r.parts,"terraweave.forest_deadwood")>=0 {fail("deadwood owner already installed")}
+	let p = Runtime {value:init(s,baseline)}
+	if p.value==none {fail("invalid planet deadwood settings")}
+	kept.resource(r.parts,ID,1,()=>p.value,v=>_set(p,v),fresh,io)
+	return p
+}
+
+fn _empty() -> wood.DeadLog = wood.DeadLog {
+	id:soil.PlantId {key:0,species:0},x:0,z:0,made:0,seen:0,left:0,first:0,rate:40,food:300,rots:0,feeds:0,fell:false
+}
+
+fn _log(a: ar.Archive,v: wood.DeadLog,v2: bool) -> wood.DeadLog {
+	var x = v
+	x.id = roots._id(a,x.id)
+	x.x = ar.wide(a,x.x,8)
+	x.z = ar.wide(a,x.z,8)
+	x.made = ar.unsigned(a,x.made)
+	x.seen = ar.unsigned(a,x.seen)
+	x.left = ar.unsigned(a,x.left)
+	x.rate = ar.half(a,x.rate)
+	x.food = ar.half(a,x.food)
+	x.rots = ar.small(a,x.rots,2)
+	x.feeds = ar.small(a,x.feeds,2)
+	x.fell = ar.flag(a,x.fell)
+	x.first = v2 ? ar.unsigned(a,x.first) : x.left
+	return x
+}
+
+fn _cells(a: ar.Archive,v: [wood.SoilFood]) -> [wood.SoilFood] {
+	let n = ar.count(a,len(v),24)
+	if !a.ok||n>wood.MOST {ar.fail(a); return []}
+	let rows: [wood.SoilFood] = []
+	for i in 0..n {
+		let x = ar.wide(a,a.writing ? v[i].x : 0,8)
+		let z = ar.wide(a,a.writing ? v[i].z : 0,8)
+		let units = ar.unsigned(a,a.writing ? v[i].units : u64(0))
+		push(rows,wood.SoilFood {x,z,units})
+	}
+	return rows
+}
+
+fn _balanced(v: Resource) -> bool =
+	len(v.book)==wood.BOOK&&wood.check(v.logs,v.soil,v.water,[],v.book)
+
+// evolve.planet_deadwood v1 contains the TerraWeave ledger, currently v3.
+// A legacy log has no initial visual mass, so use its surviving amount.
+fn io(a: ar.Archive,v: Resource) -> Resource {
+	let r = fresh()
+	r.topology = ar.unsigned(a,v.topology)
+	r.baseline = ar.signed(a,v.baseline,4)
+	let version = ar.half(a,3)
+	if version<1||version>3||r.topology==0||r.baseline<0||r.baseline>1000 {ar.fail(a); return r}
+	r.revision = ar.unsigned(a,v.revision)
+	r.book[wood.NEXT_LOG] = ar.unsigned(a,v.book[wood.NEXT_LOG])
+	r.last = ar.unsigned(a,v.last)
+	r.initialized = ar.flag(a,v.initialized)
+	for k in wood.ALL..wood.EATEN {r.book[k]=ar.unsigned(a,v.book[k])}
+	if version>=2 {
+		for k in wood.EATEN..wood.NEXT_LOG {r.book[k]=ar.unsigned(a,v.book[k])}
+		r.last_nutrient = ar.unsigned(a,v.last_nutrient)
+		r.book[wood.NEXT_SOIL] = ar.unsigned(a,v.book[wood.NEXT_SOIL])
+		r.book[wood.NEXT_WATER] = ar.unsigned(a,v.book[wood.NEXT_WATER])
+		r.outflow = ar.unsigned(a,v.outflow)
+		r.nutrient_initialized = ar.flag(a,v.nutrient_initialized)
+	}
+	let n = ar.count(a,len(v.logs),version>=2 ? 73 : 65)
+	if !a.ok||n>wood.MOST {ar.fail(a); return r}
+	for i in 0..n {push(r.logs,_log(a,a.writing ? v.logs[i] : _empty(),version>=2))}
+	r.soil = _cells(a,v.soil)
+	if version>=2 {r.water=_cells(a,v.water)}
+	if version==3 {
+		r.micro_cursor = ar.unsigned(a,v.micro_cursor)
+		// Body-keyed planar micro water is forbidden in this resource.
+		if ar.count(a,0,32)!=0 {ar.fail(a)}
+	}
+	if !a.writing&&a.ok&&!_balanced(r) {ar.fail(a)}
+	return r
+}
+
+fn _cell(s: surface.Surface,x,z: long) -> bool =
+	x>=0&&x<s.w&&z>=0&&z<s.h&&surface.cell_face(s,int(z*s.w+x),[0],[0],[0],[0])
+
+fn valid(v: Resource,s: surface.Surface) -> bool {
+	if v.topology!=placement.topology(s)||v.baseline<0||v.baseline>1000||!_balanced(v) {return false}
+	for l in v.logs {
+		if l.x%wood.CELL!=0||l.z%wood.CELL!=0||!_cell(s,l.x/wood.CELL,l.z/wood.CELL) {return false}
+	}
+	for c in v.soil {if !_cell(s,c.x,c.z) {return false}}
+	for c in v.water {if !_cell(s,c.x,c.z) {return false}}
+	return true
+}
+
+fn address(s: surface.Surface,b: roots.Binding) -> Address? {
+	let f = roots._frame(s,b)?
+	let x = long(f.cell%s.w)*wood.CELL
+	let z = long(f.cell/s.w)*wood.CELL
+	if x<0||z<0||x>soil.FIELD||z>soil.FIELD {return none}
+	return Address {x,z}
+}
+
+fn fertility(v: Resource,s: surface.Surface,b: roots.Binding,baseline: int) -> int {
+	if let a = address(s,b) {return wood.fertile(v.soil,a.x,a.z,baseline)}
+	return baseline
+}
+
+// A spent log retains the plant ID. A later fall cannot add its mass again.
+fn seed(v: Resource,s: surface.Surface,p: terra.Rooted,b: roots.Binding,tick: long) -> bool {
+	if !roots._same(p.id,b.id)||tick<0||tick>processes.NEVER||!_balanced(v) {return false}
+	if p.id.key==0||p.id.species==0||!soil.good_roots(p.roots)||p.roots.kind==soil.GRASS {return false}
+	if v.initialized&&u64(tick)<v.last {return false}
+	if let a = address(s,b) {
+		let i = wood._place(len(v.logs),j=>forest.plant_before(v.logs[j].id,p.id))
+		if i<len(v.logs)&&roots._same(v.logs[i].id,p.id) {return true}
+		let amount = u64(wood.matter(p.roots.radius,p.roots.kind==soil.TREE))
+		if len(v.logs)>=wood.MOST||v.revision==FULL||v.book[wood.ALL]>FULL-amount {return false}
+		insert(v.logs,i,wood.DeadLog {
+			id:p.id,x:a.x,z:a.z,made:u64(tick),seen:u64(tick),left:amount,first:amount,
+			rate:40,food:300,rots:0,feeds:0,fell:p.fallen
+		})
+		v.book[wood.ALL] += amount
+		v.revision += 1
+		return true
+	}
+	return false
+}
+
+struct Decay {
+	processed: int
+	decayed,returned,respired,revision: u64
+	gone: [soil.PlantId]
+}
+
+struct Weather {rain,damp: int}
+struct Cycle {soils,waters: int,absorbed,leached,advected,revision: u64}
+
+// Resolve by full species and key. The host can hand in unordered rows.
+struct _Site {p: terra.Rooted,b: roots.Binding,dead: bool}
+fn _population(c: Context) -> [_Site]? {
+	let plants = c.land.plants
+	if len(plants)!=len(c.delivery.bindings)||c.tick<0||c.tick>=processes.NEVER {return none}
+	let rows = roots._sorted(c.delivery.bindings)
+	for i in 1..len(rows) {if roots._same(rows[i-1].id,rows[i].id) {return none}}
+	let dead = map(filter(c.lives,l=>l.dead),l=>l.id)
+	sort_by(dead,(a,b)=>forest.plant_before(a,b))
+	let out: [_Site] = []
+	for p in plants {
+		let i = wood._place(len(rows),k=>forest.plant_before(rows[k].id,p.id))
+		if i>=len(rows)||!roots._same(rows[i].id,p.id) {return none}
+		let j = wood._place(len(dead),k=>forest.plant_before(dead[k],p.id))
+		push(out,_Site {p,b:rows[i],dead:j<len(dead)&&roots._same(dead[j],p.id)})
+	}
+	return out
+}
+
+fn _weather(c: Context,l: wood.DeadLog,ask: (fn(str,vec.V3)->wood.WoodWeather)?) -> wood.WoodWeather {
+	let s = c.s
+	let cell = int((l.z/wood.CELL)*s.w+l.x/wood.CELL)
+	let ground = surface.cell_center(s,cell)
+	var met = wood.WoodWeather {warm:2000,damp:700}
+	if let call = ask {met=call(s.bodies[surface.body_of_cell(s,cell)].id,ground)}
+	if let sample = water.shore(c.g,s,ground,num.zero(),0,0,0) {
+		if sample.water.submerged {met.damp=1000}
+	}
+	return met
+}
+
+fn decay(v: Resource,c: Context,interval: int,weather: (fn(str,vec.V3)->wood.WoodWeather)?) -> Decay? =
+	decay_with(v,c,interval,256,100000000,weather)
+
+fn decay_with(v: Resource,c: Context,interval,limit,elapsed: int,weather: (fn(str,vec.V3)->wood.WoodWeather)?) -> Decay? {
+	if interval<1||interval>100000||limit<1||limit>1024||elapsed<1||elapsed>100000000||!valid(v,c.s) {return none}
+	let plants = _population(c)?
+	let now = u64(c.tick)
+	if v.initialized&&now<v.last {return none}
+	let next = clone(v)
+	for item in plants {
+		if (item.dead||item.p.fallen)&&!seed(next,c.s,item.p,item.b,c.tick) {return none}
+	}
+	let result = Decay {processed:0,decayed:0,returned:0,respired:0,revision:0,gone:[]}
+	if !v.initialized||now-v.last>=u64(interval) {
+		let n = len(next.logs)
+		let start = n==0 ? 0 : int(next.book[wood.NEXT_LOG]%u64(n))
+		let count = min(n,limit)
+		let some = map(range(0,count),i=>next.logs[(start+i)%n])
+		let gone = array(count,0)
+		let report = array(wood.ROT,u64(0))
+		next.soil = wood.rot(some,next.soil,next.book,now,u64(elapsed),i=>_weather(c,some[i],weather),gone,report)
+		if report[wood.FAULT]!=u64(wood.FINE) {return none}
+		if report[wood.LOST]!=0 {
+			if next.revision==FULL {return none}
+			next.revision += 1
+		}
+		for i in 0..count {next.logs[(start+i)%n]=some[i]}
+		next.book[wood.NEXT_LOG] = n==0 ? u64(0) : u64((start+count)%n)
+		next.last = now
+		next.initialized = true
+		result.processed = count
+		result.decayed = report[wood.LOST]
+		result.returned = report[wood.FED]
+		result.respired = result.decayed-result.returned
+		for i in 0..int(report[wood.GONE]) {push(result.gone,some[gone[i]].id)}
+		result.revision = next.revision
+	}
+	if !valid(next,c.s) {return none}
+	v.logs = next.logs
+	v.soil = next.soil
+	v.book = next.book
+	v.revision = next.revision
+	v.last = next.last
+	v.initialized = next.initialized
+	return result
+}
+
+// One sea per body. The dissolved ledger uses coarse cells without body keys,
+// so two overlapping owners would make even dry samples ambiguous.
+struct _Samples {
+	c: Context
+	weather: (fn(str,vec.V3)->Weather)?
+	seas: {int:pools.Entity}
+	demand: {int:int}
+	at: {int:wood.FoodPlace}
+	flow: {int:vec.V3}
+}
+
+fn _samples(c: Context,weather: (fn(str,vec.V3)->Weather)?,harvested: (fn(soil.PlantId)->bool)?) -> _Samples? {
+	if len(c.land.plants)>roots.MAX_BINDINGS {return none}
+	let p = _Samples {c,weather,seas:{},demand:{},at:{},flow:{}}
+	let all = c.g.water_sphere_component
+	for i in 0..len(all.owner) {
+		let e = all.owner[i]
+		let w = all.data[i]
+		if !pools.alive(c.g.living,e)||!sea.is_sound(w) {continue}
+		for b in 0..len(c.s.bodies) {
+			if !surface.has_surface(c.s.bodies[b])||w.center!=surface.anchor(b) {continue}
+			if has(p.seas,b) {return none}
+			p.seas[b] = e
+		}
+	}
+	let plants = _population(c)?
+	sort_by(plants,(a,b)=>forest.plant_before(a.p.id,b.p.id))
+	for i in 0..len(plants) {
+		let x = plants[i]
+		if i>0&&roots._same(plants[i-1].p.id,x.p.id) {return none}
+		let f = roots._frame(c.s,x.b)?
+		if x.p.fallen||x.dead {continue}
+		if let cut = harvested {
+			if cut(x.p.id) {continue}
+		}
+		p.demand[f.cell] = get(p.demand,f.cell,0)+(x.p.roots.kind==soil.TREE ? 2 : 1)
+	}
+	return p
+}
+
+fn _sample(p: _Samples,x,z: long) -> wood.FoodPlace {
+	// Negative rain makes dead_wood.feed refuse the whole step.
+	let bad = wood.FoodPlace {body:0,rain:-1,damp:0,under:0,vx:0,vz:0,hunger:0}
+	let s = p.c.s
+	if !_cell(s,x,z) {return bad}
+	let cell = int(z*s.w+x)
+	if has(p.at,cell) {return p.at[cell]}
+	let body = surface.body_of_cell(s,cell)
+	let point = surface.cell_center(s,cell)
+	let met = wood.FoodPlace {body:0,rain:0,damp:700,under:0,vx:0,vz:0,hunger:get(p.demand,cell,0)}
+	var out = met
+	if let ask = p.weather {
+		let w = ask(s.bodies[body].id,point)
+		out.rain = w.rain
+		out.damp = w.damp
+	}
+	if let shore = water.shore(p.c.g,s,point,num.zero(),0,0,0) {
+		if shore.water.submerged {
+			if !has(p.seas,body)||p.seas[body]!=shore.water.body {return bad}
+			let key = pools.packed(shore.water.body)
+			if key==FULL {return bad}
+			out.body = key+1
+			out.under = 1000
+			p.flow[cell] = shore.water.flow
+		}
+	} else {return bad}
+	p.at[cell] = out
+	return out
+}
+
+fn _route(p: _Samples,x,z: long,at: wood.FoodPlace) -> wood.FoodWay {
+	let none_ = wood.FoodWay {x,z,speed:-1}
+	if at.under==0||at.body==0 {return none_}
+	let s = p.c.s
+	let cell = int(z*s.w+x)
+	let up = surface.cell_dir(s,cell)
+	let flow = p.flow[cell]
+	let cells = array(4,-1)
+	let ways = array(12,num.zero())
+	for k in 0..4 {
+		let to = surface.neighbor(s,cell,k)
+		if to<0||!surface.cell_face(s,to,[0],[0],[0],[0])||surface.body_of_cell(s,to)!=surface.body_of_cell(s,cell) {continue}
+		let d = surface.cell_dir(s,to)
+		cells[k] = to
+		ways[k*3] = d.x
+		ways[k*3+1] = d.y
+		ways[k*3+2] = d.z
+	}
+	let speed = [long(0)]
+	let best = region_places.drift([up.x,up.y,up.z],[flow.x,flow.y,flow.z],cells,ways,speed)
+	if best<0 {return none_}
+	return wood.FoodWay {x:cells[best]%s.w,z:cells[best]/s.w,speed:int(speed[0])}
+}
+
+fn rules() -> wood.FoodRules =
+	wood.FoodRules {soils:256,waters:256,links:64,eaten:32,washed:64,carried:128,least:4,fine:false,routed:true}
+
+fn nutrients(v: Resource,c: Context,interval: int,weather: (fn(str,vec.V3)->Weather)?,harvested: (fn(soil.PlantId)->bool)?) -> Cycle? =
+	nutrients_with(v,c,interval,rules(),weather,harvested)
+
+fn nutrients_with(v: Resource,c: Context,interval: int,r: wood.FoodRules,weather: (fn(str,vec.V3)->Weather)?,harvested: (fn(soil.PlantId)->bool)?) -> Cycle? {
+	if interval<1||interval>100000||!valid(v,c.s)||r.fine||!r.routed||r.links<1||r.links>256 {return none}
+	if r.soils<1||r.soils>1024||r.waters<1||r.waters>1024||r.least<0||r.least>10000 {return none}
+	for n in [r.eaten,r.washed,r.carried] {if n<0||n>100000 {return none}}
+	let samples = _samples(c,weather,harvested)?
+	let now = u64(c.tick)
+	if v.initialized&&now<v.last||v.nutrient_initialized&&now<v.last_nutrient {return none}
+	if v.nutrient_initialized&&now-v.last_nutrient<u64(interval) {
+		return Cycle {soils:0,waters:0,absorbed:0,leached:0,advected:0,revision:0}
+	}
+	let next = clone(v)
+	let wet = map(v.water,x=>wood.WaterFood {body:0,x:x.x,z:x.z,units:x.units})
+	let report = array(wood.FOOD,u64(0))
+	let after = wood.feed(next.soil,wet,[],r,next.book,now,(x,z)=>_sample(samples,x,z),
+		(x,z,body)=>_sample(samples,x,z),(x,z,at)=>_route(samples,x,z,at),report)
+	if report[wood.WRONG]!=u64(wood.FINE) {return none}
+	next.soil = next.soil[..int(report[wood.SOIL_LEFT])]
+	next.water = map(after,x=>wood.SoilFood {x:x.x,z:x.z,units:x.units})
+	if !valid(next,c.s) {return none}
+	let result = Cycle {soils:int(report[wood.SOILS]),waters:int(report[wood.WATERS]),absorbed:report[wood.ATE],
+		leached:report[wood.WASHES],advected:report[wood.CARRIED]+report[wood.JOINED],revision:v.revision}
+	if result.absorbed!=0||result.leached!=0||result.advected!=0 {
+		if v.revision==FULL {return none}
+		result.revision += 1
+	}
+	v.soil = next.soil
+	v.water = next.water
+	v.book = next.book
+	v.revision = result.revision
+	v.last_nutrient = now
+	v.nutrient_initialized = true
+	return result
+}

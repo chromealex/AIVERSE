@@ -10,6 +10,8 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 
 [CIRCUIT map components](../agent-handoffs/fledge-world-process-circuit.md) apply switch inputs, route power, evaluate delayed logic and sample device outputs in the match.
 
+[EVOLVE planetary deadwood](../agent-handoffs/fledge-world-process-deadwood.md) records each dead tree or shrub once and tracks organic matter through decomposition, uptake and water transport across sphere faces.
+
 [EVOLVE planetary roots](../agent-handoffs/fledge-world-process-roots.md) evaluate recorded plant positions on the edited sphere and keep a durable queue of unacknowledged falls. TerraWeave retains the rooted plant records and support revision.
 
 [FRACTURE planetary foundations](../agent-handoffs/fledge-world-process-foundation.md) check recorded contact positions against terrain edits and feed lost anchors to the existing support graph. Structural poses remain under host control.
