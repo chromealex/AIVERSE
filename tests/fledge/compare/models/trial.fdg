@@ -1,0 +1,241 @@
+use drawn_model
+use model_cards
+use model_draft
+use whole_cards
+use whole_merge
+use whole_model
+
+struct In {
+	f: [f64]
+	at: int
+}
+fn _n(i: In) -> f64 {
+	i.at += 1
+	return i.f[i.at-1]
+}
+fn _i(i: In) -> int = int(_n(i))
+fn _b(i: In) -> bool = _n(i)!=0.0
+fn _f(i: In) -> f32 = f32(_n(i))
+fn _three(i: In) -> vec3 {
+	let x = _f(i)
+	let y = _f(i)
+	let z = _f(i)
+	return vec3(x, y, z)
+}
+fn _four(i: In) -> vec4 {
+	let v = _three(i)
+	return vec4(v, _f(i))
+}
+fn _ints(i: In) -> [int] {
+	let out: [int] = []
+	for _ in 0.._i(i) { push(out, _i(i)) }
+	return out
+}
+fn _fs(i: In) -> [f32] {
+	let out: [f32] = []
+	for _ in 0.._i(i) { push(out, _f(i)) }
+	return out
+}
+
+fn _look(i: In) -> drawn_model.Look {
+	let l = drawn_model.plain_look()
+	let lights = [drawn_model.Light.Real, drawn_model.Light.Plain]
+	let alphas = [model_draft.Alpha.Opaque, model_draft.Alpha.Mask, model_draft.Alpha.Blend, model_draft.Alpha.Add, model_draft.Alpha.AddPlain]
+	l.light = lights[_i(i)]
+	l.colour = _four(i)
+	l.metal = _f(i)
+	l.rough = _f(i)
+	l.glow = _three(i)
+	l.alpha = alphas[_i(i)]
+	l.cutoff = _f(i)
+	l.both_sides = _b(i)
+	l.casts = _b(i)
+	l.clear = _b(i)
+	l.picture = _i(i)
+	l.occlusion_picture = _i(i)
+	l.uv_at = vec2(_f(i), 0.25)
+	l.uv_size = vec2(_f(i), 1.0)
+	let grains = _i(i)
+	if grains>=0 { l.grains = drawn_model.Grains { material: grains, seed: 1, part: 0.5, cell: 0.1, by_alpha: false } }
+	return l
+}
+
+fn _model(i: In, pixels: [u8]) -> whole_model.Whole {
+	let w = whole_model.whole(7, "trial")
+	for _ in 0.._i(i) {
+		let p = _three(i)
+		let n = _three(i)
+		var v = model_draft.vertex(p, n)
+		v.u = _f(i)
+		v.v = _f(i)
+		let t = _four(i)
+		v.tx = t.x
+		v.ty = t.y
+		v.tz = t.z
+		v.tw = t.w
+		v.colour = _i(i)
+		v.joints = _i(i)
+		v.weights = _i(i)
+		push(w.vertices, v)
+	}
+	w.indices = _ints(i)
+	for k in 0.._i(i) {
+		let parts: [drawn_model.Part] = []
+		let moves: [whole_model.Moves] = []
+		for _ in 0.._i(i) {
+			let first = _i(i)
+			let count = _i(i)
+			let from = _i(i)
+			let many = _i(i)
+			let p = whole_model.part(first, count, from, many, _i(i))
+			p.joints = _ints(i)
+			p.looks = _ints(i)
+			p.has_page = _b(i)
+			p.shapes = _i(i)
+			let m = whole_model.no_moves()
+			m.like_mesh = _i(i)
+			m.like_part = _i(i)
+			m.numbers = _fs(i)
+			push(parts, p)
+			push(moves, m)
+		}
+		let at = whole_model.add_mesh(w, $"m{k}", parts)
+		w.shapes[at].moves = moves
+		for _ in 0.._i(i) {
+			let to = _i(i)
+			push(w.drawn.meshes[at].simpler, model_draft.Simpler { mesh: to, pixels: _f(i), bends: [] })
+		}
+	}
+	for k in 0.._i(i) {
+		let up = _i(i)
+		let n = whole_model.add_node(w, $"n{k}", up, _i(i))
+		w.drawn.nodes[n].skin = _i(i)
+		w.drawn.nodes[n].loose = _b(i)
+		w.joints[n].at = _three(i)
+		w.joints[n].turn = _four(i)
+		w.joints[n].size = _three(i)
+	}
+	for k in 0.._i(i) { let _ = whole_model.add_look(w, $"l{k}", _look(i)) }
+	for _ in 0.._i(i) {
+		let nodes = _ints(i)
+		let back: [mat4] = []
+		for _ in nodes {
+			let a = _four(i)
+			let b = _four(i)
+			let c = _four(i)
+			let d = _four(i)
+			push(back, mat4(a, b, c, d))
+		}
+		push(w.drawn.skins, drawn_model.Skin { nodes, back })
+		push(w.skin_names, "s")
+	}
+	for _ in 0.._i(i) { push(w.clips, model_draft.clip("c", 1.0)) }
+	for _ in 0.._i(i) { push(w.variants, "v") }
+	var at = 0
+	for k in 0.._i(i) {
+		let wide = _i(i)
+		let tall = _i(i)
+		let _ = whole_model.add_image(w, whole_model.image($"i{k}", wide, tall, pixels[at..at+wide*tall*4]))
+		at += wide*tall*4
+	}
+	return w
+}
+
+fn _say3(say: fn(f32), v: vec3) {
+	say(v.x)
+	say(v.y)
+	say(v.z)
+}
+
+fn _part(p: drawn_model.Part, say: fn(f32), whole: fn(int)) {
+	for x in [p.first, p.count, p.first_vertex, p.vertices] { whole(int(x)) }
+	whole(p.material)
+	whole(p.has_page ? 1 : 0)
+	whole(p.in_shadow_batch ? 1 : 0)
+	_say3(say, p.low)
+	_say3(say, p.high)
+}
+
+@export fn gi_trial_model(f: [f64], pixels: [u8], op: int, most: f32, tile: int, say: fn(f32), whole: fn(int), text: fn(str)) {
+	let w = _model(In { f, at: 0 }, pixels)
+	if let _ = whole_model.finish(w) {} else e {
+		text(e)
+		return
+	}
+	let keep = ["n1", "n4"]
+	match op {
+		1 => { if let n = whole_merge.add_batches(w) { whole(n) } else e { text(e) } }
+		2 => { whole(whole_merge.add_shadows(w)) }
+		3 => {
+			if let r = whole_merge.merge(w, most, keep) {
+				text(r.why)
+				whole(r.before)
+				whole(r.after)
+				whole(r.in_shadow)
+			} else e { text(e) }
+		}
+		4 => {
+			let fits = [model_cards.CardFit.Auto, model_cards.CardFit.Full, model_cards.CardFit.Trim]
+			if let _ = whole_cards.add_far_cards(w, most, tile, fits[tile%3]) { text("good") } else e { text(e) }
+		}
+		5 => {
+			if let r = whole_merge.merge(w, most, keep) { text(r.why) } else e { text(e) }
+			whole_model.add_tangents(w)
+			whole(whole_merge.add_shadows(w))
+			if let n = whole_merge.add_batches(w) { whole(n) } else e { text(e) }
+		}
+		_ => {}
+	}
+	whole(len(w.vertices))
+	for v in w.vertices {
+		for x in [v.x, v.y, v.z, v.nx, v.ny, v.nz, v.u, v.v, v.tx, v.ty, v.tz, v.tw] { say(x) }
+		whole(v.colour)
+		whole(v.joints)
+		whole(v.weights)
+	}
+	whole(len(w.indices))
+	for i in w.indices { whole(i) }
+	for k in 0..len(w.drawn.meshes) {
+		let m = w.drawn.meshes[k]
+		text(w.shapes[k].name)
+		whole(m.bends ? 1 : 0)
+		_say3(say, m.low)
+		_say3(say, m.high)
+		_part(m.shadow, say, whole)
+		for p in m.parts { _part(p, say, whole) }
+		for b in m.batches {
+			_part(b.part, say, whole)
+			for i in b.parts { whole(i) }
+		}
+		for s in m.simpler {
+			whole(s.mesh)
+			say(s.pixels)
+		}
+	}
+	for i in w.drawn.order { whole(i) }
+	for i in 0..len(w.joints) {
+		text(w.joints[i].name)
+		whole(w.joints[i].parent)
+		whole(w.drawn.nodes[i].mesh)
+		for c in 0..4 {
+			_say3(say, w.drawn.rest[i][c].xyz)
+			say(w.drawn.rest[i][c].w)
+		}
+	}
+	_say3(say, w.drawn.low)
+	_say3(say, w.drawn.high)
+	for i in 0..len(w.look_names) {
+		text(w.look_names[i])
+		whole(w.drawn.looks[i].picture)
+		say(w.drawn.looks[i].rough)
+	}
+	for i in w.images {
+		text(i.name)
+		whole(i.wide)
+		whole(i.tall)
+		whole(i.repeats ? 1 : 0)
+		var sum: long = 0
+		for p in i.pixels { sum = (sum*31+long(p))%1000000007 }
+		whole(int(sum))
+	}
+}

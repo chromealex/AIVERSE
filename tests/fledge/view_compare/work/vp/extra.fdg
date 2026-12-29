@@ -1,0 +1,8 @@
+use gpu
+use volume_draw
+@export(nemi_fdg_volume_head) fn volume_head(to, head, ways, gas, look: [f32], near, filtered: bool) -> int = volume_draw.head(to, head, ways, gas, look, near, filtered)
+@export(nemi_fdg_volume_draw) fn volume_draw_on(door: ptr, kernel, scene, depth, target: int, buffers: [int], inverse: [f32], size: [u32], view, look, lights: [f32]) -> int {
+	let g = gpu.Gpu { door }
+	let words = volume_draw.numbers(inverse, size, view, look, lights, gpu.fact(g, gpu.TARGET_FLIPS)!=0, gpu.fact(g, gpu.CLIP_FROM_ZERO)!=0)
+	return volume_draw.draw(g, kernel, scene, depth, target, buffers, words, int(size[0]), int(size[1]))
+}
