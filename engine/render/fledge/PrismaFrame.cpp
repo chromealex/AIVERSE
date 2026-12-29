@@ -137,4 +137,64 @@ PrismaComposeRows composePrisma(const PrismaComposeInput& in) {
     return out;
 }
 
+static PassView given(const PrismaPassView& s) {
+    PassView out{};
+    out.depth_from = s.depthNear, out.depth_to = s.depthFar, out.seed = s.seed, out.width = s.width, out.height = s.height, out.level = int32_t(s.quality);
+    out.flipped = s.flipped, out.straight = s.orthographic, out.deep = s.depthZeroToOne;
+    return out;
+}
+// The numbers of one effect.
+struct Numbers {
+    float v[kNumbers] = {};
+    explicit Numbers(const PrismaEffect* e) { if (e) copyNumbers(v, *e); }
+    operator fl_arr_f32() { return {v, kNumbers}; }
+};
+template <size_t N> static fl_arr_f32 all(float (&rows)[N][4]) { return {rows[0], int64_t(N * 4)}; }
+static fl_arr_f32 numbers(const mat4& m) { return {const_cast<float*>(&m.m[0]), 16}; }
+
+void prismaCornerRows(PrismaSpaceRows (&rows)[2], const PrismaEffect& e, const PrismaPassView& s) {
+    View view(s.viewProj, s.inverse, s.camera);
+    nemi_fdg_post_corners({rows[0][0], 28 * 4}, Numbers(&e), {view.v, 35}, given(s));
+}
+void prismaMirrorRows(PrismaSpaceRows& rows, const PrismaEffect& e, const PrismaPassView& s, int turn, bool plain, bool models) {
+    View view(s.viewProj, s.inverse, s.camera);
+    nemi_fdg_post_mirrors(all(rows), Numbers(&e), {view.v, 35}, given(s), turn, plain, models);
+}
+void prismaTracedTogetherRows(PrismaSpaceRows& rows, const PrismaPassView& s, const mat4& before, int width, int height, bool history) {
+    View view(s.viewProj, s.inverse, s.camera);
+    nemi_fdg_post_traced_together(all(rows), {view.v, 35}, numbers(before), given(s), width, height, history);
+}
+void prismaTracedRows(PrismaSpaceRows& rows, const PrismaPassView& s, const PrismaTraced& t) {
+    View view(s.viewProj, s.inverse, s.camera);
+    Traced r{};
+    r.strength = t.intensity, r.rough = t.maxRoughness, r.fog = t.fogDensity, r.width = t.width, r.height = t.height, r.cleaned = t.denoised, r.names = t.debugInstances;
+    nemi_fdg_post_traced_use(all(rows), {view.v, 35}, given(s), r);
+}
+void prismaMovementRows(float (&rows)[11][4], const PrismaPassView& s, const mat4& before, bool known) {
+    View view(s.viewProj, s.inverse, s.camera);
+    nemi_fdg_post_movement(all(rows), {view.v, 35}, numbers(before), given(s), known);
+}
+void prismaShutterRows(float (&rows)[5][4], const PrismaEffect& e, const PrismaPassView& s, bool reactive) {
+    nemi_fdg_post_shutter(all(rows), Numbers(&e), given(s), reactive);
+}
+PrismaFocused prismaFocusRows(float (&rows)[4][4], const PrismaEffect& e, const PrismaPassView& s, const Prisma::DepthOfFieldOverride* lens) {
+    ViewLens l{};
+    if (lens) l.distance = lens->focusDistance, l.range = lens->focusRangeMeters, l.blur = lens->maxBlur, l.set = true;
+    const Focused f = nemi_fdg_post_focus(all(rows), Numbers(&e), given(s), l);
+    return {f.asked, f.used};
+}
+void prismaTogetherRows(float (&rows)[13][4], const PrismaEffect& e, const PrismaPassView& s, const mat4& before, const PrismaTogether& t) {
+    View view(s.viewProj, s.inverse, s.camera);
+    Together g{};
+    g.x = t.jitter.x, g.y = t.jitter.y, g.before_x = t.jitterBefore.x, g.before_y = t.jitterBefore.y, g.width = t.width, g.height = t.height;
+    g.history = t.history, g.covered = t.reactive, g.local = t.local, g.phases = t.phases, g.drawn = t.drawn, g.mapped = t.mapped;
+    nemi_fdg_post_together(all(rows), Numbers(&e), {view.v, 35}, numbers(before), given(s), g);
+}
+void prismaAdaptRows(float (&rows)[3][4], const PrismaEffect& exposure, bool flipped, float seconds, bool before) {
+    nemi_fdg_post_adapt(all(rows), Numbers(&exposure), flipped, seconds, before);
+}
+void prismaScreenRows(PrismaSpaceRows& rows, PrismaScreenPass pass, const PrismaScreenInput& in) {
+    nemi_fdg_post_screen(all(rows), int32_t(pass), Numbers(in.effect), in.width, in.height, in.fromWidth, in.fromHeight, int32_t(in.quality), in.samplesPerAxis, in.flipped);
+}
+
 } // namespace nemi::render

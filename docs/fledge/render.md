@@ -32,6 +32,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Shadow maps in pages, for the sun and for lamps: which pages a picture reads, which are drawn again, the filter | `shadow_pages.fdg`, `shadow_wishes.fdg`, `sun_shadow.fdg`, `lamp_shadow.fdg` | the code in `SunShadow*.h`, `SunVirtualShadows.h`, `VirtualShadow*.h` |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
+| PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
 | Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
 | Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
@@ -301,6 +302,10 @@ Nanoseconds of one call before and now, GCC / Clang:
 
 The settings of a game are read in one call. C++ keeps the list of effects it was given once, because the renderer asks for numbers by name.
 What one effect costs is asked by the editor only; most of its time is the way into the library.
+
+The numbers of a frame, nanoseconds before and now: the last pass 810 to 930 / 340 to 450 with Clang, 890 to 1020 / 500 to 860 with GCC; frames
+brought together 105 / 60 and 117 / 75. `Prisma::runSteps` draws a chain that Fledge planned, directly or through the render graph
+(`NEMI_PRISMA_GRAPH_*`).
 
 Still C++: that a shader graph compiles (`graph/ShaderGraph.cpp`), the frame compositor, live tuning (`PrismaLiveTuning.h`) and the renderer `Prisma.cpp`.
 `tools/prisma/make_style_presets.py` writes `post_styles.fdg` now.

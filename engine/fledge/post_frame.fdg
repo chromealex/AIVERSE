@@ -8,15 +8,15 @@ extern fn expf(x: f32) -> f32
 extern fn tanf(x: f32) -> f32
 extern fn acosf(x: f32) -> f32
 
-fn _within(v, low, high: f32) -> f32 = v<low ? low : v>high ? high : v
+fn within(v, low, high: f32) -> f32 = v<low ? low : v>high ? high : v
 
 // As std::max and std::min, also for numbers that are not finite.
-fn _more(a, b: f32) -> f32 = a<b ? b : a
-fn _less(a, b: f32) -> f32 = b<a ? b : a
+fn more(a, b: f32) -> f32 = a<b ? b : a
+fn less(a, b: f32) -> f32 = b<a ? b : a
 
-fn _finite(v: f32) -> bool = v-v==0.0
+fn finite(v: f32) -> bool = v-v==0.0
 
-fn _put(to: [f32], row: int, a, b, c, d: f32) {
+fn put(to: [f32], row: int, a, b, c, d: f32) {
 	to[4*row] = a
 	to[4*row+1] = b
 	to[4*row+2] = c
@@ -43,7 +43,7 @@ value struct PostSample {
 }
 
 fn step_of(scale: f32) -> f32 {
-	let v = f64(_within(scale, 0.5, 1.0))*16.0
+	let v = f64(within(scale, 0.5, 1.0))*16.0
 	return f32(floor(v+0.5))/16.0
 }
 
@@ -59,9 +59,9 @@ fn scale_next(before: PostScale, m: PostSample) -> PostScale {
 		s.part = m.part
 	}
 	let high = step_of(m.most)
-	let low = _less(high, step_of(m.least))
-	s.scale = _within(s.scale, low, high)
-	if m.done==0||m.done<=s.last||!_finite(m.target)||m.target<4.0||m.target>50.0 { return s }
+	let low = less(high, step_of(m.least))
+	s.scale = within(s.scale, low, high)
+	if m.done==0||m.done<=s.last||!finite(m.target)||m.target<4.0||m.target>50.0 { return s }
 	let known = m.ms-m.ms==0.0&&m.ms>0.0&&m.ms<=250.0
 	if !known&&!m.tight { return s }
 	s.last = m.done
@@ -85,8 +85,8 @@ fn scale_next(before: PostScale, m: PostSample) -> PostScale {
 	}
 	let patience = m.tight&&!late ? (m.priority<85 ? 6 : m.priority<170 ? 12 : 30) : 12
 	var next = s.scale
-	if s.slow>=patience { next = _more(low, s.scale-0.0625) }
-	if s.fast>=36 { next = _less(high, s.scale+0.0625) }
+	if s.slow>=patience { next = more(low, s.scale-0.0625) }
+	if s.fast>=36 { next = less(high, s.scale+0.0625) }
 	if next==s.scale { return s }
 	s.scale = next
 	s.pause = 48
@@ -103,14 +103,14 @@ value struct LensWet {
 }
 
 fn lens_next(before: LensWet, under: bool, seconds, dry_seconds: f32) -> LensWet {
-	let dt = _finite(seconds) ? _within(seconds, 0.0, 0.25) : 0.0
-	let dry = _finite(dry_seconds) ? _within(dry_seconds, 0.1, 30.0) : 4.0
+	let dt = finite(seconds) ? within(seconds, 0.0, 0.25) : 0.0
+	let dry = finite(dry_seconds) ? within(dry_seconds, 0.1, 30.0) : 4.0
 	if under { return LensWet { wetness: 1.0, age: 0.0, under: true } }
 	var s = before
 	if s.under { s = LensWet { wetness: 1.0, age: 0.0, under: false } }
 	if s.wetness>0.0 {
 		s.age += dt
-		s.wetness = _within(1.0-s.age/dry, 0.0, 1.0)
+		s.wetness = within(1.0-s.age/dry, 0.0, 1.0)
 	}
 	return s.wetness<=0.0 ? LensWet { wetness: 0.0, age: 0.0, under: false } : s
 }
@@ -123,10 +123,10 @@ value struct Underwater {
 
 fn _above() -> Underwater = Underwater { blend: 0.0, red: 0.0, green: 0.0, blue: 0.0, absorption: 0.0, depth: 0.0, distortion: 0.0, scattering: 0.0, crossing: 0.0, surface: 0.0, offset: 0.0, under: false }
 
-fn _fit(v, low, high: f32) -> f32 = _finite(v) ? _within(v, low, high) : low
+fn _fit(v, low, high: f32) -> f32 = finite(v) ? within(v, low, high) : low
 
 fn under_next(before, want: Underwater, seconds: f32) -> Underwater {
-	let dt = _finite(seconds) ? _within(seconds, 0.0, 0.25) : 0.0
+	let dt = finite(seconds) ? within(seconds, 0.0, 0.25) : 0.0
 	let k: f32 = 1.0-expf(-dt*6.0)
 	var s = before
 	if want.under!=s.under&&dt>0.0 { s.crossing = 1.0 }
@@ -150,10 +150,10 @@ fn under_next(before, want: Underwater, seconds: f32) -> Underwater {
 
 // Which part of a line of sight is under water; both ends measured down from the surface.
 fn under_part(a, b: f32) -> f32 {
-	if !_finite(a)||!_finite(b) { return 0.0 }
+	if !finite(a)||!finite(b) { return 0.0 }
 	if a>=0.0&&b>=0.0 { return 1.0 }
 	if a<=0.0&&b<=0.0 { return 0.0 }
-	return _within(_more(a, b)/(abs(a)+abs(b)), 0.0, 1.0)
+	return within(more(a, b)/(abs(a)+abs(b)), 0.0, 1.0)
 }
 
 value struct UnderBudget {
@@ -209,7 +209,7 @@ fn sun_place(view: [f32], sun: vec3, light: f32) -> SunPlace {
 	var x: f32 = 0.0
 	var y: f32 = 0.0
 	var found = false
-	if c.w>1e-4&&_more(abs(c.x/c.w), abs(c.y/c.w))<1.3 {
+	if c.w>1e-4&&more(abs(c.x/c.w), abs(c.y/c.w))<1.3 {
 		x = c.x/c.w
 		y = c.y/c.w
 		found = true
@@ -218,7 +218,7 @@ fn sun_place(view: [f32], sun: vec3, light: f32) -> SunPlace {
 		if abs(m.w)>1e-6 {
 			let p = vec3(m.x/m.w, m.y/m.w, m.z/m.w)
 			let a = _seen(view, 0, p, 1.0)
-			let b = _seen(view, 0, p+d*_more(1.0, _size(p-_eye(view))*0.25), 1.0)
+			let b = _seen(view, 0, p+d*more(1.0, _size(p-_eye(view))*0.25), 1.0)
 			if a.w>1e-4&&b.w>1e-4 {
 				let dx = b.x/b.w-a.x/a.w
 				let dy = b.y/b.w-a.y/a.w
@@ -232,7 +232,7 @@ fn sun_place(view: [f32], sun: vec3, light: f32) -> SunPlace {
 		}
 	}
 	if !found { return SunPlace { x: 0.5, y: 0.5, strength: 0.0 } }
-	let strength = _within(light, 0.0, 1.0)*_within(d.y*4.0+0.2, 0.0, 1.0)*post_cost.shafts_fade(c.x, c.y, c.w)
+	let strength = within(light, 0.0, 1.0)*within(d.y*4.0+0.2, 0.0, 1.0)*post_cost.shafts_fade(c.x, c.y, c.w)
 	return SunPlace { x: x*0.5+0.5, y: y*0.5+0.5, strength }
 }
 
@@ -321,7 +321,7 @@ value struct PostView {
 	depth: bool // the depth of the scene may be read
 }
 
-fn _tinted(to: [f32], row: int, v: [f32], tint: int, k, last: f32) { _put(to, row, v[tint]*k, v[tint+1]*k, v[tint+2]*k, last) }
+fn _tinted(to: [f32], row: int, v: [f32], tint: int, k, last: f32) { put(to, row, v[tint]*k, v[tint+1]*k, v[tint+2]*k, last) }
 
 fn _grade(to: [f32], v: [f32], at: int, hdr: bool) {
 	let exposure = exp2f(v[at])
@@ -334,7 +334,7 @@ fn _grade(to: [f32], v: [f32], at: int, hdr: bool) {
 	to[4*GRADE1+2] = ex*(1.0-0.25*t+0.1*ti)*v[at+16]
 	for i in 0..3 {
 		to[4*LIFT+i] = v[at+5+i]
-		to[4*GAMMA+i] = 1.0/_more(v[at+8+i], 0.05)
+		to[4*GAMMA+i] = 1.0/more(v[at+8+i], 0.05)
 		to[4*GAIN+i] = v[at+11+i]
 	}
 	to[4*GRADE0+1] = v[at+1]
@@ -351,7 +351,7 @@ fn _way(view: [f32], x, y, near: f32) -> vec3 {
 
 // The tangent of half of the angle between two ways.
 fn _half(a, b: vec3) -> f32 {
-	let c = _within(a.x*b.x+a.y*b.y+a.z*b.z, -1.0, 1.0)
+	let c = within(a.x*b.x+a.y*b.y+a.z*b.z, -1.0, 1.0)
 	return c>0.05&&c<0.99999 ? tanf(acosf(c)) : 1.0
 }
 
@@ -366,9 +366,9 @@ fn _distort(to: [f32], v: [f32], at: int, view: [f32], f: PostView) -> int {
 		y = _half(c, _way(view, 0.0, 1.0, near))
 	}
 	var zoom = v[at+2]
-	if v[at+4]>0.5 { zoom = _within(_more(zoom, post_cost.lens_zoom(v[at])), 0.5, 2.0) }
-	_put(to, DISTORT, v[at], v[at+1], zoom, f32(f.width)/f32(f.height))
-	_put(to, DISTORT+1, x, y, v[at+3], 0.0)
+	if v[at+4]>0.5 { zoom = within(more(zoom, post_cost.lens_zoom(v[at])), 0.5, 2.0) }
+	put(to, DISTORT, v[at], v[at+1], zoom, f32(f.width)/f32(f.height))
+	put(to, DISTORT+1, x, y, v[at+3], 0.0)
 	return DOES_DISTORT
 }
 
@@ -398,8 +398,8 @@ fn _shocks(to: [f32], waves: [f32], strength: f32, view: [f32], f: PostView) -> 
 		let ey = e.y/e.w*0.5+0.5-y
 		let r = sqrt(ex*ex*aspect*aspect+ey*ey)
 		if !(r>1e-4)||r>4.0 { continue }
-		_put(to, SHOCK+n, x, y, r, r*_more(waves[at+4], 0.01)/_more(waves[at+3], 0.01))
-		to[4*SHOCK_STRENGTH+n] = _within(waves[at+5], 0.0, 1.0)*strength*0.03
+		put(to, SHOCK+n, x, y, r, r*more(waves[at+4], 0.01)/more(waves[at+3], 0.01))
+		to[4*SHOCK_STRENGTH+n] = within(waves[at+5], 0.0, 1.0)*strength*0.03
 		n++
 	}
 	return n
@@ -407,13 +407,13 @@ fn _shocks(to: [f32], waves: [f32], strength: f32, view: [f32], f: PostView) -> 
 
 fn _unseen(to: [f32], view: [f32], deep: bool) {
 	for i in 0..16 { to[4*UNSEEN+i] = view[INVERSE+i] }
-	_put(to, UNDER_EYE, view[EYE], view[EYE+1], view[EYE+2], deep ? 1.0 : 0.0)
+	put(to, UNDER_EYE, view[EYE], view[EYE+1], view[EYE+2], deep ? 1.0 : 0.0)
 }
 
 fn _effect(to: [f32], kind: int, v: [f32], at: int, view, waves: [f32], f: PostView) -> int {
 	match kind {
 		fx.PIXELATE => {
-			to[4*GRADE1+3] = _more(1.0, v[at])
+			to[4*GRADE1+3] = more(1.0, v[at])
 			return DOES_PIXELS
 		}
 		fx.CHROMATIC_ABERRATION => {
@@ -426,17 +426,17 @@ fn _effect(to: [f32], kind: int, v: [f32], at: int, view, waves: [f32], f: PostV
 		}
 		fx.TILT_SHIFT => {
 			if (f.has&HAS_TILT)==0 { return 0 }
-			_put(to, TILT, v[at], v[at+1], v[at+2], 0.0)
+			put(to, TILT, v[at], v[at+1], v[at+2], 0.0)
 			return DOES_TILT
 		}
 		fx.BLOOM => {
 			if (f.has&HAS_BLOOM)==0 { return 0 }
-			_tinted(to, BLOOM, v, at+4, v[at+2]/_more(f.bloom_share, 1.0), to[4*BLOOM+3])
+			_tinted(to, BLOOM, v, at+4, v[at+2]/more(f.bloom_share, 1.0), to[4*BLOOM+3])
 			return DOES_BLOOM
 		}
 		fx.SUN_SHAFTS => {
 			if (f.has&HAS_SHAFTS)==0 { return 0 }
-			_put(to, SHAFTS, f.shaft_red, f.shaft_green, f.shaft_blue, to[4*SHAFTS+3])
+			put(to, SHAFTS, f.shaft_red, f.shaft_green, f.shaft_blue, to[4*SHAFTS+3])
 			return DOES_SHAFTS
 		}
 		fx.COLOR_GRADE => {
@@ -451,7 +451,7 @@ fn _effect(to: [f32], kind: int, v: [f32], at: int, view, waves: [f32], f: PostV
 			return DOES_TABLE
 		}
 		fx.POSTERIZE => {
-			to[4*GRADE0+3] = _more(2.0, v[at])
+			to[4*GRADE0+3] = more(2.0, v[at])
 			return DOES_LEVELS
 		}
 		fx.VIGNETTE => {
@@ -462,16 +462,16 @@ fn _effect(to: [f32], kind: int, v: [f32], at: int, view, waves: [f32], f: PostV
 		}
 		fx.GRAIN => {
 			to[4*GAIN+3] = v[at]
-			to[4*FILT+3] = _more(1.0, v[at+1])
+			to[4*FILT+3] = more(1.0, v[at+1])
 			if v[at+2]<0.5 { to[4*PX+3] = 0.0 }
 			return DOES_GRAIN
 		}
 		fx.FADE => {
-			_put(to, FADE, v[at], v[at+1], v[at+2], v[at+3])
+			put(to, FADE, v[at], v[at+1], v[at+2], v[at+3])
 			return DOES_FADE
 		}
 		fx.LETTERBOX => {
-			_put(to, BARS, v[at+1], v[at+2], v[at+3], v[at])
+			put(to, BARS, v[at+1], v[at+2], v[at+3], v[at])
 			return DOES_BARS
 		}
 		fx.LENS_FLARE => {
@@ -493,7 +493,7 @@ fn _effect(to: [f32], kind: int, v: [f32], at: int, view, waves: [f32], f: PostV
 		fx.HEAT_HAZE => {
 			var does = 0
 			if v[at]>1e-4 {
-				_put(to, HAZE, v[at]*f32(f.width)/f32(max(1, f.out_width)), v[at+1], v[at+2], v[at+3])
+				put(to, HAZE, v[at]*f32(f.width)/f32(max(1, f.out_width)), v[at+1], v[at+2], v[at+3])
 				does = DOES_HAZE
 			}
 			if v[at+4]>0.0&&_shocks(to, waves, v[at+4], view, f)>0 { does |= DOES_SHOCK }
@@ -510,13 +510,13 @@ value struct Composed {
 
 // Fills the rows for the effects of a frame, each with its numbers at MOST times its place. All rows are 0 before.
 fn compose(to: [f32], kinds: [int], values, view, waves: [f32], water: Underwater, wet: LensWet, f: PostView) -> Composed {
-	_put(to, FRAME, f.seconds, 0.0, f.jitter_x, f.jitter_y)
-	_put(to, PX, 1.0/f32(f.width), 1.0/f32(f.height), f.flipped ? 1.0 : 0.0, f.seed)
-	_put(to, GRADE0, 0.0, 1.0, 1.0, 8.0)
-	_put(to, GRADE1, 1.0, 1.0, 1.0, 1.0)
-	_put(to, GAMMA, 1.0, 1.0, 1.0, 0.5)
-	_put(to, GAIN, 1.0, 1.0, 1.0, 0.0)
-	_put(to, FILT, f.hdr ? 1.0 : 0.0, f.tone ? 1.0 : 0.0, 1.0, 1.0)
+	put(to, FRAME, f.seconds, 0.0, f.jitter_x, f.jitter_y)
+	put(to, PX, 1.0/f32(f.width), 1.0/f32(f.height), f.flipped ? 1.0 : 0.0, f.seed)
+	put(to, GRADE0, 0.0, 1.0, 1.0, 8.0)
+	put(to, GRADE1, 1.0, 1.0, 1.0, 1.0)
+	put(to, GAMMA, 1.0, 1.0, 1.0, 0.5)
+	put(to, GAIN, 1.0, 1.0, 1.0, 0.0)
+	put(to, FILT, f.hdr ? 1.0 : 0.0, f.tone ? 1.0 : 0.0, 1.0, 1.0)
 	var does = 0
 	var lens = -1
 	var graph = false
@@ -533,25 +533,25 @@ fn compose(to: [f32], kinds: [int], values, view, waves: [f32], water: Underwate
 		does |= DOES_UNDER
 		more++
 		let b = under_budget(f.level)
-		_put(to, UNDER0, water.red, water.green, water.blue, line ? 1.0 : water.blend)
-		_put(to, UNDER1, water.absorption, water.depth, water.distortion*b.distortion, water.scattering*b.scattering)
-		_put(to, UNDER2, b.crossing, b.scattering, f32(b.samples), water.offset)
+		put(to, UNDER0, water.red, water.green, water.blue, line ? 1.0 : water.blend)
+		put(to, UNDER1, water.absorption, water.depth, water.distortion*b.distortion, water.scattering*b.scattering)
+		put(to, UNDER2, b.crossing, b.scattering, f32(b.samples), water.offset)
 		to[4*FRAME+1] = water.crossing*b.crossing
 	}
 	let zoom = f32(f.scene_width)/f32(max(1, f.width))
 	if line {
 		does |= DOES_WATERLINE
-		_put(to, WATERLINE, water.offset, values[lens+13], values[lens+14], values[lens+15])
-		_put(to, WATERLINE+1, values[lens+12]*zoom, values[lens+16], values[lens+10], f.deep ? 1.0 : 0.0)
+		put(to, WATERLINE, water.offset, values[lens+13], values[lens+14], values[lens+15])
+		put(to, WATERLINE+1, values[lens+12]*zoom, values[lens+16], values[lens+10], f.deep ? 1.0 : 0.0)
 		_unseen(to, view, f.deep)
 	}
 	// A dry camera has its whole lens wet; at the surface the part above it.
 	if lens>=0&&(!wet.under||line)&&wet.wetness>0.0&&values[lens]>0.0 {
 		does |= DOES_LENS_WATER
 		more++
-		_put(to, LENS_WATER, values[lens]*wet.wetness, values[lens+1]*zoom, values[lens+2], values[lens+3]*zoom)
-		_put(to, LENS_WATER+1, values[lens+4]*zoom, wet.age, values[lens+6], f32(f.scene_height)*f32(f.width)/(f32(max(1, f.height))*f32(max(1, f.scene_width))))
-		_put(to, LENS_WATER+2, values[lens+7], values[lens+10], values[lens+9], values[lens+8])
+		put(to, LENS_WATER, values[lens]*wet.wetness, values[lens+1]*zoom, values[lens+2], values[lens+3]*zoom)
+		put(to, LENS_WATER+1, values[lens+4]*zoom, wet.age, values[lens+6], f32(f.scene_height)*f32(f.width)/(f32(max(1, f.height))*f32(max(1, f.scene_width))))
+		put(to, LENS_WATER+2, values[lens+7], values[lens+10], values[lens+9], values[lens+8])
 	}
 	if under&&f.level>=fx.MEDIUM&&!graph&&f.depth {
 		does |= DOES_UNDER_DEPTH

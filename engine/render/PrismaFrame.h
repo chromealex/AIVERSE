@@ -77,4 +77,49 @@ struct PrismaMeterSteps {
 };
 void prismaMeterSteps(PrismaMeterSteps& out, const PrismaEffect& exposure, int width, int height, bool flipped, const Prisma::ExposureMeterRegion& region, bool histogram);
 
+// The scene that the passes below read (engine/fledge/post_passes.fdg). Rows are the uniform blocks of their shaders.
+struct PrismaPassView {
+    mat4 viewProj, inverse;
+    float3 camera{};
+    float depthNear = 0, depthFar = 1, seed = 0;
+    int width = 1, height = 1;
+    PrismaQuality quality = PrismaQuality::High;
+    bool flipped = false, orthographic = false, depthZeroToOne = false;
+};
+using PrismaSpaceRows = float[14][4];
+// Ambient occlusion: the smaller buffer, then its use on the scene.
+void prismaCornerRows(PrismaSpaceRows (&rows)[2], const PrismaEffect& e, const PrismaPassView& s);
+// Screen-space reflections; `turn` shifts the rays from frame to frame, `plain`: not weighed, `models`: also on models.
+void prismaMirrorRows(PrismaSpaceRows& rows, const PrismaEffect& e, const PrismaPassView& s, int turn, bool plain, bool models);
+// Ray-traced reflections: with those of the frame before, then on the scene.
+void prismaTracedTogetherRows(PrismaSpaceRows& rows, const PrismaPassView& s, const mat4& before, int width, int height, bool history);
+struct PrismaTraced {
+    float intensity = 1, maxRoughness = 1, fogDensity = 0;
+    int width = 1, height = 1;
+    bool denoised = false, debugInstances = false;
+};
+void prismaTracedRows(PrismaSpaceRows& rows, const PrismaPassView& s, const PrismaTraced& t);
+// Motion vectors; `known`: objects have written their own.
+void prismaMovementRows(float (&rows)[11][4], const PrismaPassView& s, const mat4& before, bool known);
+void prismaShutterRows(float (&rows)[5][4], const PrismaEffect& e, const PrismaPassView& s, bool reactive);
+struct PrismaFocused { bool metricAsked = false, metricUsed = false; };
+PrismaFocused prismaFocusRows(float (&rows)[4][4], const PrismaEffect& e, const PrismaPassView& s, const Prisma::DepthOfFieldOverride* lens);
+struct PrismaTogether {
+    float2 jitter{}, jitterBefore{};
+    int width = 1, height = 1; // of the result
+    bool history = false, reactive = false;
+    bool local = false, phases = false, drawn = false, mapped = false; // MACRO: see post_passes.Together
+};
+void prismaTogetherRows(float (&rows)[13][4], const PrismaEffect& e, const PrismaPassView& s, const mat4& before, const PrismaTogether& t);
+void prismaAdaptRows(float (&rows)[3][4], const PrismaEffect& exposure, bool flipped, float seconds, bool before);
+// Passes that only draw one picture onto another, most of them after the last pass.
+enum class PrismaScreenPass { Copy, SmaaEdges, SmaaWeights, SmaaBlend, Fxaa, FsrLarger, FsrCrisp, Shrink };
+struct PrismaScreenInput {
+    const PrismaEffect* effect = nullptr;
+    int width = 1, height = 1, fromWidth = 1, fromHeight = 1, samplesPerAxis = 1;
+    PrismaQuality quality = PrismaQuality::High;
+    bool flipped = false;
+};
+void prismaScreenRows(PrismaSpaceRows& rows, PrismaScreenPass pass, const PrismaScreenInput& in); // only the first two are used
+
 } // namespace nemi::render

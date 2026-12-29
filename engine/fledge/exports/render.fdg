@@ -76,6 +76,7 @@ use post_chain
 use post_cost
 use post_effects
 use post_frame
+use post_passes
 use post_settings
 use post_volumes
 use probe_grids
@@ -2747,6 +2748,30 @@ fn _post_settings(kind: int, on: bool, least: int, values: [f32], text: str) -> 
 
 @export(nemi_fdg_post_meter_steps) fn post_meter_steps(steps: [int], numbers, v: [f32], s: post_chain.PostSource, r: post_chain.MeterRegion, histogram: bool) -> post_chain.Metered {
 	return post_chain.meter_steps(steps, numbers, v, s, r, histogram)
+}
+
+@export(nemi_fdg_post_corners) fn post_corners(to, v, view: [f32], s: post_passes.PassView) { post_passes.corners(to, v, view, s) }
+
+@export(nemi_fdg_post_mirrors) fn post_mirrors(to, v, view: [f32], s: post_passes.PassView, turn: int, plain, models: bool) { post_passes.mirrors(to, v, view, s, turn, plain, models) }
+
+@export(nemi_fdg_post_traced_together) fn post_traced_together(to, view, before: [f32], s: post_passes.PassView, width, height: int, history: bool) {
+	post_passes.traced_together(to, view, before, s, width, height, history)
+}
+
+@export(nemi_fdg_post_traced_use) fn post_traced_use(to, view: [f32], s: post_passes.PassView, t: post_passes.Traced) { post_passes.traced_use(to, view, s, t) }
+
+@export(nemi_fdg_post_movement) fn post_movement(to, view, before: [f32], s: post_passes.PassView, known: bool) { post_passes.movement(to, view, before, s, known) }
+
+@export(nemi_fdg_post_shutter) fn post_shutter(to, v: [f32], s: post_passes.PassView, covered: bool) { post_passes.shutter(to, v, s, covered) }
+
+@export(nemi_fdg_post_focus) fn post_focus(to, v: [f32], s: post_passes.PassView, l: post_passes.ViewLens) -> post_passes.Focused { return post_passes.focus(to, v, s, l) }
+
+@export(nemi_fdg_post_together) fn post_together(to, v, view, before: [f32], s: post_passes.PassView, t: post_passes.Together) { post_passes.together(to, v, view, before, s, t) }
+
+@export(nemi_fdg_post_adapt) fn post_adapt(to, v: [f32], flipped: bool, seconds: f32, before: bool) { post_passes.adapt(to, v, flipped, seconds, before) }
+
+@export(nemi_fdg_post_screen) fn post_screen(to: [f32], kind: int, v: [f32], width, height, from_width, from_height, level, each: int, flipped: bool) {
+	post_passes.screen(to, kind, v, width, height, from_width, from_height, level, each, flipped)
 }
 
 // The name and the label of each class of devices, then its three sizes and its two times.

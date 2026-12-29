@@ -68,29 +68,10 @@ enum Role { kScene = 0, kAa = 1, kBloomDown = 10, kBloomUp = 20, kTilt0 = 30, kT
            kSsrHitOut = 71, kRtOut = 72, kMacroRasterColor = 73, kMacroReceiverMetadata = 74, kLiveAlternateScene = 75 };   // 2026-11-29 ray-traced reflections
 
 struct SimpleU { float px[4]; float p0[4]; float sun[4]; };
-// Keep the legacy SimpleU field prefix untouched. New camera-linear DoF
-// uniforms are present only in the separate DepthOfField shader program.
-struct DepthOfFieldU {
-    float px[4], p0[4], depthInfo[4], focusInfo[4];
-};
 struct MacroFocusU {float px[4],depthInfo[4],lens[4],focus[4],source[4],plane[4];};
-struct MotionBlurU {
-    float px[4], p0[4], sun[4], depthInfo[4], tapInfo[4];
-};
-struct MotionUniforms {
-    float px[4], p0[4], sun[4];
-    float inv0[4], inv1[4], inv2[4], inv3[4];
-    float prev0[4], prev1[4], prev2[4], prev3[4];
-};
 // Preserve the existing motion UBO prefix and add only temporal subpixel
 // jitter in the canonical fragment shader's last vec4.
-struct TemporalUniforms {
-    float px[4], p0[4], sun[4];
-    float inv0[4], inv1[4], inv2[4], inv3[4];
-    float prev0[4], prev1[4], prev2[4], prev3[4];
-    float jitter[4];
-    float inputPx[4]; // reciprocal native 3D scene resolution
-};
+struct TemporalUniforms { float rows[13][4]; }; // post_passes.together
 struct ReceiverTemporalUniforms {
     TemporalUniforms temporal{};
     macro::ReceiverMotionMappings mappings{};
@@ -2710,12 +2691,10 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // (the scene pass has ended); every pass attaches its own scratch depth.
     const mat4 inverseViewProjFrame = f.viewProj.inverse();
     const float zeroToOne = dev.info().clipDepthZeroToOne ? 1.0f : 0.0f;
-    const auto fillExtra = [&](ExtraU& x, int tw, int th) {
-        put(x.px, 1.0f / float(std::max(tw, 1)), 1.0f / float(std::max(th, 1)), flip, seed);
-        std::memcpy(x.vp0, f.viewProj.m, sizeof f.viewProj.m);
-        std::memcpy(x.ivp0, inverseViewProjFrame.m, sizeof inverseViewProjFrame.m);
-        put(x.cam, f.cameraPos.x, f.cameraPos.y, f.cameraPos.z, zeroToOne);
-    };
+    PrismaPassView passView; // what engine/fledge/post_passes.fdg makes the numbers of these passes from
+    passView.viewProj = f.viewProj, passView.inverse = inverseViewProjFrame, passView.camera = f.cameraPos;
+    passView.depthNear = f.depthNear, passView.depthFar = f.depthFar, passView.seed = seed, passView.width = w, passView.height = h;
+    passView.quality = quality_, passView.flipped = flip > 0.5f, passView.orthographic = f.orthographic, passView.depthZeroToOne = dev.info().clipDepthZeroToOne;
     bool aoEncoded = false, ssrEncoded = false;
     {
         const gfx::TextureHandle depthTex = depthFor(set, w, h);
@@ -2727,37 +2706,18 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             const Target buffer = target(set, kAoBuffer, aw, ah);
             const Target applied = target(set, kAoOut, w, h);
             if (buffer.tex.valid() && applied.tex.valid()) {
-                ExtraU x{};
-                fillExtra(x, aw, ah);
-                put(x.p0, ao->get("radius"), ao->get("intensity"), ao->get("bias"), ao->get("power"));
-                put(x.p1, float(plan.directions), float(plan.steps), ao->get("maxDistance"), ao->get("maxPixels"));
-                put(x.p2, 1.0f / float(w), 1.0f / float(h), 0, 0);
-                draw(set, buffer, pipes_[kAo], &x, sizeof x, {{0, depthTex}});
-                ExtraU a{};
-                fillExtra(a, w, h);
-                put(a.p0, 1.0f / float(aw), 1.0f / float(ah), f.depthNear, f.depthFar);
-                put(a.p1, f.orthographic ? 1.0f : 0.0f, 0, 0, 0);
-                const float* c = ao->color("color");
-                put(a.p2, c[0], c[1], c[2], 0);
+                PrismaSpaceRows rows[2];
+                prismaCornerRows(rows, *ao, passView);
+                draw(set, buffer, pipes_[kAo], rows[0], sizeof rows[0], {{0, depthTex}});
                 const int before = stats_.passes;
-                draw(set, applied, pipes_[kAoApply], &a, sizeof a, {{0, scene.tex}, {1, buffer.tex}, {2, depthTex}});
+                draw(set, applied, pipes_[kAoApply], rows[1], sizeof rows[1], {{0, scene.tex}, {1, buffer.tex}, {2, depthTex}});
                 if (stats_.passes > before) { scene = applied; aoEncoded = true; }
             }
         }
         // SSR uniforms (shared by the SSR composite and the RT hybrid SSR hit pass).
-        const auto fillSsr = [&](ExtraU& x, const PrismaEffect& r) {
-            const SsrPlan plan = ssrPlan(quality_);
-            fillExtra(x, w, h);
-            put(x.p0, r.get("intensity"), r.get("maxDistance"), r.get("thickness"),
-                std::min(r.get("steps"), float(plan.maxSteps)));
-            put(x.p1, r.get("minNormalY"), r.get("fresnel"), r.get("edgeFade"), float(plan.refine));
-            // Ray jitter varies per frame only when the canonical temporal resolve averages it
-            // (thin bright objects then resolve to a smooth reflection); otherwise static.
-            put(x.p2, 1.0f / float(w), 1.0f / float(h), r.get("roughness"),
-                canonicalTemporalRequested() ? float(frame_ % 64) : 0.0f);
-            const float roughCutoff = std::clamp(r.get("roughCutoff"), 0.05f, 1.0f);
-            put(x.p3, std::max(roughCutoff - 0.35f, 0.0f), roughCutoff, std::clamp(r.get("metallicBoost"), 0.0f, 1.0f), 1.0f);
-        };
+        // Rays start differently in each frame only when the canonical temporal resolve averages it
+        // (thin bright objects then resolve to a smooth reflection); otherwise static.
+        const int ssrTurn = canonicalTemporalRequested() ? int(frame_ % 64) : 0;
         // ---- Ray-traced reflections (RtReflections.h): replaces SSR's composite when it runs (no double
         // count: in hybrid mode SSR only feeds the hit image), otherwise SSR runs exactly as before.
         if (const PrismaEffect* rte = find(PrismaType::RayTracedReflections); rte && rte->get("intensity") > 0) {
@@ -2873,11 +2833,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     if (!hit.tex.valid()) hybrid = false;   // SSR anchors missing: full mode (reported below)
                     else {
                         const PrismaEffect ssrDefaults = defaultPrismaEffect(PrismaType::ScreenSpaceReflections);
-                        ExtraU x{};
-                        fillSsr(x, authoredSsr ? *authoredSsr : ssrDefaults);
-                        x.p0[0] = 1.0f;   // the hit image is not scaled: the composite applies the RT weight
+                        // The hit image is not scaled: the composite applies the RT weight.
+                        PrismaSpaceRows x;
+                        prismaMirrorRows(x, authoredSsr ? *authoredSsr : ssrDefaults, passView, ssrTurn, true, true);
                         const int before = stats_.passes;
-                        draw(set, hit, pipes_[kSsrHit], &x, sizeof x, {{0, scene.tex}, {1, depthTex}, {2, surfaceGBuffer_}});
+                        draw(set, hit, pipes_[kSsrHit], x, sizeof x, {{0, scene.tex}, {1, depthTex}, {2, surfaceGBuffer_}});
                         if (stats_.passes > before) ssrHit = hit.tex; else hybrid = false;
                     }
                 }
@@ -3077,26 +3037,20 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 stats_.rtDenoise = denoised;
                 if (!denoised && rte->get("temporal") > 0.5f && !debugInstances && program(kRtTemporal).valid()) {
                     const int next = 1 - v.current;
-                    ExtraU x{};
-                    fillExtra(x, plan.width, plan.height);
-                    std::memcpy(x.vp0, v.previousViewProj.m, sizeof v.previousViewProj.m);   // previous frame
-                    put(x.p0, 1.0f / float(plan.width), 1.0f / float(plan.height), v.valid ? 1.0f : 0.0f, 0.85f);
+                    PrismaSpaceRows x;
+                    prismaTracedTogetherRows(x, passView, v.previousViewProj, plan.width, plan.height, v.valid);
                     const Target dst{v.history[next], plan.width, plan.height, gfx::PixelFormat::RGBA16F};
                     const int before = stats_.passes;
-                    draw(set, dst, pipes_[kRtTemporal], &x, sizeof x,
+                    draw(set, dst, pipes_[kRtTemporal], x, sizeof x,
                          {{0, v.reflection}, {1, v.history[v.current]}, {2, depthTex}});
                     if (stats_.passes > before) { v.current = next; reflection = v.history[next]; temporal = true; }
                 }
                 const Target out = target(set, kRtOut, w, h);
                 if (!out.tex.valid()) return fail("composite target unavailable");
-                ExtraU c{};
-                fillExtra(c, w, h);
-                const float maxRough = view.maxRoughness;
-                put(c.p0, std::clamp(rte->get("intensity"), 0.0f, 1.0f), maxRough, maxRough * 0.75f, view.fogDensity);
-                if (denoised) put(c.p1, 1.0f / float(w), 1.0f / float(h), 1.0f, 0);   // scene-size premultiplied image
-                else put(c.p1, 1.0f / float(plan.width), 1.0f / float(plan.height), 0, debugInstances ? 1.0f : 0.0f);
+                PrismaSpaceRows c;
+                prismaTracedRows(c, passView, {rte->get("intensity"), view.maxRoughness, view.fogDensity, plan.width, plan.height, denoised, debugInstances});
                 const int before = stats_.passes;
-                draw(set, out, pipes_[kRtComposite], &c, sizeof c,
+                draw(set, out, pipes_[kRtComposite], c, sizeof c,
                      {{0, scene.tex}, {1, reflection}, {2, surfaceGBuffer_}, {3, specularWeight_},
                       {4, specularEnvironment_}, {5, depthTex}, {6, v.aux}});
                 if (stats_.passes <= before) return fail("composite draw failed");
@@ -3133,18 +3087,17 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                                     surfaceGBufferW_ == w && surfaceGBufferH_ == h && program(kSsrGbuffer).valid();
             stats_.ssrSurfaceGBuffer = useGbuffer;
             if (reflected.tex.valid()) {
-                ExtraU x{};
-                fillSsr(x, *r);
-                // p3.w = 0: the forward model SSR already reflected the model pixels (PostFrame); the
+                // Not on models: the forward model SSR already reflected the model pixels (PostFrame); the
                 // G-buffer variant then leaves every model pixel to it (no double reflection, no mirror
                 // on skin / cloth) and reflects only what the forward pass cannot (non-model surfaces).
-                if (useGbuffer && f.forwardModelReflections) x.p3[3] = 0.0f;
                 stats_.ssrSkipsModelPixels = useGbuffer && f.forwardModelReflections;
+                PrismaSpaceRows x;
+                prismaMirrorRows(x, *r, passView, ssrTurn, false, !stats_.ssrSkipsModelPixels);
                 const int before = stats_.passes;
                 if (useGbuffer)
-                    draw(set, reflected, pipes_[kSsrGbuffer], &x, sizeof x, {{0, scene.tex}, {1, depthTex}, {2, surfaceGBuffer_}});
+                    draw(set, reflected, pipes_[kSsrGbuffer], x, sizeof x, {{0, scene.tex}, {1, depthTex}, {2, surfaceGBuffer_}});
                 else
-                    draw(set, reflected, pipes_[kSsr], &x, sizeof x, {{0, scene.tex}, {1, depthTex}});
+                    draw(set, reflected, pipes_[kSsr], x, sizeof x, {{0, scene.tex}, {1, depthTex}});
                 if (stats_.passes > before) { scene = reflected; ssrEncoded = true; }
             }
         }
@@ -3294,16 +3247,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             const float dt = exposureView.valid && exposureView.time > 0
                 ? std::clamp(float(timeNow - exposureView.time), 0.0f, 0.1f)
                 : 0.0f;
-            SimpleU adapt{};
-            // px.xy: partial dark adaptation (kExposureAdapt); darkAdaptation 0 = the old full adaptation.
-            put(adapt.px, autoEffect->get("darkAdaptation"), autoEffect->get("darkEV"), flip, 0);
-            put(adapt.p0, dt, autoEffect->get("speedUp"),
-                autoEffect->get("speedDown"), exposureView.valid ? 1.0f : 0.0f);
-            put(adapt.sun, autoEffect->get("keyValue"),
-                autoEffect->get("minEV"), autoEffect->get("maxEV"),
-                autoEffect->get("compensation"));
+            // Partial dark adaptation; darkAdaptation 0 = the old full adaptation.
+            float adapt[3][4];
+            prismaAdaptRows(adapt, *autoEffect, flip > 0.5f, dt, exposureView.valid);
             const Target exposureOutput{nextExposure, 1, 1, gfx::PixelFormat::RGBA16F};
-            draw(set, exposureOutput, pipes_[kExposureAdapt], &adapt, sizeof adapt,
+            draw(set, exposureOutput, pipes_[kExposureAdapt], adapt, sizeof adapt,
                  {{0, source}, {1, exposureView.valid ? prevExposure : black_}});
             exposureView.current = nextIndex;
             exposureView.valid = true;
@@ -3389,14 +3337,8 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         program(kMotionVectors).valid()) {
         velocity=target(set,kMotionVelocity,w,h);
         if (velocity.tex.valid()) {
-            MotionUniforms vectors{};
-            put(vectors.px,1.0f/float(w),1.0f/float(h),flip,0);
-            put(vectors.p0,dev.info().clipDepthZeroToOne?1.0f:0.0f,
-                validVelocity&&!mappedMacroMotion?1.0f:0.0f,0,0);
-            const mat4 inverseViewProj=f.viewProj.inverse();
-            std::memcpy(vectors.inv0,inverseViewProj.m,sizeof inverseViewProj.m);
-            std::memcpy(vectors.prev0,previousReceiverProjection.m,
-                        sizeof previousReceiverProjection.m);
+            float vectors[11][4];
+            prismaMovementRows(vectors, passView, previousReceiverProjection, validVelocity && !mappedMacroMotion);
             gfx::PassDesc pass{};
             pass.colorTarget=velocity.tex;
             pass.depthTarget=scratchDepth; // cannot bind sampled scene depth as attachment
@@ -3406,7 +3348,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             dev.setViewport({0,0,w,h});
             dev.setPipeline(pipes_[kMotionVectors]);
             dev.setVertexBuffer(triangle_);
-            dev.setUniforms(0,&vectors,sizeof vectors);
+            dev.setUniforms(0,vectors,sizeof vectors);
             dev.setTexture(0,scene.tex);
             dev.setTexture(1,sceneDepth);
             dev.setTexture(2,validVelocity?motionView.objectVelocity.texture:black_);
@@ -3423,25 +3365,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         program(kMotionBlur).valid()) {
         const Target blurred=target(set,kMotionColor,w,h);
         if (blurred.tex.valid()) {
-            MotionBlurU blur{};
-            put(blur.px,1.0f/float(w),1.0f/float(h),flip,0);
-            put(blur.p0,motionEffect->get("shutterScale"),
-                motionEffect->get("maxPixels"),
-                motionEffect->get("samples"),motionEffect->get("intensity"));
-            put(blur.sun,motionEffect->get("depthThreshold"),
-                motionEffect->get("reactiveStrength"),
-                motionEffect->get("velocityDilation"),
-                motionEffect->get("depthToleranceMeters"));
-            const bool linearDepth=motionEffect->get("linearDepth")>0.5f &&
-                f.depthFar>f.depthNear+0.001f &&
-                (f.orthographic || f.depthNear>0.0f);
-            put(blur.depthInfo,f.depthNear,f.depthFar,
-                f.orthographic?1.0f:0.0f,linearDepth?1.0f:0.0f);
             // No reactive texture? Keep the historical shutter filter.
             // When supplied, optionally suppress neighboring samples
             // belonging to a different transparency coverage layer.
-            put(blur.tapInfo,validReactive?
-                    motionEffect->get("reactiveTapRejection"):0.0f,0,0,0);
+            float blur[5][4];
+            prismaShutterRows(blur, *motionEffect, passView, validReactive);
             gfx::PassDesc pass{};
             pass.colorTarget=blurred.tex;
             pass.depthTarget=scratchDepth;
@@ -3451,7 +3379,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             dev.setViewport({0,0,w,h});
             dev.setPipeline(pipes_[kMotionBlur]);
             dev.setVertexBuffer(triangle_);
-            dev.setUniforms(0,&blur,sizeof blur);
+            dev.setUniforms(0,blur,sizeof blur);
             dev.setTexture(0,src.tex);
             dev.setTexture(1,velocity.tex);
             dev.setTexture(2,sceneDepth);
@@ -3484,31 +3412,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             const auto scratchDepth = depthFor(set, w, h, true);
             if (sceneDepth.valid() && scratchDepth.valid() &&
                 destination.tex.valid() && src.tex.valid()) {
-                DepthOfFieldU dofU{};
-                put(dofU.px, 1.0f / float(w), 1.0f / float(h), flip, 0);
-                put(dofU.p0, dof->get("focusDepth"),
-                    dof->get("focusRange"), dofMaxBlur,
-                    dof->get("intensity"));
-                // RHI depth uses non-reversed window [0,1] on GL/Metal.
                 // Orthographic bounds may be signed (e.g. -200..1000);
                 // perspective near must be positive to linearize safely.
-                const bool projectionValid =
-                    std::isfinite(f.depthNear) && std::isfinite(f.depthFar) &&
-                    f.depthFar > f.depthNear + 0.0001f &&
-                    (f.orthographic || f.depthNear > 0.0f);
-                const bool metricRequested =
-                    lensOverride || dof->get("metricFocus") > 0.5f;
-                const bool useMetricFocus = metricRequested && projectionValid;
-                dofMetricRequested = metricRequested;
-                put(dofU.depthInfo, f.depthNear, f.depthFar,
-                    f.orthographic ? 1.0f : 0.0f, 0.0f);
-                put(dofU.focusInfo,
-                    lensOverride ? lensDof->second.focusDistance
-                                 : dof->get("focusDistance"),
-                    lensOverride ? lensDof->second.focusRangeMeters
-                                 : dof->get("focusRangeMeters"),
-                    dof->get("occlusionToleranceMeters"),
-                    useMetricFocus ? 1.0f : 0.0f);
+                float dofU[4][4];
+                const PrismaFocused focused = prismaFocusRows(dofU, *dof, passView, lensOverride ? &lensDof->second : nullptr);
+                dofMetricRequested = focused.metricAsked;
                 gfx::PassDesc pass;
                 pass.colorTarget = destination.tex;
                 pass.depthTarget = scratchDepth;
@@ -3518,7 +3426,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 dev.setViewport({0, 0, w, h});
                 dev.setPipeline(pipes_[kDepthOfField]);
                 dev.setVertexBuffer(triangle_);
-                dev.setUniforms(0, &dofU, sizeof dofU);
+                dev.setUniforms(0, dofU, sizeof dofU);
                 dev.setTexture(0, src.tex);
                 dev.setTexture(1, sceneDepth);
                 dev.draw(3);
@@ -3526,7 +3434,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 ++stats_.passes;
                 src = destination;
                 depthOfFieldEncoded = true;
-                dofMetricEncoded = useMetricFocus;
+                dofMetricEncoded = focused.metricUsed;
             }
         }
     }
@@ -3537,9 +3445,6 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     const bool smaaWanted = smaaEffect && program(kSmaaEdge).valid() && program(kSmaaWeight).valid() &&
         program(kSmaaBlend).valid() && smaaTextures();
     if (const PrismaEffect* e = find(PrismaType::Fxaa); !hdrFrame_ && !smaaWanted && e && program(kFxaa).valid()) {
-        SimpleU u{};
-        put(u.px, 1.0f / float(w), 1.0f / float(h), flip, 0);
-        put(u.p0, e->get("subpixel"), 0, 0, 0);
         const Target fxaaInput = src;
         const Target fxaaOutput = target(set, kAa, w, h);
         // Do not substitute a failed/invalid render target as the next
@@ -3549,7 +3454,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             // NEMI_PRISMA_GRAPH_FXAA=1: the same pass through the compiled graph.
             const PrismaStep step{kFxaa, kAa, w, h, PrismaStep::kSource, PrismaStep::kNone};
             float numbers[1][20] = {};
-            std::memcpy(numbers[0], &u, sizeof u);
+            PrismaSpaceRows rows;
+            prismaScreenRows(rows, PrismaScreenPass::Fxaa, {e, w, h, w, h, 1, quality_, flip > 0.5f});
+            std::memcpy(numbers[0], rows, 2 * sizeof rows[0]);
             const int before = stats_.passes;
             runSteps(set, fxaaInput, std::span(&step, 1), numbers, kAa, prismaOptIn("NEMI_PRISMA_GRAPH_FXAA"));
             fxaaEncoded = stats_.passes > before;
@@ -3745,23 +3652,12 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             const auto encodeResolve=[&](bool local)->bool{
                 useHistory=local?(history.valid&&previousValid&&history.receiverValid&&mappedSources>0):
                     (canUseHistory&&canonicalCompatible&&!(triangleRequested&&f.macroTemporal.involved()));
-                put(uniforms.px,1.0f/float(outW),1.0f/float(outH),flip,local&&nativeJitterNow?1.f:0.f);
                 // Mixed-owner spatial sharpening is not provenance-safe.
-                put(uniforms.inputPx,1.0f/float(w),1.0f/float(h),
-                    local?0.f:temporalEffect->get("reconstructionSharpness"),
-                    local?(stats_.macroReceiverMrtEncoded?1.f:0.f):
-                        (useHistory&&mappedMacroMotion?1.f:0.f));
-                put(uniforms.p0,dev.info().clipDepthZeroToOne?1.0f:0.0f,
-                    useHistory?1.0f:0.0f,temporalEffect->get("historyWeight"),
-                    temporalEffect->get("reactiveStrength"));
-                put(uniforms.sun,temporalEffect->get("depthThreshold"),
-                    temporalEffect->get("motionScale"),validReactive?1.0f:0.0f,
-                    temporalEffect->get("historyConfidence"));
-                put(uniforms.jitter,history.currentJitterUv.x,history.currentJitterUv.y,
-                    history.previousJitterUv.x,history.previousJitterUv.y);
-                const mat4 inverseViewProj=f.viewProj.inverse();
-                std::memcpy(uniforms.inv0,inverseViewProj.m,sizeof inverseViewProj.m);
-                std::memcpy(uniforms.prev0,previousReceiverProjection.m,sizeof previousReceiverProjection.m);
+                PrismaTogether both;
+                both.jitter=history.currentJitterUv;both.jitterBefore=history.previousJitterUv;
+                both.width=outW;both.height=outH;both.history=useHistory;both.reactive=validReactive;
+                both.local=local;both.phases=nativeJitterNow;both.drawn=stats_.macroReceiverMrtEncoded;both.mapped=mappedMacroMotion;
+                prismaTogetherRows(uniforms.rows,*temporalEffect,passView,previousReceiverProjection,both);
                 if(local){
                     gfx::RenderTargetPassDesc pass;
                     pass.colorCount=1;pass.colors[0].texture=targetHistory;
@@ -4166,10 +4062,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             const Target resolved=target(set,kMacroRasterColor,outW,outH);
             const auto scratch=depthFor(set,outW,outH,true);
             if(resolved.tex.valid()&&resolved.tex!=src.tex&&scratch.valid()){
-                ExtraU box{};
-                put(box.px,1.f/float(outW),1.f/float(outH),flip,0);
-                put(box.p0,float(outW),float(outH),float(rasterPlan.samplesPerAxis),0);
-                draw(set,resolved,pipes_[kMacroBoxResolve],&box,sizeof box,{{0,src.tex}});
+                PrismaSpaceRows box={};
+                prismaScreenRows(box,PrismaScreenPass::Shrink,{nullptr,outW,outH,w,h,int(rasterPlan.samplesPerAxis),quality_,flip>0.5f});
+                draw(set,resolved,pipes_[kMacroBoxResolve],box,sizeof box,{{0,src.tex}});
                 if(dev.gpuHealthy()){src=resolved;stats_.macroRasterResolved=true;}
             }
         }
@@ -4395,48 +4290,41 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         }
         ++stats_.passes;
     };
+    PrismaSpaceRows post = {};
+    const auto postRows = [&](PrismaScreenPass pass, const PrismaEffect* e, int width, int height) -> const void* {
+        prismaScreenRows(post, pass, {e, width, height, compW, compH, 1, quality_, flip > 0.5f});
+        return post;
+    };
     if (smaaRun) {
         --postStages;
         const Target edges = ldrTarget(set, kSmaaEdges, compW, compH);
         const Target weights = ldrTarget(set, kSmaaWeights, compW, compH);
         if (edges.tex.valid() && weights.tex.valid()) {
-            ExtraU e{};
-            put(e.px, 1.0f / float(compW), 1.0f / float(compH), flip, 0);
-            put(e.p0, smaaEffect->get("threshold"), 0, 0, 0);
-            draw(set, edges, pipes_[kSmaaEdge], &e, sizeof e, {{0, cur.tex}});
-            ExtraU wgt{};
-            put(wgt.px, 1.0f / float(compW), 1.0f / float(compH), flip, 0);
-            put(wgt.p0, std::min(std::round(smaaEffect->get("searchSteps")), float(smaaSearchSteps(quality_))),
-                smaaEffect->get("cornerRounding"), 0, 0);
-            draw(set, weights, pipes_[kSmaaWeight], &wgt, sizeof wgt,
+            draw(set, edges, pipes_[kSmaaEdge], postRows(PrismaScreenPass::SmaaEdges, smaaEffect, compW, compH), sizeof post, {{0, cur.tex}});
+            draw(set, weights, pipes_[kSmaaWeight], postRows(PrismaScreenPass::SmaaWeights, smaaEffect, compW, compH), sizeof post,
                  {{0, edges.tex}, {1, smaaArea_}, {2, smaaSearch_}});
-            ExtraU b{};
-            put(b.px, 1.0f / float(compW), 1.0f / float(compH), flip, 0);
+            const void* b = postRows(PrismaScreenPass::SmaaBlend, nullptr, compW, compH);
             if (postStages == 0) {
-                finalDraw(pipes_[kSmaaBlend], &b, sizeof b, {{0, cur.tex}, {1, weights.tex}});
+                finalDraw(pipes_[kSmaaBlend], b, sizeof post, {{0, cur.tex}, {1, weights.tex}});
             } else {
                 const Target next = nextLdr(compW, compH);
-                draw(set, next, pipes_[kSmaaBlend], &b, sizeof b, {{0, cur.tex}, {1, weights.tex}});
+                draw(set, next, pipes_[kSmaaBlend], b, sizeof post, {{0, cur.tex}, {1, weights.tex}});
                 if (next.tex.valid()) cur = next;
             }
             smaaEncoded = true;
         } else if (postStages == 0) {
             // Lost the SMAA targets: still present the composite.
-            SimpleU copy{};
-            put(copy.px, 1.0f / float(compW), 1.0f / float(compH), flip, 0);
-            finalDraw(pipes_[kDown], &copy, sizeof copy, {{0, cur.tex}});
+            finalDraw(pipes_[kDown], postRows(PrismaScreenPass::Copy, nullptr, compW, compH), sizeof(SimpleU), {{0, cur.tex}});
         }
     }
     if (aaAfter) {
         --postStages;
-        SimpleU au{};
-        put(au.px, 1.0f / float(compW), 1.0f / float(compH), flip, 0);
-        put(au.p0, finalAa->get("subpixel"), 0, 0, 0);
+        const void* au = postRows(PrismaScreenPass::Fxaa, finalAa, compW, compH);
         if (postStages == 0) {
-            finalDraw(pipes_[kFxaa], &au, sizeof au, {{0, cur.tex}});
+            finalDraw(pipes_[kFxaa], au, sizeof(SimpleU), {{0, cur.tex}});
         } else {
             const Target next = nextLdr(compW, compH);
-            draw(set, next, pipes_[kFxaa], &au, sizeof au, {{0, cur.tex}});
+            draw(set, next, pipes_[kFxaa], au, sizeof(SimpleU), {{0, cur.tex}});
             if (next.tex.valid()) cur = next;
         }
         fxaaEncoded = true;
@@ -4445,19 +4333,13 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         --postStages;
         const Target upscaled = ldrTarget(set, kFsrOut, outW, outH);
         const PrismaEffect* fsr = find(PrismaType::Fsr);
-        ExtraU easu{};
-        put(easu.px, 1.0f / float(outW), 1.0f / float(outH), flip, 0);
-        put(easu.p0, float(compW), float(compH), float(outW), float(outH));
-        ExtraU rcas{};
-        put(rcas.px, 1.0f / float(outW), 1.0f / float(outH), flip, 0);
-        // Authored 0..1 sharpness -> RCAS stops (0 = maximum, 2 = soft).
-        put(rcas.p0, std::exp2(-(1.0f - std::clamp(fsr->get("sharpness"), 0.0f, 1.0f)) * 2.0f), 0, 0, 0);
+        const void* easu = postRows(PrismaScreenPass::FsrLarger, fsr, outW, outH);
         if (upscaled.tex.valid()) {
-            draw(set, upscaled, pipes_[kFsrEasu], &easu, sizeof easu, {{0, cur.tex}});
-            finalDraw(pipes_[kFsrRcas], &rcas, sizeof rcas, {{0, upscaled.tex}});
+            draw(set, upscaled, pipes_[kFsrEasu], easu, sizeof post, {{0, cur.tex}});
+            finalDraw(pipes_[kFsrRcas], postRows(PrismaScreenPass::FsrCrisp, fsr, outW, outH), sizeof post, {{0, upscaled.tex}});
             fsrEncoded = true;
         } else {
-            finalDraw(pipes_[kFsrEasu], &easu, sizeof easu, {{0, cur.tex}});
+            finalDraw(pipes_[kFsrEasu], easu, sizeof post, {{0, cur.tex}});
             fsrEncoded = true;
         }
     }
