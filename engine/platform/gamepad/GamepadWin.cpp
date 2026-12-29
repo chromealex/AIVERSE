@@ -15,7 +15,7 @@ void pollGamepadBackend(GamepadState (&pads)[kMaxGamepads]) {
     const Memory memory;
     const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     bool buttons[kMaxGamepads][16] = {};
-    float axes[kMaxGamepads][std::size(GamepadState{}.axes)];
+    float axes[kMaxGamepads][std::extent_v<decltype(GamepadState::axes)>];
     int known = 0;
     for (int i = 0; i < kMaxGamepads; ++i) known |= int(pads[i].connected) << i;
     const int there = nemi_system_fdg_xinput_poll({row, 10}, known, now, {buttons[0], sizeof buttons}, {axes[0], int64_t(sizeof axes / sizeof(float))});

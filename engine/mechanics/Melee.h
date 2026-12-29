@@ -11,7 +11,7 @@
 #include <vector>
 namespace nemi::lib::mechanics {
 enum class AttackPhase {Idle,Windup,Active,Recovery};
-struct AttackDef {int64_t id=0;uint32_t windup=6,active=4,recovery=12,cancelFrom=10,bufferTicks=8;std::vector<int64_t> combos;};
+struct AttackDef {int64_t id=0;uint32_t windup=6,active=4,recovery=12,cancelFrom=10,bufferTicks=8;std::vector<int64_t> combos{};};
 using AttackSet=std::map<int64_t,AttackDef>;
 struct MeleeState {int64_t attack=0,queued=0;uint32_t started=0,queuedAt=0,lastTick=0;bool initialized=false;std::vector<int64_t> hitTargets;bool operator==(const MeleeState&)const=default;};
 namespace detail {

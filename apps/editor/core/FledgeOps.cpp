@@ -4,9 +4,12 @@
 #include "BuildingBridgeOps.h"
 #include "DataOps.h"
 #include "DocumentLightIdentity.h"
+#include "FieldOps.h"
 #include "FxOps.h"
 #include "HeatOps.h"
 #include "LensOps.h"
+#include "LocalizationOps.h"
+#include "ModelingOps.h"
 #include "MotionDirectorOps.h"
 #include "NativeBuildOps.h"
 #include "NeuralModelOps.h"
@@ -15,9 +18,12 @@
 #include "PackageTool.h"
 #include "PortOps.h"
 #include "RaidOps.h"
+#include "RouteOps.h"
 #include "SoundGenOps.h"
 #include "StudioPlugin.h"
+#include "TileOps.h"
 #include "UiOps.h"
+#include "WaterOps.h"
 #include "apps/editor/fledge/EditorOps.h"
 
 #include <algorithm>
@@ -114,9 +120,15 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = overlayAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = raidAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = heatAnswer(what, with)) return *std::move(answer);
+    if (auto answer = languageAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = modelAnswer(ws, what, with)) return *std::move(answer);
 #ifdef NEMI_MOTION_DIRECTOR
     if (auto answer = motionAnswer(ws, what, with)) return *std::move(answer);
 #endif
+    if (auto answer = fieldAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = routeAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = tileAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = waterAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = buildingAnswer(ws, what, with)) return *std::move(answer);
     return askScript(ws, what, with);
 }
@@ -183,6 +195,7 @@ void changeMap(Workspace& ws, const Json& step) {
         return;
     }
     ws.map.beginEdit();
+    for (const auto& named : step["ids"].items()) ws.map.data.entities.at(size_t(named[size_t(0)].integer())).id = named[size_t(1)].str(); // those that had none
     put(ws.map.data.extra);
     ws.map.touched();
 }
@@ -196,8 +209,8 @@ void tell(Workspace& ws, const Json& step) {
     if (kind == "fx") change.kind = Change::Fx;
     if (kind == "project") change.kind = Change::Project;
     if (kind == "rules") change.kind = Change::Rules;
-    if (kind == "map") change.kind = Change::Map;
-    else if (step.has("map")) {
+    if (kind == "map" || step.has("map")) change.kind = Change::Map;
+    if (step["cells"].size() == 4) {
         const auto at = [&step](size_t i) { return int(step["cells"][i].integer()); };
         change = {Change::Cells, at(0), at(1), at(2), at(3), -1, note};
     }
@@ -230,8 +243,9 @@ Json around(Workspace& ws, const std::string& needs, Json& params, std::string& 
         else if (need == "map.size") out.set(need, Json::parse("[" + std::to_string(ws.map.data.w) + "," + std::to_string(ws.map.data.h) + "]"));
         else if (need == "map.world") out.set(need, Json::fromBool(ws.map.data.worldSpace));
         else if (need == "stamp") out.set(need, newLightStamp());
+        else if (need == "map.entities") out.set(need, mapEntities(ws));
         else if (need.starts_with("map.")) out.set(need, ws.map.data.extra[need.substr(4)]);
-        else if (!open || need == "simulation") continue;
+        else if (!open || need == "simulation" || need == "window") continue;
         else if (need.starts_with("text:")) out.set(need, projectAnswer(ws, "texts", Json::parse("[" + Json::string(need.substr(5)).dump(-1) + "]"))->items()[0]);
         else if (need == "unsaved") out.set(need, Json::fromBool(ws.project.manifestDirty));
         else if (need == "game.types") out.set(need, balanceTypes(ws));
@@ -253,7 +267,7 @@ Json make(Workspace& ws, const Json& step, const Json& params) {
     if (step.has("background")) inBackground(ws, step.getStr("background"), step);
     if (step.has("save")) save(ws, step);
     if (step.has("write")) writeProjectText(ws, step.getStr("write"), step.has("from") ? params.getStr(step.getStr("from")) : step.getStr("text"));
-    if (step.has("publish")) publishProjectTexts(ws, step["publish"], step.getStr("lock"));
+    if (step.has("publish")) publishProjectTexts(ws, step["publish"], step.getStr("lock"), step["still"]);
     if (step.has("remove")) removeProjectFile(ws, step.getStr("remove"));
     if (step.has("map")) changeMap(ws, step);
     if (step.has("log")) ws.log("mcp", step.getStr("log"));
@@ -288,7 +302,7 @@ void registerFledgeOps(Workspace& ws, const char* group) {
             tell(ws, step);
             return out;
         };
-        Workspace::Op made{std::move(op.name), std::move(op.about), Json::parse(op.schema), run, false};
+        Workspace::Op made{std::move(op.name), std::move(op.about), Json::parse(op.schema), run, op.needs == "window"};
         if (op.needs.starts_with("simulation")) registerNativeSimulationCheck(ws, std::move(made));
         else ws.registerOp(std::move(made));
     }

@@ -66,7 +66,9 @@ GroundHoles groundHoles(const GroundSquares& s, std::span<const int64_t> shafts,
     constexpr const char* why[] = {"", "Caverns terrain cut work budget", "Caverns terrain cut triangle budget", "Caverns entrance polygon triangulation"};
     const float* at = made.ptr + 3;
     const auto count = size_t(made.ptr[2]);
-    GroundHoles out{.refused = int(made.ptr[1]), .why = why[int(made.ptr[0])]};
+    GroundHoles out;
+    out.refused = int(made.ptr[1]);
+    out.why = why[int(made.ptr[0])];
     out.squares.assign(at, at + count);
     out.counts.assign(at + count, at + 2 * count);
     out.triangles.assign(at + 2 * count, static_cast<const float*>(made.ptr + made.len));

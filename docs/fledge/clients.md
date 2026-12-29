@@ -17,7 +17,8 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | The gamepad that plays like a mouse: cursor, what it holds on to, buttons and pairs of buttons | `engine/fledge/pad_cursor.fdg`, called through `engine/fledge/PadCursor.h` | Code in `apps/client/ClientGamepad.cpp` |
 | Files of saved and recorded matches, and a recorded way of the camera that a PULSE run plays again | `engine/fledge/{match_file,pulse_route}.fdg`, called through `engine/fledge/ClientFiles.h` | Their readers and writers in `apps/client/MatchFiles.h` and `ClientPulseRoute.h` |
 | The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
-| The demo `anatomy-fps-spas`: 28 pictures, 23 sounds, its weapons, the machine and the spider, what is left after a hit, the yard, how surfaces look; how people and machines limp, fall and walk, their bodies for the physics, shots, grenades, blood and pieces, the weapons in the hands; bodies cut into zones, wounds in the skin, what breaks, the light of the yard | `demos/anatomy-fps-spas/fledge/*.fdg`, called through `Drawn.h`, `Called.h` and `JointMoves.h` of the demo | The code that made them in `Schism*Textures.h`, `SofArenaTextures.h`, `SpasAudioSynths.h`, `OrganicGore*.h`, `ArchetypeRigBuilders.h`, `Weapon*.h`, `SofArena*.h`, `VividEnemyPose.h`, `VividWoundMeshBrush.h` and in the headers that now call it |
+| Pictures and measurements of fire and smoke | `examples/spectrafx/flame_pictures.fdg` | `examples/spectrafx/functional_*.cpp`, thirteen programs |
+| The demo `anatomy-fps-spas`: 28 pictures, 23 sounds, its weapons, the machine and the spider, what is left after a hit, the yard, how surfaces look; how people and machines limp, fall and walk, their bodies for the physics, shots, grenades, blood and pieces, the weapons in the hands; bodies cut into zones, wounds in the skin, what breaks, the light of the yard; what a hit does to who was hit, the rules of the yard, the lines and marks on the screen | `demos/anatomy-fps-spas/fledge/*.fdg`, called through `Drawn.h`, `Called.h` and `JointMoves.h` of the demo | The code that made them in `Schism*Textures.h`, `SofArenaTextures.h`, `SpasAudioSynths.h`, `OrganicGore*.h`, `ArchetypeRigBuilders.h`, `Weapon*.h`, `SofArena*.h`, `VividEnemyPose.h`, `VividWoundMeshBrush.h` and in the headers that now call it |
 | The small web demos: the pictures of 11 scenes of `mechanics520` and of nine other demos as lists of solids, their round shapes and paved place, the ground with its hills and colours; the metal plate of `sprite-grid` with its painted picture; colours, clumps and the far wood of `ecology` and `grown-trees`; hands, rays, panels and phone pictures of `xr-room` | `demos/shared/fledge/*.fdg`, drawn by `demos/shared/{Shapes,ShapeView,Stage}.h` | The drawing code of `demos/mechanics520/*.cpp` and of the `View.cpp` of each demo, the shapes in `ShapeView.h`, the ground in `Stage.h`, the same parts of `sprite-grid`, `ecology`, `grown-trees`, `xr-room` |
 | The examples of breaking things: two buildings in parts with their joints, a car, a stone gate, what the player shoots at, the picture around them | `examples/destruction/fledge/*.fdg`, called by `building_demo.cpp` and `gate_demo.cpp` | The same in these two programs |
 | The players without a person that load a city server, the times of its steps and the texts about a run | `engine/fledge/city_load.fdg`, called through `engine/fledge/CityLoad.h` | The same in `apps/city/main.cpp` |
@@ -27,6 +28,9 @@ Code: `apps/client`, `apps/actor`, `games`, `examples`, `demos` and their Lua. R
 | The ZIP that the page of `examples/ui-sprites` gives | `engine/fledge/zip_store.fdg` | The same in `examples/ui-sprites/generator.cpp` |
 | The settings of a place that its server reads from the scene, and how much it sends | `engine/fledge/place_config.fdg`, called through `engine/fledge/PlaceSettings.h` | The same in `apps/place/PlaceServer.cpp` |
 | What a player can do at the doors of a city with an economy: the nearest door, titles and deals | `engine/fledge/city_deals.fdg`, called through `engine/fledge/CityDeals.h` | The same in `apps/client/ClientCommerce.cpp` |
+| Online play in the client: the file with the player's name, rows of queues, rooms and seats, who may start; clocks | `engine/fledge/lobby.fdg`, called through `engine/fledge/Lobby.h` | The same in `apps/client/{Lobby,ClientUi}.cpp` |
+| Which models a map needs before its first picture, the order of the others, how far the loading is | `engine/fledge/load_plan.fdg`, called through `engine/fledge/LoadPlan.h` | The same in `apps/client/ClientLoading.cpp` |
+| The picture of the forest that `nemi_evolve_forest_demo --svg` writes | `engine/fledge/ecology_page.fdg` | The same in `EvolveForestDemo.cpp` |
 
 ## View scripts
 
@@ -153,7 +157,7 @@ the materials. `Drawn.cpp` turns what comes back into models, pictures and sound
   vector were both drawn, so with GCC its sparks and drops flew elsewhere; with Clang they are the same.
 - An ask for the corners, triangles or parts of a thing makes it anew, as only one array comes back from a call.
 - `fledge_anatomy` checks sizes, order of corners, the mean of pictures and sounds, and sums over poses, bodies, ways, what flies, shots, the
-  weapons in the hands, cuts, wounds and what breaks.
+  weapons in the hands, cuts, wounds, what breaks, what a hit does, and the lines on the screen.
 
 | Milliseconds, once at the start, x64, Release | C++ before | Fledge |
 | --- | --- | --- |
@@ -179,10 +183,22 @@ the materials. `Drawn.cpp` turns what comes back into models, pictures and sound
 
 What is still slower there is the call itself, 0.03 to 0.05 a call: light calls (Fledge PR 87) take that away. A frame has some dozens of them.
 
-Still C++: how ragdolls and shards are bound to the physics, the panel, presets, who appears where and the scripted runs.
+- `hurt.fdg` has what follows a hit (limping, falling, how much comes off and how fast), `rules.fdg` the presets, free places, sounds of a knock
+  and how things break, `frames.fdg` the matrices of what flies or lies, `screen.fdg` all lists of names, the lines of the panel and the marks in
+  the middle of the screen. A line begins with a letter for its colour; `SpasDemoHud.h` only draws them.
+- 480 drops and sparks of a frame take 8.3 microseconds, before 10.1.
+- Kept as it was: joints whose name contains "ear" belong to the head, and so does "body.forearm.L" of the body without a model file.
+
+Still C++: how ragdolls and shards are bound to the physics, the buttons of the panel, who appears, and the scripted runs.
 
 The JSON files that the demo has inside itself come from the repository when CMake runs (`demos/anatomy-fps-spas/Presets.cmake`), no copy of
 them is in the code any more. For a start without files beside the program the style of the buildings is now the one it has with them.
+
+## Pictures of fire and smoke
+
+`examples/spectrafx/flame_pictures.fdg` is one program for the thirteen that were there in C++: pictures, documents and measurements of the
+fields of fire and smoke, over the modules `flame_*` of the engine themselves. `tools/fledge/run.py` starts a program that uses modules of the
+engine. All pictures, documents and numbers are those of the C++ programs. They take as long, up to a fifth more or less.
 
 ## Place servers
 

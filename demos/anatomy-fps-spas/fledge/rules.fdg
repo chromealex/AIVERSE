@@ -1,0 +1,104 @@
+// The settings of the demo: what the presets change, where targets appear, how things sound that fall, and what is said about it.
+use math
+use yard
+
+const TACTICAL = 0
+const FLESH = 1
+
+// How hard it is that parts come off and burst, and how wide wounds are, in thousandths; how many pieces a zone gives; how much flesh flies
+value struct AnatomyPreset {
+	sever, burst, wound, pieces: int
+	rich: f32
+	bursts: bool
+}
+
+fn preset(kind: int) -> AnatomyPreset {
+	return match kind {
+		TACTICAL => AnatomyPreset { sever: 1350, burst: 2000, wound: 850, pieces: 2, rich: 0.2, bursts: false }
+		FLESH => AnatomyPreset { sever: 1050, burst: 1300, wound: 1350, pieces: 3, rich: 0.55, bursts: true }
+		_ => AnatomyPreset { sever: 1000, burst: 1000, wound: 1150, pieces: 3, rich: 0.85, bursts: true }
+	}
+}
+
+// Where someone can appear: the first three in front, four behind them, and one between
+let _SPOT_X: [f32] = [0.0, -2.4, 2.4, -2.6, 0.0, 2.6, 0.0, 0.0]
+let _SPOT_Z: [f32] = [0.8, 2.2, 2.2, 8.2, 8.8, 8.2, 5.6, 3.6]
+
+// The next free one from `next` on. `others`: x, y, z of those who are there and how much room each needs
+fn spot(next: int, others: [f32]) -> yard.AnatomySpot {
+	let n = len(_SPOT_X)
+	for k in 0..n {
+		let at = (next+k)%n
+		let there = _place(at)
+		if _free(vec3(there.x, 0.0, there.z), others) { return there }
+	}
+	return _place(next%n)
+}
+
+fn _place(at: int) -> yard.AnatomySpot { return yard.AnatomySpot { x: f32(_SPOT_X[at]), z: f32(_SPOT_Z[at]) } }
+
+fn _free(at: vec3, others: [f32]) -> bool {
+	for i in 0..len(others)/4 {
+		let d = vec3(others[i*4], others[i*4+1], others[i*4+2])-at
+		if sqrt(dot(d, d))<others[i*4+3] { return false }
+	}
+	return true
+}
+
+const FLESH_STUFF = 0 // of what something is
+const GLASS = 1
+const CONCRETE = 2
+const METAL = 3
+
+value struct AnatomyKnock {
+	loud, high: f32 // how loud, and how much higher than the sound is
+}
+
+fn knock_sound(stuff: int) -> str {
+	return match stuff {
+		GLASS => "glass_shatter"
+		CONCRETE => "concrete_fracture"
+		METAL => "ricochet"
+		_ => "limb_thud"
+	}
+}
+
+fn knock(stuff: int, speed: f32) -> AnatomyKnock {
+	let loud: f32 = math.clamp(speed*0.14, 0.28, 0.88)
+	return match stuff {
+		GLASS => AnatomyKnock { loud: loud*0.65, high: 1.22 }
+		CONCRETE => AnatomyKnock { loud: loud*0.6, high: 1.05 }
+		METAL => AnatomyKnock { loud: loud*0.75, high: 0.85 }
+		_ => AnatomyKnock { loud: loud*0.7, high: 1.0 }
+	}
+}
+
+// How a pane or a wall breaks that is hit; `depth`: how often it broke before
+value struct AnatomyBreak {
+	count, rings, spokes: int
+	jitter, share, reach, rim: f32
+}
+
+fn breaks(glass: bool, depth: int) -> AnatomyBreak {
+	if glass { return AnatomyBreak { count: 0, rings: 3, spokes: 8, jitter: 0.22, share: 0.0, reach: 0.0, rim: 0.06 } }
+	return AnatomyBreak { count: depth==0 ? 12 : 6, rings: 0, spokes: 0, jitter: 0.0, share: 0.72, reach: 0.48, rim: 0.12 }
+}
+
+// The names of zones that were hit, after those said before, as long as there is room
+fn zones_said(before, names: str) -> str {
+	var out = before
+	for name in split(names, "\n") {
+		if len(out)>=44 { break }
+		if contains(out, name) { continue }
+		out = out=="" ? name : out+", "+name
+	}
+	return out
+}
+
+test "settings" {
+	assert(!preset(TACTICAL).bursts&&preset(2).rich>preset(FLESH).rich)
+	let none: [f32] = []
+	assert(spot(9, none).x==_SPOT_X[1]&&spot(0, [0.0, 0.0, 0.8, 2.1]).x==-2.4)
+	assert(knock_sound(METAL)=="ricochet"&&knock(GLASS, 100.0).loud<0.6&&breaks(false, 1).count==6)
+	assert(zones_said("head", "head\nspine_03")=="head, spine_03")
+}

@@ -604,7 +604,7 @@ static void together() {
             if (!set.frame.maps[size_t(l)].valid()) continue;
             LocalShadowBounds one;
             if (set.projections[size_t(l)].projectBounds(boxes[b], one) != LocalShadowCoverage::Intersects) continue;
-            if (at == found.size() || found[at].box != b || found[at].layer != l || found[at].minX != one.minX ||
+            if (at == found.size() || found[at].box != int32_t(b) || found[at].layer != l || found[at].minX != one.minX ||
                 found[at].maxY != one.maxY) { failed = 1; std::puts("FAIL boxes together"); return; }
             ++at;
         }
