@@ -2,6 +2,7 @@
 
 Earlier stages of this part are in [world.md](world.md). Times are microseconds with gcc on Linux, the C++ before and now.
 
+- [Voxel mobs](../agent-handoffs/fledge-actors-voxel-mobs.md) use the player motor with their own height and speed. Spawn checks and best-first paths read resident blocks and light. The roster owns all saved state.
 - Who owns what in the regions of the world (`region_book.fdg`) is the same to the bit: random things that come, go and move, transactions, saves,
   changes since a revision (`tests/fledge/region_book.cpp`). The rows lie in three lists of `RegionEntityLedger`, so a copy of a World copies lists and
   not trees: 10,000 things come in 1164 instead of 2987, a copy takes 25 instead of 953, 1000 things move in 135 instead of 597.

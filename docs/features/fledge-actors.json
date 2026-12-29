@@ -3,6 +3,11 @@
   "id": "fledge-actors",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/voxel_player.fdg",
+    "engine/fledge/game/voxel_nav.fdg",
+    "engine/fledge/game/voxel_mobs.fdg",
+    "tests/fledge/modules/voxel_mobs_test.fdg",
+    "docs/agent-handoffs/fledge-actors-voxel-mobs.md",
     "docs/agent-handoffs/fledge-actors-ledger-switch.md",
     "docs/fledge/actors.md",
     "docs/qa/roadmap-2026-12-03.md",

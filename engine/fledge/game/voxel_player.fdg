@@ -41,15 +41,19 @@ fn dark(time: u64, day: int) -> int {
 }
 
 fn _v(x, y, z: n.Num) -> vec.V3 = vec.V3 { x, y, z }
-fn _box(p: vec.V3) -> [n.Num] {
+fn _box(p: vec.V3, height: n.Num) -> [n.Num] {
 	let r = n.ratio(3,10)
-	return [p.x-r, p.y, p.z-r, p.x+r, p.y+n.ratio(18,10), p.z+r]
+	return [p.x-r, p.y, p.z-r, p.x+r, p.y+height, p.z+r]
 }
 
-fn _sweep(c: Cells, p: vec.V3, by: [n.Num]) -> int = query.go(_box(p), by, n.of(16), c.solid)
-fn _ground(c: Cells, p: vec.V3, depth: n.Num) -> bool = (_sweep(c, p, [n.zero(), -depth, n.zero()])&2)!=0
+fn sweep_body(c: Cells, height: n.Num, p: vec.V3, by: [n.Num]) -> int = query.go(_box(p, height), by, n.of(16), c.solid)
+fn _ground(c: Cells, height: n.Num, p: vec.V3, depth: n.Num) -> bool = (sweep_body(c, height, p, [n.zero(), -depth, n.zero()])&2)!=0
 
 fn move(p: Body, input: Input, c: Cells, dt: n.Num) {
+	move_with_motor(p, input, c, dt, n.ratio(43,10), n.ratio(18,10))
+}
+
+fn move_with_motor(p: Body, input: Input, c: Cells, dt, walk, height: n.Num) {
 	let zero = n.zero()
 	let one = n.one()
 	p.yaw = input.yaw
@@ -66,7 +70,7 @@ fn move(p: Body, input: Input, c: Cells, dt: n.Num) {
 	if vec.square(wish)>one { wish = wish/vec.length(wish) }
 	let sneak = (input.buttons&2)!=0
 	let jump = (input.buttons&1)!=0
-	var speed = (input.buttons&4)!=0 ? n.ratio(56,10) : n.ratio(43,10)
+	var speed = (input.buttons&4)!=0 ? n.ratio(56,10) : walk
 	if sneak { speed = speed*n.ratio(3,10) }
 	if p.in_fluid { speed = speed*n.ratio(6,10) }
 	let was = p.grounded
@@ -81,18 +85,18 @@ fn move(p: Body, input: Input, c: Cells, dt: n.Num) {
 	let velocity = _v(wish.x*speed, vy, wish.z*speed)
 	let want = velocity*dt
 	let by = [want.x, want.y, want.z]
-	let hit = _sweep(c, p.pos, by)
+	let hit = sweep_body(c, height, p.pos, by)
 	var landed = (hit&2)!=0&&want.y<zero
 	var stopped = (hit&2)!=0
 	if (hit&5)!=0&&was&&!p.in_fluid&&!sneak {
 		let up = [zero, one, zero]
-		_sweep(c, p.pos, up)
+		sweep_body(c, height, p.pos, up)
 		if up[1]==one {
 			let side = [want.x, zero, want.z]
-			_sweep(c, p.pos+_v(zero, one, zero), side)
+			sweep_body(c, height, p.pos+_v(zero, one, zero), side)
 			if n.size(side[0])+n.size(side[2])>n.size(by[0])+n.size(by[2])+n.ratio(1,100) {
 				let down = [zero, -one, zero]
-				_sweep(c, p.pos+_v(side[0], one, side[2]), down)
+				sweep_body(c, height, p.pos+_v(side[0], one, side[2]), down)
 				by[0] = side[0]
 				by[1] = one+down[1]
 				by[2] = side[2]
@@ -101,12 +105,12 @@ fn move(p: Body, input: Input, c: Cells, dt: n.Num) {
 			}
 		}
 	}
-	if sneak&&was&&!p.in_fluid&&!_ground(c, p.pos+_v(by[0],zero,by[2]), n.ratio(6,10)) {
+	if sneak&&was&&!p.in_fluid&&!_ground(c, height, p.pos+_v(by[0],zero,by[2]), n.ratio(6,10)) {
 		by[0] = zero
 		by[2] = zero
 	}
 	p.pos = p.pos+_v(by[0],by[1],by[2])
 	p.velocity = _v(velocity.x, stopped ? zero : vy, velocity.z)
-	p.grounded = landed||p.velocity.y<=zero&&_ground(c, p.pos, n.from_steps(64))
+	p.grounded = landed||p.velocity.y<=zero&&_ground(c, height, p.pos, n.from_steps(64))
 	p.fall_from = !was&&p.grounded&&!p.in_fluid ? -vy : zero
 }

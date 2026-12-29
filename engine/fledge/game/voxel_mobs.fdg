@@ -1,0 +1,119 @@
+// VoxelGame.cpp::tickMobs. Decisions and damage run in roster order.
+// GPU-TWIN and SIMD exempt for this authoritative ordered update.
+use chances
+use game/num as n
+use game/vec
+use game/voxel_actions as actions
+use game/voxel_content as rules
+use game/voxel_nav as nav
+use game/voxel_player as motor
+use game/voxel_roster as roster
+use game/voxel_world as world
+use voxel_ticks as t
+
+const _MASK = 4294967295
+
+fn _center(p: t.Spot) -> vec.V3 = vec.V3 { x: n.of(p.x)+n.ratio(1,2), y: n.of(p.y), z: n.of(p.z)+n.ratio(1,2) }
+fn _flat(d: vec.V3) -> n.Num = d.x*d.x+d.z*d.z
+
+fn _spawn(r: roster.Roster, w: world.World, c: rules.Content, rng: [long], alive: [roster.Player], dark: int) {
+	if len(alive)==0||len(r.mobs)>=c.max_mobs||r.time%u64(c.spawn_every)!=0 { return }
+	let who = alive[int(chances.below(rng, len(alive)))]
+	if let p = nav.spawn_spot(w, c, actions.cell_of(who.body.pos), dark, rng) {
+		let m = roster.mob()
+		m.id = r.next_mob
+		r.next_mob = (r.next_mob+1)&_MASK
+		m.pos = _center(p)
+		m.health = c.mob_health
+		m.repath_at = unchecked(long(r.time)+m.id%20)&_MASK
+		push(r.mobs, m)
+	}
+}
+
+fn _nearest(alive: [roster.Player], pos: vec.V3, radius: int) -> roster.Player? {
+	var best = n.of(radius*radius)
+	var found: roster.Player? = none
+	for p in alive {
+		let d = vec.square(p.body.pos-pos)
+		if d<best {
+			best = d
+			found = p
+		}
+	}
+	return found
+}
+
+fn _chase(r: roster.Roster, w: world.World, c: rules.Content, m: roster.Mob, p: roster.Player, input: motor.Input) {
+	m.target = p.slot
+	let now = unchecked(long(r.time))&_MASK
+	if r.time>=u64(m.repath_at) {
+		m.repath_at = (now+40)&_MASK
+		m.path = nav.mob_path(w, c, actions.cell_of(m.pos), actions.cell_of(p.body.pos))
+		m.path_index = len(m.path)>1 ? 1 : 0
+	}
+	var goal = p.body.pos
+	if m.path_index<len(m.path) {
+		goal = _center(m.path[int(m.path_index)])
+		if _flat(goal-m.pos)<n.ratio(9,100) { m.path_index++ }
+	}
+	let dir = goal-m.pos
+	if _flat(dir)>n.ratio(1,100) {
+		input.yaw = n.bearing(dir.x, dir.z)
+		input.forward = 1000
+		m.yaw = input.yaw
+	}
+	if goal.y>m.pos.y+n.ratio(1,2) { input.buttons = 1 }
+	let gap = p.body.pos-m.pos
+	if _flat(gap)<n.ratio(169,100)&&n.size(gap.y)<n.ratio(15,10)&&r.time>=u64(m.attack_at) {
+		// Native Config::mobAttackTicks defaults to 20 and has no rule override.
+		m.attack_at = (now+20)&_MASK
+		if !c.creative {
+			p.health -= c.mob_damage
+			p.hurt_at = now
+			if p.health<=0 {
+				p.respawn_at = (now+c.respawn_ticks)&_MASK
+				p.deaths = (p.deaths+1)&_MASK
+				p.body.velocity = vec.new_v3()
+			}
+		}
+	}
+}
+
+fn _advance(m: roster.Mob, input: motor.Input, cells: motor.Cells, dt, speed: n.Num, now: u64) {
+	let zero = n.zero()
+	let height = n.ratio(19,10)
+	let body = motor.Body { pos: m.pos, velocity: m.velocity, yaw: zero, pitch: zero, fall_from: zero, grounded: m.grounded, in_fluid: false }
+	motor.move_with_motor(body, input, cells, dt, speed, height)
+	if u64((m.hurt_at+6)&_MASK)>now {
+		let by = [m.velocity.x*dt, zero, m.velocity.z*dt]
+		motor.sweep_body(cells, height, body.pos, by)
+		body.pos = body.pos+vec.V3 { x: by[0], y: by[1], z: by[2] }
+		m.velocity = m.velocity*n.ratio(8,10)
+	} else {
+		m.velocity = vec.V3 { x: zero, y: body.velocity.y, z: zero }
+	}
+	m.pos = body.pos
+	m.grounded = body.grounded
+}
+
+fn tick(r: roster.Roster, w: world.World, c: rules.Content, rng: [long]) {
+	let dark = motor.dark(r.time, c.day_ticks)
+	// Keep the initial set through the whole tick, even if a player dies in it.
+	let alive = filter(r.players, p => p.active&&p.health>0)
+	_spawn(r, w, c, rng, alive, dark)
+	if len(r.mobs)==0 { return }
+	let cells = actions.cells(w, c)
+	let dt = n.ratio(1, c.tick_rate)
+	for m in r.mobs {
+		let at = actions.cell_of(m.pos)
+		if dark<4&&r.time%10==0&&world.light(w, at.x, int(n.floored(m.pos.y+n.ratio(17,10))), at.z)>>4>=12 { m.health-- }
+		let input = motor.Input { forward: 0, right: 0, buttons: 0, slot: 0, yaw: n.zero(), pitch: n.zero(), sequence: 0 }
+		if let p = _nearest(alive, m.pos, 40) {
+			_chase(r, w, c, m, p, input)
+		} else {
+			m.target = 0
+		}
+		if world.chunk(w, at.x>>4, at.y>>4, at.z>>4)!=none { _advance(m, input, cells, dt, c.mob_speed, r.time) }
+	}
+	r.mobs = filter(r.mobs, m => m.health>0&&_nearest(alive, m.pos, 96)!=none)
+}
