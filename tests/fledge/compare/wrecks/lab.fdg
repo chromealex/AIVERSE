@@ -1,0 +1,17 @@
+use capture_trial as trial
+use wreck_trial
+use gpu
+use real
+
+fn _run[T: real.Real](k: int, zero: T) -> u64 {
+	let d = trial.dice(500+k)
+	wreck_trial.run(d, k%4, zero)
+	return d.sum
+}
+@export(lab_run) fn lab_run(k: int) -> u64 = _run(k, real.Fix { raw: 0 })
+@export(lab_run_float) fn lab_run_float(k: int) -> u64 = _run(k, real.Float { v: 0.0 })
+@export(lab_device) fn lab_device(k: int, door: ptr, source: fn(int) -> ptr) -> u64 {
+	let d = trial.dice(500+k)
+	wreck_trial.device(d, gpu.Gpu { door }, wreck_trial.Kernels { rubble: i => source(i), loads: i => source(3+i), split: i => source(10+i) })
+	return d.sum
+}

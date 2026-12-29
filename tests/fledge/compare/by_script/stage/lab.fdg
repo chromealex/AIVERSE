@@ -1,0 +1,570 @@
+use anim_control as control
+use anim_graph as ag
+use anim_play as ap
+use anim_rig as rigs
+use anim_search as seek
+use anim_wishes as hopes
+use clip_sidecar
+use graph as gg
+use pose_rig
+use gpu
+use json
+use json_values as js
+use model_draft as md
+use pose
+use skeleton as sk
+use touch
+
+struct T { p: [str], at: int }
+fn s(t: T) -> str { t.at++
+	return t.p[t.at-1] }
+fn i(t: T) -> int = int(s(t))
+fn long_of(x: str) -> long { var v: long = 0
+	for c in x { v = v*10+long(c-48) }
+	return v }
+fn f(t: T) -> f32 = gpu.number(long_of(s(t)))
+fn v3(t: T) -> vec3 { let x = f(t)
+	let y = f(t)
+	let z = f(t)
+	return vec3(x, y, z) }
+fn v4(t: T) -> vec4 { let v = v3(t)
+	return vec4(v, f(t)) }
+fn m4(t: T) -> mat4 { let a = v4(t)
+	let b = v4(t)
+	let c = v4(t)
+	let d = v4(t)
+	return mat4(a, b, c, d) }
+
+struct Out { p: [str] }
+fn hexa(x: long) -> str {
+	if x==0 { return "0" }
+	var v = x
+	var o = ""
+	while v>0 { let d = int(v&15)
+		o = substr("0123456789abcdef", d, 1)+o
+		v = v>>4 }
+	return o
+}
+fn substr(x: str, a, n: int) -> str = x[a..a+n]
+fn bits(x: f32) -> long = x!=x ? 0x7fc00000 : x==0.0 ? 0 : gpu.bits(x)&0xffffffff
+fn a(o: Out, x: str) { push(o.p, " "+x) }
+fn n(o: Out, x: int) { a(o, $"{x}") }
+fn l(o: Out, x: long) { a(o, $"{x}") }
+fn b(o: Out, x: bool) { a(o, x ? "1" : "0") }
+fn q(o: Out, x: str) { a(o, "'"+x+"'") }
+fn r(o: Out, x: f32) { a(o, hexa(bits(x))) }
+fn r3(o: Out, x: vec3) { r(o, x.x)
+	r(o, x.y)
+	r(o, x.z) }
+fn e(o: Out, x: str) { push(o.p, x) }
+fn nl(o: Out) { push(o.p, "\n") }
+fn fold(h: u64, v: f32) -> u64 = unchecked((h^u64(bits(v)))*1099511628211)
+const START: u64 = 1469598103934665603
+fn po(o: Out, p: pose.Pose, full: bool) {
+	var h = START
+	var w = START
+	for i in 0..len(p.rows) { let x = p.rows[i]
+		for v in [x.place.x, x.place.y, x.place.z, x.turn.x, x.turn.y, x.turn.z, x.turn.w, x.size.x, x.size.y, x.size.z] { h = fold(h, v) }
+		for k in 0..64 { w = fold(w, p.numbers[(i+1)*pose.ROW-64+k]) } }
+	a(o, $"{h}")
+	a(o, $"{w}")
+	if full { for x in p.rows { for v in [x.place.x, x.place.y, x.place.z, x.turn.x, x.turn.y, x.turn.z, x.turn.w, x.size.x, x.size.y, x.size.z] { a(o, $"{v}") } } }
+}
+fn row(o: Out, x: [f32]) { var h = START
+	for v in x { h = fold(h, v) }
+	n(o, len(x))
+	a(o, $"{h}") }
+
+struct Case { files: {str: md.Draft}, path: str, x: int, kind: str, nodes: [md.Node], clips: [md.Clip], skins: [md.Skin], w: hopes.Wishes, graphs: {str: json.Value}, dead: bool
+	s: sk.Skeleton?
+	g: ag.Playing?
+	pl: ap.Player
+	lib: seek.Library?
+	se: seek.Seeker?
+	led: control.Led?
+	rig: rigs.Rig?
+	now: rigs.RigNow
+	pose: pose.Pose
+	env: [int]
+	there: bool
+	host, floor, ball: mat4 }
+
+fn fresh(kind: str) -> Case { let g: {str: json.Value} = {}
+	let files: {str: md.Draft} = {}
+	return Case { files: files, path: "", x: 0, kind: kind, nodes: [], clips: [], skins: [], w: hopes.none_yet(), graphs: g, dead: false, s: none, g: none, pl: ap.new(), lib: none, se: none, led: none, rig: none, now: rigs.rig_now(), pose: sk.empty(),
+		env: [0,0,0,0], there: true, host: mat4(1.0), floor: mat4(1.0), ball: mat4(1.0) } }
+
+fn skel(c: Case) -> sk.Skeleton { if let x = c.s { return x }
+	let x = sk.of(1, c.nodes, c.clips, c.skins)
+	c.s = x
+	c.pose = sk.at_rest(x)
+	return x }
+
+fn library(c: Case) -> ag.Library { let l = ag.no_library()
+	l.graphs = json.Value.Obj(c.graphs)
+	let wrong: fn(sk.Skeleton, json.Value) -> str = (s, j) => js.text(j["name"], "")=="wrong" ? "no such shift" : ""
+	let shift = ag.Operation { numbers: 2, check: wrong, go_on: shift_on, pose: shift_pose }
+	l.operations["shift"] = shift
+	l.operations["large"] = ag.Operation { numbers: 300, check: wrong, go_on: shift_on, pose: shift_pose }
+	l.traits["sway"] = ag.Trait { numbers: 1, check: (s, j) => js.text(j["name"], "")=="wrong" ? "no such sway" : "", before: sway_on, after: none, pose_before: none, pose_after: sway_pose }
+	l.traits["turn"] = ag.Trait { numbers: 0, check: (s, j) => "", before: none, after: (j, w, x, own) => true, pose_before: turn_pose, pose_after: none }
+	return l }
+fn shift_on(j: json.Value, w: hopes.Wishes, dt: f32, own: [f32]) { own[0] += dt
+	own[1] += 1.0 }
+fn shift_pose(s: sk.Skeleton, j: json.Value, w: hopes.Wishes, own: [f32], p: pose.Pose) { p.rows[0].place.x += own[0]
+	p.numbers[11] += own[1] }
+fn sway_on(j: json.Value, w: hopes.Wishes, dt: f32, own: [f32]) -> bool { own[0] += dt
+	let _ = hopes.set(w, "p5", own[0])
+	return own[0]<1.4 }
+fn sway_pose(j: json.Value, w: hopes.Wishes, own: [f32], p: pose.Pose) -> bool { p.rows[0].place.y += own[0]
+	if own[0]>1.2 { p.numbers[len(p.numbers)-62] = 1.0/0.0 }
+	return true }
+fn turn_pose(j: json.Value, w: hopes.Wishes, own: [f32], p: pose.Pose) -> bool { p.rows[0].place.z += 1.0
+	return w.numbers["p4"]<1.9 }
+
+fn parsed(x: str) -> json.Value { if let j = json.parse(x) { return j } else err { print(err) }
+	return json.Value.Null }
+fn move_of(k: pose_rig.Move) -> int { let all = [pose_rig.Move.Set, pose_rig.Move.Copy, pose_rig.Move.Look, pose_rig.Move.Reach, pose_rig.Move.Limit, pose_rig.Move.Body, pose_rig.Move.LimitTurn, pose_rig.Move.Walk]
+	for i in 0..len(all) { if all[i]==k { return i } }
+	return -1 }
+fn kind_of(k: gg.GraphKind) -> int { let all = [gg.GraphKind.Bind, gg.GraphKind.Clip, gg.GraphKind.Blend, gg.GraphKind.Add, gg.GraphKind.Reach, gg.GraphKind.Own, gg.GraphKind.Stack, gg.GraphKind.Child, gg.GraphKind.Rig, gg.GraphKind.Search, gg.GraphKind.Control]
+	for i in 0..len(all) { if all[i]==k { return i } }
+	return -1 }
+fn main() {
+	let name = args()[0]
+	let full = len(args())>1
+	let o = Out { p: [] }
+	var c = fresh("")
+	var number = 0
+	for line in split(read_file(name+".script"), "\n") {
+		if line=="" { continue }
+		if c.kind=="sidecar"&&starts_with(line, "J ") { sidecar(c, line[2..len(line)], o)
+			continue }
+		if starts_with(line, "J ") { start(c, parsed(line[2..len(line)]), o)
+			continue }
+		if starts_with(line, "G ") { c.graphs[line[2..4]] = parsed(line[5..len(line)])
+			continue }
+		let t = T { p: split(line, " "), at: 0 }
+		let w = s(t)
+		if w=="new" { c = fresh(s(t))
+			e(o, $"new {number}\n")
+			number++
+			continue }
+		if c.dead { continue }
+		step(c, w, t, o, full)
+	}
+	write_file(name+".new", join(o.p, ""))
+}
+
+fn refuse(c: Case, x: str, o: Out) { c.dead = true
+	e(o, "refused")
+	q(o, x)
+	nl(o) }
+
+fn start(c: Case, j: json.Value, o: Out) {
+	let s = skel(c)
+	if c.kind=="graph" {
+		if let g = ag.read(1, s, j, library(c)) {
+			e(o, "made")
+			b(o, g.stands)
+			b(o, !g.shapes)
+			n(o, g.first)
+			n(o, len(g.nodes))
+			nl(o)
+			for x in g.nodes { e(o, "node")
+				q(o, x.id)
+				n(o, kind_of(x.rules.kind))
+				n(o, len(x.traits))
+				n(o, len(x.mask))
+				r(o, x.rules.weight)
+				r(o, x.rules.speed)
+				n(o, x.rules.a)
+				n(o, x.rules.b)
+				n(o, x.rules.clip)
+				nl(o) }
+			c.g = ag.playing(g)
+		} else err { refuse(c, err, o) }
+	}
+	if c.kind=="search" {
+		if let g = seek.read(s, j, c.w) { c.lib = g
+			c.se = seek.seeker(g)
+			e(o, "made")
+			n(o, len(g.moments))
+			n(o, g.rules.root)
+			b(o, g.rules.strip)
+			row(o, g.weights)
+			nl(o) } else err { refuse(c, err, o) }
+	}
+	if c.kind=="control" {
+		if let g = control.read(s, j, c.w) { c.led = control.led(g)
+			e(o, "made")
+			for x in g.layers { q(o, x) }
+			nl(o) } else err { refuse(c, err, o) }
+	}
+	if c.kind=="rig" {
+		if let g = rigs.read(s, j, c.w) { c.rig = g
+			e(o, "made")
+			for u in g.units { n(o, u.walk!=none ? 7 : u.body!=none ? 5 : move_of(u.move.move))
+				r(o, u.move.weight)
+				for x in [u.weight, u.place, u.angles, u.size, u.target, u.pole] { q(o, x) } }
+			nl(o) } else err { refuse(c, err, o) }
+	}
+}
+
+fn state(o: Out, p: ag.Playing) { e(o, "s")
+	q(o, ag.state(p))
+	r(o, p.time)
+	b(o, p.healthy)
+	q(o, p.fault)
+	for x in p.told { q(o, x.node)
+		q(o, x.name)
+		r(o, x.part)
+		l(o, x.cycle) }
+	nl(o) }
+
+fn rep(o: Out, x: touch.TouchReport) { n(o, x.supports)
+	n(o, x.hits)
+	r(o, x.inside)
+	r(o, x.off_balance)
+	r(o, x.off_support)
+	b(o, x.supported)
+	b(o, x.steady) }
+
+fn mark(h: touch.TouchHit, id: u64) -> touch.TouchHit { var x = h
+	x.surface = id
+	return x }
+fn ray(c: Case, x, y: vec3) -> touch.TouchHit { if !c.there { return touch.nothing() }
+	return mark(touch.ray_box(x, y, vec3(-3.0, -0.5, -3.0), vec3(3.0, 0.0, 3.0), c.floor), 42) }
+fn ball(c: Case, x: vec3, y: f32) -> touch.TouchHit {
+	if c.there { let h = touch.ball_turned_box(x, y, vec3(-3.0, -0.5, -3.0), vec3(3.0, 0.0, 3.0), c.floor)
+		if h.found { return mark(h, 42) } }
+	return mark(touch.ball_ball(x, y, c.ball[3].xyz, 0.4), 7) }
+
+fn step(c: Case, w: str, t: T, o: Out, full: bool) {
+	if w=="M" { c.x = 0
+		return }
+	if w=="X" { c.clips[c.x].begin = f(t)
+		c.clips[c.x].rate = f(t)
+		c.x++
+		return }
+	if w=="P" { c.path = s(t)
+		return }
+	if w=="F" { let d = md.draft()
+		d.nodes = c.nodes
+		d.clips = c.clips
+		c.nodes = []
+		c.clips = []
+		c.files[s(t)] = d
+		return }
+	if w=="N" { let name = s(t)
+		let parent = i(t)
+		let mesh = i(t)
+		let skin = i(t)
+		let at = v3(t)
+		let turn = v4(t)
+		let size = v3(t)
+		let bent: [f32] = []
+		for _ in 0..64 { push(bent, f(t)) }
+		push(c.nodes, md.Node { name: name, parent: parent, mesh: mesh, skin: skin, at: at, turn: turn, size: size, light: -1, bent: bent })
+		return }
+	if w=="C" { let name = s(t)
+		push(c.clips, md.Clip { name: name, length: f(t), begin: 0.0, rate: 0.0, speed: 0.0, channels: [] })
+		return }
+	if w=="K" { let node = i(t)
+		let path = [md.Path.Place, md.Path.Turn, md.Path.Size, md.Path.Bend][i(t)]
+		let join = [md.Join.Steps, md.Join.Lines, md.Join.Curves][i(t)]
+		let many = i(t)
+		let values = i(t)
+		let a: [f32] = []
+		let b: [f32] = []
+		for _ in 0..many { push(a, f(t)) }
+		for _ in 0..values { push(b, f(t)) }
+		push(c.clips[len(c.clips)-1].channels, md.Channel { node: node, path: path, join: join, times: a, values: b })
+		return }
+	if w=="S" { let k = i(t)
+		let x: [int] = []
+		let y: [mat4] = []
+		for _ in 0..k { push(x, i(t)) }
+		for _ in 0..k { push(y, m4(t)) }
+		push(c.skins, md.Skin { name: "", nodes: x, back: y })
+		return }
+	let me = skel(c)
+	if w=="p"||w=="v" { let name = s(t)
+		var to = c.w
+		if let g = c.g { to = g.wishes }
+		if w=="p" { to.numbers[name] = f(t) } else { to.vectors[name] = v3(t) }
+		return }
+	if w=="e" { let name = s(t)
+		remove(c.w.vectors, name)
+		return }
+	if c.kind=="graph" { if let g = c.g { graph(c, g, w, t, o, full) } }
+	if c.kind=="play" { play(c, me, w, t, o, full) }
+	if c.kind=="search" { if let x = c.se {
+		if w=="f" { e(o, "f")
+			let k = i(t)
+			row(o, seek.features(x.library, x.library.moments[k].clip, f(t)))
+			nl(o) }
+		if w=="u" { seek.go_on(x, f(t), c.w) }
+		if w=="twin" { c.se = seek.copied(x) }
+		if w=="r" { seek.pose_now(x, c.pose)
+			e(o, "pose")
+			n(o, x.now.clip)
+			r(o, x.now.time)
+			r(o, x.now.cost)
+			po(o, c.pose, full)
+			nl(o) } } }
+	if c.kind=="control" { if let x = c.led {
+		if w=="u" { control.go_on(x, f(t), c.w) }
+		if w=="twin" { c.led = control.copied(x) }
+		if w=="r" { control.pose_now(x, c.w, c.pose)
+			e(o, "pose")
+			po(o, c.pose, full)
+			nl(o)
+			e(o, "at")
+			for k in 0..3 { q(o, control.state(x, k))
+				r(o, control.time(x, k))
+				r(o, control.change(x, k)) }
+			for k in sorted(keys(c.w.numbers)) { b(o, control.waits(x, k))
+				r(o, c.w.numbers[k]) }
+			nl(o) } } }
+	if c.kind=="rig" { rig(c, me, w, t, o, full) }
+}
+
+fn sorted(x: [str]) -> [str] { let y = copy(x)
+	sort(y)
+	return y }
+
+fn graph(c: Case, g: ag.Playing, w: str, t: T, o: Out, full: bool) {
+	if w=="u" { ag.go_on(g, f(t))
+		state(o, g) }
+	if w=="r" { ag.pose_now(g, c.pose)
+		e(o, "pose")
+		po(o, c.pose, full)
+		q(o, g.fault)
+		nl(o) }
+	if w=="clocks" { e(o, "clocks")
+		if let k = ag.preview_clocks(g) { e(o, " 1\nc")
+			for x in k.clips { r(o, f32(x.clock))
+				r(o, f32(x.length))
+				q(o, x.node) }
+			b(o, ag.set_preview_clocks(g, k))
+			nl(o) } else { e(o, " 0\n") } }
+	if w=="keep" { let k = ag.snapshot(g)
+		e(o, "keep")
+		q(o, k.state)
+		r(o, k.time)
+		for x in k.clips { q(o, x.node)
+			q(o, x.clip)
+			r(o, x.part)
+			b(o, x.loop) }
+		b(o, ag.restore(g, k))
+		nl(o) }
+	if w=="seek" { let id = s(t)
+		e(o, "seek")
+		b(o, ag.seek_clip(g, id, f(t)))
+		if let x = ag.clip_time(g, id) { r(o, x) } else { r(o, -1.0) }
+		nl(o) }
+	if w=="twin" { c.g = ag.copied(g) }
+	if w=="ask" { let x = ag.standing(g)
+		e(o, "contact")
+		b(o, g.graph.stands)
+		n(o, x.supports)
+		n(o, x.hits)
+		r(o, x.inside)
+		b(o, x.supported)
+		b(o, x.steady)
+		nl(o)
+		let y = ag.walking(g)
+		e(o, "walk")
+		b(o, y.active)
+		n(o, y.supports)
+		nl(o)
+		for k in 0..6 { let id = $"n{k}"
+			e(o, "in")
+			if let z = ag.child(g, id) { b(o, true)
+				r(o, z.time) } else { b(o, false) }
+			if let z = ag.seeker(g, id) { b(o, true)
+				n(o, z.now.clip)
+				r(o, z.now.time)
+				r(o, z.now.cost) } else { b(o, false) }
+			if let z = ag.led(g, id) { b(o, true)
+				q(o, control.state(z, 0))
+				r(o, control.time(z, 0)) } else { b(o, false) }
+			nl(o) } }
+}
+
+fn play(c: Case, me: sk.Skeleton, w: str, t: T, o: Out, full: bool) {
+	if w=="B" { let fps = f(t)
+		let most = i(t)
+		ap.wear(c.pl, me)
+		e(o, "bake")
+		if let k = sk.table(me, fps, most) { b(o, true)
+			n(o, k.skin)
+			n(o, k.joints)
+			n(o, k.rows)
+			r(o, k.rate)
+			for x in k.clips { n(o, x.first)
+				n(o, x.frames) }
+			let all: [f32] = []
+			for v in k.cells { push(all, v.x)
+				push(all, v.y)
+				push(all, v.z)
+				push(all, v.w) }
+			row(o, all) } else { b(o, false) }
+		nl(o) }
+	let p = c.pl
+	if w=="play" { let layer = i(t)
+		let clip = i(t)
+		var x = ap.wish(clip)
+		x.loop = i(t)==1
+		x.speed = f(t)
+		x.fade = f(t)
+		x.again = i(t)==1
+		x.start = f(t)
+		ap.play(p, layer, x) }
+	if w=="stop" { let layer = i(t)
+		ap.stop(p, layer, f(t)) }
+	if w=="speed" { let layer = i(t)
+		ap.set_speed(p, layer, f(t)) }
+	if w=="mask" { let layer = i(t)
+		ap.keep_to(p, layer, i(t)) }
+	if w=="mix" { let layer = i(t)
+		let clip = i(t)
+		ap.mix(p, layer, clip, f(t)) }
+	if w=="add" { let slot = i(t)
+		let clip = i(t)
+		let x = f(t)
+		ap.put_on(p, slot, clip, x, f(t)) }
+	if w=="seek" { let layer = i(t)
+		e(o, "seek")
+		b(o, ap.seek(p, layer, f(t)))
+		nl(o) }
+	if w=="twin" { c.pl = ap.copied(p) }
+	if w=="u" { ap.go_on(p, f(t)) }
+	if w=="r" { ap.pose_now(p, c.pose)
+		e(o, "pose")
+		po(o, c.pose, full)
+		nl(o)
+		e(o, "at")
+		for k in -1..4 { n(o, ap.clip(p, k))
+			b(o, ap.finished(p, k)) }
+		let x = ap.two_clips(p)
+		n(o, x.a)
+		n(o, x.b)
+		r(o, x.time_a)
+		r(o, x.time_b)
+		r(o, x.part)
+		b(o, x.loop_a)
+		b(o, x.loop_b)
+		nl(o) }
+	if w=="root" { let clip = i(t)
+		let bone = i(t)
+		let from = f(t)
+		let to = f(t)
+		e(o, "root")
+		if let x = ap.root_moved(me, clip, bone, f64(from), f64(to), i(t)==1) { b(o, true)
+			r3(o, x.place)
+			r(o, x.turn.x)
+			r(o, x.turn.y)
+			r(o, x.turn.z)
+			r(o, x.turn.w) } else { b(o, false) }
+		nl(o) }
+	if w=="told" { let clip = i(t)
+		let from = f(t)
+		let to = f(t)
+		let loop = i(t)==1
+		let marks: [ap.ClipMark] = []
+		for _ in 0..i(t) { let time = f(t)
+			let name = s(t)
+			push(marks, ap.ClipMark { time: time, name: name=="-" ? "" : name }) }
+		e(o, "told")
+		if let x = ap.told(marks, me.clips[clip].length, f64(from), f64(to), loop, 8) { b(o, true)
+			for y in x { q(o, y.name)
+				r(o, f32(y.time))
+				l(o, y.cycle)
+				n(o, y.key) } } else { b(o, false) }
+		nl(o) }
+	if w=="path" { e(o, "path")
+		n(o, sk.node_at(me, s(t)))
+		nl(o) }
+}
+
+fn rig(c: Case, me: sk.Skeleton, w: str, t: T, o: Out, full: bool) {
+	if w=="E" { c.env = [i(t), i(t), i(t), i(t)] }
+	if w=="g" { c.there = i(t)==1
+		c.host = m4(t)
+		c.floor = m4(t)
+		c.ball = m4(t)
+		if c.env[0]==1 { let x = hopes.world(c.host)
+			x.sees = c.env[1]==1
+			x.feels = c.env[2]==1
+			x.moves = c.env[3]==1
+			x.ray = (a, b) => ray(c, a, b)
+			x.ball = (a, r) => ball(c, a, r)
+			x.surface = id => touch.TouchFrame { at: id==42 ? c.floor : c.ball, found: c.there||id!=42 }
+			c.w.around = x } }
+	if w=="b" { sk.put(c.pose, me.bind, true) }
+	if w=="t" { let k = i(t)
+		c.pose.rows[k].turn = v4(t) }
+	if w=="x" { c.now.waiting = f(t)
+		run(c, o, full) }
+	if w=="twin" { c.now = rigs.copied(c.now) }
+}
+
+fn run(c: Case, o: Out, full: bool) {
+	if let g = c.rig { rigs.play(g, c.w, c.pose, c.now)
+		e(o, "pose")
+		po(o, c.pose, full)
+		nl(o)
+		let world = sk.places(g.skeleton, c.pose)
+		for k in 0..len(g.units) { let x = c.now.bodies[k]
+			e(o, "unit")
+			b(o, x.active)
+			if x.active { rep(o, x.report) }
+			for y in x.feet { r3(o, y.anchor)
+				r3(o, y.normal)
+				b(o, y.planted)
+				n(o, int(y.surface&0xffff)) }
+			if let u = g.units[k].body { if u.touch!=none { rep(o, rigs.report(u, c.w, c.pose, world, x)) } }
+			let y = c.now.walks[k]
+			r3(o, y.report.at)
+			r3(o, y.report.normal)
+			n(o, y.report.supports)
+			n(o, y.report.steps)
+			r(o, y.report.foot_error)
+			r(o, y.report.inside)
+			b(o, y.report.active)
+			b(o, y.report.attached)
+			for z in y.legs { r3(o, z.anchor)
+				r3(o, z.normal)
+				r3(o, z.target)
+				r(o, z.elapsed)
+				b(o, z.planted)
+				b(o, z.swing)
+				n(o, int(z.surface&0xffff)) }
+			nl(o) } }
+}
+
+fn load(c: Case, p: str) -> md.Draft! { if !has(c.files, p) { fail(p+": file not found") }
+	return c.files[p] }
+fn sidecar(c: Case, x: str, o: Out) { let d = md.draft()
+	d.nodes = c.nodes
+	d.clips = c.clips
+	for w in clip_sidecar.apply(d, c.path, x, p => load(c, p)) { e(o, "warn")
+		q(o, w)
+		nl(o) }
+	for k in d.clips { e(o, "clip")
+		q(o, k.name)
+		r(o, k.length)
+		r(o, k.begin)
+		r(o, k.rate)
+		r(o, k.speed)
+		n(o, len(k.channels))
+		nl(o)
+		for h in k.channels { e(o, "channel")
+			n(o, h.node)
+			n(o, h.path==md.Path.Place ? 0 : h.path==md.Path.Turn ? 1 : h.path==md.Path.Size ? 2 : 3)
+			n(o, h.join==md.Join.Steps ? 0 : h.join==md.Join.Lines ? 1 : 2)
+			row(o, h.times)
+			row(o, h.values)
+			nl(o) } } }
