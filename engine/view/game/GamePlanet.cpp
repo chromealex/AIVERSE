@@ -289,6 +289,8 @@ fledge::OrbGround PlanetSurface::drawnGround() const {
     return out;
 }
 
+float PlanetSurface::coarseHeightAt(float3 dir) const { return fledge::orbHeight(n_, 1, heights_, dir); }
+
 float3 PlanetSurface::surfacePoint(float3 dir) const {
     dir = normalize(dir);
     return dir * (radius_ + heightAt(dir));
