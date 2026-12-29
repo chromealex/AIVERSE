@@ -1,0 +1,361 @@
+// Hosted battle load runs on a virtual clock (apps/battle/BattleLoad.cpp).
+// GPU-TWIN and SIMD exempt: ordered network events and command submission.
+use battle_options
+use battle_report
+use game/battle_bot
+use game/battle_project
+use game/command
+use game/components
+use game/match_client as client
+use game/match_letters as letters
+use game/match_run
+use game/num
+use game/rule_scripts
+use hashes
+use map_info
+use match_host as server
+use match_house
+use math
+use net_air
+use net_conn
+use net_pace
+use net_sim
+use net_tickets
+use net_udp
+use time
+
+// The map and loadouts come from the host. A separate pair of virtual hands
+// belongs to each client and survives rollback of the match it controls.
+struct Seat {
+	run: match_run.Run
+	result: fn() -> [u8]
+	bot: fn(int, u64, [command.Command])
+	positions: fn({u64: battle_project.BattlePosition})
+	corrupt: fn(int)
+}
+
+struct Factory { create: fn(str, u64, long, long, letters.Payload?) -> Seat! }
+
+struct Host {
+	id: str
+	commands: [int]
+	map_json: fn(int, long) -> str
+	loadout: fn(int) -> [u8]
+	prepare: fn(u64) -> Factory
+}
+
+fn _unit(p: battle_project.BattleProject, map_json: str, seed: u64, ticks, delay: long, t: battle_bot.BattleThumbs, script: rule_scripts.Scripts?) -> Seat! {
+	let r = battle_project.create(p, map_json, seed, ticks, delay, true, match_run.Role.LockstepPeer, script)?
+	return Seat {
+		run: r, result: () => battle_project.result_blob(r)
+		bot: (slot, now, out) => battle_project.bot(p, r, slot, t, now, out)
+		positions: out => battle_project.hero_positions(r, out)
+		corrupt: slot => battle_project.corrupt(r, slot)
+	}
+}
+
+fn _prepare(p: battle_project.BattleProject, scripts: fn() -> rule_scripts.Scripts?, hands: u64) -> Factory {
+	let t = battle_bot.thumbs(hands)
+	return Factory { create: (text, seed, ticks, delay, payload) => _unit(p, text, seed, ticks, delay, t, scripts()) }
+}
+
+fn unit(p: battle_project.BattleProject, scripts: fn() -> rule_scripts.Scripts?) -> Host = Host {
+	id: p.id, commands: [components.CMD_DIRECT_CONTROL, components.CMD_DIRECT_CONTROL_ABILITY]
+	map_json: (players, ticks) => p.map_json, loadout: slot => []
+	prepare: hands => _prepare(p, scripts, hands)
+}
+
+struct Result {
+	matches, finished, consensus, aborted, desyncs, broken_sessions: long
+	rollbacks, max_rollback, resimulated_ticks, predicted_ticks, stalls, ahead_max: long
+	handshakes, migrations, rejected, reconnects, corrections, snaps: long
+	ahead_avg, server_cpu_share, up_bytes_per_sec, down_bytes_per_sec, max_correction, max_raw_jump, max_drawn_jump, wall_ms: f64
+	update_ms: [f64]
+	reports: [server.Report]
+	errors: [str]
+}
+
+fn summary(r: Result) -> str = battle_report.line(
+	[r.matches, r.finished, r.consensus, r.aborted, r.desyncs, r.broken_sessions, r.rollbacks, r.max_rollback, r.resimulated_ticks, r.stalls, r.ahead_max, r.handshakes, r.migrations, r.reconnects, r.corrections, r.snaps],
+	[r.ahead_avg, r.update_ms[0], r.update_ms[1], r.update_ms[2], r.server_cpu_share, r.up_bytes_per_sec, r.down_bytes_per_sec, r.max_correction, r.max_raw_jump, r.max_drawn_jump, r.wall_ms])
+
+const _WALL: u64 = 1800000000000
+
+struct _Line {
+	n: net_sim.Network
+	home: [u8]
+	link: net_air.AirLink
+	ticket: net_tickets.Ticket
+	match_index, port: int
+	reconnects: long
+}
+
+fn _address(l: _Line) -> [u8] = net_sim.address(10, 1, l.match_index/200, l.match_index%200+1, l.port-1)
+
+fn _connect(l: _Line) -> net_conn.Conn? {
+	l.port += 1
+	l.reconnects += 1
+	return net_udp.connect_safe(net_sim.open(l.n, _address(l), l.link), l.home, l.ticket, net_udp.safe_times(), net_udp.SAFE_REPEAT)
+}
+
+struct _View {
+	smooth: net_pace.Smooth
+	before, raw, drawn: {u64: battle_project.BattlePosition}
+}
+
+struct _Bot {
+	line: _Line
+	c: client.Client
+	seat: Seat?
+	slot: int
+	factory: Factory
+	suspended, ended, corrupt: bool
+	view: _View
+}
+
+fn _allocate(cfg: battle_options.Config, h: Host, n: net_sim.Network, home, key: [u8], random: fn([u8]), s: server.Server, text: str, bots: [_Bot], r: Result) {
+	let compat = net_tickets.compat_key("load-1.0", letters.PROTOCOL, h.id, true)
+	let chart = map_info.MapInfo { file: h.id, title: h.id, sum: hashes.fnv64(text), teams: [] }
+	for i in 0..cfg.players { push(chart.teams, i%2+1) }
+	for m in 0..cfg.matches {
+		let a = server.allocation(u64(1000+m),"com.aiverse."+h.id, compat, h.id, chart)
+		a.rules = cfg.settings??server.battle_rules(cfg.tick_rate)
+		a.allowed = h.commands
+		a.join_ms = 15000
+		a.most_seconds = cfg.seconds+60
+		a.seed = unchecked(cfg.seed*7919+u64(m))
+		for i in 0..cfg.players {
+			push(a.players, server.AllocatedPlayer { id: $"p{m}-{i}", slot: i+1, team: i%2+1, kind: match_house.HUMAN, name: $"Bot {i+1}", loadout: h.loadout(i) })
+		}
+		if let _ = server.allocate(s, a) { r.matches += 1 } else why {
+			push(r.errors, why)
+			continue
+		}
+		for p in a.players {
+			let claims = net_tickets.Claims { game: a.id, until: _WALL+u64(n.now+(cfg.seconds+600)*1000), build: net_tickets.compat_hash(compat), player: p.id, slot: p.slot, to_server: [], to_client: [] }
+			let ticket = net_tickets.issue(random, key, claims,"10.0.0.1:27015")
+			let line = _Line { n, home, link: cfg.link, ticket, match_index: m, port: 40000+p.slot*100, reconnects: -1 }
+			let c = client.new_client(_connect(line), client.Identity { name: p.name, game: a.game, key: 0 }, 0)
+			client.reconnect(c, () => _connect(line), 120000)
+			let view = _View { smooth: net_pace.smooth(), before: {}, raw: {}, drawn: {} }
+			view.smooth.half = cfg.half_ms
+			push(bots, _Bot { line, c, seat: none, slot: p.slot, factory: h.prepare(unchecked(cfg.seed*131+a.id*7+u64(p.slot))), suspended: false, ended: false, corrupt: cfg.desync_one&&len(bots)==1, view })
+		}
+	}
+}
+
+fn _correct(v: _View, seat: Seat, r: Result, before: bool) {
+	if before {
+		v.before = {}
+		seat.positions(v.before)
+		return
+	}
+	let after: {u64: battle_project.BattlePosition} = {}
+	seat.positions(after)
+	for id in keys(v.before) {
+		if !has(after, id) { continue }
+		let dx = v.before[id].x-after[id].x
+		let dz = v.before[id].z-after[id].z
+		let d = math.sqrt(dx*dx+dz*dz)
+		if d<0.0001 { continue }
+		if d>4.0 { r.snaps += 1 } else { r.corrections += 1 }
+		r.max_correction = max(r.max_correction, f64(d))
+		net_pace.shift(v.smooth, id, dx, dz)
+	}
+}
+
+fn _jump(prev: {u64: battle_project.BattlePosition}, id: u64, p: battle_project.BattlePosition) -> f64 {
+	var jump: f32 = 0.0
+	if has(prev, id) { jump = math.hypotf(prev[id].x-p.x, prev[id].z-p.z) }
+	prev[id] = p
+	return jump<4.0 ? f64(jump) : 0.0
+}
+
+fn _draw(v: _View, seat: Seat, r: Result, dt: long) {
+	net_pace.later(v.smooth, f32(dt))
+	let positions: {u64: battle_project.BattlePosition} = {}
+	seat.positions(positions)
+	for id in keys(positions) {
+		let p = positions[id]
+		let d = net_pace.shown(v.smooth, id)
+		r.max_raw_jump = max(r.max_raw_jump, _jump(v.raw, id, p))
+		r.max_drawn_jump = max(r.max_drawn_jump, _jump(v.drawn, id, battle_project.BattlePosition { x: p.x+d.x, z: p.z+d.y }))
+	}
+}
+
+fn _step(b: _Bot, text: str, dt: long, r: Result) -> long! {
+	let c = b.c
+	let now = b.line.n.now
+	client.update(c, now)
+	for e in client.take_events(c) {
+		if e.kind==client.Happened.MatchEnded { b.ended = true }
+	}
+	if client.is_match_ready(c) {
+		if let start = c.start {
+			let seat = b.factory.create(text, start.seed, start.rules.ticks, start.rules.delay, c.payload)?
+			b.seat = seat
+			c.report = () => seat.result()
+			client.attach(c, seat.run)
+			let v = b.view
+			if let peer = c.peer { peer.corrected = before => _correct(v, seat, r, before) } else { fail("battle: failed to attach seat") }
+		}
+	}
+	if b.ended||c.peer==none { return -1 }
+	if let seat = b.seat {
+		let commands: [command.Command] = []
+		seat.bot(b.slot, u64(now), commands)
+		for cmd in commands {
+			cmd.player = b.slot
+			match_run.submit(seat.run, cmd)
+		}
+		client.advance(c, f64(dt)/1000.0)
+		_draw(b.view, seat, r, dt)
+		if let peer = c.peer {
+			let tick = seat.run.g.tick
+			let confirmed = peer.now[0].confirmed_next
+			if b.corrupt&&tick>=40&&confirmed>=tick {
+				seat.corrupt(b.slot)
+				b.corrupt = false
+			}
+			return max(long(0), tick-confirmed)
+		}
+	}
+	return -1
+}
+
+fn _suspend(b: _Bot, from, until: long) {
+	let now = b.line.n.now
+	if now<from { return }
+	if !b.suspended&&now<until&&!b.ended {
+		b.suspended = true
+		client.suspend(b.c, now)
+		if let p = net_sim.find(b.line.n, _address(b.line)) { p.off = true }
+	} else if b.suspended&&now>=until {
+		if let p = net_sim.find(b.line.n, _address(b.line)) { p.off = false }
+		b.suspended = false
+		client.resume(b.c, now, 3000)
+	}
+}
+
+fn _finish(r: Result, s: server.Server, bots: [_Bot], elapsed: long) {
+	for b in bots {
+		r.reconnects += b.line.reconnects
+		if let peer = b.c.peer {
+			let st = peer.counts[0]
+			r.rollbacks += long(st.rollbacks)
+			r.resimulated_ticks += long(st.again)
+			r.predicted_ticks += long(st.predicted)
+			r.stalls += long(st.stalls)
+			r.max_rollback = max(r.max_rollback, long(st.longest))
+			if peer.now[0].broken { r.broken_sessions += 1 }
+		}
+	}
+	r.reports = server.take_reports(s)
+	for rep in r.reports {
+		if rep.result!=0&&!rep.aborted { r.finished += 1 }
+		if rep.agreed { r.consensus += 1 }
+		if rep.aborted { r.aborted += 1 }
+	}
+	r.desyncs = server.stats(s).desyncs
+	if let d = s.safe {
+		let st = d.counts[0]
+		r.handshakes = long(st.handshakes)
+		r.migrations = long(st.moved)
+		r.rejected = long(st.refused)
+		let seconds = f64(elapsed)/1000.0
+		let players = f64(max(1, len(bots)))
+		r.up_bytes_per_sec = f64(st.bytes_in)/seconds/players
+		r.down_bytes_per_sec = f64(st.bytes_out)/seconds/players
+	}
+}
+
+fn _play(cfg: battle_options.Config, n: net_sim.Network, s: server.Server, bots: [_Bot], text: str, r: Result) -> ! {
+	let start = n.now
+	let span = cfg.seconds*1000
+	let stop = start+span+30000
+	let suspend = start+span/3
+	var move = cfg.rebind_one&&len(bots)>1
+	let times: [f64] = []
+	var cpu: f64 = 0.0
+	var total: long = 0
+	var samples: long = 0
+	while n.now<stop {
+		n.now += cfg.step_ms
+		let t = time.monotonic()
+		server.update(s, n.now)
+		let ms = f64(time.monotonic()-t)/1000000.0
+		push(times, ms)
+		cpu += ms
+		if cfg.suspend_one&&len(bots)>0 { _suspend(bots[0], suspend, suspend+cfg.suspend_ms) }
+		if move&&n.now>=start+span/2 {
+			let l = bots[1].line
+			if let p = net_sim.find(n, _address(l)) { net_sim.rebind(p, net_sim.address(10, 9, 9, 9, l.port+500)) }
+			move = false
+		}
+		var done = len(bots)>0
+		for b in bots {
+			if !b.suspended {
+				let ahead = _step(b, text, cfg.step_ms, r)?
+				if ahead>=0 {
+					total += ahead
+					samples += 1
+					r.ahead_max = max(r.ahead_max, ahead)
+				}
+			}
+			done = done&&b.ended
+		}
+		if done { break }
+	}
+	// Flush late MatchEnd and reports without adding to server timing samples.
+	for i in 0..20 {
+		n.now += cfg.step_ms
+		server.update(s, n.now)
+	}
+	_finish(r, s, bots, n.now-start)
+	battle_report.times(times, r.update_ms)
+	r.server_cpu_share = cpu/f64(n.now-start)
+	if samples>0 { r.ahead_avg = f64(total)/f64(samples) }
+}
+
+// Random bytes for tickets and the server come from the caller. The link
+// and bot seeds only control the simulated network and game inputs.
+fn run(cfg: battle_options.Config, h: Host, random: fn([u8])) -> Result! {
+	if num.FLOAT { fail("battle: lockstep requires fixed numbers") }
+	// The virtual address uses two octets after 10.1, with 200 matches per subnet.
+	if cfg.matches<0||cfg.matches>256*200||cfg.players<0||cfg.players>64 { fail("battle: invalid dimensions") }
+	if cfg.step_ms<=0||cfg.seconds<=0||cfg.tick_rate<=0 { fail("battle: invalid clock") }
+	let start = time.monotonic()
+	let r = Result {
+		matches: 0, finished: 0, consensus: 0, aborted: 0, desyncs: 0, broken_sessions: 0,
+		rollbacks: 0, max_rollback: 0, resimulated_ticks: 0, predicted_ticks: 0, stalls: 0, ahead_max: 0,
+		handshakes: 0, migrations: 0, rejected: 0, reconnects: 0, corrections: 0, snaps: 0,
+		ahead_avg: 0.0, server_cpu_share: 0.0, up_bytes_per_sec: 0.0, down_bytes_per_sec: 0.0,
+		max_correction: 0.0, max_raw_jump: 0.0, max_drawn_jump: 0.0, wall_ms: 0.0,
+		update_ms: [0.0, 0.0, 0.0], reports: [], errors: []
+	}
+	let n = net_sim.new_network(cfg.seed)
+	n.now = 1000
+	let key: [u8] = array(net_tickets.KEY, 0)
+	random(key)
+	let setup = server.usual(random)
+	setup.name = "battle-load"
+	setup.udp_port = 0
+	setup.web_port = 0
+	setup.hosted_only = true
+	setup.logs = false
+	setup.grace = 60
+	let s = server.new_server(setup)
+	let home = net_sim.address(10, 0, 0, 1, 27015)
+	server.attach(s, net_sim.open(n, home, net_sim.clean()), key, () => _WALL+u64(n.now), net_udp.safe_times(), net_udp.SAFE_REPEAT)
+	let text = h.map_json(cfg.players, cfg.seconds*cfg.tick_rate)
+	let bots: [_Bot] = []
+	_allocate(cfg, h, n, home, key, random, s, text, bots, r)
+	var error: str? = none
+	if let _ = _play(cfg, n, s, bots, text, r) {} else why { error = why }
+	for b in bots { client.close(b.c) }
+	server.close(s)
+	net_tickets.forget(key)
+	if let why = error { fail(why) }
+	r.wall_ms = f64(time.monotonic()-start)/1000000.0
+	return r
+}
