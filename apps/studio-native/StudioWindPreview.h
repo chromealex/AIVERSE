@@ -2,12 +2,12 @@
 // every model with hierarchical wind masks (<model>.wind.json). Session state,
 // never saved into the map; UI-independent so it is testable headless.
 #pragma once
+#include "apps/editor/fledge/EditorOps.h"
 #include "engine/data/Json.h"
 #include "engine/render/WindRigModel.h"
 #include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <stdexcept>
 #include <string>
 
 namespace nemi::studio {
@@ -34,26 +34,13 @@ struct StudioWindState {
     }
 };
 
-inline const char* windDebugName(render::wind::WindDebugView v) {
-    switch (v) {
-        case render::wind::WindDebugView::Parts: return "parts";
-        case render::wind::WindDebugView::Depth: return "depth";
-        case render::wind::WindDebugView::Weight: return "weight";
-        case render::wind::WindDebugView::Skeleton: return "skeleton";
-        default: return "off";
-    }
+inline Json natureStep(const char* name, const char* key, const Json& value) {
+    Json asked = Json::object();
+    asked.set(key, value);
+    return fledge::editorStep("studio_nature", name, asked)["result"];
 }
 
-inline render::wind::WindDebugView parseWindDebugView(const Json& value) {
-    const std::string v = value.str();
-    using V = render::wind::WindDebugView;
-    if (v == "off") return V::Off;
-    else if (v == "parts") return V::Parts;
-    else if (v == "depth") return V::Depth;
-    else if (v == "weight") return V::Weight;
-    else if (v == "skeleton") return V::Skeleton;
-    else throw std::invalid_argument("Wind 'debug' must be off|parts|depth|weight|skeleton");
-}
+inline std::string windDebugName(render::wind::WindDebugView v) { return natureStep("view_name", "view", Json::number(int64_t(v))).str(); }
 
 inline Json studioWindStateJson(const StudioWindState& s) {
     Json j = Json::object();
@@ -66,31 +53,17 @@ inline Json studioWindStateJson(const StudioWindState& s) {
     return j;
 }
 
-// Atomic: validates every field before changing state.
+// Atomic: Fledge validates every field before anything changes.
 inline void applyStudioWindPatch(StudioWindState& s, const Json& patch) {
-    if (!patch.isObject()) throw std::invalid_argument("Wind patch must be an object");
-    StudioWindState next = s;
-    for (const auto& [key, value] : patch.members()) {
-        const auto number = [&](float lo, float hi) {
-            if (!value.isNumber()) throw std::invalid_argument("Wind '" + key + "' must be a number");
-            const double v = value.toDouble();
-            if (!std::isfinite(v) || v < lo || v > hi)
-                throw std::invalid_argument("Wind '" + key + "' out of range");
-            return float(v);
-        };
-        if (key == "enabled") {
-            if (value.type() != Json::Type::Bool) throw std::invalid_argument("Wind 'enabled' must be boolean");
-            next.enabled = value.boolean();
-        } else if (key == "speed") next.speed = number(0, 60);
-        else if (key == "direction") next.directionDeg = number(-360, 360);
-        else if (key == "gust") next.gust = number(0, 1);
-        else if (key == "scale") next.scale = number(0, 0.5f);
-        else if (key == "debug") {
-            next.debug = parseWindDebugView(value);
-        } else throw std::invalid_argument("Unknown wind setting '" + key + "'");
-    }
-    next.revision = s.revision + 1;
-    s = next;
+    const Json given = natureStep("wind", "patch", patch);
+    const auto number = [&](const char* key, float& to) { if (given.has(key)) to = float(given[key].toDouble()); };
+    if (given.has("enabled")) s.enabled = given["enabled"].boolean();
+    number("speed", s.speed);
+    number("direction", s.directionDeg);
+    number("gust", s.gust);
+    number("scale", s.scale);
+    if (given.has("debug")) s.debug = render::wind::WindDebugView(given.getInt("debug"));
+    ++s.revision;
 }
 
 // Mask library + profiles of a project, for the panel's curve list.

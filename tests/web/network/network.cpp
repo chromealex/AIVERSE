@@ -1,4 +1,4 @@
-// The network of the web build in a real browser: requests (engine/pack/http/HttpWeb.cpp), sockets (engine/net/WebSocket.cpp) and gRPC
+// The network of the web build in a real browser: requests (engine/system/http/HttpWeb.cpp), sockets (engine/net/WebSocket.cpp) and gRPC
 // (engine/grpc/WebTransport.cpp) against tests/web/network/run.mjs. Every case prints a line, that run.mjs compares with what it wants.
 #include "engine/grpc/Transport.h"
 #include "engine/net/WebSocket.h"

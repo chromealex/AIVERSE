@@ -55,25 +55,32 @@ fn refused(action, twin, mode: str, known: bool, frames: long) -> str {
 	return action=="status"||action=="stop" ? "" : "Invalid compute profiler action"
 }
 
-fn _pair(name, value: str) -> str = "\""+name+"\":"+value
+// The document is written into one list of pieces: thousands of short texts are joined once. `name` holds the comma, the quotes and the colon.
+fn _pair(out: [str], name, value: str) {
+	push(out, name)
+	push(out, value)
+}
 
-fn _text(name, s: str) -> str = _pair(name, json.quote(s))
+fn _text(out: [str], name, s: str) { _pair(out, name, json.quote(s)) }
 
-fn _object(parts: [str]) -> str = "{"+join(parts, ",")+"}"
+fn _ms(out: [str], name: str, ns: u64) { _pair(out, name, ns==0 ? "0" : amounts.short(f64(ns)/1.0e6, 4)) }
 
-fn _list(parts: [str]) -> str = "["+join(parts, ",")+"]"
-
-fn _ms(name: str, ns: u64) -> str = _pair(name, amounts.short(f64(ns)/1.0e6, 4))
-
-fn _stats(s: policy.ComputeStats) -> str {
-	return _object([
-		_pair("cpuCalls", str(s.cpu_calls)), _pair("gpuCalls", str(s.gpu_calls)), _ms("cpuMs", s.cpu_ns), _ms("gpuHostMs", s.gpu_host_ns),
-		_ms("gpuMs", s.gpu_ns), _pair("gpuTimed", str(s.gpu_timed)), _pair("uploadBytes", str(s.upload)), _pair("readbackBytes", str(s.readback))
-	])
+fn _stats(out: [str], name: str, s: policy.ComputeStats) {
+	push(out, name)
+	_pair(out, "{\"cpuCalls\":", str(s.cpu_calls))
+	_pair(out, ",\"gpuCalls\":", str(s.gpu_calls))
+	_ms(out, ",\"cpuMs\":", s.cpu_ns)
+	_ms(out, ",\"gpuHostMs\":", s.gpu_host_ns)
+	_ms(out, ",\"gpuMs\":", s.gpu_ns)
+	_pair(out, ",\"gpuTimed\":", str(s.gpu_timed))
+	_pair(out, ",\"uploadBytes\":", str(s.upload))
+	_pair(out, ",\"readbackBytes\":", str(s.readback))
+	push(out, "}")
 }
 
 // Costs of one element are often millionths of a millisecond: nine digits after the point.
 fn _tiny(v: f64) -> str {
+	if v==0.0 { return "0" }
 	let whole = long(floor(v*1.0e9+0.5))
 	if whole%1000000000==0 { return str(whole/1000000000) }
 	let rest = str(whole%1000000000)
@@ -82,56 +89,75 @@ fn _tiny(v: f64) -> str {
 	return $"{whole/1000000000}.{"000000000"[..9-len(rest)]}{rest[..end]}"
 }
 
-fn _row(r: ComputeRow, t: [str], state: ComputeState) -> str {
-	let parts = [_text("id", t[0]), _text("area", t[1]), _text("check", t[2]), _text("cpu", t[3]), _text("gpu", t[4]), _pair("switchableLive", str(r.switchable))]
+fn _row(out: [str], r: ComputeRow, texts: [str], at: int, state: ComputeState) {
+	_text(out, "{\"id\":", texts[at])
+	_text(out, ",\"area\":", texts[at+1])
+	_text(out, ",\"check\":", texts[at+2])
+	_text(out, ",\"cpu\":", texts[at+3])
+	_text(out, ",\"gpu\":", texts[at+4])
+	_pair(out, ",\"switchableLive\":", str(r.switchable))
 	if state.runs {
-		push(parts, _pair("live", str(r.live)))
-		push(parts, _text("mode", _modes[r.mode]))
-		push(parts, _text("path", _paths[r.path]))
-		push(parts, _pair("gpuAvailable", str(r.available)))
-		push(parts, _pair("elements", str(r.elements)))
-		push(parts, _pair("cpuMsPerElement", _tiny(r.cpu)))
-		push(parts, _pair("gpuMsPerElement", _tiny(r.gpu)))
-		push(parts, _pair("avgCpuMs", amounts.short(r.average_cpu, 4)))
-		push(parts, _pair("avgGpuMs", amounts.short(r.average_gpu, 4)))
-		push(parts, _pair("last", _stats(r.last)))
-		if state.captured>0 { push(parts, _pair("captured", _stats(r.captured))) }
+		_pair(out, ",\"live\":", str(r.live))
+		_text(out, ",\"mode\":", _modes[r.mode])
+		_text(out, ",\"path\":", _paths[r.path])
+		_pair(out, ",\"gpuAvailable\":", str(r.available))
+		_pair(out, ",\"elements\":", str(r.elements))
+		_pair(out, ",\"cpuMsPerElement\":", _tiny(r.cpu))
+		_pair(out, ",\"gpuMsPerElement\":", _tiny(r.gpu))
+		_pair(out, ",\"avgCpuMs\":", amounts.short(r.average_cpu, 4))
+		_pair(out, ",\"avgGpuMs\":", amounts.short(r.average_gpu, 4))
+		_stats(out, ",\"last\":", r.last)
+		if state.captured>0 { _stats(out, ",\"captured\":", r.captured) }
 	}
-	return _object(parts)
+	push(out, "}")
 }
 
-fn _switch(s: policy.ComputeSwitch, texts: [str]) -> str {
-	return _object([
-		_pair("frame", str(s.frame)), _text("twin", texts[TEXTS*int(s.twin)]), _text("from", _paths[s.from]), _text("to", _paths[s.to]),
-		_text("reason", _reasons[s.reason]), _pair("cpuMs", amounts.short(f64(s.cpu_ms), 4)), _pair("gpuMs", amounts.short(f64(s.gpu_ms), 4))
-	])
+fn _switch(out: [str], s: policy.ComputeSwitch, texts: [str]) {
+	_pair(out, "{\"frame\":", str(s.frame))
+	_text(out, ",\"twin\":", texts[TEXTS*int(s.twin)])
+	_text(out, ",\"from\":", _paths[s.from])
+	_text(out, ",\"to\":", _paths[s.to])
+	_text(out, ",\"reason\":", _reasons[s.reason])
+	_pair(out, ",\"cpuMs\":", amounts.short(f64(s.cpu_ms), 4))
+	_pair(out, ",\"gpuMs\":", amounts.short(f64(s.gpu_ms), 4))
+	push(out, "}")
 }
 
 // `history`: of each frame, oldest first, milliseconds of the CPU and the GPU, then of the algorithms on both.
 fn document(state: ComputeState, device: str, rows: [ComputeRow], texts: [str], history: [f32], switches: [policy.ComputeSwitch]) -> str {
-	let parts = [_pair("available", str(state.runs))]
+	let out: [str] = []
+	_pair(out, "{\"available\":", str(state.runs))
 	if state.runs {
-		push(parts, state.device ? _text("device", device) : _pair("device", "null"))
-		push(parts, _pair("frames", str(state.frames)))
-		push(parts, _pair("load", _object([_pair("cpuFrameMs", amounts.short(state.cpu, 3)), _pair("gpuFrameMs", amounts.short(state.gpu, 3))])))
-		let past: [str] = []
+		_pair(out, ",\"device\":", state.device ? json.quote(device) : "null")
+		_pair(out, ",\"frames\":", str(state.frames))
+		_pair(out, ",\"load\":{\"cpuFrameMs\":", amounts.short(state.cpu, 3))
+		_pair(out, ",\"gpuFrameMs\":", amounts.short(state.gpu, 3))
+		push(out, "},\"history\":[")
 		for i in 0..len(history)/4 {
-			let h = history[4*i..4*i+4]
-			push(past, _list([
-				amounts.short(f64(h[0]), 3), amounts.short(f64(h[1]), 3), amounts.short(f64(h[2]), 4), amounts.short(f64(h[3]), 4)
-			]))
+			_pair(out, i>0 ? ",[" : "[", amounts.short(f64(history[4*i]), 3))
+			_pair(out, ",", amounts.short(f64(history[4*i+1]), 3))
+			_pair(out, ",", amounts.short(f64(history[4*i+2]), 4))
+			_pair(out, ",", amounts.short(f64(history[4*i+3]), 4))
+			push(out, "]")
 		}
-		push(parts, _pair("history", _list(past)))
-		push(parts, _pair("capture", _object([
-			_pair("active", str(state.capturing)), _pair("target", str(state.target)), _pair("frames", str(state.captured)),
-			_pair("droppedGpuScopes", str(state.dropped))
-		])))
-		push(parts, _pair("switches", _list(map(switches, s => _switch(s, texts)))))
+		_pair(out, "],\"capture\":{\"active\":", str(state.capturing))
+		_pair(out, ",\"target\":", str(state.target))
+		_pair(out, ",\"frames\":", str(state.captured))
+		_pair(out, ",\"droppedGpuScopes\":", str(state.dropped))
+		push(out, "},\"switches\":[")
+		for i in 0..len(switches) {
+			if i>0 { push(out, ",") }
+			_switch(out, switches[i], texts)
+		}
+		push(out, "]")
 	}
-	let list: [str] = []
-	for i in 0..len(rows) { push(list, _row(rows[i], texts[TEXTS*i..TEXTS*(i+1)], state)) }
-	push(parts, _pair("twins", _list(list)))
-	return _object(parts)
+	push(out, ",\"twins\":[")
+	for i in 0..len(rows) {
+		if i>0 { push(out, ",") }
+		_row(out, rows[i], texts, TEXTS*i, state)
+	}
+	push(out, "]}")
+	return join(out, "")
 }
 
 test "the report of the compute profiler" {
