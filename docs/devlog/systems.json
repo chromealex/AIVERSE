@@ -3888,6 +3888,15 @@
           "titleEn": "Verification — Smooth motion and camera tracking in network matches",
           "text": "Измерить плавность движения камеры при откате на разных платформах и показать сетевой пример.",
           "textEn": "Measure camera smoothness during rollback across platforms and publish a network example."
+        },
+        {
+          "id": "voice-fledge-opus",
+          "status": "planned",
+          "target": "6.1.0",
+          "title": "Сжатие голоса на Fledge вместо библиотеки Opus",
+          "titleEn": "Voice compression in Fledge instead of the Opus library",
+          "text": "Переписать на языке Fledge сжатие и распаковку голоса для голосового чата. Формат остаётся Opus. В 6.0.0 движок ещё использует исходную библиотеку на C.",
+          "textEn": "Rewrite voice compression and decompression for voice chat in the Fledge language. The format stays Opus. The engine still uses the original C library in 6.0.0."
         }
       ],
       "name": "Сеть и сервер",
@@ -6468,6 +6477,15 @@
           "titleEn": "Long-note accuracy on the GPU",
           "text": "При синтезе музыки движок точнее рассчитывает фазу длинных нот. На устройствах с OpenGL ES снова слышны гармоники, которые могли пропадать целиком.",
           "textEn": "Music synthesis now tracks the phase of long notes more accurately. OpenGL ES devices reproduce harmonics that could previously disappear."
+        },
+        {
+          "id": "audio-fledge-miniaudio",
+          "status": "planned",
+          "target": "6.1.0",
+          "title": "Звук на Fledge вместо miniaudio",
+          "titleEn": "Sound in Fledge instead of miniaudio",
+          "text": "Переписать на языке Fledge то, что сейчас делает библиотека miniaudio: вывод звука на устройства и чтение аудиофайлов. В 6.0.0 движок ещё использует miniaudio.",
+          "textEn": "Rewrite in the Fledge language what the miniaudio library does today: output to audio devices and reading of audio files. The engine still uses miniaudio in 6.0.0."
         }
       ],
       "group": "interaction"
