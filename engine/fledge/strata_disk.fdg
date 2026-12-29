@@ -1,0 +1,606 @@
+// STRATA: the clusters of a model in a file, read when a picture needs them.
+//
+// write() makes the file, open() reads its list of pages, and then every frame: retain() says which pages are wanted at all, request() asks for
+// one, ready() gives it when it has been read, consume() when the card has it. One reader serves all files of a program: it reads a few pages at
+// once on threads of their own, at most one of each file, and keeps no more bytes waiting than it was told. Nothing here waits for the disk but
+// open(), root() and settle().
+//
+// A page that could not be read is tried again after 2, 4, 8 and 16 more requests, the fifth time never again: a disk that fails for a moment
+// must not leave a place coarse for ever.
+use encoding
+use fs
+use strata
+use strata_cook
+use strata_model
+use strata_pages
+use strata_samples
+
+const _LARGEST: long = 17179869184
+const _MOST_PAGES = 2000000
+const _MOST_WAITING = 2048 // files
+const _ROOM: long = 67108864
+const _TRIES = 5
+const _NEVER: long = 4294967295
+const _BATCH = 16777216
+
+// ---- the reader of a program
+
+struct DiskReader {
+	workers: int
+	room: long // bytes of pages that may wait for the card
+	started: bool
+	line: [DiskPages] // files that have something to read
+	running: [_Reading]
+	refused: long
+	taken: long // bytes
+}
+
+struct _Reading {
+	of: DiskPages
+	key: long
+	bytes: long
+	work: task[strata_pages.StrataPage?]
+	ended: atomic
+}
+
+fn reader() -> DiskReader = DiskReader { workers: 2, room: _ROOM, started: false, line: [], running: [], refused: 0, taken: 0 }
+
+// `room` 0: 64 MB. After the first page was asked for only the same numbers are taken.
+fn configure(r: DiskReader, workers: int, room: long) -> bool {
+	let most = room==0 ? _ROOM : room
+	if workers<1||workers>8||most<4096||most>_LARGEST { return false }
+	if r.started { return r.workers==workers&&r.room==most }
+	r.workers = workers
+	r.room = most
+	return true
+}
+
+value struct DiskReaderState {
+	workers, waiting, running: int
+	refused, bytes, room: long
+}
+
+fn state(r: DiskReader) -> DiskReaderState {
+	return DiskReaderState { workers: r.started ? r.workers : 0, waiting: len(r.line), running: len(r.running), refused: r.refused, bytes: r.taken, room: r.room }
+}
+
+fn _join(r: DiskReader, p: DiskPages) -> bool {
+	if p.closed||p.lined||len(p.queue)==0 { return true }
+	r.started = true
+	if len(r.line)>=_MOST_WAITING {
+		r.refused += 1
+		p.counts.refused += 1
+		return false
+	}
+	p.lined = true
+	push(r.line, p)
+	return true
+}
+
+fn _page(path: str, e: StrataPlace, packed: bool, g: strata_pages.StrataGrid) -> strata_pages.StrataPage? {
+	if let text = fs.read(path, e.at, e.stored) {
+		if long(len(text))!=e.stored { return none }
+		let bytes = encoding.bytes(text)
+		return packed ? strata_pages.unpacked_page(bytes, g, e.sum, e.vertices, e.indices) : strata_pages.plain_page(bytes, e.sum, e.vertices, e.indices)
+	}
+	return none
+}
+
+fn _read(path: str, e: StrataPlace, packed: bool, g: strata_pages.StrataGrid, ended: atomic) -> strata_pages.StrataPage? {
+	let p = _page(path, e, packed, g)
+	atomic_set(ended, 1)
+	return p
+}
+
+// Takes what has been read and begins with what is next. request(), retain() and consume() do it too.
+fn turn(r: DiskReader) {
+	let left: [_Reading] = []
+	for x in r.running {
+		if atomic_get(x.ended)==0 {
+			push(left, x)
+			continue
+		}
+		_arrived(r, x)
+	}
+	r.running = left
+	let wait_more: [DiskPages] = []
+	for p in r.line {
+		if p.closed||len(p.queue)==0 {
+			p.lined = false
+			continue
+		}
+		let key = p.queue[0]
+		let e = p.places[key]
+		let bytes = _bytes(e)
+		if bytes>p.room-p.ready { // consume() and retain() come back to it
+			p.lined = false
+			continue
+		}
+		if bytes>r.room {
+			p.queue = p.queue[1..]
+			remove(p.pending, key)
+			_failed(p, key)
+			if len(p.queue)>0 { push(wait_more, p) } else { p.lined = false }
+			continue
+		}
+		if p.busy||len(r.running)>=r.workers||bytes>r.room-r.taken {
+			push(wait_more, p)
+			continue
+		}
+		p.queue = p.queue[1..]
+		p.busy = true
+		r.taken += bytes
+		let ended = atomic(0)
+		push(r.running, _Reading { of: p, key, bytes, work: spawn _read(p.path, e, p.version==3, p.grid, ended), ended })
+		if len(p.queue)>0 { push(wait_more, p) } else { p.lined = false }
+	}
+	r.line = wait_more
+}
+
+fn _arrived(r: DiskReader, x: _Reading) {
+	let p = x.of
+	let page = wait(x.work)
+	p.busy = false
+	var kept = false
+	if !p.closed {
+		remove(p.pending, x.key)
+		if let got = page {
+			p.counts.read += 1
+			p.counts.bytes += x.bytes
+			if has(p.failures, x.key) { remove(p.failures, x.key) }
+			if has(p.wanted, x.key) {
+				p.ready += x.bytes
+				p.pages[x.key] = got
+				kept = true
+			}
+		} else {
+			if has(p.wanted, x.key) { _failed(p, x.key) }
+		}
+	}
+	if !kept { r.taken -= x.bytes }
+}
+
+// Waits until nothing more can be read without consume().
+fn settle(r: DiskReader) {
+	turn(r)
+	while len(r.running)>0 {
+		wait(r.running[0].work)
+		turn(r)
+	}
+}
+
+// ---- one file
+
+struct StrataPlace {
+	indices, vertices: int
+	at, stored: long
+	sum: u64
+}
+
+fn _bytes(e: StrataPlace) -> long = long(e.vertices)*60+long(e.indices)*4
+
+struct _Failure {
+	tries: int
+	rest: long // requests that are refused before the next try
+}
+
+struct DiskCounts {
+	read, failed, bytes, requests, refused: long
+}
+
+struct DiskPages {
+	path: str
+	version: int
+	grid: strata_pages.StrataGrid
+	places: {long: StrataPlace}
+	wanted, pending: {long: bool}
+	queue: [long]
+	pages: {long: strata_pages.StrataPage}
+	failures: {long: _Failure}
+	counts: DiskCounts
+	most: int // requests at once
+	room, ready: long // bytes
+	busy, lined, closed: bool
+}
+
+fn _key(part, node: int) -> long = long(part)<<32|node
+
+fn _failed(p: DiskPages, key: long) {
+	if !has(p.failures, key) { p.failures[key] = _Failure { tries: 0, rest: 0 } }
+	let f = p.failures[key]
+	f.tries += 1
+	f.rest = f.tries>=_TRIES ? _NEVER : long(2<<min(f.tries-1, 3))
+	p.counts.failed += 1
+}
+
+fn _good(m: strata_model.StrataModel) -> bool = len(m.parts)>0&&len(m.reasons)==0&&all(m.parts, p => strata_model.whole(p))
+
+fn _u32(list: [int]) -> [u32] = map(list, x => long(x)&0xffffffff)
+
+fn signature(m: strata_model.StrataModel) -> u64 {
+	var h = strata_pages.signature_of(len(m.parts))
+	for p in m.parts { h = strata_pages.signature(h, _u32([p.mesh, p.part, p.material]), _u32(p.nodes), _u32(p.roots), _u32(p.indices)) }
+	return h
+}
+
+// `room`: bytes of pages of this file that may wait, `most`: requests at once.
+fn open(path: str, m: strata_model.StrataModel, room: long, most: int) -> DiskPages! {
+	if !_good(m)||room<1||most<1||room>_LARGEST||most>_MOST_PAGES { fail("STRATA disk archive invalid limits or source") }
+	var size: long = -1
+	if let i = fs.info(path) { size = i.size }
+	if size<strata_pages.HEAD||size>_LARGEST { fail("STRATA archive missing or oversized") }
+	var head: [u8] = []
+	if let text = fs.read(path, 0, strata_pages.HEAD) { head = encoding.bytes(text) }
+	if len(head)<strata_pages.HEAD { fail("STRATA archive header/signature is invalid") }
+	let begin = strata_pages.start_size(head, size, signature(m))?
+	if let text = fs.read(path, 0, begin) { head = encoding.bytes(text) }
+	if len(head)<begin { fail("STRATA archive directory is corrupt") }
+	let counts: [int] = []
+	let nodes: [int] = []
+	for p in m.parts {
+		push(counts, strata_model.clusters_of(p))
+		for x in p.nodes { push(nodes, x) }
+	}
+	let found: [f64] = array(7, 0.0)
+	let list = strata_pages.open(head, size, counts, nodes, room, found)?
+	let places: {long: StrataPlace} = {}
+	for i in 0..len(list)/strata_pages.ENTRY {
+		let at = i*strata_pages.ENTRY
+		places[_key(int(list[at]), int(list[at+1]))] = StrataPlace {
+			indices: int(list[at+2]), vertices: int(list[at+3]), at: list[at+4], stored: list[at+6], sum: unchecked(u64(list[at+5]))
+		}
+	}
+	return DiskPages {
+		path, version: head[8], grid: strata_pages.StrataGrid { x: found[0], y: found[1], z: found[2], step: found[3], u: found[4], v: found[5], picture: found[6] },
+		places, wanted: {}, pending: {}, queue: [], pages: {}, failures: {}, counts: DiskCounts { read: 0, failed: 0, bytes: 0, requests: 0, refused: 0 }, most, room,
+		ready: 0, busy: false, lined: false, closed: false
+	}
+}
+
+fn close(r: DiskReader, p: DiskPages) {
+	if p.closed { return }
+	p.closed = true
+	r.taken -= p.ready
+	p.ready = 0
+	p.queue = []
+	p.pages = {}
+	p.wanted = {}
+	p.pending = {}
+}
+
+fn has_vertices(p: DiskPages) -> bool = !p.closed&&p.version>1
+
+// Vertices of a page, 0 for a file without them.
+fn page_vertices(p: DiskPages, part, node: int) -> int {
+	let key = _key(part, node)
+	return !p.closed&&has(p.places, key) ? p.places[key].vertices : 0
+}
+
+// Reads the page of a root now: only while a scene loads.
+fn root(p: DiskPages, part, node: int) -> strata_pages.StrataPage! {
+	let key = _key(part, node)
+	if p.closed { fail("STRATA disk archive not open") }
+	if !has(p.places, key) { fail("STRATA root page not in archive") }
+	if let page = _page(p.path, p.places[key], p.version==3, p.grid) {
+		p.counts.read += 1
+		p.counts.bytes += _bytes(p.places[key])
+		return page
+	}
+	p.counts.failed += 1
+	fail("STRATA pinned root page failed integrity check")
+}
+
+// Only these pages, part and cluster of each, are wanted from now on.
+fn retain(r: DiskReader, p: DiskPages, wanted: [int]) {
+	if p.closed { return }
+	p.wanted = {}
+	for i in 0..len(wanted)/2 { p.wanted[_key(wanted[2*i], wanted[2*i+1])] = true }
+	let queue: [long] = []
+	for key in p.queue { if has(p.wanted, key) { push(queue, key) } else { remove(p.pending, key) } }
+	p.queue = queue
+	for key in keys(p.pages) { if !has(p.wanted, key) { _drop(r, p, key) } }
+	_join(r, p)
+	turn(r)
+}
+
+fn _drop(r: DiskReader, p: DiskPages, key: long) {
+	let bytes = _bytes(p.places[key])
+	p.ready -= bytes
+	r.taken -= bytes
+	remove(p.pages, key)
+}
+
+// Whether the page is there or on its way.
+fn request(r: DiskReader, p: DiskPages, part, node: int) -> bool {
+	let key = _key(part, node)
+	turn(r)
+	if p.closed||!has(p.places, key)||!has(p.wanted, key) { return false }
+	if has(p.pages, key)||has(p.pending, key) { return true }
+	if has(p.failures, key) {
+		let f = p.failures[key]
+		if f.rest>0 {
+			if f.rest<_NEVER { f.rest -= 1 }
+			return false
+		}
+	}
+	if len(p.pending)>=p.most {
+		p.counts.refused += 1
+		return false
+	}
+	p.pending[key] = true
+	push(p.queue, key)
+	p.counts.requests += 1
+	if !_join(r, p) {
+		remove(p.pending, key)
+		p.queue = p.queue[..len(p.queue)-1]
+		return false
+	}
+	turn(r)
+	return true
+}
+
+fn ready(p: DiskPages, part, node: int) -> strata_pages.StrataPage? {
+	let key = _key(part, node)
+	return has(p.pages, key) ? p.pages[key] : none
+}
+
+// The card has the page.
+fn consume(r: DiskReader, p: DiskPages, part, node: int) {
+	let key = _key(part, node)
+	if !has(p.pages, key) { return }
+	_drop(r, p, key)
+	_join(r, p)
+	turn(r)
+}
+
+// The last try failed and no other is on its way.
+fn failed(p: DiskPages, part, node: int) -> bool {
+	let key = _key(part, node)
+	return p.closed||has(p.failures, key)&&!has(p.pending, key)
+}
+
+// ---- making a file
+
+fn vertex_room(megabytes: f64) -> long = megabytes>=1.0&&megabytes<=1024.0 ? long(megabytes*1048576.0) : 0
+
+fn file_name(name: str) -> str = strata_cook.file_name(name, "strataidx")
+
+// The name of a model does not say everything about its vertices, such as tangents that were made for it.
+fn mesh_file_name(name: str, words: [u32]) -> str = $"mesh-{strata_pages.checksum(words, [])}-{file_name(name)}"
+
+struct _Body {
+	path: str
+	batch: int // bytes that are written at once
+	parts: [str]
+	bytes: long // in `parts`
+	stored: bool
+}
+
+fn _add(b: _Body, bytes: str) -> ! {
+	push(b.parts, bytes)
+	b.bytes += len(bytes)
+	if b.bytes>=b.batch { _flush(b)? }
+}
+
+fn _flush(b: _Body) -> ! {
+	let text = join(b.parts, "")
+	if b.stored { fs.append(b.path, text)? } else { fs.write(b.path, text)? }
+	b.stored = true
+	b.parts = []
+	b.bytes = 0
+}
+
+fn _forget(path: str) {
+	if fs.exists(path) {
+		if let _ = fs.remove(path) {} else e {}
+	}
+}
+
+// With `words`, 15 for each vertex of the model, each page has its own vertices, packed or as they are; else only indices.
+fn write(path: str, m: strata_model.StrataModel, words: [u32], packed: bool) -> ! {
+	if path==""||!_good(m) { fail("STRATA disk archive requires valid staged asset") }
+	let body = _Body { path: path+".pages.tmp", batch: _BATCH, parts: [], bytes: 0, stored: false }
+	let to = path+".tmp"
+	if let _ = _write(body, to, m, words, len(words)==0 ? 1 : packed ? 3 : 2) {} else e {
+		_forget(body.path)
+		_forget(to)
+		fail(e)
+	}
+	_forget(body.path)
+	if let _ = fs.rename(to, path) {} else e {
+		_forget(to)
+		fail("STRATA disk archive atomic rename failed")
+	}
+}
+
+fn _write(body: _Body, to: str, m: strata_model.StrataModel, words: [u32], version: int) -> ! {
+	var grid = strata_pages.StrataGrid { x: 0.0, y: 0.0, z: 0.0, step: 0.0, u: 0.0, v: 0.0, picture: 0.0 }
+	if version==3 { grid = strata_pages.grid(map(words, w => f32(encoding.f32_from_bits(u64(w)))))? }
+	let list: [long] = []
+	for i in 0..len(m.parts) {
+		let nodes = m.parts[i].nodes
+		for n in 0..strata_model.clusters_of(m.parts[i]) {
+			for x in [i, n, nodes[n*7+3], 0, 0, 0] { push(list, x) }
+		}
+	}
+	let sign = signature(m)
+	var at = long(len(strata_pages.start(version, sign, grid, list)?))
+	let marks: [int] = array(version==1 ? 0 : len(words)/15*2, 0)
+	for i in 0..len(list)/6 {
+		let part = m.parts[int(list[i*6])]
+		let first = part.nodes[int(list[i*6+1])*7+2]
+		let own = part.indices[first..first+int(list[i*6+2])]
+		var page = strata_pages.StrataPage { words: [], indices: own }
+		if version>1 {
+			if let p = strata_pages.page_of(words, own, marks, i+1) { page = p } else { fail("STRATA mesh page references a missing vertex") }
+		}
+		var bytes: [u8] = []
+		if version==3 {
+			let back = strata_pages.StrataPage { words: [], indices: [] }
+			bytes = strata_pages.packed_page(page, back, grid)?
+			list[i*6+5] = unchecked(long(strata_pages.page_sum(back)))
+		} else {
+			bytes = strata_pages.plain_bytes(page)
+			list[i*6+5] = unchecked(long(strata_pages.page_sum(page)))
+		}
+		list[i*6+3] = strata_pages.vertices_of(page)
+		list[i*6+4] = at
+		at += len(bytes)
+		if at>strata_pages.most_bytes(version) { fail("STRATA archive exceeds maximum size") }
+		if let _ = _add(body, str(bytes)) {} else e { fail("STRATA archive output cannot be created") }
+	}
+	let start = str(strata_pages.start(version, sign, grid, list)?)
+	if let _ = _finish(body, to, start) {} else e { fail("STRATA archive output cannot be created") }
+}
+
+// The list of pages stands before them and is known last.
+fn _finish(body: _Body, to, start: str) -> ! {
+	if !body.stored {
+		fs.write(to, start+join(body.parts, ""))?
+		return
+	}
+	_flush(body)?
+	fs.write(to, start)?
+	var at: long = 0
+	for step in 0..1048576 {
+		let text = fs.read(body.path, at, body.batch)?
+		if len(text)==0 { break }
+		fs.append(to, text)?
+		at += len(text)
+	}
+}
+
+// The file of one model of a scene, with its vertices. The folder is made.
+fn write_one(folder: str, s: strata_model.Staging, name: str, words: [u32]) -> ! {
+	if folder==""||!has(s.models, name)||len(words)==0 { fail("mesh export needs a directory, staged source and prepared vertices") }
+	fs.make_dir(folder)?
+	write(fs.join(folder, mesh_file_name(name, words)), s.models[name], words, true)?
+}
+
+// Files of indices for all of them; gives what went wrong.
+fn write_all(folder: str, s: strata_model.Staging) -> [str]! {
+	if folder=="" { fail("STRATA archives need a directory") }
+	fs.make_dir(folder)?
+	let wrong: [str] = []
+	let names = keys(s.models)
+	sort(names)
+	for name in names {
+		if let _ = write(fs.join(folder, file_name(name)), s.models[name], [], false) {} else e { push(wrong, name+": "+e) }
+	}
+	return wrong
+}
+
+fn _some_work(d: strata_samples.Dice, r: DiskReader, m: strata_model.StrataModel, path: str) {
+	let room = long(20000+strata_samples.below(d, 200000))
+	if let p = open(path, m, room, 1+strata_samples.below(d, 12)) {
+		strata_samples.mix(d, 1)
+		strata_samples.mix(d, has_vertices(p) ? 1 : 0)
+		let parts = len(m.parts)
+		for step in 0..30 {
+			let part = strata_samples.below(d, parts)
+			let node = strata_samples.below(d, strata_model.clusters_of(m.parts[part])+1)
+			match strata_samples.below(d, 8) {
+				0 => {
+					let wanted: [int] = []
+					for i in 0..strata_samples.below(d, 40) {
+						let q = strata_samples.below(d, parts)
+						push(wanted, q)
+						push(wanted, strata_samples.below(d, strata_model.clusters_of(m.parts[q])))
+					}
+					retain(r, p, wanted)
+				}
+				1 => {
+					if let page = root(p, part, node) { _mix_page(d, page) } else e { strata_samples.say(d, e) }
+				}
+				2 => {
+					for q in 0..parts {
+						for n in 0..strata_model.clusters_of(m.parts[q]) { consume(r, p, q, n) }
+					}
+				}
+				_ => {
+					for n in 0..6 {
+						let at = (node+n)%(strata_model.clusters_of(m.parts[part])+1)
+						strata_samples.mix(d, request(r, p, part, at) ? 1 : 0)
+						settle(r)
+						strata_samples.mix(d, failed(p, part, at) ? 1 : 0)
+						strata_samples.mix(d, page_vertices(p, part, at))
+						if let page = ready(p, part, at) { _mix_page(d, page) }
+					}
+				}
+			}
+			settle(r)
+			for x in [p.counts.read, p.counts.failed, p.counts.bytes, p.counts.requests, p.counts.refused, len(p.pending), p.ready, r.taken] { strata_samples.mix(d, x) }
+		}
+		close(r, p)
+		strata_samples.mix(d, r.taken)
+	} else e { strata_samples.say(d, e) }
+}
+
+fn _mix_page(d: strata_samples.Dice, p: strata_pages.StrataPage) {
+	strata_samples.mix(d, len(p.words))
+	strata_samples.mix(d, len(p.indices))
+	for w in p.words { strata_samples.mix(d, w) }
+	for i in p.indices { strata_samples.mix(d, i) }
+}
+
+// The sum is that of engine/render/StrataDiskPages.cpp.
+test "pages of files" {
+	let d = strata_samples.Dice { s: 3, sum: 0xcbf29ce484222325 }
+	let folder = fs.temp_dir()?
+	let r = reader()
+	for turn in 0..60 {
+		let draft = strata_samples.model(d)
+		let f = strata_model.from_draft(draft, map(draft.nodes, n => mat4(1.0)), [false, false, false])
+		let s = strata_model.staging(strata_model.usual_settings())
+		s.settings.way = strata_model.StrataWay { prepared: true, tolerant: true }
+		s.settings.options = strata.StrataOptions { points: 8+strata_samples.below(d, 57), triangles: 8+strata_samples.below(d, 40), children: 4, levels: 16, ratio: 0.5, error: 0.02 }
+		strata_samples.mix(d, strata_model.stage(s, "m", f) ? 1 : 0)
+		if !has(s.models, "m") { continue }
+		let m = s.models["m"]
+		let way = strata_samples.below(d, 3)
+		let path = folder+"/x"
+		if let _ = write(path, m, way==0 ? [] : f.words, way==2) {
+			var bytes = encoding.bytes(read_file(path))
+			for b in bytes { strata_samples.mix(d, b) }
+			let harm = strata_samples.below(d, 3)
+			if harm==0 {
+				let at = strata_samples.below(d, len(bytes))
+				bytes[at] = strata_samples.below(d, 256)
+			}
+			if harm==1&&strata_samples.below(d, 4)==0 { bytes = bytes[..strata_samples.below(d, len(bytes))] }
+			fs.write(path, str(bytes))?
+			_some_work(d, r, m, path)
+		} else e { strata_samples.say(d, e) }
+	}
+	assert d.sum==16168374857615636035
+}
+
+test "a large file is written in pieces, and all models of a scene" {
+	let d = strata_samples.Dice { s: 8, sum: 0 }
+	let folder = fs.temp_dir()?
+	let s = strata_model.staging(strata_model.usual_settings())
+	s.settings.way = strata_model.StrataWay { prepared: true, tolerant: true }
+	var f = strata_model.from_draft(strata_samples.model(d), [], [])
+	while !strata_model.stage(s, "house", f) {
+		let draft = strata_samples.model(d)
+		f = strata_model.from_draft(draft, map(draft.nodes, n => mat4(1.0)), [false, false, false])
+	}
+	let m = s.models["house"]
+	write(folder+"/a", m, f.words, true)?
+	let small = _Body { path: folder+"/b.pages.tmp", batch: 100, parts: [], bytes: 0, stored: false }
+	_write(small, folder+"/b", m, f.words, 3)?
+	assert small.stored&&fs.read(folder+"/a", 0, 1000000000)?==fs.read(folder+"/b", 0, 1000000000)?
+	write_one(folder+"/c/d", s, "house", f.words)?
+	assert fs.read(folder+"/a", 0, 1000000000)?==fs.read(fs.join(folder+"/c/d", mesh_file_name("house", f.words)), 0, 1000000000)?
+	assert len(write_all(folder+"/e", s)?)==0&&len(fs.list(folder+"/e")?)==1
+	let r = reader()
+	assert !configure(r, 9, 0)&&!configure(r, 1, 100)&&configure(r, 3, 0)&&state(r).room==_ROOM
+	let p = open(folder+"/a", m, 1000000, 10)?
+	retain(r, p, [0, 0])
+	assert request(r, p, 0, 0)&&!configure(r, 2, 0)&&configure(r, 3, 0)
+	settle(r)
+	assert ready(p, 0, 0)!=none&&state(r).bytes>0
+	retain(r, p, [])
+	assert ready(p, 0, 0)==none&&state(r).bytes==0
+	close(r, p)
+}

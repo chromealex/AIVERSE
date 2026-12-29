@@ -7,6 +7,7 @@ use model_draft
 use model_scene
 use strata
 use strata_cook
+use strata_samples
 use strata_seams
 use strata_tree
 
@@ -93,6 +94,9 @@ struct StrataModel {
 
 fn indices_of(p: StrataPart) -> long = len(p.indices)>0 ? long(len(p.indices)) : p.archived
 fn clusters_of(p: StrataPart) -> int = len(p.nodes)/strata_tree.WIDTH
+
+// Whether everything of a part is in memory and fits together.
+fn whole(p: StrataPart) -> bool = strata_tree.complete(p.nodes, p.numbers, p.roots, p.boxes, len(p.indices))
 
 fn usual() -> strata.StrataOptions = strata.StrataOptions { points: 64, triangles: 124, children: 4, levels: 16, ratio: 0.5, error: 0.02 }
 
@@ -568,113 +572,62 @@ fn forget_words(s: Staging) {
 	}
 }
 
-struct _Dice { s, sum: u64 }
-
-fn _below(d: _Dice, n: int) -> int {
-	d.s = unchecked(d.s*6364136223846793005+1442695040888963407)
-	return int((d.s>>33)%u64(n))
-}
-fn _mix(d: _Dice, x: long) { d.sum = unchecked((d.sum^u64(x))*1099511628211) }
-fn _say(d: _Dice, s: str) {
-	for c in s { _mix(d, int(c)) }
-	_mix(d, 1000)
-}
-
-fn _some_model(d: _Dice) -> model_draft.Draft {
-	let m = model_draft.draft()
-	for i in 0..3 {
-		push(m.materials, model_draft.material(""))
-		if i==2 { m.materials[i].alpha = model_draft.Alpha.Mask }
-	}
-	for i in 0..1+_below(d, 3) {
-		let mesh = model_draft.mesh("")
-		for p in 0..1+_below(d, 2) {
-			let wide = 2+_below(d, 14)
-			let deep = 2+_below(d, 14)
-			let first = len(m.vertices)
-			let from = len(m.indices)
-			let bumpy = _below(d, 3)
-			for z in 0..deep {
-				for x in 0..wide {
-					let v = model_draft.vertex(vec3(f32(x+20*p), f32(bumpy==0 ? 0 : _below(d, 5))*0.125, f32(z)), vec3(0.0, 1.0, 0.0))
-					push(m.vertices, model_draft.DraftVertex { x: v.x, y: v.y, z: v.z, nx: v.nx, ny: v.ny, nz: v.nz, u: f32(x)/8.0, v: f32(z)/8.0, tx: v.tx, ty: v.ty, tz: v.tz, tw: v.tw, colour: v.colour, joints: _below(d, 9)*4097, weights: 0 })
-				}
-			}
-			for z in 0..deep-1 {
-				for x in 0..wide-1 {
-					let a = first+z*wide+x
-					for k in [a, a+1, a+wide, a+1, a+wide+1, a+wide] { push(m.indices, k) }
-				}
-			}
-			push(mesh.parts, model_draft.DraftPart { first_index: from, indices: len(m.indices)-from, first_vertex: first, vertices: len(m.vertices)-first, material: _below(d, 8)==0 ? 2 : _below(d, 2), baked: false })
-		}
-		if _below(d, 12)==0 { push(mesh.simpler, model_draft.Simpler { mesh: 0, pixels: 9.0, bends: [] }) }
-		push(m.meshes, mesh)
-	}
-	for i in 0.._below(d, 4) {
-		let n = model_draft.node("", -1, _below(d, len(m.meshes)+1)-1)
-		n.at = vec3(f32(_below(d, 5)*16), f32(_below(d, 3)*8), 0.0)
-		push(m.nodes, n)
-	}
-	return m
-}
-
-fn _record(d: _Dice, s: Staging) {
+fn _record(d: strata_samples.Dice, s: Staging) {
 	let t = s.stats
-	for x in [t.staged, t.skipped, t.failed, t.parts, t.skipped_parts, t.certified_models, t.loaded, t.written, t.old, t.missing, t.unreadable] { _mix(d, x) }
-	for x in [t.clusters, t.leaves, t.index_bytes, t.certified, t.rejected, t.shared] { _mix(d, x) }
-	for w in s.warnings { _say(d, w) }
+	for x in [t.staged, t.skipped, t.failed, t.parts, t.skipped_parts, t.certified_models, t.loaded, t.written, t.old, t.missing, t.unreadable] { strata_samples.mix(d, x) }
+	for x in [t.clusters, t.leaves, t.index_bytes, t.certified, t.rejected, t.shared] { strata_samples.mix(d, x) }
+	for w in s.warnings { strata_samples.say(d, w) }
 	for r in s.records {
-		for x in [r.file, r.reason, r.write_error, way_name(r.way)] { _say(d, x) }
-		_mix(d, r.written ? 1 : 0)
-		_mix(d, r.bytes)
-		_mix(d, r.triangles)
-		_mix(d, unchecked(long(r.signature)))
+		for x in [r.file, r.reason, r.write_error, way_name(r.way)] { strata_samples.say(d, x) }
+		strata_samples.mix(d, r.written ? 1 : 0)
+		strata_samples.mix(d, r.bytes)
+		strata_samples.mix(d, r.triangles)
+		strata_samples.mix(d, unchecked(long(r.signature)))
 	}
 }
 
 test "models of a scene" {
-	let d = _Dice { s: 11, sum: 14695981039346656037 }
+	let d = strata_samples.Dice { s: 11, sum: 14695981039346656037 }
 	let disk: {str: [u8]} = {}
 	for turn in 0..150 {
-		let m = _some_model(d)
+		let m = strata_samples.model(d)
 		let odd = map(m.materials, x => false)
-		if _below(d, 20)==0 { odd[1] = true }
+		if strata_samples.below(d, 20)==0 { odd[1] = true }
 		let f = from_draft(m, model_scene.places(m.nodes), odd)
 		let g = usual_settings()
-		g.options = strata.StrataOptions { points: 8+_below(d, 57), triangles: 8+_below(d, 100), children: 2+_below(d, 7), levels: 1+_below(d, 16), ratio: 0.5, error: 0.02 }
-		g.way = StrataWay { prepared: _below(d, 2)==0, tolerant: _below(d, 3)!=0 }
-		g.keeps_leaves = _below(d, 2)==0
-		if _below(d, 25)==0 { g.most_vertices = 50 }
+		g.options = strata.StrataOptions { points: 8+strata_samples.below(d, 57), triangles: 8+strata_samples.below(d, 100), children: 2+strata_samples.below(d, 7), levels: 1+strata_samples.below(d, 16), ratio: 0.5, error: 0.02 }
+		g.way = StrataWay { prepared: strata_samples.below(d, 2)==0, tolerant: strata_samples.below(d, 3)!=0 }
+		g.keeps_leaves = strata_samples.below(d, 2)==0
+		if strata_samples.below(d, 25)==0 { g.most_vertices = 50 }
 		let said: [str] = []
-		let reads = _below(d, 3)!=0
-		let writes = _below(d, 3)!=0
-		g.files = _files(disk, said, reads, writes, _below(d, 6)==0)
+		let reads = strata_samples.below(d, 3)!=0
+		let writes = strata_samples.below(d, 3)!=0
+		g.files = _files(disk, said, reads, writes, strata_samples.below(d, 6)==0)
 		let s = staging(g)
 		let name = "model"+str(turn)
-		if _below(d, 3)==0 { stage(s, name+"x", f) }
+		if strata_samples.below(d, 3)==0 { stage(s, name+"x", f) }
 		stage(s, name, f)
 		_record(d, s)
 		for k in keys(disk) {
-			for b in disk[k] { _mix(d, int(b)) }
+			for b in disk[k] { strata_samples.mix(d, int(b)) }
 		}
-		if _below(d, 3)==0&&len(f.words)>0 { // another model
-			let at = _below(d, len(f.words))
+		if strata_samples.below(d, 3)==0&&len(f.words)>0 { // another model
+			let at = strata_samples.below(d, len(f.words))
 			f.words[at] = 7
 			f.vertices[at] = _number(7)
 		}
 		for k in keys(disk) {
-			if _below(d, 4)==0 {
-				let at = _below(d, len(disk[k]))
-				disk[k][at] = _below(d, 256)
+			if strata_samples.below(d, 4)==0 {
+				let at = strata_samples.below(d, len(disk[k]))
+				disk[k][at] = strata_samples.below(d, 256)
 			}
 		}
-		g.files = _files(disk, said, true, false, _below(d, 2)==0)
+		g.files = _files(disk, said, true, false, strata_samples.below(d, 2)==0)
 		let again = staging(g)
 		stage(again, name, f)
 		_record(d, again)
-		_mix(d, archive(again, name))
-		for x in said { _say(d, x) }
+		strata_samples.mix(d, archive(again, name))
+		for x in said { strata_samples.say(d, x) }
 		for k in keys(disk) { remove(disk, k) }
 	}
 	assert d.sum==2098878790611811259

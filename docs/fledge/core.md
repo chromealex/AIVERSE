@@ -214,6 +214,11 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/render/StrataSourceSeams.h`: `strata_seams.fdg`
 - `engine/render/StrataSourceSeams.cpp`: `strata_seams.fdg`
 - `engine/render/StrataTree.cpp`: `strata_tree.fdg`
+- `engine/render/StrataDiskPages.h`: `strata_disk.fdg`, `strata_pages.fdg`
+- `engine/render/StrataDiskPages.cpp`: `strata_disk.fdg`, `strata_pages.fdg`
+- `engine/render/StrataStreamingCoordinator.h`: `strata_disk.fdg`
+- `engine/render/StrataIndexResidency.h`: `strata_memory.fdg`, `strata_room.fdg`
+- `engine/render/StrataIndexResidency.cpp`: `strata_memory.fdg`, `strata_room.fdg`
 - `engine/bake/CapturedBake.cpp`: `bake_scene.fdg`
 - `engine/bake/StaticSurface.h`: `bake_scene.fdg`
 - `engine/render/LightmapUv.h`: `light_places.fdg`
