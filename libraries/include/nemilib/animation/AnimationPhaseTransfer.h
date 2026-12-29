@@ -1,19 +1,16 @@
 // MotionWeave normalized phase capture for cosmetic CPU/GPU backend switches.
 // Only clip-local presentation state; never touches authoritative actor ticks.
 #pragma once
+#include "engine/animation/fledge/ClipRules.h"
 #include "engine/render/AnimationGraph.h"
 #include "engine/render/Animation.h"
-#include <algorithm>
-#include <cmath>
 #include <optional>
 #include <string>
 
 namespace nemi::lib::animation {
 inline std::optional<float> normalizedClipPhase(float seconds,float duration) {
-    if(!std::isfinite(seconds)||!std::isfinite(duration)||duration<=0)
-        return std::nullopt;
-    const float phase=std::fmod(std::max(0.f,seconds)/duration,1.f);
-    return std::clamp(phase,0.f,.999999f);
+    const float phase=fledge::clipPhase(seconds,duration);
+    return phase<0?std::nullopt:std::optional(phase);
 }
 inline std::optional<float> captureBakedClipPhase(
         const render::AnimatorPlayback& playback,const render::Model& model) {

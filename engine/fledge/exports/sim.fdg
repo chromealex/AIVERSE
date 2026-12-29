@@ -43,6 +43,7 @@ use climate_files
 use climate_grid
 use climate_links
 use climate_picture
+use clip_rules
 use cloth
 use cloth_lod
 use combat
@@ -102,6 +103,7 @@ use memories
 use mesh_sweep
 use mobs
 use montage
+use montage_file
 use morph
 use motion_clip_file
 use motion_director
@@ -169,6 +171,7 @@ use rhythm
 use road_grip
 use room_run
 use root_motion
+use root_motor
 use root_track
 use ropes
 use rubble
@@ -1627,6 +1630,25 @@ fn motion_root(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], 
 	work_shares.paces(list, full, medium)
 }
 
+// Small rules of what is seen: clip_rules.fdg and root_motor.fdg.
+@export(nemi_fdg_clip_phase) fn clip_phase(seconds, whole: f32) -> f32 = clip_rules.phase(seconds, whole)
+@export(nemi_fdg_clip_preference) fn clip_preference(name: str) -> int! = clip_rules.preference(name)
+@export(nemi_fdg_clip_on_card) fn clip_on_card(wish: int, now: bool, seen, enter, leave: long, possible: bool) -> bool = clip_rules.on_card(wish, now, seen, enter, leave, possible)
+@export(nemi_fdg_clip_work) fn clip_work(kinds: [int], inner: [long], bones: long) -> long = clip_rules.work(kinds, inner, bones)
+@export(nemi_fdg_clip_scaled) fn clip_scaled(cost: long, times: f32) -> long = clip_rules.scaled(cost, times)
+@export(nemi_fdg_clip_changes) fn clip_changes(before: [str], counts_before: [long], now: [str], counts: [long], flags_before: [str], up_before: [bool], flags: [str], up: [bool], grown, turned: [u8]) {
+	clip_rules.changes(before, counts_before, now, counts, flags_before, up_before, flags, up, grown, turned)
+}
+
+@export(nemi_fdg_clip_route) fn clip_route(steps: [clip_rules.RouteStep], now: [clip_rules.RouteNow], dt: f32) -> [clip_rules.RoutePiece] = clip_rules.go(steps, now, dt)
+@export(nemi_fdg_clip_walked) fn clip_walked(w: clip_rules.Walker, d: root_motion.RootPlace) -> clip_rules.Walker = clip_rules.walked(w, d)
+@export(nemi_fdg_motor_possible) fn motor_possible(steps: [real.Fix]) -> bool = root_motor.possible(steps)
+@export(nemi_fdg_motor_possible_float) fn motor_possible_float(steps: [real.Float]) -> bool = root_motor.possible(steps)
+@export(nemi_fdg_motor_wish) fn motor_wish(v: space.Three[real.Fix], yaw: real.Fix) -> space.Three[real.Fix] = root_motor.wish(v, yaw)
+@export(nemi_fdg_motor_wish_float) fn motor_wish_float(v: space.Three[real.Float], yaw: real.Float) -> space.Three[real.Float] = root_motor.wish(v, yaw)
+@export(nemi_fdg_motor_fair) fn motor_fair(moved, wished: space.Three[real.Fix]) -> bool = root_motor.fair(moved, wished)
+@export(nemi_fdg_motor_fair_float) fn motor_fair_float(moved, wished: space.Three[real.Float]) -> bool = root_motor.fair(moved, wished)
+
 // Figures that move as others: figure_map.fdg, lipsync.fdg and traversal.fdg for engine/animation and libraries/include/nemilib/animation.
 @export(nemi_fdg_figure_map) fn figure_map_all(pairs: [figure_map.FigurePair], choice: figure_map.FigureChoice, source, target, from: [pose.Row], to: [pose.Row]) -> int {
 	return figure_map.map(pairs, choice, source, target, pose.Pose { rows: from, numbers: [] }, pose.Pose { rows: to, numbers: [] })
@@ -1653,6 +1675,8 @@ fn motion_root(points: [vec3], far: [f32], smooth, closed: bool, timing: [f32], 
 @export(nemi_fdg_figure_profile) fn figure_profile(model: str, paths: [str]) -> str = game_data.write(figure_roles.profile(model, paths))
 @export(nemi_fdg_figure_profile_paths) fn figure_profile_paths(texts: [u8], rows: [game_data.TextSpot]) -> [str]! = figure_roles.profile_paths(game_data.tree(texts, texts, rows, 0))
 @export(nemi_fdg_figure_avatar) fn figure_avatar(names: [str], parents, order, wanted: [int], paths: [str]) -> [int]! = figure_roles.avatar(figure_roles.Bones { names, parents }, order, wanted, paths)
+@export(nemi_fdg_figure_meant) fn figure_meant(names: [str], parents: [int], roles, paths: [str], name: str) -> int = figure_roles.meant(figure_roles.Bones { names, parents }, roles, paths, name)
+@export(nemi_fdg_figure_role_of) fn figure_role_of(names: [str], parents: [int], roles, paths: [str], node: int) -> str = figure_roles.role_of(figure_roles.Bones { names, parents }, roles, paths, node)
 @export(nemi_fdg_figure_leg) fn figure_leg(rows: [pose.Row], parents, order, nodes: [int]) -> f32 = figure_roles.leg(rows, parents, order, nodes)
 @export(nemi_fdg_figure_growth) fn figure_growth(from, to: f32) -> f32 = figure_roles.growth(from, to)
 @export(nemi_fdg_figure_pairs) fn figure_pairs(names: [str], parents: [int], target_names: [str], target_parents: [int], old_names, new_names: [str], rest, target_rest: [pose.Row]) -> [figure_map.FigurePair]! {
@@ -3162,6 +3186,22 @@ fn _bodies(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool) -> bod
 @export(nemi_fdg_mesh_impact_limit) fn mesh_impact_limit(x: f64) -> int = body_scene_file.limit(x)
 
 @export(nemi_fdg_montage_fault) fn montage_fault(names: [str], parts: [montage.MontagePart], clips, times: [f32], named: [bool]) -> str = montage.fault(names, parts, clips, times, named)
+@export(nemi_fdg_montage_possible) fn montage_possible(slot: str, sections: int, blend_in, blend_out: f32) -> bool = montage.possible(slot, sections, blend_in, blend_out)
+// `section` gets name, clip, begin, end and the next one, then `mark` the marks of that section.
+@export(nemi_fdg_montage_read) fn montage_read(texts: [u8], rows: [game_data.TextSpot], names: [str], parents: [int], clip_named: fn(str) -> int, blends: [f32], section: fn(str, int, f32, f32, int), mark: fn(str, f32), slot: fn(str)) -> int! {
+	let m = montage_file.read(game_data.tree(texts, texts, rows, 0), figure_roles.Bones { names, parents }, clip_named)?
+	slot(m.slot)
+	blends[0] = m.blend_in
+	blends[1] = m.blend_out
+	var at = 0
+	for i in 0..len(m.names) {
+		section(m.names[i], m.clips[i], m.begin[i], m.end[i], m.next[i])
+		for k in at..at+m.many[i] { mark(m.marks[k], m.times[k]) }
+		at += m.many[i]
+	}
+	return m.mask
+}
+
 @export(nemi_fdg_montage_go) fn montage_go(parts: [montage.MontagePart], times: [f32], p: [montage.MontageNow], dt: f32, out: [montage.MontageMark], many: [int]) -> int = montage.go(parts, times, p, dt, out, many)
 @export(nemi_fdg_montage_weight) fn montage_weight(s: montage.MontagePart, time, blend_in, blend_out: f32) -> f32 = montage.weight(s, time, blend_in, blend_out)
 
