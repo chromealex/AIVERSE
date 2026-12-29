@@ -2,6 +2,7 @@
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use asset_names
 use check_ops
+use flat_marks
 use game_documents
 use game_projects
 use gen_ops
@@ -13,6 +14,7 @@ use geometry_ops
 use proxy_ops
 use terraweave_ops
 use planet_ops
+use planet_status
 use object_ops
 use studio_links
 use agent_runs as agent_journal
@@ -121,6 +123,7 @@ use port_ops
 use preview_view
 use project_ops
 use pulse_ops
+use project_migrate as migrate
 use project_steps as project
 use raid_ops
 use relief
@@ -641,84 +644,23 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 	return cell_rows.field(kinds, amounts, number)
 }
 
-@export(nemi_editor_fdg_json_next) fn json_next(s: str, at: int) -> int {
-	return old_names.next(s, at)
+// Old names in a text, `what`: "key" of a direct member of JSON, "word" or "engine". How many there were, and the text with the new one
+@export(nemi_editor_fdg_names_changed) fn names_changed(what, s, old, now: str) -> [str]! {
+	let edits = what=="key" ? old_names.key(s, old, now)? : what=="word" ? old_names.words(s, old) : old_names.engine(s)
+	return [str(len(edits)/3), str(old_names.edited(s, edits, what=="engine" ? old_names.engine_names() : [now]))]
 }
 
-@export(nemi_editor_fdg_json_text_end) fn json_text_end(s: str, at: int) -> int {
-	return old_names.text_end(s, at)
+@export(nemi_editor_fdg_project_format) fn project_format(folder: str, oldest: int) -> int {
+	return migrate.format_of(folder, oldest)
 }
 
-@export(nemi_editor_fdg_json_member) fn json_member(s, name: str) -> int {
-	return old_names.member(s, name)
+// `what`: TELL, WRITE or SHOW of project_migrate.fdg, where the answer stands too
+@export(nemi_editor_fdg_project_migrate) fn project_migrate(folder, engine: str, format, oldest, what: int) -> [str] {
+	return migrate.answer(migrate.run(folder, engine, format, oldest, what), what)
 }
 
-@export(nemi_editor_fdg_json_object_end) fn json_object_end(s: str, at: int) -> int {
-	return old_names.object_end(s, at)
-}
-
-@export(nemi_editor_fdg_names_key) fn names_key(s, old, now: str) -> [int]! {
-	return old_names.key(s, old, now)
-}
-
-@export(nemi_editor_fdg_names_words) fn names_words(s, name: str) -> [int] {
-	return old_names.words(s, name)
-}
-
-@export(nemi_editor_fdg_names_engine) fn names_engine(s: str) -> [int] {
-	return old_names.engine(s)
-}
-
-@export(nemi_editor_fdg_names_engine_edited) fn names_engine_edited(s: str, edits: [int]) -> [u8] {
-	return old_names.edited(s, edits, old_names.engine_names())
-}
-
-@export(nemi_editor_fdg_names_targets) fn names_targets(s: str, old: [str]) -> [int] {
-	return old_names.targets(s, old)
-}
-
-@export(nemi_editor_fdg_names_edited) fn names_edited(s: str, edits: [int], names: [str]) -> [u8] {
-	return old_names.edited(s, edits, names)
-}
-
-@export(nemi_editor_fdg_lua_defines) fn lua_defines(s, name: str) -> bool {
-	return old_names.defines(s, name)
-}
-
-@export(nemi_editor_fdg_project_kind) fn project_kind(name: str) -> int {
-	return project.kind_of(name)
-}
-
-@export(nemi_editor_fdg_project_skipped) fn project_skipped(folder: str) -> bool {
-	return project.is_skipped(folder)
-}
-
-@export(nemi_editor_fdg_project_step) fn project_step(path: str, text: [u8], is_map: bool, of_rules: int) -> [str] {
-	return project.step(path, text, is_map, of_rules)
-}
-
-@export(nemi_editor_fdg_project_manifest) fn project_manifest(text: str) -> [str]! {
-	return project.manifest(text)
-}
-
-@export(nemi_editor_fdg_project_format) fn project_format(text: str, oldest: int) -> int {
-	return project.format_of(text, oldest)
-}
-
-@export(nemi_editor_fdg_project_file) fn project_file(path, text: str, format: int, engine: str) -> str! {
-	return project.project(path, text, format, engine)
-}
-
-@export(nemi_editor_fdg_project_new) fn project_new(title: str, format: int, engine: str) -> [str] {
-	return project.new_project(title, format, engine)
-}
-
-@export(nemi_editor_fdg_project_notices) fn project_notices(from_format: int, hooked: [str]) -> [str] {
-	return project.notices(from_format, hooked)
-}
-
-@export(nemi_editor_fdg_project_report) fn project_report(from_format, format: int, api: str, state: int, changes, notes, errors: [str]) -> str {
-	return project.report(from_format, format, api, state, changes, notes, errors)
+@export(nemi_editor_fdg_project_report) fn project_report(json: bool, from_format, format: int, api: str, state: int, changes, notes, errors: [str]) -> str {
+	return json ? project.report_json(from_format, format, api, state, changes, notes, errors) : project.report(from_format, format, api, state, changes, notes, errors)
 }
 
 @export(nemi_editor_fdg_ray_triangles) fn ray_triangles(ray: picking.Ray, corners: [f32], size: int, order: [u32], edge, flat: f32) -> f32 {
@@ -771,6 +713,42 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_pull_draw) fn pull_draw(m: [f32], eye: handles.HandleEye, all: [handles.Knob], sizes: bool, hot: int) -> [handles.FlatTriangle] {
 	return handles.pull_draw(m, eye, all, sizes, hot)
+}
+
+@export(nemi_editor_fdg_marks_draw) fn marks_draw(m: [f32], eye: handles.HandleEye, all: [flat_marks.FlatMark]) -> [handles.FlatTriangle] {
+	return flat_marks.draw(m, eye, all)
+}
+
+@export(nemi_editor_fdg_box_draw) fn box_draw(m: [f32], eye: handles.HandleEye, corners: [f32]) -> [handles.FlatTriangle] {
+	return flat_marks.box(m, eye, corners)
+}
+
+@export(nemi_editor_fdg_brush_draw) fn brush_draw(m: [f32], eye: handles.HandleEye, of: flat_marks.BrushRing) -> [handles.FlatTriangle] {
+	return flat_marks.brush(m, eye, of)
+}
+
+@export(nemi_editor_fdg_marquee_draw) fn marquee_draw(w, h, ax, ay, bx, by: f32) -> [handles.FlatTriangle] {
+	return flat_marks.marquee(w, h, ax, ay, bx, by)
+}
+
+@export(nemi_editor_fdg_light_lines) fn light_lines(all: [f32]) -> [flat_marks.SceneLine] {
+	return flat_marks.lights(all)
+}
+
+@export(nemi_editor_fdg_nature_lines) fn nature_lines(all: [flat_marks.NatureArrow]) -> [flat_marks.SceneLine] {
+	return flat_marks.nature(all)
+}
+
+@export(nemi_editor_fdg_flash) fn flash(left: f32) -> flat_marks.MapFlash {
+	return flat_marks.flash(left)
+}
+
+@export(nemi_editor_fdg_field_color) fn field_color(kind, amount: int) -> u32 {
+	return flat_marks.field_color(kind, amount)
+}
+
+@export(nemi_editor_fdg_border_color) fn border_color(letter: int, picked: bool) -> u32 {
+	return flat_marks.border_color(letter, picked)
 }
 
 @export(nemi_editor_fdg_shell_inside) fn shell_inside(corners: [f32], size: int, order: [u32]) -> f32 {
@@ -1636,6 +1614,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"studio_brush" => studio_brush.table()
 		"studio_nature" => studio_nature.table()
 		"studio_play" => studio_play.table()
+		"planet_status" => planet_status.table()
 		"studio_regions" => studio_regions.table()
 		"studio_rules" => studio_rules.table()
 		"studio_objects" => studio_objects.table()

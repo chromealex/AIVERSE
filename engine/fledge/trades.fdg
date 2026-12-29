@@ -1,0 +1,68 @@
+// What passes between two owners (engine/mechanics/EcsTransmute.h, EcsDamageSystems.h): an amount of a property that one gives and another takes to the
+// last bit, and a hit that is handed on along links, where each keeps its part.
+//
+// GPU-TWIN: exempt. One command at a time, and each step depends on who took the last one.
+use real
+
+const ALLOWED = 0
+const NO_AMOUNT = 11
+const OVERFLOW = 12
+const INEXACT = 13
+
+fn _finite[T: real.Real](x: T) -> bool = x-x==real.whole(x, 0)
+
+// x-amount and y+amount into `out`; what is wrong as a number of transmute::Result.
+fn moved[T: real.Real](x, y, amount: T, out: [T]) -> int {
+	let zero = real.whole(x, 0)
+	if !_finite(amount)||!(zero<amount) { return NO_AMOUNT }
+	let left = x-amount
+	let right = y+amount
+	if !_finite(left)||!_finite(right)||!(left<x||left==x)||!(y<right||y==right) { return OVERFLOW }
+	if !_whole(x, real.minus(amount), left)||!_whole(y, amount, right) { return INEXACT }
+	out[0] = left
+	out[1] = right
+	return ALLOWED
+}
+
+// Did the sum lose nothing? The larger one is taken away first.
+fn _whole[T: real.Real](a, b, sum: T) -> bool = real.size(a)<real.size(b) ? sum-b==a : sum-a==b
+
+value struct NexusPart {
+	who: u64
+	amount: int
+}
+
+const NO_LINK = -1
+const BAD_LINK = -2
+
+// Who gets how much of a hit. For each step the link of the one before: to whom, the share in 10000ths (or NO_LINK, BAD_LINK) and whether that one can
+// take a hit. A link to one that has it already, or cannot take it, ends the way. Nothing when a link is bad.
+fn shared(first: u64, hit: int, peers: [u64], shares: [int], takes: [bool]) -> [NexusPart] {
+	let parts: [NexusPart] = []
+	var who = first
+	var amount = hit
+	for hop in 0..len(peers) {
+		if shares[hop]==BAD_LINK { return [] }
+		if shares[hop]<=0||!takes[hop]||peers[hop]==first||_had(peers, hop) { break }
+		let share = int(long(amount)*shares[hop]/10000)
+		if share==0 { break }
+		if amount>share { push(parts, NexusPart { who: who, amount: amount-share }) }
+		who = peers[hop]
+		amount = share
+	}
+	push(parts, NexusPart { who: who, amount: amount })
+	return parts
+}
+
+fn _had(peers: [u64], hop: int) -> bool {
+	for i in 0..hop { if peers[i]==peers[hop] { return true } }
+	return false
+}
+
+test "each keeps its part" {
+	let parts = shared(u64(1), 100, [u64(2), u64(1)], [2500, 10000], [true, true])
+	assert len(parts)==2
+	assert parts[0].amount==75
+	assert parts[1].who==u64(2)
+	assert len(shared(u64(1), 100, [u64(2)], [BAD_LINK], [true]))==0
+}

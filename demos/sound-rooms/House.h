@@ -1,5 +1,5 @@
 // The house of the sound propagation demo: four rooms, a corridor, a yard, three things that sound and somebody who listens.
-// No device here, so tests use the same code as the page.
+// No device here, so tests use the same code as the page. What is reckoned is in demos/shared/fledge/house.fdg.
 #pragma once
 #include "engine/audio/Audio.h"
 #include "engine/audio/propagation/SoundPropagation.h"
@@ -9,12 +9,11 @@
 
 namespace nemi::roomsdemo {
 using audio::SoundPoint;
-inline constexpr float kWallHeight = 2.8f, kThick = .25f, kEar = 1.6f;
-inline constexpr std::array<const char*, 4> kWalls{"concrete", "wood", "glass", "curtain"};
+inline constexpr float kEar = 1.6f;
+// Rows of house.fdg.
 struct Wall { float x, z, width, depth; };                                        // centre and size, metres
-struct Door { float x, z; bool alongX; bool open; float swing; };
-struct Source { const char* name; SoundPoint at; float beat = 0; };               // beat: 1 at a sound, falls to 0
-inline constexpr float kDoorWide = 1.3f;
+struct Door { float x, z, alongX, open, swing; };                                 // alongX, open: 0 or 1
+struct Source { SoundPoint at; float beat = 0; };                                 // radio, anvil, water; beat: 1 at a sound, falls to 0
 
 class House {
 public:
@@ -30,34 +29,35 @@ public:
 
     const std::vector<Wall>& wallList() const { return walls_; }
     const std::vector<Door>& doors() const { return doors_; }
-    const std::vector<Source>& sources() const { return sources_; }
+    std::vector<Source> sources() const;
     const audio::SoundField* field() const { return field_.get(); }          // null: straight lines
     audio::SoundPath path(int source) const;
     int material() const { return material_; }
     bool isStraight() const { return straight_; }
-    SoundPoint ear() const { return {x_, kEar, z_}; }
-    float x() const { return x_; }
-    float z() const { return z_; }
-    float yaw() const { return yaw_; }
-    float stride() const { return stride_; }
-    bool walking() const { return walking_; }
+    SoundPoint ear() const { return {who_.x, kEar, who_.z}; }
+    float x() const { return who_.x; }
+    float z() const { return who_.z; }
+    float yaw() const { return who_.yaw; }
+    float stride() const { return who_.stride; }
+    bool walking() const { return who_.walks != 0; }
     void finish();                            // the search at once: tests, first frame
 
 private:
     void paint();
     void step(float seconds);
-    void ring(Source& s, const char* sound, float volume, float pitch = 1);
+    void ring(int source, const char* sound, float volume, float pitch = 1);
+    void listen();
+    SoundPoint at(int source) const;
     audio::AudioEngine& audio_;
     std::unique_ptr<audio::SoundPropagation> travel_;
     std::shared_ptr<const audio::SoundField> field_;
     std::vector<Wall> walls_;
     std::vector<Door> doors_;
-    std::vector<Source> sources_;
+    std::vector<float> places_, beats_;
     int material_ = 0;
-    bool straight_ = false, walking_ = false;
-    float x_ = -4.4f, z_ = 2.6f, yaw_ = 0, stride_ = 0, goalX_ = 0, goalZ_ = 0;
-    double song_ = 0, strike_ = 0;
-    int note_ = 0;
+    bool straight_ = false;
+    struct { float x = -4.4f, z = 2.6f, yaw = 0, stride = 0, goalX = 0, goalZ = 0, walks = 0; } who_;
+    std::array<double, 3> clock_{};           // to the next note, to the next blow, notes until now
     audio::VoiceId water_ = audio::kNoVoice;
 };
 

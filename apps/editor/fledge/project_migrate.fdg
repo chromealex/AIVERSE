@@ -1,0 +1,236 @@
+// Brings a project folder to this engine (docs/api-versioning.md#project-migration): looks through its files, does the steps of
+// project_steps.fdg on them and writes what they changed, or only tells it.
+use fs
+use game_data as data
+use project_steps as steps
+
+// What to do with the new texts
+const TELL = 0 // nothing: only the report
+const WRITE = 1
+const SHOW = 2 // give them to the caller
+
+struct Edit { file: str, before: str, after: str, is_new: bool }
+
+struct Migration {
+	root: str
+	from_format, format: int
+	applied: bool
+	changes: [str] // step, file and what, one after another
+	notices, errors: [str]
+	edits: [Edit]
+}
+
+fn _read(path: str) -> str! { return fs.read(path, 0, fs.info(path)?.size) }
+
+// ---- the files
+
+// Folders come before what only begins like them: "a/b", then "a-b".
+fn _by_folder(file: str) -> str { return replace(file, "/", chr(1)) }
+
+fn _look(m: Migration, folder: str, files: [str]) -> ! {
+	for name in fs.list(m.root+"/"+folder)? {
+		let file = folder+name
+		let path = m.root+"/"+file
+		if fs.is_link(path) {
+			if steps.kind_of(name)>=steps.DOCUMENT { push(m.errors, "Use a regular file instead of a link: "+file) }
+			continue
+		}
+		let info = fs.info(path)?
+		if info.is_dir {
+			if !steps.is_skipped(name) { _look(m, file+"/", files)? }
+		} else if info.is_file { push(files, file) }
+	}
+}
+
+// Of several the one with the newest ending, and of these the first by name.
+fn _project_file(root: str) -> str {
+	var best = ""
+	var kind = 0
+	for name in fs.list(root) ?? [] {
+		let k = steps.kind_of(name)
+		if k<steps.FIRST_PROJECT || best!="" && k>=kind { continue }
+		if let info = fs.info(root+"/"+name) {
+			if !info.is_file { continue }
+			best = name
+			kind = k
+		}
+	}
+	return best
+}
+
+// `oldest` stands for no project file and for one that cannot be read.
+fn format_of(root: str, oldest: int) -> int {
+	let file = _project_file(root)
+	if file=="" { return oldest }
+	if let text = _read(root+"/"+file) { return steps.format_of(text, oldest) }
+	return oldest
+}
+
+// ---- which files are rules
+
+struct _Rules { first: str, files: {str: bool}, known: {str: bool}, looked: bool }
+
+// Follows the files that the rules include, as the loader does; never one that is a link or lies elsewhere.
+fn _look_at_rules(m: Migration, r: _Rules) {
+	r.looked = true
+	if !has(r.files, r.first) { return }
+	let paths: [str] = []
+	let texts: [str] = []
+	let wanted = data.wanted("", "", r.first)
+	var i = 0
+	while i<len(wanted) {
+		let file = wanted[i]
+		i++
+		if contains(paths, file) || !has(r.files, file) { continue }
+		r.known[file] = true
+		if let text = _read(m.root+"/"+file) {
+			push(paths, file)
+			push(texts, text)
+			for next in data.wanted(file, text, r.first) { push(wanted, next) }
+		}
+	}
+	if let all = data.compose(r.first, paths, texts) {
+		if data.has_name(all.doc, "topDown") && data.has_name(all.doc, "directControl") {
+			push(m.errors, r.first+": composed rules contain both topDown and directControl")
+		}
+	} else { push(m.errors, r.first+": cannot compose rules for review") }
+}
+
+fn _of_rules(r: _Rules, file: str) -> int { return has(r.known, file) ? 1 : r.looked ? 0 : -1 }
+
+// ---- the work
+
+// One file; gives whether it has hooks that are gone.
+fn _step(m: Migration, r: _Rules, file: str, is_map: bool) -> bool {
+	let kind = steps.kind_of(fs.base(file))
+	if kind==steps.OTHER || kind>=steps.FIRST_PROJECT { return false }
+	let text = match _read(m.root+"/"+file) {
+		ok(x) => x
+		err(_) => {
+			push(m.errors, "Cannot read "+file)
+			return false
+		}
+	}
+	let bytes = data.bytes_of(text)
+	var found = steps.step(file, bytes, is_map, r.looked ? _of_rules(r, file) : -1)
+	if len(found)>0 && found[0]=="ask" {
+		_look_at_rules(m, r)
+		found = steps.step(file, bytes, is_map, _of_rules(r, file))
+	}
+	var hooks = false
+	for i in 0..len(found)/3 {
+		let what = found[3*i]
+		let a = found[3*i+1]
+		if what=="change" { _change(m, a, file, found[3*i+2]) }
+		if what=="error" { push(m.errors, a) }
+		if what=="text" { push(m.edits, Edit { file: file, before: text, after: a, is_new: false }) }
+		if what=="hook" { hooks = true }
+	}
+	return hooks
+}
+
+fn _change(m: Migration, step, file, what: str) {
+	push(m.changes, step)
+	push(m.changes, file)
+	push(m.changes, what)
+}
+
+// The project file comes last: the format and the engine, or a new one.
+fn _project(m: Migration, title, engine: str) -> ! {
+	let file = _project_file(m.root)
+	if file=="" {
+		let made = steps.new_project(title, m.format, engine)
+		_change(m, "project-file", made[0], $"new project file, format {m.format}")
+		push(m.edits, Edit { file: made[0], before: "", after: made[1], is_new: true })
+	} else if m.from_format<m.format {
+		let before = match _read(m.root+"/"+file) {
+			ok(x) => x
+			err(_) => fail("Cannot read "+file)
+		}
+		push(m.edits, Edit { file: file, before: before, after: steps.project(file, before, m.format, engine)?, is_new: false })
+		_change(m, "project-file", file, $"format {m.from_format} -> {m.format}, engine {engine}")
+	}
+}
+
+// Under another name until it is whole.
+fn _save(path, text: str) -> bool {
+	let part = path+".migrate-tmp"
+	if let _ = fs.write(part, text) {
+		if let _ = fs.rename(part, path) { return true }
+	}
+	if let _ = fs.remove(part) {}
+	return false
+}
+
+fn run(root, engine: str, format, oldest, what: int) -> Migration {
+	let m = Migration { root: root, from_format: 0, format: format, applied: false, changes: [], notices: [], errors: [], edits: [] }
+	_run(m, engine, oldest, what)
+	return m
+}
+
+fn _run(m: Migration, engine: str, oldest, what: int) {
+	let name = fs.base(m.root)
+	let is_file = match fs.info(m.root+"/game.json") {
+		ok(x) => x.is_file
+		err(_) => false
+	}
+	if !is_file {
+		push(m.errors, "not a project folder (no game.json): "+name)
+		return
+	}
+	let files: [str] = []
+	if let _ = _look(m, "", files) {} else { push(m.errors, "Cannot inspect all project files. Check folder permissions.") }
+	if len(m.errors)>0 { return }
+	sort_by(files, _by_folder)
+	m.from_format = format_of(m.root, oldest)
+	if m.from_format>m.format {
+		push(m.errors, $"project format {m.from_format} is newer than this engine ({m.format})")
+		return
+	}
+	// rules, title and maps
+	let game = steps.manifest(_read(m.root+"/game.json") ?? "") ?? []
+	if len(game)==0 {
+		push(m.errors, "Cannot parse project manifest game.json")
+		return
+	}
+	let maps: {str: bool} = {}
+	for map in game[2..] { maps[data.clean(map)] = true }
+	let r = _Rules { first: data.clean(game[0]), files: {}, known: {"game.json": true}, looked: false }
+	for file in files { r.files[file] = true }
+	let hooked: [str] = []
+	for file in files {
+		if _step(m, r, file, has(maps, file)) { push(hooked, file) }
+	}
+	if let _ = _project(m, game[1], engine) {} else why {
+		push(m.errors, why)
+		return
+	}
+	m.notices = steps.notices(m.from_format, hooked)
+	sort_by(m.edits, e => _by_folder(e.file))
+	if len(m.errors)>0 || what!=WRITE { return }
+	for e in m.edits {
+		if !e.is_new && e.before==e.after { continue }
+		if !_save(m.root+"/"+e.file, e.after) {
+			push(m.errors, "cannot write "+e.file)
+			return
+		}
+	}
+	m.applied = true
+}
+
+// For the caller: the format, 1 when files were written, the number of changes, notices, errors and edits, then all of them. An edit is its
+// file, "new" or "", the text before and after; there are none unless they were asked for.
+fn answer(m: Migration, what: int) -> [str] {
+	let edits = what==SHOW && len(m.errors)==0 ? filter(m.edits, e => e.is_new || e.before!=e.after) : []
+	let out = [str(m.from_format), m.applied ? "1" : "0", str(len(m.changes)/3), str(len(m.notices)), str(len(m.errors)), str(len(edits))]
+	for x in m.changes { push(out, x) }
+	for x in m.notices { push(out, x) }
+	for x in m.errors { push(out, x) }
+	for e in edits {
+		push(out, e.file)
+		push(out, e.is_new ? "new" : "")
+		push(out, e.before)
+		push(out, e.after)
+	}
+	return out
+}
