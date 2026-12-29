@@ -68,16 +68,7 @@ struct LiquaBodyLink {
 
 // World-space LIQUA body of an entity's transform (rotation quaternion to axes).
 inline BasicLiquaBody<Real> liquaBodyFrom(const LiquaBodyLink& link, const WorldTransform& t) {
-    BasicLiquaBody<Real> b;
-    b.shape = link.shape;
-    b.center = t.position;
-    b.halfExtents = link.halfExtents;
-    const Real x = t.rotation.x, y = t.rotation.y, z = t.rotation.z, w = t.rotation.w;
-    const Real one = Real::fromInt(1), two = Real::fromInt(2);
-    b.axes[0] = {one - two * (y * y + z * z), two * (x * y + w * z), two * (x * z - w * y)};
-    b.axes[1] = {two * (x * y - w * z), one - two * (x * x + z * z), two * (y * z + w * x)};
-    b.axes[2] = {two * (x * z + w * y), two * (y * z - w * x), one - two * (x * x + y * y)};
-    return b;
+    return {link.shape, t.position, link.halfExtents, fledge::liquidAxes(t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w)};
 }
 
 // Runs `count` solver substeps of a volume somewhere else (the GPU twin, LiquaGpuStep.h: all of them in one GPU
@@ -179,11 +170,10 @@ inline void ioLiquaVolume(Archive& a, LiquaVolume& v) {
         // The solver keeps the SDF in kernel units; save the world-unit grid it was built from.
         const auto& k = v.solver.sdf();
         if (!k.values.empty()) {
-            sdf.dims = k.dims;
-            sdf.origin = params.boxLo + k.origin * params.h;
-            sdf.cell = k.cell * params.h;
-            sdf.values.resize(k.values.size());
-            for (size_t i = 0; i < k.values.size(); ++i) sdf.values[i] = k.values[i] * params.h;
+            sdf = k;
+            const auto at = fledge::liquidGroundOut(liquaSetup(params), {k.origin.x, k.origin.y, k.origin.z, k.cell}, std::span(sdf.values));
+            sdf.origin = {at[0], at[1], at[2]};
+            sdf.cell = at[3];
         }
         x = v.solver.positions(); vel = v.solver.velocities(); mat = v.solver.materials(); temp = v.solver.temperatures();
     }

@@ -20,17 +20,6 @@ struct LiquaNereidLink {
     Real handedVolume{};        // cubic metres handed over so far (from handed and the volume's spacing)
 };
 
-template <class R = Real>
-inline R liquaFromFixed(Real f) {
-    if constexpr (std::is_same_v<R, Real>) return f;
-    else return R::fromDouble(f.toDouble());
-}
-
-// True when a world point is inside the body's footprint, at or above its floor and below its surface.
-inline bool liquaInsideWater(const lib::nereid::WaterBodyComponent& b, const Vec3& p) {
-    return lib::nereid::coversXZ(b, p) && liquaFromFixed(b.bottomY) <= p.y && p.y < liquaFromFixed(b.surfaceY);
-}
-
 // Volume of n particles at the rest spacing (cubic metres), multiplied in an order that keeps Q16 precision.
 template <class S>
 inline S liquaParticleVolume(const BasicLiquaParams<S>& p, uint32_t n = 1) {
@@ -45,18 +34,19 @@ inline void handOverToNereid(World& world) {
         LiquaVolume* vol = world.tryGet<LiquaVolume>(link.volume);
         if (!vol || !vol->solver.configured() || vol->solver.size() == 0) return;
         if (liquaVolumeHasZone(world, link.volume)) return;   // a particle zone gives its volume back itself
-        std::vector<const lib::nereid::WaterBodyComponent*> bodies;
+        fledge::LiquidWaters waters;
+        const auto add = [&](const lib::nereid::WaterBodyComponent& b) {
+            if (!lib::nereid::validWaterBody(b)) return;
+            waters.shapes.push_back(int32_t(b.footprint));
+            waters.numbers.insert(waters.numbers.end(), {b.center.x, b.center.z, b.halfExtents.x, b.halfExtents.y, b.radius, b.bottomY, b.surfaceY});
+        };
         if (link.water != kNullEntity) {
-            if (const auto* b = world.tryGetConst<lib::nereid::WaterBodyComponent>(link.water)) bodies.push_back(b);
+            if (const auto* b = world.tryGetConst<lib::nereid::WaterBodyComponent>(link.water)) add(*b);
         } else {
-            world.eachExistingConst<lib::nereid::WaterBodyComponent>(
-                [&](Entity, const lib::nereid::WaterBodyComponent& b) { bodies.push_back(&b); });
+            world.eachExistingConst<lib::nereid::WaterBodyComponent>([&](Entity, const lib::nereid::WaterBodyComponent& b) { add(b); });
         }
-        if (bodies.empty()) return;
-        const uint32_t removed = vol->solver.drainIf([&](const Vec3& p) {
-            for (const auto* b : bodies) if (liquaInsideWater(*b, p)) return true;
-            return false;
-        });
+        // What is inside a footprint, at or above its floor and below its surface, leaves the solver.
+        const uint32_t removed = waters.shapes.empty() ? 0 : vol->solver.drain(fledge::LiquidRegion::Waters, waters.numbers, waters.shapes);
         link.handed += removed;
         link.handedVolume = liquaParticleVolume(vol->solver.params(), link.handed);
     });

@@ -1,0 +1,542 @@
+// What the owner of a LIQUA liquid does with it between the steps (engine/fluid/Liqua.h, LiquaZone.h, LiquaFlood.h, LiquaData.h):
+// particles that go in and out, the zone of particles around a camera or a boat, the trade with a flood of NEREID, ground and bodies in
+// the units of the solver, and what a preview says about a run. The rows of the liquid stay in the memory of the owner.
+use liquid
+use real
+use space
+
+struct Rows[T] {
+	place, speed: [T] // three numbers of each particle, in units of the solver
+	material: [u32]
+	heat: [T]
+	twist: [T] // nine of each for APIC, else none
+}
+
+// Where particles are taken away, in metres of the world.
+const ALL = 0
+const BOX = 1 // numbers: low, high
+const PAST = 2 // outside of a box
+const BURIED = 3 // in the ground
+const ROUND = 4 // of a zone that stands elsewhere now: x, z, rim, floor, the squares of the way out below and above the rim
+const WATERS = 5 // of each body of water its shape and seven numbers: x, z, halves along both, radius, bottom, surface
+
+struct Region[T] {
+	kind: int
+	numbers: [T]
+	shapes: [int] // 0 water without an end, 1 a box, 2 a disc
+}
+
+fn _three[T: real.Real](a: [T], i: int) -> space.Three[T] = space.Three { x: a[i], y: a[i+1], z: a[i+2] }
+
+fn _in_world[T: real.Real](s: liquid.Setup[T], a: [T], i: int) -> space.Three[T] = space.plus(s.low, space.scaled(_three(a, 3*i), s.h))
+
+fn _out_of[T: real.Real](w, low, high: space.Three[T]) -> bool {
+	return w.x<low.x||high.x<w.x||w.y<low.y||high.y<w.y||w.z<low.z||high.z<w.z
+}
+
+fn _buried[T: real.Real](s: liquid.Setup[T], solid: liquid.Solid[T], w: space.Three[T]) -> bool {
+	let t = liquid.ground(solid, space.scaled(space.gap(w, s.low), real.whole(s.h, 1)/s.h))
+	return t.hit&&t.distance<s.radius
+}
+
+fn _under[T: real.Real](r: Region[T], w: space.Three[T]) -> bool {
+	let n = r.numbers
+	for i in 0..len(r.shapes) {
+		let at = 7*i
+		let dx = w.x-n[at]
+		let dz = w.z-n[at+1]
+		let shape = r.shapes[i]
+		let covers = shape==0||shape==1&&real.at_most(real.size(dx), n[at+2])&&real.at_most(real.size(dz), n[at+3])||
+			shape==2&&real.at_most(dx*dx+dz*dz, n[at+4]*n[at+4])
+		if covers&&real.at_most(n[at+5], w.y)&&w.y<n[at+6] { return true }
+	}
+	return false
+}
+
+fn _goes[T: real.Real](s: liquid.Setup[T], solid: liquid.Solid[T], r: Region[T], w: space.Three[T]) -> bool {
+	let n = r.numbers
+	if r.kind==BOX { return !_out_of(w, _three(n, 0), _three(n, 3)) }
+	if r.kind==PAST { return _out_of(w, _three(n, 0), _three(n, 3)) }
+	if r.kind==BURIED { return _buried(s, solid, w) }
+	if r.kind==WATERS { return _under(r, w) }
+	if r.kind==ROUND {
+		let dx = w.x-n[0]
+		let dz = w.z-n[1]
+		return (w.y<n[2] ? n[4] : n[5])<dx*dx+dz*dz||w.y<n[3]
+	}
+	return true
+}
+
+// Particle `i` goes, the last one of `many` takes its rows.
+fn _take_out[T: real.Real](o: Rows[T], many, i: int) -> int {
+	let last = many-1
+	if i==last { return last }
+	for a in 0..3 {
+		o.place[3*i+a] = o.place[3*last+a]
+		o.speed[3*i+a] = o.speed[3*last+a]
+	}
+	o.material[i] = o.material[last]
+	o.heat[i] = o.heat[last]
+	if len(o.twist)>0 {
+		for a in 0..9 { o.twist[9*i+a] = o.twist[9*last+a] }
+	}
+	return last
+}
+
+// Takes away who is in the region, the last one first, so that the order of those who stay is the same everywhere. How many stay.
+fn remove[T: real.Real](s: liquid.Setup[T], solid: liquid.Solid[T], o: Rows[T], r: Region[T]) -> int {
+	if r.kind==ALL { return 0 }
+	var many = len(o.heat)
+	var i = many-1
+	while i>=0 {
+		if _goes(s, solid, r, _in_world(s, o.place, i)) { many = _take_out(o, many, i) }
+		i = i-1
+	}
+	return many
+}
+
+// Places in metres of the world and speeds in metres per second become those of the solver.
+fn settle[T: real.Real](s: liquid.Setup[T], r: liquid.Rules[T], places, speeds: [T]) {
+	let to = real.whole(s.h, 1)/s.h
+	for i in 0..len(places)/3 {
+		let k = liquid.placed(s, r, _three(places, 3*i))
+		places[3*i] = k.x
+		places[3*i+1] = k.y
+		places[3*i+2] = k.z
+	}
+	for i in 0..len(speeds) { speeds[i] = speeds[i]*to }
+}
+
+// ---- the zone of particles
+
+struct Zone[T] {
+	x, z, radius, margin: T // of now; `margin` is how far splashes may fly past the radius
+	was_x, was_z, was_top, was_bottom: T // where the lattice was filled
+	top, bottom: T // of the water here
+	on, filled: bool // there is water; the lattice is filled around `was`
+}
+
+fn zone_of[T: real.Real](n: [T], on, filled: bool) -> Zone[T] {
+	return Zone { x: n[0], z: n[1], radius: n[2], margin: n[3], was_x: n[4], was_z: n[5], was_top: n[6], was_bottom: n[7], top: n[8], bottom: n[9], on, filled }
+}
+
+const OFF = 0 // no water: everything was given back
+const FULL = 1 // the zone stands
+const NO_ROOM = 2 // the liquid cannot take more particles
+
+// Gives back who left the zone and fills the lattice cells that came into it. `added` gets their places in the world, `stay` how many of
+// the old ones stay.
+fn zone_step[T: real.Real](s: liquid.Setup[T], solid: liquid.Solid[T], o: Rows[T], z: Zone[T], most: int, added: [T], stay: [int]) -> int {
+	stay[0] = 0
+	if !z.on { return OFF }
+	let half = real.ratio(s.h, 1, 2)
+	let step = s.spacing*s.h
+	var filled = z.filled
+	if filled&&(!(z.was_top==z.top)||!(z.was_bottom==z.bottom)) {
+		filled = false // another body of water or another level: a new zone
+	} else {
+		// The solver holds the particles below the rim at the radius less their own; who is past that was left behind by a move.
+		let below = z.radius-s.radius*s.h+real.part(s.h, 64)
+		let above = z.radius+(z.margin<step ? step : z.margin)
+		let numbers = [z.x, z.z, z.top+s.h, z.bottom-s.h*real.whole(s.h, 2), below*below, above*above]
+		stay[0] = remove(s, solid, o, Region { kind: ROUND, numbers, shapes: [] })
+	}
+	let room = most-stay[0]
+	let inner = z.radius-step*half
+	let most2 = inner*inner
+	let per_step = real.whole(s.h, 1)/step
+	let x_first = real.floored((z.x-z.radius)*per_step)-1
+	let x_last = real.floored((z.x+z.radius)*per_step)+1
+	let z_first = real.floored((z.z-z.radius)*per_step)-1
+	let z_last = real.floored((z.z+z.radius)*per_step)+1
+	for iz in z_first..z_last+1 {
+		let pz = (real.whole(step, iz)+half)*step
+		for ix in x_first..x_last+1 {
+			let px = (real.whole(step, ix)+half)*step
+			if !_within(px, pz, z.x, z.z, most2)||filled&&_within(px, pz, z.was_x, z.was_z, most2) { continue }
+			var py = z.bottom+step*half
+			while py<z.top {
+				if !_buried(s, solid, space.Three { x: px, y: py, z: pz }) {
+					if len(added)>=3*room { return NO_ROOM }
+					push(added, px)
+					push(added, py)
+					push(added, pz)
+				}
+				py = py+step
+			}
+		}
+	}
+	return FULL
+}
+
+fn _within[T: real.Real](x, z, mid_x, mid_z, most2: T) -> bool {
+	let dx = x-mid_x
+	let dz = z-mid_z
+	return dx*dx+dz*dz<most2
+}
+
+// ---- the trade with a flood of NEREID, in whole numbers: a cell of the flood holds centimetres of water, a link keeps less than one
+// centimetre of its cell in cubic millimetres.
+
+struct Flood {
+	x, z: long // the cell
+	lip, intake, jet: long // height in cm that is always taken in, most particles of a tick, speed up in cm/s
+	kept: long // in the link
+	wide, from_x, from_z: long // of a cell and of the grid, cm
+	ground, water: long // of the cell, cm
+	flow_x, flow_z: long // cm/s
+	store: long // outside of the grid, cm
+}
+
+const FLOOD_MOST: long = 1000000000 // that the store holds
+
+fn flood_of(n: [long]) -> Flood {
+	return Flood {
+		x: n[0], z: n[1], lip: n[2], intake: n[3], jet: n[4], kept: n[5], wide: n[6], from_x: n[7], from_z: n[8], ground: n[9], water: n[10], flow_x: n[11],
+		flow_z: n[12], store: n[13]
+	}
+}
+
+fn sound_link(lip, intake, jet, kept: long) -> bool {
+	return lip<=100000&&intake>0&&intake<=65536&&jet>=0&&jet<=100000&&kept>=0&&kept<100000000000
+}
+
+fn _column(f: Flood) -> long = f.wide*f.wide*1000
+
+// Cubic millimetres of one particle, the same both ways; 0: this liquid cannot trade.
+fn _of_particle[T: real.Real](s: liquid.Setup[T], f: Flood) -> long {
+	let step = s.spacing*s.h
+	if f.kept>=_column(f)||!(real.whole(step, 0)<step&&real.at_most(step, real.whole(step, 1))) { return 0 }
+	let mm = real.cut(step*real.whole(step, 1000)+real.ratio(step, 1, 2))
+	return mm<=0 ? 0 : mm*mm*mm
+}
+
+fn _holds[T: real.Real](p, low, high: space.Three[T]) -> bool {
+	return real.at_most(low.x, p.x)&&p.x<high.x&&real.at_most(low.y, p.y)&&p.y<high.y&&real.at_most(low.z, p.z)&&p.z<high.z
+}
+
+// Half open: an edge belongs to one cell, also where the land has places below 0.
+fn holds[T: real.Real](p, low, high: space.Three[T]) -> bool = _holds(p, low, high)
+
+// One particle out of the flood: its place and speed, and in `left` what the link and the store have after it. Nothing: not now.
+fn flood_gives[T: real.Real](s: liquid.Setup[T], f: Flood, left: [long]) -> [T] {
+	let none: [T] = []
+	let one = _of_particle(s, f)
+	if one==0 { return none }
+	let column = _column(f)
+	let pay = f.kept>=one ? 0 : (one-f.kept+column-1)/column
+	if pay>f.store { return none }
+	let x = f.from_x+f.x*f.wide
+	let z = f.from_z+f.z*f.wide
+	let like = s.h
+	let at = space.Three {
+		x: real.ratio(like, 2*x+f.wide, 200), y: real.ratio(like, f.ground+f.water, 100)+s.spacing*s.h, z: real.ratio(like, 2*z+f.wide, 200)
+	}
+	let r = s.radius*s.h
+	let ball = space.Three { x: r, y: r, z: r }
+	if !_holds(at, space.plus(s.low, ball), space.gap(s.high, ball)) { return none }
+	left[0] = f.kept+pay*column-one
+	left[1] = f.store-pay
+	return [at.x, at.y, at.z, real.ratio(like, f.flow_x, 100), real.ratio(like, f.jet, 100), real.ratio(like, f.flow_z, 100)]
+}
+
+// The box over a cell from which the flood takes particles: low, high.
+fn flood_box[T: real.Real](like: T, f: Flood) -> [T] {
+	let x = f.from_x+f.x*f.wide
+	let z = f.from_z+f.z*f.wide
+	return [
+		real.ratio(like, x, 100), real.ratio(like, f.ground, 100), real.ratio(like, z, 100), real.ratio(like, x+f.wide, 100),
+		real.ratio(like, f.ground+max(f.water, f.lip), 100), real.ratio(like, z+f.wide, 100)
+	]
+}
+
+// Can this link take particles at all.
+fn flood_ready[T: real.Real](s: liquid.Setup[T], f: Flood) -> bool = _of_particle(s, f)>0
+
+// Particles of the first material go into the flood, the last one first. `marks` says who is in the box if the GPU has looked, else it is
+// empty. How many stay; `left` as above.
+fn flood_takes[T: real.Real](s: liquid.Setup[T], f: Flood, o: Rows[T], marks: [u32], left: [long]) -> int {
+	let one = _of_particle(s, f)
+	var many = len(o.heat)
+	left[0] = f.kept
+	left[1] = f.store
+	if one==0 { return many }
+	let column = _column(f)
+	let box = flood_box(s.h, f)
+	let low = _three(box, 0)
+	let high = _three(box, 3)
+	var taken = 0
+	var i = many-1
+	while i>=0&&taken<f.intake {
+		let at = i
+		i = i-1
+		if long(o.material[at])!=0||s.solidifies[0]!=0&&o.heat[at]<s.materials[7] { continue }
+		if len(marks)>0 {
+			if long(marks[at])==0 { continue }
+		} else if !_holds(_in_world(s, o.place, at), low, high) { continue }
+		let all = left[0]+one
+		if all/column>FLOOD_MOST-left[1] { break }
+		many = _take_out(o, many, at)
+		left[0] = all%column
+		left[1] = left[1]+all/column
+		taken = taken+1
+	}
+	return many
+}
+
+// ---- ground and bodies
+
+// Distances of the ground in metres go into the units of the solver. `at`: origin and size of a cell; out: the same and one by the size.
+fn ground_in[T: real.Real](s: liquid.Setup[T], at, values: [T]) -> [T] {
+	let to = real.whole(s.h, 1)/s.h
+	let from = space.scaled(space.gap(_three(at, 0), s.low), to)
+	let cell = at[3]*to
+	for i in 0..len(values) { values[i] = values[i]*to }
+	return [from.x, from.y, from.z, cell, real.whole(cell, 1)/cell]
+}
+
+// And back, for a file.
+fn ground_out[T: real.Real](s: liquid.Setup[T], at, values: [T]) -> [T] {
+	let from = space.plus(s.low, space.scaled(_three(at, 0), s.h))
+	for i in 0..len(values) { values[i] = values[i]*s.h }
+	return [from.x, from.y, from.z, at[3]*s.h]
+}
+
+// Centre and halves of bodies, six numbers each.
+fn bodies_in[T: real.Real](s: liquid.Setup[T], numbers: [T]) {
+	let to = real.whole(s.h, 1)/s.h
+	for i in 0..len(numbers)/6 {
+		let c = space.scaled(space.gap(_three(numbers, 6*i), s.low), to)
+		numbers[6*i] = c.x
+		numbers[6*i+1] = c.y
+		numbers[6*i+2] = c.z
+		for a in 3..6 { numbers[6*i+a] = numbers[6*i+a]*to }
+	}
+}
+
+fn mass[T: real.Real](s: liquid.Setup[T]) -> T {
+	let e = s.spacing*s.h
+	return s.density*e*e*e
+}
+
+// What the liquid did to a body in one step, in the units of the world: from the sum of the ways that it pushed particles, or from the sum
+// of their moments.
+fn shove[T: real.Real](s: liquid.Setup[T], per_second: T, sum: space.Three[T], moment: bool) -> space.Three[T] {
+	let once = mass(s)*s.h
+	return space.scaled(sum, real.minus((moment ? once*s.h : once)*per_second))
+}
+
+// The three axes of a body with this turn.
+fn axes[T: real.Real](x, y, z, w: T) -> [T] {
+	let one = real.whole(x, 1)
+	let two = real.whole(x, 2)
+	return [
+		one-two*(y*y+z*z), two*(x*y+w*z), two*(x*z-w*y), two*(x*y-w*z), one-two*(x*x+z*z), two*(y*z+w*x), two*(x*z+w*y), two*(y*z-w*x),
+		one-two*(x*x+y*y)
+	]
+}
+
+// Centre, halves and axes of a body of a physics engine that counts in floats: `n` is its place, halves and turn.
+fn from_pose[T: real.Real](like: T, n: [f64]) -> [T] {
+	let x = n[6]
+	let y = n[7]
+	let z = n[8]
+	let w = n[9]
+	let turned = [
+		1.0-2.0*(y*y+z*z), 2.0*(x*y+w*z), 2.0*(x*z-w*y), 2.0*(x*y-w*z), 1.0-2.0*(x*x+z*z), 2.0*(y*z+w*x), 2.0*(x*z+w*y), 2.0*(y*z-w*x),
+		1.0-2.0*(x*x+y*y)
+	]
+	let out = array(15, like)
+	for i in 0..15 {
+		let v: f64 = i<6 ? n[i] : turned[i-6]
+		out[i] = real.ratio(like, long(v*1048576.0), 1048576)
+	}
+	return out
+}
+
+// The ground under a liquid as distances along its normal, on a grid of h/2 or coarser, at most 2^20 samples or a little more. `height` gives
+// the ground at a place. An open liquid gets the ground of all its limit, from a metre below the lowest place to the top of the box.
+// `size` gets the samples, `at` the origin and the size of a cell. No values: the ground is below the box everywhere.
+fn height_ground[T: real.Real](s: liquid.Setup[T], height: fn(T, T) -> T, size: [int], at: [T]) -> [T] {
+	let one = real.whole(s.h, 1)
+	let two = real.whole(s.h, 2)
+	let none: [T] = []
+	var low = s.low
+	var high = s.high
+	if s.open {
+		low = space.Three { x: s.limit_low.x, y: low.y, z: s.limit_low.z }
+		high = space.Three { x: s.limit_high.x, y: high.y, z: s.limit_high.z }
+		var lowest = low.y
+		var z = low.z
+		while real.at_most(z, high.z) {
+			var x = low.x
+			while real.at_most(x, high.x) {
+				let h = height(x, z)
+				if h<lowest { lowest = h }
+				x = x+one
+			}
+			z = z+one
+		}
+		low = space.Three { x: low.x, y: real.most(lowest-one, s.limit_low.y), z: low.z }
+	}
+	let across = space.gap(high, low)
+	var cell = s.h/two
+	while _samples(across.x, cell)*_samples(across.y, cell)*_samples(across.z, cell)>1<<20 { cell = cell*two }
+	let nx = int(max(_samples(across.x, cell), 2))
+	let ny = int(max(_samples(across.y, cell), 2))
+	let nz = int(max(_samples(across.z, cell), 2))
+	size[0] = nx
+	size[1] = ny
+	size[2] = nz
+	at[0] = low.x
+	at[1] = low.y
+	at[2] = low.z
+	at[3] = cell
+	let ground = array(nx*nz, one)
+	let slope = array(nx*nz, one)
+	var top = real.whole(one, -1000000)
+	for z in 0..nz {
+		for x in 0..nx {
+			let wx = low.x+cell*real.whole(cell, x)
+			let wz = low.z+cell*real.whole(cell, z)
+			let h = height(wx, wz)
+			let gx = (height(wx+cell, wz)-height(wx-cell, wz))/(cell*two)
+			let gz = (height(wx, wz+cell)-height(wx, wz-cell))/(cell*two)
+			ground[x+nx*z] = h
+			slope[x+nx*z] = one/real.root(one+gx*gx+gz*gz)
+			if top<h { top = h }
+		}
+	}
+	if top<low.y { return none }
+	let values = array(nx*ny*nz, one)
+	for z in 0..nz {
+		for y in 0..ny {
+			let wy = low.y+cell*real.whole(cell, y)
+			let row = nx*(y+ny*z)
+			for x in 0..nx { values[row+x] = (wy-ground[x+nx*z])*slope[x+nx*z] }
+		}
+	}
+	return values
+}
+
+fn _samples[T: real.Real](across, cell: T) -> long = real.floored(across/cell)+2
+
+// The limit of an open liquid without one of its own: the map, 16 m below the box and 64 m above it.
+fn limits[T: real.Real](s: liquid.Setup[T], wide, deep: T) -> [T] {
+	let zero = real.whole(s.h, 0)
+	return [
+		real.least(s.low.x, zero), s.low.y-real.whole(zero, 16), real.least(s.low.z, zero), real.most(wide, s.high.x), s.high.y+real.whole(zero, 64),
+		real.most(deep, s.high.z)
+	]
+}
+
+// ---- what liquids are, and what is said about them
+
+const WATER = 0
+const OIL = 1
+const HONEY = 2
+const MUD = 3
+const LAVA = 4
+
+// The nine numbers of a material (KINDS of liquid.fdg) and 1 if it goes hard.
+fn preset[T: real.Real](like: T, kind: int) -> [T] {
+	let out = array(10, real.whole(like, 0))
+	out[0] = real.ratio(like, kind==OIL ? 10 : kind==HONEY ? 45 : kind==MUD ? 35 : kind==LAVA ? 25 : 2, 100)
+	if kind==HONEY { out[4] = real.ratio(like, 5, 100) }
+	if kind==MUD {
+		out[4] = real.ratio(like, 8, 100)
+		out[8] = real.whole(like, 1)
+	}
+	if kind==LAVA {
+		out[1] = real.ratio(like, 90, 100)
+		out[2] = real.whole(like, 1150)
+		out[3] = real.whole(like, 700)
+		out[5] = real.ratio(like, 15, 100)
+		out[6] = real.ratio(like, 20, 100)
+		out[7] = real.whole(like, 700)
+		out[9] = real.whole(like, 1)
+	}
+	return out
+}
+
+// Cells of the hashed neighbour grid for so many particles: a power of two.
+fn table(many, most: long) -> long {
+	var n: long = 1024
+	while n<most/2&&n<many*2 { n = n*2 }
+	return n
+}
+
+fn _mixed(h: u64, v: u64) -> u64 {
+	var x = h
+	for b in 0..8 { x = (x^(v>>8*b&255))*1099511628211 }
+	return x
+}
+
+// -0 counts as 0.
+fn _mixed_in[T: real.Real](h: u64, v: T) -> u64 = _mixed(h, v==real.whole(v, 0) ? 0 : u64(real.bits(v)))
+
+// Of all that a step reads: the same on every machine that ran the same steps in the numbers of a deterministic build.
+fn digest[T: real.Real](o: Rows[T]) -> u64 {
+	var h = _mixed(1469598103934665603, u64(len(o.heat)))
+	for i in 0..len(o.heat) {
+		for a in 0..3 { h = _mixed_in(h, o.place[3*i+a]) }
+		for a in 0..3 { h = _mixed_in(h, o.speed[3*i+a]) }
+		h = _mixed_in(h, o.heat[i])
+		h = _mixed(h, u64(o.material[i]))
+		if len(o.twist)>0 {
+			for a in 0..9 { h = _mixed_in(h, o.twist[9*i+a]) }
+		}
+	}
+	return h
+}
+
+// Of a run, in metres: how many are hard, mean and highest y, fastest, least and most x and z, mean temperature. Zeros without particles.
+fn report[T: real.Real](s: liquid.Setup[T], o: Rows[T]) -> [f64] {
+	let many = len(o.heat)
+	if many==0 { return array(9, 0.0) }
+	let r = [0.0, 0.0, -1e30, 0.0, 1e30, -1e30, 1e30, -1e30, 0.0]
+	let h = real.float(s.h)
+	for i in 0..many {
+		let w = _in_world(s, o.place, i)
+		let v = _three(o.speed, 3*i)
+		let x = real.float(w.x)
+		let y = real.float(w.y)
+		let z = real.float(w.z)
+		let m = int(o.material[i])
+		if s.solidifies[m]!=0&&o.heat[i]<s.materials[liquid.KINDS*m+7] { r[0] = r[0]+1.0 }
+		r[1] = r[1]+y
+		r[2] = max(r[2], y)
+		r[3] = max(r[3], sqrt(real.float(space.dot(v, v)))*h)
+		r[4] = min(r[4], x)
+		r[5] = max(r[5], x)
+		r[6] = min(r[6], z)
+		r[7] = max(r[7], z)
+		r[8] = r[8]+real.float(o.heat[i])
+	}
+	r[1] = r[1]/f64(many)
+	r[8] = r[8]/f64(many)
+	return r
+}
+
+test "water without an end takes who is between its floor and its surface" {
+	let o = real._of(0.0)
+	let r = Region { kind: WATERS, numbers: [o, o, o, o, o, real._of(1.0), real._of(2.0)], shapes: [0] }
+	let found = map([1.0, 1.5, 2.0, 0.9], y => _under(r, space.Three { x: real._of(50.0), y: real._of(y), z: o }))
+	assert found[0]&&found[1]&&!found[2]&&!found[3]
+}
+
+fn _count(n: int) -> [real.Float] = map(range(0, n), i => real._of(f64(i)))
+
+test "the last one takes the rows of who goes" {
+	let kinds: [u32] = [0, 1, 2]
+	let o = Rows { place: _count(9), speed: _count(9), material: kinds, heat: _count(3), twist: [] }
+	assert _take_out(o, 3, 0)==2
+	assert o.place[0].v==6.0&&o.speed[2].v==8.0&&o.heat[0].v==2.0&&o.material[0]==2
+	assert _take_out(o, 2, 1)==1
+}
+
+test "a table is a power of two" {
+	assert table(1, 1<<22)==1024
+	assert table(513, 1<<22)==2048
+	assert table(1<<23, 1<<22)==1<<21
+}

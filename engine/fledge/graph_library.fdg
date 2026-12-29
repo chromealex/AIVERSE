@@ -1,0 +1,64 @@
+// Files of functions for graphs of effects (fx/functions/*.vfxfn.json): what is wrong with one, and its functions in the graph of a person.
+use effect_graph
+use json_tree as jt
+
+const _MOST = 32
+
+// A graph that uses nothing of the functions, so what is wrong with it is wrong with them.
+const _GRAPH = "{\"version\":2,\"parameters\":{},\"nodes\":[{\"id\":\"sp\",\"type\":\"Spawn\",\"properties\":{\"burst\":1}},{\"id\":\"init\",\"type\":\"Initialize\",\"properties\":{\"life\":1,\"speed\":0,\"size\":0.2}},{\"id\":\"out\",\"type\":\"SpriteOutput\",\"properties\":{\"texture\":\"builtin:soft\"}}],\"links\":[{\"from\":\"sp\",\"to\":\"init\"},{\"from\":\"init\",\"to\":\"out\"}],\"outputs\":[\"out\"]}"
+
+fn _checked(functions: jt.Tree) -> ! { let _ = effect_graph.effect(jt.with(jt.read(_GRAPH)?, "functions", functions), jt.object([], []))? }
+
+// The error has a line for each reason.
+fn check(library: jt.Tree) -> ! {
+	let functions = jt.part(library, "functions")
+	if jt.whole_of(library, "version", 0)!=1||functions.kind!=jt.OBJECT { fail("SpectraFX function library requires version 1 and functions object") }
+	if len(functions.items)>_MOST { fail("SpectraFX function library has more than 32 functions") }
+	let known = ["version", "functions", "description"]
+	let strange = filter(library.names, n => !contains(known, n))
+	if len(strange)>0 { fail(join(map(strange, n => $"unknown function-library root key '{n}'"), "\n")) }
+	_checked(functions)?
+}
+
+// All functions that the graph has then. It may be unfinished: only its functions are looked at.
+fn merged(graph, library: jt.Tree, replaces: bool) -> jt.Tree! {
+	if graph.kind!=jt.OBJECT||jt.whole_of(graph, "version", 0)!=2 { fail("function import requires a version-2 graph") }
+	check(library)?
+	var all = jt.part(graph, "functions")
+	if all.kind==jt.NOTHING { all = jt.object([], []) }
+	if all.kind!=jt.OBJECT { fail("graph.functions must be an object") }
+	let more = jt.part(library, "functions")
+	for i in 0..len(more.items) {
+		let name = more.names[i]
+		if !replaces&&jt.has_name(all, name)&&jt.write(jt.part(all, name))!=jt.write(more.items[i]) { fail($"function '{name}' already exists with a different signature/body") }
+		all = jt.with(all, name, more.items[i])
+	}
+	if len(all.items)>_MOST { fail("merged function library exceeds 32 definitions") }
+	_checked(all)? // those of both may call each other
+	return all
+}
+
+// ---- tests
+
+const _TWICE = "{\"version\":1,\"functions\":{\"twice\":{\"parameters\":{\"x\":1},\"nodes\":[{\"id\":\"x\",\"type\":\"Parameter\",\"name\":\"x\"},{\"id\":\"y\",\"type\":\"Multiply\",\"properties\":{\"a\":{\"$node\":\"x\"},\"b\":2}}],\"output\":\"y\"}}}"
+
+fn _told(graph, library: str, replaces: bool) -> str {
+	if let t = _merged(graph, library, replaces) { return t } else e { return e }
+}
+
+fn _merged(graph, library: str, replaces: bool) -> str! = jt.write(merged(jt.read(graph)?, jt.read(library)?, replaces)?)
+
+test "functions come into a graph" {
+	let one = _told("{\"version\":2}", _TWICE, false)
+	assert starts_with(one, "{\"twice\"")
+	assert _told("{\"version\":2,\"functions\":"+one+"}", _TWICE, false)==one
+	assert _told("{\"version\":2,\"functions\":{\"twice\":1}}", _TWICE, false)=="function 'twice' already exists with a different signature/body"
+	assert _told("{\"version\":2,\"functions\":{\"twice\":1}}", _TWICE, true)==one
+	assert _told("{\"version\":1}", _TWICE, true)=="function import requires a version-2 graph"&&_told("{\"version\":2,\"functions\":[]}", _TWICE, true)=="graph.functions must be an object"
+	assert _told("{\"version\":2,\"functions\":{\"other\":1}}", _TWICE, true)=="vfx graph v2: function 'other' has invalid parameters/nodes/output"
+}
+
+test "a library that is not right" {
+	assert _told("{\"version\":2}", "{\"version\":2,\"functions\":{}}", false)=="SpectraFX function library requires version 1 and functions object"
+	assert _told("{\"version\":2}", "{\"version\":1,\"functions\":{},\"a\":1,\"b\":1}", false)=="unknown function-library root key 'a'\nunknown function-library root key 'b'"
+}
