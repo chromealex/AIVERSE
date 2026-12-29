@@ -48,6 +48,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Carrying and throwing, pushing, ropes, doors, platforms that move, things that break | `handling.fdg` (what they share), `carrying.fdg`, `pushing.fdg`, `ropes.fdg`, `door_moves.fdg`, `platforms.fdg`, `breaking_things.fdg` | the rules in `nemilib/mechanics/Carry.h`, `Push.h`, `Ropes.h`, `Doors.h`, `Platforms.h`, `Breakables.h`, `InteractionConfig.h`, `PhysicalCommon.h` |
 | Boats and aircraft | `boats.fdg` | the steps in `nemilib/mechanics/Watercraft.h` |
 | What people of a settlement are to each other, the politics of a city, buses by a timetable, quests, matches of heroes | `relations.fdg`, `city_politics.fdg`, `transit.fdg`, `quests.fdg`, `hero_match.fdg` | the rules in `nemilib/mechanics/ColonistRelations.h`, `CityPolicy.h`, `TransitSchedules.h`, `QuestJournal.h`, `HeroMatch.h` |
+| Ball games: rules, how a team stands, the player of the machine | `sports.fdg`, `sports_team.fdg` | the rules in `nemilib/mechanics/SportsRules.h`, `SportsFormation.h`, `nemilib/bots/SportsBot.h` |
 | Production while nobody plays, prestige in layers | `growth.fdg`, `prestige.fdg`, Fledge's package `bignum` | `nemilib/strategy/Offline.h`, `mechanics/prestige/PrestigeLayers.h` |
 | How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
 | Buildings that break: blows, blasts, what holds up what, pieces that fall | `structures.fdg` | the step in `mechanics/StructureDestruction.h` |
@@ -168,6 +169,8 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | One tick of a single thing: carried, pushed, a door, a platform, one that breaks | 0.06, 0.04, 0.08, 0.10, 0.07 us | 0.22, 0.12, 0.17, 0.22, 0.20 us: the way from C++ |
 | One tick of a settlement of 40 people, a city of 80 lots, 40 lines of buses, 40 quests, 41 heroes | 10.3, 3.6, 61, 11.9, 9.5 us | 3.3, 2.9, 35, 6.8, 6.9 us |
 | The same with 2 people, 4 lots, 2 lines, 2 quests, 3 heroes | 0.34, 0.42, 0.65, 0.83, 0.69 us | 0.78, 0.61, 1.04, 0.69, 0.83 us: the way from C++ and the maps of its state |
+| One tick of a ball game with 6, 22 and 50 players | 0.30, 1.00, 2.34 us | 0.38, 0.68, 1.21 us |
+| One decision of the machine for a team of 3, 11 and 25 | 3.1, 9.7, 21.1 us | 2.9, 8.4, 18.5 us |
 | Errands of 400 people for a day, those that begin now | 1.57, 0.042 us | 1.67, 0.092 us |
 | Clock, shift, next shift, need, weather | 0.003, 0.003, 0.003, 0.001, 0.035 us | 0.025, 0.018, 0.020, 0.018, 0.064 us: the way from C++, which ends with the C++ |
 | 448 bridges of all kinds | 146 ms | 114 ms |

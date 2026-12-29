@@ -1,7 +1,7 @@
 #include "Zstd.h"
 #include "Call.h"
 #include <algorithm>
-#include <cstring>
+#include <span>
 
 namespace nemi::fledge {
 using namespace detail;
@@ -11,12 +11,8 @@ bool unzstd(const void* data, size_t bytes, void* out, size_t size) {
     constexpr size_t most = 2147483000;
     if (!bytes || bytes > most || size > most) return false;
     const ThreadMemory memory;
-    const auto made = nemi_fdg_unzstd(given({static_cast<const char*>(data), bytes}), int64_t(size));
-    if (made.len != int64_t(size)) return false;
-    if (size) std::memcpy(out, made.ptr, size);
-    // Packs of protected builds go through here: the content does not stay in freed memory.
-    if (size) std::memset(made.ptr, 0, size);
-    return true;
+    // Straight to its place: packs of protected builds go through here, and their content is not to stay in freed memory.
+    return nemi_fdg_unzstd(given({static_cast<const char*>(data), bytes}), items(std::span(static_cast<uint8_t*>(out), size))) == int64_t(size);
 }
 
 std::string zstd(std::string_view data, int level) {

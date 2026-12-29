@@ -761,8 +761,8 @@ fn _graph(starts, to: [int]) -> [[int]] {
 
 // Data in the format of zstd (engine/fledge/Zstd.h). What does not hold `size` bytes gives an array
 // of another length.
-@export(nemi_fdg_unzstd) fn unzstd(data: str, size: long) -> [u8] {
-	return zstd.bytes(data, max(size, long(1)))??(size==0 ? [0] : [])
+@export(nemi_fdg_unzstd) fn unzstd(data: str, out: [u8]) -> int {
+	return zstd.decode_into(data, out)??-1
 }
 
 @export(nemi_fdg_zstd) fn to_zstd(data: str, effort: int) -> str {

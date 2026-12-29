@@ -2,6 +2,7 @@
 #include "Encoding.h"
 #include "engine/fledge/Call.h"
 
+#include <cstring>
 #include <bit>
 #include <cerrno>
 #include <cmath>
@@ -98,18 +99,37 @@ struct Item {
 constexpr int32_t kTrouble = 11;
 constexpr size_t kKept = size_t(1) << 20;
 
+// The values of a message in the order in which they are written, handed over a few at a time.
 struct Row {
-    std::vector<Item> items;
-    Bytes bytes;
+    static constexpr size_t kItems = 512, kText = 16384;
+    std::vector<Item> items = std::vector<Item>(kItems);
+    Bytes bytes = Bytes(kText), space, out;
+    size_t count = 0, used = 0;
+    bool old = false;
 
+    void write() {
+        const size_t most = count * 9 + used;   // as `room` in msgpack.fdg
+        if (space.size() < most) space.resize(most);
+        const int32_t size = nemi_fdg_msgpack_write(fledge::detail::items(std::span(items.data(), count)), fledge::detail::items(std::span(bytes.data(), used)), old,
+                                                    fledge::detail::items(std::span(space)));
+        out.insert(out.end(), space.begin(), space.begin() + size);
+        count = used = 0;
+    }
     template <class Text> void text(Item& item, const Text& t) {
-        item.bits = int64_t(bytes.size());
-        item.size = int64_t(t.size());
-        bytes.insert(bytes.end(), t.begin(), t.end());
+        const size_t n = t.size();
+        if (used + n > bytes.size()) {
+            if (count) write();
+            if (n > bytes.size()) bytes.resize(n);
+        }
+        item.bits = int64_t(used);
+        item.size = int64_t(n);
+        if (n) std::memcpy(bytes.data() + used, t.data(), n);
+        used += n;
     }
     void add(const Value& v) {
-        Item item{0, 0, int32_t(v.type()), v.extType()};
-        switch (v.type()) {
+        const Type type = v.type();
+        Item item{0, 0, int32_t(type), 0};
+        switch (type) {
         case Type::Nil: break;
         case Type::Bool: item.bits = v.asBool(); break;
         case Type::Int: item.bits = v.asInt(); break;
@@ -117,11 +137,14 @@ struct Row {
         case Type::Float32: item.bits = std::bit_cast<uint32_t>(float(v.asDouble())); break;
         case Type::Float64: item.bits = std::bit_cast<int64_t>(v.asDouble()); break;
         case Type::Str: text(item, v.asStr()); break;
-        case Type::Bin: case Type::Ext: text(item, v.asBin()); break;
+        case Type::Ext: item.extra = v.extType(); [[fallthrough]];
+        case Type::Bin: text(item, v.asBin()); break;
         case Type::Array: case Type::Map: item.bits = int64_t(v.size()); break;
         }
-        items.push_back(item);
-        for (const Value& e : v.items()) add(e);   // of a map: keys and values in turn
+        items[count++] = item;
+        if (count == kItems) write();
+        if (type == Type::Array || type == Type::Map)
+            for (const Value& e : v.items()) add(e);   // of a map: keys and values in turn
     }
 };
 
@@ -158,12 +181,14 @@ Value built(const Item*& at, const uint8_t* data) {
 
 Bytes encode(const Value& v, EncodeOptions o) {
     thread_local Row row;   // kept: messages are many and small
-    row.items.clear();
-    row.bytes.clear();
-    row.add(v);
+    row.old = o.legacyRaw;
+    row.out.clear();
+    row.count = row.used = 0;
     const ThreadMemory memory;
-    Bytes out = copiedAs<uint8_t>(nemi_fdg_msgpack_write(items(std::span(row.items)), items(std::span(row.bytes)), o.legacyRaw));
-    if (row.items.capacity() * sizeof(Item) + row.bytes.capacity() > kKept) row = {};
+    row.add(v);
+    if (row.count) row.write();
+    Bytes out(row.out);
+    if (row.out.capacity() + row.space.capacity() + row.bytes.capacity() > kKept) row = {};
     return out;
 }
 

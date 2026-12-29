@@ -90,7 +90,7 @@ std::vector<HeardKeys::Dropped> HeardKeys::dropUsual(Json& raw, const JsonAccess
         auto names = all(names_);
         const EditorMemory memory;
         const fl_arr_str paths = nemi_editor_fdg_heard_prune(bytes({rows_.texts.data(), rows_.texts.size()}), spots(rows_), list(names), numbers(asked_), numbers(walked_), numbers(usual),
-                                                             bytes(written.texts), spots(written), designs, numbers(places));
+                                                             bytes({written.texts.data(), written.texts.size()}), spots(written), designs, numbers(places));
         for (int64_t i = 0; i < paths.len; ++i) out.push_back({text(paths.ptr[i]), {}});
     }
     if (out.empty()) return out;
@@ -103,7 +103,7 @@ std::vector<HeardKeys::Dropped> HeardKeys::dropUsual(Json& raw, const JsonAccess
     std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return places[2 * a + 1] > places[2 * b + 1]; });
     for (const size_t i : order) {
         const auto& name = written.rows[size_t(places[2 * i + 1])];
-        const std::string key = written.texts.substr(size_t(name.from), size_t(name.to - name.from));
+        const std::string key(written.texts.data() + name.from, size_t(name.to - name.from));
         Json& parent = *parents.at(places[2 * i]);
         out[i].value = std::move(*parent.find(key));
         parent.erase(key);

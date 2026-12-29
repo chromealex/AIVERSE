@@ -121,6 +121,8 @@ use soft_body
 use soft_ground
 use space
 use splinters
+use sports
+use sports_team
 use status_rules
 use strategies
 use structures
@@ -2427,4 +2429,63 @@ fn _quest_rows(l: quests.Log, notes: [long], sizes: [int]) -> [long] {
 	for x in events { push(out, x) }
 	sizes[3] = 1
 	return out
+}
+
+// Ball games: sports.fdg, sports_team.fdg.
+@export(nemi_fdg_sports_attacks) fn sports_attacks(c, game: [long], team: long) -> int = sports.attacks(c, game, team)
+@export(nemi_fdg_sports_ticks_left) fn sports_ticks_left(c, game: [long]) -> long = sports.ticks_left(c, game)
+@export(nemi_fdg_sports_team_sound_memory) fn sports_team_sound_memory(held, memory: [long]) -> bool = sports_team.sound_memory(held, memory)
+@export(nemi_fdg_sports_sound_field) fn sports_sound_field(field: [real.Fix], boundary: int, spots: [real.Fix]) -> bool = sports.sound_field(field, boundary, spots)
+@export(nemi_fdg_sports_sound_field_float) fn sports_sound_field_float(field: [real.Float], boundary: int, spots: [real.Float]) -> bool = sports.sound_field(field, boundary, spots)
+@export(nemi_fdg_sports_sound_rules) fn sports_sound_rules(c: [long], r: [real.Fix]) -> bool = sports.sound_rules(c, r)
+@export(nemi_fdg_sports_sound_rules_float) fn sports_sound_rules_float(c: [long], r: [real.Float]) -> bool = sports.sound_rules(c, r)
+@export(nemi_fdg_sports_sound_match) fn sports_sound_match(game: [long], at: [real.Fix], stunned: [long], many: int) -> bool = sports.sound_match(game, at, stunned, many)
+@export(nemi_fdg_sports_sound_match_float) fn sports_sound_match_float(game: [long], at: [real.Float], stunned: [long], many: int) -> bool = sports.sound_match(game, at, stunned, many)
+@export(nemi_fdg_sports_rolled) fn sports_rolled(ball: [real.Fix], friction, dt: real.Fix, ticks: long) { sports.rolled(ball, friction, dt, ticks) }
+@export(nemi_fdg_sports_rolled_float) fn sports_rolled_float(ball: [real.Float], friction, dt: real.Float, ticks: long) { sports.rolled(ball, friction, dt, ticks) }
+@export(nemi_fdg_sports_meets) fn sports_meets(ball: [real.Fix], friction, pickup, x, y, speed, dt: real.Fix, horizon: long) -> long = sports.meets(ball, friction, pickup, real.Flat { x, y }, speed, dt, horizon)
+@export(nemi_fdg_sports_meets_float) fn sports_meets_float(ball: [real.Float], friction, pickup, x, y, speed, dt: real.Float, horizon: long) -> long = sports.meets(ball, friction, pickup, real.Flat { x, y }, speed, dt, horizon)
+@export(nemi_fdg_sports_step) fn sports_step(c: [long], r, field: [real.Fix], boundary: int, spots: [real.Fix], game: [long], at: [real.Fix], stunned: [long], many: [int], players: [long], bodies: [real.Fix], tick: long, dt: real.Fix, actions: [long], targets: [real.Fix], dice: [long], ok: [int]) -> [long] {
+	var events: [long] = []
+	ok[0] = sports.step(sports.Rules { c, r, field, boundary, spots }, sports.Match { s: game, at, stunned, many, players, bodies, events: events }, tick, dt, actions, targets, dice) ? 1 : 0
+	return events
+}
+@export(nemi_fdg_sports_step_float) fn sports_step_float(c: [long], r, field: [real.Float], boundary: int, spots: [real.Float], game: [long], at: [real.Float], stunned: [long], many: [int], players: [long], bodies: [real.Float], tick: long, dt: real.Float, actions: [long], targets: [real.Float], dice: [long], ok: [int]) -> [long] {
+	var events: [long] = []
+	ok[0] = sports.step(sports.Rules { c, r, field, boundary, spots }, sports.Match { s: game, at, stunned, many, players, bodies, events: events }, tick, dt, actions, targets, dice) ? 1 : 0
+	return events
+}
+@export(nemi_fdg_sports_team_sound) fn sports_team_sound(id: long, slots: [long], places: [real.Fix]) -> bool = sports_team.sound(id, slots, places)
+@export(nemi_fdg_sports_team_sound_float) fn sports_team_sound_float(id: long, slots: [long], places: [real.Float]) -> bool = sports_team.sound(id, slots, places)
+@export(nemi_fdg_sports_team_sound_settings) fn sports_team_sound_settings(c: [long], r: [real.Fix]) -> bool = sports_team.sound_settings(c, r)
+@export(nemi_fdg_sports_team_sound_settings_float) fn sports_team_sound_settings_float(c: [long], r: [real.Float]) -> bool = sports_team.sound_settings(c, r)
+@export(nemi_fdg_sports_team_target) fn sports_team_target(field, place: [real.Fix], way, phase: int, x, y: real.Fix, out: [real.Fix]) {
+	let at = sports_team.target(field, place, 0, way, phase, real.Flat { x, y })
+	out[1] = at.y
+	out[0] = at.x
+}
+@export(nemi_fdg_sports_team_target_float) fn sports_team_target_float(field, place: [real.Float], way, phase: int, x, y: real.Float, out: [real.Float]) {
+	let at = sports_team.target(field, place, 0, way, phase, real.Flat { x, y })
+	out[1] = at.y
+	out[0] = at.x
+}
+@export(nemi_fdg_sports_team_assigned) fn sports_team_assigned(field: [real.Fix], slots: [long], places: [real.Fix], way: int, mates: [long], at: [real.Fix], held: [long]) -> [int] = sports_team.assigned(field, slots, places, way, mates, at, held)
+@export(nemi_fdg_sports_team_assigned_float) fn sports_team_assigned_float(field: [real.Float], slots: [long], places: [real.Float], way: int, mates: [long], at: [real.Float], held: [long]) -> [int] = sports_team.assigned(field, slots, places, way, mates, at, held)
+@export(nemi_fdg_sports_team_plan) fn sports_team_plan(bot: [long], bot_r: [real.Fix], id: long, slots: [long], places: [real.Fix], mates, memory, held: [long], c: [long], r, field: [real.Fix], boundary: int, spots: [real.Fix], game: [long], at: [real.Fix], stunned: [long], many: [int], players: [long], bodies: [real.Fix], team, tick: long, dt: real.Fix, dice: [long], what: [long], goes: [real.Fix], ok: [int]) -> [long] {
+	var events: [long] = []
+	let t = sports_team.Team { c: bot, r: bot_r, id, slots, places, mates, s: memory }
+	let plan = sports_team.plan(t, held, sports.Rules { c, r, field, boundary, spots }, sports.Match { s: game, at, stunned, many, players, bodies, events: events }, team, tick, dt, dice)
+	ok[0] = plan.sound ? 1 : 0
+	for i in 0..len(plan.what) { what[i] = plan.what[i] }
+	for i in 0..len(plan.goes) { goes[i] = plan.goes[i] }
+	return plan.held
+}
+@export(nemi_fdg_sports_team_plan_float) fn sports_team_plan_float(bot: [long], bot_r: [real.Float], id: long, slots: [long], places: [real.Float], mates, memory, held: [long], c: [long], r, field: [real.Float], boundary: int, spots: [real.Float], game: [long], at: [real.Float], stunned: [long], many: [int], players: [long], bodies: [real.Float], team, tick: long, dt: real.Float, dice: [long], what: [long], goes: [real.Float], ok: [int]) -> [long] {
+	var events: [long] = []
+	let t = sports_team.Team { c: bot, r: bot_r, id, slots, places, mates, s: memory }
+	let plan = sports_team.plan(t, held, sports.Rules { c, r, field, boundary, spots }, sports.Match { s: game, at, stunned, many, players, bodies, events: events }, team, tick, dt, dice)
+	ok[0] = plan.sound ? 1 : 0
+	for i in 0..len(plan.what) { what[i] = plan.what[i] }
+	for i in 0..len(plan.goes) { goes[i] = plan.goes[i] }
+	return plan.held
 }

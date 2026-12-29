@@ -323,6 +323,9 @@ extern float x_sinf(float) __asm__(TN_S1(__USER_LABEL_PREFIX__) "sinf") __attrib
 #define x_fmodf fmodf
 #define x_fdg_math_sin2f fdg_math_sin2f
 #define x_fdg_math_cos2f fdg_math_cos2f
+#define x_fdg_json_out fdg_json_out
+#define x_fdg_json_text fdg_json_text
+#define x_fdg_json_take fdg_json_take
 static S_overlay_draw_Definitions * f__definitions(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3);
 static void f_world_view_overlay_shapes(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, S_overlay_draw_ShapeFrame v4, S_overlay_draw_PlaceRules v5, tn_arr * v6, tn_arr * v7, tn_arr * v8, tn_arr * v9, tn_arr * v10, tn_arr * v11, tn_arr * v12, tn_arr * v13, tn_arr * v14, tn_arr * v15, tn_arr * v16, tn_arr * v17, tn_arr * v18, tn_arr * v19, tn_arr * v20, void * v21, void * v22);
 static inline uint8_t f_cell_view_overlay_shapes(int32_t v0, int32_t v1, int32_t v2, S_overlay_draw_PlaceRules v3, tn_arr * v4, tn_arr * v5, tn_arr * v6, tn_arr * v7, tn_arr * v8, tn_arr * v9, tn_arr * v10, tn_arr * v11, tn_arr * v12, tn_arr * v13, tn_arr * v14);
@@ -330,6 +333,9 @@ static tn_arr * f_screen_view_overlay_shapes(tn_arr * v0, tn_arr * v1, tn_arr * 
 static tn_str * f_plan_view_overlay_shapes(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, float v6, tn_arr * v7, tn_arr * v8, tn_arr * v9);
 static inline float f_sinf(float v0);
 static tn_str * f_quote_json(tn_str * v0);
+static void * f_writer(void);
+static tn_str * f_written_json(void * v0);
+static void f_put_str_json(void * v0, tn_str * v1);
 static S_json_tree_Tree * f_text_json_tree(tn_str * v0);
 static void f__put_json_tree(tn_arr * v0, S_json_tree_Tree * v1);
 static tn_str * f_write_json_tree(S_json_tree_Tree * v0);
@@ -413,7 +419,9 @@ static tn_str * f_plan_overlay_draw(S_overlay_draw_Definitions * v0, float v1, S
 static tn_str * f__planned(S_overlay_draw_Definitions * v0, float v1, S_overlay_draw_Stops * v2, S_overlay_draw_ShapeMark v3, tn_str * v4, tn_str * v5);
 static inline float f_sin2f(float v0);
 static inline float f_cos2f(float v0);
-static tn_str * f_escape_from(tn_str * v0, int32_t v1);
+static void * f_out(void);
+static void f_text_core(void * v0, tn_str * v1, int64_t v2);
+static tn_str * f_take_core(void * v0);
 static inline S_vec3 f_shader_sub_vec3_vec3(S_vec3 v0, S_vec3 v1);
 static inline S_vec3 f_shader_new_vec3_float_float_float(float v0, float v1, float v2);
 static inline S_vec3 f_shader_add_vec3_vec3(S_vec3 v0, S_vec3 v1);
@@ -481,39 +489,24 @@ return t_3;
 }
 static inline float f_sinf(float v0) { return x_sinf(v0); }
 static tn_str * f_quote_json(tn_str * v0) {
-int32_t v1;
-int32_t v2;
-int32_t v3;
-int32_t t_1 = v0->len;
+void * v1;
+void * t_1 = f_writer();
 v1 = t_1;
-int32_t t_2 = v1;
-char *m_3 = tn_mark();
-{
-for (v2 = 0; v2 < t_2; v2++) { tn_release(m_3);
-int64_t t_4 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)v0->len, 0)) tn_panic(1, 27581743595, t_4, v0->len);
-int32_t t_5 = (uint8_t)v0->d[t_4];
-v3 = t_5;
-uint8_t t_6 = (v3 < 32);
-if (!t_6) {
-t_6 = (v3 == 34);
+f_put_str_json(v1, v0);
+tn_str * t_2 = f_written_json(v1);
+return t_2;
 }
-uint8_t t_7 = t_6;
-if (!t_7) {
-t_7 = (v3 == 92);
+static void * f_writer(void) {
+void * t_1 = f_out();
+return t_1;
 }
-if (t_7) {
-tn_str * t_8 = f_escape_from(v0, v2);
-return t_8;
+static tn_str * f_written_json(void * v0) {
+tn_str * t_1 = f_take_core(v0);
+return t_1;
 }
-}
-tn_release(m_3);
-}
-
-static const struct { int32_t len; char d[2]; } s_9 = { 1, { 34,0 } };
-static const struct { int32_t len; char d[2]; } s_10 = { 1, { 34,0 } };
-tn_str * t_11 = tn_concat_n((tn_str *[]){ ((tn_str *)&s_9), v0, ((tn_str *)&s_10) }, 3);
-return t_11;
+static void f_put_str_json(void * v0, tn_str * v1) {
+int32_t t_1 = v1->len;
+f_text_core(v0, v1, ((int64_t)((int64_t)t_1)));
 }
 static S_json_tree_Tree * f_text_json_tree(tn_str * v0) {
 #if __SIZEOF_POINTER__ == 8
@@ -1307,7 +1300,7 @@ v8 = INT64_C(0);
 int32_t t_23 = v6->len;
 int32_t t_24 = t_23;
 int64_t l_25 = v6->len; void *d_25 = v6->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_24, l_25), 1, 1.0)) {
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_24, l_25), 1), 1, 1.0)) {
 for (v9 = 0; v9 < t_24; v9++) { 
 int64_t t_26 = ((int64_t *)d_25)[(int64_t)v9];
 v10 = ((t_26 * ((int64_t)((uint64_t)INT64_C(1) << (v7 & 63)))) + v8);
@@ -2661,7 +2654,7 @@ if (__builtin_expect(v8->len == v8->cap, 0)) tn_grow(v8, sizeof(S_vec3));
 
 int32_t t_32 = (v5 + 1);
 int64_t l_33 = v8->len; void *d_33 = v8->p;
-if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_32, l_33), 1, 1.0)) {
+if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_32, l_33), 1), 1, 1.0)) {
 for (v9 = 0; v9 < t_32; v9++) { 
 v10 = (((((2.0f) * (3.1415927f)) * ((float)v9)) / ((float)v5)) + v6);
 v11 = (f_cos2f(v10));
@@ -5865,142 +5858,9 @@ return t_127;
 }
 static inline float f_sin2f(float v0) { return x_fdg_math_sin2f(v0); }
 static inline float f_cos2f(float v0) { return x_fdg_math_cos2f(v0); }
-static tn_str * f_escape_from(tn_str * v0, int32_t v1) {
-tn_arr * v2;
-int32_t v3;
-int32_t v4;
-int32_t v5;
-int32_t v6;
-static const struct { int32_t len; char d[2]; } s_1 = { 1, { 34,0 } };
-#if __SIZEOF_POINTER__ == 8
-tn_arr * t_2 = tn_arr_new(1, 8, 11341398123);
-#else
-tn_arr * t_2 = tn_arr_new(1, 4, 11341398123);
-#endif
-((tn_str * *)t_2->p)[0] = ((tn_str *)&s_1);
-v2 = t_2;
-v3 = 0;
-int32_t t_3 = v0->len;
-v4 = t_3;
-int32_t t_4 = v4;
-{
-for (v5 = v1; v5 < t_4; v5++) { 
-int64_t t_5 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_5 >= (uint64_t)v0->len, 0)) tn_panic(1, 11341398127, t_5, v0->len);
-int32_t t_6 = (uint8_t)v0->d[t_5];
-v6 = t_6;
-uint8_t t_7 = (v6 < 32);
-if (!t_7) {
-t_7 = (v6 == 34);
-}
-uint8_t t_8 = t_7;
-if (!t_8) {
-t_8 = (v6 == 92);
-}
-if (t_8) {
-if ((v3 < v5)) {
-tn_str * t_9 = tn_slice(v0, v3, (int64_t)v5, 11341398129);
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 8);
-#else
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 4);
-#endif
-((tn_str * *)v2->p)[v2->len++] = t_9;
-}
-v3 = (v5 + 1);
-if ((v6 == 34)) {
-static const struct { int32_t len; char d[3]; } s_10 = { 2, { 92,34,0 } };
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 8);
-#else
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 4);
-#endif
-((tn_str * *)v2->p)[v2->len++] = ((tn_str *)&s_10);
-} else {
-if ((v6 == 92)) {
-static const struct { int32_t len; char d[3]; } s_11 = { 2, { 92,92,0 } };
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 8);
-#else
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 4);
-#endif
-((tn_str * *)v2->p)[v2->len++] = ((tn_str *)&s_11);
-} else {
-if ((v6 == 10)) {
-static const struct { int32_t len; char d[3]; } s_12 = { 2, { 92,110,0 } };
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 8);
-#else
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 4);
-#endif
-((tn_str * *)v2->p)[v2->len++] = ((tn_str *)&s_12);
-} else {
-if ((v6 == 9)) {
-static const struct { int32_t len; char d[3]; } s_13 = { 2, { 92,116,0 } };
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 8);
-#else
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 4);
-#endif
-((tn_str * *)v2->p)[v2->len++] = ((tn_str *)&s_13);
-} else {
-if ((v6 == 13)) {
-static const struct { int32_t len; char d[3]; } s_14 = { 2, { 92,114,0 } };
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 8);
-#else
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 4);
-#endif
-((tn_str * *)v2->p)[v2->len++] = ((tn_str *)&s_14);
-} else {
-static const struct { int32_t len; char d[5]; } s_15 = { 4, { 92,117,48,48,0 } };
-static const struct { int32_t len; char d[17]; } s_16 = { 16, { 48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102,0 } };
-int64_t t_17 = (int64_t)(v6 >> (4 & 31));
-if (__builtin_expect((uint64_t)t_17 >= (uint64_t)((tn_str *)&s_16)->len, 0)) tn_panic(1, 11341398142, t_17, ((tn_str *)&s_16)->len);
-int32_t t_18 = (uint8_t)((tn_str *)&s_16)->d[t_17];
-tn_str * t_19 = tn_chr(t_18, 11341398142);
-static const struct { int32_t len; char d[17]; } s_20 = { 16, { 48,49,50,51,52,53,54,55,56,57,97,98,99,100,101,102,0 } };
-int64_t t_21 = (int64_t)(v6 & 15);
-if (__builtin_expect((uint64_t)t_21 >= (uint64_t)((tn_str *)&s_20)->len, 0)) tn_panic(1, 11341398142, t_21, ((tn_str *)&s_20)->len);
-int32_t t_22 = (uint8_t)((tn_str *)&s_20)->d[t_21];
-tn_str * t_23 = tn_chr(t_22, 11341398142);
-tn_str * t_24 = tn_concat_n((tn_str *[]){ ((tn_str *)&s_15), t_19, t_23 }, 3);
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 8);
-#else
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 4);
-#endif
-((tn_str * *)v2->p)[v2->len++] = t_24;
-}
-}
-}
-}
-}
-}
-}
-
-}
-
-if ((v3 < v4)) {
-tn_str * t_25 = tn_slice(v0, v3, (int64_t)v4, 11341398146);
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 8);
-#else
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 4);
-#endif
-((tn_str * *)v2->p)[v2->len++] = t_25;
-}
-static const struct { int32_t len; char d[2]; } s_26 = { 1, { 34,0 } };
-#if __SIZEOF_POINTER__ == 8
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 8);
-#else
-if (__builtin_expect(v2->len == v2->cap, 0)) tn_grow(v2, 4);
-#endif
-((tn_str * *)v2->p)[v2->len++] = ((tn_str *)&s_26);
-static const struct { int32_t len; char d[1]; } s_27 = { 0, { 0 } };
-tn_str * t_28 = tn_join(v2, ((tn_str *)&s_27));
-return t_28;
-}
+static void * f_out(void) { return x_fdg_json_out(); }
+static void f_text_core(void * v0, tn_str * v1, int64_t v2) { x_fdg_json_text(v0, (const char *)v1->d, v2); }
+static tn_str * f_take_core(void * v0) { return tn_from_cstr(x_fdg_json_take(v0)); }
 static inline S_vec3 f_shader_sub_vec3_vec3(S_vec3 v0, S_vec3 v1) {
 float t_1 = v0.f0;
 float t_2 = v1.f0;
@@ -6318,29 +6178,30 @@ __attribute__((visibility("default"))) void nemi_fdg_overlay_world(fl_arr_Overla
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_overlay_look_OverlayRow));
-		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(S_overlay_look_OverlayStyle));
-		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(S_overlay_look_OverlayEvent));
-		tn_arr * q3 = tn_lib_view((fl_a3).ptr, (fl_a3).len, sizeof(S_overlay_look_OverlayTint));
 		S_overlay_draw_ShapeFrame q4 = fl_in_ShapeFrame(fl_a4);
 		S_overlay_draw_PlaceRules q5 = fl_in_PlaceRules(fl_a5);
-		tn_arr * q6 = tn_lib_view((fl_a6).ptr, (fl_a6).len, sizeof(uint8_t));
-		tn_arr * q7 = tn_lib_view((fl_a7).ptr, (fl_a7).len, sizeof(uint16_t));
-		tn_arr * q8 = tn_lib_view((fl_a8).ptr, (fl_a8).len, sizeof(uint16_t));
-		tn_arr * q9 = tn_lib_view((fl_a9).ptr, (fl_a9).len, sizeof(int16_t));
-		tn_arr * q10 = tn_lib_view((fl_a10).ptr, (fl_a10).len, sizeof(int64_t));
-		tn_arr * q11 = tn_lib_view((fl_a11).ptr, (fl_a11).len, sizeof(uint8_t));
-		tn_arr * q12 = tn_lib_view((fl_a12).ptr, (fl_a12).len, sizeof(uint8_t));
-		tn_arr * q13 = tn_lib_view((fl_a13).ptr, (fl_a13).len, sizeof(int16_t));
-		tn_arr * q14 = tn_lib_view((fl_a14).ptr, (fl_a14).len, sizeof(uint8_t));
-		tn_arr * q15 = tn_lib_view((fl_a15).ptr, (fl_a15).len, sizeof(S_vec3));
-		tn_arr * q16 = tn_lib_view((fl_a16).ptr, (fl_a16).len, sizeof(uint8_t));
-		tn_arr * q17 = tn_lib_view((fl_a17).ptr, (fl_a17).len, sizeof(S_overlay_draw_ShapeMark));
-		tn_arr * q18 = tn_lib_view((fl_a18).ptr, (fl_a18).len, sizeof(S_vec3));
-		tn_arr * q19 = tn_lib_view((fl_a19).ptr, (fl_a19).len, sizeof(float));
-		tn_arr * q20 = tn_lib_view((fl_a20).ptr, (fl_a20).len, sizeof(S_overlay_draw_ShapeCorner));
 		void * q21 = tn_lib_closure((void *)fl_tramp_9e63f27b, (void *)(fl_a21).fn, (fl_a21).ctx);
 		void * q22 = tn_lib_closure((void *)fl_tramp_4ff75b80, (void *)(fl_a22).fn, (fl_a22).ctx);
+		int room = tn_lib_room(19);
+		tn_arr * q0 = tn_lib_view_in(&room, (fl_a0).ptr, (fl_a0).len, sizeof(S_overlay_look_OverlayRow));
+		tn_arr * q1 = tn_lib_view_in(&room, (fl_a1).ptr, (fl_a1).len, sizeof(S_overlay_look_OverlayStyle));
+		tn_arr * q2 = tn_lib_view_in(&room, (fl_a2).ptr, (fl_a2).len, sizeof(S_overlay_look_OverlayEvent));
+		tn_arr * q3 = tn_lib_view_in(&room, (fl_a3).ptr, (fl_a3).len, sizeof(S_overlay_look_OverlayTint));
+		tn_arr * q6 = tn_lib_view_in(&room, (fl_a6).ptr, (fl_a6).len, sizeof(uint8_t));
+		tn_arr * q7 = tn_lib_view_in(&room, (fl_a7).ptr, (fl_a7).len, sizeof(uint16_t));
+		tn_arr * q8 = tn_lib_view_in(&room, (fl_a8).ptr, (fl_a8).len, sizeof(uint16_t));
+		tn_arr * q9 = tn_lib_view_in(&room, (fl_a9).ptr, (fl_a9).len, sizeof(int16_t));
+		tn_arr * q10 = tn_lib_view_in(&room, (fl_a10).ptr, (fl_a10).len, sizeof(int64_t));
+		tn_arr * q11 = tn_lib_view_in(&room, (fl_a11).ptr, (fl_a11).len, sizeof(uint8_t));
+		tn_arr * q12 = tn_lib_view_in(&room, (fl_a12).ptr, (fl_a12).len, sizeof(uint8_t));
+		tn_arr * q13 = tn_lib_view_in(&room, (fl_a13).ptr, (fl_a13).len, sizeof(int16_t));
+		tn_arr * q14 = tn_lib_view_in(&room, (fl_a14).ptr, (fl_a14).len, sizeof(uint8_t));
+		tn_arr * q15 = tn_lib_view_in(&room, (fl_a15).ptr, (fl_a15).len, sizeof(S_vec3));
+		tn_arr * q16 = tn_lib_view_in(&room, (fl_a16).ptr, (fl_a16).len, sizeof(uint8_t));
+		tn_arr * q17 = tn_lib_view_in(&room, (fl_a17).ptr, (fl_a17).len, sizeof(S_overlay_draw_ShapeMark));
+		tn_arr * q18 = tn_lib_view_in(&room, (fl_a18).ptr, (fl_a18).len, sizeof(S_vec3));
+		tn_arr * q19 = tn_lib_view_in(&room, (fl_a19).ptr, (fl_a19).len, sizeof(float));
+		tn_arr * q20 = tn_lib_view_in(&room, (fl_a20).ptr, (fl_a20).len, sizeof(S_overlay_draw_ShapeCorner));
 		f_world_view_overlay_shapes(q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15, q16, q17, q18, q19, q20, q21, q22);
 		tn_lib_ok();
 		tn_lib_leave(&fr);
@@ -6348,76 +6209,85 @@ __attribute__((visibility("default"))) void nemi_fdg_overlay_world(fl_arr_Overla
 }
 __attribute__((visibility("default"))) bool nemi_fdg_overlay_cell(int32_t fl_a0, int32_t fl_a1, int32_t fl_a2, PlaceRules fl_a3, fl_arr_u8 fl_a4, fl_arr_u16 fl_a5, fl_arr_u16 fl_a6, fl_arr_i16 fl_a7, fl_arr_long fl_a8, fl_arr_u8 fl_a9, fl_arr_u8 fl_a10, fl_arr_i16 fl_a11, fl_arr_u8 fl_a12, fl_arr_vec3 fl_a13, fl_arr_u8 fl_a14) {
 	tn_lib_frame fr;
-	volatile bool r;
-	memset((void *)&r, 0, sizeof r);
-	tn_lib_enter(&fr, 1);
+	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
 		int32_t q0 = (int32_t)(fl_a0);
 		int32_t q1 = (int32_t)(fl_a1);
 		int32_t q2 = (int32_t)(fl_a2);
 		S_overlay_draw_PlaceRules q3 = fl_in_PlaceRules(fl_a3);
-		tn_arr * q4 = tn_lib_view((fl_a4).ptr, (fl_a4).len, sizeof(uint8_t));
-		tn_arr * q5 = tn_lib_view((fl_a5).ptr, (fl_a5).len, sizeof(uint16_t));
-		tn_arr * q6 = tn_lib_view((fl_a6).ptr, (fl_a6).len, sizeof(uint16_t));
-		tn_arr * q7 = tn_lib_view((fl_a7).ptr, (fl_a7).len, sizeof(int16_t));
-		tn_arr * q8 = tn_lib_view((fl_a8).ptr, (fl_a8).len, sizeof(int64_t));
-		tn_arr * q9 = tn_lib_view((fl_a9).ptr, (fl_a9).len, sizeof(uint8_t));
-		tn_arr * q10 = tn_lib_view((fl_a10).ptr, (fl_a10).len, sizeof(uint8_t));
-		tn_arr * q11 = tn_lib_view((fl_a11).ptr, (fl_a11).len, sizeof(int16_t));
-		tn_arr * q12 = tn_lib_view((fl_a12).ptr, (fl_a12).len, sizeof(uint8_t));
-		tn_arr * q13 = tn_lib_view((fl_a13).ptr, (fl_a13).len, sizeof(S_vec3));
-		tn_arr * q14 = tn_lib_view((fl_a14).ptr, (fl_a14).len, sizeof(uint8_t));
+		int room = tn_lib_room(11);
+		tn_arr * q4 = tn_lib_view_in(&room, (fl_a4).ptr, (fl_a4).len, sizeof(uint8_t));
+		tn_arr * q5 = tn_lib_view_in(&room, (fl_a5).ptr, (fl_a5).len, sizeof(uint16_t));
+		tn_arr * q6 = tn_lib_view_in(&room, (fl_a6).ptr, (fl_a6).len, sizeof(uint16_t));
+		tn_arr * q7 = tn_lib_view_in(&room, (fl_a7).ptr, (fl_a7).len, sizeof(int16_t));
+		tn_arr * q8 = tn_lib_view_in(&room, (fl_a8).ptr, (fl_a8).len, sizeof(int64_t));
+		tn_arr * q9 = tn_lib_view_in(&room, (fl_a9).ptr, (fl_a9).len, sizeof(uint8_t));
+		tn_arr * q10 = tn_lib_view_in(&room, (fl_a10).ptr, (fl_a10).len, sizeof(uint8_t));
+		tn_arr * q11 = tn_lib_view_in(&room, (fl_a11).ptr, (fl_a11).len, sizeof(int16_t));
+		tn_arr * q12 = tn_lib_view_in(&room, (fl_a12).ptr, (fl_a12).len, sizeof(uint8_t));
+		tn_arr * q13 = tn_lib_view_in(&room, (fl_a13).ptr, (fl_a13).len, sizeof(S_vec3));
+		tn_arr * q14 = tn_lib_view_in(&room, (fl_a14).ptr, (fl_a14).len, sizeof(uint8_t));
 		uint8_t x = f_cell_view_overlay_shapes(q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14);
 		tn_lib_ok();
-		r = ((x) != 0);
-		tn_lib_leave(&fr);
-	} else tn_lib_failed(&fr);
+		bool r = ((x) != 0);
+		tn_lib_leave_num(&fr);
+		return r;
+	}
+	tn_lib_failed(&fr);
+	bool r;
+	memset(&r, 0, sizeof r);
 	return r;
 }
 __attribute__((visibility("default"))) fl_arr_ScreenPiece nemi_fdg_overlay_screen(fl_arr_OverlayRow fl_a0, fl_arr_OverlayStyle fl_a1, fl_arr_OverlayEvent fl_a2, fl_arr_OverlayTint fl_a3, fl_arr_Stop fl_a4, fl_arr_int fl_a5, float fl_a6, fl_arr_ShapeMark fl_a7) {
 	tn_lib_frame fr;
-	volatile fl_arr_ScreenPiece r;
-	memset((void *)&r, 0, sizeof r);
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_overlay_look_OverlayRow));
-		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(S_overlay_look_OverlayStyle));
-		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(S_overlay_look_OverlayEvent));
-		tn_arr * q3 = tn_lib_view((fl_a3).ptr, (fl_a3).len, sizeof(S_overlay_look_OverlayTint));
-		tn_arr * q4 = tn_lib_view((fl_a4).ptr, (fl_a4).len, sizeof(S_overlay_look_Stop));
-		tn_arr * q5 = tn_lib_view((fl_a5).ptr, (fl_a5).len, sizeof(int32_t));
 		float q6 = (float)(fl_a6);
-		tn_arr * q7 = tn_lib_view((fl_a7).ptr, (fl_a7).len, sizeof(S_overlay_draw_ShapeMark));
+		int room = tn_lib_room(7);
+		tn_arr * q0 = tn_lib_view_in(&room, (fl_a0).ptr, (fl_a0).len, sizeof(S_overlay_look_OverlayRow));
+		tn_arr * q1 = tn_lib_view_in(&room, (fl_a1).ptr, (fl_a1).len, sizeof(S_overlay_look_OverlayStyle));
+		tn_arr * q2 = tn_lib_view_in(&room, (fl_a2).ptr, (fl_a2).len, sizeof(S_overlay_look_OverlayEvent));
+		tn_arr * q3 = tn_lib_view_in(&room, (fl_a3).ptr, (fl_a3).len, sizeof(S_overlay_look_OverlayTint));
+		tn_arr * q4 = tn_lib_view_in(&room, (fl_a4).ptr, (fl_a4).len, sizeof(S_overlay_look_Stop));
+		tn_arr * q5 = tn_lib_view_in(&room, (fl_a5).ptr, (fl_a5).len, sizeof(int32_t));
+		tn_arr * q7 = tn_lib_view_in(&room, (fl_a7).ptr, (fl_a7).len, sizeof(S_overlay_draw_ShapeMark));
 		tn_arr * x = f_screen_view_overlay_shapes(q0, q1, q2, q3, q4, q5, q6, q7);
 		tn_lib_ok();
-		r = (fl_arr_ScreenPiece){ (ScreenPiece *)(x)->p, (x)->len };
+		fl_arr_ScreenPiece r = (fl_arr_ScreenPiece){ (ScreenPiece *)(x)->p, (x)->len };
 		tn_lib_leave(&fr);
-	} else tn_lib_failed(&fr);
+		return r;
+	}
+	tn_lib_failed(&fr);
+	fl_arr_ScreenPiece r;
+	memset(&r, 0, sizeof r);
 	return r;
 }
 __attribute__((visibility("default"))) fl_str nemi_fdg_overlay_plan(fl_arr_OverlayRow fl_a0, fl_arr_OverlayStyle fl_a1, fl_arr_OverlayEvent fl_a2, fl_arr_OverlayTint fl_a3, fl_arr_Stop fl_a4, fl_arr_int fl_a5, float fl_a6, fl_arr_ShapeMark fl_a7, fl_arr_str fl_a8, fl_arr_str fl_a9) {
 	tn_lib_frame fr;
-	volatile fl_str r;
-	memset((void *)&r, 0, sizeof r);
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_overlay_look_OverlayRow));
-		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(S_overlay_look_OverlayStyle));
-		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(S_overlay_look_OverlayEvent));
-		tn_arr * q3 = tn_lib_view((fl_a3).ptr, (fl_a3).len, sizeof(S_overlay_look_OverlayTint));
-		tn_arr * q4 = tn_lib_view((fl_a4).ptr, (fl_a4).len, sizeof(S_overlay_look_Stop));
-		tn_arr * q5 = tn_lib_view((fl_a5).ptr, (fl_a5).len, sizeof(int32_t));
 		float q6 = (float)(fl_a6);
-		tn_arr * q7 = tn_lib_view((fl_a7).ptr, (fl_a7).len, sizeof(S_overlay_draw_ShapeMark));
 		tn_arr * q8 = tn_lib_strs((fl_a8).ptr, (fl_a8).len);
 		tn_arr * q9 = tn_lib_strs((fl_a9).ptr, (fl_a9).len);
+		int room = tn_lib_room(7);
+		tn_arr * q0 = tn_lib_view_in(&room, (fl_a0).ptr, (fl_a0).len, sizeof(S_overlay_look_OverlayRow));
+		tn_arr * q1 = tn_lib_view_in(&room, (fl_a1).ptr, (fl_a1).len, sizeof(S_overlay_look_OverlayStyle));
+		tn_arr * q2 = tn_lib_view_in(&room, (fl_a2).ptr, (fl_a2).len, sizeof(S_overlay_look_OverlayEvent));
+		tn_arr * q3 = tn_lib_view_in(&room, (fl_a3).ptr, (fl_a3).len, sizeof(S_overlay_look_OverlayTint));
+		tn_arr * q4 = tn_lib_view_in(&room, (fl_a4).ptr, (fl_a4).len, sizeof(S_overlay_look_Stop));
+		tn_arr * q5 = tn_lib_view_in(&room, (fl_a5).ptr, (fl_a5).len, sizeof(int32_t));
+		tn_arr * q7 = tn_lib_view_in(&room, (fl_a7).ptr, (fl_a7).len, sizeof(S_overlay_draw_ShapeMark));
 		tn_str * x = f_plan_view_overlay_shapes(q0, q1, q2, q3, q4, q5, q6, q7, q8, q9);
 		tn_lib_ok();
-		r = (fl_str){ tn_lib_cstr(x), (x)->len };
+		fl_str r = (fl_str){ tn_lib_cstr(x), (x)->len };
 		tn_lib_leave(&fr);
-	} else tn_lib_failed(&fr);
+		return r;
+	}
+	tn_lib_failed(&fr);
+	fl_str r;
+	memset(&r, 0, sizeof r);
 	return r;
 }
