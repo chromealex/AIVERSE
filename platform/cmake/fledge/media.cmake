@@ -120,7 +120,7 @@ function(nemi_fledge_media_late)
             add_custom_target(nemi_fledge_java_classes DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/fledge_java/stamp)
             add_dependencies(nemi_fledge_android_activity_tests nemi_fledge_java_classes)
         endif()
-        nemi_fledge_test(android_http engine/pack/http/HttpAndroid.cpp)
+        nemi_fledge_test(android_http engine/system/http/HttpAndroid.cpp)
         target_link_libraries(nemi_fledge_android_http_tests PRIVATE nemi_system ${CMAKE_DL_LIBS})
         # An ARCore of this computer, which is its GL and its log too
         add_library(nemi_played_arcore SHARED tests/fledge/played_arcore.cpp)

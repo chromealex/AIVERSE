@@ -1,7 +1,7 @@
 // HTTP(S) of the web build: the browser's fetch through Fledge (engine/platform/web/fledge). No threads: answers arrive on the main loop. A
 // chunk lands in the in-memory file system, persistence across sessions comes from the browser's HTTP cache.
 #include "../Chunks.h"
-#include "HttpRequest.h"
+#include "engine/pack/http/HttpRequest.h"
 #include "engine/platform/web/fledge/Web.h"
 
 #include <cstdint>
