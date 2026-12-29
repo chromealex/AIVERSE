@@ -1,0 +1,121 @@
+// Prepare a project map before sending it to the clients. The order follows
+// applyTilesToMap in engine/game/Tiles.cpp: heights, generator, tile layers.
+use data_fields as fields
+use game/num
+use game_data as data
+use game_rows as doc
+use map_request
+use rules_doc
+use tile_maps as tiles
+
+fn _corners(map_: data.Node, where: str, read: fn(str) -> str!) -> ! {
+	let terrain = data.member(map_, "terrain")
+	if !data.has_name(terrain, "cornersFile")||data.has_name(terrain, "cornersBlob") { return }
+	let file = data.text_in(terrain, "cornersFile", "")
+	if file!="" {
+		if let bytes = read(file) {
+			data.put(terrain, "cornersBlob", data.text_of(bytes))
+			return
+		}
+	}
+	fail("map "+where+"terrain.cornersFile: cannot read '"+file+"'")
+}
+
+fn _file(read: fn(str) -> str!, path: str) -> str {
+	if let text = read(path) { return " "+text }
+	return ""
+}
+
+fn _doc(x: data.Node) -> doc.Doc! = doc.read(data.bytes_of(data.write(x)))
+
+fn _size(size: data.Node, i: int) -> int! {
+	return size.kind==data.LIST&&i<len(size.items) ? fields.narrow(fields.whole(size.items[i], 64)?) : 64
+}
+
+fn _rows(bytes: [u8], offset, w, h: int) -> data.Node {
+	let rows = data.new_list()
+	for i in 0..h {
+		let at = offset+w*i
+		push(rows.items, data.text_of(str(bytes[at..at+w])))
+	}
+	return rows
+}
+
+fn _apply(map_, layer: data.Node, t: tiles.Tiles) -> ! {
+	let size = data.member(map_, "size")
+	let w = _size(size, 0)?
+	let h = _size(size, 1)?
+	if w<1||h<1||w>1024||h>1024 { return }
+	let cells = w*h
+	let sorts: [u8] = array(cells, 0)
+	let both = data.new_list()
+	push(both.items, data.member(layer, "rows"))
+	push(both.items, data.member(layer, "fixed"))
+	tiles.layer(t.set, _doc(both)?, w, h, sorts, array(cells, -1))?
+	let resources: [str] = []
+	var levels = false
+	for i in 0..t.set[tiles.SORTS] {
+		let row = tiles.HEAD+tiles.SORT*i
+		levels = levels||t.set[row+tiles.LEVEL]>=0
+		if t.set[row+tiles.FIELD]==len(resources) { push(resources, t.texts[2+3*i+2]) }
+	}
+	if data.member(map_, "terrain").kind!=data.OBJECT { data.put(map_, "terrain", data.new_object()) }
+	let terrain = data.member(map_, "terrain")
+	let before = data.new_list()
+	push(before.items, data.member(terrain, "levels"))
+	let kept = data.new_list()
+	if len(resources)>0 {
+		for f in data.member(map_, "fields").items {
+			if fields.flag_in(f, "fromTiles", false) { continue }
+			push(kept.items, f)
+			if data.has_name(f, "rows") { push(before.items, data.member(f, "rows")) }
+		}
+	}
+	let bytes = tiles.bake(t.set, _doc(before)?, sorts, w, h)
+	data.put(terrain, "rows", _rows(bytes, 0, w, h))
+	if levels { data.put(terrain, "levels", _rows(bytes, cells, w, h)) }
+	if len(resources)==0 { return }
+	let first = cells*(levels ? 2 : 1)
+	var at = first+cells*len(resources)
+	for f in kept.items {
+		if !data.has_name(f, "rows") { continue }
+		let rows = data.new_list()
+		for row in data.member(f, "rows").items {
+			let n = row.kind==data.TEXT ? len(row.text) : 0
+			push(rows.items, data.text_of(str(bytes[at..at+n])))
+			at += n
+		}
+		data.put(f, "rows", rows)
+	}
+	for i in 0..len(resources) {
+		let f = data.new_object()
+		data.put(f, "resource", data.text_of(resources[i]))
+		data.put(f, "fromTiles", map_request.truth(true))
+		data.put(f, "rows", _rows(bytes, first+i*cells, w, h))
+		push(kept.items, f)
+	}
+	data.put(map_, "fields", kept)
+}
+
+fn prepare(text: str, read: fn(str) -> str!) -> data.Node! {
+	var m = data.parse(text)?
+	for body in data.member(data.member(m, "world"), "bodies").items {
+		_corners(body, "world body '"+data.text_in(body, "id", "")+"' ", read)?
+	}
+	_corners(m, "", read)?
+	if data.member(m, "generate").kind==data.OBJECT {
+		let given = map_request.prepare(rules_doc._book(data.write(m), []), doc.At { row: 0 }, path => _file(read, path))?
+		m = data.parse(data.write(given))?
+	}
+	let layer = data.member(m, "tiles")
+	if layer.kind==data.OBJECT {
+		let path = data.text_in(layer, "tileset", "")
+		if path=="" { fail("map tiles: missing \"tileset\"") }
+		let source = match read(path) {
+			ok(x) => x
+			err(_) => fail("map tiles: tileset not found: "+path)
+		}
+		_apply(m, layer, tiles.read(doc.read(data.bytes_of(source))?, num.one())?)?
+	}
+	return m
+}

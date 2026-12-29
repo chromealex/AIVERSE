@@ -63,6 +63,7 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 
 ## Ready, waits for its callers
 
+- `apps/battle/UnitBattle.cpp`: `game/battle_project.fdg`, `game/battle_map.fdg`, `game/battle_bot.fdg` wait for the battle load host
 - `engine/data/AssetLicenses.h`: `asset_licenses.fdg` of nemibuild; the editor calls it still
 - `engine/data/ProjectKeys.h`: `project_keys.fdg`
 - `engine/data/SectionReader.h`: `section_reader.fdg`; for soft ground and heat
@@ -328,7 +329,7 @@ differs: two clouds of smoke at one place cover the view once, not twice.
 
 ## Hosted unit battles
 
-The move of `apps/battle` is in progress. `game/battle_bot.fdg` queues the steering and taps of `RtsBattleGame::bot`. The timing, random stream and taps agree over 12,800 stationary pilot calls. The two-hero test covers steering. Project loading, match creation, rollback positions, results and the network host still have C++ owners. GPU-TWIN and SIMD exempt for the two scalar deadlines and ordered command appends. Steering uses the existing direct control system. See [battle bot](../agent-handoffs/fledge-clients-battle-bot.md).
+The move of `apps/battle` is in progress. `game/battle_bot.fdg` queues the steering and taps of `RtsBattleGame::bot`. The timing, random stream and taps agree over 12,800 stationary pilot calls. The two-hero test covers steering. The [project and match stage](../agent-handoffs/fledge-clients-battle-project.md) covers project loading, match creation, rollback positions and results. The network host still owns submission. GPU-TWIN and SIMD exempt for the two scalar deadlines and ordered command appends. Steering uses the existing direct control system. See [battle bot](../agent-handoffs/fledge-clients-battle-bot.md).
 
 ## The duel of the battle network
 

@@ -1,0 +1,141 @@
+// UnitBattle.cpp. Read the assets once on the host. A client starts with the
+// map it received, which can differ from the map in its project.
+use actor_project
+use game/battle_bot
+use game/battle_map
+use game/command
+use game/direct_control
+use game/game_core
+use game/match_run
+use game/match_setup
+use game/match_start
+use game/num
+use game/pools
+use game/rule_scripts
+use game/texts
+use game_data as data
+use project_keys as keys_of
+
+struct BattleProject {
+	id, map_json, rules: str
+	steer_ms, ability_ms: u32
+	rules_script: bool
+}
+
+fn _control(r: data.Node) -> data.Node! = keys_of.upgrade(r, keys_of.DIRECT_CONTROL, keys_of.OLD_CONTROL)
+
+// The compatibility payload carries the old sources. Execution is supplied
+// separately by each game's compiled rule_scripts.Scripts.
+fn _required(text: str, todo: [str]) {
+	var from = 0
+	while true {
+		let at = texts.at_after(text, "require", from)
+		if at<0 { return }
+		from = at+7
+		var q = from
+		while q<len(text)&&(text[q]==' '||text[q]=='(') { q++ }
+		if q>=len(text)||(text[q]!=34&&text[q]!=39) { continue }
+		let end = texts.at_after(text, text[q..q+1], q+1)
+		if end<0 { return }
+		var path = text[q+1..end]
+		if !ends_with(path, ".lua") { path = replace(path, ".", "/")+".lua" }
+		push(todo, starts_with(path, "scripts/") ? path : "scripts/"+path)
+	}
+}
+
+fn _embed(rules, map_: data.Node, read: fn(str) -> str!) -> ! {
+	let todo: [str] = []
+	for key in ["scripts", "viewScripts"] {
+		for part in [rules, map_] {
+			let listed = data.member(part, key)
+			if listed.kind!=data.LIST { continue }
+			for file in listed.items {
+				if file.kind==data.TEXT&&!contains(todo, file.text) { push(todo, file.text) }
+			}
+		}
+	}
+	let count = len(todo)
+	if count==0 { return }
+	let sources = data.new_object()
+	var i = 0
+	while i<len(todo) {
+		let file = todo[i]
+		i++
+		if data.has_name(sources, file) { continue }
+		if let text = read(file) {
+			_required(text, todo)
+			data.put(sources, file, data.text_of(text))
+		} else _ {
+			if i<=count { fail("scripts: script not found: "+file) }
+		}
+	}
+	data.put(rules, "$scriptSources", sources)
+}
+
+fn _has_scripts(x: data.Node) -> bool {
+	let files = data.member(x, "scripts")
+	return files.kind==data.LIST&&any(files.items, f => f.kind==data.TEXT)
+}
+
+// The host supplies a reader scoped to the project's content root.
+fn load(read: fn(str) -> str!, map_file, inline_map, patch: str) -> BattleProject! {
+	let manifest = data.parse(read("game.json")?)?
+	let maps = data.member(manifest, "maps")
+	let first = maps.kind==data.LIST&&len(maps.items)>0 ? data.text_in(maps.items[0], "file", "") : ""
+	let source = inline_map!="" ? inline_map : read(map_file!="" ? map_file : first)?
+	let m = match battle_map.prepare(source, read) {
+		ok(x) => x
+		err(why) => fail("map: "+why)
+	}
+	var rules = _control(actor_project.rules_of(data.text_in(manifest, "rules", "rules.json"), read)?)?
+	if patch!="" { rules = data._over(rules, _control(data.parse(patch)?)?) }
+	_embed(rules, m, read)?
+	if data.member(rules, keys_of.DIRECT_CONTROL).kind!=data.OBJECT { fail("rules have no \"directControl\" block (no heroes to steer)") }
+	return BattleProject { id: "rts-"+data.text_in(manifest, "id", "rts"), map_json: data.write(m), rules: data.write(rules), steer_ms: 100, ability_ms: 2500, rules_script: _has_scripts(rules) }
+}
+
+fn create(p: BattleProject, map_json: str, seed: u64, rate, delay: long, record: bool, role: match_run.Role, script: rule_scripts.Scripts?) -> match_run.Run! {
+	if script==none&&(p.rules_script||_has_scripts(data.parse(map_json)?)) {
+		fail("battle: the project needs compiled rule scripts")
+	}
+	let m = match_setup.begin(match_setup.Wish {
+		rules: p.rules, map_: map_json, seed, rate, delay, record, role, script, ways: -1, host: none
+	})?
+	return m.run
+}
+
+fn bot(p: BattleProject, r: match_run.Run, slot: int, t: battle_bot.BattleThumbs, now: u64, out: [command.Command]) {
+	battle_bot.bot(r, slot, t, now, p.steer_ms, p.ability_ms, out)
+}
+
+fn result_blob(r: match_run.Run) -> [u8] = game_core.outcome_blob(r.g)
+
+value struct BattlePosition { x, z: f32 }
+
+fn _position(r: match_run.Run, e: pools.Entity) -> BattlePosition {
+	let pos = pools.get(r.g.transform, e).pos
+	return BattlePosition { x: f32(num.float(pos.x)), z: f32(num.float(pos.z)) }
+}
+
+fn hero_positions(r: match_run.Run, out: {u64: BattlePosition}) {
+	let g = r.g
+	if direct_control.direct_control_rules(g)==none { return }
+	for p in match_start.players(g) {
+		let hero = direct_control.direct_control_hero_of(g, p.slot)
+		if hero!=pools.nobody() { out[u64(p.slot)] = _position(r, hero) }
+		for e in direct_control.direct_control_squad_of(g, p.slot) {
+			out[(u64(1)<<63)|pools.packed(e)] = _position(r, e)
+		}
+	}
+}
+
+// A load test can damage confirmed state deliberately to test desync reports.
+fn corrupt(r: match_run.Run, slot: int) {
+	let g = r.g
+	if direct_control.direct_control_rules(g)==none { return }
+	let hero = direct_control.direct_control_hero_of(g, slot)
+	if hero!=pools.nobody() {
+		let row = pools.row(g.unit, hero)
+		g.unit.data[row].hp -= num.one()
+	}
+}

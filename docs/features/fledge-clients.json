@@ -3,6 +3,10 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-clients-battle-project.md",
+    "engine/fledge/game/battle_project.fdg",
+    "engine/fledge/game/battle_map.fdg",
+    "tests/fledge/modules/battle_project_test.fdg",
     "docs/agent-handoffs/fledge-clients-battle-bot.md",
     "engine/fledge/game/battle_bot.fdg",
     "tests/fledge/modules/battle_bot_test.fdg",
