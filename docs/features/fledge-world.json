@@ -3,6 +3,8 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-world-headless-rewards.md",
+    "tests/tools/fledge_headless_rewards.py",
     "docs/agent-handoffs/fledge-world-voxel-actions.md",
     "engine/fledge/game/voxel_actions.fdg",
     "tests/fledge/modules/voxel_actions_test.fdg",
