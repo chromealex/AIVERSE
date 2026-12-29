@@ -5,6 +5,7 @@ use game/actor_bots
 use game/actor_gear
 use game/actor_host as host
 use game/actor_houses
+use game/actor_land
 use game/actor_modes
 use game/actor_people
 use game/actor_play
@@ -61,10 +62,11 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 		spawns: array(3*count, num.zero()), blows: r.melee.enabled ? blows : [0], bots: array(count, 0), nobody: array(count, 0), teams, people: actor_people.crowd(count), who: [], gear: [],
 		shots: pools.pool(host.empty_shot), things: pools.pool(host.blank_thing), cars: host.cars(), past: [], state: [1, 0], next: [1], round: array(8, num.zero()),
 		round4: array(16, 0), round1: array(64, 0), hurt_by: [], hurt_with: [], solids: world_solids.solids(32, num.zero()), made: [0], houses: [], soft: {}, first_things: [],
-		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none, rides: actor_vehicles.nothing(), minds: none, modes: none, regions: none, pace: array(6, 0)
+		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none, rides: actor_vehicles.nothing(), minds: none, modes: none, land: none, regions: none, pace: array(6, 0)
 	}
 	h.round1[m.S_CARRIER] = 1
 	let b = actor_rules.book(map_text)?
+	actor_land.begin(h, _part(b, ["world"])?)?
 	_kinds_of_harm(h)?
 	_walls(h, b)?
 	let lying = _houses(h, b)?
@@ -94,7 +96,7 @@ fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_sys
 	actor_regions.begin(h, all)?
 	if r.melee.enabled&&!combat.sound_blows(h.blows) { fail("actor.melee: invalid attack timing") }
 	_lists(h)
-	h.content = _content(rules_text, map_text)?
+	h.content = _content(rules_text, map_text, h.land!=none)?
 	return h
 }
 
@@ -108,13 +110,14 @@ fn _standing(h: host.Host, b: rules.Book[num.Num]) -> ! {
 	} else if h.rules.standing!="" { actor_standing.begin(h, actor_standing.read(h.rules.standing, "actor.lastStanding")?)? }
 }
 
-fn _content(rules_text, map_text: str) -> u64! {
+fn _content(rules_text, map_text: str, in_pieces: bool) -> u64! {
 	let s = fnv_sum.sum()
 	let top = doc.At { row: 0 }
 	for text in [rules_text, map_text] {
 		let b = actor_rules.book(text)?
 		fnv_sum.bytes(s, data.bytes_of(rules.json(b, top)))
 	}
+	if in_pieces { fnv_sum.bytes(s, data.bytes_of("world-stream-v1")) }
 	return s.at
 }
 
@@ -286,8 +289,12 @@ fn command(h: host.Host, slot: int, sequence: long, a: [long]) {
 
 // ---- a tick: buildings of the grid, programmed shots, other shots, people ----
 
-// Before the keys of a tick are given to `command`.
-fn ready(h: host.Host) { actor_regions.ready(h) }
+// Before the keys of a tick are given to `command`. False: the world is not there yet, and the tick has to wait.
+fn ready(h: host.Host) -> bool {
+	let there = actor_land.ready(h)
+	actor_regions.ready(h, there)
+	return there
+}
 
 fn tick(h: host.Host) {
 	actor_regions.begin_tick(h)
