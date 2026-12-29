@@ -7,9 +7,10 @@ Rules: [Fledge in the engine](../fledge-in-engine.md). How far a wall is, blocks
 | Where a body may be and which steps it may take: walls, ground, bodies that lean with the ground of a planet, water, areas, costs; a whole way, the cells next to one, steps between blocks of cells, the floors of a column | `engine/fledge/cave_walk.fdg` | C++ of `engine/world/TerraWeaveCavernsNavigationData.h`, a part of `...NavigationGraph.h`, `...NavigationAdapters.h`, `...PathRouter.h`, `...GraphSolvers.h` |
 | Which chunks are made, held and let go, and how fine they are; what an edit touches; groups that are shown together; faces that fit; numbers of bodies that are lent; edits of people, their checks and their commands | `engine/fledge/cave_plan.fdg` | C++ of `...Streaming.h`, `...WorldResidency.h`, `...DistanceLod.h`, `...ChartPreview.h`, `...DirtyQueue.h`, `...NavigationInvalidation.h`, `...Shards.h`, `...SeamGate.h`, `...ColliderLeases.h`, `...EcsCommand.h`, a part of `...Raycast.h`, `...VolumeSnapshot.h`, `...SdfSpatialIndex.h`, `...EcsAuthority.h`, `...PlanetRegion.h`, `...MultiNav.h` |
 | The axes of a chart and of somebody who stands there, charts that may touch, blocks under a chart, which charts are loaded, leaves of a cut that must not lie on each other; walls of a shaft; what may go to the graphics card in a frame, who draws a chunk, when a preview tries again, tables between the GPU steps, corners of cut ground | `cave_planet.fdg`, `cave_show.fdg` | C++ of `engine/world/TerraWeaveCavernsPlanet{Frame,Motion,Demand,BodyCut}.h`, a part of `...NavigationEnvironment.h`, `...ShaftMesh.h`; `engine/render/TerraWeaveCaverns{GpuUploadBudget,PresentationLeases,PreviewPacer}.h`, a part of `...GpuMesh.h`, `...Resident.h` |
+| Ways through caves: over cells between two places, in a box of cells that stays and is read again where the world changed, over floors as a navigation mesh, by names, with ways that were found before and news of changes. **Moved, waits for its callers** | `engine/fledge/cave_ways.fdg`, `engine/fledge/game/cave_floors.fdg` | the headers below |
 
 C++ side: `engine/world/fledge/CaveWalk.cpp`, `CavePlan.cpp`, `CavePlanets.cpp`, `engine/render/fledge/CaveShow.cpp`. The classes keep their lists as sorted arrays; a call gets a list and gives the new one back. Exports: `engine/fledge/exports/caves.fdg`. The game answers through one function that gets the number of a
-question; what it throws goes on after the call. Searches for ways stay in `engine/nav`.
+question; what it throws goes on after the call. The C++ still searches with `engine/nav`; `cave_ways.fdg` uses `graph_ways.fdg`.
 
 ## Checks
 
@@ -22,6 +23,26 @@ the type of the exception; some have another text.
 `tests/fledge/cave_show.cpp`: 400 charts on two bodies, 400 choices of charts, 3,000 cuts, 200 shafts, budgets, tickets and tables of random frames.
 
 `GPU-TWIN: exempt`: each place asks the game. `SIMD: exempt`: a place stops at the first wall that it finds; lists of chunks are a few hundred long.
+
+`engine/fledge/game/cave_trials.fdg` has the sums of the old headers for 4 random caves with 3 bodies each: searches by all names, repeated questions, a box of cells through
+three changes, meshes of floors; both kinds of numbers. What differs: a wrong body or grid gives no way (the C++ threw), and a way that was not found is `none` without revisions.
+
+## Ready, waits for its callers
+
+- `engine/world/TerraWeaveCavernsNavigationData.h`: `cave_ways.fdg` (`Cave`, `Knows`, `walk`)
+- `engine/world/fledge/CaveWalk.cpp`: `cave_ways.fdg`
+- `engine/world/TerraWeaveCavernsNavigationGraph.h`: `cave_ways.fdg`
+- `engine/world/TerraWeaveCavernsGraphSolvers.h`: `cave_ways.fdg` (`over_cells`, `usual_finders`)
+- `engine/world/TerraWeaveCavernsNavigationRegionCache.h`: `cave_ways.fdg` (`Region`)
+- `engine/world/TerraWeaveCavernsPathRouter.h`: `cave_ways.fdg` (`Finders`)
+- `engine/world/TerraWeaveCavernsNavigationPublication.h`: `cave_ways.fdg` (`News`)
+- `engine/world/CavePathQueryCache.h`: `cave_ways.fdg` (`Memory`)
+- `engine/world/TerraWeaveCavernsNavigationInvalidation.h`: `cave_plan.fdg` (`cells`), `game/cave_floors.fdg` (`mark`)
+- `engine/world/TerraWeaveCavernsNavigationAdapters.h`: `game/cave_floors.fdg` (`source`; sums of `game/cave_trials.fdg`)
+- `engine/world/TerraWeaveCavernsMultiNav.h`: `game/cave_floors.fdg` (`open_source`)
+- `engine/world/TerraWeaveCavernsAuthoredNav.h`: `game/cave_floors.fdg` (`open_source`)
+- `engine/world/TerraWeaveCavernsNativeNavSolver.h`: `game/cave_floors.fdg` (`mesh`, `over_mesh`)
+- `engine/world/TerraWeaveCavernsNativeNavMeshCache.h`: `game/cave_floors.fdg` (`Meshes`)
 
 ## Times
 
