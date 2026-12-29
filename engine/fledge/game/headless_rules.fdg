@@ -95,11 +95,22 @@ fn load(rules, map_: data.Node, read: fn(str) -> str!, binding: Binding?) -> Sel
 	let chosen = select_binding(scripts,binding)
 	if len(scripts)>0&&chosen==none { fail("headless: the project needs compiled rule scripts") }
 	battle_project._embed(rules, map_, read)?
+	return _bound(rules, scripts, chosen)
+}
+
+// A network game already carries its sources. Create an independent script state for each simulation.
+fn bind(rules, map_: data.Node, binding: Binding?) -> Selection! {
+	let scripts = entries(rules, map_)
+	return _bound(rules, scripts, select_binding(scripts, binding))
+}
+
+fn _bound(rules: data.Node, scripts: [str], chosen: Binding?) -> Selection! {
 	if len(scripts)>0 {
 		if let b = chosen {
 			_verify(b, scripts[..], data.member(rules, "$scriptSources"))?
 			return Selection { script: fresh(b) }
 		}
+		fail("headless: the project needs compiled rule scripts")
 	}
 	return Selection { script: none }
 }

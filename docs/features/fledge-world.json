@@ -3,6 +3,11 @@
   "id": "fledge-world",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/headless_replay.fdg",
+    "engine/fledge/game/headless_rules.fdg",
+    "engine/fledge/game/server_data.fdg",
+    "tests/fledge/modules/server_data_test.fdg",
+    "docs/agent-handoffs/fledge-world-server-data.md",
     "engine/fledge/game/process_aether.fdg",
     "engine/fledge/game/process_stratification.fdg",
     "tests/fledge/modules/process_stratification_test.fdg",

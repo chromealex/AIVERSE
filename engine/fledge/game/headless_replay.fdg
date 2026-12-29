@@ -4,20 +4,25 @@ use actor_project
 use game/headless_sums as sums
 use game/match_run
 use game/replay
+use game_data as data
 use match_bytes
 
 struct Reply { code: int, out, error: str }
 
 // hashGameData hashes composed sources in inclusion order, before resolving the rules.
-fn data_sum(rules, map_file: str, read: fn(str) -> str!) -> long {
+fn composed_sum(doc: data.Composed, raw_map: str) -> long {
 	let files: [[u8]] = []
-	if let doc = actor_project.composed(rules, read) {
-		for name in doc.files { push(files, match_bytes.letters(doc.texts[name])) }
-	} else _ {
-		push(files, match_bytes.letters(read(rules)??""))
-	}
-	push(files, match_bytes.letters(read(map_file)??""))
+	for name in doc.files { push(files, match_bytes.letters(doc.texts[name])) }
+	push(files, match_bytes.letters(raw_map))
 	return replay.sum_of_files(files)
+}
+
+fn data_sum(rules, map_file: str, read: fn(str) -> str!) -> long {
+	if let doc = actor_project.composed(rules, read) {
+		return composed_sum(doc, read(map_file)??"")
+	}
+	let raw = match_bytes.letters(read(rules)??"")
+	return replay.sum_of_files([raw, match_bytes.letters(read(map_file)??"")])
 }
 
 fn recording(r: match_run.Run, build, module, rules, map_file: str, read: fn(str) -> str!) -> replay.Replay {

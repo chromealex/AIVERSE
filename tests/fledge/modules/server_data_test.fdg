@@ -1,0 +1,124 @@
+use digests
+use game/archive
+use game/command
+use game/components
+use game/headless_replay
+use game/headless_rules
+use game/rule_scripts
+use game/tables
+use game/match_run as run
+use game/replay
+use game/server_data as server
+use game_data as data
+use match_host as host
+
+fn _fixture() -> {str: str} {
+	let rows = join(array(12, "\"GGGGGGGGGGGG\""), ",")
+	return {
+		"tiny/game.json": "{\"id\":\"arena\",\"rules\":\"cfg/game.json\"}",
+		"tiny/cfg/game.json": "{\"include\":\"units.json\",\"victory\":\"keyUnits\"}",
+		"tiny/cfg/units.json": "{\"types\":{\"hall\":{\"key\":true,\"structure\":{\"footprint\":[2,2]},\"health\":{\"max\":300}}}}",
+		"tiny/maps/m.json": "{\"size\":[12,12],\"tiles\":{\"tileset\":\"set.json\",\"rows\":["+rows+"]},\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"owner\":1,\"pos\":[3,3]},{\"type\":\"hall\",\"owner\":2,\"pos\":[9,9]}]}",
+		"tiny/set.json": "{\"atlas\":\"a.png\",\"terrains\":[{\"id\":\"grass\",\"char\":\"G\",\"cell\":\".\",\"tiles\":[0]}]}"
+	}
+}
+
+fn _case(sum: u64) -> host.Case {
+	return host.Case { game: "arena", map_file: "maps/m.json", sum, seed:9, ticks:20, delay:2, end:10, commands:[],count:0,sums:[] }
+}
+
+fn _verdict(j: host.Judge, c: host.Case) -> host.Judgement! {
+	let trial = j.begin(c)
+	for i in 0..11 {
+		if let answer = trial.ready() { return answer }
+	}
+	fail("arbiter did not finish")
+}
+
+// tests/net_tests.cpp: net_server_verdict_matches_offline_on_a_tile_map.
+// Surrender supplies a short, deterministic command stream in place of bots.
+test "server data replays a tiled game up to its first result" {
+	let files = _fixture()
+	let read: fn(str) -> str! = name => has(files,name) ? files[name] : fail("missing "+name)
+	let d = server.load("tiny","maps/m.json",read)?
+	assert d.module=="game"
+	assert data.member(data.member(d.map_,"terrain"),"rows").items[0].text=="............"
+	assert d.sum==12609719407123235845 // Replay.cpp, Hasher.str on three source files
+	assert d.sum==unchecked(u64(headless_replay.data_sum("tiny/cfg/game.json","tiny/maps/m.json",read)))
+	let c = _case(d.sum)
+	let r = server.create(d,c.seed,c.ticks,c.delay,true,run.Role.Offline)?
+	let cmd = command.new_command()
+	cmd.player = 1
+	cmd.type_ = components.CMD_SURRENDER
+	cmd.tick = 3
+	run.inject(r,cmd)
+	let a = archive.writer()
+	replay.command_io(a,cmd)
+	c.commands = a.data
+	c.count = 1
+	while r.g.tick<c.end&&run.result(r)==0 {
+		assert run.step(r)
+		push(c.sums,host.Agreed { tick:r.g.tick, sum:unchecked(u64(run.checksum(r))) })
+	}
+	assert r.g.tick==4&&run.result(r)==2
+	let j = server.arbiter({"arena":"tiny"},read,1)
+	let ok = _verdict(j,c)?
+	assert ok.good&&ok.tick==4&&ok.result==2&&ok.differs==0&&ok.sum==unchecked(u64(run.checksum(r)))
+	c.sums[1] = host.Agreed { tick:2, sum:c.sums[1].sum^1 }
+	c.sums[2] = host.Agreed { tick:3, sum:c.sums[2].sum^1 }
+	let bad = _verdict(j,c)?
+	assert bad.good&&bad.differs==2&&bad.sum==ok.sum
+	files["tiny/cfg/units.json"] += " "
+	let refused = _verdict(j,c)?
+	assert !refused.good&&refused.tick==c.end&&refused.error=="game data differs from the players'"
+}
+
+test "server data reports missing games and checks the hash before the module" {
+	let files = _fixture()
+	let read: fn(str) -> str! = name => has(files,name) ? files[name] : fail("missing "+name)
+	let c = _case(0)
+	let j = server.arbiter({"arena":"tiny"},read,0)
+	c.game = "other"
+	assert _verdict(j,c)?.error=="no data for game other"
+	c.game = "arena"
+	files["tiny/game.json"] = "{\"module\":\"actor\"}"
+	files["tiny/rules.json"] = "{}"
+	assert _verdict(j,c)?.error=="game data differs from the players'"
+	c.sum = server.load("tiny",c.map_file,read)?.sum
+	assert _verdict(j,c)?.error=="unknown module actor"
+	files["tiny/game.json"] = "{}"
+	files["tiny/rules.json"] = "{\"scripts\":[\"scripts/raid.lua\"]}"
+	assert _verdict(j,c)?.error=="scripts: script not found: scripts/raid.lua"
+	files["tiny/scripts/raid.lua"] = "require('lib.extra')"
+	files["tiny/scripts/lib/extra.lua"] = "return 2"
+	let d = server.load("tiny",c.map_file,read)?
+	assert data.has_name(data.member(d.rules,"$scriptSources"),"scripts/lib/extra.lua")
+	c.sum = d.sum
+	assert _verdict(j,c)?.error=="headless: changed rule script: scripts/raid.lua"
+	files["tiny/maps/m.json"] = "{\"tiles\":{}}"
+	assert starts_with(_verdict(j,c)?.error,"maps/m.json: map tiles: missing")
+}
+
+fn _init(s: rule_scripts.Scripts) { tables.set_whole(s.state, "counter", 1) }
+
+test "server data binds embedded sources afresh for each simulation" {
+	let files = _fixture()
+	let read: fn(str) -> str! = name => has(files,name) ? files[name] : fail("missing "+name)
+	files["tiny/cfg/game.json"] = "{\"scripts\":[\"logic.lua\"]}"
+	files["tiny/logic.lua"] = "return 1"
+	let d = server.load("tiny", "maps/m.json", read)?
+	let digest = str(digests.hex(digests.sha256(data.bytes_of("return 1")), false))
+	let b = headless_rules.Binding { names: ["logic.lua"], hashes: {"logic.lua": digest}, register: _init }
+	files["tiny/logic.lua"] = "return 2"
+	for i in 0..2 {
+		if let s = headless_rules.bind(d.rules,d.map_,b)?.script {
+			assert tables.whole(s.state,"counter")==1
+			tables.set_whole(s.state,"counter",3)
+		} else { assert false }
+	}
+	let changed = server.load("tiny", "maps/m.json", read)?
+	assert changed.sum==d.sum
+	if let _ = headless_rules.bind(changed.rules,changed.map_,b) { assert false } else why {
+		assert why=="headless: changed rule script: logic.lua"
+	}
+}

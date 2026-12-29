@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Server match data](../agent-handoffs/fledge-world-server-data.md) connects the project reader, tile preparation and compiled rules to the existing match judge. The server and bot can use the same prepared game. The C++ applications still own their entry points.
+
 [Planet demo headless comparison](../agent-handoffs/fledge-world-headless-processes.md) checks two runners against the authored map and scheduled bank, forest and grass fixtures, including restore and cross-loading. The Python harness has been tested separately. The two-runner comparison is pending.
 
 [AETHER stratification](../agent-handoffs/fledge-world-process-stratification.md) samples PHYSIS gravity and optional co-located air at live duct endpoints. The transport system refuses cross-body ducts before committing any mass.
