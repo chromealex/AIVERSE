@@ -1,0 +1,315 @@
+// Neural voices on the device: Piper and Kokoro models (ONNX) through neural_session.fdg. The front end is that of speech.fdg: the letters of the
+// planned line become the numbers of the model, which gives the samples and how long each number sounds; the plan is brought to those times for
+// lips and subtitles. A Piper model gets a fixed count of numbers, longer lines go in pieces. A Kokoro voice is a row of a style pack, and the
+// model is planned for the exact length of each piece, because it has no mask. Presentation only: the same seed gives the same sound.
+// GPU-TWIN: exempt — the operators have their twins; this file maps letters and times.
+// SIMD: exempt — once for each line.
+use encoding
+use fs
+use json
+use math
+use neural_lines
+use neural_model as net
+use neural_onnx
+use neural_plan
+use neural_session
+use speech
+use speech_voice
+
+const STYLE = 256 // numbers in a row of a style pack
+
+struct VoiceOptions {
+	most: int  // numbers in one run of a Piper model
+	plans: int // kept; each has a copy of the weights
+	seed: long
+}
+
+struct NeuralVoice {
+	o: VoiceOptions
+	file: neural_lines.VoiceFile
+	symbols: [neural_lines.VoiceSymbol]
+	model: net.Model? // of Kokoro, planned for the length of each piece
+	session: neural_session.Session?
+	length: int       // numbers that the session of Kokoro is planned for
+	widths: str       // the output with the length of each number, "": the model does not say
+	speakers: bool
+	missing: [str]    // letters that the voice lacks, of the last line
+}
+
+struct _Heard {
+	samples, widths: [f32]
+}
+
+fn usual() -> VoiceOptions = VoiceOptions { most: 256, plans: 1, seed: 1 }
+
+fn read_config(text: str) -> neural_lines.VoiceFile! {
+	match json.parse(text) {
+		ok(v) => {
+			let f = neural_lines.read(v)
+			if f.fault!="" { fail(f.fault) }
+			return f
+		}
+		err(e) => fail("voice config: not a JSON text")
+	}
+}
+
+fn symbols_of(f: neural_lines.VoiceFile) -> [neural_lines.VoiceSymbol] {
+	let out: [neural_lines.VoiceSymbol] = []
+	for i in 0..len(f.letters) { push(out, neural_lines.VoiceSymbol { letters: f.letters[i], from: f.places[i], count: f.counts[i] }) }
+	return out
+}
+
+// Kokoro's file writes the angle of a number with two parts as atan and two choices, and gives -pi where the training had +pi: for a second part of
+// exactly 0. "At least 0" in place of "above 0" makes it right; otherwise the voice hums at 4.8 kHz. Gives how many places were changed.
+fn mend_angle(m: net.Model) -> int {
+	let maker: {str: net.Node} = {}
+	for n in m.nodes { for o in n.outputs { maker[o] = n } }
+	var fixed = 0
+	for w in m.nodes {
+		if w.op!="Where"||len(w.inputs)!=3 { continue }
+		if !_made_by(maker, w.inputs[1], "Add")||!_made_by(maker, w.inputs[2], "Sub") { continue }
+		let plus = maker[w.inputs[1]].inputs
+		let minus = maker[w.inputs[2]].inputs
+		if len(plus)==0||len(minus)==0||plus[0]!=minus[0]||!_made_by(maker, plus[0], "Atan") { continue }
+		if _made_by(maker, w.inputs[0], "Greater") {
+			maker[w.inputs[0]].op = "GreaterOrEqual"
+			fixed++
+		}
+	}
+	return fixed
+}
+
+fn _made_by(maker: {str: net.Node}, name, op: str) -> bool = has(maker, name)&&maker[name].op==op
+
+fn _has_port(list: [net.Port], name: str) -> bool = any(list, p => p.name==name)
+
+fn _give_out(m: net.Model, name: str, shape: [long]) {
+	if !_has_port(m.outputs, name) { push(m.outputs, net.Port { name, kind: net.FLOAT, shape, names: array(len(shape), "") }) }
+}
+
+fn _options(o: VoiceOptions, shapes: [neural_plan.Given]) -> neural_session.Options {
+	let s = neural_session.options()
+	s.seed = o.seed
+	s.most = max(1, o.plans)
+	s.shapes = shapes
+	return s
+}
+
+fn load(onnx: [u8], config: str, o: VoiceOptions) -> NeuralVoice! {
+	let file = read_config(config)?
+	let m = neural_onnx.read(onnx)?
+	net.settle(m, onnx)
+	let v = NeuralVoice { o: VoiceOptions { most: max(16, o.most), plans: o.plans, seed: o.seed }, file, symbols: symbols_of(file), model: none, session: none, length: 0, widths: "", speakers: false, missing: [] }
+	if file.kokoro {
+		if !_has_port(m.inputs, "input_ids")||!_has_port(m.inputs, "style")||!_has_port(m.inputs, "speed") { fail("voice model: inputs input_ids / style / speed expected (Kokoro export)") }
+		if !_has_port(m.outputs, "waveform") { fail("voice model: no output 'waveform'") }
+		// how long each number sounds: what limits the rounded lengths
+		var round = ""
+		for n in m.nodes { if n.op=="Round"&&len(n.outputs)>0 { round = n.outputs[0] } }
+		for n in m.nodes { if round!=""&&n.op=="Clip"&&len(n.inputs)>0&&n.inputs[0]==round { v.widths = n.outputs[0] } }
+		if v.widths!="" { _give_out(m, v.widths, [-1]) }
+		mend_angle(m)
+		v.model = m
+		return v
+	}
+	if !_has_port(m.inputs, "input")||!_has_port(m.inputs, "input_lengths")||!_has_port(m.inputs, "scales") { fail("voice model: inputs input / input_lengths / scales expected (Piper VITS export)") }
+	if !_has_port(m.outputs, "output") { fail("voice model: no output 'output'") }
+	v.speakers = _has_port(m.inputs, "sid")
+	// the lengths: the only Ceil of the graph
+	let ceils = filter(m.nodes, n => n.op=="Ceil"&&len(n.outputs)>0)
+	if len(ceils)==1 {
+		v.widths = ceils[0].outputs[0]
+		_give_out(m, v.widths, [1, 1, -1])
+	}
+	let shapes = [neural_plan.Given { name: "input", shape: [1, v.o.most] }, neural_plan.Given { name: "input_lengths", shape: [1] }, neural_plan.Given { name: "scales", shape: [3] }]
+	if v.speakers { push(shapes, neural_plan.Given { name: "sid", shape: [1] }) }
+	match neural_session.open(m, _options(v.o, shapes)) {
+		ok(s) => { v.session = s }
+		err(why) => fail("voice model: "+why)
+	}
+	return v
+}
+
+fn _run(s: neural_session.Session, wave, widths: str, count: int) -> _Heard! {
+	match neural_session.run(s) {
+		ok => {}
+		err(why) => fail("voice model: "+why)
+	}
+	let w: [f32] = widths=="" ? [] : neural_session.taken(s, widths)
+	return _Heard { samples: neural_session.taken(s, wave), widths: w[0..min(len(w), count)] }
+}
+
+fn _piper(v: NeuralVoice, ids: [neural_lines.NeuralId], length: f32, speaker: int) -> _Heard! {
+	if let s = v.session {
+		let numbers = array(v.o.most, f32(0.0))
+		let count = min(len(ids), v.o.most)
+		for i in 0..count { numbers[i] = f32(ids[i].id) }
+		neural_session.give(s, "input", numbers)
+		neural_session.give(s, "input_lengths", [f32(count)])
+		neural_session.give(s, "scales", [v.file.noise, length, v.file.noise_w])
+		if v.speakers { neural_session.give(s, "sid", [f32(math.clamp(speaker, 0, v.file.speakers-1))]) }
+		return _run(s, "output", v.widths, len(ids))
+	}
+	fail("voice not loaded")
+}
+
+fn _kokoro(v: NeuralVoice, m: net.Model, ids: [neural_lines.NeuralId], style: [f32], speed: f32) -> _Heard! {
+	let n = len(ids)
+	if v.length!=n {
+		if let old = v.session { neural_session.close(old) } // one plan, with its copy of the weights, at a time
+		v.session = none
+		v.length = 0
+		let shapes = [neural_plan.Given { name: "input_ids", shape: [1, n] }, neural_plan.Given { name: "style", shape: [1, STYLE] }, neural_plan.Given { name: "speed", shape: [1] }]
+		match neural_session.open(m, _options(VoiceOptions { most: 0, plans: 1, seed: v.o.seed }, shapes)) {
+			ok(s) => { v.session = s }
+			err(why) => fail("voice model: "+why)
+		}
+		v.length = n
+	}
+	if let s = v.session {
+		neural_session.give(s, "input_ids", map(ids, i => f32(i.id)))
+		// the row of so many letters, without the two ends
+		let row = min(len(style)/STYLE-1, max(0, n-3))
+		neural_session.give(s, "style", style[row*STYLE..(row+1)*STYLE])
+		neural_session.give(s, "speed", [speed])
+		return _run(s, "waveform", v.widths, n)
+	}
+	fail("voice not loaded")
+}
+
+fn letters_of(s: speech.Said, letters: [speech.Letter]) -> [neural_lines.VoiceLetter] {
+	let out: [neural_lines.VoiceLetter] = []
+	for l in letters {
+		let w = l.phone>=0 ? s.phones[l.phone].word : -1
+		push(out, neural_lines.VoiceLetter { letters: neural_lines.packed(l.text), phone: l.phone, english: w>=0&&w<len(s.words)&&!s.words[w].russian })
+	}
+	return out
+}
+
+// The numbers of the letters from..to; letters that the voice lacks go into `missing`, each once.
+fn numbers(f: neural_lines.VoiceFile, known: [neural_lines.VoiceSymbol], line: [neural_lines.VoiceLetter], letters: [speech.Letter], from, to: int, missing: [str]) -> [neural_lines.NeuralId] {
+	let part = line[from..to]
+	let unknown: [u8] = array(len(part), 0)
+	let ids = f.kokoro ? neural_lines.kokoro(part, known, f.numbers, unknown) : neural_lines.piper(part, known, f.numbers, unknown)
+	for i in 0..len(unknown) { if unknown[i]!=0&&!contains(missing, letters[from+i].text) { push(missing, letters[from+i].text) } }
+	return ids
+}
+
+fn retime(s: speech.Said, line: [neural_lines.VoiceLetter], said: [neural_lines.VoiceTime], total: f64, rate: int) {
+	let ends = array(len(s.words)*2, f32(0.0))
+	neural_lines.retime(s.phones, line, said, ends, total, rate)
+	for w in 0..len(s.words) {
+		if ends[2*w]>=0.0 {
+			s.words[w].start = ends[2*w]
+			s.words[w].end = ends[2*w+1]
+		}
+	}
+	s.seconds = f32(total/f64(max(1, rate)))
+}
+
+// `voice.rate` is the tempo and `voice.volume` the loudest sample; its other values are for the voice of speech_voice.fdg. `style` is the pack of a
+// Kokoro voice, `speaker` one of a Piper model with several.
+fn speak(v: NeuralVoice, text: str, voice: speech_voice.SpeechVoice, language, speaker: int, style: [f32]) -> speech.Spoken! {
+	v.missing = []
+	if v.file.kokoro&&len(style)<STYLE { fail("Kokoro voice: no style pack (voices/<name>.bin)") }
+	let said = speech.plan(text, voice.rate, language)
+	let letters = speech.letters(said, text)
+	let line = letters_of(said, letters)
+	let times = array(len(line), neural_lines.VoiceTime { begin: -1.0, end: -1.0 })
+	let tempo = math.clamp(voice.rate, 0.25, 4.0)
+	let samples: [f32] = []
+	var first = 0
+	while first<len(line) {
+		if letters[first].text==" " {
+			first++
+			continue
+		}
+		let last = neural_lines.piece(line, v.symbols, first, v.o.most, v.file.kokoro)
+		let ids = numbers(v.file, v.symbols, line, letters, first, last, v.missing)
+		var heard = _Heard { samples: [], widths: [] }
+		if let m = v.model { heard = _kokoro(v, m, ids, style, tempo)? } else { heard = _piper(v, ids, v.file.length/tempo, speaker)? }
+		neural_lines.times(ids, heard.widths, len(samples), len(heard.samples), first, last, times)
+		for x in heard.samples { push(samples, x) }
+		first = last
+	}
+	neural_lines.level(samples, voice.volume)
+	retime(said, line, times, f64(len(samples)), v.file.rate)
+	return speech.Spoken { samples, rate: v.file.rate, said, mouth: speech.mouth(said) }
+}
+
+fn close(v: NeuralVoice) {
+	if let s = v.session { neural_session.close(s) }
+	v.session = none
+	v.model = none
+}
+
+fn _node(m: net.Model, op: str, inputs: [str], output: str) { push(m.nodes, net.Node { name: "", op, domain: "", inputs, outputs: [output], attributes: [] }) }
+
+test "the angle of Kokoro is mended" {
+	let m = net.empty_model()
+	_node(m, "Div", ["im", "re"], "q")
+	_node(m, "Atan", ["q"], "a")
+	_node(m, "Greater", ["im", "zero"], "gt")
+	_node(m, "Less", ["re", "zero"], "lt")
+	_node(m, "Add", ["a", "pi"], "ap")
+	_node(m, "Sub", ["a", "pi"], "am")
+	_node(m, "Where", ["gt", "ap", "am"], "w")
+	_node(m, "Where", ["lt", "w", "a"], "phase")
+	_node(m, "Greater", ["re", "zero"], "other")
+	assert mend_angle(m)==1&&m.nodes[2].op=="GreaterOrEqual"&&m.nodes[8].op=="Greater"
+}
+
+fn _config_fault(text: str) -> str {
+	return match read_config(text) {
+		ok(f) => ""
+		err(e) => e
+	}
+}
+
+test "files of voices" {
+	assert contains(_config_fault("{\"audio\": {}}"), "phoneme_id_map")&&_config_fault("{nope")=="voice config: not a JSON text"
+	let f = read_config(read_file("../../tests/speech/fixtures/toy_piper.onnx.json"))?
+	assert f.rate==16000&&f.hop==256&&f.speakers==4&&f.language=="ru"&&f.noise==0.5&&f.length==1.1&&f.noise_w==0.7
+	let s = speech.plan("Здравствуй, путник.", 1.0, speech.AUTO)
+	let letters = speech.letters(s, "Здравствуй, путник.")
+	let line = letters_of(s, letters)
+	let missing: [str] = []
+	let ids = numbers(f, symbols_of(f), line, letters, 0, len(line), missing)
+	assert len(missing)==0&&len(ids)==3+2*len(line)&&ids[0].id==1&&ids[2].id==38&&ids[2].owner==0&&ids[3].owner==0&&ids[len(ids)-1].id==2
+	let known = filter(symbols_of(f), k => k.letters!=neural_lines.packed("ʲ"))
+	assert len(numbers(f, known, line, letters, 0, len(line), missing))==len(ids)-2&&len(missing)==1&&missing[0]=="ʲ"
+}
+
+fn _add(h: long, x: f32) -> long = (h^long(encoding.f32_bits(f64(x))))*16777619&0xFFFFFFFF
+
+// Small models with the inputs and outputs of the two families; the lines are what engine/audio/speech/NeuralVoice.cpp gave for them.
+test "voices say what they said in C++" {
+	let wanted = [
+		"360 18 2120042274", "1128 51 1497443451 ʌ ɡ e y ɭ ʒ", "432 25 2640093255 ʊ ð ɛ ɹ ɡ e", "72 4 1553476325 ː", "360 17 2076099782 e ʌ ɭ", "460 18 2257901308",
+		"1540 51 336276006 ʒ", "640 25 4065051602", "100 4 113871716", "540 17 1004133356"
+	]
+	let texts = ["Здравствуй, путник.", "Дорога на север закрыта. Иди домой, пока не стемнело, и жди.", "Hello there, the gate is closed.", "ok", "Мне 12 лет"]
+	let style = array(STYLE*40, f32(0.0))
+	for i in 0..len(style) { style[i] = f32(i/STYLE)*0.001 }
+	var h: long = 2166136261
+	var row = 0
+	for name in ["toy_piper", "toy_kokoro"] {
+		let path = "../../tests/speech/fixtures/"+name+".onnx"
+		let v = load(encoding.bytes(fs.read(path, 0, 2147483647)?), read_file(path+".json"), VoiceOptions { most: 48, plans: 1, seed: 5 })?
+		for k in 0..len(texts) {
+			var a = speech.usual_voice()
+			a.rate = 0.8+0.2*f32(k)
+			a.volume = 0.5
+			let s = speak(v, texts[k], a, speech.AUTO, k, style)?
+			for x in s.samples { h = _add(h, x) }
+			for p in s.said.phones { h = _add(_add(h, p.start), p.seconds) }
+			for w in s.said.words { h = _add(_add(h, w.start), w.end) }
+			for m in s.mouth { h = _add(h, m.time) }
+			h = _add(h, f32(len(s.samples))/f32(s.rate))
+			let got = join([str(len(s.samples)), str(len(s.said.phones)), str(h)], " ")+join(map(v.missing, l => " "+l), "")
+			assert got==wanted[row]
+			row++
+		}
+		close(v)
+	}
+}

@@ -1,37 +1,30 @@
 #pragma once
-// Draws the pieces of MARKUP (engine/markup/MarkupWindow.h) with ImGui.
+// Draws the pieces of MARKUP (engine/markup/MarkupWindow.h).
 #include "engine/markup/MarkupWindow.h"
-#include "imgui.h"
+#include "engine/render/FlatDraw.h"
 #include <cstdio>
 #include <span>
 
 namespace nemi::client {
 
-inline void paint(ImDrawList* dl,std::span<const markup::PaintPiece> pieces) {
+inline void paint(render::FlatDraw& ui,std::span<const markup::PaintPiece> pieces) {
     using P=markup::PaintPiece;
-    const auto at=[](markup::Point p){return ImVec2(p.x,p.y);};
     for(const auto& p:pieces) {
-        const auto a=at(p.a),b=at(p.b);
+        const auto a=p.a,b=p.b,c=p.c,d=p.d;
         switch(p.what) {
-        case P::Line: dl->AddLine(a,b,p.colour,p.wide);break;
+        case P::Line: ui.line(a.x,a.y,b.x,b.y,p.colour,p.wide);break;
         case P::Box:
-            if(p.wide>0)dl->AddRect(a,b,p.colour,p.soft,0,p.wide);
-            else dl->AddRectFilled(a,b,p.colour,p.soft);
+            if(p.wide>0)ui.frame(a.x,a.y,b.x,b.y,p.colour,p.soft,p.wide);
+            else ui.rect(a.x,a.y,b.x,b.y,p.colour,p.soft);
             break;
-        case P::Four: dl->AddQuadFilled(a,b,at(p.c),at(p.d),p.colour);break;
-        case P::Three: dl->AddTriangleFilled(a,b,at(p.c),p.colour);break;
-        case P::Round:
-            if(b.x==b.y) {
-                if(p.wide>0)dl->AddCircle(a,b.x,p.colour,p.sides,p.wide);
-                else dl->AddCircleFilled(a,b.x,p.colour,p.sides);
-            } else if(p.wide>0)dl->AddEllipse(a,b,p.colour,0,p.sides,p.wide);
-            else dl->AddEllipseFilled(a,b,p.colour,0,p.sides);
-            break;
-        case P::Arc: dl->PathArcTo(a,b.x,p.c.x,p.c.y,p.sides);dl->PathStroke(p.colour,0,p.wide);break;
+        case P::Four: {const float at[]{a.x,a.y,b.x,b.y,c.x,c.y,d.x,d.y};ui.polygon(at,p.colour);break;}
+        case P::Three: {const float at[]{a.x,a.y,b.x,b.y,c.x,c.y};ui.polygon(at,p.colour);break;}
+        case P::Round: ui.oval(a.x,a.y,b.x,b.y,p.colour,p.sides,p.wide);break;
+        case P::Arc: ui.arc(a.x,a.y,b.x,c.x,c.y,p.colour,p.sides,p.wide);break;
         case P::Number: {
             char label[16];std::snprintf(label,sizeof label,"%d",p.sides);
-            const auto size=ImGui::CalcTextSize(label);
-            dl->AddText(ImVec2(a.x-size.x*.5f,a.y-size.y*.5f),p.colour,label);
+            const auto size=ui.textSize(ui.fontSize(),label);
+            ui.text(ui.fontSize(),a.x-size.x*.5f,a.y-size.y*.5f,p.colour,label);
             break;
         }
         }

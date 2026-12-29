@@ -1,0 +1,9 @@
+{
+  "sounds": {"beep": {"synth": {"wave": "sine", "freq": 440, "duration": 0.1}}, "phone": {"generate": "retro coin pickup", "bus": "ui"}},
+  "speech": {"cache": 6, "voices": {
+    "guard": {"preset": "male", "vary": true},
+    "narrator": {"preset": "female", "rate": 0.9, "lang": "ru"},
+    "radio": {"preset": "robot", "sound": "nope"},
+    "whisper": {"preset": "whisper", "neural": "voices/none.onnx", "sound": "phone"},
+    "kid": {"preset": "child", "baked": "speech/kid", "seed": 9}}, "other": 1}
+}

@@ -187,7 +187,7 @@ if [[ "$GUI" -eq 1 ]]; then
         exit 1
     fi
 
-    # Build and execute the real ImGui Creator shader/material preview in
+    # Build and execute the real Creator shader/material preview in
     # noninteractive capture mode. Tests skin, sclera, iris, cornea, hair
     # cards, user-facing renderer and screenshot data on a Metal GPU.
     CREATOR="$BUILD/nemi_vivid_creator"
