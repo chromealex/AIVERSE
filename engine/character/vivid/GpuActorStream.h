@@ -95,6 +95,9 @@ private:
     // Optional VSM provenance belongs to this exact actor publication.
     std::uint64_t shadowSourceGeneration_=0,shadowGeometryRevision_=0;
     float shadowLocalOffset_=0;
+    // The joints that hold the skin, each one once, and from where they rest.
+    std::vector<int> shadowJoints_;
+    std::vector<render::mat4> shadowRests_;
     bool shadowEnvelopeReady_=false,shadowHasSkin_=false;
     std::string error_;
 };

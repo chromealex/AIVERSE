@@ -143,14 +143,12 @@ fn _take(h, m: [u64], count: long, last: bool) {
 
 // The words of a block that begins at some byte; bytes after the end are 0.
 fn _read(m: [u64], data: [u8], at: int) {
-	for i in 0..16 {
+	let whole = min((len(data)-at)/8, 16)
+	for i in 0..whole { m[i] = encoding.get_le(data, at+i*8, 8) }
+	for i in whole..16 {
 		let p = at+i*8
-		if p<=len(data)-8 {
-			m[i] = encoding.get_le(data, p, 8)
-			continue
-		}
 		var word: u64 = 0
-		for k in p..len(data) { word = word|u64(data[k])<<(k-p)*8 }
+		for k in p..min(len(data), p+8) { word = word|u64(data[k])<<(k-p)*8 }
 		m[i] = word
 	}
 }

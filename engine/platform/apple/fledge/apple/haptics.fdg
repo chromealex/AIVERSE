@@ -1,0 +1,193 @@
+// The motors of gamepads (GameController, one Core Haptics engine for each handle, with a player that loops and whose strength follows) and the
+// Taptic Engine of an iPhone. An engine that does not start, such as in a pad without motors, leaves its device out. GPU-TWIN: exempt - calls of the
+// operating system.
+use apple/api as a
+use apple/small as small
+use objc
+
+// Orders, and what they give back
+const DEVICE = 0 // of a pad: 0 none, 1 one motor, 2 two motors
+const PHONE = 1 // 1 when the phone has it
+const MOTORS = 2 // low and high of a pad, 0 to 1
+const ADD = 3 // to the wave of the phone: milliseconds, strength and sharpness, 0 to 1
+const PLAY = 4
+const STOP_PHONE = 5
+
+const SLOTS = 4
+const NOW = 0.0 // CHHapticTimeImmediate
+const LONG = 30.0 // seconds of an event that loops
+
+const CONTINUOUS = "CHHapticEventTypeHapticContinuous"
+const STRENGTH = "CHHapticEventParameterIDHapticIntensity"
+const SHARPNESS = "CHHapticEventParameterIDHapticSharpness"
+const FOLLOWS = "CHHapticDynamicParameterIDHapticIntensityControl"
+
+struct Motor {
+	engine: objc.id
+	player: objc.id
+	runs: bool
+	level: f32
+}
+
+struct Pad {
+	pad: objc.id // the GCController, nil: nothing tried
+	low: Motor
+	high: Motor // without an engine: `low` does the work of both
+}
+
+struct Haptics {
+	pads: [Pad]
+	phone: objc.id
+	asked: bool // whether the phone has it
+	events: ptr // the wave of the phone so far, an array that is held by hand: a new one comes with each wave
+	at: f64
+}
+
+fn _none() -> ptr { return a.no_planes() }
+
+fn _no_motor() -> Motor { return Motor { engine: objc.nil(), player: objc.nil(), runs: false, level: 0.0 } }
+
+fn _no_pad() -> Pad { return Pad { pad: objc.nil(), low: _no_motor(), high: _no_motor() } }
+
+fn _event(strength, sharpness: f32, at, seconds: f64) -> objc.id {
+	let list = a.list()
+	a.add(list, a.new_parameter(objc.cls("CHHapticEventParameter"), a.constant(STRENGTH), strength))
+	a.add(list, a.new_parameter(objc.cls("CHHapticEventParameter"), a.constant(SHARPNESS), sharpness))
+	return a.new_event(objc.cls("CHHapticEvent"), a.constant(CONTINUOUS), list, at, seconds)
+}
+
+fn _pattern(events: objc.id) -> objc.id { return a.new_pattern(objc.cls("CHHapticPattern"), events, a.list(), _none()) }
+
+fn _motor(haptics: objc.id, place: str) -> Motor {
+	let engine = a.engine_for(haptics, a.constant(place))
+	a.set_only(engine, true)
+	a.set_shutdown(engine, false)
+	if !a.start_engine(engine, _none()) { return _no_motor() } // nil does not start either
+	let events = a.list()
+	a.add(events, _event(1.0, 0.5, 0.0, LONG))
+	let player = a.looped_player(engine, _pattern(events), _none())
+	a.set_loop(player, true)
+	return Motor { engine, player, runs: false, level: 0.0 }
+}
+
+fn _open(c: objc.id) -> Pad {
+	let haptics = objc.send(c, "haptics")
+	if objc.is_nil(haptics) { return Pad { pad: c, low: _no_motor(), high: _no_motor() } }
+	let places = objc.send(haptics, "supportedLocalities")
+	if a.contains(places, a.constant("GCHapticsLocalityLeftHandle"))&&a.contains(places, a.constant("GCHapticsLocalityRightHandle")) {
+		let both = Pad { pad: c, low: _motor(haptics, "GCHapticsLocalityLeftHandle"), high: _motor(haptics, "GCHapticsLocalityRightHandle") }
+		if !objc.is_nil(both.low.engine)&&!objc.is_nil(both.high.engine) { return both }
+	}
+	return Pad { pad: c, low: _motor(haptics, "GCHapticsLocalityDefault"), high: _no_motor() }
+}
+
+// The pad in that slot as a number, 0 without one
+fn _present(slot: int) -> long {
+	let c = small.pad(small.pads(), slot)
+	return objc.is_nil(objc.send(c, "extendedGamepad")) ? 0 : objc.key(c)
+}
+
+// Whether the pad in that slot has motors, opened when it is new
+fn _ready(h: Haptics, slot: int) -> bool {
+	if slot<0||slot>=SLOTS { return false }
+	let now = _present(slot)
+	if now==0 {
+		if !objc.is_nil(h.pads[slot].pad) { h.pads[slot] = _no_pad() }
+		return false
+	}
+	if objc.key(h.pads[slot].pad)!=now { h.pads[slot] = _open(small.pad(small.pads(), slot)) }
+	return !objc.is_nil(h.pads[slot].low.player)
+}
+
+fn _set(m: Motor, level: f32) {
+	if objc.is_nil(m.player)||abs(level-m.level)<0.005 { return }
+	m.level = level
+	if level<=0.0 {
+		if m.runs { a.stop_player(m.player, NOW, _none()) }
+		m.runs = false
+		return
+	}
+	if !m.runs {
+		m.runs = a.play(m.player, NOW, _none())
+		if !m.runs { // the engine stopped, as the pad slept: once more
+			a.start_engine(m.engine, _none())
+			m.runs = a.play(m.player, NOW, _none())
+		}
+	}
+	if !m.runs { return }
+	let changes = a.list()
+	a.add(changes, a.new_change(objc.cls("CHHapticDynamicParameter"), a.constant(FOLLOWS), level, 0.0))
+	a.change(m.player, changes, NOW, _none())
+}
+
+fn _motors(h: Haptics, slot: int, low, high: f32) {
+	if !_ready(h, slot) { return }
+	let l = max(0.0, min(1.0, low))
+	let r = max(0.0, min(1.0, high))
+	if objc.is_nil(h.pads[slot].high.engine) {
+		_set(h.pads[slot].low, max(l, r))
+		return
+	}
+	_set(h.pads[slot].low, l)
+	_set(h.pads[slot].high, r)
+}
+
+fn _phone(h: Haptics) -> bool {
+	if h.asked { return !objc.is_nil(h.phone) }
+	h.asked = true
+	if a.is_desktop()||!a.has_haptics(objc.send(objc.cls("CHHapticEngine"), "capabilitiesForHardware")) { return false }
+	let engine = a.new_engine(objc.cls("CHHapticEngine"), _none())
+	a.set_only(engine, true)
+	if !a.start_engine(engine, _none()) { return false }
+	h.phone = engine
+	return true
+}
+
+fn _new_wave() -> ptr { return objc.lend(a.list()) }
+
+fn _longer(wave: ptr, strength, sharpness: f32, at, seconds: f64) { a.add(objc.borrow(wave), _event(strength, sharpness, at, seconds)) }
+
+fn _start(engine: objc.id, wave: ptr) {
+	a.start_engine(engine, _none()) // does nothing while it runs; the system may have reset it, and STOP_PHONE stops it
+	a.play(a.player_of(engine, _pattern(objc.borrow(wave)), _none()), NOW, _none())
+}
+
+fn _add(h: Haptics, ms, strength, sharpness: f32) {
+	let seconds = f64(ms)/1000.0
+	if strength>0.0 {
+		if a.null(h.events) { h.events = _new_wave() }
+		_longer(h.events, strength, sharpness, h.at, seconds)
+	}
+	h.at += seconds
+}
+
+fn _play(h: Haptics) {
+	let events = h.events
+	h.events = _none()
+	h.at = 0.0
+	if a.null(events) { return }
+	if !objc.is_nil(h.phone) { _start(h.phone, events) }
+	objc.release(events)
+}
+
+// The devices live in the function that this gives: order, slot of a pad and up to three numbers
+fn open() -> fn(int, int, f32, f32, f32) -> int {
+	let none = objc.nil()
+	let h = Haptics { pads: [_no_pad(), _no_pad(), _no_pad(), _no_pad()], phone: none, asked: false, events: _none(), at: 0.0 }
+	return (order, slot, x, y, z) => _do(h, order, slot, x, y, z)
+}
+
+fn _do(h: Haptics, order, slot: int, x, y, z: f32) -> int {
+	match order {
+		DEVICE => {
+			if !_ready(h, slot) { return 0 }
+			return objc.is_nil(h.pads[slot].high.engine) ? 1 : 2
+		}
+		PHONE => return _phone(h) ? 1 : 0
+		MOTORS => _motors(h, slot, x, y)
+		ADD => if _phone(h) { _add(h, x, y, z) }
+		PLAY => _play(h)
+		_ => if !objc.is_nil(h.phone) { a.end_engine(h.phone, objc.nil()) }
+	}
+	return 0
+}

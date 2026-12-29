@@ -1,0 +1,112 @@
+// The preview of overlays in Studio: which ones the page shows, for which building and at which place of the map. One state for the page and
+// for agents; a wrong request leaves it as it is. The host is apps/studio-native/StudioOverlayPlan.h.
+use game_data as data
+use ops
+
+// Shown for a document of its own: with another `epoch` everything begins anew.
+fn _fresh(q: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "epoch", data.member(q, "epoch"))
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "preview", data.new_list())
+	let types = data.member(q, "structures").items
+	if len(types)>0 { data.put(out, "placeType", types[0]) }
+	data.put(out, "version", ops.whole_node(0))
+	return out
+}
+
+fn _names(list: data.Node) -> {str: int} {
+	let out: {str: int} = {}
+	for x in list.items { out[x.text] = 1 }
+	return out
+}
+
+fn _is_truth(at: data.Node, name: str) -> bool = data.member(at, name).kind==data.TRUTH
+
+fn _is_on(at: data.Node, name: str) -> bool = _is_truth(at, name)&&data.member(at, name).text=="true"
+
+// The overlays that a request wants: all of them, or the ones before with one more or one less.
+fn _wanted(state, patch: data.Node) -> data.Node! {
+	if !data.has_name(patch, "entry") { return data.member(patch, "ids") }
+	let entry = data.member(patch, "entry")
+	let id = data.member(entry, "id")
+	if data.has_name(patch, "ids")||id.kind!=data.TEXT||!_is_truth(entry, "visible") { fail("Pass ids or one entry with id and visible") }
+	let out = data.new_list()
+	for x in data.member(state, "preview").items {
+		if x.text!=id.text { push(out.items, x) }
+	}
+	if _is_on(entry, "visible") { push(out.items, id) }
+	return out
+}
+
+fn _shown(state, patch, allowed: data.Node) -> data.Node! {
+	let wanted = _wanted(state, patch)?
+	if wanted.kind!=data.LIST { fail("ids must be an array") }
+	let known = _names(allowed)
+	let seen: {str: int} = {}
+	let out = data.new_list()
+	for x in wanted.items {
+		if x.kind!=data.TEXT||!has(known, x.text) { fail("Unavailable preview overlay: "+data.write(x)) }
+		if has(seen, x.text) { continue }
+		seen[x.text] = 1
+		push(out.items, x)
+	}
+	return out
+}
+
+// {"state", "patch", "epoch", "structures": buildings of the rules, "allowed": overlays of the project, "size": of the map}
+fn _next(a: ops.Ask) -> data.Node! {
+	let q = a.params
+	let patch = data.member(q, "patch")
+	var state = data.member(q, "state")
+	if data.text_in(state, "epoch", "")!=data.text_in(q, "epoch", "") { state = _fresh(q) }
+	if len(patch.names)==0 { return state }
+	if data.has_name(patch, "reveal")&&!_is_truth(patch, "reveal") { fail("reveal must be a boolean") }
+	if data.has_name(patch, "off")&&!_is_truth(patch, "off") { fail("off must be a boolean") }
+	let version = ops.whole_of(data.member(state, "version"), 0)+1
+	if _is_on(patch, "off") {
+		state = data.without(data.without(state, "x"), "z")
+		data.put(state, "preview", data.new_list())
+		data.put(state, "placeType", data.text_of(""))
+		data.put(state, "version", ops.whole_node(version))
+		return state
+	}
+	if data.has_name(patch, "ids")||data.has_name(patch, "entry") { data.put(state, "preview", _shown(state, patch, data.member(q, "allowed"))?) }
+	if data.has_name(patch, "placeType") {
+		let kind = data.member(patch, "placeType")
+		if kind.kind!=data.TEXT||kind.text!=""&&!has(_names(data.member(q, "structures")), kind.text) { fail("Choose a structure type") }
+		data.put(state, "placeType", kind)
+	}
+	for i in 0..2 {
+		let axis = i==0 ? "x" : "z"
+		if !data.has_name(patch, axis) { continue }
+		let value = data.member(patch, axis)
+		if value.kind==data.NOTHING {
+			state = data.without(state, axis)
+			continue
+		}
+		let extent = f64(ops.whole_of(data.member(q, "size").items[i], 0))
+		if value.kind!=data.NUMBER||!is_f64(value.text)||!(f64(value.text)>=0.0&&f64(value.text)<extent) { fail(axis+" must be inside the map") }
+		data.put(state, axis, value)
+	}
+	data.put(state, "version", ops.whole_node(version))
+	return state
+}
+
+fn table() -> [ops.Op] = [ops.Op { name: "next", about: "", schema: "", needs: "", run: a => ops.result(_next(a)?) }]
+
+fn _said(text: str) -> str {
+	let more = ",'epoch':'e','structures':['house','mine'],'allowed':['a','b'],'size':[10,20]}"
+	let params = data.parse(replace(text+more, "'", "\""))??data.nothing()
+	if let out = _next(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "the preview of overlays" {
+	assert _said("{'state':{'epoch':'old','x':3},'patch':{}")=="{'epoch':'e','ok':true,'preview':[],'placeType':'house','version':0}"
+	let state = "{'state':{'epoch':'e','preview':['a'],'placeType':'house','x':3,'version':4},'patch':"
+	assert _said(state+"{'entry':{'id':'b','visible':true},'z':19.5}")=="{'epoch':'e','preview':['a','b'],'placeType':'house','x':3,'version':5,'z':19.5}"
+	assert _said(state+"{'off':true}")=="{'epoch':'e','preview':[],'placeType':'','version':5}"
+	assert _said(state+"{'x':null,'ids':['b','b']}")=="{'epoch':'e','preview':['b'],'placeType':'house','version':5}"
+	assert _said(state+"{'x':10}")=="x must be inside the map"&&_said(state+"{'ids':['c']}")=="Unavailable preview overlay: \"c\""
+	assert _said(state+"{'placeType':'tree'}")=="Choose a structure type"
+}

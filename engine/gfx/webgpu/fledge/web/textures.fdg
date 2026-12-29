@@ -1,0 +1,394 @@
+// Textures, their contents and views.
+use c
+use js
+use web/plain as work
+use web/samplers
+use web/state as s
+use webgpu as gpu
+
+// Each level from the one above it, a mean of 2x2 texels; rows keep their order.
+const MIP_SHADER = @"@group(0) @binding(0) var src : texture_2d<f32>;
+@group(0) @binding(1) var smp : sampler;
+struct VO { @builtin(position) pos : vec4f, @location(0) uv : vec2f };
+@vertex fn vs(@builtin(vertex_index) i : u32) -> VO {
+	let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+	var o : VO;
+	o.pos = vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+	o.uv = vec2f(p.x, 1.0 - p.y);
+	return o;
+}
+@fragment fn fs(v : VO) -> @location(0) vec4f { return textureSampleLevel(src, smp, v.uv, 0.0); }
+"
+
+// ---- contents
+
+fn _new_put(p: s.Put) {
+	let how = s.made("[{'mipLevel':0,'origin':{'x':0,'y':0,'z':0}},{'bytesPerRow':0,'rowsPerImage':0},{'width':0,'height':0}]")
+	p.how = js.at(how, 0)
+	p.origin = js.get(p.how, "origin")
+	p.layout = js.at(how, 1)
+	p.size = js.at(how, 2)
+	js.release(how)
+	for i in 0..len(p.last) { p.last[i] = 0 }
+}
+
+fn _say(p: s.Put, i: int, o: ptr, key: str, v: int) {
+	if p.last[i]==v { return }
+	p.last[i] = v
+	js.set_num(o, key, f64(v))
+}
+
+// A copy of `rows` lines of `pitch` bytes into a box of one layer or depth plane.
+fn _put(d: s.Device, texture: ptr, level, x, y, z, w, h, pitch, rows: int, data: ptr, bytes: long) {
+	let p = d.put
+	if c.is_null(p.how) { _new_put(p) }
+	_say(p, 0, p.how, "mipLevel", level)
+	_say(p, 1, p.origin, "x", x)
+	_say(p, 2, p.origin, "y", y)
+	_say(p, 3, p.origin, "z", z)
+	_say(p, 4, p.layout, "bytesPerRow", pitch)
+	_say(p, 5, p.layout, "rowsPerImage", rows)
+	_say(p, 6, p.size, "width", w)
+	_say(p, 7, p.size, "height", h)
+	js.set(p.how, "texture", texture)
+	let from = js.memory(data, int(bytes))
+	gpu.queue_write_texture_object(d.queue, p.how, from, p.layout, p.size)
+	js.release(from)
+}
+
+fn _region(d: s.Device, texture: ptr, level, x, y, z, w, h: int, data: ptr, pitch, px: int) {
+	_put(d, texture, level, x, y, z, w, h, pitch, h, data, long(pitch)*(h-1)+long(w)*px)
+}
+
+fn _blocks(d: s.Device, t: s.Texture, level, layer: int, data: ptr, bytes: long) {
+	let block = s.block_size(t.format)
+	let across = (max(1, t.w>>level)+block-1)/block
+	let down = (max(1, t.h>>level)+block-1)/block
+	// The small levels are as large as a whole block.
+	_put(d, t.gpu, level, 0, 0, layer, across*block, down*block, across*s.block_bytes(t.format), down, data, bytes)
+}
+
+fn _planes(d: s.Device, t: s.Texture, level: int, b: work.Box, data: ptr, px: int) {
+	for z in 0..b.depth { _region(d, t.gpu, level, 0, 0, z, b.w, b.h, c.offset(data, long(z)*b.w*b.h*px), b.w*px, px) }
+}
+
+fn _volume(d: s.Device, t: s.Texture, data: ptr, chain: bool) {
+	let px = s.pixel_bytes(t.format)
+	var b = work.Box { w: t.w, h: t.h, depth: t.depth }
+	_planes(d, t, 0, b, data, px)
+	if !chain { return }
+	var level = c.bytes(data, b.w*b.h*b.depth*px)
+	let room = c.alloc(long(len(level)))
+	for mip in 1..t.mips {
+		let n = work.half(b)
+		level = work.smaller(level, b, n, px)
+		b = n
+		c.write(room, level)
+		_planes(d, t, mip, b, room, px)
+	}
+	c.free(room)
+}
+
+// ---- smaller levels on the GPU
+
+fn _mip_pipeline(d: s.Device, format: int) -> ptr {
+	if !c.is_null(d.mip_pipelines[format]) { return d.mip_pipelines[format] }
+	let module = gpu.device_create_shader_module(d.gpu, gpu.shader_module_descriptor(MIP_SHADER))
+	let how = s.made($"{{'label':'nemi mip generation','layout':'auto','vertex':{{'entryPoint':'vs'}},'fragment':{{'entryPoint':'fs','targets':[{{'format':'{s.format_name(format)}'}}]}}}}")
+	set_module(how, "vertex", module)
+	set_module(how, "fragment", module)
+	d.mip_pipelines[format] = gpu.device_create_render_pipeline(d.gpu, how)
+	js.release(how)
+	js.release(module)
+	return d.mip_pipelines[format]
+}
+
+fn set_module(pipeline: ptr, stage: str, module: ptr) {
+	let x = js.get(pipeline, stage)
+	js.set(x, "module", module)
+	js.release(x)
+}
+
+fn _level_view(t: s.Texture, layer, level: int) -> ptr {
+	let how = s.made($"{{'dimension':'2d','baseArrayLayer':{layer},'arrayLayerCount':1,'baseMipLevel':{level},'mipLevelCount':1}}")
+	let v = gpu.texture_create_view_all(t.gpu, how)
+	js.release(how)
+	return v
+}
+
+fn _mips(d: s.Device, t: s.Texture) {
+	let pipeline = _mip_pipeline(d, t.format)
+	let layout = gpu.render_pipeline_get_bind_group_layout(pipeline, 0)
+	let linear = d.made[samplers.common(d, samplers.LINEAR)].gpu
+	let e = s.commands(d)
+	for layer in 0..t.layers {
+		for level in 1..t.mips {
+			let from = _level_view(t, layer, level-1)
+			let to = _level_view(t, layer, level)
+			let group = bind_group(d, layout, s.list([gpu.bind_group_entry(0, from), gpu.bind_group_entry(1, linear)]))
+			let how = s.made("{'colorAttachments':[{'loadOp':'clear','storeOp':'store'}]}")
+			let colors = js.get(how, "colorAttachments")
+			let color = js.at(colors, 0)
+			js.set(color, "view", to)
+			let pass = gpu.command_encoder_begin_render_pass(e, how)
+			gpu.render_pass_encoder_set_pipeline(pass, pipeline)
+			gpu.render_pass_encoder_set_bind_group(pass, 0, group)
+			gpu.render_pass_encoder_draw(pass, 3)
+			gpu.render_pass_encoder_end(pass)
+			for x in [pass, color, colors, how, group, to, from] { js.release(x) }
+		}
+	}
+	s.sent(d, e)
+	js.release(layout)
+}
+
+// `entries` is let go.
+fn bind_group(d: s.Device, layout, entries: ptr) -> ptr {
+	let how = js.new_object()
+	js.set(how, "layout", layout)
+	s.give(how, "entries", entries)
+	let g = gpu.device_create_bind_group(d.gpu, how)
+	js.release(how)
+	return g
+}
+
+// ---- textures
+
+fn _allowed(d: s.Device, row: ptr) -> bool {
+	let w = s.int_at(row, 0)
+	let h = s.int_at(row, 1)
+	let format = s.int_at(row, 2)
+	let dimension = s.int_at(row, 13)
+	let depth = s.int_at(row, 14)
+	let layers = s.int_at(row, 15)
+	let plain = s.int_at(row, 17)<=1&&format!=s.DEPTH&&!s.flag_at(row, 12)
+	if w<=0||h<=0||!s.supports(d, format) { return false }
+	if dimension==s.D2 { return true }
+	if dimension==s.D2_ARRAY { return plain&&layers>=1&&layers<=d.limits.layers }
+	return dimension==s.D3&&plain&&!s.is_compressed(format)&&depth>=1&&max(w, max(h, depth))<=d.limits.volume
+}
+
+fn _blank() -> s.Texture {
+	return s.Texture {
+		gpu: c.null(), view: c.null(), serial: 0, w: 0, h: 0, depth: 1, layers: 1, mips: 1, samples: 1, format: 0, linear: false, repeat: false,
+		target: false, mipmaps: false, storage: false, array: false, volume: false, drawn: 0
+	}
+}
+
+// OpenGL makes the levels of these formats itself, so here too.
+fn _makes_levels(format: int) -> bool { return format==s.RGBA8||format==s.RGBA8_SRGB||format==s.R8||format==s.RG8 }
+
+fn _new(d: s.Device, t: s.Texture, drawn: bool, name: ptr) {
+	let usage = s.TEXTURE_BINDING|s.COPY_DST|s.COPY_SRC|(drawn ? s.RENDER_ATTACHMENT : 0)|(t.storage ? s.STORAGE_BINDING : 0)
+	let how = s.made($"{{'size':[{t.w},{t.h},{t.volume ? t.depth : t.layers}],'dimension':'{t.volume ? "3d" : "2d"}','format':'{s.format_name(t.format)}','mipLevelCount':{t.mips},'sampleCount':{t.samples},'usage':{usage}}}")
+	s.label(how, name)
+	t.gpu = gpu.device_create_texture(d.gpu, how)
+	js.release(how)
+	if t.array {
+		let array = s.made("{'dimension':'2d-array'}")
+		t.view = gpu.texture_create_view_all(t.gpu, array)
+		js.release(array)
+	} else {
+		t.view = gpu.texture_create_view(t.gpu)
+	}
+	t.serial = s.serial(d)
+}
+
+// Row: width, height, format, linear, repeat, target of passes, compares, mipmaps, data, level count, level pointers, level sizes,
+// storage, dimension, depth, layers, mip levels, samples, name.
+fn create(d: s.Device, row: ptr) -> int {
+	if !_allowed(d, row) {
+		s.no(d, ": unsupported texture")
+		return 0
+	}
+	let i = s.take(d.texture_ids)
+	if i==len(d.textures) { push(d.textures, _blank()) }
+	let t = d.textures[i]
+	t.w = s.int_at(row, 0)
+	t.h = s.int_at(row, 1)
+	t.format = s.int_at(row, 2)
+	t.linear = s.flag_at(row, 3)
+	t.repeat = s.flag_at(row, 4)
+	t.target = s.flag_at(row, 5)
+	t.mipmaps = s.flag_at(row, 7)
+	t.storage = s.flag_at(row, 12)
+	t.array = s.int_at(row, 13)==s.D2_ARRAY
+	t.volume = s.int_at(row, 13)==s.D3
+	t.depth = t.volume ? s.int_at(row, 14) : 1
+	t.layers = t.array ? s.int_at(row, 15) : 1
+	t.samples = max(1, s.int_at(row, 17))
+	t.drawn = 0
+	let compressed = s.is_compressed(t.format)
+	let chain = t.mipmaps&&_makes_levels(t.format)
+	let given = s.int_at(row, 9)
+	let asked = s.int_at(row, 16)
+	t.mips = compressed&&given>0 ? given : asked>0 ? asked : chain ? work.levels(t.w, t.h, t.depth) : 1
+	_new(d, t, t.target||t.format==s.DEPTH||chain&&!t.volume, s.ptr_at(row, 18))
+	let data = s.ptr_at(row, 8)
+	if compressed {
+		if !c.is_null(s.ptr_at(row, 10)) { _levels(d, t, s.ptr_at(row, 10), s.ptr_at(row, 11)) }
+	} else if !c.is_null(data)&&t.volume {
+		_volume(d, t, data, chain)
+	} else if !c.is_null(data)&&t.format!=s.DEPTH {
+		let px = s.pixel_bytes(t.format)
+		for layer in 0..t.layers { _region(d, t.gpu, 0, 0, 0, layer, t.w, t.h, c.offset(data, long(layer)*t.w*t.h*px), t.w*px, px) }
+		if chain { _mips(d, t) }
+	}
+	return d.texture_ids.ids[i]
+}
+
+// Of a compressed texture: the layers of a level lie one after another.
+fn _levels(d: s.Device, t: s.Texture, data, sizes: ptr) {
+	for level in 0..t.mips {
+		let bytes = s.at(sizes, level)/t.layers
+		for layer in 0..t.layers { _blocks(d, t, level, layer, c.offset(s.ptr_at(data, level), bytes*layer), bytes) }
+	}
+}
+
+// As in buffers.update: the commands before have to see the old texels. Inside a pass they cannot be cut, and the write comes first.
+fn _before_write(d: s.Device, t: s.Texture) {
+	if !c.is_null(d.encoder)&&!d.pass.open&&t.drawn==d.stretch { s.submit_so_far(d) }
+}
+
+fn _texels(t: s.Texture) -> int { return s.is_compressed(t.format) ? 0 : s.pixel_bytes(t.format) }
+
+// Row: x, y, width, height, bytes from line to line, data. Writes the first level and makes the others.
+fn update(d: s.Device, id: int, row: ptr) {
+	let i = s.texture(d, id)
+	let w = s.int_at(row, 2)
+	let h = s.int_at(row, 3)
+	let data = s.ptr_at(row, 5)
+	if i<0||c.is_null(data)||w<=0||h<=0 { return }
+	let t = d.textures[i]
+	let px = _texels(t)
+	if px==0 { return }
+	_before_write(d, t)
+	let pitch = s.int_at(row, 4)
+	_region(d, t.gpu, 0, s.int_at(row, 0), s.int_at(row, 1), 0, w, h, data, pitch>0 ? pitch : w*px, px)
+	if t.mips>1&&t.mipmaps { _mips(d, t) }
+}
+
+fn _within(start, size, all: int) -> bool { return start>=0&&size>0&&long(start)+size<=all }
+
+// Row: level, layer, x, y, z, width, height, depth, bytes from line to line and from plane to plane, data.
+fn update_region(d: s.Device, id: int, row: ptr) -> bool {
+	let i = s.texture(d, id)
+	let data = s.ptr_at(row, 10)
+	if i<0||c.is_null(data) { return false }
+	let t = d.textures[i]
+	let px = _texels(t)
+	let level = s.int_at(row, 0)
+	let layer = s.int_at(row, 1)
+	if px==0||level<0||level>=t.mips||layer<0||layer>=t.layers { return false }
+	let z = s.int_at(row, 4)
+	let w = s.int_at(row, 5)
+	let h = s.int_at(row, 6)
+	let depth = s.int_at(row, 7)
+	if !_within(s.int_at(row, 2), w, max(1, t.w>>level))||!_within(s.int_at(row, 3), h, max(1, t.h>>level)) { return false }
+	if !_within(z, depth, t.volume ? max(1, t.depth>>level) : 1) { return false }
+	let line = s.int_at(row, 8)>0 ? s.int_at(row, 8) : w*px
+	let plane = s.at(row, 9)>0 ? s.at(row, 9) : long(line)*h
+	if line<w*px||plane<long(line)*h { return false }
+	_before_write(d, t)
+	for k in 0..depth {
+		_region(d, t.gpu, level, s.int_at(row, 2), s.int_at(row, 3), t.volume ? z+k : layer, w, h, c.offset(data, plane*k), line, px)
+	}
+	return true
+}
+
+fn destroy(d: s.Device, id: int) {
+	let i = s.texture(d, id)
+	if i<0 { return }
+	js.release(d.textures[i].view)
+	js.release(d.textures[i].gpu)
+	s.free(d.texture_ids, i)
+	s.forget_groups(d)
+	s.forget_passes(d)
+	s.forget_put(d)
+	for k in 0..len(d.views) {
+		if d.view_ids.ids[k]!=0&&d.views[k].texture==id { _free_view(d, k) }
+	}
+	for slot in 0..s.TEXTURE_SLOTS {
+		if d.bound[slot]==id {
+			d.bound[slot] = 0
+			d.bound_views[slot] = 0
+			d.bound_samplers[slot] = 0
+		}
+	}
+}
+
+// Row: width, height, format, samples, depth, layers, levels, dimension, storage.
+fn info(d: s.Device, id: int, row: ptr) -> bool {
+	let i = s.texture(d, id)
+	if i<0 { return false }
+	let t = d.textures[i]
+	s.put(row, 0, t.w)
+	s.put(row, 1, t.h)
+	s.put(row, 2, t.format)
+	s.put(row, 3, t.samples)
+	s.put(row, 4, t.depth)
+	s.put(row, 5, t.layers)
+	s.put(row, 6, t.mips)
+	s.put(row, 7, t.volume ? s.D3 : t.array ? s.D2_ARRAY : s.D2)
+	s.put(row, 8, t.storage ? 1 : 0)
+	return true
+}
+
+// ---- views
+
+// Row: dimension, first level, levels, first layer, layers. C++ has checked them.
+fn create_view(d: s.Device, id: int, row: ptr) -> int {
+	let i = s.texture(d, id)
+	if i<0 { return 0 }
+	let dimension = s.int_at(row, 0)
+	let how = s.made($"{{'dimension':'{s.dimension_name(dimension)}','baseMipLevel':{s.at(row, 1)},'mipLevelCount':{s.at(row, 2)},'baseArrayLayer':{s.at(row, 3)},'arrayLayerCount':{s.at(row, 4)}}}")
+	let k = s.take(d.view_ids)
+	if k==len(d.views) { push(d.views, s.View { texture: 0, gpu: c.null(), serial: 0, dimension: 0 }) }
+	let v = d.views[k]
+	v.texture = id
+	v.gpu = gpu.texture_create_view_all(d.textures[i].gpu, how)
+	v.serial = s.serial(d)
+	v.dimension = dimension
+	js.release(how)
+	return d.view_ids.ids[k]
+}
+
+fn _free_view(d: s.Device, k: int) {
+	js.release(d.views[k].gpu)
+	s.free(d.view_ids, k)
+}
+
+fn destroy_view(d: s.Device, id: int) {
+	let k = s.find(d.view_ids, id)
+	if k<0 { return }
+	_free_view(d, k)
+	s.forget_groups(d)
+	for slot in 0..s.TEXTURE_SLOTS {
+		if d.bound_views[slot]==id { d.bound_views[slot] = 0 }
+	}
+}
+
+// ---- what the slots of the shaders have
+
+fn bind(d: s.Device, slot, id: int) {
+	if slot<0||slot>=s.TEXTURE_SLOTS { return }
+	if d.bound[slot]==id&&d.bound_views[slot]==0&&d.bound_samplers[slot]==0 { return }
+	d.bound[slot] = id
+	d.bound_views[slot] = 0
+	d.bound_samplers[slot] = 0
+	d.known.groups = false
+}
+
+// A view and, if it is not 0, a sampler, until `bind` comes.
+fn bind_view(d: s.Device, slot, view, sampler: int) -> bool {
+	let k = s.find(d.view_ids, view)
+	if slot<0||slot>=s.TEXTURE_SLOTS||k<0||sampler!=0&&s.find(d.sampler_ids, sampler)<0 { return false }
+	d.bound[slot] = d.views[k].texture
+	d.bound_views[slot] = view
+	d.bound_samplers[slot] = sampler
+	d.known.groups = false
+	return true
+}
+
+// One texel of 4 bytes.
+fn put_texel(d: s.Device, texture: ptr, layer: int, data: ptr) { _put(d, texture, 0, 0, 0, layer, 1, 1, 4, 1, data, 4) }

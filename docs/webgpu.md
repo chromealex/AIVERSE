@@ -1,7 +1,7 @@
 # WebGPU on the web (4.1.0, in progress)
 
 Feature `webgpu-web` (manifest `docs/features/webgpu-web.json`, roadmap `render/webgpu-web`).
-The web build gets a fifth RHI backend, `GfxWebGPU`, chosen at startup; browsers without WebGPU
+The web build gets a fifth RHI backend, chosen at startup; browsers without WebGPU
 stay on the existing WebGL2 (GLES3) backend. GPU twins (compute) run in the browser for the first time.
 
 ## Design
@@ -15,10 +15,10 @@ stay on the existing WebGL2 (GLES3) backend. GPU twins (compute) run in the brow
   already took `#canvas`, the fallback replaces it with a fresh clone. `device.lost` during play shuts the
   game's GPU resources down and requests a new device (WebGL2 if that fails), like a WebGL context loss.
 - **Build switch.** CMake `NEMI_WEBGPU` (default OFF until W5) defines `NEMI_WITH_WEBGPU` and adds
-  `--use-port=emdawnwebgpu`. `GfxWebGPU.cpp` is always compiled on web; without the switch
+  `--use-port=emdawnwebgpu`. `engine/gfx/webgpu/fledge/WebGPUDevice.cpp` is always compiled on web; without the switch
   `requestWebGPUDevice` returns false and the platform stays on WebGL2.
 - **Backend over emdawnwebgpu** (Emscripten port `--use-port=emdawnwebgpu`, C API `webgpu.h`), code in
-  `engine/gfx/webgpu/`. Modelled on the Vulkan backend: immutable pipelines, explicit passes, per-draw
+  `engine/gfx/webgpu/fledge/web/*.fdg` (Fledge; the C++ `GfxWebGPU.cpp` before 6.0). Modelled on the Vulkan backend: immutable pipelines, explicit passes, per-draw
   uniforms in a ring buffer with dynamic offsets, GPU readback only through `mapAsync`
   (`readBufferAsync`/`readTextureAsync`; synchronous `readBuffer` returns false in the browser).
 - **Shaders are translated offline, never by hand and never in the wasm.** The same GLSL bodies go
@@ -91,7 +91,7 @@ Adapter limits there: 10 storage buffers, 16 sampled textures, 4 storage texture
 
 ## W1 result (2026-12-13): backend skeleton and fallback
 
-`Backend::WebGPU` (appended to the enum; GPU profile name "WebGPU", telemetry "webgpu"). `GfxWebGPU`
+`Backend::WebGPU` (appended to the enum; GPU profile name "WebGPU", telemetry "webgpu"). The backend
 implements device/adapter limits and features (BC/ETC2/ASTC/timestamp flags), buffers (4-byte padded
 uploads, dynamic buffers grow by GPU copy), 2D textures with mips and compressed uploads, the screen pass
 (clear colour/depth, Depth24Plus screen depth), submission, and `captureNextFrame` (surface texture ->
@@ -125,7 +125,7 @@ ANGLE on Vulkan elsewhere, ANGLE on D3D11 with FXC (`--disable-dawn-features=use
   looks it up; it never compiles GLSL.
 - **Programs, not stages.** Native corpus runs now also write `<vertex fnv>-<fragment fnv>.pair`;
   `nemi_glsl_webgpu_spv pair` links both stages (varying locations match) and `wgsl_corpus.py` translates
-  pairs. `tools/webgpu/wgsl_pack.py` writes the pack (`engine/gfx/webgpu/WgslPack.h`), mounted at
+  pairs. `tools/webgpu/wgsl_pack.py` writes the pack (read by `engine/fledge/wgsl_pack.fdg`), mounted at
   `/shaders.wgslpack` (W3 moves it into `index.data` for games). Record corpora with
   `NEMI_VK_NO_USCALED=1` so the UByte4 rescaled programs the browser needs are recorded too; corpus mode
   skips the SPIR-V disk cache.
@@ -178,8 +178,8 @@ ANGLE on Vulkan elsewhere, ANGLE on D3D11 with FXC (`--disable-dawn-features=use
 - **Format 2, smaller.** `wgsl_pack.py` stores every distinct stage module once (`M` records) and programs
   refer to them by number (`P <vfnv> <ffnv> <vmod> <fmod>`); `wgsl_corpus.py` also writes a Tint-minified copy
   of each module (`--minify`: entry points and binding numbers kept), which the pack prefers. The game's pack
-  went from 4.13 MB (930 KB gzip) to 1.84 MB (580 KB gzip): 107 programs, 86 modules. `WgslPack` still reads
-  format 1; CTest `webgpu_wgsl_pack` covers both.
+  went from 4.13 MB (930 KB gzip) to 1.84 MB (580 KB gzip): 107 programs, 86 modules. The reader still takes
+  format 1; `tests/fledge/modules/wgsl_pack_test.fdg` covers both.
 - **A file next to index.html, not inside index.data.** `shaders.wgslpack` is fetched only when the page asks
   for WebGPU, in parallel with the adapter/device request (`emscripten_async_wget2_data`), so WebGL2 visits
   download nothing extra and fast startup is unchanged. When the page gives up on WebGPU (no adapter, a declined
@@ -206,7 +206,7 @@ ANGLE on Vulkan elsewhere, ANGLE on D3D11 with FXC (`--disable-dawn-features=use
 
 ## W4 result (2026-12-13): compute and GPU twins in the browser
 
-- **Compute on the WebGPU device.** `GfxWebGPU` now implements the compute part of the RHI with the same ABI as
+- **Compute on the WebGPU device.** The WebGPU backend now implements the compute part of the RHI with the same ABI as
   Vulkan (`VkCompute.cpp`): texture-resource kernels (storage images 0..3, sampled 4..11, buffers 12..15,
   uniforms 16), buffer + push-constant kernels (push block becomes a read-only storage buffer at group 3) and
   storage-uniform kernels (buffers 0..N-1, uniforms 8). Kernels come from the same pack as graphics programs
@@ -286,7 +286,7 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   `waitForSubmittedGpuWork`. It equals `supportsCompute()` on every backend except WebGPU, where it is true
   whenever the device is alive, also in the game build without ASYNCIFY. `supportsCompute()` keeps its meaning
   (twins that read back synchronously), so the twins of W4 behave as before.
-- **GPU fences.** `GfxWebGPU` now implements `gpuSubmissionFence()` (the open frame's serial) and
+- **GPU fences.** The WebGPU backend now implements `gpuSubmissionFence()` (the open frame's serial) and
   `gpuCompletedFence()` (advanced by `queue.OnSubmittedWorkDone` of each frame, never by the CPU frame index).
   Fence-based owners (GI bridge, resource retirement, budgets) work on WebGPU without waiting.
 - **Texture reads.** `readTextureAsync` on WebGPU for one 2D mip of an uncompressed colour texture (RGBA8/16F/32F,
@@ -327,7 +327,7 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
 
 ## W6c result (2026-12-14): GPU-authored model draws with compute culling on WebGPU
 
-- **RHI.** `GfxWebGPU::supportsGpuAuthoredIndirectDraw()` (resident compute + the `indirect-first-instance`
+- **RHI.** `Device::supportsGpuAuthoredIndirectDraw()` (resident compute + the `indirect-first-instance`
   feature) and `drawIndexedGpuIndirect` (one `DrawIndexedIndirect` per command, as on Vulkan); Storage buffers
   also carry Indirect usage, since the culling kernel writes the arguments into a storage buffer.
 - **Renderer.** `GpuDrawPolicy` admits WebGPU and `GpuSceneDrawCommands` runs its Vulkan kernel there (same
@@ -367,7 +367,7 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
 - **Renderer.** `GpuTwoPassOcclusion` admits WebGPU (resident compute) with the Vulkan GLSL kernels from the WGSL
   pack: farthest-depth pyramid in R32F storage textures (halving convention), then the indirect-command partition
   (early list from last frame's pyramid, late list retested against this frame's depth). `dispatchDepthLevel` and
-  `DepthResources` ask for resident compute; `GfxWebGPU::supportsStorageTexture` lists R32F / RG32F. Needs the
+  `DepthResources` ask for resident compute; `Device::supportsStorageTexture` lists R32F / RG32F. Needs the
   GPU-authored draws (W6c, opt-in `NEMI_GPU_AUTHORED_DRAWS=1`) and an offscreen main pass (PRISMA).
   `Renderer3D::gpuOcclusionDebug()` exposes the last partition's command buffers for checks.
 - **Checked** (headless Chromium, SwiftShader, `webgpu-gi.html?gi=off&boxes=48&gpudraws=1&prisma=1`): with
@@ -387,7 +387,7 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   (`supportsTextureDimension(Texture2DArray)`), so the default web tier keeps the shader paths its WGSL pack was
   recorded with. Slot index is not binding count: the VSM receiver uses slots 25/26 but binds under 16 textures,
   so it also runs on an adapter that binds 16 per stage when the slot count is forced.
-- **Backend.** `GfxWebGPU`: 2D array textures (create with packed layers, `updateTextureRegion` per mip/layer,
+- **Backend.** The WebGPU backend: 2D array textures (create with packed layers, `updateTextureRegion` per mip/layer,
   2DArray views on D2Array bindings), `drawIndexedChecked` (WebGPU's base vertex is the canonical ABI),
   `supportsPersistentDepthAtlas`. Without `drawIndexedChecked` the receiver-feedback pass and the caster pages
   silently refused every draw.

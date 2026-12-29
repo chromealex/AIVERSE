@@ -7,7 +7,10 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Short effects from layers, notes of generated music, WAV files, loops without a seam | `engine/fledge/sound.fdg` | C++ of `engine/audio/Synth.cpp`, `gen/NoteRender.cpp`, `gen/NoteRenderMath.h` |
 | Words to effects and music, in English and Russian | `engine/fledge/sound_words.fdg`, `music.fdg` | C++ of `gen/SoundDescribe.cpp`, `gen/DescribeWords.cpp`, `gen/MusicCompose.cpp` |
 | Microphone: rumble, noise, is somebody speaking, even loudness | `engine/fledge/voice_sound.fdg` | C++ of `engine/voice/VoiceDsp.cpp` |
-| Voice through the network: packets, the buffer against uneven arrival, who hears whom | `engine/fledge/voice_net.fdg` | C++ of `engine/voice/VoiceFormat.cpp`, `JitterBuffer.cpp`, `VoiceRelay.cpp` |
+| Voice through the network: packets, the buffer against uneven arrival, the microphone, who hears whom, the chat of a player, the relay server | `engine/fledge/voice_net.fdg`, `voice_ends.fdg`, `voice_chat.fdg`, `voice_relay.fdg`, `voice_rooms.fdg` | C++ of `engine/voice/VoiceFormat.cpp`, `JitterBuffer.cpp`, `VoiceTransmitter.cpp`, `VoiceRelay.cpp`, `VoiceChat.cpp`, `VoiceRelayServer.cpp`, but for Opus and links |
+| The online service of a game: requests for accounts, saves, boards, queues and parties, what an answer means, how far the servers are | `engine/fledge/online.fdg` | C++ of `engine/net/online/Online.cpp`, but for the way out, callbacks and threads |
+| A video that plays: when a picture is decoded, which one is shown, loops and jumps | `engine/fledge/video_player.fdg` | C++ of `engine/video/VideoPlayer.cpp`, but for the file, the decoder and its thread |
+| Connections over UDP, open and encrypted: one end, and a server that lets clients in | `engine/fledge/net_channel.fdg`, `net_end.fdg`, `net_door.fdg` | `engine/net/Udp.cpp`, `SecureUdp.cpp`; sockets, addresses and locks are in `engine/net/NetEnd.cpp` |
 | Movies in MP4 and MOV files: tables of samples, reading and writing | `engine/fledge/movie_file.fdg` | C++ of `engine/video/Mp4.cpp`, but for files and memory |
 | Records of the codecs: H.264, HEVC and AAC settings, start codes and lengths | `engine/fledge/video_codec.fdg` | C++ of `engine/video/CodecConfig.cpp` |
 | Pictures and clock of a video: colours between YUV and RGBA, half size, which picture is due, the sound as the clock, plain sound, choice of a camera's mode; recording: size, which pictures are taken, what an instant replay keeps and how it becomes a file | `engine/fledge/video_colour.fdg`, `video_play.fdg`, `clip.fdg` | C++ of `engine/video/VideoColor.h`, `VideoClock.h`, `VideoAudio.h`, `VideoSystem.cpp`, `CameraCapture.cpp`, `ClipRecorder.cpp`, but for encoders, files and threads |
@@ -78,7 +81,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - Films of a room are written without spaces and line ends. A number that is none is 0 in them; the C++ wrote "nan", which nobody could read.
   Ids above 2^53 lose their last digits; phones count from 1. A plane whose kind changes is reported as changed; the C++ was silent.
 - A page whose frame is broken leaves the last frame as it was; the C++ had half of the new one by then.
-- ARKit, ARCore, WebXR and OpenXR stay calls to the platform: `ArKitBackend.mm`, `ArCoreBackend.cpp`, `WebXrHost.cpp`, `OpenXrInput.cpp`.
+- WebXR and OpenXR stay calls to the platform: `WebXrHost.cpp`, `OpenXrInput.cpp`. ARKit and ARCore have a section below.
 - `GPU-TWIN: exempt` for headsets and rooms: some planes and poses for each frame. The picture of the camera is turned to colours by a shader.
 - The clock and random numbers of the system stay C++ (`Udp.cpp`, `Crypto.cpp`): they call the platform.
 - Packets and tickets are locked by `sealing.fdg` and `blake.fdg` of the area core. Keys pass through Fledge only in memory of the host, which
@@ -247,7 +250,13 @@ class as addresses, without a copy between.
   plugins and the permissions for the camera and the microphone. An older activity without a method answers "no", as before.
 - `android_input.fdg` makes events from the queue of Android: keys, a mouse, fingers and four gamepads. `android_start.fdg` reads the wishes that
   `adb` left, picks the fast cores and writes the log.
-- Stays C++ for now in `PlatformAndroid.cpp`: EGL, the scale of the picture, the asset packs, the watchdog and the loop.
+- `http_java.fdg` makes web requests with Java's `HttpURLConnection`. `HttpAndroid.cpp` keeps the threads and the file that a download writes. The
+  test makes the same requests as the one of Apple to a server of its own (`tests/fledge/web_server.h`): old and new gave the same text, and a request
+  takes 0.55 ms with both.
+- `android_screen.fdg` has the size of the picture and OpenGL ES in the window, `android_files.fdg` the files of the APK, the prints of the engine and
+  the events that a long frame leaves unread, `frame_times.fdg` the lines of `NEMI_PERF_LOG`. `PlatformAndroid.cpp` keeps the loop, the thread of the
+  watchdog, the device and what comes from Java. The test plays nine whole runs of a game on a phone of its own (`played_android.cpp`), with a clock
+  that it moves: old and new gave the same 2477 lines.
 - The tests run on Linux. The Java side is the Java of the computer, with a certificate of its own for TLS and with the classes of
   `tests/fledge/java` in place of Android's. The functions of the NDK are played. Old and new gave the same: 600 rounds of the camera, 200 TLS
   connections, and 7617 lines of events, calls and answers. Without Java the tests end at once and say so.
@@ -256,3 +265,69 @@ class as addresses, without a copy between.
 - Built with the headers of NDK r27 for 64-bit and 32-bit ARM, `ArCoreBackend.cpp` too.
 - Not tried: a phone.
 - `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
+
+### Codecs, TLS and camera of Apple
+
+- `engine/system/fledge/codecs_apple.fdg` calls VideoToolbox and AudioToolbox, `tls_apple.fdg` Secure Transport, `camera_apple.fdg` AVFoundation. They
+  find the functions while the program runs, so no headers and no Objective-C are needed. `AppleCalls.c` has what numbers cannot say: times, which
+  Apple passes as structs, and the functions that Apple's threads call.
+- `engine/video/SystemCodec.h` is shared by the codecs of Android and Apple. The C++ classes keep only what the engine asks of them.
+- The tests run on Linux. `played_videotoolbox.cpp`, `played_securetransport.cpp` and `played_avfoundation.cpp` play Apple's functions, the second one
+  with real handshakes of OpenSSL 3. Old and new gave the same: 1000 streams for each of five codecs, 1000 TLS connections with errors at every
+  function, 2000 cameras. `apple_layout.cpp` holds the numbers against Apple's headers when it is built on a Mac.
+- Times, new and old, on a desktop with played libraries that do no work: a sample of H.264 6.3 and 3.1 µs, of AAC 8.5 and 6.9 µs, a picture to H.264
+  13 and 6.8 µs, sound to AAC 10.3 and 8 µs, each with its part of opening a codec for 12 samples; a step of TLS with 200 bytes 0.15 and 0.12 µs, with
+  8000 bytes 1.34 and 1.34 µs, without any 5 and 14 ns; a picture of a camera 0.39 and 0.35 µs.
+- `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
+
+### Window, services, web requests and plugins of Apple
+
+`engine/platform/apple/fledge` is a library that only macOS and iOS have (`nemi_apple_fdg`, CMake target `nemi_apple`). It uses `std/objc` of Fledge and
+finds the classes of the frameworks while the program runs, so one C file serves a Mac, a phone and a simulator.
+
+- `messages.txt` lists the messages of Objective-C that it sends. `bind.py` writes `apple/api.c` and `apple/api.fdg` from it, as only a C compiler knows
+  how a processor passes rectangles and points.
+- `mac.fdg` is the window of macOS and `phone.fdg` the one of iOS with its scene, touches and keyboards. `small.fdg` has the clipboard, links, folders,
+  permissions, speech and gamepads, `haptics.fdg` the motors, `http.fdg` web requests and downloads, `plugins.fdg` the plugins of `NemiPlugin.h`.
+- The functions of a class that lives as long as the program are made inside `run`, which does not return, or take no variables of their own:
+  Fledge frees a function value with the function that made it.
+- `PluginsApple.mm` stays Objective-C++ with one short function: nothing else can catch the exceptions of a plugin.
+- A download writes the file as the parts come and may be dropped halfway. What came stays, and the next one goes on from there.
+- `tests/fledge/apple_window.mm` and `apple_services.mm` run on a Mac only: the window beyond all screens with events of the test's own, and requests to a
+  server of the test, downloads and a plugin.
+- An event, a touch or a frame comes as a `ptr` and is read by functions that call nothing of the program, so that their memory ends with them. What the
+  callback of a system object leaves behind is never freed.
+- `generate.py` changes the entry of library calls for this library: a call from within a callback must leave the pools of autorelease alone.
+- On a Mac both tests give the texts of the code before: 100 lines of the window, 49 of the services. A small request takes 1.0 to 1.2 ms (0.9 to 1.2
+  before), a big one 1.4 to 1.7 ms (1.2 to 1.3 before), on a busy computer. The simulator of iOS plays a match with touches. Not tried: a real phone, pads
+  and motors.
+- `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
+
+### Augmented reality of phones
+
+- `engine/system/fledge/arcore.fdg` calls the C library of ARCore, which it finds while the program runs. Its header is not needed any more: CMake asks
+  only for `ARCORE_LIB_DIR`. `ArCoreBackend.cpp` keeps the addresses that ARCore gave and fills the frame.
+- `engine/platform/apple/fledge/apple/ar.fdg` sends the messages of ARKit. What a session knows by number hangs on the session object. `head.c` has the
+  messages with matrices. `ArKitBackend.cpp` fills the frame.
+- A frame is filled in place now (`arClearFrame`, `arNextPlane`), so the outlines keep their memory from frame to frame.
+- `tests/fledge/android_ar.cpp` runs on Linux with an ARCore of the test's own (`played_arcore.cpp`) and the Java of the computer: 40 sessions of 60
+  frames with planes that come, go and swallow each other, anchors, pictures, depth, refusals and errors. The 55,535 lines that old and new gave are the
+  same, and nothing stays held at the end.
+- A frame with 20 planes and 4 anchors takes 2.2 µs, 2.7 µs before.
+- `tests/fledge/apple_ar.mm` runs on a Mac with an ARKit of the test's own (`played_arkit.h`) and gives the 5202 lines of the code before. A frame with 21
+  planes and 4 anchors takes 11.1 to 11.6 µs, 9.8 to 10.1 µs before.
+- Not tried: a phone.
+- `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
+- UDP connections: 600 random scenes with lost, late and forged packets give what the C++ gave, in 0.7 to 0.8 of its time.
+- `GPU-TWIN: exempt` and `SIMD: exempt` for connections and the voice relay: small packets, one after the other.
+
+## To speed up before 6.0.0
+
+New time (time of the C++). The price of a call from C++ goes away with the C++ around it.
+
+- Voice relay: a packet for 15 listeners 465 ns (390); the relay server as a whole takes 4 to 8 % longer.
+- Android: two fingers 0.12 µs (0.07), a key 0.20 (0.12), a pad 0.05 (0.01), a call of the activity 0.42 (0.38).
+- Apple: a small request 0.94 to 1.29 ms (0.91 to 1.22), a large one 1.44 to 1.65 ms (1.24 to 1.35), an AR frame 11.1 to 11.6 µs (9.8 to 10.1).
+- Camera: a picture through 221 ns (155), JPEG 12.7 µs (11.4). Plain sound of a movie 7.7 µs (6.6).
+- Online service: a request with its answer about 1.25 times the time of the C++, some microseconds.
+- gRPC header tables, addresses and time limits; JSON of plugins and windows; single keys and poses.

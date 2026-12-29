@@ -1,0 +1,223 @@
+// Buffers, and copies between them and textures.
+use gl
+use opengl/compute
+use opengl/state as s
+
+// Of a freed object, else a new one: the place in the list.
+fn place(free: [int], count: int) -> int { return len(free)>0 ? pop(free) : count }
+
+// A block of a shader may want 16 bytes even for one number, see `minimum` in compute.fdg. The size that the engine asked for stays
+// the limit of all checks.
+fn physical(c: compute.Compute, size: long) -> long { return c.supported ? max(16, size) : size }
+
+fn _keep(d: s.Device, b: s.Buffer) -> int {
+	let i = place(d.free_buffers, len(d.buffers))
+	d.dirty = true
+	if i==len(d.buffers) {
+		push(d.buffers, b)
+	} else {
+		let old = d.buffers[i]
+		old.live = true
+		old.id = b.id
+		old.target = b.target
+		old.size = b.size
+		old.dynamic = b.dynamic
+		old.planes = b.planes
+	}
+	return i+1
+}
+
+// VertexPlanes: uint32 offsets[9], count. Attributes of a tightly packed vertex, each in a plane of its own.
+fn _whole(planes: ptr, bytes: long) -> bool {
+	let count = gl.u32_at(planes, 9)
+	if count<1||count>8||gl.u32_at(planes, 0)!=0||bytes<=0 { return false }
+	for i in 0..count {
+		if gl.u32_at(planes, i)>=gl.u32_at(planes, i+1) { return false }
+	}
+	return bytes%gl.u32_at(planes, count)==0
+}
+
+fn plane_at(planes: ptr, bytes, base, field, width: long) -> long {
+	let stride: long = gl.u32_at(planes, gl.u32_at(planes, 9))
+	return field*(bytes/stride)+base/stride*width
+}
+
+fn _split(planes, to, from: ptr, bytes: long) {
+	let count = gl.u32_at(planes, 9)
+	let stride: long = gl.u32_at(planes, count)
+	let vertices = bytes/stride
+	for a in 0..count {
+		let field: long = gl.u32_at(planes, a)
+		let width = gl.u32_at(planes, a+1)-field
+		for i in 0..vertices { gl.copy_mem(gl.offset(to, field*vertices+i*width), gl.offset(from, i*stride+field), width) }
+	}
+}
+
+fn _fill_planes(d: s.Device, target: int, planes, data: ptr, size, room: long) -> bool {
+	gl.buffer_data(target, room, gl.null(), gl.STATIC_DRAW)
+	if gl.get_error()!=gl.NO_ERROR { return false }
+	let to = gl.map_buffer_range(target, 0, size, gl.MAP_WRITE_BIT|gl.MAP_INVALIDATE_BUFFER_BIT)
+	if gl.is_null(to) { return false }
+	_split(planes, to, data, size)
+	return gl.unmap_buffer(target)&&gl.get_error()==gl.NO_ERROR
+}
+
+// Row: type, size, dynamic, data, planes.
+fn create(d: s.Device, c: compute.Compute, row: ptr) -> int {
+	let size = s.at(row, 1)
+	let data = gl.ptr_at(row, 3)
+	let planes = gl.ptr_at(row, 4)
+	if size<=0 { return 0 }
+	let ask = size>=s.ASKED
+	s.drain_frame(d, ask)
+	let target = s.at(row, 0)==1 ? gl.ELEMENT_ARRAY_BUFFER : gl.ARRAY_BUFFER
+	let dynamic = s.flag_at(row, 2)
+	let id = gl.create_buffer()
+	if id==0 { return 0 }
+	if target==gl.ELEMENT_ARRAY_BUFFER {
+		s.bind_element(d, id)
+	} else {
+		gl.bind_buffer(target, id)
+	}
+	let room = physical(c, size)
+	if d.android&&!gl.is_null(planes)&&!gl.is_null(data)&&s.at(row, 0)==0&&!dynamic&&_whole(planes, size) {
+		if _fill_planes(d, target, planes, data, size, room) {
+			return _keep(d, s.Buffer { live: true, id, target, size, dynamic, planes })
+		}
+		s.drain(d) // a driver need not map: the buffer is made again as usual
+	}
+	gl.buffer_data(target, room, room==size ? data : gl.null(), dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW)
+	if room!=size&&!gl.is_null(data) { gl.buffer_sub_data(target, 0, size, data) }
+	d.dirty = true
+	if s.error(d, ask)!=gl.NO_ERROR {
+		gl.delete_buffer(id)
+		d.known.element = false
+		return s.no(d, "GL buffer allocation failed")
+	}
+	return _keep(d, s.Buffer { live: true, id, target, size, dynamic, planes: gl.null() })
+}
+
+fn update(d: s.Device, c: compute.Compute, id: int, data: ptr, size, at: long) {
+	if !s.buffer(d, id)||gl.is_null(data)||size<=0||at<0 { return }
+	let b = d.buffers[id-1]
+	compute.forget_buffer(c, b.id)
+	if b.target==gl.ELEMENT_ARRAY_BUFFER {
+		s.bind_element(d, b.id)
+	} else {
+		gl.bind_buffer(b.target, b.id)
+	}
+	if at+size>b.size {
+		b.size = (at+size)*3/2
+		gl.buffer_data(b.target, physical(c, b.size), gl.null(), gl.DYNAMIC_DRAW)
+	} else if at==0&&b.dynamic {
+		gl.buffer_data(b.target, physical(c, b.size), gl.null(), gl.DYNAMIC_DRAW) // the draws before keep the old memory
+	}
+	gl.buffer_sub_data(b.target, at, size, data)
+	d.dirty = true
+}
+
+// Row: size, whether a compute shader can take all of it.
+fn info(d: s.Device, c: compute.Compute, id: int, row: ptr) -> bool {
+	if !s.buffer(d, id) { return false }
+	let size = d.buffers[id-1].size
+	s.put(row, 0, size)
+	s.put(row, 1, compute.bindable(d, c, physical(c, size)) ? 1 : 0)
+	return true
+}
+
+fn destroy(d: s.Device, c: compute.Compute, id: int) {
+	if !s.buffer(d, id) { return }
+	let b = d.buffers[id-1]
+	compute.forget_buffer(c, b.id)
+	gl.delete_buffer(b.id)
+	b.live = false
+	push(d.free_buffers, id-1)
+	d.known.element = false // the driver may use the name again
+	d.dirty = true
+}
+
+fn _between(d: s.Device, c: compute.Compute) -> bool { return d.in_frame&&!d.pass.open&&c.active==0&&d.healthy }
+
+fn update_storage(d: s.Device, c: compute.Compute, id: int, data: ptr, size, at: long) -> bool {
+	if !_between(d, c)||!s.buffer(d, id)||gl.is_null(data)||size<=0 { return false }
+	let b = d.buffers[id-1]
+	if !compute.bindable(d, c, b.size)||at<0||at>b.size||size>b.size-at { return false }
+	s.drain(d)
+	gl.bind_buffer(gl.COPY_WRITE_BUFFER, b.id)
+	gl.buffer_sub_data(gl.COPY_WRITE_BUFFER, at, size, data)
+	gl.bind_buffer(gl.COPY_WRITE_BUFFER, 0)
+	return gl.get_error()==gl.NO_ERROR
+}
+
+// Row: from, to, bytes, start in each.
+fn copy_storage(d: s.Device, c: compute.Compute, row: ptr) -> bool {
+	let from = s.int_at(row, 0)
+	let to = s.int_at(row, 1)
+	let bytes = s.at(row, 2)
+	let start = s.at(row, 3)
+	let target = s.at(row, 4)
+	if !_between(d, c)||!c.supported||!s.buffer(d, from)||!s.buffer(d, to)||from==to||bytes<=0 { return false }
+	let a = d.buffers[from-1]
+	let b = d.buffers[to-1]
+	if !compute.bindable(d, c, a.size)||!compute.bindable(d, c, b.size)||start<0||target<0||start>a.size||bytes>a.size-start||target>b.size||bytes>b.size-target {
+		return false
+	}
+	s.drain(d)
+	compute.barrier(c)
+	gl.bind_buffer(gl.COPY_READ_BUFFER, a.id)
+	gl.bind_buffer(gl.COPY_WRITE_BUFFER, b.id)
+	gl.copy_buffer_sub_data(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, start, target, bytes)
+	gl.bind_buffer(gl.COPY_READ_BUFFER, 0)
+	gl.bind_buffer(gl.COPY_WRITE_BUFFER, 0)
+	compute.barrier(c)
+	return gl.get_error()==gl.NO_ERROR
+}
+
+// On the GPU, from a storage buffer into the first level of an ordinary 2D texture. C++ has checked the row against both sizes.
+// Row: width, height, start, bytes of a row.
+fn to_texture(d: s.Device, c: compute.Compute, from, to: int, row: ptr) -> bool {
+	let why = "GL: rejected storage buffer to RGBA texture copy"
+	if !_between(d, c)||!c.supported||!s.buffer(d, from)||!s.texture(d, to) { return s.refuse(d, why) }
+	let t = d.textures[to-1]
+	let bytes = s.pixel_bytes(t.format)
+	if t.renderbuffer||t.compressed||t.attachable||t.storage||t.compare||t.target!=gl.TEXTURE_2D||t.levels!=1||t.samples!=1 {
+		return s.refuse(d, why)
+	}
+	if t.format!=s.RGBA8&&t.format!=s.RGBA8_SRGB&&t.format!=s.RGBA16F&&t.format!=s.RGBA32F { return s.refuse(d, why) }
+	s.drain(d)
+	compute.barrier(c)
+	s.forget_units(d)
+	let texture = s.query(d, gl.TEXTURE_BINDING_2D)
+	let unpack = s.query(d, gl.PIXEL_UNPACK_BUFFER_BINDING)
+	let alignment = s.query(d, gl.UNPACK_ALIGNMENT)
+	let length = s.query(d, gl.UNPACK_ROW_LENGTH)
+	gl.bind_buffer(gl.PIXEL_UNPACK_BUFFER, d.buffers[from-1].id)
+	gl.bind_texture(gl.TEXTURE_2D, t.id)
+	gl.pixel_storei(gl.UNPACK_ALIGNMENT, 4)
+	gl.pixel_storei(gl.UNPACK_ROW_LENGTH, int(s.at(row, 3)/bytes))
+	let place = gl.offset(gl.null(), s.at(row, 2)) // a place in the bound buffer
+	gl.tex_sub_image_2d(gl.TEXTURE_2D, 0, 0, 0, s.int_at(row, 0), s.int_at(row, 1), gl.RGBA, s.external_type(t.format), place)
+	gl.pixel_storei(gl.UNPACK_ROW_LENGTH, length)
+	gl.pixel_storei(gl.UNPACK_ALIGNMENT, alignment)
+	gl.bind_texture(gl.TEXTURE_2D, texture)
+	gl.bind_buffer(gl.PIXEL_UNPACK_BUFFER, unpack)
+	return gl.get_error()==gl.NO_ERROR ? true : s.refuse(d, "GL: storage buffer to texture copy failed")
+}
+
+// Outside frames, for checks: it may wait.
+fn read_now(d: s.Device, c: compute.Compute, id: int, to: ptr, bytes: long) -> bool {
+	if d.in_frame||d.pass.open||c.active!=0||!d.healthy||!c.supported||!s.buffer(d, id)||gl.is_null(to)||bytes<=0||bytes>d.buffers[id-1].size {
+		return false
+	}
+	s.drain(d)
+	compute.barrier(c)
+	gl.bind_buffer(gl.COPY_READ_BUFFER, d.buffers[id-1].id)
+	let from = gl.map_buffer_range(gl.COPY_READ_BUFFER, 0, bytes, gl.MAP_READ_BIT)
+	var ok = !gl.is_null(from)
+	if ok {
+		gl.copy_mem(to, from, bytes)
+		ok = gl.unmap_buffer(gl.COPY_READ_BUFFER)
+	}
+	gl.bind_buffer(gl.COPY_READ_BUFFER, 0)
+	return ok&&gl.get_error()==gl.NO_ERROR
+}

@@ -29,6 +29,7 @@ use card_game
 use card_library
 use card_stack
 use carrying
+use chronos
 use city_politics
 use climate
 use cloth
@@ -40,6 +41,7 @@ use disasters
 use door_moves
 use duels
 use ecology
+use ecs
 use face_rig
 use factory
 use feeds
@@ -60,6 +62,8 @@ use house_surface
 use house_told
 use items as gear_items
 use json
+use last_field
+use last_table
 use life_body
 use lightning
 use lipsync
@@ -87,11 +91,13 @@ use neural_walk
 use oaths
 use objectives
 use offices
+use parallax
 use perks
 use pickups
 use pipes
 use plans as next_plans
 use platforms
+use portals
 use pose
 use pose_change
 use pose_other
@@ -114,27 +120,35 @@ use quests
 use quick_events
 use race
 use race_driver
+use race_session
 use rails
 use real
 use recipe_file
 use reflect
 use relations
+use rewind
 use rhythm
 use road_grip
 use room_run
 use root_motion
 use ropes
 use rubble
+use rule_reader
 use rumours
 use scene_file
 use scene_rules
 use scene_runs
+use secret_rules
 use senses
 use settlement
 use settlement_bot
 use settlement_files
+use shatter
+use shatter_fall
+use shatter_loads
 use shots
 use showers
+use sign_glyphs
 use small_talk
 use snow
 use snow_tracks
@@ -171,6 +185,12 @@ use vehicle
 use vehicle_harm
 use vehicle_seats
 use volume
+use voxel_faces
+use voxel_files
+use voxel_light
+use voxel_maker
+use voxel_ticks
+use voxel_ways
 use weather
 use whereabouts
 use whole_curve
@@ -889,24 +909,6 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 	return neural_plan.row(neural_plan.plan(neural_model.model_of(model), s, number)?)
 }
 
-// Pictures and files of examples for networks: neural_picture.fdg for engine/neural/NeuralImage.cpp, neural_examples.fdg for NeuralDataset.cpp.
-@export(nemi_fdg_net_picture_take) fn net_picture_take(x: [f32], pixels: [u8], wide, high, left, top, side: int) { neural_picture.take(x, pixels, wide, high, left, top, side) }
-@export(nemi_fdg_net_picture_put) fn net_picture_put(pixels: [u8], y: [f32], pixels_wide, left, top, part_wide, part_high, side, skip: int) { neural_picture.put(pixels, y, pixels_wide, left, top, part_wide, part_high, side, skip) }
-@export(nemi_fdg_net_picture_resize) fn net_picture_resize(out: [u8], out_wide, out_high: int, pixels: [u8], wide, high: int) { neural_picture.resize(out, out_wide, out_high, pixels, wide, high) }
-@export(nemi_fdg_net_picture_closeness) fn net_picture_closeness(a, b: [u8]) -> f64 = neural_picture.closeness(a, b)
-// Width, height and the first byte of the colours; empty if it is no such file.
-@export(nemi_fdg_net_picture_ppm) fn net_picture_ppm(file: [u8]) -> [int] {
-	if let p = neural_picture.ppm(file) { return [p.wide, p.high, p.from] }
-	return []
-}
-
-@export(nemi_fdg_net_picture_from_ppm) fn net_picture_from_ppm(pixels: [u8], file: [u8], from: int) { neural_picture.from_ppm(pixels, file, from) }
-@export(nemi_fdg_net_picture_to_ppm) fn net_picture_to_ppm(pixels: [u8], wide, high: int) -> [u8] = neural_picture.to_ppm(pixels, wide, high)
-
-@export(nemi_fdg_net_examples_write) fn net_examples_write(words: [u32], seen, done: long) -> [u8] = neural_examples.write(words, seen, done)
-@export(nemi_fdg_net_examples_sizes) fn net_examples_sizes(file: [u8]) -> [long]! = neural_examples.sizes(file)
-@export(nemi_fdg_net_examples_read) fn net_examples_read(words: [u32], file: [u8]) { neural_examples.read(words, file) }
-
 // A block of soft matter that a sphere presses: volume.fdg for engine/cloth/Volume.cpp.
 @export(nemi_fdg_volume_problem) fn volume_problem(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> str = volume.mesh(l, layers, start).problem
 @export(nemi_fdg_volume_points) fn volume_points(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> [f32] = volume.numbers(volume.mesh(l, layers, start).points)
@@ -1458,38 +1460,6 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_capture_around) fn capture_around(points, sure: [f32], least: f32, fewest: int, shape, more: f32, to: [f32]) {
 	capture_picture.around(points, sure, least, fewest, shape, more, to)
 }
-
-// Guided motion: motion_path.fdg and motion_director.fdg for engine/animation/director.
-// Files of motion: engine/animation/fledge/CaptureFiles.cpp and MotionFiles.cpp. Whole structs cross as bytes of `reflect`.
-fn _paper(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
-
-@export(nemi_fdg_capture_file_sets) fn capture_file_sets() -> [u8] = reflect.encode(capture_file.point_sets())
-@export(nemi_fdg_capture_file_joints) fn capture_file_joints(counts, from: [int], points, sure: [f32], basis: capture_file.Basis, to: [f32]) {
-	let lists: [[int]] = []
-	var at = 0
-	for n in counts {
-		push(lists, from[at..at+n])
-		at += n
-	}
-	capture_file.joints(lists, points, sure, basis, to, 0)
-}
-
-@export(nemi_fdg_capture_file_hands) fn capture_file_hands(points, sure: [f32], basis: capture_file.Basis, to: [f32]) { capture_file.hands(points, sure, basis, to, 0) }
-@export(nemi_fdg_capture_file_read) fn capture_file_read(texts: [u8], spots: [game_data.TextSpot], names: [str], wish: [u8]) -> [u8]! = reflect.encode(capture_file.read(_paper(texts, spots), names, reflect.decode(capture_file.Wish, wish)?)?)
-@export(nemi_fdg_capture_file_write) fn capture_file_write(track: [u8], names: [str]) -> str! = capture_file.write(reflect.decode(capture_file.Track, track)?, names)
-@export(nemi_fdg_capture_file_write_hands) fn capture_file_write_hands(hands: [f32]) -> str = capture_file.write_hands(hands)
-@export(nemi_fdg_capture_file_read_face) fn capture_file_read_face(texts: [u8], spots: [game_data.TextSpot], names: [str], rate: f32) -> [u8]! = reflect.encode(capture_file.read_face(_paper(texts, spots), names, rate)?)
-@export(nemi_fdg_capture_file_write_face) fn capture_file_write_face(frames: [f32], names: [str], rate: f32) -> str = capture_file.write_face(frames, names, rate)
-
-@export(nemi_fdg_motion_file_read) fn motion_file_read(texts: [u8], spots: [game_data.TextSpot]) -> [u8]! = reflect.encode(motion_file.read(_paper(texts, spots))?)
-@export(nemi_fdg_motion_file_check) fn motion_file_check(file: [u8]) -> [u8]! = reflect.encode(motion_file.check(reflect.decode(motion_file.File, file)?))
-@export(nemi_fdg_motion_file_write) fn motion_file_write(file: [u8], wishes: str) -> str! = motion_file.write(reflect.decode(motion_file.File, file)?, wishes)
-@export(nemi_fdg_motion_clip_read) fn motion_clip_read(texts: [u8], spots: [game_data.TextSpot], nodes: [str], seconds: f32) -> [u8]! = reflect.encode(motion_clip_file.read(_paper(texts, spots), nodes, seconds)?)
-@export(nemi_fdg_motion_clip_write) fn motion_clip_write(clip: [u8], nodes: [str]) -> str! = motion_clip_file.write(reflect.decode(motion_clip_file.Clip, clip)?, nodes)
-@export(nemi_fdg_motion_maker) fn motion_maker(texts: [u8], spots: [game_data.TextSpot]) -> [u8]! = reflect.encode(motion_clip_file.maker(_paper(texts, spots))?)
-
-@export(nemi_fdg_motion_request) fn motion_request(protocol, provider, sequence, wishes: str, names: [str], parents: [int], numbers: [f32], clips, roles, held: [str]) -> str = motion_clip_file.request(protocol, provider, sequence, wishes, motion_clip_file.Bones { names, parents, numbers, clips }, roles, held)
-@export(nemi_fdg_motion_reply) fn motion_reply(texts: [u8], spots: [game_data.TextSpot], nodes: [str], seconds: f32) -> [u8]! = reflect.encode(motion_clip_file.reply(_paper(texts, spots), nodes, seconds)?)
 
 @export(nemi_fdg_motion_way_measure) fn motion_way_measure(points: [vec3], smooth, closed: bool, to: [f32]) -> bool {
 	return motion_way.measure(points, smooth, closed, to)
@@ -2748,6 +2718,349 @@ fn _quest_rows(l: quests.Log, notes: [long], sizes: [int]) -> [long] {
 @export(nemi_fdg_cutscene_step) fn cutscene_step(state, done, records, markers, people, results, queue, ties: [long], head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Fix], actors: [long], others, others_people: [long], tick: long, orders, order_ties, finished, reached, standing: [long], spots: [real.Fix], arrived, inputs, clock_steps, options: [long]) -> [long] = scene_runs.step(state, scene_runs.Lists { done, records, markers, people, results, queue, ties }, scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, others, others_people, tick, scene_runs.Input { orders, ties: order_ties, finished, markers: reached, standing, spots, arrived, keys: inputs, steps: clock_steps, options })
 @export(nemi_fdg_cutscene_step_float) fn cutscene_step_float(state, done, records, markers, people, results, queue, ties: [long], head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Float], actors: [long], others, others_people: [long], tick: long, orders, order_ties, finished, reached, standing: [long], spots: [real.Float], arrived, inputs, clock_steps, options: [long]) -> [long] = scene_runs.step(state, scene_runs.Lists { done, records, markers, people, results, queue, ties }, scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, others, others_people, tick, scene_runs.Input { orders, ties: order_ties, finished, markers: reached, standing, spots, arrived, keys: inputs, steps: clock_steps, options })
 @export(nemi_fdg_cutscene_read) fn cutscene_read(texts: [u8], spots: [game_data.TextSpot]) -> [long]! = scene_file.read(_sheet(texts, spots))
+@export(nemi_fdg_rules_write) fn rules_write(what: int, exact: bool, row: [long]) -> str = rule_reader.write(what, exact, row)
+
+// Worlds of blocks: voxel_*.fdg for engine/toolkit.
+@export(nemi_fdg_voxel_make) fn voxel_make(settings, lands, ores: [long], x, y, z: int, blocks: [u16]) { voxel_maker.make(voxel_maker.Maker { c: settings, lands, ores }, voxel_maker.Piece { cx: long(x), cy: long(y), cz: long(z), blocks }) }
+@export(nemi_fdg_voxel_height) fn voxel_height(settings, lands: [long], x, z: long) -> long = voxel_maker.height(voxel_maker.Maker { c: settings, lands, ores: [] }, x, z)
+@export(nemi_fdg_voxel_land) fn voxel_land(settings, lands: [long], x, z: long) -> int = voxel_maker.land(voxel_maker.Maker { c: settings, lands, ores: [] }, x, z)
+@export(nemi_fdg_voxel_cave) fn voxel_cave(settings: [long], x, y, z, ground: long) -> bool = voxel_maker.cave(voxel_maker.Maker { c: settings, lands: [], ores: [] }, x, y, z, ground)
+@export(nemi_fdg_voxel_wrong) fn voxel_wrong(settings, lands, ores: [long], blocks: long) -> str = voxel_maker.wrong(voxel_maker.Maker { c: settings, lands, ores }, blocks)
+@export(nemi_fdg_voxel_noise) fn voxel_noise(seed, x, y, z, scale, salt: long) -> long = voxel_maker.noise(seed, x, y, z, scale, salt)
+@export(nemi_fdg_voxel_light) fn voxel_lighting(opacity, emission: [u8], highest: int, piece: bool, x, y, z: int, find: fn(int, int, int) -> ptr, tell: fn(int, int, int) -> bool) -> long {
+	let w = voxel_light.world(opacity, emission, highest, find)
+	if piece { voxel_light.arrive(w, x, y, z) } else { voxel_light.change(w, x, y, z) }
+	return voxel_light.done(w, tell)
+}
+@export(nemi_fdg_voxel_faces) fn voxel_picture(blocks: [u16], carried, light: [u8], there: [bool], kinds: [int], merge, shade, smooth, closed: bool, counts: [int]) -> [voxel_faces.VoxelCorner] = voxel_faces.faces(voxel_faces.Room { blocks, carried, light, there, kinds, merge, shade, smooth, closed }, counts)
+@export(nemi_fdg_voxel_triangles) fn voxel_triangles(corners: [voxel_faces.VoxelCorner]) -> [u32] = voxel_faces.triangles(corners)
+@export(nemi_fdg_voxel_sorted) fn voxel_sorted(corners: [voxel_faces.VoxelCorner], list: [u32], x, y, z: f32) -> [u32] = voxel_faces.sorted(corners, list, x, y, z)
+@export(nemi_fdg_voxel_pack) fn voxel_pack(blocks: [u16], carried: [u8], version: long) -> [u8] = voxel_files.pack(blocks, carried, version)
+@export(nemi_fdg_voxel_unpack) fn voxel_unpack(bytes: [u8], known: long, blocks: [u16], carried: [u8]) -> long = voxel_files.unpack(bytes, 0, len(bytes), known, blocks, carried)
+@export(nemi_fdg_voxel_count) fn voxel_count(blocks: [u16]) -> int = voxel_files.count(blocks)
+@export(nemi_fdg_voxel_pack_region) fn voxel_pack_region(places, ends: [int], bytes: [u8]) -> [u8] = voxel_files.pack_region(places, ends, bytes)
+@export(nemi_fdg_voxel_unpack_region) fn voxel_unpack_region(bytes: [u8], known, most: long) -> [int]? = voxel_files.unpack_region(bytes, known, most)
+@export(nemi_fdg_voxel_turn) fn voxel_turn(kinds, meets: [int], wait: int, what: fn(int, int, int) -> int, set: fn(int, int, int, int, int) -> bool, later: fn(int, int, int, int) -> bool, x, y, z: int) { voxel_ticks.turn(voxel_ticks.Work { kinds, meets, fall_wait: wait, what, set, later }, voxel_ticks.Spot { x, y, z }) }
+@export(nemi_fdg_voxel_notify) fn voxel_notify(kinds, meets: [int], wait: int, what: fn(int, int, int) -> int, set: fn(int, int, int, int, int) -> bool, later: fn(int, int, int, int) -> bool, x, y, z: int) { voxel_ticks.notify(voxel_ticks.Work { kinds, meets, fall_wait: wait, what, set, later }, voxel_ticks.Spot { x, y, z }) }
+@export(nemi_fdg_voxel_grow) fn voxel_grow(kinds, meets: [int], wait: int, what: fn(int, int, int) -> int, set: fn(int, int, int, int, int) -> bool, later: fn(int, int, int, int) -> bool, x, y, z, times: int, state: [long]) { voxel_ticks.grow(voxel_ticks.Work { kinds, meets, fall_wait: wait, what, set, later }, x, y, z, times, state) }
+@export(nemi_fdg_voxel_line) fn voxel_line(from, by: [real.Fix], most: int, stops: fn(int, int, int) -> bool, out: [int], t: [real.Fix]) -> bool = _voxel_line(from, by, most, stops, out, t)
+@export(nemi_fdg_voxel_blocked) fn voxel_blocked(box: [real.Fix], solid: fn(int, int, int) -> bool) -> bool = voxel_ways.blocked(box, solid)
+@export(nemi_fdg_voxel_go) fn voxel_go(box, by: [real.Fix], longest: real.Fix, solid: fn(int, int, int) -> bool) -> int = voxel_ways.go(box, by, longest, solid)
+@export(nemi_fdg_voxel_line_float) fn voxel_line_float(from, by: [real.Float], most: int, stops: fn(int, int, int) -> bool, out: [int], t: [real.Float]) -> bool = _voxel_line(from, by, most, stops, out, t)
+@export(nemi_fdg_voxel_blocked_float) fn voxel_blocked_float(box: [real.Float], solid: fn(int, int, int) -> bool) -> bool = voxel_ways.blocked(box, solid)
+@export(nemi_fdg_voxel_go_float) fn voxel_go_float(box, by: [real.Float], longest: real.Float, solid: fn(int, int, int) -> bool) -> int = voxel_ways.go(box, by, longest, solid)
+fn _voxel_line[T: real.Real](from, by: [T], most: int, stops: fn(int, int, int) -> bool, out: [int], t: [T]) -> bool {
+	let m = voxel_ways.line(from, by, most, stops)
+	let all = [m.x, m.y, m.z, m.bx, m.by, m.bz, m.side]
+	for i in 0..len(all) { out[i] = all[i] }
+	t[0] = m.t
+	return m.met
+}
+
+// Last one standing: last_*.fdg for engine/mechanics/laststanding.
+@export(nemi_fdg_last_open) fn last_open(m, players, teams, lines: [long], tick: long, count: [int]) -> bool {
+	let t = last_table.Table { m, players, teams, lines, count: 0, knocks: false, finish: false, friends: false }
+	let done = last_table.begin(t, tick)
+	count[0] = t.count
+	return done
+}
+@export(nemi_fdg_last_report) fn last_report(what, laws: int, m, players, teams, lines, who: [long], with, tick: long, count: [int]) -> bool {
+	let t = last_table.Table { m, players, teams, lines, count: 0, knocks: laws&1!=0, finish: laws&2!=0, friends: laws&4!=0 }
+	let done = what==0 ? last_table.down(t, who[0], who[1], with, tick) : what==1 ? last_table.out(t, who, with, tick) : what==2 ? last_table.help(t, who[0], who[1], tick) : last_table.hurt(t, who[0], who[1], with, tick)
+	count[0] = t.count
+	return done
+}
+@export(nemi_fdg_last_sound) fn last_sound(m, players, teams: [long]) -> bool = last_table.sound(m, players, teams)
+@export(nemi_fdg_last_ranking) fn last_ranking(teams: [long]) -> [long] = last_table.ranking(teams)
+@export(nemi_fdg_last_room) fn last_room(d, s: [long], people, tick: long) -> int = last_table.room(d, s, people, tick)
+@export(nemi_fdg_last_room_sound) fn last_room_sound(d, s: [long]) -> bool = (len(d)==0||last_table.sound_room(d))&&(len(s)==0||last_table.sound_room_state(s))
+@export(nemi_fdg_last_zone) fn last_zone(d: [long], r: [real.Fix], s: [long], c: [real.Fix], tick: long, events: [int], circles: [real.Fix]) -> int = last_field.zone(d, r, s, c, tick, events, circles)
+@export(nemi_fdg_last_zone_now) fn last_zone_now(stage, since: long, begun: bool, shrink, tick: long, first, c, out: [real.Fix]) { last_field.zone_now(stage, since, begun, shrink, tick, first, c, out) }
+@export(nemi_fdg_last_fire) fn last_fire(d: [long], r: [real.Fix], s: [long], place, safe: [real.Fix], tick: long, events: [int], circles: [real.Fix]) -> int = last_field.fire(d, r, s, place, safe, tick, events, circles)
+@export(nemi_fdg_last_crates) fn last_crates(d: [long], r: [real.Fix], s, falling: [long], places: [real.Fix], count: int, area: [real.Fix], tick: long, news: [int]) -> int = last_field.crates(d, r, s, falling, places, count, area, tick, news)
+@export(nemi_fdg_last_crate_height) fn last_crate_height(high: real.Fix, told, lands, tick: long, ground: real.Fix) -> real.Fix = last_field.crate_height(high, told, lands, tick, ground)
+@export(nemi_fdg_last_plan) fn last_plan(r: [real.Fix], door: long, bounds: [real.Fix], stream: [long], start: long, way: [real.Fix]) -> long = last_field.plan_flight(r, door, bounds, stream, start, way)
+@export(nemi_fdg_last_flight) fn last_flight(start, takes: long, way: [real.Fix], tick: long, out, speed: [real.Fix]) {
+	last_field.flight_at(start, takes, way, tick, out)
+	last_field.flight_speed(takes, way, speed)
+}
+@export(nemi_fdg_last_jump) fn last_jump(r: [real.Fix], delay: long, flight: [real.Fix], door, start, takes: long, way: [real.Fix], s: [long], p: [real.Fix], x, z: real.Fix, does: int, ground: real.Fix, tick: long) -> int = last_field.jump(r, delay, flight, door, start, takes, way, s, p, x, z, does, ground, tick)
+@export(nemi_fdg_last_field_sound) fn last_field_sound(what: int, d: [long], r: [real.Fix]) -> bool = _last_sound(what, d, r)
+@export(nemi_fdg_last_inside) fn last_inside(x, z, radius, px, pz: real.Fix) -> bool = last_field.inside(x, z, radius, px, pz)
+@export(nemi_fdg_last_beyond) fn last_beyond(x, z, radius, px, pz: real.Fix) -> real.Fix = last_field.beyond(x, z, radius, px, pz)
+@export(nemi_fdg_last_zone_float) fn last_zone_float(d: [long], r: [real.Float], s: [long], c: [real.Float], tick: long, events: [int], circles: [real.Float]) -> int = last_field.zone(d, r, s, c, tick, events, circles)
+@export(nemi_fdg_last_zone_now_float) fn last_zone_now_float(stage, since: long, begun: bool, shrink, tick: long, first, c, out: [real.Float]) { last_field.zone_now(stage, since, begun, shrink, tick, first, c, out) }
+@export(nemi_fdg_last_fire_float) fn last_fire_float(d: [long], r: [real.Float], s: [long], place, safe: [real.Float], tick: long, events: [int], circles: [real.Float]) -> int = last_field.fire(d, r, s, place, safe, tick, events, circles)
+@export(nemi_fdg_last_crates_float) fn last_crates_float(d: [long], r: [real.Float], s, falling: [long], places: [real.Float], count: int, area: [real.Float], tick: long, news: [int]) -> int = last_field.crates(d, r, s, falling, places, count, area, tick, news)
+@export(nemi_fdg_last_crate_height_float) fn last_crate_height_float(high: real.Float, told, lands, tick: long, ground: real.Float) -> real.Float = last_field.crate_height(high, told, lands, tick, ground)
+@export(nemi_fdg_last_plan_float) fn last_plan_float(r: [real.Float], door: long, bounds: [real.Float], stream: [long], start: long, way: [real.Float]) -> long = last_field.plan_flight(r, door, bounds, stream, start, way)
+@export(nemi_fdg_last_flight_float) fn last_flight_float(start, takes: long, way: [real.Float], tick: long, out, speed: [real.Float]) {
+	last_field.flight_at(start, takes, way, tick, out)
+	last_field.flight_speed(takes, way, speed)
+}
+@export(nemi_fdg_last_jump_float) fn last_jump_float(r: [real.Float], delay: long, flight: [real.Float], door, start, takes: long, way: [real.Float], s: [long], p: [real.Float], x, z: real.Float, does: int, ground: real.Float, tick: long) -> int = last_field.jump(r, delay, flight, door, start, takes, way, s, p, x, z, does, ground, tick)
+@export(nemi_fdg_last_field_sound_float) fn last_field_sound_float(what: int, d: [long], r: [real.Float]) -> bool = _last_sound(what, d, r)
+@export(nemi_fdg_last_inside_float) fn last_inside_float(x, z, radius, px, pz: real.Float) -> bool = last_field.inside(x, z, radius, px, pz)
+@export(nemi_fdg_last_beyond_float) fn last_beyond_float(x, z, radius, px, pz: real.Float) -> real.Float = last_field.beyond(x, z, radius, px, pz)
+fn _last_sound[T: real.Real](what: int, d: [long], r: [T]) -> bool {
+	if what==0 { return last_field.sound_bounds(r, 0) }
+	if what==1 { return last_field.sound_circle(r, 0) }
+	if what==2 { return last_field.sound_zone(d, r) }
+	if what==3 { return last_field.sound_zone_state(d, r) }
+	if what==4 { return last_field.sound_fire(d, r) }
+	if what==5 { return last_field.sound_fire_state(d, r) }
+	if what==6 { return last_field.sound_crates(d, r) }
+	if what==7 { return last_field.sound_crates_state(d, d[5..], r, (len(d)-5)/last_field.CRATE) }
+	if what==8 { return last_field.sound_flight_rules(r, d[0]) }
+	if what==9 { return last_field.sound_flight(d[2]!=0, d[0], d[1], r) }
+	if what==10 { return last_field.sound_jump(r, d[0]) }
+	return last_field.sound_jumper(d, r)
+}
+
+// Hidden zones and decisions made at once: secret_rules.fdg for nemilib/mechanics/SecretState.h.
+@export(nemi_fdg_secret_sees) fn secret_sees(kind: int, owner: long, seats: [int], seat: int) -> bool = secret_rules.sees(kind, owner, seats, seat)
+@export(nemi_fdg_secret_shown) fn secret_shown(was: int, was_owner: long, was_seats: [int], kind: int, owner: long, list, seats: [int], out: [bool]) { secret_rules.shown(was, was_owner, was_seats, kind, owner, list, seats, out) }
+@export(nemi_fdg_secret_handle) fn secret_handle(key, zone, epoch, thing: long, seat: int) -> long = secret_rules.handle(key, zone, epoch, thing, seat)
+@export(nemi_fdg_secret_shuffle) fn secret_shuffle(things: [long], seed: long) { secret_rules.shuffle(things, seed) }
+@export(nemi_fdg_secret_find) fn secret_find(things: [long], key, zone, epoch: long, seat: int, wanted: long) -> int = secret_rules.find(things, key, zone, epoch, seat, wanted)
+@export(nemi_fdg_secret_salt) fn secret_salt(key, zone, epoch, version: long) -> [u8] = secret_rules.salt(key, zone, epoch, version)
+@export(nemi_fdg_secret_sealed) fn secret_sealed(zone, epoch, version: long, things: [long], with: [u8]) -> [u8] = secret_rules.sealed(zone, epoch, version, things, with)
+@export(nemi_fdg_secret_decision) fn secret_decision(round: long, seat: int, value: long, with: [u8]) -> [u8] = secret_rules.decision(round, seat, value, with)
+@export(nemi_fdg_secret_short_decision) fn secret_short_decision(value, with: long) -> long = secret_rules.short_decision(value, with)
+@export(nemi_fdg_secret_view) fn secret_view(zones: [long], seats: [int], things: [long], key, version: long, seat: int, seals: [u8]) -> [long] = secret_rules.view(zones, seats, things, key, version, seat, seals)
+@export(nemi_fdg_secret_sound) fn secret_sound(known, lists, things, places: [long]) -> bool = secret_rules.sound(known, lists, things, places)
+@export(nemi_fdg_secret_may) fn secret_may(show: bool, seats, sent, open: [int], over: bool, seat: int) -> bool = show ? secret_rules.may_show(seats, sent, open, over, seat) : secret_rules.may_send(seats, sent, over, seat)
+@export(nemi_fdg_secret_decided) fn secret_decided(seats, open: [int], values: [long], over: bool, end, tick, missing: long, out: [long]) -> bool = secret_rules.decided(seats, open, values, over, end, tick, missing, out)
+@export(nemi_fdg_secret_sound_round) fn secret_sound_round(seats, sent, open: [int]) -> bool = secret_rules.sound_round(seats, sent, open)
+
+// A race from the start to the results: race_session.fdg for engine/mechanics/RaceSession.h.
+@export(nemi_fdg_race_session_sound_rules) fn race_session_sound_rules(c: [long]) -> bool = race_session.sound_rules(c)
+@export(nemi_fdg_race_session_sound) fn race_session_sound(s, racers, bots, places: [long]) -> bool = race_session.sound(s, racers, bots, places)
+@export(nemi_fdg_race_session_start) fn race_session_start(c, racers: [long], bots, line: bool, tick: long) -> [long] = race_session.start(c, racers, bots, line, tick)
+@export(nemi_fdg_race_session_begin) fn race_session_begin(s: [long], tick: long) -> int = race_session.begin(s, tick)
+@export(nemi_fdg_race_session_finish) fn race_session_finish(c, s: [long], tick: long, came, all: bool) -> bool = race_session.finish(c, s, tick, came, all)
+@export(nemi_fdg_race_session_shown_lap) fn race_session_shown_lap(lap: long, finished: bool, laps: long) -> long = race_session.shown_lap(lap, finished, laps)
+@export(nemi_fdg_race_session_pedals) fn race_session_pedals(s, racers: [long], finished: [bool], bots, who: [long], at: [real.Fix], tick: long, out: [int]) -> bool {
+	return race_session.pedals(s, racers, finished, bots, who, at, tick, out)
+}
+@export(nemi_fdg_race_session_pedals_float) fn race_session_pedals_float(s, racers: [long], finished: [bool], bots, who: [long], at: [real.Float], tick: long, out: [int]) -> bool {
+	return race_session.pedals(s, racers, finished, bots, who, at, tick, out)
+}
+
+// Doors that lead into one another and seams, turning time back, a thing as large as it looks, doubles, signs that are learned: portals.fdg, rewind.fdg, parallax.fdg, chronos.fdg, sign_glyphs.fdg.
+@export(nemi_fdg_portals_sound) fn portals_sound(words: [long], numbers: [real.Fix]) -> bool = portals.sound(portals.Doors { words, numbers })
+@export(nemi_fdg_portals_sound_float) fn portals_sound_float(words: [long], numbers: [real.Float]) -> bool = portals.sound(portals.Doors { words, numbers })
+@export(nemi_fdg_portals_sound_door) fn portals_sound_door(words: [long], numbers: [real.Fix]) -> bool = portals.sound_door(portals.Doors { words, numbers }, 0)
+@export(nemi_fdg_portals_sound_door_float) fn portals_sound_door_float(words: [long], numbers: [real.Float]) -> bool = portals.sound_door(portals.Doors { words, numbers }, 0)
+@export(nemi_fdg_portals_into) fn portals_into(n, v: [real.Fix]) { handling.put(v, 0, portals.into(n, 0, handling.at(v, 0))) }
+@export(nemi_fdg_portals_into_float) fn portals_into_float(n, v: [real.Float]) { handling.put(v, 0, portals.into(n, 0, handling.at(v, 0))) }
+@export(nemi_fdg_portals_out_of) fn portals_out_of(n, v: [real.Fix]) { handling.put(v, 0, portals.out_of(n, 0, handling.at(v, 0))) }
+@export(nemi_fdg_portals_out_of_float) fn portals_out_of_float(n, v: [real.Float]) { handling.put(v, 0, portals.out_of(n, 0, handling.at(v, 0))) }
+@export(nemi_fdg_portals_turned) fn portals_turned(n, v: [real.Fix]) { handling.put(v, 0, portals.turned(n, 0, 1, handling.at(v, 0))) }
+@export(nemi_fdg_portals_turned_float) fn portals_turned_float(n, v: [real.Float]) { handling.put(v, 0, portals.turned(n, 0, 1, handling.at(v, 0))) }
+@export(nemi_fdg_portals_moved) fn portals_moved(n, v: [real.Fix]) { handling.put(v, 0, portals.moved(n, 0, 1, handling.at(v, 0))) }
+@export(nemi_fdg_portals_moved_float) fn portals_moved_float(n, v: [real.Float]) { handling.put(v, 0, portals.moved(n, 0, 1, handling.at(v, 0))) }
+@export(nemi_fdg_portals_hit) fn portals_hit(n, ends: [real.Fix]) -> bool {
+	if let place = portals.hit(n, 0, handling.at(ends, 0), handling.at(ends, 3)) {
+		handling.put(ends, 0, place)
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_portals_hit_float) fn portals_hit_float(n, ends: [real.Float]) -> bool {
+	if let place = portals.hit(n, 0, handling.at(ends, 0), handling.at(ends, 3)) {
+		handling.put(ends, 0, place)
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_portals_cross) fn portals_cross(words: [long], numbers: [real.Fix], last, tick, pause: long, ids: [long], before, now: [real.Fix], waits: [long], waiting: int, through: [int], after: [real.Fix], told: [int]) -> int = portals.cross(portals.Doors { words, numbers }, last, tick, pause, ids, before, now, waits, waiting, through, after, told)
+@export(nemi_fdg_portals_cross_float) fn portals_cross_float(words: [long], numbers: [real.Float], last, tick, pause: long, ids: [long], before, now: [real.Float], waits: [long], waiting: int, through: [int], after: [real.Float], told: [int]) -> int = portals.cross(portals.Doors { words, numbers }, last, tick, pause, ids, before, now, waits, waiting, through, after, told)
+@export(nemi_fdg_portals_beyond) fn portals_beyond(words: [long], numbers, at: [real.Fix]) -> bool {
+	if let p = portals.beyond(portals.Doors { words, numbers }, handling.at(at, 0)) {
+		handling.put(at, 0, p.seen)
+		handling.put(at, 3, p.world)
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_portals_beyond_float) fn portals_beyond_float(words: [long], numbers, at: [real.Float]) -> bool {
+	if let p = portals.beyond(portals.Doors { words, numbers }, handling.at(at, 0)) {
+		handling.put(at, 0, p.seen)
+		handling.put(at, 3, p.world)
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_portals_pass) fn portals_pass(words: [long], numbers, body: [real.Fix], kind: int, tick: long, spent: [long], ask_world: bool, ask: [real.Fix], loaded: fn(int) -> bool) -> bool = portals.pass(portals.Doors { words, numbers }, body, kind, tick, spent, ask_world, portals.Around { ask, loaded })
+@export(nemi_fdg_portals_pass_float) fn portals_pass_float(words: [long], numbers, body: [real.Float], kind: int, tick: long, spent: [long], ask_world: bool, ask: [real.Float], loaded: fn(int) -> bool) -> bool = portals.pass(portals.Doors { words, numbers }, body, kind, tick, spent, ask_world, portals.Around { ask, loaded })
+@export(nemi_fdg_portals_way) fn portals_way(words: [long], numbers: [real.Fix], link: [long], costs, ends, ask: [real.Fix], loaded: fn(int) -> bool) -> bool = portals.way(portals.Doors { words, numbers }, link, costs, ends, portals.Around { ask, loaded })
+@export(nemi_fdg_portals_way_float) fn portals_way_float(words: [long], numbers: [real.Float], link: [long], costs, ends, ask: [real.Float], loaded: fn(int) -> bool) -> bool = portals.way(portals.Doors { words, numbers }, link, costs, ends, portals.Around { ask, loaded })
+@export(nemi_fdg_portals_seen) fn portals_seen(words: [long], numbers, at, ends, ask: [real.Fix], loaded: fn(int) -> bool) -> bool {
+	if let p = portals.seen(portals.Doors { words, numbers }, handling.at(at, 0), ends, portals.Around { ask, loaded }) {
+		handling.put(at, 0, p.seen)
+		handling.put(at, 3, p.world)
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_portals_seen_float) fn portals_seen_float(words: [long], numbers, at, ends, ask: [real.Float], loaded: fn(int) -> bool) -> bool {
+	if let p = portals.seen(portals.Doors { words, numbers }, handling.at(at, 0), ends, portals.Around { ask, loaded }) {
+		handling.put(at, 0, p.seen)
+		handling.put(at, 3, p.world)
+		return true
+	}
+	return false
+}
+@export(nemi_fdg_parallax_sound_view) fn parallax_sound_view(n: [real.Fix]) -> bool = parallax.sound_view(n, 0)
+@export(nemi_fdg_parallax_sound_view_float) fn parallax_sound_view_float(n: [real.Float]) -> bool = parallax.sound_view(n, 0)
+@export(nemi_fdg_parallax_sound_limits) fn parallax_sound_limits(n: [real.Fix]) -> bool = parallax.sound_limits(n, 0)
+@export(nemi_fdg_parallax_sound_limits_float) fn parallax_sound_limits_float(n: [real.Float]) -> bool = parallax.sound_limits(n, 0)
+@export(nemi_fdg_parallax_preview) fn parallax_preview(words: [long], numbers: [real.Fix], id: long, n, out: [real.Fix]) -> bool = parallax.preview(carrying.Things { words, numbers }, id, n, out)
+@export(nemi_fdg_parallax_preview_float) fn parallax_preview_float(words: [long], numbers: [real.Float], id: long, n, out: [real.Float]) -> bool = parallax.preview(carrying.Things { words, numbers }, id, n, out)
+@export(nemi_fdg_parallax_review) fn parallax_review(words: [long], numbers: [real.Fix], id: long, n, out: [real.Fix], gap: real.Fix, ask: [real.Fix], look: fn(int) -> long, told: [long]) -> int {
+	let v = parallax.review(carrying.Things { words, numbers }, id, n, out, gap, ask, look)
+	told[0] = v.support
+	return v.reason
+}
+@export(nemi_fdg_parallax_review_float) fn parallax_review_float(words: [long], numbers: [real.Float], id: long, n, out: [real.Float], gap: real.Float, ask: [real.Float], look: fn(int) -> long, told: [long]) -> int {
+	let v = parallax.review(carrying.Things { words, numbers }, id, n, out, gap, ask, look)
+	told[0] = v.support
+	return v.reason
+}
+@export(nemi_fdg_parallax_denser) fn parallax_denser(words: [long], numbers: [real.Fix], scale: real.Fix) -> bool = parallax.denser(carrying.Things { words, numbers }, scale)
+@export(nemi_fdg_parallax_denser_float) fn parallax_denser_float(words: [long], numbers: [real.Float], scale: real.Float) -> bool = parallax.denser(carrying.Things { words, numbers }, scale)
+@export(nemi_fdg_chronos_sound_frames) fn chronos_sound_frames(frames: [long], numbers: [real.Fix]) -> bool = chronos.sound_frames(frames, numbers)
+@export(nemi_fdg_chronos_sound_frames_float) fn chronos_sound_frames_float(frames: [long], numbers: [real.Float]) -> bool = chronos.sound_frames(frames, numbers)
+@export(nemi_fdg_rewind_sound_rules) fn rewind_sound_rules(c: [long]) -> bool = rewind.sound_rules(c)
+@export(nemi_fdg_rewind_record) fn rewind_record(c, s: [long], tick, size: long) -> bool = rewind.record(c, s, tick, size)
+@export(nemi_fdg_rewind_drops) fn rewind_drops(c, s: [long], oldest, size: long) -> bool = rewind.drops(c, s, oldest, size)
+@export(nemi_fdg_rewind_back) fn rewind_back(s: [long], to: long) -> long = rewind.back(s, to)
+@export(nemi_fdg_rewind_write) fn rewind_write(w: [long], out: [u8]) { rewind.write(w, out) }
+@export(nemi_fdg_rewind_read) fn rewind_read(from: [u8], w: [long]) -> bool = rewind.read(from, w)
+@export(nemi_fdg_rewind_sound_history) fn rewind_sound_history(window: long, s: [long], many: int, first, newest: long) -> bool = rewind.sound_history(window, s, many, first, newest)
+@export(nemi_fdg_rewind_in_window) fn rewind_in_window(window, sample, now: long) -> bool = rewind.in_window(window, sample, now)
+@export(nemi_fdg_rewind_restores) fn rewind_restores(facts, debris: [long], ask: fn(int, int) -> bool, told: [int]) -> int {
+	let v = rewind.restores(facts, debris, ask)
+	told[0] = v.debris
+	return v.reason
+}
+@export(nemi_fdg_chronos_shaped) fn chronos_shaped(c: [long]) -> bool = chronos.shaped(c)
+@export(nemi_fdg_chronos_records) fn chronos_records(c: [long], tick: long) -> bool = chronos.records(c, tick)
+@export(nemi_fdg_chronos_place) fn chronos_place(c: [long]) -> int = chronos.place(c)
+@export(nemi_fdg_chronos_starts) fn chronos_starts(c: [long], actor, tick: long) -> bool = chronos.starts(c, actor, tick)
+@export(nemi_fdg_chronos_next) fn chronos_next(c: [long], tick: long) -> int = chronos.next(c, tick)
+@export(nemi_fdg_chronos_aims) fn chronos_aims(c: [long], to: long) -> long = chronos.aims(c, to)
+@export(nemi_fdg_chronos_doubles) fn chronos_doubles(c: [long], source, player, rate, tick, limit: long) -> long = chronos.doubles(c, source, player, rate, tick, limit)
+@export(nemi_fdg_chronos_over) fn chronos_over(c: [long], rate, tick: long) -> bool = chronos.over(c, rate, tick)
+@export(nemi_fdg_glyphs_sound) fn glyphs_sound(book, words: [int], heard: bool) -> bool = sign_glyphs.sound(book, words, heard)
+@export(nemi_fdg_glyphs_observe) fn glyphs_observe(book, words: [int], sign, context: int) -> bool = sign_glyphs.observe(book, words, sign, context)
+@export(nemi_fdg_glyphs_meaning) fn glyphs_meaning(book: [int], sign: int) -> int = sign_glyphs.meaning(book, sign)
+@export(nemi_fdg_glyphs_learn) fn glyphs_learn(book: [int], sign, what: int) { sign_glyphs.learn(book, sign, what) }
+@export(nemi_fdg_glyphs_says) fn glyphs_says(words: [int], verb_sign, object_sign, verb, object: int) -> bool = sign_glyphs.says(words, verb_sign, object_sign, verb, object)
+@export(nemi_fdg_glyphs_reads) fn glyphs_reads(book: [int], verb_sign, object_sign, verb, object: int) -> bool = sign_glyphs.reads(book, verb_sign, object_sign, verb, object)
+@export(nemi_fdg_glyphs_sound_saved) fn glyphs_sound_saved(book: [int], heard: bool) -> bool = sign_glyphs.sound_saved(book, heard)
+
+// Things that break into pieces: shatter.fdg, shatter_loads.fdg and shatter_fall.fdg for engine/destruction/Destruction.h.
+@export(nemi_fdg_shatter_make) fn shatter_make(gens: [int], alive: [u8], chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], things: [int], made: [shatter.ShatterChunk], box: [real.Fix], most: long) -> bool = shatter.make(ecs.Living { gens, alive }, ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, things, made, box, most)
+@export(nemi_fdg_shatter_make_float) fn shatter_make_float(gens: [int], alive: [u8], chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], things: [int], made: [shatter.ShatterChunk], box: [real.Float], most: long) -> bool = shatter.make(ecs.Living { gens, alive }, ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, things, made, box, most)
+@export(nemi_fdg_shatter_takes_blast) fn shatter_takes_blast(asked: [long], numbers: [real.Fix], last: u64, hits: [shatter.ShatterHit], words: [long]) -> bool = shatter.takes_blast(asked, numbers, last, hits, words)
+@export(nemi_fdg_shatter_takes_blast_float) fn shatter_takes_blast_float(asked: [long], numbers: [real.Float], last: u64, hits: [shatter.ShatterHit], words: [long]) -> bool = shatter.takes_blast(asked, numbers, last, hits, words)
+@export(nemi_fdg_shatter_small) fn shatter_small(v: real.Fix) -> int? = shatter.small(v)
+@export(nemi_fdg_shatter_small_float) fn shatter_small_float(v: real.Float) -> int? = shatter.small(v)
+@export(nemi_fdg_shatter_strike) fn shatter_strike(chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], boxes: [real.Fix], member_slot: [int], members: [shatter.ShatterMember], note_slot: [int], notes: [shatter.ShatterNote], hits: [shatter.ShatterHit], words: [long], blasts: [real.Fix], tick: long) -> [shatter.ShatterBlow] = shatter.strike(shatter.Chunks { rows: ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, boxes, members: ecs.Column { slot: member_slot, owner: [], data: members } }, ecs.Column { slot: note_slot, owner: [], data: notes }, hits, words, blasts, tick)
+@export(nemi_fdg_shatter_strike_float) fn shatter_strike_float(chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], boxes: [real.Float], member_slot: [int], members: [shatter.ShatterMember], note_slot: [int], notes: [shatter.ShatterNote], hits: [shatter.ShatterHit], words: [long], blasts: [real.Float], tick: long) -> [shatter.ShatterBlow] = shatter.strike(shatter.Chunks { rows: ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, boxes, members: ecs.Column { slot: member_slot, owner: [], data: members } }, ecs.Column { slot: note_slot, owner: [], data: notes }, hits, words, blasts, tick)
+@export(nemi_fdg_shatter_open) fn shatter_open(chunks: [shatter.ShatterChunk], boxes: [real.Fix], rows: [int], any: [int], dirty: [real.Fix]) { shatter.open(chunks, boxes, rows, any, dirty) }
+@export(nemi_fdg_shatter_open_float) fn shatter_open_float(chunks: [shatter.ShatterChunk], boxes: [real.Float], rows: [int], any: [int], dirty: [real.Float]) { shatter.open(chunks, boxes, rows, any, dirty) }
+@export(nemi_fdg_shatter_split) fn shatter_split(chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], boxes: [real.Fix], member_slot: [int], members: [shatter.ShatterMember], bond_owner: [ecs.Entity], bonds: [shatter.ShatterBond], e: ecs.Entity, plan: shatter.ShatterPlan, least: real.Fix, key: u64, hit: [long], most: long, made: [shatter.ShatterChunk], made_boxes: [real.Fix], cells: [int], record: [shatter.ShatterSplit]) -> [shatter.ShatterBond] = shatter.split(shatter.Chunks { rows: ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, boxes, members: ecs.Column { slot: member_slot, owner: [], data: members } }, ecs.Column { slot: [], owner: bond_owner, data: bonds }, e, plan, least, key, hit, most, made, made_boxes, cells, record)
+@export(nemi_fdg_shatter_split_float) fn shatter_split_float(chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], boxes: [real.Float], member_slot: [int], members: [shatter.ShatterMember], bond_owner: [ecs.Entity], bonds: [shatter.ShatterBond], e: ecs.Entity, plan: shatter.ShatterPlan, least: real.Float, key: u64, hit: [long], most: long, made: [shatter.ShatterChunk], made_boxes: [real.Float], cells: [int], record: [shatter.ShatterSplit]) -> [shatter.ShatterBond] = shatter.split(shatter.Chunks { rows: ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, boxes, members: ecs.Column { slot: member_slot, owner: [], data: members } }, ecs.Column { slot: [], owner: bond_owner, data: bonds }, e, plan, least, key, hit, most, made, made_boxes, cells, record)
+@export(nemi_fdg_shatter_settle) fn shatter_settle(chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], boxes: [real.Fix], member_slot: [int], members: [shatter.ShatterMember], bond_owner: [ecs.Entity], bonds: [shatter.ShatterBond], shared, bends: bool) -> [int] = shatter_loads.settle(shatter.Chunks { rows: ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, boxes, members: ecs.Column { slot: member_slot, owner: [], data: members } }, ecs.Column { slot: [], owner: bond_owner, data: bonds }, shared, bends)
+@export(nemi_fdg_shatter_settle_float) fn shatter_settle_float(chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], boxes: [real.Float], member_slot: [int], members: [shatter.ShatterMember], bond_owner: [ecs.Entity], bonds: [shatter.ShatterBond], shared, bends: bool) -> [int] = shatter_loads.settle(shatter.Chunks { rows: ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, boxes, members: ecs.Column { slot: member_slot, owner: [], data: members } }, ecs.Column { slot: [], owner: bond_owner, data: bonds }, shared, bends)
+@export(nemi_fdg_shatter_loosened) fn shatter_loosened(chunk_slot: [int], boxes: [real.Fix], fall_owner: [ecs.Entity], falls: [shatter.ShatterNote], tick: long, any: [int], dirty: [real.Fix]) -> bool = shatter.loosened(shatter.Chunks { rows: ecs.Column[shatter.ShatterChunk] { slot: chunk_slot, owner: [], data: [] }, boxes, members: ecs.Column[shatter.ShatterMember] { slot: [], owner: [], data: [] } }, ecs.Column { slot: [], owner: fall_owner, data: falls }, tick, any, dirty)
+@export(nemi_fdg_shatter_loosened_float) fn shatter_loosened_float(chunk_slot: [int], boxes: [real.Float], fall_owner: [ecs.Entity], falls: [shatter.ShatterNote], tick: long, any: [int], dirty: [real.Float]) -> bool = shatter.loosened(shatter.Chunks { rows: ecs.Column[shatter.ShatterChunk] { slot: chunk_slot, owner: [], data: [] }, boxes, members: ecs.Column[shatter.ShatterMember] { slot: [], owner: [], data: [] } }, ecs.Column { slot: [], owner: fall_owner, data: falls }, tick, any, dirty)
+@export(nemi_fdg_shatter_islands) fn shatter_islands(chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], boxes: [real.Fix], bond_owner: [ecs.Entity], bonds: [shatter.ShatterBond], loose: [ecs.Entity], settings: shatter_fall.FallSettings, n: [real.Fix], have: int, tick: long, which, lost: [int]) -> [int] = shatter_fall.islands(shatter.Chunks { rows: ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, boxes, members: ecs.Column[shatter.ShatterMember] { slot: [], owner: [], data: [] } }, ecs.Column { slot: [], owner: bond_owner, data: bonds }, loose, settings, n, have, tick, which, lost)
+@export(nemi_fdg_shatter_islands_float) fn shatter_islands_float(chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], boxes: [real.Float], bond_owner: [ecs.Entity], bonds: [shatter.ShatterBond], loose: [ecs.Entity], settings: shatter_fall.FallSettings, n: [real.Float], have: int, tick: long, which, lost: [int]) -> [int] = shatter_fall.islands(shatter.Chunks { rows: ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, boxes, members: ecs.Column[shatter.ShatterMember] { slot: [], owner: [], data: [] } }, ecs.Column { slot: [], owner: bond_owner, data: bonds }, loose, settings, n, have, tick, which, lost)
+@export(nemi_fdg_shatter_shards) fn shatter_shards(parent: [int], chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], boxes: [real.Fix], list: [ecs.Entity], settings: shatter_fall.FallSettings, n: [real.Fix], have: int, tick: long) -> [int] = shatter_fall.shards(parent, shatter.Chunks { rows: ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, boxes, members: ecs.Column[shatter.ShatterMember] { slot: [], owner: [], data: [] } }, list, settings, n, have, tick)
+@export(nemi_fdg_shatter_shards_float) fn shatter_shards_float(parent: [int], chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], boxes: [real.Float], list: [ecs.Entity], settings: shatter_fall.FallSettings, n: [real.Float], have: int, tick: long) -> [int] = shatter_fall.shards(parent, shatter.Chunks { rows: ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, boxes, members: ecs.Column[shatter.ShatterMember] { slot: [], owner: [], data: [] } }, list, settings, n, have, tick)
+@export(nemi_fdg_shatter_roll) fn shatter_roll(body_slot: [int], body_owner: [ecs.Entity], bodies: [int], chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], boxes: [real.Fix], member_slot: [int], members: [shatter.ShatterMember], fallen: [int], settings: shatter_fall.FallSettings, n: [real.Fix], tick: long, any: [int], dirty: [real.Fix]) -> [int] = shatter_fall.roll(ecs.Column { slot: body_slot, owner: body_owner, data: bodies }, shatter.Chunks { rows: ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, boxes, members: ecs.Column { slot: member_slot, owner: [], data: members } }, fallen, settings, n, tick, any, dirty)
+@export(nemi_fdg_shatter_roll_float) fn shatter_roll_float(body_slot: [int], body_owner: [ecs.Entity], bodies: [int], chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], boxes: [real.Float], member_slot: [int], members: [shatter.ShatterMember], fallen: [int], settings: shatter_fall.FallSettings, n: [real.Float], tick: long, any: [int], dirty: [real.Float]) -> [int] = shatter_fall.roll(ecs.Column { slot: body_slot, owner: body_owner, data: bodies }, shatter.Chunks { rows: ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, boxes, members: ecs.Column { slot: member_slot, owner: [], data: members } }, fallen, settings, n, tick, any, dirty)
+@export(nemi_fdg_shatter_spent) fn shatter_spent(body_slot: [int], body_owner: [ecs.Entity], bodies: [int], any: [int], dirty: [real.Fix]) -> [ecs.Entity] = shatter_fall.spent(ecs.Column { slot: body_slot, owner: body_owner, data: bodies }, any, dirty)
+@export(nemi_fdg_shatter_spent_float) fn shatter_spent_float(body_slot: [int], body_owner: [ecs.Entity], bodies: [int], any: [int], dirty: [real.Float]) -> [ecs.Entity] = shatter_fall.spent(ecs.Column { slot: body_slot, owner: body_owner, data: bodies }, any, dirty)
+@export(nemi_fdg_shatter_pose) fn shatter_pose(body: [int], n: [real.Fix], resting: bool, lifetime: long, any: [int], dirty: [real.Fix]) -> bool = shatter_fall.pose(body, n, resting, lifetime, any, dirty)
+@export(nemi_fdg_shatter_pose_float) fn shatter_pose_float(body: [int], n: [real.Float], resting: bool, lifetime: long, any: [int], dirty: [real.Float]) -> bool = shatter_fall.pose(body, n, resting, lifetime, any, dirty)
+@export(nemi_fdg_shatter_box_now) fn shatter_box_now(body: [int], box: [real.Fix]) { shatter_fall.box_now(body, box) }
+@export(nemi_fdg_shatter_box_now_float) fn shatter_box_now_float(body: [int], box: [real.Float]) { shatter_fall.box_now(body, box) }
+@export(nemi_fdg_shatter_body_box) fn shatter_body_box(body: [int], box: [real.Fix]) {
+	let now = shatter_fall.body_box(body, 0, box[0])
+	for a in 0..6 { box[a] = now[a] }
+}
+@export(nemi_fdg_shatter_body_box_float) fn shatter_body_box_float(body: [int], box: [real.Float]) {
+	let now = shatter_fall.body_box(body, 0, box[0])
+	for a in 0..6 { box[a] = now[a] }
+}
+@export(nemi_fdg_shatter_moved) fn shatter_moved(body: [int], p: [real.Fix]) { shatter_fall.place_now(body, p) }
+@export(nemi_fdg_shatter_moved_float) fn shatter_moved_float(body: [int], p: [real.Float]) { shatter_fall.place_now(body, p) }
+@export(nemi_fdg_shatter_tie) fn shatter_tie(chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], a, b: ecs.Entity, strength: long, bonds: int) -> shatter.ShatterTie = shatter.tie(ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, a, b, strength, bonds)
+@export(nemi_fdg_shatter_takes_hit) fn shatter_takes_hit(chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], hit: shatter.ShatterHit, last: u64, hits: [shatter.ShatterHit], words: [long]) -> bool = shatter.takes_hit(ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, hit, last, hits, words)
+@export(nemi_fdg_shatter_last_key) fn shatter_last_key(last: u64, hits: [shatter.ShatterHit], words: [long]) -> u64 = shatter.last_key(last, hits, words)
+@export(nemi_fdg_shatter_break_key) fn shatter_break_key(e: ecs.Entity, tick: long) -> u64 = shatter.event_key(shatter.BREAKS, e, tick)
+@export(nemi_fdg_shatter_ready) fn shatter_ready(chunk_slot: [int], chunk_owner: [ecs.Entity], chunks: [shatter.ShatterChunk], bond_slot: [int], bond_owner: [ecs.Entity], bonds: [shatter.ShatterBond], waiting: [ecs.Entity]) -> [int] = shatter.ready(ecs.Column { slot: chunk_slot, owner: chunk_owner, data: chunks }, ecs.Column { slot: bond_slot, owner: bond_owner, data: bonds }, waiting)
+@export(nemi_fdg_shatter_ties) fn shatter_ties(bond_owner: [ecs.Entity], bonds: [shatter.ShatterBond], list: [ecs.Entity]) -> [ecs.Entity] = shatter.ties_of(ecs.Column { slot: [], owner: bond_owner, data: bonds }, list)
+@export(nemi_fdg_shatter_let_go) fn shatter_let_go(member_slot: [int], members: [shatter.ShatterMember], note_slot: [int], notes: [shatter.ShatterNote], fall_slot: [int], falls: [shatter.ShatterNote], parent: ecs.Entity, list: [ecs.Entity], key: u64, tick: long) { shatter.let_go(ecs.Column { slot: member_slot, owner: [], data: members }, ecs.Column { slot: note_slot, owner: [], data: notes }, ecs.Column { slot: fall_slot, owner: [], data: falls }, parent, list, key, tick) }
+@export(nemi_fdg_shatter_fresh) fn shatter_fresh(gens: [int], alive: [u8], chunk_slot: [int], chunks: [shatter.ShatterChunk], member_slot: [int], members: [shatter.ShatterMember], fall_owner: [ecs.Entity], falls: [shatter.ShatterNote], fallen, things: [int], shows: [u8], tick: long) -> [ecs.Entity] = shatter_fall.fresh(ecs.Living { gens, alive }, ecs.Column { slot: chunk_slot, owner: [], data: chunks }, ecs.Column { slot: member_slot, owner: [], data: members }, ecs.Column { slot: [], owner: fall_owner, data: falls }, fallen, things, shows, tick)
+@export(nemi_fdg_shatter_landed) fn shatter_landed(body_slot: [int], body_owner: [ecs.Entity], bodies: [int], piece_owner: [ecs.Entity], pieces: [shatter_fall.DebrisPiece]) -> [shatter_fall.DebrisPiece] = shatter_fall.landed(ecs.Column { slot: body_slot, owner: body_owner, data: bodies }, ecs.Column { slot: [], owner: piece_owner, data: pieces })
+@export(nemi_fdg_shatter_wake) fn shatter_wake(body_slot: [int], body_owner: [ecs.Entity], bodies: [int], list: [int]) -> [int] = shatter_fall.wake(ecs.Column { slot: body_slot, owner: body_owner, data: bodies }, list)
+@export(nemi_fdg_shatter_gone) fn shatter_gone(body_slot: [int], body_owner: [ecs.Entity], bodies: [int], piece_owner: [ecs.Entity], pieces: [shatter_fall.DebrisPiece]) -> [int] = shatter_fall.gone(ecs.Column { slot: body_slot, owner: body_owner, data: bodies }, ecs.Column { slot: [], owner: piece_owner, data: pieces })
+
+// Pictures and files of examples for networks: neural_picture.fdg for engine/neural/NeuralImage.cpp, neural_examples.fdg for NeuralDataset.cpp.
+@export(nemi_fdg_net_picture_take) fn net_picture_take(x: [f32], pixels: [u8], wide, high, left, top, side: int) { neural_picture.take(x, pixels, wide, high, left, top, side) }
+@export(nemi_fdg_net_picture_put) fn net_picture_put(pixels: [u8], y: [f32], pixels_wide, left, top, part_wide, part_high, side, skip: int) { neural_picture.put(pixels, y, pixels_wide, left, top, part_wide, part_high, side, skip) }
+@export(nemi_fdg_net_picture_resize) fn net_picture_resize(out: [u8], out_wide, out_high: int, pixels: [u8], wide, high: int) { neural_picture.resize(out, out_wide, out_high, pixels, wide, high) }
+@export(nemi_fdg_net_picture_closeness) fn net_picture_closeness(a, b: [u8]) -> f64 = neural_picture.closeness(a, b)
+// Width, height and the first byte of the colours; empty if it is no such file.
+@export(nemi_fdg_net_picture_ppm) fn net_picture_ppm(file: [u8]) -> [int] {
+	if let p = neural_picture.ppm(file) { return [p.wide, p.high, p.from] }
+	return []
+}
+
+@export(nemi_fdg_net_picture_from_ppm) fn net_picture_from_ppm(pixels: [u8], file: [u8], from: int) { neural_picture.from_ppm(pixels, file, from) }
+@export(nemi_fdg_net_picture_to_ppm) fn net_picture_to_ppm(pixels: [u8], wide, high: int) -> [u8] = neural_picture.to_ppm(pixels, wide, high)
+
+@export(nemi_fdg_net_examples_write) fn net_examples_write(words: [u32], seen, done: long) -> [u8] = neural_examples.write(words, seen, done)
+@export(nemi_fdg_net_examples_sizes) fn net_examples_sizes(file: [u8]) -> [long]! = neural_examples.sizes(file)
+@export(nemi_fdg_net_examples_read) fn net_examples_read(words: [u32], file: [u8]) { neural_examples.read(words, file) }
+
+// Guided motion: motion_path.fdg and motion_director.fdg for engine/animation/director.
+// Files of motion: engine/animation/fledge/CaptureFiles.cpp and MotionFiles.cpp. Whole structs cross as bytes of `reflect`.
+fn _paper(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
+
+@export(nemi_fdg_capture_file_sets) fn capture_file_sets() -> [u8] = reflect.encode(capture_file.point_sets())
+@export(nemi_fdg_capture_file_joints) fn capture_file_joints(counts, from: [int], points, sure: [f32], basis: capture_file.Basis, to: [f32]) {
+	let lists: [[int]] = []
+	var at = 0
+	for n in counts {
+		push(lists, from[at..at+n])
+		at += n
+	}
+	capture_file.joints(lists, points, sure, basis, to, 0)
+}
+
+@export(nemi_fdg_capture_file_hands) fn capture_file_hands(points, sure: [f32], basis: capture_file.Basis, to: [f32]) { capture_file.hands(points, sure, basis, to, 0) }
+@export(nemi_fdg_capture_file_read) fn capture_file_read(texts: [u8], spots: [game_data.TextSpot], names: [str], wish: [u8]) -> [u8]! = reflect.encode(capture_file.read(_paper(texts, spots), names, reflect.decode(capture_file.Wish, wish)?)?)
+@export(nemi_fdg_capture_file_write) fn capture_file_write(track: [u8], names: [str]) -> str! = capture_file.write(reflect.decode(capture_file.Track, track)?, names)
+@export(nemi_fdg_capture_file_write_hands) fn capture_file_write_hands(hands: [f32]) -> str = capture_file.write_hands(hands)
+@export(nemi_fdg_capture_file_read_face) fn capture_file_read_face(texts: [u8], spots: [game_data.TextSpot], names: [str], rate: f32) -> [u8]! = reflect.encode(capture_file.read_face(_paper(texts, spots), names, rate)?)
+@export(nemi_fdg_capture_file_write_face) fn capture_file_write_face(frames: [f32], names: [str], rate: f32) -> str = capture_file.write_face(frames, names, rate)
+
+@export(nemi_fdg_motion_file_read) fn motion_file_read(texts: [u8], spots: [game_data.TextSpot]) -> [u8]! = reflect.encode(motion_file.read(_paper(texts, spots))?)
+@export(nemi_fdg_motion_file_check) fn motion_file_check(file: [u8]) -> [u8]! = reflect.encode(motion_file.check(reflect.decode(motion_file.File, file)?))
+@export(nemi_fdg_motion_file_write) fn motion_file_write(file: [u8], wishes: str) -> str! = motion_file.write(reflect.decode(motion_file.File, file)?, wishes)
+@export(nemi_fdg_motion_clip_read) fn motion_clip_read(texts: [u8], spots: [game_data.TextSpot], nodes: [str], seconds: f32) -> [u8]! = reflect.encode(motion_clip_file.read(_paper(texts, spots), nodes, seconds)?)
+@export(nemi_fdg_motion_clip_write) fn motion_clip_write(clip: [u8], nodes: [str]) -> str! = motion_clip_file.write(reflect.decode(motion_clip_file.Clip, clip)?, nodes)
+@export(nemi_fdg_motion_maker) fn motion_maker(texts: [u8], spots: [game_data.TextSpot]) -> [u8]! = reflect.encode(motion_clip_file.maker(_paper(texts, spots))?)
+
+@export(nemi_fdg_motion_request) fn motion_request(protocol, provider, sequence, wishes: str, names: [str], parents: [int], numbers: [f32], clips, roles, held: [str]) -> str = motion_clip_file.request(protocol, provider, sequence, wishes, motion_clip_file.Bones { names, parents, numbers, clips }, roles, held)
+@export(nemi_fdg_motion_reply) fn motion_reply(texts: [u8], spots: [game_data.TextSpot], nodes: [str], seconds: f32) -> [u8]! = reflect.encode(motion_clip_file.reply(_paper(texts, spots), nodes, seconds)?)
 
 fn _bodies(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool) -> body_scene_file.Paper = body_scene_file.Paper { d: _paper(texts, spots), strict, fixed }
 
@@ -2805,3 +3118,4 @@ fn _bodies(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool) -> bod
 	out[1] = impulse.y
 	out[2] = impulse.z
 }
+@export(nemi_fdg_rule_rows_read) fn rule_rows_read(texts: [u8], spots: [game_data.TextSpot], exact: bool, what: int, path: str, known: [long]) -> [long]! = rule_reader.read(_sheet(texts, spots), exact, what, path, known)

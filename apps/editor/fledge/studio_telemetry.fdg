@@ -1,0 +1,156 @@
+// The window of Studio with the reports from players' devices: which server it reads, what it asks there, what it shows. The host
+// apps/studio-native/StudioTelemetry.cpp sends and keeps the answers. See docs/device-telemetry.md.
+// GPU-TWIN: exempt — texts of a few requests.
+// SIMD: exempt — as above.
+use game_data as data
+use ops
+
+// https:// anywhere, http:// on this computer only: the same rule as for a game.
+fn is_server(url: str) -> bool {
+	if starts_with(url, "https://") { return len(url)>8 }
+	if !starts_with(url, "http://") { return false }
+	var host = url[7..]
+	for i in 0..len(host) {
+		if host[i]=='/'||host[i]=='?'||host[i]=='#' {
+			host = host[..i]
+			break
+		}
+	}
+	let end = find(host, starts_with(host, "[") ? "]" : ":")
+	if starts_with(host, "[") {
+		host = host[..end+1]
+	} else if end>=0 {
+		host = host[..end]
+	}
+	return host=="localhost"||host=="127.0.0.1"||host=="[::1]"
+}
+
+fn _without_slash(url: str) -> str {
+	var end = len(url)
+	while end>0&&url[end-1]=='/' { end -= 1 }
+	return url[..end]
+}
+
+fn _plain(s: str, most: int) -> bool { // versions and names of platforms and games
+	if len(s)>most { return false }
+	for c in s { if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='.'||c=='_'||c=='-') { return false } }
+	return true
+}
+
+fn _signature(s: str) -> bool {
+	if len(s)!=16 { return false }
+	for c in s { if !(c>='0'&&c<='9'||c>='a'&&c<='f') { return false } }
+	return true
+}
+
+// The server that was typed, that of the computer, or that of the game; "" if none of them is allowed.
+fn server_of(typed, computer: str, game: data.Node) -> str {
+	var url = typed!="" ? typed : computer
+	if url=="" {
+		let block = data.member(game, "telemetry")
+		url = data.text_in(block, "dashboard", "")
+		if url=="" {
+			url = data.text_in(block, "endpoint", "")
+			if ends_with(url, "/v1/report")&&len(url)>10 { url = url[..len(url)-10] }
+		}
+	}
+	url = _without_slash(url)
+	return is_server(url) ? url : ""
+}
+
+fn _summary(params, game: data.Node) -> str! {
+	let parts: [str] = []
+	for key in ["version", "platform"] {
+		let value = data.text_in(params, key, "")
+		if !_plain(value, 32) { fail("Invalid "+key) }
+		if value!="" { push(parts, key+"="+value) }
+	}
+	if data.has_name(params, "days") {
+		let days = data.member(params, "days")
+		let n = days.kind==data.NUMBER&&is_f64(days.text) ? f64(days.text) : 0.0
+		if !(n>=1.0&&n<=365.0)||floor(n)!=n { fail("Invalid days") }
+		push(parts, "days="+str(int(n)))
+	}
+	let id = data.text_in(game, "id", "")
+	if id!=""&&_plain(id, 128) { push(parts, "game="+id) }
+	return "/v1/summary"+(len(parts)>0 ? "?"+join(parts, "&") : "")
+}
+
+// {"params", "typed", "computer"}, the text of game.json as the file. Gives "typed" as it is from now on, "server", and "url" if something has
+// to be asked, with "crash" for one group of crashes.
+fn _turn(a: ops.Ask) -> data.Node! {
+	let params = data.member(a.params, "params")
+	let action = data.text_in(params, "action", "status")
+	var typed = data.text_in(a.params, "typed", "")
+	if action=="connect" {
+		typed = _without_slash(data.text_in(params, "server", ""))
+		if typed!=""&&!is_server(typed) { fail("Telemetry server must be https:// (http:// only for localhost)") }
+	}
+	let game = len(a.file)>0 ? data.parse(str(a.file))??data.nothing() : data.nothing()
+	let server = server_of(typed, data.text_in(a.params, "computer", ""), game)
+	var url = ""
+	if action=="refresh"||action=="crash" {
+		if server=="" { fail("No telemetry server for this project") }
+		if action=="crash" {
+			let signature = data.text_in(params, "signature", "")
+			if !_signature(signature) { fail("Crash signature must be 16 hex digits") }
+			url = server+"/v1/crash/"+signature
+		} else {
+			url = server+_summary(params, game)?
+		}
+	} else if action!="status"&&action!="connect" {
+		fail("Invalid device telemetry action")
+	}
+	let out = data.new_object()
+	data.put(out, "typed", data.text_of(typed))
+	data.put(out, "server", data.text_of(server))
+	data.put(out, "url", data.text_of(url))
+	data.put(out, "crash", ops.truth(action=="crash"))
+	return ops.result(out)
+}
+
+// What is wrong with an answer, "" for a good one.
+fn wrong_with(status: int, late, crash: bool) -> str {
+	if status==200 { return "" }
+	if status==401 { return "The server wants a read token (connect with a token or set NEMI_TELEMETRY_READ_TOKEN)" }
+	if status==404&&crash { return "No such crash group on the server" }
+	if status!=0 { return "Server answered HTTP "+str(status) }
+	return late ? "Server did not answer in time" : "Server unreachable"
+}
+
+fn _heard(a: ops.Ask) -> data.Node! {
+	return ops.result(data.text_of(wrong_with(int(ops.whole_param(a, "status", 0)), ops.flag_param(a, "late"), ops.flag_param(a, "crash"))))
+}
+
+// What the window gets: the members as they come, the two answers of the server read, a hint without a server.
+fn _shown(a: ops.Ask) -> data.Node! {
+	let server = data.text_in(a.params, "server", "")
+	let out = data.new_object()
+	data.put(out, "configured", ops.truth(server!=""))
+	for name in ["server", "token", "fetching", "error", "fetchedAt"] { data.put(out, name, data.member(a.params, name)) }
+	for name in ["summary", "crash"] {
+		let body = data.text_in(a.params, name, "")
+		data.put(out, name, body=="" ? data.nothing() : data.parse(body)??data.nothing())
+	}
+	if server=="" { data.put(out, "hint", data.text_of("Add \"telemetry\": {\"endpoint\": \"https://.../v1/report\"} to game.json, or connect to a server URL")) }
+	return ops.result(out)
+}
+
+fn _part_of(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: run }
+
+fn table() -> [ops.Op] = [_part_of("turn", _turn), _part_of("heard", _heard), _part_of("shown", _shown)]
+
+test "servers" {
+	assert is_server("https://a")&&!is_server("https://")&&!is_server("http://a.example")&&is_server("http://localhost:80/x")
+	assert is_server("http://[::1]:5")&&!is_server("http://[::1")&&!is_server("http://localhost.example")
+	let game = data.parse("{\"telemetry\":{\"endpoint\":\"https://a.example/v1/report\"}}")??data.nothing()
+	assert server_of("", "", game)=="https://a.example"&&server_of("https://b//", "https://c", game)=="https://b"
+}
+
+test "a request" {
+	let game: [u8] = []
+	for c in "{\"id\":\"g\"}" { push(game, c) }
+	let sent = "{\"params\":{\"action\":\"refresh\",\"version\":\"1.2\",\"days\":7},\"typed\":\"https://a\"}"
+	let step = _turn(ops.Ask { params: data.parse(sent)??data.nothing(), around: data.nothing(), file: game })??data.nothing()
+	assert data.text_in(data.member(step, "result"), "url", "")=="https://a/v1/summary?version=1.2&days=7&game=g"
+}

@@ -36,9 +36,12 @@ public:
     std::size_t routes() const noexcept { return routes_.size(); }
 
 private:
-    struct CompiledRoute { Channel channel; std::size_t target; float gain; };
+    struct Compiled { // the layout of face_routes.fdg
+        std::int32_t channel=0,node=0,target=0;
+        float gain=0;
+    };
     std::size_t targetCount_ = 0;
-    std::vector<CompiledRoute> routes_;
+    std::vector<Compiled> routes_;
 };
 
 } // namespace nemi::vivid

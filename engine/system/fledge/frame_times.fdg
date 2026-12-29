@@ -1,0 +1,70 @@
+// The times of frames for benchmarks over adb (NEMI_PERF_LOG=<seconds>), as lines "[perf] ..." in the log. wall: between the starts of two frames,
+// which the player sees. cpu: what the thread of the game worked; a frame that waits for the GPU has a wall much longer than its cpu.
+// GPU-TWIN: exempt - a few numbers of a benchmark.
+use android_start
+
+// `row` of 6 numbers, zeros at first, but -1 for the starts
+const FRAMES = 0
+const WINDOWS = 1
+const KEPT = 2
+const BEGAN = 3
+const LAST = 4
+const FIRST = 5 // of the times, where the window begins
+
+fn _part(sorted: [f32], q: f64) -> f64 { return f64(sorted[min(len(sorted)-1, int(q*f64(len(sorted)-1)+0.5))]) }
+
+fn _two(x: f64) -> str { return android_start.digits(x, 2) }
+
+fn _sum(a: [f32]) -> f64 {
+	var out: f64 = 0.0
+	for x in a { out += f64(x) }
+	return out
+}
+
+fn _print(what, backend: str, wall, cpu: [f32], seconds: f64) {
+	let n = len(wall)
+	if n==0 { return }
+	var slow = 0
+	for x in wall {
+		if x>f32(1000.0)/f32(30.0) { slow += 1 }
+	}
+	let w = copy(wall)
+	let c = copy(cpu)
+	sort(w)
+	sort(c)
+	let rate = android_start.digits(seconds>0.0 ? f64(n)/seconds : f64(0.0), 1)
+	let seen = $"avg={_two(_sum(wall)/f64(n))} p50={_two(_part(w, 0.5))} p95={_two(_part(w, 0.95))} p99={_two(_part(w, 0.99))} max={_two(f64(w[n-1]))}"
+	let worked = $"avg={_two(_sum(cpu)/f64(n))} p95={_two(_part(c, 0.95))}"
+	android_start.say(android_start.INFO, $"[perf] {what} backend={backend} frames={n} fps={rate} wall_ms {seen} cpu_ms {worked} jank33={slow}")
+}
+
+// After each frame; `wall` and `cpu` have room for one more time than `row` says. `window`: seconds of a line, 0 none. `most`: frames until the
+// end, 0 no end. True: the run is over.
+fn frame(row: [f64], wall, cpu: [f32], start, ms, window: f64, most: long, backend: str) -> bool {
+	row[FRAMES] += 1.0
+	if row[LAST]>=0.0&&row[FRAMES]>30.0 { // the first frames load the map
+		if window>0.0 {
+			wall[int(row[KEPT])] = f32((start-row[LAST])*1000.0)
+			cpu[int(row[KEPT])] = f32(ms)
+			row[KEPT] += 1.0
+		}
+		if row[BEGAN]<0.0 { row[BEGAN] = row[LAST] }
+	}
+	row[LAST] = start
+	let kept = int(row[KEPT])
+	if window>0.0&&row[BEGAN]>=0.0&&start-row[BEGAN]>=window {
+		let first = int(row[FIRST])
+		_print("window", backend, wall[first..kept], cpu[first..kept], start-row[BEGAN])
+		if row[WINDOWS]==0.0 { row[KEPT] = 0.0 } // the first window has the loading: the summary leaves it out
+		row[FIRST] = row[KEPT]
+		row[BEGAN] = start
+		row[WINDOWS] += 1.0
+	}
+	let counted = row[WINDOWS]>0.0 ? row[KEPT] : f64(0.0)
+	if most<=0||(window>0.0 ? counted : row[FRAMES])<f64(most) { return false }
+	if counted>0.0 {
+		let all = wall[..int(counted)]
+		_print("summary", backend, all, cpu[..int(counted)], _sum(all)/1000.0)
+	}
+	return true
+}

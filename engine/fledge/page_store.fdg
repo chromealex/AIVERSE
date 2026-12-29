@@ -1,0 +1,393 @@
+// Archives of virtual textures on disk: ROOT/v<revision>-<hash>/ with manifest.json and one file of RGBA8 for every page,
+// m<mip>/l<layer>/x<x>_y<y>.rgba. tools/virtual_texture_pack.py makes the same. An archive never changes once it has its name.
+use c
+use fs
+use json_tree
+use page_archive
+use virtual_prefetch as modes
+
+const SCHEMA = "aiverse.vt.disk-pages.v1"
+const MOST_SIDE = 1<<20
+const MOST_TILES = 2048
+const MOST_LAYERS = 16
+const MOST_MIPS = 30
+const MOST_MANIFEST = 65536 // bytes
+
+// The numbers of an archive in a row.
+const REVISION = 0
+const HASH = 1
+const WIDTH = 2
+const HEIGHT = 3
+const TILES_X = 4 // of the largest mip
+const TILES_Y = 5
+const MIPS = 6
+const LAYERS = 7
+const SIDE = 8 // of a page with its gutters
+const GUTTER = 9
+const MODE_U = 10
+const MODE_V = 11
+const PAGES = 12
+const BYTES = 13
+const NUMBERS = 14
+
+// The limits: of an import the first two.
+const MOST_BYTES = 0
+const MOST_PAGES = 1
+const MOST_SOURCE = 2
+
+const _FNV: u64 = 14695981039346656037
+
+fn _mixed(from: u64, bytes: [u8]) -> u64 {
+	var h = from
+	for b in bytes { h = (h^u64(b))*1099511628211 }
+	return h
+}
+
+fn _mixed_number(from: u64, v: long) -> u64 {
+	var h = from
+	for k in 0..8 { h = (h^u64((v>>(8*k))&255))*1099511628211 }
+	return h
+}
+
+fn _hex(v: u64) -> str {
+	var t = ""
+	for k in 0..16 { t += chr("0123456789abcdef"[int((v>>(60-k*4))&15)]) }
+	return t
+}
+
+fn _inner(a: [long]) -> int = int(a[SIDE]-2*a[GUTTER])
+
+fn _tiles(extent, inner: int) -> int = 1+(extent-1)/inner
+
+fn _half(extent: int) -> int = (extent+1)/2
+
+fn _mips(tiles: int) -> int {
+	var n = tiles
+	var mips = 1
+	while n>1 {
+		n = _half(n)
+		mips++
+	}
+	return mips
+}
+
+// The pages of all mips and layers, or -1 if there are more than `most`.
+fn _count(a: [long], most: long) -> long {
+	var w = int(a[WIDTH])
+	var h = int(a[HEIGHT])
+	var pages: long = 0
+	for _ in 0..int(a[MIPS]) {
+		pages += long(_tiles(w, _inner(a)))*_tiles(h, _inner(a))*a[LAYERS]
+		if pages>most { return -1 }
+		w = _half(w)
+		h = _half(h)
+	}
+	return pages
+}
+
+fn _page_bytes(a: [long]) -> long = a[SIDE]*a[SIDE]*4
+
+fn _folder(root: str, mip, layer: int) -> str = $"{root}/m{mip}/l{layer}"
+
+fn _file(folder: str, x, y: int) -> str = $"{folder}/x{x}_y{y}.rgba"
+
+// ---- writing
+
+fn _manifest(a: [long]) -> str {
+	let names = ["clamp", "repeat", "mirror"]
+	var t = "{\n"+$"  \"schema\": \"{SCHEMA}\",\n  \"format\": \"RGBA8\",\n  \"revision\": {u64(a[REVISION])},\n"
+	t += $"  \"contentHashFNV64\": \"{_hex(u64(a[HASH]))}\",\n"
+	t += $"  \"width\": {a[WIDTH]}, \"height\": {a[HEIGHT]},\n  \"tilesX\": {a[TILES_X]}, \"tilesY\": {a[TILES_Y]},\n"
+	t += $"  \"mipLevels\": {a[MIPS]}, \"virtualLayers\": {a[LAYERS]},\n  \"physicalPageSize\": {a[SIDE]}, \"gutter\": {a[GUTTER]},\n"
+	t += $"  \"interiorPageSize\": {_inner(a)},\n  \"pageCount\": {a[PAGES]},\n  \"archiveBytes\": {a[BYTES]}"
+	if a[MODE_U]!=modes.CLAMP||a[MODE_V]!=modes.CLAMP {
+		t += $",\n  \"addressU\": \"{names[int(a[MODE_U])]}\",\n  \"addressV\": \"{names[int(a[MODE_V])]}\""
+	}
+	return t+"\n}\n"
+}
+
+// One row of the pages of a mip. The answer is what went wrong.
+fn _write_row(folder: str, a: [long], image: [u8], w, h, y: int) -> str {
+	let page: [u8] = array(int(_page_bytes(a)), 0)
+	for x in 0.._tiles(w, _inner(a)) {
+		page_archive.cut(image, w, h, page, int(a[SIDE]), int(a[GUTTER]), x, y, int(a[MODE_U]), int(a[MODE_V]))
+		if let _ = fs.write(_file(folder, x, y), str(page)) { continue } else e { return e }
+	}
+	return ""
+}
+
+// The pages of one layer.
+fn _write_layer(dir: str, a: [long], picture: [u8], layer: int) -> ! {
+	var image = picture
+	var w = int(a[WIDTH])
+	var h = int(a[HEIGHT])
+	for mip in 0..int(a[MIPS]) {
+		if mip>0 {
+			let smaller: [u8] = array(_half(w)*_half(h)*4, 0)
+			page_archive.halve(image, w, h, smaller, int(a[MODE_U]), int(a[MODE_V]))
+			image = smaller
+			w = _half(w)
+			h = _half(h)
+		}
+		let folder = _folder(dir, mip, layer)
+		fs.make_dir(folder)?
+		let from = image
+		let wide = w
+		let high = h
+		let wrong = array(_tiles(h, _inner(a)), "")
+		parallel for y in 0..len(wrong) { wrong[y] = _write_row(folder, a, from, wide, high, y) }
+		for why in wrong {
+			if why!="" { fail(why) }
+		}
+	}
+}
+
+// What is wrong with the pictures: rows of width, height and bytes in `sizes`.
+fn _wrong_shape(root: str, a, sizes, limits: [long]) -> str {
+	let layers = len(sizes)/3
+	let side = a[SIDE]
+	if root==""||layers<1||layers>MOST_LAYERS||side<4||side>4096||a[GUTTER]<0||a[GUTTER]*2>=side||limits[MOST_PAGES]==0||
+		limits[MOST_BYTES]==0||limits[MOST_SOURCE]==0||a[MODE_U]>modes.MIRROR||a[MODE_V]>modes.MIRROR {
+		return "invalid VT archive layout, gutter or budget"
+	}
+	let w = sizes[0]
+	let h = sizes[1]
+	let most = min(long(MOST_SIDE), long(MOST_TILES)*_inner(a))
+	if w<1||h<1||w>most||h>most { return "VT source dimensions outside page codec limits" }
+	if w*h>limits[MOST_SOURCE]/4/layers||w*h*4>MOST_PICTURE { return "VT source exceeds cumulative source byte budget" }
+	return ""
+}
+
+const MOST_PICTURE: long = 0x7FFF_0000 // bytes in one array
+
+fn _wrong_size(a, limits: [long]) -> str {
+	if a[MIPS]>MOST_MIPS { return "VT mip count exceeds feedback codec" }
+	a[PAGES] = _count(a, limits[MOST_PAGES])
+	if a[PAGES]<0 { return "VT archive exceeds page budget" }
+	if a[PAGES]>limits[MOST_BYTES]/_page_bytes(a) { return "VT archive exceeds on-disk byte budget" }
+	a[BYTES] = a[PAGES]*_page_bytes(a)
+	return ""
+}
+
+fn _publish(dir, staging, manifest: str, a: [long], image: fn(int) -> ptr) -> ! {
+	let bytes = int(a[WIDTH]*a[HEIGHT]*4)
+	for layer in 0..int(a[LAYERS]) { _write_layer(staging, a, c.bytes(image(layer), bytes), layer)? }
+	fs.write(staging+"/manifest.json", manifest)?
+	fs.rename(staging, dir)? // all pages and the manifest in one step
+}
+
+// Under a name that nobody has yet.
+fn _write(root, label, manifest: str, a: [long], image: fn(int) -> ptr) -> ! {
+	fs.make_dir(root)?
+	var n = 0
+	while fs.exists(_staging(root, label, n)) { n++ }
+	let staging = _staging(root, label, n)
+	fs.make_dir(staging)?
+	if let _ = _publish(root+"/"+label, staging, manifest, a, image) { return } else e {
+		if let _ = fs.remove(staging) { fail(e) }
+		fail(e)
+	}
+}
+
+fn _staging(root, label: str, n: int) -> str = $"{root}/.{label}.partial.{n}"
+
+// Writes the pictures that `image` gives, or finds the same archive there. `a` has the revision, the size of a page, its gutter and the
+// modes, and gets the rest. The answer is what went wrong; then other archives stay as they were and nothing of this one is left.
+fn pack(root: str, a, sizes, limits: [long], image: fn(int) -> ptr) -> str {
+	let shape = _wrong_shape(root, a, sizes, limits)
+	if shape!="" { return shape }
+	a[WIDTH] = sizes[0]
+	a[HEIGHT] = sizes[1]
+	a[LAYERS] = long(len(sizes)/3)
+	var hash = _FNV
+	for v in [a[WIDTH], a[HEIGHT], a[SIDE], a[GUTTER]] { hash = _mixed_number(hash, v) }
+	if a[MODE_U]!=modes.CLAMP||a[MODE_V]!=modes.CLAMP { hash = _mixed_number(_mixed_number(hash, a[MODE_U]), a[MODE_V]) }
+	let bytes = a[WIDTH]*a[HEIGHT]*4
+	for k in 0..int(a[LAYERS]) {
+		if sizes[k*3]!=a[WIDTH]||sizes[k*3+1]!=a[HEIGHT]||sizes[k*3+2]!=bytes { return "VT layer dimensions or RGBA8 byte count mismatch" }
+		hash = _hash_of(hash, image(k), int(bytes))
+	}
+	a[HASH] = long(hash)
+	a[TILES_X] = long(_tiles(int(a[WIDTH]), _inner(a)))
+	a[TILES_Y] = long(_tiles(int(a[HEIGHT]), _inner(a)))
+	a[MIPS] = long(_mips(int(max(a[TILES_X], a[TILES_Y]))))
+	let size = _wrong_size(a, limits)
+	if size!="" { return size }
+	let label = $"v{u64(a[REVISION])}-{_hex(hash)}"
+	let manifest = _manifest(a)
+	if fs.exists(root+"/"+label) {
+		let prior = fs.read(root+"/"+label+"/manifest.json", 0, MOST_MANIFEST)??""
+		return prior==manifest ? "" : "existing VT revision has incompatible manifest"
+	}
+	if let _ = _write(root, label, manifest, a, image) { return "" } else e { return "VT archive pack failure: "+e }
+}
+
+fn _hash_of(h: u64, p: ptr, n: int) -> u64 = _mixed(h, c.bytes(p, n))
+
+// ---- reading
+
+// A whole number without sign, point or exponent.
+fn _whole(t: json_tree.Tree, name: str) -> u64? {
+	let v = json_tree.part(t, name)
+	if v.kind!=json_tree.NUMBER||v.text=="" { return none }
+	var n: u64 = 0
+	for b in v.text {
+		if b<'0'||b>'9' { return none }
+		if n>(u64(0)-u64(1)-u64(b-'0'))/10 { return none }
+		n = n*10+u64(b-'0')
+	}
+	return n
+}
+
+fn _within(t: json_tree.Tree, name: str, low, high: int, a: [long], place: int) -> bool {
+	if let n = _whole(t, name) {
+		if n<u64(low)||n>u64(high) { return false }
+		a[place] = long(n)
+		return true
+	}
+	return false
+}
+
+fn _mode(t: json_tree.Tree, name: str, a: [long], place: int) -> bool {
+	a[place] = long(modes.CLAMP)
+	if !json_tree.has_name(t, name) { return true }
+	let mode = json_tree.is_text(t, name) ? json_tree.part(t, name).text : ""
+	if mode=="repeat" { a[place] = long(modes.REPEAT) }
+	if mode=="mirror" { a[place] = long(modes.MIRROR) }
+	return mode=="clamp"||mode=="repeat"||mode=="mirror" // no border: the table of pages cannot give one
+}
+
+fn _digit(b: int) -> int {
+	if b>='0'&&b<='9' { return b-'0' }
+	if b>='a'&&b<='f' { return b-'a'+10 }
+	return b>='A'&&b<='F' ? b-'A'+10 : -1
+}
+
+fn _is_hex(v: json_tree.Tree, digits: int) -> bool {
+	if v.kind!=json_tree.TEXT||len(v.text)!=digits { return false }
+	for b in v.text {
+		if _digit(b)<0 { return false }
+	}
+	return true
+}
+
+fn _hash_in(t: json_tree.Tree, a: [long]) -> bool {
+	a[HASH] = 0
+	if !json_tree.has_name(t, "contentHashFNV64") { return true }
+	let v = json_tree.part(t, "contentHashFNV64")
+	if !_is_hex(v, 16) { return false }
+	for b in v.text { a[HASH] = a[HASH]<<4|_digit(b) }
+	return true
+}
+
+// The Python tool names the sources by SHA-256.
+fn _sources(t: json_tree.Tree, layers: int) -> bool {
+	if !json_tree.has_name(t, "sourceSha256") { return true }
+	let list = json_tree.part(t, "sourceSha256")
+	if list.kind!=json_tree.LIST||len(list.items)!=layers { return false }
+	for v in list.items {
+		if !_is_hex(v, 64) { return false }
+	}
+	return true
+}
+
+// Whether a number that may be missing is `n`.
+fn _says(t: json_tree.Tree, name: str, n: long) -> bool {
+	return !json_tree.has_name(t, name)||(_whole(t, name)??(u64(0)-u64(1)))==u64(n)
+}
+
+fn _wrong_fields(t: json_tree.Tree, a, limits: [long]) -> str {
+	if t.kind!=json_tree.OBJECT||json_tree.text_of(t, "schema", "")!=SCHEMA||json_tree.text_of(t, "format", "")!="RGBA8" {
+		return "unsupported VT archive schema, format or directory"
+	}
+	let names = copy(t.names)
+	sort(names)
+	for k in 1..len(names) {
+		if names[k]==names[k-1] { return "duplicate VT manifest key" }
+	}
+	if !_within(t, "width", 1, MOST_SIDE, a, WIDTH)||!_within(t, "height", 1, MOST_SIDE, a, HEIGHT)||
+		!_within(t, "tilesX", 1, MOST_TILES, a, TILES_X)||!_within(t, "tilesY", 1, MOST_TILES, a, TILES_Y)||
+		!_within(t, "mipLevels", 1, MOST_MIPS, a, MIPS)||!_within(t, "virtualLayers", 1, MOST_LAYERS, a, LAYERS)||
+		!_within(t, "physicalPageSize", 4, 4096, a, SIDE)||!_within(t, "gutter", 0, 2047, a, GUTTER)||_inner(a)<1||
+		!_mode(t, "addressU", a, MODE_U)||!_mode(t, "addressV", a, MODE_V)||!_hash_in(t, a)||!_sources(t, int(a[LAYERS])) {
+		return "invalid VT archive shape, addressing or integrity metadata"
+	}
+	if a[TILES_X]!=_tiles(int(a[WIDTH]), _inner(a))||a[TILES_Y]!=_tiles(int(a[HEIGHT]), _inner(a)) {
+		return "manifest page grid mismatches source dimensions"
+	}
+	if !_says(t, "interiorPageSize", long(_inner(a))) { return "manifest interior tile size mismatch" }
+	if limits[MOST_PAGES]==0||limits[MOST_BYTES]<_page_bytes(a) { return "VT archive limits too small" }
+	a[PAGES] = _count(a, limits[MOST_PAGES])
+	if a[PAGES]<0 { return "VT archive exceeds safe page count" }
+	let mips = _mips(int(max(a[TILES_X], a[TILES_Y])))
+	if a[MIPS]<mips-1 { return "VT archive lacks coarsest fallback mip" }
+	if a[MIPS]!=mips { return "invalid number of VT mip levels" }
+	if a[PAGES]>limits[MOST_BYTES]/_page_bytes(a) { return "VT archive exceeds byte budget" }
+	a[BYTES] = a[PAGES]*_page_bytes(a)
+	if !_says(t, "pageCount", a[PAGES]) { return "VT manifest page count mismatch" }
+	if !_says(t, "archiveBytes", a[BYTES]) { return "VT manifest byte count mismatch" }
+	if json_tree.has_name(t, "revision") {
+		if let revision = _whole(t, "revision") {
+			if a[REVISION]!=0&&u64(a[REVISION])!=revision { return "VT archive revision mismatch" }
+			a[REVISION] = long(revision)
+		} else { return "invalid VT archive revision" }
+	}
+	return ""
+}
+
+fn _is_folder(path: str) -> bool = fs.is_dir(path)&&!fs.is_link(path)
+
+fn _wrong_page(path: str, size: long) -> str {
+	if fs.is_link(path) { return "missing or nonregular VT archive page" }
+	if let i = fs.info(path) {
+		if i.is_file { return i.size==size ? "" : "VT archive page length mismatch" }
+	}
+	return "missing or nonregular VT archive page"
+}
+
+// Every page has to be there with its size.
+fn _wrong_files(dir: str, a: [long]) -> str {
+	var w = int(a[WIDTH])
+	var h = int(a[HEIGHT])
+	for mip in 0..int(a[MIPS]) {
+		if !_is_folder($"{dir}/m{mip}") { return "VT archive mip directory missing or symlink" }
+		for layer in 0..int(a[LAYERS]) {
+			let folder = _folder(dir, mip, layer)
+			if !_is_folder(folder) { return "VT archive layer directory missing or symlink" }
+			for y in 0.._tiles(h, _inner(a)) {
+				for x in 0.._tiles(w, _inner(a)) {
+					let why = _wrong_page(_file(folder, x, y), _page_bytes(a))
+					if why!="" { return why }
+				}
+			}
+		}
+		w = _half(w)
+		h = _half(h)
+	}
+	return ""
+}
+
+fn _manifest_in(dir: str) -> str? {
+	let path = dir+"/manifest.json"
+	if !_is_folder(dir)||fs.is_link(path) { return none }
+	if let i = fs.info(path) {
+		if !i.is_file||i.size>MOST_MANIFEST { return none }
+		if let text = fs.read(path, 0, MOST_MANIFEST) { return text }
+	}
+	return none
+}
+
+// The numbers of the archive in a folder that nobody writes to. `a` has the revision that it should be, or 0. The answer is what is wrong.
+// Only the shape is checked, not who made it.
+fn load(dir: str, a, limits: [long]) -> str {
+	if let text = _manifest_in(dir) { return check(text, dir, a, limits) }
+	return "invalid VT manifest file or path"
+}
+
+// The same for a manifest that the caller has read or made.
+fn check(manifest, dir: str, a, limits: [long]) -> str {
+	if let t = json_tree.read(manifest) {
+		let why = _wrong_fields(t, a, limits)
+		return why=="" ? _wrong_files(dir, a) : why
+	} else e { return "VT manifest parse failed: "+e }
+}

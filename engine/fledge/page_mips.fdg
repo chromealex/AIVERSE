@@ -52,21 +52,21 @@ fn _nearest(light: [f64], first: [int], x: f64) -> int {
 	return code>0&&v-light[code-1]<=light[code]-v ? code-1 : code
 }
 
-// `out` begins with the page itself, side*side RGBA8, and gets the other levels one behind the other.
-fn build(out: [u8], side, levels: int, srgb: bool) {
+// The page itself, side*side RGBA8, is in `out` from `at` on; the other levels get there one behind the other.
+fn build(out: [u8], at, side, levels: int, srgb: bool) {
 	if levels<2 { return }
 	let even = map(range(0, 256), i => f64(i)/255.0)
 	let light = srgb ? _lights() : even
 	let first = srgb ? _guesses(light) : [0]
-	var from = 0
+	var from = at
 	var size = side
 	for level in 1..levels {
 		let to = from+size*size*4
 		for y in 0..max(1, size/2) {
 			let top = from+y*2*size*4
 			let low = from+min(size-1, y*2+1)*size*4
-			let at = to+y*max(1, size/2)*4
-			if srgb { _light_row(out, top, low, at, size, light, first, even) } else { _even_row(out, top, low, at, size, even) }
+			let row = to+y*max(1, size/2)*4
+			if srgb { _light_row(out, top, low, row, size, light, first, even) } else { _even_row(out, top, low, row, size, even) }
 		}
 		from = to
 		size = max(1, size/2)
@@ -123,7 +123,7 @@ fn _half_way(even: [f64], a, b, c, d, p, q, r, s: int) -> int {
 
 test "a clear texel gives no colour" {
 	let page: [u8] = [200, 100, 0, 255, 0, 0, 0, 0, 200, 100, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]
-	build(page, 2, 2, true)
+	build(page, 0, 2, 2, true)
 	assert page[16]==200&&page[17]==100&&page[18]==0&&page[19]==128
 }
 

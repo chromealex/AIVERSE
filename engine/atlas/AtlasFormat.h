@@ -80,13 +80,6 @@ struct Sheet {
 };
 std::string sheetFramePath(std::string_view sheet, int frame);
 
-// Page uv (0..1, v down) of a point given in content pixels of `r` (original orientation).
-inline void regionPointUV(const Region& r, float cx, float cy, int pageW, int pageH, float& u, float& v) {
-    float px = r.rotated ? float(r.x + r.h) - cy : float(r.x) + cx, py = r.rotated ? float(r.y) + cx : float(r.y) + cy;
-    u = px / float(pageW);
-    v = py / float(pageH);
-}
-
 // Pixels of a w x h content touched by a convex polygon (x y pairs, content pixels): for each row y,
 // [rows[2y], rows[2y+1]) (empty when equal). Conservative: a pixel whose square meets the polygon is in.
 // Build and runtime use this one function, so they agree on which texels a mesh owns.

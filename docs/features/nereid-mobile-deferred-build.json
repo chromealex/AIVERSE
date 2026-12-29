@@ -4,7 +4,7 @@
   "owner": "render",
   "changed_paths": [
     "engine/gfx/Gfx.h",
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h"
   ],

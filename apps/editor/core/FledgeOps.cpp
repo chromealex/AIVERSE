@@ -31,6 +31,7 @@
 #include "SoundGenOps.h"
 #include "StrategicOps.h"
 #include "StudioPlugin.h"
+#include "TerrainOps.h"
 #include "TileOps.h"
 #include "UiOps.h"
 #include "WaterOps.h"
@@ -137,6 +138,7 @@ Json find(Workspace& ws, const std::string& what, Json with, const Json& params)
     if (auto answer = motionAnswer(ws, what, with)) return *std::move(answer);
 #endif
     if (auto answer = fieldAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = groundAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = roadAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = routeAnswer(ws, what, with)) return *std::move(answer);
     if (auto answer = tileAnswer(ws, what, with)) return *std::move(answer);
@@ -237,6 +239,28 @@ void changeMap(Workspace& ws, const Json& step) {
     ws.map.touched();
 }
 
+// Things of the map: "remove" has their places, the last one first, "add" what to put in.
+void changeThings(MapDoc& map, const Json& things) {
+    map.beginEdit();
+    for (const auto& at : things["remove"].items()) {
+        const auto i = ptrdiff_t(at.integer());
+        map.data.removeRoadEndpoint(int(i));
+        map.data.entities.erase(map.data.entities.begin() + i);
+    }
+    for (const auto& one : things["add"].items()) {
+        DocEntity e;
+        for (const auto& [name, value] : one.members()) {
+            if (name == "type") e.type = value.str();
+            else if (name == "owner") e.owner = int(value.integer());
+            else if (name == "x") e.x = float(value.toDouble());
+            else if (name == "z") e.z = float(value.toDouble());
+            else e.extra.set(name, value);
+        }
+        map.data.entities.push_back(std::move(e));
+    }
+    map.touched();
+}
+
 // Tells the windows what a step changed.
 void tell(Workspace& ws, const Json& step) {
     const std::string note = step.getStr("note");
@@ -279,6 +303,7 @@ Json around(Workspace& ws, const std::string& needs, Json& params, std::string& 
         else if (need.starts_with("names:")) out.set(need, namesIn(ws, need.substr(6)));
         else if (need == "map.size") out.set(need, Json::parse("[" + std::to_string(ws.map.data.w) + "," + std::to_string(ws.map.data.h) + "]"));
         else if (need == "map.world") out.set(need, Json::fromBool(ws.map.data.worldSpace));
+        else if (need == "map.relief") out.set(need, mapRelief(ws.map.data));
         else if (need == "stamp") out.set(need, newLightStamp());
         else if (need == "map.entities") out.set(need, mapEntities(ws));
         else if (need.starts_with("map.")) out.set(need, ws.map.data.extra[need.substr(4)]);
@@ -307,6 +332,7 @@ Json make(Workspace& ws, const Json& step, const Json& params) {
     if (step.has("publish")) publishProjectTexts(ws, step["publish"], step.getStr("lock"), step["still"]);
     if (step.has("remove")) removeProjectFile(ws, step.getStr("remove"));
     if (step.has("map")) changeMap(ws, step);
+    if (step.has("things")) changeThings(ws.map, step["things"]);
     if (step.has("log")) ws.log("mcp", step.getStr("log"));
     Json out = step["result"];
     if (step.has("file")) out.set("text", Json::string(engineFile(ws, step.getStr("file"))));

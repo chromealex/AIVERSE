@@ -1,0 +1,563 @@
+// What a ray of the graphics card finds where it hits: a row for each thing drawn, a row for each material, and which pictures those use
+// (engine/render/RtMaterials.h). Rows stay where they are while their things do, and a row that became free is not used again before the
+// card has finished the frames that still read it. Only rows that changed are written.
+// CPU-ONLY: the lists that the card reads; what is in them is decided on the CPU, once a frame
+const NONE: long = 4294967295
+const _MOST_ROWS = 16777216 // the number of a row has 24 bits on the card
+const _GAP = 4 // so many rows that did not change are written along rather than start again behind them
+
+const _TESTED: long = 2
+const _BLENDED: long = 4
+
+// Rows of materials are 44 words: 12 numbers (colour, light, limit of holes, metal, roughness, strength of normals and of dark corners), the pictures of
+// colour, normals, roughness and light, where they lie on the surface, flags, and 20 numbers for the light inside. As they come from outside the four
+// words are the pictures themselves (0 = none), in the table they are places in the table of pictures.
+const _LOOK = 44
+const _PICTURE = 12
+const _FLAGS = 21
+
+@c value struct RayThing {
+	normal0, normal1, normal2, tint: vec4
+	vertices, sides: u64
+	material, mask, first, count, base, stride, flags, r0: u32
+}
+
+// A thing as the renderer draws it.
+@c value struct RayDrawn {
+	id, owner: u64 // `owner` with `index` tells materials apart
+	vertices, sides: u64
+	world: mat4
+	tint: vec4
+	index, source: int // `source` is its material in the list of this frame
+	first, count, base, stride, row, flags, r0, r1: u32
+}
+const _SEE_THROUGH: long = 1
+const _PLAIN_MESH: long = 2
+const _WRONG: long = 4
+
+enum RayDo { UPDATE, RESERVE, ROW, PICTURES, MATERIALS, THINGS, RANGES, COPY_MATERIALS, COPY_THINGS }
+
+extern fn _move(to, from: ptr, bytes: long) = "memcpy"
+extern fn _compare(a, b: ptr, bytes: long) -> int = "memcmp"
+extern fn _at(p: ptr, bytes: long) -> ptr = "fdg_c_offset"
+extern fn _ints_at(a: [int], from: long) -> ptr = "fdg_c_offset"
+extern fn _words_at(a: [u32], from: long) -> ptr = "fdg_c_offset"
+extern fn _floats_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+
+const _DRAWN: long = 152 // bytes
+const _THING: long = 112
+const _MATERIAL: long = 176
+
+// Frames of the card: the one that is being made, and the last one that it finished.
+struct Frames {
+	made, done: u64
+	things, looks: ptr // what is drawn and its materials, in the memory of C
+}
+
+// Places
+
+fn _empty(a: [int]) {
+	while len(a)>0 { pop(a) }
+}
+
+struct _Places {
+	free: [int]
+	late: [int] // free as soon as the card has finished frame `until`
+	until: [u64]
+	changed: [int]
+	many, used: int
+}
+
+fn _places() -> _Places = _Places { free: [], late: [], until: [], changed: [], many: 0, used: 0 }
+
+fn _take(p: _Places, f: Frames) -> int {
+	var i = 0
+	while i<len(p.late) {
+		if p.until[i]>f.done {
+			i += 1
+			continue
+		}
+		push(p.free, p.late[i])
+		let last = len(p.late)-1
+		p.late[i] = p.late[last]
+		p.until[i] = p.until[last]
+		pop(p.late)
+		pop(p.until)
+	}
+	var at = -1
+	if len(p.free)>0 {
+		var k = 0
+		for j in 1..len(p.free) {
+			if p.free[j]<p.free[k] { k = j }
+		}
+		at = p.free[k]
+		p.free[k] = p.free[len(p.free)-1]
+		pop(p.free)
+	} else {
+		if p.many>=_MOST_ROWS { return -1 }
+		at = p.many
+		p.many += 1
+	}
+	p.used += 1
+	push(p.changed, at)
+	return at
+}
+
+fn _give(p: _Places, at: int, f: Frames) {
+	if at<0||at>=p.many||p.used==0 { return }
+	p.used -= 1
+	push(p.late, at)
+	push(p.until, f.made)
+}
+
+// The changed places as first and count, in order. They are forgotten.
+fn _ranges(p: _Places, out: [int]) {
+	_empty(out)
+	if len(p.changed)==0 { return }
+	sort(p.changed)
+	var first = p.changed[0]
+	var last = first
+	for at in p.changed {
+		if at>last+1+_GAP {
+			push(out, first)
+			push(out, last-first+1)
+			first = at
+		}
+		last = at
+	}
+	push(out, first)
+	push(out, last-first+1)
+	_empty(p.changed)
+}
+
+// The tables
+
+struct _Table {
+	// pictures
+	pictures: _Places
+	place_of: {long: int}
+	picture: [u32] // in each place, and how many use it
+	uses: [int]
+	written: [u32] // place and picture, for the card
+	// materials
+	materials: _Places
+	first_of: {long: int} // the last material with this sum of owner and index; `next` is another with the same sum
+	next, index, users, from, round: [int]
+	owner: [u64]
+	sources, rows: [u32] // as they came, and as the card reads them
+	fresh_materials: [int] // rows that C has not copied yet
+	// things
+	things: _Places
+	entry_of: {u64: int}
+	id: [u64] // of each entry; 0 = free
+	place, material, seen: [int]
+	outside: [bool]
+	unused: [int]
+	who: [u64] // the thing that writes a row, 0 = nobody
+	lines: [u32] // 28 words for each row
+	fresh_lines: [int]
+	outsiders, kind, step: int
+	// of the frame
+	order: [int] // the entries of the last frame, in the order of its things
+	words, look, one, line: [u32]
+	numbers: [f32]
+	ranges, facts: [int]
+}
+
+fn _no_thing(mask: long) -> RayThing = RayThing {
+	normal0: vec4(1, 0, 0, 0), normal1: vec4(0, 1, 0, 0), normal2: vec4(0, 0, 1, 0), tint: vec4(1), vertices: 0, sides: 0,
+	material: NONE, mask, first: 0, count: 0, base: 0, stride: 60, flags: 0, r0: 0
+}
+
+fn _table() -> _Table = _Table {
+	pictures: _places(), place_of: {}, picture: [], uses: [], written: [],
+	materials: _places(), first_of: {}, next: [], index: [], users: [], from: [], round: [], owner: [], sources: [], rows: [], fresh_materials: [],
+	things: _places(), entry_of: {}, id: [], place: [], material: [], seen: [], outside: [], unused: [], who: [], lines: [], fresh_lines: [],
+	outsiders: 0, kind: 0, step: 0, order: [], words: array(38, 0), look: array(_LOOK, 0), one: array(_LOOK, 0), line: array(28, 0),
+	numbers: array(20, 0.0), ranges: [], facts: array(13, 0)
+}
+
+// Pictures
+
+fn _use_picture(t: _Table, picture: long, f: Frames) -> long {
+	if picture==0 { return NONE }
+	let known: int = get(t.place_of, picture, -1)
+	if known>=0 {
+		t.uses[known] += 1
+		return long(known)
+	}
+	let at = _take(t.pictures, f)
+	_empty(t.pictures.changed)
+	if at<0 { return NONE }
+	while len(t.picture)<=at {
+		push(t.picture, 0)
+		push(t.uses, 0)
+	}
+	t.picture[at] = picture
+	t.uses[at] = 1
+	t.place_of[picture] = at
+	push(t.written, long(at))
+	push(t.written, picture)
+	return long(at)
+}
+
+fn _leave_picture(t: _Table, place: long, f: Frames) {
+	if place==NONE { return }
+	let at = int(place)
+	t.uses[at] -= 1
+	if t.uses[at]>0 { return }
+	remove(t.place_of, long(t.picture[at]))
+	t.picture[at] = 0
+	_give(t.pictures, at, f)
+}
+
+fn _leave_pictures(t: _Table, m: int, f: Frames) {
+	for k in 0..4 { _leave_picture(t, t.rows[m*_LOOK+_PICTURE+k], f) }
+}
+
+// Materials
+
+fn _sum(owner: u64, index: int) -> long = long(owner)^(long(index)<<48)
+
+fn _new_material(t: _Table, owner: u64, index: int, sum: long, f: Frames) -> int {
+	let m = _take(t.materials, f)
+	if m<0 { return -1 }
+	if m==len(t.owner) {
+		for _ in 0.._LOOK {
+			push(t.rows, 0)
+			push(t.sources, 0)
+		}
+		push(t.owner, 0)
+		push(t.next, -1)
+		push(t.index, 0)
+		push(t.users, 0)
+		push(t.from, -1)
+		push(t.round, 0)
+	}
+	t.owner[m] = owner
+	t.index[m] = index
+	t.users[m] = 0
+	t.next[m] = get(t.first_of, sum, -1)
+	t.first_of[sum] = m
+	return m
+}
+
+fn _use_material(t: _Table, owner: u64, index, source: int, f: Frames) -> int {
+	let sum = _sum(owner, index)
+	var m: int = get(t.first_of, sum, -1)
+	while m>=0&&(t.owner[m]!=owner||t.index[m]!=index) { m = t.next[m] }
+	let given = _at(f.looks, long(source)*_MATERIAL)
+	let fresh = m<0
+	if fresh {
+		m = _new_material(t, owner, index, sum, f)
+		if m<0 { return -1 }
+	} else if (t.from[m]==source&&t.round[m]==t.step)||_compare(_words_at(t.sources, long(m)*_MATERIAL), given, _MATERIAL)==0 {
+		t.from[m] = source
+		t.round[m] = t.step
+		t.users[m] += 1
+		return m
+	}
+	_move(_words_at(t.look, 0), given, _MATERIAL)
+	_move(_words_at(t.one, 0), given, _MATERIAL)
+	// new pictures first, then the old ones go: a picture that both use keeps its place
+	for k in _PICTURE.._PICTURE+4 { t.one[k] = _use_picture(t, t.look[k], f) }
+	if !fresh { _leave_pictures(t, m, f) }
+	if fresh||_compare(_words_at(t.rows, long(m)*_MATERIAL), _words_at(t.one, 0), _MATERIAL)!=0 {
+		_move(_words_at(t.rows, long(m)*_MATERIAL), _words_at(t.one, 0), _MATERIAL)
+		push(t.materials.changed, m)
+		push(t.fresh_materials, m)
+		t.facts[10] += 1
+	}
+	_move(_words_at(t.sources, long(m)*_MATERIAL), _words_at(t.look, 0), _MATERIAL)
+	t.from[m] = source
+	t.round[m] = t.step
+	t.users[m] += 1
+	return m
+}
+
+fn _leave_material(t: _Table, m: int, f: Frames) {
+	if m<0 { return }
+	t.users[m] -= 1
+	if t.users[m]>0 { return }
+	_leave_pictures(t, m, f)
+	let sum = _sum(t.owner[m], t.index[m])
+	var at: int = get(t.first_of, sum, -1)
+	if at==m {
+		if t.next[m]<0 { remove(t.first_of, sum) } else { t.first_of[sum] = t.next[m] }
+	} else {
+		while t.next[at]!=m { at = t.next[at] }
+		t.next[at] = t.next[m]
+	}
+	t.owner[m] = 0
+	_give(t.materials, m, f)
+}
+
+// Things
+
+// The row of a thing. Its normals are turned by the cofactors of its matrix, so mirrored things keep their sides.
+fn row(o: RayDrawn, material, flags: long) -> RayThing {
+	let m = o.world
+	let x = m[0].xyz
+	let y = m[1].xyz
+	let z = m[2].xyz
+	let c00 = y.y*z.z-z.y*y.z
+	let c01 = z.y*x.z-x.y*z.z
+	let c02 = x.y*y.z-y.y*x.z
+	let c10 = z.x*y.z-y.x*z.z
+	let c11 = x.x*z.z-z.x*x.z
+	let c12 = y.x*x.z-x.x*y.z
+	let c20 = y.x*z.y-z.x*y.y
+	let c21 = z.x*x.y-x.x*z.y
+	let c22 = x.x*y.y-y.x*x.y
+	let whole = x.x*c00+y.x*c01+z.x*c02
+	let by: f32 = abs(whole)>1e-20 ? 1.0/whole : 0.0
+	let clear = o.flags&_SEE_THROUGH!=0||flags&_BLENDED!=0||o.tint.w<0.99
+	let mask: long = clear ? 2 : flags&_TESTED!=0 ? 4 : 1
+	let mesh = o.flags&_PLAIN_MESH!=0
+	let stride: long = o.stride!=0 ? long(o.stride) : mesh ? 28 : 60
+	let mirrored: long = whole<0.0 ? 1 : 0
+	let plain: long = mesh ? 2 : 0
+	return RayThing {
+		normal0: vec4(c00*by, c01*by, c02*by, 0), normal1: vec4(c10*by, c11*by, c12*by, 0), normal2: vec4(c20*by, c21*by, c22*by, 0), tint: o.tint,
+		vertices: o.vertices, sides: o.sides, material, mask, first: o.first, count: o.count, base: o.base, stride, flags: mirrored|plain, r0: 0
+	}
+}
+
+fn _put(n: [f32], k: int, v: vec4) {
+	n[k] = v.x
+	n[k+1] = v.y
+	n[k+2] = v.z
+	n[k+3] = v.w
+}
+
+// As the card reads it: 16 numbers and 12 words.
+fn _lay(t: _Table, r: RayThing) {
+	let n = t.numbers
+	_put(n, 0, r.normal0)
+	_put(n, 4, r.normal1)
+	_put(n, 8, r.normal2)
+	_put(n, 12, r.tint)
+	_move(_words_at(t.line, 0), _floats_at(n, 0), 64)
+	t.line[16] = long(r.vertices&4294967295)
+	t.line[17] = long(r.vertices>>32)
+	t.line[18] = long(r.sides&4294967295)
+	t.line[19] = long(r.sides>>32)
+	t.line[20] = r.material
+	t.line[21] = r.mask
+	t.line[22] = r.first
+	t.line[23] = r.count
+	t.line[24] = r.base
+	t.line[25] = r.stride
+	t.line[26] = r.flags
+	t.line[27] = r.r0
+}
+
+fn _more_rows(t: _Table, count: int, mask: long) {
+	if len(t.who)>=count { return }
+	_lay(t, _no_thing(mask))
+	while len(t.who)<count {
+		push(t.fresh_lines, len(t.who))
+		for w in t.line { push(t.lines, w) }
+		push(t.who, 0)
+	}
+}
+
+fn _word64(w: [u32], k: int) -> u64 = u64(w[k])|(u64(w[k+1])<<32)
+
+// Thing `i` of the frame.
+fn _drawn(t: _Table, i: int, f: Frames) -> RayDrawn {
+	let at = _at(f.things, long(i)*_DRAWN)
+	let w = t.words
+	let n = t.numbers
+	_move(_words_at(w, 0), at, _DRAWN)
+	_move(_floats_at(n, 0), _at(at, 32), 80)
+	return RayDrawn {
+		id: _word64(w, 0), owner: _word64(w, 2), vertices: _word64(w, 4), sides: _word64(w, 6),
+		world: mat4(vec4(n[0], n[1], n[2], n[3]), vec4(n[4], n[5], n[6], n[7]), vec4(n[8], n[9], n[10], n[11]), vec4(n[12], n[13], n[14], n[15])),
+		tint: vec4(n[16], n[17], n[18], n[19]), index: unchecked(int(w[28])), source: int(w[29]),
+		first: w[30], count: w[31], base: w[32], stride: w[33], row: w[34], flags: w[35], r0: 0, r1: 0
+	}
+}
+
+fn _empty_row(t: _Table, at: int, id: u64) {
+	// Only while this thing still writes it: a row can go to another thing in the same frame.
+	if at<0||at>=len(t.who)||t.who[at]!=id { return }
+	t.who[at] = 0
+	_lay(t, _no_thing(0))
+	_move(_words_at(t.lines, long(at)*_THING), _words_at(t.line, 0), _THING)
+	push(t.things.changed, at)
+	push(t.fresh_lines, at)
+}
+
+fn _thing(t: _Table, i: int, f: Frames) -> bool {
+	let o = _drawn(t, i, f)
+	let id = o.id
+	if id==0||o.flags&_WRONG!=0 { return false }
+	let given = o.row!=NONE
+	let kind = given ? 1 : 2
+	if given&&o.row>=_MOST_ROWS { return false }
+	if t.kind!=0&&t.kind!=kind { return false }
+	t.kind = kind
+	var e: int = i<len(t.order) ? t.order[i] : -1
+	if e<0||t.id[e]!=id { e = get(t.entry_of, id, -1) }
+	let known = e>=0
+	if known&&t.seen[e]==t.step { return false }
+	let m = _use_material(t, o.owner, o.index, o.source, f)
+	var at = -1
+	if !known {
+		if m<0 { return false }
+		at = given ? int(o.row) : _take(t.things, f)
+		if at<0 {
+			_leave_material(t, m, f)
+			return false
+		}
+		if len(t.unused)>0 {
+			e = t.unused[len(t.unused)-1]
+			pop(t.unused)
+		} else {
+			e = len(t.id)
+			push(t.id, 0)
+			push(t.outside, false)
+			push(t.place, 0)
+			push(t.material, 0)
+			push(t.seen, 0)
+		}
+		t.id[e] = id
+		t.entry_of[id] = e
+		t.outside[e] = given
+		if given { t.outsiders += 1 }
+	} else {
+		t.seen[e] = t.step
+		_leave_material(t, t.material[e], f)
+		t.material[e] = m
+		if m<0 { return false }
+		at = t.place[e]
+		if given&&at!=int(o.row) {
+			_empty_row(t, at, id)
+			at = int(o.row)
+		}
+	}
+	while len(t.order)<=i { push(t.order, -1) }
+	t.order[i] = e
+	t.seen[e] = t.step
+	t.material[e] = m
+	let moved = !known||t.place[e]!=at
+	t.place[e] = at
+	_more_rows(t, at+1, 1)
+	let taken = moved||t.who[at]!=id
+	t.who[at] = id
+	_lay(t, row(o, long(m), t.rows[m*_LOOK+_FLAGS]))
+	let changed = taken||_compare(_words_at(t.lines, long(at)*_THING), _words_at(t.line, 0), _THING)!=0
+	if changed {
+		_move(_words_at(t.lines, long(at)*_THING), _words_at(t.line, 0), _THING)
+		push(t.things.changed, at)
+		push(t.fresh_lines, at)
+	}
+	if known {
+		t.facts[changed ? 2 : 4] += 1
+	} else {
+		t.facts[1] += 1
+	}
+	return true
+}
+
+// All things of a frame. What is not among them any more goes.
+fn _update(t: _Table, count: int, f: Frames) {
+	for i in 0..len(t.facts) { t.facts[i] = 0 }
+	t.step += 1
+	for i in 0..count {
+		if !_thing(t, i, f) { t.facts[5] += 1 }
+	}
+	for e in 0..len(t.id) {
+		if t.id[e]==0||t.seen[e]==t.step { continue }
+		_leave_material(t, t.material[e], f)
+		_empty_row(t, t.place[e], t.id[e])
+		if t.outside[e] { t.outsiders -= 1 } else { _give(t.things, t.place[e], f) }
+		remove(t.entry_of, t.id[e])
+		t.id[e] = 0
+		push(t.unused, e)
+		t.facts[3] += 1
+	}
+	if t.things.used+t.outsiders==0 { t.kind = 0 }
+}
+
+// At least so many rows, so that a row of the card without a thing is an empty one.
+fn _reserve(t: _Table, count: long) {
+	if count>_MOST_ROWS||count<=len(t.who) { return }
+	for at in len(t.who)..int(count) { push(t.things.changed, at) }
+	_more_rows(t, int(count), 0)
+}
+
+// Calls of C
+
+// Things in the table, new, changed, gone and equal ones, refused ones, materials, pictures, rows of things and of materials, materials written again,
+// words about pictures for the card, places of pictures.
+fn _facts(t: _Table, to: ptr) {
+	t.facts[0] = t.things.used+t.outsiders
+	t.facts[6] = t.materials.used
+	t.facts[7] = t.pictures.used
+	t.facts[8] = len(t.who)
+	t.facts[9] = len(t.owner)
+	t.facts[11] = len(t.written)
+	t.facts[12] = t.pictures.many
+	_move(to, _ints_at(t.facts, 0), 52)
+}
+
+// Copies rows into the table of C, neighbours together.
+fn _copy(rows: [int], size: long, to, from: ptr) {
+	var i = 0
+	while i<len(rows) {
+		var n = 1
+		while i+n<len(rows)&&rows[i+n]==rows[i]+n { n += 1 }
+		let at = long(rows[i])*size
+		_move(_at(to, at), _at(from, at), long(n)*size)
+		i += n
+	}
+	_empty(rows)
+}
+
+fn _operate(t: _Table, facts: ptr, op: RayDo, a, b, c: long, p, q: ptr) -> long {
+	match op {
+		UPDATE => {
+			_update(t, int(a), Frames { made: u64(b), done: u64(c), things: p, looks: q })
+			_facts(t, facts)
+		}
+		RESERVE => {
+			_reserve(t, a)
+			_facts(t, facts)
+		}
+		ROW => {
+			let e: int = get(t.entry_of, u64(a), -1)
+			if e>=0 { return long(t.place[e]) }
+			return -1
+		}
+		PICTURES => {
+			_move(p, _words_at(t.written, 0), long(len(t.written))*4)
+			while len(t.written)>0 { pop(t.written) }
+		}
+		MATERIALS => {
+			_ranges(t.materials, t.ranges)
+			return long(len(t.ranges))
+		}
+		THINGS => {
+			_ranges(t.things, t.ranges)
+			return long(len(t.ranges))
+		}
+		RANGES => { _move(p, _ints_at(t.ranges, 0), long(len(t.ranges))*4) }
+		COPY_MATERIALS => { _copy(t.fresh_materials, _MATERIAL, p, _words_at(t.rows, 0)) }
+		COPY_THINGS => { _copy(t.fresh_lines, _THING, p, _words_at(t.lines, 0)) }
+	}
+	return 0
+}
+
+fn _call(t: _Table, facts: ptr, op: RayDo, a, b, c: long, p, q: ptr) -> long {
+	var out: long = 0
+	for _ in 0..1 { out = _operate(t, facts, op, a, b, c, p, q) }
+	return out
+}
+
+// The tables of one scene, in a memory of their own (docs/fledge-in-engine.md). `facts` are 13 numbers of C that are written after each change.
+fn open(facts: ptr) -> fn(RayDo, long, long, long, ptr, ptr) -> long {
+	let t = _table()
+	return (op, a, b, c, p, q) => _call(t, facts, op, a, b, c, p, q)
+}

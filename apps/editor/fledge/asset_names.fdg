@@ -1,0 +1,128 @@
+// Files of a project that its texts name: every "content/..." and the files that a .gltf names next to itself. Texts are used in place and
+// the answer is spots in them, because one text may have many megabytes. The host is apps/studio-native/StudioAssetUsage.h.
+// GPU-TWIN: exempt — reads texts of an editor.
+// SIMD: exempt — as above.
+
+fn _word() -> [u8] = _bytes("content/")
+
+fn _bytes(s: str) -> [u8] {
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+// The place of `what` from `at` on, len(text) if there is none.
+fn _find(text, what: [u8], at: int) -> int {
+	let first = what[0]
+	let end = len(text)-len(what)
+	var i = at
+	while i<=end {
+		if text[i]!=first {
+			i++
+			continue
+		}
+		var same = 1
+		while same<len(what)&&text[i+same]==what[same] { same++ }
+		if same==len(what) { return i }
+		i++
+	}
+	return len(text)
+}
+
+fn _find_byte(text: [u8], what, at: int) -> int {
+	for i in at..len(text) { if text[i]==what { return i } }
+	return len(text)
+}
+
+fn _ends(c: int) -> bool = c=='"'||c=='\''||c=='`'||c==' '||c=='\n'||c=='\r'||c=='\t'||c==')'||c==','||c=='\\'
+fn _in_word(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'
+
+// First and end of every name after "content/".
+fn named(text: [u8]) -> [int] {
+	let out: [int] = []
+	let word = _word()
+	var at = _find(text, word, 0)
+	while at<len(text) {
+		if at==0||!_in_word(int(text[at-1])) {
+			var end = at+8
+			while end<len(text)&&end-at<600&&!_ends(int(text[end])) { end++ }
+			push(out, at+8)
+			push(out, end)
+		}
+		at = _find(text, word, at+8)
+	}
+	return out
+}
+
+// First and end of every file that a .gltf names in "uri": no data and nothing above its folder.
+fn named_beside(text: [u8]) -> [int] {
+	let out: [int] = []
+	let word = _bytes("\"uri\"")
+	let inline_data = _bytes("data:")
+	var at = _find(text, word, 0)
+	while at<len(text) {
+		let from = _find_byte(text, '"', _find_byte(text, ':', at)+1)+1
+		if from>len(text) { return out }
+		let end = _find_byte(text, '"', from)
+		if end==len(text) { return out }
+		var data = end-from>=5
+		for i in 0..5 { data = data&&text[from+i]==inline_data[i] }
+		var above = false
+		for i in from+1..end { above = above||text[i]=='.'&&text[i-1]=='.' }
+		if !data&&!above {
+			push(out, from)
+			push(out, end)
+		}
+		at = _find(text, word, at+5)
+	}
+	return out
+}
+
+const _SHOWN = 220 // bytes of a line
+
+// Where a text names something, at most `most` times: the number of the line, first and end of what is shown of it.
+fn mentions(text, name: [u8], most: int) -> [int] {
+	let out: [int] = []
+	if len(name)==0 { return out }
+	var line = 1
+	var start = 0
+	var seen = 0
+	var at = _find(text, name, 0)
+	while at<len(text)&&len(out)<most*3 {
+		while seen<at {
+			if text[seen]=='\n' {
+				line++
+				start = seen+1
+			}
+			seen++
+		}
+		let end = min(_find_byte(text, '\n', at), start+_SHOWN)
+		var from = start
+		while from<end&&(text[from]==' '||text[from]=='\t') { from++ }
+		push(out, line)
+		push(out, from)
+		push(out, end)
+		at = _find(text, name, at+len(name))
+	}
+	return out
+}
+
+fn _said(text: str, spots: [int], step: int) -> str {
+	var out = ""
+	var i = step
+	while i<=len(spots) {
+		out += (step==3 ? str(spots[i-3])+" " : "")+slice(text, spots[i-2], spots[i-1])+"|"
+		i += step
+	}
+	return out
+}
+
+test "names in texts" {
+	let text = "content/a.png \"content/b c\" xcontent/no (content/d/e.lua),content/"
+	assert _said(text, named(_bytes(text)), 2)=="a.png|b|d/e.lua||"
+	let model = "{\"uri\" : \"a.bin\", \"uri\":\"data:x\",\"uri\":\"../b\",\"uri\":\"c/d.png\"} \"uri\""
+	assert _said(model, named_beside(_bytes(model)), 2)=="a.bin|c/d.png|"
+	let lines = "one\n \t content/a, content/a\n\ncontent/a"
+	assert _said(lines, mentions(_bytes(lines), _bytes("content/a"), 9), 3)=="2 content/a, content/a|2 content/a, content/a|4 content/a|"
+	assert len(mentions(_bytes(lines), _bytes("content/a"), 1))==3
+}

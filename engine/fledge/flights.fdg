@@ -1,0 +1,343 @@
+// Programmed shots: a flight is a chain of changes (more damage, faster, wider, splits, jumps to the next target, flies through) that a shot goes
+// through on its way. A change applies at once up to the first split or jump in the chain; that one waits for its time or for a contact, and
+// what comes after it belongs to the shots that it makes. `fly` moves one shot of a match of people for a tick; the host lays out who can be
+// hit, asks the world of boxes and hurts. The numbers are those of the simulation.
+
+use real
+use space
+use world_solids
+
+const DAMAGE = 0
+const SPEED = 1
+const WIDTH = 2
+const SPLIT = 3
+const JUMP = 4
+const THROUGH = 5
+
+// A change: what it is, how many, whether a split waits for its time; its factor, how far a jump looks, the angle of the fan in degrees, the time.
+const CHANGE4 = 3
+const CHANGE = 4
+const C_KIND = 0
+const C_COUNT = 1
+const C_TIMED = 2
+const C_FACTOR = 0
+const C_NEAR = 1
+const C_ANGLE = 2
+const C_AFTER = 3
+
+// Numbers of a shot. The first N_STATE are what a new shot takes over.
+const N_AT = 0
+const N_WAY = 3
+const N_LEFT = 6
+const N_LIFE = 7
+const N_AGE = 8
+const N_WIDE = 9
+const N_SCALE = 10
+const N_PULL = 11
+const N_RISE = 12
+const N_SPEED = 13
+const N_STATE = 14
+const N_HARD = 14 // what it can still go through
+const N_LIMIT = 15 // of the world
+const N_HEAD = 16
+const N_LIMB = 17
+const N_BY = 18 // of a question: from N_AT by this
+const N_THICK = 21
+const N_PART = 22 // how much of the way is free, and the answer
+const N_WALL = 23 // answer: how hard the wall is
+// Whole numbers, the first W_STATE as well.
+const W_NEXT = 0 // the first change that did not apply yet
+const W_USED = 1 // bits of the splits and jumps that are over
+const W_ROOM = 2 // shots that splits may still make
+const W_CURVED = 3
+const W_COUNTS = 4
+const MOST = 16 // changes
+const W_STATE = 20
+const W_DAMAGE = 20
+const W_WALL = 21 // answer: whether something may go through the wall
+const W_HOMING = 22
+const W_WALLS = 23 // whether walls stop it
+const W_PARTS = 24 // whether head and legs count
+const W_TARGETS = 25 // answer: how many can be hit
+// Somebody who can be hit: the middle, the box, feet and height (0 of a thing). The smallest name wins between equals.
+const TARGET = 11
+const TARGET4 = 2
+const T_FEET = 9
+const T_TALL = 10
+const T_NAME = 0
+const T_AIMED = 1
+
+// What the host is asked.
+const ASK_TARGETS = 1
+const ASK_WALL = 2
+const ASK_CLEAR = 3
+const ASK_NEW = 4 // a new shot like `other`; from a split, or a jump at a target
+const ASK_HIT = 5 // remember this one; false if it hit too many already
+const ASK_HURT = 6
+const ASK_WALL_HIT = 7
+
+const FROM_SPLIT = 2
+const FROM_JUMP = 3
+
+struct Shot[T] {
+	n: [T]
+	w: [long]
+	changes: [T]
+	changes4: [long]
+	other: [T] // the state of a new shot
+	other4: [long]
+	targets: [T]
+	targets4: [long]
+	ask: fn(int, int, int) -> bool
+}
+
+fn _at[T](n: [T], i: int) -> space.Three[T] = space.Three { x: n[i], y: n[i+1], z: n[i+2] }
+
+fn _put[T](n: [T], i: int, v: space.Three[T]) {
+	n[i] = v.x
+	n[i+1] = v.y
+	n[i+2] = v.z
+}
+
+fn _none[T: real.Real](of: T) -> space.Three[T] = space.Three { x: real.whole(of, 0), y: real.whole(of, 0), z: real.whole(of, 0) }
+fn _long[T: real.Real](v: space.Three[T]) -> T = real.root(space.dot(v, v))
+
+fn _unit[T: real.Real](v: space.Three[T]) -> space.Three[T] {
+	let l = _long(v)
+	return l==real.whole(l, 0) ? _none(l) : space.over(v, l)
+}
+
+fn _some[T: real.Real](v: space.Three[T]) -> bool = real.whole(v.x, 0)<space.dot(v, v)
+
+// The length, divided first so that short ways keep it.
+fn long_way[T: real.Real](v: space.Three[T]) -> T {
+	let most = real.most(real.size(v.x), real.most(real.size(v.y), real.size(v.z)))
+	return real.steps(most)==0 ? real.whole(most, 0) : most*_long(space.over(v, most))
+}
+
+// Applies changes up to the next split or jump.
+fn apply[T: real.Real](n: [T], w: [long], changes: [T], changes4: [long]) {
+	while w[W_NEXT]<len(changes4)/CHANGE4 {
+		let i = int(w[W_NEXT])
+		w[W_NEXT] += 1
+		let kind = int(changes4[CHANGE4*i+C_KIND])
+		let factor = changes[CHANGE*i+C_FACTOR]
+		if kind==DAMAGE { n[N_SCALE] = real.least(real.whole(factor, 64), n[N_SCALE]*factor) }
+		if kind==SPEED { n[N_SPEED] = real.within(n[N_SPEED]*factor, real.ratio(factor, 1, 100), real.whole(factor, 2000)) }
+		if kind==WIDTH { n[N_WIDE] = real.least(real.whole(factor, 4), n[N_WIDE]*factor) }
+		if kind==SPLIT||kind==JUMP { return }
+	}
+}
+
+// v turned around the way up; what is along it stays.
+fn _fan[T: real.Real](v: space.Three[T], turns: T) -> space.Three[T] {
+	let c = real.cosine(turns)
+	let s = real.sine(turns)
+	let one = real.whole(turns, 1)
+	let zero = real.whole(turns, 0)
+	let up = space.Three { x: zero, y: one, z: zero }
+	return space.plus(space.plus(space.scaled(v, c), space.scaled(space.cross(v, up), s)), space.scaled(up, space.dot(v, up)*(one-c)))
+}
+
+fn _copy[T](s: Shot[T]) {
+	for k in 0..N_STATE { s.other[k] = s.n[k] }
+	for k in 0..W_STATE { s.other4[k] = s.w[k] }
+}
+
+fn _used[T](s: Shot[T], i: int) -> bool = s.w[W_USED]>>i&1!=0
+
+fn _split[T: real.Real](s: Shot[T], i: int) {
+	s.w[W_USED] = s.w[W_USED]|long(1)<<i
+	let count = s.changes4[CHANGE4*i+C_COUNT]
+	if s.w[W_ROOM]<count { return }
+	let room = s.w[W_ROOM]-count
+	s.w[W_ROOM] = 0
+	let angle = s.changes[CHANGE*i+C_ANGLE]
+	for k in 0..int(count) {
+		_copy(s)
+		s.other4[W_ROOM] = room/count+(long(k)<room%count ? 1 : 0)
+		s.other[N_AGE] = real.whole(angle, 0)
+		_put(s.other, N_WAY, _unit(_fan(_at(s.n, N_WAY), real.part((real.ratio(angle, long(k), count-1)-real.ratio(angle, 1, 2))*angle, 360))))
+		if s.w[W_NEXT]==long(i+1) { apply(s.other, s.other4, s.changes, s.changes4) }
+		let _ = s.ask(ASK_NEW, FROM_SPLIT, -1)
+	}
+}
+
+// Splits whose time has come; the time until the next one, if that is less than dt.
+fn _due[T: real.Real](s: Shot[T], dt: T) -> T {
+	var rest = dt
+	for i in 0..int(s.w[W_NEXT]) {
+		if s.changes4[CHANGE4*i+C_KIND]!=long(SPLIT)||s.changes4[CHANGE4*i+C_TIMED]==0||_used(s, i) { continue }
+		let after = s.changes[CHANGE*i+C_AFTER]
+		if s.n[N_AGE]<after { rest = real.least(rest, after-s.n[N_AGE]) } else { _split(s, i) }
+	}
+	return rest
+}
+
+// Who is nearest within `far` and in sight; -1 for nobody. N_BY is the way there then.
+fn _next[T: real.Real](s: Shot[T], far, thick: T) -> int {
+	let _ = s.ask(ASK_TARGETS, 0, 0)
+	var found = -1
+	var best = far
+	var way = _none(far)
+	for i in 0..int(s.w[W_TARGETS]) {
+		let by = space.gap(_at(s.targets, TARGET*i), _at(s.n, N_AT))
+		let d = _long(by)
+		if best<d { continue }
+		if s.w[W_WALLS]!=0 {
+			_put(s.n, N_BY, by)
+			s.n[N_THICK] = thick
+			if !s.ask(ASK_CLEAR, 0, 0) { continue }
+		}
+		if found<0||d<best||d==best&&s.targets4[TARGET4*i+T_NAME]<s.targets4[TARGET4*found+T_NAME] {
+			best = d
+			found = i
+			way = by
+		}
+	}
+	_put(s.n, N_BY, _unit(way))
+	return found
+}
+
+// Somebody was hit: splits that wait for that, then a jump. True if a new shot goes on in place of this one.
+fn _touched[T: real.Real](s: Shot[T], thick: T) -> bool {
+	var i = 0
+	while long(i)<s.w[W_NEXT] {
+		let kind = int(s.changes4[CHANGE4*i+C_KIND])
+		if _used(s, i) {
+			i++
+			continue
+		}
+		if kind==SPLIT&&s.changes4[CHANGE4*i+C_TIMED]==0 { _split(s, i) }
+		if kind==JUMP&&s.w[W_COUNTS+i]!=0 {
+			let last = s.w[W_NEXT]==long(i+1)
+			let to = _next(s, s.changes[CHANGE*i+C_NEAR], thick)
+			if to>=0 {
+				s.w[W_COUNTS+i] -= 1
+				if s.w[W_COUNTS+i]==0 { s.w[W_USED] = s.w[W_USED]|long(1)<<i }
+				_copy(s)
+				let way = _at(s.n, N_BY)
+				if _some(way) { _put(s.other, N_WAY, way) }
+				if last { apply(s.other, s.other4, s.changes, s.changes4) }
+				let _ = s.ask(ASK_NEW, FROM_JUMP, to)
+				return true
+			}
+			s.w[W_COUNTS+i] = 0
+			s.w[W_USED] = s.w[W_USED]|long(1)<<i
+			if last { apply(s.n, s.w, s.changes, s.changes4) }
+		}
+		i++
+	}
+	return false
+}
+
+fn _goes_through[T: real.Real](s: Shot[T]) -> bool {
+	for i in 0..int(s.w[W_NEXT]) {
+		if s.changes4[CHANGE4*i+C_KIND]!=long(THROUGH)||s.w[W_COUNTS+i]==0 { continue }
+		s.w[W_COUNTS+i] -= 1
+		s.n[N_SCALE] = s.n[N_SCALE]*s.changes[CHANGE*i+C_FACTOR]
+		return true
+	}
+	return false
+}
+
+fn _share[T: real.Real](amount: long, by: T) -> long = real.floored(real.whole(by, amount)*by)
+
+fn _outside[T: real.Real](n: [T]) -> bool = n[N_LIMIT]<real.size(n[N_AT])||n[N_LIMIT]<real.size(n[N_AT+1])||n[N_LIMIT]<real.size(n[N_AT+2])
+
+fn _over[T: real.Real](n: [T]) -> bool = !(real.whole(n[N_LEFT], 0)<n[N_LEFT])||!(real.whole(n[N_LIFE], 0)<n[N_LIFE])
+
+// One shot for a tick of `dt`. False if it ended.
+fn fly[T: real.Real](s: Shot[T], dt: T) -> bool {
+	let n = s.n
+	let w = s.w
+	let zero = real.whole(dt, 0)
+	if _over(n) { return false }
+	var time = real.least(dt, n[N_LIFE])
+	var known = false // the list of targets: only a hit changes it
+	while zero<time {
+		// a bent way goes in short straight pieces
+		var part = time
+		if w[W_CURVED]!=0 {
+			let piece = real.ratio(dt, 1, 4)/(n[N_SPEED]+real.size(n[N_RISE])+real.whole(dt, 1))
+			part = real.least(time, real.most(real.from_steps(dt, 1), real.least(real.ratio(dt, 1, 120), piece)))
+		}
+		part = _due(s, part)
+		if !known {
+			let _ = s.ask(ASK_TARGETS, 0, 0)
+			known = true
+		}
+		let count = int(w[W_TARGETS])
+		if w[W_HOMING]!=0 {
+			for i in 0..count {
+				if s.targets4[TARGET4*i+T_AIMED]==0 { continue }
+				let to = _unit(space.gap(_at(s.targets, TARGET*i), _at(n, N_AT)))
+				if _some(to) { _put(n, N_WAY, to) }
+			}
+		}
+		var by = space.scaled(_at(n, N_WAY), n[N_SPEED]*part)
+		by = space.Three { x: by.x, y: by.y+(n[N_RISE]*part-real.part(n[N_PULL]*part*part, 2)), z: by.z }
+		var length = long_way(by)
+		if n[N_LEFT]<length {
+			let share = n[N_LEFT]/length
+			by = space.scaled(by, share)
+			part = part*share
+			length = n[N_LEFT]
+		}
+		let thick = n[N_WIDE]
+		let wide = space.Three { x: thick, y: thick, z: thick }
+		var free = real.whole(dt, 1)
+		var victim = -1
+		for i in 0..count {
+			let box = world_solids.Sides { low: space.gap(_at(s.targets, TARGET*i+3), wide), high: space.plus(_at(s.targets, TARGET*i+6), wide) }
+			if let hit = world_solids.against_box(_at(n, N_AT), by, box, 1) {
+				if victim<0||hit.part<free||hit.part==free&&s.targets4[TARGET4*i+T_NAME]<s.targets4[TARGET4*victim+T_NAME] {
+					victim = i
+					free = hit.part
+				}
+			}
+		}
+		var wall = false
+		if w[W_WALLS]!=0 {
+			_put(n, N_BY, by)
+			n[N_THICK] = thick
+			n[N_PART] = free
+			wall = s.ask(ASK_WALL, 0, 0)
+			if wall { free = n[N_PART] }
+		}
+		let spent = part*free
+		_put(n, N_AT, space.plus(_at(n, N_AT), space.scaled(by, free)))
+		n[N_RISE] = n[N_RISE]-n[N_PULL]*spent
+		n[N_LEFT] = real.most(zero, n[N_LEFT]-length*free)
+		n[N_LIFE] = real.most(zero, n[N_LIFE]-spent)
+		n[N_AGE] = n[N_AGE]+spent
+		time = time-spent
+		if wall {
+			if w[W_WALL]==0 {
+				let _ = s.ask(ASK_WALL_HIT, int(_share(w[W_DAMAGE], n[N_SCALE])), 0)
+				return false
+			}
+			n[N_HARD] = n[N_HARD]-n[N_WALL]
+			w[W_DAMAGE] = w[W_DAMAGE]*3/4
+		} else if victim>=0 {
+			if !s.ask(ASK_HIT, victim, 0) { return false }
+			known = false
+			let scale = n[N_SCALE]
+			let feet = s.targets[TARGET*victim+T_FEET]
+			let tall = s.targets[TARGET*victim+T_TALL]
+			let on = _touched(s, thick)
+			var amount = _share(w[W_DAMAGE], scale)
+			var head = false
+			if w[W_PARTS]!=0&&zero<tall {
+				let up = n[N_AT+1]-feet
+				head = tall*real.ratio(tall, 4, 5)<up
+				if head { amount = _share(amount, n[N_HEAD]) } else if up<tall*real.ratio(tall, 2, 5) { amount = _share(amount, n[N_LIMB]) }
+			}
+			let _ = s.ask(ASK_HURT, int(amount), head ? 1 : 0)
+			if on||!_goes_through(s) { return false }
+		}
+		if _over(n)||_outside(n) { return false }
+		let _ = _due(s, part)
+	}
+	return true
+}

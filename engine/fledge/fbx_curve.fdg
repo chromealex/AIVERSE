@@ -1,0 +1,436 @@
+// The curves of movements in FBX files: their keys, and the value of a curve at a time.
+use encoding
+use fbx_file
+
+// What happens up to the next key.
+const HOLD = 0
+const JUMP = 1 // the value of the next key at once
+const LINE = 2
+const CUBIC = 3
+
+// The tangents to the left and to the right, as steps in time and value.
+value struct Key {
+	time: f64
+	value: f64
+	left_x: f32
+	left_y: f32
+	right_x: f32
+	right_y: f32
+	how: int
+	_free: int
+}
+
+struct Beyond {
+	how: int // the letter of its kind
+	times: int // -1 without end
+}
+
+struct Curve {
+	keys: [Key]
+	before: Beyond
+	after: Beyond
+	least: f64
+	most: f64
+	second: f64 // the ticks of a second
+}
+
+const _CONSTANT = 0x2
+const _CUBIC = 0x8
+const _NEXT = 0x100
+const _TCB = 0x200
+const _USER = 0x400
+const _CLAMP = 0x1000
+const _FREE_OF_TIME = 0x2000
+const _CLAMP_MORE = 0x4000
+const _WEIGHT_RIGHT = 0x1000000
+const _WEIGHT_NEXT = 0x2000000
+
+let _THIRD: f32 = 0.333333
+
+fn _pushed(slope: f64, bias: f32) -> f64 {
+	let more = abs(f64(bias))/100.0-5.0
+	return more>0.0 ? slope+more*more*(bias>f32(0.0) ? 1.0 : -1.0)*40.0 : slope
+}
+
+// Around the key `b` at the times `ta`, `tb` and `tc`.
+fn _slope(ta: f64, tb: f64, tc: f64, a: f64, b: f64, c: f64, weight_left: f32, weight_right: f32, bias: f32, flags: int) -> f32 {
+	if flags&_CLAMP!=0&&_least(abs(a-b), abs(c-b))<=0.0 { return f32(0.0) }
+	var slope = (c-a)/(tc-ta)
+	if flags&_FREE_OF_TIME==0 {
+		let left = (b-a)/(tb-ta)
+		let right = (c-b)/(tc-tb)
+		let at = (tb-ta)/(tc-ta)
+		slope = slope*0.5+(left*(1.0-at)+right*at)*0.5
+		let weight = abs(f64(bias))/100.0
+		if weight>0.0001 {
+			let target = bias>f32(0.0) ? right : left
+			let way = target-slope
+			slope = slope*(1.0-weight)+target*weight
+			let more = weight-5.0
+			if more>0.0 { slope += more*more*((abs(way)>0.00001 ? way : f64(bias))>0.0 ? 1.0 : -1.0)*40.0 }
+		}
+	}
+	if flags&_CLAMP_MORE!=0 {
+		let sign = slope>=0.0 ? 1.0 : -1.0
+		var size = sign*slope
+		let left = f64(weight_left)*(tb-ta)
+		let right = f64(weight_right)*(tc-tb)
+		var most_left = left>0.0 ? sign*(b-a)/left : 0.0
+		var most_right = right>0.0 ? sign*(c-b)/right : 0.0
+		if !(most_left>0.0) { most_left = 0.0 }
+		if !(most_right>0.0) { most_right = 0.0 }
+		if size>most_left { size = most_left }
+		if size>most_right { size = most_right }
+		slope = sign*size
+	}
+	return f32(slope)
+}
+
+fn _least(a: f64, b: f64) -> f64 {
+	return a<b ? a : b
+}
+
+// At the first or last key, between the keys `a` and `b`.
+fn _end_slope(ta: f64, tb: f64, a: f64, b: f64, bias: f32, flags: int) -> f32 {
+	if flags&_CLAMP_MORE!=0||flags&_CLAMP!=0&&abs(b-a)<=0.0 { return f32(0.0) }
+	let slope = (b-a)/(tb-ta)
+	return f32(flags&_FREE_OF_TIME==0 ? _pushed(slope, bias) : slope)
+}
+
+fn _beyond(e: fbx_file.Element, name: str) -> Beyond {
+	let b = Beyond { how: 'C', times: -1 }
+	if let k = fbx_file.kid(e, name) {
+		let how = unchecked(int(fbx_file.whole(k, "Type", 0)))
+		if fbx_file.kid(k, "Type")!=none&&how!=0 {
+			if how=='A'||how=='K'||how=='M'||how=='R' { b.how = how }
+			let times = unchecked(int(fbx_file.whole(k, "Repetition", -1)))
+			b.times = times<0 ? -1 : times
+		}
+	}
+	return b
+}
+
+// The slopes and weights on both sides of a key while reading.
+struct _Sides {
+	left: f32
+	left_weight: f32
+	before: f64
+}
+
+fn _put(out: Curve, s: _Sides, time: f64, next: f64, value: f64, right: f32, right_weight: f32, how: int) {
+	let to = time>s.before
+	let left_x = to ? f32(f64(s.left_weight)*(time-s.before)) : f32(0.0)
+	let on = next>time
+	let right_x = on ? f32(f64(right_weight)*(next-time)) : f32(0.0)
+	push(out.keys, Key { time: time, value: value, left_x: left_x, left_y: to ? left_x*s.left : f32(0.0), right_x: right_x, right_y: on ? right_x*right : f32(0.0), how: how,
+		_free: 0 })
+	if len(out.keys)==1 {
+		out.least = value
+		out.most = value
+	} else {
+		out.least = _least(out.least, value)
+		out.most = value<out.most ? out.most : value
+	}
+}
+
+fn _empty(e: fbx_file.Element, second: f64) -> Curve {
+	return Curve { keys: [], before: _beyond(e, "Pre-Extrapolation"), after: _beyond(e, "Post-Extrapolation"), least: 0.0, most: 0.0, second: second }
+}
+
+fn _float(bits: int) -> f32 {
+	return f32(encoding.f32_from_bits(u64(bits)&0xffffffff))
+}
+
+fn read(e: fbx_file.Element, second: f64) -> Curve! {
+	let out = _empty(e, second)
+	if fbx_file.kid(e, "KeyTime")==none||fbx_file.kid(e, "KeyValueFloat")==none||fbx_file.kid(e, "KeyAttrFlags")==none||fbx_file.kid(e, "KeyAttrDataFloat")==none||
+		fbx_file.kid(e, "KeyAttrRefCount")==none { fail("a curve without keys") }
+	var times: [long] = []
+	if let l = fbx_file.list(e, "KeyTime", fbx_file.LONGS) { times = l.longs }
+	let values = fbx_file.reals(e, "KeyValueFloat")??[]
+	let flags = fbx_file.wholes(e, "KeyAttrFlags")??[]
+	var more: [int] = []
+	if let l = fbx_file.list(e, "KeyAttrDataFloat", fbx_file.FLOATS) { more = l.wholes } else { more = fbx_file.wholes(e, "KeyAttrDataFloat")??[] }
+	let uses = fbx_file.wholes(e, "KeyAttrRefCount")??[]
+	let n = len(times)
+	if n!=len(values)||len(flags)!=len(uses)||len(more)!=len(uses)*4 { fail("a curve with lists of different lengths") }
+	let s = _Sides { left: f32(0.0), left_weight: _THIRD, before: 0.0 }
+	var at = 0
+	var left = len(uses)>0 ? uses[0] : 0
+	for i in 0..n {
+		if left<=0 { fail("a curve with too few flags") }
+		let time = f64(times[i])/second
+		let next = i+1<n ? f64(times[i+1])/second : time
+		let value = values[i]
+		let f = flags[at]
+		let first = _float(more[at*4])
+		let second_ = _float(more[at*4+1])
+		var right = first
+		var right_weight = _THIRD
+		var next_left = second_
+		var next_weight = _THIRD
+		if f&_WEIGHT_RIGHT!=0 { right_weight = f32(more[at*4+2]&0xffff)*f32(0.0001) }
+		if f&_WEIGHT_NEXT!=0 { next_weight = f32((more[at*4+2]>>16)&0xffff)*f32(0.0001) }
+		var how = LINE
+		let has_left = i>0&&time>s.before
+		let has_right = i+1<n&&next>time
+		if f&_CONSTANT!=0 {
+			how = f&_NEXT!=0 ? JUMP : HOLD
+			right_weight = _THIRD
+			next_weight = _THIRD
+			right = f32(0.0)
+			next_left = f32(0.0)
+		} else if f&_CUBIC!=0 {
+			how = CUBIC
+			if f&_TCB!=0 {
+				let a = has_left ? (value-values[i-1])/(time-s.before) : 0.0
+				let b = has_right ? (values[i+1]-value)/(next-time) : 0.0
+				let part = has_left&&has_right ? 0.5 : 1.0
+				let tension = f64(first)
+				let continuity = f64(second_)
+				let bias = f64(_float(more[at*4+2]))
+				s.left = f32(part*(1.0-tension)*(1.0+bias)*(1.0-continuity)*a+part*(1.0-tension)*(1.0-bias)*(1.0+continuity)*b)
+				right = f32(part*(1.0-tension)*(1.0+bias)*(1.0+continuity)*a+part*(1.0-tension)*(1.0-bias)*(1.0-continuity)*b)
+				next_left = f32(0.0)
+				next_weight = _THIRD
+			} else if f&_USER==0 {
+				if has_left&&has_right {
+					let same = f64(abs(s.left+right))<=f64(f32(0.0001))
+					let b = _slope(s.before, time, next, values[i-1], value, values[i+1], s.left_weight, right_weight, right, f)
+					s.left = same ? b : _slope(s.before, time, next, values[i-1], value, values[i+1], s.left_weight, right_weight, -s.left, f)
+					right = b
+				} else {
+					if has_left {
+						right = _end_slope(s.before, time, values[i-1], value, -s.left, f)
+					} else if has_right {
+						right = _end_slope(time, next, value, values[i+1], right, f)
+					} else {
+						right = f32(0.0)
+					}
+					s.left = right
+				}
+			}
+		} else {
+			right_weight = _THIRD
+			next_weight = _THIRD
+			right = next>time ? f32((values[i+1]-value)/(next-time)) : f32(0.0)
+			next_left = right
+		}
+		_put(out, s, time, next, value, right, right_weight, how)
+		s.left = next_left
+		s.left_weight = next_weight
+		s.before = time
+		left--
+		if left==0 {
+			at++
+			if at<len(uses) { left = uses[at] }
+		}
+	}
+	return out
+}
+
+struct _Old {
+	data: [f64]
+	at: int
+}
+
+fn _take(o: _Old) -> f64! {
+	if o.at>=len(o.data) { fail("a curve with too few numbers") }
+	o.at++
+	return o.data[o.at-1]
+}
+
+fn _letter(o: _Old) -> int! {
+	let v = _take(o)?
+	return v>=0.0&&v<=127.0 ? int(v) : 0
+}
+
+// Curves before version 7 are a row of numbers and letters.
+fn read_old(e: fbx_file.Element, second: f64, version: int) -> Curve! {
+	let out = _empty(e, second)
+	var way = unchecked(int(fbx_file.whole(e, "KeyVer", 0)))
+	if way<=0 { way = version<5000 ? 4003 : version<6000 ? 4004 : 4005 }
+	let n = fbx_file.whole(e, "KeyCount", -1)
+	let o = _Old { data: fbx_file.reals(e, "Key")??[], at: 0 }
+	if n<0||n>len(o.data) { fail("a curve without the number of its keys") }
+	let s = _Sides { left: f32(0.0), left_weight: _THIRD, before: 0.0 }
+	var next = 0.0
+	var next_value = 0.0
+	if n>0 {
+		next = _take(o)?/second
+		next_value = _take(o)?
+	}
+	var last = 0.0
+	for i in 0..int(n) {
+		if i>0 { last = out.keys[i-1].value }
+		let time = next
+		let value = next_value
+		if i>0 { o.at += 2 }
+		let mode = _letter(o)?
+		var right = f32(0.0)
+		var right_weight = _THIRD
+		var next_left = f32(0.0)
+		var next_weight = _THIRD
+		var smooth = false
+		var how = LINE
+		if mode=='U' {
+			how = CUBIC
+			let kind = _letter(o)?
+			var weights = 1
+			if kind=='s'||kind=='b' {
+				right = f32(_take(o)?)
+				next_left = f32(_take(o)?)
+				if way==4003 { weights = 0 }
+			} else {
+				smooth = true
+				let skip = match kind {
+					'a' => 0
+					'p'|'q' => 2
+					't' => 3
+					'd' => 1
+					_ => -1
+				}
+				if skip<0 { fail("Unknown slope mode") }
+				for k in 0..skip { _take(o)? }
+				if kind=='t'||kind=='a'&&way<=4004 { weights = 0 }
+				if (kind=='p'||kind=='q')&&way>4004 { weights = 2 }
+			}
+			for k in 0..weights {
+				let w = _letter(o)?
+				if w=='a' {
+					right_weight = f32(_take(o)?)
+					next_weight = f32(_take(o)?)
+				} else if w=='l' {
+					next_weight = f32(_take(o)?)
+				} else if w=='r' {
+					right_weight = f32(_take(o)?)
+				} else if w!='n'&&w!='c' {
+					fail("Unknown weight mode")
+				}
+			}
+		} else if mode=='C' {
+			how = way>=4004&&_letter(o)?=='n' ? JUMP : HOLD
+		} else if mode!='L' {
+			fail("Unknown key mode")
+		}
+		if i+1<int(n) {
+			next = _take(o)?/second
+			next_value = _take(o)?
+			o.at -= 2
+		}
+		if smooth {
+			right = i>0 ? _slope(s.before, time, next, last, value, next_value, s.left_weight, right_weight, f32(0.0), _CLAMP_MORE|_FREE_OF_TIME) : f32(0.0)
+			s.left = right
+		}
+		if how==LINE {
+			right = next>time ? f32((next_value-value)/(next-time)) : f32(0.0)
+			next_left = right
+		}
+		_put(out, s, time, next, value, right, right_weight, how)
+		s.left = next_left
+		s.left_weight = next_weight
+		s.before = time
+	}
+	if o.at!=len(o.data) { fail("a curve with too many numbers") }
+	return out
+}
+
+// The part of a cubic curve where its time is `x`, by Newton's method.
+fn _part(p1: f64, p2: f64, x: f64) -> f64 {
+	let a = p1*3.0-p2*3.0+1.0
+	let b = p2*3.0-p1*3.0-p1*3.0
+	let c = p1*3.0
+	var t = x
+	for i in 0..11 {
+		let t2 = t*t
+		let off = a*(t2*t)+b*t2+c*t-x
+		t -= off/(3.0*a*t2+2.0*b*t+c)
+		if i>=2&&i%2==0&&abs(off)<=8.881784197001252e-16 { break }
+	}
+	return t
+}
+
+// The nearest whole number, of two equally near ones the even one.
+fn rounded(x: f64) -> f64 {
+	if abs(x)>=4503599627370496.0 { return x }
+	let f = floor(x)
+	let part = x-f
+	return part>0.5||part==0.5&&floor(f*0.5)*2.0!=f ? f+1.0 : f
+}
+
+fn _outside(c: Curve, at: f64, first: Key, last: Key) -> f64 {
+	let early = at<first.time
+	let key = early ? first : last
+	let way = early ? c.before : c.after
+	if way.how=='K' {
+		let x = f64(early ? key.right_x : key.left_x)
+		let y = f64(early ? key.right_y : key.left_y)
+		return key.value+y*((at-key.time)/x)
+	}
+	if way.how=='C'||way.times==0 { return key.value }
+	let from = rounded(first.time*c.second)
+	let to = rounded(last.time*c.second)
+	let time = at*c.second
+	let over = early ? from-time : time-to
+	let size = to-from
+	if !(size>=1.0) { return key.value }
+	var round = floor(over/size)
+	var rest = over-round*size
+	if way.times>0&&round>=f64(way.times) {
+		round = f64(way.times-1)
+		rest = size
+	}
+	if way.how=='M'&&round*0.5-floor(round*0.5)<=0.25 { rest = size-rest }
+	if early { rest = size-rest }
+	var v = _inside(c, (from+rest)/c.second)
+	if way.how=='A' {
+		let step = last.value-first.value
+		v += (early ? -step : step)*(round+1.0)
+	}
+	return v
+}
+
+fn _inside(c: Curve, at: f64) -> f64 {
+	let keys = c.keys
+	var from = 0
+	var to = len(keys)
+	while to-from>=8 {
+		let mid = (from+to)>>1
+		if keys[mid].time<=at { from = mid+1 } else { to = mid }
+	}
+	while from<len(keys)&&!(keys[from].time>at) { from++ }
+	if from==len(keys) { return keys[from-1].value }
+	let b = keys[from]
+	if from==0 { return b.value }
+	let a = keys[from-1]
+	if a.time==at||a.how==HOLD { return a.value }
+	if a.how==JUMP { return b.value }
+	let per = 1.0/(b.time-a.time)
+	let t = (at-a.time)*per
+	if a.how==LINE { return a.value*(1.0-t)+b.value*t }
+	let k = _part(f64(a.right_x)*per, 1.0-f64(b.left_x)*per, t)
+	let k2 = k*k
+	let u = 1.0-k
+	let u2 = u*u
+	let y1 = a.value+f64(a.right_y)
+	let y2 = b.value-f64(b.left_y)
+	return u2*u*a.value+3.0*(u2*k*y1+u*k2*y2)+k2*k*b.value
+}
+
+// The value at a time in seconds, or `other` without keys.
+fn at(c: Curve, time: f64, other: f64) -> f64 {
+	let n = len(c.keys)
+	if n<=1 { return n==1 ? c.keys[0].value : other }
+	let first = c.keys[0]
+	let last = c.keys[n-1]
+	if time<first.time||time>last.time { return _outside(c, time, first, last) }
+	return _inside(c, time)
+}
+
+test "keys and values" {
+	let e = fbx_file.read("; FBX 7.4.0 project file\nC: 1 {\n KeyTime: *3 { a: 0,10,20 }\n KeyValueFloat: *3 { a: 0,1,4 }\n KeyAttrFlags: *1 { a: 4 }\n KeyAttrDataFloat: *4 { a: 0,0,0,0 }\n KeyAttrRefCount: *1 { a: 3 }\n Post-Extrapolation: { Type: R\n Repetition: -1 }\n}\n")?.all[0]
+	let c = read(e, 10.0)?
+	assert len(c.keys)==3&&c.most==4.0&&at(c, 0.5, 9.0)==0.5&&at(c, 1.5, 9.0)==2.5&&at(c, -1.0, 9.0)==0.0
+	assert at(c, 2.5, 9.0)==0.5&&at(c, 1.0, 9.0)==1.0
+	assert rounded(2.5)==2.0&&rounded(3.5)==4.0&&rounded(-2.5)==-2.0
+}
