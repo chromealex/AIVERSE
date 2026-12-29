@@ -1,4 +1,4 @@
-// The new side of the comparison, for t.cpp.
+// The new side of the comparison, for t.cc.
 use gpu
 use model_texts
 use trail_trial

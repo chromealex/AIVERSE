@@ -12,7 +12,7 @@
   "engine/fledge/trail_pass.fdg",
   "engine/fledge/trail_trial.fdg",
   "tests/fledge/compare/trail/build.sh",
-  "tests/fledge/compare/trail/t.cpp",
+  "tests/fledge/compare/trail/t.cc",
   "tests/fledge/compare/trail/trail_game.fdg",
   "tests/fledge/modules/trail_pass_test.fdg"
  ],

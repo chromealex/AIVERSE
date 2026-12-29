@@ -9,9 +9,9 @@ rm -rf "$O/modules" && mkdir "$O/modules" && cp "$R"/engine/fledge/*.fdg "$R"/en
 sed -i '/^enum {/d' "$O/trail_game.h"
 for CXX in g++ clang++; do
 	jobs=()
-	for f in "$H/t.cpp" "$R"/engine/render/Renderer3D{Motion,Reactive}.cpp "$R/engine/compute/fledge/DeviceDoor.cpp"; do
+	for f in "$H/t.cc" "$R"/engine/render/Renderer3D{Motion,Reactive}.cpp "$R/engine/compute/fledge/DeviceDoor.cpp"; do
 		$CXX -std=c++20 -O1 -fno-access-control -ffunction-sections -fdata-sections -DNDEBUG -fno-pie -ffp-contract=off -w -I"$O" -I"$R" -I"$R/engine" \
-			-I"$R/libraries/include" -I"$R/third_party/stb" -c "$f" -o "$O/$CXX-$(basename "$f" .cpp).o" & jobs+=($!)
+			-I"$R/libraries/include" -I"$R/third_party/stb" -c "$f" -o "$O/$CXX-$(basename "${f%.*}").o" & jobs+=($!)
 	done
 	for j in "${jobs[@]}"; do wait "$j"; done
 	# What the pass never reaches is not linked: no build of the engine is needed.

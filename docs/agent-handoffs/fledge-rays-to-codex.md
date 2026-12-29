@@ -12,7 +12,7 @@ on 10000 random scenes. Not connected, because the renderer of scenes is still C
 Nothing of these has been begun. Line counts are of the C++ in `engine/render`.
 
 1. `Renderer3DRayTracing.cpp` (841), `Renderer3DTrace.cpp` (202), `RtHitShading.h` (280).
-2. `Renderer3DProbes.cpp` (343), `ReflectionProbes.h` (108), `Renderer3DMirror.cpp` (278), `Renderer3DReflect.cpp` (158).
+2. `Renderer3DProbes.cpp` (343), `ReflectionProbes.h` (108), `Renderer3DMirror.cpp` (278), `Renderer3DReflect.cc` (158).
 3. `Renderer3DVirtualShadows.*` (1334), `Renderer3DShadows.cpp` (443).
 4. `Renderer3D::resolvePrisma` at the end of `Renderer3DMotion.cpp` (the order of the end of a frame; it needs 3), then list that file under "Ready" in
    `docs/fledge/rays.md`. The read-back of the covers for MARKUP in `Renderer3DReactive.cpp` comes with the owner of the frame.
@@ -28,7 +28,7 @@ Look first at what is in Fledge already; by their names these are near, but I ha
 without the engine: the old `.cpp` files are compiled from the tree and what they never reach stays unlinked.
 
 - A module `NAME_trial.fdg` makes random scenes from a number, tells them as a flat row of numbers (`cells`), and runs the new code on them.
-- `t.cpp` reads that row, fills the old classes, and runs the old code. Both sides draw on `tests/fledge/trace_device.h`; its sum, the number of calls and
+- `t.cc` (not `.cpp`: `land.sh` checks the syntax of those alone, without the header that the build makes) reads that row, fills the old classes, and runs the old code. Both sides draw on `tests/fledge/trace_device.h`; its sum, the number of calls and
   all numbers told have to be equal, with GCC and with Clang.
 - `NEMI_TRACE=1` writes every call of both sides; the first line that differs shows the fault.
 - Then a test in `tests/fledge/modules/NAME_test.fdg` with a recorded sum on `pretended_gpu.fdg`: `python3 tools/fledge/module_tests.py NAME`.
