@@ -2012,7 +2012,7 @@ Existing SubEmitterModule on=collision with one unconditional safe child name an
 
 ## Stage 142 — static mesh SDF baking (source; QA deferred)
 
-`engine/bake/MeshDistanceGrid.h` adds reusable offline bounded indexed-triangle distance baking, double precision closest-triangle distance and nonzero solid-angle winding sign. Exact seam weld and closed directed-edge checks reject open/inconsistent/nonmanifold edges and degenerate faces; no self-intersection or nonmanifold-vertex certification. Auto cubic bounds pad one cell around largest extent, 4..16 nodes per axis, max 8192 triangles and 16 Mi sample-triangle pairs. `engine/fx/SpectraSdfBaker.h` reuses existing model bind-pose mesh extraction, accepts affine transform, produces current staticSdf JSON. Native `nemi_sdf_bake MODEL DIMENSION OUT.json` tool; paste output into CollisionModule staticSdf. No new GPU ABI, runtime mesh scanning, high-resolution texture atlas or Studio/MCP baking button. Regression source only, no build/tests run.
+`engine/fledge/MeshField.h` adds reusable offline bounded indexed-triangle distance baking, double precision closest-triangle distance and nonzero solid-angle winding sign. Exact seam weld and closed directed-edge checks reject open/inconsistent/nonmanifold edges and degenerate faces; no self-intersection or nonmanifold-vertex certification. Auto cubic bounds pad one cell around largest extent, 4..16 nodes per axis, max 8192 triangles and 16 Mi sample-triangle pairs. `engine/fx/SpectraSdfBaker.h` reuses existing model bind-pose mesh extraction, accepts affine transform, produces current staticSdf JSON. Native `nemi_sdf_bake MODEL DIMENSION OUT.json` tool; paste output into CollisionModule staticSdf. No new GPU ABI, runtime mesh scanning, high-resolution texture atlas or Studio/MCP baking button. Regression source only, no build/tests run.
 
 ## Stage 143 — Studio/MCP in-memory SDF baking (source; QA deferred)
 
@@ -2036,7 +2036,7 @@ SharedSdfGpuCache deduplicates exact immutable slot-13 material lanes + SDF latt
 
 ## Stage 148 — bounded accelerated mesh SDF baking (source; QA deferred)
 
-MeshDistanceQueries.h extracts existing double triangle distance and solid angle queries, adds balanced deterministic median BVH, nearest-distance AABB pruning and signed oriented axis-ray winding with alternate axes and exhaustive solid-angle fallback on ambiguous edges/vertices/planes. Existing light-baker float/ray BVH is not used for double distance/winding; no new renderer dependency. MeshDistanceGrid keeps closed oriented topology validation, exact weld, grid layout and atomic output. Static sample-triangle product cap replaced by 64 Mi counted traversal/triangle operations; max triangles now 32768 subject to actual budget, not a guarantee for every mesh. Native optional stats report node, distance, ray, fallback and retry counts; caller may lower generic work limit. SpectraSdfBaker passes stats through; Studio hint updated. Regression source compares nested reversed shell to exhaustive reference, checks 768-triangle disjoint fixture above previous cap and exact budget rejection preserving output. Resolution still 4..32 and runtime/file/GPU ABI unchanged. No compile/tests/performance measurements run. Next: high-resolution external lattice and packed atlas; previous package/replay gaps remain.
+Distances and sides of points come from `geometry/distance` of Fledge (f64; a tree over triangles, rays along the axes, angles of all triangles where a ray is unclear). `engine/fledge/mesh_field.fdg` keeps the checks for a closed mesh, the exact weld and the grid layout; a failed bake leaves the volume as it was. Static sample-triangle product cap replaced by 64 Mi counted traversal/triangle operations; max triangles now 32768 subject to actual budget, not a guarantee for every mesh. Native optional stats report node, distance, ray, fallback and retry counts; caller may lower generic work limit. SpectraSdfBaker passes stats through; Studio hint updated. Regression source compares nested reversed shell to exhaustive reference, checks 768-triangle disjoint fixture above previous cap and exact budget rejection preserving output. Resolution still 4..32 and runtime/file/GPU ABI unchanged. No compile/tests/performance measurements run. Next: high-resolution external lattice and packed atlas; previous package/replay gaps remain.
 
 ## Stage 149 — high-resolution external SDF (source; QA deferred)
 
@@ -2351,9 +2351,9 @@ Studio, LENS, Metal/Vulkan, Android A05s and skill catalog NOT RUN.
 
 ## GPU path of the static SDF bake (compute GPU twins stage 5)
 
-`engine/bake/GpuMeshDistanceGrid.h` bakes the `bakeMeshDistanceGrid` lattice on Vulkan / GLES / Metal through
-SPATIUM's `GpuMeshSdf` (prepare -> upload -> encode -> read values -> finish). Same validation and lattice as the CPU
-(`prepareMeshDistanceGrid`); values within 2e-6 of the lattice extent (`GPU-TWIN: exempt — baked output, not sim
+`engine/bake/GpuMeshDistanceGrid.h` bakes the `bakeMeshField` lattice on Vulkan / GLES / Metal through
+the kernel `mesh_distance` (prepare -> upload -> encode -> read values -> finish). Same validation and lattice as the CPU
+(`mesh_field.mesh`); values within 2e-6 of the lattice extent (`GPU-TWIN: exempt — baked output, not sim
 state; tolerance-verified`). The CPU bake stays the reference and the editor default. See docs/compute-gpu.md.
 
 ### GPU twin of the particle evolution kernel (4.1.0)

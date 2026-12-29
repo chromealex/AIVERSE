@@ -86,7 +86,7 @@ Presets: `preview` (16 samples, 1 bounce, 2 texels/m), `medium` (64, 2, 4), `hig
 integration of every page on a `gfx::Device` (Vulkan, OpenGL ES 3.1 or Metal, one kernel body). Everything else
 (scene build, regions, rasterization, denoise, dilation, RGBM, probes) is the CPU code via
 `bakeLightingWith(..., integrator)`. Same algorithm and random streams as the CPU; the GPU traces its own
-`spatial::FloatBoxHierarchy` instead of the SAH tree, so grazing rays can pick another triangle and the result is
+tree of `float_tree.fdg` instead of the SAH tree, so grazing rays can pick another triangle and the result is
 close, not identical. Checked against the CPU bake by tolerance (decoded PSNR >= 40 dB, mean abs <= 0.5 % of the
 peak, sun mask <= 1/255; measured 47-50 dB): tests `bake_gpu_vulkan`, `bake_gpu_gles`, `bake_gpu_metal`. Marked
 `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`. The baker submits its own frames, so pass a

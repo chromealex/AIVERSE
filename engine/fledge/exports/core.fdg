@@ -5,12 +5,14 @@ use breaking
 use collections
 use crowd_rules
 use geometry/space as corner_space
+use float_tree
 use grid_ways
 use light_bake
 use map_flow
 use map_steps
 use map_tables
 use map_ways
+use mesh_field
 use msgpack
 use nav_ground
 use navigation/ground as floor_finder
@@ -577,3 +579,41 @@ fn _given(b: breaking.Broken, piece: fn(breaking.BreakPiece), triangle: fn(int, 
 	_given(breaking.cut(corners, triangles, corner_space.vec(f64(point.x), f64(point.y), f64(point.z)), corner_space.vec(f64(normal.x), f64(normal.y), f64(normal.z)), uv), piece, triangle, beside)
 
 @export(nemi_fdg_whole_piece) fn whole_piece(corners: [breaking.BreakCorner], triangles: [int]) -> breaking.BreakPiece = breaking.whole(corners, triangles)
+
+// Volumes of distances to a mesh: mesh_field.fdg. `place` has one and `work` one number, both are written; `problem` is called if there
+// is no volume.
+@export(nemi_fdg_mesh_field) fn mesh_field_of(points: [vectors.Vec], corners: [int], size: int, turn: [f32], most: long, place: [mesh_field.Place], work: [long], problem: fn(str)) -> [f32] {
+	let m = mesh_field.mesh(points, corners, size, turn)
+	place[0] = m.place
+	if m.problem!="" {
+		problem(m.problem)
+		return []
+	}
+	let f = mesh_field.bake(m, most)
+	work[0] = f.work
+	if f.problem!="" { problem(f.problem) }
+	return f.values
+}
+
+@export(nemi_fdg_mesh_field_near) fn mesh_field_near(step: f32) -> f64 { return mesh_field.near(step) }
+
+// The rows of the kernel; `order` has room for each triangle and `triangles` for 40 numbers each.
+@export(nemi_fdg_mesh_field_rows) fn mesh_field_rows(points: [vectors.Vec], corners: [int], size: int, turn: [f32], place: [mesh_field.Place], order: [int], triangles: [f32], problem: fn(str)) -> [mesh_field.FieldNode] {
+	let m = mesh_field.mesh(points, corners, size, turn)
+	place[0] = m.place
+	if m.problem!="" {
+		problem(m.problem)
+		return []
+	}
+	let r = mesh_field.rows(m)
+	for i in 0..len(r.order) { order[i] = r.order[i] }
+	for i in 0..len(r.triangles) { triangles[i] = r.triangles[i] }
+	return r.nodes
+}
+
+// A tree over boxes for kernels: float_tree.fdg, four boxes to a leaf. `order` has room for each box.
+@export(nemi_fdg_box_nodes) fn box_nodes(low, high: [vectors.Vec], order: [int]) -> [mesh_field.FieldNode] {
+	let t = float_tree.tree(low, high, 4)??float_tree.Tree { nodes: [], order: [] }
+	for i in 0..len(t.order) { order[i] = t.order[i] }
+	return mesh_field.nodes(t)
+}

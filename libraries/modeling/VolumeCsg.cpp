@@ -1,6 +1,6 @@
 #include <nemilib/modeling/Modeling.h>
 #include <nemilib/modeling/SdfField.h>
-#include "engine/bake/MeshDistanceGrid.h"
+#include "engine/fledge/MeshField.h"
 #include "engine/world/TerraWeaveCavernsMesh.h"
 #include <array>
 #include <cmath>
@@ -31,8 +31,8 @@ void bakeMeshField(const Mesh& source,uint32_t dimension,const std::string& id,S
     // and the baker welds exact positions only.
     auto snap=[](float c){return float(std::round(double(c)*1e5)/1e5);};
     for (const auto& v:source.vertices) positions.push_back({snap(v.pos.x),snap(v.pos.y),snap(v.pos.z)});
-    bake::MeshDistanceGrid grid;std::string error;
-    const bool baked=bake::bakeMeshDistanceGrid(positions,source.indices,dimension,render::mat4{},grid,error);
+    fledge::MeshField grid;std::string error;
+    const bool baked=fledge::bakeMeshField(positions,source.indices,dimension,render::mat4{},grid,error);
     require(baked,id+": "+error);
     f.dimension=int(grid.dimension);f.gridOrigin=grid.origin;f.gridSpacing=grid.spacing;f.grid=std::move(grid.samples);
 }
@@ -120,7 +120,7 @@ SdfProgram compileFields(const Json& source,const std::atomic<bool>* cancel) {
                 require(row["geometry"].isObject() && row["geometry"].getStr("kind")!="volumeCsg",
                         id+": mesh needs a non-volume geometry object");
                 const Mesh source=modeling::geometry(row["geometry"],cancel);
-                const uint32_t dimension=uint32_t(integer(row["dimension"],48,4,int(bake::kMeshDistanceMaxDimension),
+                const uint32_t dimension=uint32_t(integer(row["dimension"],48,4,int(fledge::kMeshFieldMostSize),
                     "mesh field dimension must be an integer in [4,128]"));
                 gridCount+=size_t(dimension)*dimension*dimension;
                 require(gridCount<=4u*1024u*1024u,id+": mesh field lattice budget exceeded");
@@ -291,7 +291,7 @@ Mesh volumeCsgGeometry(const Json& source,const std::atomic<bool>* cancel) {
 // its bounds plus a two-cell margin.
 Mesh remeshVolume(const Mesh& source,int resolution,int dimension,const std::atomic<bool>* cancel) {
     require(resolution>=8 && resolution<=256,"remesh resolution must be an integer in [8,256]");
-    require(dimension>=4 && dimension<=int(bake::kMeshDistanceMaxDimension),"remesh dimension must be an integer in [4,128]");
+    require(dimension>=4 && dimension<=int(fledge::kMeshFieldMostSize),"remesh dimension must be an integer in [4,128]");
     require(!source.indices.empty(),"remesh needs a closed mesh");
     float3 lo=source.vertices[0].pos,hi=lo;
     for (const auto& v:source.vertices) {

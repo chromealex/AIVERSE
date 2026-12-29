@@ -7,7 +7,7 @@ capabilities = ""
 decimate = { git = "https://github.com/chromealex/fledge", path = "packages/decimate", rev = "3cfffd1fd2b2a337f6003443d8f97cb34f64fd33" }
 unwrap = { git = "https://github.com/chromealex/fledge", path = "packages/unwrap", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
 glyphs = { git = "https://github.com/chromealex/fledge", path = "packages/glyphs", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
-geometry = { git = "file:///home/user/fledge-pr", path = "packages/geometry", rev = "9c9b32625ae1e9a4b5160ae5da865c3d33407698" }
+geometry = { git = "file:///home/user/fledge-pr", path = "packages/geometry", rev = "1b4edce062654e65fd80000aadcb315b43192bb9" }
 grid = { git = "https://github.com/chromealex/fledge", path = "packages/grid", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
 noise = { git = "https://github.com/chromealex/fledge", path = "packages/noise", rev = "3cfffd1fd2b2a337f6003443d8f97cb34f64fd33" }
 bignum = { git = "https://github.com/chromealex/fledge", path = "packages/bignum", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }

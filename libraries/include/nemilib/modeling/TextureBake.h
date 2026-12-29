@@ -2,7 +2,7 @@
 // Header-only CPU references of the per-texel bake kernels, shared line by line with their GPU twins
 // (GpuTextureBake.h, Vulkan / GLES 3.1 / Metal from one body):
 //  - trace: a texel of the target (simplified / LOD) surface casts one cage ray from `distance` outside along its normal
-//    back through the surface (2 x distance) against the detailed source surface (object-median FloatBoxHierarchy, the
+//    back through the surface (2 x distance) against the detailed source surface (tree over boxes of float_tree.fdg, the
 //    GPU layout), takes the first source triangle that faces the ray (by its vertex normals) and returns
 //    the source normal in the target's tangent frame, the interpolated source curvature and hemisphere ambient
 //    occlusion (precomputed cosine directions, per-texel rotation from an integer hash: no trigonometry on the GPU);
@@ -14,7 +14,7 @@
 // a neighbouring triangle under float contraction; see GpuTextureBake.h for the stated bounds.
 #pragma once
 #include "MeshOps.h"
-#include "engine/spatial/FloatBoxHierarchy.h"
+#include "engine/fledge/MeshField.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -47,7 +47,7 @@ inline constexpr uint32_t kBakeRotations = 64;
 
 // Source surface prepared for tracing (same arrays are uploaded to the GPU).
 struct BakeSource {
-    std::vector<spatial::GpuBoxNode> nodes;
+    std::vector<fledge::BoxNode> nodes;
     std::vector<BakeTri> tris;                          // hierarchy order
     std::vector<std::array<float, 4>> directions;       // cosine hemisphere, local frame (z = normal)
     std::vector<std::array<float, 4>> rotations;        // kBakeRotations (cos, sin) about the normal
@@ -66,7 +66,7 @@ inline float bakeRadicalInverse(uint32_t i) {
 inline BakeSource makeBakeSource(const std::vector<render::float3>& p, const std::vector<render::float3>& n, const std::vector<float>& curvature,
                                  const std::vector<uint32_t>& indices, uint32_t aoSamples) {
     BakeSource s;
-    std::vector<std::array<float, 6>> boxes;
+    std::vector<render::float3> low, high;
     std::vector<BakeTri> raw;
     for (size_t i = 0; i + 2 < indices.size(); i += 3) {
         const uint32_t a = indices[i], b = indices[i + 1], c = indices[i + 2];
@@ -80,20 +80,13 @@ inline BakeSource makeBakeSource(const std::vector<render::float3>& p, const std
         t.fn = bakeF4(fc * (1.f / fl));
         t.curv = {curvature[a], curvature[b], curvature[c], 0};
         raw.push_back(t);
-        std::array<float, 6> box{};
-        for (int k = 0; k < 3; ++k) {
-            const float va = k == 0 ? p[a].x : k == 1 ? p[a].y : p[a].z, vb = k == 0 ? p[b].x : k == 1 ? p[b].y : p[b].z,
-                        vc = k == 0 ? p[c].x : k == 1 ? p[c].y : p[c].z;
-            box[size_t(k)] = std::min({va, vb, vc});
-            box[size_t(k) + 3] = std::max({va, vb, vc});
-        }
-        boxes.push_back(box);
+        low.push_back({std::min({p[a].x, p[b].x, p[c].x}), std::min({p[a].y, p[b].y, p[c].y}), std::min({p[a].z, p[b].z, p[c].z})});
+        high.push_back({std::max({p[a].x, p[b].x, p[c].x}), std::max({p[a].y, p[b].y, p[c].y}), std::max({p[a].z, p[b].z, p[c].z})});
     }
-    spatial::FloatBoxHierarchy h;
-    h.build(boxes, 4);
-    s.nodes = h.nodes;
+    std::vector<uint32_t> order;
+    s.nodes = fledge::boxNodes(low, high, order);
     s.tris.reserve(raw.size());
-    for (uint32_t k : h.order) s.tris.push_back(raw[k]);
+    for (uint32_t k : order) s.tris.push_back(raw[k]);
     for (uint32_t i = 0; i < aoSamples; ++i) {
         const double u1 = (double(i) + .5) / double(aoSamples), u2 = double(bakeRadicalInverse(i));
         const double r = std::sqrt(u1), phi = 6.283185307179586 * u2;
@@ -139,14 +132,14 @@ inline bool trace(const BakeSource& s, V3 org, V3 dir, float tmin, float tmax, b
         const auto& n = s.nodes[stack[sp]];
         float lo = 0, hi = best;
         for (int a = 0; a < 3; ++a) {
-            float ta = (n.lo[size_t(a)] - comp(org, a)) * comp(inv, a), tb = (n.hi[size_t(a)] - comp(org, a)) * comp(inv, a);
+            float ta = (n.low[size_t(a)] - comp(org, a)) * comp(inv, a), tb = (n.high[size_t(a)] - comp(org, a)) * comp(inv, a);
             if (ta > tb) std::swap(ta, tb);
             lo = std::max(lo, ta);
             hi = std::min(hi, tb * 1.0000004f);
         }
         if (!(lo <= hi)) continue;
-        if (n.info[2] == spatial::FloatBoxHierarchy::kLeaf) {
-            for (uint32_t j = n.info[0]; j < n.info[0] + n.info[1]; ++j) {
+        if (n.left == ~0u) {
+            for (uint32_t j = n.first; j < n.first + n.count; ++j) {
                 const auto& t = s.tris[j];
                 if (front && dot(v3(t.n0) + v3(t.n1) + v3(t.n2), dir) >= 0.f) continue;
                 const V3 e1 = v3(t.e1), e2 = v3(t.e2);
@@ -168,8 +161,8 @@ inline bool trace(const BakeSource& s, V3 org, V3 dir, float tmin, float tmax, b
             continue;
         }
         if (sp > 62) continue;
-        stack[sp] = n.info[3];
-        stack[sp + 1] = n.info[2];
+        stack[sp] = n.right;
+        stack[sp + 1] = n.left;
         sp += 2;
     }
     return found;

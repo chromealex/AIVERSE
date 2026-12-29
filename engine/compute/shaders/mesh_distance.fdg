@@ -1,5 +1,4 @@
-// Distances to a mesh, negative inside, into a volume; and values between the points of a volume (engine/spatial/MeshSdf.h,
-// GpuMeshSdf.h).
+// Distances to a mesh, negative inside, into a volume; and values between the points of a volume (engine/fledge/mesh_field.fdg).
 use boxes
 
 const FAR = 3.4e38

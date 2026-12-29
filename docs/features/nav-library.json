@@ -61,7 +61,6 @@
     "tests/render/nav_gpu_orca_fixture.h",
     "tests/render/nav_gpu_paths_fixture.h",
     "tests/render/nav_gpu_vulkan.cpp",
-    "tests/render/spatium_gpu45_fixture.h",
     "tests/tests_world.cpp",
     "tools/skills/catalog.py"
   ],

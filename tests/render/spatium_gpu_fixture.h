@@ -9,7 +9,6 @@
 #include "resonance_gpu_fixture.h"
 #include "spatium_gpu_ray_fixture.h"
 #include "spatium_gpu_jfa_fixture.h"
-#include "spatium_gpu45_fixture.h"
 #include "spatium_gpu48_fixture.h"
 #include "spatium_gpu49_fixture.h"
 #include "umbra_gpu_fixture.h"
@@ -32,11 +31,7 @@ inline int run(gfx::Device& d) {
             lib::mechanics::resonance::test::run<FloatReal>(d);
             if (only) return 0;
         }
-        // NEMI_SPATIUM_GPU_ONLY=45, 48 or 49 runs only that stage's fixtures (local iteration).
-        if(const char* only=std::getenv("NEMI_SPATIUM_GPU_ONLY");only&&std::string(only)=="45"){
-            test45::runStage45(d);
-            return 0;
-        }
+        // NEMI_SPATIUM_GPU_ONLY=48 or 49 runs only that stage's fixtures (local iteration).
         if (const char* only = std::getenv("NEMI_SPATIUM_GPU_ONLY"); !only || std::string(only) == "umbra") {
             lib::mechanics::umbra::test::run<Fixed>(d);
             lib::mechanics::umbra::test::run<FloatReal>(d);
@@ -131,7 +126,6 @@ inline int run(gfx::Device& d) {
         runNeighbor(d);
         runRays(d);
         runJumpFlood(d);
-        test45::runStage45(d);
         test48::runStage48(d);
         test49::runStage49(d);
         return 0;

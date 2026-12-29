@@ -307,14 +307,14 @@ same values.
 
 ## Offline mesh SDF bake
 
-`engine/bake/GpuMeshDistanceGrid.h`, GPU path of `bakeMeshDistanceGrid` (`engine/bake/MeshDistanceGrid.h`, used by
+`engine/bake/GpuMeshDistanceGrid.h`, GPU path of `bakeMeshField` (`engine/fledge/MeshField.h`, used by
 the SpectraFX static SDF baker and the `bakeSdf` graph action).
 
 - `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`. The CPU bake measures distance in double and
-  signs it with the solid-angle winding number. GPUs have no portable double, so the GPU path reuses SPATIUM's float
-  mesh SDF kernel (`engine/spatial/GpuMeshSdf.h`: closest triangle over a `FloatBoxHierarchy`, sign from the closest
-  feature's angle-weighted pseudonormal) instead of adding a second distance kernel.
-- Validation and lattice are shared: `prepareMeshDistanceGrid` (weld, closed and consistently wound edges,
+  signs it with the solid-angle winding number. GPUs have no portable double, so the GPU path uses the float
+  kernel `mesh_distance.fdg` (closest triangle in a tree over boxes, sign from the closest feature's angle-weighted
+  pseudonormal) with rows of `engine/fledge/mesh_field.fdg`.
+- Validation and lattice are shared: `mesh_field.mesh` (weld, closed and consistently wound edges,
   degenerate faces, dimension and bounds) is the code the CPU bake runs, so both paths accept the same meshes, report
   the same errors and use the same origin and spacing. The CPU bake's results are unchanged by the split (checked
   sample for sample, including errors and work statistics).
@@ -396,7 +396,7 @@ Joint parsing, clip expansion and the physics export (`modeling.joints`) are exe
 
 `libraries/include/nemilib/modeling/GpuTextureBake.h` (`GpuTextureBake`), twins of the texture bake kernels in
 `TextureBake.h` (catalog `modeling.texture_bake_trace`, `modeling.texture_bake_wear`, Tolerance: baked texture data).
-Trace: one thread per texel walks the uploaded `FloatBoxHierarchy` with the CPU's stack order, slab test and
+Trace: one thread per texel walks the uploaded tree over boxes with the CPU's stack order, slab test and
 Möller–Trumbore, front-facing cage ray, then occlusion rays from the same cosine direction table rotated by the same
 integer hash (no trigonometry on the GPU). Wear: edge wear, dirt and chips through GpuNoise's `latticeSample`. Bounds
 (fixture `tests/render/compute_gpu_modeling_bake_fixture.h`, bumpy displaced sphere, 24,000 texels): normals within
@@ -510,7 +510,7 @@ outside the rule. Details: `docs/neural.md`.
 a fixed-point rewrite was declined (2026-12-12). Only the per-texel integration (hemisphere paths, bounces, sun and
 light shadow rays, sun mask, AO, directional moments) runs on the GPU; `bakeLightingWith` keeps the rest on the CPU.
 Same PCG32 streams keyed per texel and the same R2 pattern; traversal uses an object-median
-`spatial::FloatBoxHierarchy`, so a grazing ray can hit another triangle and that path diverges.
+tree (`float_tree.fdg`), so a grazing ray can hit another triangle and that path diverges.
 
 - Check: decoded RGBM PSNR >= 40 dB, mean abs <= 0.5 % of peak, sun mask mean abs <= 1/255, over three cases
   (shadowmask; subtractive + directional + denoise; AO with 3 bounces) on a scene with an alpha-tested card,

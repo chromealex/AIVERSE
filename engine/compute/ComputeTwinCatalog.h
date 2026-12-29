@@ -43,7 +43,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.hzb_occlusion", "spatial", "tests/fledge/kernels/seen.fdg", "engine/compute/shaders/depth_pyramid.fdg", Conservative) \
     X("spatial.jump_flood", "spatial", "engine/spatial/JumpFlood.h", "engine/spatial/GpuJumpFlood.h", BitExact) \
     X("spatial.kd_tree_knn", "spatial", "tests/fledge/kernels/points.fdg", "engine/compute/shaders/near_points.fdg", BitExact) \
-    X("spatial.mesh_sdf", "spatial", "engine/spatial/MeshSdf.h", "engine/spatial/GpuMeshSdf.h", Tolerance) \
+    X("spatial.mesh_sdf", "spatial", "tests/fledge/kernels/distances.fdg", "engine/compute/shaders/mesh_distance.fdg", Tolerance) \
     X("spatial.mesh_voxelizer", "spatial", "tests/fledge/kernels/bodies.fdg", "engine/compute/shaders/mesh_voxels.fdg", BitExact) \
     X("spatial.morton_bvh_build", "spatial", "engine/spatial/GpuMortonBvhTypes.h", "engine/spatial/GpuMortonBvhBuild.h", BitExact) \
     X("spatial.morton_maintenance", "spatial", "engine/spatial/GpuMortonMaintenanceTypes.h", "engine/spatial/GpuMortonMaintenance.h", BitExact) \
@@ -86,7 +86,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("texture.mip_downsample", "texture", "engine/render/TextureBcEncode.h", "engine/render/TextureBcGpu.h", Tolerance) \
     X("gen.map_noise", "gen", "engine/game/gen/GenNoise.h", "engine/game/gen/GpuGen.h", BitExact) \
     X("gen.water_distance", "gen", "engine/game/gen/GenDistance.h", "engine/game/gen/GpuGen.h", BitExact) \
-    X("bake.mesh_distance_grid", "bake", "engine/bake/MeshDistanceGrid.h", "engine/bake/GpuMeshDistanceGrid.h", Tolerance) \
+    X("bake.mesh_distance_grid", "bake", "engine/fledge/mesh_field.fdg", "engine/bake/GpuMeshDistanceGrid.h", Tolerance) \
     X("bake.lightmap", "bake", "engine/bake/BakeScene.h", "engine/bake/GpuBaker.h", Tolerance) \
     X("video.yuv_to_rgb", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \
     X("video.rgb_to_nv12", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \
