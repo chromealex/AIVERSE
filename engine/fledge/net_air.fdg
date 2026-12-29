@@ -61,6 +61,17 @@ fn _chance(state: [AirChance]) -> random.Pcg {
 	return random.Pcg{state: state[0].state, step: state[0].step}
 }
 
+const _STREAM: u64 = 0xda3e39cb94b95bdb
+
+// The chance from a start, as engine/core/Random.h makes it.
+fn begin(seed: u64) -> AirChance {
+	let g = random.Pcg{state: 0, step: _STREAM<<1|1}
+	random.draw(g)
+	g.state = unchecked(g.state+seed)
+	random.draw(g)
+	return AirChance{state: g.state, step: g.step}
+}
+
 // Is a packet lost here? `burst[end]` counts those that still go with it.
 fn _lost(l: AirLink, g: random.Pcg, burst: [u32], end: int) -> bool {
 	if burst[end]>0 {

@@ -46,6 +46,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Shadows in corners for a view: what is asked, trees for the rays, who traces, pictures of before, the pass that adds them; light of mixed rays | `ao_layer.fdg`, `ao_owners.fdg`, `ao_scene.fdg` | the other half of `LumaWeavePostProcess.h` with the state that the C++ around the `ao_*` files holds; moved, waits for the switch |
 | Who owns the light of LUMA: the block of the map, its lamps, triangles that move, mixed rays, probes; its place among the passes of a view | `luma_host.fdg`, `luma_view.fdg` | `LumaHost.h`, `LumaWeaveHybridHost.h`, `VirtualShadowHostSettings.h`; moved, waits for the switch |
 | How a scene is lit: its settings with their usual values, light from walls, lamps and shadows in corners for a program with a window, and what is told about them | `lighting_settings.fdg`, `lighting_host.fdg`, `ao_host.fdg` | `RenderLightingSettings.h`, `RenderLightingRuntime.h`, `HybridAoSceneHost.h`; moved, waits for the switch |
+| What throws shadows for rays of LUMA: draws as the card draws them, bent or swaying, with holes, grains and relief; the list of all of it for one submission; who owns what of a scene | `cast_draw.fdg`, `cast_holes.fdg`, `cast_roster.fdg`, `cast_owners.fdg` | `LumaMixedCasterRoster.h`, `LumaMixedSceneOwners.h`, `LumaModelDrawCasterSource.h`, `LumaRigidModelCasterSource.h`, `ModelChecked*.h`, `ModelCpuPosePrimitive.h`; moved, waits for the switch |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
@@ -1168,6 +1169,18 @@ order of its few calls was only read. An exception of the C++ allocator had its 
 
 `CPU-ONLY`: a small document and a few choices for each picture. `SIMD: exempt`: the same.
 
+### What throws shadows for rays
+
+`cast_draw.fdg` turns a draw into the triangles that the card would draw, or refuses it; `cast_holes.fdg` keeps the proof that the pictures of a material are
+those on the card; `cast_roster.fdg` is the list of one submission. In 3000 random games (some 40000 calls: draws, triangles of owners, groups, changes of models
+and pictures in between) the answers, triangles, covers and counted work are those of the C++, GCC and Clang. Among them were 1587 accepted draws, 56 masks that
+were cut, 323 that are looked up, 20 rigs, 163 triangles with grains and 80 with relief, 233 choices of groups. Different on purpose: a list that has been refused
+answers `is_host_now` with whatever it saw last; `is_now` is false for it, as before.
+A body that the card bends comes from a `Bender`, which the passes of rays give (`RtDeformCasterSource.h`); this way and `hear_posed` were only read, not compared.
+Origins are whole centimetres of 32 bits, before of 64.
+
+`GPU-TWIN`: `gi_movers.fdg` makes the triangles that only the card knows. `SIMD`: the vertices in `moved_vertices.fdg`; lists and choices are exempt.
+
 ## Ready, waits for its callers
 
 The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
@@ -1220,7 +1233,14 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/GiWorldDirtyAccumulator.h`: `gi_queue.fdg`
 - `engine/render/GpuResourceRetirement.h`: `gpu_owned.fdg`
 - `engine/render/HybridAoSceneHost.h`: `ao_host.fdg`
+- `engine/render/LumaCasterDrawRoute.h`: `cast_roster.fdg`
 - `engine/render/LumaHost.h`: `luma_host.fdg`
+- `engine/render/LumaMixedCasterRoster.h`: `cast_roster.fdg`
+- `engine/render/LumaMixedSceneOwners.h`: `cast_owners.fdg`
+- `engine/render/LumaModelDrawCasterSource.h`: `cast_draw.fdg`
+- `engine/render/LumaRigidModelCasterSource.h`: `cast_draw.fdg`
+- `engine/render/LumaRtDeformCasterSource.h`: `cast_roster.fdg`
+- `engine/render/LumaSceneCasters.h`: `cast_holes.fdg`
 - `engine/render/LumaWeaveDdgiAdaptiveBudget.h`: `probe_grids.fdg`
 - `engine/render/LumaWeaveDdgiAtlas.h`: `probe_grids.fdg`
 - `engine/render/LumaWeaveDdgiCascadeCompose.h`: `probe_rooms.fdg`
@@ -1246,19 +1266,6 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/LumaWeaveDdgiVolumeRuntime.h`: `probe_rooms.fdg`
 - `engine/render/LumaWeaveHybridHost.h`: `luma_host.fdg`
 - `engine/render/LumaWeavePostProcess.h`: `ao_layer.fdg`
-- `engine/render/MacroAdaptiveReplay.h`: `macro_tiles.fdg`
-- `engine/render/MacroGpuScreen.cpp`: `macro_tiles.fdg`
-- `engine/render/MacroGpuScreen.h`: `macro_tiles.fdg`
-- `engine/render/MacroReplayFairness.h`: `macro_tiles.fdg`
-- `engine/render/MacroScreenDemand.h`: `macro_tiles.fdg`
-- `engine/render/MacroScreenTiles.h`: `macro_tiles.fdg`
-- `engine/render/MacroTileCapture.h`: `macro_sites.fdg`
-- `engine/render/MacroTileComposition.h`: `macro_sites.fdg`
-- `engine/render/MacroTileFeather.h`: `macro_sites.fdg`
-- `engine/render/MacroTileReplay.h`: `macro_tiles.fdg`
-- `engine/render/MacroTileScratchPool.h`: `macro_tiles.fdg`ue.fdg`
-- `engine/render/RenderLightingRuntime.h`: `lighting_host.fdg`
-- `engine/render/RenderLightingSettings.h`: `lighting_settings.fdg`
 - `engine/render/Macro.cpp`: `macro_plan.fdg`
 - `engine/render/Macro.h`: `macro_plan.fdg`
 - `engine/render/MacroAdaptiveReplay.h`: `macro_tiles.fdg`
@@ -1351,9 +1358,16 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/MacroTileModel.h`: `macro_tiles.fdg`
 - `engine/render/MacroTileReplay.h`: `macro_tiles.fdg`
 - `engine/render/MacroTileScratchPool.h`: `macro_tiles.fdg`
+- `engine/render/MacroTileScratchPool.h`: `macro_tiles.fdg`ue.fdg`
 - `engine/render/MacroUploadedRelief.h`: `relief_heights.fdg`
 - `engine/render/MacroVirtualPoints.cpp`: `macro_points.fdg`
 - `engine/render/MacroVirtualPoints.h`: `macro_points.fdg`
+- `engine/render/ModelCheckedAlphaDrawSidecars.h`: `cast_holes.fdg`
+- `engine/render/ModelCheckedNearestCutout.h`: `cast_holes.fdg`
+- `engine/render/ModelCheckedPackedWindRig.h`: `cast_holes.fdg`
+- `engine/render/ModelCpuPosePrimitive.h`: `cast_draw.fdg`
+- `engine/render/RenderLightingRuntime.h`: `lighting_host.fdg`
+- `engine/render/RenderLightingSettings.h`: `lighting_settings.fdg`
 - `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`
 - `engine/render/VirtualShadowDepthAtlas.h`: `shadow_owner.fdg`
 - `engine/render/VirtualShadowPageCache.h`: `shadow_owner.fdg`
@@ -1387,3 +1401,4 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/Walks.cpp`: `walk_clips.fdg`
 - `engine/sim/CameraRigComponents.h`: `world_cameras.fdg`
 - `engine/sim/CameraViewportComponents.h`: `world_cameras.fdg`
+- `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`

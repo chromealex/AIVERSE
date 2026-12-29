@@ -1,0 +1,264 @@
+// Points of health on a world of Fledge (engine/mechanics/EcsDamageSystems.h): hits wait in a queue until all that flies has flown, then each takes its
+// points in the order in which they came. A hit may be handed on along links (NEXUS, trades.fdg), and health grows back.
+//
+// GPU-TWIN: exempt. A few hits a tick, and each depends on what the last one left.
+use archive
+use ecs
+use ecs_world
+use hashes
+use real
+use trades
+use weapon_clock
+
+const MOST_WAITING = 16384
+const MOST_BYTES = 1048576
+const MOST_HOPS = 8
+const FULL_SHARE = 10000
+
+value struct HitPoints {
+	now, most: int
+}
+
+// What a shot takes from whom it hits.
+value struct ShotHarm {
+	direct: int
+}
+
+value struct Harm {
+	target, source: ecs.Entity
+	shot: u32
+	amount: int
+}
+
+// A target that hands on a share of its hits, in 10000ths.
+value struct HarmLink {
+	peer: ecs.Entity
+	share: u16
+}
+
+// Points of a second and what is left of a point, numbers of the simulation.
+value struct Healing {
+	by_second, rest: long
+	on: bool
+}
+
+value struct Harmed {
+	target, source: ecs.Entity
+	shot: u32
+	taken, left: int
+}
+
+struct Harms {
+	w: ecs_world.World
+	points: ecs_world.Pool[HitPoints]
+	direct: ecs_world.Pool[ShotHarm]
+	links: ecs_world.Pool[HarmLink]
+	healing: ecs_world.Pool[Healing]
+	owners: {long: ecs.Entity} // whose a collider is
+	waiting: [Harm]
+	last_event: u64 // of those that were handed on; keep it with the queue
+}
+
+fn harms(w: ecs_world.World) -> Harms {
+	return Harms { w, points: ecs_world.member(w), direct: ecs_world.member(w), links: ecs_world.member(w), healing: ecs_world.member(w), owners: {}, waiting: [], last_event: 0 }
+}
+
+// What is left after a hit, never below 0.
+fn hurt(now, amount: int) -> int = now<=0||amount<=0 ? now : now-min(now, amount)
+
+fn can_take(h: Harms, e: ecs.Entity) -> bool {
+	let r = ecs_world.row(h.points, e)
+	return r>=0&&h.points.data[r].now>0&&h.points.data[r].most>0
+}
+
+fn sound_link(l: HarmLink) -> bool = l.share<=FULL_SHARE&&(l.share==0||l.peer.index>=0)
+
+fn _packed(e: ecs.Entity) -> u64 = u64(long(e.gen)<<32|long(e.index)&0xffffffff)
+fn _unpacked(p: u64) -> ecs.Entity = ecs.Entity { index: int(p&0xffffffff), gen: int(p>>32) }
+
+// Shares a hit along at most `hops` links; what each keeps goes into the queue. False: nothing did.
+fn hand_on(h: Harms, hit: Harm, hops: int) -> bool {
+	if hops<0||hops>MOST_HOPS||hit.amount<=0||!can_take(h, hit.target) { return false }
+	let peers: [u64] = []
+	let shares: [int] = []
+	let takes: [bool] = []
+	var at = hit.target
+	for _ in 0..hops {
+		let r = ecs_world.row(h.links, at)
+		let link = r<0 ? HarmLink { peer: ecs.nobody(), share: 0 } : h.links.data[r]
+		let share = link.share==0 ? trades.NO_LINK : sound_link(link) ? int(link.share) : trades.BAD_LINK
+		at = share<0 ? ecs.nobody() : link.peer
+		push(shares, share)
+		push(peers, share<0 ? u64(0) : _packed(at))
+		push(takes, can_take(h, at))
+		if share<0||!takes[len(takes)-1] { break }
+	}
+	let parts = trades.shared(_packed(hit.target), hit.amount, peers, shares, takes)
+	if len(parts)==0||len(h.waiting)>MOST_WAITING-len(parts) { return false }
+	for p in parts { push(h.waiting, Harm { target: _unpacked(p.who), source: hit.source, shot: hit.shot, amount: p.amount }) }
+	return true
+}
+
+const QUEUED = 0
+const STALE = 1 // it was there already, or came too late
+const REJECTED = 2 // it may be tried again
+
+// `event`: a number that only grows in a world, never that of a shot.
+fn route(h: Harms, hit: Harm, event: u64, hops: int) -> int {
+	if event==0 { return REJECTED }
+	if event<=h.last_event { return STALE }
+	if !hand_on(h, hit, hops) { return REJECTED }
+	h.last_event = event
+	return QUEUED
+}
+
+// A shot ran into a collider.
+fn struck(h: Harms, shot, owner: ecs.Entity, number, collider: long) {
+	let target = get(h.owners, collider, ecs.nobody())
+	let r = ecs_world.row(h.direct, shot)
+	if !ecs_world.alive(h.w.entities, target)||r<0||h.direct.data[r].direct<=0 { return }
+	push(h.waiting, Harm { target, source: owner, shot: number, amount: h.direct.data[r].direct })
+}
+
+// The hits that wait take their points. `how` says how many a hit has (armour, sides), `told` hears of each; what they add to the queue is for the next
+// time.
+fn resolve(h: Harms, how: fn(Harm, HitPoints) -> int, told: fn(Harmed)) {
+	if len(h.waiting)==0 { return }
+	let batch = h.waiting
+	h.waiting = []
+	for x in batch {
+		let r = ecs_world.row(h.points, x.target)
+		if x.amount<=0||r<0||h.points.data[r].most<=0||h.points.data[r].now<=0 { continue }
+		let amount = how(x, h.points.data[r])
+		let at = ecs_world.row(h.points, x.target)
+		if amount<=0||at<0 { continue }
+		let before = h.points.data[at].now
+		let left = hurt(before, amount)
+		ecs_world.changes(h.points, at)
+		h.points.data[at].now = left
+		told(Harmed { target: x.target, source: x.source, shot: x.shot, taken: before-left, left })
+	}
+}
+fn as_it_is(x: Harm, p: HitPoints) -> int = x.amount
+
+// A tick of growing back; who has no points left stays so.
+fn heal[T: real.Real](h: Harms, dt: T) {
+	let zero = real.whole(dt, 0)
+	let state = [zero, zero]
+	for r in 0..len(h.points.owner) {
+		let k = ecs_world.row(h.healing, h.points.owner[r])
+		if k<0||!h.healing.data[k].on { continue }
+		let by_second = real.held(zero, h.healing.data[k].by_second)
+		let p = h.points.data[r]
+		if !(zero<by_second)||real.whole(zero, 1000000)<by_second||p.most<=0||p.now<=0 { continue }
+		state[0] = real.held(zero, h.healing.data[k].rest)
+		state[1] = by_second
+		ecs_world.changes(h.points, r)
+		h.points.data[r].now = weapon_clock.healed(state, p.now, p.most, dt)
+		ecs_world.changes(h.healing, k)
+		h.healing.data[k].rest = real.bits(state[0])
+	}
+}
+
+// ---- saves ----
+
+fn _harm(a: archive.Archive, v: Harm) -> Harm {
+	let target = archive.entity(a, v.target)
+	let source = archive.entity(a, v.source)
+	let shot = archive.wide(a, v.shot, 4)
+	return Harm { target, source, shot, amount: archive.signed(a, v.amount, 4) }
+}
+fn _no_harm() -> Harm = Harm { target: ecs.nobody(), source: ecs.nobody(), shot: 0, amount: 0 }
+
+fn queue(a: archive.Archive, waiting: [Harm]) -> [Harm] {
+	if archive.wide(a, 1, 4)!=1 { a.ok = false }
+	if !a.ok { return [] }
+	if a.writing&&len(waiting)>MOST_WAITING {
+		a.ok = false
+		return waiting
+	}
+	let out = archive.many(a, waiting, 24, _no_harm, x => _harm(a, x))
+	if len(out)>MOST_WAITING { a.ok = false }
+	return out
+}
+
+fn link(a: archive.Archive, v: HarmLink) -> HarmLink {
+	if archive.wide(a, 1, 1)!=1 { a.ok = false }
+	let peer = archive.entity(a, v.peer)
+	let l = HarmLink { peer, share: int(archive.wide(a, v.share, 2)) }
+	if !sound_link(l) { a.ok = false }
+	return a.ok ? l : v
+}
+
+fn last_event(a: archive.Archive, v: u64) -> u64 {
+	if archive.wide(a, 1, 1)!=1 { a.ok = false }
+	let e = archive.unsigned(a, v)
+	return a.ok ? e : v
+}
+
+// Nothing if the queue is too long.
+fn saved(waiting: [Harm]) -> [u8] {
+	let a = archive.writer()
+	queue(a, waiting)
+	return a.ok ? a.data : []
+}
+
+// All of it or nothing: false leaves the queue as it was.
+fn load(h: Harms, data: [u8]) -> bool {
+	if len(data)>MOST_BYTES { return false }
+	let a = archive.reader(data)
+	let next = queue(a, [])
+	if !a.ok||archive.left(a)!=0 { return false }
+	h.waiting = next
+	return true
+}
+
+fn sum(start: u64, waiting: [Harm]) -> u64 {
+	var s = hashes.fnv64_word(start, u64(len(waiting)), 4)
+	for x in waiting {
+		s = hashes.fnv64_word(s, _packed(x.target), 8)
+		s = hashes.fnv64_word(s, _packed(x.source), 8)
+		s = hashes.fnv64_word(s, u64(x.shot), 4)
+		s = hashes.fnv64_word(s, unchecked(u64(long(x.amount))), 4)
+	}
+	return s
+}
+
+fn _with(h: Harms, now: int) -> ecs.Entity {
+	let e = ecs_world.create(h.w.entities)
+	ecs_world.put(h.points, e, HitPoints { now, most: 100 })
+	return e
+}
+
+test "a hit is shared, waits and takes its points once" {
+	let h = harms(ecs_world.world())
+	let a = _with(h, 100)
+	let b = _with(h, 10)
+	ecs_world.put(h.links, a, HarmLink { peer: b, share: 2500 })
+	let hit = Harm { target: a, source: b, shot: 7, amount: 80 }
+	assert route(h, hit, 1, 8)==QUEUED&&route(h, hit, 1, 8)==STALE&&route(h, hit, 0, 8)==REJECTED&&route(h, hit, 2, 9)==REJECTED
+	assert len(h.waiting)==2&&h.points.data[0].now==100
+	let left: [int] = []
+	resolve(h, as_it_is, x => push(left, x.left*1000+x.taken))
+	assert left[0]==40060&&left[1]==10&&len(h.waiting)==0
+	assert !hand_on(h, Harm { target: b, source: a, shot: 8, amount: 5 }, 1)
+}
+
+test "a broken save leaves the queue" {
+	let h = harms(ecs_world.world())
+	push(h.waiting, Harm { target: ecs.nobody(), source: ecs.Entity { index: 3, gen: 2 }, shot: 9, amount: -4 })
+	let data = saved(h.waiting)
+	assert len(data)==8+24&&load(h, data)&&len(h.waiting)==1&&h.waiting[0].source.gen==2&&h.waiting[0].amount==-4
+	push(data, 0)
+	assert !load(h, data)&&len(h.waiting)==1
+	assert !load(h, [1, 0, 0, 0, 9, 0, 0, 0])&&len(h.waiting)==1
+}
+
+test "health grows back but not from nothing" {
+	let h = harms(ecs_world.world())
+	let a = _with(h, 10)
+	let b = _with(h, 0)
+	for e in [a, b] { ecs_world.put(h.healing, e, Healing { by_second: 65536*3, rest: 0, on: true }) }
+	for _ in 0..4 { heal(h, real.Fix { raw: 32768 }) }
+	assert h.points.data[0].now==16&&h.points.data[1].now==0
+}

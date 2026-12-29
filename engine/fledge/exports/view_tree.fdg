@@ -1,5 +1,6 @@
 // What works on the documents of the interface (engine/ui/fledge/Tree.cpp): events, the screen reader and the look for texts that do not fit.
 use ui_fit
+use ui_files
 use ui_layer
 use ui_reader
 
@@ -17,3 +18,6 @@ use ui_reader
 	let l = ui_layer.layer(tree)
 	return (op, a, b, x, y, said, many) => ui_layer.call(l, op, a, b, x, y, said, many)
 }
+
+@export(nemi_fdg_ui_places) fn ui_places(path: str) -> [str] = ui_files.places(path)
+@export(nemi_fdg_ui_text_key) fn ui_text_key(text: str) -> str = ui_files.key_of(text)

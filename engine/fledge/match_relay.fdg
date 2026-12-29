@@ -192,6 +192,28 @@ fn _one_of(list: [u8], x: int) -> bool {
 	return false
 }
 
+value struct Vote {
+	tick: long
+	hash: u64
+	slot: int
+}
+
+// What the checksums of a tick, from one place in the list to another, say: 0 some are missing, 1 all agree, 2 they do not, 3 nothing
+// worth to keep. In a strict match all who did not leave must vote.
+fn agree(seats: [RelaySeat], all: [Vote], from, to: int, strict, late: bool) -> int {
+	var missing = false
+	for i in 0..len(seats) {
+		let s = seats[i]
+		if s.slot==0||s.left||!(strict||(s.connected&&s.synced)) { continue }
+		var voted = false
+		for k in from..to { if all[k].slot==s.slot { voted = true } }
+		if !voted { missing = true }
+	}
+	if missing&&!late { return 0 }
+	for k in from..to { if all[k].hash!=all[from].hash { return 2 } }
+	return to==from||(strict&&missing) ? 3 : 1
+}
+
 // The seat whose client moves the computer players: the host's, or the first who plays, or -1.
 fn keeper(seats: [RelaySeat], host: long) -> int {
 	var first = -1
@@ -219,6 +241,33 @@ fn alone(seats: [RelaySeat], slots, teams, bots: [u8]) -> int {
 		if !plays { continue }
 		if team>=0&&team!=int(teams[p]) { more = true }
 		team = int(teams[p])
+	}
+	return team<0||more||!several ? -1 : team
+}
+
+value struct RelaySide {
+	slot: int
+	team: int
+	bot: bool
+}
+
+// Somebody left. Returns -1: the match goes on, -2: nobody is left, otherwise the only team that still has someone.
+// `sides` are the players at the start.
+fn last_team(seats: [RelaySeat], sides: [RelaySide]) -> int {
+	var anyone = false
+	for i in 0..len(seats) { if seats[i].slot!=0&&!seats[i].left { anyone = true } }
+	if !anyone { return -2 }
+	var team = -1
+	var more = false
+	var several = false
+	for p in 0..len(sides) {
+		let side = sides[p]
+		if side.team!=sides[0].team { several = true }
+		var plays = side.bot
+		for i in 0..len(seats) { if seats[i].slot==side.slot&&seats[i].slot!=0&&!seats[i].left { plays = true } }
+		if !plays { continue }
+		if team>=0&&team!=side.team { more = true }
+		team = side.team
 	}
 	return team<0||more||!several ? -1 : team
 }

@@ -544,7 +544,12 @@
     "docs/agents/inputflow.md",
     "docs/agents/xr.md",
     "skills/ui/nemi-input/SKILL.md",
-    "docs/agent-handoffs/fledge-view-events.md"
+    "docs/agent-handoffs/fledge-view-events.md",
+    "engine/fledge/touch_controls.fdg",
+    "engine/fledge/race_hud.fdg",
+    "engine/fledge/ui_language.fdg",
+    "docs/agent-handoffs/fledge-view-touch-controls.md",
+    "engine/fledge/ui_files.fdg"
   ],
   "traits": {
     "editable": false,

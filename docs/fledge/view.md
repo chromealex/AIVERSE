@@ -7,6 +7,7 @@ Code: `view`, `fx`, `ui`, `splash`, `spine`. Rules: [Fledge in the engine](../fl
 | Interface: stretched pictures of frames and buttons | `ui_patch.fdg` | the axes in `UiPatch.h`, `UiPatch.cpp` |
 | Interface: scrolling with a finger | `ui_touch.fdg` | `UiTouchScroll.h` |
 | Interface: events, fields, what a finger scrolls, showing the keyboard | `ui_layer.fdg` | the events in `UiLayer.cpp`, `UiKeyboard.cpp` |
+| Interface: where files are looked for, texts `@key` of documents | `ui_files.fdg` | the same in `UiLayer.cpp`, `Renderer.cpp` |
 | Interface: linear colours with alpha | `ui_colour.fdg` | `UiColor.h` |
 | Interface: the documents of RmlUi, for all that works on them | `ui_tree.fdg`, `engine/ui/fledge/Tree.cpp` | |
 | Interface: the screen reader | `ui_reader.fdg` | `UiScreenReader.cpp` |
@@ -799,7 +800,13 @@ The host of a client starts the loading screen and shows the skeletons, so these
 device that notes every call: 11,500 random blocks of a project with whole starts, 16,600 random plays of the skeletons of `tests/data/spine` with
 spoiled files among them; no difference. A skeleton takes 0.66 of the time.
 
+Controls on the screen and the lines over a race: 9,500 random players with 200 steps of fingers, buttons and settings and 60 races each, 64 million numbers
+of what they do and draw: all equal in every bit. The report of texts that do not fit has a test of its own.
+
 - `engine/view/Frustum.h`: `plane_tests.fdg`
+- `engine/ui/TouchControls.h`: `touch_controls.fdg`
+- `engine/ui/RaceHud.h`: `race_hud.fdg`
+- `engine/ui/UiLanguage.h`: `ui_language.fdg`
 - `engine/splash/SplashData.h`: `splash_file.fdg`, `splash_play.fdg`, `splash_screen.fdg`
 - `engine/splash/SplashData.cpp`: `splash_file.fdg`, `splash_play.fdg`, `splash_screen.fdg`
 - `engine/splash/SplashScreen.h`: `splash_screen.fdg`

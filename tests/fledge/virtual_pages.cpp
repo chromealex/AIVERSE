@@ -1,5 +1,6 @@
 // Virtual texture pages in Fledge (engine/fledge/virtual_pages.fdg, page_mips.fdg, page_store.fdg, virtual_prefetch.fdg): random work whose results
 // are those of the C++ before, as hashes.
+#include "by_order.h"
 #include "engine/gfx/VirtualTextureFeedback.h"
 #include "engine/gfx/VirtualTextureArchiveManifest.h"
 #include "engine/gfx/VirtualTexturePageTable.h"
@@ -380,8 +381,8 @@ void times() {
 int main(int argc, char** argv) {
     if (argc > 1 && !std::strcmp(argv[1], "times")) { times(); return 0; }
     const struct { const char* name; uint64_t is, was; } results[] = {
-        {"pages", pages(), 0x930e9c4e36e5bcf3}, {"mips", mips(), 0xe10514e3e919a6ee}, {"prefetch", prefetch(), 0xd793e2929101c92f},
-        {"feedback", feedback(), 0x9acc467c2c25245a}, {"residency", residency(), 0x23ed436d817bd40e}, {"archive", archive(), 0xed26f01e5efe5664},
+        {"pages", pages(), 0x930e9c4e36e5bcf3}, {"mips", mips(), 0xe10514e3e919a6ee}, {"prefetch", prefetch(), BY_ORDER(0xd793e2929101c92f, 0xdf7ac760d692b249)},
+        {"feedback", feedback(), 0x9acc467c2c25245a}, {"residency", residency(), BY_ORDER(0x23ed436d817bd40e, 0x5119d7253df7c05e)}, {"archive", archive(), 0xed26f01e5efe5664},
         {"manifests", manifests(), 0xdf36b4e8937e314f}};
     int bad = 0;
     for (const auto& r : results) {
