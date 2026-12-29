@@ -1,0 +1,33 @@
+// Sends the rows of a page table that changed to the card (virtual_pages.fdg fills it).
+// SIMD and GPU-TWIN: exempt: it only calls the graphics card.
+use gpu
+use gpu_draw
+use virtual_pages
+
+value struct Sent {
+	bytes: long
+	whole: bool // the card has all of the table
+}
+
+// Rows that the card refuses are sent again the next time.
+fn send(g: gpu.Gpu, t: virtual_pages.Table, texture: int) -> Sent {
+	let row = t.width*4
+	var bytes: long = 0
+	for layer in 0..len(t.dirty)/t.height {
+		let start = layer*t.height
+		var y = 0
+		while y<t.height {
+			if !t.dirty[start+y] {
+				y++
+				continue
+			}
+			let from = y
+			while y<t.height&&t.dirty[start+y] { y++ }
+			let r = gpu_draw.Region { level: 0, layer, x: 0, y: from, z: 0, w: t.width, h: y-from, depth: 1, pitch: row, slice: row*(y-from), quick: true }
+			if !gpu_draw.update_region_at(g, texture, r, gpu.inside_ints(t.cells, long(start+from)*row), long(r.slice)) { return Sent { bytes, whole: false } }
+			for i in from..y { t.dirty[start+i] = false }
+			bytes += long(r.slice)
+		}
+	}
+	return Sent { bytes, whole: true }
+}

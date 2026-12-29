@@ -3844,7 +3844,7 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
     const int64_t worth = 400000; // ns: a loop that takes less runs on one thread
     if (cost ? n < worth * 4 / cost : n < 2) return 0;
     if (tn_part || tn_guard || tn_threads() < 2) return 0;
-    int64_t at = 0, acc = 0, rest = worth; // rest: time that is left
+    int64_t at = 0, acc = 0;
     if (!cost || mode & TN_PAR_FIRST) { // the first items, on this thread
         int64_t step = cost ? 200000 / cost + 1 : 1, start = tn_monotonic(), t;
         jmp_buf j;
@@ -3860,15 +3860,15 @@ __attribute__((unused)) static int64_t tn_par(tn_work *f, void *ctx, int64_t siz
         } while (!cost && at < n && t < 50000);
         tn_part = 0;
         if (!cost) cost = t * 4 / at + 1;
-        rest = cost / 4 * (n - at);
     }
     if (at == n || (mode & TN_PAR_FIRST && acc)) { tn_pool.one = acc; tn_pool.done = &tn_pool.one; return 1; }
+    double rest = (double)cost * (n - at) / 4; // the time that is left; also right for items of under 1 ns
     if (rest < worth) return 0; // no more than 50 us are lost
     // Before the first parallel loop there are no helpers: making them takes memory (their stacks and buffers, 0.1 to
     // 0.2 MB) and about 30 us each, which a loop of under 2 ms does not win back
     if (!tn_pool.helpers && rest < worth * 5) return 0;
     // helpers enough that each has about 200 us of the loop
-    if (!tn_par_open(f, ctx, (size_t)size, (int)mode, rest / 200000)) return 0;
+    if (!tn_par_open(f, ctx, (size_t)size, (int)mode, rest < 1e15 ? (int64_t)(rest / 200000) : INT64_MAX)) return 0;
     int parts = 4 * tn_pool.threads, p = at > 0;
     if (parts > TN_PARTS - 1) parts = TN_PARTS - 1;
     if (parts > n - at) parts = (int)(n - at);
@@ -6082,6 +6082,14 @@ TN tn_map *tn_map_copy(tn_map *m, int64_t s) {
         if (x) { void *p = tn_map_put(r, x->key, s); memcpy(p, &x->val, 8); }
     }
     return r;
+}
+// the place of value i of a map that was just copied; 0 after the last
+TN int64_t *tn_map_nth_val(tn_map *m, int64_t i) { return i < m->n ? &tn_map_nth(m, i)->val : 0; }
+// gives such a map value structs of its own, of `size` bytes each
+TN tn_map *tn_map_own(tn_map *m, int64_t size) {
+    int64_t *v;
+    for (int64_t i = 0; (v = tn_map_nth_val(m, i)); i++) *v = (int64_t)(intptr_t)memcpy(tn_alloc(size), (void *)(intptr_t)*v, (size_t)size);
+    return m;
 }
 
 // The keys of sort_by are an array that only the compiler made for it: once sorted, its items go back now, not
@@ -9688,6 +9696,18 @@ TN_INLINE void tn_lib_leave_num(tn_lib_frame *f) {
         tn_guard = 0; tn_lib_depth = 0; tn_lib_nforeign = f->nforeign;
     } else tn_lib_leave(f);
 }
+// after a runtime error whose text is in tn_lib_msg: tells the host
+static void tn_lib_tell(void) {
+    tn_lib_status = 101;
+    void (*h)(void *, const char *) = __atomic_load_n(&tn_lib_handler, __ATOMIC_ACQUIRE);
+    if (h) h(tn_lib_handler_ctx, tn_lib_msg);
+    else if (tn_lib_check) fprintf(stderr, "%s\n", tn_lib_msg); // a debug library is loud
+}
+// after a runtime error in a short call, which has no frame
+TN void tn_lib_stopped(void) {
+    snprintf(tn_lib_msg, sizeof tn_lib_msg, "%s", tn_err);
+    tn_lib_tell();
+}
 // after a runtime error, which jumped to f->j
 TN void tn_lib_failed(tn_lib_frame *f) {
     tn_lib_leave(f);
@@ -9695,10 +9715,7 @@ TN void tn_lib_failed(tn_lib_frame *f) {
     tn_unlock_to(f->held);
     snprintf(tn_lib_msg, sizeof tn_lib_msg, "%s", tn_err);
     if (f->mark && !tn_lib_tasks()) { tn_del_close(-1); tn_release(f->mark); }
-    tn_lib_status = 101;
-    void (*h)(void *, const char *) = __atomic_load_n(&tn_lib_handler, __ATOMIC_ACQUIRE);
-    if (h) h(tn_lib_handler_ctx, tn_lib_msg);
-    else if (tn_lib_check) fprintf(stderr, "%s\n", tn_lib_msg); // a debug library is loud
+    tn_lib_tell();
 }
 // an error that a function gave with `fail`: its text, and the variant of an error enum or -1
 TN void tn_lib_fail(const char *s, int64_t n, int32_t code) {
@@ -9709,6 +9726,16 @@ TN void tn_lib_fail(const char *s, int64_t n, int32_t code) {
 }
 // after the Fledge function returned: calls of exported functions from inside it do not count
 TN_INLINE void tn_lib_ok(void) { tn_lib_status = 0; }
+// The short calls of export.rs, for functions that only compute (`light`): no frame, and no memory of an arena.
+typedef struct { sigjmp_buf j; sigjmp_buf *before; } tn_lib_brief_frame;
+typedef struct { tn_len len; char d[252]; } tn_lib_text; // a tn_str in memory of the wrapper
+static inline __attribute__((unused)) int tn_lib_whole(const void *p, int64_t len) { return p ? len >= 0 && len <= INT32_MAX : len == 0; }
+static inline __attribute__((unused)) int tn_lib_brief(const char *p, int64_t len) { return p && len >= 0 && len < 252; }
+static inline __attribute__((unused)) void tn_lib_fill(tn_lib_text *s, const char *p, int64_t len) {
+    s->len = (tn_len)len;
+    memcpy(s->d, p, (size_t)len);
+    s->d[len] = 0;
+}
 TN const char *tn_lib_error(void) { return tn_lib_status ? tn_lib_msg : 0; }
 TN int32_t tn_lib_error_code(void) { return tn_lib_status == 1 ? tn_lib_code : -1; }
 TN void tn_lib_on_error(void (*h)(void *, const char *), void *ctx) {
@@ -10068,9 +10095,11 @@ static int tn_foreign(const void *p) {
 #ifndef __wasi__ // the playground has no embed.rs: no signals, no second stack
 // Machine code of an embedded program stops with an illegal instruction at the places in its trap table; the
 // handler turns them into runtime errors as tn_init's does, and leaves other ones to the handler of the host.
+// A call catches them, or on its own thread the handler of a server that the program started.
+#define TN_CAUGHT (tn_catching || tn_guard)
 #ifdef _WIN32
 static LONG CALLBACK tn_embed_exception(EXCEPTION_POINTERS *e) {
-    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION && tn_catching) tn_trap_at((char *)TN_WIN_PC(e), 0);
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION && TN_CAUGHT) tn_trap_at((char *)TN_WIN_PC(e), 0);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 TN void tn_embed_traps(void) {
@@ -10091,7 +10120,7 @@ static void tn_embed_ill(int s, siginfo_t *i, void *u) {
 #else
     char *pc = i->si_addr;
 #endif
-    if (tn_catching && tn_trap_at(pc, u)) return;
+    if (TN_CAUGHT && tn_trap_at(pc, u)) return;
     // not ours: as the host would have it
     if (tn_host_ill.sa_flags & SA_SIGINFO) { if (tn_host_ill.sa_sigaction) { tn_host_ill.sa_sigaction(s, i, u); return; } }
     else if (tn_host_ill.sa_handler != SIG_DFL && tn_host_ill.sa_handler != SIG_IGN) { tn_host_ill.sa_handler(s); return; }
@@ -10106,6 +10135,15 @@ TN void tn_embed_traps(void) {
     sigaction(SIGILL, &sa, &tn_host_ill);
 }
 #endif
+// The program that runs now starts a server, whose threads run its code after the call too: its table stays. Without room
+// for one more table every program counts as kept. Both run inside a call or in fledge_free, see ONE in embed.rs.
+TN int32_t tn_embed_kept(const char *t) {
+    int n = __atomic_load_n(&tn_n_more_traps, __ATOMIC_ACQUIRE);
+    if (n == TN_MORE_TRAPS) return 1;
+    while (n--) if (tn_more_traps[n] == t) return 1;
+    return 0;
+}
+TN void tn_embed_keep_traps(void) { if (!tn_embed_kept(tn_traps)) tn_add_traps(tn_traps); }
 TN const char *tn_embed_set_traps(const char *t) { const char *old = tn_traps; tn_traps = t; return old; }
 
 #endif // __wasi__
@@ -26919,11 +26957,30 @@ __attribute__((visibility("default"))) fl_arr_int nemi_demos_bench_shape(int32_t
 	return r;
 }
 __attribute__((visibility("default"))) vec3 nemi_demos_bench_cell(float fl_a0, float fl_a1, float fl_a2, int32_t fl_a3, int32_t fl_a4) {
-	tn_lib_ok();
-	S_vec3 x = f_bench_cell((float)(fl_a0), (float)(fl_a1), (float)(fl_a2), (int32_t)(fl_a3), (int32_t)(fl_a4));
-	return fl_out_vec3(x);
+	{
+		tn_lib_ok(); // a short call
+		S_vec3 x = f_bench_cell((float)(fl_a0), (float)(fl_a1), (float)(fl_a2), (int32_t)(fl_a3), (int32_t)(fl_a4));
+		return fl_out_vec3(x);
+	}
 }
 __attribute__((visibility("default"))) vec4 nemi_demos_bench_hit(fl_arr_u8 fl_a0, int32_t fl_a1, int32_t fl_a2, int32_t fl_a3, float fl_a4, float fl_a5, float fl_a6, float fl_a7, float fl_a8, float fl_a9) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_vec4 x = f_bench_hit(&s0, (int32_t)(fl_a1), (int32_t)(fl_a2), (int32_t)(fl_a3), (float)(fl_a4), (float)(fl_a5), (float)(fl_a6), (float)(fl_a7), (float)(fl_a8), (float)(fl_a9));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_vec4(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		vec4 none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -26950,6 +27007,26 @@ __attribute__((visibility("default"))) vec4 nemi_demos_bench_hit(fl_arr_u8 fl_a0
 	return r;
 }
 __attribute__((visibility("default"))) DemosMelt nemi_demos_bench_tally(fl_arr_u8 fl_a0, fl_arr_int fl_a1, fl_arr_int fl_a2, fl_arr_int fl_a3, int32_t fl_a4) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len) && tn_lib_whole(fl_a2.ptr, fl_a2.len) && tn_lib_whole(fl_a3.ptr, fl_a3.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_arr s2 = { (tn_len)fl_a2.len, (tn_len)fl_a2.len, (void *)fl_a2.ptr };
+		tn_arr s3 = { (tn_len)fl_a3.len, (tn_len)fl_a3.len, (void *)fl_a3.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_1_DemosMelt x = f_bench_tally(&s0, &s1, &s2, &s3, (int32_t)(fl_a4));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_DemosMelt(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		DemosMelt none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -27077,6 +27154,23 @@ __attribute__((visibility("default"))) fl_arr_f32 nemi_demos_house_blocks(fl_arr
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_demos_house_door_at(fl_arr_f32 fl_a0, float fl_a1, float fl_a2, float fl_a3, float fl_a4, float fl_a5, float fl_a6) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int32_t x = f_house_door_at(&s0, (float)(fl_a1), (float)(fl_a2), (float)(fl_a3), (float)(fl_a4), (float)(fl_a5), (float)(fl_a6));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int32_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int32_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -27100,6 +27194,21 @@ __attribute__((visibility("default"))) int32_t nemi_demos_house_door_at(fl_arr_f
 	return r;
 }
 __attribute__((visibility("default"))) void nemi_demos_house_walk(fl_arr_f32 fl_a0, float fl_a1, float fl_a2) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_house_walk(&s0, (float)(fl_a1), (float)(fl_a2));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -27113,6 +27222,25 @@ __attribute__((visibility("default"))) void nemi_demos_house_walk(fl_arr_f32 fl_
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) void nemi_demos_house_step(fl_arr_f32 fl_a0, float fl_a1, fl_arr_f32 fl_a2, fl_arr_f32 fl_a3, fl_arr_f32 fl_a4, fl_arr_f32 fl_a5) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a2.ptr, fl_a2.len) && tn_lib_whole(fl_a3.ptr, fl_a3.len) && tn_lib_whole(fl_a4.ptr, fl_a4.len) && tn_lib_whole(fl_a5.ptr, fl_a5.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s2 = { (tn_len)fl_a2.len, (tn_len)fl_a2.len, (void *)fl_a2.ptr };
+		tn_arr s3 = { (tn_len)fl_a3.len, (tn_len)fl_a3.len, (void *)fl_a3.ptr };
+		tn_arr s4 = { (tn_len)fl_a4.len, (tn_len)fl_a4.len, (void *)fl_a4.ptr };
+		tn_arr s5 = { (tn_len)fl_a5.len, (tn_len)fl_a5.len, (void *)fl_a5.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_house_step(&s0, (float)(fl_a1), &s2, &s3, &s4, &s5);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -27130,6 +27258,22 @@ __attribute__((visibility("default"))) void nemi_demos_house_step(fl_arr_f32 fl_
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) void nemi_demos_house_swing(fl_arr_f32 fl_a0, fl_arr_f32 fl_a1, float fl_a2) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_house_swing(&s0, &s1, (float)(fl_a2));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -27340,6 +27484,13 @@ __attribute__((visibility("default"))) fl_arr_f32 nemi_demos_plate_lines(int32_t
 	return r;
 }
 __attribute__((visibility("default"))) vec4 nemi_demos_leaf(fl_str fl_a0, int32_t fl_a1) {
+	if (TN_LIKELY(tn_lib_brief(fl_a0.ptr, fl_a0.len))) {
+		tn_lib_text s0;
+		tn_lib_fill(&s0, fl_a0.ptr, fl_a0.len);
+		tn_lib_ok(); // a short call
+		S_vec4 x = f_leaf_nemi_demos_fdg((tn_str *)&s0, (int32_t)(fl_a1));
+		return fl_out_vec4(x);
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -27410,9 +27561,11 @@ __attribute__((visibility("default"))) fl_arr_vec4 nemi_demos_plot_ground(float 
 	return r;
 }
 __attribute__((visibility("default"))) vec4 nemi_demos_plant(float fl_a0, bool fl_a1) {
-	tn_lib_ok();
-	S_vec4 x = f_plant_nemi_demos_fdg((float)(fl_a0), (uint8_t)((fl_a1) != 0));
-	return fl_out_vec4(x);
+	{
+		tn_lib_ok(); // a short call
+		S_vec4 x = f_plant_nemi_demos_fdg((float)(fl_a0), (uint8_t)((fl_a1) != 0));
+		return fl_out_vec4(x);
+	}
 }
 __attribute__((visibility("default"))) fl_arr_vec4 nemi_demos_clump(float fl_a0) {
 	tn_lib_frame fr;
@@ -27449,9 +27602,11 @@ __attribute__((visibility("default"))) fl_arr_vec4 nemi_demos_tussock(fl_arr_int
 	return r;
 }
 __attribute__((visibility("default"))) vec3 nemi_demos_sign(float fl_a0, float fl_a1, bool fl_a2) {
-	tn_lib_ok();
-	S_vec3 x = f_sign_nemi_demos_fdg((float)(fl_a0), (float)(fl_a1), (uint8_t)((fl_a2) != 0));
-	return fl_out_vec3(x);
+	{
+		tn_lib_ok(); // a short call
+		S_vec3 x = f_sign_nemi_demos_fdg((float)(fl_a0), (float)(fl_a1), (uint8_t)((fl_a2) != 0));
+		return fl_out_vec3(x);
+	}
 }
 __attribute__((visibility("default"))) fl_arr_int nemi_demos_compared(fl_arr_long fl_a0) {
 	tn_lib_frame fr;
@@ -27471,9 +27626,11 @@ __attribute__((visibility("default"))) fl_arr_int nemi_demos_compared(fl_arr_lon
 	return r;
 }
 __attribute__((visibility("default"))) DemosXrHit nemi_demos_xr_ray(float fl_a0, float fl_a1, float fl_a2, float fl_a3, float fl_a4, float fl_a5) {
-	tn_lib_ok();
-	S_28_DemosXrHit x = f_xr_ray((float)(fl_a0), (float)(fl_a1), (float)(fl_a2), (float)(fl_a3), (float)(fl_a4), (float)(fl_a5));
-	return fl_out_DemosXrHit(x);
+	{
+		tn_lib_ok(); // a short call
+		S_28_DemosXrHit x = f_xr_ray((float)(fl_a0), (float)(fl_a1), (float)(fl_a2), (float)(fl_a3), (float)(fl_a4), (float)(fl_a5));
+		return fl_out_DemosXrHit(x);
+	}
 }
 __attribute__((visibility("default"))) fl_arr_vec4 nemi_demos_xr_hands(float fl_a0, float fl_a1, float fl_a2, float fl_a3, float fl_a4, float fl_a5, float fl_a6) {
 	tn_lib_frame fr;

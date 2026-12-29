@@ -1,0 +1,627 @@
+// What the rules of a game written in Fledge ask of a running match and do in it (rule_scripts.fdg calls them).
+// The engine's own functions are open to them, so here stands only what is more than one call or one read:
+// docs/fledge/rule-scripts.md says what took the place of each function that rules in Lua had.
+// A unit may have died meanwhile: then a question has a harmless answer and an action does nothing, both say false.
+use game/combat
+use game/command
+use game/components
+use game/dungeon
+use game/effects
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/map_zone
+use game/num
+use game/object_deformation
+use game/outside
+use game/pairs
+use game/pools
+use game/rule_scripts
+use game/saved_parts
+use game/sides
+use game/simulation
+use game/skills
+use game/triggers
+use game/units as movement
+use game/vec
+
+const _SEARCH: int = 6 // cells around, for a place where a unit can stand
+const _PUSHES: int = 8 // steps of a push, each stops at what cannot be passed
+const _WIDEST_BRUSH: long = 64
+
+// --- names of the rules, wrong ones are said once and give -1
+
+fn _known(g: game.Game, what, id: str, at: int) -> int {
+	if at<0 { rule_scripts.mistake(g, $"unknown {what} '{id}'") }
+	return at
+}
+fn unit_type(g: game.Game, id: str) -> int = _known(g, "type", id, game_data.find_type(game_core.rules(g), id))
+fn resource(g: game.Game, id: str) -> int = _known(g, "resource", id, game_data.find_resource(game_core.rules(g), id))
+fn tech(g: game.Game, id: str) -> int = _known(g, "tech", id, game_data.find_tech(game_core.rules(g), id))
+fn status(g: game.Game, id: str) -> int = _known(g, "status", id, game_data.find_status(game_core.rules(g), id))
+fn player_ability(g: game.Game, id: str) -> int = _known(g, "player ability", id, game_data.find_player_ability(game_core.rules(g), id))
+fn area(g: game.Game, id: str) -> int = _known(g, "area", id, triggers.find_area(game_core.trigger_set(g), id))
+fn type_id(g: game.Game, e: pools.Entity) -> str = lives(g, e) ? type_of(g, e).id : ""
+fn type_of(g: game.Game, e: pools.Entity) -> game_data.UnitType = game_core.rules(g).types[pools.get(g.unit, e).type_]
+fn tag(g: game.Game, id: str) -> u64 {
+	let mask = game_data.tag_mask(game_core.rules(g), id)
+	if mask==0 { rule_scripts.mistake(g, $"unknown tag '{id}'") }
+	return mask
+}
+fn at(x, z: num.Num) -> vec.V3 = vec.V3 { x, y: num.zero(), z }
+
+// --- units
+
+// A unit or a building that is there, though its health may be gone this tick.
+fn lives(g: game.Game, e: pools.Entity) -> bool = pools.alive(g.living, e)&&pools.has(g.unit, e)&&pools.has(g.transform, e)
+fn alive(g: game.Game, e: pools.Entity) -> bool = lives(g, e)&&pools.get(g.unit, e).hp>num.zero()
+fn place(g: game.Game, e: pools.Entity) -> vec.V3 = pools.get(g.transform, e).pos
+fn owner(g: game.Game, e: pools.Entity) -> int = pools.has(g.owner, e) ? pools.get(g.owner, e).player : 0
+
+enum Kind { Both, Units, Buildings }
+
+// Which units are wanted. `any_unit()` wants them all; change what matters.
+struct Filter {
+	owner: int // -1: anybody's
+	type_: int // -1: all
+	tags: u64 // one of them is enough; 0: no matter
+	kind: Kind
+	area: int // of the map, -1: everywhere
+	radius: num.Num? // around `center`
+	center: vec.V3
+	has: str // units whose own table (rule_scripts.data) has this key
+	nearest_first: bool // to `center`; otherwise in the order of their indices
+	limit: int // 0: none
+}
+
+fn any_unit() -> Filter = Filter {
+	owner: -1, type_: -1, tags: 0, kind: Kind.Both, area: -1, radius: none, center: vec.new_v3(), has: "", nearest_first: false, limit: 0
+}
+fn of_owner(player: int) -> Filter {
+	let f = any_unit()
+	f.owner = player
+	return f
+}
+fn around(center: vec.V3, radius: num.Num) -> Filter {
+	let f = any_unit()
+	f.center = center
+	f.radius = radius
+	return f
+}
+
+struct _Near {
+	far: num.Num
+	who: pools.Entity
+}
+
+// The living units on the map that fit.
+fn units(g: game.Game, f: Filter) -> [pools.Entity] {
+	let types = game_core.rules(g).types
+	let out: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		let u = g.unit.data[i]
+		if u.hp<=num.zero()||(u.flags&components.UNIT_OFF_MAP)!=0||f.type_>=0&&u.type_!=f.type_ { continue }
+		let t = types[u.type_]
+		if f.tags!=0&&(t.tags&f.tags)==0||f.kind==Kind.Units&&t.structure||f.kind==Kind.Buildings&&!t.structure { continue }
+		let e = g.unit.owner[i]
+		let o = pools.row(g.owner, e)
+		let p = pools.row(g.transform, e)
+		if o<0||p<0||f.owner>=0&&g.owner.data[o].player!=f.owner { continue }
+		let pos = g.transform.data[p].pos
+		if f.area>=0&&!triggers.contains_(map_zone.map_zone2(g, f.area).bounds, pos) { continue }
+		if let r = f.radius { if helpers.dist2_d(pos, f.center)>r { continue } }
+		push(out, e)
+	}
+	sort_by(out, e => e.index)
+	if f.nearest_first {
+		let near = map(out, e => _Near { far: helpers.dist2_d(place(g, e), f.center), who: e })
+		pairs.sort_with(near, (a, b) => a.far<b.far)
+		for i in 0..len(near) { out[i] = near[i].who }
+	}
+	if f.has!="" { pairs.drop_where(out, e => !rule_scripts.has_data(g, e, f.has)) }
+	while f.limit>0&&len(out)>f.limit { pop(out) }
+	return out
+}
+
+// Of those that fit the one nearest to a point, nobody when none fits.
+fn nearest(g: game.Game, p: vec.V3, f: Filter) -> pools.Entity {
+	var best = pools.nobody()
+	var least = num.zero()
+	for e in units(g, f) {
+		let d = helpers.dist2_d(place(g, e), p)
+		if best==pools.nobody()||d<least {
+			best = e
+			least = d
+		}
+	}
+	return best
+}
+
+fn has_status(g: game.Game, e: pools.Entity, def: int) -> bool {
+	if !lives(g, e) { return false }
+	if let s = pools.find(g.statuses, e) { return any(s.list, x => x.def==def) }
+	return false
+}
+
+// Whom it fights, otherwise whom its order names.
+fn target(g: game.Game, e: pools.Entity) -> pools.Entity {
+	if !lives(g, e) { return pools.nobody() }
+	if let c = pools.find(g.combat, e) { if pools.alive(g.living, c.target_) { return c.target_ } }
+	if let o = pools.find(g.orders, e) { if len(o.queue)>0&&pools.alive(g.living, o.queue[0].target_) { return o.queue[0].target_ } }
+	return pools.nobody()
+}
+
+// It has no orders, does not move or fight and produces nothing.
+fn idle(g: game.Game, e: pools.Entity) -> bool {
+	if !lives(g, e) { return false }
+	if let o = pools.find(g.orders, e) { if len(o.queue)>0 { return false } }
+	if let m = pools.find(g.mobile, e) { if m.moving { return false } }
+	if let c = pools.find(g.combat, e) { if pools.alive(g.living, c.target_) { return false } }
+	if let p = pools.find(g.production, e) { if len(p.queue)>0 { return false } }
+	return true
+}
+
+// Where its first order sends it, when that is one to move.
+fn order_target(g: game.Game, e: pools.Entity) -> vec.V3? {
+	if !pools.alive(g.living, e) { return none }
+	if let o = pools.find(g.orders, e) {
+		if len(o.queue)>0&&(o.queue[0].type_==components.OrderType.Move||o.queue[0].type_==components.OrderType.AttackMove) { return o.queue[0].point }
+	}
+	return none
+}
+
+// The points still ahead, the last is where it wants to be. Empty when it stands.
+fn path(g: game.Game, e: pools.Entity) -> [vec.V3] {
+	let out: [vec.V3] = []
+	if !lives(g, e) { return out }
+	if let m = pools.find(g.mobile, e) {
+		if !m.moving { return out }
+		for i in m.path_pos..len(m.path) { push(out, m.path[i]) }
+		if len(m.path)==0||m.path[len(m.path)-1].x!=m.goal.x||m.path[len(m.path)-1].z!=m.goal.z { push(out, m.goal) }
+	}
+	return out
+}
+
+// Can a unit of these layers stand at a point.
+fn passable(g: game.Game, p: vec.V3, layer: int) -> bool {
+	let map = game_core.state(g).grid
+	let x = map_grid.cell_x(map, p.x)
+	let y = map_grid.cell_y(map, p.z)
+	return map_grid.inside(map, x, y)&&map_grid.passable(map, x, y, layer)
+}
+
+fn stock(g: game.Game, player, res: int) -> num.Num = player<sides.sides_of(g, g.player_economy) ? sides.of(g, g.player_economy, player).stock[res] : num.zero()
+
+fn variable(g: game.Game, name: str) -> num.Num {
+	let vars = game_state.trigger_state(g).vars
+	return has(vars, name) ? vars[name] : num.zero()
+}
+
+// --- what changes the match
+
+// As much of a stock as is there, the answer says how much it was.
+fn take(g: game.Game, player, res: int, amount: num.Num) -> num.Num {
+	let all = sides.of(g, g.player_economy, player).stock
+	let taken = num.most(num.zero(), num.least(all[res], amount))
+	all[res] = all[res]-taken
+	return taken
+}
+
+// A unit comes up on the nearest cell where it can stand, a building where it was asked for. Nobody: no room.
+fn spawn(g: game.Game, type_, player: int, p: vec.V3) -> pools.Entity {
+	if player!=0&&player!=game_data.HOSTILE_NEUTRAL&&outside.simulation_player(g, player)==none {
+		rule_scripts.mistake(g, $"spawn: unknown owner {player}")
+		return pools.nobody()
+	}
+	let map = game_core.state(g).grid
+	let t = game_core.rules(g).types[type_]
+	let x = [0]
+	let y = [0]
+	if !map_grid.cell_xy(map, p, x, y) { return pools.nobody() }
+	if t.structure { return game_core.spawn_(g, type_, player, p, false) }
+	let from_x = x[0]
+	let from_y = y[0]
+	if !map_grid.nearest_passable(map, x, y, t.path_layer, _SEARCH) { return pools.nobody() }
+	let free = x[0]==from_x&&y[0]==from_y ? p : map_grid.cell_center(map, x[0], y[0])
+	return game_core.spawn_(g, type_, player, free, false)
+}
+
+// The stroke to be seen and heard, without damage: for games that count the damage themselves.
+fn attack_event(g: game.Game, actor, target: pools.Entity) -> bool {
+	if !alive(g, actor)||!alive(g, target) { return false }
+	events.emit(g, simulation.sim_event_with(components.EV_ATTACK, owner(g, actor), actor, target, -1, place(g, actor)))
+	return true
+}
+
+// Silent: it goes without the effects of a death.
+fn kill(g: game.Game, e: pools.Entity, silent: bool) -> bool {
+	if !lives(g, e) { return false }
+	let r = pools.row(g.unit, e)
+	if silent { g.unit.data[r].flags = g.unit.data[r].flags|components.UNIT_SILENT }
+	g.unit.data[r].hp = num.zero()
+	return true
+}
+
+// `source` may be nobody; an unknown or empty kind of damage is the first of the rules.
+fn damage(g: game.Game, e: pools.Entity, amount: num.Num, source: pools.Entity, kind: str) -> bool {
+	if !lives(g, e) { return false }
+	let from = lives(g, source) ? source : pools.nobody()
+	combat.deal_damage(g, e, amount, max(0, _last(game_core.rules(g).damage_types, kind)), from, lives(g, source) ? owner(g, source) : 0, none)
+	return true
+}
+fn _last(list: [str], x: str) -> int {
+	var at = -1
+	for i in 0..len(list) { if list[i]==x { at = i } }
+	return at
+}
+
+fn heal(g: game.Game, e: pools.Entity, amount: num.Num) -> bool {
+	if !lives(g, e) { return false }
+	let r = pools.row(g.unit, e)
+	if g.unit.data[r].hp>num.zero() { g.unit.data[r].hp = num.least(game_core.stat(g, e, game_data.Stat.MaxHp), g.unit.data[r].hp+amount) }
+	return true
+}
+
+// 0 kills, as a death of the game does.
+fn set_hp(g: game.Game, e: pools.Entity, hp: num.Num) -> bool {
+	if !lives(g, e) { return false }
+	let most = game_core.stat(g, e, game_data.Stat.MaxHp)
+	g.unit.data[pools.row(g.unit, e)].hp = num.within(hp, num.zero(), most)
+	return true
+}
+fn set_energy(g: game.Game, e: pools.Entity, energy: num.Num) -> bool {
+	if !lives(g, e) { return false }
+	let most = type_of(g, e).max_energy
+	g.unit.data[pools.row(g.unit, e)].energy = num.within(energy, num.zero(), most>num.zero() ? most : energy)
+	return true
+}
+// May be more than the building grows to.
+fn set_garrison(g: game.Game, e: pools.Entity, count: int) -> bool {
+	if !lives(g, e)||!pools.has(g.garrison, e) { return false }
+	g.garrison.data[pools.row(g.garrison, e)].count_ = max(0, count)
+	return true
+}
+
+// `seconds` 0: as long as the rules say. `caster` may be nobody, then the unit has it from itself.
+fn add_status(g: game.Game, e: pools.Entity, def: int, seconds: num.Num, caster: pools.Entity) -> bool {
+	if !game_core.rules(g).advanced_effects {
+		rule_scripts.mistake(g, "add_status: the game has no statuses")
+		return false
+	}
+	if !lives(g, e) { return false }
+	let ctx = game_state.new_effect_ctx()
+	ctx.owner = owner(g, e)
+	if lives(g, caster) {
+		ctx.caster = caster
+		ctx.owner = owner(g, caster)
+		ctx.source_type = pools.get(g.unit, caster).type_
+	}
+	ctx.target_ = e
+	ctx.point = place(g, e)
+	effects.add_status(g, e, def, seconds, ctx)
+	return true
+}
+
+// A command of a player that is given now, through the same checks as one from the network.
+fn command_by(g: game.Game, player, type_: int, who: [pools.Entity], p: vec.V3, target: pools.Entity, param: long) {
+	let c = command.new_command()
+	c.tick = g.tick
+	c.player = player
+	c.type_ = type_
+	for e in who { if lives(g, e) { push(c.units, e) } }
+	c.point = p
+	if lives(g, target) { c.target_ = target }
+	c.param = param
+	game_core.apply_command(g, c)
+}
+
+fn ability_of(g: game.Game, e: pools.Entity, id: str) -> int = lives(g, e) ? _index(type_of(g, e).abilities, a => a.id==id) : -1
+fn _index[T](list: [T], good: fn(T) -> bool) -> int {
+	var at = -1
+	for i in 0..len(list) { if good(list[i]) { at = i } }
+	return at
+}
+
+// The unit uses an ability at a point or, when there is one, on a target. False: it cannot now.
+fn cast(g: game.Game, e: pools.Entity, ability: int, target: pools.Entity, p: vec.V3) -> bool {
+	if !lives(g, e)||ability<0||ability>=len(type_of(g, e).abilities)||!combat.can_cast(g, e, ability) { return false }
+	let on = lives(g, target) ? target : pools.nobody()
+	let to = lives(g, target) ? place(g, target) : p
+	let by = owner(g, e)
+	if by==0||by==game_data.HOSTILE_NEUTRAL { combat.cast_ability(g, e, ability, on, to) }
+	else { command_by(g, by, components.CMD_ABILITY, [e], to, on, ability) }
+	return true
+}
+
+// An ability of a player without its price, its wait and whether it is owned (with them: skills.cast_player_ability).
+fn cast_for_free(g: game.Game, player, ability: int, p: vec.V3) {
+	let ctx = game_state.new_effect_ctx()
+	ctx.owner = player
+	ctx.point = p
+	ctx.origin = p
+	events.emit(g, simulation.sim_event_with(components.EV_PLAYER_ABILITY, player, pools.nobody(), pools.nobody(), ability, p))
+	effects.apply_payload(g, skills.player_ability_for(g, player, ability).payload, ctx)
+}
+
+// The wait of a player's ability begins anew, 0 seconds: it is ready.
+fn set_ability_cooldown(g: game.Game, player, ability: int, seconds: num.Num) -> bool {
+	if ability<0||player>=sides.sides_of(g, g.side_abilities)||ability>=len(sides.of(g, g.side_abilities, player).list) { return false }
+	let ticks = num.times(num.most(num.zero(), seconds), g.tick_rate)
+	sides.of(g, g.side_abilities, player).list[ability].ready_at = g.tick+num.cut(ticks+num.ratio(65535, 65536))
+	return true
+}
+
+fn add_variable(g: game.Game, name: str, by: num.Num) -> num.Num {
+	let v = variable(g, name)+by
+	game_state.trigger_state(g).vars[name] = v
+	return v
+}
+
+fn draw(g: game.Game) { game_core.state(g).winner_team = 0 }
+fn defeat(g: game.Game, player: int) {
+	if let p = outside.simulation_player(g, player) {
+		if !p.alive { return }
+		p.alive = false
+		events.emit(g, simulation.sim_event_with(components.EV_PLAYER_DEFEATED, player, pools.nobody(), pools.nobody(), 0, vec.new_v3()))
+	}
+}
+fn research(g: game.Game, player, tech: int) {
+	sides.of(g, g.player_economy, player).researched[tech] = 1
+	game_core.recompute_mods(g, player)
+}
+fn enable_type(g: game.Game, player, type_: int, on: bool) { sides.of(g, g.player_economy, player).type_disabled[type_] = on ? 0 : 1 }
+fn add_score(g: game.Game, player: int, amount: num.Num) {
+	let score = game_core.state(g).score
+	let team = game_core.team_of(g, player)
+	if team<len(score) { score[team] = score[team]+amount }
+}
+fn enable_trigger(g: game.Game, id: str, on: bool) {
+	let k = _known(g, "trigger", id, triggers.find_trigger(game_core.trigger_set(g), id))
+	let all = game_state.trigger_state(g).handlers
+	if k>=0&&k<len(all) { all[k].enabled = on ? 1 : 0 }
+}
+
+// --- places
+
+// A unit that can move is at once elsewhere. Exact: there or not at all, otherwise on the nearest free cell.
+fn set_pos(g: game.Game, e: pools.Entity, p: vec.V3, exact: bool) -> bool {
+	if !lives(g, e)||!pools.has(g.mobile, e) { return false }
+	let map = game_core.state(g).grid
+	let layer = type_of(g, e).layer
+	let x = [0]
+	let y = [0]
+	if !map_grid.cell_xy(map, p, x, y) { return false }
+	var to = p
+	if (layer&game_data.LAYER_AIR)==0&&!map_grid.passable(map, x[0], y[0], layer) {
+		if exact||!map_grid.nearest_passable(map, x, y, layer, _SEARCH) { return false }
+		to = map_grid.cell_center(map, x[0], y[0])
+	}
+	let t = pools.row(g.transform, e)
+	g.transform.data[t].pos = helpers.flat(to)
+	g.transform.data[t].prev_pos = helpers.flat(to)
+	movement.stop_moving(g, e)
+	_back_on_lane(g, e)
+	return true
+}
+
+// Who walks a lane goes on from its nearest point.
+fn _back_on_lane(g: game.Game, e: pools.Entity) {
+	let r = pools.row(g.lane_walker, e)
+	if r<0 { return }
+	let w = g.lane_walker.data[r]
+	let lanes = game_state.lane_network(g).lanes
+	if w.lane<0||w.lane>=len(lanes) { return }
+	let points = lanes[w.lane].points
+	var least = num.zero()
+	for i in 0..len(points) {
+		let d = helpers.dist2_d(points[w.reverse_ ? len(points)-1-i : i], place(g, e))
+		if i==0||d<least {
+			least = d
+			g.lane_walker.data[r].pos = i
+		}
+	}
+}
+
+// On ground of a flat map; its picture glides there and it forgets where it wanted to go. For formations.
+fn set_position(g: game.Game, e: pools.Entity, p: vec.V3) -> bool {
+	if !lives(g, e)||!pools.has(g.mobile, e)||!_flat(g) { return false }
+	let map = game_core.state(g).grid
+	let c = _cell(map, p)
+	let u = pools.row(g.unit, e)
+	let air = (type_of(g, e).layer&game_data.LAYER_AIR)!=0
+	if c<0||!air&&(map.flags[c]&map_grid.CELL_GROUND)==0||g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&(components.UNIT_OFF_MAP|components.UNIT_UNDER_CONSTRUCTION))!=0 { return false }
+	let was = place(g, e)
+	let way = vec.V3 { x: p.x-was.x, y: num.zero(), z: p.z-was.z }
+	if num.steps(way.x)!=0||num.steps(way.z)!=0 { g.unit.data[u].facing = way/vec.length(way) }
+	g.transform.data[pools.row(g.transform, e)].pos = vec.V3 { x: p.x, y: game_core.ground_height(g, p), z: p.z }
+	pools.place(g.mobile, e, components.new_mobile())
+	if let o = pools.find(g.orders, e) { pairs.clear(o.queue) }
+	return true
+}
+
+// Any length but none.
+fn set_facing(g: game.Game, e: pools.Entity, to: vec.V3) -> bool {
+	let long_ = vec.length(to)
+	if !lives(g, e)||long_<=num.zero() { return false }
+	g.unit.data[pools.row(g.unit, e)].facing = to/long_
+	return true
+}
+
+// By so much, unless the ground stops it.
+fn impulse(g: game.Game, e: pools.Entity, by: vec.V3) -> bool {
+	if !lives(g, e)||!pools.has(g.mobile, e) { return false }
+	let map = game_core.state(g).grid
+	let layer = type_of(g, e).layer
+	let t = pools.row(g.transform, e)
+	for _ in 0.._PUSHES {
+		let next = g.transform.data[t].pos+by*num.ratio(1, _PUSHES)
+		if (layer&game_data.LAYER_AIR)==0&&(!map_grid.inside(map, map_grid.cell_x(map, next.x), map_grid.cell_y(map, next.z))||!map_grid.passable_at(map, next, layer)) { break }
+		g.transform.data[t].pos = next
+	}
+	movement.stop_moving(g, e)
+	return true
+}
+
+// Away from a point; less than 0: towards it, not further than it.
+fn knockback(g: game.Game, e: pools.Entity, from: vec.V3, distance: num.Num) -> bool {
+	if !lives(g, e) { return false }
+	let way = helpers.flat(place(g, e)-from)
+	let far = vec.length(way)
+	if far==num.zero() { return impulse(g, e, vec.V3 { x: _pull(distance, num.of(1)), y: num.zero(), z: num.zero() }) }
+	return impulse(g, e, way/far*_pull(distance, far))
+}
+fn _pull(distance, far: num.Num) -> num.Num = distance<num.zero() ? -num.least(-distance, far) : distance
+
+// --- what this unit has instead of what its type has; none takes it back
+
+// The value a stat of this unit begins with; techs, levels and buffs still come on top.
+fn set_stat_base(g: game.Game, e: pools.Entity, stat: game_data.Stat, value: num.Num?) -> bool {
+	if !lives(g, e) { return false }
+	let before = game_core.stat(g, e, game_data.Stat.MaxHp)
+	let k = game_data.ordinal_stat(stat)
+	if value==none&&!pools.has(g.script_stats, e) { return true }
+	if !pools.has(g.script_stats, e) { pools.put(g.script_stats, e, components.new_script_stats()) }
+	let list = pools.get(g.script_stats, e).list
+	let i = pairs.place_where(list, x => x.stat==k)
+	if let v = value {
+		if i<len(list) { list[i].base = v }
+		else { push(list, components.Entry { stat: k, base: v }) }
+	} else if i<len(list) { remove(list, i) }
+	if len(list)==0 { pools.drop(g.script_stats, e) }
+	let u = pools.row(g.unit, e)
+	if stat==game_data.Stat.MaxHp&&before>num.zero()&&g.unit.data[u].hp>num.zero() { // the same part of its health
+		g.unit.data[u].hp = num.most(num.ratio(1, 65536), g.unit.data[u].hp*game_core.stat(g, e, stat)/before)
+	}
+	return true
+}
+
+fn _own[T](g: game.Game, p: pools.Pool[T], e: pools.Entity, value: T?) -> bool {
+	if !lives(g, e) { return false }
+	if let v = value { pools.place(p, e, v) }
+	else if pools.has(p, e) { pools.drop(p, e) }
+	return true
+}
+fn set_speed_modifier(g: game.Game, e: pools.Entity, m: components.SpeedModifier?) -> bool = _own(g, g.speed_modifier, e, m)
+fn set_garrison_growth(g: game.Game, e: pools.Entity, m: components.GarrisonGrowthMod?) -> bool = _own(g, g.garrison_growth_mod, e, m)
+fn set_upgrade_modifier(g: game.Game, e: pools.Entity, m: components.UpgradeModifier?) -> bool = _own(g, g.upgrade_modifier, e, m)
+// How many times the damage it takes; 0: it is not hit at all.
+fn set_damage_taken(g: game.Game, e: pools.Entity, m: num.Num?) -> bool {
+	if let v = m { return _own(g, g.damage_taken, e, components.DamageTaken { mul: v }) }
+	return _own(g, g.damage_taken, e, none)
+}
+// Sends from or to this building are refused.
+fn set_send_gate(g: game.Game, e: pools.Entity, incoming, outgoing: bool) -> bool {
+	if !incoming&&!outgoing { return _own(g, g.send_gate, e, none) }
+	return _own(g, g.send_gate, e, components.SendGate { refuse_incoming: incoming ? 1 : 0, refuse_outgoing: outgoing ? 1 : 0 })
+}
+// The modes of the match do not count this player out.
+fn set_defeat_guard(g: game.Game, player: int, on: bool) {
+	if player<=0||player>=sides.slots(g) {
+		rule_scripts.mistake(g, $"set_defeat_guard: no seat {player}")
+		return
+	}
+	let seat = g.side_roster.by_slot[player]
+	if !on { if pools.has(g.defeat_guard, seat) { pools.drop(g.defeat_guard, seat) } }
+	else if !pools.has(g.defeat_guard, seat) { pools.put(g.defeat_guard, seat, components.new_defeat_guard()) }
+}
+
+// The shape a unit is bent into; none: that of its type. `flat_picture`: of a sprite, whose points are parts of the picture.
+fn set_deformation(g: game.Game, e: pools.Entity, s: object_deformation.DeformationShape?, flat_picture: bool) -> bool {
+	if !lives(g, e) { return false }
+	if let shape = s {
+		if !saved_parts.is_sound(shape)||flat_picture&&any(shape.points, p => !_on_picture(p)) {
+			rule_scripts.mistake(g, "set_deformation: invalid control")
+			return false
+		}
+		return _own(g, g.object_deformation, e, object_deformation.ObjectDeformation { shape })
+	}
+	return _own(g, g.object_deformation, e, none)
+}
+fn _on_picture(p: object_deformation.DeformationPoint) -> bool {
+	let one = num.of(1)
+	return p.x>=num.zero()&&p.y>=num.zero()&&p.x<=one&&p.y<=one&&p.radius>=num.ratio(15, 100)&&p.radius<=one&&num.size(p.dx)<=one&&num.size(p.dy)<=one&&p.strength<=one
+}
+
+// --- land that belongs to players, on flat maps
+
+struct Border {
+	x: num.Num // middle of the edge
+	z: num.Num
+	out_x: int // away from the land of the player
+	out_z: int
+	owner: int // of the cell beyond
+	cell: int // it
+}
+
+fn _flat(g: game.Game) -> bool {
+	if game_core.state(g).grid.surf==none { return true }
+	rule_scripts.mistake(g, "territory and formations need a flat map")
+	return false
+}
+fn _cell(m: map_grid.MapGrid, p: vec.V3) -> int {
+	if p.x<num.zero()||p.z<num.zero()||p.x>=num.of(m.w)||p.z>=num.of(m.h) { return -1 }
+	return map_grid.cell_of(m, p)
+}
+
+// Whose the ground at a point is, -1: there is none.
+fn territory_at(g: game.Game, p: vec.V3) -> int {
+	if !_flat(g) { return -1 }
+	let map = game_core.state(g).grid
+	let c = _cell(map, p)
+	return c<0||c>=len(map.territory)||(map.flags[c]&map_grid.CELL_GROUND)==0 ? -1 : map.territory[c]
+}
+
+fn _dx(d: int) -> int = d==0 ? 1 : d==2 ? -1 : 0
+fn _dz(d: int) -> int = d==1 ? 1 : d==3 ? -1 : 0
+
+// The edges between the ground of a player and that of others, by cells and then by sides.
+fn frontier(g: game.Game, player: int) -> [Border] {
+	let out: [Border] = []
+	if !_flat(g) { return out }
+	let map = game_core.state(g).grid
+	for z in 0..map.h {
+		for x in 0..map.w {
+			let c = map_grid.index(map, x, z)
+			if map.territory[c]!=player||(map.flags[c]&map_grid.CELL_GROUND)==0 { continue }
+			for d in 0..4 {
+				if !map_grid.inside(map, x+_dx(d), z+_dz(d)) { continue }
+				let next = map_grid.index(map, x+_dx(d), z+_dz(d))
+				if (map.flags[next]&map_grid.CELL_GROUND)==0||map.territory[next]==player { continue }
+				push(out, Border {
+					x: num.ratio(2*x+1+_dx(d), 2), z: num.ratio(2*z+1+_dz(d), 2), out_x: _dx(d), out_z: _dz(d), owner: map.territory[next], cell: next
+				})
+			}
+		}
+	}
+	return out
+}
+
+// Gives a player the ground in a circle, the answer is how many cells. Connected: only what touches his land already.
+fn paint_territory(g: game.Game, player: int, p: vec.V3, radius: num.Num, connected: bool) -> int {
+	if !_flat(g) { return 0 }
+	if !game_core.rules(g).territory.enabled||radius<num.zero()||radius>num.of(_WIDEST_BRUSH) {
+		rule_scripts.mistake(g, "paint_territory needs the rule territory and a radius of 0 to 64")
+		return 0
+	}
+	let map = game_core.state(g).grid
+	if _cell(map, p)<0 { return 0 }
+	let r = int(num.floored(radius))+1
+	let cx = map_grid.cell_x(map, p.x)
+	let cz = map_grid.cell_y(map, p.z)
+	let cells: [int] = []
+	for z in max(0, cz-r)..min(map.h, cz+r+1) {
+		for x in max(0, cx-r)..min(map.w, cx+r+1) {
+			let c = map_grid.index(map, x, z)
+			if (map.flags[c]&map_grid.CELL_GROUND)==0||map.territory[c]==player { continue }
+			if vec.square2(vec.ground(map_grid.cell_center(map, x, z)-p))>radius*radius { continue }
+			if connected&&!any(range(0, 4), d => map_grid.inside(map, x+_dx(d), z+_dz(d))&&map.territory[map_grid.index(map, x+_dx(d), z+_dz(d))]==player) { continue }
+			push(cells, c)
+		}
+	}
+	for c in cells { dungeon.set_territory(g, c, player) }
+	return len(cells)
+}
