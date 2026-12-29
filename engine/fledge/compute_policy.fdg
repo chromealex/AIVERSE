@@ -1,0 +1,247 @@
+// Where each algorithm of the compute catalogue runs, on the CPU or on the GPU: what it costs on both is learned while it runs, and a
+// path is taken that makes the frame shortest. The rules are in engine/compute/ComputePolicy.h.
+
+const MIN_GAIN_MS = 0.25
+const MIN_GAIN_RATIO = 0.05 // of the cost on the CPU and the GPU together
+const CONFIRM_FRAMES = 8
+const DWELL_FRAMES = 60
+const PROBE_FRAMES = 600
+const THERMAL_GPU_WEIGHT = 1.5
+const AVERAGE = 0.1 // the part of the newest frame in the averages
+
+const CPU = 0
+const GPU = 1
+
+const MODE_AUTO = 0
+const MODE_CPU = 1
+const MODE_GPU = 2
+
+// Why a path changed: SwitchReason.
+const BY_MODE = 0
+const GPU_UNAVAILABLE = 1
+const GPU_BOUND = 2
+const CPU_BOUND = 3
+const FASTER = 4
+const PROBE = 5
+const PROBE_DONE = 6
+const THERMAL = 7
+
+// One algorithm in one frame, or in many: TwinFrameStats.
+value struct ComputeStats {
+	cpu_ns: u64
+	gpu_host_ns: u64
+	gpu_ns: u64
+	upload: u64
+	readback: u64
+	cpu_calls: u32
+	gpu_calls: u32
+	gpu_timed: u32
+	gpu_untimed: u32
+}
+
+// Milliseconds are for one element; 0 means not known.
+value struct ComputeTwin {
+	cpu: f64
+	gpu: f64
+	gpu_host: f64
+	switched: long // the frame of the last change
+	probed: long
+	elements: long
+	confirm: int
+	mode: u8
+	path: u8
+	probe_return: u8
+	available: bool
+	live: bool // may change between any two calls
+	probing: bool
+}
+
+value struct ComputeSwitch {
+	frame: long
+	cpu_ms: f32
+	gpu_ms: f32
+	twin: u16
+	from: u8
+	to: u8
+	reason: u8
+}
+
+struct Load {
+	cpu: f64
+	gpu: f64
+	throttled: bool
+}
+
+// `log` is a ring; `counts` has the frame and how many changes there were.
+struct Log {
+	log: [ComputeSwitch]
+	counts: [long]
+}
+
+fn _set(rows: [ComputeTwin], log: Log, at, to, why: int, cpu, gpu: f64) {
+	let from = rows[at].path
+	if from==to { return }
+	rows[at].path = to
+	rows[at].switched = log.counts[0]
+	rows[at].confirm = 0
+	log.log[int(log.counts[1]%len(log.log))] = ComputeSwitch { frame: log.counts[0], cpu_ms: f32(cpu), gpu_ms: f32(gpu), twin: at, from, to, reason: why }
+	log.counts[1] += 1
+}
+
+// After a change of the mode, or of whether the GPU can be used.
+fn apply(rows: [ComputeTwin], log: Log, at: int) {
+	let t = rows[at]
+	// the costs at the size of the last call, to compare them later
+	let cpu = t.cpu*f64(t.elements)
+	let gpu = max(t.gpu, t.gpu_host)*f64(t.elements)
+	if t.mode==MODE_CPU {
+		_set(rows, log, at, CPU, BY_MODE, cpu, gpu)
+	} else if t.mode==MODE_GPU {
+		_set(rows, log, at, t.available ? GPU : CPU, t.available ? BY_MODE : GPU_UNAVAILABLE, cpu, gpu)
+	} else if !t.available {
+		_set(rows, log, at, CPU, GPU_UNAVAILABLE, cpu, gpu)
+	}
+}
+
+fn _blend(old: f64, ns: u64, calls: long, elements: f64) -> f64 {
+	let now = f64(ns)*1.0e-6/f64(calls)/elements
+	if !(now>0.0) { return old }
+	return old>0.0 ? old*0.8+now*0.2 : now
+}
+
+fn _learn(rows: [ComputeTwin], at: int, seen, late: [ComputeStats]) {
+	if seen[at].cpu_calls==0&&seen[at].gpu_calls==0&&late[at].gpu_timed==0 { return }
+	let t = rows[at]
+	let s = seen[at]
+	let elements = f64(max(1, t.elements))
+	if s.cpu_calls!=0 { rows[at].cpu = _blend(t.cpu, s.cpu_ns, s.cpu_calls, elements) }
+	if s.gpu_calls!=0 { rows[at].gpu_host = _blend(t.gpu_host, s.gpu_host_ns, s.gpu_calls, elements) }
+	if late[at].gpu_timed!=0 { rows[at].gpu = _blend(t.gpu, late[at].gpu_ns, late[at].gpu_timed, elements) }
+}
+
+fn _positive(x: f64) -> f64 = x>0.0 ? x : 0.0
+
+fn _decide(rows: [ComputeTwin], log: Log, at: int, load: Load) {
+	if rows[at].mode!=MODE_AUTO||!rows[at].available { return }
+	let now = rows[at].path
+	if rows[at].probing { // one frame on the other path was enough to measure it
+		rows[at].probing = false
+		_set(rows, log, at, rows[at].probe_return, PROBE_DONE, 0.0, 0.0)
+		return
+	}
+	let t = rows[at]
+	if t.cpu==0.0||t.gpu==0.0&&t.gpu_host==0.0 {
+		if t.live&&log.counts[0]-t.probed>=PROBE_FRAMES&&log.counts[0]-t.switched>=DWELL_FRAMES {
+			rows[at].probed = log.counts[0]
+			rows[at].probing = true
+			rows[at].probe_return = now
+			_set(rows, log, at, now==CPU ? GPU : CPU, PROBE, 0.0, 0.0)
+		}
+		return
+	}
+	let elements = f64(max(1, t.elements))
+	let cpu = t.cpu*elements
+	let gpu = (t.gpu>0.0 ? t.gpu : t.gpu_host)*elements*(load.throttled ? THERMAL_GPU_WEIGHT : 1.0)
+	let host = t.gpu_host*elements
+	// the frame without this algorithm, then with it on each path
+	let cpu_base = _positive(load.cpu-(now==CPU ? cpu : host))
+	let gpu_base = _positive(load.gpu-(now==GPU ? gpu : 0.0))
+	let if_cpu = max(cpu_base+cpu, gpu_base)
+	let if_gpu = max(cpu_base+host, gpu_base+gpu)
+	let better = if_gpu<if_cpu ? GPU : CPU
+	if better==now||abs(if_cpu-if_gpu)<max(MIN_GAIN_MS, MIN_GAIN_RATIO*(cpu+gpu)) {
+		rows[at].confirm = 0
+		return
+	}
+	rows[at].confirm += 1
+	if t.confirm+1<CONFIRM_FRAMES||log.counts[0]-t.switched<DWELL_FRAMES { return }
+	var why = FASTER
+	if load.throttled&&better==CPU { why = THERMAL }
+	else if gpu_base>cpu_base&&better==CPU { why = GPU_BOUND }
+	else if cpu_base>gpu_base&&better==GPU { why = CPU_BOUND }
+	_set(rows, log, at, better, why, cpu, max(gpu, host))
+}
+
+// After each frame. `seen`: what ran in it, `late`: times of the GPU that came since the last call.
+fn frame(rows: [ComputeTwin], log: Log, seen, late: [ComputeStats], load: Load) {
+	log.counts[0] += 1
+	for i in 0..len(rows) {
+		_learn(rows, i, seen, late)
+		_decide(rows, log, i, load)
+	}
+}
+
+// Averages per frame for those that ever ran, `all[2*i]` on the CPU and the next on the GPU. `sums`: milliseconds of all of them.
+fn averages(seen: [ComputeStats], ran: [bool], all: [f64], sums: [f32]) {
+	sums[0] = 0.0
+	sums[1] = 0.0
+	for i in 0..len(seen) {
+		let s = seen[i]
+		if s.cpu_calls!=0||s.gpu_calls!=0 { ran[i] = true }
+		let cpu = f64(s.cpu_ns)/1.0e6
+		let gpu = f64(s.gpu_ns!=0 ? s.gpu_ns : s.gpu_host_ns)/1.0e6
+		sums[0] += f32(cpu)
+		sums[1] += f32(gpu)
+		if ran[i] {
+			all[2*i] += (cpu-all[2*i])*AVERAGE
+			all[2*i+1] += (gpu-all[2*i+1])*AVERAGE
+		}
+	}
+}
+
+fn add(sum, one: [ComputeStats]) {
+	for i in 0..len(sum) {
+		let s = one[i]
+		sum[i].cpu_ns += s.cpu_ns
+		sum[i].gpu_host_ns += s.gpu_host_ns
+		sum[i].gpu_ns += s.gpu_ns
+		sum[i].upload += s.upload
+		sum[i].readback += s.readback
+		sum[i].cpu_calls += s.cpu_calls
+		sum[i].gpu_calls += s.gpu_calls
+		sum[i].gpu_timed += s.gpu_timed
+		sum[i].gpu_untimed += s.gpu_untimed
+	}
+}
+
+fn _rows() -> [ComputeTwin] {
+	return [ComputeTwin {
+		cpu: 0.0, gpu: 0.0, gpu_host: 0.0, switched: 0, probed: 0, elements: 1000, confirm: 0, mode: MODE_AUTO, path: CPU,
+		probe_return: CPU, available: true, live: true, probing: false,
+	}]
+}
+
+fn _log() -> Log {
+	let none = ComputeSwitch { frame: 0, cpu_ms: 0.0, gpu_ms: 0.0, twin: 0, from: 0, to: 0, reason: 0 }
+	return Log { log: array(4, none), counts: [0, 0] }
+}
+
+fn _ran(cpu_calls, gpu_calls: int) -> [ComputeStats] {
+	return [ComputeStats {
+		cpu_ns: 4000000, gpu_host_ns: 1000000, gpu_ns: 0, upload: 0, readback: 0, cpu_calls, gpu_calls, gpu_timed: 0, gpu_untimed: 0,
+	}]
+}
+
+test "a frame that waits for the CPU moves work to the GPU" {
+	let rows = _rows()
+	let log = _log()
+	rows[0].cpu = 0.004
+	rows[0].gpu = 0.001
+	let none = _ran(0, 0)
+	for _ in 0..DWELL_FRAMES-1 { frame(rows, log, none, none, Load { cpu: 20.0, gpu: 5.0, throttled: false }) }
+	assert rows[0].path==CPU
+	frame(rows, log, none, none, Load { cpu: 20.0, gpu: 5.0, throttled: false })
+	assert rows[0].path==GPU&&log.log[0].reason==CPU_BOUND&&log.log[0].frame==DWELL_FRAMES
+	rows[0].mode = MODE_CPU
+	apply(rows, log, 0)
+	assert rows[0].path==CPU&&log.counts[1]==2
+}
+
+test "an unknown cost is measured in one frame" {
+	let rows = _rows()
+	let log = _log()
+	for _ in 0..PROBE_FRAMES { frame(rows, log, _ran(1, 0), _ran(0, 0), Load { cpu: 10.0, gpu: 5.0, throttled: false }) }
+	assert rows[0].path==GPU&&rows[0].probing
+	frame(rows, log, _ran(0, 1), _ran(0, 0), Load { cpu: 10.0, gpu: 5.0, throttled: false })
+	assert rows[0].path==CPU&&rows[0].gpu_host>0.0&&log.log[1].reason==PROBE_DONE
+}
