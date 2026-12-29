@@ -593,6 +593,10 @@
    "area": "engine/render",
    "summary": ""
   },
+  "NEMI_MACRO_GPU_ICB_MODE": {
+   "area": "engine/gfx",
+   "summary": ""
+  },
   "NEMI_MACRO_LOCAL_TILES": {
    "area": "engine/render",
    "summary": ""

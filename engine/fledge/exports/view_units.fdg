@@ -2,7 +2,9 @@
 // node, a clip or a resource, `tell` gets warnings and names.
 use game_data
 use game_rows
+use pose_play
 use unit_look
+use unit_motion
 
 fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
 
@@ -34,3 +36,31 @@ fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_ro
 
 @export(nemi_fdg_unit_first_models) fn first_models(texts: [u8], spots: [game_data.TextSpot], most: int) -> [int] = unit_look.first_models(_rows_of(texts, spots), most)
 @export(nemi_fdg_unit_kind_name) fn kind_name(kind: int) -> str = unit_look.kind_name(kind)
+
+// A frame of one object, see unit_motion.fdg. `what`: 0 only its way, 1 its clips too, 2 only its clips, then `step` has its state already.
+// `weapon`: the clip of what it holds, or -1, and the node that it is for.
+@export(nemi_fdg_unit_step) fn unit_step(
+	what: int, motion: [unit_motion.UnitMotion], now: unit_motion.UnitNow, step: [unit_motion.UnitStep], kinds: [unit_look.UnitClips], numbers: [f32], events: int,
+	layers: [pose_play.PlayLayer], extras: [pose_play.PlayExtra], wishes: [unit_motion.UnitExtra], count: int, length: fn(int) -> f32, weapon, node: int, shoots: bool,
+	tell: fn(int)
+) {
+	var m = motion[0]
+	if what<2 {
+		m = unit_motion.go(m, now)
+		let moving = unit_motion.moves(m, now)
+		step[0].moving = moving
+		step[0].state = unit_motion.state_of(m, now.state, moving)
+	}
+	if what>0 {
+		let clips = pose_play.Clips { count, length }
+		let p = unit_motion.Player { kinds, numbers, layers, clips, step }
+		m.kind = unit_motion.act(p, m, now, step[0].state, step[0].moving)
+		if len(wishes)>0 { unit_motion.add(extras, wishes, step[0].state, count) }
+		if weapon>=0 { unit_motion.hold(p, weapon, node, shoots, m.attack, now.seconds) }
+		pose_play.go_on(layers, extras, now.seconds, clips)
+		m = unit_motion.heard(p, m, events, tell)
+	}
+	motion[0] = m
+}
+
+@export(nemi_fdg_unit_state) fn unit_state(motion: unit_motion.UnitMotion, told: int, moving: bool) -> int = unit_motion.state_of(motion, told, moving)

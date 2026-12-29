@@ -184,10 +184,9 @@ if(NEMI_BUILD_TESTS)
         # than pulling every editor/platform object from nemi_runtime.
         add_executable(nemi_vivid_metal_rhi_tests
             ${PROJECT_SOURCE_DIR}/tests/vivid/metal_rhi.mm
-            ${PROJECT_SOURCE_DIR}/engine/gfx/metal/GfxMetal.mm)
+            $<TARGET_OBJECTS:nemi_metal>)
         set_source_files_properties(
             ${PROJECT_SOURCE_DIR}/tests/vivid/metal_rhi.mm
-            ${PROJECT_SOURCE_DIR}/engine/gfx/metal/GfxMetal.mm
             PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_link_libraries(nemi_vivid_metal_rhi_tests PRIVATE nemi_fledge
             nemi_vivid_actor nemi_vivid_mesh nemi_vivid_gpu
@@ -203,7 +202,7 @@ if(NEMI_BUILD_TESTS)
         # Uses production gfx::Device; separate from pure source/CPU tests.
         add_executable(nemi_vivid_metal_sculpt_id_tests
             ${PROJECT_SOURCE_DIR}/tests/vivid/metal_sculpt_id.mm
-            ${PROJECT_SOURCE_DIR}/engine/gfx/metal/GfxMetal.mm)
+            $<TARGET_OBJECTS:nemi_metal>)
         set_source_files_properties(
             ${PROJECT_SOURCE_DIR}/tests/vivid/metal_sculpt_id.mm
             PROPERTIES COMPILE_FLAGS "-fobjc-arc")
