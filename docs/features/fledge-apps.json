@@ -3,6 +3,10 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/headless_softlock.fdg",
+    "engine/fledge/softlock_map.fdg",
+    "tests/fledge/modules/headless_softlock_test.fdg",
+    "docs/agent-handoffs/fledge-apps-headless-softlock.md",
     "docs/agent-handoffs/fledge-apps-headless-interop.md",
     "tests/tools/fledge_headless_interop.py",
     "apps/headless/fledge/main.fdg",

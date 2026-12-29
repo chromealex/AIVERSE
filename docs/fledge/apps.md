@@ -428,3 +428,9 @@ Use `python3 tests/tools/fledge_headless_interop.py NATIVE FLEDGE_CLI SKIRMISH`
 with two fixed-point executables and the installed skirmish project to check
 both directions of replay and save compatibility. The test writes beside the
 Fledge executable and needs permission to link a directory.
+
+## Headless map checks
+
+Connect the existing softlock search, puzzle verdicts and report renderer to
+the initial ECS state in `game/headless_softlock.fdg`. Compare with the native
+vault, trigger and puzzle fixtures before selecting the new runner.
