@@ -4,7 +4,6 @@
 // GPU-TWIN: exempt — an order is made once, when a cloud is loaded or converted.
 use encoding
 use spatial/curve
-use vector
 
 const COLOUR: f32 = 0.2820948 // of the first of the harmonics
 const MOST = 67108864
@@ -67,20 +66,24 @@ fn set_turn(c: Cloud, i: int, q: vec4) {
 // All turns of length 1 with w not under 0; what is no turn becomes none.
 fn clean_turns(c: Cloud) {
 	let n = c.turns
-	var at = turn_at(c, 0)
-	for _ in 0..c.count {
-		let x = n[at]
-		let y = n[at+1]
-		let z = n[at+2]
-		let w = n[at+3]
+	let first = turn_at(c, 0)
+	for i in 0..c.count {
+		let x = n[first+i*4]
+		let y = n[first+i*4+1]
+		let z = n[first+i*4+2]
+		let w = n[first+i*4+3]
 		let size = x*x+y*y+z*z+w*w
+		let sign: f32 = w<0.0 ? -1.0 : 1.0
+		let part = sign/sqrt(size)
 		let good = size>1e-20&&size<=_FAR
-		let by: f32 = good ? (w<0.0 ? f32(-1.0) : f32(1.0))/sqrt(size) : 0.0
-		n[at] = good ? x*by : 0.0
-		n[at+1] = good ? y*by : 0.0
-		n[at+2] = good ? z*by : 0.0
-		n[at+3] = good ? w*by : 1.0
-		at += 4
+		let ax = x*part
+		let ay = y*part
+		let az = z*part
+		let aw = w*part
+		n[first+i*4] = good ? ax : 0.0
+		n[first+i*4+1] = good ? ay : 0.0
+		n[first+i*4+2] = good ? az : 0.0
+		n[first+i*4+3] = good ? aw : 1.0
 	}
 }
 
@@ -115,23 +118,29 @@ fn mirror(c: Cloud, by: vec3) {
 	}
 	let turns = turn_at(c, 0)
 	let rest = more_at(c, 0)
+	let places = c.places
 	for i in 0..c.count {
-		c.places[i*3] *= by.x
-		c.places[i*3+1] *= by.y
-		c.places[i*3+2] *= by.z
+		places[i*3] *= by.x
+		places[i*3+1] *= by.y
+		places[i*3+2] *= by.z
 	}
+	let all = c.turns
+	let x = both*by.x
+	let y = both*by.y
+	let z = both*by.z
 	for i in 0..c.count {
-		c.turns[turns+i*4] *= both*by.x
-		c.turns[turns+i*4+1] *= both*by.y
-		c.turns[turns+i*4+2] *= both*by.z
+		all[turns+i*4] *= x
+		all[turns+i*4+1] *= y
+		all[turns+i*4+2] *= z
 	}
+	let others = c.more
 	for i in 0..c.count {
 		let at = rest+i*more*3
 		for j in 0..more {
 			let sign = odd[j]
-			c.more[at+j*3] *= sign
-			c.more[at+j*3+1] *= sign
-			c.more[at+j*3+2] *= sign
+			others[at+j*3] *= sign
+			others[at+j*3+1] *= sign
+			others[at+j*3+2] *= sign
 		}
 	}
 }

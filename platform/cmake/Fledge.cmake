@@ -91,6 +91,13 @@ target_include_directories(nemi_scripts PUBLIC ${NEMI_SCRIPTS_DIR} ${NEMI_FLEDGE
 target_link_libraries(nemi_scripts PUBLIC Threads::Threads)
 nemi_fledge_add_c(nemi_scripts nemi_scripts "${NEMI_SCRIPTS_DIR}/nemi_scripts.c;${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/Host.c")
 
+# The menus of a game around its matches (engine/ui/fledge): nemi_menus, for engine/ui/GameMenus.cpp.
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/fledge/menus.cpp CONTENT "// a library needs a file of its own where the C is a DLL\n")
+add_library(nemi_menus STATIC EXCLUDE_FROM_ALL ${CMAKE_BINARY_DIR}/fledge/menus.cpp)
+target_include_directories(nemi_menus PUBLIC ${NEMI_FLEDGE_ROOT})
+target_link_libraries(nemi_menus PUBLIC Threads::Threads)
+nemi_fledge_add_c(nemi_menus nemi_menus_fdg "${NEMI_FLEDGE_ROOT}/engine/ui/fledge/generated/nemi_menus_fdg.c;${NEMI_FLEDGE_ROOT}/engine/ui/fledge/MenuHost.c")
+
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_mesh_reduce_tests tests/fledge/mesh_reduce.cpp)
     target_link_libraries(nemi_mesh_reduce_tests PRIVATE nemi_fledge)

@@ -70,6 +70,7 @@
 #include "engine/view/RuntimeTextureGraphTask.h"
 #include "engine/services/Store.h"
 #include "engine/sim/Simulation.h"
+#include "engine/ui/GameMenus.h"
 #include "engine/ui/MatchDocuments.h"
 #include "engine/ui/UiLayer.h"
 #include "engine/game/ComputerPlayer.h"
@@ -532,6 +533,8 @@ private:
     void issueViewCommands();
     // ClientScriptUi.cpp: view scripts' ui.* -> data model "script" and ui/hud documents (engine/ui/MatchDocuments.h)
     void initScriptUi();
+    void initMenus();
+    void saveUserFile(const std::string& name, const std::string& json, std::string* error);   // storage.save
     void scriptUiFrame();
     int scriptCmd_ = -1;
     std::vector<Entity> scriptSelection_;
@@ -651,6 +654,7 @@ private:
     int insetW_ = 0, insetH_ = 0;
     ImGuiLayer overlay_;      // world-space overlays of GameView (health bars) still draw through ImGui
     ui::MatchDocuments matchDocuments_;   // outlives the context of ui_
+    ui::GameMenus menus_;                 // this too
     ui::UiLayer ui_;
     Rml::DataModelHandle model_;
     Rml::ElementDocument* menuDoc_ = nullptr;

@@ -314,6 +314,10 @@ fn _splat(s: splat_scan.Scan, file: [u8], ask: splat_scan.SplatAsk) -> ! {
 	let colours = splat_cloud.colour_at(c, 0)
 	let shades: [f32] = array(256, 0.0)
 	for b in 0..256 { shades[b] = (parts[b]-0.5)/splat_cloud.COLOUR }
+	let sized = c.sizes
+	let coloured = c.colours
+	let covered = c.covers
+	let way = c.turns
 	for i in 0..count {
 		let at = i*32
 		let low = encoding.get_le(file, at, 8)
@@ -324,18 +328,18 @@ fn _splat(s: splat_scan.Scan, file: [u8], ask: splat_scan.SplatAsk) -> ! {
 		places[to] = f32(encoding.f32_from_bits(low))
 		places[to+1] = f32(encoding.f32_from_bits(low>>32))
 		places[to+2] = f32(encoding.f32_from_bits(middle))
-		c.sizes[sizes+to] = f32(encoding.f32_from_bits(middle>>32))
-		c.sizes[sizes+to+1] = f32(encoding.f32_from_bits(high))
-		c.sizes[sizes+to+2] = f32(encoding.f32_from_bits(high>>32))
-		c.colours[colours+to] = shades[int(rest&255)]
-		c.colours[colours+to+1] = shades[int(rest>>8&255)]
-		c.colours[colours+to+2] = shades[int(rest>>16&255)]
-		c.covers[covers+i] = parts[int(rest>>24&255)]
+		sized[sizes+to] = f32(encoding.f32_from_bits(middle>>32))
+		sized[sizes+to+1] = f32(encoding.f32_from_bits(high))
+		sized[sizes+to+2] = f32(encoding.f32_from_bits(high>>32))
+		coloured[colours+to] = shades[int(rest&255)]
+		coloured[colours+to+1] = shades[int(rest>>8&255)]
+		coloured[colours+to+2] = shades[int(rest>>16&255)]
+		covered[covers+i] = parts[int(rest>>24&255)]
 		let turn = turns+i*4
-		c.turns[turn] = turned[int(rest>>40&255)]
-		c.turns[turn+1] = turned[int(rest>>48&255)]
-		c.turns[turn+2] = turned[int(rest>>56)]
-		c.turns[turn+3] = turned[int(rest>>32&255)]
+		way[turn] = turned[int(rest>>40&255)]
+		way[turn+1] = turned[int(rest>>48&255)]
+		way[turn+2] = turned[int(rest>>56)]
+		way[turn+3] = turned[int(rest>>32&255)]
 	}
 	s.cloud = c
 }
@@ -453,9 +457,13 @@ fn _spz(s: splat_scan.Scan, file: [u8], ask: splat_scan.SplatAsk) -> ! {
 	} else {
 		let by = 1.0/_two(min(p.bits, 30))
 		let data = places.data
-		for j in 0..count*3 {
-			let at = places.at+j*3
-			n[j] = f32((data[at]|data[at+1]<<8|data[at+2]<<16)<<8>>8)*by
+		for i in 0..count {
+			let at = places.at+i*9
+			let two = encoding.get_le(data, at, 8)
+			let to = i*3
+			n[to] = f32(int(two&0xffffff)<<8>>8)*by
+			n[to+1] = f32(int(two>>24&0xffffff)<<8>>8)*by
+			n[to+2] = f32((int(two>>48)|data[at+8]<<16)<<8>>8)*by
 		}
 	}
 	_spread(c.covers, splat_cloud.cover_at(c, 0), p.parts[1], count, 0.0, 255.0)
@@ -469,11 +477,8 @@ fn _spz(s: splat_scan.Scan, file: [u8], ask: splat_scan.SplatAsk) -> ! {
 	let first = p.parts[3].at
 	for j in 0..count*3 { c.sizes[sizes+j] = sized[steps[first+j]] }
 	let turns = p.parts[4]
-	for i in 0..count {
-		if p.version>=3 {
-			_smallest(c, i, long(encoding.get_le(turns.data, turns.at+i*4, 4)))
-			continue
-		}
+	if p.version>=3 { _smallest(c, turns, count) }
+	for i in 0..(p.version>=3 ? 0 : count) {
 		let at = turns.at+i*3
 		let x = f32(turns.data[at])/127.5-1.0
 		let y = f32(turns.data[at+1])/127.5-1.0
@@ -497,20 +502,28 @@ fn _spread(n: [f32], to: int, p: _Part, count: int, less, by: f32) {
 	for j in 0..count { n[to+j] = (f32(data[at+j])-less)/by }
 }
 
-// The largest of the four numbers of a turn follows from the others.
-fn _smallest(c: splat_cloud.Cloud, i: int, packed: long) {
-	let at = splat_cloud.turn_at(c, i)
-	let largest = int(packed>>30)
-	var rest = packed
-	var sum: f32 = 0.0
-	for k in 0..4 {
-		let to = 3-k
-		if to==largest { continue }
-		let size = _ROOT*f32(int(rest&511))/511.0
-		let v = (rest>>9&1)!=0 ? -size : size
-		rest = rest>>10
-		c.turns[at+to] = v
-		sum += v*v
+// Where the three numbers of a turn go that has its largest at 0, 1, 2 or 3, and that one.
+let _PLACES = [3, 2, 1, 0, 3, 2, 0, 1, 3, 1, 0, 2, 2, 1, 0, 3]
+
+// Turns in 4 bytes: which number is the largest, and the others in 10 bits each. The largest follows from them.
+fn _smallest(c: splat_cloud.Cloud, p: _Part, count: int) {
+	let values: [f32] = array(1024, 0.0)
+	for k in 0..512 {
+		values[k] = _ROOT*f32(k)/511.0
+		values[k+512] = -values[k]
 	}
-	c.turns[at+largest] = sqrt(max(f32(0.0), 1.0-sum))
+	let n = c.turns
+	let data = p.data
+	for i in 0..count {
+		let at = splat_cloud.turn_at(c, i)
+		let packed = int(long(encoding.get_le(data, p.at+i*4, 4))<<32>>32)
+		let which = (packed>>30&3)*4
+		let a = values[packed&1023]
+		let b = values[packed>>10&1023]
+		let d = values[packed>>20&1023]
+		n[at+_PLACES[which]] = a
+		n[at+_PLACES[which+1]] = b
+		n[at+_PLACES[which+2]] = d
+		n[at+_PLACES[which+3]] = sqrt(max(f32(0.0), 1.0-(a*a+b*b+d*d)))
+	}
 }
