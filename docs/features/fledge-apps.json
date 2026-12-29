@@ -3,6 +3,12 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "apps/headless/fledge/main.fdg",
+    "docs/agent-handoffs/fledge-apps-headless-main.md",
+    "tests/tools/fledge_headless_test.py",
+    "engine/fledge/game/headless_cli.fdg",
+    "tests/fledge/modules/headless_cli_test.fdg",
+    "docs/agent-handoffs/fledge-apps-headless-cli.md",
     "engine/fledge/actor_project.fdg",
     "engine/fledge/game/headless_replay.fdg",
     "tests/fledge/modules/headless_replay_test.fdg",

@@ -1,0 +1,134 @@
+// The normal simulation loop of apps/headless/main.cpp. GPU-TWIN and SIMD exempt
+// for command dispatch, serial tick scheduling, file access and report text.
+use game/components as ev
+use game/computer_player_host as bots
+use game/game_core
+use game/num
+use game/pools
+use game/sides
+use headless_report
+use places
+use game/headless_project as projects
+use game/headless_replay as files
+use game/headless_save as saves
+use game/headless_sums as sums
+use game/match_run as sim
+use game/replay
+use headless_options as options
+use match_bytes
+use time
+
+struct Reply { code: int, out, error: str }
+
+fn _error(why: str) -> Reply = Reply { code: 2, out: "", error: "error: "+why }
+
+fn _status(lines: [str], r: sim.Run) {
+	let g = r.g
+	if !game_core.has_grid(g) { return }
+	let rules = game_core.rules(g)
+	let resources = map(rules.resources, resource => resource.id)
+	var line = "  t="+places.right(str(g.tick/g.tick_rate), 4)+"s"
+	for p in sim.seats(r) {
+		let counts: [long] = [0, 0, 0, p.alive ? 1 : 0]
+		for i in 0..len(g.unit.owner) {
+			let row = pools.row(g.owner, g.unit.owner[i])
+			if row>=0&&g.owner.data[row].player==p.slot {
+				let at = rules.types[g.unit.data[i].type_].structure ? 1 : 0
+				counts[at] += 1
+			}
+		}
+		for i in 0..len(g.garrison.owner) {
+			let row = pools.row(g.owner, g.garrison.owner[i])
+			if row>=0&&g.owner.data[row].player==p.slot { counts[2] += g.garrison.data[i].count_ }
+		}
+		for i in 0..len(resources) { push(counts, num.cut(sides.of(g, g.player_economy, p.slot).stock[i])) }
+		line += headless_report.player(p.name, counts, resources)
+	}
+	push(lines, line)
+}
+
+fn _report(lines: [str], r: sim.Run, rep: replay.Replay, events: {int: int}, ms: f64) {
+	let result = sim.result(r)
+	var winner = result==0 ? "none (time limit)" : result<0 ? "draw" : "?"
+	let seats = sim.seats(r)
+	if result>0 {
+		for p in seats {
+			if p.team==result&&p.alive {
+				winner = p.name
+				break
+			}
+		}
+	}
+	let seconds = f64(r.g.tick)/f64(r.g.tick_rate)
+	let speed = seconds*1000.0/(ms>0.0 ? ms : 1.0)
+	push(lines, $"Result: winner={winner}  {places.fixed(seconds, 0)} game-s  commands={len(rep.commands)}  sim={places.fixed(ms, 0)} ms ({places.fixed(speed, 0)}x realtime)")
+	let counts: {int: int} = {}
+	for c in rep.commands { counts[c.player] = get(counts, c.player, 0)+1 }
+	for p in seats {
+		let alive = p.alive ? 1 : 0
+		push(lines, $"Player: slot={p.slot} name={p.name} team={p.team} alive={alive} commands={get(counts, p.slot, 0)}")
+	}
+	push(lines, $"Events: spawned={get(events, ev.EV_SPAWNED, 0)} died={get(events, ev.EV_DIED, 0)} attacks={get(events, ev.EV_ATTACK, 0)} trained={get(events, ev.EV_TRAIN_DONE, 0)} built={get(events, ev.EV_BUILD_DONE, 0)} gathered={get(events, ev.EV_GATHERED, 0)} captured={get(events, ev.EV_CAPTURED, 0)}")
+}
+
+fn _play(a: options.Args, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply! {
+	let text: fn(str) -> str! = path => str(read(path)?)
+	let mode = options.mode(a, false)
+	if mode=="replay"&&a.desync_report=="" {
+		if let bytes = read(a.replay) {
+			let answer = files.play(bytes, build, text, rep => projects.restore(rep, text))
+			return Reply { code: answer.code, out: answer.out, error: answer.error }
+		} else _ { return Reply { code: 2, out: "", error: "replay: cannot open "+a.replay } }
+	}
+	let part = options.play_mode(a)
+	if mode!="play"||(part!="match"&&part!="setup")||a.verify_restore||a.generate!=""||a.profile||a.dump||a.cow_snapshots||a.gen_out!="" {
+		fail("this headless mode still needs the native runner")
+	}
+	let project = projects.open(a, text)?
+	if part=="setup" { return Reply { code: 0, out: "", error: "" } }
+	let r = project.run
+	let rep = files.recording(r, build, project.module, project.rules_path, project.map_path, text)
+	let lines: [str] = []
+	if a.load_file!="" {
+		if let note = saves.load(r, a.load_file, read) {
+			if !a.quiet { push(lines, note) }
+		} else why { return Reply { code: 2, out: why, error: "" } }
+	}
+	let limit = (a.max_seconds*r.g.tick_rate)&4294967295
+	let seats = sim.seats(r)
+	let events: {int: int} = {}
+	let times: [str] = []
+	if !a.quiet { push(lines, $"Match: {project.map_path}  seed={a.seed}") }
+	let start = time.monotonic()
+	while sim.result(r)==0&&r.g.tick<limit {
+		for p in seats { bots.computer_player_update(r.g, p.slot, unchecked(long(a.seed))) }
+		let before = a.tick_times!="" ? time.monotonic() : long(0)
+		if !sim.step(r) { fail("cannot step match") }
+		if a.tick_times!="" { push(times, $"{r.g.tick} {(time.monotonic()-before)/1000}\n") }
+		for e in r.g.events { events[e.type_] = get(events, e.type_, 0)+1 }
+		sums.observe(rep, r)
+		if !a.quiet&&r.g.tick%(r.g.tick_rate*60)==0 { _status(lines, r) }
+		if a.save_at>0&&r.g.tick==a.save_at*r.g.tick_rate&&a.save_file!="" {
+			push(lines, saves.save(r, a.save_file, write)?)
+		}
+	}
+	let ms = f64(time.monotonic()-start)/1000000.0
+	sums.finish(rep, r)
+	if !a.quiet { _status(lines, r) }
+	_report(lines, r, rep, events, ms)
+	if a.tick_times!="" { write(a.tick_times, match_bytes.letters(join(times, ""))) }
+	sums.write_log(rep, a.checksum_log, write)
+	push(lines, sums.summary(rep))
+	if a.record!="" {
+		let saved = files.save(rep, r, a.record, write)
+		if saved.code!=0 { return Reply { code: saved.code, out: join(lines, "\n"), error: saved.error } }
+		push(lines, saved.out)
+	}
+	return Reply { code: 0, out: join(lines, "\n"), error: "" }
+}
+
+fn run(args: [str], default_project, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply {
+	if let a = options.parse(args, default_project) {
+		if let reply = _play(a, build, read, write) { return reply } else why { return _error(why) }
+	} else why { return _error(why) }
+}

@@ -404,3 +404,22 @@ Port the recording and playback paths of `apps/headless/main.cpp` to
 and match runner. Compare checkpoints, final status and changed-file rejection
 with `tests/fledge/modules/headless_replay_test.fdg`. The host supplies the
 project reader, compiled game scripts and file I/O.
+
+## Headless match loop
+
+Connect `headless_options` to the project loader, bot updates, save and replay
+modules in `game/headless_cli.fdg`. Exercise the normal script-free game path
+with `python3 tools/fledge/module_tests.py headless_cli` before switching any
+native targets. The executable remains separate from the CMake program.
+
+For the standalone executable, use the same pinned compiler as the battle host.
+
+```sh
+python3 tools/fledge/build_battle.py --app headless "$BUILD_ROOT/headless-cli/nemi_headless"
+python3 tests/tools/fledge_headless_test.py "$BUILD_ROOT/headless-cli/nemi_headless"
+```
+
+The match loop supports script-free grid projects, map selection, bot ticks,
+saves and restores, recording and playback, tick times and checksum logs. The
+parser also recognizes modes that this host cannot run. Keep using the native
+entry point for special modes including benchmarks and playtest reports.
