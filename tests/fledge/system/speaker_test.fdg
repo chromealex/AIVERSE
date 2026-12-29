@@ -1,0 +1,312 @@
+// Lines of speech through the mixer: what tests/speech/speech_audio_test.cpp and speech_neural_test.cpp asked of the C++, and a script of random calls
+// (speech_script.txt) with what the C++ answered (speech_lines.txt).
+use encoding
+use json
+use mixer_clip
+use sound_device
+use sound_engine
+use speaker
+use speech
+use speech_line
+use speech_voice
+
+link "SoundDevice.c"
+link "MiniaudioHere.c"
+
+fn _engine(bank: json.Value) -> sound_engine.SoundEngine! {
+	let e = sound_engine.new_engine(sound_device.door())
+	let s = sound_engine.usual_setup()
+	s.device = false
+	s.rate = 48000
+	s.voices = 32
+	sound_engine.open(e, s)
+	sound_engine.load(e, bank, p => _no_file(p))?
+	return e
+}
+
+fn _no_file(p: str) -> [u8]? = none
+
+fn _rms(e: sound_engine.SoundEngine, seconds: f64) -> f64 {
+	let out = array(int(48000.0*seconds)*2, f32(0.0))
+	sound_engine.render(e, out, len(out)/2)
+	var sum = 0.0
+	for x in out { sum += f64(x)*f64(x) }
+	return sqrt(sum/f64(len(out)))
+}
+
+fn _sum(x: [i16]) -> long {
+	var h: long = 2166136261
+	for v in x { h = (h^long(int(v)&0xFFFF))*16777619&0xFFFFFFFF }
+	return h
+}
+
+fn _bits(x: f32) -> str = str(encoding.f32_bits(f64(x)))
+
+fn _load(text: str) -> str {
+	let s = speaker.new_speaker(sound_engine.new_engine(sound_device.door()), _no_file)
+	return match speaker.load(s, json.parse(text)??json.Value.Null) {
+		ok => ""
+		err(e) => e
+	}
+}
+
+test "faults of voices can be read" {
+	assert contains(_load("{\"speech\": {\"voices\": {\"x\": {\"preset\": \"dragon\"}}}}"), "dragon")
+	assert contains(_load("{\"speech\": {\"voices\": {\"x\": {\"pitch\": 5}}}}"), "pitch")
+	assert contains(_load("{\"speech\": {\"voices\": {\"x\": {\"colour\": 1}}}}"), "colour")
+	assert contains(_load("{\"speech\": {\"voices\": {\"x\": {\"neural\": \"a\"}}}}"), "neural")
+	assert _load("{\"sounds\": {}}")==""
+}
+
+fn _put(out: [u8], x, bytes: int) { for i in 0..bytes { push(out, x>>(8*i)&255) } }
+
+fn _wav(samples: [i16], rate: int) -> [u8] {
+	let out: [u8] = []
+	for c in "RIFF" { push(out, c) }
+	_put(out, 36+2*len(samples), 4)
+	for c in "WAVEfmt " { push(out, c) }
+	_put(out, 16, 4)
+	_put(out, 1, 2)
+	_put(out, 1, 2)
+	_put(out, rate, 4)
+	_put(out, rate*2, 4)
+	_put(out, 2, 2)
+	_put(out, 16, 2)
+	for c in "data" { push(out, c) }
+	_put(out, 2*len(samples), 4)
+	for x in samples { _put(out, int(x)&0xFFFF, 2) }
+	return out
+}
+
+test "a recording is played in place of a made line" {
+	let bank = json.parse("{\"speech\": {\"voices\": {\"irina\": {\"baked\": \"speech/irina/\", \"lang\": \"ru\"}}}}")?
+	let made = speech.say("Привет, мир", speech.usual_voice(), speech.AUTO, 22050)
+	let samples: [i16] = array(11025, 0)
+	for x in speech_voice.clip(made.samples) { push(samples, x) }
+	for i in 0..6615 { push(samples, 0) }
+	let file = _wav(samples, 22050)
+	let name = "speech/irina/"+speech_line.key("Привет, мир")+".wav"
+	let reads = [0]
+	let s = speaker.new_speaker(_engine(bank)?, p => _one_file(p, name, file, reads))
+	speaker.load(s, bank)?
+	let first = speaker.line(s, "irina", "Привет, мир", 0)
+	assert first!=none&&s.recorded==1
+	if let l = first {
+		assert len(l.clip.samples)==len(samples)&&abs(l.said.seconds-f32(len(samples))/22050.0)<0.001
+		var from: f32 = -1.0
+		var to: f32 = 0.0
+		for p in l.said.phones {
+			if p.sound==0 { continue }
+			if from<0.0 { from = p.start }
+			to = p.start+p.seconds
+		}
+		assert from>0.45&&from<0.62&&to<l.said.seconds-0.25&&to>l.said.seconds-0.4
+		for k in l.mouth { assert k.time>=0.0&&k.time<=l.said.seconds+0.001 }
+	}
+	assert speaker.line(s, "irina", "Привет, мир", 0)!=none&&reads[0]==1 // kept
+	speaker.line(s, "irina", "Пока!", 0)
+	speaker.line(s, "irina", "Ещё строка", 0)
+	assert len(filter(s.warnings, w => contains(w, "no baked line")))==1&&s.recorded==1
+}
+
+fn _one_file(path, name: str, file: [u8], reads: [int]) -> [u8]? {
+	reads[0] += 1
+	if path==name { return file }
+	return none
+}
+
+// ---- a maker that answers after some questions
+
+struct _Job {
+	ticket: long
+	order: speech_line.LineOrder
+	wait: int
+}
+
+struct _Slow {
+	jobs: [_Job]
+	last, submits, renders: int
+	delay: int
+	fails: bool
+}
+
+fn _line(f: _Slow, r: speech_line.LineOrder) -> speech_line.LineMade {
+	if f.fails { return speech_line.LineMade { done: true, line: none, fault: "model broken" } }
+	var v = r.voice
+	v.pitch = 300.0
+	return speech_line.LineMade { done: true, line: speech.say(r.text, v, speech.AUTO, 22050), fault: "" }
+}
+
+fn _submit(f: _Slow, r: speech_line.LineOrder) -> long {
+	f.submits++
+	f.last++
+	push(f.jobs, _Job { ticket: f.last, order: r, wait: f.delay })
+	return f.last
+}
+
+fn _take(f: _Slow, ticket: long) -> speech_line.LineMade {
+	for i in 0..len(f.jobs) {
+		if f.jobs[i].ticket!=ticket { continue }
+		f.jobs[i].wait -= 1
+		if f.jobs[i].wait>=0 { break }
+		return _line(f, remove(f.jobs, i).order)
+	}
+	return speech_line.LineMade { done: false, line: none, fault: "" }
+}
+
+fn _render(f: _Slow, r: speech_line.LineOrder) -> speech_line.LineMade {
+	f.renders++
+	return _line(f, r)
+}
+
+fn _nothing() {}
+
+fn _maker(f: _Slow) -> speech_line.LineMaker = speech_line.LineMaker { submit: r => _submit(f, r), take: t => _take(f, t), render: r => _render(f, r), close: () => _nothing() }
+
+const NEURAL = "{\"speech\": {\"voices\": {\"irina\": {\"neural\": \"voices/irina.onnx\", \"rate\": 1.1, \"lang\": \"ru\"}, \"multi\": {\"neural\": \"voices/multi.onnx\", \"speaker\": 3}, \"plain\": {\"preset\": \"male\"}}}}"
+
+test "a line of a neural voice plays once it is ready" {
+	let bank = json.parse(NEURAL)?
+	let e = _engine(bank)?
+	let none_there = speaker.new_speaker(e, _no_file)
+	speaker.load(none_there, bank)?
+	let at = sound_engine.usual_params()
+	assert speaker.uses_neural(none_there)&&speaker.say(none_there, "irina", "Привет", at, 0)!=0&&speaker.say(none_there, "irina", "Ещё раз", at, 0)!=0
+	assert len(filter(none_there.warnings, w => contains(w, "no neural backend")))==1
+	let f = _Slow { jobs: [], last: 0, submits: 0, renders: 0, delay: 2, fails: false }
+	let s = speaker.new_speaker(e, _no_file)
+	speaker.load(s, bank)?
+	s.maker = _maker(f)
+	assert speaker.say(s, "irina", "Здравствуй, путник.", at, 0)==0&&speaker.rendering(s)==1&&f.submits==1
+	speaker.update(s)
+	speaker.update(s)
+	assert speaker.rendering(s)==1
+	speaker.update(s)
+	assert speaker.rendering(s)==0&&speaker.cached(s)==1
+	assert speaker.say(s, "irina", "Здравствуй, путник.", at, 0)!=0&&f.submits==1
+	assert speaker.say(s, "plain", "Стой", at, 0)!=0
+	let o = speaker.usual_order("irina", "Первая реплика.")
+	o.speaker = 7
+	o.label = "Ирина"
+	assert speaker.speak(s, o)==0&&speaker.queued(s, 7)==1&&speaker.speaking(s, 7)==0
+	o.text = "Вторая реплика."
+	assert speaker.speak(s, o)==0&&speaker.queued(s, 7)==2
+	for i in 0..4 { if speaker.speaking(s, 7)==0 { speaker.update(s) } }
+	let first = speaker.speaking(s, 7)
+	assert first!=0&&f.submits==3 // the next one is rendered while the first plays
+	if let l = speaker.state(s, first).line { assert l.text=="Первая реплика." } else { assert false }
+	let c = speaker.captions(s)
+	assert len(c)==1&&c[0].label=="Ирина"
+	o.text = "Срочно!"
+	o.interrupt = true
+	speaker.speak(s, o)
+	assert speaker.queued(s, 7)==1&&speaker.speaking(s, 7)==0
+	speaker.silence(s, 7, 0.1)
+	assert speaker.queued(s, 7)==0
+	assert !speaker.prepare(s, "irina", "Позже.", 0)&&!speaker.prepare(s, "irina", "Позже.", 0)&&f.submits==5&&speaker.prepare(s, "plain", "Позже.", 0)
+	assert speaker.line(s, "multi", "Hello", 0)!=none&&f.renders==1
+	// a model that fails: one warning, and the line is made here
+	let broken = _Slow { jobs: [], last: 0, submits: 0, renders: 0, delay: 0, fails: true }
+	let b = speaker.new_speaker(e, _no_file)
+	speaker.load(b, bank)?
+	b.maker = _maker(broken)
+	assert speaker.say(b, "irina", "Раз", at, 0)==0
+	speaker.update(b)
+	assert speaker.rendering(b)==0&&speaker.cached(b)==1&&len(filter(b.warnings, w => contains(w, "model broken")))==1
+	assert speaker.say(b, "irina", "Два", at, 0)!=0&&broken.submits==1
+}
+
+// ---- the script
+
+struct _Trial {
+	e: sound_engine.SoundEngine
+	s: speaker.Speaker
+	voices: [long]
+	bank: json.Value
+}
+
+fn _now(t: _Trial, v: long) -> str {
+	let n = speaker.state(t.s, v)
+	var out = (n.playing ? "1 " : "0 ")+_bits(n.time)+$" {n.word}"
+	for x in n.mouth { out += " "+_bits(x) }
+	return out
+}
+
+fn _do(t: _Trial, k: str, w: [str], text: str) -> str? {
+	let x = map(w, s => is_f64(s) ? f32(f64(s)) : f32(0.0))
+	let n = map(w, s => is_f64(s)&&!contains(s, ".") ? int(s) : 0)
+	let v = len(t.voices)==0||len(w)==0 ? long(0) : t.voices[len(t.voices)-1-max(n[0], 0)%len(t.voices)]
+	match k {
+		"load" => {
+			match speaker.load(t.s, t.bank) {
+				ok => {}
+				err(e) => return e
+			}
+			return join(t.s.warnings, "; ")
+		}
+		"say"|"speak" => {
+			let o = speaker.usual_order(w[0], text)
+			o.speaker = u64(n[1])
+			o.seed = n[2]
+			o.priority = n[3]
+			o.interrupt = n[4]!=0
+			o.label = "L"+w[1]
+			o.at.placed = n[5]!=0
+			o.at.x = x[6]
+			o.at.z = x[7]
+			let id = k=="say" ? speaker.say(t.s, o.voice, text, o.at, o.seed) : speaker.speak(t.s, o)
+			if id!=0 { push(t.voices, id) }
+			return str(id)
+		}
+		"line" => {
+			if let l = speaker.line(t.s, w[0], text, n[1]) {
+				return $"{_sum(l.clip.samples)} {len(l.clip.samples)} {_bits(l.clip.rms)} {_bits(l.said.seconds)} {len(l.said.phones)} {len(l.mouth)} "+join(l.said.texts, "_")
+			}
+			return "none"
+		}
+		"render" => return _bits(f32(_rms(t.e, f64(w[0]))))
+		"update" => {
+			speaker.update(t.s)
+			sound_engine.update(t.e, 0.02)
+			return $"{speaker.cached(t.s)} {speaker.hits(t.s)} {speaker.misses(t.s)}"
+		}
+		"state" => return _now(t, v)
+		"stop" => speaker.stop(t.s, v, x[1])
+		"who" => {
+			let id = speaker.speaking(t.s, u64(n[0]))
+			if id!=0 { push(t.voices, id) }
+			return $"{id} {speaker.queued(t.s, u64(n[0]))}"
+		}
+		"move" => speaker.move(t.s, u64(n[0]), x[1], 0.0, x[2])
+		"silence" => speaker.silence(t.s, u64(n[0]), x[1])
+		"captions" => {
+			var out = ""
+			for c in speaker.captions(t.s) { out += $"{c.speaker} {c.voice} {c.label} {c.word} {c.from} {c.to} {_bits(c.time)} {_bits(c.seconds)}; " }
+			return out
+		}
+		_ => assert false
+	}
+	return none
+}
+
+test "the same calls give what the C++ gave" {
+	let bank = json.parse(read_file("speech_bank.json"))?
+	let e = _engine(bank)?
+	let t = _Trial { e, s: speaker.new_speaker(e, _no_file), voices: [], bank }
+	let wanted = split(trim(read_file("speech_lines.txt")), "\n")
+	var at = 0
+	var wrong = 0
+	for line in split(trim(read_file("speech_script.txt")), "\n") {
+		let half = split(line, "|")
+		let w = split(half[0], " ")
+		if let got = _do(t, w[0], w[1..], len(half)>1 ? half[1] : "") {
+			if wrong<12&&(at>=len(wanted)||trim(wanted[at])!=trim(w[0]+" "+got)) {
+				wrong++
+				print($"line {at+1}, {line}: {got}")
+				print(at<len(wanted) ? "  C++: "+wanted[at] : "  C++: nothing")
+			}
+			at++
+		}
+	}
+	assert wrong==0&&at==len(wanted)
+}
