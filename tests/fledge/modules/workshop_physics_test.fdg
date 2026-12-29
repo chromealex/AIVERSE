@@ -29,11 +29,10 @@ fn _attach(m: run.Run, map_: data.Node, placed: [pools.Entity], found: [physics.
 
 fn _fixture() -> Fixture! {
 	let map_ = _read("maps/workshop.json")?
-	let doc = data.parse(map_)?
 	let found: [physics.Runtime] = []
 	let played = setup.begin_with(setup.Wish {
 		rules:_read("rules.json")?,map_,seed:41,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
-	},(m,s,r,p)=>_attach(m,doc,p,found))?
+	},(m,s,r,resolved,p)=>_attach(m,resolved,p,found))?
 	let p = played.placed
 	return Fixture { r:found[0],runner:p[0],stand:p[2],other:p[4] }
 }

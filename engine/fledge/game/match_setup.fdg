@@ -229,7 +229,7 @@ fn _node(text, what: str) -> data.Node! {
 
 // The game has its seats and nothing else.
 fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node,
-	attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,[pools.Entity]) -> !) -> Played! {
+	attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! {
 	let made = rules_of(rules_)?
 	g.core.rules = made.whole
 	g.core.grid = true
@@ -299,7 +299,7 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node,
 	if start.has_part(s, "physis") { nature_setup.setup(s, run, _book(data.write(whole))?)? }
 	if w.host==none {
 		let built_in = run.parts.all[..]
-		attach(run, own, rules_, placed)?
+		attach(run, own, rules_, whole, placed)?
 		if len(run.parts.all)>len(built_in) { match_run.keep_project_parts(run, built_in) }
 	}
 	match_run.finish_setup(run)
@@ -328,7 +328,7 @@ fn _planet(rules_: data.Node, text: str) -> map_made.Begun! {
 
 fn begin(w: Wish) -> Played! = begin_with(w,project_modules.attach)
 
-fn begin_with(w: Wish, attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,[pools.Entity]) -> !) -> Played! {
+fn begin_with(w: Wish, attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! {
 	let map_ = _node(w.map_, "map")?
 	let rules_ = rules_ready.for_map(data.resolve(_node(w.rules, "rules")?)?, map_)?
 	return _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, attach)

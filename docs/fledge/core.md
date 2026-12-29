@@ -157,6 +157,12 @@ triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 
 
 ## Ready, waits for its callers
 
+- `libraries/include/nemilib/mechanics/project/ProjectActions.h`: `game/workshop_actions.fdg` in the standalone Workshop. Native project builds still use this header.
+- `libraries/include/nemilib/mechanics/project/PhysicsActions.h`: `game/workshop_physics.fdg` in the standalone Workshop. Native project builds still use this header.
+- `libraries/include/nemilib/mechanics/project/PhysicsBindings.h`: `game/workshop_physics.fdg` in the standalone Workshop. Native project builds still use this header.
+- `libraries/include/nemilib/mechanics/project/RulesActions.h`: `game/workshop_rules.fdg` in the standalone Workshop. Native project builds still use this header.
+- `libraries/include/nemilib/mechanics/project/TimeActions.h`: `game/workshop_time.fdg` in the standalone Workshop. Native project builds still use this header.
+
 The code is in Fledge and gives what the C++ gives (the digests in the tests of the modules are those of the C++); the C++ stays until nobody includes it.
 `python3 tools/fledge/module_tests.py` runs these tests.
 
@@ -457,3 +463,9 @@ Compare all eleven component types and the supplied workshop map.
 Keep tick and sequence through script validation. Authenticate the seat,
 source and declared argument, then record the seat cursor only on success.
 Check duplicate rejection, rollback, command costs and the nine-byte schema.
+
+### Workshop match setup
+
+Pass the resolved map and the placed entities together to project setup.
+Install time, physics and rules in order, then register actions only for
+groups selected by the command list. Check the original map and saves.

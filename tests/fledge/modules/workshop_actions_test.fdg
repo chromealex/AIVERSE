@@ -45,7 +45,7 @@ test "workshop validates slots before payment and rolls back the seat sequence" 
 		map_:"{\"size\":[10,10],\"players\":[{\"team\":1,\"controller\":\"human\"},{\"team\":2}],\"entities\":["+
 			"{\"type\":\"runner\",\"owner\":1,\"pos\":[2,2]},{\"type\":\"runner\",\"owner\":2,\"pos\":[6,6]}]}",
 		seed:1,rate:20,ways:-1,host:none,script:s,delay:0,record:true,role:run.Role.Offline
-	},(m,own,rules,placed)=>_install(m,own,seen))?
+	},(m,own,rules,map_node,placed)=>_install(m,own,seen))?
 	let g = r.g
 	let c = command.new_command()
 	c.type_ = unit.CMD_SCRIPT

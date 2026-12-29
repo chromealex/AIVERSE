@@ -3,6 +3,9 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/workshop_module.fdg",
+    "tests/fledge/modules/workshop_module_test.fdg",
+    "docs/agent-handoffs/fledge-core-workshop-module.md",
     "engine/fledge/game/workshop_actions.fdg",
     "tests/fledge/modules/workshop_actions_test.fdg",
     "docs/agent-handoffs/fledge-core-workshop-actions.md",

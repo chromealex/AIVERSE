@@ -19,18 +19,18 @@ use game_data as data
 
 struct Session { played: setup.Played, lab: gather_lab.Lab? }
 
-fn _attach(m: run.Run, scripts: rule_scripts.Scripts, rules: data.Node, placed: [pools.Entity], found: [gather_lab.Lab]) -> ! {
+fn _attach(m: run.Run, scripts: rule_scripts.Scripts, rules,map_: data.Node, placed: [pools.Entity], found: [gather_lab.Lab]) -> ! {
 	for item in data.member(rules,"nativeModules").items {
 		if data.text_in(item,"id","")!="ai_gather_lab" { fail("Unexpected native module in local LLM host") }
 	}
-	project_modules.attach_with(m,scripts,rules,placed,l=>gather_lab.bind(l,found))?
+	project_modules.attach_with(m,scripts,rules,map_,placed,l=>gather_lab.bind(l,found))?
 }
 
 fn start(rules, map_: str, seed: u64, rate, delay: long) -> Session! {
 	let found: [gather_lab.Lab] = []
 	let played = setup.begin_with(setup.Wish {
 		rules,map_,seed,rate,delay,record:true,ways:-1,host:none,script:none,role:run.Role.Offline
-	},(m,s,r,p)=>_attach(m,s,r,p,found))?
+	},(m,s,r,map_node,p)=>_attach(m,s,r,map_node,p,found))?
 	let session = Session { played,lab:none }
 	if len(found)==1 { session.lab = found[0] }
 	return session

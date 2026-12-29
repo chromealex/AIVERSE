@@ -9,6 +9,7 @@ use game/resource_goal
 use game/rule_scripts
 use game/wave_rules
 use game/waypoint_module
+use game/workshop_module
 use game_data as data
 
 fn _unchanged(fields, saved: {str: long}) -> bool {
@@ -16,7 +17,7 @@ fn _unchanged(fields, saved: {str: long}) -> bool {
 	return len(fields)==len(saved)
 }
 
-fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config: data.Node, command: int, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!) -> ! {
+fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config,map_: data.Node, command: int, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!) -> ! {
 	let waves = wave_rules.handles(id)
 	var fields: {str: long} = {}
 	if id=="ai_director_lab" {
@@ -25,6 +26,8 @@ fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config: data.Nod
 		gather_module.install(r, placed, config, connect)?
 	} else if id=="ai_waypoints" {
 		waypoint_module.install(r, placed, config)?
+	} else if id==workshop_module.ID {
+		workshop_module.install(r,s,config,map_,placed)?
 	} else if waves {
 		fields = wave_rules.setup(r.g, id, config)?
 		rule_scripts.on_order(s, id, (g, o) => wave_rules.order(g, fields, o))
@@ -39,11 +42,11 @@ fn _install(r: match_run.Run, s: rule_scripts.Scripts, id: str, config: data.Nod
 	})
 }
 
-fn attach(r: match_run.Run, s: rule_scripts.Scripts, rules: data.Node, placed: [pools.Entity]) -> ! {
-	attach_with(r,s,rules,placed,gather_lab.connect)?
+fn attach(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node, placed: [pools.Entity]) -> ! {
+	attach_with(r,s,rules,map_,placed,gather_lab.connect)?
 }
 
-fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules: data.Node, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!) -> ! {
+fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules,map_: data.Node, placed: [pools.Entity], connect: fn(gather_module.Lab) -> gather_module.Hooks!) -> ! {
 	let list = data.member(rules, "nativeModules")
 	if data.has_name(rules, "nativeModules")&&list.kind!=data.LIST { fail("nativeModules: expected an array") }
 	let ids: {str: bool} = {}
@@ -54,7 +57,7 @@ fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules: data.Node, plac
 		let prefix = "native module '"+id+"': "
 		if has(ids, id) { fail(prefix+"duplicate id") }
 		ids[id] = true
-		if id!="ai_gather_lab"&&id!="ai_director_lab"&&id!="ai_waypoints"&&!wave_rules.handles(id)&&!resource_goal.handles(id) { fail(prefix+"not compiled into this build") }
+		if id!=workshop_module.ID&&id!="ai_gather_lab"&&id!="ai_director_lab"&&id!="ai_waypoints"&&!wave_rules.handles(id)&&!resource_goal.handles(id) { fail(prefix+"not compiled into this build") }
 		if data.text_in(item, "modTwin", "")!="" { fail(prefix+"Lua mod twins are unavailable in standalone matches") }
 		let config = data.has_name(item, "config") ? data.member(item, "config") : data.new_object()
 		if config.kind!=data.OBJECT { fail(prefix+"config must be an object") }
@@ -68,7 +71,7 @@ fn attach_with(r: match_run.Run, s: rule_scripts.Scripts, rules: data.Node, plac
 			if has(commands, command) { fail(prefix+"duplicate command") }
 			commands[command] = true
 		}
-		_install(r, s, id, config, command, placed, connect)?
+		_install(r, s, id, config, map_, command, placed, connect)?
 	}
 	for c in s.commands {
 		if c.native!=""&&!has(ids, c.native) { fail("commands."+c.id+".native: module '"+c.native+"' is not listed in rules nativeModules") }
