@@ -1,0 +1,598 @@
+// The scene of a bake (bake.fdg) out of models as they stand in the world, the ground and the light, and a whole bake of what an editor copied: it
+// may go on in a thread of its own, since nothing here looks at the editor again.
+use bake
+use bake_files as files
+use bake_ground
+use bake_store
+use encoding
+use image
+use light_bake as light
+use light_places
+use model_draft
+use model_rows
+use vectors
+use mesh_shapes
+
+// A model with its pictures. `none`: a picture that lives on the GPU only.
+struct Source {
+	draft: model_draft.Draft
+	pictures: [bake.BakePicture?]
+	warnings: [str]
+}
+
+// Who bakes. Paths with "surface:" and "shape:" are models that are made, not read.
+struct Host {
+	model: fn(str) -> Source!
+	read: fn(str) -> [u8]?
+	write: fn(str, [u8]) -> bool
+}
+
+struct _Loaded {
+	source: Source?
+	meshes: [int] // the number of each in the scene, or -1
+}
+
+struct Builder {
+	scene: bake.BakeScene
+	host: Host
+	density: f32
+	loaded: {str: _Loaded}
+	pictures: {str: bake.BakePicture}
+	known: {u64: int} // materials by what is in them
+	warnings: [str]
+	unwrapped: int // models that got places in pages
+}
+
+fn builder(host: Host, density: f32) -> Builder {
+	return Builder { scene: bake.new_scene(), host, density, loaded: {}, pictures: {}, known: {}, warnings: [], unwrapped: 0 }
+}
+
+fn _bytes_of_model(b: Builder, path: str) -> Source! {
+	let shape = starts_with(path, "shape:")
+	let file = light_places.file_of(path)
+	if shape&&file=="" { fail("Unknown generated model: "+path) }
+	let s = b.host.model(path)?
+	if shape {
+		if let bytes = b.host.read(file) { light_places.apply(s.draft, bytes) }
+	}
+	for w in s.warnings {
+		if contains(w, ".lmuv") { push(b.warnings, w) }
+	}
+	return s
+}
+
+fn _vec(v: vec3) -> vectors.Vec = vectors.vec(v.x, v.y, v.z)
+
+fn _mesh(d: model_draft.Draft, rows: [int], first_row, m: int) -> bake.BakeMesh {
+	let o = bake.BakeMesh { points: [], normals: [], uvs: [], light_uvs: [], index: [], materials: [], colours: [] }
+	let lit = light_places.has_places(d, m)
+	for p in 0..len(d.meshes[m].parts) {
+		let part = d.meshes[m].parts[p]
+		let base = len(o.points)
+		let first = rows[first_row+6*p+1]
+		for v in d.vertices[first..first+rows[first_row+6*p+2]] {
+			push(o.points, vectors.vec(v.x, v.y, v.z))
+			push(o.normals, vectors.vec(v.nx, v.ny, v.nz))
+			push(o.uvs, vectors.Uv { u: v.u, v: v.v })
+			push(o.colours, long(v.colour)&0xffffffff)
+			if lit {
+				let at = light_places.place(v)
+				push(o.light_uvs, vectors.Uv { u: at.x, v: at.y })
+			}
+		}
+		for i in d.indices[part.first_index..part.first_index+part.indices] { push(o.index, i-first+base) }
+		for _ in 0..part.indices/3 { push(o.materials, max(part.material, 0)&65535) }
+	}
+	return o
+}
+
+fn _load(b: Builder, path: str) -> _Loaded! {
+	if has(b.loaded, path) {
+		let l = b.loaded[path]
+		if l.source==none { fail(path+": not loaded") }
+		return l
+	}
+	let l = _Loaded { source: none, meshes: [] }
+	b.loaded[path] = l
+	let s = _bytes_of_model(b, path)?
+	let d = s.draft
+	if let made = light_places.unwrap_all(d, path, b.density, 2) {
+		if made.count>0 {
+			b.unwrapped++
+			let file = light_places.file_of(path)
+			if !b.host.write(file, made.file) { push(b.warnings, file+": could not be written (the game will not find these lightmap UVs)") }
+		}
+	} else e { push(b.warnings, e) }
+	push(b.scene.sources, path)
+	let rows = light_places.parts(d)
+	var row = 0
+	for m in 0..len(d.meshes) {
+		let first = row
+		row += 6*len(d.meshes[m].parts)
+		if len(d.meshes[m].parts)==0||light_places.bends(d.meshes[m]) {
+			push(l.meshes, -1)
+			continue
+		}
+		push(l.meshes, len(b.scene.meshes))
+		push(b.scene.meshes, _mesh(d, rows, first, m))
+	}
+	l.source = s
+	return l
+}
+
+// Equal materials are one, whatever holds them.
+fn _material(b: Builder, path: str, s: Source, m: model_draft.Material) -> int {
+	let colour = vectors.vec(m.colour.x, m.colour.y, m.colour.z)
+	let o = bake.BakeMaterial {
+		albedo: m.unlit ? vectors.up(0.0) : colour, emissive: m.unlit ? colour : _vec(m.glow)*m.glow_strength, // what has no light on it glows with its colour
+		picture: none, cutoff: -1.0, two_sided: m.both_sides, vertex_colours: m.vertex_colours
+	}
+	var name = ""
+	if m.picture>=0&&m.picture<len(s.pictures) {
+		if let p = s.pictures[m.picture] {
+			if len(p.pixels)>0 {
+				name = path+"#"+str(m.picture)
+				if !has(b.pictures, name) { b.pictures[name] = p }
+				o.picture = b.pictures[name]
+				if m.alpha==model_draft.Alpha.Mask { o.cutoff = m.cutoff }
+			}
+		}
+	}
+	let key = bake.material_hash(name, o)
+	if has(b.known, key) { return b.known[key] }
+	let id = len(b.scene.materials)
+	push(b.scene.materials, o)
+	b.known[key] = id
+	return id
+}
+
+// `worlds`: where each node stands as it is drawn, `dress`: materials in place of those of the model, `mask`: nodes to take. Lists that are shorter or
+// empty leave out the rest; without a mask all count.
+fn add_model(b: Builder, path: str, worlds: [[f32]], dress: [model_draft.Material], receives: bool, scale: f32, mask: [u8]?) -> ! {
+	let l = _load(b, path)?
+	if let s = l.source {
+		let d = s.draft
+		let own = len(dress)>0&&len(dress)>=len(d.materials) ? dress : d.materials
+		let materials: [u16] = []
+		for i in 0..len(d.materials) { push(materials, _material(b, path, s, own[i])&65535) }
+		for n in 0..min(len(d.nodes), len(worlds)) {
+			let mesh = d.nodes[n].mesh
+			if mesh<0||mesh>=len(l.meshes)||l.meshes[mesh]<0 { continue }
+			if let m = mask {
+				if n>=len(m)||m[n]==0 { continue }
+			}
+			push(b.scene.instances, bake.BakeInstance {
+				name: path+":"+d.nodes[n].name, mesh: l.meshes[mesh], world: worlds[n], key: files.region_key(path, n, worlds[n]),
+				receives: receives&&len(b.scene.meshes[l.meshes[mesh]].light_uvs)>0, casts: true, scale, materials
+			})
+		}
+	}
+}
+
+// Ground over `width` by `depth` from x, z on, with a point every `step`: of nx by nz heights that are `between` apart, or as `ask` tells.
+fn add_ground(b: Builder, ask: fn(f32, f32) -> f32, h: bake_ground.Heights, heights: [f32], x, z, width, depth, step: f32, albedo: vectors.Vec) {
+	let sides = bake_ground.sides(width, depth, step)
+	let n = sides[0]*sides[1]
+	let m = bake.BakeMesh {
+		points: array(n, vectors.up(0.0)), normals: array(n, vectors.up(0.0)), uvs: array(n, vectors.Uv { u: 0.0, v: 0.0 }), light_uvs: [],
+		index: array((sides[0]-1)*(sides[1]-1)*6, 0), materials: array((sides[0]-1)*(sides[1]-1)*2, len(b.scene.materials)&65535), colours: []
+	}
+	bake_ground.mesh(h, heights, ask, x, z, width, depth, sides[0], m.points, m.normals, m.uvs, m.index)
+	m.light_uvs = m.uvs[..]
+	push(b.scene.materials, bake.BakeMaterial { albedo, emissive: vectors.up(0.0), picture: none, cutoff: -1.0, two_sided: false, vertex_colours: true })
+	b.scene.terrain = bake.BakeTerrain { instance: len(b.scene.instances), x, z, width, depth }
+	push(b.scene.instances, bake.BakeInstance {
+		name: "terrain", mesh: len(b.scene.meshes), world: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], key: 0, receives: true, casts: true, scale: 1.0, materials: []
+	})
+	push(b.scene.meshes, m)
+}
+
+// ---- a mesh or a picture cut out by its alpha that stands still
+
+struct Surface {
+	id: str
+	corners: [mesh_shapes.SolidCorner]
+	index: [int]
+	light_uvs, uvs: [vec2] // no uvs: it has no picture
+	width, height: int
+	pixels: [u8]
+	cutoff: f32
+}
+
+fn sprite(id: str, corners: [vec3], width, height: int, pixels: [u8]) -> Surface {
+	let up = model_draft.unit(cross(corners[1]-corners[0], corners[2]-corners[0]))
+	let uvs = [vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)]
+	return Surface {
+		id, corners: map(corners, p => mesh_shapes.SolidCorner { place: p, normal: up, colour: 0xffffffff }), index: [0, 1, 2, 0, 2, 3], light_uvs: uvs, uvs: uvs[..],
+		width, height, pixels, cutoff: 0.5
+	}
+}
+
+fn surface_path(s: Surface) -> str = "surface:"+s.id
+
+fn _side(x: f32) -> bool = x>=0.0&&x<=1.0
+
+fn surface_model(s: Surface) -> Source! {
+	let n = len(s.light_uvs)
+	if s.id==""||len(s.index)==0||n!=len(s.corners)||len(s.uvs)>0&&len(s.uvs)!=n { fail("Invalid static lightmap mesh") }
+	if any(s.index, i => i<0||i>=n) { fail("Invalid surface index") }
+	if !all(s.light_uvs, p => _side(p.x)&&_side(p.y)) { fail("Static lightmap UV outside [0,1]") }
+	let d = model_draft.draft()
+	let m = model_draft.material(s.id)
+	let pictures: [bake.BakePicture?] = []
+	if len(s.pixels)>0||s.width!=0||s.height!=0 {
+		if s.width<1||s.height<1||s.width>8192||s.height>8192||long(len(s.pixels))!=long(s.width)*long(s.height)*4||len(s.uvs)==0||!_side(s.cutoff) {
+			fail("Invalid cutout texture")
+		}
+		m.both_sides = true
+		m.alpha = model_draft.Alpha.Mask
+		m.cutoff = s.cutoff
+		m.picture = 0
+		push(pictures, bake.BakePicture { width: s.width, height: s.height, pixels: s.pixels })
+	}
+	push(d.materials, m)
+	d.vertices = array(n, model_draft.vertex(vec3(0.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0)))
+	model_rows.solid(s.corners, d.vertices)
+	for i in 0..n {
+		var v = d.vertices[i]
+		v.joints = model_draft.place_in_light(s.light_uvs[i].x, s.light_uvs[i].y)
+		if len(s.uvs)>0 {
+			v.u = s.uvs[i].x
+			v.v = s.uvs[i].y
+		}
+		d.vertices[i] = v
+	}
+	d.indices = s.index[..]
+	let mesh = model_draft.mesh(s.id)
+	push(mesh.parts, model_draft.DraftPart { first_index: 0, indices: len(s.index), first_vertex: 0, vertices: n, material: 0, baked: true })
+	push(mesh.joints, [])
+	push(d.meshes, mesh)
+	push(d.nodes, model_draft.node("root", -1, -1))
+	push(d.nodes, model_draft.node(s.id, 0, 0))
+	return Source { draft: d, pictures, warnings: [] }
+}
+
+// ---- what an editor copied
+
+struct Draw {
+	path: str
+	worlds: [[f32]] // of each node
+	materials: [model_draft.Material] // none: those of the model
+	still: [u8] // of each node
+}
+
+fn draw_surface(s: Surface, world: [f32]) -> Draw = Draw { path: surface_path(s), worlds: [world, world], materials: [], still: [1, 1] }
+
+struct Layer {
+	picture: str
+	scale: f32
+	tint: vectors.Vec
+}
+
+struct Captured {
+	draws: [Draw]
+	shapes: bool // whether there is someone to make the models of "shape:"
+	surfaces: {str: Surface} // by path
+	layers: [Layer]
+	weights: [u8] // four for each height
+	strength: f32 // of the layers
+	heights: [f32]
+	nx, nz: int
+	step, width, depth: f32
+	sun: bake.BakeSun
+	sky: bake.BakeSky
+	lamps: [light.BakeLamp]
+	settings: [f64]
+	folder: str
+	old_hash: u64
+	force: bool
+}
+
+fn _same(a, b: [f32]) -> bool {
+	for i in 0..16 {
+		if encoding.f32_bits(f64(a[i]))!=encoding.f32_bits(f64(b[i])) { return false }
+	}
+	return true
+}
+
+fn _drop_shapes(draws: [Draw]) -> [Draw] = filter(draws, d => !starts_with(d.path, "shape:"))
+
+// Nodes that were elsewhere a frame before move and are left out.
+fn mark_still(c: Captured, before: [Draw]) {
+	var old = before
+	if !c.shapes {
+		c.draws = _drop_shapes(c.draws)
+		old = _drop_shapes(before)
+	}
+	let compare = len(old)==len(c.draws)
+	for i in 0..len(c.draws) {
+		let d = c.draws[i]
+		d.still = array(len(d.worlds), 1)
+		if !compare||old[i].path!=d.path||len(old[i].worlds)!=len(d.worlds) { continue }
+		for n in 0..len(d.worlds) { d.still[n] = _same(d.worlds[n], old[i].worlds[n]) ? 1 : 0 }
+	}
+}
+
+struct Outcome {
+	stats: bake.BakeStats
+	hash: u64
+	unchanged: bool // the folder has this bake already
+	new_places: bool // models got files .lmuv
+	warnings: str
+}
+
+fn _bare() -> vectors.Vec = vectors.vec(0.30, 0.28, 0.24)
+
+fn _shade(b: Builder, c: Captured) {
+	let mesh = b.scene.meshes[b.scene.instances[b.scene.terrain.instance].mesh]
+	let layers: [bake_ground.BakeLayer] = []
+	let pixels: [[u8]] = [[], [], [], []]
+	for k in 0..len(c.layers) {
+		let l = c.layers[k]
+		var width = 0
+		var height = 0
+		if l.picture!="" {
+			if let bytes = b.host.read(l.picture) {
+				if let p = image.decode(bytes) {
+					width = p.width
+					height = p.height
+					pixels[k] = p.pixels
+				}
+			}
+			if width==0 { push(b.warnings, "Missing terrain texture: "+l.picture+" (using tint only)") }
+		}
+		push(layers, bake_ground.BakeLayer { red: l.tint.x, green: l.tint.y, blue: l.tint.z, scale: l.scale, width, height })
+	}
+	b.scene.materials[mesh.materials[0]].albedo = vectors.vec(1.0, 1.0, 1.0)
+	mesh.colours = bake_ground.colours(mesh.points, c.weights, layers, pixels[0], pixels[1], pixels[2], pixels[3], _bare(), c.strength)
+}
+
+fn _model(c: Captured, host: Host, path: str) -> Source! {
+	if starts_with(path, "surface:") {
+		if !has(c.surfaces, path) { fail("Missing static surface: "+path) }
+		return surface_model(c.surfaces[path])?
+	}
+	return host.model(path)?
+}
+
+// The scene that `run` bakes.
+fn scene_of(c: Captured, host: Host) -> Builder! {
+	let layers = map(c.layers, l => bake_ground.BakeLayer { red: l.tint.x, green: l.tint.y, blue: l.tint.z, scale: l.scale, width: 0, height: 0 })
+	let wrong = bake_ground.problem(c.nx, c.nz, len(c.heights), len(c.weights), c.step, c.width, c.depth, c.strength, layers)
+	if wrong!="" { fail(wrong) }
+	let b = builder(Host { model: path => _model(c, host, path), read: host.read, write: host.write }, f32(c.settings[files.DENSITY]))
+	let failed: {str: bool} = {}
+	let told: [str] = [] // once for each model, before the warnings of others
+	for d in c.draws {
+		if has(failed, d.path) { continue }
+		if let _ = add_model(b, d.path, d.worlds, d.materials, true, 1.0, d.still) { continue } else e {
+			push(told, e)
+			failed[d.path] = true
+		}
+	}
+	if c.nx>=2&&c.nz>=2 { add_ground(b, (x, z) => 0.0, bake_ground.Heights { nx: c.nx, nz: c.nz, step: c.step }, c.heights, 0.0, 0.0, c.width, c.depth, c.step, _bare()) }
+	let rest = b.warnings
+	b.warnings = told
+	if len(c.layers)>0 { _shade(b, c) }
+	for w in rest { push(b.warnings, w) }
+	b.scene.sun = c.sun
+	b.scene.sky = c.sky
+	b.scene.lamps = c.lamps
+	return b
+}
+
+fn run(c: Captured, host: Host, progress: fn(str, f32) -> bool) -> Outcome! {
+	let b = scene_of(c, host)?
+	let o = Outcome {
+		stats: bake.BakeStats { instances: 0, regions: 0, pages: 0, texels: 0, probes: 0, triangles: 0 }, hash: bake.input_hash(b.scene, c.settings), unchanged: false,
+		new_places: b.unwrapped!=0, warnings: join(map(b.warnings, w => w+"\n"), "")
+	}
+	if !c.force&&o.hash==c.old_hash {
+		o.unchanged = true
+		return o
+	}
+	let done = bake.bake(b.scene, c.settings, progress, none)?
+	bake_store.save(c.folder, done, host.write)?
+	o.stats = done.stats
+	return o
+}
+
+// ---- tests
+
+struct _Dice {
+	s: u64
+}
+
+fn _below(d: _Dice, n: int) -> int {
+	d.s = unchecked(d.s*6364136223846793005+1442695040888963407)
+	return int((d.s>>33)%u64(n))
+}
+
+fn _some(d: _Dice, low, n: int) -> f32 = f32(low+_below(d, n))*f32(0.015625)
+
+fn _some_vec(d: _Dice, low, n: int) -> vec3 {
+	let x = _some(d, low, n)
+	let y = _some(d, low, n)
+	let z = _some(d, low, n)
+	return vec3(x, y, z)
+}
+
+fn _some_world(d: _Dice) -> [f32] {
+	let w: [f32] = array(16, 0.0)
+	for k in 0..12 { w[k] = k%4==3 ? f32(0.0) : _some(d, k%5==0 ? 48 : -16, 32) }
+	for k in 12..15 { w[k] = _some(d, -256, 512) }
+	w[15] = 1.0
+	return w
+}
+
+fn _some_pixels(d: _Dice, n: int) -> [u8] {
+	let o: [u8] = []
+	for _ in 0..n { push(o, _below(d, 256)) }
+	return o
+}
+
+fn _some_surface(d: _Dice, i: int) -> Surface {
+	let a = _some_vec(d, -64, 128)
+	let u = _some_vec(d, 16, 64)
+	let v = _some_vec(d, -64, 48)
+	let width = 1+_below(d, 4)
+	let height = 1+_below(d, 4)
+	let s = sprite($"s{i}", [a, a+u, a+u+v, a+v], width, height, _some_pixels(d, 4*width*height))
+	s.cutoff = _some(d, 0, 65)
+	if _below(d, 6)==0 { s.index[0] = 4 }
+	if _below(d, 6)==0 { s.light_uvs[0] = vec2(1.5, 0.0) }
+	return s
+}
+
+fn _some_model(d: _Dice) -> Source {
+	let m = model_draft.draft()
+	let pictures: [bake.BakePicture?] = []
+	push(pictures, bake.BakePicture { width: 2, height: 1, pixels: _some_pixels(d, 8) })
+	push(pictures, none)
+	for i in 0..3 {
+		let x = model_draft.material($"m{i}")
+		let c = _some_vec(d, 0, 65)
+		x.colour = vec4(c.x, c.y, c.z, 1.0)
+		x.glow = _some_vec(d, 0, 65)
+		x.glow_strength = _some(d, 0, 128)
+		x.unlit = _below(d, 3)==0
+		x.both_sides = _below(d, 2)==0
+		x.vertex_colours = _below(d, 2)==0
+		x.picture = _below(d, 3)-1
+		if _below(d, 2)==0 { x.alpha = model_draft.Alpha.Mask }
+		x.cutoff = _some(d, 0, 65)
+		push(m.materials, x)
+	}
+	push(m.nodes, model_draft.node("root", -1, -1))
+	for k in 0..3 {
+		let mesh = model_draft.mesh($"mesh{k}")
+		for _ in 0..1+_below(d, 2) {
+			let first = len(m.vertices)
+			let from = len(m.indices)
+			let points: [vec3] = []
+			for _ in 0..8 { push(points, _some_vec(d, 0, 256)) }
+			for t in 0..1+_below(d, 9) {
+				let a = points[_below(d, 8)]
+				let b = points[_below(d, 8)]
+				let c = points[_below(d, 8)]
+				let up = cross(b-a, c-a)
+				for p in [a, b, c] {
+					var v = model_draft.vertex(p, model_draft.unit(up+vec3(0.0, 0.015625, 0.0)))
+					v.u = _some(d, 0, 128)
+					v.v = _some(d, 0, 128)
+					v.colour = unchecked(int(u32(_below(d, 1<<24))|u32(255)<<24))
+					push(m.indices, len(m.vertices))
+					push(m.vertices, v)
+				}
+			}
+			push(mesh.parts, model_draft.part_from(m, from, first, _below(d, 3)))
+			push(mesh.joints, k==2 ? [0] : [])
+		}
+		push(m.meshes, mesh)
+		push(m.nodes, model_draft.node($"n{k}", 0, k))
+	}
+	return Source { draft: m, pictures, warnings: [] }
+}
+
+fn _some_capture(d: _Dice, models: {str: Source}) -> Captured {
+	let st = bake.new_settings()
+	st[files.DENSITY] = 0.5+0.5*f64(_below(d, 8))
+	let c = Captured {
+		draws: [], shapes: true, surfaces: {}, layers: [], weights: [], strength: _some(d, 0, 65), heights: [], nx: 0, nz: 0, step: 0.5, width: 0.0, depth: 0.0,
+		sun: bake.new_scene().sun, sky: bake.new_scene().sky, lamps: [], settings: st, folder: "out", old_hash: 0, force: false
+	}
+	for i in 0..1+_below(d, 3) {
+		let s = _some_surface(d, i)
+		c.surfaces[surface_path(s)] = s
+		for _ in 0..1+_below(d, 2) { push(c.draws, draw_surface(s, _some_world(d))) }
+	}
+	for i in 0..1+_below(d, 2) {
+		let path = $"shape:box{i}"
+		models[path] = _some_model(d)
+		for _ in 0..1+_below(d, 2) {
+			let one = Draw { path, worlds: [], materials: [], still: [] }
+			for _ in 0..4 {
+				push(one.worlds, _some_world(d))
+				push(one.still, _below(d, 4)>0 ? 1 : 0)
+			}
+			push(c.draws, one)
+		}
+	}
+	push(c.draws, Draw { path: "shape:none", worlds: [_some_world(d)], materials: [], still: [1] })
+	if _below(d, 4)>0 {
+		c.nx = 2+_below(d, 6)
+		c.nz = 2+_below(d, 6)
+		c.width = f32(c.nx-1)*f32(0.5)
+		c.depth = f32(c.nz-1)*f32(0.5)
+		for _ in 0..c.nx*c.nz { push(c.heights, _some(d, 0, 64)) }
+		for i in 0.._below(d, 4) {
+			let scale = _some(d, 32, 64)
+			push(c.layers, Layer { picture: i==0 ? "" : i==1 ? "a.tga" : "b.tga", scale, tint: _vec(_some_vec(d, 0, 65)) })
+		}
+		if len(c.layers)>0 { c.weights = _some_pixels(d, 4*len(c.heights)) }
+	}
+	return c
+}
+
+fn _read(path: str) -> [u8]? {
+	if path!="a.tga" { return none }
+	let o: [u8] = [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 24, 32]
+	for i in 0..12 { push(o, i*20+5) }
+	return o
+}
+
+fn _some_made(models: {str: Source}, path: str) -> Source! {
+	if !has(models, path) { fail("Unknown generated model: "+path) }
+	return models[path]
+}
+
+fn _keep_file(all: [str], path: str, bytes: [u8]) -> bool {
+	push(all, path+str(bytes))
+	return len(bytes)%8!=0
+}
+
+test "random captures" {
+	let d = _Dice { s: 9 }
+	var sum: u64 = 14695981039346656037
+	for _ in 0..200 {
+		let models: {str: Source} = {}
+		let c = _some_capture(d, models)
+		let written: [str] = []
+		let host = Host { model: path => _some_made(models, path), read: path => _read(path), write: (path, bytes) => _keep_file(written, path, bytes) }
+		let b = scene_of(c, host)?
+		let texts = join(map(b.warnings, w => w+"\n"), "")+join(written, "")+(b.unwrapped!=0 ? "u" : "-")
+		sum = unchecked((sum^bake.input_hash(b.scene, c.settings))*1099511628211)
+		for x in texts { sum = unchecked((sum^u64(x))*1099511628211) }
+	}
+	assert(sum==13022329341263656774) // the same out of engine/bake in C++
+}
+
+test "what moves is not still" {
+	let d = _Dice { s: 9 }
+	let c = _some_capture(d, {})
+	let before = map(c.draws, x => Draw { path: x.path, worlds: map(x.worlds, w => w[..]), materials: [], still: [] })
+	before[0].worlds[1][13] = before[0].worlds[1][13]+f32(1.0)
+	mark_still(c, before)
+	assert(c.draws[0].still[0]==1&&c.draws[0].still[1]==0&&c.draws[1].still[0]==1)
+	c.shapes = false
+	mark_still(c, [])
+	assert(all(c.draws, x => starts_with(x.path, "surface:")&&x.still[0]==1))
+}
+
+test "a capture is baked once" {
+	let s = sprite("wall", [vec3(0.0, 0.0, 0.0), vec3(2.0, 0.0, 0.0), vec3(2.0, 2.0, 0.0), vec3(0.0, 2.0, 0.0)], 1, 1, [200, 100, 50, 255])
+	let d = _Dice { s: 9 }
+	let c = _some_capture(d, {})
+	c.draws = [draw_surface(s, [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0])]
+	c.surfaces = {surface_path(s): s}
+	c.layers = []
+	c.weights = []
+	c.settings[files.SAMPLES] = 2.0
+	c.settings[files.PROBE_SPACING] = 0.0
+	let written: [str] = []
+	let host = Host { model: path => _some_made({}, path), read: path => none, write: (path, bytes) => (_keep_file(written, path, bytes) ? true : true) }
+	let o = run(c, host, (stage, part) => true)?
+	assert(!o.unchanged&&o.stats.regions>0&&len(written)==3)
+	c.old_hash = o.hash
+	assert(run(c, host, (stage, part) => true)?.unchanged&&len(written)==3)
+}

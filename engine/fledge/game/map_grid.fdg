@@ -2355,7 +2355,7 @@ fn block(me: MapGrid, x0: int, y0: int, fw: int, fh: int, delta: int) {
 		for x in x0..x0+fw {
 			if inside(me, x, y) {
 				let at = index(me, x, y)
-				me.blocked[at] = me.blocked[at]+delta
+				me.blocked[at] = me.blocked[at]+delta&65535
 			}
 		}
 	}

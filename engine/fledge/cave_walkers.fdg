@@ -1,0 +1,393 @@
+// Those who walk through caves (cave_ways.fdg): where each wants to go, the way that was found, and who follows it. Either they are moved here step by
+// step, or whoever moves them gets a wish: where to go next. Ways are looked for again when the cave has changed or somebody was stopped.
+use archive
+use cave_field
+use cave_walk
+use cave_ways
+use ecs
+use ecs_world
+use real
+use space
+
+struct Goal {
+	at: cave_field.CavePoint
+	finder: str
+	not_before: long // tick of the next search
+	tries: long
+	wait: long // ticks after a search without a way
+	most: int // cells to look at
+	active: bool
+}
+
+struct Route {
+	points: [cave_field.CavePoint]
+	body: cave_walk.CaveWalker
+	revision, weather: u64
+	next: int // the point to go to
+	speed: int // centimetres in a tick
+	arrived: bool
+	again: bool // a way has to be found
+}
+
+struct Wish {
+	to: cave_field.CavePoint
+	dx, dy, dz: int
+	speed: int
+	way: int // to move, as in cave_walk.CaveWalker
+	revision, weather: u64
+	valid: bool
+}
+
+struct Walkers {
+	entities: ecs_world.World
+	goals: ecs_world.Pool[Goal]
+	routes: ecs_world.Pool[Route]
+	scopes: ecs_world.Pool[u64] // which region of a planet; nobody else has one
+	wishes: ecs_world.Pool[Wish]
+}
+
+fn walkers(w: ecs_world.World) -> Walkers {
+	return Walkers { entities: w, goals: ecs_world.member(w), routes: ecs_world.member(w), scopes: ecs_world.member(w), wishes: ecs_world.member(w) }
+}
+
+const _POINTS = 65536
+const _LAST: long = 0xffffffff // tick
+
+fn _no_place() -> cave_field.CavePoint = cave_walk.place(0, 0, 0)
+fn _no_wish() -> Wish = Wish { to: _no_place(), dx: 0, dy: 0, dz: 0, speed: 0, way: cave_walk.GROUND, revision: 0, weather: 0, valid: false }
+
+fn scope_of(w: Walkers, e: ecs.Entity) -> u64 {
+	let r = ecs_world.row(w.scopes, e)
+	return r<0 ? 0 : w.scopes.data[r]
+}
+
+// ---- places as centimetres
+
+fn place_of[T: real.Real](p: space.Three[T]) -> cave_field.CavePoint = cave_walk.place(_cm(real.steps(p.x)), _cm(real.steps(p.y)), _cm(real.steps(p.z)))
+fn _cm(steps: long) -> long = steps/65536*100+steps%65536*100/65536
+fn metres[T: real.Real](like: T, p: cave_field.CavePoint) -> space.Three[T] {
+	return space.Three { x: real.ratio(like, p.x, 100), y: real.ratio(like, p.y, 100), z: real.ratio(like, p.z, 100) }
+}
+
+// ---- orders
+
+// Where to go. `wishes`: somebody else moves them. False: not a place, body or speed.
+fn send(w: Walkers, e: ecs.Entity, to: cave_field.CavePoint, body: cave_walk.CaveWalker, finder: str, speed, most: int, wishes: bool) -> bool {
+	if !ecs_world.alive(w.entities.entities, e)||len(finder)==0||len(finder)>128||speed<1||speed>10000||most<1||most>1048576 { return false }
+	if !cave_walk.in_world(to)||!cave_ways.is_sound(body) { return false }
+	ecs_world.put(w.goals, e, Goal { at: to, finder: finder, not_before: 0, tries: 0, wait: 10, most: most, active: true })
+	ecs_world.put(w.routes, e, _route([], body, 0, 0, speed, true))
+	ecs_world.drop(w.scopes, e)
+	if wishes { ecs_world.put(w.wishes, e, _no_wish()) }
+	return true
+}
+fn _route(points: [cave_field.CavePoint], body: cave_walk.CaveWalker, revision, weather: u64, speed: int, again: bool) -> Route {
+	return Route { points: points, body: body, revision: revision, weather: weather, next: 0, speed: speed, arrived: false, again: again }
+}
+
+// The same in a region of a planet, always with wishes.
+fn send_in(w: Walkers, e: ecs.Entity, scope: u64, to: cave_field.CavePoint, body: cave_walk.CaveWalker, finder: str, speed, most: int) -> bool {
+	if scope==0||!send(w, e, to, body, finder, speed, most, true) { return false }
+	ecs_world.put(w.scopes, e, scope)
+	return true
+}
+
+fn stop(w: Walkers, e: ecs.Entity) -> bool {
+	let r = ecs_world.row(w.goals, e)
+	if r<0 { return false }
+	w.goals.data[r].active = false
+	if ecs_world.has(w.wishes, e) { ecs_world.put(w.wishes, e, _no_wish()) }
+	return true
+}
+
+// ---- finding ways
+
+struct Found {
+	asked, given, failed, missing: int
+}
+
+// At most `most` searches in a tick. `at` tells where somebody is, `cave` in which cave as it is now, `find` how to look for ways: cave_ways.find, with or
+// without a memory. `exact`: the way ends in the goal itself and not in the middle of its cell.
+fn find_ways(
+	w: Walkers, tick: long, most: int, exact: bool, cave: fn(ecs.Entity) -> cave_ways.Cave?, at: fn(ecs.Entity) -> cave_field.CavePoint?,
+	find: fn(str, cave_ways.Cave, cave_ways.Query) -> cave_ways.Way?
+) -> Found {
+	let out = Found { asked: 0, given: 0, failed: 0, missing: 0 }
+	for i in 0..len(w.goals.data) {
+		let e = w.goals.owner[i]
+		let k = ecs_world.row(w.routes, e)
+		let goal = w.goals.data[i]
+		if k<0||!goal.active||out.asked>=most { continue }
+		let route = w.routes.data[k]
+		if let c = cave(e) {
+			if c.revision!=0&&c.scope==scope_of(w, e) {
+				if _has_to_look(goal, route, c, tick) { _look(out, goal, route, c, tick, exact, at(e), find) }
+				continue
+			}
+		}
+		route.again = true
+		out.missing += 1
+	}
+	return out
+}
+
+fn _has_to_look(goal: Goal, route: Route, c: cave_ways.Cave, tick: long) -> bool {
+	if route.revision!=c.revision||route.weather!=c.weather {
+		if !route.again { goal.not_before = tick }
+		route.again = true
+	}
+	return (route.again||len(route.points)==0&&!route.arrived)&&tick>=goal.not_before
+}
+fn _later(goal: Goal, tick: long) {
+	goal.not_before = min(tick+max(1, goal.wait), _LAST)
+}
+
+fn _look(
+	out: Found, goal: Goal, route: Route, c: cave_ways.Cave, tick: long, exact: bool, at: cave_field.CavePoint?,
+	find: fn(str, cave_ways.Cave, cave_ways.Query) -> cave_ways.Way?
+) {
+	out.asked += 1
+	if let start = at {
+		if cave_walk.in_world(start)&&cave_walk.in_world(goal.at) {
+			let q = cave_ways.Query { start: start, goal: goal.at, body: route.body, revision: c.revision, most: goal.most }
+			if let points = _points(c, q, exact, find(goal.finder, c, q)) {
+				route.points = points
+				route.revision = c.revision
+				route.weather = c.weather
+				route.next = 0
+				route.arrived = false
+				route.again = false
+				goal.tries = 0
+				goal.not_before = tick
+				out.given += 1
+				return
+			}
+			out.failed += 1
+			goal.tries = min(goal.tries+1, _LAST)
+			_later(goal, tick)
+			route.again = true
+			return
+		}
+	}
+	out.missing += 1
+	route.again = true
+	_later(goal, tick)
+}
+fn _points(c: cave_ways.Cave, q: cave_ways.Query, exact: bool, found: cave_ways.Way?) -> [cave_field.CavePoint]? {
+	let way = found?
+	if way.scope!=c.scope||way.revision!=c.revision||way.weather!=c.weather||len(way.points)==0||exact&&!cave_ways.holds(c, q, way, false) { return none }
+	let points = copy(way.points)
+	if exact&&!_is_same(points[len(points)-1], q.goal) { push(points, q.goal) }
+	return len(points)<=_POINTS&&all(points, p => cave_walk.in_world(p)) ? points : none
+}
+fn _is_same(a, b: cave_field.CavePoint) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+// ---- walking here
+
+struct Walked {
+	moved, arrived, blocked, stale: int
+}
+
+// Moves each one towards the next point. `at` is none for who has no place; `may` tells whether nothing else stands in the way.
+fn walk(
+	w: Walkers, c: cave_ways.Cave, most: int, at: fn(ecs.Entity) -> cave_field.CavePoint?, may: fn(ecs.Entity, cave_field.CavePoint, cave_field.CavePoint) -> bool,
+	move: fn(ecs.Entity, cave_field.CavePoint)
+) -> Walked {
+	let out = Walked { moved: 0, arrived: 0, blocked: 0, stale: 0 }
+	var seen = 0
+	for i in 0..len(w.routes.data) {
+		let e = w.routes.owner[i]
+		if let now = at(e) {
+			seen += 1
+			let route = w.routes.data[i]
+			if seen>most||route.arrived||route.again { continue }
+			if scope_of(w, e)!=c.scope||route.revision!=c.revision||route.weather!=c.weather {
+				route.again = true
+				out.stale += 1
+			} else if route.next>=len(route.points) {
+				_arrive(out, route)
+			} else if _is_same(now, route.points[route.next])&&_is_there(c, route.body, now) {
+				_reach(out, route)
+			} else if route.speed<1 {
+				out.blocked += 1
+			} else if let next = _step(c, route, now) {
+				if may(e, now, next) {
+					move(e, next)
+					out.moved += 1
+					if _is_same(next, route.points[route.next]) { _reach(out, route) }
+				} else { _block(out, route) }
+			} else { _block(out, route) }
+		}
+	}
+	return out
+}
+fn _arrive(out: Walked, route: Route) {
+	route.arrived = true
+	out.arrived += 1
+}
+fn _reach(out: Walked, route: Route) {
+	route.next += 1
+	if route.next>=len(route.points) { _arrive(out, route) }
+}
+fn _block(out: Walked, route: Route) {
+	route.again = true
+	out.blocked += 1
+}
+fn _is_there(c: cave_ways.Cave, b: cave_walk.CaveWalker, p: cave_field.CavePoint) -> bool = cave_walk.is_there(cave_ways.walk(c, b, p), p, p)
+
+// None if the way is closed.
+fn _step(c: cave_ways.Cave, route: Route, now: cave_field.CavePoint) -> cave_field.CavePoint? {
+	let goal = route.points[route.next]
+	let w = cave_ways.walk(c, route.body, now)
+	if !cave_walk.is_there(w, now, now)||!cave_walk.is_there(w, goal, goal)||route.speed>10000 { return none }
+	let x = goal.x-now.x
+	let y = goal.y-now.y
+	let z = goal.z-now.z
+	let far = max(abs(x), max(abs(y), abs(z)))
+	let step = min(far, route.speed)
+	let next = cave_walk.place(now.x+x*step/far, now.y+y*step/far, now.z+z*step/far)
+	return cave_walk.passes(w, now, next, false) ? next : none
+}
+
+// ---- wishes for whoever moves them
+
+fn forget_wishes(w: Walkers) {
+	for i in 0..len(w.wishes.data) { w.wishes.data[i] = _no_wish() }
+}
+
+// All wishes anew, for `most` of those who have one, from another one on in each tick (`turn`). Gives how many were looked at.
+fn wish(w: Walkers, cave: fn(ecs.Entity) -> cave_ways.Cave?, at: fn(ecs.Entity) -> cave_field.CavePoint?, most: int, turn: long) -> int {
+	forget_wishes(w)
+	let n = len(w.wishes.data)
+	if n==0 { return 0 }
+	let count = min(n, most)
+	let first = int(turn%n)
+	for k in 0..count { _wish(w, (first+k)%n, cave, at) }
+	return count
+}
+fn _wish(w: Walkers, i: int, cave: fn(ecs.Entity) -> cave_ways.Cave?, at: fn(ecs.Entity) -> cave_field.CavePoint?) {
+	let e = w.wishes.owner[i]
+	let k = ecs_world.row(w.routes, e)
+	let g = ecs_world.row(w.goals, e)
+	if k<0||g>=0&&!w.goals.data[g].active { return }
+	let route = w.routes.data[k]
+	if let c = cave(e) {
+		if c.scope==scope_of(w, e)&&route.revision==c.revision&&route.weather==c.weather {
+			if route.again||route.arrived||route.speed<1||route.speed>10000 { return }
+			if route.next>=len(route.points) {
+				route.arrived = true
+				return
+			}
+			if let start = at(e) { if cave_walk.in_world(start)&&_wished(w, i, route, c, start) { return } }
+		}
+	}
+	route.again = true
+}
+// False: the way is closed.
+fn _wished(w: Walkers, i: int, route: Route, c: cave_ways.Cave, start: cave_field.CavePoint) -> bool {
+	let walk = cave_ways.walk(c, route.body, start)
+	while route.next<len(route.points) { // who is near a point goes on to the next one
+		let p = route.points[route.next]
+		if !cave_walk.in_world(p) { return false }
+		if max(abs(p.x-start.x), max(abs(p.y-start.y), abs(p.z-start.z)))>route.body.apart||!cave_walk.passes(walk, start, p, false) { break }
+		route.next += 1
+	}
+	if route.next>=len(route.points) {
+		route.arrived = true
+		return true
+	}
+	let to = route.points[route.next]
+	if !cave_walk.passes(walk, start, to, false) { return false }
+	w.wishes.data[i] = Wish {
+		to: to, dx: int(to.x-start.x), dy: int(to.y-start.y), dz: int(to.z-start.z), speed: route.speed, way: route.body.way, revision: c.revision, weather: c.weather,
+		valid: true
+	}
+	return true
+}
+
+// None as well if it is of another moment of the cave.
+fn wish_of(w: Walkers, e: ecs.Entity, c: cave_ways.Cave) -> Wish? {
+	let i = ecs_world.row(w.wishes, e)
+	let k = ecs_world.row(w.routes, e)
+	let g = ecs_world.row(w.goals, e)
+	if scope_of(w, e)!=c.scope||i<0||k<0||g>=0&&!w.goals.data[g].active { return none }
+	let o = w.wishes.data[i]
+	let route = w.routes.data[k]
+	if !o.valid||route.again||route.arrived||!_is_of(route, c.revision, c.weather)||o.revision!=c.revision||o.weather!=c.weather { return none }
+	return o
+}
+fn _is_of(route: Route, revision, weather: u64) -> bool = route.revision==revision&&route.weather==weather
+
+// Whoever moves them could not go where the wish of this moment led.
+fn was_stopped(w: Walkers, e: ecs.Entity, revision, weather: u64) -> bool {
+	let i = ecs_world.row(w.wishes, e)
+	let k = ecs_world.row(w.routes, e)
+	if i<0||k<0 { return false }
+	let o = w.wishes.data[i]
+	let route = w.routes.data[k]
+	if !o.valid||!_is_of(route, revision, weather)||o.revision!=revision||o.weather!=weather { return false }
+	route.again = true
+	w.wishes.data[i] = _no_wish()
+	return true
+}
+
+// ---- saves, as before: components caverns.route 2, caverns.route.intent 1, caverns.route.scope 1, caverns.steering.request 1
+
+fn _save_place(a: archive.Archive, p: cave_field.CavePoint) -> cave_field.CavePoint {
+	let x = archive.wide(a, p.x, 8)
+	let y = archive.wide(a, p.y, 8)
+	return cave_walk.place(x, y, archive.wide(a, p.z, 8))
+}
+fn _save_body(a: archive.Archive, b: cave_walk.CaveWalker) -> cave_walk.CaveWalker {
+	let way = int(archive.wide(a, b.way, 1))
+	let radius = archive.signed(a, b.radius, 4)
+	let high = archive.signed(a, b.high, 4)
+	let step = archive.signed(a, b.step, 4)
+	let probe = archive.signed(a, b.probe, 4)
+	let apart = archive.signed(a, b.apart, 4)
+	return cave_walk.CaveWalker { way: way, radius: radius, high: high, step: step, probe: probe, apart: apart, areas: archive.wide(a, b.areas, 4) }
+}
+fn save_route(a: archive.Archive, r: Route) {
+	r.points = archive.many(a, r.points, 24, () => _no_place(), p => _save_place(a, p))
+	if len(r.points)>_POINTS { a.ok = false }
+	r.body = _save_body(a, r.body)
+	r.revision = archive.unsigned(a, r.revision)
+	r.weather = archive.unsigned(a, r.weather)
+	let next = archive.wide(a, r.next, 4)
+	if next>len(r.points) { a.ok = false } else { r.next = int(next) }
+	r.speed = _count(a, r.speed)
+	r.arrived = archive.flag(a, r.arrived)
+	r.again = archive.flag(a, r.again)
+}
+// Of 4 bytes, but nobody has so many.
+fn _count(a: archive.Archive, v: int) -> int {
+	let n = archive.wide(a, v, 4)
+	if n>0x7fffffff { a.ok = false }
+	return a.ok ? int(n) : 0
+}
+fn save_goal(a: archive.Archive, g: Goal) {
+	g.at = _save_place(a, g.at)
+	g.finder = archive.text(a, g.finder)
+	g.not_before = archive.wide(a, g.not_before, 4)
+	g.tries = archive.wide(a, g.tries, 4)
+	g.wait = archive.wide(a, g.wait, 4)
+	g.most = _count(a, g.most)
+	g.active = archive.flag(a, g.active)
+	if len(g.finder)>128||g.wait>100000||g.most<1||g.most>1048576 { a.ok = false }
+}
+fn save_scope(a: archive.Archive, scope: u64) -> u64 {
+	let v = archive.unsigned(a, scope)
+	if v==0 { a.ok = false }
+	return v
+}
+fn save_wish(a: archive.Archive, o: Wish) {
+	o.to = _save_place(a, o.to)
+	o.dx = archive.signed(a, o.dx, 4)
+	o.dy = archive.signed(a, o.dy, 4)
+	o.dz = archive.signed(a, o.dz, 4)
+	o.speed = _count(a, o.speed)
+	o.way = int(archive.wide(a, o.way, 1))
+	o.revision = archive.unsigned(a, o.revision)
+	o.weather = archive.unsigned(a, o.weather)
+	o.valid = archive.flag(a, o.valid)
+}

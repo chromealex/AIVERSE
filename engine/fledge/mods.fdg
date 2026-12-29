@@ -711,9 +711,17 @@ fn _told(s: Mod) -> data.Node {
 	return e
 }
 
-// {"report": for people, "layers": {content path: ["=file" or "+file"]}, "logic": {module: source}}
-fn resolve(game, trust: str, always: bool, folders: [str], order: str) -> str! {
-	let p = policy(data.parse(game)?, trust)
+// What the mods of a game do to its files.
+struct ModSet {
+	report: data.Node // for people
+	active: int
+	layers: {str: [str]} // of each content path: "=file" or "+file"
+	logic: {str: str} // module: source
+}
+
+// `order`: the text of order.json of the player.
+fn mod_set(game: data.Node, trust: str, always: bool, folders: [str], order: str) -> ModSet {
+	let p = policy(game, trust)
 	let errors: [str] = []
 	let mods = _resolved(p, always, folders, choice(order), errors)
 	let o = _Overlay { layers: {}, owner: {}, patches: {}, logic: {}, author: {}, clashes: [] }
@@ -735,17 +743,23 @@ fn resolve(game, trust: str, always: bool, folders: [str], order: str) -> str! {
 	for c in o.clashes { push(clashes.items, _object(["kind", "target", "winner", "loser"], [c.kind, c.target, c.winner, c.loser])) }
 	data.put(report, "conflicts", clashes)
 	data.put(report, "errors", _list(errors))
+	return ModSet { report, active: len(filter(mods, s => s.active)), layers: o.layers, logic: o.logic }
+}
+
+// The same as text: {"report": …, "layers": {path: […]}, "logic": {module: source}}
+fn resolve(game, trust: str, always: bool, folders: [str], order: str) -> str! {
+	let set = mod_set(data.parse(game)?, trust, always, folders, order)
 	let layers = data.new_object()
-	for path in keys(o.layers) {
+	for path in keys(set.layers) {
 		push(layers.names, path)
-		push(layers.items, _list(o.layers[path]))
+		push(layers.items, _list(set.layers[path]))
 	}
 	let logic = data.new_object()
-	for module in keys(o.logic) {
+	for module in keys(set.logic) {
 		push(logic.names, module)
-		push(logic.items, data.text_of(o.logic[module]))
+		push(logic.items, data.text_of(set.logic[module]))
 	}
-	return data.write(data.Node { kind: data.OBJECT, text: "", names: ["report", "layers", "logic"], items: [report, layers, logic] })
+	return data.write(data.Node { kind: data.OBJECT, text: "", names: ["report", "layers", "logic"], items: [set.report, layers, logic] })
 }
 
 // The policy of a game for the Studio.
@@ -840,6 +854,26 @@ fn content(path: str, layers, logic: [str], own: str) -> str! {
 	return ends_with(lower(path), ".json") ? with_logic(text, logic) : text
 }
 
+// The file of the game with what the mods do to it; none if they leave it as it is. `base` opens the files of the game.
+fn read(s: ModSet, path: str, base: fn(str) -> str?) -> str? {
+	if s.active==0 { return none }
+	let file = pack_file.plain_path(path)
+	var layers: [str] = []
+	if has(s.layers, file) { layers = s.layers[file] }
+	if len(layers)==0&&(len(keys(s.logic))==0||!ends_with(lower(file), ".json")||file=="game.json") { return none }
+	var own = ""
+	if len(layers)==0||layers[0][0]!='=' {
+		if let text = base(file) { own = text } else if len(layers)==0 { return none }
+	}
+	let logic: [str] = []
+	for module in keys(s.logic) {
+		push(logic, module)
+		push(logic, s.logic[module])
+	}
+	if let text = content(file, layers, logic, own) { return text }
+	return none
+}
+
 // ---- making a mod
 
 // mod.json of a new mod for games of the same major version.
@@ -854,6 +888,10 @@ fn started(id, title, author, game, version: str) -> str! {
 	data.put(m, "permissions", data.new_list())
 	data.put(m, "files", data.new_object())
 	return data.indented(m, 2)+"\n"
+}
+
+fn started_for(id, title, author: str, game: data.Node) -> str! {
+	return started(id, title, author, data.text_in(game, "id", ""), data.text_in(game, "version", "1.0.0"))
 }
 
 // Lists the files of the folder of a mod in its mod.json; gives {"files": their number, "permissions": […], "changed": …}.

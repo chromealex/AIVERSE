@@ -39,6 +39,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_str) == FL_ALIGNOF(int64_t));
 typedef struct { fl_str *ptr; int64_t len; } fl_arr_str;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_str) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_void__str
+#define FL_TYPE_fl_fn_void__str
+typedef struct { fl_str (*fn)(void *ctx); void *ctx; } fl_fn_void__str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__str) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_fn_str__void
 #define FL_TYPE_fl_fn_str__void
 typedef struct { void (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__void;
@@ -59,7 +64,7 @@ fl_memory *nemi_tools_fdg_memory_new(int64_t bytes); /* bytes: about how much it
 fl_memory *nemi_tools_fdg_memory_use(fl_memory *m); /* calls on this thread keep what they make in m, NULL: as usual; gives what was used before */
 int32_t nemi_tools_fdg_memory_free(fl_memory *m); /* frees all that is in m, on any thread; 0 when m is in use */
 
-int32_t nemi_tool(fl_str name, fl_arr_str args, fl_fn_str__void say, fl_fn_str__void warn);
+int32_t nemi_tool(fl_str name, fl_arr_str args, fl_fn_void__str line, fl_fn_str__void say, fl_fn_str__void warn);
 
 #ifdef __cplusplus
 }

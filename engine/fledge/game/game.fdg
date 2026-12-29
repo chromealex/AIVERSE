@@ -1,3 +1,4 @@
+use compute_choice
 use game/ability_data
 use game/ai_controllers
 use game/arsenal
@@ -12,7 +13,6 @@ use game/commerce
 use game/common_components
 use game/components
 use game/composite_planner
-use game/compute_policy
 use game/computer_player
 use game/computer_player_system
 use game/computer_player_terrain
@@ -92,7 +92,7 @@ struct Core {
 	async_stats: game_core.AsyncComputeStats
 	avoidance_job: avoidance.AvoidanceJob?
 	avoidance_job_seq: u64
-	compute: compute_policy.ComputeContext
+	compute: compute_choice.Context
 	compute_device: gfx.Device?
 	gameplay_run: bool
 	generic_separation: bool
@@ -100,6 +100,7 @@ struct Core {
 	modes: modes_data.ModesRules?
 	native: native.NativeModules
 	native_filtering: bool
+	orca_async: orca_gpu_batch.OrcaGpuBatch?
 	orca_gpu: orca_gpu_batch.OrcaGpuBatch?
 	path_batch: game_core.PathBatch
 	rules: game_data.Rules?
@@ -158,7 +159,6 @@ fn destroy(g: Game, e: pools.Entity) {
 	pools.drop(g.eater, e)
 	pools.drop(g.enc_add, e)
 	pools.drop(g.enc_boss_state, e)
-	pools.drop(g.enc_cast, e)
 	pools.drop(g.enc_mob_state, e)
 	pools.drop(g.env_blizzard, e)
 	pools.drop(g.extractor, e)
@@ -478,7 +478,7 @@ fn new_game() -> Game {
 		events: [],
 		sent: [],
 		side_roster: sides.Roster { by_slot: [] },
-		core: Core { ai_kind: none, async_device: none, async_stats: game_core.new_async_compute_stats(), avoidance_job: none, avoidance_job_seq: 0, compute: compute_policy.new_compute_context(), compute_device: none, gameplay_run: false, generic_separation: false, grid: false, modes: none, native: native.new_native_modules(), native_filtering: false, orca_gpu: none, path_batch: game_core.new_path_batch(), rules: none, script: none, systems: none, triggers: none, vision_ref: false, vision_token: 0 },
+		core: Core { ai_kind: none, async_device: none, async_stats: game_core.new_async_compute_stats(), avoidance_job: none, avoidance_job_seq: 0, compute: compute_choice.Context { profiler: none, policy: none }, compute_device: none, gameplay_run: false, generic_separation: false, grid: false, modes: none, native: native.new_native_modules(), native_filtering: false, orca_async: none, orca_gpu: none, path_batch: game_core.new_path_batch(), rules: none, script: none, systems: none, triggers: none, vision_ref: false, vision_token: 0 },
 		ability_state: pools.pool(() => components.new_ability_state()),
 		advancer: pools.pool(() => components.new_advancer()),
 		altitude: pools.pool(() => mech.new_altitude()),

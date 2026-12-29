@@ -186,6 +186,7 @@ fn store(me: PathRequestQueue, k: long, version: u64, r: [vec.V3], found: bool) 
 	if me.cfg.cache_entries==0 {
 		return
 	}
+	if !has(me.cache, k) { me.cache[k] = Entry { result: [], found: false, version: 0, last_use: 0 } }
 	let e = me.cache[k]
 	e.result = r[..]
 	e.found = found

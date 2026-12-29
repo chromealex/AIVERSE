@@ -1,0 +1,362 @@
+// The history of a map on the disk, so that undo works after Studio is started again. Its steps are whole documents, bit for bit: the JSON of a map
+// rounds places and leaves layers out. A checkpoint counts only while the files of the map are those that it was made for.
+//
+// GPU-TWIN: exempt — once for a save or for opening a map.
+use digests
+use encoding
+use game_data as data
+use map_doc
+use map_edits
+use ops
+use resource_repair
+
+const _MOST: long = 268435456 // bytes on the disk
+const _STEPS = 200
+const _LABEL = 256
+const _MANY = 1000000
+const _WAY = 1024 // letters of the name of a file
+
+struct SavedSteps { undo, redo: [map_edits.MapStep] }
+
+// Where the history of a map is, in the folder of the map.
+struct HistoryPlace {
+	folder: str
+	file: str
+	lock: str
+	mark: str // is there while the map is written; a history beside it is not used
+}
+
+fn _digest(x: [u8]) -> str = str(digests.hex(digests.sha256(x), false))
+
+fn _digest_of(s: str) -> str = _digest(data.bytes_of(s))
+
+fn place(folder, name: str) -> HistoryPlace {
+	let at = folder+"/.aiverse-cache"
+	let key = at+"/map-history-"+_digest_of(name)
+	return HistoryPlace { folder: at, file: key+".json", lock: key+".lock", mark: key+".dirty" }
+}
+
+fn _budget(n: long) -> ! { if n>_MOST { fail("Map history exceeds disk budget") } }
+
+// ---- a document as JSON
+
+fn _whole(n: int) -> data.Node = ops.whole_node(n)
+
+fn _bits(x: f32) -> data.Node = ops.whole_node(long(encoding.f32_bits(f64(x))))
+
+fn _layer(x: [u8]) -> data.Node = data.text_of(str(digests.hex(x, false)))
+
+fn _signed_layer(x: [i8]) -> data.Node {
+	let out: [u8] = array(len(x), 0)
+	for i in 0..len(x) { out[i] = x[i]&255 }
+	return _layer(out)
+}
+
+fn _heights(x: [i16]) -> data.Node = _layer(map_doc.bytes_of(x))
+
+fn _list(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items }
+
+fn _object(names: str, items: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: split(names, " "), items }
+
+fn _player(p: map_doc.MapPlayer) -> data.Node {
+	let resources: [data.Node] = []
+	for i in 0..len(p.resources) { push(resources, _object("key value", [data.text_of(p.resources[i]), _bits(p.amounts[i])])) }
+	return _object("name team faction hasStart startX startZ waves startAt extra resources", [data.text_of(p.name), _whole(p.team), data.text_of(p.faction),
+		ops.truth(p.has_start), _bits(p.x), _bits(p.z), ops.truth(p.waves), p.start, p.extra, _list(resources)])
+}
+
+fn _thing(e: map_doc.MapThing) -> data.Node {
+	return _object("id type x z owner garrison amount at extra", [data.text_of(e.id), data.text_of(e.kind), _bits(e.x), _bits(e.z), _whole(e.owner),
+		_whole(e.garrison), _bits(e.amount), e.at, e.extra])
+}
+
+fn _body(b: map_doc.MapBody) -> data.Node {
+	return _object("id faceSize cells levels corners cornersFile meta terrainExtra faces detailScale detail detailFile", [data.text_of(b.id), _whole(b.size),
+		_layer(b.cells), _signed_layer(b.levels), _heights(b.corners), data.text_of(b.corners_file), b.meta, b.terrain, _list(b.faces), _whole(b.detail_scale),
+		_heights(b.detail), data.text_of(b.detail_file)])
+}
+
+fn encoded(d: map_doc.MapData) -> data.Node {
+	let regions: [data.Node] = []
+	for i in 0..len(d.region_names) { push(regions, _list([_whole(d.region_letters[i]), data.text_of(d.region_names[i])])) }
+	let roads: [data.Node] = []
+	for i in 0..len(d.roads)/2 { push(roads, _object("a b", [_whole(d.roads[2*i]), _whole(d.roads[2*i+1])])) }
+	return _object("worldSpace name w h roadsOnly cells levels heights corners cornersFile detailScale detail detailSplat detailFile fieldRes fieldAmt regions "+
+		"extra worldExtra fieldResources regionNames players entities roads bodies", [ops.truth(d.is_scene), data.text_of(d.name), _whole(d.w), _whole(d.h),
+			ops.truth(d.roads_only), _layer(d.cells), _signed_layer(d.levels), _heights(d.heights), _heights(d.corners), data.text_of(d.corners_file),
+			_whole(d.detail_scale), _heights(d.detail), _layer(d.splat), data.text_of(d.detail_file), _signed_layer(d.field_kinds), _layer(d.field_amounts),
+			_layer(d.regions), d.extra, d.world, ops.words(d.resources), _list(regions), _list(map(d.players, p => _player(p))), _list(map(d.things, e => _thing(e))),
+			_list(roads), _list(map(d.bodies, b => _body(b)))])
+}
+
+// ---- and back
+
+fn _int(at: data.Node, name: str) -> int! {
+	let x = data.member(at, name)
+	let n = ops.whole_of(x, 0)
+	if x.kind!=data.NUMBER||n<-2147483648||n>2147483647 { fail("Invalid map history integer") }
+	return int(n)
+}
+
+fn _float(at: data.Node, name: str) -> f32! {
+	let x = data.member(at, name)
+	let n = ops.whole_of(x, -1)
+	if n<0||n>4294967295 { fail("Invalid map history float") }
+	let value = encoding.f32_from_bits(u64(n))
+	if !(abs(value)<=3.5e38) { fail("Non-finite map history value") }
+	return f32(value)
+}
+
+fn _text(at: data.Node, name: str) -> str! {
+	let x = data.member(at, name)
+	if x.kind!=data.TEXT { fail("Invalid map history string") }
+	return x.text
+}
+
+fn _is_on(at: data.Node, name: str) -> bool {
+	let x = data.member(at, name)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+fn _extra(at: data.Node, name: str) -> data.Node! {
+	let x = data.member(at, name)
+	if x.kind!=data.OBJECT { fail("Invalid map history object") }
+	return x
+}
+
+fn _items(at: data.Node, name: str, most: int) -> [data.Node]! {
+	let x = data.member(at, name)
+	if x.kind!=data.LIST||len(x.items)>most { fail("Invalid map history array") }
+	return x.items
+}
+
+fn _objects(at: data.Node, name: str, most: int) -> [data.Node]! {
+	let out = _items(at, name, most)?
+	for x in out { if x.kind!=data.OBJECT { fail("Invalid map history object") } }
+	return out
+}
+
+// `size`: bytes of an item.
+fn _bytes(at: data.Node, name: str, size: int) -> [u8]! {
+	let x = data.member(at, name)
+	if x.kind!=data.TEXT { fail("Invalid map history layer") }
+	if len(x.text)>_MOST||len(x.text)%(2*size)!=0 { fail("Invalid map history layer length") }
+	if let out = resource_repair.layer(x.text) { return data.bytes_of(out) }
+	fail("Invalid map history binary data")
+}
+
+fn _signed(at: data.Node, name: str) -> [i8]! {
+	let x = _bytes(at, name, 1)?
+	let out: [i8] = array(len(x), 0)
+	for i in 0..len(x) { out[i] = x[i]>127 ? x[i]-256 : x[i] }
+	return out
+}
+
+fn _heights_in(at: data.Node, name: str) -> [i16]! = map_doc.heights_of(_bytes(at, name, 2)?)
+
+// The name of a file beside the map, which has to stay below the folder of the project.
+fn _file(at: data.Node, name: str) -> str! {
+	let file = _text(at, name)?
+	if file=="" { return file }
+	if len(file)>_WAY||file[0]=='/'||contains(file, "\\")||contains(file, ":") { fail("Unsafe map history sidecar path") }
+	for part in split(file, "/") { if part=="."||part==".." { fail("Unsafe map history sidecar segment") } }
+	if file[len(file)-1]=='/' { fail("Unsafe map history sidecar segment") }
+	return file
+}
+
+fn _check_detail(w, h, scale, heights, weights, faces: int) -> ! {
+	if scale<0||scale>16 { fail("Invalid map history detail scale") }
+	if heights==0 {
+		if weights>0 { fail("Invalid map history splat") }
+		return
+	}
+	let n = long(faces)*(w*scale+1)*(h*scale+1)
+	if scale==0||heights!=n||weights>0&&weights!=4*n { fail("Invalid map history detail shape") }
+}
+
+fn _player_of(x: data.Node) -> map_doc.MapPlayer! {
+	let resources: [str] = []
+	let amounts: [f32] = []
+	for r in _items(x, "resources", 4096)? {
+		push(resources, _text(r, "key")?)
+		push(amounts, _float(r, "value")?)
+	}
+	return map_doc.MapPlayer {
+		name: _text(x, "name")?, team: _int(x, "team")?, faction: _text(x, "faction")?, has_start: _is_on(x, "hasStart"), x: _float(x, "startX")?, z: _float(x, "startZ")?,
+		start: data.member(x, "startAt"), waves: _is_on(x, "waves"), resources, amounts, extra: _extra(x, "extra")?
+	}
+}
+
+fn _thing_of(x: data.Node) -> map_doc.MapThing! {
+	return map_doc.MapThing {
+		id: _text(x, "id")?, kind: _text(x, "type")?, x: _float(x, "x")?, z: _float(x, "z")?, owner: _int(x, "owner")?, garrison: _int(x, "garrison")?,
+		amount: _float(x, "amount")?, at: data.member(x, "at"), extra: _extra(x, "extra")?
+	}
+}
+
+fn _body_of(x: data.Node) -> map_doc.MapBody! {
+	let side = _int(x, "faceSize")?
+	if side<0||side>512 { fail("Invalid map history body size") }
+	let b = map_doc.MapBody {
+		id: _text(x, "id")?, size: side, cells: _bytes(x, "cells", 1)?, levels: _signed(x, "levels")?, corners: _heights_in(x, "corners")?, corners_file: _file(x, "cornersFile")?,
+		meta: _extra(x, "meta")?, terrain: _extra(x, "terrainExtra")?, faces: _objects(x, "faces", 6)?, detail_scale: _int(x, "detailScale")?,
+		detail: _heights_in(x, "detail")?, detail_file: _file(x, "detailFile")?
+	}
+	let n = 6*side*side
+	let corners = side>0 ? 6*(side+1)*(side+1) : 0
+	if len(b.cells)!=n||len(b.levels)!=n||len(b.corners)!=corners||side>0&&len(b.faces)!=6 { fail("Invalid map history body layers") }
+	_check_detail(side, side, b.detail_scale, len(b.detail), 0, 6)?
+	return b
+}
+
+fn decoded(j: data.Node) -> map_doc.MapData! {
+	if j.kind!=data.OBJECT { fail("Invalid map history object") }
+	let w = _int(j, "w")?
+	let h = _int(j, "h")?
+	if w<1||h<1||w>map_doc.MOST||h>map_doc.MOST { fail("Invalid map history dimensions") }
+	let d = map_doc.MapData {
+		is_scene: _is_on(j, "worldSpace"), name: _text(j, "name")?, w, h, roads_only: _is_on(j, "roadsOnly"), cells: _bytes(j, "cells", 1)?, levels: _signed(j, "levels")?,
+		heights: _heights_in(j, "heights")?, corners: _heights_in(j, "corners")?, corners_file: _file(j, "cornersFile")?, detail_scale: _int(j, "detailScale")?,
+		detail: _heights_in(j, "detail")?, splat: _bytes(j, "detailSplat", 1)?, detail_file: _file(j, "detailFile")?, resources: [], field_kinds: _signed(j, "fieldRes")?,
+		field_amounts: _bytes(j, "fieldAmt", 1)?, regions: _bytes(j, "regions", 1)?, region_letters: [], region_names: [], players: [], things: [], roads: [],
+		bodies: [], world: _extra(j, "worldExtra")?, extra: _extra(j, "extra")?
+	}
+	let corners = len(d.corners)
+	for n in [len(d.cells), len(d.levels), len(d.heights), len(d.field_kinds), len(d.field_amounts), len(d.regions)] {
+		if n!=w*h&&!(d.is_scene&&n==0) { fail("Invalid map history grid shape") }
+	}
+	if corners>0&&corners!=(w+1)*(h+1) { fail("Invalid map history grid shape") }
+	_check_detail(w, h, d.detail_scale, len(d.detail), len(d.splat), 1)?
+	for x in _items(j, "fieldResources", 128)? {
+		if x.kind!=data.TEXT { fail("Invalid resource") }
+		push(d.resources, x.text)
+	}
+	_read_regions(d, _items(j, "regionNames", 256)?)?
+	for x in _objects(j, "players", 4096)? { push(d.players, _player_of(x)?) }
+	for x in _objects(j, "entities", _MANY)? { push(d.things, _thing_of(x)?) }
+	for x in _items(j, "roads", _MANY)? {
+		let a = _int(x, "a")?
+		let b = _int(x, "b")?
+		let n = len(d.things)
+		if a<0||b<0||a>=n||b>=n||a==b { fail("Invalid map history road") }
+		push(d.roads, a)
+		push(d.roads, b)
+	}
+	for x in _objects(j, "bodies", 128)? { push(d.bodies, _body_of(x)?) }
+	return d
+}
+
+fn _read_regions(d: map_doc.MapData, list: [data.Node]) -> ! {
+	for x in list {
+		if x.kind!=data.LIST||len(x.items)!=2||x.items[1].kind!=data.TEXT { fail("Invalid region name") }
+		let letter = ops.whole_of(x.items[0], -1)
+		if letter<0||letter>255 { fail("Invalid region name") }
+		let before = len(d.region_names)
+		map_doc.name_region(d, int(letter), x.items[1].text)
+		if len(d.region_names)==before { fail("Duplicate region") }
+	}
+}
+
+// ---- what the history belongs to
+
+// All files of the map: their paths from its folder and the digests of their bytes, in the order of the paths.
+fn mark_of_files(paths, hashes: [str]) -> str {
+	let rows: [data.Node] = []
+	for i in 0..len(paths) { push(rows, _object("path sha256", [data.text_of(paths[i]), data.text_of(hashes[i])])) }
+	return _digest_of(data.write(_list(rows)))
+}
+
+// The mark of the first version: the file of the map and the document read from it.
+fn mark_of_map(file: [u8], d: map_doc.MapData) -> str! {
+	let state = data.write(encoded(d))
+	_budget(len(state))?
+	return _digest_of(_digest(file)+_digest_of(state))
+}
+
+// ---- the file
+
+fn _steps(list: [map_edits.MapStep], before: long) -> data.Node! {
+	var size = before
+	let rows: [data.Node] = []
+	for s in list {
+		let text = data.write(encoded(s.map))
+		size += len(text)
+		if size>_MOST { fail("Map history snapshot budget exceeded") }
+		push(rows, _object("label snapshot", [data.text_of(s.label), data.text_of(text)]))
+	}
+	return _list(rows)
+}
+
+fn _size(steps: data.Node) -> long {
+	var n: long = 0
+	for x in steps.items { n += len(x.items[1].text) }
+	return n
+}
+
+// `version` 1 with the mark of a map, 2 with that of its files.
+fn checkpoint(m: map_edits.MapDoc, version: int, mark: str) -> str! {
+	if len(m.before)>0 { fail("Cannot persist active compound edit") }
+	if version==2&&len(m.undo)+len(m.redo)>_STEPS { fail("Map history step limit") }
+	let undo = _steps(m.undo, 0)?
+	let payload = data.write(_object("baseline undo redo", [data.text_of(mark), undo, _steps(m.redo, _size(undo))?]))
+	_budget(len(payload))?
+	let out = data.write(_object("version sha256 payload", [_whole(version), data.text_of(_digest_of(payload)), data.text_of(payload)]))
+	_budget(len(out))?
+	return out
+}
+
+fn _read_steps(body: data.Node, name: str, before: long) -> [map_edits.MapStep]! {
+	var size = before
+	let out: [map_edits.MapStep] = []
+	for x in _items(body, name, _STEPS)? {
+		let text = _text(x, "snapshot")?
+		let label = _text(x, "label")?
+		size += len(text)
+		if size>_MOST||len(label)>_LABEL { fail("Map history snapshot budget exceeded") }
+		push(out, map_edits.MapStep { map: decoded(data.parse(text)?)?, id: 0, label })
+	}
+	return out
+}
+
+// Steps of the file, if its mark is that which `mark` gives for its version.
+fn restored(text: str, mark: fn(int) -> str!) -> SavedSteps! {
+	let file = data.parse(text)?
+	let payload = data.text_in(file, "payload", "")
+	let version = ops.whole_of(data.member(file, "version"), 0)
+	if version!=1&&version!=2||_digest_of(payload)!=data.text_in(file, "sha256", "") { fail("Map history checksum mismatch") }
+	let body = data.parse(payload)?
+	if data.text_in(body, "baseline", "")!=mark(int(version))? { fail("Saved map or terrain sidecars changed; history unavailable") }
+	if len(_items(body, "undo", _STEPS)?)+len(_items(body, "redo", _STEPS)?)>_STEPS { fail("Map history step limit") }
+	let undo = _read_steps(body, "undo", 0)?
+	var size: long = 0
+	for x in data.member(body, "undo").items { size += len(data.text_in(x, "snapshot", "")) }
+	return SavedSteps { undo, redo: _read_steps(body, "redo", size)? }
+}
+
+// The steps become those of `m`, with ids of their own.
+fn take(m: map_edits.MapDoc, saved: SavedSteps) {
+	m.undo = saved.undo
+	m.redo = saved.redo
+	for s in m.undo {
+		m.last += 1
+		s.id = m.last
+	}
+	for s in m.redo {
+		m.last += 1
+		s.id = m.last
+	}
+}
+
+test "steps come back bit for bit" {
+	let m = map_edits.new_map(8, 8)
+	map_edits.begin(m)
+	map_edits.raise(m, 2, 2, 2, -5)
+	map_edits.set_label(m, m.last, "low")
+	map_edits.resize(m, 9, 12)
+	map_edits.undo(m)?
+	let text = checkpoint(m, 2, "x")?
+	let again = map_edits.opened(map_doc.copied(m.map), "")
+	take(again, restored(text, _ => "x")?)
+	assert(checkpoint(again, 2, "x")?==text&&len(again.undo)==1&&again.undo[0].label=="low"&&again.redo[0].map.h==12)
+	if let _ = restored(text, _ => "y") { assert(false) }
+}

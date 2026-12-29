@@ -2923,36 +2923,43 @@ fn tr_people(g: game.Game, st: TrafficStore, foci: [vec.V2]) {
 		}
 		if p.state==PedState.Pause {
 			if person_pinned(g, st, p) {
-				break
-			}
-			if g.tick<p.until {
-				break
-			}
-			if p.citizen>=0&&p.citizen>=len(st.citizens) {
-				p.citizen = -1
-			}
-			if p.citizen>=0&&!p.panic {
-				// on his way to an address: the next stretch, the bus stop, the door
-				if !traffic_commute.tr_citizen_step(g, st, p, pos) {
-					break
+			} else {
+				if g.tick<p.until {
+				} else {
+					if p.citizen>=0&&p.citizen>=len(st.citizens) {
+						p.citizen = -1
+					}
+					if p.citizen>=0&&!p.panic {
+						// on his way to an address: the next stretch, the bus stop, the door
+						if !traffic_commute.tr_citizen_step(g, st, p, pos) {
+						} else {
+							if traffic_strip_at(t, p.path[0])>=0&&!traffic_walk_allowed(g, traffic_strip_at(t, p.path[0])) {
+								p.state = PedState.Wait
+							} else {
+								// starts at the kerb
+								tr_start_leg(g, p)
+							}
+						}
+					} else {
+						if !tr_new_walk(g, p, [], -1) {
+							p.until = g.tick+(outside.simulation_tick_rate(g)*2&4294967295)
+						} else {
+							if traffic_strip_at(t, p.path[0])>=0&&!traffic_walk_allowed(g, traffic_strip_at(t, p.path[0])) {
+								p.state = PedState.Wait
+							} else {
+								tr_start_leg(g, p)
+							}
+						}
+					}
 				}
-			} else if !tr_new_walk(g, p, [], -1) {
-				p.until = g.tick+(outside.simulation_tick_rate(g)*2&4294967295)
-				break
 			}
-			if traffic_strip_at(t, p.path[0])>=0&&!traffic_walk_allowed(g, traffic_strip_at(t, p.path[0])) {
-				p.state = PedState.Wait
-				break
-			}
-			// starts at the kerb
-			tr_start_leg(g, p)
 		} else if p.state==PedState.Wait {
 			if p.idx>=len(p.path) {
 				p.state = PedState.Pause
-				break
-			}
-			if p.panic||traffic_walk_allowed(g, traffic_strip_at(t, p.path[p.idx])) {
-				tr_start_leg(g, p)
+			} else {
+				if p.panic||traffic_walk_allowed(g, traffic_strip_at(t, p.path[p.idx])) {
+					tr_start_leg(g, p)
+				}
 			}
 		} else if p.state==PedState.Walk {
 			// someone else gave it orders (a script, the computer player): the walk is over
