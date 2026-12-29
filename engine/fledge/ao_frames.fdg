@@ -49,6 +49,10 @@ fn _empty() -> AoLook {
 	return AoLook { places: b, ranges: b, rays: b, found: b, out: b, count: 0, each: 0, bytes: 0, fence: 0, broken: false }
 }
 
+fn looks(g: gpu.Gpu, kernel: fn(int) -> int) -> Looks {
+	return Looks { g, kernel, s: [AoLookState { slot: -1, busy: false, broken: false, encoded: false }], kernels: array(KERNELS, 0), rooms: array(3, _empty()) }
+}
+
 fn _drop(o: Looks, i: int) {
 	let r = o.rooms[i]
 	for b in [r.places, r.ranges, r.rays, r.found, r.out] { scratch.drop_buffer(o.g, b) }
@@ -302,3 +306,8 @@ fn drop_moved(g: gpu.Gpu, kernels: [u32], m: [AoMoved]) {
 	for i in 0..len(m) { _drop_moved(g, m, i) }
 	drop_kernels(g, kernels)
 }
+
+// Three rooms with nothing in them.
+fn no_moved() -> [AoMoved] = array(3, AoMoved { table: build.no_buffer(), places: build.no_buffer(), fence: 0, bytes: 0, broken: false })
+
+fn moved_bytes(m: [AoMoved]) -> long = _moved_bytes(m)

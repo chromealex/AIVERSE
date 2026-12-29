@@ -67,7 +67,7 @@ fn look(d: Dice, count, pictures: int, lively: bool) -> drawn_model.Look {
 	if lively&&chance(d, 12) {
 		let which = below(d, 3)
 		let kinds = [drawn_model.GraphKind.Other, drawn_model.GraphKind.Wind, drawn_model.GraphKind.Canopy]
-		l.graph = drawn_model.Graph { kind: kinds[which], quality: which==0 ? below(d, 3) : 0, moves: which!=0||chance(d, 40), pictures: 0, linear: 0, paged: false, scatters: false }
+		l.graph = drawn_model.Graph { kind: kinds[which], quality: which==0 ? below(d, 3) : 0, moves: which!=0||chance(d, 40), pictures: 0, linear: 0, paged: false, scatters: false, code: none }
 	}
 	if lively&&chance(d, 12) {
 		l.grains = drawn_model.Grains { material: below(d, count), seed: u32(below(d, 100000)), part: 0.25+f32(below(d, 4))*0.25,
@@ -100,6 +100,8 @@ fn _measure(m: drawn_model.Mesh) {
 		m.high = max(m.high, p.high)
 	}
 }
+
+fn empty_mesh() -> drawn_model.Mesh = _mesh()
 
 fn _mesh() -> drawn_model.Mesh {
 	return drawn_model.Mesh { parts: [], shadow: _none(), batches: [], simpler: [], low: vec3(0.0), high: vec3(0.0), bends: false }
@@ -512,7 +514,7 @@ fn _card(d: Dice) -> drawn_model.Draw {
 	m.rest = [place(d, 1.0)]
 	m.order = [0]
 	m.looks = [plain_look(), plain_look()]
-	m.looks[chance(d, 80) ? 0 : 1].graph = drawn_model.Graph { kind: drawn_model.GraphKind.Canopy, quality: 0, moves: true, pictures: 0, linear: 0, paged: false, scatters: false }
+	m.looks[chance(d, 80) ? 0 : 1].graph = drawn_model.Graph { kind: drawn_model.GraphKind.Canopy, quality: 0, moves: true, pictures: 0, linear: 0, paged: false, scatters: false, code: none }
 	m.rules = []
 	m.sight = none
 	m.pool = false
@@ -833,9 +835,9 @@ test "a mask cuts the shadow as it cuts the colour" {
 	l.cutoff = 0.0/0.0
 	assert !model_moves.cuts_alike(l)
 	l.cutoff = 0.5
-	l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Wind, quality: 0, moves: true, pictures: 0, linear: 0, paged: false, scatters: false }
+	l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Wind, quality: 0, moves: true, pictures: 0, linear: 0, paged: false, scatters: false, code: none }
 	assert model_moves.cuts_alike(l)
-	l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Field, quality: 0, moves: true, pictures: 0, linear: 0, paged: false, scatters: false }
+	l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Field, quality: 0, moves: true, pictures: 0, linear: 0, paged: false, scatters: false, code: none }
 	assert !model_moves.cuts_alike(l)
 }
 
@@ -929,7 +931,7 @@ fn full_look(d: Dice) -> drawn_model.Look {
 	for _ in 0..4 { push(l.graph_pictures, below(d, 11)-1) }
 	if chance(d, 40) {
 		l.graph = drawn_model.Graph { kind: drawn_model.GraphKind.Other, quality: 0, moves: false, pictures: below(d, 5), linear: below(d, 16), paged: chance(d, 30),
-			scatters: chance(d, 40) }
+			scatters: chance(d, 40), code: none }
 	}
 	return l
 }

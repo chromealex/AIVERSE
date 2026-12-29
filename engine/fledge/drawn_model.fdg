@@ -26,6 +26,15 @@ enum Light { Real, Plain, Skin, Eye, Hair, Cloth } // render::ShadingModel
 // Wind: the parts of a rig, the last three show it to who edits it. The ones after Canopy: grass and leaves of land far away.
 enum GraphKind { Other, Wind, Canopy, Spatial, Field, WindParts, WindDepth, WindWeight }
 
+// The text of its program: statements for a shader, in both languages.
+struct Code {
+	id: u64 // equal programs have the same one
+	gl, metal: str
+	point_gl, point_metal: str // for the vertices
+	functions_gl, functions_metal: str // that the statements call
+	gives: {str: str} // what comes out, by name: "color", "normal", "vertexOffset", ...
+}
+
 struct Graph {
 	kind: GraphKind
 	quality: int // the least one that it is used with
@@ -34,6 +43,7 @@ struct Graph {
 	linear: int // bits: the pictures that have to be linear light
 	paged: bool // reads a picture that comes in pages
 	scatters: bool // gives numbers of light inside the material
+	code: Code?
 }
 
 // Grains of another material of the model among those of this one.
@@ -306,9 +316,14 @@ fn _same_make(a, b: Look) -> bool {
 		a.scatter_deep==b.scatter_deep&&_same2(a.human, b.human)&&same4(a.eye, b.eye)&&_same_block(a.block, b.block)
 }
 
+fn code_id(g: Graph) -> u64 {
+	if let c = g.code { return c.id }
+	return 0
+}
+
 fn _same_graph(a, b: Graph?) -> bool {
 	if let x = a {
-		if let y = b { return x.kind==y.kind&&x.quality==y.quality&&x.moves==y.moves&&x.pictures==y.pictures&&x.linear==y.linear&&x.paged==y.paged&&x.scatters==y.scatters }
+		if let y = b { return x.kind==y.kind&&x.quality==y.quality&&x.moves==y.moves&&x.pictures==y.pictures&&x.linear==y.linear&&x.paged==y.paged&&x.scatters==y.scatters&&code_id(x)==code_id(y) }
 		return false
 	}
 	return b==none
@@ -353,7 +368,7 @@ fn copied(l: Look) -> Look {
 		falloff: b.falloff, wrap: b.wrap, thin: b.thin, tint: b.tint, thickness: b.thickness, picture: b.picture, channel: b.channel,
 		forward: b.forward, bends: b.bends, lamps: b.lamps, ambient: b.ambient, occluded: b.occluded }
 	var graph: Graph? = none
-	if let g = l.graph { graph = Graph { kind: g.kind, quality: g.quality, moves: g.moves, pictures: g.pictures, linear: g.linear, paged: g.paged, scatters: g.scatters } }
+	if let g = l.graph { graph = Graph { kind: g.kind, quality: g.quality, moves: g.moves, pictures: g.pictures, linear: g.linear, paged: g.paged, scatters: g.scatters, code: g.code } }
 	var grains: Grains? = none
 	if let g = l.grains { grains = Grains { material: g.material, seed: g.seed, part: g.part, cell: g.cell, by_alpha: g.by_alpha } }
 	return Look { light: l.light, graph: graph, pinned: l.pinned, colour: l.colour, metal: l.metal, rough: l.rough, bumps: l.bumps,

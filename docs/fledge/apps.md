@@ -122,6 +122,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
+| Files of a map (`load`, `save` of `core/MapDoc.cpp`, the rest of `core/MapHistoryPersistence.cpp`) | `map_files.fdg`, `safe_files.fdg` | Moved but for the lock and `fs.sync`, waits for the switch |
 | An open project and its history (`core/ProjectHistory.h`, `ProjectHistoryPersistence.cpp`, `Project` of `core/Workspace.cpp`) | `open_project.fdg`, `project_history.fdg` | Moved, waits for the switch: no C++ calls it |
 | History of a map between two runs (`core/MapHistoryPersistence.cpp`) | `map_history.fdg` | Moved, waits for the switch: no C++ calls it |
 | Document of a map and its edits (`core/MapDoc.cpp` without checks and saving, `core/MapDocPlanet.cpp` without checks) | `map_doc.fdg`, `map_edits.fdg` | Moved, waits for the switch: no C++ calls it |
@@ -252,3 +253,12 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/scene/PrefabStaticInspector.h`: `scene_configs.fdg`
 - `engine/scene/PrefabStaticSceneBinding.h`: `scene_configs.fdg`
 - `engine/sim/PrefabStaticCatalog.h`: `scene_configs.fdg`
+- `apps/client/MarkupView.h`: `markup_window.fdg` (`near`, `draw_near`, `pull`)
+- `engine/toolkit/RuntimeBuildingGenerator.h`: `building_shop.fdg`
+- `engine/toolkit/CachedRuntimeBuildingGenerator.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingCpuCache.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingInstances.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingSurfaceCache.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingStreamPolicy.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingRouteExecutor.h`: `building_walk.fdg`
+- `engine/toolkit/fledge/BuildingWays.cpp`: `building_walk.fdg`

@@ -90,18 +90,19 @@ bool GiGpuSmallScene::setPackedGeometry(const GiGpuBvh& bvh, uint64_t revision) 
         bvh.nodes.size() > 2 * kMaxTriangles + 4096 || !giValidateGpuBvh(bvh).valid)
         return false;
     const GiHeld held{int32_t(triBuffer_.id), int32_t(nodeBuffer_.id), int32_t(triCapacity_), int32_t(nodeCapacity_)};
-    const bool sure = geometryUploadValid_;
-    geometryUploadValid_ = false;   // until all has been sent the card may hold a part of it
     gfx::DeviceDoor door{*dev_};
     const ThreadMemory memory;
-    const GiSent sent = nemi_fdg_gi_send(door.door(), held, sure, wordsOf(lastTriangles_), wordsOf(lastNodes_), wordsOf(bvh.triangles), wordsOf(bvh.nodes));
+    const GiSent sent = nemi_fdg_gi_send(door.door(), held, geometryUploadValid_, wordsOf(lastTriangles_), wordsOf(lastNodes_), wordsOf(bvh.triangles), wordsOf(bvh.nodes));
     gfx::BufferHandle triangles{uint32_t(sent.now.tris)}, nodes{uint32_t(sent.now.nodes)};
     if (sent.ok) {   // the old ones go when the card has finished with them
         if (triangles.valid()) std::swap(triangles, triBuffer_);
         if (nodes.valid()) std::swap(nodes, nodeBuffer_);
     }
     retireBuffer(triangles), retireBuffer(nodes);
-    if (!sent.ok) return false;
+    if (!sent.ok) {
+        geometryUploadValid_ = geometryUploadValid_ && !sent.begun;   // the card may hold a part of it
+        return false;
+    }
     triCapacity_ = size_t(sent.now.tri_room), nodeCapacity_ = size_t(sent.now.node_room);
     lastTriangles_ = bvh.triangles, lastNodes_ = bvh.nodes;
     triangleCount_ = bvh.triangles.size(), nodeCount_ = bvh.nodes.size();
