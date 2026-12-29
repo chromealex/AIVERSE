@@ -1,0 +1,668 @@
+// The figures that are seen, as components of a world of their own: what a figure plays, what lies over that, how often its pose is made, and the plan
+// that gives the work to all processors (engine/animation/EcsAnimationSystems.h, MotionWeaveScheduler.h). Nothing here is part of the simulation; a game
+// says each frame what its figures wish and shows what comes out.
+use anim_face as faces
+use anim_graph as ag
+use anim_montage as montages
+use anim_play as ap
+use anim_rig as rigs
+use anim_wishes as hopes
+use clip_rules
+use ecs
+use ecs_world
+use graph as g
+use math
+use pose
+use pose_change
+use skeleton as sk
+use work_shares
+
+struct Asset {
+	skeleton: sk.Skeleton?
+	graph: ag.Graph?
+	game: ecs.Entity // whom it shows
+}
+
+struct Player {
+	playing: ag.Playing?
+	restart: bool
+	pending: ag.Snapshot? // clocks that the next graph takes over, once
+	tries, taken, declined: long // of such clocks
+	published: long // graphs so far; they are told apart by it
+}
+
+struct Shown {
+	local: pose.Pose
+	places: [mat4]
+	valid: bool
+}
+
+struct Told {
+	marks: [ag.Told] // of the last step
+}
+
+struct Slots {
+	players: [montages.Player]
+	told: [ap.ToldMark]
+}
+
+// The bones as physics has them.
+struct Physical {
+	local: pose.Pose
+	parts: [f32] // of each bone, or empty
+	weight: f32
+	enabled: bool
+}
+
+// After physics: give its last pose, switch it off and ask here.
+struct Recovery {
+	from: pose.Pose // empty: the pose of now
+	seconds: f32
+	asked: bool
+	left: [f32]
+	time, all: f32
+}
+
+struct FaceLayer {
+	face: faces.Face?
+	controls: hopes.Wishes
+	now: faces.FaceNow
+	weight: f32
+	enabled: bool
+}
+
+struct Phase {
+	part: f32 // where all clips go on, 0 to 1; -1: nothing is asked
+}
+
+struct Budget {
+	interval, elapsed: f32
+	visible: bool
+}
+
+struct Status {
+	state, fault: str
+	healthy: bool
+	updates, evaluations: long
+}
+
+struct Hint {
+	times: f32 // how much more work it is than its graph looks
+	alone: bool // asks things that only the thread of the host may ask
+}
+
+// Said by the camera.
+struct Matters {
+	pixels: f32 // about how high it is on the screen
+	importance: f32
+	visible, always: bool
+}
+
+struct Stage {
+	world: ecs_world.World
+	assets: ecs_world.Pool[Asset]
+	wishes: ecs_world.Pool[hopes.Wishes]
+	players: ecs_world.Pool[Player]
+	shown: ecs_world.Pool[Shown]
+	told: ecs_world.Pool[Told]
+	slots: ecs_world.Pool[Slots]
+	physical: ecs_world.Pool[Physical]
+	recoveries: ecs_world.Pool[Recovery]
+	faces: ecs_world.Pool[FaceLayer]
+	phases: ecs_world.Pool[Phase]
+	budgets: ecs_world.Pool[Budget]
+	status: ecs_world.Pool[Status]
+	hints: ecs_world.Pool[Hint]
+	matters: ecs_world.Pool[Matters]
+}
+
+fn stage() -> Stage {
+	let w = ecs_world.world()
+	return Stage { world: w, assets: ecs_world.member(w), wishes: ecs_world.member(w), players: ecs_world.member(w), shown: ecs_world.member(w), told: ecs_world.member(w),
+		slots: ecs_world.member(w), physical: ecs_world.member(w), recoveries: ecs_world.member(w), faces: ecs_world.member(w), phases: ecs_world.member(w),
+		budgets: ecs_world.member(w), status: ecs_world.member(w), hints: ecs_world.member(w), matters: ecs_world.member(w) }
+}
+
+fn player() -> Player = Player { playing: none, restart: false, pending: none, tries: 0, taken: 0, declined: 0, published: 0 }
+
+fn shown() -> Shown = Shown { local: sk.empty(), places: [], valid: false }
+
+fn recovery() -> Recovery = Recovery { from: sk.empty(), seconds: 0.3, asked: false, left: [], time: 0.0, all: 0.0 }
+
+fn face_layer(f: faces.Face?) -> FaceLayer = FaceLayer { face: f, controls: hopes.none_yet(), now: faces.now(), weight: 1.0, enabled: true }
+
+fn budget() -> Budget = Budget { interval: 0.0, elapsed: 0.0, visible: true }
+
+fn status() -> Status = Status { state: "", fault: "", healthy: true, updates: 0, evaluations: 0 }
+
+// A figure that plays a graph. What else it has is put into the pools.
+fn figure(s: Stage, graph: ag.Graph, game: ecs.Entity) -> ecs.Entity {
+	let e = ecs_world.create(s.world.entities)
+	let _ = ecs_world.put(s.assets, e, Asset { skeleton: graph.skeleton, graph: graph, game: game })
+	ecs_world.put(s.wishes, e, hopes.none_yet())
+	ecs_world.put(s.players, e, player())
+	ecs_world.put(s.shown, e, shown())
+	ecs_world.put(s.budgets, e, budget())
+	ecs_world.put(s.status, e, status())
+	return e
+}
+
+fn of[T](p: ecs_world.Pool[T], e: ecs.Entity) -> T? {
+	let r = ecs_world.row(p, e)
+	return r<0 ? none : p.data[r]
+}
+
+const _MOST_SLOTS = 8
+
+// In the slot of this montage; one that plays there ends.
+fn play_slot(s: Slots, m: montages.Montage) -> bool {
+	for p in s.players {
+		if montages.slot(p)==m.slot { return montages.play(p, m, 0, 1.0) }
+	}
+	if len(s.players)>=_MOST_SLOTS { return false }
+	let p = montages.player()
+	if !montages.play(p, m, 0, 1.0) { return false }
+	push(s.players, p)
+	return true
+}
+
+fn fits(a: Asset) -> bool {
+	if let s = a.skeleton { if let x = a.graph { return x.skeleton.id==s.id } }
+	return false
+}
+
+fn is_graph(a: Asset, id: u64) -> bool {
+	if let x = a.graph { return x.id==id }
+	return false
+}
+
+// The clocks of a player that may go over to another graph: it plays the graph that it should, and is well.
+fn kept_clocks(a: Asset, p: Player) -> ag.Snapshot? {
+	if p.restart||a.graph==none { return none }
+	if let x = p.playing {
+		if !x.healthy||!is_graph(a, x.graph.id) { return none }
+		let now = ag.snapshot(x)
+		return now.state=="" ? none : now
+	}
+	return none
+}
+
+// What was made of the graph before is not shown any more.
+fn forget_shown(s: Stage, e: ecs.Entity) {
+	if let x = of(s.shown, e) { x.valid = false }
+	if let x = of(s.slots, e) {
+		x.players = []
+		x.told = []
+	}
+	if let x = of(s.told, e) { x.marks = [] }
+}
+
+struct Rebound {
+	replaced: bool
+	kept: bool // clocks wait for the new graph; it may still decline them
+}
+
+// Another graph for the same model, between two frames.
+fn rebind(s: Stage, e: ecs.Entity, skeleton: sk.Skeleton, next: ag.Graph) -> Rebound {
+	let no = Rebound { replaced: false, kept: false }
+	if !ecs_world.alive(s.world.entities, e)||next.skeleton.id!=skeleton.id { return no }
+	if let a = of(s.assets, e) {
+		if let own = a.skeleton { if own.id!=skeleton.id { return no } } else { return no }
+		if is_graph(a, next.id) { return no }
+		if let p = of(s.players, e) {
+			p.pending = kept_clocks(a, p)
+			a.graph = next
+			p.restart = true
+			forget_shown(s, e)
+			return Rebound { replaced: true, kept: p.pending!=none }
+		}
+	}
+	return no
+}
+
+// ---- one frame
+
+fn _begin(p: Player, x: ag.Graph) -> ag.Playing {
+	let now = ag.playing(x)
+	p.playing = now
+	p.published += 1
+	if let from = p.pending {
+		p.tries += 1
+		if ag.restore(now, from) { p.taken += 1 } else { p.declined += 1 }
+		p.pending = none
+	}
+	p.restart = false
+	return now
+}
+
+fn _is_old(p: Player, x: ag.Graph) -> bool {
+	if p.restart { return true }
+	if let now = p.playing { return now.graph.id!=x.id }
+	return true
+}
+
+fn _all_clips(now: ag.Playing, part: f32) {
+	let x = now.graph
+	for n in x.nodes {
+		if n.rules.kind==g.GraphKind.Clip { let _ = ag.seek_clip(now, n.id, min(max(part, 0.0), 0.999999)*sk.length(x.skeleton, n.rules.clip)) }
+	}
+}
+
+// The wishes of a figure over those of its graph. False: one cannot be used.
+fn _wish(now: ag.Playing, w: hopes.Wishes) -> bool {
+	var fine = true
+	for name in keys(w.numbers) { fine = hopes.set(now.wishes, name, w.numbers[name])&&fine }
+	for name in keys(w.vectors) { fine = hopes.aim(now.wishes, name, w.vectors[name])&&fine }
+	now.wishes.around = w.around
+	return fine
+}
+
+fn _recovers(r: Recovery) -> bool = len(r.left)>0&&r.time<r.all
+
+// From the pose before to the one of now. False: they do not go together.
+fn _recover(r: Recovery, before, now: pose.Pose, seconds: f32) -> bool {
+	var fine = true
+	if r.asked {
+		let from = len(r.from.rows)==len(now.rows) ? r.from : before
+		if len(from.rows)==len(now.rows)&&hopes.finite(r.seconds)&&r.seconds>0.0 {
+			r.left = array(len(now.rows)*pose_change.LEFT, f32(0.0))
+			pose_change.leave(from, now, [], [], r.left)
+			r.all = r.seconds
+			r.time = 0.0
+		} else { fine = false }
+		r.asked = false
+		r.from = sk.empty()
+	}
+	if _recovers(r) {
+		r.time = min(r.all, r.time+seconds)
+		pose_change.settle(r.left, r.time, r.all, now)
+	}
+	return fine
+}
+
+fn _due(b: Budget?, valid: bool, body: Physical?, r: Recovery?, seconds: f32) -> bool {
+	if !valid { return true }
+	if let x = body { if x.enabled&&x.weight>0.0 { return true } }
+	if let x = r { if x.asked||_recovers(x) { return true } }
+	if let x = b {
+		if !x.visible { return false }
+		if !hopes.finite(x.interval)||x.interval<=0.0 { return true }
+		x.elapsed += seconds
+		return x.elapsed>=x.interval
+	}
+	return true
+}
+
+// All components of one figure.
+struct _Figure {
+	player: Player
+	shown: Shown
+	asset: Asset?
+	wishes: hopes.Wishes?
+	told: Told?
+	slots: Slots?
+	body: Physical?
+	recovery: Recovery?
+	layer: FaceLayer?
+	phase: Phase?
+	budget: Budget?
+	status: Status?
+}
+
+// None: it shows nothing.
+fn _figure(s: Stage, row: int) -> _Figure? {
+	let e = s.players.owner[row]
+	if !ecs_world.alive(s.world.entities, e) { return none }
+	if let out = of(s.shown, e) {
+		return _Figure { player: s.players.data[row], shown: out, asset: of(s.assets, e), wishes: of(s.wishes, e), told: of(s.told, e), slots: of(s.slots, e), body: of(s.physical, e),
+			recovery: of(s.recoveries, e), layer: of(s.faces, e), phase: of(s.phases, e), budget: of(s.budgets, e), status: of(s.status, e) }
+	}
+	return none
+}
+
+fn _nothing(f: _Figure) {
+	f.player.playing = none
+	f.player.pending = none
+	if let l = f.layer { l.now = faces.now() }
+	f.shown.local = sk.empty()
+	f.shown.places = []
+	f.shown.valid = false
+	if let t = f.status {
+		t.healthy = false
+		t.state = ""
+		t.fault = "missing or mismatched animation asset"
+	}
+}
+
+fn _one(s: Stage, row: int, seconds: f32) {
+	if let f = _figure(s, row) { _go_on(f, seconds) }
+}
+
+fn _go_on(f: _Figure, seconds: f32) {
+	if let a = f.asset { if fits(a) { if let x = a.graph {
+		_play(f, x, seconds)
+		return
+		} } }
+	_nothing(f)
+}
+
+fn _play(own: _Figure, x: ag.Graph, seconds: f32) {
+	let p = own.player
+	let out = own.shown
+	let recover = own.recovery
+	let layer = own.layer
+	let paced = own.budget
+	let told = own.status
+	let slots = own.slots
+	let body = own.body
+	if _is_old(p, x) {
+		let _ = _begin(p, x)
+		out.valid = false
+		if let r = recover {
+			r.left = []
+			r.time = 0.0
+			r.all = 0.0
+		}
+		if let f = layer { f.now = faces.now() }
+		if let b = paced { b.elapsed = 0.0 }
+	}
+	let now = p.playing??ag.playing(x)
+	if let h = own.phase {
+		if hopes.finite(h.part)&&h.part>=0.0 {
+			_all_clips(now, h.part)
+			h.part = -1.0
+		}
+	}
+	now.wishes = hopes.copied(x.usual)
+	var fine = true
+	if let w = own.wishes { fine = _wish(now, w) }
+	ag.trace(now)
+	ag.go_on(now, seconds)
+	if let m = own.told { m.marks = now.told }
+	if let l = slots {
+		l.told = []
+		for m in l.players {
+			montages.go_on(m, seconds)
+			for k in m.told { push(l.told, k) }
+		}
+	}
+	if let t = told { t.updates += 1 }
+	var fault = ""
+	if _due(paced, out.valid, body, recover, seconds) {
+		var before = sk.empty()
+		if let r = recover { if r.asked { before = sk.copied(out.local) } }
+		if len(out.local.rows)!=len(x.skeleton.parents) { out.local = sk.at_rest(x.skeleton) }
+		ag.pose_now(now, out.local)
+		out.valid = now.healthy
+		if out.valid {
+			if let l = slots { for m in l.players { let _ = montages.put_on(m, x.skeleton, out.local) } }
+			var by_physics = false
+			if let b = body {
+				if b.enabled {
+					by_physics = true
+					if !pose_change.physical(out.local, b.local, b.parts, b.weight) { fine = false }
+				}
+			}
+			if let r = recover { if !by_physics { fine = _recover(r, before, out.local, seconds)&&fine } }
+			if let f = layer { if f.enabled { if let rig = f.face {
+				var past = seconds
+				if let b = paced { past = max(b.elapsed, seconds) }
+				fault = faces.put_on(rig, x.skeleton, f.controls, out.local, f.now, past, f.weight)
+				if fault!="" { fine = false }
+				} } }
+			out.places = sk.places(x.skeleton, out.local)
+		} else {
+			out.local = sk.empty()
+			out.places = []
+		}
+		if let b = paced { b.elapsed = 0.0 }
+		if let t = told { t.evaluations += 1 }
+	}
+	if let t = told {
+		t.healthy = fine&&now.healthy
+		t.fault = fine ? now.fault : fault=="" ? "invalid animation, physical or facial input" : fault
+		t.state = ag.state(now)
+	}
+}
+
+fn _usable(seconds: f32) -> bool = hopes.finite(seconds)&&seconds>=0.0
+
+// Once a frame, after the wishes of all figures are said. Clocks go on in every frame, poses are made as the budgets say.
+fn go_on(s: Stage, seconds: f32) {
+	if !_usable(seconds) { return }
+	for i in 0..len(s.players.data) { _one(s, i, seconds) }
+}
+
+// ---- how often each figure gets a new pose
+
+struct Paces {
+	full, medium: long // how many figures at most
+	medium_seconds, low_seconds, hidden_seconds: f32
+}
+
+value struct PaceCount {
+	full, medium, low, hidden, forced: int
+}
+
+fn usual_paces() -> Paces = Paces { full: 64, medium: 192, medium_seconds: 1.0/30.0, low_seconds: 0.1, hidden_seconds: 1000000000.0 }
+
+fn _some(x: f32) -> f32 = hopes.finite(x) ? max(0.0, x) : 0.0
+
+// After the camera has said what matters and before `go_on`. Figures of which it has said nothing stay as they are.
+fn set_paces(s: Stage, p: Paces) -> PaceCount {
+	var out = PaceCount { full: 0, medium: 0, low: 0, hidden: 0, forced: 0 }
+	if !hopes.finite(p.medium_seconds)||p.medium_seconds<=0.0||!hopes.finite(p.low_seconds)||p.low_seconds<p.medium_seconds||!hopes.finite(p.hidden_seconds)||p.hidden_seconds<p.low_seconds { return out }
+	let list: [work_shares.WorkFigure] = []
+	let of_list: [Budget] = []
+	for i in 0..len(s.matters.data) {
+		let e = s.matters.owner[i]
+		if let b = of(s.budgets, e) {
+			let m = s.matters.data[i]
+			b.visible = m.visible
+			if !m.visible {
+				b.interval = p.hidden_seconds
+				out.hidden += 1
+				continue
+			}
+			push(list, work_shares.WorkFigure { id: long(e.gen)<<32|long(e.index), matters: _some(m.pixels)*_some(m.importance), always: m.always ? 1 : 0, pace: 0, at: len(of_list) })
+			push(of_list, b)
+		}
+	}
+	work_shares.paces(list, p.full, p.medium)
+	for f in list {
+		of_list[f.at].interval = f.pace==0 ? 0.0 : f.pace==1 ? p.medium_seconds : p.low_seconds
+		if f.pace==0 { out.full += 1 } else if f.pace==1 { out.medium += 1 } else { out.low += 1 }
+		if f.always!=0 { out.forced += 1 }
+	}
+	return out
+}
+
+// ---- on all processors
+
+// Whether a graph asks nothing of the host while it plays: neither operations nor the ground under feet.
+fn apart(x: ag.Graph) -> bool {
+	if x.stands { return false }
+	for n in x.nodes {
+		if n.rules.kind==g.GraphKind.Own||n.rules.kind==g.GraphKind.Stack||len(n.traits)>0 { return false }
+		if n.rules.kind==g.GraphKind.Rig {
+			if let r = n.rig { if rigs.touches(r) { return false } } else { return false }
+		}
+		if n.rules.kind==g.GraphKind.Child {
+			if let c = n.child { if !apart(c) { return false } } else { return false }
+		}
+	}
+	return true
+}
+
+fn _kind(k: g.GraphKind) -> int = match k {
+	Bind => 0
+	Clip => 1
+	Blend => 2
+	Add => 3
+	Reach => 4
+	Own => 5
+	Stack => 6
+	Child => 7
+	Rig => 8
+	Search => 9
+	Control => 10
+}
+
+// About how much work a graph is.
+fn work(x: ag.Graph) -> long {
+	let inner: [long] = []
+	for n in x.nodes {
+		if let c = n.child { push(inner, work(c)) } else { push(inner, 1) }
+	}
+	return clip_rules.work(map(x.nodes, n => _kind(n.rules.kind)), inner, long(len(x.skeleton.parents)))
+}
+
+struct Options {
+	least_figures, least_cost: int // below that one thread does all
+	shares: int // of each thread
+	least_in_share: int
+}
+
+struct Did {
+	figures, together, alone: int // those that may go on at the same time, and those that ask the host
+	batches, threads, given: int
+	cost, heaviest: long
+	graphs, hidden: int
+	together_ms, alone_ms: f64
+	parallel: bool
+}
+
+// `Scheduler.run(n, f)` calls f(0) to f(n-1), each once and in any order, and comes back after the last. The shares have no figure in common and only read what their
+// figures share. `parallel for` does not take them, since it cannot see that; so the threads are those of the host, and `in_turn` is without any.
+fn in_turn(n: int, f: fn(int)) { for i in 0..n { f(i) } }
+
+struct Scheduler {
+	threads: int // besides the one that asks
+	options: Options
+	run: fn(int, fn(int))
+	clock: fn() -> f64 // milliseconds
+	last: Did
+}
+
+struct _Plan {
+	apart: bool
+	cost: long
+}
+
+const MOST_THREADS = 7
+
+fn _nothing_done(threads: int) -> Did = Did { figures: 0, together: 0, alone: 0, batches: 0, threads: threads, given: 0, cost: 0, heaviest: 0, graphs: 0, hidden: 0, together_ms: 0.0,
+	alone_ms: 0.0, parallel: false }
+
+fn scheduler(threads: int, run: fn(int, fn(int)), clock: fn() -> f64) -> Scheduler {
+	let n = min(max(threads, 0), MOST_THREADS)
+	return Scheduler { threads: n, options: Options { least_figures: 16, least_cost: 256, shares: 4, least_in_share: 4 }, run: run, clock: clock, last: _nothing_done(n) }
+}
+
+fn _face_apart(f: FaceLayer?) -> bool {
+	if let x = f { if x.enabled { if let face = x.face { return !faces.has_rig(face)&&x.controls.around==none } } }
+	return true
+}
+
+fn _wants_host(s: Stage, e: ecs.Entity, hint: Hint?) -> bool {
+	if !_face_apart(of(s.faces, e)) { return true }
+	if let w = of(s.wishes, e) { if w.around!=none { return true } }
+	if let h = hint { return h.alone }
+	return false
+}
+
+fn _unseen(s: Stage, e: ecs.Entity) -> bool {
+	if let b = of(s.budgets, e) { if let x = of(s.shown, e) { return !b.visible&&x.valid } }
+	return false
+}
+
+// As `go_on`: figures that ask nothing of the host go on at the same time, in shares of about the same work, and then the others one by one.
+fn go_on_together(s: Stage, seconds: f32, by: Scheduler) -> Did {
+	let did = _nothing_done(by.threads)
+	by.last = did
+	if !_usable(seconds) { return did }
+	let plans: {u64: _Plan} = {}
+	let together: [int] = []
+	let alone: [int] = []
+	let costs: [u32] = []
+	for i in 0..len(s.players.data) {
+		let e = s.players.owner[i]
+		if !ecs_world.has(s.shown, e) { continue }
+		var plan = _Plan { apart: true, cost: 1 }
+		if let a = of(s.assets, e) { if let x = a.graph {
+			if !has(plans, x.id) { plans[x.id] = _Plan { apart: apart(x), cost: work(x) } }
+			plan = plans[x.id]
+			} }
+		let hint = of(s.hints, e)
+		if !plan.apart||_wants_host(s, e, hint) {
+			push(alone, i)
+			continue
+		}
+		var times: f32 = 1.0
+		if let h = hint { times = h.times }
+		var cost = clip_rules.scaled(plan.cost, times)
+		if _unseen(s, e) {
+			cost = max(1, cost/4)
+			did.hidden += 1
+		}
+		push(together, i)
+		push(costs, u32(cost))
+		did.cost += cost
+	}
+	did.figures = len(together)+len(alone)
+	did.together = len(together)
+	did.alone = len(alone)
+	did.graphs = len(plans)
+	let begin = by.clock()
+	let o = by.options
+	var shares: [work_shares.WorkShare] = []
+	if by.threads>0&&len(together)>=max(1, o.least_figures)&&did.cost>=long(o.least_cost) {
+		let most = min(max((by.threads+1)*max(1, o.shares), 1), len(together))
+		let list = array(most, work_shares.WorkShare { begin: 0, end: 0, cost: 0 })
+		shares = list[0..work_shares.shares(costs, long(most), long(min(o.least_in_share, len(together))), list)]
+		did.batches = len(shares)
+		for x in shares { did.heaviest = max(did.heaviest, x.cost) }
+	}
+	if len(shares)>1 {
+		by.run(len(shares), k => _some_of(s, together, shares[k], seconds))
+		did.parallel = true
+		did.given = len(together)
+	} else { for i in together { _one(s, i, seconds) } }
+	did.together_ms = by.clock()-begin
+	let then = by.clock()
+	for i in alone { _one(s, i, seconds) }
+	did.alone_ms = by.clock()-then
+	return did
+}
+
+fn _some_of(s: Stage, rows: [int], x: work_shares.WorkShare, seconds: f32) {
+	for k in int(x.begin)..int(x.end) { _one(s, rows[k], seconds) }
+}
+
+// Whether no figure asks the host for anything.
+fn all_apart(s: Stage) -> bool {
+	for a in s.assets.data { if let x = a.graph { if !apart(x) { return false } } }
+	for w in s.wishes.data { if w.around!=none { return false } }
+	return true
+}
+
+const _LEAST_FOR_LANES = 64
+const _MOST_LANES = 8
+
+// The same without a plan: equal parts of all figures, if none of them asks the host for anything. False: all was done here.
+fn go_on_in_lanes(s: Stage, seconds: f32, lanes: int, run: fn(int, fn(int))) -> bool {
+	if !_usable(seconds) { return false }
+	let many = len(s.players.data)
+	if lanes<=1||many<_LEAST_FOR_LANES||!all_apart(s) {
+		go_on(s, seconds)
+		return false
+	}
+	let n = min(lanes, _MOST_LANES)
+	run(n, lane => _lane(s, seconds, lane, n))
+	return true
+}
+
+fn _lane(s: Stage, seconds: f32, lane, lanes: int) {
+	let many = len(s.players.data)
+	for i in many*lane/lanes..many*(lane+1)/lanes { _one(s, i, seconds) }
+}

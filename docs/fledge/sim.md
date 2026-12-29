@@ -374,6 +374,32 @@ mode (about 55,000 ticks), the same components, queues, saves, sums and calls af
 - `engine/neural/OnnxReader.cpp`: `neural_onnx.fdg`
 - `engine/neural/OnnxReader.h`: `neural_onnx.fdg`
 - `engine/animation/AnimationPlayback.h`: `anim_play.fdg`
+- `engine/animation/AnimationActionEdges.h`: `anim_ways.fdg`
+- `engine/animation/AnimationBudgetPolicy.h`: `anim_world.fdg`
+- `engine/animation/AnimationJobScheduler.h`: `anim_world.fdg`
+- `engine/animation/AnimationMontage.h`: `anim_montage.fdg`
+- `engine/animation/AnimationWorkPolicy.h`: `anim_world.fdg`
+- `engine/animation/EcsAnimationSystems.h`: `anim_world.fdg`, `anim_stage_trial.fdg`
+- `engine/animation/FacialControlRig.h`: `anim_face.fdg`
+- `engine/animation/LocomotionPresentation.h`: `anim_ways.fdg`
+- `engine/animation/ModelPoseRetarget.h`: `anim_other.fdg`
+- `engine/animation/MotionWeave.h`: `anim_world.fdg`
+- `engine/animation/MotionWeaveScheduler.h`: `anim_world.fdg`
+- `engine/animation/MotionWeaveSourceBridge.h`: `anim_sources.fdg`
+- `engine/animation/MotionWeaveTelemetry.h`: `anim_sources.fdg`
+- `engine/animation/MotionWeaveWorkers.h`: `anim_world.fdg`
+- `engine/animation/PhysicalPoseBlend.h`: `anim_world.fdg`
+- `engine/animation/PoseInertialization.h`: `anim_world.fdg`
+- `engine/animation/TraversalPresentation.h`: `anim_ways.fdg`
+- `engine/animation/director/ClipBake.h`: `motion_maker.fdg`
+- `engine/animation/director/ExternalMotionProvider.h`: `motion_maker.fdg`
+- `engine/animation/director/GpuMotionEval.h`: `motion_gpu.fdg`
+- `engine/animation/director/MotionPath.h`: `motion_maker.fdg`
+- `engine/animation/director/MotionProvider.h`: `motion_maker.fdg`, `motion_trial.fdg`
+- `engine/animation/director/MotionSequence.h`: `motion_maker.fdg`
+- `engine/animation/director/NeuralLocomotionProvider.cpp`: `motion_net.fdg`
+- `engine/animation/director/NeuralLocomotionProvider.h`: `motion_net.fdg`
+- `engine/animation/director/StubMotionProvider.h`: `motion_maker.fdg`
 - `engine/animation/capture/CaptureSkeleton.h`: `capture_take.fdg`
 - `engine/animation/capture/LandmarkSets.h`: `capture_file.fdg`
 - `engine/animation/capture/LandmarkJson.h`: `capture_take.fdg`
@@ -520,6 +546,9 @@ are gone, broken saves), all bytes of the saves and all answers after every tick
 
 - `neural_session.fdg` runs each step on one thread; `NeuralSession` splits large ones over the pool of the host (`SessionOptions::workers`). The language lets
   the parts of a `parallel for` write only what is their own, so the kernels of `neural.fdg` have to write into a list of the part first. Not measured yet.
+
+- `anim_world.fdg` plays the figures of a stage through `run: fn(int, fn(int))` of the host; without one (`in_turn`) on one thread, where `AnimationJobScheduler` used the pool of
+  the engine. A `parallel for` may not change what the figures keep. Not measured yet.
 
 The owner decided on 2026-12-29 to move the rest first and to tune afterwards, before 6.0.0. Now divided by before:
 

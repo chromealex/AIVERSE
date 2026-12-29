@@ -1,0 +1,175 @@
+// The poses of the built in maker of motion_maker.fdg on the GPU (engine/animation/director/GpuMotionEval.h), by the kernel motion.fdg of engine/compute/shaders:
+// a thread for each frame. What goes from frame to frame is in the plan and stays on the processor. The poses are only seen, so they may differ from those of
+// the processor by floats of the card: places by 0.1 mm, turns by 0.02 degrees, sizes by 0.00001. Shapes are not done, clips made here have none.
+use box_gpu
+use gpu
+use model_draft
+use motion_maker
+use pose
+
+const MOST_NODES = 1024
+const MOST_FRAMES: long = 4194239 // of one dispatch
+const BUFFERS = 5
+const _WIDE = 4 // numbers of a row in every buffer but `data`
+
+struct Pack {
+	meta: [u32]
+	data, plan: [f32]
+	words: [u32] // of the kernel: the first frame and how many are put in for each dispatch
+	frames, nodes: int
+}
+
+fn _row(to: [u32], a, b, c, d: int) {
+	push(to, a)
+	push(to, b)
+	push(to, c)
+	push(to, d)
+}
+
+fn _node(to: [f32], r: pose.Row) {
+	for k in 0..3 { push(to, r.place[k]) }
+	for k in 0..4 { push(to, r.turn[k]) }
+	for k in 0..3 { push(to, r.size[k]) }
+}
+
+fn _wide(to: [f32], v: vec4) { for k in 0..4 { push(to, v[k]) } }
+
+fn _path(p: model_draft.Path) -> int {
+	match p {
+		Place => return 0
+		Turn => return 1
+		Size => return 2
+		Bend => return 3
+	}
+}
+
+fn _join(j: model_draft.Join) -> int {
+	match j {
+		Steps => return 0
+		Lines => return 1
+		Curves => return 2
+	}
+}
+
+fn _rows(meta: [u32]) -> int = len(meta)/_WIDE
+
+// The clips: a row for each, then two for each of their channels.
+fn _clips(p: motion_maker.Plan, out: Pack) {
+	let first = len(out.meta)
+	for c in p.clips { _row(out.meta, 0, 0, 0, 0) }
+	var many = 0
+	for i in 0..len(p.clips) {
+		let c = p.clips[i]
+		out.meta[first+i*_WIDE] = many
+		var own = 0
+		for t in c.tracks {
+			if t.node<0||t.node>=out.nodes||t.keys==0||t.path==model_draft.Path.Bend { continue }
+			own += 1
+			let curves = t.join==model_draft.Join.Curves
+			let wide = t.path==model_draft.Path.Turn ? 4 : 3
+			let each = curves ? 3 : 1
+			let times = len(out.data)
+			for k in 0..t.keys { push(out.data, c.numbers.times[t.times+k]) }
+			let values = len(out.data)
+			for k in t.values..t.values+each*t.keys {
+				if wide==4 { _wide(out.data, c.numbers.fours[k]) } else { for x in 0..3 { push(out.data, c.numbers.threes[k][x]) } }
+			}
+			_row(out.meta, t.node, _path(t.path), _join(t.join), t.keys)
+			_row(out.meta, times, values, wide*each, curves ? wide : 0)
+		}
+		out.meta[first+i*_WIDE+1] = own
+		many += own
+	}
+}
+
+fn pack(p: motion_maker.Plan) -> Pack! {
+	let s = p.skeleton
+	let n = len(s.names)
+	if n==0||n>MOST_NODES { fail($"skeleton node count outside 1..{MOST_NODES}") }
+	if len(p.frames)==0 { fail("plan has no frames") }
+	let out = Pack { meta: [], data: [], plan: [], words: [], frames: len(p.frames), nodes: n }
+	for i in 0..n {
+		_row(out.meta, s.parents[i]+1, 0, 0, 0)
+		_node(out.data, s.bind.rows[i])
+	}
+	let order = _rows(out.meta)
+	for o in s.order { _row(out.meta, o, 0, 0, 0) }
+	let clips = _rows(out.meta)
+	_clips(p, out)
+	let poses = _rows(out.meta)
+	var over = 0
+	for k in p.poses {
+		_row(out.meta, over, len(k), 0, 0)
+		over += len(k)
+	}
+	let overs = _rows(out.meta)
+	for k in p.poses {
+		for o in k {
+			_row(out.meta, o.node, o.which, len(out.data), 0)
+			_node(out.data, o.row)
+		}
+	}
+	let goals = _rows(out.meta)
+	for b in p.asked.bones { _row(out.meta, b.bone, max(b.middle, 0), max(b.top, 0), b.how) }
+	_row(out.meta, 0, 0, 0, 0) // never empty
+	for f in 0..len(p.frames) { _frame(p, f, out.plan) }
+	let many = len(p.asked.bones)
+	_row(out.words, 0, 0, out.frames, n)
+	_row(out.words, len(p.clips), many, 2+len(p.clips)+3*many, p.root+1)
+	_row(out.words, order, clips, clips+len(p.clips), poses)
+	_row(out.words, overs, goals, p.rooted ? 1 : 0, 0)
+	return out
+}
+
+fn _frame(p: motion_maker.Plan, f: int, to: [f32]) {
+	let now = p.frames[f]
+	let root = now.root.place
+	_wide(to, vec4(f32(now.mix.a), f32(now.mix.b), now.mix.part, 0.0))
+	_wide(to, vec4(root.x, root.y, root.z, now.root.yaw))
+	let clips = len(p.clips)
+	for c in 0..clips { _wide(to, vec4(p.plays[2*(f*clips+c)], p.plays[2*(f*clips+c)+1], 0.0, 0.0)) }
+	let many = len(p.asked.bones)
+	for g in f*many..(f+1)*many {
+		let goal = p.goals[g]
+		_wide(to, vec4(goal.place.x, goal.place.y, goal.place.z, goal.weight))
+		_wide(to, goal.turn)
+		_wide(to, vec4(f32(min(goal.turned, 1)), 0.0, 0.0, 0.0))
+	}
+}
+
+// Three rows for each node of each frame come back: place, turn, size. Here as `motion_director.clip_of` wants them.
+fn taken(v: [f32], frames, nodes: int) -> [f32] {
+	let out: [f32] = array(10*frames*nodes, 0.0)
+	for n in 0..nodes {
+		for f in 0..frames {
+			let from = 12*(f*nodes+n)
+			let to = 10*(n*frames+f)
+			for k in 0..3 {
+				out[to+k] = v[from+k]
+				out[to+7+k] = v[from+8+k]
+			}
+			for k in 0..4 { out[to+3+k] = v[from+4+k] }
+		}
+	}
+	return out
+}
+
+fn supported(g: gpu.Gpu) -> bool = box_gpu.supported(g, BUFFERS, false)
+
+// Bytes of the buffer for the poses, and of the one with the places of all nodes, which nobody needs to read.
+fn size(p: Pack) -> long = long(p.frames)*p.nodes*48
+
+// Writes the work into the open frame. `buffers`: meta, data and plan of the pack, the poses, the places. After false ask the processor.
+fn work(g: gpu.Gpu, kernels: [u32], p: Pack, buffers: [int]) -> bool {
+	if p.frames==0||!box_gpu.ready(g, kernels)||!box_gpu.fit(g, buffers, [0, 0, 0, 0, 0]) { return false }
+	let words = copy(p.words)
+	var at: long = 0
+	while at<p.frames {
+		let many = min(MOST_FRAMES, p.frames-at)
+		words[0] = at
+		words[1] = many
+		if !gpu.run(g, int(kernels[0]), buffers, words, many, 1) { return false }
+		at += many
+	}
+	return true
+}
