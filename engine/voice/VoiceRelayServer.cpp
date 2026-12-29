@@ -1,8 +1,13 @@
 #include "VoiceRelayServer.h"
 #ifndef __EMSCRIPTEN__
-#include "engine/net/Protocol.h"
+#include "VoiceWishes.h"
+#include "engine/fledge/HeldObject.h"
+#include <algorithm>
 
 namespace nemi::voice {
+using fledge::HeldObject;
+using fledge::sameLayout;
+using namespace nemi::fledge::detail;
 
 uint64_t voiceCompatHash() {
     return net::compatibilityHash("aiverse-voice|wire:" + std::to_string(int(kVoiceWireVersion)));
@@ -19,147 +24,82 @@ net::ClientTicket issueVoiceTicket(const net::Key& relayKey, uint64_t room, cons
     return net::issueTicket(relayKey, c, relayAddress);
 }
 
-namespace {
-net::SecureServerConfig listenerConfig(const VoiceRelayServerConfig& cfg, std::function<bool(const net::TicketClaims&)> admit) {
+struct VoiceRelayServer::Object : HeldObject<fl_fn_RoomOp_long_long_ptr__long> {
+    Object(VoiceRelayServer& server, const VoiceRelayServerConfig& c) : HeldObject(1 << 17, [&] {
+        const auto ask = [](void* self, RoomAsk what, int64_t member, void* bytes, int64_t size) {
+            const InMemory outside(nullptr);   // connections use Fledge too
+            return static_cast<VoiceRelayServer*>(self)->ask(what, uint32_t(member), bytes, size);
+        };
+        const auto tell = [](void* self, int64_t id, int64_t room, int32_t team, void* name, int32_t size) {
+            static_cast<Object*>(self)->members.push_back({uint32_t(id), uint64_t(room), {static_cast<const char*>(name), size_t(size)}, uint8_t(team), true});
+        };
+        const RelayRules rules{.radius = c.relay.proximityRadius, .rate = c.relay.maxPacketsPerSec, .burst = c.relay.burstPackets,
+                               .watchers_talk = c.relay.spectatorsTalkToPlayers, .watchers_hear = c.relay.spectatorsHearPlayers};
+        const auto most = [](uint32_t n) { return int32_t(std::min(n, 0x7fffffffu)); };
+        return nemi_fdg_voice_rooms({ask, &server}, {tell, this}, rules, most(c.maxMembers), most(c.maxRoomSize), sameLayout<fl_arr_VoiceRoomCounts>(server.stats_),
+                                    sameLayout<fl_arr_RelayTraffic>(server.voice_));
+    }) {}
+    // For the player who is named in a ticket.
+    int64_t seat(RoomOp op, const net::TicketClaims& c, int64_t more) const { return call(op, int64_t(c.matchId), more, const_cast<char*>(c.playerId.data())); }
+    std::vector<VoiceRelayMember> members;
+};
+
+VoiceRelayServer::VoiceRelayServer(VoiceRelayServerConfig cfg) : object_(std::make_unique<Object>(*this, cfg)), listener_([&] {
     net::SecureServerConfig sc;
     sc.serverKey = cfg.serverKey;
-    sc.admit = std::move(admit);
+    sc.admit = [this](const net::TicketClaims& c) { return c.compatHash == voiceCompatHash() && object_->seat(RoomOp_MAY_COME, c, int64_t(c.playerId.size())) != 0; };
     sc.clock = cfg.clock;
     sc.link = cfg.link;
     sc.link.redundancyMs = 0;   // control messages are rare; voice itself is datagrams
     sc.maxSessions = cfg.maxMembers;
     return sc;
-}
-} // namespace
-
-VoiceRelayServer::VoiceRelayServer(VoiceRelayServerConfig cfg)
-    : cfg_(std::move(cfg)),
-      listener_(listenerConfig(cfg_, [this](const net::TicketClaims& c) {
-          if (c.compatHash != voiceCompatHash() || c.playerId.empty()) return false;
-          if (ids_.count({c.matchId, c.playerId})) return true;   // reconnect: the seat is kept
-          if (roomSize(c.matchId) >= cfg_.maxRoomSize || sessions_.size() >= cfg_.maxMembers) {
-              ++stats_.refusedFull;
-              return false;
-          }
-          return true;
-      })),
-      relay_(cfg_.relay) {}
+}()) {}
 
 VoiceRelayServer::~VoiceRelayServer() = default;
 
 bool VoiceRelayServer::open(uint16_t port, bool loopbackOnly) { return listener_.open(port, loopbackOnly); }
 void VoiceRelayServer::attach(std::unique_ptr<net::DatagramPort> port) { listener_.attach(std::move(port)); }
 uint16_t VoiceRelayServer::port() const { return listener_.port(); }
+void VoiceRelayServer::setServerMuted(uint32_t member, bool muted) { object_->call(RoomOp_SILENT, member, muted, nullptr); }
+bool VoiceRelayServer::kick(uint32_t member) { return object_->call(RoomOp_THROW_OUT, member, 0, nullptr) != 0; }
 
-uint32_t VoiceRelayServer::groupOf(uint64_t room) {
-    auto it = groups_.find(room);
-    if (it != groups_.end()) return it->second;
-    return groups_[room] = nextGroup_++;
-}
-
-size_t VoiceRelayServer::roomSize(uint64_t room) const {
-    size_t n = 0;
-    for (const auto& [id, s] : sessions_) n += s.info.room == room;
-    return n;
-}
-
-void VoiceRelayServer::drop(Session& s) {
-    if (s.conn) s.conn->close();
-    s.conn.reset();
-    relay_.removeMember(s.info.id);
-    ++stats_.closed;
-}
-
-bool VoiceRelayServer::kick(uint32_t member) {
-    auto it = sessions_.find(member);
-    if (it == sessions_.end()) return false;
-    ids_.erase({it->second.info.room, it->second.info.playerId});   // a kicked player needs a fresh ticket's seat again
-    drop(it->second);
-    sessions_.erase(it);
-    return true;
-}
-
-void VoiceRelayServer::deliver(uint32_t listener, std::span<const uint8_t> bytes) {
-    auto it = sessions_.find(listener);
-    if (it == sessions_.end() || !it->second.conn) return;
-    net::Bytes b(bytes.begin(), bytes.end());
-    if (!it->second.conn->sendDatagram(b)) it->second.conn->send(net::encodeVoiceMessage(net::Msg::VoiceRelayed, b.data(), b.size()));
+std::vector<VoiceRelayMember> VoiceRelayServer::members() const {
+    object_->members.clear();
+    object_->call(RoomOp_MEMBERS, 0, 0, nullptr);
+    return std::move(object_->members);
 }
 
 void VoiceRelayServer::update(uint64_t nowMs) {
-    now_ = nowMs;
     for (auto& a : listener_.poll(nowMs)) {
-        const auto key = std::make_pair(a.claims.matchId, a.claims.playerId);
-        uint32_t id;
-        auto known = ids_.find(key);
-        if (known != ids_.end()) {
-            id = known->second;
-            ++stats_.reconnects;
-        } else {
-            id = nextId_++;
-            ids_[key] = id;
-        }
-        Session& s = sessions_[id];
-        if (s.conn) s.conn->close();
-        s.info = {id, a.claims.matchId, a.claims.playerId, a.claims.slot, true};
-        s.conn = std::move(a.conn);
-        relay_.addMember(id, groupOf(a.claims.matchId), a.claims.slot, false);
-        net::VoiceControlMsg w;
-        w.op = net::VoiceOp::Welcome;
-        w.target = id;
-        w.on = 1;
-        s.conn->send(net::encode(w));
-        ++stats_.accepted;
+        const auto id = object_->seat(RoomOp_COME, a.claims, int64_t(a.claims.playerId.size()) << 8 | a.claims.slot);
+        auto& conn = conns_[uint32_t(id)];
+        if (conn) conn->close();
+        conn = std::move(a.conn);
+        object_->call(RoomOp_WELCOMED, id, 0, nullptr);
     }
-    const auto route = [&](uint32_t sender, const net::Bytes& b, size_t offset) {
-        relay_.route(sender, {b.data() + offset, b.size() - offset}, nowMs,
-                     [&](uint32_t l, std::span<const uint8_t> bytes) { deliver(l, bytes); });
-    };
-    std::vector<uint32_t> closed;
-    for (auto& [id, s] : sessions_) {
-        if (!s.conn) continue;
-        s.conn->update(nowMs);
-        if (s.conn->state() == net::ConnState::Closed) { closed.push_back(id); continue; }
-        net::Bytes b;
-        while (s.conn->recvDatagram(b)) route(id, b, 0);
-        while (s.conn->recv(b)) {
-            if (b.empty()) continue;
-            switch (net::peekType(b)) {
-            case net::Msg::Voice: route(id, b, 1); break;
-            case net::Msg::VoiceControl: {
-                ByteReader r(b.data() + 1, b.size() - 1);
-                net::VoiceControlMsg m;
-                if (!net::decode(r, m)) break;
-                ++stats_.controls;
-                switch (m.op) {
-                case net::VoiceOp::Mute: relay_.setMuted(id, m.target, m.on); break;
-                case net::VoiceOp::Block: relay_.setBlocked(id, m.target, m.on); break;
-                case net::VoiceOp::Whisper: relay_.setWhisperTarget(id, m.on ? m.target : 0); break;
-                case net::VoiceOp::Pose: relay_.setPose(id, float(m.xCm) / 100.f, float(m.yCm) / 100.f, float(m.zCm) / 100.f); break;
-                case net::VoiceOp::ClearPose: relay_.clearPose(id); break;
-                case net::VoiceOp::Subscribe: if (m.target <= 255) relay_.subscribe(id, uint8_t(m.target), m.on); break;
-                case net::VoiceOp::ServerMute:   // operator only (setServerMuted)
-                case net::VoiceOp::Welcome: break;
-                }
-                break;
-            }
-            default: break;   // nothing else travels on a voice relay connection
-            }
-        }
-    }
-    // A closed session keeps its member id for reconnects (ids_), but leaves the relay until it comes back.
-    for (uint32_t id : closed) {
-        Session& s = sessions_[id];
-        drop(s);
-        s.info.connected = false;
-        sessions_.erase(id);
-    }
+    object_->call(RoomOp_ROUND, int64_t(nowMs), 0, nullptr);
 }
 
-std::vector<VoiceRelayMember> VoiceRelayServer::members() const {
-    std::vector<VoiceRelayMember> v;
-    for (const auto& [id, s] : sessions_) v.push_back(s.info);
-    return v;
+// What voice_rooms.fdg asks (RoomAsk).
+int64_t VoiceRelayServer::ask(int what, uint32_t member, void* bytes, int64_t size) {
+    const auto at = conns_.find(member);
+    if (at == conns_.end()) return -1;
+    net::Conn& conn = *at->second;
+    const auto* first = static_cast<const uint8_t*>(bytes);
+    switch (what) {
+    case RoomAsk_TURN:
+        conn.update(uint64_t(size));
+        return conn.state() != net::ConnState::Closed;
+    case RoomAsk_NEXT_FAST:
+    case RoomAsk_NEXT:
+        if (!(what == RoomAsk_NEXT ? conn.recv(message_) : conn.recvDatagram(message_))) return -1;
+        std::copy_n(message_.data(), std::min(message_.size(), size_t(size)), static_cast<uint8_t*>(bytes));
+        return int64_t(message_.size());
+    case RoomAsk_SEND_FAST: message_.assign(first, first + size); return conn.sendDatagram(message_);
+    case RoomAsk_SEND: conn.send(net::Bytes(first, first + size)); return 0;
+    case RoomAsk_SHUT: conn.close(); conns_.erase(at); return 0;
+    default: return 0;
+    }
 }
 
 // ------------------------------------------------------------------ client
@@ -212,20 +152,7 @@ VoiceLink VoiceRelayClient::link() {
         in_.pop_front();
         return true;
     };
-    l.control.mute = [this](uint32_t speaker, bool muted) {
-        net::VoiceControlMsg m; m.op = net::VoiceOp::Mute; m.target = speaker; m.on = muted ? 1 : 0; control(m);
-    };
-    l.control.block = [this](uint32_t target, bool blocked) {
-        net::VoiceControlMsg m; m.op = net::VoiceOp::Block; m.target = target; m.on = blocked ? 1 : 0; control(m);
-    };
-    l.control.whisper = [this](uint32_t target) {
-        net::VoiceControlMsg m; m.op = net::VoiceOp::Whisper; m.target = target; m.on = target ? 1 : 0; control(m);
-    };
-    l.control.pose = [this](float x, float y, float z) {
-        net::VoiceControlMsg m; m.op = net::VoiceOp::Pose;
-        m.xCm = int32_t(x * 100.f); m.yCm = int32_t(y * 100.f); m.zCm = int32_t(z * 100.f);
-        control(m);
-    };
+    askRelay(l, [this](const net::VoiceControlMsg& m) { control(m); });
     return l;
 }
 

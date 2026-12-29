@@ -139,6 +139,8 @@ struct Channel {
 struct Clip {
 	name: str
 	length: f32
+	begin: f32 // of the times in the file
+	rate: f32 // frames in a second there, or 0
 	channels: [Channel]
 }
 
@@ -147,6 +149,8 @@ struct Skin {
 	nodes: [int]
 	back: [mat4] // from the model to the space of each joint
 }
+
+fn clip(name: str, length: f32) -> Clip = Clip { name: name, length: length, begin: 0.0, rate: 0.0, channels: [] }
 
 // What can be seen from where in a map: render::BspVisibility.
 struct Sight {

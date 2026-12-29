@@ -7,9 +7,8 @@
 // The owner decides the hit zone and applies the returned damage; health stays with the owner.
 #include "engine/core/Archive.h"
 #include "engine/core/Hash.h"
-#include "engine/data/Json.h"
+#include "engine/data/fledge/RuleRows.h"
 #include <algorithm>
-#include <charconv>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -76,29 +75,9 @@ inline bool betterGear(const GearCatalog& c,const GearPiece& candidate,const Gea
 }
 // {"gear":[{"id":1,"slot":0,"tier":1,"durability":80,"reduction":300,"wear":1000,"zones":1,"capacity":0}]}
 // reduction / wear in milli; slot / zones are the owner's numbering. Errors: JsonError("<root>.gear[i].<key>: ...").
-namespace gearDetail {
-inline int64_t integer(const Json& j,const std::string& key,const std::string& path,int64_t def,int64_t low,int64_t high){
-    if(!j.has(key))return def;const auto& v=j[key];if(!v.isNumber())throw JsonError(path+"."+key+": expected integer");
-    const auto& t=v.numberLiteral();int64_t x=0;auto r=std::from_chars(t.data(),t.data()+t.size(),x);
-    if(r.ec!=std::errc{}||r.ptr!=t.data()+t.size())throw JsonError(path+"."+key+": expected integer");
-    if(x<low||x>high)throw JsonError(path+"."+key+": must be in "+std::to_string(low)+".."+std::to_string(high));return x;
-}
-}
 inline GearCatalog readGearCatalog(const Json& list,const std::string& path="gear"){
-    if(!list.isArray()||list.size()>kGearMaxDefs)throw JsonError(path+": expected an array of at most "+std::to_string(kGearMaxDefs)+" pieces");
-    GearCatalog c;
-    for(std::size_t i=0;i<list.size();++i){
-        auto p=path+"["+std::to_string(i)+"]";const auto& j=list[i];if(!j.isObject())throw JsonError(p+": expected object");
-        for(const auto& [key,value]:j.members()){(void)value;static const char* names[]={"id","slot","tier","durability","reduction","wear","zones","capacity"};
-            if(std::none_of(std::begin(names),std::end(names),[&](const char* n){return key==n;}))throw JsonError(p+": unknown key '"+key+"'");}
-        using gearDetail::integer;GearDef d;
-        if(!j.has("id"))throw JsonError(p+".id: required");
-        d.id=integer(j,"id",p,0,1,INT32_MAX);if(c.contains(d.id))throw JsonError(p+".id: duplicate gear id "+std::to_string(d.id));
-        d.slot=uint32_t(integer(j,"slot",p,0,0,kGearMaxSlots-1));d.tier=uint32_t(integer(j,"tier",p,1,1,100));
-        d.durability=integer(j,"durability",p,100,1,kGearMaxDurability);d.reductionMilli=int32_t(integer(j,"reduction",p,0,0,1000));
-        d.wearMilli=int32_t(integer(j,"wear",p,1000,0,100000));d.zones=uint32_t(integer(j,"zones",p,0,0,0xFFFF));d.capacity=int32_t(integer(j,"capacity",p,0,0,1000000));
-        c[d.id]=d;
-    }
+    fledge::RuleRows in(list,fledge::RuleFile::Gear,path);GearCatalog c;
+    in.each([&]{GearDef d;in(d.id,d.slot,d.tier,d.durability,d.reductionMilli,d.wearMilli,d.zones,d.capacity);c[d.id]=d;});
     return c;
 }
 inline void io(Archive& a,GearPiece& p){a(p.def,p.durability);}

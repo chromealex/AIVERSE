@@ -1,0 +1,331 @@
+// What is made from the meshes of FBX files: normals where the file has none, the places in metres, and triangles.
+use fbx_mesh
+use fbx_space
+
+const _NONE = -1
+
+// For every corner the edge from it to the next one of its face.
+struct _Edges {
+	twin: [int] // the corner whose edge is the same one the other way round, or -1
+	soft: [bool]
+	next: [int]
+	prev: [int]
+}
+
+fn _name(m: fbx_mesh.Mesh, a, b: int) -> long {
+	let p = m.corners[a]
+	let q = m.corners[b]
+	return long(min(p, q))*4294967296+long(max(p, q))
+}
+
+fn _edges(m: fbx_mesh.Mesh) -> _Edges {
+	let n = len(m.corners)
+	let e = _Edges { twin: array(n, _NONE), soft: array(n, false), next: array(n, 0), prev: array(n, 0) }
+	let names = array(n, long(0))
+	for f in 0..len(m.starts)-1 {
+		let from = m.starts[f]
+		let to = m.starts[f+1]
+		for i in from..to {
+			e.next[i] = i+1<to ? i+1 : from
+			e.prev[i] = i>from ? i-1 : to-1
+			names[i] = _name(m, i, e.next[i])
+		}
+	}
+	let order = range(0, n)
+	sort_by(order, (a, b) => names[a]<names[b])
+	var i = 0
+	while i<n {
+		var to = i+1
+		while to<n&&names[order[to]]==names[order[i]] { to++ }
+		if to==i+2 {
+			e.twin[order[i]] = order[i+1]
+			e.twin[order[i+1]] = order[i]
+		}
+		i = to
+	}
+	if len(m.soft_edges)>0 {
+		let soft: {long: bool} = {}
+		for k in 0..len(m.edges)/2 { soft[_name(m, m.edges[2*k], m.edges[2*k+1])] = m.soft_edges[k]!=0 }
+		for k in 0..n { e.soft[k] = get(soft, names[k], false) }
+	}
+	if len(m.soft_faces)>0 {
+		for f in 0..len(m.starts)-1 {
+			if m.soft_faces[f]==0 { continue }
+			for k in m.starts[f]..m.starts[f+1] {
+				e.soft[k] = true
+				if e.twin[k]>=0 { e.soft[e.twin[k]] = true }
+			}
+		}
+	}
+	return e
+}
+
+// Which corners share a normal: those around a point between two hard edges.
+struct _Groups {
+	of: [int]
+	count: int
+}
+
+fn _groups(m: fbx_mesh.Mesh) -> _Groups {
+	let e = _edges(m)
+	let n = len(m.corners)
+	let g = _Groups { of: array(n, _NONE), count: 0 }
+	let first = array(len(m.points)/3, _NONE)
+	for i in 0..n { if first[m.corners[i]]<0 { first[m.corners[i]] = i } }
+	for origin in first {
+		if origin<0 { continue }
+		var start = origin
+		var at = origin
+		while true {
+			let twin = e.twin[at]
+			if !e.soft[at] { start = at }
+			if twin<0 {
+				start = at
+				break
+			}
+			if e.next[twin]==origin { break }
+			at = e.next[twin]
+		}
+		g.of[start] = g.count
+		g.count++
+		at = e.twin[e.prev[start]]
+		while at>=0&&at!=start {
+			if !e.soft[at] { g.count++ }
+			g.of[at] = g.count-1
+			at = e.twin[e.prev[at]]
+		}
+	}
+	for i in 0..n {
+		if g.of[i]<0 {
+			g.of[i] = g.count
+			g.count++
+		}
+	}
+	return g
+}
+
+fn _corner(m: fbx_mesh.Mesh, i: int) -> fbx_space.Vec {
+	return fbx_space.at(m.points, m.corners[i])
+}
+
+// As long as twice the area.
+fn _normal(m: fbx_mesh.Mesh, face: int) -> fbx_space.Vec {
+	let from = m.starts[face]
+	let n = m.starts[face+1]-from
+	if n<3 { return fbx_space.vec(0.0, 0.0, 0.0) }
+	let a = _corner(m, from)
+	let b = _corner(m, from+1)
+	let c = _corner(m, from+2)
+	if n==3 { return fbx_space.cross(b-a, c-a) }
+	if n==4 { return fbx_space.cross(c-a, _corner(m, from+3)-b) }
+	var x = 0.0
+	var y = 0.0
+	var z = 0.0
+	for i in 0..n {
+		let p = _corner(m, from+i)
+		let q = _corner(m, from+(i+1<n ? i+1 : 0))
+		x += (p.y-q.y)*(p.z+q.z)
+		y += (p.z-q.z)*(p.x+q.x)
+		z += (p.x-q.x)*(p.y+q.y)
+	}
+	return fbx_space.vec(x, y, z)
+}
+
+fn make_normals(m: fbx_mesh.Mesh) {
+	let g = _groups(m)
+	let sums = array(g.count*3, 0.0)
+	for f in 0..len(m.starts)-1 {
+		let n = _normal(m, f)
+		for i in m.starts[f]..m.starts[f+1] { fbx_space.put(sums, g.of[i], fbx_space.at(sums, g.of[i])+n) }
+	}
+	for i in 0..g.count {
+		let v = fbx_space.at(sums, i)
+		let l = fbx_space.long(v)
+		if l>0.0 { fbx_space.put(sums, i, fbx_space.vec(v.x/l, v.y/l, v.z/l)) }
+	}
+	m.normals = fbx_mesh.Layer { wide: 3, values: sums, at: g.of }
+}
+
+fn grow(list: [f64], k: f64) {
+	if k==1.0 { return }
+	for i in 0..len(list) { list[i] = list[i]*k }
+}
+
+fn _units(list: [f64]) {
+	for i in 0..len(list)/3 { fbx_space.put(list, i, fbx_space.unit(fbx_space.at(list, i))) }
+}
+
+fn _directions(list: [f64], m: fbx_space.Matrix) {
+	for i in 0..len(list)/3 { fbx_space.put(list, i, fbx_space.direction(m, fbx_space.at(list, i))) }
+}
+
+// Moves a mesh by the matrix of its node.
+fn move(m: fbx_mesh.Mesh, by: fbx_space.Matrix) {
+	for i in 0..len(m.points)/3 { fbx_space.put(m.points, i, fbx_space.point(by, fbx_space.at(m.points, i))) }
+	_directions(m.normals.values, fbx_space.for_normals(by))
+	_units(m.normals.values)
+	for s in m.uvs {
+		for l in [s.along, s.across] {
+			_directions(l.values, by)
+			_units(l.values)
+		}
+	}
+}
+
+fn even_normals(m: fbx_mesh.Mesh) {
+	_units(m.normals.values)
+}
+
+// Triangles
+
+fn _is_first(a: fbx_space.Vec, b: fbx_space.Vec, c: fbx_space.Vec, d: fbx_space.Vec) -> bool {
+	let p = c-a
+	let q = d-b
+	let v = fbx_space.dot(fbx_space.unit(fbx_space.cross(p, b-a)), fbx_space.unit(fbx_space.cross(p, a-d)))
+	let w = fbx_space.dot(fbx_space.unit(fbx_space.cross(q, b-a)), fbx_space.unit(fbx_space.cross(q, c-b)))
+	if v<0.0||w<0.0 { return v>=w }
+	return fbx_space.dot(p, p)<=fbx_space.dot(q, q)
+}
+
+// The corners of the triangles of a face go to `out`.
+fn triangles(m: fbx_mesh.Mesh, face: int, out: [int]) {
+	let i = m.starts[face]
+	let n = m.starts[face+1]-i
+	if n<3 { return }
+	if n==3 {
+		for k in [i, i+1, i+2] { push(out, k) }
+	} else if n==4 {
+		// along the shorter line, if that leaves no dent
+		if _is_first(_corner(m, i), _corner(m, i+1), _corner(m, i+2), _corner(m, i+3)) {
+			for k in [i, i+1, i+2, i+2, i+3, i] { push(out, k) }
+		} else {
+			for k in [i+1, i+2, i+3, i+3, i, i+1] { push(out, k) }
+		}
+	} else {
+		_cut(m, face, out)
+	}
+}
+
+struct _Flat {
+	x: [f64]
+	y: [f64]
+	dents: [int]
+}
+
+fn _side(p: _Flat, a, b, c: int) -> f64 {
+	return (p.x[b]-p.x[a])*(p.y[c]-p.y[a])-(p.y[b]-p.y[a])*(p.x[c]-p.x[a])
+}
+
+fn _far(p: _Flat, a, b: int) -> f64 {
+	let x = p.x[a]-p.x[b]
+	let y = p.y[a]-p.y[b]
+	return x*x+y*y
+}
+
+// How good a triangle is; below 0 if it is a dent.
+fn _good(p: _Flat, a, b, c: int) -> f64 {
+	if _side(p, a, b, c)<=0.0 { return -1.0 }
+	let u = _far(p, a, b)
+	let v = _far(p, b, c)
+	let w = _far(p, c, a)
+	let x = (u+v-w)/_root(4.0*u*v)
+	let y = (v+w-u)/_root(4.0*v*w)
+	let z = (w+u-v)/_root(4.0*w*u)
+	return max(fbx_space.TINY, 2.0-max(max(x, y), z))
+}
+
+fn _root(v: f64) -> f64 = fbx_space.root(v)
+
+fn _is_free(p: _Flat, a, b, c: int) -> bool {
+	for i in p.dents {
+		if i==a||i==b||i==c { continue }
+		let u = _side(p, i, a, b)
+		let v = _side(p, i, b, c)
+		let w = _side(p, i, c, a)
+		if u<=0.0&&v<=0.0&&w<=0.0||u>=0.0&&v>=0.0&&w>=0.0 { return false }
+	}
+	return true
+}
+
+fn _flat(m: fbx_mesh.Mesh, face: int) -> _Flat {
+	let from = m.starts[face]
+	let n = m.starts[face+1]-from
+	var normal = _normal(m, face)
+	let l = fbx_space.long(normal)
+	normal = l>fbx_space.TINY ? normal*(1.0/l) : fbx_space.vec(1.0, 0.0, 0.0)
+	let axis = normal.x*normal.x<0.5 ? fbx_space.vec(1.0, 0.0, 0.0) : fbx_space.vec(0.0, 1.0, 0.0)
+	let right = fbx_space.unit(fbx_space.cross(axis, normal))
+	let up = fbx_space.unit(fbx_space.cross(normal, right))
+	let p = _Flat { x: map(range(0, n), i => fbx_space.dot(right, _corner(m, from+i))), y: map(range(0, n), i => fbx_space.dot(up, _corner(m, from+i))), dents: [] }
+	for i in 0..n { if _side(p, i>0 ? i-1 : n-1, i, i+1<n ? i+1 : 0)<=0.0 { push(p.dents, i) } }
+	return p
+}
+
+// Cuts ears off a polygon until one triangle is left.
+fn _cut(m: fbx_mesh.Mesh, face: int, out: [int]) {
+	let p = _flat(m, face)
+	let n = len(p.x)
+	let prev = map(range(0, n), i => i>0 ? i-1 : n-1)
+	let next = map(range(0, n), i => i+1<n ? i+1 : 0)
+	let gone = array(n, false)
+	var left = n
+	var steps = 0
+	var a = 0
+	var b = 1
+	var c = 2
+	var d = 3
+	while left>3 {
+		let one = _good(p, a, b, c)
+		let two = _good(p, b, c, d)
+		var cut = 0
+		if two>one {
+			if two>=0.0 {
+				if _is_free(p, b, c, d) { cut = 2 } else if one>=0.0&&_is_free(p, a, b, c) { cut = 1 }
+			}
+		} else if one>=0.0 {
+			if _is_free(p, a, b, c) { cut = 1 } else if two>=0.0&&_is_free(p, b, c, d) { cut = 2 }
+		}
+		if cut==0 {
+			a = b
+			b = c
+			c = d
+			d = next[d]
+			steps++
+			// nothing more to cut in a strange one
+			if steps>=n*2 { break }
+			continue
+		}
+		steps = 0
+		left--
+		if cut==1 {
+			gone[b] = true
+			prev[c] = a
+			next[a] = c
+			b = a
+			a = prev[a]
+		} else {
+			gone[c] = true
+			prev[d] = b
+			next[b] = d
+			c = d
+			d = next[d]
+		}
+	}
+	var at = b
+	while left>3 {
+		gone[at] = true
+		next[prev[at]] = next[at]
+		prev[next[at]] = prev[at]
+		left--
+		at = next[at]
+	}
+	gone[at] = true
+	let from = m.starts[face]
+	for i in 0..n {
+		if gone[i] {
+			push(out, from+prev[i])
+			push(out, from+i)
+			push(out, from+next[i])
+		}
+	}
+}

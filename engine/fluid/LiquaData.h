@@ -27,6 +27,7 @@
 #include "LiquaNereid.h"
 #include "LiquaZone.h"
 #include "engine/data/Json.h"
+#include "engine/data/fledge/RuleRows.h"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -82,200 +83,55 @@ inline bool liquaPresetFromName(const std::string& name, LiquaPreset& out) {
     return false;
 }
 
-template <class R = Real>
-inline R liquaJsonReal(const Json& j, R def) {
-    if (!j.isNumber()) return def;
-    if constexpr (std::is_same_v<R, Real>) return j.fx(def);
-    else return R::fromDouble(j.toDouble(def.toDouble()));
-}
-template <class R = Real>
-inline Json liquaRealJson(R v) {
-    if constexpr (std::is_same_v<R, Real>) return Json::number(v);
-    else return Json::number(v.toDouble(), 6);
-}
-
-namespace detail {
-inline bool readVec(const Json& j, Vec3& out, const char* what, std::string& err) {
-    if (!j.isArray() || j.size() != 3) { err = std::string(what) + ": expected [x, y, z]"; return false; }
-    for (size_t i = 0; i < 3; ++i) if (!j[i].isNumber()) { err = std::string(what) + ": expected numbers"; return false; }
-    out = {liquaJsonReal(j[0], Real{}), liquaJsonReal(j[1], Real{}), liquaJsonReal(j[2], Real{})};
-    return true;
-}
-inline Json vecJson(const Vec3& v) {
-    Json a = Json::array();
-    a.push(liquaRealJson(v.x)); a.push(liquaRealJson(v.y)); a.push(liquaRealJson(v.z));
-    return a;
-}
-inline bool validId(const std::string& id) {
-    if (id.empty() || id.size() > 48) return false;
-    for (char c : id) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
-    return true;
-}
-inline bool insideBox(const Vec3& p, const Vec3& lo, const Vec3& hi) {
-    return !(p.x < lo.x || hi.x < p.x || p.y < lo.y || hi.y < p.y || p.z < lo.z || hi.z < p.z);
-}
-} // namespace detail
-
-// Material fields that may override a preset (same names in JSON).
-inline void liquaReadMaterial(const Json& j, BasicLiquaMaterial<Real>& m) {
-    m.viscosity = liquaJsonReal(j["viscosity"], m.viscosity);
-    m.viscosityCold = liquaJsonReal(j["viscosityCold"], m.viscosityCold);
-    m.hotTemp = liquaJsonReal(j["hotTemp"], m.hotTemp);
-    m.coldTemp = liquaJsonReal(j["coldTemp"], m.coldTemp);
-    m.cohesion = liquaJsonReal(j["cohesion"], m.cohesion);
-    m.coolRate = liquaJsonReal(j["coolRate"], m.coolRate);
-    m.diffusion = liquaJsonReal(j["diffusion"], m.diffusion);
-    m.solidTemp = liquaJsonReal(j["solidTemp"], m.solidTemp);
-    m.yieldSpeed = liquaJsonReal(j["yieldSpeed"], m.yieldSpeed);
-    if (j.has("solidifies")) m.solidifies = j["solidifies"].boolean(m.solidifies);
-}
-
-// Parses and validates one volume. On failure returns false with a message naming the field.
+// Parses and validates one volume (liquid_file.fdg). On failure returns false with a message naming the field.
 inline bool liquaParseVolume(const Json& j, LiquaVolumeDesc& d, std::string& err) {
-    using detail::readVec;
     d = LiquaVolumeDesc{};
-    if (!j.isObject()) { err = "volume: expected an object"; return false; }
-    d.id = j["id"].str();
-    if (!detail::validId(d.id)) { err = "id: 1-48 characters of A-Z a-z 0-9 _ -"; return false; }
-    const auto solver = j.has("solver") ? j.getStr("solver") : "pbf";
-    if (solver != "pbf" && solver != "flip" && solver != "apic") { err = "solver: pbf | flip | apic"; return false; }
-    d.apic = solver == "apic";
-    d.flip = d.apic || solver == "flip";
     auto& p = d.params;
-    if (!readVec(j["box"]["lo"], p.boxLo, "box.lo", err) || !readVec(j["box"]["hi"], p.boxHi, "box.hi", err)) return false;
-    p.h = liquaJsonReal(j["h"], p.h);
-    p.spacing = liquaJsonReal(j["spacing"], p.spacing);
-    if (j.has("gravity") && !readVec(j["gravity"], p.gravity, "gravity", err)) return false;
-    p.iterations = int(j["iterations"].integer(p.iterations));
-    p.ambientTemp = liquaJsonReal(j["ambient"], p.ambientTemp);
-    p.density = liquaJsonReal(j["density"], p.density);
-    const int64_t sub = j["substeps"].integer(2);
-    if (sub < 1 || sub > 8) { err = "substeps: 1..8"; return false; }
-    d.substeps = uint32_t(sub);
-    const Json& mats = j["materials"];
-    if (mats.isArray()) {
-        if (mats.size() == 0 || mats.size() > kLiquaMaxMaterials) { err = "materials: 1..8 entries"; return false; }
-        d.materialCount = uint32_t(mats.size());
-        for (size_t i = 0; i < mats.size(); ++i) {
-            LiquaPreset preset = LiquaPreset::Water;
-            const std::string name = mats[i]["preset"].str("water");
-            if (!liquaPresetFromName(name, preset)) { err = "materials[" + std::to_string(i) + "].preset: water | oil | honey | mud | lava"; return false; }
-            d.presets[i] = name;
-            p.materials[i] = liquaPreset<Real>(preset);
-            liquaReadMaterial(mats[i], p.materials[i]);
+    try {
+        fledge::RuleRows in(j, fledge::RuleFile::LiquidVolume);
+        in(d.id);
+        const auto solver = in.next();
+        d.flip = solver != 0, d.apic = solver == 2;
+        in.real(p.boxLo, p.boxHi, p.h, p.spacing);
+        if (in.next()) in.real(p.gravity);
+        p.iterations = int(in.next());
+        in.real(p.ambientTemp, p.density);
+        in(d.substeps);
+        if (const size_t count = in.many()) {
+            d.materialCount = uint32_t(count);
+            for (size_t i = 0; i < count; ++i) {
+                const auto preset = LiquaPreset(in.next());
+                d.presets[i] = liquaPresetName(preset);
+                auto& m = p.materials[i] = liquaPreset<Real>(preset);
+                in.real(m.viscosity, m.viscosityCold, m.hotTemp, m.coldTemp, m.cohesion, m.coolRate, m.diffusion, m.solidTemp, m.yieldSpeed);
+                in(m.solidifies);
+            }
+        } else d.presets[0] = "water";
+        const bool open = in.next() != 0;
+        if (!validLiquaParams(p)) { err = "parameters out of range (box, h, spacing, iterations, materials)"; return false; }
+        p.open = open;
+        in.list(d.fills, [&](LiquaFillDesc& f) { in.real(f.lo, f.hi), in(f.material), f.temperature = p.ambientTemp, in.real(f.temperature); });
+        in.list(d.emitters, [&](BasicLiquaEmitter<Real>& e) {
+            in.real(e.position, e.velocity, e.radius), in(e.material), e.temperature = p.ambientTemp, in.real(e.temperature), in(e.enabled);
+        });
+        in.list(d.drains, [&](LiquaDrainDesc& r) { in.real(r.lo, r.hi); });
+        in(d.nereid, d.terrain);
+        d.renderRadius = std::bit_cast<double>(in.next());
+        in(d.renderResolution, d.renderWalls, d.renderMesh, d.limitAuthored);
+        if (d.limitAuthored) in.real(p.limitLo, p.limitHi);
+        in(d.zone);
+        if (d.zone) {
+            auto& z = d.zoneDesc;
+            in.real(z.radius, z.depth, z.margin);
+            const Vec3 mid = (p.boxLo + p.boxHi) * Real::fromRatio(1, 2);
+            z.center = {mid.x, Real{}, mid.z};
+            if (in.next()) in.real(z.center.x, z.center.z);
+            in(z.hasLevel);
+            if (z.hasLevel) in.real(z.level);
+            in(d.zoneCamera);
         }
-    } else {
-        d.presets[0] = "water";
-    }
-    if (!validLiquaParams(p)) { err = "parameters out of range (box, h, spacing, iterations, materials)"; return false; }
-    auto items = [&](const char* key) -> const Json& { return j[key]; };
-    auto tooMany = [&](const char* key) {
-        if (items(key).size() > kLiquaMaxItems) { err = std::string(key) + ": at most 64"; return true; }
-        return false;
-    };
-    if (tooMany("fills") || tooMany("emitters") || tooMany("drains")) return false;
-    for (size_t i = 0; i < items("fills").size(); ++i) {
-        const Json& f = items("fills")[i];
-        LiquaFillDesc fill;
-        const std::string at = "fills[" + std::to_string(i) + "]";
-        if (!readVec(f["lo"], fill.lo, (at + ".lo").c_str(), err) || !readVec(f["hi"], fill.hi, (at + ".hi").c_str(), err)) return false;
-        fill.material = uint32_t(f["material"].integer(0));
-        fill.temperature = liquaJsonReal(f["temperature"], p.ambientTemp);
-        if (fill.material >= d.materialCount) { err = at + ".material: no such material"; return false; }
-        if (!(fill.lo.x < fill.hi.x && fill.lo.y < fill.hi.y && fill.lo.z < fill.hi.z)) { err = at + ": lo must be below hi"; return false; }
-        d.fills.push_back(fill);
-    }
-    for (size_t i = 0; i < items("emitters").size(); ++i) {
-        const Json& e = items("emitters")[i];
-        BasicLiquaEmitter<Real> em;
-        const std::string at = "emitters[" + std::to_string(i) + "]";
-        if (!readVec(e["position"], em.position, (at + ".position").c_str(), err) ||
-            !readVec(e["velocity"], em.velocity, (at + ".velocity").c_str(), err)) return false;
-        em.radius = liquaJsonReal(e["radius"], em.radius);
-        em.material = uint32_t(e["material"].integer(0));
-        em.temperature = liquaJsonReal(e["temperature"], p.ambientTemp);
-        if (e.has("enabled")) em.enabled = e["enabled"].boolean(true);
-        if (em.material >= d.materialCount) { err = at + ".material: no such material"; return false; }
-        if (em.velocity.lengthSq() == Real{}) { err = at + ".velocity: must not be zero"; return false; }
-        if (!(Real{} < em.radius)) { err = at + ".radius: must be positive"; return false; }
-        if (!detail::insideBox(em.position, p.boxLo, p.boxHi)) { err = at + ".position: outside the box"; return false; }
-        d.emitters.push_back(em);
-    }
-    for (size_t i = 0; i < items("drains").size(); ++i) {
-        const Json& r = items("drains")[i];
-        LiquaDrainDesc drain;
-        const std::string at = "drains[" + std::to_string(i) + "]";
-        if (!readVec(r["lo"], drain.lo, (at + ".lo").c_str(), err) || !readVec(r["hi"], drain.hi, (at + ".hi").c_str(), err)) return false;
-        d.drains.push_back(drain);
-    }
-    d.nereid = j["nereid"].boolean(false);
-    d.terrain = j["terrain"].boolean(false);
-    d.renderRadius = j["render"]["radius"].toDouble(0);
-    if (d.renderRadius < 0 || d.renderRadius > 10) { err = "render.radius: 0..10 m"; return false; }
-    const std::string res = j["render"]["resolution"].str("auto");
-    if (res == "auto") d.renderResolution = 0;
-    else if (res == "full") d.renderResolution = 1;
-    else if (res == "half") d.renderResolution = 2;
-    else { err = "render.resolution: auto, full or half"; return false; }
-    d.renderWalls = j["render"]["walls"].boolean(false);
-    const std::string bounds = j["bounds"].str("box");
-    if (bounds != "box" && bounds != "open") { err = "bounds: box or open"; return false; }
-    p.open = bounds == "open";
-    if (j.has("limit")) {
-        if (!p.open) { err = "limit: only with \"bounds\": \"open\""; return false; }
-        if (!readVec(j["limit"]["lo"], p.limitLo, "limit.lo", err) || !readVec(j["limit"]["hi"], p.limitHi, "limit.hi", err)) return false;
-        if (!(p.limitLo.x <= p.boxLo.x && p.limitLo.y <= p.boxLo.y && p.limitLo.z <= p.boxLo.z &&
-              p.boxHi.x <= p.limitHi.x && p.boxHi.y <= p.limitHi.y && p.boxHi.z <= p.limitHi.z)) {
-            err = "limit: must contain the box"; return false;
-        }
-        d.limitAuthored = true;
-    }
-    if (j.has("render") && !j["render"].isObject()) { err = "render: expected an object"; return false; }
-    if (j["render"].has("surface")) {
-        const auto surface = j["render"].getStr("surface");
-        if (surface != "mesh" && surface != "splats") { err = "render.surface: mesh or splats"; return false; }
-        d.renderMesh = surface == "mesh";
-        if (d.renderMesh && (p.open || d.materialCount != 1 || d.presets[0] != "water")) {
-            err = "render.surface: mesh requires a closed water tank";
-            return false;
-        }
-    }
-    if (p.open && d.renderWalls) { err = "render.walls: an open volume has no walls"; return false; }
-    if (j.has("zone")) {
-        const Json& z = j["zone"];
-        if (!p.open) { err = "zone: only with \"bounds\": \"open\""; return false; }
-        if (!z.isObject()) { err = "zone: expected an object"; return false; }
-        auto& zd = d.zoneDesc;
-        zd.radius = liquaJsonReal(z["radius"], zd.radius);
-        zd.depth = liquaJsonReal(z["depth"], zd.depth);
-        zd.margin = liquaJsonReal(z["margin"], zd.margin);
-        if (!(p.h * Real::fromInt(2) < zd.radius) || Real::fromInt(1000) < zd.radius) { err = "zone.radius: 2 h .. 1000 m"; return false; }
-        if (!(p.h < zd.depth) || Real::fromInt(100) < zd.depth) { err = "zone.depth: h .. 100 m"; return false; }
-        if (zd.margin < Real{} || Real::fromInt(100) < zd.margin) { err = "zone.margin: 0 .. 100 m"; return false; }
-        const Vec3 mid = (p.boxLo + p.boxHi) * Real::fromRatio(1, 2);
-        zd.center = {mid.x, Real{}, mid.z};
-        if (z.has("center")) {
-            const Json& c = z["center"];
-            if (!c.isArray() || c.size() != 2) { err = "zone.center: [x, z]"; return false; }
-            zd.center = {liquaJsonReal(c[0], Real{}), Real{}, liquaJsonReal(c[1], Real{})};
-        }
-        if (z.has("level")) { zd.hasLevel = true; zd.level = liquaJsonReal(z["level"], Real{}); }
-        const std::string follow = z["follow"].str("fixed");
-        if (follow != "fixed" && follow != "camera") { err = "zone.follow: fixed or camera"; return false; }
-        d.zoneCamera = follow == "camera";
-        d.zone = true;
-        if (!d.fills.empty() || !d.emitters.empty()) { err = "zone: a zone volume is filled from its water, no fills or emitters"; return false; }
-    }
-    if (j.has("flood")) {
-        const auto spacing = p.spacing*p.h;
-        if (d.nereid || p.open || d.materialCount!=1 || d.presets[0]!="water" ||
-            spacing>Real::fromInt(1) || (spacing*Real::fromInt(1000)+Real::fromRatio(1,2)).toInt()<1) {
-            err = "flood: use a closed water tank without static handover and 1..1000 mm rest spacing";
-            return false;
-        }
-        try { d.flood = liquaParseFlood(j["flood"],p); }
-        catch (const std::invalid_argument& e) { err = std::string("flood: ")+e.what(); return false; }
-    }
+        if (in.next()) d.flood = liquaReadFlood(in);
+    } catch (const std::runtime_error& e) { err = e.what(); return false; }
     if (d.flip) {
         LiquaSolver check;
         FlipGrid grid;
@@ -289,84 +145,36 @@ inline bool liquaParseVolume(const Json& j, LiquaVolumeDesc& d, std::string& err
 }
 
 inline Json liquaVolumeJson(const LiquaVolumeDesc& d) {
-    using detail::vecJson;
     const auto& p = d.params;
-    Json j = Json::object();
-    j.set("id", Json::string(d.id));
-    if (d.flip || d.apic) j.set("solver", Json::string(d.apic ? "apic" : "flip"));
-    Json box = Json::object(); box.set("lo", vecJson(p.boxLo)); box.set("hi", vecJson(p.boxHi)); j.set("box", std::move(box));
-    j.set("h", liquaRealJson(p.h));
-    j.set("spacing", liquaRealJson(p.spacing));
-    j.set("substeps", Json::number(int64_t(d.substeps)));
-    j.set("iterations", Json::number(int64_t(p.iterations)));
-    j.set("gravity", vecJson(p.gravity));
-    j.set("ambient", liquaRealJson(p.ambientTemp));
-    j.set("density", liquaRealJson(p.density));
-    Json mats = Json::array();
+    fledge::RuleRow to;
+    to(d.id)(d.apic ? 2 : d.flip ? 1 : 0).real(p.boxLo, p.boxHi, p.h, p.spacing)(d.substeps)(p.iterations).real(p.gravity, p.ambientTemp, p.density)(d.materialCount);
     for (uint32_t i = 0; i < d.materialCount; ++i) {
-        Json m = Json::object();
-        const std::string name = d.presets[i].empty() ? "water" : d.presets[i];
-        m.set("preset", Json::string(name));
         LiquaPreset preset = LiquaPreset::Water;
-        liquaPresetFromName(name, preset);
+        liquaPresetFromName(d.presets[i], preset);
         const auto base = liquaPreset<Real>(preset);
-        const auto& cur = p.materials[i];
-        auto diff = [&](const char* key, Real a, Real b) { if (!(a == b)) m.set(key, liquaRealJson(a)); };
-        diff("viscosity", cur.viscosity, base.viscosity); diff("viscosityCold", cur.viscosityCold, base.viscosityCold);
-        diff("hotTemp", cur.hotTemp, base.hotTemp); diff("coldTemp", cur.coldTemp, base.coldTemp);
-        diff("cohesion", cur.cohesion, base.cohesion); diff("coolRate", cur.coolRate, base.coolRate);
-        diff("diffusion", cur.diffusion, base.diffusion); diff("solidTemp", cur.solidTemp, base.solidTemp);
-        diff("yieldSpeed", cur.yieldSpeed, base.yieldSpeed);
-        if (cur.solidifies != base.solidifies) m.set("solidifies", Json::fromBool(cur.solidifies));
-        mats.push(std::move(m));
+        const auto& m = p.materials[i];
+        to(int64_t(preset)).real(m.viscosity, base.viscosity, m.viscosityCold, base.viscosityCold, m.hotTemp, base.hotTemp, m.coldTemp, base.coldTemp, m.cohesion, base.cohesion);
+        to.real(m.coolRate, base.coolRate, m.diffusion, base.diffusion, m.solidTemp, base.solidTemp, m.yieldSpeed, base.yieldSpeed)(m.solidifies)(base.solidifies);
     }
-    j.set("materials", std::move(mats));
-    Json fills = Json::array();
-    for (const auto& f : d.fills) {
-        Json o = Json::object(); o.set("lo", vecJson(f.lo)); o.set("hi", vecJson(f.hi));
-        o.set("material", Json::number(int64_t(f.material))); o.set("temperature", liquaRealJson(f.temperature));
-        fills.push(std::move(o));
-    }
-    j.set("fills", std::move(fills));
-    Json ems = Json::array();
-    for (const auto& e : d.emitters) {
-        Json o = Json::object(); o.set("position", vecJson(e.position)); o.set("velocity", vecJson(e.velocity));
-        o.set("radius", liquaRealJson(e.radius)); o.set("material", Json::number(int64_t(e.material)));
-        o.set("temperature", liquaRealJson(e.temperature));
-        if (!e.enabled) o.set("enabled", Json::fromBool(false));
-        ems.push(std::move(o));
-    }
-    j.set("emitters", std::move(ems));
-    Json drains = Json::array();
-    for (const auto& r : d.drains) { Json o = Json::object(); o.set("lo", vecJson(r.lo)); o.set("hi", vecJson(r.hi)); drains.push(std::move(o)); }
-    j.set("drains", std::move(drains));
-    if (d.nereid) j.set("nereid", Json::fromBool(true));
-    if (d.terrain) j.set("terrain", Json::fromBool(true));
-    if (p.open) {
-        j.set("bounds", Json::string("open"));
-        if (d.limitAuthored) {
-            Json l = Json::object(); l.set("lo", vecJson(p.limitLo)); l.set("hi", vecJson(p.limitHi)); j.set("limit", std::move(l));
-        }
-    }
+    to(int64_t(d.fills.size()));
+    for (const auto& f : d.fills) to.real(f.lo, f.hi)(f.material).real(f.temperature);
+    to(int64_t(d.emitters.size()));
+    for (const auto& e : d.emitters) to.real(e.position, e.velocity, e.radius)(e.material).real(e.temperature)(e.enabled);
+    to(int64_t(d.drains.size()));
+    for (const auto& r : d.drains) to.real(r.lo, r.hi);
+    to(d.nereid)(d.terrain)(p.open)(p.open && d.limitAuthored);
+    if (p.open && d.limitAuthored) to.real(p.limitLo, p.limitHi);
+    to(d.zone);
     if (d.zone) {
-        const auto& zd = d.zoneDesc;
-        Json z = Json::object();
-        z.set("radius", liquaRealJson(zd.radius)); z.set("depth", liquaRealJson(zd.depth)); z.set("margin", liquaRealJson(zd.margin));
-        Json c = Json::array(); c.push(liquaRealJson(zd.center.x)); c.push(liquaRealJson(zd.center.z)); z.set("center", std::move(c));
-        if (zd.hasLevel) z.set("level", liquaRealJson(zd.level));
-        z.set("follow", Json::string(d.zoneCamera ? "camera" : "fixed"));
-        j.set("zone", std::move(z));
+        const auto& z = d.zoneDesc;
+        to.real(z.radius, z.depth, z.margin, z.center.x, z.center.z)(z.hasLevel);
+        if (z.hasLevel) to.real(z.level);
+        to(d.zoneCamera);
     }
-    if (d.flood) j.set("flood",liquaFloodJson(*d.flood));
-    if (d.renderRadius > 0 || d.renderResolution || d.renderWalls || d.renderMesh) {
-        Json r = Json::object();
-        if (d.renderRadius > 0) r.set("radius", Json::number(d.renderRadius, 4));
-        if (d.renderResolution) r.set("resolution", Json::string(d.renderResolution == 1 ? "full" : "half"));
-        if (d.renderMesh) r.set("surface", Json::string("mesh"));
-        if (d.renderWalls) r.set("walls", Json::fromBool(true));
-        j.set("render", std::move(r));
-    }
-    return j;
+    to(d.flood.has_value());
+    if (d.flood) liquaWriteFlood(to, *d.flood);
+    to(std::bit_cast<int64_t>(d.renderRadius))(d.renderResolution)(d.renderMesh)(d.renderWalls);
+    return to.written(fledge::RuleFile::LiquidVolume);
 }
 
 inline bool liquaValidateVolumes(const std::vector<LiquaVolumeDesc>& volumes, std::string& err) {

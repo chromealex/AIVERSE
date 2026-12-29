@@ -21,6 +21,7 @@
 // Integer ids, ascending order; record kinds 222 (SecretState), 223 (CommitRound) and 224 (SecureCommitRound).
 #include "engine/mechanics/PolicyCommon.h"
 #include "engine/core/SnapshotDelta.h"
+#include "engine/mechanics/fledge/Secrets.h"
 #include "engine/pack/Sha256.h"
 #include <array>
 #include <string_view>
@@ -37,75 +38,74 @@ struct CommitSalt {std::array<uint8_t,32> bytes{};bool operator==(const CommitSa
 struct SeatZoneView {int64_t zone=0;std::vector<SeatObject> objects;std::size_t count=0;CommitDigest commitment;};   // commitment: hidden zones only
 struct SeatView {int32_t seat=0;uint64_t version=0;std::vector<SeatZoneView> zones;};
 struct RevealEvent {int32_t seat=0;int64_t object=0,zone=0;};
-inline bool canSee(const SecretZone& z,int32_t seat){switch(z.visibility){case Visibility::Everyone:return true;case Visibility::Nobody:return false;
-    case Visibility::Owner:return z.owner==seat;default:return std::find(z.seats.begin(),z.seats.end(),seat)!=z.seats.end();}}
+namespace secretDetail {
+inline fledge::SecretZoneRow row(const SecretZone& z){return {uint8_t(z.visibility),z.owner,z.seats};}
+inline uint64_t epoch(const SecretState& s,int64_t zone){auto it=s.zoneEpoch.find(zone);return it==s.zoneEpoch.end()?0:it->second;}
+}
+inline bool canSee(const SecretZone& z,int32_t seat){return fledge::secretSees(secretDetail::row(z),seat);}
 inline uint64_t secretHandle(const SecretState& s,int64_t zone,int64_t object,int32_t seat){
-    Hasher h;h.u64(s.secret);h.i64(zone);h.u64(s.zoneEpoch.contains(zone)?s.zoneEpoch.at(zone):0);h.i64(object);h.i32(seat);return h.value()|1;}
+    return fledge::secretHandle(s.secret,zone,secretDetail::epoch(s,zone),object,seat);}
 inline bool addZone(SecretState& s,SecretZone z){if(z.id<=0||s.zones.contains(z.id)||uint8_t(z.visibility)>3)return false;std::sort(z.seats.begin(),z.seats.end());s.zones[z.id]=z;s.zoneObjects[z.id];++s.version;return true;}
 inline bool placeObject(SecretState& s,int64_t object,int64_t zone,std::vector<RevealEvent>* reveals=nullptr,std::span<const int32_t> seats={}){
     if(object<=0||!s.zones.contains(zone))return false;
     std::optional<int64_t> from;if(auto it=s.objectZone.find(object);it!=s.objectZone.end()){from=it->second;auto& v=s.zoneObjects[it->second];v.erase(std::find(v.begin(),v.end(),object));}
     s.objectZone[object]=zone;s.zoneObjects[zone].push_back(object);++s.version;
-    if(reveals)for(auto seat:seats){bool before=from&&canSee(s.zones.at(*from),seat),after=canSee(s.zones.at(zone),seat);if(after&&!before)reveals->push_back({seat,object,zone});}
+    if(reveals){std::optional<fledge::SecretZoneRow> was;if(from)was=secretDetail::row(s.zones.at(*from));
+        for(auto seat:fledge::secretShown(was,secretDetail::row(s.zones.at(zone)),seats))reveals->push_back({seat,object,zone});}
     return true;
 }
 // Deterministic shuffle from a server seed; re-keys the zone so old handles no longer match.
-inline bool shuffleZone(SecretState& s,int64_t zone,uint64_t seed){auto it=s.zoneObjects.find(zone);if(it==s.zoneObjects.end())return false;Random r(seed);auto& v=it->second;
-    for(std::size_t i=v.size();i>1;--i)std::swap(v[i-1],v[r.below(uint32_t(i))]);++s.zoneEpoch[zone];++s.version;return true;}
-namespace secretDetail {
-// Domain-separated SHA-256 over fixed-width little-endian fields (identical bytes on every platform).
-struct Sha {pack::Sha256 h;
-    explicit Sha(std::string_view domain){u64(domain.size());h.update(domain.data(),domain.size());}
-    void u64(uint64_t v){uint8_t b[8];for(int i=0;i<8;++i)b[i]=uint8_t(v>>(8*i));h.update(b,8);}
-    void i64(int64_t v){u64(uint64_t(v));}
-    void raw(const std::array<uint8_t,32>& b){h.update(b.data(),b.size());}
-    std::array<uint8_t,32> finish(){return h.finish();}};
-}
+inline bool shuffleZone(SecretState& s,int64_t zone,uint64_t seed){auto it=s.zoneObjects.find(zone);if(it==s.zoneObjects.end())return false;fledge::shuffleSecrets(it->second,seed);
+    ++s.zoneEpoch[zone];++s.version;return true;}
 // Opening of a zone commitment: exact contents and order of one zone at one state version.
 struct ZoneReveal {int64_t zone=0;uint64_t epoch=0,version=0;std::vector<int64_t> objects;CommitSalt salt;};
 // Salt for (zone, epoch, version), derived from the server-only secret: unique per commitment, never sent before reveal.
 inline CommitSalt zoneSalt(const SecretState& s,int64_t zone,uint64_t epoch,uint64_t version){
-    secretDetail::Sha h("aiverse-secret-zone-salt-v1");h.u64(s.secret);h.i64(zone);h.u64(epoch);h.u64(version);return {h.finish()};}
+    return {fledge::secretSalt(s.secret,zone,epoch,version)};}
 inline CommitDigest zoneCommitment(const ZoneReveal& r){
-    secretDetail::Sha h("aiverse-secret-zone-v1");h.i64(r.zone);h.u64(r.epoch);h.u64(r.version);h.u64(r.objects.size());
-    for(auto o:r.objects)h.i64(o);h.raw(r.salt.bytes);return {h.finish()};}
+    return {fledge::secretSeal(r.zone,r.epoch,r.version,r.objects,r.salt.bytes)};}
 // Server: open a zone as it is now (store it when committing if the reveal comes later, e.g. the deck after a shuffle).
 inline std::optional<ZoneReveal> revealZone(const SecretState& s,int64_t zone){auto it=s.zoneObjects.find(zone);if(it==s.zoneObjects.end())return std::nullopt;
-    uint64_t epoch=s.zoneEpoch.contains(zone)?s.zoneEpoch.at(zone):0;return ZoneReveal{zone,epoch,s.version,it->second,zoneSalt(s,zone,epoch,s.version)};}
+    const uint64_t epoch=secretDetail::epoch(s,zone);return ZoneReveal{zone,epoch,s.version,it->second,zoneSalt(s,zone,epoch,s.version)};}
 // Client: true when the opening matches the commitment this client received for that zone.
 inline bool verifyZoneReveal(const CommitDigest& commitment,const ZoneReveal& r){return !commitment.empty()&&zoneCommitment(r)==commitment;}
 inline CommitDigest currentZoneCommitment(const SecretState& s,int64_t zone){auto r=revealZone(s,zone);return r?zoneCommitment(*r):CommitDigest{};}
 inline SeatView projectForSeat(const SecretState& s,int32_t seat){
-    SeatView view{seat,s.version,{}};
-    for(auto& [zid,z]:s.zones){SeatZoneView zv{zid,{},s.zoneObjects.at(zid).size(),{}};bool see=canSee(z,seat);
-        if(!see)zv.commitment=currentZoneCommitment(s,zid);
-        for(auto obj:s.zoneObjects.at(zid))zv.objects.push_back({secretHandle(s,zid,obj,seat),see?obj:0,see});
-        if(!z.ordered&&!see)std::sort(zv.objects.begin(),zv.objects.end(),[](auto& a,auto& b){return a.handle<b.handle;});    // unordered hidden zones leak no order
+    SeatView view{seat,s.version,{}};std::vector<fledge::SecretZoneList> zones;zones.reserve(s.zones.size());
+    for(auto& [zid,z]:s.zones)zones.push_back({zid,secretDetail::epoch(s,zid),secretDetail::row(z),z.ordered,s.zoneObjects.at(zid)});
+    const auto seen=fledge::secretView(zones,s.secret,s.version,seat);auto next=seen.things.begin();
+    for(std::size_t i=0;i<zones.size();++i){SeatZoneView zv{zones[i].zone,{},zones[i].things.size(),{seen.seals[i]}};const bool see=zv.commitment.empty();
+        zv.objects.reserve(zv.count);for(std::size_t k=0;k<zv.count;++k,next+=2)zv.objects.push_back({uint64_t(next[0]),next[1],see});
         view.zones.push_back(std::move(zv));}
     return view;
 }
 inline SeatView snapshotForSeat(const SecretState& s,int32_t seat){return projectForSeat(s,seat);}
 // Server-side lookup of a client's handle (a client plays "the card with handle H").
 inline std::optional<int64_t> resolveHandle(const SecretState& s,int32_t seat,int64_t zone,uint64_t handle){auto it=s.zoneObjects.find(zone);if(it==s.zoneObjects.end())return std::nullopt;
-    for(auto obj:it->second)if(secretHandle(s,zone,obj,seat)==handle)return obj;return std::nullopt;}
+    const int at=fledge::findSecret(it->second,s.secret,zone,secretDetail::epoch(s,zone),seat,handle);if(at<0)return std::nullopt;return it->second[std::size_t(at)];}
 inline void io(Archive& a,SecretZone& z){a(z.id,z.owner,z.visibility,z.seats,z.ordered);}
 inline void io(Archive& a,SecretState& s){a(s.zones,s.objectZone,s.zoneObjects,s.zoneEpoch,s.secret,s.version);}
 inline uint16_t stateKind(const SecretState&){return 222;}
-inline bool valid(const SecretState& s){for(auto& [o,z]:s.objectZone){auto it=s.zoneObjects.find(z);if(o<=0||it==s.zoneObjects.end()||std::find(it->second.begin(),it->second.end(),o)==it->second.end())return false;}
-    std::size_t n=0;for(auto& [z,v]:s.zoneObjects){if(!s.zones.contains(z))return false;n+=v.size();}return n==s.objectZone.size();}
+inline bool valid(const SecretState& s){std::vector<int64_t> known,lists,things,places;
+    for(auto& [id,z]:s.zones)known.push_back(id);
+    for(auto& [z,v]:s.zoneObjects){things.insert(things.end(),v.begin(),v.end());lists.insert(lists.end(),{z,int64_t(things.size())});}
+    for(auto& [o,z]:s.objectZone)places.insert(places.end(),{o,z});
+    return fledge::soundSecrets(known,lists,things,places);}
 
 // ---- Commit / reveal.
 namespace commitDetail {
-template<class R> bool canCommit(const R& r,int32_t seat){return !r.resolved&&std::find(r.seats.begin(),r.seats.end(),seat)!=r.seats.end()&&!r.commits.contains(seat);}
+template<class M> std::vector<int32_t> keys(const M& m){std::vector<int32_t> out;out.reserve(m.size());for(auto& [seat,v]:m)out.push_back(seat);return out;}
+template<class R> bool canCommit(const R& r,int32_t seat){return fledge::maySendDecision(r.seats,keys(r.commits),r.resolved,seat);}
 // Reveals are accepted only after every seat committed (nobody can adapt to an early reveal).
-template<class R> bool canReveal(const R& r,int32_t seat){return !r.resolved&&r.commits.size()==r.seats.size()&&r.commits.contains(seat)&&!r.reveals.contains(seat);}
+template<class R> bool canReveal(const R& r,int32_t seat){return fledge::mayShowDecision(r.seats,keys(r.commits),keys(r.reveals),r.resolved,seat);}
 template<class R> std::optional<std::map<int32_t,int64_t>> resolve(R& r,uint32_t tick){
-    if(r.resolved)return std::nullopt;if(r.reveals.size()<r.seats.size()&&tick<r.deadline)return std::nullopt;
-    std::map<int32_t,int64_t> out;for(auto seat:r.seats)out[seat]=r.reveals.contains(seat)?r.reveals.at(seat):r.defaultValue;r.resolved=true;return out;}
-template<class R> bool validRound(const R& r){for(auto& [s,c]:r.commits)if(std::find(r.seats.begin(),r.seats.end(),s)==r.seats.end())return false;for(auto& [s,v]:r.reveals)if(!r.commits.contains(s))return false;return true;}
+    std::vector<int64_t> values;for(auto& [seat,v]:r.reveals)values.push_back(v);
+    const auto decided=fledge::decideRound(r.seats,keys(r.reveals),values,r.resolved,r.deadline,tick,r.defaultValue);if(!decided)return std::nullopt;
+    std::map<int32_t,int64_t> out;for(std::size_t i=0;i<r.seats.size();++i)out[r.seats[i]]=(*decided)[i];r.resolved=true;return out;}
+template<class R> bool validRound(const R& r){return fledge::soundRound(r.seats,keys(r.commits),keys(r.reveals));}
 }
 using CommitHash=uint64_t(*)(int64_t value,uint64_t salt);
-inline uint64_t fnvCommit(int64_t value,uint64_t salt){Hasher h;h.str("nemi-commit");h.i64(value);h.u64(salt);return h.value();}
+inline uint64_t fnvCommit(int64_t value,uint64_t salt){return fledge::shortDecision(value,salt);}
 struct CommitRound {std::vector<int32_t> seats;std::map<int32_t,uint64_t> commits;std::map<int32_t,int64_t> reveals;uint32_t deadline=0;int64_t defaultValue=0;bool resolved=false;};
 enum class CommitResult:uint8_t {Accepted,Rejected,BadReveal,Resolved};
 inline CommitResult submitCommit(CommitRound& r,int32_t seat,uint64_t commitment){if(!commitDetail::canCommit(r,seat))return CommitResult::Rejected;r.commits[seat]=commitment;return CommitResult::Accepted;}
@@ -122,7 +122,7 @@ inline bool valid(const CommitRound& r){return commitDetail::validRound(r);}
 // seat cannot copy another seat's commitment and echo its reveal, and a commitment from one round is useless in another.
 // The salt is 32 bytes from a cryptographic source on the committing client (engine/net secureRandom).
 inline CommitDigest sha256Commit(uint64_t round,int32_t seat,int64_t value,const CommitSalt& salt){
-    secretDetail::Sha h("aiverse-commit-sha256-v1");h.u64(round);h.i64(seat);h.i64(value);h.raw(salt.bytes);return {h.finish()};}
+    return {fledge::sealDecision(round,seat,value,salt.bytes)};}
 struct SecureCommitRound {uint64_t id=0;std::vector<int32_t> seats;std::map<int32_t,CommitDigest> commits;std::map<int32_t,int64_t> reveals;uint32_t deadline=0;int64_t defaultValue=0;bool resolved=false;};
 inline CommitResult submitCommit(SecureCommitRound& r,int32_t seat,const CommitDigest& commitment){
     if(commitment.empty()||!commitDetail::canCommit(r,seat))return CommitResult::Rejected;r.commits[seat]=commitment;return CommitResult::Accepted;}

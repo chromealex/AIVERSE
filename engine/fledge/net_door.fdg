@@ -1,0 +1,395 @@
+// How a server lets clients in over UDP (engine/net/Udp.h, SecureUdp.h). An open one takes anybody. An encrypted one reads the ticket,
+// answers with a challenge that only the owner of the ticket can read, and begins the session when the answer is right: nothing
+// longer than the request goes to an address that did not prove itself. The connections are ends of their own (net_end.fdg).
+// GPU-TWIN: exempt — a few packets for each connection, one after the other.
+// SIMD: exempt — the bytes are copied by memcpy.
+use encoding
+use net_end
+use net_link
+use net_secure
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+// What the host does: (what, x, p, q, n).
+enum DoorAsk {
+	NEXT   // room for ROOM bytes at p, for the sender at q; gives the size of a packet or -1
+	SEND   // n bytes at p to the address at q
+	ARRIVE // n bytes at p to session x, from the address at q; gives an EndNews
+	SHUT   // session x is over
+	COME   // a new session x at the address q; an encrypted one has at p what net_end.open needs, and behind it what ADMIT gave
+	ADMIT  // n bytes of a sealed ticket at p, room for SEAT bytes at q; gives 1 if the player may come
+	NAME   // n bytes of a sealed ticket at p, room for NAME_SIZE bytes at q: its short name
+	RANDOM // n bytes to p
+	LOCK   // as in net_end.fdg, with the lock at q
+	OPEN
+	HASH
+}
+
+enum DoorOp {
+	POLL // now, how busy the server is
+	GONE // the session x has no owner any more
+}
+
+value struct DoorCounts {
+	handshakes: u64
+	refused: u64 // tickets
+	damaged: u64
+	repeated: u64
+	moved: u64
+	pings: u64
+	packets_in: u64
+	packets_out: u64
+	bytes_in: u64
+	bytes_out: u64
+}
+
+const ADDRESS = 132 // bytes: 128 of the system, then how many of them count
+const SEAT = 160    // of what a ticket says: match, end, build, the two keys, slot, size of the name, name
+const SEAT_KEYS = 24
+const SEAT_SIZE = 89
+const SEAT_NAME = 90
+const NAME_SIZE = 16
+const MOST_PENDING = 256
+const PENDING_MS = 5000
+const PLAIN_BUDGET = 4096 // packets of one round
+const SAFE_BUDGET = 8192
+
+// Somebody whose answer to the challenge has not come yet.
+struct _Pending {
+	session: long
+	since: long
+	address: [u8]
+	name: [u8]  // of the ticket: the same one asks again if our answer was lost
+	seat: [u8]
+	salt: [u8]
+	cookie: [u8]
+	challenge: [u8]
+}
+
+struct _Session {
+	id: long    // of the host
+	token: long // an encrypted one: the same as id
+	address: [u8] // of an open one
+	seat: [u8]  // of an encrypted one
+}
+
+struct NetDoor {
+	ask: fn(DoorAsk, long, ptr, ptr, long) -> long
+	safe: bool
+	most: int
+	counts: [DoorCounts]
+	sessions: [_Session] // open: in the order they came, encrypted: in the order of their ids
+	spare: [_Session]
+	pending: [_Pending]
+	unused: [_Pending]
+	last_id: long
+	packet: [u8]
+	from: [u8]
+	out: [u8]
+	lock: [u8]
+	word: [u8]
+	name: [u8]
+	seat: [u8]
+	fresh: [u8] // what COME gets
+	nonce: [u8]
+	head: [u8] // of a challenge
+	whole_head: [u8]
+}
+
+fn _bytes(n: int) -> [u8] = array(n, 0)
+
+fn open(ask: fn(DoorAsk, long, ptr, ptr, long) -> long, safe: bool, most: int, counts: [DoorCounts]) -> fn(DoorOp, long, long) -> long {
+	let d = NetDoor {
+		ask, safe, most, counts, sessions: [], spare: [], pending: [], unused: [], last_id: 0, packet: _bytes(net_end.ROOM), from: _bytes(ADDRESS), out: _bytes(64),
+		lock: _bytes(net_end.LOCK_BYTES), word: _bytes(net_end.KEY), name: _bytes(NAME_SIZE), seat: _bytes(SEAT), fresh: _bytes(net_end.SECRETS+SEAT),
+		nonce: _bytes(net_secure.NONCE), head: _bytes(net_secure.CHALLENGE_HEAD), whole_head: _bytes(net_secure.HEAD)
+	}
+	return (op, x, y) => _call(d, op, x, y)
+}
+
+fn _call(d: NetDoor, op: DoorOp, x, y: long) -> long {
+	match op {
+		DoorOp.POLL => _poll(d, x, int(y))
+		DoorOp.GONE => _gone(d, x)
+	}
+	return 0
+}
+
+fn _gone(d: NetDoor, id: long) {
+	for i in 0..len(d.sessions) {
+		if d.sessions[i].id==id {
+			let s = remove(d.sessions, i)
+			for k in 0..len(s.seat) { s.seat[k] = 0 }
+			push(d.spare, s)
+			return
+		}
+	}
+}
+
+fn _same(a, b: [u8], from, to: int) -> bool {
+	for i in from..to {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+// The port, then the host: 4 bytes behind it, or 16 behind 4 others.
+fn _same_address(a, b: [u8]) -> bool {
+	if !_same(a, b, 2, 4)||!_same(a, b, 128, 132) { return false }
+	return a[128]==28 ? _same(a, b, 8, 24) : _same(a, b, 4, 8)
+}
+
+fn _poll(d: NetDoor, now: long, load: int) {
+	var i = 0
+	while i<len(d.pending) {
+		let p = d.pending[i]
+		if now<p.since||now-p.since>PENDING_MS { _drop(d, i) } else { i++ }
+	}
+	for _ in 0..(d.safe ? SAFE_BUDGET : PLAIN_BUDGET) {
+		let n = int(d.ask(NEXT, 0, _at(d.packet, 0), _at(d.from, 0), net_end.ROOM))
+		if n<0||d.safe&&n==0 { return }
+		if d.safe { _secret(d, n, now, load) } else { _plain(d, n, now) }
+	}
+}
+
+fn _send(d: NetDoor, a: [u8], n: int) {
+	d.ask(SEND, 0, _at(a, 0), _at(d.from, 0), n)
+}
+
+fn _hand_on(d: NetDoor, id: long, n: int) -> long = d.ask(ARRIVE, id, _at(d.packet, 0), _at(d.from, 0), n)
+
+// ---- open ----
+
+fn _plain(d: NetDoor, n: int, now: long) {
+	if n<net_link.HEAD||int(encoding.get_le(d.packet, 0, 2))!=net_link.MARK||d.packet[2]>=net_link.KINDS { return }
+	let token = long(encoding.get_le(d.packet, 3, 4))
+	var at = -1
+	for i in 0..len(d.sessions) {
+		if _same_address(d.sessions[i].address, d.from) {
+			at = i
+			break
+		}
+	}
+	if d.packet[2]!=net_end.CONNECT {
+		if at>=0&&d.sessions[at].token==token { _hand_on(d, d.sessions[at].id, n) }
+		return
+	}
+	if n<net_link.HEAD+4||int(encoding.get_le(d.packet, net_link.HEAD, 4))!=net_end.PROTOCOL { return }
+	if at>=0&&d.sessions[at].token!=token {
+		d.ask(SHUT, d.sessions[at].id, _at(d.from, 0), _at(d.from, 0), 0) // the same address, a new session: the old one is over
+		at = -1
+	} else if at>=0 {
+		_accept(d, token)
+		return
+	}
+	let s = _seat(d)
+	d.last_id += 1
+	s.id = d.last_id
+	s.token = token
+	for i in 0..ADDRESS { s.address[i] = d.from[i] }
+	push(d.sessions, s)
+	_accept(d, token)
+	d.ask(COME, s.id|token<<32, _at(d.from, 0), _at(d.from, 0), now)
+}
+
+fn _accept(d: NetDoor, token: long) {
+	net_link.head(net_end.ACCEPT, token, d.out)
+	_send(d, d.out, net_link.HEAD)
+}
+
+fn _seat(d: NetDoor) -> _Session {
+	if len(d.spare)>0 { return pop(d.spare) }
+	return _Session { id: 0, token: 0, address: _bytes(d.safe ? 0 : ADDRESS), seat: _bytes(d.safe ? SEAT : 0) }
+}
+
+// ---- encrypted ----
+
+fn _secret(d: NetDoor, n: int, now: long, load: int) {
+	d.counts[0].packets_in += 1
+	d.counts[0].bytes_in += u64(n)
+	match d.packet[0] {
+		net_secure.PING => {
+			if n!=net_secure.PING_SIZE { return }
+			d.counts[0].pings += 1
+			d.out[0] = net_secure.PONG
+			for i in 1..9 { d.out[i] = d.packet[i] }
+			d.out[9] = load
+			_send(d, d.out, net_secure.PONG_SIZE)
+		}
+		net_secure.REQUEST => _request(d, n, now)
+		net_end.RESPONSE => _response(d, n, now)
+		net_end.LOCKED => {
+			if n<net_secure.HEAD { return }
+			let at = _find(d, long(encoding.get_le(d.packet, 1, 4)))
+			if at>=0 { _heard(d, _hand_on(d, d.sessions[at].id, n)) }
+		}
+		_ => { d.counts[0].damaged += 1 }
+	}
+}
+
+fn _reply(d: NetDoor, a: [u8], n: int) {
+	d.counts[0].packets_out += 1
+	d.counts[0].bytes_out += u64(n)
+	_send(d, a, n)
+}
+
+fn _heard(d: NetDoor, news: long) {
+	if news==net_end.REPEATED { d.counts[0].repeated += 1 }
+	if news==net_end.DAMAGED { d.counts[0].damaged += 1 }
+}
+
+fn _spot(d: NetDoor, id: long) -> int {
+	var low = 0
+	var high = len(d.sessions)
+	while low<high {
+		let mid = (low+high)/2
+		if d.sessions[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+fn _find(d: NetDoor, id: long) -> int {
+	let at = _spot(d, id)
+	return at<len(d.sessions)&&d.sessions[at].id==id ? at : -1
+}
+
+fn _waits(d: NetDoor, session: long) -> int {
+	for i in 0..len(d.pending) {
+		if d.pending[i].session==session { return i }
+	}
+	return -1
+}
+
+fn _drop(d: NetDoor, i: int) {
+	let p = remove(d.pending, i)
+	for k in 0..SEAT { p.seat[k] = 0 }
+	push(d.unused, p)
+}
+
+fn _random(d: NetDoor, a: [u8], n: int) {
+	d.ask(RANDOM, 0, _at(a, 0), _at(a, 0), n)
+}
+
+fn _request(d: NetDoor, n: int, now: long) {
+	let size = n==net_secure.REQUEST_SIZE&&d.packet[1]==net_secure.WIRE ? int(encoding.get_le(d.packet, 2, 2)) : -1
+	if size<0||size+4>net_secure.REQUEST_SIZE {
+		d.counts[0].damaged += 1
+		return
+	}
+	d.ask(NAME, 0, _at(d.packet, 4), _at(d.name, 0), size)
+	for p in d.pending {
+		if _same_address(p.address, d.from)&&_same(p.name, d.name, 0, NAME_SIZE) {
+			_reply(d, p.challenge, len(p.challenge)) // our challenge was lost
+			return
+		}
+	}
+	if d.ask(ADMIT, 0, _at(d.packet, 4), _at(d.seat, 0), size)==0 {
+		d.counts[0].refused += 1
+		return
+	}
+	if len(d.pending)>=MOST_PENDING { _drop(d, _oldest(d)) }
+	_challenge(d, now)
+	for i in 0..SEAT { d.seat[i] = 0 }
+}
+
+// Of two as old the one with the lower number.
+fn _oldest(d: NetDoor) -> int {
+	var best = 0
+	for i in 1..len(d.pending) {
+		let a = d.pending[i]
+		let b = d.pending[best]
+		if a.since<b.since||a.since==b.since&&a.session<b.session { best = i }
+	}
+	return best
+}
+
+fn _challenge(d: NetDoor, now: long) {
+	let start = net_secure.CHALLENGE_HEAD+net_secure.NONCE
+	let size = net_end.SALT+net_end.COOKIE
+	let p = len(d.unused)>0 ? pop(d.unused) : _Pending {
+		session: 0, since: 0, address: _bytes(ADDRESS), name: _bytes(NAME_SIZE), seat: _bytes(SEAT), salt: _bytes(net_end.SALT), cookie: _bytes(net_end.COOKIE),
+		challenge: _bytes(start+size+net_secure.MAC)
+	}
+	var session: long = 0
+	while session==0||_find(d, session)>=0||_waits(d, session)>=0 {
+		_random(d, d.out, 4)
+		session = long(encoding.get_le(d.out, 0, 4))
+	}
+	p.session = session
+	p.since = now
+	for i in 0..ADDRESS { p.address[i] = d.from[i] }
+	for i in 0..NAME_SIZE { p.name[i] = d.name[i] }
+	for i in 0..SEAT { p.seat[i] = d.seat[i] }
+	_random(d, p.salt, net_end.SALT)
+	_random(d, p.cookie, net_end.COOKIE)
+	_random(d, d.nonce, net_secure.NONCE)
+	net_secure.challenge_head(session, d.head)
+	for i in 0..net_end.KEY { d.lock[i] = p.seat[SEAT_KEYS+net_end.KEY+i] }
+	net_end.fill(d.lock, d.nonce, d.head)
+	let c = p.challenge
+	for i in 0..net_secure.CHALLENGE_HEAD { c[i] = d.head[i] }
+	for i in 0..net_secure.NONCE { c[net_secure.CHALLENGE_HEAD+i] = d.nonce[i] }
+	for i in 0..net_end.SALT { c[start+i] = p.salt[i] }
+	for i in 0..net_end.COOKIE { c[start+net_end.SALT+i] = p.cookie[i] }
+	d.ask(LOCK, 0, _at(c, start), _at(d.lock, 0), size)
+	_reply(d, c, len(c))
+	push(d.pending, p)
+}
+
+// The key of the ticket in one direction makes a new key for each session, to `out` from `at` on.
+fn _key(d: NetDoor, p: _Pending, to_server: bool, out: [u8], at: int) {
+	net_secure.key_message(to_server, p.session, p.salt, d.word)
+	d.ask(HASH, 0, _at(d.word, 0), _at(p.seat, SEAT_KEYS+(to_server ? 0 : net_end.KEY)), net_secure.KEY_MESSAGE)
+	for i in 0..net_end.KEY { out[at+i] = d.word[i] }
+}
+
+fn _response(d: NetDoor, n: int, now: long) {
+	if n<net_secure.HEAD { return }
+	let session = long(encoding.get_le(d.packet, 1, 4))
+	let there = _find(d, session)
+	if there>=0 { // our answer was lost: the session says it again
+		_heard(d, _hand_on(d, session, n))
+		return
+	}
+	let i = _waits(d, session)
+	if i<0 { return }
+	let p = d.pending[i]
+	let number = encoding.get_le(d.packet, 5, 8)
+	let head = d.fresh
+	_key(d, p, true, d.fresh, net_end.KEY)
+	for k in 0..net_end.KEY { d.lock[k] = d.fresh[net_end.KEY+k] }
+	net_secure.head(net_end.RESPONSE, session, number, d.whole_head, d.nonce)
+	net_end.fill(d.lock, d.nonce, d.whole_head)
+	let size = 1+net_end.COOKIE
+	if n!=net_secure.HEAD+size+net_secure.MAC||d.ask(OPEN, 0, _at(d.packet, net_secure.HEAD), _at(d.lock, 0), size)==0||!_right(d, p) {
+		d.counts[0].damaged += 1
+		return
+	}
+	if len(d.sessions)>=d.most { return }
+	// The same player again after a drop: the old connection is dead.
+	for s in d.sessions {
+		if _same(s.seat, p.seat, 0, 8)&&_same(s.seat, p.seat, SEAT_SIZE, SEAT) { d.ask(SHUT, s.id, _at(d.from, 0), _at(d.from, 0), 0) }
+	}
+	_key(d, p, false, d.fresh, 0)
+	for k in 0..net_end.COOKIE { d.fresh[net_end.KEYS+k] = p.cookie[k] }
+	for k in 0..SEAT { d.fresh[net_end.SECRETS+k] = p.seat[k] }
+	for k in 0..8 { d.fresh[net_end.KEYS+net_end.COOKIE+k] = d.packet[5+k] }
+	let s = _seat(d)
+	s.id = session
+	s.token = session
+	for k in 0..SEAT { s.seat[k] = k<8||k>=SEAT_SIZE ? p.seat[k] : 0 }
+	insert(d.sessions, _spot(d, session), s)
+	d.counts[0].handshakes += 1
+	d.ask(COME, session, _at(d.fresh, 0), _at(d.from, 0), now)
+	for k in 0..len(d.fresh) { d.fresh[k] = 0 }
+	for k in 0..len(d.lock) { d.lock[k] = 0 }
+	_drop(d, i)
+}
+
+fn _right(d: NetDoor, p: _Pending) -> bool {
+	var wrong = 0
+	for i in 0..net_end.COOKIE { wrong = wrong|(d.packet[net_end.BEFORE+i]^p.cookie[i]) }
+	return wrong==0
+}

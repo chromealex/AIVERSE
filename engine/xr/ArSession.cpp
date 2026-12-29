@@ -54,6 +54,7 @@ struct ArSession::Rows {
     rows::Sheets kept, seen;
     std::vector<std::uint8_t> fate, gone;
     std::vector<ArPin> pins, seenPins;
+    ArFrame next;
 };
 
 ArSession::ArSession(std::unique_ptr<ArBackend> backend) : backend_(std::move(backend)), rows_(std::make_unique<Rows>()) {}
@@ -77,11 +78,11 @@ ArChanges ArSession::update(double time) {
     if (!running_) return ch;
     ch.anchorsRemoved = std::move(destroyedAnchors_);
     destroyedAnchors_.clear();
-    ArFrame f;
+    Rows& r = *rows_;
+    ArFrame& f = r.next;   // the frame before the last one: its lists have room already
     if (!pollAr(*backend_, time, f)) return ch;
     ch.trackingChanged = f.tracking != frame_.tracking;
 
-    Rows& r = *rows_;
     r.seen.clear();
     for (const auto& p : f.planes) r.seen.add(p);
     r.fate.resize(r.seen.list.size());
@@ -116,8 +117,7 @@ ArChanges ArSession::update(double time) {
     }
 
     followAnchors(f.anchors, ch);
-    f.planes.clear();
-    frame_ = std::move(f);
+    std::swap(frame_, f);
     return ch;
 }
 

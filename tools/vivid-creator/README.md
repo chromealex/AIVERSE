@@ -79,7 +79,7 @@ The package manifest is an open JSON file, for example:
 The three referenced file paths must be **relative to the manifest's folder**
 and cannot contain `..`. The loader uses the Nemi model import pipeline;
 GLB/glTF can include PBR textures and skeletons, FBX needs the optional
-`ufbx` build, OBJ supports a morph-only root/head reference without skinning.
+`fbx` module, OBJ supports a morph-only root/head reference without skinning.
 Imported image/albedo, normal, metallic-roughness, AO and emissive texture
 indices are preserved when installing VIVID skin/eye/hair BRDFs.
 

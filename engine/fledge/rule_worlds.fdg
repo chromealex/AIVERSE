@@ -1,0 +1,444 @@
+// Rules of worlds: animals and plants (nemilib/mechanics/EcologyData.h), blocks, their making and their steps (engine/toolkit/voxel*), protective
+// gear (engine/toolkit/Gear.h), which regions stay awake (engine/mechanics/world).
+use file_kit as kit
+use game_data as data
+use game_rows as doc
+use rule_files as rules
+use rule_rows as rows
+
+const _MANY: long = 1000000000
+const _TICKS: long = 100000000
+
+// ---- Ecology.
+fn _needed(s: rows.Sheet, p: kit.Place, key: str, low, high: long) -> long {
+	if !kit.has(p, key) { rows.say(s, p.path+"."+key+": required") }
+	return rows.num(s, p, key, low, high)
+}
+
+fn _list(s: rows.Sheet, p: kit.Place, key: str, most: int) -> [doc.At] {
+	let all = rules.list(s.r, p, key, most, false)
+	rows.put(s, long(len(all)))
+	return all
+}
+
+fn _ids(s: rows.Sheet, p: kit.Place, key: str, low: long) { rows.ids(s, rules.list(s.r, p, key, 4096, false), p.path+"."+key, low) }
+
+fn _once(s: rows.Sheet, seen: {long: bool}, id: long, path: str) {
+	if has(seen, id) { rows.say(s, path+$".id: duplicate id {id}") }
+	seen[id] = true
+}
+
+fn _options(s: rows.Sheet, p: kit.Place, keys: [str], low, high: long) { for k in keys { rows.maybe(s, p, k, low, high) } }
+
+fn ecology(s: rows.Sheet, file: doc.At) {
+	let p = rows.place(s, file, "ecology", ["periodTicks", "noiseMilli", "species", "regions"])
+	rows.num_or(s, p, "periodTicks", 1, _TICKS, 60)
+	rows.num_or(s, p, "noiseMilli", 0, 1000, 0)
+	let kinds = _list(s, p, "species", 4096)
+	let seen: {long: bool} = {}
+	for i in 0..len(kinds) {
+		let q = rows.place(s, kinds[i], $"ecology.species[{i}]", ["id", "growthMilli", "mortalityMilli", "foodNeedMilli", "starvationMilli", "migrateMilli", "diet"])
+		let id = _needed(s, q, "id", 1, rules.HIGHEST)
+		for key in ["growthMilli", "mortalityMilli", "foodNeedMilli", "starvationMilli"] { rows.num_or(s, q, key, 0, 100000, 0) }
+		rows.num_or(s, q, "migrateMilli", 0, 1000, 0)
+		let foods = _list(s, q, "diet", 64)
+		let from = len(s.out)
+		for k in 0..len(foods) {
+			let d = rows.place(s, foods[k], q.path+$".diet[{k}]", ["prey", "attackMilli", "halfSaturation", "conversionMilli"])
+			_needed(s, d, "prey", 1, rules.HIGHEST)
+			rows.num_or(s, d, "attackMilli", 0, 100000, 0)
+			rows.num_or(s, d, "halfSaturation", 1, _MANY, 1)
+			rows.num_or(s, d, "conversionMilli", 0, 100000, 0)
+		}
+		let sorted = rules.ordered(s.out[from..len(s.out)], 4, [0])
+		for k in 0..len(sorted) { s.out[from+k] = sorted[k] }
+		_once(s, seen, id, q.path)
+	}
+	let places = _list(s, p, "regions", 4096)
+	let had: {long: bool} = {}
+	for i in 0..len(places) {
+		let q = rows.place(s, places[i], $"ecology.regions[{i}]", ["id", "capacity", "neighbors"])
+		let id = _needed(s, q, "id", 1, rules.HIGHEST)
+		let room = _list(s, q, "capacity", 256)
+		let known: {long: bool} = {}
+		for k in 0..len(room) {
+			let at = q.path+$".capacity[{k}]"
+			let two = doc.list_of(s.r.doc, room[k])
+			if len(two)!=2 {
+				rows.say(s, at+": expected [id, amount]")
+				continue
+			}
+			let kind = rows.num_at(s, two[0], at, "[0]", 1, rules.HIGHEST)
+			rows.num_at(s, two[1], at, "[1]", 0, _MANY)
+			if has(known, kind) { rows.say(s, at+$"[0]: duplicate id {kind}") }
+			known[kind] = true
+		}
+		_ids(s, q, "neighbors", 1)
+		_once(s, had, id, q.path)
+	}
+}
+
+fn animals(s: rows.Sheet, file: doc.At) {
+	let p = rows.place(s, file, "animals", ["ticksPerHour", "bounds", "species"])
+	rows.num_or(s, p, "ticksPerHour", 1, 1000000, 60)
+	if kit.has(p, "bounds") {
+		let two = doc.list_of(s.r.doc, kit.at(p, "bounds"))
+		if len(two)!=2 { rows.say(s, "animals.bounds: expected [[minX, minZ], [maxX, maxZ]]") }
+		for i in 0..len(two) { rows.spot(s, two[i], $"animals.bounds[{i}]", 2, -_MANY, _MANY, "expected [x, z] in milli-metres") }
+	} else { rows.no_spot(s, 4) }
+	let kinds = _list(s, p, "species", 4096)
+	let seen: {long: bool} = {}
+	for i in 0..len(kinds) {
+		let q = rows.place(s, kinds[i], $"animals.species[{i}]", ["species", "prey", "fears", "walkMilli", "runMilli", "fleeMilli", "huntRangeMilli", "catchMilli", "wanderMilli", "hungerPerTick", "grazeGain", "huntGain", "grazeBelow", "huntBelow", "fullAt", "energyPerTick", "sleepGain", "sleepBelow", "sleepFrom", "sleepTo", "wanderTicks", "huntGiveUpTicks", "fleeCalmTicks", "huntCooldownTicks", "fleeFrom", "huntFrom"])
+		let id = _needed(s, q, "species", 1, rules.HIGHEST)
+		_ids(s, q, "prey", 0)
+		_ids(s, q, "fears", 0)
+		_options(s, q, ["walkMilli", "runMilli", "fleeMilli", "huntRangeMilli", "catchMilli", "wanderMilli"], 0, 1000000)
+		_options(s, q, ["hungerPerTick", "grazeGain", "huntGain", "grazeBelow", "huntBelow", "fullAt", "energyPerTick", "sleepGain", "sleepBelow"], 0, 1000)
+		rows.num_or(s, q, "sleepFrom", -1, 23, -1)
+		rows.num_or(s, q, "sleepTo", -1, 23, -1)
+		_options(s, q, ["wanderTicks", "huntGiveUpTicks", "fleeCalmTicks", "huntCooldownTicks"], 1, 10000000)
+		for key in ["fleeFrom", "huntFrom"] { rows.put(s, kit.has(q, key) ? long(rules.word(s.r, q, key, ["unaware", "suspicious", "searching", "alert"], 0)) : rows.ABSENT) }
+		_once(s, seen, id, q.path)
+	}
+}
+
+fn growths(s: rows.Sheet, file: doc.At) {
+	let all = rows.items(s, file, 1000000, "resources: expected an array")
+	rows.put(s, long(len(all)))
+	for i in 0..len(all) {
+		let p = rows.place(s, all[i], $"resources[{i}]", ["id", "resource", "region", "amount", "capacity", "regrowPerPeriod", "periodTicks", "regrowDelayTicks"])
+		let most: long = 1000000000000
+		_needed(s, p, "id", 1, rules.HIGHEST)
+		_needed(s, p, "resource", 1, rules.HIGHEST)
+		rows.num_or(s, p, "region", 0, rules.HIGHEST, 0)
+		let room = _needed(s, p, "capacity", 0, most)
+		rows.num_or(s, p, "amount", 0, room, room)
+		rows.num_or(s, p, "regrowPerPeriod", 0, most, 0)
+		rows.num_or(s, p, "periodTicks", 1, _TICKS, 60)
+		rows.num_or(s, p, "regrowDelayTicks", 0, _TICKS, 0)
+	}
+}
+
+// ---- Blocks. A value of another kind counts as left out here.
+fn _word(s: rows.Sheet, v: doc.At, words: [str], other: int, fault: str) -> int {
+	let n = kit.is_text(s.r, v) ? rows.which(s, v, words) : other
+	if n<0 { rows.say(s, fault) }
+	rows.put(s, long(max(n, 0)))
+	return max(n, 0)
+}
+
+fn _flag(s: rows.Sheet, o: doc.At, key: str, other: bool) -> bool {
+	let x = doc.flag(s.r.doc, rows.below(s, o, key), other)
+	rows.put(s, x ? 1 : 0)
+	return x
+}
+
+const _GRAY: long = 8421504
+
+fn _color(s: rows.Sheet, v: doc.At, path: str, other: long) -> long {
+	if kit.kind(s.r, v)==data.NOTHING { return other }
+	let text = rows.text(s, v)
+	let fault = path+".color: \"#rrggbb\""
+	if len(text)!=7||text[0]!='#' {
+		rows.say(s, fault)
+		return other
+	}
+	var n: long = 0
+	for i in 1..7 {
+		let c = int(text[i])
+		let digit = c>='0'&&c<='9' ? c-'0' : c>='a'&&c<='f' ? c-'a'+10 : c>='A'&&c<='F' ? c-'A'+10 : -1
+		if digit<0 { rows.say(s, fault) }
+		n = n*16+long(max(digit, 0))
+	}
+	return n
+}
+
+// The six faces of a block: -X +X -Y +Y -Z +Z.
+fn _faces(s: rows.Sheet, side, top, bottom: long) { rows.put_all(s, [side, side, bottom, top, side, side]) }
+
+fn _pictures(s: rows.Sheet, v: doc.At, path: str) {
+	let t = rows.below(s, v, "textures")
+	let fault = path+".textures: 0..65535"
+	if kit.kind(s.r, t)==data.LIST {
+		let six = doc.list_of(s.r.doc, t)
+		if len(six)!=6 { rows.say(s, path+".textures: 6 layers -X +X -Y +Y -Z +Z") }
+		for f in 0..min(len(six), 6) {
+			let n = rows.loose(s, six[f], -1)
+			if n<0||n>65535 { rows.say(s, fault) }
+			rows.put(s, n)
+		}
+	} else if kit.kind(s.r, t)==data.OBJECT {
+		let side = rows.loose(s, rows.below(s, t, "side"), 0)
+		let top = rows.loose(s, rows.below(s, t, "top"), side)
+		let bottom = rows.loose(s, rows.below(s, t, "bottom"), side)
+		for n in [side, top, bottom] { if n<0||n>65535 { rows.say(s, fault) } }
+		_faces(s, side, top, bottom)
+	} else {
+		let n = rows.loose_in(s, v, path, "texture", 0, 0, 65535)
+		rows.put_all(s, [n, n, n, n, n])
+	}
+}
+
+// How each block is made, then which one falls out of another and which one it grows into.
+fn blocks(s: rows.Sheet, file: doc.At) {
+	let at = kit.kind(s.r, file)==data.LIST ? file : rows.below(s, file, "blocks")
+	if kit.kind(s.r, at)!=data.LIST { rows.say(s, "blocks: expected an array") }
+	let all = doc.list_of(s.r.doc, at)
+	let ids: {str: int} = {}
+	ids["air"] = 0
+	let names: [str] = []
+	let falls: [str] = []
+	let grows: [str] = []
+	let faller: [int] = []
+	let grower: [int] = []
+	let count = len(s.out)
+	rows.put(s, 0)
+	for i in 0..len(all) {
+		let v = all[i]
+		let path = $"blocks[{i}]"
+		if kit.kind(s.r, v)!=data.OBJECT { rows.say(s, path+": expected an object") }
+		let name = rows.text(s, rows.below(s, v, "name"))
+		if name=="" { rows.say(s, path+".name: required") }
+		if name=="air" {
+			if i!=0 { rows.say(s, path+": air is implicit id 0") }
+			continue
+		}
+		s.out[count] += 1
+		rows.put_text(s, name)
+		let flows = rows.below(s, v, "fluid").row>=0
+		let shape = _word(s, rows.below(s, v, "shape"), ["none", "cube", "cross", "fluid"], flows ? 3 : 1, path+".shape: cube|cross|fluid|none")
+		let layer = _word(s, rows.below(s, v, "layer"), ["none", "opaque", "cutout", "translucent"], shape, path+".layer: opaque|cutout|translucent|none")
+		_flag(s, v, "solid", shape==1)
+		_flag(s, v, "replaceable", shape>=2)
+		rows.loose_in(s, v, path, "opacity", shape==1&&layer==1 ? 15 : shape==3 ? 2 : 0, 0, 15)
+		rows.loose_in(s, v, path, "emission", 0, 0, 15)
+		rows.loose_in(s, v, path, "breakTicks", 20, 0, 1048576)
+		_flag(s, v, "unbreakable", false)
+		let drop = rows.below(s, v, "drop")
+		_flag(s, v, "dropsSelf", drop.row<0)
+		rows.loose_in(s, v, path, "dropCount", 1, 0, 64)
+		if drop.row>=0 {
+			push(faller, len(names))
+			push(falls, rows.text(s, drop))
+		}
+		rows.put(s, flows ? 1 : 0)
+		if flows {
+			rows.loose_in(s, v, path, "fluid", 1, 1, 15)
+			rows.loose_in(s, v, path, "fluidSpread", 7, 0, 7)
+			rows.loose_in(s, v, path, "fluidTicks", 5, 1, 1200)
+			_flag(s, v, "infiniteSource", false)
+			_flag(s, v, "solid", false)
+		}
+		_flag(s, v, "falls", false)
+		let next = rows.below(s, v, "growInto")
+		if next.row>=0 {
+			push(grower, len(names))
+			push(grows, rows.text(s, next))
+		}
+		rows.loose_in(s, v, path, "growChance", 0, 0, 4096)
+		_pictures(s, v, path)
+		let color = rows.below(s, v, "color")
+		if kit.kind(s.r, color)==data.OBJECT {
+			let side = _color(s, rows.below(s, color, "side"), path, _GRAY)
+			let top = _color(s, rows.below(s, color, "top"), path, side)
+			_faces(s, side, top, _color(s, rows.below(s, color, "bottom"), path, side))
+		} else {
+			let one = _color(s, color, path, _GRAY)
+			_faces(s, one, one, one)
+		}
+		rows.loose_in(s, v, path, "alpha", layer==3 ? 180 : 255, 0, 255)
+		if has(ids, name)||len(names)>=4095 { rows.say(s, path+".name: duplicate '"+name+"' or more than 4096 blocks") }
+		push(names, name)
+		ids[name] = len(names)
+	}
+	_links(s, ids, names, faller, falls, ".drop")
+	_links(s, ids, names, grower, grows, ".growInto")
+}
+
+fn _links(s: rows.Sheet, ids: {str: int}, names: [str], from: [int], to: [str], key: str) {
+	rows.put(s, long(len(from)))
+	for i in 0..len(from) {
+		let id = get(ids, to[i], -1)
+		if id<0 { rows.say(s, "blocks."+names[from[i]]+key+": unknown block '"+to[i]+"'") }
+		rows.put(s, long(from[i]+1))
+		rows.put(s, long(id))
+	}
+}
+
+// The name of a block that the caller knows.
+fn _block(s: rows.Sheet, o: doc.At, key, path: str, needed: bool) {
+	let v = rows.below(s, o, key)
+	if v.row<0 {
+		if needed { rows.say(s, path+"."+key+": required") }
+		rows.put(s, rows.ABSENT)
+	} else { rows.put_text(s, rows.text(s, v)) }
+}
+
+fn world(s: rows.Sheet, file: doc.At) {
+	let own = rows.below(s, file, "voxelGen")
+	let o = own.row<0 ? file : own
+	if kit.kind(s.r, o)!=data.OBJECT { rows.say(s, "voxelGen: expected an object") }
+	let path = "voxelGen"
+	let deep: long = 1048576
+	rows.put(s, rows.loose(s, rows.below(s, o, "seed"), 1))
+	rows.loose_in(s, o, path, "seaLevel", 62, -4096, 4096)
+	rows.loose_in(s, o, path, "baseHeight", 64, -4096, 4096)
+	rows.loose_in(s, o, path, "heightAmplitude", 24, 0, 1024)
+	rows.loose_in(s, o, path, "heightScale", 128, 1, 65536)
+	rows.loose_in(s, o, path, "octaves", 5, 1, 8)
+	rows.loose_in(s, o, path, "bedrockY", -64, -deep, deep)
+	_block(s, o, "stone", path, true)
+	_block(s, o, "water", path, false)
+	_block(s, o, "bedrock", path, false)
+	let caves = rows.below(s, o, "caves")
+	let kind = caves.row<0 ? 0 : kit.kind(s.r, caves)==data.TRUTH ? 1 : 2
+	rows.put(s, long(kind))
+	if kind==1 { rows.put(s, doc.flag(s.r.doc, caves, false) ? 1 : 0) } else if kind==2 {
+		_flag(s, caves, "enabled", true)
+		rows.loose_in(s, caves, path+".caves", "scale", 24, 1, 1024)
+		rows.loose_in(s, caves, path+".caves", "minY", -60, -deep, deep)
+		rows.loose_in(s, caves, path+".caves", "maxY", 120, -deep, deep)
+		rows.loose_in(s, caves, path+".caves", "threshold", 40000, 0, 65535)
+	}
+	rows.loose_in(s, o, path, "biomeScale", 512, 1, 65536)
+	let tree = rows.below(s, o, "tree")
+	rows.put(s, tree.row<0 ? 0 : 1)
+	if tree.row>=0 {
+		rows.loose_in(s, tree, path+".tree", "minHeight", 4, 1, 12)
+		rows.loose_in(s, tree, path+".tree", "maxHeight", 6, 1, 12)
+	}
+	let lands = doc.list_of(s.r.doc, rows.below(s, o, "biomes"))
+	if len(lands)==0 { rows.say(s, path+".biomes: at least one biome") }
+	rows.put(s, long(len(lands)))
+	for i in 0..len(lands) {
+		let b = lands[i]
+		let at = path+$".biomes[{i}]"
+		rows.put_text(s, doc.word(s.r.doc, rows.below(s, b, "name"), $"biome{i}"))
+		rows.loose_in(s, b, at, "upTo", i+1==len(lands) ? 1000 : 0, 1, 1000)
+		_block(s, b, "surface", at, true)
+		_block(s, b, "filler", at, true)
+		_block(s, b, "shore", at, false)
+		rows.loose_in(s, b, at, "fillerDepth", 3, 0, 64)
+		let trees = rows.loose_in(s, b, at, "trees", 0, 0, 32)
+		_block(s, b, "log", at, trees>0)
+		_block(s, b, "leaves", at, false)
+		let plants = rows.loose_in(s, b, at, "plants", 0, 0, 64)
+		_block(s, b, "plant", at, plants>0)
+		rows.loose_in(s, b, at, "heightOffset", 0, -1024, 1024)
+	}
+	let some = rows.below(s, o, "ores")
+	let ores = doc.list_of(s.r.doc, some)
+	rows.put(s, long(doc.size_of(s.r.doc, some)))
+	if doc.size_of(s.r.doc, some)>len(ores) { rows.say(s, path+".ores[0].block: required") } // an object is no list
+	for i in 0..len(ores) {
+		let at = path+$".ores[{i}]"
+		_block(s, ores[i], "block", at, true)
+		_block(s, ores[i], "replaces", at, false)
+		rows.loose_in(s, ores[i], at, "minY", 0, -deep, deep)
+		rows.loose_in(s, ores[i], at, "maxY", 64, -deep, deep)
+		rows.loose_in(s, ores[i], at, "veins", 8, 0, 64)
+		rows.loose_in(s, ores[i], at, "size", 8, 1, 64)
+	}
+}
+
+fn steps(s: rows.Sheet, file: doc.At) {
+	let own = rows.below(s, file, "voxelTicks")
+	let o = own.row<0 ? file : own
+	let kind = kit.kind(s.r, o)
+	rows.put(s, kind==data.NOTHING ? 0 : 1)
+	if kind==data.NOTHING { return }
+	let path = "voxelTicks"
+	if kind!=data.OBJECT { rows.say(s, path+": expected an object") }
+	rows.loose_in(s, o, path, "randomTicksPerChunk", 3, 0, 4096)
+	rows.loose_in(s, o, path, "maxUpdatesPerStep", 4096, 1, 1048576)
+	rows.loose_in(s, o, path, "fallTicks", 2, 1, 1200)
+	let some = rows.below(s, o, "reactions")
+	let all = doc.list_of(s.r.doc, some)
+	let count = doc.size_of(s.r.doc, some) // an object counts too, then nothing is known of any
+	rows.put(s, long(count))
+	for i in 0..count {
+		let v = i<len(all) ? all[i] : doc.At { row: -1 }
+		for key in ["fluid", "touching"] { rows.put_text(s, rows.text(s, rows.below(s, v, key))) }
+		for key in ["source", "flowing"] { _block(s, v, key, path, false) }
+	}
+}
+
+// ---- Gear.
+fn gear(s: rows.Sheet, file: doc.At, path: str) {
+	let all = rows.items(s, file, 256, path+": expected an array of at most 256 pieces")
+	rows.put(s, long(len(all)))
+	let seen: {long: bool} = {}
+	for i in 0..len(all) {
+		let p = rows.place(s, all[i], path+$"[{i}]", ["id", "slot", "tier", "durability", "reduction", "wear", "zones", "capacity"])
+		let id = _needed(s, p, "id", 1, 2147483647)
+		if has(seen, id) { rows.say(s, p.path+$".id: duplicate gear id {id}") }
+		seen[id] = true
+		rows.num_or(s, p, "slot", 0, 15, 0)
+		rows.num_or(s, p, "tier", 1, 100, 1)
+		rows.num_or(s, p, "durability", 1, 1000000, 100)
+		rows.num_or(s, p, "reduction", 0, 1000, 0)
+		rows.num_or(s, p, "wear", 0, 100000, 1000)
+		rows.num_or(s, p, "zones", 0, 65535, 0)
+		rows.num_or(s, p, "capacity", 0, 1000000, 0)
+	}
+}
+
+// ---- Which regions stay awake: enabled, radius, how many change in a step.
+fn _known(s: rows.Sheet, v: doc.At, path: str, keys: [str]) {
+	if kit.kind(s.r, v)!=data.OBJECT { rows.say(s, path+": expected an object") }
+	for row in doc.object_of(s.r.doc, v).names { if !any(keys, k => doc.says(s.r.doc, row, k)) { rows.say(s, path+": unknown key "+doc.text_of(s.r.doc, row)) } }
+}
+
+fn _awake(s: rows.Sheet, v: doc.At, on: bool) {
+	let radius = rows.loose(s, rows.below(s, v, "radius"), 2)
+	let most = rows.loose(s, rows.below(s, v, "maxTransitionsPerTick"), 4)
+	if radius<1||radius>64 { rows.say(s, "regionOwnership.residency.radius: expected 1..64 regions") }
+	if most<1||most>16 { rows.say(s, "regionOwnership.residency.maxTransitionsPerTick: expected 1..16") }
+	rows.put_all(s, [on ? 1 : 0, radius, most])
+}
+
+fn residency_block(s: rows.Sheet, v: doc.At) {
+	if kit.kind(s.r, v)==data.NOTHING {
+		rows.put_all(s, [0, 2, 4])
+		return
+	}
+	_known(s, v, "regionOwnership.residency", ["radius", "maxTransitionsPerTick"])
+	_awake(s, v, true)
+}
+
+fn residency(s: rows.Sheet, file: doc.At) {
+	let v = rows.below(s, file, "residency")
+	if kit.kind(s.r, file)!=data.NOTHING { _known(s, file, "regionOwnership", ["residency"]) }
+	residency_block(s, v)
+}
+
+fn residency_config(s: rows.Sheet, file: doc.At) {
+	_known(s, file, "residency config", ["enabled", "radius", "maxTransitionsPerTick"])
+	let on = rows.below(s, file, "enabled")
+	_awake(s, file, doc.flag(s.r.doc, on, true))
+	if on.row>=0&&kit.kind(s.r, on)!=data.TRUTH { rows.say(s, "residency config: enabled must be a boolean") }
+}
+
+// How often work far away is done: enabled, cells and steps of what is near and what is not so near.
+fn detail(s: rows.Sheet, file: doc.At) {
+	if kit.kind(s.r, file)==data.NOTHING {
+		rows.put_all(s, [0, 4, 16, 4, 16])
+		return
+	}
+	if kit.kind(s.r, file)!=data.OBJECT { rows.say(s, "simulationLod: expected object") }
+	let p = kit.Place { o: doc.object_of(s.r.doc, file), path: "simulationLod" }
+	let keys = ["hotCells", "warmCells", "warmTicks", "coldTicks"]
+	for row in p.o.names { if !doc.says(s.r.doc, row, "enabled")&&!any(keys, k => doc.says(s.r.doc, row, k)) { rows.say(s, "simulationLod: unknown key "+doc.text_of(s.r.doc, row)) } }
+	rows.put(s, kit.flag(s.r, p, "enabled", true) ? 1 : 0)
+	let all: [long] = [4, 16, 4, 16]
+	for i in 0..4 {
+		let v = kit.at(p, keys[i])
+		if v.row<0 { continue }
+		let n = rows.loose(s, v, -1)
+		if !kit.is_number(s.r, v)||n<0||n>(i<2 ? 4096 : 120)||rows.size_of(s, v).size!=f64(n) { rows.say(s, "simulationLod."+keys[i]+": invalid integer") }
+		all[i] = n
+	}
+	if all[0]>all[1]||all[2]<1||all[2]>all[3] { rows.say(s, "simulationLod: require hotCells <= warmCells and 1 <= warmTicks <= coldTicks <= 120") }
+	rows.put_all(s, all)
+}

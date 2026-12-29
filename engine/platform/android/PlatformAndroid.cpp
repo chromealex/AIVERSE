@@ -1,5 +1,5 @@
-// Android: NativeActivity (android_native_app_glue) + EGL + OpenGL ES 3.
-// Content is packed into the APK under assets/content and read through AAssetManager.
+// Android: the loop of a game in a NativeActivity (android_native_app_glue). The screen, the files of the APK and the log are Fledge
+// (engine/system/fledge/android_screen.fdg, android_files.fdg, frame_times.fdg). Content is packed into the APK under assets/content.
 #include "../PlatformCommon.h"
 #include "../../pulse/PlatformTiming.h"
 #include "../../pack/ProtectedKey.h"
@@ -12,31 +12,22 @@
 #if defined(NEMI_WITH_VULKAN)
 #include "../../gfx/vulkan/Vulkan.h"
 #endif
-#include <android/native_window.h>
-
-#include <EGL/egl.h>
-#include <GLES3/gl3.h>
-#include <android/asset_manager.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
 #include <android/input.h>
-#include <android/log.h>
-#include <unistd.h>
 #include <android_native_app_glue.h>
 #include <jni.h>
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <atomic>
-#include <cmath>
 #include <chrono>
+#include <cmath>
+#include <cstdarg>
 #include <cstdio>
-#include <thread>
-#include <cstring>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace nemi::platform {
@@ -44,10 +35,7 @@ using detail::state;
 
 namespace {
 android_app* g_app = nullptr;
-EGLDisplay g_dpy = EGL_NO_DISPLAY;
-EGLContext g_ctx = EGL_NO_CONTEXT;
-EGLSurface g_surf = EGL_NO_SURFACE;
-EGLConfig g_cfg = nullptr;
+int64_t g_gles[6] = {};   // OpenGL ES in the window (android_screen.fdg)
 std::unique_ptr<gfx::Device> g_device;
 bool g_quarantineGpu = false;
 bool g_inited = false;
@@ -59,81 +47,59 @@ std::mutex g_inputMutex;
 std::atomic<int64_t> g_lastPollNs{0};
 std::atomic<int> g_inputDropped{0};
 float g_density = 1.0f;       // physical px per point (touches, insets and the keyboard arrive in physical px)
-float g_renderScale = 1.0f;   // window buffer / physical size; the display hardware scales the buffer up
-int g_bufW = 0, g_bufH = 0;      // window buffer size (render resolution); Vulkan reads it, not the window
+int32_t g_buffer[3] = {};    // window buffer size (render resolution); Vulkan reads it, not the window
 bool g_weakGpu = false;       // gfx::isWeakMobileGpu: a lower render resolution (540 instead of 720 lines)
 float g_scaleFactor = 1.0f;   // setRenderScaleFactor: run-time factor on top of the default render scale
 float g_scaleRequest = -1.0f; // pending factor, applied between frames on the game thread
 
-// Render resolution: the window's buffers are made smaller than the screen and the compositor / display
-// controller scales them up for free (both GLES and Vulkan, no extra pass). A 2400x1080 phone drew
-// 2.6 Mpx per frame, which entry-level GPUs can't fill at 60 fps. Default: the short side at most
-// 720 px, 540 px on weak GPUs (GpuTier.h; Adreno 610: 65 -> 40 ms a frame);
-// NEMI_RENDER_SCALE=<0.25..1> overrides (1 = native).
+int64_t number(const void* p) { return int64_t(reinterpret_cast<intptr_t>(p)); }
+fl_str word(std::string_view s) { return {s.data(), int64_t(s.size())}; }
+
+void say(int kind, const char* format, ...) __attribute__((format(printf, 2, 3)));
+void say(int kind, const char* format, ...) {
+    char line[1024];
+    va_list rest;
+    va_start(rest, format);
+    std::vsnprintf(line, sizeof line, format, rest);
+    va_end(rest);
+    const native::Memory memory;
+    nemi_system_fdg_android_say(kind, word(line));
+}
+constexpr int kInfo = 4, kWarning = 5, kError = 6;
+
+// Fewer pixels than the screen has, which the display enlarges for free
 void applyRenderScale(ANativeWindow* win) {
-    ANativeWindow_setBuffersGeometry(win, 0, 0, 0);   // back to the native size to measure it
-    const int w = ANativeWindow_getWidth(win), h = ANativeWindow_getHeight(win);
-    if (w <= 0 || h <= 0) return;
-    float s = std::min(1.0f, (g_weakGpu ? 540.0f : 720.0f) / float(std::min(w, h))) * g_scaleFactor;
-    if (const char* e = std::getenv("NEMI_RENDER_SCALE"); e && *e) s = std::clamp(float(std::atof(e)), 0.25f, 1.0f);
-    const int bw = std::max(1, int(float(w) * s + 0.5f)), bh = std::max(1, int(float(h) * s + 0.5f));
-    if (s < 1.0f) ANativeWindow_setBuffersGeometry(win, bw, bh, 0);
-    g_renderScale = s < 1.0f ? float(bw) / float(w) : 1.0f;
-    g_bufW = s < 1.0f ? bw : w; g_bufH = s < 1.0f ? bh : h;
-    state().scale = g_density * g_renderScale;   // framebuffer px per point
-    static int logged = -1;
-    const int logKey = int(g_weakGpu) + 2 * int(g_scaleFactor * 1000.0f + 0.5f);
-    if (logged != logKey) { logged = logKey; __android_log_print(ANDROID_LOG_INFO, "Nemi", "[gfx] screen %dx%d, render %dx%d (scale %.3f)", w, h, s < 1.0f ? bw : w, s < 1.0f ? bh : h, double(g_renderScale)); }
+    const native::Memory memory;
+    const float scale = nemi_system_fdg_android_fit(number(win), g_weakGpu, g_scaleFactor, {g_buffer, 3});
+    if (scale > 0) state().scale = g_density * scale;   // framebuffer px per point
+}
+bool renderScaleAsked() {
+    const native::Memory memory;
+    return nemi_system_fdg_android_fit_asked();
+}
+void bufferSize(ANativeWindow* win, int32_t (&size)[2]) {
+    size[0] = g_buffer[0];
+    size[1] = g_buffer[1];
+    if (size[0] > 0 && size[1] > 0) return;
+    const native::Memory memory;
+    nemi_system_fdg_android_window_size(number(win), {size, 2});
 }
 
-// ---- benchmarks over adb (NEMI_PERF_LOG=<seconds>): frame-time windows printed to logcat as
-// "[perf] ..." lines. wall = time between frame starts (what the player sees), cpu = time spent in the
-// frame callback + endFrame + swap on the game thread (GPU-bound frames show wall >> cpu).
+// Benchmarks over adb: NEMI_PERF_LOG=<seconds>, NEMI_EXIT_AFTER_FRAMES (frame_times.fdg)
 struct PerfLog {
-    double window = 0;          // seconds per printed window; 0 = off
-    long exitAfter = 0;         // NEMI_EXIT_AFTER_FRAMES
-    long frames = 0, windows = 0;
-    double windowStart = -1, last = -1;
-    std::vector<float> wall, cpu, allWall, allCpu;
-    static float pct(std::vector<float> v, double q) {
-        if (v.empty()) return 0;
-        size_t i = std::min(v.size() - 1, size_t(q * double(v.size() - 1) + 0.5));
-        std::nth_element(v.begin(), v.begin() + long(i), v.end());
-        return v[i];
-    }
-    static void print(const char* what, const std::vector<float>& w, const std::vector<float>& c, double seconds) {
-        if (w.empty()) return;
-        double sum = 0, csum = 0; float mx = 0;
-        for (float x : w) { sum += x; mx = std::max(mx, x); }
-        for (float x : c) csum += x;
-        long jank = 0; for (float x : w) if (x > 1000.0f / 30.0f) ++jank;
-        __android_log_print(ANDROID_LOG_INFO, "Nemi",
-            "[perf] %s backend=%s frames=%zu fps=%.1f wall_ms avg=%.2f p50=%.2f p95=%.2f p99=%.2f max=%.2f cpu_ms avg=%.2f p95=%.2f jank33=%ld",
-            what, g_vulkan ? "vulkan" : "gles", w.size(), seconds > 0 ? double(w.size()) / seconds : 0.0,
-            sum / double(w.size()), double(pct(w, 0.5)), double(pct(w, 0.95)), double(pct(w, 0.99)), double(mx),
-            c.empty() ? 0.0 : csum / double(c.size()), double(pct(c, 0.95)), jank);
-    }
-    // true when the run should end (NEMI_EXIT_AFTER_FRAMES reached)
-    bool frame(double start, double cpuMs) {
+    double window = 0;
+    long exitAfter = 0;
+    double row[6] = {0, 0, 0, -1, -1, 0};
+    std::vector<float> wall, cpu;
+    bool frame(double start, double ms) {   // true when the run should end
         if (window <= 0 && exitAfter <= 0) return false;
-        ++frames;
-        if (last >= 0 && frames > 30) {   // the first frames load the map: not part of the numbers
-            float ms = float((start - last) * 1000.0);
-            wall.push_back(ms); cpu.push_back(float(cpuMs));
-            if (windows > 0) { allWall.push_back(ms); allCpu.push_back(float(cpuMs)); }   // summary: after the first window (splash, map load)
-            if (windowStart < 0) windowStart = last;
+        if (size_t(row[2]) >= wall.size()) {
+            wall.resize(wall.size() * 2 + 1024);
+            cpu.resize(wall.size());
         }
-        last = start;
-        if (window > 0 && windowStart >= 0 && start - windowStart >= window) {
-            print("window", wall, cpu, start - windowStart); wall.clear(); cpu.clear(); windowStart = start; ++windows;
-        }
-        // with windows on, count the frames after the first one (splash / loading frames are ~1 ms)
-        if (exitAfter > 0 && (window > 0 ? long(allWall.size()) : frames) >= exitAfter) {
-            double total = 0; for (float x : allWall) total += double(x);
-            print("summary", allWall, allCpu, total / 1000.0);
-            return true;
-        }
-        return false;
+        const native::Memory memory;
+        return nemi_system_fdg_android_frame({row, 6}, {wall.data(), int64_t(wall.size())}, {cpu.data(), int64_t(cpu.size())}, start, ms, window, exitAfter,
+                                             word(g_vulkan ? "vulkan" : "gles"));
     }
 } g_perf;
 
@@ -177,7 +143,7 @@ detail::FrameClock g_clock;
 // (before the renderer allocates its targets). True when the window buffers changed.
 bool lowerResolutionForWeakGpu(ANativeWindow* win) {
     if (g_weakGpu || !g_device || !win) return false;
-    if (const char* e = std::getenv("NEMI_RENDER_SCALE"); e && *e) return false;   // explicit choice
+    if (renderScaleAsked()) return false;
     if (!gfx::isWeakMobileGpu(g_device->info().name)) return false;
     g_weakGpu = true;
     applyRenderScale(win);
@@ -185,44 +151,24 @@ bool lowerResolutionForWeakGpu(ANativeWindow* win) {
 }
 #endif
 
-bool initEGL() {
-    if (g_dpy == EGL_NO_DISPLAY) {
-        g_dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-        eglInitialize(g_dpy, nullptr, nullptr);
-        const EGLint attrs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
-                                EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_DEPTH_SIZE, 24, EGL_NONE};
-        EGLint n = 0;
-        if (!eglChooseConfig(g_dpy, attrs, &g_cfg, 1, &n) || n == 0) return false;
-        const EGLint ctxAttrs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
-        g_ctx = eglCreateContext(g_dpy, g_cfg, EGL_NO_CONTEXT, ctxAttrs);
-        // The GPU name before the window surface exists (EGL_KHR_surfaceless_context): a weak GPU gets its
-        // lower render resolution now. Re-creating the surface afterwards left the window black on Adreno.
-        const char* ext = eglQueryString(g_dpy, EGL_EXTENSIONS);
-        if (ext && std::strstr(ext, "EGL_KHR_surfaceless_context") && !(std::getenv("NEMI_RENDER_SCALE") && *std::getenv("NEMI_RENDER_SCALE")) &&
-            eglMakeCurrent(g_dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, g_ctx)) {
-            const char* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-            if (r && gfx::isWeakMobileGpu(r)) { g_weakGpu = true; applyRenderScale(g_app->window); }
-            eglMakeCurrent(g_dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        }
-    }
-    g_surf = eglCreateWindowSurface(g_dpy, g_cfg, g_app->window, nullptr);
-    if (!eglMakeCurrent(g_dpy, g_surf, g_surf, g_ctx)) return false;
-    if (const char* u = std::getenv("NEMI_BENCH_UNCAPPED"); u && *u == '1') eglSwapInterval(g_dpy, 0);   // benchmarks
-    EGLint w = 0, h = 0;
-    eglQuerySurface(g_dpy, g_surf, EGL_WIDTH, &w);
-    eglQuerySurface(g_dpy, g_surf, EGL_HEIGHT, &h);
+bool openGles() {
+    const native::Memory memory;
+    const auto look = [](void*, fl_str gpu) {   // the name of the GPU, before the window has a surface
+        g_weakGpu = gfx::isWeakMobileGpu(native::text(gpu));
+        if (g_weakGpu) applyRenderScale(g_app->window);
+    };
+    if (!nemi_system_fdg_gles_begin({g_gles, 6}, {look, nullptr}) || !nemi_system_fdg_gles_open({g_gles, 6}, number(g_app->window))) return false;
+    int32_t size[2] = {};
+    nemi_system_fdg_gles_size({g_gles, 6}, {size, 2});
     auto& S = state();
-    S.fbW = w; S.fbH = h;
-    S.winW = float(w) / S.scale; S.winH = float(h) / S.scale;
+    S.fbW = size[0]; S.fbH = size[1];
+    S.winW = float(S.fbW) / S.scale; S.winH = float(S.fbH) / S.scale;
     return true;
 }
 
-void termSurface() {
-    if (g_surf != EGL_NO_SURFACE) {
-        eglMakeCurrent(g_dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        eglDestroySurface(g_dpy, g_surf);
-        g_surf = EGL_NO_SURFACE;
-    }
+void closeGles() {
+    const native::Memory memory;
+    nemi_system_fdg_gles_close({g_gles, 6});
 }
 
 void onCmd(android_app* app, int32_t cmd) {
@@ -246,13 +192,14 @@ void onCmd(android_app* app, int32_t cmd) {
                     if (lowerResolutionForWeakGpu(app->window)) gfx::vulkanSetWindow(*g_device, &vw);   // new swapchain size
                     if (S.cb.init) S.cb.init(*g_device);
                 }
-                else __android_log_print(ANDROID_LOG_WARN, "Nemi", "[gfx] %s, using OpenGL ES", err.c_str());
+                else say(kWarning, "[gfx] %s, using OpenGL ES", err.c_str());
             }
             if (g_vulkan) {
                 // the swapchain size is ours (GfxVulkan: Android swapchains take any extent, the compositor scales):
                 // the window reports its physical size once a swapchain of that size was made
-                S.fbW = g_bufW > 0 ? g_bufW : ANativeWindow_getWidth(app->window);
-                S.fbH = g_bufH > 0 ? g_bufH : ANativeWindow_getHeight(app->window);
+                int32_t size[2];
+                bufferSize(app->window, size);
+                S.fbW = size[0]; S.fbH = size[1];
                 S.winW = float(S.fbW) / S.scale; S.winH = float(S.fbH) / S.scale;
                 g_inited = true;
                 Event e; e.type = EventType::Resized; detail::dispatch(e);
@@ -260,7 +207,7 @@ void onCmd(android_app* app, int32_t cmd) {
             }
         }
 #endif
-        if (app->window && initEGL()) {
+        if (app->window && openGles()) {
             if (!g_device) {
                 // GfxGL.cpp program binary cache: linked programs kept in the app's files (an explicit
                 // NEMI_GL_PROGRAM_CACHE wins; "0" turns it off).
@@ -280,11 +227,11 @@ void onCmd(android_app* app, int32_t cmd) {
 #if defined(NEMI_WITH_VULKAN)
         if (g_vulkan && g_device) gfx::vulkanSetWindow(*g_device, nullptr);
 #endif
-        termSurface(); g_inited = false; g_clock.reset(); break;
+        closeGles(); g_inited = false; g_clock.reset(); break;
     case APP_CMD_GAINED_FOCUS: { Event e; e.type = EventType::FocusGained; detail::dispatch(e); break; }
     case APP_CMD_LOST_FOCUS: { Event e; e.type = EventType::FocusLost; detail::dispatch(e); break; }
     case APP_CMD_DESTROY:
-        __android_log_print(ANDROID_LOG_INFO, "Nemi", "[android] APP_CMD_DESTROY");
+        say(kInfo, "[android] APP_CMD_DESTROY");
         S.quit = true; break;
     default: break;
     }
@@ -297,7 +244,7 @@ int32_t onInput(android_app*, AInputEvent* ev) { return detail::androidEvent(ev,
 
 const char* name() { return "android"; }
 bool setRenderScaleFactor(float factor) {
-    if (const char* e = std::getenv("NEMI_RENDER_SCALE"); e && *e) return false;   // explicit absolute scale wins
+    if (renderScaleAsked()) return false;
     if (!std::isfinite(factor)) return false;
     factor = std::clamp(factor, 0.5f, 1.0f);
     if (factor == (g_scaleRequest > 0 ? g_scaleRequest : g_scaleFactor)) return true;
@@ -309,42 +256,33 @@ float renderScaleFactor() { return g_scaleRequest > 0 ? g_scaleRequest : g_scale
 void setTitle(const std::string&) {}
 
 namespace {
-// Packs inside the APK. `noCompress 'rpak'` in Gradle keeps them uncompressed in the APK, so
-// AASSET_MODE_BUFFER maps the file instead of inflating it into memory.
+// A pack inside the APK (android_files.fdg)
 class AssetSource final : public pack::Source {
 public:
-    explicit AssetSource(AAsset* a) : a_(a), size_(uint64_t(AAsset_getLength64(a))), map_(static_cast<const uint8_t*>(AAsset_getBuffer(a))) {}
-    ~AssetSource() override { AAsset_close(a_); }
-    uint64_t size() const override { return size_; }
-    bool read(uint64_t off, void* dst, size_t n) override {
-        if (off > size_ || n > size_ - off) return false;
-        if (map_) {
-            std::memcpy(dst, map_ + off, n);
-            // The mapping is read-only and file-backed: once copied, release
-            // the pages from this process (they stay in the page cache and
-            // fault back in on the next access). Otherwise every byte ever
-            // loaded from the pack stays counted in the app's memory (PSS).
-            const uintptr_t page = uintptr_t(sysconf(_SC_PAGESIZE));
-            const uintptr_t lo = (uintptr_t(map_ + off) + page - 1) & ~(page - 1);
-            const uintptr_t hi = uintptr_t(map_ + off + n) & ~(page - 1);
-            if (n >= 4 * page && hi > lo) madvise(reinterpret_cast<void*>(lo), hi - lo, MADV_DONTNEED);
-            return true;
-        }
-        if (AAsset_seek64(a_, off64_t(off), SEEK_SET) < 0) return false;
-        return AAsset_read(a_, dst, n) == int(n);
+    ~AssetSource() override {
+        const native::Memory memory;
+        if (row_[0]) nemi_system_fdg_apk_close({row_, 3});
     }
-    const uint8_t* mapped() const override { return map_; }
+    bool open(const std::string& path) {
+        const native::Memory memory;
+        return nemi_system_fdg_apk_open({row_, 3}, number(g_app->activity->assetManager), native::given(path));
+    }
+    uint64_t size() const override { return uint64_t(row_[1]); }
+    bool read(uint64_t off, void* dst, size_t n) override {
+        const native::Memory memory;
+        return nemi_system_fdg_apk_read({row_, 3}, int64_t(off), dst, int64_t(n));
+    }
+    const uint8_t* mapped() const override { return reinterpret_cast<const uint8_t*>(intptr_t(row_[2])); }
 
 private:
-    AAsset* a_;
-    uint64_t size_;
-    const uint8_t* map_;
+    int64_t row_[3] = {};
 };
 
 std::unique_ptr<pack::Source> openAssetPack(const std::string& path) {
     if (!g_app) return nullptr;
-    AAsset* a = AAssetManager_open(g_app->activity->assetManager, path.c_str(), AASSET_MODE_BUFFER);
-    return a ? std::make_unique<AssetSource>(a) : nullptr;
+    auto source = std::make_unique<AssetSource>();
+    if (!source->open(path)) return nullptr;
+    return source;
 }
 } // namespace
 
@@ -363,21 +301,9 @@ static bool readOwnContentFile(const std::string& rel, std::string& out) {
     if (std::string inside; detail::insideContentRoot(rel, inside) && readOwnContentFile(inside, out)) return true;
     // Protected build: content comes only from its own encrypted pack — no loose files that could replace it.
     if (pack::isProtectedBuild()) return false;
-    AAsset* a = AAssetManager_open(g_app->activity->assetManager, ("content/" + rel).c_str(), AASSET_MODE_BUFFER);
-    if (!a) return false;
-    const char* data = static_cast<const char*>(AAsset_getBuffer(a));
-    const size_t n = size_t(AAsset_getLength(a));
-    if (!data) { AAsset_close(a); return false; }
-    out.assign(data, n);
-    // Stored (uncompressed) assets are views into the APK mapping, which the
-    // asset manager keeps for the whole process: drop the copied pages from
-    // this process so loaded content does not stay counted in its memory.
-    const uintptr_t page = uintptr_t(sysconf(_SC_PAGESIZE));
-    const uintptr_t lo = (uintptr_t(data) + page - 1) & ~(page - 1);
-    const uintptr_t hi = uintptr_t(data + n) & ~(page - 1);
-    if (!AAsset_isAllocated(a) && n >= 4 * page && hi > lo) madvise(reinterpret_cast<void*>(lo), hi - lo, MADV_DONTNEED);
-    AAsset_close(a);
-    return true;
+    const native::Memory memory;
+    return nemi_system_fdg_apk_whole(number(g_app->activity->assetManager), word("content/" + rel),
+                                     {[](void* to, void* data, int64_t n) { static_cast<std::string*>(to)->assign(static_cast<const char*>(data), size_t(n)); }, &out});
 }
 
 bool readContentFile(const std::string& rel, std::string& out) {
@@ -402,15 +328,8 @@ void inputWatchdog(std::atomic<bool>* stop) {
         if (!lock.owns_lock()) continue;   // the game thread is polling: it reads them itself
         AInputQueue* q = g_app ? g_app->inputQueue : nullptr;
         if (!q) continue;
-        int n = 0;
-        AInputEvent* ev = nullptr;
-        while (AInputQueue_getEvent(q, &ev) >= 0) {
-            if (AInputQueue_preDispatchEvent(q, ev)) continue;
-            int32_t handled = 1;
-            if (AInputEvent_getType(ev) == AINPUT_EVENT_TYPE_KEY && mapKeycode(AKeyEvent_getKeyCode(ev)) == Key::Unknown) handled = 0;
-            AInputQueue_finishEvent(q, ev, handled);
-            ++n;
-        }
+        const native::Memory memory;
+        const int n = nemi_system_fdg_android_drain(number(q), {[](void*, int32_t code) { return mapKeycode(code) != Key::Unknown; }, nullptr});
         if (n) g_inputDropped.fetch_add(n);
     }
 }
@@ -419,7 +338,7 @@ void inputWatchdog(std::atomic<bool>* stop) {
 void releaseDroppedInput() {
     const int n = g_inputDropped.exchange(0);
     if (!n) return;
-    __android_log_print(ANDROID_LOG_WARN, "Nemi", "[android] %d input events arrived during a frame over %.0f s and were finished unread",
+    say(kWarning, "[android] %d input events arrived during a frame over %.0f s and were finished unread",
                         n, double(detail::InputStall::kStallNs) * 1e-9);
     for (const auto& t : detail::androidHeld.takeTouches()) {
         Event e; e.type = EventType::TouchCancel; e.x = t.x; e.y = t.y; e.touchId = t.id;
@@ -441,10 +360,11 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     resolveContentRoot();
     S.userDir = g_app->activity->internalDataPath ? g_app->activity->internalDataPath : ".";
     pack::setAndroidJavaVm(g_app->activity->vm);   // HTTP downloads of pack chunks
-    AConfiguration* conf = AConfiguration_new();
-    AConfiguration_fromAssetManager(conf, g_app->activity->assetManager);
-    int32_t density = AConfiguration_getDensity(conf);
-    AConfiguration_delete(conf);
+    int32_t density = 0;
+    {
+        const native::Memory memory;
+        density = nemi_system_fdg_android_density(number(g_app->activity->assetManager));
+    }
     S.scale = density > 0 ? float(density) / 160.0f : 1.0f;
     g_density = S.scale;
     // game data: only the RHI backend matters here (game.json "graphics"); the window is the whole screen
@@ -476,22 +396,20 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         releaseDroppedInput();
         if (g_device) drainTextQueue();
         if (!g_inited || S.quit) continue;
-        EGLint w = 0, h = 0;
-        if (g_vulkan) {
-            w = g_bufW > 0 ? g_bufW : ANativeWindow_getWidth(g_app->window);
-            h = g_bufH > 0 ? g_bufH : ANativeWindow_getHeight(g_app->window);
-        }
+        int32_t size[2] = {};
+        if (g_vulkan) bufferSize(g_app->window, size);
         else {
-            eglQuerySurface(g_dpy, g_surf, EGL_WIDTH, &w);
-            eglQuerySurface(g_dpy, g_surf, EGL_HEIGHT, &h);
+            const native::Memory memory;
+            nemi_system_fdg_gles_size({g_gles, 6}, {size, 2});
         }
         if (g_scaleRequest > 0 && g_app->window) {
             // setRenderScaleFactor: new window buffer size between frames. GLES: the next buffer the surface
-            // dequeues has it (eglQuerySurface reports it after this swap); Vulkan: the swapchain follows g_bufW/H.
+            // dequeues has it (the surface reports it after this swap); Vulkan: the swapchain follows g_buffer.
             g_scaleFactor = g_scaleRequest; g_scaleRequest = -1.0f;
             applyRenderScale(g_app->window);
-            if (g_vulkan) { w = g_bufW; h = g_bufH; }
+            if (g_vulkan) { size[0] = g_buffer[0]; size[1] = g_buffer[1]; }
         }
+        const int w = size[0], h = size[1];
         if (w != S.fbW || h != S.fbH) {
             S.fbW = w; S.fbH = h; S.winW = float(w) / S.scale; S.winH = float(h) / S.scale;
             Event e; e.type = EventType::Resized; detail::dispatch(e);
@@ -505,7 +423,10 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         // Lost devices submit no work. Do not report empty frames as FPS.
         if (g_vulkan && !g_device->gpuHealthy()) { loopExitReason = "Vulkan endFrame unhealthy"; break; }
         if (S.cb.afterFrame) S.cb.afterFrame(*g_device);
-        if (!g_vulkan) nemi::pulse::timed(nemi::pulse::Phase::Present, [&] { eglSwapBuffers(g_dpy, g_surf); });
+        if (!g_vulkan) nemi::pulse::timed(nemi::pulse::Phase::Present, [&] {
+            const native::Memory memory;
+            nemi_system_fdg_gles_show({g_gles, 6});
+        });
         const double frameEnd = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (g_perf.frame(frameStart, (frameEnd - frameStart) * 1000.0)) {
             loopExitReason = "benchmark frame limit"; S.quit = true;
@@ -513,23 +434,22 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     }
     // Log directly, not through the detached stdio forwarding thread:
     // startup failures can otherwise exit before its final messages drain.
-    __android_log_print(ANDROID_LOG_INFO, "Nemi",
+    say(kInfo,
         "[android] game loop exit: %s; backend=%s initialized=%d destroyRequested=%d gpuError=%s",
         loopExitReason, g_vulkan ? "vulkan" : "gles", int(g_inited),
         int(g_app->destroyRequested), g_device ? g_device->lastError().c_str() : "no device");
     if (!detail::finishAndroidGpu(g_device.get(), [&S] {
             if (S.cb.shutdown) S.cb.shutdown();
         })) {
-        __android_log_print(ANDROID_LOG_ERROR, "Nemi",
+        say(kError,
             "[gpu] %s idle unavailable at exit; retaining device and owners until process exit",
             g_vulkan ? "vulkan" : "gles");
         g_quarantineGpu = true;
         return 0;
     }
     g_device.reset();
-    termSurface();
-    if (g_ctx != EGL_NO_CONTEXT) eglDestroyContext(g_dpy, g_ctx);
-    if (g_dpy != EGL_NO_DISPLAY) eglTerminate(g_dpy);
+    const native::Memory memory;
+    nemi_system_fdg_gles_end({g_gles, 6});
     return 0;
 }
 
@@ -565,18 +485,19 @@ JNIEXPORT void JNICALL Java_software_nemi_platform_NemiActivity_nativeTextInputE
 }
 
 namespace {
-// stdout / stderr of the engine ("[gfx] Vulkan <GPU>", warnings) go to logcat under the Nemi tag
+// What the engine prints ("[gfx] Vulkan <GPU>", warnings) goes to logcat under the Nemi tag
 void redirectStdioToLogcat() {
-    static int fds[2] = {-1, -1};
-    if (fds[0] >= 0 || pipe(fds) != 0) return;
-    setvbuf(stdout, nullptr, _IOLBF, 0); setvbuf(stderr, nullptr, _IONBF, 0);
-    dup2(fds[1], 1); dup2(fds[1], 2);
-    std::thread([] {
-        char buf[1024]; std::string line;
-        for (ssize_t n; (n = read(fds[0], buf, sizeof buf)) > 0;) {
-            line.append(buf, size_t(n));
-            for (size_t nl; (nl = line.find('\n')) != std::string::npos; line.erase(0, nl + 1))
-                __android_log_write(ANDROID_LOG_INFO, "Nemi", line.substr(0, nl).c_str());
+    int from;
+    {
+        const nemi::native::Memory memory;
+        from = nemi_system_fdg_android_catch_prints();
+    }
+    if (from < 0) return;
+    std::thread([from] {
+        std::vector<uint8_t> kept(4000);   // the longest line of logcat
+        for (int32_t held = 0;;) {
+            const nemi::native::Memory memory;
+            if (!nemi_system_fdg_android_next_prints(from, {kept.data(), int64_t(kept.size())}, {&held, 1})) return;
         }
     }).detach();
 }
@@ -596,7 +517,7 @@ void android_main(android_app* app) {
     for (auto& s : args) argv.push_back(s.data());
     argv.push_back(nullptr);
     const int result = nemiMain(int(args.size()), argv.data());
-    __android_log_print(ANDROID_LOG_INFO, "Nemi", "[android] nemiMain returned %d", result);
+    nemi::platform::say(nemi::platform::kInfo, "[android] nemiMain returned %d", result);
     {
         const nemi::native::Memory memory;
         nemi_system_fdg_java_leave(nemi::platform::detail::androidGame.vm);

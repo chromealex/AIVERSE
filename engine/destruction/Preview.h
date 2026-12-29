@@ -18,6 +18,21 @@ struct PreviewShot {
     std::int64_t amount = 100;
 };
 
+inline Real jsonReal(const Json& j) {
+#if NEMI_NUMERIC_FLOAT
+    return Real::fromDouble(j.toDouble());
+#else
+    return j.fx();
+#endif
+}
+inline Json realJson(Real v) {
+#if NEMI_NUMERIC_FLOAT
+    return Json::number(v.toDouble(), 6);
+#else
+    return Json::number(v);
+#endif
+}
+
 namespace preview_detail {
 struct Host final {
     std::string name() const { return "destruction-preview"; }

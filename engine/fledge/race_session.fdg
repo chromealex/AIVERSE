@@ -1,0 +1,158 @@
+// A race from the places at the start to the results (engine/mechanics/RaceSession.h): when it starts and ends, who may use the pedals and
+// what one racer is shown. The checkpoints are race.fdg, the driver of the computer race_driver.fdg.
+//
+// Racers come as their numbers, rising. Ticks are 32 bits wide and start again from 0.
+use real
+
+const MOST_TICKS = 100000000
+const MOST_RACERS = 256
+const FAR = 100000 // metres from the middle of the world
+const FAST = 1000 // metres in a second
+
+// The state.
+const PHASE = 0
+const START = 1 // the tick of the signal
+const FIRST = 2 // when the first one finished
+const END = 3
+const ASKED = 4 // the last tick of `pedals`
+const TICK = 5 // the last tick of `begin`
+const HAS_FIRST = 6
+const HAS_ASKED = 7
+const HAS_TICK = 8
+
+const WAITS = 0
+const RUNS = 1
+const OVER = 2
+
+// The rules: ticks until the signal, ticks after the first one finished (0: until all have), ticks after the signal (0: no end).
+const UNTIL = 0
+const GRACE = 1
+const MOST = 2
+
+// What a racer does with its pedals.
+const HOLDS = 0 // the brakes
+const OWN = 1
+const DRIVEN = 2 // by the computer
+
+fn _knows(racers: [long], who: long) -> bool {
+	var low = 0
+	var high = len(racers)
+	while low<high {
+		let middle = (low+high)/2
+		if racers[middle]<who { low = middle+1 } else { high = middle }
+	}
+	return low<len(racers)&&racers[low]==who
+}
+
+fn _all_known(racers, some: [long]) -> bool {
+	for who in some { if !_knows(racers, who) { return false } }
+	return true
+}
+
+fn sound_rules(c: [long]) -> bool = c[UNTIL]<=MOST_TICKS&&c[GRACE]<=MOST_TICKS&&c[MOST]<=MOST_TICKS
+
+// `bots`: the racers of the computer. `places`: the racers in their order.
+fn sound(s, racers, bots, places: [long]) -> bool {
+	if s[PHASE]>OVER||len(places)>len(racers) { return false }
+	if s[HAS_FIRST]!=0&&s[FIRST]>s[TICK]||s[PHASE]==OVER&&s[END]>s[TICK] { return false }
+	return _all_known(racers, bots)&&_all_known(racers, places)
+}
+
+// The state of a new race, empty if it can not be. `line`: is there a line for the drivers of the computer?
+fn start(c, racers: [long], bots, line: bool, tick: long) -> [long] {
+	if !sound_rules(c)||len(racers)==0||len(racers)>MOST_RACERS||tick>MOST_TICKS||bots&&!line { return [] }
+	for i in 0..len(racers) { if racers[i]<=0||i>0&&racers[i]<=racers[i-1] { return [] } }
+	return [c[UNTIL]>0 ? WAITS : RUNS, tick+c[UNTIL], 0, 0, 0, 0, 0, 0, 0]
+}
+
+fn runs(s: [long], tick: long) -> bool = s[PHASE]!=OVER&&tick>=s[START]
+
+fn until(s: [long], tick: long) -> long = tick>=s[START] ? 0 : s[START]-tick
+
+fn _within[T: real.Real](at: [T], from: int, most: long) -> bool {
+	let high = real.whole(at[from], most)
+	let low = real.minus(high)
+	for i in from..from+3 { if !((low<at[i]||low==at[i])&&(at[i]<high||at[i]==high)) { return false } }
+	return true
+}
+
+// Who drives how in this tick. `who`: the racers that have a car, `at` six numbers of each: place and speed. `finished`: of each racer.
+// Gives for each car, by the number of its racer, its place in `who` and what it does with the pedals; false if something is not sound.
+fn pedals[T: real.Real](s, racers: [long], finished: [bool], bots, who: [long], at: [T], tick: long, out: [int]) -> bool {
+	if len(who)>MOST_RACERS||s[HAS_ASKED]!=0&&tick<=s[ASKED] { return false }
+	for i in 0..len(who) {
+		if !_knows(racers, who[i])||!_within(at, 6*i, FAR)||!_within(at, 6*i+3, FAST) { return false }
+		var k = i
+		while k>0&&who[i]<who[out[2*k-2]] {
+			out[2*k] = out[2*k-2]
+			k -= 1
+		}
+		if k>0&&who[out[2*k-2]]==who[i] { return false }
+		out[2*k] = i
+	}
+	let go = runs(s, tick)
+	var r = 0
+	for i in 0..len(who) {
+		let one = who[out[2*i]]
+		while racers[r]<one { r += 1 }
+		out[2*i+1] = !go||finished[r] ? HOLDS : (_knows(bots, one) ? DRIVEN : OWN)
+	}
+	s[ASKED] = tick
+	s[HAS_ASKED] = 1
+	return true
+}
+
+const REFUSED = -1
+const DONE = 0 // the race was over before
+const WAITING = 1
+const RUNNING = 2
+const STARTED = 3 // with this tick
+
+fn begin(s: [long], tick: long) -> int {
+	if s[HAS_TICK]!=0&&tick<=s[TICK] { return REFUSED }
+	s[TICK] = tick
+	s[HAS_TICK] = 1
+	if s[PHASE]==OVER { return DONE }
+	if tick<s[START] { return WAITING }
+	if s[PHASE]!=WAITS { return RUNNING }
+	s[PHASE] = RUNS
+	return STARTED
+}
+
+// After the cars and the checkpoints of the tick. `came`: did one finish in it? Gives whether the race is over now.
+fn finish(c, s: [long], tick: long, came, all: bool) -> bool {
+	if came&&s[HAS_FIRST]==0 {
+		s[HAS_FIRST] = 1
+		s[FIRST] = tick
+	}
+	let late = s[HAS_FIRST]!=0&&c[GRACE]>0&&tick>=((s[FIRST]+c[GRACE])&0xffffffff)
+	let long_ = c[MOST]>0&&tick>=((s[START]+c[MOST])&0xffffffff)
+	if !all&&!late&&!long_ { return false }
+	s[PHASE] = OVER
+	s[END] = tick
+	return true
+}
+
+// The lap that a racer is shown: the one it drives, or the last one.
+fn shown_lap(lap: long, finished: bool, laps: long) -> long = min(finished ? lap : (lap+1)&0xffffffff, laps)
+
+let ONE = real.Float { v: 1.0 }
+
+test "a race runs from the signal to the last one" {
+	let c = [long(3), 5, 0]
+	let racers = [long(1), 2]
+	let s = start(c, racers, false, false, 10)
+	assert(s[START]==13&&until(s, 11)==2&&!runs(s, 12))
+	assert(begin(s, 12)==WAITING&&begin(s, 12)==REFUSED&&begin(s, 13)==STARTED&&!finish(c, s, 13, false, false))
+	assert(begin(s, 20)==RUNNING&&!finish(c, s, 20, true, false)&&s[FIRST]==20)
+	assert(begin(s, 25)==RUNNING&&finish(c, s, 25, false, false)&&begin(s, 26)==DONE)
+	assert(sound(s, racers, [], racers)&&!sound(s, racers, [long(3)], racers))
+}
+
+test "cars that come in any order are told by their racers" {
+	let s = start([long(0), 0, 0], [long(1), 4, 7], true, true, 0)
+	let out = array(6, 0)
+	assert(pedals(s, [long(1), 4, 7], [false, true, false], [long(7)], [long(7), 1, 4], array(18, ONE), 1, out))
+	assert(out[0]==1&&out[1]==OWN&&out[2]==2&&out[3]==HOLDS&&out[4]==0&&out[5]==DRIVEN)
+	assert(!pedals(s, [long(1), 4, 7], [false, true, false], [long(7)], [long(7), 7], array(12, ONE), 2, out))
+}
