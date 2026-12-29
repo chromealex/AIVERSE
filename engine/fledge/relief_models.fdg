@@ -1,0 +1,454 @@
+// Which materials of a model draw their relief from the formulas of a graph, ray by ray, and what is kept of the model for that: the graph with
+// the two pictures that it was baked to, the flat pieces and patches of the model that a ray can follow from frame to frame, also for clusters of
+// STRATA, and the texts of the graphs for the shaders.
+// GPU-TWIN: exempt, once for a model or a draw. SIMD: exempt, few of them
+use drawn_model
+use game_data as data
+use gpu
+use gpu_draw
+use macro_profile as profile
+use macro_relief
+use model_draft
+use model_texts
+use relief_graph as graphs
+use relief_heights as heights
+use relief_pieces as pieces
+use texture_graphs
+use texture_ops
+use texture_run as run
+
+const MOST_CHARTS = 16 // graphs of a model
+const MOST_POINTS: long = 1048576 // of their pictures
+const MOST_TEXTS = 16 // graphs of a renderer
+const MOST_TEXT = 524288 // bytes of all their texts
+
+// A graph that rays follow, and the pictures that stand for it where they do not.
+struct ReliefRays {
+	id: u64
+	graph: graphs.ReliefGraph
+	steps: [graphs.ReliefStep]
+	key: str // the same for graphs that need the same shader
+	heights, normals: u64 // the pixels
+	side: int
+}
+
+// ---- a graph becomes a relief
+
+fn _places(g: texture_graphs.Graph) -> graphs.Places {
+	let all = texture_ops.catalog()
+	let p = graphs.Places { names: [], properties: [], kinds: [], starts: g.starts, links: g.links, order: g.order, height: run.output(g, "height"), normal: run.output(g, "normal"), size: g.size }
+	for i in 0..len(g.ops) {
+		let op = all[g.ops[i]]
+		push(p.names, op.name)
+		push(p.properties, data.write(g.properties[i]))
+		push(p.kinds, op.gives+8*len(op.reads))
+	}
+	return p
+}
+
+// `rays` is none if rays cannot follow the graph: then only its pictures are used.
+struct GraphPut { rays: ReliefRays? }
+
+// Draws the heights and normals of a graph as two pictures of a model that is not on the card yet, and gives them to the material.
+fn put_graph(m: heights.ReliefModel, prepared: bool, l: drawn_model.Look, text: str, fine: profile.MacroMaterial, numbers: heights.Numbers) -> GraphPut! {
+	let solid = l.light==drawn_model.Light.Real&&l.graph==none&&!l.clear&&(l.alpha==model_draft.Alpha.Opaque||l.alpha==model_draft.Alpha.Mask)
+	if prepared||m.vertices!=0||m.indices!=0||l.normals>=0||l.heights>=0||!solid||fine.mode!=profile.MacroMode.Height||!profile.good(fine) {
+		fail("MACRO surface graph needs an unpublished ordinary PBR material without a competing normal or height source")
+	}
+	let r = run.open(texture_graphs.read(text, "")?, (_a, _b, _c) => none)?
+	let places = _places(r.graph)
+	let metric = graphs.check(places)?.metric
+	if fine.tile_u!=metric.tile_u||fine.tile_v!=metric.tile_v||fine.relief!=metric.bound { fail("MACRO material and surface graph metric/bound mismatch") }
+	let side = r.graph.size
+	var points: long = long(side)*side
+	var charts = 0
+	for p in m.pictures {
+		if p.card!=0 { fail("MACRO surface graph requires unuploaded Model images") }
+		if !starts_with(p.name, "#macro-surface/height/") { continue }
+		charts += 1
+		if p.width>0&&p.height>0 { points += long(p.width)*p.height }
+	}
+	if charts>=MOST_CHARTS||points>MOST_POINTS { fail("MACRO surface graph model budget exceeded") }
+	let made = run.pictures(r, [places.height, places.normal], 0)?
+	let at = len(m.pictures)
+	let names = ["#macro-surface/height/", "#macro-surface/normal/"]
+	for i in 0..2 {
+		let p = heights.new_picture(names[i]+str(at), side, side, made[i])
+		p.keeps_cover = false
+		push(m.pictures, p)
+	}
+	l.fine = fine
+	l.fine.height = at
+	l.normals = at+1
+	l.bumps = 1.0
+	m.look_change += 1
+	let steps: [graphs.ReliefStep] = graphs.room_for_steps()
+	if let g = graphs.compile(places, steps) {
+		m.pictures[at].pixels = heights.new_number(numbers)
+		m.pictures[at+1].pixels = heights.new_number(numbers)
+		let own = steps[0..g.steps]
+		return GraphPut { rays: ReliefRays { id: heights.new_number(numbers), graph: g, steps: own, key: graphs.key(g, own), heights: m.pictures[at].pixels, normals: m.pictures[at+1].pixels, side } }
+	}
+	return GraphPut { rays: none }
+}
+
+// ---- which draws may use it
+
+fn _is_chart(p: heights.ReliefPicture, pixels: u64, side: int) -> bool {
+	if p.width!=side||p.height!=side||!p.repeats||p.near||p.packed||p.card_packed||p.two_numbers||p.small_side>0||p.linear||heights.is_made(p)||heights.by_graph(p) { return false }
+	return !p.borrowed&&!p.cached&&!p.leased&&pixels!=0&&p.pixels==pixels&&(p.card!=0||len(p.rgba)==side*side*4)
+}
+
+fn _picture(list: [heights.ReliefPicture], i: int) -> heights.ReliefPicture? = i>=0&&i<len(list) ? list[i] : none
+
+// The material still is the one that the graph was made for.
+fn may_ray(r: ReliefRays, m: heights.ReliefModel, l: drawn_model.Look) -> bool {
+	if l.light!=drawn_model.Light.Real||l.graph!=none||l.alpha!=model_draft.Alpha.Opaque||l.clear||l.both_sides||l.bumps!=1.0||l.through!=0.0||l.scatter!=0.0 { return false }
+	let p = l.fine
+	if p.mode!=profile.MacroMode.Height||!profile.good(p)||p.detail<2||l.heights>=0||p.tile_u!=r.graph.tile_u||p.tile_v!=r.graph.tile_v||p.relief!=r.graph.bound||r.side<8||
+		r.side>macro_relief.MOST_SIDE { return false }
+	if let o = heights.owner(m) {
+		if m.of!=none&&o.vertices!=m.vertices||p.height==l.normals { return false }
+		if let h = _picture(o.pictures, p.height) { if let n = _picture(o.pictures, l.normals) { return _is_chart(h, r.heights, r.side)&&_is_chart(n, r.normals, r.side) } }
+	}
+	return false
+}
+
+// The same, and both pictures are on the card.
+fn can_ray(r: ReliefRays, g: gpu.Gpu, m: heights.ReliefModel, l: drawn_model.Look) -> bool {
+	if !may_ray(r, m, l)||heights.heights_on_card(g, m, l)==0 { return false }
+	if let p = heights.pair(m, l) {
+		if let i = gpu_draw.texture_info(g, p.normals.card) { return i.format==gpu_draw.RGBA8&&i.width==r.side&&i.height==r.side }
+	}
+	return false
+}
+
+// ---- texts for the shaders
+
+struct RayTexts {
+	id: u64
+	key: str
+	metal, gl: model_texts.RayText
+	bytes: int
+}
+
+// Texts that were made once. When the room is used up a new graph gets none and is drawn from its pictures: nothing is thrown away and made again
+// frame after frame.
+struct RayLibrary {
+	all: [RayTexts]
+	bytes: int
+}
+
+fn new_library() -> RayLibrary = RayLibrary { all: [], bytes: 0 }
+
+fn _text(parts: [str]) -> model_texts.RayText = model_texts.RayText { relief: parts[0], limits: parts[1], size: parts[2] }
+
+fn _length(parts: [str]) -> int = len(parts[0])+len(parts[1])+len(parts[2])
+
+fn texts(library: RayLibrary, r: ReliefRays) -> RayTexts? {
+	for t in library.all { if t.key==r.key { return t } }
+	if len(library.all)>=MOST_TEXTS { return none }
+	let metal = graphs.text(r.graph, r.steps, true)
+	let gl = graphs.text(r.graph, r.steps, false)
+	let bytes = len(r.key)+_length(metal)+_length(gl)
+	if bytes>MOST_TEXT-library.bytes { return none }
+	let made = RayTexts { id: u64(len(library.all)+1), key: r.key, metal: _text(metal), gl: _text(gl), bytes }
+	push(library.all, made)
+	library.bytes += bytes
+	return made
+}
+
+// ---- pieces of the model
+
+// What somebody has switched on.
+value struct RayWishes {
+	pieces: bool // without it nothing else counts
+	triangles: bool // patches of triangles, not only flat pieces
+	large: bool // patches of up to 128 triangles, else 16
+	clusters: bool // of STRATA
+}
+
+fn no_wishes() -> RayWishes = RayWishes { pieces: false, triangles: false, large: false, clusters: false }
+
+struct ReliefCatalog {
+	shape_change: u64
+	vertices, indices: int
+	first_index, base_vertex: long
+	charts: [pieces.ReliefPiece]
+	patches: [pieces.ReliefPatch]
+	faces: [pieces.ReliefFace] // of the patches
+	sources: [pieces.ReliefPatch] // whole parts, for clusters
+	source_faces: [pieces.ReliefFace]
+	id: u64
+}
+
+struct RayPart {
+	ask: pieces.PieceAsk
+	material: int
+}
+
+fn _straight(l: drawn_model.Look) -> bool = l.uv_at.x==0.0&&l.uv_at.y==0.0&&l.uv_size.x==1.0&&l.uv_size.y==1.0&&l.uv_turn==0.0
+
+// Only pieces and patches of materials that rays draw. `meshes`: the parts of each mesh. `rays`: of each material, or none. While the vertices are here.
+fn catalog(m: heights.ReliefModel, meshes: [[RayPart]], looks: [drawn_model.Look], rays: [ReliefRays?], vertices: [model_draft.DraftVertex], indices: [int], wishes: RayWishes, id: u64) -> ReliefCatalog? {
+	if !wishes.pieces||m.vertices==0||m.indices==0||m.of!=none||m.own_clusters||len(vertices)==0||len(indices)==0 { return none }
+	let asks: [pieces.PieceAsk] = []
+	var visits = 0
+	var triangles = 0
+	for mesh in meshes {
+		if visits>=pieces.MOST_VISITS { break }
+		visits += 1
+		for p in mesh {
+			if visits>=pieces.MOST_VISITS { break }
+			visits += 1
+			if p.material<0||p.material>=len(looks)||rays[p.material]==none||!_straight(looks[p.material]) { continue }
+			push(asks, p.ask)
+			triangles += p.ask.count/3
+		}
+	}
+	let wish = pieces.PieceWish { most_faces: wishes.large ? pieces.MOST_PATCH_FACES : 16, most_all: wishes.large ? 512 : 128, patches: wishes.triangles, sources: wishes.clusters }
+	let charts = array(min(len(asks), pieces.MOST_PIECES), pieces.no_piece())
+	let empty = pieces.ReliefPatch { mesh: 0, primitive: 0, first: 0, count: 0, from: 0, faces: 0 }
+	let face = pieces.ReliefFace { piece: pieces.no_piece(), n0: vec3(0.0), n1: vec3(0.0), n2: vec3(0.0), a: 0, b: 0, c: 0 }
+	let patches = array(len(asks), empty)
+	let sources = array(len(asks), empty)
+	let faces = array(wish.patches ? min(triangles, wish.most_all) : 0, face)
+	let source_faces = array(wish.sources ? min(triangles, pieces.MOST_SOURCES) : 0, face)
+	let n = pieces.collect(asks, vertices, indices, wish, charts, patches, faces, sources, source_faces)
+	if n.pieces+n.patches+n.sources==0 { return none }
+	return ReliefCatalog { shape_change: m.shape_change, vertices: m.vertices, indices: m.indices, first_index: m.first_index, base_vertex: m.base_vertex, charts: charts[0..n.pieces],
+		patches: patches[0..n.patches], faces: faces[0..n.faces], sources: sources[0..n.sources], source_faces: source_faces[0..n.source_faces], id }
+}
+
+// Indices of a part as a draw asks for them, and the same on the card.
+value struct RayRange {
+	mesh, primitive: int
+	first, count: long
+	vertices, indices: int // buffers
+	card_first, card_base: long
+}
+
+fn _is_live(c: ReliefCatalog, m: heights.ReliefModel) -> bool {
+	return m.of==none&&!m.own_clusters&&c.shape_change==m.shape_change&&c.vertices==m.vertices&&c.indices==m.indices&&c.first_index==m.first_index&&c.base_vertex==m.base_vertex
+}
+
+fn _is_drawn(c: ReliefCatalog, m: heights.ReliefModel, l: drawn_model.Look, d: RayRange) -> bool {
+	return _straight(l)&&_is_live(c, m)&&d.vertices==m.vertices&&d.indices==m.indices&&d.first+m.first_index==d.card_first&&d.card_base>=0&&d.card_base==m.base_vertex
+}
+
+fn _is_range(mesh, primitive, first, count: int, d: RayRange) -> bool = mesh==d.mesh&&primitive==d.primitive&&long(first)==d.first&&long(count)==d.count
+
+// The flat piece that a draw shows, or -1: a place in `charts`.
+fn chart_of(c: ReliefCatalog, m: heights.ReliefModel, l: drawn_model.Look, r: ReliefRays, d: RayRange, wishes: RayWishes) -> int {
+	if !wishes.pieces||!_is_drawn(c, m, l, d) { return -1 }
+	for i in 0..len(c.charts) {
+		let p = c.charts[i]
+		if _is_range(p.mesh, p.primitive, p.first, p.count, d) { return pieces.same_tile(p.tile, r.graph.tile_u, r.graph.tile_v) ? i : -1 }
+	}
+	return -1
+}
+
+// Triangles that hold together, with the numbers of their first one at 0.
+struct RayPatch {
+	id: u64
+	patch: pieces.ReliefPatch
+	faces: [pieces.ReliefFace]
+}
+
+fn _same_tiles(faces: [pieces.ReliefFace], r: ReliefRays) -> bool = all(faces, f => pieces.same_tile(f.piece.tile, r.graph.tile_u, r.graph.tile_v))
+
+fn _cut(p: pieces.ReliefPatch, faces: [pieces.ReliefFace], id: u64) -> RayPatch {
+	let own = pieces.ReliefPatch { mesh: p.mesh, primitive: p.primitive, first: p.first, count: p.count, from: 0, faces: p.faces }
+	return RayPatch { id, patch: own, faces: faces[p.from..p.from+p.faces] }
+}
+
+fn patch_of(c: ReliefCatalog, m: heights.ReliefModel, l: drawn_model.Look, r: ReliefRays, d: RayRange, wishes: RayWishes) -> RayPatch? {
+	if !wishes.pieces||!wishes.triangles||!_is_drawn(c, m, l, d) { return none }
+	for i in 0..len(c.patches) {
+		let p = c.patches[i]
+		if !_is_range(p.mesh, p.primitive, p.first, p.count, d) { continue }
+		let one = _cut(p, c.faces, c.id*4096+u64(i+1))
+		return pieces.complete(one.patch, one.faces, pieces.MOST_PATCH_FACES)&&_same_tiles(one.faces, r) ? one : none
+	}
+	return none
+}
+
+// ---- clusters of STRATA
+
+// The triangles of a part in order of their corners, to find those of a cluster again.
+struct FaceOrder {
+	source: RayPatch
+	sorted: [pieces.SourceFace]
+}
+
+fn order_of(p: RayPatch) -> FaceOrder? {
+	let n = len(p.faces)
+	if n==0||n>pieces.MOST_SOURCE_FACES||p.patch.count!=n*3 { return none }
+	let corners: [u32] = array(n*3, 0)
+	for i in 0..n {
+		corners[i*3] = u32(p.faces[i].a)
+		corners[i*3+1] = u32(p.faces[i].b)
+		corners[i*3+2] = u32(p.faces[i].c)
+	}
+	let sorted = array(n, pieces.SourceFace { a: 0, b: 0, c: 0, face: 0 })
+	return pieces.sort_faces(corners, sorted) ? FaceOrder { source: p, sorted } : none
+}
+
+// The part of a model that clusters can be cut from.
+fn source_of(c: ReliefCatalog, mesh, primitive: int) -> RayPatch? {
+	for i in 0..len(c.sources) { if c.sources[i].mesh==mesh&&c.sources[i].primitive==primitive { return _cut(c.sources[i], c.source_faces, c.id*4096+u64(2048+i)) } }
+	return none
+}
+
+// The triangles with these corners, if all of them are whole triangles of the part. `first`: where they begin in the indices of the clusters.
+fn cluster_patch(o: FaceOrder, corners: [u32], first: long, id: u64) -> RayPatch? {
+	let which = array(pieces.MOST_PATCH_FACES, 0)
+	let n = pieces.find_faces(o.sorted, corners, which)
+	if n==0 { return none }
+	let faces = array(n, o.source.faces[0])
+	if !pieces.pick_faces(o.source.faces, which, n, first, faces) { return none }
+	let p = pieces.ReliefPatch { mesh: o.source.patch.mesh, primitive: o.source.patch.primitive, first: int(first), count: n*3, from: 0, faces: n }
+	return pieces.complete(p, faces, pieces.MOST_PATCH_FACES) ? RayPatch { id, patch: p, faces } : none
+}
+
+struct ClusterDraw {
+	mesh, primitive: int
+	first, count: long
+	material: int
+	patch: RayPatch? // none: its triangles are not those of the model
+}
+
+// The clusters of a model that draws parts of another one. `epoch`: what lies in the buffers changed when this is another one there.
+struct ClusterCatalog {
+	epoch: u64
+	draws: [ClusterDraw]
+	shape_change, look_change: u64
+	vertices, indices: int
+	first_index, base_vertex: long
+}
+
+fn cluster_catalog(m: heights.ReliefModel, epoch: u64) -> ClusterCatalog {
+	return ClusterCatalog { epoch, draws: [], shape_change: m.shape_change, look_change: m.look_change, vertices: m.vertices, indices: m.indices, first_index: m.first_index,
+		base_vertex: m.base_vertex }
+}
+
+// The cluster that a draw shows, or -1. It is enough to repeat the draw in the same frame. `part`: what the model says about its part now;
+// `original`: the catalog of the model that it was cut from.
+fn cluster_of(c: ClusterCatalog, m: heights.ReliefModel, original: ReliefCatalog, part: RayPart, d: RayRange, epoch: u64, wishes: RayWishes) -> int {
+	if !wishes.clusters||epoch!=c.epoch||m.of==none||m.own_clusters { return -1 }
+	if let o = heights.owner(m) {
+		if !_is_live(original, o) { return -1 }
+	} else {
+		return -1
+	}
+	if c.shape_change!=m.shape_change||c.look_change!=m.look_change||c.vertices!=m.vertices||c.indices!=m.indices||c.first_index!=m.first_index||c.base_vertex!=m.base_vertex { return -1 }
+	if d.vertices!=c.vertices||d.indices!=c.indices||d.first+c.first_index!=d.card_first||d.card_base<0||d.card_base!=c.base_vertex { return -1 }
+	if d.count==0||d.count%3!=0||long(part.ask.first)!=d.first||long(part.ask.count)!=d.count||part.material<0 { return -1 }
+	for i in 0..len(c.draws) {
+		let x = c.draws[i]
+		if x.mesh==d.mesh&&x.primitive==d.primitive&&x.first==d.first&&x.count==d.count&&x.material==part.material { return i }
+	}
+	return -1
+}
+
+// Its triangles, if rays can follow them.
+fn cluster_rays(x: ClusterDraw, l: drawn_model.Look, r: ReliefRays) -> RayPatch? {
+	if let p = x.patch {
+		if _straight(l)&&pieces.complete(p.patch, p.faces, pieces.MOST_PATCH_FACES)&&long(p.patch.count)==x.count&&_same_tiles(p.faces, r) { return p }
+	}
+	return none
+}
+
+// ---- shaders of the pass that looks up the frame before
+
+// `bytes`: of the numbers for a pixel. `faces`: triangles of the surface: 0 a flat piece, 2, 16, or 128 in a picture. `first`, `second`: the graphs that a
+// pair of rays meets.
+struct HistoryChoice {
+	bytes, faces: int
+	first, second: model_texts.RayText?
+}
+
+fn _rows_line(bytes: int) -> str = "#define NEMI_MACRO_ROWS "+str(bytes/16)+"\n"
+
+// Puts lines of one or two graphs at a place of the shader, which must have it.
+fn _put(shader, place, which, lines: str, two: bool, other: str) -> str {
+	assert contains(shader, place)
+	return replace(shader, place, (two ? "if("+which+"==1){\n"+other+"\n}\n" : "")+lines)
+}
+
+// `shader`: the text for one language, empty if there is none.
+fn history_shader(c: HistoryChoice, shader: str) -> str {
+	if shader=="" { return "" }
+	var t = _rows_line(c.bytes)
+	if c.first!=none { t += "#define NEMI_MACRO_PAIR\n" }
+	if c.second!=none { t += "#define NEMI_MACRO_DUAL\n" }
+	if c.faces!=0 { t += "#define NEMI_MACRO_FACES\n" }
+	if c.faces==16 { t += "#define NEMI_MACRO_LARGE\n" }
+	if c.faces==128 { t += "#define NEMI_MACRO_PAGED\n" }
+	t += shader
+	if let a = c.first {
+		var other = model_texts.RayText { relief: "", limits: "", size: "" }
+		if let b = c.second { other = b }
+		t = _put(t, "/*relief*/", "rl_graph", a.relief, c.second!=none, other.relief)
+		t = _put(t, "/*relief_limits*/", "rl_limits_of", a.limits, c.second!=none, other.limits)
+		t = _put(t, "/*relief_size*/", "rl_size_of", a.size, c.second!=none, other.size)
+	}
+	return t
+}
+
+fn storing_shader(bytes: int, shader: str) -> str = shader=="" ? "" : _rows_line(bytes)+shader
+
+// ---- draws of many things at once
+
+// What a draw of several things asks for and gets: `texts` only if all of them can be drawn with one shader by rays.
+struct RayBatch {
+	indices: u64
+	group: int // of the card's own list, or -1
+	texts: RayTexts?
+	members: [ReliefRays]
+}
+
+const COLOURS = 1
+const HEIGHTS = 2
+const GRAINS = 4
+
+// Whether a list of the card may be drawn in this mode: `mask` says which details are large enough on the screen. Mode 0 is the plain surface.
+fn list_mode(fine, chosen: bool, mask, mode: int) -> bool {
+	if mode<0||mode>4 { return false }
+	if !fine { return mode==0 }
+	if mode==0 { return chosen&&(mask&(COLOURS|HEIGHTS|GRAINS))==0 }
+	let needs = [COLOURS, GRAINS, HEIGHTS, HEIGHTS|GRAINS][mode-1]
+	return (mask&needs)==needs
+}
+
+// The level of details that a mode stands for.
+fn detail_of(mode: int) -> int = mode==3 ? 2 : mode==2||mode==4 ? 3 : mode==1 ? 1 : 0
+
+const _GRAPH = "{\"version\":1,\"size\":64,\"nodes\":[{\"id\":\"a\",\"op\":\"macroGrains\",\"inputs\":[]},{\"id\":\"c\",\"op\":\"macroHeight\",\"inputs\":[\"a\"],\"properties\":{\"amplitudeMetres\":0.0002,\"reliefBoundMetres\":0.001}},{\"id\":\"n\",\"op\":\"normal\",\"inputs\":[\"c\"],\"properties\":{\"normalMetric\":\"physical\",\"reliefBoundMetres\":0.001}}],\"outputs\":{\"height\":\"c\",\"normal\":\"n\"}}"
+
+test "a graph becomes two pictures and rays, and its texts are made once" {
+	let m = heights.ReliefModel { id: 1, pictures: [], shape_change: 1, look_change: 1, vertices: 0, indices: 0, first_index: 0, base_vertex: 0, own_clusters: false, closed: false, of: none }
+	let l = drawn_model.plain_look()
+	var p = profile.plain()
+	p.mode = profile.MacroMode.Height
+	p.height = 0
+	p.tile_u = 0.01
+	p.tile_v = 0.01
+	p.relief = 0.001
+	if let r = put_graph(m, false, l, _GRAPH, p, heights.Numbers { last: 0 })?.rays {
+		assert len(m.pictures)==2&&l.fine.height==0&&l.normals==1&&may_ray(r, m, l)
+		let library = new_library()
+		let a = texts(library, r)
+		let b = texts(library, r)
+		assert a!=none&&b!=none&&len(library.all)==1
+		m.pictures[0].pixels = 99
+		assert !may_ray(r, m, l)
+	} else {
+		assert false
+	}
+}
+
+test "a list of the card is drawn finely only if all it shows is large enough" {
+	assert list_mode(false, false, 0, 0)&&!list_mode(false, false, 0, 1)&&list_mode(true, true, 0, 0)&&!list_mode(true, true, COLOURS, 0)
+	assert list_mode(true, false, COLOURS|HEIGHTS, 3)&&!list_mode(true, false, HEIGHTS, 4)&&detail_of(4)==3&&detail_of(0)==0
+}

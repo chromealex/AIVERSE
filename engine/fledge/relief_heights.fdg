@@ -1,0 +1,466 @@
+// The heights that a material of MACRO shows: which picture of the model has them, whether it still belongs to the normals beside it, heights that
+// are made from normals (before the model is on the graphics card, or later for a material that got its relief only then), and the heights that
+// stay here after they went to the card, for rays of light.
+// GPU-TWIN: exempt, once for a material when it is loaded. SIMD: exempt, only macro_relief.fdg calculates
+use cast_rows
+use drawn_model
+use gpu
+use gpu_draw
+use grain_rays
+use json
+use json_values as js
+use macro_look
+use macro_optics
+use macro_profile as profile
+use macro_relief
+use model_draft
+use relief_rays
+
+const MOST_MADE = 32 // pictures of heights that a model has made from normals
+const MOST_POINTS: long = 1048576 // of all these
+const MOST_GIVEN_SIDE = 2048 // of a picture of heights from a file
+const _SLOT_NORMAL = 2 // in `made` of a material: look_rows.Slot
+
+// The normals and the numbers that heights were made from. `pixels` 0: the picture was not made.
+value struct MadeFrom {
+	pixels: u64
+	bumps, tile_u, tile_v, relief: f32
+}
+
+// Heights as they went to the card: one byte each, or two with the high one first.
+struct SentHeights {
+	card, width, height: int
+	wide, repeats, near: bool
+	bytes: [u8]
+	from: MadeFrom
+}
+
+// A picture of a model as far as reliefs ask about it.
+struct ReliefPicture {
+	name: str
+	width, height: int
+	rgba: [u8] // empty if it is not kept here
+	pixels: u64 // the number of its pixels: the same for the same pixels only. It stays when `rgba` goes; 0: what the card has may be other ones
+	card: int // texture, or 0
+	made: u64 // by which run of a graph, or 0
+	retired: bool // that run is over
+	repeats, near: bool
+	borrowed, leased: bool // the texture belongs to somebody else, who keeps it as long as it is used here
+	cached: bool // it may come from the store of all files
+	packed, packed_two: bool // the file has blocks for the card; those with x and y only
+	card_packed, two_numbers: bool // the same of the texture
+	linear: bool // light
+	small_side: int // the card has only a smaller copy, or 0
+	cover: bool // its alpha is a texture of its own
+	cover_copies, keeps_cover: bool // smaller copies keep as much of the holes
+	threshold: int
+	keeps_heights: bool // `sent` is wanted when it goes to the card
+	from: MadeFrom
+	sent: SentHeights?
+}
+
+struct Numbers { last: u64 }
+
+// A number for pixels, never given before.
+fn new_number(n: Numbers) -> u64 {
+	n.last += 1
+	return n.last
+}
+
+// The pictures and materials of a model. `of`: it draws parts of another one with the pictures of that one.
+struct ReliefModel {
+	id: u64
+	pictures: [ReliefPicture]
+	shape_change, look_change: u64
+	vertices, indices: int // buffers, or 0
+	first_index, base_vertex: long
+	own_clusters: bool // its geometry is not in these buffers
+	closed: bool // it is gone, or its pictures are other ones now
+	of: ReliefModel?
+}
+
+fn not_made() -> MadeFrom = MadeFrom { pixels: 0, bumps: 1.0, tile_u: 1.0, tile_v: 1.0, relief: 0.002 }
+
+fn new_picture(name: str, width, height: int, rgba: [u8]) -> ReliefPicture {
+	return ReliefPicture { name, width, height, rgba, pixels: 0, card: 0, made: 0, retired: false, repeats: true, near: false, borrowed: false, leased: false,
+		cached: false, packed: false, packed_two: false, card_packed: false, two_numbers: false, linear: false, small_side: 0, cover: false, cover_copies: false,
+		keeps_cover: true, threshold: 0, keeps_heights: false, from: not_made(), sent: none }
+}
+
+fn is_made(p: ReliefPicture) -> bool = p.from.pixels!=0
+
+fn by_graph(p: ReliefPicture) -> bool = p.retired||p.made!=0||starts_with(p.name, "#texture-graph/")
+
+fn _known(pictures: [ReliefPicture], i: int, made: u64) -> bool {
+	return i>=0&&i<len(pictures)&&!pictures[i].retired&&(pictures[i].made==0||pictures[i].made==made)
+}
+
+// The number of the picture of heights, or -1.
+fn heights_of(l: drawn_model.Look) -> int = l.fine.height>=0 ? l.fine.height : l.heights
+
+fn _heights(pictures: [ReliefPicture], i: int) -> ReliefPicture? = _known(pictures, i, 0) ? pictures[i] : none
+
+fn _normals(pictures: [ReliefPicture], l: drawn_model.Look) -> ReliefPicture? {
+	if !_known(pictures, l.normals, _SLOT_NORMAL<len(l.made) ? l.made[_SLOT_NORMAL] : 0) { return none }
+	return is_made(pictures[l.normals]) ? none : pictures[l.normals]
+}
+
+// These heights were made from these normals for this material.
+fn belongs(heights, normals: ReliefPicture, l: drawn_model.Look) -> bool {
+	let f = heights.from
+	return f.pixels!=0&&f.pixels==normals.pixels&&f.bumps==l.bumps&&f.tile_u==l.fine.tile_u&&f.tile_v==l.fine.tile_v&&f.relief==l.fine.relief&&
+		heights.width==normals.width&&heights.height==normals.height
+}
+
+fn _solid(l: drawn_model.Look) -> bool = l.alpha==model_draft.Alpha.Opaque&&!l.clear&&l.light==drawn_model.Light.Real&&l.graph==none
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _fits(side, most: int) -> bool = side>=2&&side<=most
+
+// ---- heights from normals
+
+// Two bytes for a height, 32768 is 0.
+fn code(metres, relief: f32) -> int {
+	if !_finite(metres)||!_finite(relief)||!(relief>0.0) { return 32768 }
+	let x = max(-1.0, min(1.0, f64(metres)/f64(relief)))*32767.0
+	return x<0.0 ? 32768-int(floor(0.5-x)) : 32768+int(floor(x+0.5))
+}
+
+fn metres(high, low: int, relief: f32) -> f32 = f32(max(-32767, min(32767, high*256+low-32768)))*(relief/f32(32767.0))
+
+struct Heights {
+	width, height: int
+	heights, normals: [f32] // metres; three numbers for a point
+	how: macro_relief.Made
+}
+
+fn _solve(colours, relief: [u8], width, height: int, two: bool, l: drawn_model.Look, most: int) -> Heights! {
+	let n = width<=macro_relief.MOST_SIDE&&height<=macro_relief.MOST_SIDE ? width*height : 0
+	let heights: [f32] = array(n, 0.0)
+	let normals: [f32] = array(n*3, 0.0)
+	let t = macro_relief.ReliefTile { width, height, metres: vec2(l.fine.tile_u, l.fine.tile_v), bound: l.fine.relief, flat: two, scale: l.bumps, iterations: most, tolerance: 0.000001 }
+	let how = macro_relief.make(colours, relief, t, heights, normals)?
+	return Heights { width, height, heights, normals, how }
+}
+
+// The heights of a material from pictures that are here, for who wants to look at them. `most`: rounds of the solver.
+fn solve(pictures: [ReliefPicture], l: drawn_model.Look, most: int) -> Heights! {
+	if l.fine.mode==profile.MacroMode.Off||!profile.good(l.fine) { fail("MACRO material disabled or invalid") }
+	if !_solid(l) { fail("MACRO reference requires a rigid opaque PBR material without a material shader graph") }
+	if let p = _normals(pictures, l) {
+		if !p.repeats||p.width<2||p.height<2 { fail("MACRO requires a resident CPU periodic normal image") }
+		var relief: [u8] = []
+		if l.fine.height>=0 {
+			if let h = _heights(pictures, l.fine.height) {
+				if h.two_numbers||!h.repeats||h.width!=p.width||h.height!=p.height { fail("MACRO height map must match the normal tile") }
+				if len(h.rgba)==0 { fail("MACRO height CPU pixels unavailable") }
+				relief = h.rgba
+			} else {
+				fail("MACRO height map must match the normal tile")
+			}
+		}
+		return _solve(p.rgba, relief, p.width, p.height, p.two_numbers||p.packed_two, l, most)
+	}
+	fail("MACRO requires a resident CPU periodic normal image")
+}
+
+fn _picture(name: str, from: ReliefPicture, l: drawn_model.Look, heights: [f32]) -> ReliefPicture {
+	let rgba: [u8] = array(len(heights)*4, 0)
+	for i in 0..len(heights) {
+		let c = code(heights[i], l.fine.relief)
+		rgba[i*4] = c>>8
+		rgba[i*4+1] = c&255
+		rgba[i*4+3] = 255
+	}
+	let p = new_picture(name, from.width, from.height, rgba)
+	p.near = true
+	p.keeps_cover = false
+	p.from = MadeFrom { pixels: from.pixels, bumps: l.bumps, tile_u: l.fine.tile_u, tile_v: l.fine.tile_v, relief: l.fine.relief }
+	return p
+}
+
+fn _from_normals(p: profile.MacroMaterial) -> bool = p.mode==profile.MacroMode.Normal||p.mode==profile.MacroMode.Granular
+
+fn _plain_file(p: ReliefPicture) -> bool = !p.packed&&!p.card_packed&&!p.two_numbers&&!p.linear
+
+// Makes the heights of a material while its model is not on the card yet, and adds their picture to the others; one that is there already serves
+// again. If it fails the material has no heights and is drawn without them.
+fn bake(m: ReliefModel, l: drawn_model.Look, numbers: Numbers, most: int) -> ! {
+	l.heights = -1
+	if !_from_normals(l.fine)||l.fine.height>=0||l.fine.detail<2||!profile.good(l.fine) { fail("MACRO derived relief requires normal or granular mode and Macro2/3") }
+	if !_solid(l)||l.normals<0||l.normals>=len(m.pictures) { fail("MACRO derived relief requires ordinary opaque PBR normal source") }
+	let p = m.pictures[l.normals]
+	if p.card!=0||p.borrowed||by_graph(p)||is_made(p)||!_plain_file(p)||p.small_side>0||!p.repeats||p.near||!_fits(p.width, macro_relief.MOST_SIDE)||!_fits(p.height, macro_relief.MOST_SIDE) {
+		fail("MACRO derived relief needs unpublished periodic uncompressed normal pixels")
+	}
+	let count = p.width*p.height
+	if len(p.rgba)!=count*4 { fail("MACRO normal pixels unavailable for bake") }
+	if p.pixels==0 { p.pixels = new_number(numbers) }
+	var points: long = 0
+	var made = 0
+	for i in 0..len(m.pictures) {
+		let h = m.pictures[i]
+		if !is_made(h) { continue }
+		if belongs(h, p, l)&&h.card==0&&len(h.rgba)==count*4 {
+			l.heights = i
+			return
+		}
+		made += 1
+		if h.width>0&&h.height>0 { points += long(h.width)*h.height }
+	}
+	if made>=MOST_MADE||points>MOST_POINTS-count { fail("MACRO model derived relief budget exhausted") }
+	let h = solve(m.pictures, l, most)?
+	push(m.pictures, _picture("#macro-normal-relief/"+str(len(m.pictures)), p, l, h.heights))
+	l.heights = len(m.pictures)-1
+	m.look_change += 1
+}
+
+// ---- heights for a material that got its relief when the model was on the card already
+
+// Pictures that wait to become part of the model at these places.
+struct WaitingPicture {
+	at: int
+	picture: ReliefPicture
+}
+
+fn _may_get(l: drawn_model.Look) -> bool {
+	return _from_normals(l.fine)&&l.fine.height<0&&l.fine.detail>=2&&profile.good(l.fine)&&_solid(l)&&l.normals>=0&&_finite(l.bumps)&&abs(l.bumps)<=16.0
+}
+
+// The whole picture of the file at `path` is on the card, as it was.
+fn _is_file(p: ReliefPicture, path: str) -> bool {
+	return path!=""&&p.name==path&&p.card!=0&&!by_graph(p)&&!is_made(p)&&_plain_file(p)&&p.small_side==0&&!p.cover&&!p.cover_copies&&p.repeats&&!p.near&&
+		(!p.borrowed||p.leased)&&_fits(p.width, macro_relief.MOST_SIDE)&&_fits(p.height, macro_relief.MOST_SIDE)
+}
+
+// The heights from the very pixels that went to the card; they have to be here still.
+fn late_picture(p: ReliefPicture, l: drawn_model.Look, path: str, most: int) -> ReliefPicture! {
+	if !_may_get(l)||!_is_file(p, path) { fail("MACRO resident relief requires an explicit ordinary periodic normal source") }
+	if p.pixels==0||len(p.rgba)!=p.width*p.height*4 { fail("MACRO original uploaded normal generation is no longer CPU resident") }
+	let h = _solve(p.rgba, [], p.width, p.height, false, l, most)?
+	return _picture("", p, l, h.heights)
+}
+
+fn _whole_on_card(g: gpu.Gpu, p: ReliefPicture) -> bool {
+	if p.card==0 { return false }
+	if let i = gpu_draw.texture_info(g, p.card) { return i.format==gpu_draw.RGBA8&&i.width==p.width&&i.height==p.height }
+	return false
+}
+
+fn _at(m: ReliefModel, waiting: [WaitingPicture], i: int) -> ReliefPicture? {
+	for w in waiting { if w.at==i { return w.picture } }
+	return i>=0&&i<len(m.pictures) ? m.pictures[i] : none
+}
+
+// Gives the material a picture of heights: one that the model has or waits for, or a new one. `stage` sends a picture to the card and gives its
+// place among those that wait, or -1. `keep`: the heights have to stay here for rays.
+fn make_late(g: gpu.Gpu, m: ReliefModel, waiting: [WaitingPicture], l: drawn_model.Look, path: str, keep: bool, most: int, stage: fn(ReliefPicture) -> int) -> ! {
+	if !gpu.healthy(g)||!_may_get(l) { fail("MACRO resident relief is not eligible") }
+	let wrong = "MACRO resident normal does not match the authored full-size RGBA8 chart"
+	if let p = _at(m, waiting, l.normals) {
+		if !_is_file(p, path)||!_whole_on_card(g, p) { fail(wrong) }
+		var points: long = 0
+		var made = 0
+		var found = -1
+		for i in 0..len(m.pictures)+len(waiting) {
+			let late = i-len(m.pictures)
+			let h = late<0 ? m.pictures[i] : waiting[late].picture
+			if !is_made(h) { continue }
+			made += 1
+			if h.width>0&&h.height>0 { points += min(long(h.width)*h.height, MOST_POINTS-points) }
+			if found<0&&h.repeats&&h.near&&belongs(h, p, l)&&_whole_on_card(g, h) { found = late<0 ? i : waiting[late].at }
+		}
+		if found>=0 {
+			if keep&&!_was_kept(m, waiting, found) { fail("MACRO existing relief has no retained upload generation") }
+			l.heights = found
+			return
+		}
+		if made>=MOST_MADE||long(p.width)*p.height>MOST_POINTS-points { fail("MACRO resident derived relief budget exhausted") }
+		let h = late_picture(p, l, path, most)?
+		h.keeps_heights = keep
+		let at = stage(h)
+		if at<0 { fail("MACRO optional derived texture upload failed") }
+		l.heights = at
+		return
+	}
+	fail(wrong)
+}
+
+fn _was_kept(m: ReliefModel, waiting: [WaitingPicture], i: int) -> bool {
+	if let h = _at(m, waiting, i) { if let s = h.sent { return s.card==h.card } }
+	return false
+}
+
+// ---- which heights the card shows
+
+fn heights_wanted(l: drawn_model.Look) -> bool = relief_rays.relief_shown(l.fine)&&heights_of(l)>=0
+
+// The shader of the material has a part for its finest details.
+fn is_fine(l: drawn_model.Look) -> bool = (macro_optics.features(l.fine)&macro_optics.LOOKS)!=0||has_grains(l)||heights_wanted(l)
+
+fn has_grains(l: drawn_model.Look) -> bool = l.fine.mode==profile.MacroMode.Granular&&macro_look.grains_shown(l.fine)
+
+// Whose pictures the model draws with; none if it borrows them and they are not what they were.
+fn owner(m: ReliefModel) -> ReliefModel? {
+	if let o = m.of { return o.closed||o.shape_change!=m.shape_change||o.look_change!=m.look_change ? none : o }
+	return m
+}
+
+struct Pair { normals, heights: ReliefPicture }
+
+// The normals and heights of a material. They have to be one repeating picture of the same size, and heights that were made have to be made from
+// these normals.
+fn pair(m: ReliefModel, l: drawn_model.Look) -> Pair? {
+	if !heights_wanted(l) { return none }
+	if let o = owner(m) {
+		if let n = _normals(o.pictures, l) {
+			if let h = _heights(o.pictures, heights_of(l)) { return _is_pair(n, h, l) ? Pair { normals: n, heights: h } : none }
+		}
+	}
+	return none
+}
+
+fn _is_pair(n, h: ReliefPicture, l: drawn_model.Look) -> bool {
+	let made = l.fine.height<0
+	let most = !made&&l.fine.mode==profile.MacroMode.Height ? MOST_GIVEN_SIDE : macro_relief.MOST_SIDE
+	if n.card==0||h.card==0||!n.repeats||!h.repeats||h.near!=made||n.small_side>0||h.small_side>0||by_graph(n)||by_graph(h)||is_made(h)!=made { return false }
+	if h.two_numbers||h.card_packed||h.linear||h.borrowed&&!h.leased||!_fits(h.width, most)||!_fits(h.height, most)||h.width!=n.width||h.height!=n.height { return false }
+	return !made||!(n.near||n.card_packed||n.two_numbers||n.linear||n.borrowed&&!n.leased)&&belongs(h, n, l)
+}
+
+// The same, and the card has them in full size. 0: draw without relief.
+fn heights_on_card(g: gpu.Gpu, m: ReliefModel, l: drawn_model.Look) -> int {
+	if let p = pair(m, l) {
+		if !_whole_on_card(g, p.heights) { return 0 }
+		if let i = gpu_draw.texture_info(g, p.normals.card) {
+			if i.width==p.heights.width&&i.height==p.heights.height&&(l.fine.height>=0||i.format==gpu_draw.RGBA8) { return p.heights.card }
+		}
+	}
+	return 0
+}
+
+// The finest level of details that a material lets a view use: 0 is the ordinary surface.
+fn most_detail(l: drawn_model.Look, wanted: int) -> int {
+	return l.fine.mode==profile.MacroMode.Off||!profile.good(l.fine) ? 0 : min(wanted, l.fine.detail)
+}
+
+// ---- heights that stay here for rays of light
+
+fn _is_current(g: gpu.Gpu, p: ReliefPicture, s: SentHeights) -> bool {
+	if !gpu.healthy(g)||s.card==0||p.card!=s.card||by_graph(p)||!_plain_file(p)||p.small_side!=0||p.cover||p.cover_copies||p.threshold!=0||p.borrowed&&!p.leased { return false }
+	let made = is_made(p)
+	if !p.repeats||p.repeats!=s.repeats||p.near!=s.near||!_same_from(p.from, s.from)||!_fits(p.width, macro_relief.MOST_SIDE)||!_fits(p.height, macro_relief.MOST_SIDE)||s.width!=p.width||
+		s.height!=p.height||s.wide!=made||p.near!=made||len(s.bytes)!=s.width*s.height*(made ? 2 : 1) { return false }
+	return _whole_on_card(g, p)
+}
+
+fn _same_from(a, b: MadeFrom) -> bool = a.pixels==b.pixels&&a.bumps==b.bumps&&a.tile_u==b.tile_u&&a.tile_v==b.tile_v&&a.relief==b.relief
+
+fn _same_relief(a, b: profile.MacroMaterial) -> bool {
+	return a.mode==b.mode&&a.detail==b.detail&&a.tile_u==b.tile_u&&a.tile_v==b.tile_v&&a.relief==b.relief&&a.height==b.height&&a.density==b.density&&a.seed==b.seed&&
+		a.cell==b.cell&&a.small==b.small&&a.large==b.large&&a.tall==b.tall&&a.aspect==b.aspect&&a.layout==b.layout&&a.shade==b.shade
+}
+
+// What rays of light meet on a material, as long as `still_kept` says so.
+struct KeptHeights {
+	model, look_change: u64
+	heights_at, normals_at: int // pictures of the model
+	normals: int // texture
+	normal_pixels: u64
+	bumps, uv_turn: f32
+	uv_size, uv_at: vec2
+	sent: SentHeights
+	fine: profile.MacroMaterial
+	grains: bool // on the heights
+	picture: grain_rays.GroundPicture
+	heights, ups: [f32]
+}
+
+fn _plain_place(l: drawn_model.Look) -> bool {
+	return _solid(l)&&!l.fringe&&_finite(l.bumps)&&_finite(l.uv_turn)&&_finite(l.uv_size.x)&&_finite(l.uv_size.y)&&_finite(l.uv_at.x)&&_finite(l.uv_at.y)
+}
+
+// The heights as they were sent, in metres. All normals point up: rays ask only for heights.
+fn keep(g: gpu.Gpu, m: ReliefModel, l: drawn_model.Look) -> KeptHeights? {
+	if !heights_wanted(l)||!_plain_place(l) { return none }
+	if let p = _own_pair(m, l) {
+		if let s = p.heights.sent {
+			let made = is_made(p.heights)
+			if !_is_current(g, p.heights, s)||heights_on_card(g, m, l)!=p.heights.card||made==(l.fine.mode==profile.MacroMode.Height) { return none }
+			let n = s.width*s.height
+			let heights: [f32] = array(n, 0.0)
+			cast_rows.heights(s.bytes, made, l.fine.relief, heights)
+			let ups: [f32] = array(n*3, 0.0)
+			for i in 0..n { ups[i*3+2] = 1.0 }
+			let picture = grain_rays.GroundPicture { width: s.width, height: s.height, ground: grain_rays.GrainGround.Picture, given: !made }
+			if !relief_rays.good_source(l.fine, heights, ups, picture, has_grains(l)) { return none }
+			return KeptHeights { model: m.id, look_change: m.look_change, heights_at: heights_of(l), normals_at: l.normals, normals: p.normals.card, normal_pixels: p.normals.pixels,
+				bumps: l.bumps, uv_turn: l.uv_turn, uv_size: l.uv_size, uv_at: l.uv_at, sent: s, fine: l.fine, grains: has_grains(l), picture, heights, ups }
+		}
+	}
+	return none
+}
+
+// The pictures as the model itself names them, also if it borrows them.
+fn _own_pair(m: ReliefModel, l: drawn_model.Look) -> Pair? {
+	if let n = _normals(m.pictures, l) { if let h = _heights(m.pictures, heights_of(l)) { return Pair { normals: n, heights: h } } }
+	return none
+}
+
+fn still_kept(k: KeptHeights, g: gpu.Gpu, m: ReliefModel, l: drawn_model.Look) -> bool {
+	if k.model!=m.id||k.look_change!=m.look_change||l.normals!=k.normals_at||heights_of(l)!=k.heights_at||l.bumps!=k.bumps||l.uv_turn!=k.uv_turn { return false }
+	if l.uv_size.x!=k.uv_size.x||l.uv_size.y!=k.uv_size.y||l.uv_at.x!=k.uv_at.x||l.uv_at.y!=k.uv_at.y||!_solid(l)||l.fringe||!profile.good(l.fine)||!_same_relief(k.fine, l.fine) { return false }
+	if let p = _own_pair(m, l) {
+		if let s = p.heights.sent {
+			if s.card!=k.sent.card||p.normals.card!=k.normals||!_is_current(g, p.heights, s)||heights_on_card(g, m, l)!=s.card { return false }
+			return !s.wide||k.normal_pixels!=0&&k.normal_pixels==p.normals.pixels
+		}
+	}
+	return false
+}
+
+// ---- a material of the library of a project
+
+// Puts the block `macro` of a library on a material. `load` gives the picture at a path, or -1. Heights that were made stay if nothing changed
+// that they were made from.
+fn dress(l: drawn_model.Look, j: json.Value, load: fn(str) -> int) -> ! {
+	var p = profile.library(j)?
+	if p.mode!=profile.MacroMode.Off {
+		if l.normals<0 { fail("MACRO requires a normal texture") }
+		if js.has_key(j, "heightTexture") {
+			p.height = load(js.text(j["heightTexture"], ""))
+			if p.height<0 { fail("MACRO heightTexture unavailable") }
+		}
+		if !profile.good(p) { fail("invalid resolved MACRO profile") }
+	}
+	let was = l.fine
+	let same = p.height<0&&was.height<0&&_from_normals(was)&&_from_normals(p)&&p.detail>=2&&was.tile_u==p.tile_u&&was.tile_v==p.tile_v&&was.relief==p.relief
+	l.fine = p
+	if !same { l.heights = -1 }
+}
+
+fn _test_model() -> ReliefModel {
+	let rgba: [u8] = []
+	for i in 0..64 { for x in [128+(i%8<4 ? 9 : -9), 128, 254, 255] { push(rgba, x) } }
+	return ReliefModel { id: 1, pictures: [new_picture("normals", 8, 8, rgba)], shape_change: 1, look_change: 1, vertices: 0, indices: 0, first_index: 0, base_vertex: 0, own_clusters: false,
+		closed: false, of: none }
+}
+
+test "heights are made once from the same normals and belong to them only" {
+	let m = _test_model()
+	let l = drawn_model.plain_look()
+	l.fine.mode = profile.MacroMode.Normal
+	l.fine.tile_u = 0.01
+	l.fine.tile_v = 0.01
+	l.normals = 0
+	let n = Numbers { last: 0 }
+	bake(m, l, n, 64)?
+	assert l.heights==1&&len(m.pictures)==2&&heights_wanted(l)&&belongs(m.pictures[1], m.pictures[0], l)
+	l.heights = -1
+	bake(m, l, n, 64)?
+	assert l.heights==1&&len(m.pictures)==2
+	l.bumps = 0.5
+	assert !belongs(m.pictures[1], m.pictures[0], l)
+	assert code(0.001, 0.002)==32768+16384&&metres(255, 255, 0.002)==0.002
+}
