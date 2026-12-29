@@ -292,7 +292,12 @@ finds the classes of the frameworks while the program runs, so one C file serves
 - A download writes the file as the parts come and may be dropped halfway. What came stays, and the next one goes on from there.
 - `tests/fledge/apple_window.mm` and `apple_services.mm` run on a Mac only: the window beyond all screens with events of the test's own, and requests to a
   server of the test, downloads and a plugin.
-- Not run yet: everything here on a Mac or a phone. The C and C++ files compile for arm64 and x86-64 with the headers that Zig brings.
+- An event, a touch or a frame comes as a `ptr` and is read by functions that call nothing of the program, so that their memory ends with them. What the
+  callback of a system object leaves behind is never freed.
+- `generate.py` changes the entry of library calls for this library: a call from within a callback must leave the pools of autorelease alone.
+- On a Mac both tests give the texts of the code before: 100 lines of the window, 49 of the services. A small request takes 1.0 to 1.2 ms (0.9 to 1.2
+  before), a big one 1.4 to 1.7 ms (1.2 to 1.3 before), on a busy computer. The simulator of iOS plays a match with touches. Not tried: a real phone, pads
+  and motors.
 - `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.
 
 ### Augmented reality of phones
@@ -306,6 +311,7 @@ finds the classes of the frameworks while the program runs, so one C file serves
   frames with planes that come, go and swallow each other, anchors, pictures, depth, refusals and errors. The 55,535 lines that old and new gave are the
   same, and nothing stays held at the end.
 - A frame with 20 planes and 4 anchors takes 2.2 µs, 2.7 µs before.
-- `tests/fledge/apple_ar.mm` runs on a Mac with an ARKit of the test's own (`played_arkit.h`). Not run yet; the C and C++ files compile with Zig.
+- `tests/fledge/apple_ar.mm` runs on a Mac with an ARKit of the test's own (`played_arkit.h`) and gives the 5202 lines of the code before. A frame with 21
+  planes and 4 anchors takes 11.1 to 11.6 µs, 9.8 to 10.1 µs before.
 - Not tried: a phone.
 - `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.

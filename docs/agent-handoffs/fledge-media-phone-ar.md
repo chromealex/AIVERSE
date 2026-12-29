@@ -11,9 +11,6 @@ Owner: engine. Branch `claude/project-thread-d9hega`, goes into `claude/project-
 Checks on Linux: `fledge_android_ar` (sum of the C++ of before), `fledge_xr_ar`, `xr_*`, and `ArCoreBackend.cpp` with NDK r27 for 64-bit and 32-bit
 ARM. `ArKitBackend.cpp`, `api.c` and the generated C compile with Zig for arm64 and x86-64 macOS.
 
-Not run: `fledge_apple_ar` on a Mac (its sum is still 0), an iPhone, an ARCore phone.
+`fledge_apple_ar` runs on a Mac with the sum of the code before (685de2e1a0). Not run: an iPhone, an ARCore phone.
 
-To take the sum of `fledge_apple_ar`: build the test with `ArKitBackend.mm` of 685de2e1a0 and a folder where `ARKit/ARKit.h` and `UIKit/UIKit.h` include
-`tests/fledge/played_arkit.h`, run both with `--print`, compare the texts, write the sum into the test.
-
-Next: the check on the Mac Studio for this and the two stages before.
+Open on a Mac: `fledge_video_planes` gives another sum for the music, and `geometry_clipmap_gpu_contract` fails, also at 4bf5ab555d.

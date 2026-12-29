@@ -1,5 +1,6 @@
 // The window of macOS (engine/platform/apple/fledge/apple/mac.fdg): opened beyond all screens, given events of its own making, and what the program
 // gets for them, with what AppKit then says of the window. The text is the one that the C++ of before 6.0.0 gave. `--print` shows it.
+#include "engine/gfx/Gfx.h"
 #include "engine/platform/GraphicsSettings.h"
 #include "engine/platform/PlatformCommon.h"
 #include "engine/platform/SystemSpeech.h"
@@ -7,6 +8,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <objc/runtime.h>
 
 #include <cstdarg>
 #include <cstdio>
@@ -16,6 +18,19 @@
 
 using namespace nemi;
 using namespace nemi::platform;
+
+namespace {
+int g_events = 0;   // how many events with a Witness there are
+}
+@interface Witness : NSObject
+@end
+@implementation Witness
+- (instancetype)init {
+    ++g_events;
+    return [super init];
+}
+- (void)dealloc { --g_events; }
+@end
 
 namespace {
 std::string g_said;
@@ -111,6 +126,20 @@ void events() {
     [NSApp.delegate application:NSApp openURLs:@[[NSURL fileURLWithPath:@"/one file.txt"], [NSURL URLWithString:@"https://example.com/x"], [NSURL fileURLWithPath:@"/\u0434\u0432\u0430"]]];
 }
 
+// Nothing may hold an event, or an object of a call that the program makes in its turn, after it: they come all the time.
+void many() {
+    static char name;
+    NSView* v = NSApp.windows.firstObject.contentView;
+    for (int i = 0; i < 100; i++) @autoreleasepool {
+        NSEvent* e = i % 2 ? key(NSEventTypeKeyUp, 0, @"a", 0) : mouse(NSEventTypeMouseMoved, i, 50, 0);
+        objc_setAssociatedObject(e, &name, [Witness new], OBJC_ASSOCIATION_RETAIN);
+        const size_t before = g_said.size();
+        if (i % 2) [v keyUp:e];
+        else [v mouseMoved:e];
+        g_said.resize(before);
+    }
+}
+
 void small() {
     setTitle("Имя 2");
     say("title '%s'", NSApp.windows.firstObject.title.UTF8String);
@@ -125,7 +154,7 @@ void small() {
     say("links %d %d", int(openUrl("file:///etc/hosts")), int(openUrl("")));
     say("speech %d %d", int(systemSpeechAvailable()), int(systemSpeak("", "en", true)));
     say("lock %d", int(pointerLocked()));
-    say("content '%s' folder %d", contentRoot().c_str(), int(userDir().size() > 25 && userDir().compare(userDir().size() - 24, 24, "/Application Support/Test") == 0));
+    say("content '%s' folder %d", contentRoot().c_str(), int(platform::detail::state().userDir.ends_with("/Application Support/Test")));
     pollGamepads();
 }
 
@@ -152,7 +181,8 @@ int nemiMain(int argc, char** argv) {
         d.endPass();
         switch (++frame) {
         case 2: say("step %d", int(dt > 0 && dt <= 0.1)); window(); events(); break;
-        case 4: small(); break;
+        case 3: many(); break;
+        case 4: say("events left %d", g_events), small(); break;
         case 6: platform::detail::state().quit = true; break;
         default:;
         }
@@ -162,8 +192,9 @@ int nemiMain(int argc, char** argv) {
         if (g_print) { std::fputs(g_said.c_str(), stdout); return; }
         uint64_t sum = 14695981039346656037ull;
         for (const char c : g_said) sum = (sum ^ uint8_t(c)) * 1099511628211ull;
-        constexpr uint64_t kSum = 0;
+        constexpr uint64_t kSum = 0x58a1dea6a4551497;
         std::printf("window of macOS: %016llx %s\n", (unsigned long long)sum, sum == kSum ? "ok" : "is not the one of before");
+        std::fflush(stdout);
         if (sum != kSum) std::_Exit(1);
     };
     return run(cfg, std::move(cb));
