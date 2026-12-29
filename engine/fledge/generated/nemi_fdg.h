@@ -34,6 +34,8 @@ typedef struct { const char *ptr; int64_t len; } fl_str;
 static inline fl_str fl_cstr(const char *s) { fl_str r; r.ptr = s; r.len = -1; return r; }
 #endif
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_str) == FL_ALIGNOF(int64_t));
+typedef uint8_t TouchKind;
+enum { TouchKind_Tap = 0, TouchKind_DoubleTap = 1, TouchKind_LongPress = 2, TouchKind_Swipe = 3, TouchKind_Pan = 4, TouchKind_Pinch = 5, TouchKind_Turn = 6 };
 typedef uint8_t Hung;
 enum { Hung_REFUSED = 0, Hung_SAME = 1, Hung_CHANGED = 2 };
 typedef uint8_t HostDo;
@@ -1167,6 +1169,151 @@ FL_STATIC_ASSERT(FL_ALIGNOF(EcologyTree) == 8);
 FL_STATIC_ASSERT(offsetof(EcologyTree, x) == 0);
 FL_STATIC_ASSERT(offsetof(EcologyTree, z) == 8);
 FL_STATIC_ASSERT(offsetof(EcologyTree, dead) == 16);
+typedef struct BagSaid { int64_t about; int64_t needed; int64_t there; int32_t reason; } BagSaid; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(BagSaid) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(BagSaid) == 8);
+FL_STATIC_ASSERT(offsetof(BagSaid, about) == 0);
+FL_STATIC_ASSERT(offsetof(BagSaid, needed) == 8);
+FL_STATIC_ASSERT(offsetof(BagSaid, there) == 16);
+FL_STATIC_ASSERT(offsetof(BagSaid, reason) == 24);
+typedef struct BagStack { int64_t kind; int64_t count; } BagStack; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(BagStack) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(BagStack) == 8);
+FL_STATIC_ASSERT(offsetof(BagStack, kind) == 0);
+FL_STATIC_ASSERT(offsetof(BagStack, count) == 8);
+typedef struct BagLimits { int64_t slots; int64_t weight; } BagLimits; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(BagLimits) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(BagLimits) == 8);
+FL_STATIC_ASSERT(offsetof(BagLimits, slots) == 0);
+FL_STATIC_ASSERT(offsetof(BagLimits, weight) == 8);
+typedef struct BagKind { int64_t id; int64_t most; int64_t weight; uint64_t places; } BagKind; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(BagKind) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(BagKind) == 8);
+FL_STATIC_ASSERT(offsetof(BagKind, id) == 0);
+FL_STATIC_ASSERT(offsetof(BagKind, most) == 8);
+FL_STATIC_ASSERT(offsetof(BagKind, weight) == 16);
+FL_STATIC_ASSERT(offsetof(BagKind, places) == 24);
+typedef struct GridCell { int64_t at; bool good; } GridCell; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GridCell) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(GridCell) == 8);
+FL_STATIC_ASSERT(offsetof(GridCell, at) == 0);
+FL_STATIC_ASSERT(offsetof(GridCell, good) == 8);
+typedef struct GridSaid { int64_t about; int64_t needed; int64_t there; int32_t reason; } GridSaid; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GridSaid) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(GridSaid) == 8);
+FL_STATIC_ASSERT(offsetof(GridSaid, about) == 0);
+FL_STATIC_ASSERT(offsetof(GridSaid, needed) == 8);
+FL_STATIC_ASSERT(offsetof(GridSaid, there) == 16);
+FL_STATIC_ASSERT(offsetof(GridSaid, reason) == 24);
+typedef struct GridHouse { int64_t x; int64_t z; int64_t width; int64_t height; int64_t turned; int64_t owner; int64_t steepest; bool own_ground; } GridHouse; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GridHouse) == 64);
+FL_STATIC_ASSERT(FL_ALIGNOF(GridHouse) == 8);
+FL_STATIC_ASSERT(offsetof(GridHouse, x) == 0);
+FL_STATIC_ASSERT(offsetof(GridHouse, z) == 8);
+FL_STATIC_ASSERT(offsetof(GridHouse, width) == 16);
+FL_STATIC_ASSERT(offsetof(GridHouse, height) == 24);
+FL_STATIC_ASSERT(offsetof(GridHouse, turned) == 32);
+FL_STATIC_ASSERT(offsetof(GridHouse, owner) == 40);
+FL_STATIC_ASSERT(offsetof(GridHouse, steepest) == 48);
+FL_STATIC_ASSERT(offsetof(GridHouse, own_ground) == 56);
+typedef struct PickBinding { int64_t id; int64_t action; int64_t code; int64_t with; int64_t context; int64_t priority; int32_t phase; bool on; } PickBinding; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PickBinding) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(PickBinding) == 8);
+FL_STATIC_ASSERT(offsetof(PickBinding, id) == 0);
+FL_STATIC_ASSERT(offsetof(PickBinding, action) == 8);
+FL_STATIC_ASSERT(offsetof(PickBinding, code) == 16);
+FL_STATIC_ASSERT(offsetof(PickBinding, with) == 24);
+FL_STATIC_ASSERT(offsetof(PickBinding, context) == 32);
+FL_STATIC_ASSERT(offsetof(PickBinding, priority) == 40);
+FL_STATIC_ASSERT(offsetof(PickBinding, phase) == 48);
+FL_STATIC_ASSERT(offsetof(PickBinding, on) == 52);
+typedef struct PickKey { int64_t code; int64_t with; int64_t context; int64_t value; int32_t phase; } PickKey; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PickKey) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(PickKey) == 8);
+FL_STATIC_ASSERT(offsetof(PickKey, code) == 0);
+FL_STATIC_ASSERT(offsetof(PickKey, with) == 8);
+FL_STATIC_ASSERT(offsetof(PickKey, context) == 16);
+FL_STATIC_ASSERT(offsetof(PickKey, value) == 24);
+FL_STATIC_ASSERT(offsetof(PickKey, phase) == 32);
+typedef struct TouchStick { float x; float y; float radius; float dead; float left; float top; float right; float bottom; bool floating; } TouchStick; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TouchStick) == 36);
+FL_STATIC_ASSERT(FL_ALIGNOF(TouchStick) == 4);
+FL_STATIC_ASSERT(offsetof(TouchStick, x) == 0);
+FL_STATIC_ASSERT(offsetof(TouchStick, y) == 4);
+FL_STATIC_ASSERT(offsetof(TouchStick, radius) == 8);
+FL_STATIC_ASSERT(offsetof(TouchStick, dead) == 12);
+FL_STATIC_ASSERT(offsetof(TouchStick, left) == 16);
+FL_STATIC_ASSERT(offsetof(TouchStick, top) == 20);
+FL_STATIC_ASSERT(offsetof(TouchStick, right) == 24);
+FL_STATIC_ASSERT(offsetof(TouchStick, bottom) == 28);
+FL_STATIC_ASSERT(offsetof(TouchStick, floating) == 32);
+typedef struct TouchButton { float x; float y; float radius; bool toggle; } TouchButton; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TouchButton) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(TouchButton) == 4);
+FL_STATIC_ASSERT(offsetof(TouchButton, x) == 0);
+FL_STATIC_ASSERT(offsetof(TouchButton, y) == 4);
+FL_STATIC_ASSERT(offsetof(TouchButton, radius) == 8);
+FL_STATIC_ASSERT(offsetof(TouchButton, toggle) == 12);
+typedef struct TouchTrack { int64_t id; float from_x; float from_y; float x; float y; float since; int32_t button; int32_t stick; bool long_done; } TouchTrack; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TouchTrack) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(TouchTrack) == 8);
+FL_STATIC_ASSERT(offsetof(TouchTrack, id) == 0);
+FL_STATIC_ASSERT(offsetof(TouchTrack, from_x) == 8);
+FL_STATIC_ASSERT(offsetof(TouchTrack, from_y) == 12);
+FL_STATIC_ASSERT(offsetof(TouchTrack, x) == 16);
+FL_STATIC_ASSERT(offsetof(TouchTrack, y) == 20);
+FL_STATIC_ASSERT(offsetof(TouchTrack, since) == 24);
+FL_STATIC_ASSERT(offsetof(TouchTrack, button) == 28);
+FL_STATIC_ASSERT(offsetof(TouchTrack, stick) == 32);
+FL_STATIC_ASSERT(offsetof(TouchTrack, long_done) == 36);
+typedef struct ScreenFinger { int64_t id; float x; float y; bool down; } ScreenFinger; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ScreenFinger) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(ScreenFinger) == 8);
+FL_STATIC_ASSERT(offsetof(ScreenFinger, id) == 0);
+FL_STATIC_ASSERT(offsetof(ScreenFinger, x) == 8);
+FL_STATIC_ASSERT(offsetof(ScreenFinger, y) == 12);
+FL_STATIC_ASSERT(offsetof(ScreenFinger, down) == 16);
+typedef struct TouchWay { float x; float y; float middle_x; float middle_y; bool active; } TouchWay; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TouchWay) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(TouchWay) == 4);
+FL_STATIC_ASSERT(offsetof(TouchWay, x) == 0);
+FL_STATIC_ASSERT(offsetof(TouchWay, y) == 4);
+FL_STATIC_ASSERT(offsetof(TouchWay, middle_x) == 8);
+FL_STATIC_ASSERT(offsetof(TouchWay, middle_y) == 12);
+FL_STATIC_ASSERT(offsetof(TouchWay, active) == 16);
+typedef struct TouchPress { bool held; bool pressed; bool released; } TouchPress; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TouchPress) == 3);
+FL_STATIC_ASSERT(FL_ALIGNOF(TouchPress) == 1);
+FL_STATIC_ASSERT(offsetof(TouchPress, held) == 0);
+FL_STATIC_ASSERT(offsetof(TouchPress, pressed) == 1);
+FL_STATIC_ASSERT(offsetof(TouchPress, released) == 2);
+typedef struct TouchGesture { float x; float y; float dx; float dy; float amount; TouchKind kind; } TouchGesture; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TouchGesture) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(TouchGesture) == 4);
+FL_STATIC_ASSERT(offsetof(TouchGesture, x) == 0);
+FL_STATIC_ASSERT(offsetof(TouchGesture, y) == 4);
+FL_STATIC_ASSERT(offsetof(TouchGesture, dx) == 8);
+FL_STATIC_ASSERT(offsetof(TouchGesture, dy) == 12);
+FL_STATIC_ASSERT(offsetof(TouchGesture, amount) == 16);
+FL_STATIC_ASSERT(offsetof(TouchGesture, kind) == 20);
+typedef struct AccessColour { float r; float g; float b; } AccessColour; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AccessColour) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(AccessColour) == 4);
+FL_STATIC_ASSERT(offsetof(AccessColour, r) == 0);
+FL_STATIC_ASSERT(offsetof(AccessColour, g) == 4);
+FL_STATIC_ASSERT(offsetof(AccessColour, b) == 8);
+typedef struct ZoneRoom { int32_t grants; bool checkpoint; bool final; } ZoneRoom; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ZoneRoom) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(ZoneRoom) == 4);
+FL_STATIC_ASSERT(offsetof(ZoneRoom, grants) == 0);
+FL_STATIC_ASSERT(offsetof(ZoneRoom, checkpoint) == 4);
+FL_STATIC_ASSERT(offsetof(ZoneRoom, final) == 5);
+typedef struct ZoneDoor { int32_t from; int32_t to; int32_t needs; } ZoneDoor; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ZoneDoor) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(ZoneDoor) == 4);
+FL_STATIC_ASSERT(offsetof(ZoneDoor, from) == 0);
+FL_STATIC_ASSERT(offsetof(ZoneDoor, to) == 4);
+FL_STATIC_ASSERT(offsetof(ZoneDoor, needs) == 8);
 typedef struct PackHead { int64_t toc_at; int64_t toc_stored; int64_t toc_raw; int64_t toc_hash; int64_t content; int64_t chunk_table; int64_t version; int64_t flags; int64_t count; } PackHead; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PackHead) == 72);
 FL_STATIC_ASSERT(FL_ALIGNOF(PackHead) == 8);
@@ -14611,6 +14758,81 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_EcologyGround) == FL_ALIGNOF(int64_t));
 typedef struct { EcologyTree *ptr; int64_t len; } fl_arr_EcologyTree;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_EcologyTree) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_BagStack
+#define FL_TYPE_fl_arr_BagStack
+typedef struct { BagStack *ptr; int64_t len; } fl_arr_BagStack;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_BagStack) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_BagKind
+#define FL_TYPE_fl_arr_BagKind
+typedef struct { BagKind *ptr; int64_t len; } fl_arr_BagKind;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_BagKind) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_BagSaid
+#define FL_TYPE_fl_arr_BagSaid
+typedef struct { BagSaid *ptr; int64_t len; } fl_arr_BagSaid;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_BagSaid) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_long_long__void
+#define FL_TYPE_fl_fn_long_long__void
+typedef struct { void (*fn)(void *ctx, int64_t, int64_t); void *ctx; } fl_fn_long_long__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_long__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_PickBinding
+#define FL_TYPE_fl_arr_PickBinding
+typedef struct { PickBinding *ptr; int64_t len; } fl_arr_PickBinding;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PickBinding) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_TouchStick
+#define FL_TYPE_fl_arr_TouchStick
+typedef struct { TouchStick *ptr; int64_t len; } fl_arr_TouchStick;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TouchStick) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_TouchButton
+#define FL_TYPE_fl_arr_TouchButton
+typedef struct { TouchButton *ptr; int64_t len; } fl_arr_TouchButton;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TouchButton) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_TouchTrack
+#define FL_TYPE_fl_arr_TouchTrack
+typedef struct { TouchTrack *ptr; int64_t len; } fl_arr_TouchTrack;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TouchTrack) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ScreenFinger
+#define FL_TYPE_fl_arr_ScreenFinger
+typedef struct { ScreenFinger *ptr; int64_t len; } fl_arr_ScreenFinger;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ScreenFinger) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_TouchWay
+#define FL_TYPE_fl_arr_TouchWay
+typedef struct { TouchWay *ptr; int64_t len; } fl_arr_TouchWay;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TouchWay) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_TouchPress
+#define FL_TYPE_fl_arr_TouchPress
+typedef struct { TouchPress *ptr; int64_t len; } fl_arr_TouchPress;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TouchPress) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_TouchGesture
+#define FL_TYPE_fl_arr_TouchGesture
+typedef struct { TouchGesture *ptr; int64_t len; } fl_arr_TouchGesture;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TouchGesture) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ZoneRoom
+#define FL_TYPE_fl_arr_ZoneRoom
+typedef struct { ZoneRoom *ptr; int64_t len; } fl_arr_ZoneRoom;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ZoneRoom) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ZoneDoor
+#define FL_TYPE_fl_arr_ZoneDoor
+typedef struct { ZoneDoor *ptr; int64_t len; } fl_arr_ZoneDoor;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ZoneDoor) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_int_int__f64
+#define FL_TYPE_fl_fn_int_int__f64
+typedef struct { double (*fn)(void *ctx, int32_t, int32_t); void *ctx; } fl_fn_int_int__f64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int__f64) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_fn_Fix_Fix__Fix
 #define FL_TYPE_fl_fn_Fix_Fix__Fix
 typedef struct { Fix (*fn)(void *ctx, Fix, Fix); void *ctx; } fl_fn_Fix_Fix__Fix;
@@ -14930,11 +15152,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_StreamOp_long_long_ptr__long) == FL_ALIGNOF(vo
 #define FL_TYPE_fl_fn_long_ptr_long__bool
 typedef struct { bool (*fn)(void *ctx, int64_t, void *, int64_t); void *ctx; } fl_fn_long_ptr_long__bool;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_ptr_long__bool) == FL_ALIGNOF(void *));
-#endif
-#ifndef FL_TYPE_fl_fn_long_long__void
-#define FL_TYPE_fl_fn_long_long__void
-typedef struct { void (*fn)(void *ctx, int64_t, int64_t); void *ctx; } fl_fn_long_long__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long_long__void) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_fn_void__long
 #define FL_TYPE_fl_fn_void__long
@@ -17145,11 +17362,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Press) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_cloth_Link
 typedef struct { cloth_Link *ptr; int64_t len; } fl_arr_cloth_Link;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_cloth_Link) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_fn_int_int__f64
-#define FL_TYPE_fl_fn_int_int__f64
-typedef struct { double (*fn)(void *ctx, int32_t, int32_t); void *ctx; } fl_fn_int_int__f64;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int__f64) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_arr_BlockLayer
 #define FL_TYPE_fl_arr_BlockLayer
@@ -19506,6 +19718,58 @@ int32_t nemi_fdg_load_warmup(fl_str word, int32_t other);
 float nemi_fdg_load_progress(float done, float part, int32_t all, bool ready);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_ecology_page(fl_arr_EcologyGround grounds, fl_arr_EcologyTree trees);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_language_answer(fl_str what, fl_str with, fl_str dir, fl_str assets, fl_arr_str paths, fl_arr_str texts, fl_arr_u8 found);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_language_tool(fl_arr_str args, fl_str assets, fl_arr_str paths, fl_arr_str texts, fl_arr_u8 found);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_gameplay_settings(fl_str text, fl_arr_long row);
+BagSaid nemi_fdg_bag_check(fl_arr_BagStack items, BagLimits limits, fl_arr_BagKind kinds);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_BagStack nemi_fdg_bag_add(fl_arr_BagStack items, BagLimits limits, fl_arr_BagKind kinds, BagStack thing, fl_arr_BagSaid said);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_BagStack nemi_fdg_bag_remove(fl_arr_BagStack items, BagStack thing, fl_arr_BagSaid said);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_BagStack nemi_fdg_bag_move(fl_arr_BagStack from, fl_arr_BagStack to, BagLimits limits, fl_arr_BagKind kinds, BagStack thing, fl_arr_BagSaid said, fl_arr_int left);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_BagStack nemi_fdg_bag_craft(fl_arr_BagStack items, BagLimits limits, fl_arr_BagKind kinds, fl_arr_BagStack takes, fl_arr_BagStack gives, fl_arr_BagSaid said);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_BagStack nemi_fdg_bag_wear(fl_arr_BagStack items, fl_arr_int worn, fl_arr_BagKind kinds, int64_t id, int32_t place, fl_arr_BagSaid said);
+bool nemi_fdg_bag_can_wear(uint64_t places, int32_t place);
+GridCell nemi_fdg_grid_cell(int64_t world, int64_t size);
+GridCell nemi_fdg_grid_corner(int64_t cell, int64_t size);
+GridSaid nemi_fdg_grid_check(GridHouse h, fl_fn_long_long__void look, fl_arr_long seen);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_reason_key(int32_t reason);
+int32_t nemi_fdg_pick_meant(fl_arr_PickBinding bindings, PickKey key);
+int64_t nemi_fdg_pick_past_still(int64_t value, int64_t still);
+bool nemi_fdg_pick_drags(int32_t from_x, int32_t from_y, int32_t x, int32_t y, int64_t slack);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_picked(fl_arr_long now, fl_arr_long more, int32_t mode);
+int32_t nemi_fdg_touch_frame(fl_arr_TouchStick sticks, fl_arr_TouchButton buttons, fl_arr_f32 times, fl_arr_TouchTrack tracks, fl_arr_int counts, fl_arr_u8 marks, fl_arr_f32 now, fl_arr_ScreenFinger fingers, float seconds, fl_arr_TouchWay ways, fl_arr_TouchPress presses, fl_arr_TouchGesture made);
+AccessColour nemi_fdg_access_seen(AccessColour c, int32_t sight);
+AccessColour nemi_fdg_access_helped(AccessColour c, int32_t sight, float help);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_access_wrong(fl_arr_f32 numbers, fl_arr_str actions, fl_arr_int counts, fl_arr_str keys);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_access_conflicts(fl_arr_f32 numbers, fl_arr_str actions, fl_arr_int counts, fl_arr_str keys);
+bool nemi_fdg_access_binds(fl_str action, fl_str key, int32_t place, int32_t count);
+float nemi_fdg_access_flashes(bool less_motion, float flashes);
+bool nemi_fdg_zones_fit(fl_arr_ZoneRoom zones, fl_arr_ZoneDoor doors);
+bool nemi_fdg_zones_state_fits(fl_arr_int s);
+bool nemi_fdg_zones_belong(fl_arr_ZoneRoom zones, fl_arr_ZoneDoor doors, fl_arr_int s);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_zones_begin(fl_arr_ZoneRoom zones, fl_arr_ZoneDoor doors, int32_t start, int32_t abilities);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_zones_move(fl_arr_ZoneRoom zones, fl_arr_ZoneDoor doors, fl_arr_int s, int32_t to);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_zones_respawn(fl_arr_ZoneRoom zones, fl_arr_ZoneDoor doors, fl_arr_int s);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_zones_prove(fl_arr_ZoneRoom zones, fl_arr_ZoneDoor doors, fl_arr_int s, bool respawns, int64_t budget);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_softlock_report(fl_arr_long n, fl_arr_str names, fl_str verdict, fl_fn_int_int__f64 place);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u8 nemi_fdg_softlock_picture(fl_arr_long n, fl_arr_str names, fl_arr_u8 walkable, int32_t finding, int32_t size, fl_arr_int sides);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_u8 nemi_fdg_road_tile(int32_t mat, int32_t size);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
