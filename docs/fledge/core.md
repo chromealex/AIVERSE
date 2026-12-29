@@ -220,6 +220,13 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/render/StrataStreamingCoordinator.h`: `strata_disk.fdg`
 - `engine/render/StrataIndexResidency.h`: `strata_memory.fdg`, `strata_room.fdg`
 - `engine/render/StrataIndexResidency.cpp`: `strata_memory.fdg`, `strata_room.fdg`
+- `engine/render/StrataPortableRender.h`: `strata_drawn.fdg`, `strata_views.fdg`, `strata_leaves.fdg`
+- `engine/render/StrataPortableRender.cpp`: `strata_drawn.fdg`, `strata_views.fdg`, `strata_leaves.fdg`
+- `engine/render/StrataStreamingCoordinator.cpp`: `strata_memory.fdg`, `strata_disk.fdg`
+- `engine/render/StrataGeometry.h`: `strata_tree.fdg`
+- `engine/render/GlobalGeometryPool.h`: `geometry_pool.fdg`
+- `engine/render/GlobalGeometryPool.cpp`: `geometry_pool.fdg`
+- `engine/render/GeometryPoolEligibility.h`: `geometry_pool.fdg`
 - `engine/bake/CapturedBake.cpp`: `bake_scene.fdg`
 - `engine/bake/StaticSurface.h`: `bake_scene.fdg`
 - `engine/render/LightmapUv.h`: `light_places.fdg`

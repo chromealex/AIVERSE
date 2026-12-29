@@ -153,7 +153,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_LUA_PROFILE_SLOW` | engine/game | `engine/game/Script.cpp` |  |
 | `NEMI_LUA_PROFILE_SPLIT` | engine/game | `engine/game/Script.cpp` |  |
 | `NEMI_LUA_PROFILE_US` | engine/game | `engine/game/Script.cpp` |  |
-| `NEMI_LUMA_QUEUE_ORDERED` | engine/render | `engine/render/LumaWeaveScreenMetal.h` |  |
+| `NEMI_LUMA_QUEUE_ORDERED` | engine/render | `engine/render/LumaScreen.cpp` |  |
 | `NEMI_MACRO_AUTO_DETAIL` | engine/render | `engine/render/Renderer3DSubmission.cpp` |  |
 | `NEMI_MACRO_GPU_ICB` | engine/render | `engine/render/Renderer3DModelReplay.cpp` |  |
 | `NEMI_MACRO_GPU_ICB_MODE` | engine/gfx | `engine/gfx/metal/fledge/metal/shaders.fdg` |  |

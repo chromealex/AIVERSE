@@ -35,7 +35,6 @@ using namespace detail;
 namespace tl = lib::mechanics;
 
 namespace {
-const Real kUnit = Real::fromInt(1);
 
 Real number(const Json& j, const char* key, Real def, const std::string& where, bool positive) {
     if (!j.isObject() || !j.has(key)) return def;

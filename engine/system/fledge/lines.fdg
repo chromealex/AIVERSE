@@ -1,0 +1,302 @@
+// Connections of the network for engine/fledge/wire.fdg: TCP, with the TLS of the system over it if asked. Nothing here waits, but the search for
+// the address of a name.
+// GPU-TWIN: exempt — calls of the system. SIMD: exempt — the same.
+use jni
+use native
+use sockets
+use tls_apple
+use tls_java
+use tls_openssl
+use tls_schannel
+use wire
+
+struct Trust { // whom TLS believes
+	check: bool // the certificate and the name of the server
+	roots: str // more certificates in the form PEM, beside those of the system
+	name: str // to look for instead of the name of the server
+	java: long // Android: the virtual machine of the app, 0 to look for it
+}
+
+fn system_trust() -> Trust = Trust { check: true, roots: "", name: "", java: 0 }
+
+const _PIECE = 16384 // bytes read at once
+const _KEPT = 256 // bytes for the protocols of a server
+const _APPLE = target.os=="macos"||target.os=="ios"
+
+// TLS of one connection. The states are those of all four files: 0 handshake, 1 open, 2 closed, 3 failed.
+struct _Seal {
+	row: [long] // the numbers of the file for this system
+	host: str
+	protocols: [str]
+	java, kept: long
+	came: [u8] // sealed, and not opened yet
+	begun: bool
+	why, chosen: str
+}
+
+struct _Line {
+	socket: long
+	seal: _Seal?
+	limit: long // for the way to the server and the handshake, 0 for none
+	plain: [u8] // to be sealed, or to be sent without TLS
+	out: [u8] // for the network
+	sent: int // of them
+}
+
+fn _loose_seal(host: str, protocols: [str], java: long) -> _Seal {
+	return _Seal { row: array(24, 0), host, protocols, java, kept: 0, came: [], begun: false, why: "", chosen: "" }
+}
+
+fn _place(s: _Seal) -> int {
+	if target.os=="windows" { return tls_schannel.STATE }
+	if _APPLE { return tls_apple.STATE }
+	if target.os=="android" { return tls_java.STATE }
+	return tls_openssl.STATE
+}
+
+fn _state(s: _Seal) -> long = s.row[_place(s)]
+
+fn _why(s: _Seal, why: str) { s.why = why }
+fn _chosen(s: _Seal, name: str) { s.chosen = name }
+
+fn _client(t: Trust, host: str, protocols: [str]) -> _Seal {
+	let java = target.os!="android"||t.java!=0 ? t.java : jni.machine()
+	let s = _loose_seal(t.name=="" ? host : t.name, protocols, java)
+	let told: fn(str) = why => _why(s, why)
+	var ok = false
+	if target.os=="windows" {
+		ok = tls_schannel.client(s.row, t.check, t.roots, told)
+	} else if _APPLE {
+		ok = tls_apple.client(s.row, s.host, t.roots, t.check, protocols, told)
+	} else if target.os=="android" {
+		ok = tls_java.client(s.row, java, s.host, t.roots, t.check, protocols, told)
+	} else { ok = tls_openssl.client(s.row, s.host, t.check, t.roots, protocols, told) }
+	if !ok&&s.why=="" { s.why = "no reason given" }
+	return s
+}
+
+fn _close(s: _Seal) {
+	if target.os=="windows" {
+		tls_schannel.close(s.row)
+	} else if _APPLE { tls_apple.close(s.row) } else if target.os=="android" { tls_java.close(s.row, s.java) } else { tls_openssl.close(s.row) }
+	if s.kept!=0 { native.system("free", s.kept, 0, 0) }
+	s.kept = 0
+}
+
+fn _add(to: [u8], p: ptr, n: int) {
+	if n<=0 { return }
+	let bytes: [u8] = array(n, 0)
+	native.copy(native.at_bytes(bytes), native.at(p), n)
+	for b in bytes { push(to, b) }
+}
+
+fn _rest(d: [u8], n: long) -> [u8] = n==0 ? d : n==len(d) ? [] : d[int(n)..]
+
+// Seals what waits in `l.plain`, opens what came into `inbox`.
+fn _work(s: _Seal, l: _Line, inbox: [u8]) {
+	let told: fn(str) = why => _why(s, why)
+	let chosen: fn(str) = name => _chosen(s, name)
+	let send: fn(ptr, int) = (p, n) => _add(l.out, p, n)
+	let take: fn(ptr, int) = (p, n) => _add(inbox, p, n)
+	if target.os=="windows" {
+		if _state(s)==tls_schannel.HANDSHAKE { s.came = _rest(s.came, tls_schannel.shake(s.row, s.host, s.protocols, native.at_bytes(s.came), len(s.came), send, told, chosen)) }
+		if _state(s)==tls_schannel.OPEN&&len(l.plain)>0 { l.plain = _rest(l.plain, tls_schannel.write(s.row, native.at_bytes(l.plain), len(l.plain), send, told)) }
+		if _state(s)==tls_schannel.OPEN&&len(s.came)>0 {
+			s.came = _rest(s.came, tls_schannel.read(s.row, s.host, native.at_bytes(s.came), len(s.came), take, send, told, chosen))
+		}
+		return
+	}
+	if _APPLE {
+		if s.begun&&len(s.came)==0&&len(l.plain)==0 { return } // every step goes on until Apple waits for bytes
+		s.begun = true
+		let room: [u8] = array(tls_apple.ROOM, 0)
+		let opened: fn(int) = n => _add(inbox, native.pointer(native.at_bytes(room)), n)
+		tls_apple.step(s.row, native.at_bytes(s.came), len(s.came), native.at_bytes(l.plain), len(l.plain), native.at_bytes(room), opened, told, chosen)
+		s.came = _rest(s.came, s.row[tls_apple.USED])
+		l.plain = _rest(l.plain, s.row[tls_apple.WRITTEN])
+		_add(l.out, native.pointer(s.row[tls_apple.OUTPUT]), int(s.row[tls_apple.SIZE]))
+		s.row[tls_apple.SIZE] = 0
+		return
+	}
+	if target.os=="android" {
+		tls_java.step(s.row, s.java, native.at_bytes(s.came), len(s.came), native.at_bytes(l.plain), len(l.plain), send, take, told, chosen)
+		s.came = _rest(s.came, s.row[tls_java.USED])
+		l.plain = _rest(l.plain, s.row[tls_java.WRITTEN])
+		return
+	}
+	_openssl(s, l, inbox, told, chosen)
+}
+
+fn _openssl(s: _Seal, l: _Line, inbox: [u8], told, chosen: fn(str)) {
+	let room: [u8] = array(_PIECE, 0)
+	let p = native.pointer(native.at_bytes(room))
+	tls_openssl.put(s.row, native.pointer(native.at_bytes(s.came)), len(s.came))
+	s.came = []
+	if _state(s)==tls_openssl.HANDSHAKE { tls_openssl.shake(s.row, told, chosen) }
+	if _state(s)==tls_openssl.OPEN {
+		var at = 0
+		while at<len(l.plain) {
+			let n = tls_openssl.write(s.row, native.pointer(native.at_bytes(l.plain)+at), len(l.plain)-at, told)
+			if n==0 { break }
+			at += n
+		}
+		l.plain = _rest(l.plain, at)
+		while _state(s)==tls_openssl.OPEN {
+			let n = tls_openssl.read(s.row, p, _PIECE, told)
+			if n==0 { break }
+			for i in 0..n { push(inbox, room[i]) }
+		}
+	}
+	var n = _PIECE
+	while n==_PIECE { // less is the rest
+		n = tls_openssl.take(s.row, p, _PIECE)
+		for i in 0..n { push(l.out, room[i]) }
+	}
+}
+
+// ---------------------------------------------------------------- connections
+
+fn _wire(l: _Line, state: wire.WireState) -> wire.Wire {
+	let w = wire.Wire {
+		state, why: "", protocol: "", inbox: [], ended: false, step: now => _nothing(), say: bytes => _nothing(), left: () => len(l.plain)==0&&l.sent==len(l.out),
+		shut: () => _nothing(),
+	}
+	w.step = now => _step(l, w, now)
+	w.say = bytes => _say(l, bytes)
+	w.shut = () => _shut(l, w)
+	return w
+}
+
+fn _nothing() {}
+
+fn _say(l: _Line, bytes: [u8]) { for b in bytes { push(l.plain, b) } }
+
+fn _shut(l: _Line, w: wire.Wire) {
+	if w.state!=FAILED { w.state = SHUT }
+	if l.socket>=0 { sockets.close(l.socket) }
+	l.socket = -1
+	if let s = l.seal { _close(s) }
+	l.seal = none
+}
+
+fn _fail(l: _Line, w: wire.Wire, why: str) {
+	wire.fail(w, why)
+	_shut(l, w)
+}
+
+// Opens connections for a client; `limit_ms`: how long the way there with the handshake may take, 0 for no limit.
+fn reach(t: Trust, limit_ms: long) -> wire.Reach {
+	return wire.Reach { open: (host, port, safe, protocols, now) => _open(t, limit_ms, host, port, safe, protocols, now) }
+}
+
+fn _open(t: Trust, limit_ms: long, host: str, port: int, safe: bool, protocols: [str], now: long) -> wire.Wire {
+	let l = _Line { socket: -1, seal: none, limit: limit_ms==0 ? 0 : now+limit_ms, plain: [], out: [], sent: 0 }
+	let w = _wire(l, REACHING)
+	let address: [u8] = array(sockets.ADDRESS, 0)
+	// IPv4 first: networks that translate it still give IPv6 alone, and broken ways of IPv6 are avoided.
+	if sockets.resolve(host, port, true, address)==0 {
+		_fail(l, w, $"cannot resolve host '{host}'")
+		return w
+	}
+	if safe {
+		let s = _client(t, host, protocols)
+		l.seal = s
+		if s.why!="" {
+			_fail(l, w, $"TLS unavailable: {s.why}")
+			return w
+		}
+	}
+	l.socket = sockets.tcp_connect(address)
+	if l.socket<0 {
+		let name: [u8] = array(80, 0)
+		_fail(l, w, $"connect to {str(name[..sockets.text(address, name)])} failed")
+	}
+	return w
+}
+
+// A connection that a server took. Without a certificate it has no TLS; with one it needs OpenSSL, as only tests ask for it.
+fn accepted(socket: long, certificate, key: str, protocols: [str]) -> wire.Wire {
+	let l = _Line { socket, seal: none, limit: 0, plain: [], out: [], sent: 0 }
+	let w = _wire(l, certificate=="" ? wire.WireState.OPEN : wire.WireState.SHAKING)
+	if certificate=="" { return w }
+	let s = _loose_seal("", protocols, 0)
+	l.seal = s
+	s.kept = native.system("malloc", _KEPT, 0, 0)
+	if !tls_openssl.server(s.row, certificate, key, protocols, s.kept, _KEPT, why => _why(s, why)) { _fail(l, w, $"TLS: {s.why}") }
+	return w
+}
+
+fn _late(l: _Line, now: long) -> bool = l.limit!=0&&now>=l.limit
+
+fn _step(l: _Line, w: wire.Wire, now: long) {
+	if w.state==REACHING {
+		let r = sockets.tcp_state(l.socket)
+		if r<0 {
+			_fail(l, w, "connection refused or unreachable")
+			return
+		}
+		if r==0 {
+			if _late(l, now) { _fail(l, w, "connect timed out") }
+			return
+		}
+		w.state = l.seal==none ? wire.WireState.OPEN : wire.WireState.SHAKING
+	}
+	if w.state!=SHAKING&&w.state!=OPEN { return }
+	_read(l, w)
+	if let s = l.seal {
+		_work(s, l, w.inbox)
+		var state = _state(s)
+		if w.state==SHAKING&&state==1 {
+			w.state = OPEN
+			w.protocol = s.chosen
+			if len(l.plain)>0 { // it waited for the handshake
+				_work(s, l, w.inbox)
+				state = _state(s)
+			}
+		}
+		if state==3 {
+			_fail(l, w, $"TLS: {s.why}")
+			return
+		}
+		if state==2 { w.ended = true }
+		if w.state==SHAKING&&_late(l, now) {
+			_fail(l, w, "TLS handshake timed out")
+			return
+		}
+	} else if len(l.plain)>0 {
+		if l.sent==len(l.out) {
+			l.out = l.plain
+			l.sent = 0
+		} else { for b in l.plain { push(l.out, b) } }
+		l.plain = []
+	}
+	_send(l, w)
+	if w.ended&&w.state==SHAKING { _fail(l, w, "connection closed during the TLS handshake") }
+}
+
+fn _read(l: _Line, w: wire.Wire) {
+	let room: [u8] = array(_PIECE, 0)
+	let p = native.pointer(native.at_bytes(room))
+	while true {
+		let n = sockets.tcp_recv(l.socket, p, _PIECE)
+		if n<0 { w.ended = true }
+		if n<=0 { return }
+		if let s = l.seal { for i in 0..n { push(s.came, room[i]) } } else { for i in 0..n { push(w.inbox, room[i]) } }
+	}
+}
+
+fn _send(l: _Line, w: wire.Wire) {
+	while l.sent<len(l.out) {
+		let n = sockets.tcp_send(l.socket, native.pointer(native.at_bytes(l.out)+l.sent), len(l.out)-l.sent)
+		if n<0 {
+			w.ended = true
+			l.sent = len(l.out)
+		}
+		if n<=0 { break }
+		l.sent += n
+	}
+	if l.sent==len(l.out)&&l.sent>0 {
+		l.out = []
+		l.sent = 0
+	}
+}

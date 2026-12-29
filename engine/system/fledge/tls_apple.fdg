@@ -18,7 +18,9 @@ const READ = 11 // the functions that every step calls
 const WRITE = 12
 const SHAKE = 13
 const DONE = 14 // bytes that a call says
-const CELLS = 15
+const HOME = 15 // where the two functions look for the first five: a row can move
+const CELLS = 16
+const _SHARED = 40 // bytes of those five
 
 const HANDSHAKE = 0 // states, as TlsEngine::State
 const OPEN = 1
@@ -74,7 +76,8 @@ fn client(row: [long], host, roots: str, verify: bool, protocols: [str], told: f
 	row[SHAKE] = _in("Security", "SSLHandshake")
 	row[VERIFY] = verify ? 1 : 0
 	_ssl("SSLSetIOFuncs", context, _on_read(), _on_write(), 0)
-	_ssl("SSLSetConnection", context, native.at_longs(row), 0, 0)
+	row[HOME] = native.system("malloc", _SHARED, 0, 0)
+	_ssl("SSLSetConnection", context, row[HOME], 0, 0)
 	let name = native.text(host)
 	_ssl("SSLSetPeerDomainName", context, native.at_bytes(name), len(host), 0)
 	_ssl("SSLSetProtocolVersionMin", context, 8, 0, 0) // TLS 1.2
@@ -101,6 +104,7 @@ fn close(row: [long]) {
 	_release(row[CONTEXT])
 	_release(row[ROOTS])
 	if row[OUTPUT]!=0 { _free(row[OUTPUT]) }
+	if row[HOME]!=0 { _free(row[HOME]) }
 	for i in 0..CELLS { row[i] = 0 }
 }
 
@@ -174,7 +178,9 @@ fn step(row: [long], data: long, size: int, plain: long, plain_size: int, room: 
 	row[INPUT] = data
 	row[LEFT] = size
 	row[WRITTEN] = 0
+	native.copy(row[HOME], native.at_longs(row), _SHARED)
 	if row[STATE]==OPEN||row[STATE]==HANDSHAKE&&_shake(row, told, chosen) { _exchange(row, plain, plain_size, room, take, told) }
+	native.copy(native.at_longs(row), row[HOME], _SHARED)
 	row[USED] = size-row[LEFT]
 }
 

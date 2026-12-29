@@ -103,7 +103,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | The brush over the scene; areas of EVOLVE regions; sections and fields of the rules, counts of a map; "Keep play changes" | `apps/editor/fledge/{studio_brush,studio_regions,studio_rules,studio_play}.fdg` | C++ of `apps/studio-native/StudioSession.cpp` |
 | Requests of the panels of Studio: boxes that things bump into, erosion, what of a game stays, plugins that see maps, textures, memory of caves, inputs of a face | `apps/editor/fledge/panel_rules.fdg` | C++ of `apps/studio-native/{StudioHost,StudioSession,StudioScene}.cpp`, `StudioOrientedCollider.h`, `StudioCavernsPreview.h`, `StudioFacialPreviewBinding.h` |
 | The render bench: what is wrong in a scene.json, its reference page, the start of a walk, what baked light depends on, reports of slow frames, of the card and the lines of a walk | `engine/fledge/{bench_recipe,bench_walk,bench_inputs,bench_stats}.fdg`, `engine/fledge/BenchRules.h` | C++ of `apps/renderbench/{RecipeCheck,WalkStart,GeometryInputs,LightCacheKey,FrameStalls,GpuPassStats,WalkStats}.h` |
-| The walk of the render bench: times of day, films, the worn camera, free flight, light switches, the study of the sun | `engine/fledge/bench_{day,tour,body,fly,switches,sun}.fdg`, `engine/fledge/BenchWalk.h` | C++ of `apps/renderbench/{WalkTimeOfDay,CameraTour,WalkBodyCam,MacroFlyCamera,WalkSwitches,SunStudy}.h` |
+| The walk of the render bench: times of day, films, the worn camera, free flight, light switches, the study of the sun | `engine/fledge/bench_{day,tour,body,fly,switches,sun}.fdg`, `engine/render/fledge/BenchWalk.h` | C++ of `apps/renderbench/{WalkTimeOfDay,CameraTour,WalkBodyCam,MacroFlyCamera,WalkSwitches,SunStudy}.h` |
 | Edits of things in a running game that LIVEPATCH brings | `engine/fledge/object_patch.fdg`, `engine/fledge/ObjectEdits.h` | C++ of `engine/livepatch/ObjectPatch.h` |
 | MARKUP in a game: marks and their bounds, what the pixels under them belong to, texts for an agent, the picture with marks, the last seconds, edits and their history, the pause, causes of a change, the replay of a frame | `engine/fledge/markup_{shapes,report,picture,changes,story}.fdg` | C++ of `engine/markup/*.h` (rest of it: the session, reading back from the card, replaying) |
 | The window of MARKUP over a stopped game: what is drawn, how near the picture is, where everything is on a desk and on a phone, what is known of a frame and of an edit, what an agent is told it may change, the way back from a change | `engine/fledge/markup_{paint,window,guide,story}.fdg`, `engine/markup/MarkupWindow.h` | C++ of `apps/client/Markup{DebugHost,View,CausesView}.h` (rest of it: ImGui, input, files, the bridge) |
@@ -254,3 +254,14 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/scene/PrefabStaticInspector.h`: `scene_configs.fdg`
 - `engine/scene/PrefabStaticSceneBinding.h`: `scene_configs.fdg`
 - `engine/sim/PrefabStaticCatalog.h`: `scene_configs.fdg`
+- `apps/client/MarkupShortcutInput.h`: `markup_hands.fdg` (`Shortcuts`)
+- `apps/client/MarkupDrawingInput.h`: `markup_hands.fdg` (`Drawing`)
+- `apps/client/MarkupView.h`: `markup_window.fdg` (`near`, `draw_near`, `pull`)
+- `engine/toolkit/RuntimeBuildingGenerator.h`: `building_shop.fdg`
+- `engine/toolkit/CachedRuntimeBuildingGenerator.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingCpuCache.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingInstances.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingSurfaceCache.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingStreamPolicy.h`: `building_shop.fdg`
+- `engine/toolkit/BuildingRouteExecutor.h`: `building_walk.fdg`
+- `engine/toolkit/fledge/BuildingWays.cpp`: `building_walk.fdg`

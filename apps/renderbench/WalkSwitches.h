@@ -24,7 +24,7 @@
 // The rules are in engine/fledge/bench_switches.fdg.
 #pragma once
 #include "engine/data/Json.h"
-#include "engine/fledge/BenchWalk.h"
+#include "engine/render/fledge/BenchWalk.h"
 #include "engine/render/Math3D.h"
 #include <algorithm>
 #include <cstdio>

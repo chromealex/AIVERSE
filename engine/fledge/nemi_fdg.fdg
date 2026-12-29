@@ -32,6 +32,7 @@ use exports/view as _view
 use exports/view_field_sheet as _view_field_sheet
 use exports/view_hero as _view_hero
 use exports/view_keyboard as _view_keyboard
+use exports/view_flat as _view_flat
 use exports/view_interface as _view_interface
 use exports/view_marks as _view_marks
 use exports/scene_lights as _scene_lights

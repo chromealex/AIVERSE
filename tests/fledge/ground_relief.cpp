@@ -112,7 +112,7 @@ bool relief() {
     std::string half(1, char(255));
     fl_str pictures[] = {{picture.data(), 4}, {half.data(), 1}};
     float most[32] = {0.25f};
-    int32_t first[33] = {}, sizes[] = {2, 2, 1, 1}, repeats[32] = {800};
+    int32_t first[33] = {}, sizes[] = {2, 2, 1, 1};
     std::fill(first + 1, first + 33, 2);
     if (!nemi_fdg_relief_good({most, 32}, {first, 33}, {sizes, 4}, {pictures, 2}, 1, true)) return false;
     if (nemi_fdg_relief_good({most, 32}, {first, 33}, {sizes, 4}, {pictures, 2}, 2, true)) return false;

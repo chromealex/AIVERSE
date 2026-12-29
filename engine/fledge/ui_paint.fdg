@@ -192,8 +192,7 @@ fn begin(g: gpu.Gpu, p: UiPainter, wide, high: int) {
 // ---- geometry
 
 // Gives the number of the piece, from 1.
-fn add(g: gpu.Gpu, p: UiPainter, corners: [f32], numbers: [u8]) -> int {
-	let count = len(numbers)/4
+fn add(g: gpu.Gpu, p: UiPainter, corners: [f32], numbers: ptr, count: int) -> int {
 	if len(corners)==0||count==0 { return 0 }
 	var left = corners[0]
 	var top = corners[1]
@@ -211,15 +210,13 @@ fn add(g: gpu.Gpu, p: UiPainter, corners: [f32], numbers: [u8]) -> int {
 	}
 	let corner_bytes = 4*len(corners)
 	let made = UiPiece {
-		left, top, right, bottom, corners: _buffer(g, p, p.spare_corners, gpu.VERTEX, _floats_at(corners, 0), corner_bytes), numbers: _buffer(g, p, p.spare_numbers, gpu.INDEX, gpu.inside(numbers, 0), 4*count),
+		left, top, right, bottom, corners: _buffer(g, p, p.spare_corners, gpu.VERTEX, gpu.inside_floats(corners, 0), corner_bytes), numbers: _buffer(g, p, p.spare_numbers, gpu.INDEX, numbers, 4*count),
 		corner_room: p.is_gl ? room_for(corner_bytes) : 0, number_room: p.is_gl ? room_for(4*count) : 0, count
 	}
 	let at = p.free_pieces[len(p.free_pieces)-1]
 	p.pieces[at-1] = made
 	return at
 }
-
-extern fn _floats_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
 
 fn drop(g: gpu.Gpu, p: UiPainter, piece: long) -> bool {
 	if piece<=0||piece>len(p.pieces) { return false }
@@ -304,17 +301,17 @@ fn _of_name(p: UiPainter, name: [u8]) -> int {
 	return -1
 }
 
-fn _name(p: UiPainter, name: [u8]) -> int {
-	let i = _of_name(p, name)
-	if i>=0 { return i }
-	push(p.names, copy(name))
+fn _know(p: UiPainter, bytes: ptr, many: int) {
+	var known = false
+	for _ in 0..1 { known = _of_name(p, gpu.bytes_at(bytes, many))>=0 }
+	if known { return }
+	push(p.names, gpu.bytes_at(bytes, many))
 	push(p.shared, _Shared { texture: 0, wide: 1, high: 1, is_flipped: 0 })
-	return len(p.names)-1
 }
 
-// A picture that somebody else draws; documents that show it already get the new one.
+// A picture that somebody else draws, after `_know`; documents that show it already get the new one.
 fn share(g: gpu.Gpu, p: UiPainter, name: [u8], texture, wide, high: int, is_target: bool) {
-	let n = _name(p, name)
+	let n = _of_name(p, name)
 	let is_flipped = is_target&&gpu.fact(g, gpu.TARGET_FLIPS)==0 ? 1 : 0
 	p.shared[n] = _Shared { texture, wide, high, is_flipped }
 	for i in 0..len(p.textures) {
@@ -330,9 +327,9 @@ fn shows(p: UiPainter, name: [u8]) -> bool {
 	return n>=0&&any(p.textures, t => t.name==n)
 }
 
-// Gives its number, and its width (from bit 32) and height (from bit 48), 1 and 1 as long as nobody gave the picture.
+// After `_know`. Gives its number, and its width (from bit 32) and height (from bit 48), 1 and 1 as long as nobody gave the picture.
 fn load_shared(p: UiPainter, name: [u8]) -> long {
-	let n = _name(p, name)
+	let n = _of_name(p, name)
 	let s = p.shared[n]
 	return long(s.wide&65535)<<32|long(s.high&32767)<<48|_keep(p, UiTexture { texture: s.texture, name: n, is_own: 0, is_light: 0, is_flipped: s.is_flipped })
 }
@@ -344,19 +341,31 @@ fn _texture(g: gpu.Gpu, p: UiPainter, points: ptr, wide, high: int, is_light: bo
 }
 
 // Points that are premultiplied already.
-fn load_points(g: gpu.Gpu, p: UiPainter, points: [u8], wide, high: int) -> int = _texture(g, p, gpu.inside(points, 0), wide, high, false)
+fn load_points(g: gpu.Gpu, p: UiPainter, points: ptr, wide, high: int) -> int = _texture(g, p, points, wide, high, false)
+
+const _PART = 65536 // bytes at a time
 
 // Points of a file; they are changed in place.
-fn load_picture(g: gpu.Gpu, p: UiPainter, points: [u8], wide, high: int) -> int {
-	if p.is_light { ui_colour.premultiply(points) } else {
-		var i = 0
-		while i+3<len(points) {
-			let a = int(points[i+3])
-			for c in i..i+3 { points[c] = (int(points[c])*a+127)/255 }
-			i += 4
+fn load_picture(g: gpu.Gpu, p: UiPainter, points: ptr, wide, high: int) -> int {
+	let end = 4*long(wide)*long(high)
+	let part: [u8] = array(_PART, 0)
+	var from: long = 0
+	while from<end {
+		let n = int(min(end-from, long(_PART)))
+		let place = gpu.pointer(gpu.address(points)+from)
+		gpu.copy(gpu.inside(part, 0), place, n)
+		if p.is_light { ui_colour.premultiply(part) } else {
+			var i = 0
+			while i<n {
+				let a = int(part[i+3])
+				for c in i..i+3 { part[c] = (int(part[c])*a+127)/255 }
+				i += 4
+			}
 		}
+		gpu.copy(place, gpu.inside(part, 0), n)
+		from += n
 	}
-	return _texture(g, p, gpu.inside(points, 0), wide, high, p.is_light)
+	return _texture(g, p, points, wide, high, p.is_light)
 }
 
 fn drop_texture(g: gpu.Gpu, p: UiPainter, texture: long) -> bool {
@@ -461,11 +470,16 @@ fn _make_room(p: UiPainter, op: PaintDo) {
 }
 
 // Sizes and corners are two numbers in one: gpu.pair(low, high).
-fn call(g: gpu.Gpu, p: UiPainter, op: PaintDo, a, b: long, row: [f32], bytes: [u8]) -> long {
+// `count` numbers at `row`, `many` bytes at `bytes`.
+fn call(g: gpu.Gpu, p: UiPainter, op: PaintDo, a, b: long, row: ptr, count: int, bytes: ptr, many: int) -> long {
 	_make_room(p, op)
-	if op==PaintDo.LOAD_SHARED||op==PaintDo.SHARE { _name(p, bytes) }
+	if op==PaintDo.LOAD_SHARED||op==PaintDo.SHARE { _know(p, bytes, many) }
 	var r: long = 0
-	for _ in 0..1 { r = _work(g, p, op, a, b, row, bytes) }
+	for _ in 0..1 {
+		let x = gpu.floats_at(row, count)
+		r = _work(g, p, op, a, b, x, bytes, many)
+		if op==PaintDo.SHOW { gpu.copy(row, gpu.inside_floats(x, 0), 4*count) }
+	}
 	if r!=0 {
 		if op==PaintDo.ADD { pop(p.free_pieces) } else if op==PaintDo.LOAD_SHARED||op==PaintDo.LOAD_POINTS||op==PaintDo.LOAD_PICTURE { pop(p.free_textures) } else if op==PaintDo.DROP { push(p.free_pieces, int(a)) } else if op==PaintDo.DROP_TEXTURE { push(p.free_textures, int(a)) }
 	}
@@ -475,18 +489,18 @@ fn call(g: gpu.Gpu, p: UiPainter, op: PaintDo, a, b: long, row: [f32], bytes: [u
 fn _low(x: long) -> int = int((x<<32)>>32)
 fn _high(x: long) -> int = int(x>>32)
 
-fn _work(g: gpu.Gpu, p: UiPainter, op: PaintDo, a, b: long, row: [f32], bytes: [u8]) -> long {
+fn _work(g: gpu.Gpu, p: UiPainter, op: PaintDo, a, b: long, row: [f32], bytes: ptr, many: int) -> long {
 	match op {
 		CLOSE => { close(g, p) }
 		LIGHT => { return set_light(g, p, a!=0) }
 		BEGIN => { begin(g, p, int(a), int(b)) }
-		ADD => { return add(g, p, row, bytes) }
+		ADD => { return add(g, p, row, bytes, many/4) }
 		DROP => { return gpu.yes(drop(g, p, a)) }
 		SHOW => { return gpu.yes(show(g, p, a, b, row)) }
 		TURN => { set_turn(p, row) }
-		SHARE => { share(g, p, bytes, int(a), _low(b), _high(b)&0x7fffffff, b<0) }
-		SHOWS => { return gpu.yes(shows(p, bytes)) }
-		LOAD_SHARED => { return load_shared(p, bytes) }
+		SHARE => { share(g, p, gpu.bytes_at(bytes, many), int(a), _low(b), _high(b)&0x7fffffff, b<0) }
+		SHOWS => { return gpu.yes(shows(p, gpu.bytes_at(bytes, many))) }
+		LOAD_SHARED => { return load_shared(p, gpu.bytes_at(bytes, many)) }
 		LOAD_POINTS => { return load_points(g, p, bytes, int(a), int(b)) }
 		LOAD_PICTURE => { return load_picture(g, p, bytes, int(a), int(b)) }
 		DROP_TEXTURE => { return gpu.yes(drop_texture(g, p, a)) }

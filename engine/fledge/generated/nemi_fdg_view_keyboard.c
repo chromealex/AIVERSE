@@ -109,9 +109,9 @@ static tn_str * f__label_ui_keyboard(S_ui_keyboard_Keyboard * v0, tn_str * v1);
 static inline S_ui_keyboard_KeyboardState f_press_ui_keyboard(S_ui_keyboard_Keyboard * v0, S_ui_keyboard_KeyboardState v1, tn_str * v2, double v3);
 static tn_arr * f_keys_ui_keyboard(S_ui_keyboard_Keyboard * v0, S_ui_keyboard_KeyboardState v1);
 static tn_str * f_upper_of(tn_str * v0);
-struct c_mesh_reduce_925 { tn_str * * p_284; tn_arr * *o_284; };
-static void w_mesh_reduce_832(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_925 *c = c_;
+struct c_mesh_reduce_929 { tn_str * * p_284; tn_arr * *o_284; };
+static void w_mesh_reduce_835(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_929 *c = c_;
 tn_str * * p_284 = c->p_284; tn_arr * *o_284 = c->o_284;
 tn_str * v10;
 for (int64_t i_284 = lo; i_284 < hi; i_284++) {
@@ -120,9 +120,9 @@ tn_arr * t_285 = f__words_ui_keyboard(v10);
 o_284[i_284] = t_285;
 }
 }
-struct c_mesh_reduce_926 { S_game_rows_At * p_286; tn_str * *o_286; S_game_rows_Doc * v0; };
-static void w_mesh_reduce_833(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_926 *c = c_;
+struct c_mesh_reduce_930 { S_game_rows_At * p_286; tn_str * *o_286; S_game_rows_Doc * v0; };
+static void w_mesh_reduce_836(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_930 *c = c_;
 S_game_rows_At * p_286 = c->p_286; tn_str * *o_286 = c->o_286;
 S_game_rows_Doc * v0 = c->v0;
 S_game_rows_At v11;
@@ -133,9 +133,9 @@ tn_str * t_288 = f_word_game_rows(v0, v11, ((tn_str *)&s_287));
 o_286[i_286] = t_288;
 }
 }
-struct c_mesh_reduce_927 { S_game_rows_At * p_289; tn_arr * *o_289; S_game_rows_Doc * v0; };
-static void w_mesh_reduce_834(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_927 *c = c_;
+struct c_mesh_reduce_931 { S_game_rows_At * p_289; tn_arr * *o_289; S_game_rows_Doc * v0; };
+static void w_mesh_reduce_837(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_931 *c = c_;
 S_game_rows_At * p_289 = c->p_289; tn_arr * *o_289 = c->o_289;
 S_game_rows_Doc * v0 = c->v0;
 S_game_rows_At v2;
@@ -153,9 +153,9 @@ tn_arr *x_294 = t_293;
 int64_t n_294 = x_294->len;
 S_game_rows_At *p_294 = x_294->p;
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t_294 = tn_arr_new(n_294, 8, 16022241335);
+tn_arr *t_294 = tn_arr_new(n_294, 8, 16072572983);
 #else
-tn_arr *t_294 = tn_arr_new(n_294, 4, 16022241335);
+tn_arr *t_294 = tn_arr_new(n_294, 4, 16072572983);
 #endif
 tn_str * *o_294 = t_294->p;
 for (int64_t i_294 = 0; i_294 < n_294; i_294++) {
@@ -178,9 +178,9 @@ break;
 o_289[i_289] = t_290;
 }
 }
-struct c_mesh_reduce_928 { S_game_rows_At * p_300; tn_str * *o_300; S_game_rows_Doc * v0; };
-static void w_mesh_reduce_835(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_928 *c = c_;
+struct c_mesh_reduce_932 { S_game_rows_At * p_300; tn_str * *o_300; S_game_rows_Doc * v0; };
+static void w_mesh_reduce_838(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_932 *c = c_;
 S_game_rows_At * p_300 = c->p_300; tn_str * *o_300 = c->o_300;
 S_game_rows_Doc * v0 = c->v0;
 S_game_rows_At v3;
@@ -191,9 +191,9 @@ tn_str * t_302 = f_word_game_rows(v0, v3, ((tn_str *)&s_301));
 o_300[i_300] = t_302;
 }
 }
-struct c_mesh_reduce_929 { tn_str * * p_303; tn_str * *o_303; };
-static void w_mesh_reduce_836(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_929 *c = c_;
+struct c_mesh_reduce_933 { tn_str * * p_303; tn_str * *o_303; };
+static void w_mesh_reduce_839(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_933 *c = c_;
 tn_str * * p_303 = c->p_303; tn_str * *o_303 = c->o_303;
 tn_str * v1;
 int64_t k_303 = base + *acc;
@@ -819,9 +819,9 @@ static const struct { int32_t len; char d[8]; } s_4 = { 7, { 108,97,121,111,117,
 S_game_rows_Object * t_5 = f_below_game_rows(v1, ((tn_str *)&s_4));
 v3 = t_5;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_6 = tn_arr_new(0, 8, 16022241314);
+tn_arr * t_6 = tn_arr_new(0, 8, 16072572962);
 #else
-tn_arr * t_6 = tn_arr_new(0, 4, 16022241314);
+tn_arr * t_6 = tn_arr_new(0, 4, 16072572962);
 #endif
 v4 = t_6;
 tn_arr * t_7 = v3->f1;
@@ -834,13 +834,13 @@ int64_t dr_11 = tn_del_in();
 for (v5 = 0; v5 < t_9; v5++) { tn_release(m_10); tn_del_round(dr_11);
 tn_arr * t_12 = v3->f1;
 int64_t t_13 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 16022241316, t_13, t_12->len);
+if (__builtin_expect((uint64_t)t_13 >= (uint64_t)t_12->len, 0)) tn_panic(1, 16072572964, t_13, t_12->len);
 int32_t t_14 = ((int32_t *)t_12->p)[t_13];
 tn_str * t_15 = f_text_of_game_rows(v0, t_14);
 v6 = t_15;
 tn_arr * t_16 = v3->f2;
 int64_t t_17 = (int64_t)v5;
-if (__builtin_expect((uint64_t)t_17 >= (uint64_t)t_16->len, 0)) tn_panic(1, 16022241317, t_17, t_16->len);
+if (__builtin_expect((uint64_t)t_17 >= (uint64_t)t_16->len, 0)) tn_panic(1, 16072572965, t_17, t_16->len);
 S_game_rows_At t_18 = ((S_game_rows_At *)t_16->p)[t_17];
 v7 = t_18;
 int32_t t_19 = f_kind_of_game_rows(v0, v7);
@@ -876,9 +876,9 @@ break;
 }
 default: {
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_32 = tn_arr_new(0, 8, 16022241321);
+tn_arr * t_32 = tn_arr_new(0, 8, 16072572969);
 #else
-tn_arr * t_32 = tn_arr_new(0, 4, 16022241321);
+tn_arr * t_32 = tn_arr_new(0, 4, 16072572969);
 #endif
 t_27 = t_32;
 break;
@@ -913,9 +913,9 @@ static const struct { int32_t len; char d[18]; } s_39 = { 17, { 97,32,115,32,100
 static const struct { int32_t len; char d[29]; } s_40 = { 28, { 123,115,104,105,102,116,125,32,122,32,120,32,99,32,118,32,98,32,110,32,109,32,123,98,97,99,107,125,0 } };
 static const struct { int32_t len; char d[23]; } s_41 = { 22, { 123,115,112,97,99,101,125,32,123,101,110,116,101,114,125,32,123,104,105,100,101,125,0 } };
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_42 = tn_arr_new(5, 8, 16022241325);
+tn_arr * t_42 = tn_arr_new(5, 8, 16072572973);
 #else
-tn_arr * t_42 = tn_arr_new(5, 4, 16022241325);
+tn_arr * t_42 = tn_arr_new(5, 4, 16072572973);
 #endif
 ((tn_str * *)t_42->p)[0] = ((tn_str *)&s_37);
 ((tn_str * *)t_42->p)[1] = ((tn_str *)&s_38);
@@ -929,13 +929,13 @@ tn_arr *x_45 = v9;
 int64_t n_45 = x_45->len;
 tn_str * *p_45 = x_45->p;
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t_45 = tn_arr_new(n_45, 8, 16022241326);
+tn_arr *t_45 = tn_arr_new(n_45, 8, 16072572974);
 #else
-tn_arr *t_45 = tn_arr_new(n_45, 4, 16022241326);
+tn_arr *t_45 = tn_arr_new(n_45, 4, 16072572974);
 #endif
 tn_arr * *o_45 = t_45->p;
-struct c_mesh_reduce_925 c_mesh_reduce_925 = { p_45, o_45 };
-if (tn_par(w_mesh_reduce_832, &c_mesh_reduce_925, sizeof c_mesh_reduce_925, n_45, 0, 0)) {
+struct c_mesh_reduce_929 c_mesh_reduce_929 = { p_45, o_45 };
+if (tn_par(w_mesh_reduce_835, &c_mesh_reduce_929, sizeof c_mesh_reduce_929, n_45, 0, 0)) {
 } else {
 for (int64_t i_45 = 0; i_45 < n_45; i_45++) {
 v10 = p_45[i_45];
@@ -944,9 +944,9 @@ o_45[i_45] = t_46;
 }
 }
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_47 = tn_arr_new(0, 8, 16022241326);
+tn_arr * t_47 = tn_arr_new(0, 8, 16072572974);
 #else
-tn_arr * t_47 = tn_arr_new(0, 4, 16022241326);
+tn_arr * t_47 = tn_arr_new(0, 4, 16072572974);
 #endif
 S_ui_keyboard__Layout * t_48 = tn_alloc(sizeof(S_ui_keyboard__Layout));
 t_48->f0 = ((tn_str *)&s_43);
@@ -967,13 +967,13 @@ tn_arr *x_52 = t_51;
 int64_t n_52 = x_52->len;
 S_game_rows_At *p_52 = x_52->p;
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t_52 = tn_arr_new(n_52, 8, 16022241328);
+tn_arr *t_52 = tn_arr_new(n_52, 8, 16072572976);
 #else
-tn_arr *t_52 = tn_arr_new(n_52, 4, 16022241328);
+tn_arr *t_52 = tn_arr_new(n_52, 4, 16072572976);
 #endif
 tn_str * *o_52 = t_52->p;
-struct c_mesh_reduce_926 c_mesh_reduce_926 = { p_52, o_52, v0 };
-if (tn_par(w_mesh_reduce_833, &c_mesh_reduce_926, sizeof c_mesh_reduce_926, n_52, 183, 0)) {
+struct c_mesh_reduce_930 c_mesh_reduce_930 = { p_52, o_52, v0 };
+if (tn_par(w_mesh_reduce_836, &c_mesh_reduce_930, sizeof c_mesh_reduce_930, n_52, 183, 0)) {
 } else {
 for (int64_t i_52 = 0; i_52 < n_52; i_52++) {
 v11 = p_52[i_52];
@@ -986,7 +986,7 @@ v12 = t_52;
 int32_t t_55 = v12->len;
 if ((t_55 == 0)) {
 int64_t t_56 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_56 >= (uint64_t)v4->len, 0)) tn_panic(1, 16022241329, t_56, v4->len);
+if (__builtin_expect((uint64_t)t_56 >= (uint64_t)v4->len, 0)) tn_panic(1, 16072572977, t_56, v4->len);
 S_ui_keyboard__Layout * t_57 = ((S_ui_keyboard__Layout * *)v4->p)[t_56];
 tn_str * t_58 = t_57->f0;
 #if __SIZEOF_POINTER__ == 8
@@ -1018,13 +1018,13 @@ tn_arr *x_2 = t_1;
 int64_t n_2 = x_2->len;
 S_game_rows_At *p_2 = x_2->p;
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t_2 = tn_arr_new(n_2, 8, 16022241335);
+tn_arr *t_2 = tn_arr_new(n_2, 8, 16072572983);
 #else
-tn_arr *t_2 = tn_arr_new(n_2, 4, 16022241335);
+tn_arr *t_2 = tn_arr_new(n_2, 4, 16072572983);
 #endif
 tn_arr * *o_2 = t_2->p;
-struct c_mesh_reduce_927 c_mesh_reduce_927 = { p_2, o_2, v0 };
-if (tn_par(w_mesh_reduce_834, &c_mesh_reduce_927, sizeof c_mesh_reduce_927, n_2, 0, 2)) {
+struct c_mesh_reduce_931 c_mesh_reduce_931 = { p_2, o_2, v0 };
+if (tn_par(w_mesh_reduce_837, &c_mesh_reduce_931, sizeof c_mesh_reduce_931, n_2, 0, 2)) {
 } else {
 for (int64_t i_2 = 0; i_2 < n_2; i_2++) {
 v2 = p_2[i_2];
@@ -1039,13 +1039,13 @@ tn_arr *x_7 = t_6;
 int64_t n_7 = x_7->len;
 S_game_rows_At *p_7 = x_7->p;
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t_7 = tn_arr_new(n_7, 8, 16022241335);
+tn_arr *t_7 = tn_arr_new(n_7, 8, 16072572983);
 #else
-tn_arr *t_7 = tn_arr_new(n_7, 4, 16022241335);
+tn_arr *t_7 = tn_arr_new(n_7, 4, 16072572983);
 #endif
 tn_str * *o_7 = t_7->p;
-struct c_mesh_reduce_928 c_mesh_reduce_928 = { p_7, o_7, v0 };
-if (tn_par(w_mesh_reduce_835, &c_mesh_reduce_928, sizeof c_mesh_reduce_928, n_7, 183, 0)) {
+struct c_mesh_reduce_932 c_mesh_reduce_932 = { p_7, o_7, v0 };
+if (tn_par(w_mesh_reduce_838, &c_mesh_reduce_932, sizeof c_mesh_reduce_932, n_7, 183, 0)) {
 } else {
 for (int64_t i_7 = 0; i_7 < n_7; i_7++) {
 v3 = p_7[i_7];
@@ -1073,18 +1073,18 @@ return t_2;
 static tn_arr * f__words_ui_keyboard(tn_str * v0) {
 tn_str * v1;
 static const struct { int32_t len; char d[2]; } s_1 = { 1, { 32,0 } };
-tn_arr * t_2 = tn_split(v0, ((tn_str *)&s_1), 16022241338);
+tn_arr * t_2 = tn_split(v0, ((tn_str *)&s_1), 16072572986);
 tn_arr *x_3 = t_2;
 int64_t n_3 = x_3->len;
 tn_str * *p_3 = x_3->p;
 #if __SIZEOF_POINTER__ == 8
-tn_arr *t_3 = tn_arr_new(n_3, 8, 16022241338);
+tn_arr *t_3 = tn_arr_new(n_3, 8, 16072572986);
 #else
-tn_arr *t_3 = tn_arr_new(n_3, 4, 16022241338);
+tn_arr *t_3 = tn_arr_new(n_3, 4, 16072572986);
 #endif
 tn_str * *o_3 = t_3->p;
-struct c_mesh_reduce_929 c_mesh_reduce_929 = { p_3, o_3 };
-if (tn_par(w_mesh_reduce_836, &c_mesh_reduce_929, sizeof c_mesh_reduce_929, n_3, 24, 0)) {
+struct c_mesh_reduce_933 c_mesh_reduce_933 = { p_3, o_3 };
+if (tn_par(w_mesh_reduce_839, &c_mesh_reduce_933, sizeof c_mesh_reduce_933, n_3, 24, 0)) {
 #if __SIZEOF_POINTER__ == 8
 t_3->len = tn_par_pack(o_3, 8);
 #else
@@ -1112,7 +1112,7 @@ tn_arr * t_4 = v0->f0;
 tn_arr * t_5 = v0->f0;
 int32_t t_6 = t_5->len;
 int64_t t_7 = (((int64_t)t_6 - (int64_t)1) - (int64_t)v2);
-if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_4->len, 0)) tn_panic(1, 16022241341, t_7, t_4->len);
+if (__builtin_expect((uint64_t)t_7 >= (uint64_t)t_4->len, 0)) tn_panic(1, 16072572989, t_7, t_4->len);
 S_ui_keyboard__Layout * t_8 = ((S_ui_keyboard__Layout * *)t_4->p)[t_7];
 tn_str * t_9 = t_8->f0;
 if (((uint8_t)tn_streq(t_9, v1))) {
@@ -1129,7 +1129,7 @@ return (-1);
 static inline int32_t f_first_ui_keyboard(S_ui_keyboard_Keyboard * v0) {
 tn_arr * t_1 = v0->f1;
 int64_t t_2 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 16022241345, t_2, t_1->len);
+if (__builtin_expect((uint64_t)t_2 >= (uint64_t)t_1->len, 0)) tn_panic(1, 16072572993, t_2, t_1->len);
 tn_str * t_3 = ((tn_str * *)t_1->p)[t_2];
 int32_t t_4 = f__number_ui_keyboard(v0, t_3);
 int32_t t_5 = 0 > t_4 ? 0 : t_4;
@@ -1148,14 +1148,14 @@ int32_t t_2 = v1->len;
 uint8_t t_3 = (v2 < t_2);
 if (t_3) {
 int64_t t_4 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)v1->len, 0)) tn_panic(1, 16022241350, t_4, v1->len);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)v1->len, 0)) tn_panic(1, 16072572998, t_4, v1->len);
 int32_t t_5 = (uint8_t)v1->d[t_4];
 t_3 = (t_5 != 45);
 }
 uint8_t t_6 = t_3;
 if (t_6) {
 int64_t t_7 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_7 >= (uint64_t)v1->len, 0)) tn_panic(1, 16022241350, t_7, v1->len);
+if (__builtin_expect((uint64_t)t_7 >= (uint64_t)v1->len, 0)) tn_panic(1, 16072572998, t_7, v1->len);
 int32_t t_8 = (uint8_t)v1->d[t_7];
 t_6 = (t_8 != 95);
 }
@@ -1164,7 +1164,7 @@ v2 = (v2 + 1);
 }
 
 
-tn_str * t_9 = tn_slice(v1, 0, (int64_t)v2, 16022241351);
+tn_str * t_9 = tn_slice(v1, 0, (int64_t)v2, 16072572999);
 v3 = t_9;
 tn_arr * t_10 = v0->f0;
 int32_t t_11 = t_10->len;
@@ -1194,7 +1194,7 @@ tn_release(mark); tn_del_out(dr_1); return t_20;
 for (v4 = 0; v4 < t_12; v4++) { 
 tn_arr * t_21 = v0->f0;
 int64_t t_22 = (int64_t)v4;
-if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_21->len, 0)) tn_panic(1, 16022241353, t_22, t_21->len);
+if (__builtin_expect((uint64_t)t_22 >= (uint64_t)t_21->len, 0)) tn_panic(1, 16072573001, t_22, t_21->len);
 S_ui_keyboard__Layout * t_23 = ((S_ui_keyboard__Layout * *)t_21->p)[t_22];
 tn_str * t_24 = t_23->f0;
 v5 = t_24;
@@ -1227,7 +1227,7 @@ v2 = t_2;
 tn_str * t_3;
 uint8_t t_4 = (v2 < 0);
 if (!t_4) {
-int32_t t_5; if (__builtin_expect(__builtin_add_overflow(v2, 1, &t_5), 0)) tn_panic(217, 16022241361, 0, 0);
+int32_t t_5; if (__builtin_expect(__builtin_add_overflow(v2, 1, &t_5), 0)) tn_panic(217, 16072573009, 0, 0);
 tn_arr * t_6 = v0->f1;
 int32_t t_7 = t_6->len;
 t_4 = (t_5 >= t_7);
@@ -1238,16 +1238,16 @@ case INT64_C(1):
 {
 tn_arr * t_9 = v0->f1;
 int64_t t_10 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 16022241361, t_10, t_9->len);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)t_9->len, 0)) tn_panic(1, 16072573009, t_10, t_9->len);
 tn_str * t_11 = ((tn_str * *)t_9->p)[t_10];
 t_3 = t_11;
 break;
 }
 default: {
 tn_arr * t_12 = v0->f1;
-int32_t t_13; if (__builtin_expect(__builtin_add_overflow(v2, 1, &t_13), 0)) tn_panic(217, 16022241361, 0, 0);
+int32_t t_13; if (__builtin_expect(__builtin_add_overflow(v2, 1, &t_13), 0)) tn_panic(217, 16072573009, 0, 0);
 int64_t t_14 = (int64_t)t_13;
-if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_12->len, 0)) tn_panic(1, 16022241361, t_14, t_12->len);
+if (__builtin_expect((uint64_t)t_14 >= (uint64_t)t_12->len, 0)) tn_panic(1, 16072573009, t_14, t_12->len);
 tn_str * t_15 = ((tn_str * *)t_12->p)[t_14];
 t_3 = t_15;
 break;
@@ -1288,7 +1288,7 @@ v4 = v1;
 tn_arr * t_1 = v0->f0;
 int32_t t_2 = v4.f1;
 int64_t t_3 = (int64_t)t_2;
-if (__builtin_expect((uint64_t)t_3 >= (uint64_t)t_1->len, 0)) tn_panic(1, 16022241372, t_3, t_1->len);
+if (__builtin_expect((uint64_t)t_3 >= (uint64_t)t_1->len, 0)) tn_panic(1, 16072573020, t_3, t_1->len);
 S_ui_keyboard__Layout * t_4 = ((S_ui_keyboard__Layout * *)t_1->p)[t_3];
 tn_str * t_5 = t_4->f0;
 v5 = t_5;
@@ -1309,7 +1309,7 @@ if (t_9) {
 v4.f4 = 1;
 } else {
 int32_t t_11 = v4.f3;
-int32_t t_12; if (__builtin_expect(__builtin_sub_overflow(1, t_11, &t_12), 0)) tn_panic(217, 16022241377, 0, 0);
+int32_t t_12; if (__builtin_expect(__builtin_sub_overflow(1, t_11, &t_12), 0)) tn_panic(217, 16072573025, 0, 0);
 v4.f3 = t_12;
 }
 }
@@ -1345,7 +1345,7 @@ static const struct { int32_t len; char d[1]; } s_22 = { 0, { 0 } };
 uint8_t t_23 = ((uint8_t)!tn_streq(v2, ((tn_str *)&s_22)));
 if (t_23) {
 int64_t t_24 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_24 >= (uint64_t)v2->len, 0)) tn_panic(1, 16022241388, t_24, v2->len);
+if (__builtin_expect((uint64_t)t_24 >= (uint64_t)v2->len, 0)) tn_panic(1, 16072573036, t_24, v2->len);
 int32_t t_25 = (uint8_t)v2->d[t_24];
 t_23 = (t_25 != 123);
 }
@@ -1387,7 +1387,7 @@ int32_t t_5 = t_4->len;
 int32_t t_6 = (t_5 - 1);
 int32_t t_7 = t_6 < t_3 ? t_6 : t_3;
 int64_t t_8 = (int64_t)t_7;
-if (__builtin_expect((uint64_t)t_8 >= (uint64_t)t_1->len, 0)) tn_panic(1, 16022241393, t_8, t_1->len);
+if (__builtin_expect((uint64_t)t_8 >= (uint64_t)t_1->len, 0)) tn_panic(1, 16072573041, t_8, t_1->len);
 S_ui_keyboard__Layout * t_9 = ((S_ui_keyboard__Layout * *)t_1->p)[t_8];
 v2 = t_9;
 int32_t t_10 = v1.f3;
@@ -1401,9 +1401,9 @@ tn_arr * t_13 = v2->f3;
 int32_t t_14 = t_13->len;
 v4 = (t_14 > 0);
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_15 = tn_arr_new(0, 8, 16022241396);
+tn_arr * t_15 = tn_arr_new(0, 8, 16072573044);
 #else
-tn_arr * t_15 = tn_arr_new(0, 4, 16022241396);
+tn_arr * t_15 = tn_arr_new(0, 4, 16072573044);
 #endif
 v5 = t_15;
 v6 = 0;
@@ -1454,7 +1454,7 @@ if (__builtin_expect(v5->len == v5->cap, 0)) tn_grow_in(v5, 4, &sv0);
 ((S_ui_keyboard_KeyboardKey * *)v5->p)[v5->len++] = t_31;
 }
 int64_t t_32 = (int64_t)v8;
-if (__builtin_expect((uint64_t)t_32 >= (uint64_t)v7->len, 0)) tn_panic(1, 16022241401, t_32, v7->len);
+if (__builtin_expect((uint64_t)t_32 >= (uint64_t)v7->len, 0)) tn_panic(1, 16072573049, t_32, v7->len);
 tn_arr * t_33 = ((tn_arr * *)v7->p)[t_32];
 tn_arr * t_34 = t_33;
 tn_side sv1; tn_side_enter(&sv1);
@@ -1467,14 +1467,14 @@ v10 = t_37;
 uint8_t t_38 = (v10 < 3);
 if (!t_38) {
 int64_t t_39 = (int64_t)0;
-if (__builtin_expect((uint64_t)t_39 >= (uint64_t)v9->len, 0)) tn_panic(1, 16022241403, t_39, v9->len);
+if (__builtin_expect((uint64_t)t_39 >= (uint64_t)v9->len, 0)) tn_panic(1, 16072573051, t_39, v9->len);
 int32_t t_40 = (uint8_t)v9->d[t_39];
 t_38 = (t_40 != 123);
 }
 uint8_t t_41 = t_38;
 if (!t_41) {
 int64_t t_42 = ((int64_t)v10 - (int64_t)1);
-if (__builtin_expect((uint64_t)t_42 >= (uint64_t)v9->len, 0)) tn_panic(1, 16022241403, t_42, v9->len);
+if (__builtin_expect((uint64_t)t_42 >= (uint64_t)v9->len, 0)) tn_panic(1, 16072573051, t_42, v9->len);
 int32_t t_43 = (uint8_t)v9->d[t_42];
 t_41 = (t_43 != 125);
 }
@@ -1514,7 +1514,7 @@ if (__builtin_expect(v5->len == v5->cap, 0)) tn_grow_in(v5, 4, &sv0);
 #endif
 ((S_ui_keyboard_KeyboardKey * *)v5->p)[v5->len++] = t_52;
 } else {
-tn_str * t_53 = tn_slice(v9, 1, (int64_t)(v10 - 1), 16022241407);
+tn_str * t_53 = tn_slice(v9, 1, (int64_t)(v10 - 1), 16072573055);
 v12 = t_53;
 tn_str * t_54;
 static const struct { int32_t len; char d[6]; } s_55 = { 5, { 115,112,97,99,101,0 } };
@@ -1585,7 +1585,7 @@ t_76 = (v16 >= 0);
 if (t_76) {
 tn_arr * t_77 = v0->f0;
 int64_t t_78 = (int64_t)v16;
-if (__builtin_expect((uint64_t)t_78 >= (uint64_t)t_77->len, 0)) tn_panic(1, 16022241414, t_78, t_77->len);
+if (__builtin_expect((uint64_t)t_78 >= (uint64_t)t_77->len, 0)) tn_panic(1, 16072573062, t_78, t_77->len);
 S_ui_keyboard__Layout * t_79 = ((S_ui_keyboard__Layout * *)t_77->p)[t_78];
 tn_str * t_80 = t_79->f1;
 v14 = t_80;
@@ -1626,7 +1626,7 @@ if (__builtin_expect(v5->len == v5->cap, 0)) tn_grow_in(v5, 4, &sv0);
 ((S_ui_keyboard_KeyboardKey * *)v5->p)[v5->len++] = t_93;
 }
 }
-int32_t t_94; if (__builtin_expect(__builtin_add_overflow(v6, 1, &t_94), 0)) tn_panic(217, 16022241422, 0, 0);
+int32_t t_94; if (__builtin_expect(__builtin_add_overflow(v6, 1, &t_94), 0)) tn_panic(217, 16072573070, 0, 0);
 v6 = t_94;
 }
 tn_release(m_35); tn_del_round(dr_36);
@@ -1652,19 +1652,19 @@ for (;;) {
 int32_t t_3 = v0->len;
 if (!(v2 < t_3)) break;
 int64_t t_4 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)l_2, 0)) tn_panic(1, 16022241433, t_4, l_2);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)l_2, 0)) tn_panic(1, 16072573081, t_4, l_2);
 int32_t t_5 = (uint8_t)((char *)d_2)[t_4];
 v3 = t_5;
 int32_t t_6;
-int32_t t_7; if (__builtin_expect(__builtin_add_overflow(v2, 1, &t_7), 0)) tn_panic(217, 16022241434, 0, 0);
+int32_t t_7; if (__builtin_expect(__builtin_add_overflow(v2, 1, &t_7), 0)) tn_panic(217, 16072573082, 0, 0);
 int32_t t_8 = v0->len;
 uint8_t t_9 = (t_7 < t_8);
 switch (t_9) {
 case INT64_C(1):
 {
-int32_t t_10; if (__builtin_expect(__builtin_add_overflow(v2, 1, &t_10), 0)) tn_panic(217, 16022241434, 0, 0);
+int32_t t_10; if (__builtin_expect(__builtin_add_overflow(v2, 1, &t_10), 0)) tn_panic(217, 16072573082, 0, 0);
 int64_t t_11 = (int64_t)t_10;
-if (__builtin_expect((uint64_t)t_11 >= (uint64_t)l_2, 0)) tn_panic(1, 16022241434, t_11, l_2);
+if (__builtin_expect((uint64_t)t_11 >= (uint64_t)l_2, 0)) tn_panic(1, 16072573082, t_11, l_2);
 int32_t t_12 = (uint8_t)((char *)d_2)[t_11];
 t_6 = t_12;
 break;
@@ -1688,8 +1688,8 @@ if (t_15) {
 t_15 = (v4 != 183);
 }
 if (t_15) {
-tn_str * t_16 = tn_chr(v3, 16022241435);
-tn_str * t_17 = tn_chr((v4 - 32), 16022241435);
+tn_str * t_16 = tn_chr(v3, 16072573083);
+tn_str * t_17 = tn_chr((v4 - 32), 16072573083);
 v1 = tn_append(v1, own1, t_16); own1 = 1;
 v1 = tn_append(v1, own1, t_17); own1 = 1;
 } else {
@@ -1698,8 +1698,8 @@ if (t_18) {
 t_18 = (v4 >= 176);
 }
 if (t_18) {
-tn_str * t_19 = tn_chr(v3, 16022241436);
-tn_str * t_20 = tn_chr((v4 - 32), 16022241436);
+tn_str * t_19 = tn_chr(v3, 16072573084);
+tn_str * t_20 = tn_chr((v4 - 32), 16072573084);
 v1 = tn_append(v1, own1, t_19); own1 = 1;
 v1 = tn_append(v1, own1, t_20); own1 = 1;
 } else {
@@ -1712,7 +1712,7 @@ if (t_22) {
 t_22 = (v4 < 160);
 }
 if (t_22) {
-tn_str * t_23 = tn_chr(208, 16022241437);
+tn_str * t_23 = tn_chr(208, 16072573085);
 int32_t t_24;
 uint8_t t_25 = (v4 < 144);
 switch (t_25) {
@@ -1726,7 +1726,7 @@ t_24 = (v4 - 16);
 break;
 }
 }
-tn_str * t_26 = tn_chr(t_24, 16022241437);
+tn_str * t_26 = tn_chr(t_24, 16072573085);
 v1 = tn_append(v1, own1, t_23); own1 = 1;
 v1 = tn_append(v1, own1, t_26); own1 = 1;
 } else {
@@ -1747,14 +1747,14 @@ t_27 = v3;
 break;
 }
 }
-tn_str * t_30 = tn_chr(t_27, 16022241438);
+tn_str * t_30 = tn_chr(t_27, 16072573086);
 v1 = tn_append(v1, own1, t_30); own1 = 1;
 v2 = (v2 + 1);
 continue;
 }
 }
 }
-int32_t t_31; if (__builtin_expect(__builtin_add_overflow(v2, 2, &t_31), 0)) tn_panic(217, 16022241442, 0, 0);
+int32_t t_31; if (__builtin_expect(__builtin_add_overflow(v2, 2, &t_31), 0)) tn_panic(217, 16072573090, 0, 0);
 v2 = t_31;
 }
 

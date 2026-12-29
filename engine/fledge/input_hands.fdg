@@ -1,0 +1,200 @@
+// What a window hears (keys, mouse, fingers, gamepads) as controls of input_names.fdg, and buttons on a screen that act through the player's bindings.
+// Presentation only.
+use input_file as file
+use input_flow as flow
+use input_names as names
+use touch_motion
+
+// Kinds of what a window tells, in the order of the C++ (engine/platform/Platform.h).
+const MOUSE_DOWN = 0
+const MOUSE_UP = 1
+const MOUSE_MOVE = 2
+const MOUSE_WHEEL = 3
+const KEY_DOWN = 4
+const KEY_UP = 5
+const TOUCH_BEGIN = 7
+const TOUCH_MOVE = 8
+const TOUCH_END = 9
+const TOUCH_CANCEL = 10
+const RESIZED = 11
+const FOCUS_GAINED = 12
+const FOCUS_LOST = 13
+const KEYBOARD_CHANGED = 16
+
+value struct Told {
+	kind: int
+	x, y: f32 // points of the window
+	wheel_x, wheel_y, dx, dy: f32
+	button, key: int
+	finger: long
+	repeat: bool
+}
+
+fn told(kind: int, x, y: f32) -> Told = Told { kind, x, y, wheel_x: 0.0, wheel_y: 0.0, dx: 0.0, dy: 0.0, button: 0, key: 0, finger: 0, repeat: false }
+
+// Devices of a control (input_file.fdg).
+const KEYBOARD = 0
+const MOUSE_BUTTON = 1
+const MOUSE_AXIS = 2
+const WHEEL = 3
+const PAD_BUTTON = 4
+const PAD_AXIS = 5
+const TOUCH = 6
+
+const _BUTTONS = 15
+const _AXES = 6
+const _PADS = 4
+
+struct Pad {
+	there: bool
+	buttons: [bool]
+	axes: [f32]
+}
+
+struct Hands {
+	fingers: [touch_motion.TouchFinger]
+	pair: [touch_motion.TouchPair]
+	pressed: {str: file.Control} // buttons on the screen that are held
+	buttons: [bool] // and what they and the sticks on the screen do to the first gamepad
+	axes: [f32]
+}
+
+fn hands() -> Hands {
+	let h = Hands { fingers: [], pair: [], pressed: {}, buttons: [], axes: [] }
+	_let_go(h)
+	return h
+}
+
+fn _no_fingers(h: Hands) {
+	h.fingers = array(32, touch_motion.TouchFinger { id: 0, x: 0.0, y: 0.0, down: false })
+	h.pair = array(1, touch_motion.TouchPair { distance: 0.0, x: 0.0, y: 0.0, angle: 0.0, known: false })
+}
+
+fn _let_go(h: Hands) {
+	_no_fingers(h)
+	h.pressed = {}
+	h.buttons = array(_BUTTONS, false)
+	h.axes = array(_AXES, f32(0.0))
+}
+
+fn hear(h: Hands, f: names.Flow, e: Told) {
+	if e.kind==KEY_DOWN||e.kind==KEY_UP {
+		if e.key!=0 { names.set(f, names.control(KEYBOARD, e.key, 0), e.kind==KEY_DOWN ? 1.0 : 0.0) }
+	} else if e.kind==MOUSE_DOWN||e.kind==MOUSE_UP {
+		names.set(f, names.control(MOUSE_BUTTON, e.button, 0), e.kind==MOUSE_DOWN ? 1.0 : 0.0)
+	} else if e.kind==MOUSE_MOVE {
+		_moved(f, MOUSE_AXIS, 0, 0, e.dx)
+		_moved(f, MOUSE_AXIS, 1, 0, e.dy)
+	} else if e.kind==MOUSE_WHEEL {
+		_moved(f, WHEEL, 0, 0, e.wheel_x)
+		_moved(f, WHEEL, 1, 0, e.wheel_y)
+	} else if e.kind>=TOUCH_BEGIN&&e.kind<=TOUCH_CANCEL {
+		_touch(h, f, e.kind-TOUCH_BEGIN, e)
+	} else if e.kind==FOCUS_LOST { away(h, f) }
+}
+
+fn _moved(f: names.Flow, device, code, index: int, by: f32) {
+	if by!=0.0 { names.move(f, names.control(device, code, index), by) }
+}
+
+// Codes of a finger: 0 it is down, 1 and 2 its way; with two of them 3 pinch, 4 and 5 their way together, 6 turn.
+fn _touch(h: Hands, f: names.Flow, kind: int, e: Told) {
+	let s = touch_motion.step(h.fingers, h.pair, kind, e.finger, e.x, e.y)
+	if s.place<0 { return }
+	if kind!=touch_motion.BEGIN {
+		_moved(f, TOUCH, 1, s.place, s.x)
+		_moved(f, TOUCH, 2, s.place, s.y)
+	}
+	if kind!=touch_motion.MOVE {
+		names.set(f, names.control(TOUCH, 0, s.place), kind==touch_motion.BEGIN ? 1.0 : 0.0)
+	} else if h.pair[0].known {
+		let all: [f32] = [s.pinch, s.pair_x, s.pair_y, s.twist]
+		for i in 0..4 { _moved(f, TOUCH, 3+i, 0, all[i]) }
+	}
+}
+
+// A button on the screen for an action: it works the first key, mouse button or button of the first gamepad that is bound to it in an active context.
+// False if there is none.
+fn press(h: Hands, f: names.Flow, action: str, down: bool) -> bool {
+	if !down {
+		if !has(h.pressed, action) { return false }
+		let c = h.pressed[action]
+		remove(h.pressed, action)
+		for other in keys(h.pressed) { if _same(h.pressed[other], c) { return true } } // another button holds it still
+		_drive(h, f, c, 0.0)
+		return true
+	}
+	if has(h.pressed, action) { return true }
+	if let c = _bound(f, action) {
+		h.pressed[action] = c
+		_drive(h, f, c, 1.0)
+		return true
+	}
+	return false
+}
+
+fn _same(a, b: file.Control) -> bool = a.device==b.device&&a.code==b.code&&a.index==b.index
+
+fn _bound(f: names.Flow, action: str) -> file.Control? {
+	var pad: file.Control? = none
+	for name in names.all_active(f) {
+		for b in f.contexts[name].bindings {
+			if b.action!=action { continue }
+			let c = b.control
+			if c.device==KEYBOARD||c.device==MOUSE_BUTTON { return names.control(c.device, c.code, c.index) }
+			if c.device==PAD_BUTTON&&c.index==0&&pad==none { pad = names.control(c.device, c.code, 0) }
+		}
+	}
+	return pad
+}
+
+// Buttons of a gamepad are set again in each frame (`pads`), so those of the screen are kept until then.
+fn _drive(h: Hands, f: names.Flow, c: file.Control, value: f32) {
+	if c.device!=PAD_BUTTON { names.set(f, c, value) } else if c.code>=0&&c.code<_BUTTONS { h.buttons[c.code] = value!=0.0 }
+}
+
+// A stick or a pedal on the screen; the larger one of it and the first gamepad counts.
+fn lean(h: Hands, axis: int, value: f32) { h.axes[axis] = value }
+
+// Once a frame: what the gamepads do. One that is gone holds nothing.
+fn pads(h: Hands, f: names.Flow, all: [Pad]) {
+	for p in 0.._PADS {
+		let there = p<len(all)&&all[p].there
+		for i in 0.._BUTTONS { names.set(f, names.control(PAD_BUTTON, i, p), p==0&&h.buttons[i]||there&&all[p].buttons[i] ? 1.0 : 0.0) }
+		for i in 0.._AXES {
+			let own = there ? all[p].axes[i] : 0.0
+			names.set(f, names.control(PAD_AXIS, i, p), p==0&&abs(h.axes[i])>abs(own) ? h.axes[i] : own)
+		}
+	}
+}
+
+fn cancel_keys(f: names.Flow) { names.cancel_devices(f, [KEYBOARD], -1) }
+
+fn cancel_mouse(f: names.Flow) { names.cancel_devices(f, [MOUSE_BUTTON, MOUSE_AXIS, WHEEL], -1) }
+
+fn cancel_touch(h: Hands, f: names.Flow) {
+	names.cancel_devices(f, [TOUCH], -1)
+	_no_fingers(h)
+}
+
+// The window is left: nothing is held.
+fn away(h: Hands, f: names.Flow) {
+	names.cancel_all(f)
+	_let_go(h)
+}
+
+test "a button on the screen" {
+	let f = names.input()
+	names.define(f, names.boolean("Fire"))
+	let b = file.Binding { id: 0, action: "Fire", control: names.control(PAD_BUTTON, 2, 0), modifiers: [], triggers: [], consume: true }
+	names.register(f, file.Context { name: "Play", priority: 0, active: false, bindings: [b] })
+	let h = hands()
+	assert !press(h, f, "Fire", true)
+	names.activate(f, "Play", 0)
+	assert press(h, f, "Fire", true)
+	pads(h, f, [])
+	names.frame(f, 0.1)
+	assert names.value(f, "Fire").x==1.0&&press(h, f, "Fire", false)&&!press(h, f, "Fire", false)
+	hear(h, f, told(FOCUS_LOST, 0.0, 0.0))
+	assert len(names.events(f))==1
+}

@@ -334,7 +334,7 @@ std::optional<HybridAoSoftwareScene> HybridAoRegionalOwner::publish(gfx::Device&
     if (a.good)
         for (const auto& p : v.chunks) {
             k.wishes.push_back({.id = p.id, .revision = p.geometryRevision, .key = p.spatialKey, .order = p.topologyRevision, .triangles = p.triangleCount,
-                                .first = uint32_t(k.sources.size()), .count = uint32_t(p.sources.size())});
+                                .first = uint32_t(k.sources.size()), .count = uint32_t(p.sources.size()), .none = 0});
             k.sources.insert(k.sources.end(), p.sources.begin(), p.sources.end());
         }
     k.state.atlas = k.atlas ? 1 : 0;

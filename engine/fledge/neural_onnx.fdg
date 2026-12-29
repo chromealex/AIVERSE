@@ -5,6 +5,7 @@
 // GPU-TWIN: exempt (reading and writing a file).
 
 use encoding
+use fs
 use neural_model as net
 
 // A message: the bytes from `at` to `end`, and the field that was read last.
@@ -309,6 +310,20 @@ fn _graph(r: Reader, m: net.Model) -> ! {
 	}
 }
 
+// The model of a file, with its numbers.
+fn load(path: str) -> net.Model! {
+	if let text = fs.read(path, 0, 2147483647) {
+		let bytes = encoding.bytes(text)
+		if let m = read(bytes) {
+			net.settle(m, bytes)
+			return m
+		} else e {
+			fail("ONNX: "+e)
+		}
+	}
+	fail("ONNX: cannot open the model file")
+}
+
 // The model of a file. Floats that the file holds plainly stay there (Tensor.place).
 fn read(bytes: [u8]) -> net.Model! {
 	let r = Reader { bytes, at: 0, end: len(bytes), field: 0, wire: 0 }
@@ -492,8 +507,13 @@ test "a model goes to a file and back" {
 	assert back.nodes[0].attributes[0].ints[0]==-1&&back.nodes[0].attributes[0].ints[1]==300
 	assert back.tensors[1].ints[0]==-1&&back.tensors[1].ints[2]==-128
 	assert _float(_little(file, back.tensors[0].place+4, 4))==-2.0
+	assert net.weights(back)==5&&join(net.operators(back), " ")=="Add"
 	let same = net.model_of(net.row_of(back))
 	assert same.nodes[0].op=="Add"&&same.nodes[0].inputs[1]=="w"&&same.tensors[0].place==back.tensors[0].place
+	net.settle(back, file)
+	assert back.tensors[0].floats[1]==-2.0&&back.tensors[0].place==-1
+	let all = net.numbered(back)
+	assert all.model.tensors[1].place==1&&net.number(all.tensors[1], 1)==5.0
 	assert _error(file[..40])=="truncated length-delimited field"
 }
 

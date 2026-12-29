@@ -7,14 +7,6 @@
 namespace {
 // Conservative rejection only: exact deckSpot, deck ordering and mouth rules still decide for nearby cars.
 // Q16 normalization can displace a projected endpoint by < segment-length raw units per axis.
-bool deckMayTouchBody(const nemi::game::DrivingDeck& d, nemi::Vec3 center, nemi::Real halfBody) {
-    using namespace nemi;
-    if (d.pts.size() < 2 || d.at.size() != d.pts.size()) return true;
-    int64_t projectionError = 4;
-    for (size_t i = 1; i < d.pts.size(); ++i) projectionError = std::max(projectionError, (d.at[i] - d.at[i - 1]).floorInt() + 4);
-    const Real margin = halfBody + d.width / 2 + Real::fromRatio(1, 16) + fromQ16(projectionError);
-    return lib::mayTouch(lib::polylineBounds(std::span<const nemi::Vec3>(d.pts), margin), center.x, center.z);
-}
 }
 #include "engine/game/Systems.h"
 #include "engine/core/Archive.h"
@@ -32,7 +24,6 @@ namespace vs = vehicles;
 
 namespace {
 const Real kUnit = Real::fromInt(1);
-const Real kGap = Real::fromRatio(1, 64);
 
 Vec3 forwardOf(Real yaw) { return {fxSinTurns(yaw), Real{}, fxCosTurns(yaw)}; }   // yaw 0 = +z, a quarter turn = +x
 Vec3 rightOf(Vec3 f) { return {f.z, Real{}, -f.x}; }
@@ -91,29 +82,7 @@ DrivingData& drivingDataOf(const World& w) {
 static void drAdoptAndDrop(Simulation& sim, GameCore& m);
 static void drAdoptOne(Simulation& sim, GameCore& m, Entity e);
 static bool drLeave(Simulation& sim, GameCore& m, Entity car, Entity hero, bool forced);
-static bool drCollide(Simulation& sim, GameCore& m, Entity car, Vec3& pos, auto& impacts);
 static const vehicles::VehicleType* drTypeOf(const DrivingData& T, uint16_t unitType);
-
-struct GridVehicleSystems {
-    GridVehicleSystems() = delete;
-    struct Tick { GameCore& owner; Simulation& sim; World& world; const DrivingData& config; };
-    static void sweep(Tick ctx, Entity e, vs::VehicleDrive& c, const vl::VehicleStepResult& res, auto& impacts) {
-        const Real mpc = ctx.config.rules.metersPerCell;
-        const Vec3 from{res.from.x / mpc, Real{}, res.from.z / mpc}, to{c.controller.position.x / mpc, Real{}, c.controller.position.z / mpc};
-        const Vec3 dv = to - from;
-        const int n = int(std::clamp<int64_t>(1 + (dv.length() * 4).toInt(), 1, 8));   // sub-steps of a quarter cell
-        Vec3 p = from;
-        for (int i = 1; i <= n; ++i) {
-            p = from + dv * Real::fromRatio(i, n);
-            if (drCollide(ctx.sim, ctx.owner, e, p, impacts)) break;
-        }
-        vs::VehicleDrive& cc = *vs::driveOf(ctx.world, e);
-        cc.controller.position = {p.x * mpc, Real{}, p.z * mpc};
-        Transform& tr = ctx.world.get<Transform>(e);
-        tr.pos = {p.x, tr.pos.y, p.z};
-    }
-
-};
 
 // ================================================================= data
 
@@ -377,177 +346,6 @@ static bool drLeave(Simulation& sim, GameCore& m, Entity car, Entity hero, bool 
 }
 
 // ================================================================= per tick
-
-// The world query of the sweep: the body is three circles along the car. Returns true when something was hit (the
-// rest of the tick's motion is dropped); every pass goes to `impacts` (damage at once).
-static bool drCollide(Simulation& sim, GameCore& m, Entity car, Vec3& pos, auto& impacts) {
-    DrivingData& T = drivingDataOf(sim.world());
-    World& w = sim.world();
-    GameState& gs = m.state(sim);
-    const MapGrid& g = gs.grid;
-    std::vector<DrivingDeck>& decks = decksOf(sim);
-    vs::VehicleDrive& c = *vs::driveOf(w, car);
-    const Unit& u = w.get<Unit>(car);
-    const UnitType& t = m.rules().types[u.type];
-    const vs::VehicleType& vt = *drTypeOf(T, u.type);
-    const Real mpc = T.rules.metersPerCell;
-    const Real r = vt.width / 2, half = fxMax(vt.length / 2 - r, Real{});
-    const Vec3 f = forwardOf(c.controller.yaw);
-    const Real offs[3] = {-half, Real{}, half};
-    vs::VehicleSweep out;
-    Real& crash = out.impact;
-
-    // levels: any part of the body inside a mouth puts the car on that deck; the whole body past an end takes it off
-    if (c.deck >= 0) {
-        bool allOut = true;
-        for (Real off : offs) if (!deckSpot(decks[size_t(c.deck)], pos + f * off).outside) allOut = false;
-        if (allOut) c.deck = -1;
-    }
-    for (size_t i = 0; i < decks.size() && c.deck < 0; ++i) {
-        const DrivingDeck& d = decks[i];
-        if (!deckMayTouchBody(d, pos, half)) continue;
-        const Real mouth = deckMouth(d);
-        for (Real off : offs) {
-            const DeckSpot s = deckSpot(d, pos + f * off);
-            if (!s.outside && s.side <= d.width / 2 && (s.along <= mouth || s.along >= d.length() - mouth)) { c.deck = int16_t(i); break; }
-        }
-    }
-
-    // walls: push out of the deepest overlap, a few times
-    for (int pass = 0; pass < 4; ++pass) {
-        Real deepest{};
-        Vec3 normal{};
-        for (Real off : offs) {
-            const Vec3 cp = pos + f * off;
-            if (c.deck >= 0) {   // on a deck its own walls count, not the map under / around it; the mouths are open
-                const DrivingDeck& d = decks[size_t(c.deck)];
-                const DeckSpot s = deckSpot(d, cp);
-                const Real room = fxMax(d.width / 2 - r, Real{});
-                if (s.outside || s.side <= room) continue;
-                if (s.side - room + kGap > deepest) { deepest = s.side - room + kGap; normal = s.toAxis / s.side; }
-                continue;
-            }
-            const int x0 = g.cellX(cp.x - r), x1 = g.cellX(cp.x + r), y0 = g.cellY(cp.z - r), y1 = g.cellY(cp.z + r);
-            for (int y = y0; y <= y1; ++y)
-                for (int x = x0; x <= x1; ++x) {
-                    if (g.passable(x, y, t.pathLayer)) continue;
-                    const Vec3 q{fxClamp(cp.x, Real::fromInt(x), Real::fromInt(x + 1)), Real{}, fxClamp(cp.z, Real::fromInt(y), Real::fromInt(y + 1))};
-                    const Vec3 dv = flat(cp - q);
-                    const Real dist = dv.length();
-                    if (dist >= r) continue;
-                    Vec3 nrm;
-                    if (dist > Real{}) nrm = dv / dist;
-                    else {   // the centre is inside the cell: leave through the nearest face
-                        const Real l = cp.x - Real::fromInt(x), rr = Real::fromInt(x + 1) - cp.x, tp = cp.z - Real::fromInt(y), bt = Real::fromInt(y + 1) - cp.z;
-                        const Real mn = fxMin(fxMin(l, rr), fxMin(tp, bt));
-                        if (mn == l) nrm = Vec3{-kUnit, Real{}, Real{}};
-                        else if (mn == rr) nrm = Vec3{kUnit, Real{}, Real{}};
-                        else if (mn == tp) nrm = Vec3{Real{}, Real{}, -kUnit};
-                        else nrm = Vec3{Real{}, Real{}, kUnit};
-                    }
-                    const Real depth = r - dist + kGap;
-                    if (depth > deepest) { deepest = depth; normal = nrm; }
-                }
-        }
-        if (deepest <= Real{}) break;
-        pos += normal * deepest;
-        crash = fxMax(crash, vl::vehicleResolveCollision(c.controller, c.controller.position, normal, T.rules.restitution));
-        c.controller.yawRate = c.controller.yawRate / 2;
-        out.hit = true;
-    }
-
-    // other bodies
-    struct Near { Entity e; Vec3 p; Real r; };
-    std::vector<Near> near;
-    gs.hash.query(pos, vt.length + Real::fromInt(2), [&](Entity o) {
-        if (o == car || o == c.driver) return;
-        auto* ou = w.tryGet<Unit>(o);
-        if (!ou || ou->hp <= Real{} || (ou->flags & kUnitOffMap)) return;
-        const UnitType& ot = m.rules().types[ou->type];
-        if (ot.structure || (ot.layer & kLayerAir)) return;
-        // too far to touch whatever the headings (no square root; a city block has dozens of bodies in the query)
-        const Vec3 op = w.get<Transform>(o).pos;
-        const Real touch = half + r + T.reach[ou->type] + Real::fromRatio(1, 32);   // (a little over: the exact test follows)
-        if (flat(pos - op).lengthSq() >= touch * touch) return;
-        near.push_back({o, op, ot.radius});
-    });
-    std::sort(near.begin(), near.end(), [](const Near& a, const Near& b) { return a.e.index < b.e.index; });
-    for (auto& o : near) {
-        vs::VehicleDrive* oc = vs::driveOf(w, o.e);
-        if (levelsApart(decks, c.deck, pos, oc ? oc->deck : -1, o.p)) continue;   // one of them is on a bridge or in a tunnel
-        const vs::VehicleType* ovt = oc ? drTypeOf(T, w.get<Unit>(o.e).type) : nullptr;
-        const Real orad = ovt ? ovt->width / 2 : o.r;
-        const Real ohalf = ovt ? fxMax(ovt->length / 2 - orad, Real{}) : Real{};
-        const Vec3 of = oc ? forwardOf(oc->controller.yaw) : Vec3{};
-        const Real ooffs[3] = {-ohalf, Real{}, ohalf};
-        Real deepest{};
-        Vec3 normal{};
-        for (Real off : offs)
-            for (int k = 0; k < (oc ? 3 : 1); ++k) {
-                const Vec3 dv = flat(pos + f * off - (o.p + of * ooffs[k]));
-                const Real dist = dv.length(), minD = r + orad;
-                if (dist >= minD) continue;
-                if (minD - dist > deepest) { deepest = minD - dist; normal = dist > Real{} ? dv / dist : Vec3{} - f; }
-            }
-        if (deepest <= Real{}) continue;
-        if (oc) {   // car against car: share the push, exchange the closing speed
-            pos += normal * (deepest / 2);
-            const Vec3 shift = normal * (deepest / 2);
-            oc->controller.position = {oc->controller.position.x - shift.x * mpc, oc->controller.position.y, oc->controller.position.z - shift.z * mpc};
-            Transform& otr = w.get<Transform>(o.e);
-            otr.pos = {otr.pos.x - shift.x, otr.pos.y, otr.pos.z - shift.z};
-            // equal masses: half the closing speed each way (the shared pair rule, VehicleControllers.h)
-            const Real j = vl::vehicleResolvePair(c.controller, oc->controller, normal, T.rules.restitution);
-            if (j > Real{}) {
-                crash = fxMax(crash, j);
-                out.hits.push_back({vs::VehicleHit::Crash, o.e, j});
-            }
-            out.hit = true;
-            continue;
-        }
-        const UnitType& ot = m.rules().types[w.get<Unit>(o.e).type];
-        if (ot.speed <= Real{}) {   // things that never move (trees, lamp posts, hydrants) are solid
-            pos += normal * deepest;
-            crash = fxMax(crash, vl::vehicleResolveCollision(c.controller, c.controller.position, normal, T.rules.restitution));
-            out.hit = true;
-            continue;
-        }
-        const Real closing = -c.controller.velocity.dot(normal);
-        if (closing > T.rules.runOverMinSpeed) {   // run over: the car barely notices
-            out.hits.push_back({vs::VehicleHit::RunOver, o.e, closing});
-            c.controller.velocity = c.controller.velocity * Real::fromRatio(98, 100);
-            continue;
-        }
-        const Vec3 np = o.p - normal * deepest;
-        if (g.passableAt(np, ot.pathLayer)) {   // slow: people step aside
-            Transform& otr = w.get<Transform>(o.e);
-            otr.pos = {np.x, otr.pos.y, np.z};
-        } else {
-            pos += normal * deepest;
-            vl::vehicleResolveCollision(c.controller, c.controller.position, normal, Real{});
-            out.hit = true;
-        }
-    }
-    // static colliders (Colliders.h): solid like the bodies above that never move (bollards, benches, beds)
-    if (!gs.colliders.empty() && c.deck < 0)
-        gs.colliders.query(pos.xz(), half + r, kLayerGround, [&](size_t, const StaticColliders::Item& o) {
-            Real deepest{};
-            Vec3 normal{};
-            for (Real off : offs) {
-                const Vec3 dv = flat(pos + f * off - Vec3{o.p.x, Real{}, o.p.y});
-                const Real dist = dv.length(), minD = r + o.r;
-                if (dist >= minD) continue;
-                if (minD - dist > deepest) { deepest = minD - dist; normal = dist > Real{} ? dv / dist : Vec3{} - f; }
-            }
-            if (deepest <= Real{}) return;
-            pos += normal * deepest;
-            crash = fxMax(crash, vl::vehicleResolveCollision(c.controller, c.controller.position, normal, T.rules.restitution));
-            out.hit = true;
-        });
-    const bool hit = out.hit;
-    impacts(out);   // crash / run-over damage (driving.crash, driving.runOver; racers: race.crashDamage)
-    return hit;
-}
 
 // ================================================================= races (engine/vehicles/VehicleRace.h)
 

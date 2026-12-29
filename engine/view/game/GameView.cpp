@@ -30,7 +30,6 @@
 #include "../../game/GameCore.h"
 #include "../../game/Arsenal.h"
 #include "../../game/DirectControl.h"
-#include "imgui.h"
 #if defined(__APPLE__)
 #include <mach/mach.h>
 #elif defined(__linux__) || defined(__ANDROID__)
@@ -84,7 +83,7 @@ bool GameView::surfacePresentationMapReady(const MapGrid& grid) const noexcept {
 }
 void GameView::setTerrainTopologyPreparationBudgetBytes(size_t bytes) { terrain_->setTopologyPreparationBudgetBytes(bytes); }
 size_t GameView::terrainTopologyPreparationBytes() const noexcept { return terrain_->topologyPreparationBytes(); }
-void GameView::drawCanvas(const std::vector<ViewDrawBatch>& batches, float ox, float oy, void* drawList) { overlays_->drawCanvas(batches, ox, oy, drawList); }
+void GameView::drawCanvas(render::FlatDraw& over, const std::vector<ViewDrawBatch>& batches, float ox, float oy) { overlays_->drawCanvas(over, batches, ox, oy); }
 void GameView::setTiles(const Json& tiles) { if (twoD_) twoD_->setTiles(tiles); }
 void GameView::forgetSprites() { if (twoD_) twoD_->forgetObjects(); }
 bool GameView::hasTiles() const { return twoD_ && twoD_->hasTiles(); }
@@ -2484,7 +2483,7 @@ void GameView::drawGeometryInset(Renderer3D& r) {
 }
 
 
-void GameView::drawStrataHud(float w, float h) {
+void GameView::drawStrataHud(FlatDraw& over, float w, float h) {
     static const char* debugEnv=std::getenv("NEMI_STRATA_DEBUG");
     const auto& g=geometryScene_->stats();
     const bool on=geometryScene_->strataPortableRenderingEnabled()&&g.strataPortableSources>0;
@@ -2511,36 +2510,34 @@ void GameView::drawStrataHud(float w, float h) {
         mode.c_str(),geometryScene_->instanceCount(),unsigned(g.strataPortableSources),
         renderedTris_/1e6,strataHud_.tris/1e6,double(g.strataErrorScale),g.strataErrorScale>1.001f?"  (triangle budget)":"",renderedDraws_,processResidentMB(),double(g.strataIndexBytes-std::min(g.strataIndexBytes,g.strataArchivedCpuIndexBytesFreed)+g.strataCompressedCpuIndexBytes+g.strataNodes*52ull+g.strataMeshlets*20ull)/1048576.0,
         double(g.strataPortableGpuIndexBytes)/1048576.0,double(g.strataSelectionGpuBytes)/1048576.0,strataHud_.ms,strataHud_.ms>0?1000.0/strataHud_.ms:0.0);
-    ImDrawList* dl=ImGui::GetForegroundDrawList();
     if(strataDebugInset_ && insetTexture_){
-        const float s2=std::clamp(h/52.f,11.f,ImGui::GetFontSize()*1.5f);
+        const float s2=std::clamp(h/52.f,11.f,over.fontSize()*1.5f);
         const float iw=std::floor(w*.40f), ih=std::floor(iw*h/std::max(1.f,w)), m=s2*.6f;
-        const ImVec2 p0{w-iw-m,m}, p1{w-m,m+ih};
-        dl->AddRectFilled({p0.x-3,p0.y-3},{p1.x+3,p1.y+3+s2*1.4f},IM_COL32(0,0,0,200),4.f);
-        dl->AddImage(ImTextureRef(ImTextureID(insetTexture_)),p0,p1,ImVec2(0,insetFlipY_?0.f:1.f),ImVec2(1,insetFlipY_?1.f:0.f));
-        dl->AddRect({p0.x-1,p0.y-1},{p1.x+1,p1.y+1},IM_COL32(255,255,255,220),0,0,2.f);
+        const float x0=w-iw-m,x1=w-m,y1=m+ih;
+        over.rect(x0-3,m-3,x1+3,y1+3+s2*1.4f,rgba(0,0,0,200),4.f);
+        over.image(uint32_t(insetTexture_),x0,m,x1,y1,0,insetFlipY_?0.f:1.f,1,insetFlipY_?1.f:0.f);
+        over.frame(x0-1,m-1,x1+1,y1+1,rgba(255,255,255,220),0,2.f);
         const char* label=geometryScene_->strataDebugView().color==render::strata::DebugColorMode::LodDepth
             ? "STRATA clusters - colour: LOD level (red coarse, blue fine)" : "STRATA clusters - colour: cluster";
-        dl->AddText(ImGui::GetFont(),s2,{p0.x+s2*.3f,p1.y+s2*.2f},IM_COL32(255,255,255,235),label);
+        over.text(s2,x0+s2*.3f,y1+s2*.2f,rgba(255,255,255,235),label);
     }
     if(geometryScene_->strataDebugView().enabled && geometryScene_->strataDebugRightHalf()){
         const float x=std::floor(w*.5f);
-        dl->AddLine({x,0},{x,h},IM_COL32(255,255,255,200),2.f);
-        const float s2=std::clamp(h/52.f,11.f,ImGui::GetFontSize()*1.5f);
-        dl->AddText(ImGui::GetFont(),s2,{x+s2*.6f,h-s2*1.6f},IM_COL32(255,255,255,230),"STRATA debug: clusters");
-        dl->AddText(ImGui::GetFont(),s2,{s2*.6f,h-s2*1.6f},IM_COL32(255,255,255,230),"final image");
+        over.line(x,0,x,h,rgba(255,255,255,200),2.f);
+        const float s2=std::clamp(h/52.f,11.f,over.fontSize()*1.5f);
+        over.text(s2,x+s2*.6f,h-s2*1.6f,rgba(255,255,255,230),"STRATA debug: clusters");
+        over.text(s2,s2*.6f,h-s2*1.6f,rgba(255,255,255,230),"final image");
     }
-    const float size=std::clamp(h/52.f,11.f,ImGui::GetFontSize()*1.5f);
-    ImFont* font=ImGui::GetFont();
-    const ImVec2 extent=font->CalcTextSizeA(size,1e9f,0,text);
-    const ImVec2 at{size*0.6f,size*0.6f};
-    dl->AddRectFilled({at.x-size*.4f,at.y-size*.3f},{at.x+extent.x+size*.4f,at.y+extent.y+size*.3f},IM_COL32(0,0,0,170),size*.25f);
-    dl->AddText(font,size,at,IM_COL32(255,255,255,255),text);
+    const float size=std::clamp(h/52.f,11.f,over.fontSize()*1.5f);
+    const auto extent=over.textSize(size,text);
+    const float at=size*0.6f;
+    over.rect(at-size*.4f,at-size*.3f,at+extent.x+size*.4f,at+extent.y+size*.3f,rgba(0,0,0,170),size*.25f);
+    over.text(size,at,at,rgba(255,255,255,255),text);
 }
 
-void GameView::drawOverlays(const Camera& cam, const GameScene& s, float w, float h, float ox, float oy, void* drawList) {
+void GameView::drawOverlays(FlatDraw& over, const Camera& cam, const GameScene& s, float w, float h, float ox, float oy) {
     // bars, garrison counts, labels, damage numbers: GameOverlays (built-in overlays reproduce the old look)
-    if(s.gameplayOverlays)overlays_->drawScreen(cam, s, w, h, ox, oy, drawList, *this);
+    if(s.gameplayOverlays)overlays_->drawScreen(over, cam, s, w, h, ox, oy, *this);
 }
 
 bool GameView::overlayTop(const Camera& cam, const SceneObject& o, size_t oi, float w, float h, float2& sp) const {
