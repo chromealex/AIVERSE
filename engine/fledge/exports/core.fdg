@@ -31,6 +31,7 @@ use road_net
 use road_paint
 use road_rows
 use road_shapes
+use relaunch
 use road_types
 use sealing
 use signing
@@ -631,3 +632,21 @@ fn _given(b: breaking.Broken, piece: fn(breaking.BreakPiece), triangle: fn(int, 
 
 @export(nemi_fdg_atlas_extract) fn atlas_extract(page: [u32], page_w, page_h: int, texture: [int], mesh: [f32], out: [u32], out_w, out_h, dx, dy: int) -> bool =
 	atlas_pages.extract(page, page_w, page_h, texture, mesh, out, out_w, out_h, dx, dy)
+
+// A game that goes on in a build made anew (engine/livepatch/Relaunch.h): relaunch.fdg says how the rows look.
+@export(nemi_fdg_relaunch_wrong) fn relaunch_wrong(ticks: long, probes: [str]) -> str = relaunch.wrong(ticks, probes)
+
+@export(nemi_fdg_relaunch_head) fn relaunch_head(patch, build, project: str, tick, checksum, state: long, numbers: [long], texts: [str], save: [u8]) -> [u8]! {
+	return relaunch.head(relaunch.Bundle { patch, build, project, tick, checksum, state, preview: len(texts)==0 ? none : relaunch.of_rows(numbers, texts) }, save)
+}
+
+@export(nemi_fdg_relaunch_open) fn relaunch_open(data: [u8], texts: fn(str)) -> [long]! {
+	let numbers: [long] = []
+	relaunch.opened_rows(relaunch.open(data)?, numbers, texts)
+	return numbers
+}
+
+@export(nemi_fdg_relaunch_report) fn relaunch_report(patch, build: str, tick: long, restored: bool, trouble: str, old: [long], old_texts: [str], new: [long], new_texts: [str]) -> str {
+	let nothing = relaunch.Trace { tick, target: "", digest: "", state: [], probes: [], values: [], there: [] }
+	return relaunch.report(patch, build, tick, restored, trouble, trouble=="" ? relaunch.of_rows(old, old_texts) : nothing, trouble=="" ? relaunch.of_rows(new, new_texts) : nothing)
+}
