@@ -467,6 +467,30 @@ Microseconds, GCC on Linux; in brackets the ratio with Clang:
 The three slower ones: two run once for a map and pay for the way from `Json` to rows, the third pays 0.06 us a picture for the call. To be measured again with the
 calls of Fledge PR 89.
 
+### Elements that help a player
+
+`overlay_look.fdg` reads the descriptions of rings, grids, lines, bars and labels (block "overlays"), lays the lists of a game over those that every
+game has, checks a list for the editor and reads the colours of the players; `overlay_texts.fdg` has the usual and the ready descriptions.
+`OverlayFile.cpp` is their C++ side, without a GPU, so the editor core uses it too. The structs in `GameOverlayData.h` whose names end with Row are the memory
+of Fledge field by field.
+
+27000 random pairs of lists, a third of them spoiled, gave the same definitions, merged documents and messages as the old C++, but for one thing: an
+"order" with an exponent (`1e3`) now says which element it belongs to.
+
+Microseconds, GCC on Linux; in brackets the ratio with Clang:
+
+| | C++ | Fledge | Ratio |
+| --- | --- | --- | --- |
+| the usual elements | 23.6 | 19.4 | 0.82 (0.95) |
+| a game with five of its own | 32.5 | 27.1 | 0.83 (0.98) |
+| checking a list | 10.9 | 3.5 | 0.32 (0.20) |
+| one element | 1.70 | 1.46 | 0.86 (1.16) |
+| a ring with nothing else said | 0.33 | 0.42 | 1.28 (1.9) |
+| colours of the players | 0.26 | 0.32 | 1.22 (1.2) |
+| laying a list over another | 1.16 | 3.05 | 2.6 (3.4) |
+
+The last one is an edit in the editor: 2 us more, for the way from `Json` to rows and back.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and
