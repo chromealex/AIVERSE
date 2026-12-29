@@ -1,0 +1,64 @@
+// --save, --load and the optional .ai file in apps/headless/main.cpp.
+// GPU-TWIN and SIMD exempt for serial file and seat archive handling.
+use encoding
+use game/computer_player as bot
+use game/computer_player_host as host
+use game/game_core
+use game/match_run
+use game_data as data
+use match_bytes
+use relaunch
+
+fn _bot(r: match_run.Run, player: int) -> bot.ComputerPlayer = bot.ComputerPlayer {
+	player, seed: r.seed, cfg: bot.new_ai_config()
+}
+
+fn _sidecar(r: match_run.Run) -> str! {
+	if game_core.ai_kind(r.g)!=none { fail("Save failed: registered bot archive unavailable") }
+	let st = data.new_object()
+	for p in match_run.seats(r) {
+		let raw = host.save_state(r.g, _bot(r, p.slot))
+		if raw=="" { fail($"Save failed: bot {p.slot} state") }
+		data.put(st, str(p.slot), data.text_of(encoding.hex(raw)))
+	}
+	return data.indented(st, 2)
+}
+
+fn save(r: match_run.Run, path: str, write: fn(str, [u8]) -> bool) -> str! {
+	let bytes = match_run.write(r)
+	if len(bytes)==0 { fail("Save failed: cannot serialize match") }
+	let ai = _sidecar(r)?
+	if !write(path, bytes) { fail("Save failed: cannot write "+path) }
+	if !write(path+".ai", match_bytes.letters(ai)) { fail("Save failed: cannot write "+path+".ai") }
+	let seconds = r.g.tick/r.g.tick_rate
+	let sum = relaunch.hex16(match_run.checksum(r))
+	return $"Saved {path}: t={seconds}s, {len(bytes)} bytes, checksum {sum}"
+}
+
+fn _restore(r: match_run.Run, bytes: [u8]) -> ! {
+	let st = data.parse(str(bytes))?
+	for p in match_run.seats(r) {
+		let text = data.text_in(st, str(p.slot), "")
+		if text=="" { continue }
+		if let raw = encoding.from_hex(text) {
+			if game_core.ai_kind(r.g)!=none||!host.load_state(r.g, _bot(r, p.slot), raw) {
+				fail($"Load failed: bot {p.slot} state")
+			}
+		} else { fail($"Load failed: bot {p.slot} encoding") }
+	}
+}
+
+fn load(r: match_run.Run, path: str, read: fn(str) -> [u8]!) -> str! {
+	// As with the old streams, absent main data goes to the archive reader as
+	// an empty file. Missing bot data is allowed, malformed bot data is not.
+	let why = match_run.read(r, read(path)??[])
+	if why!="" { fail("Load failed: "+why) }
+	if let bytes = read(path+".ai") {
+		if let _ = _restore(r, bytes) {} else error {
+			if starts_with(error, "Load failed: ") { fail(error) }
+			fail("Load failed: "+error)
+		}
+	}
+	let seconds = r.g.tick/r.g.tick_rate
+	return $"Loaded {path}: t={seconds}s"
+}

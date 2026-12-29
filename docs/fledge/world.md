@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+The [headless save and load](../agent-handoffs/fledge-world-headless-save.md) use the match archive and a separate optional file for bot memory.
+
 The [headless checksum log](../agent-handoffs/fledge-world-headless-sums.md) uses the match replay checkpoints. The normal runner records after each completed interval and writes the final tick again even when it falls on a checkpoint.
 
 [Projectile contact and motion checks](../agent-handoffs/fledge-world-projectile-contacts.md) compare the two Fledge helpers with the original C++ headers.
