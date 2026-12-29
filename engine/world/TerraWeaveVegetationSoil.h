@@ -2,7 +2,7 @@
 // Tree/shrub roots are optional presentation geometry; grass is processed as
 // bounded coverage patches, not one entity or allocation per blade.
 #pragma once
-#include "engine/fledge/Forest.h"
+#include "engine/world/fledge/Forest.h"
 #include "engine/world/TerraWeave.h"
 #include <cstdint>
 #include <functional>

@@ -13,7 +13,7 @@
     "README.pt-BR.md",
     "README.ru.md",
     "README.zh-CN.md",
-    "apps/editor/core/PackageOps.cpp",
+    "apps/editor/fledge/package_ops.fdg",
     "docs/agent-handoffs/agent-onboarding-discovery-initial.md",
     "docs/agents/feature-policy.json",
     "docs/agents/templates/project-AGENTS.md",
@@ -68,7 +68,7 @@
     },
     "mcp": {
       "status": "pass",
-      "note": "skill_intent, skill_search, skill_read in apps/editor/core/PackageOps.cpp.",
+      "note": "skill_intent, skill_search, skill_read in apps/editor/fledge/package_ops.fdg.",
       "evidence": [
         "docs/agent-handoffs/agent-onboarding-discovery-initial.md"
       ]

@@ -4,6 +4,7 @@
 #include "../gfx/Gfx.h"
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace nemi::render {
@@ -43,6 +44,14 @@ public:
 
     // raw access for terrain-like meshes
     uint32_t addVertex(float3 p, float3 n, uint32_t c) { verts_.push_back({p, n, c}); return uint32_t(verts_.size() - 1); }
+    struct Room { std::span<MeshVertex> vertices; std::span<uint32_t> indices; };
+    // Room for more of them at the end, for the caller to fill before the next call.
+    Room grow(size_t vertices, size_t indices) {
+        const size_t v = verts_.size(), i = idx_.size();
+        verts_.resize(v + vertices);
+        idx_.resize(i + indices);
+        return {std::span(verts_).subspan(v), std::span(idx_).subspan(i)};
+    }
     void addTriangle(uint32_t a, uint32_t b, uint32_t c) { idx_.push_back(a); idx_.push_back(b); idx_.push_back(c); }
 
 private:

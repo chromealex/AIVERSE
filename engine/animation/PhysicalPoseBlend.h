@@ -1,7 +1,7 @@
 // Blends externally simulated bone transforms into an AnimationGraph pose.
 // This is a presentation adapter only, not a ragdoll solver or physics world.
 #pragma once
-#include "engine/fledge/PoseChange.h"
+#include "engine/animation/fledge/PoseChange.h"
 #include <span>
 namespace nemi::lib::animation {
 // Local poses MUST share the same skeleton/bone indexing. The host may

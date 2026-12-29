@@ -1,0 +1,231 @@
+#include "FledgeOps.h"
+#include "BalanceOps.h"
+#include "DataOps.h"
+#include "FxOps.h"
+#include "NativeBuildOps.h"
+#include "OnlineOps.h"
+#include "PackageTool.h"
+#include "PortOps.h"
+#include "StudioPlugin.h"
+#include "UiOps.h"
+#include "apps/editor/fledge/EditorOps.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <stdexcept>
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
+namespace fs = std::filesystem;
+
+namespace nemi::editor {
+namespace {
+
+std::string quoted(const std::string& s) {
+    if (s.find_first_of("\r\n") != std::string::npos) throw std::runtime_error("newline in argument");
+#if defined(_WIN32)
+    if (s.find_first_of("\"%!^&|<>") != std::string::npos) throw std::runtime_error("unsupported shell character in argument");
+    return "\"" + s + "\"";
+#else
+    std::string o = "'";
+    for (char c : s) o += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    return o + "'";
+#endif
+}
+
+std::string python() {
+    const char* env = std::getenv("NEMI_PYTHON");
+    if (env && *env) return env;
+#if defined(_WIN32)
+    return "python";
+#else
+    return "python3";
+#endif
+}
+
+// A secret never goes on a command line: the script reads it from a file for this user alone, and deletes that.
+std::string privateFile(const std::string& value) {
+    static std::atomic<unsigned> counter{0};
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path p = fs::temp_directory_path() / ("nemi-op-" + std::to_string(stamp) + "-" + std::to_string(counter++) + ".txt");
+    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    if (!f) throw std::runtime_error("cannot write a temp file");
+#if !defined(_WIN32)
+    ::chmod(p.string().c_str(), S_IRUSR | S_IWUSR);
+#endif
+    f << value;
+    return p.string();
+}
+
+std::vector<std::string> arguments(const Json& list) {
+    std::vector<std::string> out;
+    for (const auto& a : list.items()) out.push_back(a.isObject() ? privateFile(a.getStr("secret")) : a.str());
+    return out;
+}
+
+// An operation gives documents to a script as {"file": JSON}, so none of it gets onto the command line.
+Json askScript(const Workspace& ws, const std::string& script, const Json& list) {
+    struct Files {
+        std::vector<fs::path> paths;
+        ~Files() { std::error_code ec; for (const auto& p : paths) fs::remove(p, ec); }
+    } files;
+    std::vector<std::string> args;
+    for (const auto& a : list.items()) {
+        if (a.isObject()) files.paths.emplace_back(privateFile(a["file"].dump(-1)));
+        args.push_back(a.isObject() ? files.paths.back().string() : a.str());
+    }
+    return runPythonJsonTool(ws.engineDir, script, args);
+}
+
+Json find(Workspace& ws, const std::string& what, Json with, const Json& params) {
+    if (with.has("from")) with.set("text", params[with.getStr("from")]);
+    if (what == "fights") return balanceFights(ws, with);
+    if (what == "matches") return balanceMatches(ws, with);
+    if (what == "trial") return balanceTrial(ws, with);
+    if (what == "advice") return balanceAdvice(with);
+    if (what == "online") return onlineClient(ws, with);
+    if (what == "operation") return ws.call(with.items()[0].str(), with.items()[1]);
+    if (auto answer = projectAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = fxAnswer(ws, what, with)) return *std::move(answer);
+    if (auto answer = uiAnswer(what, with)) return *std::move(answer);
+    return askScript(ws, what, with);
+}
+
+void inBackground(Workspace& ws, const std::string& name, const Json& step) {
+    if (ws.building()) throw std::runtime_error("another build or download is running (build_status, build_cancel)");
+    const auto script = fs::absolute(fs::path(ws.engineDir) / name);
+    if (!fs::is_regular_file(script)) throw std::runtime_error(name + " not found in the engine directory");
+    std::string cmd = quoted(python()) + " " + quoted(script.string());
+    for (const auto& a : arguments(step["args"])) cmd += " " + quoted(a);
+    ws.startCommand(cmd, step.getStr("shown"), step.getStr("label"));
+}
+
+std::string engineFile(const Workspace& ws, const std::string& path) {
+    std::ifstream f(fs::path(ws.engineDir) / path, std::ios::binary);
+    if (!f) throw std::runtime_error(path + " not found in the engine directory");
+    return std::string(std::istreambuf_iterator<char>(f), {});
+}
+
+Json namesIn(const Workspace& ws, const std::string& folder) {
+    std::vector<std::string> names;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(fs::path(ws.engineDir) / folder, ec)) names.push_back(e.path().filename().string());
+    std::sort(names.begin(), names.end());
+    Json out = Json::array();
+    for (auto& name : names) out.push(Json::string(std::move(name)));
+    return out;
+}
+
+void save(Workspace& ws, const Json& step) {
+    Json next = ws.project.manifest;
+    const std::string key = step.getStr("save");
+    if (step["value"].isNull()) next.erase(key);
+    else next.set(key, step["value"]);
+    std::swap(next, ws.project.manifest);
+    std::string error;
+    if (ws.project.saveManifest(&error, step.getStr("history"))) return;
+    ws.project.manifest = std::move(next);
+    throw std::runtime_error(error);
+}
+
+void changeMap(Workspace& ws, const Json& step) {
+    ws.map.beginEdit();
+    ws.map.data.extra.set(step.getStr("map"), step["value"]);
+    ws.map.touched();
+}
+
+// Tells the windows what a step changed.
+void tell(Workspace& ws, const Json& step) {
+    const std::string note = step.getStr("note");
+    if (note.empty()) return;
+    Change change{step.has("save") || step.has("write") ? Change::Project : Change::Rules, 0, 0, -1, -1, -1, note};
+    if (step.getStr("kind") == "fx") change.kind = Change::Fx;
+    if (step.has("map")) {
+        const auto at = [&step](size_t i) { return int(step["cells"][i].integer()); };
+        change = {Change::Cells, at(0), at(1), at(2), at(3), -1, note};
+    }
+    ws.note(std::move(change));
+}
+
+// `params` lose the texts that stay here.
+Json around(Workspace& ws, const std::string& needs, Json& params, std::string& file) {
+    Json out = Json::object();
+    out.set("dir", Json::string(ws.project.dir));
+    const bool open = !ws.project.dir.empty(); // without a project the operations see none of the last one
+    std::istringstream words(needs);
+    for (std::string need; words >> need;) {
+        if (const bool bytes = need.starts_with("bytes:"); bytes || need.starts_with("held:")) {
+            const std::string name = need.substr(need.find(':') + 1);
+            if (!params[name].isString()) continue;
+            if (bytes) file = params.getStr(name);
+            params.set(name, Json::string(""));
+        } else if (need.starts_with("file:")) file = engineFile(ws, need.substr(5));
+        else if (need.starts_with("names:")) out.set(need, namesIn(ws, need.substr(6)));
+        else if (need == "map.size") out.set(need, Json::parse("[" + std::to_string(ws.map.data.w) + "," + std::to_string(ws.map.data.h) + "]"));
+        else if (need.starts_with("map.")) out.set(need, ws.map.data.extra[need.substr(4)]);
+        else if (!open || need == "simulation") continue;
+        else if (need.starts_with("text:")) out.set(need, projectAnswer(ws, "texts", Json::parse("[" + Json::string(need.substr(5)).dump(-1) + "]"))->items()[0]);
+        else if (need == "unsaved") out.set(need, Json::fromBool(ws.project.manifestDirty));
+        else if (need == "game.types") out.set(need, balanceTypes(ws));
+        else if (need == "game.armorTypes") out.set(need, balanceArmorTypes(ws));
+        else if (need.starts_with("rules.")) out.set(need, ws.project.rulesJson[need.substr(6)]);
+        else out.set(need, ws.project.manifest[need.substr(9)]); // "manifest."
+    }
+    return out;
+}
+
+Json make(Workspace& ws, const Json& step, const Json& params) {
+    const auto first = [&step](const char* kind) { return step[kind].items()[0].str(); };
+    const auto with = [&step](const char* kind) -> const Json& { return step[kind].items()[1]; };
+    if (step.has("tool")) return runPythonJsonTool(ws.engineDir, step.getStr("tool"), arguments(step["args"]));
+    if (step.has("call")) return ws.call(first("call"), with("call"));
+    if (step.has("port")) return runProjectPort(ws.engineDir, first("port"), with("port"));
+    if (step.has("plugins"))
+        return first("plugins") == "runtime" ? studioPluginRuntime() : manageStudioPlugins(ws.engineDir, first("plugins"), with("plugins").str());
+    if (step.has("background")) inBackground(ws, step.getStr("background"), step);
+    if (step.has("save")) save(ws, step);
+    if (step.has("write")) writeProjectText(ws, step.getStr("write"), step.has("from") ? params.getStr(step.getStr("from")) : step.getStr("text"));
+    if (step.has("publish")) publishProjectTexts(ws, step["publish"], step.getStr("lock"));
+    if (step.has("remove")) removeProjectFile(ws, step.getStr("remove"));
+    if (step.has("map")) changeMap(ws, step);
+    if (step.has("log")) ws.log("mcp", step.getStr("log"));
+    Json out = step["result"];
+    if (step.has("file")) out.set("text", Json::string(engineFile(ws, step.getStr("file"))));
+    if (step.has("read")) out.set("text", Json::string(readProjectText(ws, step.getStr("read"))));
+    return out;
+}
+
+} // namespace
+
+void registerFledgeOps(Workspace& ws, const char* group) {
+    for (auto& op : fledge::editorOps(group)) {
+        const auto run = [&ws, group = std::string(group), name = op.name, needs = op.needs](const Json& p) {
+            std::string file;
+            Json asked = p;
+            Json project = around(ws, needs, asked, file);
+            const std::string params = asked.dump(-1);
+            const auto next = [&] { return Json::parse(fledge::editorOpStep(group, name, params, project.dump(-1), file)); };
+            Json step = next(), got = Json::array();
+            for (; step.has("ask"); step = next()) {
+                const auto& ask = step["ask"].items();
+                got.push(find(ws, ask[0].str(), ask[1], p));
+                project.set("got", got);
+            }
+            Json out = make(ws, step, p);
+            tell(ws, step);
+            return out;
+        };
+        Workspace::Op made{std::move(op.name), std::move(op.about), Json::parse(op.schema), run, false};
+        if (op.needs.starts_with("simulation")) registerNativeSimulationCheck(ws, std::move(made));
+        else ws.registerOp(std::move(made));
+    }
+}
+
+} // namespace nemi::editor

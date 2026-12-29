@@ -7,3 +7,6 @@ nemi_fledge_test(pad_cursor apps/client/ClientGamepad.cpp apps/client/ClientGame
     engine/platform/gamepad/GamepadCommon.cpp engine/platform/gamepad/GamepadNone.cpp)
 target_link_libraries(nemi_fledge_pad_cursor_tests PRIVATE nemi_engine)
 nemi_fledge_test(place_rules)
+include(${NEMI_FLEDGE_ROOT}/demos/anatomy-fps-spas/fledge/Library.cmake)
+nemi_fledge_test(anatomy)
+target_link_libraries(nemi_fledge_anatomy_tests PRIVATE nemi_anatomy_fledge)

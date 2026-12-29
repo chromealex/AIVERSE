@@ -1,8 +1,8 @@
 // Generic bind-relative skeleton retargeting for compatible transform rigs.
 // This is not humanoid muscle/Avatar retargeting and does not solve IK.
 #pragma once
-#include "engine/fledge/Figures.h"
-#include "engine/fledge/PoseChange.h"
+#include "engine/animation/fledge/Figures.h"
+#include "engine/animation/fledge/PoseChange.h"
 #include <cmath>
 #include <algorithm>
 #include <limits>

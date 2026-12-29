@@ -1,5 +1,5 @@
 #include "apps/place/PlaceProtocol.h"
-#include "engine/fledge/Foresight.h"
+#include "engine/spatial/fledge/Foresight.h"
 #include "engine/net/replica/EcsEntities.h"
 #include <algorithm>
 #include <cmath>

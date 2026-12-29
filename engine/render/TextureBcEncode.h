@@ -1,5 +1,5 @@
 // Pictures packed in BC1, BC3, BC4 and BC5 for exported textures, their smaller levels and DDS files of them. The same input
-// gives the same bytes. In Fledge: engine/fledge/texture_pack.fdg, called by engine/fledge/TexturePack.cpp.
+// gives the same bytes. In Fledge: engine/fledge/texture_pack.fdg, called by engine/render/fledge/TexturePack.cpp.
 #pragma once
 #include "TextureCodec.h"
 #include <cstddef>

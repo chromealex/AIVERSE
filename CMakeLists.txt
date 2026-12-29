@@ -1491,7 +1491,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 endif()
 
 # VOCE speech synthesis (presentation only): text -> phonemes -> prosody -> closed-form harmonic + noise renderer.
-# The code is Fledge (engine/fledge/Speech.cpp).
+# The code is Fledge (engine/audio/fledge/Speech.cpp).
 add_library(nemi_speech INTERFACE)
 target_include_directories(nemi_speech INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_speech INTERFACE cxx_std_20)
@@ -2779,7 +2779,7 @@ if(NEMI_VULKAN)
         add_test(NAME vulkan_lod_fade COMMAND nemi_vulkan_lod_fade_tests)
         set_tests_properties(vulkan_lod_fade PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
         add_executable(nemi_vulkan_tests tests/render/vulkan_tests.cpp)
-        target_link_libraries(nemi_vulkan_tests PRIVATE nemi_gfx_vulkan)
+        target_link_libraries(nemi_vulkan_tests PRIVATE nemi_gfx_vulkan nemi_fx)
         add_test(NAME vulkan_backend COMMAND nemi_vulkan_tests)
         add_executable(nemi_fledge_gfx_vulkan_tests tests/fledge/gfx_vulkan.cpp)
         target_link_libraries(nemi_fledge_gfx_vulkan_tests PRIVATE nemi_gfx_vulkan)
@@ -2917,7 +2917,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux")
         tests/render/gl_state_cache_gpu.cpp
         engine/gfx/gl/GfxGL.cpp)
     target_include_directories(nemi_gl_state_cache_gpu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_gl_state_cache_gpu_tests PRIVATE EGL GLESv2)
+    target_link_libraries(nemi_gl_state_cache_gpu_tests PRIVATE nemi_fledge EGL GLESv2)
     target_compile_features(nemi_gl_state_cache_gpu_tests PRIVATE cxx_std_20)
     add_test(NAME gl_state_cache_gpu COMMAND nemi_gl_state_cache_gpu_tests)
     set_tests_properties(gl_state_cache_gpu PROPERTIES SKIP_RETURN_CODE 77 LABELS "GLES;GPU")
@@ -3470,9 +3470,9 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     # Editor core: project/map documents and the operation registry shared by the editor and nemimcp.
     add_library(nemi_editor_core STATIC apps/editor/core/MapDoc.cpp apps/editor/core/MapDocPlanet.cpp apps/editor/core/Workspace.cpp apps/editor/core/StudioPlayTools.cpp apps/editor/core/Net.cpp apps/editor/core/McpInstall.cpp apps/editor/core/Projects.cpp
-    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/NumberOps.cpp apps/editor/core/HapticsOps.cpp apps/editor/core/NeuralModelOps.cpp apps/editor/core/XrOps.cpp apps/editor/core/ShellCommand.cpp
-    apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/CampaignOps.cpp apps/editor/core/StrategicOps.cpp
-    apps/editor/core/ToolchainOps.cpp apps/editor/core/CloudBuildOps.cpp apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
+    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/NumberOps.cpp apps/editor/core/NeuralModelOps.cpp apps/editor/core/XrOps.cpp apps/editor/core/ShellCommand.cpp
+    apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/StrategicOps.cpp
+    apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
     target_link_libraries(nemi_editor_core PUBLIC nemi_game nemi_pack) # Studio history uses shared SHA-256
     target_link_libraries(nemi_editor_core PUBLIC nemi_editor_fledge)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/ProjectFileEdits.cpp apps/editor/core/ProjectHistoryPersistence.cpp apps/editor/core/MapHistoryPersistence.cpp)
@@ -3599,6 +3599,8 @@ if(NEMI_BUILD_TESTS AND NEMI_DESKTOP)
     set_tests_properties(pulse_source PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     target_sources(nemi_pulse_route_test PRIVATE engine/platform/PluginJson.cpp)
     target_link_libraries(nemi_pulse_route_test PRIVATE nemi_fledge)
+    target_link_libraries(nemi_pulse_client_test PRIVATE nemi_fledge)
+    target_link_libraries(nemi_pulse_recovery_test PRIVATE nemi_fledge)
     option(NEMI_PULSE_GPU_TESTS "Run opt-in PULSE offscreen device timing tests" OFF)
     if(NEMI_PULSE_GPU_TESTS AND NEMI_PLATFORM MATCHES "^(linux|macos)$")
         add_executable(nemi_pulse_gl_device tests/pulse/gl_device.cpp
@@ -3706,7 +3708,7 @@ add_library(nemi_gfx_cpu STATIC engine/gfx/cpu/fledge/CpuDevice.cpp)
 nemi_fledge_add_cpu(nemi_gfx_cpu)
 if(NEMI_BUILD_TESTS)   # ray tracing CPU contracts (instances, BLAS cache, masks, userId), no GPU
     add_executable(nemi_rt_scene_contract_tests tests/render/rt_scene_contract.cpp engine/render/RtScene.cpp)
-    target_link_libraries(nemi_rt_scene_contract_tests PRIVATE nemi_gfx_cpu)
+    target_link_libraries(nemi_rt_scene_contract_tests PRIVATE nemi_gfx_cpu nemi_fledge)
     add_test(NAME rt_scene_contract COMMAND nemi_rt_scene_contract_tests)
     set_tests_properties(rt_scene_contract PROPERTIES LABELS "Render")
 endif()
@@ -4188,7 +4190,6 @@ if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/RaidOps.cpp)   # extraction raids (agent-extraction)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/RouteOps.cpp)   # Bunker Wars routes / screen
     target_sources(nemi_editor_core PRIVATE apps/editor/core/RoadOps.cpp)    # spline roads (docs/roads.md)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/FogOps.cpp)     # fog presets / memory (docs/fog-of-war.md)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/WaterOps.cpp)   # water from splines (docs/water.md)
 endif()
 
@@ -4206,7 +4207,7 @@ if(NEMI_BUILD_TESTS)
     endif()
 endif()
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/FxOps.cpp apps/editor/core/FxTemplates.cpp apps/editor/core/SpectraGpuFileOps.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/FxOps.cpp apps/editor/core/SpectraGpuFileOps.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_game_fx)
 endif()
 
@@ -4541,7 +4542,7 @@ endif()
 
 # Project import (shared Python pipeline + editor/MCP bridge).
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/PortOps.cpp apps/editor/core/PackageOps.cpp
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/PortOps.cpp apps/editor/core/FledgeOps.cpp
         apps/editor/core/PackageTool.cpp)
 endif()
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
@@ -5641,6 +5642,7 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_building_structure_graph_tests tests/libraries/building_structure_graph_tests.cpp)
     target_compile_features(nemi_building_structure_graph_tests PRIVATE cxx_std_20)
     target_include_directories(nemi_building_structure_graph_tests PRIVATE ${PROJECT_SOURCE_DIR})
+    target_link_libraries(nemi_building_structure_graph_tests PRIVATE nemi_engine)
     add_test(NAME library_building_structure_graph COMMAND nemi_building_structure_graph_tests)
     add_executable(nemi_building_lift_authored_test tests/building_lift_authored.cpp)
     target_link_libraries(nemi_building_lift_authored_test PRIVATE nemi_engine)
@@ -6387,8 +6389,10 @@ endif()
 
 option(NEMI_BUILD_ANATOMY_FPS_DEMO "Build the interactive 3D SPAS-12 anatomy dismemberment FPS demo" OFF)
 if(NEMI_BUILD_ANATOMY_FPS_DEMO AND NEMI_DESKTOP)
-    add_executable(nemi_demo_anatomy_fps_spas demos/anatomy-fps-spas/main.cpp)
+    include(demos/anatomy-fps-spas/fledge/Library.cmake)
+    add_executable(nemi_demo_anatomy_fps_spas demos/anatomy-fps-spas/main.cpp demos/anatomy-fps-spas/Drawn.cpp)
     target_link_libraries(nemi_demo_anatomy_fps_spas PRIVATE
+        nemi_anatomy_fledge
         nemi_runtime
         nemi_audio
         NEMI::vivid_human
@@ -8785,6 +8789,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Shared GPU timing service: hardware-free deterministic fan-out test.
     add_executable(nemi_gpu_timing_router_test tests/gpu_timing_router_test.cpp)
     target_include_directories(nemi_gpu_timing_router_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_gpu_timing_router_test PRIVATE nemi_fledge)
     nemi_keep_test_asserts(nemi_gpu_timing_router_test)
     add_test(NAME gpu_timing_router COMMAND nemi_gpu_timing_router_test)
     # Sparse editor terrain is genre independent: click-to-create, shared
@@ -9518,6 +9523,8 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(spatium_structures44 spatium_structures45 spatium_structures47 spatium_queries44 spatium_queries45 PROPERTIES TIMEOUT 240)
     target_link_libraries(nemi_spatium_trees_lists_tests PRIVATE Threads::Threads)
     target_link_libraries(nemi_spatium_terraweave_tests PRIVATE nemi_fledge)
+    target_link_libraries(nemi_spatium_device_background_budget_tests PRIVATE nemi_fledge)
+    target_link_libraries(nemi_spatium_presentation_work_budget_tests PRIVATE nemi_fledge)
     target_link_libraries(nemi_spatium_caverns_tests PRIVATE nemi_fledge)
     target_link_libraries(nemi_spatium_structures44_tests PRIVATE nemi_fledge)
     target_link_libraries(nemi_spatium_structures45_tests PRIVATE nemi_fledge)
@@ -9762,7 +9769,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_executable(nemi_compute_gpu_vulkan tests/render/compute_gpu_vulkan.cpp engine/game/gen/GenNoise.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
         target_include_directories(nemi_compute_gpu_vulkan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_compute_gpu_vulkan PRIVATE cxx_std_20)
-        target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_gfx_vulkan)
+        target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_gfx_vulkan nemi_video nemi_fx)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_speech nemi_fledge)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_neural)
         target_compile_definitions(nemi_compute_gpu_vulkan PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")

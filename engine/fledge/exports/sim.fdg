@@ -5,6 +5,7 @@ use bearing
 use bignum/huge
 use boss_brain
 use boss_schedule
+use box_house
 use capture_face
 use capture_feet
 use capture_lift
@@ -28,6 +29,8 @@ use forecast
 use growth as absence
 use habits
 use heat
+use house_kit
+use house_told
 use json
 use lightning
 use lipsync
@@ -1950,7 +1953,7 @@ fn _fight(s: tactics_turns.Scene, units: [tactics_turns.TacticsFighter], speeds:
 @export(nemi_fdg_job_finish) fn job_finish(list: [work_items.WorkItem], worker: long) -> bool = work_items.finish(list, worker)
 @export(nemi_fdg_job_release) fn job_release(list: [work_items.WorkItem], worker: long) { work_items.release(list, worker) }
 
-// Settlements: settlement.fdg, settlement_bot.fdg, settlement_files.fdg and power_grid.fdg for engine/fledge/Colony.h.
+// Settlements: settlement.fdg, settlement_bot.fdg, settlement_files.fdg and power_grid.fdg for engine/toolkit/fledge/Colony.h.
 fn _laws(config: settlement.SettleConfig, rest: long, needs: [settlement.SettleNeed], restores, meals: [long], trades: [settlement.SettleTrade], recipes: [settlement.SettleRecipe], plans: [settlement.SettlePlan], gathers: [settlement.SettleGather], hauls: [settlement.SettleHaul], dangers: [settlement.SettleDanger], pairs: [long]) -> settlement.Laws {
 	return settlement.Laws { c: config, rest, needs, restores, meals, trades, recipes, plans, gathers, hauls, dangers, pairs }
 }
@@ -2131,3 +2134,21 @@ fn _town(folk: [settlement.SettleFolk], piles: [settlement.SettlePile], tickets:
 // With 1 digit if there is nothing.
 @export(nemi_fdg_prestige_gain) fn prestige_gain(source, threshold, scale: huge.Huge, root: int) -> huge.Huge = prestige.gain(source, threshold, scale, root)??huge.Huge { negative: false, digits: 1, exponent: 0 }
 @export(nemi_fdg_prestige_kept) fn prestige_kept(target: str, values, keeps: [str], from: [u64], count: u64, stays: [int]) -> int = prestige.kept(target, values, keeps, from, count, stays)
+
+// Houses, structures of games and bridges as boxes and meshes (box_house, house_told). `v` is memory of the caller that the vertices may use, `to` hears
+// about triangles and the numbers of the result (house_mesh).
+@export(nemi_fdg_house_fits) fn house_fits(n: [real.Fix], counts: [int]) -> bool = box_house.valid(box_house.rules(n, counts), real.Fix { raw: 65536 })
+@export(nemi_fdg_house_fits_float) fn house_fits_float(n: [real.Float], counts: [int]) -> bool = box_house.valid(box_house.rules(n, counts), real.Float { v: 1.0 })
+@export(nemi_fdg_house_plan) fn house_plan(n: [real.Fix], counts: [int], seed: long, at: [real.Fix], yaw: int) -> [real.Fix] = box_house.told(n, counts, seed, at, yaw)
+@export(nemi_fdg_house_plan_float) fn house_plan_float(n: [real.Float], counts: [int], seed: long, at: [real.Float], yaw: int) -> [real.Float] = box_house.told(n, counts, seed, at, yaw)
+@export(nemi_fdg_house_outside) fn house_outside(n: [real.Fix], counts: [int], seed: long, at: [real.Fix], yaw: int, look: [f64], names: str, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] = house_told.outside(n, counts, seed, at, yaw, look, names, v, to)
+@export(nemi_fdg_house_outside_float) fn house_outside_float(n: [real.Float], counts: [int], seed: long, at: [real.Float], yaw: int, look: [f64], names: str, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] = house_told.outside(n, counts, seed, at, yaw, look, names, v, to)
+@export(nemi_fdg_house_hull) fn house_hull(n: [f64], names, kind: str, seed: long, yaw: int, whole: bool, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] = house_told.hull(n, names, kind, seed, yaw, whole, v, to)
+@export(nemi_fdg_house_hull_levels) fn house_hull_levels(n: [f64], names, kind: str, seed: long, yaw: int, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] = house_told.hull_levels(n, names, kind, seed, yaw, v, to)
+@export(nemi_fdg_house_bridge) fn house_bridge(n: [f64], names: str, yaw: int, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] = house_told.bridge(n, names, yaw, v, to)
+@export(nemi_fdg_house_bridge_levels) fn house_bridge_levels(n: [f64], names: str, yaw: int, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] = house_told.bridge_levels(n, names, yaw, v, to)
+@export(nemi_fdg_house_rooms) fn house_rooms(n: [f64], names: str, yaw: int, lift, panels: bool, detail: int, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] = house_told.rooms(n, names, yaw, lift, panels, detail, v, to)
+@export(nemi_fdg_house_rooms_levels) fn house_rooms_levels(n: [f64], names: str, yaw: int, lift, panels: bool, anchors: int, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] = house_told.rooms_levels(n, names, yaw, lift, panels, anchors, v, to)
+@export(nemi_fdg_house_wrong) fn house_wrong(n: [f64], names: str) -> str = house_told.wrong(n, names)
+@export(nemi_fdg_house_graph) fn house_graph(n: [f64], names: str) -> [f64] = house_told.graph(n, names)
+@export(nemi_fdg_house_box) fn house_box(v: [house_kit.StyledVertex], i: [u32], base: int, x0, y0, z0, x1, y1, z1: f32, skip: int) -> int = house_told.box(v, i, base, x0, y0, z0, x1, y1, z1, skip)

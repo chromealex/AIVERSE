@@ -1,5 +1,5 @@
 #pragma once
-// A bot that keeps a settlement going with the commands of a player (planColony): engine/fledge/Colony.h. Its state is record kind 110 of
+// A bot that keeps a settlement going with the commands of a player (planColony): engine/toolkit/fledge/Colony.h. Its state is record kind 110 of
 // mechanics::save/load.
 #include "../mechanics/ColonyRunner.h"
 #include "engine/core/Hash.h"

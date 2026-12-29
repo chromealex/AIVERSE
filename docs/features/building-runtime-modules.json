@@ -40,7 +40,7 @@
     "engine/buildings/BuildingModuleTypes.h",
     "engine/buildings/BuildingWorldRuntime.h",
     "engine/toolkit/BuildingStructureGraph.h",
-    "engine/toolkit/archon/buildings/BuildingSolidDresser.h",
+    "engine/fledge/house_feature.fdg",
     "engine/toolkit/archon/buildings/FunctionalRecipeReader.h",
     "skills/catalog.json",
     "skills/world/nemi-building-modules/SKILL.md",

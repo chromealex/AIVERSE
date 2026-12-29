@@ -1,5 +1,5 @@
 // A settlement: people with needs, moods and hours of the day, their jobs, stockpiles, workshops and alarms, one tick at a time
-// (engine/fledge/Colony.h). All numbers are whole, so that every machine gets the same.
+// (engine/toolkit/fledge/Colony.h). All numbers are whole, so that every machine gets the same.
 
 const NEED_MOST: long = 100000
 const MOOD_MOST: long = 100000

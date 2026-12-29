@@ -1,0 +1,263 @@
+// Effects and sounds of fire, wind and tornadoes that a project has when it brings none of its own as fx/physis_NAME.json or as sounds with the
+// same names (engine/world/PhysisNatureCues.h, PhysisTornadoCues.h). Written with ' for the quotes of JSON. Flames, smoke and sparks have
+// externalForces, so that the wind bends them.
+//
+// GPU-TWIN: exempt. Text.
+
+// A flame of CC0 pictures standing on the ground, additive but not to white, with a low glow, cooling coals and sparks in the wind.
+fn _flame() -> [str] = [
+	"{",
+	"'emitters': [",
+	"{ 'texture': 'engine/fx/physis/flame_16x4.png', 'frames': [16, 4], 'fps': 0, 'startFrame': [0, 15],",
+	"'blend': 'additive', 'align': 'upright', 'aspect': [2, 2], 'pivot': [0, 0.5, 0],",
+	"'rate': 9, 'loop': true, 'prewarm': true, 'life': [0.7, 1.1], 'speed': [0.05, 0.25], 'spread': 6,",
+	"'shape': 'disc', 'radius': 0.75, 'size': [0.45, 0.75], 'sizeOverLife': [[0, 0.8], [0.25, 1], [1, 0.85]],",
+	"'externalForces': 0.25,",
+	"'color': [[0, '#ffffff00'], [0.12, '#ffe4c4c8'], [0.7, '#ffc08aa0'], [1, '#ff7a3000']],",
+	"'light': { 'color': '#ff9440', 'radius': 6, 'intensity': 1.2, 'ratio': 0.12, 'max': 24,",
+	"'useParticleColor': false, 'alphaAffectsIntensity': true } },",
+	"{ 'texture': 'builtin:soft', 'blend': 'additive', 'align': 'ground', 'rate': 2, 'loop': true, 'prewarm': true,",
+	"'life': [1.2, 1.6], 'speed': [0, 0], 'shape': 'disc', 'radius': 0.4, 'size': [1.6, 2.2],",
+	"'color': [[0, '#ff600000'], [0.3, '#ff6a2024'], [1, '#ff400000']] },",
+	"{ 'texture': 'builtin:soft', 'blend': 'additive', 'align': 'ground', 'rate': 2, 'loop': true,",
+	"'prewarm': true, 'shape': 'disc', 'radius': 0.62, 'offset': [0, 0.025, 0],",
+	"'speed': [0, 0], 'life': [1.4, 2.8], 'size': [0.055, 0.15], 'rotation': [0, 360],",
+	"'sizeOverLife': [[0, 0.45], [0.09, 1], [0.6, 0.78], [1, 0.25]],",
+	"'color': [[0, '#ffb34500'], [0.12, '#ffac45ce'], [0.42, '#ee481fa0'], [0.7, '#ff681888'], [1, '#70140000']],",
+	"'minQuality': 'medium' },",
+	"{ 'texture': 'builtin:spark', 'blend': 'additive', 'align': 'velocity', 'rate': 3, 'loop': true,",
+	"'life': [0.8, 1.6], 'speed': [1.5, 3.5], 'spread': 30, 'shape': 'disc', 'radius': 0.7,",
+	"'gravity': [0, -1.5, 0], 'drag': 0.6, 'stretch': 0.05, 'size': [0.03, 0.06],",
+	"'sizeOverLife': [[0, 0.4], [0.08, 1], [0.7, 0.7], [1, 0.1]],",
+	"'externalForces': 1, 'noise': { 'strength': 1.4, 'frequency': 1.2, 'scroll': 0.8 },",
+	"'color': [[0, '#ffe0a000'], [0.06, '#ffe0a0ff'], [0.6, '#ff7020c0'], [1, '#ff200000']], 'minQuality': 'medium' }",
+	"]",
+	"}"
+]
+
+fn _smoke() -> [str] = [
+	"{",
+	"'emitters': [",
+	"{ 'texture': 'engine/fx/physis/smoke_8x8.png', 'frames': [8, 8], 'fps': 0, 'startFrame': [0, 20],",
+	"'blend': 'alpha', 'align': 'camera', 'rate': 3, 'loop': true, 'prewarm': true,",
+	"'life': [4.5, 7.5], 'speed': [1.2, 2.2], 'spread': 10, 'shape': 'disc', 'radius': 1.0,",
+	"'gravity': [0, 0.35, 0], 'drag': 0.35, 'size': [1.6, 2.4], 'sizeOverLife': [[0, 0.5], [1, 3.4]],",
+	"'rotation': [0, 360], 'spin': [-12, 12], 'externalForces': 1,",
+	"'color': [[0, '#2a262200'], [0.15, '#2e2a26b0'], [0.6, '#4a4540a0'], [1, '#6e6a6400']] }",
+	"]",
+	"}"
+]
+
+// A scale of 1 is a core of one metre: a column about 14 of them high that widens upwards and moves with its particles.
+fn _tornado() -> [str] = [
+	"{",
+	"'emitters': [",
+	"{ 'texture': 'builtin:smoke', 'blend': 'alpha', 'align': 'camera', 'space': 'local', 'rate': 110, 'loop': true,",
+	"'prewarm': true, 'life': [1.8, 2.6], 'speed': [0, 0.1], 'shape': 'disc', 'radius': 0.35,",
+	"'size': [0.6, 1.0], 'sizeOverLife': [[0, 0.4], [0.3, 1], [1, 2.6]], 'rotation': [0, 360], 'spin': [-60, 60],",
+	"'velocityOverLife': { 'y': { 'curve': [[0, 4.5], [1, 6.5]] }, 'orbital': [0, 330, 0],",
+	"'radial': { 'curve': [[0, 0.02], [0.4, 0.4], [1, 2.0]] }, 'space': 'local' },",
+	"'noise': { 'strength': 0.25, 'frequency': 0.6, 'scroll': 0.8 },",
+	"'color': [[0, '#6b5d4c00'], [0.12, '#6b5d4cb0'], [0.7, '#7d7266a0'], [1, '#8a827800']] },",
+	"{ 'texture': 'builtin:smoke', 'blend': 'alpha', 'align': 'camera', 'space': 'local', 'rate': 45, 'loop': true,",
+	"'prewarm': true, 'life': [1.0, 1.8], 'speed': [0.8, 1.8], 'shape': 'ring', 'radius': 1.6, 'radial': 1,",
+	"'size': [1.2, 2.2], 'sizeOverLife': [[0, 0.6], [1, 2.0]], 'rotation': [0, 360],",
+	"'velocityOverLife': { 'y': 0.6, 'orbital': [0, 220, 0], 'space': 'local' },",
+	"'color': [[0, '#5a4a3800'], [0.2, '#5a4a38a0'], [1, '#6e604f00']] },",
+	"{ 'texture': 'builtin:soft', 'blend': 'alpha', 'align': 'camera', 'space': 'local', 'rate': 26, 'loop': true,",
+	"'prewarm': true, 'life': [1.6, 2.8], 'speed': [0, 0.3], 'shape': 'disc', 'radius': 1.0,",
+	"'size': [0.12, 0.3], 'rotation': [0, 360], 'spin': [-400, 400],",
+	"'velocityOverLife': { 'y': { 'curve': [[0, 3], [1, 7]] }, 'orbital': [0, 420, 0],",
+	"'radial': { 'curve': [[0, 0.3], [1, 1.8]] }, 'space': 'local' },",
+	"'color': [[0, '#241c14ff'], [0.85, '#2c2219ff'], [1, '#2c221900']], 'minQuality': 'medium' }",
+	"]",
+	"}"
+]
+
+// One dark tumbling piece with a short trail of dust.
+fn _tornado_debris() -> [str] = [
+	"{",
+	"'emitters': [",
+	"{ 'texture': 'builtin:soft', 'blend': 'alpha', 'align': 'camera', 'space': 'local', 'loop': true,",
+	"'rate': 4, 'maxParticles': 1, 'life': [0.6, 0.6], 'speed': [0, 0], 'size': [0.9, 1.1],",
+	"'rotation': [0, 360], 'spin': [-540, 540], 'color': [[0, '#2a2018ff'], [1, '#2a2018ff']] },",
+	"{ 'texture': 'builtin:smoke', 'blend': 'alpha', 'align': 'camera', 'rate': 10, 'loop': true,",
+	"'life': [0.5, 0.9], 'speed': [0, 0.3], 'size': [0.6, 1.0], 'sizeOverLife': [[0, 0.6], [1, 1.8]],",
+	"'color': [[0, '#6a5c4a80'], [1, '#6a5c4a00']], 'minQuality': 'medium' }",
+	"]",
+	"}"
+]
+
+// A whirl of fire: tongues along their spiral, a glowing core with the light, sparks thrown out and dark smoke above. Its alpha is the part of fire.
+fn _tornado_fire() -> [str] = [
+	"{",
+	"'emitters': [",
+	"{ 'texture': 'engine/fx/physis/flame_tall_16x4.png', 'frames': [16, 4], 'fps': 0, 'startFrame': [0, 15],",
+	"'blend': 'additive', 'align': 'velocity', 'aspect': [1.8, 1.8], 'space': 'local',",
+	"'rate': 120, 'loop': true, 'prewarm': true, 'life': [0.9, 1.4], 'speed': [0, 0.2],",
+	"'shape': 'disc', 'radius': 0.45, 'size': [0.42, 0.7], 'sizeOverLife': [[0, 0.6], [0.3, 1], [1, 0.55]],",
+	"'velocityOverLife': { 'y': { 'curve': [[0, 5], [1, 8]] }, 'orbital': [0, 380, 0],",
+	"'radial': { 'curve': [[0, 0.05], [0.5, 0.35], [1, 0.9]] }, 'space': 'local' },",
+	"'noise': { 'strength': 0.4, 'frequency': 0.9, 'scroll': 1.2 },",
+	"'color': [[0, '#ffffff00'], [0.1, '#ffe8ccb0'], [0.45, '#ffc89098'], [0.8, '#ff9a5a60'], [1, '#ff603000']] },",
+	"{ 'texture': 'engine/fx/physis/flame_16x4.png', 'frames': [16, 4], 'fps': 0, 'startFrame': [0, 15],",
+	"'blend': 'additive', 'align': 'upright', 'aspect': [2, 2], 'pivot': [0, 0.5, 0], 'space': 'local',",
+	"'rate': 26, 'loop': true, 'prewarm': true, 'life': [0.7, 1.1], 'speed': [0, 0.2],",
+	"'shape': 'ring', 'radius': 1.1, 'size': [0.5, 0.8],",
+	"'velocityOverLife': { 'y': 0.8, 'orbital': [0, 240, 0], 'space': 'local' },",
+	"'color': [[0, '#ffffff00'], [0.15, '#ffe0c0b0'], [1, '#ff703000']] },",
+	"{ 'texture': 'engine/fx/physis/fireball_8x8.png', 'frames': [8, 8], 'fps': 0, 'startFrame': [0, 30],",
+	"'blend': 'additive', 'align': 'camera', 'space': 'local', 'rate': 10, 'loop': true, 'prewarm': true,",
+	"'life': [0.8, 1.2], 'speed': [0, 0.1], 'shape': 'disc', 'radius': 0.3, 'size': [1.4, 2.0],",
+	"'velocityOverLife': { 'y': 2.5, 'orbital': [0, 200, 0], 'space': 'local' },",
+	"'color': [[0, '#ff905000'], [0.2, '#ff9a5a50'], [1, '#ff502000']],",
+	"'light': { 'color': '#ff8a3a', 'radius': 14, 'intensity': 2.0, 'ratio': 0.2, 'max': 4,",
+	"'useParticleColor': false, 'alphaAffectsIntensity': true } },",
+	"{ 'texture': 'builtin:spark', 'blend': 'additive', 'align': 'velocity', 'rate': 30, 'loop': true,",
+	"'life': [0.9, 1.8], 'speed': [4, 9], 'spread': 70, 'shape': 'disc', 'radius': 1.2,",
+	"'gravity': [0, -2.5, 0], 'drag': 0.5, 'stretch': 0.06, 'size': [0.04, 0.09],",
+	"'sizeOverLife': [[0, 0.5], [0.1, 1], [0.55, 0.75], [1, 0.1]], 'externalForces': 1,",
+	"'noise': { 'strength': 1.6, 'frequency': 1.3, 'scroll': 1.0 },",
+	"'color': [[0, '#fff0b0ff'], [0.5, '#ff8a2ae0'], [1, '#ff200000']], 'minQuality': 'medium' },",
+	"{ 'texture': 'engine/fx/physis/smoke_8x8.png', 'frames': [8, 8], 'fps': 0, 'startFrame': [0, 20],",
+	"'blend': 'alpha', 'align': 'camera', 'space': 'local', 'rate': 20, 'loop': true,",
+	"'prewarm': true, 'life': [2.5, 4.0], 'speed': [0, 0.2], 'shape': 'disc', 'radius': 1.2,",
+	"'size': [2.4, 3.6], 'sizeOverLife': [[0, 0.6], [1, 2.6]], 'rotation': [0, 360], 'spin': [-30, 30],",
+	"'velocityOverLife': { 'y': { 'curve': [[0, 6], [1, 4]] }, 'orbital': [0, 90, 0],",
+	"'radial': { 'curve': [[0, 0.2], [1, 1.6]] }, 'space': 'local' },",
+	"'color': [[0, '#1c181500'], [0.25, '#24201cc0'], [1, '#3a353000']], 'minQuality': 'medium' }",
+	"]",
+	"}"
+]
+
+// A column of water, the cascade at its foot and rings on the water.
+fn _tornado_spray() -> [str] = [
+	"{",
+	"'emitters': [",
+	"{ 'texture': 'builtin:smoke', 'blend': 'alpha', 'align': 'camera', 'space': 'local', 'rate': 100, 'loop': true,",
+	"'prewarm': true, 'life': [1.6, 2.4], 'speed': [0, 0.1], 'shape': 'disc', 'radius': 0.3,",
+	"'size': [0.5, 0.9], 'sizeOverLife': [[0, 0.4], [0.3, 1], [1, 2.0]], 'rotation': [0, 360], 'spin': [-60, 60],",
+	"'velocityOverLife': { 'y': { 'curve': [[0, 5], [1, 7]] }, 'orbital': [0, 340, 0],",
+	"'radial': { 'curve': [[0, 0.02], [0.4, 0.3], [1, 1.4]] }, 'space': 'local' },",
+	"'noise': { 'strength': 0.2, 'frequency': 0.6, 'scroll': 0.8 },",
+	"'color': [[0, '#dfe9f000'], [0.12, '#dfe9f0b8'], [0.7, '#c9d6dfa0'], [1, '#b8c6d000']] },",
+	"{ 'texture': 'builtin:smoke', 'blend': 'alpha', 'align': 'camera', 'space': 'local', 'rate': 70, 'loop': true,",
+	"'prewarm': true, 'life': [0.8, 1.4], 'speed': [2.5, 4.5], 'shape': 'ring', 'radius': 1.4, 'radial': 1,",
+	"'size': [0.9, 1.6], 'sizeOverLife': [[0, 0.5], [1, 2.2]], 'rotation': [0, 360], 'gravity': [0, -2.5, 0],",
+	"'velocityOverLife': { 'y': { 'curve': [[0, 2.5], [1, -1]] }, 'orbital': [0, 160, 0], 'space': 'local' },",
+	"'color': [[0, '#eef5fa00'], [0.15, '#eef5fad0'], [1, '#e0ebf200']] },",
+	"{ 'texture': 'builtin:ring', 'blend': 'alpha', 'align': 'ground', 'rate': 1.6, 'loop': true, 'prewarm': true,",
+	"'life': [2.2, 2.6], 'speed': [0, 0], 'size': [2.0, 2.4], 'sizeOverLife': [[0, 1], [1, 4.5]],",
+	"'color': [[0, '#ffffff00'], [0.15, '#f2f8ffa0'], [1, '#f2f8ff00']] }",
+	"]",
+	"}"
+]
+
+// One flying ember.
+fn _tornado_ember() -> [str] = [
+	"{",
+	"'emitters': [",
+	"{ 'texture': 'builtin:soft', 'blend': 'additive', 'align': 'camera', 'space': 'local', 'loop': true,",
+	"'rate': 8, 'maxParticles': 1, 'ringBuffer': true, 'life': [0.4, 0.4], 'speed': [0, 0], 'size': [0.22, 0.3],",
+	"'color': [[0, '#ffd080ff'], [0.5, '#ff8a30ff'], [1, '#ffd080ff']],",
+	"'light': { 'color': '#ff9040', 'radius': 2.5, 'intensity': 0.8, 'ratio': 1, 'max': 12,",
+	"'useParticleColor': false, 'alphaAffectsIntensity': true } },",
+	"{ 'texture': 'builtin:spark', 'blend': 'additive', 'align': 'velocity', 'rate': 14, 'loop': true,",
+	"'life': [0.2, 0.4], 'speed': [0, 0.4], 'size': [0.04, 0.07], 'stretch': 0.05,",
+	"'color': [[0, '#ffc070ff'], [1, '#ff400000']], 'minQuality': 'medium' }",
+	"]",
+	"}"
+]
+
+// Scoured ground.
+fn _tornado_scar() -> [str] = [
+	"{",
+	"'emitters': [",
+	"{ 'texture': 'builtin:soft', 'blend': 'alpha', 'align': 'ground', 'loop': true, 'prewarm': true,",
+	"'rate': 0.1, 'maxParticles': 1, 'ringBuffer': true, 'life': [60, 60], 'speed': [0, 0],",
+	"'size': [2.4, 2.4],",
+	"'color': [[0, '#3b2b1cff'], [1, '#3b2b1cff']] }",
+	"]",
+	"}"
+]
+
+fn _fire_loop() -> [str] = [
+	"{",
+	"'synth': [",
+	"{ 'wave': 'noise', 'freq': 220, 'duration': 2.4, 'attack': 0.0, 'release': 0.0, 'volume': 0.55, 'lowpass': 520 },",
+	"{ 'wave': 'noise', 'freq': 220, 'duration': 2.4, 'attack': 0.0, 'release': 0.0, 'volume': 0.22, 'lowpass': 3200 },",
+	"{ 'wave': 'triangle', 'freq': [62, 48], 'duration': 2.4, 'attack': 0.0, 'release': 0.0, 'volume': 0.12, 'vibrato': [3.1, 0.2] }",
+	"],",
+	"'loop': true, 'bus': 'ambient', 'volume': 0.9, 'maxInstances': 6, 'steal': 'quietest',",
+	"'minDistance': 6, 'maxDistance': 140, 'priority': 2",
+	"}"
+]
+
+fn _wind_loop() -> [str] = [
+	"{",
+	"'synth': [",
+	"{ 'wave': 'noise', 'freq': 220, 'duration': 3.0, 'attack': 0.0, 'release': 0.0, 'volume': 0.6, 'lowpass': 380 },",
+	"{ 'wave': 'noise', 'freq': 220, 'duration': 3.0, 'attack': 0.0, 'release': 0.0, 'volume': 0.18, 'lowpass': 1400, 'vibrato': [0.3, 0.4] }",
+	"],",
+	"'loop': true, 'bus': 'ambient', 'spatial': false, 'volume': 0.7, 'maxInstances': 1, 'priority': 1",
+	"}"
+]
+
+// A low roaring flame: rumble, crackle and a slow flutter.
+fn _firestorm_loop() -> [str] = [
+	"{",
+	"'synth': [",
+	"{ 'wave': 'noise', 'freq': 220, 'duration': 2.8, 'attack': 0.0, 'release': 0.0, 'volume': 0.8, 'lowpass': 520, 'vibrato': [3.1, 0.35] },",
+	"{ 'wave': 'noise', 'freq': 220, 'duration': 2.8, 'attack': 0.0, 'release': 0.0, 'volume': 0.28, 'lowpass': 2600, 'vibrato': [9.0, 0.6] },",
+	"{ 'wave': 'triangle', 'freq': [55, 47], 'duration': 2.8, 'attack': 0.0, 'release': 0.0, 'volume': 0.18, 'vibrato': [2.3, 0.3] }",
+	"],",
+	"'loop': true, 'bus': 'ambient', 'volume': 1.0, 'maxInstances': 2, 'steal': 'quietest',",
+	"'minDistance': 10, 'maxDistance': 240, 'priority': 3",
+	"}"
+]
+
+fn _tornado_loop() -> [str] = [
+	"{",
+	"'synth': [",
+	"{ 'wave': 'noise', 'freq': 220, 'duration': 3.2, 'attack': 0.0, 'release': 0.0, 'volume': 0.75, 'lowpass': 240 },",
+	"{ 'wave': 'noise', 'freq': 220, 'duration': 3.2, 'attack': 0.0, 'release': 0.0, 'volume': 0.3, 'lowpass': 900, 'vibrato': [0.45, 0.5] },",
+	"{ 'wave': 'triangle', 'freq': [38, 31], 'duration': 3.2, 'attack': 0.0, 'release': 0.0, 'volume': 0.22, 'vibrato': [1.7, 0.25] }",
+	"],",
+	"'loop': true, 'bus': 'ambient', 'volume': 1.0, 'maxInstances': 2, 'steal': 'quietest',",
+	"'minDistance': 12, 'maxDistance': 280, 'priority': 3",
+	"}"
+]
+
+fn _json(lines: [str]) -> str = replace(join(lines, "\n"), "'", "\"")
+fn effect(name: str) -> str {
+	let lines = match name {
+		"flame" => _flame(),
+		"smoke" => _smoke(),
+		"tornado" => _tornado(),
+		"tornado_debris" => _tornado_debris(),
+		"tornado_fire" => _tornado_fire(),
+		"tornado_spray" => _tornado_spray(),
+		"tornado_ember" => _tornado_ember(),
+		"tornado_scar" => _tornado_scar(),
+		_ => []
+	}
+	return _json(lines)
+}
+fn sound(name: str) -> str {
+	let lines = match name {
+		"fire_loop" => _fire_loop(),
+		"wind_loop" => _wind_loop(),
+		"firestorm_loop" => _firestorm_loop(),
+		"tornado_loop" => _tornado_loop(),
+		_ => []
+	}
+	return _json(lines)
+}
+
+test "looks are there" {
+	for n in ["flame", "smoke", "tornado", "tornado_debris", "tornado_fire", "tornado_spray", "tornado_ember", "tornado_scar"] {
+		assert starts_with(effect(n), "{")&&ends_with(effect(n), "}")&&contains(effect(n), "\"texture\"")
+	}
+	for n in ["fire_loop", "wind_loop", "tornado_loop", "firestorm_loop"] { assert contains(sound(n), "\"synth\"") }
+	assert effect("nothing")==""
+}

@@ -2,7 +2,7 @@
 // The source Animator/MotionWeave state is authoritative for the rendered pose;
 // visual LOD remapping must never drive the source animation World or physics.
 #pragma once
-#include "engine/fledge/PoseChange.h"
+#include "engine/animation/fledge/PoseChange.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
