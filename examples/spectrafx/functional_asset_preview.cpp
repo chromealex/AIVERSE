@@ -1,5 +1,5 @@
 // Standalone CPU render of the serialized asset/graph, not a native GPU capture.
-#include "engine/fx/SpectraFunctionalGraph.h"
+#include "engine/fx/SpectraVolumeGraph.h"
 #include "engine/fx/SpectraFunctionalGpuData.h"
 #include <fstream>
 #include <iostream>
@@ -12,7 +12,12 @@ int main(int argc,char** argv){
     const float t=std::atof(argv[2]);const int w=std::atoi(argv[4]),h=w;
     if(w<32||w>512)return 2;
     SceneFunctionalAsset asset;std::string error;const auto json=Json::parseFile(argv[1]);
-    const bool loaded=hasFunctionalGraph(json)?compileFunctionalGraph(json,Json::object(),asset,error):readFunctionalAsset(json,asset,error);
+    bool loaded=false;
+    if(nemi::spectra::volume::hasBranches(json)){
+        nemi::spectra::volume::PresentationGraph graph;std::vector<std::string> errors;
+        loaded=nemi::spectra::volume::compilePresentationGraph(json,Json::object(),graph,errors)&&graph.functionalVolume;
+        if(loaded)asset=graph.functionalAsset;else error=errors.empty()?"No functional output":errors.front();
+    }else loaded=readFunctionalAsset(json,asset,error);
     if(!loaded){std::cerr<<error<<'\n';return 3;}
     Field field;GpuProgram p;if(!field.compile(asset.definition)||!compileGpuProgramContinuous(asset.definition,t,asset.level,p)||!p.count)return 4;
     Lighting light;light.ambient={.10f,.11f,.14f};light.albedo=.7f;
