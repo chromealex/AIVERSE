@@ -27,5 +27,8 @@
   values, 0 differ. `StudioAuthoredLightsTests`, `StudioLightPreviewMathTests` and `runtime_vitals_test` passed by hand-made links.
 - `studio_nature`, `scan_cards`, `studio_objects`: old functions against new ones, wind 200,000, nature 200,000, scans 400,000, rows of objects
   200,000: 0 differ. Links 183,152: 11 differ, all for a component or field that stands twice in the same JSON object.
+- `studio_brush`, `studio_regions`, `studio_rules`, `studio_play`: the branches of the old `StudioSession.cpp` against the new ones in a stand-in
+  session, answers, errors and the whole map compared: brush 108,000, regions 180,000, rules 210,000, play changes 96,000: 0 differ. The old
+  readers of the actor config and `ws_.call` were stand-ins. NOT RUN: CTest, whole build, MSVC, macOS, web.
 
 Next: `StudioScene.cpp`, the rest of `StudioSession.cpp`.

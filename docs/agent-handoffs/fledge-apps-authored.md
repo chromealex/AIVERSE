@@ -164,4 +164,15 @@ Archives of `strata-cooked` hold the time of cooking and differ between two runs
 MCP tests liqua, strata_cook and the registry pass, `tests/fledge/editor_ops.cpp` too. Not run: Studio with its tests, `tests/strata_editor_test.cpp`,
 a build of the whole.
 
+## Stage 110: landscapes of TERRAWEAVE
+
+`terraweave_ops.fdg` (10 operations) in place of five C++ headers. `TerraWeaveOps.cpp` runs the generators and changes the heights of the map;
+`TerraWeaveRecipe.h` gives a checked recipe to them and to the previews of Studio. Caves (`TerraWeaveCavernsOps.h`) are still C++.
+A step of an operation can go on with the last step to undo ("stroke"), for a brush that is held down.
+
+Checked: 6,000 random calls plus 1,650 of a first round, old server against new, with the whole map after each fifth call and all files. The
+same but for what is meant: with two mistakes in one call another one may be named, and `terraweave_forest_set` counts a new revision of the
+map now, as every other change does. `tests/fledge/editor_ops.cpp` and `tests/terraweave_ops_test.cpp` pass.
+Not run: Studio with its tests, a build of the whole. `StudioScene.cpp` was not compiled here, only the two previews that it includes.
+
 Next step: saves of worlds, animation, numbers; materials after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
