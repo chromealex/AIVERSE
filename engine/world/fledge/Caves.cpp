@@ -1,6 +1,6 @@
 // Calls of cave_field.fdg, cave_mesh.fdg and cave_index.fdg for engine/world/TerraWeaveCaverns*.h, which say what the numbers are.
 #include "engine/fledge/Call.h"
-#include "engine/world/TerraWeaveCavernsNavigationData.h"
+#include "engine/world/TerraWeaveCavernsRaycast.h"
 #include <exception>
 
 namespace nemi::terraweave::caverns {
@@ -169,18 +169,6 @@ std::optional<CaveRayHit> raycastCaveSurface(const CaveVolumeSnapshot& snapshot,
 }
 std::optional<CaveRayHit> raycastCaveSurface(const CaveSnapshotSpatialIndex& indexed, CaveRayCm ray, int64_t maxDistanceCm, int64_t stepCm) {
     return rayOf(indexed.snapshot(), indexed.index(), ray, maxDistanceCm, stepCm);
-}
-
-static CaveBody bodyOf(const CaveAgentProfile& a) { return {.radius = a.radiusCm, .high = a.heightCm, .below = a.groundProbeCm, .step = a.sampleCm}; }
-CaveStand caveStand(const CaveSnapshotSpatialIndex& w, PointCm p, const CaveAgentProfile& agent) {
-    const ThreadMemory memory;
-    const int32_t bits = nemi_fdg_cave_stand(formOf(w.snapshot().settings), listOf(w.snapshot().entrances), listOf(w.snapshot().stamps), items(w.index()),
-                                             bodyOf(agent), pointOf(p));
-    return {(bits & 1) != 0, (bits & 2) != 0};
-}
-bool caveHasFloor(const CaveSnapshotSpatialIndex& w, PointCm p, const CaveAgentProfile& agent) {
-    const ThreadMemory memory;
-    return nemi_fdg_cave_floor(formOf(w.snapshot().settings), listOf(w.snapshot().entrances), listOf(w.snapshot().stamps), items(w.index()), bodyOf(agent), pointOf(p));
 }
 
 } // namespace nemi::terraweave::caverns

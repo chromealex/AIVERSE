@@ -1,0 +1,30 @@
+// The steps of a clip as wishes to the motor of a figure in the simulation (libraries/include/nemilib/animation/EcsRootMotionSystems.h). A step is
+// [x, y, z, part of a turn].
+// GPU-TWIN: exempt: one step for each figure, and the motor of the host decides about it.
+use real
+use space
+
+fn _size[T: real.Real](v: T) -> T = v<real.whole(v, 0) ? real.minus(v) : v
+
+// No step of more than 1000 metres or half a turn.
+fn possible[T: real.Real](steps: [T]) -> bool {
+	if len(steps)==0 { return false }
+	let far = real.whole(steps[0], 1000)
+	let half = real.ratio(steps[0], 1, 2)
+	for i in 0..len(steps)/4 {
+		if far<_size(steps[4*i])||far<_size(steps[4*i+1])||far<_size(steps[4*i+2])||half<_size(steps[4*i+3]) { return false }
+	}
+	return true
+}
+
+// A step of the clip for a figure that looks this way.
+fn wish[T: real.Real](v: space.Three[T], yaw: T) -> space.Three[T] {
+	let c = real.cosine(yaw)
+	let s = real.sine(yaw)
+	return space.Three { x: v.x*c+v.z*s, y: v.y, z: v.z*c-v.x*s }
+}
+
+// A motor may hold a figure back, never push it further than it wished.
+fn fair[T: real.Real](moved, wished: space.Three[T]) -> bool {
+	return !(space.dot(wished, wished)+real.ratio(moved.x, 1, 1000)<space.dot(moved, moved))
+}

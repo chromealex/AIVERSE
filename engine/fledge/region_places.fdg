@@ -1,0 +1,107 @@
+// Regions of EVOLVE as rectangles on the plane and on the ground of planets, and which way things in the water of a planet drift
+// (nemilib/world/{EvolveArea,EvolveSimulationLod,EvolveSurfaceRegions,EvolvePlanetNutrients}.h). Lengths of an area are centimetres.
+use cube_sphere
+use planet_sites
+use processes
+use real
+use space
+
+const FAR: long = 100000000
+const LEAST: long = 50
+const MOST: long = 50000 // half a side
+
+fn sound(x, z, half_x, half_z: long) -> bool = _side(x, half_x)&&_side(z, half_z)
+fn _side(at, half: long) -> bool = processes.near(at, FAR)&&half>=LEAST&&half<=MOST&&at-half>=-FAR&&at+half<=FAR
+
+fn _cell(at, size: long) -> long = at/size-(at%size<0 ? 1 : 0)
+
+// The place of a region, in cells, that is nearest to an observer, and the number of this observer; -1 if there is none. `box`: least x and
+// z, most x and z, which are outside. `observers`: x and z of each.
+fn nearest(box: [long], observers: [int], size: long, at: [int]) -> int {
+	if size<=0||len(observers)==0||box[0]>=box[2]||box[1]>=box[3]||box[0]<-FAR||box[1]<-FAR||box[2]>FAR||box[3]>FAR { return -1 }
+	let least_x = _cell(box[0], size)
+	let least_z = _cell(box[1], size)
+	let most_x = _cell(box[2]-1, size)
+	let most_z = _cell(box[3]-1, size)
+	var best = -1
+	var gap: long = 0
+	for k in 0..len(observers)/2 {
+		let x = long(observers[2*k])
+		let z = long(observers[2*k+1])
+		let near_x = min(max(x, least_x), most_x)
+		let near_z = min(max(z, least_z), most_z)
+		let d = max(abs(near_x-x), abs(near_z-z))
+		if best>=0&&d>=gap { continue }
+		best = k
+		gap = d
+		at[0] = int(near_x)
+		at[1] = int(near_z)
+		if d==0 { break }
+	}
+	return best
+}
+
+// How far east and south of a place another one lies along the ground. `frame`: up, east, south of the first. From one end of a planet to
+// the other the way goes east.
+fn offset[T: real.Real](frame, up: [T], radius: T, out: [T]) {
+	let zero = real.whole(radius, 0)
+	let a = planet_sites._way(frame, 0)
+	let b = planet_sites._way(up, 0)
+	let turns = cube_sphere.arc(a, b)
+	out[0] = zero
+	out[1] = zero
+	if turns==zero { return }
+	let far = turns*real.from_steps(radius, 411775)*radius
+	var way = planet_sites._unit(space.gap(b, space.scaled(a, space.dot(a, b))))
+	if space.dot(way, way)==zero { way = planet_sites._way(frame, 3) }
+	out[0] = space.dot(way, planet_sites._way(frame, 3))*far
+	out[1] = space.dot(way, planet_sites._way(frame, 6))*far
+}
+
+fn inside[T: real.Real](x, z: T, centre_x, centre_z, half_x, half_z: long) -> bool =
+	!(x<real.ratio(x, centre_x-half_x, 100))&&x<real.ratio(x, centre_x+half_x, 100)&&!(z<real.ratio(x, centre_z-half_z, 100))&&z<real.ratio(x, centre_z+half_z, 100)
+
+// The way to the place that lies `x` east and `z` south; false beyond half of the way around. East and south need not be square to each other.
+fn ground_way[T: real.Real](frame: [T], radius, x, z: T, out: [T]) -> bool {
+	let zero = real.whole(radius, 0)
+	if !(zero<radius) { return false }
+	let around = radius*real.from_steps(radius, 411775)
+	let half = real.part(around, 2)
+	if !(zero<around)||!(real.size(x)<half)||!(real.size(z)<half) { return false }
+	let up = planet_sites._way(frame, 0)
+	let east = planet_sites._way(frame, 3)
+	let south = planet_sites._way(frame, 6)
+	let d = space.dot(east, south)
+	let den = real.whole(radius, 1)-d*d
+	if den<real.ratio(radius, 1, 100) { return false }
+	let tangent = space.plus(space.scaled(east, (x-d*z)/den), space.scaled(south, (z-d*x)/den))
+	let far = planet_sites._size(tangent)
+	let turns = far/around
+	if !(turns<real.ratio(radius, 1, 2)) { return false }
+	let way = far==zero ? up : planet_sites._unit(space.plus(space.scaled(up, real.cosine(turns)), space.scaled(space.over(tangent, far), real.sine(turns))))
+	planet_sites._write(out, 0, way)
+	return true
+}
+
+// Which of the cells around a place the water carries things to, and how fast in centimetres; -1 for none. `ways` are the ways to these
+// cells, the cell with the smaller number wins of two. A cell below 0 is no way.
+fn drift[T: real.Real](up, flow: [T], cells: [int], ways: [T], speed: [long]) -> int {
+	let a = planet_sites._way(up, 0)
+	let f = planet_sites._way(flow, 0)
+	let zero = real.whole(a.x, 0)
+	var best = -1
+	var most = zero
+	for k in 0..len(cells) {
+		if cells[k]<0 { continue }
+		let gap = space.gap(planet_sites._way(ways, 3*k), a)
+		let flat = space.gap(gap, space.scaled(a, space.dot(gap, a)))
+		if !(zero<space.dot(flat, flat)) { continue }
+		let along = space.dot(f, planet_sites._unit(flat))
+		if most<along||along==most&&zero<along&&cells[k]<cells[best] {
+			most = along
+			best = k
+		}
+	}
+	speed[0] = processes.held(real.cut(real.times(most, 100)), 10000)
+	return best
+}

@@ -17,6 +17,7 @@
 // (steps 1-4). Both and the measuring are in engine/fledge/motion_director.fdg, the CPU reference of the GPU twin in GpuMotionEval.h (check: Tolerance, presentation data).
 #include "ClipBake.h"
 #include "MotionProvider.h"
+#include "engine/animation/fledge/Figures.h"
 #include <cmath>
 #include <optional>
 #include <set>
@@ -36,40 +37,12 @@ public:
         }
     }
     int find(const std::string& bone, const std::string& role = {}) const {
-        if (!bone.empty()) {
-            if (bone.find('/') != std::string::npos) {
-                for (size_t i = 0; i < model_.nodes.size(); ++i) if (pathOf(int(i)) == bone) return int(i);
-                return -1;
-            }
-            int hit = -1;
-            for (size_t i = 0; i < model_.nodes.size(); ++i)
-                if (model_.nodes[i].name == bone) { if (hit >= 0) return -2; hit = int(i); }   // -2: ambiguous
-            if (hit == -1) if (auto it = roles_.find(bone); it != roles_.end() && it->second != bone) return find(it->second);
-            return hit;
-        }
-        if (!role.empty()) {
-            auto it = roles_.find(role);
-            return it == roles_.end() ? -1 : find(it->second);
-        }
-        return -1;
+        if (!bone.empty()) return fledge::figureMeant(model_, roles_, bone);
+        const auto it = role.empty() ? roles_.end() : roles_.find(role);
+        return it == roles_.end() ? -1 : find(it->second);
     }
-    std::string roleOf(int node) const {
-        for (const auto& [role, path] : roles_) if (find(path) == node) return role;
-        return {};
-    }
+    std::string roleOf(int node) const { return fledge::figureRoleOf(model_, roles_, node); }
 private:
-    // "root/hips/spine" for a node; empty for unnamed or cyclic hierarchies (same spelling as GenericRetarget bonePath).
-    std::string pathOf(int node) const {
-        std::string path;
-        for (size_t visited = 0; node >= 0; ++visited) {
-            if (size_t(node) >= model_.nodes.size() || visited > model_.nodes.size()) return {};
-            const auto& n = model_.nodes[size_t(node)];
-            if (n.name.empty()) return {};
-            path = path.empty() ? n.name : n.name + "/" + path;
-            node = n.parent;
-        }
-        return path;
-    }
     const render::Model& model_;
     std::map<std::string, std::string> roles_;
 };

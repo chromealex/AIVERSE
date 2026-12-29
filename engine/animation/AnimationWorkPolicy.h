@@ -1,13 +1,11 @@
 // MotionWeave work-cost heuristics and deterministic chunk boundaries.
 // Only presentation work is scheduled; never modifies simulation state.
 #pragma once
-#include "engine/animation/fledge/PoseChange.h"
+#include "engine/animation/fledge/ClipRules.h"
 #include "engine/render/AnimationGraph.h"
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <vector>
 
 namespace nemi::lib::animation {
@@ -16,32 +14,16 @@ struct AnimationWorkHintComponent {
     bool mainThread=false; // host explicitly requires a serial callback lane
 };
 inline uint32_t estimateAnimationWork(const render::AnimationGraph& graph) {
-    const size_t bones=graph.model()?graph.model()->nodes.size():0;
-    uint64_t cost=1+bones/8;
+    std::vector<int> kinds;
+    std::vector<int64_t> inner;
     for(const auto& node:graph.nodes()) {
-        using K=render::AnimationGraph::Kind;
-        switch(node.kind) {
-            case K::Clip: cost+=3+bones/16;break;
-            case K::Blend:
-            case K::Additive: cost+=2+bones/32;break;
-            case K::TwoBoneIK: cost+=15;break;
-            case K::MotionMatching: cost+=24;break;
-            case K::Controller: cost+=12;break;
-            case K::Rig:
-            case K::Stack: cost+=25;break;
-            case K::Native: cost+=8;break;
-            case K::Subgraph:
-                cost+=node.subgraph?estimateAnimationWork(*node.subgraph):1;
-                break;
-            default:++cost;break;
-        }
+        kinds.push_back(int(node.kind));
+        inner.push_back(node.subgraph?estimateAnimationWork(*node.subgraph):1);
     }
-    return uint32_t(std::clamp<uint64_t>(cost,1,4096));
+    return uint32_t(fledge::animationWork(kinds,inner,graph.model()?graph.model()->nodes.size():0));
 }
 inline uint32_t scaledAnimationCost(uint32_t cost,float multiplier) {
-    const float m=std::isfinite(multiplier)?
-        std::clamp(multiplier,.25f,16.f):1.f;
-    return uint32_t(std::clamp<float>(std::ceil(float(cost)*m),1.f,65536.f));
+    return uint32_t(fledge::scaledWork(cost,multiplier));
 }
 struct AnimationWorkChunk {
     size_t begin=0,end=0;

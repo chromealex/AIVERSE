@@ -1,6 +1,7 @@
 // Fixed-point root-motion request + authoritative collision-motor adapter.
 // Use OFFLINE quantized samples. Never sample float AnimClip inside Simulation.
 #pragma once
+#include "engine/animation/fledge/ClipRules.h"
 #include "engine/core/FixedMath.h"
 #include "engine/sim/CommonComponents.h"
 #include "engine/sim/Simulation.h"
@@ -37,19 +38,16 @@ inline void io(Archive& a,RootMotionIntentComponent& t) {a(t.clipId,t.sequence,t
 inline void io(Archive& a,RootMotionStateComponent& t) {a(t.clipId,t.sequence,t.frame,t.finished);}
 inline void io(Archive& a,RootMotionResultComponent& t) {a(t.requested,t.actual,t.yaw,t.tick,t.valid,t.blocked);}
 inline bool validRootTrack(const RootMotionTrack& t,uint32_t rate) {
-    if (!t.id || t.rate!=rate || t.frames.empty() || t.frames.size()>65536) return false;
-    for (const auto& f:t.frames)
-        if (fxAbs(f.local.x)>1000_fx || fxAbs(f.local.y)>1000_fx ||
-            fxAbs(f.local.z)>1000_fx || fxAbs(f.yawTurns)>Real::fromRatio(1,2)) return false;
-    return true;
+    static_assert(sizeof(RootMotionFrame)==4*sizeof(Real));
+    return t.id && t.rate==rate && t.frames.size()<=65536 &&
+        fledge::motorStepsPossible(t.frames.empty()?nullptr:&t.frames[0].local.x,t.frames.size());
 }
 inline const RootMotionTrack* findRootTrack(const RootMotionTracksResource& lib,uint32_t id) {
     for (const auto& t:lib.clips) if (t.id==id)return &t;
     return nullptr;
 }
 inline Vec3 rotateRootMotion(Vec3 v,Real yaw) {
-    const Real c=fxCosTurns(yaw),s=fxSinTurns(yaw);
-    return {v.x*c+v.z*s,v.y,v.z*c-v.x*s};
+    return fledge::motorWish(v,yaw);
 }
 struct RootMotorResult { Vec3 translation{}; bool accepted=false; };
 // Function Motor(Vec3 desired)->RootMotorResult. Must be deterministic and
@@ -69,7 +67,7 @@ RootMotionResultComponent consumeRootMotion(const RootMotionTrack& clip,
     const Vec3 desired=rotateRootMotion(frame.local,transform.yaw);
     const RootMotorResult result=motor(desired);
     const bool safe=result.accepted &&
-        result.translation.lengthSq()<=desired.lengthSq()+Real::fromRatio(1,1000);
+        fledge::motorFair(result.translation,desired);
     output.valid=true;output.requested=desired;output.blocked=!safe;
     if (safe) {
         transform.prevPos=transform.pos;

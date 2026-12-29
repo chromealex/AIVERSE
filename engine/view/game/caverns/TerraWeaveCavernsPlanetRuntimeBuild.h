@@ -219,7 +219,7 @@ inline std::vector<CavePlanetNativeSlot> preparePlanetRuntimeVolume(CavePlanetBu
         all.insert(all.end(),tris.begin(),tris.end());
         CavePlanetNativeSlot slot;slot.id.region=region.id;slot.id.volume=key;
         slot.payload=prepareCavePlanetNativeTriangles(region.frame,tris,cells(region.id,key),
-            nativeRevision,rimChunkOrigin(key,span));out.push_back(std::move(slot));
+            nativeRevision,CavePlanetFrame::metres({key.x*span,key.y*span,key.z*span}));out.push_back(std::move(slot));
     }
     // No fabricated boundary caps: an open edge other than a certified
     // shaft mouth means the selected interior coverage is insufficient.

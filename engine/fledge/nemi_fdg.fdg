@@ -50,6 +50,7 @@ use exports/view_volumes as _view_volumes
 use exports/view_sprites as _view_sprites
 use exports/view_swipe as _view_swipe
 use exports/view_units as _view_units
+use exports/caves as _caves
 use exports/water as _water
 use exports/world as _world
 use fonts
