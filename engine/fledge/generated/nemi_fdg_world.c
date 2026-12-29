@@ -17725,8 +17725,10 @@ static inline int32_t f__face_of_real_Fix_(S_space2_Three__d9eed77c v0);
 static inline S_real_Fix f__along_real_Fix__cube_sphere(S_space2_Three__d9eed77c v0, S_cube_sphere__Point v1);
 #if __SIZEOF_POINTER__ == 8
 static inline int32_t f__between_real_Fix__cube_sphere(S_cube_sphere_CubeSphere__a7f0db20_2 * v0, S_real_Fix v1, S_real_Fix v2);
+static inline int32_t f__walked_real_Fix_(S_cube_sphere_CubeSphere__a7f0db20_2 * v0, int32_t v1, int32_t v2, int32_t v3);
 #else
 static inline int32_t f__between_real_Fix__cube_sphere(S_cube_sphere_CubeSphere__16699f13_2 * v0, S_real_Fix v1, S_real_Fix v2);
+static inline int32_t f__walked_real_Fix_(S_cube_sphere_CubeSphere__16699f13_2 * v0, int32_t v1, int32_t v2, int32_t v3);
 #endif
 static inline uint8_t f__is_far_real_Fix_(tn_arr * v0, S_real_Fix v1, S_real_Fix v2, S_real_Fix v3);
 static S_edge_set_Edges * f_edges_of_real_Fix_(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, int64_t v4);
@@ -19228,8 +19230,10 @@ static inline uint8_t f__is_same_real_Float_(tn_arr * v0, int32_t v1, S_real_Flo
 static void f__push3_real_Float_(tn_arr * v0, S_real_Float v1, S_real_Float v2, S_real_Float v3);
 #if __SIZEOF_POINTER__ == 8
 static inline int32_t f_cells_real_Float__cube_sphere(S_cube_sphere_CubeSphere__a7f0db20_3 * v0);
+static inline int32_t f__walked_real_Float_(S_cube_sphere_CubeSphere__a7f0db20_3 * v0, int32_t v1, int32_t v2, int32_t v3);
 #else
 static inline int32_t f_cells_real_Float__cube_sphere(S_cube_sphere_CubeSphere__16699f13_3 * v0);
+static inline int32_t f__walked_real_Float_(S_cube_sphere_CubeSphere__16699f13_3 * v0, int32_t v1, int32_t v2, int32_t v3);
 #endif
 static inline S_real_Fix f__square_real_Fix__traffic_net(S_real_Flat__8bf_n v0, S_real_Flat__8bf_n v1);
 static inline S_real_Float f__square_real_Float__traffic_net(S_real_Flat__5f2961e7 v0, S_real_Flat__5f2961e7 v1);
@@ -64479,7 +64483,7 @@ break;
 }
 }
 v3 = t_1;
-if (__builtin_expect(v3 == INT32_MIN, 0)) tn_panic(217, 15921578207, 0, 0);
+if (__builtin_expect(v3 == INT32_MIN, 0)) tn_panic(217, 15921578219, 0, 0);
 int32_t t_5 = v3 < 0 ? -v3 : v3;
 if ((t_5 <= v0)) {
 return v1;
@@ -64498,11 +64502,11 @@ break;
 }
 }
 v4 = t_6;
-if (__builtin_expect(v3 == INT32_MIN, 0)) tn_panic(217, 15921578209, 0, 0);
+if (__builtin_expect(v3 == INT32_MIN, 0)) tn_panic(217, 15921578221, 0, 0);
 int32_t t_8 = v3 < 0 ? -v3 : v3;
-int32_t t_9; if (__builtin_expect(__builtin_sub_overflow(t_8, v0, &t_9), 0)) tn_panic(217, 15921578209, 0, 0);
+int32_t t_9; if (__builtin_expect(__builtin_sub_overflow(t_8, v0, &t_9), 0)) tn_panic(217, 15921578221, 0, 0);
 v5 = t_9;
-int32_t t_10; if (__builtin_expect(__builtin_mul_overflow(2, v0, &t_10), 0)) tn_panic(217, 15921578210, 0, 0);
+int32_t t_10; if (__builtin_expect(__builtin_mul_overflow(2, v0, &t_10), 0)) tn_panic(217, 15921578222, 0, 0);
 if ((v5 >= t_10)) {
 return ((S_cube_sphere__Lattice){ .f0 = (-1), .f1 = 0, .f2 = 0 });
 }
@@ -64522,10 +64526,10 @@ break;
 }
 S_cube_sphere__Point t_14 = f__axis_cube_sphere(t_11, t_12);
 v6 = t_14;
-int32_t t_15; if (__builtin_expect(__builtin_mul_overflow(v4, v0, &t_15), 0)) tn_panic(217, 15921578212, 0, 0);
+int32_t t_15; if (__builtin_expect(__builtin_mul_overflow(v4, v0, &t_15), 0)) tn_panic(217, 15921578224, 0, 0);
 int32_t t_16 = v1.f0;
 S_cube_sphere__Point t_17 = f__axis_cube_sphere(t_16, 0);
-int32_t t_18; if (__builtin_expect(__builtin_sub_overflow(v0, v5, &t_18), 0)) tn_panic(217, 15921578212, 0, 0);
+int32_t t_18; if (__builtin_expect(__builtin_sub_overflow(v0, v5, &t_18), 0)) tn_panic(217, 15921578224, 0, 0);
 int32_t t_19 = v1.f0;
 int32_t t_20;
 uint8_t t_21 = v2;
@@ -64559,11 +64563,11 @@ break;
 S_cube_sphere__Point t_27 = f__sum_cube_sphere(v6, t_15, t_17, t_18, t_22, t_23);
 v7 = t_27;
 int32_t t_28 = v6.f0;
-int32_t t_29; if (__builtin_expect(__builtin_mul_overflow(t_28, v4, &t_29), 0)) tn_panic(217, 15921578213, 0, 0);
+int32_t t_29; if (__builtin_expect(__builtin_mul_overflow(t_28, v4, &t_29), 0)) tn_panic(217, 15921578225, 0, 0);
 int32_t t_30 = v6.f1;
-int32_t t_31; if (__builtin_expect(__builtin_mul_overflow(t_30, v4, &t_31), 0)) tn_panic(217, 15921578213, 0, 0);
+int32_t t_31; if (__builtin_expect(__builtin_mul_overflow(t_30, v4, &t_31), 0)) tn_panic(217, 15921578225, 0, 0);
 int32_t t_32 = v6.f2;
-int32_t t_33; if (__builtin_expect(__builtin_mul_overflow(t_32, v4, &t_33), 0)) tn_panic(217, 15921578213, 0, 0);
+int32_t t_33; if (__builtin_expect(__builtin_mul_overflow(t_32, v4, &t_33), 0)) tn_panic(217, 15921578225, 0, 0);
 int32_t t_34 = f__face_towards(((S_cube_sphere__Point){ .f0 = t_29, .f1 = t_31, .f2 = t_33 }));
 v8 = t_34;
 S_cube_sphere__Point t_35 = f__axis_cube_sphere(v8, 1);
@@ -257494,7 +257498,7 @@ t_4 = (v3 < t_5);
 }
 if (t_4) {
 int32_t t_6 = f_corner_id_real_Fix_(v0, v1, v2, v3);
-tn_arr * t_7 = tn_del_arr_new(0, 1, 4, 5126, 15921578219);
+tn_arr * t_7 = tn_del_arr_new(0, 1, 4, 5126, 15921578231);
 ((int32_t *)t_7->p)[0] = t_6;
 return t_7;
 }
@@ -257502,14 +257506,14 @@ int32_t t_8 = v0->f0;
 v4 = t_8;
 S_cube_sphere__Point t_9 = f__axis_cube_sphere(v1, 0);
 S_cube_sphere__Point t_10 = f__axis_cube_sphere(v1, 1);
-int32_t t_11; if (__builtin_expect(__builtin_mul_overflow(2, v2, &t_11), 0)) tn_panic(217, 15921578221, 0, 0);
-int32_t t_12; if (__builtin_expect(__builtin_sub_overflow(t_11, v4, &t_12), 0)) tn_panic(217, 15921578221, 0, 0);
+int32_t t_11; if (__builtin_expect(__builtin_mul_overflow(2, v2, &t_11), 0)) tn_panic(217, 15921578233, 0, 0);
+int32_t t_12; if (__builtin_expect(__builtin_sub_overflow(t_11, v4, &t_12), 0)) tn_panic(217, 15921578233, 0, 0);
 S_cube_sphere__Point t_13 = f__axis_cube_sphere(v1, 2);
-int32_t t_14; if (__builtin_expect(__builtin_mul_overflow(2, v3, &t_14), 0)) tn_panic(217, 15921578221, 0, 0);
-int32_t t_15; if (__builtin_expect(__builtin_sub_overflow(t_14, v4, &t_15), 0)) tn_panic(217, 15921578221, 0, 0);
+int32_t t_14; if (__builtin_expect(__builtin_mul_overflow(2, v3, &t_14), 0)) tn_panic(217, 15921578233, 0, 0);
+int32_t t_15; if (__builtin_expect(__builtin_sub_overflow(t_14, v4, &t_15), 0)) tn_panic(217, 15921578233, 0, 0);
 S_cube_sphere__Point t_16 = f__sum_cube_sphere(t_9, v4, t_10, t_12, t_13, t_15);
 v5 = t_16;
-tn_arr * t_17 = tn_del_arr_new(0, 0, 4, 5126, 15921578222);
+tn_arr * t_17 = tn_del_arr_new(0, 0, 4, 5126, 15921578234);
 v6 = t_17;
 {
 for (v7 = 0; v7 < 6; v7++) { 
@@ -257520,12 +257524,12 @@ continue;
 }
 S_cube_sphere__Point t_20 = f__axis_cube_sphere(v7, 1);
 int32_t t_21 = f__dot_cube_sphere(v5, t_20);
-int32_t t_22; if (__builtin_expect(__builtin_add_overflow(t_21, v4, &t_22), 0)) tn_panic(217, 15921578225, 0, 0);
+int32_t t_22; if (__builtin_expect(__builtin_add_overflow(t_21, v4, &t_22), 0)) tn_panic(217, 15921578237, 0, 0);
 S_cube_sphere__Point t_23 = f__axis_cube_sphere(v7, 2);
 int32_t t_24 = f__dot_cube_sphere(v5, t_23);
-int32_t t_25; if (__builtin_expect(__builtin_add_overflow(t_24, v4, &t_25), 0)) tn_panic(217, 15921578225, 0, 0);
+int32_t t_25; if (__builtin_expect(__builtin_add_overflow(t_24, v4, &t_25), 0)) tn_panic(217, 15921578237, 0, 0);
 int32_t t_26 = f_corner_id_real_Fix_(v0, v7, (t_22 / 2), (t_25 / 2));
-tn_del_alive(v6, 0, 15921578225);
+tn_del_alive(v6, 0, 15921578237);
 if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow(v6, 4);
 ((int32_t *)v6->p)[v6->len++] = t_26;
 }
@@ -257665,17 +257669,7 @@ static inline int32_t f_beside_real_Fix__cube_sphere(S_cube_sphere_CubeSphere__a
 #else
 static inline int32_t f_beside_real_Fix__cube_sphere(S_cube_sphere_CubeSphere__16699f13_2 * v0, int32_t v1, int32_t v2, int32_t v3) {
 #endif
-int32_t v4;
-S_cube_sphere_CubeCell v5;
-int32_t v6;
-int32_t v7;
-S_cube_sphere__Lattice v8;
-S_cube_sphere__Point v9;
-int32_t v10;
-int32_t v11;
-S_cube_sphere__Lattice v12;
-int32_t t_1 = v0->f0;
-v4 = t_1;
+int32_t t_1;
 uint8_t t_2 = (v1 < 0);
 if (!t_2) {
 int32_t t_3 = f_cells_real_Fix__cube_sphere(v0);
@@ -257683,150 +257677,32 @@ t_2 = (v1 >= t_3);
 }
 uint8_t t_4 = t_2;
 if (!t_4) {
-if (__builtin_expect(v2 == INT32_MIN, 0)) tn_panic(217, 15921578184, 0, 0);
+if (__builtin_expect(v2 == INT32_MIN, 0)) tn_panic(217, 15921578183, 0, 0);
 int32_t t_5 = v2 < 0 ? -v2 : v2;
-t_4 = (t_5 >= v4);
+int32_t t_6 = v0->f0;
+t_4 = (t_5 >= t_6);
 }
-uint8_t t_6 = t_4;
-if (!t_6) {
-if (__builtin_expect(v3 == INT32_MIN, 0)) tn_panic(217, 15921578184, 0, 0);
-int32_t t_7 = v3 < 0 ? -v3 : v3;
-t_6 = (t_7 >= v4);
+uint8_t t_7 = t_4;
+if (!t_7) {
+if (__builtin_expect(v3 == INT32_MIN, 0)) tn_panic(217, 15921578183, 0, 0);
+int32_t t_8 = v3 < 0 ? -v3 : v3;
+int32_t t_9 = v0->f0;
+t_7 = (t_8 >= t_9);
 }
-if (t_6) {
-return (-1);
-}
-S_cube_sphere_CubeCell t_8 = f_cell_of_real_Fix_(v0, v1);
-v5 = t_8;
-int32_t t_9 = v5.f1;
-int32_t t_10; if (__builtin_expect(__builtin_add_overflow(t_9, v2, &t_10), 0)) tn_panic(217, 15921578186, 0, 0);
-v6 = t_10;
-int32_t t_11 = v5.f2;
-int32_t t_12; if (__builtin_expect(__builtin_add_overflow(t_11, v3, &t_12), 0)) tn_panic(217, 15921578187, 0, 0);
-v7 = t_12;
-uint8_t t_13 = (v6 >= 0);
-if (t_13) {
-t_13 = (v7 >= 0);
-}
-uint8_t t_14 = t_13;
-if (t_14) {
-t_14 = (v6 < v4);
-}
-uint8_t t_15 = t_14;
-if (t_15) {
-t_15 = (v7 < v4);
-}
-if (t_15) {
-int32_t t_16 = v5.f0;
-int32_t t_17 = f_id_real_Fix_(v0, t_16, v6, v7);
-return t_17;
-}
-int32_t t_18 = v5.f0;
-int32_t t_19; if (__builtin_expect(__builtin_mul_overflow(2, v6, &t_19), 0)) tn_panic(217, 15921578189, 0, 0);
-int32_t t_20; if (__builtin_expect(__builtin_add_overflow(t_19, 1, &t_20), 0)) tn_panic(217, 15921578189, 0, 0);
-int32_t t_21; if (__builtin_expect(__builtin_sub_overflow(t_20, v4, &t_21), 0)) tn_panic(217, 15921578189, 0, 0);
-int32_t t_22 = v5.f2;
-int32_t t_23; if (__builtin_expect(__builtin_mul_overflow(2, t_22, &t_23), 0)) tn_panic(217, 15921578189, 0, 0);
-int32_t t_24; if (__builtin_expect(__builtin_add_overflow(t_23, 1, &t_24), 0)) tn_panic(217, 15921578189, 0, 0);
-int32_t t_25; if (__builtin_expect(__builtin_sub_overflow(t_24, v4, &t_25), 0)) tn_panic(217, 15921578189, 0, 0);
-S_cube_sphere__Lattice t_26 = f__folded_cube_sphere(v4, ((S_cube_sphere__Lattice){ .f0 = t_18, .f1 = t_21, .f2 = t_25 }), 1);
-v8 = t_26;
-int32_t t_27 = v8.f0;
-if ((t_27 < 0)) {
-return (-1);
-}
-int32_t t_28 = v5.f0;
-S_cube_sphere__Point t_29 = f__axis_cube_sphere(t_28, 2);
-v9 = t_29;
-int32_t t_30 = v8.f0;
-S_cube_sphere__Point t_31 = f__axis_cube_sphere(t_30, 1);
-int32_t t_32 = f__dot_cube_sphere(v9, t_31);
-v10 = t_32;
-int32_t t_33 = v8.f0;
-S_cube_sphere__Point t_34 = f__axis_cube_sphere(t_33, 2);
-int32_t t_35 = f__dot_cube_sphere(v9, t_34);
-v11 = t_35;
-uint8_t t_36 = (v10 == 0);
-if (t_36) {
-t_36 = (v11 == 0);
-}
-uint8_t t_37 = t_36;
-if (!t_37) {
-int32_t t_38;
-uint8_t t_39 = (v10 != 0);
-switch (t_39) {
+uint8_t t_10 = t_7;
+switch (t_10) {
 case INT64_C(1):
 {
-int32_t t_40 = v8.f2;
-if (__builtin_expect(t_40 == INT32_MIN, 0)) tn_panic(217, 15921578194, 0, 0);
-int32_t t_41 = t_40 < 0 ? -t_40 : t_40;
-t_38 = t_41;
+t_1 = (-1);
 break;
 }
 default: {
-int32_t t_42 = v8.f1;
-if (__builtin_expect(t_42 == INT32_MIN, 0)) tn_panic(217, 15921578194, 0, 0);
-int32_t t_43 = t_42 < 0 ? -t_42 : t_42;
-t_38 = t_43;
+int32_t t_11 = f__walked_real_Fix_(v0, v1, v2, v3);
+t_1 = t_11;
 break;
 }
 }
-t_37 = (t_38 > v4);
-}
-if (t_37) {
-return (-1);
-}
-int32_t t_44 = v8.f0;
-int32_t t_45 = v8.f1;
-int32_t t_46; if (__builtin_expect(__builtin_mul_overflow(2, v3, &t_46), 0)) tn_panic(217, 15921578195, 0, 0);
-int32_t t_47; if (__builtin_expect(__builtin_mul_overflow(t_46, v10, &t_47), 0)) tn_panic(217, 15921578195, 0, 0);
-int32_t t_48; if (__builtin_expect(__builtin_add_overflow(t_45, t_47, &t_48), 0)) tn_panic(217, 15921578195, 0, 0);
-int32_t t_49 = v8.f2;
-int32_t t_50;
-uint8_t t_51 = (v10 != 0);
-switch (t_51) {
-case INT64_C(1):
-{
-t_50 = 0;
-break;
-}
-default: {
-int32_t t_52; if (__builtin_expect(__builtin_mul_overflow(2, v3, &t_52), 0)) tn_panic(217, 15921578195, 0, 0);
-int32_t t_53; if (__builtin_expect(__builtin_mul_overflow(t_52, v11, &t_53), 0)) tn_panic(217, 15921578195, 0, 0);
-t_50 = t_53;
-break;
-}
-}
-int32_t t_54; if (__builtin_expect(__builtin_add_overflow(t_49, t_50, &t_54), 0)) tn_panic(217, 15921578195, 0, 0);
-S_cube_sphere__Lattice t_55 = f__folded_cube_sphere(v4, ((S_cube_sphere__Lattice){ .f0 = t_44, .f1 = t_48, .f2 = t_54 }), (v10 != 0));
-v12 = t_55;
-int32_t t_56 = v12.f0;
-uint8_t t_57 = (t_56 < 0);
-if (!t_57) {
-int32_t t_58 = v12.f1;
-if (__builtin_expect(t_58 == INT32_MIN, 0)) tn_panic(217, 15921578196, 0, 0);
-int32_t t_59 = t_58 < 0 ? -t_58 : t_58;
-t_57 = (t_59 > v4);
-}
-uint8_t t_60 = t_57;
-if (!t_60) {
-int32_t t_61 = v12.f2;
-if (__builtin_expect(t_61 == INT32_MIN, 0)) tn_panic(217, 15921578196, 0, 0);
-int32_t t_62 = t_61 < 0 ? -t_61 : t_61;
-t_60 = (t_62 > v4);
-}
-if (t_60) {
-return (-1);
-}
-int32_t t_63 = v12.f0;
-int32_t t_64 = v12.f1;
-int32_t t_65; if (__builtin_expect(__builtin_add_overflow(t_64, v4, &t_65), 0)) tn_panic(217, 15921578197, 0, 0);
-int32_t t_66 = (t_65 - 1);
-int32_t t_67 = v12.f2;
-int32_t t_68; if (__builtin_expect(__builtin_add_overflow(t_67, v4, &t_68), 0)) tn_panic(217, 15921578197, 0, 0);
-int32_t t_69 = (t_68 - 1);
-int32_t t_70 = f_id_real_Fix_(v0, t_63, (t_66 / 2), (t_69 / 2));
-return t_70;
+return t_1;
 }
 static inline S_space2_Three__d9eed77c f__up_real_Fix__body_walk(S_real_Fix v0) {
 S_real_Fix t_1 = f_whole_real(v0, INT64_C(0));
@@ -266587,7 +266463,7 @@ t_4 = (v3 < t_5);
 }
 if (t_4) {
 int32_t t_6 = f_corner_id_real_Float_(v0, v1, v2, v3);
-tn_arr * t_7 = tn_del_arr_new(0, 1, 4, 5126, 15921578219);
+tn_arr * t_7 = tn_del_arr_new(0, 1, 4, 5126, 15921578231);
 ((int32_t *)t_7->p)[0] = t_6;
 return t_7;
 }
@@ -266595,14 +266471,14 @@ int32_t t_8 = v0->f0;
 v4 = t_8;
 S_cube_sphere__Point t_9 = f__axis_cube_sphere(v1, 0);
 S_cube_sphere__Point t_10 = f__axis_cube_sphere(v1, 1);
-int32_t t_11; if (__builtin_expect(__builtin_mul_overflow(2, v2, &t_11), 0)) tn_panic(217, 15921578221, 0, 0);
-int32_t t_12; if (__builtin_expect(__builtin_sub_overflow(t_11, v4, &t_12), 0)) tn_panic(217, 15921578221, 0, 0);
+int32_t t_11; if (__builtin_expect(__builtin_mul_overflow(2, v2, &t_11), 0)) tn_panic(217, 15921578233, 0, 0);
+int32_t t_12; if (__builtin_expect(__builtin_sub_overflow(t_11, v4, &t_12), 0)) tn_panic(217, 15921578233, 0, 0);
 S_cube_sphere__Point t_13 = f__axis_cube_sphere(v1, 2);
-int32_t t_14; if (__builtin_expect(__builtin_mul_overflow(2, v3, &t_14), 0)) tn_panic(217, 15921578221, 0, 0);
-int32_t t_15; if (__builtin_expect(__builtin_sub_overflow(t_14, v4, &t_15), 0)) tn_panic(217, 15921578221, 0, 0);
+int32_t t_14; if (__builtin_expect(__builtin_mul_overflow(2, v3, &t_14), 0)) tn_panic(217, 15921578233, 0, 0);
+int32_t t_15; if (__builtin_expect(__builtin_sub_overflow(t_14, v4, &t_15), 0)) tn_panic(217, 15921578233, 0, 0);
 S_cube_sphere__Point t_16 = f__sum_cube_sphere(t_9, v4, t_10, t_12, t_13, t_15);
 v5 = t_16;
-tn_arr * t_17 = tn_del_arr_new(0, 0, 4, 5126, 15921578222);
+tn_arr * t_17 = tn_del_arr_new(0, 0, 4, 5126, 15921578234);
 v6 = t_17;
 {
 for (v7 = 0; v7 < 6; v7++) { 
@@ -266613,12 +266489,12 @@ continue;
 }
 S_cube_sphere__Point t_20 = f__axis_cube_sphere(v7, 1);
 int32_t t_21 = f__dot_cube_sphere(v5, t_20);
-int32_t t_22; if (__builtin_expect(__builtin_add_overflow(t_21, v4, &t_22), 0)) tn_panic(217, 15921578225, 0, 0);
+int32_t t_22; if (__builtin_expect(__builtin_add_overflow(t_21, v4, &t_22), 0)) tn_panic(217, 15921578237, 0, 0);
 S_cube_sphere__Point t_23 = f__axis_cube_sphere(v7, 2);
 int32_t t_24 = f__dot_cube_sphere(v5, t_23);
-int32_t t_25; if (__builtin_expect(__builtin_add_overflow(t_24, v4, &t_25), 0)) tn_panic(217, 15921578225, 0, 0);
+int32_t t_25; if (__builtin_expect(__builtin_add_overflow(t_24, v4, &t_25), 0)) tn_panic(217, 15921578237, 0, 0);
 int32_t t_26 = f_corner_id_real_Float_(v0, v7, (t_22 / 2), (t_25 / 2));
-tn_del_alive(v6, 0, 15921578225);
+tn_del_alive(v6, 0, 15921578237);
 if (__builtin_expect(v6->len == v6->cap, 0)) tn_grow(v6, 4);
 ((int32_t *)v6->p)[v6->len++] = t_26;
 }
@@ -357631,6 +357507,154 @@ v4 = v6;
 
 return v4;
 }
+#if __SIZEOF_POINTER__ == 8
+static inline int32_t f__walked_real_Fix_(S_cube_sphere_CubeSphere__a7f0db20_2 * v0, int32_t v1, int32_t v2, int32_t v3) {
+#else
+static inline int32_t f__walked_real_Fix_(S_cube_sphere_CubeSphere__16699f13_2 * v0, int32_t v1, int32_t v2, int32_t v3) {
+#endif
+int32_t v4;
+S_cube_sphere_CubeCell v5;
+int32_t v6;
+int32_t v7;
+S_cube_sphere__Lattice v8;
+S_cube_sphere__Point v9;
+int32_t v10;
+int32_t v11;
+S_cube_sphere__Lattice v12;
+int32_t t_1 = v0->f0;
+v4 = t_1;
+S_cube_sphere_CubeCell t_2 = f_cell_of_real_Fix_(v0, v1);
+v5 = t_2;
+int32_t t_3 = v5.f1;
+int32_t t_4; if (__builtin_expect(__builtin_add_overflow(t_3, v2, &t_4), 0)) tn_panic(217, 15921578198, 0, 0);
+v6 = t_4;
+int32_t t_5 = v5.f2;
+int32_t t_6; if (__builtin_expect(__builtin_add_overflow(t_5, v3, &t_6), 0)) tn_panic(217, 15921578199, 0, 0);
+v7 = t_6;
+uint8_t t_7 = (v6 >= 0);
+if (t_7) {
+t_7 = (v7 >= 0);
+}
+uint8_t t_8 = t_7;
+if (t_8) {
+t_8 = (v6 < v4);
+}
+uint8_t t_9 = t_8;
+if (t_9) {
+t_9 = (v7 < v4);
+}
+if (t_9) {
+int32_t t_10 = v5.f0;
+int32_t t_11 = f_id_real_Fix_(v0, t_10, v6, v7);
+return t_11;
+}
+int32_t t_12 = v5.f0;
+int32_t t_13; if (__builtin_expect(__builtin_mul_overflow(2, v6, &t_13), 0)) tn_panic(217, 15921578201, 0, 0);
+int32_t t_14; if (__builtin_expect(__builtin_add_overflow(t_13, 1, &t_14), 0)) tn_panic(217, 15921578201, 0, 0);
+int32_t t_15; if (__builtin_expect(__builtin_sub_overflow(t_14, v4, &t_15), 0)) tn_panic(217, 15921578201, 0, 0);
+int32_t t_16 = v5.f2;
+int32_t t_17; if (__builtin_expect(__builtin_mul_overflow(2, t_16, &t_17), 0)) tn_panic(217, 15921578201, 0, 0);
+int32_t t_18; if (__builtin_expect(__builtin_add_overflow(t_17, 1, &t_18), 0)) tn_panic(217, 15921578201, 0, 0);
+int32_t t_19; if (__builtin_expect(__builtin_sub_overflow(t_18, v4, &t_19), 0)) tn_panic(217, 15921578201, 0, 0);
+S_cube_sphere__Lattice t_20 = f__folded_cube_sphere(v4, ((S_cube_sphere__Lattice){ .f0 = t_12, .f1 = t_15, .f2 = t_19 }), 1);
+v8 = t_20;
+int32_t t_21 = v8.f0;
+if ((t_21 < 0)) {
+return (-1);
+}
+int32_t t_22 = v5.f0;
+S_cube_sphere__Point t_23 = f__axis_cube_sphere(t_22, 2);
+v9 = t_23;
+int32_t t_24 = v8.f0;
+S_cube_sphere__Point t_25 = f__axis_cube_sphere(t_24, 1);
+int32_t t_26 = f__dot_cube_sphere(v9, t_25);
+v10 = t_26;
+int32_t t_27 = v8.f0;
+S_cube_sphere__Point t_28 = f__axis_cube_sphere(t_27, 2);
+int32_t t_29 = f__dot_cube_sphere(v9, t_28);
+v11 = t_29;
+uint8_t t_30 = (v10 == 0);
+if (t_30) {
+t_30 = (v11 == 0);
+}
+uint8_t t_31 = t_30;
+if (!t_31) {
+int32_t t_32;
+uint8_t t_33 = (v10 != 0);
+switch (t_33) {
+case INT64_C(1):
+{
+int32_t t_34 = v8.f2;
+if (__builtin_expect(t_34 == INT32_MIN, 0)) tn_panic(217, 15921578206, 0, 0);
+int32_t t_35 = t_34 < 0 ? -t_34 : t_34;
+t_32 = t_35;
+break;
+}
+default: {
+int32_t t_36 = v8.f1;
+if (__builtin_expect(t_36 == INT32_MIN, 0)) tn_panic(217, 15921578206, 0, 0);
+int32_t t_37 = t_36 < 0 ? -t_36 : t_36;
+t_32 = t_37;
+break;
+}
+}
+t_31 = (t_32 > v4);
+}
+if (t_31) {
+return (-1);
+}
+int32_t t_38 = v8.f0;
+int32_t t_39 = v8.f1;
+int32_t t_40; if (__builtin_expect(__builtin_mul_overflow(2, v3, &t_40), 0)) tn_panic(217, 15921578207, 0, 0);
+int32_t t_41; if (__builtin_expect(__builtin_mul_overflow(t_40, v10, &t_41), 0)) tn_panic(217, 15921578207, 0, 0);
+int32_t t_42; if (__builtin_expect(__builtin_add_overflow(t_39, t_41, &t_42), 0)) tn_panic(217, 15921578207, 0, 0);
+int32_t t_43 = v8.f2;
+int32_t t_44;
+uint8_t t_45 = (v10 != 0);
+switch (t_45) {
+case INT64_C(1):
+{
+t_44 = 0;
+break;
+}
+default: {
+int32_t t_46; if (__builtin_expect(__builtin_mul_overflow(2, v3, &t_46), 0)) tn_panic(217, 15921578207, 0, 0);
+int32_t t_47; if (__builtin_expect(__builtin_mul_overflow(t_46, v11, &t_47), 0)) tn_panic(217, 15921578207, 0, 0);
+t_44 = t_47;
+break;
+}
+}
+int32_t t_48; if (__builtin_expect(__builtin_add_overflow(t_43, t_44, &t_48), 0)) tn_panic(217, 15921578207, 0, 0);
+S_cube_sphere__Lattice t_49 = f__folded_cube_sphere(v4, ((S_cube_sphere__Lattice){ .f0 = t_38, .f1 = t_42, .f2 = t_48 }), (v10 != 0));
+v12 = t_49;
+int32_t t_50 = v12.f0;
+uint8_t t_51 = (t_50 < 0);
+if (!t_51) {
+int32_t t_52 = v12.f1;
+if (__builtin_expect(t_52 == INT32_MIN, 0)) tn_panic(217, 15921578208, 0, 0);
+int32_t t_53 = t_52 < 0 ? -t_52 : t_52;
+t_51 = (t_53 > v4);
+}
+uint8_t t_54 = t_51;
+if (!t_54) {
+int32_t t_55 = v12.f2;
+if (__builtin_expect(t_55 == INT32_MIN, 0)) tn_panic(217, 15921578208, 0, 0);
+int32_t t_56 = t_55 < 0 ? -t_55 : t_55;
+t_54 = (t_56 > v4);
+}
+if (t_54) {
+return (-1);
+}
+int32_t t_57 = v12.f0;
+int32_t t_58 = v12.f1;
+int32_t t_59; if (__builtin_expect(__builtin_add_overflow(t_58, v4, &t_59), 0)) tn_panic(217, 15921578209, 0, 0);
+int32_t t_60; if (__builtin_expect(__builtin_sub_overflow(t_59, 1, &t_60), 0)) tn_panic(217, 15921578209, 0, 0);
+int32_t t_61 = v12.f2;
+int32_t t_62; if (__builtin_expect(__builtin_add_overflow(t_61, v4, &t_62), 0)) tn_panic(217, 15921578209, 0, 0);
+int32_t t_63; if (__builtin_expect(__builtin_sub_overflow(t_62, 1, &t_63), 0)) tn_panic(217, 15921578209, 0, 0);
+int32_t t_64 = f_id_real_Fix_(v0, t_57, (t_60 / 2), (t_63 / 2));
+return t_64;
+}
 static inline uint8_t f__is_far_real_Fix_(tn_arr * v0, S_real_Fix v1, S_real_Fix v2, S_real_Fix v3) {
 int64_t t_1 = (int64_t)12;
 if (__builtin_expect((uint64_t)t_1 >= (uint64_t)v0->len, 0)) tn_panic(1, 17263755280, t_1, v0->len);
@@ -367223,17 +367247,7 @@ static inline int32_t f_beside_real_Float__cube_sphere(S_cube_sphere_CubeSphere_
 #else
 static inline int32_t f_beside_real_Float__cube_sphere(S_cube_sphere_CubeSphere__16699f13_3 * v0, int32_t v1, int32_t v2, int32_t v3) {
 #endif
-int32_t v4;
-S_cube_sphere_CubeCell v5;
-int32_t v6;
-int32_t v7;
-S_cube_sphere__Lattice v8;
-S_cube_sphere__Point v9;
-int32_t v10;
-int32_t v11;
-S_cube_sphere__Lattice v12;
-int32_t t_1 = v0->f0;
-v4 = t_1;
+int32_t t_1;
 uint8_t t_2 = (v1 < 0);
 if (!t_2) {
 int32_t t_3 = f_cells_real_Float__cube_sphere(v0);
@@ -367241,150 +367255,32 @@ t_2 = (v1 >= t_3);
 }
 uint8_t t_4 = t_2;
 if (!t_4) {
-if (__builtin_expect(v2 == INT32_MIN, 0)) tn_panic(217, 15921578184, 0, 0);
+if (__builtin_expect(v2 == INT32_MIN, 0)) tn_panic(217, 15921578183, 0, 0);
 int32_t t_5 = v2 < 0 ? -v2 : v2;
-t_4 = (t_5 >= v4);
+int32_t t_6 = v0->f0;
+t_4 = (t_5 >= t_6);
 }
-uint8_t t_6 = t_4;
-if (!t_6) {
-if (__builtin_expect(v3 == INT32_MIN, 0)) tn_panic(217, 15921578184, 0, 0);
-int32_t t_7 = v3 < 0 ? -v3 : v3;
-t_6 = (t_7 >= v4);
+uint8_t t_7 = t_4;
+if (!t_7) {
+if (__builtin_expect(v3 == INT32_MIN, 0)) tn_panic(217, 15921578183, 0, 0);
+int32_t t_8 = v3 < 0 ? -v3 : v3;
+int32_t t_9 = v0->f0;
+t_7 = (t_8 >= t_9);
 }
-if (t_6) {
-return (-1);
-}
-S_cube_sphere_CubeCell t_8 = f_cell_of_real_Float_(v0, v1);
-v5 = t_8;
-int32_t t_9 = v5.f1;
-int32_t t_10; if (__builtin_expect(__builtin_add_overflow(t_9, v2, &t_10), 0)) tn_panic(217, 15921578186, 0, 0);
-v6 = t_10;
-int32_t t_11 = v5.f2;
-int32_t t_12; if (__builtin_expect(__builtin_add_overflow(t_11, v3, &t_12), 0)) tn_panic(217, 15921578187, 0, 0);
-v7 = t_12;
-uint8_t t_13 = (v6 >= 0);
-if (t_13) {
-t_13 = (v7 >= 0);
-}
-uint8_t t_14 = t_13;
-if (t_14) {
-t_14 = (v6 < v4);
-}
-uint8_t t_15 = t_14;
-if (t_15) {
-t_15 = (v7 < v4);
-}
-if (t_15) {
-int32_t t_16 = v5.f0;
-int32_t t_17 = f_id_real_Float_(v0, t_16, v6, v7);
-return t_17;
-}
-int32_t t_18 = v5.f0;
-int32_t t_19; if (__builtin_expect(__builtin_mul_overflow(2, v6, &t_19), 0)) tn_panic(217, 15921578189, 0, 0);
-int32_t t_20; if (__builtin_expect(__builtin_add_overflow(t_19, 1, &t_20), 0)) tn_panic(217, 15921578189, 0, 0);
-int32_t t_21; if (__builtin_expect(__builtin_sub_overflow(t_20, v4, &t_21), 0)) tn_panic(217, 15921578189, 0, 0);
-int32_t t_22 = v5.f2;
-int32_t t_23; if (__builtin_expect(__builtin_mul_overflow(2, t_22, &t_23), 0)) tn_panic(217, 15921578189, 0, 0);
-int32_t t_24; if (__builtin_expect(__builtin_add_overflow(t_23, 1, &t_24), 0)) tn_panic(217, 15921578189, 0, 0);
-int32_t t_25; if (__builtin_expect(__builtin_sub_overflow(t_24, v4, &t_25), 0)) tn_panic(217, 15921578189, 0, 0);
-S_cube_sphere__Lattice t_26 = f__folded_cube_sphere(v4, ((S_cube_sphere__Lattice){ .f0 = t_18, .f1 = t_21, .f2 = t_25 }), 1);
-v8 = t_26;
-int32_t t_27 = v8.f0;
-if ((t_27 < 0)) {
-return (-1);
-}
-int32_t t_28 = v5.f0;
-S_cube_sphere__Point t_29 = f__axis_cube_sphere(t_28, 2);
-v9 = t_29;
-int32_t t_30 = v8.f0;
-S_cube_sphere__Point t_31 = f__axis_cube_sphere(t_30, 1);
-int32_t t_32 = f__dot_cube_sphere(v9, t_31);
-v10 = t_32;
-int32_t t_33 = v8.f0;
-S_cube_sphere__Point t_34 = f__axis_cube_sphere(t_33, 2);
-int32_t t_35 = f__dot_cube_sphere(v9, t_34);
-v11 = t_35;
-uint8_t t_36 = (v10 == 0);
-if (t_36) {
-t_36 = (v11 == 0);
-}
-uint8_t t_37 = t_36;
-if (!t_37) {
-int32_t t_38;
-uint8_t t_39 = (v10 != 0);
-switch (t_39) {
+uint8_t t_10 = t_7;
+switch (t_10) {
 case INT64_C(1):
 {
-int32_t t_40 = v8.f2;
-if (__builtin_expect(t_40 == INT32_MIN, 0)) tn_panic(217, 15921578194, 0, 0);
-int32_t t_41 = t_40 < 0 ? -t_40 : t_40;
-t_38 = t_41;
+t_1 = (-1);
 break;
 }
 default: {
-int32_t t_42 = v8.f1;
-if (__builtin_expect(t_42 == INT32_MIN, 0)) tn_panic(217, 15921578194, 0, 0);
-int32_t t_43 = t_42 < 0 ? -t_42 : t_42;
-t_38 = t_43;
+int32_t t_11 = f__walked_real_Float_(v0, v1, v2, v3);
+t_1 = t_11;
 break;
 }
 }
-t_37 = (t_38 > v4);
-}
-if (t_37) {
-return (-1);
-}
-int32_t t_44 = v8.f0;
-int32_t t_45 = v8.f1;
-int32_t t_46; if (__builtin_expect(__builtin_mul_overflow(2, v3, &t_46), 0)) tn_panic(217, 15921578195, 0, 0);
-int32_t t_47; if (__builtin_expect(__builtin_mul_overflow(t_46, v10, &t_47), 0)) tn_panic(217, 15921578195, 0, 0);
-int32_t t_48; if (__builtin_expect(__builtin_add_overflow(t_45, t_47, &t_48), 0)) tn_panic(217, 15921578195, 0, 0);
-int32_t t_49 = v8.f2;
-int32_t t_50;
-uint8_t t_51 = (v10 != 0);
-switch (t_51) {
-case INT64_C(1):
-{
-t_50 = 0;
-break;
-}
-default: {
-int32_t t_52; if (__builtin_expect(__builtin_mul_overflow(2, v3, &t_52), 0)) tn_panic(217, 15921578195, 0, 0);
-int32_t t_53; if (__builtin_expect(__builtin_mul_overflow(t_52, v11, &t_53), 0)) tn_panic(217, 15921578195, 0, 0);
-t_50 = t_53;
-break;
-}
-}
-int32_t t_54; if (__builtin_expect(__builtin_add_overflow(t_49, t_50, &t_54), 0)) tn_panic(217, 15921578195, 0, 0);
-S_cube_sphere__Lattice t_55 = f__folded_cube_sphere(v4, ((S_cube_sphere__Lattice){ .f0 = t_44, .f1 = t_48, .f2 = t_54 }), (v10 != 0));
-v12 = t_55;
-int32_t t_56 = v12.f0;
-uint8_t t_57 = (t_56 < 0);
-if (!t_57) {
-int32_t t_58 = v12.f1;
-if (__builtin_expect(t_58 == INT32_MIN, 0)) tn_panic(217, 15921578196, 0, 0);
-int32_t t_59 = t_58 < 0 ? -t_58 : t_58;
-t_57 = (t_59 > v4);
-}
-uint8_t t_60 = t_57;
-if (!t_60) {
-int32_t t_61 = v12.f2;
-if (__builtin_expect(t_61 == INT32_MIN, 0)) tn_panic(217, 15921578196, 0, 0);
-int32_t t_62 = t_61 < 0 ? -t_61 : t_61;
-t_60 = (t_62 > v4);
-}
-if (t_60) {
-return (-1);
-}
-int32_t t_63 = v12.f0;
-int32_t t_64 = v12.f1;
-int32_t t_65; if (__builtin_expect(__builtin_add_overflow(t_64, v4, &t_65), 0)) tn_panic(217, 15921578197, 0, 0);
-int32_t t_66 = (t_65 - 1);
-int32_t t_67 = v12.f2;
-int32_t t_68; if (__builtin_expect(__builtin_add_overflow(t_67, v4, &t_68), 0)) tn_panic(217, 15921578197, 0, 0);
-int32_t t_69 = (t_68 - 1);
-int32_t t_70 = f_id_real_Float_(v0, t_63, (t_66 / 2), (t_69 / 2));
-return t_70;
+return t_1;
 }
 #if __SIZEOF_POINTER__ == 8
 static inline int32_t f__cars_real_Fix__traffic_net(S_road_net_Kind__bcc8ba60 * v0, int32_t v1) {
@@ -451866,6 +451762,154 @@ int32_t t_2; if (__builtin_expect(__builtin_mul_overflow(6, t_1, &t_2), 0)) tn_p
 int32_t t_3 = v0->f0;
 int32_t t_4; if (__builtin_expect(__builtin_mul_overflow(t_2, t_3, &t_4), 0)) tn_panic(217, 15921578024, 0, 0);
 return t_4;
+}
+#if __SIZEOF_POINTER__ == 8
+static inline int32_t f__walked_real_Float_(S_cube_sphere_CubeSphere__a7f0db20_3 * v0, int32_t v1, int32_t v2, int32_t v3) {
+#else
+static inline int32_t f__walked_real_Float_(S_cube_sphere_CubeSphere__16699f13_3 * v0, int32_t v1, int32_t v2, int32_t v3) {
+#endif
+int32_t v4;
+S_cube_sphere_CubeCell v5;
+int32_t v6;
+int32_t v7;
+S_cube_sphere__Lattice v8;
+S_cube_sphere__Point v9;
+int32_t v10;
+int32_t v11;
+S_cube_sphere__Lattice v12;
+int32_t t_1 = v0->f0;
+v4 = t_1;
+S_cube_sphere_CubeCell t_2 = f_cell_of_real_Float_(v0, v1);
+v5 = t_2;
+int32_t t_3 = v5.f1;
+int32_t t_4; if (__builtin_expect(__builtin_add_overflow(t_3, v2, &t_4), 0)) tn_panic(217, 15921578198, 0, 0);
+v6 = t_4;
+int32_t t_5 = v5.f2;
+int32_t t_6; if (__builtin_expect(__builtin_add_overflow(t_5, v3, &t_6), 0)) tn_panic(217, 15921578199, 0, 0);
+v7 = t_6;
+uint8_t t_7 = (v6 >= 0);
+if (t_7) {
+t_7 = (v7 >= 0);
+}
+uint8_t t_8 = t_7;
+if (t_8) {
+t_8 = (v6 < v4);
+}
+uint8_t t_9 = t_8;
+if (t_9) {
+t_9 = (v7 < v4);
+}
+if (t_9) {
+int32_t t_10 = v5.f0;
+int32_t t_11 = f_id_real_Float_(v0, t_10, v6, v7);
+return t_11;
+}
+int32_t t_12 = v5.f0;
+int32_t t_13; if (__builtin_expect(__builtin_mul_overflow(2, v6, &t_13), 0)) tn_panic(217, 15921578201, 0, 0);
+int32_t t_14; if (__builtin_expect(__builtin_add_overflow(t_13, 1, &t_14), 0)) tn_panic(217, 15921578201, 0, 0);
+int32_t t_15; if (__builtin_expect(__builtin_sub_overflow(t_14, v4, &t_15), 0)) tn_panic(217, 15921578201, 0, 0);
+int32_t t_16 = v5.f2;
+int32_t t_17; if (__builtin_expect(__builtin_mul_overflow(2, t_16, &t_17), 0)) tn_panic(217, 15921578201, 0, 0);
+int32_t t_18; if (__builtin_expect(__builtin_add_overflow(t_17, 1, &t_18), 0)) tn_panic(217, 15921578201, 0, 0);
+int32_t t_19; if (__builtin_expect(__builtin_sub_overflow(t_18, v4, &t_19), 0)) tn_panic(217, 15921578201, 0, 0);
+S_cube_sphere__Lattice t_20 = f__folded_cube_sphere(v4, ((S_cube_sphere__Lattice){ .f0 = t_12, .f1 = t_15, .f2 = t_19 }), 1);
+v8 = t_20;
+int32_t t_21 = v8.f0;
+if ((t_21 < 0)) {
+return (-1);
+}
+int32_t t_22 = v5.f0;
+S_cube_sphere__Point t_23 = f__axis_cube_sphere(t_22, 2);
+v9 = t_23;
+int32_t t_24 = v8.f0;
+S_cube_sphere__Point t_25 = f__axis_cube_sphere(t_24, 1);
+int32_t t_26 = f__dot_cube_sphere(v9, t_25);
+v10 = t_26;
+int32_t t_27 = v8.f0;
+S_cube_sphere__Point t_28 = f__axis_cube_sphere(t_27, 2);
+int32_t t_29 = f__dot_cube_sphere(v9, t_28);
+v11 = t_29;
+uint8_t t_30 = (v10 == 0);
+if (t_30) {
+t_30 = (v11 == 0);
+}
+uint8_t t_31 = t_30;
+if (!t_31) {
+int32_t t_32;
+uint8_t t_33 = (v10 != 0);
+switch (t_33) {
+case INT64_C(1):
+{
+int32_t t_34 = v8.f2;
+if (__builtin_expect(t_34 == INT32_MIN, 0)) tn_panic(217, 15921578206, 0, 0);
+int32_t t_35 = t_34 < 0 ? -t_34 : t_34;
+t_32 = t_35;
+break;
+}
+default: {
+int32_t t_36 = v8.f1;
+if (__builtin_expect(t_36 == INT32_MIN, 0)) tn_panic(217, 15921578206, 0, 0);
+int32_t t_37 = t_36 < 0 ? -t_36 : t_36;
+t_32 = t_37;
+break;
+}
+}
+t_31 = (t_32 > v4);
+}
+if (t_31) {
+return (-1);
+}
+int32_t t_38 = v8.f0;
+int32_t t_39 = v8.f1;
+int32_t t_40; if (__builtin_expect(__builtin_mul_overflow(2, v3, &t_40), 0)) tn_panic(217, 15921578207, 0, 0);
+int32_t t_41; if (__builtin_expect(__builtin_mul_overflow(t_40, v10, &t_41), 0)) tn_panic(217, 15921578207, 0, 0);
+int32_t t_42; if (__builtin_expect(__builtin_add_overflow(t_39, t_41, &t_42), 0)) tn_panic(217, 15921578207, 0, 0);
+int32_t t_43 = v8.f2;
+int32_t t_44;
+uint8_t t_45 = (v10 != 0);
+switch (t_45) {
+case INT64_C(1):
+{
+t_44 = 0;
+break;
+}
+default: {
+int32_t t_46; if (__builtin_expect(__builtin_mul_overflow(2, v3, &t_46), 0)) tn_panic(217, 15921578207, 0, 0);
+int32_t t_47; if (__builtin_expect(__builtin_mul_overflow(t_46, v11, &t_47), 0)) tn_panic(217, 15921578207, 0, 0);
+t_44 = t_47;
+break;
+}
+}
+int32_t t_48; if (__builtin_expect(__builtin_add_overflow(t_43, t_44, &t_48), 0)) tn_panic(217, 15921578207, 0, 0);
+S_cube_sphere__Lattice t_49 = f__folded_cube_sphere(v4, ((S_cube_sphere__Lattice){ .f0 = t_38, .f1 = t_42, .f2 = t_48 }), (v10 != 0));
+v12 = t_49;
+int32_t t_50 = v12.f0;
+uint8_t t_51 = (t_50 < 0);
+if (!t_51) {
+int32_t t_52 = v12.f1;
+if (__builtin_expect(t_52 == INT32_MIN, 0)) tn_panic(217, 15921578208, 0, 0);
+int32_t t_53 = t_52 < 0 ? -t_52 : t_52;
+t_51 = (t_53 > v4);
+}
+uint8_t t_54 = t_51;
+if (!t_54) {
+int32_t t_55 = v12.f2;
+if (__builtin_expect(t_55 == INT32_MIN, 0)) tn_panic(217, 15921578208, 0, 0);
+int32_t t_56 = t_55 < 0 ? -t_55 : t_55;
+t_54 = (t_56 > v4);
+}
+if (t_54) {
+return (-1);
+}
+int32_t t_57 = v12.f0;
+int32_t t_58 = v12.f1;
+int32_t t_59; if (__builtin_expect(__builtin_add_overflow(t_58, v4, &t_59), 0)) tn_panic(217, 15921578209, 0, 0);
+int32_t t_60; if (__builtin_expect(__builtin_sub_overflow(t_59, 1, &t_60), 0)) tn_panic(217, 15921578209, 0, 0);
+int32_t t_61 = v12.f2;
+int32_t t_62; if (__builtin_expect(__builtin_add_overflow(t_61, v4, &t_62), 0)) tn_panic(217, 15921578209, 0, 0);
+int32_t t_63; if (__builtin_expect(__builtin_sub_overflow(t_62, 1, &t_63), 0)) tn_panic(217, 15921578209, 0, 0);
+int32_t t_64 = f_id_real_Float_(v0, t_57, (t_60 / 2), (t_63 / 2));
+return t_64;
 }
 static inline S_real_Fix f__square_real_Fix__traffic_net(S_real_Flat__8bf_n v0, S_real_Flat__8bf_n v1) {
 S_real_Flat__8bf_n v2;
