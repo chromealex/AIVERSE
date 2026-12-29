@@ -1,0 +1,262 @@
+// apps/netbot/main.cpp. GPU-TWIN and SIMD exempt for CLI and serial session scheduling.
+use fs
+use game/computer_player as ai
+use game/computer_player_host as brain
+use game/match_client as client
+use game/match_letters as letters
+use game/match_run as simulation
+use game/server_data as projects
+use game_data as data
+use game_texts as texts
+use headless_options as options
+use map_info
+use match_host as host
+use match_house as house
+use net_conn
+use time
+
+const USAGE = "see the header of apps/netbot/main.cpp for usage"
+struct Args {
+	server, project, name, queue, create, file, assets: str
+	join, spectate, clients, matches, bots: long
+	quiet: bool
+}
+
+fn parse(argv: [str], project: str) -> Args! {
+	let a = Args { server:"127.0.0.1", project, name:"Bot", queue:"", create:"", file:"", assets:"engine/assets",
+		join:0, spectate:0, clients:1, matches:1, bots:0, quiet:false }
+	var i = 0
+	while i<len(argv) {
+		let k = argv[i]
+		i++
+		if k=="--quiet" { a.quiet = true; continue }
+		if !contains(["--server","--project","--name","--queue","--create","--map","--engine-assets","--join","--spectate","--clients","--matches","--bots"], k) { fail(USAGE) }
+		if i>=len(argv) { fail("") }
+		let v = argv[i]
+		i++
+		if k=="--server" { a.server = v }
+		else if k=="--project" { a.project = v }
+		else if k=="--name" { a.name = v }
+		else if k=="--queue" { a.queue = v }
+		else if k=="--create" { a.create = v }
+		else if k=="--map" { a.file = v }
+		else if k=="--engine-assets" { a.assets = v }
+		else if k=="--join" { a.join = options._word(k,v)? }
+		else if k=="--spectate" { a.spectate = options._word(k,v)? }
+		else if k=="--clients" { a.clients = options._word(k,v)? }
+		else if k=="--matches" { a.matches = options._word(k,v)? }
+		else { a.bots = options._word(k,v)? }
+	}
+	if a.queue==""&&a.create==""&&a.join==0&&a.spectate==0 { a.queue = "1v1" }
+	return a
+}
+
+struct Bot {
+	name: str
+	net: client.Client
+	players: [ai.ComputerPlayer]
+	requested, room_set_up, started: bool
+	done, last_status: long
+}
+
+struct State {
+	a: Args
+	bots: [Bot]
+	maps: [map_info.MapInfo]
+	chosen: map_info.MapInfo
+	loc: texts.Texts
+	read: fn(str) -> str!
+	random: fn() -> u64
+	out: fn(str)
+	last: long
+	code: int
+}
+
+fn _say(s: State, b: Bot, text: str) {
+	if !s.a.quiet { s.out($"[{b.name}] {text}") }
+}
+
+fn _event(s: State, b: Bot, e: client.Event) {
+	let msg = letters.shown(s.loc, e.text)
+	let k = e.kind
+	if k==client.Happened.Connected||k==client.Happened.Chat||k==client.Happened.PlayerStatus||k==client.Happened.RatingChanged {
+		_say(s,b,msg)
+	} else if k==client.Happened.Disconnected {
+		_say(s,b,msg)
+		b.done = s.a.matches
+		s.code = 1
+	} else if k==client.Happened.Error {
+		_say(s,b,"error: "+msg)
+	} else if k==client.Happened.Desync {
+		_say(s,b,"DESYNC: "+msg)
+		s.code = 3
+	} else if k==client.Happened.MatchEnded {
+		if msg!="" { _say(s,b,msg) }
+		_say(s,b,$"match over, winner team {e.value}")
+		b.done++
+		b.requested = false
+		b.started = false
+	}
+}
+
+fn _lobby(s: State, b: Bot) {
+	let a = s.a
+	let c = b.net
+	if !b.requested&&!client.is_in_match(c) {
+		b.requested = true
+		if a.queue!="" { client.join_queue(c,a.queue,s.maps) }
+		else if a.create!="" { client.create_room(c,a.create,s.chosen,host.usual_rules()) }
+		else if a.join!=0 { client.join_room(c,a.join,s.chosen.sum,false) }
+		else { client.join_room(c,a.spectate,s.chosen.sum,true) }
+	}
+	if let room = c.room {
+		if room.phase!=house.LOBBY { return }
+		if a.create!=""&&client.is_host(c)&&!b.started {
+			if !b.room_set_up {
+				var added: long = 0
+				for i in 1..len(room.seats) {
+					if added>=a.bots { break }
+					if room.seats[i].kind==house.OPEN {
+						client.set_slot(c,i+1,house.BOT)
+						added++
+					}
+				}
+				b.room_set_up = true
+				_say(s,b,$"room #{room.id} created, waiting for players")
+			}
+			for seat in room.seats {
+				if seat.kind==house.OPEN||seat.kind==house.HUMAN&&seat.client!=client.me(c)&&!seat.ready { return }
+			}
+			client.start_match(c)
+			b.started = true
+		}
+		if (a.create!=""||a.join!=0)&&!client.is_host(c) {
+			for seat in room.seats {
+				if seat.client==client.me(c)&&!seat.ready { client.set_ready(c,true) }
+			}
+		}
+	}
+}
+
+fn _players(s: State, slots: [int]) -> [ai.ComputerPlayer] {
+	return map(slots, player => ai.ComputerPlayer { player, seed:s.random(), cfg:ai.new_ai_config() })
+}
+
+fn _attach(s: State, b: Bot, m: letters.Start) -> ! {
+	let d = projects.load(s.a.project,m.chart.file,s.read)?
+	let r = projects.create(d,m.seed,m.rules.ticks,m.rules.delay,false,simulation.Role.LockstepPeer)?
+	client.attach(b.net,r)
+	b.players = _players(s,m.slots)
+	let action = m.goes_on ? "resumed" : "match started"
+	let title = texts.data_text(s.loc,m.chart.title,texts.no_values())
+	let extra = len(m.slots)>1 ? $" (+{len(m.slots)-1} bot)" : ""
+	_say(s,b,$"{action} on {title}, slot {m.slot}"+extra)
+}
+
+fn _advance(s: State, b: Bot, now: long, seconds: f64) {
+	if let p = b.net.peer {
+		let g = p.run.g
+		var changed = len(b.players)!=len(p.slots)
+		if !changed {
+			for i in 0..len(p.slots) {
+				if p.slots[i]!=b.players[i].player { changed = true; break }
+			}
+		}
+		if changed {
+			for old in b.players { if !contains(p.slots,old.player) { brain.release(g,old) } }
+			b.players = _players(s,p.slots)
+		}
+		if p.now[0].result==0 {
+			for bot in b.players { brain.computer_player_update(g,bot.player,unchecked(long(bot.seed))) }
+		}
+		client.advance(b.net,seconds)
+		if now-b.last_status>30000&&!s.a.quiet {
+			b.last_status = now
+			let st = p.counts[0]
+			_say(s,b,$"t={g.tick/g.tick_rate}s confirmed={p.now[0].confirmed_next} rtt={client.turn(b.net)}ms rollbacks={st.rollbacks} (max {st.longest}) stalls={st.stalls}")
+		}
+	}
+}
+
+fn update(s: State, now: long) -> bool! {
+	let seconds = f64(now-s.last)/1000.0
+	s.last = now
+	var done = true
+	for b in s.bots {
+		if b.done>=s.a.matches { continue }
+		done = false
+		client.update(b.net,now)
+		for e in client.take_events(b.net) { _event(s,b,e) }
+		if client.phase(b.net)!=client.Phase.Online { continue }
+		_lobby(s,b)
+		if client.is_match_ready(b.net) {
+			if let m = b.net.start { _attach(s,b,m)? }
+		}
+		_advance(s,b,now,seconds)
+	}
+	return done
+}
+
+fn _optional(path: str) -> str? {
+	if let raw = map_info._read(path) { return raw }
+	return none
+}
+
+fn _localize(loc: texts.Texts, a: Args, manifest: data.Node, system: [str]) -> ! {
+	let all = texts.offered(data.text_in(manifest,"sourceLanguage","en"),map(data.member(manifest,"languages").items,x => x.text))
+	let language = texts.chosen(all[0],all[1..len(all)],"",texts.tags(system))
+	texts.speak(loc,language=="qps" ? all[0] : language,[all[0],"en"])
+	texts.load(loc,["engine/lang","lang"],path => _optional(starts_with(path,"engine/") ? a.assets+"/"+path[7..len(path)] : a.project+"/"+path))?
+	loc.pseudo = language=="qps"
+}
+
+// MatchStart comes from the network. Confine the map and its references to this project.
+fn _content(root, file: str) -> str! {
+	let path = fs.real(file)?
+	if !starts_with(path, ends_with(root,"/") ? root : root+"/") { fail("file outside project") }
+	return map_info._read(path)?
+}
+
+fn start(s: State, id: str, connect: fn(str) -> net_conn.Conn?) -> ! {
+	var i: long = 0
+	while i<s.a.clients {
+		i++
+		let name = s.a.clients>1 ? s.a.name+str(i) : s.a.name
+		let c = client.new_client(connect(s.a.server),client.Identity { name, game:id, key:s.random() },0)
+		if client.phase(c)==client.Phase.Gone { client.close(c); fail("bad server address "+s.a.server) }
+		push(s.bots,Bot { name, net:c, players:[], requested:false, room_set_up:false, started:false, done:0, last_status:0 })
+	}
+}
+
+fn close(s: State) { for b in s.bots { client.close(b.net) } }
+
+fn _play(a: Args, system: [str], connect: fn(str) -> net_conn.Conn?, random: fn() -> u64, out, err: fn(str)) -> int! {
+	let manifest = data.parse(map_info._read(a.project+"/game.json")?)?
+	let maps = map_info.of_game(a.project)?
+	let loc = texts.nothing()
+	if let _ = _localize(loc,a,manifest,system) {} else why { err("localization: "+why) }
+	var chosen = len(maps)>0 ? maps[0] : map_info.MapInfo { file:"", title:"", sum:0, teams:[] }
+	if a.file!="" { chosen = map_info.describe(a.project,a.file,data.text_in(manifest,"rules","rules.json"),"")? }
+	let root = fs.real(a.project)?
+	let s = State { a, bots:[], maps, chosen, loc, read:file => _content(root,file), random, out, last:0, code:0 }
+	if let _ = start(s,data.text_in(manifest,"id",""),connect) {} else why { close(s); err(why); return 2 }
+	s.last = time.monotonic()/1_000_000
+	while true {
+		if let done = update(s,time.monotonic()/1_000_000) {
+			if done { break }
+		} else why { close(s); fail(why) }
+		time.sleep(2)
+	}
+	close(s)
+	return s.code
+}
+
+fn run(argv: [str], project: str, system: [str], connect: fn(str) -> net_conn.Conn?, random: fn() -> u64, out, err: fn(str)) -> int {
+	if let a = parse(argv,project) {
+		if let code = _play(a,system,connect,random,out,err) { return code } else why { err("error: "+why) }
+	} else why {
+		if why==USAGE { out(why) }
+		else if why!="" { err("error: "+why) }
+	}
+	return 2
+}

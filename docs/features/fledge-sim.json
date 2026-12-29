@@ -3,6 +3,12 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "apps/netbot/fledge/main.fdg",
+    "apps/headless/fledge/main.fdg",
+    "engine/fledge/game/standalone_templates.fdg",
+    "engine/fledge/game/netbot.fdg",
+    "tests/fledge/modules/netbot_test.fdg",
+    "docs/agent-handoffs/fledge-sim-netbot.md",
     "engine/fledge/game/headless_actor.fdg",
     "tests/fledge/modules/headless_actor_test.fdg",
     "docs/agent-handoffs/fledge-sim-headless-actor-map.md",

@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Network bot](../agent-handoffs/fledge-sim-netbot.md) | `game/netbot.fdg` and `apps/netbot/fledge/main.fdg` | `apps/netbot/main.cpp` lobby, match and computer players |
 | [Forest capsule delivery](../agent-handoffs/fledge-sim-process-forest-delivery.md) | `game/process_forest_falls.fdg` and `game/process_consequences.fdg` | Physical receipt delivery in `WorldProcessesPlanetForestPipeline.h` |
 | [Natural falls and spent wood](../agent-handoffs/fledge-sim-process-forest-falls.md) | `game/process_forest_falls.fdg` | `EvolvePlanetNaturalFalls.h`, `PlanetForestPendingDelivery.h` and `EvolvePlanetForestRetirement.h` |
 | [Planetary forest placement](../agent-handoffs/fledge-sim-process-forest-placement.md) | `game/process_forest_placement.fdg` | `WorldProcessesPlanetForestPipeline.h` from map identity through root binding |

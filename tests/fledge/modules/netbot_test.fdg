@@ -1,0 +1,164 @@
+use game/chance
+use game/match_client as client
+use game/match_letters as letters
+use game/netbot as bot
+use game/num
+use game_texts as texts
+use map_info
+use match_host as host
+use net_conn
+
+fn _file(name: str) -> str! {
+	if name=="tiny/game.json" { return "{\"id\":\"arena\"}" }
+	if name=="tiny/rules.json" { return "{\"victory\":\"keyUnits\",\"types\":{\"hall\":{\"key\":true,\"structure\":{\"footprint\":[2,2]},\"health\":{\"max\":300}}}}" }
+	if name=="tiny/map.json" {
+		return "{\"size\":[12,12],\"terrain\":["+join(array(12,"\"............\""),",")+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hall\",\"owner\":1,\"pos\":[3,3]},{\"type\":\"hall\",\"owner\":2,\"pos\":[9,9]}]}"
+	}
+	fail(name)
+}
+
+fn _state(a: bot.Args, log: [str]) -> bot.State {
+	let chosen = map_info.MapInfo { file:"map.json", title:"@map", sum:77, teams:[1,2] }
+	let rng = chance.make_random(5,1)
+	return bot.State { a, bots:[], maps:[chosen], chosen, loc:texts.nothing(), read:_file, random:() => u64(chance.next(rng)), out:x => push(log,x), last:0, code:0 }
+}
+
+test "netbot CLI defaults, missing values and all room modes" {
+	let a = bot.parse([],"tiny")?
+	assert a.queue=="1v1"&&a.clients==1&&a.matches==1&&a.name=="Bot"&&a.server=="127.0.0.1"
+	let b = bot.parse(["--create","lab","--bots","4","--quiet","--name","N","--server","s","--project","p","--map","m","--engine-assets","e"],"tiny")?
+	assert b.queue==""&&b.create=="lab"&&b.bots==4&&b.quiet&&b.name=="N"
+	assert b.project=="p"&&b.file=="m"&&b.assets=="e"&&b.server=="s"
+	assert bot.parse(["--join","4294967297"],"tiny")?.join==1
+	assert bot.parse(["--spectate","3"],"tiny")?.queue==""
+	assert bot.parse(["--queue","q","--join","7"],"tiny")?.queue=="q"
+	let log: [str] = []
+	let say: fn(str) = x => push(log,x)
+	assert bot.run(["--unknown"],"tiny",[],x => none,() => u64(1),say,say)==2
+	assert bot.run(["--server"],"tiny",[],x => none,() => u64(1),say,say)==2
+	assert len(log)==1&&log[0]==bot.USAGE
+	let s = _state(a,log)
+	if let _ = bot.start(s,"arena",x => none) { assert false } else why { assert why=="bad server address 127.0.0.1" }
+}
+
+test "netbot localizes events, repeats matches and retires disconnected bots" {
+	let log: [str] = []
+	let s = _state(bot.parse(["--clients","2","--matches","2"],"tiny")?,log)
+	texts.speak(s.loc,"de",[])
+	texts.add(s.loc,"de","{\"hello\":\"Hallo\"}")?
+	bot.start(s,"arena",x => net_conn.pair(net_conn.usual_pair())[0])?
+	let b = s.bots[1]
+	assert s.bots[0].name=="Bot1"&&b.name=="Bot2"&&s.bots[0].net.who.key!=b.net.who.key
+	b.requested = true
+	b.started = true
+	b.room_set_up = true
+	let e = client.Event { kind:client.Happened.Chat, text:letters.text("hello"), value:2 }
+	bot._event(s,b,e)
+	assert log[0]=="[Bot2] Hallo"
+	e.kind = client.Happened.MatchEnded
+	bot._event(s,b,e)
+	assert b.done==1&&!b.requested&&!b.started&&b.room_set_up
+	assert log[2]=="[Bot2] match over, winner team 2"
+	e.kind = client.Happened.Desync
+	bot._event(s,b,e)
+	assert log[3]=="[Bot2] DESYNC: Hallo"&&s.code==3
+	s.a.quiet = true
+	e.kind = client.Happened.Disconnected
+	for player in s.bots { bot._event(s,player,e) }
+	assert s.code==1&&len(log)==4&&bot.update(s,140)?
+	bot.close(s)
+}
+
+fn _fill(rng: chance.Random, bytes: [u8]) {
+	for i in 0..len(bytes) { bytes[i] = int(chance.next(rng)&255) }
+}
+
+fn _connect(server: host.Server) -> net_conn.Conn? {
+	let pair = net_conn.pair(net_conn.usual_pair())
+	host.add(server,pair[1])
+	return pair[0]
+}
+
+test "virtual netbot hosts a room and controls both seats" {
+	let rng = chance.new_random()
+	let cfg = host.usual(bytes => _fill(rng,bytes))
+	cfg.logs = false
+	cfg.udp_port = 0
+	cfg.web_port = 0
+	let server = host.new_server(cfg)
+	let log: [str] = []
+	let s = _state(bot.parse(["--create","test","--bots","1"],"tiny")?,log)
+	texts.speak(s.loc,"en",[])
+	texts.add(s.loc,"en","{\"map\":\"Island\"}")?
+	bot.start(s,"arena",x => _connect(server))?
+	for i in 0..25 {
+		let now = long(1000+i*10)
+		host.update(server,now)
+		bot.update(s,now)?
+		if len(s.bots[0].players)>0 { break }
+	}
+	let b = s.bots[0]
+	if num.FLOAT {
+		// match_client_test: lockstep refuses float at the handshake.
+		assert b.net.room==none&&client.phase(b.net)!=client.Phase.Online
+		assert b.done==1&&s.code==1&&!b.started
+	} else {
+		assert b.room_set_up&&b.started&&len(b.players)==2
+		assert contains(log,"[Bot] match started on Island, slot 1 (+1 bot)")
+		if let p = b.net.peer {
+			p.slots = [2]
+			bot._advance(s,b,30000,0.0)
+			assert len(b.players)==1&&b.players[0].player==2&&b.last_status==0
+			bot._advance(s,b,30001,0.0)
+			assert b.last_status==30001&&starts_with(log[len(log)-1],"[Bot] t=")
+		} else { assert false }
+	}
+	bot.close(s)
+	host.close(server)
+}
+
+test "netbot queue and human lobby with a spectator use the same match loader" {
+	if num.FLOAT { return }
+	let rng = chance.new_random()
+	let cfg = host.usual(bytes => _fill(rng,bytes))
+	cfg.logs = false
+	cfg.udp_port = 0
+	cfg.web_port = 0
+	push(cfg.queues,host.QueueSettings { id:"1v1", title:"Duel", teams:2, size:1, rules:host.usual_rules(), bots_after:0, range:150, widen:10 })
+	let server = host.new_server(cfg)
+	let log: [str] = []
+	let users = _state(bot.parse(["--clients","2"],"tiny")?,log)
+	bot.start(users,"arena",x => _connect(server))?
+	let owner = _state(bot.parse(["--create","lab","--name","Host"],"tiny")?,log)
+	owner.random = () => u64(141)
+	bot.start(owner,"arena",x => _connect(server))?
+	for i in 0..15 {
+		let now = long(1000+i*10)
+		host.update(server,now)
+		bot.update(users,now)?
+		bot.update(owner,now)?
+	}
+	assert !owner.bots[0].started
+	if let room = owner.bots[0].net.room {
+		let watch = _state(bot.parse(["--spectate",str(room.id),"--name","View"],"tiny")?,log)
+		watch.random = () => u64(142)
+		bot.start(watch,"arena",x => _connect(server))?
+		let other = _state(bot.parse(["--join",str(room.id),"--name","Join"],"tiny")?,log)
+		other.random = () => u64(143)
+		bot.start(other,"arena",x => _connect(server))?
+		for i in 0..30 {
+			let now = long(1150+i*10)
+			host.update(server,now)
+			for s in [users,owner,watch,other] { bot.update(s,now)? }
+		}
+		assert owner.bots[0].started&&len(other.bots[0].players)==1
+		assert len(watch.bots[0].players)==0&&watch.bots[0].net.peer!=none
+		assert contains(log,"[View] match started on map, slot 0")
+		for b in users.bots { assert len(b.players)==1&&b.net.peer!=none }
+		bot.close(watch)
+		bot.close(other)
+	} else { assert false }
+	bot.close(users)
+	bot.close(owner)
+	host.close(server)
+}

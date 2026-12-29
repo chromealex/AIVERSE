@@ -5,6 +5,7 @@ use encoding
 use fs
 use game/headless_cli
 use game/headless_build
+use game/standalone_templates
 use process
 use standalone_build
 
@@ -22,26 +23,8 @@ fn _write(file: str, data: [u8]) -> bool {
 	return false
 }
 
-// TemplatesDir.h and UserData.h. A standalone build has no CMake install path.
-fn _templates() -> str {
-	let configured = process.env("NEMI_TEMPLATES_DIR")??""
-	if configured!="" { return configured }
-	for name in fs.list("./templates")??[] {
-		if let info = fs.info("./templates/"+name+"/game.json") {
-			if info.is_file { return "./templates" }
-		}
-	}
-	let packages = process.env("NEMI_PACKAGES_HOME")??""
-	if packages!="" { return fs.join(packages, "templates") }
-	let user = process.env(target.os=="windows" ? "USERPROFILE" : "HOME")??""
-	let home = user=="" ? "." : user
-	let current = fs.join(home, ".nemi/packages")
-	let legacy = fs.join(home, ".aiverse/packages")
-	return fs.join(!fs.exists(current)&&fs.exists(legacy) ? legacy : current, "templates")
-}
-
 fn main() {
-	let reply = headless_cli.run_with_hist(args(), fs.join(_templates(), "skirmish"), headless_build.id(standalone_build.PREFIX), _read, _write, process.env("NEMI_BENCH_HIST")!=none)
+	let reply = headless_cli.run_with_hist(args(), fs.join(standalone_templates.folder(), "skirmish"), headless_build.id(standalone_build.PREFIX), _read, _write, process.env("NEMI_BENCH_HIST")!=none)
 	if reply.out!="" { print(reply.out) }
 	if reply.error!="" { _stderr(reply.error+"\n") }
 	exit(reply.code)

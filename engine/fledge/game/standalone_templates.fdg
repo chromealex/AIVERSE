@@ -1,0 +1,21 @@
+// GPU-TWIN and SIMD exempt for file and environment lookups.
+use fs
+use process
+
+// TemplatesDir.h and UserData.h. A standalone build has no CMake install path.
+fn folder() -> str {
+	let configured = process.env("NEMI_TEMPLATES_DIR")??""
+	if configured!="" { return configured }
+	for name in fs.list("./templates")??[] {
+		if let info = fs.info("./templates/"+name+"/game.json") {
+			if info.is_file { return "./templates" }
+		}
+	}
+	let packages = process.env("NEMI_PACKAGES_HOME")??""
+	if packages!="" { return fs.join(packages, "templates") }
+	let user = process.env(target.os=="windows" ? "USERPROFILE" : "HOME")??""
+	let home = user=="" ? "." : user
+	let current = fs.join(home, ".nemi/packages")
+	let legacy = fs.join(home, ".aiverse/packages")
+	return fs.join(!fs.exists(current)&&fs.exists(legacy) ? legacy : current, "templates")
+}
