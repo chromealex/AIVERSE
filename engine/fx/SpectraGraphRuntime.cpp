@@ -217,7 +217,9 @@ bool GraphRuntime::initGraph(gfx::Device* dev,const Json& graph,
     if(actual.volumeMaterial.texture){
         std::string bytes;
         if(!encodeParticleVolumeTexture(*actual.volumeMaterial.texture,bytes)){shutdown();reason_="Invalid particle volume texture";return false;}
-        restoreIdentity_+="\nSPVT="+std::to_string(fx::sdf_binary_detail::checksum(std::string_view(bytes).substr(0,bytes.size()-4)));
+        uint32_t sum=0; // the file ends with its checksum
+        for(size_t i=1;i<=4;++i)sum=sum<<8|uint8_t(bytes[bytes.size()-i]);
+        restoreIdentity_+="\nSPVT="+std::to_string(sum);
     }
     for(unsigned char c:restoreIdentity_){a=(a^c)*1099511628211ull;b=(b^c)*14029467366897019727ull;}
     for(const auto& [path,bytes]:sdfDependencies){
