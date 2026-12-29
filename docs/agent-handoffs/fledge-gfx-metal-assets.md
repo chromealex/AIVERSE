@@ -12,3 +12,11 @@ folder, `NEMI_METAL_PRECOMPILED=off`, the strict mode without files, the archive
 
 Differences: folders of `NEMI_METAL_SHADER_CACHE` are made one level deep. If the queue is still busy ten seconds after the end of the device, the
 file is not written, as the queue may be writing it. The queue is called `nemi.metal.pipeline-cache`.
+
+## On a Mac, 2026-12-29 (466bda6316)
+
+- The engine, `fledge_gfx_metal` and `nemi_renderbench` build and link, the test passes. A frame of Sponza is the same to the pixel in all seven runs.
+- Capture: 24 shaders, all compile to `.metallib`. With them and an archive: `libraries=24 sourceMisses=0 pipelines=37 pipelineFailures=0 archive=1`,
+  also with `NEMI_METAL_REQUIRE_PRECOMPILED=1`.
+- `NEMI_METAL_SHADER_CACHE`: `runtimeCache=new`, then `loaded`. Both runs also say once `runtime pipeline cache write failed: ... expecting
+  'fragment' stage in pipeline no. '1'`; the file is there and loads. Whether the code before said the same is not checked yet.
