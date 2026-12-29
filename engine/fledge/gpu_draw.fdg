@@ -117,14 +117,23 @@ fn texture_desc(width, height, format, flags: int, label: str) -> TextureDesc {
 }
 
 fn create_texture(g: gpu.Gpu, d: TextureDesc, data: [u8]) -> int {
+	return int(gpu.make_of(g.door, CREATE_TEXTURE, 0, _texture_cells(d, len(data)), data, len(data), d.label))
+}
+
+// The same with pixels that are somewhere else, see `gpu.inside`.
+fn create_texture_at(g: gpu.Gpu, d: TextureDesc, data: ptr, bytes: long) -> int {
+	return int(gpu.make(g.door, CREATE_TEXTURE, 0, _texture_cells(d, bytes), data, bytes, d.label))
+}
+
+fn _texture_cells(d: TextureDesc, given: long) -> [long] {
 	let cells: [long] = [d.width, d.height, d.format, d.flags, d.dimension, d.depth, d.layers, d.levels, d.samples, len(d.level_bytes)]
 	var bytes: long = 0
 	for n in d.level_bytes {
 		push(cells, n)
 		bytes += n
 	}
-	assert bytes<=long(len(data))
-	return int(gpu.make_of(g.door, CREATE_TEXTURE, 0, cells, data, len(data), d.label))
+	assert bytes<=given
+	return cells
 }
 
 fn destroy_texture(g: gpu.Gpu, texture: int) {
@@ -136,7 +145,7 @@ fn update_texture(g: gpu.Gpu, texture, x, y, w, h: int, data: [u8], pitch: int) 
 	gpu.make_of(g.door, UPDATE_TEXTURE, texture, [0, x, y, w, h, pitch], data, len(data), "")
 }
 
-struct Region {
+value struct Region {
 	level: int
 	layer: int
 	x: int
@@ -151,8 +160,32 @@ struct Region {
 }
 
 fn update_region(g: gpu.Gpu, texture: int, r: Region, data: [u8]) -> bool {
-	let cells: [long] = [1, r.x, r.y, r.w, r.h, r.pitch, r.level, r.layer, r.z, r.depth, r.slice, gpu.yes(r.quick)]
-	return gpu.make_of(g.door, UPDATE_TEXTURE, texture, cells, data, len(data), "")!=0
+	return gpu.make_of(g.door, UPDATE_TEXTURE, texture, _region_cells(r), data, len(data), "")!=0
+}
+
+fn update_region_at(g: gpu.Gpu, texture: int, r: Region, data: ptr, bytes: long) -> bool {
+	return gpu.make(g.door, UPDATE_TEXTURE, texture, _region_cells(r), data, bytes, "")!=0
+}
+
+// The same with a row of twelve places that the caller keeps, so that nothing is made.
+fn update_region_with(g: gpu.Gpu, texture: int, r: Region, data: ptr, bytes: long, row: [long]) -> bool {
+	row[0] = 1
+	row[1] = r.x
+	row[2] = r.y
+	row[3] = r.w
+	row[4] = r.h
+	row[5] = r.pitch
+	row[6] = r.level
+	row[7] = r.layer
+	row[8] = r.z
+	row[9] = r.depth
+	row[10] = r.slice
+	row[11] = gpu.yes(r.quick)
+	return gpu.make(g.door, UPDATE_TEXTURE, texture, row, data, bytes, "")!=0
+}
+
+fn _region_cells(r: Region) -> [long] {
+	return [1, r.x, r.y, r.w, r.h, r.pitch, r.level, r.layer, r.z, r.depth, r.slice, gpu.yes(r.quick)]
 }
 
 struct TextureInfo {

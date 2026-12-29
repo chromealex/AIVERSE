@@ -1,0 +1,116 @@
+// The canvas. Passes for the screen draw straight into its texture, with rows in the order of OpenGL: the vertex shaders turn y round
+// and the page shows the canvas upside down (CSS). So no pass of the size of the screen is needed to turn the picture, which costs a
+// phone much of its memory speed. Where a pointer is, the page knows from the box of the element, which stays the same.
+use c
+use js
+use web/state as s
+use web/textures
+use webgpu as gpu
+
+// With ?webgpublit=1 passes draw into a picture that this turns and puts on the canvas, to measure the difference.
+const BLIT_SHADER = @"@group(0) @binding(0) var src : texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) i : u32) -> @builtin(position) vec4f {
+	let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+	return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) pos : vec4f) -> @location(0) vec4f {
+	let size = vec2i(textureDimensions(src));
+	return textureLoad(src, vec2i(i32(pos.x), size.y - 1 - i32(pos.y)), 0);
+}
+"
+
+fn canvas(selector: str) -> ptr {
+	let page = js.global("document")
+	let name = js.from_str(selector)
+	let found = js.call1(page, "querySelector", name)
+	js.release(name)
+	js.release(page)
+	return found
+}
+
+// False if the canvas has no context for WebGPU.
+fn open(d: s.Device) -> bool {
+	let w = d.window
+	let kind = js.from_str("webgpu")
+	w.context = js.call1(w.canvas, "getContext", kind)
+	js.release(kind)
+	if c.is_null(w.context) { return false }
+	w.format = gpu.preferred_format()=="rgba8unorm" ? s.RGBA8 : s.BGRA8
+	if !w.blit {
+		let style = js.get(w.canvas, "style")
+		js.set_str(style, "transform", "scaleY(-1)")
+		js.release(style)
+		return true
+	}
+	let how = s.made($"{{'label':'nemi present blit','layout':'auto','vertex':{{'entryPoint':'vs'}},'fragment':{{'entryPoint':'fs','targets':[{{'format':'{s.format_name(w.format)}'}}]}}}}")
+	let text = gpu.shader_module_descriptor(BLIT_SHADER)
+	let module = gpu.device_create_shader_module(d.gpu, text)
+	textures.set_module(how, "vertex", module)
+	textures.set_module(how, "fragment", module)
+	w.blit_pipeline = gpu.device_create_render_pipeline(d.gpu, how)
+	for x in [module, text, how] { js.release(x) }
+	return true
+}
+
+fn _picture(d: s.Device, format, usage: int, name: str) -> ptr {
+	let how = s.made($"{{'label':'{name}','size':[{d.window.w},{d.window.h},1],'format':'{s.format_name(format)}','usage':{usage}}}")
+	let t = gpu.device_create_texture(d.gpu, how)
+	js.release(how)
+	return t
+}
+
+fn _drop_picture(texture, view: ptr) {
+	if c.is_null(texture) { return }
+	gpu.texture_destroy(texture)
+	js.release(texture)
+	js.release(view)
+}
+
+fn configure(d: s.Device, w, h: int) {
+	let x = d.window
+	s.forget_passes(d)
+	x.w = w
+	x.h = h
+	x.copied = x.capture!=0&&!x.blit // else its texture stays as lean as it can be
+	js.set_num(x.canvas, "width", f64(w))
+	js.set_num(x.canvas, "height", f64(h))
+	let how = s.made($"{{'format':'{s.format_name(x.format)}','usage':{s.RENDER_ATTACHMENT|(x.copied ? s.COPY_SRC : 0)},'alphaMode':'opaque'}}")
+	js.set(how, "device", d.gpu)
+	gpu.canvas_context_configure(x.context, how)
+	js.release(how)
+	_drop_picture(x.depth, x.depth_view)
+	x.depth = _picture(d, s.SCREEN_DEPTH, s.RENDER_ATTACHMENT, "nemi screen depth")
+	x.depth_view = gpu.texture_create_view(x.depth)
+	if !x.blit { return }
+	_drop_picture(x.back, x.back_view)
+	x.back = _picture(d, s.RGBA8, s.RENDER_ATTACHMENT|s.TEXTURE_BINDING|s.COPY_SRC, "nemi back buffer")
+	x.back_view = gpu.texture_create_view(x.back)
+	s.drop(x.blit_group)
+	let layout = gpu.render_pipeline_get_bind_group_layout(x.blit_pipeline, 0)
+	x.blit_group = textures.bind_group(d, layout, s.list([gpu.bind_group_entry(0, x.back_view)]))
+	js.release(layout)
+}
+
+// The texture of the canvas for this frame, when the first pass needs it.
+fn acquire(d: s.Device) -> bool {
+	let x = d.window
+	if !x.tried {
+		x.tried = true
+		x.texture = gpu.canvas_context_get_current_texture(x.context)
+		if c.is_null(x.texture) {
+			x.w = 0 // configured again for the next frame
+		} else {
+			x.view = gpu.texture_create_view(x.texture)
+		}
+	}
+	return !c.is_null(x.view)
+}
+
+fn let_go(d: s.Device) {
+	let x = d.window
+	s.drop(x.view)
+	s.drop(x.texture)
+	x.view = c.null()
+	x.texture = c.null()
+	x.tried = false
+}

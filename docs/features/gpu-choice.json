@@ -33,7 +33,7 @@
     "engine/gfx/d3d/fledge/direct3d/target.fdg",
     "engine/gfx/metal/GfxMetal.mm",
     "engine/gfx/vulkan/GfxVulkan.cpp",
-    "engine/gfx/webgpu/GfxWebGPU.cpp",
+    "engine/gfx/webgpu/fledge/WebGPUDevice.cpp",
     "engine/platform/GpuSettings.h",
     "engine/platform/GraphicsSettings.h",
     "engine/platform/Platform.h",

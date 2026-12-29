@@ -1,0 +1,332 @@
+// The pages of a virtual texture on the GPU: an atlas with a layer for each page that is there, and the table that shaders read. A page can
+// be seen when all its levels are in the atlas; its place in the table is taken away before another page is written over it.
+use gpu
+use gpu_draw
+use page_mips
+use texture_layout
+use texture_stream
+use virtual_pages
+
+struct Setup {
+	tiles_x: int // at level 0
+	tiles_y: int
+	levels: int
+	layers: int
+	pages: int // of the atlas
+	side: int // of a page in pixels, with its border
+	page_levels: int
+	by_level: bool // the table has layers for each level by itself
+	srgb: bool
+	table_bytes: long // the most that one update of the table sends
+}
+
+struct Page {
+	key: long
+	slot: int
+	generation: long
+	first: long // tickets of its levels
+	last: long
+	left: int // that did not get to the GPU yet
+}
+
+value struct Event {
+	key: long
+	ok: bool
+}
+
+struct Atlas {
+	s: texture_stream.Stream
+	setup: Setup
+	pages: virtual_pages.Pages
+	table: virtual_pages.Table
+	shown: long // the revision of the pages that the table has, -1 for none
+	texture: long // id in the stream
+	table_texture: int
+	coming: [Page] // in the order of their tickets
+	events: [Event] // of the last `drain`
+	failed: bool
+	error: str
+}
+
+fn _setup() -> Setup {
+	return Setup { tiles_x: 0, tiles_y: 0, levels: 0, layers: 0, pages: 0, side: 0, page_levels: 0, by_level: false, srgb: false, table_bytes: 0 }
+}
+
+fn _pages(slots: int) -> virtual_pages.Pages {
+	var places = slots==0 ? 0 : 2
+	while places<2*slots { places *= 2 }
+	let none_ = virtual_pages.PageSlot { key: virtual_pages.FREE, generation: 0, used: 0, ready: false, pinned: false }
+	return virtual_pages.Pages { head: array(virtual_pages.HEAD, long(0)), slots: array(slots, none_), index: array(places, 0),
+		changes: array(slots==0 ? 0 : virtual_pages.CHANGES, long(0)) }
+}
+
+fn _table(width, height, layers, selectors: int) -> virtual_pages.Table {
+	return virtual_pages.Table { cells: array(width*height*layers*selectors, 0), dirty: array(height*layers*selectors, true), width, height, selectors }
+}
+
+fn atlas(g: gpu.Gpu, limits: texture_stream.Limits) -> Atlas {
+	return Atlas { s: texture_stream.stream(g, limits), setup: _setup(), pages: _pages(0), table: _table(0, 0, 0, 1), shown: -1, texture: 0,
+		table_texture: 0, coming: [], events: [], failed: false, error: "" }
+}
+
+fn _no(a: Atlas, why: str) -> bool {
+	a.error = why
+	return false
+}
+
+fn _or(said, why: str) -> str { return said=="" ? why : said }
+
+const CELLS = 8388608 // of a table, at most
+
+// Whether the sizes make sense and one page fits the limits of a frame, before anything is made. "" if so.
+fn _wrong(a: Atlas, c: Setup) -> str {
+	let g = a.s.g
+	if c.side<4||c.side>4096||c.page_levels<1||c.page_levels>texture_layout.most_levels(c.side, c.side, 1)||c.pages<1||c.pages>65535||
+		c.table_bytes<4||!gpu.can_with(g, gpu.FORMAT, _format(c), 0)||!gpu.can_with(g, gpu.DIMENSION, gpu_draw.D2_ARRAY, 0) {
+		return "virtual texture needs supported RGBA8 array resources"
+	}
+	let limits = a.s.limits
+	let page = page_mips.chain_bytes(c.side, c.page_levels)
+	if c.tiles_x<1||c.tiles_y<1||c.levels<1||c.layers<1||page==0||long(c.side)*c.side*4>limits.frame||page>limits.waiting||limits.parts<1||
+		long(c.tiles_x)*4>c.table_bytes {
+		return "virtual texture exceeds page, staging or page-table upload budget"
+	}
+	let cells = texture_layout.times(texture_layout.times(long(c.tiles_x)*c.tiles_y, c.layers), c.by_level ? c.levels : 1)
+	let bytes = texture_layout.times(cells, 4)
+	if bytes<0 { return "virtual texture exceeds page, staging or page-table upload budget" }
+	if page>limits.gpu/c.pages||bytes>limits.gpu-page*c.pages { return "virtual texture atlas and page table exceed combined GPU budget" }
+	if c.levels>30||c.tiles_x>1048576||c.tiles_y>1048576||c.layers>65536||cells>CELLS {
+		return "virtual texture page dimensions or metadata budget invalid"
+	}
+	return ""
+}
+
+fn _format(c: Setup) -> int { return c.srgb ? gpu_draw.RGBA8_SRGB : gpu_draw.RGBA8 }
+
+fn _array_desc(width, height, layers, levels, format, flags: int) -> gpu_draw.TextureDesc {
+	let d = gpu_draw.texture_desc(width, height, format, flags, "")
+	d.dimension = gpu_draw.D2_ARRAY
+	d.layers = layers
+	d.levels = levels
+	return d
+}
+
+fn initialize(a: Atlas, c: Setup) -> bool {
+	shutdown(a)
+	let wrong = _wrong(a, c)
+	if wrong!="" { return _no(a, wrong) }
+	let selectors = c.by_level ? c.levels : 1
+	_forget(a)
+	a.pages.slots = array(c.pages, virtual_pages.PageSlot { key: virtual_pages.FREE, generation: 0, used: 0, ready: false, pinned: false })
+	var places = 2
+	while places<2*c.pages { places *= 2 }
+	a.pages.index = array(places, 0)
+	a.pages.head[virtual_pages.TILES_X] = c.tiles_x
+	a.pages.head[virtual_pages.TILES_Y] = c.tiles_y
+	a.pages.head[virtual_pages.LEVELS] = c.levels
+	a.pages.head[virtual_pages.LAYERS] = c.layers
+	a.table = _table(c.tiles_x, c.tiles_y, c.layers, selectors)
+	a.setup = c
+	a.texture = texture_stream.create(a.s, _array_desc(c.side, c.side, c.pages, c.page_levels, _format(c), gpu_draw.LINEAR))
+	if a.texture==0 {
+		let why = a.s.error
+		shutdown(a)
+		return _no(a, why)
+	}
+	// A device may leave the layers of a table by level without pixels: then all rows are sent before a shader sees it.
+	let d = _array_desc(c.tiles_x, c.tiles_y, c.layers*selectors, 1, gpu_draw.RGBA8, 0)
+	let bytes = long(len(a.table.cells))*4
+	a.table_texture = c.by_level ? gpu_draw.create_texture(a.s.g, d, []) :
+	gpu_draw.create_texture_at(a.s.g, d, gpu.inside_ints(a.table.cells, 0), bytes)
+	if a.table_texture==0 {
+		let why = _or(gpu.last_error(a.s.g), "virtual texture page table GPU allocation failed")
+		shutdown(a)
+		return _no(a, why)
+	}
+	if !c.by_level {
+		for i in 0..len(a.table.dirty) { a.table.dirty[i] = false }
+	} else if !_show(a) {
+		let why = _or(a.error, "indexed virtual mip table initialization failed")
+		shutdown(a)
+		return _no(a, why)
+	}
+	a.error = ""
+	return true
+}
+
+fn _forget(a: Atlas) {
+	delete a.pages.slots
+	delete a.pages.index
+	delete a.table.cells
+	delete a.table.dirty
+	delete a.table
+	if len(a.pages.changes)==0 { a.pages.changes = array(virtual_pages.CHANGES, long(0)) }
+	a.shown = -1
+}
+
+fn shutdown(a: Atlas) {
+	_forget_coming(a)
+	if a.texture!=0 { texture_stream.destroy(a.s, a.texture) }
+	a.texture = 0
+	if a.table_texture!=0 { gpu_draw.destroy_texture(a.s.g, a.table_texture) }
+	a.table_texture = 0
+	_forget(a)
+	a.pages.slots = []
+	a.pages.index = []
+	virtual_pages.clear(a.pages)
+	a.table = _table(0, 0, 0, 1)
+	a.setup = _setup()
+	a.failed = false
+}
+
+fn _forget_coming(a: Atlas) {
+	while len(a.coming)>0 {
+		let p = pop(a.coming)
+		delete p
+	}
+}
+
+fn ready(a: Atlas) -> bool { return a.texture!=0&&a.table_texture!=0&&!a.failed&&!texture_stream.failed(a.s, a.texture) }
+
+// Brings the table on the GPU up to date with the pages, all of it: no tile may point to a page that is written over next.
+fn _show(a: Atlas) -> bool {
+	let t = a.table
+	virtual_pages.rebuild(t, a.pages, a.shown)
+	a.shown = a.pages.head[virtual_pages.REVISION]
+	let row = t.width*4
+	let most = int(min(a.setup.table_bytes, 0x7FFFFFFF)/row)
+	var left = most // rows of this turn; one that the device refused is tried again if its turn sent any
+	for layer in 0..len(t.dirty)/t.height {
+		let start = layer*t.height
+		var y = 0
+		while y<t.height {
+			if !t.dirty[start+y] {
+				y++
+				continue
+			}
+			var end = y+1
+			while end<t.height&&end-y<left&&t.dirty[start+end] { end++ }
+			let r = gpu_draw.Region { level: 0, layer, x: 0, y, z: 0, w: t.width, h: end-y, depth: 1, pitch: row, slice: row*(end-y), quick: true }
+			if !gpu_draw.update_region_at(a.s.g, a.table_texture, r, gpu.inside_ints(t.cells, long(start+y)*row), long(r.slice)) {
+				if left<most {
+					left = most
+					continue
+				}
+				return _no(a, _or(gpu.last_error(a.s.g), "page-table GPU update failed"))
+			}
+			for i in y..end { t.dirty[start+i] = false }
+			left = end-y==left ? most : left-(end-y)
+			y = end
+		}
+	}
+	return true
+}
+
+// Where the levels of a page go in the ring of the stream, one behind the other; then `stage`, before anything else goes there.
+fn place(a: Atlas) -> long {
+	let n = page_mips.chain_bytes(a.setup.side, a.setup.page_levels)
+	texture_stream.make_room(a.s, a.setup.page_levels, n)
+	return texture_stream.free_at(a.s, n)
+}
+
+// Takes a page with all its levels, which are at `from`. The ticket of the first level, for `cancel`; 0 if there is no place now or the page
+// is here already.
+fn stage(a: Atlas, key, from: long, pin: bool) -> long {
+	if !ready(a) { return _refuse(a, "virtual texture unavailable or physical page payload invalid") }
+	let place = virtual_pages.known(a.pages.head, key) ? virtual_pages.reserve(a.pages, key, pin) :
+	virtual_pages.Allocation { slot: -1, generation: 0, ready: false, upload: false }
+	if place.slot<0||!place.upload { return _refuse(a, "physical page invalid, pending, resident or atlas slots pinned") }
+	if !_show(a) {
+		a.failed = true
+		return 0
+	}
+	let first = a.s.last_ticket+1
+	var at = from
+	for level in 0..a.setup.page_levels {
+		let size = texture_layout.at_level(a.setup.side, level)
+		let r = gpu_draw.Region { level, layer: place.slot, x: 0, y: 0, z: 0, w: size, h: size, depth: 1, pitch: 0, slice: 0, quick: false }
+		let n = long(size)*size*4
+		if texture_stream.wanted(a.s, a.texture, r, n)==0 {
+			let why = a.s.error
+			texture_stream.take_out(a.s, first, a.s.last_ticket, 0)
+			virtual_pages.complete(a.pages, key, place.slot, place.generation, false)
+			if !_show(a) { a.failed = true }
+			return _refuse(a, why)
+		}
+		texture_stream.put(a.s, a.texture, at, n)
+		at += n
+	}
+	push(a.coming, Page { key, slot: place.slot, generation: place.generation, first, last: a.s.last_ticket, left: a.setup.page_levels })
+	a.error = ""
+	return first
+}
+
+fn _refuse(a: Atlas, why: str) -> long {
+	a.error = why
+	return 0
+}
+
+// Sends what the limits of a frame allow; how many levels. `events` has the pages that can be seen now, or failed.
+fn drain(a: Atlas) -> int {
+	while len(a.events)>0 { pop(a.events) }
+	let before = a.s.total[texture_stream.FAILED]
+	let sent = texture_stream.drain(a.s)
+	if a.s.total[texture_stream.FAILED]>before { a.s.error = texture_stream.refusal(a.s, a.s.error) }
+	texture_stream.tidy(a.s)
+	var at = 0
+	for i in 0..sent {
+		let x = a.s.sent[i]
+		// both are in the order of the tickets
+		while at<len(a.coming)&&a.coming[at].last<x.ticket { at++ }
+		if at==len(a.coming) { break }
+		let p = a.coming[at]
+		if x.ticket<p.first||p.left<=0 { continue }
+		p.left--
+		if x.ok&&p.left>0 { continue }
+		virtual_pages.complete(a.pages, p.key, p.slot, p.generation, x.ok)
+		push(a.events, Event { key: p.key, ok: x.ok })
+		p.left = 0
+		if !x.ok { a.failed = true }
+	}
+	_sweep(a)
+	if !a.failed&&a.table_texture!=0&&!_show(a)||texture_stream.failed(a.s, a.texture) { a.failed = true }
+	if a.failed {
+		_forget_coming(a)
+		for i in 0..len(a.events) { a.events[i] = Event { key: a.events[i].key, ok: false } }
+	}
+	return sent
+}
+
+fn _sweep(a: Atlas) {
+	var to = 0
+	for i in 0..len(a.coming) {
+		let p = a.coming[i]
+		if p.left==0 {
+			delete p
+		} else {
+			a.coming[to] = p
+			to++
+		}
+	}
+	while len(a.coming)>to { pop(a.coming) }
+}
+
+// Takes back a page of which not all levels went to the GPU. What went there is not in the table and is not seen.
+fn cancel(a: Atlas, ticket: long) -> bool {
+	for p in a.coming {
+		if p.first!=ticket { continue }
+		texture_stream.take_out(a.s, p.first, p.last, 0)
+		virtual_pages.complete(a.pages, p.key, p.slot, p.generation, false)
+		p.left = 0
+		_sweep(a)
+		if !_show(a) { a.failed = true }
+		return true
+	}
+	return false
+}
+
+fn evict(a: Atlas, key: long) -> bool {
+	if !ready(a)||!virtual_pages.evict(a.pages, key) { return false }
+	if !_show(a) { a.failed = true }
+	return !a.failed
+}
