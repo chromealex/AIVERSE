@@ -206,6 +206,10 @@ std::map<ChunkKey3, uint32_t, KeyLess> caveChartPreviewLods(const std::set<Chunk
 
 // ---- what an edit touches
 
+CaveDirtyBounds bothBounds(const CaveDirtyBounds& a, const CaveDirtyBounds& b) {
+    const SmallMemory memory;
+    return as<CaveDirtyBounds>(nemi_fdg_cave_both(as<CaveBox>(a), as<CaveBox>(b)));
+}
 CaveDirtyBounds dirtyBoundsForStamp(CaveSphereStamp stamp, int32_t haloCm) {
     if (stamp.radiusCm < 1 || haloCm < 0 || haloCm > 100000) throw std::invalid_argument("Caverns dirty brush settings");
     const SmallMemory memory;

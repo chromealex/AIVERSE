@@ -1,0 +1,253 @@
+// What a scene asks of shadows in corners and what a picture may cost for it (engine/render/HybridAoScenePolicy.h, HybridAoSceneHost.h,
+// HybridAoReceiverRegion.h, LumaWeaveHybridAoSoftwarePublication.h): which settings make sense, how small the picture of the rays has to be for them to
+// fit, whether what was seen before may still be used, and what is told about it all.
+// CPU-ONLY: a few numbers for each picture
+use gpu
+use places
+
+// SceneAoPolicy
+@c value struct AoPolicy {
+	mode, alpha: u8 // off, by itself, software | whole, with holes, partly seen through
+	certified, own_sources: bool
+	divisor, samples, visits, triangles, nodes, places, geometry_mb, scratch_mb, target_mb, pose_mb, trace_work, build_work, things: u32
+	radius, bias, epsilon, padding, distance, inside, parallel, strength: f32
+	steady: bool
+	history_mb, history_work, history_frames: u32
+	history_part: f32
+	other_views: bool
+	most_views: u32
+	region, planet, moving, bent: bool
+	half_width, half_height: u32
+	proof, ahead, ahead_measured: bool
+	proof_geometry_mb, proof_scratch_mb, proof_build_work, proof_work: u32
+}
+
+const OFF = 0
+const _WHOLE = 0
+const _THROUGH = 2
+
+fn _in(v: u32, low, high: long) -> bool = long(v)>=low&&long(v)<=high
+
+fn good(p: AoPolicy) -> bool {
+	if int(p.mode)>2||int(p.alpha)>2 { return false }
+	if !(_in(p.divisor, 1, 32)&&_in(p.samples, 1, 16)&&_in(p.visits, 1, 4096)&&_in(p.triangles, 1, 4000000)&&_in(p.nodes, 1, 4000000)&&
+		_in(p.places, 1, 65536)&&_in(p.things, 1, 1024)&&_in(p.geometry_mb, 1, 1024)&&_in(p.scratch_mb, 1, 512)&&_in(p.target_mb, 1, 512)&&
+		_in(p.pose_mb, 0, 256)&&_in(p.trace_work, 1, 4096)&&_in(p.build_work, 1, 4096)) { return false }
+	let hundredth: f32 = 0.01
+	if !(p.radius>=hundredth&&p.radius<=256.0&&p.bias>=0.0&&p.bias<p.radius&&p.epsilon>0.0&&p.epsilon<p.radius&&p.padding>=0.0&&p.padding<=1.0&&
+		p.distance>=0.0&&p.distance<=1.0&&p.inside>=0.0&&p.inside<=hundredth&&p.parallel>0.0&&p.parallel<=hundredth&&p.strength>=0.0&&p.strength<=1.0) { return false }
+	return _in(p.history_mb, 1, 512)&&_in(p.history_work, 1, 4096)&&_in(p.history_frames, 1, 64)&&p.history_part>=0.0&&p.history_part<1.0&&
+		_in(p.most_views, 1, 4)&&_in(p.half_width, 1, 4096)&&_in(p.half_height, 1, 4096)&&_in(p.proof_geometry_mb, 1, 1024)&&
+		_in(p.proof_scratch_mb, 1, 512)&&_in(p.proof_build_work, 1, 4096)&&_in(p.proof_work, 1, 4096)
+}
+
+// SceneAoAdmission
+const DISABLED = 0
+const UNPROVEN = 1
+const UNSUPPORTED = 2
+const WRONG = 3
+const NO_TARGET = 4
+const NO_RAYS = 5
+const NO_ROOM = 6
+const READY = 7
+
+// SceneAoPlan
+@c value struct AoPlan {
+	status: u8
+	width, height, divisor: u32
+	geometry, scratch, target, trace_work, build_work, poses: long
+	history, history_work: long // 0: nothing is kept from picture to picture
+}
+
+const _MB: long = 1048576
+const _MILLION: long = 1000000
+const _POSE_BOXES: long = 4 // of moving shapes, behind the points that are kept
+const _POSE_LOOKS: long = 16
+
+fn _plan(status: int) -> AoPlan = AoPlan {
+	status: status, width: 0, height: 0, divisor: 0, geometry: 0, scratch: 0, target: 0, trace_work: 0, build_work: 0, poses: 0, history: 0, history_work: 0
+}
+
+// Only the picture of the rays gets smaller, never what they can meet or how many there are.
+fn plan(p: AoPolicy, width, height: long, supported, proven, again: bool) -> AoPlan {
+	if !good(p) { return _plan(WRONG) }
+	if int(p.mode)==OFF { return _plan(DISABLED) }
+	if !p.certified||!proven { return _plan(UNPROVEN) }
+	if !supported { return _plan(UNSUPPORTED) }
+	var r = _plan(WRONG)
+	if width<1||height<1||width>16384||height>16384 { return r }
+	r.geometry = long(p.geometry_mb)*_MB
+	r.scratch = long(p.scratch_mb)*_MB
+	r.target = long(p.target_mb)*_MB
+	r.poses = long(p.pose_mb)*_MB
+	r.trace_work = long(p.trace_work)*_MILLION
+	r.build_work = long(p.build_work)*_MILLION
+	let points = width*height
+	if points>r.target/(again ? 24 : 16)||points>r.trace_work/4 {
+		r.status = NO_TARGET
+		return r
+	}
+	let alpha = int(p.alpha)
+	let triangles = long(p.triangles)
+	let kept = (triangles+long(p.nodes))*48+long(p.places)*64+triangles*4+(alpha!=_WHOLE ? triangles*64+4 : 0)
+	if kept>r.geometry {
+		r.status = NO_ROOM
+		return r
+	}
+	let samples = long(p.samples)
+	let point_bytes = 96+64*samples
+	let visit = alpha==_THROUGH ? 768 : (alpha!=_WHOLE ? 512 : 24)
+	let point_work = 1+(3+long(visit)*long(p.visits))*samples
+	var d = long(p.divisor)
+	while true {
+		let w = (width+d-1)/d
+		let h = (height+d-1)/d
+		let n = w*h
+		if n<=r.scratch/point_bytes&&n<=r.trace_work/point_work {
+			r.width = int(w)
+			r.height = int(h)
+			r.divisor = int(d)
+			r.status = READY
+			// Three pictures of 80 bytes a point. Without room for them the rest stays as it is.
+			let bytes = long(p.history_mb)*_MB
+			let work = long(p.history_work)*_MILLION
+			let posed = p.moving&&p.bent
+			let rows = n+(posed ? _POSE_BOXES : 0)
+			let base = posed ? _POSE_BOXES : 0
+			if p.steady&&alpha==_WHOLE&&!p.own_sources&&rows<=bytes/240&&work>=base&&n<=(work-base)/(10+(posed ? _POSE_LOOKS : 0)) {
+				r.history = bytes
+				r.history_work = work
+			}
+			return r
+		}
+		if d==32 { break }
+		d = min(32, d*2)
+	}
+	r.status = NO_RAYS
+	return r
+}
+
+// HybridAoSoftwareCertificate: what the maker of a scene says about it.
+@c value struct AoCertificate {
+	upload, token, revision: u64
+	visits: u32
+	padding, distance, inside, parallel: f32
+	snapshot, two_sided, complete, numbers, holes, through: bool
+	tolerance: f32
+}
+
+fn certified(c: AoCertificate) -> bool {
+	let hundredth: f32 = 0.01
+	return c.upload!=0&&c.token!=0&&c.revision!=0&&_in(c.visits, 1, 65536)&&c.snapshot&&c.two_sided&&c.complete&&c.numbers&&
+		(!c.through||c.holes&&c.tolerance>=0.0&&c.tolerance<=1.0)&&c.padding>=0.0&&c.padding<=1000000.0&&c.distance>=0.0&&c.distance<=1000000.0&&
+		c.inside>=0.0&&c.inside<=hundredth&&c.parallel>0.0&&c.parallel<=hundredth
+}
+
+// HybridAoReceiverRegion: the part of the world that gets these shadows.
+@c value struct AoRegion {
+	on, has_height: bool
+	low_y, high_y, low_x, low_z, high_x, high_z, halo: f32
+}
+
+const _FAR: f32 = 1000000.0
+
+fn region_good(r: AoRegion) -> bool {
+	if !r.on { return !r.has_height&&r.low_y==0.0&&r.high_y==0.0&&r.low_x==0.0&&r.low_z==0.0&&r.high_x==0.0&&r.high_z==0.0&&r.halo==0.0 }
+	if r.has_height ? !heights_good(vec4(r.low_y, r.high_y, 0.0, 0.0)) : r.low_y!=0.0||r.high_y!=0.0||r.low_y!=r.low_y||r.high_y!=r.high_y { return false }
+	return sides_good(vec4(r.low_x, r.low_z, r.high_x, r.high_z))&&r.halo>0.0&&r.halo<=1024.0
+}
+
+fn heights_good(b: vec4) -> bool = b.x>=-_FAR&&b.y<=_FAR&&b.x<b.y&&b.z==0.0&&b.w==0.0
+
+fn sides_good(b: vec4) -> bool = abs(b.x)<=_FAR&&abs(b.y)<=_FAR&&abs(b.z)<=_FAR&&abs(b.w)<=_FAR&&b.x<b.z&&b.y<b.w
+
+fn inside(r: AoRegion, p: vec3) -> bool = !r.on||p.x>r.low_x&&p.z>r.low_z&&p.x<r.high_x&&p.z<r.high_z&&(!r.has_height||p.y>r.low_y&&p.y<r.high_y)
+
+// How far beyond the region the scene has to be known.
+fn least_halo(radius, bias, epsilon, distance, padding: f32) -> f64 = f64(radius)+f64(bias)+f64(epsilon)+f64(distance)+f64(padding)+1.0
+
+// Where the camera was in the picture before.
+@c value struct AoEye {
+	eye, target: vec3
+	flat, known: bool
+}
+
+const EYE_LOST = 0 // it is nowhere
+const EYE_JUMPED = 1
+const EYE_NEAR = 2
+
+fn look(last, now: AoEye, radius: f32) -> int {
+	let a = [now.eye.x, now.eye.y, now.eye.z, now.target.x, now.target.y, now.target.z]
+	let b = [last.eye.x, last.eye.y, last.eye.z, last.target.x, last.target.y, last.target.z]
+	var moved = 0.0
+	for i in 0..6 {
+		if a[i]-a[i]!=0.0 { return EYE_LOST }
+		let d = f64(a[i])-f64(b[i])
+		moved += d*d
+	}
+	let jump = max(1.0, f64(radius)*2.0)
+	return last.known&&(moved>jump*jump||now.flat!=last.flat) ? EYE_JUMPED : EYE_NEAR
+}
+
+// Facts about a picture that is done, for one line of text.
+@c value struct AoTold {
+	hardware: bool
+	backend: u8
+	region, ahead, ahead_encoded, ahead_scene, ahead_asked, ahead_measured, ahead_compared, ahead_chosen: bool
+	counts, proof, proof_sent, proof_scene, proof_asked, proof_counts, proof_geometry: bool
+	steady, steady_used, steady_old, bent: bool
+	width, height: u32
+	software_times, ahead_times: u32
+	software_ms, ahead_ms: f64
+	view, fence, accepted, unproven, refused, wrong: u64
+	proof_view, proof_fence, hits, misses, conflicts, unknown: u64
+	moving, boxes, poses: u64
+}
+
+fn _way(t: AoTold) -> str {
+	let backend = int(t.backend)
+	let card = backend==gpu.METAL ? " / Metal" : (backend==gpu.VULKAN ? " / Vulkan" : (backend==gpu.GLES ? " / GLES" : ""))
+	return (t.hardware ? "native RT" : "software compute")+card+$" {long(t.width)}x{long(t.height)}"+(t.region ? " · regional" : "")
+}
+
+fn _ahead(t: AoTold) -> str {
+	var s = " · native-assisted: "
+	if t.ahead_encoded { s += "prefix/fallback encoded" } else if t.ahead_scene { s += "software fallback" } else if t.ahead_asked {
+		s += t.ahead_measured&&t.ahead_compared&&!t.ahead_chosen ? "adaptive software" : "scene unavailable"
+	} else { s += "unsupported policy/device" }
+	if long(t.software_times)>0 { s += $" · SW trace {places.fixed(t.software_ms, 6)} ms ({long(t.software_times)})" }
+	if long(t.ahead_times)>0 { s += $" · assisted trace {places.fixed(t.ahead_ms, 6)} ms ({long(t.ahead_times)})" }
+	if t.counts { s += $" · counts view {t.view} fence {t.fence} prefix={t.accepted} fallback={t.unproven+t.refused} invalid={t.wrong}" }
+	return s
+}
+
+fn _proof(t: AoTold) -> str {
+	var s = " · native validation: "
+	s += t.proof_sent ? "queued" : (t.proof_scene ? "not submitted" : (t.proof_asked ? "scene unavailable" : "unsupported policy/device"))
+	if t.proof_counts {
+		s += $" · completed view {t.proof_view} fence {t.proof_fence} hits={t.hits} misses={t.misses} conflicts={t.conflicts} unknown={t.unknown}"
+		if !t.proof_geometry { s += " (invalid staged geometry)" }
+	}
+	return s
+}
+
+fn _steady(t: AoTold) -> str {
+	if !t.steady_used { return " · raw AO (history unavailable)" }
+	var s = t.steady_old ? " · history available" : " · history seeded"
+	if t.moving!=0 {
+		s += $" · reactive boxes={t.boxes}"
+		if t.bent { s += $" · pose sources={t.poses}" }
+	}
+	return s
+}
+
+fn tell(t: AoTold) -> str = _way(t)+(t.ahead&&!t.proof ? _ahead(t) : "")+(t.proof ? _proof(t) : "")+(t.steady ? _steady(t) : "")
+
+test "a picture that fits" {
+	assert least_halo(2.0, 0.0, 0.0, 0.0, 0.0)==3.0
+	let here = AoEye { eye: vec3(0.0), target: vec3(1.0, 0.0, 0.0), flat: false, known: true }
+	var there = here
+	assert look(here, there, 2.0)==EYE_NEAR
+	there.eye = vec3(5.0, 0.0, 0.0)
+	assert look(here, there, 2.0)==EYE_JUMPED
+}
