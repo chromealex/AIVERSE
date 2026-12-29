@@ -20124,6 +20124,37 @@ fl_arr_long nemi_fdg_draft_step(fl_arr_long turns, int64_t ticks, fl_arr_long po
 bool nemi_fdg_heroes_sound(fl_arr_long c, fl_arr_long items, fl_arr_long parts);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_long nemi_fdg_heroes_step(fl_arr_long c, fl_arr_long items, fl_arr_long parts, fl_arr_long heroes, fl_arr_long things, fl_arr_long blows, fl_arr_long parcels, int64_t tick, fl_arr_long orders, fl_arr_int sizes);
+int32_t nemi_fdg_sports_attacks(fl_arr_long c, fl_arr_long game, int64_t team);
+int64_t nemi_fdg_sports_ticks_left(fl_arr_long c, fl_arr_long game);
+bool nemi_fdg_sports_team_sound_memory(fl_arr_long held, fl_arr_long memory);
+bool nemi_fdg_sports_sound_field(fl_arr_Fix field, int32_t boundary, fl_arr_Fix spots);
+bool nemi_fdg_sports_sound_field_float(fl_arr_Float field, int32_t boundary, fl_arr_Float spots);
+bool nemi_fdg_sports_sound_rules(fl_arr_long c, fl_arr_Fix r);
+bool nemi_fdg_sports_sound_rules_float(fl_arr_long c, fl_arr_Float r);
+bool nemi_fdg_sports_sound_match(fl_arr_long game, fl_arr_Fix at, fl_arr_long stunned, int32_t many);
+bool nemi_fdg_sports_sound_match_float(fl_arr_long game, fl_arr_Float at, fl_arr_long stunned, int32_t many);
+void nemi_fdg_sports_rolled(fl_arr_Fix ball, Fix friction, Fix dt, int64_t ticks);
+void nemi_fdg_sports_rolled_float(fl_arr_Float ball, Float friction, Float dt, int64_t ticks);
+int64_t nemi_fdg_sports_meets(fl_arr_Fix ball, Fix friction, Fix pickup, Fix x, Fix y, Fix speed, Fix dt, int64_t horizon);
+int64_t nemi_fdg_sports_meets_float(fl_arr_Float ball, Float friction, Float pickup, Float x, Float y, Float speed, Float dt, int64_t horizon);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_sports_step(fl_arr_long c, fl_arr_Fix r, fl_arr_Fix field, int32_t boundary, fl_arr_Fix spots, fl_arr_long game, fl_arr_Fix at, fl_arr_long stunned, fl_arr_int many, fl_arr_long players, fl_arr_Fix bodies, int64_t tick, Fix dt, fl_arr_long actions, fl_arr_Fix targets, fl_arr_long dice, fl_arr_int ok);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_sports_step_float(fl_arr_long c, fl_arr_Float r, fl_arr_Float field, int32_t boundary, fl_arr_Float spots, fl_arr_long game, fl_arr_Float at, fl_arr_long stunned, fl_arr_int many, fl_arr_long players, fl_arr_Float bodies, int64_t tick, Float dt, fl_arr_long actions, fl_arr_Float targets, fl_arr_long dice, fl_arr_int ok);
+bool nemi_fdg_sports_team_sound(int64_t id, fl_arr_long slots, fl_arr_Fix places);
+bool nemi_fdg_sports_team_sound_float(int64_t id, fl_arr_long slots, fl_arr_Float places);
+bool nemi_fdg_sports_team_sound_settings(fl_arr_long c, fl_arr_Fix r);
+bool nemi_fdg_sports_team_sound_settings_float(fl_arr_long c, fl_arr_Float r);
+void nemi_fdg_sports_team_target(fl_arr_Fix field, fl_arr_Fix place, int32_t way, int32_t phase, Fix x, Fix y, fl_arr_Fix a6);
+void nemi_fdg_sports_team_target_float(fl_arr_Float field, fl_arr_Float place, int32_t way, int32_t phase, Float x, Float y, fl_arr_Float a6);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_sports_team_assigned(fl_arr_Fix field, fl_arr_long slots, fl_arr_Fix places, int32_t way, fl_arr_long mates, fl_arr_Fix at, fl_arr_long held);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_sports_team_assigned_float(fl_arr_Float field, fl_arr_long slots, fl_arr_Float places, int32_t way, fl_arr_long mates, fl_arr_Float at, fl_arr_long held);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_sports_team_plan(fl_arr_long bot, fl_arr_Fix bot_r, int64_t id, fl_arr_long slots, fl_arr_Fix places, fl_arr_long mates, fl_arr_long memory, fl_arr_long held, fl_arr_long c, fl_arr_Fix r, fl_arr_Fix field, int32_t boundary, fl_arr_Fix spots, fl_arr_long game, fl_arr_Fix at, fl_arr_long stunned, fl_arr_int many, fl_arr_long players, fl_arr_Fix bodies, int64_t team, int64_t tick, Fix dt, fl_arr_long dice, fl_arr_long what, fl_arr_Fix goes, fl_arr_int ok);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_sports_team_plan_float(fl_arr_long bot, fl_arr_Float bot_r, int64_t id, fl_arr_long slots, fl_arr_Float places, fl_arr_long mates, fl_arr_long memory, fl_arr_long held, fl_arr_long c, fl_arr_Float r, fl_arr_Float field, int32_t boundary, fl_arr_Float spots, fl_arr_long game, fl_arr_Float at, fl_arr_long stunned, fl_arr_int many, fl_arr_long players, fl_arr_Float bodies, int64_t team, int64_t tick, Float dt, fl_arr_long dice, fl_arr_long what, fl_arr_Float goes, fl_arr_int ok);
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);
