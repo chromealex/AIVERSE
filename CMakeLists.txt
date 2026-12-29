@@ -6467,7 +6467,7 @@ if(NEMI_BUILD_STRATA)
     # Per-pass CPU reference selection, using existing Geometry.cpp projection.
     # Output is non-submitting source-local index ranges, not GPU commands.
     add_library(nemi_strata_view STATIC engine/render/StrataView.cpp)
-    target_link_libraries(nemi_strata_view PUBLIC nemi_strata_model_adapter nemi_models)
+    target_link_libraries(nemi_strata_view PUBLIC nemi_strata_model_adapter nemi_models PRIVATE nemi_fledge)
     target_include_directories(nemi_strata_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     # Offline archive IO is independently linkable by native import/editor
     # tools without pulling the complete renderer or a gfx::Device.
@@ -6488,8 +6488,7 @@ if(NEMI_BUILD_STRATA)
     add_library(nemi_strata_portable STATIC
         engine/render/StrataPortableRender.cpp
         engine/render/StrataDebugView.cpp
-        engine/render/StrataIndexResidency.cpp
-        engine/render/StrataIndexPages.cpp)
+        engine/render/StrataIndexResidency.cpp)
     target_link_libraries(nemi_strata_portable PUBLIC
         nemi_strata_view nemi_models nemi_strata_disk
         PRIVATE nemi_fledge)
@@ -6534,10 +6533,11 @@ if(NEMI_BUILD_STRATA)
             tests/render/strata_spatial_benchmark.cpp
             engine/render/StrataGpuScene.cpp engine/render/StrataGpuCulling.cpp
             engine/render/GlobalGeometryPool.cpp engine/render/Geometry.cpp
-            engine/render/StrataView.cpp engine/data/Json.cpp
+            engine/render/StrataView.cpp engine/render/StrataTree.cpp engine/data/Json.cpp
             engine/core/Fixed.cpp engine/core/FixedMath.cpp)
         target_include_directories(nemi_strata_spatial_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_strata_spatial_benchmark PRIVATE cxx_std_20)
+        target_link_libraries(nemi_strata_spatial_benchmark PRIVATE nemi_fledge)
         if(NEMI_PLATFORM STREQUAL "macos")
             enable_language(OBJCXX)
             target_sources(nemi_strata_spatial_benchmark PRIVATE

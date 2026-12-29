@@ -228,7 +228,7 @@
     "engine/render/StrataGpuCulling.h",
     "engine/render/StrataGpuScene.cpp",
     "engine/render/StrataGpuScene.h",
-    "engine/render/StrataIndexPages.cpp",
+    "engine/render/StrataIndexResidency.cpp",
     "engine/render/StrataPortableRender.cpp",
     "engine/render/StrataPortableRender.h",
     "engine/compute/shaders/strata_select.fdg",

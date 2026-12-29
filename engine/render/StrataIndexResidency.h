@@ -90,10 +90,10 @@ inline IndexResidencyFrameDelta indexResidencyFrameDelta(
 
 class IndexResidency final {
 public:
-    IndexResidency(); // out-of-line: owns incomplete IncrementalStorage
+    IndexResidency() = default;
     IndexResidency(const IndexResidency&) = delete;
     IndexResidency& operator=(const IndexResidency&) = delete;
-    ~IndexResidency(); // call shutdown(device) while RHI is alive
+    ~IndexResidency() = default; // call shutdown(device) while RHI is alive
 
     // Performs a real root-only index upload, not a virtual residency flag.
     // Roots are pinned; if budget cannot contain them, returns false without
@@ -109,7 +109,7 @@ public:
     // a second fixed arena; indices are rebased onto that arena, so draws
     // bind vertexBuffer() with base vertex 0 and never read the source VB.
     bool meshPages() const { return vertexBuffer_.valid(); }
-    bool incrementalEnabled() const { return bool(incremental_); }
+    bool incrementalEnabled() const { return incremental_; }
     // Atomic compact/repack: requests promote complete sibling groups along
     // each path (parent->children). Rejected requests retain a drawable
     // resident ancestor. Existing generation is unchanged on GPU failure.
@@ -135,30 +135,37 @@ public:
     void shutdown(gfx::Device& device);
 
 private:
+    // What engine/fledge/strata_room.fdg decides with. The clusters of all primitives have numbers one after the other.
+    struct Room {
+        std::vector<uint32_t> first;                   // number of the first cluster of each primitive, then of all
+        std::vector<uint32_t> tree, roots, places, own; // rows of strata_room.fdg: TREE, one number, PLACE, PLACE
+        std::vector<int64_t> state;                    // of plan()
+        std::vector<uint32_t> asked, order, primitive;  // of one update
+        std::vector<float> urgent;
+        std::vector<uint8_t> wanted;
+        uint32_t size() const { return first.empty() ? 0 : first.back(); }
+        uint32_t indices(uint32_t id) const { return tree[id * 5 + 3]; }
+        uint32_t vertices(uint32_t id) const { return tree[id * 5 + 4]; }
+    } room_;
     const ModelAsset* asset_ = nullptr; // immutable borrowed CPU backing data
     gfx::Device* device_ = nullptr; // borrowed RHI, never cross-device destroy
     gfx::BufferHandle buffer_{};
     gfx::BufferHandle vertexBuffer_{}; // mesh-page mode only
     bool meshMode_ = false;
-    std::vector<std::vector<IndexSpan>> spans_;
-    std::vector<std::vector<VertexSpan>> vertexSpans_;
-    std::vector<std::vector<uint32_t>> pageVertices_; // archive directory
-    std::vector<std::vector<uint32_t>> parent_;
-    // Implementation lives in StrataIndexPages.cpp. Only Metal/Vulkan with
-    // checked storage uploads use stable index offsets. GLES3/GL33 retain
-    // the Stage 15 immutable buffer-generation fallback.
-    struct IncrementalStorage;
-    std::unique_ptr<IncrementalStorage> incremental_;
+    // Only Metal/Vulkan with checked storage uploads keep one buffer with stable index offsets.
+    // GLES3/GL33 get a new immutable buffer for each change.
+    bool incremental_ = false;
+    size_t uploadBudget_ = 0; // 0 means unthrottled
     // Archive worker is never accessed after shutdown. Strata full CPU
     // assets remain immutable until disk metadata/page-table extraction
     // is decoupled from asset.indices in a subsequent stage.
     std::shared_ptr<DiskIndexPages> diskPages_;
-    bool initializeIncremental(size_t uploadBudgetBytes, std::string* error);
-    bool updateIncremental(const std::vector<std::vector<uint8_t>>& wanted,
-                           const std::vector<IndexDemand>& priorities,
-                           uint64_t deferred, std::string* error,
-                           size_t uploadAllowanceBytes);
-    void shutdownIncremental(gfx::Device& device);
+    const uint32_t* source(uint32_t id) const; // indices of a cluster in the asset, null when it has none any more
+    bool initializeIncremental(std::string* error);
+    bool updateIncremental(uint64_t deferred, std::string* error, size_t uploadAllowanceBytes);
+    bool updateWhole(uint64_t deferred, std::string* error);
+    void diskStats();
+    void clear();
     IndexResidencyStats stats_{};
 };
 } // namespace nemi::render::strata
