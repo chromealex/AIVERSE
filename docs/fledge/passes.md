@@ -57,6 +57,11 @@ one. The recorded sums are those of the C++ before. Its third group of scenes ha
 | `model_texts` | the text of that program: names for the shader, graphs, moved slots, the graph of a surface that rays meet | `ModelProgram.h`, `ModelGraphText.h`, `ShaderText.h`, `MacroSurfaceRayText.h`, most of `ModelDrawText.h` |
 | `model_programs` | shaders and pipelines made for a choice, beside the frame if the card can, before the first frame (`warm`), and their end | the rest of `Renderer3DPipelines.cpp` |
 | `choice_trial` | random things and passes for these three | |
+| `model_batches` | draws things that share a program by one call, or makes the card ready for commands that draw them: programs with rays and pages of shadows, all that the shader reads, counts | `drawModelBatch` of `Renderer3DModelBatches.cpp` |
+| `model_commands` | many parts by one call of the card, rows of commands that are kept from picture to picture | `drawModelIndirectBatch`, the layouts of `Renderer3DCpuBatches.*` |
+| `model_costs` | which of these ways are wanted, and what they cost for each shared buffer | the policies of `Renderer3DCpuBatches.*` |
+| `look_match` | whether two materials are the same to the card, and a number for each | `equivalentGpuMaterial` and its kin in `GpuMaterialState.cpp` |
+| `batch_trial` | random scenes, passes and calls for these four | |
 | `model_trial` | random models, draws and pictures for the tests of these modules | |
 
 What a tool wants to know about the queue (the entity behind a part, the time it took, models that a test follows by name) comes with the frame that owns it.
@@ -82,6 +87,22 @@ The rows of 19999 random materials, their layouts of slots, and the rows and com
 - The passes that draw depth first or again share the shader of the usual pass. The C++ compiled the same text twice.
 - The mesh stage of Metal is still text in `ModelDrawText.h` (`kMesh`); `model_texts.Sources` takes it as `mesh`.
 
+### Batches of models: what differs from the C++
+
+- A program is found by all that its text depends on, see above: with a graph that moves corners the C++ could give a plain draw the text that was made
+  for a thing that fades, whichever came first. 1 of 16000 scenes shows it. A clear thing likewise got the writing of depth of the one before it.
+- An error of a program is told once; the C++ made some programs twice and told it again.
+- A shared buffer is known by a number that is never used again (`Model.page`), not by its address.
+- The caller proves how many indices lists of clusters and of the card hold (`Call.indices`); the C++ asked other parts of the renderer.
+- Pages of the sun made from the very triangles of STRATA (`Others.resident`) are there, but the C++ had them switched off when it was compared.
+
+### How the batches were compared
+
+16000 random scenes of `batch_trial`, each with 12 calls (10000 with Clang, 6000 with GCC). Both sides drew on the same device, which writes down every call with all that is bound,
+refuses programs and draws, and is lost sometimes. The same are: the calls, what is bound at the end of each, what other parts are asked, the commands,
+the answers, all counts. 100000 pairs of materials that differ in one field are the same or not as in C++, and so are their numbers.
+The kept bytes of rows are counted another way and were left out. The adaptive costs of `model_costs` have only tests of their own yet.
+
 ## Ready, waits for its callers
 
 - `engine/render/Renderer3DModelQueue.cpp`: `model_queue.fdg`
@@ -97,6 +118,7 @@ The rows of 19999 random materials, their layouts of slots, and the rows and com
 - `engine/render/LodDebugPalette.h`: `item_rows.fdg`
 - `engine/render/Renderer3DPipelines.cpp`: `model_programs.fdg`
 - `engine/render/Renderer3DPipelines.h`: `model_programs.fdg`
+- `engine/render/Renderer3DModelBatches.cpp`: `model_batches.fdg`
 - `engine/render/ModelProgram.h`: `model_texts.fdg`
 - `engine/render/ModelGraphText.h`: `model_texts.fdg`
 - `engine/render/ShaderText.h`: `model_texts.fdg`

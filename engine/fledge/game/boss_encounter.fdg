@@ -362,3 +362,11 @@ fn numbers(i: int) -> [num.Num] {
 }
 
 // new_boss_step()
+
+fn boss_state_with(attack_ready: {long: long}, uses: {long: long}, add_next: [u32]) -> BossState {
+	let it = new_boss_state()
+	it.attack_ready = attack_ready
+	it.uses = uses
+	it.add_next = add_next
+	return it
+}

@@ -147,13 +147,6 @@ fn take_pool[T](r: Row, p: pools.Pool[T], one: fn(Row) -> T) {
 	if next(r)!=0 { push(p.neutral, one(r)) }
 }
 
-fn fill_list_long_u32(r: Row, x: [u32]) {
-	let n = int(next(r))
-	while len(x)>n { pop(x) }
-	for i in 0..len(x) { x[i] = next(r) }
-	while len(x)<n { push(x, next(r)) }
-}
-
 fn put_at[T](x: [T], i: int, v: T) { x[i] = v }
 
 fn fill_bytes(r: Row, x: [u8]) {
@@ -270,7 +263,7 @@ fn give_components_ability_state(o: [long], x: components.AbilityState) {
 }
 fn fill_components_ability_state(r: Row, x: components.AbilityState) {
 	fill_list_u32(r, x.ready_at)
-	fill_list_u8(r, x.charges)
+	fill_bytes(r, x.charges)
 	fill_list_u32(r, x.charge_at)
 	x.init = next(r)!=0
 	x.busy_until = next(r)
@@ -824,7 +817,7 @@ fn fill_computer_player_computer_player_state(r: Row, x: computer_player.Compute
 	x.enemy_defenceless = next(r)!=0
 	x.had_structure = next(r)!=0
 	x.terr = fill_maybe_computer_player_terrain_ai_terrain(r, x.terr)
-	fill_list_u8(r, x.saved_pass)
+	fill_bytes(r, x.saved_pass)
 	x.home = take_v3(r)
 	x.enemy_home = take_v3(r)
 	x.has_home = next(r)!=0
@@ -1344,7 +1337,7 @@ fn fill_heat_ecs_heat_volume(r: Row, x: heat_ecs.HeatVolume) {
 	x.origin = take_v3(r)
 	x.climate = next(r)!=0
 	x.walls = next(r)!=0
-	fill_list_u8(r, x.stopped)
+	fill_bytes(r, x.stopped)
 	x.seen = next(r)
 	x.melted = unchecked(u64(next(r)))
 	x.frozen = unchecked(u64(next(r)))
@@ -1367,7 +1360,7 @@ fn give_components_hero(o: [long], x: components.Hero) {
 fn fill_components_hero(r: Row, x: components.Hero) {
 	x.level = int(next(r))
 	x.xp = num.of_bits(unchecked(u64(next(r))))
-	fill_list_u8(r, x.skill)
+	fill_bytes(r, x.skill)
 	x.points = int(next(r))
 }
 
@@ -1751,19 +1744,19 @@ fn fill_game_state_player_economy(r: Row, x: game_state.PlayerEconomy) {
 	x.supply_cap = num.of_bits(unchecked(u64(next(r))))
 	fill_list_int(r, x.type_count)
 	fill_list_int(r, x.type_count_all)
-	fill_list_u8(r, x.researched)
-	fill_list_u8(r, x.researching)
+	fill_bytes(r, x.researched)
+	fill_bytes(r, x.researching)
 	fill_list_stats_type_mods(r, x.mods)
 	x.gather_mult = num.of_bits(unchecked(u64(next(r))))
 	x.regions = int(next(r))
 	x.faction = take_str(r)
-	fill_list_u8(r, x.type_disabled)
+	fill_bytes(r, x.type_disabled)
 	fill_list_components_status_inst(r, x.statuses)
 	x.status_flags = next(r)
 	fill_list_num(r, x.gather_mult_res)
 	x.heroes_made = int(next(r))
 	fill_list_game_state_dead_hero(r, x.dead_heroes)
-	fill_list_u8(r, x.field_cells)
+	fill_bytes(r, x.field_cells)
 	x.point2 = take_v3(r)
 }
 
@@ -2000,7 +1993,7 @@ fn fill_raid_raid_player(r: Row, x: raid.RaidPlayer) {
 	fill_list_num(r, x.carried_res)
 	fill_list_num(r, x.secured_res)
 	fill_list_int(r, x.obj_progress)
-	fill_list_u8(r, x.obj_done)
+	fill_bytes(r, x.obj_done)
 	x.hp_sum = num.of_bits(unchecked(u64(next(r))))
 	x.hit = next(r)!=0
 	x.receipt = take_str(r)
@@ -2173,7 +2166,7 @@ fn give_game_state_side_ally_requests(o: [long], x: game_state.SideAllyRequests)
 	give_list_u8(o, x.to)
 }
 fn fill_game_state_side_ally_requests(r: Row, x: game_state.SideAllyRequests) {
-	fill_list_u8(r, x.to)
+	fill_bytes(r, x.to)
 }
 
 fn take_game_state_side_auto_built(r: Row) -> game_state.SideAutoBuilt {
@@ -2267,7 +2260,7 @@ fn give_modes_data_side_match(o: [long], x: modes_data.SideMatch) {
 }
 fn fill_modes_data_side_match(r: Row, x: modes_data.SideMatch) {
 	fill_modes_data_zone_state(r, x.zone)
-	fill_list_u8(r, x.rule_on)
+	fill_bytes(r, x.rule_on)
 	fill_list_i16(r, x.level)
 	fill_list_num(r, x.decay_timer)
 	fill_list_num(r, x.last_stock)
@@ -2354,7 +2347,7 @@ fn give_game_state_side_vision(o: [long], x: game_state.SideVision) {
 	give_list_u8(o, x.cells)
 }
 fn fill_game_state_side_vision(r: Row, x: game_state.SideVision) {
-	fill_list_u8(r, x.cells)
+	fill_bytes(r, x.cells)
 }
 
 fn take_components_speed_modifier(r: Row) -> components.SpeedModifier {
@@ -4156,13 +4149,6 @@ fn give_list_u8(o: [long], x: [u8]) {
 	push(o, len(x))
 	for a in x { push(o, a) }
 }
-fn fill_list_u8(r: Row, x: [u8]) {
-	let n = int(next(r))
-	while len(x)>n { pop(x) }
-	for i in 0..len(x) { x[i] = int(next(r)) }
-	while len(x)<n { push(x, int(next(r))) }
-}
-
 fn take_list_int(r: Row) -> [int] {
 	let out: [int] = []
 	for _ in 0..int(next(r)) { push(out, int(next(r))) }
@@ -4624,8 +4610,8 @@ fn give_heat_field_heat_field(o: [long], x: heat_field.HeatField) {
 fn fill_heat_field_heat_field(r: Row, x: heat_field.HeatField) {
 	fill_heat_field_heat_config(r, x.config)
 	fill_list_heat_field_heat_law(r, x.laws)
-	fill_list_u8(r, x.matter)
-	fill_list_u8(r, x.was)
+	fill_bytes(r, x.matter)
+	fill_bytes(r, x.was)
 	fill_list_int(r, x.energy)
 	fill_list_int(r, x.air_t)
 	fill_list_int(r, x.air_g)
@@ -5436,7 +5422,7 @@ fn give_encounters_encounter_config(o: [long], x: encounters.EncounterConfig) {
 }
 fn fill_encounters_encounter_config(r: Row, x: encounters.EncounterConfig) {
 	fill_encounters_encounter_rules(r, x.rules)
-	fill_list_u8(r, x.monsters)
+	fill_bytes(r, x.monsters)
 	fill_list_encounters_enc_status_kind(r, x.status_kinds)
 }
 
@@ -5694,7 +5680,7 @@ fn give_game_core_match_outcome(o: [long], x: game_core.MatchOutcome) {
 fn fill_game_core_match_outcome(r: Row, x: game_core.MatchOutcome) {
 	x.result = int(next(r))
 	x.tick = next(r)
-	fill_list_u8(r, x.blob)
+	fill_bytes(r, x.blob)
 }
 
 fn take_game_core_modes_config(r: Row) -> game_core.ModesConfig {
@@ -6089,7 +6075,7 @@ fn fill_game_state_game_state(r: Row, x: game_state.GameState) {
 	fill_list_entity(r, x.regions)
 	fill_game_data_victory_rules(r, x.victory)
 	fill_list_num(r, x.tickets)
-	fill_list_u8(r, x.wave_players)
+	fill_bytes(r, x.wave_players)
 	fill_list_entity(r, x.waves)
 	x.fields_dirty = next(r)!=0
 	x.next_wave_tick = next(r)
@@ -6921,8 +6907,8 @@ fn fill_computer_player_terrain_ai_terrain(r: Row, x: computer_player_terrain.AI
 	x.sphere = next(r)!=0
 	x.relief = next(r)!=0
 	fill_list_int(r, x.elev)
-	fill_list_u8(r, x.pass)
-	fill_list_u8(r, x.clear)
+	fill_bytes(r, x.pass)
+	fill_bytes(r, x.clear)
 	fill_list_int(r, x.over)
 	fill_list_int(r, x.crest)
 }
@@ -7200,7 +7186,7 @@ fn fill_game_state_dead_hero(r: Row, x: game_state.DeadHero) {
 	x.type_ = int(next(r))
 	x.level = int(next(r))
 	x.xp = num.of_bits(unchecked(u64(next(r))))
-	fill_list_u8(r, x.skill)
+	fill_bytes(r, x.skill)
 }
 
 fn take_components_prod_item(r: Row) -> components.ProdItem {
@@ -8629,7 +8615,7 @@ fn fill_mech_mech_state(r: Row, x: mech.MechState) {
 	fill_list_mech_dialog(r, x.dialogs)
 	x.next_mission = take_str(r)
 	x.mission_result = int(next(r))
-	fill_list_u8(r, x.cover)
+	fill_bytes(r, x.cover)
 	fill_list_mech_bounty(r, x.bounties)
 	x.round_phase = int(next(r))
 	x.round_index = int(next(r))
@@ -8769,7 +8755,7 @@ fn fill_map_grid_map_grid(r: Row, x: map_grid.MapGrid) {
 	x.h = int(next(r))
 	x.surf = fill_maybe_surface_surface(r, x.surf)
 	fill_list_num(r, x.planet_sea_radii)
-	fill_list_u8(r, x.flags)
+	fill_bytes(r, x.flags)
 	fill_list_i8(r, x.level)
 	fill_list_i16(r, x.height)
 	fill_list_i16(r, x.corner)
@@ -8779,21 +8765,21 @@ fn fill_map_grid_map_grid(r: Row, x: map_grid.MapGrid) {
 	x.sand_limit = int(next(r))
 	x.build_limit = int(next(r))
 	fill_list_u16(r, x.blocked)
-	fill_list_u8(r, x.creep)
+	fill_bytes(r, x.creep)
 	fill_list_i16(r, x.field_res)
 	fill_list_num(r, x.field_amt)
 	fill_list_i16(r, x.region)
-	fill_list_u8(r, x.dig)
+	fill_bytes(r, x.dig)
 	fill_list_num(r, x.dig_hp)
-	fill_list_u8(r, x.dig_mark)
-	fill_list_u8(r, x.territory)
-	fill_list_u8(r, x.wall)
+	fill_bytes(r, x.dig_mark)
+	fill_bytes(r, x.territory)
+	fill_bytes(r, x.wall)
 	x.air_solid = next(r)!=0
 	fill_list_i16(r, x.room)
-	fill_list_u8(r, x.foundation)
-	fill_list_u8(r, x.clearance)
+	fill_bytes(r, x.foundation)
+	fill_bytes(r, x.clearance)
 	x.clearance_dirty = next(r)!=0
-	fill_list_u8(r, x.soft)
+	fill_bytes(r, x.soft)
 	fill_list_int(r, x.soft_cells)
 	x.hpa_min_cells = int(next(r))
 	fill_list_int(r, x.hpa_stats)
@@ -8932,8 +8918,8 @@ fn fill_routes_route_state(r: Row, x: routes.RouteState) {
 	fill_list_entity(r, x.ends)
 	fill_list_int(r, x.lane_route)
 	fill_list_num(r, x.lane_scale)
-	fill_list_u8(r, x.lane_flying)
-	fill_list_u8(r, x.route_open)
+	fill_bytes(r, x.lane_flying)
+	fill_bytes(r, x.route_open)
 	fill_map_u64_routes_route_walk(r, x.walks)
 	fill_list_routes_send_group(r, x.groups)
 	x.signature = next(r)
@@ -8981,7 +8967,7 @@ fn fill_modes_data_modes_state(r: Row, x: modes_data.ModesState) {
 	x.sd_rule_set = int(next(r))
 	fill_list_modes_data_mode_point(r, x.points)
 	fill_list_num(r, x.koh_score)
-	fill_list_u8(r, x.koh_alarmed)
+	fill_bytes(r, x.koh_alarmed)
 }
 
 fn take_maybe_traffic_traffic_data(r: Row) -> traffic.TrafficData? {
@@ -11350,9 +11336,9 @@ fn fill_grid_fields_field(r: Row, x: grid_fields.Field) {
 	x.ch = int(next(r))
 	fill_list_int(r, x.v)
 	fill_list_u16(r, x.live)
-	fill_list_u8(r, x.block_on)
+	fill_bytes(r, x.block_on)
 	fill_list_u64(r, x.chunk_hash)
-	fill_list_u8(r, x.hash_dirty)
+	fill_bytes(r, x.hash_dirty)
 	x.version = next(r)
 }
 
@@ -11438,7 +11424,7 @@ fn give_grid_fields_grid_fields_scratch(o: [long], x: grid_fields.GridFieldsScra
 	push(o, unchecked(long(x.cells_visited)))
 }
 fn fill_grid_fields_grid_fields_scratch(r: Row, x: grid_fields.GridFieldsScratch) {
-	fill_list_u8(r, x.tag_mask)
+	fill_bytes(r, x.tag_mask)
 	fill_list_long(r, x.change)
 	x.cells_visited = unchecked(u64(next(r)))
 }
@@ -11583,7 +11569,7 @@ fn fill_progression_data_progression_rules(r: Row, x: progression_data.Progressi
 	fill_list_summons_summon_point_def(r, x.points)
 	fill_map_long_int(r, x.unit_type)
 	fill_list_long(r, x.type_unit)
-	fill_list_u8(r, x.players)
+	fill_bytes(r, x.players)
 	fill_list_long(r, x.kill_xp)
 	x.orbs = next(r)!=0
 	x.orbs_for_killer = next(r)!=0
@@ -12665,10 +12651,10 @@ fn fill_traffic_traffic_data(r: Row, x: traffic.TrafficData) {
 	fill_traffic_ways_street_rows(r, x.rows)
 	fill_list_list_num(r, x.no_parking)
 	fill_list_u32(r, x.offset)
-	fill_list_u8(r, x.walk)
+	fill_bytes(r, x.walk)
 	fill_list_int(r, x.strip_at)
 	fill_list_traffic_traffic_strip(r, x.strips)
-	fill_list_u8(r, x.side)
+	fill_bytes(r, x.side)
 	fill_list_traffic_traffic_bus_stop(r, x.stops)
 	fill_list_list_int(r, x.jbucket)
 	x.bw = int(next(r))
@@ -12677,7 +12663,7 @@ fn fill_traffic_traffic_data(r: Row, x: traffic.TrafficData) {
 	fill_list_list_traffic_traffic_station(r, x.stations)
 	fill_list_v2(r, x.lots)
 	fill_list_traffic_traffic_ring(r, x.ring)
-	fill_list_u8(r, x.dead_end)
+	fill_bytes(r, x.dead_end)
 	x.mpc = num.of_bits(unchecked(u64(next(r))))
 	x.main_island = int(next(r))
 	fill_list_int(r, x.island)
@@ -15837,9 +15823,9 @@ fn fill_map_grid_step_mask_cache(r: Row, x: map_grid.StepMaskCache) {
 	x.dy1 = int(next(r))
 	fill_list_int(r, x.dirty_cells)
 	x.full = next(r)!=0
-	fill_list_u8(r, x.pass)
-	fill_list_u8(r, x.ramp)
-	fill_list_u8(r, x.mask)
+	fill_bytes(r, x.pass)
+	fill_bytes(r, x.ramp)
+	fill_bytes(r, x.mask)
 }
 
 fn take_path_request_queue_path_queue_config(r: Row) -> path_request_queue.PathQueueConfig {
@@ -17907,7 +17893,7 @@ fn give_list_list_u8(o: [long], x: [[u8]]) {
 fn fill_list_list_u8(r: Row, x: [[u8]]) {
 	let n = int(next(r))
 	while len(x)>n { pop(x) }
-	for i in 0..len(x) { fill_list_u8(r, x[i]) }
+	for i in 0..len(x) { fill_bytes(r, x[i]) }
 	while len(x)<n { push(x, take_list_u8(r)) }
 }
 
@@ -18505,7 +18491,7 @@ fn give_map_ways_map_doors(o: [long], x: map_ways.MapDoors) {
 	push(o, x.live)
 }
 fn fill_map_ways_map_doors(r: Row, x: map_ways.MapDoors) {
-	fill_list_u8(r, x.dirty)
+	fill_bytes(r, x.dirty)
 	x.any_dirty = next(r)!=0
 	fill_list_int(r, x.at)
 	fill_list_int(r, x.data)
@@ -18531,7 +18517,7 @@ fn fill_map_ways_map_field(r: Row, x: map_ways.MapField) {
 	fill_list_int(r, x.goals)
 	fill_list_int(r, x.base)
 	fill_list_u32(r, x.cost)
-	fill_list_u8(r, x.done)
+	fill_bytes(r, x.done)
 	fill_list_long(r, x.open)
 }
 
@@ -19199,7 +19185,7 @@ fn give_modes_data_level_def(o: [long], x: modes_data.LevelDef) {
 fn fill_modes_data_level_def(r: Row, x: modes_data.LevelDef) {
 	x.at = num.of_bits(unchecked(u64(next(r))))
 	fill_list_u64(r, x.mod_tags)
-	fill_list_u8(r, x.mod_stat)
+	fill_bytes(r, x.mod_stat)
 	fill_list_num(r, x.mod_add)
 	fill_list_num(r, x.mod_mul)
 	x.decay_every = num.of_bits(unchecked(u64(next(r))))
@@ -21044,7 +21030,7 @@ fn give_grid_field_data_field_fuel_def(o: [long], x: grid_field_data.FieldFuelDe
 fn fill_grid_field_data_field_fuel_def(r: Row, x: grid_field_data.FieldFuelDef) {
 	x.field = int(next(r))
 	x.field_min = int(next(r))
-	fill_list_u8(r, x.materials)
+	fill_bytes(r, x.materials)
 	x.terrain = take_str(r)
 	x.tags = unchecked(u64(next(r)))
 }
@@ -22645,13 +22631,13 @@ fn load(g: game.Game, r: Row) {
 
 // The same into a match that is at work: who holds an object of it still holds the right one.
 fn refresh(g: game.Game, r: Row) {
-	fill_list_long_u32(r, g.living.gens)
+	fill_list_u32(r, g.living.gens)
 	fill_bytes(r, g.living.alive)
-	fill_list_long_u32(r, g.living.free)
+	fill_list_u32(r, g.living.free)
 	fill_list_entity(r, g.living.later)
-	fill_list_long_u32(r, g.casting.gens)
+	fill_list_u32(r, g.casting.gens)
 	fill_bytes(r, g.casting.alive)
-	fill_list_long_u32(r, g.casting.free)
+	fill_list_u32(r, g.casting.free)
 	fill_list_entity(r, g.casting.later)
 	g.tick = next(r)
 	g.tick_rate = next(r)

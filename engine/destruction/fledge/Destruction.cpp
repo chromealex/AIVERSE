@@ -443,7 +443,10 @@ void applyStage(World& world, std::uint32_t tick) {
             BOTH(open)(rows(chunks), BOXES(chunks), items(std::span(rowsNow)), REGION(region));
         }
         region.keep();
-        if (b.fate == ::ShatterFate_OPENS) changedAll<Chunk>(world, {rowsNow.begin() + 1, rowsNow.end()});
+        if (b.fate == ::ShatterFate_OPENS) {
+            rowsNow.erase(rowsNow.begin());
+            changedAll<Chunk>(world, rowsNow);
+        }
     }
     if (!woke) return;
     auto* bonds = world.writeColumn<fracture::Bond>();

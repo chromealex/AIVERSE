@@ -1,0 +1,82 @@
+// Rules "directControl" and "arsenal" at the start of a match: the pilots, the slots of weapons and the crates that lie on the map.
+use game/arsenal
+use game/arsenal_reader
+use game/direct_control
+use game/direct_control_reader
+use game/match_start as start
+use game/num
+use game/pairs
+use game/pools
+use game/rule_book as book
+use game/sides
+use project_keys
+
+const _MOST_WEAPONS = 127
+
+fn direct_control_rules(s: start.Start) -> ! {
+	let g = s.g
+	g.direct_control_config = none
+	let rules_ = direct_control_reader.read(s.r, project_keys.control(s.r.b, s.rules)?)?
+	if !rules_.enabled { return }
+	g.direct_control_config = direct_control.DirectControlConfig { rules: rules_ }
+	if pairs.the(g.state).grid.surf!=none { fail("directControl: planet maps are not supported (flat maps only)") }
+	rules_.retarget_ticks = start.cut_ticks(s, rules_.retarget_seconds)
+	rules_.squad.repath_ticks = max(num.cut(num.times(rules_.squad.repath_seconds, g.tick_rate)), 1)&4294967295
+	let types = start.rules_of(s).types
+	for id in rules_.hold_ids {
+		if !any(rules_.hero_types, h => any(types[h].abilities, a => a.id==id)) { fail("directControl.abilities.hold: no hero type has an ability '"+id+"'") }
+	}
+	// Windups run in the match: their state is hashed and saved.
+	for h in rules_.hero_types {
+		for a in types[h].abilities {
+			if a.cast_time>num.zero()||any(a.levels, l => l.cast_time>num.zero()) { rules_.extended = true }
+		}
+	}
+	let store = direct_control.DirectControlStore { active: 1 }
+	g.direct_control_store = store
+	sides.assign(g, g.direct_control_pilot, () => _pilot(rules_.hero_types[0]))
+	direct_control.dc_respawn_and_adopt(g, store)
+}
+
+fn _pilot(kind: int) -> direct_control.DirectControlPilot {
+	let p = direct_control.new_direct_control_pilot()
+	p.hero_type = kind
+	return p
+}
+
+fn arsenal_rules(s: start.Start) -> ! {
+	let g = s.g
+	let rules_ = arsenal_reader.read(s.r, start.rule(s, "arsenal"), start.resources(s))?
+	if !rules_.enabled {
+		g.arsenal_rules = none
+		g.arsenal_store = none
+		return
+	}
+	if g.direct_control_config==none { fail("arsenal: needs the 'directControl' block (the hero carries the weapons)") }
+	let heroes = pairs.the(g.direct_control_config).rules.hero_types
+	let types = start.rules_of(s).types
+	for a in rules_.weapons {
+		a.index = map(types, t => _place(map(t.weapons, w => w.id), a.weapon))
+		for h in heroes {
+			if a.index[h]<0 { book.no("arsenal.weapons", "hero type '"+types[h].id+"' has no weapon '"+a.weapon+"'")? }
+			if types[h].weapons[a.index[h]].precise_cooldown { rules_.precise_cadence = true }
+		}
+	}
+	for p in rules_.pickups { p.respawn_ticks = start.cut_ticks(s, p.respawn_seconds) }
+	g.arsenal_rules = rules_
+	let store = arsenal.ArsenalStore { hands: map(range(0, len(start.seats(g))+1), _ => _hand()) }
+	g.arsenal_store = store
+	arsenal.adopt_crates(g, store)
+}
+
+fn _place(list: [str], name: str) -> int {
+	let i = book.index_of(list, name)
+	return i<_MOST_WEAPONS ? i : -1
+}
+
+fn _hand() -> arsenal.ArsenalHand {
+	return arsenal.ArsenalHand {
+		hero: pools.nobody(), current: 0, ready_at: 0, ammo: [], aim_active: false, aim_trigger: false, aim_pending: false, aim_slot: -1, aim_until: 0,
+		precise_remaining: num.zero()
+	}
+}

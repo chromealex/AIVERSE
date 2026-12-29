@@ -1,0 +1,335 @@
+// Many cloths of one grid on the GPU (engine/cloth/ClothGpu.h), by the kernel engine/compute/shaders/cloth.fdg. The places stay on the GPU, in a buffer and in a
+// picture that cloth_view.fdg draws from; only who sleeps comes back, some frames later. cloth_batch.fdg says which cloths move.
+use cloth
+use cloth_state as hung
+use gpu
+use gpu_draw as draw
+use math
+
+const MOST = 2048
+const _INPUT = 24 // words for each cloth
+const _CAPSULE = 8
+const _SLEEP = 8
+const _WAITING = 8 // answers on their way
+const _MOST_BYTES: long = 536870912
+
+// Links by colours: those of one colour share no point, so all of them can pull at once.
+struct Colored {
+	links: [cloth.Link]
+	starts: [int] // and the end
+}
+
+fn colored(g: hung.Grid) -> Colored! {
+	let used: [long] = array(len(g.rest)/3, 0)
+	let of = array(len(g.links), 0)
+	for i in 0..len(g.links) {
+		let taken = used[g.links[i].a]|used[g.links[i].b]
+		var c = 0
+		while (taken>>c&1)!=0 { c++ }
+		if c>=32 { fail("cloth constraint coloring exceeds 32 colors") }
+		of[i] = c
+		used[g.links[i].a] = used[g.links[i].a]|1<<c
+		used[g.links[i].b] = used[g.links[i].b]|1<<c
+	}
+	let out = Colored { links: [], starts: [0] }
+	for c in 0..32 {
+		for i in 0..len(g.links) {
+			if of[i]==c { push(out.links, g.links[i]) }
+		}
+		if len(out.links)>out.starts[len(out.starts)-1] { push(out.starts, len(out.links)) }
+	}
+	return out
+}
+
+struct Answer {
+	ticket: long
+	revisions: [long]
+}
+
+struct Solver {
+	g: gpu.Gpu
+	cloths: [hung.Cloth] // always these, in this order
+	kernel, picture: int // picture: a square of points for each cloth, their places
+	buffers: [int] // points, links, pulls, who moves, inputs, who sleeps, places for the picture
+	starts: [int]
+	side, columns, links: int
+	wide, high: int
+	pitch: long
+	sources: [int]
+	was_away: [bool]
+	sent: [u64]
+	shown: bool // the picture has something
+	answers: [Answer]
+	healthy: bool
+	error: str
+	sent_bytes, bytes: long
+	dispatches: int
+}
+
+fn _solver(g: gpu.Gpu, cloths: [hung.Cloth]) -> Solver = Solver {
+	g, cloths, kernel: 0, picture: 0, buffers: [], starts: [], side: 0, columns: 0, links: 0, wide: 0, high: 0, pitch: 0, sources: [], was_away: [], sent: [], shown: false, answers: [],
+	healthy: false, error: "", sent_bytes: 0, bytes: 0, dispatches: 0
+}
+
+fn _word(v: f32) -> long = gpu.bits(v)
+
+// `source`: the kernel. Look at `healthy` and `error`: without the first nothing is left on the device.
+fn open(g: gpu.Gpu, cloths: [hung.Cloth], source: ptr) -> Solver {
+	let s = _solver(g, cloths)
+	if let why = _open(s, source) { s.error = why } else e { s.error = e }
+	s.healthy = s.error==""
+	if !s.healthy { _free(s) }
+	return s
+}
+
+fn _open(s: Solver, source: ptr) -> str! {
+	let g = s.g
+	let cloths = s.cloths
+	if !gpu.can(g, gpu.COMPUTE) { return "compute is unavailable on this RHI backend" }
+	if !gpu.can(g, gpu.STORAGE_TO_TEXTURE)||gpu.fact(g, gpu.BACKEND)!=gpu.METAL&&!gpu.can_with(g, gpu.STORAGE_UNIFORMS, 9, 0) {
+		return "GPU cloth needs storage-buffer compute with 7 buffers + uniforms and buffer-to-texture copy"
+	}
+	if len(cloths)==0||len(cloths)>MOST { return "GPU cloth count must be 1..2048" }
+	let grid = cloths[0].grid
+	for c in cloths {
+		if c.away||!hung.same_grid(c.grid, grid) { return "GPU cloth requires one shared grid and CPU-owned initial states" }
+	}
+	let colors = colored(grid)?
+	let count = len(cloths)
+	s.starts = colors.starts
+	s.links = len(colors.links)
+	s.side = grid.traits.cells+1
+	s.columns = int(math.ceil(math.sqrt(f64(count))))
+	let points = s.side*s.side
+	let total = long(count)*points
+	s.wide = s.columns*s.side
+	s.high = (count+s.columns-1)/s.columns*s.side
+	if s.wide>16384||s.high>16384 { return "GPU cloth render texture exceeds the copy layout" }
+	s.pitch = (long(s.wide)*16+255)/256*256
+	let shown = s.pitch*s.high
+	s.bytes = total*48+shown+long(s.wide)*s.high*16+long(count)*s.links*4+long(count)*(8+4*_INPUT+32*4*_CAPSULE)*3+long(s.links)*16+long(count)*40
+	if s.bytes>_MOST_BYTES||s.wide>4096 { return "GPU cloth exceeds the 512 MiB/4096 texture budget" }
+	s.kernel = gpu.create_kernel(g, source, gpu.PLAIN, "XPBD colored cloth")
+	if s.kernel==0 { return gpu.last_error(g) }
+	let state: [f32] = array(12*int(total), 0.0)
+	for i in 0..count { _points(cloths[i], state, 4*i*points, 4*(2*int(total)+i*points)) }
+	let links: [u32] = []
+	for l in colors.links {
+		push(links, long(l.a))
+		push(links, long(l.b))
+		push(links, _word(l.rest))
+		push(links, _word(l.softness))
+	}
+	let often = gpu.DYNAMIC|gpu.SNAPSHOTS
+	let nobody: [u32] = array(count*(_SLEEP+2), 0)
+	s.buffers = [
+		gpu.create_floats(g, gpu.STORAGE, state, 0, "cloth GPU particles"), gpu.create_words(g, gpu.STORAGE, links, 0, "cloth GPU colored edges"),
+		gpu.create_buffer(g, gpu.STORAGE, max(long(16), long(count)*s.links*4), 0, "cloth GPU lambdas"),
+		gpu.create_buffer(g, gpu.STORAGE, max(long(16), long(count)*8), often, "cloth GPU jobs and sources"),
+		gpu.create_buffer(g, gpu.STORAGE, long(count)*(4*_INPUT+32*4*_CAPSULE), often, "cloth GPU inputs and capsules"),
+		gpu.create_words(g, gpu.STORAGE, nobody, 0, "cloth GPU sleep states and motion flags"), gpu.create_buffer(g, gpu.STORAGE, shown, 0, "cloth GPU render positions")
+	]
+	s.picture = draw.create_texture(g, draw.texture_desc(s.wide, s.high, draw.RGBA32F, 0, "cloth GPU render positions"), [])
+	if s.picture==0||any(s.buffers, b => b==0) { return "GPU cloth allocation failed: "+gpu.last_error(g) }
+	s.sources = array(count, 0)
+	s.was_away = array(count, false)
+	for c in cloths {
+		push(s.sent, hung.mark(c))
+		let force = c.forced
+		hung.wake(c)
+		c.forced = force
+	}
+	return ""
+}
+
+// Four numbers for each point: its place and weight, its speed.
+fn _points(c: hung.Cloth, to: [f32], place, speed: int) {
+	for j in 0..len(c.weights) {
+		for k in 0..3 {
+			to[place+4*j+k] = c.place[3*j+k]
+			to[speed+4*j+k] = c.speed[3*j+k]
+		}
+		to[place+4*j+3] = c.weights[j]
+	}
+}
+
+fn _free(s: Solver) {
+	if s.kernel!=0 { gpu.destroy_compute(s.g, s.kernel) }
+	if s.picture!=0 { draw.destroy_texture(s.g, s.picture) }
+	for b in s.buffers {
+		if b!=0 { gpu.destroy_buffer(s.g, b) }
+	}
+	for a in s.answers { gpu.drop(s.g, a.ticket) }
+	s.kernel = 0
+	s.picture = 0
+	s.buffers = []
+	s.answers = []
+	s.healthy = false
+}
+
+// The cloths on the GPU begin anew.
+fn close(s: Solver) {
+	for c in s.cloths {
+		if c.away { hung.reset(c) }
+	}
+	s.cloths = []
+	_free(s)
+}
+
+fn _refuse(s: Solver, why: str) -> bool {
+	s.error = why
+	s.healthy = false
+	return false
+}
+
+// The cloths of `jobs` move by their `seconds`, the picture shows for each cloth the state of its source. In a frame, outside of passes. One weather for all cloths or one for each.
+fn run(s: Solver, jobs, sources: [int], seconds: [f32], weathers: [hung.Weather]) -> bool {
+	if !s.healthy { return false }
+	let g = s.g
+	let cloths = s.cloths
+	let count = len(cloths)
+	let t = cloths[0].grid.traits
+	let points = s.side*s.side
+	s.dispatches = 0
+	s.sent_bytes = 0
+	var changed = !s.shown
+	for i in 0..count { changed = changed||s.sources[i]!=sources[i]||!cloths[i].away&&(s.was_away[i]||s.sent[i]!=hung.mark(cloths[i])) }
+	if len(jobs)==0&&!changed { return true }
+	let words: [u32] = []
+	let capsules: [u32] = []
+	let substeps = array(count, 0)
+	let rounds = array(count, 0)
+	for i in 0..count {
+		let c = cloths[i]
+		let w = weathers[len(weathers)==1 ? 0 : i]
+		if !hung.finite(w.gravity)||!hung.finite(w.wind)||!hung.finite(vec3(w.floor, c.gust, 0.0)) { return _refuse(s, "non-finite GPU cloth input") }
+		if len(w.capsules)>cloth.CAPSULES*cloth.CAPSULE { return _refuse(s, "GPU cloth grid/collider limit") }
+		if !c.away&&(s.was_away[i]||s.sent[i]!=hung.mark(c)) {
+			let rows: [f32] = array(8*points, 0.0)
+			_points(c, rows, 0, 4*points)
+			gpu.update_floats(g, s.buffers[0], rows[..4*points], 4*long(points), long(i)*points*16)
+			gpu.update_floats(g, s.buffers[0], rows[4*points..], 4*long(points), (2*long(count)+i)*points*16)
+			s.sent[i] = hung.mark(c)
+			s.sent_bytes += long(points)*32
+		}
+		s.was_away[i] = c.away||seconds[i]>0.0
+		s.sources[i] = sources[i]
+		// as cloth.step does
+		let ticks = min(max(int(math.ceil(seconds[i]*60.0-1e-5)), 1), 6)
+		substeps[i] = t.substeps*ticks
+		rounds[i] = ticks>1 ? min(t.rounds, max(2, t.rounds/2)) : t.rounds
+		let h: f32 = seconds[i]/f32(substeps[i])
+		let pull: vec3 = w.gravity+w.wind*c.gust
+		let calm: f32 = math.exp(-t.damping*h)
+		let begin = len(capsules)/_CAPSULE
+		for k in 0..len(w.capsules)/cloth.CAPSULE {
+			let at = cloth.CAPSULE*k
+			let a = vec3(w.capsules[at], w.capsules[at+1], w.capsules[at+2])
+			let b = vec3(w.capsules[at+3], w.capsules[at+4], w.capsules[at+5])
+			let radius = w.capsules[at+6]
+			if !hung.finite(a)||!hung.finite(b)||!hung.finite(vec3(radius))||radius<=0.0 { continue }
+			for v in [a.x, a.y, a.z, radius, b.x, b.y, b.z, 0.0] { push(capsules, _word(v)) }
+		}
+		let z = c.sleep
+		for v in [pull.x, pull.y, pull.z, h, c.pin.x, c.pin.y, c.pin.z, w.floor, h>0.0 ? 1.0/(h*h) : 0.0, calm, h>0.0 ? 1.0/h : 0.0, t.thickness] { push(words, _word(v)) }
+		for v in [substeps[i], rounds[i], begin, len(capsules)/_CAPSULE-begin] { push(words, v) }
+		for v in [z.on ? z.speed*z.speed : -1.0, z.way*z.way, z.quiet, seconds[i]] { push(words, _word(v)) }
+		for v in [c.revision&0xffffffff, c.revision>>32, 0, 0] { push(words, v) }
+	}
+	var most_substeps = 0
+	var most_rounds = 0
+	for j in jobs {
+		most_substeps = max(most_substeps, substeps[j])
+		most_rounds = max(most_rounds, rounds[j])
+	}
+	let who: [u32] = array(2*count, 0)
+	for k in 0..len(jobs) { who[k] = jobs[k] }
+	for i in 0..count { who[count+i] = sources[i] }
+	for v in capsules { push(words, v) }
+	s.sent_bytes += 4*long(len(who)+len(words))
+	gpu.update_words(g, s.buffers[3], who, len(who), 0)
+	gpu.update_words(g, s.buffers[4], words, len(words), 0)
+	if !gpu.begin_compute(g, s.kernel) { return _refuse(s, "GPU cloth must step within a frame and outside render passes") }
+	for i in 0..len(s.buffers) { gpu.compute_buffer(g, i, s.buffers[i]) }
+	let u: [u32] = [0, s.side, s.links, len(jobs), 0, 0, 0, 0, count, s.columns, count*points, s.pitch/16, _word(t.width), _word(t.height), 0, 0]
+	_dispatch(s, u, 5, 1, count)
+	for substep in 0..most_substeps {
+		u[6] = substep
+		_dispatch(s, u, 0, points, len(jobs))
+		for round in 0..most_rounds {
+			u[7] = round
+			for color in 0..len(s.starts)-1 {
+				u[4] = s.starts[color]
+				u[5] = s.starts[color+1]-s.starts[color]
+				_dispatch(s, u, 1, s.starts[color+1]-s.starts[color], len(jobs))
+			}
+			_dispatch(s, u, 2, points, len(jobs))
+		}
+		u[7] = most_rounds
+		_dispatch(s, u, 3, points, len(jobs))
+	}
+	u[6] = most_substeps
+	_dispatch(s, u, 4, points, count)
+	_dispatch(s, u, 6, 1, count)
+	_dispatch(s, u, 7, 1, count)
+	gpu.end_compute(g)
+	if !draw.copy_to_texture(g, s.buffers[6], s.picture, s.wide, s.high, 0, s.pitch, false, 16) { return _refuse(s, "GPU cloth render copy: "+gpu.last_error(g)) }
+	s.shown = true
+	if len(jobs)>0&&len(s.answers)<_WAITING {
+		let ticket = gpu.read_buffer(g, s.buffers[5], 0, long(count)*4*_SLEEP)
+		if ticket!=0 { push(s.answers, Answer { ticket, revisions: map(cloths, c => c.revision) }) }
+	}
+	return true
+}
+
+fn _dispatch(s: Solver, u: [u32], mode, x, y: int) {
+	u[0] = mode
+	gpu.compute_words(s.g, u)
+	gpu.dispatch(s.g, x, y)
+	s.dispatches++
+}
+
+// What the GPU has told since: cloths that came to rest and were not woken meanwhile sleep.
+fn poll(s: Solver) {
+	let left: [Answer] = []
+	for a in s.answers {
+		if gpu.ready(s.g, a.ticket)<0 {
+			push(left, a)
+			continue
+		}
+		let words = gpu.take_words(s.g, a.ticket)
+		if len(words)!=len(s.cloths)*_SLEEP { continue }
+		for i in 0..len(s.cloths) {
+			let c = s.cloths[i]
+			let revision = long(words[_SLEEP*i+3])|long(words[_SLEEP*i+4])<<32
+			if words[_SLEEP*i+2]!=0&&revision==c.revision&&a.revisions[i]==revision {
+				c.sleeping = true
+				c.forced = false
+			}
+		}
+	}
+	s.answers = left
+}
+
+// All states come back to the processor, for a look at them: it waits for the GPU. Between frames.
+fn download(s: Solver) -> bool {
+	if len(s.cloths)==0||len(s.buffers)==0 { return false }
+	let points = s.side*s.side
+	let total = len(s.cloths)*points
+	let words: [f32] = array(12*total, 0.0)
+	if !gpu.now_floats(s.g, s.buffers[0], words) { return false }
+	for i in 0..len(s.cloths) {
+		let c = s.cloths[i]
+		for j in 0..points {
+			for k in 0..3 {
+				c.place[3*j+k] = words[4*(i*points+j)+k]
+				c.speed[3*j+k] = words[4*(2*total+i*points+j)+k]
+			}
+		}
+		hung.wake(c)
+		c.away = false
+		c.marked = false
+		c.owner = none
+	}
+	return true
+}

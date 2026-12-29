@@ -230,7 +230,7 @@ fn run_follow(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
 			if !pools.alive(g.living, pairs.the(c).target_)||!pools.has(g.unit, pairs.the(c).target_)||helpers.dist2_d(g.transform.data[pools.row(g.transform, pairs.the(c).target_)].pos, tp)>num.of(8) {
 				pairs.the(c).target_ = pools.nobody()
 				let bd: [num.Num] = [num.zero()]
-				map_grid.query53(g, game_core.state(g).hash_, tp, num.of(6), p1 => _step(g, owner, tp, c, bd, p1))
+				map_grid.query(g, game_core.state(g).hash_, tp, num.of(6), p1 => _step(g, owner, tp, c, bd, p1))
 				pairs.the(c).auto_target = false
 			}
 			if pools.alive(g.living, pairs.the(c).target_) {
@@ -358,6 +358,6 @@ fn detected(g: game.Game, e: pools.Entity, viewer: int) -> bool {
 	let gs = pairs.the(g.state)
 	let p = g.transform.data[pools.row(g.transform, e)].pos
 	let found: [bool] = [false]
-	map_grid.query54(g, gs.hash_, p, pairs.the(g.core.rules).mech.max_detect, p1 => _step_detected(g, found, viewer, p, p1))
+	map_grid.query(g, gs.hash_, p, pairs.the(g.core.rules).mech.max_detect, p1 => _step_detected(g, found, viewer, p, p1))
 	return found[0]
 }

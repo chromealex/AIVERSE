@@ -132,15 +132,15 @@ fn _turned(k: f32) -> mat4 = mat4(vec4(k, 0.0, 0.0, 0.0), vec4(0.0, k, 0.0, 0.0)
 
 fn _block() -> drawn_model.Model {
 	let p = drawn_model.Part {
-		first: 0, count: 36, first_vertex: 0, vertices: 8, material: 0, joints: [], looks: [], low: vec3(-1.0), high: vec3(1.0), shapes: 0, has_page: false,
+		first: 0, count: 36, first_vertex: 0, vertices: 8, material: 0, joints: [], looks: [], low: vec3(-1.0), high: vec3(1.0), shapes: 0, first_shape: 0, has_page: false,
 		in_shadow_batch: false, groups: drawn_model.no_groups()
 	}
 	return drawn_model.Model {
 		id: 7, path: "", nodes: [drawn_model.Node { mesh: 0, skin: -1, loose: false, bent: [] }], order: [0], rest: [_turned(1.0)],
-		meshes: [drawn_model.Mesh { parts: [p], shadow: p, batches: [], simpler: [], low: p.low, high: p.high, bends: false }], looks: [model_trial.plain_look()], skins: [],
+		meshes: [drawn_model.Mesh { parts: [p], shadow: p, batches: [], simpler: [], low: p.low, high: p.high, bends: false }], looks: [drawn_model.plain_look()], skins: [],
 		rules: [[]], sight: none, pictures: [], low: p.low, high: p.high, least_pixels: 0.0, own_shadow_detail: false, in_clusters: false, alias: false,
-		vertices: 1, indices: 2, shapes: 0, pool: false, base_vertex: 0, first_index: 0, index_bytes: 4, baked_skin: -1, baked_rate: 0.0, baked: [],
-		has_baked: false, shape_change: 1, look_change: 1
+		vertices: 1, indices: 2, shapes: 0, page: 0, base_vertex: 0, first_index: 0, index_bytes: 4, baked_skin: -1, baked_rate: 0.0, baked: [],
+		has_baked: false, clips: 0, shapes_wide: 0, shape_change: 1, look_change: 1
 	}
 }
 
@@ -156,7 +156,7 @@ fn _glass(m: drawn_model.Model) { m.looks[0].alpha = model_draft.Alpha.Blend }
 fn _odd(m: drawn_model.Model) { m.meshes[0].parts[0].count = 35 }
 fn _moved(m: drawn_model.Model) { m.shape_change = 0 }
 fn _unused(m: drawn_model.Model) {
-	push(m.looks, model_trial.plain_look())
+	push(m.looks, drawn_model.plain_look())
 	m.looks[1].alpha = model_draft.Alpha.Mask
 }
 

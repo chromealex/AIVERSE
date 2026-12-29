@@ -445,6 +445,27 @@ fn bake(still: [pose.Row], poses: [f32], frames: int, which: [u8]) -> [f32] {
 	return out
 }
 
+// The same as a clip. The frames are 1/`rate` seconds apart, none is behind the end.
+fn clip_of(name: str, length, rate: f32, still: [pose.Row], poses: [f32], frames: int) -> model_draft.Clip {
+	let clip = model_draft.clip(name=="" ? "motion" : name, length)
+	clip.rate = rate
+	if frames==0 { return clip }
+	let which: [u8] = array(len(still), 0)
+	let keys = bake(still, poses, frames, which)
+	let times = map(range(0, frames), f => min(length, f32(f64(f)/f64(rate))))
+	var at = 0
+	for n in 0..len(which) {
+		for k in 0..3 {
+			if which[n]>>k&1==0 { continue }
+			let what = [model_draft.Path.Place, model_draft.Path.Turn, model_draft.Path.Size][k]
+			let end = at+(k==1 ? 4 : 3)*frames
+			push(clip.channels, model_draft.Channel { node: n, path: what, join: model_draft.Join.Lines, times, values: keys[at..end] })
+			at = end
+		}
+	}
+	return clip
+}
+
 fn _three(poses: [f32], at, frames: int, out: [f32], first: int) -> int {
 	for f in 0..frames { for k in 0..3 { out[first+3*f+k] = poses[at+BONE*f+k] } }
 	return first+3*frames

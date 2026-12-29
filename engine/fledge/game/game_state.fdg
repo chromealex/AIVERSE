@@ -1,6 +1,10 @@
+use game/archive
+use game/arsenal
 use game/clones
 use game/colliders
 use game/components
+use game/environment
+use game/field_ops
 use game/game
 use game/game_data
 use game/map_grid
@@ -9,10 +13,12 @@ use game/modes_data
 use game/num
 use game/pairs
 use game/pools
+use game/progression
 use game/routes
 use game/sides
 use game/stats
 use game/surface
+use game/traffic
 use game/triggers
 use game/vec
 
@@ -637,3 +643,699 @@ fn lane_network2(g: game.Game) -> LaneNetwork {
 	let l = g.lane_network
 	return l!=none ? pairs.the(l) : new_lane_network()
 }
+
+fn new_entry() -> Entry {
+	return Entry {
+		type_: 0,
+		owner: 0,
+		at: 0
+	}
+}
+
+fn new_dead_hero() -> DeadHero {
+	return DeadHero {
+		type_: 0,
+		level: 0,
+		xp: num.zero(),
+		skill: array(8, 0)
+	}
+}
+
+fn new_player_ability_state() -> PlayerAbilityState {
+	return PlayerAbilityState {
+		ready_at: 0,
+		charges: 0,
+		rearm: num.zero(),
+		owned: true,
+		level: 1,
+		stolen_until: 0,
+		pending_at: 0,
+		pending_point: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		pending_target: pools.nobody(),
+		next_auto: 0,
+		slot: -1
+	}
+}
+
+fn become_map_wave(x, from: MapWave) {
+	x.slot = from.slot
+	x.definition = clone_wave_def(from.definition)
+}
+
+fn clone_player_economy(x: PlayerEconomy) -> PlayerEconomy = PlayerEconomy { stock: x.stock[..], cap: x.cap[..], income: x.income[..], cap_provided: x.cap_provided[..], cap_used: x.cap_used[..], disabled_tags: x.disabled_tags, production_mult: x.production_mult, supply_used: x.supply_used, supply_cap: x.supply_cap, type_count: x.type_count[..], type_count_all: x.type_count_all[..], researched: x.researched[..], researching: x.researching[..], mods: clones.clone_list_type_mods(x.mods), gather_mult: x.gather_mult, regions: x.regions, faction: x.faction, type_disabled: x.type_disabled[..], statuses: clones.clone_list_status_inst(x.statuses), status_flags: x.status_flags, gather_mult_res: x.gather_mult_res[..], heroes_made: x.heroes_made, dead_heroes: clones.clone_list_dead_hero(x.dead_heroes), field_cells: x.field_cells[..], point2: x.point2 }
+
+fn become_player_economy(x, from: PlayerEconomy) {
+	x.stock = from.stock[..]
+	x.cap = from.cap[..]
+	x.income = from.income[..]
+	x.cap_provided = from.cap_provided[..]
+	x.cap_used = from.cap_used[..]
+	x.disabled_tags = from.disabled_tags
+	x.production_mult = from.production_mult
+	x.supply_used = from.supply_used
+	x.supply_cap = from.supply_cap
+	x.type_count = from.type_count[..]
+	x.type_count_all = from.type_count_all[..]
+	x.researched = from.researched[..]
+	x.researching = from.researching[..]
+	x.mods = clones.clone_list_type_mods(from.mods)
+	x.gather_mult = from.gather_mult
+	x.regions = from.regions
+	x.faction = from.faction
+	x.type_disabled = from.type_disabled[..]
+	x.statuses = clones.clone_list_status_inst(from.statuses)
+	x.status_flags = from.status_flags
+	x.gather_mult_res = from.gather_mult_res[..]
+	x.heroes_made = from.heroes_made
+	x.dead_heroes = clones.clone_list_dead_hero(from.dead_heroes)
+	x.field_cells = from.field_cells[..]
+	x.point2 = from.point2
+}
+
+fn clone_map_region(x: MapRegion) -> MapRegion = MapRegion { slot: x.slot, owner: x.owner, name: x.name, adjacent: x.adjacent[..], center: x.center }
+
+fn become_map_region(x, from: MapRegion) {
+	x.slot = from.slot
+	x.owner = from.owner
+	x.name = from.name
+	x.adjacent = from.adjacent[..]
+	x.center = from.center
+}
+
+fn map_wave_with(definition: WaveDef) -> MapWave {
+	let it = new_map_wave()
+	it.definition = definition
+	return it
+}
+
+fn wave_def_with(spawn_: [pairs.Pair[int, int]], route: [vec.V3]) -> WaveDef {
+	let it = new_wave_def()
+	it.spawn_ = spawn_
+	it.route = route
+	return it
+}
+
+fn map_region_with(name: str, adjacent: [u16]) -> MapRegion {
+	let it = new_map_region()
+	it.name = name
+	it.adjacent = adjacent
+	return it
+}
+
+fn clone_player_ability_state(x: PlayerAbilityState) -> PlayerAbilityState = PlayerAbilityState { ready_at: x.ready_at, charges: x.charges, rearm: x.rearm, owned: x.owned, level: x.level, stolen_until: x.stolen_until, pending_at: x.pending_at, pending_point: x.pending_point, pending_target: x.pending_target, next_auto: x.next_auto, slot: x.slot }
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides2_cells(g: game.Game, values: [[int]]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_visible_cells)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_visible_cells, () => SideVisibleCells { cells: [] })
+	for slot in 0..len(values) {
+		pairs.become(sides.of(g, g.side_visible_cells, slot).cells, values[slot])
+	}
+	return true
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides_cells(g: game.Game, values: [[u8]]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_vision)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_vision, () => SideVision { cells: [] })
+	for slot in 0..len(values) {
+		pairs.become(sides.of(g, g.side_vision, slot).cells, values[slot])
+	}
+	return true
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides9_records(g: game.Game, values: [[FogMemoryRecord]]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_fog_memory)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_fog_memory, () => SideFogMemory { records: [] })
+	for slot in 0..len(values) {
+		pairs.become(sides.of(g, g.side_fog_memory, slot).records, values[slot])
+	}
+	return true
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides8_list(g: game.Game, values: [[PlayerAbilityState]]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_abilities)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_abilities, () => SideAbilities { list: [] })
+	for slot in 0..len(values) {
+		pairs.become(sides.of(g, g.side_abilities, slot).list, values[slot])
+	}
+	return true
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides7_unit(g: game.Game, values: [pools.Entity]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_possessed)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_possessed, () => new_side_possessed())
+	for slot in 0..len(values) {
+		sides.of(g, g.side_possessed, slot).unit = values[slot]
+	}
+	return true
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides6_units(g: game.Game, values: [[pools.Entity]]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_hand)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_hand, () => SideHand { units: [] })
+	for slot in 0..len(values) {
+		pairs.become(sides.of(g, g.side_hand, slot).units, values[slot])
+	}
+	return true
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides5_per_room(g: game.Game, values: [[int]]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_room_cells)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_room_cells, () => SideRoomCells { per_room: [] })
+	for slot in 0..len(values) {
+		pairs.become(sides.of(g, g.side_room_cells, slot).per_room, values[slot])
+	}
+	return true
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides4_cells(g: game.Game, values: [int]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_territory)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_territory, () => new_side_territory())
+	for slot in 0..len(values) {
+		sides.of(g, g.side_territory, slot).cells = values[slot]
+	}
+	return true
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides3_count_(g: game.Game, values: [int]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_auto_built)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_auto_built, () => new_side_auto_built())
+	for slot in 0..len(values) {
+		sides.of(g, g.side_auto_built, slot).count_ = values[slot]
+	}
+	return true
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides9(g: game.Game, member: fn(SideFogMemory) -> [FogMemoryRecord]) -> [[FogMemoryRecord]] {
+	let out: [[FogMemoryRecord]] = []
+	for slot in 0..sides.sides_of(g, g.side_fog_memory) {
+		push(out, clones.clone_list_fog_memory_record(member(sides.of(g, g.side_fog_memory, slot))))
+	}
+	return out
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides8(g: game.Game, member: fn(SideAbilities) -> [PlayerAbilityState]) -> [[PlayerAbilityState]] {
+	let out: [[PlayerAbilityState]] = []
+	for slot in 0..sides.sides_of(g, g.side_abilities) {
+		push(out, clones.clone_list_player_ability_state(member(sides.of(g, g.side_abilities, slot))))
+	}
+	return out
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides7(g: game.Game, member: fn(SidePossessed) -> pools.Entity) -> [pools.Entity] {
+	let out: [pools.Entity] = []
+	for slot in 0..sides.sides_of(g, g.side_possessed) {
+		push(out, member(sides.of(g, g.side_possessed, slot)))
+	}
+	return out
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides6(g: game.Game, member: fn(SideHand) -> [pools.Entity]) -> [[pools.Entity]] {
+	let out: [[pools.Entity]] = []
+	for slot in 0..sides.sides_of(g, g.side_hand) {
+		push(out, member(sides.of(g, g.side_hand, slot))[..])
+	}
+	return out
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides5(g: game.Game, member: fn(SideRoomCells) -> [int]) -> [[int]] {
+	let out: [[int]] = []
+	for slot in 0..sides.sides_of(g, g.side_room_cells) {
+		push(out, member(sides.of(g, g.side_room_cells, slot))[..])
+	}
+	return out
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides4(g: game.Game, member: fn(SideTerritory) -> int) -> [int] {
+	let out: [int] = []
+	for slot in 0..sides.sides_of(g, g.side_territory) {
+		push(out, member(sides.of(g, g.side_territory, slot)))
+	}
+	return out
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides3(g: game.Game, member: fn(SideAutoBuilt) -> int) -> [int] {
+	let out: [int] = []
+	for slot in 0..sides.sides_of(g, g.side_auto_built) {
+		push(out, member(sides.of(g, g.side_auto_built, slot)))
+	}
+	return out
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides11_to(g: game.Game, values: [[u8]]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_ally_requests)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_ally_requests, () => SideAllyRequests { to: [] })
+	for slot in 0..len(values) {
+		pairs.become(sides.of(g, g.side_ally_requests, slot).to, values[slot])
+	}
+	return true
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides10_abilities(g: game.Game, values: [[int]]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_deck)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_deck, () => SideDeck { abilities: [] })
+	for slot in 0..len(values) {
+		pairs.become(sides.of(g, g.side_deck, slot).abilities, values[slot])
+	}
+	return true
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides11(g: game.Game, member: fn(SideAllyRequests) -> [u8]) -> [[u8]] {
+	let out: [[u8]] = []
+	for slot in 0..sides.sides_of(g, g.side_ally_requests) {
+		push(out, member(sides.of(g, g.side_ally_requests, slot))[..])
+	}
+	return out
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides10(g: game.Game, member: fn(SideDeck) -> [int]) -> [[int]] {
+	let out: [[int]] = []
+	for slot in 0..sides.sides_of(g, g.side_deck) {
+		push(out, member(sides.of(g, g.side_deck, slot))[..])
+	}
+	return out
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides13_kills(g: game.Game, values: [long]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_progression)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_progression, () => progression.new_side_progression())
+	for slot in 0..len(values) {
+		sides.of(g, g.side_progression, slot).kills = values[slot]
+	}
+	return true
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides12_magnet(g: game.Game, values: [u8]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_progression)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_progression, () => progression.new_side_progression())
+	for slot in 0..len(values) {
+		sides.of(g, g.side_progression, slot).magnet = values[slot]
+	}
+	return true
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides13(g: game.Game, member: fn(progression.SideProgression) -> long) -> [long] {
+	let out: [long] = []
+	for slot in 0..sides.sides_of(g, g.side_progression) {
+		push(out, member(sides.of(g, g.side_progression, slot)))
+	}
+	return out
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides12(g: game.Game, member: fn(progression.SideProgression) -> int) -> [u8] {
+	let out: [u8] = []
+	for slot in 0..sides.sides_of(g, g.side_progression) {
+		push(out, member(sides.of(g, g.side_progression, slot)))
+	}
+	return out
+}
+
+fn resurface_queue2(g: game.Game) -> ResurfaceQueue {
+	let r = g.resurface_queue
+	return r!=none ? pairs.the(r) : new_resurface_queue()
+}
+
+// Save stream of the T components in entity index order: count, then (entity, fields) per entity; the layout of the
+// former sorted store vectors. Loading replaces every T. fields(T&) reads / writes the members with the archive.
+fn io_by_index(g: game.Game, a: archive.Archive, fields: fn(int)) {
+	if a.writing {
+		let list = pools.by_index(g.mode_point_stats)
+		archive.count(a, len(list), 1)
+		for e in list {
+			var key = e
+			key = archive.entity(a, key)
+			fields(pools.row(g.mode_point_stats, e))
+		}
+		return
+	}
+	for e in pools.by_index(g.mode_point_stats) {
+		pools.drop(g.mode_point_stats, e)
+	}
+	let n = archive.count(a, 0, 1)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		e = archive.entity(a, e)
+		if !a.ok||!pools.alive(g.living, e)||pools.has(g.mode_point_stats, e) {
+			archive.fail(a)
+			return
+		}
+		pools.put(g.mode_point_stats, e, modes_data.new_mode_point_stats())
+		fields(pools.row(g.mode_point_stats, e))
+		if !a.ok { return }
+		i += 1
+	}
+}
+
+fn scatter_by_index2(g: game.Game, list: [traffic.TrafficPerson]) -> bool {
+	for i in 0..len(list) {
+		if !pools.alive(g.living, list[i].e)||i!=0&&list[i-1].e.index>=list[i].e.index {
+			return false
+		}
+	}
+	for e in pools.by_index(g.traffic_person) {
+		pools.drop(g.traffic_person, e)
+	}
+	for x in list {
+		let e = x.e
+		pools.place(g.traffic_person, e, x)
+	}
+	return true
+}
+
+fn scatter_by_index(g: game.Game, list: [traffic.TrafficCar]) -> bool {
+	for i in 0..len(list) {
+		if !pools.alive(g.living, list[i].e)||i!=0&&list[i-1].e.index>=list[i].e.index {
+			return false
+		}
+	}
+	for e in pools.by_index(g.traffic_car) {
+		pools.drop(g.traffic_car, e)
+	}
+	for x in list {
+		let e = x.e
+		pools.place(g.traffic_car, e, x)
+	}
+	return true
+}
+
+// Components that carry their own entity in field `e` (records also passed around alone, e.g. traffic cars):
+// copy them out in ascending entity index (the layout of the former sorted store vectors) and put a list back,
+// replacing every T. scatterByIndex fails on an unsorted list, a dead or repeated entity.
+fn gather_by_index2(g: game.Game) -> [traffic.TrafficPerson] {
+	let out: [traffic.TrafficPerson] = []
+	for e in pools.by_index(g.traffic_person) {
+		push(out, traffic.clone_traffic_person(pairs.the(pools.look(g.traffic_person, e))))
+	}
+	return out
+}
+
+// Components that carry their own entity in field `e` (records also passed around alone, e.g. traffic cars):
+// copy them out in ascending entity index (the layout of the former sorted store vectors) and put a list back,
+// replacing every T. scatterByIndex fails on an unsorted list, a dead or repeated entity.
+fn gather_by_index(g: game.Game) -> [traffic.TrafficCar] {
+	let out: [traffic.TrafficCar] = []
+	for e in pools.by_index(g.traffic_car) {
+		push(out, traffic.clone_traffic_car(pairs.the(pools.look(g.traffic_car, e))))
+	}
+	return out
+}
+
+// Save stream of the T components in entity index order: count, then (entity, fields) per entity; the layout of the
+// former sorted store vectors. Loading replaces every T. fields(T&) reads / writes the members with the archive.
+fn io_by_index4(g: game.Game, a: archive.Archive, fields: fn(int)) {
+	if a.writing {
+		let list = pools.by_index(g.field_attack_run)
+		archive.count(a, len(list), 1)
+		for e in list {
+			var key = e
+			key = archive.entity(a, key)
+			fields(pools.row(g.field_attack_run, e))
+		}
+		return
+	}
+	for e in pools.by_index(g.field_attack_run) {
+		pools.drop(g.field_attack_run, e)
+	}
+	let n = archive.count(a, 0, 1)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		e = archive.entity(a, e)
+		if !a.ok||!pools.alive(g.living, e)||pools.has(g.field_attack_run, e) {
+			archive.fail(a)
+			return
+		}
+		pools.put(g.field_attack_run, e, field_ops.field_attack_run_with(pools.new_entity()))
+		fields(pools.row(g.field_attack_run, e))
+		if !a.ok { return }
+		i += 1
+	}
+}
+
+// Save stream of the T components in entity index order: count, then (entity, fields) per entity; the layout of the
+// former sorted store vectors. Loading replaces every T. fields(T&) reads / writes the members with the archive.
+fn io_by_index3(g: game.Game, a: archive.Archive, fields: fn(int)) {
+	if a.writing {
+		let list = pools.by_index(g.field_stockpile)
+		archive.count(a, len(list), 1)
+		for e in list {
+			var key = e
+			key = archive.entity(a, key)
+			fields(pools.row(g.field_stockpile, e))
+		}
+		return
+	}
+	for e in pools.by_index(g.field_stockpile) {
+		pools.drop(g.field_stockpile, e)
+	}
+	let n = archive.count(a, 0, 1)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		e = archive.entity(a, e)
+		if !a.ok||!pools.alive(g.living, e)||pools.has(g.field_stockpile, e) {
+			archive.fail(a)
+			return
+		}
+		pools.put(g.field_stockpile, e, field_ops.new_field_stockpile())
+		fields(pools.row(g.field_stockpile, e))
+		if !a.ok { return }
+		i += 1
+	}
+}
+
+// Save stream of the T components in entity index order: count, then (entity, fields) per entity; the layout of the
+// former sorted store vectors. Loading replaces every T. fields(T&) reads / writes the members with the archive.
+fn io_by_index2(g: game.Game, a: archive.Archive, fields: fn(int)) {
+	if a.writing {
+		let list = pools.by_index(g.field_self_destruct)
+		archive.count(a, len(list), 1)
+		for e in list {
+			var key = e
+			key = archive.entity(a, key)
+			fields(pools.row(g.field_self_destruct, e))
+		}
+		return
+	}
+	for e in pools.by_index(g.field_self_destruct) {
+		pools.drop(g.field_self_destruct, e)
+	}
+	let n = archive.count(a, 0, 1)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		e = archive.entity(a, e)
+		if !a.ok||!pools.alive(g.living, e)||pools.has(g.field_self_destruct, e) {
+			archive.fail(a)
+			return
+		}
+		pools.put(g.field_self_destruct, e, field_ops.new_field_self_destruct())
+		fields(pools.row(g.field_self_destruct, e))
+		if !a.ok { return }
+		i += 1
+	}
+}
+
+// Save stream of the T components in entity index order: count, then (entity, fields) per entity; the layout of the
+// former sorted store vectors. Loading replaces every T. fields(T&) reads / writes the members with the archive.
+fn io_by_index5(g: game.Game, a: archive.Archive, fields: fn(int)) {
+	if a.writing {
+		let list = pools.by_index(g.env_blizzard)
+		archive.count(a, len(list), 1)
+		for e in list {
+			var key = e
+			key = archive.entity(a, key)
+			fields(pools.row(g.env_blizzard, e))
+		}
+		return
+	}
+	for e in pools.by_index(g.env_blizzard) {
+		pools.drop(g.env_blizzard, e)
+	}
+	let n = archive.count(a, 0, 1)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		e = archive.entity(a, e)
+		if !a.ok||!pools.alive(g.living, e)||pools.has(g.env_blizzard, e) {
+			archive.fail(a)
+			return
+		}
+		pools.put(g.env_blizzard, e, environment.new_env_blizzard())
+		fields(pools.row(g.env_blizzard, e))
+		if !a.ok { return }
+		i += 1
+	}
+}
+
+// Inverse of gatherSides: an empty list deactivates the feature; otherwise it must have one entry per side.
+fn scatter_sides14_cells(g: game.Game, values: [[int]]) -> bool {
+	if len(values)==0 {
+		sides.clear(g, g.side_fog_seen)
+		return true
+	}
+	if len(values)!=sides.slots(g) {
+		return false
+	}
+	sides.assign(g, g.side_fog_seen, () => environment.SideFogSeen { cells: [] })
+	for slot in 0..len(values) {
+		pairs.become(sides.of(g, g.side_fog_seen, slot).cells, values[slot])
+	}
+	return true
+}
+
+// Slot-ordered copies of one member, for save streams and hashes that keep the former per-slot vector layout.
+fn gather_sides14(g: game.Game, member: fn(environment.SideFogSeen) -> [int]) -> [[int]] {
+	let out: [[int]] = []
+	for slot in 0..sides.sides_of(g, g.side_fog_seen) {
+		push(out, member(sides.of(g, g.side_fog_seen, slot))[..])
+	}
+	return out
+}
+
+fn trigger_state2(g: game.Game) -> triggers.TriggerState {
+	let t = g.trigger_state
+	return t!=none ? pairs.the(t) : triggers.new_trigger_state()
+}
+
+// Save stream of the T components in entity index order: count, then (entity, fields) per entity; the layout of the
+// former sorted store vectors. Loading replaces every T. fields(T&) reads / writes the members with the archive.
+fn io_by_index6(g: game.Game, a: archive.Archive, fields: fn(int)) {
+	if a.writing {
+		let list = pools.by_index(g.arsenal_crate)
+		archive.count(a, len(list), 1)
+		for e in list {
+			var key = e
+			key = archive.entity(a, key)
+			fields(pools.row(g.arsenal_crate, e))
+		}
+		return
+	}
+	for e in pools.by_index(g.arsenal_crate) {
+		pools.drop(g.arsenal_crate, e)
+	}
+	let n = archive.count(a, 0, 1)
+	var i: long = 0
+	while i<n&&a.ok {
+		var e = pools.new_entity()
+		e = archive.entity(a, e)
+		if !a.ok||!pools.alive(g.living, e)||pools.has(g.arsenal_crate, e) {
+			archive.fail(a)
+			return
+		}
+		pools.put(g.arsenal_crate, e, arsenal.new_arsenal_crate())
+		fields(pools.row(g.arsenal_crate, e))
+		if !a.ok { return }
+		i += 1
+	}
+}
+
+fn sides_with_range_size(g: game.Game, _: bool) -> int {
+	var k = 0
+	for slot in 1..sides.slots(g) { if pools.has(g.raid_player, g.side_roster.by_slot[slot]) { k += 1 } }
+	return k
+}
+
+fn sides_with(g: game.Game) -> bool = true

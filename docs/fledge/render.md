@@ -42,6 +42,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Direct light of lamps on the whole screen, its trees of triangles, the packet with the maps of lamps, pictures that wait | `luma_screen.fdg`, `luma_send.fdg`, `shadow_packet.fdg` | the code in `LumaWeaveScreenMetal.h`, `LumaWeavePagedGeometryUpload.h`, `LumaWeaveShadowGpu{Packet,Upload}.h`, `LumaWeaveShadowDiagnostics.h`, `LumaWeaveTextureRetirement.h` |
 | The light of LUMA in the finished picture: which view it may light, how fine, the pictures of materials and sides, the pass that adds it | `luma_layer.fdg`, `luma_owner.fdg` | the direct light half of `LumaWeavePostProcess.h`; moved, waits for the switch |
 | Shadows in corners for a view: what is asked, trees for the rays, who traces, pictures of before, the pass that adds them; light of mixed rays | `ao_layer.fdg`, `ao_owners.fdg`, `ao_scene.fdg` | the other half of `LumaWeavePostProcess.h` with the state that the C++ around the `ao_*` files holds; moved, waits for the switch |
+| Who owns the light of LUMA: the block of the map, its lamps, triangles that move, mixed rays, probes; its place among the passes of a view | `luma_host.fdg`, `luma_view.fdg` | `LumaHost.h` without the shadows in corners that follow the renderer, `LumaWeaveHybridHost.h`, `VirtualShadowHostSettings.h`; moved, waits for the switch |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
@@ -1116,6 +1117,14 @@ Differences: a program has one graphics card, so nothing asks which one a pictur
 no copies of its pictures. A surface whose shader steps are those of another graph cannot be written down any more.
 
 `GPU-TWIN`: the shaders of MACRO rays. `SIMD: exempt`: a few numbers for each surface.
+### The owner of LUMA
+
+`luma_host.fdg` holds what `LumaHost.h` holds, `luma_view.fdg` joins `luma_layer.fdg` and `ao_layer.fdg` as `LumaWeavePostProcess.h` did. In 600 random games of
+50 frames, each also with a card that fails, the calls of the card, the answers and the texts of errors are those of the C++, GCC and Clang (2836 starts, 2152
+refused blocks or meshes, 29012 pictures lit, 1180 with mixed light). Up to four triangles are one leaf; their order in it was that of `nth_element` and is now that
+of `ray_tree.fdg`: the test sorts them, light does not depend on it.
+
+`CPU-ONLY`: choices and lists for the card. `SIMD: exempt`: a few numbers for each call.
 
 ## Ready, waits for its callers
 
@@ -1172,6 +1181,7 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/LumaWeaveDdgiVisibilityDispatch.h`: `probe_rooms.fdg`
 - `engine/render/LumaWeaveDdgiVolume.h`: `probe_grids.fdg`
 - `engine/render/LumaWeaveDdgiVolumeRuntime.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveHybridHost.h`: `luma_host.fdg`
 - `engine/render/LumaWeavePostProcess.h`: `ao_layer.fdg`
 - `engine/render/Macro.cpp`: `macro_plan.fdg`
 - `engine/render/Macro.h`: `macro_plan.fdg`
@@ -1269,3 +1279,4 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/MacroVirtualPoints.cpp`: `macro_points.fdg`
 - `engine/render/MacroVirtualPoints.h`: `macro_points.fdg`
 - `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`
+- `engine/render/VirtualShadowHostSettings.h`: `luma_host.fdg`

@@ -10,7 +10,6 @@ use macro_profile as profile
 use macro_relief
 use model_draft
 use model_texts
-use model_trial
 use relief_graph as graphs
 use relief_heights as heights
 use relief_pieces as pieces
@@ -429,7 +428,7 @@ const _GRAPH = "{\"version\":1,\"size\":64,\"nodes\":[{\"id\":\"a\",\"op\":\"mac
 
 test "a graph becomes two pictures and rays, and its texts are made once" {
 	let m = heights.ReliefModel { id: 1, pictures: [], shape_change: 1, look_change: 1, vertices: 0, indices: 0, first_index: 0, base_vertex: 0, own_clusters: false, closed: false, of: none }
-	let l = model_trial.plain_look()
+	let l = drawn_model.plain_look()
 	var p = profile.plain()
 	p.mode = profile.MacroMode.Height
 	p.height = 0

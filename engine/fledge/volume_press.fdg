@@ -1,0 +1,94 @@
+// A block of soft matter that a sphere presses, on the processor or on the GPU (engine/cloth/Volume.h, rules in volume.fdg, kernel engine/compute/shaders/volume.fdg).
+use gpu
+use volume
+
+struct Run {
+	rest: [f32] // three numbers for each point
+	solids: [int] // four points each
+	frames: [volume.BlockFrame]
+	places: [[f32]] // of the points, for each frame
+}
+
+// `spheres`: four numbers for each step of 1/120 s, place and radius. `start`: places to begin from, or nothing. `kernel`: a Kernel for the GPU; with `g` the
+// GPU does it or it fails.
+fn press(l: volume.BlockLattice, layers: [volume.BlockLayer], spheres, start: [f32], g: gpu.Gpu?, kernel: ptr) -> Run! {
+	let steps = len(spheres)/4
+	if steps==0||steps>240 { fail("Expected 1–240 probe samples") }
+	for k in 0..steps {
+		let radius = spheres[4*k+3]
+		if !(radius>=0.0&&radius<=0.2&&length(vec3(spheres[4*k], spheres[4*k+1], spheres[4*k+2]))<1.0) { fail("Invalid probe") }
+	}
+	let m = volume.mesh(l, layers, start)
+	if m.problem!="" { fail(m.problem) }
+	let rest: [f32] = []
+	for p in m.points {
+		for v in [p.rest_x, p.rest_y, p.rest_z] { push(rest, v) }
+	}
+	var samples: [volume.BlockSample] = []
+	if let device = g { samples = _compute(device, m, spheres, kernel)? } else { samples = volume.run(m, spheres) }
+	let frames = volume.frames(m, samples)
+	if len(frames)==0 { fail("Unstable volume step") }
+	let out = Run { rest, solids: m.solids, frames, places: [] }
+	let many = len(m.points)
+	for k in 0..len(frames) {
+		let places: [f32] = []
+		for j in 0..many {
+			let s = samples[k*many+j]
+			for v in [s.x, s.y, s.z] { push(places, v) }
+		}
+		push(out.places, places)
+	}
+	return out
+}
+
+fn _word(v: f32) -> long = gpu.bits(v)
+
+fn _compute(g: gpu.Gpu, m: volume.Mesh, spheres: [f32], source: ptr) -> [volume.BlockSample]! {
+	if !gpu.can(g, gpu.COMPUTE) { fail("Compute unavailable") }
+	let steps = len(spheres)/4
+	let kernel = gpu.create_kernel(g, source, gpu.PLAIN, "XPBD volume")
+	if kernel==0 { fail("Volume shader: "+gpu.last_error(g)) }
+	let rules: [u32] = []
+	for r in m.rules {
+		for v in [r.a, r.b, r.c, r.d] { push(rules, long(v)) }
+		for v in [r.rest, r.soft, r.pull] { push(rules, _word(v)) }
+	}
+	let words: [u32] = array(7*len(m.points)*steps, 0)
+	let label = "XPBD volume"
+	let groups: [u32] = map(m.groups, x => u32(x))
+	let buffers = [
+		gpu.create_floats(g, gpu.STORAGE, volume.numbers(m.points), 0, label), gpu.create_words(g, gpu.STORAGE, rules, 0, label), gpu.create_words(g, gpu.STORAGE, groups, 0, label),
+		gpu.create_words(g, gpu.STORAGE, words, 0, label)
+	]
+	var done = all(buffers, b => b!=0)
+	if done {
+		// a backend without frames outside of the window gets a small frame of its own
+		if gpu.can(g, gpu.OFFSCREEN_FRAMES) { done = gpu.begin_offscreen(g) } else { gpu.begin_frame(g, 8, 8) }
+	}
+	if done {
+		done = gpu.begin_compute(g, kernel)
+		if done {
+			for i in 0..4 { gpu.compute_buffer(g, i, buffers[i]) }
+			for k in 0..steps {
+				let c = m.control
+				gpu.compute_words(g, [c.points, c.rules, c.groups, k, _word(c.step), _word(c.scale), _word(c.apart), _word(c.near), _word(spheres[4*k]), _word(spheres[4*k+1]), _word(spheres[4*k+2]), _word(spheres[4*k+3])])
+				done = gpu.dispatch(g, 64, 1)
+				if !done { break }
+			}
+			gpu.end_compute(g)
+		}
+		gpu.end_frame(g)
+		done = done&&gpu.wait_submitted(g)&&gpu.now(g, buffers[3], words)
+	}
+	for b in buffers {
+		if b!=0 { gpu.destroy_buffer(g, b) }
+	}
+	gpu.destroy_compute(g, kernel)
+	if !done { fail("Volume dispatch or readback failed: "+gpu.last_error(g)) }
+	let out: [volume.BlockSample] = []
+	for i in 0..len(words)/7 {
+		let n = map(range(7*i, 7*i+5), k => gpu.number(long(words[k])))
+		push(out, volume.BlockSample { x: n[0], y: n[1], z: n[2], speed: n[3], force: n[4], hits: words[7*i+5], pairs: words[7*i+6] })
+	}
+	return out
+}

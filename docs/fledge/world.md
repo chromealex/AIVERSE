@@ -281,9 +281,45 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - Triggers and the environment (`rules_triggers.fdg`, `rules_environment.fdg`): 10,011 documents, whole and damaged, 0 differ from the C++.
 - Rules "progression" are in [clients](clients.md). Still in C++: `expandDesigns`, `effectiveModes`, `buildInitialField`.
 
-## Moved, waiting for its callers
+## Ready, waits for its callers
 
 C++ that calls these moves soon itself, so nothing in C++ calls them yet. The old C++ goes together with its callers.
 
 - `engine/fledge/archive.fdg`: the bytes of a save, for `engine/core/Archive.h`. Its test holds the bytes that the C++ gave. Everyone who
   reads or writes a save in Fledge takes this module instead of a reader of their own.
+
+- `engine/core/Archive.h`: `archive.fdg`, `game/archive.fdg`
+- `engine/game/Save.cpp`: `game/save.fdg`
+- `engine/game/Save.h`: `game/save.fdg`
+- `engine/game/TriggerArchive.h`: `game/trigger_archive.fdg`
+- `engine/game/EncounterCastArchive.h`: `game/encounter_cast_archive.fdg`
+- `engine/sim/Simulation.h`: `game/match_run.fdg`
+- `engine/sim/Simulation.cpp`: `game/match_run.fdg`
+- `engine/sim/Execution.h`: `game/match_run.fdg`
+- `engine/sim/PersistentEcs.h`: `game/persistent_ecs.fdg`
+- `engine/sim/LiveEdit.h`: `game/live_command.fdg`
+- `engine/sim/LiveData.h`: `game/live_command.fdg`
+- `engine/sim/Replay.h`: `game/replay.fdg`
+- `engine/sim/Replay.cpp`: `game/replay.fdg`
+- `engine/sim/ReplayKeyframes.h`: `game/replay.fdg`
+- `engine/sim/ReplayKeyframes.cpp`: `game/replay.fdg`
+- `engine/sim/ScenarioTimeline.h`: `game/timeline.fdg`
+- `engine/sim/ScenarioTimeline.cpp`: `game/timeline.fdg`
+- `engine/sim/TimelinePrefix.h`: `game/timeline.fdg`
+- `engine/sim/ExecutionTrace.h`: `game/execution_trace.fdg`
+- `engine/sim/SystemAccess.h`: `game/system_access.fdg`
+- `engine/sim/PresentationEventQueue.h`: `game/held_events.fdg`
+- `engine/sim/SharedStaticComponents.h`: `game/shared_values.fdg`
+- `engine/sim/SharedStaticPersistence.h`: `game/shared_values.fdg`
+- `engine/sim/RecurringWork.h`: `game/recurring_work.fdg`
+- `engine/game/ColliderShape.h`: `game/collider_shape.fdg`
+
+`match_run.fdg` is the match itself. Whoever sets one up makes it by `match_run.new_run`, adds its systems by `add_core` and `add`, and ends by
+`finish_setup`. What it does not do yet:
+
+- the sources of diagnostics; the systems do not say yet what they read and write (`system_access.fdg` has the words for it);
+- the systems of shared matches (bodies, characters, harm), of heat, ground, LIQUA, PHYSIS and native modules: their setup adds them by `add`;
+- the parts of a game that a save keeps by name are in `saved_parts.fdg`: services of the traffic, dents, poses, fights of a campaign, rests of
+  waves, the sea of a planet. The setup calls those that the game uses. Still without one: the motion of dents (it lives with Box3D),
+  the rest of NEREID, bodies of the grid, video, splats;
+- `ScenarioTimeline::writeAsync`: the host writes the bytes of `timeline.encode`.
