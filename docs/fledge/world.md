@@ -294,6 +294,20 @@ reads or writes a save in Fledge takes this module instead of a reader of their 
 - `engine/game/ScriptCommands.cpp`: `game/script_commands.fdg`, `game/rule_scripts.fdg`
 - `engine/game/ScriptCommandWire.h`: `game/rule_scripts.fdg`
 - `engine/game/ScriptTerritory.cpp`: `game/rule_api.fdg`
+- `engine/game/RaidApi.cpp`: `game/rule_heroes.fdg`
+- `engine/game/ProgressionApi.cpp`: `game/rule_heroes.fdg`
+- `engine/game/EncountersApi.cpp`: `game/rule_heroes.fdg`
+- `engine/game/CareerApi.cpp`: `game/rule_town.fdg`
+- `engine/game/PromptApi.cpp`: `game/prompts.fdg`
+- `engine/game/CommerceApi.cpp`: `game/rule_town.fdg`
+- `engine/game/ServicesApi.cpp`: `game/rule_town.fdg`
+- `engine/game/DrivingApi.cpp`: `game/driving.fdg`
+- `engine/game/GridFieldsApi.cpp`: `game/rule_fields.fdg`
+- `engine/game/ScriptGrid.cpp`: `game/rule_grid.fdg`
+- `engine/game/ScriptRoutes.cpp`: `game/routes.fdg`
+- `engine/game/ScriptApi.cpp`: `game/rule_api.fdg`
+- `engine/game/Campaign.h`: `game/carrying_over.fdg`
+- `engine/game/Campaign.cpp`: `game/carrying_over.fdg`
 - `engine/core/Archive.h`: `archive.fdg`, `game/archive.fdg`
 - `engine/game/Save.cpp`: `game/save.fdg`
 - `engine/game/Save.h`: `game/save.fdg`

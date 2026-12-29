@@ -1,5 +1,6 @@
 // Rules of a match (engine/fledge/MatchRules.h). The recorded results must not change with the platform. They are those of
 // the Fledge code after 600000 random matches in which it and the Lua before it agreed (docs/agent-handoffs/fledge-apps-match-rules.md).
+#include "by_order.h"
 #include "engine/fledge/MatchRules.h"
 #include <cstdio>
 #include <cstring>
@@ -74,5 +75,5 @@ template <class S> static uint32_t digest() {
 int main() {
     const uint32_t fixed = digest<Fixed>(), floating = digest<FloatReal>();
     std::printf("fixed %08x, float %08x\n", fixed, floating);
-    return fixed == 0xe2f4df31u && floating == 0x3bb48f11u ? 0 : 1;
+    return fixed == BY_ORDER(0xe2f4df31u, 0x845cdf28u) && floating == BY_ORDER(0x3bb48f11u, 0x5476957au) ? 0 : 1;
 }

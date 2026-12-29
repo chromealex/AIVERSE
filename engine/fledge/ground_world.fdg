@@ -1,0 +1,479 @@
+// Soft ground in the world: fields of snow, mud or sand, who walks on them and soft bodies that lie there, as components of entities. Section
+// "ground" of a map (docs/soft-ground.md). `step` is the only writer: steps and wheels press, soft bodies move, slopes slide.
+use archive
+use ecs
+use ecs_world
+use encoding
+use game_data as data
+use game_rows as doc
+use json_tree
+use math
+use real
+use rules_doc
+use section_reader as section
+use soft_body
+use soft_ground
+use space
+use world_saves
+
+struct Volume[T] {
+	f: soft_ground.Field
+	material: int
+	depth: f32 // of the start
+	origin: space.Three[T] // metres: the lowest corner, the hard floor
+}
+
+struct Lying {
+	b: soft_body.Body // coordinates of its field
+	material: int
+	weight: long // millinewtons on the ground in the last step
+	version: long
+	field: ecs.Entity
+}
+
+const NOTHING = 0
+const FEET = 1
+const WHEELS = 2
+const TRACKS = 3
+const BELLY = 4
+
+// How an entity with a place presses the ground.
+value struct Load {
+	kind: int
+	mass: f32 // kg
+	width, length: f32 // of one foot, tyre, track or the belly; of wheels `length` is the wheelbase
+	gauge: f32 // between the left and the right side
+	stride: f32 // of feet: metres between two steps
+	radius: f32 // of wheels
+}
+
+struct Walker[T] {
+	load: Load
+	last: space.Three[T] // of the last print
+	known, left: bool
+	sink: f32 // metres, of the last print: a game slows whoever is deep in it
+	prints: long
+}
+
+struct Ground[T] {
+	w: ecs_world.World
+	volumes: ecs_world.Pool[Volume[T]]
+	bodies: ecs_world.Pool[Lying]
+	walkers: ecs_world.Pool[Walker[T]]
+	zero: T
+}
+
+struct Made[T] { volume: Volume[T], bodies: [Lying] }
+struct Named { type_: str, load: Load }
+struct Scene[T] { fields: [Made[T]], loads: [Named] } // loads by types of units
+
+const _FALL = 9.81
+
+fn ground_on[T: real.Real](w: ecs_world.World, zero: T) -> Ground[T] = Ground { w, volumes: ecs_world.member(w), bodies: ecs_world.member(w), walkers: ecs_world.member(w), zero }
+
+fn usual_load() -> Load = Load { kind: FEET, mass: 80.0, width: 0.1, length: 0.28, gauge: 0.2, stride: 0.7, radius: 0.35 }
+fn _load(kind: int, mass, width, length, gauge: f32) -> Load = Load { kind, mass, width, length, gauge, stride: 0.7, radius: 0.35 }
+
+fn new_walker[T: real.Real](load: Load, zero: T) -> Walker[T] = Walker { load, last: _nowhere(zero), known: false, left: false, sink: 0.0, prints: 0 }
+
+fn _nowhere[T: real.Real](zero: T) -> space.Three[T] = space.Three { x: zero, y: zero, z: zero }
+fn _float[T: real.Real](x: T) -> f32 = f32(real.float(x))
+fn packed(e: ecs.Entity) -> long = long(e.gen)<<32|long(e.index)
+
+// ---- a step
+
+struct _Row[C] { e: ecs.Entity, c: C }
+
+fn _in_order[C](p: ecs_world.Pool[C]) -> [_Row[C]] {
+	let out: [_Row[C]] = []
+	for r in 0..len(p.data) { push(out, _Row { e: p.owner[r], c: p.data[r] }) }
+	sort_by(out, x => packed(x.e))
+	return out
+}
+
+fn _wide[T: real.Real](v: Volume[T]) -> f32 = f32(v.f.nx)*v.f.cell
+fn _long[T: real.Real](v: Volume[T]) -> f32 = f32(v.f.nz)*v.f.cell
+
+fn _over[T: real.Real](v: Volume[T], p: space.Three[T]) -> bool {
+	let x = _float(p.x-v.origin.x)
+	let z = _float(p.z-v.origin.z)
+	let y = _float(p.y-v.origin.y)
+	return x>=0.0&&z>=0.0&&x<_wide(v)&&z<_long(v)&&y>-1.0&&y<v.depth+1.5
+}
+
+// A place on the way of a walker and the direction in which it goes.
+value struct _Way { x, z, fx, fz: f32 }
+
+fn _press(f: soft_ground.Field, at: _Way, ahead, aside: f32, shape: int, width, length, radius, load, sink: f32) -> f32 {
+	let t = soft_ground.press(f, soft_ground.Tool {
+		shape, x: at.x+at.fx*ahead+at.fz*aside, z: at.z+at.fz*ahead-at.fx*aside, ax: at.fx, az: at.fz, width, length, radius, load, lowest: 0.0
+	})
+	return max(sink, t.sink)
+}
+
+const _BOX = 0
+const _FOOT = 1
+const _WHEEL = 2
+
+fn _fixed[T: real.Real](zero: T, x: f32) -> T {
+	let s = data.bytes_of(json_tree.places(f64(x), 6))
+	return real.read(zero, s, 0, len(s))??zero
+}
+
+fn _walk[T: real.Real](v: Volume[T], w: Walker[T], now: space.Three[T], zero: T) {
+	let l = w.load
+	if !w.known {
+		w.last = now
+		w.known = true
+		return
+	}
+	let dx = _float(now.x-w.last.x)
+	let dz = _float(now.z-w.last.z)
+	let way = sqrt(dx*dx+dz*dz)
+	if way>6.0 { // it was carried or thrown: no prints on the way
+		w.last = now
+		return
+	}
+	let step = l.kind==FEET ? l.stride : max(v.f.cell, l.kind==WHEELS ? l.radius*0.25 : l.length*0.1)
+	if !(way>=step) { return }
+	let fx = dx/way
+	let fz = dz/way
+	let from_x = _float(w.last.x-v.origin.x)
+	let from_z = _float(w.last.z-v.origin.z)
+	let n = min(64, int(way/step))
+	var sink: f32 = 0.0
+	let half = l.gauge/2.0
+	let all = l.mass*f32(_FALL)
+	for i in 1..n+1 {
+		let at = _Way { x: from_x+fx*step*f32(i), z: from_z+fz*step*f32(i), fx, fz }
+		if l.kind==FEET {
+			sink = _press(v.f, at, 0.0, w.left ? -half : half, _FOOT, l.width, l.length, 0.3, all, sink)
+			w.left = !w.left
+		} else if l.kind==WHEELS {
+			for side in [-half, half] {
+				for ahead in [-l.length/2.0, l.length/2.0] { sink = _press(v.f, at, ahead, side, _WHEEL, l.width, 0.3, l.radius, all/4.0, sink) }
+			}
+		} else if l.kind==TRACKS {
+			for side in [-half, half] { sink = _press(v.f, at, 0.0, side, _BOX, l.width, l.length, 0.3, all/2.0, sink) }
+		} else if l.kind==BELLY {
+			sink = _press(v.f, at, 0.0, 0.0, _FOOT, l.width, l.length, 0.3, all, sink)
+		} else { return }
+		w.prints += 1
+	}
+	w.sink = sink
+	let part = real.times(_fixed(zero, step), n)/_fixed(zero, way)
+	w.last = space.Three { x: w.last.x+(now.x-w.last.x)*part, y: now.y, z: w.last.z+(now.z-w.last.z)*part }
+}
+
+// `place` gives the place of an entity; none if it has none. `rate`: steps in a second.
+fn step[T: real.Real](g: Ground[T], place: fn(ecs.Entity) -> space.Three[T]?, rate: long) {
+	if len(g.volumes.data)==0 { return }
+	let fields = _in_order(g.volumes)
+	let kicks: [[soft_body.Press]] = []
+	for _ in fields { push(kicks, []) }
+	for x in _in_order(g.walkers) {
+		let w = x.c
+		if w.load.kind==NOTHING { continue }
+		if let pos = place(x.e) {
+			var i = 0
+			while i<len(fields)&&!_over(fields[i].c, pos) { i += 1 }
+			if i==len(fields) {
+				w.known = false
+				w.sink = 0.0
+				continue
+			}
+			let v = fields[i].c
+			_walk(v, w, pos, g.zero)
+			let r = max(f32(0.12), w.load.gauge/2.0+w.load.width)
+			let ax = _float(pos.x-v.origin.x)
+			let az = _float(pos.z-v.origin.z)
+			push(kicks[i], soft_body.Press { shape: 0, x: ax, y: soft_ground.height_at(v.f, ax, az)+r, z: az, a: r, b: r, c: r })
+		}
+	}
+	for x in _in_order(g.bodies) {
+		for i in 0..len(fields) {
+			if !ecs.same(fields[i].e, x.c.field) { continue }
+			let weight = [long(0)]
+			soft_body.step(x.c.b, f32(1.0)/f32(max(rate, 1)), fields[i].c.f, kicks[i], weight)
+			x.c.weight = weight[0]
+			x.c.version = x.c.version+1&0xFFFFFFFF
+			break
+		}
+	}
+	for x in fields { soft_ground.step(x.c.f) }
+}
+
+// Height of the soft ground at a place, metres above the zero of the world; none if there is none.
+fn height[T: real.Real](g: Ground[T], x, z: f32) -> f32? {
+	var out: f32? = none
+	for v in g.volumes.data {
+		let lx = x-_float(v.origin.x)
+		let lz = z-_float(v.origin.z)
+		if lx<0.0||lz<0.0||lx>=_wide(v)||lz>=_long(v) { continue }
+		let h = _float(v.origin.y)+soft_ground.height_at(v.f, lx, lz)
+		out = max(out??h, h)
+	}
+	return out
+}
+
+fn add_all[T: real.Real](g: Ground[T], scene: Scene[T]) {
+	for f in scene.fields {
+		let e = ecs_world.create(g.w.entities)
+		ecs_world.put(g.volumes, e, f.volume)
+		for b in f.bodies {
+			b.field = e
+			ecs_world.put(g.bodies, ecs_world.create(g.w.entities), b)
+		}
+	}
+}
+
+// ---- the section of a map
+
+fn material_of(name: str) -> int {
+	let all = soft_ground.materials()
+	for i in 0..len(all) { if all[i].name==name { return i } }
+	return -1
+}
+
+fn soft_material_of(name: str) -> int {
+	let all = soft_body.materials()
+	for i in 0..len(all) { if all[i].name==name { return i } }
+	return -1
+}
+
+const _MOST_CELLS = 1048576
+
+fn _is_possible(nx, nz: int) -> bool = nx>=1&&nz>=1&&nx<=4096&&nz<=4096&&long(nx)*nz<=_MOST_CELLS
+
+fn body(c: soft_body.Config, material: int) -> Lying? {
+	if material<0||!soft_body.possible(c) { return none }
+	let n = (c.nx+1)*(c.ny+1)*(c.nz+1)
+	let points = array(n, soft_body.Point { x: 0, y: 0, z: 0 })
+	let speed = array(n, soft_body.Point { x: 0, y: 0, z: 0 })
+	let links = soft_body.build(c, points, speed)
+	return Lying { b: soft_body.Body { c, m: soft_body.materials()[material].numbers, points, speed, links, carried: array(n, long(0)) }, material, weight: 0, version: 1, field: ecs.nobody() }
+}
+
+fn _pair[T: real.Real](b: rules_doc.Book[T], path: str, j: doc.At, key: str, low: f64) -> [f64]! {
+	let v = rules_doc.at(b, j, key)
+	let out: [f64] = []
+	if rules_doc.is_list(b, v)&&rules_doc.size(b, v)==2 {
+		for n in rules_doc.items(b, v) {
+			let x = doc.number(b.doc, n)
+			if rules_doc.is_number(b, n)&&x>=low&&x<=1000.0 { push(out, x) }
+		}
+	}
+	if len(out)!=2 { fail(section.wrong(path, key+": expected [x, z] in metres")) }
+	return out
+}
+
+fn _body_of[T: real.Real](b: rules_doc.Book[T], path: str, j: doc.At) -> Lying! {
+	section.keys(b, path, j, ["is", "at", "size", "cells"])?
+	let material = soft_material_of(rules_doc.text(b, j, "is", "jelly"))
+	if material<0 { fail(section.wrong(path, "is: expected one of "+join(map(soft_body.materials(), m => m.name), ", "))) }
+	let at = section.triple(b, path, j, "at", false)?
+	let size = section.triple(b, path, j, "size", true)?
+	var cells = [6, 6, 6]
+	if !rules_doc.is_null(b, rules_doc.at(b, j, "cells")) { cells = map(section.triple(b, path, j, "cells", true)?, x => int(x)) }
+	let c = soft_body.Config {
+		x: f32(at[0]), y: f32(at[1]), z: f32(at[2]), width: f32(size[0]), height: f32(size[1]), length: f32(size[2]), nx: cells[0], ny: cells[1], nz: cells[2], sx: 0.0, sy: 0.0, sz: 0.0
+	}
+	if let made = body(c, material) { return made }
+	fail(section.wrong(path, "soft body: 1..16 cells, sides of 0.02..20 m, at most 500 m away, a known material"))
+}
+
+fn _field[T: real.Real](b: rules_doc.Book[T], path: str, j: doc.At) -> Made[T]! {
+	section.keys(b, path, j, ["at", "size", "is", "depth", "cell", "heaps", "bodies"])?
+	let cell = f32(section.number(b, path, j, "cell", 0.1, 0.01, 1.0)?)
+	let size = _pair(b, path, j, "size", 0.01)?
+	let many = map(size, s => max(1, int(math.ceil(s/f64(cell)-0.001))))
+	let material = material_of(rules_doc.text(b, j, "is", "snow"))
+	if material<0 { fail(section.wrong(path, "is: expected one of "+join(map(soft_ground.materials(), m => m.name), ", "))) }
+	let depth = f32(section.number(b, path, j, "depth", 0.4, 0.0, soft_ground.MOST_DEPTH)?)
+	if !_is_possible(many[0], many[1]) { fail(section.wrong(path, "soft ground needs 1.."+str(_MOST_CELLS)+" cells")) }
+	if !(cell>=f32(0.01)&&cell<=1.0) { fail(section.wrong(path, "cell: 0.01 to 1 m")) }
+	let f = soft_ground.made(many[0], many[1], cell, soft_ground.materials()[material].numbers, f64(depth))
+	let at = section.point(b, path, j, "at", false)?
+	let heaps = rules_doc.items(b, rules_doc.at(b, j, "heaps"))
+	for i in 0..len(heaps) {
+		let q = section.within(path, "heaps", i)
+		section.keys(b, q, heaps[i], ["at", "radius", "height"])?
+		let p = _pair(b, q, heaps[i], "at", -1000.0)?
+		let height = section.number(b, q, heaps[i], "height", 0.5, -soft_ground.MOST_DEPTH, soft_ground.MOST_DEPTH)
+		let radius = section.number(b, q, heaps[i], "radius", 1.0, 0.05, 500.0)
+		soft_ground.heap(f, f32(p[0]), f32(p[1]), f32(radius?), f32(height?))
+	}
+	let bodies: [Lying] = []
+	let list = rules_doc.items(b, rules_doc.at(b, j, "bodies"))
+	for i in 0..len(list) { push(bodies, _body_of(b, section.within(path, "bodies", i), list[i])?) }
+	return Made { volume: Volume { f, material, depth, origin: space.Three { x: at[0], y: at[1], z: at[2] } }, bodies }
+}
+
+fn _load_of[T: real.Real](b: rules_doc.Book[T], path: str, j: doc.At) -> Load! {
+	section.keys(b, path, j, ["kind", "mass", "width", "length", "gauge", "stride", "radius"])?
+	let kind = rules_doc.text(b, j, "kind", "feet")
+	var l = usual_load()
+	if kind=="wheels" { l = _load(WHEELS, 1500.0, 0.22, 2.6, 1.6) }
+	else if kind=="tracks" { l = _load(TRACKS, 30000.0, 0.5, 4.0, 2.5) }
+	else if kind=="belly" { l = _load(BELLY, 300.0, 0.8, 1.6, 0.0) }
+	else if kind=="none" { l = _load(NOTHING, 80.0, 0.1, 0.28, 0.2) }
+	else if kind!="feet" { fail(section.wrong(path, "kind: expected feet, wheels, tracks, belly or none")) }
+	let mass = f32(section.number(b, path, j, "mass", f64(l.mass), 0.01, 1e7)?)
+	let width = f32(section.number(b, path, j, "width", f64(l.width), 0.01, 20.0)?)
+	let length = f32(section.number(b, path, j, "length", f64(l.length), 0.01, 40.0)?)
+	let gauge = f32(section.number(b, path, j, "gauge", f64(l.gauge), 0.0, 40.0)?)
+	let stride = f32(section.number(b, path, j, "stride", f64(l.stride), 0.05, 20.0)?)
+	return Load { kind: l.kind, mass, width, length, gauge, stride, radius: f32(section.number(b, path, j, "radius", f64(l.radius), 0.02, 10.0)?) }
+}
+
+fn read[T: real.Real](b: rules_doc.Book[T], j: doc.At, path: str) -> Scene[T]! {
+	let out: Scene[T] = Scene { fields: [], loads: [] }
+	if rules_doc.is_null(b, j) { return out }
+	section.keys(b, path, j, ["fields", "loads"])?
+	let fields = rules_doc.items(b, rules_doc.at(b, j, "fields"))
+	for i in 0..len(fields) { push(out.fields, _field(b, section.within(path, "fields", i), fields[i])?) }
+	if len(fields)>16||sum(map(out.fields, f => len(f.bodies)))>64 { fail(section.wrong(path, "at most 16 fields and 64 bodies")) }
+	let loads = rules_doc.at(b, j, "loads")
+	if !rules_doc.is_null(b, loads)&&!rules_doc.is_object(b, loads) { fail(section.wrong(path, "loads: expected {type: load}")) }
+	for m in rules_doc.members(b, loads) { push(out.loads, Named { type_: m.name, load: _load_of(b, path+".loads."+m.name, m.value)? }) }
+	return out
+}
+
+// ---- saves
+
+fn _real(a: archive.Archive, x: f32) -> f32 {
+	let bits = archive.wide(a, long(encoding.f32_bits(f64(x))), 4)
+	return f32(encoding.f32_from_bits(u64(bits)))
+}
+
+fn _ints(a: archive.Archive, list: [int]) -> [int] = archive.many(a, list, 4, () => 0, x => archive.signed(a, x, 4))
+
+fn _io_volume[T: real.Real](a: archive.Archive, v: Volume[T]) -> Volume[T] {
+	let nx = archive.signed(a, v.f.nx, 4)
+	let nz = archive.signed(a, v.f.nz, 4)
+	let cell = _real(a, v.f.cell)
+	let depth = _real(a, v.depth)
+	let name = archive.text(a, a.writing ? soft_ground.materials()[v.material].name : "")
+	let height = _ints(a, v.f.height)
+	let top = _ints(a, v.f.top)
+	let marks = archive.many(a, map(v.f.tiles, x => long(x)), 4, () => long(0), x => archive.wide(a, x, 4))
+	let state = map(range(0, 7), i => archive.wide(a, v.f.state[i], i==0 ? 8 : 4))
+	var out = v
+	if !a.writing&&a.ok {
+		let material = material_of(name)
+		if material<0||!_is_possible(nx, nz)||!(cell>=f32(0.01)&&cell<=1.0)||len(height)!=nx*nz||len(top)!=nx*nz||len(marks)!=(nx+31)/32*((nz+31)/32) {
+			a.ok = false
+			return v
+		}
+		let tiles: [u32] = []
+		for x in marks { push(tiles, x) }
+		let f = soft_ground.Field { nx, nz, cell, m: soft_ground.materials()[material].numbers, height, top, tiles, state: map(range(0, 7), i => i<3 ? state[i] : long(unchecked(int(state[i])))) }
+		if !soft_ground.sound(f) {
+			a.ok = false
+			return v
+		}
+		out = Volume { f, material, depth, origin: v.origin }
+	}
+	let origin = archive.point(a, v.origin)
+	return Volume { f: out.f, material: out.material, depth: out.depth, origin }
+}
+
+fn _io_point(a: archive.Archive, p: soft_body.Point) -> soft_body.Point {
+	let x = archive.signed(a, p.x, 4)
+	let y = archive.signed(a, p.y, 4)
+	return soft_body.Point { x, y, z: archive.signed(a, p.z, 4) }
+}
+
+fn _io_body(a: archive.Archive, old: Lying) -> Lying {
+	let c = old.b.c
+	let n = map([c.x, c.y, c.z, c.width, c.height, c.length, c.sx, c.sy, c.sz], x => _real(a, x))
+	let nx = archive.signed(a, c.nx, 4)
+	let ny = archive.signed(a, c.ny, 4)
+	let nz = archive.signed(a, c.nz, 4)
+	let name = archive.text(a, a.writing ? soft_body.materials()[old.material].name : "")
+	var out = old
+	if !a.writing {
+		let made = a.ok ? body(soft_body.Config { x: n[0], y: n[1], z: n[2], width: n[3], height: n[4], length: n[5], nx, ny, nz, sx: n[6], sy: n[7], sz: n[8] }, soft_material_of(name)) : none
+		if let x = made { out = x } else {
+			a.ok = false
+			return old
+		}
+	}
+	let b = out.b
+	for i in 0..len(b.points) { b.points[i] = _io_point(a, b.points[i]) }
+	for i in 0..len(b.speed) { b.speed[i] = _io_point(a, b.speed[i]) }
+	for i in 0..len(b.links) {
+		let l = b.links[i]
+		b.links[i] = soft_body.Link { a: l.a, b: l.b, first: l.first, rest: archive.signed(a, l.rest, 4) }
+	}
+	for i in 0..len(b.carried) { b.carried[i] = archive.wide(a, b.carried[i], 8) }
+	out.weight = archive.wide(a, out.weight, 8)
+	out.version = archive.wide(a, out.version, 4)
+	if !a.writing&&!soft_body.sound(b.links) { a.ok = false }
+	out.field = archive.entity(a, out.field)
+	return out
+}
+
+fn _io_walker[T: real.Real](a: archive.Archive, w: Walker[T]) -> Walker[T] {
+	let l = w.load
+	let kind = int(archive.wide(a, l.kind, 1))
+	if !a.writing&&kind>BELLY { a.ok = false }
+	let n = map([l.mass, l.width, l.length, l.gauge, l.stride, l.radius, w.sink], x => _real(a, x))
+	let last = archive.point(a, w.last)
+	let known = archive.flag(a, w.known)
+	let left = archive.flag(a, w.left)
+	return Walker { load: Load { kind, mass: n[0], width: n[1], length: n[2], gauge: n[3], stride: n[4], radius: n[5] }, last, known, left, sink: n[6], prints: archive.wide(a, w.prints, 4) }
+}
+
+fn _blank_volume[T: real.Real](zero: T) -> Volume[T] {
+	return Volume { f: soft_ground.Field { nx: 0, nz: 0, cell: 1.0, m: soft_ground.materials()[0].numbers, height: [], top: [], tiles: [], state: array(7, long(0)) }, material: 0, depth: 0.0, origin: _nowhere(zero) }
+}
+
+fn _blank_body() -> Lying {
+	let c = soft_body.Config { x: 0.0, y: 0.0, z: 0.0, width: 0.0, height: 0.0, length: 0.0, nx: 0, ny: 0, nz: 0, sx: 0.0, sy: 0.0, sz: 0.0 }
+	return Lying { b: soft_body.Body { c, m: soft_body.materials()[0].numbers, points: [], speed: [], links: [], carried: [] }, material: 0, weight: 0, version: 1, field: ecs.nobody() }
+}
+
+fn parts[T: real.Real](g: Ground[T]) -> [world_saves.Part] = [
+	world_saves.Part { name: "ground.body", version: 1, go: a => world_saves.pool(a, g.w, g.bodies, _blank_body(), (e, b) => _io_body(a, b)) },
+	world_saves.Part { name: "ground.volume", version: 1, go: a => world_saves.pool(a, g.w, g.volumes, _blank_volume(g.zero), (e, v) => _io_volume(a, v)) },
+	world_saves.Part { name: "ground.walker", version: 1, go: a => world_saves.pool(a, g.w, g.walkers, new_walker(usual_load(), g.zero), (e, w) => _io_walker(a, w)) }
+]
+
+test "a walker leaves its tracks in snow, and a save goes on alike" {
+	let b = rules_doc._book("{\"fields\":[{\"at\":[0,0,0],\"size\":[6,4],\"is\":\"snow\",\"depth\":0.4}],\"loads\":{\"tank\":{\"kind\":\"tracks\"}}}", [])
+	let zero = real.whole(b.one, 0)
+	let scene = read(b, doc.At { row: 0 }, "ground")?
+	assert len(scene.loads)==1&&scene.loads[0].type_=="tank"
+	let g = ground_on(ecs_world.world(), zero)
+	add_all(g, scene)
+	let who = ecs_world.create(g.w.entities)
+	ecs_world.put(g.walkers, who, new_walker(usual_load(), zero))
+	let at = [real.whole(zero, 1)]
+	let before = height(g, 2.0, 2.0)??f32(-1.0)
+	for _ in 0..40 {
+		at[0] = at[0]+real.ratio(zero, 1, 10)
+		step(g, e => space.Three { x: at[0], y: zero, z: real.whole(zero, 2) }, 20)
+	}
+	let f = g.volumes.data[0].f
+	assert g.walkers.data[0].prints>0&&abs(before-0.4)<0.05
+	let w = archive.writer()
+	for p in parts(g) {
+		let go = p.go
+		go(w)
+	}
+	let other = ground_on(ecs_world.world(), zero)
+	for _ in 0..3 { ecs_world.create(other.w.entities) }
+	let r = archive.reader(w.data)
+	for p in parts(other) {
+		let go = p.go
+		go(r)
+	}
+	assert r.ok&&archive.left(r)==0
+	let again = archive.writer()
+	for p in parts(other) {
+		let go = p.go
+		go(again)
+	}
+	assert str(again.data)==str(w.data)
+}

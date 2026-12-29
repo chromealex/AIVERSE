@@ -1,0 +1,129 @@
+// A figure that finds in its clips the moment that fits best to where it should go (engine/render/AnimationMotion.h). pose_search.fdg has the rows
+// of numbers and the search.
+use anim_wishes as hopes
+use json
+use pose
+use pose_search as ps
+use skeleton as sk
+
+struct Library {
+	skeleton: sk.Skeleton
+	rules: ps.SearchRules
+	bones: [int]
+	trails: [ps.Trail]
+	weights: [f32]
+	loops: [bool] // of each clip of the skeleton
+	moments: [ps.Moment]
+	rows: [f32] // as the search reads them
+}
+
+fn _library(s: sk.Skeleton, j: json.Value, w: hopes.Wishes) -> Library! {
+	let set = ps.read(j, ps.Known { node: name => sk.node(s, name), clip: name => sk.clip(s, name), vector: name => has(w.vectors, name) })?
+	let l = Library { skeleton: s, rules: set.rules, bones: set.bones, trails: set.trails, weights: set.weights, loops: array(len(s.clips), true), moments: [], rows: [] }
+	for c in set.clips {
+		l.loops[c.clip] = c.loop
+		let many = ps.moments(s.clips[c.clip].length, l.rules.fps)?
+		if len(l.moments)+many>ps.MOST { fail("database exceeds 8192 frames; reduce fps/clips") }
+		for i in 0..many { push(l.moments, ps.Moment { clip: c.clip, time: f32(i)/l.rules.fps }) }
+	}
+	let all: [f32] = []
+	for m in l.moments {
+		for x in features(l, m.clip, m.time) { push(all, x) }
+	}
+	l.rows = array(ps.room(len(l.moments), len(l.weights)), f32(0.0))
+	ps.ready(all, l.weights, l.rows)
+	return l
+}
+
+fn read(s: sk.Skeleton, j: json.Value, w: hopes.Wishes) -> Library! {
+	if let l = _library(s, j, w) { return l } else e { fail($"motion matching: {e}") }
+}
+
+fn _mover(l: Library, clip: int) -> ps.Mover {
+	let s = l.skeleton
+	let c = s.clips[clip]
+	return ps.mover(pose.Rig { bind: s.bind.rows, parents: s.parents, order: s.order, joints: [], back: [] }, c.tracks, c.numbers, c.length)
+}
+
+fn features(l: Library, clip: int, time: f32) -> [f32] {
+	let out = array(len(l.weights), f32(0.0))
+	let trails = map(l.trails, t => ps.TrailTime { time: t.time, faces: t.facing!="" })
+	if len(out)>0 { ps.features(_mover(l, clip), l.rules, l.bones, trails, l.loops[clip], time, out) }
+	return out
+}
+
+// Only what is known of the bones, in the first numbers of a row.
+fn _bones(l: Library, clip: int, time: f32, out: [f32]) {
+	if len(l.bones)==0 { return }
+	ps.bones(_mover(l, clip), l.bones, l.rules.root, l.rules.fps, time, array(len(l.skeleton.parents), mat4(1.0)), out)
+}
+
+struct Seeker {
+	library: Library
+	now: ps.MotionNow
+	from: pose.Pose? // the pose that the change under way comes from
+}
+
+fn seeker(l: Library) -> Seeker = Seeker { library: l, now: ps.MotionNow { clip: -1, time: 0.0, until: 0.0, fade: 0.0, cost: 0.0 }, from: none }
+
+fn copied(s: Seeker) -> Seeker {
+	let out = Seeker { library: s.library, now: s.now, from: none }
+	if let p = s.from { out.from = sk.copied(p) }
+	return out
+}
+
+fn _loops(l: Library, clip: int) -> bool = clip<0||l.loops[clip]
+
+fn go_on(s: Seeker, seconds: f32, w: hopes.Wishes) {
+	if !hopes.finite(seconds)||seconds<0.0 { return }
+	let l = s.library
+	let length: f32 = s.now.clip<0 ? 0.0 : l.skeleton.clips[s.now.clip].length
+	s.now = ps.go_on(l.rules, s.now, seconds, length, _loops(l, s.now.clip))
+	if s.now.clip>=0&&s.now.until>0.0 { return }
+	let wish = array(len(l.weights), f32(0.0))
+	_bones(l, s.now.clip<0 ? l.moments[0].clip : s.now.clip, s.now.time, wish)
+	var at = len(l.bones)*6
+	let ahead = vec3(l.rules.ahead_x, l.rules.ahead_y, l.rules.ahead_z)
+	for t in l.trails {
+		_put(wish, at, _vector(w, t.parameter, vec3(0.0)))
+		at += 3
+		if t.facing=="" { continue }
+		_put(wish, at, ps.flat(_vector(w, t.facing, ahead), ahead))
+		at += 3
+	}
+	let found = ps.search(l.rules, l.moments, l.rows, wish, l.weights, ps.Moment { clip: s.now.clip, time: s.now.time })
+	s.now.cost = found.cost
+	let m = l.moments[found.at]
+	if ps.other(l.rules, s.now, found, m) {
+		if s.now.clip>=0 { // from the pose of this moment, which may be on its way itself
+			let kept = sk.at_rest(l.skeleton)
+			pose_now(s, kept)
+			s.from = kept
+		} else { s.from = none } // the first one starts at once
+		s.now.clip = m.clip
+		s.now.time = m.time
+		s.now.fade = 0.0
+	}
+	s.now.until = l.rules.interval
+}
+
+fn _vector(w: hopes.Wishes, name: str, other: vec3) -> vec3 = has(w.vectors, name) ? w.vectors[name] : other
+
+fn _put(to: [f32], at: int, v: vec3) {
+	to[at] = v.x
+	to[at+1] = v.y
+	to[at+2] = v.z
+}
+
+fn pose_now(s: Seeker, to: pose.Pose) {
+	let l = s.library
+	let bind = l.skeleton.bind
+	sk.put(to, bind, true)
+	if s.now.clip>=0 { sk.sample(l.skeleton, s.now.clip, s.now.time, to, 1.0, []) }
+	if l.rules.strip {
+		to.rows[l.rules.root].place = bind.rows[l.rules.root].place
+		to.rows[l.rules.root].turn = bind.rows[l.rules.root].turn
+	}
+	if !(l.rules.blend>0.0)||s.now.fade>=l.rules.blend { return }
+	if let from = s.from { pose.come_from(to, from, min(max(s.now.fade/l.rules.blend, 0.0), 1.0)) }
+}

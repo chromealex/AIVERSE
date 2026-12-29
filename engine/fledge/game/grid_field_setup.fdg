@@ -1,7 +1,7 @@
 // Rules "gridFields" at the start of a match: fire, water, gas on the cells of the map.
+use field_start
 use game/grid_field_data as kinds
 use game/grid_fields as fields
-use game/map_fields
 use game/map_grid
 use game/match_start as start
 use game/num
@@ -14,7 +14,6 @@ use game/sides
 use game_rows as doc
 use packet
 use rules_data
-use rules_doc
 use rules_fields
 use rules_packets
 
@@ -29,57 +28,10 @@ fn _defs(s: start.Start) -> [rules_data.GridFieldDef[num.Num]]! {
 	return out
 }
 
-// Numbers of a map that say what a field holds when the match starts.
+// What a field holds when the match starts.
 fn initial(s: start.Start, d: kinds.GridFieldDef, own: doc.At, wide, high, layers: int) -> [int]! {
-	let w = (wide+d.resolution-1)/d.resolution
-	let h = (high+d.resolution-1)/d.resolution
-	let cells = w*h
-	let out = array(cells*max(1, layers), d.def)
-	let r = s.r
-	if !book.is_object(r, own) { return out }
-	let where = "map gridFields '"+d.id+"': "
-	let values = book.at(r, own, "values")
-	if book.is_text(r, values) { _layer(d, 0, layers, book.text(r, values), cells, out, where)? }
-	if book.is_object(r, values) {
-		for m in rules_doc.members(r.b, values) { _layer(d, rules_doc.leading(m.name), layers, book.text(r, m.value), cells, out, where)? }
-	}
-	let board = map_fields.new_field_board()
-	board.w = w
-	board.h = h
-	board.layers = layers
-	board.usual = d.def
-	board.least = d.min_
-	board.most = d.max_
-	board.values = out
-	for f in book.items(r, own, "fill") {
-		let value = outside.grid_field_data_raw(d, book.number(r, f, "value", num.zero())?)
-		let layer = rules_doc.int_of(book.whole(r, f, "layer", 0)?)
-		if layer<0||layer>=layers { fail(where+"fill layer out of range") }
-		let how = match book.word(r, f, "mode", "set") {
-			"add" => 1
-			"max" => 2
-			_ => 0
-		}
-		let box = book.at(r, f, "rect")
-		let circle = book.at(r, f, "circle")
-		if book.is_list(r, box)&&rules_doc.size(r.b, box)==4 {
-			let b = map(range(0, 4), i => rules_doc.int_of(start.whole_at(s, box, i)??0))
-			outside.map_fields_field_box(board, b[0], b[1], b[0]+b[2]-1, b[1]+b[3]-1, layer, value, how)
-		} else if book.is_list(r, circle)&&rules_doc.size(r.b, circle)==3 {
-			outside.map_fields_field_circle(board, start.number_at(s, circle, 0)?, start.number_at(s, circle, 1)?, start.number_at(s, circle, 2)?, d.resolution, layer, value, how)
-		} else {
-			fail(where+"fill entries need \"rect\": [x, y, w, h] (field cells) or \"circle\": [x, z, r] (world)")
-		}
-	}
-	return out
-}
-
-fn _layer(d: kinds.GridFieldDef, layer, layers: int, text: str, cells: int, out: [int], where: str) -> ! {
-	if layer<0||layer>=layers { fail($"{where}layer {layer} out of range") }
-	let all = array(cells, 0)
-	if !outside.map_fields_field_from_text(text, all) { fail($"{where}values must be RLE text of {cells} cells (\"v*n v ...\")") }
-	for i in 0..cells { out[layer*cells+i] = max(d.min_, min(all[i], d.max_)) }
-	return
+	let of = field_start.Start { id: d.id, fixed: d.fixed, resolution: d.resolution, usual: d.def, least: d.min_, most: d.max_, layers }
+	return field_start.values(s.r.b, of, own, wide, high)
 }
 
 fn _burns(fuel: kinds.FieldFuelDef, terrain, painted: [str], x, y: int) -> bool {

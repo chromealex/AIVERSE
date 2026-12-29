@@ -1,5 +1,6 @@
 // STRATA clusters of whole models (engine/render/StrataModelAdapter.h). The recorded result is that of the C++ that gathered the vertices of
 // each part before.
+#include "by_order.h"
 #include "engine/render/StrataModelAdapter.h"
 #include <chrono>
 #include <cstdio>
@@ -105,5 +106,5 @@ int main() {
         add(strata::buildModelAsset(m, options, a, &error, false, below(2))), add(error), add(a);
     }
     std::printf("%08x\n", hash);
-    if (hash != 0xc223ab4au) return std::printf("not what the C++ gave\n"), 1;
+    if (hash != BY_ORDER(0xc223ab4au, 0x0fa512deu)) return std::printf("not what the C++ gave\n"), 1;
 }

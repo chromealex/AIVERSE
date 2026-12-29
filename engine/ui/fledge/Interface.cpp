@@ -3,7 +3,6 @@
 #include "engine/ui/UiColor.h"
 #include "engine/ui/UiPatch.h"
 #include "engine/ui/UiScreenReader.h"
-#include "engine/ui/UiTouchScroll.h"
 
 namespace nemi::ui {
 using fledge::detail::given;
@@ -76,23 +75,8 @@ std::string collapse(std::string_view text) {
     const ThreadMemory memory;
     return fledge::detail::text(nemi_fdg_ui_collapse(given(text)));
 }
-
-bool TouchScroll::begin(double t) {
-    const SmallMemory memory;
-    return nemi_fdg_ui_touch_begin(items(std::span(m_)), t);
-}
-TouchScroll::Vec TouchScroll::move(float dx, float dy, double t) {
-    const SmallMemory memory;
-    nemi_fdg_ui_touch_move(items(std::span(m_)), dx, dy, t);
-    return pair(8);
-}
-bool TouchScroll::end(double t) {
-    const SmallMemory memory;
-    return nemi_fdg_ui_touch_end(items(std::span(m_)), t);
-}
-TouchScroll::Vec TouchScroll::step(float dt) {
-    const SmallMemory memory;
-    nemi_fdg_ui_touch_step(items(std::span(m_)), dt);
-    return pair(8);
+std::vector<std::string> uiPlaces(std::string_view path) {
+    const ThreadMemory memory;
+    return fledge::detail::texts(nemi_fdg_ui_places(given(path)));
 }
 } // namespace nemi::ui

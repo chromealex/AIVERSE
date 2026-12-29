@@ -1,0 +1,320 @@
+// Bytes for the server of matches (match_server.fdg): a list that grows and is used again, and a reader that trusts nothing. Commands
+// stay as they travel (engine/net/Protocol.h), so that a server passes them on without looking into them:
+//   tick 4, player 1, flags 1, type 2, seq 4, a list of units (its size 4, 8 each), five values of 8, and if the flags say so a list of numbers.
+// GPU-TWIN: exempt — messages of a few players.
+// SIMD: exempt — bytes are copied by memcpy.
+use encoding
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+const HAS_ARGS = 2
+const HEAD = 12          // of a command, before its units
+const VALUES = 40
+const MOST_UNITS = 100000
+const MOST_NUMBERS = 4096
+const MOST_LIST = 100000
+const SPARE = 65536      // memory that an empty list may keep
+
+struct Bag {
+	d: [u8]
+	n: int // bytes in use
+}
+
+fn bag() -> Bag {
+	return Bag { d: [], n: 0 }
+}
+
+fn drop(b: Bag) {
+	delete b.d
+	delete b
+}
+
+fn empty(b: Bag) {
+	b.n = 0
+	if len(b.d)>SPARE {
+		delete b.d
+		b.d = []
+	}
+}
+
+// Room for n bytes more.
+fn room(b: Bag, n: int) {
+	let want = b.n+n
+	if len(b.d)>=want { return }
+	let most = max(want, 2*len(b.d))
+	for _ in len(b.d)..most { push(b.d, 0) }
+}
+
+fn byte(b: Bag, x: int) {
+	room(b, 1)
+	b.d[b.n] = x&255
+	b.n++
+}
+
+fn _number(b: Bag, x: u64, bytes: int) {
+	room(b, bytes)
+	encoding.put_le(b.d, b.n, x, bytes)
+	b.n += bytes
+}
+
+fn word(b: Bag, x: long) { _number(b, u64(x), 4) }
+
+fn wide(b: Bag, x: u64) { _number(b, x, 8) }
+
+fn add(b: Bag, from: [u8], at, n: int) {
+	if n<=0 { return }
+	room(b, n)
+	_copy(_at(b.d, b.n), _at(from, at), n)
+	b.n += n
+}
+
+fn take(b: Bag, from: ptr, n: int) {
+	if n<=0 { return }
+	room(b, n)
+	_copy(_at(b.d, b.n), from, n)
+	b.n += n
+}
+
+fn give(b: Bag) -> ptr {
+	room(b, 1)
+	return _at(b.d, 0)
+}
+
+fn at(a: [u8]) -> ptr { return _at(a, 0) }
+
+fn copy_out(b: Bag, to: ptr) { if b.n>0 { _copy(to, _at(b.d, 0), b.n) } }
+
+// A text with its size before it.
+fn text(b: Bag, t: [u8]) {
+	word(b, len(t))
+	add(b, t, 0, len(t))
+}
+
+fn plain(b: Bag, s: str) {
+	room(b, len(s))
+	for i in 0..len(s) { b.d[b.n+i] = s[i] }
+	b.n += len(s)
+}
+
+fn words(b: Bag, s: str) {
+	word(b, len(s))
+	plain(b, s)
+}
+
+fn decimal(b: Bag, x: u64) {
+	var n = 1
+	var top: u64 = 1
+	while x/top>=10 {
+		top *= 10
+		n++
+	}
+	room(b, n)
+	for _ in 0..n {
+		byte(b, 48+int(x/top%10))
+		top /= 10
+	}
+}
+
+fn slice(from: [u8], at, n: int) -> [u8] {
+	let r: [u8] = array(n, 0)
+	if n>0 { _copy(_at(r, 0), _at(from, at), n) }
+	return r
+}
+
+fn letters(s: str) -> [u8] {
+	let r: [u8] = array(len(s), 0)
+	for i in 0..len(s) { r[i] = s[i] }
+	return r
+}
+
+fn same(a, b: [u8]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+// Drops the first `n` bytes.
+fn forget(b: Bag, n: int) {
+	for i in 0..b.n-n { b.d[i] = b.d[n+i] }
+	b.n -= n
+}
+
+// A message that came in.
+struct Mail {
+	b: Bag
+	at: int
+	good: bool
+}
+
+fn mail() -> Mail {
+	return Mail { b: bag(), at: 0, good: true }
+}
+
+fn _needs(m: Mail, n: long) -> bool {
+	if n<=m.b.n-m.at { return true }
+	m.good = false
+	m.at = m.b.n
+	return false
+}
+
+fn _read(m: Mail, bytes: int) -> u64 {
+	if !_needs(m, bytes) { return 0 }
+	m.at += bytes
+	return encoding.get_le(m.b.d, m.at-bytes, bytes)
+}
+
+fn get_byte(m: Mail) -> int { return int(_read(m, 1)) }
+
+fn get_word(m: Mail) -> long { return long(_read(m, 4)) }
+
+fn get_wide(m: Mail) -> u64 { return _read(m, 8) }
+
+// Goes over a text and gives its size; it stands right before m.at.
+fn pass_text(m: Mail) -> int {
+	let n = get_word(m)
+	if !_needs(m, n) { return 0 }
+	m.at += int(n)
+	return int(n)
+}
+
+// At most `most` bytes of the next text.
+fn get_text(m: Mail, most: int) -> [u8] {
+	let n = pass_text(m)
+	return slice(m.b.d, m.at-n, min(n, most))
+}
+
+fn pass(m: Mail, n: long) -> bool {
+	if !_needs(m, n) { return false }
+	m.at += int(n)
+	return true
+}
+
+fn _list(m: Mail, most: int) {
+	let sent = get_word(m)
+	let _good = pass(m, sent>most ? 0 : sent*8)
+}
+
+fn pass_command(m: Mail) {
+	if !_needs(m, HEAD) { return }
+	let flags = int(m.b.d[m.at+5])
+	m.at += HEAD
+	_list(m, MOST_UNITS)
+	let _good = pass(m, VALUES)
+	if (flags&HAS_ARGS)!=0 { _list(m, MOST_NUMBERS) }
+}
+
+// How many a list says it has: none, when that is too many.
+fn _count(d: [u8], at, most: int) -> int {
+	let n = encoding.get_le(d, at, 4)
+	return n>u64(most) ? 0 : int(n)
+}
+
+// How long the good command at this place is.
+fn command_size(d: [u8], at: int) -> int {
+	let head = HEAD+4+8*_count(d, at+HEAD, MOST_UNITS)+VALUES
+	if (d[at+5]&HAS_ARGS)==0 { return head }
+	return head+4+8*_count(d, at+head, MOST_NUMBERS)
+}
+
+fn tick_of(d: [u8], at: int) -> long { return long(encoding.get_le(d, at, 4)) }
+
+fn player_of(d: [u8], at: int) -> int { return int(d[at+4]) }
+
+fn type_of(d: [u8], at: int) -> int { return int(d[at+6])|int(d[at+7])<<8 }
+
+fn seq_of(d: [u8], at: int) -> long { return long(encoding.get_le(d, at+8, 4)) }
+
+fn units_of(d: [u8], at: int) -> int { return _count(d, at+HEAD, MOST_UNITS) }
+
+fn args_of(d: [u8], at: int) -> int { return (d[at+5]&HAS_ARGS)==0 ? 0 : _count(d, at+HEAD+4+8*units_of(d, at)+VALUES, MOST_NUMBERS) }
+
+// Is the first unit a real one?
+fn is_unit(d: [u8], at: int) -> bool { return encoding.get_le(d, at+HEAD+4, 4)!=0xFFFFFFFF }
+
+// Takes the good command at this place over, with at most `most` units, in the one form that it can have.
+fn add_command(b: Bag, d: [u8], at, most: int) {
+	let units = _count(d, at+HEAD, MOST_UNITS)
+	let kept = min(units, most)
+	let start = b.n
+	add(b, d, at, HEAD)
+	word(b, kept)
+	add(b, d, at+HEAD+4, 8*kept)
+	let values = at+HEAD+4+8*units
+	add(b, d, values, VALUES)
+	let args = (d[at+5]&HAS_ARGS)==0 ? 0 : _count(d, values+VALUES, MOST_NUMBERS)
+	if args>0 { add(b, d, values+VALUES, 4+8*args) }
+	b.d[start+5] = args>0 ? b.d[start+5]|HAS_ARGS : b.d[start+5]&(255-HAS_ARGS)
+}
+
+// A command without units and place.
+fn new_command(b: Bag, player, kind: int, param: long, args: int, first, second: long) {
+	word(b, 0)
+	byte(b, player)
+	byte(b, args>0 ? HAS_ARGS : 0)
+	byte(b, kind)
+	byte(b, kind>>8)
+	word(b, 0)
+	word(b, 0)
+	word(b, 0xFFFFFFFF)     // no target
+	word(b, 0)
+	for _ in 0..3 { wide(b, 0) }
+	wide(b, u64(param))
+	if args==0 { return }
+	word(b, args)
+	wide(b, u64(first))
+	if args>1 { wide(b, u64(second)) }
+}
+
+fn put_tick(b: Bag, at: int, tick, seq: long) {
+	encoding.put_le(b.d, at, u64(tick), 4)
+	encoding.put_le(b.d, at+8, u64(seq), 4)
+}
+
+// The same command, whatever its tick and number are?
+fn same_command(a: [u8], at: int, b: [u8], bt: int) -> bool {
+	let n = command_size(a, at)
+	if command_size(b, bt)!=n { return false }
+	for i in 4..n { if (i<8||i>=12)&&a[at+i]!=b[bt+i] { return false } }
+	return true
+}
+
+test "bytes come back" {
+	let b = bag()
+	byte(b, 7)
+	word(b, 0xFFFFFFFF)
+	wide(b, 0xfedcba9876543210)
+	words(b, "abc")
+	let m = Mail { b, at: 0, good: true }
+	assert get_byte(m)==7&&get_word(m)==0xFFFFFFFF&&get_wide(m)==0xfedcba9876543210
+	let t = get_text(m, 2)
+	assert len(t)==2&&t[1]=='b'&&m.good&&m.at==b.n
+	assert get_word(m)==0&&!m.good
+	let c = bag()
+	decimal(c, 0)
+	decimal(c, 1234567890123)
+	decimal(c, 18446744073709551615)
+	assert same(slice(c.d, 0, c.n), letters("0123456789012318446744073709551615"))
+	forget(c, 30)
+	assert same(slice(c.d, 0, c.n), letters("1615"))
+}
+
+test "commands" {
+	let b = bag()
+	new_command(b, 3, 0x7fff, 9, 2, 4, -1)
+	let one = b.n
+	assert one==HEAD+4+VALUES+4+16&&command_size(b.d, 0)==one&&type_of(b.d, 0)==0x7fff&&player_of(b.d, 0)==3
+	add_command(b, b.d, 0, 5)
+	assert b.n==2*one&&same_command(b.d, 0, b.d, one)
+	put_tick(b, one, 77, 5)
+	assert tick_of(b.d, one)==77&&same_command(b.d, 0, b.d, one)
+	b.d[one+4] = 1
+	assert !same_command(b.d, 0, b.d, one)
+	let m = Mail { b, at: 0, good: true }
+	pass_command(m)
+	assert m.good&&m.at==one
+	b.n -= 1
+	pass_command(m)
+	assert !m.good
+}

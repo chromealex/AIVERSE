@@ -1,5 +1,6 @@
 // What units see on planets (engine/fledge/planet_sight.fdg behind engine/game/Vision.cpp): hills, undug rock and walls that change while units move, also over
 // the edges of the cube. The digests are those of the C++ before. Prints times with an argument.
+#include "by_order.h"
 #include "engine/core/Hash.h"
 #include "engine/core/Random.h"
 #include "engine/game/GameCore.h"
@@ -108,7 +109,7 @@ void times() {
 int main(int argc, char**) {
     if (argc > 1) return times(), 0;
     const uint64_t got[]{play(false, 1), play(false, 2), play(true, 1), play(true, 2)};
-    const uint64_t want[]{0x11d8b5a258405183, 0x848847b7e2bdb702, 0x7781053f26941684, 0xa2abc73ec147678d};
+    const uint64_t want[]{0x11d8b5a258405183, 0x848847b7e2bdb702, BY_ORDER(0x7781053f26941684, 0xa9ea3bd91b25b0f1), BY_ORDER(0xa2abc73ec147678d, 0xae1fbcdc1a72727e)};
     int bad = 0;
     for (size_t i = 0; i < std::size(got); ++i)
         if (got[i] != want[i]) ++bad, std::printf("%zu: %016llx, not %016llx\n", i, (unsigned long long)got[i], (unsigned long long)want[i]);
