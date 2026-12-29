@@ -2,9 +2,15 @@
 use frame_graph
 use frame_plan
 use gpu
+use gpu_draw
 use json_tree
 use post_compositor
+use post_chain
 use post_draw
+use post_eye
+use post_finish
+use post_passes
+use post_scene
 use post_store
 
 fn _store(door: ptr, rows: [long]) -> post_store.Store = post_store.Store { g: gpu.Gpu { door }, rows }
@@ -98,3 +104,60 @@ fn _drawing(door: ptr, rows: [long], pipelines: [int], w: DrawnWith) -> post_dra
 }
 
 @export(nemi_fdg_compositor_program) fn compositor_program(does: int) -> int = post_compositor.program_of(does)
+
+// ---- passes with the depth of the scene; `drawn` as above
+
+fn _said(d: post_draw.Drawing, drawn: [int], picture: post_draw.Picture) {
+	drawn[0] = d.passes
+	drawn[1] = picture.texture
+}
+
+@export(nemi_fdg_scene_corners) fn scene_corners(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, v, view: [f32], s: post_passes.PassView, scene, depth: int, drawn: [int]) {
+	let d = _drawing(door, rows, pipelines, w)
+	_said(d, drawn, post_scene.corners(d, v, view, s, scene, depth))
+}
+
+@export(nemi_fdg_scene_mirror) fn scene_mirror(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, v, view: [f32], s: post_passes.PassView, scene, depth, surfaces, turn: int, plain, models: bool, drawn: [int]) {
+	let d = _drawing(door, rows, pipelines, w)
+	_said(d, drawn, post_scene.mirror(d, v, view, s, scene, depth, surfaces, turn, plain, models))
+}
+
+@export(nemi_fdg_scene_movement) fn scene_movement(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, view, before: [f32], s: post_passes.PassView, scene, depth, things: int, known: bool, drawn: [int]) {
+	let d = _drawing(door, rows, pipelines, w)
+	_said(d, drawn, post_scene.movement(d, view, before, s, scene, depth, things, known))
+}
+
+@export(nemi_fdg_scene_shutter) fn scene_shutter(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, v: [f32], s: post_passes.PassView, picture, moved, depth, covered: int, cover: bool, drawn: [int]) {
+	let d = _drawing(door, rows, pipelines, w)
+	_said(d, drawn, post_scene.shutter(d, v, s, picture, moved, depth, covered, cover))
+}
+
+@export(nemi_fdg_scene_focus) fn scene_focus(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, v: [f32], s: post_passes.PassView, l: post_passes.ViewLens, picture, depth: int, drawn: [int]) -> post_passes.Focused {
+	let d = _drawing(door, rows, pipelines, w)
+	let out = post_scene.focus(d, v, s, l, picture, depth)
+	_said(d, drawn, out.picture)
+	return out.metres
+}
+
+@export(nemi_fdg_eye_look) fn eye_look(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, before: post_eye.Eye, v: [f32], a: post_eye.EyeAsk, r: post_chain.MeterRegion, scene: post_draw.Picture, flipped: bool, drawn: [int], program: fn(int) -> bool) -> post_eye.Seen {
+	let d = _drawing(door, rows, pipelines, w)
+	let out = post_eye.look(d, before, v, a, r, scene, flipped, program)
+	drawn[0] = d.passes
+	return out
+}
+
+// ---- the last passes
+
+value struct OutPass {
+	r, g, b, a, far: f32
+	color, depth: int
+	clear, clear_depth, linked: bool
+}
+
+@export(nemi_fdg_post_finish) fn post_finish_all(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, to: OutPass, e: post_finish.PostEnding, pipeline: int, numbers: [f32], textures: [int], smaa, fxaa, fsr: [f32], drawn: [int]) -> post_finish.PostEnded {
+	let d = _drawing(door, rows, pipelines, w)
+	let out = gpu_draw.PassDesc { color: to.color, depth: to.depth, clear: to.clear, clear_depth: to.clear_depth, r: to.r, g: to.g, b: to.b, a: to.a, far: to.far, linked: to.linked }
+	let done = post_finish.finish(d, out, e, pipeline, numbers, textures, smaa, fxaa, fsr)
+	drawn[0] = d.passes
+	return done
+}

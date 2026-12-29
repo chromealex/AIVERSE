@@ -1,0 +1,101 @@
+// How the eye of a view gets used to the light (PRISMA's auto exposure): the picture goes down to one point, which moves the factor of the
+// frame before. The factor is a picture of one point; each view has two that take turns.
+use gpu_draw as draw
+use post_chain as chain
+use post_draw
+use post_passes as passes
+use post_store as store
+
+const ADAPT = 10 // the program, as Prisma::Prog counts them
+
+value struct Eye {
+	time: f64 // of the last change
+	first, second: int // the pictures of the factor, 0 before they are needed
+	now, skipped: int // which of the two holds; frames since the light was measured
+	valid: bool
+}
+
+value struct EyeAsk {
+	time: f64
+	interval: int // the light is measured in every so many frames
+	black: int
+	freeze, histogram: bool
+}
+
+value struct Seen {
+	eye: Eye
+	factor: int // its picture, 0 if there is none
+	kept: bool // the view has pictures of its own
+	frozen, measured: bool
+	histogram: bool // it was measured with one
+	lost: bool // measuring did not work, and what was known does not hold either
+}
+
+fn _factor(e: Eye) -> int = e.now==0 ? e.first : e.second
+
+// `program` makes a program ready and says whether it can be used.
+fn look(d: post_draw.Drawing, before: Eye, v: [f32], a: EyeAsk, r: chain.MeterRegion, scene: post_draw.Picture, flipped: bool, program: fn(int) -> bool) -> Seen {
+	var out = Seen { eye: before, factor: 0, kept: false, frozen: false, measured: false, histogram: false, lost: false }
+	let known = before.valid&&_factor(before)!=0
+	if a.freeze&&known {
+		out.eye.time = a.time
+		out.factor = _factor(before)
+		out.frozen = true
+		return out
+	}
+	if a.interval>1&&known {
+		out.eye.skipped += 1
+		if out.eye.skipped<a.interval {
+			out.factor = _factor(before)
+			return out
+		}
+	}
+	if !(program(chain.EXPOSURE_LOG)&&program(chain.EXPOSURE_REDUCE)&&program(ADAPT)) {
+		out.lost = true
+		return out
+	}
+	let steps = array(17*chain.STEP, 0)
+	let numbers = array(17*chain.NUMBERS, f32(0.0))
+	let m = chain.meter_steps(steps, numbers, v, chain.PostSource { width: scene.width, height: scene.height, level: 0, flipped }, r, a.histogram)
+	var light = scene.texture
+	var whole = light!=0&&m.steps>0
+	for i in 0..m.steps {
+		if !whole { break } // a way down of which a part is missing is not read
+		let at = i*chain.STEP
+		whole = post_draw.target(d, steps[at+1], steps[at+2], steps[at+3]).texture!=0&&store.depth(d.s, d.owner, steps[at+2], steps[at+3], false)!=0
+		if whole { light = post_draw.run_steps(d, scene, steps, numbers, i, 1, steps[at+1]) }
+	}
+	if !whole {
+		out.lost = true
+		return out
+	}
+	if m.bins>=0&&program(chain.HISTOGRAM)&&program(chain.HISTOGRAM_MEAN) {
+		let at = m.steps*chain.STEP
+		let mean = at+chain.STEP
+		if post_draw.target(d, steps[at+1], steps[at+2], steps[at+3]).texture!=0&&post_draw.target(d, steps[mean+1], steps[mean+2], steps[mean+3]).texture!=0 {
+			light = post_draw.run_steps(d, scene, steps, numbers, m.steps, 2, steps[mean+1])
+			out.histogram = true
+		}
+	}
+	out.kept = true
+	if out.eye.first==0 { out.eye.first = _point(d) }
+	if out.eye.second==0 { out.eye.second = _point(d) }
+	if out.eye.first==0||out.eye.second==0||store.depth(d.s, d.owner, 1, 1, false)==0 {
+		out.eye.valid = false
+		return out
+	}
+	let seconds: f32 = before.valid&&before.time>0.0 ? min(max(f32(a.time-before.time), 0.0), 0.1) : 0.0
+	let rows = array(12, f32(0.0))
+	passes.adapt(rows, v, flipped, seconds, before.valid)
+	let last = _factor(out.eye)
+	out.eye.now = 1-before.now
+	out.factor = _factor(out.eye)
+	post_draw.pass_over(d, post_draw.Picture { texture: out.factor, width: 1, height: 1 }, d.pipelines[ADAPT], rows, [0, light, 1, before.valid ? last : a.black])
+	out.eye.valid = true
+	out.eye.time = a.time
+	out.eye.skipped = 0
+	out.measured = true
+	return out
+}
+
+fn _point(d: post_draw.Drawing) -> int = draw.create_texture(d.s.g, draw.texture_desc(1, 1, draw.RGBA16F, draw.TARGET, "prisma exposure camera history"), [])
