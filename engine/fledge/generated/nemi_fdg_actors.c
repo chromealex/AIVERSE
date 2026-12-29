@@ -1082,7 +1082,7 @@ static inline S_vec4 f_no_turn(void);
 static inline S_vec4 f_unit_turn_model_draft(S_vec4 v0);
 static inline S_mat4 f_same_model_draft(void);
 static inline S_mat4 f_inverse_model_draft(S_mat4 v0);
-static inline float f_nextafterf(float v0, float v1);
+static inline float f_nextafterf_morph_bounds(float v0, float v1);
 static inline float f__below_morph_bounds(double v0);
 static inline float f__above_morph_bounds(double v0);
 static inline uint8_t f__fits_morph_bounds(float v0);
@@ -1901,9 +1901,9 @@ v10 = p_7[i_7];
 if (!v10) { *acc = 1; return; }
 }
 }
-struct c_mesh_reduce_761 { tn_str * * p_9; tn_u8 *o_9; tn_str * v1; };
-static void w_mesh_reduce_699(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
-struct c_mesh_reduce_761 *c = c_;
+struct c_mesh_reduce_765 { tn_str * * p_9; tn_u8 *o_9; tn_str * v1; };
+static void w_mesh_reduce_702(void *c_, int64_t lo, int64_t hi, int64_t *acc, int64_t base) {
+struct c_mesh_reduce_765 *c = c_;
 tn_str * * p_9 = c->p_9; tn_u8 *o_9 = c->o_9;
 tn_str * v1 = c->v1;
 tn_str * v2;
@@ -7088,13 +7088,13 @@ S_vec4 t_148 = f_shader_mul_vec4_float(v20, v22);
 S_mat4 t_149 = f_shader_new_mat4_vec4_vec4_vec4_vec4(t_145, t_146, t_147, t_148);
 return t_149;
 }
-static inline float f_nextafterf(float v0, float v1) { return x_nextafterf(v0, v1); }
+static inline float f_nextafterf_morph_bounds(float v0, float v1) { return x_nextafterf(v0, v1); }
 static inline float f__below_morph_bounds(double v0) {
-float t_1 = f_nextafterf(((float)v0), ((- (1.0f)) / (0.0f)));
+float t_1 = f_nextafterf_morph_bounds(((float)v0), ((- (1.0f)) / (0.0f)));
 return t_1;
 }
 static inline float f__above_morph_bounds(double v0) {
-float t_1 = f_nextafterf(((float)v0), ((1.0f) / (0.0f)));
+float t_1 = f_nextafterf_morph_bounds(((float)v0), ((1.0f) / (0.0f)));
 return t_1;
 }
 static inline uint8_t f__fits_morph_bounds(float v0) {
@@ -12079,7 +12079,7 @@ int64_t l_3 = v0->len; void *d_3 = (void *)v0->d;
 {
 for (v2 = 0; v2 < t_2; v2++) { 
 int64_t t_4 = (int64_t)v2;
-if (__builtin_expect((uint64_t)t_4 >= (uint64_t)l_3, 0)) tn_panic(1, 11291066390, t_4, l_3);
+if (__builtin_expect((uint64_t)t_4 >= (uint64_t)l_3, 0)) tn_panic(1, 11609833494, t_4, l_3);
 int32_t t_5 = (uint8_t)((char *)d_3)[t_4];
 if ((t_5 == 47)) {
 v1 = (v2 + 1);
@@ -12089,7 +12089,7 @@ v1 = (v2 + 1);
 }
 
 int32_t t_6 = v0->len;
-tn_str * t_7 = tn_slice(v0, v1, (int64_t)t_6, 11291066392);
+tn_str * t_7 = tn_slice(v0, v1, (int64_t)t_6, 11609833496);
 return t_7;
 }
 static tn_str * f_known_as(tn_str * v0) {
@@ -12106,9 +12106,9 @@ static const struct { int32_t len; char d[9]; } s_3 = { 8, { 115,112,105,110,101
 static const struct { int32_t len; char d[9]; } s_4 = { 8, { 115,112,105,110,101,95,48,51,0 } };
 static const struct { int32_t len; char d[8]; } s_5 = { 7, { 110,101,99,107,95,48,49,0 } };
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_6 = tn_arr_new(4, 8, 11291066398);
+tn_arr * t_6 = tn_arr_new(4, 8, 11609833502);
 #else
-tn_arr * t_6 = tn_arr_new(4, 4, 11291066398);
+tn_arr * t_6 = tn_arr_new(4, 4, 11609833502);
 #endif
 ((tn_str * *)t_6->p)[0] = ((tn_str *)&s_2);
 ((tn_str * *)t_6->p)[1] = ((tn_str *)&s_3);
@@ -12118,8 +12118,8 @@ tn_arr *x_7 = t_6;
 int64_t n_7 = x_7->len;
 tn_str * *p_7 = x_7->p;
 uint8_t t_7 = 0;
-struct c_mesh_reduce_761 c_mesh_reduce_761 = { p_7, 0, v1 };
-if (tn_par(w_mesh_reduce_699, &c_mesh_reduce_761, sizeof c_mesh_reduce_761, n_7, 22, 1)) {
+struct c_mesh_reduce_765 c_mesh_reduce_765 = { p_7, 0, v1 };
+if (tn_par(w_mesh_reduce_702, &c_mesh_reduce_765, sizeof c_mesh_reduce_765, n_7, 22, 1)) {
 t_7 = tn_par_any();
 } else {
 for (int64_t i_7 = 0; i_7 < n_7; i_7++) {
@@ -12136,7 +12136,7 @@ for (;;) {
 uint8_t t_9 = (v3 > 0);
 if (t_9) {
 int64_t t_10 = ((int64_t)v3 - (int64_t)1);
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)v1->len, 0)) tn_panic(1, 11291066400, t_10, v1->len);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)v1->len, 0)) tn_panic(1, 11609833504, t_10, v1->len);
 int32_t t_11 = (uint8_t)v1->d[t_10];
 uint8_t t_12 = f__digit_people_motion(t_11);
 t_9 = t_12;
@@ -12154,12 +12154,12 @@ t_14 = (v3 > 0);
 uint8_t t_15 = t_14;
 if (t_15) {
 int64_t t_16 = ((int64_t)v3 - (int64_t)1);
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)v1->len, 0)) tn_panic(1, 11291066401, t_16, v1->len);
+if (__builtin_expect((uint64_t)t_16 >= (uint64_t)v1->len, 0)) tn_panic(1, 11609833505, t_16, v1->len);
 int32_t t_17 = (uint8_t)v1->d[t_16];
 t_15 = (t_17 == 95);
 }
 if (t_15) {
-tn_str * t_18 = tn_slice(v1, 0, (int64_t)(v3 - 1), 11291066401);
+tn_str * t_18 = tn_slice(v1, 0, (int64_t)(v3 - 1), 11609833505);
 v1 = t_18;
 }
 static const struct { int32_t len; char d[5]; } s_19 = { 4, { 82,111,111,116,0 } };
@@ -12176,9 +12176,9 @@ static const struct { int32_t len; char d[14]; } s_29 = { 13, { 82,105,103,104,1
 static const struct { int32_t len; char d[9]; } s_30 = { 8, { 76,101,102,116,72,97,110,100,0 } };
 static const struct { int32_t len; char d[10]; } s_31 = { 9, { 82,105,103,104,116,72,97,110,100,0 } };
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_32 = tn_arr_new(13, 8, 11291066402);
+tn_arr * t_32 = tn_arr_new(13, 8, 11609833506);
 #else
-tn_arr * t_32 = tn_arr_new(13, 4, 11291066402);
+tn_arr * t_32 = tn_arr_new(13, 4, 11609833506);
 #endif
 ((tn_str * *)t_32->p)[0] = ((tn_str *)&s_19);
 ((tn_str * *)t_32->p)[1] = ((tn_str *)&s_20);
@@ -12208,9 +12208,9 @@ static const struct { int32_t len; char d[11]; } s_43 = { 10, { 99,108,97,118,10
 static const struct { int32_t len; char d[7]; } s_44 = { 6, { 104,97,110,100,95,108,0 } };
 static const struct { int32_t len; char d[7]; } s_45 = { 6, { 104,97,110,100,95,114,0 } };
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_46 = tn_arr_new(13, 8, 11291066406);
+tn_arr * t_46 = tn_arr_new(13, 8, 11609833510);
 #else
-tn_arr * t_46 = tn_arr_new(13, 4, 11291066406);
+tn_arr * t_46 = tn_arr_new(13, 4, 11609833510);
 #endif
 ((tn_str * *)t_46->p)[0] = ((tn_str *)&s_33);
 ((tn_str * *)t_46->p)[1] = ((tn_str *)&s_34);
@@ -12241,11 +12241,11 @@ return t_52;
 } else {
 for (v6 = 0; v6 < t_48; v6++) { 
 int64_t t_53 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t_53 >= (uint64_t)l_49, 0)) tn_panic(1, 11291066411, t_53, l_49);
+if (__builtin_expect((uint64_t)t_53 >= (uint64_t)l_49, 0)) tn_panic(1, 11609833515, t_53, l_49);
 tn_str * t_54 = ((tn_str * *)d_49)[t_53];
 if (((uint8_t)tn_streq(t_54, v1))) {
 int64_t t_55 = (int64_t)v6;
-if (__builtin_expect((uint64_t)t_55 >= (uint64_t)l_50, 0)) tn_panic(1, 11291066411, t_55, l_50);
+if (__builtin_expect((uint64_t)t_55 >= (uint64_t)l_50, 0)) tn_panic(1, 11609833515, t_55, l_50);
 tn_str * t_56 = ((tn_str * *)d_50)[t_55];
 return t_56;
 }

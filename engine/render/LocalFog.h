@@ -7,44 +7,46 @@
 #include <array>
 #include <cstdint>
 
+namespace nemi { class Json; }
 namespace nemi::render {
 struct PostFrame;
 // Cosmetic world-space data. Never authoritative visibility or PHYSIS state.
 enum class FogShape { Sphere, Obb };
+// The fields of these structs and their order are those of engine/fledge/fog_regions.fdg.
 struct FogRegion {
-    FogShape shape=FogShape::Sphere;
-    float3 center{};
-    float radius=10;
-    float3 halfExtents{10,10,10};
     quat orientation{};
+    float3 center{};
+    float3 halfExtents{10,10,10};
+    float radius=10;
     float feather=1; // inward edge fade, world units
+    FogShape shape=FogShape::Sphere;
 };
 struct FogStructure {
-    float amount=0; // zero preserves uniform density
     float3 scale{20,6,20}; // noise cell dimensions in world units
+    float3 wind{}; // world units/second; presentation only
+    float amount=0; // zero preserves uniform density
     float coverage=.65f, softness=.25f;
     float heightBase=0, heightFalloff=0; // world Y, inverse world units; zero disables
-    float3 wind{}; // world units/second; presentation only
     float heightVariation=0; // world-unit displacement of the height profile
     float warp=0, edgeErosion=0; // domain distortion, boundary threshold erosion
 };
 struct FogVolume {
-    uint32_t id=0; // nonzero, unique within fog volumes
     FogRegion region;
-    float density=.1f; // extinction per world unit
-    float3 color{.8f,.85f,.9f}; // linear scattering albedo
     FogStructure structure;
+    float3 color{.8f,.85f,.9f}; // linear scattering albedo
+    float density=.1f; // extinction per world unit
+    uint32_t id=0; // nonzero, unique within fog volumes
     bool fieldMask=false; // scale density by the FogFieldMask (fog of war 3D); ignored without a mask
 };
 struct FogReveal {
-    uint32_t id=0; // separate namespace from fog volumes
     FogRegion region;
     float strength=1; // 0 unchanged, 1 fully clear
+    uint32_t id=0; // separate namespace from fog volumes
 };
 struct LocalFogSettings {
-    bool enabled=false;
     float maxDistance=1000, ambient=.5f, anisotropy=.3f;
     float selfShadow=0, shadowDistance=30; // optical-depth sun march; opt-in
+    bool enabled=false;
 };
 // Optional 2D density field over the ground for volumes with fieldMask (fog of war in 3D, docs/fog-of-war.md).
 // field: R8, 0 = never seen, 0.5 = remembered, 1 = in sight; texel (x, z) covers world [origin + (x, z) * cell].
@@ -72,14 +74,16 @@ float fogRegionWeight(const FogRegion&,float3 point);
 class LocalFogScene {
 public:
     static constexpr size_t capacity=8;
-    bool upsert(FogVolume);
-    bool upsert(FogReveal);
+    bool upsert(const FogVolume&);
+    bool upsert(const FogReveal&);
     bool removeVolume(uint32_t);
     bool removeReveal(uint32_t);
     void clear(){*this={};}
     const auto& volumes()const{return volumes_;}
     const auto& reveals()const{return reveals_;}
     float densityAt(float3,double seconds=0)const;
+    // The block localFog of a game in place of what was here. The answer says what is wrong with it, then nothing changes; "": all is well.
+    std::string read(const Json& block,LocalFogSettings& settings);
 private:
     std::array<FogVolume,capacity> volumes_{};
     std::array<FogReveal,capacity> reveals_{};

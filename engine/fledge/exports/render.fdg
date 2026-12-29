@@ -1,25 +1,33 @@
 // C functions of the parts that belong to rendering, effects and views.
 
+use air_sky
 use ao_covers
+use body_shapes
+use camera_blocks
 use camera_boom
 use camera_ground
 use camera_lens
+use camera_order
 use camera_planet
 use camera_rail
 use camera_rig
+use camera_views
 use cast_rows
 use controller as control
 use controller_settings
 use crystal
 use decimate
 use distance_tree
+use drawn_weather
 use encoding
 use exr
 use far_ground
 use far_updates
 use flat_mirror
+use fog_regions
 use frame_plan
 use game_data
+use game_rows
 use geometry/space
 use gi_bounce
 use gi_lattice
@@ -34,6 +42,8 @@ use graph_settings
 use ground_cover
 use ground_heights
 use ground_rings
+use ground_tread
+use heat
 use json
 use json_tree
 use lamp_cells
@@ -54,17 +64,23 @@ use macro_profile
 use macro_relief
 use macro_screen
 use macro_surface
+use mannequin
+use matter_skins
 use mesh_clusters
 use mesh_merge
 use mesh_open
+use mesh_shapes
 use mirror_rooms
 use mixed_plan
 use model_cards
 use model_draft
 use model_files
+use model_rows
 use motion_capture
+use moved_vertices
 use moving_lamps
 use noise/lattice
+use picked_model
 use picture_stones
 use pose
 use pose_cut
@@ -81,6 +97,7 @@ use quality_steps
 use radiance
 use ray_tree
 use reach_body as limbs
+use real
 use relief_budget
 use relief_graph
 use relief_history
@@ -88,16 +105,19 @@ use relief_pieces
 use relief_pixels
 use relief_rays
 use rig_settings
+use scene_groups
 use screen_box
 use screen_needs
 use screen_tiles
 use sea_floor
 use sea_look
 use sea_waves
+use seen_frame
 use shadow_casters
 use shadow_leaves
 use shadow_pages
 use shadow_wishes
+use skin_covers
 use sky_bands
 use splat_aspl
 use splat_cloud
@@ -118,6 +138,7 @@ use sun_shadow
 use surface_walk
 use texture_blocks as blocks
 use texture_blp
+use texture_budget
 use texture_draw
 use texture_fields
 use texture_files
@@ -128,6 +149,7 @@ use texture_ops
 use texture_pack
 use texture_shaders
 use touch
+use tread_roots
 use trees
 use virtual_pages
 use virtual_prefetch
@@ -3702,8 +3724,8 @@ value struct CastRay {
 
 @export(nemi_fdg_mixed_part) fn mixed_part(side, step: int) -> int = mixed_plan.part_of(side, step)
 
-@export(nemi_fdg_mixed_pace) fn mixed_pace(p: mixed_plan.MixedPace, took, wanted: f32, heat: int, full: bool) -> mixed_plan.MixedPace {
-	return mixed_plan.pace(p, took, wanted, heat, full)
+@export(nemi_fdg_mixed_pace) fn mixed_pace(p: mixed_plan.MixedPace, took, wanted: f32, warmth: int, full: bool) -> mixed_plan.MixedPace {
+	return mixed_plan.pace(p, took, wanted, warmth, full)
 }
 
 @export(nemi_fdg_mixed_pace_from) fn mixed_pace_from(p: mixed_plan.MixedPace, best: int) -> mixed_plan.MixedPace = mixed_plan.pace_from(p, best)
@@ -3838,3 +3860,405 @@ value struct CastRay {
 }
 
 @export(nemi_fdg_mirror_read) fn mirror_read(text: str) -> [flat_mirror.FlatMirror]! = flat_mirror.read(json.parse(text)?)
+
+// Plain solids and the figure that walks (engine/render/ProceduralMesh.h, ProceduralHumanoid.h).
+@export(nemi_fdg_body_size) fn body_size(s: body_shapes.BodyShape) -> body_shapes.BodySize = body_shapes.size(s)
+
+@export(nemi_fdg_body_make) fn body_make(s: body_shapes.BodyShape, first: int, points: [body_shapes.BodyPoint], corners: [u32]) {
+	body_shapes.make(s, first, points, corners)
+}
+
+@export(nemi_fdg_mannequin_bones) fn mannequin_bones(each: fn(str, int, vec3)) {
+	for b in mannequin.bones() { each(b.name, b.up, b.place) }
+}
+
+@export(nemi_fdg_mannequin_moves) fn mannequin_moves(each: fn(str, mannequin.BodyGait)) {
+	for m in mannequin.moves() { each(m.name, m.gait) }
+}
+
+@export(nemi_fdg_mannequin_between) fn mannequin_between(i, count: int) -> mannequin.BodyGait = mannequin.between(i, count)
+
+@export(nemi_fdg_mannequin_rows) fn mannequin_rows(seconds: f32) -> int = mannequin.rows_of(seconds)
+
+@export(nemi_fdg_mannequin_move) fn mannequin_move(
+	bind: [pose.Row], parents, order, bones: [int], g: mannequin.BodyGait, times: [f32], turns: [vec4], places: [vec3]
+) {
+	mannequin.move(mannequin.Frame { bind: bind, parents: parents, order: order, bones: bones }, g, times, turns, places)
+}
+
+@export(nemi_fdg_mannequin_body) fn mannequin_body(places: [vec3], parts: int, open: fn(int, str), shape: fn(bool, body_shapes.BodyShape)) {
+	for p in mannequin.body(places, parts) {
+		open(p.bone, p.name)
+		for i in 0..len(p.shapes) { shape(p.joint[i], p.shapes[i]) }
+	}
+}
+
+// Trodden plants (engine/render/GroundTread.h, GroundTreadModel.h). The state is in the memory of the caller.
+fn _tread(m: ground_tread.TreadMap, cells: [ground_tread.TreadCell], live: [int], bytes: [u8]) -> ground_tread.Tread {
+	return ground_tread.Tread { map: m, cells: cells, live: live, bytes: bytes }
+}
+
+@export(nemi_fdg_tread_size) fn tread_size(reach: f32) -> f32 = ground_tread.size_for(reach)
+
+@export(nemi_fdg_tread_clear) fn tread_clear(m: ground_tread.TreadMap, cells: [ground_tread.TreadCell], live: [int], bytes: [u8]) -> ground_tread.TreadMap {
+	let t = _tread(m, cells, live, bytes)
+	ground_tread.clear(t)
+	return t.map
+}
+
+@export(nemi_fdg_tread_place) fn tread_place(m: ground_tread.TreadMap, cells: [ground_tread.TreadCell], live: [int], bytes: [u8], x, z: f32) -> ground_tread.TreadMap {
+	let t = _tread(m, cells, live, bytes)
+	ground_tread.place(t, x, z)
+	return t.map
+}
+
+@export(nemi_fdg_tread_press) fn tread_press(
+	m: ground_tread.TreadMap, cells: [ground_tread.TreadCell], live: [int], bytes: [u8], from, to: vec3, radius, height: f32
+) -> ground_tread.TreadMap {
+	let t = _tread(m, cells, live, bytes)
+	ground_tread.press(t, from, to, radius, height)
+	return t.map
+}
+
+@export(nemi_fdg_tread_pack) fn tread_pack(m: ground_tread.TreadMap, cells: [ground_tread.TreadCell], live: [int], bytes: [u8]) -> ground_tread.TreadMap {
+	let t = _tread(m, cells, live, bytes)
+	ground_tread.pack(t)
+	return t.map
+}
+
+@export(nemi_fdg_tread_bend) fn tread_bend(m: ground_tread.TreadMap, bytes: [u8], root: vec3, above, amount: f32) -> vec3 {
+	return ground_tread.bent(m, bytes, root, above, amount)
+}
+
+@export(nemi_fdg_tread_uv_pack) fn tread_uv_pack(uv, share: f32) -> f32 = tread_roots.pack(uv, share)
+
+@export(nemi_fdg_tread_uv_unpack) fn tread_uv_unpack(uv: f32) -> f32 = tread_roots.unpack(uv)
+
+@export(nemi_fdg_tread_roots) fn tread_write_roots(
+	points: [body_shapes.BodyPoint], corners: [u32], parts: [tread_roots.TreadPart], places: [mat4], low, high: vec3
+) -> tread_roots.TreadRoots {
+	return tread_roots.write(points, corners, parts, places, low, high)
+}
+
+// Which cameras draw, in what order, and the settings and views of the others (engine/render/CameraRenderScheduler.h, CameraCaptureGraph.h, CameraCaptureViews.h).
+@export(nemi_fdg_camera_plan) fn camera_plan(c: [camera_order.CameraWish], reads: [u64], clocks: [camera_order.CameraClock], frame: u64, seconds: f64) -> [int] {
+	return camera_order.plan(c, reads, clocks, frame, seconds)
+}
+
+@export(nemi_fdg_camera_clock) fn camera_clock(clocks: [camera_order.CameraClock], entity: u64) -> int { return camera_order.clock_of(clocks, entity) }
+
+@export(nemi_fdg_camera_clock_fresh) fn camera_clock_fresh(entity: u64) -> camera_order.CameraClock { return camera_order.fresh(entity) }
+
+@export(nemi_fdg_camera_clock_drawn) fn camera_clock_drawn(c: camera_order.CameraWish, frame: u64, seconds: f64) -> camera_order.CameraClock {
+	return camera_order.drawn(c, frame, seconds)
+}
+
+@export(nemi_fdg_camera_pictures) fn camera_pictures(c: [camera_order.PictureWish], reads: [u64], deepest: int) -> [int] { return camera_order.pictures(c, reads, deepest) }
+
+@export(nemi_fdg_camera_cube_side) fn camera_cube_side(turn: vec4, side: int) -> vec4 { return camera_views.cube_side(turn, side) }
+
+@export(nemi_fdg_camera_eye) fn camera_eye(turn: vec4, place: vec3, between, meet: f32, right: bool) -> camera_views.EyeView {
+	return camera_views.eye(turn, place, between, meet, right)
+}
+
+@export(nemi_fdg_camera_facing) fn camera_facing(ahead, up: vec3) -> vec4 { return camera_views.facing(ahead, up) }
+
+@export(nemi_fdg_camera_portal) fn camera_portal(turn: vec4, place: vec3, entrance, exit: mat4) -> camera_rig.RigPose {
+	return camera_views.portal(turn, place, entrance, exit)
+}
+
+@export(nemi_fdg_camera_mirror) fn camera_mirror(turn: vec4, place, normal: vec3, offset: f32) -> camera_rig.RigPose { return camera_views.mirror(turn, place, normal, offset) }
+
+@export(nemi_fdg_camera_head_eye) fn camera_head_eye(e: camera_views.HeadEye) -> f32 { return camera_views.head_eye(e) }
+
+@export(nemi_fdg_camera_screen_part) fn camera_screen_part(x, y, wide, tall: f32, width, height: int) -> ivec4 {
+	return camera_views.screen_part(x, y, wide, tall, width, height)
+}
+
+@export(nemi_fdg_camera_layers) fn camera_layers(orders: [int], ids: [u64]) -> [int] { return camera_views.layers(orders, ids) }
+
+@export(nemi_fdg_camera_starts_over) fn camera_starts_over(was, now: camera_views.ShotSign) -> bool { return camera_views.starts_over(was, now) }
+
+@export(nemi_fdg_camera_shown) fn camera_shown(light, stops: f32) -> f32 { return camera_views.shown(light, stops) }
+
+@export(nemi_fdg_camera_next_picture) fn camera_next_picture(last, now, rate: f64) -> bool { return camera_views.next_picture(last, now, rate) }
+
+@export(nemi_fdg_camera_over_shoulder) fn camera_over_shoulder(s: camera_boom.BoomState, to: vec3, yaw, pitch, dt: f32) -> camera_boom.BoomInput {
+	return camera_views.over_shoulder(s, to, yaw, pitch, dt)
+}
+
+@export(nemi_fdg_camera_shoulder_view) fn camera_shoulder_view(s: camera_boom.BoomState, eye: vec3, fov: f32) -> camera_views.ShoulderView {
+	return camera_views.shoulder_view(s, eye, fov)
+}
+
+fn _camera_block(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
+
+@export(nemi_fdg_camera_framings) fn camera_framings() -> str { return camera_blocks.framings() }
+
+@export(nemi_fdg_camera_framing_kind) fn camera_framing_kind(name: str) -> str { return camera_blocks.kind_of(name) }
+
+@export(nemi_fdg_camera_read_overhead) fn camera_read_overhead(texts: [u8], spots: [game_data.TextSpot]) -> camera_blocks.OverheadLook! {
+	return camera_blocks.overhead(_camera_block(texts, spots), real.Fix { raw: 0 })
+}
+
+@export(nemi_fdg_camera_read_overhead_float) fn camera_read_overhead_float(texts: [u8], spots: [game_data.TextSpot]) -> camera_blocks.OverheadLook! {
+	return camera_blocks.overhead(_camera_block(texts, spots), real.Float { v: 0.0 })
+}
+
+@export(nemi_fdg_camera_read_follow) fn camera_read_follow(texts: [u8], spots: [game_data.TextSpot], was: camera_ground.FollowSettings) -> camera_ground.FollowSettings {
+	return camera_blocks.follow(_camera_block(texts, spots), was)
+}
+
+@export(nemi_fdg_camera_read_chase) fn camera_read_chase(texts: [u8], spots: [game_data.TextSpot]) -> camera_blocks.ChaseSettings {
+	return camera_blocks.chase(_camera_block(texts, spots))
+}
+
+@export(nemi_fdg_camera_read_eyes) fn camera_read_eyes(texts: [u8], spots: [game_data.TextSpot]) -> camera_blocks.EyeSettings {
+	return camera_blocks.eyes(_camera_block(texts, spots))
+}
+
+@export(nemi_fdg_camera_read_shoulder) fn camera_read_shoulder(texts: [u8], spots: [game_data.TextSpot], usual: camera_boom.BoomProfile) -> camera_blocks.ShoulderSettings {
+	return camera_blocks.shoulder(_camera_block(texts, spots), usual)
+}
+
+// Boxes around figures in every pose (engine/render/SunShadowSkinSource.h, SunShadowBakedSource.h).
+@export(nemi_fdg_skin_part) fn skin_part(vertices: [f32], bytes: [u8], indices: [int], first_vertex, vertex_count, joints: int, boxes: [f32]) -> bool {
+	return skin_covers.part(vertices, bytes, indices, first_vertex, vertex_count, joints, boxes)
+}
+
+@export(nemi_fdg_skin_faces) fn skin_faces(moves: [f32], vertices: int, boxes: [f32]) -> bool { return skin_covers.faces(moves, vertices, boxes) }
+
+@export(nemi_fdg_skin_with_faces) fn skin_with_faces(low, high: vec3, moves, weights: [f32]) -> sun_shadow.ShadowBox { return skin_covers.with_faces(low, high, moves, weights) }
+
+@export(nemi_fdg_skin_posed) fn skin_posed(boxes, moves, weights: [f32], turns: [mat4]) -> sun_shadow.ShadowBox { return skin_covers.posed(boxes, moves, weights, turns) }
+
+@export(nemi_fdg_skin_baked) fn skin_baked(rows: [f32], boxes, out: [f32], sizes: [f64]) -> bool { return skin_covers.baked(rows, boxes, out, sizes) }
+
+@export(nemi_fdg_skin_row) fn skin_row(clips: [int], rows: int, rate: f32, clip: int, time: f32, loops: bool) -> int {
+	return skin_covers.row_at(clips, rows, rate, clip, time, loops)
+}
+
+@export(nemi_fdg_skin_baked_faces) fn skin_baked_faces(low, high, part_low, part_high: vec3, moves, weights: [f32], longest, largest: f64) -> sun_shadow.ShadowBox {
+	return skin_covers.baked_faces(low, high, part_low, part_high, moves, weights, longest, largest)
+}
+
+@export(nemi_fdg_air_sky_limits) fn air_sky_limits(s: air_sky.AirSettings) -> air_sky.AirSettings { return air_sky.within_limits(s) }
+
+@export(nemi_fdg_air_sky_bodies) fn air_sky_bodies(s: air_sky.AirSettings, sun: vec3) -> air_sky.AirBodies { return air_sky.bodies(s, sun) }
+
+@export(nemi_fdg_air_sky_turn) fn air_sky_turn(v, round: vec3, angle: f32) -> vec3 { return air_sky.turn(v, round, angle) }
+
+@export(nemi_fdg_air_sky_light) fn air_sky_light(s: air_sky.AirSettings, sun, way: vec3, high: f32, steps, sun_steps: int) -> vec3 {
+	return air_sky.light(s, sun, way, high, steps, sun_steps)
+}
+
+@export(nemi_fdg_air_sky_steps) fn air_sky_steps(quality: int) -> air_sky.AirSteps { return air_sky.steps_of(quality) }
+
+// The blocks of a game and of a map. What is wrong is given a line each.
+@export(nemi_fdg_air_sky_read) fn air_sky_read(texts: [u8], spots: [game_data.TextSpot], more_texts: [u8], more_spots: [game_data.TextSpot], out: [air_sky.AirSettings]) -> [str] {
+	let wrong: [str] = []
+	out[0] = air_sky.read(_camera_block(texts, spots), _camera_block(more_texts, more_spots), wrong)
+	return wrong
+}
+
+// Fills the rows of the pass over a picture.
+@export(nemi_fdg_air_sky_rows) fn air_sky_rows(s: air_sky.AirSettings, f: seen_frame.SeenFrame, at: air_sky.AirFrame, out: [vec4]) -> air_sky.AirPlan {
+	return air_sky.rows_of(s, f, at, out)
+}
+
+@export(nemi_fdg_air_sky_on_grid) fn air_sky_on_grid(to: vec2, span: f32) -> vec2 { return air_sky.on_grid(to, span) }
+
+@export(nemi_fdg_fog_put_body) fn fog_put_body(all: [fog_regions.FogBody], v: fog_regions.FogBody) -> bool { return fog_regions.put_body(all, v) }
+
+@export(nemi_fdg_fog_put_gap) fn fog_put_gap(all: [fog_regions.FogGap], v: fog_regions.FogGap) -> bool { return fog_regions.put_gap(all, v) }
+
+@export(nemi_fdg_fog_share) fn fog_share(region: fog_regions.FogSpot, p: vec3) -> f32 { return fog_regions.share(region, p) }
+
+@export(nemi_fdg_fog_thickness) fn fog_thickness(bodies: [fog_regions.FogBody], gaps: [fog_regions.FogGap], p: vec3, seconds: f64) -> f32 {
+	return fog_regions.thickness(bodies, gaps, p, seconds)
+}
+
+@export(nemi_fdg_fog_rows) fn fog_rows(choice: fog_regions.FogChoice, bodies: [fog_regions.FogBody], gaps: [fog_regions.FogGap], mask: fog_regions.FogMask, f: seen_frame.SeenFrame, quality: int, seconds: f64, out: [vec4]) {
+	fog_regions.rows_of(choice, bodies, gaps, mask, f, quality, seconds, out)
+}
+
+@export(nemi_fdg_fog_read) fn fog_read(texts: [u8], spots: [game_data.TextSpot], bodies: [fog_regions.FogBody], choice: [fog_regions.FogChoice]) -> str {
+	return fog_regions.read(_camera_block(texts, spots), bodies, choice)
+}
+
+@export(nemi_fdg_drawn_weather_limits) fn drawn_weather_limits(now: [drawn_weather.WeatherNow], funnels: [drawn_weather.DrawnFunnel], bolts: [drawn_weather.BoltRow], points: [drawn_weather.BoltPoint]) {
+	now[0] = drawn_weather.within_limits(now[0])
+	drawn_weather.hold_funnels(funnels)
+	drawn_weather.hold_bolts(bolts, points)
+}
+
+@export(nemi_fdg_drawn_weather_seen) fn drawn_weather_seen(now: drawn_weather.WeatherNow, funnels: [drawn_weather.DrawnFunnel], bolts: [drawn_weather.BoltRow]) -> bool {
+	return drawn_weather.is_seen(now, funnels, bolts)
+}
+
+@export(nemi_fdg_dust_wall_inside) fn dust_wall_inside(f: drawn_weather.DustWall, p: vec3) -> f32 { return drawn_weather.front_inside(f, p) }
+
+@export(nemi_fdg_dust_wall_light) fn dust_wall_light(f: drawn_weather.DustWall, p, sun: vec3) -> f32 { return drawn_weather.front_light(f, p, sun) }
+
+@export(nemi_fdg_drawn_weather_bolts) fn drawn_weather_bolts(bolts: [drawn_weather.BoltRow], points: [drawn_weather.BoltPoint], out: [f32]) -> int {
+	return drawn_weather.draw_bolts(bolts, points, out, 0)
+}
+
+@export(nemi_fdg_drawn_weather_most) fn drawn_weather_most(fall: drawn_weather.DrawnFall, drops: int) -> int { return drawn_weather.most_lines(fall, drops) }
+
+@export(nemi_fdg_drawn_weather_fall) fn drawn_weather_fall(now: drawn_weather.WeatherNow, eye: vec3, drops: int, light: vec3, out: [f32]) -> int {
+	return drawn_weather.draw_fall(now, eye, drops, light, out, 0)
+}
+
+// Fills the rows of the pass; the light on what falls.
+@export(nemi_fdg_drawn_weather_rows) fn drawn_weather_rows(now: drawn_weather.WeatherNow, funnels: [drawn_weather.DrawnFunnel], f: seen_frame.SeenFrame, quality: int, out: [vec4]) -> vec3 {
+	return drawn_weather.rows_of(now, funnels, f, quality, out)
+}
+
+@export(nemi_fdg_drawn_weather_lens) fn drawn_weather_lens(f: seen_frame.SeenFrame) -> f32 { return drawn_weather.lens(f) }
+
+@export(nemi_fdg_mesh_box) fn mesh_box(move: mat4, colour: u32, first: int, corners: [mesh_shapes.SolidCorner], sides: [u32], c, size: vec3) {
+	mesh_shapes.box(mesh_shapes.mesh(move, colour, first, corners, sides), c, size)
+}
+
+@export(nemi_fdg_mesh_quad) fn mesh_quad(move: mat4, colour: u32, first: int, corners: [mesh_shapes.SolidCorner], sides: [u32], a, b, c, d: vec3) {
+	mesh_shapes.quad(mesh_shapes.mesh(move, colour, first, corners, sides), a, b, c, d)
+}
+
+@export(nemi_fdg_mesh_disc) fn mesh_disc(move: mat4, colour: u32, first: int, corners: [mesh_shapes.SolidCorner], sides: [u32], c: vec3, radius: f32, parts: int) {
+	mesh_shapes.disc(mesh_shapes.mesh(move, colour, first, corners, sides), c, radius, parts, 1.0)
+}
+
+@export(nemi_fdg_mesh_cylinder) fn mesh_cylinder(move: mat4, colour: u32, first: int, corners: [mesh_shapes.SolidCorner], sides: [u32], base: vec3, radius, high: f32, parts: int, ends: bool, top: f32) {
+	mesh_shapes.cylinder(mesh_shapes.mesh(move, colour, first, corners, sides), base, radius, high, parts, ends, top)
+}
+
+@export(nemi_fdg_mesh_cone) fn mesh_cone(move: mat4, colour: u32, first: int, corners: [mesh_shapes.SolidCorner], sides: [u32], base: vec3, radius, high: f32, parts: int) {
+	mesh_shapes.cone(mesh_shapes.mesh(move, colour, first, corners, sides), base, radius, high, parts)
+}
+
+@export(nemi_fdg_mesh_sphere) fn mesh_sphere(move: mat4, colour: u32, first: int, corners: [mesh_shapes.SolidCorner], sides: [u32], c: vec3, radius: f32, rings, parts: int) {
+	mesh_shapes.sphere(mesh_shapes.mesh(move, colour, first, corners, sides), c, radius, rings, parts)
+}
+
+fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int]) -> heat.Field = heat.Field { c, laws, matter, was: matter, energy, air, flow: air }
+
+// How many sides each of the six parts of the skin has.
+@export(nemi_fdg_skin_heat_sides) fn skin_heat_sides(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air, out: [int]) {
+	matter_skins.heat_sides(_heat_field(c, laws, matter, energy, air), out)
+}
+
+// `used` gets how many corners and numbers of triangles each part has. Those of a part begin at four and six times the sides before it.
+@export(nemi_fdg_skin_heat) fn skin_heat(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air, sides_of: [int], corners: [mesh_shapes.SolidCorner], sides: [u32], used: [int]) {
+	matter_skins.heat_skin(_heat_field(c, laws, matter, energy, air), sides_of, corners, sides, used)
+}
+
+@export(nemi_fdg_skin_light) fn skin_light(rgb: int) -> vec3 { return matter_skins.light_of(rgb) }
+
+@export(nemi_fdg_skin_tile_size) fn skin_tile_size(nx, nz, tx, tz: int) -> matter_skins.TileSize { return matter_skins.tile_size(nx, nz, tx, tz) }
+
+@export(nemi_fdg_skin_tile) fn skin_tile(nx, nz: int, cell, stiff: f32, colour, packed_colour: int, height, top: [int], tx, tz, first: int, corners: [mesh_shapes.SolidCorner], sides: [u32]) {
+	matter_skins.ground_tile(nx, nz, cell, stiff, colour, packed_colour, height, top, tx, tz, first, corners, sides)
+}
+
+@export(nemi_fdg_skin_body_size) fn skin_body_size(nx, ny, nz: int) -> matter_skins.TileSize { return matter_skins.body_size(nx, ny, nz) }
+
+@export(nemi_fdg_skin_body) fn skin_body(nx, ny, nz: int, points: [int], rgb, first: int, corners: [mesh_shapes.SolidCorner], sides: [u32]) {
+	matter_skins.body_skin(nx, ny, nz, points, rgb, first, corners, sides)
+}
+
+@export(nemi_fdg_texture_need) fn texture_need(p: texture_budget.TextureUse) -> long = texture_budget.bytes(p)
+
+@export(nemi_fdg_texture_budget) fn texture_budget_plan(list: [texture_budget.TextureUse], room: long, start: int, largest: [int]) -> texture_budget.TextureBudget {
+	return texture_budget.plan(list, room, start, largest)
+}
+
+@export(nemi_fdg_texture_budget_automatic) fn texture_budget_automatic(memory: f64, hand: bool) -> long = texture_budget.automatic(memory, hand)
+
+@export(nemi_fdg_pick_good) fn pick_good(r: picked_model.PickRay) -> bool = picked_model.good_ray(r)
+
+@export(nemi_fdg_pick_box) fn pick_box(r: picked_model.PickRay, low, high: vec3, m: mat4, far: f32) -> bool = picked_model.through_box(r, low, high, m, far)
+
+@export(nemi_fdg_pick_triangle) fn pick_triangle(r: picked_model.PickRay, a, b, c: vec3) -> f32 = picked_model.to_triangle(r, a, b, c)
+
+@export(nemi_fdg_pick_cover) fn pick_cover(s: picked_model.PickSkin, pixels: [u8], at: vec2) -> f32 = picked_model.cover(s, pixels, at)
+
+@export(nemi_fdg_pick_nearest) fn pick_nearest(
+	r: picked_model.PickRay, m: mat4, corners: [f32], bytes: [u8], sides: [int], s: picked_model.PickSkin, pixels: [u8], far: f32
+) -> picked_model.PickedTriangle {
+	return picked_model.nearest(r, m, corners, bytes, sides, s, pixels, far)
+}
+
+@export(nemi_fdg_moved_places) fn moved_places(
+	kind: moved_vertices.Moving, vertices: [model_draft.DraftVertex], sides: [int], m: mat4, wind: vec4, picture: [u32], masks: [u8], joints: [mat4],
+	moves: [f32], faces: [int], shares: [f32], first, count: int, most: f32, out: [vec3]
+) -> bool {
+	let x = moved_vertices.Movers { wind, picture, masks, joints, moves, faces, shares, first, count, most }
+	return moved_vertices.places(kind, vertices, sides, m, x, out)
+}
+
+@export(nemi_fdg_moved_box) fn moved_box(
+	kind: moved_vertices.Checked, vertices: [model_draft.DraftVertex], sides: [int], first, count: int, limit: f32, picture: [u32], masks: [u8], box: [vec3]
+) -> bool {
+	return moved_vertices.checked_box(kind, vertices, sides, first, count, limit, picture, masks, box)
+}
+
+@export(nemi_fdg_moved_shortest) fn moved_shortest(picture: [u32], masks: [u8]) -> f32 = moved_vertices.shortest(picture, masks)
+
+@export(nemi_fdg_moved_reach) fn moved_reach(wind: vec4, least, limit: f32) -> f32 = moved_vertices.reach(wind, least, limit)
+
+@export(nemi_fdg_moved_good_wind) fn moved_good_wind(wind: vec4) -> bool = moved_vertices.good_wind(wind)
+
+@export(nemi_fdg_moved_plain) fn moved_plain(m: mat4) -> bool = moved_vertices.plain(m)
+
+@export(nemi_fdg_moved_middle_colour) fn moved_middle_colour(rgba: [u8], width, height: int, light: bool) -> vec3 {
+	return moved_vertices.middle_colour(rgba, width, height, light)
+}
+
+@export(nemi_fdg_moved_thrown_back) fn moved_thrown_back(colour, picture: vec3, metallic: f32, metal: vec3) -> vec3 {
+	return moved_vertices.thrown_back(colour, picture, metallic, metal)
+}
+
+@export(nemi_fdg_scene_box) fn scene_box(m: mat4, low, high: vec3) -> scene_groups.SceneBox = scene_groups.world_box(m, low, high)
+
+@export(nemi_fdg_scene_groups) fn scene_tree(boxes: [scene_groups.SceneBox], places: [vec3], around: [scene_groups.SceneBox]) -> [int] {
+	return scene_groups.groups(boxes, places, around)
+}
+
+@export(nemi_fdg_scene_join) fn scene_join(m: mat4, vertices: [model_draft.DraftVertex], sides: [int], first: int, corners: [model_draft.DraftVertex], into: [int]) -> int {
+	return scene_groups.join(m, vertices, sides, first, corners, into)
+}
+
+@export(nemi_fdg_scene_by_material) fn scene_by_material(sides, parts, starts, out: [int]) { scene_groups.by_material(sides, parts, starts, out) }
+
+@export(nemi_fdg_scene_draws) fn scene_draws(parts: [int]) -> int = scene_groups.draws(parts)
+
+@export(nemi_fdg_scene_stretch) fn scene_stretch(m: mat4) -> f32 = scene_groups.stretch(m)
+
+@export(nemi_fdg_scene_far) fn scene_far(clip: mat4, low, high: vec3, error, width, height: f32, zero: bool, largest, most: f32) -> bool {
+	return scene_groups.far(clip, low, high, error, width, height, zero, largest, most)
+}
+
+@export(nemi_fdg_scene_error_scale) fn scene_error_scale(scale: f32, drawn, wanted: f64) -> f32 = scene_groups.error_scale(scale, drawn, wanted)
+
+@export(nemi_fdg_model_order) fn model_order(parents: [int]) -> [int] = model_rows.node_order(parents)
+
+@export(nemi_fdg_model_kept) fn model_kept(parents: [int], marked: [u8]) { model_rows.kept(parents, marked) }
+
+@export(nemi_fdg_model_find_clip) fn model_find_clip(names: [str], name: str) -> int = model_rows.find_clip(names, name)
+
+@export(nemi_fdg_model_box) fn model_box(vertices: [model_draft.DraftVertex], sides: [int], out: [vec3]) -> bool = model_rows.box(vertices, sides, out)
+
+@export(nemi_fdg_model_faces_box) fn model_faces_box(vertices: [model_draft.DraftVertex], first, count: int, moves: [f32], out: [vec3]) -> model_rows.FaceBox {
+	return model_rows.faces_box(vertices, first, count, moves, out)
+}
+
+@export(nemi_fdg_model_wants_tangents) fn model_wants_tangents(vertices: [model_draft.DraftVertex], sides: [int]) -> bool = model_rows.wants_tangents(vertices, sides)
+
+@export(nemi_fdg_model_solid) fn model_solid(corners: [mesh_shapes.SolidCorner], out: [model_draft.DraftVertex]) { model_rows.solid(corners, out) }
+
+@export(nemi_fdg_model_upright_node) fn model_upright_node(m: mat4) -> model_rows.UprightNode = model_rows.upright_node(m)
+
+@export(nemi_fdg_model_channels) fn model_channels(rgba: [u8], at, many: int, out: [u8]) { model_rows.channels(rgba, at, many, out) }
+
+@export(nemi_fdg_model_face_pixels) fn model_face_pixels(moves, out: [f32]) { model_rows.face_pixels(moves, out) }
