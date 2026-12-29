@@ -1,0 +1,9 @@
+// The Direct3D 11 and 9 backend, for Windows. A library of its own, since only Windows has it; Direct3DDevice.cpp makes a gfx::Device from
+// it (docs/fledge-in-engine.md).
+use direct3d/calls
+
+// The device lives in the function that this gives: call it for every operation (D3dOp) and drop it after D3dOp.CLOSE. `fault` gets the
+// text of an error, "" when a pass has begun without one. Without a device every operation gives 0.
+@export(nemi_d3d_fdg_open) fn open(fault: fn(str), modern: bool, width, height: int, window: ptr, warp: bool, preference: int) -> fn(calls.D3dOp, long, long, ptr) -> long {
+	return calls.open(fault, modern, width, height, window, warp, preference)
+}

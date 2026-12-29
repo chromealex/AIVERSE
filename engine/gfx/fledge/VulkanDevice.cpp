@@ -139,6 +139,7 @@ public:
         return {id(op(GfxOp_CREATE_BUFFER, 0, 0, row.data()))};
     }
     void updateBuffer(BufferHandle h, const void* data, size_t size, size_t offset) override {
+        if (data && size <= Commands::kSmall && offset <= INT32_MAX) return list_.write(send(), Update, h.id, data, size, int64_t(offset));
         Row row(data, size);
         op(GfxOp_UPDATE_BUFFER, h.id, int64_t(offset), row.data());
     }
@@ -634,7 +635,7 @@ private:
     };
 
     // Commands of `play` in vulkan/draw.fdg. They go to Fledge together, before any other operation.
-    enum Command { Pipeline, Texture, Uniforms, Vertices, Indices, Draw, DrawIndexed, DrawCanonical, Viewport, Scissor };
+    enum Command { Pipeline, Texture, Uniforms, Vertices, Indices, Draw, DrawIndexed, DrawCanonical, Viewport, Scissor, Update };
     struct Send {
         const VulkanDevice& to;
         void operator()(int64_t n, void* cells) const { to.call_.fn(to.call_.ctx, GfxOp_PLAY, n, 0, cells); }
