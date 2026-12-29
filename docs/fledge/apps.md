@@ -102,6 +102,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Rules, settings, history and builds of a project for agents; the operations that only an open Studio does | `apps/editor/fledge/{game_documents,game_projects,studio_links}.fdg` | C++ of `apps/editor/core/Workspace.cpp` (host: `GameDocuments.cpp`) |
 | Planets, forests planted on them and the generator of maps, for agents | `apps/editor/fledge/{planet_ops,gen_ops}.fdg` | C++ of `apps/editor/core/{PlanetOps,PlanetDetailOps,GenOps}.cpp`, `PlanetForestDocument.h` |
 | Proofs of dead ends, playtests by bots, unread keys, time travel through replays, for agents | `apps/editor/fledge/{check_ops,time_ops}.fdg` | C++ of `apps/editor/core/{PlaytestOps,SoftlockOps,PruneOps,TimeTravelOps}.cpp` |
+| Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
 ## The library of the editor

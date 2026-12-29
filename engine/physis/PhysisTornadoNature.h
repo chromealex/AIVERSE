@@ -78,23 +78,7 @@ struct TornadoNature {
 };
 
 // Reasonable defaults for a tick rate (all authored values are per second).
-inline TornadoNature defaultTornadoNature(std::uint32_t ticksPerSecond = 20) {
-    const std::int64_t r = std::max<std::int64_t>(1, ticksPerSecond);
-    TornadoNature n;
-    n.waterDecayPerTick = Real::fromRatio(2, 25) / r;      // ~12 s over water
-    n.recoverPerTick = Real::fromRatio(1, 10) / r;
-    n.spoutLandDecayPerTick = Real::fromRatio(3, 5) / r;   // ~2 s over land
-    n.intakePerTick = Real::fromRatio(1, 2) / r;
-    n.heatDecayPerTick = Real::fromRatio(1, 5) / r;
-    n.quenchPerTick = Real::fromRatio(3, 2) / r;
-    n.ignitePerTick = Real::fromRatio(2, 5) / r;
-    n.emberPerTick = Real::fromInt(6) / r;
-    n.emberLifeTicks = std::uint32_t(8 * r);
-    n.heatDamagePerTick = Real::fromInt(4) / r;
-    n.scourPerTick = Real::fromRatio(1, 25) / r;           // 4 cm/s
-    n.depositPerTick = Real::fromRatio(1, 4) / r;
-    return n;
-}
+TornadoNature defaultTornadoNature(std::uint32_t ticksPerSecond = 20);
 
 inline void io(Archive& a, TornadoNature& v) {
     a(v.kind, v.classified, v.waterspout, v.overWater, v.dissipated, v.vigor,

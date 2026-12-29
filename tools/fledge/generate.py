@@ -38,6 +38,7 @@ LIBRARIES = {
     "nemi_webgpu_fdg": ROOT / "engine/gfx/webgpu/fledge",
     "nemi_d3d_fdg": ROOT / "engine/gfx/d3d/fledge",
     "nemi_metal_fdg": ROOT / "engine/gfx/metal/fledge",
+    "nemi_web_fdg": ROOT / "engine/platform/web/fledge",
     "nemi_apple_fdg": ROOT / "engine/platform/apple/fledge",
     "nemi_system_fdg": ROOT / "engine/system/fledge",
     "nemi_codecs_fdg": ROOT / "engine/video/windows/fledge",
@@ -53,7 +54,7 @@ ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_codecs_fdg", "nemi_build_f
 # The compiler takes the frameworks of Apple only for a target of Apple; the C is the same for a Mac and a phone.
 FOR_APPLE = {"nemi_metal_fdg", "nemi_apple_fdg"}
 # A page in a browser alone has it, with functions in JavaScript.
-FOR_WEB = {"nemi_webgpu_fdg"}
+FOR_WEB = {"nemi_webgpu_fdg", "nemi_web_fdg"}
 # Libraries that are compiled in units (units.py): one file of the engine's code took one core five minutes.
 IN_UNITS = {"nemi_fdg"}
 # C that a library calls, and how its names start: a part of the file of the library, so whoever compiles that one file has it too, and

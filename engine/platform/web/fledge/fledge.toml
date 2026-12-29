@@ -1,0 +1,4 @@
+[package]
+name = "nemi_web_fdg"
+version = "6.0.0"
+capabilities = ""
