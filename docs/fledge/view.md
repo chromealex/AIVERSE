@@ -619,6 +619,22 @@ click, the same unit chosen again and again, a fight that comes and goes, and wh
 side; `GameAudio` looks up the units and plays. 5000 random files with 300 events each: the same tables, warnings
 and sounds. Reading a file takes 11.5 us, before 9.3 (1.23, to do).
 
+### Gas, volumes and particles on the graphics card
+
+They speak to the card through `gpu.fdg` and `gpu_draw.fdg` and keep their state on the Fledge side; the C++ headers only pass calls on.
+
+- `gas_gpu.fdg` is the gas of effects, `volume_draw.fdg` draws volumes (C++ side `engine/fx/fledge/GpuGas.cpp`).
+- `particle_pool.fdg` holds the particles of an emitter: making, steps, births, removal, the processor's twin (`GpuPool.cpp`). It is an object with state.
+- `particle_draw.fdg` sorts them by depth, packs the living ones and draws spots and crystals (`ParticleDraw.cpp`).
+
+How it was compared: the old and the new code ran the same random scenarios on a device that only writes down each call, with all bytes given
+to it, and that refuses one call at a random moment. The records and answers were equal in 9000 scenarios of gas and volumes, 91,500 of
+particles and 60,000 of sorting, packing and drawing. The time with such a device, as a ratio to the old: 1.0, 1.03 and 1.15 (to do).
+
+Differences: a step of gas that is not ready counts as refused; the numbers of the last step and the direction of view do not outlive
+`shutdown`; a birth in particles that are not ready no longer counts as refused; sorting and packing notice a failed dispatch as the step does,
+but still go on.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and
