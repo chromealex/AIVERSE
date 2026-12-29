@@ -1,4 +1,4 @@
-// Web requests and downloads of Android (engine/system/http/HttpAndroid.cpp, engine/system/fledge/http_java.fdg) on the Java of this computer against a
+// Web requests and downloads of Android (engine/system/http/HttpNative.cpp, engine/system/fledge/http_java.fdg) on the Java of this computer against a
 // server of the test itself. The sum is that of the C++ with JNI that the Fledge code took the place of. `print` shows the text, `time` measures.
 #include "tests/fledge/java/Machine.h"
 #include "tests/fledge/web_server.h"

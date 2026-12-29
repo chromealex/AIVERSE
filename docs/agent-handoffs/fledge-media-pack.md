@@ -16,5 +16,21 @@ Checks: `tests/fledge/pack_loads.cpp` has results of the old C++ (GCC and Clang 
 
 NOT RUN: a build of the whole engine, `nemi_tests`, a protected game, a real key server, Windows, macOS, phones.
 
-Next, stage 2: `engine/pack/http/HttpCurl.cpp` and `HttpWin.cpp` through `engine/system/fledge/native.fdg`, as `http_java.fdg` does it for Android. What stays: files,
-random bytes of the system, the question whether a debugger is there, and strings that a protected build hides (they need the C++ compiler).
+## Stage 2: web requests of Linux and Windows
+
+`engine/system/fledge/http_curl.fdg`, `http_windows.fdg`, `http_text.fdg`; `engine/system/http/HttpNative.cpp` keeps the threads, the file of a download and the reply for
+Linux, Windows and Android. `HttpCurl.cpp`, `HttpWin.cpp` and `HttpAndroid.cpp` are gone. `winhttp` is found while the program runs, so nothing links it here.
+
+What differs on purpose:
+
+- Linux: an answer that is too long says "response limit exceeded", a download with a bad status says "HTTP 404". Both had texts of libcurl before.
+- Linux: a server that ignores the wish for the rest of a file sent it whole; the C++ kept only its end, a broken file (70000 bytes of 200000). Now the download begins anew.
+- Windows: an answer that is too long keeps its header lines. A download with a bad address fails like any other instead of giving no download.
+
+Checks: `tests/fledge/desktop_http.cpp` makes 23 requests to a server of its own; apart from the differences above old and new gave the same text on Linux, with libcurl 8 of the
+system, and under Wine 9 with a MinGW build. A request takes 277 us (old 276), 300 KB 1049 us (old 1025). `android_http` gives its old sum with the Java of the computer.
+CMake configures; `HttpNative.cpp` compiles with GCC and MinGW.
+
+NOT RUN: a build of the whole engine, https with either library, real Windows, MSVC, phones, macOS.
+
+What stays in C++ in `engine/pack`: files, random bytes of the system, the question whether a debugger is there, and strings that a protected build hides (they need the C++ compiler).
