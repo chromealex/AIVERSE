@@ -1,0 +1,87 @@
+// Treaties that machines offer each other (engine/mechanics/AiTreatyPolicy.h): what an offer is worth to both, by the rules of diplomacy.fdg.
+//
+// GPU-TWIN: exempt. A few offers in a turn.
+use diplomacy
+
+value struct TreatyOffer {
+	id: u64
+	from, to, treaty: long
+}
+
+value struct TreatyWorth {
+	place: int // in the list of offers
+	first, second: int // what it is worth to the one that offers and to the other
+}
+
+const _MOST = 1000000
+
+// Only treaties that bind both in the same way.
+fn _mutual(treaty: long) -> bool = treaty>=diplomacy.PEACE&&treaty<=diplomacy.ALLIANCE
+
+fn _sound(row, factions: [long], c: diplomacy.Rules, facts, names: [long]) -> bool {
+	if len(factions)>64||len(names)>64||abs(c.shared)>1000||abs(c.war)>1000||len(factions)>0&&factions[0]<=0 { return false }
+	for i in 0..len(names) {
+		let id = facts[diplomacy.FACT*i]
+		let soldiers = facts[diplomacy.FACT*i+diplomacy.F_SOLDIERS]
+		if names[i]!=id||!contains(factions, id)||soldiers<0||soldiers>_MOST { return false }
+	}
+	var at = 0
+	var pairs = 0
+	while at<len(row) {
+		let moods = row[at+3]
+		if row[at]>=row[at+1]||!contains(factions, row[at])||!contains(factions, row[at+1])||moods>128||row[at+4]>7 { return false }
+		at += diplomacy.HEAD
+		for i in 0..int(moods) { if abs(row[at+diplomacy.MOOD*i+diplomacy.M_VALUE])>_MOST { return false } }
+		at += diplomacy.MOOD*int(moods)+2*int(row[at-1])
+		pairs++
+	}
+	return pairs<=2016
+}
+
+fn _machine(facts: [long], id: long) -> bool {
+	for i in 0..len(facts)/diplomacy.FACT { if facts[diplomacy.FACT*i]==id { return facts[diplomacy.FACT*i+diplomacy.F_MACHINE]!=0 } }
+	return false
+}
+
+// What both would take, by id; none if something is not sound. `row` and `factions`: as diplomacy.read takes them; `names`: the ids that the facts carry
+// themselves; `least_first`, `least_second`: what an offer must be worth; `budget`: how many looks at an offer are allowed; `allowed`: whether the owner
+// lets the offer at a place be made.
+fn worth(row, factions: [long], c: diplomacy.Rules, facts, names: [long], from, to, least_first, least_second: long, offers: [TreatyOffer], budget: u64, allowed: fn(int) -> bool) -> [TreatyWorth]? {
+	if from<=0||to<=0||from==to||!contains(factions, from)||!contains(factions, to)||!_machine(facts, from)||!_machine(facts, to) { return none }
+	if least_first<0||least_first>_MOST||least_second<0||least_second>_MOST||budget==0||budget>65536||len(offers)>1024||u64(len(offers))>budget/2||!_sound(row, factions, c, facts, names) { return none }
+	let order = range(0, len(offers))
+	sort_by(order, (a, b) => offers[a].id<offers[b].id)
+	var before: u64 = 0
+	for i in order {
+		let o = offers[i]
+		if o.id<=before||o.from!=from||o.to!=to||!_mutual(o.treaty)||diplomacy._rule(c, o.treaty)<0 { return none }
+		before = o.id
+	}
+	let w = diplomacy.look(row, factions)
+	let war = diplomacy._has(w, from, to, diplomacy.WAR)
+	let nothing: [long] = []
+	let out: [TreatyWorth] = []
+	for i in order {
+		let t = offers[i].treaty
+		if (t==diplomacy.PEACE)!=war||diplomacy._has(w, from, to, t)||!allowed(i) { continue }
+		let first = diplomacy.worth(w, c, facts, to, from, nothing, [t], 10)
+		let second = diplomacy.worth(w, c, facts, from, to, nothing, [t], 10)
+		if first<least_first||second<least_second { continue }
+		if first>_MOST||second>_MOST { return none }
+		push(out, TreatyWorth { place: i, first: int(first), second: int(second) })
+	}
+	return out
+}
+
+test "peace is for enemies" {
+	let c = diplomacy.Rules { rules: [1, -1000, 0, 4, 50, 100], truce: 10, shared: 150, war: -300 }
+	let facts: [long] = [1, 100, 0, 0, 1, 2, 100, 0, 0, 1]
+	let offers = [TreatyOffer { id: 9, from: 1, to: 2, treaty: 4 }, TreatyOffer { id: 3, from: 1, to: 2, treaty: 1 }]
+	let row: [long] = [1, 2, 0, 1, 0, 5, 400, 0, 0]
+	if let out = worth(row, [1, 2], c, facts, [1, 2], 1, 2, 0, 0, offers, 8, _ => true) {
+		assert len(out)==1&&out[0].place==0&&out[0].first==100
+	} else {
+		assert false
+	}
+	assert worth(row, [1, 2], c, facts, [1, 2], 1, 2, 0, 0, offers, 3, _ => true)==none
+}

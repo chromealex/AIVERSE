@@ -33,7 +33,20 @@ template <class S> int32_t stepVehicle(const VehicleRows<S>& v, std::span<S, 17>
                               items(g.under), items(g.wheels), items(g.touch), items(g.health), items(told.numbers), items(told.marks), items(told.events));
 }
 
+template <class S> std::array<S, 5> pedalsFromAxes(S ahead, S right, S up) {
+    std::array<S, 5> out{};
+    CALL(vehicle_axes)(items(std::span(out)), value(ahead), value(right), value(up));
+    return out;
+}
+template <class S> std::array<S, 5> pedalsFromStick(bool tank, S angle, S far, S yaw, S east, S north) {
+    std::array<S, 5> out{};
+    CALL(vehicle_stick)(items(std::span(out)), tank, value(angle), value(far), value(yaw), value(east), value(north));
+    return out;
+}
+
 #define BOTH(S) \
+    template std::array<S, 5> pedalsFromAxes(S, S, S); \
+    template std::array<S, 5> pedalsFromStick(bool, S, S, S, S, S); \
     template bool soundVehicle(const VehicleRows<S>&); \
     template bool soundVehicleState(std::span<const S, 17>, std::span<const int64_t, 8>); \
     template bool soundPedals(std::span<const S, 6>); \

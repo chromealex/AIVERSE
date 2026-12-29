@@ -91,7 +91,7 @@ Json gizmoEdit(const Json &document, const std::string &node, const std::string 
 // Stage M10: gizmo with snapping {"move": metres, "angle": degrees, "scale": step} (0 or missing = free).
 Json gizmoEdit(const Json &document, const std::string &node, const std::string &mode, float dx, float dy, float yaw,
                float pitch, const Json &snap);
-// Stage M10 (Edges.cpp).
+// Stage M10 (engine/fledge/model_place.fdg).
 // Snap a world point to the built model: options {targets: [vertex, edge, face, grid] in priority order, radius,
 // grid, node (only), exclude}. Returns {kind, position, normal?, node?, distance}.
 Json snapPoint(const Model &model, render::float3 point, const Json &options = Json());
@@ -101,7 +101,6 @@ Json placeOnSurface(const Json &document, const std::string &node, const std::st
                     GeometryCache *cache = nullptr);
 // Mirror a top-level node into a new node across a parent-space plane (axis x/y/z through the parent origin).
 Json mirrorNode(const Json &document, const std::string &node, const std::string &newId, const std::string &axis);
-render::quat basisRotation(render::float3 up, render::float3 forward);
 std::string exportGlb(const Model &model);
 Pose samplePose(const Model &model, const Json &request);
 std::string exportGlb(const Model &model, const Json& assetExtras);

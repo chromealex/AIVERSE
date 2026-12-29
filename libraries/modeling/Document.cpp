@@ -35,6 +35,7 @@ Json builtinParts() { return done("parts"); }
 Json expandParts(const Json& doc) { return done("expand", {doc}); }
 Json textureBakeCatalog() { return done("bakes"); }
 Json jointCatalog() { return done("joint kinds"); }
+Json applyJoints(const Json& doc) { return done("joined", {doc}); }
 Json jointList(const Json& doc) { return done("joints", {doc}); }
 Json setJointValues(const Json& doc, const Json& values, bool clamp) { return done("joint values", {doc, values, Json::fromBool(clamp)}); }
 Json setJoint(const Json& doc, const std::string& node, const Json& spec) { return done("joint", {doc, word(node), spec}); }

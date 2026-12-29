@@ -40,6 +40,7 @@ public:
               const Appearance& appearance,const SpectraFxGpuCompaction* compaction=nullptr,const SpectraFxGpuAlphaSort* alphaSort=nullptr,
               float opacity=1.f,gfx::TextureHandle slotAppearance={});
     bool ready() const {return with_[2]!=0;}
+    const uint32_t* numbers() const {return with_.data();} // for the modules that draw with it
     const std::string& lastError() const {return error_;}
     void release();
 

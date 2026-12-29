@@ -867,6 +867,38 @@ fn step[T: real.Real](kind: int, numbers: [T], counts: [int], state: [T], words:
 
 fn _n(v: long) -> real.Fix = real.Fix { raw: v*65536 }
 
+// Pedals from keys or two sticks: throttle, brake, steer, pitch and yaw go to `out`. Forward and right are -1 to 1, up is in turns.
+fn axes[T: real.Real](out: [T], ahead, right, up: T) {
+	let zero = real.whole(ahead, 0)
+	let one = real.whole(ahead, 1)
+	out[0] = real.most(zero, ahead)
+	out[1] = real.most(zero, real.minus(ahead))
+	out[2] = real.within(real.minus(right), real.whole(ahead, -1), one)
+	out[3] = real.within(real.times(real.minus(up), 4), real.whole(ahead, -1), one)
+	out[4] = out[2]
+}
+
+// Throttle, brake and steer from one stick on a screen: at an angle, so far from the middle. As a tank it is up and down and to the sides, else the car
+// turns to where the stick points. `yaw`, `east` and `north` are the car's direction and speed.
+fn stick[T: real.Real](out: [T], tank: bool, angle, far, yaw, east, north: T) {
+	let zero = real.whole(far, 0)
+	let one = real.whole(far, 1)
+	let least = real.whole(far, -1)
+	if tank {
+		let more = real.ratio(far, 3, 2)
+		let push_ = real.minus(real.cosine(angle))*far*more
+		out[0] = real.within(push_, zero, one)
+		out[1] = real.within(real.minus(push_), zero, one)
+		out[2] = real.within(real.minus(real.sine(angle))*far*more, least, one)
+	} else if !(zero<far) { // let go: it rolls to a stop
+		if real.ratio(far, 1, 2)<east*real.sine(yaw)+north*real.cosine(yaw) { out[1] = real.ratio(far, 3, 10) }
+	} else {
+		let off = wrap(angle-yaw)
+		out[2] = real.within(real.times(off, 6), least, one)
+		out[0] = real.ratio(far, 1, 4)<real.size(off) ? real.part(far, 2) : far
+	}
+}
+
 test "a hovercraft comes to rest at its height" {
 	let half = real.Fix { raw: 32768 }
 	let numbers = [_n(800), _n(10), _n(2), _n(30), _n(9), _n(9000), _n(4000), _n(1), _n(1), half, _n(3)]

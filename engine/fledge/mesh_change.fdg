@@ -27,7 +27,7 @@ struct Body {
 	corners: [int]
 }
 
-fn _wide(v: solids.Vec3) -> vec3 = vec3(v.x, v.y, v.z)
+fn wide(v: solids.Vec3) -> vec3 = vec3(v.x, v.y, v.z)
 fn _places(b: Body) -> [solids.Vec3] = map(b.points, p => p.at)
 fn _normals(b: Body) -> [solids.Vec3] = map(b.points, p => p.normal)
 
@@ -198,7 +198,7 @@ struct _Points {
 fn _points(b: Body) -> _Points {
 	let points = b.points
 	let n = mesh_edit.net(_places(b), b.corners)
-	return _Points { net: n, at: map(n.first, i => _wide(points[i].at)) }
+	return _Points { net: n, at: map(n.first, i => wide(points[i].at)) }
 }
 
 fn _put(b: Body, p: _Points, at: [vec3]) {
@@ -228,7 +228,7 @@ fn _displace(b: Body, op: data.Node) -> ! {
 	if !(fine>0.0&&fine<=1000.0) { fail("displace frequency must be in (0,1000]") }
 	let p = _points(b)
 	let out = copy(p.at)
-	if !mesh_brush.raise(p.at, map(p.net.normals, n => _wide(n)), mesh_brush.Bumps { rough: 1, height: height, fine: fine, seed: seed, layers: layers }, out) {
+	if !mesh_brush.raise(p.at, map(p.net.normals, n => wide(n)), mesh_brush.Bumps { rough: 1, height: height, fine: fine, seed: seed, layers: layers }, out) {
 		fail("displace noise coordinate outside range (|position * frequency * 2^octave| < 32768)")
 	}
 	_put(b, p, out)

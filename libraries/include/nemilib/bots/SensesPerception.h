@@ -5,6 +5,7 @@
 // Pure function: no state, deterministic order (ascending target id), no RNG.
 #include "ActionBotCommon.h"
 #include "engine/mechanics/Senses.h"
+#include "engine/toolkit/fledge/Sightings.h"
 #include <optional>
 #include <span>
 #include <vector>
@@ -33,16 +34,27 @@ struct PerceptionFilter {
 template<class FactsFn>
 std::vector<PerceivedTarget> perceivedFromSenses(std::span<const mechanics::PerceivedTarget> perceived,int64_t observer,
                                                  FactsFn&& facts,const PerceptionFilter& filter={}){
+    std::vector<fledge::AwareOf> list;
+    list.reserve(perceived.size());
+    for(const auto& p:perceived)list.push_back({p.observer,p.target,int32_t(p.level),p.visibleNow});
+    // What the owner says about each target that the rules (engine/fledge/sightings.fdg) ask for.
+    struct Told {
+        std::span<const mechanics::PerceivedTarget> perceived;
+        std::remove_reference_t<FactsFn>& facts;
+        std::vector<std::optional<TargetFacts>> found;
+    } told{perceived,facts,std::vector<std::optional<TargetFacts>>(perceived.size())};
+    const auto ask=[](void* to,int32_t i)->bool{
+        auto& t=*static_cast<Told*>(to);
+        t.found[size_t(i)]=t.facts(t.perceived[size_t(i)].target);
+        return t.found[size_t(i)].has_value();
+    };
     std::vector<PerceivedTarget> out;
-    for(const auto& p:perceived){
-        if(p.observer!=observer||p.target<=0)continue;
-        const bool engage=p.visibleNow&&p.level>=filter.engageFrom;
-        if(!engage&&p.level<filter.rememberFrom)continue;
-        const std::optional<TargetFacts> f=facts(p.target);
-        if(!f)continue;
+    for(const int32_t which:fledge::tellBot(list,observer,int32_t(filter.rememberFrom),int32_t(filter.engageFrom),ask,&told)){
+        const auto& p=perceived[size_t(which/2)];
+        const auto& f=told.found[size_t(which/2)];
         PerceivedTarget t;
-        t.id=p.target;t.team=f->team;t.visible=engage;
-        if(engage){
+        t.id=p.target;t.team=f->team;t.visible=which%2!=0;
+        if(t.visible){
             t.position=f->position;t.velocity=f->velocity;t.yaw=f->yaw;
             t.guarding=f->guarding;t.vulnerable=f->vulnerable;t.healthMilli=f->healthMilli;t.threat=f->threat;
         }else{
@@ -50,7 +62,6 @@ std::vector<PerceivedTarget> perceivedFromSenses(std::span<const mechanics::Perc
         }
         out.push_back(t);
     }
-    std::sort(out.begin(),out.end(),[](const PerceivedTarget& a,const PerceivedTarget& b){return a.id<b.id;});
     return out;
 }
 
