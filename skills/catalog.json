@@ -6449,7 +6449,7 @@
       "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "engine/world/PersistentWorldSession.h",
+      "source": "engine/fledge/world_session.fdg",
       "keywords": [
         "persistence",
         "wal",

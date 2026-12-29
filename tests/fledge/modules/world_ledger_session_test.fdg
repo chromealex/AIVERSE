@@ -1,0 +1,73 @@
+// Fixed references measured with PersistentWorldSession at 750de059cf.
+// A spawn and a transfer in the same commit must retain both journal records.
+use fs
+use game/digest
+use kept_file
+use region_book as book
+use region_ledger as ledger
+use world_session as sessions
+use world_state as worlds
+
+fn _file_sum(dir, name: str) -> u64 {
+	let h = digest.new_hasher()
+	digest.raw(h, kept_file.part(fs.join(dir, name), 0, 4096)??[])
+	return unchecked(u64(h.at))
+}
+
+test "world ledger files preserve ordered changes and an independent fork of the older generation" {
+	let dir = fs.temp_dir()?
+	let copy_dir = fs.temp_dir()?
+	let source: [u8] = array(16, 7)
+	let other: [u8] = array(16, 9)
+	let s = sessions.session(worlds.only_book(), 1<<20)
+	assert sessions.create(s, dir, source, worlds.start(ledger.empty()))==sessions.SessionStep.Ok
+	let born = book.Owned { id: 1, x: -3, y: 4, z: 5, revision: 1, live: 1 }
+	let moved = book.Owned { id: 1, x: 7, y: -2, z: 11, revision: 2, live: 1 }
+	let gone = book.Owned { id: 1, x: 7, y: -2, z: 11, revision: 3, live: 0 }
+	let first = worlds.step_bytes(s.rules, 0, [born, moved], [], [], [])
+	assert sessions.commit(s, first, x => false)==sessions.SessionStep.Bad
+	assert s.state.sequence==0&&ledger.last(s.state.book)==0
+	assert sessions.commit(s, first, x => true)==sessions.SessionStep.Ok
+	assert sessions.checkpoint(s, 3, 0, 0)==sessions.SessionStep.Ok
+	assert sessions.commit(s, worlds.step_bytes(s.rules, 2, [gone], [], [], []), x => true)==sessions.SessionStep.Ok
+	assert sessions.fork(s, 1, copy_dir, other)==sessions.SessionStep.Ok
+	let b = sessions.backups(s, true)??[]
+	assert len(b)==2&&b[0].generation==3&&b[0].present&&b[0].sequence==2&&b[1].generation==1&&!b[1].present&&b[1].sequence==1
+	assert !ledger.lives(s.state.book, 1)&&ledger.last(s.state.book)==3
+	sessions.close(s)
+	assert _file_sum(dir, "checkpoint-1.bin")==1671809927883486887
+	assert _file_sum(dir, "checkpoint-3.bin")==10429446853021821365
+	assert _file_sum(dir, "manifest.bin")==4279564810399228962
+	assert _file_sum(dir, "wal-1.bin")==8533881393156505627
+	assert _file_sum(dir, "wal-3.bin")==14359110493751086244
+	assert _file_sum(copy_dir, "checkpoint-1.bin")==10429446853021821365
+	assert _file_sum(copy_dir, "manifest.bin")==9091423348151150928
+	assert _file_sum(copy_dir, "wal-1.bin")==9091423348151150928
+	assert sessions.open(s, copy_dir, other, false)==sessions.SessionStep.Ok
+	assert s.state.sequence==0&&ledger.last(s.state.book)==2&&ledger.lives(s.state.book, 1)
+	assert s.state.book.rows[0].x==7&&s.state.book.rows[0].y==-2&&s.state.book.rows[0].z==11
+	sessions.close(s)
+	// Only the non-active generation has a short tail. Native forkGeneration rejects
+	// it by default and copies the complete prefix when acceptIncomplete is true.
+	let recovered = fs.temp_dir()?
+	fs.append(fs.join(dir, "wal-1.bin"), "WAL")?
+	assert sessions.open(s, dir, source, false)==sessions.SessionStep.Ok
+	assert sessions.fork(s, 1, recovered, other)==sessions.SessionStep.NeedsRecovery
+	assert sessions.fork_complete_frames(s, 1, recovered, other)==sessions.SessionStep.Ok
+	assert _file_sum(dir, "wal-1.bin")==17912889096872910985
+	assert _file_sum(recovered, "checkpoint-1.bin")==10429446853021821365
+	assert _file_sum(recovered, "manifest.bin")==9091423348151150928
+	assert _file_sum(recovered, "wal-1.bin")==9091423348151150928
+	sessions.close(s)
+	// A full, corrupt header must still fail, including with the incomplete-tail option.
+	let refused = fs.temp_dir()?
+	fs.append(fs.join(dir, "wal-1.bin"), "xxxxxxxxxxxxxxxxxxxxxxxx")?
+	assert sessions.open(s, dir, source, false)==sessions.SessionStep.Ok
+	assert sessions.fork_complete_frames(s, 1, refused, other)==sessions.SessionStep.NeedsRecovery
+	assert len(fs.list(refused)?)==0
+	sessions.close(s)
+	fs.remove(refused)?
+	fs.remove(recovered)?
+	fs.remove(dir)?
+	fs.remove(copy_dir)?
+}

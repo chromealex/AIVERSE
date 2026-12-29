@@ -173,6 +173,9 @@ A match with regions can keep every tick on the disk and go on after a crash. Fr
 - One thing may change its region only once in a tick; a second change ends in NeedsRecovery, as before.
 - `PersistentEcsPolicy.h` has no counterpart yet: for each part of `game/persistent_ecs.fdg`, whether it is only in checkpoints, in the journal, or in none.
 
+[Region session switch](../agent-handoffs/fledge-actors-ledger-switch.md) checks the disk format of the ledger,
+including two changes to one entity in a single transaction and a fork from an older generation.
+
 ## Ready, waits for its callers
 
 - `engine/actor/ActorMotor.cpp`: `game/actor_modes.fdg`
@@ -213,22 +216,16 @@ A match with regions can keep every tick on the disk and go on after a crash. Fr
 - `engine/world/RegionWalReader.h`: `world_wal.fdg`
 - `engine/world/RegionWalWriter.h`: `world_wal.fdg`
 - `engine/world/RegionWalTransaction.h`: `world_wal.fdg`
-- `engine/world/RegionWalCommit.h`: `world_wal.fdg`
-- `engine/world/RegionWalFinality.h`: `world_wal.fdg`
 - `engine/world/RegionWalCheckpointIdentity.h`: `world_wal.fdg`
 - `engine/world/RegionWorldSessionLock.h`: `kept_file.fdg`
 - `engine/world/RegionCheckpointManifest.h`: `world_files.fdg`
 - `engine/world/RegionCheckpointPublish.h`: `world_files.fdg`
 - `engine/world/RegionCheckpointLoad.h`: `world_files.fdg`
 - `engine/world/RegionCheckpointArchive.h`: `world_files.fdg`
-- `engine/world/RegionCheckpointBackup.h`: `world_files.fdg`
 - `engine/world/RegionCheckpointRetention.h`: `world_files.fdg`
 - `engine/world/UnifiedCheckpointRetention.h`: `world_files.fdg`
-- `engine/world/RegionBackupCatalog.h`: `world_session.fdg`
-- `engine/world/PersistentWorldSession.h`: `world_session.fdg`
 - `engine/world/UnifiedWalSession.h`: `world_session.fdg`
 - `engine/world/UnifiedBackupRead.h`: `world_session.fdg`
-- `engine/world/UnifiedBackupRecovery.h`: `world_session.fdg`
 - `engine/world/UnifiedBackupCatalog.h`: `world_session.fdg`
 - `engine/world/AsyncPersistenceIo.h`: `world_session.fdg`
 - `engine/world/UnifiedCheckpointPublisher.h`: `world_session.fdg`

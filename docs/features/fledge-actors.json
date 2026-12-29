@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "id": "fledge-actors",
+  "owner": "engine",
+  "changed_paths": [
+    "docs/agent-handoffs/fledge-actors-ledger-switch.md",
+    "docs/fledge/actors.md",
+    "docs/qa/roadmap-2026-12-03.md",
+    "tests/fledge/modules/world_ledger_session_test.fdg",
+    "engine/world/RegionCheckpointLoad.h",
+    "engine/fledge/world_session.fdg",
+    "skills/world/nemi-persistent-world/SKILL.md",
+    "tools/skills/catalog.py",
+    "skills/catalog.json",
+    "engine/world/PersistentWorldSession.h",
+    "engine/world/RegionBackupCatalog.h",
+    "engine/world/RegionCheckpointBackup.h",
+    "engine/world/RegionWalCommit.h",
+    "engine/world/RegionWalFinality.h",
+    "engine/world/UnifiedBackupRecovery.h"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Replace the retired region session and backup headers with the existing Fledge session API.",
+      "evidence": [
+        "docs/agent-handoffs/fledge-actors-ledger-switch.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Keep a single ledger, writer and checkpoint session.",
+      "evidence": [
+        "docs/agent-handoffs/fledge-actors-ledger-switch.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Retain the native unified session used by actors.",
+      "evidence": [
+        "docs/agent-handoffs/fledge-actors-ledger-switch.md"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Point nemi-persistent-world to world_session.fdg.",
+      "evidence": [
+        "docs/agent-handoffs/fledge-actors-ledger-switch.md",
+        "skills/world/nemi-persistent-world/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No change to this surface in the ledger migration.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No change to this surface in the ledger migration.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No change to this surface in the ledger migration.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Compare checkpoints, journals, retention, recovery and independent forks with C++.",
+      "evidence": [
+        "docs/agent-handoffs/fledge-actors-ledger-switch.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No change to this surface in the ledger migration.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "No new work on the tick path. No timing measurements.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Mac checks in the stage handoff. Other platforms await integration.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Use existing region and file modules.",
+      "evidence": [
+        "docs/agent-handoffs/fledge-actors-ledger-switch.md"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Exercise disk persistence without a renderer.",
+      "evidence": [
+        "docs/agent-handoffs/fledge-actors-ledger-switch.md"
+      ]
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "No change to this surface in the ledger migration.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Focused checks in the stage handoff. Full integration suite pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "docs/agent-handoffs/fledge-actors-ledger-switch.md",
+      "evidence": [
+        "docs/agent-handoffs/fledge-actors-ledger-switch.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/fledge/actors.md",
+      "evidence": [
+        "docs/agent-handoffs/fledge-actors-ledger-switch.md",
+        "docs/fledge/actors.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "No change to this surface in the ledger migration.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "nemi-persistent-world"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
