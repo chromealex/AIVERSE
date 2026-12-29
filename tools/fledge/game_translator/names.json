@@ -1,0 +1,358 @@
+{
+ "engine/game/ComputerPlayerTactics.cpp": [
+  "dist",
+  "controllable",
+  "idleOrders"
+ ],
+ "engine/game/Driving.cpp": [
+  "number"
+ ],
+ "engine/game/EnvironmentData.cpp": [
+  "fail"
+ ],
+ "engine/game/ProgressionData.cpp": [
+  "bad"
+ ],
+ "engine/game/PromptApi.cpp": [
+  "pClose"
+ ],
+ "engine/game/Raid.cpp": [
+  "ticksOf",
+  "rulesOf"
+ ],
+ "engine/game/RaidApi.cpp": [
+  "kPhase",
+  "kStatus"
+ ],
+ "engine/game/RaidQueries.cpp": [
+  "kNoRaid",
+  "rulesOf"
+ ],
+ "engine/game/Save.cpp": [],
+ "engine/game/ScriptApi.cpp": [
+  "unitArg"
+ ],
+ "engine/game/ScriptStd.cpp": [
+  "rPlayers"
+ ],
+ "engine/game/Settlers.cpp": [
+  "kDx4",
+  "kDy4"
+ ],
+ "engine/game/SkillObjects.cpp": [
+  "ticksOf"
+ ],
+ "engine/game/Tiles.cpp": [
+  "all"
+ ],
+ "engine/game/Traffic.cpp": [
+  "kUnit",
+  "number",
+  "ticksOf"
+ ],
+ "engine/game/TrafficCity.cpp": [
+  "v3",
+  "v2",
+  "silentRemove",
+  "ticksOf"
+ ],
+ "engine/game/TrafficCommute.cpp": [
+  "living",
+  "insertSorted",
+  "nearestSq",
+  "v3",
+  "v2",
+  "silentRemove",
+  "ticksOf"
+ ],
+ "engine/game/TrafficGangs.cpp": [
+  "carOf",
+  "living",
+  "nearestSq",
+  "v3",
+  "v2",
+  "silentRemove",
+  "ticksOf"
+ ],
+ "engine/game/disabled/Arsenal.cpp": [
+  "parseArsenal",
+  "setupArsenal",
+  "arsenalRules",
+  "arsenalStore",
+  "arsenalCommand",
+  "tickArsenal",
+  "hashArsenal",
+  "ioArsenal",
+  "arsenalHand",
+  "arsenalIsCrate",
+  "arsenalNeutralKill"
+ ],
+ "engine/game/disabled/Career.cpp": [
+  "missingModule",
+  "parseCareers",
+  "setupCareers",
+  "careerRules",
+  "careerCommand",
+  "hashCareers",
+  "ioCareers",
+  "careerIndex",
+  "careerProgress",
+  "careerRank",
+  "careerHasPerk",
+  "careerJoin",
+  "careerLeave",
+  "careerAdd",
+  "careerSave",
+  "careerLoad",
+  "careerClear",
+  "kActive",
+  "openCareerApi"
+ ],
+ "engine/game/disabled/Commerce.cpp": [
+  "parseCommerce",
+  "setupCommerce",
+  "commerceRules",
+  "commerceStore",
+  "commerceCommand",
+  "tickCommerce",
+  "hashCommerce",
+  "ioCommerce",
+  "commerceRefusal",
+  "commerceAct",
+  "commerceFine",
+  "commerceCash",
+  "commerceBind",
+  "commerceUnbind",
+  "commerceSellOut",
+  "commerceAccount",
+  "commerceAccountById",
+  "commerceExportAccount",
+  "commerceImportAccount",
+  "commerceSlotOf",
+  "commerceCreditLimit",
+  "commercePremise",
+  "commerceBusiness",
+  "commerceOffer",
+  "commerceVisit",
+  "commerceExpectedToday",
+  "commerceDay",
+  "cActive",
+  "openCommerceApi",
+  "missingModule"
+ ],
+ "engine/game/disabled/ComputerPlayer.cpp": [
+  "updateBuiltin"
+ ],
+ "engine/game/disabled/DirectControl.cpp": [
+  "parseDirectControl",
+  "directControlRules",
+  "setupDirectControl",
+  "directControlCommand",
+  "tickDirectControl",
+  "hashDirectControl",
+  "ioDirectControl",
+  "directControlStore",
+  "directControlHeroOf",
+  "directControlIsHero",
+  "directControlHeroVelocity",
+  "directControlBotCommand",
+  "directControlSteerCommand",
+  "directControlBotOrbRange",
+  "directControlBotPickupGoal",
+  "directControlReachable",
+  "directControlSquadOf",
+  "directControlIsFollower",
+  "directControlEscapeBudget",
+  "directControlEscapeAllowed",
+  "directControlEscapeReadyAt",
+  "directControlSquadSlot",
+  "directControlAimCandidates"
+ ],
+ "engine/game/disabled/Driving.cpp": [
+  "drivingData",
+  "drivingDecks",
+  "setupDriving",
+  "drivingCarOf",
+  "drivingVehicleOf",
+  "drivingCar",
+  "drivingSetAutopilot",
+  "drivingClearAutopilot",
+  "drivingSetLocked",
+  "drivingLocked",
+  "drivingSpeed",
+  "hashDriving",
+  "ioDriving",
+  "drivingLoadMap",
+  "drivingDeckOf",
+  "drivingDeckIndex",
+  "drivingHeight",
+  "drivingSetDeck",
+  "drivingAdopt",
+  "drivingEnterTarget",
+  "drivingPoliceExit",
+  "drivingCommand",
+  "tickDriving",
+  "drivingLoadRace",
+  "drivingRacing",
+  "drivingRaceView",
+  "drivingIsDriving"
+ ],
+ "engine/game/disabled/Encounters.cpp": [
+  "parseEncounters",
+  "setupEncounters",
+  "encounterConfig",
+  "encounterStore",
+  "tickEncounters",
+  "hashEncounters",
+  "ioEncounters",
+  "encMonsterPlayer",
+  "encDrives",
+  "encTeamKey",
+  "encSpeedMul",
+  "encDamageMul",
+  "encOnAbility",
+  "encCast",
+  "encView",
+  "encStatusKind",
+  "encWavesAllowed",
+  "encRequestWaveRest",
+  "encWaveChallengeAllowed",
+  "eActive",
+  "openEncounterApi",
+  "missingModule"
+ ],
+ "engine/game/disabled/Progression.cpp": [
+  "loadProgressionRules",
+  "setupProgression",
+  "progressionConfig",
+  "progressionRules",
+  "tickProgression",
+  "hashProgression",
+  "ioProgression",
+  "progressionCommand",
+  "progressionStore",
+  "progressionBotCommand",
+  "progressionBotGoal",
+  "progressionModStat",
+  "progressionDamage",
+  "progressionHitPayload",
+  "progressionBeforeShot",
+  "progressionAfterShot",
+  "progressionOnShot",
+  "progressionFireCount",
+  "progressionPausesGameplay",
+  "progressionVariantFlight",
+  "progressionProgress",
+  "progressionHeroOf",
+  "progressionStatOf",
+  "progressionGrantXp",
+  "progressionGrantPerk",
+  "progressionChoose",
+  "progressionReroll",
+  "progressionOpen",
+  "progressionClose",
+  "progressionSpawnSlot",
+  "progressionAtCircle",
+  "openProgressionApi",
+  "missingModule"
+ ],
+ "engine/game/disabled/Raid.cpp": [
+  "loadRaidRules",
+  "raidRulesForMap",
+  "setupRaid",
+  "tickRaid",
+  "hashRaid",
+  "ioRaid",
+  "raidCommand",
+  "raidStore",
+  "raidCanUsePoint",
+  "raidObjectiveDone",
+  "raidSecuredValue",
+  "raidReceiptJson",
+  "raidExtract",
+  "raidResolve",
+  "raidProgress",
+  "raidSpawnLoot",
+  "raidGive",
+  "raidBotThink",
+  "inactive",
+  "empty",
+  "unavailable",
+  "openRaidApi"
+ ],
+ "engine/game/disabled/Traffic.cpp": [
+  "trafficData",
+  "hashTraffic",
+  "ioTraffic",
+  "parseTraffic",
+  "parseTrafficCity",
+  "parseTrafficGangs",
+  "parseTrafficPopulation",
+  "setupTraffic",
+  "tickTraffic",
+  "tickTrafficCollect",
+  "trafficActive",
+  "trafficAiInput",
+  "trafficCitizenOf",
+  "trafficJunctionAt",
+  "trafficKindOf",
+  "trafficLight",
+  "trafficLineCount",
+  "trafficLineId",
+  "trafficLineStops",
+  "trafficMinuteOfDay",
+  "trafficNet",
+  "trafficOffset",
+  "trafficOnRoad",
+  "trafficPlaces",
+  "trafficPresent",
+  "trafficProjectHome",
+  "trafficProjectOnShift",
+  "trafficProjectReturnCar",
+  "trafficProjectRoute",
+  "trafficProjectSidewalk",
+  "trafficReport",
+  "trafficRules",
+  "trafficScaleLimits",
+  "trafficStore",
+  "trafficStripAt",
+  "trafficUnitDied",
+  "trafficWalkAllowed",
+  "missingModule"
+ ],
+ "engine/game/MechData.cpp": [
+  "fail"
+ ],
+ "engine/game/Skills.cpp": [
+  "ticksOf"
+ ],
+ "engine/game/Triggers.cpp": [
+  "fail"
+ ],
+ "engine/game/TrafficPopulation.cpp": [
+  "v2",
+  "ticksOf"
+ ],
+ "engine/game/Commerce.cpp": [
+  "rulesOf"
+ ],
+ "engine/game/Encounters.cpp": [
+  "forwardOf",
+  "rulesOf"
+ ],
+ "engine/game/Environment.cpp": [
+  "rulesOf"
+ ],
+ "engine/game/FieldOps.cpp": [
+  "rulesOf"
+ ],
+ "engine/game/MechanicTrial.cpp": [
+  "dist"
+ ],
+ "engine/game/Progression.cpp": [
+  "rulesOf"
+ ],
+ "engine/game/HeatMap.cpp": [
+  "Area"
+ ]
+}

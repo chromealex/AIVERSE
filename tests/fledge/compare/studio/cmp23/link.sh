@@ -1,0 +1,1 @@
+cd $NEMI_COMPARE/cmp23; c++ -o cmp cmp.o ../cmp19/dep_Digests.o ../cmp19/dep_Fixed.o -Wl,--unresolved-symbols=ignore-all o/*.o p/*.o libtry.a -Wl,--gc-sections -lm -lpthread -ldl $@ 2>&1 | grep -oE "undefined reference to .*|multiple definition of [^;]*" | sort | uniq -c | sort -rn | head -40

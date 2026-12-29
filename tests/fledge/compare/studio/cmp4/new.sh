@@ -1,0 +1,2 @@
+F=$NEMI_COMPARE; S=$F/wt/apps/studio-native; M=$NEMI_TREE/apps/studio-native
+(bash $F/next/cc.sh -O0 -c $S/StudioSession.cpp -o $F/cmp4/new.o; echo s) & (bash $F/next/cc.sh -O0 -c $F/cmp5/cmp.cpp -o $F/cmp5/cmp.o; echo c) & (bash $F/cmp4/cc.sh -O0 -I$M -c $F/cmp4/StudioSession.before.cpp -o $F/cmp4/old.o; echo o) & (bash $F/next/cc.sh -O0 -c $S/fledge_none.cpp >/dev/null 2>&1; bash $F/next/cc.sh -O0 -c $F/wt/apps/editor/fledge/EditorOps.cpp -o $F/cmp6/EditorOps.o; echo e) & wait; echo compiled

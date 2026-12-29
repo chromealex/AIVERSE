@@ -1,0 +1,145 @@
+use ao_ahead
+use ao_owners
+use gpu
+use lamp_choice
+use lamp_pages
+use lamp_shadow
+use shadow_casters
+use shadow_draws
+use shadow_leaves
+use shadow_owner
+use shadow_pages
+use sun_pages
+use sun_shadow
+use sun_space
+use volume_pictures
+
+fn _mix(h, n: long) -> long = (h*1000003+(n&0xFFFFFFFFFF))&0xFFFFFFFFFFF
+fn _bits(x: f32) -> long = x==0.0 ? 0 : long(gpu.bits(x))
+fn _mix4(h: long, v: vec4) -> long = _mix(_mix(_mix(_mix(h, _bits(v.x)), _bits(v.y)), _bits(v.z)), _bits(v.w))
+fn _matrix(m: mat4) -> long = _mix4(_mix4(_mix4(_mix4(7, m[0]), m[1]), m[2]), m[3])
+fn _id(c: shadow_casters.ShadowCaster) -> long = _mix(_mix(_mix(_mix(5, c.thing), long(c.vertex)), long(c.layout)), _bits(c.low.x))
+fn _b(x: bool) -> long = x ? 1 : 0
+
+fn _numbers(say: fn(long), n: shadow_owner.ShadowNumbers) {
+	for x in [long(n.room), long(n.resident), long(n.waiting), n.charged, long(n.asked), long(n.missing), long(n.planned), long(n.late), long(n.left_out), long(n.wrong),
+		long(n.excluded), long(n.drawn), long(n.failed), long(n.published), n.table_bytes, n.evictions, n.fence, _b(n.table_ready), _b(n.readable), _b(n.timed), n.time_fence, long(n.ms*1000.0)] { say(x) }
+}
+
+fn _sheet(say: fn(long), a: shadow_owner.ShadowSheet?) {
+	if let s = a {
+		for x in [1, s.depth, s.table, s.room, s.columns, s.rows, int(s.fence), int(_b(s.flips)), s.moving_depth, s.moving_table] { say(long(x)) }
+	} else { say(0) }
+}
+
+fn _work(say: fn(long), w: shadow_draws.ShadowWork, sun: bool) {
+	for x in [long(w.tested), long(w.encoded), w.triangles, long(w.groups), long(w.grouped), long(w.picked), long(w.ranges), w.saved, long(w.streamed_misses), long(w.misses)] { say(x) }
+	if sun { for x in [long(w.still), long(w.moving), long(w.trees), long(w.streamed), w.visits] { say(x) } } else { for x in [w.leaves, w.tests] { say(x) } }
+}
+
+@export fn gi_trial_play(door: ptr, vertex, fragment, metal: str, rows: [int], ways: [vec3], casters: [shadow_casters.ShadowCaster], of_parts, packets: [int], numbers, looks: [f32], boxes: [vec3], parts: [int], leaves: [shadow_leaves.ShadowLeaf], held: [shadow_leaves.ShadowRange],
+	wishes: [shadow_pages.ShadowWish], names: [long], views: [lamp_shadow.LampView], say: fn(long), draw: fn(long, int, int, int, long) -> bool, rest: fn(int), begin: fn() -> long, end: fn(), cancel: fn(long), poll: fn(), take: fn(long) -> f64,
+	reserve: fn(long) -> bool, back: fn(long, long)) {
+	let g = gpu.Gpu { door }
+	let account = volume_pictures.Account { is_there: () => true, reserve, give_back: back, collect: _d => say(-7) }
+	let clock = ao_owners.AoClock { begin, end, cancel, poll, take }
+	let texts = [vertex, fragment, metal]
+	let sun = sun_pages.pages(g, shadow_owner.owner(g, account, clock), shadow_owner.owner(g, account, clock), rows[23], texts)
+	let lamp = lamp_pages.pages(g, shadow_owner.owner(g, account, clock), rows[24], texts)
+	let space = sun_space.tracker()
+	var cohort: sun_pages.SunCohort? = none
+	var cohort_fence: long = 0
+	for i in 0..len(rows)/40 {
+		let r = rows[i*40..i*40+40]
+		rest(i)
+		sun_pages.begin(sun)
+		for k in r[0]..r[0]+r[1] {
+			var c = casters[k]
+			let w: [int] = c.packet<0 ? [] : packets[c.packet..c.packet+shadow_casters.PACKET]
+			let n: [f32] = c.packet<0 ? [] : numbers[c.packet..c.packet+shadow_casters.PACKET]
+			let l: [f32] = c.look<0 ? [] : looks[c.look..c.look+shadow_casters.LOOK]
+			var p: shadow_draws.ShadowParts? = none
+			if of_parts[k]>=0 {
+				let q = parts[of_parts[k]*8..of_parts[k]*8+8]
+				p = shadow_draws.ShadowParts { index: q[0], first: q[1], leaves: leaves[q[2]..q[2]+q[3]], streamed: q[4]!=0, held: held[q[5]..q[5]+q[6]], life: shadow_draws.ShadowLife { live: q[7]!=0 } }
+			}
+			say(_b(sun_pages.add(sun.roster, c, w, n, l, p)))
+		}
+		for k in r[2]..r[2]+r[3] { say(_b(sun_pages.exclude(sun.roster, boxes[2*k], boxes[2*k+1]))) }
+		if cohort!=none { say(long(sun_pages.compare(cohort, sun.roster, cohort_fence))) }
+		if r[10]!=0 { sun_pages.suspend(sun) }
+		let low = ways[4*i+2]
+		let high = ways[4*i+3]
+		var a = sun_space.anybody()
+		if r[12]>0 { a = sun_space.ShadowAudience { audience: 5, view: 1, policy: 1, layers: a.layers, viewer: r[12]>1 ? u32(3) : u32(0) } }
+		say(_b(sun_space.track(space, ways[4*i], low, high, u64(long(r[11])), a)))
+		say(long(space.space.version))
+		let painter = shadow_draws.ShadowPainter {
+			one: (s1, i1, index, first, count, m1) => draw(_id(s1.c.list[i1]), index, first, count, _matrix(m1)),
+			many: (s2, list, m2) => _many(draw, s2, list, m2), most: r[9]
+		}
+		let f = sun_space.frame_at(space.space, ways[4*i+1])
+		let mine = wishes[r[7]..r[7]+r[8]]
+		for again in 0..1+r[22] {
+			say(_b(sun_pages.update(sun, space.space, f, low, high, mine, r[4]!=0, painter, r[5]!=0, r[6])))
+			_sheet(say, sun_pages.sheet_of(sun, gpu.fence(g)))
+			let o = sun.roster
+			for x in [sun.refusal, o.refusal, int(_b(o.whole)), sun.budget, sun.still_budget, sun.moving_budget] { say(long(x)) }
+			if o.whole {
+				for x in [len(o.scene.c.list), o.still, len(o.without), o.added, o.removed, o.same, len(o.areas[0]), len(o.areas[1]), len(o.areas[2]), int(_b(o.all[0])), int(_b(o.all[1])), int(_b(o.all[2]))] { say(long(x)) }
+			}
+			if sun.refusal!=sun_pages.NOT_NOW { _numbers(say, sun.still.numbers) }
+			if r[5]!=0&&sun.refusal!=sun_pages.NOT_NOW&&o.whole { _numbers(say, sun.moving.numbers) }
+			_work(say, sun.work, true)
+		}
+		cohort = sun_pages.cohort(sun.roster, gpu.fence(g))
+		cohort_fence = gpu.fence(g)
+		say(_b(cohort!=none))
+		if let s = sun_pages.share(sun, space.space, u64(long(r[13]))) {
+			var other = s.space.audience
+			other.view = 2
+			say(2+_b(sun_pages.readable(s, g, other, 1, u64(long(r[11])))))
+			say(_b(sun_pages.readable(s, g, s.space.audience, 1, u64(long(r[11])))))
+			say(_b(s.cohort!=none))
+		} else { say(1) }
+		let maps = lamp_pages.no_maps()
+		for k in 0..16 {
+			let at = (r[14]*16+k)*6
+			maps.names[k] = shadow_owner.ShadowName { key: u64(names[at]), lifetime: u64(names[at+1]), version: u64(names[at+2]), owner: int(names[at+3]), kind: int(names[at+4]), side: int(names[at+5]) }
+			maps.views[k] = views[r[14]*16+k]
+		}
+		if r[19]>1 { lamp_pages.suspend(lamp) }
+		say(_b(lamp_pages.update(lamp, maps, shadow_draws.in_order(sun.roster.scene), sun.roster.excluded, low, high, u64(long(r[18])), wishes[r[15]..r[15]+r[16]], r[17], r[19]!=0, painter)))
+		_sheet(say, lamp_pages.sheet_of(lamp, gpu.fence(g)))
+		for x in [lamp.budget, lamp.casters, lamp.changed, lamp.dirty, lamp.excluded, int(_b(lamp.whole)), int(_b(lamp.all)), lamp.placed] { say(long(x)) }
+		if lamp.whole { _numbers(say, lamp.atlas.numbers) }
+		_work(say, lamp.work, false)
+	}
+	rest(-1)
+	sun_pages.close(sun)
+	lamp_pages.close(lamp)
+}
+
+fn _many(draw: fn(long, int, int, int, long) -> bool, s: shadow_draws.ShadowScene, list: [int], m: mat4) -> bool {
+	for i in list { let _ = draw(_id(s.c.list[i]), -1, 0, 0, 0) }
+	return draw(0, -2, 0, len(list), _matrix(m))
+}
+
+// frames of `count` lamps each, chosen by row: from, count, world, most
+@export fn gi_trial_choices(rows: [int], eyes: [vec3], lamps: [lamp_choice.LampSource], out: [long]) {
+	let s = lamp_pages.seats()
+	var h: long = 7
+	for i in 0..len(rows)/4 {
+		let r = rows[i*4..i*4+4]
+		let good = lamp_pages.seat(s, lamps[r[0]..r[0]+r[1]], eyes[i], u64(long(r[2])), r[3])
+		h = _mix(h, _b(good))
+		for x in s.numbers { h = _mix(h, long(x)) }
+		for k in 0..16 {
+			let n = s.maps.names[k]
+			let v = s.maps.views[k]
+			for x in [long(n.key), long(n.lifetime), long(n.version), long(n.owner), long(n.key==0 ? 1 : n.kind), long(n.side), _bits(v.place.x), _bits(v.ahead.y), _bits(v.up.z), _bits(v.right.x), _bits(v.near_end), _bits(v.far_end), _bits(v.half)] { h = _mix(h, x) }
+		}
+		if good { out[1] += 1 }
+	}
+	out[0] = h
+}

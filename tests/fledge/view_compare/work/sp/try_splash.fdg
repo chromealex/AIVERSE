@@ -1,0 +1,69 @@
+use gpu
+use gpu_draw as draw
+use json_tree as jt
+use splash_screen as splash
+use splash_boot as boot
+
+struct W { log: [str], calls: [int], more: int }
+
+fn _picture(path: str) -> splash.SplashPicture? {
+	// p<w>_<h>_<s>.png
+	if len(path)<2||path[0]!='p' { return none }
+	let parts = split(path[1..len(path)-4], "_")
+	if len(parts)!=3 { return none }
+	let w = int(parts[0])
+	let h = int(parts[1])
+	let s = int(parts[2])
+	let b: [u8] = array(w*h*4, 0)
+	for i in 0..len(b) { b[i] = ((i*37)>>3)+s*i&255 }
+	return splash.SplashPicture { wide: w, high: h, bytes: b }
+}
+
+fn _step(w: W, need: [f64], i: int) -> bool {
+	w.calls[i]++
+	push(w.log, $"s{i}")
+	return w.calls[i]>=int(need[8+3*i])
+}
+fn _more(w: W, n: int) -> bool {
+	w.more++
+	return w.more<n
+}
+fn _put(w: W, s: str) { push(w.log, s) }
+fn _yes(w: W, s: str, r: bool) -> bool {
+	push(w.log, s)
+	return r
+}
+
+// k: mode, steps, more, has_more, takes, fades, dots, played, then need, weight, divisor of each step; `f`: seconds, skip, width, height of each frame
+@export(try_splash_run) fn run(door: ptr, value: str, maps: bool, sh: [str], k, f: [f64], begin_frame: fn(int, int)) -> str! {
+	let g = gpu.Gpu { door }
+	let w = W { log: [], calls: array(int(k[1]), 0), more: 0 }
+	let v0 = jt.read(value)?
+	let v = maps ? _maps(v0) : v0
+	let h = boot.hooks(int(k[1]), i => _step(w, k, i), t => _put(w, $"f{gpu.bits(f32(t))}"), s => _put(w, s))
+	h.weight = i => f32(k[9+3*i])
+	h.share = i => f32(w.calls[i])/f32(k[10+3*i])
+	h.overlay = (t, p, s) => _put(w, $"o{gpu.bits(f32(t))} {gpu.bits(p)} {s}")
+	h.overlay_fades = k[5]!=0.0
+	h.has_more = k[3]!=0.0
+	h.more_loading = () => _more(w, int(k[2]))
+	h.more_progress = () => f32(w.more)/7.0
+	h.loaded = () => _put(w, "loaded")
+	h.takes_over = () => _yes(w, "over?", k[4]!=0.0)
+	h.dots = () => f32(k[6])
+	let b = boot.begin(g, v, int(k[0]), sh, p => _picture(p), f32(k[7]), h)
+	for i in 0..len(f)/4 {
+		begin_frame(int(f[4*i+2]), int(f[4*i+3]))
+		if f[4*i+1]!=0.0 { boot.skip(b) }
+		boot.frame(g, b, f[4*i])
+		let shown = b.screen
+		push(w.log, $"{b.phase} {b.step} {gpu.bits(boot.opacity(b))}")
+		if let s = shown { push(w.log, $"{gpu.bits(s.shown)} {gpu.bits(s.time)} {gpu.bits(s.elapsed)}") }
+	}
+	boot.end(g, b)
+	return join(w.log, "\n")
+}
+fn _maps(v: jt.Tree) -> jt.Tree {
+	let own = v.kind==jt.OBJECT&&jt.has_name(v, "mapLoading")&&jt.text_of(v, "mapLoading", "")!="same"
+	return own ? jt.part(v, "mapLoading") : v
+}

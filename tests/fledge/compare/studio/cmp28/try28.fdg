@@ -1,0 +1,171 @@
+use input_file as file
+use input_flow as flow
+use input_hands as hands
+use input_names as names
+use markup_hands
+
+struct _R {
+	n: [f64]
+	t: [str]
+	at, word: int
+}
+fn _n(r: _R) -> f64 {
+	r.at += 1
+	return r.n[r.at-1]
+}
+fn _i(r: _R) -> int = int(_n(r))
+fn _t(r: _R) -> str {
+	r.word += 1
+	return r.t[r.word-1]
+}
+fn _pt(o: [f64], s: str) {
+	push(o, f64(len(s)))
+	for c in s { push(o, f64(int(c))) }
+}
+fn _b(o: [f64], v: bool) { push(o, v ? 1.0 : 0.0) }
+fn _mods(r: _R) -> [file.Modifier] {
+	let out: [file.Modifier] = []
+	for i in 0.._i(r) { push(out, file.Modifier { kind: _i(r), x: f32(_n(r)), y: f32(_n(r)), z: f32(_n(r)), threshold: f32(_n(r)), from_x: _i(r), from_y: _i(r), from_z: _i(r) }) }
+	return out
+}
+fn _trigs(r: _R) -> [file.Trigger] {
+	let out: [file.Trigger] = []
+	for i in 0.._i(r) { push(out, file.Trigger { kind: _i(r), seconds: f32(_n(r)), action: _t(r) }) }
+	return out
+}
+fn _control(r: _R) -> file.Control = names.control(_i(r), _i(r), _i(r))
+fn _told(r: _R) -> hands.Told = hands.Told { kind: _i(r), x: f32(_n(r)), y: f32(_n(r)), wheel_x: f32(_n(r)), wheel_y: f32(_n(r)), dx: f32(_n(r)), dy: f32(_n(r)), button: _i(r), key: _i(r), finger: long(_n(r)), repeat: _i(r)!=0 }
+fn _events(o: [f64], all: [names.Event]) {
+	push(o, f64(len(all)))
+	for e in all {
+		_pt(o, e.action)
+		for v in [f64(e.phase), f64(e.v.x), f64(e.v.y), f64(e.v.z)] { push(o, v) }
+	}
+}
+
+@export(try28_flow) fn run(n: [f64], t: [str]) -> [f64] {
+	let o: [f64] = []
+	let r = _R { n, t, at: 0, word: 0 }
+	let f = names.input()
+	let h = hands.hands()
+	while r.at<len(n) {
+		let what = _i(r)
+		if what==0 { _b(o, names.define(f, file.Action { name: _t(r), type: _i(r), modifiers: _mods(r), triggers: _trigs(r) })) }
+		if what==1 {
+			let name = _t(r)
+			let list: [file.Binding] = []
+			for i in 0.._i(r) { push(list, file.Binding { id: long(_n(r)), action: _t(r), control: _control(r), modifiers: _mods(r), triggers: _trigs(r), consume: _i(r)!=0 }) }
+			_b(o, names.register(f, file.Context { name, priority: 0, active: false, bindings: list }))
+		}
+		if what==2 { _b(o, names.activate(f, _t(r), _i(r))) }
+		if what==3 { names.deactivate(f, _t(r)) }
+		if what==4 { names.deactivate_all(f) }
+		if what==5 { _b(o, names.rebind(f, _t(r), long(_n(r)), _control(r), _i(r))) }
+		if what==6 {
+			let total: [long] = [0]
+			let all = names.conflicts(f, _i(r)!=0, long(_n(r)), total)
+			push(o, f64(total[0]))
+			for c in all {
+				for s in [c.higher, c.lower, c.higher_action, c.lower_action] { _pt(o, s) }
+				for v in [f64(c.control.device), f64(c.control.code), f64(c.control.index), f64(c.higher_id), f64(c.lower_id)] { push(o, v) }
+				_b(o, c.hidden)
+			}
+		}
+		if what==7 { names.set(f, _control(r), f32(_n(r))) }
+		if what==8 { names.move(f, _control(r), f32(_n(r))) }
+		if what==9 { names.cancel_devices(f, [_i(r), _i(r)], _i(r)) }
+		if what==10 { names.cancel_all(f) }
+		if what==11 { _events(o, names.frame(f, f32(_n(r)))) }
+		if what==12 { _events(o, names.events(f)) }
+		if what==13 { hands.hear(h, f, _told(r)) }
+		if what==14 { _b(o, hands.press(h, f, _t(r), _i(r)!=0)) }
+		if what==15 { hands.lean(h, _i(r), f32(_n(r))) }
+		if what==16 {
+			let all: [hands.Pad] = []
+			for p in 0..4 {
+				let there = _i(r)!=0
+				let b: [bool] = []
+				let a: [f32] = []
+				for i in 0..15 { push(b, _i(r)!=0) }
+				for i in 0..6 { push(a, f32(_n(r))) }
+				push(all, hands.Pad { there, buttons: b, axes: a })
+			}
+			hands.pads(h, f, all)
+		}
+		if what==17 {
+			let k = _i(r)
+			if k==0 { hands.cancel_keys(f) }
+			if k==1 { hands.cancel_mouse(f) }
+			if k==2 { hands.cancel_touch(h, f) }
+			if k==3 { hands.away(h, f) }
+		}
+		if what==18 {
+			for a in ["a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "zz"] {
+				if let s = names.state(f, a) {
+					for v in [f64(s.x), f64(s.y), f64(s.z)] { push(o, v) }
+					_b(o, s.active)
+					_b(o, s.triggered)
+				} else { push(o, -1.0) }
+			}
+			_pt(o, join(names.registered(f), ","))
+			_pt(o, join(names.all_active(f), ","))
+		}
+		push(o, -7.0)
+	}
+	return o
+}
+
+@export(try28_keys) fn shortcuts(n: [f64]) -> [f64] {
+	let o: [f64] = []
+	let r = _R { n, t: [], at: 0, word: 0 }
+	let s = markup_hands.shortcuts([_i(r), _i(r), _i(r)])
+	let count = _i(r)
+	while r.at<len(n) {
+		let what = _i(r)
+		if what==0 { _b(o, markup_hands.configure(s, [_i(r), _i(r), _i(r)], count)) }
+		if what==1 { markup_hands.reset(s) }
+		if what==2 {
+			let e = _told(r)
+			let a = markup_hands.route(s, e, _i(r)!=0, _i(r)!=0, _i(r)!=0)
+			push(o, f64(a.command))
+			_b(o, a.taken)
+		}
+	}
+	return o
+}
+
+fn _gesture(o: [f64], g: markup_hands.Gesture?) {
+	if let x = g {
+		push(o, f64(x.phase))
+		for v in x.frame { push(o, f64(long(v))) }
+		push(o, f64(x.x))
+		push(o, f64(x.y))
+	} else { push(o, -1.0) }
+}
+
+fn _four(r: _R) -> [f64] = [_n(r), _n(r), _n(r), _n(r)]
+
+@export(try28_draw) fn draw(n: [f64]) -> [f64] {
+	let o: [f64] = []
+	let r = _R { n, t: [], at: 0, word: 0 }
+	let d = markup_hands.drawing()
+	while r.at<len(n) {
+		let what = _i(r)
+		if what==0 { _gesture(o, markup_hands.draw(d, _told(r))) }
+		if what==1 {
+			let f: [u64] = [u64(_i(r)), u64(_i(r)), u64(_i(r)), u64(_i(r))]
+			_gesture(o, markup_hands.surface(d, f, _four(r), _four(r), _i(r)!=0))
+		}
+		if what==2 { _gesture(o, markup_hands.clear(d)) }
+		if what==3 {
+			let all: [f64] = []
+			for i in 0.._i(r)*4 { push(all, _n(r)) }
+			markup_hands.cover(d, all)
+		}
+		if what==4 {
+			if let v = markup_hands.take_view(d) { for x in [v.zoom, v.x, v.y, v.pan_x, v.pan_y] { push(o, f64(x)) } } else { push(o, -1.0) }
+		}
+		_b(o, d.panning)
+	}
+	return o
+}
