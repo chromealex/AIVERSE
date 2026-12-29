@@ -1963,7 +1963,7 @@
     "tools/fledge/module_tests.py",
     "tools/meta/catalog.py",
     "tools/meta/generate_liveops.py",
-    "tools/meta/validate.cpp",
+    "tools/programs/fledge/meta_programs.fdg",
     "tools/online/server.py",
     "tools/fledge/units.py",
     "engine/fledge/sea_waves.fdg",

@@ -185,6 +185,8 @@
     "tools/clock_sanity.fdg",
     "tools/programs/fledge/human_fixture.fdg",
     "tools/programs/fledge/inspect_spfx.fdg",
+    "tools/programs/fledge/meta_programs.fdg",
+    "engine/meta/CMakeLists.txt",
     "apps/editor/fledge/UiKit.cpp",
     "apps/editor/fledge/UiKit.h",
     "apps/editor/fledge/ui_sprites.fdg",
