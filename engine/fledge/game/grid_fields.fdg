@@ -1,7 +1,9 @@
 use game/ability_data
+use game/archive
 use game/chance
 use game/combat
 use game/components
+use game/digest
 use game/effects
 use game/fixed
 use game/game
@@ -606,20 +608,7 @@ fn grid_field_fill_circle(g: game.Game, field: int, x: num.Num, z: num.Num, radi
 	if radius<=num.zero() {
 		return grid_field_cell_of(d, field, x, z, cx, cz) ? (grid_field_write(g, field, cx[0], cz[0], layer, v, mode) ? 1 : 0) : 0
 	}
-	return field_change2(g, field, b => outside.map_fields_field_circle(b, x, z, radius, d.defs[field].resolution, layer, v, mode))
-}
-
-// Calls fill(board) with a field that exists and tells the game what it did.
-fn field_change2(g: game.Game, field: int, fill: fn(map_fields.FieldBoard) -> map_fields.FieldChanges) -> int {
-	let st = grid_field_store(g)
-	if st==none||field<0||field>=len(pairs.the(st).fields) {
-		return 0
-	}
-	let d = data_of(g)
-	let hooks = hooks_of(d, field)
-	let board = board_of(d, field, pairs.the(st).fields[field])
-	board.hooks = hooks
-	return field_apply(g, field, field, fill(board))
+	return field_change(g, field, b => outside.map_fields_field_circle(b, x, z, radius, d.defs[field].resolution, layer, v, mode))
 }
 
 fn _step(g: game.Game, cx: int, cz: int, layer: int, v: int, mode: int, b: map_fields.FieldBoard) -> map_fields.FieldChanges {
@@ -630,20 +619,7 @@ fn _step(g: game.Game, cx: int, cz: int, layer: int, v: int, mode: int, b: map_f
 }
 
 fn grid_field_write(g: game.Game, field: int, cx: int, cz: int, layer: int, v: int, mode: int) -> bool {
-	return field_change3(g, field, p1 => _step(g, cx, cz, layer, v, mode, p1))!=0
-}
-
-// Calls fill(board) with a field that exists and tells the game what it did.
-fn field_change3(g: game.Game, field: int, fill: fn(map_fields.FieldBoard) -> map_fields.FieldChanges) -> int {
-	let st = grid_field_store(g)
-	if st==none||field<0||field>=len(pairs.the(st).fields) {
-		return 0
-	}
-	let d = data_of(g)
-	let hooks = hooks_of(d, field)
-	let board = board_of(d, field, pairs.the(st).fields[field])
-	board.hooks = hooks
-	return field_apply(g, field, field, fill(board))
+	return field_change(g, field, p1 => _step(g, cx, cz, layer, v, mode, p1))!=0
 }
 
 fn grid_field_get(g: game.Game, field: int, cx: int, cz: int, layer: int) -> int {
@@ -743,4 +719,121 @@ fn grid_field_find(d: GridFieldsData, id: str) -> int {
 fn grid_fields_data(g: game.Game) -> GridFieldsData? {
 	let c = g.grid_fields_config
 	return c!=none&&pairs.the(c).data!=none ? pairs.the(c).data : none
+}
+
+fn new_crossing() -> Crossing {
+	return Crossing {
+		hook: 0,
+		layer: 0,
+		cell: 0,
+		value_: 0
+	}
+}
+
+// run-length encoding of int32 cells (most cells repeat their neighbour)
+fn io_run(a: archive.Archive, v: [int], expect: int) {
+	var n: long = len(v)
+	n = archive.half(a, n)
+	if a.writing {
+		let runs = outside.map_fields_field_runs(v)
+		// the same bytes at once
+		var i = 0
+		while i<len(runs) {
+			var run: long = runs[i]
+			var val = runs[i+1]
+			run = archive.half(a, run)
+			val = archive.signed(a, val, 4)
+			i += 2
+		}
+		return
+	}
+	if n!=expect {
+		archive.fail(a)
+		return
+	}
+	var i = 0
+	while i<n&&a.ok {
+		var run: long = 0
+		var val = 0
+		run = archive.half(a, run)
+		val = archive.signed(a, val, 4)
+		if run==0||i+run>n {
+			archive.fail(a)
+			return
+		}
+		pairs.fill_part(v, i, i+run, val)
+		i += int(run)
+	}
+}
+
+fn io_grid_fields(g: game.Game, a: archive.Archive) {
+	let d = data_of(g)
+	let st = grid_field_store(g)
+	if st==none {
+		return
+	}
+	var nf: long = len(pairs.the(st).fields)
+	nf = archive.half(a, nf)
+	if !a.writing&&nf!=len(pairs.the(st).fields) {
+		archive.fail(a)
+		return
+	}
+	var fi = 0
+	while fi<len(pairs.the(st).fields)&&a.ok {
+		let f = pairs.the(st).fields[fi]
+		io_run(a, f.v, len(f.v))
+		let blk: [int] = map(f.block_on, x => x)
+		io_run(a, blk, len(f.block_on))
+		if !a.writing {
+			for i in 0..len(f.block_on) {
+				f.block_on[i] = blk[i]!=0 ? 1 : 0
+			}
+			outside.map_fields_field_count(board_of(d, fi, f))
+			pairs.fill(f.hash_dirty, 1)
+			f.version += 1
+		}
+		fi += 1
+	}
+	let nc = archive.count(a, len(pairs.the(st).crossings), 14)
+	if !a.writing {
+		pairs.assign_with(pairs.the(st).crossings, int(nc), () => new_crossing())
+	}
+	for c in pairs.the(st).crossings {
+		c.hook = archive.small(a, c.hook, 2)
+		c.layer = archive.small(a, c.layer, 1)
+		c.cell = archive.signed(a, c.cell, 4)
+		c.value_ = archive.signed(a, c.value_, 4)
+	}
+}
+
+fn hash_grid_fields(g: game.Game, h: digest.Hasher) {
+	let st = grid_field_store(g)
+	if st==none {
+		return
+	}
+	digest.narrow(h, len(pairs.the(st).fields))
+	for f in pairs.the(st).fields {
+		for c in 0..f.cw*f.ch {
+			if f.hash_dirty[c]!=0 {
+				let ch = digest.new_hasher()
+				let x0 = c%f.cw*FIELD_CHUNK
+				let y0 = c/f.cw*FIELD_CHUNK
+				for l in 0..f.layers {
+					for y in y0..min(f.h, y0+FIELD_CHUNK) {
+						digest.whole(ch, f.v, l*cells(f)+y*f.w+x0, min(FIELD_CHUNK, f.w-x0))
+					}
+				}
+				f.chunk_hash[c] = unchecked(u64(ch.at))
+				f.hash_dirty[c] = 0
+			}
+			digest.wide(h, unchecked(long(f.chunk_hash[c])))
+		}
+	}
+	digest.narrow(h, len(pairs.the(st).crossings))
+	for c in pairs.the(st).crossings {
+		digest.narrow(h, c.hook)
+		digest.narrow(h, c.layer)
+		digest.signed_narrow(h, c.cell)
+		digest.signed_narrow(h, c.value_)
+	}
 }

@@ -8,6 +8,7 @@ use real
 use match_rules as engine_match
 
 if feature("float") {
+	const FLOAT = true
 	@c value struct Num { v: f64 }
 	fn zero() -> Num = Num { v: 0.0 }
 	fn one() -> Num = Num { v: 1.0 }
@@ -51,6 +52,7 @@ if feature("float") {
 		fn bits(a: Num) -> long = unchecked(long(encoding.f64_bits(a.v)))
 	}
 } else {
+	const FLOAT = false
 	@c value struct Num { raw: long }
 	fn zero() -> Num = Num { raw: 0 }
 	fn one() -> Num = Num { raw: 65536 }

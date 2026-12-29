@@ -1,0 +1,218 @@
+// A take of a person as a clip for any rig with two legs (engine/animation/capture/PoseSolver.h, FingerSolver.h). The solver writes onto the rig itself, so nothing
+// has to be carried over to it afterwards; what the rig does not have is left out. The calculations are in capture_pose.fdg.
+// GPU-TWIN: exempt — order of the steps; the kernels for poses and fingers are asked by capture_gpu.fdg.
+// SIMD: exempt — order of the steps.
+use capture_file as file
+use capture_pose as solver
+use capture_take
+use capture_track as track
+use capture_trial as trial
+use model_draft
+use motion_director
+use pose
+
+struct Rig {
+	names: [str]
+	parents, order: [int] // `order`: parents come first
+	firsts, children: [int] // those of node i are children[firsts[i]..firsts[i+1]]
+	rest: [pose.Row]
+}
+
+fn rig(names: [str], parents: [int], rest: [pose.Row]) -> Rig {
+	let r = Rig { names, parents, order: [], firsts: [0], children: [], rest }
+	for i in 0..len(parents) {
+		for k in 0..len(parents) { if parents[k]==i { push(r.children, k) } }
+		push(r.firsts, len(r.children))
+	}
+	for i in 0..len(parents) { if parents[i]<0 { push(r.order, i) } }
+	var at = 0
+	while at<len(r.order) {
+		let n = r.order[at]
+		for k in r.firsts[n]..r.firsts[n+1] { push(r.order, r.children[k]) }
+		at++
+	}
+	return r
+}
+
+fn rig_of(nodes: [model_draft.Node]) -> Rig {
+	let rest = map(nodes, n => _row(n))
+	return rig(map(nodes, n => n.name), map(nodes, n => n.parent), rest)
+}
+
+fn _row(n: model_draft.Node) -> pose.Row {
+	var r = pose.still()
+	r.place = n.at
+	r.turn = n.turn
+	r.size = n.size
+	return r
+}
+
+// A rig whose bones are known, with its pose at rest.
+struct Bound {
+	fault: str // "" if it is good
+	missing: [str] // roles without a node
+	s: solver.Skeleton
+	leg: f32 // from hip to ankle
+}
+
+fn _role(roles: {str: str}, name: str) -> str = has(roles, name) ? roles[name] : ""
+
+// `roles`: the name of a node, or its way from the root as in "root/hips/spine", for the names of solver.ROLE_NAMES. Hips, upper legs and upper arms are needed.
+fn bind(r: Rig, roles: {str: str}) -> Bound {
+	let many = len(r.parents)
+	let nodes = array(solver.ROLES, -1)
+	let still = vec4(0.0, 0.0, 0.0, 1.0)
+	let s = solver.Skeleton { rest: r.rest, parents: r.parents, order: r.order, nodes, world: array(many, mat4(1.0)), turns: array(many, still), body: [still, still] }
+	let b = Bound { fault: "", missing: [], s, leg: 0.0 }
+	b.fault = solver.find_roles(r.names, r.parents, map(range(0, solver.ROLES), k => _role(roles, solver.ROLE_NAMES[k])), nodes)
+	for k in 0..solver.ROLES { if nodes[k]<0 { push(b.missing, solver.ROLE_NAMES[k]) } }
+	if b.fault!="" { return b }
+	let leg: [f32] = [0.0]
+	if !solver.rest(s, leg) { b.fault = "degenerate bind pose (hips or shoulders coincide)" }
+	b.leg = leg[0]
+	return b
+}
+
+enum Travel { Full, InPlace, None } // the hips go as the person does, only up and down, or not at all
+
+struct Settings {
+	travel: Travel
+	least: f32 // less sure than this is absent
+	scale: f32 // of the person to the rig; 0: by the length of the legs
+	rate: f32 // of the clip; 0: that of the take
+	name: str
+	fingers: bool // if the take has hands
+}
+
+fn settings() -> Settings = Settings { travel: Travel.Full, least: 0.3, scale: 0.0, rate: 0.0, name: "capture", fingers: true }
+
+struct Solved {
+	fault: str // "" if it is good
+	missing: [str]
+	scale: f32
+	poses: [[pose.Row]] // of each frame, relative to the parents
+	clip: model_draft.Clip
+}
+
+// Poses out of what solver.solve and its kernel give: for each frame the turns of all nodes, then the place of the hips with 1 behind it if they move.
+fn poses_of(b: Bound, turns: [vec4], frames: int) -> [[pose.Row]] {
+	let many = len(b.s.parents)
+	let out: [[pose.Row]] = []
+	for i in 0..frames {
+		let rows = copy(b.s.rest)
+		let at = i*(many+1)
+		for n in 0..many { rows[n].turn = turns[at+n] }
+		if turns[at+many].w>0.5 { rows[b.s.nodes[solver.HIPS]].place = turns[at+many].xyz }
+		push(out, rows)
+	}
+	return out
+}
+
+// `origin`: where the hips are when the rig is at rest, usually those of the first frame.
+fn poses(b: Bound, t: track.Track, scale: f32, origin: vec3, s: Settings) -> [[pose.Row]] {
+	let turns = array(t.many*(len(b.s.parents)+1), vec4(0.0))
+	let way = s.travel==Travel.Full ? 0 : s.travel==Travel.InPlace ? 1 : 2
+	solver.solve(b.s, t, scale, s.least, origin, way, turns)
+	return poses_of(b, turns, t.many)
+}
+
+// The nodes of the fingers of both hands, three for each finger, -1 for none.
+fn finger_chains(r: Rig, left, right: int) -> [int] {
+	let chains = array(6*solver.FINGERS, -1)
+	let one = array(3*solver.FINGERS, -1)
+	for side in 0..2 {
+		solver.find_fingers(r.names, r.firsts, r.children, side==0 ? left : right, one)
+		for k in 0..len(one) { chains[len(one)*side+k] = one[k] }
+	}
+	return chains
+}
+
+fn _fingers(r: Rig, b: Bound, t: capture_take.Take, list: [[pose.Row]], least: f32) {
+	let hands = [b.s.nodes[solver.LEFT_HAND], b.s.nodes[solver.RIGHT_HAND]]
+	let chains = finger_chains(r, hands[0], hands[1])
+	if !any(range(0, len(chains)/3), k => chains[3*k]>=0) { return }
+	for i in 0..len(list) {
+		let points = t.hands[2*file.HAND*i..2*file.HAND*(i+1)]
+		// A bone without a length, as pictures often have it, has no direction.
+		let seen = map([0, 1], side => solver.usable(points, side, least) ? 1 : 0)
+		if seen[0]+seen[1]>0 { solver.fingers(list[i], b.s.parents, b.s.order, b.s.world, hands, chains, seen, points) }
+	}
+}
+
+fn _failed(why: str, missing: [str]) -> Solved = Solved { fault: why, missing, scale: 1.0, poses: [], clip: model_draft.clip("", 0.0) }
+
+// All of a take as poses and a clip. `roles` gives the nodes of the roles when they are needed: known ones, or what the host thinks of the rig.
+fn solve(t: capture_take.Take, r: Rig, roles: fn(Rig) -> {str: str}, s: Settings) -> Solved {
+	let f = t.frames
+	let fingers = s.fingers&&len(t.hands)>0
+	if fingers&&len(t.hands)!=2*file.HAND*f.many { return _failed("hand frame count differs from body frame count", []) }
+	if t.image { return _failed("pose solving needs a world-space track (lift image tracks to 3D first)", []) }
+	if f.many==0 { return _failed("track has no frames", []) }
+	let b = bind(r, roles(r))
+	if b.fault!="" { return _failed(b.fault, b.missing) }
+	let leg = solver.leg(f, s.least)
+	let scale: f32 = s.scale>0.0 ? s.scale : leg>0.0001&&b.leg>0.0001 ? b.leg/leg : 1.0
+	var origin = vec3(0.0)
+	for i in 0..f.many {
+		if track.sure(f, i, track.PELVIS)>=s.least {
+			origin = track.at(f, i, track.PELVIS)
+			break
+		}
+	}
+	let list = poses(b, f, scale, origin, s)
+	if fingers { _fingers(r, b, t, list, s.least) }
+	let rate: f32 = s.rate>0.0 ? s.rate : max(t.rate, 1.0)
+	return Solved { fault: "", missing: b.missing, scale, poses: list, clip: clip(s.name, rate, r.rest, list) }
+}
+
+// Poses that are 1/`rate` seconds apart as a clip.
+fn clip(name: str, rate: f32, rest: [pose.Row], poses: [[pose.Row]]) -> model_draft.Clip {
+	let frames = len(poses)
+	let numbers: [f32] = array(len(rest)*frames*motion_director.BONE, 0.0)
+	for n in 0..len(rest) {
+		for i in 0..frames {
+			let at = (n*frames+i)*motion_director.BONE
+			let row = poses[i][n]
+			for k in 0..3 {
+				numbers[at+k] = row.place[k]
+				numbers[at+7+k] = row.size[k]
+			}
+			for k in 0..4 { numbers[at+3+k] = row.turn[k] }
+		}
+	}
+	return motion_director.clip_of(name, f32(f64(max(frames-1, 0))/f64(rate)), rate, rest, numbers, frames)
+}
+
+// ---- tests
+
+test "the same as before" {
+	let d = trial.dice(3)
+	for k in 0..42 {
+		let b = trial.bones(d, k%7)
+		let t = trial.take(d, false, 12+trial.pick(d, 12), k%3!=1)
+		let s = settings()
+		s.travel = [Travel.Full, Travel.InPlace, Travel.None][trial.pick(d, 3)]
+		s.fingers = k%5!=3
+		s.scale = k%4==3 ? 0.75 : 0.0
+		s.rate = k%6==5 ? 60.0 : 0.0
+		s.name = k==9 ? "" : "capture"
+		if k==11 { while len(t.hands)>5 { pop(t.hands) } }
+		if k==12 { t.image = true }
+		if k==13 { t.frames = track.track([], []) }
+		if k==13 { t.hands = [] }
+		let r = solve(t, rig(b.names, b.parents, b.rest), r => b.roles, s)
+		trial.add_text(d, r.fault)
+		for m in r.missing { trial.add_text(d, m) }
+		if r.fault!="" { continue }
+		trial.add_all(d, [r.scale, r.clip.length, r.clip.rate])
+		trial.add_text(d, r.clip.name)
+		for p in r.poses { for q in p { trial.add_all(d, [q.place.x, q.place.y, q.place.z, q.turn.x, q.turn.y, q.turn.z, q.turn.w, q.size.x, q.size.y, q.size.z]) } }
+		for c in r.clip.channels {
+			trial.add(d, c.node)
+			trial.add(d, c.path==model_draft.Path.Place ? 0 : c.path==model_draft.Path.Turn ? 1 : 2)
+			trial.add_all(d, c.times)
+			trial.add_all(d, c.values)
+		}
+	}
+	assert $"{d.sum}"=="2096134931520412391"
+}

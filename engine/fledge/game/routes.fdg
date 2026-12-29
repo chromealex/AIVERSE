@@ -1,6 +1,8 @@
 use game/ability_data
+use game/archive
 use game/chance
 use game/components
+use game/digest
 use game/economy
 use game/events
 use game/game
@@ -17,6 +19,7 @@ use game/pairs
 use game/pools
 use game/routes_data
 use game/simulation
+use game/through
 use game/vec
 
 struct RoutesData {
@@ -649,4 +652,70 @@ fn sys_routes(g: game.Game) {
 	}
 	for k in gone { remove(walks, k) }
 	if g.tick%20==0 { rebuild_routes(g) }
+}
+
+fn hash_routes(g: game.Game, h: digest.Hasher) {
+	let rs = game_core.state(g).routes
+	if !rs.active {
+		return
+	}
+	digest.narrow(h, rs.signature)
+	for e in rs.ends {
+		digest.entity(h, e)
+	}
+	for g_ in rs.groups {
+		digest.narrow(h, g_.id)
+		digest.entity(h, g_.from)
+		digest.entity(h, g_.to)
+		digest.signed_narrow(h, g_.need)
+		digest.signed_narrow(h, g_.spawned)
+		digest.number(h, g_.row_dist)
+		if g_.payer!=0 {
+			digest.narrow(h, g_.payer|(g_.owner<<8&4294967295))
+		}
+	}
+	digest.point(h, rs.screen_center)
+	for o in rs.route_open {
+		digest.narrow(h, o)
+	}
+	digest.narrow(h, len(rs.lane_flying))
+	for key in pairs.in_order_of_keys(rs.walks) {
+		digest.wide(h, unchecked(long(key)))
+		digest.point(h, rs.walks[key].base)
+		digest.number(h, rs.walks[key].jitter)
+	}
+}
+
+fn io_routes(g: game.Game, a: archive.Archive, gs: game_state.GameState) {
+	let rs = gs.routes
+	if !rs.active {
+		return
+	}
+	through.through_list_entity(a, rs.ends)
+	through.through_list_int(a, rs.lane_route)
+	through.through_list_num(a, rs.lane_scale)
+	through.through_list_unsigned_char(a, rs.lane_flying)
+	through.through_list_unsigned_char(a, rs.route_open)
+	through.through_list_send_group(a, rs.groups)
+	rs.signature = archive.half(a, rs.signature)
+	rs.screen_center = archive.point(a, rs.screen_center)
+	through.through_map_u64_route_walk(a, rs.walks)
+}
+
+fn io(a: archive.Archive, g_: SendGroup) {
+	g_.id = archive.half(a, g_.id)
+	g_.from = archive.entity(a, g_.from)
+	g_.to = archive.entity(a, g_.to)
+	g_.owner = archive.small(a, g_.owner, 1)
+	g_.need = archive.signed(a, g_.need, 4)
+	g_.spawned = archive.signed(a, g_.spawned, 4)
+	g_.row_dist = archive.number(a, g_.row_dist)
+	g_.flying = archive.flag(a, g_.flying)
+	g_.payer = archive.small(a, g_.payer, 1)
+}
+
+fn io2(a: archive.Archive, r: RouteWalk) {
+	r.base = archive.point(a, r.base)
+	r.jitter = archive.number(a, r.jitter)
+	r.alpha = archive.number(a, r.alpha)
 }

@@ -288,3 +288,12 @@ fn seat_driver(g: game.Game, vehicle_: pools.Entity, d: VehicleDrive, driver: po
 		if old>=0 { g.vehicle_occupant.data[old] = o } else { pools.put(g.vehicle_occupant, driver, o) }
 	}
 }
+
+fn vehicle_drive_with(controller: vehicle_controllers.VehicleState, pilot: vehicle_controllers.VehicleInput, seats: vehicle_seats.VehicleSeatState, requests: [vehicle_seats.VehicleSeatRequest]) -> VehicleDrive {
+	let it = new_vehicle_drive()
+	it.controller = controller
+	it.pilot = pilot
+	it.seats = seats
+	it.requests = requests
+	return it
+}

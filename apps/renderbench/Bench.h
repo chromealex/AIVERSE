@@ -228,7 +228,7 @@ struct Bench {
     WalkRange range;
 #endif
     // --walk bottom bar (WalkBar.h): time-of-day presets (WalkTimeOfDay.h, keys 1-4) and host hooks.
-    WalkBar walkBar; WalkTimeOfDay timeOfDay; Clock::time_point lastBar{};
+    WalkBar walkBar; WalkTimeOfDay timeOfDay;
     // Preserve the current time-of-day density separately from the camera-dependent fade.
     float enclosedCellCeiling=0, enclosedCellFade=0;
     float volumeDensity=0, volumeFadeStart=0, volumeFadeEnd=0, volumeAboveScale=1;
@@ -505,7 +505,7 @@ struct Bench {
         walkBar.help="Клик — обзор мышью · WASD · Shift бег · Space прыжок · F полёт · 1-4 время суток · E — выключатель / оружие · T рост дерева, [ ] стадии · L уровни LOD · G стриминг · Esc — отпустить мышь / выйти\n"
                      "Click: mouse look · WASD · Shift run · Space jump · F fly · 1-4 time of day · E: switch / weapon · T: tree growth, [ ]: stages · L: LOD levels · G: streaming · Esc: release / quit";
         // scene "walk.font" (content path, e.g. a font shipped next to a packaged scene), else the engine UI
-        // font of the build tree; ImGuiLayer falls back to engine/fonts/ui.ttf under the content root.
+        // font of the build tree; the bar falls back to engine/fonts/ui.ttf under the content root.
 #ifdef NEMI_BENCH_ENGINE_ASSETS
         std::string font=NEMI_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
 #else
@@ -522,16 +522,12 @@ struct Bench {
             stalls.onFrame=[this](double interval,const std::vector<std::pair<std::string,double>>& cpu){walkStats.frame(interval,cpu);};
             gpuPasses.onFrame=[this](const std::map<std::string,float>& labels){walkStats.gpuFrame(labels);};
             walkBar.overlay=[this,gpuName=d.info().name.substr(0,56)]{
-                const ImGuiViewport* vp=ImGui::GetMainViewport();
-                ImGui::SetNextWindowPos(ImVec2(vp->Pos.x+10,vp->Pos.y+10+platform::safeAreaInsets().top),ImGuiCond_Always);
-                ImGui::SetNextWindowBgAlpha(.55f);
-                if(ImGui::Begin("##walkstats",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoMove|
-                                ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoFocusOnAppearing|ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoInputs)) {
-                    ImGui::Text("%s · profile %s",gpuName.c_str(),options.profile.c_str());
-                    for(const auto& line:walkStats.lines(gpuPasses.enabled))ImGui::TextUnformatted(line.c_str());
-                    ImGui::TextUnformatted(textureLine().c_str());
-                }
-                ImGui::End();
+                auto& ui=walkBar.ui;
+                ui.openPanel(10,10+platform::safeAreaInsets().top,.55f);
+                ui.row(gpuName+" · profile "+options.profile);
+                for(const auto& line:walkStats.lines(gpuPasses.enabled))ui.row(line);
+                ui.row(textureLine());
+                ui.closePanel();
             };
             std::fprintf(stderr,"[walk] stats overlay on\n");
         }
@@ -1231,7 +1227,7 @@ struct Bench {
             streamDuringStartup=config["walk"].getBool("streamDuringStartup",false) && !std::getenv("NEMI_METAL_SOURCE_CAPTURE");
             report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
             walk.attach(d,config["walk"],additions);
-            if(walk.tree.enabled)walkBar.extra=[this]{ImGui::Separator();walk.tree.drawControls();}; // tree timeline row
+            if(walk.tree.enabled)walkBar.extra=[this]{walkBar.ui.separator();walk.tree.drawControls(walkBar.ui);}; // tree timeline row
         }
 #ifdef NEMI_BENCH_RANGE
         if(options.walk || !options.tourPath.empty() || !options.captureEach.empty()) {
@@ -2358,7 +2354,7 @@ struct Bench {
         if(options.macroReview)macroHud.frame(camera,width,height,renderer,post,reviewFly.speed,
             config.getStr("macroMode")=="auto",mainNodeWorld.empty());
         if(walk.enabled&&walkBar.ready) {   // UI after PRISMA: not post-processed, not in the TAA history
-            const auto now=Clock::now();walkBar.draw(lastBar==Clock::time_point{}?1.0/60.0:ms(lastBar,now)/1000.0);lastBar=now;
+            walkBar.draw();
         }
         try {luma.presented();} catch(const std::exception& e){fail(e.what());}
         if(hasGeometryScene&&geometryScene.pendingGpuRetirements()!=0)(void)geometryScene.collectRetired(d);

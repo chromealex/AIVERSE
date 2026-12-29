@@ -1,0 +1,55 @@
+// Events for what is drawn and heard. The step of an event is the number before the step is done. In a match over a network the events of
+// foretold steps wait until their input is confirmed; going back to step T takes only those of T and later that were not given out yet.
+
+struct Held[T] { step: long, event: T }
+
+struct HeldEvents[T] {
+	confirmed_only: bool
+	given_before: long
+	waiting: [Held[T]] // by their steps, those of a step in the order in which they came
+}
+
+fn held_events[T](confirmed_only: bool) -> HeldEvents[T] = HeldEvents { confirmed_only: confirmed_only, given_before: 0, waiting: [] }
+
+fn add[T](q: HeldEvents[T], step: long, event: T) {
+	if q.confirmed_only&&step<q.given_before { return }
+	var at = len(q.waiting)
+	if q.confirmed_only { while at>0&&q.waiting[at-1].step>step { at -= 1 } }
+	insert(q.waiting, at, Held { step: step, event: event })
+}
+
+fn rewind[T](q: HeldEvents[T], step: long) {
+	while len(q.waiting)>0&&(!q.confirmed_only||q.waiting[len(q.waiting)-1].step>=step) { pop(q.waiting) }
+}
+
+// `confirmed`: the first step that is not both confirmed and done; a later number would lose events.
+fn take[T](q: HeldEvents[T], confirmed: long) -> [T] {
+	let out: [T] = []
+	let rest: [Held[T]] = []
+	for h in q.waiting {
+		if !q.confirmed_only||h.step<confirmed { push(out, h.event) } else { push(rest, h) }
+	}
+	q.waiting = rest
+	if q.confirmed_only { q.given_before = max(q.given_before, confirmed) }
+	return out
+}
+
+test "foretold events wait and can be taken back" {
+	let q: HeldEvents[int] = held_events(true)
+	add(q, 3, 30)
+	add(q, 5, 50)
+	add(q, 4, 40)
+	add(q, 4, 41)
+	assert join(map(take(q, 4), x => $"{x}"), ",")=="30"
+	rewind(q, 5)
+	add(q, 3, 31)
+	add(q, 5, 51)
+	assert join(map(take(q, 6), x => $"{x}"), ",")=="40,41,51"&&len(take(q, 9))==0
+	let now: HeldEvents[int] = held_events(false)
+	add(now, 9, 1)
+	add(now, 2, 2)
+	assert join(map(take(now, 0), x => $"{x}"), ",")=="1,2"
+	add(now, 9, 1)
+	rewind(now, 20)
+	assert len(take(now, 0))==0
+}

@@ -1,4 +1,5 @@
 use game/ability_data
+use game/archive
 use game/arsenal
 use game/attack_timing
 use game/clones
@@ -8,6 +9,7 @@ use game/command
 use game/common_components
 use game/components
 use game/deformation_collision
+use game/digest
 use game/direct_control_input
 use game/driving
 use game/effects
@@ -449,7 +451,7 @@ fn _step(g: game.Game, e: pools.Entity, owner: int, r2: num.Num, cone_dir: vec.V
 fn _search(g: game.Game, pos: vec.V3, e: pools.Entity, owner: int, t: DirectControlConfig, r: game_data.Rules, r2: num.Num, cone_dir: vec.V3, cone_cos: num.Num, best_d: [num.Num]) -> pools.Entity {
 	let best: [pools.Entity] = [pools.new_entity()]
 	let best_rank: [int] = [0]
-	map_grid.query7(g, game_core.state(g).hash_, pos, r2+num.of(6), p1 => _step(g, e, owner, r2, cone_dir, cone_cos, t, r, best, best_rank, best_d, p1))
+	map_grid.query(g, game_core.state(g).hash_, pos, r2+num.of(6), p1 => _step(g, e, owner, r2, cone_dir, cone_cos, t, r, best, best_rank, best_d, p1))
 	return best[0]
 }
 
@@ -745,7 +747,7 @@ fn dc_move_hero(g: game.Game, p: DirectControlPilot) {
 	if t.rules.collide_units {
 		let near: [Near] = []
 		let air = (t2.layer&game_data.LAYER_AIR)!=0
-		map_grid.query8(g, gs.hash_, pos[0], deformation_collision.contact_span(g, t2.radius+num.of(2), t2.radius), p1 => _step_dc_move_hero(g, e, air, near, p1))
+		map_grid.query(g, gs.hash_, pos[0], deformation_collision.contact_span(g, t2.radius+num.of(2), t2.radius), p1 => _step_dc_move_hero(g, e, air, near, p1))
 		pairs.sort_with(near, (a, c) => a.e.index<c.e.index)
 		for o in near {
 			let delta = helpers.flat(pos[0]-o.p)
@@ -921,7 +923,7 @@ fn dc_free_fire(g: game.Game, p: DirectControlPilot, owner: int) {
 					break
 				}
 				let best_d: [num.Num] = [num.zero()]
-				map_grid.query9(g, game_core.state(g).hash_, q, num.of(2), p1 => _step_dc_free_fire(g, e, owner, wd, q, hit, best_d, p1))
+				map_grid.query(g, game_core.state(g).hash_, q, num.of(2), p1 => _step_dc_free_fire(g, e, owner, wd, q, hit, best_d, p1))
 				if hit[0].index!=4294967295 {
 					end = helpers.flat(g.transform.data[pools.row(g.transform, hit[0])].pos)
 				}
@@ -1227,7 +1229,7 @@ fn _nearest(g: game.Game, pos: vec.V3, a: ability_data.AbilityDef, e: pools.Enti
 	// auto-aim: nearest valid target inside the ability's range
 	let best: [pools.Entity] = [pools.new_entity()]
 	let best_d: [num.Num] = [num.zero()]
-	map_grid.query10(g, game_core.state(g).hash_, pos, a.range_+num.of(4), p1 => _step_dc_request_cast(g, e, owner, a, cone_dir, cone_cos, best, best_d, p1))
+	map_grid.query(g, game_core.state(g).hash_, pos, a.range_+num.of(4), p1 => _step_dc_request_cast(g, e, owner, a, cone_dir, cone_cos, best, best_d, p1))
 	return best[0]
 }
 
@@ -1424,7 +1426,7 @@ fn direct_control_aim_candidates(g: game.Game, player: int, range_: num.Num) -> 
 	}
 	let r = range_>num.zero() ? range_ : (t.rules.aim_range>num.zero() ? t.rules.aim_range : dc_weapon_range(g, e))
 	let pos = g.transform.data[pools.row(g.transform, e)].pos
-	map_grid.query61(g, game_core.state(g).hash_, pos, r+num.of(6), p1 => _step_direct_control_aim_candidates(g, e, player, r, out, p1))
+	map_grid.query(g, game_core.state(g).hash_, pos, r+num.of(6), p1 => _step_direct_control_aim_candidates(g, e, player, r, out, p1))
 	pairs.sort_with(out, (a, b) => a.e.index<b.e.index)
 	return out
 }
@@ -1675,7 +1677,7 @@ fn direct_control_steer_command(g: game.Game, player: int, goal: vec.V3, stand: 
 	let swarm_away: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
 	let threats: [int] = [0]
 	let swarm: [int] = [0]
-	map_grid.query62(g, game_core.state(g).hash_, pos, num.of(12), p1 => _step_direct_control_steer_command(g, player, kite, t, e, pos, swarm_away, swarm, max_hp, away, threats, p1))
+	map_grid.query(g, game_core.state(g).hash_, pos, num.of(12), p1 => _step_direct_control_steer_command(g, player, kite, t, e, pos, swarm_away, swarm, max_hp, away, threats, p1))
 	// order-independent sums (fixed point, exact)
 	let hurt = num.times(g.unit.data[pools.row(g.unit, e)].hp, 1000)<num.times(max_hp, t.rules.bot.swarm_health_milli)
 	// below 60% (bot.kite): a swarm is a threat too
@@ -2015,4 +2017,98 @@ fn direct_control_command(g: game.Game, cmd: command.Command) -> bool {
 fn direct_control_rules(g: game.Game) -> DirectControlRules? {
 	let c = g.direct_control_config
 	return c!=none ? pairs.the(c).rules : none
+}
+
+fn io_direct_control(g: game.Game, a: archive.Archive) {
+	let t = direct_control_config_of(g)
+	let st = direct_control_store(g)
+	if st==none {
+		return
+	}
+	var n: long = sides.sides_of(g, g.direct_control_pilot)
+	n = archive.half(a, n)
+	if !a.writing&&n!=sides.sides_of(g, g.direct_control_pilot) {
+		archive.fail(a)
+		return
+	}
+	for at_p in sides.all(g, g.direct_control_pilot) {
+		let p = sides.of(g, g.direct_control_pilot, at_p)
+		var in_ = hero_input.pack(p.input)
+		p.hero = archive.entity(a, p.hero)
+		p.hero_type = archive.small(a, p.hero_type, 2)
+		p.home = archive.point(a, p.home)
+		p.respawn_at = archive.half(a, p.respawn_at)
+		in_ = archive.wide(a, in_, 8)
+		p.input_tick = archive.half(a, p.input_tick)
+		p.control_held = archive.flag(a, p.control_held)
+		p.vel = archive.point(a, p.vel)
+		p.target_ = archive.entity(a, p.target_)
+		p.retarget_at = archive.half(a, p.retarget_at)
+		if !a.writing {
+			p.input = hero_input.unpack(in_)
+		}
+		if !t.rules.extended {
+			continue
+		}
+		// the save layout of plain top-down games is unchanged
+		p.held = archive.signed(a, p.held, 1)
+		p.held_angle = archive.signed(a, p.held_angle, 4)
+		p.held_dir = archive.flag(a, p.held_dir)
+		p.casting = archive.signed(a, p.casting, 1)
+		p.cast_at = archive.half(a, p.cast_at)
+		p.cast_target = archive.entity(a, p.cast_target)
+		p.cast_point = archive.point(a, p.cast_point)
+		p.escape_ready_at = archive.half(a, p.escape_ready_at)
+		var ns: long = len(p.squad)
+		ns = archive.half(a, ns)
+		if !a.writing {
+			if ns>4096 {
+				archive.fail(a)
+				return
+			}
+			pairs.assign(p.squad, int(ns), pools.nobody())
+		}
+		for at_e in 0..len(p.squad) {
+			p.squad[at_e] = archive.entity(a, p.squad[at_e])
+		}
+	}
+}
+
+fn hash_direct_control(g: game.Game, h: digest.Hasher) {
+	let t = direct_control_config_of(g)
+	let st = direct_control_store(g)
+	if st==none {
+		return
+	}
+	for at_p in sides.all(g, g.direct_control_pilot) {
+		let p = sides.of(g, g.direct_control_pilot, at_p)
+		digest.entity(h, p.hero)
+		digest.narrow(h, p.hero_type)
+		digest.point(h, p.home)
+		digest.narrow(h, p.respawn_at)
+		digest.wide(h, unchecked(long(u64(hero_input.pack(p.input)))))
+		digest.narrow(h, p.input_tick)
+		if p.control_held {
+			digest.narrow(h, 1)
+		}
+		digest.point(h, p.vel)
+		digest.entity(h, p.target_)
+		digest.narrow(h, p.retarget_at)
+		if !t.rules.extended {
+			continue
+		}
+		// games without squads / escape / holds / windups keep their checksums
+		digest.signed_narrow(h, p.held)
+		digest.signed_narrow(h, p.held_angle)
+		digest.narrow(h, p.held_dir ? 1 : 0)
+		digest.signed_narrow(h, p.casting)
+		digest.narrow(h, p.cast_at)
+		digest.entity(h, p.cast_target)
+		digest.point(h, p.cast_point)
+		digest.narrow(h, p.escape_ready_at)
+		digest.narrow(h, len(p.squad))
+		for e in p.squad {
+			digest.entity(h, e)
+		}
+	}
 }
