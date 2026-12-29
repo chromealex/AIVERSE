@@ -1,0 +1,1141 @@
+// The setup of a 2D skeleton as the Spine editor exports it (JSON of 4.0 and 4.1 with a texture atlas), as rows that every pose of it reads.
+//
+// Read are bones with every way to take over from their parent, slots, skins, pictures, meshes, linked meshes, clipping, paths, constraints
+// (IK with one or two bones, transform, path), events, and tracks of all of these with stepped, straight and curved keys. Points and bounding
+// boxes have no picture and are left out, sequences of pictures (4.1) are named in `warnings`.
+use json
+use json_values as js
+use math
+
+value struct RigBone {
+	parent, mode, needs_skin: int
+	children, child_count: int // in `lists`
+	length, x, y, rotation, scale_x, scale_y, shear_x, shear_y: f32
+}
+
+// How a bone takes over from its parent.
+const WHOLE = 0
+const ONLY_PLACE = 1
+const NO_ROTATION = 2
+const NO_SCALE = 3
+const NO_SCALE_OR_FLIP = 4
+
+value struct RigSlot {
+	bone, blend: int
+	shown: int // the name of what it shows at first, -1: nothing
+	moved, room: int // the place of its points among the moved points of a pose
+	r, g, b, a: f32
+}
+
+value struct RigIk {
+	bone, child, target: int // child: -1 with one bone
+	bend: int // 1 or -1
+	compress, stretch, uniform, needs_skin: int
+	mix, softness: f32
+}
+
+value struct RigFollow { // a transform constraint
+	bones, count, target: int // bones: in `lists`
+	relative, needs_skin: int
+	rotation, x, y, scale_x, scale_y, shear_y: f32 // added to those of the target
+	mix_rotation, mix_x, mix_y, mix_scale_x, mix_scale_y, mix_shear_y: f32
+}
+
+value struct RigPath { // a path constraint
+	bones, count, slot: int
+	fixed, spaces, turns, needs_skin: int // fixed: the position is a length, not a share
+	rotation, position, spacing, mix_rotation, mix_x, mix_y: f32
+}
+
+const LENGTH = 0
+const FIXED = 1
+const PERCENT = 2
+const PROPORTIONAL = 3
+
+const TANGENT = 0
+const CHAIN = 1
+const CHAIN_SCALE = 2
+
+const PICTURE = 0
+const MESH = 1
+const CLIPPING = 2
+const PATH = 3
+const OTHER = 4
+
+// What a slot can show. Its points: x and y, or `weighted` as in the file: how many bones, then bone, x, y and weight for each.
+value struct RigPart {
+	kind, page: int // page: -1 without a picture, then nothing is drawn
+	points, numbers, corners: int // in `numbers`: where, how many numbers; how many corners that makes
+	weighted: int
+	uv, triangles, triangle_count: int // triangles: corners in `lists`
+	like: int // the part whose tracks move its points
+	moved: int // how many numbers such a track has
+	last_slot: int // of what a clipping cuts, -1: up to the end
+	closed, even: int // of a path; even: with constant speed
+	lengths, length_count: int
+	r, g, b, a: f32
+}
+
+// Bones and constraints that need a skin, as first and count in `lists`. slots: in `lists`, for each slot and one more where its pairs of name
+// and part start.
+value struct RigSkin {
+	name, bones, bone_count, iks, ik_count, follows, follow_count, paths, path_count, slots: int
+}
+
+value struct RigEvent {
+	name, text, audio, whole: int
+	value, volume, balance: f32
+}
+
+value struct RigKey { // of an event
+	event, whole, text: int
+	time, value: f32
+}
+
+value struct RigMotion { // an animation
+	name, lines, line_count, keys, key_count: int
+	duration: f32
+}
+
+// One track: `count` times, `channels` values for each, and for each the way to the next one.
+value struct RigLine {
+	kind, target, channels: int
+	times, count, values: int // in `numbers`; the values of SHOWN and ORDER are in `lists`
+	curves: int // in `lists`, for each key: STRAIGHT, STEP or where its control points stand, four numbers for each channel
+	more: int // IK: in `lists` bend, compress and stretch for each key; MOVED: in `numbers` all points for each key
+	part, size: int // MOVED: of what, how many numbers for each key
+}
+
+const STRAIGHT = -1
+const STEP = -2
+
+// Kinds of tracks, in the order in which they apply.
+const ROTATE = 0
+const PLACE = 1
+const PLACE_X = 2
+const PLACE_Y = 3
+const SCALE = 4
+const SCALE_X = 5
+const SCALE_Y = 6
+const SHEAR = 7
+const SHEAR_X = 8
+const SHEAR_Y = 9
+const RGBA = 10
+const RGB = 11
+const ALPHA = 12
+const SHOWN = 13
+const ORDER = 14 // values: where the order of the slots stands in `lists`, -1: as at first
+const MOVED = 15
+const IK = 16
+const FOLLOW = 17
+const PATH_POSITION = 18
+const PATH_SPACING = 19
+const PATH_MIX = 20
+
+value struct RigPage {
+	name, width, height, premultiplied, smooth: int
+}
+
+// What poses read.
+struct Rows {
+	bones: [RigBone]
+	slots: [RigSlot]
+	iks: [RigIk]
+	follows: [RigFollow]
+	paths: [RigPath]
+	steps: [int] // the constraints in their order: 0 IK, 1 transform, 2 path and which one
+	skins: [RigSkin] // the first is the one that every other falls back to
+	parts: [RigPart]
+	motions: [RigMotion]
+	lines: [RigLine]
+	keys: [RigKey]
+	numbers: [f32]
+	lists: [int]
+}
+
+struct Rig {
+	rows: Rows
+	events: [RigEvent]
+	pages: [RigPage]
+	bone_names, slot_names: [int]
+	names: [str]
+	warnings: [str]
+	version: str
+	x, y, width, height: f32 // as the editor saw it
+	moved: int // points of all slots that tracks can move
+}
+
+struct _Region {
+	name: str
+	page, x, y, w, h, off_x, off_y, whole_w, whole_h, degrees: int
+}
+
+struct _Linked {
+	part, slot: int
+	skin, parent, name: str
+	inherits: bool
+}
+
+struct _Entry {
+	skin, slot, name, part: int
+}
+
+struct _Reading {
+	d: Rig
+	ids: {str: int}
+	regions: [_Region]
+	part_names, paths: [str] // of parts: their names, and the names of their regions
+	entries: [_Entry]
+	linked: [_Linked]
+	scale: f32
+}
+
+fn _id(r: _Reading, name: str) -> int {
+	if has(r.ids, name) { return r.ids[name] }
+	let id = len(r.d.names)
+	push(r.d.names, name)
+	r.ids[name] = id
+	return id
+}
+
+fn _warn(r: _Reading, text: str) {
+	if !contains(r.d.warnings, text) { push(r.d.warnings, text) }
+}
+
+// ---- the atlas: pages, and regions of them ("bounds" and "offsets", or the older "xy", "size", "orig" and "offset")
+
+fn _blank(c: int) -> bool = c==32||c==9||c==13||c==10
+
+fn _trimmed(s: str) -> str {
+	var a = 0
+	var b = len(s)
+	while a<b&&_blank(s[a]) { a += 1 }
+	while b>a&&_blank(s[b-1]) { b -= 1 }
+	return s[a..b]
+}
+
+// The number at the start of a text, 0 without one.
+fn _whole(s: str) -> int {
+	let t = _trimmed(s)
+	let from = len(t)>0&&(t[0]==45||t[0]==43) ? 1 : 0
+	var n: long = 0
+	for i in from..len(t) {
+		if t[i]<48||t[i]>57||n>4000000000 { break }
+		n = n*10+(int(t[i])-48)
+	}
+	return js.integer(f64(from==1&&t[0]==45 ? -n : n))
+}
+
+fn _wholes(s: str) -> [int] {
+	let out: [int] = []
+	for part in split(s, ",") { push(out, _whole(part)) }
+	return out
+}
+
+fn _atlas(r: _Reading, text: str) -> ! {
+	let lines: [str] = []
+	for line in split(text, "\n") { push(lines, _trimmed(line)) }
+	var page = -1
+	var region = -1
+	for i in 0..len(lines) {
+		let t = lines[i]
+		if t=="" {
+			region = -1
+			continue
+		}
+		let colon = find(t, ":")
+		if colon<0 {
+			// The name of a page has its "size:" next, that of a region its place.
+			var n = i+1
+			while n<len(lines)&&lines[n]=="" { n += 1 }
+			let sized = n<len(lines)&&starts_with(lines[n], "size")&&contains(lines[n], ":")
+			if page<0||sized&&(i==0||lines[i-1]==""||region<0) {
+				page = len(r.d.pages)
+				push(r.d.pages, RigPage { name: _id(r, t), width: 0, height: 0, premultiplied: 0, smooth: 1 })
+				region = -1
+			} else {
+				region = len(r.regions)
+				push(r.regions, _Region { name: t, page, x: 0, y: 0, w: 0, h: 0, off_x: 0, off_y: 0, whole_w: 0, whole_h: 0, degrees: 0 })
+			}
+			continue
+		}
+		let key = _trimmed(t[0..colon])
+		let text = _trimmed(t[colon+1..len(t)])
+		let v = _wholes(text)
+		if region<0 {
+			if page<0 { fail($"spine atlas: '{key}' before a page name") }
+			match key {
+				"size" => {
+					if len(v)>=2 {
+						r.d.pages[page].width = v[0]
+						r.d.pages[page].height = v[1]
+					}
+				}
+				"pma" => { r.d.pages[page].premultiplied = int(text=="true") }
+				"filter" => { r.d.pages[page].smooth = int(!contains(text, "Nearest")) }
+				_ => {}
+			}
+			continue
+		}
+		let g = r.regions[region]
+		if key=="bounds"&&len(v)>=4 {
+			g.x = v[0]
+			g.y = v[1]
+			g.w = v[2]
+			g.h = v[3]
+		} else if key=="xy"&&len(v)>=2 {
+			g.x = v[0]
+			g.y = v[1]
+		} else if key=="size"&&len(v)>=2 {
+			g.w = v[0]
+			g.h = v[1]
+		} else if key=="offsets"&&len(v)>=4 {
+			g.off_x = v[0]
+			g.off_y = v[1]
+			g.whole_w = v[2]
+			g.whole_h = v[3]
+		} else if key=="offset"&&len(v)>=2 {
+			g.off_x = v[0]
+			g.off_y = v[1]
+		} else if key=="orig"&&len(v)>=2 {
+			g.whole_w = v[0]
+			g.whole_h = v[1]
+		} else if key=="rotate" {
+			g.degrees = text=="true" ? 90 : text=="false" ? 0 : _whole(text)
+		}
+	}
+	for g in r.regions {
+		if g.whole_w==0 { g.whole_w = g.w }
+		if g.whole_h==0 { g.whole_h = g.h }
+		if g.degrees!=0&&g.degrees!=90 { fail($"spine atlas: region '{g.name}' rotated by {g.degrees} degrees (only 0 / 90)") }
+	}
+}
+
+// Adds the place on the page of a point of a region: pixels to the right of and below the top left corner of what is packed. A region that is
+// turned stands 90 degrees counter-clockwise on its page.
+fn _push_uv(r: _Reading, g: _Region, x, y: f32) {
+	let page = r.d.pages[g.page]
+	let px = g.degrees==90 ? f32(g.x)+y : f32(g.x)+x
+	let py = g.degrees==90 ? f32(g.y)+f32(g.w)-x : f32(g.y)+y
+	push(r.d.rows.numbers, px/f32(max(1, page.width)))
+	push(r.d.rows.numbers, py/f32(max(1, page.height)))
+}
+
+// ---- values
+
+fn _yes(v: json.Value, other: bool) -> bool {
+	return match v {
+		Bool(b) => b
+		_ => other
+	}
+}
+
+fn _number(v: json.Value, key: str, other: f32) -> f32 = js.small(v[key], other)
+
+fn _text(v: json.Value, key, other: str) -> str = js.text(v[key], other)
+
+struct _Pair {
+	name: str
+	value: json.Value
+}
+
+// The members of an object in the order of the file.
+fn _pairs(v: json.Value) -> [_Pair] {
+	let out: [_Pair] = []
+	match v {
+		Obj(m) => {
+			for name in keys(m) { push(out, _Pair { name, value: m[name] }) }
+		}
+		_ => {}
+	}
+	return out
+}
+
+fn _hex(c: int) -> int = c>=48&&c<=57 ? c-48 : c>=97&&c<=102 ? c-87 : c>=65&&c<=70 ? c-55 : -1
+
+// Two digits of a colour, 0 to 1.
+fn _byte(s: str, at: int) -> f32 {
+	let high = _hex(s[at])
+	let low = _hex(s[at+1])
+	return f32(high<0 ? 0 : low<0 ? high : high*16+low)/255.0
+}
+
+value struct _Colour { r, g, b, a: f32 }
+
+// "rrggbbaa" or "rrggbb", white for what is shorter.
+fn _colour(s: str) -> _Colour {
+	if len(s)<6 { return _Colour { r: 1.0, g: 1.0, b: 1.0, a: 1.0 } }
+	return _Colour { r: _byte(s, 0), g: _byte(s, 2), b: _byte(s, 4), a: len(s)>=8 ? _byte(s, 6) : 1.0 }
+}
+
+fn _channel(s: str, i: int) -> f32 {
+	let c = _colour(s)
+	return i==0 ? c.r : i==1 ? c.g : i==2 ? c.b : c.a
+}
+
+fn _named(r: _Reading, list: [int], name: str) -> int {
+	if !has(r.ids, name) { return -1 }
+	let id = r.ids[name]
+	for i in 0..len(list) {
+		if list[i]==id { return i }
+	}
+	return -1
+}
+
+fn _bone(r: _Reading, name, what: str) -> int! {
+	let i = _named(r, r.d.bone_names, name)
+	if i<0 { fail($"spine: {what}: unknown bone '{name}'") }
+	return i
+}
+
+fn _slot(r: _Reading, name, what: str) -> int! {
+	let i = _named(r, r.d.slot_names, name)
+	if i<0 { fail($"spine: {what}: unknown slot '{name}'") }
+	return i
+}
+
+// The numbers of a list go to the end of `numbers`.
+fn _push_numbers(r: _Reading, v: json.Value, times: f32) -> int {
+	let at = len(r.d.rows.numbers)
+	for x in json.items(v) { push(r.d.rows.numbers, js.small(x, 0.0)*times) }
+	return at
+}
+
+// ---- what slots show
+
+fn _region(r: _Reading, name: str) -> int {
+	for i in 0..len(r.regions) {
+		if r.regions[i].name==name { return i }
+	}
+	_warn(r, $"missing atlas region '{name}'")
+	return -1
+}
+
+// A quad: bottom left, top left, top right, bottom right.
+fn _picture(r: _Reading, p: int, v: json.Value) {
+	let wide = _number(v, "width", 32.0)*r.scale
+	let high = _number(v, "height", 32.0)*r.scale
+	let scale_x = _number(v, "scaleX", 1.0)
+	let scale_y = _number(v, "scaleY", 1.0)
+	let at = _region(r, r.paths[p])
+	var whole_w = wide
+	var whole_h = high
+	var off_x: f32 = 0.0
+	var off_y: f32 = 0.0
+	var w = wide
+	var h = high
+	r.d.rows.parts[p].uv = len(r.d.rows.numbers)
+	if at>=0 {
+		let g = r.regions[at]
+		r.d.rows.parts[p].page = g.page
+		_push_uv(r, g, 0.0, f32(g.h))
+		_push_uv(r, g, 0.0, 0.0)
+		_push_uv(r, g, f32(g.w), 0.0)
+		_push_uv(r, g, f32(g.w), f32(g.h))
+		whole_w = f32(g.whole_w)
+		whole_h = f32(g.whole_h)
+		off_x = f32(g.off_x)
+		off_y = f32(g.off_y)
+		w = f32(g.w)
+		h = f32(g.h)
+	}
+	let k = wide/max(whole_w, 0.000001)*scale_x
+	let l = high/max(whole_h, 0.000001)*scale_y
+	let x1 = -wide/2.0*scale_x+off_x*k
+	let y1 = -high/2.0*scale_y+off_y*l
+	let x2 = x1+w*k
+	let y2 = y1+h*l
+	let a = _number(v, "rotation", 0.0)*_PI/180.0
+	let c = math.cos(a)
+	let s = math.sin(a)
+	let x = _number(v, "x", 0.0)*r.scale
+	let y = _number(v, "y", 0.0)*r.scale
+	r.d.rows.parts[p].points = len(r.d.rows.numbers)
+	r.d.rows.parts[p].numbers = 8
+	r.d.rows.parts[p].corners = 4
+	for i in 0..4 {
+		let px = i<2 ? x1 : x2
+		let py = i==0||i==3 ? y1 : y2
+		push(r.d.rows.numbers, px*c-py*s+x)
+		push(r.d.rows.numbers, px*s+py*c+y)
+	}
+	r.d.rows.parts[p].triangles = len(r.d.rows.lists)
+	r.d.rows.parts[p].triangle_count = 6
+	for i in [0, 1, 2, 2, 3, 0] { push(r.d.rows.lists, i) }
+}
+
+const _PI: f32 = 3.14159265358979
+
+// The points of a part. A list that is longer than its corners need has weights.
+fn _points(r: _Reading, p, corners: int, list: json.Value, name: str) -> ! {
+	let v: [f32] = []
+	for x in json.items(list) { push(v, js.small(x, 0.0)) }
+	let at = len(r.d.rows.numbers)
+	let weighted = len(v)>corners*2
+	var moved = 0
+	if weighted {
+		var i = 0
+		var seen = 0
+		while i<len(v) {
+			let start = len(r.d.rows.numbers)
+			let n = js.integer(f64(v[i]))
+			push(r.d.rows.numbers, v[i])
+			i += 1
+			for k in 0..n {
+				if i+3>=len(v) { fail($"spine: '{name}': the weights end too early") }
+				if !(v[i]>=0.0&&v[i]<f32(len(r.d.rows.bones))) { fail($"spine: '{name}': a weight of an unknown bone") }
+				push(r.d.rows.numbers, v[i])
+				push(r.d.rows.numbers, v[i+1]*r.scale)
+				push(r.d.rows.numbers, v[i+2]*r.scale)
+				push(r.d.rows.numbers, v[i+3])
+				i += 4
+			}
+			moved += 2*max(n, 0)
+			seen += 1
+		}
+		if seen<corners { fail($"spine: '{name}': fewer points than corners") }
+	} else {
+		if len(v)<corners*2 { fail($"spine: '{name}': fewer points than corners") }
+		for x in v { push(r.d.rows.numbers, x*r.scale) }
+		moved = len(v)
+	}
+	r.d.rows.parts[p].points = at
+	r.d.rows.parts[p].numbers = len(r.d.rows.numbers)-at
+	r.d.rows.parts[p].corners = corners
+	r.d.rows.parts[p].weighted = int(weighted)
+	r.d.rows.parts[p].moved = moved
+}
+
+// The places on the page of a mesh, whose own are over the picture as it was before it was trimmed.
+fn _mesh_uv(r: _Reading, p: int, own: [f32]) {
+	let at = _region(r, r.paths[p])
+	if at<0 { return }
+	let g = r.regions[at]
+	r.d.rows.parts[p].page = g.page
+	r.d.rows.parts[p].uv = len(r.d.rows.numbers)
+	for i in 0..len(own)/2 {
+		_push_uv(r, g, own[2*i]*f32(g.whole_w)-f32(g.off_x), own[2*i+1]*f32(g.whole_h)-f32(g.whole_h-g.h-g.off_y))
+	}
+}
+
+fn _part(r: _Reading, v: json.Value, name: str, slot: int, uvs: {int: [f32]}) -> int! {
+	let p = len(r.d.rows.parts)
+	let c = _colour(_text(v, "color", ""))
+	let shown = _text(v, "name", name)
+	push(r.d.rows.parts, RigPart { kind: OTHER, page: -1, points: 0, numbers: 0, corners: 0, weighted: 0, uv: 0, triangles: 0, triangle_count: 0, like: p, moved: 0, last_slot: -1, closed: 0, even: 1, lengths: 0, length_count: 0, r: c.r, g: c.g, b: c.b, a: c.a })
+	push(r.part_names, shown)
+	push(r.paths, _text(v, "path", shown))
+	match _text(v, "type", "region") {
+		"region" => {
+			r.d.rows.parts[p].kind = PICTURE
+			_picture(r, p, v)
+		}
+		"mesh" => {
+			r.d.rows.parts[p].kind = MESH
+			let own: [f32] = []
+			for x in json.items(v["uvs"]) { push(own, js.small(x, 0.0)) }
+			uvs[p] = own
+			_points(r, p, len(own)/2, v["vertices"], name)?
+			r.d.rows.parts[p].triangles = len(r.d.rows.lists)
+			for x in json.items(v["triangles"]) {
+				let corner = js.whole(x, 0)
+				if corner<0||corner>=len(own)/2 { fail($"spine: mesh '{name}': triangle index out of range") }
+				push(r.d.rows.lists, corner)
+			}
+			r.d.rows.parts[p].triangle_count = len(r.d.rows.lists)-r.d.rows.parts[p].triangles
+			_mesh_uv(r, p, own)
+		}
+		"linkedmesh" => {
+			r.d.rows.parts[p].kind = MESH
+			push(r.linked, _Linked { part: p, slot, skin: _text(v, "skin", "default"), parent: _text(v, "parent", ""), name: shown, inherits: _yes(v["deform"], true) })
+		}
+		"clipping" => {
+			r.d.rows.parts[p].kind = CLIPPING
+			_points(r, p, max(0, js.whole(v["vertexCount"], 0)), v["vertices"], name)?
+			let end = _text(v, "end", "")
+			if end!="" { r.d.rows.parts[p].last_slot = _named(r, r.d.slot_names, end) }
+		}
+		"path" => {
+			r.d.rows.parts[p].kind = PATH
+			_points(r, p, max(0, js.whole(v["vertexCount"], 0)), v["vertices"], name)?
+			r.d.rows.parts[p].closed = int(_yes(v["closed"], false))
+			r.d.rows.parts[p].even = int(_yes(v["constantSpeed"], true))
+			r.d.rows.parts[p].lengths = _push_numbers(r, v["lengths"], r.scale)
+			r.d.rows.parts[p].length_count = len(r.d.rows.numbers)-r.d.rows.parts[p].lengths
+		}
+		_ => {}
+	}
+	return p
+}
+
+fn _in_skin(r: _Reading, skin: str, slot: int, name: str) -> int {
+	if !has(r.ids, name)||!has(r.ids, skin) { return -1 }
+	for e in r.entries {
+		if r.d.rows.skins[e.skin].name==r.ids[skin]&&e.slot==slot&&e.name==r.ids[name] { return e.part }
+	}
+	return -1
+}
+
+fn _no_skin(name: int) -> RigSkin {
+	return RigSkin { name, bones: 0, bone_count: 0, iks: 0, ik_count: 0, follows: 0, follow_count: 0, paths: 0, path_count: 0, slots: 0 }
+}
+
+struct _Needs { bones, iks, follows, paths: [int] }
+
+fn _constraints(r: _Reading, v: json.Value, names: [int], out: [int]) {
+	for x in json.items(v) {
+		if !has(r.ids, js.text(x, "")) { continue }
+		for i in 0..len(names) {
+			if names[i]==r.ids[js.text(x, "")] { push(out, i) }
+		}
+	}
+}
+
+fn _skin(r: _Reading, name: str, v: json.Value, needs: [_Needs], uvs: {int: [f32]}, iks, follows, paths: [int]) -> ! {
+	var s = -1
+	for i in 0..len(r.d.rows.skins) {
+		if s<0&&r.d.rows.skins[i].name==_id(r, name) { s = i }
+	}
+	if s<0 {
+		s = len(r.d.rows.skins)
+		push(r.d.rows.skins, _no_skin(_id(r, name)))
+		push(needs, _Needs { bones: [], iks: [], follows: [], paths: [] })
+	}
+	for b in json.items(v["bones"]) { push(needs[s].bones, _bone(r, js.text(b, ""), "skin")?) }
+	_constraints(r, v["ik"], iks, needs[s].iks)
+	_constraints(r, v["transform"], follows, needs[s].follows)
+	_constraints(r, v["path"], paths, needs[s].paths)
+	for pair in _pairs(js.has_key(v, "attachments") ? v["attachments"] : v) {
+		let slot_name = pair.name
+		let list = pair.value
+		if !js.has_key(v, "attachments")&&!js.is_object(list) { continue }
+		let slot = _slot(r, slot_name, "skin")?
+		for pair in _pairs(list) {
+			let shown = pair.name
+			let x = pair.value
+			let part = _part(r, x, shown, slot, uvs)?
+			let id = _id(r, shown)
+			var known = false
+			for e in r.entries {
+				if e.skin==s&&e.slot==slot&&e.name==id {
+					e.part = part
+					known = true
+				}
+			}
+			if !known { push(r.entries, _Entry { skin: s, slot, name: id, part }) }
+		}
+	}
+}
+
+fn _list(r: _Reading, all: [int]) -> int {
+	let at = len(r.d.rows.lists)
+	for x in all { push(r.d.rows.lists, x) }
+	return at
+}
+
+fn _skins(r: _Reading, v: json.Value, iks, follows, paths: [int]) -> ! {
+	let needs = [_Needs { bones: [], iks: [], follows: [], paths: [] }]
+	let uvs: {int: [f32]} = {}
+	push(r.d.rows.skins, _no_skin(_id(r, "default")))
+	if js.is_array(v) {
+		for s in json.items(v) { _skin(r, _text(s, "name", "default"), s, needs, uvs, iks, follows, paths)? }
+	} else {
+		for pair in _pairs(v) {
+			let name = pair.name
+			let s = pair.value
+			_skin(r, name, s, needs, uvs, iks, follows, paths)?
+		} // as before 4.0
+	}
+	for l in r.linked {
+		let from = _in_skin(r, l.skin, l.slot, l.parent)
+		if from<0||r.d.rows.parts[from].kind!=MESH {
+			_warn(r, $"linked mesh '{l.name}': parent '{l.parent}' not found")
+			continue
+		}
+		let parent = r.d.rows.parts[from]
+		let p = l.part
+		r.d.rows.parts[p].points = parent.points
+		r.d.rows.parts[p].numbers = parent.numbers
+		r.d.rows.parts[p].corners = parent.corners
+		r.d.rows.parts[p].weighted = parent.weighted
+		r.d.rows.parts[p].moved = parent.moved
+		r.d.rows.parts[p].triangles = parent.triangles
+		r.d.rows.parts[p].triangle_count = parent.triangle_count
+		if l.inherits { r.d.rows.parts[p].like = parent.like }
+		uvs[p] = has(uvs, from) ? uvs[from] : []
+		_mesh_uv(r, p, uvs[p])
+	}
+	for s in 0..len(r.d.rows.skins) {
+		r.d.rows.skins[s].bones = _list(r, needs[s].bones)
+		r.d.rows.skins[s].bone_count = len(needs[s].bones)
+		r.d.rows.skins[s].iks = _list(r, needs[s].iks)
+		r.d.rows.skins[s].ik_count = len(needs[s].iks)
+		r.d.rows.skins[s].follows = _list(r, needs[s].follows)
+		r.d.rows.skins[s].follow_count = len(needs[s].follows)
+		r.d.rows.skins[s].paths = _list(r, needs[s].paths)
+		r.d.rows.skins[s].path_count = len(needs[s].paths)
+	}
+	// The pairs of name and part, slot by slot.
+	let by_slot: [[int]] = []
+	for i in 0..len(r.d.rows.skins)*len(r.d.rows.slots) { push(by_slot, []) }
+	for e in r.entries {
+		push(by_slot[e.skin*len(r.d.rows.slots)+e.slot], e.name)
+		push(by_slot[e.skin*len(r.d.rows.slots)+e.slot], e.part)
+		r.d.rows.slots[e.slot].room = max(r.d.rows.slots[e.slot].room, r.d.rows.parts[e.part].moved)
+	}
+	for s in 0..len(r.d.rows.skins) {
+		let starts: [int] = []
+		for i in 0..len(r.d.rows.slots) { push(starts, _list(r, by_slot[s*len(r.d.rows.slots)+i])) }
+		push(starts, len(r.d.rows.lists))
+		r.d.rows.skins[s].slots = _list(r, starts)
+	}
+	for i in 0..len(r.d.rows.slots) {
+		r.d.rows.slots[i].moved = r.d.moved
+		r.d.moved += r.d.rows.slots[i].room
+	}
+}
+
+// ---- tracks
+
+fn _line(kind, target, channels: int) -> RigLine {
+	return RigLine { kind, target, channels, times: 0, count: 0, values: 0, curves: 0, more: 0, part: -1, size: 0 }
+}
+
+// Adds a track. `read` gives a value of a key; `times` and `added` change the values of its control points: each times `times`, and for
+// `added` with the number of its key added.
+fn _track(r: _Reading, keys: json.Value, start: RigLine, times: f32, added: bool, read: fn(json.Value, int) -> f32) {
+	var l = start
+	let moments: [f32] = []
+	let values: [f32] = []
+	let curves: [int] = []
+	for key in json.items(keys) {
+		for i in 0..l.channels { push(values, read(key, i)) }
+		let c = key["curve"]
+		var curve = STRAIGHT
+		if js.text(c, "")=="stepped" { curve = STEP } else if js.is_array(c)&&js.count(c)>=4 {
+			curve = len(r.d.rows.numbers)
+			for i in 0..l.channels*4 {
+				var x: f32 = 0.0
+				if i<js.count(c) {
+					x = js.small(json.at(c, i), 0.0)
+					if i%2==1 { x = x*times+(added ? f32(len(moments)) : 0.0) }
+				} else { x = r.d.rows.numbers[len(r.d.rows.numbers)-4] } // of fewer channels: the last one again
+				push(r.d.rows.numbers, x)
+			}
+		}
+		push(curves, curve)
+		push(moments, _number(key, "time", 0.0))
+	}
+	l.count = len(moments)
+	l.times = len(r.d.rows.numbers)
+	for x in moments { push(r.d.rows.numbers, x) }
+	l.values = len(r.d.rows.numbers)
+	for x in values { push(r.d.rows.numbers, x) }
+	l.curves = _list(r, curves)
+	_push_line(r, l)
+}
+
+fn _push_line(r: _Reading, l: RigLine) {
+	push(r.d.rows.lines, l)
+	let m = len(r.d.rows.motions)-1
+	if l.count>0 { r.d.rows.motions[m].duration = max(r.d.rows.motions[m].duration, r.d.rows.numbers[l.times+l.count-1]) }
+}
+
+fn _bone_track(r: _Reading, bone: int, name: str, keys: json.Value) {
+	let kind = match name {
+		"rotate" => ROTATE
+		"translate" => PLACE
+		"translatex" => PLACE_X
+		"translatey" => PLACE_Y
+		"scale" => SCALE
+		"scalex" => SCALE_X
+		"scaley" => SCALE_Y
+		"shear" => SHEAR
+		"shearx" => SHEAR_X
+		"sheary" => SHEAR_Y
+		_ => -1
+	}
+	if kind<0 {
+		_warn(r, $"unknown bone timeline '{name}'")
+		return
+	}
+	let other: f32 = kind>=SCALE&&kind<=SCALE_Y ? 1.0 : 0.0
+	let times: f32 = kind>=PLACE&&kind<=PLACE_Y ? r.scale : 1.0
+	let two = kind==PLACE||kind==SCALE||kind==SHEAR
+	// "angle" as before 4.0
+	_track(r, keys, _line(kind, bone, two ? 2 : 1), times, false, (k, i) => (two ? _number(k, i==0 ? "x" : "y", other) : _number(k, "value", _number(k, "angle", other)))*times)
+}
+
+fn _slot_track(r: _Reading, slot: int, name: str, keys: json.Value) {
+	if name=="attachment" {
+		var l = _line(SHOWN, slot, 1)
+		l.times = len(r.d.rows.numbers)
+		for k in json.items(keys) { push(r.d.rows.numbers, _number(k, "time", 0.0)) }
+		l.values = len(r.d.rows.lists)
+		for k in json.items(keys) {
+			let shown = _text(k, "name", "")
+			push(r.d.rows.lists, shown=="" ? -1 : _id(r, shown))
+		}
+		l.count = js.count(keys)
+		_push_line(r, l)
+		return
+	}
+	let which = name=="rgb2"||name=="rgba2"||name=="twoColor" ? "light" : "color"
+	match name {
+		"alpha" => _track(r, keys, _line(ALPHA, slot, 1), 1.0, false, (k, i) => _number(k, "value", 1.0))
+		"rgb"|"rgb2" => _track(r, keys, _line(RGB, slot, 3), 1.0, false, (k, i) => _channel(_text(k, which, ""), i))
+		"rgba"|"rgba2"|"color"|"twoColor" => _track(r, keys, _line(RGBA, slot, 4), 1.0, false, (k, i) => _channel(_text(k, which, ""), i))
+		_ => _warn(r, $"unknown slot timeline '{name}'")
+	}
+}
+
+fn _constraint(r: _Reading, names: [int], name, motion, what: str) -> int! {
+	let i = _named(r, names, name)
+	if i<0 { fail($"spine: animation '{motion}': unknown {what} constraint '{name}'") }
+	return i
+}
+
+fn _mix_y(k: json.Value, y: bool, x: f32) -> f32 = y ? _number(k, "mixY", x) : x
+
+fn _path_track(r: _Reading, path: int, name: str, keys: json.Value) {
+	let at_scale: f32 = r.d.rows.paths[path].fixed!=0 ? r.scale : 1.0
+	let apart: f32 = r.d.rows.paths[path].spaces<=FIXED ? r.scale : 1.0
+	match name {
+		"position" => _track(r, keys, _line(PATH_POSITION, path, 1), 1.0, false, (k, i) => _number(k, "value", _number(k, "position", 0.0))*at_scale)
+		"spacing" => _track(r, keys, _line(PATH_SPACING, path, 1), 1.0, false, (k, i) => _number(k, "value", _number(k, "spacing", 0.0))*apart)
+		"mix" => _track(r, keys, _line(PATH_MIX, path, 3), 1.0, false, (k, i) => i==0 ? _number(k, "mixRotate", _number(k, "rotateMix", 1.0)) : _mix_y(k, i==2, _number(k, "mixX", _number(k, "translateMix", 1.0))))
+		_ => _warn(r, $"unknown path timeline '{name}'")
+	}
+}
+
+fn _follow_value(k: json.Value, i: int) -> f32 {
+	return match i {
+		0 => _number(k, "mixRotate", 1.0)
+		1 => _number(k, "mixX", 1.0)
+		2 => _number(k, "mixY", _number(k, "mixX", 1.0))
+		3 => _number(k, "mixScaleX", 1.0)
+		4 => _number(k, "mixScaleY", _number(k, "mixScaleX", 1.0))
+		_ => _number(k, "mixShearY", 1.0)
+	}
+}
+
+fn _next(n: [int]) -> f32 {
+	n[0] += 1
+	return f32(n[0])
+}
+
+// Moved points: for each key all of them, without weights with those of the setup added. The value of the track goes from key to key by one.
+fn _moved_track(r: _Reading, skin, slot_name, name: str, keys: json.Value) -> ! {
+	let slot = _slot(r, slot_name, "deform")?
+	let p = _in_skin(r, skin, slot, name)
+	if p<0||r.d.rows.parts[p].kind==PICTURE||r.d.rows.parts[p].kind==OTHER {
+		_warn(r, $"deform: no mesh '{name}'")
+		return
+	}
+	let part = r.d.rows.parts[p]
+	var l = _line(MOVED, slot, 1)
+	l.part = part.like
+	l.size = part.moved
+	l.more = len(r.d.rows.numbers)
+	for k in json.items(keys) {
+		let from = max(0, js.whole(k["offset"], 0))
+		let list = json.items(k["vertices"])
+		for i in 0..part.moved {
+			var x: f32 = i>=from&&i-from<len(list) ? js.small(list[i-from], 0.0)*r.scale : 0.0
+			if part.weighted==0 { x = len(list)>0 ? x+r.d.rows.numbers[part.points+i] : r.d.rows.numbers[part.points+i] }
+			push(r.d.rows.numbers, x)
+		}
+	}
+	let n = [-1]
+	_track(r, keys, l, 1.0, true, (k, i) => _next(n))
+}
+
+fn _order(r: _Reading, moves: json.Value) -> int! {
+	let n = len(r.d.rows.slots)
+	let order = array(n, -1)
+	let rest: [int] = []
+	var next = 0
+	for o in json.items(moves) {
+		let slot = _slot(r, _text(o, "slot", ""), "draw order")?
+		while next!=slot&&next<n {
+			push(rest, next)
+			next += 1
+		}
+		let to = f64(next)+js.number(o["offset"], 0.0)
+		if !(to>=0.0&&to<f64(n))||next>=n { fail("spine: draw order offset out of range") }
+		order[int(to)] = next
+		next += 1
+	}
+	while next<n {
+		push(rest, next)
+		next += 1
+	}
+	var left = len(rest)
+	for k in 0..n {
+		let i = n-1-k
+		if order[i]>=0 { continue }
+		if left==0 { fail("spine: draw order: two slots at one place") }
+		left -= 1
+		order[i] = rest[left]
+	}
+	return _list(r, order)
+}
+
+fn _motion(r: _Reading, name: str, v: json.Value, ik_names, follow_names, path_names, event_names: [int]) -> ! {
+	let first = len(r.d.rows.lines)
+	let m = len(r.d.rows.motions)
+	push(r.d.rows.motions, RigMotion { name: _id(r, name), lines: first, line_count: 0, keys: len(r.d.rows.keys), key_count: 0, duration: 0.0 })
+	for pair in _pairs(v["bones"]) {
+		let bone_name = pair.name
+		let tracks = pair.value
+		let bone = _bone(r, bone_name, "animation")?
+		for pair in _pairs(tracks) {
+			let what = pair.name
+			let keys = pair.value
+			_bone_track(r, bone, what, keys)
+		}
+	}
+	for pair in _pairs(v["slots"]) {
+		let slot_name = pair.name
+		let tracks = pair.value
+		let slot = _slot(r, slot_name, "animation")?
+		for pair in _pairs(tracks) {
+			let what = pair.name
+			let keys = pair.value
+			_slot_track(r, slot, what, keys)
+		}
+	}
+	for pair in _pairs(v["ik"]) {
+		let who = pair.name
+		let keys = pair.value
+		var l = _line(IK, _constraint(r, ik_names, who, name, "IK")?, 2)
+		l.more = len(r.d.rows.lists)
+		for k in json.items(keys) {
+			push(r.d.rows.lists, _yes(k["bendPositive"], true) ? 1 : -1)
+			push(r.d.rows.lists, int(_yes(k["compress"], false)))
+			push(r.d.rows.lists, int(_yes(k["stretch"], false)))
+		}
+		_track(r, keys, l, 1.0, false, (k, i) => i==0 ? _number(k, "mix", 1.0) : _number(k, "softness", 0.0)*r.scale)
+	}
+	for pair in _pairs(v["transform"]) {
+		let who = pair.name
+		let keys = pair.value
+		_track(r, keys, _line(FOLLOW, _constraint(r, follow_names, who, name, "transform")?, 6), 1.0, false, _follow_value)
+	}
+	for pair in _pairs(v["path"]) {
+		let who = pair.name
+		let tracks = pair.value
+		let path = _constraint(r, path_names, who, name, "path")?
+		for pair in _pairs(tracks) {
+			let what = pair.name
+			let keys = pair.value
+			_path_track(r, path, what, keys)
+		}
+	}
+	for pair in _pairs(v["deform"]) {
+		let skin = pair.name
+		let slots = pair.value
+		for pair in _pairs(slots) {
+			let slot_name = pair.name
+			let parts = pair.value
+			for pair in _pairs(parts) {
+				let part = pair.name
+				let keys = pair.value
+				_moved_track(r, skin, slot_name, part, keys)?
+			}
+		}
+	}
+	for pair in _pairs(v["attachments"]) { // as in 4.1
+		let skin = pair.name
+		let slots = pair.value
+		for pair in _pairs(slots) {
+			let slot_name = pair.name
+			let parts = pair.value
+			for pair in _pairs(parts) {
+				let part = pair.name
+				let tracks = pair.value
+				if js.has_key(tracks, "deform") { _moved_track(r, skin, slot_name, part, tracks["deform"])? }
+				if js.has_key(tracks, "sequence") { _warn(r, "sequence timelines are ignored") }
+			}
+		}
+	}
+	let orders = js.has_key(v, "drawOrder") ? v["drawOrder"] : v["draworder"]
+	if js.count(orders)>0 {
+		var l = _line(ORDER, 0, 1)
+		l.times = len(r.d.rows.numbers)
+		let starts: [int] = []
+		for k in json.items(orders) {
+			push(r.d.rows.numbers, _number(k, "time", 0.0))
+			if js.has_key(k, "offsets") { push(starts, _order(r, k["offsets"])?) } else { push(starts, -1) }
+		}
+		l.count = len(starts)
+		l.values = _list(r, starts)
+		_push_line(r, l)
+	}
+	for k in json.items(v["events"]) {
+		let who = _text(k, "name", "")
+		let e = _named(r, event_names, who)
+		if e<0 { fail($"spine: animation '{name}': unknown event '{who}'") }
+		let event = r.d.events[e]
+		let time = _number(k, "time", 0.0)
+		push(r.d.rows.keys, RigKey { event: e, whole: js.whole(k["int"], event.whole), text: js.has_key(k, "string") ? _id(r, _text(k, "string", "")) : event.text, time, value: _number(k, "float", event.value) })
+		r.d.rows.motions[m].duration = max(r.d.rows.motions[m].duration, time)
+	}
+	r.d.rows.motions[m].line_count = len(r.d.rows.lines)-first
+	r.d.rows.motions[m].key_count = len(r.d.rows.keys)-r.d.rows.motions[m].keys
+	let sorted = r.d.rows.lines[first..len(r.d.rows.lines)]
+	sort_by(sorted, l => l.kind<RGBA ? 0 : l.kind<=ALPHA ? 1 : l.kind) // those of a kind in the order of the file
+	for i in 0..len(sorted) { r.d.rows.lines[first+i] = sorted[i] }
+}
+
+// ---- the whole
+
+fn _bones(r: _Reading, v: json.Value) -> ! {
+	for b in json.items(v) {
+		let name = _text(b, "name", "")
+		var parent = -1
+		if js.has_key(b, "parent") { parent = _bone(r, _text(b, "parent", ""), "bone")? } else if len(r.d.rows.bones)>0 { fail($"spine: bone '{name}' has no parent") }
+		let mode = match _text(b, "transform", _text(b, "inheritRotation", "")=="false" ? "noRotationOrReflection" : "normal") {
+			"onlyTranslation" => ONLY_PLACE
+			"noRotationOrReflection" => NO_ROTATION
+			"noScale" => NO_SCALE
+			"noScaleOrReflection" => NO_SCALE_OR_FLIP
+			_ => WHOLE
+		}
+		push(r.d.bone_names, _id(r, name))
+		push(r.d.rows.bones, RigBone {
+			parent, mode, needs_skin: int(_yes(b["skin"], false)), children: 0, child_count: 0
+			length: _number(b, "length", 0.0)*r.scale, x: _number(b, "x", 0.0)*r.scale, y: _number(b, "y", 0.0)*r.scale, rotation: _number(b, "rotation", 0.0)
+			scale_x: _number(b, "scaleX", 1.0), scale_y: _number(b, "scaleY", 1.0), shear_x: _number(b, "shearX", 0.0), shear_y: _number(b, "shearY", 0.0)
+		})
+	}
+	if len(r.d.rows.bones)==0 { fail("spine: skeleton has no bones") }
+	for i in 0..len(r.d.rows.bones) {
+		r.d.rows.bones[i].children = len(r.d.rows.lists)
+		for c in i+1..len(r.d.rows.bones) {
+			if r.d.rows.bones[c].parent==i { push(r.d.rows.lists, c) }
+		}
+		r.d.rows.bones[i].child_count = len(r.d.rows.lists)-r.d.rows.bones[i].children
+	}
+}
+
+fn _bone_list(r: _Reading, v: json.Value, what: str) -> [int]! {
+	let out: [int] = []
+	for b in json.items(v) { push(out, _bone(r, js.text(b, ""), what)?) }
+	return out
+}
+
+fn _follow(r: _Reading, v: json.Value) -> RigFollow! {
+	let bones = _bone_list(r, v["bones"], "transform")?
+	let mix_x = _number(v, "mixX", _number(v, "translateMix", 1.0))
+	let mix_scale_x = _number(v, "mixScaleX", _number(v, "scaleMix", 1.0))
+	return RigFollow {
+		bones: _list(r, bones), count: len(bones), target: _bone(r, _text(v, "target", ""), "transform")?
+		relative: int(_yes(v["relative"], false)), needs_skin: int(_yes(v["skin"], false))
+		rotation: _number(v, "rotation", 0.0), x: _number(v, "x", 0.0)*r.scale, y: _number(v, "y", 0.0)*r.scale
+		scale_x: _number(v, "scaleX", 0.0), scale_y: _number(v, "scaleY", 0.0), shear_y: _number(v, "shearY", 0.0)
+		mix_rotation: _number(v, "mixRotate", _number(v, "rotateMix", 1.0)), mix_x, mix_y: _number(v, "mixY", mix_x)
+		mix_scale_x, mix_scale_y: _number(v, "mixScaleY", mix_scale_x), mix_shear_y: _number(v, "mixShearY", _number(v, "shearMix", 1.0))
+	}
+}
+
+fn _path(r: _Reading, v: json.Value) -> RigPath! {
+	let bones = _bone_list(r, v["bones"], "path")?
+	let fixed = _text(v, "positionMode", "percent")=="fixed"
+	let spaces = match _text(v, "spacingMode", "length") {
+		"fixed" => FIXED
+		"percent" => PERCENT
+		"proportional" => PROPORTIONAL
+		_ => LENGTH
+	}
+	let turns = match _text(v, "rotateMode", "tangent") {
+		"chain" => CHAIN
+		"chainScale" => CHAIN_SCALE
+		_ => TANGENT
+	}
+	let mix_x = _number(v, "mixX", _number(v, "translateMix", 1.0))
+	return RigPath {
+		bones: _list(r, bones), count: len(bones), slot: _slot(r, _text(v, "target", ""), "path")?, fixed: int(fixed), spaces, turns, needs_skin: int(_yes(v["skin"], false))
+		rotation: _number(v, "rotation", 0.0), position: _number(v, "position", 0.0)*(fixed ? r.scale : 1.0), spacing: _number(v, "spacing", 0.0)*(spaces<=FIXED ? r.scale : 1.0)
+		mix_rotation: _number(v, "mixRotate", _number(v, "rotateMix", 1.0)), mix_x, mix_y: _number(v, "mixY", mix_x)
+	}
+}
+
+value struct _Step { order, step: int }
+
+// `scale`: times every length.
+fn read(text, atlas: str, scale: f32) -> Rig! {
+	let rows = Rows { bones: [], slots: [], iks: [], follows: [], paths: [], steps: [], skins: [], parts: [], motions: [], lines: [], keys: [], numbers: [], lists: [] }
+	let d = Rig { rows, events: [], pages: [], bone_names: [], slot_names: [], names: [], warnings: [], version: "", x: 0.0, y: 0.0, width: 0.0, height: 0.0, moved: 0 }
+	let r = _Reading { d, ids: {}, regions: [], part_names: [], paths: [], entries: [], linked: [], scale }
+	_atlas(r, atlas)?
+	let root = match json.parse(text) {
+		ok(v) => v
+		err(e) => fail($"spine: bad JSON: {e}")
+	}
+	let head = root["skeleton"]
+	d.version = _text(head, "spine", "")
+	if d.version!=""&&d.version[0]<52 { _warn(r, $"skeleton exported by Spine {d.version}: curves are read as 4.x (re-export from Spine 4)") }
+	d.x = _number(head, "x", 0.0)
+	d.y = _number(head, "y", 0.0)
+	d.width = _number(head, "width", 0.0)
+	d.height = _number(head, "height", 0.0)
+	_bones(r, root["bones"])?
+	for s in json.items(root["slots"]) {
+		let c = _colour(_text(s, "color", ""))
+		let shown = _text(s, "attachment", "")
+		let blend = match _text(s, "blend", "normal") {
+			"additive" => 1
+			"multiply" => 2
+			"screen" => 3
+			_ => 0
+		}
+		push(d.rows.slots, RigSlot { bone: _bone(r, _text(s, "bone", ""), "slot")?, blend, shown: shown=="" ? -1 : _id(r, shown), moved: 0, room: 0, r: c.r, g: c.g, b: c.b, a: c.a })
+		push(d.slot_names, _id(r, _text(s, "name", "")))
+	}
+	let steps: [_Step] = []
+	let ik_names: [int] = []
+	for v in json.items(root["ik"]) {
+		let name = _text(v, "name", "")
+		let bones = _bone_list(r, v["bones"], "ik")?
+		if len(bones)<1||len(bones)>2 { fail($"spine: IK '{name}' needs 1 or 2 bones") }
+		push(steps, _Step { order: js.whole(v["order"], 0), step: 3*len(d.rows.iks) })
+		push(ik_names, _id(r, name))
+		push(d.rows.iks, RigIk {
+			bone: bones[0], child: len(bones)==2 ? bones[1] : -1, target: _bone(r, _text(v, "target", ""), "ik")?, bend: _yes(v["bendPositive"], true) ? 1 : -1
+			compress: int(_yes(v["compress"], false)), stretch: int(_yes(v["stretch"], false)), uniform: int(_yes(v["uniform"], false)), needs_skin: int(_yes(v["skin"], false))
+			mix: _number(v, "mix", 1.0), softness: _number(v, "softness", 0.0)*scale
+		})
+	}
+	let follow_names: [int] = []
+	for v in json.items(root["transform"]) {
+		push(steps, _Step { order: js.whole(v["order"], 0), step: 3*len(d.rows.follows)+1 })
+		push(follow_names, _id(r, _text(v, "name", "")))
+		push(d.rows.follows, _follow(r, v)?)
+	}
+	let path_names: [int] = []
+	for v in json.items(root["path"]) {
+		push(steps, _Step { order: js.whole(v["order"], 0), step: 3*len(d.rows.paths)+2 })
+		push(path_names, _id(r, _text(v, "name", "")))
+		push(d.rows.paths, _path(r, v)?)
+	}
+	sort_by(steps, s => s.order)
+	for s in steps { push(d.rows.steps, s.step) }
+	let event_names: [int] = []
+	for pair in _pairs(root["events"]) {
+		let name = pair.name
+		let v = pair.value
+		push(event_names, _id(r, name))
+		push(d.events, RigEvent {
+			name: _id(r, name), text: _id(r, _text(v, "string", "")), audio: _id(r, _text(v, "audio", "")), whole: js.whole(v["int"], 0)
+			value: _number(v, "float", 0.0), volume: _number(v, "volume", 1.0), balance: _number(v, "balance", 0.0)
+		})
+	}
+	_skins(r, root["skins"], ik_names, follow_names, path_names)?
+	for pair in _pairs(root["animations"]) {
+		let name = pair.name
+		let v = pair.value
+		_motion(r, name, v, ik_names, follow_names, path_names, event_names)?
+	}
+	return d
+}

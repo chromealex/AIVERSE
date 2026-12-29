@@ -14,6 +14,7 @@
 //   spine.skin(name, skin)   spine.animations(name) -> {..}   spine.remove(name)
 //   game.on("spine", fn(e))   events: {view, type = "event"|"complete", animation, name, int, float, string}
 #pragma once
+#include <array>
 #include <functional>
 #include <map>
 #include <optional>
@@ -68,7 +69,7 @@ private:
         unsigned rnd = 1;
         bool nextIdle = false;
         bool fitted = false;
-        float bounds[4] = {};
+        std::array<float, 4> bounds{};
     };
     gfx::Device* dev_ = nullptr;
     ui::UiLayer* ui_ = nullptr;
