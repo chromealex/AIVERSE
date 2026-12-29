@@ -1,0 +1,20 @@
+#pragma once
+// The build of a game for one platform: commands, projects and folders. Written in Fledge (platforms.fdg). Texts are UTF-8.
+#include "BuildTools.h"
+
+namespace nemi::fledge {
+
+struct PlatformWork {
+    ToolMachine machine;
+    std::map<std::string, std::string> facts; // of the game and the command line; a yes is "1", an empty text none
+    std::function<void(const std::string&)> say;
+    std::function<int(const std::string&)> run; // a command line of the shell, which writes to the terminal; gives its code
+    // What only the caller can do or knows, see `ask` in platforms.fdg: its name and what it is about. May not throw.
+    std::function<std::string(const std::string& what, const std::string& a, const std::string& b)> ask;
+};
+// `target`: macos, ios, android, web, windows or linux. What goes wrong throws std::runtime_error.
+void buildPlatform(const PlatformWork& work, const std::string& target);
+
+std::string androidNdk(const ToolMachine& m); // the folder of the newest one, or an empty text
+
+} // namespace nemi::fledge
