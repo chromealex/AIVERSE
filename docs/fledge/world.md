@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Voxel block updates](../agent-handoffs/fledge-world-voxel-turns.md) schedule falling blocks and fluids, visit resident chunks for growth and save pending turns in queue order.
+
 [Match numbers](../agent-handoffs/fledge-world-match-real.md) retain their 64 bits across the C++ and Fledge boundary. Navigation uses the numeric mode selected for the build.
 
 [Match checksums by numeric mode](../agent-handoffs/fledge-world-match-numeric-modes.md) cover the heat and liquid fixtures and the terrain distance field in a floating-point save.
