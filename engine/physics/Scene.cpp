@@ -1,7 +1,6 @@
-#include "MeshSweep.h"
 #include <box3d/constants.h>
 #include "Scene.h"
-#include "JointJson.h"
+#include "SceneFile.h"
 #include "Character.h"
 #include <algorithm>
 #include <cmath>
@@ -29,28 +28,8 @@ bool normalizeQuat(b3Quat& q) {
 }
 b3QueryFilter queryFilter(uint64_t mask) { return {kCategoryQuery, mask, 0, nullptr}; }
 
-// JSON helpers in the World loader's style: every error names the body and the key.
 [[noreturn]] void fail(const std::string& msg) { throw JsonError("physics: " + msg); }
 void check(bool ok, const std::string& msg) { if (!ok) fail(msg); }
-float number(const Json& j, const char* key, float fallback, float lo, float hi, const std::string& where) {
-    if (!j.has(key)) return fallback;
-    check(j[key].isNumber(), where + std::string(key) + " must be a number");
-    double v = j[key].toDouble();
-    check(std::isfinite(v) && v >= lo && v <= hi, where + std::string(key) + " out of range [" + std::to_string(lo) + ", " + std::to_string(hi) + "]");
-    return float(v);
-}
-b3Vec3 vec(const Json& j, b3Vec3 fallback, float limit, const std::string& what) {
-    if (j.isNull()) return fallback;
-    check(j.isArray() && j.size() == 3, what + " must be an array of three numbers");
-    float out[3];
-    for (int i = 0; i < 3; ++i) {
-        check(j[size_t(i)].isNumber(), what + " must be numeric");
-        double x = j[size_t(i)].toDouble();
-        check(std::isfinite(x) && std::abs(x) <= limit, what + " out of range");
-        out[i] = float(x);
-    }
-    return {out[0], out[1], out[2]};
-}
 }
 
 Scene::Scene(const SceneConfig& config) {
@@ -76,17 +55,9 @@ Scene::~Scene() {
 }
 
 SceneConfig Scene::config(const Json& scene, int workers) {
-    check(scene.isObject(), "scene must be an object");
-    SceneConfig c;
-    float rate = number(scene, "tickRate", 60, 10, 240, ""), steps = number(scene, "substeps", 4, 1, 16, "");
-    check(rate == std::floor(rate) && steps == std::floor(steps), "tickRate and substeps must be integers");
-    c.tickRate = int(rate);
-    c.substeps = int(steps);
-    c.gravity = vec(scene["gravity"], {0, -9.81f, 0}, 1000, "gravity");
+    const auto rules = SceneFile(scene, false).rules();
     check(workers >= 1 && workers <= 8, "workers must be 1..8");
-    c.workers = workers;
-    if (scene.has("maxBodies")) c.maxBodies = uint32_t(number(scene, "maxBodies", 16384, 1, 65535, ""));
-    return c;
+    return {rules.gravity, rules.tickRate, rules.substeps, workers, uint32_t(rules.maxBodies)};
 }
 
 std::unique_ptr<Scene> Scene::fromJson(const Json& scene, Load load, int workers) {
@@ -96,102 +67,68 @@ std::unique_ptr<Scene> Scene::fromJson(const Json& scene, Load load, int workers
 }
 
 void Scene::load(const Json& scene, Load load) {
-    check(scene.isObject(), "scene must be an object");
-    const auto& bodies = scene["bodies"];
-    check(bodies.isNull() || (bodies.isArray() && bodies.size() <= maxBodies_), "bodies must be an array of at most maxBodies objects");
+    const SceneFile file(scene, false);
+    std::vector<std::string> known;
+    for (const auto& n : names_) known.push_back(n.first);
+    auto bodies = file.bodies(known, maxBodies_, load == Load::StaticOnly);
     std::vector<BodyHandle> created;
     std::vector<std::pair<Entity, b3JointId>> connected;
     try {
-        for (size_t i = 0; i < bodies.size(); ++i) {
-            const auto& j = bodies[i];
-            check(j.isObject(), "bodies[" + std::to_string(i) + "] must be an object");
-            std::string id = j.getStr("id");
-            check(!id.empty(), "bodies[" + std::to_string(i) + "]: id must be a nonempty string");
-            check(!names_.count(id), "body '" + id + "': duplicate id");
-            std::string where = "body '" + id + "': ";
+        for (auto& f : bodies) {
             BodyDesc d;
-            auto mode = j.getStr("motion", "dynamic");
-            check(mode == "static" || mode == "dynamic" || mode == "kinematic", where + "unknown motion '" + mode + "'");
-            d.motion = mode == "static" ? Motion::Static : mode == "dynamic" ? Motion::Dynamic : Motion::Kinematic;
-            if (load == Load::StaticOnly && d.motion != Motion::Static) continue;
-            auto shape = j.getStr("shape", "box");
-            d.position = vec(j["position"], {0, 0, 0}, kMaxCoord, where + "position");
-            d.linearVelocity = vec(j["velocity"], {0, 0, 0}, 500, where + "velocity");
-            d.angularVelocity = vec(j["angularVelocity"], {0, 0, 0}, 100, where + "angularVelocity");
-            d.linearDamping = number(j, "linearDamping", 0.05f, 0, 100, where);
-            d.angularDamping = number(j, "angularDamping", 0.05f, 0, 100, where);
-            d.sleep = j.getBool("sleep", true);
-            d.bullet = j.getBool("bullet", false);
-            d.sensor = j.getBool("sensor", false);
-            d.hitEvents = j.getBool("hitEvents", j.has("sound"));
-            auto axis = vec(j["axis"], {0, 1, 0}, 1, where + "axis");
-            float angle = number(j, "angle", 0, -100, 100, where);
-            float len = std::sqrt(dot(axis, axis));
-            check(len > 0.001f, where + "rotation axis is zero");
-            d.rotation = b3MakeQuatFromAxisAngle(scale(axis, 1 / len), angle);
-            d.density = number(j, "density", 1000, 0.01f, 100000, where);
-            d.friction = number(j, "friction", 0.5f, 0, 2, where);
-            d.restitution = number(j, "restitution", 0, 0, 1, where);
-            if (j.has("userData")) d.userData = uint32_t(number(j, "userData", 0, 0, 4294967040.0f, where));
-            if (shape == "box") {
-                d.shape = ShapeKind::Box;
-                d.size = vec(j["size"], {1, 1, 1}, 10000, where + "size");
-                check(d.size.x >= 0.02f && d.size.y >= 0.02f && d.size.z >= 0.02f, where + "box size must be at least 0.02");
-            } else if (shape == "sphere") {
-                d.shape = ShapeKind::Sphere;
-                d.radius = number(j, "radius", 0.5f, 0.01f, 100, where);
-            } else if (shape == "capsule") {
-                d.shape = ShapeKind::Capsule;
-                d.radius = number(j, "radius", 0.4f, 0.01f, 100, where);
-                d.halfHeight = number(j, "halfHeight", 0.6f, 0.01f, 100, where);
-            } else if (shape == "mesh") {
-                d.shape = ShapeKind::Mesh;
-                d.meshPairs=j.getBool("meshPairs");
-                d.meshCCD=j.getBool("meshCCD");
-                d.meshImpactPolicy=readMeshImpactPolicy(j,"meshImpactPolicy");
-                check(validMeshImpactPolicy(d.meshImpactPolicy),where+"meshImpactPolicy must be hold, stop or continue");
-                d.meshImpactLimit=readMeshImpactLimit(j,"meshImpactLimit");
-                check(d.meshImpactLimit!=0,where+"meshImpactLimit must be an integer from 1 to 256");
-                if(d.motion==Motion::Dynamic){
-                    check(j.has("meshMass")&&j.has("meshInertia"),where+"mesh shape requires static motion or explicit meshMass and meshInertia");
-                    d.meshMass=number(j,"meshMass",0,.001f,1e6f,where);
-                    d.meshInertia=number(j,"meshInertia",0,.001f,1e6f,where);
-                }else check(d.motion==Motion::Static,where+"kinematic triangle mesh unsupported");
-                const auto& v = j["vertices"];
-                const auto& ix = j["indices"];
-                check(v.isArray() && v.size() >= 3 && v.size() <= kMaxMeshVertices, where + "vertices must be an array of 3.." + std::to_string(kMaxMeshVertices) + " points");
-                check(ix.isArray() && ix.size() >= 3 && ix.size() % 3 == 0 && ix.size() <= 3 * kMaxMeshTriangles, where + "indices must hold 3 per triangle");
-                for (size_t k = 0; k < v.size(); ++k) d.vertices.push_back(vec(v[k], {0, 0, 0}, kMaxCoord, where + "vertices[" + std::to_string(k) + "]"));
-                for (size_t k = 0; k < ix.size(); ++k) {
-                    check(ix[k].isNumber(), where + "indices must be integers");
-                    double x = ix[k].toDouble();
-                    check(x == std::floor(x) && x >= 0 && x < double(v.size()), where + "index " + std::to_string(k) + " out of range");
-                    d.indices.push_back(int32_t(x));
-                }
-            } else {
-                fail(where + "unsupported shape '" + shape + "'");
-            }
+            d.motion = Motion(f.motion);
+            d.shape = ShapeKind(f.shape);
+            d.size = f.size;
+            d.radius = f.radius;
+            d.halfHeight = f.half;
+            d.vertices = std::move(f.points);
+            d.indices = std::move(f.corners);
+            d.position = f.place;
+            d.rotation = f.turn();
+            d.linearVelocity = f.speed;
+            d.angularVelocity = f.spin;
+            d.density = f.density;
+            d.friction = f.friction;
+            d.restitution = f.bounce;
+            d.linearDamping = f.slows;
+            d.angularDamping = f.turnsSlower;
+            d.sleep = f.sleeps;
+            d.bullet = f.bullet;
+            d.sensor = f.sensor;
+            d.hitEvents = f.hits;
+            d.userData = uint32_t(f.user);
+            d.meshMass = f.mass;
+            d.meshInertia = f.inertia;
+            d.meshCCD = f.sweeps;
+            d.meshPairs = f.pairs;
+            d.meshImpactLimit = f.limit;
+            d.meshImpactPolicy = MeshImpactPolicy(f.policy);
             BodyHandle h = create(d);
-            check(h != kNoBody, where + (bodyCount() >= maxBodies_ ? "body limit reached" : "rejected by Box3D (degenerate geometry?)"));
+            check(h != kNoBody, "body '" + f.id + "': " + (bodyCount() >= maxBodies_ ? "body limit reached" : "rejected by Box3D (degenerate geometry?)"));
             created.push_back(h);
-            slot(h)->name = id;
-            names_[id] = h;
+            slot(h)->name = f.id;
+            names_[f.id] = h;
         }
-        const auto& joints = scene["joints"];
-        check(joints.isNull() || (joints.isArray() && joints.size() <= 4096), "joints must be an array of at most 4096 objects");
+        const auto held = file.held();
         if (load == Load::All) {
-            for (size_t i = 0; i < joints.size(); ++i) {
-                const auto& j = joints[i];
-                std::string where = "joints[" + std::to_string(i) + "]: ";
-                auto a = native(find(j.getStr("a"))), b = native(find(j.getStr("b")));
-                check(b3Body_IsValid(a) && b3Body_IsValid(b) && !B3_ID_EQUALS(a, b), where + "a and b must name two different bodies");
+            // Joints up to the first one without two bodies: what is wrong before it is told first.
+            std::vector<SceneFile::Ends> ends;
+            for (const auto& [first, second] : held) {
+                const SceneFile::Ends e{native(find(first)), native(find(second))};
+                if (!b3Body_IsValid(e.a) || !b3Body_IsValid(e.b) || B3_ID_EQUALS(e.a, e.b)) break;
+                ends.push_back(e);
+            }
+            const auto rows = file.joints(ends);
+            for (size_t i = 0; i < rows.size(); ++i) {
                 JointInfo info;
-                auto id = createJsonJoint(world(), j, a, b, info, [&](const std::string& m) { fail(where + m); });
+                auto id = createJoint(world(), rows[i], ends[i], info);
+                check(b3Joint_IsValid(id), "joints[" + std::to_string(i) + "]: invalid " + info.kind + " joint");
                 auto e = ecs_.create();
                 connected.emplace_back(e, id);
-                ecs_.add<Joint>(e, entity(handleOf(a)), entity(handleOf(b)));
+                ecs_.add<Joint>(e, entity(handleOf(ends[i].a)), entity(handleOf(ends[i].b)));
                 ecs_.add<JointInfo>(e, std::move(info));
             }
+            check(ends.size() == held.size(), "joints[" + std::to_string(ends.size()) + "]: a and b must name two different bodies");
         }
     } catch (...) {
         // Both endpoints can predate this import.
@@ -526,8 +463,6 @@ MeshImpactPolicy Scene::meshImpactPolicy(BodyHandle h) const{
     auto* s=ecs_.tryGetConst<MeshSweepState>(entity(h));
     return s?s->meshImpactPolicy:MeshImpactPolicy::None;
 }
-
-#include "SceneMeshSweep.inl"
 
 void Scene::step() {
     auto& solver = *ecs_.resource<Box3DBackend>();

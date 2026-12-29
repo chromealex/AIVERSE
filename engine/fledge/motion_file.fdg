@@ -1,0 +1,433 @@
+// Files of guided motion (engine/animation/director/MotionSequence.h): what a character should do when, read, checked and written.
+// GPU-TWIN: exempt — text, once for each file.
+// SIMD: exempt — text, once for each file.
+use data_fields
+use game_data as data
+use game_rows as doc
+use json_tree as jt
+use motion_path
+
+const VERSION = 1
+
+struct Goal {
+	time, weight, x, y, z: f32
+	turn: [f32] // a unit quaternion, or nothing
+	planted: bool // stays there until the next one
+}
+
+struct Track {
+	id, bone, role: str
+	by_root: bool
+	fade: f32
+	goals: [Goal]
+}
+
+struct Turned {
+	bone: str
+	turn, place: [f32] // a place only where the file has one
+}
+
+struct PoseThere {
+	id, clip: str
+	time, hold, clip_time: f32
+	bones: [Turned]
+}
+
+struct Said {
+	text: str
+	start, end: f32
+}
+
+struct Under {
+	clip: str
+	start, offset, speed, weight: f32
+	loop: bool
+}
+
+struct Called {
+	name: str
+	time: f32
+}
+
+// The way of the root. `facing`: 0 along the way, 1 always `yaw`, 2 to `look`.
+struct RootWay {
+	points: [f32] // three numbers for each
+	timing: [f32] // pairs of a time and how far it is
+	look: [f32]
+	smooth, closed: bool
+	facing: int
+	more, yaw: f32
+}
+
+struct File {
+	version: int
+	name, skeleton, profile, provider: str
+	seconds, rate: f32
+	seed: long
+	root: [RootWay] // one or none
+	tracks: [Track]
+	poses: [PoseThere]
+	said: [Said]
+	clips: [Under]
+	called: [Called]
+}
+
+struct Fault { path, what: str }
+
+struct Read {
+	file: File
+	faults: [Fault]
+}
+
+fn _facings() -> [str] = ["path", "fixed", "lookAt"]
+
+// What C++ reads from a value that is no number.
+fn number(d: doc.Doc, at: doc.At, other: f32) -> f32 = doc.kind_of(d, at)==data.NUMBER ? f32(doc.number(d, at)) : other
+
+fn _num(d: doc.Doc, at: doc.At, name: str, other: f32) -> f32 = number(d, doc.value_of(d, at, name), other)
+
+fn _word(d: doc.Doc, at: doc.At, name, other: str) -> str = doc.word(d, doc.value_of(d, at, name), other)
+
+fn _flag(d: doc.Doc, at: doc.At, name: str, other: bool) -> bool = doc.flag(d, doc.value_of(d, at, name), other)
+
+fn _items(d: doc.Doc, at: doc.At, name: str) -> [doc.At] = doc.list_of(d, doc.value_of(d, at, name))
+
+// The numbers of a list of just so many items.
+fn numbers(d: doc.Doc, at: doc.At, many: int) -> [f32] {
+	let items = doc.list_of(d, at)
+	return len(items)==many ? map(items, i => f32(doc.number(d, i))) : []
+}
+
+fn _place(d: doc.Doc, at: doc.At) -> [f32] {
+	let p = numbers(d, at, 3)
+	return len(p)==3 ? p : [0.0, 0.0, 0.0]
+}
+
+fn _whole(d: doc.Doc, at: doc.At, name: str, other: long) -> long! = data_fields.whole_at(d, doc.value_of(d, at, name), other)
+
+fn _root(d: doc.Doc, at: doc.At, faults: [Fault]) -> RootWay {
+	let points: [f32] = []
+	for p in _items(d, at, "path") {
+		for x in _place(d, p) { push(points, x) }
+	}
+	let timing: [f32] = []
+	for k in _items(d, at, "timing") {
+		push(timing, _num(d, k, "t", 0.0))
+		push(timing, _num(d, k, "d", 0.0))
+	}
+	let facing = _word(d, at, "facing", "path")
+	let which = find(_facings(), facing)
+	if which<0 { push(faults, Fault { path: "root.facing", what: "unknown facing mode '"+facing+"'" }) }
+	return RootWay {
+		points
+		timing
+		look: _place(d, doc.value_of(d, at, "lookAt"))
+		smooth: _word(d, at, "interpolation", "catmullRom")!="linear"
+		closed: _flag(d, at, "closed", false)
+		facing: max(which, 0)
+		more: _num(d, at, "yawOffset", 0.0)
+		yaw: _num(d, at, "yaw", 0.0)
+	}
+}
+
+fn _track(d: doc.Doc, at: doc.At) -> Track {
+	let goals: [Goal] = []
+	for k in _items(d, at, "keys") {
+		let p = _place(d, doc.value_of(d, k, "position"))
+		push(goals, Goal {
+			time: _num(d, k, "t", 0.0)
+			weight: _num(d, k, "weight", 1.0)
+			x: p[0]
+			y: p[1]
+			z: p[2]
+			turn: numbers(d, doc.value_of(d, k, "rotation"), 4)
+			planted: _flag(d, k, "contact", false)
+		})
+	}
+	return Track {
+		id: _word(d, at, "id", "")
+		bone: _word(d, at, "bone", "")
+		role: _word(d, at, "role", "")
+		by_root: _word(d, at, "space", "world")=="root"
+		fade: _num(d, at, "fade", 0.2)
+		goals
+	}
+}
+
+fn _pose(d: doc.Doc, at: doc.At) -> PoseThere {
+	let bones: [Turned] = []
+	for b in _items(d, at, "bones") {
+		let turn = numbers(d, doc.value_of(d, b, "rotation"), 4)
+		let place = doc.value_of(d, b, "translation")
+		push(bones, Turned { bone: _word(d, b, "bone", ""), turn: len(turn)==4 ? turn : [0.0, 0.0, 0.0, 1.0], place: place.row<0 ? [] : _place(d, place) })
+	}
+	return PoseThere {
+		id: _word(d, at, "id", "")
+		clip: _word(d, at, "sourceClip", "")
+		time: _num(d, at, "t", 0.0)
+		hold: _num(d, at, "hold", 0.0)
+		clip_time: _num(d, at, "sourceTime", 0.0)
+		bones
+	}
+}
+
+// Only what is wrong with the form of the file gets told here, what is wrong with its values by `check`.
+fn read(d: doc.Doc) -> Read! {
+	let at = doc.At { row: 0 }
+	let faults: [Fault] = []
+	if doc.kind_of(d, at)!=data.OBJECT { push(faults, Fault { path: "", what: "sequence must be a JSON object" }) }
+	let root = doc.value_of(d, at, "root")
+	let version = _whole(d, at, "version", long(VERSION))?
+	let file = File {
+		version: data_fields.narrow(version)
+		name: _word(d, at, "name", "")
+		skeleton: _word(d, at, "skeleton", "")
+		profile: _word(d, at, "profile", "")
+		provider: _word(d, at, "provider", "director.stub")
+		seconds: _num(d, at, "duration", 1.0)
+		rate: _num(d, at, "fps", 30.0)
+		seed: max(0, _whole(d, at, "seed", 0)?)
+		root: doc.kind_of(d, root)==data.OBJECT ? [_root(d, root, faults)] : []
+		tracks: map(_items(d, at, "effectors"), e => _track(d, e))
+		poses: map(_items(d, at, "keyPoses"), p => _pose(d, p))
+		said: map(_items(d, at, "prompts"), p => Said { text: _word(d, p, "text", ""), start: _num(d, p, "start", 0.0), end: _num(d, p, "end", 0.0) })
+		clips: map(_items(d, at, "clips"), c => Under { clip: _word(d, c, "clip", ""), start: _num(d, c, "start", 0.0), offset: _num(d, c, "offset", 0.0), speed: _num(d, c, "speed", 1.0), weight: _num(d, c, "weight", 1.0), loop: _flag(d, c, "loop", true) })
+		called: map(_items(d, at, "notifies"), n => Called { name: _word(d, n, "name", ""), time: _num(d, n, "t", 0.0) })
+	}
+	return Read { file, faults }
+}
+
+fn finite(x: f32) -> bool = x-x==0.0
+
+struct _Check {
+	file: File
+	faults: [Fault]
+	ids: {str: bool}
+}
+
+fn _bad(c: _Check, path, what: str) { push(c.faults, Fault { path, what }) }
+
+fn _within(c: _Check, t: f32) -> bool = finite(t)&&t>=0.0&&t<=c.file.seconds+0.0001
+
+fn _time(c: _Check, path: str, t, last: f32) {
+	if !_within(c, t) { _bad(c, path, "outside the sequence") }
+	if t<=last { _bad(c, path, "times must increase") }
+}
+
+fn _id(c: _Check, path, kind, id: str) {
+	if id=="" {
+		_bad(c, path, "is empty")
+		return
+	}
+	if has(c.ids, kind+id) { _bad(c, path, "duplicate id") }
+	c.ids[kind+id] = true
+}
+
+fn _unit(q: [f32]) -> bool = !(abs(sqrt(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3])-1.0)>0.001)
+
+const MOST_POINTS = 1024
+
+// How long the way of the root is, with the reason if it is none.
+fn _length(r: RootWay, wrong: [str]) -> f32 {
+	let n = len(r.points)/3
+	if n<2 {
+		push(wrong, "path needs at least two points")
+	} else if n>MOST_POINTS {
+		push(wrong, "path has too many points")
+	} else if any(r.points, x => !finite(x)) {
+		push(wrong, "path point is not finite")
+	} else {
+		let points: [vec3] = array(n, vec3(0.0, 0.0, 0.0))
+		for i in 0..n { points[i] = vec3(r.points[3*i], r.points[3*i+1], r.points[3*i+2]) }
+		let far: [f32] = array(motion_path.pieces(n, r.closed)*motion_path.STEPS+1, 0.0)
+		if motion_path.measure(points, r.smooth, r.closed, far) { return far[len(far)-1] }
+		push(wrong, "path has zero length")
+	}
+	return -1.0
+}
+
+fn _check_root(c: _Check, r: RootWay) {
+	let wrong: [str] = []
+	let long = _length(r, wrong)
+	for w in wrong { _bad(c, "root.path", w) }
+	var last: f32 = -1.0
+	var before: f32 = -1.0
+	for i in 0..len(r.timing)/2 {
+		let path = "root.timing["+str(i)+"]"
+		let far = r.timing[2*i+1]
+		_time(c, path+".time", r.timing[2*i], last)
+		if !finite(far)||far<0.0 {
+			_bad(c, path+".distance", "must be >= 0")
+		} else if long>=0.0&&far>long+0.001 {
+			_bad(c, path+".distance", "beyond the path length")
+		}
+		if far<before { _bad(c, path+".distance", "the character cannot move backwards along the path") }
+		last = r.timing[2*i]
+		before = far
+	}
+}
+
+fn _check_track(c: _Check, path: str, t: Track) {
+	_id(c, path+".id", "effector:", t.id)
+	if t.bone==""&&t.role=="" { _bad(c, path, "needs a bone or a role") }
+	if !finite(t.fade)||t.fade<0.0 { _bad(c, path+".fade", "must be >= 0") }
+	if len(t.goals)==0 { _bad(c, path+".keys", "track has no keys") }
+	var last: f32 = -1.0
+	for i in 0..len(t.goals) {
+		let k = t.goals[i]
+		let at = path+".keys["+str(i)+"]"
+		_time(c, at+".time", k.time, last)
+		if !finite(k.x)||!finite(k.y)||!finite(k.z) { _bad(c, at+".position", "not finite") }
+		if !finite(k.weight)||k.weight<0.0||k.weight>1.0 { _bad(c, at+".weight", "must be in [0, 1]") }
+		if len(k.turn)==4&&!_unit(k.turn) { _bad(c, at+".rotation", "not a unit quaternion") }
+		last = k.time
+	}
+}
+
+fn _check_poses(c: _Check) {
+	var last: f32 = -1.0
+	for i in 0..len(c.file.poses) {
+		let k = c.file.poses[i]
+		let path = "keyPoses["+str(i)+"]"
+		_id(c, path+".id", "pose:", k.id)
+		_time(c, path+".time", k.time, last)
+		if !finite(k.hold)||k.hold<0.0 { _bad(c, path+".hold", "must be >= 0") }
+		if len(k.bones)==0&&k.clip=="" { _bad(c, path, "needs bones or a source clip") }
+		for b in 0..len(k.bones) {
+			let bone = path+".bones["+str(b)+"]"
+			if k.bones[b].bone=="" { _bad(c, bone+".bone", "is empty") }
+			if !_unit(k.bones[b].turn) { _bad(c, bone+".rotation", "not a unit quaternion") }
+		}
+		last = max(last, k.time+k.hold)
+	}
+}
+
+// Everything that is wrong with the values, each with its place in the file.
+fn check(f: File) -> [Fault] {
+	let c = _Check { file: f, faults: [], ids: {} }
+	if f.version!=VERSION { _bad(c, "version", "unsupported version") }
+	if !finite(f.seconds)||f.seconds<=0.0||f.seconds>3600.0 { _bad(c, "duration", "must be in (0, 3600] seconds") }
+	if !finite(f.rate)||f.rate<=0.0||f.rate>240.0 { _bad(c, "fps", "must be in (0, 240]") }
+	if f.provider=="" { _bad(c, "provider", "is empty") }
+	for r in f.root { _check_root(c, r) }
+	for i in 0..len(f.tracks) { _check_track(c, "effectors["+str(i)+"]", f.tracks[i]) }
+	_check_poses(c)
+	for i in 0..len(f.said) {
+		let p = f.said[i]
+		let path = "prompts["+str(i)+"]"
+		if !_within(c, p.start)||!_within(c, p.end)||p.end<=p.start { _bad(c, path, "needs 0 <= start < end <= duration") }
+		if p.text=="" { _bad(c, path+".text", "is empty") }
+	}
+	for i in 0..len(f.clips) {
+		let u = f.clips[i]
+		let path = "clips["+str(i)+"]"
+		if u.clip=="" { _bad(c, path+".clip", "is empty") }
+		if !_within(c, u.start) { _bad(c, path+".start", "outside the sequence") }
+		if !finite(u.speed)||u.speed<=0.0 { _bad(c, path+".speed", "must be > 0") }
+		if !finite(u.weight)||u.weight<0.0||u.weight>1.0 { _bad(c, path+".weight", "must be in [0, 1]") }
+	}
+	for i in 0..len(f.called) {
+		let path = "notifies["+str(i)+"]"
+		if !_within(c, f.called[i].time) { _bad(c, path+".time", "outside the sequence") }
+		if f.called[i].name=="" { _bad(c, path+".name", "is empty") }
+	}
+	return c.faults
+}
+
+// A number with at most `places` places; a file has none for infinity.
+fn n(x: f32, places: int) -> jt.Tree = jt.decimals(finite(x) ? f64(x) : 0.0, places)
+
+fn row(list: [f32], places: int) -> jt.Tree = jt.list(map(list, x => n(x, places)))
+
+fn put(to: jt.Tree, name: str, value: jt.Tree) {
+	push(to.names, name)
+	push(to.items, value)
+}
+
+fn _put_word(to: jt.Tree, name, value: str) { if value!="" { put(to, name, jt.text(value)) } }
+
+fn _put_list(to: jt.Tree, name: str, items: [jt.Tree]) { if len(items)>0 { put(to, name, jt.list(items)) } }
+
+fn _root_tree(r: RootWay) -> jt.Tree {
+	let o = jt.object([], [])
+	let points: [jt.Tree] = []
+	for i in 0..len(r.points)/3 { push(points, row(r.points[3*i..3*i+3], 6)) }
+	put(o, "path", jt.list(points))
+	put(o, "interpolation", jt.text(r.smooth ? "catmullRom" : "linear"))
+	if r.closed { put(o, "closed", jt.flag(true)) }
+	_put_list(o, "timing", map(range(0, len(r.timing)/2), i => jt.object(["t", "d"], [n(r.timing[2*i], 6), n(r.timing[2*i+1], 6)])))
+	put(o, "facing", jt.text(_facings()[r.facing]))
+	if r.more!=0.0 { put(o, "yawOffset", n(r.more, 6)) }
+	if r.facing==1 { put(o, "yaw", n(r.yaw, 6)) }
+	if r.facing==2 { put(o, "lookAt", row(r.look, 6)) }
+	return o
+}
+
+fn _goal_tree(k: Goal) -> jt.Tree {
+	let o = jt.object(["t", "position"], [n(k.time, 6), row([k.x, k.y, k.z], 6)])
+	if len(k.turn)==4 { put(o, "rotation", row(k.turn, 6)) }
+	if k.weight!=1.0 { put(o, "weight", n(k.weight, 6)) }
+	if k.planted { put(o, "contact", jt.flag(true)) }
+	return o
+}
+
+fn _track_tree(t: Track) -> jt.Tree {
+	let o = jt.object(["id"], [jt.text(t.id)])
+	_put_word(o, "bone", t.bone)
+	_put_word(o, "role", t.role)
+	put(o, "space", jt.text(t.by_root ? "root" : "world"))
+	put(o, "fade", n(t.fade, 6))
+	put(o, "keys", jt.list(map(t.goals, k => _goal_tree(k))))
+	return o
+}
+
+fn _bone_tree(b: Turned) -> jt.Tree {
+	let o = jt.object(["bone", "rotation"], [jt.text(b.bone), row(b.turn, 6)])
+	if len(b.place)==3 { put(o, "translation", row(b.place, 6)) }
+	return o
+}
+
+fn _pose_tree(k: PoseThere) -> jt.Tree {
+	let o = jt.object(["id", "t"], [jt.text(k.id), n(k.time, 6)])
+	if k.hold>0.0 { put(o, "hold", n(k.hold, 6)) }
+	if k.clip!="" {
+		put(o, "sourceClip", jt.text(k.clip))
+		put(o, "sourceTime", n(k.clip_time, 6))
+	}
+	_put_list(o, "bones", map(k.bones, b => _bone_tree(b)))
+	return o
+}
+
+// The file as one line. `wishes` is what the provider of the motion gets, as JSON, or "".
+fn write(f: File, wishes: str) -> str {
+	let o = jt.object(["version", "name", "duration", "fps"], [jt.literal(str(f.version)), jt.text(f.name), n(f.seconds, 6), n(f.rate, 6)])
+	_put_word(o, "skeleton", f.skeleton)
+	_put_word(o, "profile", f.profile)
+	if f.seed!=0 { put(o, "seed", jt.literal(str(f.seed))) }
+	put(o, "provider", jt.text(f.provider))
+	if wishes!="" { put(o, "providerParams", jt.literal(wishes)) }
+	for r in f.root { put(o, "root", _root_tree(r)) }
+	_put_list(o, "effectors", map(f.tracks, t => _track_tree(t)))
+	_put_list(o, "keyPoses", map(f.poses, k => _pose_tree(k)))
+	_put_list(o, "prompts", map(f.said, p => jt.object(["start", "end", "text"], [n(p.start, 6), n(p.end, 6), jt.text(p.text)])))
+	_put_list(o, "clips", map(f.clips, c => jt.object(["clip", "start", "offset", "speed", "weight", "loop"], [jt.text(c.clip), n(c.start, 6), n(c.offset, 6), n(c.speed, 6), n(c.weight, 6), jt.flag(c.loop)])))
+	_put_list(o, "notifies", map(f.called, x => jt.object(["t", "name"], [n(x.time, 6), jt.text(x.name)])))
+	return jt.write(o)
+}
+
+fn _open(text: str) -> doc.Doc = doc.open(data.bytes_of(text))??doc.Doc { text: [], plain: [], rows: [] }
+
+test "a file and back" {
+	let text = "{\"version\":1,\"name\":\"walk\",\"duration\":2,\"fps\":30,\"seed\":7,\"provider\":\"director.stub\",\"root\":{\"path\":[[0,0,0],[1,0,0.5]],\"interpolation\":\"linear\",\"timing\":[{\"t\":0,\"d\":0},{\"t\":2,\"d\":1}],\"facing\":\"lookAt\",\"lookAt\":[0,1,2]},\"effectors\":[{\"id\":\"hand\",\"role\":\"LeftHand\",\"space\":\"root\",\"fade\":0.2,\"keys\":[{\"t\":0.5,\"position\":[1,2,3],\"rotation\":[0,0,0,1],\"contact\":true}]}],\"notifies\":[{\"t\":1,\"name\":\"step\"}]}"
+	let r = read(_open(text))?
+	assert len(r.faults)==0
+	assert write(r.file, "")==text
+	assert len(check(r.file))==0
+}
+
+test "faults" {
+	let r = read(_open("{\"duration\":0,\"root\":{\"path\":[[0,0,0]],\"facing\":\"up\"},\"prompts\":[{}]}"))?
+	assert len(r.faults)==1&&r.faults[0].path=="root.facing"
+	let paths = map(check(r.file), f => f.path)
+	assert join(paths, " ")=="duration root.path prompts[0] prompts[0].text"
+}

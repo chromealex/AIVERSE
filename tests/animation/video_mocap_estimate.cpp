@@ -29,9 +29,9 @@ static void check(bool ok, const char* what) {
 // Three keypoints (pelvis, neck, head) as a test landmark set.
 static LandmarkSet test3() {
     LandmarkSet s{"test3", "test (3)", 3, {}};
-    landmark_detail::put(s, J::Pelvis, {0});
-    landmark_detail::put(s, J::Neck, {1});
-    landmark_detail::put(s, J::Head, {2});
+    s.map[size_t(J::Pelvis)] = {{0}, 1};
+    s.map[size_t(J::Neck)] = {{1}, 1};
+    s.map[size_t(J::Head)] = {{2}, 1};
     return s;
 }
 
