@@ -3,6 +3,10 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/gather_story.fdg",
+    "engine/fledge/game/gather_journal.fdg",
+    "tests/fledge/modules/gather_story_test.fdg",
+    "docs/agent-handoffs/fledge-clients-gather-story.md",
     "engine/fledge/game/waypoint_analysis.fdg",
     "tests/fledge/modules/waypoint_analysis_test.fdg",
     "docs/agent-handoffs/fledge-clients-waypoint-analysis.md",

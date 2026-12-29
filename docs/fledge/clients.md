@@ -663,3 +663,18 @@ lane, actor, idle state and accepted move before reporting observations.
 Run `python3 tools/fledge/module_tests.py waypoint_analysis` for five
 native registry checksums, save and resume, observation freshness and the
 per-action success estimate.
+
+## Gather community story
+
+Port the gather example's delivery history, quest and review scene using
+the shared story, journal, dialogue and agent scheduling modules. Preserve
+the independent event cursor and the three persistent component schemas.
+
+`game/gather_story` takes the original deposit ordinals before the
+budget pass and advances `game/gather_journal` once per tick. The first
+repeated worker offers a quest. Three later deliveries complete it and
+a subsequent deposit can open a review between the first two agents.
+The speaker can acknowledge or discuss one of two nodes within the
+current disclosure scope. The external adviser is outside this stage.
+Run `python3 tools/fledge/module_tests.py gather_story` for the event,
+save, restore and dialogue cases.
