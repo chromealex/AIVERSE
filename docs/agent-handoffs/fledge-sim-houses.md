@@ -29,3 +29,11 @@ Metal, WebAssembly, MSVC, macOS, iOS, Android and the whole suite.
 
 Still C++ in `engine/toolkit`: pictures of surfaces and signs (`BuildingSurfacePattern.h`), lifts and ways in buildings (`BuildingCirculationRuntime.h`), the JSON
 readers of styles, recipes and specs, the caches.
+
+## Second stage: surfaces, signs, lifts, ways
+
+- `house_surface.fdg` makes the heights of a pattern once for a picture (the C++ made them anew for each neighbour), `house_sign.fdg` writes signs.
+- `building_lift.fdg` has the rules of a lift, `building_route.fdg` the way through rooms. `BuildingLiftController` keeps the cabin in its ECS component.
+- `tests/fledge/building_lifts.cpp` has the digests of the C++. 2416 pictures of random arguments were equal byte for byte.
+- Linux/gcc: 18 of 18 CTests of buildings passed (`ctest -R "fledge_houses|building"`). Not run: the whole suite, other systems.
+- `BuildingRouteExecutor.h`, the readers of styles and the caches are still C++.
