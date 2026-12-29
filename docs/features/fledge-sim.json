@@ -3,6 +3,11 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/headless_bench.fdg",
+    "engine/fledge/game/map_grid.fdg",
+    "engine/fledge/game/match_setup.fdg",
+    "tests/fledge/modules/headless_bench_test.fdg",
+    "docs/agent-handoffs/fledge-sim-headless-bench.md",
     "engine/fledge/neural_session.fdg",
     "docs/agent-handoffs/fledge-sim-neural-macos-arm64.md",
     "engine/fledge/game/battle_duel_host.fdg",

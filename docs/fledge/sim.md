@@ -606,6 +606,12 @@ agree on all 17 cumulative checksums. The final one differs from the original te
 [measured C++ sequence](../agent-handoffs/fledge-sim-neural-macos-arm64.md) only for that target. All other targets keep the
 existing final checksum. The inference code and floating-point flags are unchanged.
 
+## Headless path and crowd measurements
+
+`game/headless_bench.fdg` uses the match's grid, navigation mesh, flow fields and simulation clock to run
+`--bench-paths`, `--bench-nav` and `--bench-group` from `apps/headless/main.cpp`. Wall-clock measurements are diagnostics.
+See [comparison with the native executable](../agent-handoffs/fledge-sim-headless-bench.md).
+
 ## Slow places left for the end of the move
 
 - `neural_session.fdg` runs each step on one thread; `NeuralSession` splits large ones over the pool of the host (`SessionOptions::workers`). The language lets

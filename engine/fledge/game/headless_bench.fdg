@@ -1,0 +1,357 @@
+// apps/headless/main.cpp: benchPaths, benchNav and benchGroup.
+// GPU-TWIN and SIMD exempt for serial measurements of the existing path and simulation owners.
+use game/chance
+use game/command
+use game/components
+use game/flow_field
+use game/game_core
+use game/game_data
+use game/map_grid as grid
+use game/map_ways
+use game/match_run as sim
+use game/nav_mesh as mesh
+use game/num
+use game/outside
+use game/pools
+use game/surface
+use game/vec
+use headless_options as options
+use headless_report as report
+use math
+use places
+use relaunch
+use time
+
+struct Reply { code: int, out, error: str }
+struct Pair { from, to: vec.V3 }
+struct Stats { found, points: long, total, worst, good, distance: f64 }
+
+const GROUND = game_data.LAYER_GROUND
+const LOCAL_LIMIT = 4*map_ways.MAP_TILE*map_ways.MAP_TILE
+
+fn _ms(start: long) -> f64 = f64(time.monotonic()-start)/1000000.0
+fn _answer(code: int, out: str) -> Reply = Reply { code, out, error: "" }
+fn _random(seed: u64) -> chance.Random = chance.make_random(seed, 0xda3e39cb94b95bdb)
+fn _below(r: chance.Random, n: int) -> int = int(chance.below(r, n))
+
+// The direct line is intentionally excluded only for the local tile comparison.
+fn _flat(g: grid.MapGrid, rng: chance.Random, n, x, y, w, h: int, local: bool) -> [Pair] {
+	let q: [Pair] = []
+	var tries = long(0)
+	while len(q)<n&&tries<(local ? long(200) : long(n)*1000) {
+		tries++
+		let ax = x+_below(rng, w)
+		let ay = y+_below(rng, h)
+		let bx = x+_below(rng, w)
+		let by = y+_below(rng, h)
+		if !grid.passable(g, ax, ay, GROUND)||!grid.passable(g, bx, by, GROUND) { continue }
+		if local&&grid.line_walkable(g, ax, ay, bx, by, GROUND) { continue }
+		push(q, Pair { from: grid.cell_center(g, ax, ay), to: grid.cell_center(g, bx, by) })
+	}
+	return q
+}
+
+fn _cell(s: surface.Surface, body, size: int, rng: chance.Random) -> int {
+	let face = _below(rng, 6)
+	let x = _below(rng, size)
+	return surface.grid_cell(s, body, face, x, _below(rng, size))
+}
+
+fn _pass(g: grid.MapGrid, cell, layer: int) -> bool = grid.passable(g, cell%g.w, cell/g.w, layer)
+
+fn _planet(g: grid.MapGrid, s: surface.Surface, body, n: int, rng: chance.Random) -> [Pair] {
+	let q: [Pair] = []
+	let size = s.bodies[body].face_size
+	var tries = long(0)
+	while len(q)<n&&tries<long(n)*1000 {
+		tries++
+		let a = _cell(s, body, size, rng)
+		let b = _cell(s, body, size, rng)
+		if _pass(g, a, GROUND)&&_pass(g, b, GROUND) {
+			push(q, Pair { from: grid.center_of(g, a), to: grid.center_of(g, b) })
+		}
+	}
+	return q
+}
+
+fn _sample(g: grid.MapGrid, q: [Pair], limit, clear: int) -> Stats {
+	let a = Stats { found: 0, points: 0, total: 0.0, worst: 0.0, good: 0.0, distance: 0.0 }
+	let path: [vec.V3] = []
+	for p in q {
+		let t = time.monotonic()
+		let ok = grid.find_path(g, p.from, p.to, GROUND, path, limit, clear, false)
+		let ms = _ms(t)
+		if ok { a.found += 1; a.good += ms }
+		a.total += ms
+		a.worst = max(a.worst, ms)
+		a.points += len(path)
+		var prev = p.from
+		for point in path {
+			let delta = point-prev
+			a.distance += num.float(g.surf!=none ? vec.length(delta) : vec.length2(vec.ground(delta)))
+			prev = point
+		}
+	}
+	return a
+}
+
+fn _paths(g: grid.MapGrid, a: options.Args) -> Reply {
+	let rng = _random(a.seed)
+	let lines: [str] = []
+	var q: [Pair] = []
+	if let s = g.surf {
+		var body = a.bench_body
+		if body<0 {
+			for i in 0..len(s.bodies) {
+				if surface.has_surface(s.bodies[i]) { body = i; break }
+			}
+		}
+		if body<0||body>=len(s.bodies)||!surface.has_surface(s.bodies[body]) {
+			return _answer(2, "--bench-body: no surface")
+		}
+		let b = s.bodies[body]
+		q = _planet(g, s, body, a.bench_paths, rng)
+		push(lines, $"Body {b.id}: faceSize {b.face_size}, {6*b.face_size*b.face_size} cells")
+	} else {
+		q = _flat(g, rng, a.bench_paths, 0, 0, g.w, g.h, false)
+	}
+	if len(q)==0 { return _answer(1, "no passable ground") }
+	let start = time.monotonic()
+	grid.update_clearance(g)
+	let elapsed = places.fixed(_ms(start), 1)
+	let hf = g.hf ? 1 : 0
+	push(lines, $"Map {g.w}x{g.h}, heightfield={hf}, clearance pass {elapsed} ms")
+	let names = ["hpa", "hpa", "astar", "a*full"]
+	for i in 0..4 {
+		let t = time.monotonic()
+		g.hpa_min_cells = i<2 ? 0 : 1<<30
+		g.sphere_hpa_min_cells = g.hpa_min_cells
+		let v = _sample(g, q, i==3 ? g.w*g.h : 40000, 1)
+		push(lines, report.ways(names[i], [long(len(q)), v.found, v.points], [v.total, v.worst, v.distance]))
+		if i==0 {
+			let ms = places.fixed(_ms(t), 0)
+			push(lines, $"       (graph build + queries {ms} ms, hpa={g.hpa_stats[0]} fallback={g.hpa_stats[1]})")
+		}
+	}
+	return _answer(0, join(lines, "\n"))
+}
+
+fn _classify(m: mesh.Mesh, threshold: num.Num) -> str {
+	var coarse = 0
+	var open = 0
+	var empty = 0
+	for i in 0..len(m.tiles) {
+		let tile = mesh.tile_info(m, i)
+		if tile.spans==0 { empty++ } else if tile.coarse { coarse++ } else { open++ }
+	}
+	let ratio = places.fixed(num.float(threshold), 2)
+	return $"         tiles: {open} navmesh, {coarse} grid (maze, ratio > {ratio}), {empty} without ground"
+}
+
+fn _rows(g: grid.MapGrid, rng: chance.Random) -> str {
+	grid.set_path_mode(g, grid.PATH_NAV_MESH)
+	let m = mesh.new_mesh()
+	let cfg = mesh.new_config()
+	cfg.width = g.w
+	cfg.depth = g.h
+	cfg.tile = map_ways.MAP_TILE
+	outside.nav_mesh_build(m, grid.make_grid_nav_source(g, GROUND), cfg, [])
+	let nq = mesh.new_query()
+	nq.y_tolerance = num.of(1<<20)
+	nq.max_visits = LOCAL_LIMIT
+	let counts: [long] = array(18, 0)
+	let times: [f64] = array(18, 0.0)
+	let path: [vec.V3] = []
+	let stride = max(1, len(m.tiles)/512)
+	var i = 0
+	while i<len(m.tiles) {
+		let tile = mesh.tile_info(m, i)
+		i += stride
+		if tile.spans<8 { continue }
+		let b = report.row(f64(tile.merged)/f64(tile.spans))*2
+		counts[b] += 1
+		for p in _flat(g, rng, 12, tile.x0, tile.z0, tile.w, tile.d, true) {
+			grid.set_path_mode(g, grid.PATH_GRID)
+			var found_grid = false
+			var found_mesh = false
+			let start = time.monotonic()
+			for _ in 0..20 { found_grid = grid.find_path(g, p.from, p.to, GROUND, path, LOCAL_LIMIT, 0, false) }
+			let gt = _ms(start)/20.0
+			let t = time.monotonic()
+			for _ in 0..20 { found_mesh = mesh.find_path(m, p.from, p.to, nq, path, none, none) }
+			let nt = _ms(t)/20.0
+			if !found_grid||!found_mesh { continue }
+			times[b] += gt
+			times[b+1] += nt
+			counts[b+1] += 1
+		}
+	}
+	let result = report.rows(counts, times)
+	return result[0..len(result)-1]
+}
+
+fn _nav(g: grid.MapGrid, a: options.Args) -> Reply {
+	if g.surf!=none { return _answer(2, "--bench-nav: flat maps only (planets keep the grid / HPA*)") }
+	let keep = g.path_mode
+	if a.bench_ratio>num.zero() { g.hybrid_maze_ratio = a.bench_ratio }
+	let rng = _random(a.seed)
+	let q = _flat(g, rng, a.bench_nav, 0, 0, g.w, g.h, false)
+	grid.update_clearance(g)
+	let lines = [$"Map {g.w}x{g.h}, {len(q)} queries (ground layer)"]
+	let names = ["grid", "navmesh", "hybrid"]
+	for mode in 0..3 {
+		grid.set_path_mode(g, mode)
+		g.nav_stats = [0, 0]
+		let t = time.monotonic()
+		grid.prepare_nav_mesh(g, GROUND)
+		let build = _ms(t)
+		let v = _sample(g, q, 40000, a.bench_clear)
+		push(lines, report.solver(names[mode], [long(len(q)), v.found, v.points, g.nav_stats[0], g.nav_stats[1]], [build, v.total, v.good, v.worst, v.distance]))
+		if mode==grid.PATH_HYBRID {
+			if let m = grid.nav_mesh_for(g, GROUND) { push(lines, _classify(m, g.hybrid_maze_ratio)) }
+		}
+	}
+	push(lines, _rows(g, rng))
+	grid.set_path_mode(g, keep)
+	return _answer(0, join(lines, "\n"))
+}
+
+fn _combat_type(r: sim.Run) -> int {
+	let types = game_core.rules(r.g).types
+	for i in 0..len(types) {
+		let t = types[i]
+		if !t.structure&&t.speed>num.zero()&&(t.layer&game_data.LAYER_AIR)==0&&len(t.weapons)>0&&t.radius<=num.ratio(1, 2)&&!t.worker { return i }
+	}
+	return -1
+}
+
+// Spread the starts across a block on one face or in one corner. Finish the
+// current row even if it takes the list past three times the desired size.
+fn _start_cells(g: grid.MapGrid, n, layer: int, cells: [int]) -> int {
+	let side = int(math.ceil(sqrt(f64(n))*1.6))
+	if let s = g.surf {
+		let body = s.start_body
+		if body<0||body>=len(s.bodies) { return -1 }
+		let size = s.bodies[body].face_size
+		let width = min(side, size)
+		let start = (size-width)/2
+		for y in 0..size {
+			if len(cells)>=long(n)*3 { break }
+			for x in 0..width {
+				let c = surface.grid_cell(s, body, 4, start+x, start+y)
+				if _pass(g, c, layer) { push(cells, c) }
+			}
+		}
+		for offset in 0..size/2 {
+			let c = surface.grid_cell(s, body, 5, size/2+offset, size/2)
+			if _pass(g, c, layer) { return c }
+		}
+	} else {
+		for y in 4..g.h {
+			if len(cells)>=long(n)*3 { break }
+			for x in 4..min(4+side, g.w) {
+				if grid.passable(g, x, y, layer) { push(cells, grid.index(g, x, y)) }
+			}
+		}
+		for offset in g.w/8..g.w/2 {
+			if grid.passable(g, g.w-offset, g.h-offset, layer) { return grid.index(g, g.w-offset, g.h-offset) }
+		}
+	}
+	return -1
+}
+
+fn _near(r: sim.Run, c: command.Command, radius: num.Num, mean: bool, hist: [int], lines: [str], tick: long) -> long {
+	var count = long(0)
+	var alive = 0
+	var sum = num.zero()
+	for e in c.units {
+		if !pools.alive(r.g.living, e) { continue }
+		let distance = vec.length(pools.get(r.g.transform, e).pos-c.point)
+		if distance<radius { count++ }
+		if mean { alive += 1; sum += distance }
+		if len(hist)>0 {
+			let bucket = min(long(11), num.cut(distance)/10)
+			let moving = pools.get(r.g.mobile, e).moving
+			hist[int(bucket)*2+(moving ? 1 : 0)] += 1
+		}
+	}
+	if mean {
+		let avg = alive>0 ? num.float(num.part(sum, alive)) : 0.0
+		let seconds = places.right(str(tick/r.g.tick_rate), 3)
+		push(lines, $"  t={seconds}s mean distance to goal {places.fixed(avg, 1)}")
+	}
+	return count
+}
+
+fn _group(r: sim.Run, g: grid.MapGrid, a: options.Args, histogram: bool) -> Reply {
+	let kind = _combat_type(r)
+	if kind<0 { return _answer(1, "no unit type") }
+	let unit = game_core.rules(r.g).types[kind]
+	let n = a.bench_group
+	let cells: [int] = []
+	let goal = _start_cells(g, n, unit.path_layer, cells)
+	if goal<0||len(cells)<n { return _answer(1, $"no room for {n} units") }
+	let c = command.new_command()
+	c.player = 1
+	c.type_ = components.CMD_MOVE
+	for i in 0..n {
+		let cell = cells[int(long(i)*len(cells)/n)]
+		push(c.units, game_core.spawn_(r.g, kind, 1, grid.center_of(g, cell), false))
+	}
+	c.point = grid.center_of(g, goal)
+	let radius = num.ratio(long(sqrt(f64(n))*60.0)+600, 100)
+	sim.submit(r, c)
+	let ticks = (a.max_seconds*r.g.tick_rate)&4294967295
+	let lines: [str] = []
+	let old_clock = g.clock_ns
+	g.clock_ns = time.monotonic
+	let profiling = a.profile&&len(r.clock)==0
+	if profiling { r.clock = [time.monotonic] }
+	var peak_fields = 0
+	var peak_bytes = 0
+	var peak_ns = long(0)
+	var done = long(0)
+	let start = time.monotonic()
+	var t = long(0)
+	while t<ticks {
+		let before = g.path_ns
+		sim.step(r)
+		peak_ns = max(peak_ns, g.path_ns-before)
+		peak_fields = max(peak_fields, len(g.flows))
+		peak_bytes = max(peak_bytes, flow_field.flow_bytes(g))
+		if t%20==0 {
+			let near = _near(r, c, radius, !a.quiet&&t%400==0, [], lines, t)
+			if near>=long(n)*9/10&&done==0 { done = t }
+		}
+		t++
+	}
+	let elapsed = _ms(start)
+	g.clock_ns = old_clock
+	if profiling { r.clock = [] }
+	let hist: [int] = array(histogram ? 24 : 0, 0)
+	let near = _near(r, c, radius, false, hist, lines, t)
+	if histogram {
+		for b in 0..12 {
+			let low = places.right(str(b*10), 3)
+			let high = places.right(str(b*10+10), 3)
+			push(lines, $"  dist {low}-{high}: stopped {hist[b*2]} moving {hist[b*2+1]}")
+		}
+	}
+	if a.profile {
+		let text = report.profile(map(r.systems, s => s.name), r.times, r.g.tick)
+		push(lines, text[0..len(text)-1])
+	}
+	let numbers: [long] = [n, g.w, g.h, ticks, r.g.tick_rate, g.path_ns, peak_ns, near, done, peak_fields, peak_bytes]
+	push(lines, report.group(unit.id, g.surf!=none, numbers, elapsed)+" | "+relaunch.hex16(sim.checksum(r)))
+	return _answer(0, join(lines, "\n"))
+}
+
+fn run(r: sim.Run, a: options.Args, histogram: bool) -> Reply {
+	if let _ = options.validate_grid(a, game_core.has_grid(r.g)) {} else why {
+		return Reply { code: 2, out: "", error: why }
+	}
+	let g = game_core.state(r.g).grid
+	if a.bench_paths>0 { return _paths(g, a) }
+	if a.bench_nav>0 { return _nav(g, a) }
+	return _group(r, g, a, histogram)
+}

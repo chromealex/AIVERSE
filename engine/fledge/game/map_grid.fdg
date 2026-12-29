@@ -29,6 +29,7 @@ const CELL_WATER = 2
 const CELL_ROAD = 32
 const CELL_ROCK = 16
 const PATH_GRID = 0
+const PATH_NAV_MESH = 1
 const PATH_HYBRID = 2
 const MAZE = 1
 const OPEN = 0
@@ -1289,6 +1290,20 @@ fn flat_hierarchy(me: MapGrid) -> bool {
 	return me.surf==none&&(big_map(me)||me.path_mode==PATH_HYBRID)
 }
 
+// MapGrid.h: cached meshes and composite routes depend on the path mode.
+fn set_path_mode(me: MapGrid, mode: int) {
+	if me.path_mode==mode { return }
+	me.path_mode = mode
+	me.nav = []
+	me.hybrid = []
+}
+
+fn prepare_nav_mesh(me: MapGrid, layer: int) {
+	if me.surf!=none||me.path_mode==PATH_GRID { return }
+	nav_for(me, layer)
+	if me.path_mode==PATH_HYBRID { map_hpa.refresh_tiles(me, map_hpa.tiles_for(me, layer)) }
+}
+
 fn nav_mesh_for(me: MapGrid, layer: int) -> nav_mesh.Mesh? {
 	if me.path_mode==PATH_GRID||me.surf!=none||me.w<=0||me.h<=0 {
 		return none
@@ -1311,6 +1326,7 @@ fn solve_paths(me: MapGrid, jobs: [MapPathJob?], pool: worker_pool.WorkerPool?, 
 	if len(jobs)==0 {
 		return
 	}
+	let start = _start_path(me)
 	for j in jobs {
 		let t = steps_for(me, pairs.the(j).layer)
 		pairs.the(j).steps = t.steps
@@ -1334,6 +1350,7 @@ fn solve_paths(me: MapGrid, jobs: [MapPathJob?], pool: worker_pool.WorkerPool?, 
 	for j in jobs {
 		count_path(me, pairs.the(j))
 	}
+	_end_path(me, start)
 }
 
 fn count_path(me: MapGrid, j: MapPathJob) {
@@ -1363,14 +1380,34 @@ fn solve_path(me: MapGrid, j: MapPathJob, s: PathSearch) {
 	finish_path(me, s, j, cells2, found)
 }
 
+// MapGrid.cpp PathTimer. Only an observing host installs this diagnostic clock.
+fn _start_path(me: MapGrid) -> long {
+	if let clock = me.clock_ns { return clock() }
+	return 0
+}
+
+fn _end_path(me: MapGrid, start: long) {
+	if let clock = me.clock_ns { me.path_ns += clock()-start }
+}
+
 fn open_path(me: MapGrid, j: MapPathJob) -> bool {
-	return open_job(me, j)
+	let start = _start_path(me)
+	let done = open_job(me, j)
+	_end_path(me, start)
+	return done
 }
 
 fn step_path(me: MapGrid, j: MapPathJob, budget: int) -> bool {
 	if map_ways.done(j.q) {
 		return true
 	}
+	let start = _start_path(me)
+	let done = _continue_path(me, j, budget)
+	_end_path(me, start)
+	return done
+}
+
+fn _continue_path(me: MapGrid, j: MapPathJob, budget: int) -> bool {
 	let t = steps_for(me, j.layer)
 	j.steps = t.steps
 	j.open = t.open
@@ -1386,6 +1423,13 @@ fn step_path(me: MapGrid, j: MapPathJob, budget: int) -> bool {
 // mesh, composite, HPA*, planets) and starts that stage; stepPath continues it with a budget of settled cells, then
 // pulls the string.
 fn begin_path(me: MapGrid, j: MapPathJob, rows: map_ways.MapRows?) -> bool {
+	let start = _start_path(me)
+	let done = _begin_path(me, j, rows)
+	_end_path(me, start)
+	return done
+}
+
+fn _begin_path(me: MapGrid, j: MapPathJob, rows: map_ways.MapRows?) -> bool {
 	j.rows = rows!=none ? rows : j.own_rows
 	if open_job(me, j) {
 		return true
@@ -1696,6 +1740,7 @@ fn link_(me: GridNavSource, x0: int, z0: int, unused: long, x1: int, z1: int, un
 }
 
 fn find_path(me: MapGrid, from: vec.V3, to: vec.V3, layer: int, out: [vec.V3], max_nodes: int, clear: int, use_soft: bool) -> bool {
+	let start = _start_path(me)
 	let j = new_map_path_job()
 	j.from = from
 	j.to = to
@@ -1708,6 +1753,7 @@ fn find_path(me: MapGrid, from: vec.V3, to: vec.V3, layer: int, out: [vec.V3], m
 		count_path(me, j)
 	}
 	pairs.become(out, j.out)
+	_end_path(me, start)
 	return j.found
 }
 

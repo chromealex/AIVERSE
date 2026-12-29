@@ -210,17 +210,8 @@ fn _ways(g: game.Game, ways: int) {
 	grid.flow_max_fields = m.flow.max_fields
 	grid.blocked_goal_nearest = m.blocked_goal_nearest
 	grid.hybrid_maze_ratio = m.hybrid_maze_ratio
-	if grid.path_mode!=m.path_mode {
-		grid.path_mode = m.path_mode
-		grid.nav = []
-		grid.hybrid = []
-	}
-	if grid.surf==none&&grid.path_mode!=map_grid.PATH_GRID {
-		for t in walks {
-			map_grid.nav_for(grid, t.path_layer)
-			if grid.path_mode==map_grid.PATH_HYBRID { map_hpa.refresh_tiles(grid, map_hpa.tiles_for(grid, t.path_layer)) }
-		}
-	}
+	map_grid.set_path_mode(grid, m.path_mode)
+	for t in walks { map_grid.prepare_nav_mesh(grid, t.path_layer) }
 	grid.flow_budget_bytes = m.flow.budget_mb<<20
 	if grid.surf!=none {
 		for t in r.types {
