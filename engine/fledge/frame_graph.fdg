@@ -1,0 +1,310 @@
+// Runs the passes of a plan of a frame (frame_plan.fdg) on a device. Nothing is drawn unless all pictures and all that the passes need are
+// there. Pictures of the graph come from a pool in the store of the targets (post_store.fdg) and stay there for the next frames.
+use encoding
+use frame_plan as fp
+use gpu
+use gpu_draw as draw
+use post_store as store
+
+// Kinds of passes
+const RASTER = 0
+const KERNEL = 1
+const COPY = 2
+
+// Formats of pictures
+const RGBA8 = 0
+const RGBA16F = 1
+const RG16F = 2
+const R32F = 3
+const DEPTH = 4
+
+// Flags of a picture in the pool
+const CHOSEN = 1 // by the last frame
+const WRITTEN = 2 // it holds what a frame before wrote
+
+struct FrameGraph {
+	pictures: [fp.FramePicture]
+	names: [str]
+	passes: [str]
+	kinds: [int]
+	links: [int] // see frame_plan.plan
+}
+
+struct Ran {
+	error: str // empty: all passes ran
+	passes: int // how many did
+	textures: [int] // of each picture
+	known: [bool] // of each picture: it has what was written into it in a frame before
+}
+
+fn graph() -> FrameGraph = FrameGraph { pictures: [], names: [], passes: [], kinds: [], links: [] }
+
+fn add_picture(f: FrameGraph, name: str, format, width, height, flags: int) -> int {
+	push(f.pictures, fp.FramePicture { format, width, height, flags })
+	push(f.names, name)
+	return len(f.names)-1
+}
+
+fn add_pass(f: FrameGraph, name: str, kind: int, reads, writes, after: [int]) -> int {
+	push(f.passes, name)
+	push(f.kinds, kind)
+	push(f.links, len(reads))
+	push(f.links, len(writes))
+	push(f.links, len(after))
+	for list in [reads, writes, after] { for i in list { push(f.links, i) } }
+	return len(f.passes)-1
+}
+
+fn plan(f: FrameGraph) -> fp.FramePlan! = fp.plan(f.pictures, f.names, f.passes, f.links)
+
+// The format of the device, -1 if devices have none for it as a target.
+fn device_format(format: int) -> int = format==RGBA8 ? draw.RGBA8 : format==RGBA16F ? draw.RGBA16F : format==DEPTH ? draw.DEPTH : -1
+
+fn _starts(f: FrameGraph) -> [int] {
+	let out: [int] = []
+	var at = 0
+	for _ in f.passes {
+		push(out, at)
+		at += 3+f.links[at]+f.links[at+1]+f.links[at+2]
+	}
+	return out
+}
+
+// What of a plan is wrong for this graph: plans may be kept and belong to another one.
+fn mismatch(f: FrameGraph, p: fp.FramePlan) -> str {
+	if len(p.uses)!=len(f.pictures)||len(p.order)!=len(f.passes) { return "PRISMA dispatch: invalid or incompatible compiled plan" }
+	for i in 0..len(f.pictures) {
+		if f.pictures[i].flags&fp.OUTSIDE==0&&(p.uses[i].slot<0||p.uses[i].slot>=len(p.slots)) { return $"PRISMA dispatch: missing internal slot for {f.names[i]}" }
+	}
+	let seen = array(len(f.passes), false)
+	for i in p.order {
+		if i<0||i>=len(seen)||seen[i] { return "PRISMA dispatch: invalid or duplicate pass ID" }
+		seen[i] = true
+	}
+	return ""
+}
+
+// What the device can not do of it.
+fn refusal(g: gpu.Gpu, f: FrameGraph, outside: [int]) -> str {
+	for i in 0..len(f.pictures) {
+		let p = f.pictures[i]
+		let given = p.flags&fp.OUTSIDE!=0
+		let format = device_format(p.format)
+		if format<0||!given&&!gpu.can_with(g, gpu.FORMAT, format, 0) { return $"PRISMA RHI: unsupported format for {f.names[i]}" }
+		if given&&(i>=len(outside)||outside[i]==0) { return $"PRISMA RHI: missing external {f.names[i]}" }
+	}
+	let starts = _starts(f)
+	for i in 0..len(f.passes) {
+		let s = starts[i]
+		let reads = f.links[s]
+		let writes = f.links[s+1]
+		if f.kinds[i]==COPY {
+			if reads!=1||writes!=1 { return "PRISMA RHI: Copy requires exactly one read and write" }
+			let a = f.pictures[f.links[s+3]]
+			let b = f.pictures[f.links[s+4]]
+			if a.format!=RGBA8||b.format!=RGBA8||a.width!=b.width||a.height!=b.height { return "PRISMA RHI: copyColor requires matching RGBA8 targets" }
+		} else if f.kinds[i]==KERNEL {
+			if !gpu.can(g, gpu.COMPUTE) { return "PRISMA RHI: compute unsupported on device" }
+		} else {
+			if writes!=1 { return "PRISMA RHI: raster currently requires one color output" }
+			if f.pictures[f.links[s+3+reads]].format==DEPTH { return "PRISMA RHI: depth-only raster not implemented" }
+		}
+	}
+	return ""
+}
+
+// ---- the pool
+
+// Names stand in the store as numbers.
+fn name_number(name: str) -> long {
+	var h: u64 = 14695981039346656037
+	for b in encoding.bytes(name) { h = (h^u64(b))*1099511628211 }
+	return unchecked(long(h>>1))+1
+}
+
+struct Taken {
+	error: str
+	slots: [int]
+	known: [bool] // it has what a frame before wrote
+}
+
+// The pictures for the slots of a plan: those of frames before where size, format and history are the same, new ones for the rest. All or
+// none: the pool stays as it is if one can not be made.
+fn take(s: store.Store, owner: long, f: FrameGraph, p: fp.FramePlan) -> Taken {
+	let out = Taken { error: "", slots: [], known: [] }
+	let names = array(len(p.slots), long(0))
+	for i in 0..len(f.pictures) {
+		let slot = p.uses[i].slot
+		if slot<0||f.pictures[i].flags&fp.OUTSIDE!=0||f.pictures[i].flags&fp.HISTORY==0 { continue }
+		if slot>=len(names)||names[slot]!=0 {
+			out.error = "PRISMA pool: invalid history slot mapping"
+			return out
+		}
+		names[slot] = name_number(f.names[i])
+	}
+	let rows = int(s.rows[store.COUNT])
+	let used = array(rows, false)
+	let made: [int] = []
+	for i in 0..len(p.slots) {
+		let slot = p.slots[i]
+		let format = device_format(slot.format)
+		var found = -1
+		for r in 0..rows {
+			let at = store.HEAD+r*store.ROW
+			if s.rows[at+store.OWNER]!=owner||s.rows[at+store.KEY]!=store.POOL||used[r] { continue }
+			if s.rows[at+store.FORMAT]==format&&s.rows[at+store.WIDTH]==slot.width&&s.rows[at+store.HEIGHT]==slot.height&&s.rows[at+store.NAME]==names[i] {
+				found = r
+				break
+			}
+		}
+		if found>=0 {
+			used[found] = true
+			let at = store.HEAD+found*store.ROW
+			push(out.slots, int(s.rows[at+store.TEXTURE]))
+			push(out.known, names[i]!=0&&s.rows[at+store.FLAGS]&WRITTEN!=0)
+			continue
+		}
+		let smooth = format==draw.DEPTH ? 0 : draw.LINEAR
+		let texture = draw.create_texture(s.g, draw.texture_desc(slot.width, slot.height, format, draw.TARGET|smooth, "PRISMA graph transient"), [])
+		if texture==0 {
+			for t in made { draw.destroy_texture(s.g, t) }
+			out.error = $"PRISMA pool: target allocation failed at slot {i}"
+			return out
+		}
+		push(made, i)
+		push(made, texture)
+		push(out.slots, texture)
+		push(out.known, false)
+	}
+	for r in 0..rows {
+		let at = store.HEAD+r*store.ROW
+		if s.rows[at+store.OWNER]!=owner||s.rows[at+store.KEY]!=store.POOL { continue }
+		s.rows[at+store.FLAGS] = s.rows[at+store.FLAGS]&WRITTEN|(used[r] ? CHOSEN : 0)
+	}
+	for k in 0..len(made)/2 {
+		let slot = p.slots[made[2*k]]
+		store.add(s, owner, store.POOL, made[2*k+1], slot.width, slot.height, device_format(slot.format), 0, CHOSEN, names[made[2*k]])
+	}
+	return out
+}
+
+// After a frame that was given to the card and wrote it.
+fn written(s: store.Store, owner: long, name: str) {
+	let number = name_number(name)
+	for r in 0..int(s.rows[store.COUNT]) {
+		let at = store.HEAD+r*store.ROW
+		if s.rows[at+store.OWNER]==owner&&s.rows[at+store.KEY]==store.POOL&&s.rows[at+store.NAME]==number&&s.rows[at+store.FLAGS]&CHOSEN!=0 { s.rows[at+store.FLAGS] = CHOSEN|WRITTEN }
+	}
+}
+
+// After a cut: the pictures stay, what is in them does not count.
+fn forget(s: store.Store, owner: long) {
+	for r in 0..int(s.rows[store.COUNT]) {
+		let at = store.HEAD+r*store.ROW
+		if s.rows[at+store.OWNER]==owner&&s.rows[at+store.KEY]==store.POOL { s.rows[at+store.FLAGS] = s.rows[at+store.FLAGS]&CHOSEN }
+	}
+}
+
+// Pictures that the last frame did not take wait until the card is done with them.
+fn retire_unused(s: store.Store, owner: long) -> int {
+	var n = 0
+	let fence = gpu.fence(s.g)
+	for r in 0..int(s.rows[store.COUNT]) {
+		let at = store.HEAD+r*store.ROW
+		if s.rows[at+store.OWNER]!=owner||s.rows[at+store.KEY]!=store.POOL||s.rows[at+store.FLAGS]&CHOSEN!=0 { continue }
+		s.rows[at+store.OWNER] = 0
+		s.rows[at+store.KEY] = store.WAITING
+		s.rows[at+store.FENCE] = fence
+		s.rows[at+store.FLAGS] = store.OF_GRAPH
+		n += 1
+	}
+	return n
+}
+
+// ---- a frame
+
+// `outside`: the pictures that the caller gives, by the number of the picture. `depth` says which depth a pass draws with, 0 for none.
+// `run` draws one pass or starts its kernel from the textures of all pictures; for a pass that draws, the target is open already. Called
+// outside of any pass.
+fn run_plan(s: store.Store, owner: long, f: FrameGraph, p: fp.FramePlan, outside: [int], clear: bool, depth: fn(int) -> int, run: fn(int, [int]) -> bool) -> Ran {
+	let out = Ran { error: mismatch(f, p), passes: 0, textures: [], known: [] }
+	if out.error=="" { out.error = refusal(s.g, f, outside) }
+	if out.error!="" { return out }
+	let taken = take(s, owner, f, p)
+	out.error = taken.error
+	if out.error!="" { return out }
+	for i in 0..len(f.pictures) {
+		let slot = p.uses[i].slot
+		let given = f.pictures[i].flags&fp.OUTSIDE!=0
+		push(out.textures, given ? outside[i] : taken.slots[slot])
+		push(out.known, !given&&taken.known[slot])
+	}
+	let starts = _starts(f)
+	for i in p.order {
+		let first = starts[i]+3
+		let target = f.links[starts[i]+1]>0 ? out.textures[f.links[first+f.links[starts[i]]]] : 0
+		var done = false
+		if f.kinds[i]==COPY { done = draw.copy_color(s.g, out.textures[f.links[first]], target) } else if f.kinds[i]==KERNEL { done = run(i, out.textures) } else {
+			let d = draw.pass_desc(target, depth(i))
+			d.clear = clear
+			d.clear_depth = clear
+			d.r = 0.0
+			d.g = 0.0
+			d.b = 0.0
+			draw.begin_pass(s.g, d)
+			done = run(i, out.textures)
+			draw.end_pass(s.g)
+		}
+		if !done {
+			out.error = $"PRISMA dispatch: callback failed for {f.passes[i]}"
+			return out
+		}
+		out.passes += 1
+	}
+	return out
+}
+
+fn _three(side: int) -> FrameGraph {
+	let f = graph()
+	let scene = add_picture(f, "scene", RGBA16F, side, side, fp.OUTSIDE|fp.SHARES)
+	let between = add_picture(f, "between", RGBA16F, side, side, fp.SHARES)
+	let history = add_picture(f, "history", RGBA16F, side, side, fp.HISTORY)
+	let screen = add_picture(f, "screen", RGBA8, side, side, fp.OUTSIDE|fp.SHARES)
+	add_pass(f, "present", RASTER, [history], [screen], []) // before those that it needs
+	add_pass(f, "keep", RASTER, [between], [history], [])
+	add_pass(f, "sample", RASTER, [scene], [between], [])
+	return f
+}
+
+test "a plan belongs to its graph" {
+	let f = _three(64)
+	let p = plan(f)?
+	assert p.order[0]==2&&p.order[1]==1&&p.order[2]==0
+	assert mismatch(f, p)==""
+	p.order[1] = p.order[0]
+	assert mismatch(f, p)=="PRISMA dispatch: invalid or duplicate pass ID"
+	add_pass(f, "more", RASTER, [], [], [])
+	assert mismatch(f, p)=="PRISMA dispatch: invalid or incompatible compiled plan"
+	let q = plan(_three(64))?
+	q.uses[1].slot = -1
+	assert mismatch(_three(64), q)=="PRISMA dispatch: missing internal slot for between"
+	assert device_format(RG16F)==-1&&device_format(R32F)==-1&&device_format(DEPTH)==draw.DEPTH
+}
+
+test "pictures stay in the pool, and what is in them until a cut" {
+	let s = store.Store { g: gpu.Gpu { door: gpu.nothing() }, rows: array(store.HEAD+8*store.ROW, long(0)) }
+	let f = _three(64)
+	let p = plan(f)?
+	let history = p.uses[2].slot
+	store.add(s, 5, store.POOL, 100, 64, 64, draw.RGBA16F, 0, 0, 0)
+	store.add(s, 5, store.POOL, 101, 64, 64, draw.RGBA16F, 0, 0, name_number("history"))
+	store.add(s, 5, store.POOL, 102, 32, 32, draw.RGBA16F, 0, 0, 0)
+	let first = take(s, 5, f, p)
+	assert first.error==""&&first.slots[history]==101&&first.slots[1-history]==100
+	assert !first.known[0]&&!first.known[1]
+	written(s, 5, "history")
+	let second = take(s, 5, f, p)
+	assert second.slots[history]==101&&second.known[history]&&!second.known[1-history]
+	forget(s, 5)
+	assert !take(s, 5, f, p).known[history]
+}

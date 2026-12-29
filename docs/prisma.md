@@ -17,6 +17,18 @@ SpectraFX владеет **мировыми визуальными эффект�
 - Параметры: `game.json` / карта, `postfx` с объединением по типу эффекта; панель редактора и MCP-операции уже реализованы.
 - GPU/RHI: GLSL/MSL, HDR RGBA16F с ACES и sRGB, fallback RGBA8; текущая цепочка имеет фиксированный порядок. UI отрисовывается **после** PRISMA.
 
+## Where the graph and the targets live now
+
+Notes of older stages below name C++ headers that are gone. Their work is in Fledge:
+
+| Then | Now |
+|---|---|
+| `PrismaRenderGraph.h` | `engine/fledge/frame_plan.fdg` (order, lifetimes, shared memory), `frame_graph.fdg` (building a graph) |
+| `PrismaGraphDispatch.h`, `PrismaRhiExecutor.h` | `frame_graph.fdg`: `mismatch`, `refusal`, `run_plan` |
+| `PrismaGraphResourcePool.h` | `frame_graph.fdg`: `take`, `written`, `forget`, `retire_unused` |
+| `PrismaBloomGraph.h` | `post_draw.fdg`: `step_graph` for all steps of `post_chain.fdg` |
+| `Prisma::Sized` and its queues of what waits for the card | `post_store.fdg`, seen from C++ as `engine/render/PrismaStore.h` |
+
 ## PrismaRenderGraph — этап 07 (GPU-free planner)
 
 `engine/render/PrismaRenderGraph.h` — первая независимая от RHI реализация **описания проходов и ресурсов**. `PrismaRenderGraph::addResource/addPass/compile` строят стабильный топологический порядок, проверяют один writer на ресурс, ошибки идентификаторов, feedback read/write в одном pass и циклы зависимостей. `PrismaGraphPlan` содержит `order`, `resources` (first/last use), `slots` и число байт выделяемых **внутренних** текстур. Совместимые по формату и размеру временные ресурсы с непересекающимися lifetime используют один slot; history и ресурсы с `allowAlias=false` не разделяют slot. External input/output/history передаются вызывающим кодом и не аллоцируются planner.

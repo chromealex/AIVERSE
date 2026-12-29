@@ -33,6 +33,8 @@ use panel_rules
 use asset_repairs
 use asset_settings as imports
 use atlas
+use atlas_build
+use atlas_pages
 use atlas_rules
 use audio_bank as sounds
 use balance_ops
@@ -274,20 +276,46 @@ use zone_edits
 // "8 16 sprites/a.png"
 fn _sheets(d: game_rows.Doc) -> [str] = map(atlas_rules.sheets(d), s => $"{s.wide} {s.tall} {s.path}")
 
-@export(nemi_editor_fdg_atlas_seen) fn atlas_seen(px: [u32], w, h: int, trim: bool, out: [int]) {
-	let seen = atlas_rules.seen(px, w, h, trim)
-	for i in 0..5 { out[i] = seen[i] }
+// Draws the atlases (atlas_build.fdg). `rules`: a list of the "groups" and "files" of the game; `sheets`: for each path 1 if the game cuts it
+// up into frames, and width and height of a frame. Tells names, warnings first, and gives numbers, see drawAtlases of Atlas.cpp.
+@export(nemi_editor_fdg_atlas_build) fn atlas_build_all(texts: [u8], spots: [int], paths: [str], sheets: [int], s: atlas.Settings, trim: bool, most_texture, mip_levels: int, size: fn(int) -> long, pixels: fn() -> ptr, page: fn(int, int) -> ptr, tell: fn(str)) -> [long]! {
+	let all = atlas_rules.rules(_doc(texts, spots))
+	let sources: [atlas_build.Source] = []
+	for i in 0..len(paths) {
+		push(sources, atlas_build.Source {
+			path: paths[i], props: atlas_rules.props_of(all, paths[i], trim, sheets[3*i]==1), sheet: sheets[3*i]==1, wide: sheets[3*i+1], tall: sheets[3*i+2]
+		})
+	}
+	let set = atlas_build.Settings { pages: s, trim: trim, most_texture: most_texture, mip_levels: mip_levels }
+	let m = atlas_build.build(sources, set, atlas_build.Files { size: size, pixels: pixels, page: page })?
+	let out: [long] = [m.candidates, m.copies, m.gpu, len(m.warnings), len(m.left_out), len(m.groups), len(m.pages), len(m.textures), len(m.sheets), len(m.used)]
+	for w in m.warnings { tell(w) }
+	for x in m.left_out {
+		tell(x.path)
+		tell(x.why)
+		push(out, x.fits)
+	}
+	for g in m.groups {
+		tell(g.name)
+		for n in [long(g.textures), g.unique, g.pages, g.used, g.area] { push(out, n) }
+	}
+	for p in m.pages {
+		tell(p.group)
+		tell($"{atlas_rules.page_name(p.group)}-{p.number}")
+		for n in [p.w, p.h, int(p.alpha), int(p.mips)] { push(out, n) }
+	}
+	for t in m.textures {
+		tell(t.path)
+		for n in [t.page, t.x, t.y, t.w, t.h, t.left, t.top, t.source_w, t.source_h, int(t.turned), len(t.mesh)] { push(out, n) }
+		for x in t.mesh { push(out, long(math.round(f64(x)*f64(atlas_pages.MESH_UNITS)))) }
+	}
+	for g in m.sheets {
+		tell(g.path)
+		for n in [g.across, g.down, g.w, g.h] { push(out, n) }
+	}
+	for i in m.used { push(out, i) }
+	return out
 }
-
-@export(nemi_editor_fdg_atlas_draw) fn atlas_draw(page: [u32], wide: int, px: [u32], w, h, x, y: int, turned: bool, more: int) {
-	atlas_rules.draw(page, wide, px, w, h, x, y, turned, more)
-}
-
-@export(nemi_editor_fdg_atlas_draw_shape) fn atlas_draw_shape(page: [u32], wide: int, px: [u32], w, h, x, y: int, turned: bool, shape: [int]) {
-	atlas_rules.draw_shape(page, wide, px, w, h, x, y, turned, shape)
-}
-
-@export(nemi_editor_fdg_atlas_page_name) fn atlas_page_name(group: str) -> str = atlas_rules.page_name(group)
 
 @export(nemi_editor_fdg_atlas_outline) fn atlas_outline(alpha: [u8], w, h, corners: int, saving: f64, units: int) -> [f32] {
 	return outlines.around(alpha, w, h, corners, saving, units)

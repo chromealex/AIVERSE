@@ -107,9 +107,9 @@ Existing external identifiers are stable by design: `postfx` JSON key, `postfx_c
 
 Common workflow: inspect `postfx_catalog` → choose preset or add effects → check device-tier budget from `postfx_estimate` → compare `view_postfx` tiers and `view_screenshot`. The `postfx` Shader Graph domain is post-processing, not the SpectraFX particle graph.
 
-## GPU-free RenderGraph dependency planning (Stage 07)
+## Graph of a frame
 
-Include `engine/render/PrismaRenderGraph.h` from native projects/tooling to declare typed resources and passes, compile a stable topological order, detect cycles, duplicate writers, read/write feedback and invalid resources. The returned `PrismaGraphPlan` describes first/last use and aliasable transient slots; it is **NOT an executable RHI render graph**. External input/output/temporal history are managed by the caller. See `docs/prisma.md` and `tests/render/prisma_graph.cpp`. Do not replace the existing `Prisma::resolve()` sequence until actual backend resource allocation/execution is integrated and GPU-verified.
+`engine/fledge/frame_graph.fdg` declares pictures and passes, `frame_plan.fdg` gives them a stable order, finds cycles, double writers, read/write feedback and pictures that may share memory, and `run_plan` draws the plan on a device. Pictures of the graph come from the store of PRISMA's targets (`post_store.fdg`). Contracts are the tests in these files. Add a pass of PRISMA to `post_chain.fdg`, not a second list of passes.
 
 ## Opt-in full-resolution temporal resolve (Stage 42)
 

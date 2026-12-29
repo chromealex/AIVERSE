@@ -1,0 +1,1039 @@
+// Scenes of a story (libraries/include/nemilib/mechanics/NarrativeScenes.h): lines and choices with conditions, facts, what people feel and know, flags,
+// chapters, consequences that come later, requests to the camera, remarks in passing, lines that were read, skipping and going on by itself. Whole
+// numbers only; one step for each tick.
+//
+// The definitions stay as C++ packed them (StoryScenes.cpp), and a step reads only the records it needs. The changing state is in sorted tables.
+//
+// GPU-TWIN: exempt. A handful of decisions a tick.
+use keyed
+
+const _TICKS: long = 10000000
+const _METER: long = 1000000000
+const _LAST_TICK: long = 4294967295
+const _MOST: long = 9223372036854775807
+
+const FACTS = 0
+const PEOPLE = 1
+const FLAGS = 2
+const CHAPTERS = 3
+const SCENES = 4
+const NODES = 5
+const LATER = 6
+const REMARKS = 7
+
+// n[0] is the first chapter; then for each kind of record: how many, where their ids are (they rise), where the places of the records are.
+// fact: id, type, low, high, first, kept, names (count, texts)     person: id, named, low, high, first of 3 meters     flag: id, kept
+// chapter: id, act, named     scene: id, entry, chapter     consequence: id, conditions, effects, cues (places of the lists)
+// node: id, speaker, next, named, linear, ticks, participants, cues, effects, choices (places)
+// remark: id, trigger, speaker, priority, rest, named, once, conditions, cues
+// Lists: count and then cues of (id, delay); choices of (id, next, named, once, conditions, effects, cues);
+// effects of (kind, subject, person, value, meter, delay, by scene, count, people); conditions of
+// (kind, op, subject, person, value, other, meter, size of all this, count, conditions).
+struct Story { n: [long] }
+
+struct StoryLimits { wait, skip, backlog, rest, breath, pending, requests, low, high, first: long }
+
+fn count(w: Story, kind: int) -> int = int(w.n[1+3*kind])
+
+fn _id(w: Story, kind, i: int) -> long = w.n[int(w.n[2+3*kind])+i]
+
+fn _place(w: Story, kind, i: int) -> int = int(w.n[int(w.n[3+3*kind])+i])
+
+// Where the record is, or -1.
+fn find(w: Story, kind: int, id: long) -> int {
+	let i = _lower(w.n, int(w.n[2+3*kind]), count(w, kind), id)
+	return i<count(w, kind)&&_id(w, kind, i)==id ? _place(w, kind, i) : -1
+}
+
+fn _knows_id(w: Story, kind: int, id: long) -> bool = find(w, kind, id)>=0
+
+fn _lower(n: [long], from, size: int, id: long) -> int {
+	var low = 0
+	var high = size
+	while low<high {
+		let mid = (low+high)/2
+		if n[from+mid]<id { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+// The numbers in `n`: scene, node, chapter, scenes begun, next number of a consequence, next of a cue, last command, last tick, tick of the line, and as
+// 0 or 1 whether it has begun, is in a scene, has read the line before, goes on by itself and skips.
+struct StoryState {
+	scene, node, chapter, begun: long
+	seq, cue, command: u64
+	tick, line: long
+	started, inside, seen, auto_, skip: bool
+	facts, meters, known, flags, taken, visits, read, remarks, voices, times: keyed.Table
+	pending: [Pending]
+	backlog: [Shown]
+}
+
+value struct Pending { what: long, by_scene: bool, due: long, seq: u64, from: long }
+
+value struct Shown { node, speaker, choice, tick, scene: long }
+
+value struct StoryEvent { kind, subject, person, value, extra: long }
+
+value struct StoryCue { number: u64, id, node, choice, scene, speaker, remark, later, tick, delay, source: long }
+
+value struct Remark { request, remark, speaker: long }
+
+struct StoryNews {
+	events: [StoryEvent]
+	cues: [StoryCue]
+	remarks: [Remark]
+}
+
+struct StoryRequest { id, trigger: long, speakers: [long] }
+
+value struct StoryCommand { id: u64, kind, value: long }
+
+fn _state_twin(s: StoryState) -> StoryState = StoryState {
+	scene: s.scene, node: s.node, chapter: s.chapter, begun: s.begun, seq: s.seq, cue: s.cue, command: s.command, tick: s.tick, line: s.line,
+	started: s.started, inside: s.inside, seen: s.seen, auto_: s.auto_, skip: s.skip,
+	facts: keyed.twin(s.facts), meters: keyed.twin(s.meters), known: keyed.twin(s.known), flags: keyed.twin(s.flags), taken: keyed.twin(s.taken), visits: keyed.twin(s.visits), read: keyed.twin(s.read),
+	remarks: keyed.twin(s.remarks), voices: keyed.twin(s.voices), times: keyed.twin(s.times), pending: copy(s.pending), backlog: copy(s.backlog)
+}
+
+fn no_state() -> StoryState = StoryState {
+	scene: 0, node: 0, chapter: 0, begun: 0, seq: 1, cue: 1, command: 0, tick: 0, line: 0, started: false, inside: false, seen: false, auto_: false, skip: false,
+	facts: keyed.empty(), meters: keyed.empty(), known: keyed.empty(), flags: keyed.empty(), taken: keyed.empty(), visits: keyed.empty(), read: keyed.empty(), remarks: keyed.empty(), voices: keyed.empty(), times: keyed.empty(),
+	pending: [], backlog: []
+}
+
+// ---- What is wrong with the definitions: "path: reason", or nothing.
+
+fn _range(low, high, first: long) -> bool = low>=-_METER&&low<=first&&first<=high&&high<=_METER
+
+fn limits_fault(c: StoryLimits) -> str {
+	if c.wait<1||c.wait>_TICKS { return "autoAdvanceTicks: must be 1..10000000" }
+	if c.skip<1||c.skip>64 { return "skipLinesPerTick: must be 1..64" }
+	if c.backlog<1||c.backlog>10000 { return "backlogLimit: must be 1..10000" }
+	if c.rest>_TICKS||c.breath>_TICKS { return "barkCooldownTicks: cooldowns must be 0..10000000" }
+	if c.pending<1||c.pending>65536 { return "maxPending: must be 1..65536" }
+	if c.requests<1||c.requests>4096 { return "maxBarkRequests: must be 1..4096" }
+	if !_range(c.low, c.high, c.first) { return "meter: requires -1000000000 <= minimum <= initial <= maximum <= 1000000000" }
+	return ""
+}
+
+fn _named(path, list: str, id: long) -> str = path+list+"[id="+str(id)+"]"
+
+fn _nth(path: str, i: int) -> str = path+"["+str(i)+"]"
+
+fn _somebody(w: Story, id: long) -> bool = id==0||_knows_id(w, PEOPLE, id)
+
+fn _inside(w: Story, fact: int, v: long) -> bool = v>=w.n[fact+2]&&v<=w.n[fact+3]
+
+fn _cues_fault(w: Story, from: int, path: str) -> str {
+	let size = w.n[from]
+	if size>32 { return path+": at most 32 cues" }
+	for i in 0..int(size) {
+		if w.n[from+1+2*i]<=0 { return _nth(path, i)+".id: must be positive" }
+		if w.n[from+2+2*i]>_TICKS { return _nth(path, i)+".delay: must be 0..10000000 ticks" }
+	}
+	return ""
+}
+
+fn _choice_of(w: Story, node: int, id: long) -> int {
+	let list = int(w.n[node+9])
+	for i in 0..int(w.n[list]) { if w.n[list+1+7*i]==id { return list+1+7*i } }
+	return -1
+}
+
+struct Terms { n: int }
+
+fn _condition_fault(w: Story, c: int, path: str, depth: int, terms: Terms) -> str {
+	let kind = w.n[c]
+	let op = w.n[c+1]
+	let subject = w.n[c+2]
+	let person = w.n[c+3]
+	let v = w.n[c+4]
+	let size = w.n[c+8]
+	if depth>16 { return path+": nested deeper than 16" }
+	terms.n++
+	if terms.n>256 { return path+": more than 256 condition terms" }
+	if op>6 { return path+".op: unknown operator" }
+	let group = kind<=2
+	if !group&&size!=0 { return path+": a leaf condition has no terms" }
+	if !group&&op==6&&v>w.n[c+5] { return path+": min exceeds max" }
+	match kind {
+		0|1 => { if size==0 { return path+": expected at least one term" } }
+		2 => { if size!=1 { return path+".not: expected exactly one term" } }
+		3 => {
+			let f = find(w, FACTS, subject)
+			if f<0 { return path+".fact: unknown fact "+str(subject) }
+			if w.n[f+1]!=0 {
+				if op>1 { return path+".op: bool and enum facts allow eq/ne only" }
+				if !_inside(w, f, v) { return path+".value: outside the fact's values" }
+			}
+		}
+		4 => {
+			if person<=0||!_knows_id(w, PEOPLE, person) { return path+".character: unknown character "+str(person) }
+			if w.n[c+6]>=3 { return path+".meter: unknown meter" }
+		}
+		5 => {
+			if !_knows_id(w, FACTS, subject) { return path+".knows: unknown fact "+str(subject) }
+			if !_somebody(w, person) { return path+".character: unknown character "+str(person) }
+		}
+		6 => { if !_knows_id(w, FLAGS, subject) { return path+".flag: unknown flag "+str(subject) } }
+		7 => {
+			if !_knows_id(w, NODES, subject) { return path+".visited: unknown node "+str(subject) }
+			if v<0 { return path+".value: visit counts are nonnegative" }
+		}
+		8|9 => {}
+		10 => {
+			let n = find(w, NODES, subject)
+			if n<0 { return path+".node: unknown node "+str(subject) }
+			if _choice_of(w, n, v)<0 { return path+".chose: node "+str(subject)+" has no choice "+str(v) }
+		}
+		_ => { return path+": unknown condition kind" }
+	}
+	var part = c+9
+	for i in 0..int(size) {
+		let e = _condition_fault(w, part, _nth(path+".terms", i), depth+1, terms)
+		if e!="" { return e }
+		part += int(w.n[part+7])
+	}
+	return ""
+}
+
+fn _conditions_fault(w: Story, from: int, path: str) -> str {
+	if w.n[from]>256 { return path+": at most 256 conditions" }
+	let terms = Terms { n: 0 }
+	var c = from+1
+	for i in 0..int(w.n[from]) {
+		let e = _condition_fault(w, c, _nth(path, i), 1, terms)
+		if e!="" { return e }
+		c += int(w.n[c+7])
+	}
+	return ""
+}
+
+// A list of ids at `from`: count and ids. How often the id is there.
+fn _times(w: Story, from: int, id: long) -> int {
+	var n = 0
+	for i in 0..int(w.n[from]) { if w.n[from+1+i]==id { n++ } }
+	return n
+}
+
+fn _effects_fault(w: Story, from: int, path: str) -> str {
+	if w.n[from]>256 { return path+": at most 256 effects" }
+	var e = from+1
+	for i in 0..int(w.n[from]) {
+		let p = _nth(path, i)
+		let kind = w.n[e]
+		let subject = w.n[e+1]
+		let person = w.n[e+2]
+		let v = w.n[e+3]
+		match kind {
+			0|1 => {
+				let f = find(w, FACTS, subject)
+				if f<0 { return p+".fact: unknown fact "+str(subject) }
+				if kind==0&&!_inside(w, f, v) { return p+".value: outside the fact's domain" }
+				if kind==1&&w.n[f+1]!=0 { return p+".add: only int facts can be added to" }
+			}
+			2|3 => {
+				let who = find(w, PEOPLE, person)
+				if person<=0||who<0 { return p+".character: unknown character "+str(person) }
+				let meter = w.n[e+4]
+				if meter>=3 { return p+".meter: unknown meter" }
+				let m = who+2+3*int(meter)
+				if kind==2&&(v<w.n[m]||v>w.n[m+1]) { return p+".value: outside the meter bounds" }
+				if kind==3&&(v<-2*_METER||v>2*_METER) { return p+".value: change out of range" }
+			}
+			4|5 => {
+				if !_knows_id(w, FACTS, subject) { return p+".fact: unknown fact "+str(subject) }
+				let all = w.n[e+7]
+				if all==0||all>32 { return p+".characters: expected 1..32 characters" }
+				for k in 0..int(all) {
+					let who = w.n[e+8+k]
+					if !_somebody(w, who) { return _nth(p+".characters", k)+": unknown character "+str(who) }
+					if _times(w, e+7, who)>1 { return _nth(p+".characters", k)+": duplicate character" }
+				}
+			}
+			6 => { if !_knows_id(w, FLAGS, subject) { return p+".flag: unknown flag "+str(subject) } }
+			7 => { if !_knows_id(w, CHAPTERS, subject) { return p+".chapter: unknown chapter "+str(subject) } }
+			8 => {
+				if !_knows_id(w, LATER, subject) { return p+".schedule: unknown consequence "+str(subject) }
+				if w.n[e+5]<1||w.n[e+5]>_TICKS { return p+".delay: must be 1..10000000" }
+			}
+			9 => { if !_knows_id(w, LATER, subject) { return p+".cancel: unknown consequence "+str(subject) } }
+			_ => { return p+": unknown effect kind" }
+		}
+		e += 8+int(w.n[e+7])
+	}
+	return ""
+}
+
+fn _key(named: long, path: str) -> str = named!=0 ? "" : path+": expected a nonempty localization key"
+
+const _WRONG_ID = ".id: must be positive and match its key"
+
+fn _word(n: [long], at: int) -> str {
+	let s: [u8] = array(int(n[at]), 0)
+	for i in 0..len(s) { s[i] = int(n[at+1+i/8]>>8*(i%8)&255) }
+	return str(s)
+}
+
+fn _fact_fault(w: Story, id: long, f: int) -> str {
+	let p = _named("", "facts", id)
+	if id<=0||w.n[f]!=id { return p+_WRONG_ID }
+	let kind = w.n[f+1]
+	let low = w.n[f+2]
+	let high = w.n[f+3]
+	let size = w.n[f+6]
+	if kind==1&&(low!=0||high!=1) { return p+": bool facts range 0..1" }
+	if kind==2 {
+		if size==0||size>256||low!=0||high!=size-1 { return p+".values: expected 1..256 values" }
+		let names: [str] = []
+		var at = f+7
+		for _ in 0..int(size) {
+			push(names, _word(w.n, at))
+			at += 1+int((w.n[at]+7)/8)
+		}
+		let often: {str: int} = {}
+		for name in names { often[name] = has(often, name) ? often[name]+1 : 1 }
+		for i in 0..len(names) { if names[i]==""||often[names[i]]>1 { return _nth(p+".values", i)+": empty or duplicate value" } }
+	} else if size!=0 {
+		return p+".values: only enum facts have values"
+	}
+	if kind>2||low>high { return p+": min exceeds max" }
+	return _inside(w, f, w.n[f+4]) ? "" : p+".initial: outside the fact's domain"
+}
+
+fn _choice_fault(w: Story, list, i: int, path: str) -> str {
+	let c = list+1+7*i
+	let id = w.n[c]
+	let q = _named(path+".", "choices", id)
+	if id<=0 { return q+".id: must be positive" }
+	var same = 0
+	for k in 0..int(w.n[list]) { if w.n[list+1+7*k]==id { same++ } }
+	if same>1 { return q+".id: duplicate choice" }
+	var e = _key(w.n[c+2], q+".textKey")
+	if e!="" { return e }
+	if w.n[c+1]!=0&&!_knows_id(w, NODES, w.n[c+1]) { return q+".next: unknown node "+str(w.n[c+1]) }
+	e = _conditions_fault(w, int(w.n[c+4]), q+".conditions")
+	if e!="" { return e }
+	e = _effects_fault(w, int(w.n[c+5]), q+".effects")
+	return e!="" ? e : _cues_fault(w, int(w.n[c+6]), q+".cues")
+}
+
+fn _node_fault(w: Story, id: long, n: int) -> str {
+	let p = _named("", "nodes", id)
+	if id<=0||w.n[n]!=id { return p+_WRONG_ID }
+	var e = _key(w.n[n+3], p+".textKey")
+	if e!="" { return e }
+	if !_somebody(w, w.n[n+1]) { return p+".speaker: unknown character "+str(w.n[n+1]) }
+	let people = int(w.n[n+6])
+	if w.n[people]>32 { return p+".participants: at most 32" }
+	for i in 0..int(w.n[people]) {
+		let who = w.n[people+1+i]
+		if who<=0||!_knows_id(w, PEOPLE, who) { return _nth(p+".participants", i)+": unknown character "+str(who) }
+		if _times(w, people, who)>1 { return _nth(p+".participants", i)+": duplicate character" }
+	}
+	if w.n[n+5]>_TICKS { return p+".autoTicks: must be 0..10000000" }
+	e = _cues_fault(w, int(w.n[n+7]), p+".cues")
+	if e!="" { return e }
+	e = _effects_fault(w, int(w.n[n+8]), p+".onEnter")
+	if e!="" { return e }
+	let next = w.n[n+2]
+	let choices = int(w.n[n+9])
+	if w.n[n+4]!=0 {
+		if w.n[choices]!=0 { return p+": a linear line has no choices" }
+		return next!=0&&!_knows_id(w, NODES, next) ? p+".next: unknown node "+str(next) : ""
+	}
+	if next!=0 { return p+".next: a choice node continues through its choices" }
+	if w.n[choices]==0||w.n[choices]>128 { return p+".choices: expected 1..128 choices" }
+	for i in 0..int(w.n[choices]) {
+		e = _choice_fault(w, choices, i, p)
+		if e!="" { return e }
+	}
+	return ""
+}
+
+fn _remark_fault(w: Story, id: long, b: int) -> str {
+	let p = _named("", "barks", id)
+	if id<=0||w.n[b]!=id { return p+_WRONG_ID }
+	if w.n[b+1]<=0 { return p+".trigger: must be positive" }
+	if !_somebody(w, w.n[b+2]) { return p+".speaker: unknown character "+str(w.n[b+2]) }
+	var e = _key(w.n[b+5], p+".textKey")
+	if e!="" { return e }
+	if w.n[b+3]<-1000000||w.n[b+3]>1000000 { return p+".priority: must be -1000000..1000000" }
+	if w.n[b+4]<-1||w.n[b+4]>_TICKS { return p+".cooldown: must be 0..10000000 ticks" }
+	e = _conditions_fault(w, int(w.n[b+7]), p+".conditions")
+	return e!="" ? e : _cues_fault(w, int(w.n[b+8]), p+".cues")
+}
+
+fn _later_fault(w: Story, id: long, c: int) -> str {
+	let p = _named("", "consequences", id)
+	if id<=0||w.n[c]!=id { return p+_WRONG_ID }
+	var e = _conditions_fault(w, int(w.n[c+1]), p+".conditions")
+	if e!="" { return e }
+	e = _effects_fault(w, int(w.n[c+2]), p+".effects")
+	return e!="" ? e : _cues_fault(w, int(w.n[c+3]), p+".cues")
+}
+
+fn _small_fault(w: Story, kind: int, id: long, at: int) -> str {
+	let p = _named("", kind==PEOPLE ? "characters" : kind==FLAGS ? "flags" : kind==CHAPTERS ? "chapters" : "scenes", id)
+	if id<=0||w.n[at]!=id { return p+_WRONG_ID }
+	if kind==PEOPLE {
+		if w.n[at+1]==0 { return _key(0, p+".nameKey") }
+		for m in 0..3 { if !_range(w.n[at+2+3*m], w.n[at+3+3*m], w.n[at+4+3*m]) { return p+".meters: requires minimum <= initial <= maximum within +-1000000000" } }
+	}
+	if kind==CHAPTERS {
+		if w.n[at+1]<1||w.n[at+1]>1000000 { return p+".act: must be 1..1000000" }
+		return _key(w.n[at+2], p+".titleKey")
+	}
+	if kind==SCENES {
+		if !_knows_id(w, NODES, w.n[at+1]) { return p+".entry: unknown node "+str(w.n[at+1]) }
+		if w.n[at+2]!=0&&!_knows_id(w, CHAPTERS, w.n[at+2]) { return p+".chapter: unknown chapter "+str(w.n[at+2]) }
+	}
+	return ""
+}
+
+fn _record_fault(w: Story, kind: int, id: long, at: int) -> str {
+	if kind==FACTS { return _fact_fault(w, id, at) }
+	if kind==NODES { return _node_fault(w, id, at) }
+	if kind==LATER { return _later_fault(w, id, at) }
+	if kind==REMARKS { return _remark_fault(w, id, at) }
+	return _small_fault(w, kind, id, at)
+}
+
+// The first line from which no way leads to an end, whatever the conditions say, or -1.
+fn _endless(w: Story) -> int {
+	let size = count(w, NODES)
+	let first = array(size, -1)
+	let next: [int] = []
+	let from: [int] = []
+	let ends = array(size, false)
+	let open: [int] = []
+	for i in 0..size {
+		let n = _place(w, NODES, i)
+		let list = int(w.n[n+9])
+		for k in 0..w.n[n+4]!=0 ? 1 : int(w.n[list]) {
+			let to = w.n[n+4]!=0 ? w.n[n+2] : w.n[list+2+7*k]
+			if to==0 {
+				if !ends[i] {
+					ends[i] = true
+					push(open, i)
+				}
+				continue
+			}
+			let at = _lower(w.n, int(w.n[2+3*NODES]), size, to)
+			push(next, first[at])
+			push(from, i)
+			first[at] = len(from)-1
+		}
+	}
+	while len(open)>0 {
+		var e = first[pop(open)]
+		while e>=0 {
+			if !ends[from[e]] {
+				ends[from[e]] = true
+				push(open, from[e])
+			}
+			e = next[e]
+		}
+	}
+	for i in 0..size { if !ends[i] { return i } }
+	return -1
+}
+
+fn story_fault(w: Story) -> str {
+	if count(w, NODES)==0&&count(w, REMARKS)==0 { return "nodes: expected at least one node or bark" }
+	let most = [10000, 1024, 10000, 1024, 1024, 10000, 4096, 4096]
+	for kind in 0..8 { if count(w, kind)>most[kind] { return "definitions: too many facts, characters, flags, chapters, scenes, nodes, consequences or barks" } }
+	for kind in 0..8 {
+		for i in 0..count(w, kind) {
+			let e = _record_fault(w, kind, _id(w, kind, i), _place(w, kind, i))
+			if e!="" { return e }
+		}
+		if kind==CHAPTERS&&w.n[0]!=0&&!_knows_id(w, CHAPTERS, w.n[0]) { return "initialChapter: unknown chapter "+str(w.n[0]) }
+	}
+	let lost = _endless(w)
+	return lost>=0 ? _named("", "nodes", _id(w, NODES, lost))+": cannot reach an ending (cycle without exit)" : ""
+}
+
+// ---- Questions.
+
+fn _compare(op, v, a, b: long) -> bool = match op {
+	0 => v==a
+	1 => v!=a
+	2 => v<a
+	3 => v<=a
+	4 => v>a
+	5 => v>=a
+	6 => v>=a&&v<=b
+	_ => false
+}
+
+fn holds(w: Story, s: StoryState, c: int) -> bool {
+	let kind = w.n[c]
+	let subject = w.n[c+2]
+	let person = w.n[c+3]
+	if kind<=2 {
+		if kind==2 { return w.n[c+8]==1&&!holds(w, s, c+9) }
+		var part = c+9
+		for _ in 0..int(w.n[c+8]) {
+			if holds(w, s, part)==(kind==1) { return kind==1 }
+			part += int(w.n[part+7])
+		}
+		return kind==0
+	}
+	var v: long = 0
+	match kind {
+		3|4 => {
+			let t = kind==3 ? s.facts : s.meters
+			let i = kind==3 ? keyed.at(t, subject, 0) : keyed.at(t, person, w.n[c+6])
+			if i<0 { return false }
+			v = t.v[i]
+		}
+		5 => { return keyed.has_row(s.known, person, subject) }
+		6 => { return keyed.has_row(s.flags, subject, 0) }
+		7 => { v = keyed.value_or(s.visits, subject, 0, 0) }
+		8 => { v = s.chapter }
+		9 => {
+			let chapter = find(w, CHAPTERS, s.chapter)
+			v = chapter<0 ? 0 : w.n[chapter+1]
+		}
+		10 => { return keyed.has_row(s.taken, subject, w.n[c+4]) }
+		_ => { return false }
+	}
+	return _compare(w.n[c+1], v, w.n[c+4], w.n[c+5])
+}
+
+fn all_hold(w: Story, s: StoryState, from: int) -> bool {
+	var c = from+1
+	for _ in 0..int(w.n[from]) {
+		if !holds(w, s, c) { return false }
+		c += int(w.n[c+7])
+	}
+	return true
+}
+
+fn allowed(w: Story, s: StoryState, choice: int) -> bool = !(w.n[choice+3]!=0&&keyed.has_row(s.taken, s.node, w.n[choice]))&&all_hold(w, s, int(w.n[choice+4]))
+
+// The ids of what can be chosen now, rising.
+fn choices(w: Story, s: StoryState) -> [long] {
+	let out: [long] = []
+	let n = find(w, NODES, s.node)
+	if !s.inside||n<0 { return out }
+	let list = int(w.n[n+9])
+	for i in 0..int(w.n[list]) { if allowed(w, s, list+1+7*i) { push(out, w.n[list+1+7*i]) } }
+	sort_by(out, (a, b) => a<b)
+	return out
+}
+
+// The tick at which a line goes on by itself, or -1.
+fn goes_on(line, own, usual: long) -> long {
+	let at = line+(own!=0 ? own : usual)
+	return at>_LAST_TICK ? -1 : at
+}
+
+fn begin(w: Story, c: StoryLimits, others: [long]) -> StoryState? {
+	if limits_fault(c)!=""||story_fault(w)!="" { return none }
+	let s = no_state()
+	for i in 0..count(w, FACTS) { keyed.put(s.facts, _id(w, FACTS, i), 0, w.n[_place(w, FACTS, i)+4]) }
+	for i in 0..len(others)/2 {
+		let f = find(w, FACTS, others[2*i])
+		if f<0||!_inside(w, f, others[2*i+1]) { return none }
+		keyed.put(s.facts, others[2*i], 0, others[2*i+1])
+	}
+	for i in 0..count(w, PEOPLE) { for m in 0..3 { keyed.put(s.meters, _id(w, PEOPLE, i), m, w.n[_place(w, PEOPLE, i)+4+3*m]) } }
+	s.chapter = w.n[0]
+	return s
+}
+
+// ---- A tick.
+
+const SCENE_STARTED = 0
+const LINE_SHOWN = 1
+const CHOICE_TAKEN = 2
+const SCENE_ENDED = 3
+const FACT_CHANGED = 4
+const METER_CHANGED = 5
+const REVEALED = 6
+const FORGOTTEN = 7
+const FLAG_SET = 8
+const CHAPTER_CHANGED = 9
+const LATER_PLANNED = 10
+const LATER_CANCELLED = 11
+const LATER_FIRED = 12
+const LATER_SKIPPED = 13
+const LATER_DROPPED = 14
+const REMARK_SPOKEN = 15
+const REMARK_NONE = 16
+const WENT_ON = 17
+const SKIP_STOPPED = 18
+const MODE_CHANGED = 19
+const REJECTED = 20
+
+const _ENTERED = 0
+const _CHOSEN = 1
+const _LATER = 2
+const _REMARKED = 3
+
+struct Step {
+	w: Story
+	c: StoryLimits
+	s: StoryState
+	r: StoryNews
+	tick: long
+}
+
+fn _tell(st: Step, kind, subject, person, v, extra: long) { push(st.r.events, StoryEvent { kind: kind, subject: subject, person: person, value: v, extra: extra }) }
+
+fn _ask(st: Step, list: int, source: long, node, choice, speaker, remark, later: long) {
+	let n = st.w.n
+	for i in 0..int(n[list]) {
+		push(st.r.cues, StoryCue {
+			number: st.s.cue, id: n[list+1+2*i], node: node, choice: choice, scene: st.s.inside ? st.s.scene : 0, speaker: speaker, remark: remark, later: later,
+			tick: st.tick, delay: n[list+2+2*i], source: source
+		})
+		st.s.cue = st.s.cue+1
+	}
+}
+
+// v+d between low and high, also where the sum is no long.
+fn _added(from, d, low, high: long) -> long {
+	let v = max(low, min(high, from))
+	if d>=0 { return (u64(d)>u64(high)-u64(v)) ? high : v+d }
+	return (u64(0)-u64(d)>u64(v)-u64(low)) ? low : v+d
+}
+
+fn _change(st: Step, t: keyed.Table, a, b, now, kind: long, person: long) {
+	let i = keyed.at(t, a, b)
+	let old = t.v[i]
+	if now==old { return }
+	t.v[i] = now
+	_tell(st, kind, a, person, now, old)
+}
+
+fn _enter_chapter(st: Step, chapter: long) {
+	if st.s.chapter==chapter { return }
+	_tell(st, CHAPTER_CHANGED, chapter, 0, chapter, st.s.chapter)
+	st.s.chapter = chapter
+}
+
+fn _plan(st: Step, what, delay: long, by_scene: bool, from: long) {
+	let s = st.s
+	if len(s.pending)>=st.c.pending {
+		_tell(st, LATER_DROPPED, what, 0, 0, 1)
+		return
+	}
+	let due = (by_scene ? s.begun : st.tick)+delay
+	push(s.pending, Pending { what: what, by_scene: by_scene, due: due, seq: s.seq, from: from })
+	s.seq = s.seq+1
+	_tell(st, LATER_PLANNED, what, 0, due, by_scene ? 1 : 0)
+}
+
+fn _apply(st: Step, list: int, from: long) -> bool {
+	let w = st.w
+	let s = st.s
+	var e = list+1
+	for _ in 0..int(w.n[list]) {
+		let kind = w.n[e]
+		let subject = w.n[e+1]
+		let person = w.n[e+2]
+		let v = w.n[e+3]
+		match kind {
+			0|1 => {
+				let f = find(w, FACTS, subject)
+				let i = keyed.at(s.facts, subject, 0)
+				if f<0||i<0 { return false }
+				let now = kind==0 ? v : _added(s.facts.v[i], v, w.n[f+2], w.n[f+3])
+				if !_inside(w, f, now) { return false }
+				_change(st, s.facts, subject, 0, now, FACT_CHANGED, 0)
+			}
+			2|3 => {
+				let meter = w.n[e+4]
+				let who = find(w, PEOPLE, person)
+				let i = keyed.at(s.meters, person, meter)
+				if who<0||i<0 { return false }
+				let m = who+2+3*int(meter)
+				_change(st, s.meters, person, meter, _added(kind==2 ? v : s.meters.v[i], kind==2 ? 0 : v, w.n[m], w.n[m+1]), METER_CHANGED, meter)
+			}
+			4 => {
+				for k in 0..int(w.n[e+7]) {
+					let who = w.n[e+8+k]
+					if !keyed.has_row(s.known, who, subject) {
+						keyed.put(s.known, who, subject, st.tick)
+						_tell(st, REVEALED, subject, who, 0, 0)
+					}
+				}
+			}
+			5 => { for k in 0..int(w.n[e+7]) { if keyed.drop(s.known, w.n[e+8+k], subject) { _tell(st, FORGOTTEN, subject, w.n[e+8+k], 0, 0) } } }
+			6 => {
+				if !keyed.has_row(s.flags, subject, 0) {
+					keyed.put(s.flags, subject, 0, st.tick)
+					_tell(st, FLAG_SET, subject, 0, 0, 0)
+				}
+			}
+			7 => { _enter_chapter(st, subject) }
+			8 => { _plan(st, subject, w.n[e+5], w.n[e+6]!=0, from) }
+			9 => {
+				let left = filter(s.pending, p => p.what!=subject)
+				if len(left)!=len(s.pending) { _tell(st, LATER_CANCELLED, subject, 0, len(s.pending)-len(left), 0) }
+				s.pending = left
+			}
+			_ => { return false }
+		}
+		e += 8+int(w.n[e+7])
+	}
+	return true
+}
+
+fn _fire(st: Step, by_scene: bool, now: long) -> bool {
+	let s = st.s
+	let due = filter(s.pending, p => p.by_scene==by_scene&&p.due<=now)
+	if len(due)==0 { return true }
+	s.pending = filter(s.pending, p => p.by_scene!=by_scene||p.due>now)
+	sort_by(due, (a, b) => a.due<b.due||(a.due==b.due&&a.seq<b.seq))
+	for p in due {
+		let c = find(st.w, LATER, p.what)
+		if c<0 {
+			_tell(st, LATER_DROPPED, p.what, 0, 0, 0)
+			continue
+		}
+		if !all_hold(st.w, s, int(st.w.n[c+1])) {
+			_tell(st, LATER_SKIPPED, p.what, 0, p.due, 0)
+			continue
+		}
+		_tell(st, LATER_FIRED, p.what, 0, p.due, long(p.seq))
+		_ask(st, int(st.w.n[c+3]), _LATER, 0, 0, 0, 0, p.what)
+		if !_apply(st, int(st.w.n[c+2]), p.from) { return false }
+	}
+	return true
+}
+
+fn _show(st: Step, id: long) -> bool {
+	let n = find(st.w, NODES, id)
+	if n<0 { return false }
+	let s = st.s
+	let speaker = st.w.n[n+1]
+	s.node = id
+	keyed.count_up(s.visits, id)
+	s.seen = keyed.count_up(s.read, id)>0
+	s.line = st.tick
+	push(s.backlog, Shown { node: id, speaker: speaker, choice: 0, tick: st.tick, scene: s.scene })
+	if len(s.backlog)>st.c.backlog { s.backlog = s.backlog[len(s.backlog)-int(st.c.backlog)..len(s.backlog)] }
+	_tell(st, LINE_SHOWN, id, speaker, s.scene, s.seen ? 1 : 0)
+	_ask(st, int(st.w.n[n+7]), _ENTERED, id, 0, speaker, 0, 0)
+	return _apply(st, int(st.w.n[n+8]), id)
+}
+
+fn _go(st: Step, next: long) -> bool {
+	if next!=0 { return _show(st, next) }
+	let s = st.s
+	_tell(st, SCENE_ENDED, s.scene, 0, s.node, 0)
+	s.inside = false
+	s.node = 0
+	s.seen = false
+	s.skip = false
+	return true
+}
+
+fn _start_scene(st: Step, id: long) -> bool {
+	let w = st.w
+	let s = st.s
+	let scene = find(w, SCENES, id)
+	if s.inside||scene<0||s.begun==_MOST { return false }
+	s.begun += 1
+	s.scene = id
+	s.inside = true
+	for i in 0..count(w, FACTS) {
+		let f = _place(w, FACTS, i)
+		if w.n[f+5]!=0 { continue }
+		let fact = _id(w, FACTS, i)
+		if !keyed.has_row(s.facts, fact, 0) { keyed.put(s.facts, fact, 0, 0) }
+		_change(st, s.facts, fact, 0, w.n[f+4], FACT_CHANGED, 0)
+	}
+	for i in 0..count(w, FLAGS) { if w.n[_place(w, FLAGS, i)+1]==0 { keyed.drop(s.flags, _id(w, FLAGS, i), 0) } }
+	if w.n[scene+2]!=0 { _enter_chapter(st, w.n[scene+2]) }
+	_tell(st, SCENE_STARTED, id, 0, s.begun, 0)
+	return _fire(st, true, s.begun)&&_show(st, w.n[scene+1])
+}
+
+fn _choose(st: Step, id: long) -> bool {
+	let w = st.w
+	let s = st.s
+	let n = find(w, NODES, s.node)
+	if !s.inside||n<0||w.n[n+4]!=0 { return false }
+	let c = _choice_of(w, n, id)
+	if c<0||!allowed(w, s, c) { return false }
+	keyed.put(s.taken, s.node, id, st.tick)
+	let last = len(s.backlog)-1
+	if last>=0&&s.backlog[last].node==s.node { s.backlog[last] = Shown { node: s.backlog[last].node, speaker: s.backlog[last].speaker, choice: id, tick: s.backlog[last].tick, scene: s.backlog[last].scene } }
+	_tell(st, CHOICE_TAKEN, id, w.n[n+1], s.node, 0)
+	_ask(st, int(w.n[c+6]), _CHOSEN, s.node, id, w.n[n+1], 0, 0)
+	return _apply(st, int(w.n[c+5]), s.node)&&_go(st, w.n[c+1])
+}
+
+fn _command(st: Step, c: StoryCommand) -> bool {
+	let s = st.s
+	if c.kind==0 { return _start_scene(st, c.value) }
+	if c.kind==1 {
+		let n = find(st.w, NODES, s.node)
+		return s.inside&&n>=0&&st.w.n[n+4]!=0&&_go(st, st.w.n[n+2])
+	}
+	if c.kind==2 { return _choose(st, c.value) }
+	if c.value!=0&&c.value!=1 { return false }
+	let on = c.value==1
+	let skips = c.kind==4
+	if (skips ? s.skip : s.auto_)==on { return true }
+	if skips { s.skip = on } else { s.auto_ = on }
+	_tell(st, MODE_CHANGED, skips ? 1 : 0, 0, c.value, 0)
+	return true
+}
+
+// Whether remark a goes before b: more important, never said, longer ago, the smaller id.
+fn _better(w: Story, said: keyed.Table, a, b: int) -> bool {
+	if b<0 { return true }
+	if w.n[a+3]!=w.n[b+3] { return w.n[a+3]>w.n[b+3] }
+	let la = keyed.value_or(said, w.n[a], 0, -1)
+	let lb = keyed.value_or(said, w.n[b], 0, -1)
+	return la!=lb ? la<lb : w.n[a]<w.n[b]
+}
+
+// Ticks since then, as numbers of 32 bits count.
+fn _since(now, then: long) -> long = now-then&_LAST_TICK
+
+fn _remark_fits(st: Step, id: long, b: int, q: StoryRequest, busy: [long]) -> bool {
+	let n = st.w.n
+	let s = st.s
+	let speaker = n[b+2]
+	if n[b+1]!=q.trigger||(len(q.speakers)>0&&!contains(q.speakers, speaker))||contains(busy, speaker)||(n[b+6]!=0&&keyed.has_row(s.times, id, 0)) { return false }
+	let last = keyed.at(s.remarks, id, 0)
+	if last>=0&&_since(st.tick, s.remarks.v[last])<(n[b+4]<0 ? st.c.rest : n[b+4]) { return false }
+	let spoke = keyed.at(s.voices, speaker, 0)
+	if spoke>=0&&_since(st.tick, s.voices.v[spoke])<st.c.breath { return false }
+	return all_hold(st.w, s, int(n[b+7]))
+}
+
+fn _remarks(st: Step, requests: [StoryRequest]) {
+	let w = st.w
+	let s = st.s
+	let all = copy(requests)
+	sort_by(all, (a, b) => a.id<b.id)
+	let busy: [long] = []
+	for q in all {
+		var best = -1
+		for i in 0..count(w, REMARKS) {
+			let b = _place(w, REMARKS, i)
+			if _remark_fits(st, _id(w, REMARKS, i), b, q, busy)&&_better(w, s.remarks, b, best) { best = b }
+		}
+		if best<0 {
+			_tell(st, REMARK_NONE, q.id, 0, q.trigger, 0)
+			continue
+		}
+		let id = w.n[best]
+		let speaker = w.n[best+2]
+		keyed.put(s.remarks, id, 0, st.tick)
+		keyed.put(s.voices, speaker, 0, st.tick)
+		keyed.count_up(s.times, id)
+		push(busy, speaker)
+		push(st.r.remarks, Remark { request: q.id, remark: id, speaker: speaker })
+		_tell(st, REMARK_SPOKEN, id, speaker, q.id, q.trigger)
+		_ask(st, int(w.n[best+8]), _REMARKED, 0, 0, speaker, id, 0)
+	}
+}
+
+fn _orders_sound(commands: [StoryCommand], requests: [StoryRequest], c: StoryLimits) -> bool {
+	if len(commands)>256||len(requests)>c.requests { return false }
+	for i in 0..len(commands) { if commands[i].id==0||commands[i].kind>4||(i>0&&commands[i].id==commands[i-1].id) { return false } }
+	let seen: {long: bool} = {}
+	for q in requests {
+		if q.id<=0||q.trigger<=0||len(q.speakers)>32||has(seen, q.id) { return false }
+		seen[q.id] = true
+	}
+	return true
+}
+
+fn _skip(st: Step) -> bool {
+	for _ in 0..int(st.c.skip) {
+		if !st.s.inside { break }
+		let n = find(st.w, NODES, st.s.node)
+		if n<0 { return false }
+		let linear = st.w.n[n+4]!=0
+		if !linear||!st.s.seen {
+			_tell(st, SKIP_STOPPED, st.s.node, 0, 0, linear ? 0 : 1)
+			st.s.skip = false
+			break
+		}
+		_tell(st, WENT_ON, st.s.node, 0, 0, 1)
+		if !_go(st, st.w.n[n+2]) { return false }
+	}
+	return true
+}
+
+fn _go_on(st: Step) -> bool {
+	let n = find(st.w, NODES, st.s.node)
+	if n<0||st.w.n[n+4]==0 { return true }
+	let at = goes_on(st.s.line, st.w.n[n+5], st.c.wait)
+	if at<0||st.tick<at { return true }
+	_tell(st, WENT_ON, st.s.node, 0, 0, 0)
+	return _go(st, st.w.n[n+2])
+}
+
+struct StoryTurn { s: StoryState, r: StoryNews }
+
+// Consequences that are due, commands by their ids (each whole or not at all), skipping or going on, remarks. None: the tick or the orders are wrong.
+fn step(w: Story, c: StoryLimits, before: StoryState, tick: long, orders: [StoryCommand], requests: [StoryRequest]) -> StoryTurn? {
+	let commands = copy(orders)
+	sort_by(commands, (a, b) => a.id<b.id)
+	if limits_fault(c)!=""||(before.started&&tick<=before.tick)||!_orders_sound(commands, requests, c) { return none }
+	if before.inside&&!_knows_id(w, NODES, before.node) { return none }
+	let r = StoryNews { events: [], cues: [], remarks: [] }
+	let st = Step { w: w, c: c, s: _state_twin(before), r: r, tick: tick }
+	st.s.started = true
+	st.s.tick = tick
+	if !_fire(st, false, tick) { return none }
+	for order in commands {
+		let id = long(order.id)
+		if order.id<=st.s.command {
+			_tell(st, REJECTED, id, 0, order.kind, 1)
+			continue
+		}
+		let trial = Step { w: w, c: c, s: _state_twin(st.s), r: StoryNews { events: [], cues: [], remarks: [] }, tick: tick }
+		if !_command(trial, order) {
+			_tell(st, REJECTED, id, 0, order.kind, 0)
+			continue
+		}
+		trial.s.command = order.id
+		st.s = trial.s
+		for e in trial.r.events { push(r.events, e) }
+		for q in trial.r.cues { push(r.cues, q) }
+	}
+	if st.s.inside&&st.s.skip {
+		if !_skip(st) { return none }
+	} else if st.s.inside&&st.s.auto_&&!_go_on(st) {
+		return none
+	}
+	_remarks(st, requests)
+	return StoryTurn { s: st.s, r: r }
+}
+
+// ---- Whether a saved state belongs to these definitions.
+
+fn _all_known(w: Story, kind: int, ids: [long]) -> long? {
+	for id in ids { if !_knows_id(w, kind, id) { return id } }
+	return none
+}
+
+fn state_fault(w: Story, c: StoryLimits, s: StoryState) -> str {
+	if len(s.facts.a)!=count(w, FACTS) { return "facts: state does not match the fact definitions" }
+	for i in 0..len(s.facts.a) {
+		let f = find(w, FACTS, s.facts.a[i])
+		if f<0||!_inside(w, f, s.facts.v[i]) { return "facts["+str(s.facts.a[i])+"]: unknown or out of domain" }
+	}
+	if len(s.meters.a)!=3*count(w, PEOPLE) { return "meters: state does not match the characters" }
+	for i in 0..len(s.meters.a) {
+		let who = find(w, PEOPLE, s.meters.a[i])
+		let meter = s.meters.b[i]
+		if who<0||meter<0||meter>=3 { return "meters: unknown character "+str(s.meters.a[i]) }
+		let m = who+2+3*int(meter)
+		if s.meters.v[i]<w.n[m]||s.meters.v[i]>w.n[m+1] { return "meters["+str(s.meters.a[i])+"]: out of bounds" }
+	}
+	for i in 0..len(s.known.a) { if !_somebody(w, s.known.a[i])||!_knows_id(w, FACTS, s.known.b[i])||s.known.v[i]>s.tick { return "knowledge: unknown knower or fact" } }
+	for i in 0..len(s.flags.a) { if !_knows_id(w, FLAGS, s.flags.a[i])||s.flags.v[i]>s.tick { return "flags["+str(s.flags.a[i])+"]: unknown flag" } }
+	for i in 0..len(s.taken.a) { if !_knows_id(w, NODES, s.taken.a[i])||s.taken.v[i]>s.tick { return "taken: unknown node "+str(s.taken.a[i]) } }
+	for t in [s.visits, s.read] { for i in 0..len(t.a) { if !_knows_id(w, NODES, t.a[i])||t.v[i]<1 { return "visits: unknown node "+str(t.a[i]) } } }
+	for p in s.pending { if !_knows_id(w, LATER, p.what) { return "pending: unknown consequence "+str(p.what) } }
+	if len(s.pending)>c.pending||len(s.backlog)>c.backlog { return "pending: exceeds configured limits" }
+	for b in s.backlog { if !_knows_id(w, NODES, b.node) { return "backlog: unknown node "+str(b.node) } }
+	if let id = _all_known(w, REMARKS, s.remarks.a) { return "barks: unknown bark "+str(id) }
+	if s.chapter!=0&&!_knows_id(w, CHAPTERS, s.chapter) { return "chapter: unknown chapter "+str(s.chapter) }
+	if s.inside&&(!_knows_id(w, SCENES, s.scene)||!_knows_id(w, NODES, s.node)) { return "scene: unknown scene or node" }
+	return s.scene!=0&&!_knows_id(w, SCENES, s.scene) ? "scene: unknown scene "+str(s.scene) : ""
+}
+
+// ---- The state as numbers, as C++ keeps it: the plain ones, each table as its size and its three columns, consequences, lines.
+
+struct Reader { n: [long], at: int }
+
+fn _take(r: Reader) -> long {
+	r.at++
+	return r.n[r.at-1]
+}
+
+fn _column(r: Reader, size: int) -> [long] {
+	r.at += size
+	return r.n[r.at-size..r.at]
+}
+
+fn _take_table(r: Reader) -> keyed.Table {
+	let size = int(_take(r))
+	return keyed.Table { a: _column(r, size), b: _column(r, size), v: _column(r, size) }
+}
+
+fn _long(v: u64) -> long = long(v)
+
+fn _bits(v: long) -> u64 = u64(v)
+
+fn state_of(n: [long]) -> StoryState {
+	let r = Reader { n: n, at: 14 }
+	let s = StoryState {
+		scene: n[0], node: n[1], chapter: n[2], begun: n[3], seq: _bits(n[4]), cue: _bits(n[5]), command: _bits(n[6]), tick: n[7], line: n[8],
+		started: n[9]!=0, inside: n[10]!=0, seen: n[11]!=0, auto_: n[12]!=0, skip: n[13]!=0,
+		facts: _take_table(r), meters: _take_table(r), known: _take_table(r), flags: _take_table(r), taken: _take_table(r), visits: _take_table(r), read: _take_table(r),
+		remarks: _take_table(r), voices: _take_table(r), times: _take_table(r), pending: [], backlog: []
+	}
+	for _ in 0..int(_take(r)) {
+		let p = _column(r, 5)
+		push(s.pending, Pending { what: p[0], by_scene: p[1]!=0, due: p[2], seq: _bits(p[3]), from: p[4] })
+	}
+	for _ in 0..int(_take(r)) {
+		let b = _column(r, 5)
+		push(s.backlog, Shown { node: b[0], speaker: b[1], choice: b[2], tick: b[3], scene: b[4] })
+	}
+	return s
+}
+
+fn _put_all(out, more: [long]) { for v in more { push(out, v) } }
+
+fn _bit(v: bool) -> long = v ? 1 : 0
+
+fn state_out(s: StoryState) -> [long] {
+	let out = [s.scene, s.node, s.chapter, s.begun, _long(s.seq), _long(s.cue), _long(s.command), s.tick, s.line, _bit(s.started), _bit(s.inside), _bit(s.seen), _bit(s.auto_), _bit(s.skip)]
+	for t in [s.facts, s.meters, s.known, s.flags, s.taken, s.visits, s.read, s.remarks, s.voices, s.times] {
+		push(out, len(t.a))
+		_put_all(out, t.a)
+		_put_all(out, t.b)
+		_put_all(out, t.v)
+	}
+	push(out, len(s.pending))
+	for p in s.pending { _put_all(out, [p.what, _bit(p.by_scene), p.due, _long(p.seq), p.from]) }
+	push(out, len(s.backlog))
+	for b in s.backlog { _put_all(out, [b.node, b.speaker, b.choice, b.tick, b.scene]) }
+	return out
+}
+
+// The state, then events, cues and remarks, each as their count and their numbers.
+fn turn_out(t: StoryTurn) -> [long] {
+	let out = state_out(t.s)
+	push(out, len(t.r.events))
+	for e in t.r.events { _put_all(out, [e.kind, e.subject, e.person, e.value, e.extra]) }
+	push(out, len(t.r.cues))
+	for q in t.r.cues { _put_all(out, [_long(q.number), q.id, q.node, q.choice, q.scene, q.speaker, q.remark, q.later, q.tick, q.delay, q.source]) }
+	push(out, len(t.r.remarks))
+	for b in t.r.remarks { _put_all(out, [b.request, b.remark, b.speaker]) }
+	return out
+}
+
+fn requests_of(n: [long]) -> [StoryRequest] {
+	let r = Reader { n: n, at: 0 }
+	let out: [StoryRequest] = []
+	while r.at<len(n) {
+		let id = _take(r)
+		let trigger = _take(r)
+		push(out, StoryRequest { id: id, trigger: trigger, speakers: _column(r, int(_take(r))) })
+	}
+	return out
+}
+
+test "sums stay between their bounds" {
+	assert _added(_MOST-2, 5, 0, _MOST)==_MOST
+	assert _added(-_MOST, -_MOST, -_MOST-1, 0)==-_MOST-1
+	assert _added(50, -7, 0, 10)==3
+}

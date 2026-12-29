@@ -1,0 +1,8 @@
+// C functions of when effects start (fx_cues.fdg), to be made and called in a memory of its own. `world` is the door to the particles, `floats` and
+// `words` the numbers of cues. FACTS gives the address of its numbers for C.
+use fx_cues
+
+@export(nemi_fdg_fx_cues) fn fx_cues_of(world: ptr, limits: [long]) -> fn(fx_cues.CueDo, long, long, ptr, ptr) -> long {
+	let s = fx_cues.cues(world, limits)
+	return (what, a, b, floats, words) => fx_cues.operate(s, what, a, b, floats, words)
+}
