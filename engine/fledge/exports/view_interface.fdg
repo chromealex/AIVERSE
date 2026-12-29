@@ -1,0 +1,21 @@
+// C functions of what RmlUi draws with (engine/ui/fledge).
+use gpu
+use ui_letters
+use ui_linear
+use ui_paint
+
+@export(nemi_fdg_ui_painter) fn ui_painter(door: ptr, texts: [str]) -> fn(ui_paint.PaintDo, long, long, [f32], [u8]) -> long {
+	let g = gpu.Gpu { door }
+	let p = ui_paint.open(g, texts)
+	return (op, a, b, row, bytes) => ui_paint.call(g, p, op, a, b, row, bytes)
+}
+
+@export(nemi_fdg_ui_letters) fn letters_of(host: ptr) -> fn(ui_letters.LettersDo, long, long, [f32], [u8], [long]) -> long {
+	let s = ui_letters.letters(host)
+	return (op, a, b, x, bytes, row) => ui_letters.call(s, op, a, b, x, bytes, row)
+}
+
+@export(nemi_fdg_ui_linear_open) fn ui_linear_open(door: ptr, texts: [str], s: [int]) -> bool = ui_linear.open(gpu.Gpu { door }, texts, s)
+@export(nemi_fdg_ui_linear_close) fn ui_linear_close(door: ptr, s: [int]) { ui_linear.close(gpu.Gpu { door }, s) }
+@export(nemi_fdg_ui_linear_begin) fn ui_linear_begin(door: ptr, s: [int], wide, high: int) -> bool = ui_linear.begin(gpu.Gpu { door }, s, wide, high)
+@export(nemi_fdg_ui_linear_lay) fn ui_linear_lay(door: ptr, s: [int], color, depth, wide, high: int, drew: bool) { ui_linear.lay(gpu.Gpu { door }, s, color, depth, wide, high, drew) }

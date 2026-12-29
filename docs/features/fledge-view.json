@@ -454,7 +454,14 @@
     "engine/fledge/splash_screen.fdg",
     "engine/fledge/splash_boot.fdg",
     "engine/fledge/spine_figure.fdg",
-    "engine/fledge/ui_font.fdg"
+    "engine/fledge/ui_font.fdg",
+    "engine/fledge/ui_paint.fdg",
+    "engine/fledge/ui_letters.fdg",
+    "engine/fledge/ui_linear.fdg",
+    "engine/fledge/exports/view_interface.fdg",
+    "engine/ui/fledge/Renderer.cpp",
+    "engine/ui/fledge/Letters.cpp",
+    "engine/ui/fledge/Linear.cpp"
   ],
   "traits": {
     "editable": false,
