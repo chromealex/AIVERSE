@@ -1,6 +1,6 @@
 /**
  * COLLAB document operations for the browser participant (docs/collab.md, C10): a TypeScript port of
- * engine/collab/Document.{h,cpp}. The same JSON tree, id-addressed arrays ("#<id>" path segments) and
+ * engine/collab/Document.h (engine/fledge/collab_document.fdg). The same JSON tree, id-addressed arrays ("#<id>" path segments) and
  * operation encoding, so a browser replica applies the host's operations exactly like a native one.
  *
  * GPU-TWIN: exempt — control and I/O (operation log and merge of authored documents), no bulk numeric work.

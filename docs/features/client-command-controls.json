@@ -17,7 +17,6 @@
     "engine/assets/ui/menu.rml",
     "engine/assets/ui/theme.rcss",
     "engine/platform/EnhancedInputPresets.h",
-    "engine/world/TriangleCollision.cpp",
     "skills/ui/nemi-controls/SKILL.md",
     "tests/libraries/enhanced_input_config_tests.cpp",
     "tests/render/client_controls_frame.cpp",

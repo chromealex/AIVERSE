@@ -1,0 +1,277 @@
+// One session of telemetry (docs/device-telemetry.md): when an interval ends, when the device is called too hot, when a report is sent and
+// what an answer of the server means. The numbers of a session are one row, which the C++ keeps; it also keeps the files and the player's
+// answer, and speaks to the server (engine/services/Telemetry.h).
+// GPU-TWIN: exempt — a few numbers for each frame.
+// SIMD: exempt — as above.
+use amounts
+use json_tree as tree
+use service_text as service
+use telemetry
+
+// Behind the numbers of the interval (telemetry.LASTED..THROTTLED):
+const STARTED = 17 // when the interval began, below zero: none runs
+const LOOKED = 18 // when memory and heat were read, below zero: never
+const WARMTH = 19 // the state of heat then, a number of `heat_names`
+const SLOWED = 20 // is the device too hot now
+const SPAN_FROM = 21 // of the ten seconds whose frames are compared
+const SPAN_MS = 22
+const SPAN_FRAMES = 23
+const SPAN_BEST = 24
+const SPAN_SLOW = 25
+const POSTED = 26 // when a report was sent last
+const WAIT = 27 // seconds until the next may be sent
+const SENT = 28
+const FAILED = 29
+const ANSWER = 30
+const NUMBERS = 31
+
+const LONG_AGO = -1000000000.0
+const FAIR = 2
+const SERIOUS = 3
+const SHORTEST_WAIT = 5.0
+const LONGEST_WAIT = 600.0
+
+fn _clear(row: [f64]) {
+	for i in 0..telemetry.THROTTLED+1 { row[i] = 0.0 }
+	row[telemetry.LEFT] = -1.0
+}
+
+fn start(row: [f64]) {
+	for i in 0..NUMBERS { row[i] = 0.0 }
+	_clear(row)
+	row[STARTED] = -1.0
+	row[LOOKED] = -1.0
+	row[SPAN_FROM] = -1.0
+	row[POSTED] = LONG_AGO
+	row[WAIT] = SHORTEST_WAIT
+}
+
+fn _is_time(ms: f64) -> bool = ms-ms==0.0&&ms>=0.0
+
+// One more frame of `ms` in the steps and the first numbers of the row.
+fn count_frame(row: [f64], steps: [int], ms: f64) {
+	if !_is_time(ms) { return }
+	steps[telemetry.step_of(ms)] += 1
+	row[telemetry.COUNT] += 1.0
+	row[telemetry.SUM] += ms
+	row[telemetry.LONGEST] = max(row[telemetry.LONGEST], ms)
+	if ms>1000.0/30.0 { row[telemetry.OVER_33] += 1.0 }
+	if ms>50.0 { row[telemetry.OVER_50] += 1.0 }
+}
+
+fn frame(row: [f64], steps: [int], ms: f64) {
+	count_frame(row, steps, ms)
+	if _is_time(ms)&&ms>0.0&&ms<1000.0 {
+		row[SPAN_MS] += ms
+		row[SPAN_FRAMES] += 1.0
+	}
+}
+
+fn rest(row: [f64]) { row[STARTED] = -1.0 }
+
+// Begins an interval if none runs. Are memory and heat to be read now? They are once a second.
+fn wants_look(row: [f64], now: f64) -> bool {
+	if row[STARTED]<0.0 {
+		row[STARTED] = now
+		row[SPAN_FROM] = now
+	}
+	return row[LOOKED]<0.0||now-row[LOOKED]>=1.0
+}
+
+// What was read: memory used and left in MiB, below zero what is unknown, and the state of heat. The device is too hot if the system
+// says it is serious, or if it says fair while frames take 30 % longer than in the best ten seconds of the session. Where the system says
+// nothing, nothing is called too hot.
+fn look(row: [f64], now, used, left: f64, warmth: int) {
+	let lasted = row[LOOKED]<0.0 ? 0.0 : min(max(now-row[LOOKED], 0.0), 5.0)
+	row[LOOKED] = now
+	if used>=0.0 {
+		row[telemetry.MEMORY_KNOWN] = 1.0
+		row[telemetry.MEMORY] = used
+		row[telemetry.PEAK] = max(row[telemetry.PEAK], used)
+	}
+	if left>=0.0 { row[telemetry.LEFT] = row[telemetry.LEFT]<0.0 ? left : min(row[telemetry.LEFT], left) }
+	row[WARMTH] = f64(warmth)
+	if warmth>0 {
+		row[telemetry.HEAT_KNOWN] = 1.0
+		row[telemetry.HEAT+warmth] += lasted
+	}
+	let hot = warmth>=SERIOUS||warmth==FAIR&&row[SPAN_SLOW]>0.0
+	row[SLOWED] = hot ? 1.0 : 0.0
+	if hot { row[telemetry.THROTTLED] += lasted }
+}
+
+// Compares ten seconds of frames with the best ones. Is the interval over, which lasts `every` seconds?
+fn is_over(row: [f64], now, every: f64) -> bool {
+	if now-row[SPAN_FROM]>=10.0 {
+		if row[SPAN_FRAMES]>=30.0 {
+			let mean = row[SPAN_MS]/row[SPAN_FRAMES]
+			row[SPAN_BEST] = row[SPAN_BEST]<=0.0 ? mean : min(row[SPAN_BEST], mean)
+			row[SPAN_SLOW] = mean>row[SPAN_BEST]*1.3 ? 1.0 : 0.0
+		}
+		row[SPAN_FROM] = now
+		row[SPAN_MS] = 0.0
+		row[SPAN_FRAMES] = 0.0
+	}
+	return now-row[STARTED]>=every
+}
+
+// Ends the interval. Is it worth a report? One without frames or shorter than a second is not.
+fn close(row: [f64], now: f64) -> bool {
+	if row[STARTED]<0.0 { return false }
+	row[telemetry.LASTED] = now-row[STARTED]
+	return row[telemetry.COUNT]>0.0&&row[telemetry.LASTED]>=1.0
+}
+
+// The next interval starts with the memory that is used now.
+fn renew(row: [f64], steps: [int], now: f64) {
+	if row[STARTED]<0.0 { return }
+	let known = row[telemetry.MEMORY_KNOWN]
+	let used = known>0.0 ? row[telemetry.MEMORY] : 0.0
+	_clear(row)
+	row[telemetry.MEMORY_KNOWN] = known
+	row[telemetry.MEMORY] = used
+	row[telemetry.PEAK] = used
+	for i in 0..len(steps) { steps[i] = 0 }
+	row[STARTED] = now
+}
+
+// What becomes of the report that the server answered with this status.
+const KEEP = 0 // no answer or a fault of the server: again later, each time after twice the wait
+const TAKEN = 1
+const REFUSED = 2 // it is malformed: never again
+
+fn answered(row: [f64], status: int, now: f64) -> int {
+	let taken = status>=200&&status<300
+	let refused = status>=400&&status<500&&status!=408&&status!=429
+	row[ANSWER] = f64(status)
+	row[taken ? SENT : FAILED] += 1.0
+	if taken||refused {
+		hurry(row)
+		row[WAIT] = SHORTEST_WAIT
+		return taken ? TAKEN : REFUSED
+	}
+	row[WAIT] = min(row[WAIT]*2.0, LONGEST_WAIT)
+	row[POSTED] = now
+	return KEEP
+}
+
+fn hurry(row: [f64]) { row[POSTED] = LONG_AGO }
+
+fn may_post(row: [f64], now: f64) -> bool = !(now-row[POSTED]<row[WAIT])
+
+fn posted(row: [f64], now: f64) { row[POSTED] = now }
+
+// This build cannot send at all: the reports stay, the next try is much later.
+fn cannot_post(row: [f64]) { row[WAIT] = LONGEST_WAIT }
+
+// ---- the files of the queue: a number of ten digits, which keeps their order, and the kind
+
+fn file_name(number: long, kind: str) -> str {
+	let digits = str(number)
+	return $"{slice("0000000000", 0, max(0, 10-len(digits)))}{digits}-{kind}.json"
+}
+
+// The names of the queue among those of a folder, the oldest first.
+fn queue(names: [str]) -> [str] {
+	let out: [str] = []
+	for n in names { if len(n)>5&&ends_with(n, ".json") { push(out, n) } }
+	sort(out)
+	return out
+}
+
+fn last_number(names: [str]) -> long {
+	var out: long = 0
+	for n in names {
+		var i = 0
+		while i<len(n)&&i<10&&n[i]>='0'&&n[i]<='9' { i++ }
+		if i>0 { out = max(out, long(n[..i])) }
+	}
+	return out
+}
+
+// Which are to go because the device was offline for too long: the oldest above `most`, but not the one on its way.
+fn surplus(files: [str], most: int, sending: str) -> [str] {
+	let out: [str] = []
+	for i in 0..max(0, len(files)-most) { if files[i]!=sending { push(out, files[i]) } }
+	return out
+}
+
+// ---- texts
+
+fn seconds(told: f64, shortest: f64) -> f64 = min(max(told, shortest), 3600.0)
+
+// "telemetry" of game.json: where reports go, the key of the game, seconds between them, and "refused" for an address that may not be used.
+fn settings(block: str) -> [str] {
+	let v = service.read(block)
+	let to = service.text_at(v, "endpoint")
+	let every = tree.part(v, "intervalSec")
+	let told = is_f64(trim(every.text))&&(every.kind==tree.NUMBER||every.kind==tree.TEXT) ? f64(trim(every.text)) : 300.0
+	let refused = to!=""&&!telemetry.may_send_to(to)
+	return [refused ? "" : to, service.text_at(v, "key"), str(seconds(told, 30.0)), refused ? "refused" : ""]
+}
+
+// The answer of the player: 0 not asked, 1 no, 2 yes.
+fn consent(file: str) -> int {
+	let v = service.read(file)
+	if !service.truth_at(v, "asked") { return 0 }
+	return service.truth_at(v, "optIn") ? 2 : 1
+}
+
+fn consent_file(yes: bool) -> str = $"{{\"schema\":1,\"asked\":true,\"optIn\":{yes}}}"
+
+// What the agent and the settings page are told. flags: is there a server, did the player agree, were they asked, does it run.
+fn status(session: str, flags: [bool], queued: int, every: f64, row: [f64], steps: [int]) -> str {
+	let at: fn(f64) -> str = q => amounts.decimal(telemetry.percentile(steps, row[telemetry.COUNT], row[telemetry.LONGEST], q), 2)
+	let warmth = telemetry.heat_names()[int(row[WARMTH])]
+	return join([
+		$"{{\"available\":{flags[0]},\"optedIn\":{flags[1]},\"asked\":{flags[2]},\"active\":{flags[3]}",
+		$"\"session\":\"{session}\",\"sent\":{long(row[SENT])},\"failed\":{long(row[FAILED])},\"queued\":{queued}",
+		$"\"lastStatus\":{long(row[ANSWER])},\"thermal\":\"{warmth}\",\"throttled\":{row[SLOWED]>0.0}",
+		$"\"intervalSec\":{amounts.decimal(every, 0)}",
+		$"\"frames\":{{\"count\":{long(row[telemetry.COUNT])},\"p50Ms\":{at(0.5)},\"p95Ms\":{at(0.95)}}}",
+		$"\"rssMiB\":{amounts.decimal(row[telemetry.MEMORY], 1)},\"peakMiB\":{amounts.decimal(row[telemetry.PEAK], 1)}}}"
+		], ",")
+}
+
+test "an interval of a hot device" {
+	let row: [f64] = array(NUMBERS, 0.0)
+	let steps = array(telemetry.STEPS, 0)
+	start(row)
+	for i in 0..1900 {
+		let now = f64(i)/60.0
+		frame(row, steps, i<700 ? 16.0 : 25.0)
+		if wants_look(row, now) { look(row, now, 500.0+now, 900.0, FAIR) }
+		assert is_over(row, now, 30.0)==(i>=1800)
+	}
+	assert row[SPAN_SLOW]==1.0&&row[SLOWED]==1.0&&row[telemetry.THROTTLED]>=10.0
+	assert close(row, 31.0)&&row[telemetry.COUNT]==1900.0&&row[telemetry.LASTED]==31.0
+	renew(row, steps, 31.0)
+	assert row[telemetry.PEAK]==row[telemetry.MEMORY]&&row[telemetry.COUNT]==0.0&&steps[64]==0
+	assert !close(row, 40.0)
+}
+
+test "waiting for the server" {
+	let row: [f64] = array(NUMBERS, 0.0)
+	start(row)
+	assert may_post(row, 0.0)
+	posted(row, 0.0)
+	assert !may_post(row, 4.0)&&may_post(row, 5.0)
+	assert answered(row, 0, 6.0)==KEEP&&!may_post(row, 15.0)&&may_post(row, 16.0)
+	for _ in 0..9 { assert answered(row, 503, 20.0)==KEEP }
+	assert row[WAIT]==LONGEST_WAIT
+	assert answered(row, 400, 20.0)==REFUSED&&may_post(row, 20.0)&&answered(row, 204, 20.0)==TAKEN
+	assert row[SENT]==1.0&&row[FAILED]==11.0&&row[ANSWER]==204.0
+}
+
+test "the queue" {
+	assert file_name(12, "crash")=="0000000012-crash.json"
+	let files = queue(["0000000012-crash.json", "x.tmp", ".json", "0000000003-interval.json"])
+	assert join(files, "|")=="0000000003-interval.json|0000000012-crash.json"&&last_number(files)==12
+	assert join(surplus(files, 1, ""), "|")==files[0]&&len(surplus(files, 1, files[0]))==0&&len(surplus(files, 5, ""))==0
+}
+
+test "settings and consent" {
+	assert join(settings("{\"endpoint\":\"https://e/r\",\"key\":7,\"intervalSec\":\"5\"}"), "|")=="https://e/r|7|30.0|"
+	assert join(settings("{\"endpoint\":\"http://e/r\"}"), "|")[..2]=="||"&&settings("{\"endpoint\":\"http://e/r\"}")[3]=="refused"
+	assert consent("")==0&&consent("{\"asked\":true}")==1&&consent(consent_file(true))==2&&consent(consent_file(false))==1
+}

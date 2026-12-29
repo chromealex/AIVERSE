@@ -14,4 +14,4 @@ Compared with the C++ before on GCC and Clang; digests and speeds: docs/fledge/r
 Results on Linux, GCC, before the merge with 9d65d9b958: 29 tests of ctest passed, 0 failed (the five new tests of `tests/fledge`, casters, HDR, EXR,
 mirrors, probe grids, dark corners, MACRO needs, splats, clipmap). `nemi_tests` was not finished then: 0 checks run on this stage alone.
 Not run: Studio, client, MSVC, macOS, iOS, Android, WebAssembly.
-`engine/game/Tiles.cpp`: its two helpers take any list, because `JsonRows` now gives `JsonRoom`; without that the shared branch did not compile.
+
