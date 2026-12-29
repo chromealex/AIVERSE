@@ -3,6 +3,8 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-core-source-lines.md",
+    "tests/fledge/source_lines.py",
     "engine/fledge/grass_patch.fdg",
     "engine/fledge/ground_levels.fdg",
     "engine/fledge/meadow.fdg",

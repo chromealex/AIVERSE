@@ -178,6 +178,8 @@ still replaces its library, as the table above says.
 
 ## Files
 
+Keep Fledge sources and the text recordings in `tests/fledge/modules` on LF in every checkout. Raw strings include line endings, and the readers of the C++ recordings split on LF. Check with `python3 tests/fledge/source_lines.py` before generating C. [Build check](agent-handoffs/fledge-core-source-lines.md).
+
 - `engine/fledge/nemi_fdg.fdg` is the root of the library. Every `@export` in it and in `exports` is a C function. Other modules sit
   next to it. `fledge.toml` and `fledge.lock` pin the packages.
 - `engine/fledge/generated` holds the C that the compiler makes from it. It is committed, so building the engine needs
