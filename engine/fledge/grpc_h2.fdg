@@ -1,0 +1,195 @@
+// gRPC over HTTP/2: one connection for all calls of a channel, made when a call needs it.
+// GPU-TWIN: exempt — bytes of a network. SIMD: exempt — the same.
+use grpc_answer
+use grpc_talk as talk
+use grpc_text
+use http2
+use wire
+
+struct _Call {
+	hear: fn(talk.News)
+	question: talk.Question
+	id: long // 0: not on the wire yet
+	out: [u8] // messages that wait for that
+	finished: bool // by the caller
+	said_all: bool // and the wire knows it
+	headed: bool // the first heads came
+	gone: bool // nobody listens
+	closed: bool
+	parts: talk.Unpack
+}
+
+struct _Host {
+	target: talk.Target
+	agent: str
+	reach: wire.Reach
+	line: wire.Wire?
+	h: http2.Http2
+	greeted: bool
+	waiting: [_Call]
+	live: [_Call] // in the order of their numbers
+	dropping: bool
+	why: str
+}
+
+fn carrier(target: talk.Target, agent: str, reach: wire.Reach) -> talk.Carrier {
+	let c = _Host { target, agent, reach, line: none, h: http2.open(true), greeted: false, waiting: [], live: [], dropping: false, why: "" }
+	return talk.Carrier { open: (question, hear) => _open(c, question, hear), step: now => _step(c, now), why: () => c.why }
+}
+
+fn _open(c: _Host, question: talk.Question, hear: fn(talk.News)) -> talk.Talk {
+	let one = _Call { hear, question, id: 0, out: [], finished: false, said_all: false, headed: false, gone: false, closed: false, parts: talk.unpack() }
+	push(c.waiting, one)
+	return talk.Talk { say: m => _say(one, m), finish: () => _finish(one), drop: () => _cancel(c, one) }
+}
+
+fn _say(one: _Call, message: [u8]) { if !one.closed&&!one.finished { wire.add(one.out, talk.packed(message, 0)) } }
+
+fn _finish(one: _Call) { one.finished = true }
+
+fn _tell(one: _Call, news: talk.News) { if !one.gone { one.hear(news) } }
+
+fn _cancel(c: _Host, one: _Call) {
+	one.gone = true
+	if one.closed { return }
+	one.closed = true
+	if let line = c.line {
+		if one.id!=0 {
+			http2.reset(c.h, one.id, http2.CANCEL)
+			_flush(c, line)
+		}
+	}
+}
+
+fn _flush(c: _Host, line: wire.Wire) {
+	if len(c.h.out)==0 { return }
+	line.say(c.h.out)
+	c.h.out = []
+}
+
+// The connection is gone; calls that never came to the server can be sent again by the channel.
+fn _drop(c: _Host, why: str) {
+	c.why = why
+	c.dropping = true
+	for one in c.live { _close(c, one, talk.status(talk.UNAVAILABLE, why)) }
+	for one in c.waiting { _close(c, one, talk.status(talk.UNAVAILABLE, why)) }
+	c.live = []
+	c.waiting = []
+	_reset(c)
+	c.dropping = false
+}
+
+fn _reset(c: _Host) {
+	if let line = c.line { line.shut() }
+	c.line = none
+}
+
+fn _close(c: _Host, one: _Call, status: talk.Status) {
+	if one.closed { return }
+	one.closed = true
+	// The server ended first: our half of the stream goes too.
+	if one.id!=0&&!one.said_all&&!c.dropping { http2.reset(c.h, one.id, http2.CANCEL) }
+	_tell(one, End(status))
+}
+
+fn _step(c: _Host, now: long) {
+	c.waiting = filter(c.waiting, x => !x.closed)
+	if c.line==none&&len(c.waiting)>0 {
+		c.line = c.reach.open(c.target.host, c.target.port, c.target.safe, ["h2"], now)
+		c.h = http2.open(true)
+		c.greeted = false
+	}
+	if let line = c.line {
+		line.step(now)
+		if line.state==FAILED||line.state==SHUT {
+			_drop(c, line.why=="" ? "connection closed" : line.why)
+			return
+		}
+		if line.state!=OPEN { return }
+		if !c.greeted&&c.target.safe&&line.protocol!="h2" {
+			_drop(c, $"server did not negotiate HTTP/2 (ALPN '{line.protocol}'); use gRPC-Web for HTTP/1.1 backends")
+			return
+		}
+		c.greeted = true
+		_exchange(c, line, now)
+	}
+}
+
+fn _exchange(c: _Host, line: wire.Wire, now: long) {
+	if len(line.inbox)>0 {
+		let used = http2.hear(c.h, line.inbox, news => _hear(c, news))
+		if used<0 {
+			_flush(c, line)
+			line.step(now)
+			_drop(c, $"HTTP/2 protocol error: {c.h.why}")
+			return
+		}
+		wire.drop(line, used)
+	}
+	while len(c.waiting)>0&&http2.has_room(c.h)&&!http2.leaving(c.h) {
+		let one = remove(c.waiting, 0)
+		if one.closed { continue }
+		one.id = http2.new_stream(c.h)
+		http2.say_heads(c.h, one.id, grpc_answer.h2_question(one.question.path, talk.authority(c.target), c.agent, c.target.safe, one.question.heads), false)
+		push(c.live, one)
+	}
+	for one in c.live {
+		if one.closed||one.said_all||len(one.out)==0&&!one.finished { continue }
+		http2.say(c.h, one.id, one.out, one.finished)
+		one.out = []
+		one.said_all = one.finished
+	}
+	http2.flush(c.h)
+	if len(c.h.out)>0 {
+		_flush(c, line)
+		line.step(now)
+	}
+	c.live = filter(c.live, x => !x.closed)
+	if line.ended { _drop(c, "connection closed by the server") } else if http2.leaving(c.h)&&len(c.live)==0 { _reset(c) }
+}
+
+fn _of(c: _Host, id: long) -> _Call? {
+	for one in c.live { if one.id==id { return one.closed ? none : one } }
+	return none
+}
+
+fn _hear(c: _Host, news: http2.Http2News) {
+	match news {
+		Heads(id, heads, last) => { if let one = _of(c, id) { _heads(c, one, heads, last) } }
+		Data(id, bytes, last) => { if let one = _of(c, id) { _data(c, one, bytes, last) } }
+		Reset(id, code) => {
+			if let one = _of(c, id) {
+				let out = talk.no_answer()
+				let list = grpc_answer.reset(code, out)
+				_close(c, one, talk.heard(out, list, false).status)
+			}
+		}
+		Away(last, code, why) => {
+			c.why = why=="" ? $"GOAWAY {code}" : $"GOAWAY {code}: {why}"
+			for one in c.live { if one.id>last { _close(c, one, talk.status(talk.UNAVAILABLE, $"server is going away ({c.why})")) } }
+		}
+	}
+}
+
+fn _heads(c: _Host, one: _Call, heads: [str], last: bool) {
+	let out = talk.no_answer()
+	let list = grpc_answer.h2(heads, one.headed, last, len(one.parts.bytes)>0, out)
+	one.headed = true
+	let h = talk.heard(out, list, false)
+	if h.on { _tell(one, Heads(h.heads)) } else { _close(c, one, h.status) }
+}
+
+fn _data(c: _Host, one: _Call, bytes: [u8], last: bool) {
+	talk.feed(one.parts, bytes)
+	talk.each(one.parts, (kind, message) => _piece(c, one, kind, message))
+	if last { _close(c, one, talk.status(talk.INTERNAL, "stream ended without trailers")) }
+}
+
+fn _piece(c: _Host, one: _Call, kind: grpc_text.PieceKind, message: [u8]) -> bool {
+	match kind {
+		Message => _tell(one, Message(message))
+		Block => _close(c, one, talk.status(talk.INTERNAL, "unexpected trailer frame"))
+		_ => _close(c, one, talk.wrong_piece(kind))
+	}
+	return !one.closed
+}

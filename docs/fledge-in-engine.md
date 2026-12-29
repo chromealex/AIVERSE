@@ -154,6 +154,9 @@ Rule of the owner (2026-12-29): no time goes into the C++ between Fledge and C++
   and then the plainest one: no tuning, no polish, no description of it.
 - If the C++ that calls a module will move soon, bring the module without connecting it. A test of its own compares it with the old code
   and records the result (`fledge test`). The old C++ stays until its callers move, and goes with them.
+- A module that works on a graphics device is tested without C++ in `tests/fledge/modules/NAME_test.fdg` with `pretended_gpu.fdg`: a device that draws
+  nothing and keeps a sum of everything it is asked for. Compare once with the C++ on `tests/fledge/trace_device.h`, then record the sums
+  (`strata_memory_test.fdg` is an example).
 - List such a file in `docs/fledge/AREA.md` under the heading `## Ready, waits for its callers`, one in a line, so that nobody moves it again:
   ``- `engine/core/Name.h`: `name.fdg` ``. Who moves the last caller deletes the file and the line. The heading and the form
   matter: `tools/fledge/progress.py` reads them.
@@ -164,6 +167,12 @@ part it is; that thread repairs it before its next part. The core thread repairs
 
 Changes to a file of another area, to `Call.h`, `real.fdg`, the lock of the packages or the version of the compiler: tell the other
 sessions first, as every one of them has to make the generated files again.
+
+### Libraries of others
+
+Decision of the owner (2026-12-29): libraries of others in C and C++ may stay in 6.0.0 behind a thin side, RmlUi too (menus and
+interface of games). Box3D is the exception: it is written anew in Fledge, in a work of its own. What Fledge has as a package or in std
+still replaces its library, as the table above says.
 
 ## Files
 

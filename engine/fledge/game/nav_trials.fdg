@@ -1,0 +1,262 @@
+// Random meshes, routes and links with the sums that the code in C++ gave before (engine/nav/NavMesh.h, OffMeshLinks.h).
+use game/nav_mesh
+use game/num
+use game/off_mesh_links
+use game/vec
+
+struct Dice {
+	s: long
+}
+
+fn _below(d: Dice, n: int) -> int {
+	d.s = d.s*1103515245+12345&0x7FFFFFFF
+	return int((d.s>>8)%n)
+}
+
+struct Sum {
+	h: u64
+}
+
+fn _add(s: Sum, v: long) {
+	for i in 0..8 { s.h = unchecked((s.h^u64(v>>(8*i)&255))*1099511628211) }
+}
+
+fn _yes(s: Sum, v: bool) {
+	_add(s, v ? 1 : 0)
+}
+
+fn _num(s: Sum, v: num.Num) {
+	_add(s, unchecked(long(num.bits(v))))
+}
+
+fn _at(s: Sum, p: vec.V3) {
+	_num(s, p.x)
+	_num(s, p.y)
+	_num(s, p.z)
+}
+
+struct Land {
+	w, d: int
+	columns: [[nav_mesh.Span]]
+}
+
+fn _fill(l: Land, dice: Dice, i: int) {
+	l.columns[i] = []
+	let kind = _below(dice, 10)
+	if kind<2 { return }
+	let y = num.ratio(_below(dice, 3), 2)
+	push(l.columns[i], nav_mesh.Span { y, area: _below(dice, 12)==0 ? 2 : 0 })
+	if kind==9 { push(l.columns[i], nav_mesh.Span { y: num.of(4), area: 1 }) }
+}
+
+fn _give(all, out: [nav_mesh.Span]) {
+	for s in all { push(out, s) }
+}
+
+fn _source(l: Land) -> nav_mesh.Source {
+	return nav_mesh.Source {
+		spans: (x, z, out) => _give(l.columns[z*l.w+x], out),
+		link: (ax, az, i, bx, bz, j) => num.size(l.columns[az*l.w+ax][int(i)].y-l.columns[bz*l.w+bx][int(j)].y)<=num.ratio(1, 2)
+	}
+}
+
+fn _place(c: nav_mesh.Config, dice: Dice) -> vec.V3 {
+	let x = num.ratio(_below(dice, c.width*4+8)-4, 4)
+	let z = num.ratio(_below(dice, c.depth*4+8)-4, 4)
+	let y = num.ratio(_below(dice, 3), 2)
+	return vec.V3 { x: c.origin_x+x*c.cell, y, z: c.origin_z+z*c.cell }
+}
+
+fn _words(s: Sum, all: [u32]) {
+	for v in all { _add(s, v) }
+}
+
+fn _questions(s: Sum, m: nav_mesh.Mesh, c: nav_mesh.Config, dice: Dice, counts: [int]) {
+	let links: [nav_mesh.MeshLink] = []
+	for _ in 0.._below(dice, 12) {
+		let l = nav_mesh.new_mesh_link()
+		l.from = _place(c, dice)
+		l.to = _place(c, dice)
+		l.cost = num.of(_below(dice, 3)*2)
+		l.bidirectional = _below(dice, 2)!=0
+		l.enabled = _below(dice, 5)!=0
+		l.area = _below(dice, 3)
+		push(links, l)
+	}
+	nav_mesh.set_links(m, links)
+	if len(links)>0 { nav_mesh.set_link_enabled(m, 0, true) }
+	for _ in 0..12 {
+		let q = nav_mesh.new_query()
+		q.margin = num.ratio(_below(dice, 4), 8)
+		q.y_tolerance = num.of(_below(dice, 3)+1)
+		q.best_corridor = _below(dice, 2)!=0
+		if _below(dice, 3)==0 { q.area_cost = [num.of(1), num.of(2), num.ratio(3, 2)] }
+		if _below(dice, 4)==0 { q.area_mask = 3 }
+		if _below(dice, 9)==0 { q.max_visits = 5 }
+		let a = _place(c, dice)
+		let b = _place(c, dice)
+		_add(s, nav_mesh.locate(m, a, q.y_tolerance))
+		let out: [vec.V3] = []
+		let row: [u32] = []
+		let via: [u32] = []
+		let ok = nav_mesh.find_path(m, a, b, q, out, row, via)
+		if ok { counts[0] += 1 }
+		_yes(s, ok)
+		for p in out { _at(s, p) }
+		_words(s, row)
+		_words(s, via)
+		_add(s, m.last_visits)
+		let r = nav_mesh.new_route()
+		let led = nav_mesh.find_route(m, a, b, q, r)
+		if led { counts[1] += 1 }
+		_yes(s, led)
+		_num(s, r.cost)
+		for l in r.legs {
+			if nav_mesh.is_link(l) { counts[2] += 1 }
+			_add(s, l.link)
+			_yes(s, l.reverse)
+			for p in l.points { _at(s, p) }
+		}
+		_words(s, r.corridor)
+		_words(s, r.via)
+	}
+}
+
+fn _meshes(s: Sum, counts: [int]) {
+	let dice = Dice { s: 77 }
+	for run in 0..60 {
+		let w = 6+_below(dice, 40)
+		let l = Land { w, d: 6+_below(dice, 30), columns: [] }
+		for i in 0..l.w*l.d {
+			push(l.columns, [])
+			_fill(l, dice, i)
+		}
+		if run%3!=0 {
+			for i in 0..l.w*l.d { if _below(dice, run%3==1 ? 6 : 14)!=0 { l.columns[i] = [nav_mesh.new_span()] } }
+		}
+		let c = nav_mesh.new_config()
+		c.width = l.w
+		c.depth = l.d
+		c.tile = 4+_below(dice, 20)
+		c.flat = run%2!=0
+		c.origin_x = num.of(_below(dice, 9)-4)
+		c.origin_z = num.ratio(_below(dice, 9), 4)
+		c.cell = num.ratio(1+_below(dice, 4), 2)
+		if run%5==0 { c.max_rect_ratio = num.ratio(1, 3) }
+		let m = nav_mesh.new_mesh()
+		nav_mesh.watch_refresh(m, true)
+		_yes(s, nav_mesh.build(m, _source(l), c, []))
+		for _ in 0..4 {
+			_add(s, unchecked(long(nav_mesh.digest(m))))
+			_add(s, nav_mesh.rect_count(m))
+			_add(s, long(m.revision))
+			if let t = m.last_refresh {
+				_add(s, t.rebuilt_tiles)
+				_add(s, t.portal_tiles)
+				_add(s, t.rectangles)
+				_words(s, t.tile_ids)
+			}
+			for i in 0..len(m.tiles) {
+				let n = nav_mesh.tile_info(m, i)
+				for v in [long(n.x0), n.w, n.d, n.spans, n.merged] { _add(s, v) }
+				_yes(s, n.coarse)
+			}
+			for i in 0..(nav_mesh.rect_count(m)+6)/7 { _words(s, nav_mesh.neighbors(m, i*7)) }
+			_questions(s, m, c, dice, counts)
+			let x = _below(dice, l.w)
+			let z = _below(dice, l.d)
+			_fill(l, dice, z*l.w+x)
+			nav_mesh.mark_dirty(m, x, z, x, z)
+			_yes(s, nav_mesh.refresh(m, _source(l), []))
+			_yes(s, nav_mesh.coarse_at(m, x, z))
+		}
+	}
+}
+
+fn _walk(d, reach: num.Num) -> num.Num? = d>reach ? none : d
+
+fn _spot(dice: Dice) -> vec.V3 {
+	let x = num.ratio(_below(dice, 400), 8)
+	let y = num.ratio(_below(dice, 40), 8)
+	return vec.V3 { x, y, z: num.ratio(_below(dice, 400), 8) }
+}
+
+fn _crossings(s: Sum, dice: Dice, counts: [int]) {
+	let kinds = [off_mesh_links.LinkKind.Jump, off_mesh_links.LinkKind.Drop, off_mesh_links.LinkKind.Ladder, off_mesh_links.LinkKind.Climb, off_mesh_links.LinkKind.Door, off_mesh_links.LinkKind.Teleport]
+	for _ in 0..600 {
+		let links: [off_mesh_links.NavLink] = []
+		for _ in 0.._below(dice, 9) {
+			let l = off_mesh_links.new_nav_link()
+			l.id = 1+_below(dice, 20)
+			l.from = _spot(dice)
+			l.to = _spot(dice)
+			l.kind = kinds[_below(dice, 6)]
+			l.cost = num.of(_below(dice, 3)*3)
+			l.bidirectional = _below(dice, 2)!=0
+			l.enabled = _below(dice, 6)!=0
+			let ticks = _below(dice, 12)
+			l.traverse_ticks = ticks+(_below(dice, 60)!=0 ? 1 : 0)
+			l.arc_height = num.ratio(_below(dice, 8), 2)
+			let old = off_mesh_links.find(links, l.id)
+			if old<0 { push(links, l) } else { links[old] = l }
+			sort_by(links, (a, b) => a.id<b.id)
+		}
+		let reach = num.of(10+_below(dice, 40))
+		let a = _spot(dice)
+		let b = _spot(dice)
+		_yes(s, off_mesh_links.good_all(links))
+		let path = off_mesh_links.plan(links, a, b, (from, to) => _walk(vec.length(to-from), reach))
+		_yes(s, path!=none)
+		if let p = path {
+			counts[0] += 1
+			_num(s, p.cost)
+			for l in p.legs {
+				_yes(s, l.link!=0)
+				_at(s, l.target)
+				_add(s, l.link)
+				_yes(s, l.reverse)
+			}
+		}
+		for id in 1..21 {
+			let t = off_mesh_links.new_link_traversal()
+			var tick = _below(dice, 5)
+			if !off_mesh_links.begin(t, links, id, _below(dice, 3)==0, tick) {
+				_add(s, 0)
+				continue
+			}
+			_yes(s, off_mesh_links.good_traversal(t))
+			for _ in 0..30 {
+				if !t.active { break }
+				tick += _below(dice, 3)
+				let step = off_mesh_links.step(links, t, tick, _below(dice, 4)!=0)
+				_yes(s, step!=none)
+				if let r = step {
+					counts[1] += 1
+					_at(s, r.position)
+					_yes(s, r.finished)
+					_yes(s, r.waiting)
+				}
+				_add(s, t.start)
+				_add(s, t.waited)
+				_yes(s, t.active)
+				_add(s, t.last_tick)
+			}
+		}
+	}
+}
+
+test "meshes with routes and links as before" {
+	let s = Sum { h: 14695981039346656037 }
+	let counts = [0, 0, 0]
+	_meshes(s, counts)
+	assert counts[0]==1284&&counts[1]==1287&&counts[2]==180
+	assert s.h==(feature("float") ? 514595333693211849 : 10056095269412242865)
+}
+
+test "links as before" {
+	let s = Sum { h: 14695981039346656037 }
+	let counts = [0, 0]
+	_crossings(s, Dice { s: 5 }, counts)
+	assert counts[0]==480&&counts[1]==5907
+	assert s.h==(feature("float") ? 9067336089221327733 : 18053274977646481980)
+}

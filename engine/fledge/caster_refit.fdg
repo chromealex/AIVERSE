@@ -1,0 +1,153 @@
+// Triangles that the graphics card has moved, put into the tree for rays there (engine/render/GiGpuCasterRefitMetal.h, GiGpuClusterCasterBatch.h):
+// first the triangles that the processor knows, then those of vertices that kernels wrote, of groups that the card chose and of moved
+// bodies; then the boxes of the tree from below. A number in a buffer says at the end that all of it went well.
+// GPU-TWIN: gi_tree.fdg makes the same tree on the processor. SIMD: exempt, numbers of some kernels.
+use gi_tree
+use gpu
+
+const NUMBERS = 24 // of a span for the kernel
+const AT = 18 // where the first triangle that it writes is told
+const _MOST = 65536
+
+value struct CasterBuffers {
+	triangles, nodes, state: int
+}
+
+value struct CasterKernels {
+	spans, refit, scan, groups: int
+}
+
+// No kernel twice, and there is one for each kind of work.
+fn good_kernels(k: CasterKernels, b: CasterBuffers, spans, groups: bool) -> bool {
+	if k.refit==0||spans&&k.spans==0||groups&&(k.scan==0||k.groups==0) { return false }
+	if b.triangles==b.nodes||b.triangles==b.state||b.nodes==b.state { return false }
+	let all = [k.spans, k.refit, k.scan, k.groups]
+	for i in 1..4 { for j in 0..i { if all[i]!=0&&all[i]==all[j] { return false } } }
+	return true
+}
+
+value struct CasterSpan {
+	vertices, indices: int // buffers
+	first, count: int // indices
+	first_vertex, vertex_count, stream: int // vertices of the part, of the whole buffer
+}
+
+// The parts of a buffer with moved vertices of 60 bytes.
+fn good_span(s: CasterSpan) -> bool {
+	if s.vertices==0||s.vertices==s.indices||s.count<=0||s.count%3!=0||s.first<0||s.first_vertex<0||s.vertex_count<=0||s.stream<=0 { return false }
+	return long(s.stream)<=4294967295/15&&long(s.first_vertex)+long(s.vertex_count)<=long(s.stream)&&long(s.first)+long(s.count)<=4294967295
+}
+
+fn span_fits(g: gpu.Gpu, s: CasterSpan) -> bool {
+	return holds(g, s.vertices, 60*long(s.stream))&&holds(g, s.indices, 4*(long(s.first)+long(s.count)))
+}
+
+// Whether the buffer has so many bytes.
+fn holds(g: gpu.Gpu, buffer: int, bytes: long) -> bool {
+	if buffer==0||bytes<=0 { return false }
+	if let i = gpu.buffer_info(g, buffer) { return bytes<=i.bytes }
+	return false
+}
+
+// The numbers of a group for its kernels, as GiGpuClusterCasterUniforms has them after the matrix.
+const _GROUPS = 16
+const _TO = 17
+const _ROOM = 18
+
+value struct CasterGroups {
+	pool, facts, ranges, counters, offsets: int // buffers
+}
+
+fn _buffers(c: CasterGroups) -> [int] = [c.pool, c.facts, c.ranges, c.counters, c.offsets]
+
+// The buffers of groups are five, and hold what the numbers say.
+fn groups_fit(g: gpu.Gpu, c: CasterGroups, numbers: [int]) -> bool {
+	let all = _buffers(c)
+	for i in 1..5 { for j in 0..i { if all[i]==all[j] { return false } } }
+	let n = numbers
+	let most = _long(n[_GROUPS])
+	let indices = _long(n[24])+_long(n[25])
+	let vertices = _long(n[26])+_long(n[27])+_long(n[28])
+	if n[19]==0||n[23]==0||n[25]==0||n[28]==0||indices>4294967295||vertices>4294967295/15 { return false }
+	return holds(g, c.pool, 4*indices)&&holds(g, c.pool, 60*vertices)&&holds(g, c.ranges, 32*most)&&holds(g, c.counters, 16)&&holds(g, c.offsets, 4*(most+1))
+}
+
+fn _long(x: int) -> long = long(x)&0xFFFFFFFF
+
+// Counts the triangles of the chosen groups, then writes them from the place `first` on.
+fn groups(g: gpu.Gpu, k: CasterKernels, c: CasterGroups, b: CasterBuffers, numbers: [int], first, total: int) -> bool {
+	if !gpu.can_update_shared(g)||k.scan==0||k.groups==0||k.scan==k.groups||b.triangles==b.state { return false }
+	for x in _buffers(c) { if x==b.triangles||x==b.state { return false } }
+	if total<=0||total>_MOST||first<0||first>total||_long(numbers[_ROOM])>long(total-first) { return false }
+	if !holds(g, b.triangles, 64*long(total))||!holds(g, b.state, 4) { return false }
+	let words = _words(numbers, 0, 32)
+	words[_TO] = u32(first)
+	if !gpu.run(g, k.scan, [c.ranges, c.counters, c.offsets, b.state], words, 1, 1)||!gpu.healthy(g) { return false }
+	return gpu.run(g, k.groups, [b.triangles, c.pool, c.ranges, c.counters, c.offsets, b.state], words, long(words[_ROOM]), 1)&&gpu.healthy(g)
+}
+
+fn _words(from: [int], at, count: int) -> [u32] {
+	let out: [u32] = array(count, 0)
+	for i in 0..count { out[i] = unchecked(u32(from[at+i])) }
+	return out
+}
+
+// What the processor knows: nothing is finished, the first triangles, the tree without boxes and, after a free node, what the kernels read
+// about holes and relief.
+fn begin(g: gpu.Gpu, b: CasterBuffers, known, nodes, beside: [int]) -> bool {
+	let tail = 48*(long(len(nodes)/12)+1)
+	return _put(g, b.state, [0], 0)&&(len(known)==0||_put(g, b.triangles, known, 0))&&_put(g, b.nodes, nodes, 0)&&(len(beside)==0||_put(g, b.nodes, beside, tail))
+}
+
+fn _put(g: gpu.Gpu, buffer: int, words: [int], at: long) -> bool {
+	return gpu.update_storage_at(g, buffer, gpu.inside_ints(words, 0), 4*long(len(words)), at)
+}
+
+// Triangles of moved vertices, from the place `first` on; gives the place after them, or -1. `streams`: the device reads vertices in their
+// own way.
+fn spans(g: gpu.Gpu, kernel: int, b: CasterBuffers, all: [CasterSpan], numbers: [int], first: int, streams: bool) -> int {
+	var at = first
+	for i in 0..len(all) {
+		let words = _words(numbers, i*NUMBERS, NUMBERS)
+		words[AT] = u32(at)
+		if !gpu.begin_compute(g, kernel) { return -1 }
+		gpu.compute_buffer(g, 0, b.triangles)
+		if streams {
+			if !gpu.compute_geometry(g, 1, all[i].vertices, false)||!gpu.compute_geometry(g, 2, all[i].indices, false) {
+				gpu.end_compute(g)
+				return -1
+			}
+		} else {
+			gpu.compute_buffer(g, 1, all[i].vertices)
+			gpu.compute_buffer(g, 2, all[i].indices)
+		}
+		gpu.compute_buffer(g, 3, b.state)
+		gpu.compute_words(g, words)
+		let ok = gpu.dispatch(g, all[i].count/3, 1)
+		gpu.end_compute(g)
+		if !ok||!gpu.healthy(g) { return -1 }
+		at += all[i].count/3
+	}
+	return at
+}
+
+// The boxes, the deepest nodes first. The kernel for the root says whether all went well, and a copy of that goes to the free node, as the
+// kernels of the light have no buffer more.
+fn finish(g: gpu.Gpu, refit: int, b: CasterBuffers, levels: [gi_tree.GiRow], to: long) -> bool {
+	for i in 0..len(levels) {
+		let l = levels[len(levels)-1-i]
+		if !gpu.run(g, refit, [b.triangles, b.nodes, b.state], [u32(l.first), u32(l.count), 0, 0], l.count, 1)||!gpu.healthy(g) { return false }
+	}
+	return gpu.copy_storage(g, b.state, b.nodes, 4, 0, to)
+}
+
+test "kernels and spans" {
+	let b = CasterBuffers { triangles: 1, nodes: 2, state: 3 }
+	assert good_kernels(CasterKernels { spans: 5, refit: 6, scan: 0, groups: 0 }, b, true, false)
+	assert !good_kernels(CasterKernels { spans: 5, refit: 6, scan: 0, groups: 0 }, b, true, true)
+	assert !good_kernels(CasterKernels { spans: 6, refit: 6, scan: 0, groups: 0 }, b, true, false)
+	let s = CasterSpan { vertices: 1, indices: 2, first: 0, count: 6, first_vertex: 0, vertex_count: 4, stream: 4 }
+	assert good_span(s)
+	assert !good_span(CasterSpan { vertices: 1, indices: 2, first: 0, count: 5, first_vertex: 0, vertex_count: 4, stream: 4 })
+	assert !good_span(CasterSpan { vertices: 1, indices: 2, first: 0, count: 6, first_vertex: 1, vertex_count: 4, stream: 4 })
+}

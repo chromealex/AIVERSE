@@ -216,7 +216,7 @@ fn build_columns(surface_: surface.Surface, body: int, floor_radius: num.Num) ->
 					return none
 				}
 				let at = max(floor_cm, rounded_cm(ground))
-				out.weights_by_floor[at] += weight
+				out.weights_by_floor[at] = get(out.weights_by_floor, at, 0)+weight
 			}
 		}
 	}

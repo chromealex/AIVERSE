@@ -1,0 +1,173 @@
+// One end of a connection that speaks HTTP/2, for clients and servers: grpc_link.fdg has the rules, hpack.fdg the packed headers; here are the bytes.
+// GPU-TWIN: exempt — bytes of a network. SIMD: exempt — the same.
+use grpc_link as link
+use hpack
+
+const CANCEL: long = 8 // what a reset says (RFC 9113, 7)
+const NO_ERROR: long = 0
+
+const _TABLE = 4096
+const _MOST_LIST = 262144
+const _BAD_HEADS = 16 // in grpc_link.fault
+
+struct _Waiting {
+	bytes: [u8] // from `at` on not sent yet
+	at: int
+}
+
+struct Http2 {
+	link: [link.LinkState]
+	streams: [link.LinkStream] // the first `open` of them
+	waiting: {long: _Waiting}
+	table: [hpack.HeadTable]
+	kept: [hpack.HeadKept]
+	texts: [u8]
+	block: [u8] // of headers that are not whole
+	out: [u8] // for the wire
+	why: str // it broke
+}
+
+enum Http2News {
+	Heads(long, [str], bool) // of a stream; the last of it
+	Data(long, [u8], bool)
+	Reset(long, long) // why, as a number
+	Away(long, long, str) // the last stream that counts, why
+}
+
+fn _no_streams(n: int) -> [link.LinkStream] {
+	return array(n, link.LinkStream { id: 0, window: 0, taken: 0, waits: 0, ends: false, said_all: false, heard_all: false })
+}
+
+// The first words stand in `out` already.
+fn open(client: bool) -> Http2 {
+	return Http2 {
+		link: [link.start(client)],
+		streams: _no_streams(4),
+		waiting: {},
+		table: [hpack.HeadTable { allowed: _TABLE, most: _TABLE, size: 0, first: 0, last: 0, broken: false }],
+		kept: array(_TABLE/32*2+1, hpack.HeadKept { at: 0, name: 0, value: 0 }),
+		texts: array(_TABLE*2, 0),
+		block: [],
+		out: link.hello(client),
+		why: "",
+	}
+}
+
+fn leaving(h: Http2) -> bool = h.link[0].leaving
+fn has_room(h: Http2) -> bool = h.link[0].open<h.link[0].most_open
+
+fn _add(to, from: [u8], start, size: int) { for i in start..start+size { push(to, from[i]) } }
+
+fn _make_room(h: Http2) {
+	if h.link[0].open<len(h.streams) { return }
+	let more = _no_streams(len(h.streams)*2)
+	for i in 0..len(h.streams) { more[i] = h.streams[i] }
+	h.streams = more
+}
+
+// The number of a new stream of ours
+fn new_stream(h: Http2) -> long {
+	let id = h.link[0].next
+	h.link[0].next += 2
+	return id
+}
+
+fn say_heads(h: Http2, id: long, heads: [str], last: bool) {
+	_make_room(h)
+	var room = 0
+	for s in heads { room += len(s) }
+	room += len(heads)/2*11
+	room += 9*(room/16384+2)
+	let bytes: [u8] = array(room, 0)
+	_add(h.out, bytes, 0, link.say_heads(h.link, h.streams, id, heads, last, bytes))
+}
+
+// Bytes for a stream; they go as the other side allows. `last`: nothing follows.
+fn say(h: Http2, id: long, bytes: [u8], last: bool) {
+	if !link.say(h.link, h.streams, id, len(bytes), last) { return }
+	if len(bytes)>0 {
+		if !has(h.waiting, id) { h.waiting[id] = _Waiting { bytes: [], at: 0 } }
+		_add(h.waiting[id].bytes, bytes, 0, len(bytes))
+	}
+	flush(h)
+}
+
+fn waits(h: Http2, id: long) -> bool = link.waiting(h.link[0], h.streams, id)
+
+fn flush(h: Http2) {
+	let cuts = array(16, link.LinkCut { id: 0, size: 0, last: false })
+	let starts: [u8] = array(16*link.FRAME, 0)
+	var n = len(cuts)
+	while n==len(cuts) {
+		n = link.cuts(h.link, h.streams, cuts, starts)
+		for i in 0..n {
+			_add(h.out, starts, i*link.FRAME, link.FRAME)
+			if cuts[i].size==0 { continue }
+			let w = h.waiting[cuts[i].id]
+			_add(h.out, w.bytes, w.at, cuts[i].size)
+			w.at += cuts[i].size
+			if w.at==len(w.bytes) { remove(h.waiting, cuts[i].id) }
+		}
+	}
+}
+
+fn reset(h: Http2, id, code: long) {
+	let bytes: [u8] = array(link.FRAME+4, 0)
+	link.reset(h.link, h.streams, id, code, bytes, 0)
+	remove(h.waiting, id)
+	_add(h.out, bytes, 0, len(bytes))
+}
+
+fn away(h: Http2, code: long, why: str) {
+	let bytes = link.away(h.link[0], code, why)
+	_add(h.out, bytes, 0, len(bytes))
+}
+
+fn ping(h: Http2) {
+	let bytes = link.ping()
+	_add(h.out, bytes, 0, len(bytes))
+}
+
+fn _fail(h: Http2, fault: int) {
+	h.why = link.fault(fault)
+	away(h, link.fault_code(fault), h.why)
+}
+
+// Reads the whole frames of `d` and tells what they say; gives the bytes that are done with, or -1 when the connection has to end (`why`).
+fn hear(h: Http2, d: [u8], tell: fn(Http2News)) -> int {
+	let answer: [u8] = array(256, 0)
+	var at = 0
+	while true {
+		let step = link.hear(h.link, h.streams, d, at, answer)
+		_add(h.out, answer, 0, step.said)
+		at = step.used
+		match step.event {
+			Nothing => break
+			Room => _make_room(h)
+			Said => {}
+			Data => tell(Data(step.id, d[step.start..step.start+step.size], step.last))
+			HeadsPart => _add(h.block, d, step.start, step.size)
+			Heads => {
+				_add(h.block, d, step.start, step.size)
+				let heads = hpack.read(h.table, h.kept, h.texts, str(h.block), _MOST_LIST)
+				h.block = []
+				if h.table[0].broken {
+					_fail(h, _BAD_HEADS)
+					return -1
+				}
+				if step.known { tell(Heads(step.id, heads, step.last)) }
+			}
+			Reset => {
+				remove(h.waiting, step.id)
+				tell(Reset(step.id, step.code))
+			}
+			Away => tell(Away(step.id, step.code, str(d[step.start..step.start+step.size])))
+			Fault => {
+				_fail(h, int(step.code))
+				return -1
+			}
+		}
+	}
+	flush(h)
+	return at
+}

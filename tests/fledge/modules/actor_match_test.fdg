@@ -1,0 +1,7 @@
+// Whole matches of people (game/actor.fdg) against the record of the same matches in C++: nine kinds of rules and maps, a checksum and the events
+// of every tick.
+use actor_match_record as record
+
+test "matches go as in C++" {
+	if let wrong = record.play("actor_matches.txt", -1) { assert wrong==0 } else e { assert e=="" }
+}

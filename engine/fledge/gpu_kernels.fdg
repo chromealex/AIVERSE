@@ -1,0 +1,21 @@
+// Compiled kernels: a list of handles for functions such as liquid_gpu.step, which takes them in an order that it names.
+use gpu
+
+// `source(i)` is a Kernel of engine/compute/Pipeline.h. All of them or, after a refusal, none.
+fn make(g: gpu.Gpu, count: int, label: str, source: fn(int) -> ptr) -> [u32] {
+	let made: [u32] = []
+	for i in 0..count {
+		let kernel = gpu.create_kernel(g, source(i), gpu.PLAIN, label)
+		if kernel==0 {
+			destroy(g, made)
+			return []
+		}
+		push(made, kernel)
+	}
+	return made
+}
+
+fn destroy(g: gpu.Gpu, kernels: [u32]) {
+	for k in kernels { gpu.destroy_compute(g, int(k)) }
+	while len(kernels)>0 { pop(kernels) }
+}

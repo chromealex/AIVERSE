@@ -1,4 +1,3 @@
-#include "engine/spatial/AdaptiveSpatial.h"
 #include "engine/spatial/BoundedRanking.h"
 #include "engine/spatial/IntegerCellRange.h"
 #include "engine/spatial/SpatialPredicates.h"
@@ -9,68 +8,6 @@
 
 static void check(bool ok) {
     if(!ok){std::cerr<<"SPATIUM grid parity failure\n";std::exit(1);}
-}
-
-template<size_t N> static void integerGrid() {
-    using Index=nemi::lib::algorithms::AdaptiveSpatial<N>;
-    using Backend=typename Index::Backend;
-    using Multi=typename Index::MultiGrid;
-    using Bounds=typename Index::Bounds;
-    using Entry=typename Index::Entry;
-    std::vector<Entry> rows;
-    constexpr int64_t lo=std::numeric_limits<int64_t>::min();
-    constexpr int64_t hi=std::numeric_limits<int64_t>::max();
-    for(uint64_t id=0;id<512;++id) {
-        Bounds b{};
-        const int64_t extent=int64_t(1)<<(id%15);
-        for(size_t a=0;a<N;++a) {
-            b.min[a]=int64_t((id*(17+3*a))%4096)-2048;
-            b.max[a]=b.min[a]+extent;
-        }
-        rows.push_back({id,b});
-    }
-    Bounds extreme{};
-    extreme.min.fill(lo);extreme.max.fill(hi);
-    rows.push_back({999,extreme});
-    typename Index::Config config{};
-    config.backend=Backend::HierarchicalGrid;config.cellSize=8;config.gridLevels=12;
-    Index index,reference;
-    index.build(rows,config);
-    config.backend=Backend::Flat;
-    reference.build(rows,config);
-    std::vector<uint64_t> actual,expected;
-    auto compare=[&] {
-        for(int64_t x=-3000;x<3000;x+=71) {
-            Bounds q{};
-            q.min.fill(x);q.max.fill(x+150);
-            index.query(q,actual);reference.query(q,expected);
-            check(actual==expected);
-        }
-        index.query(extreme,actual);reference.query(extreme,expected);
-        check(actual==expected);
-    };
-    compare();
-    rows[0].bounds=extreme;
-    rows.back().bounds.min.fill(-2);rows.back().bounds.max.fill(2);
-    const Entry changes[]={rows[0],rows.back()};
-    check(index.update(changes).changedEntries==2);
-    check(index.update(changes).changedEntries==0);
-    reference.build(rows,config);compare();
-    config.backend=Backend::Auto;config.localQueries=true;config.preferHierarchicalGrid=true;
-    index.build(rows,config);
-    check(index.backend()==Backend::HierarchicalGrid);
-    compare();
-
-    Multi grid(8,3);
-    typename Multi::Bounds small{},large{};
-    small.min.fill(-1);small.max.fill(1);
-    large.min.fill(lo);large.max.fill(hi);
-    grid.upsert(1,small);check(grid.levelOf(1)==0);
-    grid.upsert(2,large);check(grid.overflowCount()==1);
-    check(grid.updateExisting(1,large)&&grid.overflowCount()==2);
-    check(grid.updateExisting(2,small)&&grid.levelOf(2)==0);
-    check(grid.erase(1)&&!grid.erase(1)&&grid.overflowCount()==0);
-    grid.query(small,actual);check(actual==std::vector<uint64_t>{2});
 }
 
 static void floatGrid() {
@@ -225,6 +162,6 @@ static void pickingAndRegionParity(){
 int main() {
     pickingAndRegionParity();
     orderedRangeAndRanking();
-    integerGrid<2>();integerGrid<3>();floatGrid();
-    std::cout<<"SPATIUM hierarchical grid CPU/packet parity PASS\n";
+    floatGrid();
+    std::cout<<"SPATIUM grid packet parity PASS\n";
 }

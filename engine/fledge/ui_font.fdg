@@ -1,0 +1,599 @@
+// The letters of the interface: fonts by family, style and weight, the glyphs of one font and size on one sheet, how wide a line is and the
+// corners of its pictures. A character that the font lacks comes from the first other font that has it, those of languages (Chinese, Arabic) first.
+// Lines from right to left are formed and turned here (text_direction.fdg).
+//
+// SIMD: exempt: a glyph is drawn once. GPU-TWIN: exempt: text of a line, no bulk of numbers.
+use glyphs
+use math
+use text_direction as direction
+
+const _MOST_HIGH = 4096 // of a sheet
+
+const REGULAR = 400
+const BOLD = 700
+const ANY_WEIGHT = 0 // bold if the name says so
+
+struct FontFile {
+	number: int // among the files
+	font: glyphs.Font
+	em: f32
+	family: str // small letters
+	italic: bool
+	weight: int
+	is_help: bool // only for characters that others lack
+	source: str // of a help: its file
+}
+
+struct _Later { source: str, load: fn() -> [u8]? }
+
+struct Fonts {
+	files: [FontFile]
+	faces: [FontFace]
+	later: [_Later] // helps that are read when a text needs them
+	say: fn(str)
+}
+
+fn fonts(say: fn(str)) -> Fonts = Fonts { files: [], faces: [], later: [], say }
+
+// Where a glyph stands from the point on the line (x, y down), its size, its place on the sheet.
+value struct UiGlyph {
+	advance: f32
+	left, top, wide, high, x, y: int
+}
+
+struct Sheet {
+	glyphs: [UiGlyph]
+	at: {int: int} // a character to its glyph
+	wide, high, pen_x, pen_y, row: int
+	pixels: [u8] // how much is covered
+	is_new: bool // more than the last picture has
+	has_picture: bool
+	version: int
+	pictures: int // how many were made
+	number: int // the owner of the fonts may give it one
+}
+
+fn _sheet(wide, high: int) -> Sheet {
+	let pixels: [u8] = array(wide*high, 0)
+	return Sheet { glyphs: [], at: {}, wide, high, pen_x: 1, pen_y: 1, row: 0, pixels, is_new: true, has_picture: false, version: 0, pictures: 0, number: -1 }
+}
+
+fn _empty(s: Sheet) {
+	s.glyphs = []
+	s.at = {}
+	let pixels: [u8] = array(s.wide*s.high, 0)
+	s.pixels = pixels
+	s.pen_x = 1
+	s.pen_y = 1
+	s.row = 0
+	s.is_new = true
+}
+
+// Room for w*h with a pixel around: where it begins, -1 for none. The sheet grows downwards, what is there keeps its place.
+fn _room(s: Sheet, w, h: int) -> int {
+	if s.pen_x+w+1>s.wide {
+		s.pen_x = 1
+		s.pen_y += s.row+1
+		s.row = 0
+	}
+	while s.pen_y+h+1>s.high&&s.high<_MOST_HIGH {
+		s.high *= 2
+		let more: [u8] = array(s.wide*s.high, 0)
+		for i in 0..len(s.pixels) { more[i] = s.pixels[i] }
+		s.pixels = more
+	}
+	return s.pen_y+h+1<=s.high&&w+2<=s.wide ? s.pen_y*s.wide+s.pen_x : -1
+}
+
+fn _placed(s: Sheet, w, h: int) {
+	s.pen_x += w+1
+	s.row = max(s.row, h)
+	s.is_new = true
+}
+
+fn _put(s: Sheet, code: int, g: UiGlyph) -> UiGlyph {
+	s.at[code] = len(s.glyphs)
+	push(s.glyphs, g)
+	return g
+}
+
+// A drawing around, behind or before the letters.
+struct FontEffect {
+	id: long // the same for effects that draw the same
+	colour: long // red in the lowest byte, not multiplied with its alpha
+	is_front: bool
+	own_sheet: bool // else it shows the glyph itself at another place
+	place: fn(UiGlyph) -> UiGlyph? // where it is and how large; none: it shows nothing
+	pixels: fn([u8], UiGlyph, UiGlyph) -> [u8] // from those of the glyph to its own
+}
+
+struct _Layer { effect: FontEffect, sheet, own: Sheet } // `own` has the glyphs, also if their pictures are those of the font
+
+struct FontFace {
+	file: FontFile
+	size: int
+	em: f32 // the size as it is drawn
+	made_bold: bool // the font is not bold: its glyphs are a pixel wider
+	scale: f32
+	ascent, descent, line, x_height, underline, underline_wide: f32
+	sheet: Sheet
+	kerns: {long: f32}
+	effects: [[_Layer]]
+}
+
+// ---- fonts
+
+// `family` "" is the name in the font. false: it is no TrueType or OpenType font.
+fn add(all: Fonts, data: [u8], family: str, italic: bool, weight: int) -> bool {
+	match glyphs.open_in(data, 0) {
+		ok(f) => {
+			let own = lower(glyphs.name(f, 1))
+			push(all.files, FontFile {
+				number: len(all.files), font: f, em: f32(glyphs.em(f)), family: family=="" ? own : lower(family), italic
+				weight: weight!=ANY_WEIGHT ? weight : contains(own, "bold") ? BOLD : REGULAR, is_help: false, source: ""
+			})
+			return true
+		}
+		_ => {}
+	}
+	let say = all.say
+	say($"ui font: '{family}' is not a TrueType font")
+	return false
+}
+
+fn _look_again(all: Fonts) {
+	for f in all.faces {
+		_empty(f.sheet)
+		for set in f.effects { for l in set { _empty(l.own) } }
+	}
+}
+
+fn _add_help(all: Fonts, data: [u8], source: str) -> bool {
+	if !add(all, data, "fallback:"+source, false, REGULAR) { return false }
+	let f = all.files[len(all.files)-1]
+	f.is_help = true
+	f.source = source
+	return true
+}
+
+fn has_help(all: Fonts, source: str) -> bool {
+	for f in all.files { if f.is_help&&f.source==source { return true } }
+	for l in all.later { if l.source==source { return true } }
+	return false
+}
+
+// A font for the characters that others lack. Boxes for missing ones are looked up again: the faces stay, their sheets begin anew.
+fn add_help(all: Fonts, data: [u8], source: str) -> bool {
+	for f in all.files { if f.is_help&&f.source==source { return true } }
+	if !_add_help(all, data, source) { return false }
+	_look_again(all)
+	return true
+}
+
+// The same, read when the first text needs it: fonts of other languages of the game are large.
+fn add_help_later(all: Fonts, source: str, load: fn() -> [u8]?) {
+	if has_help(all, source) { return }
+	push(all.later, _Later { source, load })
+	_look_again(all)
+}
+
+// Reads all that wait at once, so that nothing is kept as missing that one of them has. Whether one was read.
+fn load_later(all: Fonts) -> bool {
+	let waiting = all.later
+	all.later = []
+	var any = false
+	for l in waiting {
+		let load = l.load
+		let data = load()
+		if let data = data {
+			if len(data)>0 {
+				if _add_help(all, data, l.source) { any = true }
+				continue
+			}
+		}
+		let say = all.say
+		say($"ui font: fallback font '{l.source}' not found")
+	}
+	return any
+}
+
+// ---- faces
+
+fn _far(a, b: int) -> int = a>b ? a-b : b-a
+
+// The number of the font that is nearest to what is asked for; without the family it is another one, so that no text is lost. -1: there are none.
+fn _nearest(all: Fonts, family: str, italic: bool, want: int) -> int {
+	let own = lower(family)
+	var best = -1
+	var most = 0
+	for i in 0..len(all.files) {
+		let f = all.files[i]
+		if f.is_help { continue }
+		let score = (f.family==own ? 4000 : 0)+(f.italic==italic ? 2000 : 0)+1000-_far(f.weight, want)
+		if best<0||score>most {
+			most = score
+			best = i
+		}
+	}
+	return best
+}
+
+const NO_FONT = -1
+const NEW_FACE = -2
+
+fn known_face(all: Fonts, family: str, italic: bool, weight, size: int) -> int {
+	if size<=0 { return NO_FONT }
+	let want = weight==ANY_WEIGHT ? REGULAR : weight
+	let best = _nearest(all, family, italic, want)
+	if best<0 { return NO_FONT }
+	let made_bold = want>=600&&all.files[best].weight<600
+	for i in 0..len(all.faces) {
+		let f = all.faces[i]
+		if f.file.number==best&&f.size==size&&f.made_bold==made_bold { return i }
+	}
+	return NEW_FACE
+}
+
+fn face(all: Fonts, family: str, italic: bool, weight, size: int) -> int {
+	let known = known_face(all, family, italic, weight, size)
+	if known!=NEW_FACE { return known }
+	let want = weight==ANY_WEIGHT ? REGULAR : weight
+	let file = all.files[_nearest(all, family, italic, want)]
+	return _new_face(all, file, size, f32(size), want>=600&&file.weight<600)
+}
+
+// A face of the first font whose lines are so high from the top of the highest letter to the bottom of the lowest one. Not for RmlUi.
+fn high_face(all: Fonts, high: int) -> int {
+	if len(all.files)==0 { return NO_FONT }
+	for i in 0..len(all.faces) { if all.faces[i].size==-high { return i } }
+	let file = all.files[0]
+	let l = glyphs.lines(file.font, true)
+	return _new_face(all, file, -high, f32(high)*file.em/f32(l.ascent-l.descent), false)
+}
+
+fn _new_face(all: Fonts, file: FontFile, size: int, em: f32, made_bold: bool) -> int {
+	let scale = em/file.em
+	let l = glyphs.lines(file.font, false)
+	var x_height = em*0.5
+	let x = glyphs.box(file.font, glyphs.find(file.font, 'x'))
+	if let x = x { x_height = f32(x.top)*scale }
+	let side = min(max(int(math.ceil(math.sqrt(em*em*230.0)/64.0))*64, 128), 2048)
+	var wide = 1
+	while wide<side { wide *= 2 }
+	let f = FontFace {
+		file, size, em, made_bold, scale, ascent: f32(l.ascent)*scale, descent: f32(-l.descent)*scale, line: f32(l.ascent-l.descent+l.gap)*scale, x_height
+		underline: max(1.0, em*0.1), underline_wide: max(1.0, em/14.0), sheet: _sheet(wide, wide/2), kerns: {}, effects: []
+	}
+	// Most texts are Latin and Russian: with those there from the start the sheet is seldom made again.
+	for c in 32..127 { glyph(all, f, c) }
+	for c in 0x410..0x450 { glyph(all, f, c) }
+	for c in [0x401, 0x451, 0x2014, 0x2013, 0xAB, 0xBB, 0x2116, 0xB7, 0xD7, 0x2026] { glyph(all, f, c) }
+	push(all.faces, f)
+	return len(all.faces)-1
+}
+
+fn drop_faces(all: Fonts) { all.faces = [] }
+
+fn _find(f: FontFile, code: int) -> int = code>0x10ffff ? 0 : glyphs.find(f.font, code)
+
+fn glyph(all: Fonts, f: FontFace, code: int) -> UiGlyph {
+	let s = f.sheet
+	let known = get(s.at, code, -1)
+	if known>=0 { return s.glyphs[known] }
+	var file = f.file
+	var scale = f.scale
+	var which = _find(file, code)
+	if which==0&&code>32 {
+		if len(all.later)>0 { load_later(all) }
+		for helps in [true, false] {
+			for other in all.files {
+				if which!=0||other.number==f.file.number||other.is_help!=helps { continue }
+				which = _find(other, code)
+				if which!=0 {
+					file = other
+					scale = f.em/other.em
+				}
+			}
+		}
+	}
+	let bold = f.made_bold ? 1 : 0
+	var g = UiGlyph { advance: f32(glyphs.advance(file.font, which))*scale+f32(bold), left: 0, top: 0, wide: 0, high: 0, x: 0, y: 0 }
+	if code<=32 { return _put(s, code, g) }
+	let p = glyphs.draw(file.font, which, scale)
+	if len(p.pixels)==0 { return _put(s, code, g) }
+	let w = p.width+bold
+	let to = _room(s, w, p.height)
+	if to>=0 {
+		for y in 0..p.height {
+			let row = to+y*s.wide
+			for x in 0..p.width { s.pixels[row+x] = p.pixels[y*p.width+x] }
+			if bold!=0 {
+				var x = w-1
+				while x>0 {
+					s.pixels[row+x] = max(s.pixels[row+x], s.pixels[row+x-1])
+					x--
+				}
+			}
+		}
+		g.left = p.left
+		g.top = p.top
+		g.wide = w
+		g.high = p.height
+		g.x = s.pen_x
+		g.y = s.pen_y
+		_placed(s, w, p.height)
+	}
+	return _put(s, code, g)
+}
+
+// A white place in the picture, for shapes that are drawn together with letters.
+fn white(s: Sheet) -> UiGlyph {
+	let known = get(s.at, _WHITE, -1)
+	if known>=0 { return s.glyphs[known] }
+	let at = _room(s, 3, 3)
+	assert at>=0
+	for y in 0..3 { for x in 0..3 { s.pixels[at+y*s.wide+x] = 255 } }
+	let g = UiGlyph { advance: 0.0, left: 0, top: 0, wide: 3, high: 3, x: s.pen_x, y: s.pen_y }
+	_placed(s, 3, 3)
+	return _put(s, _WHITE, g)
+}
+
+const _WHITE = -1
+
+fn _pair(a, b: int) -> long = long(a)<<32|b
+
+fn _known_kern(f: FontFace, a, b: int) -> f32 = a==0 ? 0.0 : get(f.kerns, _pair(a, b), 0.0)
+
+fn _kern(f: FontFace, a, b: int) -> f32 {
+	if a==0 { return 0.0 }
+	let pair = _pair(a, b)
+	if has(f.kerns, pair) { return get(f.kerns, pair, 0.0) }
+	let k = f32(glyphs.kern(f.file.font, _find(f.file, a), _find(f.file, b)))*f.scale
+	f.kerns[pair] = k
+	return k
+}
+
+// ---- lines
+
+// The characters of a line; 0 where the bytes are none.
+fn codes_of(line: [u8]) -> [int] {
+	let out: [int] = []
+	let end = len(line)
+	var i = 0
+	while i<end {
+		let c = int(line[i])
+		let n = c<0x80 ? 1 : c>>5==6 ? 2 : c>>4==14 ? 3 : c>>3==30 ? 4 : 0
+		var code = c<0x80 ? c : 0
+		if n>1&&i+n<=end {
+			code = c&(0x7F>>n)
+			for k in 1..n {
+				let next = int(line[i+k])
+				if next&0xC0!=0x80 {
+					code = 0
+					break
+				}
+				code = code<<6|next&0x3F
+			}
+		}
+		push(out, code)
+		i++
+		while i<end&&line[i]&0xC0==0x80 { i++ }
+	}
+	return out
+}
+
+fn _line(line: [u8]) -> [int] = codes_of(direction.has_rtl(line) ? direction.drawn(line, 0) : line)
+
+// Whether all that a line needs is there. Then `width` and `line` only read, else `prepare` has to come first.
+fn is_prepared(f: FontFace, set: int, text: [u8], before: int) -> bool {
+	var last = before
+	for c in _line(text) {
+		if !has(f.sheet.at, c)||last!=0&&!has(f.kerns, _pair(last, c)) { return false }
+		if set>=0 { for l in f.effects[set] { if !has(l.own.at, c) { return false } } }
+		last = c
+	}
+	return true
+}
+
+fn prepare(all: Fonts, f: FontFace, set: int, text: [u8], before: int) {
+	var last = before
+	let codes = _line(text)
+	for c in codes {
+		_kern(f, last, c)
+		glyph(all, f, c)
+		last = c
+	}
+	if set>=0 { for l in f.effects[set] { for c in codes { _effect_glyph(all, f, l, c) } } }
+}
+
+fn there(s: Sheet, code: int) -> UiGlyph = s.glyphs[get(s.at, code, 0)]
+
+// How wide the line is in pixels. `before` is the character that stands before it, 0 for none; from right to left it does not count.
+fn width(f: FontFace, line: [u8], space: f32, before: int) -> int {
+	var w: f32 = 0.0
+	var last = direction.has_rtl(line) ? 0 : before
+	for c in _line(line) {
+		w += _known_kern(f, last, c)+there(f.sheet, c).advance+space
+		last = c
+	}
+	return int(math.round(w))
+}
+
+// Pictures of a line that are drawn at once: 8 numbers for each corner x0 y0 x1 y1, u0 v0 u1 v1.
+struct TextMesh {
+	sheet: Sheet
+	colour: long // multiplied with its alpha
+	places: [f32]
+}
+
+struct TextLine { meshes: [TextMesh], wide: int }
+
+// The number of a set of effects for `line`, -1 for none.
+fn effects(f: FontFace, set: [FontEffect]) -> int {
+	if len(set)==0 { return -1 }
+	for i in 0..len(f.effects) { if _same(f.effects[i], set) { return i } }
+	push(f.effects, map(set, e => _layer_of(f, e)))
+	return len(f.effects)-1
+}
+
+// The same from rows of four numbers: anything, id, colour, 1 if it is in front. -1: there is none yet.
+fn known_effects(f: FontFace, row: [long]) -> int {
+	for i in 0..len(f.effects) {
+		let set = f.effects[i]
+		var same = 4*len(set)==len(row)
+		for k in 0..len(set) {
+			let e = set[k].effect
+			same = same&&e.id==row[4*k+1]&&e.colour==row[4*k+2]&&e.is_front==(row[4*k+3]&1!=0)
+		}
+		if same { return i }
+	}
+	return -1
+}
+
+fn _layer_of(f: FontFace, e: FontEffect) -> _Layer {
+	let own = e.own_sheet ? _sheet(f.sheet.wide, f.sheet.high) : _sheet(1, 1)
+	return _Layer { effect: e, sheet: e.own_sheet ? own : f.sheet, own }
+}
+
+fn _same(a: [_Layer], b: [FontEffect]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		let x = a[i].effect
+		if x.id!=b[i].id||x.colour!=b[i].colour||x.is_front!=b[i].is_front { return false }
+	}
+	return true
+}
+
+fn _effect_glyph(all: Fonts, f: FontFace, l: _Layer, code: int) -> UiGlyph {
+	let g = glyph(all, f, code)
+	let own = l.effect.own_sheet
+	let s = l.own
+	let known = get(s.at, code, -1)
+	if known>=0 { return s.glyphs[known] }
+	var out = g
+	out.wide = 0
+	out.high = 0
+	if g.wide<=0||g.high<=0 { return _put(s, code, out) }
+	let place = l.effect.place
+	let to = place(g)
+	if let to = to {
+		out.left = to.left
+		out.top = to.top
+		if !own {
+			out.wide = g.wide
+			out.high = g.high
+			return _put(s, code, out)
+		}
+		if to.wide>0&&to.high>0&&to.wide<=s.wide-2&&to.high<=_MOST_HIGH-2 {
+			let at = _room(s, to.wide, to.high)
+			if at>=0 {
+				let from: [u8] = array(g.wide*g.high, 0)
+				for y in 0..g.high { for x in 0..g.wide { from[y*g.wide+x] = f.sheet.pixels[(g.y+y)*f.sheet.wide+g.x+x] } }
+				let draw = l.effect.pixels
+				let made = draw(from, g, to)
+				for y in 0..to.high { for x in 0..to.wide { s.pixels[at+y*s.wide+x] = made[y*to.wide+x] } }
+				out.wide = to.wide
+				out.high = to.high
+				out.x = s.pen_x
+				out.y = s.pen_y
+				_placed(s, to.wide, to.high)
+			}
+		}
+	}
+	return _put(s, code, out)
+}
+
+// Red, green and blue multiplied with alpha*opacity.
+fn covered(colour: long, opacity: f32) -> long {
+	let a = f32(colour>>24&255)*opacity
+	let part = a/255.0
+	return long(f32(colour&255)*part)|long(f32(colour>>8&255)*part)<<8|long(f32(colour>>16&255)*part)<<16|long(a)<<24
+}
+
+// The picture of a sheet is `picture`; it has to be made again when the version of a sheet has grown, and so have the lines.
+fn _settle(s: Sheet) -> bool {
+	if s.has_picture&&!s.is_new { return false }
+	s.has_picture = true
+	s.is_new = false
+	s.version++
+	s.pictures++
+	return true
+}
+
+fn version(f: FontFace) -> int {
+	if f.sheet.is_new&&f.sheet.has_picture { _settle(f.sheet) }
+	return f.sheet.version
+}
+
+// Four bytes for a pixel: white, multiplied with how much is covered.
+fn picture(s: Sheet, to: [u8]) {
+	for i in 0..len(s.pixels) {
+		let c = s.pixels[i]
+		for k in 0..4 { to[4*i+k] = c }
+	}
+}
+
+// A line that starts at x, y; `colour` is multiplied with its alpha already. `set`: from `effects`.
+fn line(f: FontFace, set: int, text: [u8], x, y: f32, colour: long, opacity, space: f32) -> TextLine {
+	let codes = _line(text)
+	_settle(f.sheet)
+	let out = TextLine { meshes: [], wide: 0 }
+	let nothing: [_Layer] = []
+	let layers = set<0 ? nothing : f.effects[set]
+	for l in layers { if !l.effect.is_front { _layer(f, l, codes, x, y, opacity, space, out) } }
+	let places: [f32] = []
+	out.wide = _places(f, none, codes, x, y, space, places)
+	if len(places)>0 { push(out.meshes, TextMesh { sheet: f.sheet, colour, places }) }
+	for l in layers { if l.effect.is_front { _layer(f, l, codes, x, y, opacity, space, out) } }
+	return out
+}
+
+fn _layer(f: FontFace, l: _Layer, codes: [int], x, y, opacity, space: f32, out: TextLine) {
+	if l.effect.own_sheet&&_settle(l.sheet) { f.sheet.version++ }
+	let places: [f32] = []
+	_places(f, l, codes, x, y, space, places)
+	if len(places)>0 { push(out.meshes, TextMesh { sheet: l.sheet, colour: covered(l.effect.colour, opacity), places }) }
+}
+
+fn _places(f: FontFace, l: _Layer?, codes: [int], x, y, space: f32, to: [f32]) -> int {
+	var pen: f32 = 0.0
+	var last = 0
+	var s = f.sheet
+	if let l = l { s = l.sheet }
+	let across = 1.0/f32(s.wide)
+	let down = 1.0/f32(s.high)
+	for c in codes {
+		pen += _known_kern(f, last, c)
+		var g = there(f.sheet, c)
+		let advance = g.advance
+		if let l = l { g = there(l.own, c) }
+		if g.wide>0 {
+			let left = math.round(x+pen)+f32(g.left)
+			let top = math.round(y)+f32(g.top)
+			for v in [left, top, left+f32(g.wide), top+f32(g.high), f32(g.x)*across, f32(g.y)*down, f32(g.x+g.wide)*across, f32(g.y+g.high)*down] { push(to, v) }
+		}
+		pen += advance+space
+		last = c
+	}
+	return int(math.round(pen))
+}
+
+test "characters of a line" {
+	assert codes_of([65, 0xD0, 0x96])[1]==0x416&&codes_of([0xD0, 65])[0]==0&&codes_of([0xD0, 65])[1]==65&&len(codes_of([65, 0x80, 0x80, 66]))==2
+}
+
+test "a sheet grows downwards" {
+	let s = _sheet(128, 64)
+	assert _room(s, 100, 60)==129
+	_placed(s, 100, 60)
+	assert _room(s, 100, 60)==62*128+1&&s.high==128&&len(s.pixels)==128*128&&_room(s, 127, 4)==-1
+}
+
+test "without fonts" {
+	let said: [str] = []
+	let all = fonts(s => push(said, s))
+	assert face(all, "a", false, 400, 12)==-1&&!add(all, [1, 2, 3], "a", false, 400)&&said[0]=="ui font: 'a' is not a TrueType font"
+	add_help_later(all, "b", () => none)
+	assert has_help(all, "b")&&!load_later(all)&&len(said)==2
+	assert covered(0x80FFFFFF, 0.5)==0x40404040
+}

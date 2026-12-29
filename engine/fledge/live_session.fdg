@@ -1,0 +1,452 @@
+// Changes of a running game while it stands still (docs/livepatch.md): a change is offered, looked at and then kept or taken back, one at a time.
+// Nothing here reads a network or a file. Who offers a change is checked by the host, and the owner of what is changed prepares both ways of it.
+use digests
+
+const SETTINGS = 0
+const MATERIAL = 1
+const TEXTURE = 2
+const SHADER = 3
+const ANIMATION = 4
+const EFFECT = 5
+const UI = 6
+const OBJECT = 7 // things of the simulation: only where the game itself runs
+const MODEL = 8
+const SOUND = 9
+const LOGIC = 10 // rules, ground and types: only where the game itself runs
+const KINDS = 11
+
+const MOST_PAYLOAD = 16777216
+const MOST_CHANGES = 256 // of one session
+const _LAST: u64 = 0xffffffffffffffff
+
+// `letters` small hexadecimal digits.
+fn is_id(s: str, letters: int) -> bool {
+	if len(s)!=letters { return false }
+	for c in s { if !(c>='0'&&c<='9'||c>='a'&&c<='f') { return false } }
+	return true
+}
+
+// The name of what is changed: never a path or an address of a network.
+fn is_target(s: str) -> bool {
+	if s==""||len(s)>192||s[0]=='.'||s[len(s)-1]=='.'||contains(s, "..") { return false }
+	for c in s { if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.'||c==':') { return false } }
+	return true
+}
+
+// Which running game is meant.
+struct Scope {
+	build: str // the commit
+	project: str // a digest, never a path
+	session: str // made by the host, not to be guessed
+	epoch: u64
+}
+
+fn is_scope(s: Scope) -> bool = is_id(s.build, 40)&&is_id(s.project, 64)&&is_id(s.session, 32)&&s.epoch!=0
+
+fn same_scope(a, b: Scope) -> bool = a.build==b.build&&a.project==b.project&&a.session==b.session&&a.epoch==b.epoch
+
+// Where the game stands now. `free`: nobody reads or draws what may change.
+struct Barrier {
+	scope: Scope
+	tick: u64
+	own, paused, free: bool
+}
+
+struct Offer {
+	scope: Scope
+	id: str
+	digest: str // of the payload
+	revision, tick: u64
+	kind: int
+	target: str
+}
+
+fn is_offer(o: Offer) -> bool = is_scope(o.scope)&&is_id(o.id, 32)&&is_id(o.digest, 64)&&o.kind>=0&&o.kind<KINDS&&is_target(o.target)
+
+// What became of a change. UNKNOWN: nobody can say what state its owner is in.
+const DONE = 0
+const UNCHANGED = 1
+const UNKNOWN = 2
+
+const PENDING = 0
+const READY = 1
+const FAILED = 2
+
+// Both ways of a prepared change. `release` lets go of what it holds and changes nothing of the game.
+struct Change {
+	poll: fn() -> int
+	publish: fn() -> int
+	rollback: fn() -> int
+	release: fn()
+}
+
+// Who can prepare changes of something; none if it refuses. Preparing changes nothing.
+struct Owner {
+	supports: fn(int, str) -> bool
+	prepare: fn(Offer, [u8]) -> Change?
+}
+
+// The steps of a change as its owner writes them: an error means that nobody knows what state it is in.
+struct Steps {
+	poll: fn() -> int!
+	publish: fn() -> int!
+	rollback: fn() -> int!
+	release: fn()
+	waits: bool // it must have said READY before, and says so only once
+}
+
+struct _Way {
+	ready, applied: bool
+}
+
+fn steps(publish, rollback: fn() -> int!) -> Steps = Steps { poll: _is_ready, publish, rollback, release: _nothing, waits: false }
+
+fn _is_ready() -> int! = READY
+
+// Publishes once, takes back only what was published.
+fn change(s: Steps) -> Change {
+	let w = _Way { ready: false, applied: false }
+	return Change { poll: () => _polled(s, w), publish: () => _published(s, w), rollback: () => _taken_back(s, w), release: s.release }
+}
+
+fn _polled(s: Steps, w: _Way) -> int {
+	if s.waits&&w.applied { return FAILED }
+	if w.ready { return READY }
+	let r = s.poll()??FAILED
+	w.ready = r==READY
+	return r
+}
+
+fn _published(s: Steps, w: _Way) -> int {
+	if w.applied||s.waits&&!w.ready { return UNCHANGED }
+	let r = s.publish()??UNKNOWN
+	w.applied = r==DONE
+	return r
+}
+
+fn _taken_back(s: Steps, w: _Way) -> int {
+	if !w.applied { return UNCHANGED }
+	let r = s.rollback()??UNKNOWN
+	w.applied = r!=DONE
+	return r
+}
+
+// Two owners of one kind, told apart by the target.
+fn either(a, b: Owner) -> Owner = Owner {
+	supports: (kind, target) => a.supports(kind, target)||b.supports(kind, target), prepare: (o, payload) => _either(a, b, o, payload)
+}
+
+fn _either(a, b: Owner, o: Offer, payload: [u8]) -> Change? {
+	if a.supports(o.kind, o.target) { return a.prepare(o, payload) }
+	if b.supports(o.kind, o.target) { return b.prepare(o, payload) }
+	return none
+}
+
+const IDLE = 0
+const STAGED = 1
+const PREVIEW = 2
+const LOST = 3 // only a new owner or a restored state helps
+
+const OK = 0
+const INACTIVE = 1
+const WRONG_PHASE = 2
+const WRONG_SCOPE = 3
+const UNSAFE_BARRIER = 4
+const STALE_TICK = 5
+const STALE_REVISION = 6
+const INVALID_PATCH = 7
+const UNSUPPORTED = 8
+const UNAUTHORIZED = 9
+const PREPARE_FAILED = 10
+const WRONG_PATCH = 11
+const PUBLISH_FAILED = 12
+const ROLLBACK_FAILED = 13
+const RECOVERY_REQUIRED = 14
+const REVISION_EXHAUSTED = 15
+const DUPLICATE_PATCH = 16
+const SESSION_LIMIT = 17
+const PREPARING = 18
+
+struct Session {
+	is_open: bool
+	scope: Scope
+	offer: Offer // of the phases after IDLE
+	change: Change
+	tick, revision: u64
+	phase: int
+	seen: [str]
+}
+
+fn _no_scope() -> Scope = Scope { build: "", project: "", session: "", epoch: 0 }
+
+fn _no_offer() -> Offer = Offer { scope: _no_scope(), id: "", digest: "", revision: 0, tick: 0, kind: 0, target: "" }
+
+fn _nothing() {}
+
+fn _no_change() -> Change = Change { poll: () => FAILED, publish: () => UNCHANGED, rollback: () => UNCHANGED, release: _nothing }
+
+fn session() -> Session = Session {
+	is_open: false, scope: _no_scope(), offer: _no_offer(), change: _no_change(), tick: 0, revision: 0, phase: IDLE, seen: []
+}
+
+fn _is_safe(b: Barrier) -> bool = b.own&&b.paused&&b.free
+
+fn _check(s: Session, b: Barrier) -> int {
+	if !s.is_open { return INACTIVE }
+	if s.phase==LOST { return RECOVERY_REQUIRED }
+	if !same_scope(b.scope, s.scope) { return WRONG_SCOPE }
+	if b.tick!=s.tick { return STALE_TICK }
+	return _is_safe(b) ? OK : UNSAFE_BARRIER
+}
+
+fn _clear(s: Session) {
+	let change = s.change
+	s.change = _no_change()
+	s.offer = _no_offer()
+	s.phase = IDLE
+	change.release()
+}
+
+fn _forget(s: Session) {
+	s.is_open = false
+	s.scope = _no_scope()
+	s.tick = 0
+	s.revision = 0
+	s.seen = []
+}
+
+fn open(s: Session, b: Barrier) -> int {
+	if s.is_open||s.phase!=IDLE { return WRONG_PHASE }
+	if !is_scope(b.scope) { return WRONG_SCOPE }
+	if !_is_safe(b) { return UNSAFE_BARRIER }
+	_forget(s)
+	s.is_open = true
+	s.scope = b.scope
+	s.tick = b.tick
+	return OK
+}
+
+// `verify` says that the whole offer and its payload come from somebody who may ask: a digest alone does not show that.
+fn stage(s: Session, b: Barrier, o: Offer, payload: [u8], verify: fn(Offer, [u8]) -> bool, owner: Owner) -> int {
+	let r = _check(s, b)
+	if r!=OK { return r }
+	if s.phase!=IDLE { return WRONG_PHASE }
+	if !is_offer(o)||len(payload)==0||len(payload)>MOST_PAYLOAD { return INVALID_PATCH }
+	if !same_scope(o.scope, b.scope) { return WRONG_SCOPE }
+	if o.tick!=s.tick { return STALE_TICK }
+	if o.revision!=s.revision { return STALE_REVISION }
+	if s.revision>_LAST-u64(2) { return REVISION_EXHAUSTED }
+	if len(s.seen)>=MOST_CHANGES { return SESSION_LIMIT }
+	if contains(s.seen, o.id) { return DUPLICATE_PATCH }
+	if !owner.supports(o.kind, o.target) { return UNSUPPORTED }
+	if !verify(o, payload) { return UNAUTHORIZED }
+	if let change = owner.prepare(o, payload) {
+		s.offer = o
+		s.change = change
+		push(s.seen, o.id)
+		s.phase = STAGED
+		return OK
+	}
+	return PREPARE_FAILED
+}
+
+fn poll(s: Session, b: Barrier) -> int {
+	let r = _check(s, b)
+	if r!=OK { return r }
+	if s.phase!=STAGED { return WRONG_PHASE }
+	match s.change.poll() {
+		READY => return OK
+		PENDING => return PREPARING
+		_ => {
+			_clear(s)
+			return PREPARE_FAILED
+		}
+	}
+}
+
+fn _is_of(s: Session, b: Barrier, phase: int, id: str) -> int {
+	let r = _check(s, b)
+	if r!=OK { return r }
+	if s.phase!=phase { return WRONG_PHASE }
+	return s.offer.id==id ? OK : WRONG_PATCH
+}
+
+// Only what a person on the spot does: the button is tied to the change that is shown.
+fn preview(s: Session, b: Barrier, id: str) -> int {
+	let r = _is_of(s, b, STAGED, id)
+	if r!=OK { return r }
+	let ready = poll(s, b)
+	if ready!=OK { return ready }
+	match s.change.publish() {
+		DONE => {
+			s.revision += 1
+			s.phase = PREVIEW
+			return OK
+		}
+		UNCHANGED => {
+			_clear(s)
+			return PUBLISH_FAILED
+		}
+		_ => {
+			s.phase = LOST
+			return RECOVERY_REQUIRED
+		}
+	}
+}
+
+fn accept(s: Session, b: Barrier, id: str) -> int {
+	let r = _is_of(s, b, PREVIEW, id)
+	if r==OK { _clear(s) }
+	return r
+}
+
+fn rollback(s: Session, b: Barrier, id: str) -> int {
+	let r = _is_of(s, b, PREVIEW, id)
+	if r!=OK { return r }
+	match s.change.rollback() {
+		DONE => {
+			s.revision += 1
+			_clear(s)
+			return OK
+		}
+		UNCHANGED => return ROLLBACK_FAILED
+		_ => {
+			s.phase = LOST
+			return RECOVERY_REQUIRED
+		}
+	}
+}
+
+fn discard(s: Session, b: Barrier, id: str) -> int {
+	let r = _is_of(s, b, STAGED, id)
+	if r==OK { _clear(s) }
+	return r
+}
+
+fn close(s: Session, b: Barrier) -> int {
+	let r = _check(s, b)
+	if r!=OK { return r }
+	if s.phase!=IDLE { return WRONG_PHASE }
+	_forget(s)
+	return OK
+}
+
+// Only after the old world is gone or a checked state is back: nothing is taken back in a new world.
+fn owner_is_new(s: Session) {
+	_clear(s)
+	_forget(s)
+}
+
+fn may_resume(s: Session) -> bool = s.phase==IDLE
+
+// ---- a change that a person on this device makes
+
+struct Proposal {
+	offer: Offer
+	payload: [u8]
+	summary: str
+}
+
+fn _hex(b: [u8]) -> str = str(digests.hex(b, false))
+
+// `random` gives that many bytes that nobody can guess.
+fn propose(random: fn(int) -> [u8], scope: Scope, revision, tick: u64, kind: int, target: str, payload: [u8], summary: str) -> Proposal? {
+	if len(payload)==0||len(payload)>MOST_PAYLOAD { return none }
+	let id = _hex(random(16))
+	let o = Offer { scope, id, digest: _hex(digests.sha256(payload)), revision, tick, kind, target }
+	if !is_offer(o) { return none }
+	return Proposal { offer: o, payload: copy(payload), summary }
+}
+
+// Whether the offer is exactly this one. Never for something that came from outside.
+fn is_own(p: Proposal, o: Offer, payload: [u8]) -> bool {
+	let x = p.offer
+	return same_scope(o.scope, x.scope)&&o.id==x.id&&o.digest==x.digest&&o.revision==x.revision&&o.tick==x.tick&&o.kind==x.kind&&o.target==x.target&&
+		digests.equal(payload, p.payload)&&_hex(digests.sha256(payload))==o.digest
+}
+
+// ---- who may change things of a game that Studio holds: one owner at one tick, until it says that it is done
+
+struct Authority {
+	owner: long // 0: nobody
+	tick: u64
+}
+
+fn authority() -> Authority = Authority { owner: 0, tick: 0 }
+
+fn is_locked(a: Authority) -> bool = a.owner!=0
+
+fn acquire(a: Authority, owner: long, tick: u64, may: bool) -> bool {
+	if is_locked(a)||owner==0||!may { return false }
+	a.owner = owner
+	a.tick = tick
+	return true
+}
+
+fn permits(a: Authority, owner: long, tick: u64, may: bool) -> bool = is_locked(a)&&owner==a.owner&&tick==a.tick&&may
+
+fn release(a: Authority, owner: long, tick: u64, done: bool) -> bool {
+	if !permits(a, owner, tick, done) { return false }
+	a.owner = 0
+	a.tick = 0
+	return true
+}
+
+// ---- one picture and the next one of a game that stands still: epoch, serial, width, height
+
+fn is_frame(f: [u64]) -> bool = f[0]!=0&&f[1]!=0&&f[2]!=0&&f[3]!=0&&f[2]<=16384&&f[3]<=16384
+
+fn _same(a, b: u64?) -> bool {
+	if let x = a { if let y = b { return x==y } }
+	return false
+}
+
+// A newer picture of the same tick. It does not make marks of the old one right.
+fn is_refresh(before, after: [u64], tick, now: u64?) -> bool {
+	if !_same(tick, now) { return false }
+	return is_frame(before)&&is_frame(after)&&before[0]==after[0]&&after[1]>before[1]&&before[2]==after[2]&&before[3]==after[3]
+}
+
+fn _scope() -> Scope = Scope { build: join(array(40, "a"), ""), project: join(array(64, "b"), ""), session: join(array(32, "c"), ""), epoch: 3 }
+
+struct _Toy {
+	value, says: int
+}
+
+fn _toy(t: _Toy) -> Owner = Owner { supports: (kind, target) => kind==MATERIAL, prepare: (o, payload) => _change(t) }
+
+fn _change(t: _Toy) -> Change? = Change { poll: () => READY, publish: () => _set(t, 1), rollback: () => _set(t, 0), release: () => _set_free(t) }
+
+fn _set(t: _Toy, v: int) -> int {
+	if t.says==DONE { t.value = v }
+	return t.says
+}
+
+fn _set_free(t: _Toy) { t.value += 10 }
+
+fn _told(p: Proposal?) -> Proposal = p??Proposal { offer: _no_offer(), payload: [], summary: "" }
+
+test "a change is shown and taken back, another one is kept" {
+	let s = session()
+	let b = Barrier { scope: _scope(), tick: 7, own: true, paused: true, free: true }
+	let t = _Toy { value: 0, says: DONE }
+	let p = _told(propose(n => array(n, 1), b.scope, 0, 7, MATERIAL, "material:1:0:0", [1, 2, 3], "red"))
+	assert poll(s, b)==INACTIVE&&open(s, b)==OK&&open(s, b)==WRONG_PHASE
+	assert stage(s, b, p.offer, [1, 2, 4], (o, d) => is_own(p, o, d), _toy(t))==UNAUTHORIZED
+	assert stage(s, b, p.offer, p.payload, (o, d) => is_own(p, o, d), _toy(t))==OK&&!may_resume(s)
+	assert preview(s, b, "x")==WRONG_PATCH&&preview(s, b, p.offer.id)==OK&&t.value==1&&s.revision==1
+	assert rollback(s, b, p.offer.id)==OK&&t.value==10&&s.revision==2&&may_resume(s)
+	let q = _told(propose(n => array(n, 2), b.scope, 2, 7, MATERIAL, "material:1:0:0", [1], ""))
+	assert stage(s, b, q.offer, q.payload, (o, d) => is_own(q, o, d), _toy(t))==OK
+	t.says = UNKNOWN
+	assert preview(s, b, q.offer.id)==RECOVERY_REQUIRED&&close(s, b)==RECOVERY_REQUIRED
+	owner_is_new(s)
+	assert may_resume(s)&&poll(s, b)==INACTIVE&&t.value==20
+}
+
+test "names, authority and pictures" {
+	assert is_target("material:1:0")&&!is_target("a/b")&&!is_target("a..b")&&!is_target(".a")&&!is_target("a.")&&!is_target("")
+	let a = authority()
+	assert !acquire(a, 0, 1, true)&&acquire(a, 5, 1, true)&&!acquire(a, 6, 1, true)&&!release(a, 5, 2, true)&&release(a, 5, 1, true)&&!is_locked(a)
+	assert is_refresh([1, 1, 4, 4], [1, 2, 4, 4], 3, 3)&&!is_refresh([1, 1, 4, 4], [1, 2, 4, 4], 3, none)
+}

@@ -1,0 +1,488 @@
+// STRATA: which clusters of a model are in the memory of the card. strata_room.fdg chooses the places, this copies into them.
+//
+// The roots are there from the beginning and stay, so there is always something to draw; what a picture asks for comes with all its siblings and
+// everything on the way to it, or not at all. On Metal and Vulkan one buffer stays for ever: new clusters are copied into room that no frame on its
+// way reads. Other cards get a new buffer for each change.
+//
+// With a file of pages (strata_disk.fdg) the clusters come from it; if the file has vertices too, they get a buffer of their own, and a draw needs
+// nothing of the model any more.
+use gpu
+use strata_disk
+use strata_model
+use strata_pages
+use strata_room
+
+const _MOST: long = 67108864 // bytes of indices
+const _MOST_VERTICES: long = 1073741824
+const _VERTEX = 60 // bytes
+const _CLUSTERS = 429496729
+const ANY: long = 9223372036854775807
+
+struct StrataWish {
+	part, node: int
+	urgent: f32 // the larger ones are served first
+}
+
+struct StrataSpan { first, count: int }
+
+struct MemoryCounts {
+	bytes, root_bytes, room: long // of indices
+	reserved, uploaded, uploads: long // the room that the buffer has; bytes that are drawn now or were, and in how many copies
+	copied: long // all bytes that went to the card, also in vain
+	too_much, too_early: long // groups that waited for bytes of a frame, for frames that still read
+	steady: bool // one buffer for ever
+	disk_bytes, disk_reads, disk_failed, disk_pending, disk_ready: long
+	buffers, came, went, later, failed: long
+	there: int // clusters
+	vertex_bytes, vertex_room, vertex_reserved: long
+	has_vertices: bool
+}
+
+fn _no_counts() -> MemoryCounts {
+	return MemoryCounts {
+		bytes: 0, root_bytes: 0, room: 0, reserved: 0, uploaded: 0, uploads: 0, copied: 0, too_much: 0, too_early: 0, steady: false,
+		disk_bytes: 0, disk_reads: 0, disk_failed: 0, disk_pending: 0, disk_ready: 0, buffers: 0, came: 0, went: 0, later: 0, failed: 0, there: 0,
+		vertex_bytes: 0, vertex_room: 0, vertex_reserved: 0, has_vertices: false
+	}
+}
+
+// What one update() did.
+value struct MemoryChange { copied, uploaded, came, went, later, failed: long }
+
+fn since(before, after: MemoryCounts) -> MemoryChange {
+	return MemoryChange {
+		copied: max(after.copied-before.copied, 0), uploaded: max(after.uploaded-before.uploaded, 0), came: max(after.came-before.came, 0),
+		went: max(after.went-before.went, 0), later: max(after.later-before.later, 0), failed: max(after.failed-before.failed, 0)
+	}
+}
+
+struct MemoryAsked {
+	room: long // bytes of indices
+	steady: bool // one buffer, where the card can
+	upload: long // bytes of a frame, 0: any
+	vertex_room: long // for a file with vertices
+	disk: strata_disk.DiskPages?
+	reader: strata_disk.DiskReader
+}
+
+struct StrataMemory {
+	model: strata_model.StrataModel
+	asked: MemoryAsked
+	first: [int] // number of the first cluster of each part, then of all
+	part_of: [int]
+	tree, roots, places, own: [int] // rows of strata_room.fdg
+	state: [long]
+	wanted: [u8]
+	buffer, vertices: int
+	counts: MemoryCounts
+}
+
+fn _u32(list: [int], more: int) -> [u32] = map(list, x => long(x)+more&0xffffffff)
+
+fn memory(g: gpu.Gpu, m: strata_model.StrataModel, a: MemoryAsked) -> StrataMemory! {
+	if !gpu.healthy(g)||len(m.parts)==0||len(m.reasons)>0||a.room<12||a.room>_MOST { fail("invalid Strata index residency budget or asset") }
+	let s = StrataMemory {
+		model: m, asked: a, first: [], part_of: [], tree: [], roots: [], places: [], own: [], state: [], wanted: [], buffer: 0, vertices: 0, counts: _no_counts()
+	}
+	var bytes: long = 0
+	for i in 0..len(m.parts) {
+		let p = m.parts[i]
+		let begin = len(s.part_of)
+		let count = strata_model.clusters_of(p)
+		if !strata_model.whole(p)||begin+count>_CLUSTERS { fail("invalid Strata index residency hierarchy") }
+		push(s.first, begin)
+		for _ in 0..count {
+			push(s.part_of, i)
+			for _ in 0..strata_room.TREE { push(s.tree, 0) }
+		}
+		bytes += strata_room.part(p.nodes, p.numbers, p.boxes, p.roots, begin, s.tree)?
+		if bytes>a.room { fail("pinned Strata roots exceed residency budget") }
+		for r in p.roots { push(s.roots, begin+r) }
+	}
+	let all = len(s.part_of)
+	push(s.first, all)
+	s.places = array(2*all, 0)
+	s.wanted = array(all, 0)
+	s.counts.room = a.room
+	s.counts.root_bytes = bytes
+	let backend = gpu.fact(g, gpu.BACKEND)
+	let steady = a.steady&&(backend==gpu.METAL||backend==gpu.VULKAN)&&gpu.can_update_shared(g)
+	var vertices = false
+	if let disk = a.disk {
+		if !steady||disk.closed { fail("STRATA disk stream requires ready incremental Metal/Vulkan RHI") }
+		vertices = strata_disk.has_vertices(disk)
+	}
+	if vertices!=(a.vertex_room!=0) {
+		fail(vertices ? "STRATA mesh-page archive needs a vertex budget" : "STRATA vertex streaming needs a mesh-page archive")
+	}
+	if vertices { _own_vertices(s)? }
+	if steady { _begin(g, s)? } else { update(g, s, [], ANY)? }
+	return s
+}
+
+fn _own_vertices(s: StrataMemory) -> ! {
+	let room = s.asked.vertex_room
+	if room<_VERTEX*3||room>_MOST_VERTICES { fail("invalid STRATA vertex residency budget") }
+	if let disk = s.asked.disk {
+		for id in 0..len(s.part_of) {
+			let n = strata_disk.page_vertices(disk, s.part_of[id], id-s.first[s.part_of[id]])
+			if n==0 { fail("STRATA mesh-page archive omits a node") }
+			s.tree[id*strata_room.TREE+4] = n
+		}
+	}
+	var bytes: long = 0
+	for r in s.roots { bytes += long(_vertices(s, r))*_VERTEX }
+	if bytes>room { fail("pinned Strata root vertices exceed vertex budget") }
+	s.own = array(len(s.places), 0)
+	s.counts.has_vertices = true
+	s.counts.vertex_room = room
+}
+
+fn _indices(s: StrataMemory, id: int) -> int = s.tree[id*strata_room.TREE+3]
+fn _vertices(s: StrataMemory, id: int) -> int = s.tree[id*strata_room.TREE+4]
+
+// The indices of a cluster in the model, [] when only the file has them.
+fn _source(s: StrataMemory, id: int) -> [int] {
+	let p = s.model.parts[s.part_of[id]]
+	if len(p.indices)==0 { return [] }
+	let from = p.nodes[(id-s.first[s.part_of[id]])*7+2]
+	return p.indices[from..from+_indices(s, id)]
+}
+
+// Whether a page is what the model has there, as far as the model still has it; the sum in the file vouches for the rest.
+fn _right(s: StrataMemory, id: int, p: strata_pages.StrataPage) -> bool {
+	let source = _source(s, id)
+	let count = strata_pages.vertices_of(p)
+	if len(p.indices)!=_indices(s, id)||count!=(s.counts.has_vertices ? _vertices(s, id) : 0) { return false }
+	if len(source)==0 { return true }
+	if s.counts.has_vertices { return strata_pages.first_used(source, p.indices, count) }
+	for i in 0..len(source) { if source[i]!=p.indices[i] { return false } }
+	return true
+}
+
+fn _drop(g: gpu.Gpu, buffer: int) { if buffer!=0 { gpu.destroy_buffer(g, buffer) } }
+
+// One buffer for ever, with the roots in it.
+fn _begin(g: gpu.Gpu, s: StrataMemory) -> ! {
+	if let _ = _roots(g, s) {} else e {
+		_drop(g, s.buffer)
+		_drop(g, s.vertices)
+		fail(e)
+	}
+}
+
+fn _roots(g: gpu.Gpu, s: StrataMemory) -> ! {
+	let c = s.counts
+	let size = c.room/4
+	let vertex_size = c.vertex_room/_VERTEX
+	s.buffer = gpu.create_buffer(g, gpu.STORAGE, size*4, gpu.DYNAMIC, "STRATA incremental indexed page arena")
+	if s.buffer==0 { fail("STRATA incremental GPU arena creation failed") }
+	if c.has_vertices {
+		s.vertices = gpu.create_buffer(g, gpu.STORAGE, vertex_size*_VERTEX, gpu.DYNAMIC, "STRATA incremental vertex page arena")
+		if s.vertices==0 { fail("STRATA vertex arena creation failed") }
+	}
+	var at = 0
+	var own_at = 0
+	for id in s.roots {
+		let part = s.part_of[id]
+		let count = _indices(s, id)
+		var indices = _source(s, id)
+		var add = 0
+		if let disk = s.asked.disk {
+			let p = strata_disk.root(disk, part, id-s.first[part])?
+			let own = strata_pages.vertices_of(p)
+			if !_right(s, id, p) { fail(c.has_vertices ? "STRATA pinned mesh root page is invalid" : "STRATA pinned disk root page is invalid") }
+			if c.has_vertices {
+				if own>vertex_size-own_at||!gpu.update_shared_words(g, s.vertices, p.words, len(p.words), long(own_at)*_VERTEX) {
+					fail("STRATA root vertex page upload failed")
+				}
+				s.own[id*2] = own_at
+				s.own[id*2+1] = own
+				add = own_at
+				own_at += own
+			}
+			indices = p.indices
+		}
+		if count>size-at||!gpu.update_shared_words(g, s.buffer, _u32(indices, add), count, long(at)*4) { fail("STRATA incremental root page upload failed") }
+		s.places[id*2] = at
+		s.places[id*2+1] = count
+		at += count
+	}
+	s.state = strata_room.begin(at, own_at)
+	c.steady = true
+	c.vertex_bytes = long(own_at)*_VERTEX
+	c.vertex_reserved = c.has_vertices ? vertex_size*_VERTEX : 0
+	c.reserved = size*4
+	c.bytes = long(at)*4
+	c.there = len(s.roots)
+	c.came = len(s.roots)
+	c.uploads = len(s.roots)
+	c.uploaded = c.bytes+c.vertex_bytes
+	c.copied = c.uploaded
+	c.buffers = 1
+	_disk_counts(s)
+}
+
+fn _disk_counts(s: StrataMemory) {
+	if let d = s.asked.disk {
+		s.counts.disk_reads = d.counts.read
+		s.counts.disk_bytes = d.counts.bytes
+		s.counts.disk_failed = d.counts.failed
+		s.counts.disk_pending = len(d.pending)
+		s.counts.disk_ready = d.ready
+	}
+}
+
+// Brings what is wished for, as much as fits, at most `upload` bytes of it now (only with one buffer for ever); lets go what nobody wishes for when
+// its room is needed. After an error everything is as it was.
+fn update(g: gpu.Gpu, s: StrataMemory, wishes: [StrataWish], upload: long) -> ! {
+	if !gpu.healthy(g) { fail("Strata residency device is unavailable") }
+	let ids: [int] = []
+	let urgent: [f32] = []
+	for w in wishes {
+		if w.part<0||w.part>=len(s.model.parts)||w.node<0||w.node>=s.first[w.part+1]-s.first[w.part] { fail("invalid Strata residency demand") }
+		push(ids, s.first[w.part]+w.node)
+		push(urgent, w.urgent)
+	}
+	let order: [int] = array(len(ids), 0)
+	let later = strata_room.want(s.tree, s.roots, ids, urgent, s.counts.room, s.counts.vertex_room, order, s.wanted)
+	if later<0 { fail(later==-1 ? "pinned roots exceed current budget" : "invalid Strata residency demand") }
+	if s.counts.steady { _bring(g, s, order, later, upload)? } else { _again(g, s, later)? }
+}
+
+// A new buffer with everything in it.
+fn _again(g: gpu.Gpu, s: StrataMemory, later: int) -> ! {
+	let c = s.counts
+	let places = copy(s.places)
+	let how: [long] = array(4, 0)
+	if !strata_room.pack(s.tree, s.wanted, places, how)&&s.buffer!=0 {
+		c.later += later
+		return
+	}
+	if how[3]<=0||how[3]*4>c.room { fail("Strata residency plan exceeded budget") }
+	let words: [u32] = []
+	for id in 0..len(s.part_of) {
+		if places[id*2+1]>0 {
+			for i in _source(s, id) { push(words, long(i)&0xffffffff) }
+		}
+	}
+	let next = gpu.create_words(g, gpu.INDEX, words, 0, "STRATA budgeted immutable cluster indices")
+	if next==0 {
+		c.failed += 1
+		fail("STRATA residency RHI index upload failed")
+	}
+	let before = s.buffer
+	s.buffer = next
+	s.places = places
+	c.bytes = 4*long(len(words))
+	c.there = int(how[0])
+	c.went += how[1]
+	c.came += how[2]
+	c.later += later
+	c.buffers += 1
+	_drop(g, before)
+}
+
+// 0: the page was asked for, 1: it is in `read`, 2: it is wrong.
+fn _page(s: StrataMemory, read: {int: strata_pages.StrataPage}, id: int) -> int {
+	if has(read, id) { return 1 }
+	let part = s.part_of[id]
+	let node = id-s.first[part]
+	if let disk = s.asked.disk {
+		if let p = strata_disk.ready(disk, part, node) {
+			if !_right(s, id, p) { return 2 }
+			read[id] = p
+			return 1
+		}
+		strata_disk.request(s.asked.reader, disk, part, node)
+		return 0
+	}
+	return 1
+}
+
+fn _bring(g: gpu.Gpu, s: StrataMemory, order: [int], later: int, upload: long) -> ! {
+	let c = s.counts
+	if !gpu.can_update_shared(g) { fail("STRATA indexed page upload outside safe RHI epoch") }
+	if let disk = s.asked.disk {
+		let missing: [int] = []
+		for id in 0..len(s.wanted) {
+			if s.wanted[id]!=0&&s.places[id*2+1]==0 {
+				push(missing, s.part_of[id])
+				push(missing, id-s.first[s.part_of[id]])
+			}
+		}
+		strata_disk.retain(s.asked.reader, disk, missing)
+	}
+	let places = copy(s.places)
+	let own = copy(s.own)
+	let jobs: [int] = array(len(s.part_of), 0)
+	let how: [long] = array(10, 0)
+	let read: {int: strata_pages.StrataPage} = {}
+	let ask = strata_room.StrataRoom {
+		size: int(c.room/4), own_size: int(c.vertex_room/_VERTEX), most: min(s.asked.upload>0 ? s.asked.upload : ANY, upload), frame: gpu.frame(g), finished: gpu.done_frame(g)
+	}
+	let state = strata_room.plan(s.tree, order, s.wanted, ask, s.state, id => _page(s, read, id), places, own, jobs, how)
+	if how[0]==strata_room.WAIT {
+		c.too_early += 1
+		c.later += later+1
+		return
+	}
+	if how[0]==strata_room.BAD {
+		fail(c.has_vertices ? "STRATA mesh page differs from retained CPU hierarchy" : "STRATA disk page differs from retained CPU source")
+	}
+	// Only room that nobody reads is written, so a copy that fails harms nothing: its place is not told to anybody.
+	for i in 0..int(how[6]) {
+		let id = jobs[i]
+		var indices: [int] = []
+		var add = 0
+		if has(read, id) {
+			let p = read[id]
+			if c.has_vertices { // first: the indices of this page only point to them
+				if !gpu.update_shared_words(g, s.vertices, p.words, len(p.words), long(own[id*2])*_VERTEX) {
+					c.failed += 1
+					fail("STRATA incremental vertex page upload rejected by RHI")
+				}
+				c.copied += 4*long(len(p.words))
+				add = own[id*2]
+			}
+			indices = p.indices
+		} else { indices = _source(s, id) }
+		if !gpu.update_shared_words(g, s.buffer, _u32(indices, add), len(indices), long(places[id*2])*4) {
+			c.failed += 1
+			fail("STRATA incremental page upload rejected by RHI")
+		}
+		c.copied += 4*long(len(indices))
+	}
+	s.places = places
+	s.own = own
+	s.state = state
+	if let disk = s.asked.disk {
+		for i in 0..int(how[6]) { strata_disk.consume(s.asked.reader, disk, s.part_of[jobs[i]], jobs[i]-s.first[s.part_of[jobs[i]]]) }
+	}
+	c.bytes = how[7]
+	c.vertex_bytes = how[8]
+	c.there = int(how[9])
+	c.went += how[1]
+	c.came += how[6]
+	c.uploaded += how[5]
+	c.uploads += how[6]
+	c.too_much += how[2]
+	c.too_early += how[3]
+	c.later += later+how[2]+how[3]+how[4]
+	_disk_counts(s)
+}
+
+fn valid(g: gpu.Gpu, s: StrataMemory) -> bool = gpu.healthy(g)&&s.buffer!=0&&(!s.counts.has_vertices||s.vertices!=0)
+
+fn _place(s: StrataMemory, list: [int], part, node: int) -> StrataSpan {
+	if len(list)==0||part<0||part>=len(s.model.parts)||node<0||node>=s.first[part+1]-s.first[part] { return StrataSpan { first: 0, count: 0 } }
+	let at = 2*(s.first[part]+node)
+	return StrataSpan { first: list[at], count: list[at+1] }
+}
+
+// Where the indices of a cluster are in `buffer`, `count` 0: it is not there.
+fn span(s: StrataMemory, part, node: int) -> StrataSpan = _place(s, s.places, part, node)
+
+// And its vertices in `vertices`.
+fn vertex_span(s: StrataMemory, part, node: int) -> StrataSpan = _place(s, s.own, part, node)
+
+fn forget(g: gpu.Gpu, s: StrataMemory) {
+	_drop(g, s.buffer)
+	_drop(g, s.vertices)
+	s.buffer = 0
+	s.vertices = 0
+}
+
+// ---- what all models of a card have together
+
+// How much memory the indices of all scenes may take, and how much may be copied in a frame. One for each card, made by who makes its `Gpu`.
+struct StrataLimits {
+	most, bytes: long // `most` 0: no limit
+	leases: {long: long}
+	next: long
+	frame_most, frame_left, frame, frame_bytes: long
+}
+
+fn limits() -> StrataLimits = StrataLimits { most: 0, bytes: 0, leases: {}, next: 1, frame_most: 0, frame_left: 0, frame: 0, frame_bytes: 0 }
+
+// 0: what was said before. False: another scene lives by another limit, or there is more already.
+fn limit(l: StrataLimits, bytes: long) -> bool {
+	if bytes==0 { return true }
+	if l.most!=0&&l.most!=bytes&&len(l.leases)>0||bytes<l.bytes { return false }
+	l.most = bytes
+	return true
+}
+
+// Before the buffer is made. The number to give it back with, 0: there is no room.
+fn lease(l: StrataLimits, bytes: long) -> long {
+	if bytes<=0||bytes>ANY-l.bytes||l.most!=0&&bytes>l.most-l.bytes { return 0 }
+	let id = l.next
+	l.next += 1
+	l.leases[id] = bytes
+	l.bytes += bytes
+	return id
+}
+
+fn give_back(l: StrataLimits, id: long) {
+	if !has(l.leases, id) { return }
+	l.bytes -= l.leases[id]
+	remove(l.leases, id)
+	if len(l.leases)==0 { forget_limits(l) }
+}
+
+// The next scene starts without any, unless one still lives.
+fn forget_limits(l: StrataLimits) {
+	if len(l.leases)>0 { return }
+	l.most = 0
+	l.bytes = 0
+	l.frame_most = 0
+	l.frame_left = 0
+	l.frame = 0
+	l.frame_bytes = 0
+}
+
+fn limit_frame(l: StrataLimits, bytes: long) -> bool {
+	if bytes==0||l.frame_most==bytes { return true }
+	if l.frame_most!=0&&len(l.leases)>0 { return false }
+	l.frame_most = bytes
+	l.frame_left = bytes
+	l.frame = 0
+	l.frame_bytes = 0
+	return true
+}
+
+// What may still be copied in this frame of the card.
+fn allowed(l: StrataLimits, frame: long) -> long {
+	if l.frame_most==0 { return ANY }
+	if frame==0 { return 0 } // nobody knows when the card is done
+	if l.frame!=frame {
+		l.frame = frame
+		l.frame_left = l.frame_most
+		l.frame_bytes = 0
+	}
+	return l.frame_left
+}
+
+fn copied(l: StrataLimits, frame, bytes: long) {
+	if frame==0||bytes<=0||l.frame_most==0||l.frame!=frame { return }
+	let now = min(bytes, l.frame_left)
+	l.frame_left -= now
+	l.frame_bytes += now
+}
+
+test "scenes share the memory of a card" {
+	let l = limits()
+	assert limit(l, 100)&&allowed(l, 5)==ANY&&limit_frame(l, 10)
+	let a = lease(l, 60)
+	assert a!=0&&lease(l, 41)==0&&!limit(l, 200)&&limit(l, 100)&&!limit_frame(l, 20)
+	let b = lease(l, 40)
+	assert allowed(l, 0)==0&&allowed(l, 5)==10
+	copied(l, 5, 7)
+	copied(l, 6, 7)
+	assert allowed(l, 5)==3&&allowed(l, 6)==10
+	give_back(l, a)
+	give_back(l, a)
+	assert l.bytes==40&&l.most==100
+	give_back(l, b)
+	assert l.most==0&&l.frame_most==0&&lease(l, 1000)!=0
+}

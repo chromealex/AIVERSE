@@ -1,0 +1,128 @@
+// Triangles that light can pass through where their pictures have holes, or whose grains and relief shorten a ray, as the processor sees
+// them: what the card shows is compared with it (engine/render/GiCpuAlphaVisibility.h, GiCpuAlphaImage.h). Nobody changes it once it is built.
+// GPU-TWIN: the kernels that read the rows of cast_rows.fdg. SIMD: exempt, the boxes are met in gi_tree.fdg.
+use cast_rows
+use gi_lattice
+use gi_tree
+use grain_rays as rays
+use macro_profile as profile
+use math
+use relief_rays as relief
+
+const RELIEF_BYTES = 33554432 // the most
+
+struct Level { width, height: int, alpha: [u8] } // a byte for each point, row by row
+
+struct Picture {
+	filter: int // 0 nearest, 1 linear, 2 between levels too
+	repeat_u, repeat_v: bool
+	levels: [Level]
+}
+
+struct Relief {
+	material: profile.MacroMaterial
+	heights, normals: [f32]
+	picture: rays.GroundPicture
+	grains: bool // on the heights
+}
+
+struct Holes {
+	nodes: [gi_tree.GiNode]
+	tris: [gi_tree.GiTri]
+	covers: [cast_rows.CastCover]
+	of: [int] // for each triangle its cover, or -1
+	pictures: [cast_rows.CastPicture]
+	levels: [cast_rows.CastLevel]
+	alpha: [[u8]]
+	reliefs: [Relief]
+	bytes, relief_bytes: long
+	up: cast_rows.CastUp
+	stack: [int]
+}
+
+struct Rows {
+	pictures: [cast_rows.CastPicture]
+	levels: [cast_rows.CastLevel]
+	alpha: [[u8]]
+}
+
+// The pictures one after the other; they stay where they are.
+fn rows(all: [Picture]) -> Rows {
+	let r = Rows { pictures: [], levels: [], alpha: [] }
+	for p in all {
+		push(r.pictures, cast_rows.CastPicture { filter: p.filter, repeat_u: p.repeat_u ? 1 : 0, repeat_v: p.repeat_v ? 1 : 0, first: len(r.levels), count: len(p.levels) })
+		for l in p.levels {
+			push(r.levels, cast_rows.CastLevel { bytes: long(len(l.alpha)), width: l.width, height: l.height })
+			push(r.alpha, l.alpha)
+		}
+	}
+	return r
+}
+
+// `covers` are of the triangles that are not plain, by their `at`, each only once. None if anything is not valid.
+fn build(tris: [gi_tree.GiTri], covers: [cast_rows.CastCover], pictures: [Picture], reliefs: [Relief]) -> Holes? {
+	if len(tris)>gi_tree.MOST { return none }
+	let r = rows(pictures)
+	let bytes = cast_rows.check(covers, r.pictures, r.levels, len(reliefs))
+	if bytes<0 { return none }
+	var relief_bytes: long = 0
+	let all: [cast_rows.CastRelief] = []
+	for x in reliefs {
+		if !relief.good_source(x.material, x.heights, x.normals, x.picture, x.grains) { return none }
+		let size = 16*long(len(x.heights)) // a height and a normal; the same picture twice counts twice
+		if size>RELIEF_BYTES-relief_bytes||size>cast_rows.MOST_BYTES-bytes-relief_bytes { return none }
+		relief_bytes += size
+		push(all, cast_rows.CastRelief { material: x.material, picture: x.picture, bytes: 0, wide: false, grains: x.grains })
+	}
+	let up = cast_rows.charts(covers, tris, all, true)
+	if !up.good { return none }
+	let order = array(len(tris), 0)
+	let own = copy(tris)
+	let nodes = gi_tree.build(own, order)
+	let cover = array(len(tris), -1)
+	for i in 0..len(covers) { cover[covers[i].at] = i }
+	return Holes { nodes, tris: own, covers, of: map(order, x => cover[x]), pictures: r.pictures, levels: r.levels, alpha: r.alpha, reliefs, bytes, relief_bytes, up, stack: array(gi_tree.STACK, 0) }
+}
+
+// How far before a triangle a ray can already meet something of it.
+fn padding(h: Holes) -> f32 = max(h.up.grains_up, h.up.relief_up)
+
+// What a ray meets first; its distance is `limit` if there is nothing. None if the ray is not sound. `level`: of the pictures.
+// `cone`: how wide the ray is at its start and at `limit`, for grains and relief.
+fn trace(h: Holes, from, way: vec3, limit, level: f32, cone: vec2) -> gi_tree.GiHit? {
+	let long_way = dot(way, way)
+	if !gi_lattice.finite3(from)||!gi_lattice.finite3(way)||!gi_lattice.finite(limit)||limit<=0.0||!gi_lattice.finite(level) { return none }
+	if !gi_lattice.finite(long_way)||long_way<=0.0||!gi_lattice.finite(cone.x)||!gi_lattice.finite(cone.y)||cone.x<0.0||cone.y<0.0 { return none }
+	if h.up.grains+h.up.reliefs>0&&abs(long_way-1.0)>f32(0.001) { return none }
+	let skin = cast_rows.CastSkin {
+		covers: h.covers, of: h.of, tris: h.tris, pictures: h.pictures, levels: h.levels, byte: (l, at) => int(h.alpha[l][at])
+		relief: (at, b, c, d) => _to_relief(h, at, way, b, c, d, limit, cone), way, limit, level, wide: cone.x, wide_far: cone.y
+	}
+	return gi_tree.trace(h.nodes, h.tris, skin, from, way, limit, padding(h), h.stack)
+}
+
+fn _to_relief(h: Holes, at: int, way: vec3, b, c, distance, limit: f32, cone: vec2) -> f32 {
+	let t = h.tris[at]
+	let v = h.covers[h.of[at]]
+	let r = h.reliefs[v.source]
+	let ray = rays.TriangleRay { a: _xyz(t.a), b: _xyz(t.b), c: _xyz(t.c), way, ua: v.ua, ub: v.ub, uc: v.uc, u: b, v: c, at: distance, most: limit, wide: cone.x, wide_far: cone.y }
+	return relief.to_relief(r.material, r.heights, r.normals, r.picture, r.grains, ray)
+}
+
+fn _xyz(v: vec4) -> vec3 = vec3(v.x, v.y, v.z)
+
+test "a hole" {
+	let t = gi_tree.GiTri { a: vec4(0.0, 0.0, 1.0, 0.0), b: vec4(1.0, 0.0, 1.0, 0.0), c: vec4(0.0, 1.0, 1.0, 0.0), color: vec4(1.0, 1.0, 1.0, 0.0) }
+	let c = cast_rows.CastCover { seed: 0, cell: 0.0, small: 0.0, large: 0.0, tall: 0.0, aspect: 0.0, density: 0.0, shade: 0.0, layout: 1, ua: vec2(0.0), ub: vec2(1.0, 0.0), uc: vec2(0.0, 1.0),
+		alpha_a: 1.0, alpha_b: 1.0, alpha_c: 1.0, base: 1.0, cutoff: 0.5, kind: cast_rows.PICTURE, source: 0, at: 0 }
+	let p = Picture { filter: 0, repeat_u: true, repeat_v: false, levels: [Level { width: 2, height: 2, alpha: [255, 0, 0, 128] }] }
+	assert build([t], [c], [], [])==none
+	let made = build([t], [c], [p], [])
+	assert made!=none
+	if let h = made {
+		assert h.bytes==4&&padding(h)==0.0
+		if let x = trace(h, vec3(0.2, 0.2, 0.0), vec3(0.0, 0.0, 1.0), 9.0, 0.0, vec2(0.0)) { assert x.distance==1.0 }
+		if let x = trace(h, vec3(0.7, 0.2, 0.0), vec3(0.0, 0.0, 1.0), 9.0, 0.0, vec2(0.0)) { assert x.distance==9.0 }
+		assert trace(h, vec3(0.7, 0.2, 0.0), vec3(0.0), 9.0, 0.0, vec2(0.0))==none
+	}
+}

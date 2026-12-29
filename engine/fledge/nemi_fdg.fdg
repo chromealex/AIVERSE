@@ -26,11 +26,13 @@ use exports/passes as _passes
 use exports/render as _render
 use exports/sim as _sim
 use exports/land as _land
+use exports/light_card as _light_card
 use exports/uploads as _uploads
 use exports/view as _view
 use exports/view_field_sheet as _view_field_sheet
 use exports/view_hero as _view_hero
 use exports/view_keyboard as _view_keyboard
+use exports/view_interface as _view_interface
 use exports/view_marks as _view_marks
 use exports/scene_lights as _scene_lights
 use exports/view_data as _view_data

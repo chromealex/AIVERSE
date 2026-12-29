@@ -69,5 +69,14 @@ if gen2 != gen3:
     failures += 1
     print('FAIL: output is not deterministic')
 
+# Fledge: a module for each .proto, stubs with --grpc, the same text each time, and the checked-in one of test.proto.
+rc4, err4, gen4 = run({
+    'common.proto': 'syntax = "proto3"; package p.common; message Id { string v = 1; }',
+    'svc.proto': 'syntax = "proto3"; package p.svc; import "common.proto"; message Req { p.common.Id id = 1; } service S { rpc Get(Req) returns (Req); }',
+}, '--fledge', '--grpc')
+if rc4 != 0 or sorted(gen4) != ['common_pb.fdg', 'svc_pb.fdg'] or 'use common_pb' not in gen4['svc_pb.fdg'] or 'fn s_get(' not in gen4['svc_pb.fdg']:
+    failures += 1
+    print(f'FAIL Fledge: rc={rc4} {err4} {sorted(gen4)} {gen4.get("svc_pb.fdg", "")}')
+
 print('protoc_test:', 'OK' if not failures else f'{failures} failed')
 sys.exit(1 if failures else 0)

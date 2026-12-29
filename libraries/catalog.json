@@ -68,7 +68,7 @@
       "version": "0.15.0",
       "layer": "simulation",
       "status": "cpp-foundation",
-      "source": "engine/spatial/Spatial.h",
+      "source": "engine/spatial/BoxIndex.h",
       "skill": "skills/world/nemi-spatial-queries/SKILL.md",
       "summary": "Generic spatial grids, hashes, BVH and trees",
       "notes": "Engine-owned canonical integer queries; GameCore ordered bucket candidates use the shared dense backend; SpatialWorld uses the ordered sparse cell backend; PHYSIS uses budgeted ordinal point buckets; NEREID uses the shared allocation-free BVH visitor; Caverns uses shared budgeted grid/BVH point queries; TerraWeave building exclusion, scatter and residency use shared bounded point/cell traversal; TerraWeave road/polygon masks and sparse forest selection reuse shared point and ordered map traversal; Geometry and STRATA use shared exact homogeneous clip predicates; other query migration pending. Include engine/spatial headers; package target and namespace unchanged. Integer AABB; floating distance queries not lockstep guaranteed.",
@@ -78,16 +78,11 @@
       "linkDependencies": [],
       "packageDependencies": [],
       "dependencies": [
-        "engine/spatial/Bvh.h",
-        "engine/spatial/AdaptiveSpatial.h",
-        "engine/spatial/HierarchicalSpatial.h",
         "engine/spatial/SpatialTree.h",
         "engine/spatial/DenseBuckets.h",
         "engine/spatial/IntegerCellRange.h",
         "engine/spatial/BudgetedPointBuckets.h",
-        "engine/spatial/BudgetedPointBvh.h",
         "engine/spatial/OrderedCellMap.h",
-        "engine/spatial/HomogeneousClip.h",
         "engine/compute/shaders/clip_box.fdg",
         "skills/core/nemi-spatial/SKILL.md"
       ]

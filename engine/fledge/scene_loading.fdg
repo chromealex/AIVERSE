@@ -1,0 +1,590 @@
+// Scenes on their way into a world (engine/scene/SceneLoadCoordinator.h, SceneResourcePipeline.h). The list of a scene is read beside the
+// game; its entities are made at once by `commit`, between two ticks and after all that the scene needs is there. If anything goes wrong,
+// the scenes that were there stay.
+//
+// What is read, is ready or is held is not part of the state of the game: after a save or an earlier state was put back, say `restored`,
+// then `queue_restored` until it gives nothing more.
+use ecs
+use ecs_world as world
+use fs
+use game_data as data
+use game_rows as rows
+use scene_manifest as list
+use scene_owners as owners
+use scene_supplies as supplies
+
+const MOST_BYTES = 4194304
+const MOST_ENDED = 64 // jobs that are over and still can be asked about
+
+const UNKNOWN = 0
+const PREPARING = 1
+const READY = 2
+const FAILED = 3
+const CANCELLED = 4
+const COMMITTED = 5
+const UNLOADED = 6
+
+struct Thing {
+	id, parent: long // parent 0: none
+	prefab: str
+	properties: data.Node
+}
+
+// Needs are in the order of their names, things in that of their numbers.
+struct Manifest { id: str, needs: [str], things: [Thing] }
+
+value struct Ticket {
+	scene, epoch, serial: long // all 0: refused
+}
+
+struct Loader {
+	scenes: owners.Scenes
+	read: fn(str) -> fn() -> supplies.Work[Manifest] // begins to read a scene; what it gives is asked until it is over
+	acquire: fn(str) -> ! // once when the first scene needs it
+	release: fn(str) // once when no scene needs it any more
+	spawn: (fn(ecs.Entity, Thing) -> !)? // gives its components to a new entity and changes nothing else
+	most: int // read at once
+	epoch, serial: long
+	jobs: {long: _Job}
+	resident: {long: _Resident}
+	held: {str: int}
+}
+
+struct _Job {
+	ticket: Ticket
+	status: int
+	again: bool // the entities of the scene are there, only what it needs is missing
+	work: [fn() -> supplies.Work[Manifest]] // empty when it is over
+	manifest: Manifest?
+	error: str
+}
+
+struct _Resident { asset: str, needs: [str] }
+
+fn manifest(text: str) -> Manifest! {
+	let j = data.parse(text)?
+	let bytes = data.bytes_of(text)
+	let d = rows.open(bytes) ?? _no_rows()
+	let r = list.read(d)?
+	let count = int(r[0])
+	let needs = data.member(j, "dependencies").items
+	let things = data.member(j, "objects").items
+	let out = Manifest { id: data.text_in(j, "id", ""), needs: map(r[1..1+count], i => needs[int(i)].text), things: [] }
+	for k in 0..(len(r)-1-count)/3 {
+		let at = 1+count+3*k
+		let thing = things[int(r[at])]
+		let more = data.member(thing, "properties")
+		push(out.things, Thing { id: r[at+1], parent: r[at+2], prefab: data.text_in(thing, "prefab", ""), properties: more.kind==data.OBJECT ? more : data.new_object() })
+	}
+	return out
+}
+
+fn _no_rows() -> rows.Doc = rows.Doc { rows: [], text: [], plain: [] }
+
+// The list of `asset` from the text of its file.
+fn opened(asset, text: str) -> Manifest! {
+	if len(text)>MOST_BYTES { fail("scene manifest exceeds size limit") }
+	let out = manifest(text)?
+	if out.id!=asset { fail("scene manifest id differs from requested asset") }
+	return out
+}
+
+fn _from_file(root, asset: str) -> Manifest! = opened(asset, fs.read(root+"/"+asset+".json", 0, MOST_BYTES+1)?)
+
+// Reads scenes from the files of a folder, each on a thread of its own.
+fn from_folder(root: str) -> fn(str) -> fn() -> supplies.Work[Manifest] = asset => _on_thread(root, asset)
+
+fn _run(root, asset: str, ended: atomic) -> Manifest! {
+	let r = _from_file(root, asset)
+	atomic_add(ended, 1)
+	return r
+}
+
+fn _on_thread(root, asset: str) -> fn() -> supplies.Work[Manifest] {
+	let ended = atomic(0)
+	let running = spawn _run(root, asset, ended)
+	return () => atomic_add(ended, 0)==0 ? supplies.busy() : _result(running)
+}
+
+fn _result(running: task[Manifest!]) -> supplies.Work[Manifest] {
+	if let m = wait(running) { return supplies.done(m) } else e { return supplies.broken(e) }
+}
+
+fn loader(scenes: owners.Scenes, read: fn(str) -> fn() -> supplies.Work[Manifest], acquire: fn(str) -> !, release: fn(str), spawn_: (fn(ecs.Entity, Thing) -> !)?) -> Loader {
+	return Loader { scenes, read, acquire, release, spawn: spawn_, most: 4, epoch: 1, serial: 0, jobs: {}, resident: {}, held: {} }
+}
+
+fn refused() -> Ticket = Ticket { scene: 0, epoch: 0, serial: 0 }
+
+fn _same(a, b: Ticket) -> bool = a.scene==b.scene&&a.epoch==b.epoch&&a.serial==b.serial
+
+fn _serials(l: Loader) -> [long] {
+	let out = keys(l.jobs)
+	sort(out)
+	return out
+}
+
+fn _in_flight(l: Loader) -> int = len(filter(keys(l.jobs), n => len(l.jobs[n].work)>0))
+
+fn _schedule(l: Loader, scene: long, asset: str, again: bool) -> Ticket {
+	l.serial++
+	let t = Ticket { scene, epoch: l.epoch, serial: l.serial }
+	l.jobs[l.serial] = _Job { ticket: t, status: PREPARING, again, work: [l.read(asset)], manifest: none, error: "" }
+	return t
+}
+
+// The scene is loading from now on, for the game too.
+fn request(l: Loader, asset: str, replace, lasting: bool) -> Ticket {
+	if _in_flight(l)>=l.most { return refused() }
+	let id = owners.begin(l.scenes, asset, replace, lasting)
+	return id==0 ? refused() : _schedule(l, id, asset, false)
+}
+
+// Each frame. It changes nothing in the world, so a scene is ready at another tick on each computer: agree on one before `commit`.
+fn poll(l: Loader) {
+	for n in _serials(l) {
+		let job = l.jobs[n]
+		if len(job.work)==0 {
+			if job.status==CANCELLED { remove(l.jobs, n) }
+			continue
+		}
+		let ask = job.work[0]
+		let got = ask()
+		if !got.over { continue }
+		job.work = []
+		if job.status==CANCELLED||job.ticket.epoch!=l.epoch {
+			remove(l.jobs, n)
+		} else if len(got.it)==0 {
+			job.error = got.error
+			job.status = FAILED
+		} else {
+			job.manifest = got.it[0]
+			job.status = READY
+		}
+	}
+	_forget(l)
+}
+
+// One that failed stays as long as its scene is loading: the host still has to cancel it.
+fn _is_over(l: Loader, job: _Job) -> bool {
+	if len(job.work)>0 { return false }
+	if job.status==COMMITTED||job.status==UNLOADED { return true }
+	if job.status!=FAILED { return false }
+	if job.again||job.ticket.epoch!=l.epoch { return true }
+	if let r = owners.record(l.scenes, job.ticket.scene) { return r.active }
+	return true
+}
+
+fn _forget(l: Loader) {
+	let over = filter(_serials(l), n => _is_over(l, l.jobs[n]))
+	for i in 0..len(over)-MOST_ENDED { remove(l.jobs, over[i]) }
+}
+
+fn _job(l: Loader, t: Ticket) -> _Job? {
+	if t.scene==0||t.epoch!=l.epoch||!has(l.jobs, t.serial)||!_same(l.jobs[t.serial].ticket, t) { return none }
+	return l.jobs[t.serial]
+}
+
+fn status(l: Loader, t: Ticket) -> int {
+	if let job = _job(l, t) { return job.status }
+	return UNKNOWN
+}
+
+fn error(l: Loader, t: Ticket) -> str {
+	if let job = _job(l, t) { return job.error }
+	return ""
+}
+
+fn is_ready(l: Loader, t: Ticket) -> bool = status(l, t)==READY
+
+// The list of a scene that is ready, to warm up what it needs.
+fn prepared(l: Loader, t: Ticket) -> Manifest? {
+	let job = _job(l, t)?
+	return job.status==READY ? job.manifest : none
+}
+
+fn _fail(l: Loader, job: _Job, why: str) {
+	if !job.again { owners.cancel(l.scenes, job.ticket.scene) }
+	job.manifest = none
+	job.error = why
+	job.status = FAILED
+}
+
+fn _acquire(l: Loader, needs: [str]) -> ! {
+	for i in 0..len(needs) {
+		let need = needs[i]
+		if has(l.held, need) {
+			l.held[need] += 1
+			continue
+		}
+		if let _ = l.acquire(need) { l.held[need] = 1 } else e {
+			_release(l, needs[0..i])
+			fail(e=="" ? "scene dependency acquisition failed: "+need : e)
+		}
+	}
+}
+
+fn _release(l: Loader, needs: [str]) {
+	for i in 0..len(needs) {
+		let need = needs[len(needs)-1-i]
+		if !has(l.held, need) { continue }
+		l.held[need] -= 1
+		if l.held[need]==0 {
+			remove(l.held, need)
+			l.release(need)
+		}
+	}
+}
+
+fn _release_scene(l: Loader, id: long) {
+	if !has(l.resident, id) { return }
+	let needs = l.resident[id].needs
+	remove(l.resident, id)
+	_release(l, needs)
+}
+
+fn _mark_unloaded(l: Loader, id: long) {
+	for n in keys(l.jobs) {
+		let job = l.jobs[n]
+		if job.ticket.epoch!=l.epoch||job.ticket.scene!=id { continue }
+		job.manifest = none
+		job.status = job.status==PREPARING ? CANCELLED : UNLOADED
+	}
+}
+
+fn _populate(l: Loader, id: long, m: Manifest) -> ! {
+	let made: {long: ecs.Entity} = {}
+	for thing in m.things {
+		let e = owners.create(l.scenes, id)
+		if e.index<0 { fail("failed to create scene entity") }
+		made[thing.id] = e
+		if let make = l.spawn {
+			if let _ = make(e, thing) {} else why { fail(why=="" ? "prefab spawn rejected" : why) }
+		}
+		if let tree = l.scenes.tree { if !tree.attach(e) { fail("failed to attach scene hierarchy entity") } }
+	}
+	if let tree = l.scenes.tree {
+		for thing in m.things {
+			if thing.parent!=0&&!tree.set_parent(made[thing.id], made[thing.parent]) { fail("failed to link scene parent") }
+		}
+	}
+}
+
+// Makes a scene that is ready part of the world, at a tick that all computers of a game agree on.
+fn commit(l: Loader, t: Ticket) -> bool {
+	if let job = _job(l, t) {
+		if job.status!=READY { return false }
+		if let m = job.manifest {
+			if let _ = _committed(l, job, m) { return true } else why { _fail(l, job, why) }
+		}
+	}
+	return false
+}
+
+fn _committed(l: Loader, job: _Job, m: Manifest) -> ! {
+	let id = job.ticket.scene
+	var fits = false
+	if let r = owners.record(l.scenes, id) { fits = r.asset==m.id&&r.active==job.again }
+	if !fits { fail("scene state changed before activation") }
+	if !job.again {
+		if l.spawn==none&&len(m.things)>0 { fail("scene has prefabs but no native prefab spawner") }
+		if l.scenes.tree==none&&any(m.things, x => x.parent!=0) { fail("parented prefab requires SceneHierarchy") }
+	}
+	_acquire(l, m.needs)?
+	if !job.again {
+		if let _ = _populate(l, id, m) {} else why {
+			owners.cancel(l.scenes, id)
+			_release(l, m.needs)
+			fail(why)
+		}
+	}
+	var old: [long] = []
+	if !job.again {
+		old = owners.replaced(l.scenes, id)
+		owners.activate(l.scenes, id)
+	}
+	l.resident[id] = _Resident { asset: m.id, needs: m.needs }
+	for other in old {
+		_release_scene(l, other)
+		_mark_unloaded(l, other)
+	}
+	job.manifest = none
+	job.status = COMMITTED
+}
+
+// The scene is gone from the world at once, a reader that still works is waited for by `poll`.
+fn cancel(l: Loader, t: Ticket) -> bool {
+	if let job = _job(l, t) {
+		if job.status!=PREPARING&&job.status!=READY&&job.status!=FAILED { return false }
+		if !job.again { owners.cancel(l.scenes, t.scene) }
+		job.manifest = none
+		job.status = CANCELLED
+		return true
+	}
+	return false
+}
+
+fn unload(l: Loader, id: long) -> bool {
+	if owners.record(l.scenes, id)==none { return false }
+	_mark_unloaded(l, id)
+	owners.unload(l.scenes, id)
+	_release_scene(l, id)
+	return true
+}
+
+// After another state of the world was put in place: tickets from before are worth nothing, and what scenes hold that are not there any
+// more is released. A scene that is there with the same list keeps what it has.
+fn restored(l: Loader) {
+	l.epoch++
+	for n in keys(l.jobs) {
+		let job = l.jobs[n]
+		if len(job.work)==0 {
+			remove(l.jobs, n)
+			continue
+		}
+		job.manifest = none
+		job.status = CANCELLED
+	}
+	let there = keys(l.resident)
+	sort(there)
+	for id in there {
+		var stays = false
+		if let r = owners.record(l.scenes, id) { stays = r.active&&r.asset==l.resident[id].asset }
+		if !stays { _release_scene(l, id) }
+	}
+}
+
+fn _has_job(l: Loader, id: long, again: bool) -> bool {
+	let last = again ? COMMITTED : FAILED
+	return any(keys(l.jobs), n => _waits(l, l.jobs[n], id, again, last))
+}
+
+fn _waits(l: Loader, job: _Job, id: long, again: bool, last: int) -> bool {
+	return job.ticket.epoch==l.epoch&&job.ticket.scene==id&&job.again==again&&(job.status==PREPARING||job.status==READY||job.status==last)
+}
+
+// Reads again what the scenes of the world need, and the scenes that were loading. `commit` or `cancel` each. As many as may be read at
+// once: call it again for the others.
+fn queue_restored(l: Loader) -> [Ticket] {
+	let out: [Ticket] = []
+	for id in owners.numbers(l.scenes.state) {
+		let r = l.scenes.state.scenes[id]
+		if r.active&&has(l.resident, id)||_has_job(l, id, r.active) { continue }
+		if _in_flight(l)>=l.most { break }
+		push(out, _schedule(l, id, r.asset, r.active))
+	}
+	return out
+}
+
+fn close(l: Loader) {
+	let there = keys(l.resident)
+	sort(there)
+	for id in there { _release_scene(l, id) }
+}
+
+// ---- together with the supplies that a scene needs: a scene is ready when all of them are there
+
+struct Pipeline[T] {
+	loader: Loader
+	stock: supplies.Stock[T]
+	pending: {long: _Pending}
+}
+
+struct _Pending {
+	ticket: Ticket
+	needs, pinned: [str]
+	started, failed: bool
+	error: str
+}
+
+// The loader takes what a scene needs from the stock: `acquire` and `release` of it are `supplies.lease` and `supplies.unlease`.
+fn pipeline[T](loader: Loader, stock: supplies.Stock[T]) -> Pipeline[T] = Pipeline { loader, stock, pending: {} }
+
+fn _unpin[T](p: Pipeline[T], x: _Pending) {
+	for i in 0..len(x.pinned) { supplies.unpin(p.stock, x.pinned[len(x.pinned)-1-i]) }
+	x.pinned = []
+}
+
+fn _drop[T](p: Pipeline[T], serial: long) {
+	_unpin(p, p.pending[serial])
+	remove(p.pending, serial)
+}
+
+fn _await[T](p: Pipeline[T], t: Ticket) {
+	p.pending[t.serial] = _Pending { ticket: t, needs: [], pinned: [], started: false, failed: false, error: "" }
+}
+
+fn ask[T](p: Pipeline[T], asset: str, replace, lasting: bool) -> Ticket {
+	let t = request(p.loader, asset, replace, lasting)
+	if t.scene!=0 { _await(p, t) }
+	return t
+}
+
+// Each frame: begins so many new pieces of work, and puts so many and so many bytes in place.
+fn update[T](p: Pipeline[T], begin, publish: int, bytes: long) {
+	poll(p.loader)
+	let all = keys(p.pending)
+	sort(all)
+	for n in all {
+		let x = p.pending[n]
+		let now = status(p.loader, x.ticket)
+		if now==UNKNOWN||now==CANCELLED||now==UNLOADED {
+			_drop(p, n)
+			continue
+		}
+		if now!=READY||x.started||x.failed { continue }
+		if let m = prepared(p.loader, x.ticket) {
+			x.needs = m.needs
+			for need in x.needs {
+				if let _ = supplies.pin(p.stock, need) { push(x.pinned, need) } else e {
+					x.failed = true
+					x.error = e
+					_unpin(p, x)
+					break
+				}
+			}
+			x.started = !x.failed
+		}
+	}
+	supplies.update(p.stock, begin, publish, bytes)
+}
+
+fn _pending_of[T](p: Pipeline[T], t: Ticket) -> _Pending? {
+	if !has(p.pending, t.serial)||!_same(p.pending[t.serial].ticket, t) { return none }
+	return p.pending[t.serial]
+}
+
+fn is_supplied[T](p: Pipeline[T], t: Ticket) -> bool {
+	if let x = _pending_of(p, t) { return x.started&&!x.failed&&is_ready(p.loader, t)&&supplies.all_there(p.stock, x.needs) }
+	return false
+}
+
+// False, and the old scenes stay, if it is not ready.
+fn enter[T](p: Pipeline[T], t: Ticket) -> bool {
+	if !is_supplied(p, t) { return false }
+	let r = commit(p.loader, t)
+	let now = status(p.loader, t)
+	if r||now==FAILED||now==UNKNOWN { _drop(p, t.serial) }
+	return r
+}
+
+fn give_up[T](p: Pipeline[T], t: Ticket) -> bool {
+	let r = cancel(p.loader, t)
+	if _pending_of(p, t)!=none { _drop(p, t.serial) }
+	return r
+}
+
+fn leave[T](p: Pipeline[T], id: long) -> bool {
+	for n in keys(p.pending) { if p.pending[n].ticket.scene==id { _drop(p, n) } }
+	return unload(p.loader, id)
+}
+
+fn all_restored[T](p: Pipeline[T]) {
+	drop_all(p)
+	restored(p.loader)
+}
+
+fn drop_all[T](p: Pipeline[T]) { for n in keys(p.pending) { _drop(p, n) } }
+
+fn queue_all_restored[T](p: Pipeline[T]) -> [Ticket] {
+	let out = queue_restored(p.loader)
+	for t in out { _await(p, t) }
+	return out
+}
+
+fn fault[T](p: Pipeline[T], t: Ticket) -> str {
+	if let x = _pending_of(p, t) {
+		if x.failed { return x.error }
+		let e = supplies.fault(p.stock, x.needs)
+		if e!="" { return e }
+	}
+	return error(p.loader, t)
+}
+
+// ---- tests
+
+struct _Shelf { files: {str: str}, log: [str], waits: int }
+
+fn _reads(s: _Shelf, asset: str) -> fn() -> supplies.Work[Manifest] {
+	s.waits = 1
+	return () => _look(s, asset)
+}
+
+fn _look(s: _Shelf, asset: str) -> supplies.Work[Manifest] {
+	if s.waits>0 {
+		s.waits--
+		return supplies.busy()
+	}
+	if !has(s.files, asset) { return supplies.broken("not found") }
+	if let m = opened(asset, s.files[asset]) { return supplies.done(m) } else e { return supplies.broken(e) }
+}
+
+fn _spawns(s: _Shelf, thing: Thing) -> ! {
+	push(s.log, "make "+thing.prefab)
+	if thing.prefab=="bad" { fail("") }
+}
+
+fn _said(s: _Shelf, what: str) -> int {
+	push(s.log, what)
+	return 0
+}
+
+fn _list(id, needs, things: str) -> str = $"{{\"version\":1,\"id\":\"{id}\",\"dependencies\":[{needs}],\"objects\":[{things}]}}"
+
+fn _town(shelf: _Shelf, w: world.World) -> Pipeline[int] {
+	shelf.files["town"] = _list("town", "\"b\",\"a\"", "{\"id\":9,\"prefab\":\"door\",\"parent\":2},{\"id\":2,\"prefab\":\"house\"}")
+	shelf.files["sea"] = _list("sea", "\"a\"", "")
+	shelf.files["odd"] = _list("odd", "\"a\"", "{\"id\":1,\"prefab\":\"bad\"}")
+	let stock: supplies.Stock[int] = supplies.stock()
+	let made: fn(str) -> fn() -> supplies.Work[int] = _key => (() => supplies.done(7))
+	supplies.add_kind(stock, supplies.RENDER, supplies.Kind { prepare: made, publish: (key, _it) => _put(shelf, key), retire: key => push(shelf.log, "-"+key) })
+	for key in ["a", "b"] { supplies.define(stock, key, supplies.RENDER, supplies.Size { staging: 10, resident: 10, publish: 10 }) }
+	let tree = owners.SceneTree { attach: _e => true, set_parent: (a, b) => _said(shelf, $"{a.index} on {b.index}")==0, detach: _e => _nothing() }
+	let l = loader(owners.scenes(w, tree), asset => _reads(shelf, asset), key => supplies.lease(stock, key), key => supplies.unlease(stock, key), (_e, thing) => _spawns(shelf, thing))
+	return pipeline(l, stock)
+}
+
+fn _nothing() {}
+
+fn _put(s: _Shelf, key: str) -> ! { push(s.log, "+"+key) }
+
+test "a scene comes, another takes its place" {
+	let shelf = _Shelf { files: {}, log: [], waits: 0 }
+	let w = world.world()
+	let p = _town(shelf, w)
+	let t = ask(p, "town", false, false)
+	update(p, 4, 4, 100)
+	assert status(p.loader, t)==PREPARING&&!enter(p, t)
+	update(p, 4, 4, 15)
+	update(p, 4, 4, 15)
+	assert is_ready(p.loader, t)&&!is_supplied(p, t)
+	update(p, 4, 4, 15)
+	assert is_supplied(p, t)&&enter(p, t)
+	assert join(shelf.log, " ")=="+a +b make house make door 1 on 0"
+	let sea = ask(p, "sea", true, false)
+	for _ in 0..3 { update(p, 4, 4, 100) }
+	assert enter(p, sea)&&len(p.loader.scenes.state.scenes)==1&&shelf.log[len(shelf.log)-1]=="-b"
+	let odd = ask(p, "odd", false, false)
+	for _ in 0..3 { update(p, 4, 4, 100) }
+	assert !enter(p, odd)&&fault(p, odd)=="prefab spawn rejected"&&len(p.loader.scenes.state.scenes)==1
+	let lost = ask(p, "lost", false, false)
+	for _ in 0..3 { update(p, 4, 4, 100) }
+	assert fault(p, lost)=="not found"&&give_up(p, lost)
+	all_restored(p)
+	assert len(queue_all_restored(p))==0&&status(p.loader, sea)==UNKNOWN&&p.loader.held["a"]==1
+	assert leave(p, sea.scene)&&supplies.phase(p.stock, "a")==supplies.UNKNOWN
+}
+
+test "scenes from files" {
+	let dir = fs.temp_dir()?
+	fs.write(dir+"/town.json", _list("town", "", ""))?
+	let read = from_folder(dir)
+	let ask_ = read("town")
+	var got = ask_()
+	while !got.over { got = ask_() }
+	assert got.it[0].id=="town"
+	let lost = read("lost")
+	got = lost()
+	while !got.over { got = lost() }
+	assert len(got.it)==0&&got.error!=""
+}

@@ -1,0 +1,115 @@
+// Messages of HTTP/1.1 and of WebSockets as they come over a wire, for clients and for servers. The rules are in grpc_text.fdg and net_web.fdg.
+// GPU-TWIN: exempt — bytes of a network. SIMD: exempt — the same.
+use grpc_text
+use net_web
+use wire
+
+enum HttpNews { MORE, HEAD, WHOLE, WRONG } // HEAD: whole without a body, since nobody asked for that
+
+struct HttpIn {
+	state: [grpc_text.HttpRead]
+	method, target, reason: str
+	status: int
+	heads: [str] // names in small letters and values in turn
+	body: [u8]
+	why: str // it is wrong
+}
+
+fn reader(answer: bool) -> HttpIn {
+	return HttpIn { state: [grpc_text.http_start(answer)], method: "", target: "", reason: "", status: 0, heads: [], body: [], why: "" }
+}
+
+fn head(h: HttpIn, name: str) -> str? {
+	for i in 0..len(h.heads)/2 { if h.heads[i*2]==name { return h.heads[i*2+1] } }
+	return none
+}
+
+fn stays(h: HttpIn) -> bool = h.state[0].keep
+
+fn _wrong(h: HttpIn, fault: int) -> HttpNews {
+	h.why = grpc_text.http_fault(fault)
+	return WRONG
+}
+
+const _LINES = 16 // a head mostly has fewer
+
+fn no_lines(n: int) -> [grpc_text.HeadLine] { return array(n, grpc_text.HeadLine { name: 0, name_size: 0, value: 0, value_size: 0 }) }
+
+fn _name(d: [u8], line: grpc_text.HeadLine) -> str = str(d[line.name..line.name+line.name_size])
+fn _value(d: [u8], line: grpc_text.HeadLine) -> str = str(d[line.value..line.value+line.value_size])
+
+// Takes what the wire has. `only`: the head is enough.
+fn hear(h: HttpIn, w: wire.Wire, only: bool) -> HttpNews {
+	if h.state[0].stage==grpc_text.HttpStage.Head {
+		let take = [grpc_text.HttpTake { start: 0, size: 0, used: 0, fault: 0 }]
+		var lines = no_lines(_LINES)
+		var n = grpc_text.http_head(h.state, w.inbox, only, take, lines)
+		if n>len(lines) {
+			lines = no_lines(n)
+			n = grpc_text.http_head(h.state, w.inbox, only, take, lines)
+		}
+		if take[0].fault!=0 { return _wrong(h, take[0].fault) }
+		if n==0 { return MORE }
+		h.status = h.state[0].status
+		if h.state[0].answer { h.reason = _name(w.inbox, lines[0]) } else { h.method = _name(w.inbox, lines[0]) }
+		h.target = _value(w.inbox, lines[0])
+		for i in 1..n {
+			push(h.heads, _name(w.inbox, lines[i]))
+			push(h.heads, _value(w.inbox, lines[i]))
+		}
+		wire.drop(w, take[0].used)
+		if h.state[0].stage==grpc_text.HttpStage.Ready { return HEAD }
+	}
+	var at = 0
+	var fault = 0
+	while h.state[0].stage!=grpc_text.HttpStage.Ready {
+		let take = grpc_text.http_body(h.state, w.inbox, at)
+		for i in take.start..take.start+take.size { push(h.body, w.inbox[i]) }
+		at += take.used
+		fault = take.fault
+		if take.used==0 { break }
+	}
+	wire.drop(w, at)
+	if fault!=0 { return _wrong(h, fault) }
+	return h.state[0].stage==grpc_text.HttpStage.Ready ? WHOLE : MORE
+}
+
+// The other side closed the connection.
+fn end(h: HttpIn) -> HttpNews {
+	if h.state[0].stage==grpc_text.HttpStage.Body&&h.state[0].rest<0 { h.state[0].stage = grpc_text.HttpStage.Ready }
+	return h.state[0].stage==grpc_text.HttpStage.Ready ? WHOLE : _wrong(h, 6)
+}
+
+// ---------------------------------------------------------------- frames of WebSockets
+
+const BYTES = 2
+const CLOSE = 8
+const PING = 9
+const PONG = 10
+
+struct FrameIn {
+	kind: net_web.WebFrameKind
+	last: bool // of its message
+	wrong: bool
+	body: [u8]
+}
+
+const MOST_FRAME: long = 16777216 // bytes
+
+// A client masks with `masks`, a server gives none.
+fn say_frame(w: wire.Wire, code: int, body: [u8], masks: [u32]) {
+	let out: [u8] = array(len(body)+net_web.MOST_START, 0)
+	let n = net_web.frame_into(code, body, len(masks)==0, masks, out)
+	w.say(out[..n])
+}
+
+// The next whole frame, if one is there. `masked`: it comes from a client.
+fn next_frame(w: wire.Wire, masked: bool) -> FrameIn? {
+	let f = net_web.first_frame(w.inbox, masked, MOST_FRAME)
+	if f.start==0 { return none }
+	if f.start<0 { return FrameIn { kind: Other, last: false, wrong: true, body: [] } }
+	let body = w.inbox[f.start..f.start+f.size]
+	if masked { for i in 0..f.size { body[i] = body[i]^w.inbox[f.start-4+(i&3)] } }
+	wire.drop(w, f.start+f.size)
+	return FrameIn { kind: f.kind, last: f.last, wrong: false, body }
+}

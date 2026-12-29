@@ -1,0 +1,194 @@
+// Data of a view for each thing that it shows: a World of its own, outside of the one that is saved. A thing is found by its key, a number or a number with
+// a place in it. Rows are walked in the order in which they came (`first`, `after`), or in the order of their keys if they are ordered. A loop over
+// `r.data.data` is faster and has them as the pool keeps them: the last one takes the place of one that goes. A row is good until the next one comes or goes.
+use ecs
+use ecs_world
+use hashes
+
+interface Key {
+	fn hashed(k: Self) -> u64
+	fn ==(a: Self, b: Self) -> bool
+	fn <(a: Self, b: Self) -> bool
+}
+
+value struct Named {
+	id: u64
+}
+
+// One of several rows of a thing.
+value struct Slot {
+	id, at: u64
+}
+
+fn ==(a: Named, b: Named) -> bool = a.id==b.id
+fn <(a: Named, b: Named) -> bool = a.id<b.id
+fn ==(a: Slot, b: Slot) -> bool = a.id==b.id&&a.at==b.at
+fn <(a: Slot, b: Slot) -> bool = a.id<b.id||a.id==b.id&&a.at<b.at
+
+impl Key for Named {
+	fn hashed(k: Named) -> u64 = hashes.split_mix(k.id)
+}
+
+impl Key for Slot {
+	fn hashed(k: Slot) -> u64 = hashes.split_mix(k.id^hashes.split_mix(k.at))
+}
+
+struct Source[K] {
+	key: K
+	below, before, next: ecs.Entity // in its bucket, and in the walk
+}
+
+struct SceneRows[K, T] {
+	w: ecs_world.World
+	source: ecs_world.Pool[Source[K]]
+	data: ecs_world.Pool[T]
+	heads: [ecs.Entity]
+	ends: [ecs.Entity] // the first and the last of the walk
+	ordered: bool
+}
+
+fn scene_rows[K, T](ordered: bool) -> SceneRows[K, T] {
+	let w = ecs_world.world()
+	return SceneRows { w, source: ecs_world.member(w), data: ecs_world.member(w), heads: [], ends: [ecs.nobody(), ecs.nobody()], ordered }
+}
+
+fn count[K, T](r: SceneRows[K, T]) -> int = len(r.data.data)
+
+fn _source[K, T](r: SceneRows[K, T], e: ecs.Entity) -> Source[K] = r.source.data[r.source.slot[e.index]]
+
+fn _bucket[K: Key, T](r: SceneRows[K, T], k: K) -> int = int(hashed(k)%u64(len(r.heads)))
+
+// The entity of a thing; `ecs.nobody()` if it has no row.
+fn find[K: Key, T](r: SceneRows[K, T], k: K) -> ecs.Entity {
+	if len(r.heads)==0 { return ecs.nobody() }
+	var e = r.heads[_bucket(r, k)]
+	while e.index>=0 {
+		let s = _source(r, e)
+		if s.key==k { return e }
+		e = s.below
+	}
+	return e
+}
+
+// Where its data stands in `r.data.data`; -1 if it has none.
+fn row[K: Key, T](r: SceneRows[K, T], k: K) -> int = ecs_world.row(r.data, find(r, k))
+
+fn key[K, T](r: SceneRows[K, T], e: ecs.Entity) -> K = _source(r, e).key
+
+fn first[K, T](r: SceneRows[K, T]) -> ecs.Entity = r.ends[0]
+
+fn after[K, T](r: SceneRows[K, T], e: ecs.Entity) -> ecs.Entity = _source(r, e).next
+
+fn reserve_rows[K: Key, T](r: SceneRows[K, T], n: int) {
+	if n<=len(r.heads) { return }
+	let wide = max(max(n, 8), 2*len(r.heads))
+	while len(r.heads)<wide { push(r.heads, ecs.nobody()) }
+	for i in 0..wide { r.heads[i] = ecs.nobody() }
+	for i in 0..len(r.source.data) {
+		let s = r.source.data[i]
+		let b = _bucket(r, s.key)
+		s.below = r.heads[b]
+		r.heads[b] = r.source.owner[i]
+	}
+}
+
+// The row of a thing. If it has none yet it gets one with `value`; else what it has stays.
+fn give[K: Key, T](r: SceneRows[K, T], k: K, value: T) -> int {
+	let known = row(r, k)
+	if known>=0 { return known }
+	reserve_rows(r, count(r)+1)
+	var before = r.ends[1]
+	if r.ordered {
+		while before.index>=0&&k<_source(r, before).key { before = _source(r, before).before }
+	}
+	let next = before.index>=0 ? _source(r, before).next : r.ends[0]
+	let e = ecs_world.create(r.w.entities)
+	let b = _bucket(r, k)
+	ecs_world.put(r.source, e, Source { key: k, below: r.heads[b], before, next })
+	r.heads[b] = e
+	if before.index>=0 { _source(r, before).next = e } else { r.ends[0] = e }
+	if next.index>=0 { _source(r, next).before = e } else { r.ends[1] = e }
+	return ecs_world.put(r.data, e, value)
+}
+
+// Gives a thing this value in any case.
+fn set_row[K: Key, T](r: SceneRows[K, T], k: K, value: T) { r.data.data[give(r, k, value)] = value }
+
+// Takes the row of an entity; gives the next one of the walk.
+fn take[K: Key, T](r: SceneRows[K, T], e: ecs.Entity) -> ecs.Entity {
+	let s = _source(r, e)
+	let b = _bucket(r, s.key)
+	if ecs.same(r.heads[b], e) { r.heads[b] = s.below } else {
+		var at = r.heads[b]
+		while !ecs.same(_source(r, at).below, e) { at = _source(r, at).below }
+		_source(r, at).below = s.below
+	}
+	let next = s.next
+	if s.before.index>=0 { _source(r, s.before).next = next } else { r.ends[0] = next }
+	if next.index>=0 { _source(r, next).before = s.before } else { r.ends[1] = s.before }
+	ecs_world.destroy(r.w, e)
+	return next
+}
+
+// Whether the thing had a row.
+fn take_key[K: Key, T](r: SceneRows[K, T], k: K) -> bool {
+	let e = find(r, k)
+	if e.index<0 { return false }
+	take(r, e)
+	return true
+}
+
+fn take_all[K: Key, T](r: SceneRows[K, T]) {
+	var e = first(r)
+	while e.index>=0 { e = take(r, e) }
+}
+
+// ---- compared with engine/core/SceneRows.h
+
+struct _Dice { s: u64 }
+
+fn _roll(d: _Dice, below: long) -> long {
+	d.s = unchecked(d.s*6364136223846793005+1442695040888963407)
+	return long(d.s>>33)%below
+}
+
+fn _mix(sum: u64, x: long) -> u64 = unchecked((sum^u64(x))*1099511628211)
+
+fn _run[K: Key](ordered: bool, make: fn(long) -> K) -> u64 {
+	let g = _Dice { s: 4 }
+	var sum: u64 = 14695981039346656037
+	let r: SceneRows[K, long] = scene_rows(ordered)
+	for _ in 0..30000 {
+		let way = _roll(g, 200)
+		let id = _roll(g, 90)
+		let k = make(id)
+		let n = _roll(g, 1000)
+		if way<60 { set_row(r, k, n) } else if way<90 {
+			let at = give(r, k, n)
+			r.data.data[at] = r.data.data[at]+1
+		} else if way<160 { sum = _mix(sum, take_key(r, k) ? 1 : 0) } else if way==160 {
+			take_all(r)
+		} else if way<164 {
+			var e = first(r)
+			while e.index>=0 { e = r.data.data[ecs_world.row(r.data, e)]%3==0 ? take(r, e) : after(r, e) }
+		} else if way<170 {
+			var e = first(r)
+			while e.index>=0 {
+				sum = _mix(sum, r.data.data[ecs_world.row(r.data, e)])
+				e = after(r, e)
+			}
+			for x in r.data.data { sum = _mix(sum, x) }
+		} else {
+			let at = row(r, k)
+			sum = _mix(sum, at<0 ? -1 : r.data.data[at])
+		}
+		sum = _mix(sum, count(r))
+	}
+	return sum
+}
+
+test "as in C++" {
+	assert _run(false, n => Named { id: u64(n*77) })==8565017515384370745
+	assert _run(true, n => Named { id: u64(n*77) })==10123124050737533145
+	assert _run(true, n => Slot { id: u64(n%9), at: u64(n/9) })==10769916908971104435
+}

@@ -46,7 +46,12 @@ Real GameCore::environmentWaterDepth(Simulation& sim, Real x, Real z) {
     return (f & kCellGround) ? Real::fromRatio(3, 10) : Real::fromInt(2);
 }
 
-void GameCore::dealDamage(Simulation& sim, Entity target, Real dmg, uint16_t dmgType, Entity source, uint8_t sourceOwner, const WeaponDef*) { callMatch(sim, MatchCall::DealDamage, MatchArgs().add(target).add(dmg).add(int64_t(dmgType)).add(source).add(int64_t(sourceOwner))); }
+void GameCore::dealDamage(Simulation& sim, Entity target, Real dmg, uint16_t dmgType, Entity source, uint8_t sourceOwner, const WeaponDef* wd) {
+    int64_t type = wd ? -2 : -1, at = 0;   // where the weapon stands in the rules
+    for (size_t t = 0; wd && type < 0 && t < rules_->types.size(); ++t)
+        for (size_t i = 0; i < rules_->types[t].weapons.size(); ++i) if (&rules_->types[t].weapons[i] == wd) { type = int64_t(t); at = int64_t(i); }
+    callMatch(sim, MatchCall::DealDamage, MatchArgs().add(target).add(dmg).add(int64_t(dmgType)).add(source).add(int64_t(sourceOwner)).add(type).add(at));
+}
 
 // ================================================================= abilities
 

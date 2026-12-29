@@ -133,6 +133,32 @@ fn _no_part() -> AoPart = AoPart {
 
 fn _no_top() -> AoTop = AoTop { nodes: _no_range(), places: _no_range(), fence: 0 }
 
+fn _no_sign() -> AoSign = AoSign { id: 0, revision: 0, key: 0, root: 0 }
+
+fn no_counts() -> AoCounts = AoCounts {
+	cached: 0, reused: 0, built: 0, gone: 0, sorted: 0, refitted: 0, rounds: 0, none: 0, sort_bytes: 0, order_bytes: 0, scratch_bytes: 0, scratch_rooms: 0, most_triangles: 0
+	probed: 0, heard: 0, wrong: 0, stale: 0, resorted: 0, waiting: 0, worth_bytes: 0, hole_bytes: 0, old_bytes: 0, uploads: 0, holes: 0, through: 0, triangles: 0, nodes: 0
+	top_nodes: 0, places: 0, none2: 0, used_places: 0, top_same: false, work: 0, bytes: 0, used_triangles: 0, used_nodes: 0
+}
+
+fn regions(g: gpu.Gpu, kernel: fn(int) -> int) -> Regions {
+	let b = build.no_buffer()
+	let s = AoState {
+		triangles: b, nodes: b, places: b, order: b, about: b, texels: b, old_a: b, old_b: b, old_a_fence: 0, old_b_fence: 0, atlas_revision: 0, atlas_fence: 0
+		bytes: 0, fence: 0, serial: 0, sorted: 0, world: 0, revision: 0, origin: vec3(0.0), numbers: vec4(0.0), tolerance: 0.0, root: 0
+		room_triangles: 0, room_nodes: 0, room_places: 0, atlas_count: 0, pieces_triangles: 0, pieces_nodes: 0, pieces_places: 0, top: -1, signs: 0, copies: 0, status: 0, atlas: 0
+		sorts: false, through: false, ready: false, broken: false, known: false, probes_lost: false
+		kernel_a: 0, kernel_b: 0, kernel_c: 0, kernel_d: 0, kernel_e: 0, kernel_f: 0, kernel_g: 0, kernel_h: 0, kernel_i: 0
+	}
+	return Regions {
+		g, kernel, s: [s], n: [no_counts()], parts: array(PARTS, _no_part()), tops: array(TOPS, _no_top())
+		free_triangles: array(2*PARTS+1, _no_range()), free_nodes: array(2*PARTS+1, _no_range()), free_places: array(2*PARTS+1, _no_range())
+		rooms: scratch.no_rooms(), room_state: [scratch.AoRoomState { status: 0, broken: 0 }], probes: scratch.no_probes()
+		asked: array(3*build.PROBES, scratch.AoProbe { root: 0, inner: 0, nodes: 0, none: 0, sorted: 0, revision: 0, slot: 0, first: false })
+		signs: array(_MOST, _no_sign()), copies: array(_MOST, AoCopy { id: 0, part: 0, key: 0, world: mat4(1.0) })
+	}
+}
+
 fn _end(r: ao_ranges.AoRange) -> long = long(r.first)+long(r.count)
 
 // Free pieces

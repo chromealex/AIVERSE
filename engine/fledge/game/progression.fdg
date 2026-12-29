@@ -1073,7 +1073,7 @@ fn step_summons(g: game.Game, st: ProgressionStore, allies_died: [long]) {
 				unit = pairs.the(ds).unit
 			}
 			if q.recruit {
-				pairs.the(p).recruits[slot] += 1
+				pairs.the(p).recruits[slot] = get(pairs.the(p).recruits, slot, 0)+1
 			}
 			// slot perks reach the new squad member
 		}

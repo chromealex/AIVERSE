@@ -1,0 +1,145 @@
+// A model in clusters for one more view beside those of the frame: what was chosen, for which view and for which work of the card. Who draws with it
+// asks each time whether it still holds, so a wrong picture cannot come from an old choice (ResidentViewPacket in StrataPortableRender.h).
+use drawn_model
+use gpu
+use shadow_leaves
+use strata_drawn
+
+const MOST = 128
+const MOST_RECORDS = 65536
+
+struct StrataSeen {
+	shown: strata_drawn.StrataShown
+	views: [strata_drawn.StrataView]
+	then: strata_drawn.StrataThen
+	view: u64 // whose
+	fence: long // the work of the card that it is for
+	finest: bool
+	exact: bool // the triangles are those of the model, each of them
+	coarser: bool // fewer triangles, made from vertices of the model only
+	all, chosen: long // triangles
+}
+
+fn see(g: gpu.Gpu, s: strata_drawn.StrataSource, view: u64, world: mat4, views: [strata_drawn.StrataView], finest: bool) -> StrataSeen! {
+	let fence = gpu.fence(g)
+	if view==0||!gpu.healthy(g)||fence==0||gpu.done_fence(g)>=fence||len(views)>8 { fail("auxiliary Strata packet needs a live view and submission fence") }
+	let ask = strata_drawn.plain_ask()
+	ask.apart = true
+	let shown = strata_drawn.prepare(g, s, world, views, finest, ask)?
+	let o = StrataSeen { shown, views, then: s.then, view, fence, finest, exact: false, coarser: false, all: 0, chosen: 0 }
+	if len(views)>0&&(finest||len(views)==1&&strata_drawn.proved_coarse(s))&&strata_drawn.proved(s) {
+		o.exact = finest
+		if !finest { _count(o) }
+	}
+	if o.exact||o.coarser { // only the indices were proved, not the groups of triangles
+		for m in shown.model.meshes { for p in m.parts { p.groups = drawn_model.no_groups() } }
+	}
+	if !current(g, o) { fail("auxiliary Strata packet source or fence changed") }
+	return o
+}
+
+fn _triangles(m: drawn_model.Mesh) -> long = sum(map(m.parts, p => long(p.count)/3))
+
+fn _count(o: StrataSeen) {
+	for n in o.shown.model.nodes { // what nodes show, not meshes that nobody uses
+		if n.mesh<0 { continue }
+		o.all += _triangles(o.shown.source.model.meshes[n.mesh])
+		o.chosen += _triangles(o.shown.model.meshes[n.mesh])
+	}
+	o.coarser = o.chosen>0&&o.chosen<o.all
+}
+
+fn current(g: gpu.Gpu, o: StrataSeen) -> bool {
+	return gpu.healthy(g)&&gpu.fence(g)==o.fence&&gpu.done_fence(g)<o.fence&&o.shown.source.open&&strata_drawn.same(o.then, strata_drawn.then(o.shown.source.model))
+}
+
+fn _same_matrix(a, b: mat4) -> bool = _same4(a[0], b[0])&&_same4(a[1], b[1])&&_same4(a[2], b[2])&&_same4(a[3], b[3])
+fn _same4(a, b: vec4) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w
+fn _same_view(a, b: strata_drawn.StrataView) -> bool = a.width==b.width&&a.height==b.height&&a.zero==b.zero&&_same_matrix(a.clip, b.clip)
+
+// For the same views, wherever they come from.
+fn holds(g: gpu.Gpu, o: StrataSeen, view: u64, world: mat4, views: [strata_drawn.StrataView], finest: bool) -> bool {
+	if view!=o.view||finest!=o.finest||len(views)!=len(o.views)||!current(g, o)||!_same_matrix(world, o.shown.world) { return false }
+	for i in 0..len(views) { if !_same_view(views[i], o.views[i])||views[i].pixels!=o.views[i].pixels { return false } }
+	return true
+}
+
+// Whether a receiver of shadows may be drawn with it: it is the whole model `m` there, or with `coarser` a simpler one, whose shadow then has to
+// come from the whole model.
+fn receives(g: gpu.Gpu, o: StrataSeen, m: drawn_model.Model, view: u64, world: mat4, v: strata_drawn.StrataView, coarser: bool) -> bool {
+	if m.alias||o.shown.source.model.id!=m.id||!_same_matrix(world, o.shown.world) { return false }
+	if coarser { return draws(g, o, view, v) }
+	return o.exact&&o.finest&&o.view==view&&len(o.views)>0&&current(g, o)&&_same_view(v, o.views[0])
+}
+
+// The same for the simpler one when its draw is written down, after `receives` was asked.
+fn draws(g: gpu.Gpu, o: StrataSeen, view: u64, v: strata_drawn.StrataView) -> bool {
+	return o.coarser&&!o.finest&&o.chosen>0&&o.chosen<o.all&&o.view==view&&len(o.views)==1&&current(g, o)&&_same_view(v, o.views[0])
+}
+
+// ---- what is kept until the card is done
+
+struct _Kept {
+	seen: StrataSeen
+	records: int
+	left: bool // nobody on the processor reads it any more
+}
+
+struct StrataViews {
+	most, most_records, records: int
+	next: u64
+	list: {u64: _Kept}
+}
+
+fn views(most, most_records: int) -> StrataViews = StrataViews { most: min(most, MOST), most_records: min(most_records, MOST_RECORDS), records: 0, next: 1, list: {} }
+
+// The number to ask with, 0: there is no room, draw the model as before.
+fn keep(g: gpu.Gpu, v: StrataViews, o: StrataSeen) -> u64 {
+	if !current(g, o)||len(v.list)>=v.most { return 0 }
+	let m = o.shown.model
+	var count = 1+len(m.nodes)+len(m.rest)+len(m.order)+len(m.meshes)+len(m.looks)+len(m.pictures)
+	for mesh in m.meshes { count += len(mesh.parts) }
+	if count>v.most_records-v.records { return 0 }
+	let id = v.next
+	v.list[id] = _Kept { seen: o, records: count, left: false }
+	v.records += count
+	v.next += 1
+	return id
+}
+
+fn get_seen(g: gpu.Gpu, v: StrataViews, id: u64) -> StrataSeen? {
+	if !has(v.list, id)||v.list[id].left||!current(g, v.list[id].seen) { return none }
+	return v.list[id].seen
+}
+
+// The same when it is not right any more, only to tell others to let it go.
+fn old_seen(v: StrataViews, id: u64) -> StrataSeen? {
+	if !has(v.list, id)||v.list[id].left { return none }
+	return v.list[id].seen
+}
+
+fn leave(v: StrataViews, id: u64) -> bool {
+	if !has(v.list, id)||v.list[id].left { return false }
+	v.list[id].left = true
+	return true
+}
+
+// How many went: those that were left and that the card is done with.
+fn collect(g: gpu.Gpu, v: StrataViews) -> int {
+	let done = gpu.done_fence(g)
+	if !gpu.healthy(g)||done==0 { return 0 }
+	var gone = 0
+	for id in keys(v.list) {
+		let k = v.list[id]
+		if !k.left||k.seen.fence>done { continue }
+		v.records -= k.records
+		remove(v.list, id)
+		gone += 1
+	}
+	return gone
+}
+
+fn holds_source(v: StrataViews, model: u64) -> bool {
+	for id in keys(v.list) { if v.list[id].seen.shown.source.model.id==model { return true } }
+	return false
+}

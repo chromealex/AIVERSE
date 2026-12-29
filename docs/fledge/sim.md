@@ -36,6 +36,8 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Supports of a structure (FRACTURE), power in a net | `supports.fdg`, `support_graph.fdg` | `world/FractureEcs.h`, `core/GraphSupportCache.h`, `core/GraphPowerAllocation.h` |
 | Processes of the world: ECHO, AETHER, CIRCUIT, CROWD, EVOLVE, GRANULAR, IMPRINT, MORPH, SOCIETY | `processes.fdg` and a file with the name of each | `world/WorldProcesses.h`, `world/*Ecs.h` (their old place in `nemilib/world` leads there) |
 | PHYSIS on the ECS: sleeping chunks, response of the ground, storms and fronts that drift, pictures of the fields, contacts and strain of nature, things that break | `climate_grid.fdg`, `climate_chunks.fdg`, `climate_drift.fdg`, `climate_picture.fdg`, `nature_touch.fdg` | `physis/PhysisEnvironment.h`, `PhysisStreaming.h`, `PhysisStorm.h`, `PhysisDiagnostics.h`, `PhysisNature*.h`, `PhysisFractureOutbox.h` |
+| FRACTURE and SHATTER as systems on a world of Fledge | `fracture.fdg`, `shatter_world.fdg`, `world_saves.fdg` | waits for its callers, see below |
+| PHYSIS as systems on a world of Fledge: parts and saves, weather, snow, fires, storms, tornadoes, reading a map, questions in tiles, pictures | `nature_parts.fdg`, `nature_air.fdg`, `nature_world.fdg`, `nature_tornadoes.fdg`, `nature_map.fdg`, `nature_index.fdg` | waits for its callers, see below |
 | What a map says about PHYSIS, edits of its fields | `climate_files.fdg`, `climate_edits.fdg` | `physis/PhysisProjectConfig.h`, `Physis*Assets.h`, `PhysisFieldChangePlan.h`, `PhysisFieldRuntime.h` |
 | What the eye gets of the weather: fronts, funnels, hurricanes, lightning, clouds, rain | `seen_weather.fdg` | `world/PhysisWeatherPresentation.h`, `PhysisSkyBridge.h` |
 | Plants that nature broke, where its pictures look, the wind for plants and water, rules of a map for them | `plant_falls.fdg`, `nature_places.fdg` | `world/PhysisNatureFallHost.h`, `PhysisNaturePresentation.h`, `PhysisNatureRuntimeConfig.h`, parts of `PhysisNatureRuntime.h` |
@@ -106,6 +108,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | SYNAPSE: the kernels of neural networks | `neural.fdg` | `NeuralOps.h`, `NeuralQuant.h` |
 | SYNAPSE: ONNX files and plans | `neural_model.fdg`, `neural_onnx.fdg`, `neural_plan.fdg` | `OnnxReader.cpp`, the planner of `NeuralSession.cpp` |
 | SYNAPSE: pictures for image networks, files of training examples | `neural_picture.fdg`, `neural_examples.fdg` | `NeuralImage.cpp`, `NeuralDataset.cpp` |
+| SYNAPSE: a network that is ready to run, on the processor or the GPU, with plans that depend on numbers; pictures through a network; entities that decide by one | `neural_session.fdg`, `neural_gpu.fdg`, `neural_filter.fdg`, `neural_policy.fdg` | wait for their callers: `NeuralSession`, `GpuNeural.h`, `NeuralImage`, `NeuralPolicy` |
 | Models from documents: parts, joints, meshes, materials, bakes, fur, clips, report; the inspector | `document_*.fdg`, `model_shape.fdg`, `model_build.fdg`, `model_paint.fdg`, `model_scene.fdg`, `model_inspect.fdg` | `Document.cpp`, `Parts.cpp`, `Generators.cpp`, `Joints.cpp`, `MeshOps.cpp`, `TextureBake.cpp`, `Inspector.cpp` of `libraries/modeling` |
 | Questions about models: measures, bodies and joints of physics, room of a joint, pieces, snapping, placing, picking, drags, strokes, weights, clips, copies | `scene_tools.fdg`, `model_measure.fdg`, `model_motion.fdg`, `model_break.fdg`, `model_place.fdg`, `model_recipes.fdg` | `Describe.cpp`, `Collision.cpp`, `Joints.cpp`, `Fracture.cpp`, `Destruction.cpp`, `Edges.cpp`, `Viewport.cpp`, `Recipes.cpp` of `libraries/modeling` |
 | Bones of figures: their paths and roles, profiles of figures, checked figures, bodies that fall and the pose they give, tracks of a root | `figure_roles.fdg`, `figure_fall.fdg`, `root_track.fdg` | the rules in `HumanoidProfile.h`, `HumanoidRetarget.h`, `GenericRetarget.h`, `RagdollAsset.h`, `RootMotionBaker.h` of `nemilib/animation` |
@@ -339,7 +342,86 @@ A frame of the weather for the eye 1.78 and 2.45, of the sky 1.62 and 1.54, of n
 
 A tone through a building of 1,000 members 251 and 149 microseconds; projecting a shadow 26 and 23 nanoseconds, being carried by it 58 and 44.
 
+## Ready, waits for its callers
+
+The old C++ and the new Fledge got the same random liquids and a device that writes down every call and sometimes refuses one: the same calls, bytes and
+particles in both number modes (six seeds in fixed point, two in float, 720 runs with emitters, bodies, ground, lack of room and refusals). It has not run on a real GPU yet. `liquid_draw.fdg` the same way: five seeds, 1,300 runs with pictures, meshes, settings and refusals.
+
+Networks: 17 of `tests/neural/fixtures` with four settings and random numbers give the same bits as `NeuralSession` on the processor, and the same calls and
+bytes to a device that runs the kernels on the processor, sometimes refuses a call and sometimes gives back a wrong bit (340 cases; 2 differ on purpose: after
+a refusal `GPU` asks the device again instead of going to the processor in silence). Entities with networks are the same in both number modes.
+
+- `engine/neural/GpuNeural.h`: `neural_gpu.fdg`
+- `engine/neural/NeuralDataset.cpp`: `neural_examples.fdg`
+- `engine/neural/NeuralDataset.h`: `neural_examples.fdg`
+- `engine/neural/NeuralImage.cpp`: `neural_filter.fdg`
+- `engine/neural/NeuralImage.h`: `neural_filter.fdg`
+- `engine/neural/NeuralModel.h`: `neural_model.fdg`
+- `engine/neural/NeuralOps.h`: `neural.fdg`
+- `engine/neural/NeuralPolicy.cpp`: `neural_policy.fdg`
+- `engine/neural/NeuralPolicy.h`: `neural_policy.fdg`
+- `engine/neural/NeuralRow.cpp`: `neural_model.fdg`
+- `engine/neural/NeuralRow.h`: `neural_model.fdg`
+- `engine/neural/NeuralSession.cpp`: `neural_session.fdg`
+- `engine/neural/NeuralSession.h`: `neural_session.fdg`
+- `engine/neural/OnnxReader.cpp`: `neural_onnx.fdg`
+- `engine/neural/OnnxReader.h`: `neural_onnx.fdg`
+- `engine/fluid/GpuLiqua.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaFlip.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaFlood.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaLattice.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaMesh.h`: `liquid_gpu.fdg`
+- `engine/fluid/GpuLiquaSurface.h`: `liquid_gpu.fdg`
+- `engine/fluid/LiquaGpuStep.h`: `liquid_steps.fdg`
+- `engine/fluid/LiquaRender.h`: `liquid_draw.fdg`
+- `engine/fluid/LiquaRender.cpp`: `liquid_draw.fdg`
+- `engine/mechanics/GpuUmbra.h`: `mechanic_gpu.fdg`
+- `engine/mechanics/GpuResonance.h`: `mechanic_gpu.fdg`
+- `engine/mechanics/GpuPolaris.h`: `mechanic_gpu.fdg`
+- `engine/physis/Physis.h`: `nature_world.fdg`
+- `engine/physis/PhysisIntegration.h`: `nature_world.fdg`
+- `engine/physis/PhysisClimate.h`: `nature_world.fdg`
+- `engine/physis/PhysisEnvironment.h`: `nature_world.fdg`
+- `engine/physis/PhysisStreaming.h`: `nature_world.fdg`
+- `engine/physis/PhysisDisasters.h`: `nature_world.fdg`
+- `engine/physis/PhysisForces.h`: `nature_world.fdg`
+- `engine/physis/PhysisNatureStress.h`: `nature_world.fdg`
+- `engine/physis/PhysisNatureSampling.h`: `nature_world.fdg`
+- `engine/physis/PhysisFractureOutbox.h`: `nature_world.fdg`
+- `engine/physis/PhysisFractureDelivery.h`: `nature_world.fdg`
+- `engine/physis/PhysisSnowpack.h`: `nature_world.fdg`
+- `engine/physis/PhysisWind.h`: `nature_air.fdg`
+- `engine/physis/PhysisStorm.h`: `nature_air.fdg`
+- `engine/physis/PhysisGravity.h`: `nature_air.fdg`
+- `engine/physis/PhysisWeather.h`: `nature_air.fdg`
+- `engine/physis/PhysisLightning.h`: `nature_air.fdg`
+- `engine/physis/PhysisPresentation.h`: `nature_air.fdg`
+- `engine/physis/PhysisTornado.h`: `nature_tornadoes.fdg`
+- `engine/physis/PhysisTornadoNature.h`: `nature_tornadoes.fdg`
+- `engine/physis/PhysisAutoInstall.h`: `nature_map.fdg`
+- `engine/physis/PhysisWeatherAssets.h`: `nature_map.fdg`
+- `engine/physis/PhysisFieldAssets.h`: `nature_map.fdg`
+- `engine/physis/PhysisTornadoAssets.h`: `nature_map.fdg`
+- `engine/physis/PhysisSpatialIndex.h`: `nature_index.fdg`
+- `engine/physis/PhysisDiagnostics.h`: `nature_index.fdg`
+- `engine/physis/PhysisDebugPalette.h`: `nature_index.fdg`
+- `engine/physis/PhysisSceneGeometry.h`: `nature_index.fdg`
+- `engine/physis/PhysisAutoInstall.cpp`: `nature_map.fdg`
+- `engine/world/FractureEcs.h`: `fracture.fdg`
+- `engine/destruction/Destruction.h`: `shatter_world.fdg`
+
+PHYSIS above: one program held the old C++ simulation and the new world, gave both the same random options or maps, pieces, places and questions, and compared all
+saved bytes, moves, damage and answers after every tick: about 700 worlds in fixed point and in float, no difference. `nature_map.fdg` gives the fields of a map with
+`trackedFields` to whoever keeps the list of runtime fields (`PhysisRuntimeFields.h`), which has not moved. Times were not taken.
+
+FRACTURE and SHATTER the same way: 230 random worlds (walls with children, bonds, hits, blasts, splits, bodies, poses from outside, answers to news, entities that
+vanish, parts of saves with broken bytes) in both number modes, some 9,000 ticks: the same saves and answers. `world_saves.fdg` has the parts of a save for all
+worlds of Fledge.
+
 ## Slow places left for the end of the move
+
+- `neural_session.fdg` runs each step on one thread; `NeuralSession` splits large ones over the pool of the host (`SessionOptions::workers`). The language lets
+  the parts of a `parallel for` write only what is their own, so the kernels of `neural.fdg` have to write into a list of the part first. Not measured yet.
 
 The owner decided on 2026-12-29 to move the rest first and to tune afterwards, before 6.0.0. Now divided by before:
 

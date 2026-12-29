@@ -1,0 +1,507 @@
+// Buildings on request: styles by name, buildings that were made already and are kept, copies of one building at many places, pictures of walls. The
+// makers themselves are house_hull.fdg (structures of a game) and house_feature.fdg (buildings with rooms). A building has the origin and the
+// quarter turn that were asked for; those that stand at many places are made at 0 and moved by `put`.
+use building_stream
+use encoding
+use game_rows as doc
+use house_feature
+use house_hull
+use house_kit as kit
+use house_mesh
+use house_surface
+use house_usual
+use math
+use style_file
+
+const FINE = 0
+const WRONG = 1 // the request
+const NO_STYLE = 2
+const NO_KIND = 3
+const NO_FIT = 4
+const TOO_LARGE = 5
+
+const _MOST_DOTS = 400000
+const _MOST_TRIANGLES = 150000
+
+// The corners of a mesh, and for each of its materials the triangles, three numbers of corners each.
+struct Shape {
+	v: [kit.StyledVertex]
+	faces: [[u32]]
+}
+
+struct Made {
+	error: int
+	why: str
+	building: kit.StyledStructure
+	shapes: [Shape] // the finest, then those of `visual_lods`
+	anchors: [kit.BuildingFeatureAnchor]
+	graph: kit.BuildingStructureGraph
+}
+
+fn good(m: Made) -> bool = m.error==FINE&&m.building.mesh.dots>0
+
+struct Request {
+	style: str
+	kind: str // of a structure in the style; "" with rooms
+	recipe: kit.FunctionalBuildingRecipe // size (all 0: that of the style), seed, detail, footing; the rest is for rooms
+	rooms: bool
+	origin: kit.Spot
+	yaw: int
+	levels: bool // coarser meshes for far away, too
+}
+
+fn request(style, kind: str) -> Request {
+	let recipe = house_usual.functional_building_recipe()
+	recipe.width = 0.0
+	recipe.height = 0.0
+	recipe.depth = 0.0
+	return Request { style, kind, recipe, rooms: false, origin: kit.new_spot(), yaw: 0, levels: false }
+}
+
+struct Shop {
+	exact: bool // numbers of the simulation are fixed point
+	styles: {str: kit.BuildingStyle}
+	kept: Shelf[Made]
+}
+
+fn shop(exact: bool) -> Shop = Shop { exact, styles: {}, kept: shelf(128<<20, 128) }
+
+// Adds a style; says what is wrong, or "".
+fn add_style(s: Shop, style: kit.BuildingStyle) -> str {
+	if style.id==""||len(style.id)>64||len(style.materials)==0||style.shell<0||style.roof<0 { return "Invalid runtime building style (id, structure or materials)" }
+	if has(s.styles, style.id) { return "Building style already registered: "+style.id }
+	s.styles[style.id] = style
+	return ""
+}
+
+fn read_style(s: Shop, file: doc.Doc, path: str) -> str {
+	match style_file.read(file, s.exact, path) {
+		ok(style) => { return add_style(s, style) }
+		err(e) => { return e }
+	}
+}
+
+fn clear(s: Shop) {
+	s.styles = {}
+	empty(s.kept)
+}
+
+fn _failed(error: int, why: str) -> Made =
+	Made { error, why, building: kit.new_styled_structure(), shapes: [], anchors: [], graph: kit.new_building_structure_graph() }
+
+// Hears the meshes of a maker one after the other.
+struct _Ear {
+	faces: [[u32]]
+	shapes: [Shape]
+}
+
+fn _hear(e: _Ear, m: house_mesh.Mesher, what, n: int) {
+	if what>=0 {
+		while len(e.faces)<=what { push(e.faces, []) }
+		e.faces[what] = m.patches[what].i[0..n]
+	} else if what==house_mesh.WHOLE {
+		while len(e.faces)<len(m.patches) { push(e.faces, []) }
+		push(e.shapes, Shape { v: m.v[m.first..m.first+n], faces: e.faces })
+		e.faces = []
+	}
+}
+
+fn _nobody(at: ptr, what, count: int) {}
+
+fn _listen(e: _Ear) -> house_mesh.Mesher {
+	let m = house_mesh.new_mesher([], _nobody)
+	m.to = (at, what, n) => _hear(e, m, what, n)
+	return m
+}
+
+fn _fits(m: kit.StyledMesh, strata: bool, wanted: int) -> bool {
+	let triangles = strata ? min(max(wanted>0 ? wanted*2 : 1000000, 250000), 4000000) : _MOST_TRIANGLES
+	let dots = strata ? min(triangles*3, 12000000) : _MOST_DOTS
+	return m.dots<=dots&&m.corners/3<=triangles
+}
+
+fn _finite(v: f32) -> bool = v-v==0.0
+
+fn make(s: Shop, r: Request) -> Made {
+	let size = r.recipe
+	let sized = size.width!=0.0||size.height!=0.0||size.depth!=0.0
+	if r.yaw<0||r.yaw>3||!r.rooms&&r.kind=="" { return _failed(WRONG, "Invalid building orientation or function") }
+	if sized&&!(_finite(size.width)&&_finite(size.height)&&_finite(size.depth)&&size.width>0.0&&size.height>0.0&&size.depth>0.0) {
+		return _failed(WRONG, "Building size requires three finite positive dimensions")
+	}
+	if !has(s.styles, r.style) { return _failed(NO_STYLE, "Unknown building style: "+r.style) }
+	let style = s.styles[r.style]
+	if r.rooms { return sized ? with_rooms(s, r) : _failed(WRONG, "Feature-based buildings require explicit width, height and depth") }
+	let k = house_mesh.structure_at(style, r.kind)
+	if k<0 { return _failed(NO_KIND, "Unknown building function: "+r.kind) }
+	let doors = f32(style.structures[k].doors)
+	if sized&&(size.width<max(f32(8.0), doors*4.0+4.0)||size.width>160.0||size.depth<8.0||size.depth>160.0||size.height<5.0||size.height>80.0) {
+		return _failed(WRONG, "Requested building dimensions are outside style/geometry limits")
+	}
+	let strata = size.detail_mode==1
+	if r.levels&&strata { return _failed(WRONG, "STRATA buildings must export a single high-poly LOD0 mesh without visual LODs") }
+	if !(size.footing_depth>=0.0&&size.footing_depth<=8.0) { return _failed(WRONG, "Building footingDepth must be between 0 and 8 metres") }
+	if size.target_triangles<0||size.target_triangles>2000000 { return _failed(WRONG, "Building targetTriangles must be at most 2000000") }
+	let o = kit.BuildingGenerationOptions {
+		detail: strata ? kit.BuildingDetailMode.Strata : kit.BuildingDetailMode.Standard, target_triangles: size.target_triangles, footing_depth: size.footing_depth
+		window_lighting: kit.WindowLightingMode.Day, exact: s.exact, facade_sign: ""
+	}
+	let body = kit.StructureSize { width: size.width, height: size.height, depth: size.depth }
+	let ear = _Ear { faces: [], shapes: [] }
+	let m = _listen(ear)
+	let made = _failed(FINE, "")
+	made.building = house_hull.dress_structure(style, r.kind, size.seed, r.origin, r.yaw, body, o, m)
+	if made.building.mesh.dots==0 {
+		made.error = NO_FIT
+		made.why = made.building.fit_error=="" ? "Building geometry could not fit" : made.building.fit_error
+		return made
+	}
+	house_mesh.give(m)
+	if r.levels { house_hull.generate_structure_visual_lods(style, r.kind, size.seed, r.origin, r.yaw, body, made.building, o, m) }
+	made.shapes = ear.shapes
+	if !_fits(made.building.mesh, strata, size.target_triangles) {
+		made.error = TOO_LARGE
+		made.why = "Generated building exceeds runtime mesh budget"
+	}
+	return made
+}
+
+// A building with rooms from its recipe as it stands.
+fn with_rooms(s: Shop, r: Request) -> Made {
+	if !has(s.styles, r.style) { return _failed(NO_STYLE, "Unknown building style: "+r.style) }
+	let style = s.styles[r.style]
+	let ear = _Ear { faces: [], shapes: [] }
+	let m = _listen(ear)
+	let made = _failed(FINE, "")
+	let done = house_feature.generate_functional_building(style, r.recipe, r.origin, r.yaw, false, false, 0, m)
+	made.building = done.building
+	made.anchors = done.anchors
+	made.graph = done.graph
+	let there = done.error==""&&done.building.mesh.dots>0
+	if done.building.mesh.dots>0 { house_mesh.give(m) }
+	if r.levels&&there { house_feature.generate_functional_building_visual_lods(style, r.recipe, made.building, len(made.anchors), r.origin, r.yaw, false, false, m) }
+	made.shapes = ear.shapes
+	if !there {
+		made.error = WRONG
+		made.why = done.error
+	} else if !_fits(made.building.mesh, r.recipe.detail_mode==1, r.recipe.target_triangles) {
+		made.error = TOO_LARGE
+		made.why = "Generated recipe exceeds runtime geometry budget"
+	}
+	return made
+}
+
+// ---- Names: everything that a building depends on, byte by byte, so that two of them never share one ----
+
+struct Name { b: [u8] }
+
+fn name(what: str) -> Name {
+	let n = Name { b: [] }
+	text(n, what)
+	return n
+}
+
+fn number(n: Name, v: long) { for i in 0..8 { push(n.b, int(v>>(i*8)&255)) } }
+
+fn real(n: Name, v: f32) { number(n, long(encoding.f32_bits(f64(v)))) }
+
+fn text(n: Name, s: str) {
+	number(n, len(s))
+	for c in s { push(n.b, int(c)) }
+}
+
+fn _yes(n: Name, v: bool) { number(n, v ? 1 : 0) }
+
+fn _mask(n: Name, rows: [str]) {
+	number(n, len(rows))
+	for r in rows { text(n, r) }
+}
+
+const _HEX = "0123456789abcdef"
+
+fn written(n: Name) -> str {
+	let out: [u8] = array(len(n.b)*2, 0)
+	for i in 0..len(n.b) {
+		let c = int(n.b[i])
+		out[2*i] = int(_HEX[c>>4])
+		out[2*i+1] = int(_HEX[c&15])
+	}
+	return str(out)
+}
+
+// In steps of 1/65536.
+fn _steps(x: f64) -> long {
+	let away: long = long(floor(abs(x)*65536.0+0.5))
+	return x<0.0 ? -away : away
+}
+
+fn name_of(r: Request) -> Name {
+	let n = name("building-geometry-v2")
+	let c = r.recipe
+	text(n, r.style)
+	text(n, r.kind)
+	number(n, c.seed)
+	for v in [c.width, c.height, c.depth] { real(n, v) }
+	for v in [r.origin.x, r.origin.y, r.origin.z] { number(n, _steps(v)) }
+	number(n, r.yaw)
+	_yes(n, r.rooms)
+	number(n, len(c.features))
+	for f in c.features { _feature(n, f) }
+	number(n, kit.ordinal_functional_roof_profile(c.roof_profile))
+	real(n, c.roof_rise)
+	for v in [c.floors, c.rooms_x, c.rooms_z] { number(n, v) }
+	_mask(n, c.footprint)
+	number(n, len(c.floor_footprints))
+	for m in c.floor_footprints { _mask(n, m) }
+	_yes(n, c.walkable_setbacks)
+	for v in [c.corner_chamfers.x, c.corner_chamfers.y, c.corner_chamfers.z, c.corner_chamfers.w] { real(n, v) }
+	number(n, kit.ordinal_building_interior_profile(c.interior_profile))
+	number(n, c.furniture_density)
+	_yes(n, c.interior_lighting)
+	_yes(n, c.interior_decor)
+	number(n, len(c.room_uses))
+	for u in c.room_uses {
+		for v in [u.floor_, u.x, u.z, kit.ordinal_building_room_use(u.use_), u.override_use ? 1 : 0, u.furniture_density, u.lighting, u.decor] { number(n, v) }
+	}
+	number(n, len(c.damage_zones))
+	for d in c.damage_zones {
+		number(n, kit.ordinal_building_damage_kind(d.kind))
+		for v in [d.minimum.x, d.minimum.y, d.minimum.z, d.maximum.x, d.maximum.y, d.maximum.z] { real(n, v) }
+	}
+	_yes(n, r.levels)
+	// The old name left these out, and gave a building of another detail.
+	for v in [c.detail_mode, c.target_triangles, c.pgs_exterior ? 1 : 0, c.roof_parapet ? 1 : 0] { number(n, v) }
+	real(n, c.footing_depth)
+	text(n, c.facade_sign)
+	return n
+}
+
+fn _feature(n: Name, f: kit.BuildingFeature) {
+	number(n, kit.ordinal_building_feature_kind(f.kind))
+	number(n, kit.ordinal_building_feature_side(f.side))
+	number(n, f.count_)
+	for v in [f.width, f.height, f.depth, f.open, f.position, f.position_z, f.spacing, f.sill, f.balcony_depth, f.landing_depth] { real(n, v) }
+	for v in [f.floor_, f.wall_line, kit.ordinal_building_balcony_support(f.balcony_support)] { number(n, v) }
+	for v in [kit.ordinal_building_stair_kind(f.stair_kind), kit.ordinal_building_stair_material(f.stair_material)] { number(n, v) }
+	let shaft = match f.shaft_kind {
+		kit.BuildingElevatorShaftKind.Open => 0
+		kit.BuildingElevatorShaftKind.Concrete => 1
+		kit.BuildingElevatorShaftKind.SteelFrame => 2
+		kit.BuildingElevatorShaftKind.Glass => 3
+	}
+	number(n, shaft)
+	for v in [f.safety_cage, f.roof_access, f.operable] { _yes(n, v) }
+}
+
+// ---- What is kept: the longest unused goes first ----
+
+struct _Kept[T] {
+	it: T
+	bytes: long
+	used: long
+}
+
+struct Shelf[T] {
+	room: long // bytes, about
+	most: int
+	entries: {str: _Kept[T]}
+	clock, bytes: long
+	hits, misses, dropped, passed: long // passed: too large to be kept
+}
+
+fn shelf[T](room: long, most: int) -> Shelf[T] = Shelf { room, most, entries: {}, clock: 0, bytes: 0, hits: 0, misses: 0, dropped: 0, passed: 0 }
+
+const _ENTRY: long = 160
+
+fn found[T](s: Shelf[T], key: str) -> T? {
+	if !has(s.entries, key) {
+		s.misses += 1
+		return none
+	}
+	s.hits += 1
+	s.clock += 1
+	s.entries[key].used = s.clock
+	return s.entries[key].it
+}
+
+fn keep[T](s: Shelf[T], key: str, it: T, size: long) {
+	let bytes = size+len(key)+_ENTRY
+	if s.most<=0||bytes>s.room {
+		s.passed += 1
+		return
+	}
+	while len(s.entries)>0&&(s.bytes>s.room-bytes||len(s.entries)>=s.most) {
+		var oldest = ""
+		var when: long = 9223372036854775807
+		for k in keys(s.entries) {
+			if s.entries[k].used<when {
+				when = s.entries[k].used
+				oldest = k
+			}
+		}
+		s.bytes -= s.entries[oldest].bytes
+		remove(s.entries, oldest)
+		s.dropped += 1
+	}
+	s.clock += 1
+	s.entries[key] = _Kept { it, bytes, used: s.clock }
+	s.bytes += bytes
+}
+
+fn empty[T](s: Shelf[T]) {
+	s.entries = {}
+	s.bytes = 0
+	s.clock = 0
+}
+
+// About how many bytes a building takes.
+fn weight(m: Made) -> long {
+	var all: long = 1024
+	for s in m.shapes {
+		all += long(len(s.v))*32
+		for f in s.faces { all += long(len(f))*4 }
+	}
+	let g = m.graph
+	all += long(len(m.building.mesh.materials))*256*long(1+len(m.building.visual_lods))
+	all += long(len(m.building.boxes))*48+long(len(m.building.gates))*24+long(len(m.building.lights))*128+long(len(m.building.room_visual_ranges))*64
+	all += long(len(g.solids))*96+long(len(g.visual_prisms))*96
+	all += long(len(m.anchors)+len(g.sockets)+len(g.rooms)+len(g.connections)+len(g.exterior_apertures)+len(g.terraces)+len(g.terrace_access)+len(g.balconies))*128
+	return all+long(len(g.room_uses)+len(g.furniture)+len(g.furniture_sockets)+len(g.interior_lights)+len(g.interior_decor)+len(g.stairs)+len(g.exterior_access))*160
+}
+
+fn _huge(r: Request) -> bool {
+	let c = r.recipe
+	let wide: fn([str]) -> bool = m => len(m)>6||any(m, row => len(row)>6)
+	return len(r.style)>64||len(r.kind)>64||len(c.features)>24||len(c.floor_footprints)>8||len(c.room_uses)>128||len(c.damage_zones)>16||wide(c.footprint)||any(c.floor_footprints, wide)
+}
+
+// The building that was asked for, made only if it is not kept. Nobody changes it: others have the same one.
+fn get(s: Shop, r: Request) -> Made {
+	if _huge(r) { return _failed(WRONG, "Building cache request exceeds key budget") }
+	let key = written(name_of(r))
+	if let m = found(s.kept, key) { return m }
+	let m = make(s, r)
+	if good(m) { keep(s.kept, key, m, weight(m)) }
+	return m
+}
+
+// ---- One building at many places ----
+
+struct Kind {
+	made: Made
+	model: str // name of its model, for whoever draws it
+}
+
+// `content`, `style` and `materials` are numbers of what the names stand for: with another file there is another model.
+fn kind(s: Shop, r: Request, content, style, materials: long) -> Kind? {
+	if r.yaw<0||r.yaw>3||content==0||style==0||materials==0 { return none }
+	let at_zero = Request { style: r.style, kind: r.kind, recipe: r.recipe, rooms: r.rooms, origin: kit.new_spot(), yaw: 0, levels: r.levels }
+	let made = get(s, at_zero)
+	if !good(made) { return none }
+	let n = name("building-instance-v1")
+	for v in [content, style, materials] { number(n, v) }
+	let of = name_of(at_zero)
+	number(n, len(of.b))
+	for c in of.b { push(n.b, int(c)) }
+	return len(n.b)>32768 ? none : Kind { made, model: "generated/buildings/"+written(n) }
+}
+
+const _FAR = 999000.0
+
+struct Placed {
+	id: u64
+	kind: Kind
+	origin: kit.Spot
+	yaw: int
+	boxes: [kit.SpotBox]
+	gates: [kit.Spot]
+	anchors: [kit.BuildingFeatureAnchor]
+}
+
+fn put(exact: bool, k: Kind, id: u64, origin: kit.Spot, yaw: int) -> Placed? {
+	if id==0||yaw<0||yaw>3||!(abs(origin.x)<=_FAR&&abs(origin.y)<=_FAR&&abs(origin.z)<=_FAR)||!good(k.made) { return none }
+	let b = k.made.building
+	let w = kit.thousandths(exact, long(math.round(f64(b.construction_size.width)*1000.0)))
+	let d = kit.thousandths(exact, long(math.round(f64(b.construction_size.depth)*1000.0)))
+	if w<=0.0||d<=0.0 { return none }
+	let there: fn(kit.Spot) -> kit.Spot = p => origin+kit.turned(p, yaw, w, d)
+	let anchors: [kit.BuildingFeatureAnchor] = map(k.made.anchors, a => kit.copy_building_feature_anchor(a))
+	for a in anchors { a.outside = there(a.outside) }
+	return Placed { id, kind: k, origin, yaw, boxes: map(b.boxes, x => _box(there(x.min_), there(x.max_))), gates: map(b.gates, there), anchors }
+}
+
+fn _box(a, b: kit.Spot) -> kit.SpotBox =
+	kit.SpotBox { min_: kit.Spot { x: min(a.x, b.x), y: min(a.y, b.y), z: min(a.z, b.z) }, max_: kit.Spot { x: max(a.x, b.x), y: max(a.y, b.y), z: max(a.z, b.z) } }
+
+// How many are too far, how many must wait and how many models are new, then those of `all` that are shown from `eye`, by building_stream. `shown` are the names of those that were before, `there` tells whether a model is loaded.
+fn seen(rules: Seen, all: [Placed], eye: kit.Spot, shown: {u64: bool}, there: fn(str) -> bool) -> [int]! {
+	if len(all)>65536||!building_stream.sound(rules.enter, rules.leave, rules.places, rules.models, rules.uploads) { fail("Invalid building stream policy or candidate budget") }
+	let models: {str: int} = {}
+	let names: [str] = []
+	let which: [int] = []
+	let sizes: [f64] = []
+	for p in all {
+		if !has(models, p.kind.model) {
+			models[p.kind.model] = len(names)
+			push(names, p.kind.model)
+		}
+		push(which, models[p.kind.model])
+		let b = p.kind.made.building
+		let c = b.construction_size
+		for v in [c.width, c.depth, b.mesh.bounds_min.x, b.mesh.bounds_min.y, b.mesh.bounds_min.z, b.mesh.bounds_max.x, b.mesh.bounds_max.y, b.mesh.bounds_max.z] { push(sizes, f64(v)) }
+		push(sizes, eye.x-p.origin.x)
+		push(sizes, eye.y-p.origin.y)
+		push(sizes, eye.z-p.origin.z)
+	}
+	return building_stream.plan(rules.enter, rules.leave, int(rules.places), int(rules.uploads), int(rules.models), map(all, p => p.id), map(all, p => p.yaw), sizes, map(all, p => has(shown, p.id)), which, i => there(names[i]))?
+}
+
+// How far a building is seen when it was not (`enter`) and when it was (`leave`), in metres; most places, and most models that are loaded at once.
+struct Seen {
+	enter, leave: f64
+	places, models, uploads: u64
+}
+
+fn seen_rules() -> Seen = Seen { enter: 250.0, leave: 300.0, places: 2048, models: 256, uploads: 4 }
+
+// ---- Pictures of walls ----
+
+// Four bytes for each of `size` x `size` pixels, [] if there is no such pattern, size or channel.
+fn surface(s: Shelf[[u8]], pattern, material: str, seed: long, channel, size: int) -> [u8] {
+	if len(pattern)>64||len(material)>256 { return [] }
+	let n = name("building-surface-v1")
+	text(n, pattern)
+	text(n, material)
+	for v in [seed, channel, size] { number(n, v) }
+	let key = written(n)
+	if let p = found(s, key) { return p }
+	let k = house_surface.kind_of(pattern)
+	if k<0||size!=128&&size!=256&&size!=512||channel<0||channel>3 { return [] }
+	let out: [u8] = array(size*size*4, 0)
+	house_surface.paint(k, material, seed, channel, size, out)
+	keep(s, key, out, len(out))
+	return out
+}
+
+test "what is kept" {
+	let s: Shelf[int] = shelf(1000, 2)
+	keep(s, "a", 1, 10)
+	keep(s, "b", 2, 10)
+	assert (found(s, "a") ?? 0)==1&&found(s, "c")==none
+	keep(s, "c", 3, 10)
+	assert found(s, "b")==none&&(found(s, "a") ?? 0)==1&&s.dropped==1&&s.bytes==342
+	keep(s, "d", 4, 2000)
+	assert s.passed==1&&len(s.entries)==2
+	let p: Shelf[[u8]] = shelf(1<<20, 256)
+	assert len(surface(p, "brick", "wall", 5, 0, 128))==65536&&len(surface(p, "brick", "wall", 5, 0, 128))==65536&&p.hits==1
+	assert len(surface(p, "brick", "wall", 5, 0, 100))==0&&len(surface(p, "nothing", "wall", 5, 0, 128))==0
+}
+
+test "names" {
+	let a = request("scifi", "factory")
+	let b = request("scifi", "factory")
+	assert written(name_of(a))==written(name_of(b))&&starts_with(written(name_of(a)), "1400000000000000")
+	b.recipe.footing_depth = 1.0
+	assert written(name_of(a))!=written(name_of(b))
+	assert make(shop(true), a).error==NO_STYLE&&get(shop(true), request("", "")).error==WRONG
+}
