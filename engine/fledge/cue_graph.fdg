@@ -1,4 +1,4 @@
-// Graphs of cues (engine/fx/SpectraFxGraph.h): what happens to a cue of a game on its way to an effect. Nodes stand after those they come
+// Graphs of cues (played by fx_signal_graphs.fdg): what happens to a cue of a game on its way to an effect. Nodes stand after those they come
 // from. The files of such graphs, and the order in which waiting cues go.
 use asset_fields as fields
 use collections

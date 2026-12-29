@@ -77,28 +77,8 @@ public:
     }
     const CaveNavConfig& config()const{return cfg_;}
 private:
-    int64_t field(PointCm p)const{
-        return density_ ? density_(p) : combinedFieldCm(caves_,entrances_,p);
-    }
-    void sampleFloors(int32_t x,int32_t z,std::vector<int64_t>& floors)const {
-        floors.clear();
-        const int64_t px=cfg_.originXcm+int64_t(x)*cfg_.columnCm+cfg_.columnCm/2;
-        const int64_t pz=cfg_.originZcm+int64_t(z)*cfg_.columnCm+cfg_.columnCm/2;
-        const int64_t ground=height_(px,pz);
-        bool wasVoid=false;
-        for(int64_t y=cfg_.minYcm;y<=cfg_.maxYcm;y+=cfg_.verticalStepCm) {
-            const bool nowVoid=(y+cfg_.agentHeightCm<ground) &&
-                field({px,y,pz})>0 &&
-                field({px,y+cfg_.agentHeightCm,pz})>0;
-            if(nowVoid&&!wasVoid) {
-                floors.push_back(y);
-                if(floors.size()>cfg_.maxSpansPerColumn)
-                    throw std::length_error("Caverns nav spans budget exceeded");
-            }
-            wasVoid=nowVoid;
-            if(cfg_.maxYcm-y<cfg_.verticalStepCm)break;
-        }
-    }
+    // The lowest height of each piece of a column where somebody has room: engine/fledge/cave_walk.fdg.
+    void sampleFloors(int32_t x,int32_t z,std::vector<int64_t>& floors)const;
     Settings caves_;
     CaveNavConfig cfg_;
     std::vector<Entrance> entrances_;

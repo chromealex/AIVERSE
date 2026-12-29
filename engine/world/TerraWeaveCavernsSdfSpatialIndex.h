@@ -33,20 +33,7 @@ public:
         validate(source_->settings);
         // Snapshot supplied by the authoritative owner is canonical/immutable.
         // The index records its revision and never dereferences mutable data.
-        for(const auto& e:source_->entrances) {
-            validatePoint({e.xCm,e.caveYcm,e.zCm});
-            validatePoint({e.xCm,e.surfaceYcm,e.zCm});
-            if(e.radiusCm<=0||e.radiusCm>1000000||
-               e.surfaceYcm<e.caveYcm)
-                throw std::invalid_argument("Caverns indexed entrance bounds");
-        }
-        for(const auto& stamp:source_->stamps) {
-            validatePoint(stamp.center);
-            if(stamp.radiusCm<1||stamp.radiusCm>1000000||
-               (stamp.mode!=CaveStampMode::Carve &&
-                stamp.mode!=CaveStampMode::Fill))
-                throw std::invalid_argument("Caverns indexed stamp bounds");
-        }
+        checkCaveShapes(source_->entrances,source_->stamps,false);
         build();
     }
     const CaveVolumeSnapshot& snapshot()const noexcept{return *source_;}

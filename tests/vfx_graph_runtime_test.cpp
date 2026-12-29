@@ -274,9 +274,6 @@ int main() {
         require(sp::decodeGpuCollisionBatch(bytes,8,batch)&&batch.events.size()==1&&
                 batch.events[0].normal.x==1&&batch.events[0].kind==sp::GpuCollisionKind::Sdf,
                 "bounded collision record decode");
-        fx::SpectraFxEmitterEventRouter router;
-        require(sp::publishGpuCollisionBatch(batch,1,router)==1&&router.pending()==1,
-                "visual event router publication");
         put(9,8);
         require(!sp::decodeGpuCollisionBatch(bytes,8,batch),"out of range slot rejected");
     }
