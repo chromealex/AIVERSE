@@ -474,7 +474,7 @@ not code. The engine draws them through its RHI (GL/Metal); fonts go through eng
   `--size 540x960`.
 - Texts in documents are written as keys `@menu.play`: the translation is taken from `engine/assets/lang` (and the
   game's `lang/`) when the document loads; changing the language in the menu reloads the documents.
-- On-screen keyboard (`engine/ui/UiKeyboard.*`): built on RmlUi, opens when an input field gets focus on touch
+- On-screen keyboard (`engine/fledge/ui_keyboard.fdg`): built on RmlUi, opens when an input field gets focus on touch
   devices (on a PC — `NEMI_OSK=1`). Layouts (en, ru, symbols; Shift, Caps on double tap, language switch) are in
   `keyboard.json`, the look in `keyboard.rml` / `keyboard.rcss`; a game replaces any of these files in its `ui/`.
   If the cursor is at the bottom of the screen, the keyboard moves to the top.

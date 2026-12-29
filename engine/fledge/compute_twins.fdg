@@ -268,7 +268,7 @@ fn twin(i: int) -> TwinInfo {
 		232 => _row("i18n.source_strings", "i18n", "engine/i18n/SourceStrings.h", "", TwinCheck.Exempt)
 		233 => _row("ui.patch_layout", "ui", "engine/ui/UiPatch.h", "", TwinCheck.Exempt)
 		234 => _row("ui.text_fit", "ui", "engine/fledge/ui_fit.fdg", "", TwinCheck.Exempt)
-		235 => _row("ui.touch_scroll", "ui", "engine/ui/UiTouchScroll.h", "", TwinCheck.Exempt)
+		235 => _row("ui.touch_scroll", "ui", "engine/fledge/ui_touch.fdg", "", TwinCheck.Exempt)
 		236 => _row("voice.denoise", "voice", "engine/voice/VoiceDsp.h", "engine/voice/GpuDenoise.h", TwinCheck.Tolerance)
 		237 => _row("voice.opus_codec", "voice", "engine/voice/VoiceCodec.h", "", TwinCheck.Exempt)
 		238 => _row("markup.repro_export", "markup", "engine/markup/MarkupRepro.h", "", TwinCheck.Exempt)

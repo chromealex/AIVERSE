@@ -1,0 +1,180 @@
+// Rules of the templates boss_arena, extraction, perk_arena and scripted in Fledge: the same as their scripts/*.lua, for the comparison of checksums.
+use game/components
+use game/game
+use game/game_core
+use game/game_data
+use game/gameplay_actions as actions
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/rule_api as api
+use game/rule_heroes as heroes
+use game/rule_scripts as rules
+use game/tables
+use game/vec
+
+fn register(s: rules.Scripts, name: str) -> bool {
+	if name=="boss_arena" { boss_arena(s) } else if name=="extraction" { extraction(s) } else if name=="perk_arena" { perk_arena(s) } else if name=="scripted" { scripted(s) } else { return false }
+	return true
+}
+
+fn tell(g: game.Game, player: int, text: str) { actions.post_message(g, player, text, vec.new_v3(), -1.0, "") }
+fn one_more(g: game.Game, name: str) { tables.add_whole(rules.state(g), name, 1) }
+
+fn boss_arena(s: rules.Scripts) {
+	rules.on(s, "boss_engaged", (g, e) => rules.say(g, $"boss engaged at tick {g.tick}"))
+	rules.on(s, "boss_phase", boss_phase)
+	rules.on(s, "boss_enraged", (g, e) => tell(g, 0, "the golem is enraged!"))
+	rules.on(s, "boss_adds", (g, e) => rules.say(g, $"adds: {e.value>>16}"))
+	rules.on(s, "boss_defeated", (g, e) => tell(g, 0, "the golem falls"))
+	rules.on(s, "telegraph_start", (g, e) => one_more(g, "telegraphs"))
+	rules.on(s, "telegraph_strike", (g, e) => one_more(g, "strikes"))
+	rules.on(s, "status_start", (g, e) => one_more(g, "statuses"))
+	rules.on(s, "unit_died", summary)
+}
+fn boss_phase(g: game.Game, e: rules.Event) {
+	let names = ["the golem wakes", "the golem calls its brood", "the golem charges!"]
+	let name = e.value>=0&&e.value<len(names) ? names[int(e.value)] : $"phase {e.value}"
+	tell(g, 0, name)
+	rules.say(g, $"boss phase {e.value}: {name}")
+}
+fn summary(g: game.Game, e: rules.Event) {
+	let st = rules.state(g)
+	if tables.flag(st, "reported")||len(heroes.bosses(g))>0||tables.whole(st, "telegraphs")==0 { return }
+	tables.set_flag(st, "reported", true)
+}
+
+fn extraction(s: rules.Scripts) {
+	rules.on(s, "start", raid_starts)
+	rules.action(s, "on_robot_freed", robot_freed)
+	rules.veto(s, "raid_can_extract", can_extract)
+	rules.on(s, "raid_extracted", (g, e) => tables.add(tables.group(rules.state(g), "extracted"), tables.Whole(e.player)))
+}
+fn raid_starts(g: game.Game, e: rules.Event) {
+	tables.set_whole(rules.state(g), "freed", 0)
+	tables.group(rules.state(g), "extracted")
+}
+fn robot_freed(g: game.Game, c: rules.Call) {
+	one_more(g, "freed")
+	heroes.raid_give(g, c.player, heroes.item(g, "medkit"), 1, false)
+}
+fn can_extract(g: game.Game, player: int, point: str) -> str? {
+	if point!="lz"||len(heroes.carried(g, player))>0 { return none }
+	return "Bring something back!"
+}
+
+fn perk_arena(s: rules.Scripts) {
+	tables.set_whole(s.state, "burning", 0)
+	rules.action(s, "on_burning_hits", (g, c) => one_more(g, "burning"))
+	rules.veto(s, "progression_can_offer", can_offer)
+	rules.on(s, "progression_level", (g, e) => rules.say(g, $"player {e.player} has {heroes.kills(g, e.player)} kills"))
+}
+fn can_offer(g: game.Game, player: int, key: str) -> str? {
+	if key!="split_shot"||heroes.has_perk(g, player, heroes.perk(g, "rapid_fire")) { return none }
+	return ""
+}
+
+fn scripted(s: rules.Scripts) {
+	rules.action(s, "chain_heal", chain_heal)
+	rules.on(s, "start", game_starts)
+	rules.every(s, num.of(30), war_chest)
+	rules.on(s, "trained", trained)
+	rules.every(s, num.of(5), halls)
+	rules.on_order(s, "on_command", order)
+}
+fn soldiers(owner: int) -> api.Filter {
+	let f = api.of_owner(owner)
+	f.kind = api.Kind.Units
+	return f
+}
+fn players(g: game.Game) -> [int] = filter(range(1, 255), p => outside.simulation_player(g, p)!=none&&pairs.the(outside.simulation_player(g, p)).alive)
+
+fn game_starts(g: game.Game, e: rules.Event) {
+	tables.group(rules.state(g), "trained")
+	tables.group(rules.state(g), "without_hall")
+	tell(g, 0, "Scripted rules: war chest every 30 s, veterans, hold your town hall!")
+}
+fn war_chest(g: game.Game, e: rules.Event) {
+	var best = 0
+	var most = -1
+	for p in players(g) {
+		let n = len(api.units(g, soldiers(p)))
+		if n>most {
+			best = p
+			most = n
+		}
+	}
+	if best==0 { return }
+	game_core.add_resource(g, best, api.resource(g, "gold"), num.of(50))
+	tell(g, best, "War chest: +50 gold")
+}
+fn trained(g: game.Game, e: rules.Event) {
+	if api.type_id(g, e.unit)=="peasant" { return }
+	let all = tables.group(rules.state(g), "trained")
+	let n = tables.as_whole(tables.of(all, e.owner), 0)+1
+	tables.put_at(all, e.owner, tables.Whole(n))
+	if n%5==0 {
+		actions.add_buff(g, e.unit, game_data.Stat.Armor, num.of(2), num.of(1), num.zero())
+		tell(g, e.owner, "A veteran joins your army")
+	}
+}
+fn halls(g: game.Game, e: rules.Event) {
+	let all = tables.group(rules.state(g), "without_hall")
+	for p in players(g) {
+		let f = api.of_owner(p)
+		f.type_ = api.unit_type(g, "townhall")
+		if len(api.units(g, f))>0 {
+			tables.put_at(all, p, tables.Nothing)
+			continue
+		}
+		let t = tables.as_whole(tables.of(all, p), 0)+5
+		tables.put_at(all, p, tables.Whole(t))
+		if t==30 { tell(g, p, "Rebuild your town hall within 30 seconds!") }
+		if t<60 { continue }
+		tell(g, 0, pairs.the(outside.simulation_player(g, p)).name+" lost the realm")
+		api.defeat(g, p)
+	}
+}
+fn order(g: game.Game, o: rules.Order) -> bool {
+	if o.id=="rally_cry" {
+		for h in o.units { actions.add_buff(g, h, game_data.Stat.Damage, num.of(1)/num.of(4), num.of(1), num.of(10)) }
+		tell(g, o.player, $"Rally cry! ({len(o.units)} soldiers)")
+	} else if o.id=="muster" {
+		let to = tables.group(o.args, "where")
+		actions.order_units(g, o.units, components.CMD_MOVE, api.at(tables.number(to, "x"), tables.number(to, "z")), pools.nobody())
+	}
+	return true
+}
+fn chain_heal(g: game.Game, c: rules.Call) {
+	var amount = tables.number(c.args, "amount")
+	let radius = tables.as_number(tables.at(c.args, "jumpRadius"), num.of(5))
+	var at = c.unit==pools.nobody() ? c.at : api.place(g, c.unit)
+	let healed: [pools.Entity] = []
+	for _ in 0..int(tables.as_whole(tables.at(c.args, "jumps"), 3))+1 {
+		let f = soldiers(c.player)
+		f.center = at
+		f.radius = radius
+		let h = most_damaged(g, api.units(g, f), healed)
+		if h==pools.nobody() { return }
+		api.heal(g, h, amount)
+		push(healed, h)
+		at = api.place(g, h)
+		amount = amount*(num.of(4)/num.of(5))
+	}
+}
+fn most_damaged(g: game.Game, list, skip: [pools.Entity]) -> pools.Entity {
+	var best = pools.nobody()
+	var least = num.zero()
+	for h in list {
+		let hp = pools.get(g.unit, h).hp
+		let max_hp = game_core.stat(g, h, game_data.Stat.MaxHp)
+		if hp>=max_hp||any(skip, x => x==h) { continue }
+		let part = hp/max_hp
+		if best==pools.nobody()||part<least {
+			best = h
+			least = part
+		}
+	}
+	return best
+}

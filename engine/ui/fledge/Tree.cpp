@@ -6,6 +6,7 @@
 #include <RmlUi/Core/ElementText.h>
 #include <RmlUi/Core/Elements/ElementFormControl.h>
 #include <RmlUi/Core/Elements/ElementFormControlSelect.h>
+#include <bit>
 #include <cstdlib>
 
 namespace nemi::ui {
@@ -14,9 +15,11 @@ using namespace fledge::detail;
 namespace {
 // The order of ui_tree.fdg.
 enum Do { DOCUMENTS, DOCUMENT, FOCUS, HOVER, SCREEN, PARENT, CHILDREN, CHILD, OWNER, BY_ID, IS_TEXT, TAG, ID, CLASSES, SOURCE, WORDS, ATTRIBUTE, HAS,
-          SHOWN, FLOWS, PLACES, FORM, OFF, VALUE, CHOSEN, FIND, SAY, INLINE };
+          SHOWN, FLOWS, PLACES, FORM, OFF, VALUE, CHOSEN, FIND, SAY, INLINE,
+          MOVE, PRESS, RELEASE, WHEEL, LEAVE, KEY, LETTER, TYPE, BLUR, SCROLL, DRAGS, WATCH, WATCHED, FRONT, CLASS, RESIZE, UPDATE, FILE_TEXT, LOG, SCROLLED };
 
 int64_t number(const void* p) { return int64_t(reinterpret_cast<intptr_t>(p)); }
+Rml::Vector2f two(int64_t v) { return {std::bit_cast<float>(uint32_t(v)), std::bit_cast<float>(uint32_t(v >> 32))}; }
 int flow(Rml::Style::Overflow o) {
     using enum Rml::Style::Overflow;
     return o == Hidden ? 1 : o == Auto ? 2 : o == Scroll ? 3 : 0;
@@ -80,7 +83,41 @@ int64_t ask(fledge::AskDoor* door, int32_t what, int64_t a, int64_t b, const fle
         e->QuerySelectorAll(t.found, more->text[0]);
         return int64_t(t.found.size());
     case SAY: if (t.say) t.say(more->text[0], b != 0); return 0;
-    default: return 0;
+    case MOVE: return t.context->ProcessMouseMove(int(a), int(b >> 8), int(b & 255));
+    case PRESS: return t.context->ProcessMouseButtonDown(int(a), int(b));
+    case RELEASE: return t.context->ProcessMouseButtonUp(int(a), int(b));
+    case WHEEL: return t.context->ProcessMouseWheel(two(a), int(b));
+    case LEAVE: return t.context->ProcessMouseLeave();
+    case KEY: {
+        const auto key = Rml::Input::KeyIdentifier(a);
+        return b & 1 ? t.context->ProcessKeyDown(key, int(b >> 1)) : t.context->ProcessKeyUp(key, int(b >> 1));
+    }
+    case LETTER: return t.context->ProcessTextInput(Rml::Character(a));
+    case TYPE: return t.context->ProcessTextInput(Rml::String(more->text[0]));
+    case BLUR: e->Blur(); return 0;
+    case SCROLL: e->SetScrollLeft(two(b).x); e->SetScrollTop(two(b).y); return 0;
+    case SCROLLED: {
+        const Rml::Vector2f at{e->GetScrollLeft(), e->GetScrollTop()};
+        std::memcpy(more->to(), &at, sizeof at);
+        return 0;
+    }
+    case DRAGS: return e->GetComputedValues().drag() != Rml::Style::Drag::None;
+    case WATCH: {
+        auto* seen = reinterpret_cast<Rml::Element*>(intptr_t(b));
+        t.watched[a] = seen ? seen->GetObserverPtr() : Rml::ObserverPtr<Rml::Element>{};
+        return 0;
+    }
+    case WATCHED: return number(t.watched[a].get());
+    case FRONT: document()->PullToFront(); return 0;
+    case CLASS: if (e->IsClassSet(more->text[0]) != (b != 0)) e->SetClass(more->text[0], b != 0); return 0;
+    case RESIZE:
+        t.context->SetDimensions({int(uint32_t(a)), int(a >> 32)});
+        t.context->SetDensityIndependentPixelRatio(two(b).x);
+        return 0;
+    case UPDATE: t.context->Update(); return 0;
+    case FILE_TEXT: if (!Rml::GetFileInterface()->LoadFile(more->text[0], t.text)) t.text.clear(); return number(t.text.c_str());
+    case LOG: Rml::Log::Message(Rml::Log::LT_ERROR, "%s", more->text[0]); return 0;
+    default: return t.window ? t.window(what, a, b, more) : 0;
     }
 }
 } // namespace
