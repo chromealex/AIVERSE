@@ -213,57 +213,72 @@ fn _more(a, b: f32) -> f32 = a>b ? a : b
 fn _less(a, b: f32) -> f32 = a<b ? a : b
 
 // Where the ray comes into the box, or -1.
-fn _enter(nodes: [RayNode], i: int, from, inverse: simd.f32x4, most: f32) -> f32 {
-	let a = (simd.f32x4(nodes[i].low.x, nodes[i].low.y, nodes[i].low.z, nodes[i].high.x)-from)*inverse
-	let b = (simd.f32x4(nodes[i].high.x, nodes[i].high.y, nodes[i].high.z, nodes[i].high.x)-from)*inverse
-	let less = simd.f32x4_lt(a, b)
-	let low = simd.f32x4_mask_select(less, a, b)
-	let high = simd.f32x4_mask_select(less, b, a)*1.0000004
-	let near = _more(_more(low.a, 0.0), _more(low.b, low.c))
-	let out = _less(_less(high.a, most), _less(high.b, high.c))
+fn _enter(nodes: [RayNode], i: int, x, y, z, ix, iy, iz: f32, most: f32) -> f32 {
+	let x1 = (nodes[i].low.x-x)*ix
+	let x2 = (nodes[i].high.x-x)*ix
+	let y1 = (nodes[i].low.y-y)*iy
+	let y2 = (nodes[i].high.y-y)*iy
+	let z1 = (nodes[i].low.z-z)*iz
+	let z2 = (nodes[i].high.z-z)*iz
+	let near = _more(_more(_less(x1, x2), 0.0), _more(_less(y1, y2), _less(z1, z2)))
+	let out = _less(_less(_more(x1, x2)*1.0000004, most), _less(_more(y1, y2), _more(z1, z2))*1.0000004)
 	return near<=out ? near : -1.0
 }
 
 // The first thing that the ray meets, or with `any` one of them. `stack` has room for DEEP numbers.
 fn trace[C: Cover](nodes: [RayNode], tris: [RayTri], cover: C, from, way: vectors.Vec, least, most: f32, any: bool, stack: [int]) -> RayHit {
-	var hit = RayHit { t: most, u: 0.0, v: 0.0, id: -1, back: false }
-	if len(nodes)==0 { return hit }
-	let inverse = simd.f32x4(_inverse(way.x), _inverse(way.y), _inverse(way.z), 0.0)
-	let start = _wide(from)
-	let along = _wide(way)
-	let way1 = simd.f32x4(way.y, way.z, way.x, 0.0)
-	let way2 = simd.f32x4(way.z, way.x, way.y, 0.0)
+	var best = most
+	var best_u: f32 = 0.0
+	var best_v: f32 = 0.0
+	var best_id = -1
+	var best_back = false
+	if len(nodes)==0 { return RayHit { t: most, u: 0.0, v: 0.0, id: -1, back: false } }
+	let ix = _inverse(way.x)
+	let iy = _inverse(way.y)
+	let iz = _inverse(way.z)
+	let x = from.x
+	let y = from.y
+	let z = from.z
 	var top = 0
 	var at = 0
 	while true {
 		let first = nodes[at].first
 		let count = nodes[at].count
 		for i in first..first+count {
-			// p = way x e2, q = s x e1, with the lanes one and two places on
-			let e2 = simd.f32x4(tris[i].e2.x, tris[i].e2.y, tris[i].e2.z, 0.0)
-			let e1 = simd.f32x4(tris[i].e1.x, tris[i].e1.y, tris[i].e1.z, 0.0)
-			let p = way1*simd.f32x4(e2.c, e2.a, e2.b, 0.0)-way2*simd.f32x4(e2.b, e2.c, e2.a, 0.0)
-			let d = e1*p
-			let det = d.a+d.b+d.c
+			let e1x = tris[i].e1.x
+			let e1y = tris[i].e1.y
+			let e1z = tris[i].e1.z
+			let e2x = tris[i].e2.x
+			let e2y = tris[i].e2.y
+			let e2z = tris[i].e2.z
+			let px = way.y*e2z-way.z*e2y
+			let py = way.z*e2x-way.x*e2z
+			let pz = way.x*e2y-way.y*e2x
+			let det = e1x*px+e1y*py+e1z*pz
 			if abs(det)<f32(1e-12) { continue }
 			let k = f32(1.0)/det
-			let s = start-simd.f32x4(tris[i].v0.x, tris[i].v0.y, tris[i].v0.z, 0.0)
-			let su = s*p
-			let u = (su.a+su.b+su.c)*k
+			let sx = from.x-tris[i].v0.x
+			let sy = from.y-tris[i].v0.y
+			let sz = from.z-tris[i].v0.z
+			let u = (sx*px+sy*py+sz*pz)*k
 			if u<0.0||u>1.0 { continue }
-			let q = simd.f32x4(s.b, s.c, s.a, 0.0)*simd.f32x4(e1.c, e1.a, e1.b, 0.0)-simd.f32x4(s.c, s.a, s.b, 0.0)*simd.f32x4(e1.b, e1.c, e1.a, 0.0)
-			let sv = q*along
-			let v = (sv.a+sv.b+sv.c)*k
+			let qx = sy*e1z-sz*e1y
+			let qy = sz*e1x-sx*e1z
+			let qz = sx*e1y-sy*e1x
+			let v = (way.x*qx+way.y*qy+way.z*qz)*k
 			if v<0.0||u+v>1.0 { continue }
-			let st = e2*q
-			let t = (st.a+st.b+st.c)*k
-			if t<=least||t>=hit.t||!there(cover, tris[i].id, u, v) { continue }
-			hit = RayHit { t: t, u: u, v: v, id: tris[i].id, back: det<0.0 }
-			if any { return hit }
+			let t = (e2x*qx+e2y*qy+e2z*qz)*k
+			if t<=least||t>=best||!there(cover, tris[i].id, u, v) { continue }
+			best = t
+			best_u = u
+			best_v = v
+			best_id = tris[i].id
+			best_back = det<0.0
+			if any { return RayHit { t: best, u: best_u, v: best_v, id: best_id, back: best_back } }
 		}
 		if count==0 {
-			let a = _enter(nodes, first, start, inverse, hit.t)
-			let b = _enter(nodes, first+1, start, inverse, hit.t)
+			let a = _enter(nodes, first, x, y, z, ix, iy, iz, best)
+			let b = _enter(nodes, first+1, x, y, z, ix, iy, iz, best)
 			if b<0.0 {
 				if a>=0.0 {
 					at = first
@@ -284,5 +299,5 @@ fn trace[C: Cover](nodes: [RayNode], tris: [RayTri], cover: C, from, way: vector
 		top--
 		at = stack[top]
 	}
-	return hit
+	return RayHit { t: best, u: best_u, v: best_v, id: best_id, back: best_back }
 }
