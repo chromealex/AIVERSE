@@ -130,12 +130,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Measured on one Android phone (Galaxy A05s, 2026-12-28), no target was set: fps_arena 24 to 56 fps, racing 10 to 31 fps, voxel_sandbox 19-25 to 48-57 fps before and after the quality governor and the mobile shader defines, limited by GPU pixel work (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). iPhone 15 Pro, 2026-12-29: racing 30 to 60 fps after the late drawable became the iOS default; the shooter and voxel frame rates are not measured there.",
+      "note": "Measured on one Android phone (Galaxy A05s, 2026-12-28), no target was set: fps_arena 24 to 56 fps, racing 10 to 31 fps, voxel_sandbox 19-25 to 48-57 fps before and after the quality governor and the mobile shader defines, limited by GPU pixel work (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). iPhone 15 Pro, 2026-12-29: all three games 30 to about 60 fps after the late drawable became the iOS default; fps_arena was measured mostly on the dead screen.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Run: web in headless Chromium (desktop and phone emulation), Linux, Android arm64 APK builds. Also run on 2026-12-28: racing, fps_arena and voxel_sandbox in the iPhone simulator and on an Android phone (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). iPhone 15 Pro, 2026-12-29: touches in all three games; steering, smoothness, background and return in racing. Not run: Metal validation on the final build.",
+      "note": "Run: web in headless Chromium (desktop and phone emulation), Linux, Android arm64 APK builds. Also run on 2026-12-28: racing, fps_arena and voxel_sandbox in the iPhone simulator and on an Android phone (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). iPhone 15 Pro, 2026-12-29: all three games: touches, background and return, no Metal validation errors; steering and smoothness in racing.",
       "evidence": []
     },
     "dependencies": {
