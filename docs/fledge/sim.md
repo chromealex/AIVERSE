@@ -66,6 +66,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Which act or offer a machine chooses | `ai_choices.fdg` | the choices in `mechanics/AiSocialPolicy.h` |
 | MIMIC: motion from video, cleaning of a track, its lifting into space, feet that stand, poses of a body and fingers, faces, pictures for the network | `capture_track.fdg`, `capture_lift.fdg`, `capture_feet.fdg`, `capture_pose.fdg`, `capture_face.fdg`, `capture_picture.fdg` | the steps in `animation/capture/` |
 | Guided motion: the way of the root, targets for hands and feet, poses on the way to others, how far a clip misses | `motion_path.fdg`, `motion_director.fdg` | the plan and the frames of `animation/director/` |
+| Files of guided motion, of clips for editing, of tools that make motion, and of motion from video | `motion_file.fdg`, `motion_clip_file.fdg`, `capture_file.fdg` | the readers and writers in `animation/director/`, `animation/capture/` |
 | Changes of whole poses: a pose that takes over smoothly, bones moved by physics, a pose on another skeleton, where a root goes, marks of a clip, shares of work | `pose_change.fdg`, `pose_other.fdg`, `root_motion.fdg`, `work_shares.fdg` | the numbers of `animation/*.h` of that name |
 | Figures that move as others, feet on uneven ground, lips that talk, runs along walls | `figure_map.fdg`, `lipsync.fdg` (was a package in `libraries/fledge`), `traversal.fdg` | the numbers of `nemilib/animation/*Retarget.h`, `LipSync.h`, `animation/LocomotionPresentation.h`, `TraversalPresentation.h` |
 | Orbs of experience that fly to who collects them | `pickups.fdg` | the step in `mechanics/XpPickups.h` |
@@ -73,6 +74,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Vehicles: wheels with gears, tyres and springs, tracks, hovercraft, aircraft | `vehicle.fdg` | the steps in `VehicleControllers.h` |
 | SYNAPSE: the kernels of neural networks | `neural.fdg` | `NeuralOps.h`, `NeuralQuant.h` |
 | SYNAPSE: ONNX files and plans | `neural_model.fdg`, `neural_onnx.fdg`, `neural_plan.fdg` | `OnnxReader.cpp`, the planner of `NeuralSession.cpp` |
+| SYNAPSE: pictures for image networks, files of training examples | `neural_picture.fdg`, `neural_examples.fdg` | `NeuralImage.cpp`, `NeuralDataset.cpp` |
 | Streets: the net of roads, curved roads, drivers, ways on foot | `traffic.fdg` | `mechanics/Traffic.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
@@ -205,6 +207,11 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Body of about 10 zones: shot, blast, box around it | 10.3, 2.3, 0.69 us | 4.6, 2.2, 0.66 us |
 | Body: profile from a file, one ready layer, how a blow goes along a bone | 38.6 us, 1, 29 ns | 38.6 us, 34, 84 ns (the cost of a call) |
 | Lifts: 127 thousand orders and ticks | 11.5 ms | 16 ms: the way from C++ for each |
+| Motion from video, 600 frames, written, read | 11.6 ms, 3.6 ms | 9.5 ms, 2.2 ms |
+| Points of a network as joints, one frame | 0.02 us | 0.48 us: tune |
+| Picture of 512x512 made twice as large, compared | 28.2 ms, 0.62 ms | 16.0 ms, 0.34 ms |
+| 4000 training examples written, read | 0.68 ms, 0.07 ms | 0.67 ms, 0.61 ms: tune the reading |
+| File of a guided motion read, written | 1.9 us, 5.4 us | 2.8 us, 7.3 us: tune |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
@@ -248,6 +255,9 @@ https://github.com/chromealex/fledge/pull/86; the one in `generated/VERSION` is 
 
 - A whole number beyond 64 bits in the profile of a body (`AnatomyJsonReader`) is told with its place, as "value out of range"; the C++ said that
   the integer is out of range without a place.
+- Files of motion and of motion from video: numbers that are not finite are written as 0; the C++ wrote `nan`, which no reader took. A file of points that is
+  refused gives an empty track without a name of its kind. `readHandFrame` is gone, as nothing called it.
+- Pictures for networks and files of training examples of more than 2 GB are refused. The sizes in a PPM must be plain digits.
 - MIMIC: `smoothTrack(track, settings)` smooths all joints; `smoothJoint` is gone.
 
 ## Loops that become SIMD
