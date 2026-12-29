@@ -231,3 +231,8 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - Slower, to be tuned at the end: the check of a view of 8 parts (0.2 to 1.9 us; of 400 parts 166 to 183), a mesh with holes in front (1.1 to 2.1,
   180 to 212 us), numbers of the author's vertices (27 to 38 us for 100000, once for a mesh), weights of a face (0.08 to 0.11 us) and its shapes in a
   pose (0.02 to 0.05 us).
+- What people do in a tick of a match (`match_people.fdg`: shots, harm, actions, blades, thrown things, plain bots, rounds, the end) works in the
+  components of the ECS themselves; `engine/actor/ActorPeople.cpp` lends the columns and answers for the world of boxes, bags, gear and events. Whole
+  random matches of six kinds are the same to the bit; `tests/fledge/match_people.cpp` keeps digests of the C++.
+- Slower, to be tuned at the end: a tick of 40 people by 0 to 20 % (95 to 106 us plain, 122 to 144 us with a bomb, 106 to 105 us with blades), 300 ticks
+  of 100 clients 246 to 317 ms. The columns are lent anew three times in a tick, and every sweep through the boxes is a question to C++.

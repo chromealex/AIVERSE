@@ -15,15 +15,6 @@ namespace nemi::actor {
 namespace {
 constexpr auto skin=Real::fromRatio(1,1000);
 }
-void ActorHost::hitGrid(Simulation& sim,uint8_t source,Entity target,int32_t amount,int weapon) {
-    const auto* body=std::as_const(sim.world()).tryGetConst<GridBody>(target);
-    if(!body||amount<=0||!source||source>characterCount(sim))return;
-    auto attacker=character(sim,source);
-    if(!body->hostileTo(attacker.team)&&!(config_.friendlyFire&&body->team))return;
-    ++attacker.hits;
-    sim.world().resource<GridHits>()->queue.push_back({target,source,amount,weapon>=0?gridDamageTypes_.at(size_t(weapon)):kNoDamageType});
-}
-
 // Before anything of the tick reads the collision world. It is derived from the bodies alone, so a loaded or rolled
 // back match gets the same boxes.
 void ActorHost::syncGridColliders(Simulation& sim) {

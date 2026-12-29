@@ -3,9 +3,11 @@ use people_studio
 use people_walk
 use face_routes
 use face_shapes
+use match_people
 use model_draft
 use morph_bounds
 use pose
+use real
 use sculpt_draw
 use sculpt_sent
 use vectors
@@ -187,3 +189,11 @@ use vectors
 @export(nemi_fdg_bust_time) fn bust_time(key: int) -> f32 = face_routes.key_time(key)
 @export(nemi_fdg_bust_look_around) fn bust_look_around(rest: vec4, seed: u64, out: [f32]) { face_routes.look_around(rest, seed, out) }
 @export(nemi_fdg_bust_breathe) fn bust_breathe(rest: vec3, grows: bool, amount: f32, out: [f32]) { face_routes.breathe(rest, grows, amount, out) }
+
+// One part of the tick of a match of people (match_people.fdg says what the rows hold), for both numbers of the simulation.
+@export(nemi_fdg_match_people) fn match_people_run(what, one, two, three: int, tick: long, c: [long], r: [real.Fix], guns: [long], gun, ladders, sites, spawns: [real.Fix], bots: [u8], at, id4: [int], id1: [u8], body: [real.Fix], body4: [int], body1: [u8], health: [int], health1: [u8], arms: [real.Fix], arms4: [int], arms1: [u8], money: [int], keys: [real.Fix], keys4: [int], keys1: [u8], act: [real.Fix], act4: [int], act1: [u8], blade: [real.Fix], blade4: [int], blade1: [u8], cars: [int], car: [real.Fix], car4: [int], car1: [u8], unit: [real.Fix], unit1: [u8], units: [int], round: [real.Fix], round4: [int], round1: [u8], state: [int], hurt_by, hurt_with: [u8], fly: [real.Fix], fly4: [int], fly1: [u8], past: [real.Fix], past4: [int], q: [real.Fix], w: [long], ask: fn(int, int, int) -> bool) -> bool {
+	return match_people.run(match_people.Match { tick, c, r, guns, gun, ladders, sites, spawns, bots, at, id4, id1, body, body4, body1, health, health1, arms, arms4, arms1, money, keys, keys4, keys1, act, act4, act1, blade, blade4, blade1, cars, car, car4, car1, unit, unit1, units, round, round4, round1, state, hurt_by, hurt_with, fly, fly4, fly1, past, past4, q, w, ask, part: r[0] }, what, one, two, three)
+}
+@export(nemi_fdg_match_people_float) fn match_people_run_float(what, one, two, three: int, tick: long, c: [long], r: [real.Float], guns: [long], gun, ladders, sites, spawns: [real.Float], bots: [u8], at, id4: [int], id1: [u8], body: [real.Float], body4: [int], body1: [u8], health: [int], health1: [u8], arms: [real.Float], arms4: [int], arms1: [u8], money: [int], keys: [real.Float], keys4: [int], keys1: [u8], act: [real.Float], act4: [int], act1: [u8], blade: [real.Float], blade4: [int], blade1: [u8], cars: [int], car: [real.Float], car4: [int], car1: [u8], unit: [real.Float], unit1: [u8], units: [int], round: [real.Float], round4: [int], round1: [u8], state: [int], hurt_by, hurt_with: [u8], fly: [real.Float], fly4: [int], fly1: [u8], past: [real.Float], past4: [int], q: [real.Float], w: [long], ask: fn(int, int, int) -> bool) -> bool {
+	return match_people.run(match_people.Match { tick, c, r, guns, gun, ladders, sites, spawns, bots, at, id4, id1, body, body4, body1, health, health1, arms, arms4, arms1, money, keys, keys4, keys1, act, act4, act1, blade, blade4, blade1, cars, car, car4, car1, unit, unit1, units, round, round4, round1, state, hurt_by, hurt_with, fly, fly4, fly1, past, past4, q, w, ask, part: r[0] }, what, one, two, three)
+}
