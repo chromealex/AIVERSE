@@ -4,6 +4,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| Hybrid lighting and signed distance field buffer layouts | `engine/compute/shaders/field_trace.fdg`, `engine/compute/shaders/mixed_rays.fdg` | [Six unused C++ declarations](../agent-handoffs/fledge-render-hybrid-layouts.md) |
 | Wind on crowns near the camera, on distant cards and in a sampled wind field | [`crown_wind.fdg`](../../engine/render/shaders/crown_wind.fdg) | Restore the three graph calls in `TerraWeaveVertexWind.h` and verify [their emitted shaders](../agent-handoffs/fledge-render-crown-graphs.md) |
 | Textures in blocks (ETC2, EAC, BC1 to BC5, BC7) and their files: KTX2, DDS, BLP with its JPEG | `texture_blocks.fdg`, `texture_files.fdg`, `texture_blp.fdg` | `engine/render/TextureCodec.cpp`, `ImageDds.cpp`, `ImageBlp.cpp` |
 | Pictures packed in BC1, BC3, BC4 and BC5, smaller levels, DDS files of them | `texture_pack.fdg` | the code in `engine/render/TextureBcEncode.h` |
@@ -1367,7 +1368,6 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/LumaWeaveHybridFusedDispatch.h`: `mixed_rays.fdg`
 - `engine/render/LumaWeaveHybridHost.h`: `luma_host.fdg`
 - `engine/render/LumaWeaveHybridLightingDispatch.h`: `mixed_rays.fdg`
-- `engine/render/LumaWeaveHybridLightingResolver.h`: `mixed_rays.fdg`
 - `engine/render/LumaWeaveHybridNativeAoFrame.h`: `mixed_rays.fdg`
 - `engine/render/LumaWeaveHybridNativeBatch.h`: `mixed_rays.fdg`
 - `engine/render/LumaWeaveHybridNativeRuntime.h`: `mixed_rays.fdg`
@@ -1379,8 +1379,6 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/LumaWeaveHybridSdfBvhController.h`: `distance_tree.fdg`
 - `engine/render/LumaWeaveHybridSdfBvhUpload.h`: `distance_tree.fdg`
 - `engine/render/LumaWeaveHybridSdfGpuGenerate.h`: `distance_tree.fdg`
-- `engine/render/LumaWeaveHybridSdfGpuVolumeTrace.h`: `distance_tree.fdg`
-- `engine/render/LumaWeaveHybridSdfLightingResolve.h`: `distance_tree.fdg`
 - `engine/render/LumaWeaveHybridSdfTriangle.h`: `distance_tree.fdg`
 - `engine/render/LumaWeaveHybridStreamingDepth.h`: `mixed_screen.fdg`
 - `engine/render/LumaWeaveHybridTraceFrame.h`: `mixed_rays.fdg`

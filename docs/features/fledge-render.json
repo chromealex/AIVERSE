@@ -3,6 +3,11 @@
   "id": "fledge-render",
   "owner": "render",
   "changed_paths": [
+    "docs/agent-handoffs/fledge-render-hybrid-layouts.md",
+    "engine/render/LumaWeaveHybridLightingResolver.h",
+    "tests/fledge/kernels/hybrid_layouts.fdg",
+    "tests/fledge/kernels/recorded/hybrid_layouts.txt",
+    "tests/render/luma_hybrid_layouts.py",
     "docs/agent-handoffs/fledge-render-crown-graphs.md",
     "tests/render/crown_graphs.py",
     ".github/workflows/bim-static-physics.yml",
