@@ -1,6 +1,7 @@
 // How a coarse face lies on the fine one, and parts of a skinned mesh that get vertices of their own. In Fledge: engine/fledge/lod_map.fdg.
 #include "SkinLodSeamRemap.h"
 #include "engine/fledge/Call.h"
+#include "engine/fledge/JsonOut.h"
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
@@ -41,16 +42,17 @@ void MorphLodMapping::validate() const {
 }
 Json MorphLodMapping::toJson() const {
     const ThreadMemory memory;
-    fl_str out{};
+    fl_arr_int out{};
     done(nemi_fdg_lod_write(sourceVertices, sourceTriangles, given(sourceFingerprint), items(std::span(samples)), view(targetVertexIds), &out));
-    return Json::parse(text(out));
+    return fledge::jsonFrom(out);
 }
 MorphLodMapping MorphLodMapping::fromJson(const Json& root) {
-    const std::string from = root.dump(-1);
+    JsonRows doc;
+    doc.add(root);
     std::string mark;
     const ThreadMemory memory;
     fl_arr_int row{};
-    done(nemi_fdg_lod_read(given(from), {[](void* user, fl_str m) { *static_cast<std::string*>(user) = text(m); }, &mark}, &row));
+    done(nemi_fdg_lod_read(items(std::span(reinterpret_cast<const std::uint8_t*>(doc.texts.data()), doc.texts.size())), items(std::span(doc.rows)), {[](void* user, fl_str m) { *static_cast<std::string*>(user) = text(m); }, &mark}, &row));
     return mapping(row, mark);
 }
 MorphLodMapping SkinLodSeamRemap::expandTarget(const MorphLodMapping& original, const std::vector<SkinSeamSplit::Clone>& clones, std::size_t targetMesh) {
