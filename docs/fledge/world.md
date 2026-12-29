@@ -10,6 +10,8 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 
 [CIRCUIT map components](../agent-handoffs/fledge-world-process-circuit.md) apply switch inputs, route power, evaluate delayed logic and sample device outputs in the match.
 
+[FRACTURE planetary foundations](../agent-handoffs/fledge-world-process-foundation.md) check recorded contact positions against terrain edits and feed lost anchors to the existing support graph. Structural poses remain under host control.
+
 [FRACTURE map components](../agent-handoffs/fledge-world-process-fracture.md) connect placed members and bonds to the match support graph and its persistent collapse records.
 
 [Courtyard rules](../agent-handoffs/fledge-world-courtyard-rules.md) schedule the guard house upgrade and let its player restart it.
