@@ -425,13 +425,13 @@ fn _borrowed(s: StrataSource) -> drawn_model.Model {
 	return drawn_model.Model {
 		id: m.id, path: m.path+"#strata-portable", nodes: m.nodes, order: m.order, rest: m.rest, meshes, looks: m.looks, skins: [], rules: [], sight: none,
 		pictures: m.pictures, low: m.low, high: m.high, least_pixels: m.least_pixels, own_shadow_detail: m.own_shadow_detail, in_clusters: false, alias: true,
-		vertices, indices: s.buffer, shapes: 0, pool: s.strip!=none&&m.pool, base_vertex: s.with_vertices ? u32(0) : m.base_vertex, first_index: u32(s.first),
-		index_bytes: 0, baked_skin: 0, baked_rate: 0.0, baked: [], has_baked: false, shape_change: m.shape_change, look_change: m.look_change
+		vertices, indices: s.buffer, shapes: 0, page: s.strip!=none ? m.page : 0, base_vertex: s.with_vertices ? u32(0) : m.base_vertex, first_index: u32(s.first),
+		index_bytes: 0, baked_skin: 0, baked_rate: 0.0, baked: [], has_baked: false, clips: 0, shapes_wide: 0, shape_change: m.shape_change, look_change: m.look_change
 	}
 }
 
 fn _no_part() -> drawn_model.Part {
-	return drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: vec3(0.0), high: vec3(0.0), shapes: 0,
+	return drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: vec3(0.0), high: vec3(0.0), shapes: 0, first_shape: 0,
 		has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
 }
 
@@ -468,7 +468,7 @@ fn _run(s: StrataSource, i, k: int, rows: [int], boxes: [f32]) -> drawn_model.Pa
 	return drawn_model.Part {
 		first: u32(rows[at]), count: u32(rows[at+1]), first_vertex: s.with_vertices ? u32(rows[at+6]) : like.first_vertex,
 		vertices: s.with_vertices ? u32(rows[at+7]) : like.vertices, material: like.material, joints: [], looks: [], low: vec3(boxes[b], boxes[b+1], boxes[b+2]),
-		high: vec3(boxes[b+3], boxes[b+4], boxes[b+5]), shapes: 0, has_page: like.has_page, in_shadow_batch: false,
+		high: vec3(boxes[b+3], boxes[b+4], boxes[b+5]), shapes: 0, first_shape: 0, has_page: like.has_page, in_shadow_batch: false,
 		groups: grouped ? drawn_model.Groups { table: s.tables[i], first: rows[at+4], count: rows[at+5] } : drawn_model.no_groups()
 	}
 }
@@ -580,7 +580,7 @@ fn _gather(g: gpu.Gpu, s: StrataSource, w: _Work, c: StrataGathered, exact: bool
 	}
 	o.indices = c.buffer
 	o.first_index = 0
-	o.pool = false
+	o.page = 0
 	return true
 }
 

@@ -5,6 +5,7 @@ use game/components
 use game/driving
 use game/encounter_pacing
 use game/game
+use game/host_systems
 use game/num
 use game/object_deformation
 use game/pairs
@@ -37,6 +38,20 @@ fn poses(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.component(r,
 fn campaign_fights(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.component(r, g.living, g.campaign_fight, "game.campaign_fight", 1, (a, x) => _fight(a, x)) }
 fn wave_pacing(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.resource(r, "game.encounter.wave-pacing", 1, () => g.wave_pacing_state, x => _set_pacing(g, x), () => _no_rests(), (a, x) => _pacing(a, x)) }
 fn planet_seas(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.component(r, g.living, g.planet_sea_volume_component, "nereid.planet_sea_volume", 1, (a, x) => _sea(a, x)) }
+
+// Who stands for a character on the grid, and the grid as the characters meet it.
+fn characters(r: persistent_ecs.Registry, g: game.Game) {
+	persistent_ecs.component(r, g.living, g.character_unit, "game.characterUnit", 1, (a, x) => components.CharacterUnit { slot: archive.small(a, x.slot, 1) })
+	persistent_ecs.component(r, g.living, g.grid_body, "game.gridBody", 1, (a, x) => _grid_body(a, x))
+}
+
+fn _grid_body(a: archive.Archive, x: host_systems.GridBody) -> host_systems.GridBody {
+	let team = archive.small(a, x.team, 1)
+	let structure = archive.flag(a, x.structure)
+	let radius = archive.number(a, x.radius)
+	let min_ = archive.point(a, x.min_)
+	return host_systems.GridBody { team, structure, radius, min_, max_: archive.point(a, x.max_) }
+}
 
 fn _set_ledger(g: game.Game, x: service_state.ServiceLedger?) { g.service_ledger = x }
 fn _set_pacing(g: game.Game, x: encounter_pacing.WavePacingState?) { g.wave_pacing_state = x }

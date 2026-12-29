@@ -122,7 +122,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
-| An editor with no window (`core/Workspace`, answers of `core/FledgeOps.cpp` and `core/MapOps.cpp` about files and maps) | `workspace.fdg`, `file_host.fdg`, `map_host.fdg`, `headless.fdg`, `op_groups.fdg` | Moved but for the answers in the handoff, waits for the switch |
+| An editor with no window (`core/Workspace`, answers of `core/FledgeOps.cpp`, `core/MapOps.cpp` and `core/GameDocuments.cpp`) | `workspace.fdg`, `file_host.fdg`, `map_host.fdg`, `game_host.fdg`, `loaded_rules.fdg`, `headless.fdg`, `op_groups.fdg` | Moved but for the answers in the handoff, waits for the switch |
 | Files of a map (`load`, `save` of `core/MapDoc.cpp`, the rest of `core/MapHistoryPersistence.cpp`) | `map_files.fdg`, `safe_files.fdg` | Moved but for the lock and `fs.sync`, waits for the switch |
 | An open project and its history (`core/ProjectHistory.h`, `ProjectHistoryPersistence.cpp`, `Project` of `core/Workspace.cpp`) | `open_project.fdg`, `project_history.fdg` | Moved, waits for the switch: no C++ calls it |
 | History of a map between two runs (`core/MapHistoryPersistence.cpp`) | `map_history.fdg` | Moved, waits for the switch: no C++ calls it |
@@ -237,6 +237,14 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `engine/toolkit/BuildingStreamPolicy.h`: `building_shop.fdg`
 - `engine/toolkit/BuildingRouteExecutor.h`: `building_walk.fdg`
 - `engine/toolkit/fledge/BuildingWays.cpp`: `building_walk.fdg`
+- `engine/toolkit/BuildingCirculationRuntime.h`: `building_cabins.fdg`, `building_lift.fdg`, `building_route.fdg`
+- `engine/toolkit/BuildingStructureGraph.h`: `house_kit.fdg`, `house_rooms.fdg`, `house_report.fdg` (names)
+- `engine/toolkit/BuildingFeatureGenerator.h`: `house_feature.fdg`, `house_report.fdg`, `recipe_file.fdg`
+- `engine/toolkit/BuildingGen.h`: `box_house.fdg`
+- `engine/toolkit/BuildingStructure.h`: `house_kit.fdg` and the other `house_*.fdg`
+- `engine/toolkit/BuildingStyle.h`: `house_kit.fdg`, `house_mesh.fdg`, `style_file.fdg`
+- `engine/toolkit/BuildingSurfacePattern.h`: `house_surface.fdg`, `house_sign.fdg`
+- `engine/toolkit/BridgeGenerator.h`: `house_bridge.fdg`
 - `apps/studio-native/StudioNavigationProfile.h`: `camera_devices.fdg`
 - `apps/studio-native/StudioNavigationDeviceInput.h`: `camera_devices.fdg`
 - `apps/studio-native/StudioPreviewInput.h`: `preview_hands.fdg`
@@ -257,6 +265,30 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `apps/studio-native/StudioMarkupFreshRecheck.h`: `markup_reviews.fdg`
 - `apps/studio-native/StudioMarkupObjectTransaction.h`: `markup_object_change.fdg`
 - `apps/studio-native/StudioMarkupObjectOutcome.h`: `markup_object_change.fdg`
+- `apps/studio-native/StudioPreviewSessions.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewWebOwners.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewPackageScopes.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewDelivery.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioPreviewReadback.h`: `preview_rooms.fdg`
+- `apps/studio-native/StudioSpectraIdentity.h`: `preview_rooms.fdg` (`next_id`)
+- `apps/studio-native/StudioFramePolicy.h`: `studio_host.fdg`
+- `apps/studio-native/StudioProjectAssetPath.h`: `studio_host.fdg`
+- `apps/studio-native/StudioProjectDirectory.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSpectraPackageImport.h`: `studio_host.fdg`
+- `apps/studio-native/StudioViewportLayout.h`: `studio_host.fdg`
+- `apps/studio-native/StudioMapAreaBounds.h`: `studio_host.fdg`
+- `apps/studio-native/StudioDeviceMask.h`: `studio_host.fdg`
+- `apps/studio-native/StudioBackgroundPointer.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSceneCaptureGeneration.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSpectraTransferLease.h`: `studio_host.fdg`
+- `apps/studio-native/StudioPluginOpCalls.h`: `studio_host.fdg`
+- `apps/studio-native/StudioSpectraErrorReport.h`: `studio_host.fdg`
+- `apps/studio-native/StudioAssetUsage.h`: `project_lists.fdg`
+- `apps/studio-native/StudioContentDirectory.h`: `project_lists.fdg`
+- `apps/studio-native/StudioPreviewAssetVersions.h`: `project_lists.fdg`
+- `apps/studio-native/StudioPreviewAssetAudit.h`: `project_lists.fdg`
+- `apps/studio-native/StudioPlaceGroup.h`: `place_group.fdg`
+- `apps/studio-native/StudioWizardDictation.h`: `field_dictation.fdg`
 
 `apps/editor/core/MapDoc.cpp` is `map_doc.fdg`, `map_edits.fdg` and `map_issues.fdg` but for that match.
 

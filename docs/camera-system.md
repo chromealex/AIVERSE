@@ -222,7 +222,7 @@ For per-camera PostFX, retain a distinct `PostProcess` instance per Entity and c
 - Capture output should support environment-dependent clear/load/store, MSAA resolve, high-DPI size, orientation and backend Y-flip rules.
 
 ## 6. External libraries
-- **None required for the P0 camera core**: use existing `Math3D`, `Renderer3D`, `gfx`, `PostFx`, `ImGui`, C++20.
+- **None required for the P0 camera core**: use existing `Math3D`, `Renderer3D`, `gfx`, `PostFx`, C++20.
 - **OpenXR SDK (optional P2)** for XR runtimes; never make it mandatory for non-XR builds.
 - **TinyEXR (optional P2)** for saving linear HDR image captures when no existing format writer suffices.
 - **FFmpeg (optional external tooling)** for video export, not embedded in render graph nor required in runtime.

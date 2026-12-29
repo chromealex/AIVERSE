@@ -1,0 +1,83 @@
+// A match as it is before anything of the rules or the map is in it: seats for the players and the state every match has.
+use game/colliders
+use game/command
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/map_grid
+use game/mech
+use game/modes_data
+use game/num
+use game/pools
+use game/routes
+use game/sides
+use game/simulation
+use game/triggers
+use game/vec
+use game_data as data
+
+fn _mech() -> mech.MechState = mech.MechState {
+	prices: [], ground_items: [], cycle_phase: [], next_group: 1, objectives: [], dialogs: [], next_mission: "", mission_result: 0, cover: [], bounties: [],
+	round_phase: 0, round_index: 0, phase_end: 0, round_snapshot: [], group_speed: [], belt_res: [], belt_amt: [], belt_prog: [], belt_plan: [],
+	turn_player: 0, turn_index: 0, turn_start: 0
+}
+
+fn _modes() -> modes_data.ModesState {
+	let one = num.one()
+	return modes_data.ModesState {
+		real_time: num.zero(), speed: one, time_speed: one, sd_speed: one, time_left: num.zero(), time_index: -1, sd_phase: 0, sd_counter: false, sd_rule_set: -1,
+		points: [], koh_score: [], koh_alarmed: []
+	}
+}
+
+fn _victory() -> game_data.VictoryRules = game_data.VictoryRules {
+	mode: game_data.VictoryMode.NoStructures, tickets: num.of(500), ticket_drain: num.one(), survive_seconds: num.of(600), key_loses: true, share: num.ratio(9, 10)
+}
+
+fn _routes() -> routes.RouteState = routes.RouteState {
+	active: false, ends: [], lane_route: [], lane_scale: [], lane_flying: [], route_open: [], walks: {}, groups: [], signature: 0, screen_center: vec.new_v3()
+}
+
+fn state() -> game_state.GameState = game_state.GameState {
+	mech: _mech(), mech_active: false, grid: map_grid.new_map_grid(), hash_: map_grid.SpatialHash { cell: 4, w: 0, h: 0, buckets: [], used: [], surf: none },
+	colliders: colliders.StaticColliders { items: [], max_r: num.zero(), w: 0, h: 0, head: [], next: [] }, roads_only: false, fog_mode: 0, vision_base: [], vision_occ: [], vision_token: 0,
+	regions: [], victory: _victory(), tickets: [], wave_players: [], waves: [], fields_dirty: true, next_wave_tick: 0, score: [], winner_team: -1, territory_total: 0,
+	territory_dirty: true, rooms_dirty: true, next_group_id: 1, path_seq: 0, routes: _routes(), modes: _modes()
+}
+
+// What systems of every match find: empty, but there.
+fn resources(g: game.Game) {
+	g.state = state()
+	g.settler_roads = game_state.new_settler_roads()
+	g.lane_network = game_state.new_lane_network()
+	g.planet_surface_state = game_state.new_planet_surface_state()
+	g.dungeon_rooms = game_state.new_dungeon_rooms()
+	g.resurface_queue = game_state.new_resurface_queue()
+	g.trigger_state = triggers.new_trigger_state()
+}
+
+fn _controller(name: str, slot: int) -> command.SeatController {
+	let usual = slot==1 ? command.SeatController.Human : command.SeatController.Computer
+	return name=="" ? usual : name=="human" ? command.SeatController.Human : name=="computer" ? command.SeatController.Computer : command.SeatController.Empty
+}
+
+fn _whole(x: data.Node, other: int) -> int = x.kind==data.NUMBER&&is_f64(x.text) ? int(f64(x.text)) : other
+
+// The players of the map, each an entity.
+fn seats(g: game.Game, players: data.Node) {
+	let roster = [pools.nobody()]
+	let count = players.kind==data.LIST ? len(players.items) : 0
+	for i in 0..count {
+		let own = players.items[i]
+		let e = game.create(g)
+		let who = data.member(own, "controller")
+		pools.put(g.player_info, e, simulation.PlayerInfo {
+			slot: i+1, name: data.text_in(own, "name", $"Player {i+1}"), team: _whole(data.member(own, "team"), i+1)&255, alive: true,
+			controller: _controller(who.kind==data.TEXT ? (who.text=="" ? "nobody" : who.text) : "", i+1)
+		})
+		push(roster, e)
+	}
+	g.side_roster = sides.Roster { by_slot: roster }
+	g.player_roster = simulation.PlayerRoster { by_slot: roster[1..] }
+}

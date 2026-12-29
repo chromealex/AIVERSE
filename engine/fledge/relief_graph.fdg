@@ -160,7 +160,7 @@ fn compile(g: Places, steps: [ReliefStep]) -> ReliefGraph! {
 		}
 		let q = known.properties[i]
 		let kind = patterns.kind_of(g.names[i])
-		var s = ReliefStep { pattern: _no_pattern(), low: 0.0, more: 0.0, a: from[0], b: from[1], c: from[2], op: Pattern }
+		var s = _step(Pattern, from[0], from[1], from[2])
 		if kind>=0 {
 			found += 1
 			if found>MOST_PATTERNS { fail("MACRO ray morphology budget exceeded") }
@@ -185,6 +185,11 @@ fn compile(g: Places, steps: [ReliefStep]) -> ReliefGraph! {
 	r.stays = field(r, steps, vec2(0.0), vec2(0.0), 3.4028235e38, _room()).x>0.5
 	return r
 }
+
+fn _step(op: ReliefOp, a, b, c: int) -> ReliefStep = ReliefStep { pattern: _no_pattern(), low: 0.0, more: 0.0, a, b, c, op }
+
+// For `compile`.
+fn room_for_steps() -> [ReliefStep] = array(MOST_STEPS, _step(Pattern, 0, 0, 0))
 
 fn _room() -> [vec2] = array(MOST_STEPS, vec2(0.0))
 

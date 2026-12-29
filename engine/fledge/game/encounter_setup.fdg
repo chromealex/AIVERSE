@@ -1,0 +1,52 @@
+// Rules "encounters" at the start of a match: bosses, mobs and whose units are monsters.
+use game/ability_data
+use game/boss_schedule
+use game/encounter_pacing
+use game/encounters
+use game/encounters_reader
+use game/game_data
+use game/match_start as start
+use game/num
+use game/pairs
+use game/rule_book as book
+use rules_doc
+
+const _SIDES = 256 // every number of a player
+
+const _MOST_PLAYERS = 255
+
+// What a status does to one who has it, as bosses and mobs see it.
+fn _status_kind(d: ability_data.StatusDef) -> encounters.EncStatusKind {
+	if d.flags&ability_data.ST_STUN!=0 { return encounters.EncStatusKind.Stun }
+	if d.flags&ability_data.ST_ROOT!=0 { return encounters.EncStatusKind.Root }
+	if d.tick_amount>num.zero() { return encounters.EncStatusKind.Burn }
+	if any(d.mods, m => m.stat==game_data.Stat.Speed&&(m.mul<num.one()||m.add<num.zero())) { return encounters.EncStatusKind.Slow }
+	return encounters.EncStatusKind.Other
+}
+
+fn _no_schedule() -> boss_schedule.ScheduleState {
+	return boss_schedule.ScheduleState {
+		next: 0, last_tick: 0, selected: [], requests: [], rotation: boss_schedule.BossRotation { seen_mask: 0, last: 0 }, initialized: false
+	}
+}
+
+fn setup(s: start.Start) -> ! {
+	let g = s.g
+	let rules_ = encounters_reader.read(s.r, start.rule(s, "encounters"))?
+	if !rules_.enabled {
+		g.encounter_config = none
+		g.encounter_store = none
+		g.encounter_casts = none
+		g.enc_preferred = none
+		return
+	}
+	if pairs.the(g.state).grid.surf!=none { fail("encounters: planet maps are not supported (flat maps only)") }
+	let seats = book.items(s.r, s.map_, "players")
+	let monsters: [u8] = []
+	for p in 0..min(len(seats), _MOST_PLAYERS) { if book.flag(s.r, seats[p], "monsters", false) { push(monsters, p+1) } }
+	g.encounter_config = encounters.EncounterConfig { rules: rules_, monsters, status_kinds: map(start.rules_of(s).statuses, d => _status_kind(d)) }
+	g.enc_preferred = encounters.EncPreferred { list: [] }
+	g.encounter_store = encounters.EncounterStore { next_cast: 1, schedule: _no_schedule() }
+	g.encounter_casts = encounters.EncounterCasts { order: [] }
+	if rules_.max_wave_rest_ticks!=0 { g.wave_pacing_state = encounter_pacing.WavePacingState { max_rest_ticks: rules_.max_wave_rest_ticks, rests: map(range(0, _SIDES), _ => encounter_pacing.WaveRestWindow { start: 0, until: 0 }) } }
+}

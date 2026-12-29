@@ -1,0 +1,383 @@
+// The same random runs of wreck.fdg, wreck_shards.fdg, wreck_view.fdg, wreck_links.fdg and wreck_gpu.fdg as a program in C++ made with the old headers of
+// engine/destruction; its sums stand in the tests.
+use archive
+use capture_trial as trial
+use ecs
+use ecs_world
+use encoding
+use gpu
+use gpu_kernels
+use json_tree as tree
+use nature_parts
+use nature_touch
+use real
+use rubble
+use shatter
+use shatter_world as world
+use space
+use splinters
+use structures
+use wreck
+use wreck_gpu
+use wreck_links as links
+use wreck_shards as shards
+use wreck_view as show
+
+fn _wide(d: trial.Dice, v: long) {
+	trial.add(d, v)
+	trial.add(d, v>>32)
+}
+fn _real[T: real.Real](d: trial.Dice, v: T) { _wide(d, real.bits(v)) }
+fn _f64(d: trial.Dice, v: f64) { _wide(d, unchecked(long(encoding.f64_bits(v)))) }
+fn _yes(d: trial.Dice, v: bool) { trial.add(d, v ? 1 : 0) }
+fn _who(d: trial.Dice, e: ecs.Entity) {
+	trial.add(d, e.index)
+	trial.add(d, e.gen)
+}
+
+fn _random[T: real.Real](d: trial.Dice, zero: T) -> wreck.Wreck[T] {
+	let wide = 1+trial.pick(d, 3)
+	let high = 1+trial.pick(d, 4)
+	let deep = 1+trial.pick(d, 2)
+	let lift = trial.pick(d, 9)-2
+	let size = 1+trial.pick(d, 5)
+	let w: wreck.Wreck[T] = wreck.Wreck {
+		id: $"thing{trial.pick(d, 99)}", model: "", inside: "", material: trial.pick(d, 5), parts: [], ties: [], splits: false, plan: world.usual_splitting(zero)
+	}
+	if trial.pick(d, 2)==0 { w.model = "models/a\"b.glb" }
+	if trial.pick(d, 2)==0 { w.inside = "stone" }
+	let strong = 1+trial.pick(d, 900)
+	for y in 0..high {
+		for z in 0..deep {
+			for x in 0..wide {
+				let health = 1+trial.pick(d, 200)
+				let armor = trial.pick(d, 4)==0 ? 5 : 0
+				let anchored = y==0&&trial.pick(d, 5)>0
+				let mass = 1+trial.pick(d, 60)
+				let low = space.Three { x: real.ratio(zero, long(x*size), 2), y: real.ratio(zero, long(y*size+lift), 2), z: real.ratio(zero, long(z*size), 2) }
+				let up = space.Three { x: real.ratio(zero, long(x*size+size), 2), y: real.ratio(zero, long(y*size+size+lift), 2), z: real.ratio(zero, long(z*size+size), 2) }
+				push(w.parts, wreck.Part { id: $"p{x}.{y}.{z}", node: x==1 ? "node" : "", parent: -1, chunk: world.Chunk { parent: ecs.nobody(), health, armor, anchored, low, high: up, mass } })
+			}
+		}
+	}
+	let many = len(w.parts)
+	for i in 0..many {
+		if i%wide!=0 { push(w.ties, wreck.Tie { a: i-1, b: i, strength: 1+trial.pick(d, strong) }) }
+		if i>=wide*deep { push(w.ties, wreck.Tie { a: i, b: i-wide*deep, strength: 1+trial.pick(d, strong) }) }
+		if trial.pick(d, 4)!=0 { continue }
+		// two halves
+		let c = w.parts[i].chunk
+		let middle = (c.low.x+c.high.x)*real.ratio(zero, 1, 2)
+		let first = len(w.parts)
+		for k in 0..2 {
+			let low = space.Three { x: k==0 ? c.low.x : middle, y: c.low.y, z: c.low.z }
+			let up = space.Three { x: k==0 ? middle : c.high.x, y: c.high.y, z: c.high.z }
+			let health = 1+trial.pick(d, 60)
+			push(w.parts, wreck.Part { id: $"p{i}half{k}", node: "", parent: i, chunk: world.Chunk { parent: ecs.nobody(), health, armor: 0, anchored: c.anchored&&k==0, low, high: up, mass: 1 } })
+		}
+		push(w.ties, wreck.Tie { a: first, b: first+1, strength: 40 })
+	}
+	if trial.pick(d, 3)!=0 {
+		w.splits = true
+		w.plan.pieces = 2+trial.pick(d, 9)
+		w.plan.grid = 4+trial.pick(d, 9)
+		w.plan.deepest = 1+trial.pick(d, 3)
+		w.plan.least = real.bits(real.ratio(zero, long(trial.pick(d, 5)), 8))
+		w.plan.per_face = 1+trial.pick(d, 9)
+	}
+	return w
+}
+
+fn _settings() -> [str] = [
+	"", "{\"loadPaths\":false}", "{\"sharedLoad\":true,\"bendingLoad\":true}", "{\"debris\":{\"brittle\":true,\"scatter\":1.5,\"tumble\":300,\"topple\":40}}",
+	"{\"debris\":{\"splitOnDetach\":true,\"splitOnImpact\":2,\"maxBodies\":40,\"lifetime\":15}}", "{\"debris\":{\"scatter\":65}}", "{\"what\":1}", "[1]", "{\"debris\":{\"maxBodies\":0}}"
+]
+
+fn _without_sum(t: tree.Tree) -> str = tree.write(tree.without(t, "checksum"))
+
+// Files: written, damaged, read, looked at and tried out.
+fn files[T: real.Real](d: trial.Dice, zero: T) {
+	let w = _random(d, zero)
+	let text = wreck.write(w, zero)
+	trial.add_text(d, text)
+	let bytes: [u8] = []
+	for c in text { push(bytes, c) }
+	if trial.pick(d, 2)==0 {
+		let letters = "0-,x\"{ 9e}:[1"
+		let at = trial.pick(d, len(bytes))
+		bytes[at] = int(letters[trial.pick(d, len(letters))])
+	}
+	if let again = wreck.read(str(bytes), zero) {
+		trial.add_text(d, wreck.write(again, zero))
+		trial.add_text(d, tree.write(wreck.look(again)))
+		_wide(d, unchecked(long(wreck.key_of(again.id))))
+		let shots: [wreck.Shot[T]] = []
+		for _ in 0..trial.pick(d, 4) {
+			let kind = trial.pick(d, 5)
+			let who = trial.pick(d, len(again.parts))
+			let amount = trial.pick(d, 30)==0 ? 0 : 1+trial.pick(d, 400)
+			let at = _point(d, zero)
+			let radius = real.ratio(zero, long(1+trial.pick(d, 20)), 4)
+			push(shots, wreck.Shot { chunk: kind>1 ? again.parts[who].id : kind==1&&amount%7==0 ? "nobody" : "", at, radius, amount })
+		}
+		let ticks = trial.pick(d, 40)
+		let hidden = trial.pick(d, 5)==0
+		let how = trial.pick(d, len(_settings()))
+		if let told = wreck.trial(again, shots, ticks, hidden, _settings()[how], zero) { trial.add_text(d, _without_sum(told)) } else e { trial.add_text(d, e) }
+	} else e { trial.add_text(d, e) }
+}
+
+fn _point[T: real.Real](d: trial.Dice, zero: T) -> space.Three[T] {
+	let x = trial.pick(d, 60)-10
+	let y = trial.pick(d, 60)-10
+	let z = trial.pick(d, 40)-10
+	return space.Three { x: real.ratio(zero, long(x), 8), y: real.ratio(zero, long(y), 8), z: real.ratio(zero, long(z), 8) }
+}
+
+fn _tell_view[T: real.Real](d: trial.Dice, v: show.View[T]) {
+	trial.add(d, v.tick)
+	trial.add(d, len(v.pieces))
+	for p in v.pieces {
+		_who(d, p.who)
+		trial.add(d, p.state)
+		_wide(d, p.health)
+		for x in p.box { _real(d, x) }
+	}
+	trial.add(d, len(v.bodies))
+	for b in v.bodies {
+		_who(d, b.who)
+		for x in [b.place.x, b.place.y, b.place.z, b.turn.x, b.turn.y, b.turn.z, b.turn.w] { trial.add(d, x) }
+		_yes(d, b.resting)
+	}
+}
+
+fn _bytes(d: trial.Dice, all: [u8]) {
+	trial.add(d, len(all))
+	for v in all { trial.add(d, v) }
+}
+
+fn _send[T: real.Real](d: trial.Dice, v: show.View[T], zero: T) {
+	let a = archive.writer()
+	show.pass(a, v, zero)
+	_bytes(d, a.data)
+	let how = trial.pick(d, 3)
+	let at = trial.pick(d, len(a.data))
+	let value = trial.pick(d, 256)
+	if how==1 { a.data[at] = value }
+	let r = archive.reader(how==2 ? a.data[..at] : a.data)
+	let back = show.pass(r, show.nothing(zero), zero)
+	_yes(d, r.ok)
+	if r.ok { _tell_view(d, back) }
+}
+
+fn _solid(d: trial.Dice, s: splinters.Solid) { for v in splinters.pack([s]) { _f64(d, v) } }
+
+fn _shapes[T: real.Real](d: trial.Dice, b: world.Breaks[T], v: show.View[T]) {
+	let s = shards.shapes(e => e.index%7==0 ? splinters.box([0.0, 0.0, 0.0], [1.0, 2.0, 0.5]) : none)
+	for p in v.pieces {
+		let solid = shards.shape(s, b, p.who)
+		_solid(d, solid)
+		_f64(d, splinters.volume(solid))
+		let pose = shards.pose(b, p.who)
+		for x in shards.moved(pose, [0.5, -1.25, 3.0]) { _f64(d, x) }
+		for x in shards.turned(pose, [0.0, 1.0, 0.0]) { _f64(d, x) }
+	}
+	_solid(d, shards.shape(s, b, ecs.nobody()))
+}
+
+// A thing in a world under commands of a network, seen by somebody else.
+fn play[T: real.Real](d: trial.Dice, zero: T) {
+	let b = world.breaks(ecs_world.world(), zero)
+	for _ in 0..trial.pick(d, 4) { ecs_world.create(b.w.entities) }
+	let w = _random(d, zero)
+	let odd = trial.pick(d, 12)
+	if odd==0 { w.parts[len(w.parts)-1].parent = len(w.parts) }
+	if odd==1 { push(w.ties, wreck.Tie { a: 0, b: 0, strength: 5 }) }
+	if odd==2 { w.parts[0].chunk.mass = 0 }
+	let at = _point(d, zero)
+	let how = 1+trial.pick(d, 4)
+	if let _ = wreck.set(b, _settings()[how]) { trial.add(d, 1) } else e { trial.add_text(d, e) }
+	let there = wreck.place(b, w, at, trial.pick(d, 6)==0)
+	_yes(d, there!=none)
+	if let p = there {
+		_who(d, p.thing)
+		for e in p.chunks { _who(d, e) }
+	}
+	var before = show.view(b, 0)
+	_tell_view(d, before)
+	for now in 1..26 {
+		let v = show.view(b, now)
+		for _ in 0..trial.pick(d, 3) {
+			let which = trial.pick(d, 12)
+			let one = trial.pick(d, len(v.pieces)+1)
+			let target = one<len(v.pieces) ? v.pieces[one].who : ecs.Entity { index: 3, gen: 77 }
+			let point = _point(d, zero)
+			let amount = trial.pick(d, 300)-5
+			let radius = real.ratio(zero, long(trial.pick(d, 40)), 16)
+			let numbers = which<6 ? show.hit_numbers(amount) : which<11 ? show.blast_numbers(radius, amount) : [long(1), 2, 3]
+			for x in numbers { _wide(d, x) }
+			_yes(d, show.obey(b, target, point, numbers))
+			if which==3 { _yes(d, links.harm(b, point, radius*real.whole(zero, 90), long(amount)*20000000)) }
+			_wide(d, unchecked(long(links.next_key(b))))
+		}
+		world.tick(b, now)
+		let next = show.view(b, now)
+		let news = show.news(before, next)
+		_tell_view(d, news)
+		if now%5==0 { _send(d, news, zero) }
+		if now%12==0 { _shapes(d, b, next) }
+		before = next
+	}
+}
+
+// A building of boxes that is taken over, and forces of nature that break things.
+fn town[T: real.Real](d: trial.Dice, zero: T) {
+	let w = ecs_world.world()
+	let b = world.breaks(w, zero)
+	let nature = nature_parts.nature(w, zero)
+	let wide = 1+trial.pick(d, 3)
+	let high = 1+trial.pick(d, 3)
+	let many = wide*high
+	let s = links.Building { words: array(structures.STEP*many, long(0)), n: array(structures.STEP*many, zero), halves: array(2*structures.STEP*many, 0), rubble: [], m: [], next: 100, next_rubble: 1 }
+	var id = 0
+	for i in 0..many {
+		let a = structures.STEP*i
+		id += 1+trial.pick(d, 3)
+		s.words[a] = id
+		let gap = trial.pick(d, 5)==0 ? 1 : 0
+		for k in 0..3 {
+			let from = k==0 ? 20*(i%wide)+gap : k==1 ? 20*(i/wide) : 0
+			s.n[a+structures.P_BOX+k] = real.ratio(zero, long(from), 10)
+			s.n[a+structures.P_BOX+3+k] = real.ratio(zero, long(from+20), 10)
+		}
+		s.words[a+structures.P_HEALTH] = trial.pick(d, 60)==0 ? 0 : 1+trial.pick(d, 150)
+		s.words[a+structures.P_ARMOUR] = trial.pick(d, 6)
+		s.words[a+structures.P_BREAKS] = trial.pick(d, 50)
+		s.halves[2*a+structures.PH_HOLDS] = i<wide ? 1 : 0
+		for k in 0..3 { s.halves[2*a+structures.PH_PARTS+k] = 1+trial.pick(d, 3) }
+	}
+	let near = real.ratio(zero, long(trial.pick(d, 4)*6), 100)
+	let rules = [real.ratio(zero, 98, 10), zero, near, real.ratio(zero, 1, 2), real.ratio(zero, 1, 5)]
+	let strength: long = trial.pick(d, 12)==0 ? long(0) : trial.pick(d, 2)==0 ? long(shatter.MOST_STRENGTH) : long(1+trial.pick(d, 900))
+	let taken = links.take_over(b, s, rules, 8192, 2048, world.Thing { asset: 5, material: 2, show: false }, strength)
+	_yes(d, taken!=none)
+	if let t = taken {
+		_who(d, t.thing)
+		for e in t.chunks { _who(d, e) }
+		trial.add(d, t.bonds)
+		trial.add(d, t.children)
+	}
+	_tell_view(d, show.view(b, 0))
+	// news of nature on things, chunks and others
+	let who = b.things.owner[..]
+	let first = show.view(b, 0)
+	for p in first.pieces { if trial.pick(d, 4)==0 { push(who, p.who) } }
+	push(who, ecs_world.create(w.entities))
+	for e in who {
+		var x = nature_parts.no_news()
+		x.key = u64(1+trial.pick(d, 1000))
+		x.tick = u64(trial.pick(d, 50))
+		x.state = trial.pick(d, 4)==0 ? nature_touch.TOLD : nature_touch.WAITING
+		ecs_world.put(nature.news, e, x)
+	}
+	for now in 1..9 {
+		let most = trial.pick(d, 4)
+		let r = links.deliver(b, nature, most)
+		for v in [r.waited, r.taken, r.others, r.failed] { trial.add(d, v) }
+		if trial.pick(d, 3)==0 {
+			let point = _point(d, zero)
+			_yes(d, links.harm(b, point, real.ratio(zero, long(1+trial.pick(d, 30)), 8), 1+trial.pick(d, 400)))
+		}
+		world.tick(b, now)
+		_tell_view(d, show.view(b, now))
+	}
+}
+
+struct Kernels { rubble, loads, split: fn(int) -> ptr }
+
+fn _buffer(d: trial.Dice, g: gpu.Gpu, words: long) -> int {
+	let short = trial.pick(d, 90)==0
+	return gpu.create_buffer(g, gpu.STORAGE, max(long(4), 4*words-(short ? 4 : 0)), 0, "")
+}
+
+// The orders for a device.
+fn device(d: trial.Dice, g: gpu.Gpu, k: Kernels) {
+	let falling = wreck_gpu.rubble_of(g, k.rubble)
+	_yes(d, falling!=none)
+	let loads = wreck_gpu.make_loads(g, k.loads)
+	_yes(d, len(loads)>0)
+	let cuts = wreck_gpu.make_split(g, k.split)
+	_yes(d, len(cuts)>0)
+	for _ in 0..12 {
+		let bodies = trial.pick(d, 40)
+		let solid = trial.pick(d, 4)
+		var r = rubble.FallRules { gravity: 90, ground: -20, bounce: 51, friction: 204, still: 9, lifetime: 100, bodies, boxes: solid, topple: trial.pick(d, 60), zero_a: 0, zero_b: 0, zero_c: 0 }
+		if trial.pick(d, 12)==0 { r.bounce = 300 }
+		let a = _buffer(d, g, long(16*bodies))
+		let b = _buffer(d, g, long(12*bodies))
+		let c = solid>0 ? _buffer(d, g, long(8*solid)) : 0
+		let e = _buffer(d, g, long(12*bodies))
+		let ticks = trial.pick(d, 4)
+		if let f = falling { _yes(d, wreck_gpu.fall(g, f, a, b, c, e, r, ticks)) }
+	}
+	for _ in 0..12 {
+		let n = trial.pick(d, 50)
+		let near = trial.pick(d, 90)
+		let asked = trial.pick(d, 70)
+		let a = _buffer(d, g, long(8*n))
+		let b = _buffer(d, g, long(8*max(asked, 1)))
+		let c = _buffer(d, g, long(n))
+		_yes(d, wreck_gpu.blasts(g, loads, a, b, trial.pick(d, 15)==0 ? a : c, n, asked))
+		let low = trial.pick(d, 2)==0
+		let shared = trial.pick(d, 2)==0
+		let graph = _buffer(d, g, long(8*n+1+near))
+		let level = _buffer(d, g, long(n))
+		let parent = _buffer(d, g, long(n))
+		let load = _buffer(d, g, long(n))
+		let counter = _buffer(d, g, 1)
+		let deep = trial.pick(d, 6)
+		_yes(d, wreck_gpu.loads(g, loads, wreck_gpu.LoadBuffers { masses: c, graph, level, parent, load, counter }, n, near, deep, shared, low))
+		_yes(d, wreck_gpu.bending(g, loads, graph, level, load, parent, n, near))
+	}
+	for _ in 0..12 {
+		let grid = 1+trial.pick(d, 12)
+		let many = 1+trial.pick(d, 9)
+		let weights = [1+trial.pick(d, 256), 1+trial.pick(d, 256), trial.pick(d, 257)]
+		let sites = splinters.sites(u64(trial.pick(d, 9999)), grid, many, [], 0)
+		let a = _buffer(d, g, long(4*many))
+		let b = _buffer(d, g, long(grid*grid*grid))
+		let c = _buffer(d, g, long(8*many))
+		let e = _buffer(d, g, long(many*many))
+		_yes(d, wreck_gpu.split(g, cuts, a, b, c, e, grid, weights, sites))
+	}
+	if let f = falling { wreck_gpu.close(g, f) }
+	gpu_kernels.destroy(g, loads)
+	gpu_kernels.destroy(g, cuts)
+}
+
+fn run[T: real.Real](d: trial.Dice, kind: int, zero: T) { if kind==0 { files(d, zero) } else if kind==1 { play(d, zero) } else { town(d, zero) } }
+
+// The sums of 20 runs of each kind.
+fn _sum[T: real.Real](zero: T) -> str {
+	var h: u64 = 1469598103934665603
+	for k in 0..80 {
+		if k%4==3 { continue }
+		let d = trial.dice(500+k)
+		run(d, k%4, zero)
+		h = unchecked((h^d.sum)*1099511628211)
+	}
+	return $"{h}"
+}
+
+test "files, networks, solids and buildings in whole numbers, the same as before" { assert _sum(real.Fix { raw: 0 })=="2856418446114316395" }
+
+test "the same in floating point numbers" { assert _sum(real.Float { v: 0.0 })=="759536068401871578" }
+
+test "a trial says what broke, and twice the same" {
+	let zero = real.Fix { raw: 0 }
+	let w = _random(trial.dice(3), zero)
+	let shots = [wreck.Shot { chunk: w.parts[0].id, at: space.Three { x: zero, y: zero, z: zero }, radius: zero, amount: 1000 }]
+	let first = tree.write(wreck.trial(w, shots, 5, false, "", zero)?)
+	assert first==tree.write(wreck.trial(w, shots, 5, false, "", zero)?)
+	assert contains(first, "\"state\":\"broken\"")&&contains(first, "checksum")
+}

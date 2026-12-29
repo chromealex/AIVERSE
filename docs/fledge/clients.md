@@ -74,7 +74,34 @@ for Studio. For the end of the port: reading takes 1.5 times as long as the C++ 
 - `engine/game/LiveRules.h`: `rules_tuning.fdg`
 - `engine/game/TrafficCity.cpp`: `traffic_city.fdg`, `traffic_reader.fdg`
 - `engine/game/TrafficGangs.cpp`: `traffic_gangs.fdg`, `traffic_reader.fdg`
+- `engine/game/ModesData.cpp`: `modes_setup.fdg`
+- `engine/game/MapRules.cpp`: `rules_ready.fdg`
+- `engine/game/MechData.cpp`: `rules_ready.fdg`
+- `engine/game/MechEconomy.cpp`: `story_setup.fdg`
+- `engine/game/Triggers.cpp`: `story_setup.fdg`
+- `engine/game/Sensors.cpp`: `sensor_setup.fdg`, `sensors.fdg`
+- `engine/game/Skills.cpp`: `dungeon_setup.fdg`
+- `engine/game/EnvironmentData.cpp`: `weather_setup.fdg`
+- `engine/game/RaidData.cpp`: `raid_setup.fdg`
+- `engine/game/SharedMatch.cpp`: `match_setup.fdg`, `shared_match.fdg`
+- `engine/game/TrafficCommute.cpp`: `traffic_commute.fdg`
+- `engine/game/TrafficPopulation.cpp`: `traffic_setup.fdg`, `traffic_population.fdg`
+- `engine/game/TrafficRoads.cpp`: `traffic_roads.fdg`
+- `engine/game/gen/MapGen.cpp`: `map_made.fdg`
 - `engine/assets/ui/lib/meta.lua`: `engine/ui/fledge/menus.fdg`; goes with the Lua of games
+
+## The start of a match
+
+`engine/fledge/game/match_setup.fdg`: `begin(Wish)` makes a match (`match_run.Run`) out of the texts of the rules and of the map, ready for its
+first step, with the systems of a step in their order and the parts that a save keeps by name. The parts are `*_setup.fdg` beside it; the rules themselves come from `rules_ready.fdg` (what extends, designs, the say of the map) and
+`rules_match.fdg` (out of the rows of the readers). Nothing calls it before the host of a match is Fledge.
+
+- Compared with the C++: the state of the whole match, word by word, after each of 21 parts and at the end, on every map of the 36 templates and of the games in
+  `demos`, `examples` and `tests` that begins in C++ (108 maps, seed 7): the same.
+- Not in it: `liqua`, `heat`, `ground`, `TransmuteBody` and the nature of PHYSIS of a map; the scripts, so a step stops at `waves` (rule_scripts.fdg will bring
+  them); what Lua of a game does when it is loaded (hooks of fields); components of the client on
+  things of the map (video, splats), which `Played.placed` is for; the systems of the water of seas on planets.
+- A host with a world of its own (characters, blocks) is a function in `Wish.host`; it adds its systems itself.
 
 ## View scripts
 

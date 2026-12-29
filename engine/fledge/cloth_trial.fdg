@@ -1,0 +1,187 @@
+// Cloths by chance for the tests, on the processor and on a device. The C++ that the modules replace got the same ones and gave the sums in the tests.
+use capture_trial as trial
+use cloth
+use cloth_batch as many
+use cloth_gpu
+use cloth_lod
+use cloth_state as hung
+use cloth_view
+use gpu
+use volume
+use volume_press
+
+struct Kernels {
+	cloth, volume: ptr
+	texts: [str]
+}
+
+fn _place(d: trial.Dice, size: f32) -> vec3 {
+	let x = trial.part(d)
+	let y = trial.part(d)
+	let z = trial.part(d)
+	return vec3((x-0.5)*size, (y-0.5)*size, (z-0.5)*size)
+}
+
+fn _capsules(d: trial.Dice) -> [f32] {
+	let out: [f32] = []
+	for k in 0..[0, 1, 2, 33][trial.pick(d, 16)==0 ? 3 : trial.pick(d, 3)] {
+		let a = _place(d, 2.0)
+		let b = _place(d, 2.0)
+		let bad = trial.pick(d, 9)
+		for v in [a.x, a.y, a.z, b.x, b.y, b.z, bad==0 ? -1.0 : 0.25+f32(k)/64.0] { push(out, v) }
+	}
+	return out
+}
+
+fn _weather(d: trial.Dice) -> hung.Weather {
+	let w = hung.usual_weather()
+	w.wind = _place(d, 8.0)
+	w.floor = -1.0-trial.part(d)*2.0
+	w.capsules = _capsules(d)
+	return w
+}
+
+fn _tell(d: trial.Dice, b: many.Batch, cloths: [hung.Cloth]) {
+	let n = b.counts
+	for v in [n.active, n.moved, n.copied, n.waited, n.sleeping] { trial.add(d, v) }
+	for s in b.sources { trial.add(d, s) }
+	for c in cloths {
+		trial.add(d, (c.sleeping ? 1 : 0)+(c.away ? 2 : 0))
+		if !c.away {
+			trial.add_all(d, c.place)
+			trial.add_all(d, [hung.stretch(c)])
+			trial.add(d, hung.healthy(c) ? 1 : 0)
+		}
+	}
+}
+
+// One batch through 40 ticks.
+fn play(d: trial.Dice, device: gpu.Gpu?, kernels: Kernels?) -> bool! {
+	let t = hung.usual()
+	t.cells = 2+trial.pick(d, 4)
+	t.substeps = 1+trial.pick(d, 2)
+	t.rounds = 1+trial.pick(d, 4)
+	t.damping = [f32(0.0), 1.5, 40.0][trial.pick(d, 3)]
+	let count = 1+trial.pick(d, 9)
+	let grid = hung.grid(t)?
+	let cloths: [hung.Cloth] = []
+	for _ in 0..count { push(cloths, hung.cloth_of(grid, _place(d, trial.pick(d, 2)==0 ? 0.0 : 160.0))?) }
+	let lanes = 1+trial.pick(d, 4)
+	let b = many.batch(lanes, trial.pick(d, 3)!=0)?
+	let rates = many.usual_rates()
+	rates.spread = trial.pick(d, 2)==0
+	let far = many.far(rates)?
+	var weathers = [_weather(d)]
+	var view: cloth_view.View? = none
+	if let g = device {
+		if let k = kernels {
+			view = cloth_view.open(g, count, t.cells, 2+trial.pick(d, 6), k.texts)
+			trial.add(d, view!=none ? 1 : 0)
+			let why = many.attach(b, g, cloths, k.cloth)
+			trial.add_text(d, why)
+			if let s = b.gpu { for v in [s.bytes, s.wide, s.high] { trial.add(d, v) } }
+		}
+	}
+	for i in 0..40 {
+		let c = cloths[trial.pick(d, count)]
+		let what = trial.pick(d, 24)
+		if what==0 { hung.carry(c, _place(d, 0.5)) } else if what==1 { c.gust = trial.part(d)*2.0 } else if what==2 { c.active = !c.active } else if what==3 { hung.reset(c) } else if what==4 { hung.wake(c) } else if what==5 {
+			let quiet = trial.part(d)/8.0
+			trial.add(d, hung.set_sleep(c, hung.ClothSleep { on: true, speed: 4.0, way: 0.125, quiet }) ? 1 : 0)
+		} else if what==6 { b.sharing = !b.sharing } else if what==7 { weathers = [_weather(d)] } else if what==8 {
+			let list: [hung.Weather] = []
+			for _ in 0..count { push(list, trial.pick(d, 2)==0||len(list)==0 ? _weather(d) : list[0]) }
+			weathers = list
+		} else if what==9 { far.on = !far.on } else if what==10 { far.lowest = trial.pick(d, 4) } else if what==11 { many.ask(far, trial.pick(d, count)) } else if what==12 {
+			for x in cloths { hung.reset(x) }
+		} else if what==13 {
+			if let s = b.gpu { trial.add(d, cloth_gpu.download(s) ? 1 : 0) }
+		} else if what==14 {
+			for x in cloths { hung.set_sleep(x, hung.ClothSleep { on: true, speed: 8.0, way: 1.0, quiet: 0.0625 }) }
+		}
+		if let g = device { gpu.begin_frame(g, 4, 4) }
+		let way = trial.pick(d, 3)
+		if way==0 {
+			let seconds = f32(trial.pick(d, 14))/128.0
+			many.step(b, cloths, seconds, weathers)
+		} else if way==1 {
+			let seconds: [f32] = []
+			for _ in 0..count { push(seconds, f32(trial.pick(d, 4))/64.0) }
+			many.step_each(b, cloths, seconds, weathers)
+		} else {
+			let levels: [int] = []
+			if trial.pick(d, 3)==0 {
+				for _ in 0..count { push(levels, trial.pick(d, 6)-2) }
+			}
+			let eye = _place(d, 60.0)
+			many.tick(far, b, cloths, eye, weathers, levels)
+			for n in far.counts { trial.add(d, n) }
+			trial.add_all(d, far.seconds)
+		}
+		_tell(d, b, cloths)
+		if let s = b.gpu {
+			for v in [s.healthy ? 1 : 0, s.dispatches, s.sent_bytes] { trial.add(d, v) }
+			if !s.healthy {
+				trial.add_text(d, s.error)
+				many.detach(b)
+			}
+		}
+		if let v = view {
+			if len(b.sources)==count {
+				if let s = b.gpu { cloth_view.upload_gpu(v, cloths, b.sources, s.picture) }
+				cloth_view.upload(v, cloths, b.sources)
+				trial.add(d, v.sent)
+				trial.add(d, cloth_view.triangles(v))
+				cloth_view.show(v, map(range(0, 16), k => f32(k)))
+			}
+		}
+		if let g = device { gpu.end_frame(g) }
+	}
+	many.detach(b)
+	if let v = view { cloth_view.close(v) }
+	return true
+}
+
+fn _layer(d: trial.Dice) -> volume.BlockLayer {
+	let young = 2000.0+trial.part(d)*20000.0
+	let fiber = 1.0+trial.part(d)
+	let way = _place(d, 2.0)
+	return volume.BlockLayer { density: 1000.0, young, viscosity: 14.0, recovery: 15.0, fiber, x: way.x, y: way.y, z: way.z }
+}
+
+fn press(d: trial.Dice, device: gpu.Gpu?, kernel: ptr) {
+	let cells = trial.pick(d, 7)==0 ? 3 : 2+2*trial.pick(d, 2)
+	let held = trial.pick(d, 2)==0
+	let l = volume.BlockLattice { cells, side: 0.08, bulk: 400000.0, held, apart: trial.pick(d, 2)==0 }
+	let low = _layer(d)
+	let layers = [low, _layer(d)]
+	let spheres: [f32] = []
+	for k in 0..trial.pick(d, 9) {
+		let radius: f32 = trial.pick(d, 60)==0 ? 0.5 : 0.02
+		for v in [f32(0.0), 0.1-f32(k)/256.0, 0.0, radius] { push(spheres, v) }
+	}
+	if let r = volume_press.press(l, layers, spheres, [], device, kernel) {
+		trial.add_all(d, r.rest)
+		for i in r.solids { trial.add(d, i) }
+		for f in r.frames {
+			trial.add_all(d, [f.force, f.volume, f.least, f.speed])
+			trial.add(d, f.hits)
+			trial.add(d, f.pairs)
+		}
+		for p in r.places { trial.add_all(d, p) }
+	} else e { trial.add_text(d, e) }
+}
+
+test "batches of cloth on the processor, the same as before" {
+	let d = trial.dice(500)
+	for _ in 0..60 {
+		if let x = play(d, none, none) { assert x } else e { assert e=="" }
+	}
+	assert $"{d.sum}"=="3278029038234667122"
+}
+
+test "a block that is pressed, the same as before" {
+	let d = trial.dice(501)
+	for _ in 0..30 { press(d, none, gpu.nothing()) }
+	assert $"{d.sum}"=="3854327640913873239"
+}
