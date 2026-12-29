@@ -20,12 +20,6 @@ static float some(float lo, float hi) { return lo + (hi - lo) * float(next() % 6
 static void put(uint32_t v) {
     for (int i = 0; i < 4; ++i, v >>= 8) gHash = (gHash ^ (v & 255)) * 16777619u;
 }
-static void put(float v) {
-    if (v == 0) v = 0;
-    uint32_t bits;
-    std::memcpy(&bits, &v, 4);
-    put(std::isnan(v) ? 0x7fc00000u : bits);
-}
 static void expect(const char* what, uint32_t want) {
     if (gHash != want) ++gFailed, std::printf("FAIL %s: %08x, want %08x\n", what, gHash, want);
     gHash = 2166136261u;

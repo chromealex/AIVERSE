@@ -303,7 +303,7 @@ fn _step(g: game.Game, found: [bool], r: game_data.Rules, me: computer_player_sy
 
 fn _enemy_near(g: game.Game, gs: game_state.GameState, r: game_data.Rules, me: computer_player_system.ComputerPlayerSystem, p: vec.V3, r2: num.Num) -> bool {
 	let found: [bool] = [false]
-	map_grid.query22(g, gs.hash_, p, r2, p1 => _step(g, found, r, me, p, r2, p1))
+	map_grid.query(g, gs.hash_, p, r2, p1 => _step(g, found, r, me, p, r2, p1))
 	return found[0]
 }
 

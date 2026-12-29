@@ -1,0 +1,115 @@
+// What a system of a match says of itself: the components and the parts of the world it reads and writes, by name. Only told to tools and
+// tests: systems run in the order in which they were added.
+
+struct Access {
+	name: str
+	reads: [str]
+	writes: [str]
+	world_reads: [str]
+	world_writes: [str]
+	structural: bool // makes or destroys entities, adds or removes components
+	ordered: bool // tells events or gives commands whose order matters
+	stage: str
+}
+
+struct Violation { system: str, what: str, of_world: bool, tick: long }
+
+fn named(name: str) -> Access = Access { name: name, reads: [], writes: [], world_reads: [], world_writes: [], structural: false, ordered: false, stage: "" }
+
+fn _has(all: [str], x: str) -> bool = any(all, y => y==x)
+fn _join(all, more: [str]) {
+	for x in more {
+		if !_has(all, x) { push(all, x) }
+	}
+}
+
+fn read(a: Access, more: [str]) -> Access {
+	_join(a.reads, more)
+	return a
+}
+
+fn write(a: Access, more: [str]) -> Access {
+	_join(a.writes, more)
+	return a
+}
+
+fn read_world(a: Access, more: [str]) -> Access {
+	_join(a.world_reads, more)
+	return a
+}
+
+fn write_world(a: Access, more: [str]) -> Access {
+	_join(a.world_writes, more)
+	return a
+}
+
+// All that `b` says too: one system that does what several do. Name and stage stay.
+fn include(a, b: Access) -> Access {
+	_join(a.reads, b.reads)
+	_join(a.writes, b.writes)
+	_join(a.world_reads, b.world_reads)
+	_join(a.world_writes, b.world_writes)
+	a.structural = a.structural||b.structural
+	a.ordered = a.ordered||b.ordered
+	return a
+}
+
+fn may_write(a: Access, x: str) -> bool = _has(a.writes, x)
+fn may_read(a: Access, x: str) -> bool = _has(a.reads, x)||_has(a.writes, x)
+fn may_write_world(a: Access, x: str) -> bool = _has(a.world_writes, x)
+
+fn _covers(a, b: Access) -> bool = all(b.writes, x => may_write(a, x))&&all(b.reads, x => may_read(a, x))&&
+	all(b.world_writes, x => may_write_world(a, x))&&all(b.world_reads, x => may_write_world(a, x)||_has(a.world_reads, x))
+
+// Whether one may take the place of the other: who writes may read, too.
+fn same_dependencies(a, b: Access) -> bool = a.structural==b.structural&&a.ordered==b.ordered&&a.stage==b.stage&&_covers(a, b)&&_covers(b, a)
+
+fn _meet(a, b: [str]) -> bool = any(a, x => _has(b, x))
+
+fn conflicts(a, b: Access) -> bool = a.structural||b.structural||a.ordered||b.ordered||_meet(a.writes, b.reads)||_meet(a.reads, b.writes)||
+	_meet(a.writes, b.writes)||_meet(a.world_writes, b.world_reads)||_meet(a.world_reads, b.world_writes)||_meet(a.world_writes, b.world_writes)
+
+// Neighbours that could run together: the places of the systems, a list for each wave. A system without a word of itself (none) is alone.
+fn waves(all: [Access?]) -> [[int]] {
+	let out: [[int]] = []
+	for i in 0..len(all) {
+		var joins = false
+		if let a = all[i] {
+			if len(out)>0 {
+				joins = true
+				for j in out[len(out)-1] {
+					if let b = all[j] {
+						if conflicts(a, b) { joins = false }
+					} else { joins = false }
+				}
+			}
+		}
+		if joins { push(out[len(out)-1], i) } else { push(out, [i]) }
+	}
+	return out
+}
+
+// What a system wrote without having said so.
+fn violations(a: Access, wrote, wrote_world: [str], tick: long) -> [Violation] {
+	let out: [Violation] = []
+	for x in wrote {
+		if !may_write(a, x) { push(out, Violation { system: a.name, what: x, of_world: false, tick: tick }) }
+	}
+	for x in wrote_world {
+		if !may_write_world(a, x) { push(out, Violation { system: a.name, what: x, of_world: true, tick: tick }) }
+	}
+	return out
+}
+
+test "systems that share nothing go together" {
+	let income = write(read(named("income"), ["owner"]), ["stock"])
+	let walk = write(read(named("walk"), ["owner"]), ["transform"])
+	let shoot = write(read(named("shoot"), ["transform"]), ["health"])
+	let all: [Access?] = [income, walk, shoot, none]
+	let w = waves(all)
+	assert len(w)==3&&len(w[0])==2&&w[1][0]==2&&w[2][0]==3
+	assert conflicts(walk, shoot)&&!conflicts(income, walk)
+	assert same_dependencies(write(read(named("a"), ["x"]), ["x"]), write(named("b"), ["x"]))
+	let bad = violations(walk, ["transform", "health"], ["grid"], 7)
+	assert len(bad)==2&&bad[0].what=="health"&&bad[1].of_world&&bad[1].tick==7
+}

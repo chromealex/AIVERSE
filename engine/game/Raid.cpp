@@ -80,7 +80,7 @@ bool raidCanUsePoint(Simulation& sim, GameCore& m, uint8_t player, int point) {
     return true;
 }
 
-bool raidExtract(Simulation& sim, GameCore& m, uint8_t player, int point) { return callMatch(sim, MatchCall::RaidExtract, MatchArgs().add(int64_t(player)).add(int64_t(point))) != 0; }
+bool raidExtract(Simulation& sim, GameCore&, uint8_t player, int point) { return callMatch(sim, MatchCall::RaidExtract, MatchArgs().add(int64_t(player)).add(int64_t(point))) != 0; }
 
 bool raidResolve(Simulation& sim, GameCore& m, uint8_t player, RaidStatus s) {
     const RaidRules& RD = rulesOf(sim.world());

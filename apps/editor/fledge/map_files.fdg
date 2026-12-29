@@ -109,7 +109,7 @@ fn _mark(o: OpenMap, r: _Read, version: int) -> str! {
 }
 
 // "a/b/c" from "a/d" is "../b/c".
-fn _relative(path, folder: str) -> str {
+fn relative(path, folder: str) -> str {
 	let a = split(path, "/")
 	let b = split(folder, "/")
 	var same = 0
@@ -127,7 +127,7 @@ fn mark_of(o: OpenMap) -> str {
 	let keys = map(o.files, f => replace(f, "/", "\t"))
 	let order = range(0, len(keys))
 	sort_by(order, i => keys[i])
-	return map_history.mark_of_files(map(order, i => _relative(o.files[i], folder)), map(order, i => o.hashes[i]))
+	return map_history.mark_of_files(map(order, i => relative(o.files[i], folder)), map(order, i => o.hashes[i]))
 }
 
 // ---- saving

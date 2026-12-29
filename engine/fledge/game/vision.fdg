@@ -369,19 +369,9 @@ fn vision_sphere_ref(g: game.Game, rules: game_data.Rules) {
 	}
 }
 
-fn _see_vision_flat_ref(g: game.Game, sharers: [[u8]], owner: int, i: int) {
-	for q in sharers[owner] {
-		let it = sides.of(g, g.side_vision, q)
-		if it.cells[i]!=2 {
-			it.cells[i] = 2
-			push(sides.of(g, g.side_visible_cells, q).cells, i)
-		}
-	}
-}
-
 fn _step(g: game.Game, np: int, sharers: [[u8]], p: int, i: int) {
 	if p<np {
-		_see_vision_flat_ref(g, sharers, p, i)
+		_see(g, sharers, p, i)
 	}
 }
 
@@ -443,14 +433,14 @@ fn vision_flat_ref(g: game.Game, rules: game_data.Rules) {
 		if los_all&&!air&&!t.sees_over&&map_grid.inside(g_, cx[0], cy[0]) {
 			let eye = base[cy[0]*w+cx[0]]+eye_up+sum_units(t.eye_height)
 			for i2 in outside.fog_sight_sight_seen(occ, base, w, h, fog_sight.SightEye { x: cx[0], y: cy[0], r: r, height: eye }, e2, target_up) {
-				_see_vision_flat_ref(g, sharers, g.owner.data[o].player, i2)
+				_see(g, sharers, g.owner.data[o].player, i2)
 			}
 			continue
 		}
 		// eyes on a ramp count as the lower level; air units see over cliffs
 		let eye = air||!cliffs ? 127 : map_grid.level_at(g_, cx[0], cy[0])
 		for i2 in outside.fog_sight_sight_below(g_.level, w, h, fog_sight.SightEye { x: cx[0], y: cy[0], r: r, height: eye }, e2) {
-			_see_vision_flat_ref(g, sharers, g.owner.data[o].player, i2)
+			_see(g, sharers, g.owner.data[o].player, i2)
 		}
 	}
 	if rules.advanced_effects {
@@ -478,7 +468,7 @@ fn vision_flat_ref(g: game.Game, rules: game_data.Rules) {
 			for y in max(cy[0]-r, 0)..min(h-1, cy[0]+r)+1 {
 				for x in max(cx[0]-r, 0)..min(w-1, cx[0]+r)+1 {
 					if (x-cx[0])*(x-cx[0])+(y-cy[0])*(y-cy[0])<=r*r {
-						_see_vision_flat_ref(g, sharers, g.owner.data[o].player, y*w+x)
+						_see(g, sharers, g.owner.data[o].player, y*w+x)
 					}
 				}
 			}
@@ -640,16 +630,6 @@ fn invalidate_dirty(g: game.Game, me: VisionCache, invalidate: fn(Entry)) {
 	}
 }
 
-fn _see_vision_flat_fast(g: game.Game, sharers: [[u8]], owner: int, i: int) {
-	for q in sharers[owner] {
-		let it = sides.of(g, g.side_vision, q)
-		if it.cells[i]!=2 {
-			it.cells[i] = 2
-			push(sides.of(g, g.side_visible_cells, q).cells, i)
-		}
-	}
-}
-
 fn _step_vision_flat_fast(g: game.Game, vc: VisionCache, en: Entry) {
 	var hit = false
 	var ty = en.ty0
@@ -708,12 +688,6 @@ fn _step_vision_flat_fast3(g: game.Game, sides_: [pairs.Pair[game_state.SideVisi
 				}
 			}
 		}
-	}
-}
-
-fn _step_vision_flat_fast4(g: game.Game, np: int, sharers: [[u8]], p: int, i: int) {
-	if p<np {
-		_see_vision_flat_fast(g, sharers, p, i)
 	}
 }
 
@@ -776,7 +750,7 @@ fn vision_flat_fast(g: game.Game, rules: game_data.Rules) {
 	} else {
 		clear_dirty(vc)
 		vc.dirty_list = outside.fog_sight_sight_renew(map_, los_all, fog_sight.SightBefore { corner: vc.corner, level: vc.level, dig: vc.dig, stands: vc.raises }, fog_sight.SightHeights { ground: base, tops: occ }, vc.dirty)
-		invalidate_dirty2(g, vc, p1 => _step_vision_flat_fast(g, vc, p1))
+		invalidate_dirty(g, vc, p1 => _step_vision_flat_fast(g, vc, p1))
 	}
 	let kept = vc.raises
 	vc.raises = vc.raises_new
@@ -853,7 +827,7 @@ fn vision_flat_fast(g: game.Game, rules: game_data.Rules) {
 			for y in max(cy[0]-r, 0)..min(h-1, cy[0]+r)+1 {
 				for x in max(cx[0]-r, 0)..min(w-1, cx[0]+r)+1 {
 					if (x-cx[0])*(x-cx[0])+(y-cy[0])*(y-cy[0])<=r*r {
-						_see_vision_flat_fast(g, sharers, g.owner.data[o].player, y*w+x)
+						_see(g, sharers, g.owner.data[o].player, y*w+x)
 					}
 				}
 			}
@@ -861,30 +835,7 @@ fn vision_flat_fast(g: game.Game, rules: game_data.Rules) {
 	}
 	if grid_fields.grid_fields_data(g)!=none {
 		// grid fields with a reveal effect (creep sight, burning cells light up)
-		grid_fields.grid_field_reveal(g, (p1, p2) => _step_vision_flat_fast4(g, np, sharers, p1, p2))
-	}
-}
-
-fn invalidate_dirty2(g: game.Game, me: VisionCache, invalidate: fn(Entry)) {
-	if len(me.dirty_list)==0 {
-		return
-	}
-	// Walk backwards so swap removal only moves rows already checked.
-	var i = len(me.entries.owner)
-	while true {
-		let was = i
-		i -= 1
-		let more = was>0
-		if !more { break }
-		let observer = me.entries.owner[i]
-		if !pools.alive(g.living, observer) {
-			pools.drop_index(me.entries, observer.index)
-			continue
-		}
-		let en = me.entries.data[i]
-		if en.state==2 {
-			invalidate(en)
-		}
+		grid_fields.grid_field_reveal(g, (p1, p2) => _step(g, np, sharers, p1, p2))
 	}
 }
 

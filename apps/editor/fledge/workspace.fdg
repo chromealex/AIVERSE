@@ -1,0 +1,111 @@
+// The editor without a window: the open project, the open map and what has changed in them. What it cannot do by itself, such as running a program or
+// a match, it asks of its host.
+//
+// GPU-TWIN: exempt — once for a call of a person or an agent.
+use game_data as data
+use map_files
+use open_project
+
+struct TypeFacts {
+	name: str
+	structure: bool
+	wide, high: int // cells of a building
+	garrison: int // how many go in
+}
+
+// What the game says about its rules.
+struct Game {
+	kind: fn(data.Node, str) -> TypeFacts? // of the rules with this id
+	has_resource: fn(data.Node, str) -> bool
+	ground: fn(data.Node) -> str // "heightfield", "flat" or "levels"
+	check: fn(data.Node) -> ! // that they load
+	check_ai: fn(data.Node, str) -> ! // the rules of a computer player, the text says where they are from
+}
+
+struct Host {
+	project: open_project.ProjectHost
+	game: Game
+	script: fn(str, data.Node) -> data.Node! // runs a script of the engine; {"file": VALUE} in its arguments is a file with it, {"secret": TEXT} too
+	background: fn(str, data.Node, str, str) -> ! // the same, with the output into the log of builds: script, arguments, first line, name
+	other: fn(Workspace, str, data.Node) -> data.Node! // whatever else an operation asks: what, with
+	need: fn(Workspace, str) -> data.Node // or needs
+	now: fn() -> long // milliseconds since 1970
+}
+
+// For the windows: what to draw again, and a line for the person.
+struct Change {
+	kind: str // "cells", "map", "rules", "project" or "fx"
+	area: [int] // x0, y0, x1, y1 with both ends for "cells", or none
+	text: str
+}
+
+struct Line {
+	source, text: str
+	is_error: bool
+}
+
+struct Workspace {
+	engine: str // its folder
+	host: Host
+	project: open_project.Project? // none before the first one
+	map: map_files.OpenMap
+	changes: [Change]
+	log: [Line]
+	lifetime: long // one more for each project that was opened
+}
+
+const _LINES = 500
+
+fn created(engine: str, host: Host) -> Workspace {
+	let w = Workspace { engine, host, project: none, map: map_files.new_map(64, 48), changes: [], log: [], lifetime: 0 }
+	w.map.doc.revision = 0
+	return w
+}
+
+fn dir(w: Workspace) -> str {
+	if let p = w.project { return p.dir }
+	return ""
+}
+
+fn project(w: Workspace) -> open_project.Project! {
+	if let p = w.project { return p }
+	fail("Project documents must be loaded before saving")
+}
+
+fn manifest(w: Workspace) -> data.Node {
+	if let p = w.project { return p.manifest }
+	return data.new_object()
+}
+
+fn rules(w: Workspace) -> data.Node {
+	if let p = w.project { return p.rules }
+	return data.new_object()
+}
+
+fn loaded_rules(w: Workspace) -> data.Node {
+	if let p = w.project { return p.loaded }
+	return data.new_object()
+}
+
+fn note(w: Workspace, kind: str, area: [int], text: str) { push(w.changes, Change { kind, area, text }) }
+
+fn logged(w: Workspace, source, text: str, is_error: bool) {
+	push(w.log, Line { source, text, is_error })
+	if len(w.log)>_LINES { w.log = w.log[100..] }
+}
+
+// The path of a file as people see it: from the folder of the project.
+fn relative(w: Workspace, file: str) -> str = map_files.relative(data.clean(file), data.clean(dir(w)))
+
+// Another project, or the same again, with its first map or an empty one.
+fn open(w: Workspace, folder: str) -> ! {
+	let p = open_project.opened(folder, w.host.project)?
+	w.project = p
+	w.lifetime += 1
+	let maps = data.member(p.manifest, "maps")
+	let first = maps.kind==data.LIST&&len(maps.items)>0 ? data.text_in(maps.items[0], "file", "") : ""
+	var is_open = false
+	if first!="" { if let _ = map_files.open(w.map, folder+"/"+first) { is_open = true } }
+	if !is_open { map_files.reset(w.map, 48, 32) }
+	note(w, "project", [], "Открыта игра "+data.text_in(p.manifest, "name", folder))
+}

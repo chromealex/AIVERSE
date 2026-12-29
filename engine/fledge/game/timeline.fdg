@@ -1,0 +1,358 @@
+// Recordings that branch (engine/sim/ScenarioTimeline.h): a match with all its inputs, a checksum of every step and saves from time to time, whole or as
+// what differs from the last whole one. Any step can be visited, and a branch goes on from there with inputs of its own.
+use game/archive
+use game/command
+use game/digest
+use game/match_run
+use game/pairs
+use game/replay
+use snapshot_delta as deltas
+
+const MAGIC = 0x31425441 // "ATB1"
+const LARGEST = 134217728 // bytes of a file
+const MOST_ENTRIES = 100000
+const LONGEST = 1000000 // steps
+const PAGE = 4096 // bytes of a save that are compared together
+const FRAME = 56 // what a save takes besides its bytes
+
+struct Options {
+	content: long // the checksum of the data
+	most: long // bytes of the saves
+	every: long // steps between them
+	whole_every: int // of so many saves one is whole
+	build: str
+}
+
+struct Frame { tick: long, sum: long, delta: bool, bytes: [u8] }
+struct Entry { tick: long, kind: str, text: str, bookmark: bool }
+
+// Where a player of recordings stands.
+struct Cursor {
+	tick: long
+	paused: bool
+	percent: long // of the usual speed
+	rest: long
+}
+
+fn cursor() -> Cursor = Cursor { tick: 0, paused: true, percent: 100, rest: 0 }
+
+fn _seek(c: Cursor, to: long) {
+	c.tick = to
+	c.rest = 0
+	c.paused = true
+}
+
+fn seek(c: Cursor, to, end: long) -> ! {
+	if to<0||to>end { fail("tick outside recording") }
+	_seek(c, to)
+}
+
+fn advance(c: Cursor, ms, rate, end: long) -> ! {
+	if rate<1||rate>100000||c.percent<1||c.percent>1600||c.tick>end { fail("invalid playback clock") }
+	if c.paused { return }
+	let gone = c.rest+ms*rate*c.percent
+	c.tick += min(end-c.tick, gone/100000)
+	c.rest = gone%100000
+	if c.tick==end { _seek(c, end) }
+}
+
+struct Branch {
+	make: fn() -> match_run.Run // a new match with the same data and seed
+	options: Options
+	name: str
+	replay: replay.Replay
+	live: match_run.Run
+	journal: [Entry]
+	frames: [Frame]
+	kept: long // bytes
+}
+
+fn _is_fresh(r: match_run.Run) -> bool = r.ready&&r.g.tick==0
+
+fn branch(make: fn() -> match_run.Run, options: Options, name: str) -> Branch! {
+	let live = make()
+	if !_is_fresh(live) { fail("expected a fresh simulation") }
+	if name==""||len(name)>128||options.every<1||options.whole_every<1||options.most<1||options.most>LARGEST { fail("invalid timeline options") }
+	let r = replay.new_replay(options.build)
+	r.module = "game"
+	r.seed = live.seed
+	r.tick_rate = live.g.tick_rate
+	r.delay = live.delay
+	r.data_sum = options.content
+	r.sums_every = 1
+	r.last_sum = match_run.checksum(live)
+	push(r.sums, replay.Sum { tick: 0, value: r.last_sum })
+	let b = Branch { make: make, options: options, name: name, replay: r, live: live, journal: [], frames: [], kept: 0 }
+	_capture(b, true)?
+	return b
+}
+
+fn _fits(r: replay.Replay, s: match_run.Run) -> bool = s.ready&&r.module=="game"&&r.seed==s.seed&&r.tick_rate==s.g.tick_rate&&r.delay==s.delay
+
+fn _pages(bytes: [u8]) -> deltas.Records {
+	let o = deltas.no_records()
+	var i = 0
+	while i<len(bytes) {
+		deltas.add(o, i/PAGE, bytes, i, min(len(bytes), i+PAGE))
+		i += PAGE
+	}
+	return o
+}
+
+// A save of the match with number `at`.
+fn _whole(b: Branch, at: int) -> [u8]! {
+	let f = b.frames[at]
+	if !f.delta { return f.bytes }
+	var i = at
+	while i>0&&b.frames[i].delta { i -= 1 }
+	if b.frames[i].delta { fail("missing checkpoint base") }
+	let new_ = deltas.apply(_pages(b.frames[i].bytes), f.bytes, 0)
+	if new_==none { fail("invalid checkpoint delta") }
+	let r = pairs.the(new_)
+	for k in 0..len(r.ids) {
+		let size = r.ends[k]-deltas.start(r, k)
+		if r.ids[k]!=k||deltas.start(r, k)!=k*PAGE||size<1||size>PAGE { fail("invalid page order") }
+	}
+	return r.bytes
+}
+
+fn _capture(b: Branch, must: bool) -> ! {
+	var bytes = match_run.write(b.live)
+	if len(bytes)==0 { fail("simulation does not support serialization") }
+	if len(bytes)+FRAME>b.options.most {
+		if must { fail("snapshot exceeds checkpoint budget") }
+		return
+	}
+	var delta = false
+	if !must&&len(b.frames)>0&&len(bytes)<=deltas.MOST_BYTES {
+		var base = len(b.frames)-1
+		while base>0&&b.frames[base].delta { base -= 1 }
+		if len(b.frames)-base<b.options.whole_every&&len(b.frames[base].bytes)<=deltas.MOST_BYTES {
+			let patch: [u8] = []
+			deltas.encode(patch, _pages(b.frames[base].bytes), _pages(bytes))
+			if len(patch)>0&&len(patch)<len(bytes)&&b.kept+FRAME+len(patch)<=b.options.most {
+				bytes = patch
+				delta = true
+			}
+		}
+	}
+	// A whole save goes with all that differ from it; the steps there are still reached by the inputs.
+	while b.kept+FRAME+len(bytes)>b.options.most {
+		b.kept -= FRAME+len(b.frames[0].bytes)
+		remove(b.frames, 0)
+		while len(b.frames)>0&&b.frames[0].delta {
+			b.kept -= FRAME+len(b.frames[0].bytes)
+			remove(b.frames, 0)
+		}
+	}
+	push(b.frames, Frame { tick: b.live.g.tick, sum: match_run.checksum(b.live), delta: delta, bytes: bytes })
+	b.kept += FRAME+len(bytes)
+}
+
+// One step with the inputs that came for it; false when the match has to wait.
+fn step(b: Branch, inputs: [command.Command]) -> bool! {
+	let tick = b.live.g.tick
+	if tick>=LONGEST||len(inputs)>MOST_ENTRIES-len(b.replay.commands) { fail("timeline input limit") }
+	if any(inputs, c => c.tick!=tick||len(c.units)>4096||len(c.args_)>4096||(c.flags&replay.HAS_ARGS)!=0) { fail("invalid input tick or payload") }
+	if !match_run.is_ready_to_step(b.live) { return false }
+	for c in inputs { match_run.inject(b.live, command.clone_command(c)) }
+	match_run.step(b.live)
+	for c in inputs {
+		_note(b, tick, "input", str(c.type_))
+		push(b.replay.commands, c)
+	}
+	for e in b.live.g.events { _note(b, b.live.g.tick, "event", str(e.type_)) }
+	b.replay.end = b.live.g.tick
+	b.replay.last_sum = match_run.checksum(b.live)
+	push(b.replay.sums, replay.Sum { tick: b.replay.end, value: b.replay.last_sum })
+	if b.live.g.tick%b.options.every==0 { _capture(b, false)? }
+	return true
+}
+
+fn _note(b: Branch, tick: long, kind, text: str) {
+	if len(b.journal)<MOST_ENTRIES { push(b.journal, Entry { tick: tick, kind: kind, text: text, bookmark: false }) }
+}
+
+// The match at a step, of its own.
+fn at(b: Branch, tick: long) -> match_run.Run! {
+	if tick<0||tick>b.replay.end { fail("tick outside recording") }
+	let make = b.make
+	let r = make()
+	if r.g.tick!=0||!_fits(b.replay, r) { fail("different simulation setup") }
+	var i = len(b.frames)-1
+	while i>=0&&b.frames[i].tick>tick { i -= 1 }
+	if i>=0 {
+		let why = match_run.read(r, _whole(b, i)?)
+		if why!="" { fail("checkpoint rejected: "+why) }
+		if r.g.tick!=b.frames[i].tick||match_run.checksum(r)!=b.frames[i].sum { fail("checkpoint state mismatch") }
+	}
+	if !_fits(b.replay, r)||r.g.tick>=len(b.replay.sums) { fail("checkpoint context mismatch") }
+	if match_run.checksum(r)!=b.replay.sums[int(r.g.tick)].value { fail("initial state mismatch") }
+	var next = _first_input(b.replay.commands, r.g.tick)
+	while r.g.tick<tick {
+		if !match_run.is_ready_to_step(r) { fail("simulation not ready for replay") }
+		while next<len(b.replay.commands)&&b.replay.commands[next].tick==r.g.tick {
+			match_run.inject(r, command.clone_command(b.replay.commands[next]))
+			next += 1
+		}
+		match_run.step(r)
+		if match_run.checksum(r)!=b.replay.sums[int(r.g.tick)].value { fail("replay diverged") }
+	}
+	return r
+}
+
+fn _first_input(all: [command.Command], tick: long) -> int {
+	var i = 0
+	while i<len(all)&&all[i].tick<tick { i += 1 }
+	return i
+}
+
+// Another recording that is the same before `tick`; the inputs of that step are already its own.
+fn fork(b: Branch, tick: long, name: str) -> Branch! {
+	let live = at(b, tick)?
+	let child = branch(b.make, b.options, name)?
+	child.live = live
+	child.replay.commands = b.replay.commands[0.._first_input(b.replay.commands, tick)]
+	child.replay.sums = b.replay.sums[0..int(tick)+1]
+	child.replay.end = tick
+	child.replay.last_sum = child.replay.sums[int(tick)].value
+	child.journal = filter(b.journal, e => e.tick<tick||e.tick==tick&&e.kind!="input")
+	child.frames = []
+	child.kept = 0
+	_capture(child, true)?
+	return child
+}
+
+fn note(b: Branch, tick: long, text: str, bookmark: bool) -> ! {
+	if tick<0||tick>b.replay.end||text==""||len(text)>1024||len(b.journal)>=MOST_ENTRIES { fail("invalid timeline note") }
+	push(b.journal, Entry { tick: tick, kind: "note", text: text, bookmark: bookmark })
+}
+
+// The first entry from `start` on with this in its text or kind.
+fn find(b: Branch, query: str, start: long) -> Entry? {
+	var best: Entry? = none
+	for e in b.journal {
+		if e.tick<start||best!=none&&e.tick>=pairs.the(best).tick { continue }
+		if contains(e.text, query)||contains(e.kind, query) { best = e }
+	}
+	return best
+}
+
+// The first step at which two recordings are not the same; -1 when there is none.
+fn first_difference(a, b: Branch) -> long! {
+	if a.replay.data_sum!=b.replay.data_sum||!_fits(a.replay, b.live) { fail("different recording context") }
+	let end = min(a.replay.end, b.replay.end)
+	for t in 0..int(end)+1 {
+		if a.replay.sums[t].value!=b.replay.sums[t].value { return t }
+	}
+	return a.replay.end!=b.replay.end ? end+1 : -1
+}
+
+fn _sum(b: [u8]) -> long {
+	let h = digest.new_hasher()
+	digest.raw(h, b)
+	return digest.value_of(h)
+}
+
+fn _blob(a: archive.Archive, b: [u8]) -> [u8] {
+	let n = archive.count(a, len(b), 1)
+	if a.writing {
+		for x in b { push(a.data, x) }
+		return b
+	}
+	if !a.ok||n>archive.left(a) {
+		archive.fail(a)
+		return []
+	}
+	a.at += n
+	return a.data[a.at-n..a.at]
+}
+
+fn encode(b: Branch) -> [u8]! {
+	let a = archive.writer()
+	archive.half(a, MAGIC)
+	archive.half(a, 1)
+	archive.text(a, b.name)
+	_blob(a, replay.encode(b.replay))
+	archive.half(a, len(b.frames))
+	for f in b.frames {
+		archive.half(a, f.tick)
+		archive.wide(a, f.sum, 8)
+		archive.flag(a, f.delta)
+		_blob(a, f.bytes)
+	}
+	archive.half(a, len(b.journal))
+	for e in b.journal {
+		archive.half(a, e.tick)
+		archive.text(a, e.kind)
+		archive.text(a, e.text)
+		archive.flag(a, e.bookmark)
+	}
+	if len(a.data)+8>LARGEST { fail("timeline archive too large") }
+	archive.wide(a, _sum(a.data), 8)
+	return a.data
+}
+
+// Every save and every step of a file is played before it is taken.
+fn decode(make: fn() -> match_run.Run, options: Options, bytes: [u8]) -> Branch! {
+	if len(bytes)<16||len(bytes)>LARGEST { fail("invalid archive size") }
+	let body = bytes[0..len(bytes)-8]
+	if archive.wide(archive.reader(bytes[len(bytes)-8..len(bytes)]), 0, 8)!=_sum(body) { fail("corrupt timeline") }
+	let a = archive.reader(body)
+	if archive.half(a, 0)!=MAGIC||archive.half(a, 0)!=1 { fail("unknown timeline version") }
+	let b = branch(make, options, archive.text(a, ""))?
+	let tape = _blob(a, [])
+	let found = replay.decode(tape)
+	if !a.ok||found.replay==none { fail("incompatible replay") }
+	let r = pairs.the(found.replay)
+	let steps = len(r.sums)
+	if r.data_sum!=options.content||!_fits(r, b.live)||r.end>LONGEST||len(r.commands)>MOST_ENTRIES||steps!=r.end+1||r.sums[0].value!=b.replay.sums[0].value||r.sums[steps-1].value!=r.last_sum||_sum(replay.encode(r))!=_sum(tape) { fail("incompatible replay") }
+	for i in 0..steps {
+		if r.sums[i].tick!=i { fail("invalid tick sequence") }
+	}
+	var before = long(0)
+	for c in r.commands {
+		if c.tick<before||c.tick>=r.end { fail("invalid input order") }
+		before = c.tick
+	}
+	b.replay = r
+	b.frames = []
+	b.kept = 0
+	b.live = at(b, r.end)? // by its inputs alone
+	let frames = archive.half(a, 0)
+	if frames<1||frames>r.end+1 { fail("invalid checkpoint count") }
+	for i in 0..int(frames) {
+		let tick = archive.half(a, 0)
+		let sum = archive.wide(a, 0, 8)
+		let delta = archive.small(a, 0, 1)
+		let data = _blob(a, [])
+		let first = i==0 ? delta==0 : tick>b.frames[i-1].tick
+		if !a.ok||delta>1||!first||tick>r.end||len(data)==0||sum!=r.sums[int(tick)].value { fail("invalid checkpoint header") }
+		b.kept += FRAME+len(data)
+		if b.kept>options.most { fail("checkpoint budget exceeded") }
+		push(b.frames, Frame { tick: tick, sum: sum, delta: delta==1, bytes: data })
+		at(b, tick)?
+	}
+	let entries = archive.half(a, 0)
+	if entries>MOST_ENTRIES { fail("invalid journal count") }
+	for _ in 0..int(entries) {
+		let tick = archive.half(a, 0)
+		let kind = archive.text(a, "")
+		let text = archive.text(a, "")
+		let mark = archive.small(a, 0, 1)
+		if !a.ok||tick>r.end||mark>1||len(text)>1024||kind!="note"&&kind!="input"&&kind!="event" { fail("invalid journal") }
+		push(b.journal, Entry { tick: tick, kind: kind, text: text, bookmark: mark==1 })
+	}
+	if !a.ok||archive.left(a)!=0 { fail("unexpected timeline bytes") }
+	return b
+}
+
+test "a clock of a recording" {
+	let c = cursor()
+	seek(c, 5, 100)?
+	c.paused = false
+	advance(c, 1000, 20, 100)?
+	assert c.tick==25
+	advance(c, 100000, 20, 100)?
+	assert c.tick==100&&c.paused
+}

@@ -77,7 +77,7 @@ fn _frame(names, notes, workers, told: [str], ms: [f64], number, serial: long, a
 @export(nemi_fdg_bench_walk_lines) fn bench_walk_lines(intervals: [f32], names: [str], counts: [int], ms: [f32], card_names: [str], card_counts: [int], card_ms: [f32], timed: bool, top: int) -> [str] =
 	bench_stats.walk_lines(intervals, names, counts, ms, card_names, card_counts, card_ms, timed, top)
 
-// A walk (engine/fledge/BenchWalk.h). Texts come one after another through `texts`.
+// A walk (engine/render/fledge/BenchWalk.h). Texts come one after another through `texts`.
 fn _tell_all(found: [str], texts: fn(str)) {
 	for s in found { texts(s) }
 }

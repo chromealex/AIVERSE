@@ -89,10 +89,9 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
 - **A match of people as a whole** (`engine/fledge/game/actor.fdg` with `actor_host`, `actor_people`, `actor_gear`, `actor_rules`, `actor_play`,
   `actor_shots`, `actor_houses`, `fnv_sum`): how it begins out of rules and a map, keys, shots with and without a program, things, cars without a type,
   blades, rounds, the bomb, houses, units and buildings of a grid, and the checksum, all in Fledge without C++. 216 matches of nine kinds (51763 ticks
-  with random keys) give the checksum and the events of the C++ before after every tick, with fixed point. A record of eighteen short ones of all kinds stays as a test:
+  with random keys) give the checksum and the events of the C++ before after every tick, with fixed point. A record of twenty-three short ones of all kinds stays as a test:
   `tests/fledge/modules/actor_match_test.fdg`. The last one standing (`actor_standing.fdg`: circle, places under fire, crates, the flight in,
-  places of the teams) was compared by 72 more matches, 16634 ticks. Not in it yet: ways of moving
-  (`locomotion`), regions, streaming and saves; their files in `engine/actor` stay until then.
+  places of the teams) was compared by 72 more matches, 16634 ticks. Not in it yet: regions and streaming; their files in `engine/actor` stay until then.
 
 ## Cars and races in a match of people
 
@@ -111,8 +110,23 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   again; if that fails, bots in houses stand until it works.
 - Still C++: making the rooms again when a piece of a streamed world comes (`ActorStreaming.cpp`), patrols over points of a map (`Combatant.h`).
 
+## Ways of moving in a match of people
+
+- `game/actor_modes.fdg`: the rules `locomotion`, what a body keeps between ticks, ledges and water of the map, the checksum and the bytes.
+  `locomotion.fdg` decides the speed, `body_walk.fdg` moves the body. As before, the match offers ledges, water, dashes, walls at the side, ropes and
+  gliding, not yet ladders, walls to climb and obstacles.
+
+## Saves of a match of people
+
+- `game/actor_save.fdg`: the bytes of a match (layout 10 of the module, with the origin of a shot from format 13 on) and back. A save is read as a whole and
+  checked before anything changes. `sound_world` is the check of a match that came back entity by entity. A direction of a shot of more than two is refused;
+  the C++ took such ones when the square of the length overflowed.
+
 ## Ready, waits for its callers
 
+- `engine/actor/ActorMotor.cpp`: `game/actor_modes.fdg`
+- `engine/world/LocomotionMap.cpp`: `game/actor_modes.fdg`
+- `engine/mechanics/LocomotionMap.h`: `game/actor_modes.fdg`
 - `engine/actor/ActorBots.cpp`: `game/actor_bots.fdg`
 - `engine/bots/NavMesh.h`: `game/actor_bots.fdg`
 - `engine/bots/Persistence.h`: `game/actor_bots.fdg`

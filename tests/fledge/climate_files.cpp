@@ -148,7 +148,7 @@ int main(int argc, char**) {
     rng.seed(20261229);
     for (int c = 0; c < 500; ++c) sums["maps"] = sums["maps"] * 1099511628211ull ^ one_map(c);
     for (int c = 0; c < 500; ++c) sums["edits"] = sums["edits"] * 1099511628211ull ^ one_edit();
-    const auto check = [&](const char* name, uint64_t fixed, uint64_t floats) {
+    const auto check = [&](const char* name, uint64_t fixed, [[maybe_unused]] uint64_t floats) {
 #if NEMI_NUMERIC_FLOAT
         const uint64_t was = floats;
 #else
