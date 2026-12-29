@@ -4,6 +4,7 @@
 // point search through an owner callback clear(worldPoint, actor) -> bool (the owner's collision query).
 // Only the driver's input drives the vehicle (vehicleDriver); gunners aim mounted weapons through their owners.
 #include "engine/mechanics/VehicleDamage.h"
+#include <cstddef>
 #include <map>
 namespace nemi::lib::mechanics {
 inline constexpr std::size_t kVehicleMaxSeats=32,kVehicleMaxExits=16,kVehicleMaxSeatRequests=256;
@@ -23,15 +24,23 @@ struct VehicleSeatRequest{int64_t id=0,actor=0;VehicleSeatAction action=VehicleS
 struct VehicleExitPlacement{int64_t actor=0,seat=0;Vec3 position{};bool operator==(const VehicleExitPlacement&)const=default;};
 struct VehicleSeatReport{std::vector<VehicleEvent> events;std::vector<VehicleExitPlacement> exits;};
 
-inline bool valid(const VehicleSeatsDef& d){
-    if(d.seats.size()>kVehicleMaxSeats||!vehicleDetail::vehicleNonneg(d.maxEnterSpeed,kVehicleMaxSpeed)||!vehicleDetail::vehicleNonneg(d.maxExitSpeed,kVehicleMaxSpeed))return false;
-    for(std::size_t i=0;i<d.seats.size();++i){
-        const auto& s=d.seats[i];if(s.id<=0||(i&&s.id<=d.seats[i-1].id)||uint8_t(s.role)>uint8_t(VehicleSeatRole::Gunner)||!vehicleDetail::vehicleBounded(s.entry,kVehicleMaxExtent)
-            ||!vehicleDetail::vehiclePositive(s.enterRadius,kVehicleMaxExtent)||s.exits.size()>kVehicleMaxExits)return false;
-        for(auto e:s.exits)if(!vehicleDetail::vehicleBounded(e,kVehicleMaxExtent))return false;
+// Fledge reads these in place.
+static_assert(sizeof(VehicleSeatDef)%8==0&&offsetof(VehicleSeatDef,role)==8&&offsetof(VehicleSeatDef,entry)==16&&offsetof(VehicleSeatDef,enterRadius)==40);
+static_assert(sizeof(VehicleSeatRequest)==72&&offsetof(VehicleSeatRequest,action)==16&&offsetof(VehicleSeatRequest,preferred)==32&&offsetof(VehicleSeatRequest,team)==64);
+namespace vehicleDetail {
+struct Seats {
+    const VehicleSeatsDef& d;fledge::Room<int32_t,kVehicleMaxSeats> many;std::vector<int64_t>& outs;bool fits;
+    Seats(fledge::PerkRoom& room,const VehicleSeatsDef& def):d(def),outs(room.row()),fits(d.seats.size()<=kVehicleMaxSeats){
+        if(!fits)return;
+        std::size_t all=0;for(std::size_t i=0;i<d.seats.size();++i){many[i]=int32_t(std::min<std::size_t>(d.seats[i].exits.size(),kVehicleMaxExits+1));all+=std::size_t(many[i]);}
+        outs.resize(3*all);auto* to=reinterpret_cast<Vec3*>(outs.data());
+        for(std::size_t i=0;i<d.seats.size();++i)to=std::copy_n(d.seats[i].exits.data(),many[i],to);
     }
-    return true;
+    operator fledge::SeatRows<Real>()const{return {fledge::listOf(d.seats),many.first(d.seats.size()),{reinterpret_cast<const Real*>(outs.data()),outs.size()}};}
+};
+static_assert(sizeof(Vec3)==24);
 }
+inline bool valid(const VehicleSeatsDef& d){fledge::PerkRoom room;const vehicleDetail::Seats seats(room,d);return seats.fits&&fledge::soundSeats<Real>(seats,d.maxEnterSpeed,d.maxExitSpeed);}
 inline bool valid(const VehicleSeatState& s){
     if(s.occupants.size()>kVehicleMaxSeats||s.team<0||s.lastRequest<0)return false;
     std::vector<int64_t> actors;for(auto [seat,actor]:s.occupants){if(seat<=0||actor<=0)return false;actors.push_back(actor);}
@@ -54,63 +63,23 @@ inline std::vector<int64_t> vehicleOccupants(const VehicleSeatState& s,const Veh
 template<class Clear>
 std::optional<VehicleSeatReport> stepVehicleSeats(const VehicleSeatsDef& d,VehicleSeatState& s,uint32_t tick,const VehicleState& vehicle,
     std::span<const VehicleSeatRequest> requests,Clear&& clear){
-    if(!valid(d)||!valid(s)||!valid(vehicle)||requests.size()>kVehicleMaxSeatRequests||!vehicleDetail::tickOk(s.initialized,s.lastTick,tick))return {};
-    for(auto [seat,actor]:s.occupants){(void)actor;if(std::none_of(d.seats.begin(),d.seats.end(),[&](const auto& x){return x.id==seat;}))return {};}
-    std::vector<const VehicleSeatRequest*> order;
-    for(const auto& r:requests){if(r.id<=0||r.actor<=0||r.seat<0||r.team<0||uint8_t(r.action)>uint8_t(VehicleSeatAction::Unlock)||uint8_t(r.preferred)>uint8_t(VehicleSeatRole::Gunner)
-        ||!vehicleDetail::vehicleBounded(r.actorPosition,kVehicleCoordLimit))return {};
-        order.push_back(&r);}
-    std::sort(order.begin(),order.end(),[](auto a,auto b){return a->id<b->id;});
-    for(std::size_t i=1;i<order.size();++i)if(order[i]->id==order[i-1]->id)return {};
-    auto next=s;VehicleSeatReport report;using K=VehicleEventKind;using A=VehicleSeatAction;
-    auto speed=vehicle.velocity.length();
-    auto refuse=[&](K kind,const VehicleSeatRequest& r,int64_t seat,int64_t reason){report.events.push_back({kind,seat,r.actor,reason});};
-    auto seatDef=[&](int64_t id)->const VehicleSeatDef*{for(const auto& x:d.seats)if(x.id==id)return &x;return nullptr;};
-    for(auto rp:order){
-        const auto& r=*rp;if(r.id<=next.lastRequest)continue;next.lastRequest=r.id;
-        auto current=vehicleSeatOf(next,r.actor);
-        switch(r.action){
-        case A::Enter:{
-            if(current){refuse(K::EnterRefused,r,current,kVehicleSeatAlreadySeated);break;}
-            if(speed>d.maxEnterSpeed){refuse(K::EnterRefused,r,r.seat,kVehicleSeatTooFast);break;}
-            if(next.locked&&next.team!=0&&r.team!=next.team){refuse(K::EnterRefused,r,r.seat,kVehicleSeatLocked);break;}
-            if(!next.occupants.empty()&&next.team!=0&&r.team!=next.team){refuse(K::EnterRefused,r,r.seat,kVehicleSeatWrongTeam);break;}
-            const VehicleSeatDef* target=nullptr;
-            if(r.seat){target=seatDef(r.seat);if(!target){refuse(K::EnterRefused,r,r.seat,kVehicleSeatNoSeat);break;}if(next.occupants.contains(r.seat)){refuse(K::EnterRefused,r,r.seat,kVehicleSeatOccupied);break;}}
-            else{
-                for(const auto& x:d.seats)if(x.role==r.preferred&&!next.occupants.contains(x.id)){target=&x;break;}
-                if(!target)for(const auto& x:d.seats)if(!next.occupants.contains(x.id)){target=&x;break;}
-                if(!target){refuse(K::EnterRefused,r,0,kVehicleSeatNoSeat);break;}
-            }
-            auto entry=vehicleWorldPoint(vehicle,target->entry);
-            if((entry-r.actorPosition).lengthSq()>target->enterRadius*target->enterRadius){refuse(K::EnterRefused,r,target->id,kVehicleSeatTooFar);break;}
-            if(next.occupants.empty()&&next.team==0)next.team=r.team;
-            next.occupants[target->id]=r.actor;report.events.push_back({K::SeatEntered,target->id,r.actor,int64_t(target->role)});break;
-        }
-        case A::Exit:case A::Eject:{
-            if(!current){refuse(K::ExitRefused,r,0,kVehicleSeatNotSeated);break;}
-            if(r.action==A::Exit&&speed>d.maxExitSpeed){refuse(K::ExitRefused,r,current,kVehicleSeatTooFast);break;}
-            std::optional<Vec3> spot;
-            auto tryExits=[&](const VehicleSeatDef& x){for(auto e:x.exits){auto w=vehicleWorldPoint(vehicle,e);if(clear(w,r.actor)){spot=w;return;}}};
-            tryExits(*seatDef(current));
-            for(const auto& x:d.seats){if(spot)break;if(x.id!=current)tryExits(x);}
-            if(!spot){refuse(K::ExitRefused,r,current,kVehicleSeatExitBlocked);break;}
-            next.occupants.erase(current);if(next.occupants.empty()&&!next.locked)next.team=0;
-            report.exits.push_back({r.actor,current,*spot});report.events.push_back({r.action==A::Eject?K::Ejected:K::SeatExited,current,r.actor,0});break;
-        }
-        case A::Switch:{
-            auto target=seatDef(r.seat);
-            if(!current){refuse(K::SwitchRefused,r,r.seat,kVehicleSeatNotSeated);break;}
-            if(!target){refuse(K::SwitchRefused,r,r.seat,kVehicleSeatNoSeat);break;}
-            if(next.occupants.contains(r.seat)){refuse(K::SwitchRefused,r,r.seat,kVehicleSeatOccupied);break;}
-            next.occupants.erase(current);next.occupants[r.seat]=r.actor;report.events.push_back({K::SeatSwitched,r.seat,r.actor,current});break;
-        }
-        case A::Lock:case A::Unlock:{
-            if(!current){refuse(K::EnterRefused,r,0,kVehicleSeatNotSeated);break;}
-            next.locked=r.action==A::Lock;report.events.push_back({next.locked?K::Locked:K::Unlocked,current,r.actor,0});break;
-        }
-        }
-    }
-    next.lastTick=tick;next.initialized=true;s=std::move(next);return report;
+    std::optional<VehicleSeatReport> report;
+    fledge::PerkRoom room;const vehicleDetail::Seats seats(room,d);
+    if(!seats.fits||s.occupants.size()>d.seats.size()||!valid(vehicle)||requests.size()>kVehicleMaxSeatRequests||!vehicleDetail::tickOk(s.initialized,s.lastTick,tick))return report;
+    std::array<int64_t,kVehicleMaxSeats> who{};auto at=s.occupants.begin();
+    for(std::size_t i=0;i<d.seats.size()&&at!=s.occupants.end();++i)if(at->first==d.seats[i].id){if(at->second<=0)return report;who[i]=at->second;++at;}
+    if(at!=s.occupants.end())return report; // a seat that is not there
+    const std::array<Real,7> given{vehicle.position.x,vehicle.position.y,vehicle.position.z,vehicle.yaw,requests.empty()?Real{}:vehicle.velocity.length(),d.maxEnterSpeed,d.maxExitSpeed};
+    std::array<int64_t,3> words{s.team,s.lastRequest,s.locked};auto& told=room.row();fledge::Room<Vec3,kVehicleMaxSeatRequests> places;
+    struct Asked {Vec3 point;std::remove_reference_t<Clear>& clear;} asked{{},clear};
+    fledge::stepSeats<Real>(seats,given,std::span(who).first(d.seats.size()),words,fledge::memoryOf(requests),fledge::inPlace<Real,3>(asked.point.x),&asked,
+        [](void* p,int64_t actor){auto& a=*static_cast<Asked*>(p);return bool(a.clear(Vec3(a.point),actor));},{reinterpret_cast<Real*>(places.data()),3*requests.size()},told);
+    if(told.empty())return report;
+    auto& out=report.emplace();s.team=words[0];s.lastRequest=words[1];s.locked=words[2]!=0;s.lastTick=tick;s.initialized=true;
+    const int64_t* v=told.data()+1;out.events.reserve(std::size_t(told[0]));
+    for(auto n=told[0];n>0;--n,v+=4)out.events.push_back({VehicleEventKind(v[0]),v[1],v[2],v[3]});
+    const auto left=std::size_t(told.data()+told.size()-v)/2;for(std::size_t i=0;i<left;++i,v+=2)out.exits.push_back({v[0],v[1],places[i]});
+    if(!out.events.empty())for(std::size_t i=0;i<d.seats.size();++i){const auto id=d.seats[i].id;if(who[i])s.occupants[id]=who[i];else s.occupants.erase(id);}
+    return report;
 }
 }
