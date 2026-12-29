@@ -425,7 +425,7 @@ static tn_str * f_take_core(void * v0);
 static inline S_vec3 f_shader_sub_vec3_vec3(S_vec3 v0, S_vec3 v1);
 static inline S_vec3 f_shader_new_vec3_float_float_float(float v0, float v1, float v2);
 static inline S_vec3 f_shader_add_vec3_vec3(S_vec3 v0, S_vec3 v1);
-static S_overlay_draw_Definitions * f__definitions(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3) {
+static inline S_overlay_draw_Definitions * f__definitions(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3) {
 S_overlay_draw_Definitions * t_1 = tn_alloc(sizeof(S_overlay_draw_Definitions));
 t_1->f0 = v0;
 t_1->f1 = v1;
@@ -508,7 +508,7 @@ static void f_put_str_json(void * v0, tn_str * v1) {
 int32_t t_1 = v1->len;
 f_text_core(v0, v1, ((int64_t)((int64_t)t_1)));
 }
-static S_json_tree_Tree * f_text_json_tree(tn_str * v0) {
+static inline S_json_tree_Tree * f_text_json_tree(tn_str * v0) {
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_1 = tn_arr_new(0, 8, 122641448985);
 tn_arr * t_2 = tn_arr_new(0, 8, 122641448985);
@@ -1299,8 +1299,8 @@ v5 = (v5 - v7);
 v8 = INT64_C(0);
 int32_t t_23 = v6->len;
 int32_t t_24 = t_23;
-int64_t l_25 = v6->len; void *d_25 = v6->p;
-if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_24, l_25), 1), 1, 1.0)) {
+int64_t l_25 = v6->len; void *d_25 = (void *)v6->p;
+if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_24, l_25), 1, 1.0)) {
 for (v9 = 0; v9 < t_24; v9++) { 
 int64_t t_26 = ((int64_t *)d_25)[(int64_t)v9];
 v10 = ((t_26 * ((int64_t)((uint64_t)INT64_C(1) << (v7 & 63)))) + v8);
@@ -1353,7 +1353,7 @@ v11 = t_42;
 own11 = 0;
 int32_t t_43 = v6->len;
 int32_t t_44 = t_43;
-int64_t l_45 = v6->len; void *d_45 = v6->p;
+int64_t l_45 = v6->len; void *d_45 = (void *)v6->p;
 tn_side sv0; tn_side_enter(&sv0);
 char *m_46 = tn_mark();
 {
@@ -2106,7 +2106,7 @@ if ((t_2 > t_4)) {
 f__give_overlay_draw(v0);
 }
 }
-static void f__give_overlay_draw(S_overlay_draw__Painter * v0) {
+static inline void f__give_overlay_draw(S_overlay_draw__Painter * v0) {
 void * v1;
 void * t_1 = v0->f7;
 v1 = t_1;
@@ -2653,8 +2653,8 @@ if (__builtin_expect(v8->len == v8->cap, 0)) tn_grow(v8, sizeof(S_vec3));
 
 
 int32_t t_32 = (v5 + 1);
-int64_t l_33 = v8->len; void *d_33 = v8->p;
-if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_32, l_33), 1), 1, 1.0)) {
+int64_t l_33 = v8->len; void *d_33 = (void *)v8->p;
+if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_32, l_33), 1, 1.0)) {
 for (v9 = 0; v9 < t_32; v9++) { 
 v10 = (((((2.0f) * (3.1415927f)) * ((float)v9)) / ((float)v5)) + v6);
 v11 = (f_cos2f(v10));
@@ -4931,7 +4931,7 @@ f__give_overlay_draw(v9);
 }
 
 }
-static void f__put_overlay_draw(S_overlay_draw__Sheet * v0, int32_t v1, float v2, float v3, float v4, float v5, float v6, float v7, int32_t v8, int32_t v9) {
+static inline void f__put_overlay_draw(S_overlay_draw__Sheet * v0, int32_t v1, float v2, float v3, float v4, float v5, float v6, float v7, int32_t v8, int32_t v9) {
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_arr * t_1 = v0->f1;
 int32_t t_2 = v0->f2;
@@ -5858,9 +5858,9 @@ return t_127;
 }
 static inline float f_sin2f(float v0) { return x_fdg_math_sin2f(v0); }
 static inline float f_cos2f(float v0) { return x_fdg_math_cos2f(v0); }
-static void * f_out(void) { return x_fdg_json_out(); }
-static void f_text_core(void * v0, tn_str * v1, int64_t v2) { x_fdg_json_text(v0, (const char *)v1->d, v2); }
-static tn_str * f_take_core(void * v0) { return tn_from_cstr(x_fdg_json_take(v0)); }
+static inline void * f_out(void) { return x_fdg_json_out(); }
+static inline void f_text_core(void * v0, tn_str * v1, int64_t v2) { x_fdg_json_text(v0, (const char *)v1->d, v2); }
+static inline tn_str * f_take_core(void * v0) { return tn_from_cstr(x_fdg_json_take(v0)); }
 static inline S_vec3 f_shader_sub_vec3_vec3(S_vec3 v0, S_vec3 v1) {
 float t_1 = v0.f0;
 float t_2 = v1.f0;

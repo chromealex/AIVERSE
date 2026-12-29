@@ -827,8 +827,8 @@ int64_t t_1 = v2.f1;
 int64_t t_2 = t_1 < 0 ? -t_1 : t_1;
 int64_t t_3 = v0.f0;
 int64_t t_4 = (t_2 * INT64_C(1000));
-if (__builtin_expect(t_3 == 0, 0)) tn_panic(2, 4513071154, 0, 0);
-if (__builtin_expect(t_3 == -1 && t_4 == INT64_MIN, 0)) tn_panic(3, 4513071154, 0, 0);
+if (__builtin_expect(t_3 == 0, 0)) tn_panic(2, 10284433458, 0, 0);
+if (__builtin_expect(t_3 == -1 && t_4 == INT64_MIN, 0)) tn_panic(3, 10284433458, 0, 0);
 v4 = (t_4 / t_3);
 int32_t t_5 = v1.f4;
 S_globe__Cell t_6 = f__cell_globe(v2, t_5);
@@ -859,7 +859,7 @@ uint64_t t_3 = f_mix_trees((v5 ^ ((uint64_t)UINT64_C(8952906670231211105))));
 v9 = t_3;
 int32_t t_4;
 uint64_t t_5 = UINT64_C(1000);
-if (__builtin_expect(t_5 == 0, 0)) tn_panic(2, 4513071163, 0, 0);
+if (__builtin_expect(t_5 == 0, 0)) tn_panic(2, 10284433467, 0, 0);
 uint8_t t_6 = ((v9 % t_5) >= ((uint64_t)((int64_t)v6)));
 switch (t_6) {
 case INT64_C(1):
@@ -868,7 +868,7 @@ t_4 = (-1);
 break;
 }
 default: {
-tn_arr * t_7 = tn_arr_new(0, 4, 4513071163);
+tn_arr * t_7 = tn_arr_new(0, 4, 10284433467);
 uint64_t t_8 = f_mix_trees((v9 ^ UINT64_C(6173645484463755247)));
 int32_t t_9 = f_pick_land(v7, t_7, v8, v3, v4, t_8);
 t_4 = t_9;
@@ -884,40 +884,40 @@ tn_release(mark); return t_11;
 uint64_t t_12 = f_mix_trees((v9 ^ UINT64_C(10822812065997700370)));
 v11 = t_12;
 int64_t t_13 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_13 >= (uint64_t)v7->len, 0)) tn_panic(1, 4513071166, t_13, v7->len);
+if (__builtin_expect((uint64_t)t_13 >= (uint64_t)v7->len, 0)) tn_panic(1, 10284433470, t_13, v7->len);
 int64_t t_14 = ((S_land_LandSpecies *)v7->p)[t_13].f10;
 v12 = ((int64_t)t_14);
 uint64_t t_15 = UINT64_C(360000);
-if (__builtin_expect(t_15 == 0, 0)) tn_panic(2, 4513071169, 0, 0);
+if (__builtin_expect(t_15 == 0, 0)) tn_panic(2, 10284433473, 0, 0);
 uint64_t t_16 = (v11 % t_15);
-if (__builtin_expect(t_16 > INT32_MAX, 0)) tn_panic(117, 4513071169, t_16, 4);
+if (__builtin_expect(t_16 > INT32_MAX, 0)) tn_panic(117, 10284433473, t_16, 4);
 int64_t t_17 = ((int64_t)((int32_t)t_16));
-if (__builtin_expect((uint32_t)t_17 != t_17, 0)) tn_panic(17, 4513071169, t_17, 5);
+if (__builtin_expect((uint32_t)t_17 != t_17, 0)) tn_panic(17, 10284433473, t_17, 5);
 int64_t t_18 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_18 >= (uint64_t)v7->len, 0)) tn_panic(1, 4513071170, t_18, v7->len);
+if (__builtin_expect((uint64_t)t_18 >= (uint64_t)v7->len, 0)) tn_panic(1, 10284433474, t_18, v7->len);
 int64_t t_19 = ((S_land_LandSpecies *)v7->p)[t_18].f11;
 int64_t t_20 = INT64_C(0);
 int64_t t_21 = (((int64_t)t_19) - v12);
 int64_t t_22 = t_21 > t_20 ? t_21 : t_20;
 uint64_t t_23 = (v11 >> (20 & 63));
 uint64_t t_24 = ((uint64_t)(t_22 + INT64_C(1)));
-if (__builtin_expect(t_24 == 0, 0)) tn_panic(2, 4513071170, 0, 0);
+if (__builtin_expect(t_24 == 0, 0)) tn_panic(2, 10284433474, 0, 0);
 int64_t t_25 = (v12 + ((int64_t)(t_23 % t_24)));
-if (__builtin_expect((uint32_t)t_25 != t_25, 0)) tn_panic(17, 4513071170, t_25, 5);
+if (__builtin_expect((uint32_t)t_25 != t_25, 0)) tn_panic(17, 10284433474, t_25, 5);
 uint64_t t_26 = (v11 >> (40 & 63));
 uint64_t t_27 = UINT64_C(600);
-if (__builtin_expect(t_27 == 0, 0)) tn_panic(2, 4513071171, 0, 0);
+if (__builtin_expect(t_27 == 0, 0)) tn_panic(2, 10284433475, 0, 0);
 uint64_t t_28 = (t_26 % t_27);
-if (__builtin_expect(t_28 > INT32_MAX, 0)) tn_panic(117, 4513071171, t_28, 4);
+if (__builtin_expect(t_28 > INT32_MAX, 0)) tn_panic(117, 10284433475, t_28, 4);
 int64_t t_29 = (INT64_C(200) + ((int64_t)((int32_t)t_28)));
-if (__builtin_expect((uint32_t)t_29 != t_29, 0)) tn_panic(17, 4513071171, t_29, 5);
+if (__builtin_expect((uint32_t)t_29 != t_29, 0)) tn_panic(17, 10284433475, t_29, 5);
 uint64_t t_30 = (v11 >> (50 & 63));
 uint64_t t_31 = UINT64_C(600);
-if (__builtin_expect(t_31 == 0, 0)) tn_panic(2, 4513071172, 0, 0);
+if (__builtin_expect(t_31 == 0, 0)) tn_panic(2, 10284433476, 0, 0);
 uint64_t t_32 = (t_30 % t_31);
-if (__builtin_expect(t_32 > INT32_MAX, 0)) tn_panic(117, 4513071172, t_32, 4);
+if (__builtin_expect(t_32 > INT32_MAX, 0)) tn_panic(117, 10284433476, t_32, 4);
 int64_t t_33 = (INT64_C(200) + ((int64_t)((int32_t)t_32)));
-if (__builtin_expect((uint32_t)t_33 != t_33, 0)) tn_panic(17, 4513071172, t_33, 5);
+if (__builtin_expect((uint32_t)t_33 != t_33, 0)) tn_panic(17, 10284433476, t_33, 5);
 S_globe_GlobePlant t_34 = ((S_globe_GlobePlant){ .f0 = v10, .f1 = t_17, .f2 = t_25, .f3 = t_29, .f4 = t_33, .f5 = v8 });
 tn_release(mark); return t_34;
 }
@@ -1092,13 +1092,13 @@ v6 = (v6 + ((uint64_t)t_4));
 if ((v6 == UINT64_C(0))) {
 return (-1);
 }
-if (__builtin_expect(v6 == 0, 0)) tn_panic(2, 73198993682, 0, 0);
+if (__builtin_expect(v6 == 0, 0)) tn_panic(2, 10452205842, 0, 0);
 v8 = (v5 % v6);
 int32_t t_5 = v0->len;
 int32_t t_6 = t_5;
-int64_t l_7 = v1->len; void *d_7 = v1->p;
-int64_t l_8 = v0->len; void *d_8 = v0->p;
-if (__builtin_expect_with_probability(__builtin_expect(tn_fits(INT64_C(0), 0, t_6, l_7), 1), 1, 1.0)) {
+int64_t l_7 = v1->len; void *d_7 = (void *)v1->p;
+int64_t l_8 = v0->len; void *d_8 = (void *)v0->p;
+if (__builtin_expect_with_probability(tn_fits(INT64_C(0), 0, t_6, l_7), 1, 1.0)) {
 for (v9 = 0; v9 < t_6; v9++) { 
 int32_t t_9;
 int32_t t_10 = v1->len;
@@ -1117,20 +1117,20 @@ break;
 }
 v10 = t_9;
 int64_t t_13 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_13 >= (uint64_t)l_8, 0)) tn_panic(1, 73198993685, t_13, l_8);
+if (__builtin_expect((uint64_t)t_13 >= (uint64_t)l_8, 0)) tn_panic(1, 10452205845, t_13, l_8);
 S_land_LandSpecies t_14 = ((S_land_LandSpecies *)d_8)[t_13];
 uint8_t t_15 = f__grows_land(t_14, v2, v3, v4);
 if ((!t_15)) {
 continue;
 }
 int64_t t_16 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_16 >= (uint64_t)l_8, 0)) tn_panic(1, 73198993686, t_16, l_8);
+if (__builtin_expect((uint64_t)t_16 >= (uint64_t)l_8, 0)) tn_panic(1, 10452205846, t_16, l_8);
 int64_t t_17 = ((S_land_LandSpecies *)d_8)[t_16].f6;
 if ((v8 < ((uint64_t)t_17))) {
 return v10;
 }
 int64_t t_18 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_18 >= (uint64_t)l_8, 0)) tn_panic(1, 73198993687, t_18, l_8);
+if (__builtin_expect((uint64_t)t_18 >= (uint64_t)l_8, 0)) tn_panic(1, 10452205847, t_18, l_8);
 int64_t t_19 = ((S_land_LandSpecies *)d_8)[t_18].f6;
 v8 = (v8 - ((uint64_t)t_19));
 }
@@ -1143,7 +1143,7 @@ switch (t_22) {
 case INT64_C(1):
 {
 int64_t t_23 = (int64_t)v9;
-if (__builtin_expect((uint64_t)t_23 >= (uint64_t)l_7, 0)) tn_panic(1, 73198993684, t_23, l_7);
+if (__builtin_expect((uint64_t)t_23 >= (uint64_t)l_7, 0)) tn_panic(1, 10452205844, t_23, l_7);
 int32_t t_24 = ((int32_t *)d_7)[t_23];
 t_20 = t_24;
 break;
@@ -1155,20 +1155,20 @@ break;
 }
 v10 = t_20;
 int64_t t_25 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_25 >= (uint64_t)l_8, 0)) tn_panic(1, 73198993685, t_25, l_8);
+if (__builtin_expect((uint64_t)t_25 >= (uint64_t)l_8, 0)) tn_panic(1, 10452205845, t_25, l_8);
 S_land_LandSpecies t_26 = ((S_land_LandSpecies *)d_8)[t_25];
 uint8_t t_27 = f__grows_land(t_26, v2, v3, v4);
 if ((!t_27)) {
 continue;
 }
 int64_t t_28 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_28 >= (uint64_t)l_8, 0)) tn_panic(1, 73198993686, t_28, l_8);
+if (__builtin_expect((uint64_t)t_28 >= (uint64_t)l_8, 0)) tn_panic(1, 10452205846, t_28, l_8);
 int64_t t_29 = ((S_land_LandSpecies *)d_8)[t_28].f6;
 if ((v8 < ((uint64_t)t_29))) {
 return v10;
 }
 int64_t t_30 = (int64_t)v10;
-if (__builtin_expect((uint64_t)t_30 >= (uint64_t)l_8, 0)) tn_panic(1, 73198993687, t_30, l_8);
+if (__builtin_expect((uint64_t)t_30 >= (uint64_t)l_8, 0)) tn_panic(1, 10452205847, t_30, l_8);
 int64_t t_31 = ((S_land_LandSpecies *)d_8)[t_30].f6;
 v8 = (v8 - ((uint64_t)t_31));
 }
@@ -1209,15 +1209,15 @@ int64_t v2;
 int64_t v3;
 int64_t v4;
 int64_t t_1 = ((int64_t)v1);
-if (__builtin_expect(t_1 == 0, 0)) tn_panic(2, 12515803160, 0, 0);
-if (__builtin_expect(t_1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 12515803160, 0, 0);
+if (__builtin_expect(t_1 == 0, 0)) tn_panic(2, 13287555096, 0, 0);
+if (__builtin_expect(t_1 == -1 && v0 == INT64_MIN, 0)) tn_panic(3, 13287555096, 0, 0);
 v2 = (v0 / t_1);
 v3 = (v0 - (v2 * ((int64_t)v1)));
 v4 = (v3 >> (63 & 63));
 int64_t t_2 = ((v3 + (v4 & ((int64_t)v1))) * INT64_C(65536));
 int64_t t_3 = ((int64_t)v1);
-if (__builtin_expect(t_3 == 0, 0)) tn_panic(2, 12515803163, 0, 0);
-if (__builtin_expect(t_3 == -1 && t_2 == INT64_MIN, 0)) tn_panic(3, 12515803163, 0, 0);
+if (__builtin_expect(t_3 == 0, 0)) tn_panic(2, 13287555099, 0, 0);
+if (__builtin_expect(t_3 == -1 && t_2 == INT64_MIN, 0)) tn_panic(3, 13287555099, 0, 0);
 return ((S_lattice2_Spot){ .f0 = (v2 + v4), .f1 = (t_2 / t_3) });
 }
 static inline S_vec3 f_shader_new_vec3_float_float_float(float v0, float v1, float v2) {
