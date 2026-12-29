@@ -4,10 +4,8 @@ use image
 use json_tree as tree
 use live_session as live
 use patch_payloads as payloads
-use texture_draw
 use texture_graphs
-use texture_images
-use texture_ops
+use texture_run
 use time
 
 // ---- one material: material:TYPE:CHOICE:MATERIAL
@@ -314,32 +312,10 @@ fn drawn(graph: str) -> Maps! {
 	for name in g.outputs { if !contains(outputs, name) { push(outputs, name) } }
 	sort(outputs)
 	if route(true, false, g.size, n)!=ON_CPU||len(outputs)==0||len(outputs)>5 { fail("LivePatch CPU texture budget") }
-	let all = texture_ops.catalog()
-	let wanted = array(n, false)
-	for name in outputs { wanted[g.places[find(g.outputs, name)]] = true }
-	for k in 0..n {
-		let i = g.order[n-1-k]
-		if wanted[i] { for l in g.starts[i]..g.starts[i+1] { wanted[g.links[l]] = true } }
-	}
-	let fields: [[f32]] = array(n, [])
-	let picture = texture_images.Picture { colours: [], light: [], levels: [], clear: false }
-	let points = g.size*g.size
-	for i in g.order {
-		if !wanted[i] { continue }
-		let op = all[g.ops[i]]
-		let given: [[f32]] = array(3, [])
-		for l in g.starts[i]..g.starts[i+1] { given[l-g.starts[i]] = fields[g.links[l]] }
-		fields[i] = array(points*(op.gives==texture_ops.SCALAR ? 1 : 4), 0.0)
-		texture_draw.draw(texture_draw.Job { op: op.name, q: g.properties[i], size: g.size, a: given[0], b: given[1], c: given[2], picture, out: fields[i] })?
-	}
-	let out = Maps { side: g.size, outputs, pixels: [] }
-	for name in outputs {
-		let i = g.places[find(g.outputs, name)]
-		let dots: [u8] = array(points*4, 0)
-		texture_draw.bytes(fields[i], all[g.ops[i]].gives==texture_ops.RADIANCE, dots)
-		push(out.pixels, dots)
-	}
-	return out
+	let targets: [int] = []
+	for name in outputs { push(targets, texture_run.output(g, name)) }
+	let run = texture_run.open(g, (_a, _b, _c) => none)?
+	return Maps { side: g.size, outputs, pixels: texture_run.pictures(run, targets, 0)? }
 }
 
 fn made(o: TextureOffer) -> Maps! = o.graph=="" ? unpacked(o.pictures) : drawn(o.graph)
