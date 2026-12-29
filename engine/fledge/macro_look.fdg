@@ -169,11 +169,14 @@ fn _bands(look: profile.MacroMaterial, p: ColourPlace, from: long) -> FineColour
 fn surface(look: profile.MacroMaterial, p: ColourPlace) -> FineColour { return _bands(look, p, lattice.seed(look.seed, p.domain)) }
 
 // Whether the shaders find single grains on a material.
-fn grains_shown(p: profile.MacroMaterial) -> bool {
+fn grains_shown(p: profile.MacroMaterial) -> bool { return grains_wanted(p)&&profile.good(p) }
+
+// The same for one that is `good`.
+fn grains_wanted(p: profile.MacroMaterial) -> bool {
 	let two: f32 = 2.0
 	let half: f32 = 0.5
 	let one: f32 = 1.0
-	return p.mode==profile.MacroMode.Granular&&profile.good(p)&&p.detail>=3&&p.density>0.0&&p.tall>0.0&&p.large<=(p.layout==10 ? two : one)*p.cell&&
+	return p.mode==profile.MacroMode.Granular&&p.detail>=3&&p.density>0.0&&p.tall>0.0&&p.large<=(p.layout==10 ? two : one)*p.cell&&
 		min(p.tall, p.relief)<=(p.layout==10 ? two : half)*p.cell
 }
 

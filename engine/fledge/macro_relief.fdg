@@ -207,10 +207,17 @@ fn _near(u: f32, size: int) -> Near {
 
 fn _mix(a, b, t: f32) -> f32 { return a+(b-a)*t }
 
-// The height and the normal at a place of the tile, mixed from the four around it. False if one of them is not a number.
-fn sample(heights, normals: [f32], width, height: int, u, v: f32, out: [f32]) -> bool {
-	if width<2||height<2||width>MOST_SIDE||height>MOST_SIDE||!_finite(u)||!_finite(v) { return false }
-	if len(heights)!=width*height||len(normals)!=width*height*3 { return false }
+value struct ReliefPlace {
+	normal: vec3
+	metres: f32
+	good: bool
+}
+
+// The height and the normal at a place of the tile, mixed from the four around it. Not good if one of them is not a number.
+fn place(heights, normals: [f32], width, height: int, u, v: f32) -> ReliefPlace {
+	let away = ReliefPlace { normal: vec3(0.0, 0.0, 1.0), metres: 0.0, good: false }
+	if width<2||height<2||width>MOST_SIDE||height>MOST_SIDE||!_finite(u)||!_finite(v) { return away }
+	if len(heights)!=width*height||len(normals)!=width*height*3 { return away }
 	let x = _near(u, width)
 	let y = _near(v, height)
 	let x1 = x.i+1<width ? x.i+1 : 0
@@ -224,12 +231,19 @@ fn sample(heights, normals: [f32], width, height: int, u, v: f32, out: [f32]) ->
 	let ny = _mix(_mix(normals[a*3+1], normals[b*3+1], x.f), _mix(normals[c*3+1], normals[d*3+1], x.f), y.f)
 	let nz = _mix(_mix(normals[a*3+2], normals[b*3+2], x.f), _mix(normals[c*3+2], normals[d*3+2], x.f), y.f)
 	let l = sqrt(nx*nx+ny*ny+nz*nz)
-	if !_finite(metres)||!_finite(l)||l<=0.00000001||nz<0.0 { return false } // one that is no number makes these none
-	out[0] = metres
-	out[1] = nx*(1.0/l)
-	out[2] = ny*(1.0/l)
-	out[3] = nz*(1.0/l)
-	return true
+	if !_finite(metres)||!_finite(l)||l<=0.00000001||nz<0.0 { return away } // one that is no number makes these none
+	return ReliefPlace { normal: vec3(nx*(1.0/l), ny*(1.0/l), nz*(1.0/l)), metres: metres, good: true }
+}
+
+fn sample(heights, normals: [f32], width, height: int, u, v: f32, out: [f32]) -> bool {
+	let p = place(heights, normals, width, height, u, v)
+	if p.good {
+		out[0] = p.metres
+		out[1] = p.normal.x
+		out[2] = p.normal.y
+		out[3] = p.normal.z
+	}
+	return p.good
 }
 
 test "a flat tile and a hill" {

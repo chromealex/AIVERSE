@@ -1,0 +1,401 @@
+// Where a ray to the eye meets a grain of a surface (MACRO), and how dark the grains make each other. A place is in cells of the grid, z is up from the
+// surface. Below the grains is a flat surface, the heights of a picture, or what the caller says. The shaders do the same:
+// engine/render/shaders/macro_grains.fdg.
+use grain_shapes as shapes
+use macro_look as look
+use macro_profile as profile
+use macro_relief as relief
+use noise/lattice
+
+// The relief of a repeating picture below the grains, as `macro_relief` makes it. Asked: a function knows the ground.
+enum GrainGround { Flat, Picture, Asked }
+
+value struct GroundPicture {
+	width, height: int
+	ground: GrainGround
+	given: bool // the heights are from a picture of heights
+}
+
+// A place in the middle of a grain.
+value struct GrainBase {
+	normal: vec3
+	lift: f32 // in cells
+	good: bool
+}
+
+value struct GrainRay {
+	way: vec3 // to the eye, of length 1
+	x, y: f32
+	foot: f32 // how wide a pixel is there
+	most: f32 // how far the ray may go
+	u, v: int // the cell of the start of the grid
+}
+
+value struct GrainMeet {
+	normal: vec3
+	at: f32 // on the ray
+	seen: f32
+	u, v: int
+	x, y: f32 // metres from the middle of the grain, along its axes
+	foot: f32 // metres
+	hit: bool
+	whole: bool // false: too many cells to look at, or a wrong place of the ground
+}
+
+value struct GrainShade {
+	light: f32
+	cells: int
+	whole: bool
+}
+
+fn none_met(whole: bool) -> GrainMeet {
+	return GrainMeet { normal: vec3(0.0, 0.0, 1.0), at: 0.0, seen: 0.0, u: 0, v: 0, x: 0.0, y: 0.0, foot: 0.0, hit: false, whole: whole }
+}
+
+fn _good_way(d: vec3) -> bool { return shapes.finite3(d)&&!(abs(dot(d, d)-1.0)>0.001) }
+
+fn _good_place(r: GrainRay) -> bool { return max(abs(r.x), abs(r.y))<1048576.0&&shapes.finite(r.x)&&shapes.finite(r.y)&&r.foot>=0.0&&shapes.finite(r.foot) }
+
+// Numbers of cells go around at 2^32.
+fn _around(n: long) -> int { return int(((n+2147483648)&0xffffffff)-2147483648) }
+
+fn _wrap(x: f64) -> f64 { return x-floor(x) }
+
+// The height and the normal of the picture in the middle of a grain.
+fn _of_picture(p: profile.MacroMaterial, heights, normals: [f32], g: GroundPicture, u, v: long, x, y, fade: f32) -> GrainBase {
+	let away = GrainBase { normal: vec3(0.0, 0.0, 1.0), lift: 0.0, good: false }
+	let cell = f64(p.cell)
+	let pu = (f64(u)+f64(x))*cell/f64(p.tile_u)
+	let pv = (f64(v)+f64(y))*cell/f64(p.tile_v)
+	if max(abs(pu*f64(g.width)), abs(pv*f64(g.height)))>=1048576.0 { return away }
+	let s = relief.place(heights, normals, g.width, g.height, f32(_wrap(pu)), f32(_wrap(pv)))
+	if !s.good||abs(s.metres)>p.relief*(1.0+0.000001) { return away }
+	let limit = p.relief/p.cell
+	return GrainBase { normal: s.normal, lift: clamp(f32(f64(s.metres)/cell)*fade, -limit, limit), good: true }
+}
+
+// What all grains of a ray have in common.
+value struct GrainRow {
+	foot: f32
+	total: f32 // the most that the surface goes up
+	lower: f32 // shapes.low_view
+	tall: f32 // the tallest grain
+	on_relief: bool
+}
+
+fn _row(p: profile.MacroMaterial, r: GrainRay, together: bool, fade: f32) -> GrainRow {
+	let foot = max(max(r.foot, max(abs(r.x), abs(r.y))*0.00000023841858), 0.00000001)
+	let total = p.relief/p.cell
+	let on_relief = together&&p.height>=0
+	let seen = shapes.seen(0.5*shapes.widest(p)/p.cell, foot, r.way.z, p.layout, on_relief)
+	let tall = min(p.tall, p.relief)/p.cell*seen
+	let lower = shapes.low_view(p.layout, r.way, tall, together ? total*fade : 0.0)
+	return GrainRow { foot: foot, total: total, lower: lower, tall: tall*lower, on_relief: on_relief }
+}
+
+// The nearest grain to the eye that is above `from`, where the ray left the ground. `together`: the grains stand on the ground and all of it stays below
+// the greatest height; `fade` is what is left of the heights of the ground.
+fn meet(p: profile.MacroMaterial, r: GrainRay, together: bool, from, fade: f32, heights, normals: [f32], g: GroundPicture,
+	ask: fn(int, int, f32, f32) -> GrainBase) -> GrainMeet {
+	if !look.grains_shown(p) { return none_met(true) }
+	return meet_shown(p, r, together, from, fade, heights, normals, g, ask)
+}
+
+fn meet_shown(p: profile.MacroMaterial, r: GrainRay, together: bool, from, fade: f32, heights, normals: [f32], g: GroundPicture,
+	ask: fn(int, int, f32, f32) -> GrainBase) -> GrainMeet {
+	let way = r.way
+	if !_good_place(r)||!(r.most>0.0)||!shapes.finite(r.most)||!_good_way(way)||way.z<=shapes.least_view(p.layout) { return none_met(true) }
+	if together&&!(fade>=0.0&&fade<=1.0) { return none_met(false) }
+	let row = _row(p, r, together, fade)
+	if row.tall<=0.000001 { return none_met(true) }
+	let first_u = floor(r.x)
+	let first_v = floor(r.y)
+	let x = r.x-first_u
+	let y = r.y-first_v
+	var w = shapes.CellWindow { u0: -1, u1: 1, v0: -1, v1: 1, good: true }
+	if together||p.layout>=2||way.z<0.6 {
+		let up = together ? min(row.total, row.total*fade+row.tall) : row.tall
+		let limit = min(r.most, up/way.z)
+		w = shapes.window(x, y, way.x*limit, way.y*limit, p.layout==10 ? 1.0 : 0.5)
+		if !w.good { return none_met(false) }
+	}
+	let seed = lattice.seed(p.seed, 0)
+	let cell = p.cell
+	let base_u = long(first_u)+long(r.u)
+	let base_v = long(first_v)+long(r.v)
+	let greatest = min(p.tall, p.relief)/cell
+	var best = none_met(true)
+	for v in w.v0..w.v1+1 {
+		for u in w.u0..w.u1+1 {
+			let key = shapes.cell_key(seed, base_u+long(u), base_v+long(v))
+			if p.density<1.0&&shapes.chance(key, 0)>=p.density { continue }
+			let b = shapes.body(p, key)
+			if b.radius<=0.000001||b.minor<=0.000001 { continue }
+			let radius = shapes.seen_radius(p.layout, b.minor)
+			let seen = shapes.seen(radius, row.foot, way.z, p.layout, row.on_relief)
+			if seen<=0.0 { continue }
+			let base = _base(p, heights, normals, g, base_u+long(u), base_v+long(v), b, fade, ask)
+			if !base.good||!shapes.finite(base.lift)||together&&abs(base.lift)>row.total { return none_met(false) }
+			let z = base.lift
+			let own = greatest*seen*b.tall*row.lower
+			let tall: f32 = together ? min(own, row.total-z) : own
+			if tall<=0.000001||z+tall<=0.0 { continue }
+			let wide = max(b.radius, b.minor)
+			let s = shapes.stand(base.normal, wide, tall, p.layout)
+			let below: f32 = s.leans ? wide*shapes.side(s.up.x, s.up.y)*s.tall : 0.0
+			let start = (z-below)/way.z
+			if start>=r.most { continue }
+			let at = shapes.into(s, vec3(way.x*start-(f32(u)+b.x-x), way.y*start-(f32(v)+b.y-y), -below))
+			let go = shapes.into(s, way)
+			let q = vec3((at.x*b.turn_x+at.y*b.turn_y)/b.radius, (-at.x*b.turn_y+at.y*b.turn_x)/b.minor, at.z/tall)
+			let d = vec3((go.x*b.turn_x+go.y*b.turn_y)/b.radius, (-go.x*b.turn_y+go.y*b.turn_x)/b.minor, go.z/tall)
+			let e = _exit(p.layout, q, d, key)
+			if !e.hit { continue }
+			let t = start+e.at
+			if !shapes.finite(t)||t<=max(best.at, from)||t>=r.most||together&&t*way.z>row.total*(1.0+0.000001) { continue }
+			let l = q+d*e.at
+			if l.z<0.0 { continue }
+			var n = shapes.unit(vec3(e.normal.x/b.radius, e.normal.y/b.minor, e.normal.z/tall))
+			if p.layout>=2 { n = shapes.unit(vec3(b.turn_x*n.x-b.turn_y*n.y, b.turn_y*n.x+b.turn_x*n.y, n.z)) }
+			n = shapes.normal_out(s, n)
+			if n.z<0.0 { continue }
+			let soft = seen*shapes.edge(e.chord, radius, row.foot)
+			if soft<=0.0 { continue }
+			let flat = vec3(0.0, 0.0, 1.0)
+			best = GrainMeet { normal: shapes.unit(flat+(n-flat)*soft), at: t, seen: soft, u: _around(base_u+long(u)), v: _around(base_v+long(v)),
+				x: l.x*b.radius*cell, y: l.y*b.minor*cell, foot: row.foot*cell/max(0.05, dot(n, way)), hit: true, whole: true }
+		}
+	}
+	return best
+}
+
+fn _base(p: profile.MacroMaterial, heights, normals: [f32], g: GroundPicture, u, v: long, b: shapes.GrainBody, fade: f32,
+	ask: fn(int, int, f32, f32) -> GrainBase) -> GrainBase {
+	return match g.ground {
+		Flat => GrainBase { normal: vec3(0.0, 0.0, 1.0), lift: 0.0, good: true }
+		Picture => _of_picture(p, heights, normals, g, u, v, b.x, b.y, fade)
+		Asked => ask(_around(u), _around(v), b.x, b.y)
+	}
+}
+
+fn _exit(layout: int, q, d: vec3, key: long) -> shapes.GrainExit {
+	if shapes.faceted(layout) { return shapes.faceted_exit(q, d, key) }
+	if layout==7 { return shapes.hollow_exit(q, d) }
+	if !shapes.crystal(layout) { return shapes.round_exit(q, d) }
+	let size = shapes.crystal_size(shapes.chance(key, 12), shapes.chance(key, 13))
+	let s = shapes.crystal_hit(layout, q, d, 0.0, 1e20, size, true)
+	return shapes.GrainExit { normal: s.normal, at: s.high, chord: (s.high-s.low)*sqrt(dot(d, d)), facet: false, hit: s.hit }
+}
+
+// ---- Shade of grains on each other ----
+
+const SHADE_FAR: f32 = 3.0 // cells
+const SHADE_NEAR: f32 = 0.002
+
+value struct GrainEntry {
+	at, chord: f32
+	hit: bool
+}
+
+// Where a ray to the light goes into a grain. It may start in it.
+fn entry(layout: int, q, d: vec3, limit: f32, key: long) -> GrainEntry {
+	let away = GrainEntry { at: 0.0, chord: 0.0, hit: false }
+	if !shapes.finite(limit)||limit<=SHADE_NEAR||!shapes.finite(d.z) { return away }
+	if shapes.crystal(layout) {
+		let size = shapes.crystal_size(shapes.chance(key, 12), shapes.chance(key, 13))
+		let s = shapes.crystal_hit(layout, q, d, SHADE_NEAR, limit, size, false)
+		return GrainEntry { at: s.low, chord: (s.high-s.low)*sqrt(dot(d, d)), hit: s.hit }
+	}
+	let a = dot(d, d)
+	let b = dot(q, d)
+	let disc = b*b-a*(dot(q, q)-1.0)
+	if !shapes.finite(a)||!shapes.finite(b)||!shapes.finite(disc)||a<=0.0||disc<=0.0 { return away }
+	let root = sqrt(disc)
+	var low = max(SHADE_NEAR, (-b-root)/a)
+	var high = min(limit, (-b+root)/a)
+	if d.z>0.00000001 {
+		low = max(low, -q.z/d.z)
+	} else if d.z<-0.00000001 {
+		high = min(high, -q.z/d.z)
+	} else if q.z<=0.0 {
+		return away
+	}
+	if !shapes.finite(low)||!shapes.finite(high)||low>=high { return away }
+	if shapes.faceted(layout) {
+		for i in 0..shapes.FACETS {
+			let n = shapes.facet_normal(i)
+			let far = shapes.facet_far(key, i)-dot(n, q)
+			let speed = dot(n, d)
+			if !shapes.finite(far)||!shapes.finite(speed) { return away }
+			if abs(speed)<=0.00000001 {
+				if far<0.0 { return away }
+			} else {
+				let t = far/speed
+				if !shapes.finite(t) { return away }
+				if speed>0.0 { high = min(high, t) } else { low = max(low, t) }
+			}
+			if low>=high { return away }
+		}
+	}
+	if layout==7 {
+		let s = shapes.without_hole(q, d, low, high, false)
+		if !s.hit { return away }
+		low = s.low
+		high = s.high
+	}
+	return GrainEntry { at: low, chord: (high-low)*sqrt(a), hit: true }
+}
+
+// How much light comes to a place on the ray, at `from` on it: on the ground, or on the grain of the cell u and v if `own`. No more than 3 cells
+// away and 32 of them; not all could be looked at: all of the light.
+fn shade(p: profile.MacroMaterial, r: GrainRay, from: f32, own: bool, own_u, own_v: int, to_light: vec3, together: bool, fade: f32, heights, normals: [f32],
+	g: GroundPicture, ask: fn(int, int, f32, f32) -> GrainBase) -> GrainShade {
+	let lit = GrainShade { light: 1.0, cells: 0, whole: true }
+	let wrong = GrainShade { light: 1.0, cells: 0, whole: false }
+	if !look.grains_shown(p)||p.shade<=0.0 { return lit }
+	let way = r.way
+	if !_good_place(r)||!_good_way(way)||!(from>=0.0)||!shapes.finite(from)||!shapes.finite3(to_light) { return wrong }
+	if way.z<=shapes.least_view(p.layout) { return lit }
+	let l = sqrt(dot(to_light, to_light))
+	if !shapes.finite(l)||l<=0.000001 { return wrong }
+	let light = to_light*(1.0/l)
+	let angle = shapes.smooth(0.12, 0.25, light.z)
+	if angle<=0.0 { return lit }
+	if together&&!(fade>=0.0&&fade<=1.0) { return wrong }
+	let row = _row(p, r, together, fade)
+	if row.tall<=0.000001 { return lit }
+	let top = together ? min(row.total, row.total*fade+row.tall) : row.tall
+	let first_u = floor(r.x)
+	let first_v = floor(r.y)
+	var x = r.x-first_u+way.x*from
+	var y = r.y-first_v+way.y*from
+	let z0 = way.z*from
+	if !shapes.finite(z0)||!(max(abs(x), abs(y))<=64.0) { return wrong }
+	let limit = min(SHADE_FAR, (top-z0)/light.z)
+	if limit<=SHADE_NEAR { return lit }
+	let shift_u = floor(x)
+	let shift_v = floor(y)
+	x -= shift_u
+	y -= shift_v
+	let dense = p.layout==10
+	let w = shapes.window(x, y, light.x*limit, light.y*limit, dense ? 1.0 : 0.5)
+	if !w.good||!dense&&(w.u1-w.u0+1)*(w.v1-w.v0+1)>32 { return wrong }
+	let base_u = long(first_u)+long(shift_u)
+	let base_v = long(first_v)+long(shift_v)
+	let seed = lattice.seed(p.seed, 0)
+	let greatest = min(p.tall, p.relief)/p.cell
+	var dark: f32 = 0.0
+	var cells = 0
+	for v in w.v0..w.v1+1 {
+		for u in w.u0..w.u1+1 {
+			cells += 1
+			let cu = base_u+long(u)
+			let cv = base_v+long(v)
+			if own&&cu==long(own_u)&&cv==long(own_v) { continue }
+			let key = shapes.cell_key(seed, cu, cv)
+			if p.density<1.0&&shapes.chance(key, 0)>=p.density { continue }
+			let b = shapes.body(p, key)
+			if b.radius<=0.000001||b.minor<=0.000001 { continue }
+			let radius = shapes.seen_radius(p.layout, b.minor)
+			let seen = shapes.seen(radius, row.foot, way.z, p.layout, row.on_relief)
+			if seen<=0.0 { continue }
+			let base = _base(p, heights, normals, g, cu, cv, b, fade, ask)
+			if !base.good||!shapes.finite(base.lift)||together&&abs(base.lift)>row.total { return GrainShade { light: 1.0, cells: cells, whole: false } }
+			let z = base.lift
+			let full = greatest*seen*b.tall*row.lower
+			let tall: f32 = together ? min(full, row.total-z) : full
+			if tall<=0.000001||z+tall<=z0 { continue }
+			let s = shapes.stand(base.normal, max(b.radius, b.minor), tall, p.layout)
+			let at = shapes.into(s, vec3(x-f32(u)-b.x, y-f32(v)-b.y, z0-z))
+			let go = shapes.into(s, light)
+			let q = vec3((at.x*b.turn_x+at.y*b.turn_y)/b.radius, (-at.x*b.turn_y+at.y*b.turn_x)/b.minor, at.z/tall)
+			let d = vec3((go.x*b.turn_x+go.y*b.turn_y)/b.radius, (-go.x*b.turn_y+go.y*b.turn_x)/b.minor, go.z/tall)
+			let e = entry(p.layout, q, d, limit, key)
+			if e.hit { dark = max(dark, seen*shapes.edge(e.chord, radius, row.foot)*(1.0-shapes.smooth(2.5, SHADE_FAR, e.at))) }
+		}
+	}
+	return GrainShade { light: 1.0-p.shade*angle*dark, cells: cells, whole: true }
+}
+
+// ---- Rays that meet a triangle with grains ----
+
+value struct GrainAxes {
+	u, v, normal: vec3
+	good: bool
+}
+
+// Along which directions of the world the metres of a triangle go, from its two edges and the metres of its corners. None on a triangle that is
+// stretched or mirrored against them.
+fn axes(e1, e2: vec3, a, b, c: vec2) -> GrainAxes {
+	let away = GrainAxes { u: vec3(0.0, 0.0, 0.0), v: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 0.0, 0.0), good: false }
+	let px = b.x-a.x
+	let py = b.y-a.y
+	let qx = c.x-a.x
+	let qy = c.y-a.y
+	let turn = px*qy-py*qx
+	let sides = max(sqrt(px*px+py*py)*sqrt(qx*qx+qy*qy), 1e-30)
+	if !shapes.finite(turn)||!shapes.finite(sides)||abs(turn)<sides*0.0001 { return away }
+	var u = (e1*qy-e2*py)*(1.0/turn)
+	var v = (e2*px-e1*qx)*(1.0/turn)
+	if !shapes.finite3(u)||!shapes.finite3(v)||abs(dot(u, u)-1.0)>0.02||abs(dot(v, v)-1.0)>0.02||abs(dot(u, v))>0.02 { return away }
+	u = shapes.unit(u)
+	v = shapes.unit(v-u*dot(u, v))
+	let face = cross(e1, e2)
+	let area = dot(face, face)
+	if !shapes.finite(area)||area<=1e-20 { return away }
+	let normal = face*(1.0/sqrt(area))
+	if abs(dot(shapes.unit(cross(u, v)), normal))<0.995 { return away }
+	return GrainAxes { u: u, v: v, normal: normal, good: true }
+}
+
+// A ray at a triangle that it met: where in it, how far away, how far it may go, and how wide it is at its start and there.
+value struct TriangleRay {
+	a, b, c: vec3
+	way: vec3
+	ua, ub, uc: vec2 // the places of the corners on the surface
+	u, v: f32
+	at, most: f32
+	wide, wide_far: f32
+}
+
+fn _one(x, y: f32, cell: f32) -> bool { return abs(x/cell)<1048576.0&&abs(y/cell)<1048576.0 }
+
+// Rays look at the grains of the first layout only.
+fn ray_grains(p: profile.MacroMaterial) -> bool { return p.layout==1&&look.grains_shown(p) }
+
+// Whether the grains of a triangle can be looked at. Places are in metres.
+fn good_triangle(p: profile.MacroMaterial, a, b, c: vec3, ua, ub, uc: vec2) -> bool {
+	return ray_grains(p)&&_one(ua.x, ua.y, p.cell)&&_one(ub.x, ub.y, p.cell)&&_one(uc.x, uc.y, p.cell)&&axes(b-a, c-a, ua, ub, uc).good
+}
+
+fn _no_ground(u, v: int, x, y: f32) -> GrainBase { return GrainBase { normal: vec3(0.0, 0.0, 1.0), lift: 0.0, good: true } }
+
+// How far the ray really goes until it meets the grains on the triangle.
+fn to_grains(p: profile.MacroMaterial, t: TriangleRay) -> f32 {
+	let s = axes(t.b-t.a, t.c-t.a, t.ua, t.ub, t.uc)
+	if !s.good { return t.at }
+	let back = -t.way
+	let way = vec3(dot(back, s.u), dot(back, s.v), dot(back, s.normal))
+	if way.z<0.6 { return t.at }
+	let w = 1.0-t.u-t.v
+	let x = t.ua.x*w+t.ub.x*t.u+t.uc.x*t.v
+	let y = t.ua.y*w+t.ub.y*t.u+t.uc.y*t.v
+	let wide = t.wide+(t.wide_far-t.wide)*clamp(t.at/max(t.most, 0.000001), 0.0, 1.0)
+	let r = GrainRay { way: way, x: x/p.cell, y: y/p.cell, foot: 2.0*wide/way.z/p.cell, most: (t.at-0.001)/p.cell, u: 0, v: 0 }
+	let flat = GroundPicture { width: 0, height: 0, ground: GrainGround.Flat, given: false }
+	let m = meet(p, r, false, 0.0, 0.0, [], [], flat, _no_ground)
+	if !m.hit { return t.at }
+	let next = t.at-m.at*p.cell
+	return next>0.001&&next<=t.at ? next : t.at
+}
+
+test "a ray meets grains, and a grain is in the light of a high sun" {
+	var p = profile.preset("sand")
+	let r = GrainRay { way: vec3(0.0, 0.0, 1.0), x: 3.5, y: 2.5, foot: 0.001, most: 100.0, u: 0, v: 0 }
+	let flat = GroundPicture { width: 0, height: 0, ground: GrainGround.Flat, given: false }
+	let m = meet(p, r, false, 0.0, 0.0, [], [], flat, _no_ground)
+	assert(m.whole)
+	p.shade = 1.0
+	let s = shade(p, r, 0.0, false, 0, 0, vec3(0.0, 0.0, 1.0), false, 0.0, [], [], flat, _no_ground)
+	assert(s.whole&&s.light>=0.0&&s.light<=1.0)
+}
