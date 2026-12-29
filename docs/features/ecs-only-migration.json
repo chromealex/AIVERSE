@@ -383,7 +383,6 @@
     "engine/core/SceneRows.h",
     "engine/fx/GameFx.h",
     "engine/fx/SpectraCueScheduler.h",
-    "engine/fx/SpectraFxCuePriority.h",
     "engine/fx/SpectraFxEntityEffects.h",
     "engine/fx/SpectraFxGpuSharedArena.h",
     "engine/fx/SpectraFxHybridPlayback.h",

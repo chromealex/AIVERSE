@@ -1,102 +1,101 @@
 #include "UiSprites.h"
-#include "UiPaint.h"
-#include "UiControls.h"
 #include "apps/editor/fledge/UiKit.h"
-#include <nemilib/app/Theme.h>
-#include <random>
 #include <fstream>
+#include <random>
 
 namespace nemi::art2d {
+namespace paint { // made by EmbedArt.cmake
+std::string kingdomsPng();
+std::string depthsPng();
+std::string stationsPng();
+std::string alienPng();
+std::string framesPng();
+std::string resourcesPng();
+} // namespace paint
+
 namespace {
-using branding::Color;
 using branding::Image;
-using Palette = fledge::UiPalette;
 
-Color color(fledge::Paint c) { return {c.r,c.g,c.b,c.a}; }
-fledge::Paint pigment(Color c) { return {c.r,c.g,c.b,c.a}; }
+template <int Sheet, std::string (*Png)()>
+const std::vector<fledge::UiPicture>& cut() {
+    static const auto pictures = [] {
+        Image art;
+        if (!atlas::decodeImageFile(Png(), art)) throw std::runtime_error("Invalid UI artwork");
+        return fledge::cutUiSheet({art.rgba, art.width, art.height}, Sheet);
+    }();
+    return pictures;
+}
 
-Image picture(std::vector<uint8_t> px, int width, int height) {
+// The picture that a plan names, -1 for none. A sheet is decoded when it is first wanted, once per host process.
+fledge::Pixels artwork(int64_t number) {
+    if (number < 0) return {{}, 0, 0};
+    static constexpr decltype(&cut<0, paint::kingdomsPng>) kSheets[] = {cut<0, paint::kingdomsPng>, cut<1, paint::depthsPng>, cut<2, paint::stationsPng>,
+                                                                       cut<3, paint::alienPng>,    cut<4, paint::framesPng>, cut<5, paint::resourcesPng>};
+    const auto& one = kSheets[number / 100]().at(size_t(number % 100));
+    return {one.px, one.w, one.h};
+}
+
+fledge::Canvas canvas(Image& to) { return {to.rgba, to.width, to.height}; }
+
+Image image(fledge::UiPicture&& from) {
     Image out;
-    out.width = width;
-    out.height = height;
-    out.rgba = std::move(px);
+    out.width = from.w;
+    out.height = from.h;
+    out.rgba = std::move(from.px);
     return out;
 }
 
-Palette look(const std::string& style) {
+Json document(const UiRecipe& recipe) {
+    Json out = Json::object();
+    out.set("style", Json::string(recipe.style));
+    out.set("accent", Json::string(recipe.accent));
+    out.set("scale", Json::number(int64_t(recipe.scale)));
+    if (recipe.seed) out.set("seed", Json::number(int64_t(*recipe.seed)));
+    out.set("variant", Json::number(int64_t(recipe.variant)));
+    out.set("expanded", Json::fromBool(recipe.expanded));
+    if (!recipe.component.isNull()) out.set("component", recipe.component);
+    return out;
+}
+
+UiSheet baked(const UiRecipe& recipe) {
+    const Json asked = document(recipe);
+    JsonRows rows;
+    rows.add(asked);
+    const uint32_t chance = recipe.seed ? *recipe.seed : std::random_device{}();
+    const Json plan = Json::parse(fledge::uiPackPlan(rows, chance));
+    const auto& art = plan["art"].items();
+    UiSheet sheet;
+    sheet.image = branding::makeImage(int(plan.getInt("w")), int(plan.getInt("h")));
+    if (recipe.component.isNull()) {
+        for (size_t i = 0; i < art.size(); ++i) fledge::uiPackDraw(rows, chance, int(i), artwork(art[i].integer()), canvas(sheet.image));
+        sheet.manifest = plan["manifest"];
+        sheet.rcss = plan.getStr("styles");
+        return sheet;
+    }
+    auto made = fledge::uiPackControl(rows, chance, artwork(art[0].integer()), artwork(art[1].integer()), canvas(sheet.image));
+    sheet.manifest = Json::parse(made.manifest);
+    sheet.rcss = std::move(made.styles);
+    if (sheet.manifest.has("patch")) {
+        sheet.patch = image(std::move(made.parts.back()));
+        made.parts.pop_back();
+    }
+    for (auto& part : made.parts) sheet.parts.push_back(image(std::move(part)));
+    return sheet;
+}
+} // namespace
+
+// GPU-TWIN: exempt — bounded offline authoring of a fixed sprite set, never a runtime pass.
+UiSheet bakeUiSprites(const UiRecipe& recipe) {
     try {
-        return fledge::uiPalette(style);
+        return baked(recipe);
     } catch (const std::runtime_error& e) {
         throw std::invalid_argument(e.what());
     }
 }
 
-} // namespace
-
-// GPU-TWIN: exempt — bounded offline authoring of a fixed sprite set, never a runtime pass.
-UiSheet bakeUiSprites(const UiRecipe& recipe) {
-    const bool painted = recipe.style=="illustrated";
-    const bool automatic = recipe.style=="auto" || painted;
-    if (!automatic && recipe.seed) throw std::invalid_argument("Seed requires auto or illustrated");
-    if (recipe.variant<0 || recipe.variant>100 || (!painted && recipe.variant))
-        throw std::invalid_argument("Variants 1..100 require illustrated style");
-    const uint32_t seed = recipe.seed ? *recipe.seed : automatic ? std::random_device{}() : 0;
-    Palette p = automatic ? fledge::uiDesign(seed) : look(recipe.style);
-    Color accent = color(p.accent);
-    if (!recipe.accent.empty() && (!lib::app::colorToken(recipe.accent) || !splash::parseColor(recipe.accent,accent)))
-        throw std::invalid_argument("Accent must be #RRGGBB");
-    p.accent = pigment(accent);
-    const int variant = recipe.variant ? recipe.variant : 1+int(seed%100);
-    const int s = recipe.scale;
-    if (s != 1 && s != 2) throw std::invalid_argument("Scale must be 1 or 2");
-    UiSheet sheet;
-    auto number = [](int v){ return Json::number(int64_t(v)); };
-    sheet.manifest = Json::object();
-    sheet.manifest.set("version",number(1));
-    sheet.manifest.set("style",Json::string(recipe.style));
-    if (automatic) {
-        sheet.manifest.set("seed",Json::number(int64_t(seed)));
-        if (painted) sheet.manifest.set("variant",number(variant));
-        else sheet.manifest.set("design",Json::parse(fledge::uiDesignWords(p)));
-    }
-    sheet.manifest.set("accent",Json::string(splash::colorHex(accent)));
-    sheet.manifest.set("scale",number(s));
-    sheet.manifest.set("image",Json::string("sprites.png"));
-    if (!recipe.component.isNull()) {
-        auto source = [&](const char* name,int w,int h) {
-            if (painted) return paint::sprite(name,-1,w,h,2,variant,accent);
-            return picture(fledge::uiControl(p,name,w,h,2),2*w,2*h);
-        };
-        controls::Sources inputs{source("slot",128,128),source("button",160,64),
-                                 accent,color(p.base),color(p.trim),painted,recipe.style=="flat"};
-        controls::compose(sheet,inputs,recipe.component,s);
-        return sheet;
-    }
-    auto words = fledge::uiSheetWords(recipe.expanded,s);
-    sheet.rcss = std::move(words.styles);
-    Json sprites = Json::parse(words.sprites);
-    const int width = fledge::kUiSheetWidth, height = fledge::uiSheetHeight(recipe.expanded);
-    if (painted) {
-        sheet.image = branding::makeImage(width*s,height*s);
-        int resource = -fledge::kUiSheetControls;
-        for (const auto& [id,at] : sprites.members()) {
-            auto sprite = paint::sprite(id.substr(4),std::max(resource++,-1),at.getInt("width")/s,at.getInt("height")/s,s,variant,accent);
-            branding::blit(sheet.image,sprite,at.getInt("x"),at.getInt("y"));
-        }
-    } else {
-        sheet.image = picture(fledge::uiSheet(p,recipe.expanded,s),width*s,height*s);
-    }
-    if (recipe.expanded) sheet.manifest.set("expanded",Json::fromBool(true));
-    sheet.manifest.set("sprites",std::move(sprites));
-    return sheet;
-}
-
 Image bakeUiIllustratedGallery() {
-    Image out = branding::makeImage(160*5,64*20);
-    for (int i=0; i<100; ++i) {
-        auto sprite = paint::sprite("button",-1,160,64,1,i+1,color(fledge::uiDesign(uint32_t(i+1)).accent));
-        branding::blit(out,sprite,(i%5)*160,(i/5)*64);
-    }
+    Image out = branding::makeImage(fledge::kUiGalleryWidth, fledge::kUiGalleryHeight);
+    for (int i = 0; i < fledge::kUiGalleryPlaces; ++i) fledge::uiGalleryDraw(i, artwork(fledge::uiGalleryArt(i)), canvas(out));
     return out;
 }
 

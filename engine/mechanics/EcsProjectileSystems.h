@@ -45,6 +45,9 @@ struct BounceMotionConfig {
                     Real::fromRatio(1,10)};
 };
 
+// What is left of the speed after it touched something with this `normal`, and which part of the way it goes (homing_shots.fdg).
+void bounceProjectile(Vec3& velocity,Vec3 normal,Real fraction,const BounceMotionConfig& config,Real& part);
+
 inline void stepBouncingProjectile(Vec3& position,Vec3& velocity,
                                    const world::SpatialWorld& collision,
                                    Real dt,const BounceMotionConfig& config={}) {
@@ -52,9 +55,9 @@ inline void stepBouncingProjectile(Vec3& position,Vec3& velocity,
     const Vec3 delta=velocity*dt;
     const auto hit=collision.cast(position,delta,config.halfExtent);
     if(hit.hit) {
-        position+=delta*fxMax(Real{},hit.fraction-config.impactFractionInset);
-        velocity=(velocity-hit.normal*velocity.dot(hit.normal)*2_fx)
-                 /config.bounceDivisor;
+        Real part;
+        bounceProjectile(velocity,hit.normal,hit.fraction,config,part);
+        position+=delta*part;
     } else position+=delta;
 }
 

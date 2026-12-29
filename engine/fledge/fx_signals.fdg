@@ -261,40 +261,54 @@ fn _make_room(b: Inbox, c: Signal) -> bool {
 }
 
 fn _give(b: Inbox, all: [Signal], take: fn(Signal) -> bool) {
-	for c in all {
-		b.drained += 1
-		if !take(c) { b.failed += 1 }
-	}
+	for c in all { if !take(c) { b.failed += 1 } }
 }
 
-// When effects may start: what comes in meanwhile waits for the next frame.
-fn drain(b: Inbox, most: int, take: fn(Signal) -> bool) {
+// Leaves what does not go, in place: the inbox lives long and is emptied in each frame.
+fn _keep_rest(b: Inbox, goes: [bool]) {
+	var kept = 0
+	for i in 0..len(b.waiting) {
+		if goes[i] { continue }
+		b.waiting[kept] = b.waiting[i]
+		kept++
+	}
+	while len(b.waiting)>kept { pop(b.waiting) }
+}
+
+fn take_first(b: Inbox, most: int) -> [Signal] {
 	let n = min(most, len(b.waiting))
 	let now = b.waiting[0..n]
-	b.waiting = b.waiting[n..len(b.waiting)]
-	_give(b, now, take)
+	let goes = array(len(b.waiting), false)
+	for i in 0..n { goes[i] = true }
+	_keep_rest(b, goes)
+	b.drained += n
+	return now
 }
 
-// The same, what matters most first; signals with one key keep their sequence, and ends never wait behind what is only nice to see.
-fn drain_ranked(b: Inbox, most: int, score: fn(Signal) -> f64, take: fn(Signal) -> bool) {
+// What matters most first; signals with one key keep their sequence, and ends never wait behind what is only nice to see.
+fn take_best(b: Inbox, most: int, scores: [f64]) -> [Signal] {
 	let n = len(b.waiting)
-	if most<1||n==0 { return }
+	let now: [Signal] = []
+	if most<1||n==0 { return now }
 	let actions: [u8] = array(n, 0)
 	for i in 0..n { actions[i] = b.waiting[i].act }
 	let sequence = array(min(most, n), 0)
-	let sent = cue_graph.rank(map(b.waiting, c => c.key), actions, map(b.waiting, score), len(sequence), sequence)
+	let sent = cue_graph.rank(map(b.waiting, c => c.key), actions, scores, len(sequence), sequence)
 	let goes = array(n, false)
-	let now: [Signal] = []
 	for k in 0..sent {
 		goes[sequence[k]] = true
 		push(now, b.waiting[sequence[k]])
 	}
-	let stays: [Signal] = []
-	for i in 0..n { if !goes[i] { push(stays, b.waiting[i]) } }
-	b.waiting = stays
+	_keep_rest(b, goes)
 	b.ranked += sent
-	_give(b, now, take)
+	b.drained += sent
+	return now
 }
+
+// When effects may start: what comes in meanwhile waits for the next frame.
+fn drain(b: Inbox, most: int, take: fn(Signal) -> bool) { _give(b, take_first(b, most), take) }
+
+fn drain_ranked(b: Inbox, most: int, score: fn(Signal) -> f64, take: fn(Signal) -> bool) { _give(b, take_best(b, most, map(b.waiting, score)), take) }
 
 // A new match, a jump in time or another world: signals of before are refused from now on.
 fn clear(b: Inbox) {

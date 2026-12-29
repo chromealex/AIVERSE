@@ -1642,7 +1642,7 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxG
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
 target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
                                  engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
-                                 engine/fx/fledge/EntityEffects.cpp)
+                                 engine/fx/fledge/EntityEffects.cpp engine/fx/fledge/Surroundings.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
 add_library(NEMI::spectrafx ALIAS nemi_fx)
@@ -4282,11 +4282,11 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
         DEPENDS tools/art2d/EmbedArt.cmake tools/art2d/frames.png tools/art2d/resources.png
                 tools/art2d/kingdoms.png tools/art2d/depths.png tools/art2d/stations.png tools/art2d/alien.png
         VERBATIM)
-    add_library(nemi_ui_art STATIC tools/art2d/UiSprites.cpp tools/art2d/UiControls.cpp tools/art2d/UiPaint.cpp "${ui_art_data}")
-    target_link_libraries(nemi_ui_art PUBLIC nemi_branding PRIVATE NEMI::lib_themes nemi_editor_fledge)
+    add_library(nemi_ui_art STATIC tools/art2d/UiSprites.cpp "${ui_art_data}")
+    target_link_libraries(nemi_ui_art PUBLIC nemi_branding PRIVATE nemi_editor_fledge)
     if(NEMI_BUILD_TOOLS)
         add_executable(nemi_ui_sprites tools/art2d/ui_sprites_main.cpp)
-        target_link_libraries(nemi_ui_sprites PRIVATE nemi_ui_art)
+        target_link_libraries(nemi_ui_sprites PRIVATE nemi_ui_art nemi_editor_fledge)
     endif()
     if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_executable(nemi_ui_sprite_tests tests/ui_sprites.cpp engine/ui/UiPatch.cpp)
@@ -4326,7 +4326,7 @@ endif()
 # Material library and procedural textures (models agent): material_* / texture_* editor operations
 # (materials.json, rules view "materials" / "assign"); the Materials window previews them.
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/EditorEntityAdapter.cpp apps/editor/core/SceneEntityOps.cpp apps/editor/core/AiGraphOps.cpp apps/editor/core/AnimationOps.cpp apps/editor/core/MaterialOps.cpp apps/editor/core/ShaderGraphOps.cpp apps/editor/core/GeometryOps.cpp tools/nemibuild/TextureCompress.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/EditorEntityAdapter.cpp apps/editor/core/SceneEntityOps.cpp apps/editor/core/AiGraphOps.cpp apps/editor/core/AnimationOps.cpp apps/editor/core/MaterialOps.cpp apps/editor/core/MaterialLibrary.cpp apps/editor/core/ShaderGraphOps.cpp apps/editor/core/GeometryOps.cpp tools/nemibuild/TextureCompress.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_models nemi_pack)
 endif()
 if(TARGET nemimcp)
@@ -5903,6 +5903,7 @@ endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_alpha_coverage_mips_test tests/render/alpha_coverage_mips.cpp)
     target_include_directories(nemi_alpha_coverage_mips_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_alpha_coverage_mips_test PRIVATE nemi_fledge)
     add_test(NAME alpha_coverage_mips COMMAND nemi_alpha_coverage_mips_test)
     add_executable(nemi_shader_graph_tests tests/shader_graph/compiler.cpp)
     target_link_libraries(nemi_shader_graph_tests PRIVATE nemi_shader_graph nemi_postfx_data nemi_fx)

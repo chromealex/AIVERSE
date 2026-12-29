@@ -1,0 +1,193 @@
+// What of a model goes to the graphics card and what stays (engine/render/Model.cpp): the faces that its parts can make, in one texture; what is
+// kept of its pictures for rays and for clicks; places for pictures that come later (engine/render/ModelImageUploadTransaction.h).
+// GPU-TWIN: exempt, once for each model when it is loaded.
+
+const MOST_FACES = 64 // of a part, as in the shaders
+const FACE_ROW = 2048 // pixels in a row of the texture
+const FACE_PIXELS = 16777216 // its place is a float in the shaders, which counts so far exactly
+
+// A part of a mesh: how its vertices move for a face.
+value struct ModelFaces {
+	numbers: long // of its moves, 6 for each vertex and face
+	first_vertex, vertices: long
+	mesh: int
+	faces: int
+	like_mesh, like_part: int // the part whose moves it shares, -1 for none
+	same_names: bool // its mesh names the faces as that one does
+}
+
+// `starts`: where the parts of each mesh begin, and the end.
+fn _like(starts: [int], p: ModelFaces) -> int {
+	if p.like_part<0||p.like_mesh<0||p.like_mesh>=len(starts)-1 { return -1 }
+	let i = long(starts[p.like_mesh])+p.like_part
+	return i<starts[p.like_mesh+1] ? int(i) : -1
+}
+
+// Whether all moves are there and as many as the parts say. `sent`: the texture is on the card, so that they need not be here.
+fn good_faces(parts: [ModelFaces], starts: [int], sent: bool) -> bool {
+	for p in parts {
+		if p.like_mesh>=0 {
+			let i = _like(starts, p)
+			if i<0||p.numbers!=0||!p.same_names { return false }
+			let s = parts[i]
+			if s.like_mesh>=0||s.faces<=0||s.faces!=p.faces||s.first_vertex!=p.first_vertex||s.vertices!=p.vertices||s.numbers==0&&!sent { return false }
+			continue
+		}
+		if p.like_part>=0||p.faces<0||p.faces>MOST_FACES { return false }
+		if p.faces==0 {
+			if p.numbers!=0 { return false }
+			continue
+		}
+		if p.vertices==0||p.numbers==0&&!sent||p.numbers!=0&&p.numbers!=p.vertices*p.faces*6 { return false }
+	}
+	return true
+}
+
+// Where the moves of each part begin in the texture, -1 where they stay. How many pixels there are, -1 if that is above `room`.
+fn place_faces(parts: [ModelFaces], room: long, places: [long]) -> long {
+	var used: long = 0
+	for i in 0..len(parts) {
+		places[i] = -1
+		if parts[i].faces<=0||parts[i].numbers==0 { continue }
+		let n = parts[i].numbers/3
+		if n>room-used { return -1 }
+		places[i] = used
+		used += n
+	}
+	return used
+}
+
+// Pixels for faces that somebody allows with a text of megabytes, 1 to 256; -1 for another text.
+fn face_room(megabytes: str) -> long {
+	let s = trim(megabytes)
+	if s==""||len(s)>9 { return -1 }
+	var n: long = 0
+	for i in 0..len(s) {
+		let c = s[i..i+1]
+		if !(c>="0"&&c<="9") { return -1 }
+		n = n*10+int(c)
+	}
+	return n<1||n>256 ? long(-1) : min(long(FACE_PIXELS), n*65536)
+}
+
+// ---- Pictures
+
+enum MaterialAlpha { Opaque, Mask, Blend, Added, AddedWhole } // as AlphaMode
+
+// Which pictures a material uses, -1 for none.
+value struct PictureUses {
+	base, metal, normal, occlusion, glow, team: int
+	height, made_height: int // for MACRO, the second from the normals
+	graph0, graph1, graph2, graph3: int
+	alpha: MaterialAlpha
+	cutoff, opacity: f32
+	relief: int // which of the pictures of heights a ray meets: 0 none, 1 or 2 as above
+	sways: bool // the graph of the wind
+}
+
+struct PictureKeeps {
+	threshold: [int] // alpha from which a pixel counts in the smaller copies, 0 where it does not matter
+	clicks: [bool] // its pixels stay for clicks
+	holes: [bool] // rays go through its holes
+	heights: [bool] // rays meet its heights
+}
+
+fn _set(list: [bool], i: int) {
+	if i>=0&&i<len(list) { list[i] = true }
+}
+
+fn keeps(count: int) -> PictureKeeps {
+	return PictureKeeps { threshold: array(count, 0), clicks: array(count, false), holes: array(count, false), heights: array(count, false) }
+}
+
+fn _no_holes(k: PictureKeeps, i: int) {
+	if i>=0&&i<len(k.threshold) { k.threshold[i] = -1 }
+}
+
+// Adds what one material needs. A picture with two thresholds, or one that is not only the colour of a material with holes, stays as it is.
+fn include(k: PictureKeeps, u: PictureUses, for_clicks: bool) {
+	for i in [u.metal, u.normal, u.occlusion, u.glow, u.team, u.height, u.made_height] { _no_holes(k, i) }
+	let masked = u.alpha==MaterialAlpha.Mask
+	if !masked { _no_holes(k, u.base) }
+	for i in [u.graph0, u.graph1, u.graph2, u.graph3] { _no_holes(k, i) }
+	if masked&&u.base>=0&&u.base<len(k.threshold)&&_finite(u.cutoff)&&u.cutoff>0.0&&_finite(u.opacity)&&u.opacity>0.0&&u.cutoff<=u.opacity {
+		let x = u.cutoff/u.opacity*255.0
+		let t = min(max(f32(int(x))<x ? int(x)+1 : int(x), 1), 255)
+		let was = k.threshold[u.base]
+		k.threshold[u.base] = was==0 ? t : was==t ? t : -1
+	}
+	if !for_clicks { return }
+	if u.relief>0 { _set(k.heights, u.relief==1 ? u.height : u.made_height) }
+	if u.alpha!=MaterialAlpha.Opaque {
+		_set(k.clicks, u.base)
+		if masked { _set(k.holes, u.base) }
+	}
+	if u.sways {
+		_set(k.clicks, u.graph0)
+		_set(k.clicks, u.graph1)
+	}
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+// ---- Heights that stay for rays: only small pictures, and not too many of them
+
+const HEIGHT_SIDE = 512
+const HEIGHT_BYTES = 8388608
+const HEIGHT_PICTURES = 32
+
+value struct HeightRoom {
+	bytes: long
+	pictures: int
+}
+
+fn height_kept(r: HeightRoom, bytes: long) -> HeightRoom {
+	return HeightRoom { bytes: r.bytes+min(bytes, HEIGHT_BYTES-r.bytes), pictures: min(r.pictures+1, HEIGHT_PICTURES) }
+}
+
+// The room after this picture; the same as before if it does not stay. `channels` that a height has: 1, or 2 for one of 16 bits.
+fn height_wanted(r: HeightRoom, width, height, channels: int) -> HeightRoom {
+	if width<2||height<2||width>HEIGHT_SIDE||height>HEIGHT_SIDE { return r }
+	let n = long(width)*height*channels
+	if r.pictures>=HEIGHT_PICTURES||n>HEIGHT_BYTES-r.bytes { return r }
+	return HeightRoom { bytes: r.bytes+n, pictures: r.pictures+1 }
+}
+
+// ---- Places in a model for pictures that come while it is drawn
+
+// The next place: a `free` one that is not in `taken`, else behind the `count` pictures of the model and those that wait already.
+fn picture_place(count: int, free, taken: [int]) -> int {
+	for i in free {
+		if i<count&&!contains(taken, i) { return i }
+	}
+	var at = count
+	for i in taken { at += i>=count ? 1 : 0 }
+	return at
+}
+
+// Whether the pictures that wait go into free places and, one after another, behind the others. -1 if not, else how many there are then.
+fn pictures_after(count: int, taken: [int]) -> int {
+	var end = count
+	for i in taken {
+		if i<count { continue }
+		if i!=end { return -1 }
+		end += 1
+	}
+	return end
+}
+
+test "faces share what they are like" {
+	let a = ModelFaces { numbers: 36, first_vertex: 0, vertices: 3, mesh: 0, faces: 2, like_mesh: -1, like_part: -1, same_names: true }
+	let b = ModelFaces { numbers: 0, first_vertex: 0, vertices: 3, mesh: 1, faces: 2, like_mesh: 0, like_part: 0, same_names: true }
+	assert good_faces([a, b], [0, 1, 2], false)
+	assert !good_faces([b, a], [0, 1, 2], false)
+	let places: [long] = [0, 0]
+	assert place_faces([a, b], 12, places)==12&&places[0]==0&&places[1]==-1
+	assert place_faces([a, b], 11, places)==-1
+}
+
+test "room and places" {
+	assert face_room("2")==131072&&face_room("256")==FACE_PIXELS&&face_room("0")==-1&&face_room("x")==-1&&face_room("257")==-1
+	assert picture_place(4, [1, 2], [1, 4])==2&&picture_place(4, [], [1, 4])==5
+	assert pictures_after(4, [1, 4, 5])==6&&pictures_after(4, [5])==-1
+}

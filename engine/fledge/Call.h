@@ -27,7 +27,10 @@ struct ThreadMemory {
         if (open++ > 0) nemi_fdg_keep();
     }
     ~ThreadMemory() {
-        if (--open == 0) nemi_fdg_thread_end();
+        if (--open == 0) {
+            kept = false;
+            nemi_fdg_thread_end();
+        }
     }
     ThreadMemory(const ThreadMemory&) = delete;
     ThreadMemory& operator=(const ThreadMemory&) = delete;
@@ -35,19 +38,23 @@ struct ThreadMemory {
 private:
     friend struct SmallMemory;
     static inline thread_local int open = 0;
+    static inline thread_local bool kept = false; // by a call inside of a SmallMemory
 };
 
 // The same for calls that are made very often and leave next to nothing: that stays until the next call or the end of the thread,
 // because giving it back would take longer than the call (about 50 ns). It counts as open while it is there, so that functions which such
 // a call calls back leave its memory alone, and not a moment longer: else no ThreadMemory after it would ever give anything back.
+// Only when such a function kept something does the end of the outer one free it all, else it would pile up.
 struct SmallMemory {
     struct End {
         static void run() { nemi_fdg_thread_end(); }
         ~End() { run(); }
     };
     SmallMemory() {
-        if (ThreadMemory::open++ > 0) nemi_fdg_keep();
-        else {
+        if (ThreadMemory::open++ > 0) {
+            ThreadMemory::kept = true;
+            nemi_fdg_keep();
+        } else {
 #ifdef _WIN32
             atThreadEnd<End>();
 #else
@@ -56,7 +63,11 @@ struct SmallMemory {
 #endif
         }
     }
-    ~SmallMemory() { --ThreadMemory::open; }
+    ~SmallMemory() {
+        if (--ThreadMemory::open > 0 || !ThreadMemory::kept) return;
+        ThreadMemory::kept = false;
+        nemi_fdg_thread_end();
+    }
     SmallMemory(const SmallMemory&) = delete;
     SmallMemory& operator=(const SmallMemory&) = delete;
 };
@@ -72,6 +83,12 @@ struct InMemory {
 
 private:
     fl_memory* before_;
+};
+
+// For calls that an object with a memory may ask for while it works: they use that of the thread, or the object would never let go of theirs.
+struct OutsideMemory {
+    const InMemory threads{nullptr};
+    const SmallMemory memory;
 };
 
 // Fledge reads this memory in place; const goes only for functions that do not write to it.

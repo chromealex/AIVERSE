@@ -1,12 +1,12 @@
 #pragma once
 #include "engine/physics/StaticBoxBatch.h"
+#include "engine/physics/fledge/BodyRules.h"
 #include <algorithm>
 #include <cmath>
 #include "engine/physics/StaticBoxReference.h"
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 
 namespace nemi::physics {
 struct StaticBoxDesired {
@@ -42,22 +42,24 @@ public:
     template<class ResolveAsset>
     StaticBoxSyncResult sync(std::vector<StaticBoxDesired> desired,ResolveAsset&& resolveAsset) {
         StaticBoxSyncResult result;
-        std::sort(desired.begin(),desired.end(),[](const auto& a,const auto& b){return a.entityKey<b.entityKey;});
-        std::set<std::uint32_t> tokens;
-        for(std::size_t i=0;i<desired.size();++i) {
-            const auto& d=desired[i];
-            if((i&&desired[i-1].entityKey==d.entityKey)||(d.ownerToken&&!tokens.insert(d.ownerToken).second)) {
-                result.inputValid=false; result.failed=desired.size(); result.removed=entries_.size(); clear(); return result;
-            }
+        const auto wish=[](const StaticBoxDesired& d) {
+            const auto& [x,y,z]=d.asset.translationM;
+            return fledge::BoxWish{d.entityKey,d.asset.assetId,d.asset.revision,x,y,z,d.ownerToken};
+        };
+        std::vector<fledge::BoxWish> wanted,held;
+        for(const auto& d:desired)wanted.push_back(wish(d));
+        for(const auto& [key,entry]:entries_)held.push_back(wish(entry.desired));
+        const auto changes=fledge::boxChanges(wanted,held);
+        if(!changes.valid) {
+            result.inputValid=false; result.failed=desired.size(); result.removed=entries_.size(); clear(); return result;
         }
+        std::size_t at=0;
         for(auto it=entries_.begin();it!=entries_.end();) {
-            auto d=std::lower_bound(desired.begin(),desired.end(),it->first,
-                                    [](const auto& x,std::uint64_t key){return x.entityKey<key;});
-            if(d==desired.end()||d->entityKey!=it->first||!(*d==it->second.desired)) {
-                it=entries_.erase(it); ++result.removed;
-            } else ++it;
+            if(changes.gone[at++]) {it=entries_.erase(it);++result.removed;}
+            else ++it;
         }
-        for(const auto& d:desired) {
+        for(const int i:changes.order) {
+            const auto& d=desired[std::size_t(i)];
             const auto* boxes=(validStaticBoxRef(d.asset)&&d.ownerToken)?resolveAsset(d.asset):nullptr;
             auto it=entries_.find(d.entityKey);
             if(!boxes) {

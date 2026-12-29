@@ -17,8 +17,11 @@ struct Pair[T] {
 fn sound[T: real.Real](m: Magnet[T]) -> bool {
 	let one = real.whole(m.reach, 1)
 	let least = real.ratio(one, 1, 1000)
-	return abs(m.pole)<=1&&!(m.answer<real.whole(one, 0))&&!(one<m.answer)&&!(m.reach<least)&&!(real.whole(one, 10000)<m.reach)&&!(m.strongest<least)&&!(real.whole(one, 1000000)<m.strongest)
+	return abs(m.pole)<=1&&_in(m.answer, real.whole(one, 0), one)&&_in(m.reach, least, real.whole(one, 10000))&&_in(m.strongest, least, real.whole(one, 1000000))
 }
+
+// Also false for what is no number.
+fn _in[T: real.Real](v, low, high: T) -> bool = (low<v||low==v)&&(v<high||v==high)
 
 fn _near[T: real.Real](v, r: T) -> bool = real.minus(r)<v&&v<r
 
