@@ -49,6 +49,7 @@ use build_settings as asks
 use build_window
 use building_ops
 use building_requests
+use building_upkeep
 use building_rooms
 use cave_ops
 use cell_rows
@@ -1846,7 +1847,9 @@ fn _ops(group: str) -> [ops.Op] {
 
 // The same for buildings and bridges of Studio (building_requests.fdg).
 @export(nemi_editor_fdg_building_step) fn building_step(name: str, texts: [u8], spots: [int], second: int, rows: [int]) -> [str]! {
-	return _step(building_requests.table(), name, texts, spots, second, [], rows)
+	let all = building_requests.table()
+	for part in building_upkeep.table() { push(all, part) }
+	return _step(all, name, texts, spots, second, [], rows)
 }
 
 // The same for the rooms of a building (building_rooms.fdg).
