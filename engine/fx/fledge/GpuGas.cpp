@@ -2,7 +2,7 @@
 #include "engine/compute/fledge/DeviceDoor.h"
 #include "engine/compute/shaders/generated/gas.h"
 #include "engine/fledge/Call.h"
-#include "engine/fx/SpectraGpuVolumeRenderer.h"
+#include "engine/fx/SpectraGpuVolumeGrid.h"
 
 namespace nemi::spectra::volume {
 using namespace fledge::detail;
@@ -219,40 +219,6 @@ bool GpuGasGrid::snapshot(std::vector<GpuCell>& output) {
     if (!s_.device->readBuffer({s_.parts[Cells + size_t(s_.now[Current])]}, next.data(), next.size() * sizeof(GpuCell))) return false;
     output.swap(next);
     return true;
-}
-
-// ---- drawing
-
-int drawVolume(gfx::Device& d, gfx::ComputeHandle kernel, gfx::TextureHandle scene, gfx::TextureHandle depth, gfx::TextureHandle target,
-               std::array<gfx::BufferHandle, 3> buffers, const render::mat4& inverse, std::array<uint32_t, 4> size, const VolumeViewRow& view,
-               const Material& material, const std::vector<PointLight>& lights) {
-    static_assert(sizeof(VolumeViewRow) == 23 * 4 && sizeof(PointLight) == 8 * 4 && sizeof(Material) == 14 * 4 && sizeof(buffers) == 3 * 4);
-    int32_t ids[3] = {int32_t(buffers[0].id), int32_t(buffers[1].id), int32_t(buffers[2].id)};
-    gfx::DeviceDoor door(d);
-    const SmallMemory memory;
-    return nemi_fdg_volume_draw(door.door(), int32_t(kernel.id), int32_t(scene.id), int32_t(depth.id), int32_t(target.id),
-                                {ids, ids[2] ? 3 : ids[1] ? 2 : 1}, {const_cast<float*>(inverse.m), 16}, row(size), numbers(&view), numbers(&material),
-                                numbers(lights.data(), lights.size()));
-}
-
-bool undoes(const render::mat4& a, const render::mat4& b, float slack) {
-    const SmallMemory memory;
-    return nemi_fdg_volume_undoes({const_cast<float*>(a.m), 16}, {const_cast<float*>(b.m), 16}, slack);
-}
-
-size_t volumeHead(render::float4* to, const functional::GpuProgram& p, const GpuVolumeView* gas, const functional::HybridSettings& h, const Material& material,
-                  bool indexed, bool filtered) {
-    const float3 size = p.hi - p.lo;
-    float head[8] = {float(p.count), float(p.maskCount), float(p.globalMaskBits), p.time, p.detailLevel, size.x, size.y, size.z};
-    float field[13] = {};
-    if (gas) {
-        const float all[13] = {gas->origin.x,     gas->origin.y,      gas->origin.z,  gas->cellSize, float(gas->dimension), h.gasDensity,   h.gasEmission,
-                               h.functionDensity, h.functionEmission, h.heatCoupling, h.heatWidth,   h.flowSeconds,         h.maxFlowOffset};
-        std::copy(all, all + 13, field);
-    }
-    const render::float4 ways[3] = {p.transportOrigin, p.transportFlow, p.transportReaction};
-    const SmallMemory memory;
-    return size_t(nemi_fdg_volume_head({&to->x, 40}, {head, 8}, numbers(ways, 3), {field, gas ? 13 : 0}, numbers(&material), indexed, filtered));
 }
 
 } // namespace nemi::spectra::volume
