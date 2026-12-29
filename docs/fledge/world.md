@@ -2,6 +2,8 @@
 
 Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
+[Planet demo headless comparison](../agent-handoffs/fledge-world-headless-processes.md) checks two runners against the authored map and scheduled bank, forest and grass fixtures, including restore and cross-loading. The Python harness has been tested separately. The two-runner comparison is pending.
+
 [AETHER stratification](../agent-handoffs/fledge-world-process-stratification.md) samples PHYSIS gravity and optional co-located air at live duct endpoints. The transport system refuses cross-body ducts before committing any mass.
 
 [Planetary IMPRINT](../agent-handoffs/fledge-world-process-imprint-surface.md) reads movement from GameCore transforms and resolves trace destinations from the active Surface. Each tracker keeps its own accepted position, body and source across saves and rollback.
