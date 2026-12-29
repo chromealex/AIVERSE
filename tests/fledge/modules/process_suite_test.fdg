@@ -32,3 +32,18 @@ test "world suite orders explicit and authored groups identically" {
 		assert run.read(r,saved)==""&&run.step(r)&&run.checksum(r)==expected
 	}
 }
+
+test "world suite restores all 33 authored components with the native group order" {
+	let groups = ["Echo","Fracture","Aether","Morph","Crowd","Imprint","Circuit","Granular","Evolve","Society"]
+	let order = ["echo.propagation","fracture.support","aether.transport","morph.constraints","crowd.nav_routes",
+		"crowd.avoidance","imprint.crowd_sampling","imprint.motion_trails","imprint.diffusion",
+		"circuit.switch_inputs","circuit.power_logic","circuit.device_outputs","granular.settle",
+		"evolve.physis_climate","evolve.succession","society.knowledge","society.npc_reactions"]
+	let r = _match("{}",groups)?
+	assert len(r.project_parts.all)==38
+	assert join(filter(map(r.systems,s=>s.name),name=>contains(order,name)),",")==join(order,",")
+	for i in 0..5 { assert run.step(r) }
+	let loaded = _match("{}",groups)?
+	assert run.read(loaded,run.write(r))==""
+	for i in 0..10 { assert run.step(r)&&run.step(loaded)&&run.checksum(r)==run.checksum(loaded) }
+}

@@ -157,6 +157,13 @@ triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 
 
 ## Ready, waits for its callers
 
+- `engine/world/CrowdEcs.h` uses `game/process_crowd.fdg` in flat matches. Native callers still include the header.
+- `engine/world/ImprintEcs.h` uses `game/process_imprint.fdg` in flat matches. Native callers still include the header.
+- `engine/world/EvolveEcs.h` uses `game/process_evolve.fdg` in flat matches. Native callers still include the header.
+- `libraries/include/nemilib/world/CrowdRoutes.h` uses `game/process_crowd.fdg` in flat matches. Native callers still include the header.
+- `libraries/include/nemilib/world/ImprintCrowdBridge.h` uses `game/process_imprint.fdg` in flat matches. Native callers still include the header.
+- `libraries/include/nemilib/world/ImprintTrails.h` uses `game/process_imprint.fdg` in flat matches. Native callers still include the header.
+- `libraries/include/nemilib/world/EvolvePhysisBridge.h` uses `game/process_evolve.fdg` in flat matches. Native callers still include the header.
 - `engine/world/EchoEcs.h` uses `game/process_echo.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
 - `engine/world/AetherEcs.h` uses `game/process_aether.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
 - `engine/world/MorphEcs.h` uses `game/process_morph.fdg` and the shared Fledge kernels. Native ECS consumers still include the header.
@@ -506,3 +513,11 @@ Check ordering, empty opt-ins, disabled references and saved matches for MORPH, 
 ### External loads on process fields
 
 Resolve host loads, transport bias and fall direction only on fresh ticks. Reject unresolved samples before publishing any field.
+
+### All ten flat process groups
+
+Exercise the map installer with every default authoring form. Verify system order, flags and continuation through the native save layout.
+
+### Sample PHYSIS in the match
+
+Use the authoritative field list and the baseline on maps without PHYSIS. Exercise owner-relative loads on MORPH nodes.
