@@ -107,7 +107,7 @@ fn valid(s: RaceBotState) -> bool {
 }
 
 fn rules(c: RaceBotConfig) -> race_driver.RaceDriverRules {
-	return race_driver.RaceDriverRules { numbers: outside.in_place_in_place7(c.lookahead), skill: c.skill_milli, band: c.rubber_band_milli }
+	return race_driver.RaceDriverRules { numbers: outside.in_place_in_place6(c.lookahead), skill: c.skill_milli, band: c.rubber_band_milli }
 }
 
 fn track(l: RaceLine) -> race_driver.RaceTrack {

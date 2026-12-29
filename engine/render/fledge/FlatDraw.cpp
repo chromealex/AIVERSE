@@ -13,11 +13,11 @@ using namespace fledge::detail;
 struct FlatDraw::State {
     gfx::DeviceDoor door;
     fl_memory* memory = nemi_fdg_memory_new(0);
-    decltype(nemi_fdg_flat_draw({}, {}, {}, {})) draw{};
+    decltype(nemi_fdg_flat_draw({}, {}, {}, {}, {})) draw{};
     State(gfx::Device& device, const std::string& font, float size) : door(device) {
         const InMemory inside(memory);
         fl_str texts[]{given(flat_draw::kVertex), given(flat_draw::kFragment), given(flat_draw::kMetal)};
-        draw = nemi_fdg_flat_draw(door.door(), {texts, 3}, {reinterpret_cast<uint8_t*>(const_cast<char*>(font.data())), int64_t(font.size())}, size);
+        draw = nemi_fdg_flat_draw(door.door(), {texts, 3}, {reinterpret_cast<uint8_t*>(const_cast<char*>(font.data())), int64_t(font.size())}, size, platform::isTouchDevice() ? 1.6f : 1.f);
     }
     ~State() { nemi_fdg_memory_free(memory); }
 };
@@ -28,7 +28,13 @@ FlatDraw::~FlatDraw() = default;
 int64_t FlatDraw::call(int what, uint32_t colour, int a, std::span<float> x, std::string_view bytes) {
     if (!state_) return 0;
     const InMemory inside(state_->memory);
-    return state_->draw.fn(state_->draw.ctx, FlatDo(what), colour, a, x.data(), int32_t(x.size()), const_cast<char*>(bytes.data()), int32_t(bytes.size()));
+    return state_->draw.fn(state_->draw.ctx, FlatDo(what), WindowDo_FRAME, colour, a, x.data(), int32_t(x.size()), const_cast<char*>(bytes.data()), int32_t(bytes.size()));
+}
+
+int64_t FlatDraw::window(int what, int a, std::span<float> x, std::string_view bytes, uint32_t colour) {
+    if (!state_) return 0;
+    const InMemory inside(state_->memory);
+    return state_->draw.fn(state_->draw.ctx, FlatDo_WINDOW, WindowDo(what), colour, a, x.data(), int32_t(x.size()), const_cast<char*>(bytes.data()), int32_t(bytes.size()));
 }
 
 bool FlatDraw::init(gfx::Device& device, const char* fontPath, float fontSize) {

@@ -12,6 +12,7 @@ use game/commerce
 use game/common_components
 use game/components
 use game/construction_grid
+use game/digest
 use game/direct_control
 use game/driving
 use game/dungeon
@@ -35,6 +36,8 @@ use game/mech
 use game/mech_battle
 use game/mech_society
 use game/mech_space
+use game/mech_world
+use game/modes
 use game/modes_data
 use game/native
 use game/nereid_sphere_interactions
@@ -46,10 +49,13 @@ use game/planet_sea_grid
 use game/planets
 use game/pools
 use game/progression
+use game/projectile_data
+use game/projectile_programs
 use game/prompts
 use game/raid
 use game/raid_queries
 use game/routes
+use game/save
 use game/script
 use game/settlers
 use game/sides
@@ -59,6 +65,8 @@ use game/skills
 use game/stats
 use game/surface
 use game/system_registration
+use game/traffic
+use game/trigger_archive
 use game/triggers
 use game/units
 use game/vec
@@ -430,7 +438,7 @@ fn freeze_outcome(g: game.Game) {
 	pairs.the(o).result = r
 	pairs.the(o).tick = g.tick
 	let it = pairs.the(o)
-	let items: [u8] = ['O', 1, r]
+	let items: [u8] = ['O', 1, r&255]
 	it.blob = items
 	_u32(g, it, pairs.the(o).tick)
 	let gs = state(g)
@@ -819,13 +827,6 @@ fn _step(g: game.Game, cc: vec.V3, occupied: [bool], o: pools.Entity) {
 	}
 }
 
-fn _step_free_spot_near(g: game.Game, cc: vec.V3, occupied: [bool], o: pools.Entity) {
-	let t = pools.row(g.transform, o)
-	if t>=0&&helpers.dist2_d(g.transform.data[t].pos, cc)<num.ratio(6, 10)&&pools.has(g.mobile, o) {
-		occupied[0] = true
-	}
-}
-
 fn free_spot_near(g: game.Game, s: pools.Entity, layer: int, toward: [vec.V3]) -> vec.V3 {
 	let gs = state(g)
 	let c = g.transform.data[pools.row(g.transform, s)].pos
@@ -849,7 +850,7 @@ fn free_spot_near(g: game.Game, s: pools.Entity, layer: int, toward: [vec.V3]) -
 					}
 					let cc = map_grid.center_of(gs.grid, n)
 					let occupied: [bool] = [false]
-					map_grid.query57(g, gs.hash_, cc, num.one(), p1 => _step(g, cc, occupied, p1))
+					map_grid.query(g, gs.hash_, cc, num.one(), p1 => _step(g, cc, occupied, p1))
 					if !occupied[0] {
 						return cc
 					}
@@ -882,7 +883,7 @@ fn free_spot_near(g: game.Game, s: pools.Entity, layer: int, toward: [vec.V3]) -
 				}
 				let occupied: [bool] = [false]
 				let cc = map_grid.cell_center(gs.grid, x, y)
-				map_grid.query58(g, gs.hash_, cc, num.one(), p1 => _step_free_spot_near(g, cc, occupied, p1))
+				map_grid.query(g, gs.hash_, cc, num.one(), p1 => _step(g, cc, occupied, p1))
 				if occupied[0] {
 					continue
 				}
@@ -2725,4 +2726,591 @@ fn apply_command(g: game.Game, cmd: command.Command) {
 		} else {
 		}
 	}
+}
+
+fn new_match_outcome() -> MatchOutcome {
+	return MatchOutcome {
+		result: 0,
+		tick: 0,
+		blob: []
+	}
+}
+
+fn become_match_outcome(x, from: MatchOutcome) {
+	x.result = from.result
+	x.tick = from.tick
+	x.blob = from.blob[..]
+}
+
+fn match_outcome_with(blob: [u8]) -> MatchOutcome {
+	let it = new_match_outcome()
+	it.blob = blob
+	return it
+}
+
+fn hash_archived_state(g: game.Game, h: digest.Hasher, layout: long) {
+	if g.core.systems!=none {
+		digest.section(h, "game.hostSystems", 0, 1)
+		outside.system_registration_hash_state(g, pairs.the(g.core.systems), h)
+		if !g.core.grid {
+			return
+		}
+	}
+	let gs = state(g)
+	digest.section(h, "game.players", 0, 1)
+	for at_p in sides.all(g, g.player_economy) {
+		let p = sides.of(g, g.player_economy, at_p)
+		for s in p.stock {
+			digest.number(h, s)
+		}
+		digest.number(h, p.supply_used)
+		digest.number(h, p.supply_cap)
+		for r in p.researched {
+			digest.narrow(h, r)
+		}
+	}
+	digest.section(h, "game.regions", 0, 1)
+	for e in gs.regions {
+		let region = pools.look(g.map_region, e)
+		if region==none {
+			pairs.stop("missing map region entity")
+			return
+		}
+		let r = pairs.the(region)
+		digest.narrow(h, r.owner)
+		// pre-E5 archived checksums include only the owner, in map order
+		if (layout&save.HASH_REGIONS_AND_ZONES)!=0 {
+			digest.narrow(h, e.index)
+			digest.narrow(h, e.gen)
+			digest.narrow(h, r.slot)
+			digest.text(h, r.name)
+			digest.point(h, r.center)
+			digest.narrow(h, len(r.adjacent))
+			for n in r.adjacent {
+				digest.narrow(h, n)
+			}
+		}
+	}
+	if (layout&save.HASH_REGIONS_AND_ZONES)!=0 {
+		let zones = g.map_zone_index
+		if zones!=none {
+			digest.section(h, "game.zones", 0, 1)
+			digest.narrow(h, len(pairs.the(zones).by_slot))
+			for e in pairs.the(zones).by_slot {
+				let zone = pools.look(g.map_zone, e)
+				if zone==none {
+					pairs.stop("missing map zone entity")
+					return
+				}
+				let b = pairs.the(zone).bounds
+				digest.entity(h, e)
+				digest.narrow(h, pairs.the(zone).slot)
+				digest.text(h, pairs.the(zone).name)
+				digest.number(h, b.x)
+				digest.number(h, b.z)
+				digest.number(h, b.w)
+				digest.number(h, b.h)
+			}
+		}
+	}
+	if (layout&save.HASH_WAVES)!=0&&len(gs.waves)>0 {
+		digest.section(h, "game.waves", 0, 1)
+		digest.narrow(h, len(gs.waves))
+		for i in 0..len(gs.waves) {
+			let wave = game_state.map_wave(g, gs, i)
+			digest.entity(h, gs.waves[i])
+			digest.narrow(h, wave.player)
+			digest.narrow(h, wave.tick)
+			digest.narrow(h, wave.every)
+			digest.signed_narrow(h, wave.repeats)
+			digest.signed_narrow(h, wave.done)
+			digest.number(h, wave.spread)
+			digest.number(h, wave.growth)
+			digest.point(h, wave.at)
+			digest.narrow(h, len(wave.spawn_))
+			for row in wave.spawn_ {
+				digest.narrow(h, row.a)
+				digest.signed_narrow(h, row.b)
+			}
+			digest.narrow(h, len(wave.route))
+			for point in wave.route {
+				digest.point(h, point)
+			}
+		}
+	}
+	digest.section(h, "game.scores", 0, 1)
+	for t in gs.tickets {
+		digest.number(h, t)
+	}
+	for t in gs.score {
+		digest.number(h, t)
+	}
+	digest.section(h, "game.variables", 0, 1)
+	for key in pairs.in_order_of_keys(game_state.trigger_state2(g).vars) {
+		digest.text(h, key)
+		digest.number(h, game_state.trigger_state2(g).vars[key])
+	}
+	if pairs.the(g.core.rules).fog.memory!=0 {
+		// fog memory (FogMemory.cpp); absent from the hash of matches without it
+		digest.section(h, "game.fogMemory", 0, 1)
+		for p in 0..sides.sides_of(g, g.side_fog_memory) {
+			let mem = sides.of(g, g.side_fog_memory, p).records
+			digest.narrow(h, len(mem))
+			for r in mem {
+				digest.narrow(h, r.entity.index)
+				digest.narrow(h, r.entity.gen)
+				digest.narrow(h, r.tick)
+				digest.narrow(h, r.cell)
+			}
+		}
+	}
+	digest.section(h, "game.dungeon", 0, 1)
+	if pairs.the(g.core.rules).dungeon {
+		dungeon.hash_dungeon(g, h)
+	}
+	digest.section(h, "game.routes", 0, 1)
+	routes.hash_routes(g, h)
+	// authored routes / row groups / screen (only on maps / rules that use them)
+	digest.section(h, "game.settlers", 0, 1)
+	if pairs.the(g.core.rules).settlers {
+		settlers.hash_settlers(g, h)
+	}
+	digest.section(h, "game.effects", 0, 1)
+	if pairs.the(g.core.rules).advanced_effects {
+		effects.hash_effects(g, h)
+	}
+	digest.section(h, "game.originals", 0, 1)
+	if pairs.the(g.core.rules).originals {
+		originals.hash_originals(g, h)
+	}
+	digest.section(h, "game.fidelity", 0, 1)
+	if pairs.the(g.core.rules).fidelity {
+		fidelity.hash_fidelity(g, h)
+	}
+	digest.section(h, "game.modes", 0, 1)
+	if pairs.the(g.core.modes).any_ {
+		modes.hash_modes(g, h)
+	}
+	// match modes only (Modes.cpp)
+	digest.section(h, "game.lanes", 0, 1)
+	if pairs.the(g.core.rules).lanes.enabled {
+		let lanes_ = game_state.lane_network2(g)
+		digest.narrow(h, lanes_.lane_signature)
+		digest.narrow(h, len(lanes_.lanes))
+		for l in lanes_.lanes {
+			digest.narrow(h, len(l.points))
+			if len(l.points)>0 {
+				digest.point(h, l.points[len(l.points)/2])
+			}
+		}
+		for i in 0..len(g.lane_walker.owner) {
+			if i>=len(g.lane_walker.owner) { break }
+			let e = g.lane_walker.owner[i]
+			digest.entity(h, e)
+			digest.signed_narrow(h, g.lane_walker.data[i].lane)
+			digest.narrow(h, g.lane_walker.data[i].pos)
+			digest.narrow(h, g.lane_walker.data[i].reverse_ ? 1 : 0)
+		}
+		for rr in lanes_.lane_round_robin {
+			digest.narrow(h, rr)
+		}
+	}
+	digest.section(h, "game.triggers", 0, 1)
+	trigger_archive.hash_trigger_enabled(h, game_state.trigger_state2(g))
+	digest.narrow(h, gs.next_wave_tick)
+	digest.section(h, "game.paths", 0, 1)
+	if pairs.the(g.core.rules).movement.async_paths {
+		// async unit paths only: every other game keeps its exact checksums
+		digest.narrow(h, gs.path_seq)
+		for i in 0..len(g.mobile.owner) {
+			if i>=len(g.mobile.owner) { break }
+			let e = g.mobile.owner[i]
+			let m = pools.at(g.mobile, i)
+			if m.path_wait!=0 {
+				digest.entity(h, e)
+				digest.narrow(h, m.path_wait)
+				digest.narrow(h, m.path_wait_tick)
+			}
+		}
+	}
+	digest.section(h, "game.native", 0, 1)
+	if g.core.script!=none {
+		outside.script_engine_flush(g, pairs.the(g.core.script))
+	}
+	// include any writes made after scripts.flush
+	outside.native_native_modules_hash(g, g.core.native, h)
+	if save.uses_gameplay_data(g) {
+		// gameplay data written by game code (ECS-only E4.2): absent from other games' hash
+		digest.section(h, "game.gameplayData", 0, 1)
+		for i in 0..len(g.speed_modifier.owner) {
+			if i>=len(g.speed_modifier.owner) { break }
+			let e = g.speed_modifier.owner[i]
+			digest.entity(h, e)
+			digest.number(h, g.speed_modifier.data[i].add)
+			digest.number(h, g.speed_modifier.data[i].mul)
+		}
+		for i in 0..len(g.send_gate.owner) {
+			if i>=len(g.send_gate.owner) { break }
+			let e = g.send_gate.owner[i]
+			digest.entity(h, e)
+			digest.narrow(h, g.send_gate.data[i].refuse_incoming)
+			digest.narrow(h, g.send_gate.data[i].refuse_outgoing)
+		}
+		for i in 0..len(g.damage_taken.owner) {
+			if i>=len(g.damage_taken.owner) { break }
+			let e = g.damage_taken.owner[i]
+			digest.entity(h, e)
+			digest.number(h, g.damage_taken.data[i].mul)
+		}
+		for i in 0..len(g.defeat_guard.owner) {
+			if i>=len(g.defeat_guard.owner) { break }
+			let e = g.defeat_guard.owner[i]
+			let d = pools.at(g.defeat_guard, i)
+			digest.entity(h, e)
+			digest.narrow(h, d.on)
+		}
+		for i in 0..len(g.garrison_growth_mod.owner) {
+			if i>=len(g.garrison_growth_mod.owner) { break }
+			let e = g.garrison_growth_mod.owner[i]
+			digest.entity(h, e)
+			digest.number(h, g.garrison_growth_mod.data[i].rate)
+			digest.signed_narrow(h, g.garrison_growth_mod.data[i].cap)
+		}
+		for i in 0..len(g.upgrade_modifier.owner) {
+			if i>=len(g.upgrade_modifier.owner) { break }
+			let e = g.upgrade_modifier.owner[i]
+			digest.entity(h, e)
+			digest.number(h, g.upgrade_modifier.data[i].cost)
+			digest.number(h, g.upgrade_modifier.data[i].time)
+			digest.signed_narrow(h, g.upgrade_modifier.data[i].replace_type)
+			digest.narrow(h, g.upgrade_modifier.data[i].refuse)
+		}
+	}
+	digest.section(h, "game.scripts", 0, 1)
+	outside.script_engine_script_store_hash(g, h)
+	if len(g.script_stats.owner)!=0 {
+		for i in 0..len(g.script_stats.owner) {
+			if i>=len(g.script_stats.owner) { break }
+			let e = g.script_stats.owner[i]
+			let d = pools.at(g.script_stats, i)
+			digest.entity(h, e)
+			for x in d.list {
+				digest.narrow(h, x.stat)
+				digest.number(h, x.base)
+			}
+		}
+	}
+	// game.data
+	digest.section(h, "game.terrain", 0, 1)
+	if gs.grid.hf {
+		// only heightfield games: every other game keeps its exact checksums
+		digest.narrow(h, game_data.ordinal_terrain_model(pairs.the(g.core.rules).terrain.model))
+		digest.narrow(h, len(gs.grid.corner))
+		var i = 0
+		while i<len(gs.grid.corner) {
+			digest.signed_narrow(h, gs.grid.corner[i])
+			i += 13
+		}
+	}
+	digest.section(h, "game.surface", 0, 1)
+	if gs.grid.surf!=none {
+		planets.hash_world(g, h)
+	}
+	// planet maps only: flat games keep their checksums
+	digest.section(h, "game.fieldAmounts", 0, 1)
+	var i = 0
+	while i<len(gs.grid.field_amt) {
+		digest.number(h, gs.grid.field_amt[i])
+		i += 7
+	}
+	digest.section(h, "game.units", 0, 1)
+	digest.narrow(h, len(g.unit.owner))
+	for i2 in 0..len(g.unit.owner) {
+		if i2>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i2]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		digest.section(h, "game.unit", unchecked(long(pools.packed(e))), 2)
+		digest.label(h, "Unit")
+		// component labels name the diverged component in the time-travel debugger (no hash change)
+		digest.entity(h, e)
+		digest.narrow(h, g.unit.data[i2].type_)
+		digest.number(h, g.unit.data[i2].hp)
+		digest.narrow(h, g.unit.data[i2].flags)
+		digest.label(h, "Owner")
+		digest.narrow(h, g.owner.data[o].player)
+		digest.label(h, "Transform")
+		digest.point(h, g.transform.data[t].pos)
+		digest.label(h, "Unit")
+		digest.number(h, g.unit.data[i2].energy)
+		let ord = pools.find(g.orders, e)
+		if ord!=none {
+			digest.label(h, "Orders")
+			digest.narrow(h, len(pairs.the(ord).queue))
+			if len(pairs.the(ord).queue)>0 {
+				digest.narrow(h, components.ordinal_order_type(pairs.the(ord).queue[0].type_))
+				digest.narrow(h, pairs.the(ord).queue[0].state)
+			}
+		}
+		let c = pools.find(g.combat, e)
+		if c!=none {
+			digest.label(h, "Combat")
+			digest.entity(h, pairs.the(c).target_)
+			digest.signed_narrow(h, pairs.the(c).slot)
+			digest.entity(h, pairs.the(c).slot_target)
+			let weapons_ = pairs.the(g.core.rules).types[g.unit.data[i2].type_].weapons
+			var i3 = 0
+			while i3<len(weapons_)&&i3<4 {
+				if (layout&save.HASH_CADENCE)!=0&&(weapons_[i3].precise_cooldown||game_data.has_attack_timing(weapons_[i3])) {
+					digest.narrow(h, i3)
+					digest.number(h, pairs.the(c).cooldown[i3])
+					if game_data.has_attack_timing(weapons_[i3]) {
+						let phase = pairs.the(c).attack_timing[i3]
+						digest.narrow(h, attack_timing.ordinal_weapon_attack_phase(phase.phase))
+						digest.entity(h, phase.target_)
+						digest.number(h, phase.remaining)
+					}
+				}
+				i3 += 1
+			}
+		}
+		let mb = pools.find(g.mobile, e)
+		if mb!=none {
+			digest.label(h, "Mobile")
+			digest.point(h, pairs.the(mb).vel)
+			digest.narrow(h, pairs.the(mb).yielded ? 1 : 0)
+			digest.narrow(h, pairs.the(mb).yield_until)
+			digest.narrow(h, pairs.the(mb).path_pos)
+			digest.narrow(h, pairs.the(mb).moving ? 1 : 0)
+		}
+		let g_ = pools.row(g.garrison, e)
+		if g_>=0 {
+			digest.label(h, "Garrison")
+			digest.signed_narrow(h, g.garrison.data[g_].count_)
+			digest.number(h, g.garrison.data[g_].growth)
+			digest.signed_narrow(h, g.garrison.data[g_].pending_out)
+		}
+		let p = pools.find(g.production, e)
+		if p!=none {
+			digest.label(h, "Production")
+			digest.narrow(h, len(pairs.the(p).queue))
+			if len(pairs.the(p).queue)>0 {
+				digest.number(h, pairs.the(p).queue[0].progress)
+			}
+			digest.narrow(h, pairs.the(p).ready)
+			digest.signed_narrow(h, pairs.the(p).charges)
+		}
+		let r = pools.row(g.resource_stock, e)
+		if r>=0 {
+			digest.label(h, "ResourceStock")
+			digest.number(h, g.resource_stock.data[r].amount)
+		}
+		let c2 = pools.row(g.cargo, e)
+		if c2>=0 {
+			digest.label(h, "Cargo")
+			digest.signed_narrow(h, g.cargo.data[c2].res)
+			digest.number(h, g.cargo.data[c2].amount)
+		}
+		let hr = pools.find(g.hero, e)
+		if hr!=none {
+			digest.label(h, "Hero")
+			digest.signed_narrow(h, pairs.the(hr).level)
+			digest.number(h, pairs.the(hr).xp)
+		}
+		let cp = pools.row(g.capture, e)
+		if cp>=0 {
+			digest.label(h, "Capture")
+			digest.number(h, g.capture.data[cp].progress)
+			digest.narrow(h, g.capture.data[cp].team)
+		}
+		if mech_on(g) {
+			digest.label(h, "Mechanics")
+			mech.hash_mech(g, h, e)
+		}
+	}
+	digest.section(h, "game.modifiers", 0, 1)
+	if len(pairs.the(g.core.rules).modifier_groups)>0 {
+		digest.narrow(h, 0x47525031)
+		for i2 in 0..len(g.buffs.owner) {
+			if i2>=len(g.buffs.owner) { break }
+			let e = g.buffs.owner[i2]
+			let buffs = pools.at(g.buffs, i2)
+			digest.entity(h, e)
+			digest.narrow(h, len(buffs.list))
+			digest.narrow(h, buffs.stun_until)
+			for bf in buffs.list {
+				digest.narrow(h, game_data.ordinal_stat(bf.stat))
+				digest.number(h, bf.add)
+				digest.number(h, bf.mul)
+				digest.narrow(h, bf.until)
+				digest.narrow(h, bf.source_type)
+				digest.narrow(h, bf.stacking_group)
+			}
+		}
+	}
+	digest.section(h, "game.mechanics", 0, 1)
+	if mech_on(g) {
+		mech_world.hash_mech_global(g, h)
+	}
+	digest.section(h, "game.projectiles", 0, 1)
+	digest.narrow(h, len(g.projectile.owner))
+	for i2 in 0..len(g.projectile.owner) {
+		if i2>=len(g.projectile.owner) { break }
+		let e = g.projectile.owner[i2]
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		digest.entity(h, e)
+		digest.point(h, g.transform.data[t].pos)
+	}
+	for i2 in 0..len(g.projectile.owner) {
+		if i2>=len(g.projectile.owner) { break }
+		let e = g.projectile.owner[i2]
+		let p = pools.at(g.projectile, i2)
+		if !p.program.enabled {
+			continue
+		}
+		// Legacy games retain their checksum stream.
+		let s = p.program
+		let f = projectile_programs.projectile_flight(g, p)
+		if f!=none {
+			digest.narrow(h, pairs.the(f).enabled ? 1 : 0)
+			digest.narrow(h, pairs.the(f).homing ? 1 : 0)
+			digest.narrow(h, pairs.the(f).block_terrain ? 1 : 0)
+			digest.number(h, pairs.the(f).radius)
+			digest.number(h, pairs.the(f).max_distance)
+			digest.number(h, pairs.the(f).lifetime)
+			digest.narrow(h, pairs.the(f).split_budget)
+			digest.narrow(h, len(pairs.the(f).modifiers))
+			if num.steps(pairs.the(f).gravity)!=0||num.steps(pairs.the(f).vertical_speed)!=0 {
+				digest.number(h, pairs.the(f).gravity)
+				digest.number(h, pairs.the(f).vertical_speed)
+			}
+			if pairs.the(f).arc {
+				digest.narrow(h, 1)
+				digest.number(h, pairs.the(f).arc_height)
+				digest.number(h, pairs.the(f).arc_height_per_distance)
+			}
+			for m in pairs.the(f).modifiers {
+				digest.narrow(h, projectile_data.ordinal_projectile_mod_kind(m.kind))
+				digest.number(h, m.factor)
+				digest.number(h, m.radius)
+				digest.number(h, m.angle)
+				digest.number(h, m.after)
+				digest.narrow(h, m.count_)
+				digest.narrow(h, m.timed ? 1 : 0)
+			}
+		}
+		if p.eff_list>=0 {
+			let d = pairs.the(g.core.rules).payloads[p.eff_list][p.eff_index].delivery
+			if d.arc {
+				digest.narrow(h, d.arc ? 1 : 0)
+				digest.number(h, d.arc_height)
+			}
+		}
+		digest.entity(h, e)
+		digest.entity(h, p.source)
+		digest.entity(h, p.target_)
+		digest.point(h, p.aim)
+		digest.number(h, p.speed)
+		digest.number(h, p.damage)
+		digest.number(h, p.splash)
+		digest.narrow(h, p.damage_type)
+		digest.narrow(h, p.owner)
+		digest.narrow(h, p.layers)
+		digest.signed_narrow(h, p.eff_list)
+		digest.signed_narrow(h, p.eff_index)
+		digest.signed_narrow(h, p.on_hit)
+		digest.number(h, p.on_hit_chance)
+		digest.narrow(h, p.source_type)
+		digest.point(h, p.start)
+		digest.number(h, p.travel)
+		digest.number(h, p.total)
+		digest.number(h, p.scale)
+		digest.signed_narrow(h, p.weapon)
+		if s.ballistic||num.steps(s.gravity)!=0||num.steps(s.vertical_speed)!=0 {
+			digest.number(h, s.gravity)
+			digest.number(h, s.vertical_speed)
+			digest.narrow(h, s.ballistic ? 1 : 0)
+		}
+		if s.origin!=projectile_data.FlightOrigin.Unknown {
+			digest.narrow(h, projectile_data.ordinal_flight_origin(s.origin))
+		}
+		digest.narrow(h, s.enabled ? 1 : 0)
+		digest.point(h, s.direction)
+		digest.number(h, s.distance_left)
+		digest.number(h, s.lifetime_left)
+		digest.number(h, s.age)
+		digest.number(h, s.radius)
+		digest.number(h, s.damage_scale)
+		digest.narrow(h, s.cursor)
+		digest.narrow(h, s.consumed)
+		digest.narrow(h, s.split_budget)
+		digest.narrow(h, len(s.remaining))
+		for n in s.remaining {
+			digest.narrow(h, n)
+		}
+		digest.narrow(h, len(s.hit))
+		for hit in s.hit {
+			digest.entity(h, hit)
+		}
+	}
+	digest.section(h, "game.raid", 0, 1)
+	if raid_queries.raid_active(g) {
+		raid.hash_raid(g, h)
+	}
+	// extraction raids only
+	digest.section(h, "game.fields", 0, 1)
+	if grid_fields.grid_fields_data(g)!=none {
+		grid_fields.hash_grid_fields(g, h)
+	}
+	// games with grid fields only (per-chunk cached hashes)
+	digest.section(h, "game.directControl", 0, 1)
+	if direct_control.direct_control_rules(g)!=none {
+		direct_control.hash_direct_control(g, h)
+	}
+	// games with rules "topDown" only
+	digest.section(h, "game.progression", 0, 1)
+	progression.hash_progression(g, h)
+	// games with rules "progression" only
+	digest.section(h, "game.encounters", 0, 1)
+	if encounters.encounter_config(g)!=none {
+		encounters.hash_encounters(g, h)
+	}
+	// games with rules "encounters" only
+	digest.section(h, "game.env", 0, 1)
+	if environment.environment_def(g)!=none {
+		environment.hash_environment(g, h)
+	}
+	// games with an environment only
+	digest.section(h, "game.driving", 0, 1)
+	if driving.driving_data(g)!=none {
+		driving.hash_driving(g, h)
+	}
+	// games with rules "driving" only
+	digest.section(h, "game.commerce", 0, 1)
+	commerce.hash_commerce(g, h)
+	// games with rules "commerce" only
+	digest.section(h, "game.career", 0, 1)
+	career.hash_careers(g, h)
+	// games with rules "careers" only
+	digest.section(h, "game.prompts", 0, 1)
+	prompts.hash_prompts(g, h)
+	// games with rules "prompts" only
+	digest.section(h, "game.fieldOps", 0, 1)
+	field_ops.hash_field_ops(g, h)
+	// games with field operations only
+	digest.section(h, "game.arsenal", 0, 1)
+	arsenal.hash_arsenal(g, h, (layout&save.HASH_CADENCE)!=0)
+	// games with rules "arsenal" only
+	digest.section(h, "game.traffic", 0, 1)
+	if traffic.traffic_data(g)!=none {
+		traffic.hash_traffic(g, h)
+	}
+	// games with rules "traffic" only
+}
+
+fn hash_state(g: game.Game, h: digest.Hasher) {
+	hash_archived_state(g, h, 4294967295)
 }

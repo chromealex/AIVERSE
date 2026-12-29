@@ -295,7 +295,7 @@ fn _step_sys_projectile_programs3(g: game.Game, p: components.Projectile, s: pro
 fn _step_sys_projectile_programs2(g: game.Game, gs: game_state.GameState, at: vec.V3, max_radius: num.Num, p: components.Projectile, s: projectile_program.State, surface_: surface.Surface?, position: vec.V3, f: projectile_data.ProjectileFlight, rules: game_data.Rules, spatial: bool, previous: vec.V3, radius: num.Num) -> projectile_program.Target? {
 	let next: [pools.Entity] = [pools.new_entity()]
 	let best: [num.Num] = [radius]
-	map_grid.query27(g, gs.hash_, at, radius+max_radius, p1 => _step_sys_projectile_programs3(g, p, s, surface_, position, f, rules, at, radius, spatial, gs, previous, next, best, p1))
+	map_grid.query(g, gs.hash_, at, radius+max_radius, p1 => _step_sys_projectile_programs3(g, p, s, surface_, position, f, rules, at, radius, spatial, gs, previous, next, best, p1))
 	// Curved shots may clear intervening terrain; actual sweeps remain authoritative.
 	if !(next[0].index!=4294967295) {
 		return none
@@ -351,7 +351,7 @@ fn _step_sys_projectile_programs7(g: game.Game, target_: pools.Entity, p: compon
 
 fn _step_sys_projectile_programs6(g: game.Game, gs: game_state.GameState, target_: pools.Entity, p: components.Projectile, s: projectile_program.State, surface_: surface.Surface?, position: vec.V3, f: projectile_data.ProjectileFlight, rules: game_data.Rules, centre: vec.V3, radius: num.Num, visit: fn(pools.Entity)) {
 	let splash: [pools.Entity] = []
-	map_grid.query28(g, gs.hash_, centre, radius, p1 => _step_sys_projectile_programs7(g, target_, p, s, surface_, position, f, rules, centre, radius, splash, p1))
+	map_grid.query(g, gs.hash_, centre, radius, p1 => _step_sys_projectile_programs7(g, target_, p, s, surface_, position, f, rules, centre, radius, splash, p1))
 	pairs.sort_with(splash, (a, b) => a.index<b.index)
 	for candidate in splash {
 		visit(candidate)
@@ -554,7 +554,7 @@ fn sys_projectile_programs(g: game.Game, projectiles: [pools.Entity]) {
 			}
 			let hits: [Hit] = []
 			let centre = position+heading*num.part(length, 2)
-			map_grid.query29(g, gs.hash_, centre, num.part(length, 2)+s.radius+deformation_collision.contact_span(g, max_radius, num.zero()), p1 => _step_sys_projectile_programs9(g, p, s, surface_, position, f, rules, spatial, heading, length, wall, hits, p1))
+			map_grid.query(g, gs.hash_, centre, num.part(length, 2)+s.radius+deformation_collision.contact_span(g, max_radius, num.zero()), p1 => _step_sys_projectile_programs9(g, p, s, surface_, position, f, rules, spatial, heading, length, wall, hits, p1))
 			// wall wins an exact tie
 			pairs.sort_with(hits, (a, b) => a.distance!=b.distance ? a.distance<b.distance : a.target_.index<b.target_.index)
 			// Resolve only the first contact, then re-query: a suffix may change radius/speed,
@@ -628,7 +628,7 @@ fn sys_projectile_programs(g: game.Game, projectiles: [pools.Entity]) {
 		if !arc_landed[0]&&spent&&p.eff_list<0&&p.splash>num.zero()&&(p.layers&arsenal.LAYER_FREE_FIRE)!=0&&p.source_type<len(rules.types)&&p.weapon>=0 {
 			let wd = rules.types[p.source_type].weapons[p.weapon]
 			let splash: [pools.Entity] = []
-			map_grid.query30(g, gs.hash_, position, p.splash+max_radius, p1 => _step_sys_projectile_programs10(g, p, s, surface_, position, f, rules, splash, p1))
+			map_grid.query(g, gs.hash_, position, p.splash+max_radius, p1 => _step_sys_projectile_programs10(g, p, s, surface_, position, f, rules, splash, p1))
 			pairs.sort_with(splash, (a, b) => a.index<b.index)
 			for t in splash {
 				combat.deal_damage(g, t, p.damage*s.damage_scale, p.damage_type, p.source, p.owner, wd)

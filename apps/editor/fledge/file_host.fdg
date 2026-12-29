@@ -1,0 +1,179 @@
+// Files of the open project for its operations. No path leads out of the folder of the project.
+//
+// GPU-TWIN: exempt — files.
+use fs
+use game_data as data
+use open_project
+use ops
+use workspace as space
+
+// "lang/ru.json" as a place in the folder of the project; links are refused.
+fn _own(w: space.Workspace, path: str) -> str! {
+	let short = data.clean(path)
+	if path==""||path[0]=='/'||short==".."||starts_with(short, "../") { fail("path must stay inside the game folder: "+path) }
+	var at = space.dir(w)
+	for part in split(short, "/") {
+		at += "/"+part
+		if fs.is_link(at) { fail("project text paths cannot traverse symlinks") }
+	}
+	return at
+}
+
+// The same for a file that may be a link inside the project.
+fn _inside(w: space.Workspace, path: str) -> str! {
+	if path==""||path[0]=='/'||path[0]=='\\' { fail("expected a project-relative path") }
+	let short = data.clean(path)
+	if short==""||short=="."||short==".."||starts_with(short, "../") { fail("path escapes the project") }
+	return space.dir(w)+"/"+short
+}
+
+fn _is_file(path: str) -> bool {
+	if let info = fs.info(path) { return info.is_file }
+	return false
+}
+
+fn _text(at, path: str) -> str! {
+	if let info = fs.info(at) { if info.is_file { return fs.read(at, 0, info.size)? } }
+	fail("cannot open "+path)
+}
+
+fn read(w: space.Workspace, path: str) -> str! = _text(_own(w, path)?, path)?
+
+fn engine_text(w: space.Workspace, path: str) -> str! {
+	if let text = _text(w.engine+"/"+path, path) { return text }
+	fail(path+" not found in the engine directory")
+}
+
+fn engine_names(w: space.Workspace, folder: str) -> data.Node = ops.words(fs.list(w.engine+"/"+folder)??[])
+
+fn _all(at, path, text: str) -> ! { if let _ = fs.write(at, text) {} else { fail("cannot write "+path) } }
+
+fn write(w: space.Workspace, path, text: str) -> ! {
+	let at = _own(w, path)?
+	if let _ = fs.make_dir(fs.dir(at)) {}
+	_all(at, path, text)?
+}
+
+// Makes the folder of a new file; its path in the project.
+fn place_for(w: space.Workspace, path: str) -> str! {
+	let at = _own(w, path)?
+	fs.make_dir(fs.dir(at))?
+	return data.clean(path)
+}
+
+// Of a link the link itself goes, and of folders only an empty one.
+fn remove(w: space.Workspace, path: str) -> ! {
+	let _ = _inside(w, path)?
+	let at = space.dir(w)+"/"+path
+	if !fs.is_link(at)&&!fs.exists(at) { return }
+	if !fs.is_link(at)&&fs.is_dir(at)&&len(fs.list(at)?)>0 { fail("cannot delete "+path+": Directory not empty") }
+	fs.remove(at)?
+}
+
+fn _revision(at: str) -> long! = fs.exists(at) ? ops.whole_of(data.member(data.parse(fs.read(at, 0, fs.info(at)?.size)?)?, "revision"), 0) : 0
+
+fn _staged(at, beside, text: str) -> ! {
+	fs.write(beside+"/"+fs.base(at), text)?
+	fs.rename(beside+"/"+fs.base(at), at)?
+}
+
+// Texts of the project one after the other; `files` are rows of a path and a text. With a name for `lock` nobody ever sees half a file, and two
+// that save the same one do not mix. `still` is the revision that the first one has to have.
+fn publish(w: space.Workspace, files: data.Node, lock: str, still: data.Node) -> ! {
+	let places: [str] = []
+	for f in files.items { push(places, _inside(w, f.items[0].text)?) }
+	for i in 0..len(places) {
+		let path = files.items[i].items[0].text
+		let text = files.items[i].items[1].text
+		let folder = fs.dir(places[i])
+		fs.make_dir(folder)?
+		if lock=="" {
+			_all(places[i], fs.base(places[i]), text)?
+			continue
+		}
+		let beside = folder+"/"+lock
+		if fs.exists(beside) { fail(path+" is being saved already") }
+		fs.make_dir(beside)?
+		if i==0&&still.kind!=data.NOTHING {
+			let now = _revision(places[i])
+			if (now??-1)!=ops.whole_of(still, 0) {
+				fs.remove(beside)?
+				if let _ = now {} else e { fail(e) }
+				fail(path+" has been changed meanwhile; get it and try again")
+			}
+		}
+		let done = _staged(places[i], beside, text)
+		fs.remove(beside)?
+		if let _ = done {} else e { fail(e) }
+	}
+}
+
+// ---- answers
+
+// Whose file it is: "rules" and "map" are open in the editor and are not written by others.
+fn _owner(w: space.Workspace, p: open_project.Project, path, at: str) -> str {
+	let main = data.clean(data.text_in(p.manifest, "rules", "rules.json"))
+	if path=="rules.json"||path=="game.json"||path==main { return "rules" }
+	if contains(p.files, path) { return "included" }
+	return w.map.doc.path!=""&&data.clean(w.map.doc.path)==data.clean(at) ? "map" : ""
+}
+
+fn _look(w: space.Workspace, with: data.Node) -> data.Node! {
+	let asked = data.text_in(with, "path", "")
+	let at = _own(w, asked)?
+	let path = data.clean(asked)
+	let out = data.new_object()
+	data.put(out, "path", data.text_of(path))
+	data.put(out, "owner", data.text_of(_owner(w, space.project(w)?, path, at)))
+	data.put(out, "exists", ops.truth(fs.exists(at)))
+	if !_is_file(at) { return out }
+	let size = fs.info(at)?.size
+	data.put(out, "size", ops.whole_node(size))
+	let text = data.member(with, "text")
+	if text.kind==data.TEXT { data.put(out, "same", ops.truth(size==len(text.text)&&_text(at, path)?==text.text)) }
+	return out
+}
+
+// Texts of files, null for one that is not there; "engine:" in front of a path is a file of the engine.
+fn texts(w: space.Workspace, paths: [str]) -> data.Node! {
+	let out = data.new_list()
+	for path in paths {
+		let is_engine = starts_with(path, "engine:")
+		let at = is_engine ? w.engine+"/"+path[7..] : space.dir(w)+"/"+path
+		push(out.items, _is_file(at) ? data.text_of(_text(at, path)?) : data.nothing())
+	}
+	return out
+}
+
+fn _document(w: space.Workspace, path: str) -> data.Node! {
+	let at = _inside(w, path)?
+	let out = data.new_object()
+	data.put(out, "exists", ops.truth(_is_file(at)))
+	if !_is_file(at) { return out }
+	let text = _text(at, path)?
+	data.put(out, "size", ops.whole_node(len(text)))
+	data.put(out, "now", ops.whole_node(w.host.now()))
+	data.put(out, "json", data.parse(text)?)
+	return out
+}
+
+fn _files(w: space.Workspace, folder: str) -> data.Node! {
+	let dir = space.dir(w)
+	if dir=="" { return data.new_list() }
+	if folder!="" { let _ = _inside(w, folder)? }
+	let root = folder=="" ? dir : dir+"/"+folder
+	if !fs.is_dir(root) { return data.new_list() }
+	return ops.words(map(fs.walk(root)?, f => data.clean(f)[len(dir)+1..]))
+}
+
+fn is_asked(what: str) -> bool = contains(["look", "texts", "json", "files", "exist", "document"], what)
+
+fn answer(w: space.Workspace, what: str, with: data.Node) -> data.Node! {
+	if what=="look" { return _look(w, with)? }
+	if what=="texts" { return texts(w, map(with.items, x => x.text))? }
+	if what=="json" { return _document(w, with.text)? }
+	if what=="files" { return _files(w, with.text)? }
+	let dir = space.dir(w)+"/"
+	if what=="exist" { return data.Node { kind: data.LIST, text: "", names: [], items: map(with.items, x => ops.truth(fs.exists(dir+x.text))) } }
+	return fs.exists(dir+with.text) ? data.parse(_text(dir+with.text, with.text)?)? : data.nothing()
+}

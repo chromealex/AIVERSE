@@ -572,7 +572,7 @@ fn _avoid(g: game.Game, agents: [Agent], cell_grid: bool, cells: dense_cell_list
 			sorted = min(len(nb), 2*k+8)
 			pairs.sort_with(nb, (p1, p2) => _nearer(g, agents, p1, p2))
 		} else {
-			map_grid.query34(gs.hash_, vec.V3 { x: a.p.x, y: num.zero(), z: a.p.y }, reach, p1 => _step_move_agents2(g, a, by_index, agents, reach, nb, p1))
+			map_grid.query32(gs.hash_, vec.V3 { x: a.p.x, y: num.zero(), z: a.p.y }, reach, p1 => _step_move_agents2(g, a, by_index, agents, reach, nb, p1))
 			pairs.sort_with(nb, (p1, p2) => _nearer(g, agents, p1, p2))
 			sorted = len(nb)
 		}
@@ -635,7 +635,7 @@ fn _avoid(g: game.Game, agents: [Agent], cell_grid: bool, cells: dense_cell_list
 			let added: [int] = [0]
 			let nearest_ahead: [num.Num] = [num.of(-1)]
 			let aside: [vec.V2] = [vec.V2 { x: num.zero(), y: num.zero() }]
-			colliders.query2(gs.colliders, a.p, reach, a.layer, (p1, p2) => _step_move_agents3(g, added, k, a, ray_len_sq, ray, orca_batch, orca_row, orca_statics, others2, dir, nearest_ahead, aside, p1, p2))
+			colliders.query(gs.colliders, a.p, reach, a.layer, (p1, p2) => _step_move_agents3(g, added, k, a, ray_len_sq, ray, orca_batch, orca_row, orca_statics, others2, dir, nearest_ahead, aside, p1, p2))
 			// pseudo agent index resolved after the loop (statics follow the agents)
 			// the nearest circle ahead decides the side to pass it on: away from its centre, the right-hand side
 			// when it is dead ahead (ORCA alone only slows a walker aimed at the centre of a static circle)

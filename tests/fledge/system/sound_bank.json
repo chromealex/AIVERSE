@@ -1,0 +1,24 @@
+{
+  "volume": {"master": 0.9, "sfx": 1.0, "ui": 0.8, "voice": 1.0, "music": 0.7, "ambient": 0.6},
+  "spatial": {"minDistance": 4, "maxDistance": 60, "rolloff": 1.2, "airAbsorption": 2500, "rear": 0.3, "speedOfSound": 340, "doppler": 1, "reverb": {"size": 0.6, "damping": 0.4, "wet": 0.4, "near": 0.05, "far": 0.5}},
+  "groups": {"blows": {"max": 3, "cooldown": 0.05, "steal": "quietest"}, "bells": {"max": 2, "bus": "ui"}},
+  "sounds": {
+    "sword": {"synth": {"wave": "square", "freq": [880, 220], "duration": 0.18, "vibrato": [12, 0.03], "lowpass": 3000}, "pitch": [0.9, 1.1], "group": "blows", "maxInstances": 3},
+    "boom": {"generate": {"text": "heavy distant explosion", "variations": 3, "seed": 7}, "far": {"sound": "far_boom", "from": 0.4}, "duckMusic": 0.3, "group": "blows"},
+    "far_boom": {"generate": "low distant rumble", "maxDistance": 200},
+    "coin": {"generate": {"text": "retro coin pickup", "variations": 2}, "bus": "ui", "cooldown": 0.1, "sync": "beat"},
+    "hum": {"generate": "engine drone", "bus": "ambient", "loop": true, "volume": 0.5, "model": "linear"},
+    "alarm": {"synth": [{"wave": "sine", "freq": 660, "duration": 0.3}, {"wave": "noise", "freq": 3000, "duration": 0.1, "delay": 0.1}], "bus": "voice", "spatial": false, "priority": 10, "steal": "none", "maxInstances": 1},
+    "clang": {"contact": {"material": "steel", "shape": {"box": [0.2, 0.05, 0.1]}, "speed": [1, 5], "variations": 2}, "chance": 0.7, "model": "exponential"},
+    "scrape": {"contact": {"material": "wood", "shape": {"cylinder": [0.1, 0.4]}, "motion": "scrape", "seconds": 0.4}, "loop": true, "maxInstances": 2, "steal": "oldest"},
+    "tone": {"file": "tone.ogg", "pitch": 1.2, "group": ["bells", "nothing"]},
+    "line": {"files": ["lost.ogg", "tone.ogg", "bad.wav"], "bus": "voice", "extra": 1}
+  },
+  "speech": {},
+  "music": {
+    "calm": {"generate": {"text": "calm evening", "bars": 1, "sampleRate": 8000}},
+    "fight": {"generate": {"text": "battle, 180 bpm", "bars": 1, "sampleRate": 8000}, "transition": "beat", "volume": 0.8},
+    "files": {"files": [{"file": "tone.ogg", "loopStart": 0.1, "loopEnd": 0.4}, "tone.ogg", "lost.ogg"], "shuffle": true},
+    "none": "lost.ogg"
+  }
+}

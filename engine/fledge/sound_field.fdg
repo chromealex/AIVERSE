@@ -1,0 +1,309 @@
+// Keeps how sound travels through a level up to date while the listener walks and the level changes: around corners, through openings and
+// through walls. One search from the ear finds the shortest way to every cell, a slice of it for each frame; then any source is one look-up.
+// The search, the ways and the room are in sound_space.fdg. Presentation only: creatures hear through ECHO.
+//
+//   let travel = sound_field.new_travel(sound_field.usual())
+//   sound_field.box(travel.space, at, size, 0.0, "brick")     // a door: open(...) and box(...) again
+//   if sound_field.update(travel, ear, free) { engine.set_field(travel.field) }     // every frame
+// GPU-TWIN: exempt — hands out slices of the search in sound_space.fdg.
+// SIMD: exempt — see sound_space.fdg.
+use json
+use json_values as js
+use math
+use places
+use sound_space
+
+const MOST = 4000000 // cells
+
+struct SoundSpace {
+	grid: sound_space.SoundGrid
+	cells: [u8]   // 0 air, else the number of the surface + 1
+	version: long // grows with every real change
+}
+
+// How sound gets to the ear. It does not change once it is made, so any thread may ask it.
+struct SoundField {
+	number: long // of the last search that wrote it
+	grid: sound_space.SoundGrid
+	cells: [u8]
+	ear: sound_space.SoundSpot
+	root: int      // the cell of the ear, -1: buried
+	length: [f32]  // of the way from the ear, below 0: not reached
+	bend: [int]    // the last corner before a cell
+	first: [int]   // the first corner after the ear
+	room: sound_space.SoundPlace
+}
+
+struct TravelConfig {
+	corner: sound_space.SoundSpot
+	cell: f32
+	nx: int
+	ny: int
+	nz: int
+	reach: f32 // the longest way in metres
+	slice: int // cells for each update: one to two milliseconds
+}
+
+struct SoundTravel {
+	config: TravelConfig
+	space: SoundSpace
+	fields: [SoundField] // they are used again when nobody hears through them
+	field: SoundField?   // the last finished one
+	work: int            // the one that is searched for, -1: none
+	closed: [u8]
+	search: sound_space.SoundSearch
+	shown: long          // the number of `field`
+	made_for: long       // versions of the space
+	solving: long
+	made_at: int         // the cell of the ear, -1: never
+	number: long
+}
+
+fn spot(x, y, z: f32) -> sound_space.SoundSpot = sound_space.SoundSpot { x, y, z }
+
+fn usual() -> TravelConfig = TravelConfig { corner: spot(-32.0, 0.0, -32.0), cell: 0.5, nx: 128, ny: 8, nz: 128, reach: 60.0, slice: 3000 }
+
+// 1 to 4 million cells of more than a centimetre, all air.
+fn new_space(corner: sound_space.SoundSpot, cell: f32, nx, ny, nz: int) -> SoundSpace {
+	assert cell>0.01&&nx>0&&ny>0&&nz>0&&long(nx)*long(ny)*long(nz)<=long(MOST)
+	return SoundSpace { grid: sound_space.SoundGrid { x: corner.x, y: corner.y, z: corner.z, cell, nx, ny, nz }, cells: array(nx*ny*nz, 0), version: 1 }
+}
+
+// The number of a surface, 0 for one that nobody knows.
+fn surface(name: str) -> int {
+	let all = sound_space.names()
+	for i in 0..len(all) { if all[i]==name { return i+1 } }
+	return 0
+}
+
+fn _paint(s: SoundSpace, at, size: sound_space.SoundSpot, yaw: f32, kind: int) {
+	if sound_space.paint(s.grid, s.cells, at, size, yaw, kind) { s.version += 1 }
+}
+
+// Paints every cell that the box touches with at least a third of its thickness; a thin wall is never lost. False: the surface is unknown.
+fn box(s: SoundSpace, at, size: sound_space.SoundSpot, yaw: f32, name: str) -> bool {
+	let kind = surface(name)
+	if kind==0 { return false }
+	_paint(s, at, size, yaw, kind)
+	return true
+}
+
+// Back to air: a door that opens, a broken wall.
+fn open(s: SoundSpace, at, size: sound_space.SoundSpot, yaw: f32) { _paint(s, at, size, yaw, 0) }
+
+fn inside(s: SoundSpace, x, y, z: int) -> bool = x>=0&&y>=0&&z>=0&&x<s.grid.nx&&y<s.grid.ny&&z<s.grid.nz
+
+fn index(s: SoundSpace, x, y, z: int) -> int = x+s.grid.nx*(y+s.grid.ny*z)
+
+fn set(s: SoundSpace, x, y, z, kind: int) {
+	if !inside(s, x, y, z)||kind<0||kind>len(sound_space.names()) { return }
+	let i = index(s, x, y, z)
+	if int(s.cells[i])!=kind { s.version += 1 }
+	s.cells[i] = kind
+}
+
+fn clear(s: SoundSpace) {
+	for i in 0..len(s.cells) { s.cells[i] = 0 }
+	s.version += 1
+}
+
+fn path(f: SoundField, source, ear: sound_space.SoundSpot) -> sound_space.SoundWay {
+	return sound_space.path(f.grid, f.cells, f.length, f.bend, f.first, f.root, source, ear)
+}
+
+// The way itself, ear first; empty when there is none.
+fn way(f: SoundField, source: sound_space.SoundSpot) -> [sound_space.SoundSpot] {
+	let cells = sound_space.corners(f.grid, f.cells, f.length, f.bend, f.root, source)
+	let out: [sound_space.SoundSpot] = []
+	if len(cells)>0&&cells[0]<0 { return out }
+	push(out, f.ear)
+	for i in 0..len(cells) { push(out, sound_space.centre(f.grid, cells[len(cells)-1-i])) }
+	push(out, source)
+	return out
+}
+
+fn new_travel(config: TravelConfig) -> SoundTravel {
+	let space = new_space(config.corner, config.cell, config.nx, config.ny, config.nz)
+	return SoundTravel { config, space, fields: [], field: none, work: -1, closed: array(len(space.cells), 0), search: sound_space.new_search(space.grid, []), shown: 0, made_for: 0, solving: 0, made_at: -1, number: 0 }
+}
+
+fn _new_field(s: SoundSpace) -> SoundField {
+	let n = len(s.cells)
+	return SoundField {
+		number: 0, grid: s.grid, cells: array(n, 0), ear: spot(0.0, 0.0, 0.0), root: -1, length: array(n, -1.0), bend: array(n, -1), first: array(n, -1),
+		room: sound_space.SoundPlace { seconds: 0.0, enclosed: 0.0, size: 0.0 }
+	}
+}
+
+fn _begin(t: SoundTravel, ear: sound_space.SoundSpot, free: fn(SoundField) -> bool) {
+	t.work = -1
+	for i in 0..len(t.fields) { if t.work<0&&t.fields[i].number!=t.shown&&free(t.fields[i]) { t.work = i } }
+	if t.work<0 {
+		t.work = len(t.fields)
+		push(t.fields, _new_field(t.space))
+	}
+	t.number += 1
+	let f = t.fields[t.work]
+	f.number = t.number
+	f.ear = ear
+	for i in 0..len(f.cells) {
+		f.cells[i] = t.space.cells[i]
+		f.length[i] = -1.0
+		f.bend[i] = -1
+		f.first[i] = -1
+		t.closed[i] = 0
+	}
+	f.root = sound_space.start(f.grid, f.cells, ear)
+	sound_space.again(t.search, f.root)
+	f.room = sound_space.SoundPlace { seconds: 0.0, enclosed: 0.0, size: 0.0 }
+	if f.root<0 { return }
+	f.room = sound_space.room(f.grid, f.cells, f.root)
+	f.length[f.root] = 0.0
+	f.bend[f.root] = f.root
+	f.first[f.root] = f.root
+}
+
+fn _advance(t: SoundTravel, budget: int) -> bool {
+	let f = t.fields[t.work]
+	return f.root<0||sound_space.advance(t.search, f.grid, f.cells, f.length, f.bend, f.first, t.closed, f.root, t.config.reach, budget)
+}
+
+fn running(t: SoundTravel) -> bool = t.work>=0
+
+fn is_ready(t: SoundTravel) -> bool = t.work<0&&t.made_for==t.space.version
+
+fn _update(t: SoundTravel, ear: sound_space.SoundSpot, budget: int, free: fn(SoundField) -> bool) -> bool {
+	if t.work<0 {
+		let at = sound_space.cell_of(t.space.grid, ear)
+		if t.made_for==t.space.version&&at==t.made_at { return false }
+		_begin(t, ear, free)
+		t.solving = t.space.version
+		t.made_at = at
+	}
+	if !_advance(t, budget) { return false }
+	t.made_for = t.solving
+	t.field = t.fields[t.work]
+	t.shown = t.fields[t.work].number
+	t.work = -1
+	return true
+}
+
+// Every frame: a slice of the search when the ear or the level moved. True: there is a new field. `free` tells whether nobody
+// hears through an old one any more.
+fn update(t: SoundTravel, ear: sound_space.SoundSpot, free: fn(SoundField) -> bool) -> bool = _update(t, ear, t.config.slice, free)
+
+// Everything at once: a level that just loaded.
+fn finish(t: SoundTravel, ear: sound_space.SoundSpot, free: fn(SoundField) -> bool) -> bool {
+	let all = 1<<30
+	let before = t.work>=0&&_update(t, ear, all, free) // begun before the last change
+	return _update(t, ear, all, free)||before
+}
+
+// ---- "propagation" of audio.json: {"cell": 0.5, "corner": [x, y, z], "size": [w, h, d] metres, "reach": 60, "boxes": [{"at": [x, y, z],
+// "size": [w, h, d], "yaw": 0, "surface": "brick"}], "openings": [{"at", "size", "yaw"}]}. A fault names the path of the bad value.
+
+fn _only(v: json.Value, path, known: str) -> ! {
+	match v {
+		Obj(m) => { for k in keys(m) { if !contains(known, " "+k+" ") { fail(path+"."+k+": unknown key") } } }
+		_ => fail(path+": expected an object")
+	}
+}
+
+fn _number(v: json.Value, path: str, low, high: f64) -> f32! {
+	let x = js.number(v, 0.0)
+	if !js.is_number(v)||!(x>=low&&x<=high) { fail($"{path}: expected a number from {places.fixed(low, 6)} to {places.fixed(high, 6)}") }
+	return f32(x)
+}
+
+fn _point(v: json.Value, path: str, low, high: f64) -> sound_space.SoundSpot! {
+	if !js.is_array(v)||js.count(v)!=3 { fail(path+": expected [x, y, z]") }
+	let x = _number(json.at(v, 0), path+"[0]", low, high)?
+	let y = _number(json.at(v, 1), path+"[1]", low, high)?
+	let z = _number(json.at(v, 2), path+"[2]", low, high)?
+	return spot(x, y, z)
+}
+
+fn _cells(size, cell: f32) -> int = max(1, int(math.ceil(size/cell-0.001)))
+
+fn config(v: json.Value, path: str) -> TravelConfig! {
+	_only(v, path, " cell corner size reach boxes openings ")?
+	let c = usual()
+	if js.has_key(v, "cell") { c.cell = _number(v["cell"], path+".cell", 0.1, 8.0)? }
+	if js.has_key(v, "reach") { c.reach = _number(v["reach"], path+".reach", 1.0, 1000.0)? }
+	c.corner = _point(v["corner"], path+".corner", -100000.0, 100000.0)?
+	let size = _point(v["size"], path+".size", 0.1, 4000.0)?
+	c.nx = _cells(size.x, c.cell)
+	c.ny = _cells(size.y, c.cell)
+	c.nz = _cells(size.z, c.cell)
+	if long(c.nx)*long(c.ny)*long(c.nz)>long(MOST) { fail(path+": more than 4 million cells: use a larger \"cell\"") }
+	return c
+}
+
+// Paints "boxes", then "openings".
+fn paint(s: SoundSpace, v: json.Value, path: str) -> ! {
+	for key in ["boxes", "openings"] {
+		let list = v[key]
+		if js.is_null(list) { continue }
+		if !js.is_array(list) { fail(path+"."+key+": expected an array") }
+		for i in 0..js.count(list) {
+			let at = $"{path}.{key}[{i}]"
+			let one = json.at(list, i)
+			_only(one, at, " at size yaw surface id ")?
+			let yaw: f32 = js.has_key(one, "yaw") ? _number(one["yaw"], at+".yaw", -100.0, 100.0)? : 0.0
+			let place = _point(one["at"], at+".at", -100000.0, 100000.0)?
+			let size = _point(one["size"], at+".size", 0.0, 4000.0)?
+			if key=="openings" {
+				open(s, place, size, yaw)
+			} else {
+				let name = js.has_key(one, "surface") ? js.text(one["surface"], "") : "concrete"
+				if !box(s, place, size, yaw, name) { fail(at+".surface: expected one of "+join(sound_space.names(), ", ")) }
+			}
+		}
+	}
+}
+
+fn _walk(json_text: str) -> SoundTravel! {
+	let v = json.parse(json_text)?
+	let t = new_travel(config(v, "propagation")?)
+	paint(t.space, v, "propagation")?
+	return t
+}
+
+fn _told(json_text: str) -> str {
+	return match _walk(json_text) {
+		ok(t) => ""
+		err(e) => e
+	}
+}
+
+test "a listener walks through a house" {
+	let t = _walk("{\"cell\": 0.5, \"corner\": [0, 0, 0], \"size\": [12, 3, 12], \"boxes\": [{\"at\": [6, 1.5, 6], \"size\": [12, 3, 0.3], \"surface\": \"brick\"}], \"openings\": [{\"at\": [2, 1, 6], \"size\": [1, 2, 1]}]}")?
+	assert t.config.nx==24&&t.config.ny==6&&len(t.space.cells)==24*6*24&&!is_ready(t)
+	let ear = spot(9.0, 1.2, 3.0)
+	assert finish(t, ear, f => true)&&is_ready(t)
+	assert !update(t, spot(9.1, 1.2, 3.1), f => true) // in the same cell
+	let source = spot(9.0, 1.2, 9.0)
+	let f = t.field??_new_field(t.space)
+	assert path(f, source, ear).gain<1.0&&path(f, spot(3.0, 1.2, 3.0), ear).gain==1.0
+	let steps = way(f, source)
+	assert len(steps)>=3&&steps[0].x==ear.x&&steps[len(steps)-1].z==source.z
+	// slices give the same as everything at once
+	t.config.slice = 100
+	var slices = 1
+	box(t.space, spot(2.0, 1.0, 6.0), spot(1.0, 2.0, 0.3), 0.0, "wood") // the door closes
+	while !update(t, ear, x => false) { slices++ }
+	let g = t.field??f
+	assert slices>5&&g.number==2&&len(t.fields)==2&&path(g, source, ear).gain<path(f, source, ear).gain
+	set(t.space, 0, 0, 0, 3)
+	assert finish(t, ear, x => x.number==1)&&len(t.fields)==2&&t.shown==3
+	clear(t.space)
+	assert !is_ready(t)&&!box(t.space, ear, ear, 0.0, "cheese")
+}
+
+test "faults of a level of sound" {
+	assert _told("{\"corner\": [0, 0, 0], \"size\": [1, 1]}")=="propagation.size: expected [x, y, z]"
+	assert _told("{\"corner\": [0, 0, 0], \"size\": [1, 1, 0]}")=="propagation.size[2]: expected a number from 0.100000 to 4000.000000"
+	assert _told("{\"depth\": 2}")=="propagation.depth: unknown key"
+	assert _told("{\"corner\": [0, 0, 0], \"size\": [900, 900, 900]}")=="propagation: more than 4 million cells: use a larger \"cell\""
+	assert starts_with(_told("{\"corner\": [0, 0, 0], \"size\": [9, 9, 9], \"boxes\": [{\"at\": [1, 1, 1], \"size\": [1, 1, 1], \"surface\": \"cheese\"}]}"), "propagation.boxes[0].surface: expected one of concrete, ")
+}

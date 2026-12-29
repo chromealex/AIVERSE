@@ -122,6 +122,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
+| An editor with no window (`core/Workspace`, answers of `core/FledgeOps.cpp` and `core/MapOps.cpp` about files and maps) | `workspace.fdg`, `file_host.fdg`, `map_host.fdg`, `headless.fdg`, `op_groups.fdg` | Moved but for the answers in the handoff, waits for the switch |
 | Files of a map (`load`, `save` of `core/MapDoc.cpp`, the rest of `core/MapHistoryPersistence.cpp`) | `map_files.fdg`, `safe_files.fdg` | Moved but for the lock and `fs.sync`, waits for the switch |
 | An open project and its history (`core/ProjectHistory.h`, `ProjectHistoryPersistence.cpp`, `Project` of `core/Workspace.cpp`) | `open_project.fdg`, `project_history.fdg` | Moved, waits for the switch: no C++ calls it |
 | History of a map between two runs (`core/MapHistoryPersistence.cpp`) | `map_history.fdg` | Moved, waits for the switch: no C++ calls it |
@@ -203,9 +204,11 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 ## Ready, waits for its callers
 
 The modules give what the C++ gives and are not wired in: more than a hundred files of C++ use the document of a map by its fields, and move first.
-The checks of a map (`MapDoc::validate`) and the order of writes with `fs.sync` are still C++ only.
+The order of writes with `fs.sync` is still C++ only, and so is the match that `MapDoc::validate` begins at its end (`map_issues.fdg` has the rest).
 
 - `apps/editor/core/MapHistoryPersistence.cpp`: `map_history.fdg`
+- `apps/editor/core/MapDocPlanet.cpp`: `map_doc.fdg`, `map_issues.fdg`
+- `apps/editor/core/MapOps.cpp`: `map_host.fdg`, `map_issues.fdg`
 - `apps/editor/core/ProjectHistory.h`: `project_history.fdg`
 - `apps/editor/core/ProjectHistoryPersistence.cpp`: `project_history.fdg`
 - `engine/scene/SceneAsset.h`: `scene_manifest.fdg`, `scene_loading.fdg`
@@ -240,8 +243,22 @@ The checks of a map (`MapDoc::validate`) and the order of writes with `fs.sync` 
 - `apps/studio-native/StudioSceneNavigationInput.h`: `scene_hands.fdg`
 - `apps/studio-native/StudioPanelInput.h`: `panel_hands.fdg`
 - `apps/studio-native/StudioPanelInputHost.h`: `panel_seats.fdg`
+- `apps/studio-native/StudioSceneShortcutInput.h`: `scene_keys.fdg`
+- `apps/studio-native/StudioSceneEditInput.h`: `scene_keys.fdg`
+- `apps/studio-native/StudioMarkupCapture.h`: `markup_captures.fdg` (without `StudioMarkupDrawable`, Metal)
+- `apps/studio-native/StudioSceneDocument.h`: `markup_captures.fdg`
+- `apps/studio-native/StudioSceneMarkupCapture.h`: `markup_captures.fdg`
+- `apps/studio-native/StudioMarkupDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupInspectorGate.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupObjectDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupFrameDelivery.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupReviewedDraft.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupAgentRequest.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupFreshRecheck.h`: `markup_reviews.fdg`
+- `apps/studio-native/StudioMarkupObjectTransaction.h`: `markup_object_change.fdg`
+- `apps/studio-native/StudioMarkupObjectOutcome.h`: `markup_object_change.fdg`
 
-`apps/editor/core/MapDoc.cpp` and `MapDocPlanet.cpp` are `map_doc.fdg` and `map_edits.fdg` but for the checks.
+`apps/editor/core/MapDoc.cpp` is `map_doc.fdg`, `map_edits.fdg` and `map_issues.fdg` but for that match.
 
 ## Slower than the code before
 

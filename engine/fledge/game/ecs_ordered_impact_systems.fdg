@@ -29,21 +29,3 @@ fn resolve_ordered_projectile_impact(g: game.Game, impact: OrderedProjectileImpa
 	query_area(impact.point, impact.splash_radius, p1 => _step(g, impact, can_splash, splash_hit, p1))
 	// Exactly one direct target; never double-apply it through area damage.
 }
-
-fn _step_resolve_ordered_projectile_impact(g: game.Game, impact: OrderedProjectileImpact, can_splash: fn(pools.Entity) -> bool, splash_hit: fn(pools.Entity), candidate: pools.Entity) {
-	// Exactly one direct target; never double-apply it through area damage.
-	if candidate==impact.target_||!can_splash(candidate) {
-		return
-	}
-	splash_hit(candidate)
-}
-
-fn resolve_ordered_projectile_impact2(g: game.Game, impact: OrderedProjectileImpact, direct_hit: fn(pools.Entity), after_direct: fn(pools.Entity), query_area: fn(vec.V3, num.Num, fn(pools.Entity)), can_splash: fn(pools.Entity) -> bool, splash_hit: fn(pools.Entity)) {
-	direct_hit(impact.target_)
-	after_direct(impact.target_)
-	if impact.splash_radius<=num.zero() {
-		return
-	}
-	query_area(impact.point, impact.splash_radius, p1 => _step_resolve_ordered_projectile_impact(g, impact, can_splash, splash_hit, p1))
-	// Exactly one direct target; never double-apply it through area damage.
-}

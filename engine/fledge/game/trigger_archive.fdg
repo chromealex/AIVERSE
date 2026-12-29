@@ -1,0 +1,87 @@
+use game/archive
+use game/digest
+use game/num
+use game/pairs
+use game/through
+use game/triggers
+
+const SLOTS = 256
+
+// Four columns in the order of the definitions, with two rows of bytes for each handler.
+fn _flags(a: archive.Archive, count_: long, pool: [triggers.TriggerRuntime], member: fn(triggers.TriggerRuntime) -> [bool]) {
+	if archive.half(a, count_)!=count_ {
+		archive.fail(a)
+		return
+	}
+	for it in pool {
+		if !a.ok { return }
+		let bits = member(it)
+		if archive.half(a, len(bits))!=len(bits) {
+			archive.fail(a)
+			return
+		}
+		for slot in 0..len(bits) {
+			let v = archive.small(a, bits[slot] ? 1 : 0, 1)
+			if v>1||!a.ok {
+				archive.fail(a)
+				return
+			}
+			bits[slot] = v!=0
+		}
+	}
+}
+
+fn io(a: archive.Archive, x: triggers.TriggerState) {
+	let pool = x.handlers
+	let n = archive.count(a, len(pool), 1+3*4+2*SLOTS)
+	if !a.ok { return }
+	if !a.writing {
+		pairs.clear(pool)
+		for _ in 0..n { push(pool, triggers.new_trigger_runtime()) }
+	}
+	for it in pool {
+		if !a.ok { break }
+		it.enabled = archive.small(a, it.enabled, 1)
+		if it.enabled>1 {
+			archive.fail(a)
+			return
+		}
+	}
+	_flags(a, n, pool, it => it.fired)
+	if archive.half(a, n)!=n {
+		archive.fail(a)
+		return
+	}
+	for it in pool {
+		if !a.ok { break }
+		through.through_list_u64(a, it.inside)
+		if !a.writing&&!pairs.is_sorted(it.inside, (p1, p2) => p1<p2) {
+			archive.fail(a)
+			return
+		}
+	}
+	_flags(a, n, pool, it => it.edge)
+	if a.ok {
+		_names(a, x.vars)
+		through.through_list_str(a, x.messages)
+		x.started = archive.flag(a, x.started)
+	}
+}
+
+// The start of the checksum of game.triggers.
+fn hash_trigger_enabled(h: digest.Hasher, x: triggers.TriggerState) {
+	for it in x.handlers { digest.narrow(h, it.enabled) }
+}
+
+fn _names(a: archive.Archive, x: {str: num.Num}) {
+	let all = keys(x)
+	sort(all)
+	let n = archive.count(a, len(all), 1)
+	if !a.writing { for k in all { remove(x, k) } }
+	for i in 0..n {
+		if !a.ok { return }
+		let k = archive.text(a, a.writing ? all[i] : "")
+		let v = archive.number(a, a.writing ? x[k] : num.of(0))
+		if !has(x, k) { x[k] = v }
+	}
+}

@@ -1,0 +1,1387 @@
+use game/archive
+use game/battle_deck
+use game/boss_encounter
+use game/boss_schedule
+use game/common_components
+use game/components
+use game/encounter_persistence
+use game/environment
+use game/game_data
+use game/game_state
+use game/map_grid
+use game/map_zone
+use game/mech
+use game/mob_behaviour
+use game/modes
+use game/modes_data
+use game/num
+use game/pairs
+use game/perks
+use game/perks_persistence
+use game/persistence
+use game/pools
+use game/progression
+use game/projectile_program
+use game/race_bot
+use game/race_course
+use game/race_session
+use game/routes
+use game/save
+use game/stats
+use game/summons
+use game/telegraphs
+use game/traffic
+use game/trigger_archive
+use game/triggers
+use game/vec
+use game/vehicle_persistence
+use game/vehicle_race
+use game/vehicles
+use game/xp_pickups
+
+fn through_player_economy(a: archive.Archive, x: game_state.PlayerEconomy) { save.io(a, x) }
+
+fn through_list_player_economy(a: archive.Archive, x: [game_state.PlayerEconomy]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, game_state.new_player_economy()) }
+		through_player_economy(a, x[i])
+	}
+}
+
+fn through_road_graph(a: archive.Archive, x: map_grid.RoadGraph) { save.io2(a, x) }
+
+fn through_spatial_hash(a: archive.Archive, x: map_grid.SpatialHash) { save.io3(a, x) }
+
+fn through_list_int(a: archive.Archive, x: [int]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, 0) }
+		x[i] = archive.signed(a, x[i], 4)
+	}
+}
+
+fn through_list_list_int(a: archive.Archive, x: [[int]]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, []) }
+		through_list_int(a, x[i])
+	}
+}
+
+fn through_victory_rules(a: archive.Archive, x: game_data.VictoryRules) { save.io4(a, x) }
+
+fn through_list_num(a: archive.Archive, x: [num.Num]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, num.zero()) }
+		x[i] = archive.number(a, x[i])
+	}
+}
+
+fn through_list_unsigned_char(a: archive.Archive, x: [u8]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, 0) }
+		x[i] = archive.small(a, x[i], 1)
+	}
+}
+
+fn through_trigger_state(a: archive.Archive, x: triggers.TriggerState) { trigger_archive.io(a, x) }
+
+fn through_room_zone(a: archive.Archive, x: game_state.RoomZone) { save.io5(a, x) }
+
+fn through_list_room_zone(a: archive.Archive, x: [game_state.RoomZone]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, game_state.new_room_zone()) }
+		through_room_zone(a, x[i])
+	}
+}
+
+fn through_list_entity(a: archive.Archive, x: [pools.Entity]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, pools.new_entity()) }
+		x[i] = archive.entity(a, x[i])
+	}
+}
+
+fn through_list_list_entity(a: archive.Archive, x: [[pools.Entity]]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, []) }
+		through_list_entity(a, x[i])
+	}
+}
+
+fn through_player_ability_state(a: archive.Archive, x: game_state.PlayerAbilityState) { save.io6(a, x) }
+
+fn through_list_player_ability_state(a: archive.Archive, x: [game_state.PlayerAbilityState]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, game_state.new_player_ability_state()) }
+		through_player_ability_state(a, x[i])
+	}
+}
+
+fn through_list_list_player_ability_state(a: archive.Archive, x: [[game_state.PlayerAbilityState]]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, []) }
+		through_list_player_ability_state(a, x[i])
+	}
+}
+
+fn through_lane(a: archive.Archive, x: components.Lane) { save.io7(a, x) }
+
+fn through_list_lane(a: archive.Archive, x: [components.Lane]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, components.new_lane()) }
+		through_lane(a, x[i])
+	}
+}
+
+fn through_list_unsigned_int(a: archive.Archive, x: [u32]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, 0) }
+		x[i] = archive.half(a, x[i])
+	}
+}
+
+fn through_entry(a: archive.Archive, x: game_state.Entry) { save.io8(a, x) }
+
+fn through_list_entry(a: archive.Archive, x: [game_state.Entry]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, game_state.new_entry()) }
+		through_entry(a, x[i])
+	}
+}
+
+fn through_fog_memory_record(a: archive.Archive, x: game_state.FogMemoryRecord) { save.io9(a, x) }
+
+fn through_list_fog_memory_record(a: archive.Archive, x: [game_state.FogMemoryRecord]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, game_state.new_fog_memory_record()) }
+		through_fog_memory_record(a, x[i])
+	}
+}
+
+fn through_list_list_fog_memory_record(a: archive.Archive, x: [[game_state.FogMemoryRecord]]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, []) }
+		through_list_fog_memory_record(a, x[i])
+	}
+}
+
+fn through_wave_def(a: archive.Archive, x: game_state.WaveDef) { save.io10(a, x) }
+
+fn through_list_unsigned_short(a: archive.Archive, x: [u16]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, 0) }
+		x[i] = archive.small(a, x[i], 2)
+	}
+}
+
+fn through_list_list_unsigned_short(a: archive.Archive, x: [[u16]]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, []) }
+		through_list_unsigned_short(a, x[i])
+	}
+}
+
+fn through_list_str(a: archive.Archive, x: [str]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, "") }
+		x[i] = archive.text(a, x[i])
+	}
+}
+
+fn through_list_v3(a: archive.Archive, x: [vec.V3]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, vec.new_v3()) }
+		x[i] = archive.point(a, x[i])
+	}
+}
+
+fn through_list_uint16_t_fixed(a: archive.Archive, x: [u16]) {
+	for i in 0..len(x) { x[i] = archive.small(a, x[i], 2) }
+}
+
+fn through_ground_item(a: archive.Archive, x: mech.GroundItem) { save.io11(a, x) }
+
+fn through_list_ground_item(a: archive.Archive, x: [mech.GroundItem]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, mech.new_ground_item()) }
+		through_ground_item(a, x[i])
+	}
+}
+
+fn through_list_list_unsigned_char(a: archive.Archive, x: [[u8]]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, []) }
+		through_list_unsigned_char(a, x[i])
+	}
+}
+
+fn through_objective(a: archive.Archive, x: mech.Objective) { save.io12(a, x) }
+
+fn through_list_objective(a: archive.Archive, x: [mech.Objective]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, mech.new_objective()) }
+		through_objective(a, x[i])
+	}
+}
+
+fn through_dialog(a: archive.Archive, x: mech.Dialog) { save.io13(a, x) }
+
+fn through_list_dialog(a: archive.Archive, x: [mech.Dialog]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, mech.new_dialog()) }
+		through_dialog(a, x[i])
+	}
+}
+
+fn through_bounty(a: archive.Archive, x: mech.Bounty) { save.io14(a, x) }
+
+fn through_list_bounty(a: archive.Archive, x: [mech.Bounty]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, mech.new_bounty()) }
+		through_bounty(a, x[i])
+	}
+}
+
+fn through_round_unit(a: archive.Archive, x: mech.RoundUnit) { save.io15(a, x) }
+
+fn through_list_round_unit(a: archive.Archive, x: [mech.RoundUnit]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, mech.new_round_unit()) }
+		through_round_unit(a, x[i])
+	}
+}
+
+fn through_list_short(a: archive.Archive, x: [i16]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, 0) }
+		x[i] = archive.signed(a, x[i], 2)
+	}
+}
+
+fn through_pair_int_unsigned_char(a: archive.Archive, x: pairs.Pair[int, int]) {
+	x.a = archive.signed(a, x.a, 4)
+	x.b = archive.small(a, x.b, 1)
+}
+
+fn through_list_pair_int_unsigned_char(a: archive.Archive, x: [pairs.Pair[int, int]]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, pairs.Pair { a: 0, b: 0 }) }
+		through_pair_int_unsigned_char(a, x[i])
+	}
+}
+
+fn through_pair_unsigned_short_int(a: archive.Archive, x: pairs.Pair[int, int]) {
+	x.a = archive.small(a, x.a, 2)
+	x.b = archive.signed(a, x.b, 4)
+}
+
+fn through_list_pair_unsigned_short_int(a: archive.Archive, x: [pairs.Pair[int, int]]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, pairs.Pair { a: 0, b: 0 }) }
+		through_pair_unsigned_short_int(a, x[i])
+	}
+}
+
+fn through_boss_state(a: archive.Archive, x: boss_encounter.BossState) { encounter_persistence.io(a, x) }
+
+fn through_mob_state(a: archive.Archive, x: mob_behaviour.MobState) { encounter_persistence.io2(a, x) }
+
+fn through_schedule_state(a: archive.Archive, x: boss_schedule.ScheduleState) { encounter_persistence.io3(a, x) }
+
+fn through_list_long(a: archive.Archive, x: [long]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, 0) }
+		x[i] = archive.wide(a, x[i], 8)
+	}
+}
+
+fn through_encounter_request(a: archive.Archive, x: boss_schedule.EncounterRequest) { encounter_persistence.io4(a, x) }
+
+fn through_list_encounter_request(a: archive.Archive, x: [boss_schedule.EncounterRequest]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, boss_schedule.new_encounter_request()) }
+		through_encounter_request(a, x[i])
+	}
+}
+
+fn through_boss_rotation(a: archive.Archive, x: boss_schedule.BossRotation) { encounter_persistence.io5(a, x) }
+
+fn through_telegraph_instance(a: archive.Archive, x: telegraphs.TelegraphInstance) { encounter_persistence.io6(a, x) }
+
+fn through_map_long_unsigned_int(a: archive.Archive, x: {long: long}) {
+	if a.writing {
+		let all = keys(x)
+		sort(all)
+		archive.count(a, len(all), 1)
+		for k in all {
+			archive.wide(a, k, 8)
+			x[k] = archive.half(a, x[k])
+		}
+		return
+	}
+	let n = archive.count(a, 0, 1)
+	for k in keys(x) { remove(x, k) }
+	for _ in 0..n {
+		if !a.ok { return }
+		let k = archive.wide(a, 0, 8)
+		let v = 0
+		let read = archive.half(a, v)
+		if !has(x, k) { x[k] = read }
+	}
+}
+
+fn through_map_wave(a: archive.Archive, x: game_state.MapWave) { save.io16(a, x) }
+
+fn through_map_zone(a: archive.Archive, x: map_zone.MapZone) { save.io17(a, x) }
+
+fn through_map_region(a: archive.Archive, x: game_state.MapRegion) { save.io18(a, x) }
+
+fn through_upgrade_modifier(a: archive.Archive, x: components.UpgradeModifier) -> components.UpgradeModifier {
+	let at = [x]
+	save.io19(a, at)
+	return at[0]
+}
+
+fn through_garrison_growth_mod(a: archive.Archive, x: components.GarrisonGrowthMod) -> components.GarrisonGrowthMod {
+	let at = [x]
+	save.io20(a, at)
+	return at[0]
+}
+
+fn through_defeat_guard(a: archive.Archive, x: components.DefeatGuard) { save.io21(a, x) }
+
+fn through_damage_taken(a: archive.Archive, x: components.DamageTaken) -> components.DamageTaken {
+	let at = [x]
+	save.io22(a, at)
+	return at[0]
+}
+
+fn through_send_gate(a: archive.Archive, x: components.SendGate) -> components.SendGate {
+	let at = [x]
+	save.io23(a, at)
+	return at[0]
+}
+
+fn through_speed_modifier(a: archive.Archive, x: components.SpeedModifier) -> components.SpeedModifier {
+	let at = [x]
+	save.io24(a, at)
+	return at[0]
+}
+
+fn through_vehicle_occupant_of_map(a: archive.Archive, x: vehicles.VehicleOccupant) -> vehicles.VehicleOccupant = persistence.io_occupant(a, x)
+
+fn through_vehicle_drive_of_map(a: archive.Archive, x: vehicles.VehicleDrive) { persistence.io_drive(a, x) }
+
+fn through_transfer(a: archive.Archive, x: components.Transfer) -> components.Transfer {
+	let at = [x]
+	save.io25(a, at)
+	return at[0]
+}
+
+fn through_pulled(a: archive.Archive, x: components.Pulled) -> components.Pulled {
+	let at = [x]
+	save.io26(a, at)
+	return at[0]
+}
+
+fn through_script_stats(a: archive.Archive, x: components.ScriptStats) { save.io27(a, x) }
+
+fn through_altitude(a: archive.Archive, x: mech.Altitude) -> mech.Altitude {
+	let at = [x]
+	save.io29(a, at)
+	return at[0]
+}
+
+fn through_turn_budget(a: archive.Archive, x: mech.TurnBudget) -> mech.TurnBudget {
+	let at = [x]
+	save.io30(a, at)
+	return at[0]
+}
+
+fn through_crafter(a: archive.Archive, x: mech.Crafter) { save.io31(a, x) }
+
+fn through_belt(a: archive.Archive, x: mech.Belt) -> mech.Belt {
+	let at = [x]
+	save.io32(a, at)
+	return at[0]
+}
+
+fn through_teleport_back(a: archive.Archive, x: components.TeleportBack) -> components.TeleportBack {
+	let at = [x]
+	save.io33(a, at)
+	return at[0]
+}
+
+fn through_trap_state(a: archive.Archive, x: components.TrapState) -> components.TrapState {
+	let at = [x]
+	save.io34(a, at)
+	return at[0]
+}
+
+fn through_weathering(a: archive.Archive, x: components.Weathering) -> components.Weathering {
+	let at = [x]
+	save.io35(a, at)
+	return at[0]
+}
+
+fn through_morale(a: archive.Archive, x: mech.Morale) -> mech.Morale {
+	let at = [x]
+	save.io36(a, at)
+	return at[0]
+}
+
+fn through_grow_state(a: archive.Archive, x: mech.GrowState) -> mech.GrowState {
+	let at = [x]
+	save.io37(a, at)
+	return at[0]
+}
+
+fn through_turret(a: archive.Archive, x: mech.Turret) { save.io38(a, x) }
+
+fn through_suppression(a: archive.Archive, x: mech.Suppression) -> mech.Suppression {
+	let at = [x]
+	save.io39(a, at)
+	return at[0]
+}
+
+fn through_item_bag(a: archive.Archive, x: mech.ItemBag) { save.io40(a, x) }
+
+fn through_trader(a: archive.Archive, x: mech.Trader) -> mech.Trader {
+	let at = [x]
+	save.io41(a, at)
+	return at[0]
+}
+
+fn through_merging(a: archive.Archive, x: mech.Merging) -> mech.Merging {
+	let at = [x]
+	save.io42(a, at)
+	return at[0]
+}
+
+fn through_ammo(a: archive.Archive, x: mech.Ammo) { save.io43(a, x) }
+
+fn through_bridge_laid(a: archive.Archive, x: mech.BridgeLaid) { save.io44(a, x) }
+
+fn through_formation(a: archive.Archive, x: mech.Formation) -> mech.Formation {
+	let at = [x]
+	save.io45(a, at)
+	return at[0]
+}
+
+fn through_eater(a: archive.Archive, x: components.Eater) -> components.Eater {
+	let at = [x]
+	save.io46(a, at)
+	return at[0]
+}
+
+fn through_shield(a: archive.Archive, x: components.Shield) -> components.Shield {
+	let at = [x]
+	save.io47(a, at)
+	return at[0]
+}
+
+fn through_rally_path(a: archive.Archive, x: mech.RallyPath) { save.io48(a, x) }
+
+fn through_veteran(a: archive.Archive, x: mech.Veteran) -> mech.Veteran {
+	let at = [x]
+	save.io49(a, at)
+	return at[0]
+}
+
+fn through_boarded(a: archive.Archive, x: mech.Boarded) -> mech.Boarded {
+	let at = [x]
+	save.io50(a, at)
+	return at[0]
+}
+
+fn through_transport(a: archive.Archive, x: mech.Transport) { save.io51(a, x) }
+
+fn through_retreating(a: archive.Archive, x: mech.Retreating) -> mech.Retreating {
+	let at = [x]
+	save.io52(a, at)
+	return at[0]
+}
+
+fn through_stance(a: archive.Archive, x: mech.Stance) -> mech.Stance {
+	let at = [x]
+	save.io53(a, at)
+	return at[0]
+}
+
+fn through_lane_walker(a: archive.Archive, x: components.LaneWalker) -> components.LaneWalker {
+	let at = [x]
+	save.io54(a, at)
+	return at[0]
+}
+
+fn through_carrier(a: archive.Archive, x: components.Carrier) -> components.Carrier {
+	let at = [x]
+	save.io55(a, at)
+	return at[0]
+}
+
+fn through_workshop(a: archive.Archive, x: components.Workshop) -> components.Workshop {
+	let at = [x]
+	save.io56(a, at)
+	return at[0]
+}
+
+fn through_inventory(a: archive.Archive, x: components.Inventory) { save.io57(a, x) }
+
+fn through_advancer(a: archive.Archive, x: components.Advancer) -> components.Advancer {
+	let at = [x]
+	save.io58(a, at)
+	return at[0]
+}
+
+fn through_claim_state(a: archive.Archive, x: components.ClaimState) -> components.ClaimState {
+	let at = [x]
+	save.io59(a, at)
+	return at[0]
+}
+
+fn through_auto_train_state(a: archive.Archive, x: components.AutoTrainState) -> components.AutoTrainState {
+	let at = [x]
+	save.io60(a, at)
+	return at[0]
+}
+
+fn through_portal_state(a: archive.Archive, x: components.PortalState) -> components.PortalState {
+	let at = [x]
+	save.io61(a, at)
+	return at[0]
+}
+
+fn through_possessed(a: archive.Archive, x: components.Possessed) -> components.Possessed {
+	let at = [x]
+	save.io62(a, at)
+	return at[0]
+}
+
+fn through_needs(a: archive.Archive, x: components.Needs) -> components.Needs {
+	let at = [x]
+	save.io63(a, at)
+	return at[0]
+}
+
+fn through_summon(a: archive.Archive, x: components.Summon) -> components.Summon {
+	let at = [x]
+	save.io64(a, at)
+	return at[0]
+}
+
+fn through_guard(a: archive.Archive, x: components.Guard) -> components.Guard {
+	let at = [x]
+	save.io65(a, at)
+	return at[0]
+}
+
+fn through_capture(a: archive.Archive, x: components.Capture) -> components.Capture {
+	let at = [x]
+	save.io66(a, at)
+	return at[0]
+}
+
+fn through_group_tag(a: archive.Archive, x: components.GroupTag) -> components.GroupTag {
+	let at = [x]
+	save.io67(a, at)
+	return at[0]
+}
+
+fn through_channel(a: archive.Archive, x: components.Channel) -> components.Channel {
+	let at = [x]
+	save.io68(a, at)
+	return at[0]
+}
+
+fn through_area(a: archive.Archive, x: components.Area) { save.io69(a, x) }
+
+fn through_statuses(a: archive.Archive, x: components.Statuses) { save.io70(a, x) }
+
+fn through_ability_state(a: archive.Archive, x: components.AbilityState) { save.io71(a, x) }
+
+fn through_buffs(a: archive.Archive, x: components.Buffs) { save.io72(a, x) }
+
+fn through_squad(a: archive.Archive, x: components.Squad) -> components.Squad {
+	let at = [x]
+	save.io73(a, at)
+	return at[0]
+}
+
+fn through_transit(a: archive.Archive, x: components.Transit) -> components.Transit {
+	let at = [x]
+	save.io74(a, at)
+	return at[0]
+}
+
+fn through_hero(a: archive.Archive, x: components.Hero) { save.io75(a, x) }
+
+fn through_projectile(a: archive.Archive, x: components.Projectile) { save.io76(a, x) }
+
+fn through_garrison(a: archive.Archive, x: components.Garrison) -> components.Garrison {
+	let at = [x]
+	save.io77(a, at)
+	return at[0]
+}
+
+fn through_footprint(a: archive.Archive, x: components.Footprint) -> components.Footprint {
+	let at = [x]
+	save.io78(a, at)
+	return at[0]
+}
+
+fn through_extractor(a: archive.Archive, x: components.Extractor) -> components.Extractor {
+	let at = [x]
+	save.io79(a, at)
+	return at[0]
+}
+
+fn through_resource_stock(a: archive.Archive, x: components.ResourceStock) -> components.ResourceStock {
+	let at = [x]
+	save.io80(a, at)
+	return at[0]
+}
+
+fn through_construction(a: archive.Archive, x: components.Construction) -> components.Construction {
+	let at = [x]
+	save.io81(a, at)
+	return at[0]
+}
+
+fn through_production(a: archive.Archive, x: components.Production) { save.io82(a, x) }
+
+fn through_cargo(a: archive.Archive, x: components.Cargo) -> components.Cargo {
+	let at = [x]
+	save.io83(a, at)
+	return at[0]
+}
+
+fn through_combat(a: archive.Archive, x: components.Combat) { save.io84(a, x) }
+
+fn through_mobile(a: archive.Archive, x: components.Mobile) { save.io85(a, x) }
+
+fn through_orders(a: archive.Archive, x: components.Orders) { save.io86(a, x) }
+
+fn through_unit(a: archive.Archive, x: components.Unit) -> components.Unit {
+	let at = [x]
+	save.io87(a, at)
+	return at[0]
+}
+
+fn through_owner(a: archive.Archive, x: common_components.Owner) -> common_components.Owner {
+	let at = [x]
+	save.io88(a, at)
+	return at[0]
+}
+
+fn through_transform(a: archive.Archive, x: common_components.Transform) -> common_components.Transform {
+	let at = [x]
+	save.io89(a, at)
+	return at[0]
+}
+
+fn through_perk_state(a: archive.Archive, x: perks.PerkState) { perks_persistence.io(a, x) }
+
+fn through_pickup_state(a: archive.Archive, x: xp_pickups.PickupState) { perks_persistence.io2(a, x) }
+
+fn through_summon_state(a: archive.Archive, x: summons.SummonState) { perks_persistence.io3(a, x) }
+
+fn through_prog_unit_row(a: archive.Archive, x: progression.ProgUnitRow) { progression.io(a, x) }
+
+fn through_list_prog_unit_row(a: archive.Archive, x: [progression.ProgUnitRow]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, progression.new_prog_unit_row()) }
+		through_prog_unit_row(a, x[i])
+	}
+}
+
+fn through_summon_point_state(a: archive.Archive, x: summons.SummonPointState) { perks_persistence.io4(a, x) }
+
+fn through_map_long_summon_point_state(a: archive.Archive, x: {long: summons.SummonPointState}) {
+	if a.writing {
+		let all = keys(x)
+		sort(all)
+		archive.count(a, len(all), 1)
+		for k in all {
+			archive.wide(a, k, 8)
+			through_summon_point_state(a, x[k])
+		}
+		return
+	}
+	let n = archive.count(a, 0, 1)
+	for k in keys(x) { remove(x, k) }
+	for _ in 0..n {
+		if !a.ok { return }
+		let k = archive.wide(a, 0, 8)
+		let v = summons.new_summon_point_state()
+		through_summon_point_state(a, v)
+		if !has(x, k) { x[k] = v }
+	}
+}
+
+fn through_ally_record(a: archive.Archive, x: summons.AllyRecord) { perks_persistence.io5(a, x) }
+
+fn through_map_long_ally_record(a: archive.Archive, x: {long: summons.AllyRecord}) {
+	if a.writing {
+		let all = keys(x)
+		sort(all)
+		archive.count(a, len(all), 1)
+		for k in all {
+			archive.wide(a, k, 8)
+			through_ally_record(a, x[k])
+		}
+		return
+	}
+	let n = archive.count(a, 0, 1)
+	for k in keys(x) { remove(x, k) }
+	for _ in 0..n {
+		if !a.ok { return }
+		let k = archive.wide(a, 0, 8)
+		let v = summons.new_ally_record()
+		through_ally_record(a, v)
+		if !has(x, k) { x[k] = v }
+	}
+}
+
+fn through_player_summons(a: archive.Archive, x: summons.PlayerSummons) { perks_persistence.io6(a, x) }
+
+fn through_map_long_player_summons(a: archive.Archive, x: {long: summons.PlayerSummons}) {
+	if a.writing {
+		let all = keys(x)
+		sort(all)
+		archive.count(a, len(all), 1)
+		for k in all {
+			archive.wide(a, k, 8)
+			through_player_summons(a, x[k])
+		}
+		return
+	}
+	let n = archive.count(a, 0, 1)
+	for k in keys(x) { remove(x, k) }
+	for _ in 0..n {
+		if !a.ok { return }
+		let k = archive.wide(a, 0, 8)
+		let v = summons.new_player_summons()
+		through_player_summons(a, v)
+		if !has(x, k) { x[k] = v }
+	}
+}
+
+fn through_xp_orb(a: archive.Archive, x: xp_pickups.XpOrb) { perks_persistence.io7(a, x) }
+
+fn through_list_xp_orb(a: archive.Archive, x: [xp_pickups.XpOrb]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, xp_pickups.new_xp_orb()) }
+		through_xp_orb(a, x[i])
+	}
+}
+
+fn through_player_progress(a: archive.Archive, x: perks.PlayerProgress) { perks_persistence.io8(a, x) }
+
+fn through_map_long_player_progress(a: archive.Archive, x: {long: perks.PlayerProgress}) {
+	if a.writing {
+		let all = keys(x)
+		sort(all)
+		archive.count(a, len(all), 1)
+		for k in all {
+			archive.wide(a, k, 8)
+			through_player_progress(a, x[k])
+		}
+		return
+	}
+	let n = archive.count(a, 0, 1)
+	for k in keys(x) { remove(x, k) }
+	for _ in 0..n {
+		if !a.ok { return }
+		let k = archive.wide(a, 0, 8)
+		let v = perks.new_player_progress()
+		through_player_progress(a, v)
+		if !has(x, k) { x[k] = v }
+	}
+}
+
+fn through_battle_deck(a: archive.Archive, x: battle_deck.BattleDeck) { perks_persistence.io9(a, x) }
+
+fn through_offer(a: archive.Archive, x: perks.Offer) { perks_persistence.io10(a, x) }
+
+fn through_mod_occurrence(a: archive.Archive, x: perks.ModOccurrence) { perks_persistence.io11(a, x) }
+
+fn through_list_mod_occurrence(a: archive.Archive, x: [perks.ModOccurrence]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, perks.new_mod_occurrence()) }
+		through_mod_occurrence(a, x[i])
+	}
+}
+
+fn through_map_int_unsigned_int(a: archive.Archive, x: {int: long}) {
+	if a.writing {
+		let all = keys(x)
+		sort(all)
+		archive.count(a, len(all), 1)
+		for k in all {
+			archive.signed(a, k, 4)
+			x[k] = archive.half(a, x[k])
+		}
+		return
+	}
+	let n = archive.count(a, 0, 1)
+	for k in keys(x) { remove(x, k) }
+	for _ in 0..n {
+		if !a.ok { return }
+		let k = archive.signed(a, 0, 4)
+		let v = 0
+		let read = archive.half(a, v)
+		if !has(x, k) { x[k] = read }
+	}
+}
+
+fn through_offer_item(a: archive.Archive, x: perks.OfferItem) { perks_persistence.io12(a, x) }
+
+fn through_list_offer_item(a: archive.Archive, x: [perks.OfferItem]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, perks.new_offer_item()) }
+		through_offer_item(a, x[i])
+	}
+}
+
+fn through_deck_slot(a: archive.Archive, x: battle_deck.DeckSlot) { perks_persistence.io13(a, x) }
+
+fn through_list_deck_slot(a: archive.Archive, x: [battle_deck.DeckSlot]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, battle_deck.new_deck_slot()) }
+		through_deck_slot(a, x[i])
+	}
+}
+
+fn through_send_group(a: archive.Archive, x: routes.SendGroup) { routes.io(a, x) }
+
+fn through_list_send_group(a: archive.Archive, x: [routes.SendGroup]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, routes.new_send_group()) }
+		through_send_group(a, x[i])
+	}
+}
+
+fn through_route_walk(a: archive.Archive, x: routes.RouteWalk) { routes.io2(a, x) }
+
+fn through_map_u64_route_walk(a: archive.Archive, x: {u64: routes.RouteWalk}) {
+	if a.writing {
+		let all = keys(x)
+		sort(all)
+		archive.count(a, len(all), 1)
+		for k in all {
+			archive.unsigned(a, k)
+			through_route_walk(a, x[k])
+		}
+		return
+	}
+	let n = archive.count(a, 0, 1)
+	for k in keys(x) { remove(x, k) }
+	for _ in 0..n {
+		if !a.ok { return }
+		let k = archive.unsigned(a, 0)
+		let v = routes.new_route_walk()
+		through_route_walk(a, v)
+		if !has(x, k) { x[k] = v }
+	}
+}
+
+fn through_mode_point(a: archive.Archive, x: modes_data.ModePoint) { modes.io(a, x) }
+
+fn through_list_mode_point(a: archive.Archive, x: [modes_data.ModePoint]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, modes_data.new_mode_point()) }
+		through_mode_point(a, x[i])
+	}
+}
+
+fn through_zone_state(a: archive.Archive, x: modes_data.ZoneState) { modes.io2(a, x) }
+
+fn through_list_zone_state(a: archive.Archive, x: [modes_data.ZoneState]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, modes_data.new_zone_state()) }
+		through_zone_state(a, x[i])
+	}
+}
+
+fn through_list_list_short(a: archive.Archive, x: [[i16]]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, []) }
+		through_list_short(a, x[i])
+	}
+}
+
+fn through_list_list_num(a: archive.Archive, x: [[num.Num]]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, []) }
+		through_list_num(a, x[i])
+	}
+}
+
+fn through_list_list_unsigned_int(a: archive.Archive, x: [[u32]]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, []) }
+		through_list_unsigned_int(a, x[i])
+	}
+}
+
+fn through_list_list_long(a: archive.Archive, x: [[long]]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, []) }
+		through_list_long(a, x[i])
+	}
+}
+
+fn through_list_signed_char(a: archive.Archive, x: [i8]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, 0) }
+		x[i] = archive.signed(a, x[i], 1)
+	}
+}
+
+fn through_traffic_car(a: archive.Archive, x: traffic.TrafficCar) { traffic.io(a, x) }
+
+fn through_list_traffic_car(a: archive.Archive, x: [traffic.TrafficCar]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, traffic.new_traffic_car()) }
+		through_traffic_car(a, x[i])
+	}
+}
+
+fn through_traffic_person(a: archive.Archive, x: traffic.TrafficPerson) { traffic.io2(a, x) }
+
+fn through_list_traffic_person(a: archive.Archive, x: [traffic.TrafficPerson]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, traffic.new_traffic_person()) }
+		through_traffic_person(a, x[i])
+	}
+}
+
+fn through_traffic_light_prop(a: archive.Archive, x: traffic.TrafficLightProp) { traffic.io3(a, x) }
+
+fn through_list_traffic_light_prop(a: archive.Archive, x: [traffic.TrafficLightProp]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, traffic.new_traffic_light_prop()) }
+		through_traffic_light_prop(a, x[i])
+	}
+}
+
+fn through_traffic_incident(a: archive.Archive, x: traffic.TrafficIncident) { traffic.io4(a, x) }
+
+fn through_list_traffic_incident(a: archive.Archive, x: [traffic.TrafficIncident]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, traffic.new_traffic_incident()) }
+		through_traffic_incident(a, x[i])
+	}
+}
+
+fn through_traffic_patient(a: archive.Archive, x: traffic.TrafficPatient) { traffic.io5(a, x) }
+
+fn through_list_traffic_patient(a: archive.Archive, x: [traffic.TrafficPatient]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, traffic.new_traffic_patient()) }
+		through_traffic_patient(a, x[i])
+	}
+}
+
+fn through_traffic_event(a: archive.Archive, x: traffic.TrafficEvent) { traffic.io6(a, x) }
+
+fn through_list_traffic_event(a: archive.Archive, x: [traffic.TrafficEvent]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, traffic.new_traffic_event()) }
+		through_traffic_event(a, x[i])
+	}
+}
+
+fn through_traffic_blow(a: archive.Archive, x: traffic.TrafficBlow) { traffic.io7(a, x) }
+
+fn through_list_traffic_blow(a: archive.Archive, x: [traffic.TrafficBlow]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, traffic.new_traffic_blow()) }
+		through_traffic_blow(a, x[i])
+	}
+}
+
+fn through_traffic_citizen(a: archive.Archive, x: traffic.TrafficCitizen) { traffic.io8(a, x) }
+
+fn through_list_traffic_citizen(a: archive.Archive, x: [traffic.TrafficCitizen]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, traffic.new_traffic_citizen()) }
+		through_traffic_citizen(a, x[i])
+	}
+}
+
+fn through_race_state_of_map(a: archive.Archive, x: vehicle_race.RaceState) { persistence.io_race(a, x) }
+
+fn through_race_session_state(a: archive.Archive, x: race_session.RaceSessionState) { vehicle_persistence.io(a, x) }
+
+fn through_race_state(a: archive.Archive, x: race_course.RaceState) { persistence.io_course(a, x) }
+
+fn through_race_bot_state(a: archive.Archive, x: race_bot.RaceBotState) { vehicle_persistence.io2(a, x) }
+
+fn through_map_long_race_bot_state(a: archive.Archive, x: {long: race_bot.RaceBotState}) {
+	if a.writing {
+		let all = keys(x)
+		sort(all)
+		archive.count(a, len(all), 1)
+		for k in all {
+			archive.wide(a, k, 8)
+			through_race_bot_state(a, x[k])
+		}
+		return
+	}
+	let n = archive.count(a, 0, 1)
+	for k in keys(x) { remove(x, k) }
+	for _ in 0..n {
+		if !a.ok { return }
+		let k = archive.wide(a, 0, 8)
+		let v = race_bot.new_race_bot_state()
+		through_race_bot_state(a, v)
+		if !has(x, k) { x[k] = v }
+	}
+}
+
+fn through_race_standing(a: archive.Archive, x: race_course.RaceStanding) { vehicle_persistence.io3(a, x) }
+
+fn through_list_race_standing(a: archive.Archive, x: [race_course.RaceStanding]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, race_course.new_race_standing()) }
+		through_race_standing(a, x[i])
+	}
+}
+
+fn through_race_grid_slot(a: archive.Archive, x: race_course.RaceGridSlot) { vehicle_persistence.io4(a, x) }
+
+fn through_list_race_grid_slot(a: archive.Archive, x: [race_course.RaceGridSlot]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, race_course.new_race_grid_slot()) }
+		through_race_grid_slot(a, x[i])
+	}
+}
+
+fn through_env_auto(a: archive.Archive, x: environment.EnvAuto) { environment.io(a, x) }
+
+fn through_list_env_auto(a: archive.Archive, x: [environment.EnvAuto]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, environment.new_env_auto()) }
+		through_env_auto(a, x[i])
+	}
+}
+
+fn through_list_u64(a: archive.Archive, x: [u64]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, 0) }
+		x[i] = archive.unsigned(a, x[i])
+	}
+}
+
+fn through_traffic_waypoint(a: archive.Archive, x: traffic.TrafficWaypoint) { traffic.io9(a, x) }
+
+fn through_list_traffic_waypoint(a: archive.Archive, x: [traffic.TrafficWaypoint]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, traffic.new_traffic_waypoint()) }
+		through_traffic_waypoint(a, x[i])
+	}
+}
+
+fn through_entry_2(a: archive.Archive, x: components.Entry) { save.io91(a, x) }
+
+fn through_list_entry_2(a: archive.Archive, x: [components.Entry]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, components.new_entry()) }
+		through_entry_2(a, x[i])
+	}
+}
+
+fn through_type_mods(a: archive.Archive, x: stats.TypeMods) { save.io92(a, x) }
+
+fn through_list_type_mods(a: archive.Archive, x: [stats.TypeMods]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, stats.new_type_mods()) }
+		through_type_mods(a, x[i])
+	}
+}
+
+fn through_status_inst(a: archive.Archive, x: components.StatusInst) { save.io93(a, x) }
+
+fn through_list_status_inst(a: archive.Archive, x: [components.StatusInst]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, components.new_status_inst()) }
+		through_status_inst(a, x[i])
+	}
+}
+
+fn through_dead_hero(a: archive.Archive, x: game_state.DeadHero) { save.io94(a, x) }
+
+fn through_list_dead_hero(a: archive.Archive, x: [game_state.DeadHero]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, game_state.new_dead_hero()) }
+		through_dead_hero(a, x[i])
+	}
+}
+
+fn through_list_num_fixed(a: archive.Archive, x: [num.Num]) {
+	for i in 0..len(x) { x[i] = archive.number(a, x[i]) }
+}
+
+fn through_list_v3_fixed(a: archive.Archive, x: [vec.V3]) {
+	for i in 0..len(x) { x[i] = archive.point(a, x[i]) }
+}
+
+fn through_list_int_fixed(a: archive.Archive, x: [int]) {
+	for i in 0..len(x) { x[i] = archive.signed(a, x[i], 4) }
+}
+
+fn through_list_uint32_t_fixed(a: archive.Archive, x: [u32]) {
+	for i in 0..len(x) { x[i] = archive.half(a, x[i]) }
+}
+
+fn through_list_uint8_t_fixed(a: archive.Archive, x: [u8]) {
+	for i in 0..len(x) { x[i] = archive.small(a, x[i], 1) }
+}
+
+fn through_buff(a: archive.Archive, x: components.Buff) { save.io95(a, x) }
+
+fn through_list_buff(a: archive.Archive, x: [components.Buff]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, components.new_buff()) }
+		through_buff(a, x[i])
+	}
+}
+
+fn through_state(a: archive.Archive, x: projectile_program.State) { persistence.io_flight(a, x) }
+
+fn through_prod_item(a: archive.Archive, x: components.ProdItem) { save.io96(a, x) }
+
+fn through_list_prod_item(a: archive.Archive, x: [components.ProdItem]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, components.new_prod_item()) }
+		through_prod_item(a, x[i])
+	}
+}
+
+fn through_order(a: archive.Archive, x: components.Order) { save.io97(a, x) }
+
+fn through_list_order(a: archive.Archive, x: [components.Order]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, components.new_order()) }
+		through_order(a, x[i])
+	}
+}
+
+fn through_mode_rect(a: archive.Archive, x: modes_data.ModeRect) { modes.io3(a, x) }
+
+fn through_moving(a: archive.Archive, x: environment.Moving) { environment.io2(a, x) }
+
+fn through_list_moving(a: archive.Archive, x: [environment.Moving]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, environment.new_moving()) }
+		through_moving(a, x[i])
+	}
+}
+
+fn through_pair_int_unsigned_int(a: archive.Archive, x: pairs.Pair[int, long]) {
+	x.a = archive.signed(a, x.a, 4)
+	x.b = archive.half(a, x.b)
+}
+
+fn through_list_pair_int_unsigned_int(a: archive.Archive, x: [pairs.Pair[int, long]]) {
+	let n = archive.count(a, len(x), 1)
+	if !a.writing { while len(x)>0 { pop(x) } }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(x, pairs.Pair { a: 0, b: 0 }) }
+		through_pair_int_unsigned_int(a, x[i])
+	}
+}

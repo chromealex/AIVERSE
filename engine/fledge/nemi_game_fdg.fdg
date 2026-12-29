@@ -49,10 +49,10 @@ fn _taken(at: ptr, n: long) -> [long] {
 	return out
 }
 
-// `standard`: which of the standard functions of a script are the engine's own rules, a bit each. `host` answers for the scripts and native modules.
+// `standard`: which of the standard functions of a script are the engine's own rules, a bit each. Bit 30 of `hooks`: the game has scripts of its own. `host` answers for the scripts and native modules.
 @export(nemi_game_fdg_match) fn match_of(hooks, standard, modules: int, host: fn(int, ptr, long) -> long) -> fn(int, long, ptr, long) -> long {
 	let m = Match { g: game.new_game(), out: [], names: [] }
-	m.g.core.script = script.new_engine(hooks, standard, true, host)
+	m.g.core.script = script.new_engine(hooks&0x3FFFFFFF, standard, hooks>>30&1!=0, host)
 	m.g.core.native.hooks = modules
 	return (what, a, at, n) => _operate(m, what, a, at, n)
 }

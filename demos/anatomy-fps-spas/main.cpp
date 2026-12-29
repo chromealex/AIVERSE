@@ -388,7 +388,7 @@ private:
     float playerYaw_ = 3.14159265f, playerPitch_ = -0.04f, walkSpeedRatio_ = 0.0f, footstepTimer_ = 0.0f;
     double elapsedSec_ = 0.0;
     bool initOk_ = false, menuRectValid_ = false, anyPopupOpen_ = false;
-    ImVec2 menuRectMin_{0.0f, 0.0f}, menuRectMax_{0.0f, 0.0f};
+    render::FlatDraw::Size menuRectMin_, menuRectMax_;
     std::string initError_;
 };
 
