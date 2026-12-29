@@ -79,17 +79,17 @@ template<class Check> void functionalAssetContracts(Check check){
     check(!fledge::editGraph(graph,"replaceFunctionalProperties",Json::parse(R"({"node":"missing","value":{}})"),error)&&graph==committed);
     check(!edited(graph,"replaceFunctionalProperties","value",Json::array(),error)&&graph==committed);
     // Preserve independent gas/particle graph topology and metadata.
-    Json other=Json::parse(R"({"version":2,"parameters":{},"nodes":[{"id":"functional","type":"Spawn","properties":{"burst":16}},{"id":"out","type":"SpriteOutput","properties":{"texture":"builtin:soft"}}],"links":[{"from":"functional","to":"out"}],"outputs":["out"],"metadata":{"name":"keep"}})");
+    Json other=Json::parse(R"({"version":2,"parameters":{},"nodes":[{"id":"functional","type":"Spawn","properties":{"burst":16}},{"id":"first","type":"Initialize","properties":{}},{"id":"out","type":"SpriteOutput","properties":{"texture":"builtin:soft"}}],"links":[{"from":"functional","to":"first"},{"from":"first","to":"out"}],"outputs":["out"],"metadata":{"name":"keep"}})");
     const auto originalOther=other;
-    check(edited(other,"addFunctional","asset",doc,error)&&other["nodes"].size()==3&&other["outputs"].size()==2);
-    check(other["nodes"][size_t(2)].getStr("id")=="functional_2");
+    check(edited(other,"addFunctional","asset",doc,error)&&other["nodes"].size()==4&&other["outputs"].size()==2);
+    check(other["nodes"][size_t(3)].getStr("id")=="functional_2");
     Json rest;SceneFunctionalAsset mixed;
     check(fieldOf(other,Json::object(),mixed,&rest)&&rest==originalOther);
     const auto replaced=[&](const Json& value){
         Json args=Json::object();args.set("node",Json::string("functional_2"));args.set("value",value);
         return fledge::editGraph(other,"replaceFunctionalProperties",args,error);
     };
-    auto mixedProps=other["nodes"][size_t(2)]["properties"];
+    auto mixedProps=other["nodes"][size_t(3)]["properties"];
     mixedProps.find("asset")->set("level",Json::numberText("1.5"));
     check(replaced(mixedProps));
     check(fieldOf(other,Json::object(),mixed,&rest)&&rest==originalOther&&mixed.level==1.5f);
@@ -101,7 +101,7 @@ template<class Check> void functionalAssetContracts(Check check){
     check(!fieldOf(duplicate,Json::object(),mixed,&rest)&&rest==goodRest);
     auto missing=other;missing.find("outputs")->eraseAt(1);
     check(!fieldOf(missing,Json::object(),mixed,&rest)&&rest==goodRest);
-    auto multiple=other;auto extra=other["nodes"][size_t(2)];extra.set("id",Json::string("extra"));multiple.find("nodes")->push(extra);multiple.find("outputs")->push(Json::string("extra"));
+    auto multiple=other;auto extra=other["nodes"][size_t(3)];extra.set("id",Json::string("extra"));multiple.find("nodes")->push(extra);multiple.find("outputs")->push(Json::string("extra"));
     check(!fieldOf(multiple,Json::object(),mixed,&rest)&&rest==goodRest);
     mixedProps.find("asset")->set("level",Json::numberText("4"));
     check(!replaced(mixedProps)&&other==mixedGood);
