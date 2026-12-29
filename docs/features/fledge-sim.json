@@ -3,6 +3,12 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/gather_creativity.fdg",
+    "tests/fledge/modules/gather_creativity_test.fdg",
+    "docs/agent-handoffs/fledge-sim-gather-creativity.md",
+    "engine/fledge/game/gather_evolution.fdg",
+    "tests/fledge/modules/gather_evolution_test.fdg",
+    "docs/agent-handoffs/fledge-sim-gather-evolution.md",
     "tests/fledge/modules/project_snapshot_test.fdg",
     "docs/agent-handoffs/fledge-sim-project-snapshots.md",
     "engine/fledge/game/headless_replay.fdg",

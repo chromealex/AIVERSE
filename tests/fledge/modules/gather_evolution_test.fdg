@@ -1,0 +1,144 @@
+use archive as ar
+use ecs_world as world
+use game/archive
+use game/components as unit
+use game/gather_evolution as trials
+use game/gather_module as gather
+use game/match_run as run
+use game/num
+use game/persistent_ecs as kept
+use game/pools
+use mind_turns as turns
+
+fn _fixture() -> trials.Evolution! {
+	let m = run.new_run(29,20,0,true,run.Role.Offline)
+	let w = m.g.world
+	let t = turns.new_turns(w)
+	let limits = turns.usual()
+	limits[2+turns.EVOLUTION] = 4096
+	assert turns.share(t,limits)
+	let base = world.create(w.entities)
+	world.put(t.thinkers,base,turns.MindThinker { revision:0,channels:long(1)<<turns.EVOLUTION,seen:turns.NEVER })
+	let actors: [pools.Entity] = []
+	let progress: world.Pool[gather.Progress] = world.member(w)
+	for i in 0..3 {
+		let actor = world.create(w.entities)
+		let who = pools.of_world(actor)
+		push(actors,who)
+		world.put(progress,actor,gather.initial())
+		pools.put(m.g.cargo,who,unit.new_cargo())
+		pools.put(m.g.orders,who,unit.new_orders())
+	}
+	let facts = trials.Facts { worker:who=>true,member:who=>true,may_work:who=>true,depot:()=>true,board:()=>true }
+	return trials.install(m,t,base,actors,progress,facts)?
+}
+
+test "CommunityEvolution native records have no padding and reject invalid masks and trials" {
+	let a = ar.writer()
+	trials.population_part(a,trials.initial())
+	assert a.ok&&len(a.data)==161
+	assert a.data[0]==1&&a.data[2]==2&&a.data[4]==244&&a.data[5]==1&&a.data[8]==3
+	assert a.data[12]==84&&a.data[19]==67&&a.data[61]==3
+	assert a.data[65]==1&&a.data[97]==2&&a.data[129]==3
+	assert a.data[113]==232&&a.data[114]==3&&a.data[115]==24&&a.data[116]==252
+	let encoded = ar.reader(a.data)
+	let p = trials.population_part(encoded,trials.initial())
+	assert encoded.ok&&ar.left(encoded)==0&&p.genes[18]==1000&&p.genes[34]==-1000
+	a.data[61] = 33
+	let bad = ar.reader(a.data)
+	trials.population_part(bad,trials.initial())
+	assert !bad.ok
+	let e = _fixture()?
+	let trial = ar.writer()
+	trials.trial_part(trial,e.trials.data[0])
+	assert trial.ok&&len(trial.data)==29
+	trial.data[28] = 1
+	let broken = ar.reader(trial.data)
+	trials.trial_part(broken,e.trials.data[0])
+	assert !broken.ok
+	let history = ar.reader([0,0,0,0,8])
+	trials.history_part(history,e.histories.data[0])
+	assert !history.ok
+}
+
+test "the depot evolves once after three different scored trips per worker" {
+	let e = _fixture()?
+	let g = e.m.g
+	for i in 0..3 {
+		trials.begin(e,i)
+		assert !trials.active(e,e.actors[i])
+	}
+	for round in 0..3 {
+		g.tick += 1
+		for i in 0..3 {
+			e.progress.data[i].delivered = round+1
+			trials.begin(e,i)
+			assert e.trials.data[i].genome==(i+round)%3+1
+			assert e.trials.data[i].assignment==u64((g.tick+1)*256+i)
+			e.progress.data[i].in_flight = true
+		}
+		assert trials.validate(e)==""
+		if round==0 {
+			assert trials.utility(e,e.actors[0],1)==0
+			assert trials.utility(e,e.actors[1],1)==200&&trials.utility(e,e.actors[1],2)==-200
+			assert trials.utility(e,e.actors[2],1)==-200&&trials.utility(e,e.actors[2],2)==200
+			assert trials.utility(e,e.actors[2],3)==0
+			let saved = archive.writer()
+			assert kept.through(e.m.parts,saved,none)==""
+			trials.cancel(e,e.actors[0])
+			assert !trials.active(e,e.actors[0])
+			assert kept.through(e.m.parts,archive.reader(saved.data),none)==""
+			assert trials.active(e,e.actors[0])
+		}
+		g.tick += 30
+		for i in 0..3 {
+			assert trials.finish(e,i,true,true)
+			e.progress.data[i].in_flight = false
+		}
+		assert trials.validate(e)==""
+	}
+	for i in 0..3 {
+		assert e.histories.data[i].completed==7
+		assert e.populations.data[0].sums[i*4+3]==2910
+	}
+	trials.sample(e)
+	trials.advance(e)
+	assert e.populations.data[0].mid[10]==0
+	turns.give(e.t,g.tick)
+	trials.advance(e)
+	let next = e.populations.data[0]
+	assert next.mid[10]==1&&next.big[3]==10&&next.before[1]==970&&next.before[2]==970
+	assert trials.validate(e)==""
+	g.tick++
+	e.progress.data[0].delivered = 4
+	trials.begin(e,0)
+	assert !trials.active(e,e.actors[0])
+	e.progress.data[0].delivered = 5
+	trials.begin(e,0)
+	assert e.trials.data[0].genome==2&&e.histories.data[0].completed==0&&e.histories.data[0].generation==1
+}
+
+test "refused assignments earn nothing and deposits and failures require owner evidence" {
+	let e = _fixture()?
+	let who = e.actors[0]
+	let g = e.m.g
+	e.progress.data[0].delivered = 1
+	trials.begin(e,0)
+	trials.cancel(e,who)
+	trials.begin(e,0)
+	assert !trials.active(e,who)&&e.populations.data[0].big[3]==0
+	g.tick++
+	trials.begin(e,0)
+	assert trials.validate(e)=="Community strategy trial invalid"
+	e.progress.data[0].in_flight = true
+	g.tick++
+	assert !trials.finish(e,0,false,true)
+	g.cargo.data[pools.row(g.cargo,who)].amount = num.one()
+	assert !trials.finish(e,0,false,false)
+	g.cargo.data[pools.row(g.cargo,who)].amount = num.zero()
+	assert trials.finish(e,0,false,false)
+	assert e.populations.data[0].sums[3]==-1000&&e.histories.data[0].completed==1
+	assert trials.validate(e)==""
+	e.histories.data[0].completed = 0
+	assert trials.validate(e)=="Community strategy allocation invalid"
+}

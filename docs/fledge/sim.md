@@ -4,6 +4,8 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Gather Lab creative plans](../agent-handoffs/fledge-sim-gather-creativity.md) | `game/gather_creativity.fdg` over `plans.fdg` | `CommunityCreativity.h` and the plan history in `BehaviorCreativityEcs.h`, pending the host switch |
+| [Gather Lab worker trials](../agent-handoffs/fledge-sim-gather-evolution.md) | `game/gather_evolution.fdg` over `strategies.fdg` | `CommunityEvolution.h` and the trial and population archives of `BehaviorEvolutionEcs.h`, pending the host switch |
 | [HeroDuel ECS and rollback](../agent-handoffs/fledge-sim-battle-duel.md) | `game/battle_duel.fdg` over `hero_duel.fdg` | `apps/battle/HeroDuel.h` and HeroDuelGame of `BattleLoad.cpp`, pending the battle host switch |
 | Heat and phases of matter | `heat.fdg` | `HeatField.cpp`, `HeatKernels.inl` |
 | Soft ground: tracks, slopes, falls of snow | `soft_ground.fdg` | `SoftGround.cpp`, `GroundKernels.inl` |
