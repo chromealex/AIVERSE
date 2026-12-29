@@ -121,6 +121,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Whose turn it is to work in a tick | `entity_turns.fdg` | `nemilib/world/WorldProcessEntityBudget.h` |
 | Lamps and tyre marks of cars | `car_lights.fdg` | `nemilib/mechanics/vehicle-fx/` |
 | Places of things that are free, the best first | `smart_places.fdg` | `nemilib/BehaviorSmartObjects.h` |
+| A whole fight of a scripted hero with a boss | `boss_fight.fdg` | `nemilib/mechanics/EncounterScenario.h` |
 
 What is left of these files holds the memory of a field and calls the functions. Their `io` layouts did not change, so saved
 games open.
@@ -164,6 +165,7 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Perks: stat of 12 perks, open an offer, select | 0.14 us, 3.1 us, 0.14 us | 0.13 us, 4.0 us, 0.36 us |
 | A summon, the view of a banner, one tick of 200 orbs | 0.42 us, 0.07 us, 2.1 us | 0.80 us, 0.14 us, 2.9 us: the way from C++ |
 | 60 ticks of statuses, of a boss schedule, 120 ticks of a boss, 60 ticks of a mob, with the checks of a random test | 22 us, 23 us, 48 us, 50 us | 32 us, 46 us, 70 us, 51 us: the way from C++ |
+| A tick of a whole fight with a boss | 9.0 us | 4.7 us |
 | 40 ticks of a building that breaks, with the checks of a random test | 657 us | 261 us |
 | 60 ticks of wounds, 120 of trains, with the checks of a random test | 133 us, 56 us | 176 us, 66 us: the way from C++ |
 | Damage, seats, grip of a vehicle, a random test of each | 30 us, 26 us, 12 us | 50 us, 36 us, 15 us: the way from C++ |
