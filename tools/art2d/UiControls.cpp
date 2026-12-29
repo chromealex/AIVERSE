@@ -24,7 +24,7 @@ int integer(const Json& q,const string& key,int fallback,int lo,int hi) {
 Color blend(Color a,Color b,float t) {
     return {std::lerp(a.r,b.r,t),std::lerp(a.g,b.g,t),std::lerp(a.b,b.b,t)};
 }
-const Color white{1,1,1}, black{.018f,.024f,.052f};
+const Color white{1,1,1};
 constexpr std::array states={"normal","hover","pressed","disabled"};
 
 struct Options {
