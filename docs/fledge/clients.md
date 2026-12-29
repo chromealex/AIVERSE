@@ -829,3 +829,16 @@ Check seam-spanning vertical patches against the native planet fixture.
 mode. `surface_cell` and `surface_patch` expose the same radial section
 geometry without changing terrain. The planetary checks and the flat
 map save/rollback test passed in both numeric modes.
+
+### Planetary CROWD reservations
+
+Share map hydration with ordinary CROWD, register the three planetary
+schemas and request movement through GameCore orders. Check reservation
+across a face seam, body isolation, terrain passability, optional PHYSIS
+support and bounded retries. Leave existing orders and movement intact.
+
+`process_crowd_surface.install` adds `crowd.surface_slots` with the
+agent, slot and preference archives. Position and movement stay with
+GameCore. The optional support check samples PHYSIS and the terrain
+normal at both endpoints. Three planetary and five flat checks passed
+in fixed and float modes.

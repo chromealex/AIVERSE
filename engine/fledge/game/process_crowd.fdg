@@ -17,6 +17,7 @@ use world_saves as saves
 // A route owns immutable X,Z pairs. Its offset is zero outside a batched step.
 struct Route { points:[long], revision:u32, state:ways.CrowdRoute }
 struct Runtime {
+	with_routes: bool
 	agents: world.Pool[crowd.CrowdAgent]
 	slots: world.Pool[crowd.CrowdSlot]
 	wishes: world.Pool[crowd.CrowdWish]
@@ -73,7 +74,7 @@ fn _route(a: ar.Archive, v: Route) -> Route {
 
 fn assign_route(p: Runtime, agent: pools.Entity, points: [long], revision,radius: long) -> bool {
 	let e = pools.in_world(agent)
-	if !world.has(p.agents,e)||!processes.within(revision,4294967295)||len(points)==0||len(points)%2!=0 { return false }
+	if !p.with_routes||!world.has(p.agents,e)||!processes.within(revision,4294967295)||len(points)==0||len(points)%2!=0 { return false }
 	let state = ways.CrowdRoute { radius,first:0,many:len(points)/2,cursor:0,tick:4294967295,goes:true }
 	if !ways.sound(state,points) { return false }
 	world.put(p.routes,e,Route { points:copy(points),revision,state })
@@ -133,13 +134,13 @@ fn _option(p: Runtime, x: doc.Item, key: str) -> ecs.Entity! {
 }
 
 // process_map.prepare validates limits and resolves the document references.
-fn install(r: run.Run, items: [doc.Item]) -> Runtime! {
+fn bind(r: run.Run, items: [doc.Item], with_routes: bool) -> Runtime! {
 	let ids = registry.component_ids(r.parts)
 	for id in ["crowd.route","crowd.agent","crowd.slot","crowd.preference"] {
 		if contains(ids,id) { fail("CROWD already installed") }
 	}
 	let w = r.g.world
-	let p = Runtime { agents:world.member(w),slots:world.member(w),wishes:world.member(w),routes:world.member(w) }
+	let p = Runtime { with_routes,agents:world.member(w),slots:world.member(w),wishes:world.member(w),routes:with_routes ? world.member(w) : world.pool() }
 	let nobody = ecs.nobody()
 	for x in items {
 		if x.kind!="CrowdAgent"&&x.kind!="CrowdSlot" { continue }
@@ -169,9 +170,11 @@ fn install(r: run.Run, items: [doc.Item]) -> Runtime! {
 		let fourth = _option(p,x,"slot3")?
 		world.put(p.wishes,e,crowd.CrowdWish { agent,first,second,third,fourth,on })
 	}
-	parts.save_pool(r.g,r.parts,"crowd.route",p.routes,Route {
-		points:[],revision:0,state:ways.CrowdRoute { radius:20,first:0,many:0,cursor:0,tick:4294967295,goes:false }
-	},_route)
+	if with_routes {
+		parts.save_pool(r.g,r.parts,"crowd.route",p.routes,Route {
+			points:[],revision:0,state:ways.CrowdRoute { radius:20,first:0,many:0,cursor:0,tick:4294967295,goes:false }
+		},_route)
+	}
 	parts.save_pool(r.g,r.parts,"crowd.agent",p.agents,crowd.CrowdAgent {
 		x:0,z:0,goal_x:0,goal_z:0,radius:20,speed:20,allocated:nobody,on:true,tick:4294967295
 	},_agent)
@@ -179,6 +182,11 @@ fn install(r: run.Run, items: [doc.Item]) -> Runtime! {
 	parts.save_pool(r.g,r.parts,"crowd.preference",p.wishes,crowd.CrowdWish {
 		agent:nobody,first:nobody,second:nobody,third:nobody,fourth:nobody,on:true
 	},_wish)
+	return p
+}
+
+fn install(r: run.Run, items: [doc.Item]) -> Runtime! {
+	let p = bind(r,items,true)?
 	run.add(r,"crowd.nav_routes",false,g=>_routes(p,g.tick))
 	run.add(r,"crowd.avoidance",false,g=>_avoid(p,g.tick))
 	return p
