@@ -310,7 +310,7 @@ não código. A engine os desenha pelo seu RHI (GL/Metal); as fontes passam pelo
   (`@media (orientation: portrait)`) está no tema da engine; no PC, confira com `--size 540x960`.
 - Os textos dos documentos são escritos como chaves `@menu.play`: a tradução vem de `engine/assets/lang` (e do `lang/` do jogo)
   ao carregar o documento; trocar o idioma no menu recarrega os documentos.
-- Teclado na tela (`engine/ui/UiKeyboard.*`): feito em RmlUi, abre quando um campo de entrada recebe foco em dispositivos de
+- Teclado na tela (`engine/fledge/ui_keyboard.fdg`): feito em RmlUi, abre quando um campo de entrada recebe foco em dispositivos de
   toque (no PC — `NEMI_OSK=1`). Os layouts (en, ru, símbolos; Shift, Caps com toque duplo, troca de idioma) ficam em
   `keyboard.json`, e a aparência em `keyboard.rml` / `keyboard.rcss`; um jogo substitui qualquer um desses arquivos no seu
   `ui/`. Se o cursor estiver na parte de baixo da tela, o teclado vai para cima.

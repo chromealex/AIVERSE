@@ -1,0 +1,278 @@
+// First values of the grid fields of a game on the open map, for the operations of field_ops.fdg and the brush of a person.
+//
+// GPU-TWIN: exempt — once for a call of a person or an agent.
+use field_start
+use game/num
+use game_data as data
+use json_tree
+use loaded_rules
+use map_edits
+use map_fields
+use ops
+use rules_data
+use rules_doc
+use workspace as space
+
+const _LEAST = -2147483648
+const _MOST = 2147483647
+
+struct _Field {
+	def: rules_data.GridFieldDef[num.Num]
+	wide, high, layers: int
+	values: [int]
+}
+
+struct _Fields {
+	b: rules_doc.Book[num.Num]
+	defs: [rules_data.GridFieldDef[num.Num]]
+}
+
+// Only what the map says of these fields.
+fn _fields(w: space.Workspace) -> _Fields! {
+	let own = data.member(w.map.doc.map.extra, "gridFields")
+	let map_ = data.new_object()
+	if own.kind==data.OBJECT { data.put(map_, "gridFields", own) }
+	let b = loaded_rules.opened(map_)?
+	return _Fields { b, defs: loaded_rules.fields_of(b, space.facts(w))? }
+}
+
+fn _layers(w: space.Workspace, d: rules_data.GridFieldDef[num.Num]) -> int = d.per_player ? len(w.map.doc.map.players)+1 : 1
+
+fn _field(w: space.Workspace, all: _Fields, d: rules_data.GridFieldDef[num.Num]) -> _Field! {
+	let m = w.map.doc.map
+	let layers = _layers(w, d)
+	let of = field_start.Start { id: d.id, fixed: d.fixed, resolution: d.resolution, usual: d.def, least: d.min, most: d.max, layers }
+	return _Field {
+		def: d, wide: (m.w+d.resolution-1)/d.resolution, high: (m.h+d.resolution-1)/d.resolution, layers,
+		values: field_start.values(all.b, of, d.initial, m.w, m.h)?
+	}
+}
+
+fn _named(all: _Fields, id: str) -> rules_data.GridFieldDef[num.Num]! {
+	for d in all.defs { if d.id==id { return d } }
+	fail("unknown field '"+id+"' (field_list)")
+}
+
+// ---- numbers as people see them
+
+fn _digits(text: str) -> data.Node = data.Node { kind: data.NUMBER, text, names: [], items: [] }
+
+fn _shown(d: rules_data.GridFieldDef[num.Num], x: int) -> data.Node = d.fixed ? _digits(json_tree.places(f64(x)/65536.0, 4)) : data.number_of(x)
+
+fn _exact(d: rules_data.GridFieldDef[num.Num], x: int) -> data.Node = d.fixed ? _digits(str(f64(x)/65536.0)) : data.number_of(x)
+
+fn _raw(d: rules_data.GridFieldDef[num.Num], x: f64) -> int {
+	let steps = d.fixed ? floor(x*65536.0+0.5) : floor(x)
+	return int(min(max(steps, f64(d.min)), f64(d.max)))
+}
+
+fn _size(f: _Field) -> data.Node {
+	let out = data.new_list()
+	for n in [f.wide, f.high] { push(out.items, data.number_of(n)) }
+	return out
+}
+
+// ---- answers
+
+fn _kernel(k: rules_data.FieldKernelKind) -> str {
+	return match k {
+		Decay => "decay"
+		Diffuse => "diffuse"
+		Spread => "spread"
+		Flow => "flow"
+		Consume => "consume"
+	}
+}
+
+fn _effect(k: rules_data.FieldEffectKind) -> str {
+	return match k {
+		Damage => "damage"
+		Speed => "speed"
+		BlockMove => "blockMove"
+		BlockVision => "blockVision"
+		Status => "status"
+		Yield => "yield"
+		Reveal => "reveal"
+	}
+}
+
+fn _list(w: space.Workspace) -> data.Node! {
+	let all = _fields(w)?
+	let out = data.new_list()
+	for d in all.defs {
+		let one = data.new_object()
+		data.put(one, "id", data.text_of(d.id))
+		data.put(one, "type", data.text_of(d.fixed ? "fixed" : "int"))
+		data.put(one, "resolution", data.number_of(d.resolution))
+		data.put(one, "perPlayer", ops.truth(d.per_player))
+		data.put(one, "default", _shown(d, d.def))
+		if d.min!=_LEAST { data.put(one, "min", _shown(d, d.min)) }
+		if d.max!=_MOST { data.put(one, "max", _shown(d, d.max)) }
+		data.put(one, "kernels", ops.words(map(d.kernels, k => _kernel(k.kind))))
+		data.put(one, "effects", ops.words(map(d.effects, e => _effect(e.kind))))
+		let f = _field(w, all, d)?
+		data.put(one, "size", _size(f))
+		data.put(one, "layers", data.number_of(f.layers))
+		var some = 0
+		var most = d.def
+		for v in f.values {
+			if v!=d.def { some++ }
+			most = max(most, v)
+		}
+		data.put(one, "initialCells", data.number_of(some))
+		data.put(one, "initialMax", _shown(d, most))
+		push(out.items, one)
+	}
+	return out
+}
+
+fn _int(x: data.Node) -> int = int(min(max(ops.whole_of(x, 0), long(_LEAST)), long(_MOST)))
+
+// The cells of "rect" [x, z, w, h] as they are shown, or the greatest value of each square, "columns" of them at most, as it is.
+fn _values(w: space.Workspace, with: data.Node) -> data.Node! {
+	let all = _fields(w)?
+	let d = _named(all, data.text_in(with, "id", ""))?
+	let layer = d.per_player ? _int(data.member(with, "player")) : 0
+	if layer<0||layer>=_layers(w, d) { fail("player out of range") }
+	let f = _field(w, all, d)?
+	let from = layer*f.wide*f.high
+	let is_picture = data.has_name(with, "columns")
+	let rect = data.member(with, "rect").items
+	let at = map([0, 1, 2, 3], i => i<len(rect) ? long(_int(rect[i])) : long(0))
+	let columns = max(_int(data.member(with, "columns")), 1)
+	let step = is_picture ? max(1, (f.wide+columns-1)/columns) : 1
+	let x0 = is_picture ? long(0) : at[0]
+	let z0 = is_picture ? long(0) : at[1]
+	let x1 = int(is_picture ? long(f.wide) : min(long(f.wide), x0+at[2]))
+	let z1 = int(is_picture ? long(f.high) : min(long(f.high), z0+at[3]))
+	let rows = data.new_list()
+	var z = z0
+	while z<z1 {
+		let row = data.new_list()
+		var x = x0
+		while x<x1 {
+			var best = f.values[from+int(z)*f.wide+int(x)]
+			for j in int(z)..min(int(z)+step, f.high) { for i in int(x)..min(int(x)+step, f.wide) { best = max(best, f.values[from+j*f.wide+i]) } }
+			push(row.items, is_picture ? _exact(d, max(best, d.def)) : _shown(d, best))
+			x += step
+		}
+		push(rows.items, row)
+		z += step
+	}
+	let out = data.new_object()
+	data.put(out, "id", data.text_of(d.id))
+	data.put(out, "size", _size(f))
+	data.put(out, "rows", rows)
+	data.put(out, "default", _exact(d, d.def))
+	if d.max!=_MOST { data.put(out, "max", _exact(d, d.max)) }
+	return out
+}
+
+// ---- the brush
+
+struct Stroke {
+	id: str
+	area: [long] // x0, z0, x1, z1 in cells of the map with both ends
+	radius: long // -1: all of the area
+	mode: str // "set", "add", "max" or "erase"
+	value: f64
+	player: int
+}
+
+fn _is_in(s: Stroke, res: int, x, z: long) -> bool {
+	if s.radius<0 { return true }
+	let r = max(0, s.radius/res)
+	let dx = x-s.area[0]/res
+	let dz = z-s.area[1]/res
+	return dx*dx+dz*dz<=r*r
+}
+
+// Cells that changed. The description of the field in the map gets all numbers, and "fill" goes: it is in them.
+fn paint(w: space.Workspace, s: Stroke) -> int! {
+	let all = _fields(w)?
+	let d = _named(all, s.id)?
+	let layers = _layers(w, d)
+	let layer = d.per_player ? s.player : 0
+	if layer<0||layer>=layers||d.per_player&&layer==0 { fail($"field '{s.id}' is per player: pass player 1..{layers-1}") }
+	let f = _field(w, all, d)?
+	let res = d.resolution
+	let r = s.radius<0 ? long(0) : s.radius/res
+	let raw = _raw(d, s.value)
+	var n = 0
+	for z in int(max(s.area[1]/res-r, 0))..int(min(s.area[3]/res+r, long(f.high-1)))+1 {
+		for x in int(max(s.area[0]/res-r, 0))..int(min(s.area[2]/res+r, long(f.wide-1)))+1 {
+			if !_is_in(s, res, x, z) { continue }
+			let i = (layer*f.high+z)*f.wide+x
+			let old = f.values[i]
+			let next = match s.mode {
+				"erase" => long(d.def)
+				"add" => long(old)+raw
+				"max" => long(max(old, raw))
+				_ => long(raw)
+			}
+			let held = int(min(max(next, long(d.min)), long(d.max)))
+			if held==old { continue }
+			f.values[i] = held
+			n++
+		}
+	}
+	if n>0 { _store(w, f) }
+	return n
+}
+
+fn _store(w: space.Workspace, f: _Field) {
+	let m = w.map.doc
+	let d = f.def
+	let all = data.member(m.map.extra, "gridFields")
+	var own = data.without(data.member(all, d.id), "fill")
+	if own.kind!=data.OBJECT { own = data.new_object() }
+	if all_of(f.values, d.def) {
+		own = data.without(own, "values")
+	} else if d.per_player {
+		let each = data.new_object()
+		let cells = f.wide*f.high
+		for k in 0..f.layers {
+			let one = f.values[k*cells..(k+1)*cells]
+			if !all_of(one, d.def) { data.put(each, str(k), data.text_of(map_fields.text_of(one))) }
+		}
+		own = data.with_member(own, "values", each)
+	} else {
+		own = data.with_member(own, "values", data.text_of(map_fields.text_of(f.values)))
+	}
+	let base = all.kind==data.OBJECT ? all : data.new_object()
+	let next = len(own.names)>0 ? data.with_member(base, d.id, own) : data.without(base, d.id)
+	m.map.extra = len(next.names)>0 ? data.with_member(m.map.extra, "gridFields", next) : data.without(m.map.extra, "gridFields")
+	map_edits.touched(m)
+}
+
+fn all_of(values: [int], x: int) -> bool = all(values, v => v==x)
+
+fn _paint(w: space.Workspace, p: data.Node) -> data.Node! {
+	let rect = data.member(p, "rect")
+	let is_box = rect.kind==data.LIST&&len(rect.items)==4
+	let x = long(_int(data.member(p, "x")))
+	let z = long(_int(data.member(p, "z")))
+	var area = [x, z, x, z]
+	if is_box {
+		let at = map(rect.items, n => long(_int(n)))
+		area = [at[0], at[1], at[0]+max(at[2], 1)-1, at[1]+max(at[3], 1)-1]
+	}
+	let value = data.member(p, "value")
+	map_edits.begin(w.map.doc)
+	return data.number_of(paint(w, Stroke {
+		id: data.text_in(p, "id", ""), area, radius: is_box ? long(-1) : long(max(0, _int(data.member(p, "radius")))), mode: data.text_in(p, "mode", "set"),
+		value: value.kind==data.NUMBER ? f64(value.text) : 0.0, player: data.has_name(p, "player") ? _int(data.member(p, "player")) : 1
+		})?)
+}
+
+// `what` without "field." in front.
+fn answer(w: space.Workspace, what: str, with: data.Node) -> data.Node! {
+	if what=="list" { return _list(w)? }
+	if what=="get" { return _values(w, with)? }
+	if what=="paint" { return _paint(w, with)? }
+	if what!="check" { return w.host.other(w, "field."+what, with)? }
+	let map_ = data.new_object()
+	if with.kind==data.OBJECT { data.put(map_, "gridFields", with) }
+	let _ = loaded_rules.fields_of(loaded_rules.opened(map_)?, space.facts(w))? // says what is wrong
+	return data.new_object()
+}

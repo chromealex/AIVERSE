@@ -4973,11 +4973,33 @@ static double fl_tramp_63cd5273(void *self, tn_str * b0) {
 	return (double)(r);
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_overlay_kin(int32_t fl_a0, int32_t fl_a1, bool fl_a2) {
-	tn_lib_ok();
-	int32_t x = f_kin_view_overlay_rules((int32_t)(fl_a0), (int32_t)(fl_a1), (uint8_t)((fl_a2) != 0));
-	return (int32_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int32_t x = f_kin_view_overlay_rules((int32_t)(fl_a0), (int32_t)(fl_a1), (uint8_t)((fl_a2) != 0));
+		return (int32_t)(x);
+	}
 }
 __attribute__((visibility("default"))) OverlayScene nemi_fdg_overlay_around(fl_arr_OverlayKind fl_a0, fl_arr_OverlayThing fl_a1, int32_t fl_a2, fl_arr_int fl_a3, fl_arr_vec3 fl_a4) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len) && tn_lib_whole(fl_a3.ptr, fl_a3.len) && tn_lib_whole(fl_a4.ptr, fl_a4.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_arr s3 = { (tn_len)fl_a3.len, (tn_len)fl_a3.len, (void *)fl_a3.ptr };
+		tn_arr s4 = { (tn_len)fl_a4.len, (tn_len)fl_a4.len, (void *)fl_a4.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_overlay_rules_OverlayScene x = f_around_view_overlay_rules(&s0, &s1, (int32_t)(fl_a2), &s3, &s4);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_OverlayScene(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		OverlayScene none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -5065,9 +5087,11 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_overlay_spots(fl_arr_Ove
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_overlay_most(bool fl_a0, int32_t fl_a1) {
-	tn_lib_ok();
-	int32_t x = f_most_view_overlay_rules((uint8_t)((fl_a0) != 0), (int32_t)(fl_a1));
-	return (int32_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int32_t x = f_most_view_overlay_rules((uint8_t)((fl_a0) != 0), (int32_t)(fl_a1));
+		return (int32_t)(x);
+	}
 }
 __attribute__((visibility("default"))) fl_arr_int nemi_fdg_overlay_on_units(fl_arr_OverlayTest fl_a0, fl_arr_int fl_a1, fl_arr_f64 fl_a2, fl_arr_u8 fl_a3, fl_arr_OverlayKind fl_a4, fl_arr_OverlayThing fl_a5, fl_arr_int fl_a6, fl_arr_int fl_a7, OverlayNow fl_a8, fl_arr_OverlayRow fl_a9, fl_arr_OverlayParts fl_a10, fl_arr_int fl_a11, fl_arr_u8 fl_a12) {
 	tn_lib_frame fr;

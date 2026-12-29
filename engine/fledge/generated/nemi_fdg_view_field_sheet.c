@@ -2617,6 +2617,24 @@ __attribute__((visibility("default"))) MapFieldLook nemi_fdg_view_field_look(fl_
 	return r;
 }
 __attribute__((visibility("default"))) void nemi_fdg_view_field_picture(MapFieldGrid fl_a0, MapFieldLook fl_a1, double fl_a2, fl_arr_int fl_a3, fl_arr_u8 fl_a4, fl_arr_u8 fl_a5, int32_t fl_a6, fl_arr_u8 fl_a7) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a3.ptr, fl_a3.len) && tn_lib_whole(fl_a4.ptr, fl_a4.len) && tn_lib_whole(fl_a5.ptr, fl_a5.len) && tn_lib_whole(fl_a7.ptr, fl_a7.len))) {
+		tn_arr s3 = { (tn_len)fl_a3.len, (tn_len)fl_a3.len, (void *)fl_a3.ptr };
+		tn_arr s4 = { (tn_len)fl_a4.len, (tn_len)fl_a4.len, (void *)fl_a4.ptr };
+		tn_arr s5 = { (tn_len)fl_a5.len, (tn_len)fl_a5.len, (void *)fl_a5.ptr };
+		tn_arr s7 = { (tn_len)fl_a7.len, (tn_len)fl_a7.len, (void *)fl_a7.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_view_field_picture(fl_in_MapFieldGrid(fl_a0), fl_in_MapFieldLook(fl_a1), (double)(fl_a2), &s3, &s4, &s5, (int32_t)(fl_a6), &s7);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -2659,9 +2677,11 @@ __attribute__((visibility("default"))) fl_arr_int nemi_fdg_view_field_sparks(Map
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_view_field_step(int32_t fl_a0, int32_t fl_a1) {
-	tn_lib_ok();
-	int32_t x = f_view_field_step((int32_t)(fl_a0), (int32_t)(fl_a1));
-	return (int32_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int32_t x = f_view_field_step((int32_t)(fl_a0), (int32_t)(fl_a1));
+		return (int32_t)(x);
+	}
 }
 __attribute__((visibility("default"))) void nemi_fdg_view_field_sheet(int32_t fl_a0, int32_t fl_a1, fl_fn_f32_f32__f32 fl_a2, fl_arr_f32 fl_a3, fl_arr_u32 fl_a4) {
 	tn_lib_frame fr;

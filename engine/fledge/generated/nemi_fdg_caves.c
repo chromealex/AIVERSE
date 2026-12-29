@@ -11251,6 +11251,22 @@ __attribute__((visibility("default"))) fl_arr_int nemi_fdg_cave_gates(CaveScene 
 	return r;
 }
 __attribute__((visibility("default"))) CaveCells nemi_fdg_cave_between(CavePoint fl_a0, CavePoint fl_a1, int32_t fl_a2, int32_t fl_a3, int32_t fl_a4) {
+	if (TN_LIKELY(tn_lib_ready)) {
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_cave_walk_CaveCells x = f_between_caves(fl_in_CavePoint(fl_a0), fl_in_CavePoint(fl_a1), (int32_t)(fl_a2), (int32_t)(fl_a3), (int32_t)(fl_a4));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_CaveCells(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		CaveCells none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -11272,11 +11288,29 @@ __attribute__((visibility("default"))) CaveCells nemi_fdg_cave_between(CavePoint
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_cave_far(CaveFar fl_a0) {
-	tn_lib_ok();
-	uint8_t x = f_far_is_sound(fl_in_CaveFar(fl_a0));
-	return ((x) != 0);
+	{
+		tn_lib_ok(); // a short call
+		uint8_t x = f_far_is_sound(fl_in_CaveFar(fl_a0));
+		return ((x) != 0);
+	}
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_cave_detail(CaveFar fl_a0, int64_t fl_a1, int64_t fl_a2) {
+	if (TN_LIKELY(tn_lib_ready)) {
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int32_t x = f_detail_caves(fl_in_CaveFar(fl_a0), (int64_t)(fl_a1), (int64_t)(fl_a2));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int32_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int32_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -11439,6 +11473,22 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_cave_answer(fl_arr_CaveS
 	return r;
 }
 __attribute__((visibility("default"))) void nemi_fdg_cave_counted(fl_arr_CaveSlot fl_a0, fl_arr_int fl_a1) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			f_counted_caves(&s0, &s1);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return;
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		return;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -11452,9 +11502,11 @@ __attribute__((visibility("default"))) void nemi_fdg_cave_counted(fl_arr_CaveSlo
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) CaveBox nemi_fdg_cave_around(CaveBall fl_a0, int32_t fl_a1) {
-	tn_lib_ok();
-	S_cave_plan_CaveBox x = f_box_around(fl_in_CaveBall(fl_a0), (int32_t)(fl_a1));
-	return fl_out_CaveBox(x);
+	{
+		tn_lib_ok(); // a short call
+		S_cave_plan_CaveBox x = f_box_around(fl_in_CaveBall(fl_a0), (int32_t)(fl_a1));
+		return fl_out_CaveBox(x);
+	}
 }
 __attribute__((visibility("default"))) fl_arr_CavePoint nemi_fdg_cave_touched(CaveBox fl_a0, int64_t fl_a1, int32_t fl_a2) {
 	tn_lib_frame fr;
@@ -11499,9 +11551,11 @@ __attribute__((visibility("default"))) fl_arr_CaveDirty nemi_fdg_cave_mark(fl_ar
 	return r;
 }
 __attribute__((visibility("default"))) CaveBox nemi_fdg_cave_both(CaveBox fl_a0, CaveBox fl_a1) {
-	tn_lib_ok();
-	S_cave_plan_CaveBox x = f_both_caves(fl_in_CaveBox(fl_a0), fl_in_CaveBox(fl_a1));
-	return fl_out_CaveBox(x);
+	{
+		tn_lib_ok(); // a short call
+		S_cave_plan_CaveBox x = f_both_caves(fl_in_CaveBox(fl_a0), fl_in_CaveBox(fl_a1));
+		return fl_out_CaveBox(x);
+	}
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_cave_marked(fl_arr_CaveDirty fl_a0, CaveDirty fl_a1) {
 	tn_lib_frame fr;
@@ -11522,6 +11576,23 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_cave_marked(fl_arr_CaveD
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_cave_box_cells(CaveBox fl_a0, CaveCells fl_a1, int32_t fl_a2, int32_t fl_a3, fl_arr_int fl_a4) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a4.ptr, fl_a4.len))) {
+		tn_arr s4 = { (tn_len)fl_a4.len, (tn_len)fl_a4.len, (void *)fl_a4.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			uint8_t x = f_box_cells(fl_in_CaveBox(fl_a0), fl_in_CaveCells(fl_a1), (int32_t)(fl_a2), (int32_t)(fl_a3), &s4);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return ((x) != 0);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		bool none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -11602,6 +11673,23 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_cave_sent(fl_arr_CaveGro
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_cave_old_groups(fl_arr_CaveGroup fl_a0) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int32_t x = f_old_groups_caves(&s0);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int32_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int32_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -11619,6 +11707,12 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_cave_old_groups(fl_arr_C
 	return r;
 }
 __attribute__((visibility("default"))) int64_t nemi_fdg_cave_room(fl_arr_CaveLent fl_a0, int64_t fl_a1, int64_t fl_a2, int64_t fl_a3) {
+	if (TN_LIKELY(tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_ok(); // a short call
+		int64_t x = f_room_caves(&s0, (int64_t)(fl_a1), (int64_t)(fl_a2), (int64_t)(fl_a3));
+		return (int64_t)(x);
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -11756,6 +11850,24 @@ __attribute__((visibility("default"))) bool nemi_fdg_cave_may_show(fl_arr_CaveSh
 	return r;
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_cave_check(fl_arr_CaveShaft fl_a0, fl_arr_CaveBall fl_a1, bool fl_a2, uint64_t fl_a3) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int32_t x = f_check_caves(&s0, &s1, (uint8_t)((fl_a2) != 0), (uint64_t)(fl_a3));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int32_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int32_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -11790,6 +11902,13 @@ __attribute__((visibility("default"))) void nemi_fdg_cave_settle(fl_arr_CaveShaf
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) bool nemi_fdg_cave_in_chart(fl_arr_CaveShaft fl_a0, fl_arr_CaveBall fl_a1, int64_t fl_a2) {
+	if (TN_LIKELY(tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_ok(); // a short call
+		uint8_t x = f_is_in_chart_caves(&s0, &s1, (int64_t)(fl_a2));
+		return ((x) != 0);
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -11961,6 +12080,24 @@ __attribute__((visibility("default"))) bool nemi_fdg_cave_moving_axes_float(fl_a
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_cave_may_touch(fl_arr_Fix fl_a0, fl_arr_Fix fl_a1, int32_t fl_a2, int32_t fl_a3) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			uint8_t x = f_may_touch(&s0, &s1, (int32_t)(fl_a2), (int32_t)(fl_a3));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return ((x) != 0);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		bool none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -11982,6 +12119,24 @@ __attribute__((visibility("default"))) bool nemi_fdg_cave_may_touch(fl_arr_Fix f
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_cave_may_touch_float(fl_arr_Float fl_a0, fl_arr_Float fl_a1, int32_t fl_a2, int32_t fl_a3) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			uint8_t x = f_may_touch_float(&s0, &s1, (int32_t)(fl_a2), (int32_t)(fl_a3));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return ((x) != 0);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		bool none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -12033,6 +12188,22 @@ __attribute__((visibility("default"))) void nemi_fdg_cave_nearest_float(fl_arr_F
 	} else tn_lib_failed(&fr);
 }
 __attribute__((visibility("default"))) int64_t nemi_fdg_cave_cell_size(int32_t fl_a0, int32_t fl_a1) {
+	if (TN_LIKELY(tn_lib_ready)) {
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int64_t x = f_cell_size_caves((int32_t)(fl_a0), (int32_t)(fl_a1));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int64_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int64_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -12091,11 +12262,30 @@ __attribute__((visibility("default"))) fl_arr_int nemi_fdg_cave_chosen(fl_arr_Ca
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_cave_is_leaf(CaveLeaf fl_a0) {
-	tn_lib_ok();
-	uint8_t x = f_is_leaf_caves(fl_in_CaveLeaf(fl_a0));
-	return ((x) != 0);
+	{
+		tn_lib_ok(); // a short call
+		uint8_t x = f_is_leaf_caves(fl_in_CaveLeaf(fl_a0));
+		return ((x) != 0);
+	}
 }
 __attribute__((visibility("default"))) int32_t nemi_fdg_cave_over(fl_arr_CaveLeaf fl_a0, CaveLeaf fl_a1) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int32_t x = f_leaf_over(&s0, fl_in_CaveLeaf(fl_a1));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int32_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int32_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -12114,9 +12304,11 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_cave_over(fl_arr_CaveLea
 	return r;
 }
 __attribute__((visibility("default"))) int64_t nemi_fdg_cave_cost(int64_t fl_a0, int64_t fl_a1, int64_t fl_a2, int64_t fl_a3) {
-	tn_lib_ok();
-	int64_t x = f_place_cost_caves((int64_t)(fl_a0), (int64_t)(fl_a1), (int64_t)(fl_a2), (int64_t)(fl_a3));
-	return (int64_t)(x);
+	{
+		tn_lib_ok(); // a short call
+		int64_t x = f_place_cost_caves((int64_t)(fl_a0), (int64_t)(fl_a1), (int64_t)(fl_a2), (int64_t)(fl_a3));
+		return (int64_t)(x);
+	}
 }
 __attribute__((visibility("default"))) bool nemi_fdg_cave_has_place(fl_arr_CaveLoad fl_a0, CaveLoadLimits fl_a1, uint64_t fl_a2, uint64_t fl_a3, uint64_t fl_a4) {
 	tn_lib_frame fr;
@@ -12162,16 +12354,36 @@ __attribute__((visibility("default"))) bool nemi_fdg_cave_may_bring(fl_arr_CaveL
 	return r;
 }
 __attribute__((visibility("default"))) bool nemi_fdg_cave_may_try(CavePace fl_a0, uint64_t fl_a1, uint64_t fl_a2) {
-	tn_lib_ok();
-	uint8_t x = f_may_try_caves(fl_in_CavePace(fl_a0), (uint64_t)(fl_a1), (uint64_t)(fl_a2));
-	return ((x) != 0);
+	{
+		tn_lib_ok(); // a short call
+		uint8_t x = f_may_try_caves(fl_in_CavePace(fl_a0), (uint64_t)(fl_a1), (uint64_t)(fl_a2));
+		return ((x) != 0);
+	}
 }
 __attribute__((visibility("default"))) CavePace nemi_fdg_cave_after(CavePace fl_a0, uint64_t fl_a1, bool fl_a2) {
-	tn_lib_ok();
-	S_cave_show_CavePace x = f_after_try(fl_in_CavePace(fl_a0), (uint64_t)(fl_a1), (uint8_t)((fl_a2) != 0));
-	return fl_out_CavePace(x);
+	{
+		tn_lib_ok(); // a short call
+		S_cave_show_CavePace x = f_after_try(fl_in_CavePace(fl_a0), (uint64_t)(fl_a1), (uint8_t)((fl_a2) != 0));
+		return fl_out_CavePace(x);
+	}
 }
 __attribute__((visibility("default"))) CaveDrawn nemi_fdg_cave_begun(CaveDrawn fl_a0, uint64_t fl_a1, uint64_t fl_a2, uint64_t fl_a3) {
+	if (TN_LIKELY(tn_lib_ready)) {
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			S_cave_show_CaveDrawn x = f_begun_caves(fl_in_CaveDrawn(fl_a0), (uint64_t)(fl_a1), (uint64_t)(fl_a2), (uint64_t)(fl_a3));
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return fl_out_CaveDrawn(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		CaveDrawn none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
@@ -12211,6 +12423,24 @@ __attribute__((visibility("default"))) bool nemi_fdg_cave_happened(fl_arr_CaveDr
 	return r;
 }
 __attribute__((visibility("default"))) int64_t nemi_fdg_cave_begins(fl_arr_u32 fl_a0, fl_arr_u32 fl_a1) {
+	if (TN_LIKELY(tn_lib_ready && tn_lib_whole(fl_a0.ptr, fl_a0.len) && tn_lib_whole(fl_a1.ptr, fl_a1.len))) {
+		tn_arr s0 = { (tn_len)fl_a0.len, (tn_len)fl_a0.len, (void *)fl_a0.ptr };
+		tn_arr s1 = { (tn_len)fl_a1.len, (tn_len)fl_a1.len, (void *)fl_a1.ptr };
+		tn_lib_brief_frame b;
+		b.before = tn_guard;
+		if (!sigsetjmp(b.j, 0)) {
+			tn_guard = &b.j;
+			int64_t x = f_begins_caves(&s0, &s1);
+			tn_guard = b.before;
+			tn_lib_ok(); // a short call
+			return (int64_t)(x);
+		}
+		tn_guard = b.before;
+		tn_lib_stopped();
+		int64_t none;
+		memset(&none, 0, sizeof none);
+		return none;
+	}
 	tn_lib_frame fr;
 	tn_lib_enter_num(&fr);
 	if (!sigsetjmp(fr.j, 0)) {
