@@ -1,0 +1,87 @@
+// How a bent body moves that physics carries (engine/game/DeformationMotion.h). Its transform holds the place; what physics itself keeps of it stays
+// with the host.
+use body_scene_file
+use game/archive
+use game/num
+use game/vec
+
+const NO_POLICY = 0 // the type of the body says it
+
+struct DeformationMotion {
+	rotation: vec.V3
+	linear: vec.V3
+	angular: vec.V3
+	scalar: num.Num
+	asleep: bool
+	impact_limit: int // hits of its mesh in a tick; 0: as its type says
+	impact_policy: int // what happens after the last of them (body_scene_file.policy); 0: as its type says
+}
+
+fn new_deformation_motion() -> DeformationMotion = DeformationMotion { rotation: vec.new_v3(), linear: vec.new_v3(), angular: vec.new_v3(), scalar: num.one(), asleep: false, impact_limit: 0, impact_policy: NO_POLICY }
+
+fn _is_policy(p: int) -> bool = p>=1&&p<=3
+fn _is_limit(n: int) -> bool = n>=1&&n<=body_scene_file.MOST_LIMIT
+
+fn set_policy(m: DeformationMotion, p: int) -> bool {
+	if !_is_policy(p) { return false }
+	m.impact_policy = p
+	return true
+}
+
+fn set_limit(m: DeformationMotion, n: int) -> bool {
+	if !_is_limit(n) { return false }
+	m.impact_limit = n
+	return true
+}
+
+// Does physics carry a body with such a recipe?
+fn carried(mesh, collision, moves: bool) -> bool = mesh&&collision&&moves
+
+// The layouts of a save: 3 is that of today, 2 had no policy, 1 no limit either.
+fn save_1(a: archive.Archive, m: DeformationMotion) -> DeformationMotion {
+	m.rotation = archive.point(a, m.rotation)
+	m.linear = archive.point(a, m.linear)
+	m.angular = archive.point(a, m.angular)
+	m.scalar = archive.number(a, m.scalar)
+	m.asleep = archive.flag(a, m.asleep)
+	if !a.writing {
+		m.impact_limit = 0
+		m.impact_policy = NO_POLICY
+	}
+	return m
+}
+
+fn save_2(a: archive.Archive, m: DeformationMotion) -> DeformationMotion {
+	let limit = m.impact_limit
+	save_1(a, m)
+	m.impact_limit = archive.signed(a, limit, 4)
+	if m.impact_limit!=0&&!_is_limit(m.impact_limit) { archive.fail(a) }
+	return m
+}
+
+fn save(a: archive.Archive, m: DeformationMotion) -> DeformationMotion {
+	let policy = m.impact_policy
+	save_2(a, m)
+	m.impact_policy = archive.small(a, policy, 1)
+	if m.impact_policy!=NO_POLICY&&!_is_policy(m.impact_policy) { archive.fail(a) }
+	return m
+}
+
+test "what is saved comes back, and older saves too" {
+	let m = new_deformation_motion()
+	m.linear.y = num.ratio(-7, 2)
+	m.asleep = true
+	assert set_limit(m, 9)&&!set_limit(m, 257)&&set_policy(m, 3)&&!set_policy(m, 0)
+	let w = archive.writer()
+	save(w, m)
+	assert len(w.data)==86
+	let r = archive.reader(w.data)
+	let back = save(r, new_deformation_motion())
+	assert r.ok&&archive.left(r)==0&&back.linear.y==num.ratio(-7, 2)&&back.asleep&&back.impact_limit==9&&back.impact_policy==3
+	let old = archive.reader(w.data)
+	assert save_2(old, new_deformation_motion()).impact_policy==NO_POLICY&&archive.left(old)==1
+	w.data[85] = 4
+	let bad = archive.reader(w.data)
+	save(bad, new_deformation_motion())
+	assert !bad.ok
+}

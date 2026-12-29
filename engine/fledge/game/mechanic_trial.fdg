@@ -1,0 +1,319 @@
+// Tries a mechanic that was made from a description (docs/mechanic-composer.md) in real matches: the same small match with the part and without it, the
+// same seed and the same orders. The part passes when what it promises differs between the two: the foe walks less, the friend keeps more health.
+// GPU-TWIN: exempt — it only sets a match up and measures it; the systems of the match have their twins.
+use amounts
+use game/command
+use game/components
+use game/game
+use game/game_core
+use game/match_run
+use game/match_setup
+use game/num
+use game/pools
+use game/rule_scripts
+use game/sides
+use game/vec
+use data_fields
+use game_data as data
+use math
+use mechanic_blocks as blocks
+use mechanic_plan as plans
+
+const FOE = "mechanic_trial_foe"
+const ALLY = "mechanic_trial_ally"
+const SIZE = 40
+
+// One that is watched: how far it walked, how far it was thrown, what it lost, whether it changed sides.
+struct Watched { e: pools.Entity, start, last: vec.V3, walked, thrown, lost, hp: f64, joined: bool }
+
+// One of the two matches. An editor or a demo may step and draw it.
+struct Stage {
+	part: blocks.MechanicPart
+	run: match_run.Run
+	self, foe, ally: Watched
+	ticks: long // how long it lasts
+	ability, resource, mine: int
+	shows: str
+}
+
+fn _nobody() -> Watched {
+	let o = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	return Watched { e: pools.nobody(), start: o, last: o, walked: 0.0, thrown: 0.0, lost: 0.0, hp: 0.0, joined: false }
+}
+
+fn _num(x: f64, places: int) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(x, places), names: [], items: [] }
+fn _list(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items }
+fn _node(text: str) -> data.Node! = data.parse(text)?
+
+fn _far(a, b: vec.V3) -> f64 {
+	let x = num.float(a.x-b.x)
+	let z = num.float(a.z-b.z)
+	return math.sqrt(x*x+z*z)
+}
+
+// A plain body beside the one under test, armed only where the scene needs blows.
+fn _body(hp, damage: f64) -> data.Node! {
+	let t = _node("{\"name\":\"Trial\",\"move\":{\"speed\":2.5,\"radius\":0.4},\"sight\":12}")?
+	let h = data.new_object()
+	data.put(h, "max", _num(hp, 1))
+	data.put(t, "health", h)
+	if damage>0.0 {
+		let w = _node("{\"id\":\"blow\",\"range\":1.5,\"cooldown\":1,\"targets\":[\"ground\",\"air\"]}")?
+		data.put(w, "damage", _num(damage, 2))
+		data.put(t, "weapons", _list([w]))
+	}
+	return t
+}
+
+fn _float(x: data.Node, other: f64) -> f64 = x.kind==data.NUMBER ? f64(x.text) : other
+
+fn _place(units: data.Node, type: str, player: int, x, z: f64) {
+	let u = data.new_object()
+	data.put(u, "type", data.text_of(type))
+	data.put(u, "player", data.number_of(player))
+	data.put(u, "owner", data.number_of(player))
+	data.put(u, "pos", _list([_num(x, 3), _num(z, 3)]))
+	push(units.items, u)
+}
+
+struct _Scene { rules, map_: data.Node, blows, helped, fights: bool }
+
+fn _scene(given: data.Node, part: blocks.MechanicPart, shows: str) -> _Scene! {
+	let rules = data.twin(data.resolve(given)?)
+	let types = data.member(rules, "types")
+	let type = data.member(types, part.type)
+	if type.kind!=data.OBJECT { fail("mechanic trial: unknown type '"+part.type+"'") }
+	let blows = shows=="ally.lost"||shows=="self.lost"
+	let helped = part.effect=="strengthen"||part.effect=="weaken"&&part.trigger!="hit" // seen through the blows of a friend
+	let fights = part.trigger=="hit"||part.effect=="lifesteal"||part.effect=="strengthen"&&part.target=="self"
+	let hp = max(1.0, _float(data.member(data.member(type, "health"), "max"), 100.0))
+	data.put(types, FOE, _body(4000.0, blows ? max(0.5, (starts_with(shows, "self") ? hp : 4000.0)/60.0) : 0.0)?)
+	data.put(types, ALLY, _body(4000.0, helped ? 20.0 : 0.0)?)
+	let weapons = data.member(type, "weapons").items
+	let reach = len(weapons)>0 ? _float(data.member(weapons[0], "range"), 1.0) : 1.0
+	if !fights { data.put(types, part.type, data.without(type, "weapons")) } // its own blows would hide what the part does
+	var clean = rules
+	data.put(clean, "types", types)
+	for k in ["triggers", "timedRules", "matchModes", "modes", "scripts", "viewScripts", "encounters"] { clean = data.without(clean, k) }
+	var near = min(max(part.radius*0.6, 1.0), 4.0)
+	if part.trigger=="hit"||fights { near = min(max(reach*0.8, 1.2), 5.0) } else if part.trigger=="cast" { near = min(3.0, max(1.2, part.range*0.6)) }
+	let units = data.new_list()
+	_place(units, part.type, 1, 20.0, 20.0)
+	// The hunter of an invisible unit comes from beyond its sight: a target it already holds would stay held.
+	let foe_x = 20.0+(part.effect=="invisible" ? 13.5 : near)
+	let ally_x = blows ? foe_x-1.2 : 20.0-min(max(part.radius*0.5, 1.0), 3.0)
+	if starts_with(shows, "foe")||blows||fights { _place(units, FOE, 2, foe_x, 20.0) }
+	if starts_with(shows, "ally")||helped { _place(units, ALLY, 1, helped ? foe_x : ally_x, helped ? 21.2 : blows ? 20.4 : 20.0) }
+	let map_ = _node("{\"size\":[40,40],\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"fogOfWar\":{\"mode\":\"none\"},\"victory\":{\"mode\":\"score\",\"seconds\":1000000,\"keyLoses\":false}}")?
+	let row: [u8] = array(SIZE, 46)
+	let ground = data.new_object()
+	data.put(ground, "rows", _list(map(array(SIZE, 0), i => data.text_of(str(row)))))
+	data.put(map_, "terrain", ground)
+	data.put(map_, "entities", units)
+	return _Scene { rules: clean, map_, blows, helped, fights }
+}
+
+fn _hp(g: game.Game, b: Watched) -> num.Num = g.unit.data[pools.row(g.unit, b.e)].hp
+fn _set_hp(g: game.Game, b: Watched, hp: num.Num) { g.unit.data[pools.row(g.unit, b.e)].hp = hp }
+fn _here(g: game.Game, b: Watched) -> bool = b.e.index!=pools.NONE&&pools.alive(g.living, b.e)
+
+fn _find(s: Stage) {
+	let g = s.run.g
+	let rules = game_core.rules(g)
+	for i in 0..len(g.unit.data) {
+		let e = g.unit.owner[i]
+		let owner = pools.row(g.owner, e)
+		let at = pools.row(g.transform, e)
+		if owner<0||at<0 { continue }
+		let id = rules.types[g.unit.data[i].type_].id
+		var b = _nobody()
+		if id==FOE { b = s.foe } else if id==ALLY { b = s.ally } else if id==s.part.type&&g.owner.data[owner].player==1&&s.self.e.index==pools.NONE { b = s.self }
+		b.e = e
+		b.start = g.transform.data[at].pos
+		b.last = b.start
+	}
+}
+
+fn stage(rules: data.Node, part: blocks.MechanicPart, seed: u64) -> Stage! {
+	let shows = blocks.sign(part.effect, part.trigger, part.target)?[1..]
+	let scene = _scene(rules, part, shows)?
+	let played = match_setup.begin(match_setup.Wish {
+		rules: data.write(scene.rules), map_: data.write(scene.map_), seed, rate: 20, ways: -1, host: none, script: rule_scripts.scripts(), delay: 2, record: true
+		role: match_run.Role.Offline
+	})?
+	let g = played.g
+	let s = Stage { part, run: played.run, self: _nobody(), foe: _nobody(), ally: _nobody(), ticks: 0, ability: -1, resource: -1, mine: 0, shows }
+	_find(s)
+	if s.self.e.index==pools.NONE { fail("mechanic trial: '"+part.type+"' does not come into a match as a unit") }
+	if shows=="ally.hp"&&_here(g, s.ally) { _set_hp(g, s.ally, num.of(1000)) }
+	if shows=="self.hp" { _set_hp(g, s.self, num.part(_hp(g, s.self), 4)) }
+	for b in [s.self, s.foe, s.ally] { if _here(g, b) { b.hp = num.float(_hp(g, b)) } }
+	let r = game_core.rules(g)
+	let abilities = r.types[g.unit.data[pools.row(g.unit, s.self.e)].type_].abilities
+	if part.trigger=="cast" { for i in 0..len(abilities) { if abilities[i].id==part.effect { s.ability = i } } }
+	if part.effect=="income" { for i in 0..len(r.resources) { if r.resources[i].id==part.other { s.resource = i } } }
+	let longest = max(max(8.0, part.seconds+4.0), part.trigger=="pulse"||part.effect=="train" ? part.every*2.0+3.0 : 0.0)
+	s.ticks = long(math.round(min(longest, 60.0)*f64(g.tick_rate)))
+	_first_orders(s, scene)
+	return s
+}
+
+fn _order(s: Stage, type_: int, who, target: pools.Entity, point: vec.V3, param: long, player: int) {
+	let g = s.run.g
+	let c = command.new_command()
+	c.type_ = type_
+	c.units = [who]
+	c.target_ = target
+	c.point = point
+	c.param = param
+	c.player = player
+	c.tick = g.tick
+	if target.index!=pools.NONE { c.point = g.transform.data[pools.row(g.transform, target)].pos }
+	match_run.inject(s.run, c)
+}
+
+fn _patrol(s: Stage, b: Watched, player: int) {
+	_order(s, components.CMD_PATROL, b.e, pools.nobody(), vec.V3 { x: b.start.x, y: num.zero(), z: b.start.z+num.of(3) }, 0, player)
+}
+
+fn _first_orders(s: Stage, scene: _Scene) {
+	let o = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	if s.shows=="foe.walked" { _patrol(s, s.foe, 2) }
+	if s.shows=="ally.walked" { _patrol(s, s.ally, 1) }
+	if s.shows=="self.walked" { _patrol(s, s.self, 1) }
+	// An order that names the target would follow it unseen, so the hunter of an invisible unit looks for it by itself.
+	let prey = s.part.effect=="invisible" ? pools.nobody() : starts_with(s.shows, "self") ? s.self.e : s.ally.e
+	if scene.blows { _order(s, components.CMD_ATTACK, s.foe.e, prey, s.self.start, 0, 2) }
+	if scene.fights { _order(s, components.CMD_ATTACK, s.self.e, s.foe.e, o, 0, 1) }
+	if scene.helped { _order(s, components.CMD_ATTACK, s.ally.e, s.foe.e, o, 0, 1) }
+}
+
+fn _follow(g: game.Game, b: Watched, owner: int) {
+	if !_here(g, b) {
+		if b.e.index!=pools.NONE&&b.hp>0.0 {
+			b.lost += b.hp
+			b.hp = 0.0
+		}
+		return
+	}
+	let p = g.transform.data[pools.row(g.transform, b.e)].pos
+	b.walked += _far(p, b.last)
+	b.last = p
+	b.thrown = max(b.thrown, _far(p, b.start))
+	let hp = num.float(_hp(g, b))
+	if hp<b.hp { b.lost += b.hp-hp }
+	b.hp = hp
+	if g.owner.data[pools.row(g.owner, b.e)].player!=owner { b.joined = true }
+}
+
+fn _cast(s: Stage) {
+	let g = s.run.g
+	let half = g.tick_rate/2
+	let period = max(long(1), long(s.part.every*f64(g.tick_rate))+2)
+	if s.part.trigger!="cast"||s.ability<0||!_here(g, s.self)||g.tick<half||(g.tick-half)%period!=0 { return }
+	let target = _here(g, s.foe)&&starts_with(s.shows, "foe") ? s.foe.e : pools.nobody()
+	var at = g.transform.data[pools.row(g.transform, s.self.e)].pos
+	if s.part.effect=="blink" { at.x -= _short(min(s.part.range, 8.0)*0.8) }
+	_order(s, components.CMD_ABILITY, s.self.e, target, at, s.ability, 1)
+}
+
+// A number as three places behind the point give it.
+fn _short(x: f64) -> num.Num {
+	if let v = data_fields.number(_num(x, 3), num.zero()) { return v } else why { return num.zero() }
+}
+
+fn is_done(s: Stage) -> bool = s.run.g.tick>=s.ticks
+
+fn step(s: Stage) {
+	let g = s.run.g
+	_cast(s)
+	if s.part.trigger=="death"&&g.tick==g.tick_rate&&_here(g, s.self) { _set_hp(g, s.self, num.zero()) }
+	match_run.step(s.run)
+	_follow(g, s.self, 1)
+	_follow(g, s.foe, 2)
+	_follow(g, s.ally, 1)
+	var mine = 0
+	for i in 0..len(g.unit.data) {
+		let o = pools.row(g.owner, g.unit.owner[i])
+		if o>=0&&g.owner.data[o].player==1&&g.unit.data[i].hp>num.zero() { mine++ }
+	}
+	s.mine = max(s.mine, mine)
+}
+
+// foe, ally or self with walked, thrown, hp, lost, joined; mine: most own units at once; stock: of the resource that is earned.
+fn measure(s: Stage, name: str) -> f64! {
+	let dot = find(name, ".")
+	if dot<0 {
+		if name=="mine" { return f64(s.mine) }
+		if name=="stock" { return s.resource<0 ? 0.0 : num.float(sides.of(s.run.g, s.run.g.player_economy, 1).stock[s.resource]) }
+		fail("mechanic trial: no measure '"+name+"'")
+	}
+	let b = starts_with(name, "foe") ? s.foe : starts_with(name, "ally") ? s.ally : s.self
+	let what = name[dot+1..]
+	if what=="walked" { return b.walked }
+	if what=="thrown" { return b.thrown }
+	if what=="hp" { return b.hp }
+	if what=="lost" { return b.lost }
+	if what!="joined" { fail("mechanic trial: no measure '"+name+"'") }
+	return b.joined ? 1.0 : 0.0
+}
+
+fn _says(what: str) -> str = match what {
+	"walked" => "metres walked"
+	"thrown" => "metres from its place"
+	"hp" => "health at the end"
+	"lost" => "health lost"
+	"joined" => "changed sides"
+	"mine" => "own units at most"
+	_ => "stock"
+}
+
+fn _play(rules: data.Node, p: blocks.MechanicPart, seed: u64, what: str) -> f64! {
+	let s = stage(rules, p, seed)?
+	while !is_done(s) { step(s) }
+	return measure(s, what)?
+}
+
+fn _words(all: str) -> data.Node = _list(all=="" ? [] : map(split(all, " "), x => data.text_of(x)))
+fn _truth(on: bool) -> data.Node = data.Node { kind: data.TRUTH, text: on ? "true" : "false", names: [], items: [] }
+
+// {passed, parts: [{part, systems, components, measure, expected, with, without, pass, text}]} of the parts, each against the match without it.
+fn trial(rules: data.Node, given: [data.Node], seed: u64) -> data.Node! {
+	let plan = plans.planned(rules, given)?
+	let list = data.new_list()
+	var passed = true
+	for i in 0..len(plan.parts) {
+		let p = plan.parts[i]
+		let sign = blocks.sign(p.effect, p.trigger, p.target)?
+		let what = sign[1..]
+		let more = sign[0]=='+'
+		var bare = rules
+		if len(plan.parts)>1 {
+			let others: [data.Node] = []
+			for j in 0..len(plan.parts) { if j!=i { push(others, plans.part_node(plan.parts[j])) } }
+			bare = plans.planned(rules, others)?.rules
+		}
+		let with = _play(plan.rules, p, seed, what)?
+		let without = _play(bare, p, seed, what)?
+		let margin = max(0.05, abs(without)*0.02)
+		let pass = more ? with>without+margin : with<without-margin
+		passed = passed&&pass
+		let j = data.new_object()
+		data.put(j, "part", plans.short_part(p))
+		data.put(j, "systems", _words(blocks.systems(p.effect, p.trigger)))
+		data.put(j, "components", _words(blocks.components(p.effect, p.trigger)))
+		data.put(j, "measure", data.text_of(what))
+		data.put(j, "expected", data.text_of(more ? "more" : "less"))
+		data.put(j, "with", _num(with, 2))
+		data.put(j, "without", _num(without, 2))
+		data.put(j, "pass", _truth(pass))
+		let dot = find(what, ".")
+		let whose = dot<0 ? "" : what[0..dot]
+		data.put(j, "text", data.text_of($"{p.effect} of {p.type}, {whose} {_says(what[dot+1..])}: {amounts.decimal(without, 1)} without, {amounts.decimal(with, 1)} with"))
+		push(list.items, j)
+	}
+	let out = data.new_object()
+	data.put(out, "passed", _truth(passed))
+	data.put(out, "parts", list)
+	return out
+}
