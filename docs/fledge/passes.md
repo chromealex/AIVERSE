@@ -1,0 +1,34 @@
+# PRISMA in Fledge: pictures, the graph of a frame, the compositor
+
+The numbers of the passes, FBX, rays and draws by the card are in [render.md](render.md). This page goes on from there.
+
+| Module | What it does |
+| --- | --- |
+| `post_store` | the pictures that PRISMA draws into, by the size of the scene: three sizes at once, what waits for the card, how many bytes |
+| `frame_plan`, `frame_graph` | the order of passes and shared memory; what a device can not do; the pool; drawing a plan |
+| `post_draw` | one pass over its target; the steps of `post_chain`, straight or through a graph |
+| `post_compositor` | the `compositor` of a profile: reading it, its order, drawing it |
+
+`exports/passes.fdg` is for this area only, so other threads do not write into the same file.
+
+**The store is an array of whole numbers** that C++ owns (`PrismaStore.h`): a head of 4 and rows of 9. A call gets it with room for 160 rows more. A
+size is a number, 0 for none; `PrismaStore::Size` took the place of `Prisma::Sized&`, and a `PrismaTarget` is a copy, not a reference into a map.
+What waits is a row too, with the number of the card's work, or without one where a device has none: then it goes when all is idle.
+
+`PrismaStore::uses()` counts how often a size was asked for. The noise of ambient occlusion and reflections turns with it.
+
+`Prisma::runCompositor` and `runSteps` give programs and pictures through calls, because `Prisma.cpp` still makes them.
+
+Gone: `PrismaRenderGraph.h`, `PrismaGraphDispatch.h`, `PrismaGraphResourcePool.h`, `PrismaRhiExecutor.h`, `PrismaBloomGraph.h`. `PrismaGpuRetirement.h`
+stays for `Renderer3DMotion.h` and `PrismaScreenLighting.h` until these move.
+
+`tests/fledge/prisma_calls.cpp` draws frames of any effects, sizes, views and qualities on a device that writes down every call and sometimes refuses
+one. The recorded sum is that of the C++ before.
+
+## Speeds
+
+Whole frames on a device that does nothing, 1280 x 720, Clang, microseconds before and now: only the last pass 4.8 / **5.6**, glow of nine passes
+5.9 / **9.0**, the same through the graph and its pool 6.8 / **13.7**, a compositor of four passes 5.1 / **7.1**. Slower by about 0.3 us for each pass:
+a call into Fledge for each, targets found by going through the rows, and the graph is planned anew each frame (the C++ kept the plan).
+
+`GPU-TWIN: exempt`: this tells the card what to draw. `SIMD: exempt`: a few numbers for each pass.

@@ -1,0 +1,58 @@
+// The pull and push of two magnets (engine/mechanics/Polaris.h). Poles are -1, 0 for iron, 1. For many pairs at once there is the kernel
+// engine/compute/shaders/polaris.fdg, which takes the same numbers and gives the same force.
+use real
+use space
+
+struct Magnet[T] {
+	answer, reach, strongest: T // how much of a field it takes, 0 to 1; metres; newtons
+	pole: int
+}
+
+struct Pair[T] {
+	gap: space.Three[T] // from the first to the second
+	reach, limit: T // below 0: they push
+	first, second: T // their answers
+}
+
+fn sound[T: real.Real](m: Magnet[T]) -> bool {
+	let one = real.whole(m.reach, 1)
+	let least = real.ratio(one, 1, 1000)
+	return abs(m.pole)<=1&&!(m.answer<real.whole(one, 0))&&!(one<m.answer)&&!(m.reach<least)&&!(real.whole(one, 10000)<m.reach)&&!(m.strongest<least)&&!(real.whole(one, 1000000)<m.strongest)
+}
+
+fn _near[T: real.Real](v, r: T) -> bool = real.minus(r)<v&&v<r
+
+// None if one of them is not sound, if both are iron, or if they are too far from each other: before numbers are squared, so that none is too large.
+fn pair[T: real.Real](a, b: Magnet[T], gap: space.Three[T]) -> Pair[T]? {
+	if !sound(a)||!sound(b)||a.pole==0&&b.pole==0 { return none }
+	let r = real.least(a.reach, b.reach)
+	if !_near(gap.x, r)||!_near(gap.y, r)||!_near(gap.z, r) { return none }
+	let limit = real.least(a.strongest, b.strongest)
+	return Pair { gap, reach: r, limit: a.pole==b.pole ? real.minus(limit) : limit, first: a.answer, second: b.answer }
+}
+
+fn _part[T: real.Real](v, scale, limit: T) -> T {
+	let zero = real.whole(v, 0)
+	let much = real.size(v)*scale
+	return (v<zero)!=(limit<zero) ? real.minus(much) : much
+}
+
+// On the first, in newtons; on the second it is the opposite.
+fn force[T: real.Real](p: Pair[T]) -> space.Three[T] {
+	let zero = real.whole(p.reach, 0)
+	let u = space.over(p.gap, p.reach)
+	// A little less than the reach: each axis is rounded, and a point outside could come out inside.
+	let near = real.ratio(zero, 8191, 8192)-space.dot(u, u)
+	if p.limit==zero||!(zero<near) { return space.Three { x: zero, y: zero, z: zero } }
+	let scale = real.size(p.limit)*(p.first*p.second)*(near+near)
+	return space.Three { x: _part(u.x, scale, p.limit), y: _part(u.y, scale, p.limit), z: _part(u.z, scale, p.limit) }
+}
+
+test "poles" {
+	let m: fn(int) -> Magnet[real.Fix] = pole => Magnet { answer: real.Fix { raw: 65536 }, reach: real.Fix { raw: 4*65536 }, strongest: real.Fix { raw: 65536 }, pole }
+	let zero = real.Fix { raw: 0 }
+	let gap = space.Three { x: real.Fix { raw: 65536 }, y: zero, z: zero }
+	if let p = pair(m(1), m(-1), gap) { assert zero<force(p).x } else { assert false }
+	if let p = pair(m(1), m(1), gap) { assert force(p).x<zero } else { assert false }
+	assert pair(m(0), m(0), gap)==none
+}

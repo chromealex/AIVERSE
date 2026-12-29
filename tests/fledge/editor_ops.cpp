@@ -27,11 +27,11 @@ void check(const std::string& got, const std::string& want) {
 
 int main() {
     std::set<std::string> names;
-    for (const char* group : {"ai", "animation", "balance", "battle", "branding", "building", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "mechanics", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "pulse", "raid", "roads", "routes", "scenario", "schema", "scripts", "sound", "strategic", "terrain", "terraweave", "tiles", "time", "ui", "voice", "water", "xr"})
+    for (const char* group : {"ai", "animation", "balance", "battle", "branding", "building", "checks", "cloud", "curves", "documents", "fields", "fog", "fx", "generator", "geometry", "ground", "haptics", "heat", "language", "lens", "light", "links", "liqua", "map", "mechanics", "modeling", "mods", "motion", "net", "neural", "objects", "online", "overlay", "packages", "planets", "port", "project", "projects", "proxies", "pulse", "raid", "roads", "routes", "scenario", "scene", "schema", "scripts", "sound", "strategic", "terrain", "terraweave", "tiles", "time", "ui", "voice", "water", "xr"})
         for (const auto& op : fledge::editorOps(group)) {
             NEMI_TEST_CHECK(names.insert(op.name).second && !op.about.empty() && op.schema.starts_with("{"));
         }
-    NEMI_TEST_CHECK(names.size() == 506);
+    NEMI_TEST_CHECK(names.size() == 515);
     NEMI_TEST_CHECK(fledge::editorOps("none").empty());
 
     check(step("packages", "package_add", R"({"id":"stone@^1.0","force":true})"),
@@ -454,6 +454,10 @@ int main() {
     check(step("world_tree", "settings", R"({"editor":{"hierarchy":{"label":"name","previewTicks":900,"groupings":[{"title":"A","by":["owner","x"]}]}}})", "{}"),
           R"x({"errors":["editor.hierarchy.groupings: unknown key 'x' (owner, type, kind, category, origin, region, parent, tag, component, data:<key>)"],)x"
           R"("previewTicks":600,"label":"name","categories":[],"groupings":[{"title":"A","by":["owner"]}]})");
+    // Objects of a scene (scene_objects.fdg).
+    check(step("scene_objects", "spot", R"({"kind":"collider","of":{"min":[0,0,0],"max":[2,4,6]}})"), "[1.0,2.0,3.0]");
+    check(step("scene_objects", "moved", R"({"kind":"spawn","of":[1,2,3],"by":[1,0,-1]})"), "[2,2,2]");
+    check(step("scene_objects", "placed", R"({"of":{"Transform":{"yaw":5}},"key":"rotationX","value":3})"), R"({"Transform":{"rotation":[3,5,0]}})");
     // Drafts of graphs and what they refer to (graph_drafts.fdg, graph_links.fdg).
     const char* graph = R"("graph":{"nodes":[{"id":"a","op":"constant"},{"id":"b","op":"sampleTexture","texture":"x.png","inputs":[""]}],"outputs":{}})";
     check(step("graph_drafts", "edits", (std::string(R"({"family":"shader","edits":[{"action":"connect","from":"a","to":"b","index":0},{"action":"deleteNode","node":"a"}],)") + graph + "}").c_str()),

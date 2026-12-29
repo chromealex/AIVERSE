@@ -1,0 +1,327 @@
+// The atlases of a game out of its small pictures (tools/atlas/AtlasBuild.h): which pictures go in, their frames, copies and outlines,
+// and the pages. The caller reads the files of the pictures and writes those of the pages.
+use atlas
+use atlas_pages
+use atlas_rules as rules
+use geometry/outline as outlines
+
+const _SAVING: f32 = 0.12 // an outline that saves less of its rectangle is not worth it
+
+extern fn _take(to: [u32], from: ptr, bytes: long) = "memcpy"
+extern fn _give(to: ptr, from: [u32], bytes: long) = "memcpy"
+
+struct Settings { pages: atlas.Settings, trim: bool, most_texture, mip_levels: int }
+
+// `size` reads picture i and gives its width << 32 | height, 0 when it cannot be read; `pixels` are those of the last one.
+// `page` gives room for a page of a width and a height.
+struct Files { size: fn(int) -> long, pixels: fn() -> ptr, page: fn(int, int) -> ptr }
+
+struct Source { path: str, props: rules.Props, sheet: bool, wide, tall: int } // `sheet`: a sheet of frames of this size, see rules.sheets
+
+struct LeftOut { path, why: str, fits: int } // `fits`: the size at which it would go in, or -1
+
+struct _Item {
+	path, sheet: str // `sheet`: the picture that it is a frame of, or ""
+	props: rules.Props
+	px: [u32]
+	w, h, left, top, source_w, source_h, source: int
+	solid: bool
+	mesh: [f32]
+}
+
+struct Grid { path: str, across, down, w, h, source: int }
+struct Group { name: str, textures, unique, pages: int, used, area: long }
+struct Page { group: str, number, w, h: int, alpha, mips: bool }
+struct Texture { path: str, page, x, y, w, h, left, top, source_w, source_h: int, turned: bool, mesh: [f32] }
+
+struct Made {
+	candidates, copies: int
+	left_out: [LeftOut]
+	warnings: [str]
+	groups: [Group]
+	pages: [Page]
+	textures: [Texture]
+	sheets: [Grid]
+	used: [int] // the pictures that the atlas has now
+	gpu: long // bytes of these as textures of their own
+}
+
+struct _Work {
+	set: Settings
+	files: Files
+	made: Made
+	keys: [str]
+	groups: {str: [_Item]}
+	grids: {str: Grid}
+	room: [u32] // the picture or the page at hand
+}
+
+fn is_picture(path: str) -> bool {
+	let p = lower(path)
+	return any([".png", ".jpg", ".jpeg", ".tga"], e => ends_with(p, e))
+}
+
+// `sources` in the order of their paths.
+fn build(sources: [Source], set: Settings, files: Files) -> Made! {
+	let made = Made { candidates: 0, copies: 0, left_out: [], warnings: [], groups: [], pages: [], textures: [], sheets: [], used: [], gpu: 0 }
+	let w = _Work { set: set, files: files, made: made, keys: [], groups: {}, grids: {}, room: [] }
+	for i in 0..len(sources) {
+		if sources[i].props.group!=""&&is_picture(sources[i].path) { _add(w, sources[i], i) }
+	}
+	let shared: [str] = []
+	sort(w.keys)
+	for key in w.keys {
+		// A page with a single picture saves nothing.
+		if len(w.groups[key])==1 {
+			_leave(w, w.groups[key][0].path, "alone in group "+key)
+		} else {
+			push(shared, key)
+		}
+	}
+	for key in shared { _pack(w, key, w.groups[key])? }
+	return made
+}
+
+fn _leave(w: _Work, path, why: str) { push(w.made.left_out, LeftOut { path: path, why: why, fits: -1 }) }
+
+fn _warn(w: _Work, path, what: str) { push(w.made.warnings, "atlas: "+path+": "+what) }
+
+fn _room(w: _Work, n: int) {
+	if len(w.room)>=n { return }
+	delete w.room
+	w.room = array(n, 0)
+}
+
+// ---- the pictures
+
+fn _add(w: _Work, s: Source, source: int) {
+	w.made.candidates++
+	let p = s.props
+	if p.no_atlas {
+		_leave(w, s.path, "noAtlas")
+		return
+	}
+	if p.repeat {
+		_leave(w, s.path, "wrap: repeat")
+		return
+	}
+	let size = w.files.size(source)
+	if size==0 {
+		_leave(w, s.path, "cannot decode")
+		push(w.made.warnings, "atlas: cannot decode "+s.path)
+		return
+	}
+	let wide = int(size>>32)
+	let tall = int(size&0x7fffffff)
+	_room(w, wide*tall)
+	_take(w.room, w.files.pixels(), long(wide)*tall*4)
+	// A sheet of frames becomes one item for each frame.
+	var across = 1
+	var down = 1
+	if s.sheet&&p.frames {
+		let whole = s.wide==0&&s.tall==0
+		let fw = whole ? wide : s.wide
+		let fh = whole ? tall : s.tall
+		if fw>0&&fh>0&&wide%fw==0&&tall%fh==0 {
+			across = wide/fw
+			down = tall/fh
+		} else {
+			_warn(w, s.path, "frames: the frame size does not divide the sheet (or differs between its uses), kept whole")
+			p.trim = false
+			p.rotate = false
+			p.mesh = false
+			p.tight = false
+		}
+	}
+	if p.mips&&p.tight {
+		_warn(w, s.path, "tight packing is off in groups with mipmaps")
+		p.tight = false
+	}
+	let fw = wide/across
+	let fh = tall/down
+	let frames = across*down
+	let most = w.set.most_texture>0 ? w.set.most_texture : w.set.pages.most_page/4
+	let fits = min(most, w.set.pages.most_page-2*_edge(w, p)-(p.mips ? 1<<w.set.mip_levels : 0))
+	let items: [_Item] = []
+	for f in 0..frames {
+		let left = f%across*fw
+		let top = f/across*fh
+		let seen = _seen(w.room, wide, left, top, fw, fh, p.trim)
+		if max(seen[2], seen[3])>fits||_gap(w, p)<0 {
+			_leave(w, s.path, $"too large ({fw}x{fh} > {most})")
+			if _gap(w, p)>=0&&fits>0&&frames==1 { w.made.left_out[len(w.made.left_out)-1].fits = fits }
+			return
+		}
+		push(items, _Item {
+			path: frames>1 ? $"{s.path}#{f}" : s.path, sheet: frames>1 ? s.path : "", props: p, px: _cut(w.room, wide, left+seen[0], top+seen[1], seen[2], seen[3])
+			w: seen[2], h: seen[3], left: seen[0], top: seen[1], source_w: fw, source_h: fh, source: source, solid: seen[4]==1, mesh: []
+		})
+	}
+	if frames>1 { w.grids[s.path] = Grid { path: s.path, across: across, down: down, w: wide, h: tall, source: source } }
+	// The frames of a sheet share pages, which are solid only when all of them are.
+	let key = rules.group_key(p, all(items, i => i.solid))
+	if !has(w.groups, key) {
+		push(w.keys, key)
+		w.groups[key] = []
+	}
+	for i in items { push(w.groups[key], i) }
+}
+
+fn _gap(w: _Work, p: rules.Props) -> int = p.padding>=0 ? p.padding : w.set.pages.padding
+fn _edge(w: _Work, p: rules.Props) -> int = p.extrude>=0 ? p.extrude : w.set.pages.extrude
+
+// rules.seen of a part of a picture.
+fn _seen(px: [u32], wide, left, top, w, h: int, trim: bool) -> [int] {
+	if w==wide&&top==0 { return rules.seen(px, w, h, trim) }
+	return rules.seen(_cut(px, wide, left, top, w, h), w, h, trim)
+}
+
+fn _cut(px: [u32], wide, left, top, w, h: int) -> [u32] {
+	let out: [u32] = array(w*h, 0)
+	for y in 0..h {
+		let from = (top+y)*wide+left
+		for x in 0..w { out[y*w+x] = px[from+x] }
+	}
+	return out
+}
+
+// ---- the pages
+
+fn _same(a, b: _Item) -> bool {
+	if a.w!=b.w||a.h!=b.h { return false }
+	for i in 0..len(a.px) { if a.px[i]!=b.px[i] { return false } }
+	return true
+}
+
+fn _digest(i: _Item) -> u64 {
+	var h = u64(i.w)<<32|u64(i.h)
+	for p in i.px { h = (h^u64(p))*0x100000001b3 }
+	return h
+}
+
+// For each item the first with the same pixels.
+fn _firsts(items: [_Item]) -> [int] {
+	let out: [int] = []
+	let known: {u64: [int]} = {}
+	for i in 0..len(items) {
+		let digest = _digest(items[i])
+		if !has(known, digest) { known[digest] = [] }
+		var first = i
+		for k in known[digest] {
+			if _same(items[k], items[i]) {
+				first = k
+				break
+			}
+		}
+		if first==i { push(known[digest], i) }
+		push(out, first)
+	}
+	return out
+}
+
+fn _folder(path: str) -> str {
+	var end = 0
+	for i in 0..len(path) { if path[i]=='/' { end = i } }
+	return path[0..end]
+}
+
+fn _pack(w: _Work, key: str, items: [_Item]) -> ! {
+	let firsts = _firsts(items)
+	let place = array(len(items), 0) // of the firsts, among them
+	let drawn: [_Item] = []
+	for i in 0..len(items) {
+		if firsts[i]!=i { continue }
+		place[i] = len(drawn)
+		push(drawn, items[i])
+		if items[i].props.mesh { items[i].mesh = _outline(items[i]) }
+	}
+	w.made.copies += len(items)-len(drawn)
+
+	var set = w.set.pages
+	let mips = items[0].props.mips
+	let tight = items[0].props.tight
+	set.tight = int(tight)
+	set.padding = 0
+	set.extrude = 0
+	for i in items {
+		set.padding = max(set.padding, _gap(w, i.props))
+		set.extrude = max(set.extrude, _edge(w, i.props))
+	}
+	if mips { // neighbours stay apart down to the smallest level that is used
+		set.align = 1<<w.set.mip_levels
+		set.padding = max(set.padding, set.align)
+	}
+	let sprites: [atlas.Sprite] = []
+	let rows: [int] = []
+	let shapes: [[int]] = [] // rows of each
+	for i in drawn {
+		var shape: [int] = []
+		if tight&&len(i.mesh)>0 { shape = atlas_pages.rows_of(i.mesh, i.w, i.h) }
+		let first = len(rows)
+		for r in shape { push(rows, r) }
+		push(shapes, shape)
+		push(sprites, atlas.Sprite { w: i.w, h: i.h, rotate: int(i.props.rotate), first: first, last: len(rows) })
+	}
+	let order = atlas.Order { sprites: sprites, rows: rows, names: map(drawn, i => i.path), groups: map(drawn, i => _folder(i.path)), settings: set }
+	var got = atlas.Pages { sizes: [], places: [] }
+	if let p = atlas.pack(order) { got = p } else why { fail("atlas group '"+key+"': "+why) }
+
+	let count = len(got.sizes)/2
+	let g = Group { name: key, textures: len(items), unique: len(drawn), pages: count, used: 0, area: 0 }
+	let first_page = len(w.made.pages)
+	for p in 0..count { g.area += _draw(w, key, p, got, drawn, shapes, set, mips) }
+	for i in drawn { g.used += long(i.w)*i.h }
+	push(w.made.groups, g)
+	for i in 0..len(items) {
+		let m = items[i]
+		let at = got.places[place[firsts[i]]]
+		push(w.made.textures, Texture {
+			path: m.path, page: first_page+at.page, x: at.x, y: at.y, w: m.w, h: m.h, left: m.left, top: m.top, source_w: m.source_w
+			source_h: m.source_h, turned: at.turned==1, mesh: items[firsts[i]].mesh
+		})
+		if m.sheet=="" {
+			push(w.made.used, m.source)
+			w.made.gpu += long(m.source_w)*m.source_h*4
+		} else if has(w.grids, m.sheet) { // counted with its first frame
+			let grid = w.grids[m.sheet]
+			remove(w.grids, m.sheet)
+			push(w.made.sheets, grid)
+			push(w.made.used, grid.source)
+			w.made.gpu += long(grid.w)*grid.h*4
+		}
+	}
+}
+
+fn _outline(i: _Item) -> [f32] {
+	let alpha: [u8] = array(len(i.px), 0)
+	for k in 0..len(i.px) { alpha[k] = i.px[k]>>24 }
+	return outlines.around(alpha, i.w, i.h, i.props.corners, f64(_SAVING), atlas_pages.MESH_UNITS)
+}
+
+// Draws a page and gives its area.
+fn _draw(w: _Work, key: str, number: int, got: atlas.Pages, drawn: [_Item], shapes: [[int]], set: atlas.Settings, mips: bool) -> long {
+	let wide = got.sizes[2*number]
+	let tall = got.sizes[2*number+1]
+	let n = wide*tall
+	_room(w, n)
+	for i in 0..n { w.room[i] = 0 }
+	var alpha = false
+	for k in 0..len(drawn) {
+		let at = got.places[k]
+		if at.page!=number { continue }
+		let i = drawn[k]
+		let turned = at.turned==1
+		if set.tight==1 {
+			let shape = atlas.written(i.w, i.h, shapes[k], set.extrude, turned)
+			let listed = [shape.y0]
+			for r in shape.rows { push(listed, r) }
+			rules.draw_shape(w.room, wide, i.px, i.w, i.h, at.x, at.y, turned, listed)
+		} else {
+			rules.draw(w.room, wide, i.px, i.w, i.h, at.x, at.y, turned, set.extrude)
+		}
+		if !i.solid { alpha = true }
+	}
+	push(w.made.pages, Page { group: key, number: number, w: wide, h: tall, alpha: alpha, mips: mips })
+	_give(w.files.page(wide, tall), w.room, long(n)*4)
+	return n
+}

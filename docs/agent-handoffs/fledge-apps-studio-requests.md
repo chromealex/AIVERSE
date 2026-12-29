@@ -42,5 +42,9 @@
   the same 1,200 edits on a small project: the same answers, errors and files.
 - `live_forest`: the whole old drawing of the forest against the new one with a stand-in renderer, 2,000 pictures of random forests with up to
   1,500 plants, 17.5 million numbers that go to the renderer: 0 differ; a picture 1.08 -> 0.57 ms.
+- `panel_rules`: the old branches against the new ones, 250,000 requests: 0 differ (the same texts; wrong ones throw `std::runtime_error`
+  everywhere). Smaller pictures of captures now come from `pictures.averaged`: the mean is rounded, not cut, so a colour may be 1 higher;
+  3000x2000 to 768: 26 -> 19 ms, to 2000: 48 -> 70 ms (to speed up later). A list of 500 textures takes 4.8 ms.
+- Fixed: undo of one change of an agent read its links after they were gone (`StudioSession.cpp`, since the rules for the agent moved).
 
 Next: the rest of `StudioScene.cpp`, the rest of `StudioSession.cpp`.

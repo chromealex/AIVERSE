@@ -2483,14 +2483,14 @@ Json StudioScene::textureReadback(const Json& params, std::string (*encodeRgb)(c
     const auto it = std::find_if(resources.begin(), resources.end(), [&](const auto& t){ return t.handle.id == id && id > 0; });
     if (it == resources.end()) throw std::runtime_error("Texture was released");
     const auto& t = *it;
-    if (mip < 0 || mip >= t.mipLevels || mip >= 31 || layer < 0 ||
-        layer >= (t.dimension == gfx::TextureDimension::Texture3D ? std::max(1,t.depth >> mip) : t.arrayLayers))
-        throw std::runtime_error("Texture subresource changed");
-    const size_t pixelBytes = render::texturePreviewPixelBytes(t.format);
-    if (!pixelBytes || t.sampleCount != 1 || t.dimension == gfx::TextureDimension::Texture1D)
-        throw std::runtime_error("Unsupported texture readback format or sampling");
-    if (uint64_t(std::max(1,t.width >> mip)) * std::max(1,t.height >> mip) > (16u << 20) / pixelBytes)
-        throw std::runtime_error("Selected mip exceeds the 16 MiB readback limit");
+    Json asked = Json::object();
+    for (const auto& [name, value] : std::initializer_list<std::pair<const char*, int64_t>>{{"mip", mip}, {"layer", layer},
+             {"mips", t.mipLevels}, {"layers", t.arrayLayers}, {"samples", t.sampleCount}, {"width", t.width}, {"height", t.height},
+             {"depth", t.depth}, {"pixel", int64_t(render::texturePreviewPixelBytes(t.format))}})
+        asked.set(name, Json::number(value));
+    asked.set("volume", Json::fromBool(t.dimension == gfx::TextureDimension::Texture3D));
+    asked.set("line", Json::fromBool(t.dimension == gfx::TextureDimension::Texture1D));
+    fledge::editorStep("panel_rules", "texture_read", asked);
     auto completion = std::make_shared<std::promise<Json>>();
     auto future = completion->get_future().share();
     gfx::TextureReadbackDesc desc;
@@ -2528,29 +2528,17 @@ Json StudioScene::textureReadback(const Json& params, std::string (*encodeRgb)(c
 }
 
 Json StudioScene::textureResources() const {
-    static const char* formats[]={"RGBA8","R8","Depth","RGBA32F","ETC2_RGB8","ETC2_RGBA8","BC1","BC3","BC7","ASTC_4x4","ASTC_6x6",
-        "RGBA8_sRGB","RGBA16F","BC4","BC5","EAC_R11","RG8","R16F","RG16F","R32F","RG32F","BC6H_UFloat","BC6H_SFloat",
-        "BC1_sRGB","BC3_sRGB","BC7_sRGB","ETC2_RGB8_sRGB","ETC2_RGBA8_sRGB","ASTC_4x4_sRGB","ASTC_6x6_sRGB"};
     Json list=Json::array();
-    size_t total=0;
     for(const auto& t:device_->textureResources()){
-        Json o=Json::object();
-        const size_t f=size_t(t.format);
-        static constexpr const char* dimensions[]={"1D","2D","3D","2D Array","Cube","Cube Array"};
-        const size_t dimension=size_t(t.dimension);
-        o.set("dimension",Json::string(dimension<std::size(dimensions)?dimensions[dimension]:"Unknown"));
-        o.set("id",Json::number(int64_t(t.handle.id)));
-        o.set("format",Json::string(f<sizeof(formats)/sizeof(formats[0])?formats[f]:"?"));
-        o.set("width",Json::number(int64_t(t.width)));o.set("height",Json::number(int64_t(t.height)));
-        o.set("depth",Json::number(int64_t(t.depth)));o.set("layers",Json::number(int64_t(t.arrayLayers)));
-        o.set("mips",Json::number(int64_t(t.mipLevels)));o.set("samples",Json::number(int64_t(t.sampleCount)));
-        o.set("renderTarget",Json::fromBool(t.renderTarget));o.set("bytes",Json::number(int64_t(t.estimatedBytes)));
-        total+=t.estimatedBytes;
-        list.push(std::move(o));
+        Json row=Json::object();
+        const auto put=[&](const char* name,auto value){row.set(name,Json::number(int64_t(value)));};
+        put("dimension",t.dimension);put("id",t.handle.id);put("format",t.format);put("width",t.width);put("height",t.height);
+        put("depth",t.depth);put("layers",t.arrayLayers);put("mips",t.mipLevels);put("samples",t.sampleCount);
+        row.set("renderTarget",Json::fromBool(t.renderTarget));put("bytes",t.estimatedBytes);
+        list.push(std::move(row));
     }
-    Json out=Json::object();
-    out.set("textures",list);out.set("totalBytes",Json::number(int64_t(total)));
-    return out;
+    Json asked=Json::object();asked.set("textures",std::move(list));
+    return fledge::editorStep("panel_rules","textures",asked)["result"];
 }
 void StudioScene::setOverlayShapes(std::vector<OverlayShape> shapes) {
     for(auto& shape:shapes)if(shape.kind==4)StudioCaptionFont::limitLabel(shape.text);
@@ -2578,9 +2566,9 @@ void StudioScene::drawBrushCursor(const Camera& view,int width,int height) {
 }
 void StudioScene::setSnap(bool enabled,float move,float rotate,float scale) {
     snapEnabled_=enabled;
-    if(std::isfinite(move)&&move>0)snapMove_=std::clamp(move,0.001f,1000.0f);
-    if(std::isfinite(rotate)&&rotate>0)snapRotate_=std::clamp(rotate,0.1f,180.0f);
-    if(std::isfinite(scale)&&scale>0)snapScale_=std::clamp(scale,0.001f,10.0f);
+    snapMove_=fledge::snapStep(snapMove_,move,0.001f,1000.0f);
+    snapRotate_=fledge::snapStep(snapRotate_,rotate,0.1f,180.0f);
+    snapScale_=fledge::snapStep(snapScale_,scale,0.001f,10.0f);
 }
 fledge::HandleSet StudioScene::handleSet() const {
     // Scale always uses the object's own axes (a world-axis scale of a rotated

@@ -1,0 +1,127 @@
+// Whether one gets through the door of a lift, and whether a lift that moves meets something. Boxes are six numbers, x, y, z of both
+// corners.
+use real
+
+// Two ways are the same: in floating point the two ends of a box that moved differ by rounding, so up to a nanometre.
+fn _agree[T: real.Real](a, b: T) -> bool = !(real.ratio(a, 1, 1000000000)<real.size(a-b))
+
+fn _good[T: real.Real](b: [T]) -> bool = b[0]<b[3]&&b[1]<b[4]&&b[2]<b[5]
+
+fn _meet[T: real.Real](a: [T], i: int, b: [T], j: int) -> bool {
+	for k in 0..3 { if !(a[i+k]<b[j+k+3]&&b[j+k]<a[i+k+3]) { return false } }
+	return true
+}
+
+// Does a box go into one of `list`? Touching is no meeting.
+fn hits[T: real.Real](box, list: [T]) -> bool {
+	for j in 0..len(list)/6 { if _meet(box, 0, list, 6*j) { return true } }
+	return false
+}
+
+fn _around[T: real.Real](list: [T]) -> [T] {
+	let out = [list[0], list[1], list[2], list[3], list[4], list[5]]
+	for i in 6..len(list) { out[i%6] = i%6<3 ? real.least(out[i%6], list[i]) : real.most(out[i%6], list[i]) }
+	return out
+}
+
+// The free space between the boxes of both halves of a door that slide along the side `along` (0 or 2). False: there is none.
+fn gap[T: real.Real](one, other: [T], along: int, out: [T]) -> bool {
+	if len(one)==0||len(other)==0 { return false }
+	let a = _around(one)
+	let b = _around(other)
+	for k in 0..3 {
+		out[k] = real.most(a[k], b[k])
+		out[k+3] = real.least(a[k+3], b[k+3])
+	}
+	out[along] = a[along+3]
+	out[along+3] = b[along]
+	return _good(out)
+}
+
+// All that a box touches on its way.
+fn swept[T: real.Real](from, to, out: [T]) {
+	for k in 0..3 {
+		out[k] = real.least(from[k], to[k])
+		out[k+3] = real.most(from[k+3], to[k+3])
+	}
+}
+
+fn _moved[T: real.Real](from, to: [T], at: int) -> bool {
+	for k in at..at+3 { if !_agree(to[k]-from[k], to[k+3]-from[k+3]) { return false } }
+	return true
+}
+
+fn moved[T: real.Real](from, to: [T]) -> bool = _good(from)&&_good(to)&&_moved(from, to, 0)
+
+// Does a body get straight through the gap, from one side of it to the other, without going into one of the boxes of the lift?
+fn slips_through[T: real.Real](from, to, space: [T], along: int, list: [T]) -> bool {
+	let none = real.whole(from[0], 0)
+	let k = 2-along
+	if !_agree(to[1]-from[1], none)||!_agree(to[along]-from[along], none) { return false }
+	if from[1]<space[1]||space[4]<from[4]||from[along]<space[along]||space[along+3]<from[along+3] { return false }
+	let there = !(space[k]<from[k+3])&&!(to[k]<space[k+3])
+	let back = !(space[k]<to[k+3])&&!(from[k]<space[k+3])
+	if !there&&!back { return false }
+	let way = array(6, none)
+	swept(from, to, way)
+	return !hits(way, list)
+}
+
+// Does one of the boxes carry the whole ground of a body, at most `loose` below it?
+fn carried[T: real.Real](body, list: [T], loose: T) -> bool {
+	for j in 0..len(list)/6 {
+		let i = 6*j
+		if !(body[0]<list[i])&&!(list[i+3]<body[3])&&!(body[2]<list[i+2])&&!(list[i+5]<body[5])&&!(body[1]<list[i+4])&&!(loose<body[1]-list[i+4]) { return true }
+	}
+	return false
+}
+
+// Riders move straight up or down, those of one group all alike (group 0 is none).
+fn together[T: real.Real](from, to: [T], groups: [u64]) -> bool {
+	for r in 0..len(groups) {
+		let i = 6*r
+		let none = real.whole(from[i], 0)
+		if !_moved(from, to, i)||!_agree(to[i]-from[i], none)||!_agree(to[i+2]-from[i+2], none) { return false }
+		if groups[r]==0 { continue }
+		var first = 0
+		while groups[first]!=groups[r] { first++ }
+		for k in 0..3 { if !_agree(to[6*first+k]-from[6*first+k], to[i+k]-from[i+k]) { return false } }
+	}
+	return true
+}
+
+// Two boxes move at once: does the one go into the other on the way, seen from the other? A body that stands on a floor which rises with
+// it stays at rest with it.
+fn _run_into[T: real.Real](from, to: [T], i: int, others, ends: [T], j: int) -> bool {
+	for k in 0..3 {
+		let by = ends[j+k]-others[j+k]
+		let low = real.least(from[i+k], to[i+k]-by)
+		let high = real.most(from[i+k+3], to[i+k+3]-by)
+		if !(low<others[j+k+3]&&others[j+k]<high) { return false }
+	}
+	return true
+}
+
+// Does a rider run into a part of the lift (`parts`, which go to `ends`), or into a rider of another group?
+fn collide[T: real.Real](from, to: [T], groups: [u64], parts, ends: [T]) -> bool {
+	for r in 0..len(groups) {
+		for j in 0..len(parts)/6 { if _run_into(from, to, 6*r, parts, ends, 6*j) { return true } }
+		for o in r+1..len(groups) {
+			if groups[r]!=0&&groups[r]==groups[o] { continue }
+			if _run_into(from, to, 6*r, from, to, 6*o) { return true }
+		}
+	}
+	return false
+}
+
+fn _r(n: long) -> real.Fix = real.Fix { raw: n*65536 }
+
+test "a rider goes up with the floor" {
+	let body = [_r(0), _r(1), _r(0), _r(1), _r(3), _r(1)]
+	let up = [_r(0), _r(2), _r(0), _r(1), _r(4), _r(1)]
+	let ground = [_r(0), _r(0), _r(0), _r(1), _r(1), _r(1)]
+	let rises = [_r(0), _r(1), _r(0), _r(1), _r(2), _r(1)]
+	assert together(body, up, [0])&&!collide(body, up, [0], ground, rises)
+	assert collide(body, body, [0], ground, rises)
+	assert carried(body, ground, _r(0))&&!hits(body, ground)
+}

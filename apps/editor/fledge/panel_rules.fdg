@@ -1,0 +1,356 @@
+// Requests of the panels of Studio that need no map: the boxes that things bump into, zones of erosion, what of a game may stay in the map,
+// a plugin that wants to see maps, pages of links between files, textures on the card, memory for caves, the inputs of a face.
+// The hosts are apps/studio-native/{StudioHost,StudioSession,StudioScene}.cpp, StudioCavernsPreview.h, StudioFacialPreviewBinding.h.
+// GPU-TWIN: exempt — one request of a person.
+// SIMD: exempt — as above.
+use game_data as data
+use json_tree
+use math
+use ops
+
+const NO_NUMBER: f64 = 0.0/0.0
+
+fn _value(at: data.Node) -> f64 = at.kind==data.NUMBER&&is_f64(at.text) ? f64(at.text) : NO_NUMBER
+
+fn _is_finite(x: f64) -> bool = x-x==0.0
+
+fn _is_on(p: data.Node, name: str) -> bool = data.member(p, name).kind==data.TRUTH&&data.member(p, name).text=="true"
+
+fn _is_text(p: data.Node, name: str) -> bool = data.member(p, name).kind==data.TEXT
+
+fn _one(name: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, name, value)
+	return out
+}
+
+fn _asked(a: ops.Ask) -> data.Node = data.member(a.params, "params")
+
+// {"zones", "params"}: names of the zones and, when a zone was picked, its index: -2 none, -1 all of them.
+fn _erosion(a: ops.Ask) -> data.Node! {
+	let names = data.new_list()
+	for zone in data.member(a.params, "zones").items { push(names.items, data.text_of(data.text_in(zone, "id", ""))) }
+	let out = _one("zones", names)
+	if data.has_name(_asked(a), "index") {
+		let index = _value(data.member(_asked(a), "index"))
+		if !(index>=-2.0&&index<f64(len(names.items)))||index!=math.floor(index) { fail("Unknown erosion zone") }
+		data.put(out, "index", ops.whole_node(long(index)))
+	}
+	return out
+}
+
+// {"params", "states": what the game shows now}: what to ask of the map.
+fn _play_review(a: ops.Ask) -> data.Node! {
+	let p = _asked(a)
+	let states = data.member(a.params, "states")
+	let flags = ["positions", "amounts", "removeDead"]
+	for flag in flags { if data.member(p, flag).kind!=data.TRUTH { fail("Invalid play review options") } }
+	let out = data.new_object()
+	let spawns = _is_on(p, "actorSpawn")
+	if data.has_name(states, "spawn") {
+		if !spawns||any(flags, flag => _is_on(p, flag)) { fail("Choose only the local player spawn for an actor map") }
+		data.put(out, "actorSpawn", data.member(states, "spawn"))
+	} else if spawns { fail("Spawn review requires an actor map") }
+	data.put(out, "entities", data.member(states, "entities"))
+	for flag in flags { data.put(out, flag, data.member(p, flag)) }
+	return out
+}
+
+// {"params", "project": the open one, "most": maps at once}
+fn _package(a: ops.Ask) -> data.Node! {
+	let p = _asked(a)
+	let maps = data.member(p, "maps")
+	if p.kind!=data.OBJECT||!_is_text(p, "package")||!_is_text(p, "expectedProject")||maps.kind!=data.LIST||
+		data.member(p, "picking").kind!=data.TRUTH||len(p.names)!=4 { fail("Invalid installed preview request") }
+	let project = ops.text_param(a, "project", "")
+	if project==""||data.text_in(p, "expectedProject", "")!=project { fail("Installed preview project changed") }
+	if len(maps.items)==0||len(maps.items)>ops.whole_param(a, "most", 32) { fail("Approve between one and 32 saved maps") }
+	return data.nothing()
+}
+
+// {"map"}: a line of the question to a person holds no line breaks.
+fn _package_map(a: ops.Ask) -> data.Node! {
+	for c in data.bytes_of(ops.text_param(a, "map", "")) { if c<32||c==127 { fail("Invalid map name") } }
+	return data.nothing()
+}
+
+fn _package_question(a: ops.Ask) -> data.Node! {
+	var maps = ""
+	for map in data.member(a.params, "maps").items { maps += "\n  "+map.text }
+	return data.text_of("Open installed SDK "+ops.text_param(a, "id", "")+" "+ops.text_param(a, "version", "")+"\nProject: "+
+		ops.text_param(a, "project", "")+"\nRead-only saved maps:"+maps+"\nPicking / Inspector: "+
+		(ops.flag_param(a, "picking") ? "allowed" : "denied")+"\nHTML SHA-256: "+ops.text_param(a, "digest", "")+
+		"\nOpen only if you trust this installation. The package can read the approved rendered maps. No authored edits.")
+}
+
+fn _drop(from: data.Node, name: str) {
+	let names: [str] = []
+	let items: [data.Node] = []
+	for i in 0..len(from.names) {
+		if from.names[i]==name { continue }
+		push(names, from.names[i])
+		push(items, from.items[i])
+	}
+	from.names = names
+	from.items = items
+}
+
+// {"box", "values"}: a box that lies along the axes with new sides.
+fn _box(a: ops.Ask) -> data.Node! {
+	let box = data.member(a.params, "box")
+	let low = data.member(box, "min")
+	let high = data.member(box, "max")
+	if data.has_name(box, "yaw")||len(low.items)!=3||len(high.items)!=3 { fail("Select an editable axis-aligned box.") }
+	let values = data.member(a.params, "values")
+	for i in 0..len(values.names) {
+		let key = values.names[i]
+		let value = values.items[i]
+		if key=="ledge" {
+			if value.kind!=data.TRUTH { fail("Expected a ledge checkbox value.") }
+			if value.text=="true" { data.put(box, "ledge", value) } else { _drop(box, "ledge") }
+			continue
+		}
+		let letters = data.bytes_of(key)
+		let axis = len(letters)==4 ? int(letters[3])-'X' : -1
+		let is_low = starts_with(key, "min")
+		if !is_low&&!starts_with(key, "max")||axis<0||axis>2||value.kind!=data.NUMBER { fail("Invalid collider coordinate.") }
+		if is_low { low.items[axis] = value } else { high.items[axis] = value }
+	}
+	for axis in 0..3 { if _or_zero(low.items[axis])>=_or_zero(high.items[axis]) { fail("Each minimum must be less than its maximum.") } }
+	return box
+}
+
+// The same for a box that is turned: its whole sizes and degrees come in, half sizes and parts of a turn stay.
+fn _turned_box(a: ops.Ask) -> data.Node! {
+	let box = data.member(a.params, "box")
+	let half = data.member(box, "half")
+	if data.member(box, "yaw").kind!=data.NUMBER||half.kind!=data.LIST||len(half.items)!=3 { fail("Select an oriented box collider.") }
+	let values = data.member(a.params, "values")
+	for i in 0..len(values.names) {
+		let key = values.names[i]
+		if values.items[i].kind!=data.NUMBER { fail("Expected a numeric collider transform.") }
+		let value = _or_zero(values.items[i])
+		if key=="rotationY" {
+			let turns = value/360.0
+			let part = turns-math.trunc(turns)
+			data.put(box, "yaw", _decimal(part<0.0 ? part+1.0 : part))
+			continue
+		}
+		let letters = data.bytes_of(key)
+		let axis = len(letters)==6&&starts_with(key, "scale") ? int(letters[5])-'X' : -1
+		if axis<0||axis>2||value<=0.0 { fail("Expected a positive box dimension.") }
+		half.items[axis] = _decimal(value*0.5)
+	}
+	return box
+}
+
+fn _decimal(x: f64) -> data.Node = data.Node { kind: data.NUMBER, text: json_tree.places(x, 6), names: [], items: [] }
+
+fn _or_zero(at: data.Node) -> f64 = _is_finite(_value(at)) ? _value(at) : 0.0
+
+// {"params"}: the objects that get several values at once.
+fn _targets(a: ops.Ask) -> data.Node! {
+	let p = _asked(a)
+	let values = data.member(p, "values")
+	if values.kind!=data.OBJECT||len(values.names)==0 { fail("Missing property values") }
+	if len(values.names)>64 { fail("Too many properties") }
+	let out = data.new_list()
+	let ids = data.member(p, "entityIds")
+	if ids.kind==data.LIST {
+		for id in ids.items { if id.kind==data.TEXT { push(out.items, id) } }
+	} else { push(out.items, data.text_of(data.text_in(p, "entityId", ""))) }
+	if len(out.items)==0||len(out.items)>10000 { fail("Invalid entity list") }
+	return out
+}
+
+fn _page_number(p: data.Node, key: str, otherwise, low, high: long) -> data.Node! {
+	if !data.has_name(p, key) { return ops.whole_node(otherwise) }
+	let at = data.member(p, key)
+	let v = ops.whole_of(at, -1)
+	if at.kind!=data.NUMBER||at.text!=str(v)||v<low||v>high { fail("Invalid dependency page parameter") }
+	return ops.whole_node(v)
+}
+
+// {"params"}: which page of the files that hold on to each other.
+fn _page(a: ops.Ask) -> data.Node! {
+	let p = _asked(a)
+	for key in ["direction", "expectedToken"] {
+		if data.has_name(p, key)&&!_is_text(p, key) { fail("Invalid dependency page selection") }
+	}
+	let out = _one("depth", _page_number(p, "depth", 16, 0, 16)?)
+	data.put(out, "offset", _page_number(p, "offset", 0, 0, 65536)?)
+	data.put(out, "limit", _page_number(p, "limit", 50, 1, 100)?)
+	return out
+}
+
+// ---- textures on the card
+
+fn _word(words: [str], at: long, otherwise: str) -> data.Node {
+	return data.text_of(at>=0&&at<len(words) ? replace(words[int(at)], "~", " ") : otherwise)
+}
+
+// {"textures": rows with "format" and "dimension" as numbers}
+fn _textures(a: ops.Ask) -> data.Node! {
+	let list = data.member(a.params, "textures")
+	var total: long = 0
+	let formats = split("RGBA8 R8 Depth RGBA32F ETC2_RGB8 ETC2_RGBA8 BC1 BC3 BC7 ASTC_4x4 ASTC_6x6 RGBA8_sRGB RGBA16F BC4 BC5 EAC_R11 RG8 R16F "+
+		"RG16F R32F RG32F BC6H_UFloat BC6H_SFloat BC1_sRGB BC3_sRGB BC7_sRGB ETC2_RGB8_sRGB ETC2_RGBA8_sRGB ASTC_4x4_sRGB ASTC_6x6_sRGB", " ")
+	let sides = split("1D 2D 3D 2D~Array Cube Cube~Array", " ")
+	for t in list.items {
+		data.put(t, "format", _word(formats, ops.whole_of(data.member(t, "format"), -1), "?"))
+		data.put(t, "dimension", _word(sides, ops.whole_of(data.member(t, "dimension"), -1), "Unknown"))
+		total += ops.whole_of(data.member(t, "bytes"), 0)
+	}
+	let out = _one("textures", list)
+	data.put(out, "totalBytes", ops.whole_node(total))
+	return out
+}
+
+fn _level(size, mip: long) -> long = max(1, size>>mip)
+
+// {"mip", "layer", the row of the texture, "volume", "line": three and one dimensions, "pixel": bytes, 0: not one that can be shown}
+fn _texture_read(a: ops.Ask) -> data.Node! {
+	let of: fn(str) -> long = name => ops.whole_param(a, name, 0)
+	let mip = ops.whole_param(a, "mip", -1)
+	let layer = ops.whole_param(a, "layer", -1)
+	if mip<0||mip>=of("mips")||mip>=31||layer<0||layer>=(ops.flag_param(a, "volume") ? _level(of("depth"), mip) : of("layers")) {
+		fail("Texture subresource changed")
+	}
+	if of("pixel")==0||of("samples")!=1||ops.flag_param(a, "line") { fail("Unsupported texture readback format or sampling") }
+	if _level(of("width"), mip)*_level(of("height"), mip)>(16<<20)/of("pixel") { fail("Selected mip exceeds the 16 MiB readback limit") }
+	return data.nothing()
+}
+
+// ---- caves
+
+// {"budgets"}: bytes for one cave, for a group of them and for the card, and how much of it may go there in one picture.
+fn _cave_memory(a: ops.Ask) -> data.Node! {
+	let all = data.member(a.params, "budgets")
+	if all.kind!=data.OBJECT { fail("Caverns budgets object") }
+	let bytes: [f64] = []
+	for key in ["perSourceBytes", "perShardBytes", "deviceBytes", "perSourceUploadBytes", "perShardUploadBytes", "deviceUploadBytes"] {
+		let n = _value(data.member(all, key))
+		if !(n>=4.0&&n<=2147483648.0)||math.floor(n)!=n||long(n)%4!=0 { fail("Caverns invalid byte budget: "+key) }
+		push(bytes, n)
+	}
+	if bytes[0]>bytes[1]||bytes[1]>bytes[2]||bytes[3]>bytes[4]||bytes[4]>bytes[5] { fail("Caverns budgets must ascend source/shard/device") }
+	let out = data.new_list()
+	for n in bytes { push(out.items, ops.whole_node(long(n))) }
+	return out
+}
+
+// ---- faces
+
+fn _add_input(to: data.Node, op: data.Node, key: str, value: data.Node) {
+	let name = data.text_in(op, key, "")
+	if name!=""&&!data.has_name(to, name) { data.put(to, name, value) }
+}
+
+fn _zeros() -> data.Node {
+	let out = data.new_list()
+	for i in 0..3 { push(out.items, ops.whole_node(0)) }
+	return out
+}
+
+// {"draft": the rig of a face}: its inputs with their first values.
+fn _face_inputs(a: ops.Ask) -> data.Node! {
+	let draft = data.member(a.params, "draft")
+	let values = data.new_object()
+	let vectors = data.new_object()
+	for morph in data.member(draft, "morphs").items {
+		let name = data.text_in(morph, "parameter", "")
+		if !data.has_name(values, name) { data.put(values, name, ops.whole_node(0)) }
+	}
+	for op in data.member(draft, "rig").items {
+		_add_input(values, op, "weightParameter", ops.whole_node(1))
+		for key in ["target", "pole", "translationParameter", "rotationParameter", "scaleParameter"] { _add_input(vectors, op, key, _zeros()) }
+	}
+	let names = copy(vectors.names)
+	sort(names)
+	for name in names { if data.has_name(values, name) { fail("Facial input declared as both scalar and vector: "+name) } }
+	let out = _one("values", values)
+	data.put(out, "vectors", vectors)
+	return out
+}
+
+// {"values", "vectors": new ones, "inputs": names of all numbers, "places": names of all vectors}
+fn _face_controls(a: ops.Ask) -> data.Node! {
+	let values = data.member(a.params, "values")
+	let vectors = data.member(a.params, "vectors")
+	if values.kind!=data.OBJECT||len(values.names)>256||vectors.kind!=data.NOTHING&&vectors.kind!=data.OBJECT||len(vectors.items)>256 {
+		fail("Facial inputs must be bounded typed objects")
+	}
+	for i in 0..len(values.names) {
+		let at = values.items[i]
+		if !data.has_name(data.member(a.params, "inputs"), values.names[i])||at.kind!=data.NUMBER {
+			fail("Unknown/non-numeric facial input: "+values.names[i])
+		}
+		if !(_value(at)>=0.0&&_value(at)<=1.0) { fail("Facial preview input must be 0..1") }
+	}
+	for i in 0..len(vectors.names) {
+		let at = vectors.items[i]
+		if !data.has_name(data.member(a.params, "places"), vectors.names[i])||at.kind!=data.LIST||len(at.items)!=3 {
+			fail("Unknown/non-vector facial IK input: "+vectors.names[i])
+		}
+		for x in at.items { if !(abs(_value(x))<=1000000.0) { fail("Nonfinite/out-of-range facial IK vector") } }
+	}
+	return data.nothing()
+}
+
+fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a)?) }
+
+fn table() -> [ops.Op] = [_op("erosion", _erosion), _op("play_review", _play_review), _op("package", _package), _op("package_map", _package_map),
+	_op("package_question", _package_question), _op("box", _box), _op("turned_box", _turned_box), _op("targets", _targets), _op("page", _page), _op("textures", _textures),
+	_op("texture_read", _texture_read), _op("cave_memory", _cave_memory), _op("face_inputs", _face_inputs), _op("face_controls", _face_controls)]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "zones of erosion" {
+	assert _said(_erosion, "{'zones':[{'id':'a'}],'params':{'index':0}}")=="{'zones':['a'],'index':0}"
+	assert _said(_erosion, "{'zones':[{'id':'a'}],'params':{'index':1}}")=="Unknown erosion zone"
+	assert _said(_erosion, "{'zones':null,'params':{'index':0.5}}")=="Unknown erosion zone"
+}
+
+test "what of a game stays" {
+	let flags = "'positions':true,'amounts':false,'removeDead':false"
+	assert _said(_play_review, "{'params':{"+flags+"},'states':{'entities':[1]}}")=="{'entities':[1],"+flags+"}"
+	assert starts_with(_said(_play_review, "{'params':{"+flags+",'actorSpawn':true},'states':{'spawn':1}}"), "Choose only")
+}
+
+test "sides of a box" {
+	let box = "{'box':{'min':[0,0,0],'max':[1,1,1],'ledge':true},'values':"
+	assert _said(_box, box+"{'maxY':3,'ledge':false}}")=="{'min':[0,0,0],'max':[1,3,1]}"
+	assert _said(_box, box+"{'minX':1}}")=="Each minimum must be less than its maximum."
+	assert _said(_box, box+"{'minW':1}}")=="Invalid collider coordinate."
+}
+
+test "sides of a turned box" {
+	let box = "{'box':{'half':[1,1,1],'yaw':0},'values':"
+	assert _said(_turned_box, box+"{'scaleX':3,'rotationY':-90}}")=="{'half':[1.5,1,1],'yaw':0.75}"
+	assert _said(_turned_box, box+"{'scaleX':0}}")=="Expected a positive box dimension."
+}
+
+test "pages of links" {
+	assert _said(_page, "{'params':{'offset':50}}")=="{'depth':16,'offset':50,'limit':50}"
+	assert _said(_page, "{'params':{'limit':0}}")=="Invalid dependency page parameter"
+}
+
+test "textures on the card" {
+	assert _said(_textures, "{'textures':[{'format':1,'dimension':3,'bytes':4},{'format':99,'dimension':99,'bytes':5}]}")==
+		"{'textures':[{'format':'R8','dimension':'2D Array','bytes':4},{'format':'?','dimension':'Unknown','bytes':5}],'totalBytes':9}"
+	let t = "'mips':3,'layers':1,'samples':1,'width':4096,'height':4096,'depth':1,'pixel':4}"
+	assert _said(_texture_read, "{'mip':1,'layer':0,"+t)=="null"
+	assert _said(_texture_read, "{'mip':0,'layer':0,"+t)=="Selected mip exceeds the 16 MiB readback limit"
+	assert _said(_texture_read, "{'mip':3,'layer':0,"+t)=="Texture subresource changed"
+}
+
+test "inputs of a face" {
+	let rig = "{'draft':{'morphs':[{'parameter':'smile'}],'rig':[{'weightParameter':'w','target':'"
+	assert _said(_face_inputs, rig+"eye'}]}}")=="{'values':{'smile':0,'w':1},'vectors':{'eye':[0,0,0]}}"
+	assert _said(_face_inputs, rig+"smile'}]}}")=="Facial input declared as both scalar and vector: smile"
+	assert _said(_face_controls, "{'values':{'a':0.5},'vectors':null,'inputs':{'a':1},'places':{}}")=="null"
+	assert _said(_face_controls, "{'values':{'a':2},'vectors':null,'inputs':{'a':1},'places':{}}")=="Facial preview input must be 0..1"
+}

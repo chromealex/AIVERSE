@@ -344,10 +344,10 @@ Json prismaCostReport(const PrismaSettings& s) {
         values.insert(values.end(), e.values.begin(), e.values.end());
         said.push_back(e.text), said.push_back(written(e.shaderGraph));
     }
-    if (s.compositor) for (const auto id : s.compositor->plan().order) {
-        const auto op = s.compositor->commands()[id].op;
-        passes.push_back(op == PrismaCompositorOp::Add ? 9 : op == PrismaCompositorOp::Bright ? 4 : 5);
-        passes.push_back(int(s.compositor->divisor(s.compositor->graph().passes()[id].writes[0])));
+    if (s.compositor) for (const auto id : s.compositor->order()) {
+        const auto& c = s.compositor->commands()[size_t(id)];
+        passes.push_back(c.op == PrismaCompositorOp::Add ? 9 : c.op == PrismaCompositorOp::Bright ? 4 : 5);
+        passes.push_back(s.compositor->pictures()[size_t(c.target)].divisor);
     }
     GivenTexts list(said);
     const ThreadMemory memory;

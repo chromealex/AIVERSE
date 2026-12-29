@@ -95,6 +95,7 @@ struct PeerLine {
 };
 std::vector<PeerLine> peerLines(render::float3 eye, render::float3 target);
 // Is a box outside of the picture? `clip`: projection * view; `margin`: how much more than the picture counts as seen.
+float snapStep(float was, float asked, float least, float most); // a wrong one changes nothing
 bool boxBeside(const render::mat4& clip, render::float3 center, render::float3 half, float margin, float distance);
 
 } // namespace nemi::fledge

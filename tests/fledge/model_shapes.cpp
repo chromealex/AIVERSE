@@ -1041,6 +1041,144 @@ void builds() {
     }
 }
 
+Json flags(std::initializer_list<const char*> texts) {
+    Json out = Json::object();
+    for (const char* t : texts)
+        if (once(3)) {
+            const Json one = Json::parse(t);
+            for (const auto& [k, v] : one.members()) out.set(k, v);
+        }
+    if (once(6) && out.members().size()) {
+        const std::string key = out.members()[size_t(pick(0, int64_t(out.members().size()) - 1))].first;
+        out.set(key, spoiled(out[key]));
+    }
+    return out;
+}
+
+// What tools ask of a model that is built: measures, bodies, pieces, places, strokes, weights, clips, joints.
+void questions() {
+    const char* const small = R"({"version":1,"materials":[{"id":"stone"},{"id":"red","color":[1,0,0]}],"nodes":[{"id":"rock","material":"stone","translation":[0,0.5,0],"rotation":[0.1,0.2,0,1],"geometry":{"kind":"sphere","radius":0.5,"rings":6,"segments":8}},
+{"id":"slab","translation":[0,-0.2,0],"scale":[1,2,1],"material":"red","geometry":{"kind":"box","size":[2,0.2,2]}},{"id":"far","parent":"rock","translation":[3,1,0],"scale":[2,1,1],"geometry":{"kind":"bevelBox","size":[0.6,0.4,0.5]}},
+{"id":"dot","translation":[0,4,0],"geometry":{"kind":"box","size":[0.001,0.001,0.001]}},{"id":"none"}]})";
+    std::vector<Json> all{Json::parse(small), robotDocument(), Json::parse(R"({"version":1,"nodes":[{"id":"none"}]})")};
+    for (size_t i = 0; i < 2; ++i) all.push_back(Json::parse(sources[i]));
+    for (size_t i = 0; i < 2; ++i) all.push_back(Json::parse(whole[i]));
+    std::vector<std::unique_ptr<Model>> models;
+    for (const Json& d : all) models.push_back(build(d).model);
+    for (int turn = 0; turn < 2000; ++turn) {
+        const size_t i = size_t(pick(0, int64_t(all.size()) - 1));
+        const Json& doc = all[i];
+        const Model& m = *models[i];
+        const std::string name = std::to_string(turn) + " of " + std::to_string(i);
+        const auto node = [&] { return once(25) ? std::string("nobody") : m.nodes[size_t(pick(0, int64_t(m.nodes.size()) - 1))].name; };
+        const auto named = [&](Json j, const char* key, int64_t in) {
+            if (once(in)) j.set(key, Json::string(node()));
+            return j;
+        };
+        const float yaw = part(-3, 3), pitch = part(-1.2f, 1.6f);
+        switch (turn < int(all.size()) ? 0 : turn % 11) {
+        case 0: {
+            const Model& own = *models[size_t(turn) % models.size()];
+            attempt([&] { add(describeModel(own)); });
+            note(name + " measures");
+            Json shape;
+            attempt([&] { add(shape = collisionShapes(own, flags({R"({"mode":"mesh"})"}))); });
+            attempt([&] { add(physicsBodies(shape, "a", any({"static", "static", "dynamic", "kinematic", "loose"}), three(-3, 3))); });
+            note(name + " bodies");
+            break;
+        }
+        case 1:
+            if (once(4)) {
+                const std::string own = i == 0 && !once(5) ? any({"rock", "slab", "far"}) : node();
+                attempt([&] {
+                    const Json all = fractureDocument(doc, own, int(pick(1, once(9) ? 34 : 7)), once(3) ? 0xfedcba9876543210ull : uint64_t(turn));
+                    add(all);
+                    note(name + " pieces");
+                    add(destructionAsset(all, own, flags({R"({"healthPerCubicMeter":300.5})", R"({"strengthPerSquareMeter":1e12})", R"({"massPerCubicMeter":-2})", R"({"intact":false})", R"({"anchorBelow":0.2})", R"({"id":"x"})", R"({"model":"m.glb"})", R"({"material":3})", R"({"interiorMaterial":"red"})"})));
+                });
+                note(name + " asset");
+            }
+            break;
+        case 2: {
+            const Json options = named(named(flags({R"({"radius":0.6})", R"({"radius":30})", R"({"grid":0.25})", R"({"targets":["face","grid"]})", R"({"targets":["edge","vertex"]})", R"({"targets":["corner"]})"}), "node", 4), "exclude", 4);
+            attempt([&] { add(snapPoint(m, three(-1.5f, 1.5f), options)); });
+            note(name + " snap");
+            break;
+        }
+        case 3: {
+            const std::string a = node(), b = node();
+            const Json options = flags({R"({"origin":[0.1,3,0.2]})", R"({"origin":[-2,0.3,0.4]})", R"({"direction":[0,-2,0]})", R"({"direction":[1,0.1,0]})", R"({"offset":0.05})", R"({"align":false})", R"({"spin":35})", R"({"forward":[1,1,0]})"});
+            attempt([&] { add(placeOnSurface(doc, a, b, options)); });
+            note(name + " place");
+            break;
+        }
+        case 4: {
+            const auto camera = previewCamera(m, yaw, pitch);
+            add(camera.target), add(camera.distance), add(camera.zNear), add(camera.zFar);
+            for (int k = 0; k < 4; ++k)
+                attempt([&] {
+                    const auto hit = pickModel(m, camera, part(.2f, .8f), part(.2f, once(40) ? 2.f : .8f), once(30) ? -1.f : part(.6f, 2));
+                    add(uint64_t(hit.node)), add(uint64_t(hit.triangle)), add(hit.distance), add(hit.position), add(hit.normal), add(hit.localNormal);
+                    add(pickJson(m, hit));
+                });
+            note(name + " pick");
+            break;
+        }
+        case 5: {
+            const std::string own = node(), mode = any({"translate", "rotate", "scale", "translate", "rotate", "scale", "bend"});
+            const Json steps = flags({R"({"move":0.1})", R"({"angle":15})", R"({"scale":0.25})"});
+            attempt([&] { add(gizmoEdit(doc, own, mode, part(-1, 1), part(-1, once(20) ? 9.f : 1.f), yaw, pitch, steps)); });
+            note(name + " drag");
+            break;
+        }
+        case 6: {
+            Json ask = named(flags({R"({"yaw":1.2})", R"({"pitch":0.9})", R"({"aspect":1.7})", R"({"brush":"smooth"})", R"({"radiusView":0.1})", R"({"radius":0.3})", R"({"strength":0.4,"spacing":0.2})", R"({"symmetry":"x"})"}), "node", 4);
+            Json points = Json::array();
+            for (int64_t k = pick(1, 9); k > 0; --k) points.push(once(2) ? row({part(.3f, .7f), part(.3f, .7f)}) : row({part(-.1f, 1.1f), part(.3f, .7f), part(-.5f, 1.5f)}));
+            ask.set("points", once(15) ? spoiled(points) : points);
+            attempt([&] { add(sculptScreenStroke(doc, ask)); });
+            note(name + " stroke");
+            break;
+        }
+        case 7: {
+            Json ask = named(flags({R"({"skin":"bones"})", R"({"node":"leg"})", R"({"node":"shoe"})", R"({"skin":"bones"})"}), "node", 5);
+            attempt([&] { add(autoWeights(all[5], ask)); });
+            note(name + " weights");
+            break;
+        }
+        case 8: {
+            Json ask = flags({R"({"duration":0.7})", R"({"fps":12})", R"({"clip":"Wave"})"}), tracks = Json::array();
+            for (int64_t k = pick(once(20) ? 0 : 1, 3); k > 0; --k) {
+                Json t = flags({R"({"path":"translation"})", R"({"path":"scale"})", R"({"wave":"spin"})", R"({"wave":"fold"})", R"({"wave":"recoil"})", R"({"axis":[1,2,0]})", R"({"amplitude":0.7})", R"({"frequency":2.5})", R"({"phase":0.3})", R"({"offset":-0.2})"});
+                t.set("node", Json::string(node()));
+                tracks.push(t);
+            }
+            ask.set("tracks", once(20) ? spoiled(tracks) : tracks);
+            attempt([&] { add(generateClip(doc, ask)); });
+            note(name + " clip");
+            break;
+        }
+        case 9: {
+            const Json ask = named(flags({R"({"prefix":"new-"})", R"({"prefix":"b."})", R"({"translation":[1,2,3]})"}), "node", 1);
+            attempt([&] { add(duplicateParts(doc, ask)); });
+            note(name + " copies");
+            break;
+        }
+        default: {
+            const size_t k = size_t(once(12) ? int64_t(i) : pick(3, 4));
+            attempt([&] { add(jointPhysics(*models[k], all[k], flags({R"({"prefix":"door"})", R"({"root":"dynamic"})", R"({"motion":"kinematic"})", R"({"origin":[1,2,3]})", R"({"density":250})"}))); });
+            note(name + " joint bodies");
+            if (!once(4)) break;
+            Json options = flags({R"({"samples":7})", R"({"from":-20})", R"({"to":0.6})", R"({"tolerance":0.01})", R"({"against":["base","plate"]})", R"({"spacing":0.1})"});
+            if (!options.has("samples")) options.set("samples", Json::number(int64_t(4)));
+            if (!options.has("spacing")) options.set("spacing", num(.15f));
+            attempt([&] { add(jointSweep(all[k], k == 3 ? any({"lid", "drawer", "knob", "base"}) : k == 4 ? "k" : node(), options)); });
+            note(name + " joint sweep");
+        }
+        }
+    }
+}
+
 struct Section {
     const char* name;
     void (*run)();
@@ -1054,7 +1192,7 @@ int main(int argc, char** argv) {
     examples = argv[1];
     if (argc > 2) list = std::fopen(argv[2], "w"), std::setvbuf(list, nullptr, _IOLBF, 1 << 12);
     const Section sections[] = {
-        {"brushes", brushes, 0x0a35e3634c8e7ad0}, {"joints", joints, 0x7d4835c5d094156f}, {"bakes", bakes, 0x2aac65ee38e2621f}, {"elements", elements, 0x5d05cf53a3b15f8a}, {"shapes", shapes, 0x8d7f8e45e1830a07}, {"furs", furs, 0x3dca18f4ce76927c}, {"changes", changes, 0xeeef5753083804e0}, {"solids", solids, 0x782d1831b6d8258a}, {"pictures", pictures, 0x0809029d9e4dfec0}, {"edits", edits, 0x345d868351019ad6}, {"builds", builds, 0xace6ac0d7d430532}, {"documents", documents, 0xb9c3fa7ce01e6c4b},
+        {"brushes", brushes, 0x0a35e3634c8e7ad0}, {"joints", joints, 0x7d4835c5d094156f}, {"bakes", bakes, 0x2aac65ee38e2621f}, {"elements", elements, 0x5d05cf53a3b15f8a}, {"shapes", shapes, 0x8d7f8e45e1830a07}, {"furs", furs, 0x3dca18f4ce76927c}, {"changes", changes, 0xeeef5753083804e0}, {"solids", solids, 0x782d1831b6d8258a}, {"pictures", pictures, 0x0809029d9e4dfec0}, {"edits", edits, 0x345d868351019ad6}, {"builds", builds, 0xace6ac0d7d430532}, {"questions", questions, 0xe82dd48ef1b5334c}, {"documents", documents, 0xb9c3fa7ce01e6c4b},
     };
     int wrong = 0;
     const char* only = std::getenv("ONLY");
