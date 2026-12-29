@@ -1,5 +1,5 @@
 // Native plugins in a build of a game: what plugin.json and game.json ask of CMake, Gradle, CocoaPods, Info.plist and the web page.
-// tools/nemibuild finds and copies the files. A plugin with an entry for the platform is a `Plugin`; the texts of its entries may
+// plugin_files.fdg finds and copies the files. A plugin with an entry for the platform is a `Plugin`; the texts of its entries may
 // have ${key}, a value of its settings.
 use game_data as data
 use globs
@@ -26,15 +26,6 @@ struct Wishes {
 	voice_reason, camera_reason: str // for the question of the system
 	mocks: bool // the plugins that only pretend, for the desktop
 	names: [str]
-}
-
-// The same without texts and names.
-value struct Asked {
-	voice, camera, mocks: int // 1 or 0
-}
-
-fn wished(a: Asked, voice_reason, camera_reason: str) -> Wishes {
-	return Wishes { voice: a.voice==1, camera: a.camera==1, voice_reason: voice_reason, camera_reason: camera_reason, mocks: a.mocks==1, names: [] }
 }
 
 fn _truth(at: data.Node, name: str, otherwise: bool) -> bool {
@@ -175,14 +166,22 @@ fn _texts(x: data.Node) -> [str] {
 	return x.kind==data.NOTHING ? [] : [_said(x)]
 }
 
-// `plugins`: name, plugin.json and settings of each. `env`: name and value of each.
-fn build(platform: str, plugins, env: [str]) -> Build! {
-	let out = Build { platform: platform, plugins: [], env: {}, warnings: [] }
-	for i in 0..len(plugins)/3 {
-		push(out.plugins, Plugin { name: plugins[3*i], manifest: data.parse(plugins[3*i+1])?, settings: data.parse(plugins[3*i+2])? })
+let _platforms = ["android", "ios", "web", "macos", "windows", "linux", "desktop", "default"]
+
+fn _is_platform(name: str) -> bool {
+	for x in _platforms { if x==name { return true } }
+	return false
+}
+
+// {"android": a, "ios": b, "default": c} means the value for the platform, at any depth; "desktop" is for windows, macos and linux.
+fn for_platform(x: data.Node, platform: str) -> data.Node {
+	var at = x
+	while at.kind==data.OBJECT&&len(at.names)>0&&all(at.names, n => _is_platform(n)) {
+		let desktop = platform=="windows"||platform=="macos"||platform=="linux"
+		let name = data.has_name(at, platform) ? platform : desktop&&data.has_name(at, "desktop") ? "desktop" : "default"
+		at = _member(at, name)
 	}
-	for i in 0..len(env)/2 { out.env[env[2*i]] = env[2*i+1] }
-	return out
+	return at.kind<data.LIST ? at : data.Node { kind: at.kind, text: "", names: at.names, items: map(at.items, y => for_platform(y, platform)) }
 }
 
 // ---- entries
@@ -193,9 +192,8 @@ fn _put(out, more: [str]) {
 	for x in more { push(out, x) }
 }
 
-// The files that the one plugin of a build names. `what`: "sources" (patterns), "includeDirs", "libraries", "runtime", "js" (patterns) or "java".
-fn files_of(b: Build, what: str) -> [str] {
-	let p = b.plugins[0]
+// The files that a plugin of the build names. `what`: "sources" (patterns), "includeDirs", "libraries", "runtime", "js" (patterns) or "java".
+fn files_of(b: Build, p: Plugin, what: str) -> [str] {
 	let part = _part(b, p)
 	let native = b.platform!="android"&&b.platform!="web"
 	if what=="sources" {
@@ -213,9 +211,7 @@ struct Notices {
 	game: [str] // files in that of the game
 }
 
-// Of the one plugin of a build.
-fn notices(b: Build) -> Notices! {
-	let p = b.plugins[0]
+fn notices(b: Build, p: Plugin) -> Notices! {
 	let part = _part(b, p)
 	let own = _texts(_member(p.manifest, "notices"))
 	_put(own, _texts(_member(part, "notices")))
@@ -419,6 +415,11 @@ test "keys in texts" {
 	assert _filled(b, p, "$"+"{id} $"+"{deep.x} $"+"{again} $"+"{sdk}", 0, true)=="a&amp;b 7 &lt;a&amp;b&gt; /sdk/lib"
 	assert len(b.warnings)==0&&_filled(b, p, "$"+"{no} $"+"{env.NO}|", 0, false)=="$"+"{no} |"&&len(b.warnings)==2
 	assert join(wanted_env(p.manifest, settings), " ")=="SDK"
+}
+
+test "values for a platform" {
+	let x = data.parse("{\"id\":{\"android\":\"A\",\"desktop\":{\"web\":1,\"linux\":[{\"default\":2}]}},\"n\":{\"web\":1},\"e\":{}}")?
+	assert data.write(for_platform(x, "linux"))=="{\"id\":[2],\"n\":null,\"e\":{}}"&&data.write(for_platform(x, "android"))=="{\"id\":\"A\",\"n\":null,\"e\":{}}"
 }
 
 test "names, keys and pages" {
