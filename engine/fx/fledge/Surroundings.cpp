@@ -37,29 +37,32 @@ bool give(const Answer& h, SceneCollisionHit& out) {
 } // namespace
 
 bool SceneCollisionRegistry::bind(uint64_t id, Sweep sweep) {
-    if (!id || !sweep || (providers_.size() >= kMaxProviders && !providers_.contains(id))) return false;
-    providers_[id] = std::move(sweep);
+    if (!id || !sweep) return false;
+    const auto at = std::ranges::lower_bound(providers_, id, {}, &Provider::id);
+    if (at != providers_.end() && at->id == id) {
+        at->sweep = std::move(sweep);
+        return true;
+    }
+    if (providers_.size() >= kMaxProviders) return false;
+    providers_.insert(at, {id, std::move(sweep)});
     return true;
 }
 
 bool SceneCollisionRegistry::sweep(const SceneCollisionQuery& q, SceneCollisionHit& result, SceneCollisionStats& stats) const {
     struct Asked {
         const SceneCollisionQuery& q;
-        std::map<uint64_t, Sweep>::const_iterator at;
-        uint64_t ids[kMaxProviders];
-    } asked{q, providers_.begin(), {}};
+        const std::vector<Provider>& all;
+    } asked{q, providers_};
     const OutsideMemory memory;
     const auto r = nemi_fdg_fx_first_hit(int32_t(providers_.size()), way(q), {[](void* self, int32_t i) -> Answer {
-        auto& a = *static_cast<Asked*>(self);
-        const auto& [id, ask] = *a.at++;
-        a.ids[i] = id;
+        const auto& a = *static_cast<const Asked*>(self);
         SceneCollisionHit h;
-        const bool there = ask(a.q, h);
+        const bool there = a.all[size_t(i)].sweep(a.q, h);
         return {h.fraction, h.penetration, point(h.normal), there};
     }, &asked});
     stats.invalid += uint32_t(r.invalid);
     if (!give(r.hit, result)) return false;
-    result.provider = asked.ids[r.who];
+    result.provider = providers_[size_t(r.who)].id;
     return true;
 }
 

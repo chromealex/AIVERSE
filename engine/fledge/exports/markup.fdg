@@ -1,10 +1,13 @@
 // Calls for engine/markup (engine/markup/fledge/Markup.cpp): marks on a picture of a game, and what is told of them.
 use game_data as data
 use markup_changes
+use markup_guide
+use markup_paint
 use markup_picture
 use markup_report
 use markup_shapes
 use markup_story
+use markup_window
 
 fn _marks(tools, counts: [int], points: [f32], notes: [str]) -> markup_shapes.Marks = markup_shapes.Marks { tools, counts, points, notes }
 
@@ -168,3 +171,40 @@ fn _seen(frame: u64, camera: [f32], flat, cut: bool, ids: [u64], places: [f32], 
 	data.write(markup_story.trace(id, projected, events, left_out, commands, units, edits, edit_names, before, terms))
 
 @export(nemi_fdg_mark_manifest) fn mark_manifest(words: [str], n: [u64], about, why: str) -> str = markup_story.manifest(words, n, about, why)
+
+// The way back from a change to what it began with (markup_story.trail).
+@export(nemi_fdg_mark_trail) fn mark_trail(nodes: [long], systems: [str], at: int) -> [str] = markup_story.trail(nodes, systems, at)
+
+// ---- The window over a stopped game ----
+
+@export(nemi_fdg_mark_paint) fn mark_paint(tool: int, points: [f32], x, y, wide, high, letter: f32, number: int) -> [markup_paint.PaintPiece] =
+	markup_paint.mark(tool, points, x, y, wide, high, letter, number)
+
+@export(nemi_fdg_mark_paint_opener) fn mark_paint_opener(x, y, wide, high: f32) -> [markup_paint.PaintPiece] = markup_paint.opener(x, y, wide, high)
+
+@export(nemi_fdg_mark_paint_icon) fn mark_paint_icon(which: int, on, under: bool, x0, y0, x1, y1, side: f32) -> [markup_paint.PaintPiece] =
+	markup_paint.icon(which, on, under, x0, y0, x1, y1, side)
+
+@export(nemi_fdg_mark_paint_fold) fn mark_paint_fold(x, y, size: f32, open: bool, colour: long) -> [markup_paint.PaintPiece] = markup_paint.fold(x, y, size, open, colour)
+
+@export(nemi_fdg_mark_shown) fn mark_shown(view: [f32], fit, out: [f64]) { markup_window.shown(view, fit, out) }
+
+@export(nemi_fdg_mark_nearer) fn mark_nearer(view: [f32], fit: [f64], times: f32, x, y: f64) { markup_window.draw_near(view, fit, times, x, y) }
+
+@export(nemi_fdg_mark_pull) fn mark_pull(view: [f32], fit: [f64], dx, dy: f64) { markup_window.pull(view, fit, dx, dy) }
+
+@export(nemi_fdg_mark_layout) fn mark_layout(room: markup_window.MarkupRoom) -> markup_window.MarkupLayout = markup_window.layout(room)
+
+@export(nemi_fdg_mark_opener) fn mark_opener(wide, high, top, right, bottom: f32, out: [f64]) { markup_window.opener(wide, high, top, right, bottom, out) }
+
+@export(nemi_fdg_mark_evidence) fn mark_evidence(known: [int]) -> [str] = markup_window.evidence(known)
+
+// Nothing for a text that is no JSON.
+@export(nemi_fdg_mark_bridge_edit) fn mark_bridge_edit(state: str) -> [str] {
+	match markup_window.state_of_edit(state) {
+		ok(lines) => { return lines }
+		err(_) => { return [] }
+	}
+}
+
+@export(nemi_fdg_mark_guide) fn mark_guide(things: bool) -> str = things ? markup_guide.things() : markup_guide.looks()

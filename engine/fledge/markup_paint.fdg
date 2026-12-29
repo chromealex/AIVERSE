@@ -1,0 +1,225 @@
+// What MARKUP draws over a stopped game, as plain pieces: the marks, the pictures on its buttons, the round button of a phone. The window draws the
+// pieces with what it has (apps/client/MarkupPaint.h). Numbers are pixels of the screen.
+use markup_shapes as shapes
+use math
+
+const LINE = 0 // a to b
+const BOX = 1 // corners a, b
+const FOUR = 2 // a, b, c, d
+const THREE = 3 // a, b, c
+const ROUND = 4 // centre a, radii b
+const ARC = 5 // centre a, radius bx, from angle cx to cy
+const NUMBER = 6 // `sides` as a text around a
+
+struct PaintPiece {
+	what: int
+	colour: u32 // red in the lowest byte, then green, blue and how solid
+	ax, ay, bx, by, cx, cy, dx, dy: f32
+	wide: f32 // of the line, 0 for a filled one
+	soft: f32 // radius of the corners
+	sides: int // of a round one, 0 as the window likes
+}
+
+fn colour(r, g, b, a: int) -> long = long(r)|long(g)<<8|long(b)<<16|long(a)<<24
+
+const ACCENT: long = 4278415358 // 254 111 3
+const WHITE: long = 4294967295
+
+struct Pen { out: [PaintPiece] }
+
+fn _put(p: Pen, what: int, c: long, ax, ay, bx, by, cx, cy, dx, dy, wide, soft: f32, sides: int) {
+	push(p.out, PaintPiece { what, colour: c, ax, ay, bx, by, cx, cy, dx, dy, wide, soft, sides })
+}
+fn _line(p: Pen, c: long, ax, ay, bx, by, wide: f32) { _put(p, LINE, c, ax, ay, bx, by, 0.0, 0.0, 0.0, 0.0, wide, 0.0, 0) }
+fn _box(p: Pen, c: long, ax, ay, bx, by, wide, soft: f32) { _put(p, BOX, c, ax, ay, bx, by, 0.0, 0.0, 0.0, 0.0, wide, soft, 0) }
+fn _three(p: Pen, c: long, ax, ay, bx, by, cx, cy: f32) { _put(p, THREE, c, ax, ay, bx, by, cx, cy, 0.0, 0.0, 0.0, 0.0, 0) }
+fn _round(p: Pen, c: long, x, y, rx, ry, wide: f32, sides: int) { _put(p, ROUND, c, x, y, rx, ry, 0.0, 0.0, 0.0, 0.0, wide, 0.0, sides) }
+
+// One mark over the picture that begins at x, y and is `wide` by `high`: first a soft glow, then the line. With its number at the corner, if it has one.
+fn mark(tool: int, points: [f32], x, y, wide, high, letter: f32, number: int) -> [PaintPiece] {
+	let p = Pen { out: [] }
+	let n = len(points)/2
+	if n==0 { return p.out }
+	let ax = x+points[0]*wide
+	let ay = y+points[1]*high
+	let bx = x+points[n*2-2]*wide
+	let by = y+points[n*2-1]*high
+	let w = letter*f32(0.17)
+	let left = min(ax, bx)
+	let top = min(ay, by)
+	let faint = colour(254, 111, 3, 26)
+	for pass in 0..2 {
+		let c = pass==1 ? ACCENT : colour(254, 111, 3, 70)
+		let t = pass==1 ? w : w*f32(3.2)
+		if tool==shapes.PEN {
+			for i in 1..n { _line(p, c, x+points[i*2-2]*wide, y+points[i*2-1]*high, x+points[i*2]*wide, y+points[i*2+1]*high, t) }
+		} else if tool==shapes.RECTANGLE {
+			if pass==0 { _box(p, faint, left, top, max(ax, bx), max(ay, by), 0.0, w*f32(2.5)) }
+			_box(p, c, left, top, max(ax, bx), max(ay, by), t, w*f32(2.5))
+		} else if tool==shapes.ELLIPSE {
+			let mx = (ax+bx)*f32(0.5)
+			let my = (ay+by)*f32(0.5)
+			let rx = abs(ax-bx)*f32(0.5)
+			let ry = abs(ay-by)*f32(0.5)
+			if pass==0 { _round(p, faint, mx, my, rx, ry, 0.0, 64) }
+			_round(p, c, mx, my, rx, ry, t, 64)
+		} else {
+			_arrow(p, c, ax, ay, bx, by, w, t)
+		}
+	}
+	if number>0 {
+		let corner = tool==shapes.RECTANGLE||tool==shapes.ELLIPSE
+		_badge(p, corner ? left : ax, corner ? top : ay, letter*f32(0.62), number)
+	}
+	return p.out
+}
+
+fn _arrow(p: Pen, c: long, ax, ay, bx, by, w, t: f32) {
+	let dx = bx-ax
+	let dy = by-ay
+	let size = f32(math.hypot(f64(dx), f64(dy)))
+	if size<=f32(1.0) { return }
+	let ux = dx/size
+	let uy = dy/size
+	let head = w*f32(5.0)
+	let x = bx-head*ux
+	let y = by-head*uy
+	let half = head*f32(0.45)
+	_line(p, c, ax, ay, x, y, t)
+	_three(p, c, bx, by, x+half*uy, y-half*ux, x-half*uy, y+half*ux)
+}
+
+fn _badge(p: Pen, x, y, r: f32, number: int) {
+	_round(p, colour(0, 0, 0, 110), x+f32(1.0), y+f32(2.0), r+f32(1.0), r+f32(1.0), 0.0, 0)
+	_round(p, WHITE, x, y, r+f32(1.5), r+f32(1.5), 0.0, 0)
+	_round(p, ACCENT, x, y, r, r, 0.0, 0)
+	_put(p, NUMBER, WHITE, x, y, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, number)
+}
+
+// The round glass button that opens MARKUP on a phone: a pencil with its tip down to the left.
+fn opener(x, y, wide, high: f32) -> [PaintPiece] {
+	let p = Pen { out: [] }
+	let mx = (x+(x+wide))*f32(0.5)
+	let my = (y+(y+high))*f32(0.5)
+	let r = wide*f32(0.5)
+	let k = r*f32(0.56)
+	let w = k*f32(0.36)
+	_round(p, colour(18, 20, 27, 92), mx, my, r, r, 0.0, 48)
+	_round(p, colour(255, 255, 255, 46), mx, my, r-f32(0.5), r-f32(0.5), 1.0, 48)
+	let body = colour(255, 255, 255, 200)
+	let back = -k*f32(0.45)
+	let front = k*f32(0.85)
+	let end = k*f32(1.15)
+	_slab(p, body, mx, my, back, front, w)
+	_slab(p, colour(254, 111, 3, 215), mx, my, front, end, w)
+	let tip = -k*f32(1.15)
+	_three(p, body, _along(mx, back, -w), _across(my, back, -w), _along(mx, back, w), _across(my, back, w), _along(mx, tip, 0.0), _across(my, tip, 0.0))
+	return p.out
+}
+
+const _SLANT: f32 = 0.7071
+
+fn _along(m, along, across: f32) -> f32 = m+_SLANT*along+_SLANT*across
+fn _across(m, along, across: f32) -> f32 = m-_SLANT*along+_SLANT*across
+
+fn _slab(p: Pen, c: long, mx, my, from, to, w: f32) {
+	_put(p, FOUR, c, _along(mx, from, -w), _across(my, from, -w), _along(mx, to, -w), _across(my, to, -w), _along(mx, to, w), _across(my, to, w), _along(mx, from, w),
+		_across(my, from, w), 0.0, 0.0, 0)
+}
+
+// ---- Pictures on the buttons ----
+
+const I_PEN = 0
+const I_BOX = 1
+const I_OVAL = 2
+const I_ARROW = 3
+const I_REDACT = 4
+const I_UNDO = 5
+const I_CLIP = 6
+const I_REFRESH = 7
+const I_CAMERA = 8
+
+// A square button with its corners at x0, y0 and x1, y1; `on`: chosen, `under`: the pointer is over it.
+fn icon(which: int, on, under: bool, x0, y0, x1, y1, side: f32) -> [PaintPiece] {
+	let p = Pen { out: [] }
+	if on { _box(p, ACCENT, x0, y0, x1, y1, 0.0, side*f32(0.26)) } else if under { _box(p, colour(255, 255, 255, 24), x0, y0, x1, y1, 0.0, side*f32(0.26)) }
+	let c = on ? WHITE : colour(214, 220, 230, 255)
+	let t = max(f32(1.5), side*f32(0.055))
+	let x = (x0+x1)*f32(0.5)
+	let y = (y0+y1)*f32(0.5)
+	let k = side*f32(0.22)
+	match which {
+		I_PEN => {
+			_line(p, c, x-k, y+k, x+k*f32(0.75), y-k*f32(0.75), t*f32(1.6))
+			_three(p, c, x-k*f32(1.15), y+k*f32(1.15), x-k*f32(0.55), y+k*f32(0.95), x-k*f32(0.95), y+k*f32(0.55))
+		}
+		I_BOX => { _box(p, c, x-k, y-k*f32(0.8), x+k, y+k*f32(0.8), t, k*f32(0.25)) }
+		I_OVAL => { _round(p, c, x, y, k*f32(1.05), k*f32(0.8), t, 32) }
+		I_ARROW => {
+			_line(p, c, x-k, y+k, x+k*f32(0.55), y-k*f32(0.55), t)
+			_three(p, c, x+k, y-k, x+k*f32(0.15), y-k*f32(0.85), x+k*f32(0.85), y-k*f32(0.15))
+		}
+		I_REDACT => {
+			_box(p, c, x-k, y-k*f32(0.55), x+k, y+k*f32(0.55), 0.0, k*f32(0.15))
+			_box(p, on ? ACCENT : colour(18, 21, 27, 255), x-k*f32(0.7), y-k*f32(0.2), x+k*f32(0.7), y+k*f32(0.2), 0.0, 0.0)
+		}
+		I_UNDO => {
+			_put(p, ARC, c, x, y, k*f32(0.85), 0.0, f32(3.1416)*f32(1.05), f32(3.1416)*f32(2.35), 0.0, 0.0, t, 0.0, 16)
+			_three(p, c, x-k*f32(1.25), y-k*f32(0.05), x-k*f32(0.45), y-k*f32(0.05), x-k*f32(0.85), y+k*f32(0.55))
+		}
+		I_CLIP => {
+			_box(p, c, x-k, y-k*f32(0.7), x+k, y+k*f32(0.7), t, k*f32(0.15))
+			_round(p, on ? WHITE : colour(255, 80, 80, 255), x, y, k*f32(0.32), k*f32(0.32), 0.0, 0)
+		}
+		I_REFRESH => {
+			_put(p, ARC, c, x, y, k*f32(0.85), 0.0, -0.4, 4.6, 0.0, 0.0, t, 0.0, 18)
+			_three(p, c, x+k*f32(0.85), y-k*f32(0.05), x+k*f32(0.4), y-k*f32(0.55), x+k*f32(1.3), y-k*f32(0.55))
+		}
+		I_CAMERA => {
+			_line(p, c, x-k, y, x+k, y, t)
+			_line(p, c, x, y-k, x, y+k, t)
+			_ways(p, c, x, y, k)
+		}
+		_ => {}
+	}
+	return p.out
+}
+
+// Four tips: right, left, down, up.
+fn _ways(p: Pen, c: long, x, y, k: f32) {
+	for i in 0..4 {
+		let sx = f32(i==0 ? 1 : i==1 ? -1 : 0)
+		let sy = f32(i==2 ? 1 : i==3 ? -1 : 0)
+		let tx = x+sx*k*f32(1.1)
+		let ty = y+sy*k*f32(1.1)
+		let back = f32(0.45)
+		let half = f32(0.35)
+		_three(p, c, tx, ty, tx-sx*k*back+sy*k*half, ty-sy*k*back+sx*k*half, tx-sx*k*back-sy*k*half, ty-sy*k*back-sx*k*half)
+	}
+}
+
+// The mark of an open or a closed panel around x, y.
+fn fold(x, y, t: f32, open: bool, c: long) -> [PaintPiece] {
+	let p = Pen { out: [] }
+	let half = t*f32(0.5)
+	let far = t*f32(0.6)
+	if open { _three(p, c, x-t, y+half, x+t, y+half, x, y-far) } else { _three(p, c, x-t, y-half, x+t, y-half, x, y+far) }
+	return p.out
+}
+
+test "a mark" {
+	let box = mark(shapes.RECTANGLE, [0.25, 0.5, 0.75, 0.0], 10.0, 20.0, 100.0, 40.0, 10.0, 3)
+	assert len(box)==7&&box[0].wide==f32(0.0)&&box[1].ax==f32(35.0)&&box[1].ay==f32(20.0)&&box[2].colour==ACCENT&&box[6].sides==3
+	assert len(mark(shapes.PEN, [0.0, 0.0, 1.0, 1.0, 0.5, 0.5], 0.0, 0.0, 10.0, 10.0, 10.0, 0))==4
+	assert len(mark(shapes.ARROW, [0.5, 0.5, 0.5, 0.5], 0.0, 0.0, 10.0, 10.0, 10.0, 0))==0
+	assert colour(254, 111, 3, 255)==ACCENT
+}
+
+test "buttons" {
+	let drawn = [2, 1, 1, 2, 2, 2, 2, 2, 6]
+	for i in 0..9 {
+		assert len(icon(i, false, false, 0.0, 0.0, 40.0, 40.0, 40.0))==drawn[i]
+		assert len(icon(i, true, false, 0.0, 0.0, 40.0, 40.0, 40.0))==drawn[i]+1
+	}
+	assert len(opener(0.0, 0.0, 48.0, 48.0))==5&&len(fold(0.0, 0.0, 3.0, true, WHITE))==1
+}

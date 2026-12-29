@@ -9,39 +9,24 @@
 #include <optional>
 namespace nemi::lib::systems {
 inline constexpr std::int64_t kVoxelWorldRecord=120;
-inline void voxelPackBytes(std::vector<std::int64_t>& out,const std::vector<std::uint8_t>& b){
-    out.push_back(static_cast<std::int64_t>(b.size()));
-    for(std::size_t i=0;i<b.size();i+=8){std::uint64_t w=0;for(std::size_t k=0;k<8&&i+k<b.size();++k)w|=static_cast<std::uint64_t>(b[i+k])<<(8*k);out.push_back(static_cast<std::int64_t>(w));}
-}
-inline bool voxelUnpackBytes(const std::vector<std::int64_t>& in,std::size_t& i,std::vector<std::uint8_t>& b){
-    if(i>=in.size()||in[i]<0)return false;auto n=static_cast<std::uint64_t>(in[i++]);auto words=(n+7)/8;if(words>in.size()-i)return false;
-    b.assign(static_cast<std::size_t>(n),0);for(std::size_t k=0;k<n;++k)b[k]=static_cast<std::uint8_t>(static_cast<std::uint64_t>(in[i+k/8])>>(8*(k%8)));
-    i+=static_cast<std::size_t>(words);return true;
-}
 inline bool storeVoxelWorld(game::NativeState& state,const std::string& key,const VoxelWorld& w){
     if(key.empty())return false;
-    std::vector<std::int64_t> out{1,kVoxelWorldRecord,w.bounds().minChunkY,w.bounds().maxChunkY,w.bounds().horizontalChunks,static_cast<std::int64_t>(w.editSeq)};
-    out.push_back(static_cast<std::int64_t>(w.chunks().size()));for(const auto& [c,chunk]:w.chunks())out.insert(out.end(),{c.x,c.y,c.z});
     auto saved=w.parkedChunks();for(auto c:w.edited)if(auto* chunk=w.chunk(c))saved[c]=encodeChunk(*chunk);
-    out.push_back(static_cast<std::int64_t>(saved.size()));
-    for(const auto& [c,bytes]:saved){out.insert(out.end(),{c.x,c.y,c.z});voxelPackBytes(out,bytes);}
-    state.arrays[key]=std::move(out);return true;
+    std::vector<std::int32_t> here,places,ends;std::vector<std::uint8_t> all;
+    for(const auto& [c,chunk]:w.chunks())here.insert(here.end(),{c.x,c.y,c.z});
+    for(const auto& [c,bytes]:saved){places.insert(places.end(),{c.x,c.y,c.z});all.insert(all.end(),bytes.begin(),bytes.end());ends.push_back(static_cast<std::int32_t>(all.size()));}
+    state.arrays[key]=fledge::packVoxelWorld({w.bounds().minChunkY,w.bounds().maxChunkY,w.bounds().horizontalChunks,static_cast<std::int64_t>(w.editSeq)},here,places,ends,all);return true;
 }
 struct VoxelWorldSave{VoxelWorld world;std::vector<ChunkPos> resident;};
 inline std::optional<VoxelWorldSave> loadVoxelWorld(const game::NativeState& state,const std::string& key,const BlockRegistry& r,std::size_t maxChunks=1<<20){
     auto it=state.arrays.find(key);if(it==state.arrays.end())return {};const auto& d=it->second;
-    if(d.size()<7||d[0]!=1||d[1]!=kVoxelWorldRecord||d[5]<0)return {};
+    const auto found=fledge::unpackVoxelWorld(d,r.defs.size(),maxChunks);if(!found)return {};
     VoxelBounds b;b.minChunkY=static_cast<std::int32_t>(d[2]);b.maxChunkY=static_cast<std::int32_t>(d[3]);b.horizontalChunks=static_cast<std::int32_t>(d[4]);
-    if(d[2]>d[3]||d[2]< -(1<<22)||d[3]>(1<<22)||d[4]<1||d[4]>(1<<22))return {};
     VoxelWorldSave out{VoxelWorld(b),{}};out.world.editSeq=static_cast<std::uint64_t>(d[5]);
-    std::size_t i=6;auto n=static_cast<std::uint64_t>(d[i++]);if(d[6]<0||n>maxChunks||n*3>d.size()-i)return {};
-    for(std::uint64_t k=0;k<n;++k){ChunkPos c{static_cast<std::int32_t>(d[i]),static_cast<std::int32_t>(d[i+1]),static_cast<std::int32_t>(d[i+2])};i+=3;
-        if(!out.world.inBounds(c)||(!out.resident.empty()&&!(out.resident.back()<c)))return {};out.resident.push_back(c);}
-    if(i>=d.size()||d[i]<0)return {};auto m=static_cast<std::uint64_t>(d[i++]);if(m>maxChunks)return {};
+    const auto* n=found->data()+1;const auto* end=found->data()+found->size();
+    for(auto k=found->front();k>0;--k,n+=3)out.resident.push_back({n[0],n[1],n[2]});
     std::map<ChunkPos,std::vector<std::uint8_t>> parked;
-    for(std::uint64_t k=0;k<m;++k){if(d.size()-i<3)return {};ChunkPos c{static_cast<std::int32_t>(d[i]),static_cast<std::int32_t>(d[i+1]),static_cast<std::int32_t>(d[i+2])};i+=3;
-        std::vector<std::uint8_t> bytes;if(!out.world.inBounds(c)||!voxelUnpackBytes(d,i,bytes)||!decodeChunk(bytes,r.defs.size())||!parked.emplace(c,std::move(bytes)).second)return {};}
-    if(i!=d.size())return {};
+    for(;n!=end;n+=5){auto [at,fresh]=parked.try_emplace({n[0],n[1],n[2]});if(!fresh)return {};fledge::voxelBytes(d,n[3],n[4],at->second);}
     out.world.restoreParked(std::move(parked));return out;
 }
 }

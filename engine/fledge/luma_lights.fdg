@@ -275,12 +275,12 @@ fn row(l: lamp_cells.SceneLamp) -> LumaRow {
 		color: vec4(l.color.x, l.color.y, l.color.z, l.strength)
 		way: vec4(l.way.x, l.way.y, l.way.z, edge)
 		more: vec4(l.inner, l.weight, casts, radius)
-		id: ivec4(_low(l.key), _low(l.key>>32), kind, indirect)
+		id: ivec4(low(l.key), low(l.key>>32), kind, indirect)
 	}
 }
 
 // The lower 32 bits as they are.
-fn _low(x: u64) -> int {
+fn low(x: u64) -> int {
 	let v = long(x&0xffffffff)
 	return int(v>=0x80000000 ? v-0x100000000 : v)
 }

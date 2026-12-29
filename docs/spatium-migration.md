@@ -4,7 +4,7 @@ Issue #341. Stage 11. The goal is to migrate first-party spatial-query implement
 
 ## Canonical API
 
-`engine/spatial/{Spatial,Bvh,AdaptiveSpatial,HierarchicalSpatial}.h` own integer spatial primitives. The former library include paths are removed; the CMake target `NEMI::lib_spatial` and namespace `nemi::lib::algorithms` are unchanged. Engine code must not include the libraries layer. Integer simulation stays deterministic with an explicit CPU backend; presentation may use measured CPU/GPU routing once parity and device gates pass.
+`engine/fledge/box_search.fdg` and the package `spatial` of Fledge own the search for boxes of whole numbers (`engine/spatial/BoxIndex.h` for C++ that has not moved). The former library include paths are removed; the CMake target `NEMI::lib_spatial` and namespace `nemi::lib::algorithms` are unchanged. Engine code must not include the libraries layer. Integer simulation stays deterministic with an explicit CPU backend; presentation may use measured CPU/GPU routing once parity and device gates pass.
 
 ## First consumers
 

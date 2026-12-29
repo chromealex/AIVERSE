@@ -943,16 +943,12 @@ endif()
 set(NEMI_WEB_PRE_JS "" CACHE FILEPATH "Web protected build with an online key: activation pre-js (set by nemibuild)")
 set(NEMI_CONTENT_PACK "" CACHE FILEPATH "Prebuilt content.rpak to ship instead of loose content (set by nemibuild)")
 # HTTP fetcher for chunk downloads, per platform (see engine/pack/Chunks.h).
-if(NEMI_PLATFORM STREQUAL "windows")
-    set(NEMI_PACK_HTTP engine/pack/http/HttpWin.cpp)
-elseif(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
+if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
     set(NEMI_PACK_HTTP engine/system/http/HttpApple.cpp)
-elseif(NEMI_PLATFORM STREQUAL "android")
-    set(NEMI_PACK_HTTP engine/system/http/HttpAndroid.cpp)
 elseif(NEMI_PLATFORM STREQUAL "web")
     set(NEMI_PACK_HTTP engine/system/http/HttpWeb.cpp)
-elseif(UNIX)
-    set(NEMI_PACK_HTTP engine/pack/http/HttpCurl.cpp)
+elseif(TARGET nemi_system)
+    set(NEMI_PACK_HTTP engine/system/http/HttpNative.cpp)
 else()
     set(NEMI_PACK_HTTP engine/pack/http/HttpNone.cpp)
 endif()
@@ -1015,16 +1011,12 @@ if(WIN32)
     # PackCrypto::randomKey uses BCryptGenRandom (MSVC and MinGW).
     target_link_libraries(nemi_pack PUBLIC bcrypt)
 endif()
-if(NEMI_PLATFORM STREQUAL "windows")
-    target_link_libraries(nemi_pack PUBLIC winhttp)
-elseif(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
+if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
     target_link_libraries(nemi_pack PUBLIC nemi_apple)
 elseif(NEMI_PLATFORM STREQUAL "web")
     target_link_libraries(nemi_pack PUBLIC nemi_web)
-elseif(ANDROID)
+elseif(TARGET nemi_system)
     target_link_libraries(nemi_pack PUBLIC nemi_system)
-elseif(UNIX)
-    target_link_libraries(nemi_pack PUBLIC ${CMAKE_DL_LIBS})
 endif()
 target_link_libraries(nemi_pack PRIVATE nemi_fledge)
 target_include_directories(nemi_pack PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -1637,7 +1629,8 @@ target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledg
                                  engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
                                  engine/fx/fledge/EntityEffects.cpp engine/fx/fledge/Surroundings.cpp
                                  engine/fx/fledge/GpuGas.cpp engine/fx/fledge/VolumePictures.cpp
-                                 engine/fx/fledge/SceneVolumes.cpp engine/fx/fledge/SharedFields.cpp)
+                                 engine/fx/fledge/SceneVolumes.cpp engine/fx/fledge/SharedFields.cpp
+                                 engine/fx/fledge/ProgramAlone.cpp engine/fx/fledge/KeptFiles.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
 add_library(NEMI::spectrafx ALIAS nemi_fx)
@@ -2591,6 +2584,7 @@ set(NEMI_RUNTIME_SRC
     engine/render/RtReflections.cpp
     engine/render/RtDeform.cpp
     engine/render/AoCapture.cpp
+    engine/render/LumaScreen.cpp
     engine/render/RtDenoise.cpp
     engine/render/ImGuiLayer.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
@@ -3929,7 +3923,7 @@ if(NEMI_BUILD_TESTS)
     target_sources(nemi_tests PRIVATE ${NEMI_RENDERER3D_PASSES}
         ${NEMI_RENDERER3D_MODEL_PASSES} engine/render/RtMaterials.cpp engine/render/Lights.cpp
         engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/GeometryScene.cpp
-        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp)
+        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp engine/render/LumaScreen.cpp)
     target_sources(nemi_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(nemi_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp
         engine/render/Renderer3DFeedback.cpp engine/render/Renderer3DVirtualShadows.cpp
@@ -4861,8 +4855,7 @@ if(NEMI_BUILD_TESTS)
 endif()
 
 if(NEMI_BUILD_TOOLS)
-    add_executable(nemi_meta_validate tools/meta/validate.cpp)
-    target_link_libraries(nemi_meta_validate PRIVATE nemi::meta)
+    nemi_fledge_program(nemi_meta_validate meta_validate)
 endif()
 
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
@@ -4911,8 +4904,7 @@ endif()
 
 # Extended meta service remains host-side, outside deterministic match callbacks.
 if(NEMI_BUILD_TOOLS)
-    add_executable(nemi_meta_service tools/meta/service_main.cpp)
-    target_link_libraries(nemi_meta_service PRIVATE nemi::meta)
+    nemi_fledge_program(nemi_meta_service meta_service)
 endif()
 # Online backend end to end (docs/online-backend.md): reference server + battle server + meta service + C++ client.
 if(NEMI_BUILD_TESTS AND TARGET nemi_online_tests AND TARGET nemi_battle AND TARGET nemi_server AND TARGET nemi_meta_service
@@ -6663,9 +6655,9 @@ if(NEMI_BUILD_STRATA)
         target_link_libraries(nemi_strata_gpu_scene_tests PRIVATE
             nemi_strata_gpu_scene)
         add_test(NAME strata_gpu_scene COMMAND nemi_strata_gpu_scene_tests)
-        add_executable(nemi_strata_gpu_culling_tests tests/render/strata_gpu_culling.cpp)
+        add_executable(nemi_strata_gpu_culling_tests tests/render/strata_gpu_culling.cpp engine/render/RtDeform.cpp engine/render/LumaScreen.cpp)
         target_link_libraries(nemi_strata_gpu_culling_tests PRIVATE
-            nemi_strata_gpu_culling)
+            nemi_strata_gpu_culling nemi_engine)
         add_test(NAME strata_gpu_culling COMMAND nemi_strata_gpu_culling_tests)
         if(NEMI_VULKAN AND NOT EMSCRIPTEN)
             add_executable(nemi_strata_vulkan_kernel_tests
@@ -9489,11 +9481,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_compile_features(nemi_resonance_test PRIVATE cxx_std_20)
     add_test(NAME resonance_policy COMMAND nemi_resonance_test)
     set_tests_properties(resonance_policy PROPERTIES LABELS "Gameplay;RESONANCE")
-    add_executable(nemi_spatium_base_tests tests/libraries/spatium.cpp)
-    target_include_directories(nemi_spatium_base_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_spatium_base_tests PRIVATE cxx_std_20)
-    add_test(NAME spatium_base COMMAND nemi_spatium_base_tests)
-    set_tests_properties(spatium_base PROPERTIES LABELS "SPATIUM" TIMEOUT 60)
     if(TARGET nemi_world)
         add_executable(nemi_spatium_collision_tests tests/libraries/spatium_collision.cpp)
         target_include_directories(nemi_spatium_collision_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -9510,12 +9497,11 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     endif()
     foreach(_spatium_fixture IN ITEMS
         budgeted_buckets candidate_mask caverns clip dense_buckets grid migration morton_bvh
-        morton_maintenance performance_router quantized_bvh terrain_selection terraweave water_bvh wide_bvh
+        morton_maintenance performance_router quantized_bvh terrain_selection terraweave wide_bvh
         morton_snapshot morton_delta morton_measured_route legacy_clip_envelope
         morton_batch_workload morton_batch_trial_budget device_background_budget
         metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost
-        presentation_work_budget ddgi_cell_range exact_metric segment_cells pairs_knn trees_lists
-        treelet curves portals
+        presentation_work_budget ddgi_cell_range exact_metric segment_cells portals
         lights_jfa44)
         add_executable(nemi_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(nemi_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

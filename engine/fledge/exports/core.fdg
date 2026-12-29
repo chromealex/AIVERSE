@@ -4,6 +4,7 @@ use amounts
 use atlas_pages
 use blake
 use box_gpu
+use box_search
 use box_tests
 use box_trees
 use morton_routes
@@ -63,6 +64,7 @@ use sealing
 use signing
 use space_ways
 use spatial
+use spatial/bvh
 use sprite_rows
 use static_boxes
 use vectors
@@ -1059,3 +1061,14 @@ fn _budget(b: u64) -> long = long(min(b, 0x7FFFFFFFFFFFFFFF))
 @export(nemi_fdg_road_puddle_grown) fn road_puddle_grown(from, level: f32) -> f32 = road_rain.grown(from, level)
 @export(nemi_fdg_road_puddles) fn road_puddles(spots: [road_rain.RoadPuddle], step: int) -> [sprite_rows.SpriteCorner] = road_rain.puddles(spots, step)
 @export(nemi_fdg_road_height) fn road_height(tiles: [long], steps: [i16], x, z, ground: f32) -> f32 = road_rain.height(tiles, steps, x, z, ground)
+
+// A tree of boxes, to be made and moved in a memory of its own: box_search.fdg. C++: engine/spatial/fledge/BoxIndex.cpp.
+@export(nemi_fdg_box_index) fn box_index(items: [spatial.Item], policy: int, leaf: int, good: [int]) -> fn(box_search.BoxDo, long, long, long, long, long, long, long, ptr, int) -> long {
+	let kind = policy==0 ? bvh.Policy.Median : policy==1 ? bvh.Policy.Area : bvh.Policy.Merge
+	if let t = box_search.tree(items, kind, leaf) {
+		good[0] = 1
+		return (what, id, x0, y0, z0, x1, y1, z1, out, room) => box_search.operate(t, what, id, spatial.box(x0, y0, z0, x1, y1, z1), out, room)
+	}
+	return (what, id, x0, y0, z0, x1, y1, z1, out, room) => 0
+}
+@export(nemi_fdg_box_crowd) fn box_crowd(items: [spatial.Item], size: long) -> int = box_search.crowd(items, size)

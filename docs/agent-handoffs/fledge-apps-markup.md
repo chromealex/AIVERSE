@@ -13,6 +13,6 @@ Branch `claude/project-thread-mg3t7w`, lands in `claude/project-thread-85kgdi`.
   scaled in 32-bit numbers, and large exposures round halves to even.
 - Tests of MARKUP linked by hand and run: perf, clip, redact, post_execution, alpha_stats, reactive_stats, refresh,
   ui_coverage, scene_capture, view, agent_review, frame_delivery, reviewed_draft, object_authority, object_outcome, fresh_recheck,
-  studio_capture, edits, agent_journal: all pass. session, history, native_identity, object_transaction, causes and repro only compile so far.
+  studio_capture, edits, agent_journal, session, object_transaction, history, native_identity: all pass. causes and repro only compile so far.
 - Not run: CTest, whole build, other compilers, macOS, web, the tests that need Metal or Vulkan.
 - Slower than before: small pictures of the last seconds, see `docs/fledge/apps.md`.
