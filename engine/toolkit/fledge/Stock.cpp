@@ -1,6 +1,6 @@
 // Stocks of which parts are promised: stock.fdg.
 #include "engine/fledge/Call.h"
-#include "engine/toolkit/Reservations.h"
+#include "StockRows.h"
 
 namespace nemi::lib::systems {
 
@@ -9,26 +9,7 @@ using namespace fledge::detail;
 namespace {
 
 static_assert(int(ReserveResult::Missing) == 5);
-using Row = std::vector<int64_t>;
-
-void put(Row& out, const Quantities& amounts) {
-    for (const auto [thing, amount] : amounts) out.insert(out.end(), {thing, amount});
-}
-Row row(const Quantities& amounts) {
-    Row out;
-    out.reserve(2 * amounts.size());
-    put(out, amounts);
-    return out;
-}
-void put(Row& out, const std::pair<const int64_t, Reservation>& ticket) {
-    out.insert(out.end(), {ticket.first, ticket.second.owner, int64_t(ticket.second.amounts.size())});
-    put(out, ticket.second.amounts);
-}
-Row row(const ReservationBook& book) {
-    Row out;
-    for (const auto& ticket : book.tickets) put(out, ticket);
-    return out;
-}
+using namespace stockRows;
 // A question about one ticket needs no other.
 Row row(const ReservationBook& book, int64_t ticket) {
     Row out;
