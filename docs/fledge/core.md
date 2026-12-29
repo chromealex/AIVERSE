@@ -115,6 +115,11 @@ the C++ handed to the device.
 C++ / Fledge, gcc -O2 / -O1, ms, 65,536 boxes: a grid 29 / 35, a tree 28 / 40, sorting along the curve 34 / 5.7, 64 seeds flooding 128 x 128 cells 2.8 / 6.3, neighbours
 of 20,000 points 101 / 81, the 16 nearest 113 / 69, 1000 searches handed to a device 1.3 / 1.5.
 
+`morton_routes.fdg` says what a tree that stays on the device needs after a change (nothing, some leaves, all boxes, a new tree) and when a trial may start,
+`route_costs.fdg` keeps what the ways cost and prefers one only after measurements; `engine/spatial/fledge/Routes.cpp` crosses over. 300,000 random
+steps, trials, measurements and choices gave the same bits as the C++. C++ / Fledge, gcc -O2 / -O1, us: a step of 16 boxes 1.1 / 1.1, 512 38 / 17, 4096
+378 / 142; a choice without a step 0.000 / 0.009 (it was inline).
+
 ### Open sea
 
 Vegetation, C++ / Fledge, gcc -O2, ms: 4,000 patches of grass 274 / 265; 400 rocks 870-920 / 294-363; 300 squares of ground 60 / 57-65; 200,000 trunks

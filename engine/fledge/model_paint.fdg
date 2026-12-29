@@ -1,0 +1,468 @@
+// Pictures that a model document asks for: "bake" of a node (from a detailed mesh into the texture of a simple one and of its simpler
+// levels) and the short hair of "fur" (docs/modeling.md, "Texture baking", "Fur").
+// GPU-TWIN: exempt: the work of each texel is in paint_bake.fdg and fur_coat.fdg, which have one.
+use answer
+use curve_asked
+use fur_coat
+use game_data as data
+use math
+use mesh_brush
+use mesh_change
+use mesh_edit
+use mesh_field
+use model_draft
+use model_scene
+use paint_bake
+use ray_tree
+use time
+use vectors
+
+const _MOST_TEXELS = 16777216 // of all bakes of a document
+const _MOST_HAIR = 1048576
+const _MOST_SOURCE = 2000000 // triangles
+const _LOT = 1024 // texels that a thread takes at once
+const _ROUND = 128 // lots until `stopped` is asked again
+
+struct Easel {
+	draw: fn(str, int, bool, str) -> int // model_draft.Host
+	stopped: fn() -> bool
+}
+
+fn _unit(at: data.Node, name: str, other: f32, path: str) -> f32! {
+	let v: f32 = answer.small_as(at, name, other, path)?
+	if !(v>=0.0&&v<=1.0) { fail(path+" must be 0..1") }
+	return v
+}
+
+fn _colour(x: data.Node, other: vec3, path: str) -> vec3! {
+	if x.kind==data.NOTHING { return other }
+	if x.kind!=data.LIST||len(x.items)<3 { fail(path+" must be [r,g,b]") }
+	let r: f32 = answer.small_of(x.items[0], 0.0, path)?
+	let g: f32 = answer.small_of(x.items[1], 0.0, path)?
+	let b: f32 = answer.small_of(x.items[2], 0.0, path)?
+	if !(r>=0.0&&g>=0.0&&b>=0.0&&r<=1.0&&g<=1.0&&b<=1.0) { fail(path+" components must be 0..1") }
+	return vec3(r, g, b)
+}
+
+// ---- Wear ----
+
+// What "wear" starts from; the keys beside "preset" change it.
+fn _presets() -> data.Node = answer.said("{'paintedMetal':{'curvatureRadius':0.06,'noiseFrequency':9,'chipFrequency':28,"
+	+"'edge':{'amount':0.85,'width':0.35,'color':[0.56,0.57,0.58],'roughness':0.35,'metallic':1},'chips':{'amount':0.45,'color':[0.5,0.5,0.52],'roughness':0.4,'metallic':1},"
+	+"'dirt':{'amount':0.55,'color':[0.17,0.13,0.09],'roughness':0.95}},'oldMetal':{'curvatureRadius':0.08,'noiseFrequency':6,'chipFrequency':20,"
+	+"'edge':{'amount':0.7,'width':0.5,'color':[0.72,0.72,0.74],'roughness':0.25,'metallic':1},'chips':{'amount':0.3,'color':[0.36,0.19,0.08],'roughness':0.9,'metallic':0},"
+	+"'dirt':{'amount':0.75,'color':[0.24,0.14,0.07],'roughness':0.9}},'dustyStone':{'curvatureRadius':0.1,'noiseFrequency':5,'chipFrequency':16,"
+	+"'edge':{'amount':0.5,'width':0.45,'color':[0.78,0.76,0.72],'roughness':0.85,'metallic':0},'chips':{'amount':0.25,'color':[0.62,0.6,0.56],'roughness':0.95,'metallic':0},"
+	+"'dirt':{'amount':0.7,'color':[0.3,0.26,0.2],'roughness':1}}}")
+
+fn _layer(at, preset: data.Node, name, path: str, usual: paint_bake.PaintLayer) -> paint_bake.PaintLayer! {
+	let own = data.member(at, name)
+	let base = data.member(preset, name)
+	let all = base.kind==data.OBJECT ? answer.copied(base) : data.new_object()
+	if own.kind!=data.OBJECT&&own.kind!=data.NOTHING { fail(path+" must be an object") }
+	for i in 0..len(own.names) { data.put(all, own.names[i], own.items[i]) }
+	let amount: f32 = _unit(all, "amount", 0.0, path+".amount")?
+	let colour: vec3 = _colour(data.member(all, "color"), usual.colour, path+".color")?
+	let rough: f32 = _unit(all, "roughness", usual.rough, path+".roughness")?
+	let metal: f32 = _unit(all, "metallic", usual.metal, path+".metallic")?
+	let width: f32 = answer.small_as(all, "width", usual.width, path+".width")?
+	if !(width>0.0&&width<=1.0) { fail(path+".width must be in (0, 1]") }
+	return paint_bake.PaintLayer { colour: colour, amount: amount, rough: rough, metal: metal, width: width }
+}
+
+fn _usual(r, g, b, rough, metal, width: f32) -> paint_bake.PaintLayer = paint_bake.PaintLayer { colour: vec3(r, g, b), amount: 0.0, rough: rough, metal: metal, width: width }
+
+fn _wear(raw: data.Node, m: model_draft.Material, path: str) -> paint_bake.PaintWear! {
+	let j = raw.kind==data.TEXT ? answer.object(["preset"], [raw]) : raw
+	if j.kind!=data.OBJECT { fail(path+" must be a preset name or an object") }
+	var preset = data.new_object()
+	if data.has_name(j, "preset") {
+		let name = data.text_in(j, "preset", "")
+		if !data.has_name(_presets(), name) { fail(path+": unknown wear preset '"+name+"'") }
+		preset = data.member(_presets(), name)
+	}
+	let radius: f32 = answer.small_of(_either(j, preset, "curvatureRadius"), 0.05, path+".curvatureRadius")?
+	if !(radius>0.0&&radius<=10.0) { fail(path+".curvatureRadius must be in (0, 10] m") }
+	let fine: f32 = answer.small_of(_either(j, preset, "noiseFrequency"), 8.0, path+".noiseFrequency")?
+	let chips: f32 = answer.small_of(_either(j, preset, "chipFrequency"), 24.0, path+".chipFrequency")?
+	if !(fine>0.0&&fine<=1000.0&&chips>0.0&&chips<=1000.0) { fail(path+" noise frequencies must be in (0, 1000]") }
+	return paint_bake.PaintWear { colour: m.colour.xyz, rough: m.rough, metal: m.metal, radius: radius, fine: fine, chips_fine: chips, seed: answer.whole(j, "seed", 0)
+		edge: _layer(j, preset, "edge", path+".edge", _usual(0.6, 0.6, 0.62, 0.35, 1.0, 0.4))?, dirt: _layer(j, preset, "dirt", path+".dirt", _usual(0.2, 0.15, 0.1, 0.95, 0.0, 0.5))?
+		chips: _layer(j, preset, "chips", path+".chips", _usual(0.5, 0.5, 0.52, 0.4, 1.0, 0.5))? }
+}
+
+fn _either(a, b: data.Node, name: str) -> data.Node = data.member(data.has_name(a, name) ? a : b, name)
+
+// ---- Baking ----
+
+struct _Bake {
+	source: str
+	size, rings, rays: int
+	normal, open, bends, levels: bool
+	far, shade: f32 // below 0: by the size of the source
+	worn: bool
+	wear: data.Node
+}
+
+fn _asked(j: data.Node, node: str) -> _Bake! {
+	let path = node+".bake"
+	if j.kind!=data.OBJECT { fail(path+" must be an object") }
+	for k in j.names {
+		if !contains(["source", "resolution", "maps", "distance", "aoSamples", "aoDistance", "padding", "lods", "wear"], k) { fail(path+": unknown key '"+k+"'") }
+	}
+	let wear = data.member(j, "wear")
+	let out = _Bake { source: data.text_in(j, "source", node), size: answer.whole(j, "resolution", 512), rings: 0, rays: 0, normal: true, open: true, bends: false, levels: false, far: -1.0, shade: -1.0,
+		worn: wear.kind==data.OBJECT||wear.kind==data.TEXT||wear.kind!=data.NOTHING&&answer.truth(j, "wear", true), wear: wear }
+	if out.size<16||out.size>2048 { fail(path+".resolution must be 16..2048") }
+	out.rings = answer.whole(j, "padding", 4)
+	if out.rings<0||out.rings>64 { fail(path+".padding must be 0..64") }
+	out.rays = answer.whole(j, "aoSamples", 24)
+	if out.rays<0||out.rays>256 { fail(path+".aoSamples must be 0..256") }
+	if data.has_name(j, "maps") {
+		let maps = data.member(j, "maps")
+		if maps.kind!=data.LIST||len(maps.items)<1 { fail(path+".maps must list normal, occlusion and/or curvature") }
+		out.normal = false
+		out.open = false
+		for v in maps.items {
+			let name = v.kind==data.TEXT ? v.text : ""
+			if name=="normal" { out.normal = true } else if name=="occlusion" { out.open = true } else if name=="curvature" { out.bends = true } else { fail(path+": unknown map '"+name+"'") }
+		}
+	}
+	if !out.open { out.rays = 0 }
+	if data.has_name(j, "distance") {
+		out.far = answer.small_as(j, "distance", 0.05, path+".distance")?
+		if !(out.far>0.0&&out.far<=100.0) { fail(path+".distance must be in (0, 100] m") }
+	}
+	if data.has_name(j, "aoDistance") {
+		out.shade = answer.small_as(j, "aoDistance", 0.3, path+".aoDistance")?
+		if !(out.shade>0.0&&out.shade<=1000.0) { fail(path+".aoDistance must be in (0, 1000] m") }
+	}
+	out.levels = answer.truth(j, "lods", false)
+	return out
+}
+
+// The detailed surface, ready for rays.
+struct _Source {
+	triangles: [paint_bake.PaintTri]
+	boxes: [ray_tree.RayNode]
+	rays: [ray_tree.RayTri]
+	ways, turns: [vec4]
+	reach: paint_bake.PaintReach
+}
+
+fn _frame(m: mat4) -> paint_bake.PaintFrame = paint_bake.PaintFrame { x: m[0].xyz, y: m[1].xyz, z: m[2].xyz, at: m[3].xyz }
+
+fn _source(b: mesh_change.Body, at: mat4, s: _Bake) -> _Source {
+	let f = _frame(at)
+	let points = map(b.points, p => paint_bake.put(f, vec3(p.at.x, p.at.y, p.at.z)))
+	let given = map(b.points, p => paint_bake.put_normal(f, vec3(p.normal.x, p.normal.y, p.normal.z)))
+	// welded, so that a seam of the texture has the bend of the whole surface
+	let net = mesh_edit.net(map(range(0, len(points)), i => curve_asked.vec(points[i])), b.corners)
+	let normals = map(net.normals, n => vec3(n.x, n.y, n.z))
+	let bends: [f32] = array(len(net.first), 0.0)
+	mesh_brush.bends(map(net.first, i => points[i]), normals, net.offsets, net.neighbours, bends)
+	var low = vec3(1e30)
+	var high = vec3(-1e30)
+	for p in points {
+		low = min(low, p)
+		high = max(high, p)
+	}
+	let across: f32 = max(1e-4, sqrt(dot(high-low, high-low)))
+	let most = len(b.corners)/3
+	let nodes = array(2*most, _no_node())
+	let boxes = array(2*most, _no_box())
+	let rays = array(most, _no_ray())
+	let made = [0, 0]
+	let own = map(range(0, len(points)), i => sqrt(dot(given[i], given[i]))>1e-20 ? model_draft.unit(given[i]) : normals[net.point[i]])
+	let triangles = paint_bake.source(points, own, map(net.point, p => bends[p]), b.corners, nodes, boxes, rays, made)
+	let out = _Source { triangles: triangles, boxes: boxes[0..made[1]], rays: rays[0..len(triangles)], ways: array(s.rays, vec4(0.0)), turns: array(paint_bake.TURNS, vec4(0.0))
+		reach: paint_bake.PaintReach { far: s.far<0.0 ? 0.02*across : s.far, shade: s.shade<0.0 ? 0.15*across : s.shade, off: 2e-5*across } }
+	paint_bake.ways(out.ways, out.turns)
+	return out
+}
+
+fn _no_node() -> mesh_field.FieldNode {
+	let zero = vectors.vec(0.0, 0.0, 0.0)
+	return mesh_field.FieldNode { low: zero, low_w: 0.0, high: zero, high_w: 0.0, first: 0, count: 0, left: -1, right: -1 }
+}
+fn _no_box() -> ray_tree.RayNode {
+	let zero = vectors.vec(0.0, 0.0, 0.0)
+	return ray_tree.RayNode { low: zero, high: zero, first: 0, count: 0 }
+}
+fn _no_ray() -> ray_tree.RayTri {
+	let zero = vectors.vec(0.0, 0.0, 0.0)
+	return ray_tree.RayTri { v0: zero, e1: zero, e2: zero, id: 0 }
+}
+fn _no_sample() -> paint_bake.PaintSample = paint_bake.PaintSample { normal: vec4(0.0), surface: vec4(0.0), place: vec4(0.0) }
+fn _no_worn() -> paint_bake.PaintWorn = paint_bake.PaintWorn { colour: vec4(0.0), extra: vec4(0.0) }
+
+fn _looked(s: _Source, texels: [paint_bake.PaintTexel], lot: int) -> [paint_bake.PaintSample] {
+	let from = lot*_LOT
+	let part = texels[from..min(len(texels), from+_LOT)]
+	let out = array(len(part), _no_sample())
+	paint_bake.look(s.boxes, s.rays, s.triangles, s.ways, s.turns, s.reach, part, out)
+	return out
+}
+
+fn _worn(samples: [paint_bake.PaintSample], w: paint_bake.PaintWear, lot: int) -> [paint_bake.PaintWorn] {
+	let from = lot*_LOT
+	let part = samples[from..min(len(samples), from+_LOT)]
+	let out = array(len(part), _no_worn())
+	paint_bake.wear(part, w, out)
+	return out
+}
+
+fn _go_on(e: Easel) -> ! {
+	if e.stopped() { fail("build cancelled") }
+}
+
+struct _Drawn {
+	base: model_draft.Material
+	samples: [paint_bake.PaintSample]
+	worn: [paint_bake.PaintWorn]
+	slots: [u32]
+	size, rings: int
+	open: bool
+	radius: f32
+	images: [data.Node]
+}
+
+fn _picture(e: Easel, d: _Drawn, kind: int, name, called: str) -> int {
+	let out: [u8] = array(4*d.size*d.size, 0)
+	paint_bake.picture(paint_bake.PaintPicture { kind: kind, size: d.size, rings: d.rings, shaded: d.open ? 1 : 0, base: d.base.colour, rough: d.base.rough, metal: d.base.metal, radius: d.radius }, d.samples, d.worn, d.slots, out)
+	let i = e.draw(name, d.size, false, str(out))
+	push(d.images, answer.object(["map", "image", "name"], [data.text_of(called), data.number_of(i), data.text_of(name)]))
+	return i
+}
+
+// The pictures of one mesh, and a material of its own that wears them.
+fn _target(e: Easel, d: model_draft.Draft, from: _Source, s: _Bake, at: mat4, mesh: int, label: str) -> data.Node! {
+	let start = time.monotonic()
+	let part = d.meshes[mesh].parts[0]
+	let base = d.materials[part.material]
+	let slots: [u32] = array(s.size*s.size, 0)
+	let outside = [0]
+	let texels = paint_bake.cover(d.vertices, d.indices[part.first_index..part.first_index+part.indices], _frame(at), s.size, slots, outside)
+	let samples: [paint_bake.PaintSample] = []
+	let lots = (len(texels)+_LOT-1)/_LOT
+	var first = 0
+	while first<lots {
+		_go_on(e)?
+		let begin = first
+		let rows: [[paint_bake.PaintSample]] = map(range(0, min(_ROUND, lots-first)), i => _no_samples())
+		parallel for k in 0..len(rows) { rows[k] = _looked(from, texels, begin+k) }
+		for r in rows { for x in r { push(samples, x) } }
+		first += _ROUND
+	}
+	_go_on(e)?
+	let worn: [paint_bake.PaintWorn] = []
+	var radius: f32 = 0.05
+	if s.worn {
+		let w = _wear(s.wear, base, label+".bake.wear")?
+		radius = w.radius
+		let rows: [[paint_bake.PaintWorn]] = map(range(0, lots), i => _no_worns())
+		parallel for k in 0..len(rows) { rows[k] = _worn(samples, w, k) }
+		for r in rows { for x in r { push(worn, x) } }
+		_go_on(e)?
+	}
+	let m = model_draft.twin(base)
+	m.name = base.name+"."+label
+	var hits = 0
+	var open = 0.0
+	for r in samples {
+		if r.normal.w>0.5 { hits++ }
+		open += f64(r.surface.x)
+	}
+	let drawn = _Drawn { base: base, samples: samples, worn: worn, slots: slots, size: s.size, rings: s.rings, open: s.open, radius: radius, images: [] }
+	if s.normal {
+		m.normals = _picture(e, drawn, paint_bake.NORMALS, label+"_normal", "normal")
+		m.bumps = 1.0
+	}
+	if s.open||s.worn {
+		// red open, green rough, blue metal as in glTF; without wear only the red one counts
+		let i = _picture(e, drawn, paint_bake.SURFACE, label+(s.worn ? "_orm" : "_occlusion"), s.worn ? "orm" : "occlusion")
+		if s.open {
+			m.occlusion_picture = i
+			m.occlusion = 1.0
+		}
+		if s.worn {
+			m.metal_picture = i
+			m.rough = 1.0
+			m.metal = 1.0
+		}
+	}
+	if s.worn {
+		m.picture = _picture(e, drawn, paint_bake.COLOURS, label+"_color", "color")
+		m.colour = vec4(1.0, 1.0, 1.0, base.colour.w)
+	}
+	if s.bends { _picture(e, drawn, paint_bake.MASKS, label+"_curvature", "curvature") }
+	d.meshes[mesh].parts[0].material = len(d.materials)
+	push(d.materials, m)
+	let n = f64(len(samples))
+	return answer.object(["target", "mesh", "material", "resolution", "texels", "coverage", "hitRatio", "meanOcclusion", "uvOutsideTriangles", "images", "milliseconds"], [data.text_of(label), data.number_of(mesh),
+		data.text_of(m.name), data.number_of(s.size), data.number_of(len(samples)), answer.num(n/f64(s.size*s.size), 6), answer.num(len(samples)==0 ? 0.0 : f64(hits)/n, 6), answer.num(len(samples)==0 ? 1.0 : open/n, 6),
+		data.number_of(outside[0]), answer.list(drawn.images), data.number_of(int((time.monotonic()-start)/1000000))])
+}
+
+fn _no_samples() -> [paint_bake.PaintSample] = []
+fn _no_worns() -> [paint_bake.PaintWorn] = []
+
+// Bakes what the nodes of a plain document ask for. `bodies` has the mesh of each node by its name, `at` the matrices of the nodes.
+fn bake(e: Easel, d: model_draft.Draft, nodes: [data.Node], bodies: {str: mesh_change.Body}, at: [mat4]) -> [data.Node]! {
+	let out: [data.Node] = []
+	let index: {str: int} = {}
+	for i in 0..len(nodes) { index[data.text_in(nodes[i], "id", "")] = i }
+	var texels = 0
+	for i in 0..len(nodes) {
+		if !data.has_name(nodes[i], "bake") { continue }
+		let node = data.text_in(nodes[i], "id", "")
+		let s = _asked(data.member(nodes[i], "bake"), node)?
+		if d.nodes[i].mesh<0 { fail(node+".bake: the node must be visible (have geometry and not be construction)") }
+		if !has(bodies, s.source) { fail(node+".bake.source: unknown or geometry-less node '"+s.source+"'") }
+		let body = bodies[s.source]
+		if len(body.corners)==0||len(body.corners)/3>_MOST_SOURCE { fail(node+".bake.source must have 1..2,000,000 triangles") }
+		let from = _source(body, at[index[s.source]], s)
+		let mesh = d.nodes[i].mesh
+		let meshes = [mesh]
+		if s.levels {
+			for l in d.meshes[mesh].simpler { push(meshes, l.mesh) }
+		}
+		let targets: [data.Node] = []
+		for k in 0..len(meshes) {
+			texels += s.size*s.size
+			if texels>_MOST_TEXELS { fail("texture bake budget exceeded (16 Mi texels per document)") }
+			push(targets, _target(e, d, from, s, at[i], meshes[k], k==0 ? node : node+"_lod"+str(k))?)
+		}
+		push(out, answer.object(["node", "source", "sourceTriangles", "distance", "aoDistance", "aoSamples", "wear", "targets"], [data.text_of(node), data.text_of(s.source), data.number_of(len(from.triangles)),
+			answer.num(f64(from.reach.far), 6), answer.num(f64(from.reach.shade), 6), data.number_of(s.rays), answer.flag(s.worn), answer.list(targets)]))
+	}
+	return out
+}
+
+// ---- Fur ----
+
+// The tiles of hair of one model: those with the same pattern are one.
+struct Hair {
+	texels: int
+	tiles: {str: _Tile}
+}
+
+value struct _Tile {
+	colours, normals: int // pictures
+}
+
+fn hair() -> Hair = Hair { texels: 0, tiles: {} }
+
+let _FIELDS = ["size", "columns", "rows", "seed", "density", "comb", "variation", "relief", "tufts", "length", "radius", "flow", "repeat", "select", "style", "taper", "lay", "along", "fade", "softness", "clump",
+	"exposure", "guard", "lockWidth", "splitTips", "occlusion", "shadowDiffusion"]
+
+fn _count(s: data.Node, name: str, other: int) -> int! {
+	if !data.has_name(s, name) { return other }
+	let v = data.member(s, name)
+	let x = v.kind==data.NUMBER&&is_f64(v.text) ? f64(v.text) : -1.0
+	if !(x>=0.0&&x<=1000000.0&&floor(x)==x) { fail("fur."+name+" must be an integer in [0,1000000]") }
+	return int(x)
+}
+
+struct _Lots {
+	colours, normals: str
+}
+
+fn _painted(t: fur_coat.FurTile, gain, relief: f32, first, count: int) -> _Lots {
+	let colours: [u8] = array(4*count, 255)
+	let normals: [u8] = array(relief>0.0 ? 4*count : 0, 255)
+	fur_coat.paint_part(t, gain, relief, first, count, colours, normals)
+	return _Lots { colours: str(colours), normals: str(normals) }
+}
+
+// The number of the material that wears the hair `s` over material `base`.
+fn dressed(e: Easel, d: model_draft.Draft, base: int, s: data.Node, all: Hair) -> int! {
+	if s.kind!=data.OBJECT { fail("fur must be an object") }
+	for k in s.names {
+		if !contains(_FIELDS, k) { fail("unknown fur field '"+k+"'") }
+	}
+	let style = data.text_in(s, "style", "short")
+	if data.has_name(s, "style")&&data.member(s, "style").kind!=data.TEXT||!contains(["short", "natural", "spotted", "wavy"], style) { fail("invalid fur.style") }
+	let kind = style=="short" ? 0 : style=="natural" ? 1 : style=="spotted" ? 2 : 3
+	let usual = fur_coat.usual()
+	let size = _count(s, "size", usual.size)?
+	let columns = _count(s, "columns", min(size/4, 96))?
+	let rows = _count(s, "rows", max(3, columns*3/16))?
+	let seed = _count(s, "seed", usual.seed)?
+	let density: f32 = _unit(s, "density", usual.density, "fur.density")?
+	let comb: f32 = answer.small_as(s, "comb", usual.comb, "fur.comb")?
+	let variation: f32 = _unit(s, "variation", usual.variation, "fur.variation")?
+	let relief: f32 = _unit(s, "relief", 0.55, "fur.relief")?
+	let hidden: f32 = _unit(s, "occlusion", 0.0, "fur.occlusion")?
+	let exposure: f32 = answer.small_as(s, "exposure", 0.0, "fur.exposure")?
+	if !(exposure>= -2.0&&exposure<=2.0) { fail("fur.exposure must be in [-2,2]") }
+	let gain: f32 = math.powf(2.0, exposure)
+	if !contains([64, 128, 256, 512], size)||columns<8||columns>size/2||rows<2||rows>size/4||!(comb>= -1.0&&comb<=1.0) {
+		fail("fur requires size 64/128/256/512, columns 8..size/2, rows 2..size/4 and comb -1..1")
+	}
+	let t = fur_coat.FurTile { size: size, columns: columns, rows: rows, seed: seed, density: density, comb: comb, variation: variation, style: f32(kind), hidden: hidden, unused1: 0.0, unused2: 0.0, unused3: 0.0 }
+	let m = model_draft.twin(d.materials[base])
+	if m.alpha!=model_draft.Alpha.Opaque||m.through!=0.0 { fail("fur needs an opaque material") }
+	m.shadow_spread = _unit(s, "shadowDiffusion", m.shadow_spread, "fur.shadowDiffusion")?
+	let pattern = data.new_object()
+	for k in ["size", "columns", "rows", "seed", "density", "comb", "variation", "relief", "style"] {
+		if data.has_name(s, k) { data.put(pattern, k, data.member(s, k)) }
+	}
+	if hidden!=0.0&&kind>0 { data.put(pattern, "occlusion", answer.num(f64(hidden), 9)) }
+	if exposure!=0.0 { data.put(pattern, "exposure", answer.num(f64(exposure), 9)) }
+	let key = data.write(pattern)
+	if !has(all.tiles, key) {
+		let count = size*size
+		all.texels += count
+		if all.texels>_MOST_HAIR { fail("fur tile budget exceeded (1 Mi texels)") }
+		let label = "fur_"+str(len(all.tiles))
+		let lots = array(count/_LOT, _Lots { colours: "", normals: "" })
+		_go_on(e)?
+		parallel for k in 0..len(lots) { lots[k] = _painted(t, gain, relief, k*_LOT, _LOT) }
+		_go_on(e)?
+		let colours = e.draw(label+"_color", size, true, join(map(lots, l => l.colours), ""))
+		all.tiles[key] = _Tile { colours: colours, normals: relief>0.0 ? e.draw(label+"_normal", size, true, join(map(lots, l => l.normals), "")) : -1 }
+	}
+	let tile = all.tiles[key]
+	m.picture = tile.colours
+	m.normals = tile.normals
+	m.bumps = 1.0
+	m.vertex_colours = true
+	m.name += ".fur"+str(m.picture)
+	for i in 0..len(d.materials) {
+		let o = d.materials[i]
+		if o.name==m.name&&o.picture==m.picture&&o.shadow_spread==m.shadow_spread { return i }
+	}
+	push(d.materials, m)
+	return len(d.materials)-1
+}
+
+fn _flags(all: [int]) -> [u32] {
+	let out: [u32] = array(len(all), 0)
+	for i in 0..len(all) { out[i] = all[i] }
+	return out
+}
+
+// Tufts on the mesh of a node; how many.
+fn tufts(b: mesh_change.Body, s: data.Node) -> int! {
+	let f = fur_coat.asked(s)?
+	let points = map(b.points, p => model_scene.laid(p))
+	let span = fur_coat.dress(f, points)
+	b.points = map(points, p => model_scene.full(p))
+	let chosen = mesh_change.chosen(b, data.member(s, "select"))?
+	let n = f.count
+	if n==0 { return 0 }
+	let forks = f.split!=0&&f.forked!=0&&f.lock_width>0.0 ? (n-n/4+1)/2 : 0
+	let most = (f.split!=0 ? 9 : 4)*n
+	let most_corners = 9*n+12*forks
+	if len(points)+most>500000||len(b.corners)+most_corners>1500000 { fail("fur exceeds the geometry budget") }
+	let more = array(most, model_draft.vertex(vec3(0.0), vec3(0.0)))
+	let corners = array(most_corners, 0)
+	let made = [0, 0]
+	if !fur_coat.grow(f, span, points, b.corners, _flags(chosen), more, corners, made) { fail("fur selection needs a nondegenerate face") }
+	for i in 0..made[0] { push(b.points, model_scene.full(more[i])) }
+	let all = copy(b.corners)
+	for i in 0..made[1] { push(all, corners[i]) }
+	b.corners = all
+	return n
+}

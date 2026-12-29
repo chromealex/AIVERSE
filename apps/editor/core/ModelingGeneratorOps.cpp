@@ -1,4 +1,4 @@
-// MCP / Studio operations for the modeling generators (libraries/modeling/Generators.cpp, docs/modeling.md
+// MCP / Studio operations for the modeling generators (engine/fledge/document_parts.fdg, docs/modeling.md
 // "Generators"): catalogue, one generated document, seeded variants with their sizes. Saving goes through the
 // existing versioned modeling_create / modeling_edit transactions, so revisions and undo behave as everywhere else.
 #include "ModelingOps.h"

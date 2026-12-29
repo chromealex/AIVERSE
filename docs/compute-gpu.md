@@ -448,7 +448,7 @@ fixture checks the encoded maps, cache separation, monotonicity and neutral defa
 Generator element meshing (`modeling.generator_mesh`, Tolerance): `GpuGenerators.h` meshes `boxes`, `skeleton` and
 `foliage` element lists one thread per vertex with the formulas of `genBoxVertex` / `genTubeVertex` / `genCardVertex`
 (`Generators.h`); positions within 1e-4 + 1e-4 |p| m, normals and UVs within 1e-3. The generator layout
-(`modeling.generator_layout`, `libraries/modeling/Generators.cpp`) is exempt: branching control over a few hundred elements.
+(`modeling.generator_layout`, `engine/fledge/document_parts.fdg`) is exempt: branching control over a few hundred elements.
 
 ## Terrain brushes
 
