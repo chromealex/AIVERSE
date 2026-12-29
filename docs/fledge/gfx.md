@@ -24,7 +24,7 @@ that with one call, before any other operation or when the list is full: a call 
 pipelines, passes, draws), `gpu_rays.fdg` (ray tracing, tables of textures) and `gpu_trace.fdg` (times of passes, counters, the native
 Vulkan) have every operation of `gfx::Device` under its name. What an operation does is written at the class in `engine/gfx/Gfx.h`.
 
-- An export takes `door: ptr`; the C++ that calls it has `gfx::DeviceDoor door(device);` (`engine/fledge/DeviceDoor.h`) and gives
+- An export takes `door: ptr`; the C++ that calls it has `gfx::DeviceDoor door(device);` (`engine/compute/fledge/DeviceDoor.h`) and gives
   `door.door()`. Keep the object as long as reads that take some frames are open: their tickets belong to it.
 - `engine/fledge/gpu_sort.fdg` is an example with computing, `gpu_check.fdg` one with a target, a texture, a pipeline and a read.
 - Do not name a parameter or a variable `gpu` in a file with `use gpu`.

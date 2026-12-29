@@ -2,7 +2,7 @@
 // every call, and a picture from Fledge on Vulkan where there is a driver.
 #include "engine/compute/shaders/generated/radix_sort.h"
 #include "engine/fledge/Call.h"
-#include "engine/fledge/DeviceDoor.h"
+#include "engine/compute/fledge/DeviceDoor.h"
 #if NEMI_WITH_VULKAN
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif

@@ -1,6 +1,6 @@
 #include "engine/spatial/GpuRadixSort.h"
-#include "engine/fledge/DeviceDoor.h"
-#include "Call.h"
+#include "engine/compute/fledge/DeviceDoor.h"
+#include "engine/fledge/Call.h"
 
 namespace nemi::spatial {
 using namespace fledge::detail;
