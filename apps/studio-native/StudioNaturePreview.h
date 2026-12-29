@@ -64,64 +64,39 @@ struct StudioNaturePreview {
     }
 
     void setDisplay(const Json& params) {
-        for (const char* key:{"forest","horizon","hierarchical","grass","flames","sound","igniteOnClick","fieldOverlay","overlayVolumes"})
-            if (params.has(key) && params[key].type()!=Json::Type::Bool)
-                throw std::runtime_error("Invalid nature presentation setting");
-        const double quality=params["quality"].toDouble(preview.settings.grassQuality);
-        const double volume=params["volume"].toDouble(preview.settings.volume);
-        if ((params.has("quality") && !params["quality"].isNumber()) || !std::isfinite(quality) ||
-            quality!=std::floor(quality) || quality<0 || quality>2 ||
-            (params.has("volume") && !params["volume"].isNumber()) || !std::isfinite(volume) || volume<0 || volume>1)
-            throw std::runtime_error("Invalid grass quality or preview volume.");
-        const auto layer=params.getInt("layer",int(overlay.layer));
-        const auto palette=params.getInt("palette",int(overlay.palette));
-        if (layer<0 || layer>int(physis::DiagnosticLayer::LocalFloodMeters) ||
-            palette<0 || palette>int(physis::DebugPalette::Ocean))
-            throw std::runtime_error("Unknown diagnostic field or palette.");
-        const auto setting=[&](const char* name,double current,double min,double max,bool integral){
-            if (!params.has(name)) return current;
-            const double value=params[name].toDouble();
-            if (!params[name].isNumber() || !std::isfinite(value) || value<min || value>max ||
-                (integral && value!=std::floor(value)))
-                throw std::runtime_error(std::string("Invalid diagnostic setting: ")+name);
-            return value;
-        };
-        const auto radius=setting("overlayRadius",overlay.radiusCells,6,24,true);
-        const auto stride=setting("overlayStride",overlay.stride,1,4,true);
-        const auto alpha=setting("overlayAlpha",overlay.alpha,.1,.8,false);
-        const auto lodScale=setting("lodScale",forestLodScale,.25,4,false);
-        const auto geometry=params.getStr("treeGeometry",treeGeometry);
-        if (params.has("treeGeometry") && (!params["treeGeometry"].isString() ||
-            (geometry!="auto" && geometry!="merged" && geometry!="perBranch")))
-            throw std::invalid_argument("Tree geometry must be auto, merged or perBranch");
-        if (params.has("forestMask")) forestMask=parseWindDebugView(params["forestMask"]);
-        treeGeometry=geometry;
-        if (params.has("hierarchical")) hierarchical=params.getBool("hierarchical");
-        forestLodScale=float(lodScale);
-        if (params.has("horizon")) forestHorizon=params.getBool("horizon");
-        if (params.has("forest")) {
-            forestEnabled=params.getBool("forest");
-            if (forestEnabled && !forestFramed) {
-                // Start above the canopy, within the near forest preview's culling range.
-                distance=std::max(distance,48.f);
-                pitch=std::max(pitch,1.25f);
-                forestFramed=true;
-            }
+        const Json given=natureStep("display","patch",params); // only what was given, and right
+        const auto flag=[&](const char* key,bool& to){if(given.has(key))to=given.getBool(key);};
+        const auto whole=[&](const char* key,int& to){if(given.has(key))to=int(given.getInt(key));};
+        const auto number=[&](const char* key,float& to){if(given.has(key))to=float(given[key].toDouble());};
+        if (given.has("forestMask")) forestMask=render::wind::WindDebugView(given.getInt("forestMask"));
+        treeGeometry=given.getStr("treeGeometry",treeGeometry);
+        flag("hierarchical",hierarchical);
+        number("lodScale",forestLodScale);
+        flag("horizon",forestHorizon);
+        flag("forest",forestEnabled);
+        if (given.has("forest") && forestEnabled && !forestFramed) {
+            // Start above the canopy, within the near forest preview's culling range.
+            distance=std::max(distance,48.f);
+            pitch=std::max(pitch,1.25f);
+            forestFramed=true;
         }
-        overlay.radiusCells=int(radius);
-        overlay.stride=int(stride);
-        overlay.alpha=float(alpha);
-        if (params.has("overlayVolumes")) overlay.drawVolumes=params.getBool("overlayVolumes");
-        if (params.has("fieldOverlay")) overlay.enabled=params.getBool("fieldOverlay");
+        whole("overlayRadius",overlay.radiusCells);
+        whole("overlayStride",overlay.stride);
+        number("overlayAlpha",overlay.alpha);
+        flag("overlayVolumes",overlay.drawVolumes);
+        flag("fieldOverlay",overlay.enabled);
+        int layer=int(overlay.layer),palette=int(overlay.palette);
+        whole("layer",layer);
+        whole("palette",palette);
         if (layer!=int(overlay.layer) || palette!=int(overlay.palette)) overlay.dirty=true;
         overlay.layer=static_cast<physis::DiagnosticLayer>(layer);
         overlay.palette=static_cast<physis::DebugPalette>(palette);
-        preview.settings.grassQuality=int(quality);
-        preview.settings.volume=float(volume);
-        if (params.has("igniteOnClick")) preview.settings.igniteOnClick=params.getBool("igniteOnClick");
-        if (params.has("grass")) preview.settings.grass=params.getBool("grass");
-        if (params.has("flames")) preview.settings.flames=params.getBool("flames");
-        if (params.has("sound")) preview.settings.sound=params.getBool("sound");
+        whole("quality",preview.settings.grassQuality);
+        number("volume",preview.settings.volume);
+        flag("igniteOnClick",preview.settings.igniteOnClick);
+        flag("grass",preview.settings.grass);
+        flag("flames",preview.settings.flames);
+        flag("sound",preview.settings.sound);
     }
 
     Json read(const Json& params) const {
@@ -152,23 +127,13 @@ struct StudioNaturePreview {
         if (action=="step" || action=="step60") {
             preview.advance(action=="step"?1:60);
         } else if (action=="playback") {
-            const auto& elapsed=params["elapsed"];
-            const auto& speed=params["speed"];
-            const double dt=elapsed.toDouble(), rate=speed.toDouble();
-            if (!elapsed.isNumber() || !speed.isNumber() || !std::isfinite(dt) || !std::isfinite(rate) ||
-                dt<0 || dt>0.25 || rate<0.1 || rate>6)
-                throw std::runtime_error("Invalid nature preview playback interval or speed.");
-            preview.settings.speed=float(rate);
-            preview.advanceElapsed(float(dt));
+            const Json given=fledge::editorStep("studio_nature","playback",params)["result"];
+            preview.settings.speed=float(given[1].toDouble());
+            preview.advanceElapsed(float(given[0].toDouble()));
         } else if (action=="wind") {
-            const auto& speed=params["windSpeed"];
-            const auto& direction=params["windDirection"];
-            const double s=speed.toDouble(), d=direction.toDouble();
-            if (!speed.isNumber() || !direction.isNumber() || !std::isfinite(s) || !std::isfinite(d) ||
-                s<0 || s>30 || d<-180 || d>180)
-                throw std::runtime_error("Wind requires a speed of 0–30 m/s and a direction of −180° to 180°.");
-            preview.settings.windSpeed=float(s);
-            preview.settings.windDirectionDeg=float(d);
+            const Json given=fledge::editorStep("studio_nature","breeze",params)["result"];
+            preview.settings.windSpeed=float(given[0].toDouble());
+            preview.settings.windDirectionDeg=float(given[1].toDouble());
             preview.applyWindSettings();
             overlay.dirty=true;
         } else if (action=="presentation") {

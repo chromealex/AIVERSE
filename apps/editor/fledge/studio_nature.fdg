@@ -1,0 +1,146 @@
+// What a page may set of the wind and of the private look at nature (weather, fire, woods) in Studio. An answer has only what was given and
+// is right, so the host changes nothing before all of it was read. The hosts are apps/studio-native/{StudioWindPreview,StudioNaturePreview}.h.
+// GPU-TWIN: exempt — checks of single values.
+// SIMD: exempt — as above.
+use game_data as data
+use ops
+
+fn _number(at: data.Node) -> f64 = at.kind==data.NUMBER&&is_f64(at.text) ? f64(at.text) : 1.0e308*10.0
+
+fn _within(at: data.Node, low, high: f64) -> bool {
+	let x = _number(at)
+	return x>=low&&x<=high
+}
+
+const _VIEWS = "off parts depth weight skeleton" // render::wind::WindDebugView
+
+fn _view(at: data.Node) -> data.Node! {
+	let names = split(_VIEWS, " ")
+	if at.kind==data.TEXT { for i in 0..len(names) { if names[i]==at.text { return data.number_of(i) } } }
+	fail("Wind 'debug' must be off|parts|depth|weight|skeleton")
+}
+
+fn _wind_bounds(name: str) -> [f64] {
+	if name=="speed" { return [0.0, 60.0] } // m/s
+	if name=="direction" { return [-360.0, 360.0] }
+	if name=="gust" { return [0.0, 1.0] }
+	if name=="scale" { return [0.0, 0.5] } // metres of sway for each m/s
+	return []
+}
+
+// {"patch"}: settings of the wind, "debug" as the number of its view.
+fn _wind(a: ops.Ask) -> data.Node! {
+	let patch = data.member(a.params, "patch")
+	if patch.kind!=data.OBJECT { fail("Wind patch must be an object") }
+	let out = data.new_object()
+	for i in 0..len(patch.names) {
+		let name = patch.names[i]
+		let value = patch.items[i]
+		let bounds = _wind_bounds(name)
+		if name=="debug" { data.put(out, name, _view(value)?) }
+		else if name=="enabled" {
+			if value.kind!=data.TRUTH { fail("Wind 'enabled' must be boolean") }
+			data.put(out, name, value)
+		} else if len(bounds)==2 {
+			if value.kind!=data.NUMBER { fail("Wind '"+name+"' must be a number") }
+			if !_within(value, bounds[0], bounds[1]) { fail("Wind '"+name+"' out of range") }
+			data.put(out, name, value)
+		} else { fail("Unknown wind setting '"+name+"'") }
+	}
+	return out
+}
+
+fn _view_name(a: ops.Ask) -> data.Node! {
+	let names = split(_VIEWS, " ")
+	let n = int(ops.whole_param(a, "view", 0))
+	return data.text_of(n>=0&&n<len(names) ? names[n] : "off")
+}
+
+fn _whole_within(at: data.Node, low, high: f64) -> bool = _within(at, low, high)&&floor(_number(at))==_number(at)
+
+fn _setting(params, out: data.Node, name: str, low, high: f64, whole: bool) -> ! {
+	if !data.has_name(params, name) { return }
+	let value = data.member(params, name)
+	if !(whole ? _whole_within(value, low, high) : _within(value, low, high)) { fail("Invalid diagnostic setting: "+name) }
+	data.put(out, name, value)
+}
+
+const _MOST_LAYER: long = 13 // physis::DiagnosticLayer::LocalFloodMeters
+const _MOST_PALETTE: long = 2 // physis::DebugPalette::Ocean
+
+// {"patch"}: how the look at nature is shown.
+fn _display(a: ops.Ask) -> data.Node! {
+	let p = data.member(a.params, "patch")
+	let out = data.new_object()
+	for name in split("forest horizon hierarchical grass flames sound igniteOnClick fieldOverlay overlayVolumes", " ") {
+		if !data.has_name(p, name) { continue }
+		if data.member(p, name).kind!=data.TRUTH { fail("Invalid nature presentation setting") }
+		data.put(out, name, data.member(p, name))
+	}
+	let quality = data.member(p, "quality")
+	let volume = data.member(p, "volume")
+	if data.has_name(p, "quality")&&!_whole_within(quality, 0.0, 2.0)||data.has_name(p, "volume")&&!_within(volume, 0.0, 1.0) {
+		fail("Invalid grass quality or preview volume.")
+	}
+	if data.has_name(p, "quality") { data.put(out, "quality", quality) }
+	if data.has_name(p, "volume") { data.put(out, "volume", volume) }
+	for name in ["layer", "palette"] {
+		if data.member(p, name).kind!=data.NUMBER { continue }
+		let n = ops.whole_of(data.member(p, name), 0)
+		if n<0||n>(name=="layer" ? _MOST_LAYER : _MOST_PALETTE) { fail("Unknown diagnostic field or palette.") }
+		data.put(out, name, ops.whole_node(n))
+	}
+	_setting(p, out, "overlayRadius", 6.0, 24.0, true)?
+	_setting(p, out, "overlayStride", 1.0, 4.0, true)?
+	_setting(p, out, "overlayAlpha", 0.1, 0.8, false)?
+	_setting(p, out, "lodScale", 0.25, 4.0, false)?
+	if data.has_name(p, "treeGeometry") {
+		let kind = data.member(p, "treeGeometry")
+		if kind.kind!=data.TEXT||kind.text!="auto"&&kind.text!="merged"&&kind.text!="perBranch" { fail("Tree geometry must be auto, merged or perBranch") }
+		data.put(out, "treeGeometry", kind)
+	}
+	if data.has_name(p, "forestMask") { data.put(out, "forestMask", _view(data.member(p, "forestMask"))?) }
+	return out
+}
+
+fn _checked(a: ops.Ask, wrong: str, first: str, low, high: f64, second: str, lowest, highest: f64) -> data.Node! {
+	let x = data.member(a.params, first)
+	let y = data.member(a.params, second)
+	if !_within(x, low, high)||!_within(y, lowest, highest) { fail(wrong) }
+	let out = data.new_list()
+	push(out.items, x)
+	push(out.items, y)
+	return out
+}
+
+fn _playback(a: ops.Ask) -> data.Node! = _checked(a, "Invalid nature preview playback interval or speed.", "elapsed", 0.0, 0.25, "speed", 0.1, 6.0)
+
+fn _breeze(a: ops.Ask) -> data.Node! =
+	_checked(a, "Wind requires a speed of 0–30 m/s and a direction of −180° to 180°.", "windSpeed", 0.0, 30.0, "windDirection", -180.0, 180.0)
+
+fn _part(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a)?) }
+
+fn table() -> [ops.Op] = [_part("wind", _wind), _part("view_name", _view_name), _part("display", _display), _part("playback", _playback), _part("breeze", _breeze)]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "the wind" {
+	assert _said(_wind, "{'patch':{'speed':12,'debug':'depth','enabled':false}}")=="{'speed':12,'debug':2,'enabled':false}"
+	assert _said(_wind, "{'patch':{'speed':61}}")=="Wind 'speed' out of range"&&_said(_wind, "{'patch':{'gust':'1'}}")=="Wind 'gust' must be a number"
+	assert _said(_wind, "{'patch':{'a':1}}")=="Unknown wind setting 'a'"&&_said(_wind, "{'patch':3}")=="Wind patch must be an object"
+	assert _said(_view_name, "{'view':4}")=="'skeleton'"&&_said(_view_name, "{'view':9}")=="'off'"
+}
+
+test "the look at nature" {
+	let right = "{'forest':true,'quality':2,'volume':0.5,'layer':13,'overlayRadius':6,'treeGeometry':'merged'}"
+	assert _said(_display, "{'patch':"+right+"}")==right
+	assert _said(_display, "{'patch':{'other':1,'forestMask':'weight'}}")=="{'forestMask':3}"
+	assert _said(_display, "{'patch':{'quality':1.5}}")=="Invalid grass quality or preview volume."
+	assert _said(_display, "{'patch':{'palette':3}}")=="Unknown diagnostic field or palette."
+	assert _said(_display, "{'patch':{'overlayStride':1.5}}")=="Invalid diagnostic setting: overlayStride"
+	assert _said(_playback, "{'elapsed':0.25,'speed':6}")=="[0.25,6]"&&starts_with(_said(_playback, "{'elapsed':1,'speed':1}"), "Invalid")
+	assert _said(_breeze, "{'windSpeed':30,'windDirection':-180}")=="[30,-180]"
+}

@@ -1,0 +1,150 @@
+// A scan (gaussian splats) that stands in a map: its component "SplatScene" as the inspector of Studio shows and changes it. The game reads
+// the component with engine/render/splat/SplatSceneDocument.h: whole millimetres, thousandths of a degree and of a scale.
+// GPU-TWIN: exempt — one component.
+// SIMD: exempt — as above.
+use game_data as data
+use json_tree
+use ops
+
+const _KEY = "SplatScene"
+
+fn _number(at: data.Node, name: str, low, high: f64) -> data.Node! {
+	let x = at.kind==data.NUMBER&&is_f64(at.text) ? f64(at.text) : 1.0e308*10.0
+	if !(x>=low&&x<=high) { fail(_KEY+": "+name+" out of range") }
+	let steps = x*1000.0
+	return _decimal((steps<0.0 ? -floor(0.5-steps) : floor(steps+0.5))/1000.0)
+}
+
+fn _decimal(x: f64) -> data.Node = data.Node { kind: data.NUMBER, text: json_tree.places(x, 3), names: [], items: [] }
+
+fn _triple(scan: data.Node, name: str, most: f64) -> data.Node! {
+	let out = data.new_list()
+	if !data.has_name(scan, name) {
+		for _ in 0..3 { push(out.items, data.number_of(0)) }
+		return out
+	}
+	let given = data.member(scan, name)
+	if given.kind!=data.LIST||len(given.items)!=3 { fail(_KEY+": "+name+" must be [x, y, z]") }
+	for x in given.items { push(out.items, _number(x, name, -most, most)?) }
+	return out
+}
+
+fn _is_path(s: str) -> bool = s!=""&&len(s)<=512&&!contains(s, "..")&&!contains(s, ":")&&s[0]!='/'&&s[0]!='\\'
+
+// All members of the component, with the usual values of those that are not written.
+fn full(scan: data.Node) -> data.Node! {
+	if scan.kind!=data.OBJECT { fail(_KEY+" must be an object") }
+	let path = data.member(scan, "path")
+	if path.kind!=data.TEXT { fail(_KEY+": path must be a string") }
+	if !_is_path(path.text) { fail(_KEY+": path must be relative to the game content") }
+	let out = data.new_object()
+	data.put(out, "path", path)
+	data.put(out, "offset", _triple(scan, "offset", 1000000.0)?)
+	data.put(out, "rotation", _triple(scan, "rotation", 3600.0)?)
+	for name in ["scale", "lodBias"] {
+		data.put(out, name, data.has_name(scan, name) ? _number(data.member(scan, name), name, name=="scale" ? 0.001 : 0.0, 1000.0)? : data.number_of(1))
+	}
+	let shown = data.has_name(scan, "visible") ? data.member(scan, "visible") : ops.truth(true)
+	if shown.kind!=data.TRUTH { fail(_KEY+": visible must be true or false") }
+	data.put(out, "visible", shown)
+	return out
+}
+
+// The rows of the inspector: key, label, member, place in it or -1, bounds. A turn is yaw, pitch, roll.
+struct ScanField {
+	key, label, member: str
+	axis: int
+	low, high: str
+}
+
+fn _fields() -> [ScanField] {
+	let out: [ScanField] = []
+	for row in split("offsetX,Offset X (m),offset,0,-1000000,1000000|offsetY,Offset Y (m),offset,1,-1000000,1000000|"+
+		"offsetZ,Offset Z (m),offset,2,-1000000,1000000|yaw,Yaw (deg),rotation,0,-3600,3600|pitch,Pitch (deg),rotation,1,-3600,3600|"+
+		"roll,Roll (deg),rotation,2,-3600,3600|scale,Scale,scale,-1,0.001,1000|lodBias,LOD bias,lodBias,-1,0,1000", "|") {
+		let p = split(row, ",")
+		push(out, ScanField { key: p[0], label: p[1], member: p[2], axis: int(p[3]), low: p[4], high: p[5] })
+	}
+	return out
+}
+
+fn _row(key, label: str, value: data.Node) -> data.Node {
+	let out = data.new_list()
+	push(out.items, data.text_of(key))
+	push(out.items, data.text_of(label))
+	push(out.items, value)
+	return out
+}
+
+fn _literal(text: str) -> data.Node = data.Node { kind: data.NUMBER, text: text, names: [], items: [] }
+
+// {"scan"}: its card in the inspector, see _card in studio_inspector.fdg; nothing for a scan with a mistake.
+fn _card(a: ops.Ask) -> data.Node! {
+	let scan = full(data.member(a.params, "scan"))??data.nothing()
+	if scan.kind!=data.OBJECT { return scan }
+	let rows = data.new_list()
+	push(rows.items, _row("path", "Scan file", data.member(scan, "path")))
+	for f in _fields() {
+		let member = data.member(scan, f.member)
+		let row = _row(f.key, f.label, f.axis<0 ? member : member.items[f.axis])
+		for bound in [f.low, f.high, "0.001"] { push(row.items, _literal(bound)) }
+		push(rows.items, row)
+	}
+	push(rows.items, _row("visible", "Visible", data.member(scan, "visible")))
+	let out = data.new_object()
+	data.put(out, "id", data.text_of(_KEY))
+	data.put(out, "title", data.text_of("Gaussian scan"))
+	data.put(out, "fields", rows)
+	data.put(out, "note", data.text_of("Rebake the collision and navigation proxy after moving or scaling the scan."))
+	return out
+}
+
+// {"scan", "values"}: the component with new values of fields. What was not changed stays as a person wrote it, also members that only
+// the project knows.
+fn _edit(a: ops.Ask) -> data.Node! {
+	let scan = data.member(a.params, "scan")
+	let before = full(scan)?
+	let doc = full(scan)?
+	let values = data.member(a.params, "values")
+	for i in 0..len(values.names) {
+		if values.names[i]=="visible" {
+			data.put(doc, "visible", values.items[i])
+			continue
+		}
+		var known = false
+		for f in _fields() {
+			if f.key!=values.names[i] { continue }
+			known = true
+			if f.axis<0 { data.put(doc, f.member, values.items[i]) } else { data.member(doc, f.member).items[f.axis] = values.items[i] }
+		}
+		if !known { fail("Unknown or read-only scan property") }
+	}
+	let after = full(doc)?
+	let out = data.new_object()
+	for i in 0..len(scan.names) { data.put(out, scan.names[i], scan.items[i]) }
+	for i in 0..len(after.names) { if data.write(before.items[i])!=data.write(after.items[i]) { data.put(out, after.names[i], after.items[i]) } }
+	return out
+}
+
+fn _part(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a)?) }
+
+fn table() -> [ops.Op] = [_part("card", _card), _part("edit", _edit)]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "a scan in the inspector" {
+	let card = _said(_card, "{'scan':{'path':'scans/a.aspl','offset':[1,-2.0005,0],'scale':0.5}}")
+	assert contains(card, "['offsetY','Offset Y (m)',-2.001,-1000000,1000000,0.001]")&&contains(card, "['scale','Scale',0.5,0.001,1000,0.001]")
+	assert contains(card, "['visible','Visible',true]")&&_said(_card, "{'scan':{'path':'/a'}}")=="null"
+}
+
+test "a change of a scan" {
+	let scan = "{'scan':{'path':'a','mine':[1],'offset':[1.00001,2,3]},'values':"
+	assert _said(_edit, scan+"{'yaw':90}}")=="{'path':'a','mine':[1],'offset':[1.00001,2,3],'rotation':[90,0,0]}"
+	assert _said(_edit, scan+"{'offsetX':1}}")=="{'path':'a','mine':[1],'offset':[1.00001,2,3]}"
+	assert _said(_edit, scan+"{'path':'b'}}")=="Unknown or read-only scan property"
+	assert _said(_edit, scan+"{'scale':0}}")=="SplatScene: scale out of range"&&_said(_edit, scan+"{'visible':1}}")=="SplatScene: visible must be true or false"
+}

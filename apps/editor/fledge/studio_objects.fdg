@@ -1,0 +1,126 @@
+// Requests of Studio about the objects of a map: rows and columns of them, and who still points to one that goes.
+// The host is apps/studio-native/StudioSession.cpp.
+// GPU-TWIN: exempt — one request of a person.
+// SIMD: exempt — as above.
+use game_data as data
+use json_tree
+use ops
+use process_forms as forms
+
+// ---- one line of objects
+
+const _MODES = " minX centerX maxX minZ centerZ maxZ distributeX distributeZ ground "
+
+fn _number(at: data.Node, name: str) -> f64 {
+	let x = data.member(at, name)
+	return x.kind==data.NUMBER&&is_f64(x.text) ? f64(x.text) : 0.0
+}
+
+// {"mode", "count"}: refuses what cannot be aligned, before the objects are looked up.
+fn _may_align(a: ops.Ask) -> data.Node! {
+	let mode = ops.text_param(a, "mode", "")
+	let count = ops.whole_param(a, "count", 0)
+	if count>10000 { fail("Too many entities") }
+	if mode==""||contains(mode, " ")||!contains(_MODES, " "+mode+" ") { fail("Unknown align mode") }
+	let spread = starts_with(mode, "distribute")
+	if count<(mode=="ground" ? 1 : spread ? 3 : 2) { fail(spread ? "Select at least three objects" : "Select at least two objects") }
+	return data.nothing()
+}
+
+// {"mode", "at": [their x or z]} gives [[object, its new place]]; the first and the last of a spread row stay.
+fn _align(a: ops.Ask) -> data.Node! {
+	let mode = ops.text_param(a, "mode", "")
+	let at = map(data.member(a.params, "at").items, x => is_f64(x.text) ? f64(x.text) : 0.0)
+	let out = data.new_list()
+	if len(at)==0 { return out }
+	var low = at[0]
+	var high = at[0]
+	for x in at {
+		low = min(low, x)
+		high = max(high, x)
+	}
+	let spread = starts_with(mode, "distribute")
+	var order: [int] = []
+	for i in 0..len(at) { push(order, i) }
+	if spread { sort_by(order, i => at[i]) }
+	let middle = starts_with(mode, "min") ? low : starts_with(mode, "max") ? high : (low+high)*0.5
+	for k in 0..len(order) {
+		let row = data.new_list()
+		push(row.items, data.number_of(order[k]))
+		let x = spread ? low+(high-low)*f64(k)/f64(len(order)-1) : middle
+		push(row.items, data.Node { kind: data.NUMBER, text: json_tree.places(x, 4), names: [], items: [] })
+		push(out.items, row)
+	}
+	return out
+}
+
+// ---- links of World Processes. "others" are the objects that may point somewhere: {"id", "components"}
+
+fn _is_linked(id: str) -> bool {
+	let group = forms.group_of(id)
+	return group==forms.LINKED||group==forms.EXTENDED_LINKS
+}
+
+// {"removed": [ids], "others"}: refuses to delete an object that one that stays needs.
+fn _delete(a: ops.Ask) -> data.Node! {
+	let removed: {str: bool} = {}
+	for id in data.member(a.params, "removed").items { removed[id.text] = true }
+	for other in data.member(a.params, "others").items {
+		let parts = data.member(other, "components")
+		for i in 0..len(parts.names) {
+			let name = parts.names[i]
+			if parts.items[i].kind!=data.OBJECT||!_is_linked(name) { continue }
+			let fields = parts.items[i]
+			for k in 0..len(fields.names) {
+				let to = fields.items[k]
+				if to.kind!=data.TEXT||!has(removed, to.text)||forms.target_of(name, fields.names[k])=="" { continue }
+				fail("Map object '"+to.text+"' is referenced by "+name+" on '"+data.text_in(other, "id", "")+
+					"'; clear or relink that field before deleting the target")
+			}
+		}
+	}
+	return data.nothing()
+}
+
+// {"id", "component", "others"}: refuses to take a component off an object while a link needs it there.
+fn _take_off(a: ops.Ask) -> data.Node! {
+	let id = ops.text_param(a, "id", "")
+	let wanted = ops.text_param(a, "component", "")
+	for other in data.member(a.params, "others").items {
+		let parts = data.member(other, "components")
+		for i in 0..len(parts.names) {
+			let name = parts.names[i]
+			if parts.items[i].kind!=data.OBJECT||!_is_linked(name) { continue }
+			let fields = parts.items[i]
+			for k in 0..len(fields.names) {
+				if fields.items[k].kind!=data.TEXT||fields.items[k].text!=id||forms.target_of(name, fields.names[k])!=wanted { continue }
+				fail("This component is referenced by "+name+"; clear its link before removal")
+			}
+		}
+	}
+	return data.nothing()
+}
+
+fn _part(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a)?) }
+
+fn table() -> [ops.Op] = [_part("may_align", _may_align), _part("align", _align), _part("delete", _delete), _part("take_off", _take_off)]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "a line of objects" {
+	assert _said(_align, "{'mode':'centerX','at':[1,5,2]}")=="[[0,3],[1,3],[2,3]]"&&_said(_align, "{'mode':'maxZ','at':[1,5]}")=="[[0,5],[1,5]]"
+	assert _said(_align, "{'mode':'distributeX','at':[9,0,1,1]}")=="[[1,0],[2,3],[3,6],[0,9]]"
+	assert _said(_may_align, "{'mode':'distributeX','count':2}")=="Select at least three objects"&&_said(_may_align, "{'mode':'ground','count':1}")=="null"
+	assert _said(_may_align, "{'mode':'minX','count':1}")=="Select at least two objects"&&_said(_may_align, "{'mode':'minY','count':9}")=="Unknown align mode"
+}
+
+test "an object that others need" {
+	let others = "'others':[{'id':'p','components':{'EchoPortal':{'from':'a','to':'b','loss':1},'Other':{'x':'c'}}}]}"
+	assert _said(_delete, "{'removed':['z','c'],"+others)=="null"
+	assert _said(_delete, "{'removed':['b'],"+others)=="Map object 'b' is referenced by EchoPortal on 'p'; clear or relink that field before deleting the target"
+	assert _said(_take_off, "{'id':'a','component':'EchoZone',"+others)=="This component is referenced by EchoPortal; clear its link before removal"
+	assert _said(_take_off, "{'id':'a','component':'EchoEmitter',"+others)=="null"
+}
