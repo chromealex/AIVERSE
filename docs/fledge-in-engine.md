@@ -144,7 +144,8 @@ A part goes there as soon as it is ready; nobody builds the whole engine for it.
 2. Its own tests pass: `fledge test` of the module and `tests/fledge/NAME.cpp`.
 3. `tools/fledge/land.sh` merges the shared branch, makes the generated files, checks the syntax of all generated C and of the C++ sides that
    the branch changed, and pushes the sources. If somebody pushed in between, it merges again. Never force a push there.
-4. The report and the handoff say that the whole was not built.
+4. Every stage has a handoff of its own, `docs/agent-handoffs/fledge-AREA-NAME.md`, pushed in the same commit as the stage (rule of the owner, 2026-12-29): commits, files,
+   results, what was not run, the next step. It and the report say that the whole was not built.
 
 ### No sides in C++ that will not stay
 
