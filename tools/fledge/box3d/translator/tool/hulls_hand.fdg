@@ -1,0 +1,168 @@
+fn hull_builder_init2(b: types.HullBuilder, point_count: int, max_count: int) {
+	let face_capacity = max(16, 5*max_count-10)
+	let no_vertex = types.QHVertex { prev: -1, next: -1, conflict_face: -1, position: vec3(0.0, 0.0, 0.0), final_index: 0, reachable: false }
+	b.vertex_first = face_capacity+3
+	b.vertices = array(b.vertex_first+point_count+4, no_vertex)
+	b.edges = array(max(48, 24*max_count-48), types.QHHalfEdge { prev: -1, next: -1, origin: -1, face: -1, twin: -1, final_index: 0 })
+	b.faces = array(face_capacity+1, types.QHFace { prev: -1, next: -1, edge: -1, mark: 0, area: 0.0, plane: types.new_plane(), centroid: vec3(0.0, 0.0, 0.0), max_conflict_distance: 0.0, max_conflict: -1, final_index: 0, flipped: false })
+	b.horizon = array(max(6, 3*max_count-6), -1)
+	b.cone = array(max(6, 3*max_count-6), -1)
+	b.merged_faces = array(max(4, 2*max_count-4), -1)
+	b.horizon_stack = array(max(4, 2*max_count-4), types.HorizonFrame { face: -1, start_edge: -1, edge: -1, started: false })
+	b.edge_free_head = -1
+	b.face_free_head = -1
+	qhv_list_init(b, 0)
+	qhv_list_init(b, 1)
+	qhf_list_init(b, 0)
+}
+
+fn new_hull(vertex_count: int, edge_count: int, face_count: int) -> types.HullData {
+	let hull = types.new_hull_data()
+	hull.vertex_count = vertex_count
+	hull.edge_count = edge_count
+	hull.face_count = face_count
+	hull.vertices = array(vertex_count, types.new_hull_vertex())
+	hull.points = array(vertex_count, vec3(0.0, 0.0, 0.0))
+	hull.edges = array(edge_count, types.new_hull_half_edge())
+	hull.planes = array(face_count, types.new_plane())
+	hull.faces = array(face_count, types.new_hull_face())
+	hull.soa_vertices = array(3*get_hull_soa_stride(vertex_count), 0.0)
+	hull.soa_normals = array(3*get_hull_soa_stride(face_count), 0.0)
+	hull.edge_cosines = array(edge_count/2, 0.0)
+	return hull
+}
+
+fn mix(h: u64, x: u64) -> u64 {
+	let y = (h^x)*0x9e3779b97f4a7c15
+	return y^(y>>29)
+}
+
+fn mix_f32(h: u64, x: f32) -> u64 { return mix(h, encoding.f32_bits(f64(x))) }
+
+// A number of the shape. Never 0. Hulls with the same numbers have the same one.
+fn hash_of_hull(hull: types.HullData) -> u64 {
+	var h: u64 = mix(u64(hull.vertex_count), u64(hull.edge_count))
+	h = mix(h, u64(hull.face_count))
+	for p in hull.points { h = mix_f32(mix_f32(mix_f32(h, p.x), p.y), p.z) }
+	for e in hull.edges { h = mix(h, u64(int(e.next)|int(e.twin)<<8|int(e.origin)<<16)<<8|u64(int(e.face))) }
+	for p in hull.planes { h = mix_f32(mix_f32(mix_f32(mix_f32(h, p.normal.x), p.normal.y), p.normal.z), p.offset) }
+	return h==0 ? u64(1) : h
+}
+
+fn hash_hull_data(hull: types.HullData) -> u64 { return hull.hash }
+
+fn same3(a: vec3, b: vec3) -> bool { return a.x==b.x&&a.y==b.y&&a.z==b.z }
+
+fn compare_hull_data(a: types.HullData, b: types.HullData) -> bool {
+	if a.hash!=b.hash||a.vertex_count!=b.vertex_count||a.edge_count!=b.edge_count||a.face_count!=b.face_count { return false }
+	for i in 0..a.vertex_count {
+		if !same3(a.points[i], b.points[i]) { return false }
+	}
+	for i in 0..a.edge_count {
+		let e = a.edges[i]
+		let f = b.edges[i]
+		if e.next!=f.next||e.twin!=f.twin||e.origin!=f.origin||e.face!=f.face { return false }
+	}
+	for i in 0..a.face_count {
+		if a.faces[i].edge!=b.faces[i].edge||!same3(a.planes[i].normal, b.planes[i].normal)||a.planes[i].offset!=b.planes[i].offset { return false }
+	}
+	return true
+}
+
+fn clone_hull(hull: types.HullData) -> types.HullData {
+	let c = types.new_hull_data()
+	c.hash = hull.hash
+	c.aabb = hull.aabb
+	c.surface_area = hull.surface_area
+	c.volume = hull.volume
+	c.inner_radius = hull.inner_radius
+	c.center = hull.center
+	c.central_inertia = hull.central_inertia
+	c.vertex_count = hull.vertex_count
+	c.edge_count = hull.edge_count
+	c.face_count = hull.face_count
+	c.vertices = copy(hull.vertices)
+	c.points = copy(hull.points)
+	c.edges = copy(hull.edges)
+	c.planes = copy(hull.planes)
+	c.faces = copy(hull.faces)
+	c.soa_vertices = copy(hull.soa_vertices)
+	c.soa_normals = copy(hull.soa_normals)
+	c.edge_cosines = copy(hull.edge_cosines)
+	return c
+}
+
+let BOX_VERTEX_EDGES = [8, 1, 0, 9, 13, 3, 5, 11]
+let BOX_FACE_EDGES = [0, 8, 16, 20, 19, 21]
+// next, twin, origin, face of each half edge
+let BOX_EDGES = [2, 1, 2, 0, 17, 0, 1, 5, 4, 3, 1, 0, 20, 2, 5, 3, 6, 5, 5, 0, 23, 4, 6, 4, 0, 7, 6, 0, 18, 6, 2, 2,
+	10, 9, 0, 1, 21, 8, 3, 5, 12, 11, 3, 1, 16, 10, 7, 2, 14, 13, 7, 1, 19, 12, 4, 4, 8, 15, 4, 1, 22, 14, 0, 3,
+	7, 17, 3, 2, 9, 16, 2, 5, 11, 19, 6, 2, 5, 18, 7, 4, 15, 21, 1, 3, 1, 20, 0, 5, 3, 23, 4, 3, 13, 22, 5, 4]
+
+fn make_transformed_box_hull(hx: f32, hy: f32, hz: f32, transform: types.Transform) -> types.HullData {
+	let hull = new_hull(8, 24, 6)
+	let min_h: f32 = 0.2*types.LINEAR_SLOP
+	let h: vec3 = maths.max3(vec3(min_h, min_h, min_h), vec3(hx, hy, hz))
+	let lower: vec3 = -h
+	hull.aabb = maths.aabb_transform(transform, types.AABB { lower_bound: lower, upper_bound: h })
+	hull.surface_area = 8.0*(h.x*h.y+h.x*h.z+h.y*h.z)
+	hull.volume = 8.0*h.x*h.y*h.z
+	hull.inner_radius = min(h.x, min(h.y, h.z))
+	hull.center = transform.p
+	hull.central_inertia = maths.rotate_inertia(transform.q, maths.box_inertia(hull.volume, lower, h))
+	for i in 0..8 { hull.vertices[i].edge = BOX_VERTEX_EDGES[i] }
+	for i in 0..6 { hull.faces[i].edge = BOX_FACE_EDGES[i] }
+	for i in 0..24 {
+		hull.edges[i] = types.HullHalfEdge { next: BOX_EDGES[4*i], twin: BOX_EDGES[4*i+1], origin: BOX_EDGES[4*i+2], face: BOX_EDGES[4*i+3] }
+	}
+	let ax: [vec3] = [maths.VEC3_AXIS_X, maths.VEC3_AXIS_Y, maths.VEC3_AXIS_Z]
+	for i in 0..3 {
+		hull.planes[2*i] = maths.transform_plane(transform, maths.make_plane_from_normal_and_point(vec3(0.0, 0.0, 0.0)-ax[i], lower))
+		hull.planes[2*i+1] = maths.transform_plane(transform, maths.make_plane_from_normal_and_point(ax[i], h))
+	}
+	for i in 0..8 {
+		let x: f32 = i%4==0||i%4==3 ? h.x : -h.x
+		let y: f32 = i%4<2 ? h.y : -h.y
+		let z: f32 = i<4 ? h.z : -h.z
+		let p: vec3 = maths.transform_point(transform, vec3(x, y, z))
+		hull.points[i] = p
+		hull.soa_vertices[i] = p.x
+		hull.soa_vertices[8+i] = p.y
+		hull.soa_vertices[16+i] = p.z
+	}
+	for i in 0..6 {
+		let n = hull.planes[i].normal
+		hull.soa_normals[i] = n.x
+		hull.soa_normals[8+i] = n.y
+		hull.soa_normals[16+i] = n.z
+	}
+	hull.hash = hash_of_hull(hull)
+	return hull
+}
+
+// Which of two points comes first
+fn sort_points(a: [types.Point2D], n: int, less: fn(types.Point2D, types.Point2D) -> bool) {
+	var gap = 1
+	while gap<n/3 { gap = 3*gap+1 }
+	while gap>0 {
+		for i in gap..n {
+			let x = a[i]
+			var j = i
+			while j>=gap&&less(x, a[j-gap]) {
+				a[j] = a[j-gap]
+				j -= gap
+			}
+			a[j] = x
+		}
+		gap /= 3
+	}
+}
+
+fn sort_points2_d(a: [types.Point2D], n: int) { sort_points(a, n, (x, y) => is_point2_d_less(x, y)) }
+
+fn sort_points2_d_by_index(a: [types.Point2D], n: int) { sort_points(a, n, (x, y) => x.original_index<y.original_index) }
+
+
+fn hull_builder_init() {}
+fn compute_hull_work_sizes() {}
+fn hull_map_byte_count() {}

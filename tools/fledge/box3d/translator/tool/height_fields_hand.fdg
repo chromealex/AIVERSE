@@ -1,0 +1,29 @@
+fn new_height_field(columns: int, rows: int) -> types.HeightFieldData {
+	let hf = types.new_height_field_data()
+	hf.version = types.HEIGHT_FIELD_VERSION
+	hf.column_count = columns
+	hf.row_count = rows
+	hf.compressed_heights = array(columns*rows, 0)
+	hf.material_indices = array((columns-1)*(rows-1), 0)
+	hf.flags = array(2*(columns-1)*(rows-1), 0)
+	hf.vertex_flags = array((columns*rows+7)/8, 0)
+	return hf
+}
+
+fn mix(h: u64, x: u64) -> u64 {
+	let y = (h^x)*0x9e3779b97f4a7c15
+	return y^(y>>29)
+}
+
+fn mix_f32(h: u64, x: f32) -> u64 { return mix(h, encoding.f32_bits(f64(x))) }
+
+// A number of the shape. Never 0. Fields with the same numbers have the same one.
+fn hash_of_height_field(hf: types.HeightFieldData) -> u64 {
+	var h: u64 = mix(u64(hf.column_count), u64(hf.row_count*2+(hf.clockwise ? 1 : 0)))
+	h = mix_f32(mix_f32(mix_f32(h, hf.scale.x), hf.scale.y), hf.scale.z)
+	h = mix_f32(mix_f32(h, hf.min_height), hf.max_height)
+	for x in hf.compressed_heights { h = mix(h, u64(int(x))) }
+	for x in hf.material_indices { h = mix(h, u64(int(x))) }
+	return h==0 ? u64(1) : h
+}
+

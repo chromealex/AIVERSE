@@ -1,0 +1,39 @@
+// value with the low bits of each lane replaced by its place, base_index+i
+fn embed_index_w4(value_: simd.f32x4, base_index: int, bit_count: int) -> simd.f32x4 {
+	let keep = ~((u64(1)<<bit_count)-1)
+	let at = u64(base_index)
+	return simd.f32x4(f32(encoding.f32_from_bits(encoding.f32_bits(f64(value_.a))&keep|at)), f32(encoding.f32_from_bits(encoding.f32_bits(f64(value_.b))&keep|at+1)), f32(encoding.f32_from_bits(encoding.f32_bits(f64(value_.c))&keep|at+2)), f32(encoding.f32_from_bits(encoding.f32_bits(f64(value_.d))&keep|at+3)))
+}
+
+// The place that embed_index_w4 put into the smallest lane
+fn min_index_w4(a: simd.f32x4, bit_count: int) -> int {
+	var m = a.a
+	if a.b<m { m = a.b }
+	if a.c<m { m = a.c }
+	if a.d<m { m = a.d }
+	return int(encoding.f32_bits(f64(m))&(u64(1)<<bit_count)-1)
+}
+
+fn mul3(a: vec3, b: vec3) -> vec3 { return vec3(a.x*b.x, a.y*b.y, a.z*b.z) }
+fn div3(a: vec3, b: vec3) -> vec3 { return vec3(a.x/b.x, a.y/b.y, a.z/b.z) }
+
+fn get_v(a: vec3, index: int) -> f32 { return index==0 ? a.x : index==1 ? a.y : a.z }
+
+fn load_w4_at(a: [f32], i: int) -> simd.f32x4 { return simd.f32x4(a[i], a[i+1], a[i+2], a[i+3]) }
+
+fn store_w4_at(a: [f32], i: int, v: simd.f32x4) {
+	a[i] = v.a
+	a[i+1] = v.b
+	a[i+2] = v.c
+	a[i+3] = v.d
+}
+
+fn union_pair_v(pair: [types.TreeNode], i: int) -> types.AABB { return maths.aabb_union(pair[i].aabb, pair[i+1].aabb) }
+
+// Lanes that the solver and the collision of hulls work on at a time
+fn get_simd_width() -> int { return 4 }
+
+
+fn union_aabb(a: types.AABB, b: types.AABB) -> types.AABB { return union_aabb_v(a, b) }
+
+fn lane(v: simd.f32x4, i: int) -> f32 { return i==0 ? v.a : i==1 ? v.b : i==2 ? v.c : v.d }

@@ -1,0 +1,159 @@
+use bodies
+use encoding
+use maths
+use reflect
+use snapshots
+use types
+
+// All that is done to a world, written down to be done again: see replays
+
+//OPS
+
+// What a query asked
+enum Ask {
+	OverlapBox(types.AABB)
+	OverlapShape(vec3, types.ShapeProxy)
+	CastRay(vec3, vec3)
+	CastShape(vec3, types.ShapeProxy, vec3)
+	// with its result
+	CastRayClosest(vec3, vec3, types.RayResult)
+	// with the fraction that it gave
+	CastMover(vec3, types.Capsule, vec3, f32)
+	CollideMover(vec3, types.Capsule)
+}
+
+// What a query found, with the answer of the program
+enum Hit {
+	ShapeHit(types.ShapeId, bool)
+	CastHit(types.ShapeId, vec3, vec3, f32, u64, int, int, f32)
+	PlaneHit(types.ShapeId, [types.PlaneResult], bool)
+}
+
+const MAGIC = 0x43523342
+const VERSION = 1
+
+// The first bytes of Saved, read before the rest
+struct Head {
+	magic: int
+	version: int
+	// The layout of all that follows
+	layout: long
+}
+
+struct Saved {
+	magic: int
+	version: int
+	layout: long
+	// The number of the world, which stands in all its ids
+	world_id: int
+	start: [u8]
+	steps: [[u8]]
+	solids: [types.Solid]
+	bounds: types.AABB
+}
+
+fn layout() -> long { return reflect.id(Saved)^reflect.id(Op)*31^reflect.id(snapshots.SavedWorld)*961 }
+
+fn head_size() -> int { return 16 }
+
+// An empty recording for worlds.world_start_recording
+fn create_recording() -> types.Recording { return types.new_recording() }
+
+// The finished recording, empty before worlds.world_stop_recording
+fn recording_get_data(recording: types.Recording) -> [u8] { return recording.data }
+
+fn write(recording: types.Recording, op: Op) { push(recording.steps, reflect.encode(op)) }
+
+fn start_recording(world: types.World, recording: types.Recording) {
+	recording.geometry = types.new_geometry_store()
+	recording.start = snapshots.save_world(world, recording.geometry)
+	recording.steps = []
+	recording.bounds = types.new_aabb()
+	recording.have_bounds = false
+	recording.data = []
+	recording.on = true
+	world.recording = recording
+	// The first check, before anything is done
+	write(recording, StateHash(hash_world_state(world)))
+}
+
+fn stop_recording(world: types.World) {
+	let recording = world.recording
+	if !recording.on { return }
+	recording.on = false
+	world.recording = types.new_recording()
+	recording.data = reflect.encode(Saved { magic: MAGIC, version: VERSION, layout: layout(), world_id: world.world_id, start: recording.start, steps: recording.steps, solids: recording.geometry.solids, bounds: recording.bounds })
+}
+
+// After a step: its check, and the bounds of the world, so that a viewer can show the whole motion
+fn finish_step(world: types.World, bounds: types.AABB, have_bounds: bool) {
+	let recording = world.recording
+	write(recording, StateHash(hash_world_state(world)))
+	if have_bounds {
+		recording.bounds = recording.have_bounds ? maths.aabb_union(recording.bounds, bounds) : bounds
+		recording.have_bounds = true
+	}
+}
+
+const FNV_START: u64 = 14695981039346656037
+const FNV_PRIME: u64 = 1099511628211
+
+fn mix(h: u64, x: f32) -> u64 { return (h^encoding.f32_bits(f64(x)))*FNV_PRIME }
+
+fn mix3(h: u64, v: vec3) -> u64 { return mix(mix(mix(h, v.x), v.y), v.z) }
+
+// A number made of the poses and velocities of all bodies. Two runs that are equal to the last bit have the same one.
+fn hash_world_state(world: types.World) -> u64 {
+	var h = FNV_START
+	for i in 0..len(world.bodies) {
+		let body = world.bodies[i]
+		if body.id!=i { continue }
+		let sim = bodies.get_body_sim(world, body)
+		h = mix(mix3(mix3(h, sim.transform.p), sim.transform.q.v), sim.transform.q.s)
+		if body.set_index==types.AWAKE_SET {
+			let state = world.solver_sets[types.AWAKE_SET].body_states[body.local_index]
+			h = mix3(mix3(h, state.linear_velocity), state.angular_velocity)
+		}
+	}
+	return h
+}
+
+// One number for the id and name of a query, never 0
+fn hash_query_tag(id: u64, name: str) -> u64 {
+	var h = FNV_START
+	for i in 0..8 { h = (h^(id>>(8*i)&255))*FNV_PRIME }
+	for i in 0..len(name) { h = (h^u64(name[i]))*FNV_PRIME }
+	return h==0 ? u64(1) : h
+}
+
+fn write_query(recording: types.Recording, ask: Ask, filter_: types.QueryFilter, hits: [Hit]) { write(recording, Query(ask, filter_, hits)) }
+
+fn heard_shape(id: types.ShapeId, ask: fn(types.ShapeId) -> bool, hits: [Hit]) -> bool {
+	let answer = ask(id)
+	push(hits, ShapeHit(id, answer))
+	return answer
+}
+
+// Asks the program and notes what it was asked and what it said
+fn note_shapes(ask: fn(types.ShapeId) -> bool, hits: [Hit]) -> fn(types.ShapeId) -> bool { return id => heard_shape(id, ask, hits) }
+
+fn heard_cast(id: types.ShapeId, point: vec3, normal: vec3, fraction: f32, material: u64, triangle: int, child: int, ask: fn(types.ShapeId, vec3, vec3, f32, u64, int, int) -> f32, hits: [Hit]) -> f32 {
+	let answer = ask(id, point, normal, fraction, material, triangle, child)
+	push(hits, CastHit(id, point, normal, fraction, material, triangle, child, answer))
+	return answer
+}
+
+fn note_casts(ask: fn(types.ShapeId, vec3, vec3, f32, u64, int, int) -> f32, hits: [Hit]) -> fn(types.ShapeId, vec3, vec3, f32, u64, int, int) -> f32 {
+	return (id, p, n, f, m, t, c) => heard_cast(id, p, n, f, m, t, c, ask, hits)
+}
+
+fn heard_planes(id: types.ShapeId, planes: [types.PlaneResult], count: int, ask: fn(types.ShapeId, [types.PlaneResult], int) -> bool, hits: [Hit]) -> bool {
+	let seen = planes[0..count]
+	let answer = ask(id, planes, count)
+	push(hits, PlaneHit(id, seen, answer))
+	return answer
+}
+
+fn note_planes(ask: fn(types.ShapeId, [types.PlaneResult], int) -> bool, hits: [Hit]) -> fn(types.ShapeId, [types.PlaneResult], int) -> bool {
+	return (id, planes, count) => heard_planes(id, planes, count, ask, hits)
+}

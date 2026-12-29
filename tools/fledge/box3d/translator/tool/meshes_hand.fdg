@@ -1,0 +1,405 @@
+const LEAF = 3
+const DESIRED_TRIANGLES_PER_LEAF = 4
+const MAXIMUM_TRIANGLES_PER_LEAF = 8
+const BINS = 8
+const STACK_SIZE = 256
+
+fn is_leaf(nodes: [types.MeshNode], at: int) -> bool { return nodes[at].axis==LEAF }
+
+fn get_height(mesh: types.MeshData) -> int { return mesh.node_count==0 ? 0 : height_at(mesh.nodes, 0) }
+
+fn height_at(nodes: [types.MeshNode], at: int) -> int {
+	if nodes[at].axis==LEAF { return 0 }
+	return 1+max(height_at(nodes, at+1), height_at(nodes, at+nodes[at].child_offset))
+}
+
+fn is_valid_mesh(mesh: types.MeshData) -> bool { return mesh.version==types.MESH_VERSION }
+
+// Welding: vertices closer than the tolerance become one. They are looked for in the cells around, each cell is a chain of vertices.
+fn cell_key(x: int, y: int, z: int) -> u64 {
+	var key: u64 = u64(long(x))+0x9e3779b9
+	key ^= u64(long(y))+0x9e3779b9+(key<<6)+(key>>2)
+	key ^= u64(long(z))+0x9e3779b9+(key<<6)+(key>>2)
+	return key
+}
+
+// Gives the place of each vertex among the ones that stay, which go into `kept`
+fn weld(vertices: [vec3], count: int, tolerance: f32, kept: [vec3]) -> [int] {
+	let cell: f32 = 2.0*tolerance
+	let first: {u64: int} = {}
+	let next: [int] = array(count, -1)
+	let place: [int] = array(count, 0)
+	for i in 0..count {
+		let v = vertices[i]
+		let bx = int(floor(v.x/cell))
+		let by = int(floor(v.y/cell))
+		let bz = int(floor(v.z/cell))
+		var found = -1
+		var dx = -1
+		while dx<=1&&found<0 {
+			var dy = -1
+			while dy<=1&&found<0 {
+				var dz = -1
+				while dz<=1&&found<0 {
+					var at = get(first, cell_key(bx+dx, by+dy, bz+dz), -1)
+					while at>=0 {
+						let o = vertices[at]
+						if abs(v.x-o.x)<=tolerance&&abs(v.y-o.y)<=tolerance&&abs(v.z-o.z)<=tolerance {
+							found = at
+							break
+						}
+						at = next[at]
+					}
+					dz += 1
+				}
+				dy += 1
+			}
+			dx += 1
+		}
+		if found>=0 {
+			place[i] = place[found]
+			continue
+		}
+		let key = cell_key(bx, by, bz)
+		next[i] = get(first, key, -1)
+		first[key] = i
+		place[i] = maths.add(kept, v)
+	}
+	return place
+}
+
+fn push_leaf(nodes: [types.MeshNode], box: types.AABB, count: int, offset: int) -> int {
+	return maths.add(nodes, types.MeshNode { lower_bound: box.lower_bound, axis: LEAF, child_offset: count, upper_bound: box.upper_bound, triangle_offset: offset })
+}
+
+fn smaller(a: vec3, b: vec3) -> vec3 { return maths.min3(a, b) }
+
+fn larger(a: vec3, b: vec3) -> vec3 { return maths.max3(a, b) }
+
+fn primitive_bounds(primitives: [types.Primitive], at: int, count: int) -> types.AABB {
+	var lower = maths.splat3(3.4028235e38)
+	var upper = maths.splat3(-3.4028235e38)
+	for i in at..at+count {
+		lower = smaller(lower, primitives[i].aabb.lower_bound)
+		upper = larger(upper, primitives[i].aabb.upper_bound)
+	}
+	return types.AABB { lower_bound: lower, upper_bound: upper }
+}
+
+fn primitive_center_bounds(primitives: [types.Primitive], at: int, count: int) -> types.AABB {
+	var lower = primitives[at].center
+	var upper = lower
+	for i in at+1..at+count {
+		lower = smaller(lower, primitives[i].center)
+		upper = larger(upper, primitives[i].center)
+	}
+	return types.AABB { lower_bound: lower, upper_bound: upper }
+}
+
+value struct Bucket {
+	lower: vec3
+	upper: vec3
+	count: int
+}
+
+fn add_bucket(a: Bucket, b: Bucket) -> Bucket {
+	return Bucket { lower: smaller(a.lower, b.lower), upper: larger(a.upper, b.upper), count: a.count+b.count }
+}
+
+fn bucket_box(b: Bucket) -> types.AABB { return types.AABB { lower_bound: b.lower, upper_bound: b.upper } }
+
+fn split_binned_sah(count: int, primitives: [types.Primitive], at: int) -> types.Split {
+	var split = types.new_split()
+	split.axis = -1
+	split.index = -1
+	let bounds = primitive_center_bounds(primitives, at, count)
+	let lo = bounds.lower_bound
+	let extent = maths.aabb_extents(bounds)
+	let none = Bucket { lower: maths.splat3(3.4028235e38), upper: maths.splat3(-3.4028235e38), count: 0 }
+	let buckets: [Bucket] = array(3*BINS, none)
+	let factors: [f32] = [0.0, 0.0, 0.0]
+	let usable = [false, false, false]
+	let scale: f32 = 8.0*(1.0-types.FLT_EPSILON)
+	for axis in 0..3 {
+		usable[axis] = maths.get_by_index(extent, axis)>=types.LINEAR_SLOP
+		if usable[axis] { factors[axis] = scale/(maths.get_by_index(bounds.upper_bound, axis)-maths.get_by_index(lo, axis)) }
+	}
+	for i in at..at+count {
+		let c = primitives[i].center
+		let own = Bucket { lower: primitives[i].aabb.lower_bound, upper: primitives[i].aabb.upper_bound, count: 1 }
+		let x = int(factors[0]*(c.x-lo.x))
+		let y = BINS+int(factors[1]*(c.y-lo.y))
+		let z = 2*BINS+int(factors[2]*(c.z-lo.z))
+		buckets[x] = add_bucket(buckets[x], own)
+		buckets[y] = add_bucket(buckets[y], own)
+		buckets[z] = add_bucket(buckets[z], own)
+	}
+	var best = -1
+	var best_cost: f32 = 3.4028235e38
+	for axis in 0..3 {
+		if !usable[axis] { continue }
+		for i in 0..BINS-1 {
+			var left = none
+			for k in 0..i+1 { left = add_bucket(left, buckets[BINS*axis+k]) }
+			var right = none
+			for k in i+1..BINS { right = add_bucket(right, buckets[BINS*axis+k]) }
+			if left.count>0&&right.count>0 {
+				let a = bucket_box(left)
+				let b = bucket_box(right)
+				let cost: f32 = f32(left.count)*maths.aabb_area(a)+f32(right.count)*maths.aabb_area(b)
+				if cost<best_cost {
+					best = i
+					best_cost = cost
+					split = types.Split { left_bounds: a, right_bounds: b, axis: axis, index: left.count }
+				}
+			}
+		}
+	}
+	if best>=0 {
+		let axis = split.axis
+		var to = at
+		for i in at..at+count {
+			let p = primitives[i]
+			if int(factors[axis]*(maths.get_by_index(p.center, axis)-maths.get_by_index(lo, axis)))<=best {
+				primitives[i] = primitives[to]
+				primitives[to] = p
+				to += 1
+			}
+		}
+	}
+	return split
+}
+
+// Puts the nodes of `count` triangles from `at` on. Gives the height; the first of the nodes is where the list ended.
+fn build_nodes(nodes: [types.MeshNode], count: int, primitives: [types.Primitive], at: int, median: bool) -> int {
+	if count<=DESIRED_TRIANGLES_PER_LEAF {
+		push_leaf(nodes, primitive_bounds(primitives, at, count), count, at)
+		return 1
+	}
+	var split = median ? split_median(count, primitives, at) : split_binned_sah(count, primitives, at)
+	if split.axis<0 {
+		if count<=MAXIMUM_TRIANGLES_PER_LEAF {
+			push_leaf(nodes, primitive_bounds(primitives, at, count), count, at)
+			return 0
+		}
+		split = split_half(count, primitives, at)
+	}
+	let box = maths.aabb_union(split.left_bounds, split.right_bounds)
+	let index = maths.add(nodes, types.MeshNode { lower_bound: box.lower_bound, axis: split.axis, child_offset: 0, upper_bound: box.upper_bound, triangle_offset: 0 })
+	let left = build_nodes(nodes, split.index, primitives, at, median)
+	nodes[index].child_offset = len(nodes)-index
+	let right = build_nodes(nodes, count-split.index, primitives, at+split.index, median)
+	return max(left, right)+1
+}
+
+// Puts the triangles in the order of the leaves. False if the tree is too high.
+fn sort_mesh_triangles(mesh: types.MeshData) -> bool {
+	let triangles: [types.MeshTriangle] = []
+	let materials: [u8] = []
+	let stack: [int] = [0]
+	while len(stack)>0 {
+		let at = pop(stack)
+		let node = mesh.nodes[at]
+		if node.axis!=LEAF {
+			if len(stack)>=STACK_SIZE-2 { return false }
+			push(stack, at+node.child_offset)
+			push(stack, at+1)
+		} else {
+			mesh.nodes[at].triangle_offset = len(triangles)
+			for i in node.triangle_offset..node.triangle_offset+node.child_offset {
+				push(triangles, mesh.triangles[i])
+				push(materials, mesh.material_indices[i])
+			}
+		}
+	}
+	mesh.triangles = triangles
+	mesh.material_indices = materials
+	return true
+}
+
+// Is the normal in the Voronoi region of the vertex
+fn is_in_mesh_vertex_ring(mesh: types.Mesh, triangle_index: int, vertex_index: int, normal: vec3, tolerance: f32) -> bool {
+	let data = mesh.data
+	if len(data.ring_starts)==0 { return true }
+	let triangle = data.triangles[triangle_index]
+	let vertex = get_mesh_vertex_index(mesh, triangle, vertex_index)
+	let scale = mesh.scale
+	let size = maths.abs3(scale)
+	let uniform = size.y==size.x&&size.z==size.x
+	let signs: vec3 = vec3(f32(scale.x<0.0 ? -1.0 : 1.0), f32(scale.y<0.0 ? -1.0 : 1.0), f32(scale.z<0.0 ? -1.0 : 1.0))
+	let edge_scale: vec3 = uniform ? signs : scale
+	let cliff_scale: vec3 = uniform ? edge_scale : vec3(1.0/scale.x, 1.0/scale.y, 1.0/scale.z)
+	let first = data.ring_starts[vertex]
+	let last = data.ring_starts[vertex+1]
+	if first==last {
+		let v = data.vertices
+		let face: vec3 = maths.unit(cliff_scale*maths.make_normal_from_points(v[triangle.index1], v[triangle.index2], v[triangle.index3]))
+		let c = dot(normal, face)
+		return c>0.0&&c*c>=1.0-tolerance*tolerance
+	}
+	let cliffs = last-int(data.ring_cliffs[vertex])
+	let edge_normal: vec3 = edge_scale*normal
+	let cliff_normal: vec3 = cliff_scale*normal
+	for i in first..last {
+		let direction: vec3 = decode_ring_direction(data.ring_codes[i])
+		let lean: f32 = i>=cliffs ? dot(cliff_normal, direction) : dot(edge_normal, direction)
+		var limit = tolerance
+		if !uniform {
+			let d: vec3 = i>=cliffs ? cliff_scale*direction : edge_scale*direction
+			limit *= length(d)
+		}
+		if lean>limit { return false }
+	}
+	return true
+}
+
+// The directions around each vertex against ghost collisions: of its edges, then of the cliffs where an edge has no second triangle
+fn append_vertex_rings(mesh: types.MeshData, normals: [vec3]) {
+	let n = mesh.vertex_count
+	let starts: [int] = array(n+1, 0)
+	for t in mesh.triangles {
+		starts[t.index1+1] += 1
+		starts[t.index2+1] += 1
+		starts[t.index3+1] += 1
+	}
+	for i in 0..n { starts[i+1] += starts[i] }
+	let cursors = copy(starts)
+	let fans: [int] = array(3*mesh.triangle_count, 0)
+	for i in 0..mesh.triangle_count {
+		let t = mesh.triangles[i]
+		for v in [t.index1, t.index2, t.index3] {
+			fans[cursors[v]] = i
+			cursors[v] += 1
+		}
+	}
+	let stamps: [int] = array(n, -1)
+	var bound = 0
+	for i in 0..n {
+		if (mesh.vertex_flags[i]&types.FLAT_VERTEX)==0 { bound += 2*(starts[i+1]-starts[i]) }
+	}
+	for a in mesh.edge_angles {
+		if a==types.BOUNDARY_EDGE_ANGLE { bound += 2 }
+	}
+	let room = bound+3&~3
+	let encoder = types.RingEncoder { x: array(room, 0.0), y: array(room, 0.0), z: array(room, 0.0), entries: array(room, types.VertexRingEntry { code: 0 }), count: 0, capacity: room }
+	mesh.ring_starts = array(n+1, 0)
+	mesh.ring_cliffs = array(n, 0)
+	for i in 0..n {
+		mesh.ring_starts[i] = encoder.count
+		if (mesh.vertex_flags[i]&types.FLAT_VERTEX)==0 {
+			mesh.ring_cliffs[i] = build_vertex_ring(mesh, normals, fans, starts[i], starts[i+1]-starts[i], i, stamps, encoder)
+		}
+	}
+	mesh.ring_starts[n] = encoder.count
+	encode_ring_entries(encoder)
+	let codes: [u16] = array(encoder.count, 0)
+	for i in 0..encoder.count { codes[i] = encoder.entries[i].code }
+	mesh.ring_codes = codes
+}
+
+fn mix(h: u64, x: u64) -> u64 {
+	let y = (h^x)*0x9e3779b97f4a7c15
+	return y^(y>>29)
+}
+
+fn mix3(h: u64, v: vec3) -> u64 {
+	return mix(mix(mix(h, encoding.f32_bits(f64(v.x))), encoding.f32_bits(f64(v.y))), encoding.f32_bits(f64(v.z)))
+}
+
+// A number of the shape. Never 0. Meshes with the same numbers have the same one.
+fn hash_of_mesh(mesh: types.MeshData) -> u64 {
+	var h: u64 = mix(u64(mesh.vertex_count), u64(mesh.triangle_count))
+	h = mix(h, u64(len(mesh.edge_angles)))
+	for v in mesh.vertices { h = mix3(h, v) }
+	for t in mesh.triangles { h = mix(mix(h, u64(t.index1)<<32|u64(t.index2)), u64(t.index3)) }
+	for m in mesh.material_indices { h = mix(h, u64(int(m))) }
+	return h==0 ? u64(1) : h
+}
+
+// Gives NO_MESH if a mesh cannot be made of it. Triangles without area are left out, the numbers of the first ones go into `degenerate`.
+fn create_mesh(def: types.MeshDef, degenerate: [int], capacity: int) -> types.MeshData {
+	if def.vertex_count<3||len(def.vertices)==0||def.triangle_count<=0||len(def.indices)==0 { return types.NO_MESH }
+	var vertices: [vec3] = []
+	let indices: [int] = array(3*def.triangle_count, 0)
+	if def.weld_vertices&&def.weld_tolerance>0.0 {
+		let place = weld(def.vertices, def.vertex_count, def.weld_tolerance, vertices)
+		for i in 0..len(indices) { indices[i] = place[def.indices[i]] }
+	} else {
+		vertices = def.vertices[0..def.vertex_count]
+		for i in 0..len(indices) { indices[i] = def.indices[i] }
+	}
+	let mesh = types.new_mesh_data()
+	let primitives: [types.Primitive] = []
+	let min_area: f32 = 0.01*types.LINEAR_SLOP*types.LINEAR_SLOP
+	var degenerate_count = 0
+	mesh.bounds = types.AABB { lower_bound: maths.splat3(3.4028235e38), upper_bound: maths.splat3(-3.4028235e38) }
+	mesh.material_count = 1
+	for i in 0..def.triangle_count {
+		let i1 = indices[3*i]
+		let i2 = indices[3*i+1]
+		let i3 = indices[3*i+2]
+		let v1 = vertices[i1]
+		let v2 = vertices[i2]
+		let v3 = vertices[i3]
+		let area: f32 = 0.5*length(cross(v2-v1, v3-v1))
+		if area<min_area {
+			if i1!=i2&&i1!=i3&&i2!=i3 {
+				if degenerate_count<capacity { degenerate[degenerate_count] = i }
+				degenerate_count += 1
+			}
+			continue
+		}
+		mesh.surface_area += area
+		let box = types.AABB { lower_bound: maths.min3(v1, maths.min3(v2, v3)), upper_bound: maths.max3(v1, maths.max3(v2, v3)) }
+		push(primitives, types.Primitive { aabb: box, center: maths.aabb_center(box), triangle_index: i })
+		if len(def.material_indices)>0 { mesh.material_count = max(mesh.material_count, int(def.material_indices[i])+1) }
+		mesh.bounds = maths.aabb_union(mesh.bounds, box)
+	}
+	let n = len(primitives)
+	if !maths.is_sane_aabb(mesh.bounds) { return types.NO_MESH }
+	mesh.tree_height = build_nodes(mesh.nodes, n, primitives, 0, def.use_median_split)
+	mesh.version = types.MESH_VERSION
+	mesh.node_count = len(mesh.nodes)
+	mesh.vertices = vertices
+	mesh.vertex_count = len(vertices)
+	mesh.triangle_count = n
+	mesh.degenerate_count = degenerate_count
+	mesh.flags = array(n, 0)
+	mesh.triangles = array(n, types.new_mesh_triangle())
+	mesh.material_indices = array(n, 0)
+	for i in 0..n {
+		let t = primitives[i].triangle_index
+		let turn = def.clock_wise_winding ? 1 : 0
+		mesh.triangles[i] = types.MeshTriangle { index1: indices[3*t], index2: indices[3*t+1+turn], index3: indices[3*t+2-turn] }
+		if len(def.material_indices)>0 { mesh.material_indices[i] = def.material_indices[t] }
+	}
+	if !sort_mesh_triangles(mesh) { return types.NO_MESH }
+	if def.identify_edges {
+		mesh.edge_angles = array(3*n, 0)
+		mesh.vertex_flags = array(mesh.vertex_count, 0)
+		let normals: [vec3] = array(n, vec3(0.0, 0.0, 0.0))
+		identify_edges(mesh, normals)
+		append_vertex_rings(mesh, normals)
+	}
+	mesh.hash = hash_of_mesh(mesh)
+	return mesh
+}
+
+fn get_left_child_write() {}
+fn get_right_child_write() {}
+fn get_mesh_nodes_write() {}
+fn get_root_write() {}
+fn get_node_height() {}
+fn get_strided_vertex() {}
+fn create_spatial_hash() {}
+fn destroy_spatial_hash() {}
+fn spatial_hash_find_duplicate() {}
+fn weld_vertices() {}
+fn store_leaf() {}
+fn primitive_min_w4() {}
+fn primitive_max_w4() {}
+fn primitive_lanes() {}
+fn build_recursive() {}
+fn copy_vertices_with_stride() {}
+fn get_left_child() {}
+fn get_right_child() {}

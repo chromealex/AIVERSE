@@ -1,0 +1,123 @@
+// Arrays: what the C of Box3D did with its own growing arrays.
+
+// Adds x and gives its place
+fn add[T](a: [T], x: T) -> int {
+	push(a, x)
+	return len(a)-1
+}
+
+// Puts the last item in the place of item i. Gives where that item was, or -1 if i was the last.
+fn remove_swap[T](a: [T], i: int) -> int {
+	let last = len(a)-1
+	if i==last {
+		pop(a)
+		return -1
+	}
+	a[i] = a[last]
+	pop(a)
+	return last
+}
+
+fn clear[T](a: [T]) {
+	while len(a)>0 { pop(a) }
+}
+
+// Makes it n items long with copies of x
+fn resize[T](a: [T], n: int, x: T) {
+	while len(a)>n { pop(a) }
+	while len(a)<n { push(a, x) }
+}
+
+fn cut[T](a: [T], n: int) {
+	while len(a)>n { pop(a) }
+}
+
+fn fill[T](a: [T], x: T) {
+	for i in 0..len(a) { a[i] = x }
+}
+
+fn append[T](a: [T], b: [T], n: int) {
+	for i in 0..n { push(a, b[i]) }
+}
+
+fn to_u8(x: int) -> int { return x&255 }
+fn to_u16(x: int) -> int { return x&65535 }
+fn to_i8(x: int) -> int { return ((x&255)^128)-128 }
+
+// Whole numbers and bits
+fn ctz32(x: int) -> int { return ctz64(u64(x)&0xffffffff) }
+
+const DE_BRUIJN: u64 = 0x03f79d71b4cb0a89
+fn de_bruijn_places() -> [u8] {
+	let t: [u8] = array(64, 0)
+	for i in 0..64 { t[int((u64(1)<<i)*DE_BRUIJN>>58)] = i }
+	return t
+}
+let PLACES = de_bruijn_places()
+
+// Number of the lowest bit that is set; x is not 0
+fn ctz64(x: u64) -> int { return PLACES[int((x&(~x+1))*DE_BRUIJN>>58)] }
+
+fn pop_count64(v: u64) -> int {
+	var x = v
+	x = x-(x>>1&0x5555555555555555)
+	x = (x&0x3333333333333333)+(x>>2&0x3333333333333333)
+	x = x+(x>>4)&0x0f0f0f0f0f0f0f0f
+	return int(x*0x0101010101010101>>56)
+}
+
+fn clz32(v: int) -> int {
+	var n = 0
+	var x = long(v)&0xffffffff
+	if x==0 { return 32 }
+	while x<0x80000000 {
+		x <<= 1
+		n += 1
+	}
+	return n
+}
+
+fn is_power_of2(x: int) -> bool { return (x&(x-1))==0 }
+
+fn bounding_power_of2(x: int) -> int { return x<=1 ? 1 : 32-clz32(x-1) }
+
+fn round_up_power_of2(x: int) -> int { return x<=1 ? 1 : 1<<32-clz32(x-1) }
+
+fn lower_power_of2_exponent(x: int) -> int { return 31-clz32(x) }
+
+// The rest of x/y with the nearest whole quotient, ties to even
+fn remainderf(x: f32, y: f32) -> f32 {
+	let a = f64(x)
+	let b = f64(y)
+	let q = a/b
+	var n = floor(q)
+	let d = q-n
+	if d>0.5||d==0.5&&n-2.0*floor(n*0.5)!=0.0 { n += 1.0 }
+	return f32(a-n*b)
+}
+
+fn splat3(x: f32) -> vec3 { return vec3(x, x, x) }
+
+// a with n items; new ones are copies of x
+fn grown[T](a: [T], n: int, x: T) -> [T] {
+	while len(a)<n { push(a, x) }
+	return a
+}
+
+fn fill_part[T](a: [T], from: int, n: int, x: T) {
+	for i in from..from+n { a[i] = x }
+}
+
+// Copies n items, also inside one array
+fn copy_part[T](to: [T], at: int, from: [T], first: int, n: int) {
+	if at>first {
+		var i = n-1
+		while i>=0 {
+			to[at+i] = from[first+i]
+			i -= 1
+		}
+	} else {
+		for i in 0..n { to[at+i] = from[first+i] }
+	}
+}
+

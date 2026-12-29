@@ -1,0 +1,1668 @@
+--- c/include/box3d/types.h
++++ c/include/box3d/types.h
+@@ -2502,7 +2502,7 @@
+ 	int32_t vertexFlagOffset;
+ 
+ 	/// Triangle winding.
+-	uint8_t clockwise;
++	bool clockwise;
+ 
+ 	/// Explicit padding.
+ 	uint8_t padding[3];
+--- c/src/container.h
++++ c/src/container.h
+@@ -31,155 +31,22 @@
+ #define b3Array( T ) b3DynamicArray_##T
+ 
+ // Alternative to zero initialization
+-#define b3Array_Create( a )                                                                                                      \
+-	do                                                                                                                           \
+-	{                                                                                                                            \
+-		( a ).data = NULL;                                                                                                       \
+-		( a ).count = 0;                                                                                                         \
+-		( a ).capacity = 0;                                                                                                      \
+-	}                                                                                                                            \
+-	while ( 0 )
+-
+-#define b3Array_CreateN( a, n )                                                                                                  \
+-	do                                                                                                                           \
+-	{                                                                                                                            \
+-		( a ).data = ( n ) > 0 ? b3GrowAlloc( NULL, 0, ( n ) * sizeof( *( a ).data ) ) : NULL;         \
+-		( a ).count = 0;                                                                                                         \
+-		( a ).capacity = ( n );                                                                                                  \
+-	}                                                                                                                            \
+-	while ( 0 )
+-
+-#define b3Array_Destroy( a )                                                                                                     \
+-	do                                                                                                                           \
+-	{                                                                                                                            \
+-		b3Free( ( a ).data, ( a ).capacity * sizeof( *( a ).data ) );                                                            \
+-		( a ).data = NULL;                                                                                                       \
+-		( a ).count = 0;                                                                                                         \
+-		( a ).capacity = 0;                                                                                                      \
+-	}                                                                                                                            \
+-	while ( 0 )
+-
+-#define b3Array_Reserve( a, n )                                                                                                  \
+-	do                                                                                                                           \
+-	{                                                                                                                            \
+-		if ( ( a ).capacity < n )                                                                                                \
+-		{                                                                                                                        \
+-			int oldSize = ( a ).capacity * sizeof( *( a ).data );                                                                \
+-			int newSize = ( n ) * sizeof( *( a ).data );                                                                         \
+-			( a ).data = b3GrowAlloc( ( a ).data, oldSize, newSize );                                  \
+-			( a ).capacity = ( n );                                                                                              \
+-		}                                                                                                                        \
+-	}                                                                                                                            \
+-	while ( 0 )
+-
+-#define b3Array_Resize( a, n )                                                                                                   \
+-	do                                                                                                                           \
+-	{                                                                                                                            \
+-		b3Array_Reserve( a, n );                                                                                                 \
+-		( a ).count = ( n );                                                                                                     \
+-	}                                                                                                                            \
+-	while ( 0 )
+-
+-// Push a new element by value
+-#define b3Array_Push( a, value )                                                                                                 \
+-	do                                                                                                                           \
+-	{                                                                                                                            \
+-		if ( ( a ).count >= ( a ).capacity )                                                                                     \
+-		{                                                                                                                        \
+-			int oldSize = ( a ).capacity * sizeof( *( a ).data );                                                                \
+-			int newCapacity = ( a ).capacity == 0 ? 8 : 2 * ( a ).capacity;                                                      \
+-			int newSize = newCapacity * sizeof( *( a ).data );                                                                   \
+-			( a ).data = b3GrowAlloc( ( a ).data, oldSize, newSize );                                  \
+-			( a ).capacity = newCapacity;                                                                                        \
+-		}                                                                                                                        \
+-		( a ).data[( a ).count++] = ( value );                                                                                   \
+-	}                                                                                                                            \
+-	while ( 0 )
+-
+-// Get a pointer to an element
+-#define b3Array_Get( a, index ) ( B3_ASSERT( 0 <= ( index ) && ( index ) < ( a ).count ), ( a ).data + ( index ) )
+-
+-// Create a new uninitialized element and return a pointer to it
+-#define b3Array_Emplace( a )                                                                                                     \
+-	( b3EmplaceHelper( (void**)&( a ).data, &( a ).count, &( a ).capacity, sizeof( *( a ).data ) ) )
+-
+-// Remove the last element and return it by value.
+-#define b3Array_Pop( a ) ( B3_ASSERT( 0 < ( a ).count ), ( a ).data[-1 + ( a ).count--] )
+-
+-// Add an uninitialized element and return its index.
+-#define b3Array_AddIndex( a )                                                                                                    \
+-	( b3EmplaceHelper( (void**)&( a ).data, &( a ).count, &( a ).capacity, sizeof( *( a ).data ) ), ( a ).count - 1 )
+-
+-// Append a contiguous run of values. _n is used to cache the input count while avoiding naming conflicts.
+-#define b3Array_Append( a, src, n )                                                                                              \
+-	do                                                                                                                           \
+-	{                                                                                                                            \
+-		int _n = ( n );                                                                                                          \
+-		if ( ( a ).count + _n > ( a ).capacity )                                                                                 \
+-		{                                                                                                                        \
+-			int req = ( a ).count + _n;                                                                                          \
+-			int newCapacity = req > 2 ? req + ( req >> 1 ) : 8;                                                                  \
+-			int oldSize = ( a ).capacity * sizeof( *( a ).data );                                                                \
+-			int newSize = newCapacity * sizeof( *( a ).data );                                                                   \
+-			( a ).data = b3GrowAlloc( ( a ).data, oldSize, newSize );                                  \
+-			( a ).capacity = newCapacity;                                                                                        \
+-		}                                                                                                                        \
+-		memcpy( ( a ).data + ( a ).count, ( src ), _n * sizeof( *( a ).data ) );                                                 \
+-		( a ).count += _n;                                                                                                       \
+-	}                                                                                                                            \
+-	while ( 0 )
+-
+-// Zero the entire allocated buffer (capacity, not just count).
+-#define b3Array_MemZero( a )                                                                                                     \
+-	do                                                                                                                           \
+-	{                                                                                                                            \
+-		if ( ( a ).capacity > 0 )                                                                                                \
+-		{                                                                                                                        \
+-			memset( ( a ).data, 0, ( a ).capacity * sizeof( *( a ).data ) );                                                     \
+-		}                                                                                                                        \
+-	}                                                                                                                            \
+-	while ( 0 )
+-
+-// Remove and element by swapping with the last element. If the index is the last element it returns
+-// B3_NULL_INDEX, otherwise it returns the index of the last element (which is now out of bounds).
+-#define b3Array_RemoveSwap( a, index ) b3RemoveHelper( ( a ).data, &( a ).count, ( index ), sizeof( *( a ).data ) )
+-
+-B3_INLINE void* b3EmplaceHelper( void** data, int* count, int* capacity, int elem_size )
+-{
+-	if ( *count >= *capacity )
+-	{
+-		int oldCapacity = *capacity;
+-		int oldSize = oldCapacity * elem_size;
+-		int newCapacity = ( oldCapacity == 0 ? 16 : 2 * oldCapacity );
+-		int newSize = newCapacity * elem_size;
+-		*data = b3GrowAlloc( *data, oldSize, newSize );
+-		*capacity = newCapacity;
+-	}
+-	return (char*)*data + ( *count )++ * elem_size;
+-}
+-
+-B3_INLINE int b3RemoveHelper( void* data, int* count, int index, int elementSize )
+-{
+-	B3_ASSERT( 0 <= index && index < *count && "Array index out of bounds" );
+-
+-	( *count )--;
+-	if ( index != *count )
+-	{
+-		memcpy( (char*)data + index * elementSize, (char*)data + ( *count ) * elementSize, elementSize );
+-		return *count;
+-	}
+-
+-	return B3_NULL_INDEX;
+-}
+-
+-#define b3Array_Clear( a )                                                                                                       \
+-	do                                                                                                                           \
+-	{                                                                                                                            \
+-		( a ).count = 0;                                                                                                         \
+-	}                                                                                                                            \
+-	while ( 0 )
+-
+-#define b3Array_ByteCount( a ) ( ( a ).capacity * (int)sizeof( *( a ).data ) )
+ 
++void I_new_array(); void I_reserve(); void I_resize(); void I_push(); void I_append(); void I_zero(); int I_remove_swap(); int I_add(); void I_clear(); void I_drop();
++#define b3Array_Create( a ) I_new_array( ( a ).data )
++#define b3Array_CreateN( a, n ) I_new_array( ( a ).data )
++#define b3Array_Destroy( a ) I_drop( ( a ).data )
++#define b3Array_Reserve( a, n ) I_reserve( ( a ).data, n )
++#define b3Array_Resize( a, n ) I_resize( ( a ).data, n )
++#define b3Array_Push( a, value ) I_push( ( a ).data, value )
++#define b3Array_Get( a, index ) ( ( a ).data + ( index ) )
++#define b3Array_Emplace( a ) ( ( a ).data + I_add( ( a ).data ) )
++#define b3Array_Pop( a ) ( ( a ).data[-1 + ( a ).count--] )
++#define b3Array_AddIndex( a ) I_add( ( a ).data )
++#define b3Array_Append( a, src, n ) I_append( ( a ).data, src, n )
++#define b3Array_MemZero( a ) I_zero( ( a ).data )
++#define b3Array_RemoveSwap( a, index ) I_remove_swap( ( a ).data, index )
++#define b3Array_Clear( a ) I_clear( ( a ).data )
++#define b3Array_ByteCount( a ) 0
+ b3DeclareArrayNative( int );
+ b3DeclareArrayNative( uint64_t );
+--- c/src/dynamic_tree.c
++++ c/src/dynamic_tree.c
+@@ -648,7 +648,9 @@
+ 	while ( index != B3_NULL_INDEX )
+ 	{
+ 		node = nodes + index;
+-		bool changed = b3EnlargeAABB( &node->aabb, aabb );
++		b3AABB nodeBox = node->aabb;
++		bool changed = b3EnlargeAABB( &nodeBox, aabb );
++		node->aabb = nodeBox;
+ 
+ 		// This is marked to ensure the root is marked in this loop or the one below.
+ 		node->flagIndex |= B3_MOVED_NODE;
+@@ -869,7 +871,7 @@
+ 
+ B3_FORCE_INLINE uint32_t b3LoadNodeFlags( const b3TreeNode* node, bool relaxedFlags )
+ {
+-	return relaxedFlags ? b3AtomicLoadU32Raw( &node->flagIndex ) : node->flagIndex;
++	return relaxedFlags ? node->flagIndex : node->flagIndex;
+ }
+ 
+ B3_FORCE_INLINE b3TreeStats b3QueryTreeView( const b3TreeView* view, b3AABB aabb, uint64_t maskBits, bool requireAllBits,
+@@ -1118,7 +1120,7 @@
+ 		int pair = stack[--stackCount];
+ 		result.nodeVisits += 1;
+ 
+-		const b3TreeNode* hit[2];
++		b3TreeNode hit[2];
+ 		bool isLeaf[2];
+ 		int hitCount = 0;
+ 		for ( int i = 0; i < 2; ++i )
+@@ -1139,14 +1141,14 @@
+ 			}
+ 
+ 			isLeaf[hitCount] = b3IsLeaf( node );
+-			hit[hitCount] = node;
++			hit[hitCount] = *node;
+ 			hitCount += 1;
+ 		}
+ 
+ 		if ( hitCount == 2 && isLeaf[0] == false && isLeaf[1] == false )
+ 		{
+-			b3Vec3 center1 = b3AABB_Center( hit[0]->aabb );
+-			b3Vec3 center2 = b3AABB_Center( hit[1]->aabb );
++			b3Vec3 center1 = b3AABB_Center( hit[0].aabb );
++			b3Vec3 center2 = b3AABB_Center( hit[1].aabb );
+ 			float d1 = b3DistanceSquared( center1, p1 );
+ 			float d2 = b3DistanceSquared( center2, p1 );
+ 
+@@ -1161,8 +1163,8 @@
+ 		{
+ 			if ( isLeaf[i] )
+ 			{
+-				int proxyId = b3GetProxyId( hit[i] );
+-				uint64_t userData = (uint64_t)(uint32_t)hit[i]->shapeIndex;
++				int proxyId = b3GetProxyId( &hit[i] );
++				uint64_t userData = (uint64_t)(uint32_t)hit[i].shapeIndex;
+ 				if ( hasProxies )
+ 				{
+ 					const b3TreeProxy* proxy = view->proxies + proxyId;
+@@ -1200,7 +1202,7 @@
+ 			{
+ 				if ( stackCount < B3_TREE_STACK_SIZE - 1 )
+ 				{
+-					stack[stackCount++] = b3GetLeftChild( hit[i] );
++					stack[stackCount++] = b3GetLeftChild( &hit[i] );
+ 				}
+ 				else
+ 				{
+@@ -1260,7 +1262,7 @@
+ 		int pair = stack[--stackCount];
+ 		result.nodeVisits += 1;
+ 
+-		const b3TreeNode* hit[2];
++		b3TreeNode hit[2];
+ 		bool isLeaf[2];
+ 		int hitCount = 0;
+ 		for ( int i = 0; i < 2; ++i )
+@@ -1282,14 +1284,14 @@
+ 			}
+ 
+ 			isLeaf[hitCount] = b3IsLeaf( node );
+-			hit[hitCount] = node;
++			hit[hitCount] = *node;
+ 			hitCount += 1;
+ 		}
+ 
+ 		if ( hitCount == 2 && isLeaf[0] == false && isLeaf[1] == false )
+ 		{
+-			b3Vec3 center1 = b3AABB_Center( hit[0]->aabb );
+-			b3Vec3 center2 = b3AABB_Center( hit[1]->aabb );
++			b3Vec3 center1 = b3AABB_Center( hit[0].aabb );
++			b3Vec3 center2 = b3AABB_Center( hit[1].aabb );
+ 			float d1 = b3DistanceSquared( center1, p1 );
+ 			float d2 = b3DistanceSquared( center2, p1 );
+ 
+@@ -1304,8 +1306,8 @@
+ 		{
+ 			if ( isLeaf[i] )
+ 			{
+-				int proxyId = b3GetProxyId( hit[i] );
+-				uint64_t userData = (uint64_t)(uint32_t)hit[i]->shapeIndex;
++				int proxyId = b3GetProxyId( &hit[i] );
++				uint64_t userData = (uint64_t)(uint32_t)hit[i].shapeIndex;
+ 				if ( hasProxies )
+ 				{
+ 					const b3TreeProxy* proxy = view->proxies + proxyId;
+@@ -1340,7 +1342,7 @@
+ 			{
+ 				if ( stackCount < B3_TREE_STACK_SIZE - 1 )
+ 				{
+-					stack[stackCount++] = b3GetLeftChild( hit[i] );
++					stack[stackCount++] = b3GetLeftChild( &hit[i] );
+ 				}
+ 				else
+ 				{
+@@ -2169,17 +2171,12 @@
+ 		node = nodes + index;
+ 
+ 		// Read first to avoid the FetchOr if possible.
+-		if ( b3AtomicLoadU32Raw( &node->flagIndex ) & B3_MOVED_NODE )
++		if ( node->flagIndex & B3_MOVED_NODE )
+ 		{
+ 			break;
+ 		}
+ 
+-		uint32_t previousFlags = b3AtomicFetchOrU32( &node->flagIndex, B3_MOVED_NODE );
+-		if ( previousFlags & B3_MOVED_NODE )
+-		{
+-			// Ancestor already visited.
+-			break;
+-		}
++		node->flagIndex |= B3_MOVED_NODE;
+ 
+ 		index = parents[index];
+ 	}
+--- c/src/height_field.c
++++ c/src/height_field.c
+@@ -146,6 +146,10 @@
+ 	vertexFlags[index2] = (uint8_t)( vertexFlags[index2] & ~b3_flatVertex );
+ }
+ 
++b3HeightFieldData* b3NewHeightField( int columnCount, int rowCount );
++uint64_t b3HashOfHeightField( const b3HeightFieldData* hf );
++uint8_t* b3GetHeightFieldVertexBits( const b3HeightFieldData* hf );
++
+ b3HeightFieldData* b3CreateHeightField( const b3HeightFieldDef* data )
+ {
+ 	int columnCount = data->countX;
+@@ -157,37 +161,13 @@
+ 	int cellCount = ( columnCount - 1 ) * ( rowCount - 1 );
+ 	int triangleCount = 2 * cellCount;
+ 
+-	// Single blob: struct followed by the height, material, and flag arrays. Layout
+-	// mirrors b3HullData/b3MeshData so the recording path can copy it with one memcpy.
+-	size_t byteCount = b3AlignUp8( sizeof( b3HeightFieldData ) );
+-	int heightsOffset = (int)byteCount;
+-	byteCount += b3AlignUp8( heightCount * sizeof( uint16_t ) );
+-	int materialOffset = (int)byteCount;
+-	byteCount += b3AlignUp8( cellCount * sizeof( uint8_t ) );
+-	int flagsOffset = (int)byteCount;
+-	byteCount += b3AlignUp8( triangleCount * sizeof( uint8_t ) );
+-	int vertexFlagOffset = (int)byteCount;
+-	byteCount += b3AlignUp8( (size_t)( ( heightCount + 7 ) / 8 ) );
+-
+-	// Zero the whole blob so alignment padding is defined. The construction-time hash
+-	// sweeps raw bytes and would otherwise pick up uninitialized padding.
+-	b3HeightFieldData* hf = (b3HeightFieldData*)b3Alloc( byteCount );
+-	memset( hf, 0, byteCount );
+-
+-	hf->version = B3_HEIGHT_FIELD_VERSION;
+-	hf->byteCount = (int)byteCount;
++	b3HeightFieldData* hf = b3NewHeightField( columnCount, rowCount );
+ 	hf->scale = data->scale;
+-	hf->columnCount = columnCount;
+-	hf->rowCount = rowCount;
+-	hf->heightsOffset = heightsOffset;
+-	hf->materialOffset = materialOffset;
+-	hf->flagsOffset = flagsOffset;
+-	hf->vertexFlagOffset = vertexFlagOffset;
+ 	hf->clockwise = data->clockwiseWinding;
+ 
+-	uint16_t* compressedHeights = (uint16_t*)( (intptr_t)hf + heightsOffset );
+-	uint8_t* materialIndices = (uint8_t*)( (intptr_t)hf + materialOffset );
+-	uint8_t* flags = (uint8_t*)( (intptr_t)hf + flagsOffset );
++	uint16_t* compressedHeights = (uint16_t*)b3GetHeightFieldCompressedHeights( hf );
++	uint8_t* materialIndices = (uint8_t*)b3GetHeightFieldMaterialIndices( hf );
++	uint8_t* flags = (uint8_t*)b3GetHeightFieldFlags( hf );
+ 
+ 	const float* heights = data->heights;
+ 
+@@ -518,9 +498,12 @@
+ 
+ 	// b3MeshVertexFlags
+ 	uint8_t* vertexFlags = (uint8_t*)b3Alloc( heightCount * sizeof( uint8_t ) );
+-	memset( vertexFlags, b3_flatVertex, heightCount * sizeof( uint8_t ) );
++	for ( int i = 0; i < heightCount; ++i )
++	{
++		vertexFlags[i] = b3_flatVertex;
++	}
+ 
+-	bool clockwise = hf->clockwise != 0;
++	bool clockwise = hf->clockwise;
+ 	int cellColumnCount = columnCount - 1;
+ 	int cellRowCount = rowCount - 1;
+ 
+@@ -579,7 +562,7 @@
+ 		}
+ 	}
+ 
+-	uint8_t* vertexBits = (uint8_t*)( (intptr_t)hf + vertexFlagOffset );
++	uint8_t* vertexBits = b3GetHeightFieldVertexBits( hf );
+ 	for ( int i = 0; i < heightCount; ++i )
+ 	{
+ 		if ( vertexFlags[i] == 0 )
+@@ -592,7 +575,7 @@
+ 	b3Free( decompressedHeights, heightCount * sizeof( float ) );
+ 
+ 	hf->hash = 0;
+-	hf->hash = b3Hash64NonZero( (const uint8_t*)hf, hf->byteCount );
++	hf->hash = b3HashOfHeightField( hf );
+ 
+ 	return hf;
+ }
+@@ -747,11 +730,6 @@
+ 	B3_ASSERT( 0 <= triangleIndex && triangleIndex < b3GetHeightFieldTriangleCount( heightField ) );
+ 	B3_ASSERT( 0 <= vertexIndex && vertexIndex < 3 );
+ 
+-	if ( heightField->vertexFlagOffset == 0 )
+-	{
+-		return false;
+-	}
+-
+ 	if ( heightField->clockwise )
+ 	{
+ 		vertexIndex = ( 3 - vertexIndex ) % 3;
+@@ -768,7 +746,7 @@
+ 	};
+ 
+ 	int index = row * columnCount + column + offsets[triangleIndex & 1][vertexIndex];
+-	const uint8_t* vertexBits = (const uint8_t*)( (intptr_t)heightField + heightField->vertexFlagOffset );
++	const uint8_t* vertexBits = b3GetHeightFieldVertexBits( heightField );
+ 	return ( vertexBits[index >> 3] & ( 1 << ( index & 7 ) ) ) != 0;
+ }
+ 
+--- c/src/hull.c
++++ c/src/hull.c
+@@ -32,18 +32,13 @@
+ // Final hull is index-encoded with uint8_t, so vertex/edge/face counts are capped at 256.
+ #define B3_HULL_MAX_COUNT ( UINT8_MAX + 1 )
+ 
+-typedef struct b3QHListNode
+-{
+-	struct b3QHListNode* prev;
+-	struct b3QHListNode* next;
+-} b3QHListNode;
+-
+ typedef struct b3QHFace b3QHFace;
+ 
+ typedef struct b3QHVertex
+ {
+-	// Intrusive list link. Must be first so (b3QHVertex*)nodePtr is valid.
+-	b3QHListNode link;
++	int id;
++	struct b3QHVertex* prev;
++	struct b3QHVertex* next;
+ 
+ 	b3QHFace* conflictFace;
+ 	b3Vec3 position;
+@@ -55,6 +50,7 @@
+ 
+ typedef struct b3QHHalfEdge
+ {
++	int id;
+ 	// Edge ring (CCW) around the owning face. Not an external list.
+ 	struct b3QHHalfEdge* prev;
+ 	struct b3QHHalfEdge* next;
+@@ -69,8 +65,9 @@
+ 
+ struct b3QHFace
+ {
+-	// Intrusive list link. Must be first so (b3QHFace*)nodePtr is valid.
+-	b3QHListNode link;
++	int id;
++	struct b3QHFace* prev;
++	struct b3QHFace* next;
+ 
+ 	b3QHHalfEdge* edge;
+ 
+@@ -131,7 +128,7 @@
+ 	int faceCapacity;
+ 	int faceCount;
+ 
+-	// LIFO free list. Built with face->link.next.
++	// LIFO free list. Built with face->next.
+ 	b3QHFace* faceFreeHead;
+ 
+ 	// Reusable scratch buffers.
+@@ -157,7 +154,7 @@
+ 	int finalFaceCount;
+ } b3HullBuilder;
+ 
+-static inline void b3QHList_Init( b3QHListNode* head )
++static inline void b3QHVList_Init( b3QHVertex* head )
+ {
+ 	head->prev = head;
+ 	head->next = head;
+@@ -165,15 +162,15 @@
+ 
+ #define B3_LIST_EMPTY( A ) ( ( A )->next == ( A ) )
+ 
+-static inline bool b3QHList_Contains( const b3QHListNode* node )
++static inline bool b3QHVList_Contains( const b3QHVertex* node )
+ {
+ 	return node->prev != NULL && node->next != NULL;
+ }
+ 
+ // Insert node before `where`.
+-static inline void b3QHList_Insert( b3QHListNode* node, b3QHListNode* where )
++static inline void b3QHVList_Insert( b3QHVertex* node, b3QHVertex* where )
+ {
+-	B3_ASSERT( !b3QHList_Contains( node ) && b3QHList_Contains( where ) );
++	B3_ASSERT( !b3QHVList_Contains( node ) && b3QHVList_Contains( where ) );
+ 
+ 	node->prev = where->prev;
+ 	node->next = where;
+@@ -182,9 +179,9 @@
+ 	node->next->prev = node;
+ }
+ 
+-static inline void b3QHList_Remove( b3QHListNode* node )
++static inline void b3QHVList_Remove( b3QHVertex* node )
+ {
+-	B3_ASSERT( b3QHList_Contains( node ) );
++	B3_ASSERT( b3QHVList_Contains( node ) );
+ 
+ 	node->prev->next = node->next;
+ 	node->next->prev = node->prev;
+@@ -193,9 +190,50 @@
+ 	node->next = NULL;
+ }
+ 
+-static inline void b3QHList_PushBack( b3QHListNode* head, b3QHListNode* node )
++static inline void b3QHVList_PushBack( b3QHVertex* head, b3QHVertex* node )
++{
++	b3QHVList_Insert( node, head->prev );
++}
++
++static inline void b3QHFList_Init( b3QHFace* head )
++{
++	head->prev = head;
++	head->next = head;
++}
++
++
++
++static inline bool b3QHFList_Contains( const b3QHFace* node )
++{
++	return node->prev != NULL && node->next != NULL;
++}
++
++// Insert node before `where`.
++static inline void b3QHFList_Insert( b3QHFace* node, b3QHFace* where )
+ {
+-	b3QHList_Insert( node, head->prev );
++	B3_ASSERT( !b3QHFList_Contains( node ) && b3QHFList_Contains( where ) );
++
++	node->prev = where->prev;
++	node->next = where;
++
++	node->prev->next = node;
++	node->next->prev = node;
++}
++
++static inline void b3QHFList_Remove( b3QHFace* node )
++{
++	B3_ASSERT( b3QHFList_Contains( node ) );
++
++	node->prev->next = node->next;
++	node->next->prev = node->prev;
++
++	node->prev = NULL;
++	node->next = NULL;
++}
++
++static inline void b3QHFList_PushBack( b3QHFace* head, b3QHFace* node )
++{
++	b3QHFList_Insert( node, head->prev );
+ }
+ 
+ static b3QHVertex* b3HullBuilder_NewVertex( b3HullBuilder* b, b3Vec3 position )
+@@ -203,8 +241,8 @@
+ 	B3_ASSERT( b->vertexCount < b->vertexCapacity );
+ 	b3QHVertex* vertex = b->vertexBase + b->vertexCount++;
+ 
+-	vertex->link.prev = NULL;
+-	vertex->link.next = NULL;
++	vertex->prev = NULL;
++	vertex->next = NULL;
+ 	vertex->conflictFace = NULL;
+ 	vertex->position = position;
+ 	vertex->finalIndex = B3_NULL_INDEX;
+@@ -244,7 +282,7 @@
+ 	{
+ 		face = b->faceFreeHead;
+ 		// link.next was used as free-list pointer; recover next head before we clobber.
+-		b->faceFreeHead = (b3QHFace*)face->link.next;
++		b->faceFreeHead = (b3QHFace*)face->next;
+ 	}
+ 	else
+ 	{
+@@ -255,8 +293,8 @@
+ 	// link.prev: NULL on retired faces (cleared by Remove); NULL here so PushBack's
+ 	// !b3QHList_Contains assert holds for fresh bump slots too.
+ 	// link.next: was the free-list pointer on reused slots, now stale; PushBack overwrites.
+-	face->link.prev = NULL;
+-	face->link.next = NULL;
++	face->prev = NULL;
++	face->next = NULL;
+ 	face->maxConflict = NULL;
+ 	face->maxConflictDistance = 0.0f;
+ 	face->finalIndex = B3_NULL_INDEX;
+@@ -283,7 +321,7 @@
+ 	face->centroid = b3MulSV( 1.0f / 3.0f, b3Add( v1->position, b3Add( v2->position, v3->position ) ) );
+ 	face->plane = plane;
+ 	face->flipped = b3PlaneSeparation( plane, b->interiorPoint ) > 0.0f;
+-	b3QHList_Init( &face->conflictListHead.link );
++	b3QHVList_Init( &face->conflictListHead );
+ 
+ 	edge1->prev = edge3;
+ 	edge1->next = edge2;
+@@ -310,15 +348,15 @@
+ static void b3HullBuilder_RetireFace( b3HullBuilder* b, b3QHFace* face )
+ {
+ 	// Sometimes a cone face gets merged and never added to the list.
+-	if ( b3QHList_Contains( &face->link ) )
++	if ( b3QHFList_Contains( face ) )
+ 	{
+-		b3QHList_Remove( &face->link );
++		b3QHFList_Remove( face );
+ 	}
+ 
+ 	face->edge = NULL;
+ 	// link.prev is already NULL after Remove (or was never set).
+-	B3_VALIDATE( face->link.prev == NULL );
+-	face->link.next = (b3QHListNode*)b->faceFreeHead;
++	B3_VALIDATE( face->prev == NULL );
++	face->next = b->faceFreeHead;
+ 	b->faceFreeHead = face;
+ }
+ 
+@@ -688,22 +726,22 @@
+ 	b->interiorPoint = b3MulSV( 0.25f, b->interiorPoint );
+ 
+ 	b3QHVertex* vertex1 = b3HullBuilder_NewVertex( b, points[index1] );
+-	b3QHList_PushBack( &b->vertexList.link, &vertex1->link );
++	b3QHVList_PushBack( &b->vertexList, vertex1 );
+ 	b3QHVertex* vertex2 = b3HullBuilder_NewVertex( b, points[index2] );
+-	b3QHList_PushBack( &b->vertexList.link, &vertex2->link );
++	b3QHVList_PushBack( &b->vertexList, vertex2 );
+ 	b3QHVertex* vertex3 = b3HullBuilder_NewVertex( b, points[index3] );
+-	b3QHList_PushBack( &b->vertexList.link, &vertex3->link );
++	b3QHVList_PushBack( &b->vertexList, vertex3 );
+ 	b3QHVertex* vertex4 = b3HullBuilder_NewVertex( b, points[index4] );
+-	b3QHList_PushBack( &b->vertexList.link, &vertex4->link );
++	b3QHVList_PushBack( &b->vertexList, vertex4 );
+ 
+ 	b3QHFace* face1 = b3HullBuilder_NewFace( b, vertex1, vertex2, vertex3 );
+-	b3QHList_PushBack( &b->faceList.link, &face1->link );
++	b3QHFList_PushBack( &b->faceList, face1 );
+ 	b3QHFace* face2 = b3HullBuilder_NewFace( b, vertex4, vertex2, vertex1 );
+-	b3QHList_PushBack( &b->faceList.link, &face2->link );
++	b3QHFList_PushBack( &b->faceList, face2 );
+ 	b3QHFace* face3 = b3HullBuilder_NewFace( b, vertex4, vertex3, vertex2 );
+-	b3QHList_PushBack( &b->faceList.link, &face3->link );
++	b3QHFList_PushBack( &b->faceList, face3 );
+ 	b3QHFace* face4 = b3HullBuilder_NewFace( b, vertex4, vertex1, vertex3 );
+-	b3QHList_PushBack( &b->faceList.link, &face4->link );
++	b3QHFList_PushBack( &b->faceList, face4 );
+ 
+ 	b3LinkFaces( face1, 0, face2, 1 );
+ 	b3LinkFaces( face1, 1, face3, 1 );
+@@ -732,7 +770,7 @@
+ 		float maxDistance = b->minOutside;
+ 		b3QHFace* maxFace = NULL;
+ 
+-		for ( b3QHListNode* node = b->faceList.link.next; node != &b->faceList.link; node = node->next )
++		for ( b3QHFace* node = b->faceList.next; node != &b->faceList; node = node->next )
+ 		{
+ 			b3QHFace* face = (b3QHFace*)node;
+ 			float distance = b3PlaneSeparation( face->plane, point );
+@@ -747,7 +785,7 @@
+ 		{
+ 			b3QHVertex* vertex = b3HullBuilder_NewVertex( b, point );
+ 			vertex->conflictFace = maxFace;
+-			b3QHList_PushBack( &maxFace->conflictListHead.link, &vertex->link );
++			b3QHVList_PushBack( &maxFace->conflictListHead, vertex );
+ 			if ( maxDistance > maxFace->maxConflictDistance )
+ 			{
+ 				maxFace->maxConflictDistance = maxDistance;
+@@ -766,7 +804,7 @@
+ 	b3QHVertex* maxVertex = NULL;
+ 	float maxDistance = minOutside;
+ 
+-	for ( b3QHListNode* node = face->conflictListHead.link.next; node != &face->conflictListHead.link;
++	for ( b3QHVertex* node = face->conflictListHead.next; node != &face->conflictListHead;
+ 		  node = node->next )
+ 	{
+ 		b3QHVertex* vertex = (b3QHVertex*)node;
+@@ -787,7 +825,7 @@
+ 	b3QHVertex* maxVertex = NULL;
+ 	float maxDistance = b->minOutside;
+ 
+-	for ( const b3QHListNode* faceNode = b->faceList.link.next; faceNode != &b->faceList.link;
++	for ( const b3QHFace* faceNode = b->faceList.next; faceNode != &b->faceList;
+ 		  faceNode = faceNode->next )
+ 	{
+ 		const b3QHFace* face = (const b3QHFace*)faceNode;
+@@ -804,17 +842,17 @@
+ // Move every conflict vertex of `face` onto the orphaned list and clear their conflictFace.
+ static void b3HullBuilder_DrainConflictList( b3HullBuilder* b, b3QHFace* face )
+ {
+-	b3QHListNode* node = face->conflictListHead.link.next;
+-	while ( node != &face->conflictListHead.link )
++	b3QHVertex* node = face->conflictListHead.next;
++	while ( node != &face->conflictListHead )
+ 	{
+ 		b3QHVertex* orphan = (b3QHVertex*)node;
+ 		node = node->next;
+ 
+ 		orphan->conflictFace = NULL;
+-		b3QHList_Remove( &orphan->link );
+-		b3QHList_PushBack( &b->orphanedList.link, &orphan->link );
++		b3QHVList_Remove( orphan );
++		b3QHVList_PushBack( &b->orphanedList, orphan );
+ 	}
+-	B3_ASSERT( B3_LIST_EMPTY( &face->conflictListHead.link ) );
++	B3_ASSERT( B3_LIST_EMPTY( &face->conflictListHead ) );
+ }
+ 
+ // Mark a face for deletion, drain its conflict list, and populate a fresh DFS frame for it.
+@@ -957,7 +995,7 @@
+ 			twin->twin = prev;
+ 
+ 			// Drop the redundant vertex (slot abandoned in the bump allocator).
+-			b3QHList_Remove( &next->origin->link );
++			b3QHVList_Remove( next->origin );
+ 
+ 			// Retire the 3 half-edges of the dead triangle now that the rewire is complete.
+ 			b3HullBuilder_RetireEdge( b, deadEdge0 );
+@@ -985,7 +1023,7 @@
+ 			twin->twin = prev;
+ 
+ 			// Drop the redundant vertex (slot abandoned in the bump allocator).
+-			b3QHList_Remove( &next->origin->link );
++			b3QHVList_Remove( next->origin );
+ 		}
+ 
+ 		// Twin->face changed shape; recompute its plane and refresh its cached max conflict.
+@@ -1004,20 +1042,20 @@
+ 	for ( int i = 0; i < b->mergedFacesCount; ++i )
+ 	{
+ 		B3_ASSERT( b->mergedFaces[i]->mark == B3_MARK_DELETE );
+-		b3QHListNode* head = &b->mergedFaces[i]->conflictListHead.link;
++		b3QHVertex* head = &b->mergedFaces[i]->conflictListHead;
+ 
+-		b3QHListNode* node = head->next;
++		b3QHVertex* node = head->next;
+ 		while ( node != head )
+ 		{
+ 			b3QHVertex* vertex = (b3QHVertex*)node;
+ 			node = node->next;
+ 
+-			b3QHList_Remove( &vertex->link );
++			b3QHVList_Remove( vertex );
+ 
+ 			float distance = b3PlaneSeparation( face->plane, vertex->position );
+ 			if ( distance > b->minOutside )
+ 			{
+-				b3QHList_PushBack( &face->conflictListHead.link, &vertex->link );
++				b3QHVList_PushBack( &face->conflictListHead, vertex );
+ 				vertex->conflictFace = face;
+ 				if ( distance > face->maxConflictDistance )
+ 				{
+@@ -1027,12 +1065,12 @@
+ 			}
+ 			else
+ 			{
+-				b3QHList_PushBack( &b->orphanedList.link, &vertex->link );
++				b3QHVList_PushBack( &b->orphanedList, vertex );
+ 				vertex->conflictFace = NULL;
+ 			}
+ 		}
+ 
+-		B3_ASSERT( B3_LIST_EMPTY( head ) );
++		B3_ASSERT( B3_LIST_EMPTY( &head ) );
+ 
+ 		// Conflict list is now drained. Retire this face to the free list.
+ 		b3HullBuilder_RetireFace( b, b->mergedFaces[i] );
+@@ -1200,12 +1238,12 @@
+ 
+ static void b3HullBuilder_ResolveVertices( b3HullBuilder* b )
+ {
+-	b3QHListNode* node = b->orphanedList.link.next;
+-	while ( node != &b->orphanedList.link )
++	b3QHVertex* node = b->orphanedList.next;
++	while ( node != &b->orphanedList )
+ 	{
+ 		b3QHVertex* vertex = (b3QHVertex*)node;
+ 		node = node->next;
+-		b3QHList_Remove( &vertex->link );
++		b3QHVList_Remove( vertex );
+ 
+ 		float maxDistance = b->minOutside;
+ 		b3QHFace* maxFace = NULL;
+@@ -1226,7 +1264,7 @@
+ 		if ( maxFace != NULL )
+ 		{
+ 			B3_ASSERT( maxFace->mark == B3_MARK_VISIBLE );
+-			b3QHList_PushBack( &maxFace->conflictListHead.link, &vertex->link );
++			b3QHVList_PushBack( &maxFace->conflictListHead, vertex );
+ 			vertex->conflictFace = maxFace;
+ 			if ( maxDistance > maxFace->maxConflictDistance )
+ 			{
+@@ -1237,22 +1275,22 @@
+ 		// Otherwise: vertex is interior to the hull. Its slot in the bump pool is abandoned.
+ 	}
+ 
+-	B3_ASSERT( B3_LIST_EMPTY( &b->orphanedList.link ) );
++	B3_ASSERT( B3_LIST_EMPTY( &b->orphanedList ) );
+ }
+ 
+ static void b3HullBuilder_ResolveFaces( b3HullBuilder* b )
+ {
+ 	// Splice deleted faces out of the face list. Faces already retired by AbsorbFaces are no
+ 	// longer on faceList, so guard with b3QHList_Contains before removing.
+-	b3QHListNode* node = b->faceList.link.next;
+-	while ( node != &b->faceList.link )
++	b3QHFace* node = b->faceList.next;
++	while ( node != &b->faceList )
+ 	{
+ 		b3QHFace* face = (b3QHFace*)node;
+ 		node = node->next;
+ 
+-		if ( face->mark == B3_MARK_DELETE && b3QHList_Contains( &face->link ) )
++		if ( face->mark == B3_MARK_DELETE && b3QHFList_Contains( face ) )
+ 		{
+-			B3_ASSERT( B3_LIST_EMPTY( &face->conflictListHead.link ) );
++			B3_ASSERT( B3_LIST_EMPTY( &face->conflictListHead ) );
+ 
+ 			// Each half-edge is owned by exactly one face, so ring walks over the
+ 			// dead region retire every interior edge exactly once. Merge deleted
+@@ -1278,7 +1316,7 @@
+ 		{
+ 			continue;
+ 		}
+-		b3QHList_PushBack( &b->faceList.link, &face->link );
++		b3QHFList_PushBack( &b->faceList, face );
+ 	}
+ }
+ 
+@@ -1286,8 +1324,8 @@
+ {
+ 	b3QHFace* face = vertex->conflictFace;
+ 	vertex->conflictFace = NULL;
+-	b3QHList_Remove( &vertex->link );
+-	b3QHList_PushBack( &b->vertexList.link, &vertex->link );
++	b3QHVList_Remove( vertex );
++	b3QHVList_PushBack( &b->vertexList, vertex );
+ 
+ 	b->horizonCount = 0;
+ 	b3HullBuilder_BuildHorizon( b, vertex, face );
+@@ -1307,7 +1345,7 @@
+ 	int faceCount = 0;
+ 	int halfEdgeCount = 0;
+ 
+-	for ( b3QHListNode* faceNode = b->faceList.link.next; faceNode != &b->faceList.link; faceNode = faceNode->next )
++	for ( b3QHFace* faceNode = b->faceList.next; faceNode != &b->faceList; faceNode = faceNode->next )
+ 	{
+ 		b3QHFace* face = (b3QHFace*)faceNode;
+ 		b3QHHalfEdge* edge = face->edge;
+@@ -1326,15 +1364,15 @@
+ 	}
+ 
+ 	int vertexCount = 0;
+-	b3QHListNode* node = b->vertexList.link.next;
+-	while ( node != &b->vertexList.link )
++	b3QHVertex* node = b->vertexList.next;
++	while ( node != &b->vertexList )
+ 	{
+ 		b3QHVertex* vertex = (b3QHVertex*)node;
+ 		node = node->next;
+ 
+ 		if ( !vertex->reachable )
+ 		{
+-			b3QHList_Remove( &vertex->link );
++			b3QHVList_Remove( vertex );
+ 		}
+ 		else
+ 		{
+@@ -1362,7 +1400,7 @@
+ 		return false;
+ 	}
+ 
+-	for ( const b3QHListNode* faceNode = b->faceList.link.next; faceNode != &b->faceList.link;
++	for ( const b3QHFace* faceNode = b->faceList.next; faceNode != &b->faceList;
+ 		  faceNode = faceNode->next )
+ 	{
+ 		const b3QHFace* face = (const b3QHFace*)faceNode;
+@@ -1456,7 +1494,7 @@
+ 	int budget = b3ClampInt( maxVertexCount - 4, 0, B3_HULL_MAX_COUNT - 4 );
+ 
+ 	b3QHVertex* vertex = b3HullBuilder_NextConflictVertex( b );
+-	while ( vertex && budget > 0 )
++	while ( vertex != NULL && budget > 0 )
+ 	{
+ 		b3HullBuilder_AddVertexToHull( b, vertex );
+ 		vertex = b3HullBuilder_NextConflictVertex( b );
+@@ -1554,9 +1592,9 @@
+ static void b3HullBuilder_Init( b3HullBuilder* b, char* mem, const b3HullWorkSizes* s )
+ {
+ 	memset( b, 0, sizeof( *b ) );
+-	b3QHList_Init( &b->orphanedList.link );
+-	b3QHList_Init( &b->vertexList.link );
+-	b3QHList_Init( &b->faceList.link );
++	b3QHVList_Init( &b->orphanedList );
++	b3QHVList_Init( &b->vertexList );
++	b3QHFList_Init( &b->faceList );
+ 
+ 	b->vertexBase = (b3QHVertex*)( mem + s->offsetVertex );
+ 	b->vertexCapacity = s->vertexCapacity;
+@@ -1638,7 +1676,7 @@
+ {
+ 	const b3HullHalfEdge* edges = b3GetHullEdges( hull );
+ 	const b3Plane* planes = b3GetHullPlanes( hull );
+-	float* cosines = (float*)( (intptr_t)hull + hull->edgeCosineOffset );
++	float* cosines = (float*)b3GetHullEdgeCosines( hull );
+ 	int count = hull->edgeCount / 2;
+ 
+ 	for ( int i = 0; i < count; ++i )
+@@ -1971,12 +2009,9 @@
+ 
+ b3HullData* b3CreateComplexHull( float radius )
+ {
+-	enum
+-	{
+-		pointCount = 32
+-	};
+ 
+-	b3Vec3 points[pointCount];
++	b3Vec3 points[32];
++	int pointCount = 32;
+ 	uint32_t state = 42;
+ 	for ( int i = 0; i < pointCount; ++i )
+ 	{
+@@ -2134,6 +2169,9 @@
+ 	return true;
+ }
+ 
++void b3HullBuilder_Init2( b3HullBuilder* b, int pointCount, int maxCount );
++b3HullData* b3NewHull( int vertexCount, int edgeCount, int faceCount );
++uint64_t b3HashOfHull( const b3HullData* hull );
+ b3HullData* b3CreateHull( const b3Vec3* points, int pointCount, int maxVertexCount )
+ {
+ 	if ( pointCount < 4 )
+@@ -2145,40 +2183,36 @@
+ 	int clampedMaxCount = b3ClampInt( maxVertexCount, 4, B3_MAX_HULL_VERTICES );
+ 
+ 	// Single allocation for all working memory.
+-	b3HullWorkSizes sizes = b3ComputeHullWorkSizes( pointCount, clampedMaxCount );
+-	char* work = b3Alloc( sizes.totalBytes );
++
+ 
+ 	b3HullBuilder builder;
+-	b3HullBuilder_Init( &builder, work, &sizes );
++	b3HullBuilder* b = &builder;
++	b3HullBuilder_Init2( b, pointCount, clampedMaxCount );
+ 
+-	b3Vec3* shiftedPoints = (b3Vec3*)( work + sizes.offsetShiftedPoints );
++	b3Vec3* shiftedPoints = b3Alloc( pointCount * sizeof( b3Vec3 ) );
+ 
+-	bool ok = b3HullBuilder_Construct( &builder, points, pointCount, clampedMaxCount, origin, shiftedPoints );
++	bool ok = b3HullBuilder_Construct( b, points, pointCount, clampedMaxCount, origin, shiftedPoints );
+ 	if ( ok == false )
+ 	{
+-		b3Free( work, sizes.totalBytes );
+ 		return NULL;
+ 	}
+ 
+-	if ( builder.finalVertexCount > B3_MAX_HULL_VERTICES )
++	if ( b->finalVertexCount > B3_MAX_HULL_VERTICES )
+ 	{
+-		b3Log( "hull final vertex count of %d exceeds limit of %d", builder.finalVertexCount, B3_MAX_HULL_VERTICES );
+-		b3Free( work, sizes.totalBytes );
++		b3Log( "hull final vertex count of %d exceeds limit of %d", b->finalVertexCount, B3_MAX_HULL_VERTICES );
+ 		return NULL;
+ 	}
+ 
+-	if ( builder.finalFaceCount > B3_MAX_HULL_FACES )
++	if ( b->finalFaceCount > B3_MAX_HULL_FACES )
+ 	{
+-		b3Log( "hull final face count of %d exceeds limit of %d", builder.finalFaceCount, B3_MAX_HULL_FACES );
+-		b3Free( work, sizes.totalBytes );
++		b3Log( "hull final face count of %d exceeds limit of %d", b->finalFaceCount, B3_MAX_HULL_FACES );
+ 		return NULL;
+ 	}
+ 
+ 	int maxHalfEdgeCount = 2 * B3_MAX_HULL_EDGES;
+-	if ( builder.finalHalfEdgeCount > maxHalfEdgeCount )
++	if ( b->finalHalfEdgeCount > maxHalfEdgeCount )
+ 	{
+-		b3Log( "hull final half edge count of %d exceeds limit of %d", builder.finalHalfEdgeCount, maxHalfEdgeCount );
+-		b3Free( work, sizes.totalBytes );
++		b3Log( "hull final half edge count of %d exceeds limit of %d", b->finalHalfEdgeCount, maxHalfEdgeCount );
+ 		return NULL;
+ 	}
+ 
+@@ -2186,7 +2220,7 @@
+ 	// the resolution pass below is O(E + F) instead of O(E^2 + F^2).
+ 	const b3QHVertex* tempVertices[B3_HULL_MAX_COUNT];
+ 	int vertexCount = 0;
+-	for ( b3QHListNode* node = builder.vertexList.link.next; node != &builder.vertexList.link; node = node->next )
++	for ( b3QHVertex* node = b->vertexList.next; node != &b->vertexList; node = node->next )
+ 	{
+ 		B3_ASSERT( vertexCount < B3_HULL_MAX_COUNT );
+ 
+@@ -2201,7 +2235,7 @@
+ 	int faceCount = 0;
+ 	int edgeCount = 0;
+ 
+-	for ( b3QHListNode* faceNode = builder.faceList.link.next; faceNode != &builder.faceList.link;
++	for ( b3QHFace* faceNode = b->faceList.next; faceNode != &b->faceList;
+ 		  faceNode = faceNode->next )
+ 	{
+ 		B3_ASSERT( faceCount < B3_HULL_MAX_COUNT );
+@@ -2230,47 +2264,11 @@
+ 	int soaVertexCount = b3GetHullSoaStride( vertexCount );
+ 	int soaNormalCount = b3GetHullSoaStride( faceCount );
+ 
+-	// Allocate the hull. Arrays hang off the end.
+-	size_t byteCount = b3AlignUp8( sizeof( b3HullData ) );
+-	int vertexOffset = (int)byteCount;
+-	byteCount += b3AlignUp8( vertexCount * (int)sizeof( b3HullVertex ) );
+-	int pointOffset = (int)byteCount;
+-	byteCount += b3AlignUp8( vertexCount * (int)sizeof( b3Vec3 ) );
+-	int edgeOffset = (int)byteCount;
+-	byteCount += b3AlignUp8( edgeCount * (int)sizeof( b3HullHalfEdge ) );
+-	int planeOffset = (int)byteCount;
+-	byteCount += b3AlignUp8( faceCount * (int)sizeof( b3Plane ) );
+-	int faceOffset = (int)byteCount;
+-	byteCount += b3AlignUp8( faceCount * (int)sizeof( b3HullFace ) );
+-	int soaVertexOffset = (int)byteCount;
+-	byteCount += b3AlignUp8( 3 * soaVertexCount * (int)sizeof( float ) );
+-	int soaNormalOffset = (int)byteCount;
+-	byteCount += b3AlignUp8( 3 * soaNormalCount * (int)sizeof( float ) );
+-	int edgeCosineOffset = (int)byteCount;
+-	byteCount += b3AlignUp8( ( edgeCount / 2 ) * (int)sizeof( float ) );
+-
+-	b3HullData* hull = b3Alloc( byteCount );
+-	memset( hull, 0, byteCount );
+-
+-	hull->version = B3_HULL_VERSION;
+-	hull->vertexOffset = vertexOffset;
+-	hull->pointOffset = pointOffset;
+-	hull->edgeOffset = edgeOffset;
+-	hull->planeOffset = planeOffset;
+-	hull->faceOffset = faceOffset;
+-	hull->soaVertexOffset = soaVertexOffset;
+-	hull->soaNormalOffset = soaNormalOffset;
+-	hull->edgeCosineOffset = edgeCosineOffset;
+-
+-	hull->vertexCount = vertexCount;
+-	hull->edgeCount = edgeCount;
+-	hull->faceCount = faceCount;
+-
+-	hull->byteCount = (int)byteCount;
++	b3HullData* hull = b3NewHull( vertexCount, edgeCount, faceCount );
+ 
+ 	b3HullVertex* vertices = b3GetHullVerticesWrite( hull );
+ 	b3HullHalfEdge* edges = b3GetHullEdgesWrite( hull );
+-	b3HullFace* faces = (b3HullFace*)( (intptr_t)hull + hull->faceOffset );
++	b3HullFace* faces = (b3HullFace*)b3GetHullFaces( hull );
+ 	b3Vec3* finalPoints = b3GetHullPointsWrite( hull );
+ 	b3Plane* planes = b3GetHullPlanesWrite( hull );
+ 	float* soaVertices = b3GetHullSoaVerticesWrite( hull );
+@@ -2340,7 +2338,6 @@
+ 	}
+ 
+ 	// All builder pointers are dead from here on.
+-	b3Free( work, sizes.totalBytes );
+ 
+ 	b3UpdateHullEdgeCosines( hull );
+ 
+@@ -2348,18 +2345,16 @@
+ 	bool success = b3UpdateHullBulkProperties( hull );
+ 	if ( success == false )
+ 	{
+-		b3DestroyHull( hull );
+ 		return NULL;
+ 	}
+ 
+ 	if ( b3IsValidHull( hull ) == false )
+ 	{
+-		b3DestroyHull( hull );
+ 		return NULL;
+ 	}
+ 
+ 	hull->hash = 0;
+-	hull->hash = b3Hash64NonZero( (uint8_t*)hull, hull->byteCount );
++	hull->hash = b3HashOfHull( hull );
+ 
+ 	return hull;
+ }
+@@ -2431,8 +2426,7 @@
+ 		return NULL;
+ 	}
+ 
+-	b3HullData* hull = b3Alloc( original->byteCount );
+-	memcpy( hull, original, original->byteCount );
++	b3HullData* hull = b3CloneHull( original );
+ 
+ 	b3Vec3 safeScale = b3SafeScale( scale );
+ 
+@@ -2597,7 +2591,7 @@
+ 
+ 	// Must ensure the hash is 0 so it doesn't contribute to itself.
+ 	hull->hash = 0;
+-	hull->hash = b3Hash64NonZero( (uint8_t*)hull, hull->byteCount );
++	hull->hash = b3HashOfHull( hull );
+ 
+ 	B3_VALIDATE( b3IsValidHull( hull ) );
+ 
+@@ -2825,153 +2819,7 @@
+ 
+ // Constant template box (vertex/edge/face/topology). b3MakeTransformedBoxHull copies and
+ // fills in the runtime-dependent fields (boxPoints, boxPlanes, aabb, mass properties, hash).
+-static const b3BoxHull s_boxHull = {
+-	.base =
+-		{
+-			.version = B3_HULL_VERSION,
+-			.byteCount = sizeof( b3BoxHull ),
+-			.hash = 0,
+-			.vertexCount = 8,
+-			.edgeCount = 24,
+-			.faceCount = 6,
+-			.vertexOffset = offsetof( b3BoxHull, boxVertices ),
+-			.pointOffset = offsetof( b3BoxHull, boxPoints ),
+-			.edgeOffset = offsetof( b3BoxHull, boxEdges ),
+-			.planeOffset = offsetof( b3BoxHull, boxPlanes ),
+-			.faceOffset = offsetof( b3BoxHull, boxFaces ),
+-			.soaVertexOffset = offsetof( b3BoxHull, vx ),
+-			.soaNormalOffset = offsetof( b3BoxHull, nx ),
+-			.edgeCosineOffset = offsetof( b3BoxHull, edgeCosines ),
+-		},
+-	.boxVertices =
+-		{
+-			[0] = { .edge = 8 },
+-			[1] = { .edge = 1 },
+-			[2] = { .edge = 0 },
+-			[3] = { .edge = 9 },
+-			[4] = { .edge = 13 },
+-			[5] = { .edge = 3 },
+-			[6] = { .edge = 5 },
+-			[7] = { .edge = 11 },
+-		},
+-	.boxEdges =
+-		{
+-			[0] = { 2, 1, 2, 0 },	 [1] = { 17, 0, 1, 5 },	  [2] = { 4, 3, 1, 0 },	   [3] = { 20, 2, 5, 3 },
+-			[4] = { 6, 5, 5, 0 },	 [5] = { 23, 4, 6, 4 },	  [6] = { 0, 7, 6, 0 },	   [7] = { 18, 6, 2, 2 },
+-			[8] = { 10, 9, 0, 1 },	 [9] = { 21, 8, 3, 5 },	  [10] = { 12, 11, 3, 1 }, [11] = { 16, 10, 7, 2 },
+-			[12] = { 14, 13, 7, 1 }, [13] = { 19, 12, 4, 4 }, [14] = { 8, 15, 4, 1 },  [15] = { 22, 14, 0, 3 },
+-			[16] = { 7, 17, 3, 2 },	 [17] = { 9, 16, 2, 5 },  [18] = { 11, 19, 6, 2 }, [19] = { 5, 18, 7, 4 },
+-			[20] = { 15, 21, 1, 3 }, [21] = { 1, 20, 0, 5 },  [22] = { 3, 23, 4, 3 },  [23] = { 13, 22, 5, 4 },
+-		},
+-	.boxFaces =
+-		{
+-			[0] = { .edge = 0 },
+-			[1] = { .edge = 8 },
+-			[2] = { .edge = 16 },
+-			[3] = { .edge = 20 },
+-			[4] = { .edge = 19 },
+-			[5] = { .edge = 21 },
+-		},
+-};
+-
+-b3BoxHull b3MakeTransformedBoxHull( float hx, float hy, float hz, b3Transform transform )
+-{
+-	B3_ASSERT( b3IsValidTransform( transform ) );
+-
+-	b3BoxHull boxHull = s_boxHull;
+-
+-	float minH = 0.2f * B3_LINEAR_SLOP;
+-	b3Vec3 h = b3Max( (b3Vec3){ minH, minH, minH }, (b3Vec3){ hx, hy, hz } );
+-
+-	boxHull.base.aabb = b3AABB_Transform( transform, (b3AABB){ b3Neg( h ), h } );
+-	boxHull.base.surfaceArea = 8.0f * ( h.x * h.y + h.x * h.z + h.y * h.z );
+-	boxHull.base.volume = 8.0f * h.x * h.y * h.z;
+-	boxHull.base.innerRadius = b3MinFloat( h.x, b3MinFloat( h.y, h.z ) );
+-	boxHull.base.center = transform.p;
+-
+-	b3Matrix3 boxInertia = b3BoxInertia( boxHull.base.volume, b3Neg( h ), h );
+-	boxHull.base.centralInertia = b3RotateInertia( transform.q, boxInertia );
+-
+-	b3Vec3 lower = b3Neg( h );
+-	b3Vec3 upper = h;
+-
+-	boxHull.boxPlanes[0] = b3TransformPlane( transform, b3MakePlaneFromNormalAndPoint( b3Neg( b3Vec3_axisX ), lower ) );
+-	boxHull.boxPlanes[1] = b3TransformPlane( transform, b3MakePlaneFromNormalAndPoint( b3Vec3_axisX, upper ) );
+-	boxHull.boxPlanes[2] = b3TransformPlane( transform, b3MakePlaneFromNormalAndPoint( b3Neg( b3Vec3_axisY ), lower ) );
+-	boxHull.boxPlanes[3] = b3TransformPlane( transform, b3MakePlaneFromNormalAndPoint( b3Vec3_axisY, upper ) );
+-	boxHull.boxPlanes[4] = b3TransformPlane( transform, b3MakePlaneFromNormalAndPoint( b3Neg( b3Vec3_axisZ ), lower ) );
+-	boxHull.boxPlanes[5] = b3TransformPlane( transform, b3MakePlaneFromNormalAndPoint( b3Vec3_axisZ, upper ) );
+-
+-	boxHull.boxPoints[0] = b3TransformPoint( transform, (b3Vec3){ h.x, h.y, h.z } );
+-	boxHull.boxPoints[1] = b3TransformPoint( transform, (b3Vec3){ -h.x, h.y, h.z } );
+-	boxHull.boxPoints[2] = b3TransformPoint( transform, (b3Vec3){ -h.x, -h.y, h.z } );
+-	boxHull.boxPoints[3] = b3TransformPoint( transform, (b3Vec3){ h.x, -h.y, h.z } );
+-	boxHull.boxPoints[4] = b3TransformPoint( transform, (b3Vec3){ h.x, h.y, -h.z } );
+-	boxHull.boxPoints[5] = b3TransformPoint( transform, (b3Vec3){ -h.x, h.y, -h.z } );
+-	boxHull.boxPoints[6] = b3TransformPoint( transform, (b3Vec3){ -h.x, -h.y, -h.z } );
+-	boxHull.boxPoints[7] = b3TransformPoint( transform, (b3Vec3){ h.x, -h.y, -h.z } );
+-
+-	// SOA
+-	boxHull.vx[0] = boxHull.boxPoints[0].x;
+-	boxHull.vx[1] = boxHull.boxPoints[1].x;
+-	boxHull.vx[2] = boxHull.boxPoints[2].x;
+-	boxHull.vx[3] = boxHull.boxPoints[3].x;
+-	boxHull.vx[4] = boxHull.boxPoints[4].x;
+-	boxHull.vx[5] = boxHull.boxPoints[5].x;
+-	boxHull.vx[6] = boxHull.boxPoints[6].x;
+-	boxHull.vx[7] = boxHull.boxPoints[7].x;
+-
+-	boxHull.vy[0] = boxHull.boxPoints[0].y;
+-	boxHull.vy[1] = boxHull.boxPoints[1].y;
+-	boxHull.vy[2] = boxHull.boxPoints[2].y;
+-	boxHull.vy[3] = boxHull.boxPoints[3].y;
+-	boxHull.vy[4] = boxHull.boxPoints[4].y;
+-	boxHull.vy[5] = boxHull.boxPoints[5].y;
+-	boxHull.vy[6] = boxHull.boxPoints[6].y;
+-	boxHull.vy[7] = boxHull.boxPoints[7].y;
+-
+-	boxHull.vz[0] = boxHull.boxPoints[0].z;
+-	boxHull.vz[1] = boxHull.boxPoints[1].z;
+-	boxHull.vz[2] = boxHull.boxPoints[2].z;
+-	boxHull.vz[3] = boxHull.boxPoints[3].z;
+-	boxHull.vz[4] = boxHull.boxPoints[4].z;
+-	boxHull.vz[5] = boxHull.boxPoints[5].z;
+-	boxHull.vz[6] = boxHull.boxPoints[6].z;
+-	boxHull.vz[7] = boxHull.boxPoints[7].z;
+-
+-	boxHull.nx[0] = boxHull.boxPlanes[0].normal.x;
+-	boxHull.nx[1] = boxHull.boxPlanes[1].normal.x;
+-	boxHull.nx[2] = boxHull.boxPlanes[2].normal.x;
+-	boxHull.nx[3] = boxHull.boxPlanes[3].normal.x;
+-	boxHull.nx[4] = boxHull.boxPlanes[4].normal.x;
+-	boxHull.nx[5] = boxHull.boxPlanes[5].normal.x;
+-	boxHull.nx[6] = 0.0f;
+-	boxHull.nx[7] = 0.0f;
+-
+-	boxHull.ny[0] = boxHull.boxPlanes[0].normal.y;
+-	boxHull.ny[1] = boxHull.boxPlanes[1].normal.y;
+-	boxHull.ny[2] = boxHull.boxPlanes[2].normal.y;
+-	boxHull.ny[3] = boxHull.boxPlanes[3].normal.y;
+-	boxHull.ny[4] = boxHull.boxPlanes[4].normal.y;
+-	boxHull.ny[5] = boxHull.boxPlanes[5].normal.y;
+-	boxHull.ny[6] = 0.0f;
+-	boxHull.ny[7] = 0.0f;
+-
+-	boxHull.nz[0] = boxHull.boxPlanes[0].normal.z;
+-	boxHull.nz[1] = boxHull.boxPlanes[1].normal.z;
+-	boxHull.nz[2] = boxHull.boxPlanes[2].normal.z;
+-	boxHull.nz[3] = boxHull.boxPlanes[3].normal.z;
+-	boxHull.nz[4] = boxHull.boxPlanes[4].normal.z;
+-	boxHull.nz[5] = boxHull.boxPlanes[5].normal.z;
+-	boxHull.nz[6] = 0.0f;
+-	boxHull.nz[7] = 0.0f;
+-
+-	// Must ensure the hash is 0 so it doesn't contribute to itself.
+-	boxHull.base.hash = 0;
+-	boxHull.base.hash = b3Hash64NonZero( (uint8_t*)&boxHull.base, boxHull.base.byteCount );
+-
+-	return boxHull;
+-}
++b3BoxHull b3MakeTransformedBoxHull( float hx, float hy, float hz, b3Transform transform );
+ 
+ b3BoxHull b3MakeCubeHull( float halfWidth )
+ {
+@@ -3181,6 +3029,9 @@
+ 	return count2;
+ }
+ 
++void b3SortPoints2D( b3Point2D* pts, int count );
++void b3SortPoints2DByIndex( b3Point2D* pts, int count );
++
+ // Andrew's monotone chain convex hull algorithm
+ // hull must have space for 2 * count1 points
+ int b3Hull2D( b3Point2D* pts, int count, b3Point2D* hull, int flags )
+@@ -3190,20 +3041,7 @@
+ 		return 0;
+ 	}
+ 
+-#define LESS( i, j ) b3IsPoint2DLess( pts + (int)( i ), pts + (int)( j ) )
+-#define SWAP( i, j )                                                                                                   \
+-	do                                                                                                                 \
+-	{                                                                                                                  \
+-		b3Point2D swapPoint = pts[(int)( i )];                                                                         \
+-		pts[(int)( i )] = pts[(int)( j )];                                                                             \
+-		pts[(int)( j )] = swapPoint;                                                                                   \
+-	}                                                                                                                  \
+-	while ( 0 )
+-
+-	QSORT( count, LESS, SWAP );
+-
+-#undef LESS
+-#undef SWAP
++	b3SortPoints2D( pts, count );
+ 
+ 	int count1;
+ 	if ( flags & b3_hull2DExactMerge )
+@@ -3285,20 +3123,7 @@
+ 
+ 	if ( flags & b3_hull2DIndexOrder )
+ 	{
+-#define LESS( i, j ) ( hull[(int)( i )].originalIndex < hull[(int)( j )].originalIndex )
+-#define SWAP( i, j )                                                                                                   \
+-	do                                                                                                                 \
+-	{                                                                                                                  \
+-		b3Point2D swapPoint = hull[(int)( i )];                                                                        \
+-		hull[(int)( i )] = hull[(int)( j )];                                                                           \
+-		hull[(int)( j )] = swapPoint;                                                                                  \
+-	}                                                                                                                  \
+-	while ( 0 )
+-
+-		QSORT( count2, LESS, SWAP );
+-
+-#undef LESS
+-#undef SWAP
++		b3SortPoints2DByIndex( hull, count2 );
+ 	}
+ 
+ 	return count2;
+--- c/src/mesh.c
++++ c/src/mesh.c
+@@ -155,9 +155,9 @@
+ 		return 0;
+ 	}
+ 
+-	const b3MeshNode* leftChild = b3GetLeftChild( node );
++	int leftChild = b3GetLeftChild( node );
+ 	int leftHeight = b3GetNodeHeight( leftChild );
+-	const b3MeshNode* rightChild = b3GetRightChild( node );
++	int rightChild = b3GetRightChild( node );
+ 	int rightHeight = b3GetNodeHeight( rightChild );
+ 
+ 	return 1 + b3MaxInt( leftHeight, rightHeight );
+@@ -522,7 +522,8 @@
+ 	// Create spatial hash and find duplicates
+ 	b3SpatialHash spatialHash;
+ 	b3CreateSpatialHash( &spatialHash, data->srcVertices, vertexCount, stride, tolerance );
+-	b3Array( int ) vertexMapping = { 0 };
++	b3Array( int ) vertexMapping;
++	b3Array_CreateN( vertexMapping, 0 );
+ 	b3Array_Resize( vertexMapping, vertexCount );
+ 
+ 	for ( int i = 0; i < vertexCount; ++i )
+@@ -2181,7 +2182,8 @@
+ 	// Create vertices
+ 	int vertexCount = ( xCount + 1 ) * ( zCount + 1 );
+ 
+-	b3Array( b3Vec3 ) vertices = { 0 };
++	b3Array( b3Vec3 ) vertices;
++	b3Array_CreateN( vertices, 0 );
+ 	b3Array_Resize( vertices, vertexCount );
+ 	int index = 0;
+ 
+@@ -2205,10 +2207,12 @@
+ 	// Triangles
+ 	int triangleCount = 2 * xCount * zCount;
+ 
+-	b3Array( int ) indices = { 0 };
++	b3Array( int ) indices;
++	b3Array_CreateN( indices, 0 );
+ 	b3Array_Resize( indices, 3 * triangleCount );
+ 
+-	b3Array( uint8_t ) materialIndices = { 0 };
++	b3Array( uint8_t ) materialIndices;
++	b3Array_CreateN( materialIndices, 0 );
+ 	b3Array_Resize( materialIndices, triangleCount );
+ 
+ 	int materialIndex = 0;
+@@ -2271,7 +2275,8 @@
+ 	// Create vertices
+ 	int vertexCount = ( xCount + 1 ) * ( zCount + 1 );
+ 
+-	b3Array( b3Vec3 ) vertices = { 0 };
++	b3Array( b3Vec3 ) vertices;
++	b3Array_CreateN( vertices, 0 );
+ 	b3Array_Resize( vertices, vertexCount );
+ 	int index = 0;
+ 
+@@ -2306,7 +2311,8 @@
+ 	// Triangles
+ 	int triangleCount = 2 * xCount * zCount;
+ 
+-	b3Array( int ) indices = { 0 };
++	b3Array( int ) indices;
++	b3Array_CreateN( indices, 0 );
+ 	b3Array_Resize( indices, 3 * triangleCount );
+ 
+ 	index = 0;
+@@ -2356,7 +2362,8 @@
+ b3MeshData* b3CreateTorusMesh( int radialResolution, int tubularResolution, float radius, float thickness )
+ {
+ 	// Create vertices
+-	b3Array( b3Vec3 ) vertices = { 0 };
++	b3Array( b3Vec3 ) vertices;
++	b3Array_CreateN( vertices, 0 );
+ 
+ 	for ( int radialIndex = 0; radialIndex < radialResolution; radialIndex++ )
+ 	{
+@@ -2375,7 +2382,8 @@
+ 	}
+ 
+ 	// Triangles
+-	b3Array( int ) indices = { 0 };
++	b3Array( int ) indices;
++	b3Array_CreateN( indices, 0 );
+ 	for ( int radialIndex1 = 0; radialIndex1 < radialResolution; radialIndex1++ )
+ 	{
+ 		int radialIndex2 = ( radialIndex1 + 1 ) % radialResolution;
+@@ -2831,22 +2839,23 @@
+ 	input.useRadii = true;
+ 
+ 	int count = 0;
+-	const b3MeshNode* stack[B3_MESH_STACK_SIZE];
+-	const b3MeshNode* node = b3GetRoot( shape->data );
++	int stack[B3_MESH_STACK_SIZE];
++	int node = 0;
++	const b3MeshNode* nodes = b3GetMeshNodes( shape->data );
+ 	const b3MeshTriangle* triangles = b3GetMeshTriangles( shape->data );
+ 	const b3Vec3* vertices = b3GetMeshVertices( shape->data );
+ 
+ 	while ( true )
+ 	{
+ 		// Test node overlap in unscaled space
+-		b3V32 nodeMin = b3LoadV( &node->lowerBound.x );
+-		b3V32 nodeMax = b3LoadV( &node->upperBound.x );
++		b3V32 nodeMin = b3LoadV( &nodes[node].lowerBound.x );
++		b3V32 nodeMax = b3LoadV( &nodes[node].upperBound.x );
+ 		if ( b3TestBoundsOverlap( nodeMin, nodeMax, invScaledBoundsMin, invScaledBoundsMax ) )
+ 		{
+-			if ( b3IsLeaf( node ) )
++			if ( nodes[node].data.asLeaf.type == B3_LEAF_NODE )
+ 			{
+-				int triangleCount = node->data.asLeaf.triangleCount;
+-				int triangleOffset = node->triangleOffset;
++				int triangleCount = nodes[node].data.asLeaf.triangleCount;
++				int triangleOffset = nodes[node].triangleOffset;
+ 
+ 				for ( int index = 0; index < triangleCount; ++index )
+ 				{
+@@ -2887,8 +2896,8 @@
+ 			{
+ 				// Recurse
+ 				B3_ASSERT( count <= B3_MESH_STACK_SIZE - 1 );
+-				stack[count++] = b3GetRightChild( node );
+-				node = b3GetLeftChild( node );
++				stack[count++] = node + nodes[node].data.asNode.childOffset;
++				node = node + 1;
+ 
+ 				continue;
+ 			}
+@@ -2938,8 +2947,9 @@
+ 	b3V32 invScaledRayMax = b3MaxV( invScaledRayStart, invScaledRayEnd );
+ 
+ 	int count = 0;
+-	const b3MeshNode* stack[B3_MESH_STACK_SIZE];
+-	const b3MeshNode* node = b3GetRoot( data );
++	int stack[B3_MESH_STACK_SIZE];
++	int node = 0;
++	const b3MeshNode* nodes = b3GetMeshNodes( data );
+ 	const b3MeshTriangle* triangles = b3GetMeshTriangles( data );
+ 	const b3Vec3* vertices = b3GetMeshVertices( data );
+ 	const uint8_t* materialIndices = b3GetMeshMaterialIndices( data );
+@@ -2947,16 +2957,16 @@
+ 	while ( true )
+ 	{
+ 		// Test node/ray overlap using SAT
+-		b3V32 nodeMin = b3LoadV( &node->lowerBound.x );
+-		b3V32 nodeMax = b3LoadV( &node->upperBound.x );
++		b3V32 nodeMin = b3LoadV( &nodes[node].lowerBound.x );
++		b3V32 nodeMax = b3LoadV( &nodes[node].upperBound.x );
+ 		if ( b3TestBoundsOverlap( nodeMin, nodeMax, invScaledRayMin, invScaledRayMax ) &&
+ 			 b3TestBoundsRayOverlap( nodeMin, nodeMax, invScaledRayStart, invScaledRayDelta ) )
+ 		{
+ 			// SAT: The node and ray overlap - process leaf node or recurse
+-			if ( b3IsLeaf( node ) )
++			if ( nodes[node].data.asLeaf.type == B3_LEAF_NODE )
+ 			{
+-				int triangleCount = node->data.asLeaf.triangleCount;
+-				int triangleOffset = node->triangleOffset;
++				int triangleCount = nodes[node].data.asLeaf.triangleCount;
++				int triangleOffset = nodes[node].triangleOffset;
+ 
+ 				for ( int index = 0; index < triangleCount; ++index )
+ 				{
+@@ -3009,18 +3019,18 @@
+ 			else
+ 			{
+ 				// Determine traversal order (front -> back) and recurse
+-				int axis = node->data.asNode.axis;
++				int axis = nodes[node].data.asNode.axis;
+ 				if ( b3GetV( invScaledRayDelta, axis ) > 0.0f )
+ 				{
+ 					B3_ASSERT( count <= B3_MESH_STACK_SIZE - 1 );
+-					stack[count++] = b3GetRightChild( node );
+-					node = b3GetLeftChild( node );
++					stack[count++] = node + nodes[node].data.asNode.childOffset;
++					node = node + 1;
+ 				}
+ 				else
+ 				{
+ 					B3_ASSERT( count <= B3_MESH_STACK_SIZE - 1 );
+-					stack[count++] = b3GetLeftChild( node );
+-					node = b3GetRightChild( node );
++					stack[count++] = node + 1;
++					node = node + nodes[node].data.asNode.childOffset;
+ 				}
+ 
+ 				continue;
+@@ -3073,8 +3083,9 @@
+ 	b3V32 invScaledShapeExtent = b3MulV( absInvScale, shapeExtent );
+ 
+ 	int count = 0;
+-	const b3MeshNode* stack[B3_MESH_STACK_SIZE];
+-	const b3MeshNode* node = b3GetRoot( data );
++	int stack[B3_MESH_STACK_SIZE];
++	int node = 0;
++	const b3MeshNode* nodes = b3GetMeshNodes( data );
+ 	const b3MeshTriangle* triangles = b3GetMeshTriangles( data );
+ 	const b3Vec3* vertices = b3GetMeshVertices( data );
+ 	const uint8_t* materialIndices = b3GetMeshMaterialIndices( data );
+@@ -3082,17 +3093,17 @@
+ 	while ( true )
+ 	{
+ 		// Test node/ray overlap using SAT in unscaled space
+-		b3V32 nodeMin = b3SubV( b3LoadV( &node->lowerBound.x ), invScaledShapeExtent );
+-		b3V32 nodeMax = b3AddV( b3LoadV( &node->upperBound.x ), invScaledShapeExtent );
++		b3V32 nodeMin = b3SubV( b3LoadV( &nodes[node].lowerBound.x ), invScaledShapeExtent );
++		b3V32 nodeMax = b3AddV( b3LoadV( &nodes[node].upperBound.x ), invScaledShapeExtent );
+ 
+ 		if ( b3TestBoundsOverlap( nodeMin, nodeMax, invScaledRayMin, invScaledRayMax ) &&
+ 			 b3TestBoundsRayOverlap( nodeMin, nodeMax, invScaledRayStart, invScaledRayDelta ) )
+ 		{
+ 			// SAT: The node and ray overlap - process leaf node or recurse
+-			if ( b3IsLeaf( node ) )
++			if ( nodes[node].data.asLeaf.type == B3_LEAF_NODE )
+ 			{
+-				int triangleCount = node->data.asLeaf.triangleCount;
+-				int triangleOffset = node->triangleOffset;
++				int triangleCount = nodes[node].data.asLeaf.triangleCount;
++				int triangleOffset = nodes[node].triangleOffset;
+ 
+ 				for ( int index = 0; index < triangleCount; ++index )
+ 				{
+@@ -3176,18 +3187,18 @@
+ 			else
+ 			{
+ 				// Determine traversal order (front -> back) and recurse
+-				int axis = node->data.asNode.axis;
++				int axis = nodes[node].data.asNode.axis;
+ 				if ( b3GetV( invScaledRayDelta, axis ) > 0.0f )
+ 				{
+ 					B3_ASSERT( count <= B3_MESH_STACK_SIZE - 1 );
+-					stack[count++] = b3GetRightChild( node );
+-					node = b3GetLeftChild( node );
++					stack[count++] = node + nodes[node].data.asNode.childOffset;
++					node = node + 1;
+ 				}
+ 				else
+ 				{
+ 					B3_ASSERT( count <= B3_MESH_STACK_SIZE - 1 );
+-					stack[count++] = b3GetLeftChild( node );
+-					node = b3GetRightChild( node );
++					stack[count++] = node + 1;
++					node = node + nodes[node].data.asNode.childOffset;
+ 				}
+ 
+ 				continue;
+@@ -3238,8 +3249,9 @@
+ 	b3V32 invScaledBoundsExtent = b3SubV( invScaledBoundsMax, invScaledBoundsCenter );
+ 
+ 	int count = 0;
+-	const b3MeshNode* stack[B3_MESH_STACK_SIZE];
+-	const b3MeshNode* node = b3GetRoot( shape->data );
++	int stack[B3_MESH_STACK_SIZE];
++	int node = 0;
++	const b3MeshNode* nodes = b3GetMeshNodes( shape->data );
+ 	const b3MeshTriangle* triangles = b3GetMeshTriangles( shape->data );
+ 	const b3Vec3* vertices = b3GetMeshVertices( shape->data );
+ 	const uint8_t* materialIndices = b3GetMeshMaterialIndices( shape->data );
+@@ -3248,14 +3260,14 @@
+ 	while ( planeCount < capacity )
+ 	{
+ 		// Test node overlap in unscaled space
+-		b3V32 nodeMin = b3LoadV( &node->lowerBound.x );
+-		b3V32 nodeMax = b3LoadV( &node->upperBound.x );
++		b3V32 nodeMin = b3LoadV( &nodes[node].lowerBound.x );
++		b3V32 nodeMax = b3LoadV( &nodes[node].upperBound.x );
+ 		if ( b3TestBoundsOverlap( nodeMin, nodeMax, invScaledBoundsMin, invScaledBoundsMax ) )
+ 		{
+-			if ( b3IsLeaf( node ) )
++			if ( nodes[node].data.asLeaf.type == B3_LEAF_NODE )
+ 			{
+-				int triangleCount = node->data.asLeaf.triangleCount;
+-				int triangleOffset = node->triangleOffset;
++				int triangleCount = nodes[node].data.asLeaf.triangleCount;
++				int triangleOffset = nodes[node].triangleOffset;
+ 
+ 				for ( int index = 0; index < triangleCount; ++index )
+ 				{
+@@ -3322,8 +3334,8 @@
+ 			{
+ 				// Recurse
+ 				B3_ASSERT( count <= B3_MESH_STACK_SIZE - 1 );
+-				stack[count++] = b3GetRightChild( node );
+-				node = b3GetLeftChild( node );
++				stack[count++] = node + nodes[node].data.asNode.childOffset;
++				node = node + 1;
+ 
+ 				continue;
+ 			}
+@@ -3357,13 +3369,14 @@
+ 	const b3MeshData* data = mesh->data;
+ 
+ 	int count = 0;
+-	const b3MeshNode* stack[B3_MESH_STACK_SIZE];
+-	const b3MeshNode* node = b3GetRoot( data );
++	int stack[B3_MESH_STACK_SIZE];
++	int node = 0;
++	const b3MeshNode* nodes = b3GetMeshNodes( data );
+ 	const b3MeshTriangle* triangles = b3GetMeshTriangles( data );
+ 	const b3Vec3* vertices = b3GetMeshVertices( data );
+ 
+ 	// Test node overlap in unscaled space
+-	if ( b3TestBoundsOverlap( b3LoadV( &node->lowerBound.x ), b3LoadV( &node->upperBound.x ), invScaledBoundsMin,
++	if ( b3TestBoundsOverlap( b3LoadV( &nodes[node].lowerBound.x ), b3LoadV( &nodes[node].upperBound.x ), invScaledBoundsMin,
+ 							  invScaledBoundsMax ) == false )
+ 	{
+ 		return;
+@@ -3371,10 +3384,10 @@
+ 
+ 	while ( true )
+ 	{
+-		if ( b3IsLeaf( node ) )
++		if ( nodes[node].data.asLeaf.type == B3_LEAF_NODE )
+ 		{
+-			int triangleCount = node->data.asLeaf.triangleCount;
+-			int triangleOffset = node->triangleOffset;
++			int triangleCount = nodes[node].data.asLeaf.triangleCount;
++			int triangleOffset = nodes[node].triangleOffset;
+ 
+ 			for ( int index = 0; index < triangleCount; ++index )
+ 			{
+@@ -3415,14 +3428,14 @@
+ 		}
+ 		else
+ 		{
+-			const b3MeshNode* leftChild = b3GetLeftChild( node );
+-			const b3MeshNode* rightChild = b3GetRightChild( node );
++			int leftChild = node + 1;
++			int rightChild = node + nodes[node].data.asNode.childOffset;
+ 
+ 			bool overlapLeft =
+-				b3TestBoundsOverlap( b3LoadV( &leftChild->lowerBound.x ), b3LoadV( &leftChild->upperBound.x ),
++				b3TestBoundsOverlap( b3LoadV( &nodes[leftChild].lowerBound.x ), b3LoadV( &nodes[leftChild].upperBound.x ),
+ 									 invScaledBoundsMin, invScaledBoundsMax );
+ 			bool overlapRight =
+-				b3TestBoundsOverlap( b3LoadV( &rightChild->lowerBound.x ), b3LoadV( &rightChild->upperBound.x ),
++				b3TestBoundsOverlap( b3LoadV( &nodes[rightChild].lowerBound.x ), b3LoadV( &nodes[rightChild].upperBound.x ),
+ 									 invScaledBoundsMin, invScaledBoundsMax );
+ 
+ 			if ( overlapLeft )

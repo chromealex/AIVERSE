@@ -1,0 +1,2 @@
+fn dynamic_tree_destroy(tree: types.DynamicTree) { types.set_dynamic_tree(tree, types.new_dynamic_tree()) }
+

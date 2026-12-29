@@ -1,0 +1,903 @@
+// Bits by number
+struct BitSet {
+	bits: [u64]
+	block_count: int
+}
+
+fn new_bit_set() -> BitSet { return BitSet { bits: [], block_count: 0 } }
+
+// Pairs of shapes by key
+struct HashSet {
+	items: [SetItem]
+	capacity: int
+	count: int
+}
+
+fn new_hash_set() -> HashSet { return HashSet { items: [], capacity: 0, count: 0 } }
+
+// Names of bodies, shapes and joints. Id 0 is no name.
+struct NameCache {
+	// In the order they came
+	ids: [int]
+	names: {int: str}
+}
+
+fn new_name_cache() -> NameCache {
+	let names: {int: str} = {}
+	return NameCache { ids: [], names }
+}
+
+// Largest counts so far, or counts to make room for
+value struct Capacity {
+	static_shape_count: int
+	dynamic_shape_count: int
+	static_body_count: int
+	dynamic_body_count: int
+	contact_count: int
+}
+
+fn new_capacity() -> Capacity { return Capacity { static_shape_count: 0, dynamic_shape_count: 0, static_body_count: 0, dynamic_body_count: 0, contact_count: 0 } }
+
+struct WorldDef {
+	// Gravity vector. There is no up direction.
+	gravity: vec3
+	// Restitution speed threshold, usually in m/s
+	restitution_threshold: f32
+	// Number of passes for restitution
+	restitution_iterations: int
+	enable_restitution_propagation: bool
+	// Speed of a hit that makes a hit event
+	hit_event_threshold: f32
+	contact_hertz: f32
+	contact_damping_ratio: f32
+	// Speed that contacts push bodies apart with
+	contact_speed: f32
+	maximum_linear_speed: f32
+	isotropic_inertia_tolerance: f32
+	// How to mix friction and restitution
+	friction_callback: fn(f32, u64, f32, u64) -> f32
+	restitution_callback: fn(f32, u64, f32, u64) -> f32
+	create_debug_shape: fn(DebugShape) -> u64
+	destroy_debug_shape: fn(u64)
+	enable_sleep: bool
+	enable_continuous: bool
+	worker_count: int
+	user_data: u64
+	// Your number of this world. It is world0 in the ids of its bodies, shapes, joints and contacts.
+	world_id: int
+	capacity: Capacity
+}
+
+// The points, edges and faces of a convex hull
+struct HullData {
+	version: u64
+	hash: u64
+	aabb: AABB
+	surface_area: f32
+	volume: f32
+	inner_radius: f32
+	center: vec3
+	central_inertia: Matrix3
+	vertex_count: int
+	edge_count: int
+	face_count: int
+	vertices: [HullVertex]
+	points: [vec3]
+	edges: [HullHalfEdge]
+	planes: [Plane]
+	faces: [HullFace]
+	// x of all points filled up to four, then y, then z
+	soa_vertices: [f32]
+	soa_normals: [f32]
+	edge_cosines: [f32]
+}
+
+fn new_hull_data() -> HullData {
+	return HullData { version: 0, hash: 0, aabb: new_aabb(), surface_area: 0.0, volume: 0.0, inner_radius: 0.0, center: vec3(0.0, 0.0, 0.0), central_inertia: new_matrix3(), vertex_count: 0, edge_count: 0, face_count: 0, vertices: [], points: [], edges: [], planes: [], faces: [], soa_vertices: [], soa_normals: [], edge_cosines: [] }
+}
+
+// A node of the tree of a mesh. axis 3 is a leaf, then child_offset is its number of triangles.
+value struct MeshNode {
+	lower_bound: vec3
+	axis: int
+	child_offset: int
+	upper_bound: vec3
+	triangle_offset: int
+}
+
+fn new_mesh_node() -> MeshNode { return MeshNode { lower_bound: vec3(0.0, 0.0, 0.0), axis: 0, child_offset: 0, upper_bound: vec3(0.0, 0.0, 0.0), triangle_offset: 0 } }
+
+struct MeshData {
+	version: u64
+	hash: u64
+	bounds: AABB
+	surface_area: f32
+	tree_height: int
+	degenerate_count: int
+	node_count: int
+	vertex_count: int
+	triangle_count: int
+	material_count: int
+	nodes: [MeshNode]
+	vertices: [vec3]
+	triangles: [MeshTriangle]
+	material_indices: [u8]
+	flags: [u8]
+	// angle to the next triangle in steps of 1/127 of half a turn, three for a triangle
+	edge_angles: [i8]
+	vertex_flags: [u8]
+	// the directions around vertex i are ring_codes from ring_starts[i] to ring_starts[i+1], the last ring_cliffs[i] of them are cliffs
+	ring_starts: [int]
+	ring_cliffs: [u16]
+	ring_codes: [u16]
+}
+
+fn new_mesh_data() -> MeshData {
+	return MeshData { version: 0, hash: 0, bounds: new_aabb(), surface_area: 0.0, tree_height: 0, degenerate_count: 0, node_count: 0, vertex_count: 0, triangle_count: 0, material_count: 0, nodes: [], vertices: [], triangles: [], material_indices: [], flags: [], edge_angles: [], vertex_flags: [], ring_starts: [], ring_cliffs: [], ring_codes: [] }
+}
+
+struct MeshDef {
+	vertices: [vec3]
+	// three for a triangle
+	indices: [int]
+	// one for a triangle, or empty
+	material_indices: [u8]
+	weld_tolerance: f32
+	vertex_count: int
+	triangle_count: int
+	weld_vertices: bool
+	use_median_split: bool
+	identify_edges: bool
+	clock_wise_winding: bool
+}
+
+fn new_mesh_def() -> MeshDef { return MeshDef { vertices: [], indices: [], material_indices: [], weld_tolerance: 0.0, vertex_count: 0, triangle_count: 0, weld_vertices: false, use_median_split: false, identify_edges: false, clock_wise_winding: false } }
+
+struct HeightFieldData {
+	version: u64
+	hash: u64
+	aabb: AABB
+	min_height: f32
+	max_height: f32
+	height_scale: f32
+	scale: vec3
+	column_count: int
+	row_count: int
+	clockwise: bool
+	compressed_heights: [u16]
+	material_indices: [u8]
+	flags: [u8]
+	vertex_flags: [u8]
+}
+
+fn new_height_field_data() -> HeightFieldData {
+	return HeightFieldData { version: 0, hash: 0, aabb: new_aabb(), min_height: 0.0, max_height: 0.0, height_scale: 0.0, scale: vec3(0.0, 0.0, 0.0), column_count: 0, row_count: 0, clockwise: false, compressed_heights: [], material_indices: [], flags: [], vertex_flags: [] }
+}
+
+struct CompoundData {
+	version: u64
+	// Made when a recording or a snapshot asks for it, 0 before
+	hash: u64
+	bounds: AABB
+	tree_height: int
+	node_count: int
+	nodes: [TreeNode]
+	materials: [SurfaceMaterial]
+	material_count: int
+	capsules: [CompoundCapsule]
+	capsule_count: int
+	hulls: [CompoundHull]
+	hull_count: int
+	shared_hull_count: int
+	meshes: [CompoundMesh]
+	mesh_count: int
+	shared_mesh_count: int
+	spheres: [CompoundSphere]
+	sphere_count: int
+}
+
+fn new_compound_data() -> CompoundData {
+	return CompoundData { version: 0, hash: 0, bounds: new_aabb(), tree_height: 0, node_count: 0, nodes: [], materials: [], material_count: 0, capsules: [], capsule_count: 0, hulls: [], hull_count: 0, shared_hull_count: 0, meshes: [], mesh_count: 0, shared_mesh_count: 0, spheres: [], sphere_count: 0 }
+}
+
+// Stand for "no such geometry"
+let NO_HULL = new_hull_data()
+let NO_MESH = new_mesh_data()
+let NO_HEIGHT_FIELD = new_height_field_data()
+let NO_COMPOUND = new_compound_data()
+
+struct Shape {
+	id: int
+	body_id: int
+	prev_shape_id: int
+	next_shape_id: int
+	sensor_index: int
+	proxy_key: int
+	type: int
+	density: f32
+	explosion_scale: f32
+	aabb_margin: f32
+	aabb: AABB
+	local_centroid: vec3
+	material_count: int
+	material: SurfaceMaterial
+	// more than one material, else empty
+	materials: [SurfaceMaterial]
+	filter: Filter
+	user_data: u64
+	user_shape: u64
+	name_id: int
+	generation: u16
+	flags: int
+	// The geometry: the one that type names
+	capsule: Capsule
+	sphere: Sphere
+	hull: HullData
+	mesh: Mesh
+	height_field: HeightFieldData
+	compound: CompoundData
+}
+
+fn new_shape() -> Shape {
+	return Shape { id: 0, body_id: 0, prev_shape_id: 0, next_shape_id: 0, sensor_index: 0, proxy_key: 0, type: 0, density: 0.0, explosion_scale: 0.0, aabb_margin: 0.0, aabb: new_aabb(), local_centroid: vec3(0.0, 0.0, 0.0), material_count: 0, material: new_surface_material(), materials: [], filter: new_filter(), user_data: 0, user_shape: 0, name_id: 0, generation: 0, flags: 0, capsule: new_capsule(), sphere: new_sphere(), hull: NO_HULL, mesh: new_mesh(), height_field: NO_HEIGHT_FIELD, compound: NO_COMPOUND }
+}
+
+// What the last collision of a pair left for the next one
+struct ContactCache {
+	sat_cache: SATCache
+	simplex_cache: SimplexCache
+}
+
+fn new_contact_cache() -> ContactCache { return ContactCache { sat_cache: new_sat_cache(), simplex_cache: new_simplex_cache() } }
+fn copy_contact_cache(a: ContactCache) -> ContactCache { return ContactCache { sat_cache: copy_sat_cache(a.sat_cache), simplex_cache: copy_simplex_cache(a.simplex_cache) } }
+fn set_contact_cache(to: ContactCache, a: ContactCache) {
+	set_sat_cache(to.sat_cache, a.sat_cache)
+	set_simplex_cache(to.simplex_cache, a.simplex_cache)
+}
+
+struct ConvexContact {
+	cache: ContactCache
+}
+
+fn new_convex_contact() -> ConvexContact { return ConvexContact { cache: new_contact_cache() } }
+
+struct MeshContact {
+	triangle_cache: [TriangleCache]
+	query_bounds: AABB
+}
+
+fn new_mesh_contact() -> MeshContact { return MeshContact { triangle_cache: [], query_bounds: new_aabb() } }
+
+struct Contact {
+	set_index: int
+	color_index: int
+	local_index: int
+	edges: [ContactEdge]
+	shape_id_a: int
+	shape_id_b: int
+	child_index: int
+	island_id: int
+	island_index: int
+	contact_id: int
+	encoded_body_sim_a: int
+	encoded_body_sim_b: int
+	flags: int
+	// The first manifold_count are in use
+	manifolds: [Manifold]
+	manifold_count: int
+	cached_rotation_a: Quat
+	cached_rotation_b: Quat
+	cached_relative_pose: Transform
+	friction: f32
+	convex_contact: ConvexContact
+	mesh_contact: MeshContact
+	restitution: f32
+	rolling_resistance: f32
+	tangent_velocity: vec3
+	generation: int
+}
+
+fn new_contact() -> Contact {
+	return Contact { set_index: 0, color_index: 0, local_index: 0, edges: array(2, new_contact_edge()), shape_id_a: 0, shape_id_b: 0, child_index: 0, island_id: 0, island_index: 0, contact_id: 0, encoded_body_sim_a: 0, encoded_body_sim_b: 0, flags: 0, manifolds: [], manifold_count: 0, cached_rotation_a: new_quat(), cached_rotation_b: new_quat(), cached_relative_pose: new_transform(), friction: 0.0, convex_contact: new_convex_contact(), mesh_contact: new_mesh_contact(), restitution: 0.0, rolling_resistance: 0.0, tangent_velocity: vec3(0.0, 0.0, 0.0), generation: 0 }
+}
+
+struct JointSim {
+	joint_id: int
+	body_id_a: int
+	body_id_b: int
+	type: int
+	local_frame_a: Transform
+	local_frame_b: Transform
+	inv_mass_a: f32
+	inv_mass_b: f32
+	inv_ia: Matrix3
+	inv_ib: Matrix3
+	constraint_hertz: f32
+	constraint_damping_ratio: f32
+	constraint_softness: Softness
+	force_threshold: f32
+	torque_threshold: f32
+	fixed_rotation: bool
+	// The part of the kind that type names; the others are shared empty ones
+	distance_joint: DistanceJoint
+	motor_joint: MotorJoint
+	mover_joint: MoverJoint
+	parallel_joint: ParallelJoint
+	pogo_joint: PogoJoint
+	revolute_joint: RevoluteJoint
+	spherical_joint: SphericalJoint
+	prismatic_joint: PrismaticJoint
+	weld_joint: WeldJoint
+	wheel_joint: WheelJoint
+}
+
+let NO_DISTANCE_JOINT = new_distance_joint()
+let NO_MOTOR_JOINT = new_motor_joint()
+let NO_MOVER_JOINT = new_mover_joint()
+let NO_PARALLEL_JOINT = new_parallel_joint()
+let NO_POGO_JOINT = new_pogo_joint()
+let NO_REVOLUTE_JOINT = new_revolute_joint()
+let NO_SPHERICAL_JOINT = new_spherical_joint()
+let NO_PRISMATIC_JOINT = new_prismatic_joint()
+let NO_WELD_JOINT = new_weld_joint()
+let NO_WHEEL_JOINT = new_wheel_joint()
+
+fn new_joint_sim() -> JointSim {
+	return JointSim { joint_id: 0, body_id_a: 0, body_id_b: 0, type: 0, local_frame_a: new_transform(), local_frame_b: new_transform(), inv_mass_a: 0.0, inv_mass_b: 0.0, inv_ia: new_matrix3(), inv_ib: new_matrix3(), constraint_hertz: 0.0, constraint_damping_ratio: 0.0, constraint_softness: new_softness(), force_threshold: 0.0, torque_threshold: 0.0, fixed_rotation: false, distance_joint: NO_DISTANCE_JOINT, motor_joint: NO_MOTOR_JOINT, mover_joint: NO_MOVER_JOINT, parallel_joint: NO_PARALLEL_JOINT, pogo_joint: NO_POGO_JOINT, revolute_joint: NO_REVOLUTE_JOINT, spherical_joint: NO_SPHERICAL_JOINT, prismatic_joint: NO_PRISMATIC_JOINT, weld_joint: NO_WELD_JOINT, wheel_joint: NO_WHEEL_JOINT }
+}
+
+// Contacts and joints that share no body and can be solved side by side
+struct GraphColor {
+	body_set: BitSet
+	joint_sims: [JointSim]
+	convex_contacts: [int]
+	contacts: [ContactSpec]
+	// The rest is what the solver works on during a step, kept for the next one. Only the last color uses contact_constraints.
+	contact_constraints: [ContactConstraint]
+	wide_constraints: [ContactConstraintW4]
+	wide_mesh_constraints: [ContactConstraintW4]
+	// Numbers of contacts, those with the most manifolds first
+	mesh_order: [int]
+}
+
+fn new_graph_color() -> GraphColor { return GraphColor { body_set: new_bit_set(), joint_sims: [], convex_contacts: [], contacts: [], contact_constraints: [], wide_constraints: [], wide_mesh_constraints: [], mesh_order: [] } }
+
+// Solves one contact in each lane
+struct ContactConstraintW4 {
+	// 0 is a body that has no state
+	index_a: [int]
+	index_b: [int]
+	contacts: [Contact]
+	inv_mass_a: simd.f32x4
+	inv_mass_b: simd.f32x4
+	inv_ia: SymMatrix3W4
+	inv_ib: SymMatrix3W4
+	rolling_mass: SymMatrix3W4
+	friction: simd.f32x4
+	rolling_resistance: simd.f32x4
+	restitution: simd.f32x4
+	// The first manifold_count are in use
+	manifolds: [ContactManifoldW4]
+	manifold_count: int
+}
+
+fn new_contact_constraint_w4() -> ContactConstraintW4 {
+	let zero = simd.f32x4_splat(0.0)
+	return ContactConstraintW4 { index_a: array(4, 0), index_b: array(4, 0), contacts: map(range(0, 4), _i => NO_CONTACT), inv_mass_a: zero, inv_mass_b: zero, inv_ia: new_sym_matrix3_w4(), inv_ib: new_sym_matrix3_w4(), rolling_mass: new_sym_matrix3_w4(), friction: zero, rolling_resistance: zero, restitution: zero, manifolds: [], manifold_count: 0 }
+}
+
+// A part of the work on a color
+value struct SolverBlock {
+	start_index: int
+	count: int
+	color_index: int
+}
+
+struct SensorQueryContext {
+	world: World
+	task_context: SensorTaskContext
+	sensor: Sensor
+	sensor_shape: Shape
+	transform: Transform
+}
+
+// A tree of boxes. Two siblings lie side by side.
+struct DynamicTree {
+	version: u64
+	nodes: [TreeNode]
+	parents: [int]
+	proxies: [TreeProxy]
+	node_end: int
+	node_capacity: int
+	pair_free_list: int
+	proxy_count: int
+	proxy_capacity: int
+	proxy_free_list: int
+	swap_nodes: [TreeNode]
+	leaf_indices: [int]
+	leaf_nodes: [TreeNode]
+	leaf_boxes: [AABB]
+	leaf_centers: [vec3]
+	bin_indices: [int]
+	rebuild_capacity: int
+	dfs_ordered: bool
+}
+
+fn new_dynamic_tree() -> DynamicTree {
+	return DynamicTree { version: 0, nodes: [], parents: [], proxies: [], node_end: 0, node_capacity: 0, pair_free_list: 0, proxy_count: 0, proxy_capacity: 0, proxy_free_list: 0, swap_nodes: [], leaf_indices: [], leaf_nodes: [], leaf_boxes: [], leaf_centers: [], bin_indices: [], rebuild_capacity: 0, dfs_ordered: false }
+}
+
+struct Sensor {
+	hits: [Visitor]
+	overlaps1: [Visitor]
+	overlaps2: [Visitor]
+	shape_id: int
+}
+
+fn new_sensor() -> Sensor { return Sensor { hits: [], overlaps1: [], overlaps2: [], shape_id: 0 } }
+
+struct SensorTaskContext {
+	event_bits: BitSet
+}
+
+struct TaskContext {
+	sensor_hits: [SensorHit]
+	pair_keys: [u64]
+	contact_state_bit_set: BitSet
+	joint_state_bit_set: BitSet
+	hit_event_bit_set: BitSet
+	has_hit_events: bool
+	awake_island_bit_set: BitSet
+	split_sleep_time: f32
+	split_island_id: int
+	sat_call_count: int
+	sat_cache_hit_count: int
+	distance_iterations: int
+	push_back_iterations: int
+	root_iterations: int
+	recycled_contact_count: int
+	points: [DebugPoint]
+	point_count: int
+	lines: [DebugLine]
+	line_count: int
+	manifold_counts: [int]
+}
+
+fn new_task_context() -> TaskContext {
+	return TaskContext { sensor_hits: [], pair_keys: [], contact_state_bit_set: new_bit_set(), joint_state_bit_set: new_bit_set(), hit_event_bit_set: new_bit_set(), has_hit_events: false, awake_island_bit_set: new_bit_set(), split_sleep_time: 0.0, split_island_id: 0, sat_call_count: 0, sat_cache_hit_count: 0, distance_iterations: 0, push_back_iterations: 0, root_iterations: 0, recycled_contact_count: 0, points: [], point_count: 0, lines: [], line_count: 0, manifold_counts: array(CONTACT_MANIFOLD_COUNT_BUCKETS, 0) }
+}
+
+value struct DebugPoint {
+	p: vec3
+	label: int
+	value_: f32
+	color: int
+}
+
+value struct DebugLine {
+	p1: vec3
+	p2: vec3
+	label: int
+	color: int
+}
+
+struct StepContext {
+	world: World
+	// Poses of bodies after each substep, for bodies that have a row here
+	traces: [[Transform]]
+	curves: [[CurveSample]]
+	trace_index: int
+	trace_count: int
+	dt: f32
+	inv_dt: f32
+	h: f32
+	inv_h: f32
+	sub_step_count: int
+	contact_softness: Softness
+	static_softness: Softness
+	max_linear_velocity: f32
+	states: [BodyState]
+	sims: [BodySim]
+	active_colors: [int]
+	bullet_bodies: [int]
+	any_restitution: bool
+	awake_contact_indices: [int]
+	enable_warm_starting: bool
+}
+
+struct DebugShape {
+	shape_id: ShapeId
+	type: int
+	capsule: Capsule
+	compound: CompoundData
+	height_field: HeightFieldData
+	hull: HullData
+	mesh: Mesh
+	sphere: Sphere
+}
+
+struct DebugDraw {
+	draw_shape_fcn: fn(u64, Transform, int)
+	draw_segment_fcn: fn(vec3, vec3, int)
+	draw_transform_fcn: fn(Transform)
+	draw_point_fcn: fn(vec3, f32, int)
+	draw_sphere_fcn: fn(vec3, f32, int, f32)
+	draw_capsule_fcn: fn(vec3, vec3, f32, int, f32)
+	draw_bounds_fcn: fn(AABB, int)
+	draw_box_fcn: fn(vec3, Transform, int)
+	draw_string_fcn: fn(vec3, str, int)
+	drawing_bounds: AABB
+	force_scale: f32
+	joint_scale: f32
+	draw_shapes: bool
+	draw_joints: bool
+	draw_joint_extras: bool
+	draw_bounds: bool
+	draw_mass: bool
+	draw_sleep: bool
+	draw_body_names: bool
+	draw_contacts: bool
+	draw_anchor_a: bool
+	draw_graph_colors: bool
+	draw_contact_features: bool
+	draw_contact_normals: bool
+	draw_contact_forces: bool
+	draw_islands: bool
+}
+
+struct World {
+	broad_phase: BroadPhase
+	constraint_graph: ConstraintGraph
+	body_id_pool: IdPool
+	bodies: [Body]
+	solver_set_id_pool: IdPool
+	solver_sets: [SolverSet]
+	joint_id_pool: IdPool
+	joints: [Joint]
+	contact_id_pool: IdPool
+	contacts: [Contact]
+	island_id_pool: IdPool
+	islands: [Island]
+	shape_id_pool: IdPool
+	shapes: [Shape]
+	fat_aabbs: [AABB]
+	compound_shape_count: int
+	names: NameCache
+	sensors: [Sensor]
+	task_contexts: [TaskContext]
+	sensor_task_contexts: [SensorTaskContext]
+	body_move_events: [BodyMoveEvent]
+	sensor_begin_events: [SensorBeginTouchEvent]
+	contact_begin_events: [ContactBeginTouchEvent]
+	sensor_end_events: [[SensorEndTouchEvent]]
+	contact_end_events: [[ContactEndTouchEvent]]
+	end_event_array_index: int
+	contact_hit_events: [ContactHitEvent]
+	joint_events: [JointEvent]
+	debug_body_set: BitSet
+	debug_joint_set: BitSet
+	debug_contact_set: BitSet
+	debug_island_set: BitSet
+	create_debug_shape: fn(DebugShape) -> u64
+	destroy_debug_shape: fn(u64)
+	step_index: u64
+	split_island_id: int
+	gravity: vec3
+	hit_event_threshold: f32
+	restitution_threshold: f32
+	restitution_iterations: int
+	enable_restitution_propagation: bool
+	max_linear_speed: f32
+	isotropic_inertia_tolerance: f32
+	contact_speed: f32
+	contact_hertz: f32
+	contact_damping_ratio: f32
+	contact_recycle_distance: f32
+	friction_callback: fn(f32, u64, f32, u64) -> f32
+	restitution_callback: fn(f32, u64, f32, u64) -> f32
+	generation: u16
+	profile: Profile
+	sat_call_count: int
+	sat_cache_hit_count: int
+	manifold_counts: [int]
+	max_capacity: Capacity
+	pre_solve_fcn: fn(ShapeId, ShapeId, vec3, vec3) -> bool
+	custom_filter_fcn: fn(ShapeId, ShapeId) -> bool
+	worker_count: int
+	user_data: u64
+	recording: Recording
+	inv_h: f32
+	inv_dt: f32
+	world_id: int
+	enable_sleep: bool
+	locked: bool
+	enable_warm_starting: bool
+	enable_continuous: bool
+	enable_speculative: bool
+	in_use: bool
+}
+
+
+fn new_mesh() -> Mesh { return Mesh { data: NO_MESH, scale: vec3(1.0, 1.0, 1.0) } }
+
+// What a world writes down of all that is done to it. Off unless asked for.
+struct Recording {
+	on: bool
+	// The world as it was at the start
+	start: [u8]
+	// One item for each thing done since
+	steps: [[u8]]
+	geometry: GeometryStore
+	// Around all that moved
+	bounds: AABB
+	have_bounds: bool
+	// All of it, made when the recording stops
+	data: [u8]
+}
+
+fn new_recording() -> Recording { return Recording { on: false, start: [], steps: [], geometry: new_geometry_store(), bounds: new_aabb(), have_bounds: false, data: [] } }
+
+// A geometry that shapes share
+enum Solid { SolidHull(HullData), SolidMesh(MeshData), SolidField(HeightFieldData), SolidCompound(CompoundData) }
+
+// Every shared geometry once, by number
+struct GeometryStore {
+	solids: [Solid]
+	// The numbers by hash
+	places: {u64: [int]}
+}
+
+fn new_geometry_store() -> GeometryStore {
+	let places: {u64: [int]} = {}
+	return GeometryStore { solids: [], places }
+}
+
+// Stands for "no contact"
+fn no_contact() -> Contact {
+	let c = new_contact()
+	c.contact_id = -1
+	return c
+}
+let NO_CONTACT = no_contact()
+
+let NO_PROXY = new_shape_proxy()
+
+// Nodes with or without the data of proxies
+struct TreeView {
+	nodes: [TreeNode]
+	proxies: [TreeProxy]
+}
+
+fn set_dynamic_tree(to: DynamicTree, a: DynamicTree) {
+	to.version = a.version
+	to.nodes = a.nodes
+	to.parents = a.parents
+	to.proxies = a.proxies
+	to.node_end = a.node_end
+	to.node_capacity = a.node_capacity
+	to.pair_free_list = a.pair_free_list
+	to.proxy_count = a.proxy_count
+	to.proxy_capacity = a.proxy_capacity
+	to.proxy_free_list = a.proxy_free_list
+	to.swap_nodes = a.swap_nodes
+	to.leaf_indices = a.leaf_indices
+	to.leaf_nodes = a.leaf_nodes
+	to.leaf_boxes = a.leaf_boxes
+	to.leaf_centers = a.leaf_centers
+	to.bin_indices = a.bin_indices
+	to.rebuild_capacity = a.rebuild_capacity
+	to.dfs_ordered = a.dfs_ordered
+}
+
+// Parts of a hull that is being built. Numbers name places in the arrays of the builder, -1 is "none". The vertices are in rings that
+// begin at a vertex of their own: 0 orphans, 1 the vertices of the hull, 2+face the ones that lie outside this face. Face 0 begins the ring
+// of faces.
+value struct QHVertex {
+	prev: int
+	next: int
+	conflict_face: int
+	position: vec3
+	final_index: int
+	reachable: bool
+}
+
+value struct QHHalfEdge {
+	prev: int
+	next: int
+	origin: int
+	face: int
+	twin: int
+	final_index: int
+}
+
+value struct QHFace {
+	prev: int
+	next: int
+	edge: int
+	mark: int
+	area: f32
+	plane: Plane
+	centroid: vec3
+	max_conflict_distance: f32
+	max_conflict: int
+	final_index: int
+	flipped: bool
+}
+
+value struct HorizonFrame {
+	face: int
+	start_edge: int
+	edge: int
+	started: bool
+}
+
+struct HullBuilder {
+	tolerance: f32
+	min_radius: f32
+	min_outside: f32
+	interior_point: vec3
+	vertices: [QHVertex]
+	vertex_first: int
+	vertex_count: int
+	edges: [QHHalfEdge]
+	edge_count: int
+	edge_free_head: int
+	faces: [QHFace]
+	face_count: int
+	face_free_head: int
+	horizon: [int]
+	horizon_count: int
+	cone: [int]
+	cone_count: int
+	merged_faces: [int]
+	merged_faces_count: int
+	horizon_stack: [HorizonFrame]
+	final_vertex_count: int
+	final_half_edge_count: int
+	final_face_count: int
+}
+
+fn new_hull_builder() -> HullBuilder {
+	return HullBuilder { tolerance: 0.0, min_radius: 0.0, min_outside: 0.0, interior_point: vec3(0.0, 0.0, 0.0), vertices: [], vertex_first: 0, vertex_count: 0, edges: [], edge_count: 0, edge_free_head: -1, faces: [], face_count: 0, face_free_head: -1, horizon: [], horizon_count: 0, cone: [], cone_count: 0, merged_faces: [], merged_faces_count: 0, horizon_stack: [], final_vertex_count: 0, final_half_edge_count: 0, final_face_count: 0 }
+}
+
+value struct VertexRingEntry { code: u16 }
+
+struct RingEncoder {
+	x: [f32]
+	y: [f32]
+	z: [f32]
+	entries: [VertexRingEntry]
+	count: int
+	capacity: int
+}
+
+// Stands for "the body is asleep and has no state"
+fn no_body_state() -> BodyState {
+	let s = new_body_state()
+	s.flags = -1
+	return s
+}
+let NO_BODY_STATE = no_body_state()
+
+fn no_island() -> Island {
+	let i = new_island()
+	i.island_id = -1
+	return i
+}
+let NO_ISLAND = no_island()
+
+fn no_local_manifold() -> LocalManifold {
+	let m = new_local_manifold()
+	m.point_count = -1
+	return m
+}
+let NO_LOCAL_MANIFOLD = no_local_manifold()
+
+fn no_manifold() -> Manifold {
+	let m = new_manifold()
+	m.point_count = -1
+	return m
+}
+let NO_MANIFOLD = no_manifold()
+
+fn no_joint_sim() -> JointSim {
+	let j = new_joint_sim()
+	j.joint_id = -1
+	return j
+}
+let NO_JOINT_SIM = no_joint_sim()
+
+// What a new shape is made from: one of them
+struct Geometry {
+	sphere: Sphere
+	capsule: Capsule
+	hull: HullData
+	mesh: MeshData
+	height_field: HeightFieldData
+	compound: CompoundData
+}
+
+fn new_geometry() -> Geometry {
+	return Geometry { sphere: new_sphere(), capsule: new_capsule(), hull: NO_HULL, mesh: NO_MESH, height_field: NO_HEIGHT_FIELD, compound: NO_COMPOUND }
+}
+
+fn sphere_geometry(sphere: Sphere) -> Geometry {
+	let g = new_geometry()
+	g.sphere = sphere
+	return g
+}
+
+fn capsule_geometry(capsule: Capsule) -> Geometry {
+	let g = new_geometry()
+	g.capsule = capsule
+	return g
+}
+
+fn hull_geometry(hull: HullData) -> Geometry {
+	let g = new_geometry()
+	g.hull = hull
+	return g
+}
+
+fn mesh_geometry(mesh: MeshData) -> Geometry {
+	let g = new_geometry()
+	g.mesh = mesh
+	return g
+}
+
+fn height_field_geometry(height_field: HeightFieldData) -> Geometry {
+	let g = new_geometry()
+	g.height_field = height_field
+	return g
+}
+
+fn compound_geometry(compound: CompoundData) -> Geometry {
+	let g = new_geometry()
+	g.compound = compound
+	return g
+}
+
+fn no_shape() -> Shape {
+	let s = new_shape()
+	s.id = -1
+	return s
+}
+let NO_SHAPE = no_shape()
+
+fn forget_debug_shape(user_shape: u64) {
+}
+
+fn new_world() -> World {
+	let names = new_name_cache()
+	return World { broad_phase: new_broad_phase(), constraint_graph: new_constraint_graph(), body_id_pool: new_id_pool(), bodies: [], solver_set_id_pool: new_id_pool(), solver_sets: [], joint_id_pool: new_id_pool(), joints: [], contact_id_pool: new_id_pool(), contacts: [], island_id_pool: new_id_pool(), islands: [], shape_id_pool: new_id_pool(), shapes: [], fat_aabbs: [], compound_shape_count: 0, names, sensors: [], task_contexts: [], sensor_task_contexts: [], body_move_events: [], sensor_begin_events: [], contact_begin_events: [], sensor_end_events: [[], []], contact_end_events: [[], []], end_event_array_index: 0, contact_hit_events: [], joint_events: [], debug_body_set: new_bit_set(), debug_joint_set: new_bit_set(), debug_contact_set: new_bit_set(), debug_island_set: new_bit_set(), create_debug_shape: _s => 0, destroy_debug_shape: s => forget_debug_shape(s), step_index: 0, split_island_id: 0, gravity: vec3(0.0, 0.0, 0.0), hit_event_threshold: 0.0, restitution_threshold: 0.0, restitution_iterations: 0, enable_restitution_propagation: false, max_linear_speed: 0.0, isotropic_inertia_tolerance: 0.0, contact_speed: 0.0, contact_hertz: 0.0, contact_damping_ratio: 0.0, contact_recycle_distance: 0.0, friction_callback: (a, _p, b, _q) => sqrt(a*b), restitution_callback: (a, _p, b, _q) => a>b ? a : b, generation: 0, profile: new_profile(), sat_call_count: 0, sat_cache_hit_count: 0, manifold_counts: array(CONTACT_MANIFOLD_COUNT_BUCKETS, 0), max_capacity: new_capacity(), pre_solve_fcn: (_a, _b, _p, _n) => true, custom_filter_fcn: (_a, _b) => true, worker_count: 0, user_data: 0, recording: new_recording(), inv_h: 0.0, inv_dt: 0.0, world_id: 0, enable_sleep: false, locked: false, enable_warm_starting: false, enable_continuous: false, enable_speculative: false, in_use: false }
+}
+
+fn new_sensor_task_context() -> SensorTaskContext {
+	return SensorTaskContext { event_bits: new_bit_set() }
+}
+
+fn new_step_context(world: World) -> StepContext {
+	return StepContext { world, traces: [], curves: [], trace_index: 0, trace_count: 0, dt: 0.0, inv_dt: 0.0, h: 0.0, inv_h: 0.0, sub_step_count: 0, contact_softness: new_softness(), static_softness: new_softness(), max_linear_velocity: 0.0, states: [], sims: [], active_colors: [], bullet_bodies: [], any_restitution: false, awake_contact_indices: [], enable_warm_starting: false }
+}
+
+fn new_continuous_context(world: World) -> ContinuousContext {
+	return ContinuousContext { world, fast_body_sim: new_body_sim(), fast_shape: new_shape(), centroid1: vec3(0.0, 0.0, 0.0), centroid2: vec3(0.0, 0.0, 0.0), sweep: new_sweep(), base: vec3(0.0, 0.0, 0.0), fraction: 0.0, sensor_hits: array(8, new_sensor_hit()), sensor_fractions: array(8, 0.0), sensor_count: 0, distance_iterations: 0, push_back_iterations: 0, root_iterations: 0 }
+}
+
+fn new_world_shape_cast_context(world: World, fcn: fn(ShapeId, vec3, vec3, f32, u64, int, int) -> f32) -> WorldShapeCastContext {
+	return WorldShapeCastContext { world, fcn, filter: new_query_filter(), fraction: 0.0, origin: vec3(0.0, 0.0, 0.0), input: new_shape_cast_input() }
+}
+
+// flag_index of a node of the tree: the leaf bit, the moved bit and thirty bits of an index
+const NODE_LEAF = -2147483648
+const NODE_MOVED = 1073741824
+const NODE_INDEX_BITS = 1073741823
+const EMPTY_NODE = -1073741825
+
+test "shapes and kinds have their own numbers" {
+	assert STATIC_BODY!=DYNAMIC_BODY&&MESH_SHAPE!=HULL_SHAPE
+	let a = new_geometry_store()
+	push(a.solids, SolidHull(new_hull_data()))
+	assert len(new_geometry_store().solids)==0
+}

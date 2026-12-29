@@ -1,0 +1,2 @@
+fn get_simd_width() {}
+fn set_simd_width() {}
