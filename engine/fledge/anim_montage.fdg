@@ -1,0 +1,134 @@
+// Animations made of sections that play over the pose of a figure: gestures, blows, scenes. A figure has a player for each of its slots.
+// Only for what is seen: what a section tells never decides about harm or movement.
+use anim_play as ap
+use capture_trial as trial
+use montage
+use montage_file
+use pose
+use skeleton as sk
+
+struct Section {
+	name: str
+	clip: int
+	begin, end: f32 // seconds in its clip
+	next: int // the section after it, -1 for none; it may be one before
+	marks: [ap.ClipMark] // at seconds of the clip
+}
+
+// Never changes once it is made; many figures play it.
+struct Montage {
+	skeleton: sk.Skeleton
+	slot: str
+	blend_in, blend_out: f32
+	sections: [Section]
+	mask: [u8] // the nodes that it moves, empty for all
+	parts: [montage.MontagePart]
+	times: [f32]
+}
+
+// `root`: the node from which on it plays, -1 for the whole figure.
+fn make(s: sk.Skeleton, slot: str, root: int, blend_in, blend_out: f32, sections: [Section]) -> Montage! {
+	if !montage.possible(slot, len(sections), blend_in, blend_out) { fail("montage: invalid definition") }
+	let parts: [montage.MontagePart] = []
+	let clips: [f32] = []
+	let times: [f32] = []
+	let named: [bool] = []
+	for x in sections {
+		let length: f32 = x.clip>=0&&x.clip<len(s.clips) ? s.clips[x.clip].length : -1.0
+		push(clips, length)
+		push(parts, montage.MontagePart { begin: x.begin, end: x.end, whole: length, next: x.next, first: len(times), many: len(x.marks) })
+		for m in x.marks {
+			push(times, m.time)
+			push(named, m.name!="")
+		}
+	}
+	let wrong = montage.fault(map(sections, x => x.name), parts, clips, times, named)
+	if wrong!="" { fail(wrong) }
+	if root>=len(s.parents) { fail("montage: invalid bone mask") }
+	return Montage { skeleton: s, slot: slot, blend_in: blend_in, blend_out: blend_out, sections: sections, mask: root>=0 ? sk.mask(s, root) : [], parts: parts, times: times }
+}
+
+fn of_file(s: sk.Skeleton, f: montage_file.MontageFile) -> Montage! {
+	let sections: [Section] = []
+	var at = 0
+	for i in 0..len(f.names) {
+		let marks: [ap.ClipMark] = []
+		for k in at..at+f.many[i] { push(marks, ap.ClipMark { time: f.times[k], name: f.marks[k] }) }
+		at += f.many[i]
+		push(sections, Section { name: f.names[i], clip: f.clips[i], begin: f.begin[i], end: f.end[i], next: f.next[i], marks: marks })
+	}
+	return make(s, f.slot, f.mask, f.blend_in, f.blend_out, sections)
+}
+
+struct Player {
+	montage: Montage?
+	now: [montage.MontageNow] // one
+	told: [ap.ToldMark] // in the last step
+	fault: str
+}
+
+fn player() -> Player = Player { montage: none, now: [montage.MontageNow { section: -1, time: 0.0, speed: 1.0, enters: false, active: false }], told: [], fault: "" }
+
+fn copied(p: Player) -> Player = Player { montage: p.montage, now: copy(p.now), told: copy(p.told), fault: p.fault }
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn play(p: Player, m: Montage, section: int, speed: f32) -> bool {
+	if section<0||section>=len(m.parts)||!(speed>0.0)||!_finite(speed) { return false }
+	p.montage = m
+	p.now[0] = montage.MontageNow { section: section, time: m.parts[section].begin, speed: speed, enters: true, active: true }
+	p.told = []
+	p.fault = ""
+	return true
+}
+
+fn stop(p: Player) {
+	p.now[0].active = false
+	p.told = []
+}
+
+fn active(p: Player) -> bool = p.now[0].active
+
+fn section(p: Player) -> int = active(p) ? p.now[0].section : -1
+
+fn slot(p: Player) -> str {
+	if let m = p.montage { return m.slot }
+	return ""
+}
+
+const _MOST_CHANGES = 64 // of the section in one step
+
+fn go_on(p: Player, seconds: f32) {
+	p.told = []
+	if !active(p) { return }
+	if let m = p.montage {
+		var most = 0
+		for x in m.parts { most = max(most, x.many) }
+		let out = array(min(montage.MOST_MARKS, _MOST_CHANGES*most), montage.MontageMark { time: 0.0, cycle: 0, section: 0, key: 0 })
+		let many = [0]
+		match montage.go(m.parts, m.times, p.now, seconds, out, many) {
+			montage.NO_TIME => { p.fault = "invalid playback time" }
+			montage.TOO_FAR => { p.fault = "section transition budget exceeded" }
+			montage.TOO_MANY => { p.fault = "notify overflow" }
+			_ => {}
+		}
+		for i in 0..many[0] {
+			let x = out[i]
+			push(p.told, ap.ToldMark { name: m.sections[x.section].marks[x.key].name, time: x.time, cycle: x.cycle, key: x.key })
+		}
+	}
+}
+
+// Over the pose of the figure. False: it shows nothing.
+fn put_on(p: Player, s: sk.Skeleton, to: pose.Pose) -> bool {
+	if !active(p) { return false }
+	if let m = p.montage {
+		if m.skeleton.id!=s.id||len(to.rows)!=len(s.parents) { return false }
+		let now = p.now[0]
+		let weight = montage.weight(m.parts[now.section], now.time, m.blend_in, m.blend_out)
+		if weight<=0.0 { return false }
+		sk.sample(s, m.sections[now.section].clip, now.time, to, weight, m.mask)
+		return true
+	}
+	return false
+}

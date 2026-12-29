@@ -17,7 +17,7 @@ esac
 cc="${CC:-cc}"
 flags=(-std=gnu11 "${NEMI_FLEDGE_OPT:--O3}" -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing
        -ffunction-sections -fdata-sections -w)
-if [[ "$(basename "$cc")" == emcc* ]]; then flags+=(-D__wasi__ -mno-simd128 -fno-lto -include "$root/engine/fledge/WebRandom.h"); fi
+if [[ "$(basename "$cc")" == emcc* ]]; then flags+=(-D__wasi__ -mno-simd128 -fno-lto); fi
 parts="$(mktemp -d)"
 trap 'rm -rf "$parts"' EXIT
 export parts root cc

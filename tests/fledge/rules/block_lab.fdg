@@ -1,0 +1,46 @@
+// Ways and places for new mobs in worlds of blocks that the old C++ wrote down, with its questions.
+// python3 tools/fledge/run.py tests/fledge/rules/block_lab.fdg WORLDS
+use block_walks as walks
+use fs
+
+struct Cells { rows: [int] }
+
+fn _at(p: ivec3) -> int = p.x< -33||p.x>=33||p.y< -3||p.y>=40||p.z< -33||p.z>=33 ? -1 : 3*(((p.x+33)*43+p.y+3)*66+p.z+33)
+fn _cell(c: Cells, p: ivec3, what, other: int) -> int {
+	let i = _at(p)
+	return i<0 ? other : c.rows[i+what]
+}
+
+fn _said(name: str, path: [ivec3]) -> str = name+join(map(path, p => $" {p.x},{p.y},{p.z}"), "")
+
+fn main() {
+	let lines = split(str(fs.read(args()[0], 0, fs.info(args()[0])?.size)?), "\n")
+	var at = 0
+	for _ in 0..3 {
+		let c = Cells { rows: [] }
+		for _ in 0..66*43*66 {
+			for x in split(lines[at], " ") { push(c.rows, int(x)) }
+			at++
+		}
+		for _ in 0..200 {
+			let q: [int] = map(split(lines[at], " ")[1..], x => int(x))
+			let n = split(lines[at+1], " ")
+			at += 2
+			let w = walks.walker(p => _cell(c, p, 0, 0))
+			w.aslant = q[0]!=0
+			w.swims = q[1]!=0
+			w.most = q[2]
+			w.step = q[3]
+			w.height = q[4]
+			w.drop = q[5]
+			let way = walks.way(w, ivec3(q[6], q[7], q[8]), ivec3(q[9], q[10], q[11]), q[12])
+			print(_said(len(way.path)>0 ? $"way {way.settled}" : "way", way.path))
+			let room = walks.Nursery {
+				light: p => _cell(c, p, 2, 0), block: p => _cell(c, p, 1, -1), most_light: 7, sky_darkening: int(n[2]), radius: 12, nearest: 2, tall: 4, attempts: 100
+				ground: int(n[3])<0 ? [] : [int(n[3])]
+			}
+			let state = [unchecked(long(u64(n[0]))), unchecked(long(u64(n[1])))]
+			print(_said("spots", walks.spots(w, room, ivec3(0, 8, 0), 8, state)))
+		}
+	}
+}

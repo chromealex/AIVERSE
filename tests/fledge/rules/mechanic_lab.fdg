@@ -1,0 +1,31 @@
+// Every mechanic with every trigger, played with and without it. As tests/mechanics/mechanic_composer.cpp plays them.
+// python3 tools/fledge/run.py tests/fledge/rules/mechanic_lab.fdg RULES
+use fs
+use game/mechanic_trial
+use game_data as data
+use mechanic_blocks as blocks
+use mechanic_words as words
+use mechanic_plan as plans
+
+fn _part(effect, trigger, type, other: str) -> data.Node {
+	let p = blocks.empty_part()
+	p.effect = effect
+	p.trigger = trigger
+	p.type = type
+	p.other = other
+	return plans.part_node(p)
+}
+
+fn main() {
+	let a = args()
+	let rules = data.parse(str(fs.read(a[0], 0, fs.info(a[0])?.size)?))?
+	for e in data.parse(blocks.effects_text())?.items {
+		let id = data.text_in(e, "id", "")
+		for t in data.member(e, "triggers").items {
+			let type = id=="train" ? "hut" : t.text=="hit"||t.text=="always" ? "archer" : "mage"
+			print(data.write(mechanic_trial.trial(rules, [_part(id, t.text, type, id=="summon"||id=="train" ? "wolf" : "")], 1)?))
+		}
+	}
+	let two = words.read("Лучник замедляет врагов при попадании и поджигает их", data.member(data.resolve(rules)?, "types"), "")?
+	print(data.write(mechanic_trial.trial(rules, map(two.parts, p => plans.part_node(p)), 1)?))
+}

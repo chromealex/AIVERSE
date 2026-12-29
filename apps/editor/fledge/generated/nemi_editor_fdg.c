@@ -14062,7 +14062,7 @@ typedef struct S_198__Work S_198__Work;
 typedef struct S_198__Step S_198__Step;
 typedef struct S_199_WorldSetting S_199_WorldSetting;
 typedef struct S_201__Spot S_201__Spot;
-typedef struct S_201__Place S_201__Place;
+typedef struct S_201_ZoneAt S_201_ZoneAt;
 typedef struct S_202_Modifier S_202_Modifier;
 typedef struct S_202_Trigger S_202_Trigger;
 typedef struct S_202_Action S_202_Action;
@@ -15871,15 +15871,15 @@ _Static_assert(sizeof(struct S_201__Spot) == 24, "layout");
 #endif
 static inline S_201__Spot *B_S_201__Spot(S_201__Spot v) { S_201__Spot *p = tn_alloc(sizeof(S_201__Spot)); *p = v; return p; }
 static inline S_201__Spot *BI_S_201__Spot(S_201__Spot v, tn_side *s) { S_201__Spot *p = tn_alloc_in(s, sizeof(S_201__Spot)); *p = v; return p; }
-struct S_201__Place { int32_t f0; int32_t f1; };
+struct S_201_ZoneAt { int32_t f0; int32_t f1; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_201__Place) + 7) / 8 == 1, "layout");
-_Static_assert(__builtin_offsetof(struct S_201__Place, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_201__Place, f1) == 4, "layout");
-_Static_assert(sizeof(struct S_201__Place) == 8, "layout");
+_Static_assert((sizeof(struct S_201_ZoneAt) + 7) / 8 == 1, "layout");
+_Static_assert(__builtin_offsetof(struct S_201_ZoneAt, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_201_ZoneAt, f1) == 4, "layout");
+_Static_assert(sizeof(struct S_201_ZoneAt) == 8, "layout");
 #endif
-static inline S_201__Place *B_S_201__Place(S_201__Place v) { S_201__Place *p = tn_alloc(sizeof(S_201__Place)); *p = v; return p; }
-static inline S_201__Place *BI_S_201__Place(S_201__Place v, tn_side *s) { S_201__Place *p = tn_alloc_in(s, sizeof(S_201__Place)); *p = v; return p; }
+static inline S_201_ZoneAt *B_S_201_ZoneAt(S_201_ZoneAt v) { S_201_ZoneAt *p = tn_alloc(sizeof(S_201_ZoneAt)); *p = v; return p; }
+static inline S_201_ZoneAt *BI_S_201_ZoneAt(S_201_ZoneAt v, tn_side *s) { S_201_ZoneAt *p = tn_alloc_in(s, sizeof(S_201_ZoneAt)); *p = v; return p; }
 struct S_205_Reading { int64_t f1; uint8_t f0; };
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(struct S_205_Reading) + 7) / 8 == 2, "layout");
@@ -24923,13 +24923,13 @@ static inline uint8_t f__same_zone_edits(S_32_Node * v0, S_32_Node * v1);
 static tn_enum * f__usual(S_32_Node * v0);
 static inline uint8_t f__is_whole_zone_edits(S_32_Node * v0, tn_str * v1, int64_t v2, int64_t v3);
 static inline uint8_t f__is_within_zone_edits(S_32_Node * v0, tn_str * v1, double v2, double v3);
-static tn_enum * f__check_zone_edits(S_32_Node * v0);
+static tn_enum * f_check_zone_edits(S_32_Node * v0);
 static tn_enum * f__checked_zone_edits(S_32_Node * v0);
 static tn_enum * f__mind(S_32_Node * v0);
 static S_32_Node * f__changed_zone_edits(S_32_Node * v0);
 static tn_enum * f__changed_and_checked(S_32_Node * v0);
 static tn_arr * f__zones_zone_edits(S_32_Node * v0, tn_str * v1);
-static inline S_201__Place f__find_zone_edits(S_32_Node * v0, tn_str * v1);
+static inline S_201_ZoneAt f_find_zone_edits(S_32_Node * v0, tn_str * v1);
 static tn_enum * f__found_zone_edits(S_32_Node * v0);
 static tn_map * f__set_of(tn_arr * v0);
 static tn_arr * f__ids_zone_edits(S_32_Node * v0);
@@ -25285,7 +25285,7 @@ static void f__scatter_map_shape(S_215_MapPlan v0, S_215_MapShape * v1, int32_t 
 static S_216_Edges * f_edges(void);
 static inline int32_t f__slot_edge_set(S_216_Edges * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, int64_t v5, int64_t v6);
 static inline uint8_t f_before(int64_t v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, int64_t v5);
-static inline int32_t f_find(S_216_Edges * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, int64_t v5, int64_t v6);
+static inline int32_t f_find_edge_set(S_216_Edges * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, int64_t v5, int64_t v6);
 static inline int32_t f_use_edge(S_216_Edges * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, int64_t v5, int64_t v6);
 static inline int32_t f__use_edge_set(S_216_Edges * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, int64_t v5, int64_t v6, uint8_t v7);
 static inline int32_t f_find_same(S_216_Edges * v0, S_216_Edges * v1, int32_t v2);
@@ -387903,7 +387903,7 @@ t131615 = (t131617 <= v3);
 uint8_t t131618 = t131615;
 tn_release(mark); tn_del_out(dr131609); return t131618;
 }
-static tn_enum * f__check_zone_edits(S_32_Node * v0) {
+static tn_enum * f_check_zone_edits(S_32_Node * v0) {
 S_32_Node * v1;
 S_32_Node * v2;
 tn_str * v3;
@@ -388137,7 +388137,7 @@ static tn_enum * f__checked_zone_edits(S_32_Node * v0) {
 tn_str * v1;
 static const struct { int32_t len; char d[7]; } s131715 = { 6, { 99,111,110,102,105,103,0 } };
 S_32_Node * t131716 = f_member_game_data(v0, ((tn_str *)&s131715));
-tn_enum * t131717 = f__check_zone_edits(t131716);
+tn_enum * t131717 = f_check_zone_edits(t131716);
 tn_enum * t131718 = t131717;
 switch (t131718->tag) {
 case INT64_C(0):
@@ -388166,7 +388166,7 @@ tn_str * v1;
 tn_str * v2;
 static const struct { int32_t len; char d[7]; } s131722 = { 6, { 99,111,110,102,105,103,0 } };
 S_32_Node * t131723 = f_member_game_data(v0, ((tn_str *)&s131722));
-tn_enum * t131724 = f__check_zone_edits(t131723);
+tn_enum * t131724 = f_check_zone_edits(t131723);
 tn_enum * t131725 = t131724;
 switch (t131725->tag) {
 case INT64_C(0):
@@ -388210,7 +388210,7 @@ return v1;
 static tn_enum * f__changed_and_checked(S_32_Node * v0) {
 tn_str * v1;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
-tn_enum * t131734 = f__check_zone_edits(v0);
+tn_enum * t131734 = f_check_zone_edits(v0);
 tn_enum * t131735 = t131734;
 switch (t131735->tag) {
 case INT64_C(0):
@@ -388261,7 +388261,7 @@ break;
 }
 return t131740;
 }
-static inline S_201__Place f__find_zone_edits(S_32_Node * v0, tn_str * v1) {
+static inline S_201_ZoneAt f_find_zone_edits(S_32_Node * v0, tn_str * v1) {
 int32_t v2;
 tn_arr * v3;
 int32_t v4;
@@ -388292,7 +388292,7 @@ for (v4 = 0; v4 < t131759; v4++) { tn_release(m131761); tn_del_round(dr131762);
 S_32_Node * t131764 = ((S_32_Node * *)d131760)[(int64_t)v4];
 tn_str * t131765 = f__id_zone_edits(t131764);
 if (((uint8_t)tn_streq(t131765, v1))) {
-S_201__Place t131766 = ((S_201__Place){ .f0 = v2, .f1 = v4 });
+S_201_ZoneAt t131766 = ((S_201_ZoneAt){ .f0 = v2, .f1 = v4 });
 tn_release(mark); tn_del_out(dr131745); return t131766;
 }
 }
@@ -388303,7 +388303,7 @@ if (__builtin_expect((uint64_t)t131768 >= (uint64_t)l131760, 0)) tn_panic(1, 338
 S_32_Node * t131769 = ((S_32_Node * *)d131760)[t131768];
 tn_str * t131770 = f__id_zone_edits(t131769);
 if (((uint8_t)tn_streq(t131770, v1))) {
-S_201__Place t131771 = ((S_201__Place){ .f0 = v2, .f1 = v4 });
+S_201_ZoneAt t131771 = ((S_201_ZoneAt){ .f0 = v2, .f1 = v4 });
 tn_release(mark); tn_del_out(dr131745); return t131771;
 }
 }
@@ -388314,12 +388314,12 @@ tn_release(m131761); tn_del_round(dr131762);
 tn_release(m131750); tn_del_round(dr131751);
 }
  tn_del_out(dr131751);
-S_201__Place t131772 = ((S_201__Place){ .f0 = (-1), .f1 = 0 });
+S_201_ZoneAt t131772 = ((S_201_ZoneAt){ .f0 = (-1), .f1 = 0 });
 tn_release(mark); tn_del_out(dr131745); return t131772;
 }
 static tn_enum * f__found_zone_edits(S_32_Node * v0) {
 S_32_Node * v1;
-S_201__Place v2;
+S_201_ZoneAt v2;
 S_32_Node * v3;
 static const struct { int32_t len; char d[7]; } s131773 = { 6, { 99,111,110,102,105,103,0 } };
 S_32_Node * t131774 = f_member_game_data(v0, ((tn_str *)&s131773));
@@ -388327,7 +388327,7 @@ v1 = t131774;
 static const struct { int32_t len; char d[3]; } s131775 = { 2, { 105,100,0 } };
 static const struct { int32_t len; char d[1]; } s131776 = { 0, { 0 } };
 tn_str * t131777 = f_text_in(v0, ((tn_str *)&s131775), ((tn_str *)&s131776));
-S_201__Place t131778 = f__find_zone_edits(v1, t131777);
+S_201_ZoneAt t131778 = f_find_zone_edits(v1, t131777);
 v2 = t131778;
 S_32_Node * t131779 = f_new_object();
 v3 = t131779;
@@ -388507,7 +388507,7 @@ _Alignas(8) char b131844[72];
 tn_str * t131845 = tn_str_int_at(b131844, v4);
 tn_str * t131846 = tn_concat_n((tn_str *[]){ v2, ((tn_str *)&s131843), t131845 }, 3);
 v5 = t131846;
-S_201__Place t131847 = f__find_zone_edits(v1, v5);
+S_201_ZoneAt t131847 = f_find_zone_edits(v1, v5);
 int32_t t131848 = t131847.f0;
 if ((t131848 < 0)) {
 v3 = tn_set_in(v3, own3, v5, &sv0); own3 = 1;
@@ -388688,14 +388688,14 @@ return t131894;
 }
 static tn_enum * f__remove_one(S_32_Node * v0) {
 S_32_Node * v1;
-S_201__Place v2;
+S_201_ZoneAt v2;
 static const struct { int32_t len; char d[7]; } s131895 = { 6, { 99,111,110,102,105,103,0 } };
 S_32_Node * t131896 = f_member_game_data(v0, ((tn_str *)&s131895));
 v1 = t131896;
 static const struct { int32_t len; char d[3]; } s131897 = { 2, { 105,100,0 } };
 static const struct { int32_t len; char d[1]; } s131898 = { 0, { 0 } };
 tn_str * t131899 = f_text_in(v0, ((tn_str *)&s131897), ((tn_str *)&s131898));
-S_201__Place t131900 = f__find_zone_edits(v1, t131899);
+S_201_ZoneAt t131900 = f_find_zone_edits(v1, t131899);
 v2 = t131900;
 int32_t t131901 = v2.f0;
 if ((t131901 < 0)) {
@@ -388729,7 +388729,7 @@ static tn_enum * f__replace_zone_edits(S_32_Node * v0) {
 S_32_Node * v1;
 tn_str * v2;
 S_32_Node * v3;
-S_201__Place v4;
+S_201_ZoneAt v4;
 static const struct { int32_t len; char d[7]; } s131915 = { 6, { 99,111,110,102,105,103,0 } };
 S_32_Node * t131916 = f_member_game_data(v0, ((tn_str *)&s131915));
 v1 = t131916;
@@ -388740,7 +388740,7 @@ v2 = t131919;
 static const struct { int32_t len; char d[6]; } s131920 = { 5, { 101,110,116,114,121,0 } };
 S_32_Node * t131921 = f_member_game_data(v0, ((tn_str *)&s131920));
 v3 = t131921;
-S_201__Place t131922 = f__find_zone_edits(v1, v2);
+S_201_ZoneAt t131922 = f_find_zone_edits(v1, v2);
 v4 = t131922;
 int32_t t131923 = v4.f0;
 if ((t131923 < 0)) {
@@ -388781,7 +388781,7 @@ return t131940;
 static tn_enum * f__resize_zone_edits(S_32_Node * v0) {
 S_32_Node * v1;
 S_32_Node * v2;
-S_201__Place v3;
+S_201_ZoneAt v3;
 S_32_Node * v4;
 tn_str * v5;
 S_32_Node * v6;
@@ -388802,7 +388802,7 @@ return t131947;
 static const struct { int32_t len; char d[3]; } s131948 = { 2, { 105,100,0 } };
 static const struct { int32_t len; char d[1]; } s131949 = { 0, { 0 } };
 tn_str * t131950 = f_text_in(v0, ((tn_str *)&s131948), ((tn_str *)&s131949));
-S_201__Place t131951 = f__find_zone_edits(v1, t131950);
+S_201_ZoneAt t131951 = f_find_zone_edits(v1, t131950);
 v3 = t131951;
 int32_t t131952 = v3.f0;
 if ((t131952 < 0)) {
@@ -388878,7 +388878,7 @@ S_32_Node * v5;
 S_32_Node * v6;
 tn_str * v7;
 S_32_Node * v8;
-S_201__Place v9;
+S_201_ZoneAt v9;
 S_32_Node * v10;
 S_32_Node * v11;
 int32_t v12;
@@ -389011,7 +389011,7 @@ return t132030;
 }
 static const struct { int32_t len; char d[7]; } s132031 = { 6, { 99,111,110,102,105,103,0 } };
 S_32_Node * t132032 = f_member_game_data(v0, ((tn_str *)&s132031));
-S_201__Place t132033 = f__find_zone_edits(t132032, v2);
+S_201_ZoneAt t132033 = f_find_zone_edits(t132032, v2);
 v9 = t132033;
 int32_t t132034 = v9.f0;
 if ((t132034 < 0)) {
@@ -389625,14 +389625,14 @@ t132242->tag = 0;
 return t132242;
 }
 static tn_enum * f__copy_zone_edits(S_32_Node * v0, tn_map * v1, tn_str * v2, S_201__Spot v3) {
-S_201__Place v4;
+S_201_ZoneAt v4;
 tn_arr * v5;
 tn_str * v6;
 S_32_Node * v7;
 S_201__Spot v8;
 S_201__Spot v9;
 S_32_Node * v10;
-S_201__Place t132243 = f__find_zone_edits(v0, v2);
+S_201_ZoneAt t132243 = f_find_zone_edits(v0, v2);
 v4 = t132243;
 int32_t t132244 = v4.f0;
 if ((t132244 < 0)) {
@@ -410391,7 +410391,7 @@ t139400 = t139401;
 }
 return t139400;
 }
-static inline int32_t f_find(S_216_Edges * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, int64_t v5, int64_t v6) {
+static inline int32_t f_find_edge_set(S_216_Edges * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, int64_t v5, int64_t v6) {
 uint8_t t139404 = f_before(v4, v5, v6, v1, v2, v3);
 if (t139404) {
 tn_arr * t139405 = v0->f0;

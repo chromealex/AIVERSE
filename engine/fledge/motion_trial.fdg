@@ -1,0 +1,112 @@
+// Clips made for a sequence of wishes. The engine's C++ and these modules were compared on the sequences of docs/agent-handoffs/fledge-sim-stage.md; the sums
+// here only say that nothing has changed since.
+use anim_trial
+use capture_trial as trial
+use json_tree as jt
+use model_draft
+use motion_clip_file as clip_file
+use motion_director as director
+use motion_gpu
+use motion_maker
+use motion_net
+use neural_examples
+use neural_walk
+use skeleton as sk
+
+const _WALK = "{\"version\":1,\"name\":\"walk\",\"duration\":1,\"fps\":20,\"provider\":\"director.stub\",\"providerParams\":{\"referenceSpeed\":{\"c0\":1.5}},"+
+	"\"root\":{\"path\":[[0,0,0],[1,0,1],[2,0,0]],\"facing\":\"path\"},\"effectors\":[{\"id\":\"hand\",\"role\":\"LeftHand\",\"keys\":[{\"t\":0.5,\"position\":[1,1,1]}]},"+
+	"{\"id\":\"hips\",\"bone\":\"b1\",\"space\":\"root\",\"keys\":[{\"t\":0.25,\"position\":[0,1,0],\"rotation\":[0,0,0,1]}]}],\"keyPoses\":[{\"id\":\"wave\",\"t\":0.75,\"bones\":["+
+	"{\"bone\":\"b2\",\"rotation\":[0,1,0,0]}]},{\"id\":\"end\",\"t\":1,\"sourceClip\":\"c1\",\"sourceTime\":0.5}],\"clips\":[{\"clip\":\"c0\",\"loop\":true}],\"prompts\":[{\"start\":0,\"end\":0.5,\"text\":\"go\"}],"+
+	"\"notifies\":[{\"t\":0.5,\"name\":\"step\"}]}"
+
+fn asked(text: str, s: sk.Skeleton) -> motion_maker.Request! {
+	let roles: {str: str} = {}
+	roles["LeftHand"] = "b6"
+	return motion_maker.Request { sequence: motion_maker.open(text)?.sequence, skeleton: s, roles: roles, suggest: none, clip: none }
+}
+
+fn add_clip(d: trial.Dice, c: model_draft.Clip) {
+	for h in c.channels {
+		trial.add(d, h.node)
+		for v in h.values { trial.add(d, long(round(v*64.0))) }
+	}
+}
+
+test "keys, clips, a way, arms and legs that reach" {
+	let s = anim_trial.skeleton(trial.dice(21), 1, 8, 3)
+	let all = motion_maker.makers()
+	assert motion_maker.add(all, motion_maker.built_in())&&!motion_maker.add(all, motion_maker.built_in())&&motion_maker.all_of(all)[0].id=="director.stub"
+	let q = asked(_WALK, s)?
+	let r = motion_maker.make(all, q, motion_maker.quiet())
+	assert r.ok&&r.called[0].name=="step"&&len(r.clip.channels)>0&&len(motion_maker.said(q.sequence.file, 0.2))==1
+	let d = trial.dice(1)
+	add_clip(d, r.clip)
+	for x in r.reports { trial.add_text(d, x.id) }
+	let own = map(r.reports, x => x.met)
+	assert motion_maker.audit(q, r)&&len(own)==len(r.reports)
+	if let p = motion_maker.plan(q, r) {
+		let g = motion_gpu.pack(p)?
+		assert g.frames==21&&g.nodes==8&&motion_gpu.size(g)==21*8*48&&int(g.words[6])==2+1+3*2
+		for w in g.meta { trial.add(d, long(w)) }
+	} else { assert false }
+	assert d.sum==17425037147827692629
+	let back = motion_gpu.taken(map(range(0, 24), x => f32(x)), 2, 1)
+	assert back[0]==0.0&&back[3]==4.0&&back[7]==8.0&&back[10]==12.0
+}
+
+test "what cannot be made" {
+	let s = anim_trial.skeleton(trial.dice(21), 1, 8, 3)
+	let all = motion_maker.makers()
+	assert motion_maker.make(all, asked(_WALK, s)?, motion_maker.quiet()).error=="unknown motion provider 'director.stub'"
+	motion_maker.add(all, motion_maker.built_in())
+	let q = asked(replace(_WALK, "\"bone\":\"b2\"", "\"bone\":\"b9\""), s)?
+	assert motion_maker.make(all, q, motion_maker.quiet()).error=="keyPoses[0].bones[0].bone: bone 'b9' not found"
+	let stop = motion_maker.quiet()
+	stop.cancelled = () => true
+	assert motion_maker.make(all, asked(_WALK, s)?, stop).cancelled
+	assert motion_maker.drop(all, "director.stub")&&!motion_maker.drop(all, "director.stub")
+}
+
+test "a program outside of the engine" {
+	let s = anim_trial.skeleton(trial.dice(21), 1, 8, 3)
+	let m = clip_file.Maker { id: "my.model", name: "Mine", version: "1", command: ["run"], can: array(6, false), patience: 5.0 }
+	let q = asked(_WALK, s)?
+	let r = motion_maker.program(m, (who, question, p) => _reply(question)).make(q, motion_maker.quiet())
+	assert r.ok&&r.clip.length==1.0&&r.clip.channels[0].node==2&&r.called[0].name=="step"
+	assert motion_maker.audit(q, r)&&len(r.reports)>0
+	let late = motion_maker.program(m, (who, question, p) => _late()).make(q, motion_maker.quiet())
+	assert late.error=="provider 'my.model': too late"
+}
+
+fn _reply(question: str) -> str! {
+	assert contains(question, "\"protocol\":\"aiverse.motion/1\"")
+	return "{\"ok\":true,\"clip\":{\"id\":\"x\",\"channels\":[{\"node\":\"b2\",\"path\":\"translation\",\"times\":[0,1],\"values\":[[0,0,0],[0,1,0]]}]}}"
+}
+
+fn _late() -> str! { fail("too late") }
+
+test "a network that walks" {
+	// The network knows the joints of the mannequin by name; here they stand in a row.
+	let note = jt.read(read_file("../../tests/neural/fixtures/humanoid_locomotion.onnx.json"))?
+	let nodes: [model_draft.Node] = []
+	for x in jt.part(note, "joints").items { push(nodes, model_draft.node(x.text, len(nodes)-1, -1)) }
+	let s = sk.of(1, nodes, [], [])
+	let all = motion_maker.makers()
+	motion_maker.add(all, motion_net.maker(name => "../../tests/neural/fixtures/"+name))
+	let text = "{\"version\":1,\"name\":\"n\",\"duration\":0.5,\"fps\":10,\"provider\":\"neural.locomotion\",\"providerParams\":{\"model\":\"humanoid_locomotion.onnx\",\"speed\":2}}"
+	let r = motion_maker.make(all, asked(text, s)?, motion_maker.quiet())
+	assert r.ok&&len(r.clip.channels)>10
+	let d = trial.dice(1)
+	add_clip(d, r.clip)
+	assert d.sum==7779882599609081225
+	assert motion_maker.make(all, asked(replace(text, "humanoid_locomotion", "none"), s)?, motion_maker.quiet()).error=="providerParams.model: sidecar .onnx.json not found"
+}
+
+test "examples for a network" {
+	let s = anim_trial.skeleton(trial.dice(21), 1, 8, 3)
+	let w = neural_walk.Walk { turned: ["b1", "b2"], moved: ["b0"], scale: 4.0 }
+	let to = neural_examples.examples()
+	motion_net.teach(s, [motion_net.Round { clip: s.clips[0], speed: 1.0 }, motion_net.Round { clip: s.clips[1], speed: 2.0 }], w, 5, to)?
+	assert neural_examples.count(to)==10&&motion_net.outputs(w)==12&&neural_examples.episode(to, 7)==1&&neural_examples.seen(to, 7)[0]==0.5
+	if let _ = motion_net.teach(s, [], neural_walk.Walk { turned: ["x"], moved: [], scale: 4.0 }, 5, to) { assert false }
+}

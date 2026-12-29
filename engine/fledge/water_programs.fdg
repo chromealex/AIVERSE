@@ -1,0 +1,274 @@
+// The programs that draw water beside the usual one of meshes: a cheaper one for phones, the least one, the one that reads rings from a picture, and
+// the one with two mirrors (engine/render/Renderer3DRipples.cpp: initPrograms, resolveMobilePrograms, prepareDualReflectionPipeline).
+// Only for the picture. GPU-TWIN: exempt, it makes programs of the card. SIMD: exempt, for the same reason.
+use gpu
+use gpu_choice
+use gpu_draw
+use process
+use ripple_plan
+use water_budget
+use water_looks
+use water_rings
+
+struct Program {
+	shader, pipeline: int // or 0
+}
+
+value struct Choice {
+	mode, why: int // see water_looks.fdg
+	asked: bool
+}
+
+struct Programs {
+	phone, least, rings, two: Program
+	waves, light: bool // `phone` has simpler waves, simpler light
+	waves_choice, light_choice: Choice
+	wants_least: bool
+	phone_waits, least_waits: bool // the driver still builds them
+	shader: gpu_draw.ShaderDesc? // of the usual program that they are made from
+	pipeline: gpu_draw.PipelineDesc?
+	tried_two, two_warm, two_ready: bool
+	mirrored: bool // water was seen in a mirror: the program with two of them is prepared
+	said: [str] // for the log
+}
+
+fn _none() -> Program = Program { shader: 0, pipeline: 0 }
+fn _no_choice() -> Choice = Choice { mode: water_looks.AUTO, why: water_looks.WHY_OTHER, asked: false }
+
+fn new_programs() -> Programs = Programs {
+	phone: _none(), least: _none(), rings: _none(), two: _none(), waves: false, light: false, waves_choice: _no_choice(), light_choice: _no_choice(), wants_least: false,
+	phone_waits: false, least_waits: false, shader: none, pipeline: none, tried_two: false, two_warm: false, two_ready: false, mirrored: false, said: []
+}
+
+const HEAD_PHONE = "#define NEMI_MOBILE_SINGLE_COMPARE 1\n"
+const HEAD_LEAST = "#define NEMI_NEREID_MOBILE_LITE 1\n"
+const HEAD_WAVES = "#define NEMI_NEREID_WAVE_LOD 1\n"
+const HEAD_LIGHT = "#define NEMI_NEREID_OPTICS_LOD 1\n"
+const HEAD_RINGS = "#define NEMI_NEREID_RIPPLE_ATLAS 1\n"
+const HEAD_CULL = "#define NEMI_NEREID_RIPPLE_GPU_CULL 1\n"
+const HEAD_PICK = "#define NEMI_NEREID_RIPPLE_GPU_SELECTION 1\n"
+const HEAD_TWO = "#define NEMI_NEREID_DUAL_REFLECTION 1\n"
+
+fn _heads(waves, light: bool) -> str = (waves ? HEAD_WAVES : "")+(light ? HEAD_LIGHT : "")
+
+// The same shader with lines before its text.
+fn _shader(d: gpu_draw.ShaderDesc, vertex, fragment, label: str, textures: int, linked: bool) -> gpu_draw.ShaderDesc = gpu_draw.ShaderDesc {
+	vertex: vertex+d.vertex, fragment: fragment+d.fragment, metal: d.metal, hlsl9: d.hlsl9, hlsl11: d.hlsl11, label, textures, uniforms: d.uniforms, linear: d.linear, linked, cpu: d.cpu
+}
+
+fn _pipeline(d: gpu_draw.PipelineDesc, shader: int) -> gpu_draw.PipelineDesc = gpu_draw.PipelineDesc {
+	shader, attributes: d.attributes, stride: d.stride, primitive: d.primitive, indices: d.indices, cull: d.cull, blend: d.blend, depth_test: d.depth_test, depth_write: d.depth_write,
+	color_write: d.color_write, depth_only: d.depth_only, depth_equal: d.depth_equal, depth_always: d.depth_always, per_instance: d.per_instance, bias: d.bias, bias_slope: d.bias_slope,
+	samples: d.samples, colors: d.colors, label: d.label
+}
+
+// Both or none.
+fn _make(g: gpu.Gpu, d: gpu_draw.ShaderDesc, like: gpu_draw.PipelineDesc) -> Program {
+	let shader = gpu_draw.create_shader(g, d)
+	if shader==0 { return _none() }
+	let pipeline = gpu_draw.create_pipeline(g, _pipeline(like, shader))
+	if pipeline==0 {
+		gpu_draw.destroy_shader(g, shader)
+		return _none()
+	}
+	return Program { shader, pipeline }
+}
+
+fn _drop_pipeline(g: gpu.Gpu, p: Program) { if p.pipeline!=0 { gpu_draw.destroy_pipeline(g, p.pipeline) } }
+fn _drop_shader(g: gpu.Gpu, p: Program) { if p.shader!=0 { gpu_draw.destroy_shader(g, p.shader) } }
+
+fn _drop(g: gpu.Gpu, p: Program) {
+	_drop_pipeline(g, p)
+	_drop_shader(g, p)
+}
+
+// ---- when the device begins
+
+fn _env(name: str) -> str = process.env(name)??""
+
+const WAVES = 0 // see water_looks.proven
+const LIGHT = 1
+const BOTH = 2
+
+fn _choice(what: int, name: str, phone, diagnostic: bool, card: str) -> Choice {
+	let mode = water_looks.mode(_env(name))
+	let why = water_looks.why(mode, phone, diagnostic, gpu_choice.is_weak(card), water_looks.proven(what, card))
+	return Choice { mode, why, asked: why==water_looks.WHY_PROVEN||why==water_looks.WHY_ON }
+}
+
+fn _wait_for_both(c: Choice) -> Choice = Choice { mode: c.mode, why: water_looks.WHY_BOTH_UNPROVEN, asked: false }
+
+struct Kernels {
+	pick, cull: ptr // compute::Kernel `nearest` and `seen` of ripples.fdg
+}
+
+// `shader` and `pipeline` are those of meshes that are seen through; `phone`: the card is that of a phone and its shaders are GLSL.
+// `diagnostic`: the usual shader shows something else. `pictures`: rings may be read from a picture here (not on the web).
+fn begin(g: gpu.Gpu, p: Programs, r: water_rings.Rings, shader: gpu_draw.ShaderDesc, pipeline: gpu_draw.PipelineDesc, phone, diagnostic, pictures: bool, kernels: Kernels) {
+	let card = gpu.name(g)
+	p.waves_choice = _choice(WAVES, "NEMI_NEREID_WAVE_LOD", phone, diagnostic, card)
+	p.light_choice = _choice(LIGHT, "NEMI_NEREID_OPTICS_LOD", phone, diagnostic, card)
+	if p.waves_choice.asked&&p.light_choice.asked {
+		let waits = water_looks.waits(p.waves_choice.mode, p.light_choice.mode, water_looks.proven(BOTH, card))
+		if waits==1 { p.waves_choice = _wait_for_both(p.waves_choice) }
+		if waits==2 { p.light_choice = _wait_for_both(p.light_choice) }
+	}
+	if !phone||diagnostic { return }
+	// A driver that builds programs later is not waited for: `resolve` looks at them.
+	let later = gpu.can(g, gpu.DEFERRED_SHADERS)
+	p.shader = shader
+	p.pipeline = pipeline
+	_first_that_builds(g, p, shader, pipeline, !later)
+	if p.waves_choice.asked&&!p.waves { push(p.said, "wave LOD experiment unavailable; using full waves") }
+	if p.light_choice.asked&&!p.light { push(p.said, "optics LOD experiment unavailable; using full optics") }
+	p.wants_least = water_looks.mode(_env("NEMI_NEREID_MOBILE_LITE"))==water_looks.ON
+	if p.wants_least&&p.phone.pipeline!=0 {
+		p.least = _make(g, _shader(shader, "", HEAD_PHONE+HEAD_LEAST+_heads(p.waves, p.light), "NEREID mobile lite", shader.textures, !later), pipeline)
+		push(p.said, p.least.pipeline==0 ? "mobile lite program unavailable; using the mobile program" :
+			$"mobile lite program {later ? "queued" : "ready"} (wave LOD {gpu.yes(p.waves)}, optics LOD {gpu.yes(p.light)})")
+	}
+	p.phone_waits = later&&p.phone.pipeline!=0
+	p.least_waits = later&&p.least.pipeline!=0
+	r.asked = _env("NEMI_NEREID_RIPPLE_ATLAS")=="1"
+	if pictures&&r.asked&&p.phone.pipeline!=0&&gpu.can_with(g, gpu.FORMAT, gpu_draw.RGBA32F, 0)&&gpu.fact(g, gpu.FRAGMENT_TEXTURES)>=8 {
+		_begin_rings(g, p, r, shader, pipeline, card, kernels)
+	}
+}
+
+fn _phone(g: gpu.Gpu, p: Programs, shader: gpu_draw.ShaderDesc, pipeline: gpu_draw.PipelineDesc, waves, light, linked: bool) -> bool {
+	p.phone = _make(g, _shader(shader, "", HEAD_PHONE+_heads(waves, light), shader.label, shader.textures, linked), pipeline)
+	if p.phone.pipeline==0 { return false }
+	p.waves = waves
+	p.light = light
+	return true
+}
+
+fn _first_that_builds(g: gpu.Gpu, p: Programs, shader: gpu_draw.ShaderDesc, pipeline: gpu_draw.PipelineDesc, linked: bool) {
+	let waves = p.waves_choice.asked
+	let light = p.light_choice.asked
+	p.waves = false
+	p.light = false
+	if waves&&light&&_phone(g, p, shader, pipeline, true, true, linked) { return }
+	if waves&&_phone(g, p, shader, pipeline, true, false, linked) { return }
+	if light&&_phone(g, p, shader, pipeline, false, true, linked) { return }
+	_phone(g, p, shader, pipeline, false, false, linked)
+}
+
+fn _can_compute(g: gpu.Gpu, buffers, sampled, textures: int) -> bool =
+	gpu.fact(g, gpu.BACKEND)==gpu.GLES&&gpu.can(g, gpu.COMPUTE)&&gpu.can_with(g, gpu.GLES_RESOURCES, buffers, sampled)&&gpu.fact(g, gpu.FRAGMENT_TEXTURES)>=textures&&
+		gpu.can_with(g, gpu.STORAGE_TEXTURE, gpu_draw.RGBA16F, gpu_draw.D2)
+
+fn _begin_rings(g: gpu.Gpu, p: Programs, r: water_rings.Rings, shader: gpu_draw.ShaderDesc, pipeline: gpu_draw.PipelineDesc, card: str, kernels: Kernels) {
+	r.mode = ripple_plan.mode(_env("NEMI_NEREID_RIPPLE_GPU_SELECTION"))
+	r.proven = ripple_plan.proven(card)
+	r.timed = _env("NEMI_NEREID_RIPPLE_FEEDBACK")=="1"
+	r.pick_asked = ripple_plan.asks_for_program(r.mode, r.proven)
+	if r.pick_asked&&_can_compute(g, 2, 0, 10) { r.kernels.pick = gpu.create_kernel(g, kernels.pick, gpu.PICTURES, "NEREID full-source ripple Top-K") }
+	r.cull_asked = _env("NEMI_NEREID_RIPPLE_GPU_CULL")=="1"
+	if r.cull_asked&&r.kernels.pick==0&&_can_compute(g, 1, 1, 9) { r.kernels.cull = gpu.create_kernel(g, kernels.cull, gpu.PICTURES, "NEREID ripple conservative compute mask") }
+	let cull = r.kernels.cull!=0
+	let pick = r.kernels.pick!=0
+	let heads = HEAD_RINGS+HEAD_PHONE+(cull ? HEAD_CULL : "")+(pick ? HEAD_PICK : "")+_heads(p.waves, p.light)
+	p.rings = _make(g, _shader(shader, HEAD_RINGS, heads, "NEREID ripple atlas", pick ? 10 : cull ? 9 : 8, true), pipeline)
+}
+
+// ---- in every picture
+
+// Whether a driver that builds programs later is done with these.
+fn resolve(g: gpu.Gpu, p: Programs, format: int) {
+	if p.phone_waits {
+		let state = gpu_draw.warm(g, p.phone.pipeline, format)
+		if state==gpu_draw.PENDING { return }
+		p.phone_waits = false
+		if state==gpu_draw.FAILED {
+			_without_phone(g, p)
+			return
+		}
+	}
+	if p.least_waits {
+		let state = gpu_draw.warm(g, p.least.pipeline, format)
+		if state==gpu_draw.PENDING { return }
+		p.least_waits = false
+		if state==gpu_draw.FAILED {
+			push(p.said, "mobile lite program failed to build; using the mobile program")
+			_drop_least(g, p)
+		}
+	}
+}
+
+fn _drop_least(g: gpu.Gpu, p: Programs) {
+	_drop(g, p.least)
+	p.least = _none()
+	p.least_waits = false
+}
+
+// First without the simpler waves and light, then without a program of its own.
+fn _without_phone(g: gpu.Gpu, p: Programs) {
+	_drop(g, p.phone)
+	p.phone = _none()
+	_drop_least(g, p)
+	if p.waves||p.light {
+		push(p.said, "wave/optics LOD program failed to build; using full waves and optics")
+		p.waves = false
+		p.light = false
+		if let s = p.shader { if let l = p.pipeline { _phone(g, p, s, l, false, false, true) } }
+	}
+	if p.phone.pipeline==0 { push(p.said, "mobile water program failed to build; using the ordinary blend pipeline") }
+}
+
+const POINT_BYTES = 28 // of a point of a mesh: place, way it looks, colour
+
+// The program with two mirrors, for the time in which the size of the mirror changes. It is made as soon as water was seen in a mirror, so that it is
+// ready when that begins. `text`: the usual shader; `busy`: something is shown that it cannot do.
+fn prepare_two(g: gpu.Gpu, p: Programs, text: fn() -> gpu_draw.ShaderDesc, wanted, busy: bool, format: int) {
+	p.two_warm = false
+	p.two_ready = false
+	if (!wanted&&!p.mirrored)||!gpu.healthy(g)||gpu.fact(g, gpu.BACKEND)!=gpu.METAL||gpu.fact(g, gpu.FRAGMENT_TEXTURES)<8||busy||process.env("NEMI_NEREID_DIAGNOSTIC")!=none { return }
+	if !p.tried_two {
+		p.tried_two = true
+		let t = text()
+		let shader = gpu_draw.ShaderDesc {
+			vertex: t.vertex, fragment: HEAD_TWO+t.fragment, metal: HEAD_TWO+t.metal, hlsl9: "", hlsl11: "", label: "NEREID dual fresh reflection", textures: 8, uniforms: 3, linear: false,
+			linked: true, cpu: 0
+		}
+		let l = gpu_draw.pipeline_desc(0, [
+			gpu_draw.Attribute { location: 0, format: gpu_draw.FLOAT3, at: 0 }, gpu_draw.Attribute { location: 1, format: gpu_draw.FLOAT3, at: 12 },
+			gpu_draw.Attribute { location: 2, format: gpu_draw.UBYTE4N, at: 24 }
+		], POINT_BYTES, "")
+		l.indices = gpu_draw.UINT32
+		l.blend = gpu_draw.ALPHA
+		l.depth_write = false
+		p.two = _make(g, shader, l)
+	}
+	p.two_warm = p.two.pipeline!=0&&gpu_draw.warm(g, p.two.pipeline, format)==gpu_draw.READY
+	p.two_ready = wanted&&p.two_warm
+}
+
+// The card is idle.
+fn end(g: gpu.Gpu, p: Programs, r: water_rings.Rings) {
+	water_rings.destroy(g, r)
+	r.asked = false
+	r.report = water_rings.report()
+	let all = [p.phone, p.least, p.rings, p.two]
+	for x in all { _drop_pipeline(g, x) }
+	for x in all { _drop_shader(g, x) }
+	let fresh = new_programs()
+	p.phone = fresh.phone
+	p.least = fresh.least
+	p.rings = fresh.rings
+	p.two = fresh.two
+	p.waves = false
+	p.light = false
+	p.waves_choice = fresh.waves_choice
+	p.light_choice = fresh.light_choice
+	p.wants_least = false
+	p.phone_waits = false
+	p.least_waits = false
+	p.tried_two = false
+	p.two_warm = false
+	p.two_ready = false
+	p.mirrored = false
+}
+
+// The mark in the numbers of a draw that the simpler waves and light look for, see mesh_draw.View. `single`: one comparison for a shadow, as `phone` does it.
+fn mark(p: Programs, single: bool, foot: f32) -> f32 = (p.waves||p.light)&&p.phone.pipeline!=0&&single ? water_budget.mark_of(foot) : f32(0.0)

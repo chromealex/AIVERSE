@@ -4,8 +4,8 @@
   "owner": "build",
   "changed_paths": [
     "engine/gfx/gl/fledge/OpenGLDevice.cpp",
-    "engine/gfx/gl/ProgramBuildPool.h",
-    "tests/gl_program_build_pool.cpp",
+    "engine/gfx/gl/fledge/opengl/build_queue.fdg",
+    "tests/render/gl_build_threads_gpu.cpp",
     "CMakeLists.txt",
     "docs/startup-loading.md",
     "docs/agent-handoffs/gles-background-program-builds-510.md",
@@ -27,7 +27,7 @@
       "note": "Deferred GLES builds on Android reuse binaries and let one EGL worker compile per source. A device-thread fallback handles unavailable contexts.",
       "evidence": [
         "engine/gfx/gl/fledge/OpenGLDevice.cpp",
-        "engine/gfx/gl/ProgramBuildPool.h"
+        "engine/gfx/gl/fledge/opengl/build_queue.fdg"
       ]
     },
     "architecture": {
@@ -35,7 +35,7 @@
       "note": "Platform-specific work remains inside the existing Android host and GLES device. Simulation and action resolution are unchanged.",
       "evidence": [
         "engine/gfx/gl/fledge/OpenGLDevice.cpp",
-        "engine/gfx/gl/ProgramBuildPool.h"
+        "engine/gfx/gl/fledge/opengl/build_queue.fdg"
       ]
     },
     "native_api": {
@@ -43,7 +43,7 @@
       "note": "Existing native entry points are preserved. Internal helpers own thread state and cleanup.",
       "evidence": [
         "engine/gfx/gl/fledge/OpenGLDevice.cpp",
-        "engine/gfx/gl/ProgramBuildPool.h"
+        "engine/gfx/gl/fledge/opengl/build_queue.fdg"
       ]
     },
     "skill": {
@@ -113,7 +113,7 @@
       "status": "pass",
       "note": "The native helper regression passed on 4bb2825258.",
       "evidence": [
-        "tests/gl_program_build_pool.cpp",
+        "tests/render/gl_build_threads_gpu.cpp",
         "docs/evidence/gles-background-program-builds-4bb2825258.json"
       ]
     },

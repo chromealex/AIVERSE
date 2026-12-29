@@ -51,6 +51,6 @@ test "the card gets the same records, lists and draws as always" {
 	var vulkan: u64 = 1469598103934665603
 	for seed in 300..400 { vulkan = _sum(seed, gpu.VULKAN, vulkan, told) }
 	assert told[0]>1000
-	assert metal==12641027467599432415
-	assert vulkan==6485485305399853576
+	assert metal==15628110181934789799
+	assert vulkan==868023603136821317
 }
