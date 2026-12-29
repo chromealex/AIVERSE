@@ -1,8 +1,8 @@
-// Made by tools/fledge/shaders.py from imgui_draw.fdg. Do not edit.
+// Made by tools/fledge/shaders.py from flat_draw.fdg. Do not edit.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 
-namespace nemi::render::imgui_draw {
+namespace nemi::render::flat_draw {
 
 inline constexpr const char* kVertex = R"(
 struct Window {
@@ -184,4 +184,4 @@ fragment float4 fs_main(Corner corner [[stage_in]], constant Window& window [[bu
 #endif
 )");
 
-} // namespace nemi::render::imgui_draw
+} // namespace nemi::render::flat_draw

@@ -352,7 +352,7 @@ fn interact(h: host.Host, k: int) -> bool {
 	return true
 }
 
-fn _sound_state(s: cars.VehicleState) -> bool {
+fn sound_state(s: cars.VehicleState) -> bool {
 	let numbers = [
 		s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z, s.yaw, s.yaw_rate, s.pitch, s.roll, s.steer, s.rpm, s.airspeed, s.sink, s.long_accel,
 		s.track_left, s.track_right
@@ -370,7 +370,7 @@ fn _free(h: host.Host, point: [num.Num]) -> bool {
 fn step_seats(def: seats.VehicleSeatsDef, d: vehicles.VehicleDrive, asks: [seats.VehicleSeatRequest], tick: long, point: [num.Num], free: fn(long) -> bool, places: [num.Num]) -> [long] {
 	let s = d.seats
 	let c = d.controller
-	if len(def.seats)>32||len(s.occupants)>len(def.seats)||!_sound_state(c)||len(asks)>256||!cars.tick_ok(s.initialized, s.last_tick, tick) { return [] }
+	if len(def.seats)>32||len(s.occupants)>len(def.seats)||!sound_state(c)||len(asks)>256||!cars.tick_ok(s.initialized, s.last_tick, tick) { return [] }
 	let who = map(def.seats, x => has(s.occupants, x.id) ? s.occupants[x.id] : long(0))
 	if len(filter(who, x => x!=0))!=len(s.occupants) { return [] }
 	let words: [long] = array(engine_seats.REQUEST*len(asks), 0)

@@ -1,0 +1,326 @@
+// A person in pictures that come one after the other (engine/animation/capture/LiveCapture.h, CaptureVideo.h): live from a camera, or from a video as a take.
+//
+//     let l = capture_live.live(e, capture_live.settings())
+//     each time: if capture_live.pump(l, camera)? && l.person { ... l.now ... }
+//     capture_live.record(l) ... let t = capture_live.stop(l)
+//
+// Live places are smoothed without looking ahead; what is recorded is not smoothed, so that capture_take.clean can do it better afterwards. The simulation must
+// never use what comes from here.
+// GPU-TWIN: exempt — one picture after the other; networks and pictures have their own kernels.
+// SIMD: exempt — one picture after the other.
+use capture_eye as eye
+use capture_file as file
+use capture_net_eye as net_eye
+use capture_picture as picture
+use capture_take
+use capture_track as track
+use capture_trial as trial
+use gpu
+
+// A picture of a camera or a video. `bad`: it could not be made into pixels.
+struct Shot {
+	view: eye.View
+	bad: bool
+}
+
+struct Settings {
+	smooth: bool
+	least: f32 // less sure than this is absent
+	cutoff, speed, change: f32 // of the filter, as in track.CleanRules
+	most: int // recorded frames; 0: no end
+}
+
+fn settings() -> Settings = Settings { smooth: true, least: 0.3, cutoff: 3.0, speed: 2.0, change: 1.0, most: 0 }
+
+struct Live {
+	e: eye.Eye
+	s: Settings
+	state: [f32] // of the filter
+	started: [u8]
+	person: bool
+	now: track.Track // one frame, in the picture, up is up
+	wide, high: int // of the upright pictures
+	pictures, people: int
+	recording: bool
+	take: capture_take.Take
+	first: long // the time of the first picture, -1 before
+	last, begun, recorded: f32 // seconds: the last picture; where the recording begins, and its last frame
+}
+
+fn _one() -> track.Track {
+	let t = track.track([], [])
+	capture_take.add_frame(t, 0.0)
+	return t
+}
+
+fn live(e: eye.Eye, s: Settings) -> Live {
+	let l = Live { e, s, state: array(track.LIVE*track.JOINTS, 0.0), started: array(track.LIVE_BYTES*track.JOINTS, 0), person: false, now: _one(), wide: 0, high: 0, pictures: 0, people: 0,
+		recording: false, take: capture_take.new_take(true), first: -1, last: -1.0, begun: 0.0, recorded: 0.0 }
+	reset(l)
+	return l
+}
+
+fn _forget(l: Live) { for j in 0..track.JOINTS { l.started[track.LIVE_BYTES*j+track.LIVE_STARTED] = 0 } }
+
+// After a cut or another camera. A recording goes on.
+fn reset(l: Live) {
+	eye.forget(l.e)
+	for i in 0..len(l.state) { l.state[i] = 0.0 }
+	_forget(l)
+	l.person = false
+	l.now = _one()
+	l.last = -1.0
+	l.first = -1
+	l.wide = 0
+	l.high = 0
+}
+
+fn _seconds(us: long) -> f32 = f32(f64(us)*0.000001)
+
+fn _joints(e: eye.Eye, seen: eye.Seen, high: int, to: track.Track, i: int) {
+	let b = file.Basis { scale: 1.0, high, image: true, turn_y: true, turn_z: true }
+	if seen.person { file.joints(e.set.from, seen.points, seen.sure, b, to.n, track.FRAME*i) }
+}
+
+// The next picture.
+fn show(l: Live, shot: Shot) -> ! {
+	if shot.bad { fail("picture conversion failed") }
+	let v = shot.view
+	if l.wide==0 {
+		l.wide = eye.wide(v)
+		l.high = eye.high(v)
+	}
+	let seen = eye.see(l.e, v)?
+	if l.first<0 { l.first = v.at }
+	let time = _seconds(v.at-l.first)
+	let raw = _one()
+	_joints(l.e, seen, l.high, raw, 0)
+	raw.n[0] = time
+	l.person = seen.person
+	l.pictures++
+	if seen.person { l.people++ }
+	l.now = track.track(copy(raw.n), copy(raw.marks))
+	if !seen.person { _forget(l) } else if l.s.smooth {
+		var r = capture_take.clean_rules(l.take)
+		r.least = l.s.least
+		r.cutoff = l.s.cutoff
+		r.speed = l.s.speed
+		r.change = l.s.change
+		r.metre = f32(max(l.high, 1))/1.7
+		let step: f32 = l.last>=0.0&&time>l.last ? time-l.last : 1.0/30.0
+		track.follow_frame(l.state, l.started, l.now, step, r)
+	}
+	l.last = time
+	if l.recording&&(l.s.most==0||l.take.frames.many<l.s.most) { _record(l, raw, seen, time) }
+}
+
+fn _record(l: Live, raw: track.Track, seen: eye.Seen, time: f32) {
+	let t = l.take
+	if t.frames.many==0 { l.begun = time }
+	let at = track.FRAME*capture_take.add_frame(t.frames, 0.0)
+	for k in 1..track.FRAME { t.frames.n[at+k] = raw.n[k] }
+	t.frames.n[at] = time-l.begun
+	l.recorded = time-l.begun
+	if len(seen.hands)==0&&len(t.hands)==0 { return }
+	while len(t.hands)<2*file.HAND*t.frames.many { push(t.hands, 0.0) } // also those of frames before without hands
+	t.hands_image = true
+	if len(seen.hands)==0 { return }
+	let first = 2*file.HAND*(t.frames.many-1)
+	for k in 0..len(seen.hands) { t.hands[first+k] = seen.hands[k] }
+	file.flip_hands(t.hands, first, l.high)
+}
+
+fn record(l: Live) {
+	l.take = capture_take.new_take(true)
+	l.recording = true
+	l.recorded = 0.0
+}
+
+// What was recorded, in the picture and not smoothed.
+fn stop(l: Live) -> capture_take.Take {
+	let t = l.take
+	l.take = capture_take.new_take(true)
+	l.recording = false
+	t.wide = l.wide
+	t.high = l.high
+	t.source = l.e.set.id
+	t.rate = t.frames.many>1&&l.recorded>0.0 ? f32(f64(t.frames.many-1)/f64(l.recorded)) : 30.0
+	return t
+}
+
+struct Camera {
+	latest: fn() -> Shot? // the newest picture that was not asked for yet; does not wait
+	fault: fn() -> str
+}
+
+// Whether there was a new picture.
+fn pump(l: Live, c: Camera) -> bool! {
+	let latest = c.latest
+	if let shot = latest() {
+		show(l, shot)?
+		return true
+	}
+	let fault = c.fault
+	let why = fault()
+	if why!="" { fail(why) }
+	return false
+}
+
+// ---- videos
+
+struct Movie {
+	seconds: long // how long it is, in microseconds
+	seek: fn(long) -> bool
+	next: fn() -> Shot? // none at the end
+	backend: fn() -> str // the decoder, "" for none
+}
+
+struct Part {
+	from, to: long // microseconds; -1: to the end
+	stride: int // each n-th picture is looked at
+	most: int // pictures; 0: all
+	progress: fn(int, int) -> bool // so many of about so many are done; false ends it
+}
+
+fn all_of_it() -> Part = Part { from: 0, to: -1, stride: 1, most: 0, progress: (done, all) => true }
+
+struct Film {
+	take: capture_take.Take // in the picture; its hands are in `hands`
+	seen: [eye.Seen] // of each frame
+	times: [long] // of each frame in the video, in microseconds
+	face: file.FaceTrack? // if the kind of eye sees faces
+	hands: [f32] // both of each frame as the eye tells them, rows go down; none if no picture has any
+	people: int // pictures with a person
+	backend: str
+}
+
+fn film(m: Movie, e: eye.Eye, p: Part) -> Film! {
+	if p.from<0||p.to!=-1&&p.to<p.from||p.stride<1||p.most<0 { fail("invalid video range, stride or frame limit") }
+	let seek = m.seek
+	let next = m.next
+	let backend = m.backend
+	let progress = p.progress
+	if p.from>0&&!seek(p.from) { fail("seek failed") }
+	eye.forget(e)
+	let end = p.to>=0 ? min(m.seconds, p.to) : m.seconds
+	let all = m.seconds>0 ? int((end-p.from)/33333/long(p.stride))+1 : 0
+	let t = capture_take.new_take(true)
+	let f = Film { take: t, seen: [], times: [], face: none, hands: [], people: 0, backend: e.kind+" / "+backend() }
+	var index = 0
+	while true {
+		let shot = next()??Shot { view: eye.View { p: picture.Picture { pixels: [], wide: -1, high: 0, turn: 0 }, at: 0 }, bad: false }
+		let v = shot.view
+		if v.p.wide<0 { break }
+		if p.to>=0&&v.at>p.to { break }
+		if v.at<p.from { continue }
+		index++
+		if (index-1)%p.stride!=0 { continue }
+		if shot.bad { fail("picture conversion failed") }
+		if t.wide==0 {
+			t.wide = eye.wide(v)
+			t.high = eye.high(v)
+		}
+		let seen = eye.see(e, v)?
+		let i = capture_take.add_frame(t.frames, _seconds(v.at-p.from))
+		_joints(e, seen, t.high, t.frames, i)
+		if seen.person { f.people++ }
+		push(f.seen, seen)
+		push(f.times, v.at)
+		if p.most>0&&len(f.seen)>=p.most||!progress(len(f.seen), all) { break }
+	}
+	let many = len(f.seen)
+	if many==0 { fail(backend()=="" ? "no decodable pictures" : "no pictures in the range") }
+	t.source = e.set.id
+	t.rate = many>1 ? f32(f64(many-1)*1000000.0/f64(max(1, f.times[many-1]-f.times[0]))) : 30.0
+	if any(f.seen, s => len(s.face)>0) { f.face = capture_take.face_of(map(f.seen, s => s.face), map(range(0, many), i => track.time(t.frames, i)), t.rate) }
+	if any(f.seen, s => len(s.hands)>0) {
+		for s in f.seen { for k in 0..2*file.HAND { push(f.hands, k<len(s.hands) ? s.hands[k] : 0.0) } }
+	}
+	return f
+}
+
+// ---- tests
+
+test "live, the same as before" {
+	let d = trial.dice(6)
+	for k in 0..8 {
+		let s = settings()
+		s.smooth = k!=2
+		s.most = k==5 ? 6 : 0
+		let l = live(net_eye.trial_eye(d, k)?, s)
+		var at: long = 1000*long(trial.pick(d, 100))
+		for i in 0..22 {
+			at += long(trial.pick(d, 5))*11111
+			let what = trial.pick(d, 12)
+			if what==0 { reset(l) }
+			if i==4 { record(l) }
+			let shot = Shot { view: trial.view(d, at, k==3 ? 270 : 0), bad: what==1 }
+			if let _ = show(l, shot) {} else e { trial.add_text(d, e) }
+			trial.add(d, l.person ? 1 : 0)
+			for x in 0..file.FRAME { trial.add(d, gpu.bits(l.now.n[x])) }
+			for x in [l.wide, l.high, l.pictures, l.people, l.take.frames.many] { trial.add(d, x) }
+			if i==16 { trial.add_take(d, stop(l)) }
+		}
+	}
+	assert $"{d.sum}"=="10135656850943892848"
+}
+
+fn _next(shots: [Shot], now: [int]) -> Shot? {
+	now[0] += 1
+	return now[0]<=len(shots) ? shots[now[0]-1] : none
+}
+
+fn _seek(us: long, now: [int]) -> bool {
+	now[0] = int(us*30/1000000)
+	return us<900000
+}
+
+fn _done(d: trial.Dice, done, all, last: int) -> bool {
+	trial.add(d, done)
+	trial.add(d, all)
+	return done!=last
+}
+
+// Pictures 1/30 seconds apart, one of them bad if `bad` is not -1.
+fn _movie(d: trial.Dice, many, turn, bad: int) -> Movie {
+	let shots = map(range(0, many), i => Shot { view: trial.view(d, long(i)*1000000/30, turn), bad: i==bad })
+	let now = [0]
+	let next: fn() -> Shot? = () => _next(shots, now)
+	let seek: fn(long) -> bool = us => _seek(us, now)
+	return Movie { seconds: long(many)*1000000/30, seek, next, backend: () => many>0 ? "test" : "" }
+}
+
+test "a video, the same as before" {
+	let d = trial.dice(7)
+	for k in 0..16 {
+		let e = net_eye.trial_eye(d, k)?
+		let m = _movie(d, k==9 ? 0 : 10+trial.pick(d, 10), 90*(k%4), k==10 ? 5 : -1)
+		let p = all_of_it()
+		if k%3==1 { p.from = 100000 }
+		if k%4==1 { p.to = 300000 }
+		if k%5==2 { p.stride = 2 }
+		if k==6 { p.most = 4 }
+		if k==11 { p.from = 950000 }
+		if k==12 { p.stride = 0 }
+		if k==13 {
+			p.from = 1000
+			p.to = 1001
+		}
+		let last = k==7 ? 3 : -1
+		p.progress = (done, all) => _done(d, done, all, last)
+		if let f = film(m, e, p) {
+			trial.add_take(d, f.take)
+			for s in f.seen {
+				trial.add(d, s.person ? 1 : 0)
+				trial.add_all(d, s.points)
+				trial.add_all(d, s.sure)
+			}
+			for x in f.times { trial.add(d, x) }
+			if let face = f.face { trial.add_all(d, face.frames) }
+			for x in f.hands { trial.add(d, gpu.bits(x)) }
+			trial.add(d, f.people)
+			trial.add_text(d, f.backend)
+		} else e { trial.add_text(d, e) }
+	}
+	assert $"{d.sum}"=="6069561257462137700"
+}

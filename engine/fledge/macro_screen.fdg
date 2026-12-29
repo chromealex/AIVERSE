@@ -194,11 +194,15 @@ fn on_triangle(g: ScreenRaster, p: ScreenPlace, c: [f32], out: [f32]) -> f64? {
 
 fn _near_one(x: f32) -> bool { return abs(x-1.0)<0.001 }
 
+fn good_surface(from: [f32], depth: f64, nx, ny, nz, height: f32) -> bool {
+	if len(from)!=FOUND||!_all_finite(from)||!(depth>=0.0)||!(depth<=1.0)||!(abs(height)<=10.0)||!(nz>=0.0) { return false }
+	if !_near_one(_dot(from, 3, 3))||!_near_one(_dot(from, 6, 6))||!_near_one(_dot(from, 9, 9))||!_near_one(nx*nx+ny*ny+nz*nz) { return false }
+	return abs(_dot(from, 3, 6))<=0.001&&abs(_dot(from, 3, 9))<=0.001&&abs(_dot(from, 6, 9))<=0.001
+}
+
 // Moves a point with the relief and turns its normal with that of the pictures. `out` gets position, normal, half of what it stands for along x and y.
 fn moved(g: ScreenRaster, p: ScreenPlace, from: [f32], depth: f64, nx, ny, nz, height: f32, out: [f32]) -> bool {
-	if !_good(g)||!_good_place(g, p)||len(from)!=FOUND||!_all_finite(from)||!(depth>=0.0)||!(depth<=1.0)||!(abs(height)<=10.0)||!(nz>=0.0) { return false }
-	if !_near_one(_dot(from, 3, 3))||!_near_one(_dot(from, 6, 6))||!_near_one(_dot(from, 9, 9))||!_near_one(nx*nx+ny*ny+nz*nz) { return false }
-	if abs(_dot(from, 3, 6))>0.001||abs(_dot(from, 3, 9))>0.001||abs(_dot(from, 6, 9))>0.001 { return false }
+	if !_good(g)||!_good_place(g, p)||!good_surface(from, depth, nx, ny, nz, height) { return false }
 	for k in 0..3 {
 		out[k] = from[k]+from[3+k]*height
 		out[3+k] = from[6+k]*nx+from[9+k]*ny+from[3+k]*nz

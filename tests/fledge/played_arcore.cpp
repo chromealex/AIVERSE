@@ -100,10 +100,7 @@ __attribute__((visibility("default"))) void next(bool newer, int planes) {
     paint(g_picture, chance(9) ? 0x23 : 0x24, 2 * int(4 + chance(30)), 2 * int(4 + chance(20)));
     paint(g_depth, chance(9) ? 0x30 : 0x31, int(3 + chance(20)), int(3 + chance(20)));
     if (g_depth.format == 0x30 && chance(9) == 0) g_depth.bytes[0].resize(3);   // broken
-    if (planes < 0)
-        for (size_t i = 0; i < g_seen.size();)   // ARCore forgets a plane after it said once that it is gone
-            if (g_seen[i]->state == 2) g_seen.erase(g_seen.begin() + long(i));
-            else ++i;
+    if (planes < 0) std::erase_if(g_seen, [](const auto& p) { return p->state == 2; });   // ARCore forgets a plane after it said once that it is gone
     const int more = planes < 0 ? int(chance(3)) : planes - int(g_seen.size());
     for (int i = 0; i < more; ++i) g_all.push_back(std::make_unique<Plane>()), g_seen.push_back(g_all.back().get());
     for (Plane* p : g_seen) {

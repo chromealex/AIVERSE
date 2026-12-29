@@ -3,6 +3,7 @@ use game/chance
 use game/command
 use game/common_components
 use game/components
+use game/digest
 use game/effects
 use game/events
 use game/game
@@ -1003,4 +1004,52 @@ fn ability_silenced(g: game.Game, tick: long, player: int, index: int) -> bool {
 		// PlayersSilence slotIndexes
 	}
 	return false
+}
+
+fn hash_skill_objects(g: game.Game, h: digest.Hasher) {
+	for i in 0..len(g.pulled.owner) {
+		if i>=len(g.pulled.owner) { break }
+		let e = g.pulled.owner[i]
+		digest.entity(h, e)
+		digest.entity(h, g.pulled.data[i].target_)
+		digest.number(h, g.pulled.data[i].way)
+		digest.number(h, g.pulled.data[i].vel)
+		digest.narrow(h, g.pulled.data[i].done ? 1 : 0)
+	}
+	for i in 0..len(g.area.owner) {
+		if i>=len(g.area.owner) { break }
+		let e = g.area.owner[i]
+		let a = pools.at(g.area, i)
+		if a.goal.index!=4294967295||a.arrived||a.deaths!=0||a.spent!=0 {
+			digest.entity(h, e)
+			digest.entity(h, a.goal)
+			digest.narrow(h, a.arrived ? 1 : 0)
+			digest.signed_narrow(h, a.deaths)
+			digest.signed_narrow(h, a.spent)
+		}
+	}
+	for i in 0..len(g.transfer.owner) {
+		if i>=len(g.transfer.owner) { break }
+		let e = g.transfer.owner[i]
+		digest.entity(h, e)
+		digest.number(h, g.transfer.data[i].collected)
+		digest.number(h, g.transfer.data[i].to_grab)
+		digest.number(h, g.transfer.data[i].grab_left)
+		digest.number(h, g.transfer.data[i].wait_)
+		digest.number(h, g.transfer.data[i].fill_left)
+		digest.number(h, g.transfer.data[i].acc)
+	}
+	for i in 0..len(g.statuses.owner) {
+		if i>=len(g.statuses.owner) { break }
+		let e = g.statuses.owner[i]
+		let st = pools.at(g.statuses, i)
+		for in_ in st.list {
+			if in_.spent!=0||in_.group!=0 {
+				digest.entity(h, e)
+				digest.narrow(h, in_.def)
+				digest.signed_narrow(h, in_.spent)
+				digest.narrow(h, in_.group)
+			}
+		}
+	}
 }

@@ -40,7 +40,8 @@ fn numbered[T](a: archive.Archive, all: {long: T}, least: int, blank: fn() -> T,
 	for i in ids {
 		if !a.ok { break }
 		let id = archive.wide(a, i, 8)
-		out[id] = each(a.writing ? all[id] : blank())
+		let one = each(a.writing ? all[id] : blank())
+		if !has(out, id) { out[id] = one }
 	}
 	return out
 }
@@ -105,7 +106,9 @@ fn _standing(a: archive.Archive, x: race_course.RaceStanding) -> race_course.Rac
 }
 
 fn session_bytes(a: archive.Archive, s: race_session.RaceSessionState) {
-	s.phase = race_session.race_phase_of(int(archive.wide(a, race_session.ordinal_race_phase(s.phase), 1)))
+	let phase = int(archive.wide(a, race_session.ordinal_race_phase(s.phase), 1))
+	s.phase = race_session.race_phase_of(phase)
+	if phase>race_session.ordinal_race_phase(race_session.RacePhase.Finished) { a.ok = false }
 	s.go_tick = archive.wide(a, s.go_tick, 4)
 	s.first_finish_tick = archive.wide(a, s.first_finish_tick, 4)
 	s.end_tick = archive.wide(a, s.end_tick, 4)

@@ -12,6 +12,7 @@
     "demos/subsurface-leaf/web/build.py",
     "docs/agent-handoffs/fledge-gfx-gi-frames.md",
     "docs/agent-handoffs/fledge-gfx-gi-movers.md",
+    "docs/agent-handoffs/fledge-gfx-macro-tiles.md",
     "docs/agent-handoffs/fledge-render-animation-1.md",
     "docs/agent-handoffs/fledge-render-animation-2.md",
     "docs/agent-handoffs/fledge-render-animation-3.md",

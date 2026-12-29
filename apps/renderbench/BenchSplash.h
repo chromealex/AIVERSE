@@ -5,7 +5,7 @@
 // presenting - and the bar follows the real steps (Bench::initWeight / initStepProgress). The last step warms
 // the walk up behind the screen (streaming cells, VIVID humans, pipelines, real frames), then the screen
 // fades out over the first walking frames. The stage text and the demo title are an overlay drawn with the
-// engine ImGuiLayer (engine UI font: Latin + Cyrillic, rasterised at the display's pixel density).
+// engine FlatDraw (engine UI font: Latin + Cyrillic, rasterised at the display's pixel density).
 //
 // Modes: the walk gets the full screen; --walk with --capture and the walk autopilot leave as soon as loading
 // is done (LoadingOnly); every other mode (stills, tours, sequences, video, benchmarks) has no screen and runs
@@ -13,9 +13,8 @@
 // --splash-frames DIR writes frames from the first one to the end of the fade (evidence of the screen).
 #pragma once
 #include "Bench.h"
-#include "engine/render/ImGuiLayer.h"
+#include "engine/render/FlatDraw.h"
 #include "engine/splash/SplashBoot.h"
-#include "imgui.h"
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -26,7 +25,7 @@ namespace nemi::bench {
 
 struct BenchSplash {
     splash::Boot boot;
-    render::ImGuiLayer text;
+    render::FlatDraw text;
     bool textReady=false, active=false;
     Clock::time_point origin=Clock::now();
     std::string framesDir;      // --splash-frames
@@ -85,7 +84,7 @@ struct BenchSplash {
         h.stepUntil=[&bench](gfx::Device& dev,int i){return bench.initStep(dev,i);};
         h.stepProgress=[&bench](int i){return bench.initStepProgress(i);};
         h.frame=[&bench](gfx::Device& dev,double){bench.draw(dev);};
-        h.overlay=[this,&bench](gfx::Device& dev,double dt,float shown,int step){overlay(dev,bench,dt,shown,step);};
+        h.overlay=[this,&bench](gfx::Device& dev,double,float shown,int step){overlay(dev,bench,shown,step);};
         h.overlayFades=true;
         h.pixelScale=[]{return platform::dpiScale();};
         origin=Clock::now();
@@ -94,26 +93,22 @@ struct BenchSplash {
         return true;
     }
 
-    void overlay(gfx::Device& d,Bench& bench,double dt,float shown,int step) {
+    void overlay(gfx::Device& d,Bench& bench,float shown,int step) {
         if(!textReady)return;
         const float alpha=std::clamp(boot.opacity(),0.f,1.f);
         gfx::PassDesc pass;pass.clearColorEnabled=false;pass.clearDepthEnabled=false;
         d.beginPass(pass);
-        text.newFrame(dt);
-        const ImGuiViewport* vp=ImGui::GetMainViewport();
-        const float W=vp->Size.x,H=vp->Size.y,x0=vp->Pos.x,y0=vp->Pos.y;
-        ImDrawList* dl=ImGui::GetForegroundDrawList();
-        ImFont* font=ImGui::GetFont();
-        auto centred=[&](const char* s,float size,float y,ImU32 col){
-            const ImVec2 sz=font->CalcTextSizeA(size,1e9f,0,s);
-            dl->AddText(font,size,ImVec2(std::round(x0+(W-sz.x)*.5f),std::round(y0+y)),col,s);
+        text.newFrame();
+        const float W=text.width(),H=text.height();
+        auto centred=[&](std::string_view s,float size,float y,uint32_t col){
+            text.text(size,std::round((W-text.textSize(size,s).x)*.5f),std::round(y),col,s);
         };
-        auto rgba=[&](int r,int g,int b,float a){return IM_COL32(r,g,b,int(std::clamp(a*alpha,0.f,1.f)*255.f+.5f));};
+        auto rgba=[&](int r,int g,int b,float a){return render::rgba(uint8_t(r),uint8_t(g),uint8_t(b),uint8_t(std::clamp(a*alpha,0.f,1.f)*255.f+.5f));};
         // Title under the logo (the engine screen's mark sits at 47% of the height, 34% tall).
         const float titleSize=std::clamp(H*.042f,22.f,64.f),subSize=std::clamp(H*.02f,13.f,28.f);
         centred("Nemi",titleSize,H*.655f,rgba(240,240,242,.95f));
         const std::string sub=bench.config["walk"].getStr("title","Музей движка · Engine museum");
-        centred(sub.c_str(),subSize,H*.655f+titleSize*1.25f,rgba(200,204,210,.7f));
+        centred(sub,subSize,H*.655f+titleSize*1.25f,rgba(200,204,210,.7f));
         // Stage of the real loading work above the bar (bottom bar: 10% from the edge).
         char line[160];
         const int pct=int(std::round(std::clamp(shown,0.f,1.f)*100.f));

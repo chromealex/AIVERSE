@@ -93,6 +93,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Relations, treaties and deals between factions, advice for a machine | `diplomacy.fdg` | the rules in `mechanics/Diplomacy.h` |
 | Which act or offer a machine chooses | `ai_choices.fdg` | the choices in `mechanics/AiSocialPolicy.h` |
 | MIMIC: motion from video, cleaning of a track, its lifting into space, feet that stand, poses of a body and fingers, faces, pictures for the network | `capture_track.fdg`, `capture_lift.fdg`, `capture_feet.fdg`, `capture_pose.fdg`, `capture_face.fdg`, `capture_picture.fdg` | the steps in `animation/capture/` |
+| MIMIC as a whole: takes, clips for a rig, what finds a person in a picture, live cameras and videos, kernels | `capture_take.fdg`, `capture_rig.fdg`, `capture_eye.fdg`, `capture_net_eye.fdg`, `capture_live.fdg`, `capture_gpu.fdg` | nothing yet, `animation/capture/` waits for its callers |
 | Guided motion: the way of the root, targets for hands and feet, poses on the way to others, how far a clip misses | `motion_path.fdg`, `motion_director.fdg` | the plan and the frames of `animation/director/` |
 | Files of guided motion, of clips for editing, of tools that make motion, and of motion from video | `motion_file.fdg`, `motion_clip_file.fdg`, `capture_file.fdg` | the readers and writers in `animation/director/`, `animation/capture/` |
 | Changes of whole poses: a pose that takes over smoothly, bones moved by physics, a pose on another skeleton, where a root goes, marks of a clip, shares of work | `pose_change.fdg`, `pose_other.fdg`, `root_motion.fdg`, `work_shares.fdg` | the numbers of `animation/*.h` of that name |
@@ -366,6 +367,23 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/neural/NeuralSession.h`: `neural_session.fdg`
 - `engine/neural/OnnxReader.cpp`: `neural_onnx.fdg`
 - `engine/neural/OnnxReader.h`: `neural_onnx.fdg`
+- `engine/animation/capture/CaptureSkeleton.h`: `capture_take.fdg`
+- `engine/animation/capture/LandmarkSets.h`: `capture_file.fdg`
+- `engine/animation/capture/LandmarkJson.h`: `capture_take.fdg`
+- `engine/animation/capture/FaceJson.h`: `capture_take.fdg`
+- `engine/animation/capture/FaceCapture.h`: `capture_take.fdg`
+- `engine/animation/capture/TrackCleanup.h`: `capture_take.fdg`
+- `engine/animation/capture/FootContacts.h`: `capture_take.fdg`
+- `engine/animation/capture/Lifting.h`: `capture_take.fdg`
+- `engine/animation/capture/PoseSolver.h`: `capture_rig.fdg`
+- `engine/animation/capture/FingerSolver.h`: `capture_rig.fdg`
+- `engine/animation/capture/PoseImage.h`: `capture_net_eye.fdg`
+- `engine/animation/capture/PoseEstimator.h`: `capture_eye.fdg`
+- `engine/animation/capture/NeuralPoseEstimator.h`: `capture_net_eye.fdg`
+- `engine/animation/capture/LiveCapture.h`: `capture_live.fdg`
+- `engine/animation/capture/CaptureVideo.h`: `capture_live.fdg`
+- `engine/animation/capture/GpuCapture.h`: `capture_gpu.fdg`
+- `engine/animation/capture/GpuPoseImage.h`: `capture_gpu.fdg`
 - `engine/fluid/GpuLiqua.h`: `liquid_gpu.fdg`
 - `engine/fluid/GpuLiquaFlip.h`: `liquid_gpu.fdg`
 - `engine/fluid/GpuLiquaFlood.h`: `liquid_gpu.fdg`
@@ -509,6 +527,8 @@ The owner decided on 2026-12-29 to move the rest first and to tune afterwards, b
 - Files of motion and of motion from video: numbers that are not finite are written as 0; the C++ wrote `nan`, which no reader took. A file of points that is
   refused gives an empty track without a name of its kind. `readHandFrame` is gone, as nothing called it.
 - Pictures for networks and files of training examples of more than 2 GB are refused. The sizes in a PPM must be plain digits.
+- MIMIC in Fledge: the kinds of eyes are a list of the host and not a global one; a kind with a known name is always refused, also the same one again. A video or
+  a camera gives pictures as RGBA. A film that fails gives only its error, not what was found before.
 - MIMIC: `smoothTrack(track, settings)` smooths all joints; `smoothJoint` is gone.
 - Scenes of rigid bodies: the whole file is read before the first body is made, so a fault of a later body is told before one that only Box3D can find in an
   earlier body. The turn of the frames of a distance joint is no turn at all; before it was four zeros.

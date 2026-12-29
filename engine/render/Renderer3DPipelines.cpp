@@ -46,7 +46,6 @@ constexpr uint32_t kKeyModelVirtualTrilinear = 1u << 31; // opt-in indexed page-
 constexpr uint32_t kKeySkinned = 1, kKeyNormalMap = 2, kKeyAlphaMask = 4, kKeyShadow = 8, kKeyBaked = 64, kKeyMorph = 128,
                    kKeyInstanced = 256, kKeyOutline = 512, kKeyLightmap = 2048, kKeyProbes = 4096, kKeyLodFade = 8192, kKeyMaterialPalette = 16384;   // GI keys: agent-lightbake
 // Model fragment slots 0..6, 9..12 are taken (12: SSR scene depth); up to four graph textures follow.
-constexpr int kGraphTextureSlot = 13;
 } // namespace
 
 void ModelPipelineCache::retirePrograms(Renderer3D& r) {
@@ -437,7 +436,7 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
         }
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
         sd.linearTarget = gbufferMrt||tileReplay||(materialCapture&&macroAppearance>=2);   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
-        // tex11/tex12: SSR scene colour/depth; graph textures follow at kGraphTextureSlot.
+        // tex11/tex12: SSR scene colour/depth; graph textures follow at 13.
         sd.uniformSlots = aoPreviousDeformation ? 8 : dynamicGi ? ((vtSampling||macroGi) ? 8 : 7) : (vtSampling||environment||macroAppearance||macroSlab) ? 7 : (shadow ? 5 : 6);
         if(tileReplay)sd.uniformSlots=tilePhase==macro::TileModelPass::NativeReceiver?7:8;
         sd.textureSlots = alphaR8 ? 16 : vtSampling ? virtualTableSlot+1 :

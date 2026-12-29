@@ -828,3 +828,19 @@ fn step_vehicle(d: VehicleControllerDef, s: VehicleState, tick: long, dt: num.Nu
 	}
 	return out
 }
+
+fn vehicle_state_with(yaw: num.Num, yaw_rate: num.Num, pitch: num.Num, roll: num.Num, steer: num.Num, rpm: num.Num, airspeed: num.Num, sink: num.Num, long_accel: num.Num, track_left: num.Num, track_right: num.Num) -> VehicleState {
+	let it = new_vehicle_state()
+	it.yaw = yaw
+	it.yaw_rate = yaw_rate
+	it.pitch = pitch
+	it.roll = roll
+	it.steer = steer
+	it.rpm = rpm
+	it.airspeed = airspeed
+	it.sink = sink
+	it.long_accel = long_accel
+	it.track_left = track_left
+	it.track_right = track_right
+	return it
+}

@@ -4,15 +4,15 @@ use ui_letters
 use ui_linear
 use ui_paint
 
-@export(nemi_fdg_ui_painter) fn ui_painter(door: ptr, texts: [str]) -> fn(ui_paint.PaintDo, long, long, [f32], [u8]) -> long {
+@export(nemi_fdg_ui_painter) fn ui_painter(door: ptr, texts: [str]) -> fn(ui_paint.PaintDo, long, long, ptr, int, ptr, int) -> long {
 	let g = gpu.Gpu { door }
 	let p = ui_paint.open(g, texts)
-	return (op, a, b, row, bytes) => ui_paint.call(g, p, op, a, b, row, bytes)
+	return (op, a, b, row, count, bytes, many) => ui_paint.call(g, p, op, a, b, row, count, bytes, many)
 }
 
-@export(nemi_fdg_ui_letters) fn letters_of(host: ptr) -> fn(ui_letters.LettersDo, long, long, [f32], [u8], [long]) -> long {
+@export(nemi_fdg_ui_letters) fn letters_of(host: ptr) -> fn(ui_letters.LettersDo, long, long, ptr, int, ptr, int, ptr, int) -> long {
 	let s = ui_letters.letters(host)
-	return (op, a, b, x, bytes, row) => ui_letters.call(s, op, a, b, x, bytes, row)
+	return (op, a, b, x, count, bytes, many, row, wide) => ui_letters.call(s, op, a, b, x, count, bytes, many, row, wide)
 }
 
 @export(nemi_fdg_ui_linear_open) fn ui_linear_open(door: ptr, texts: [str], s: [int]) -> bool = ui_linear.open(gpu.Gpu { door }, texts, s)

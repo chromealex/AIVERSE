@@ -1,7 +1,9 @@
 use game/ability_data
+use game/archive
 use game/chance
 use game/components
 use game/curve_kernels
+use game/digest
 use game/effects
 use game/events
 use game/game
@@ -18,6 +20,7 @@ use game/pools
 use game/routes
 use game/sides
 use game/simulation
+use game/through
 use game/vec
 
 const ENV_WIND = 3
@@ -953,4 +956,102 @@ fn env_spline_at(me: EnvSpline, d: num.Num) -> vec.V3 {
 		return me.nodes[i]
 	}
 	return me.nodes[i-1]+(me.nodes[i]-me.nodes[i-1])*((d-me.cum[i-1])/seg)
+}
+
+fn new_moving() -> Moving {
+	return Moving {
+		area: pools.nobody(),
+		dist: num.zero()
+	}
+}
+
+fn new_env_auto() -> EnvAuto {
+	return EnvAuto {
+		timer: num.zero(),
+		late: false,
+		moving: []
+	}
+}
+
+fn _step(g: game.Game, a: archive.Archive, b: int) {
+	g.env_blizzard.data[b].blizzard = archive.number(a, g.env_blizzard.data[b].blizzard)
+	g.env_blizzard.data[b].resist = archive.number(a, g.env_blizzard.data[b].resist)
+}
+
+fn io_environment(g: game.Game, a: archive.Archive) {
+	let st = env_state(g)
+	if st==none {
+		return
+	}
+	pairs.the(st).puddles_state = archive.small(a, pairs.the(st).puddles_state, 1)
+	pairs.the(st).snow_state = archive.small(a, pairs.the(st).snow_state, 1)
+	pairs.the(st).blizzard_state = archive.small(a, pairs.the(st).blizzard_state, 1)
+	pairs.the(st).lightning_state = archive.small(a, pairs.the(st).lightning_state, 1)
+	pairs.the(st).puddles = archive.number(a, pairs.the(st).puddles)
+	pairs.the(st).rain_timer = archive.number(a, pairs.the(st).rain_timer)
+	pairs.the(st).snow_timer = archive.number(a, pairs.the(st).snow_timer)
+	pairs.the(st).snow_fill = archive.number(a, pairs.the(st).snow_fill)
+	pairs.the(st).blizzard_timer = archive.number(a, pairs.the(st).blizzard_timer)
+	pairs.the(st).lightning_timer = archive.number(a, pairs.the(st).lightning_timer)
+	pairs.the(st).lightning_kill = archive.number(a, pairs.the(st).lightning_kill)
+	pairs.the(st).lightning_pos = archive.point(a, pairs.the(st).lightning_pos)
+	pairs.the(st).wind_force = archive.point(a, pairs.the(st).wind_force)
+	pairs.the(st).wind_blow = archive.number(a, pairs.the(st).wind_blow)
+	pairs.the(st).wind_idle = archive.number(a, pairs.the(st).wind_idle)
+	pairs.the(st).wind_dir = archive.signed(a, pairs.the(st).wind_dir, 4)
+	pairs.the(st).wind_visual = archive.signed(a, pairs.the(st).wind_visual, 4)
+	// fog-seen cells are SideFogSeen components (ECS-only E1.5); the stream keeps the former slot-ordered list
+	var fog_seen = game_state.gather_sides14(g, it => it.cells)
+	through.through_list_env_auto(a, pairs.the(st).autos)
+	through.through_list_u64(a, pairs.the(st).weather_killed)
+	through.through_list_list_int(a, fog_seen)
+	if !a.writing&&a.ok&&!game_state.scatter_sides14_cells(g, fog_seen) {
+		archive.fail(a)
+	}
+	// blizzard health: EnvBlizzard components (ECS-only E2.3), ascending entity index
+	if a.ok {
+		game_state.io_by_index5(g, a, p1 => _step(g, a, p1))
+	}
+}
+
+fn hash_environment(g: game.Game, h: digest.Hasher) {
+	let st = env_state(g)
+	if st==none {
+		return
+	}
+	digest.narrow(h, pairs.the(st).puddles_state|(pairs.the(st).snow_state<<8)|(pairs.the(st).blizzard_state<<16)|(pairs.the(st).lightning_state<<24))
+	digest.number(h, pairs.the(st).puddles)
+	digest.number(h, pairs.the(st).rain_timer)
+	digest.number(h, pairs.the(st).snow_timer)
+	digest.number(h, pairs.the(st).blizzard_timer)
+	digest.number(h, pairs.the(st).lightning_timer)
+	digest.number(h, pairs.the(st).lightning_kill)
+	digest.point(h, pairs.the(st).wind_force)
+	digest.number(h, pairs.the(st).wind_blow)
+	digest.number(h, pairs.the(st).wind_idle)
+	digest.signed_narrow(h, pairs.the(st).wind_dir)
+	for a in pairs.the(st).autos {
+		digest.number(h, a.timer)
+		digest.narrow(h, len(a.moving))
+		for mv in a.moving {
+			digest.number(h, mv.dist)
+		}
+	}
+	for e in pools.by_index(g.env_blizzard) {
+		let u = pools.row(g.env_blizzard, e)
+		digest.narrow(h, e.index)
+		digest.number(h, g.env_blizzard.data[u].blizzard)
+	}
+}
+
+fn io(a: archive.Archive, x: EnvAuto) {
+	x.timer = archive.number(a, x.timer)
+	x.late = archive.flag(a, x.late)
+	through.through_list_moving(a, x.moving)
+}
+
+// save io of the environment state (found by ADL from Archive)
+fn io2(a: archive.Archive, x: Moving) {
+	x.area = archive.entity(a, x.area)
+	x.dist = archive.number(a, x.dist)
 }

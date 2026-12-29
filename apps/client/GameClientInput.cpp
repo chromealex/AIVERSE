@@ -309,7 +309,6 @@ void GameClient::event(const Event& incoming) {
         mapped.button=inputShortcuts_.logicalMouseButton(incoming.button);
         if(mapped.button<0)return; // unassigned physical button cannot select/order
     }
-    if (!uiWants) overlay_.handleEvent(e);
     mapDragEvent(e, uiWants);   // rules "mapClick": drag from a map-drag HUD element onto the map (ClientScriptCmd.cpp)
     if (e.type == EventType::KeyDown || e.type == EventType::KeyUp) {
         const int code=int(e.key);
