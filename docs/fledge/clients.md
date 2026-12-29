@@ -726,3 +726,18 @@ map through `community_session.make`, without initializing a spool.
 An incompatible input or unexpected command returns 2. A wrong or
 unvisited checksum returns 1. Run
 `python3 tools/fledge/module_tests.py community_replay`.
+
+## Mechanics520 physics bindings and actions
+
+Port the opt-in Polaris, Resonance and Umbra workshop bindings and six
+actions. Keep GameCore movement authoritative. Exercise sparse component
+registration, movement order, save bytes and invalid commands against
+the native workshop expectations.
+
+`game/workshop_physics.install` registers only live, valid authored
+components. `actions` places drive, pin and grip updates before movement
+and clears residual guidance afterward. The existing `magnets`,
+`resonance` and `umbra` policies calculate forces, threshold crossings and
+foot support. Ground links refuse planetary surfaces, and magnetic
+guidance requires synchronous movement. Run
+`python3 tools/fledge/module_tests.py workshop_physics`.

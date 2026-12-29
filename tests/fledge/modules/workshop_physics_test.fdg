@@ -1,0 +1,128 @@
+// The same runner, stand, gate and frequencies as mechanics520_actions_tests.cpp.
+use fs
+use game/command
+use game/game
+use game/game_core as core
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/persistent_ecs as kept
+use game/pools
+use game/workshop_fields as fields
+use game/workshop_physics as physics
+use game_data as data
+use process
+
+struct Fixture { r: physics.Runtime, runner,stand,other: pools.Entity }
+
+fn _read(name: str) -> str! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/mechanics520/"+name
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+fn _attach(m: run.Run, map_: data.Node, placed: [pools.Entity], found: [physics.Runtime]) -> ! {
+	let b = fields.read(map_,placed,e=>pools.alive(m.g.living,e))?
+	let r = physics.install(m,b)?
+	physics.actions(r,b)?
+	push(found,r)
+}
+
+fn _fixture() -> Fixture! {
+	let map_ = _read("maps/workshop.json")?
+	let doc = data.parse(map_)?
+	let found: [physics.Runtime] = []
+	let played = setup.begin_with(setup.Wish {
+		rules:_read("rules.json")?,map_,seed:41,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	},(m,s,r,p)=>_attach(m,doc,p,found))?
+	let p = played.placed
+	return Fixture { r:found[0],runner:p[0],stand:p[2],other:p[4] }
+}
+
+fn _send(x: Fixture, id: str, target: pools.Entity, args_: [long]) -> bool {
+	let c = command.new_command()
+	c.tick = x.r.m.g.tick
+	c.player = 1
+	c.units = [x.stand]
+	c.target_ = target
+	c.args_ = args_
+	return physics.action(x.r,id,c)
+}
+
+test "workshop actions straddle movement and leave all routing to GameCore" {
+	let x = _fixture()?
+	let r = x.r
+	let g = r.m.g
+	let names = map(r.m.systems,s=>s.name)
+	assert contains(join(names,"|"),"project.physics.prepare|movement|project.physics.finish")
+	assert run.step(r.m)
+	assert !_send(x,"polaris_engage",x.other,[])
+	core.rules(g).movement.async_paths = true
+	assert !_send(x,"polaris_engage",x.runner,[])
+	core.rules(g).movement.async_paths = false
+	assert _send(x,"polaris_engage",x.runner,[])
+	assert !_send(x,"umbra_pin",x.runner,[])
+	for _ in 0..4 {
+		assert run.step(r.m)
+		let motion = pools.get(g.mobile,x.runner)
+		assert !motion.moving&&len(motion.path)==0
+	}
+	assert pools.get(r.grips,x.stand).target==x.runner&&pools.get(g.transform,x.runner).pos.z>num.of(4)
+	assert _send(x,"polaris_release",pools.nobody(),[])
+	assert !_send(x,"polaris_release",pools.nobody(),[])
+	assert !_send(x,"resonance_drive",pools.nobody(),[20001])
+	assert _send(x,"resonance_drive",pools.nobody(),[160])
+	assert run.step(r.m)
+	assert _send(x,"umbra_pin",x.runner,[])
+	assert !_send(x,"polaris_engage",x.runner,[])
+	let buffs = pools.get(g.buffs,x.runner)
+	buffs.stun_until = g.tick+40
+	let until = buffs.stun_until
+	assert run.step(r.m)&&run.step(r.m)
+	assert buffs.stun_until==until&&pools.get(r.pins,x.stand).target==x.runner
+	let d = pools.get(r.drives,x.stand)
+	assert d.rises==1&&pools.get(r.magnets_,x.stand).pole== -1
+	assert _send(x,"umbra_release",pools.nobody(),[])
+	assert _send(x,"resonance_stop",pools.nobody(),[])
+	let level = d.level
+	assert run.step(r.m)&&d.level<level&&d.level>num.zero()&&d.rises==1
+}
+
+test "workshop components use native v1 sizes and restore a pending grip" {
+	let x = _fixture()?
+	let r = x.r
+	let ids = ["polaris.magnet","polaris.grip","resonance.resonator","resonance.drive","umbra.projection","umbra.hold"]
+	let bytes = [25,10,32,21,104,9]
+	for i in 0..len(ids) {
+		let row = kept.component_value(r.m.parts,ids[i],x.stand)
+		assert row.found==kept.Found.Present&&len(row.bytes)==bytes[i]
+	}
+	let parts = r.m.parts
+	let south = kept.component_value(parts,"polaris.magnet",x.runner)
+	assert south.bytes[0]==255
+	south.bytes[0] = 2
+	assert kept.edit(parts,r.m.g.living,kept.Edit.Set,"polaris.magnet",x.runner,south.bytes)!=""
+	let grip = kept.component_value(parts,"polaris.grip",x.stand)
+	grip.bytes[9] = 1
+	assert kept.edit(parts,r.m.g.living,kept.Edit.Set,"polaris.grip",x.stand,grip.bytes)!=""
+	assert run.step(r.m)&&_send(x,"polaris_engage",x.runner,[])
+	let digest = run.checksum(r.m)
+	let saved = run.write(r.m)
+	assert _send(x,"polaris_release",pools.nobody(),[])
+	assert run.read(r.m,saved)==""&&run.checksum(r.m)==digest
+	assert pools.get(r.grips,x.stand).target==x.runner
+	game.destroy(r.m.g,x.runner)
+	assert run.step(r.m)&&pools.get(r.grips,x.stand).player==0
+}
+
+test "absent, invalid and repeated bindings do not create duplicate schemas" {
+	let m = run.new_run(1,20,0,true,run.Role.Offline)
+	let e = game.create(m.g)
+	let bad = [fields.Binding { e,id:"Polaris",values:[2,100,400,60] },fields.Binding { e:pools.nobody(),id:"Umbra",values:[0,400,100,100] }]
+	let blank = physics.install(m,bad)?
+	physics.actions(blank,bad)?
+	assert kept.is_empty(m.parts)&&len(m.systems)==0
+	let rows = [fields.Binding { e,id:"Polaris",values:[-1,100,400,60] },fields.Binding { e,id:"Polaris",values:[1,100,400,60] }]
+	let r = physics.install(m,rows)?
+	assert len(m.parts.all)==1&&pools.get(r.magnets_,e).pole== -1
+	if let _ = physics.actions(r,rows) { assert false } else why { assert why=="Project physics requires GameCore movement" }
+}
