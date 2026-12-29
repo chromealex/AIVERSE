@@ -203,6 +203,6 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - Slower in traffic: single questions on streets without curves (a new way 0.04 to 0.2 us, a door 0.08 to 0.15 us, the axles of a car 12 to 31 ns), by
   the time of a call with many lists from C++.
 - The step of a body and bots are the same to the bit, with and without modes; `tests/fledge/actor_motor.cpp` and `actor_bots.cpp` keep digests of the
-  C++. The world of boxes (`SpatialWorld`) stays in C++ and answers questions. A step of a body is slower by 50 to 190 ns: the entry from C++, and with modes
-  a second one for `locomotion.fdg`. Both go when the world of boxes is in Fledge.
+  C++. The world of boxes (`SpatialWorld`) is an object of its own in Fledge that answers questions through C++. A step of a body is slower by 50 to 190 ns: the entry from C++, and with modes
+  a second one for `locomotion.fdg`. Both go when bodies ask the world of boxes in Fledge.
 - A bot asks only for the ways between points that its search meets, if its budget would allow all of them; else in the order of the C++.

@@ -9952,6 +9952,14 @@ TN void tn_f2u128_w(tn_u128 *r, double x) { *r = tn_f2u128(x); }
 
 // ---- JavaScript interop for `--target wasm32-browser` (spec/interop.md): what the generated glue calls ----
 #ifdef TN_JS
+// an imported function: of the module "js" that the glue gives, in a library of the program that emcc links
+#ifdef TN_JS_LIB
+#define TN_JS_FROM(name)
+#define TN_JS_AS(name) __asm__(name)
+#else
+#define TN_JS_FROM(name) __attribute__((import_module("js"), import_name(name)))
+#define TN_JS_AS(name)
+#endif
 static char *tn_js_buf;
 static int32_t tn_js_cap;
 // room for n bytes that the glue writes a text or the items of an array into
@@ -9971,9 +9979,18 @@ __attribute__((export_name("fledge_js_arr"))) tn_arr *fledge_js_arr(int32_t n, i
     return a;
 }
 __attribute__((export_name("fledge_js_flush"))) void fledge_js_flush(void) { tn_flush(); }
+#ifdef TN_JS_LIB
+// around a call of a Fledge function value from JavaScript, outside of any exported function: there a runtime error
+// ends the program, as in one of its threads. What the function makes lives as long as what an exported one gives.
+static tn_lib_frame tn_js_frames[16];
+static int tn_js_depth;
+__attribute__((used)) void fledge_js_enter(void) { if (tn_js_depth++ < 16) tn_lib_enter(&tn_js_frames[tn_js_depth - 1], 0); }
+__attribute__((used)) void fledge_js_leave(void) { if (--tn_js_depth < 16) tn_lib_leave(&tn_js_frames[tn_js_depth]); }
+#else
 // main of a reactor module: the instance stays, so JavaScript can call back into it afterwards
 int __main_void(void);
 __attribute__((export_name("fledge_js_start"))) int fledge_js_start(void) { return __main_void(); }
+#endif
 #endif
 
 #ifdef TN_LIB
@@ -10930,6 +10947,12 @@ static inline const char *fdg_c_text(const char *p) { return p ? p : ""; }
 static inline void *fdg_c_alloc(int64_t n) { return calloc(n > 0 ? (size_t)n : 1, 1); }
 static inline void *fdg_c_offset(char *p, int64_t n) { return p + n; }
 static inline void *fdg_c_ptr_at(void **p, int64_t i) { return p[i]; }
+static inline uint32_t fdg_c_u32_at(const char *p, int64_t i) { uint32_t v; memcpy(&v, p + 4 * i, 4); return v; }
+static inline int64_t fdg_c_u64_at(const char *p, int64_t i) { int64_t v; memcpy(&v, p + 8 * i, 8); return v; }
+static inline float fdg_c_f32_at(const char *p, int64_t i) { float v; memcpy(&v, p + 4 * i, 4); return v; }
+static inline void fdg_c_set_u32_at(char *p, int64_t i, int64_t v) { uint32_t u = (uint32_t)v; memcpy(p + 4 * i, &u, 4); }
+static inline void fdg_c_set_f32_at(char *p, int64_t i, float v) { memcpy(p + 4 * i, &v, 4); }
+static inline void fdg_c_set_u64_at(char *p, int64_t i, int64_t v) { memcpy(p + 8 * i, &v, 8); }
 static inline void fdg_c_copy(void *to, const void *from, int64_t n) { if (n > 0) memcpy(to, from, (size_t)n); }
 static inline int32_t fdg_c_errno(void) { return errno; }
 
@@ -11335,6 +11358,13 @@ extern void x_memcpy(void *, void *, int64_t) __asm__(TN_S1(__USER_LABEL_PREFIX_
 extern void x_free(void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "free");
 #define x_fdg_c_offset fdg_c_offset
 #define x_fdg_c_ptr_at fdg_c_ptr_at
+#define x_fdg_c_u32_at fdg_c_u32_at
+#define x_fdg_c_u64_at fdg_c_u64_at
+#define x_fdg_c_f32_at fdg_c_f32_at
+#define x_fdg_c_set_u32_at fdg_c_set_u32_at
+#define x_fdg_c_set_f32_at fdg_c_set_f32_at
+#define x_fdg_c_set_u64_at fdg_c_set_u64_at
+#define x_fdg_c_copy fdg_c_copy
 #define x_fdg_c_errno fdg_c_errno
 #define x_fdg_com_null fdg_com_null
 #define x_fdg_com_is_null fdg_com_is_null
@@ -11370,7 +11400,6 @@ extern void x_free(void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "free");
 #define x_fdg_com_adopt fdg_com_adopt
 #define x_fdg_com_add_ref fdg_com_add_ref
 #define x_fdg_com_release fdg_com_release
-#define x_fdg_c_copy fdg_c_copy
 #define x_fdg_com_copy fdg_com_copy
 #define x_fdg_com_cstr fdg_com_cstr
 #define x_fdg_com_wide fdg_com_wide
@@ -11462,6 +11491,13 @@ static void * f_alloc_c(int64_t v0);
 static void f_free_c(void * v0);
 static void * f_offset_c(void * v0, int64_t v1);
 static void * f_ptr_at(void * v0, int64_t v1);
+static inline int64_t f_u32_at(void * v0, int64_t v1);
+static inline int64_t f_u64_at(void * v0, int64_t v1);
+static inline float f_f32_at(void * v0, int64_t v1);
+static void f_set_u32_at(void * v0, int64_t v1, int64_t v2);
+static void f_set_f32_at(void * v0, int64_t v1, float v2);
+static void f_set_u64_at(void * v0, int64_t v1, int64_t v2);
+static void f_copy_mem(void * v0, void * v1, int64_t v2);
 static inline int32_t f_errno(void);
 static tn_arr * f_bytes_c(void * v0, int32_t v1);
 static void f_write_c(void * v0, tn_arr * v1);
@@ -11538,8 +11574,8 @@ static void f__span(S_4_Target * v0, S_4_Style v1, tn_arr * v2, int32_t v3, int3
 static tn_arr * f_levels(void);
 static void f_copy_in_core(tn_arr * v0, void * v1, int64_t v2);
 static void f_copy_out_core(void * v0, tn_arr * v1, int64_t v2);
-static void f_copy_in_core_120(tn_arr * v0, void * v1, int64_t v2);
-static void f_copy_out_core_121(void * v0, tn_arr * v1, int64_t v2);
+static void f_copy_in_core_127(tn_arr * v0, void * v1, int64_t v2);
+static void f_copy_out_core_128(void * v0, tn_arr * v1, int64_t v2);
 static void * f_cstr_core(tn_str * v0, int64_t v1);
 static void * f_wide_core(tn_str * v0, int64_t v1);
 static void f_put_text16_core(void * v0, int64_t v1, tn_str * v2, int64_t v3);
@@ -13111,10 +13147,17 @@ static inline void * f_alloc_c(int64_t v0) { return x_fdg_c_alloc(v0); }
 static inline void f_free_c(void * v0) { x_free(v0); }
 static inline void * f_offset_c(void * v0, int64_t v1) { return x_fdg_c_offset(v0, v1); }
 static inline void * f_ptr_at(void * v0, int64_t v1) { return x_fdg_c_ptr_at(v0, v1); }
+static inline int64_t f_u32_at(void * v0, int64_t v1) { return x_fdg_c_u32_at(v0, v1); }
+static inline int64_t f_u64_at(void * v0, int64_t v1) { return x_fdg_c_u64_at(v0, v1); }
+static inline float f_f32_at(void * v0, int64_t v1) { return x_fdg_c_f32_at(v0, v1); }
+static inline void f_set_u32_at(void * v0, int64_t v1, int64_t v2) { x_fdg_c_set_u32_at(v0, v1, v2); }
+static inline void f_set_f32_at(void * v0, int64_t v1, float v2) { x_fdg_c_set_f32_at(v0, v1, v2); }
+static inline void f_set_u64_at(void * v0, int64_t v1, int64_t v2) { x_fdg_c_set_u64_at(v0, v1, v2); }
+static inline void f_copy_mem(void * v0, void * v1, int64_t v2) { x_fdg_c_copy(v0, v1, v2); }
 static inline int32_t f_errno(void) { return x_fdg_c_errno(); }
 static tn_arr * f_bytes_c(void * v0, int32_t v1) {
 tn_arr * v2;
-tn_arr * t515 = tn_arr_fill(v1, &(uint8_t){ 0 }, 1, 50331669);
+tn_arr * t515 = tn_arr_fill(v1, &(uint8_t){ 0 }, 1, 50331678);
 v2 = t515;
 f_copy_in_core(v2, v0, ((int64_t)((int64_t)v1)));
 return v2;
@@ -13132,12 +13175,12 @@ static tn_arr * f_bytes_com(void * v0, int32_t v1) {
 tn_arr * v2;
 tn_arr * t517 = tn_arr_fill(v1, &(uint8_t){ 0 }, 1, 67108892);
 v2 = t517;
-f_copy_in_core_120(v2, v0, ((int64_t)((int64_t)v1)));
+f_copy_in_core_127(v2, v0, ((int64_t)((int64_t)v1)));
 return v2;
 }
 static void f_write_com(void * v0, tn_arr * v1) {
 int32_t t518 = v1->len;
-f_copy_out_core_121(v0, v1, ((int64_t)((int64_t)t518)));
+f_copy_out_core_128(v0, v1, ((int64_t)((int64_t)t518)));
 }
 static inline void f_put_i8(void * v0, int64_t v1, int32_t v2) { x_fdg_com_put_i8(v0, v1, v2); }
 static inline void f_put_u8(void * v0, int64_t v1, int32_t v2) { x_fdg_com_put_u8(v0, v1, v2); }
@@ -14596,8 +14639,8 @@ return t1152;
 }
 static inline void f_copy_in_core(tn_arr * v0, void * v1, int64_t v2) { x_fdg_c_copy(v0->p, v1, v2); }
 static inline void f_copy_out_core(void * v0, tn_arr * v1, int64_t v2) { x_fdg_c_copy(v0, v1->p, v2); }
-static inline void f_copy_in_core_120(tn_arr * v0, void * v1, int64_t v2) { x_fdg_com_copy(v0->p, v1, v2); }
-static inline void f_copy_out_core_121(void * v0, tn_arr * v1, int64_t v2) { x_fdg_com_copy(v0, v1->p, v2); }
+static inline void f_copy_in_core_127(tn_arr * v0, void * v1, int64_t v2) { x_fdg_com_copy(v0->p, v1, v2); }
+static inline void f_copy_out_core_128(void * v0, tn_arr * v1, int64_t v2) { x_fdg_com_copy(v0, v1->p, v2); }
 static inline void * f_cstr_core(tn_str * v0, int64_t v1) { return x_fdg_com_cstr((const char *)v0->d, v1); }
 static inline void * f_wide_core(tn_str * v0, int64_t v1) { return x_fdg_com_wide((const char *)v0->d, v1); }
 static inline void f_put_text16_core(void * v0, int64_t v1, tn_str * v2, int64_t v3) { x_fdg_com_put_text16(v0, v1, (const char *)v2->d, v3); }
@@ -14670,7 +14713,7 @@ S_1_Device * t1153 = *(S_1_Device * *)((char *)v0 + 8);
 int64_t t1154 = f__call(t1153, v1, v2, v3, v4);
 return t1154;
 }
-const char nemi_cpu_fdg_files[] = {48,32,34,110,101,109,105,95,99,112,117,95,102,100,103,46,102,100,103,34,10,53,32,34,99,112,117,95,100,101,118,105,99,101,46,102,100,103,34,10,52,49,50,32,34,60,115,116,100,62,47,99,46,102,100,103,34,10,52,52,50,32,34,60,115,116,100,62,47,99,111,109,46,102,100,103,34,10,54,55,50,32,34,99,112,117,95,114,97,115,116,101,114,46,102,100,103,34,10,57,51,53,32,34,60,115,116,100,62,47,99,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,57,52,48,32,34,60,115,116,100,62,47,99,111,109,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,57,53,56,32,34,60,115,116,100,62,47,109,97,116,104,46,102,100,103,34,10,49,48,49,55,32,34,60,115,116,100,62,47,109,97,116,104,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,0};
+const char nemi_cpu_fdg_files[] = {48,32,34,110,101,109,105,95,99,112,117,95,102,100,103,46,102,100,103,34,10,53,32,34,99,112,117,95,100,101,118,105,99,101,46,102,100,103,34,10,52,49,50,32,34,60,115,116,100,62,47,99,46,102,100,103,34,10,52,53,49,32,34,60,115,116,100,62,47,99,111,109,46,102,100,103,34,10,54,56,49,32,34,99,112,117,95,114,97,115,116,101,114,46,102,100,103,34,10,57,52,52,32,34,60,115,116,100,62,47,99,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,57,52,57,32,34,60,115,116,100,62,47,99,111,109,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,57,54,55,32,34,60,115,116,100,62,47,109,97,116,104,46,102,100,103,34,10,49,48,50,54,32,34,60,115,116,100,62,47,109,97,116,104,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,0};
 
 // ---- exported functions (src/export.rs) ----
 /* nemi_cpu_fdg.h: the C interface of the Fledge library nemi_cpu_fdg, made by `fledge build --release --lib`. Do not edit.

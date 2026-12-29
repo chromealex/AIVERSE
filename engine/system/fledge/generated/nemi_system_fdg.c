@@ -9952,6 +9952,14 @@ TN void tn_f2u128_w(tn_u128 *r, double x) { *r = tn_f2u128(x); }
 
 // ---- JavaScript interop for `--target wasm32-browser` (spec/interop.md): what the generated glue calls ----
 #ifdef TN_JS
+// an imported function: of the module "js" that the glue gives, in a library of the program that emcc links
+#ifdef TN_JS_LIB
+#define TN_JS_FROM(name)
+#define TN_JS_AS(name) __asm__(name)
+#else
+#define TN_JS_FROM(name) __attribute__((import_module("js"), import_name(name)))
+#define TN_JS_AS(name)
+#endif
 static char *tn_js_buf;
 static int32_t tn_js_cap;
 // room for n bytes that the glue writes a text or the items of an array into
@@ -9971,9 +9979,18 @@ __attribute__((export_name("fledge_js_arr"))) tn_arr *fledge_js_arr(int32_t n, i
     return a;
 }
 __attribute__((export_name("fledge_js_flush"))) void fledge_js_flush(void) { tn_flush(); }
+#ifdef TN_JS_LIB
+// around a call of a Fledge function value from JavaScript, outside of any exported function: there a runtime error
+// ends the program, as in one of its threads. What the function makes lives as long as what an exported one gives.
+static tn_lib_frame tn_js_frames[16];
+static int tn_js_depth;
+__attribute__((used)) void fledge_js_enter(void) { if (tn_js_depth++ < 16) tn_lib_enter(&tn_js_frames[tn_js_depth - 1], 0); }
+__attribute__((used)) void fledge_js_leave(void) { if (--tn_js_depth < 16) tn_lib_leave(&tn_js_frames[tn_js_depth]); }
+#else
 // main of a reactor module: the instance stays, so JavaScript can call back into it afterwards
 int __main_void(void);
 __attribute__((export_name("fledge_js_start"))) int fledge_js_start(void) { return __main_void(); }
+#endif
 #endif
 
 #ifdef TN_LIB
@@ -10930,6 +10947,12 @@ static inline const char *fdg_c_text(const char *p) { return p ? p : ""; }
 static inline void *fdg_c_alloc(int64_t n) { return calloc(n > 0 ? (size_t)n : 1, 1); }
 static inline void *fdg_c_offset(char *p, int64_t n) { return p + n; }
 static inline void *fdg_c_ptr_at(void **p, int64_t i) { return p[i]; }
+static inline uint32_t fdg_c_u32_at(const char *p, int64_t i) { uint32_t v; memcpy(&v, p + 4 * i, 4); return v; }
+static inline int64_t fdg_c_u64_at(const char *p, int64_t i) { int64_t v; memcpy(&v, p + 8 * i, 8); return v; }
+static inline float fdg_c_f32_at(const char *p, int64_t i) { float v; memcpy(&v, p + 4 * i, 4); return v; }
+static inline void fdg_c_set_u32_at(char *p, int64_t i, int64_t v) { uint32_t u = (uint32_t)v; memcpy(p + 4 * i, &u, 4); }
+static inline void fdg_c_set_f32_at(char *p, int64_t i, float v) { memcpy(p + 4 * i, &v, 4); }
+static inline void fdg_c_set_u64_at(char *p, int64_t i, int64_t v) { memcpy(p + 8 * i, &v, 8); }
 static inline void fdg_c_copy(void *to, const void *from, int64_t n) { if (n > 0) memcpy(to, from, (size_t)n); }
 static inline int32_t fdg_c_errno(void) { return errno; }
 
@@ -11015,8 +11038,14 @@ extern int32_t x_nemi_system_subnets(int64_t, void *, int32_t) __asm__(TN_S1(__U
 extern void x_free(void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "free");
 #define x_fdg_c_offset fdg_c_offset
 #define x_fdg_c_ptr_at fdg_c_ptr_at
-#define x_fdg_c_errno fdg_c_errno
+#define x_fdg_c_u32_at fdg_c_u32_at
+#define x_fdg_c_u64_at fdg_c_u64_at
+#define x_fdg_c_f32_at fdg_c_f32_at
+#define x_fdg_c_set_u32_at fdg_c_set_u32_at
+#define x_fdg_c_set_f32_at fdg_c_set_f32_at
+#define x_fdg_c_set_u64_at fdg_c_set_u64_at
 #define x_fdg_c_copy fdg_c_copy
+#define x_fdg_c_errno fdg_c_errno
 static inline int64_t f_nemi_system_fdg_udp_open(int32_t v0, int32_t v1, uint8_t v2, uint8_t v3);
 static inline uint8_t f_nemi_system_fdg_udp_send(int64_t v0, uint8_t v1, tn_arr * v2, void * v3, int32_t v4);
 static inline uint8_t f_nemi_system_fdg_udp_broadcast(int64_t v0, uint8_t v1, tn_arr * v2, void * v3, int32_t v4);
@@ -11476,6 +11505,13 @@ static void * f_alloc(int64_t v0);
 static void f_free(void * v0);
 static void * f_offset(void * v0, int64_t v1);
 static void * f_ptr_at(void * v0, int64_t v1);
+static inline int64_t f_u32_at(void * v0, int64_t v1);
+static inline int64_t f_u64_at(void * v0, int64_t v1);
+static inline float f_f32_at(void * v0, int64_t v1);
+static void f_set_u32_at(void * v0, int64_t v1, int64_t v2);
+static void f_set_f32_at(void * v0, int64_t v1, float v2);
+static void f_set_u64_at(void * v0, int64_t v1, int64_t v2);
+static void f_copy_mem(void * v0, void * v1, int64_t v2);
 static inline int32_t f_errno_c(void);
 static tn_arr * f_bytes_c(void * v0, int32_t v1);
 static void f_write_c(void * v0, tn_arr * v1);
@@ -26920,10 +26956,17 @@ static inline void * f_alloc(int64_t v0) { return x_fdg_c_alloc(v0); }
 static inline void f_free(void * v0) { x_free(v0); }
 static inline void * f_offset(void * v0, int64_t v1) { return x_fdg_c_offset(v0, v1); }
 static inline void * f_ptr_at(void * v0, int64_t v1) { return x_fdg_c_ptr_at(v0, v1); }
+static inline int64_t f_u32_at(void * v0, int64_t v1) { return x_fdg_c_u32_at(v0, v1); }
+static inline int64_t f_u64_at(void * v0, int64_t v1) { return x_fdg_c_u64_at(v0, v1); }
+static inline float f_f32_at(void * v0, int64_t v1) { return x_fdg_c_f32_at(v0, v1); }
+static inline void f_set_u32_at(void * v0, int64_t v1, int64_t v2) { x_fdg_c_set_u32_at(v0, v1, v2); }
+static inline void f_set_f32_at(void * v0, int64_t v1, float v2) { x_fdg_c_set_f32_at(v0, v1, v2); }
+static inline void f_set_u64_at(void * v0, int64_t v1, int64_t v2) { x_fdg_c_set_u64_at(v0, v1, v2); }
+static inline void f_copy_mem(void * v0, void * v1, int64_t v2) { x_fdg_c_copy(v0, v1, v2); }
 static inline int32_t f_errno_c(void) { return x_fdg_c_errno(); }
 static tn_arr * f_bytes_c(void * v0, int32_t v1) {
 tn_arr * v2;
-tn_arr * t5709 = tn_arr_fill(v1, &(uint8_t){ 0 }, 1, 352321557);
+tn_arr * t5709 = tn_arr_fill(v1, &(uint8_t){ 0 }, 1, 352321566);
 v2 = t5709;
 f_copy_in(v2, v0, ((int64_t)((int64_t)v1)));
 return v2;
@@ -27294,7 +27337,7 @@ tn_arr * t5899 = *(tn_arr * *)((char *)v0 + 8);
 tn_ks = ks; tn_ksd = 0;
 f__keep(t5899, v1, v2, v3);
 }
-const char nemi_system_fdg_files[] = {48,32,34,110,101,109,105,95,115,121,115,116,101,109,95,102,100,103,46,102,100,103,34,10,52,48,50,32,34,97,99,116,105,118,105,116,121,46,102,100,103,34,10,53,50,52,32,34,97,110,100,114,111,105,100,95,105,110,112,117,116,46,102,100,103,34,10,55,48,54,32,34,97,110,100,114,111,105,100,95,115,116,97,114,116,46,102,100,103,34,10,55,56,57,32,34,99,97,109,101,114,97,95,110,100,107,46,102,100,103,34,10,57,57,55,32,34,99,97,109,101,114,97,95,118,52,108,50,46,102,100,103,34,10,49,50,50,51,32,34,99,111,100,101,99,115,95,97,110,100,114,111,105,100,46,102,100,103,34,10,49,53,57,55,32,34,106,110,105,46,102,100,103,34,10,49,56,51,51,32,34,110,97,116,105,118,101,46,102,100,103,34,10,49,57,49,53,32,34,112,97,100,115,46,102,100,103,34,10,50,49,51,52,32,34,115,112,101,101,99,104,95,108,105,110,117,120,46,102,100,103,34,10,50,49,56,53,32,34,115,112,101,101,99,104,95,119,105,110,100,111,119,115,46,102,100,103,34,10,50,50,51,57,32,34,115,111,99,107,101,116,115,46,102,100,103,34,10,50,53,49,50,32,34,116,108,115,95,106,97,118,97,46,102,100,103,34,10,50,56,49,55,32,34,116,108,115,95,111,112,101,110,115,115,108,46,102,100,103,34,10,51,49,48,52,32,34,116,108,115,95,115,99,104,97,110,110,101,108,46,102,100,103,34,10,51,53,49,50,32,34,100,101,115,107,116,111,112,46,102,100,103,34,10,51,53,54,50,32,34,118,105,116,97,108,115,46,102,100,103,34,10,51,54,55,48,32,34,119,105,110,100,111,119,95,119,105,110,51,50,46,102,100,103,34,10,52,49,49,53,32,34,119,105,110,100,111,119,95,120,49,49,46,102,100,103,34,10,52,52,55,50,32,34,60,115,116,100,62,47,99,46,102,100,103,34,10,52,53,48,50,32,34,60,115,116,100,62,47,99,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,0};
+const char nemi_system_fdg_files[] = {48,32,34,110,101,109,105,95,115,121,115,116,101,109,95,102,100,103,46,102,100,103,34,10,52,48,50,32,34,97,99,116,105,118,105,116,121,46,102,100,103,34,10,53,50,52,32,34,97,110,100,114,111,105,100,95,105,110,112,117,116,46,102,100,103,34,10,55,48,54,32,34,97,110,100,114,111,105,100,95,115,116,97,114,116,46,102,100,103,34,10,55,56,57,32,34,99,97,109,101,114,97,95,110,100,107,46,102,100,103,34,10,57,57,55,32,34,99,97,109,101,114,97,95,118,52,108,50,46,102,100,103,34,10,49,50,50,51,32,34,99,111,100,101,99,115,95,97,110,100,114,111,105,100,46,102,100,103,34,10,49,53,57,55,32,34,106,110,105,46,102,100,103,34,10,49,56,51,51,32,34,110,97,116,105,118,101,46,102,100,103,34,10,49,57,49,53,32,34,112,97,100,115,46,102,100,103,34,10,50,49,51,52,32,34,115,112,101,101,99,104,95,108,105,110,117,120,46,102,100,103,34,10,50,49,56,53,32,34,115,112,101,101,99,104,95,119,105,110,100,111,119,115,46,102,100,103,34,10,50,50,51,57,32,34,115,111,99,107,101,116,115,46,102,100,103,34,10,50,53,49,50,32,34,116,108,115,95,106,97,118,97,46,102,100,103,34,10,50,56,49,55,32,34,116,108,115,95,111,112,101,110,115,115,108,46,102,100,103,34,10,51,49,48,52,32,34,116,108,115,95,115,99,104,97,110,110,101,108,46,102,100,103,34,10,51,53,49,50,32,34,100,101,115,107,116,111,112,46,102,100,103,34,10,51,53,54,50,32,34,118,105,116,97,108,115,46,102,100,103,34,10,51,54,55,48,32,34,119,105,110,100,111,119,95,119,105,110,51,50,46,102,100,103,34,10,52,49,49,53,32,34,119,105,110,100,111,119,95,120,49,49,46,102,100,103,34,10,52,52,55,50,32,34,60,115,116,100,62,47,99,46,102,100,103,34,10,52,53,49,49,32,34,60,115,116,100,62,47,99,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,0};
 
 // ---- exported functions (src/export.rs) ----
 /* nemi_system_fdg.h: the C interface of the Fledge library nemi_system_fdg, made by `fledge build --release --lib`. Do not edit.
