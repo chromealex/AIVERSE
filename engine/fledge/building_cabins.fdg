@@ -1,0 +1,90 @@
+// The lifts of a building with their platforms, made from its plan or drawn by an author, and the way through its rooms with them.
+// Rules: building_lift.fdg, building_route.fdg; who goes that way: building_walk.fdg.
+use building_lift as cabin
+use building_route as route
+use building_steps as steps
+use building_walk as walking
+use house_kit as kit
+
+// What bodies stand on: a plate from x0, z0 to x1, z1.
+value struct Platform {
+	x0, z0, x1, z1, thick: f32
+}
+
+struct Cabin {
+	lift: walking.Lift
+	platform: Platform
+}
+
+fn _cabin(floors: [long], feature: int, p: Platform) -> Cabin {
+	let first = cabin.BuildingLift { revision: 1, moved_at: 0, y: floors[0], rest: 0, was: 0, feature, phase: cabin.OPEN, floor: 0, target: 0, elapsed: 0, passengers: 0, moved: false }
+	return Cabin { lift: walking.Lift { floors, state: [first] }, platform: p }
+}
+
+// The lift that is feature number `feature` of the building.
+fn made(g: kit.BuildingStructureGraph, feature: int) -> Cabin! {
+	let places = filter(g.sockets, s => s.kind==kit.BuildingFeatureKind.Elevator&&s.feature_index==feature)
+	let floors = cabin.landings(map(places, s => s.repeat_index), map(places, s => s.y), map(g.rooms, r => r.id), map(g.rooms, r => r.y0))?
+	let plates = filter(g.solids, s => s.part==kit.BuildingGraphPart.ElevatorPlatform&&s.feature_index==feature)
+	if len(plates)>1 { fail("More than one lift cabin platform") }
+	if len(plates)==0 { fail("Lift platform is missing") }
+	let p = plates[0]
+	return _cabin(floors, feature, Platform { x0: p.x0, z0: p.z0, x1: p.x1, z1: p.z1, thick: p.y1-p.y0 })
+}
+
+// A lift that somebody drew; the heights are those of the underside of its platform.
+fn drawn(floors: [long], feature: int, p: Platform) -> Cabin! {
+	let why = cabin.wrong(floors, p.x0, p.z0, p.x1, p.z1, p.thick)
+	if why!="" { fail(why) }
+	return _cabin(copy(floors), feature, p)
+}
+
+value struct Motion {
+	from, to: long // mm
+	revision: u64
+}
+
+// How far the platform went since somebody asked, for the bodies on it.
+fn take_motion(c: Cabin) -> Motion? {
+	let s = c.lift.state
+	if !s[0].moved { return none }
+	s[0].moved = false
+	return Motion { from: s[0].was, to: s[0].y, revision: s[0].moved_at }
+}
+
+// The state to save; none while bodies still have to follow a move.
+fn saved(c: Cabin) -> cabin.BuildingLift? {
+	if c.lift.state[0].moved { return none }
+	return c.lift.state[0]
+}
+
+value struct Policy {
+	stairs, elevators: bool
+	need_lift: bool // only lifts that work now
+}
+
+// The way from room to room, over the fewest doors, stairs and lifts.
+fn way(g: kit.BuildingStructureGraph, start, goal: str, p: Policy, cabins: {int: Cabin}) -> [walking.Step]! {
+	if start==""||goal==""||len(g.rooms)==0||g.error!="" { fail("Invalid room route request") }
+	let c = g.connections
+	let working = filter(keys(cabins), f => cabins[f].lift.state[0].phase!=cabin.OFFLINE)
+	let kinds = map(c, e => kit.ordinal_building_connection_kind(e.kind))
+	let found = route.plan(map(g.rooms, r => r.id), map(c, e => e.id), map(c, e => e.from), map(c, e => e.to), kinds, start, goal, p.stairs, p.elevators, p.need_lift, working)?
+	let out: [walking.Step] = []
+	for x in found {
+		let e = c[abs(x)-1]
+		let k = kinds[abs(x)-1]
+		push(out, walking.Step { edge: e.id, from: x<0 ? e.to : e.from, to: x<0 ? e.from : e.to, action: k==route.STAIR ? steps.OVER_STAIRS : k==route.ELEVATOR ? steps.BY_LIFT : steps.ON_FOOT })
+	}
+	return out
+}
+
+test "a lift that somebody drew" {
+	let c = drawn([0, 3000], 2, Platform { x0: 0.0, z0: 0.0, x1: 2.0, z1: 2.0, thick: 0.2 })?
+	assert c.lift.state[0].feature==2&&saved(c)!=none&&take_motion(c)==none
+	assert cabin.board(c.lift.state, c.lift.floors, 0, 1)&&cabin.go(c.lift.state, c.lift.floors, 1)
+	let events: [long] = array(12, 0)
+	cabin.advance(c.lift.state, c.lift.floors, 1000, events, [0])
+	assert saved(c)==none
+	if let m = take_motion(c) { assert m.from==0&&m.to==490 } else { assert false }
+}

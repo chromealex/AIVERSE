@@ -237,6 +237,14 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `engine/toolkit/BuildingStreamPolicy.h`: `building_shop.fdg`
 - `engine/toolkit/BuildingRouteExecutor.h`: `building_walk.fdg`
 - `engine/toolkit/fledge/BuildingWays.cpp`: `building_walk.fdg`
+- `engine/toolkit/BuildingCirculationRuntime.h`: `building_cabins.fdg`, `building_lift.fdg`, `building_route.fdg`
+- `engine/toolkit/BuildingStructureGraph.h`: `house_kit.fdg`, `house_rooms.fdg`, `house_report.fdg` (names)
+- `engine/toolkit/BuildingFeatureGenerator.h`: `house_feature.fdg`, `house_report.fdg`, `recipe_file.fdg`
+- `engine/toolkit/BuildingGen.h`: `box_house.fdg`
+- `engine/toolkit/BuildingStructure.h`: `house_kit.fdg` and the other `house_*.fdg`
+- `engine/toolkit/BuildingStyle.h`: `house_kit.fdg`, `house_mesh.fdg`, `style_file.fdg`
+- `engine/toolkit/BuildingSurfacePattern.h`: `house_surface.fdg`, `house_sign.fdg`
+- `engine/toolkit/BridgeGenerator.h`: `house_bridge.fdg`
 - `apps/studio-native/StudioNavigationProfile.h`: `camera_devices.fdg`
 - `apps/studio-native/StudioNavigationDeviceInput.h`: `camera_devices.fdg`
 - `apps/studio-native/StudioPreviewInput.h`: `preview_hands.fdg`
