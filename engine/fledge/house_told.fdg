@@ -1,0 +1,187 @@
+// The generators of buildings and bridges as C++ calls them: styles and recipes come as a row of numbers and a text, meshes are told through `to`,
+// the rest of a result comes last as a row (see house_mesh and house_rows).
+
+use box_house
+use house_bridge
+use house_feature
+use house_hull
+use house_kit
+use house_mesh
+use house_outside
+use house_rooms
+use house_rows
+use real
+
+fn _row(n: [f64], text: str) -> house_kit.Row = house_kit.Row { n, text, at: 0, text_at: 0 }
+
+// The mesh that levels of detail are made for: its size, its materials and its boxes stand behind what it was made from.
+fn _finest(r: house_kit.Row) -> house_kit.StyledStructure {
+	let o = house_kit.new_styled_structure()
+	o.mesh.dots = house_rows.int_of(r)
+	o.mesh.corners = house_rows.int_of(r)
+	for _ in 0..house_rows.int_of(r) { push(o.mesh.materials, house_rows.read_style_material(r)) }
+	for _ in 0..house_rows.int_of(r) { push(o.boxes, house_kit.SpotBox { min_: house_rows.read_spot(r), max_: house_rows.read_spot(r) }) }
+	return o
+}
+
+// Tells a mesh; nothing of one that failed.
+fn _given(m: house_mesh.Mesher, mesh: house_kit.StyledMesh) {
+	if mesh.dots==0 { house_mesh.emptied(m, 0) }
+	house_mesh.give(m)
+}
+
+// Tells an empty mesh and levels of detail behind it.
+fn _levels(m: house_mesh.Mesher, made: house_kit.StyledStructure) {
+	let o = house_kit.new_styled_structure()
+	o.visual_lods = made.visual_lods
+	let row: [f64] = []
+	house_rows.write_styled_structure(row, o)
+	house_mesh.tell(m, row)
+}
+
+// `whole`: made again until it fits the size that was asked for; else the size is that of the body alone.
+fn hull(n: [f64], text, kind: str, seed: long, yaw: int, whole: bool, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] {
+	let r = _row(n, text)
+	let st = house_rows.read_building_style(r)
+	let origin = house_rows.read_spot(r)
+	let size = house_rows.read_structure_size(r)
+	let opts = house_rows.read_building_generation_options(r)
+	let m = house_mesh.new_mesher(v, to)
+	let done = whole ? house_hull.dress_structure(st, kind, seed, origin, yaw, size, opts, m) : house_hull.dress_structure_geometry(st, kind, seed, origin, yaw, size, opts, m)
+	_given(m, done.mesh)
+	let o: [f64] = []
+	house_rows.write_styled_structure(o, done)
+	house_mesh.tell(m, o)
+	return m.v
+}
+
+fn hull_levels(n: [f64], text, kind: str, seed: long, yaw: int, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] {
+	let r = _row(n, text)
+	let st = house_rows.read_building_style(r)
+	let origin = house_rows.read_spot(r)
+	let size = house_rows.read_structure_size(r)
+	let opts = house_rows.read_building_generation_options(r)
+	let m = house_mesh.new_mesher(v, to)
+	let finest = _finest(r)
+	house_mesh.give(m)
+	house_hull.generate_structure_visual_lods(st, kind, seed, origin, yaw, size, finest, opts, m)
+	_levels(m, finest)
+	return m.v
+}
+
+fn _nobody(at: ptr, what, count: int) {}
+
+// One box into 24 vertices and 36 indices, which count from `base`; how many sides it got.
+fn box(v: [house_kit.StyledVertex], i: [u32], base: int, x0, y0, z0, x1, y1, z1: f32, skip: int) -> int {
+	let m = house_mesh.Mesher { v, first: -base, used: 0, patches: [house_mesh.Patch { i, used: 0 }], to: _nobody }
+	house_mesh.mesher_box(m, 0, x0, y0, z0, x1, y1, z1, skip)
+	return m.used/4
+}
+
+fn _single[T: real.Real](x: T) -> f32 = f32(real.float(x))
+
+// What the outside of a house needs to know about its boxes.
+fn _shape[T: real.Real](d: box_house.Rules[T], p: box_house.Plan[T]) -> house_kit.HouseShape {
+	let b = p.blocks.v
+	let h = p.holes.v
+	let boxes = array(box_house.count_of(p.blocks), house_kit.HouseBox { x0: 0.0, y0: 0.0, z0: 0.0, x1: 0.0, y1: 0.0, z1: 0.0 })
+	for i in 0..len(boxes) {
+		let k = box_house.HEAD+i*6
+		boxes[i] = house_kit.HouseBox { x0: _single(b[k]), y0: _single(b[k+1]), z0: _single(b[k+2]), x1: _single(b[k+3]), y1: _single(b[k+4]), z1: _single(b[k+5]) }
+	}
+	let openings: [house_kit.HouseOpening] = []
+	for i in 0..box_house.count_of(p.holes) {
+		let k = box_house.HEAD+i*6
+		push(openings, house_kit.HouseOpening {
+			x0: _single(h[k]), y0: _single(h[k+1]), z0: _single(h[k+2]), x1: _single(h[k+3]), y1: _single(h[k+4]), z1: _single(h[k+5])
+			floor_: p.kinds[i*3], side: p.kinds[i*3+1], door: p.kinds[i*3+2]==1
+		})
+	}
+	return house_kit.HouseShape {
+		width: _single(d.width), depth: _single(d.depth), floor_height: _single(d.storey), wall: _single(d.wall), slab: _single(d.slab), floors: d.floors, roof: d.roof
+		boxes, openings
+	}
+}
+
+fn outside[T: real.Real](n: [T], counts: [int], seed: long, at: [T], yaw: int, style: [f64], text: str, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] {
+	let d = box_house.rules(n, counts)
+	let m = house_mesh.new_mesher(v, to)
+	let o: [f64] = []
+	let none_ = real.whole(at[0], 0)
+	if yaw>=0&&yaw<4 {
+		if let p = box_house.plan(d, seed, none_, none_, none_, 0) {
+			let st = house_rows.read_building_style(_row(style, text))
+			let done = house_outside.dress_house(_shape(d, p), st, seed, _single(at[0]), _single(at[1]), _single(at[2]), yaw, m)
+			house_mesh.give(m)
+			house_rows.write_styled_mesh(o, done)
+		}
+	}
+	house_mesh.tell(m, o)
+	return m.v
+}
+
+fn rooms(n: [f64], text: str, yaw: int, lift, panels: bool, detail: int, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] {
+	let r = _row(n, text)
+	let st = house_rows.read_building_style(r)
+	let origin = house_rows.read_spot(r)
+	let recipe = house_rows.read_functional_building_recipe(r)
+	let m = house_mesh.new_mesher(v, to)
+	let done = house_feature.generate_functional_building(st, recipe, origin, yaw, lift, panels, detail, m)
+	_given(m, done.building.mesh)
+	let o: [f64] = []
+	house_rows.write_functional_building_result(o, done)
+	house_mesh.tell(m, o)
+	return m.v
+}
+
+// `anchors`: how many the finest one has.
+fn rooms_levels(n: [f64], text: str, yaw: int, lift, panels: bool, anchors: int, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] {
+	let r = _row(n, text)
+	let st = house_rows.read_building_style(r)
+	let origin = house_rows.read_spot(r)
+	let recipe = house_rows.read_functional_building_recipe(r)
+	let m = house_mesh.new_mesher(v, to)
+	let finest = _finest(r)
+	house_mesh.give(m)
+	house_feature.generate_functional_building_visual_lods(st, recipe, finest, anchors, origin, yaw, lift, panels, m)
+	_levels(m, finest)
+	return m.v
+}
+
+fn bridge(n: [f64], text: str, yaw: int, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] {
+	let r = _row(n, text)
+	let st = house_rows.read_building_style(r)
+	let origin = house_rows.read_spot(r)
+	let spec = house_rows.read_bridge_spec(r)
+	let m = house_mesh.new_mesher(v, to)
+	let done = house_bridge.generate_bridge(st, spec, origin, yaw, m)
+	_given(m, done.structure.mesh)
+	let o: [f64] = []
+	house_rows.write_generated_bridge(o, done)
+	house_mesh.tell(m, o)
+	return m.v
+}
+
+fn bridge_levels(n: [f64], text: str, yaw: int, v: [house_kit.StyledVertex], to: fn(ptr, int, int)) -> [house_kit.StyledVertex] {
+	let r = _row(n, text)
+	let st = house_rows.read_building_style(r)
+	let origin = house_rows.read_spot(r)
+	let spec = house_rows.read_bridge_spec(r)
+	let m = house_mesh.new_mesher(v, to)
+	let finest = _finest(r)
+	house_mesh.give(m)
+	house_bridge.generate_bridge_visual_lods(st, spec, finest, origin, yaw, m)
+	_levels(m, finest)
+	return m.v
+}
+
+// What is wrong with a recipe of a building with rooms; empty if it can be built.
+fn wrong(n: [f64], text: str) -> str = house_rooms.validate_functional_recipe(house_rows.read_functional_building_recipe(_row(n, text)))
+
+// The graph of a building with rooms alone.
+fn graph(n: [f64], text: str) -> [f64] {
+	let o: [f64] = []
+	let recipe = house_rows.read_functional_building_recipe(_row(n, text))
+	house_rows.write_building_structure_graph(o, house_rooms.build_functional_structure_graph(recipe))
+	return o
+}

@@ -1,0 +1,441 @@
+// The shadow maps of the sun: 8 levels of pages that lie still in the plane across its rays, each level twice as coarse as the one
+// before, the window of 128x128 pages that each of them shows around the eye, and what the shader reads there. The CPU version of the
+// shader's filter is the one that tests compare with (engine/render/SunShadowClipmap.h, SunShadowProjection.h, SunShadowSampling.h).
+// GPU-TWIN: sun_light.fdg and page_views.fdg choose and filter for the picture. SIMD: exempt, a few numbers a frame
+
+use model_draft
+use shadow_pages
+
+const LEVELS = 8
+const TEXELS = 128 // of a page
+const FARTHEST: f64 = 536870912.0 // pages from the middle
+const FARTHEST_PAGE = 536870912
+const FALLBACKS = 3 // levels that are tried
+const WORLD: f32 = 8192.0 // metres, the farthest coordinate of a box
+
+fn texel(level: int) -> f64 = 15.0/2048.0*f64(1<<level)
+
+fn span(level: int) -> f64 = texel(level)*128.0
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+fn _finite3(v: vec3) -> bool = v.x-v.x==0.0&&v.y-v.y==0.0&&v.z-v.z==0.0
+
+value struct SunSpot {
+	level, x, y: int // of the page; level -1: none
+}
+
+const _NOWHERE = 2147483647
+
+fn _page(metres: f64, level: int) -> int {
+	let cell = floor(metres/span(level))
+	return abs(cell)<=FARTHEST ? int(cell) : _NOWHERE
+}
+
+// The first pages of the windows around a place in the plane, x and y of each level. False if it is too far away.
+fn windows(x, y: f64, out: [long]) -> bool {
+	for l in 0..LEVELS {
+		let px = _page(x, l)
+		let py = _page(y, l)
+		if px==_NOWHERE||py==_NOWHERE||abs(px)>FARTHEST_PAGE-shadow_pages.SIDE||abs(py)>FARTHEST_PAGE-shadow_pages.SIDE { return false }
+		out[2*l] = long(px-shadow_pages.SIDE/2)
+		out[2*l+1] = long(py-shadow_pages.SIDE/2)
+	}
+	return true
+}
+
+// The page of a place that is at least `guard` pages from the edge of the window.
+fn page_at(windows: [long], x, y: f64, level, guard: int) -> SunSpot {
+	let px = _page(x, level)
+	let py = _page(y, level)
+	if px==_NOWHERE||py==_NOWHERE { return SunSpot { level: -1, x: 0, y: 0 } }
+	let dx = long(px)-windows[2*level]
+	let dy = long(py)-windows[2*level+1]
+	let last = long(shadow_pages.SIDE-guard)
+	let inside = dx>=long(guard)&&dx<last&&dy>=long(guard)&&dy<last
+	return inside ? SunSpot { level, x: px, y: py } : SunSpot { level: -1, x: 0, y: 0 }
+}
+
+// The largest texel that still looks sharp from this distance, metres.
+fn sharp_enough(distance: f64) -> f64 {
+	if !(distance>=0.0)||!_finite(distance) { return 0.0 }
+	if distance<=50.0 { return 0.02 }
+	if distance<=400.0 { return 0.02+(distance-50.0)*(0.04/350.0) }
+	return 0.06*(distance/400.0)
+}
+
+value struct SunChoice {
+	texel: f64
+	page: SunSpot
+	sharp: bool
+}
+
+// The coarsest level whose texels are no larger than a pixel (`footprint` metres in the plane), else the finest that shows the place.
+// One page at the edge of a window is left for the filter.
+fn choose(windows: [long], x, y, distance, footprint: f64) -> SunChoice {
+	let none = SunChoice { texel: 0.0, page: SunSpot { level: -1, x: 0, y: 0 }, sharp: false }
+	let limit = sharp_enough(distance)
+	if limit<=0.0||!(footprint>=0.0)||!_finite(footprint) { return none }
+	let wanted = min(limit, footprint)
+	var finest = none
+	var best = none
+	for l in 0..LEVELS {
+		let p = page_at(windows, x, y, l, 1)
+		if p.level<0 { continue }
+		let t = texel(l)
+		let c = SunChoice { texel: t, page: p, sharp: t<=limit }
+		if finest.page.level<0 { finest = c }
+		if t<=wanted { best = c }
+	}
+	return best.page.level>=0 ? best : finest
+}
+
+// ---- the axes of the light
+
+value struct SunAxes {
+	right, up, to_sun: vec3
+	low, high: f32 // along the rays, metres
+}
+
+fn _unit(v: vec3) -> vec3 {
+	let l = sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+	return l>f32(1e-8) ? v*(f32(1.0)/l) : vec3(0.0, 1.0, 0.0)
+}
+
+fn _dot(a, b: vec3) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _cross(a, b: vec3) -> vec3 {
+	return vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+}
+
+fn _corner(low, high: vec3, i: int) -> vec3 {
+	let x: f32 = i&1!=0 ? high.x : low.x
+	let y: f32 = i&2!=0 ? high.y : low.y
+	let z: f32 = i&4!=0 ? high.z : low.z
+	return vec3(x, y, z)
+}
+
+// The depths are whole steps of 64 m around the box, so that things may move within them.
+fn axes(sun, low, high: vec3) -> SunAxes {
+	let to_sun = _unit(sun)
+	let from = to_sun*f32(-1.0)
+	let reference = abs(to_sun.y)>f32(0.99) ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0)
+	let right = _unit(_cross(from, reference))
+	let up = _cross(right, from)
+	var least: f32 = 1e30
+	var most: f32 = -1e30
+	for i in 0..8 {
+		let z = _dot(to_sun, _corner(low, high, i))
+		least = min(least, z)
+		most = max(most, z)
+	}
+	return SunAxes { right, up, to_sun, low: floor((least-8.0)/64.0)*64.0, high: ceil_of((most+8.0)/64.0)*64.0 }
+}
+
+fn ceil_of(x: f32) -> f32 = -floor(-x)
+
+fn place(a: SunAxes, p: vec3) -> vec3 = vec3(_dot(a.right, p), _dot(a.up, p), _dot(a.to_sun, p))
+
+value struct ShadowRect {
+	low_x, low_y, high_x, high_y: f64
+}
+
+// Where a box throws its shadow in the plane, a little larger.
+fn rect(a: SunAxes, low, high: vec3) -> ShadowRect {
+	var lx: f32 = 1e30
+	var ly: f32 = 1e30
+	var hx: f32 = -1e30
+	var hy: f32 = -1e30
+	for i in 0..8 {
+		let p = _corner(low, high, i)
+		let x = _dot(a.right, p)
+		let y = _dot(a.up, p)
+		lx = min(lx, x)
+		ly = min(ly, y)
+		hx = max(hx, x)
+		hy = max(hy, y)
+	}
+	return ShadowRect { low_x: f64(lx)-0.004, low_y: f64(ly)-0.004, high_x: f64(hx)+0.004, high_y: f64(hy)+0.004 }
+}
+
+value struct ShadowView {
+	matrix: mat4
+	good: bool
+}
+
+fn _no_view() -> ShadowView = ShadowView { matrix: mat4(1.0), good: false }
+
+// From the world to one page, y up. The depth is the same for all pages.
+fn page_view(a: SunAxes, level, x, y: int, zero_to_one: bool) -> ShadowView {
+	let s = span(level)
+	let l = f32(f64(x)*s)
+	let r = f32(f64(x+1)*s)
+	let b = f32(f64(y)*s)
+	let t = f32(f64(y+1)*s)
+	if !(l<r&&b<t)||max(max(abs(l), abs(r)), max(abs(b), abs(t)))>32768.0 { return _no_view() }
+	let n = -a.high
+	let f = -a.low
+	let one: f32 = zero_to_one ? 1.0 : 2.0
+	let sx = f32(2.0)/(r-l)
+	let sy = f32(2.0)/(t-b)
+	let sz = -one/(f-n)
+	let shift: f32 = zero_to_one ? -n/(f-n) : -(f+n)/(f-n)
+	let u = a.right
+	let v = a.up
+	let w = a.to_sun
+	return ShadowView {
+		matrix: mat4(vec4(sx*u.x, sy*v.x, sz*w.x, 0.0), vec4(sx*u.y, sy*v.y, sz*w.y, 0.0), vec4(sx*u.z, sy*v.z, sz*w.z, 0.0), vec4(-(r+l)/(r-l), -(t+b)/(t-b), shift, 1.0)),
+		good: true
+	}
+}
+
+// The box around `low`..`high` turned and moved by `world`, joined with the one before if there was any.
+value struct ShadowBox {
+	low, high: vec3
+	good: bool
+}
+
+fn good_box(low, high: vec3) -> bool {
+	if !_finite3(low)||!_finite3(high)||!(low.x<=high.x&&low.y<=high.y&&low.z<=high.z) { return false }
+	return low.x>=-WORLD&&low.y>=-WORLD&&low.z>=-WORLD&&high.x<=WORLD&&high.y<=WORLD&&high.z<=WORLD
+}
+
+fn moved(low, high: vec3, world: mat4) -> ShadowBox {
+	let b = good_box(low, high) ? carried(low, high, world) : ShadowBox { low: vec3(0.0), high: vec3(0.0), good: false }
+	return ShadowBox { low: b.low, high: b.high, good: b.good&&good_box(b.low, b.high) }
+}
+
+// The same for boxes that may be large, as those of a model that is scaled down.
+fn carried(low, high: vec3, world: mat4) -> ShadowBox {
+	let none = ShadowBox { low: vec3(0.0), high: vec3(0.0), good: false }
+	if !_finite3(low)||!_finite3(high)||low.x>high.x||low.y>high.y||low.z>high.z { return none }
+	for i in 0..4 {
+		let c = world[i]
+		if !_finite3(c.xyz)||c.w!=(i==3 ? f32(1.0) : f32(0.0)) { return none }
+	}
+	var least = vec3(1e30, 1e30, 1e30)
+	var most = vec3(-1e30, -1e30, -1e30)
+	for i in 0..8 {
+		let c = _corner(low, high, i)
+		let p = world[0].xyz*c.x+world[1].xyz*c.y+world[2].xyz*c.z+world[3].xyz
+		if !_finite3(p) { return none }
+		least = min(least, p)
+		most = max(most, p)
+	}
+	return ShadowBox { low: least, high: most, good: true }
+}
+
+// The inverse of a matrix whose product with it is one to 0.02.
+fn undone(m: mat4) -> ShadowView {
+	for i in 0..4 {
+		if !_finite3(m[i].xyz)||m[i].w-m[i].w!=0.0 { return _no_view() }
+	}
+	let back = model_draft.inverse(m)
+	let one = m*back
+	for i in 0..4 {
+		for j in 0..4 {
+			if !(abs(one[i][j]-(i==j ? f32(1.0) : f32(0.0)))<=f32(0.02)) { return _no_view() }
+		}
+	}
+	return ShadowView { matrix: back, good: true }
+}
+
+value struct ShadowPoint {
+	at: vec3
+	good: bool
+}
+
+// The place in the world that a pixel shows.
+fn seen_place(back: mat4, u, v, depth: f32, zero_to_one: bool) -> ShadowPoint {
+	let none = ShadowPoint { at: vec3(0.0), good: false }
+	if u-u!=0.0||v-v!=0.0||!(depth>=0.0&&depth<1.0) { return none }
+	let z: f32 = zero_to_one ? depth : f32(2.0)*depth-1.0
+	let x: f32 = u*2.0-1.0
+	let y: f32 = v*2.0-1.0
+	let p = back[0]*x+back[1]*y+back[2]*z+back[3]
+	if !(p.w>f32(1e-8))||p.w-p.w!=0.0 { return none }
+	let at = vec3(p.x/p.w, p.y/p.w, p.z/p.w)
+	return ShadowPoint { at, good: _finite3(at) }
+}
+
+fn _apart(a, b: vec3) -> f64 {
+	let x = f64(a.x)-f64(b.x)
+	let y = f64(a.y)-f64(b.y)
+	return sqrt(x*x+y*y)
+}
+
+value struct SunLook {
+	back: mat4 // from the picture to the world
+	eye: vec3
+	u, v, depth: f32
+	width, height: int
+	zero_to_one: bool
+}
+
+// The page a pixel reads. Its size in the plane is measured at the same depth, so edges of things do not matter.
+fn choose_seen(a: SunAxes, windows: [long], s: SunLook) -> SunChoice {
+	let none = SunChoice { texel: 0.0, page: SunSpot { level: -1, x: 0, y: 0 }, sharp: false }
+	let w = seen_place(s.back, s.u, s.v, s.depth, s.zero_to_one)
+	let wx = seen_place(s.back, s.u+f32(1.0)/f32(s.width), s.v, s.depth, s.zero_to_one)
+	let wy = seen_place(s.back, s.u, s.v+f32(1.0)/f32(s.height), s.depth, s.zero_to_one)
+	if !w.good||!wx.good||!wy.good { return none }
+	let q = place(a, w.at)
+	if q.z<a.low||q.z>a.high { return none }
+	let footprint = max(_apart(q, place(a, wx.at)), _apart(q, place(a, wy.at)))
+	let d = w.at-s.eye
+	return choose(windows, f64(q.x), f64(q.y), f64(sqrt(_dot(d, d))), footprint)
+}
+
+// ---- the filter
+
+// How the depth in the light changes along the plane of a face, for each metre right and up.
+fn slope(a: SunAxes, normal: vec3) -> vec2 {
+	let range = a.high-a.low
+	if !_finite3(normal)||!(range>0.0)||range-range!=0.0 { return vec2(0.0, 0.0) }
+	let nz = _dot(normal, a.to_sun)
+	if abs(nz)<f32(1e-7) { return vec2(0.0, 0.0) }
+	var x: f32 = _dot(normal, a.right)/nz/range
+	var y: f32 = _dot(normal, a.up)/nz/range
+	let steep = sqrt(x*x+y*y)
+	let limit = f32(2.0)/range
+	if steep-steep!=0.0 { return vec2(0.0, 0.0) }
+	if steep>limit {
+		x *= limit/steep
+		y *= limit/steep
+	}
+	return vec2(x, y)
+}
+
+value struct SunFiltered {
+	level: int // -1: some depth is missing, the other shadow map has to do
+	light: f32 // 0..1, or -1
+}
+
+// `stored(level, page x, page y, texel x + 128 * texel y)` gives the depth of a texel or a number below 0 if it is not there. A texel
+// that is missing is never taken for lit, and levels are never mixed.
+fn filter(windows: [long], level: int, x, y, depth: f64, slope: vec2, stored: fn(int, int, int, int) -> f32) -> SunFiltered {
+	let none = SunFiltered { level: -1, light: -1.0 }
+	if level<0||level>=LEVELS||!_finite(x)||!_finite(y)||!(depth>=0.0&&depth<=1.0)||slope.x-slope.x!=0.0||slope.y-slope.y!=0.0 { return none }
+	if page_at(windows, x, y, level, 1).level<0 { return none }
+	let t = texel(level)
+	let cx = x/t-0.5
+	let cy = y/t-0.5
+	let ix = long(floor(cx))
+	let iy = long(floor(cy))
+	var sum = 0.0
+	var weight = 0.0
+	for j in -1..3 {
+		for i in -1..3 {
+			let tx = ix+long(i)
+			let ty = iy+long(j)
+			let w = max(0.0, 2.0-abs(f64(tx)-cx))*max(0.0, 2.0-abs(f64(ty)-cy))
+			if w<=0.0 { continue }
+			let px = tx>>7
+			let py = ty>>7
+			let dx = px-windows[2*level]
+			let dy = py-windows[2*level+1]
+			if dx<0||dx>=long(shadow_pages.SIDE)||dy<0||dy>=long(shadow_pages.SIDE) { return none }
+			let z = stored(level, int(px), int(py), int(tx-(px<<7))+int(ty-(py<<7))*TEXELS)
+			if !(z>=0.0&&z<=1.0) { return none }
+			let here = depth+t*(f64(slope.x)*(f64(tx)-cx)+f64(slope.y)*(f64(ty)-cy))
+			sum += (here<=f64(z) ? 1.0 : 0.0)*w
+			weight += w
+		}
+	}
+	return weight>0.0 ? SunFiltered { level, light: f32(sum/weight) } : none
+}
+
+value struct SunAsk {
+	distance, footprint: f64
+	at, normal: vec3
+	bias: f32 // of a texel, along the normal
+}
+
+fn sample(a: SunAxes, windows: [long], s: SunAsk, stored: fn(int, int, int, int) -> f32) -> SunFiltered {
+	let none = SunFiltered { level: -1, light: -1.0 }
+	if !_finite3(s.at)||!_finite3(s.normal)||!(s.bias>=0.0&&s.bias<=4.0) { return none }
+	let long_normal = sqrt(_dot(s.normal, s.normal))
+	if long_normal-long_normal!=0.0||long_normal<f32(1e-7) { return none }
+	let normal = s.normal*(f32(1.0)/long_normal)
+	let q = place(a, s.at)
+	if q.z<a.low||q.z>a.high { return none }
+	let chosen = choose(windows, f64(q.x), f64(q.y), s.distance, s.footprint)
+	if chosen.page.level<0 { return none }
+	let along = slope(a, normal)
+	let range = a.high-a.low
+	for l in chosen.page.level..min(LEVELS, chosen.page.level+FALLBACKS) {
+		let t = f32(texel(l))
+		let k: f32 = f32(1.0)-min(max(_dot(normal, a.to_sun), 0.0), 1.0)
+		let moved = place(a, s.at+normal*(t*s.bias*(f32(0.35)+k)))
+		let depth = f64((a.high-moved.z)/range)-0.25*f64(t)/f64(range)
+		let r = filter(windows, l, f64(moved.x), f64(moved.y), depth, along, stored)
+		if r.level>=0 { return r }
+	}
+	return none
+}
+
+// ---- a scene with its own shaders
+
+value struct SunRegionAsk {
+	eye_x, eye_y, eye_z: f64 // on the axes of the light, metres
+	axis_x, axis_y, axis_z: vec3 // of the scene in the world
+	right, up, to_sun: vec3
+	low, high, unit: f32
+	level, x0, y0, x1, y1: int // pages, the last ones included
+	zero_to_one: bool
+}
+
+value struct SunRegion {
+	matrix: mat4 // units of the scene from the eye -> the rectangle
+	right, up, to_sun: vec3 // in the scene
+	middle_x, middle_y, half_x, half_y, texel: f32 // metres from the eye
+}
+
+fn region(a: SunRegionAsk) -> SunRegion {
+	let s = span(a.level)
+	let l = f64(a.x0)*s-a.eye_x
+	let r = f64(a.x1+1)*s-a.eye_x
+	let d = f64(a.y0)*s-a.eye_y
+	let u = f64(a.y1+1)*s-a.eye_y
+	let right = vec3(_dot(a.right, a.axis_x), _dot(a.right, a.axis_y), _dot(a.right, a.axis_z))
+	let up = vec3(_dot(a.up, a.axis_x), _dot(a.up, a.axis_y), _dot(a.up, a.axis_z))
+	let to_sun = vec3(_dot(a.to_sun, a.axis_x), _dot(a.to_sun, a.axis_y), _dot(a.to_sun, a.axis_z))
+	let range = f64(a.high)-f64(a.low)
+	let zs = a.zero_to_one ? 1.0 : 2.0
+	let kx = 2.0/(r-l)*f64(a.unit)
+	let ky = 2.0/(u-d)*f64(a.unit)
+	let kz = -zs/range*f64(a.unit)
+	let c0 = vec4(f32(f64(right.x)*kx), f32(f64(up.x)*ky), f32(f64(to_sun.x)*kz), 0.0)
+	let c1 = vec4(f32(f64(right.y)*kx), f32(f64(up.y)*ky), f32(f64(to_sun.y)*kz), 0.0)
+	let c2 = vec4(f32(f64(right.z)*kx), f32(f64(up.z)*ky), f32(f64(to_sun.z)*kz), 0.0)
+	let c3 = vec4(f32(-(r+l)/(r-l)), f32(-(u+d)/(u-d)), f32(zs*(f64(a.high)-a.eye_z)/range-(zs-1.0)), 1.0)
+	return SunRegion {
+		matrix: mat4(c0, c1, c2, c3), right, up, to_sun, middle_x: f32((l+r)/2.0), middle_y: f32((d+u)/2.0), half_x: f32((r-l)/2.0),
+		half_y: f32((u-d)/2.0), texel: f32(texel(a.level))
+	}
+}
+
+test "fine pages near by, coarse ones far away" {
+	let w = array(16, long(0))
+	assert(windows(10.0, -20.0, w)&&!windows(1e12, 0.0, w))
+	assert(windows(10.0, -20.0, w))
+	let near_by = choose(w, 10.0, -20.0, 2.0, 0.008)
+	let far_off = choose(w, 200.0, -20.0, 200.0, 0.03)
+	assert(near_by.page.level==0&&near_by.sharp&&far_off.page.level>=2)
+	assert(page_at(w, 10.0, -20.0, 0, 1).x==int(floor(10.0/span(0))))
+}
+
+test "half of the texels in the shade give half of the light" {
+	let a = axes(vec3(0.0, 1.0, 0.0), vec3(-10.0, -10.0, -10.0), vec3(10.0, 10.0, 10.0))
+	assert(a.low==-64.0&&a.high==64.0)
+	let w = array(16, long(0))
+	assert(windows(0.0, 0.0, w))
+	let half = filter(w, 3, 0.0, 0.0, 0.5, vec2(0.0, 0.0), (level, x, y, texel) => x<0 ? f32(1.0) : f32(0.0))
+	assert(half.level==3&&abs(half.light-0.5)<0.001)
+	assert(filter(w, 3, 0.0, 0.0, 0.5, vec2(0.0, 0.0), (level, x, y, texel) => f32(-1.0)).level==-1)
+}
+
+test "the inverse of a view leads back to the place" {
+	let v = undone(mat4(vec4(2.0, 0.0, 0.0, 0.0), vec4(0.0, 4.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(1.0, 0.0, 0.0, 1.0)))
+	assert(v.good&&seen_place(v.matrix, 1.0, 0.5, 0.25, true).at.x==0.0&&!undone(mat4(0.0)).good)
+}

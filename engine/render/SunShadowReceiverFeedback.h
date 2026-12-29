@@ -55,12 +55,8 @@ inline bool sunVsmMakeFeedbackUniforms(const SunVsmProjection& p,const SunVsmFra
        !sunVsmFinitePoint(eye))return false;
     const int w=feedbackWidth?feedbackWidth:width,h=feedbackHeight?feedbackHeight:height;
     if(w<1||h<1||w>width||h>height)return false;
-    for(float a:viewProj.m)if(!std::isfinite(a))return false;
-    const auto inv=viewProj.inverse(),identity=viewProj*inv;
-    for(int col=0;col<4;++col)for(int row=0;row<4;++row){
-        const float v=identity.at(row,col);
-        if(!std::isfinite(v)||std::abs(v-(row==col?1.f:0.f))>.02f)return false;
-    }
+    mat4 inv;
+    if(!shadowViewInverse(viewProj,inv))return false;
     out={};out.inverseViewProj=inv;
     out.eye={eye.x,eye.y,eye.z,0};
     out.right={p.right.x,p.right.y,p.right.z,0};
@@ -101,11 +97,6 @@ struct SunVsmReceiverFeedbackStats {
     gfx::VirtualTextureFeedbackStats decoder;
 };
 
-// Dense scratch is indexed by the existing toroidal key. A current clip
-// window is bijective, so this is exact after decoding against the captured
-// frame and rejecting addresses outside the current frame. No GPU ownership.
-inline constexpr size_t kSunVsmFeedbackKeyCount=
-    size_t(kSunVsmLevels)*kSunVsmPagesPerLevel*kSunVsmPagesPerLevel;
 inline constexpr uint64_t kSunVsmMaxFeedbackAgeFences=8;
 // A browser may answer later than that. What an old picture asked for is still the best guess there is.
 inline constexpr uint64_t kSunVsmOwnFeedbackAgeFences=60;
@@ -120,78 +111,15 @@ inline bool sunVsmSameFeedbackFrame(const SunVsmFrame& a,const SunVsmFrame& b){
     }
     return true;
 }
-struct SunVsmRequestScratch {
-    std::vector<int32_t> indices;
-    std::vector<SunVsmRequest> candidates;
-    void reserve(){
-        indices.resize(kSunVsmFeedbackKeyCount);
-        candidates.reserve(kSunVsmFeedbackKeyCount);
-    }
-};
-inline size_t sunVsmFeedbackIndex(const SunVsmPage& p){
-    const auto k=p.key();
-    return (size_t(k.layer)*kSunVsmPagesPerLevel+size_t(k.y))*kSunVsmPagesPerLevel+size_t(k.x);
-}
+struct SunVsmRequestScratch { std::vector<int> cells; }; // zero between calls
 // Direct requests take precedence over halo requests at the output cap.
 // Duplicate direct requests keep their maximum priority, duplicate halo
 // requests keep the strongest neighbour priority. Missing support never
 // implies complete coverage: the sampling path still checks every tap.
-inline void sunVsmExpandReceiverRequests(std::span<const gfx::VirtualTextureVisibleRegion> regions,
+void sunVsmExpandReceiverRequests(std::span<const gfx::VirtualTextureVisibleRegion> regions,
         const SunVsmFrame& captured,const SunVsmFrame& current,
         std::vector<SunVsmRequest>& out,SunVsmReceiverFeedbackStats& stats,
-        SunVsmRequestScratch& scratch,size_t limit=kSunVsmMaxRequests) {
-    out.clear();stats.receiverRequests=stats.expandedRequests=stats.staleRequests=0;
-    stats.duplicateRequests=stats.omittedRequests=0;
-    limit=std::min(limit,kSunVsmMaxRequests);
-    if(!captured.valid()||!current.valid()||captured.spaceRevision!=current.spaceRevision){
-        stats.staleRequests=regions.size();return;
-    }
-    if(regions.empty())return;
-    scratch.reserve();
-    auto& indices=scratch.indices;
-    auto& candidates=scratch.candidates;
-    std::fill(indices.begin(),indices.end(),-1);candidates.clear();
-    auto add=[&](SunVsmRequest r,size_t directCount,bool halo){
-        const auto key=sunVsmFeedbackIndex(r.page);
-        auto& i=indices[key];
-        if(i>=0){
-            ++stats.duplicateRequests;
-            // Do not let a neighbour overwrite the direct receiver rank.
-            if(!halo||size_t(i)>=directCount)
-                candidates[size_t(i)].priority=std::max(candidates[size_t(i)].priority,r.priority);
-        }else{
-            i=int32_t(candidates.size());candidates.push_back(r);
-        }
-    };
-    const size_t count=std::min(regions.size(),kSunVsmMaxRequests);
-    stats.omittedRequests=regions.size()-count;
-    for(size_t i=0;i<count;++i){
-        auto r=sunVsmFeedbackRequest(regions[i],captured,current);
-        if(!r.page.valid()){++stats.staleRequests;continue;}
-        r.priority=std::max(1,r.priority);
-        add(r,0,false);
-    }
-    const size_t direct=candidates.size();
-    for(size_t i=0;i<direct;++i){
-        const auto r=candidates[i];
-        for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
-            if(!x&&!y)continue;
-            const SunVsmPage n{r.page.level,r.page.x+x,r.page.y+y};
-            if(current.contains(n))add({n,std::max(1,r.priority/8)},direct,true);
-        }
-    }
-    const auto rank=[](const auto& a,const auto& b){
-        return a.priority!=b.priority?a.priority>b.priority:a.page<b.page;
-    };
-    // Index scratch is no longer used after ranking.
-    std::sort(candidates.begin(),candidates.begin()+direct,rank);
-    std::sort(candidates.begin()+direct,candidates.end(),rank);
-    const size_t take=std::min(limit,candidates.size());
-    out.assign(candidates.begin(),candidates.begin()+take);
-    stats.receiverRequests=std::min(direct,take);
-    stats.expandedRequests=take;
-    stats.omittedRequests+=candidates.size()-take;
-}
+        SunVsmRequestScratch& scratch,size_t limit=kSunVsmMaxRequests);
 inline void sunVsmExpandReceiverRequests(std::span<const gfx::VirtualTextureVisibleRegion> regions,
         const SunVsmFrame& captured,const SunVsmFrame& current,
         std::vector<SunVsmRequest>& out,SunVsmReceiverFeedbackStats& stats) {
@@ -236,60 +164,10 @@ inline bool sunVsmCompatibleDemand(const SunVsmProjection& primary,const SunVsmV
 // identity order. The existing cache sorts priorities again, so encode the
 // round-robin rank in the priority. Its existing physical/job quotas remain
 // authoritative. Single-view fallback retains the original request ranks.
-inline bool sunVsmMergeViewDemand(const SunVsmProjection& projection,const SunVsmFrame& frame,
+bool sunVsmMergeViewDemand(const SunVsmProjection& projection,const SunVsmFrame& frame,
         std::span<const SunVsmRequest> primary,const SunVsmSecondaryDemand& secondary,
         uint64_t fence,std::vector<SunVsmRequest>& out,SunVsmMultiViewStats& stats,
-        size_t limit=kSunVsmMaxRequests){
-    out.clear();stats={};limit=std::min(limit,kSunVsmMaxRequests);
-    if(!projection.valid()||!frame.valid()||frame.spaceRevision!=projection.spaceRevision||
-       primary.size()>kSunVsmMaxRequests||!secondary.bounded())return false;
-    std::array<const SunVsmViewDemand*,kSunVsmMaxSecondaryViews> sorted{};
-    size_t count=0;
-    for(const auto& v:secondary.views)sorted[count++]=&v;
-    std::sort(sorted.begin(),sorted.begin()+count,[](auto a,auto b){
-        return a->projection.audience.view<b->projection.audience.view;
-    });
-    struct Cursor {
-        std::span<const SunVsmRequest> requests;
-        const SunVsmFrame* source=nullptr;
-        size_t next=0;
-    };
-    std::array<Cursor,kSunVsmMaxSecondaryViews+1> cursors{};
-    cursors[0]={primary,&frame,0};
-    size_t active=1;
-    for(size_t i=0;i<count;++i){
-        const auto& v=*sorted[i];const auto id=v.projection.audience.view;
-        const bool duplicate=(i&&sorted[i-1]->projection.audience.view==id)||
-            (i+1<count&&sorted[i+1]->projection.audience.view==id);
-        if(duplicate||v.requests.empty()||!sunVsmCompatibleDemand(projection,v,fence)){
-            ++stats.rejectedViews;continue;
-        }
-        cursors[active++]={v.requests,&v.frame,0};++stats.acceptedViews;
-    }
-    if(!stats.acceptedViews)return false;
-    std::vector<uint8_t> seen(kSunVsmFeedbackKeyCount,0);
-    out.reserve(std::min(limit,primary.size()+size_t(256)));
-    bool progress=true;
-    while(progress){
-        progress=false;
-        for(size_t i=0;i<active;++i){
-            auto& cursor=cursors[i];
-            while(cursor.next<cursor.requests.size()){
-                const auto r=cursor.requests[cursor.next++];
-                if(!cursor.source->contains(r.page)||!frame.contains(r.page)){
-                    ++stats.outsideRequests;continue;
-                }
-                const auto key=sunVsmFeedbackIndex(r.page);
-                if(seen[key]){++stats.duplicateRequests;continue;}
-                seen[key]=1;progress=true;
-                if(out.size()<limit)out.push_back({r.page,int(kSunVsmMaxRequests-out.size())});
-                else ++stats.omittedRequests;
-                break;
-            }
-        }
-    }
-    return true;
-}
+        size_t limit=kSunVsmMaxRequests);
 
 class SunShadowReceiverFeedback {
 public:
@@ -335,7 +213,7 @@ public:
         constexpr uint16_t indices[]={0,1,2};
         vb_=d.createBuffer({gfx::BufferType::Vertex,gfx::Usage::Immutable,sizeof(vertices),vertices});
         ib_=d.createBuffer({gfx::BufferType::Index,gfx::Usage::Immutable,sizeof(indices),indices});
-        regions_.reserve(kSunVsmMaxRequests);requests_.reserve(kSunVsmMaxRequests);scratch_.reserve();
+        regions_.reserve(kSunVsmMaxRequests);requests_.reserve(kSunVsmMaxRequests);
         ready_=vb_.valid()&&ib_.valid();return ready_;
     }
     // At the start of the selected primary render. Keep previous visibility

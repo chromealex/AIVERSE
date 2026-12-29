@@ -114,6 +114,10 @@ and `plants.cpp` keep sums of its meshes and pictures.
 | Faces, 1000 times: mixed, a mood, mouths, idle, an idle that lives, talk | 165, 12, 70, 228, 598, 84 us | 156, 42, 90, 173, 471, 130 us |
 | MetaHuman: skin under clothes, weights that jump, 6000 cards, names, joints that follow | 1790, 43.7, 6.2, 0.78, 0.75 ms | 1150, 26.4, 5.3, 0.054, 0.017 ms |
 | Preview: a clip, skeletons found and moved, a scalp of 6000, light in a mouth | 2722, 14.1, 7.4, 473, 19.3 us | 1325, 8.9, 6.1, 89, 6.3 us |
+| Meadows: 4608 blades of two kinds, one blade | 1821, 1575, 0.39 us | 1350, 1074, 0.35 us |
+| Brushes 40 wide on 513 x 513 samples: raise, smooth, noise, erode, stamp, material, things strewn | 243, 439, 1009, 817, 419, 374, 93 us | 196, 381, 810, 681, 411, 362, 93 us |
+| Fire and wind for a picture: a view, a signature, effects, tornadoes with 593 scars, a field of wind | 468, 0.26, 15.2, 18.4, 19.6 us | 472, 0.22, 13.4, 20.3, 12.6 us |
+| A page for a building of 8000 triangles, its triangles by room | 997, 0.33 ms | 180, 0.16 ms |
 - Leaves, grass and rocks against the old C++ built by Clang: 123492 rocks, all sizes, close-ups, skins, sheets, bark, far plants and the pictures of 20
   species of 21 are the same to the bit. In 14 of 135 meshes of grass a few numbers have another last bit, because GCC works out powers of
   constants itself. The skin of an acacia leaflet now ends at the edge of the leaflet; the C++ took the edge of the whole leaf for it (3 %
@@ -148,3 +152,8 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - Faces, MetaHuman, previews, scalps and mouths are the same to the bit; `tests/fledge/people_faces.cpp`, `people_metahuman.cpp` and
   `people_motion.cpp` keep digests of the C++. Slower are only calls of less than 0.15 us (moods, mouths, talk, how far lips are open), by the
   time of a call from C++.
+- Meadows, brushes, fire and wind for a picture and pages of buildings are the same to the bit; `tests/fledge/meadow.cpp`, `ground_brush.cpp`,
+  `nature_cues.cpp`, `building_pages.cpp` keep digests of the C++. Where two flames or scars have the same key, their order was not fixed
+  before; now it is. If a building has several faults, another one of them may be named.
+- Slower are one look into the field of fire and wind (12 to 79 ns), the sounds of fires and tornadoes (0.85 to 1.4 us) and the smallest dab (58 to
+  79 ns), by the time of calls from C++, and the choice among hundreds of scars (up to 1.1).

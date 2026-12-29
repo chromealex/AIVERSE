@@ -74,10 +74,13 @@ class Tr:
         while t.endswith("&") or t.endswith("*"): t = t[:-1].strip()
         return t
     def ty(self, t):
+        q = t if isinstance(t, str) else t.get("desugaredQualType") or t["qualType"]
+        if re.fullmatch(r"(const )?char ?\*( ?const)?&?", q.strip()): return "str"
         t = self.cty(t)
+        if re.match(r"(std::)?(__cxx11::)?basic_string<char\b", t): return "str"
         if t in self.cfg.get("types", {}): return self.cfg["types"][t]
         if t.split("::")[-1] in self.cfg.get("types", {}): return self.cfg["types"][t.split("::")[-1]]
-        b = {"float": "f32", "double": "f64", "int": "int", "bool": "bool", "short": "int", "long": "long", "long long": "long", "unsigned long": self.u64, "unsigned long long": self.u64, "unsigned int": self.uint, "unsigned char": "int", "unsigned short": "int", "signed char": "int", "char": "int", "int32_t": "int", "uint32_t": self.uint, "int64_t": "long", "uint64_t": "u64", "size_t": "int", "std::size_t": "int", "uint8_t": "int", "uint16_t": "int", "int8_t": "int", "int16_t": "int", "std::string": "str", "std::string_view": "str", "std::basic_string<char>": "str", "std::basic_string_view<char>": "str", "std::uint32_t": self.uint, "std::int32_t": "int", "std::uint64_t": "u64", "std::int64_t": "long", "std::uint8_t": "int", "void": ""}
+        b = {"float": "f32", "double": "f64", "int": "int", "bool": "bool", "short": "int", "long": "long", "long long": "long", "unsigned long": self.u64, "unsigned long long": self.u64, "unsigned int": self.uint, "unsigned char": "int", "unsigned short": "int", "signed char": "int", "char": "int", "int32_t": "int", "uint32_t": self.uint, "int64_t": "long", "uint64_t": "u64", "size_t": "int", "std::size_t": "int", "uint8_t": "int", "uint16_t": "int", "int8_t": "int", "int16_t": "int", "std::string": "str", "std::string_view": "str", "std::basic_string<char>": "str", "std::basic_string<char, std::char_traits<char>, std::allocator<char>>": "str", "std::basic_string_view<char>": "str", "std::uint32_t": self.uint, "std::int32_t": "int", "std::uint64_t": "u64", "std::int64_t": "long", "std::uint8_t": "int", "void": ""}
         if t in b: return b[t]
         m = re.match(r"(?:std::)?(\w+)<(.*)>$", t)
         if m:
@@ -108,6 +111,7 @@ class Tr:
     def pair(self, x, y):
         name = "Pair" + "".join(re.sub(r"\W", "", p).capitalize() for p in (x, y)); self.pairs = getattr(self, "pairs", {}); self.pairs[name] = (x, y); return name
     def item(self, t):
+        if self.ty_quiet(t) == "str": return "str"
         c = self.cty(t)
         return {"unsigned int": "u32", "uint32_t": "u32", "unsigned char": "u8", "uint8_t": "u8", "unsigned short": "u16", "uint16_t": "u16", "short": "i16", "signed char": "i8"}.get(c) or self.ty(t)
     def sname(self, r):
@@ -235,7 +239,7 @@ class Tr:
         if k in ("IntegralToFloating", "FloatingCast", "FloatingToIntegral", "IntegralCast"):
             t = self.ty(n["type"]); u = self.ty(c["type"])
             if s["kind"] in ("IntegerLiteral", "FloatingLiteral") and t in ("f32", "f64"):
-                v = float(str(s["value"]).rstrip("fF")); 
+                v = float(str(s["value"]).rstrip("fF"));
                 return self.fl(self.short(s) if s["kind"] == "FloatingLiteral" else s["value"])
             e = self.ex(c)
             if t == u or t in ("u8",): return e
@@ -475,12 +479,12 @@ class Tr:
             if i["kind"] == "LambdaExpr": info = self.lift(i, "part"); return f"{info['name']}({', '.join(self.cap_args(info) + self.args(a[1:]))})"
             return f"{self.ex(a[0])}({', '.join(self.args(a[1:]))})"
         if op == "[]": return self.at(a[0], a[1])
-        if op == "->" or (op == "*" and len(a) == 1): 
+        if op == "->" or (op == "*" and len(a) == 1):
             e = self.ex(a[0]); return e + "!" if self.ty(strip(a[0])["type"]).endswith("?") else e
         if op in ("=", "+=", "-=", "*=", "/="): return self.bad("assign in expression")
         d = self.decls.get(f.get("referencedDecl", {}).get("id"))
         if len(a) == 2:
-            l, r = self.ex(a[0]), self.ex(a[1]); t = self.ty(strip(a[0])["type"]); 
+            l, r = self.ex(a[0]), self.ex(a[1]); t = self.ty(strip(a[0])["type"]);
             if (self.ty(n["type"]) == "bool" and op in ("==", "!=")) and t.startswith("[") : return ("!" if op == "!=" else "") + self.same(t, l, r)
             if op in ("==", "!=") and not self.is_value(t): return ("!" if op == "!=" else "") + self.same(t, l, r)
             return l + op + r
@@ -507,7 +511,7 @@ class Tr:
         t = self.ty(n["type"]); c = kids(n)
         if t.endswith("?") or t in ("f32", "int", "bool", "str", "f64", "long", "u64"): return self.ex(c[0]) if c else self.zero(t)
         if t.startswith("vec") or t.startswith("["):
-            if len(c) == 1 and strip(c[0])["kind"] == "InitListExpr" and re.search(r"array|\w \*$", self.cty(n["type"])): c = kids(strip(c[0]))
+            if len(c) == 1 and strip(c[0])["kind"] in ("InitListExpr", "ImplicitValueInitExpr") and re.match(r"(std::)?array<", self.cty(n["type"])) and re.search(r"\[\d+\]$", self.cty(c[0]["type"])): c = kids(strip(c[0]))
             e = [self.ex(x) for x in c]
             m = re.search(r", (\d+)>$|\[(\d+)\]$", self.cty(n["type"]))
             if t.startswith("[") and m and len(e) < int(m[1] or m[2]):
@@ -586,7 +590,7 @@ class Tr:
         if id(l) in self.lam_done: return self.lam_done[id(l)]
         op = self.lam_op(l); info = {"node": l, "caps": self.frees(l)}
         base = "_" + snake(name).rstrip("_"); k = base
-        if k in self.fn_names: k = base + "_" + snake(self.fn).strip("_"); 
+        if k in self.fn_names: k = base + "_" + snake(self.fn).strip("_");
         c = 2; b2 = k
         while k in self.fn_names: k = f"{b2}{c}"; c += 1
         self.fn_names.add(k); info["name"] = k; self.lam_done[id(l)] = info
@@ -692,7 +696,7 @@ class Tr:
             x = self.ex(a); e2 = e if re.match(r"^[\w.()\[\]!]+$", e) else f"({e})"; return self.emit(f"{x} = {x}{'&&' if op == '&=' else '||'}{e2}" if self.pure(b) else f"{x} = {e2}{'&&' if op == '&=' else '||'}{x}")
         if op == "=" and not self.is_value(t) and n["kind"] == "CXXOperatorCallExpr" and self.moved(b) is False: e = self.copy(t, e)
         if n["kind"] == "CompoundAssignOperator":
-            u = self.ty(n.get("computeResultType", n["type"])); 
+            u = self.ty(n.get("computeResultType", n["type"]));
             if u != t and t in ("f32", "int") and u in ("f64", "u64", "long", "f32"): return self.emit(f"{self.ex(a)} = {t}({u}({self.ex(a)}){op[0]}{self.wrap(e)})")
         self.emit(f"{self.ex(a)} {op} {e}")
     def pure(self, n): return not any(x.get("kind") in ("CXXOperatorCallExpr", "CallExpr") for x in walk(n))
@@ -726,7 +730,7 @@ class Tr:
         if not c or self.needs_type(c[-1], t, init): a = ": " + t
         self.emit(f"{w} {n}{a} = {init}")
     def needs_type(self, e, t, s):
-        if s in ("[]", "{}", "none") or t.endswith("?") or s.startswith("[[]"): return True
+        if s in ("[]", "{}", "none") or t.endswith("?") or re.match(r"\[+\]", s): return True
         if t in ("f32", "long", "u64") and self.lit(e): return True
         if t in ("[f32]", "[u32]", "[u8]", "[u16]", "[long]") and s.startswith("["): return True
         return " ? " in s and "TODO" not in t and "LAMBDA" not in t
@@ -828,7 +832,7 @@ class Tr:
         if t.startswith("TODO"): t = "f32" if rt.startswith("vec") else rt[1:-1].replace("u32", "int")
         if rt.startswith("{"): src = f"keys({src})" if strip(r) else src
         if var["kind"] == "DecompositionDecl":
-            name = "row"; 
+            name = "row";
             if rt.startswith("{"):
                 bs = [x for x in kids(var) if x["kind"] == "BindingDecl"]
                 for b in bs: self.local.add(b["id"]); self.decls[b["id"]] = b
@@ -945,7 +949,7 @@ class Tr:
             if p["id"] in self.boxed: args = [("from_" + n if a == n else a, t) for a, t in args]; self.emit(f"let {n} = [from_{n}]")
         rt = self.ty(d["type"]["qualType"].split("(")[0].strip()) if d["kind"] != "CXXConstructorDecl" else ""
         if d["type"]["qualType"].startswith("auto"): rt = self.ret_type(d)
-        if d["type"]["qualType"].split("(")[0].strip().endswith("*") and rt[:1] not in "[": rt += "?"
+        if d["type"]["qualType"].split("(")[0].strip().endswith("*") and rt[:1] not in "[" and rt != "str": rt += "?"
         self.ret = rt; body = next(c for c in kids(d) if c["kind"] == "CompoundStmt"); b = d["range"]["begin"]; o = b.get("expansionLoc", b).get("offset", 0)
         head = []; t = self.text[:o].decode(errors="replace").split("\n")
         if t and t[-1].strip() == "": t.pop()
@@ -961,7 +965,7 @@ class Tr:
             if t == "f64": return "_f64(r)"
             if t == "bool": return "_f64(r)!=0.0"
             if t in ("int", "u32", "u8", "u16"): return "_int(r)"
-            if t == "long": return "long(_f64(r))"
+            if t == "long": return "_long(r)"
             if t == "str": return "_text(r)"
             if t.startswith("vec"): return t + "(" + ", ".join(["_f32(r)"] * int(t[3])) + ")"
             if t in self.enum_names(): return f"_{snake(t)}(r)"
@@ -993,7 +997,7 @@ class Tr:
                 continue
             if r is None: out.append(f"// TODO row of {t}"); continue
             fs = [f for f in self.fields(r) if f["name"] not in w.get("skip", {}).get(t, [])]
-            if k == "read": out.append(f"fn _read_{snake(t)}(r: Row) -> {t} {{\n\treturn {t} {{ " + ", ".join(f"{snake(f['name'])}: {rd(self.fty(f))}" for f in fs) + " }\n}")
+            if k == "read": out.append(f"fn _read_{snake(t)}(r: Row) -> {t} {{\n\treturn {t} {{ " + ", ".join(f"{snake(f['name'])}: " + ("long(_f64(r))" if self.fty(f) == "long" and "64" not in self.cty(f["type"]) and "long" not in self.cty(f["type"]) else rd(self.fty(f))) for f in fs) + " }\n}")
             else: out.append(f"fn _write_{snake(t)}(o: [f64], x: {t}) {{\n" + "\n".join("\t" + q for f in fs for q in wr(self.fty(f), "x." + snake(f["name"]))) + "\n}")
             if t not in seen: seen.add(t); cpp.append(f"template <class R> void fields(R& r, {w.get('const', '')}{r['q']}& x) {{\n\t" + " ".join(f"r(x.{f['name']});" for f in fs) + "\n}")
         for t in sorted(self.enum_names()):

@@ -122,36 +122,8 @@ void PortableSource::prepareSunVsmLeafProof(const Model& source,const ModelAsset
                 std::span<const uint32_t>(source.indices).subspan(p.firstIndex,p.indexCount),
                 source.vertices,leaves)||leaves.size()>leafBudget)continue;
             leafBudget-=leaves.size();
-            bool parentSafe=true;
-            const auto& g=entry.geometry;
-            std::vector<uint32_t> allowed(source.indices.begin()+p.firstIndex,
-                source.indices.begin()+p.firstIndex+p.indexCount);
-            std::sort(allowed.begin(),allowed.end());
-            allowed.erase(std::unique(allowed.begin(),allowed.end()),allowed.end());
-            for(size_t n=0;n<g.nodes.size()&&parentSafe;++n){
-                const auto& node=g.nodes[n];
-                if(!node.childCount)continue;
-                if(!node.indexCount||node.indexCount%3||node.indexCount>parentBudget||
-                   node.firstIndex>g.indices.size()||node.indexCount>g.indices.size()-node.firstIndex){
-                    parentSafe=false;break;
-                }
-                parentBudget-=node.indexCount;
-                const auto& b=g.bounds[n];
-                const SunVsmWorldBounds box{{b.min[0],b.min[1],b.min[2]},
-                                            {b.max[0],b.max[1],b.max[2]}};
-                if(!box.valid()){parentSafe=false;break;}
-                for(size_t k=node.firstIndex;k<size_t(node.firstIndex)+node.indexCount;++k){
-                    const auto idx=g.indices[k];
-                    if(idx>=source.vertices.size()||!std::binary_search(allowed.begin(),allowed.end(),idx)){
-                        parentSafe=false;break;
-                    }
-                    const auto v=source.vertices[idx].pos;
-                    if(!sunVsmFinitePoint(v)||v.x<box.lo.x||v.x>box.hi.x||
-                       v.y<box.lo.y||v.y>box.hi.y||v.z<box.lo.z||v.z>box.hi.z){
-                        parentSafe=false;break;
-                    }
-                }
-            }
+            const bool parentSafe=sunVsmStrataParentsFit(entry.geometry,
+                std::span<const uint32_t>(source.indices).subspan(p.firstIndex,p.indexCount),source.vertices,parentBudget);
             if(parentSafe)++coarsePrimitives;
             sunVsmLeafProofs_.emplace(std::pair{entry.mesh,entry.primitive},
                 std::make_shared<const std::vector<SunVsmStrataLeaf>>(std::move(leaves)));

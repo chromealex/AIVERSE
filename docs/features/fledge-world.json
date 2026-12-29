@@ -9,6 +9,7 @@
     "docs/agent-handoffs/fledge-world-plants.md",
     "docs/agent-handoffs/fledge-world-sight.md",
     "docs/agent-handoffs/fledge-world-people.md",
+    "docs/agent-handoffs/fledge-world-nature.md",
     "docs/agent-handoffs/fledge-world-trees.md",
     "docs/agent-handoffs/fledge-world-water.md",
     "docs/agents/feature-policy.json",
@@ -431,12 +432,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/trees.cpp, tree_foliage.cpp, tree_mesh.cpp, plants.cpp, water.cpp, forest.cpp, land.cpp, horizon.cpp, map_make.cpp, map_fill.cpp, map_fields.cpp, caves.cpp, cave_seams.cpp, cave_holes.cpp, fog_sight.cpp, planet_sight.cpp, traffic_net.cpp, face_shapes.cpp, skin_pick.cpp, skin_weights.cpp, hair.cpp and people_looks.cpp hold results of the C++; the terraweave_*, nereid_* and gen_* tests stay.",
+      "note": "tests/fledge/trees.cpp, tree_foliage.cpp, tree_mesh.cpp, plants.cpp, water.cpp, forest.cpp, land.cpp, horizon.cpp, map_make.cpp, map_fill.cpp, map_fields.cpp, caves.cpp, cave_seams.cpp, cave_holes.cpp, fog_sight.cpp, planet_sight.cpp, traffic_net.cpp, face_shapes.cpp, skin_pick.cpp, skin_weights.cpp, hair.cpp, people_looks.cpp, people_faces.cpp, people_metahuman.cpp, people_motion.cpp, meadow.cpp, ground_brush.cpp, nature_cues.cpp and building_pages.cpp hold results of the C++; the terraweave_*, nereid_* and gen_* tests stay.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-world-trees.md, fledge-world-plants.md, fledge-world-water.md, fledge-world-forest.md, fledge-world-caves.md, fledge-world-sight.md, fledge-world-people.md",
+      "note": "docs/agent-handoffs/fledge-world-trees.md, fledge-world-plants.md, fledge-world-water.md, fledge-world-forest.md, fledge-world-caves.md, fledge-world-sight.md, fledge-world-people.md, fledge-world-nature.md",
       "evidence": []
     },
     "documentation": {
