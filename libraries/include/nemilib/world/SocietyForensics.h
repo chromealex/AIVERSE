@@ -2,8 +2,10 @@
 #include "nemilib/world/ImprintEcs.h"
 #include "nemilib/world/SocietyEcs.h"
 #include "nemilib/mechanics/EcsInventorySystems.h"
+#include "engine/world/ProcessRules.h"
 #include <array>
-#include <bit>
+#include <cstdint>
+#include <span>
 #include <optional>
 
 namespace nemi::society {
@@ -41,33 +43,33 @@ struct ForensicFile {
     uint8_t transferCount=0,claimCount=0;
 };
 
+// The checks and counts are in Fledge: engine/fledge/forensics.fdg.
 // GPU-TWIN: exempt — bounded single-item evidence admission and disclosure checks.
 // SIMD: exempt — ordered identity and permission checks on at most sixteen records.
+namespace detail {
+inline fledge::TransferRow row(const CustodyRecord& r){
+    const auto& e=r.event;const auto of=[](Entity x){return int64_t(x.packed());};
+    return {int64_t(e.id),e.tick,of(e.from),of(e.to),of(e.actor),of(e.cell),int64_t(e.kind),r.footprint,r.scent,r.residue};
+}
+inline fledge::ClaimRow row(const WitnessClaim& c){
+    return {int64_t(c.topic),int64_t(c.incident),int64_t(c.origin.packed()),int64_t(c.suspect.packed()),int64_t(c.kind),c.availableTicks,c.minimumTravelTicks};
+}
+struct ClaimRows {
+    std::array<fledge::ClaimRow,ForensicFile::kMaxClaims> all{};size_t many=0;
+    explicit ClaimRows(const ForensicFile& f):many(f.claimCount){for(size_t i=0;i<many;++i)all[i]=row(f.claims[i]);}
+    operator std::span<const fledge::ClaimRow>()const{return {all.data(),many};}
+};
+}
 inline bool validCustody(const ForensicFile& file,const CustodyRecord& record) {
-    const auto& e=record.event;
-    if(file.transferCount>=file.transfers.size() || !e.id || e.tick==UINT32_MAX ||
-       !e.from.valid() || !e.to.valid() || e.from==e.to || !e.actor.valid() ||
-       !e.cell.valid() || e.kind>TransferKind::Plant || !imprint::inLevel(record.footprint) ||
-       !imprint::inLevel(record.scent) || !imprint::inLevel(record.residue))return false;
-    if(!file.transferCount)return true;
-    const auto& previous=file.transfers[file.transferCount-1].event;
-    return e.id>previous.id && e.tick>=previous.tick && e.from==previous.to;
+    if(file.transferCount>=file.transfers.size())return false;
+    return fledge::soundTransfer(detail::row(record),file.transferCount,file.transferCount?detail::row(file.transfers[file.transferCount-1]):fledge::TransferRow{});
 }
 
 inline bool validClaim(const ForensicFile& file,const WitnessClaim& claim) {
-    if(file.transferCount>file.transfers.size() || file.claimCount>=file.claims.size() ||
-       !std::has_single_bit(claim.topic) || !claim.origin.valid() || !claim.suspect.valid() ||
-       claim.kind>ClaimKind::Alibi)return false;
-    bool found=false;
-    for(size_t i=0;i<file.transferCount;++i)
-        if(file.transfers[i].event.id==claim.incident)found=true;
-    if(!found)return false;
-    for(size_t i=0;i<file.claimCount;++i) {
-        const auto& prior=file.claims[i];
-        if(prior.topic==claim.topic || (prior.incident==claim.incident &&
-           prior.suspect==claim.suspect && prior.origin==claim.origin))return false;
-    }
-    return true;
+    if(file.transferCount>file.transfers.size() || file.claimCount>=file.claims.size())return false;
+    std::array<int64_t,std::tuple_size_v<decltype(file.transfers)>> cases;
+    for(size_t i=0;i<file.transferCount;++i)cases[i]=int64_t(file.transfers[i].event.id);
+    return fledge::soundClaim({cases.data(),file.transferCount},detail::ClaimRows(file),detail::row(claim));
 }
 
 inline SystemAccess custodyAccess() {
@@ -147,7 +149,7 @@ struct Investigation {
     // An evidence score, not a probability. One uncommitted vote prevents
     // a lone accusation from producing maximum confidence.
     uint16_t supportPermille()const {
-        return uint16_t(1000u*accusations/(1u+accusations+contradictions));
+        return uint16_t(fledge::claimSupport(accusations,contradictions));
     }
 };
 
@@ -158,13 +160,8 @@ inline std::optional<Investigation> investigate(const World& world,Entity item,E
     if(!person || !person->enabled || !valid(*person) || !file ||
        file->claimCount>file->claims.size() || !world.alive(suspect))return {};
     Investigation result;
-    for(size_t i=0;i<file->claimCount;++i) {
-        const auto& claim=file->claims[i];
-        if(claim.incident!=incident || claim.suspect!=suspect || !(person->knowledge&claim.topic))continue;
-        if(claim.kind==ClaimKind::Accusation)++result.accusations;
-        if(claim.kind==ClaimKind::NoAccess || (claim.kind==ClaimKind::Alibi &&
-           claim.minimumTravelTicks>claim.availableTicks))++result.contradictions;
-    }
+    const auto told=fledge::countClaims(detail::ClaimRows(*file),incident,suspect.packed(),person->knowledge);
+    result.accusations=uint8_t(told%256);result.contradictions=uint8_t(told/256);
     if(!result.accusations && !result.contradictions)return {};
     return result;
 }

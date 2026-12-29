@@ -15,7 +15,13 @@ use game_data
 use gpu
 use ground_stream
 use ground_tasks
+use house_damage
+use house_ground
+use house_links
 use house_panes
+use house_rider
+use house_walker
+use lift_frame
 use lift_frames
 use lift_passage
 use match_config
@@ -538,3 +544,29 @@ fn _forest(cut, fallen, dead, growing, care, roots: [u64], tick: u64) -> forest_
 @export(nemi_fdg_task_heights) fn task_heights(x, z: long, metres, step: int, most: long, out: [int], ask: fn(long, long) -> int) -> long = ground_tasks.heights(x, z, metres, step, most, out, ask)
 @export(nemi_fdg_task_box) fn task_box(x, z: long, metres, low, high: int, origin: [long], out: [f32]) { ground_tasks.box(x, z, metres, low, high, origin, out) }
 @export(nemi_fdg_task_changes) fn task_changes(kept, more: [long]) -> [long] = ground_tasks.changes(kept, more)
+
+// People whom the computer leads through houses, linked rooms, houses that break (engine/buildings).
+@export(nemi_fdg_walker_step) fn walker_step(w: [long], ask: fn(int, int, int) -> long) { house_walker.step(w, ask) }
+@export(nemi_fdg_rider_step) fn rider_step(w: [long], ask: fn(int, int, int) -> long) { house_rider.step(w, ask) }
+@export(nemi_fdg_walker_at) fn walker_at(here, place, slack: [real.Fix]) -> bool = house_walker.at(here, place, slack[0], slack[1])
+@export(nemi_fdg_walker_at_float) fn walker_at_float(here, place, slack: [real.Float]) -> bool = house_walker.at(here, place, slack[0], slack[1])
+@export(nemi_fdg_link_news) fn link_news(latest, number: u64, waiting, owners: int, alike: bool) -> int = house_links.news(latest, number, waiting, owners, alike)
+@export(nemi_fdg_link_tell) fn link_tell(waiting, ready: int, take: fn(int) -> bool) -> int = house_links.tell(waiting, ready, take)
+@export(nemi_fdg_link_joined) fn link_joined(rooms: int, ends: [int], open: [u8]) -> [int] = house_links.joined(rooms, ends, open)
+@export(nemi_fdg_link_changed) fn link_changed(before, after: [int], rooms: int) -> [int] = house_links.changed(before, after, rooms)
+@export(nemi_fdg_link_reaches) fn link_reaches(near: [int], rooms, from, to: int) -> bool = house_links.reaches(near, rooms, from, to)
+@export(nemi_fdg_link_cells) fn link_cells(x0, z0, x1, z1: long, wide, deep: int, most: long, out: [int]) -> int = house_links.cells(x0, z0, x1, z1, wide, deep, most, out)
+@export(nemi_fdg_link_shown) fn link_shown(some, blocks: [int], wide, deep, block: int) -> [int] = house_links.shown(some, blocks, wide, deep, block)
+@export(nemi_fdg_house_grid_fits) fn house_grid_fits(wide, deep, tile: int, spans: long, n: [real.Fix]) -> bool = house_ground.grid_fits(wide, deep, tile, spans, n)
+@export(nemi_fdg_house_grid_fits_float) fn house_grid_fits_float(wide, deep, tile: int, spans: long, n: [real.Float]) -> bool = house_ground.grid_fits(wide, deep, tile, spans, n)
+@export(nemi_fdg_house_stands) fn house_stands(cell, boxes: [real.Fix], carries: [u8], out: [real.Fix]) -> int = house_ground.stands(cell, cell[4], boxes, carries, out)
+@export(nemi_fdg_house_stands_float) fn house_stands_float(cell, boxes: [real.Float], carries: [u8], out: [real.Float]) -> int = house_ground.stands(cell, cell[4], boxes, carries, out)
+@export(nemi_fdg_house_breaks) fn house_breaks(part: int) -> int = house_damage.bears(part) ? 2 : house_damage.breaks(part) ? 1 : 0
+@export(nemi_fdg_house_pieces) fn house_pieces(parts: [u8], from: [f32], n: [real.Fix], w: [int]) { house_damage.pieces(parts, from, n, w) }
+@export(nemi_fdg_house_pieces_float) fn house_pieces_float(parts: [u8], from: [f32], n: [real.Float], w: [int]) { house_damage.pieces(parts, from, n, w) }
+@export(nemi_fdg_house_stays) fn house_stays(boxes, near: [real.Fix], kinds, marks: [u8]) { house_damage.stays(boxes, kinds, near[0], marks) }
+@export(nemi_fdg_house_stays_float) fn house_stays_float(boxes, near: [real.Float], kinds, marks: [u8]) { house_damage.stays(boxes, kinds, near[0], marks) }
+@export(nemi_fdg_cabin_boxes) fn cabin_boxes(w, d, thick, room: f32) -> [f32] = lift_frame.cabin(w, d, thick, room)
+@export(nemi_fdg_cabin_room) fn cabin_room(floors: [long], thick: f32) -> f32 = lift_frame.room(floors, thick)
+@export(nemi_fdg_moved_corners) fn moved_corners(corners: [u32], base, points: long) -> bool = lift_frame.moved_corners(corners, base, points)
+

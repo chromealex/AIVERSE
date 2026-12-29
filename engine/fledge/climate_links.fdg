@@ -1,0 +1,46 @@
+// What the weather of PHYSIS does to a region of EVOLVE (nemilib/world/EvolvePhysisBridge.h).
+use processes
+
+const MOST_RATE = 1000000
+
+// Rates of a link.
+const WEAR = 0
+const WARM_WEAR = 1
+const RAIN_FEEDS = 2
+const DROUGHT_TAKES = 3
+const RAIN_CLEANS = 4
+const STORM_SOILS = 5
+const WARM_GROWS = 6
+const FROST_KILLS = 7
+const RATES = 8
+
+// The pressure on a region, in the order of evolve.fdg.
+const P_WEAR = 0
+const P_FEEDS = 2 // 1, the recovery, stays as it is
+const P_TAKES = 3
+const P_SOILS = 4
+const P_CLEANS = 5
+const P_GROWS = 6
+const P_KILLS = 7
+
+fn sound(link: [long]) -> bool {
+	for i in 0..RATES { if !processes.within(link[i], MOST_RATE) { return false } }
+	return true
+}
+
+// Thousandths of a number in steps of 1/65536, at most 1000 whole ones, so that broken input cannot overflow.
+fn _thousandths(steps: long) -> long = processes.held(steps, 65536000)*1000/65536
+fn _scaled(rate, by: long) -> long = min(long(MOST_RATE), rate*by/1000)
+
+fn press(link: [long], rain_steps, wet_steps, warmth_steps: long, out: [long]) {
+	let rain = min(max(_thousandths(rain_steps), 0), 1000)
+	let wet = min(max(_thousandths(wet_steps), 0), 1000)
+	let warmth = processes.held(_thousandths(warmth_steps), 1000)
+	out[P_WEAR] = min(long(MOST_RATE), link[WEAR]+_scaled(link[WARM_WEAR], max(0, warmth-350)))
+	out[P_FEEDS] = _scaled(link[RAIN_FEEDS], rain)
+	out[P_TAKES] = _scaled(link[DROUGHT_TAKES], 1000-wet)
+	out[P_CLEANS] = _scaled(link[RAIN_CLEANS], rain)
+	out[P_SOILS] = _scaled(link[STORM_SOILS], max(0, rain-650))
+	out[P_GROWS] = _scaled(link[WARM_GROWS], max(0, warmth))
+	out[P_KILLS] = _scaled(link[FROST_KILLS], max(0, -warmth))
+}
