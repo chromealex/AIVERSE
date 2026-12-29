@@ -1,0 +1,50 @@
+diff --git a/src/links.rs b/src/links.rs
+index 92a52734..e247ba42 100644
+--- a/src/links.rs
++++ b/src/links.rs
+@@ -11,6 +11,7 @@
+ //!
+ //! The code lists every operation of the language: a new one does not compile until its flows are written here.
+ use crate::ast::*;
++use crate::fast::Vals;
+ use crate::fast::{Ids, declares, parts, var};
+ use crate::names::Quickly;
+ use std::collections::HashSet;
+@@ -95,12 +96,13 @@ const NONE: u32 = u32::MAX;
+ struct Holds {
+     structs: Vec<bool>,
+     enums: Vec<bool>,
++    values: Vals,
+     /// types of function values whose calls keep nothing and give back nothing that holds memory (`Facts::quiet`)
+     quiet: HashSet<Ty>,
+ }
+ impl Holds {
+-    fn new(p: &Prog, quiet: &HashSet<Ty>) -> Holds {
+-        let mut h = Holds { structs: vec![false; p.structs.len()], enums: vec![false; p.enums.len()], quiet: quiet.clone() };
++    fn new(p: &Prog, values: &Vals, quiet: &HashSet<Ty>) -> Holds {
++        let mut h = Holds { structs: vec![false; p.structs.len()], enums: vec![false; p.enums.len()], values: values.clone(), quiet: quiet.clone() };
+         // a field that refers to a struct, or to an enum with values, holds memory even when that type holds no
+         // other memory itself: `next: Node?` of a linked list (the types refer to each other)
+         let data = |t: &Ty| !p.is_value(t) && match t {
+@@ -282,7 +284,8 @@ impl<'a> Walk<'a> {
+                 self.expr(f, l);
+                 let n = self.expr(f, x).unwrap_or(OLD);
+                 self.joined([v], n);
+-                if map || !crate::fast::scalar(&l.ty) {
++                // a value struct or enum is copied into its place and leads to no memory
++                if map || !crate::fast::plain(&l.ty, &self.h.values) {
+                     self.store(x, Some(n));
+                 }
+             }
+@@ -627,9 +630,9 @@ fn base(e: &Expr) -> &Expr {
+ 
+ impl Links {
+     /// `wild[i]`: function i keeps memory in other ways than stores and calls (`Facts`)
+-    pub fn new(p: &Prog, wild: &[bool], caps_mine: &[bool], owns: &[Ids], calls: &[Vec<usize>], quiet: &HashSet<Ty>) -> Links {
++    pub fn new(p: &Prog, values: &Vals, wild: &[bool], caps_mine: &[bool], owns: &[Ids], calls: &[Vec<usize>], quiet: &HashSet<Ty>) -> Links {
+         let on = std::env::var_os("FLEDGE_TEST_NO_LINKS").is_none();
+-        let h = Holds::new(p, quiet);
++        let h = Holds::new(p, values, quiet);
+         let n = p.funcs.len();
+         let ours = |i: usize| p.homes.get(i).is_some_and(|h| h.starts_with("std:")) && p.funcs[i].ext.as_ref().is_some_and(|x| READ.contains(&x.sym.as_str()));
+         let mut sums: Vec<Sum> = p.funcs.iter().zip(wild).enumerate().map(|(i, (f, w))| ext(&h, f, *w, ours(i))).collect();

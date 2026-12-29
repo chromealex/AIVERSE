@@ -1,0 +1,2 @@
+cd @WORK@/fl; S=@REPO@; g++ -O2 -std=c++20 -w -I$S -I$S/libraries/include -c one.cpp -o one.obj
+g++ -Wl,--unresolved-symbols=ignore-all one.obj $(ls o_gcc/*.o | grep -v "main\|/o.o") $(ls ../so/n_*.o | grep -vE "Particle|Render") ../so/crc.o -lm -lpthread -o one; bash /tmp/quiet.sh ./one -1; for w in $*; do (valgrind --tool=callgrind --callgrind-out-file=/tmp/cg$w ./one $w 3000 >/dev/null 2>&1; callgrind_annotate /tmp/cg$w 2>/dev/null | grep -E "^ *[0-9,]+ \(" | head -9 | cut -c1-140 >/tmp/cg$w.t)& done; wait; for w in $*; do echo "== $w"; cat /tmp/cg$w.t; done

@@ -1,0 +1,1 @@
+cd @WORK@; EXTRA=@WORK@/ow/extra.fdg ONLY='view view_show view_extra view_graphs' bash gx/few.sh 2>&1 | grep -o '"errors.*"warnings' | cut -c1-1800; cd ow; cp ../few/nemi_fdg.h inc/engine/fledge/generated/; bash c.sh
