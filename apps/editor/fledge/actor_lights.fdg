@@ -1,0 +1,91 @@
+// The light of a project whose document is not a map: Studio changes a copy of the document and hands it back as a whole.
+use game_data as data
+use json_tree
+use light_ops as lights
+use studio_forms as forms
+
+fn view(document: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "ok", data.Node { kind: data.TRUTH, text: "true", names: [], items: [] })
+	let all = data.member(document, "lights")
+	data.put(out, "lights", all.kind==data.LIST ? all : data.new_list())
+	data.put(out, "lighting", data.member(document, "lighting"))
+	return out
+}
+
+fn _short(x: f64) -> data.Node = data.Node { kind: data.NUMBER, text: json_tree.places(x, 3), names: [], items: [] }
+
+// {"x", "z"} for a new light, where the page says or in the middle of the view.
+fn place(p: data.Node, x, z: f64) -> data.Node! {
+	let out = data.new_object()
+	for key in ["x", "z"] {
+		let at = data.member(p, key)
+		let is_given = data.has_name(p, key)
+		let to = !is_given ? (key=="x" ? x : z) : at.kind==data.NUMBER&&is_f64(at.text) ? f64(at.text) : _nan()
+		if !forms.is_number(forms.LIGHT, key, to) { fail("Map coordinates out of range") }
+		data.put(out, key, _short(to))
+	}
+	return out
+}
+
+fn _nan() -> f64 = 0.0/0.0
+
+fn _index(p, all: data.Node) -> int! {
+	let at = data.member(p, "index")
+	if at.kind!=data.NUMBER||!is_f64(at.text)||floor(f64(at.text))!=f64(at.text) { fail("Light index must be an integer") }
+	let i = f64(at.text)
+	if i<0.0||all.kind!=data.LIST||i>=f64(len(all.items)) { fail("Unknown light index") }
+	return int(i)
+}
+
+// One request of the page. `is_mode`: the shadows of the sun know this mode. `stamp`: what makes new names differ from all others.
+fn edited(document: data.Node, method: str, p: data.Node, is_mode: fn(str) -> bool, stamp: data.Node) -> data.Node! {
+	if document.kind!=data.OBJECT { fail("actor project document unavailable") }
+	var out = data.twin(document)
+	let all = data.member(out, "lights")
+	let key = data.text_in(p, "key", "")
+	let value = data.member(p, "value")
+	match method {
+		"studio.lightingSet" => {
+			let patch = forms.map_light(key, value, value.kind==data.TEXT&&is_mode(value.text))?
+			let block = lights.lit(data.member(out, "lighting"), patch)?
+			if block.kind==data.NOTHING { out = data.without(out, "lighting") } else { data.put(out, "lighting", block) }
+		}
+		"studio.lightAdd" => {
+			let light = place(p, 0.0, 0.0)?
+			data.put(light, "height", data.number_of(1))
+			data.put(light, "radius", data.number_of(4))
+			data.put(light, "intensity", _short(1.5))
+			if all.kind!=data.LIST { data.put(out, "lights", data.new_list()) }
+			push(data.member(out, "lights").items, light)
+		}
+		"studio.lightDelete" => { remove(all.items, _index(p, all)?) }
+		"studio.lightUpdate" => {
+			let i = _index(p, all)?
+			if !forms.is_light(key, value) { fail("Invalid light property") }
+			let patch = data.new_object()
+			data.put(patch, key, value)
+			all.items[i] = lights.changed(all.items[i], patch)?
+		}
+		_ => fail("Unsupported lighting method")
+	}
+	let named = data.member(out, "lights")
+	if named.kind==data.LIST { data.put(out, "lights", lights.with_ids(named, stamp)) }
+	return out
+}
+
+test "a light is added, changed and goes" {
+	let none_ = data.new_object()
+	let stamp = data.parse("{\"clock\":\"7\",\"number\":1}")?
+	let with = edited(none_, "studio.lightAdd", data.parse("{\"x\":2.5}")?, s => false, stamp)?
+	assert data.write(data.member(view(with), "lights"))=="[{\"x\":2.5,\"z\":0,\"height\":1,\"radius\":4,\"intensity\":1.5,\"entityId\":\"light-7-1\"}]"&&len(none_.names)==0
+	let far = edited(with, "studio.lightUpdate", data.parse("{\"index\":0,\"key\":\"radius\",\"value\":9}")?, s => false, stamp)?
+	assert data.member(data.member(far, "lights").items[0], "radius").text=="9"
+	assert len(data.member(edited(far, "studio.lightDelete", data.parse("{\"index\":0}")?, s => false, stamp)?, "lights").items)==0
+	assert !_is_done(edited(far, "studio.lightDelete", data.parse("{\"index\":1}")?, s => false, stamp))
+}
+
+fn _is_done(x: data.Node!) -> bool {
+	if let a = x { return true }
+	return false
+}

@@ -260,6 +260,10 @@ fn at(x, y, z: f32) -> PlayParams {
 	return p
 }
 
+fn same(p: PlayParams) -> PlayParams {
+	return PlayParams { volume: p.volume, pitch: p.pitch, placed: p.placed, x: p.x, y: p.y, z: p.z, pan: p.pan, variant: p.variant, start: p.start, loop: p.loop, clip: p.clip }
+}
+
 fn usual_distance() -> mixer.MixDistance = sound_bank.empty().distance
 
 fn _no_list(name: str) -> Playlist {

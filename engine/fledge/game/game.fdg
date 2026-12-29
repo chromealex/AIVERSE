@@ -208,6 +208,7 @@ fn destroy(g: Game, e: pools.Entity) {
 	pools.drop(g.retreating, e)
 	pools.drop(g.script_cooldowns, e)
 	pools.drop(g.script_stats, e)
+	if let me = g.core.script { if let s = me.rules { pools.drop(s.data, e) } }
 	pools.drop(g.send_gate, e)
 	pools.drop(g.service_crew, e)
 	pools.drop(g.service_hold, e)

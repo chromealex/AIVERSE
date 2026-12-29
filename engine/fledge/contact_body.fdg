@@ -202,13 +202,16 @@ fn rubbing(a, b: Body, t: Touch, force: f32, rolling: bool, seconds: f32, rate: 
 	return Pressure { samples, rate, peak: contact_sound.peak(samples) }
 }
 
+// Of its peak, dB SPL.
+fn decibels(p: Pressure) -> f32 = contact_sound.decibels(p.peak)
+
 fn clip(p: Pressure) -> Loud {
 	let level = [f32(0.0), 0.0]
 	let samples = contact_sound.clip(p.samples, p.peak, level)
 	return Loud { clip: mixer_clip.Clip { samples, channels: 1, rate: p.rate, rms: level[0] }, volume: level[1] }
 }
 
-fn _shape(s: contact_file.FileShape) -> contact_modes.ContactShape {
+fn of_file(s: contact_file.FileShape) -> contact_modes.ContactShape {
 	let kind = match s.kind {
 		1 => contact_modes.ContactKind.Sphere
 		2 => contact_modes.ContactKind.Capsule
@@ -222,8 +225,8 @@ fn _shape(s: contact_file.FileShape) -> contact_modes.ContactShape {
 fn from_file(known: Vibrations, v: json.Value, path: str, rate: int) -> [Pressure]! {
 	let file = contact_file.read(v, path)
 	if file.fault!="" { fail(file.fault) }
-	let a = make(known, file.material, _shape(file.shape), [], [])?
-	let b = file.endless ? ground(file.other) : make(known, file.other, _shape(file.other_shape), [], [])?
+	let a = make(known, file.material, of_file(file.shape), [], [])?
+	let b = file.endless ? ground(file.other) : make(known, file.other, of_file(file.other_shape), [], [])?
 	let force = file.force<0.0 ? a.facts.mass*9.81 : file.force
 	let out: [Pressure] = []
 	for one in file.touches {

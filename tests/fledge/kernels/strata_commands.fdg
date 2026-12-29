@@ -1,0 +1,95 @@
+// The kernel `encode` of engine/compute/shaders/strata_select.fdg: commands for the clusters that a selection found, or the whole mesh when anything
+// about them is wrong.
+use record
+use strata_select
+use words
+
+const ROOM = 12
+const FIRST = 300 // where the indices of the clusters begin
+const STAGED = 90
+const TOKEN = 41
+
+struct Case {
+	ranges, counters: [u32]
+	wrong: bool
+}
+
+// Clusters one after another, in any order; then one thing is made wrong, or nothing.
+fn _case(d: words.Dice, fault: int) -> Case {
+	let n = fault>=8 ? 2+words.roll(d, 7) : words.roll(d, 9)
+	let ranges: [u32] = array(8*ROOM, 0)
+	var at = 0
+	for i in 0..n {
+		at += 3*words.roll(d, 2)
+		let count = 3*(1+words.roll(d, 3))
+		let row = [TOKEN, FIRST+at, count, 2, 60+i, 1, at, 0]
+		for k in 0..8 { ranges[8*i+k] = row[k] }
+		at += count
+	}
+	for i in 0..n {
+		let j = words.roll(d, n)
+		for k in 0..8 {
+			let x = ranges[8*i+k]
+			ranges[8*i+k] = ranges[8*j+k]
+			ranges[8*j+k] = x
+		}
+	}
+	let counters: [u32] = [n, 0, n+5, 0]
+	if fault==1 { counters[1] = 1 }
+	if fault==2 { counters[3] = 1 }
+	if fault==3 { counters[0] = ROOM+1 }
+	if fault>=8 {
+		let last = 8*(n-1)
+		if fault<16 {
+			ranges[last+fault-8] = [40, FIRST-1, 0, 3, long(ranges[0*8+4]), 2, STAGED, 1][fault-8]
+		} else if fault==16 {
+			ranges[last+2] = 4
+		} else if fault==17 {
+			ranges[last+2] = STAGED+3
+		} else {
+			// The same indices as those of the first one, as somebody else.
+			ranges[last+1] = ranges[1]
+			ranges[last+6] = ranges[6]
+		}
+	}
+	return Case { ranges, counters, wrong: fault>0 }
+}
+
+test "draws are the clusters, or the whole mesh when one is wrong" {
+	let d = words.Dice { x: 5 }
+	for fault in [0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] {
+		let c = _case(d, fault)
+		let slots = ROOM+words.roll(d, 3)
+		let commands: [u32] = array(5*slots, 77)
+		let status: [u32] = [9, 9, 9, 9]
+		let rows: [strata_select.Selected] = []
+		for i in 0..ROOM {
+			let r = c.ranges[8*i..8*i+8]
+			push(rows, strata_select.Selected { what: uvec4(u32(int(r[0])), u32(int(r[1])), u32(int(r[2])), u32(int(r[3]))), from: uvec4(u32(int(r[4])), u32(int(r[5])), u32(int(r[6])), u32(int(r[7]))) })
+		}
+		let p = strata_select.Encode {
+			room: ROOM, commands: u32(slots), staged_first: FIRST, staged: STAGED, first_index: 30, indices: 120, base_vertex: 17, token: TOKEN, primitive: 1, material: 2
+		}
+		record.numbers("ranges", c.ranges)
+		record.numbers("counters", c.counters)
+		record.numbers("commands", commands)
+		record.numbers("status", status)
+		strata_select.encode(uvec3(1, 0, 0), rows, c.counters, commands, status, p)
+		assert commands[0]==77&&status[0]==9
+		strata_select.encode(uvec3(0, 0, 0), rows, c.counters, commands, status, p)
+		assert status[0]==(c.wrong ? 1 : 0)&&status[1]==9
+		for i in 0..slots {
+			let one = commands[5*i..5*i+5]
+			if c.wrong&&i==0 {
+				assert one[0]==120&&one[1]==1&&one[2]==30&&one[3]==17&&one[4]==0
+			} else if !c.wrong&&i<int(c.counters[0]) {
+				assert one[0]==c.ranges[8*i+2]&&one[1]==1&&one[2]==c.ranges[8*i+1]&&one[3]==17&&one[4]==0
+			} else {
+				assert one[0]==0&&one[1]==0&&one[2]==0&&one[3]==0&&one[4]==0
+			}
+		}
+		record.run("strata_select encode", 1, [uvec4(ROOM, u32(slots), FIRST, STAGED), uvec4(30, 120, 17, TOKEN), uvec4(1, 2, 0, 0)], "ranges counters commands status")
+		record.check_numbers("commands", commands)
+		record.check_numbers("status", status)
+	}
+}
