@@ -197,7 +197,7 @@
     "apps/studio-native/StudioScene.cpp",
     "apps/studio-native/StudioNetworkPlay.h",
     "apps/studio-web/src/panels/ActorNetworkPlay.tsx",
-    "apps/studio-native/StudioOrientedCollider.h",
+    "apps/editor/fledge/panel_rules.fdg",
     "apps/editor/EditorEntityAdapter.h",
     "apps/studio-web/src/panels/ActorLoadout.tsx",
     "apps/studio-web/src/panels/ActorSimulation.tsx",
