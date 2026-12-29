@@ -179,6 +179,8 @@ The code is in Fledge and gives what the C++ gives (the digests in the tests of 
 - `engine/core/Graphs.h`: package `graphs`
 - `engine/core/ExactNumber.h`: `$"{v}"` has the same digits; it ends whole numbers with `.0` and writes large ones without an exponent
 - `engine/core/Indirect.h`: nothing, it only keeps headers small
+- `engine/nav/NavMesh.h`: `game/nav_mesh.fdg` (sums of `game/nav_trials.fdg`)
+- `engine/nav/OffMeshLinks.h`: `game/off_mesh_links.fdg` (as before; saving a `LinkTraversal` goes with the archive of `engine/mechanics`)
 
 ## Slower than the C++ was
 
@@ -195,4 +197,5 @@ To speed up when all has moved. Times are C++ / Fledge.
 - Boxes of whole numbers asked from C++ (`BoxIndex`), 20 / 256 / 4000 boxes: a point 26 / 74 / 304 ns before, 256 / 309 / 678 ns now; 20 boxes built 4.4 / 43 us; a box moved
   111 / 237 / 105 ns before, 286 / 712 / 3435 ns now. Most of it is the way across, which goes with the callers. A segment 405 / 2086 / 15476 before, 493 / 1476 / 8905 ns now.
 - Editing together: a document crosses as text and is read again after each change of it.
+- Navigation mesh in a match: each question for a path writes the lists of rectangles and ways of the whole mesh anew (`_search` of `game/nav_mesh.fdg`); not measured.
 - STRATA: one choice of clusters with all calls of a test device 13 / 16 us (gcc -O1 on both sides, with the cost of the test itself).
