@@ -126,6 +126,19 @@ Virtual textures, microseconds, with the calls of Fledge 89 (before it a call co
 | Pages for 64 regions | 2587 | 279 |
 | Reading what the GPU asks for, 320x180 | 2430 | 113 |
 
+Streaming, nanoseconds:
+
+| Operation | C++ | Fledge |
+| --- | --- | --- |
+| 32 parts of 128x128, all uploaded | 167600 | 68600 |
+| 32 parts of 8x8, all uploaded | 2420 to 2810 | 3000 |
+| 16 new pages of 136x136 into the atlas | 107600 | 55700 |
+| Files: 8 rectangles ahead of use | 57500 | 27200 |
+| Files: a frame with nothing to do | 1190 | 241 |
+| Marking a page as used | 31 | 42 |
+| Whether a page is on its way | 1.4 | 11.7 |
+| Opening and closing a queue | 97 | 250 |
+
 Computing, with the whole catalogue of algorithms in the policy; and four operations (pipeline, vertices, uniforms, draw):
 
 | Operation | C++ | Fledge |
