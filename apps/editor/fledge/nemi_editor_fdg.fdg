@@ -19,6 +19,7 @@ use build_modules as optional
 use build_plugins as native
 use build_report as reports
 use build_settings as asks
+use build_window
 use cell_rows
 use cells as layers
 use cloud_ops
@@ -1501,6 +1502,7 @@ fn _ops(group: str) -> [ops.Op] {
 		"packages" => package_ops.table()
 		"port" => port_ops.table()
 		"project" => project_ops.table()
+		"build_window" => build_window.table()
 		"studio_plugins" => studio_plugins.table()
 		"ui" => ui_ops.table()
 		_ => []

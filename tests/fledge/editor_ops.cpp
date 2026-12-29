@@ -165,6 +165,16 @@ int main() {
           R"({"file":"ui/screens/a.rml","issue":"no data-model: put <div class=\"root\" data-model=\"meta\"> around the content"},)"
           R"({"file":"ui","issue":"screen 'b' is used but ui/screens/b.rml does not exist"},)"
           R"({"file":"ui/screens/a.rml","issue":"text 'no.text' is missing in lang/en.json"}],"screens":1,"summary":"UI: замечаний 4"}})");
+    // The Build window (build_window.fdg): a change for game.json, nothing to save, a section that the user has not seen, a start.
+    check(step("build_window", "request", R"({"method":"studio.buildSplitMode","project":"/p","game":{},"params":{"project":"/p","target":"web",)"
+                                          R"("original":null,"mode":true}})", "{}"),
+          R"({"path":"packaging.targets.web","value":{"split":true}})");
+    check(step("build_window", "request", R"({"method":"studio.buildMarkup","project":"/p","game":{"markup":{"release":true}},"params":)"
+                                          R"({"project":"/p","revision":"{\"release\": true}","release":true}})", "{}"), "{}");
+    check(step("build_window", "request", R"({"method":"studio.buildMarkup","project":"/p","game":{},"params":{"project":"/p","revision":"{}"}})", "{}"),
+          "! MARKUP settings changed or a build is running. Reload the Build window.");
+    check(step("build_window", "request", R"({"method":"studio.buildStart","params":{"target":"android","config":"Debug","markup":true,"install":true}})", "{}"),
+          R"({"flags":" --markup --install","config":"Debug","estimate":false})");
     // Plugins of Studio (studio_plugins.fdg): the next one to load has all that it needs; a disabled one is not in the list of the page.
     check(step("studio_plugins", "next", R"({"from":0,"ready":[],"pending":[{"id":"aa","reason":"","needs":[["bb",">=2.0.0"]],"plan":{}},)"
                                          R"({"id":"bb","reason":"","needs":[],"plan":{}}]})", "{}"), R"({"at":1,"reason":""})");

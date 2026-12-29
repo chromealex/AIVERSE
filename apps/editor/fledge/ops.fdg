@@ -45,12 +45,15 @@ fn flag_param(a: Ask, key: str) -> bool {
 }
 
 // The whole part of a number; that is what an integer of the schema is.
-fn whole_param(a: Ask, key: str, otherwise: long) -> long {
-	let x = data.member(a.params, key)
+fn whole_of(x: data.Node, otherwise: long) -> long {
 	if x.kind!=data.NUMBER { return otherwise }
 	let short = len(x.text)<=18&&!contains(x.text, ".")&&!contains(x.text, "e")&&!contains(x.text, "E")
 	return short ? long(x.text) : long(min(max(f64(x.text), -9.0e18), 9.0e18))
 }
+
+fn whole_param(a: Ask, key: str, otherwise: long) -> long = whole_of(data.member(a.params, key), otherwise)
+
+fn whole_node(n: long) -> data.Node = data.Node { kind: data.NUMBER, text: str(n), names: [], items: [] }
 
 // A number, 0 for something else in its place.
 fn number_param(a: Ask, key: str, otherwise: f64) -> f64 {
@@ -74,6 +77,12 @@ fn _step(kind: str, value: data.Node) -> data.Node {
 }
 
 fn result(value: data.Node) -> data.Node = _step("result", value)
+
+// Puts all members of another object in; gives `to`.
+fn with_all(to, from: data.Node) -> data.Node {
+	for i in 0..len(from.names) { data.put(to, from.names[i], from.items[i]) }
+	return to
+}
 
 fn words(list: [str]) -> data.Node {
 	let out = data.new_list()
