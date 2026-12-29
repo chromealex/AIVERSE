@@ -74,6 +74,23 @@ fl_arr_str nemi_build_fdg_tools_check(fl_str host, fl_str home, fl_arr_str names
 int32_t nemi_build_fdg_tools_java(fl_str release);
 /* the result lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
 fl_str nemi_build_fdg_tools_install(fl_str host, fl_str home, fl_arr_str names, fl_arr_str values, int32_t flags, fl_arr_str system, fl_str mark, fl_str java, fl_str what, fl_fn_str__void say, fl_fn_str__int run, fl_fn_str__void start, fl_fn_void__int state);
+/* the result lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+fl_arr_str nemi_build_fdg_unpackers_find(fl_arr_str known, fl_arr_str folders, fl_str file, bool windows, fl_fn_str__void errors);
+/* the result lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+fl_arr_str nemi_build_fdg_unpackers_usual(fl_str engine, fl_str project, bool windows);
+int32_t nemi_build_fdg_unpackers_detect(fl_arr_str known, fl_str file, fl_fn_str__void say, int32_t *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+int32_t nemi_build_fdg_unpacker_probe(fl_arr_str row, fl_str file, fl_fn_str__void say, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+int32_t nemi_build_fdg_unpacker_check(fl_arr_str row, fl_fn_str__void say, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+int32_t nemi_build_fdg_unpacker_list(fl_arr_str row, fl_str file, fl_fn_str__void say, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+int32_t nemi_build_fdg_unpacker_extract(fl_arr_str row, fl_str file, fl_str folder, fl_fn_str__void say, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+int32_t nemi_build_fdg_unpacker_new(fl_str dir, fl_str name, fl_str engine, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+int32_t nemi_build_fdg_folder_files(fl_str root, fl_arr_str keep, fl_arr_str without, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+int32_t nemi_build_fdg_scratch(fl_str base, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+fl_str nemi_build_fdg_quoted(fl_str text);
 
 #ifdef __cplusplus
 }

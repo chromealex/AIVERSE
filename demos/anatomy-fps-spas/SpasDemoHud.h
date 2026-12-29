@@ -406,7 +406,7 @@ inline SpasHudOutput drawSpasDemoHud(render::ImGuiLayer& ui, float dt, SpasHudSt
     const int curAmmo = state.useArmoryState ? state.ammoInMag : state.shells;
     const int curCap = state.useArmoryState
         ? state.ammoCapacity
-        : armoryWeaponSpec(ArmoryWeaponKind::SpasBuckshot).magCapacity;
+        : nemi_anatomy_gun_holds(static_cast<int>(ArmoryWeaponKind::SpasBuckshot));
 
     const float winW = platform::windowWidth();
     const float winH = platform::windowHeight();

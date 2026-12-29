@@ -33,6 +33,7 @@
 #include "../../game/GameData.h"
 #include "engine/nav/MapGrid.h"
 #include "GameTerrainDetail.h"
+#include "engine/view/fledge/ViewGround.h"
 #include "GameWaterNereid.h"
 #include "FieldSceneLayer.h"
 #include "SeasonSurface.h"
@@ -321,7 +322,7 @@ public:
     }
 
 private:
-    struct TV { render::float3 pos, nrm; uint32_t rgba; float morph[2]; };
+    using TV = fledge::GroundVertex;
     static_assert(sizeof(TV)==render::kSunVsmTerrainVertexStride &&
                   offsetof(TV,morph)==render::kSunVsmTerrainMorphOffset);
     struct Lod {
@@ -362,15 +363,14 @@ private:
     void buildDetailLod(gfx::Device& dev,const MapGrid& g,Chunk& c,
                         int lod,size_t* stagedBytes=nullptr);
     void updateDetailTextures(gfx::Device& dev, int i0, int j0, int i1, int j1);
-    uint64_t detailHash(const Chunk& c) const;
     size_t detailSampleCap() const;
     void buildApron(gfx::Device& dev, const MapGrid& g);
     void buildWater(gfx::Device& dev, const MapGrid& g, bool flatDig);
     float waterGroundAt(const MapGrid& g, float x, float z) const;
     void freeChunk(gfx::Device& dev, Chunk& c);
-    void upload(gfx::Device& dev, const std::vector<TV>& v, const std::vector<uint32_t>& idx, Lod& out);
-    int kindOf(const MapGrid& g, size_t i, bool flatDig) const;
-    render::float3 cellColor(const MapGrid& g, int x, int y, bool flatDig) const;
+    void upload(gfx::Device& dev, const fledge::GroundMesh& mesh, Lod& out);
+    fledge::GroundCells cells(const MapGrid& g, bool flatDig) const;
+    fledge::GroundKinds kindColours() const;
     void updateCellTextures(gfx::Device& dev, const MapGrid& g, bool flatDig);
     void updateDynamic(gfx::Device& dev, const MapGrid& g, bool all,
                        const std::vector<uint8_t>& cover);

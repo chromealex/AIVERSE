@@ -379,7 +379,7 @@ std::optional<std::vector<AnatomyHitInput>> anatomyRayHits(const AnatomyProfileD
     Fix stand[] = {fix(pose.position.x), fix(pose.position.y), fix(pose.position.z), fix(pose.yaw)};
     Fix way[] = {fix(from.x), fix(from.y), fix(from.z), fix(to.x), fix(to.y), fix(to.z)};
     int32_t ok = 0;
-    const auto all = r.call(nemi_fdg_anatomy_shot, fl_arr_Fix{stand, 4}, fl_arr_Fix{way, 6}, AnatomyShot{power, few(penetrations), lossMilli, impulseMilli, uint8_t(type)},
+    const auto all = r.call(nemi_fdg_anatomy_shot, fl_arr_Fix{stand, 4}, fl_arr_Fix{way, 6}, AnatomyBullet{power, few(penetrations), lossMilli, impulseMilli, uint8_t(type)},
                             r.put(bases), fl_arr_int{&ok, 1});
     return hitsOf(all, ok);
 }

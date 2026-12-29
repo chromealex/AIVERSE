@@ -67,7 +67,7 @@ public:
         env_ = makeArenaLocomotionEnvironment(level, render::mat4::identity());
         params_.environment = env_;
 
-        ragdollSpecs_ = ArticulatedRagdoll::buildSpiderSpecs(model, ragChains, resolveBodyZoneId(profile));
+        ragdollSpecs_ = RagdollArchetypeSpecs::buildSpider(model, ragChains, resolveBodyZoneId(profile));
         aliveLegCount_ = legCount;
         reset(render::mat4::identity());
         return controller_ != nullptr;
@@ -146,8 +146,7 @@ public:
         smoothedClearanceScale_ += (targetClearanceScale_ - smoothedClearanceScale_) * smooth;
         smoothedTilt_ = render::lerp(smoothedTilt_, targetTilt_, smooth);
 
-        const float speedScale = std::max(kMinLimpSpeedScale, 1.0f - kLimpSpeedPenalty * limpFactor_);
-        const render::float3 scaledVel = collapsed_ ? render::float3{} : (desiredLocalVelocity * speedScale);
+        const render::float3 scaledVel = collapsed_ ? render::float3{} : (desiredLocalVelocity * ease());
 
         if (env_) env_->modelToWorld = modelWorld;
         params_.set("velocity", scaledVel);
@@ -165,6 +164,7 @@ public:
     int totalLegCount() const noexcept { return static_cast<int>(legBindings_.size()); }
     int minSupport() const noexcept { return minSupport_; }
     float limpFactor() const noexcept { return limpFactor_; }
+    float ease() const noexcept { return nemi_anatomy_ease(2, 1.0f, limpFactor_); } // how much of its speed is left
     const render::SurfaceLocomotionReport& report() const noexcept { return locoState_.report; }
     const std::vector<SpiderLegBinding>& legBindings() const noexcept { return legBindings_; }
     ArticulatedRagdoll& ragdoll() noexcept { return ragdoll_; }
@@ -173,12 +173,7 @@ public:
 private:
     static constexpr int kMinLegs = 3;
     static constexpr int kMaxLegs = 16;
-    static constexpr float kMaxLimpClearanceDrop = 0.28f;
-    static constexpr float kMinClearanceScale = 0.55f;
-    static constexpr float kMaxLimpTiltRad = 0.24f;
     static constexpr float kTiltSmoothRate = 8.0f;
-    static constexpr float kMinLimpSpeedScale = 0.25f;
-    static constexpr float kLimpSpeedPenalty = 0.55f;
     static constexpr float kImpactImpulseScale = 0.015f;
     static constexpr float kMinImpactImpulse = 4.0f;
     static constexpr float kMaxImpactImpulse = 28.0f;
@@ -270,19 +265,12 @@ private:
     render::float3 updateLimpSagAndTilt(const lib::mechanics::AnatomySupportReport& support) noexcept {
         using namespace render;
         limpFactor_ = std::clamp(static_cast<float>(support.limpFactorMilli) * 0.001f, 0.0f, 1.0f);
-        const float3 shiftLocal{
+        const AnatomySag sag = nemi_anatomy_sag(limpFactor_,
             static_cast<float>(support.balanceShiftMilli.x.toDouble()) * 0.001f,
-            0.0f,
-            static_cast<float>(support.balanceShiftMilli.z.toDouble()) * 0.001f
-        };
-        const float shiftLen = length(shiftLocal);
-        const float3 shiftDir = (shiftLen > 1e-4f) ? (shiftLocal * (1.0f / shiftLen)) : float3{};
-
-        targetClearanceScale_ = std::clamp(1.0f - kMaxLimpClearanceDrop * limpFactor_, kMinClearanceScale, 1.0f);
-        const float maxTiltRad = kMaxLimpTiltRad * limpFactor_;
-        // Right-hand rule: +X pitch tilts +Y toward +Z; -Z roll tilts +Y toward +X.
-        targetTilt_ = {shiftDir.z * maxTiltRad, 0.0f, -shiftDir.x * maxTiltRad};
-        return shiftDir;
+            static_cast<float>(support.balanceShiftMilli.z.toDouble()) * 0.001f);
+        targetClearanceScale_ = sag.high;
+        targetTilt_ = {sag.pitch, 0.0f, sag.roll};
+        return {sag.x, 0.0f, sag.z};
     }
 
     void triggerCollapseIfNeeded(const lib::mechanics::AnatomyBodyState& anatomy,

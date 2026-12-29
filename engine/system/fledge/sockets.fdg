@@ -1,0 +1,272 @@
+// UDP and TCP sockets that never wait. SocketHost.c calls the system: names, numbers and sizes differ between Winsock and the others there;
+// what to do with a socket, and the addresses, are here.
+// GPU-TWIN: exempt - calls of the operating system, a few bytes each.
+use c
+
+const ADDRESS = 128 // bytes of sockaddr_storage
+const V4 = 2 // AF_INET, the same everywhere
+const V4_SIZE = 16
+const V6_SIZE = 28
+const PORT = 2 // offsets, the same everywhere; the numbers there have the high byte first
+const V4_HOST = 4
+const V6_HOST = 8
+
+// What nemi_system_set changes, in its order
+const BOTH = 0 // an IPv6 socket takes IPv4 too
+const BUFFERS = 1 // bytes for both directions
+const BROADCAST = 2
+const REUSE = 3
+const STREAM = 4 // small packets go at once, and a closed peer is no signal
+const NO_WAIT = 5
+
+const BUFFER = 1<<20
+const BACKLOG = 64
+const AGAIN = -1 // what nemi_system_send and recv give instead of a count
+const MOST_SUBNETS = 1024
+
+extern fn _v6_family() -> int = "nemi_system_v6"
+extern fn _has_length() -> bool = "nemi_system_has_length" // sockaddr begins with its length, and the family has one byte
+extern fn _socket(family: int, stream: bool) -> long = "nemi_system_socket"
+extern fn _set(socket: long, option, value: int) -> bool = "nemi_system_set"
+extern fn _bind(socket: long, address: [u8], size: int) -> bool = "nemi_system_bind"
+extern fn _listen(socket: long, backlog: int) -> bool = "nemi_system_listen"
+extern fn _connect(socket: long, address: [u8], size: int) -> bool = "nemi_system_connect" // also when it only began
+extern fn _connected(socket: long) -> int = "nemi_system_connected"
+extern fn _accept(socket: long, address: [u8]) -> long = "nemi_system_accept"
+extern fn _send_to(socket: long, data: ptr, size: int, address: [u8], length: int) -> int = "nemi_system_send_to"
+extern fn _recv_from(socket: long, data: ptr, size: int, address: [u8]) -> int = "nemi_system_recv_from"
+extern fn _send(socket: long, data: ptr, size: int) -> int = "nemi_system_send"
+extern fn _recv(socket: long, data: ptr, size: int) -> int = "nemi_system_recv"
+extern fn _name(socket: long, address: [u8]) -> bool = "nemi_system_name"
+extern fn close(socket: long) = "nemi_system_close"
+extern fn _print(family: int, address: [u8], at: int, out: [u8], size: int) -> int = "nemi_system_print"
+extern fn _look_up(host, service: str, configured: bool) -> ptr = "nemi_system_look_up"
+extern fn _found(list: ptr, i: int, address: [u8]) -> int = "nemi_system_found" // bytes of the address, 0 after the last one
+extern fn _forget(list: ptr) = "nemi_system_forget"
+extern fn _subnets(socket: long, rows: [u8], most: int) -> int = "nemi_system_subnets" // 4 bytes of an address and 4 of its mask each
+
+// ---------------------------------------------------------------- addresses
+fn family(a: [u8]) -> int { return _has_length() ? int(a[1]) : int(a[0])|int(a[1])<<8 }
+
+fn _put_family(a: [u8], family, size: int) {
+	if _has_length() {
+		a[0] = size
+		a[1] = family
+	} else {
+		a[0] = family
+		a[1] = 0
+	}
+}
+
+fn _port(a: [u8]) -> int { return int(a[PORT])<<8|int(a[PORT+1]) }
+
+// The address of this computer: every network, or only itself
+fn _own(family, port: int, loopback: bool) -> [u8] {
+	let a: [u8] = array(ADDRESS, 0)
+	_put_family(a, family, size(family))
+	a[PORT] = port>>8&255
+	a[PORT+1] = port&255
+	if loopback&&family==V4 {
+		a[V4_HOST] = 127
+		a[V4_HOST+3] = 1
+	}
+	return a
+}
+
+fn size(family: int) -> int { return family==V4 ? V4_SIZE : family==_v6_family() ? V6_SIZE : 0 }
+
+fn _write(out: [u8], at: int, s: str) -> int {
+	for i in 0..len(s) { out[at+i] = s[i] }
+	return at+len(s)
+}
+
+// "1.2.3.4:5" or "[::1]:5" into `out`; gives its bytes
+fn text(a, out: [u8]) -> int {
+	let f = family(a)
+	if f==V4 {
+		let n = _print(f, a, V4_HOST, out, len(out))
+		return _write(out, n, $":{_port(a)}")
+	}
+	if f==_v6_family() {
+		let host: [u8] = array(64, 0)
+		let n = _print(f, a, V6_HOST, host, len(host))
+		out[0] = '['
+		for i in 0..n { out[1+i] = host[i] }
+		return _write(out, n+1, $"]:{_port(a)}")
+	}
+	return _write(out, 0, "?")
+}
+
+// A name or an address as text. Gives the bytes of the address, 0 for an unknown one.
+fn resolve(host: str, port: int, prefer_v4: bool, out: [u8]) -> int {
+	let service = $"{port}"
+	var list = _look_up(host, service, true)
+	// a computer without an address of its own hides even the loopback
+	if c.is_null(list) { list = _look_up(host, service, false) }
+	if c.is_null(list) { return 0 }
+	var i = 0
+	var n = _found(list, 0, out)
+	while prefer_v4&&n>0&&family(out)!=V4 {
+		i += 1
+		n = _found(list, i, out)
+	}
+	if n==0 { n = _found(list, 0, out) }
+	_forget(list)
+	return n
+}
+
+// ---------------------------------------------------------------- UDP
+fn _udp(family, port: int, loopback: bool) -> long {
+	let s = _socket(family, false)
+	if s<0 { return -1 }
+	if family!=V4 { _set(s, BOTH, 1) }
+	if !_bind(s, _own(family, port, loopback), size(family)) {
+		close(s)
+		return -1
+	}
+	_set(s, BUFFERS, BUFFER)
+	_set(s, NO_WAIT, 1)
+	return s
+}
+
+// Family 0: IPv6 that takes IPv4 too, else IPv4 alone. Port 0: any.
+fn udp_open(port, family: int, loopback, broadcast: bool) -> long {
+	let v6 = _v6_family()
+	var s: long = -1
+	if loopback||family==V4 { s = _udp(V4, port, loopback) } else if family==v6 { s = _udp(v6, port, false) } else {
+		s = _udp(v6, port, false)
+		if s<0 { s = _udp(V4, port, false) }
+	}
+	if s>=0&&broadcast&&!_set(s, BROADCAST, 1) {
+		close(s)
+		return -1
+	}
+	return s
+}
+
+// `v6`: the socket is one for both families, to which an IPv4 address is ::ffff:a.b.c.d
+fn udp_send(socket: long, v6: bool, to: [u8], data: ptr, size: int) -> bool {
+	let f = family(to)
+	if !v6||f!=V4 { return _send_to(socket, data, size, to, size(f))==size }
+	let a: [u8] = array(V6_SIZE, 0)
+	_put_family(a, _v6_family(), V6_SIZE)
+	a[PORT] = to[PORT]
+	a[PORT+1] = to[PORT+1]
+	a[V6_HOST+10] = 255
+	a[V6_HOST+11] = 255
+	for i in 0..4 { a[V6_HOST+12+i] = to[V4_HOST+i] }
+	return _send_to(socket, data, size, a, V6_SIZE)==size
+}
+
+// To everyone near: a packet to 255.255.255.255 leaves by one network only, so each network gets one of its own.
+fn udp_broadcast(socket: long, v6: bool, to: [u8], data: ptr, size: int) -> bool {
+	if family(to)!=V4 { return false }
+	for i in 0..4 { if to[V4_HOST+i]!=255 { return udp_send(socket, v6, to, data, size) } }
+	let rows: [u8] = array(MOST_SUBNETS*8, 0)
+	let count = _subnets(socket, rows, MOST_SUBNETS)
+	var done: [long] = []
+	var sent = false
+	for i in 0..count {
+		var address: long = 0
+		var mask: long = 0
+		for k in 0..4 {
+			address = address<<8|long(rows[i*8+k])
+			mask = mask<<8|long(rows[i*8+4+k])
+		}
+		let hosts = 0xffffffff-mask
+		if hosts<=1||mask==0 { continue } // one computer, or no network
+		let all = address|hosts
+		if contains(done, all) { continue }
+		push(done, all)
+		let near: [u8] = array(ADDRESS, 0)
+		for k in 0..V4_SIZE { near[k] = to[k] }
+		for k in 0..4 { near[V4_HOST+k] = int(all>>(24-k*8)&255) }
+		if udp_send(socket, v6, near, data, size) { sent = true }
+	}
+	return sent||udp_send(socket, v6, to, data, size)
+}
+
+// The bytes of a packet times 32 and the size of its address, -1 when none waits. An IPv4 peer of a socket for both families gets its plain address, so that it always
+// compares equal.
+fn udp_recv(socket: long, from: [u8], data: ptr, size: int) -> int {
+	let n = _recv_from(socket, data, size, from)
+	if n<0 { return -1 }
+	let f = family(from)
+	if f!=_v6_family() { return n<<5|size(f) }
+	if _is_v4(from) {
+		for i in 0..4 { from[V4_HOST+i] = from[V6_HOST+12+i] }
+		_put_family(from, V4, V4_SIZE)
+		for i in V4_HOST+4..V6_SIZE { from[i] = 0 }
+		return n<<5|V4_SIZE
+	}
+	return n<<5|V6_SIZE
+}
+
+fn _is_v4(a: [u8]) -> bool {
+	for i in 0..10 { if a[V6_HOST+i]!=0 { return false } }
+	return a[V6_HOST+10]==255&&a[V6_HOST+11]==255
+}
+
+fn local_port(socket: long) -> int {
+	let a: [u8] = array(ADDRESS, 0)
+	return _name(socket, a) ? _port(a) : 0
+}
+
+fn is_v6(socket: long) -> bool {
+	let a: [u8] = array(ADDRESS, 0)
+	return _name(socket, a)&&family(a)==_v6_family()
+}
+
+// ---------------------------------------------------------------- TCP
+fn tcp_connect(to: [u8]) -> long {
+	let f = family(to)
+	let s = _socket(f, true)
+	if s<0 { return -1 }
+	_set(s, NO_WAIT, 1)
+	_set(s, STREAM, 1)
+	if _connect(s, to, size(f)) { return s }
+	close(s)
+	return -1
+}
+
+// 1 connected, 0 not yet, -1 failed
+fn tcp_state(socket: long) -> int { return _connected(socket) }
+
+// The bytes that went, 0 when it would wait, -1 when the connection is gone
+fn tcp_send(socket: long, data: ptr, size: int) -> int { return _progress(_send(socket, data, size)) }
+
+fn tcp_recv(socket: long, data: ptr, size: int) -> int {
+	let n = _recv(socket, data, size)
+	return n==0 ? -1 : _progress(n) // nothing: the peer has closed it
+}
+
+fn _progress(n: int) -> int { return n==AGAIN ? 0 : n<0 ? -1 : n }
+
+fn tcp_listen(port: int, loopback: bool) -> long {
+	if !loopback {
+		let s = _listener(_v6_family(), port, false)
+		if s>=0 { return s }
+	}
+	return _listener(V4, port, loopback)
+}
+
+fn _listener(family, port: int, loopback: bool) -> long {
+	let s = _socket(family, true)
+	if s<0 { return -1 }
+	_set(s, REUSE, 1)
+	if family!=V4 { _set(s, BOTH, 1) }
+	if !_bind(s, _own(family, port, loopback), size(family))||!_listen(s, BACKLOG) {
+		close(s)
+		return -1
+	}
+	_set(s, NO_WAIT, 1)
+	return s
+}
+
+fn tcp_accept(listener: long, from: [u8]) -> long {
+	let s = _accept(listener, from)
+	if s<0 { return -1 }
+	_set(s, NO_WAIT, 1)
+	_set(s, STREAM, 1)
+	return s
+}

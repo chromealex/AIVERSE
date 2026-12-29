@@ -305,12 +305,11 @@ private:
 
     void stepSimulation(float simDt, const render::float3& eyePos, const render::quat& camRot) {
         physWorld_.step(simDt);
-        auto slideFn = [this](const render::float3& p, float r) { return level_.clampAndSlideXZ(p, r); };
         for (auto& h : world_.humanoids) {
-            if (h) h->update(simDt, playerPos_, cfg_.enemyBehavior, cfg_.gore.reactionMode, &physWorld_, slideFn, world_.bloodPools, rng_);
+            if (h) h->update(simDt, playerPos_, cfg_.enemyBehavior, cfg_.gore.reactionMode, &physWorld_, level_, world_.bloodPools, rng_);
         }
-        for (auto& m : world_.mechs) if (m) m->update(simDt, playerPos_, cfg_.enemyBehavior, &physWorld_, slideFn);
-        for (auto& s : world_.spiders) if (s) s->update(simDt, playerPos_, cfg_.enemyBehavior, &physWorld_, slideFn);
+        for (auto& m : world_.mechs) if (m) m->update(simDt, playerPos_, cfg_.enemyBehavior, &physWorld_, level_);
+        for (auto& s : world_.spiders) if (s) s->update(simDt, playerPos_, cfg_.enemyBehavior, &physWorld_, level_);
         for (auto& p : world_.props) if (p) p->update();
         SpasBallisticsWorld bw = makeBallisticsWorld(*device_);
         SpasBallistics::updateGrenades(bw, simDt);

@@ -1,0 +1,549 @@
+// Shaders for texture graphs, for Metal and for GLSL. One text is written, in the words of Metal; the text for GLSL is the same with other
+// names of types and other declarations. The lines "//use …" stand for the functions of the shader modules macro_morph, texture_patterns
+// and texture_formula: the engine puts in the version for its graphics card.
+use game_data as data
+use macro_fields
+use scientific
+use texture_draw as cpu
+use texture_fields as fields
+use texture_formulas as formulas
+use texture_gen as patterns
+use texture_images as images
+use texture_ops as ops
+
+const _MORPHS = "//use macro_morph\n"
+const _PATTERNS = "//use texture_patterns\n"
+const _FORMULAS = "//use texture_formula\n"
+const _ALL = "//use macro_morph\n//use texture_patterns\n//use texture_formula\n"
+
+const _METAL = "#include <metal_stdlib>\nusing namespace metal;\n"
+
+// The graph: place `i` reads `links[starts[i]..starts[i+1]]`. Its picture, if it has one, has the flags `flags[i]` (1: light, 2: packed
+// colours with an alpha) and the levels `levels[level_starts[i]..level_starts[i+1]]`.
+struct Graph {
+	names: [str]
+	properties: [str]
+	starts: [int]
+	links: [int]
+	order: [int]
+	flags: [int]
+	level_starts: [int]
+	levels: [int]
+}
+
+struct Texts {
+	metal: str
+	glsl: str
+}
+
+const _LIGHT = 1
+const _CLEAR = 2
+
+fn literal(v: f32) -> str = scientific.text(f64(v), 9)+"f"
+
+fn _glsl(s: str) -> str {
+	return replace(replace(replace(replace(replace(s, "float2", "vec2"), "float3", "vec3"), "float4", "vec4"), "uint3", "uvec3"), "int2", "ivec2")
+}
+
+fn _gives(g: Graph, all: [ops.Op], i: int) -> int! = all[ops.place_of(all, g.names[i])?].gives
+
+// ---- the value of one place, worked out from the same point of the others
+
+struct _Body { parts: [str], reads: int, open: bool }
+
+fn _part(q: data.Node, name: str, other: f32) -> str! = literal(fields.part_in(q, name, other)?)
+
+fn _short(source: str, a, b: str) -> str! {
+	let stack: [str] = []
+	for s in formulas.short(source)? {
+		if s.code==formulas.VARIABLE {
+			push(stack, s.index==0 ? a : b)
+		} else if s.code==formulas.LITERAL {
+			push(stack, s.value==0.0 ? "0.0f" : s.value==1.0 ? "1.0f" : "0.5f")
+		} else if formulas.takes(s.code)==1 {
+			let x = pop(stack)
+			push(stack, s.code==formulas.ABS ? ($"abs({x})") : $"(1.0f-{x})")
+		} else {
+			let y = pop(stack)
+			let x = pop(stack)
+			push(stack, _binary(s.code, x, y))
+		}
+	}
+	return stack[0]
+}
+
+fn _binary(code: int, x, y: str) -> str {
+	return match code {
+		formulas.ADD => $"({x}+{y})"
+		formulas.SUB => $"({x}-{y})"
+		formulas.MUL => $"({x}*{y})"
+		formulas.DIV => $"formula_divide({x},{y})"
+		formulas.MIN => $"min({x},{y})"
+		formulas.MAX => $"max({x},{y})"
+		_ => $"step({x},{y})"
+	}
+}
+
+fn _unary(code: int, x: str) -> str {
+	return match code {
+		formulas.ABS => $"abs({x})"
+		formulas.NEG => $"(-{x})"
+		formulas.INVERT => $"(1.0f-{x})"
+		formulas.SAT => $"clamp({x},0.0f,1.0f)"
+		formulas.SQRT => $"formula_root({x})"
+		formulas.FRACT => $"fract({x})"
+		formulas.SIN => $"sin({x})"
+		_ => $"cos({x})"
+	}
+}
+
+fn _lane(i: int) -> str = i==0 ? "x" : i==1 ? "y" : i==2 ? "z" : "w"
+
+// A read of an input at another point; its statements go into the body before the value. Gives the name of the result.
+fn _read(body: _Body, op: str, q: data.Node, index: int, u, v: str) -> str! {
+	if !body.open { fail("custom resource reads require materialized inputs") }
+	let slot = index/3
+	let tag = $"tgRead{body.reads}"
+	body.reads += 1
+	let smooth = data.text_in(q, "resourceFilter", "nearest")=="bilinear"
+	let repeats = data.text_in(q, "resourceAddress", "clamp")=="repeat" ? "true" : "false"
+	let off = smooth ? "-0.5f" : ""
+	push(body.parts, $"float {tag}X=formula_address({u},{repeats})*float(n){off},{tag}Y=formula_address({v},{repeats})*float(n){off};\n")
+	push(body.parts, $"int {tag}IX=int(floor({tag}X)),{tag}IY=int(floor({tag}Y));\n")
+	let lane = op=="customColor"&&slot<2 ? "."+_lane(index%3) : ""
+	if !smooth {
+		push(body.parts, $"float {tag}=input{slot}[formula_index({tag}IX+0,{tag}IY+0,n,{repeats})]{lane};\n")
+		return tag
+	}
+	push(body.parts, $"float {tag}TX={tag}X-float({tag}IX),{tag}TY={tag}Y-float({tag}IY);\n")
+	let at: [str] = []
+	for k in 0..4 { push(at, $"input{slot}[formula_index({tag}IX+{k%2},{tag}IY+{k/2},n,{repeats})]{lane}") }
+	push(body.parts, $"float {tag}=mix(mix({at[0]},{at[1]},{tag}TX),mix({at[2]},{at[3]},{tag}TX),{tag}TY);\n")
+	return tag
+}
+
+fn _variable(q: data.Node, v: [str], index: int) -> str! {
+	if index<6 { return v[index/3]+"."+_lane(index%3) }
+	if index==6 { return v[2]+".x" }
+	if index==7 { return "uv.x" }
+	if index==8 { return "uv.y" }
+	return $"({literal(fields.number_in(q, $"p{index-9}", 0.5, -16.0, 16.0)?)})"
+}
+
+// Nothing of what the author wrote gets into the shader: only the words of this function.
+fn _long(body: _Body, op: str, q: data.Node, v: [str], steps: [formulas.Step]) -> str! {
+	let stack: [str] = []
+	for s in steps {
+		if s.code==formulas.LITERAL {
+			push(stack, $"({literal(s.value)})")
+			continue
+		}
+		if s.code==formulas.VARIABLE {
+			push(stack, _variable(q, v, s.index)?)
+			continue
+		}
+		let last = pop(stack)
+		if s.code==formulas.SAMPLE {
+			let u = pop(stack)
+			push(stack, _read(body, op, q, s.index, u, last)?)
+			continue
+		}
+		var made = ""
+		if s.code==formulas.MIX {
+			let b = pop(stack)
+			let a = pop(stack)
+			made = $"formula_mix({a},{b},{last})"
+		} else if formulas.takes(s.code)==2 {
+			let a = pop(stack)
+			made = _binary(s.code, a, last)
+		} else {
+			made = _unary(s.code, last)
+		}
+		push(stack, $"clamp({made},-16.0f,16.0f)")
+	}
+	return stack[0]
+}
+
+fn _triple(q: data.Node, name: str, other, low, high: f32) -> str! {
+	let x = data.member(q, name).items
+	let parts: [str] = []
+	for i in 0..3 { push(parts, literal(i<len(x) ? (fields.number(x[i], other, low, high)?) : other)) }
+	return $"float3({join(parts, ",")})"
+}
+
+fn _pattern(q: data.Node, n: int, mask: bool) -> str! {
+	let name = data.text_in(q, "pattern", "")
+	let all = patterns.patterns()
+	for i in 0..len(all) {
+		if all[i].name!=name { continue }
+		let palette = patterns.palette(all[i].colours)
+		let colours: [str] = []
+		for k in 0..3 {
+			let c = palette[min(k, len(palette)-1)]
+			push(colours, $"float3({literal(c.x)},{literal(c.y)},{literal(c.z)})")
+		}
+		return $"pattern_value(uv,{i},{fields.whole_in(q, "scale", 8, 1, 64)?},{fields.seed_in(q)?}u,{n},{mask},{join(colours, ",")})"
+	}
+	fail("unknown GPU pattern")
+}
+
+fn _scalar(op: str, q: data.Node, n: int, a, b, c: str) -> str! {
+	let morph = macro_fields.kind_of(op)
+	if morph>=0 {
+		let m = macro_fields.read(morph, q)?
+		return $"morph(uv,{m.kind},{m.period_u},{m.period_v},{literal(m.width)},{literal(m.jitter)},{literal(m.density)},{m.seed}u,{m.along_u},{n})"
+	}
+	match op {
+		"constant" => { return _part(q, "value", 0.5) }
+		"formula" => { return _short(data.text_in(q, "expression", "a b *"), a, b) }
+		"gradient" => { return data.text_in(q, "axis", "y")=="x" ? "uv.x" : "uv.y" }
+		"voronoi" => { return $"pattern_cells(uv,{fields.whole_in(q, "period", 8, 1, 256)?},{fields.seed_in(q)?}u)" }
+		"noise" => { return $"pattern_fractal(uv,{fields.whole_in(q, "period", 8, 1, 256)?},1,{fields.seed_in(q)?}u)" }
+		"fbm" => {
+			return $"pattern_fractal(uv,{fields.whole_in(q, "period", 8, 1, 256)?},{fields.whole_in(q, "octaves", 4, 1, 6)?},{fields.seed_in(q)?}u)"
+		}
+		"macroHeight" => {
+			let h = macro_fields.read_height(q)?
+			return $"0.5f+0.5f*{a}*{literal(h.amplitude/h.bound)}"
+		}
+		"macroLayer" => { return $"{a}+{b}-0.5f" }
+		"add" => { return $"{a}+{b}" }
+		"subtract" => { return $"{a}-{b}" }
+		"multiply" => { return $"{a}*{b}" }
+		"min" => { return $"min({a},{b})" }
+		"max" => { return $"max({a},{b})" }
+		"invert" => { return $"1.0f-{a}" }
+		"threshold" => { return $"{a}>={_part(q, "threshold", 0.5)?}?1.0f:0.0f" }
+		"remap" => {
+			let low = _part(q, "low", 0.0)?
+			return $"{low}+({_part(q, "high", 1.0)?}-{low})*{a}"
+		}
+		_ => { return "" }
+	}
+}
+
+// `v` are the names of the inputs, each a float3.
+fn _value(body: _Body, op: str, q: data.Node, n: int, v: [str]) -> str! {
+	let a = len(v)>0 ? v[0]+".x" : ""
+	let b = len(v)>1 ? v[1]+".x" : ""
+	let c = len(v)>2 ? v[2]+".x" : ""
+	if op!="blend" {
+		let one = _scalar(op, q, n, a, b, c)?
+		if one!="" { return $"float3({one})" }
+	}
+	match op {
+		"hdrConstant" => { return _triple(q, "radiance", 1.0, -65504.0, 65504.0) }
+		"color" => { return _triple(q, "value", 0.0, 0.0, 1.0) }
+		"hdrFromColor" => { return v[0] }
+		"hdrSetAlpha" => { return v[0] }
+		"hdrAdd" => { return $"({v[0]}+{v[1]})" }
+		"hdrMultiply" => { return $"({v[0]}*{v[1]})" }
+		"hdrExposure" => { return $"({v[0]}*{literal(cpu.stops(q, "ev")?)})" }
+		"hdrToneMap" => {
+			let lit = $"max({v[0]}*{literal(cpu.stops(q, "ev")?)},float3(0.0f))"
+			return data.text_in(q, "mapping", "reinhard")=="reinhard" ? ($"({lit}/(float3(1.0f)+{lit}))") : lit
+		}
+		"hdrBlend" => { return $"mix({v[0]},{v[1]},{c})" }
+		"blend" => { return $"mix({v[0]},{v[1]},{c})" }
+		"blendColor" => { return $"mix({v[0]},{v[1]},{c})" }
+		"colorize" => { return $"mix({v[1]},{v[2]},{a})" }
+		"metallicRoughness" => { return $"float3(1.0f,{a},{b})" }
+		"pattern" => { return _pattern(q, n, false) }
+		"patternMask" => { return _pattern(q, n, true) }
+		_ => {}
+	}
+	if !ops.is_custom(op) { fail($"GPU pointwise preview unsupported node: {op}") }
+	let parts: [str] = []
+	for p in ops.programs(op, q)? { push(parts, _long(body, op, q, v, p)?) }
+	return $"float3({join(parts, ",")})"
+}
+
+// ---- a whole graph in one shader
+
+const _SLOPE_END = "float len=sqrt(dx*dx+dy*dy+1.0f);"
+
+// The slopes at one point; `at` gives the text of a height, `across` and `down` say how far.
+fn _slopes(q: data.Node, n: int, right, left, below, above, sign: str, plain_end, metric_end: str) -> str! {
+	let metric = macro_fields.read_normal(q)?
+	if !metric.metres {
+		let k = literal(fields.number_in(q, "strength", 2.0, 0.0, 16.0)?)
+		return $"float k={k}*float(n)/256.0f;\nfloat dx=({right}-{left})*k;\nfloat dy=({below}-{above})*k;\n{plain_end}"
+	}
+	let s = macro_fields.slopes(metric, 1.0, n)
+	return $"float kx={literal(s.x)},ky={literal(s.y)};\nfloat dx=({_byte(right)}-{_byte(left)})*kx;\nfloat dy={sign}({_byte(below)}-{_byte(above)})*ky;\n{metric_end}"
+}
+
+fn _byte(value: str) -> str = $"(floor(clamp({value},0.0f,1.0f)*255.0f+0.5f)/255.0f)"
+
+const _PIXEL = "rgb.x|(rgb.y<<8)|(rgb.z<<16)|0xff000000u;}"
+
+// Directions are worked out from the graph at four neighbours of each point. `heights`: the result is one f32 instead of a colour.
+fn whole(g: Graph, target, n: int, heights: bool) -> Texts! {
+	let count = len(g.names)
+	let all = ops.catalog()
+	if heights&&_gives(g, all, target)?!=ops.SCALAR { fail("height pass requires scalar target") }
+	let needed: [bool] = array(count, false)
+	needed[target] = true
+	for k in 0..count {
+		let i = g.order[count-1-k]
+		if needed[i] { for s in g.starts[i]..g.starts[i+1] { needed[g.links[s]] = true } }
+	}
+	let normal = g.names[target]=="normal"
+	let body = _Body { parts: [_ALL, "float3 evaluatePoint(float2 uv){\n"], reads: 0, open: false }
+	for i in g.order {
+		if !needed[i]||normal&&i==target { continue }
+		let v: [str] = []
+		for s in g.starts[i]..g.starts[i+1] { push(v, $"v{g.links[s]}") }
+		push(body.parts, $"float3 v{i}=clamp({_value(body, g.names[i], data.parse(g.properties[i])?, n, v)?},0.0f,1.0f);\n")
+	}
+	push(body.parts, $"return v{normal ? g.links[g.starts[target]] : target};}}\n")
+	let functions = join(body.parts, "")
+	var main = $"const uint n={n}u; if(tid>=n*n)return; uint x=tid%n,y=tid/n; float2 uv=(float2(x,y)+0.5f)/float(n);\n"
+	if normal {
+		let at = ["(x+1u)%n,y", "(x+n-1u)%n,y", "x,(y+1u)%n", "x,(y+n-1u)%n"]
+		let h: [str] = []
+		for place in at { push(h, $"evaluatePoint((float2({place})+0.5f)/float(n)).x") }
+		let end = "float3 result=float3(0.5f-0.5f*dx/len,0.5f"
+		main += _slopes(data.parse(g.properties[target])?, n, h[0], h[1], h[2], h[3], "", $"{_SLOPE_END}{end}+0.5f*dy/len,0.5f+0.5f/len);\n", $"{_SLOPE_END}{end}-0.5f*dy/len,0.5f+0.5f/len);\n")?
+	} else {
+		main += "float3 result=evaluatePoint(uv);\n"
+	}
+	main += heights ? "output[tid]=as_type<uint>(result.x);}\n" : "uint3 rgb=uint3(floor(clamp(result,0.0f,1.0f)*255.0f+0.5f));output[tid]="+_PIXEL+"\n"
+	let glsl = replace(replace($"{functions}layout(std430,set=0,binding=12) buffer Result {{ uint outputPixels[]; }};\nvoid main(){{uint tid=gl_GlobalInvocationID.x;\n{main}", "output[tid]", "outputPixels[tid]"), "as_type<uint>", "floatBitsToUint")
+	return Texts { metal: $"{_METAL}{functions}kernel void cs_main(device uint* output [[buffer(0)]],uint tid [[thread_position_in_grid]]){{\n{main}", glsl: _glsl(glsl) }
+}
+
+fn _second(body: str, metal_end, glsl_end: str) -> Texts {
+	return Texts {
+		metal: $"{_METAL}kernel void cs_main(device uint* output [[buffer(0)]],device const float* height [[buffer(1)]],uint tid [[thread_position_in_grid]]){{{body}{metal_end}"
+		glsl: $"layout(std430,set=0,binding=12) buffer Result {{ uint outputPixels[]; }};\nlayout(std430,set=0,binding=13) readonly buffer Height {{ float height[]; }};\nvoid main(){{uint tid=gl_GlobalInvocationID.x;{body}{glsl_end}"
+	}
+}
+
+// The shaders of a target: one, or two where the first writes heights that the second reads. That is so for directions, and with `shared`
+// for heights from which directions are made too.
+fn plan(g: Graph, target, n: int, shared: bool) -> [Texts]! {
+	if g.names[target]!="normal" {
+		if !shared { return [whole(g, target, n, false)?] }
+		let body = $"const uint n={n}u;if(tid>=n*n)return;uint v=uint(floor(clamp(height[tid],0.0f,1.0f)*255.0f+0.5f));"
+		return [whole(g, target, n, true)?, _second(body, "output[tid]=v|(v<<8)|(v<<16)|0xff000000u;}", "outputPixels[tid]=v|(v<<8)|(v<<16)|0xff000000u;}")]
+	}
+	let first = whole(g, g.links[g.starts[target]], n, true)?
+	let at = ["height[y*n+(x+1u)%n]", "height[y*n+(x+n-1u)%n]", "height[((y+1u)%n)*n+x]", "height[((y+n-1u)%n)*n+x]"]
+	let body = $"const uint n={n}u;if(tid>=n*n)return;uint x=tid%n,y=tid/n;"+_slopes(data.parse(g.properties[target])?, n, at[0], at[1], at[2], at[3], "-", _SLOPE_END, _SLOPE_END)?
+	let colour = "(0.5f-0.5f*dx/len,0.5f+0.5f*dy/len,0.5f+0.5f/len),0.0f,1.0f)*255.0f+0.5f));"
+	return [first, _second(body, "uint3 rgb=uint3(floor(clamp(float3"+colour+"output[tid]="+_PIXEL, "uvec3 rgb=uvec3(floor(clamp(vec3"+colour+"outputPixels[tid]="+_PIXEL)]
+}
+
+// ---- one shader for each place
+
+const SINGLE = 0 // one float for each point
+const FOUR = 1
+const BYTES = 2
+
+fn _type(form: int) -> str! {
+	if form<0||form>BYTES { fail("invalid kernel value type") }
+	return form==SINGLE ? "float" : form==FOUR ? "float4" : "uint"
+}
+
+fn form_of(kind: int) -> int = kind==ops.SCALAR ? SINGLE : FOUR
+
+// A shader that writes `result[tid]` for `n`*`n` points and reads `input0`, `input1` and `input2`.
+fn kernel(output: int, inputs: [int], n: int, body, common: str, picture: bool) -> Texts! {
+	if n<8||n>1024||len(inputs)>3||body=="" { fail("invalid materialized kernel shape") }
+	let made = _type(output)?
+	var metal = $"{_METAL}{common}\nkernel void cs_main(device {made}* result [[buffer(0)]]"
+	var glsl = $"{common}\nlayout(std430,set=0,binding=12) writeonly buffer Result {{ {made} result[]; }};\n"
+	for i in 0..len(inputs) {
+		if inputs[i]==BYTES&&!(picture&&len(inputs)==1&&output!=BYTES) { fail("packed bytes cannot feed graph node") }
+		let read = _type(inputs[i])?
+		metal += $",device const {read}* input{i} [[buffer({i+1})]]"
+		glsl += $"layout(std430,set=0,binding={13+i}) readonly buffer Input{i} {{ {read} input{i}[]; }};\n"
+	}
+	let main = $"const uint n={n}u;if(tid>=n*n)return;\n{body}\n}}\n"
+	return Texts { metal: $"{metal},uint tid [[thread_position_in_grid]]){{\n{main}", glsl: _glsl($"{glsl}void main(){{uint tid=gl_GlobalInvocationID.x;\n{main}") }
+}
+
+struct _Picture { body: str, form: int }
+
+fn _load(light, clear: bool, index, name: str) -> str {
+	if light { return $"float4 {name}=input0[{index}];" }
+	let p = name+"Packed"
+	let alpha = clear ? ($"float({p}>>24u)/255.0f") : "1.0f"
+	return $"uint {p}=input0[{index}];float4 {name}=float4(float(({p}>>16u)&255u)/255.0f,float(({p}>>8u)&255u)/255.0f,float({p}&255u)/255.0f,{alpha});"
+}
+
+fn _level(light, clear, smooth: bool, w, h, from: int, tag: str) -> str {
+	if !smooth { return _load(light, clear, $"{from}u+(y*{h}u/n)*{w}u+x*{w}u/n", tag) }
+	var body = $"float {tag}fx=(float(x)+0.5f)*{w}.0f/float(n)-0.5f,{tag}fy=(float(y)+0.5f)*{h}.0f/float(n)-0.5f;int {tag}ix=int(floor({tag}fx)),{tag}iy=int(floor({tag}fy));"
+	let names = ["A", "B", "C", "D"]
+	for k in 0..4 {
+		body += _load(light, clear, $"{from}u+uint(clamp({tag}iy+{k/2},0,{h-1}))*{w}u+uint(clamp({tag}ix+{k%2},0,{w-1}))", tag+names[k])
+	}
+	return body+$"float4 {tag}=mix(mix({tag}A,{tag}B,{tag}fx-float({tag}ix)),mix({tag}C,{tag}D,{tag}fx-float({tag}ix)),{tag}fy-float({tag}iy));"
+}
+
+fn _shown(q: data.Node) -> str! {
+	let bent = data.text_in(q, "hdrMapping", "reinhard")=="reinhard"
+	let gain = literal(cpu.stops(q, "hdrExposure")?)
+	return $"float3 exposed=max(raw.xyz*{gain},float3(0.0f));"+(bent ? "float3 mapped=exposed/(float3(1.0f)+exposed);" : "float3 mapped=min(exposed,float3(1.0f));")
+}
+
+fn _picture(g: Graph, i: int, q: data.Node, n: int) -> _Picture! {
+	let op = g.names[i]
+	let light = (g.flags[i]&_LIGHT)!=0
+	let clear = (g.flags[i]&_CLEAR)!=0
+	let levels = slice(g.levels, g.level_starts[i], g.level_starts[i+1])
+	if len(levels)<3 { fail("missing resolved image source") }
+	let s = images.sampling_of(q, levels, n)?
+	let channel = op=="imageAssetChannel" ? ops.channel_of(data.text_in(q, "channel", "alpha")) : -1
+	let form = light ? FOUR : BYTES
+	let first = s.first*3
+	let mapped = light&&!ops.is_row(op)&&op!="hdrAsset" ? (_shown(q)?) : "float3 mapped=raw.xyz;"
+	let value = channel<0 ? "float3 value=mapped;\n" : $"float3 value=float3({channel==3 ? "clamp(raw.w,0.0f,1.0f)" : "mapped."+_lane(channel)});\n"
+	if s.smooth||levels[first+2]!=0 {
+		var body = "uint x=tid%n,y=tid/n;"+_level(light, clear, s.smooth, levels[first], levels[first+1], levels[first+2], "mipA")
+		if s.blend>0.0 {
+			let second = s.second*3
+			body += _level(light, clear, s.smooth, levels[second], levels[second+1], levels[second+2], "mipB")+$"float4 raw=mix(mipA,mipB,{literal(s.blend)});"
+		} else {
+			body += "float4 raw=mipA;"
+		}
+		return _Picture { body: body+mapped+value, form }
+	}
+	let start = $"uint x=tid%n,y=tid/n;uint index=(y*{levels[1]}u/n)*{levels[0]}u+x*{levels[0]}u/n;"
+	if light { return _Picture { body: start+"float4 raw=input0[index];"+mapped+value, form } }
+	if channel<0 { return _Picture { body: start+"uint rgb=input0[index];float3 value=float3(float((rgb>>16u)&255u),float((rgb>>8u)&255u),float(rgb&255u))/255.0f;\n", form } }
+	let shift = [16, 8, 0, 24][channel]
+	let one = channel==3&&!clear ? "1.0f" : $"float((rgb>>{shift}u)&255u)/255.0f"
+	return _Picture { body: start+$"uint rgb=input0[index];float3 value=float3({one});\n", form }
+}
+
+fn _neighbours(op: str, q: data.Node) -> str! {
+	let head = "int x=int(tid%n),y=int(tid/n),side=int(n);\n"
+	if op=="blur"||op=="erosion" {
+		let r = fields.whole_in(q, "radius", 1, 1, 4)?
+		let least = op=="erosion"
+		return head+$"float v={least ? "1.0f" : "0.0f"};\nfor(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){{int xx=((x+dx*{r})%side+side)%side;int yy=((y+dy*{r})%side+side)%side;float t=input0[uint(yy)*n+uint(xx)];{least ? "v=min(v,t);" : "v+=t;"}}}\nfloat3 value=float3({least ? "v" : "v/9.0f"});\n"
+	}
+	let amount = literal(f32(fields.whole_in(q, "amount", 4, 0, 16)?))
+	let dy = op=="warp" ? ($"int dy=int(floor((input2[tid]-.5f)*2.0f*{amount}+.5f));\n") : "int dy=-dx;\n"
+	return head+$"int dx=int(floor((input1[tid]-.5f)*2.0f*{amount}+.5f));\n{dy}int xx=((x+dx)%side+side)%side,yy=((y+dy)%side+side)%side;float3 value=float3(input0[uint(yy)*n+uint(xx)]);\n"
+}
+
+fn _alpha(op: str, q: data.Node) -> str! {
+	return match op {
+		"hdrAsset" => "clamp(raw.w,0.0f,1.0f)"
+		"hdrConstant" => _part(q, "alpha", 1.0)?
+		"hdrExposure" => "input0[tid].w"
+		"hdrAdd" => "max(input0[tid].w,input1[tid].w)"
+		"hdrMultiply" => "input0[tid].w*input1[tid].w"
+		"hdrBlend" => "mix(input0[tid].w,input1[tid].w,input2[tid])"
+		"hdrSetAlpha" => "input1[tid]"
+		_ => "1.0f"
+	}
+}
+
+const _POINT = "uint x=tid%n,y=tid/n;float2 uv=(float2(x,y)+0.5f)/float(n);\n"
+
+fn _input(i, form: int) -> str = form==SINGLE ? ($"float3(input{i}[tid])") : $"input{i}[tid].xyz"
+
+fn place(g: Graph, i, n: int) -> Texts! {
+	let all = ops.catalog()
+	let op = g.names[i]
+	let q = data.parse(g.properties[i])?
+	let gives = _gives(g, all, i)?
+	let forms: [int] = []
+	for s in g.starts[i]..g.starts[i+1] { push(forms, form_of(_gives(g, all, g.links[s])?)) }
+	let output = form_of(gives)
+	var common = ops.is_custom(op) ? _FORMULAS : ""
+	var body = ""
+	if ops.is_picture(op) {
+		let p = _picture(g, i, q, n)?
+		push(forms, p.form)
+		body = p.body
+	} else if op=="blur"||op=="erosion"||op=="warp"||op=="distort" {
+		body = _neighbours(op, q)?
+	} else if op=="normal" {
+		let at = ["input0[y*n+(x+1u)%n]", "input0[y*n+(x+n-1u)%n]", "input0[((y+1u)%n)*n+x]", "input0[((y+n-1u)%n)*n+x]"]
+		let start = _SLOPE_END+"\nfloat3 value=clamp(float3(0.5f-0.5f*dx/len,0.5f"
+		body = "uint x=tid%n,y=tid/n;"+_slopes(q, n, at[0], at[1], at[2], at[3], "", start+"+0.5f*dy/len,0.5f+0.5f/len),0.0f,1.0f);\n", start+"-0.5f*dy/len,0.5f+0.5f/len),0.0f,1.0f);\n")?
+	} else {
+		if len(forms)==0 { common = _ALL }
+		let b = _Body { parts: [_POINT], reads: 0, open: true }
+		let v: [str] = []
+		for k in 0..len(forms) {
+			push(b.parts, $"float3 v{k}={_input(k, forms[k])};\n")
+			push(v, $"v{k}")
+		}
+		let value = op=="hdrAlpha" ? "float3(input0[tid].w)" : (_value(b, op, q, n, v)?)
+		push(b.parts, gives==ops.RADIANCE ? ($"float3 value=clamp({value},-65504.0f,65504.0f);\n") : $"float3 value=clamp({value},0.0f,1.0f);\n")
+		body = join(b.parts, "")
+	}
+	body += output==SINGLE ? "result[tid]=value.x;" : $"result[tid]=float4(value,{_alpha(op, q)?});"
+	return kernel(output, forms, n, body, common, ops.is_picture(op))
+}
+
+// Whether each point of the place depends on the same point of its inputs alone.
+fn is_simple(op: str, reads_inputs: bool) -> bool {
+	if reads_inputs||ops.is_picture(op)||len(op)>3&&slice(op, 0, 3)=="hdr" { return false }
+	return !contains(["blur", "erosion", "warp", "distort", "normal"], op)
+}
+
+// Several places in one shader: `nodes` in their order, `inputs` the places they read from outside.
+fn region(g: Graph, nodes, inputs: [int], n: int) -> Texts! {
+	if len(nodes)==1 { return place(g, nodes[0], n) }
+	let all = ops.catalog()
+	let forms: [int] = []
+	let body = _Body { parts: [_POINT], reads: 0, open: false }
+	for k in 0..len(inputs) {
+		let form = form_of(_gives(g, all, inputs[k])?)
+		push(forms, form)
+		push(body.parts, $"float3 fusedNode{inputs[k]}={_input(k, form)};\n")
+	}
+	var common = ""
+	for i in nodes {
+		let v: [str] = []
+		for s in g.starts[i]..g.starts[i+1] { push(v, $"fusedNode{g.links[s]}") }
+		push(body.parts, $"float3 fusedNode{i}=clamp({_value(body, g.names[i], data.parse(g.properties[i])?, n, v)?},0.0f,1.0f);\n")
+		// a number is kept as one number between two shaders, so here too
+		if _gives(g, all, i)?==ops.SCALAR { push(body.parts, $"fusedNode{i}=float3(fusedNode{i}.x);\n") }
+		if len(v)==0||ops.is_custom(g.names[i]) { common = _ALL }
+	}
+	let root = nodes[len(nodes)-1]
+	let output = form_of(_gives(g, all, root)?)
+	push(body.parts, output==SINGLE ? ($"result[tid]=fusedNode{root}.x;") : $"result[tid]=float4(fusedNode{root},1.0f);")
+	return kernel(output, forms, n, join(body.parts, ""), common, false)
+}
+
+// ---- shaders that copy a field into a texture. A row of the texture takes `stride` points; 0: as many as it has.
+
+fn _where(stride: int) -> str = stride<1 ? "tid" : $"(tid/n)*{stride}u+tid%n"
+
+// Four bytes for each point. `bent`: light without an upper limit, as a screen can show it.
+fn pack_bytes(form, n, stride: int, bent: bool) -> Texts! {
+	if form==BYTES { fail("already packed") }
+	let one = _input(0, form)
+	let lit = $"max({one},float3(0.0f))"
+	let shown = bent ? ($"({lit}/(float3(1.0f)+{lit}))") : one
+	return kernel(BYTES, [form], n, $"uint3 rgb=uint3(floor(clamp({shown},0.0f,1.0f)*255.0f+0.5f));\nresult[{_where(stride)}]=rgb.x|(rgb.y<<8)|(rgb.z<<16)|0xff000000u;", "", false)
+}
+
+// Four f32 for each point.
+fn pack_light(n, stride: int) -> Texts! = kernel(FOUR, [FOUR], n, $"result[{_where(stride)}]=input0[tid];", "", false)
+
+// Four f16 for each point.
+fn pack_halves(n, stride: int) -> Texts! {
+	let t = kernel(BYTES, [FOUR], n, $"uint dst=2u*({_where(stride)});float4 value=input0[tid];result[dst]=as_type<uint>(half2(value.xy));result[dst+1u]=as_type<uint>(half2(value.zw));", "", false)?
+	return Texts { metal: t.metal, glsl: replace(replace(t.glsl, "as_type<uint>(half2(value.xy))", "packHalf2x16(value.xy)"), "as_type<uint>(half2(value.zw))", "packHalf2x16(value.zw)") }
+}
+
+test "a small graph as shaders" {
+	let g = Graph { names: ["noise", "invert", "normal"], properties: ["{}", "{}", "{\"strength\":3}"], starts: [0, 0, 1, 2], links: [0, 1], order: [0, 1, 2], flags: [0, 0, 0], level_starts: [0, 0, 0, 0], levels: [] }
+	let t = whole(g, 1, 64, false)?
+	assert contains(t.metal, "float3 v1=clamp(float3(1.0f-v0.x),0.0f,1.0f);")&&contains(t.glsl, "outputPixels[tid]=rgb.x")&&!contains(t.glsl, "float3")
+	assert len(plan(g, 2, 64, false)?)==2&&contains(plan(g, 2, 64, false)?[1].metal, "3.000000000e+00f*float(n)")
+	assert contains(region(g, [0, 1], [], 64)?.metal, "fusedNode1=float3(fusedNode1.x);")&&contains(place(g, 1, 64)?.glsl, "vec3 v0=vec3(input0[tid]);")
+	assert contains(pack_halves(64, 128)?.glsl, "packHalf2x16(value.zw)")
+	if let _ = kernel(SINGLE, [BYTES], 8, "x", "", false) { assert false } else e { assert contains(e, "packed bytes") }
+}

@@ -120,12 +120,12 @@ fn _hit(zone: long, harm, amount, blow: int, at, way: anatomy.AnatomyVec) -> ana
 	anatomy.AnatomyHit { zone, harm, amount, at, way, cut: anatomy.vec(0, 65536, 0), push: blow, trauma: min(amount, 1000), caliber: 0 }
 
 // Through how many zones at most, and how much is lost in each.
-value struct AnatomyShot { power, most, loss, push: int, harm: u8 }
+value struct AnatomyBullet { power, most, loss, push: int, harm: u8 }
 
 fn _sound_blow(b: anatomy.Body, pose: [real.Fix], harm, power, push: int, bases: [AnatomyBasis]) -> bool =
 	anatomy.fault(b, true)==""&&combat.sound_pose(pose, 0)&&harm<anatomy.HARMS&&power>0&&power<=anatomy.STRONGEST&&push>=0&&push<=anatomy.PUSH&&_sound(bases)
 
-fn shot(b: anatomy.Body, pose: [real.Fix], from, to: anatomy.AnatomyVec, r: AnatomyShot, bases: [AnatomyBasis]) -> [anatomy.AnatomyHit]? {
+fn shot(b: anatomy.Body, pose: [real.Fix], from, to: anatomy.AnatomyVec, r: AnatomyBullet, bases: [AnatomyBasis]) -> [anatomy.AnatomyHit]? {
 	let way = anatomy.less(to, from)
 	if !_sound_blow(b, pose, r.harm, r.power, r.push, bases)||!anatomy.near(from)||!anatomy.near(to)||r.most==0||r.loss<0||r.loss>1000||!anatomy.some(way) { return none }
 	let p = combat.pose_at(pose, 0)

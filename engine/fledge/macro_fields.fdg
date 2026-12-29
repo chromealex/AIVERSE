@@ -1,0 +1,177 @@
+// The fine structure of a surface in a texture graph: grains, fibres, cells, veins, cracks, pores, flakes and scratches as masks from 0 to
+// 1 that repeat with the texture. Sizes are metres. The masks themselves are in macro_morph.fdg, which the graphics card uses too.
+use game_data as data
+use macro_morph
+use math
+use texture_fields as fields
+
+const GRAINS = 0
+const FIBRES = 1
+const CELLS = 2
+const VEINS = 3
+const CRACKS = 4
+const PORES = 5
+const FLAKES = 6
+const SCRATCHES = 7
+
+value struct SurfaceMorph {
+	tile_u: f32
+	tile_v: f32
+	width: f32
+	jitter: f32
+	density: f32
+	kind: int
+	period_u: int
+	period_v: int
+	seed: u32
+	along_u: bool
+}
+
+fn kind_of(name: str) -> int {
+	return match name {
+		"macroGrains" => GRAINS
+		"macroFibres" => FIBRES
+		"macroCells" => CELLS
+		"macroVeins" => VEINS
+		"macroCracks" => CRACKS
+		"macroPores" => PORES
+		"macroFlakes" => FLAKES
+		"macroScratches" => SCRATCHES
+		_ => -1
+	}
+}
+
+// A cap is smaller than half a cell, so its centre may stand anywhere in the cell. Lines and distances to two centres need them nearer to
+// the middle.
+fn most_jitter(kind: int) -> f32 = kind==GRAINS||kind==PORES||kind==FLAKES ? 2.0 : 1.0
+
+fn _number(q: data.Node, name: str, other, low, high: f32) -> f32! {
+	if !data.has_name(q, name) { return other }
+	let x = data.member(q, name)
+	let v = fields.double_of(x)
+	if x.kind!=data.NUMBER||!fields.is_finite(v)||v<f64(low)||v>f64(high) { fail($"invalid metric surface parameter: {name}") }
+	return f32(v)
+}
+
+// How many features stand along a tile. The size of a feature is never changed to make them fit.
+fn _period(tile, feature: f32) -> int! {
+	let r = f64(tile)/f64(feature)
+	let near = math.round(r)
+	if !fields.is_finite(r)||near<1.0||near>256.0||abs(r-near)>0.0001*max(1.0, near) {
+		fail("MACRO feature extent must divide the metric tile into 1..256 whole periods")
+	}
+	return int(near)
+}
+
+fn _seed(q: data.Node) -> long! {
+	if !data.has_name(q, "seed") { return 1 }
+	let x = data.member(q, "seed")
+	let v = fields.double_of(x)
+	if x.kind!=data.NUMBER||!fields.is_finite(v)||v<0.0||v>4294967295.0||floor(v)!=v { fail("MACRO seed must be uint32") }
+	return long(v)
+}
+
+const _LOW_TILE = 0.00001
+const _LOW_FEATURE = 0.000001
+const _MOST_METRES = 10000.0
+
+fn read(kind: int, q: data.Node) -> SurfaceMorph! {
+	let tile_u = _number(q, "tileMetresU", 0.01, f32(_LOW_TILE), f32(_MOST_METRES))?
+	let tile_v = _number(q, "tileMetresV", 0.01, f32(_LOW_TILE), f32(_MOST_METRES))?
+	let period_u = _period(tile_u, _number(q, "featureMetresU", 0.001, f32(_LOW_FEATURE), f32(_MOST_METRES))?)?
+	let period_v = _period(tile_v, _number(q, "featureMetresV", 0.001, f32(_LOW_FEATURE), f32(_MOST_METRES))?)?
+	let width = _number(q, "width", 0.4, 0.02, 0.49)?
+	let jitter = _number(q, "jitter", 0.6, 0.0, most_jitter(kind))?
+	let density = _number(q, "density", 1.0, 0.0, 1.0)?
+	let seed = _seed(q)?
+	let along = fields.word_in(q, "axis", ["u", "v"], "MACRO direction must be u or v")?
+	return SurfaceMorph { tile_u, tile_v, width, jitter, density, kind, period_u, period_v, seed, along_u: along==0 }
+}
+
+// `fade` is 1 where the finest features can be seen and 0 where they are smaller than a pixel.
+fn at(m: SurfaceMorph, u, v, fade: f32) -> f32 {
+	if m.kind<0||u-u!=0.0||v-v!=0.0||!(fade>0.0) { return 0.0 }
+	return macro_morph.morph_field(vec2(u, v), m.kind, m.period_u, m.period_v, m.width, m.jitter, m.density, m.seed, m.along_u, fade)
+}
+
+fn _smooth(low, high, x: f32) -> f32 {
+	let t = clamp((x-low)/(high-low), 0.0, 1.0)
+	return t*t*(3.0-2.0*t)
+}
+
+// For a texture of `size` pixels.
+fn fade_of(m: SurfaceMorph, size: int) -> f32 {
+	return size<1 ? 0.0 : _smooth(1.0, 3.0, f32(size)/f32(max(m.period_u, m.period_v))*m.width*2.0)
+}
+
+// For a look whose pixel is `footprint` metres wide.
+fn fade_at(m: SurfaceMorph, footprint: f32) -> f32 {
+	let width = 2.0*m.width*min(m.tile_u/f32(m.period_u), m.tile_v/f32(m.period_v))
+	return footprint<=0.0 ? 1.0 : _smooth(1.0, 3.0, width/footprint)
+}
+
+fn draw(m: SurfaceMorph, size: int, out: [f32]) {
+	let fade = fade_of(m, size)
+	let step = f32(size)
+	for y in 0..size {
+		let v = (f32(y)+0.5)/step
+		for x in 0..size { out[y*size+x] = at(m, (f32(x)+0.5)/step, v, fade) }
+	}
+}
+
+// Relief: 0.5 is the surface itself, 0 and 1 are `bound` metres below and above it.
+value struct SurfaceHeight {
+	amplitude: f32
+	bound: f32
+}
+
+fn read_height(q: data.Node) -> SurfaceHeight! {
+	let h = SurfaceHeight { amplitude: _number(q, "amplitudeMetres", 0.0001, -10.0, 10.0)?, bound: _number(q, "reliefBoundMetres", 0.001, 0.000000001, 10.0)? }
+	if abs(h.amplitude)>h.bound { fail("MACRO layer amplitude exceeds signed relief bound") }
+	return h
+}
+
+fn height(mask: f32, h: SurfaceHeight) -> f32 = clamp(0.5+0.5*mask*(h.amplitude/h.bound), 0.0, 1.0)
+
+value struct SurfaceNormal {
+	tile_u: f32
+	tile_v: f32
+	bound: f32
+	metres: bool // else the strength is a number without a unit
+}
+
+fn read_normal(q: data.Node) -> SurfaceNormal! {
+	let mode = fields.word_in(q, "normalMetric", ["legacy", "physical"], "invalid normal metric mode")?
+	return SurfaceNormal {
+		tile_u: _number(q, "tileMetresU", 0.01, f32(_LOW_TILE), f32(_MOST_METRES))?
+		tile_v: _number(q, "tileMetresV", 0.01, f32(_LOW_TILE), f32(_MOST_METRES))?
+		bound: _number(q, "reliefBoundMetres", 0.001, 0.000000001, 10.0)?
+		metres: mode==1
+	}
+}
+
+// What the difference of two heights two pixels apart is multiplied by to get the slope.
+fn slopes(n: SurfaceNormal, strength: f32, size: int) -> vec2 {
+	if n.metres { return vec2(n.bound*f32(size)/n.tile_u, n.bound*f32(size)/n.tile_v) }
+	let k = strength*f32(size)/256.0
+	return vec2(k, -k)
+}
+
+test "sizes that fit" {
+	assert _period(0.01, 0.001)?==10&&_period(0.004, 0.0005)?==8
+	if let _ = _period(0.01, 0.003) { assert false } else e { assert contains(e, "whole periods") }
+	let m = read(PORES, data.parse("{\"jitter\":1.5,\"axis\":\"v\"}")?)?
+	assert m.period_u==10&&m.jitter==1.5&&!m.along_u&&fade_of(m, 256)==1.0&&fade_of(m, 0)==0.0
+	if let _ = read(CELLS, data.parse("{\"jitter\":1.5}")?) { assert false } else e { assert contains(e, "jitter") }
+}
+
+test "masks repeat" {
+	for kind in 0..8 {
+		let m = read(kind, data.parse("{\"density\":0.7,\"jitter\":0.8}")?)?
+		for i in 0..40 {
+			let u = f32(i)/64.0
+			let a = at(m, u, 0.25, 1.0)
+			assert a>=0.0&&a<=1.0&&a==at(m, u+1.0, -0.75, 1.0)
+		}
+	}
+}
