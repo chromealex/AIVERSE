@@ -5,6 +5,12 @@
 #include "AnimationDocument.h"
 #include "GraphDraftEdits.h"
 #include <nemilib/BehaviorData.h>
+#include <nemilib/modeling/Modeling.h>
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <map>
+#include <set>
 #include "GraphAssetDependencies.h"
 #include "GraphRuntimeProbe.h"
 #include "GraphDebugSession.h"

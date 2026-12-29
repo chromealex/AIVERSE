@@ -4,7 +4,7 @@
   `engine/materials/`, PHYSIS, `box3dMesh`, kinds of models without a `.glb` beside them, `fx`; the parts of the simulation by the composed
   rules and the maps; roads. Before, `tools/nemibuild/main.cpp` walked it once for each question and target.
 - `build_modules.fdg` and `BuildModules.{h,cpp}` moved from `apps/editor/fledge` to `tools/nemibuild/fledge`, as only nemibuild uses them.
-  Class `ProjectUse` holds what was found; `main.cpp` 1968 lines, now about 1830.
+  Class `ProjectUse` holds what was found; `main.cpp` 1968 lines, now 1846.
 - `tools/nemibuild/fledge/Call.h`: for the C++ sides of this library. `tools/fledge/object.sh <out.o> build` compiles it.
 
 Compared outside of the tree with the C++ from before: 83,000 random games (links, broken JSON, included rules, damaged `.glb`, all forms of

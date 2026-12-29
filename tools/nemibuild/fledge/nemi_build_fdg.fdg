@@ -3,6 +3,7 @@
 use build_modules as optional
 use game_data as data
 use json
+use platforms
 use project_use as uses
 use tool_install as setup
 use toolchains as chains
@@ -144,4 +145,23 @@ fn _options(o: optional.Options) -> [str] {
 
 @export(nemi_build_fdg_project_options) fn project_options(root, game, target: str, files, parts: int) -> [str]! {
 	return _options(optional.options(data.parse(game)?, target, uses.shown(files, parts, root))?)
+}
+
+// ---- the build for a platform, see Platforms.h
+
+// `facts`: name, text, name, text.
+@export(nemi_build_fdg_platform_build) fn platform_build(
+	host, home: str, names, values: [str], flags: int, system: [str], mark: str, facts: [str], target: str, say: fn(str), run: fn(str) -> int,
+	ask: fn(str, str, str) -> str
+) -> ! {
+	let known: {str: str} = {}
+	for i in 0..len(facts)/2 { known[facts[2*i]] = facts[2*i+1] }
+	platforms.build(platforms.Work { m: _machine(host, home, names, values, flags, system, mark, ""), facts: known, say: say, run: run, ask: ask }, target)?
+}
+
+@export(nemi_build_fdg_platform_ndk) fn platform_ndk(host, home: str, names, values: [str], flags: int, system: [str], mark: str) -> str {
+	let m = _machine(host, home, names, values, flags, system, mark, "")
+	let sdk = chains.android_sdk(m)
+	let name = sdk=="" ? "" : chains.newest_in(m, sdk, "ndk")
+	return name=="" ? "" : chains.inside(m, sdk, "ndk/"+name)
 }

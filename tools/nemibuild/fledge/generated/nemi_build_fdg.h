@@ -69,6 +69,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__int) == FL_ALIGNOF(void *));
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_str_str_str__str
+#define FL_TYPE_fl_fn_str_str_str__str
+typedef struct { fl_str (*fn)(void *ctx, fl_str, fl_str, fl_str); void *ctx; } fl_fn_str_str_str__str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_str_str__str) == FL_ALIGNOF(void *));
+#endif
 
 /* the library: nemi_build_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_BUILD_FDG_ABI_VERSION 1u
@@ -119,6 +124,9 @@ int32_t nemi_build_fdg_project_parts(fl_str root, fl_str game, int32_t *out); /*
 int32_t nemi_build_fdg_project_roads(fl_str root, fl_str game, bool *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
 int32_t nemi_build_fdg_project_options(fl_str root, fl_str game, fl_str target, int32_t files, int32_t parts, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+int32_t nemi_build_fdg_platform_build(fl_str host, fl_str home, fl_arr_str names, fl_arr_str values, int32_t flags, fl_arr_str system, fl_str mark, fl_arr_str facts, fl_str target, fl_fn_str__void say, fl_fn_str__int run, fl_fn_str_str_str__str ask); /* 0: done; 1: an error of `fail`, see nemi_build_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+fl_str nemi_build_fdg_platform_ndk(fl_str host, fl_str home, fl_arr_str names, fl_arr_str values, int32_t flags, fl_arr_str system, fl_str mark);
 
 #ifdef __cplusplus
 }
