@@ -4,8 +4,8 @@
 // The end of a frame of PRISMA: engine/fledge/post_picture.fdg. Programs, tables and pictures of the author are made here when it asks for them.
 namespace nemi::render {
 
-static void complain(void* prisma, fl_str why) {
-    auto& error = *static_cast<std::string*>(prisma);
+static void hear(void* kept, fl_str why) {
+    auto& error = *static_cast<std::string*>(kept);
     if (error.empty()) error = text(why);
 }
 
@@ -26,7 +26,7 @@ PrismaGlow Prisma::drawGlow(const PrismaDrawing& passes, std::span<const PrismaE
              static constexpr const char* names[] = {"post.bloom", "post.lens", "post.lens", "post.lens", "post.tiltShift", "post.sunShafts"};
              static_cast<gfx::Device*>(device)->setGpuPassLabel(names[group]);
          }, dev_},
-        {complain, &error_});
+        {hear, &error_});
     c.picture();
     return std::bit_cast<PrismaGlow>(g);
 }
@@ -36,7 +36,7 @@ bool Prisma::smoothEdges(const PrismaDrawing& passes, const PrismaEffect& e, con
     const ThreadMemory memory;
     const int before = passes.passes;
     nemi_fdg_picture_smooth(c.door.door(), c.rows(), c.pipelines(), c.with(), {id(picture.tex), picture.w, picture.h}, Numbers(&e), int32_t(s.quality), s.flipped, graph, c.out(),
-                            {complain, &error_});
+                            {hear, &error_});
     picture.tex = c.picture();
     return passes.passes > before;
 }

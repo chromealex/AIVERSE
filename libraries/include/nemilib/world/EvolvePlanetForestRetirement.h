@@ -1,6 +1,8 @@
 // Retirement of spent planetary forest bodies. The existing deadwood ledger
 // owns mass; the existing consequence owner owns physical records.
 #pragma once
+#include "engine/fledge/PlanetSteps.h"
+#include <algorithm>
 #include "engine/world/EvolvePlanetDeadwood.h"
 #include "engine/world/PlanetConsequenceOwner.h"
 
@@ -28,14 +30,13 @@ inline std::optional<PlanetForestRetirement> retireSpentPlanetForestBodies(
        delivery->events.size()>evolve::kMaxPlanetPlantFallEvents||
        !evolve::validPlanetDeadwood(*wood,surface))return {};
     try{
-        std::map<AnchoredPlantId,const AnchoredPlant*> plants;
-        for(const auto& plant:roots->rooted){
-            const AnchoredPlantId id{plant.anchor.speciesId,plant.anchor.plantKey};
-            if(!id.speciesId||!id.key||!plants.emplace(id,&plant).second)return {};
-        }
-        std::map<AnchoredPlantId,const evolve::PlanetRootBinding*> bindings;
-        for(const auto& binding:delivery->bindings)
-            if(!plants.contains(binding.id)||!bindings.emplace(binding.id,&binding).second)return {};
+        std::vector<int64_t> plants,bindings,asked; // the kind and the key of each
+        for(const auto& plant:roots->rooted)plants.insert(plants.end(),{int64_t(plant.anchor.speciesId),int64_t(plant.anchor.plantKey)});
+        for(const auto& binding:delivery->bindings)bindings.insert(bindings.end(),{int64_t(binding.id.speciesId),int64_t(binding.id.key)});
+        for(const auto& record:source->bodies)asked.insert(asked.end(),{int64_t(record.key.species),int64_t(record.key.source)});
+        std::vector<int32_t> plantOf(source->bodies.size()),bindingOf(source->bodies.size()),rooted(delivery->bindings.size());
+        if(!fledge::keyRows(bindings,plants,rooted)||std::find(rooted.begin(),rooted.end(),-1)!=rooted.end()||
+           !fledge::keyRows(asked,plants,plantOf)||!fledge::keyRows(asked,bindings,bindingOf))return {};
         std::map<ConsequenceKey,const evolve::PlanetPlantFallRecord*> receipts;
         for(const auto& receipt:delivery->events){
             if(!evolve::validPlanetPlantFall(receipt.fall)||
@@ -44,23 +45,21 @@ inline std::optional<PlanetForestRetirement> retireSpentPlanetForestBodies(
         auto next=*source;
         std::vector<ConsequenceBody> retained;
         retained.reserve(next.bodies.size());
-        for(const auto& record:next.bodies){
+        for(size_t at=0;at<next.bodies.size();++at){
+            const auto& record=next.bodies[at];
             bool remove=false;
-            if(record.key.kind==ConsequenceKind::Plant&&record.key.tick<=tick&&
-               (record.lastMotionTick==UINT32_MAX||record.lastMotionTick<=tick)){
+            if(record.key.kind==ConsequenceKind::Plant&&plantOf[at]>=0&&bindingOf[at]>=0&&roots->rooted[size_t(plantOf[at])].fallen){
                 const AnchoredPlantId id{record.key.species,record.key.source};
-                const auto plant=plants.find(id);
-                const auto binding=bindings.find(id);
+                const auto& binding=delivery->bindings[size_t(bindingOf[at])];
                 const auto receipt=receipts.find(record.key);
                 const auto log=std::lower_bound(wood->ledger.logs.begin(),wood->ledger.logs.end(),id,
                     [](const auto& entry,auto key){return entry.id<key;});
-                if(plant!=plants.end()&&plant->second->fallen&&binding!=bindings.end()&&
-                   receipt!=receipts.end()&&receipt->second->acknowledged&&
-                   log!=wood->ledger.logs.end()&&log->id==id&&log->remainingUnits==0&&
-                   log->lastEvaluatedTick<=tick&&log->createdTick<=tick&&
-                   record.body==binding->second->bodyId&&record.body==receipt->second->fall.bodyId&&
-                   binding->second->plantedPosition==receipt->second->fall.plantedPosition){
-                    const auto address=evolve::planetDeadwoodAddress(surface,*binding->second);
+                if(receipt!=receipts.end()&&receipt->second->acknowledged&&
+                   log!=wood->ledger.logs.end()&&log->id==id&&
+                   fledge::usedUp(record.key.tick,record.lastMotionTick,log->createdTick,log->lastEvaluatedTick,log->remainingUnits,tick)&&
+                   record.body==binding.bodyId&&record.body==receipt->second->fall.bodyId&&
+                   binding.plantedPosition==receipt->second->fall.plantedPosition){
+                    const auto address=evolve::planetDeadwoodAddress(surface,binding);
                     if(!address||!validConsequence(record))return {};
                     remove=address->first==log->xCm&&address->second==log->zCm;
                 }

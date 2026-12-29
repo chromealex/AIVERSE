@@ -1,0 +1,114 @@
+// A bridge in a river (engine/buildings/BridgeWorldIntegration.h): where its piers and floats stand in the world, how much of the current they stop,
+// and what kind of bridge fits between two banks. Places go out in whole millimetres.
+//
+// GPU-TWIN: exempt. Once for a bridge that is built.
+use math
+
+fn _mm(m: f32) -> long = long(math.round(f64(m)*1000.0))
+
+// A place of a bridge that is `wide` by `deep` m and is turned by quarters.
+fn _placed(x, z, wide, deep: f32, turn: int) -> vec2 {
+	return match turn&3 {
+		1 => vec2(deep-z, x)
+		2 => vec2(wide-x, deep-z)
+		3 => vec2(z, wide-x)
+		_ => vec2(x, z)
+	}
+}
+
+value struct PierForm {
+	x, z: f32
+	width, length: f32
+	bottom, top: f32
+	sharp: bool // its front parts the water
+}
+
+// mm from the corner of the bridge.
+value struct PierInWater {
+	x, z, radius, bottom, top: long
+	turns_aside: int // of 1000 of the current
+}
+
+fn pier(p: PierForm, wide, deep: f32, turn: int) -> PierInWater {
+	let at = _placed(p.x, p.z, wide, deep, turn)
+	return PierInWater {
+		x: _mm(at.x),
+		z: _mm(at.y),
+		radius: _mm(math.clamp(max(p.width, p.length*0.5), 0.35, 30.0)),
+		bottom: _mm(p.bottom),
+		top: _mm(p.top),
+		turns_aside: p.sharp ? 850 : 600
+	}
+}
+
+value struct FloatForm {
+	x, y, z: f32
+	draft: f32 // so deep it lies in the water
+	lift, dips: f32 // m/s2, m
+}
+
+value struct FloatInWater {
+	x, y, z, lift, dips: long // mm
+}
+
+fn floats(p: FloatForm, wide, deep: f32, turn: int) -> FloatInWater {
+	let at = _placed(p.x, p.z, wide, deep, turn)
+	return FloatInWater { x: _mm(at.x), y: _mm(p.y-p.draft*0.5), z: _mm(at.y), lift: _mm(math.clamp(p.lift, 1.0, 100.0)), dips: _mm(math.clamp(p.dips, 0.25, 10.0)) }
+}
+
+const LOOKS = 17 // places between the banks
+
+// The bed of a river and its water, looked at from bank a to bank b.
+value struct River {
+	bed, water: f32
+	body: int // of the water: the number of the look that found it, -1: none
+	length: f32
+}
+
+// `ground(x, z)`: height of the land or NaN. `water(x, bed, z)`: x: surface, y: bottom of the water there, NaN: none.
+fn river(a, b: vec2, bank_a, bank_b: f32, ground: fn(f32, f32) -> f32, water: fn(int, f32, f32, f32) -> vec2) -> River {
+	var bed = min(bank_a, bank_b)
+	var level: f32 = -1000000000.0
+	var body = -1
+	for i in 0..LOOKS {
+		let t = f32(i)/16.0
+		let x = a.x+(b.x-a.x)*t
+		let z = a.y+(b.y-a.y)*t
+		let g = ground(x, z)
+		if g==g { bed = min(bed, g) }
+		let w = water(i, x, bed, z)
+		if w.x!=w.x { continue }
+		if w.x>level {
+			level = w.x
+			body = i
+		}
+		bed = min(bed, w.y)
+	}
+	return River { bed, water: body>=0 ? level : bed, body, length: max(12.0, math.hypot(b.x-a.x, b.y-a.y)) }
+}
+
+value struct RiverBridge {
+	length, width, deck, water: f32
+}
+
+// `clear`: m that shall be free over the water.
+fn fits(r: River, bank_a, bank_b, width, clear: f32) -> RiverBridge {
+	let deck = max(max(bank_a, bank_b), r.body>=0 ? r.water+max(2.2, clear) : r.bed+4.0)
+	return RiverBridge {
+		length: math.clamp(r.length, 12.0, 320.0),
+		width: math.clamp(width, 4.0, 36.0),
+		deck: math.clamp(deck-r.bed, 2.5, 45.0),
+		water: r.body>=0 ? max(0.1, r.water-r.bed) : 0.0
+	}
+}
+
+test "a bridge goes over the water of its river" {
+	let ground: fn(f32, f32) -> f32 = (x, z) => x>5.0&&x<25.0 ? -3.0 : 1.0
+	let water: fn(int, f32, f32, f32) -> vec2 = (i, x, bed, z) => x>5.0&&x<25.0 ? vec2(0.0, -3.0) : vec2(0.0/0.0)
+	let r = river(vec2(0.0), vec2(30.0, 0.0), 1.0, 1.0, ground, water)
+	assert r.bed==-3.0&&r.water==0.0&&r.body==3&&r.length==30.0
+	let b = fits(r, 1.0, 1.0, 8.0, 5.0)
+	assert b.deck==8.0&&b.water==3.0
+	let p = pier(PierForm { x: 1.0, z: 2.0, width: 1.0, length: 4.0, bottom: -3.0, top: 1.0, sharp: true }, 30.0, 8.0, 1)
+	assert p.x==6000&&p.z==1000&&p.radius==2000&&p.turns_aside==850
+}

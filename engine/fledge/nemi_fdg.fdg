@@ -15,6 +15,7 @@ use exports/actors as _actors
 use exports/apps as _apps
 use exports/bench as _bench
 use exports/live as _live
+use exports/markup as _markup
 use exports/clients as _clients
 use exports/core as _core
 use exports/gfx as _gfx
@@ -42,6 +43,7 @@ use exports/view_cloud as _view_cloud
 use exports/view_cues as _view_cues
 use exports/view_emitters as _view_emitters
 use exports/view_playback as _view_playback
+use exports/view_pictures as _view_pictures
 use exports/view_scene as _view_scene
 use exports/view_entities as _view_entities
 use exports/view_graphs as _view_graphs
