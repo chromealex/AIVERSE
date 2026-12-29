@@ -1,4 +1,4 @@
-// Modeling library (4.1.0): moving parts and joints (docs/modeling.md, "Moving parts and joints"; Joints.cpp).
+// Modeling library (4.1.0): moving parts and joints (docs/modeling.md, "Moving parts and joints"; engine/fledge/document_joints.fdg, model_motion.fdg).
 //
 // A node with a "joint" key moves relative to its parent:
 //   "joint": {"type": "hinge" | "slider" | "ball" | "fixed",
@@ -16,25 +16,9 @@
 #pragma once
 #include "Modeling.h"
 #include <string>
-#include <vector>
 
 namespace nemi::modeling {
 
-struct JointSpec {
-    std::string node, parent, type;   // type: hinge, slider, ball, fixed
-    int index = -1;                   // node index in the document
-    float3 axis{0, 1, 0}, pivot{};    // parent space, axis normalized
-    bool limited = false;
-    float low = 0, high = 0;          // hinge degrees / slider metres
-    float cone = 180;                 // ball swing limit, degrees
-    float3 value{};                   // x: hinge degrees / slider metres; ball: Euler degrees
-    Json physics;
-};
-
-// Joints of an evaluated document (parameters resolved, parts expanded), validated (limits, value inside limits).
-std::vector<JointSpec> parseJoints(const Json& evaluated);
-// Parent-space joint transform for a value (hinge degrees, slider metres, ball Euler degrees).
-render::mat4 jointMatrix(const JointSpec& joint, float3 value);
 // Bake joint values into node transforms and expand "joint" clip channels. Run by build() after parameters resolve.
 Json applyJoints(const Json& evaluated);
 

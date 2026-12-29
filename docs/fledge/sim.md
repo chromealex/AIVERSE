@@ -104,6 +104,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | SYNAPSE: ONNX files and plans | `neural_model.fdg`, `neural_onnx.fdg`, `neural_plan.fdg` | `OnnxReader.cpp`, the planner of `NeuralSession.cpp` |
 | SYNAPSE: pictures for image networks, files of training examples | `neural_picture.fdg`, `neural_examples.fdg` | `NeuralImage.cpp`, `NeuralDataset.cpp` |
 | Models from documents: parts, joints, meshes, materials, bakes, fur, clips, report; the inspector | `document_*.fdg`, `model_shape.fdg`, `model_build.fdg`, `model_paint.fdg`, `model_scene.fdg`, `model_inspect.fdg` | `Document.cpp`, `Parts.cpp`, `Generators.cpp`, `Joints.cpp`, `MeshOps.cpp`, `TextureBake.cpp`, `Inspector.cpp` of `libraries/modeling` |
+| Questions about models: measures, bodies and joints of physics, room of a joint, pieces, snapping, placing, picking, drags, strokes, weights, clips, copies | `scene_tools.fdg`, `model_measure.fdg`, `model_motion.fdg`, `model_break.fdg`, `model_place.fdg`, `model_recipes.fdg` | `Describe.cpp`, `Collision.cpp`, `Joints.cpp`, `Fracture.cpp`, `Destruction.cpp`, `Edges.cpp`, `Viewport.cpp`, `Recipes.cpp` of `libraries/modeling` |
 | Streets: the net of roads, curved roads, drivers, ways on foot | `traffic.fdg` | `mechanics/Traffic.h` |
 | Wide roads for large vehicles, a way around a jam (package graphs) | `traffic_ways.fdg` | `mechanics/traffic/TrafficRoutes.h` |
 | Scenes of a story: lines, choices, people, consequences | `story_scenes.fdg`, `keyed.fdg` | the rules in `nemilib/mechanics/NarrativeScenes.h` |
@@ -262,6 +263,8 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Models: 600 random volumes, cables, letters, logos and outlines | 1.8 s | 2.2 s: tune the volumes |
 | Models: all documents of `examples/modeling` | 8 to 14 s | 7.0 s |
 | Models: 4000 whole documents with their files, pictures and the inspector | 19.8 s | 13 to 17 s |
+| Models: 2000 questions of tools (bodies, pieces, snapping, drags, strokes, clips, joints) | 10.4 s, of it joints 8.8 s | 11.6 s, of it joints 9.8 s |
+| Models: one pick on the picture, a snap | 0.03 ms, 0.08 ms | 0.11 ms, 0.15 ms: tune, the whole model is handed over for each |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
