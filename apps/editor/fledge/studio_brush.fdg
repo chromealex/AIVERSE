@@ -1,0 +1,235 @@
+// The brush over the scene of Studio: which tool, how large and how strong. A request changes some of its settings; if one of them is wrong,
+// the brush stays as it was. The host is apps/studio-native/StudioSession.cpp.
+// GPU-TWIN: exempt — checks of single values.
+// SIMD: exempt — as above.
+use game_data as data
+use json_tree
+use ops
+
+struct _Change {
+	params, brush: data.Node
+}
+
+fn _number(at: data.Node) -> f64 = at.kind==data.NUMBER&&is_f64(at.text) ? f64(at.text) : 1.0e308*10.0
+
+fn _six(x: f64) -> str {
+	let s = json_tree.places(x, 6)
+	let point = find(s, ".")
+	return point<0 ? s+".000000" : s+slice("000000", 0, 7+point-len(s))
+}
+
+fn _in_words(word, list: str) -> bool = word!=""&&!contains(word, " ")&&contains(" "+list+" ", " "+word+" ")
+
+fn _given(c: _Change, name: str) -> bool = data.has_name(c.params, name)
+
+fn _is(c: _Change, name, value: str) -> bool = data.text_in(c.brush, name, "")==value
+
+fn _on(at: data.Node, name: str) -> bool = data.member(at, name).kind==data.TRUTH&&data.member(at, name).text=="true"
+
+fn _within(c: _Change, name: str, low, high: f64) -> data.Node! {
+	let x = data.member(c.params, name)
+	if !(_number(x)>=low&&_number(x)<=high) { fail(name+" must be "+_six(low)+".."+_six(high)) }
+	return x
+}
+
+fn _measure(c: _Change, name: str, low, high: f64) -> ! {
+	if _given(c, name) { data.put(c.brush, name, _within(c, name, low, high)?) }
+}
+
+// Part of a number goes; with `wrong` it is refused.
+fn _count(c: _Change, name: str, low, high: f64, wrong: str) -> ! {
+	if !_given(c, name) { return }
+	let x = _number(_within(c, name, low, high)?)
+	if wrong!=""&&floor(x)!=x { fail(wrong) }
+	data.put(c.brush, name, ops.whole_node(long(x)))
+}
+
+fn _choice(c: _Change, name, list, wrong: str) -> ! {
+	if !_given(c, name) { return }
+	let word = data.text_in(c.params, name, "")
+	if !_in_words(word, list) { fail(wrong) }
+	data.put(c.brush, name, data.text_of(word))
+}
+
+fn _words(c: _Change, name: str) -> ! {
+	if !_given(c, name) { return }
+	let word = data.text_in(c.params, name, "")
+	if len(word)>128 { fail(name+" is too long") }
+	data.put(c.brush, name, data.text_of(word))
+}
+
+fn _flag(c: _Change, name, wrong: str) -> ! {
+	if !_given(c, name) { return }
+	if data.member(c.params, name).kind!=data.TRUTH { fail(wrong) }
+	data.put(c.brush, name, data.member(c.params, name))
+}
+
+fn _ground(c: _Change) -> ! {
+	_choice(c, "kind", "sparse terrain paint tiles region field objects scatter road river caverns", "Unknown brush tool")?
+	_choice(c, "sparseMode", "create raise lower", "Unknown sparse terrain operation")?
+	_count(c, "chunkMetres", 16.0, 1024.0, "chunkMetres requires a whole number")?
+	_count(c, "depthCm", 1.0, 20000.0, "depthCm requires a whole number")?
+	_choice(c, "op", "set raise lower smooth flatten noise erode stamp", "Unknown brush op")?
+	_choice(c, "terrainGrid", "auto base detail", "Unknown terrain grid")?
+	if _is(c, "kind", "terrain")&&_is(c, "terrainGrid", "base")&&(_is(c, "op", "stamp")||_is(c, "op", "erode")) {
+		fail("Stamp and erosion require the detail grid")
+	}
+	_measure(c, "targetHeight", -2048.0, 2047.9375)?
+	_flag(c, "pickHeight", "Invalid height picker flag")?
+	_measure(c, "radius", 0.25, 64.0)?
+	if _given(c, "strength") {
+		let stamps = _is(c, "kind", "terrain")&&_is(c, "op", "stamp")
+		data.put(c.brush, stamps ? "stampHeight" : "strength", _within(c, "strength", stamps ? -20.0 : 0.0, 20.0)?)
+	}
+	_count(c, "layer", 0.0, 15.0, "")?
+	_choice(c, "stamp", "crater mesa dunes rocks", "Unknown terrain stamp")?
+	_measure(c, "angle", 0.0, 360.0)?
+	_measure(c, "hardness", 0.0, 1.0)?
+	_count(c, "seed", 0.0, 4294967295.0, "Choose a whole stamp seed")?
+}
+
+fn _things(c: _Change, players: f64, unknown: str) -> ! {
+	_count(c, "fixedTile", -1.0, 2147483647.0, "Choose a whole atlas tile number")?
+	_words(c, "tile")?
+	_words(c, "field")?
+	_flag(c, "regionBorders", "Expected a border visibility flag")?
+	_choice(c, "regionLetter", ". A B C D E F G H I J K L M N O P Q R S T U V W X Y Z", "Choose a region A–Z or erase")?
+	_count(c, "fieldPlayer", 1.0, players, "Choose a whole player number")?
+	_choice(c, "fieldMode", "set add max erase", "Unknown field mode")?
+	_measure(c, "value", -2147483648.0, 2147483647.0)?
+	_words(c, "type")?
+	_count(c, "owner", -1.0, 16.0, "")?
+	_count(c, "count", 1.0, 50.0, "")?
+	_measure(c, "spread", 0.0, 32.0)?
+	_words(c, "roadType")?
+	_measure(c, "width", 1.0, 200.0)?
+	if !_given(c, "scatterTypes") { return }
+	let list = data.member(c.params, "scatterTypes")
+	if list.kind!=data.LIST||len(list.items)>32 { fail("scatterTypes: at most 32 object types") }
+	for t in list.items {
+		if t.kind!=data.TEXT||t.text==""||len(t.text)>128 { fail("scatterTypes: type names") }
+		if t.text==unknown { fail("Unknown type '"+t.text+"'") }
+	}
+	data.put(c.brush, "scatterTypes", list)
+}
+
+fn _scatter(c: _Change) -> ! {
+	_measure(c, "density", 0.0, 400.0)?
+	_measure(c, "spacing", 0.0, 100.0)?
+	_measure(c, "maxSlope", 0.0, 90.0)?
+	_measure(c, "minHeight", -100000.0, 100000.0)?
+	_measure(c, "maxHeight", -100000.0, 100000.0)?
+	_measure(c, "scaleMin", 0.01, 100.0)?
+	_measure(c, "scaleMax", 0.01, 100.0)?
+	_flag(c, "randomYaw", "randomYaw is a flag")?
+	_flag(c, "scatterErase", "scatterErase is a flag")?
+}
+
+fn _caves(c: _Change) -> ! {
+	_choice(c, "caveMode", "carve fill shaft", "Unknown cave brush mode")?
+	_measure(c, "caveY", -10000000.0, 10000000.0)?
+	if _given(c, "caveSurface") { data.put(c.brush, "caveSurface", ops.truth(_on(c.params, "caveSurface"))) }
+	_measure(c, "caveDepth", 0.01, 10000.0)?
+}
+
+// What the map allows once the tool is ready to work.
+fn _armed(c: _Change, a: ops.Ask, planet, world: bool) -> ! {
+	if _is(c, "kind", "terrain")&&(_is(c, "op", "stamp")||_is(c, "op", "set"))&&world&&!planet { fail("This terrain brush requires a flat heightmap") }
+	if _is(c, "kind", "region")&&(world||planet) { fail("Region painting requires a flat map") }
+	if !_is(c, "kind", "caverns") { return }
+	let map = data.member(c.params, "expectedMap")
+	if _on(c.params, "armed")&&(data.text_in(c.params, "expectedProject", "")!=ops.text_param(a, "project", "")||
+		map.kind!=data.TEXT||map.text!=ops.text_param(a, "map", "")) {
+		fail("Caverns brush project/map changed")
+	}
+	if !ops.flag_param(a, "caverns") { fail("Caverns native backend unavailable") }
+	if !planet&&_is(c, "caveMode", "shaft") { fail("Planetary chart required for shaft brush") }
+}
+
+// {"brush", "params", "players", "unknown": the first type to scatter that the rules do not know, "planet", "world", "project", "map",
+// "caverns": can caves be dug here} gives the whole brush as it becomes.
+fn _set(a: ops.Ask) -> data.Node! {
+	let c = _Change { params: data.member(a.params, "params"), brush: data.new_object() }
+	let old = data.member(a.params, "brush")
+	for i in 0..len(old.names) { data.put(c.brush, old.names[i], old.items[i]) }
+	let planet = ops.flag_param(a, "planet")
+	let world = ops.flag_param(a, "world")
+	_ground(c)?
+	_things(c, ops.number_param(a, "players", 0.0), ops.text_param(a, "unknown", ""))?
+	_scatter(c)?
+	if _on(c.brush, "armed")&&_is(c, "kind", "scatter")&&(world||planet) { fail("The vegetation & objects brush requires a flat map") }
+	_caves(c)?
+	if _given(c, "armed") { data.put(c.brush, "armed", ops.truth(_on(c.params, "armed")&&ops.text_param(a, "project", "")!="")) }
+	let armed = _on(c.brush, "armed")
+	if !armed||!_is(c, "kind", "terrain")||!_is(c, "op", "set") { data.put(c.brush, "pickHeight", ops.truth(false)) }
+	if _is(c, "kind", "terrain")&&planet&&(_is(c, "op", "erode")||_is(c, "op", "stamp")) {
+		if _given(c, "op") { fail("Erosion and stamps require a flat detail surface") }
+		data.put(c.brush, "op", data.text_of("raise"))
+	}
+	if armed { _armed(c, a, planet, world)? }
+	return c.brush
+}
+
+// What a panel sees, in this order; the digit is how many places of a number stay.
+const _SEEN = "armed kind op radius:3 strength:3 planet layerNames terrainGrid detailScale targetHeight:6 pickHeight sparseMode chunkMetres sparseChunks "+
+	"depthCm stamp angle:2 hardness:3 seed layer tile fixedTile field fieldMode fieldPlayer regionBorders regionLetter value:3 type owner count "+
+	"spread:3 roadType width:3 scatterTypes density:3 spacing:3 maxSlope:2 minHeight:3 maxHeight:3 scaleMin:3 scaleMax:3 randomYaw scatterErase "+
+	"caveMode caveY:3 caveSurface caveDepth:3"
+
+// {"brush", "facts": what the map adds}
+fn _view(a: ops.Ask) -> data.Node! {
+	let brush = data.member(a.params, "brush")
+	let facts = data.member(a.params, "facts")
+	let stamps = data.text_in(brush, "kind", "")=="terrain"&&data.text_in(brush, "op", "")=="stamp"
+	let out = data.new_object()
+	for word in split(_SEEN, " ") {
+		let colon = find(word, ":")
+		let name = colon<0 ? word : word[..colon]
+		let from = name=="strength"&&stamps ? "stampHeight" : name
+		if data.has_name(facts, name) { data.put(out, name, data.member(facts, name)) }
+		else if data.has_name(brush, from) {
+			let x = data.member(brush, from)
+			data.put(out, name, colon<0 ? x : data.Node { kind: data.NUMBER, text: json_tree.places(_number(x), int(word[colon+1..])), names: [], items: [] })
+		}
+	}
+	return out
+}
+
+fn table() -> [ops.Op] = [
+	ops.Op { name: "set", about: "", schema: "", needs: "", run: a => ops.result(_set(a)?) },
+	ops.Op { name: "view", about: "", schema: "", needs: "", run: a => ops.result(_view(a)?) },
+]
+
+fn _try(params, more: str) -> str {
+	let usual = "{'armed':false,'kind':'terrain','op':'raise','radius':4,'strength':1,'stampHeight':1,'terrainGrid':'auto','pickHeight':true,'caveMode':'carve'}"
+	let given = replace("{'brush':"+usual+",'params':"+params+",'players':2,'project':'p','map':'m'"+more+"}", "'", "\"")
+	if let node = data.parse(given) {
+		if let got = _set(ops.Ask { params: node, around: data.nothing(), file: [] }) { return replace(data.write(got), "\"", "'") } else e { return e }
+	}
+	return "bad test"
+}
+
+test "a wrong setting names its bounds" {
+	assert _try("{'radius':65}", "")=="radius must be 0.250000..64.000000"
+	assert _try("{'fieldPlayer':1.5}", "")=="Choose a whole player number"
+	assert _try("{'regionLetter':'A B'}", "")=="Choose a region A–Z or erase"
+	assert _try("{'scatterTypes':['a','b']}", ",'unknown':'b'")=="Unknown type 'b'"
+}
+
+test "strength of a stamp is its height" {
+	let got = _try("{'op':'stamp','strength':-3}", "")
+	assert contains(got, "'stampHeight':-3")&&contains(got, "'strength':1")
+	assert contains(got, "'pickHeight':false")
+}
+
+test "a planet refuses stamps, or gives up the one it had" {
+	assert _try("{'op':'stamp'}", ",'planet':true")=="Erosion and stamps require a flat detail surface"
+	assert contains(_try("{'armed':true,'op':'set'}", ",'planet':true"), "'pickHeight':true")
+}
+
+test "caves need the same project, map and a backend" {
+	let dig = "{'armed':true,'kind':'caverns','expectedProject':'p','expectedMap':'"
+	assert _try(dig+"x'}", "")=="Caverns brush project/map changed"
+	assert _try(dig+"m'}", "")=="Caverns native backend unavailable"
+	assert _try(dig+"m','caveMode':'shaft'}", ",'caverns':true")=="Planetary chart required for shaft brush"
+}
