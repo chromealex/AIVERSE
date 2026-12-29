@@ -22,6 +22,8 @@ Date: 2026-12-29. Branch: `claude/project-thread-gwrynk`, stages go into `claude
 
 Metal, WebAssembly, MSVC, macOS, iOS, Android, the demo `anatomy-fps-spas` and the whole suite.
 
+Linux, gcc, release: 8 of 8 built CTests passed (`ctest -R "anatomy|combat|fledge_house_files|fledge_building_lifts"`); `fledge_anatomy` of the demo was not built.
+
 ## Next
 
 Still C++: `AnatomySpatialIndex.h` (over `engine/spatial/Bvh.h`, with the exact test of a segment against a box), `AnatomyPersistence.h` (Archive), `AnatomyEcs.h`,
