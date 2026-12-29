@@ -4815,6 +4815,7 @@ static void f_video_rows(tn_arr * v0, int64_t v1, int32_t v2, int32_t v3, tn_arr
 static void f_video_swapped(tn_arr * v0, int64_t v1, int32_t v2, int32_t v3, tn_arr * v4, int64_t v5);
 static void f_video_halved(tn_arr * v0, int64_t v1, int32_t v2, int32_t v3, tn_arr * v4, int64_t v5);
 static void f_video_paired(tn_arr * v0, int64_t v1, tn_arr * v2, int64_t v3, int32_t v4, int32_t v5, tn_arr * v6, int64_t v7);
+static void f_video_stepped(tn_arr * v0, int64_t v1, tn_arr * v2, int64_t v3, int32_t v4, int32_t v5, int32_t v6, tn_arr * v7, int64_t v8);
 static void f_video_webcam(tn_arr * v0, int64_t v1, int32_t v2, int32_t v3, tn_arr * v4, int64_t v5, tn_arr * v6, int64_t v7);
 static void f_music_join(tn_arr * v0, tn_arr * v1);
 static inline float f_music_loudest(tn_arr * v0);
@@ -6236,6 +6237,7 @@ static void f_rows_video_planes(tn_arr * v0, int64_t v1, int32_t v2, int32_t v3,
 static void f_swapped(tn_arr * v0, int64_t v1, int32_t v2, int32_t v3, tn_arr * v4, int64_t v5);
 static void f_halved(tn_arr * v0, int64_t v1, int32_t v2, int32_t v3, tn_arr * v4, int64_t v5);
 static void f_paired(tn_arr * v0, int64_t v1, tn_arr * v2, int64_t v3, int32_t v4, int32_t v5, tn_arr * v6, int64_t v7);
+static void f_stepped(tn_arr * v0, int64_t v1, tn_arr * v2, int64_t v3, int32_t v4, int32_t v5, int32_t v6, tn_arr * v7, int64_t v8);
 static void f_webcam(tn_arr * v0, int64_t v1, int32_t v2, int32_t v3, tn_arr * v4, int64_t v5, tn_arr * v6, int64_t v7);
 static inline S_video_play_MediaTime f__wrapped_video_play(S_video_play_MediaTime v0);
 static inline S_video_play_MediaTime f_lasting(S_video_play_MediaTime v0, int64_t v1);
@@ -9448,6 +9450,9 @@ f_halved(v0, v1, v2, v3, v4, v5);
 static void f_video_paired(tn_arr * v0, int64_t v1, tn_arr * v2, int64_t v3, int32_t v4, int32_t v5, tn_arr * v6, int64_t v7) {
 f_paired(v0, v1, v2, v3, v4, v5, v6, v7);
 }
+static void f_video_stepped(tn_arr * v0, int64_t v1, tn_arr * v2, int64_t v3, int32_t v4, int32_t v5, int32_t v6, tn_arr * v7, int64_t v8) {
+f_stepped(v0, v1, v2, v3, v4, v5, v6, v7, v8);
+}
 static void f_video_webcam(tn_arr * v0, int64_t v1, int32_t v2, int32_t v3, tn_arr * v4, int64_t v5, tn_arr * v6, int64_t v7) {
 f_webcam(v0, v1, v2, v3, v4, v5, v6, v7);
 }
@@ -9897,7 +9902,7 @@ break;
 }
 default: __builtin_unreachable();
 }
-tn_arr * t_4 = tn_arr_new(0, sizeof(S_sound_Layer), 125007038614);
+tn_arr * t_4 = tn_arr_new(0, sizeof(S_sound_Layer), 125007038618);
 return t_4;
 }
 static tn_str * f_synth_fault(tn_str * v0) {
@@ -9976,7 +9981,7 @@ break;
 }
 default: __builtin_unreachable();
 }
-tn_arr * t_11 = tn_arr_new(0, 1, 125007038624);
+tn_arr * t_11 = tn_arr_new(0, 1, 125007038628);
 return t_11;
 }
 static void f_bang_order(tn_arr * v0, tn_arr * v1) {
@@ -10023,7 +10028,7 @@ break;
 }
 default: __builtin_unreachable();
 }
-tn_arr * t_5 = tn_arr_new(0, 1, 125007038651);
+tn_arr * t_5 = tn_arr_new(0, 1, 125007038655);
 return t_5;
 }
 static tn_arr * f_neural_piper(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3) {
@@ -102205,6 +102210,45 @@ if (__builtin_expect((uint64_t)t_17 >= (uint64_t)l_2, 0)) tn_panic(1, 2184393528
 }
 
 }
+static void f_stepped(tn_arr * v0, int64_t v1, tn_arr * v2, int64_t v3, int32_t v4, int32_t v5, int32_t v6, tn_arr * v7, int64_t v8) {
+int32_t v9;
+int64_t v10;
+int64_t v11;
+int64_t v12;
+int32_t v13;
+int32_t t_1 = v6;
+int64_t l_2 = v7->len; void *d_2 = v7->p;
+int64_t l_3 = v0->len; void *d_3 = v0->p;
+int64_t l_4 = v2->len; void *d_4 = v2->p;
+{
+for (v9 = 0; v9 < t_1; v9++) { 
+v10 = (((int64_t)v9) * v1);
+v11 = (((int64_t)v9) * v3);
+v12 = (((int64_t)v9) * v8);
+int32_t t_5 = v5;
+{
+for (v13 = 0; v13 < t_5; v13++) { 
+int64_t t_6 = (v12 + (INT64_C(2) * ((int64_t)v13)));
+int64_t t_7 = (v10 + (((int64_t)((int64_t)v13)) * ((int64_t)v4)));
+if (__builtin_expect((uint64_t)t_7 >= (uint64_t)l_3, 0)) tn_panic(1, 21843935302, t_7, l_3);
+int32_t t_8 = ((tn_u8 *)d_3)[t_7];
+if (__builtin_expect((uint64_t)t_6 >= (uint64_t)l_2, 0)) tn_panic(1, 21843935302, t_6, l_2);
+((tn_u8 *)d_2)[t_6] = t_8;
+int64_t t_9 = ((v12 + (INT64_C(2) * ((int64_t)v13))) + INT64_C(1));
+int64_t t_10 = (v11 + (((int64_t)((int64_t)v13)) * ((int64_t)v4)));
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)l_4, 0)) tn_panic(1, 21843935303, t_10, l_4);
+int32_t t_11 = ((tn_u8 *)d_4)[t_10];
+if (__builtin_expect((uint64_t)t_9 >= (uint64_t)l_2, 0)) tn_panic(1, 21843935303, t_9, l_2);
+((tn_u8 *)d_2)[t_9] = t_11;
+}
+
+}
+
+}
+
+}
+
+}
 static void f_webcam(tn_arr * v0, int64_t v1, int32_t v2, int32_t v3, tn_arr * v4, int64_t v5, tn_arr * v6, int64_t v7) {
 int32_t v8;
 int64_t v9;
@@ -102230,7 +102274,7 @@ if (__builtin_expect_with_probability(tn_fits(t_6, 0, t_4, l_2), 1, 1.0)) {
 for (v11 = 0; v11 < t_4; v11++) { 
 int64_t t_7 = ((int64_t)v10 + (int64_t)v11);
 int64_t t_8 = (v9 + (INT64_C(2) * ((int64_t)v11)));
-if (__builtin_expect((uint64_t)t_8 >= (uint64_t)l_3, 0)) tn_panic(1, 21843935300, t_8, l_3);
+if (__builtin_expect((uint64_t)t_8 >= (uint64_t)l_3, 0)) tn_panic(1, 21843935313, t_8, l_3);
 int32_t t_9 = ((tn_u8 *)d_3)[t_8];
 ((tn_u8 *)d_2)[t_7] = t_9;
 }
@@ -102238,9 +102282,9 @@ int32_t t_9 = ((tn_u8 *)d_3)[t_8];
 for (v11 = 0; v11 < t_4; v11++) { 
 int64_t t_10 = (v10 + ((int64_t)v11));
 int64_t t_11 = (v9 + (INT64_C(2) * ((int64_t)v11)));
-if (__builtin_expect((uint64_t)t_11 >= (uint64_t)l_3, 0)) tn_panic(1, 21843935300, t_11, l_3);
+if (__builtin_expect((uint64_t)t_11 >= (uint64_t)l_3, 0)) tn_panic(1, 21843935313, t_11, l_3);
 int32_t t_12 = ((tn_u8 *)d_3)[t_11];
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)l_2, 0)) tn_panic(1, 21843935300, t_10, l_2);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)l_2, 0)) tn_panic(1, 21843935313, t_10, l_2);
 ((tn_u8 *)d_2)[t_10] = t_12;
 }
 
@@ -102251,7 +102295,7 @@ if (__builtin_expect((uint64_t)t_10 >= (uint64_t)l_2, 0)) tn_panic(1, 2184393530
 
 }
 
-int32_t t_13; if (__builtin_expect(__builtin_add_overflow(v3, 1, &t_13), 0)) tn_panic(217, 21843935302, 0, 0);
+int32_t t_13; if (__builtin_expect(__builtin_add_overflow(v3, 1, &t_13), 0)) tn_panic(217, 21843935315, 0, 0);
 int32_t t_14 = (t_13 / 2);
 int64_t l_15 = v6->len; void *d_15 = v6->p;
 int64_t l_16 = v0->len; void *d_16 = v0->p;
@@ -102273,23 +102317,23 @@ int32_t t_24 = (t_23 / 2);
 for (v16 = 0; v16 < t_24; v16++) { 
 int64_t t_25 = (v15 + (INT64_C(2) * ((int64_t)v16)));
 int64_t t_26 = ((v13 + (INT64_C(4) * ((int64_t)v16))) + INT64_C(1));
-if (__builtin_expect((uint64_t)t_26 >= (uint64_t)l_16, 0)) tn_panic(1, 21843935308, t_26, l_16);
+if (__builtin_expect((uint64_t)t_26 >= (uint64_t)l_16, 0)) tn_panic(1, 21843935321, t_26, l_16);
 int32_t t_27 = ((tn_u8 *)d_16)[t_26];
 int64_t t_28 = ((v14 + (INT64_C(4) * ((int64_t)v16))) + INT64_C(1));
-if (__builtin_expect((uint64_t)t_28 >= (uint64_t)l_16, 0)) tn_panic(1, 21843935308, t_28, l_16);
+if (__builtin_expect((uint64_t)t_28 >= (uint64_t)l_16, 0)) tn_panic(1, 21843935321, t_28, l_16);
 int32_t t_29 = ((tn_u8 *)d_16)[t_28];
 int32_t t_30 = ((t_27 + t_29) + 1);
-if (__builtin_expect((uint64_t)t_25 >= (uint64_t)l_15, 0)) tn_panic(1, 21843935308, t_25, l_15);
+if (__builtin_expect((uint64_t)t_25 >= (uint64_t)l_15, 0)) tn_panic(1, 21843935321, t_25, l_15);
 ((tn_u8 *)d_15)[t_25] = (t_30 / 2);
 int64_t t_31 = ((v15 + (INT64_C(2) * ((int64_t)v16))) + INT64_C(1));
 int64_t t_32 = ((v13 + (INT64_C(4) * ((int64_t)v16))) + INT64_C(3));
-if (__builtin_expect((uint64_t)t_32 >= (uint64_t)l_16, 0)) tn_panic(1, 21843935309, t_32, l_16);
+if (__builtin_expect((uint64_t)t_32 >= (uint64_t)l_16, 0)) tn_panic(1, 21843935322, t_32, l_16);
 int32_t t_33 = ((tn_u8 *)d_16)[t_32];
 int64_t t_34 = ((v14 + (INT64_C(4) * ((int64_t)v16))) + INT64_C(3));
-if (__builtin_expect((uint64_t)t_34 >= (uint64_t)l_16, 0)) tn_panic(1, 21843935309, t_34, l_16);
+if (__builtin_expect((uint64_t)t_34 >= (uint64_t)l_16, 0)) tn_panic(1, 21843935322, t_34, l_16);
 int32_t t_35 = ((tn_u8 *)d_16)[t_34];
 int32_t t_36 = ((t_33 + t_35) + 1);
-if (__builtin_expect((uint64_t)t_31 >= (uint64_t)l_15, 0)) tn_panic(1, 21843935309, t_31, l_15);
+if (__builtin_expect((uint64_t)t_31 >= (uint64_t)l_15, 0)) tn_panic(1, 21843935322, t_31, l_15);
 ((tn_u8 *)d_15)[t_31] = (t_36 / 2);
 }
 
@@ -120355,6 +120399,7 @@ void nemi_fdg_video_rows(fl_arr_u8 from, int64_t step, int32_t n, int32_t rows, 
 void nemi_fdg_video_swapped(fl_arr_u8 from, int64_t step, int32_t n, int32_t rows, fl_arr_u8 to, int64_t to_step);
 void nemi_fdg_video_halved(fl_arr_u8 from, int64_t step, int32_t n, int32_t rows, fl_arr_u8 to, int64_t to_step);
 void nemi_fdg_video_paired(fl_arr_u8 u, int64_t u_step, fl_arr_u8 v, int64_t v_step, int32_t n, int32_t rows, fl_arr_u8 to, int64_t to_step);
+void nemi_fdg_video_stepped(fl_arr_u8 u, int64_t u_step, fl_arr_u8 v, int64_t v_step, int32_t step, int32_t n, int32_t rows, fl_arr_u8 to, int64_t to_step);
 void nemi_fdg_video_webcam(fl_arr_u8 from, int64_t step, int32_t w, int32_t h, fl_arr_u8 y_to, int64_t y_step, fl_arr_u8 c_to, int64_t c_step);
 void nemi_fdg_music_join(fl_arr_f32 sum, fl_arr_f32 part);
 float nemi_fdg_music_loudest(fl_arr_f32 sum);
@@ -127484,6 +127529,25 @@ __attribute__((visibility("default"))) void nemi_fdg_video_paired(fl_arr_u8 fl_a
 		tn_arr * q6 = tn_lib_view((fl_a6).ptr, (fl_a6).len, sizeof(uint8_t));
 		int64_t q7 = (int64_t)(fl_a7);
 		f_video_paired(q0, q1, q2, q3, q4, q5, q6, q7);
+		tn_lib_ok();
+		tn_lib_leave(&fr);
+	} else tn_lib_failed(&fr);
+}
+__attribute__((visibility("default"))) void nemi_fdg_video_stepped(fl_arr_u8 fl_a0, int64_t fl_a1, fl_arr_u8 fl_a2, int64_t fl_a3, int32_t fl_a4, int32_t fl_a5, int32_t fl_a6, fl_arr_u8 fl_a7, int64_t fl_a8) {
+	tn_lib_frame fr;
+	tn_lib_enter(&fr, 1);
+	if (!sigsetjmp(fr.j, 0)) {
+		tn_lib_globals_ready();
+		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(uint8_t));
+		int64_t q1 = (int64_t)(fl_a1);
+		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(uint8_t));
+		int64_t q3 = (int64_t)(fl_a3);
+		int32_t q4 = (int32_t)(fl_a4);
+		int32_t q5 = (int32_t)(fl_a5);
+		int32_t q6 = (int32_t)(fl_a6);
+		tn_arr * q7 = tn_lib_view((fl_a7).ptr, (fl_a7).len, sizeof(uint8_t));
+		int64_t q8 = (int64_t)(fl_a8);
+		f_video_stepped(q0, q1, q2, q3, q4, q5, q6, q7, q8);
 		tn_lib_ok();
 		tn_lib_leave(&fr);
 	} else tn_lib_failed(&fr);

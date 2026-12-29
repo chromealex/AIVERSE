@@ -237,3 +237,22 @@ class as addresses, without a copy between.
 - A sample costs 0.2 µs more than in C++ (1.0 and 0.8 µs with the played library, which decodes nothing).
 - Built with the headers of NDK r27 for 64-bit and 32-bit ARM.
 - Not tried: a phone.
+
+### Camera, TLS, window and input of Android
+
+- `engine/system/fledge/jni.fdg` is Java from Fledge: the table of functions that the virtual machine gives to native code. No `jni.h` is needed.
+- `camera_ndk.fdg` calls the camera of the NDK, which it finds while the program runs, and `video_planes.stepped` takes the planes of its pictures.
+- `tls_java.fdg` drives `SSLEngine` for gRPC. `TlsAndroid.cpp` keeps only the class.
+- `activity.fdg` calls the methods of `NemiActivity` by name and signature. `ActivityAndroid.cpp` has the keyboard, the clipboard, links, speech,
+  plugins and the permissions for the camera and the microphone. An older activity without a method answers "no", as before.
+- `android_input.fdg` makes events from the queue of Android: keys, a mouse, fingers and four gamepads. `android_start.fdg` reads the wishes that
+  `adb` left, picks the fast cores and writes the log.
+- Stays C++ for now in `PlatformAndroid.cpp`: EGL, the scale of the picture, the asset packs, the watchdog and the loop.
+- The tests run on Linux. The Java side is the Java of the computer, with a certificate of its own for TLS and with the classes of
+  `tests/fledge/java` in place of Android's. The functions of the NDK are played. Old and new gave the same: 600 rounds of the camera, 200 TLS
+  connections, and 7617 lines of events, calls and answers. Without Java the tests end at once and say so.
+- Times, new and old, on a desktop: a call of the activity with a text 0.42 and 0.38 µs, two fingers that move 0.12 and 0.07 µs, a key with its sign
+  0.20 and 0.12 µs, a gamepad 0.05 and 0.01 µs, a row of a camera picture 0.22 and 0.16 µs for its way, a TLS connection the same.
+- Built with the headers of NDK r27 for 64-bit and 32-bit ARM, `ArCoreBackend.cpp` too.
+- Not tried: a phone.
+- `GPU-TWIN: exempt` and `SIMD: exempt`: calls of the system.

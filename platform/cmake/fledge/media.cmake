@@ -81,6 +81,33 @@ function(nemi_fledge_media_late)
         nemi_fledge_test(android_codecs engine/video/android/VideoCodecAndroid.cpp engine/video/android/VideoEncoderAndroid.cpp)
         target_link_libraries(nemi_fledge_android_codecs_tests PRIVATE nemi_video nemi_system nemi_played_mediandk)
     endif()
+    if(TARGET nemi_played_mediandk)
+        add_library(nemi_played_camera2 SHARED tests/fledge/played_camera2.cpp)
+        # it is the library of the pictures too
+        set_target_properties(nemi_played_camera2 PROPERTIES OUTPUT_NAME camera2ndk LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/played_camera)
+        add_custom_command(TARGET nemi_played_camera2 POST_BUILD COMMAND ${CMAKE_COMMAND} -E create_symlink libcamera2ndk.so libmediandk.so
+            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/played_camera)
+        # The TLS of Android on the Java of this computer; without one the test ends at once.
+        nemi_fledge_test(tls_java engine/grpc/TlsAndroid.cpp)
+        target_compile_definitions(nemi_fledge_tls_java_tests PRIVATE NEMI_GRPC_JNI_TLS=1)
+        target_link_libraries(nemi_fledge_tls_java_tests PRIVATE nemi_system ${CMAKE_DL_LIBS})
+        # Input, keyboard, clipboard, speech, plugins, permissions and vibration of Android on the same Java, with classes of tests/fledge/java.
+        find_program(NEMI_JAVAC javac)
+        nemi_fledge_test(android_activity engine/platform/android/ActivityAndroid.cpp engine/platform/gamepad/GamepadAndroid.cpp engine/platform/haptics/HapticsAndroid.cpp)
+        target_include_directories(nemi_fledge_android_activity_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
+        target_compile_definitions(nemi_fledge_android_activity_tests PRIVATE NEMI_ANDROID_TEST=1 NEMI_MARKUP_RELEASE=1 NEMI_TEST_CLASSES="${CMAKE_CURRENT_BINARY_DIR}/fledge_java")
+        target_link_libraries(nemi_fledge_android_activity_tests PRIVATE nemi_pack nemi_engine nemi_system ${CMAKE_DL_LIBS})
+        set_target_properties(nemi_fledge_android_activity_tests PROPERTIES ENABLE_EXPORTS ON)   # the played functions of libandroid
+        if(NEMI_JAVAC)
+            file(GLOB_RECURSE _nemi_java CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/java/*.java)
+            add_custom_command(OUTPUT fledge_java/stamp COMMAND ${NEMI_JAVAC} -d ${CMAKE_CURRENT_BINARY_DIR}/fledge_java ${_nemi_java}
+                COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_CURRENT_BINARY_DIR}/fledge_java/stamp DEPENDS ${_nemi_java} VERBATIM)
+            add_custom_target(nemi_fledge_java_classes DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/fledge_java/stamp)
+            add_dependencies(nemi_fledge_android_activity_tests nemi_fledge_java_classes)
+        endif()
+        nemi_fledge_test(android_camera engine/video/android/CameraAndroid.cpp)
+        target_link_libraries(nemi_fledge_android_camera_tests PRIVATE nemi_video nemi_system nemi_played_camera2)
+    endif()
     nemi_fledge_test(sound_files)
     target_link_libraries(nemi_fledge_sound_files_tests PRIVATE nemi_audio)
     if(TARGET nemi_speech_neural)
