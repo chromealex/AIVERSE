@@ -213,9 +213,6 @@ struct RoadEdgeGeom {
     std::array<int, 2> wearInto{-1, -1};
     std::array<bool, 2> worn{false, false};
 };
-// how far the kerb on `side` (-1 / 1, edge frame) is pushed out by bays at distance s (cells)
-Real roadBayWidth(const RoadEdgeGeom& g, int side, Real s);
-
 struct RoadJunctionGeom {
     int32_t node = 0;
     Vec2 centre{};
@@ -248,23 +245,10 @@ RoadGeometry buildRoadGeometry(const RoadNetwork& n, const std::vector<RoadTypeD
                                Real step = Real::fromRatio(1, 2), Real cellMetres = Real::fromInt(4));
 // Thresholds: a stretch more than this over / under the ground is a bridge / a tunnel.
 inline constexpr Real kRoadBridgeAbove = Real::fromRatio(3, 2), kRoadTunnelBelow = Real::fromRatio(5, 2);
-// Calls fn(cell index) for every cell whose centre lies inside the polygon (any winding).
-void roadFillPolygon(const std::vector<Vec2>& poly, int w, int h, const std::function<void(int)>& fn);
-// Carriageway quads [left, right offsets] of an edge between s0 and s1 (trimmed part), as polygons.
-void roadStripPolygons(const RoadEdgeGeom& g, Real s0, Real s1, Real left, Real right, std::vector<std::vector<Vec2>>& out);
-
 // Point / tangent / height of an edge at distance s (clamped).
 RoadSample roadSampleAt(const RoadEdgeGeom& g, Real s);
 // Closest point of an edge to p: distance along it and signed lateral offset (positive: right of forward).
 void roadProject(const RoadEdgeGeom& g, Vec2 p, Real& s, Real& lateral);
-// Centre of lane k (centre outwards) of direction dir (+1 forward, -1 backward) at distance s.
-Vec2 roadLanePoint(const RoadTypeDef& t, const RoadEdgeGeom& g, int dir, int k, Real s, bool leftHand = false);
-Real roadLaneOffset(const RoadTypeDef& t, int dir, int k, bool leftHand = false);   // signed, positive: right of forward
-Vec2 roadNormal(Vec2 t);                     // right of the tangent (z down the screen: (-t.z, t.x))
-
-// Cubic Bezier helpers (also used by the editor preview).
-Vec2 roadBezier(Vec2 a, Vec2 c1, Vec2 c2, Vec2 b, Real t);
-Real roadBezierScalar(Real a, Real c1, Real c2, Real b, Real t);
 
 // Cells a network covers on flat ground, for maps without road tiles: per cell 0 nothing, 1 carriageway, 2 sidewalk / shoulder,
 // 3 junction. Bridge and tunnel spans are left out (the ground under them stays what it is).
