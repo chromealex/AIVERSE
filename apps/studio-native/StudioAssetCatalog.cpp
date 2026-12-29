@@ -1,4 +1,6 @@
 #include "apps/editor/core/ProjectAssetWriteLock.h"
+#include "apps/editor/fledge/ResourceRepair.h"
+#include "apps/editor/fledge/AssetMoves.h"
 #include "apps/studio-native/StudioMaterialPublicationJournal.h"
 #include "apps/studio-native/StudioAssetCatalog.h"
 #include "apps/studio-native/StudioContentDirectory.h"
@@ -41,11 +43,7 @@ std::string generateGuid() {
     for(unsigned char& byte:bytes)byte=static_cast<unsigned char>(rd()&255u);
     bytes[6]=(bytes[6]&0x0fu)|0x40u; // UUID v4
     bytes[8]=(bytes[8]&0x3fu)|0x80u;
-    const char* hex="0123456789abcdef";
-    std::string out;
-    out.reserve(32);
-    for(unsigned char b:bytes){out+=hex[b>>4];out+=hex[b&15];}
-    return out;
+    return fledge::bytesToHex({reinterpret_cast<const char*>(bytes.data()),bytes.size()});
 }
 bool isSidecar(const fs::path& p){
     const auto name=p.filename().string();
@@ -93,36 +91,9 @@ std::filesystem::path studioMetaPath(const fs::path& source) {
     return fs::path(source.string()+".meta"); // sibling Folder.meta or Ship.glb.meta
 }
 std::string studioImporterForPath(const fs::path& path,bool directory) {
-    if(directory)return "folder";
-    auto ext=path.extension().string();
-    std::transform(ext.begin(),ext.end(),ext.begin(),[](unsigned char c){return char(std::tolower(c));});
-    if(ext==".png"||ext==".jpg"||ext==".jpeg"||ext==".tga"||
-       ext==".dds"||ext==".ktx"||ext==".ktx2"||ext==".webp"||
-       ext==".hdr"||ext==".exr")return "texture";
-    if(ext==".bsp"||ext==".glb"||ext==".gltf"||ext==".fbx"||ext==".obj"||ext==".usd")return "model";
-    if(ext==".wav"||ext==".ogg"||ext==".mp3"||ext==".flac")return "audio";
-    return "data";
+    return directory?"folder":fledge::importKind(path.generic_string());
 }
-Json studioDefaultSettings(const std::string& importer) {
-    Json settings=Json::object();
-    if(importer=="texture") {
-        settings.set("compression",Json::string("auto"));
-        settings.set("mipmaps",Json::fromBool(true));
-        settings.set("sRGB",Json::fromBool(true));
-        settings.set("maxSize",Json::number(int64_t(4096)));
-        Json perPlatform=Json::object();
-        for(const char* name:{"metal","vulkan","gles"})
-            perPlatform.set(name,Json::string("auto"));
-        settings.set("platformFormats",std::move(perPlatform));
-    } else if(importer=="model") {
-        settings.set("meshCompression",Json::string("medium"));
-        settings.set("generateLODs",Json::fromBool(false));
-    } else if(importer=="audio") {
-        settings.set("compression",Json::string("auto"));
-        settings.set("quality",Json::number(0.8,2));
-    }
-    return settings;
-}
+Json studioDefaultSettings(const std::string& importer) {return Json::parse(fledge::importSettings(importer));}
 StudioAssetCatalog::StudioAssetCatalog(const fs::path& project):project_(project) {
     (void)studioContentRoot(project_);
     project_=fs::canonical(project_); // Use the same root as the document journal for metadata history.
@@ -335,55 +306,15 @@ std::optional<StudioAssetEntry> StudioAssetCatalog::byPath(const std::string& pa
 } // namespace nemi::studio
 
 namespace nemi::studio {
-namespace {
-bool option(const std::string& candidate,std::initializer_list<const char*> valid) {
-    for(const char* allowed:valid)if(candidate==allowed)return true;
-    return false;
-}
-void validateMetaSetting(const std::string& importer,
-                         const std::string& key,const Json& value){
-    auto text=[&](std::initializer_list<const char*> allowed){
-        if(!value.isString()||!option(value.str(),allowed))
-            throw std::runtime_error("Unsupported importer option value: "+key);
-    };
-    auto boolean=[&]{
-        if(value.type()!=Json::Type::Bool)
-            throw std::runtime_error("Expected boolean importer setting: "+key);
-    };
-    if(importer=="texture"){
-        if(key=="compression")text({"auto","none","fast","high","lossless"});
-        else if(key=="mipmaps"||key=="sRGB")boolean();
-        else if(key=="maxSize"){
-            if(!value.isNumber()||value.toDouble()<64||value.toDouble()>16384||
-               std::floor(value.toDouble())!=value.toDouble())
-                throw std::runtime_error("maxSize must be an integer from 64 to 16384");
-            const auto n=std::uint64_t(value.toDouble());
-            if((n&(n-1))!=0)throw std::runtime_error("maxSize must be a power of two");
-        }else if(key=="metalFormat")text({"auto","astc","rgba8"});
-        else if(key=="vulkanFormat")text({"auto","astc","bc7","etc2","rgba8"});
-        else if(key=="glesFormat")text({"auto","etc2","rgba8"});
-        else throw std::runtime_error("Unknown texture importer setting: "+key);
-    }else if(importer=="model"){
-        if(key=="meshCompression")text({"off","low","medium","high"});
-        else if(key=="generateLODs")boolean();
-        else throw std::runtime_error("Unknown model importer setting: "+key);
-    }else if(importer=="audio"){
-        if(key=="compression")text({"auto","lossless","vorbis","aac"});
-        else if(key=="quality"){
-            if(!value.isNumber()||!std::isfinite(value.toDouble())||
-               value.toDouble()<0||value.toDouble()>1)
-                throw std::runtime_error("Audio quality must be between 0 and 1");
-        }else throw std::runtime_error("Unknown audio importer setting: "+key);
-    }else throw std::runtime_error("This asset type has no editable import settings");
-}
-}
 StudioAssetEntry StudioAssetCatalog::patchSettings(const std::string& guid,
               const std::string& key,const Json& value,editor::ProjectHistory* history,
               std::vector<editor::ProjectFileEdit>* staged){
     if(!studioValidGuid(guid))throw std::runtime_error("Invalid GUID");
     const auto existing=byGuid(guid);
     if(!existing)throw std::runtime_error("Asset was not found; refresh Assets");
-    validateMetaSetting(existing->importer,key,value);
+    JsonRows rows;
+    rows.add(value);
+    fledge::checkImportSetting(existing->importer,key,rows);
     const fs::path physical=studioContentRoot(project_)/fs::path(existing->path);
     // Guard against the asset or its parents changing to symlinks since indexing.
     fs::path current=studioContentRoot(project_);

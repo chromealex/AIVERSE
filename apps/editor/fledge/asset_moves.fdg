@@ -1,0 +1,261 @@
+// Moves of files in Studio that can be taken back and finished after a crash: which paths are allowed, where a file ends up, and the
+// states of a chain of moves. Paths go from the folder of the project; those of files that people add start with "content/".
+
+const _TRASH = ".aiverse-cache/studio-asset-trash/"
+const _META = ".meta"
+
+fn _hex(s: str, size: int) -> bool {
+	if len(s)!=size { return false }
+	for i in 0..size { if !(s[i]>='0'&&s[i]<='9'||s[i]>='a'&&s[i]<='f') { return false } }
+	return true
+}
+
+fn is_digest(s: str) -> bool = _hex(s, 64)
+
+fn is_id(s: str) -> bool = _hex(s, 32)
+
+fn _live(path: str) -> bool = starts_with(path, "content/")
+
+// Where ".png" of "a/b.png" starts; the end of the text for "a/.png".
+fn extension_at(path: str) -> int {
+	var from = len(path)
+	while from>0&&path[from-1]!='/' { from-- }
+	var at = len(path)-1
+	while at>from&&path[at]!='.' { at-- }
+	return at<=from||at==from+1&&at==len(path)-1&&path[from]=='.' ? len(path) : at
+}
+
+fn extension(path: str) -> str = path[extension_at(path)..]
+
+// Is it a name that a file or folder may get?
+fn check_name(s: str) -> ! {
+	if s==""||len(s)>150||s[0]=='.'||s[len(s)-1]=='.'||s[len(s)-1]==' '||ends_with(s, _META) { fail("Invalid content filename or directory: "+s) }
+	for i in 0..len(s) {
+		if s[i]=='\\'||s[i]==':'||s[i]=='/' { fail("Invalid content filename or directory: "+s) }
+	}
+	for i in 0..len(s) { if s[i]<32||s[i]==127 { fail("Control characters are forbidden in content paths") } }
+}
+
+// A path within "content/", or with `meta` that of the file with the settings of such a one.
+fn check_content(path: str, meta: bool) -> ! {
+	if path==""||len(path)>1024||path[0]=='/'||contains(path, "\\") { fail("Unsafe asset history path") }
+	let parts = split(path, "/")
+	for i in 0..len(parts)-1 { if parts[i]!="" { check_name(parts[i])? } }
+	let last = parts[len(parts)-1]
+	if meta&&extension(last)!=_META { fail("Invalid asset history sidecar path") }
+	check_name(meta ? last[..len(last)-len(_META)] : last)?
+}
+
+fn _check_relative(path: str) -> ! {
+	if path==""||len(path)>1024||path[0]=='/'||contains(path, "\\") { fail("Unsafe Studio recovery asset path") }
+	let parts = split(path, "/")
+	for i in 0..len(parts) {
+		let s = parts[i]
+		if s==""&&i+1<len(parts) { continue }
+		if s==""||s=="."||s==".."||contains(s, ":") { fail("Unsafe Studio recovery asset segment") }
+	}
+}
+
+fn _in_trash(path: str) -> bool {
+	if !starts_with(path, _TRASH) { return false }
+	let rest = split(path[len(_TRASH)..], "/")
+	return len(rest)==2&&_hex(rest[0], 24)&&(rest[1]=="asset"||rest[1]=="asset.meta")
+}
+
+// Both ends of a recorded move; with `trash` one of them is a file in the trash.
+fn check_move(from, to: str, trash: bool) -> ! {
+	_check_relative(from)?
+	_check_relative(to)?
+	if !trash { return }
+	if !(_live(from)&&len(from)>8&&_in_trash(to)||_in_trash(from)&&_live(to)&&len(to)>8) { fail("Unsafe asset quarantine recovery pair") }
+}
+
+// Files that take the place of others: of each two moves the first takes the old file to the trash and the second brings the new one.
+fn check_replacements(from, to, digest: [str]) -> ! {
+	let n = len(from)
+	if n==0||n>128||n%2!=0 { fail("Invalid replacement recovery operation count") }
+	let seen: {str: bool} = {}
+	for i in 0..n/2 {
+		for k in 2*i..2*i+2 {
+			check_move(from[k], to[k], true)?
+			if !is_digest(digest[k]) { fail("Invalid replacement recovery digest") }
+		}
+		let live = from[2*i]
+		let old = to[2*i]
+		let new = from[2*i+1]
+		if !_live(live)||live!=to[2*i+1]||!ends_with(old, "/asset")||!ends_with(new, "/asset")||ends_with(live, _META)||has(seen, live) { fail("Invalid replacement recovery chain") }
+		seen[live] = true
+		if has(seen, old) { fail("Invalid replacement recovery chain") }
+		seen[old] = true
+		if has(seen, new) { fail("Invalid replacement recovery chain") }
+		seen[new] = true
+	}
+}
+
+fn _within(path, folder: str) -> bool {
+	return len(path)>len(folder)&&path[len(folder)]=='/'&&starts_with(path, folder)
+}
+
+// Where a file is after moves that all happen at once. Their paths start within "content/".
+fn destination(path: str, from, to: [str]) -> str! {
+	var found = -1
+	if _live(path) {
+		let own = path[8..]
+		for i in 0..len(from) {
+			if own!=from[i]&&!_within(own, from[i]) { continue }
+			if found>=0||ends_with(from[i], _META) { fail("Ambiguous resource relocation") }
+			found = i
+		}
+		for i in 0..len(from) {
+			if own==to[i]||_within(own, to[i])||_within(to[i], own)||_within(from[i], own) { fail("Resource repair overlaps another relocation") }
+		}
+		if found>=0 { return "content/"+to[found]+own[len(from[found])..] }
+	} else if path=="content"&&len(from)>0 { fail("Resource repair overlaps another relocation") }
+	return path
+}
+
+// Where files are after moves one after another.
+fn followed(paths, from, to: [str], folder: [int]) -> [str] {
+	let at = paths[0..]
+	for i in 0..len(from) {
+		for k in 0..len(at) {
+			if at[k]==from[i]||folder[i]!=0&&_within(at[k], from[i]) { at[k] = to[i]+at[k][len(from[i])..] }
+		}
+	}
+	return at
+}
+
+fn _folder_in(path: str, all: {str: bool}) -> bool {
+	for i in 1..len(path) { if path[i]=='/'&&has(all, path[..i]) { return true } }
+	return false
+}
+
+fn _set(paths: [str]) -> {str: bool} {
+	let out: {str: bool} = {}
+	for p in paths { out[p] = true }
+	return out
+}
+
+// Is one of these different paths within another?
+fn nested(paths: [str]) -> bool {
+	let all = _set(paths)
+	for p in paths { if _folder_in(p, all) { return true } }
+	return false
+}
+
+// Is one of `a` the same as one of `b`, or within it, or the other way round?
+fn crossing(a, b: [str]) -> bool {
+	let these = _set(a)
+	let those = _set(b)
+	for p in a { if has(those, p)||_folder_in(p, those) { return true } }
+	for p in b { if _folder_in(p, these) { return true } }
+	return false
+}
+
+// One after another: what moves from where to where, with the digest of its content. A file that leaves a folder of the chain for the
+// trash, or comes from there, names the folder and its digests before and after.
+struct Chain {
+	from, to, digest, parent, before, after: [str]
+	folder: [int]
+}
+
+struct _States {
+	at: {str: int} // the place of a path in the lists
+	paths, names: [str]
+	number: {str: int} // of a state in `names`
+	first, now: [int]
+}
+
+fn _number(s: _States, state: str) -> int {
+	if !has(s.number, state) {
+		s.number[state] = len(s.names)
+		push(s.names, state)
+	}
+	return s.number[state]
+}
+
+fn _change(s: _States, path, before, after: str) -> ! {
+	let old = _number(s, before)
+	if !has(s.at, path) {
+		s.at[path] = len(s.paths)
+		push(s.paths, path)
+		push(s.first, old)
+		push(s.now, old)
+	}
+	let i = s.at[path]
+	if s.now[i]!=old { fail("Inconsistent coordinated relocation chain") }
+	s.now[i] = _number(s, after)
+}
+
+fn _advance(s: _States, c: Chain, i: int) -> ! {
+	let state = (c.folder[i]!=0 ? "d" : "f")+c.digest[i]
+	if c.parent[i]=="" {
+		_change(s, c.from[i], state, "")?
+		_change(s, c.to[i], "", state)?
+		return
+	}
+	_change(s, c.parent[i], "d"+c.before[i], "d"+c.after[i])?
+	if _live(c.from[i]) { _change(s, c.to[i], "", state)? } else { _change(s, c.from[i], state, "")? }
+}
+
+fn _is_model(path: str) -> bool {
+	let e = extension(path)
+	return e==".gltf"||e==".glb"
+}
+
+fn _check_nested(c: Chain, i: int, folders: {str: bool}) -> ! {
+	let out = _live(c.from[i])
+	let live = out ? c.from[i] : c.to[i]
+	let own = c.parent[i]
+	var good = c.folder[i]==0&&has(folders, own)&&_live(own)&&_within(live, own)&&_is_model(live)&&is_digest(c.before[i])&&is_digest(c.after[i])
+	// What leaves makes room for the next, which comes to the same place.
+	let other = out ? i+1 : i-1
+	if good { good = other>=0&&other<len(c.from)&&c.parent[other]==own&&(out ? c.to[other] : c.from[other])==live }
+	if !good { fail("Invalid nested version exchange") }
+	check_content(live[8..], false)?
+}
+
+// The paths of a chain in their order, then the names of states: nothing there, or "f" (a file) or "d" (a folder) with a digest.
+// `rows` gets for the time before the first move and after each one the number of the state of every path; `count` the number of paths.
+fn timeline(c: Chain, rows, count: [int]) -> [str]! {
+	let n = len(c.from)
+	if n>256 { fail("Invalid coordinated relocation count") }
+	let folders: {str: bool} = {}
+	for i in 0..n {
+		if c.folder[i]==0 { continue }
+		folders[c.from[i]] = true
+		folders[c.to[i]] = true
+	}
+	let s = _States { at: {}, paths: [], names: [], number: {}, first: [], now: [] }
+	for i in 0..n {
+		if c.from[i]==c.to[i]||!is_digest(c.digest[i])||!_live(c.from[i])&&!_live(c.to[i]) { fail("Invalid coordinated relocation") }
+		if c.parent[i]!="" { _check_nested(c, i, folders)? }
+		_advance(s, c, i)?
+	}
+	if nested(s.paths) { fail("Nested relocation endpoints require separate history navigation") }
+	let paths = s.paths[0..]
+	sort(paths)
+	let w = len(paths)
+	count[0] = w
+	let order = map(paths, p => s.at[p])
+	let seen: {str: bool} = {}
+	for k in 0..w { s.now[k] = s.first[k] }
+	for i in 0..n+1 {
+		if i>0 { _advance(s, c, i-1)? }
+		for k in 0..w { rows[i*w+k] = s.now[order[k]] }
+		let key = join(map(s.now, x => str(x)), " ")
+		if has(seen, key) { fail("Ambiguous coordinated relocation cycle") }
+		seen[key] = true
+	}
+	let out: [str] = []
+	for p in paths { push(out, p) }
+	for x in s.names { push(out, x) }
+	return out
+}
+
+test "the end of a chain" {
+	assert(followed(["content/a/x.png"], ["content/a", "content/b/x.png"], ["content/b", "content/y.png"], [1, 0])[0]=="content/y.png")
+	assert(nested(["content/a", "content/a-b", "content/a/c"])&&!nested(["content/a", "content/a-b"]))
+	assert(crossing(["content/a"], ["content/a/c"])&&crossing(["content/a/c"], ["content/a"])&&!crossing(["content/a"], ["content/ab"]))
+	assert(extension("a.b/.meta")==""&&extension("a.b/c.d.png")==".png")
+}

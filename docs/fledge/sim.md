@@ -109,6 +109,14 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Puzzles, solvers: packing, numbers, sokoban (A*), (breadth first) | 29.4, 11.4, 35.9, 312 us | 7.0, 8.1, 7.9, 62 us |
 | Puzzles, match-3: a move, a hint | 3.2, 7.2 us | 2.8, 6.0 us |
 | Puzzles, one move: pipes, blocks, tiles, numbers, packing | 0.24, 0.21, 0.13, 0.49, 1.63 us | 0.32, 0.31, 0.14, 0.59, 1.89 us |
+| Turns, begin (12 to 200), end, queue | 7.2, 0.60, 0.37 us | 1.9, 0.36, 0.34 us |
+| Card stack: deal, play, pass, shuffle, turn, view | 3.8, 1.86, 2.7, 4.3, 1.8, 1.8 us | 3.6, 0.72, 0.84, 0.95, 0.38, 0.73 us |
+| Factories, a step | 5.1 us | 1.6 us |
+| Rhythm: advance, press, begin, check | 0.83, 1.24, 0.49, 0.19 us | 0.54, 0.91, 0.57, 0.29 us |
+| Runs: generate, claim, finish, travel | 7.1, 4.4, 3.3, 3.6 us | 2.9, 0.53, 0.46, 0.51 us |
+| Card game: setup, step, actions, view | 10.9, 6.7, 3.2, 3.2 us | 8.3, 2.7, 2.0, 2.5 us |
+| Card game, a choice of the bot | 43 us | 6.9 us |
+| Card game: game of a view, value, faults, library file | 2.7, 0.09, 1.6, 6.7 us | 3.2, 0.25, 1.9, 15 us |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 

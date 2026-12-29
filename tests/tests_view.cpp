@@ -3558,7 +3558,7 @@ TEST(icons_resize_and_render) {
 
 TEST(icons_ico_icns_png_writers) {
     std::vector<branding::Image> imgs;
-    for (int s : branding::windowsIcoSizes()) imgs.push_back(branding::makeImage(s, s, {0.5f, 0.5f, 0.5f, 1}));
+    for (int s : {16, 20, 24, 32, 40, 48, 64, 256}) imgs.push_back(branding::makeImage(s, s, {0.5f, 0.5f, 0.5f, 1}));
     std::string ico = branding::encodeIco(imgs);
     auto u16 = [&](size_t o) { return unsigned(uint8_t(ico[o])) | unsigned(uint8_t(ico[o + 1])) << 8; };
     auto u32 = [&](size_t o) { return u16(o) | u16(o + 2) << 16; };
@@ -3600,7 +3600,7 @@ TEST(icons_generate_platform_sets) {
     branding::Generated g;
     branding::generateIOS(s, (dir / "game").string(), (dir / "ios" / "Assets.xcassets").string(), g);
     Json contents = Json::parseFile((dir / "ios" / "Assets.xcassets" / "AppIcon.appiconset" / "Contents.json").string());
-    CHECK(contents["images"].size() == branding::iosIconSet().size());
+    CHECK(contents["images"].size() == 18);
     for (auto& im : contents["images"].items()) CHECK(fs::exists(dir / "ios" / "Assets.xcassets" / "AppIcon.appiconset" / im.getStr("filename")));
     branding::Image i180;
     CHECK(branding::loadImageFile((dir / "ios" / "Assets.xcassets" / "AppIcon.appiconset" / "icon_180.png").string(), i180) && i180.width == 180 && !branding::hasAlpha(i180));
