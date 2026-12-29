@@ -715,6 +715,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__void) == FL_ALIGNOF(void *));
 typedef struct { float *ptr; int64_t len; } fl_arr_f32;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f32) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_f64
+#define FL_TYPE_fl_arr_f64
+typedef struct { double *ptr; int64_t len; } fl_arr_f64;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f64) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_i16
 #define FL_TYPE_fl_arr_i16
 typedef struct { int16_t *ptr; int64_t len; } fl_arr_i16;
@@ -825,6 +830,26 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FlatEvent) == FL_ALIGNOF(int64_t));
 typedef struct { PeerLine *ptr; int64_t len; } fl_arr_PeerLine;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PeerLine) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_str__int
+#define FL_TYPE_fl_fn_str__int
+typedef struct { int32_t (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__int;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__int) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_void__str
+#define FL_TYPE_fl_fn_void__str
+typedef struct { fl_str (*fn)(void *ctx); void *ctx; } fl_fn_void__str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__str) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_str__long
+#define FL_TYPE_fl_fn_str__long
+typedef struct { int64_t (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_int_str__str
+#define FL_TYPE_fl_fn_int_str__str
+typedef struct { fl_str (*fn)(void *ctx, int32_t, fl_str); void *ctx; } fl_fn_int_str__str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_str__str) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_AudioFile
 #define FL_TYPE_fl_arr_AudioFile
 typedef struct { AudioFile *ptr; int64_t len; } fl_arr_AudioFile;
@@ -854,11 +879,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PackedFile) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_ChangedFile
 typedef struct { ChangedFile *ptr; int64_t len; } fl_arr_ChangedFile;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ChangedFile) == FL_ALIGNOF(int64_t));
-#endif
-#ifndef FL_TYPE_fl_arr_f64
-#define FL_TYPE_fl_arr_f64
-typedef struct { double *ptr; int64_t len; } fl_arr_f64;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f64) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
@@ -913,6 +933,8 @@ int32_t nemi_editor_fdg_atlas_build(fl_arr_u8 texts, fl_arr_int spots, fl_arr_st
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_f32 nemi_editor_fdg_atlas_outline(fl_arr_u8 alpha, int32_t w, int32_t h, int32_t corners, double saving, int32_t units);
 double nemi_editor_fdg_atlas_area(fl_arr_f32 polygon);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_long nemi_editor_fdg_cave_ground(fl_arr_long ray, fl_arr_f64 corners);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_picture_resized(fl_arr_u8 px, int32_t w, int32_t h, int32_t to_w, int32_t to_h);
 Color nemi_editor_fdg_picture_edge(fl_arr_u8 px, int32_t w, int32_t h);
@@ -1101,6 +1123,14 @@ fl_arr_u8 nemi_editor_fdg_file_adpcm(fl_arr_i16 pcm, int32_t channels, int32_t r
 fl_arr_u8 nemi_editor_fdg_file_tga(fl_arr_u8 px, int32_t w, int32_t h, bool alpha);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_file_halved(fl_arr_u8 px, int32_t w, int32_t h);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_astc_encoder(fl_str said, fl_str home, fl_str path, bool windows);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_astc_file(fl_str encoder, fl_fn_str__int run, fl_arr_u8 rgba, int32_t w, int32_t h, int32_t block, fl_arr_int yes, fl_str quality, fl_str dir, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_bc_file(fl_str encoder, fl_fn_str__int run, fl_str source, fl_str extension, int32_t w, int32_t h, fl_str format, bool mipmaps, fl_str dir, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_build_files(fl_str game, fl_str target, fl_arr_str paths, fl_arr_str fixed, fl_arr_str about, fl_fn_str__int run, fl_fn_int__long size, fl_fn_void__str bytes, fl_fn_str__long open, fl_fn_void__ptr pixels, fl_fn_int_int__ptr room, fl_fn_void__str png, fl_fn_int_str__str put, fl_fn_str__void note, fl_fn_str__void tell, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_int nemi_editor_fdg_file_astc(fl_arr_u8 bytes);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */

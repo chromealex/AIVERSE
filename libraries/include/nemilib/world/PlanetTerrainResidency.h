@@ -1,9 +1,8 @@
 // Bounded graph-based residency on the canonical spatial::CubeSphere. No planar
 // rectangles or duplicate spatial index; neighbors cross face seams.
 #pragma once
+#include "engine/fledge/PlanetTiles.h"
 #include "engine/spatial/Surface.h"
-#include <algorithm>
-#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -30,6 +29,10 @@ struct PlanetTerrainCollisionConfig {
     static constexpr int maxRings=64;
     static constexpr size_t maxRegions=1024,maxVisits=262144,maxTiles=1024;
 };
+// The rows of a body for planet_tiles.fdg.
+inline fledge::PlanetRows planetRows(const game::Surface& surface,int body){
+    const auto& def=surface.bodies[size_t(body)];return {int64_t(def.rowBase)*surface.W,surface.W,def.faceSize};
+}
 inline int planetTerrainCell(const game::Surface& surface,int body,Vec3 position){
     if(!surface.tab||body<0||size_t(body)>=surface.bodies.size()||
        !game::Surface::onSphere(position)||surface.bodyAt(position)!=body)return -1;
@@ -52,46 +55,22 @@ inline std::optional<std::set<PlanetTerrainTileKey>> planPlanetTerrainTiles(
        !config.maxResidentTiles||config.maxResidentTiles>C::maxTiles)return {};
     const int n=surface.bodies[size_t(body)].faceSize;
     if(n<2||n>(config.streamed?C::maxStreamedFaceSize:C::maxFaceSize))return {};
-    std::set<PlanetTerrainTileKey> tiles;
-    if(!config.streamed){
-        if(!config.regions.empty())return {};
-        for(int f=0;f<6;++f)for(int x=0;x<n;x+=C::tileSize)for(int y=0;y<n;y+=C::tileSize)
-            tiles.insert({f,x,y});
-        if(tiles.size()>config.maxResidentTiles)return {};
+    const auto listed=[](const std::vector<int32_t>& rows)->std::optional<std::set<PlanetTerrainTileKey>>{
+        if(rows.empty())return {};
+        std::set<PlanetTerrainTileKey> tiles;
+        for(size_t i=0;i<rows.size();i+=3)tiles.insert(tiles.end(),{rows[i],rows[i+1],rows[i+2]});
         return tiles;
-    }
-    if(config.regions.empty()||config.regions.size()>C::maxRegions)return {};
-    // Largest remaining radius wins. Ordered priority guarantees a cell is
-    // finalized once even with overlapping regions of different sizes.
-    std::set<std::pair<int,int>> frontier;
-    std::map<int,int> remaining;
-    auto enqueue=[&](int cell,int rings){
-        auto [it,inserted]=remaining.emplace(cell,rings);
-        if(!inserted){
-            if(it->second>=rings)return;
-            frontier.erase({-it->second,cell});it->second=rings;
-        }
-        frontier.emplace(-rings,cell);
     };
+    if(!config.streamed)return config.regions.empty()?listed(fledge::allPieces(n,int32_t(config.maxResidentTiles))):std::nullopt;
+    if(config.regions.empty()||config.regions.size()>C::maxRegions)return {};
+    const auto rows=planetRows(surface,body);
+    std::vector<int32_t> cells,rings;
     for(const auto& region:config.regions){
         const int cell=planetTerrainCell(surface,body,region.position);
-        if(cell<0||region.cellRings<1||region.cellRings>C::maxRings)return {};
-        enqueue(cell,region.cellRings);
+        if(cell<0||region.cellRings<1||region.cellRings>C::maxRings||!planetTerrainTile(surface,body,cell))return {};
+        cells.push_back(int32_t(cell-rows.before));rings.push_back(region.cellRings);
     }
-    size_t visits=0;
-    while(!frontier.empty()){
-        if(++visits>C::maxVisits)return {};
-        const auto [negative,cell]=*frontier.begin();frontier.erase(frontier.begin());
-        const auto key=planetTerrainTile(surface,body,cell);
-        if(!key)return {};
-        tiles.insert(*key);
-        if(tiles.size()>config.maxResidentTiles)return {};
-        if(negative<0)for(int k=0;k<8;++k){
-            const int neighbor=surface.neighbor(cell,k);
-            if(neighbor>=0)enqueue(neighbor,-negative-1);
-        }
-        if(remaining.size()>C::maxVisits)return {};
-    }
-    return tiles;
+    const std::span<const int32_t> around(surface.tab->nb);
+    return listed(fledge::piecesNear(around.subspan(size_t(rows.before)*8,size_t(6)*size_t(n)*size_t(surface.W)*8),rows,int32_t(config.maxResidentTiles),cells,rings));
 }
 } // namespace nemi::lib::worldprocess
