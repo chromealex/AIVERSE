@@ -1,0 +1,156 @@
+// WorldProcessesPlanetForestPipeline.h::installPlanetForestPipeline.
+// GPU-TWIN and SIMD exempt for serial map placement. Root evaluation,
+// Surface projection and persistent owners remain shared.
+use data_fields
+use forest
+use game/digest
+use game/game
+use game/match_run as run
+use game/num
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools
+use game/process_bank_config as banks
+use game/process_forest_authority as auth
+use game/process_forest_config as config
+use game/process_frame as frames
+use game/process_roots as roots
+use game/surface
+use game/vec
+use game_data as data
+use nature_falls as nature
+use plant_soil as soil
+
+struct Places { g:game.Game, s:surface.Surface, entities:{str:pools.Entity} }
+struct Point { body_id:str, ground:vec.V3 }
+struct Runtime { authority:auth.Runtime, roots:roots.Runtime }
+
+// EvolvePlanetDeadwood.h::planetDeadwoodTopology. The terrain revision
+// does not enter the immutable recipe. The numeric mode enters via radius.
+fn topology(s:surface.Surface) -> u64 {
+	let h = digest.new_hasher()
+	digest.signed_narrow(h,s.w)
+	digest.signed_narrow(h,s.h)
+	digest.narrow(h,len(s.bodies))
+	for body in s.bodies {
+		digest.text(h,body.id)
+		digest.signed_narrow(h,body.face_size)
+		digest.number(h,body.radius)
+		digest.signed_narrow(h,body.row_base)
+	}
+	return unchecked(u64(digest.value_of(h)))
+}
+
+fn prepare(r:run.Run, map_:data.Node, placed:[pools.Entity]) -> Places! {
+	if r.g.state==none||!pairs.the(r.g.state).grid.hf||pairs.the(r.g.state).grid.surf==none {
+		fail("planetForest requires heightfield and exclusive rooted authority")
+	}
+	let s = pairs.the(pairs.the(r.g.state).grid.surf)
+	let authored = data.member(map_,"entities")
+	if (authored.kind!=data.LIST&&authored.kind!=data.NOTHING)||len(authored.items)!=len(placed) { fail("planetForest map identity") }
+	let entities:{str:pools.Entity} = {}
+	for i in 0..len(placed) {
+		let id = data.text_in(authored.items[i],"id","")
+		if id=="" { continue }
+		if has(entities,id) { fail("planetForest duplicate entity id") }
+		entities[id] = placed[i]
+	}
+	return Places { g:r.g,s,entities }
+}
+
+// Shared by planted roots and the PHYSIS cell mapping. Coordinates span
+// the closed face range, so vertices on the far edge are valid.
+fn point(p:Places, item:data.Node) -> Point! {
+	let s = p.s
+	if data.has_name(item,"at") {
+		if data.has_name(item,"entity") { fail("planetForest at and entity are exclusive") }
+		let at = data.member(item,"at")
+		let bi = surface.find_body(s,data.text_in(at,"body",""))
+		let face = data.member(at,"face")
+		let x = data.member(at,"x")
+		let y = data.member(at,"y")
+		if at.kind!=data.OBJECT||bi<0||!surface.has_surface(s.bodies[bi])||face.kind!=data.NUMBER||
+			x.kind!=data.NUMBER||y.kind!=data.NUMBER { fail("planetForest invalid surface placement") }
+		let f = data_fields.number(face,num.zero())?
+		if !num.is_whole(f)||f<num.zero()||f>num.of(5) { fail("planetForest invalid surface placement") }
+		let body = s.bodies[bi]
+		let u = data_fields.number(x,num.zero())?
+		let v = data_fields.number(y,num.zero())?
+		let n = num.of(body.face_size)
+		if u<num.zero()||v<num.zero()||u>n||v>n { fail("planetForest face coordinate out of range") }
+		let pos = surface.anchor(bi)+surface.face_point(s,bi,int(num.cut(f)),u,v,false)
+		return Point { body_id:body.id,ground:surface.project(s,pos,num.zero()) }
+	}
+	let e = get(p.entities,data.text_in(item,"entity",""),pools.nobody())
+	if !pools.alive(p.g.living,e) { fail("planetForest unresolved marker") }
+	if !pools.has(p.g.transform,e) { fail("planetForest marker transform") }
+	let pos = pools.get(p.g.transform,e).pos
+	if let f = frames.frame(s,pos) {
+		return Point { body_id:s.bodies[f.body].id,ground:surface.project(s,pos,num.zero()) }
+	}
+	fail("planetForest marker body")
+}
+
+fn _habit(item:data.Node) -> int! {
+	let name = data.text_in(item,"habit","tree")
+	if name=="tree" { return soil.TREE }
+	if name=="shrub" { return soil.SHRUB }
+	if name=="grass" { return soil.GRASS }
+	fail("planetForest plant habit")
+}
+
+fn _place(p:Places, item:data.Node, cfg:config.Config, policies:{int:forest.ForestSpecies},
+	plants:[nature.Rooted], bindings:[roots.Binding]) -> ! {
+	if item.kind!=data.OBJECT||len(plants)>=cfg.maximum { fail("planetForest plant budget") }
+	let pos = point(p,item)?
+	let species = banks._integer(item,"species",0,1,1000000)?
+	let key = banks._integer(item,"key",0,1,1000000000)?
+	if !has(policies,species)||key==0 { fail("planetForest plant identity") }
+	let policy = policies[species]
+	var plant = auth.fresh()
+	plant.id = soil.PlantId { species:policy.species,key:u64(key) }
+	plant.roots = auth.profile(_habit(item)?)?
+	plant.planted = roots._cm(surface.altitude(p.s,pos.ground))
+	plant.care.age = u64(banks._integer(item,"ageTicks",int(policy.ripe),0,1000000000)?)
+	plant.care.ripe = policy.ripe
+	plant.care.life = policy.life
+	plant.care.food = cfg.baseline
+	let binding = roots.Binding { id:plant.id,body_id:pos.body_id,planted:pos.ground }
+	if let support = roots.evaluate(p.s,plant,binding) {
+		if support.falls { fail("planetForest invalid initial roots") }
+		plant.hold = support
+		plant.hold_of = plant.id
+		plant.hold_kind = plant.roots.kind
+	} else { fail("planetForest invalid initial roots") }
+	push(plants,plant)
+	push(bindings,binding)
+}
+
+fn install(r:run.Run, p:Places, doc:data.Node, cfg:config.Config, existing:roots.Runtime?) -> Runtime! {
+	for id in [auth.ID,"terraweave.forest_ecology","terraweave.forest_deadwood"] {
+		if kept._find(r.parts,id)>=0 { fail("planetForest requires heightfield and exclusive rooted authority") }
+	}
+	if (kept._find(r.parts,roots.ID)>=0)!=(existing!=none)||(existing!=none&&pairs.the(existing).delivery==none) {
+		fail("planetForest root delivery mismatch")
+	}
+	let items = data.member(doc,"plants")
+	if items.kind!=data.LIST||len(items.items)>roots.MAX_BINDINGS { fail("planetForest plant budget") }
+	let policies:{int:forest.ForestSpecies} = {}
+	for policy in cfg.species { policies[int(policy.species)] = policy }
+	let plants:[nature.Rooted] = []
+	let bindings:[roots.Binding] = []
+	for item in items.items { _place(p,item,cfg,policies,plants,bindings)? }
+	// Validate the full binding set before publishing either resource.
+	let staged = roots.fresh()
+	if !roots.set_bindings(staged,nature.Land { revision:0,ground:0,plants },p.s,bindings) { fail("planetForest plant identity") }
+	let authority = auth.install(r,"planet-forest-"+str(topology(p.s)),plants)?
+	var bound = existing
+	if bound==none { bound = roots.install(r)? }
+	let owner = pairs.the(bound)
+	let delivery = pairs.the(owner.delivery)
+	delivery.bindings = staged.bindings
+	for body in p.s.bodies {
+		if !has(cfg.scales,body.id) { cfg.scales[body.id] = num.ratio(6,100) }
+	}
+	return Runtime { authority,roots:owner }
+}

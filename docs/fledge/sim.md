@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Planetary forest placement](../agent-handoffs/fledge-sim-process-forest-placement.md) | `game/process_forest_placement.fdg` | `WorldProcessesPlanetForestPipeline.h` from map identity through root binding |
 | [TerraWeave forest authority](../agent-handoffs/fledge-sim-process-forest-authority.md) | `game/process_forest_authority.fdg` and `nature_falls.Land` | `TerraWeaveEcsAuthority.h` v2 resource for planetary forests |
 | [Planetary sediment transport](../agent-handoffs/fledge-sim-process-sediment.md) | `game/process_sediment.fdg` and `shore.leaves` | `NereidPlanetSedimentTransport.h` |
 | [EVOLVE planetary regions](../agent-handoffs/fledge-sim-process-evolve-surface.md) | `game/process_evolve.fdg` and `game/process_frame.fdg` | `EvolveSurfaceRegions.h` and planetary placement in `WorldProcessesNativeModule.h` |

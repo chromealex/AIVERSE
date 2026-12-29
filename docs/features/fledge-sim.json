@@ -3,6 +3,9 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_forest_placement.fdg",
+    "tests/fledge/modules/process_forest_placement_test.fdg",
+    "docs/agent-handoffs/fledge-sim-process-forest-placement.md",
     "engine/fledge/game/process_forest_authority.fdg",
     "tests/fledge/modules/process_forest_authority_test.fdg",
     "docs/agent-handoffs/fledge-sim-process-forest-authority.md",
