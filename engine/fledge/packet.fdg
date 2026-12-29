@@ -1,0 +1,86 @@
+// Data that go to C++ and back as one list of numbers (engine/fledge/Packet.h): values one after another in an order that both sides know. A text
+// is its length and then eight letters in each number, a list is its length and then its items.
+use encoding
+use real
+
+struct Packet {
+	n: [long]
+	at: int // the next one to take
+}
+
+fn new_packet() -> Packet = Packet { n: [], at: 0 }
+
+fn opened(n: [long]) -> Packet = Packet { n: n, at: 0 }
+
+fn put(p: Packet, v: long) { push(p.n, v) }
+
+fn flag(p: Packet, v: bool) { push(p.n, v ? 1 : 0) }
+
+fn text(p: Packet, s: str) {
+	let size = len(s)
+	push(p.n, size)
+	var at = 0
+	while at<size {
+		var word: long = 0
+		for i in 0..min(8, size-at) { word = word|long(int(s[at+i]))<<8*i }
+		push(p.n, word)
+		at += 8
+	}
+}
+
+fn take(p: Packet) -> long {
+	let v = p.n[p.at]
+	p.at += 1
+	return v
+}
+
+fn number(p: Packet) -> int = int(take(p))
+
+fn truth(p: Packet) -> bool = take(p)!=0
+
+// All 64 bits of a mask.
+fn put_mask(p: Packet, v: u64) { push(p.n, unchecked(long(v))) }
+
+fn mask(p: Packet) -> u64 = unchecked(u64(take(p)))
+
+fn word(p: Packet) -> str {
+	let size = number(p)
+	let s: [u8] = array(size, 0)
+	for i in 0..size { s[i] = int(p.n[p.at+i/8]>>8*(i%8)&255) }
+	p.at += (size+7)/8
+	return str(s)
+}
+
+// Numbers of the simulation go with all their bits.
+interface Sent {
+	fn bits(a: Self) -> long
+	fn of_bits(a: Self, n: long) -> Self
+}
+
+impl Sent for real.Fix {
+	fn bits(a: real.Fix) -> long = a.raw
+	fn of_bits(a: real.Fix, n: long) -> real.Fix = real.Fix { raw: n }
+}
+
+impl Sent for real.Float {
+	fn bits(a: real.Float) -> long = unchecked(long(encoding.f64_bits(a.v)))
+	fn of_bits(a: real.Float, n: long) -> real.Float = real.Float { v: encoding.f64_from_bits(unchecked(u64(n))) }
+}
+
+fn real_out[T: Sent](p: Packet, v: T) { push(p.n, bits(v)) }
+
+fn real_in[T: Sent](p: Packet, one: T) -> T = of_bits(one, take(p))
+
+fn some[T: real.Real+Sent](a: T) -> long = bits(real.times(a, 2))
+
+test "there and back" {
+	let p = new_packet()
+	text(p, "nine and more")
+	put(p, -5)
+	flag(p, true)
+	text(p, "")
+	real_out(p, real.Float { v: -1.25 })
+	let q = opened(p.n)
+	assert word(q)=="nine and more"&&number(q)==-5&&truth(q)&&word(q)==""
+	assert real_in(q, real.Float { v: 0.0 }).v==-1.25&&q.at==len(p.n)
+}

@@ -151,14 +151,14 @@ fn flag(d: Doc, at: At, other: bool) -> bool {
 	return kind_of(d, at)==data.TRUTH ? d.text[d.rows[at.row].from]=='t' : other
 }
 
-const _TENS = 1000000.0
+const _TENS = 1e15
 
 // A number as strtod reads it; 0 for something else.
 fn number(d: Doc, at: At) -> f64 {
 	if kind_of(d, at)!=data.NUMBER { return 0.0 }
 	let x = d.rows[at.row]
 	let text = d.text
-	// Up to 15 digits and six of them after the point: both parts are exact, so one division rounds as it should.
+	// Up to 15 digits, and a power of ten: both are exact, so one division rounds as it should.
 	if x.to-x.from<=16 {
 		var digits: long = 0
 		var scale = 0.0
@@ -183,10 +183,10 @@ fn number(d: Doc, at: At) -> f64 {
 }
 
 test "numbers of a document" {
-	let text = data.bytes_of("[12, -0.05, 1e3, 0.1234567, 12345.678901, -0, \"7\", 12345678901234567890, 9.95]")
+	let text = data.bytes_of("[12, -0.05, 1e3, 0.1234567, 0.123456789012, 12345.678901, -0, \"7\", 12345678901234567890, 9.95]")
 	if let d = open(text) {
 		let list = list_of(d, At { row: 0 })
-		let right = [12.0, -0.05, 1000.0, 0.1234567, 12345.678901, 0.0, 0.0, 12345678901234567890.0, 9.95]
+		let right = [12.0, -0.05, 1000.0, 0.1234567, 0.123456789012, 12345.678901, 0.0, 0.0, 12345678901234567890.0, 9.95]
 		for i in 0..len(right) { assert number(d, list[i])==right[i] }
 	} else {
 		assert false

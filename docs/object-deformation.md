@@ -317,8 +317,8 @@ The pass processes simultaneous contacts sequentially with one witness per
 hit. On reaching the configured limit the body applies its exhaustion policy.
 No more mesh impulses are spent on it during this tick. Increase the tick rate
 for tight channels, fast rotation or nonlinear edits. The mode remains
-single-authority. The impulse kernel in `engine/physics/MeshImpact.inl` is
-shared by CPU and compute shaders. The Metal test compares all impulse
+single-authority. The impulse kernel is `bounce` in `engine/fledge/mesh_sweep.fdg`;
+`engine/compute/shaders/triangle_pairs.fdg` has the same for the GPU. The Metal test compares all impulse
 components within 0.0001. GPU-TWIN: exempt — chronological event dispatch,
 Box3D witness queries and native impulse application are sequential host work.
 
@@ -445,8 +445,8 @@ GPU-TWIN: exempt — selecting the per-body loop exit and calling native
 velocity setters are host control flow. Continue reuses the shared mesh sweep,
 native Box3D TOI queries and the existing recook path.
 
-`engine/physics/MeshSweep.inl` shares advancement between CPU and compute
-shaders. Each input has 12 float4 values (six starting vertices then six ending
+`meet` in `engine/fledge/mesh_sweep.fdg` advances the triangles on the CPU, its twin in
+`engine/compute/shaders/triangle_pairs.fdg` on the GPU. Each input has 12 float4 values (six starting vertices then six ending
 vertices, margin in the first w). Output w is the fraction, 1 for a miss.
 Compare fractions within 0.0001. GPU-TWIN: exempt — native tree queries,
 motion segment setup, filter checks and body updates coordinate Box3D state.

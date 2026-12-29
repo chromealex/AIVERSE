@@ -14,7 +14,7 @@ namespace {
                              "add \"progression\" (or \"auto\") to packaging.engineModules in game.json");
 }
 }
-void loadProgressionRules(Rules&,const Json& rules,EffectParser&){
+void loadProgressionRules(Rules&,const Json& rules){
     if(!rules["progression"].isNull())missingModule();
 }
 void setupProgression(Simulation&,GameCore& m,const Json&){   // nothing is set: progressionConfig() stays null
