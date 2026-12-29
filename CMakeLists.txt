@@ -5817,7 +5817,7 @@ if(NEMI_BUILD_TESTS)
     # The Metal texts from Fledge are read by clang, so that a mistake in them shows without a Mac.
     if(Python3_Interpreter_FOUND AND NOT WIN32)
         add_executable(nemi_fledge_metal_texts tests/render/fledge_metal_texts.cpp)
-        target_link_libraries(nemi_fledge_metal_texts PRIVATE nemi_shader_graph)
+        target_link_libraries(nemi_fledge_metal_texts PRIVATE nemi_shader_graph nemi_macro nemi_models)
         add_test(NAME fledge_metal_texts COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/fledge/metal_check.py --texts $<TARGET_FILE:nemi_fledge_metal_texts>)
         set_tests_properties(fledge_metal_texts PROPERTIES SKIP_RETURN_CODE 77 LABELS "Compute;Render" TIMEOUT 300)
     endif()
@@ -7486,9 +7486,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     find_package(Python3 QUIET COMPONENTS Interpreter)
     find_program(NEMI_GLSLANG_VALIDATOR NAMES glslangValidator)
     if(Python3_Interpreter_FOUND AND NEMI_GLSLANG_VALIDATOR)
-        add_test(NAME virtual_texture_feedback_shaders
-            COMMAND "${Python3_EXECUTABLE}"
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_feedback_shaders.py")
         add_test(NAME virtual_texture_sampling_glsl
             COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_sampling_shaders.py"
@@ -7501,9 +7498,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     if(APPLE AND Python3_Interpreter_FOUND)
         find_program(NEMI_XCRUN NAMES xcrun)
         if(NEMI_XCRUN)
-            add_test(NAME virtual_texture_feedback_msl
-                COMMAND "${Python3_EXECUTABLE}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_feedback_msl.py")
             add_test(NAME virtual_texture_sampling_msl
                 COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_sampling_shaders.py"

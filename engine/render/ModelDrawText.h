@@ -72,38 +72,6 @@ inline void place(std::string& fragment, bool metal, const Slots& slots) {
 // The block of a tile in the vertex shader of GLSL. The text of Metal has both shaders, so `place` has moved it there.
 inline void placeVertex(std::string& vertex) { moveUniform(vertex, false, kTileStandIn, kTileUniform); }
 
-// The graph of a surface that rays meet: `functions` is the text of MacroSurfaceRayGpu.h.
-inline void placeSurfaceRay(std::string& fragment, bool metal, const std::string& functions) {
-    const std::string v2 = metal ? "float2" : "vec2";
-    // $name is the variable of that name nearest before the place: the compiler may have put a number after it.
-    const auto fill = [&](const std::string& mark, std::string code) {
-        const auto at = fragment.find(mark);
-        if (at == std::string::npos) throw std::logic_error("the model shader has no place for the graph of a surface");
-        const auto word = [](const std::string& text, size_t from) {
-            size_t end = from;
-            while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_')) ++end;
-            return text.substr(from, end - from);
-        };
-        for (auto name = code.find('$'); name != std::string::npos; name = code.find('$', name)) {
-            const std::string wanted = word(code, name + 1);
-            const auto known = fragment.rfind(" " + wanted, at);
-            if (known == std::string::npos) throw std::logic_error("the model shader has no " + wanted);
-            code.replace(name, wanted.size() + 1, word(fragment, known + 1));
-        }
-        fragment.replace(at, mark.size(), code);
-    };
-    const auto first = fragment.find("/*surface_size*/");
-    if (first == std::string::npos) throw std::logic_error("the model shader has no place for the graph of a surface");
-    // Before the function that has the first place: its head is the last line that begins with a word and opens a brace.
-    auto head = first;
-    do head = fragment.rfind('\n', head - 1);
-    while (head != std::string::npos && (fragment[head + 1] == ' ' || fragment[head + 1] == '#' || fragment[head + 1] == '/' || fragment[head + 1] == '\n'));
-    fragment.insert(head + 1, functions + "\n");
-    fill("/*surface_size*/", "{" + v2 + " m=srMetric();$sr_size.x=m.x;$sr_size.y=m.y;$sr_size.z=srBound();}");
-    fill("/*surface_weight*/", "$sr_weight=srPresentationWeight($sr_fp,$sr_cosine);");
-    fill("/*surface_ray*/", "{SurfaceRayShaderResult r=srTrace($sr_q,$sr_d);$sr_hit=r.hit;$sr_normal=r.normal;}");
-}
-
 // How a node reads the virtual texture of the material: as model_fragment does for its own colour.
 inline std::string virtualSample(bool metal, bool levels) {
     const std::string how = metal ? "pages_how" : "u41", whole = metal ? "int2" : "ivec2";

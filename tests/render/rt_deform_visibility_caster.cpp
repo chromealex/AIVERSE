@@ -90,7 +90,7 @@ struct VisibilityDevice:FakeDevice {
         return computeGeometryReadable(h)&&(bufferTypes.at(h.id)==gfx::BufferType::Index||
                                           bufferTypes.at(h.id)==gfx::BufferType::Storage);
     }
-    bool bindComputeGeometryRead(int,gfx::BufferHandle h)override{
+    bool bindComputeGeometryRead(int,gfx::BufferHandle h,bool)override{
         if(!inCompute||refuseGeometryRead||!computeGeometryReadable(h))return false;
         ++geometryReads;return true;
     }
@@ -171,9 +171,6 @@ static void testVulkanPosePublication(){
     owner.releaseAll(dev);dev.destroyBuffer(m.vb);dev.destroyBuffer(m.ib);dev.destroyBuffer(custom);
     dev.destroyTexture(m.morphTex);dev.destroyTexture(m.baked.tex);
     NEMI_TEST_CHECK(dev.buffers.empty()&&dev.textures.empty());
-    const std::string_view glsl=rtDeformVisibilityKernelGlsl();
-    NEMI_TEST_CHECK(glsl.find("#define RTD_CHECKED_VISIBILITY 1")!=std::string_view::npos&&
-                       glsl.find("ji[q]>=u.e.y")<glsl.find("r0 += P[u.b.y + slot * 3u]"));
 }
 
 static void testCheckedViewDemand(){
@@ -1507,10 +1504,6 @@ int main(){
     NEMI_TEST_CHECK(deform.visibilityReleaseReady(dev));
     NEMI_TEST_CHECK(producer.shutdown());
     dev.endFrame();
-    const std::string_view shader=rtDeformVisibilityKernelMsl();
-    NEMI_TEST_CHECK(shader.find("#define RTD_CHECKED_VISIBILITY 1")!=std::string_view::npos&&
-        shader.find("ji[q]>=u.e.y")<shader.find("r0 += P[u.b.y + slot * 3u]"));
-    NEMI_TEST_CHECK(shader.find("!all(isfinite(p.xyz))")!=std::string_view::npos);
     deform.releaseAll(dev);dev.destroyCompute(expand);
     for(auto h:{m.vb,m.ib,override,tris,status,rigid.vb,rigid.ib,rd.vertexOverride})dev.destroyBuffer(h);
     dev.destroyTexture(m.morphTex);dev.destroyTexture(m.baked.tex);

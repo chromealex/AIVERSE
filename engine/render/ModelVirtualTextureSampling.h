@@ -5,7 +5,6 @@
 #pragma once
 #include "../gfx/Gfx.h"
 #include "engine/core/HashPrimitives.h"
-#include "../gfx/VirtualTextureSampling.h"
 #include "Model.h"
 #include <cmath>
 #include <bit>

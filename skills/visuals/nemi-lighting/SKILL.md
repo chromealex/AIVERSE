@@ -351,7 +351,7 @@ At the committed terrain owner barrier, provide the complete sorted authored fin
 
 For ground, forests or crowds drawn past Renderer3D (WebGL2 included) use `render::SunVirtualShadows`
 (`engine/render/SunVirtualShadows.h`): `begin`, `changed`, `render(drawStill, movers, drawMoving)` before the main pass, `bind` and
-`sunVirtualShadow(p, n, -1.0)` in it, `request` with its depth after it. Report every change of still casters, put
+`sun_own.light(own, p, n, -1.0, picture, table)` in its Fledge shader, `request` with its depth after it. Report every change of still casters, put
 whatever moves into `movers`, keep the choice of casters independent of the view direction, freeze wind in the page draws. Read
 [docs/virtual-sun-shadows.md](../../../docs/virtual-sun-shadows.md) first. Do not add nested shadow maps of your own
 where this one works, and do not bake.

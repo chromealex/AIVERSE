@@ -1,0 +1,37 @@
+// Plants that lie down where something walked (engine/render/GroundTread.h). TreadField::bend() is the CPU side: keep both the same.
+// shaders.py: functions
+
+// Three bytes as a number.
+fn tread_number(texel: vec4) -> float {
+	let b = floor(texel*255.0+0.5)
+	return b.x+b.y*256.0+b.z*65536.0
+}
+
+// How far a point moves, in the space of the model. The map has `side` cells along each side and a row after them that says where it is; a
+// plant leans by up to `flat` radians and the height of a body is up to `tall`. how: world height of the root, share of the lean, reach,
+// up axis: the last two and `uv` say where the root is. c0 to c2 are the columns of the model's matrix.
+fn tread_offset(map: texture2d, side: int, flat, tall: float, place: vec3, uv: vec2, c0, c1, c2: vec3, how: vec4) -> vec4 {
+	let low = vec2(tread_number(load(map, ivec2(0, side))), tread_number(load(map, ivec2(1, side))))-8388608.0
+	let cell = max(tread_number(load(map, ivec2(2, side)))/65536.0, 0.001)
+	let way = (fract(uv*8192.0)*2.0-1.0)*how.z
+	let a = select(c0, c1, how.w<0.5)
+	let b = select(c2, c1, how.w>1.5)
+	let at = (place.xz+a.xz*way.x+b.xz*way.y)/cell-0.5-low
+	let last = float(side)-1.0
+	if !(at.x>=0.0&&at.y>=0.0&&at.x<last&&at.y<last) { return vec4(0.0) }
+	let x = int(at.x)
+	let y = int(at.y)
+	let f = at-vec2(float(x), float(y))
+	let s = mix(
+		mix(load(map, ivec2(x, y)), load(map, ivec2(x+1, y)), f.x),
+		mix(load(map, ivec2(x, y+1)), load(map, ivec2(x+1, y+1)), f.x),
+		f.y)
+	let lean = (s.xy*255.0-128.0)/127.0
+	let n = length(lean)
+	if !(n>0.002) { return vec4(0.0) }
+	let turn = min(n, 1.0)*flat*how.y
+	let h = min(max(place.y-how.x, 0.0), s.z*tall)
+	let move = vec3(lean.x/n*sin(turn)*h, (cos(turn)-1.0)*h, lean.y/n*sin(turn)*h)
+	let least = 0.000000000001
+	return vec4(dot(move, c0)/max(dot(c0, c0), least), dot(move, c1)/max(dot(c1, c1), least), dot(move, c2)/max(dot(c2, c2), least), 0.0)
+}

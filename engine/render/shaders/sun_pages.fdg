@@ -9,7 +9,7 @@ const SPLIT = feature("split_pages")
 struct Pages {
 	right: vec4
 	up: vec4
-	sun: vec4
+	sun: vec4 // w: the first layer of the table that is meant
 	range: vec4 // of depths along the light, texels off the surface, 1: there are pages
 	source: vec4 // size of the screen, 1: depths go from 0 to 1, 1: what moves has its own pages
 	layout: vec4 // columns and rows of the picture, pages in it, 1: its first row is the lower one
@@ -46,7 +46,7 @@ fn is_inside(p: vec2, edge: float) -> bool { return p.x>=edge&&p.y>=edge&&p.x<12
 fn page_place(pages: Pages, page: ivec2, level: int, table: texture2d_array) -> int {
 	let l = level_of(pages, level)
 	if !is_inside(vec2(page)-l.xy, 0.0) { return -1 }
-	let entry = ivec4(floor(load(table, ivec2(page.x&127, page.y&127), level)*255.0+0.5))
+	let entry = ivec4(floor(load(table, ivec2(page.x&127, page.y&127), level+int(pages.sun.w))*255.0+0.5))
 	let place = entry.x+256*entry.y
 	if entry.w<128||entry.z!=0||place>=int(pages.layout.z) { return -1 }
 	return place
@@ -142,8 +142,9 @@ fn choose_level(pages: Pages, q: vec2, distance: float, footprint: float) -> int
 	return select(best, first, best<0)
 }
 
-// 1: the sun reaches the surface, -1: no pages for it. `footprint` is the size of a pixel across the light.
-fn visible(pages: Pages, place: vec3, n: vec3, distance: float, footprint: float, picture: texture2d, table: texture2d_array, split: bool, moving: texture2d, moving_table: texture2d_array) -> float {
+// 1: the sun reaches the surface, -1: no pages for it. `footprint` is the size of a pixel across the light, `tries`: so many levels may
+// answer, for a page may not be there.
+fn visible(pages: Pages, place: vec3, n: vec3, distance: float, footprint: float, tries: int, picture: texture2d, table: texture2d_array, split: bool, moving: texture2d, moving_table: texture2d_array) -> float {
 	let long = length(n)
 	let range = pages.range.y-pages.range.x
 	if pages.range.w<0.5||!are_finite(vec4(place, footprint))||!is_finite(long)||!(long>0.0000001&&range>0.0) { return -1.0 }
@@ -154,7 +155,7 @@ fn visible(pages: Pages, place: vec3, n: vec3, distance: float, footprint: float
 	if level<0 { return -1.0 }
 	let slope = surface_slope(pages, normal)
 	let back = 1.0-clamp(dot(normal, pages.sun.xyz), 0.0, 1.0)
-	for i in level..min(level+3, 8) { // the next two if a page is not there
+	for i in level..min(level+tries, 8) {
 		let texel = level_of(pages, i).w
 		let p = as_light(pages, place+normal*(texel*pages.range.z*(0.35+back)))
 		let lit = filtered(pages, p.xy, (pages.range.y-p.z)/range-0.25*texel/range, slope, i, picture, table, split, moving, moving_table)
@@ -187,6 +188,6 @@ fn pixel_size(pages: Pages, frame: scene.Frame, place: vec3) -> float {
 // The shadow from pages, or `other` where there are none.
 fn page_light(pages: Pages, frame: scene.Frame, place: vec3, n: vec3, other: float, picture: texture2d, table: texture2d_array, split: bool, moving: texture2d, moving_table: texture2d_array) -> float {
 	if frame.quality.y<0.5||pages.range.w<0.5 { return other }
-	let lit = visible(pages, place, n, length(place-frame.eye.xyz), pixel_size(pages, frame, place), picture, table, split, moving, moving_table)
+	let lit = visible(pages, place, n, length(place-frame.eye.xyz), pixel_size(pages, frame, place), 3, picture, table, split, moving, moving_table)
 	return select(other, lit, lit>=0.0)
 }

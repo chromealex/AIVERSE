@@ -116,7 +116,7 @@ completed yet.
 queue. It allocates a fixed-size Texture2DArray physical atlas and
 RGBA8 page table, invalidates old mappings before LRU reuse, and
 publishes uploaded pages only after successful transfer. The
-`VirtualTextureSampling.h` GLSL/MSL helpers expect pre-guttered
+functions of `engine/render/shaders/virtual_pages.fdg` expect pre-guttered
 physical pages. This is not a sparse image API, feedback pass or
 background disk worker; these remain separate work.
 
@@ -548,7 +548,7 @@ need separate native builds and visual/readback validation.
 - `engine/gfx/VirtualTextureFeedback.h` — bounded RGBA8 page feedback codec
 - `engine/gfx/VirtualTextureFeedbackRuntime.h` — optional async readback-to-prefetch coordinator
 - `engine/gfx/VirtualTextureFeedbackPass.h` — owned RGBA8 offscreen feedback pass
-- `engine/gfx/VirtualTextureSampling.h` — GLSL/MSL virtual page lookup
+- `engine/render/shaders/virtual_pages.fdg` — the page of a place and its colour
 - `engine/render/TextureAsset.h` — DDS/KTX2 GPU uploads
 - `engine/render/Ktx2Libktx.h` — opt-in native Khronos libktx ETC1S/UASTC LDR adapter
 - `engine/render/ExrOpenExr.h` — opt-in OpenEXR 3 compressed HDR reader
@@ -562,11 +562,9 @@ handoff commit with exact SHAs, actual test results and next steps.
 
 ## Native Renderer3D material feedback (new RHI program)
 
-The public C++ implementation now includes
-`engine/gfx/VirtualTextureFeedbackProgram.h` and
-`engine/render/VirtualTextureModelFeedback.h`.
-The former generates complete engine-RHI GLSL/MSL shader stages
-and creates an RGBA8 position/UV pipeline with the real U0
+The shaders are `engine/render/shaders/page_requests.fdg` (Fledge), the C++ is
+`engine/render/VirtualTextureModelFeedback.h`: `VirtualTextureRequestProgram`
+creates an RGBA8 position/UV pipeline with the real U0
 (std140/Metal buffer 1) binding contract. The latter owns
 eight rigid `ModelVertex` pipeline variants: alpha mask
 on/off, LOD fade on/off, and single/double-sided culling.
@@ -1489,7 +1487,7 @@ per-axis address-mode arguments.
 TerraWeave's single- and multi-domain archive mapping inherits these
 from the active typed `VirtualTextureArchiveVersion`. The rigid model
 feedback U0 now has an appended 16-byte `addressModes` vector
-(total `sizeof(VirtualTextureFeedbackUniforms)==192`). Deformed model
+(total `sizeof(VirtualTextureRequestUniforms)==192`). Deformed model
 feedback U6 appends the same vector (total 112 bytes). Its GLSL/MSL
 shader implementations use those modes when calculating page feedback
 IDs. Unsupported border modes fail closed instead of indexing a
@@ -4482,6 +4480,8 @@ source compatibility had not been independently proven for the
 **new positive-gutter** form of `gfx::kVirtualTextureGLSL`.
 
 **New source-level toolchain acceptance (NOT GPU pixels):**
+(Since 6.0.0 the functions are in `engine/render/shaders/virtual_pages.fdg`, and this check compiles
+the texts of `page_requests.fdg` and `page_probe.fdg`, which use them.)
 `tests/render/check_virtual_texture_sampling_shaders.py` reads the
 production `engine/gfx/VirtualTextureSampling.h` and extracts exactly
 the two `R"AVT(... )AVT"` canonical shader strings. It fails if a

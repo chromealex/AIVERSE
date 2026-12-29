@@ -36,8 +36,11 @@ A line `// shaders.py: goes on`: after discard() a pixel goes on, for the pixels
 which mip level they read, how rough a surface with fine normals is.
 A line `// shaders.py: medium 1 2` reads the textures of these slots in mediump in the fragment shader of GLSL ES, which phones do faster.
 A line `// shaders.py: place 29 = 25 if CONDITION` gives the texture of slot 29 the slot 25 under a condition.
-A file with the line `// shaders.py: hole NAME` uses the function NAME of a file *_hole.fdg, and its text has only /*NAME*/ in that
-function: the engine fills it in at run time (render::graph::fill).
+A file with the line `// shaders.py: hole NAME` uses the function NAME of a file *_hole.fdg or of one that it uses, and its text has only
+/*NAME*/ in that function: the engine fills it in at run time (render::graph::fill). `hole NAME: OTHER` also keeps the function OTHER for it.
+A line `// shaders.py: precise NAME ...` keeps Metal from changing the order of calculations, and gives the functions NAME, which return the
+quotient of their two parameters, its exact division. `// shaders.py: apart NAME ...`: in Metal these stay functions, so that a long
+shader does not take minutes to compile.
 A file with the line `// shaders.py: functions` has no entry points. Its header has the text of its functions, kGlsl and kMetal, for
 the shaders that the engine writes at run time (texture_graph::gpu::metalSource and materializedGlsl put it in). Such a file can be in
 both directories; its header is always in nemi::render.
@@ -50,7 +53,7 @@ nemi::compute::name::pairForces(exact), a compute::Kernel (engine/compute/shader
 the feature `exact`: numbers of nemi::Fixed instead of floats. A file that begins with `// shaders.py: exact` has that variant
 only. A line `// shaders.py: NAME = ENTRY: a b` adds the kernel NAME, the entry point compiled with the features a and b.
 Storage buffers are bound from 0 in the order of the parameters,
-the one uniform block at 8. Images to write and textures count apart, each from 0; in Metal the textures follow the images, that is
+the one uniform block at 8. Such a file can also be in engine/render/shaders, beside what it uses. Images to write and textures count apart, each from 0; in Metal the textures follow the images, that is
 Kernel::textureSlot. A kernel has no sampler objects in Metal, so the name of a sampler says what it is: linear_clamp, nearest_clamp,
 linear_repeat or nearest_repeat. Vulkan and OpenGL ES take the one of the texture.
 """
@@ -368,7 +371,7 @@ def numbered(text):
         names, seen = {}, {}
         if re.match(r"(?!layout|struct|uniform)\w+ \w+\([^\n]*\{\n", part):
             for name in re.findall(r"(?<=[ (])(?:highp )?\w+ ([A-Za-z]\w*)(?=[,)\[;]| = )", part.replace("return ", "return;")):
-                if name.startswith("sg_"): # the engine uses these
+                if name.startswith(("sg_", "rl_")): # the engine uses these
                     names[name] = name
                 base = name.rstrip("_0123456789")
                 if name not in names:
@@ -467,7 +470,9 @@ def medium(text):
 
 def holes(text, source, names):
     """Without the lines in the functions `names`: the engine puts its own there. They use the parameters by name."""
-    for name in names:
+    if not any(f" {name}(" in text for name, _ in names):
+        return text # a program that does without them
+    for name, kept in names:
         wanted = re.sub(r": *\w+", "", re.search(rf"^fn {name}\((.*?)\) ->", source, re.M)[1]).split(", ")
         found = re.search(rf"^([^\n]*\b{name}\(([^\n]*)\) \{{\n)(.*?)^\}}\n", text, re.M | re.S)
         if not found:
@@ -475,8 +480,29 @@ def holes(text, source, names):
         there = re.findall(r"(\w+)(?=,|$)", found[2])
         if there not in (wanted, [w for w in wanted if not w.endswith("_sampler")]):
             sys.exit(f"{name}: the compiler changed the names {wanted} to {there}")
-        text = text.replace(found[0], f"{found[1]}    /*{name}*/\n}}\n")
+        text = text.replace(found[0], f"{found[1]}    /*{name}*/{' // ' + kept if kept else ''}\n}}\n")
     return text
+
+
+def apart(metal, source):
+    """The functions of `// shaders.py: apart NAME ...` stay functions in Metal."""
+    for names in re.findall(r"^// shaders\.py: apart (.+)$", source, re.M):
+        for name in names.split():
+            metal = re.sub(rf"^inline __attribute__\(\(always_inline\)\) (?=\w+ {name}\()", "static __attribute__((noinline)) ", metal, flags=re.M)
+    return metal
+
+
+def precise(metal, source):
+    """Metal may change the order of a calculation and take a rough quotient or root, unless the file has `// shaders.py: precise NAME ...`."""
+    for names in re.findall(r"^// shaders\.py: precise (.+)$", source, re.M):
+        for name in names.split():
+            found = re.search(rf"^[^\n]* {name}\((\w+) (\w+), float (\w+)\) \{{\n *return \(?(\w+) / (\w+)\)?;\n\}}\n", metal, re.M)
+            if found:
+                metal = metal.replace(found[0], re.sub(rf"\(?{found[4]} / {found[5]}\)?", f"metal::precise::divide({found[4]}, {found[1]}({found[5]}))", found[0]))
+            elif re.search(rf"\b{name}\(", metal):
+                sys.exit(f"{name}: not the quotient of its parameters")
+        metal = "#pragma clang fp reassociate(off) contract(off)\n#define sqrt(x) metal::precise::sqrt(x)\n\n" + metal
+    return metal
 
 
 def inlines(source, features):
@@ -779,6 +805,8 @@ def partial(text, source, file):
         text = re.sub(r"^fragment .*?^\}\n", lambda m: f"#if {when}\n{m[0]}#endif\n", text, flags=re.M | re.S)
     for slot, size in re.findall(r"^// shaders\.py: size U(\d+) = (\w+)$", source, re.M):
         text = re.sub(rf"^(layout\(std140\) uniform U{slot} \{{ \w+ \w+\[)\d+(?=\]; \}};)", rf"\g<1>{size}", text, flags=re.M)
+        for block in re.findall(rf"constant (\w+)& \w+ \[\[buffer\({int(slot) + 1}\)\]\]|uniform U{slot} \{{ (\w+) \w+; \}};", text):
+            text = re.sub(rf"^(struct {''.join(block)} \{{\n *\w+ \w+\[)\d+(?=\];\n\}};)", rf"\g<1>{size}", text, flags=re.M)
     for slot, size, when, other in re.findall(r"^// shaders\.py: size U(\d+) = (\d+) if (.+) else (\d+)$", source, re.M):
         text = re.sub(rf"^(layout\(std140\) uniform U{slot} \{{ \w+ \w+\[)\d+(\]; \}};)", rf"#if {when}\n\g<1>{size}\g<2>\n#else\n\g<1>{other}\g<2>\n#endif", text, flags=re.M)
     for slot, other, when in re.findall(r"^// shaders\.py: place (\d+) = (\d+) if (.+)$", source, re.M):
@@ -791,9 +819,9 @@ def partial(text, source, file):
 def program(compiler, file, wanted, features, switches, merged):
     """The three texts of one program. merged: what the variants share is there once."""
     source = file.read_text(encoding="utf-8")
-    names = re.findall(r"^// shaders\.py: hole (\w+)$", source, re.M)
+    names = re.findall(r"^// shaders\.py: hole (\w+)(?:: (.+))?$", source, re.M)
     low = re.search(r"^// precision: medium$", source, re.M)
-    holed = "".join(f.read_text(encoding="utf-8") for f in file.parent.glob("*_hole.fdg")) if names else ""
+    holed = "".join(f.read_text(encoding="utf-8") for f in [*file.parent.glob("*_hole.fdg"), *used_files(file, {})]) if names else ""
 
     def texts(target, more):
         options = ["--feature", ",".join(features + more)] if features + more else []
@@ -808,7 +836,8 @@ def program(compiler, file, wanted, features, switches, merged):
                 text = inlined(counted(text, file), inlines(source, features))
                 text = comparing(text, slots) if "hardware_shadow" in here and "sun_map" in used(tidy(text)) else text
                 text = going_on(text, source)
-                found[which] = numbered(lean(tidy(text)) if slots_of(source, []).fixed else used(tidy(text)))
+                text = holes(tidy(text), holed, names) if names else tidy(text)
+                found[which] = numbered(lean(text) if slots_of(source, []).fixed else used(text))
     variants = []
     for hdr in ([], ["hdr"]):
         hdr = hdr + [name for name, _, metal in switches if metal]
@@ -820,6 +849,7 @@ def program(compiler, file, wanted, features, switches, merged):
         for name in re.findall(r"^// shaders\.py: bytes (\w+)$", source, re.M):
             metal = re.sub(rf"\bfloat4 (?={name} \[\[attribute)", "uchar4 ", metal).replace(f"= in_.{name};", f"= float4(in_.{name});")
         vertex, fragment, metal = (going_on(text, source) for text in (vertex, fragment, metal))
+        metal = precise(apart(metal, source), source)
         if slots.fixed:
             vertex, fragment, metal = (lean(tidy(text)) for text in (vertex, fragment, metal))
         vertex, fragment, metal = (inlined(counted(text, file), inlines(source, features)) for text in (vertex, fragment, metal))
@@ -896,19 +926,23 @@ def functions(compiler, file):
     """A header with the functions of a file. A shader that calls each of them twice keeps the compiler from writing them into their callers."""
     source = file.read_text(encoding="utf-8")
     make = {"float": "{}.x", "int": "int({}.x)", "u32": "u32({}.x)", "bool": "{}.x>0.5", "vec2": "{}.xy", "vec3": "{}.xyz", "vec4": "{}"}
+    pictures = sorted({name for inside in re.findall(r"^fn \w+\((.*?)\) ->", source, re.M) for name, kind in parameters(inside) if kind == "texture2d"})
     wide = {"float": "vec4({})", "int": "vec4(float({}))", "u32": "vec4(float({}))", "vec2": "vec4({}, 0.0, 0.0)", "vec3": "vec4({}, 0.0)", "vec4": "{}"}
     found = [(name, parameters(inside), result) for name, inside, result in re.findall(r"^fn (\w+)\((.*?)\) -> (\w+)", source, re.M)]
-    lines = "".join(f"\tsum += {wide[result].format(f'{name}({chr(44).join(make[kind].format(at) for _, kind in inside)})')}\n"
+    structs = re.findall(r"^struct (\w+)", source, re.M)
+    wide |= {name: "vec4({}." + re.search(rf"^struct {name} \{{\n\t(\w+): \w+", source, re.M)[1] + ", 0.0)" for name in structs}
+    lines = "".join(f"\tsum += {wide[result].format(f'{name}({chr(44).join(make[kind].format(at) if kind in make else of for of, kind in inside)})')}\n"
                     for name, inside, result in found for at in ("first", "second"))
     source += ("\nstruct AllOut {\n\t@builtin(position) at: vec4\n\t@location(0) first: vec4\n\t@location(1) second: vec4\n}\n"
                "\n@vertex\nfn all_vertex(@location(0) first: vec4, @location(1) second: vec4) -> AllOut {\n"
                "\treturn AllOut { at: first, first: first, second: second }\n}\n"
-               "\n@fragment\nfn all_fragment(all: AllOut) -> vec4 {\n"
+               f"\n@fragment\nfn all_fragment(all: AllOut{''.join(f', {name}: texture2d' for name in pictures)}) -> vec4 {{\n"
                f"\tlet first = all.first\n\tlet second = all.second\n\tvar sum = vec4(0.0)\n{lines}\treturn sum\n}}\n")
     with tempfile.TemporaryDirectory() as folder:
         whole = Path(folder) / file.name
         whole.write_text(source, encoding="utf-8")
-        texts = glsl(compiled(compiler, whole, "webgl2"), Slots())[1], msl(compiled(compiler, whole, "msl"), Slots())
+        slots = Slots()
+        texts = glsl(compiled(compiler, whole, "webgl2"), slots)[1], msl(compiled(compiler, whole, "msl"), slots)
     names = [name for name, _, _ in found]
     result = []
     for text in texts:
@@ -921,9 +955,10 @@ def functions(compiler, file):
             if [re.findall(r"(\w+?)_?(?:_\d+)?(?=,|$)", given) for other, given in ((m[1], m[2]) for m in there) if other == name] != [wanted]:
                 sys.exit(f"{name}: the compiler changed this function")
         extra = {m[1] for m in there} - {*names, "main"}
-        if extra or re.search(r"^struct (?!all_|AllOut)", text, re.M):
+        used_structs = re.findall(r"^struct (?!all_|AllOut)\w+ \{\n.*?^\};\n", text, re.M | re.S)
+        if extra or len(used_structs) != len(structs):
             sys.exit(f"{file.name}: the compiler added {extra or 'a struct'}")
-        result.append("\n".join(m[0] for m in there if m[1] in names))
+        result.append("\n".join([*used_structs, *(m[0] for m in there if m[1] in names)]))
     plain, metal = (literal("\n" + text) for text in result)
     return f"""// Made by tools/fledge/shaders.py from {file.name}. Do not edit.
 #pragma once
@@ -998,6 +1033,11 @@ def kernel(compiler, file, entry, features):
     if "[[sampler(" in body:
         sys.exit(f"{entry}: the name of a sampler does not say what it is")
     text = f"#include <metal_stdlib>\nusing namespace metal;\n{head}kernel void cs_main({body}"
+    source = file.read_text(encoding="utf-8")
+    names = re.findall(r"^// shaders\.py: hole (\w+)(?:: (.+))?$", source, re.M)
+    if names:
+        holed = "".join(used_files(file, {}).values())
+        text, glsl_text = holes(text, holed, names), holes(glsl_text, holed, names)
     rest = [str(len(slots) - 1)]
     if draws or group != "local_size_x = 64":
         rest += [size[1], size[2], str(len(images)), str(len(textures))]
@@ -1085,7 +1125,7 @@ def main():
         sys.exit("no Fledge compiler: put `fledge` on PATH or set FLEDGE (https://github.com/chromealex/fledge)")
     files, there = {}, {}
     with ThreadPoolExecutor() as pool:
-        for source, entry, make in ((RENDER, "fragment", header), (COMPUTE, "fragment", header), (RENDER, "functions", functions), (COMPUTE, "functions", functions), (COMPUTE, "compute", kernels)):
+        for source, entry, make in ((RENDER, "fragment", header), (COMPUTE, "fragment", header), (RENDER, "functions", functions), (COMPUTE, "functions", functions), (RENDER, "compute", kernels), (COMPUTE, "compute", kernels)):
             for path in (source / "generated").glob("*.h"):
                 there[path] = path.read_text(encoding="utf-8")
             for file in sorted(source.glob("*.fdg")):

@@ -262,9 +262,10 @@ public:
     void setComputeBuffer(int,BufferHandle) override;
     bool supportsComputeGeometryRead() const override;
     bool computeGeometryReadable(BufferHandle) const override;
+    bool computeGeometryPresent(BufferHandle) const;
     bool computeVertexStreamReadable(BufferHandle) const override;
     bool computeIndexStreamReadable(BufferHandle) const override;
-    bool bindComputeGeometryRead(int,BufferHandle) override;
+    bool bindComputeGeometryRead(int,BufferHandle,bool current=false) override;
     void setComputeTexture(int,TextureHandle) override;
     bool bindComputeStorageTexture(int,TextureHandle) override;
     void setComputeUniforms(const void*,size_t) override;
@@ -748,7 +749,7 @@ private:
     std::array<TextureHandle,4> computeStorage_{};
     std::array<TextureHandle,12> computeSampled_{};
     std::array<BufferHandle,32> computeBuffers_{};
-    std::array<bool,32> computeGeometryReads_{};
+    std::array<uint8_t,32> computeGeometryReads_{}; // 1: immutable geometry, 2: its current version
     bool computeStateValid_ = false;
     std::vector<uint8_t> computeUniforms_;
 };

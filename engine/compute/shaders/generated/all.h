@@ -20,6 +20,7 @@
 #include "engine/compute/shaders/generated/debris.h"
 #include "engine/compute/shaders/generated/delaunay_fan.h"
 #include "engine/compute/shaders/generated/dents.h"
+#include "engine/compute/shaders/generated/depth_copy.h"
 #include "engine/compute/shaders/generated/depth_levels.h"
 #include "engine/compute/shaders/generated/depth_pyramid.h"
 #include "engine/compute/shaders/generated/emitter.h"
@@ -57,6 +58,7 @@
 #include "engine/compute/shaders/generated/luma_denoise.h"
 #include "engine/compute/shaders/generated/luma_direct.h"
 #include "engine/compute/shaders/generated/luma_rays.h"
+#include "engine/compute/shaders/generated/macro_screen.h"
 #include "engine/compute/shaders/generated/map_distance.h"
 #include "engine/compute/shaders/generated/map_noise.h"
 #include "engine/compute/shaders/generated/mesh_distance.h"
@@ -95,6 +97,8 @@
 #include "engine/compute/shaders/generated/ray_casters.h"
 #include "engine/compute/shaders/generated/resonance.h"
 #include "engine/compute/shaders/generated/ripples.h"
+#include "engine/compute/shaders/generated/rt_deform.h"
+#include "engine/compute/shaders/generated/rt_denoise.h"
 #include "engine/compute/shaders/generated/scene_draws.h"
 #include "engine/compute/shaders/generated/scene_occlusion.h"
 #include "engine/compute/shaders/generated/sculpt.h"
@@ -205,6 +209,7 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"debris settle", debris::settle()},
         {"delaunay_fan fans", delaunay_fan::fans()},
         {"dents pushPoints", dents::pushPoints()},
+        {"depth_copy depthCopy", depth_copy::depthCopy()},
         {"depth_levels farthest", depth_levels::farthest()},
         {"depth_levels nearestAndFarthest", depth_levels::nearestAndFarthest()},
         {"depth_pyramid build", depth_pyramid::build()},
@@ -335,6 +340,11 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"luma_rays distancesReliefStatus", luma_rays::distancesReliefStatus()},
         {"luma_rays distancesTerrain", luma_rays::distancesTerrain()},
         {"luma_rays distancesTerrainStatus", luma_rays::distancesTerrainStatus()},
+        {"macro_screen evaluate", macro_screen::evaluate()},
+        {"macro_screen resolve", macro_screen::resolve()},
+        {"macro_screen capture", macro_screen::capture()},
+        {"macro_screen compose", macro_screen::compose()},
+        {"macro_screen feather", macro_screen::feather()},
         {"map_distance begin", map_distance::begin()},
         {"map_distance relax", map_distance::relax()},
         {"map_noise noise", map_noise::noise()},
@@ -499,6 +509,11 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"resonance levels", resonance::levels(exact)},
         {"ripples seen", ripples::seen()},
         {"ripples nearest", ripples::nearest()},
+        {"rt_deform bend", rt_deform::bend()},
+        {"rt_deform bendChecked", rt_deform::bendChecked()},
+        {"rt_denoise overFrames", rt_denoise::overFrames()},
+        {"rt_denoise overNeighbours", rt_denoise::overNeighbours()},
+        {"rt_denoise enlarge", rt_denoise::enlarge()},
         {"scene_draws choose", scene_draws::choose()},
         {"scene_draws seen", scene_draws::seen()},
         {"scene_draws runs", scene_draws::runs()},

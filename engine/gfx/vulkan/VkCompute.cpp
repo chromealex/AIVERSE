@@ -177,7 +177,7 @@ bool VulkanDevice::beginCompute(ComputeHandle handle) {
     computeStorage_.fill({});
     computeSampled_.fill({});
     computeBuffers_.fill({});
-    computeGeometryReads_.fill(false);
+    computeGeometryReads_.fill(0);
     computeUniforms_.clear();
     computeAccel_={};
     error_.clear();
@@ -202,7 +202,7 @@ void VulkanDevice::setComputeBuffer(int slot,BufferHandle buffer) {
         return;
     }
     computeBuffers_[size_t(slot)]=buffer;
-    computeGeometryReads_[size_t(slot)]=false;
+    computeGeometryReads_[size_t(slot)]=0;
 }
 
 bool VulkanDevice::supportsComputeGeometryRead() const{
@@ -214,7 +214,11 @@ bool VulkanDevice::supportsComputeGeometryRead() const{
 }
 bool VulkanDevice::computeGeometryReadable(BufferHandle h) const{
     const auto* b=buffers_.get(h.id);
-    return supportsComputeGeometryRead()&&b&&!b->host&&b->size&&
+    return b&&!b->host&&computeGeometryPresent(h);
+}
+bool VulkanDevice::computeGeometryPresent(BufferHandle h) const{
+    const auto* b=buffers_.get(h.id);
+    return supportsComputeGeometryRead()&&b&&b->size&&
            b->size<=gpuProps_.limits.maxStorageBufferRange&&!b->versions.empty()&&
            (b->type==BufferType::Vertex||b->type==BufferType::Index||b->type==BufferType::Storage);
 }
@@ -228,13 +232,13 @@ bool VulkanDevice::computeIndexStreamReadable(BufferHandle h) const{
     const auto* b=buffers_.get(h.id);
     return b&&(b->type==BufferType::Index||b->type==BufferType::Storage)&&computeGeometryReadable(h);
 }
-bool VulkanDevice::bindComputeGeometryRead(int slot,BufferHandle h){
+bool VulkanDevice::bindComputeGeometryRead(int slot,BufferHandle h,bool current){
     const auto* compute=computes_.get(activeComputeId_);
     if(!compute||slot<0||uint32_t(slot)>=compute->bufferBindings||
-       (compute->storageUniforms&&slot==8)||!computeGeometryReadable(h)){
+       (compute->storageUniforms&&slot==8)||!(current?computeGeometryPresent(h):computeGeometryReadable(h))){
         computeStateValid_=false;error_="Vulkan: invalid immutable geometry read binding";return false;
     }
-    computeBuffers_[size_t(slot)]=h;computeGeometryReads_[size_t(slot)]=true;
+    computeBuffers_[size_t(slot)]=h;computeGeometryReads_[size_t(slot)]=current?2:1;
     return true;
 }
 
@@ -403,8 +407,8 @@ bool VulkanDevice::dispatchInternal(uint32_t x,uint32_t y,BufferHandle indirect,
         const auto h=computeBuffers_[slot];
         if(!h.valid())continue;
         VBuffer* b=buffers_.get(h.id);
-        const bool geometryRead=computeGeometryReads_[slot];
-        if (!b || !(geometryRead?computeGeometryReadable(h):writableComputeType(*compute,b->type)) ||
+        const auto geometryRead=computeGeometryReads_[slot];
+        if (!b || !(geometryRead==2?computeGeometryPresent(h):geometryRead?computeGeometryReadable(h):writableComputeType(*compute,b->type)) ||
             !(bufferUsage(b->type)&VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)||!b->size||
             b->size>gpuProps_.limits.maxStorageBufferRange) {
             error_="Vulkan: invalid storage buffer before compute submission";
@@ -536,7 +540,7 @@ void VulkanDevice::endCompute() {
     computeStorage_.fill({});
     computeSampled_.fill({});
     computeBuffers_.fill({});
-    computeGeometryReads_.fill(false);
+    computeGeometryReads_.fill(0);
     computeUniforms_.clear();
 }
 

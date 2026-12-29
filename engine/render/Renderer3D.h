@@ -352,7 +352,7 @@ public:
     // 64 / 128-tap stable disk (4 fetches each); the blocker search stays. Set by touch-device hosts.
     void setMobileShadowFilter(bool on) { sunShadow_.mobileShadowFilter_ = on; }
     // GL hosts that set gfx::Device::setGlslPrelude("#define NEMI_HW_SHADOW ...") before init:
-    // the lit shaders read the shadow map through a compare sampler (Shaders.h). Call before init.
+    // the lit shaders read the shadow map through a compare sampler (sun_shadow.fdg). Call before init.
     void setHardwareShadowCompare(bool on) { sunShadow_.hwShadowCompare_ = on; }
     bool hardwareShadowCompare() const { return sunShadow_.hwShadowCompare_; }
     // The sun shadow map for the lit shaders' slot (a compare view with hardwareShadowCompare).
@@ -968,7 +968,7 @@ public:
     // reflections on water. On by default with High shadows; NEMI_TRACE=off|on overrides.
     void setTraceEnabled(bool on) { sceneCapture_.traceWanted_ = on; }
     void setModelReflectionsEnabled(bool on) { modelReflections_ = on; }
-    // Ray of those screen-space reflections (water and glossy models, Shaders.h NEMI_*_SSR): length
+    // Ray of those screen-space reflections (water and glossy models, screen_rays.fdg): length
     // and thickness behind a surface in world units, screen steps 4..64. While the frame's PRISMA
     // settings hold a "screenSpaceReflections" effect, its maxDistance/thickness/steps win (one
     // recipe for both paths). Invalid values are ignored.

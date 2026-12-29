@@ -678,7 +678,7 @@ public:
         auto it = buffers_.find(h.id);
         return it != buffers_.end() && (it->second.type == BufferType::Index || it->second.type == BufferType::Storage);
     }
-    bool bindComputeGeometryRead(int slot, BufferHandle h) override {
+    bool bindComputeGeometryRead(int slot, BufferHandle h, bool) override {
         setComputeBuffer(slot, h);
         return computeValid_;
     }

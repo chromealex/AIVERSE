@@ -84,8 +84,4 @@ inline bool makeSurfaceRayTriangleResolvePlan(std::span<const TemporalReceiverSo
     }
     return false;
 }
-inline void appendSurfaceRayTriangleResolveFields(std::vector<std::string>& names){
-    for(const auto* name:{"triFirstN0","triFirstN1","triFirstN2","triOrigin","triU","triV","triN","triMetric",
-            "triCorners0","triCorners1","triSecondN0","triSecondN1","triSecondN2"})names.emplace_back(name);
-}
 } // namespace nemi::render::macro
