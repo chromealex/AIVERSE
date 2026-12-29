@@ -71,6 +71,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Where vertices are under wind, joints and faces, for shadows and light without the graphics card | `moved_vertices.fdg` | the code in `ModelCpuPosePrimitive.h`, `ModelCanonicalVertexMotion.h`, `ModelCheckedPackedWindRig.h`, `SunShadowWindPose.h`, `SunShadowImpostorSource.h`, `LumaRigidModelCasterSource.h`, `GiModelGeometry.h` |
 | Which pictures of a model are made smaller for a device; what of a model is under the mouse | `texture_budget.fdg`, `picked_model.fdg` | the code in `ModelTextureBudget.h`, `ModelSurfacePicking.h` |
 | Scenes of many still models: groups of them, one simple model for each group, what is far enough for it, how many triangles a frame may have | `scene_groups.fdg` | the code in `GeometryScene.cpp` |
+| Sprites of 2D games: corners, order, groups for one call of the card, sides that cast shadows | `sprite_rows.fdg` | the code in `SpriteBatch.cpp` |
+| Tables that a ray reads where it hits: pictures, materials and things, and what of them the card gets again | `ray_tables.fdg`, a state with a memory of its own | the code in `RtMaterials.h`, `RtMaterials.cpp` |
 | What a model needs before it is drawn: the order of its nodes, boxes, names of clips, tables for the graphics card | `model_rows.fdg` | the code in `Model.cpp`, `ModelMerge.cpp` |
 | How far the nearest triangle of a scene is, for software shadows of corners: a tree that moves with its triangles, packed for the card | `distance_tree.fdg` | the code in `engine/render/LumaWeaveHybridSdfBvh.h`, `LumaWeaveHybridSdfBvhController.h`, `LumaWeaveHybridSdfBvhCompose.h` |
 | Points of lit surfaces in a table of cells for the card; what an answer of the ray tracing of the card proves | `surface_table.fdg`, `card_hits.fdg` | `LumaWeaveDdgiSpatial{Index,Materials}.h`, `LumaWeaveHybridNativeEvidence.h` |
@@ -604,6 +606,21 @@ Slower, to be made faster before 6.0.0, µs, GCC / Clang:
 
 `GPU-TWIN`: wind, joints and plants under feet are the shaders' own calculation; the C++ side is asked only where the CPU needs the places.
 `GPU-TWIN: exempt` for the rest: choices of a few microseconds a frame, or work once for a model.
+
+## Sprites and the tables of rays
+
+Compared with the C++ before (Clang and GCC): equal bit for bit. Digests: tests/fledge/{sprite_rows,ray_tables}.cpp. The memory of the tables
+stayed the same over 200 000 frames.
+
+Slower, to be made faster before 6.0.0, µs, GCC / Clang:
+
+| | before | now |
+|---|---|---|
+| corners of a sprite | 0.140 / 0.118 | 0.259 / 0.247 |
+| a frame of 2000 sprites with shadows, GCC | 512 | 532 |
+| tables of 5000 things that stand still | 804 / 440 | 924 / 724 |
+| tables of 5000 things that all move | 839 / 448 | 898 / 754 |
+| tables of things that come and go, Clang | 1114 | 1226 |
 
 ## Groups of triangles and boxes
 

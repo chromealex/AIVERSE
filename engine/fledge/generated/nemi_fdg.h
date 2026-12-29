@@ -146,6 +146,8 @@ typedef uint8_t Checked;
 enum { Checked_Parts = 0, Checked_Card = 1, Checked_White = 2 };
 typedef uint8_t FaceBox;
 enum { FaceBox_Good = 0, FaceBox_NotFinite = 1, FaceBox_TooFar = 2 };
+typedef uint8_t RayDo;
+enum { RayDo_UPDATE = 0, RayDo_RESERVE = 1, RayDo_ROW = 2, RayDo_PICTURES = 3, RayDo_MATERIALS = 4, RayDo_THINGS = 5, RayDo_RANGES = 6, RayDo_COPY_MATERIALS = 7, RayDo_COPY_THINGS = 8 };
 typedef uint8_t FollowFault;
 enum { FollowFault_None = 0, FollowFault_NoGeneration = 1, FollowFault_Shape = 2, FollowFault_Scale = 3, FollowFault_NoNodes = 4, FollowFault_Source = 5, FollowFault_Twice = 6, FollowFault_Circle = 7, FollowFault_Parent = 8, FollowFault_Family = 9, FollowFault_Bends = 10, FollowFault_NotFinite = 11, FollowFault_NoSize = 12, FollowFault_Other = 13 };
 typedef uint8_t Mouth;
@@ -8662,6 +8664,102 @@ FL_STATIC_ASSERT(FL_ALIGNOF(UprightNode) == 4);
 FL_STATIC_ASSERT(offsetof(UprightNode, place) == 0);
 FL_STATIC_ASSERT(offsetof(UprightNode, turn) == 12);
 FL_STATIC_ASSERT(offsetof(UprightNode, size) == 28);
+typedef struct SpriteSheet { int32_t width; int32_t height; int32_t cols; int32_t rows; } SpriteSheet; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SpriteSheet) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(SpriteSheet) == 4);
+FL_STATIC_ASSERT(offsetof(SpriteSheet, width) == 0);
+FL_STATIC_ASSERT(offsetof(SpriteSheet, height) == 4);
+FL_STATIC_ASSERT(offsetof(SpriteSheet, cols) == 8);
+FL_STATIC_ASSERT(offsetof(SpriteSheet, rows) == 12);
+typedef struct SpriteCut { int32_t count; float a; float b; float c; float d; float e; float f; } SpriteCut; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SpriteCut) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(SpriteCut) == 4);
+FL_STATIC_ASSERT(offsetof(SpriteCut, count) == 0);
+FL_STATIC_ASSERT(offsetof(SpriteCut, a) == 4);
+FL_STATIC_ASSERT(offsetof(SpriteCut, b) == 8);
+FL_STATIC_ASSERT(offsetof(SpriteCut, c) == 12);
+FL_STATIC_ASSERT(offsetof(SpriteCut, d) == 16);
+FL_STATIC_ASSERT(offsetof(SpriteCut, e) == 20);
+FL_STATIC_ASSERT(offsetof(SpriteCut, f) == 24);
+typedef struct SpritePiece { int32_t x; int32_t y; int32_t w; int32_t h; int32_t left; int32_t top; int32_t page_w; int32_t page_h; bool turned; } SpritePiece; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SpritePiece) == 36);
+FL_STATIC_ASSERT(FL_ALIGNOF(SpritePiece) == 4);
+FL_STATIC_ASSERT(offsetof(SpritePiece, x) == 0);
+FL_STATIC_ASSERT(offsetof(SpritePiece, y) == 4);
+FL_STATIC_ASSERT(offsetof(SpritePiece, w) == 8);
+FL_STATIC_ASSERT(offsetof(SpritePiece, h) == 12);
+FL_STATIC_ASSERT(offsetof(SpritePiece, left) == 16);
+FL_STATIC_ASSERT(offsetof(SpritePiece, top) == 20);
+FL_STATIC_ASSERT(offsetof(SpritePiece, page_w) == 24);
+FL_STATIC_ASSERT(offsetof(SpritePiece, page_h) == 28);
+FL_STATIC_ASSERT(offsetof(SpritePiece, turned) == 32);
+typedef struct SpriteCorner { vec3 pos; vec2 uv; uint32_t color; uint32_t team; float x; float y; float z; float w; } SpriteCorner; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SpriteCorner) == 44);
+FL_STATIC_ASSERT(FL_ALIGNOF(SpriteCorner) == 4);
+FL_STATIC_ASSERT(offsetof(SpriteCorner, pos) == 0);
+FL_STATIC_ASSERT(offsetof(SpriteCorner, uv) == 12);
+FL_STATIC_ASSERT(offsetof(SpriteCorner, color) == 20);
+FL_STATIC_ASSERT(offsetof(SpriteCorner, team) == 24);
+FL_STATIC_ASSERT(offsetof(SpriteCorner, x) == 28);
+FL_STATIC_ASSERT(offsetof(SpriteCorner, y) == 32);
+FL_STATIC_ASSERT(offsetof(SpriteCorner, z) == 36);
+FL_STATIC_ASSERT(offsetof(SpriteCorner, w) == 40);
+typedef struct SpriteQuad { uint32_t tex; int32_t layer; float key; uint32_t seq; uint32_t flags; SpriteCorner a; SpriteCorner b; SpriteCorner c; SpriteCorner d; } SpriteQuad; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SpriteQuad) == 196);
+FL_STATIC_ASSERT(FL_ALIGNOF(SpriteQuad) == 4);
+FL_STATIC_ASSERT(offsetof(SpriteQuad, tex) == 0);
+FL_STATIC_ASSERT(offsetof(SpriteQuad, layer) == 4);
+FL_STATIC_ASSERT(offsetof(SpriteQuad, key) == 8);
+FL_STATIC_ASSERT(offsetof(SpriteQuad, seq) == 12);
+FL_STATIC_ASSERT(offsetof(SpriteQuad, flags) == 16);
+FL_STATIC_ASSERT(offsetof(SpriteQuad, a) == 20);
+FL_STATIC_ASSERT(offsetof(SpriteQuad, b) == 64);
+FL_STATIC_ASSERT(offsetof(SpriteQuad, c) == 108);
+FL_STATIC_ASSERT(offsetof(SpriteQuad, d) == 152);
+typedef struct SpriteCaster { uint32_t tex; SpriteCorner a; SpriteCorner b; SpriteCorner c; SpriteCorner d; } SpriteCaster; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(SpriteCaster) == 180);
+FL_STATIC_ASSERT(FL_ALIGNOF(SpriteCaster) == 4);
+FL_STATIC_ASSERT(offsetof(SpriteCaster, tex) == 0);
+FL_STATIC_ASSERT(offsetof(SpriteCaster, a) == 4);
+FL_STATIC_ASSERT(offsetof(SpriteCaster, b) == 48);
+FL_STATIC_ASSERT(offsetof(SpriteCaster, c) == 92);
+FL_STATIC_ASSERT(offsetof(SpriteCaster, d) == 136);
+typedef struct RayThing { vec4 normal0; vec4 normal1; vec4 normal2; vec4 tint; uint64_t vertices; uint64_t sides; uint32_t material; uint32_t mask; uint32_t first; uint32_t count; uint32_t base; uint32_t stride; uint32_t flags; uint32_t r0; } RayThing; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(RayThing) == 112);
+FL_STATIC_ASSERT(FL_ALIGNOF(RayThing) == 8);
+FL_STATIC_ASSERT(offsetof(RayThing, normal0) == 0);
+FL_STATIC_ASSERT(offsetof(RayThing, normal1) == 16);
+FL_STATIC_ASSERT(offsetof(RayThing, normal2) == 32);
+FL_STATIC_ASSERT(offsetof(RayThing, tint) == 48);
+FL_STATIC_ASSERT(offsetof(RayThing, vertices) == 64);
+FL_STATIC_ASSERT(offsetof(RayThing, sides) == 72);
+FL_STATIC_ASSERT(offsetof(RayThing, material) == 80);
+FL_STATIC_ASSERT(offsetof(RayThing, mask) == 84);
+FL_STATIC_ASSERT(offsetof(RayThing, first) == 88);
+FL_STATIC_ASSERT(offsetof(RayThing, count) == 92);
+FL_STATIC_ASSERT(offsetof(RayThing, base) == 96);
+FL_STATIC_ASSERT(offsetof(RayThing, stride) == 100);
+FL_STATIC_ASSERT(offsetof(RayThing, flags) == 104);
+FL_STATIC_ASSERT(offsetof(RayThing, r0) == 108);
+typedef struct RayDrawn { uint64_t id; uint64_t owner; uint64_t vertices; uint64_t sides; mat4 world; vec4 tint; int32_t index; int32_t source; uint32_t first; uint32_t count; uint32_t base; uint32_t stride; uint32_t row; uint32_t flags; uint32_t r0; uint32_t r1; } RayDrawn; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(RayDrawn) == 152);
+FL_STATIC_ASSERT(FL_ALIGNOF(RayDrawn) == 8);
+FL_STATIC_ASSERT(offsetof(RayDrawn, id) == 0);
+FL_STATIC_ASSERT(offsetof(RayDrawn, owner) == 8);
+FL_STATIC_ASSERT(offsetof(RayDrawn, vertices) == 16);
+FL_STATIC_ASSERT(offsetof(RayDrawn, sides) == 24);
+FL_STATIC_ASSERT(offsetof(RayDrawn, world) == 32);
+FL_STATIC_ASSERT(offsetof(RayDrawn, tint) == 96);
+FL_STATIC_ASSERT(offsetof(RayDrawn, index) == 112);
+FL_STATIC_ASSERT(offsetof(RayDrawn, source) == 116);
+FL_STATIC_ASSERT(offsetof(RayDrawn, first) == 120);
+FL_STATIC_ASSERT(offsetof(RayDrawn, count) == 124);
+FL_STATIC_ASSERT(offsetof(RayDrawn, base) == 128);
+FL_STATIC_ASSERT(offsetof(RayDrawn, stride) == 132);
+FL_STATIC_ASSERT(offsetof(RayDrawn, row) == 136);
+FL_STATIC_ASSERT(offsetof(RayDrawn, flags) == 140);
+FL_STATIC_ASSERT(offsetof(RayDrawn, r0) == 144);
+FL_STATIC_ASSERT(offsetof(RayDrawn, r1) == 148);
 typedef struct heat_Traits { float capacity; float liquid_capacity; float melts; float latent; float boils; float vapour; float conducts; float liquid_conducts; int32_t stiff; int32_t colour; int32_t liquid_colour; } heat_Traits; /* fields: in the order of the Fledge struct (@c) */
 FL_STATIC_ASSERT(sizeof(heat_Traits) == 44);
 FL_STATIC_ASSERT(FL_ALIGNOF(heat_Traits) == 4);
@@ -17031,6 +17129,26 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TextureUse) == FL_ALIGNOF(int64_t));
 typedef struct { SceneBox *ptr; int64_t len; } fl_arr_SceneBox;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SceneBox) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_SpriteQuad
+#define FL_TYPE_fl_arr_SpriteQuad
+typedef struct { SpriteQuad *ptr; int64_t len; } fl_arr_SpriteQuad;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SpriteQuad) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SpriteCorner
+#define FL_TYPE_fl_arr_SpriteCorner
+typedef struct { SpriteCorner *ptr; int64_t len; } fl_arr_SpriteCorner;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SpriteCorner) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_SpriteCaster
+#define FL_TYPE_fl_arr_SpriteCaster
+typedef struct { SpriteCaster *ptr; int64_t len; } fl_arr_SpriteCaster;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_SpriteCaster) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_RayDo_long_long_long_ptr_ptr__long
+#define FL_TYPE_fl_fn_RayDo_long_long_long_ptr_ptr__long
+typedef struct { int64_t (*fn)(void *ctx, RayDo, int64_t, int64_t, int64_t, void *, void *); void *ctx; } fl_fn_RayDo_long_long_long_ptr_ptr__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_RayDo_long_long_long_ptr_ptr__long) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_heat_Traits
 #define FL_TYPE_fl_arr_heat_Traits
 typedef struct { heat_Traits *ptr; int64_t len; } fl_arr_heat_Traits;
@@ -21605,6 +21723,16 @@ void nemi_fdg_model_solid(fl_arr_SolidCorner corners, fl_arr_DraftVertex a1);
 UprightNode nemi_fdg_model_upright_node(mat4 m);
 void nemi_fdg_model_channels(fl_arr_u8 rgba, int32_t at, int32_t many, fl_arr_u8 a3);
 void nemi_fdg_model_face_pixels(fl_arr_f32 moves, fl_arr_f32 a1);
+int32_t nemi_fdg_sprite_frame(SpriteSheet s, vec4 uv);
+SpriteCut nemi_fdg_sprite_shape(SpriteSheet s, int32_t at, SpritePiece r, fl_arr_f32 mesh, vec4 uv, fl_arr_vec2 a5);
+void nemi_fdg_sprite_order(fl_arr_SpriteQuad quads, fl_arr_int order, fl_arr_SpriteCorner corners);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u32 nemi_fdg_sprite_runs(fl_arr_SpriteQuad quads, fl_arr_int order, int64_t mask);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u32 nemi_fdg_sprite_casters(fl_arr_SpriteCaster casters, fl_arr_SpriteCorner corners);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_RayDo_long_long_long_ptr_ptr__long nemi_fdg_ray_tables(void *facts);
+RayThing nemi_fdg_ray_row(RayDrawn o, int64_t material, int64_t flags);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_heat_names(void);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

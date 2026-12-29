@@ -2815,13 +2815,13 @@ if(NEMI_VULKAN)
         set_tests_properties(rt_shader_compile PROPERTIES LABELS "Render")
         # Bindless texture tables (RT materials): descriptor indexing on the real driver, skip without one.
         add_executable(nemi_vulkan_texture_table_test tests/render/vulkan_texture_table.cpp engine/render/RtMaterials.cpp)
-        target_link_libraries(nemi_vulkan_texture_table_test PRIVATE nemi_gfx_vulkan nemi_materials)
+        target_link_libraries(nemi_vulkan_texture_table_test PRIVATE nemi_gfx_vulkan nemi_materials nemi_fledge)
         add_test(NAME vulkan_texture_table COMMAND nemi_vulkan_texture_table_test)
         set_tests_properties(vulkan_texture_table PROPERTIES LABELS "Render;RT")
         # RT material/instance tables (CPU) and surface G-buffer / RT hit shader compile (vendored glslang).
         add_executable(nemi_rt_material_tables_test tests/render/rt_material_tables.cpp engine/render/RtMaterials.cpp)
         target_include_directories(nemi_rt_material_tables_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-        target_link_libraries(nemi_rt_material_tables_test PRIVATE nemi_materials)
+        target_link_libraries(nemi_rt_material_tables_test PRIVATE nemi_materials nemi_fledge)
         add_test(NAME rt_material_tables COMMAND nemi_rt_material_tables_test)
         add_executable(nemi_rt_gbuffer_shader_compile_test tests/render/rt_gbuffer_shader_compile.cpp)
         target_link_libraries(nemi_rt_gbuffer_shader_compile_test PRIVATE nemi_gfx_vulkan nemi_glslang)
@@ -4144,7 +4144,7 @@ nemi_game_module(NEMI_GAME_WITH_MAPGEN "Include the map generator (map \"generat
     engine/game/gen/GenContent.cpp engine/game/gen/GenCity.cpp engine/game/gen/GenPlanet.cpp engine/game/gen/GenWorld.cpp engine/game/gen/MapGen.cpp)
 add_library(nemi_render2d STATIC engine/render/SpriteBatch.cpp engine/render/TextureCache.cpp)
 target_include_directories(nemi_render2d PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
-target_link_libraries(nemi_render2d PUBLIC nemi_pack)   # protected build: wipe plaintext pixels after upload
+target_link_libraries(nemi_render2d PUBLIC nemi_pack nemi_fledge)   # protected build: wipe plaintext pixels after upload
 target_sources(nemi_game_view PRIVATE engine/view/game/GameSpriteShadow.cpp)
 # sprite types (rules types with a "sprite" block) and tile maps (map "tiles")
 nemi_game_module(NEMI_GAME_WITH_2D_VIEW "Include the 2D view (sprite types, map \"tiles\")"

@@ -106,6 +106,8 @@ use relief_pixels
 use relief_rays
 use rig_settings
 use scene_groups
+use ray_tables
+use sprite_rows
 use screen_box
 use screen_needs
 use screen_tiles
@@ -4262,3 +4264,24 @@ fn _heat_field(c: heat.Config, laws: [heat.Law], matter: [u8], energy, air: [int
 @export(nemi_fdg_model_channels) fn model_channels(rgba: [u8], at, many: int, out: [u8]) { model_rows.channels(rgba, at, many, out) }
 
 @export(nemi_fdg_model_face_pixels) fn model_face_pixels(moves, out: [f32]) { model_rows.face_pixels(moves, out) }
+
+@export(nemi_fdg_sprite_frame) fn sprite_frame(s: sprite_rows.SpriteSheet, uv: vec4) -> int = sprite_rows.frame(s, uv)
+
+@export(nemi_fdg_sprite_shape) fn sprite_shape(s: sprite_rows.SpriteSheet, at: int, r: sprite_rows.SpritePiece, mesh: [f32], uv: vec4, out: [vec2]) -> sprite_rows.SpriteCut {
+	return sprite_rows.shape(s, at, r, mesh, uv, out)
+}
+
+@export(nemi_fdg_sprite_order) fn sprite_order(quads: [sprite_rows.SpriteQuad], order: [int], corners: [sprite_rows.SpriteCorner]) {
+	sprite_rows.order(quads, order, corners)
+}
+
+@export(nemi_fdg_sprite_runs) fn sprite_runs(quads: [sprite_rows.SpriteQuad], order: [int], mask: u32) -> [u32] = sprite_rows.runs(quads, order, mask)
+
+@export(nemi_fdg_sprite_casters) fn sprite_casters(casters: [sprite_rows.SpriteCaster], corners: [sprite_rows.SpriteCorner]) -> [u32] {
+	return sprite_rows.casters(casters, corners)
+}
+
+// The tables that a ray of the card reads where it hits (ray_tables.fdg), to be made and called in a memory of their own.
+@export(nemi_fdg_ray_tables) fn ray_tables_of(facts: ptr) -> fn(ray_tables.RayDo, long, long, long, ptr, ptr) -> long = ray_tables.open(facts)
+
+@export(nemi_fdg_ray_row) fn ray_row(o: ray_tables.RayDrawn, material, flags: long) -> ray_tables.RayThing = ray_tables.row(o, material, flags)
