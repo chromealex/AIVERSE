@@ -655,5 +655,11 @@ entity removal, unsigned action IDs and restoration.
 
 ## Waypoint analysis
 
-Port the prediction and reflection stages of decisionAnalysis through the
-shared forecast and turn owners. Compare persistent state with native C++.
+With `decisionAnalysis` enabled, `game/waypoint_analysis.fdg` uses
+`mind_turns` and `forecast` to predict the next move and summarize observed
+outcomes. A timed-out move contributes no reward. The project verifies the
+lane, actor, idle state and accepted move before reporting observations.
+
+Run `python3 tools/fledge/module_tests.py waypoint_analysis` for five
+native registry checksums, save and resume, observation freshness and the
+per-action success estimate.
