@@ -214,15 +214,15 @@ static inline uint8_t f_send_gi_pages(S_gi_pages_WordRows * v0, S_gpu_Gpu * v1, 
 static inline S_gi_pages_GiPatch f_patch_rows_gi_pages_WordRows_(S_gi_pages_WordRows * v0, uint8_t v1, tn_arr * v2);
 static inline S_gi_card_GiSent f_send_rows_gi_pages_WordRows__gi_pages_WordRows_(S_gpu_Gpu * v0, S_gi_card_GiHeld v1, uint8_t v2, S_gi_pages_WordRows * v3, S_gi_pages_WordRows * v4);
 static inline S_gi_card__Part f__send_gi_pages_WordRows_(S_gpu_Gpu * v0, int32_t v1, S_gi_pages_WordRows * v2, uint8_t v3);
-typedef struct { int64_t none; } c_mesh_reduce_859;
-static inline uint8_t l_mesh_reduce_92(c_mesh_reduce_859 *c, S_gi_bounce_GiLamp v3, S_gi_bounce_GiLamp v4) {
+typedef struct { int64_t none; } c_mesh_reduce_861;
+static inline uint8_t l_mesh_reduce_92(c_mesh_reduce_861 *c, S_gi_bounce_GiLamp v3, S_gi_bounce_GiLamp v4) {
 int64_t t_1 = v3.f0;
 int64_t t_2 = v4.f0;
 uint8_t t_3 = f_key_before_gi_bounce(t_1, t_2);
 uint8_t r = t_3;
 return r;
 }
-TN_SORT_BY(s_mesh_reduce_92, S_gi_bounce_GiLamp, c_mesh_reduce_859, l_mesh_reduce_92)
+TN_SORT_BY(s_mesh_reduce_92, S_gi_bounce_GiLamp, c_mesh_reduce_861, l_mesh_reduce_92)
 static inline S_gi_card_GiSent f_gi_send(void * v0, S_gi_card_GiHeld v1, uint8_t v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, tn_arr * v6) {
 S_gpu_Gpu * t_1 = tn_alloc(sizeof(S_gpu_Gpu));
 t_1->f0 = v0;
@@ -261,7 +261,7 @@ static inline int32_t f_create_buffer(S_gpu_Gpu * v0, int32_t v1, int64_t v2, in
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 void * t_2 = v0->f0;
-tn_arr * t_3 = tn_del_arr_new(0, 3, 8, 5128, 92073361553);
+tn_arr * t_3 = tn_del_arr_new(0, 3, 8, 5130, 92073361553);
 ((int64_t *)t_3->p)[0] = ((int64_t)((int64_t)v1));
 ((int64_t *)t_3->p)[1] = ((int64_t)((int64_t)v3));
 ((int64_t *)t_3->p)[2] = v2;
@@ -278,7 +278,7 @@ int64_t dr_1 = tn_del_in();
 int32_t t_2 = v2->len;
 v5 = (INT64_C(4) * ((int64_t)((int64_t)t_2)));
 void * t_3 = v0->f0;
-tn_arr * t_4 = tn_del_arr_new(0, 3, 8, 5128, 92073361568);
+tn_arr * t_4 = tn_del_arr_new(0, 3, 8, 5130, 92073361568);
 ((int64_t *)t_4->p)[0] = ((int64_t)((int64_t)v1));
 ((int64_t *)t_4->p)[1] = ((int64_t)((int64_t)v3));
 ((int64_t *)t_4->p)[2] = v5;
@@ -663,7 +663,7 @@ return 0;
 }
 
 
-c_mesh_reduce_859 q_7 = { 0 };
+c_mesh_reduce_861 q_7 = { 0 };
 s_mesh_reduce_92(&q_7, v1, 1);
 int32_t t_8 = v1->len;
 int32_t t_9 = t_8;
@@ -724,7 +724,7 @@ float t_41 = v8.f3.f1;
 float t_42 = v8.f3.f2;
 float t_43 = v8.f7;
 float t_44 = v8.f6;
-tn_arr * t_45 = tn_del_arr_new(0, 13, 4, 5127, 15183380582);
+tn_arr * t_45 = tn_del_arr_new(0, 13, 4, 5129, 15183380582);
 ((float *)t_45->p)[0] = t_32;
 ((float *)t_45->p)[1] = t_33;
 ((float *)t_45->p)[2] = t_34;
@@ -962,7 +962,7 @@ int32_t t_96 = v1.f1;
 int32_t t_97 = v1.f3;
 int32_t t_98 = v1.f4;
 int32_t t_99 = v1.f2;
-tn_arr * t_100 = tn_del_arr_new(0, 4, 4, 5124, 15183380611);
+tn_arr * t_100 = tn_del_arr_new(0, 4, 4, 5126, 15183380611);
 ((int32_t *)t_100->p)[0] = t_96;
 ((int32_t *)t_100->p)[1] = t_97;
 ((int32_t *)t_100->p)[2] = t_98;
