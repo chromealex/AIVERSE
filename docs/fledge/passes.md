@@ -50,6 +50,13 @@ one. The recorded sums are those of the C++ before. Its third group of scenes ha
 | `model_kept` | what is kept from picture to picture of draws that never move: places of nodes, and their parts | `Renderer3DStaticModels.*`, `StaticModelCachePolicy.h`, `ModelStaticEligibility.h` |
 | `model_moves` | the wind of the scene for a draw, streams of vertices that a kernel wrote, what an owner promises to the pages of the sun's shadow | `applyWindRig`, `Renderer3DModelShadowChecks.h`, the checks of `ModelVertexStreamOverride.h` |
 | `model_submit` | what a game calls for each model: all who collect draws, then the queue | `drawModel`, the start of `drawModelImpl` |
+| `look_rows` | the numbers of a material for the shader, light inside it, which picture stands in which slot | `MaterialSubsurface.h`, the rows of `Renderer3DModelDetails.h`, the finding of pictures in `Model.h` |
+| `item_rows` | the numbers of each thing, the commands that draw many at once, the colours of levels and calls for the editor | `packModelInstance`, `packModelIndirectCommands`, `LodDebugPalette.h` |
+| `texture_slots` | which slot of the card each picture gets, and what is left out when they do not suffice | `ModelSamplingPolicy.h` |
+| `model_choice` | which program draws a thing, or why it cannot be drawn so: fine surfaces, plates, pages of shadows, light from around, graphs, tiles | the rules of `ModelPipelineCache::get`, `slabCandidate`, `modelSlot` |
+| `model_texts` | the text of that program: names for the shader, graphs, moved slots, the graph of a surface that rays meet | `ModelProgram.h`, `ModelGraphText.h`, `ShaderText.h`, `MacroSurfaceRayText.h`, most of `ModelDrawText.h` |
+| `model_programs` | shaders and pipelines made for a choice, beside the frame if the card can, before the first frame (`warm`), and their end | the rest of `Renderer3DPipelines.cpp` |
+| `choice_trial` | random things and passes for these three | |
 | `model_trial` | random models, draws and pictures for the tests of these modules | |
 
 What a tool wants to know about the queue (the entity behind a part, the time it took, models that a test follows by name) comes with the frame that owns it.
@@ -65,6 +72,16 @@ places each, changes something in between, and needs the same queue with and wit
 
 With a wind, streams, promises (most hold, some are broken in one place) and the editor's views of a rig: 6000 scenes are the same with both compilers.
 
+The rows of 19999 random materials, their layouts of slots, and the rows and commands of all things of 5998 scenes are the same too.
+
+### Programs of models: what differs from the C++
+
+- The C++ knew a program by a row of bits in which some had two meanings. A thing that fades and keeps its depth could get the program of a clip that is
+  kept (its joints then came from the wrong place), and materials with one side and with two shared the mask of what is selected: who came first decided.
+  Here all that the text and the pipeline depend on is in the row (`shader_row`), which a test checks.
+- The passes that draw depth first or again share the shader of the usual pass. The C++ compiled the same text twice.
+- The mesh stage of Metal is still text in `ModelDrawText.h` (`kMesh`); `model_texts.Sources` takes it as `mesh`.
+
 ## Ready, waits for its callers
 
 - `engine/render/Renderer3DModelQueue.cpp`: `model_queue.fdg`
@@ -75,6 +92,15 @@ With a wind, streams, promises (most hold, some are broken in one place) and the
 - `engine/render/Renderer3DModelShadowChecks.h`: `model_moves.fdg`
 - `engine/render/ModelHostRigidLod.h`: `model_queue.fdg`
 - `engine/render/ModelLodTransition.h`: `model_queue.fdg`
+- `engine/render/ModelSamplingPolicy.h`: `texture_slots.fdg`
+- `engine/render/MaterialSubsurface.h`: `look_rows.fdg`
+- `engine/render/LodDebugPalette.h`: `item_rows.fdg`
+- `engine/render/Renderer3DPipelines.cpp`: `model_programs.fdg`
+- `engine/render/Renderer3DPipelines.h`: `model_programs.fdg`
+- `engine/render/ModelProgram.h`: `model_texts.fdg`
+- `engine/render/ModelGraphText.h`: `model_texts.fdg`
+- `engine/render/ShaderText.h`: `model_texts.fdg`
+- `engine/render/MacroSurfaceRayText.h`: `model_texts.fdg`
 
 ## Speeds
 

@@ -53,6 +53,13 @@ fn _none() -> AoMesh {
 	}
 }
 
+fn meshes(g: gpu.Gpu, kernel: fn(int) -> int) -> Meshes {
+	let s = AoMeshState {
+		serial: 0, work: 0, bytes: 0, triangles: 0, nodes: 0, rounds: 0, refits: 0, how: NOTHING, status: 0, known: false, kernel_a: 0, kernel_b: 0, kernel_c: 0, kernel_d: 0, kernel_e: 0
+	}
+	return Meshes { g, kernel, s: [s], m: array(3, _none()) }
+}
+
 fn bytes(o: Meshes) -> long {
 	var n: long = 0
 	for m in o.m { n += m.bytes }

@@ -1,0 +1,359 @@
+// The actions, contexts and bindings of one player by their names (docs/enhanced-input.md), over the rows of input_flow.fdg. The files of them are
+// input_file.fdg. Presentation only: the game gets commands that are checked, not this.
+use input_file as file
+use input_flow as flow
+
+struct Event {
+	action: str
+	phase: int
+	v: flow.InputAmount
+}
+
+struct Conflict {
+	control: file.Control
+	higher, lower: str // contexts
+	higher_action, lower_action: str
+	higher_id, lower_id: long
+	hidden: bool // the higher one takes the control
+}
+
+struct Flow {
+	actions: {str: file.Action}
+	contexts: {str: file.Context}
+	active: {str: int} // priorities
+	r: _Rows
+	stale: bool // actions or contexts changed since the rows were made
+	events, pending: [Event] // pending: cancelled by `cancel_all`, and no frame has told so
+	read: bool
+}
+
+struct _Rows {
+	names, places: [str] // of the actions and of the contexts, sorted
+	actions: [flow.InputAction]
+	contexts: [flow.InputContext]
+	bindings: [flow.InputBinding]
+	modifiers: [flow.InputModifier]
+	triggers: [flow.InputTrigger]
+	runs, acts: [flow.InputRun]
+	states: [flow.InputState]
+	events: [flow.InputEvent]
+	controls: [flow.InputControl] // in the order in which they came
+	known: [file.Control]
+	at: {long: int}
+}
+
+fn _rows() -> _Rows =
+	_Rows { names: [], places: [], actions: [], contexts: [], bindings: [], modifiers: [], triggers: [], runs: [], acts: [], states: [], events: [], controls: [], known: [], at: {} }
+
+fn input() -> Flow = Flow { actions: {}, contexts: {}, active: {}, r: _rows(), stale: false, events: [], pending: [], read: false }
+
+fn control(device, code, index: int) -> file.Control = file.Control { device, code, index }
+
+fn trigger(kind: int, seconds: f32) -> file.Trigger = file.Trigger { kind, seconds, action: "" }
+
+fn _chord(t: file.Trigger) -> bool = t.kind==flow._CHORD||t.kind==flow._NOT_CHORD
+
+fn _place(names: [str], name: str) -> int {
+	var low = 0
+	var high = len(names)
+	while low<high {
+		let mid = (low+high)/2
+		if names[mid]<name { low = mid+1 } else { high = mid }
+	}
+	return low<len(names)&&names[low]==name ? low : -1
+}
+
+fn _named[T](m: {str: T}) -> [str] {
+	let names = keys(m)
+	sort(names)
+	return names
+}
+
+// Are the chords free of circles? `also` and `with` take the place of what has their name.
+fn _free(f: Flow, also: file.Action?, with: file.Context?) -> bool {
+	let actions = copy(f.actions)
+	let contexts = copy(f.contexts)
+	if let a = also { actions[a.name] = a }
+	if let c = with { contexts[c.name] = c }
+	let number: {str: int} = {}
+	for name in keys(actions) { number[name] = len(number) }
+	let from: [int] = []
+	let to: [int] = []
+	for name in keys(actions) { _edges(number, name, actions[name].triggers, from, to) }
+	for name in keys(contexts) { for b in contexts[name].bindings { _edges(number, b.action, b.triggers, from, to) } }
+	return len(from)==0||flow.acyclic(len(number), from, to)
+}
+
+fn _edges(number: {str: int}, action: str, triggers: [file.Trigger], from, to: [int]) {
+	for t in triggers {
+		if _chord(t)&&has(number, action)&&has(number, t.action) {
+			push(from, number[action])
+			push(to, number[t.action])
+		}
+	}
+}
+
+// Adds an action, or takes the place of the one with its name. False: no name, or a circle of chords.
+fn define(f: Flow, a: file.Action) -> bool {
+	if a.name==""||any(a.triggers, _chord)&&!_free(f, a, none) { return false }
+	let i = _place(f.r.names, a.name)
+	if i>=0 { flow.forget(f.r.acts, i, 1) }
+	f.actions[a.name] = a
+	f.stale = true
+	return true
+}
+
+// Adds a context with bindings of known actions; those without a number get one. If it was there and active, it stays so.
+fn register(f: Flow, c: file.Context) -> bool {
+	if c.name==""||any(c.bindings, b => b.action==""||!has(f.actions, b.action)) { return false }
+	let ids: [u64] = map(c.bindings, b => u64(b.id))
+	if !flow.number(ids) { return false }
+	let bindings: [file.Binding] = []
+	for i in 0..len(ids) {
+		let b = c.bindings[i]
+		push(bindings, file.Binding { id: long(ids[i]), action: b.action, control: b.control, modifiers: b.modifiers, triggers: b.triggers, consume: b.consume })
+	}
+	let mine = file.Context { name: c.name, priority: c.priority, active: c.active, bindings }
+	if !_free(f, none, mine) { return false }
+	let i = _place(f.r.places, c.name)
+	if i>=0 { f.r.contexts[i] = flow.InputContext { first: 0, count: 0, priority: 0, active: false } } // its bindings start anew
+	f.contexts[c.name] = mine
+	f.stale = true
+	if has(f.active, c.name) {
+		_arrange(f)
+		_seed(f, c.name)
+	}
+	return true
+}
+
+fn _tail(r: _Rows, modifiers: [file.Modifier], triggers: [file.Trigger]) {
+	for m in modifiers { push(r.modifiers, flow.InputModifier { x: m.x, y: m.y, z: m.z, threshold: m.threshold, kind: m.kind, from_x: m.from_x, from_y: m.from_y, from_z: m.from_z }) }
+	for t in triggers { push(r.triggers, flow.InputTrigger { kind: t.kind, seconds: t.seconds, action: _chord(t) ? _place(r.names, t.action) : -1 }) }
+}
+
+// Makes the rows again; what is held stays held.
+fn _arrange(f: Flow) {
+	if !f.stale { return }
+	let old = f.r
+	let r = _rows()
+	f.stale = false
+	f.r = r
+	r.controls = old.controls
+	r.known = old.known
+	r.at = old.at
+	r.names = _named(f.actions)
+	r.places = _named(f.contexts)
+	let n = len(r.names)
+	r.acts = array(n, flow._fresh())
+	r.states = array(n, flow.InputState { x: 0.0, y: 0.0, z: 0.0, active: false, triggered: false })
+	r.events = array(4*n, flow.InputEvent { x: 0.0, y: 0.0, z: 0.0, action: 0, phase: 0 })
+	for i in 0..n {
+		let a = f.actions[r.names[i]]
+		push(r.actions, flow.InputAction { type: a.type, modifiers: len(r.modifiers), modifier_count: len(a.modifiers), triggers: len(r.triggers), trigger_count: len(a.triggers) })
+		_tail(r, a.modifiers, a.triggers)
+		let was = _place(old.names, a.name)
+		if was>=0 {
+			r.acts[i] = old.acts[was]
+			r.states[i] = old.states[was]
+		}
+	}
+	for name in r.places {
+		let c = f.contexts[name]
+		let first = len(r.bindings)
+		let count = len(c.bindings)
+		push(r.contexts, flow.InputContext { first, count, priority: get(f.active, name, 0), active: has(f.active, name) })
+		let was = _place(old.places, name)
+		for i in 0..count {
+			let b = c.bindings[i]
+			push(r.bindings, flow.InputBinding { id: u64(b.id), action: _place(r.names, b.action), control: _at(r, b.control), modifiers: len(r.modifiers), modifier_count: len(b.modifiers), triggers: len(r.triggers), trigger_count: len(b.triggers), consume: b.consume })
+			_tail(r, b.modifiers, b.triggers)
+			push(r.runs, was>=0&&i<old.contexts[was].count ? old.runs[old.contexts[was].first+i] : flow._fresh())
+		}
+	}
+}
+
+// Where a control is in the rows; a new one gets a place.
+fn _at(r: _Rows, c: file.Control) -> int {
+	let key = long(c.device)<<56|(long(c.index)&16777215)<<32|long(c.code)&4294967295
+	if has(r.at, key) { return r.at[key] }
+	r.at[key] = len(r.controls)
+	push(r.controls, flow.InputControl { amount: 0.0, pressed: false, released: false, once: false })
+	push(r.known, c)
+	return len(r.controls)-1
+}
+
+fn _seed(f: Flow, context: str) {
+	let r = f.r
+	flow.seed(r.actions, r.contexts[_place(r.places, context)], r.bindings, r.modifiers, r.controls, r.runs, r.acts, r.states)
+}
+
+fn _switch(r: _Rows, i, priority: int, active: bool) {
+	let c = r.contexts[i]
+	r.contexts[i] = flow.InputContext { first: c.first, count: c.count, priority, active }
+}
+
+fn activate(f: Flow, context: str, priority: int) -> bool {
+	if !has(f.contexts, context) { return false }
+	let first = !has(f.active, context)
+	f.active[context] = priority
+	_arrange(f)
+	_switch(f.r, _place(f.r.places, context), priority, true)
+	if first { _seed(f, context) }
+	return true
+}
+
+fn deactivate(f: Flow, context: str) {
+	remove(f.active, context)
+	let i = _place(f.r.places, context)
+	if i<0 { return }
+	_switch(f.r, i, 0, false)
+	flow.forget(f.r.runs, f.r.contexts[i].first, f.r.contexts[i].count)
+}
+
+fn deactivate_all(f: Flow) {
+	f.active = {}
+	for i in 0..len(f.r.contexts) { _switch(f.r, i, 0, false) }
+	flow.forget(f.r.runs, 0, len(f.r.runs))
+}
+
+fn is_active(f: Flow, context: str) -> bool = has(f.active, context)
+
+fn registered(f: Flow) -> [str] = _named(f.contexts)
+
+fn all_active(f: Flow) -> [str] = _named(f.active)
+
+// Gives another control to one binding. `policy`: flow.ALLOW, REJECT if another binding of the context has it, SWAP with that one.
+fn rebind(f: Flow, context: str, id: long, to: file.Control, policy: int) -> bool {
+	if !has(f.contexts, context) { return false }
+	_arrange(f)
+	let r = f.r
+	let c = r.contexts[_place(r.places, context)]
+	let place = _at(r, to)
+	let other: [int] = [-1]
+	let i = flow.rebind(r.bindings, c.first, c.count, u64(id), place, policy, other)
+	if i<0 { return false }
+	let mine = f.contexts[context].bindings
+	if other[0]>=0 { _give(r, mine, c.first, other[0], r.bindings[i].control) }
+	_give(r, mine, c.first, i, place)
+	if c.active { _seed(f, context) }
+	return true
+}
+
+fn _give(r: _Rows, mine: [file.Binding], first, i, place: int) {
+	mine[i-first].control = r.known[place]
+	r.bindings[i].control = place
+	flow.forget(r.runs, i, 1)
+}
+
+// Bindings that share a control, at most `limit` pairs, and how many there are in all in `total[0]`.
+fn conflicts(f: Flow, active_only: bool, limit: long, total: [long]) -> [Conflict] {
+	_arrange(f)
+	let r = f.r
+	let pairs = flow.conflicts(r.contexts, r.bindings, len(r.controls), active_only, limit, total)
+	let out: [Conflict] = []
+	for i in 0..len(pairs)/2 {
+		let high = _of(r, pairs[2*i])
+		let low = _of(r, pairs[2*i+1])
+		let a = f.contexts[r.places[high]].bindings[pairs[2*i]-r.contexts[high].first]
+		let b = f.contexts[r.places[low]].bindings[pairs[2*i+1]-r.contexts[low].first]
+		push(out, Conflict { control: a.control, higher: r.places[high], lower: r.places[low], higher_action: a.action, lower_action: b.action, higher_id: a.id, lower_id: b.id, hidden: a.consume })
+	}
+	return out
+}
+
+// The context of a binding.
+fn _of(r: _Rows, binding: int) -> int {
+	for i in 0..len(r.contexts) { if binding<r.contexts[i].first+r.contexts[i].count { return i } }
+	return -1
+}
+
+fn set(f: Flow, c: file.Control, value: f32) { flow.set(f.r.controls, _at(f.r, c), value) }
+
+// A mouse, a wheel or a finger moved by so much; gone after the next frame.
+fn move(f: Flow, c: file.Control, amount: f32) {
+	if amount-amount==0.0 { flow.move(f.r.controls, _at(f.r, c), amount) }
+}
+
+// Lets go of all that these devices hold; `index` -1: each one of them.
+fn cancel_devices(f: Flow, devices: [int], index: int) {
+	_arrange(f)
+	let r = f.r
+	let lost = array(len(r.controls), false)
+	for i in 0..len(r.known) {
+		let c = r.known[i]
+		if !contains(devices, c.device)||index>=0&&c.index!=index { continue }
+		r.controls[i] = flow.InputControl { amount: 0.0, pressed: false, released: false, once: false }
+		lost[i] = true
+	}
+	for i in 0..len(r.bindings) {
+		let b = r.bindings[i]
+		if !lost[b.control] { continue }
+		r.acts[b.action].cut = true
+		flow.forget(r.runs, i, 1)
+	}
+}
+
+// Lets go of everything, as when the window is left. `events` tells it at once, and the next frame does if nobody asked.
+fn cancel_all(f: Flow) {
+	let r = f.r
+	for i in 0..len(r.names) {
+		if r.acts[i].known&&r.states[i].active { push(f.pending, Event { action: r.names[i], phase: flow._CANCELED, v: flow._none() }) }
+	}
+	f.events = copy(f.pending)
+	f.read = false
+	for i in 0..len(r.controls) { r.controls[i] = flow.InputControl { amount: 0.0, pressed: false, released: false, once: false } }
+	flow.forget(r.runs, 0, len(r.runs))
+	flow.forget(r.acts, 0, len(r.acts))
+}
+
+// A frame of so many seconds.
+fn frame(f: Flow, seconds: f32) -> [Event] {
+	_arrange(f)
+	let r = f.r
+	let n = flow.frame(r.actions, r.contexts, r.bindings, r.modifiers, r.triggers, r.controls, r.runs, r.acts, r.states, r.events, seconds)
+	f.events = f.read ? [] : f.pending
+	f.pending = []
+	f.read = false
+	for i in 0..n {
+		let e = r.events[i]
+		push(f.events, Event { action: r.names[e.action], phase: e.phase, v: flow.InputAmount { x: e.x, y: e.y, z: e.z } })
+	}
+	return f.events
+}
+
+fn events(f: Flow) -> [Event] {
+	f.read = true
+	return f.events
+}
+
+// `none` until a frame has seen the action.
+fn state(f: Flow, action: str) -> flow.InputState? {
+	let i = _place(f.r.names, action)
+	if i<0||!f.r.acts[i].known { return none }
+	return f.r.states[i]
+}
+
+// What an action gives now, 0 if it rests.
+fn value(f: Flow, action: str) -> flow.InputAmount {
+	if let s = state(f, action) { if s.active { return flow.InputAmount { x: s.x, y: s.y, z: s.z } } }
+	return flow._none()
+}
+
+fn boolean(name: str) -> file.Action = file.Action { name, type: flow._BOOLEAN, modifiers: [], triggers: [] }
+
+test "a key, another one, and away" {
+	let f = input()
+	assert define(f, boolean("Jump"))&&!define(f, boolean(""))
+	let key = control(0, 5, 0)
+	let c = file.Context { name: "Play", priority: 0, active: false, bindings: [file.Binding { id: 0, action: "Jump", control: key, modifiers: [], triggers: [], consume: true }] }
+	assert register(f, c)&&activate(f, "Play", 0)&&!activate(f, "Menu", 0)
+	set(f, key, 1.0)
+	assert len(frame(f, 0.1))==2&&value(f, "Jump").x==1.0
+	assert rebind(f, "Play", 1, control(0, 6, 0), flow.ALLOW)
+	assert c.bindings[0].control.code==5&&f.contexts["Play"].bindings[0].control.code==6
+	frame(f, 0.1)
+	set(f, control(0, 6, 0), 1.0)
+	frame(f, 0.1)
+	cancel_all(f)
+	assert len(f.events)==1&&len(frame(f, 0.1))==1&&len(frame(f, 0.1))==0
+}

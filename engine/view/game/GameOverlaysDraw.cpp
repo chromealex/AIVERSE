@@ -1,9 +1,8 @@
-// What of the overlays goes to the renderer and to ImGui. Their shapes: engine/view/game/fledge/OverlayShapes.h.
+// What of the overlays goes to the renderer and over the frame. Their shapes: engine/view/game/fledge/OverlayShapes.h.
 #include "GameOverlays.h"
 #include "GameView.h"
 #include "../../game/GameCore.h"
 #include "engine/render/shaders/generated/overlay_draw.h"
-#include "imgui.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -570,12 +569,11 @@ void GameOverlays::flush(Renderer3D& r) {
 
 // ------------------------------------------------------------------ screen pass
 
-void GameOverlays::drawScreen(const Camera& cam, const GameScene& s, float w, float h, float ox, float oy, void* drawList, const GameView& view) {
+void GameOverlays::drawScreen(FlatDraw& over, const Camera& cam, const GameScene& s, float w, float h, float ox, float oy, const GameView& view) {
     if (!rules_ || !grid_) return;
     view_ = &view;
     if (scene_ != &s) prepare(s, time_, vision_, *grid_, cam.distance);
     zoom_ = cam.distance;
-    ImDrawList* dl = drawList ? static_cast<ImDrawList*>(drawList) : ImGui::GetBackgroundDrawList();
     int cached = -1;
     float2 sp;
     bool visible = false;
@@ -596,26 +594,24 @@ void GameOverlays::drawScreen(const Camera& cam, const GameScene& s, float w, fl
         }
         if (d.shape != OvShape::Icon || hasImage(di)) markScreen(d, di, in, sp.x + ox, sp.y + oy);
     });
-    ImFont* const font = ImGui::GetFont();
     for (size_t i = 0; i < drawn_.size(); ++i) {
         if (texts_[i].empty()) continue;
-        const ImVec2 size = font->CalcTextSizeA(ImGui::GetFontSize() * set_.defs[size_t(drawn_[i].item)].size[0], FLT_MAX, 0, texts_[i].c_str());
+        const auto size = over.textSize(over.fontSize() * set_.defs[size_t(drawn_[i].item)].size[0], texts_[i]);
         drawn_[i].textW = size.x; drawn_[i].textH = size.y;
     }
     fledge::overlayScreen(rows_, float(time_), drawn_, [&](std::span<const fledge::OverlayPiece> pieces) {
         using Piece = fledge::OverlayPiece;
         for (const Piece& p : pieces) {
             const size_t di = size_t(drawn_[size_t(p.mark)].item);
-            const ImVec2 a(p.x0, p.y0), b(p.x1, p.y1);
             switch (p.kind) {
-            case Piece::Rect: dl->AddRectFilled(a, b, p.colour, p.round); break;
-            case Piece::Frame: dl->AddRect(a, b, p.colour, p.round, 0, p.thick); break;
-            case Piece::Disc: dl->AddCircleFilled(a, p.x1, p.colour, p.sides); break;
-            case Piece::Circle: dl->AddCircle(a, p.x1, p.colour, p.sides, p.thick); break;
-            case Piece::Letters: dl->AddText(font, ImGui::GetFontSize() * set_.defs[di].size[0], a, p.colour, texts_[size_t(p.mark)].c_str()); break;
+            case Piece::Rect: over.rect(p.x0, p.y0, p.x1, p.y1, p.colour, p.round); break;
+            case Piece::Frame: over.frame(p.x0, p.y0, p.x1, p.y1, p.colour, p.round, p.thick); break;
+            case Piece::Disc: over.disc(p.x0, p.y0, p.x1, p.colour, p.sides); break;
+            case Piece::Circle: over.circle(p.x0, p.y0, p.x1, p.colour, p.sides, p.thick); break;
+            case Piece::Letters: over.text(over.fontSize() * set_.defs[di].size[0], p.x0, p.y0, p.colour, texts_[size_t(p.mark)]); break;
             case Piece::Picture: {
                 const TextureRef& t = images_[di];
-                dl->AddImage(ImTextureRef(ImTextureID(t.tex.id)), a, b, ImVec2(t.u0, t.v0), ImVec2(t.u1, t.v1), p.colour);
+                over.image(t.tex.id, p.x0, p.y0, p.x1, p.y1, t.u0, t.v0, t.u1, t.v1, p.colour);
                 break;
             }
             }
@@ -635,9 +631,9 @@ void GameOverlays::markScreen(const OverlayDef& d, size_t di, const fledge::Over
     texts_.push_back(std::move(said));
 }
 
-void GameOverlays::drawCanvas(const std::vector<ViewDrawBatch>& batches, float ox, float oy, void* drawList) {
+void GameOverlays::drawCanvas(FlatDraw& over, const std::vector<ViewDrawBatch>& batches, float ox, float oy) {
+    std::vector<FlatDraw::Corner> corners;
     if (batches.empty() || !dev_) return;
-    ImDrawList* dl = drawList ? static_cast<ImDrawList*>(drawList) : ImGui::GetBackgroundDrawList();
     std::vector<size_t> order(batches.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return batches[a].layer < batches[b].layer; });
@@ -656,22 +652,14 @@ void GameOverlays::drawCanvas(const std::vector<ViewDrawBatch>& batches, float o
                 }
                 continue;
             }
-            dl->PushTexture(ImTextureRef(ImTextureID(t.tex.id)));
         }
-        const ImVec2 white = ImGui::GetFontTexUvWhitePixel();
-        const size_t chunk = 3 * 8000;   // 16-bit indices: the backend renders with vertex offsets per command
-        for (size_t s = 0; s < n; s += chunk) {
-            const size_t c = std::min(chunk, n - s);
-            dl->PrimReserve(int(c), int(c));
-            for (size_t k = 0; k < c; ++k) {
-                const ViewDrawVertex& v = b.verts[s + k];
-                const uint32_t rgba = v.rgba;
-                const ImU32 col = IM_COL32((rgba >> 24) & 255, (rgba >> 16) & 255, (rgba >> 8) & 255, rgba & 255);
-                dl->PrimWriteIdx(ImDrawIdx(dl->_VtxCurrentIdx));
-                dl->PrimWriteVtx(ImVec2(v.x + ox, v.y + oy), textured ? ImVec2(t.u(v.u), t.v(v.v)) : white, col);
-            }
+        corners.clear();
+        for (size_t k = 0; k < n; ++k) {
+            const ViewDrawVertex& v = b.verts[k];
+            const auto& c = v.rgba;
+            corners.push_back({v.x, v.y, textured ? t.u(v.u) : 0, textured ? t.v(v.v) : 0, c >> 24 | (c >> 8 & 0xff00) | (c << 8 & 0xff0000) | c << 24});
         }
-        if (textured) dl->PopTexture();
+        over.triangles(corners, t.tex.id, ox, oy);
     }
 }
 } // namespace nemi::game

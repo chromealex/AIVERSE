@@ -1,0 +1,55 @@
+// Which slot of the card each picture of a model gets. The first 13 are the same for all: colour, metal, normal, occlusion, glow, team,
+// clips, shapes, lamps, heights and the scene behind it. What does not fit is left out, never the model itself.
+
+const FIRST = 13 // free slot
+const _MOST_GRAPH = 4
+
+struct Wants {
+	slots: int // of the card
+	graph: bool
+	graph_pictures: int
+	graph_pages: bool // the graph reads the picture in pages
+	pages: bool // the colour comes in pages
+	around: bool // light from all around
+	cover: bool // the shape is cut out by a picture of its own
+}
+
+struct Slots {
+	graph, pages, cover: bool // it is used
+	graph_left_out: bool
+	graph_at, pages_at, table_at, around_at: int
+}
+
+fn _fit(w: Wants, graph: bool) -> Slots {
+	let count = graph ? w.graph_pictures : 0
+	let cover = !graph&&w.cover
+	let at = FIRST+count
+	var pages = w.pages&&(!graph||w.graph_pages)&&at+1<w.slots
+	var around = pages ? max(at+2, cover ? 16 : 0) : FIRST
+	if w.around&&around>=w.slots {
+		pages = false
+		around = FIRST
+	}
+	return Slots { graph: graph, pages: pages, cover: cover, graph_left_out: w.graph&&!graph, graph_at: FIRST+(w.around&&!pages ? 1 : 0), pages_at: at,
+		table_at: at+1, around_at: around }
+}
+
+// A graph that does not fit is left out: the numbers and pictures of the material alone make the picture then.
+fn slots(w: Wants) -> Slots {
+	if !w.graph||w.graph_pictures>_MOST_GRAPH { return _fit(w, false) }
+	let s = _fit(w, true)
+	return s.graph_at+w.graph_pictures>w.slots ? _fit(w, false) : s
+}
+
+// How many slots a program has with that; the next one is free.
+fn used(s: Slots, graph_pictures: int, shadow, around, sky: bool) -> int {
+	var n = s.cover ? 16 : s.pages ? s.table_at+1 : s.graph&&graph_pictures>0 ? s.graph_at+graph_pictures : shadow ? 9 : FIRST
+	if around { n = max(n, s.around_at+1) }
+	return sky ? max(n, 14) : n
+}
+
+// The same for programs with a fine surface: heights have the first free slot there, then come the pictures of the wind and the light around.
+fn fine_used(around, wind: bool, graph_pictures: int) -> int {
+	let n = wind ? max(14, 14+graph_pictures) : 14
+	return around ? max(n, wind ? 17 : 15) : n
+}

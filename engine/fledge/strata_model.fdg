@@ -1,0 +1,655 @@
+// STRATA models: the parts of a model that can be drawn in clusters, made from its triangles or read from a file that is ready to use, and all of
+// those of a scene. The model itself is not changed; what does not fit here is drawn as before.
+use amounts
+use encoding
+use light_places
+use model_draft
+use model_scene
+use strata
+use strata_cook
+use strata_samples
+use strata_seams
+use strata_tree
+
+// ---- what it is made from
+
+struct FromMesh {
+	parts: [model_draft.DraftPart]
+	left: [bool] // of each part: it bends, or has other materials
+	simpler, bends: bool
+	joints: [int] // of each part, for the key
+	shapes: [int]
+}
+
+// A model on the processor, before it goes to the graphics card.
+struct From {
+	rigid: bool // no skins, no movements, not on the card yet
+	vertices: [f32] // 15 words each
+	words: [u32] // the same bits
+	indices: [int]
+	meshes: [FromMesh]
+	nodes: [int] // the mesh of each, or -1
+	moving: bool // the game moves a node, or a node has a skin
+	places: [mat4] // of each node in the model
+	looks: [long] // how each material shows what is behind
+	odd: [bool] // materials that are clear or have a shader of their own
+}
+
+fn from_draft(d: model_draft.Draft, places: [mat4], odd: [bool]) -> From {
+	let words = light_places.words(d)
+	let meshes: [FromMesh] = []
+	for m in d.meshes {
+		let o = FromMesh { parts: m.parts, left: [], simpler: len(m.simpler)>0, bends: light_places.bends(m), joints: [], shapes: [] }
+		for p in 0..len(m.parts) {
+			let shapes = p<len(m.bends) ? m.bends[p].count : 0
+			let joints = p<len(m.joints) ? len(m.joints[p]) : 0
+			push(o.shapes, shapes)
+			push(o.joints, joints)
+			push(o.left, joints>0||shapes>0||p<len(m.looks)&&len(m.looks[p])>0)
+		}
+		push(meshes, o)
+	}
+	return From {
+		rigid: len(d.skins)==0&&len(d.clips)==0, vertices: map(words, w => _number(w)), words, indices: d.indices, meshes, nodes: map(d.nodes, n => n.mesh),
+		moving: any(d.nodes, n => n.skin>=0), places, looks: map(d.materials, m => _look(m.alpha)), odd
+	}
+}
+
+fn _look(a: model_draft.Alpha) -> long {
+	match a {
+		Opaque => { return 0 }
+		Mask => { return 1 }
+		Blend => { return 2 }
+		Add => { return 3 }
+		AddPlain => { return 4 }
+	}
+}
+
+fn _number(w: u32) -> f32 = f32(encoding.f32_from_bits(u64(w)))
+fn _bits(x: f32) -> long = long(encoding.f32_bits(f64(x)))
+
+// ---- what is made
+
+struct StrataPart {
+	mesh, part, material: int
+	nodes: [int] // see strata_tree.fdg
+	numbers: [f32]
+	boxes: [f32]
+	roots, indices: [int]
+	leaves: [int] // 5 numbers each: first point, points, first corner, triangles, cluster
+	points, corners: [int]
+	certified: bool // no gaps between levels
+	rejected: long // parents whose edges did not fit
+	archived: long // indices that are in a file of pages instead of `indices`
+	groups, words: [int] // tables of small groups of triangles for the card
+}
+
+struct StrataModel {
+	parts: [StrataPart]
+	left: [int] // mesh and part of what stays as it was
+	reasons: [str]
+	certified: bool // no gaps between parts
+	shared: long // edges that parts have in common
+}
+
+fn indices_of(p: StrataPart) -> long = len(p.indices)>0 ? long(len(p.indices)) : p.archived
+fn clusters_of(p: StrataPart) -> int = len(p.nodes)/strata_tree.WIDTH
+
+// Whether everything of a part is in memory and fits together.
+fn whole(p: StrataPart) -> bool = strata_tree.complete(p.nodes, p.numbers, p.roots, p.boxes, len(p.indices))
+
+fn usual() -> strata.StrataOptions = strata.StrataOptions { points: 64, triangles: 124, children: 4, levels: 16, ratio: 0.5, error: 0.02 }
+
+value struct StrataWay {
+	prepared: bool // the model has made its simpler meshes already: only meshes that a node shows count
+	tolerant: bool // faults of the model itself are fine
+}
+
+fn _reason(f: From, m, p: int, way: StrataWay) -> str {
+	let mesh = f.meshes[m]
+	let part = mesh.parts[p]
+	if !f.rigid||len(f.vertices)==0||len(f.indices)==0 { return "requires immutable non-uploaded rigid CPU Model" }
+	if f.moving||mesh.bends { return "mutable/deformable model is not supported" }
+	if !way.prepared&&mesh.simpler { return "existing authored/generated mesh LOD must be preserved" }
+	if mesh.left[p] { return "skin, morph or material variants are not supported" }
+	if part.material<0||part.material>=len(f.looks) { return "invalid material index" }
+	if f.looks[part.material]!=0||f.odd[part.material] { return "non-opaque or custom shader material" }
+	if part.indices<=0||part.indices%3!=0||part.first_index<0||part.first_index>len(f.indices)-part.indices { return "invalid primitive index range" }
+	return ""
+}
+
+// Whether a part of a model that has not been sent to the card can be drawn in clusters.
+fn fits(f: From, mesh, part: int) -> bool = _reason(f, mesh, part, StrataWay { prepared: true, tolerant: true })==""
+
+fn _tree(f: From, p: model_draft.DraftPart, marks: [int], o: strata.StrataOptions) -> strata.Tree! {
+	let from: [int] = []
+	let mesh = strata.part_of(f.vertices, f.words, f.indices, p.first_index, p.indices, marks, from)
+	if len(from)==0 { fail("no valid vertices") }
+	let t = strata.build(mesh, o)?
+	strata.back(t, from)
+	return t
+}
+
+fn part_from(t: strata.Tree, mesh, part, material: int) -> StrataPart {
+	let o = StrataPart {
+		mesh, part, material, nodes: [], numbers: array(len(t.nodes)*strata_tree.WIDTH, 0.0), boxes: [], roots: t.roots, indices: t.indices, leaves: [],
+		points: t.leaf_points, corners: t.leaf_corners, certified: true, rejected: t.rejected, archived: 0, groups: [], words: []
+	}
+	for i in 0..len(t.nodes) {
+		let n = t.nodes[i]
+		for x in [n.child, n.children, n.first, n.count, material, unchecked(int(_bits(n.error))), 1] { push(o.nodes, x) }
+		o.numbers[i*strata_tree.WIDTH+5] = n.error
+		for x in [n.box.low.x, n.box.low.y, n.box.low.z, n.box.high.x, n.box.high.y, n.box.high.z] { push(o.boxes, x) }
+	}
+	for l in t.leaves {
+		for x in [l.point, l.points, l.corner, l.triangles, l.node] { push(o.leaves, x) }
+	}
+	return o
+}
+
+fn build(f: From, options: strata.StrataOptions, way: StrataWay) -> StrataModel! {
+	let o = StrataModel { parts: [], left: [], reasons: [], certified: false, shared: 0 }
+	let shown = array(len(f.meshes), !way.prepared)
+	if way.prepared {
+		for m in f.nodes {
+			if m>=0&&m<len(shown) { shown[m] = true }
+		}
+	}
+	let marks = array(len(f.vertices)/strata_cook.VERTEX, -1)
+	for m in 0..len(f.meshes) {
+		if !shown[m] { continue }
+		for p in 0..len(f.meshes[m].parts) {
+			let why = _reason(f, m, p, way)
+			if why!="" {
+				push(o.left, m)
+				push(o.left, p)
+				push(o.reasons, why)
+				continue
+			}
+			let part = f.meshes[m].parts[p]
+			if let t = _tree(f, part, marks, options) {
+				push(o.parts, part_from(t, m, p, part.material))
+			} else e {
+				fail($"mesh={m}, primitive={p}: {e}")
+			}
+		}
+	}
+	if len(o.parts)>0 {
+		if let a = seams(f, o, way.tolerant) {
+			o.certified = true
+			o.shared = a.matched
+		} else e {
+			fail("source-wide seam validation: "+e)
+		}
+	}
+	return o
+}
+
+// Whether the parts meet without gaps, in all places where nodes show them.
+fn seams(f: From, s: StrataModel, tolerant: bool) -> strata_seams.Audit! {
+	if len(s.parts)==0||len(f.vertices)==0||len(f.indices)==0||len(f.nodes)>0&&len(f.places)!=len(f.nodes) {
+		fail("source seam audit requires original CPU source and finalized node transforms")
+	}
+	let first = array(len(f.meshes)+1, 0)
+	let moves: [f32] = []
+	for m in 0..len(f.meshes) {
+		first[m] = len(moves)/16
+		if len(f.nodes)==0 { _matrix(moves, model_draft.same()) }
+		for n in 0..len(f.nodes) {
+			if f.nodes[n]==m { _matrix(moves, f.places[n]) }
+		}
+	}
+	first[len(f.meshes)] = len(moves)/16
+	let parts: [strata_seams.Part] = []
+	for p in s.parts {
+		if p.mesh>=len(f.meshes)||p.part>=len(f.meshes[p.mesh].parts)||!p.certified { fail("source seam audit requires certified original primitives") }
+		let x = f.meshes[p.mesh].parts[p.part]
+		if x.first_index<0||x.indices<3||x.indices%3!=0||x.first_index>len(f.indices)-x.indices { fail("source seam audit has invalid original index span") }
+		push(parts, strata_seams.Part { first: x.first_index, count: x.indices, move: first[p.mesh], moves: first[p.mesh+1]-first[p.mesh] })
+	}
+	let points = array(len(f.vertices)/strata_cook.VERTEX*3, f32(0.0))
+	for i in 0..len(points)/3 {
+		for k in 0..3 { points[3*i+k] = f.vertices[strata_cook.VERTEX*i+k] }
+	}
+	return strata_seams.audit(points, f.indices, parts, moves, tolerant)?
+}
+
+fn _matrix(to: [f32], m: mat4) {
+	for c in 0..4 {
+		for r in 0..4 { push(to, m[c][r]) }
+	}
+}
+
+// ---- files
+
+fn key(f: From, o: strata.StrataOptions, way: StrataWay) -> strata_cook.StrataKey {
+	let options: [long] = [o.points, o.triangles, o.children, o.levels, _bits(o.ratio), _bits(o.error), way.prepared ? 1 : 0, way.tolerant ? 1 : 0]
+	let layout: [long] = [len(f.vertices)/strata_cook.VERTEX, len(f.indices), len(f.meshes), len(f.nodes)]
+	for n in f.nodes { push(layout, n) }
+	for m in f.meshes {
+		push(layout, len(m.parts))
+		for i in 0..len(m.parts) {
+			let p = m.parts[i]
+			for x in [p.first_index, p.indices, p.first_vertex, p.vertices, p.material, m.shapes[i], m.joints[i]] { push(layout, x) }
+		}
+	}
+	return strata_cook.key(options, layout, f.looks, map(f.indices, i => long(i)), f.words)
+}
+
+fn _bytes(list: [int]) -> [u8] {
+	let o: [u8] = array(4*len(list), 0)
+	for i in 0..len(list) { encoding.put_le(o, 4*i, u64(long(list[i])&0xffffffff), 4) }
+	return o
+}
+
+fn encode(s: StrataModel, k: strata_cook.StrataKey, milliseconds: f32) -> [u8]! {
+	let o = strata_cook.head(k, milliseconds, s.certified, s.shared, s.left, s.reasons, len(s.parts))
+	for p in s.parts {
+		let about: [long] = [p.mesh, p.part, p.material, p.certified ? 1 : 0, p.rejected, p.archived]
+		let corners: [u8] = map(p.corners, c => c)
+		_append(o, strata_cook.part(about, p.nodes, _bytes(map(p.boxes, x => unchecked(int(_bits(x))))), _bytes(p.roots), _bytes(p.indices), _bytes(p.leaves), _bytes(p.points), corners))
+	}
+	let from = len(o)
+	for p in s.parts { _append(o, strata_cook.groups(p.nodes, p.numbers, p.roots, p.indices)?) }
+	_append(o, strata_cook.tail(long(len(o)-from)))
+	return o
+}
+
+fn _append(to, more: [u8]) {
+	for b in more { push(to, b) }
+}
+
+fn _ints(file: [u8], count, at: long) -> [int] {
+	let o = array(int(count), 0)
+	for i in 0..int(count) { o[i] = unchecked(int(encoding.get_le(file, int(at)+4*i, 4))) }
+	return o
+}
+
+const _ENDS = "corrupt STRATA cooked asset"
+
+// `about`: what the file says of itself, see strata_cook.HEAD; its first number is why it cannot be used.
+fn decode(file: [u8], k: strata_cook.StrataKey, about: [long]) -> StrataModel! {
+	let t = strata_cook.read(file, k, about)?
+	let good = about[0]
+	about[0] = strata_cook.BROKEN
+	let o = StrataModel { parts: [], left: [], reasons: [], certified: t[0]!=0, shared: t[1] }
+	var at = 7
+	for _ in 0..int(t[5]) {
+		push(o.left, int(t[at]))
+		push(o.left, int(t[at+1]))
+		var why = ""
+		for b in file[int(t[at+3])..int(t[at+3]+t[at+2])] { why += chr(int(b)) }
+		push(o.reasons, why)
+		at += 4
+	}
+	for _ in 0..int(t[3]) {
+		let nodes = _ints(file, t[at+6]*strata_tree.WIDTH, t[at+7])
+		let numbers = array(len(nodes), f32(0.0))
+		for i in 0..int(t[at+6]) {
+			let n = i*strata_tree.WIDTH
+			nodes[n+6] = nodes[n+6]!=0 ? 1 : 0
+			numbers[n+5] = _number(long(nodes[n+5])&0xffffffff)
+		}
+		let p = StrataPart {
+			mesh: int(t[at]), part: int(t[at+1]), material: int(t[at+2]), nodes, numbers,
+			boxes: map(_ints(file, t[at+8]*strata_tree.BOX, t[at+9]), x => _number(long(x)&0xffffffff)), roots: _ints(file, t[at+10], t[at+11]),
+			indices: _ints(file, t[at+12], t[at+13]), leaves: _ints(file, t[at+14]*5, t[at+15]), points: _ints(file, t[at+16], t[at+17]),
+			corners: map(file[int(t[at+19])..int(t[at+19]+t[at+18])], b => int(b)), certified: t[at+3]!=0, rejected: t[at+4], archived: t[at+5],
+			groups: _ints(file, t[at+20]*2, t[at+21]), words: _ints(file, t[at+22], t[at+23])
+		}
+		if t[at+8]!=t[at+6]||!strata_tree.valid(nodes, numbers, p.roots) { fail("STRATA cooked hierarchy is invalid") }
+		push(o.parts, p)
+		at += strata_cook.PART
+	}
+	if t[2]==strata_cook.TABLES { fail("invalid STRATA mesh table") }
+	if t[4]!=0 {
+		for p in o.parts {
+			if !strata_cook.grouped(p.nodes, p.roots, p.indices, p.groups, p.words, long(k.points)) { fail("invalid STRATA mesh table") }
+		}
+	}
+	if t[2]==strata_cook.LENGTH { fail("invalid STRATA mesh table length") }
+	if t[2]!=0 { fail(_ENDS) }
+	about[0] = good
+	return o
+}
+
+// ---- the models of a scene
+
+const OFF = 0 // no files wanted
+const LOADED = 1
+const MISSING = 2
+const OLD = 3 // made from another model
+const REJECTED = 4 // cannot be read
+const BUILT = 5
+
+fn way_name(w: int) -> str = ["off", "loaded", "missing", "stale", "rejected", "built"][w]
+
+// Files of a scene. `read` gets the name of a file, and may take it from a folder or a pack.
+struct StrataFiles {
+	reads, writes: bool
+	only: bool // a game reads files but never makes what is in them
+	read: fn(str) -> [u8]?
+	write: fn(str, [u8]) -> str // "" or why it failed; the name of the file
+	folder: str // shown in messages before the name
+	target: str // the same of files that are written
+	say: fn(str)
+	clock: fn() -> f64 // milliseconds
+}
+
+fn _quiet(s: str) {}
+
+fn no_files() -> StrataFiles {
+	return StrataFiles { reads: false, writes: false, only: false, read: n => none, write: (n, b) => "", folder: "", target: "", say: _quiet, clock: () => 0.0 }
+}
+
+struct StrataRecord {
+	key, file, reason, write_error: str
+	way: int
+	written: bool
+	read_ms, build_ms, before_ms: f32 // `before_ms`: the building of a file that is too old
+	bytes, triangles: long
+	signature: u64
+}
+
+struct StrataStats {
+	staged, skipped, failed, parts, skipped_parts: int
+	clusters, leaves, index_bytes: long
+	certified, rejected, shared: long
+	certified_models: int
+	loaded, written, old, missing, unreadable: int
+	load_ms, build_ms: f32
+}
+
+struct StrataSettings {
+	options: strata.StrataOptions
+	way: StrataWay
+	most_vertices, most_indices: long
+	keeps_leaves: bool // the points and corners of leaves, for cards that draw groups of triangles
+	files: StrataFiles
+}
+
+fn usual_settings() -> StrataSettings {
+	return StrataSettings { options: usual(), way: StrataWay { prepared: false, tolerant: false }, most_vertices: 8000000, most_indices: 24000000, keeps_leaves: false, files: no_files() }
+}
+
+struct Staging {
+	settings: StrataSettings
+	models: {str: StrataModel}
+	stats: StrataStats
+	warnings: [str]
+	records: [StrataRecord]
+}
+
+fn no_stats() -> StrataStats {
+	return StrataStats {
+		staged: 0, skipped: 0, failed: 0, parts: 0, skipped_parts: 0, clusters: 0, leaves: 0, index_bytes: 0, certified: 0, rejected: 0, shared: 0, certified_models: 0,
+		loaded: 0, written: 0, old: 0, missing: 0, unreadable: 0, load_ms: 0.0, build_ms: 0.0
+	}
+}
+
+fn staging(s: StrataSettings) -> Staging = Staging { settings: s, models: {}, stats: no_stats(), warnings: [], records: [] }
+
+fn clear(s: Staging) {
+	s.models = {}
+	s.warnings = []
+	s.records = []
+	s.stats = no_stats()
+}
+
+fn _triangles(f: From) -> long {
+	var n: long = 0
+	for m in f.nodes {
+		if m<0||m>=len(f.meshes) { continue }
+		for p in f.meshes[m].parts { n += p.indices/3 }
+	}
+	return n
+}
+
+// The model of a file; `r` gets how it went.
+fn _load(s: Staging, r: StrataRecord, k: strata_cook.StrataKey, about: [long]) -> StrataModel? {
+	let files = s.settings.files
+	let end = files.only ? "; using original model" : "; building at load"
+	let from = files.clock()
+	var out: StrataModel? = none
+	if let bytes = files.read(strata_cook.file_name(r.key, "stratack")) {
+		r.bytes = len(bytes)
+		if let m = decode(bytes, k, about) {
+			out = m
+			r.way = LOADED
+			s.stats.loaded += 1
+		} else e {
+			r.reason = e
+			r.before_ms = _number(about[12])
+			if about[0]==strata_cook.STALE {
+				r.way = OLD
+				s.stats.old += 1
+			} else {
+				r.way = REJECTED
+				s.stats.unreadable += 1
+			}
+			push(s.warnings, $"STRATA cooked '{r.key}': {way_name(r.way)}: {e}{end}")
+		}
+	} else {
+		r.way = MISSING
+		r.reason = "not found: "+r.file
+		s.stats.missing += 1
+		push(s.warnings, $"STRATA cooked '{r.key}': {r.reason}{end}")
+	}
+	r.read_ms = f32(files.clock()-from)
+	s.stats.load_ms += r.read_ms
+	if r.way==LOADED { files.say($"STRATA cook {r.key}: loaded {r.file} ({amounts.decimal(f64(r.bytes)/1048576.0, 1)} MB, {amounts.decimal(f64(r.read_ms), 1)} ms, {r.triangles} triangles)") }
+	return out
+}
+
+fn _more(reason, more: str) -> str = reason=="" ? more : reason+"; "+more
+
+fn _make(s: Staging, r: StrataRecord, f: From, cooking: bool) -> StrataModel? {
+	let files = s.settings.files
+	if cooking {
+		let how_long = r.before_ms>0.0 ? $"~{amounts.decimal(f64(r.before_ms)/1000.0, 0)} s (last cook)" : $"{r.triangles} triangles, can take minutes"
+		files.say($"STRATA cook {r.key}: {way_name(r.way)}{r.reason=="" ? "" : ": "+r.reason}, rebuilding ({how_long})")
+	}
+	let from = files.clock()
+	if let m = build(f, s.settings.options, s.settings.way) {
+		r.build_ms = f32(files.clock()-from)
+		s.stats.build_ms += r.build_ms
+		if cooking { files.say($"STRATA cook {r.key}: built in {amounts.decimal(f64(r.build_ms)/1000.0, 1)} s") }
+		return m
+	} else e {
+		s.stats.failed += 1
+		push(s.warnings, $"Strata staging failed '{r.key}': {e}")
+		r.reason = _more(r.reason, "build failed: "+e)
+	}
+	return none
+}
+
+// False: this model is drawn as it was. A model of a scene has one name and stays the same.
+fn stage(s: Staging, name: str, f: From) -> bool {
+	if name=="" {
+		s.stats.failed += 1
+		push(s.warnings, "Strata staging: source key must not be empty")
+		return false
+	}
+	if has(s.models, name) { return true }
+	if long(len(f.vertices)/strata_cook.VERTEX)>s.settings.most_vertices||long(len(f.indices))>s.settings.most_indices {
+		s.stats.skipped += 1
+		push(s.warnings, $"Strata staging skipped '{name}': source exceeds staging geometry budget")
+		return false
+	}
+	let files = s.settings.files
+	let cooking = files.reads||files.writes
+	let k = cooking ? key(f, s.settings.options, s.settings.way) : _no_key()
+	let r = StrataRecord {
+		key: name, file: files.folder+strata_cook.file_name(name, "stratack"), reason: "", write_error: "", way: cooking ? BUILT : OFF, written: false,
+		read_ms: 0.0, build_ms: 0.0, before_ms: 0.0, bytes: 0, triangles: _triangles(f), signature: k.all
+	}
+	push(s.records, r)
+	let about: [long] = array(strata_cook.HEAD, 0)
+	var made: StrataModel? = none
+	if files.reads { made = _load(s, r, k, about) }
+	let loaded = made!=none
+	if !loaded&&files.only {
+		if !files.reads {
+			r.way = MISSING
+			r.reason = "no archive reader"
+			s.stats.missing += 1
+		}
+		s.stats.skipped += 1
+		files.say($"STRATA cook {name}: {r.reason}, using original model")
+		return false
+	}
+	if !loaded { made = _make(s, r, f, cooking) }
+	if let m = made { return _take(s, r, m, k, !loaded||about[1]<strata_cook.VERSION&&!files.only) }
+	return false
+}
+
+fn _no_key() -> strata_cook.StrataKey = strata_cook.StrataKey { all: 0, builder: 0, options: 0, layout: 0, materials: 0, indices: 0, vertices: 0, points: 0, corners: 0 }
+
+fn _take(s: Staging, r: StrataRecord, m: StrataModel, k: strata_cook.StrataKey, new: bool) -> bool {
+	let t = s.stats
+	let files = s.settings.files
+	t.skipped_parts += len(m.reasons)
+	if len(m.parts)==0 {
+		t.skipped += 1
+		r.reason = _more(r.reason, "no eligible primitives")
+		if len(m.reasons)>0 { r.reason += $" ({m.reasons[0]})" }
+		return false
+	}
+	if !m.certified||any(m.parts, p => !p.certified) {
+		t.failed += 1
+		push(s.warnings, $"Strata staging '{r.key}': {m.certified ? "LOD seam topology is not certified; retain Legacy" : "cross-material/source seam topology is not certified"}")
+		return false
+	}
+	for p in m.parts {
+		t.parts += 1
+		t.clusters += clusters_of(p)
+		t.leaves += len(p.leaves)/5
+		t.index_bytes += 4*long(len(p.indices))
+		t.certified += 1
+		t.rejected += p.rejected
+	}
+	t.shared += m.shared
+	t.certified_models += 1
+	if new&&files.writes&&!files.only {
+		let place = files.target+strata_cook.file_name(r.key, "stratack")
+		var why = ""
+		if let bytes = encode(m, k, r.build_ms) { why = files.write(strata_cook.file_name(r.key, "stratack"), bytes) } else e { why = e }
+		if why=="" {
+			t.written += 1
+			r.written = true
+			files.say($"STRATA cook {r.key}: written {place}")
+		} else {
+			r.write_error = why
+			push(s.warnings, $"STRATA cook '{r.key}': {why}")
+			files.say($"STRATA cook {r.key}: write failed: {why}")
+		}
+	}
+	if !s.settings.keeps_leaves {
+		for p in m.parts {
+			p.points = []
+			p.corners = []
+		}
+	}
+	s.models[r.key] = m
+	t.staged += 1
+	return true
+}
+
+// Forgets the indices of a model whose pages are in a file and whose roots are on the card. How many bytes that were.
+fn archive(s: Staging, name: str) -> long {
+	if !has(s.models, name) { return 0 }
+	var bytes: long = 0
+	for p in s.models[name].parts {
+		if len(p.indices)==0 { continue }
+		bytes += 4*long(len(p.indices))
+		p.archived = len(p.indices)
+		p.indices = []
+	}
+	return bytes
+}
+
+// The tables of groups are on the card.
+fn forget_words(s: Staging) {
+	for name in keys(s.models) {
+		for p in s.models[name].parts { p.words = [] }
+	}
+}
+
+fn _record(d: strata_samples.Dice, s: Staging) {
+	let t = s.stats
+	for x in [t.staged, t.skipped, t.failed, t.parts, t.skipped_parts, t.certified_models, t.loaded, t.written, t.old, t.missing, t.unreadable] { strata_samples.mix(d, x) }
+	for x in [t.clusters, t.leaves, t.index_bytes, t.certified, t.rejected, t.shared] { strata_samples.mix(d, x) }
+	for w in s.warnings { strata_samples.say(d, w) }
+	for r in s.records {
+		for x in [r.file, r.reason, r.write_error, way_name(r.way)] { strata_samples.say(d, x) }
+		strata_samples.mix(d, r.written ? 1 : 0)
+		strata_samples.mix(d, r.bytes)
+		strata_samples.mix(d, r.triangles)
+		strata_samples.mix(d, unchecked(long(r.signature)))
+	}
+}
+
+test "models of a scene" {
+	let d = strata_samples.Dice { s: 11, sum: 14695981039346656037 }
+	let disk: {str: [u8]} = {}
+	for turn in 0..150 {
+		let m = strata_samples.model(d)
+		let odd = map(m.materials, x => false)
+		if strata_samples.below(d, 20)==0 { odd[1] = true }
+		let f = from_draft(m, model_scene.places(m.nodes), odd)
+		let g = usual_settings()
+		g.options = strata.StrataOptions { points: 8+strata_samples.below(d, 57), triangles: 8+strata_samples.below(d, 100), children: 2+strata_samples.below(d, 7), levels: 1+strata_samples.below(d, 16), ratio: 0.5, error: 0.02 }
+		g.way = StrataWay { prepared: strata_samples.below(d, 2)==0, tolerant: strata_samples.below(d, 3)!=0 }
+		g.keeps_leaves = strata_samples.below(d, 2)==0
+		if strata_samples.below(d, 25)==0 { g.most_vertices = 50 }
+		let said: [str] = []
+		let reads = strata_samples.below(d, 3)!=0
+		let writes = strata_samples.below(d, 3)!=0
+		g.files = _files(disk, said, reads, writes, strata_samples.below(d, 6)==0)
+		let s = staging(g)
+		let name = "model"+str(turn)
+		if strata_samples.below(d, 3)==0 { stage(s, name+"x", f) }
+		stage(s, name, f)
+		_record(d, s)
+		for k in keys(disk) {
+			for b in disk[k] { strata_samples.mix(d, int(b)) }
+		}
+		if strata_samples.below(d, 3)==0&&len(f.words)>0 { // another model
+			let at = strata_samples.below(d, len(f.words))
+			f.words[at] = 7
+			f.vertices[at] = _number(7)
+		}
+		for k in keys(disk) {
+			if strata_samples.below(d, 4)==0 {
+				let at = strata_samples.below(d, len(disk[k]))
+				disk[k][at] = strata_samples.below(d, 256)
+			}
+		}
+		g.files = _files(disk, said, true, false, strata_samples.below(d, 2)==0)
+		let again = staging(g)
+		stage(again, name, f)
+		_record(d, again)
+		strata_samples.mix(d, archive(again, name))
+		for x in said { strata_samples.say(d, x) }
+		for k in keys(disk) { remove(disk, k) }
+	}
+	assert d.sum==2098878790611811259
+}
+
+fn _files(disk: {str: [u8]}, said: [str], reads, writes, only: bool) -> StrataFiles {
+	return StrataFiles {
+		reads, writes, only, read: n => _get(disk, n), write: (n, b) => _put(disk, n, b), folder: "a/", target: "b/", say: s => _keep(said, s), clock: () => 0.0
+	}
+}
+
+fn _get(disk: {str: [u8]}, n: str) -> [u8]? {
+	if has(disk, n) { return disk[n] }
+	return none
+}
+
+fn _keep(to: [str], s: str) { push(to, s) }
+
+fn _put(disk: {str: [u8]}, name: str, bytes: [u8]) -> str {
+	disk[name] = bytes
+	return ""
+}

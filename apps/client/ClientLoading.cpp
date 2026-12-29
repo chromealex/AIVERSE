@@ -12,7 +12,6 @@
 #include <cstdlib>
 #include <cmath>
 #include <limits>
-#include <imgui.h>
 
 namespace nemi::client {
 namespace {
@@ -63,22 +62,21 @@ std::string GameClient::initLabel(int step) const {
     return tr(keys[std::clamp(step, 0, 6)]);
 }
 
-void GameClient::drawLoadingStatus(gfx::Device& dev, double dt, float progress, const std::string& label) {
-    overlay_.newFrame(std::max(dt, 0.001));
-    auto* draw = ImGui::GetForegroundDrawList();
-    const float w = ImGui::GetIO().DisplaySize.x, h = ImGui::GetIO().DisplaySize.y;
+void GameClient::drawLoadingStatus(gfx::Device& dev, float progress, const std::string& label) {
+    overlay_.newFrame();
+    const float w = overlay_.width(), h = overlay_.height(), line = overlay_.fontSize();
     const auto percent = tr("loading.progress", i18n::Args().num("percent", int(progress * 100 + 0.5f)));
     const float y = h * 0.80f;
     // Clip long resource paths; never let them run outside a narrow phone window.
-    draw->PushClipRect({w * 0.06f, y - 4}, {w * 0.94f, h}, true);
-    const auto size = ImGui::CalcTextSize(label.c_str());
-    draw->AddText({std::max(w * 0.07f, (w - size.x) * 0.5f), y}, IM_COL32(235,235,235,255), label.c_str());
-    draw->AddText({(w - ImGui::CalcTextSize(percent.c_str()).x) * 0.5f, y + ImGui::GetTextLineHeight() + 6}, IM_COL32(180,180,180,255), percent.c_str());
+    overlay_.pushClip(w * 0.06f, y - 4, w * 0.94f, h);
+    const auto size = overlay_.textSize(line, label);
+    overlay_.text(line, std::max(w * 0.07f, (w - size.x) * 0.5f), y, rgba(235,235,235,255), label);
+    overlay_.text(line, (w - overlay_.textSize(line, percent).x) * 0.5f, y + line + 6, rgba(180,180,180,255), percent);
     if (platform::hostedView()) {
-        draw->AddRectFilled({w*.1f, h*.9f}, {w*.9f, h*.9f+4}, IM_COL32(50,50,50,255));
-        draw->AddRectFilled({w*.1f, h*.9f}, {w*(.1f+.8f*progress), h*.9f+4}, IM_COL32(255,120,30,255));
+        overlay_.rect(w*.1f, h*.9f, w*.9f, h*.9f+4, rgba(50,50,50,255));
+        overlay_.rect(w*.1f, h*.9f, w*(.1f+.8f*progress), h*.9f+4, rgba(255,120,30,255));
     }
-    draw->PopClipRect();
+    overlay_.popClip();
     gfx::PassDesc pass;
     pass.clearColorEnabled = false; pass.clearDepthEnabled = false;
     pass.colorTarget = hostColor_; pass.depthTarget = hostDepth_;
@@ -332,7 +330,7 @@ void GameClient::frameMapLoading(gfx::Device& dev, double dt) {
     } else loadingSplash_.draw(dev, 1, true, platform::dpiScale());
     const auto label = loadingCursor_ < loadingTypes_.size()
         ? tr("loading.resource", i18n::Args().str("name", (view_->preparingResource().empty() ? view_->typeResource(loadingTypes_[loadingCursor_]) : view_->preparingResource()))) : tr(shadersReady ? "loading.ready" : "loading.shaders");
-    if (!mapSplashOff_) drawLoadingStatus(dev, dt, loadingSplash_.shownProgress(), label);
+    if (!mapSplashOff_) drawLoadingStatus(dev, loadingSplash_.shownProgress(), label);
     if (assetsReady && (mapSplashOff_ || (loadingSplash_.imagesLoaded() && loadingSplash_.shownProgress() >= 0.98f))) {
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - loadingStarted_).count();
         std::printf("[loading] map assets ready in %.1f ms (%zu types)\n", ms, loadingTypes_.size());

@@ -743,14 +743,33 @@ Nanoseconds for one step with drawing, the best of 9 runs on a machine without o
 
 The smallest are 0.1 to 0.2 us slower: a call hands over 26 arrays.
 
+## What RmlUi draws with
+
+RmlUi stays (owner, 2026-12-29), so what it asks of the engine has a thin side in C++ (`engine/ui/fledge`) that stays too:
+
+- `ui_paint.fdg` behind `Renderer.cpp`: geometry, pictures, scissors and masks, buffers that are used again on GL.
+- `ui_font.fdg`, `ui_letters.fdg` behind `Letters.cpp`: fonts, glyphs on sheets, lines of text, effects of RmlUi around letters.
+- `ui_linear.fdg` behind `Linear.cpp`: the layer that is blended in linear light.
+
+A line of text only reads what is there; what is missing (a glyph, a pair, an effect) is made before, so that the memory of the object does not grow
+with every text. Pictures are still decoded by stb_image, until `engine/atlas` has moved. 1,800 random plays of 150 steps through RmlUi (geometry, pictures, scissors, turns,
+fonts, effects, a card that fails) make the same calls of the card and the same lines as the old classes; new is only a message when the pipeline
+cannot be made. Such a play takes 1.35 of the time: nearly all of it is a picture of a file or of a sheet of glyphs byte after byte (`premultiply`,
+`picture`), once for each. To be made faster before 6.0.0.
+
+## What lies over the picture of a game
+
+`flat_draw.fdg` behind `engine/render/FlatDraw.h` draws bars, labels, lines, pictures and panels of text over a finished frame, instead of the lists of
+Dear ImGui (owner, 2026-12-29: ImGui leaves the engine before 6.0.0). It has the letters of `ui_font.fdg`. In use: overlays of a game and of a grid, the
+race, controls for fingers, the loading screen, the pointer of a gamepad, the voxel example, `apps/place`. Pictures of random scenes, made by one small
+rasterizer from the lists of both, differ by 0.0003 of full brightness on average, at the soft edges only; every text has the size it had.
+A frame of 30 bars with frames, dots and labels takes 112 microseconds instead of 17: 150 calls, each through the border. To be made faster before 6.0.0.
+
 ## Ready, waits for its callers
 
 The host of a client starts the loading screen and shows the skeletons, so these C++ files go when `apps/client` moves. Compared through a
 device that notes every call: 11,500 random blocks of a project with whole starts, 16,600 random plays of the skeletons of `tests/data/spine` with
 spoiled files among them; no difference. A skeleton takes 0.66 of the time.
-
-Letters of the interface are all in `ui_font.fdg`: the client gives it files and asks for lines of triangles and pictures. 6,200 random plays with
-every font of the engine, languages from right to left, effects and late files; no difference, 0.97 of the time.
 
 - `engine/view/Frustum.h`: `plane_tests.fdg`
 - `engine/splash/SplashData.h`: `splash_file.fdg`, `splash_play.fdg`, `splash_screen.fdg`
@@ -759,7 +778,6 @@ every font of the engine, languages from right to left, effects and late files; 
 - `engine/splash/SplashScreen.cpp`: `splash_screen.fdg`
 - `engine/splash/SplashBoot.h`: `splash_boot.fdg`
 - `engine/splash/SplashBoot.cpp`: `splash_boot.fdg`
-- `engine/ui/UiFont.cpp`: `ui_font.fdg`
 - `engine/spine/SpineSkeleton.h`: `spine_figure.fdg`
 - `engine/spine/SpineSkeleton.cpp`: `spine_figure.fdg`
 - `engine/spine/SpineRender.h`: `spine_figure.fdg`

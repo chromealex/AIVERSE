@@ -40,7 +40,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Rays along the screen for reflections, light around and small shadows (LUMA hybrid); rays with several sources of answers; shadows in corners with ray tracing hardware alone | `mixed_screen.fdg`, `mixed_rays.fdg` | the code in `LumaWeaveHybrid{DepthDispatch,DepthPass,DepthResources,AtlasPack,StreamingDepth,FusedDispatch,Resolve,Composite,CompositeBridge,ViewRuntime,PipelineOwner,Coordinator}.h` and `LumaWeaveHybrid{BackendPolicy,LightingDispatch,EvidenceFusion,EvidenceConvert,MaterialQuery,NativeQuery,NativeBatch,NativeRuntime,NativeAoFrame,TraceFrame,AoRuntime,AoOwner}.h` |
 | Shadows in corners for a whole scene: what they may cost, the things that are drawn as a scene for rays, where their triangles come from | `ao_policy.fdg`, `ao_capture.fdg`, `ao_sources.fdg` | the code in `HybridAoScenePolicy.h`, `HybridAoReceiverRegion.h`, `HybridAoReactiveHistory.h`, `LumaWeaveHybridAo{RendererCapture,GpuSources,GeometryCooker,SoftwarePublication}.h` |
 | Direct light of lamps on the whole screen, its trees of triangles, the packet with the maps of lamps, pictures that wait | `luma_screen.fdg`, `luma_send.fdg`, `shadow_packet.fdg` | the code in `LumaWeaveScreenMetal.h`, `LumaWeavePagedGeometryUpload.h`, `LumaWeaveShadowGpu{Packet,Upload}.h`, `LumaWeaveShadowDiagnostics.h`, `LumaWeaveTextureRetirement.h` |
-| The light of LUMA in the finished picture: which view it may light, how fine, the pictures of materials and sides, the pass that adds it | `luma_layer.fdg`, `luma_owner.fdg` | the direct light half of `LumaWeavePostProcess.h`; **moved, waits for the switch**, the shadows in corners of that file are still C++ |
+| The light of LUMA in the finished picture: which view it may light, how fine, the pictures of materials and sides, the pass that adds it | `luma_layer.fdg`, `luma_owner.fdg` | the direct light half of `LumaWeavePostProcess.h`; moved, waits for the switch |
+| Shadows in corners for a view: what is asked, trees for the rays, who traces, pictures of before, the pass that adds them; light of mixed rays | `ao_layer.fdg`, `ao_owners.fdg`, `ao_scene.fdg` | the other half of `LumaWeavePostProcess.h` with the state that the C++ around the `ao_*` files holds; moved, waits for the switch |
 | What throws shadows: the casters of a frame and what changed among them, the leaves of STRATA models that a page draws | `shadow_casters.fdg`, `shadow_leaves.fdg` | the code in `SunShadowCasterPages.h`, `SunShadowStrataLeaves.h`, `VirtualShadowLocalCasterPages.h`, `VirtualShadowLocalRaster.h` |
 | PRISMA, the effects over a finished picture: the list of effects and ready looks, settings of a game and a map, what effects cost, zones around the camera, the order of passes and shared pictures | `post_effects.fdg`, `post_styles.fdg`, `post_settings.fdg`, `post_cost.fdg`, `post_volumes.fdg`, `frame_plan.fdg` | the code of `PrismaData.cpp`, `PrismaVolumeData.cpp`, `PrismaVolumes.h`, `PrismaRenderGraph.h`, `PrismaStylePresets.h` |
 | PRISMA, the numbers of a frame: scale of the scene by the time of the GPU, water on the lens and over the camera, shafts of the sun, everything the last pass gives its shader, the chain of passes from the glow to the shafts, measuring the light, and the numbers of shaded corners, reflections, movement, shutter, focus, frames brought together, SMAA and FSR; the size of the scene, the memory a view may have, the shifts of its frames | `post_frame.fdg`, `post_chain.fdg`, `post_passes.fdg`, `post_view.fdg` | the same code of `Prisma.cpp`, `PrismaAdaptiveResolution.h`, `PrismaLensWater.h` |
@@ -72,6 +73,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Files of STRATA models that are ready to use (`.stratack`) | `strata_cook.fdg` | the code in `engine/render/StrataCooked.cpp` |
 | Archives of STRATA pages (`.strataidx`) | `strata_pages.fdg` | the format in `engine/render/StrataDiskPages.cpp` |
 | Triangles, leaves and relief that throw shadows, as rows for the card; rays through trees of them that see holes of leaves | `cast_rows.fdg` with `gi_tree.fdg` | the code in `LumaGpuAlphaPacket.h`, `LumaGpuReliefPacket.h`, `GiCpuAlphaVisibility.h`, `MacroUploadedRelief.h` |
+| The same grids on the card: pictures of their light, moving them, the light at points of a picture, which views have which | `probe_rooms.fdg` | `LumaWeaveDdgi{*Dispatch,*Resources,*Runtime,Metadata,ViewRegistry,Host,PbrResolve,CascadeCompose}.h`; moved, waits for the switch |
 | Grids of light probes around the eye: their levels, places in the picture, moving, rays of a frame, the budget, which views have one | `probe_grids.fdg` | the code in `LumaWeaveDdgi{Volume,Atlas,Cascades,Scroll,Rays,AdaptiveBudget,IrradianceDispatch,Metadata,ViewRegistry}.h` |
 | Dark corners from the shapes themselves: the least and the most that a picture of leaves covers, its pages and names; sizes of the pictures of depth and of the answers | `ao_covers.fdg`, `mixed_plan.fdg` | the code in `ModelAlphaCoverage.h`, `ModelAlphaSpatialCoverage.h`, `LumaWeaveHybridAo{AlphaAbi,AlphaRegistry,InstanceAbi}.h`, `LumaWeaveHybrid{Atlas,CompactAtlas,DepthScratch,Resolution,ResolutionGovernor}.h` |
 | What things need of MACRO on the screen: their rectangle, how large a point is, which parts of a material show; how many grains a camera sees | `screen_needs.fdg`, `grain_count.fdg` | the code in `MacroScreenDemand.h`, `MacroProjectedDetail.h`, `MacroFrustumEstimate.h` |
@@ -214,6 +216,11 @@ engine knows is a function that Fledge calls. Nanoseconds of one call before and
 
 What is still slower are calls that calculate little: 30 to 60 ns of each are the way into the library. The requests 83, 86, 87 and 89 of the Fledge repository cut that.
 The star of layout 9 has its own way through the 19 prisms in `grain_shapes.fdg`, 20 times faster than that of the shaders; a test compares the two.
+
+Squares of the screen on the card are `macro_tiles.fdg`: the kernels and their checks, a square drawn three times from the draws of the scene, pictures and
+buffers for eight squares, the list of draws, wishes, turns of views. `macro_sites.fdg` has the same for single places on the CPU, and the numbers for
+the kernels. 30,000 random games of eight frames (181,000 squares drawn, 20 million calls of the device, a third with refusals) give the same calls and
+answers as the C++. A device is known by its address, not by a lease: whoever makes a new device closes the rooms first.
 
 ## Choices of a frame in detail
 
@@ -509,8 +516,20 @@ of the world 101 / 228 ns, the light at a point 42 / 74 ns.
 On the graphics card (`gi_card.fdg`): `GiGpuSmallScene.h` and `GiGpuPagedCasterPacket.h` only declare now, `engine/render/fledge/GiCard.cpp` hands over what
 they hold. Sent are the pieces of 4 KB whose bytes changed, as before. 7903 good changes and answers of random scenes on a device that sometimes refuses give the
 same 37747 calls as the C++ before (`tests/fledge/light_card.cpp`). `gi_card.fdg` also has the rules of grids around a camera of `GiMainGpuBridge.h`, and
-`caster_refit.fdg` the calls of `GiGpuCasterRefitMetal.h` and `GiGpuClusterCasterBatch.h`: equal for 200000 random grids and 60000 random batches, but what these
-classes keep from frame to frame is still C++.
+`caster_refit.fdg` the calls of `GiGpuCasterRefitMetal.h` and `GiGpuClusterCasterBatch.h`: equal for 200000 random grids and 60000 random batches.
+
+What a scene keeps from frame to frame is in Fledge for Fledge, without a side in C++: `gi_queue.fdg` (which probes are next, the time they may take),
+`gi_world.fdg` (pieces of a world, their trees, pages on the card, which of them light can meet), `gi_probes.fdg` (the processor's grid and its picture),
+`gi_frames.fdg` (up to three grids around the camera on the card) and `gi_host.fdg` (settings of a game, the choice between both, changes while frames go on).
+Random scenes on a device that sometimes refuses, loses frames or stops give the same calls and answers as the C++ of 71045111d8: 6000 scenes on the card
+(6.6 million calls), 6000 on the processor, 1500 worlds of pages, 3000 games with settings, some of them wrong. One text differs: after a refused move of the
+grids the C++ could still say "waiting for prior GPU users" of an earlier frame, Fledge says why it was refused. Their speed is not measured yet.
+
+`gi_holes.fdg` holds what a ray of this light finds on a leaf with holes, on grains and on relief: 34,000 random scenes with 1.3 million rays give the
+same hits as the C++ (431 ms before, 373 ms now for 220,000 rays, GCC). `gi_movers.fdg` puts triangles that move into the frame of the card: streams of
+vertices a kernel wrote, groups of triangles the card chose, bodies with joints. 40,000 random frames, a third with refusals, give the same calls and
+answers. Two differences: the C++ asked a model whether its vertices were kept in memory, a model in Fledge keeps none; what lies beside the triangles is
+asked once more after encoding whether it is still true, whatever its kind (the C++ asked only relief of land).
 
 ## Lamps of LumaWeave in detail
 
@@ -1062,3 +1081,93 @@ calls of the card and all answers are those of the old class, GCC and Clang (133
 comparison: trees made by the card, and what the layer only hands on to the effects behind it.
 
 `GPU-TWIN`: the LUMA kernels in `engine/compute/shaders`. `SIMD: exempt`: a few numbers for each call.
+
+### Shadows in corners
+
+`ao_scene.fdg` says what a request, a tree and a picture are and which are good. `ao_owners.fdg` holds what the C++ around the `ao_*` files holds: kernels, trees
+of the processor and of the card, pictures of before, movement, the hardware and the times. `ao_layer.fdg` is the other half of `LumaWeavePostProcess.h`: a
+request before the frame, the tree when the renderer has one, the choice of who traces, the picture. They call the `ao_*` modules directly. In 480 random games
+of 80 frames, half of them with a card that fails, the calls of the card and all answers are those of the old class, GCC and Clang (26860 pictures by the
+software, 736 by the hardware, 1392 with a history, 361 where the hardware checks the software, 88 where it goes ahead). Not in the comparison: `mix_light`
+(the light of mixed rays put into the picture; its parts are compared in `mixed_screen.fdg`) and exceptions of the C++.
+
+`GPU-TWIN`: the ambient occlusion kernels in `engine/compute/shaders`. `SIMD: exempt`: a few numbers for each call.
+
+### Grids of probes on the card
+
+`probe_rooms.fdg` drives the kernels of light probes: one grid, grids in grids, the views that have them, the share of rays of a frame. In 600 random games of
+400 steps, half of them with a card that fails, the calls of the card and all answers are those of the C++, GCC and Clang (5959 pictures of light, 262 moves
+of a grid, 661 views lit).
+
+`GPU-TWIN`: `engine/compute/shaders/probe_light.fdg`. `SIMD: exempt`: a few numbers for each call.
+
+## Ready, waits for its callers
+
+The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
+
+- `engine/render/DynamicGiHost.h`: `gi_host.fdg`
+- `engine/render/GiAttention.h`: `gi_queue.fdg`
+- `engine/render/GiChunkedGeometry.h`: `gi_world.fdg`
+- `engine/render/GiCpuAlphaImage.h`: `gi_holes.fdg`
+- `engine/render/GiCpuAlphaVisibility.h`: `gi_holes.fdg`
+- `engine/render/GiCpuTraceBudget.h`: `gi_queue.fdg`
+- `engine/render/GiDynamicProbeReference.h`: `gi_probes.fdg`
+- `engine/render/GiDynamicProbeTexture.h`: `gi_probes.fdg`
+- `engine/render/GiGeometryScene.h`: `gi_world.fdg`
+- `engine/render/GiGpuCasterRefitMetal.h`: `gi_movers.fdg`
+- `engine/render/GiGpuCasterStatus.h`: `gi_movers.fdg`
+- `engine/render/GiGpuCasterStatusTail.h`: `gi_movers.fdg`
+- `engine/render/GiGpuCasterTriangleBudget.h`: `gi_movers.fdg`
+- `engine/render/GiGpuChunkBvhCache.h`: `gi_world.fdg`
+- `engine/render/GiGpuClusterCasterBatch.h`: `gi_movers.fdg`
+- `engine/render/GiGpuDeformedCasterBatch.h`: `gi_movers.fdg`
+- `engine/render/GiGpuPagedBvhArena.h`: `gi_world.fdg`
+- `engine/render/GiGpuPagedCasterPacket.h`: `gi_world.fdg`
+- `engine/render/GiGpuResidencyPlanner.h`: `gi_world.fdg`
+- `engine/render/GiGpuSmallScene.h`: `gi_frames.fdg`
+- `engine/render/GiMainCpuBridge.h`: `gi_probes.fdg`
+- `engine/render/GiMainGpuBridge.h`: `gi_frames.fdg`
+- `engine/render/GiPresentationPolicy.h`: `gi_frames.fdg`
+- `engine/render/GiTextureBudget.h`: `gi_frames.fdg`
+- `engine/render/GiTraceGeometry.h`: `gi_world.fdg`
+- `engine/render/GiUpdateScheduler.h`: `gi_queue.fdg`
+- `engine/render/GiWorldDirtyAccumulator.h`: `gi_queue.fdg`
+- `engine/render/GpuResourceRetirement.h`: `gpu_owned.fdg`
+- `engine/render/LumaWeavePostProcess.h`: `ao_layer.fdg`
+- `engine/render/MacroAdaptiveReplay.h`: `macro_tiles.fdg`
+- `engine/render/MacroGpuScreen.cpp`: `macro_tiles.fdg`
+- `engine/render/MacroGpuScreen.h`: `macro_tiles.fdg`
+- `engine/render/MacroReplayFairness.h`: `macro_tiles.fdg`
+- `engine/render/MacroScreenDemand.h`: `macro_tiles.fdg`
+- `engine/render/MacroScreenTiles.h`: `macro_tiles.fdg`
+- `engine/render/MacroTileCapture.h`: `macro_sites.fdg`
+- `engine/render/MacroTileComposition.h`: `macro_sites.fdg`
+- `engine/render/MacroTileFeather.h`: `macro_sites.fdg`
+- `engine/render/MacroTileReplay.h`: `macro_tiles.fdg`
+- `engine/render/MacroTileScratchPool.h`: `macro_tiles.fdg`ue.fdg`
+- `engine/render/GiWorldDirtyAccumulator.h`: `gi_queue.fdg`
+- `engine/render/GpuResourceRetirement.h`: `gpu_owned.fdg`
+- `engine/render/LumaWeaveDdgiAdaptiveBudget.h`: `probe_grids.fdg`
+- `engine/render/LumaWeaveDdgiAtlas.h`: `probe_grids.fdg`
+- `engine/render/LumaWeaveDdgiCascadeCompose.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiCascadeRuntime.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiCascades.h`: `probe_grids.fdg`
+- `engine/render/LumaWeaveDdgiHistoryResources.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiHost.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiIrradiance.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiIrradianceDispatch.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiMetadata.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiPbrResolve.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiRays.h`: `probe_grids.fdg`
+- `engine/render/LumaWeaveDdgiSampleDispatch.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiSamplePass.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiScroll.h`: `probe_grids.fdg`
+- `engine/render/LumaWeaveDdgiScrollDispatch.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiTemporal.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiTemporalDispatch.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiViewRegistry.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiVisibility.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiVisibilityDispatch.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeaveDdgiVolume.h`: `probe_grids.fdg`
+- `engine/render/LumaWeaveDdgiVolumeRuntime.h`: `probe_rooms.fdg`
+- `engine/render/LumaWeavePostProcess.h`: `ao_layer.fdg`

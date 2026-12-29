@@ -1,0 +1,443 @@
+// Random things and passes for the choice of programs (`model_choice`, `model_texts`, `model_programs`). The numbers of a case are flat, so that the
+// comparison with the C++ that was there before could read the same ones; the sums that the tests record agreed with it.
+use drawn_model
+use encoding
+use gpu
+use gpu_draw as draw
+use item_rows
+use look_rows
+use macro_optics
+use macro_profile
+use model_choice
+use model_draft
+use model_programs
+use model_queue
+use model_texts
+use model_trial
+
+struct Case {
+	// The pass
+	backend, slots, instances, quality, main, aside, lit, mask, extra, capture, around, sky, rooms, view, calls, again, depth_first, rays, plates, coarse,
+	one_tap, sun_pages, sun_cuts, sun_split, lamp_pages, owner, owner_grains: int
+	// What others answer
+	heights, pages, card_fine, stream_ready: int
+	// What is asked
+	phase, many, card, palette, fine, close, screen, tile, forced, checked, ray, sun, lamps: int
+	// The thing
+	joints, baked, shapes, light, tint, flags, fade, fades_out, card_fade, card_count, looks, stream, side, traced, rigid, burnt, sure_stream, sure_pose,
+	sure_wind, bends, in_view, colour_role, shadow_role, chosen, node, mesh: int
+	// Its graph: 0 none, 1 of the wind, 2 of a tree far away, 3 another
+	graph, graph_pictures, graph_paged, graph_quality, graph_gives: int
+}
+
+fn cells(c: Case) -> [long] {
+	let out: [long] = []
+	for v in [c.backend, c.slots, c.instances, c.quality, c.main, c.aside, c.lit, c.mask, c.extra, c.capture, c.around, c.sky, c.rooms, c.view, c.calls, c.again,
+		c.depth_first, c.rays, c.plates, c.coarse, c.one_tap, c.sun_pages, c.sun_cuts, c.sun_split, c.lamp_pages, c.owner, c.owner_grains, c.heights, c.pages,
+		c.card_fine, c.stream_ready, c.phase, c.many, c.card, c.palette, c.fine, c.close, c.screen, c.tile, c.forced, c.checked, c.ray, c.sun, c.lamps, c.joints,
+		c.baked, c.shapes, c.light, c.tint, c.flags, c.fade, c.fades_out, c.card_fade, c.card_count, c.looks, c.stream, c.side, c.traced, c.rigid, c.burnt,
+		c.sure_stream, c.sure_pose, c.sure_wind, c.bends, c.in_view, c.colour_role, c.shadow_role, c.chosen, c.node, c.mesh, c.graph, c.graph_pictures,
+		c.graph_paged, c.graph_quality, c.graph_gives] { push(out, v) }
+	return out
+}
+
+// How often something departs from the plain case, in percent.
+struct _Odds { d: model_trial.Dice, odd: int }
+
+fn _odd(o: _Odds) -> int = model_trial.chance(o.d, o.odd) ? 1 : 0
+fn _even(o: _Odds) -> int = 1-_odd(o)
+fn _part(o: _Odds, n: int) -> int = model_trial.chance(o.d, o.odd) ? model_trial.below(o.d, n) : 0
+
+fn _plain_case(d: model_trial.Dice, o: _Odds) -> Case {
+	let slots = [32, 32, 32, 31, 28, 18, 17, 16, 15, 14, 13]
+	return Case { backend: model_trial.below(d, 5), slots: slots[model_trial.chance(d, 60) ? 0 : model_trial.below(d, 11)], instances: 40+model_trial.below(d, 2)*24,
+		quality: 2-_part(o, 3), main: _even(o), aside: _odd(o), lit: _even(o), mask: _odd(o), extra: _part(o, 6), capture: _part(o, 3), around: _odd(o),
+		sky: _odd(o), rooms: _odd(o), view: _part(o, 5), calls: _odd(o), again: _odd(o), depth_first: _odd(o), rays: _odd(o), plates: _even(o), coarse: _odd(o),
+		one_tap: _odd(o), sun_pages: _even(o), sun_cuts: _even(o), sun_split: model_trial.below(d, 2), lamp_pages: _even(o), owner: [0, 2, 4][model_trial.below(d, 3)],
+		owner_grains: 1+model_trial.below(d, 10), heights: 0, pages: _part(o, 3), card_fine: _even(o), stream_ready: _even(o), phase: 1, many: 0, card: 0,
+		palette: _odd(o), fine: _even(o), close: _even(o), screen: model_trial.chance(d, 75) ? 7 : model_trial.below(d, 8), tile: 0, forced: -1, checked: 0, ray: 0,
+		sun: 0, lamps: 0, joints: _odd(o)-1, baked: _odd(o), shapes: _odd(o)-1, light: _part(o, 3), tint: _odd(o)!=0 ? 50 : 100,
+		flags: _odd(o)!=0 ? [1, 2, 4, 8, 16, 32, 64, 128][model_trial.below(d, 8)] : 0, fade: _odd(o)!=0 ? 50 : 100, fades_out: _odd(o), card_fade: _odd(o)*25,
+		card_count: _odd(o)*3, looks: _odd(o), stream: _odd(o)*9000, side: _part(o, 3), traced: _even(o), rigid: _even(o), burnt: _odd(o)*25, sure_stream: 0,
+		sure_pose: 0, sure_wind: 0, bends: _odd(o), in_view: _even(o), colour_role: _part(o, 3), shadow_role: _part(o, 3), chosen: _odd(o)*7000, node: 0, mesh: _odd(o),
+		graph: _part(o, 4), graph_pictures: model_trial.below(d, 5), graph_paged: model_trial.below(d, 2), graph_quality: _part(o, 3),
+		graph_gives: model_trial.below(d, 1024) }
+}
+
+// Cases of one kind each, from which little departs: with chance alone nearly everything would be refused at the first question.
+fn some_case(seed: int) -> Case {
+	let d = model_trial.dice(seed)
+	let kind = seed%10
+	let odd = [6, 2, 2, 2, 2, 2, 4, 8, 25, 40][kind]
+	let c = _plain_case(d, _Odds { d: d, odd: odd })
+	let half = model_trial.below(d, 2)
+	c.heights = model_trial.chance(d, 60) ? 77 : 0
+	c.many = half
+	match kind {
+		2 => { // part of a picture, or nothing but the right one
+			c.many = 0
+			c.checked = half
+			c.tile = half!=0 ? 0 : 1+model_trial.below(d, 4)
+			c.forced = model_trial.below(d, 5)
+			if c.tile==4 {
+				c.many = model_trial.below(d, 2)
+				c.card = model_trial.below(d, 2)
+			}
+		}
+		3 => { // pages of shadows
+			c.sun = model_trial.chance(d, 70) ? 1 : 0
+			c.lamps = c.sun==0||model_trial.chance(d, 50) ? 1 : 0
+			let way = model_trial.below(d, 6)
+			if way==1 { c.sure_wind = 1 }
+			if way==1||way==2 { c.graph = model_trial.below(d, 3) }
+			if way>=2 { c.rigid = 0 }
+			if way==2 {
+				c.sure_wind = 1
+				c.bends = 1
+			}
+			if way==3||way==5 {
+				c.sure_stream = 1
+				c.stream = 9000
+			}
+			if way>=4 {
+				c.sure_pose = 1
+				let bend = model_trial.below(d, 3)
+				if bend==0||way==5 { c.joints = 0 } else if bend==1 { c.baked = 1 } else { c.shapes = 0 }
+			}
+		}
+		4 => { // a clear plate
+			c.phase = 2
+			c.many = 0
+		}
+		5 => { // the graph of a surface that rays meet
+			c.ray = 5
+			c.heights = 77
+			c.many = 0
+			c.tile = half==0 ? 0 : 1+model_trial.below(d, 4)
+			c.forced = half==0 ? -1 : 3
+			if model_trial.chance(d, 20) {
+				c.many = 1
+				c.card = 1
+				c.backend = 0
+			}
+		}
+		6 => c.card = model_trial.below(d, 2)
+		7 => c.phase = model_trial.below(d, 5)
+		8 => {
+			c.phase = model_trial.below(d, 5)
+			c.card = model_trial.below(d, 2)
+			c.graph = model_trial.below(d, 4)
+		}
+		9 => {
+			c.phase = model_trial.below(d, 5)
+			c.card = model_trial.below(d, 2)
+			c.tile = model_trial.chance(d, 5) ? 1+model_trial.below(d, 4) : 0
+			c.forced = c.tile!=0 ? model_trial.below(d, 5) : -1
+			c.sun = _part(_Odds { d: d, odd: 5 }, 2)
+			c.lamps = _part(_Odds { d: d, odd: 5 }, 2)
+			c.sure_wind = model_trial.below(d, 2)
+			c.sure_pose = model_trial.below(d, 2)
+			c.sure_stream = model_trial.below(d, 2)
+		}
+		_ => c.rooms = model_trial.chance(d, 20) ? 1 : c.rooms
+	}
+	return c
+}
+
+fn some_model(seed: int) -> drawn_model.Model {
+	let d = model_trial.dice(seed+1000003)
+	let m = model_trial.full_model(d)
+	if seed%10<8 { for i in 0..len(m.pictures) { if !model_trial.chance(d, 3) { m.pictures[i] = model_trial.plain_picture(100+i) } } }
+	m.nodes = []
+	for i in 0..2 { push(m.nodes, drawn_model.Node { mesh: i, skin: -1, loose: false, bent: [] }) }
+	return m
+}
+
+fn some_look(seed: int, c: Case) -> drawn_model.Look {
+	let d = model_trial.dice(seed+2000003)
+	let kind = seed%10
+	let l = kind>=8||model_trial.chance(d, 6) ? model_trial.full_look(d) : model_trial.plain_look()
+	if kind<8 {
+		l.normals = model_trial.chance(d, 90) ? 1 : -1
+		l.picture = model_trial.below(d, 3)-1
+		if model_trial.chance(d, 3) { l.both_sides = true }
+		if model_trial.chance(d, 3) { l.light = drawn_model.Light.Plain }
+		if model_trial.chance(d, 2) { l.fringe = true }
+		if model_trial.chance(d, 3) { l.alpha = model_draft.Alpha.Mask }
+		if model_trial.chance(d, 3) { l.alpha = model_draft.Alpha.Blend }
+		if model_trial.chance(d, 5) { l.scatter = 0.5 }
+		if model_trial.chance(d, 5) { l.through = 0.5 }
+	}
+	if kind==0&&model_trial.chance(d, 25) {
+		l.normals = -1
+		l.light = drawn_model.Light.Plain
+	}
+	if kind==3&&model_trial.chance(d, 30) { l.alpha = model_draft.Alpha.Mask }
+	if kind==4 { l.alpha = model_draft.Alpha.Blend }
+	if l.alpha==model_draft.Alpha.Blend&&kind!=4&&model_trial.chance(d, 50) {
+		l.alpha = model_trial.chance(d, 50) ? model_draft.Alpha.Add : model_draft.Alpha.AddPlain
+	}
+	let names = macro_profile.presets()
+	if kind!=0&&model_trial.chance(d, 90) {
+		l.fine = macro_profile.preset(names[model_trial.below(d, len(names))])
+		if model_trial.chance(d, 30) { l.fine.contrast = 0.0 }
+		if model_trial.chance(d, 20) { l.fine.detail = 1+model_trial.below(d, 3) }
+		if kind==5 { l.fine = _continuous() }
+	}
+	if kind==4&&model_trial.chance(d, 90) { l.fine = macro_profile.preset(model_trial.chance(d, 50) ? "clearGlassSlab" : "clearIceSlab") }
+	l.graph = none
+	return l
+}
+
+fn _continuous() -> macro_profile.MacroMaterial {
+	var p = macro_profile.preset("stone")
+	p.mode = macro_profile.MacroMode.Height
+	p.height = 3
+	return p
+}
+
+let _GIVES: [str] = ["roughness", "metallic", "occlusion", "emission", "normal", "subsurfaceColor", "transmission", "vertexOffset", "vertexNormal", "alpha"]
+
+// `wind`, `canopy`: the code of the two graphs of the engine.
+fn _graph(c: Case, wind, canopy: drawn_model.Code?) -> drawn_model.Graph? {
+	if c.graph==0 { return none }
+	if c.graph<3 {
+		let kind = c.graph==1 ? drawn_model.GraphKind.Wind : drawn_model.GraphKind.Canopy
+		return drawn_model.Graph { kind: kind, quality: 0, moves: true, pictures: c.graph==1 ? 2 : 0, linear: 0, paged: false, scatters: false,
+			code: c.graph==1 ? wind : canopy }
+	}
+	let gives: {str: str} = { "color": "v0" }
+	for i in 0..len(_GIVES) { if c.graph_gives>>i&1!=0 { gives[_GIVES[i]] = $"v{i+1}" } }
+	let moves = c.graph_gives>>7&3!=0
+	let code = drawn_model.Code { id: 3, gl: "vec4 v0=SG_SAMPLE(sg_uv);\n", metal: "float4 v0=SG_SAMPLE(sg_uv);\n", point_gl: moves ? "vec4 v8;\n" : "",
+		point_metal: moves ? "float4 v8;\n" : "", functions_gl: "vec4 own_gl();\n", functions_metal: "float4 own_metal();\n", gives: gives }
+	return drawn_model.Graph { kind: drawn_model.GraphKind.Other, quality: c.graph_quality, moves: moves, pictures: c.graph_pictures, linear: 0,
+		paged: c.graph_paged!=0, scatters: c.graph_gives>>5&3!=0, code: code }
+}
+
+fn some_pass(c: Case, refusals: [str]) -> model_choice.Pass {
+	let backends = [model_choice.Backend.Metal, model_choice.Backend.Vulkan, model_choice.Backend.Gl, model_choice.Backend.Gles, model_choice.Backend.Other]
+	let extras = [model_choice.Extra.None, model_choice.Extra.Surface, model_choice.Extra.Shine, model_choice.Extra.Around, model_choice.Extra.Motion,
+		model_choice.Extra.MotionBent]
+	let captures = [model_choice.Capture.None, model_choice.Capture.Material, model_choice.Capture.Surface]
+	let heights = c.heights
+	let pages = c.pages
+	let card_fine = c.card_fine!=0
+	let ready = c.stream_ready!=0
+	return model_choice.Pass { backend: backends[c.backend], slots: c.slots, instances: c.instances, quality: c.quality, main: c.main!=0, aside: c.aside!=0,
+		light: c.lit!=0, mask: c.mask!=0, extra: extras[c.extra], capture: captures[c.capture], around: c.around!=0, sky: c.sky!=0, rooms: c.rooms!=0, view: c.view,
+		calls: c.calls!=0, again: c.again!=0, depth_first: c.depth_first!=0, rays: c.rays!=0, plates: c.plates!=0, coarse_light: c.coarse!=0, one_tap: c.one_tap!=0,
+		sun_pages: c.sun_pages!=0, sun_cuts: c.sun_cuts!=0, sun_split: c.sun_split!=0, lamp_pages: c.lamp_pages!=0, owner: c.owner, owner_grains: c.owner_grains,
+		plain_only: false, heights: (m, l) => heights, pages: (m, l) => _paged(m, l) ? pages : 0, card_fine: it => card_fine, stream_ready: it => ready,
+		refused: why => push(refusals, why) }
+}
+
+// A picture that is gone does not come back in pages.
+fn _paged(m: drawn_model.Model, l: drawn_model.Look) -> bool {
+	return l.picture<0||l.picture>=len(m.pictures)||look_rows.picture(m, l, look_rows.Slot.Colour)!=none
+}
+
+fn some_item(c: Case, m: drawn_model.Model, l: drawn_model.Look) -> model_queue.Item {
+	let it = model_queue.plain_item(m, l)
+	if c.looks!=0 { it.looks = [l] }
+	if c.stream!=0 { it.stream = drawn_model.Stream { buffer: c.stream, count: 3 } }
+	if c.chosen!=0 { it.chosen = drawn_model.Chosen { commands: c.chosen, mesh: 0, part: 0, material: 0, first: 0, count: 3 } }
+	it.n.joints = c.joints
+	it.n.baked = c.baked!=0
+	it.n.shapes = c.shapes
+	it.n.light = c.light
+	it.n.tint.w = f32(c.tint)*0.01
+	it.n.flags = c.flags
+	it.n.fade = f32(c.fade)*0.01
+	it.n.fades_out = c.fades_out!=0
+	it.n.card_fade = f32(c.card_fade)*0.01
+	it.n.card_count = u32(c.card_count)
+	it.n.side = c.side
+	it.n.traced_grains = c.traced!=0
+	it.n.rigid = c.rigid!=0
+	it.n.burnt = f32(c.burnt)*0.01
+	it.n.sure_stream = c.sure_stream!=0
+	it.n.sure_pose = c.sure_pose!=0
+	it.n.sure_wind = c.sure_wind!=0
+	it.n.bends = c.bends!=0
+	it.n.in_view = c.in_view!=0
+	it.n.colour_role = c.colour_role
+	it.n.shadow_role = c.shadow_role
+	it.n.node = c.node
+	it.n.mesh = c.mesh
+	return it
+}
+
+fn some_ask(c: Case) -> model_choice.Ask {
+	let phases = [item_rows.Phase.Shadow, item_rows.Phase.Solid, item_rows.Phase.Clear, item_rows.Phase.Outline, item_rows.Phase.DepthAfter]
+	let tiles = [model_choice.Tile.None, model_choice.Tile.Centre, model_choice.Tile.Base, model_choice.Tile.Candidate, model_choice.Tile.Receiver]
+	return model_choice.Ask { phase: phases[c.phase], many: c.many!=0, card: c.card!=0, palette: c.palette!=0, fine: c.fine!=0, close: c.close!=0, screen: c.screen,
+		tile: tiles[c.tile], forced: c.forced, checked: c.checked!=0, ray: u64(c.ray), sun: c.sun!=0, lamps: c.lamps!=0, ahead: false }
+}
+
+fn text_sum(s: str) -> long {
+	var h: u64 = 14695981039346656037
+	for i in 0..len(s) { h = unchecked((h^u64(s[i]))*1099511628211) }
+	return long(h>>1)
+}
+
+fn _yes(b: bool) -> long = b ? 1 : 0
+
+fn _bits(x: f32) -> long = long(encoding.f32_bits(f64(x)))
+
+fn _choice(seed: int, wind, canopy: drawn_model.Code?, refusals: [str]) -> model_choice.Choice? {
+	let c = some_case(seed)
+	let l = some_look(seed, c)
+	l.graph = _graph(c, wind, canopy)
+	return model_choice.choose(some_pass(c, refusals), some_item(c, some_model(seed), l), some_ask(c))
+}
+
+fn _described(seed: int, s: model_texts.Sources, c: model_choice.Choice) -> draw.ShaderDesc {
+	let gl = model_texts.RayText { relief: "relief_gl;", limits: "limits_gl;", size: "vec2(1.0)" }
+	let metal = model_texts.RayText { relief: "relief_metal;", limits: "limits_metal;", size: "float2(1.0)" }
+	return model_programs.shader_of(s, c, c.ray!=0 ? gl : none, c.ray!=0 ? metal : none, some_case(seed).backend==0)
+}
+
+// The text for vertices, pictures or Metal: to look for a difference.
+fn some_text(seed: int, s: model_texts.Sources, wind, canopy: drawn_model.Code?, which: int) -> str {
+	if let x = _choice(seed, wind, canopy, []) {
+		let d = _described(seed, s, x)
+		return [d.vertex, d.fragment, d.metal][which]
+	}
+	return ""
+}
+
+// All that a card is told of a program. With `texts` the sums of the three texts too.
+fn choice_words(seed: int, s: model_texts.Sources, wind, canopy: drawn_model.Code?, texts: bool) -> [long] {
+	let refusals: [str] = []
+	let choice = _choice(seed, wind, canopy, refusals)
+	let out: [long] = [text_sum(join(refusals, " "))]
+	if let x = choice {
+		push(out, text_sum(x.trouble))
+		if x.trouble!="" { return out }
+		push(out, x.fine)
+		push(out, _yes(x.plate))
+		let d = _described(seed, s, x)
+		if texts { for t in [d.vertex, d.fragment, d.metal] { push(out, text_sum(t)) } }
+		for v in [text_sum(d.label), long(d.textures), long(d.uniforms), _yes(d.linear), _yes(d.linked)] { push(out, v) }
+		_add_pipeline(out, model_programs.pipeline_of(x, 9))
+	} else { push(out, -1) }
+	return out
+}
+
+fn _add_pipeline(out: [long], d: draw.PipelineDesc) {
+	for v in [text_sum(d.label), long(d.shader), long(d.stride), long(d.indices), long(d.cull), long(d.blend), _yes(d.depth_only), _yes(d.depth_write),
+		_yes(d.color_write), _yes(d.depth_equal), _bits(d.bias), _bits(d.bias_slope), long(len(d.colors))] { push(out, v) }
+	for f in d.colors { push(out, f) }
+	for a in d.attributes {
+		push(out, a.location)
+		push(out, a.format)
+		push(out, a.at)
+	}
+}
+
+// ---- Programs before the first frame
+
+// The case of the pass, then: forms, passes that were there, bent, with clips that are kept, levels, batches, how many looks.
+fn warm_cells(seed: int) -> [long] {
+	let out = cells(_warm_case(seed))
+	for v in _warm_ways(seed) { push(out, v) }
+	return out
+}
+
+fn _warm_case(seed: int) -> Case {
+	let d = model_trial.dice(seed+3000003)
+	let c = _plain_case(d, _Odds { d: d, odd: 12 })
+	c.extra = c.extra%3 // the C++ made programs of the passes for motion again in place of the plain ones
+	if seed%3!=0 {
+		c.depth_first = 0
+		c.again = 0
+		c.mask = 0
+	}
+	return c
+}
+
+fn _warm_ways(seed: int) -> [int] {
+	let d = model_trial.dice(seed+4000003)
+	let out: [int] = []
+	for i in 0..12 { push(out, model_trial.chance(d, i<4 ? 70 : 40) ? 1 : 0) }
+	if seed%3!=0&&out[1]!=0 { out[9] = 0 }
+	push(out, 1+model_trial.below(d, 3))
+	return out
+}
+
+fn warm_looks(seed: int) -> [drawn_model.Look] {
+	let c = _warm_case(seed)
+	let out: [drawn_model.Look] = []
+	for i in 0.._warm_ways(seed)[12] { push(out, some_look(seed*10+[0, 1, 8][i], c)) }
+	return out
+}
+
+// The C++ made the same shader twice for the passes that draw depth first or again. It also mixed up programs: that of a thing which fades and keeps
+// its depth with that of a clip that is kept, and masks of materials with one side and with two. Two of three cases have none of this, so that all
+// calls can be compared.
+//
+// Asks for programs, frame after frame, until all are there; then throws them away. `wait_idle` tells the card that a frame has passed.
+fn warm_words(seed: int, g: gpu.Gpu, s: model_texts.Sources) -> [long] {
+	let c = _warm_case(seed)
+	let w = _warm_ways(seed)
+	let m = some_model(seed)
+	m.looks = warm_looks(seed)
+	if w[8]!=0 { push(m.skins, drawn_model.Skin { nodes: [], back: [] }) }
+	m.has_baked = w[9]!=0
+	m.meshes = [model_trial.empty_mesh()]
+	if w[10]!=0 { push(m.meshes[0].simpler, model_draft.Simpler { mesh: 0, pixels: 10.0, bends: [] }) }
+	if w[11]!=0 { push(m.meshes[0].batches, drawn_model.Batch { part: m.meshes[0].shadow, parts: [] }) }
+	let pass = some_pass(c, [])
+	let p = model_programs.programs(s, c.backend==0)
+	p.seen = model_programs.Seen { material: w[4]!=0, surface: w[5]!=0, extra: w[6]!=0, shine: w[7]!=0 }
+	let f = model_programs.Forms { many: w[0]!=0, fades: w[1]!=0, lines: w[2]!=0, receivers: w[3]!=0 }
+	let out: [long] = []
+	for frame in 0..12 {
+		let state = model_programs.warm(p, g, pass, m, m.looks, f)
+		push(out, state==model_programs.State.Ready ? 0 : state==model_programs.State.Later ? 1 : 2)
+		push(out, _yes(model_programs.poll(p, g)))
+		let n = model_programs.counts(p)
+		for v in [long(n.shaders), long(n.pipelines), long(n.lit), n.polls, n.ready, n.lost] { push(out, v) }
+		push(out, text_sum(p.error))
+		gpu.wait_idle(g)
+	}
+	model_programs.retire(p, g)
+	for _ in 0..5 { model_programs.sweep(p, g) }
+	push(out, len(p.old))
+	return out
+}
+
+// Not the shaders, but with the places where something goes into them.
+fn _stubs() -> model_texts.Sources {
+	let marks = "\n/*relief*/ /*relief_limits*/ /*relief_size*/\n/*vertex_graph*/ /*fragment_graph*/\nvoid main(){\n}\n"
+	let one = model_texts.Source { vertex: "whole"+marks, fragment: "whole"+marks, metal: "" }
+	return model_texts.Sources { whole: one, fine: model_texts.Source { vertex: "fine"+marks, fragment: "fine"+marks, metal: "" },
+		shadow: model_texts.Source { vertex: "shadow"+marks, fragment: "shadow"+marks, metal: "" }, mesh: "" }
+}
+
+// The sum was made by engine/render/Renderer3DPipelines.cpp.
+test "a thing gets the program that it always had" {
+	var h: u64 = 1469598103934665603
+	for seed in 1..2000 { h = model_trial.fold(h, choice_words(seed, _stubs(), none, none, false)) }
+	assert h==0xab3bce1073759e82
+}
+
+test "programs with the same row have the same text" {
+	let known: {str: str} = {}
+	var again = 0
+	for seed in 1..3000 {
+		if let c = _choice(seed, none, none, []) {
+			if c.trouble!=""||c.ray!=0||c.graph!=none { continue }
+			let row = join(map(model_programs.shader_row(c), x => str(x)), " ")
+			let d = _described(seed, _stubs(), c)
+			let text = $"{d.vertex}|{d.fragment}|{d.textures}|{d.uniforms}|{d.linear}|{d.linked}"
+			if has(known, row) {
+				again += 1
+				assert known[row]==text
+			}
+			known[row] = text
+		}
+	}
+	assert again>100
+}

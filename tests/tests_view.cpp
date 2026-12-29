@@ -5,7 +5,6 @@
 #define NEMI_TEST_PART 2
 #include "UnitTests.h"
 #include "../engine/data/JsonCompose.h"
-#include "engine/ui/UiSpareBuffers.h"
 #include "engine/gfx/PendingProgramBind.h"
 #include "engine/pack/PackWriter.h"
 #include "engine/audio/Audio.h"
@@ -1569,20 +1568,6 @@ TEST(lighting_reactive_patterns) {
         minA = std::min(minA, a); maxA = std::max(maxA, a);
     }
     CHECK(maxA - minA > 300);
-}
-
-TEST(ui_spare_buffers) {
-    using ui::SpareBuffers;
-    CHECK(SpareBuffers::capacityFor(1) == 256 && SpareBuffers::capacityFor(256) == 256 && SpareBuffers::capacityFor(257) == 512);
-    SpareBuffers spare;
-    CHECK(!spare.put(gfx::BufferHandle{7}, 512, 1).valid());
-    CHECK(!spare.take(512, 1).valid());              // released in this frame: an earlier draw may still read it
-    CHECK(!spare.take(256, 2).valid());              // another size class
-    CHECK(spare.take(512, 2).id == 7 && spare.size() == 0);
-    CHECK(!spare.take(512, 3).valid());              // handed out once
-    for (uint32_t i = 0; i < SpareBuffers::kMaxSpare; ++i) CHECK(!spare.put(gfx::BufferHandle{100 + i}, 256, 1).valid());
-    CHECK(spare.put(gfx::BufferHandle{9}, 256, 1).id == 100);   // full: the oldest goes back to the caller
-    CHECK(spare.size() == SpareBuffers::kMaxSpare && spare.drain().size() == SpareBuffers::kMaxSpare && spare.size() == 0);
 }
 
 TEST(gl_pending_program_bind) {
