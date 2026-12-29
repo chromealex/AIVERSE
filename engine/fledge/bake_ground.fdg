@@ -1,0 +1,163 @@
+// Ground for baked light: the mesh of a field of heights, the colours of its layers, and where the receivers lie in the pages (light_bake.fdg).
+use bake_files as files
+use light_bake
+use math
+use vectors
+
+value struct BakeLayer {
+	red, green, blue: f32
+	scale: f32 // of the world that one picture covers
+	width, height: int // of the picture, 0: none
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _is_ground(nx, nz: int, step: f32, heights: long) -> bool = nx==0&&nz==0||nx>=2&&nz>=2&&step>0.0&&long(nx)*long(nz)==heights
+
+fn _good(l: BakeLayer) -> bool = l.scale>=0.0001&&_finite(l.scale)&&_finite(l.red)&&_finite(l.green)&&_finite(l.blue)
+
+// "" or what is wrong with a captured ground of nx by nz heights, `step` apart, over width by depth.
+fn problem(nx, nz: int, heights, weights: long, step, width, depth, strength: f32, layers: [BakeLayer]) -> str {
+	if !_is_ground(nx, nz, step, heights) { return "Invalid captured terrain grid" }
+	if len(layers)==0 { return "" }
+	let bad = "Invalid captured terrain materials"
+	if len(layers)>4||nx==0||step<0.05||!_finite(width)||!_finite(depth)||width<=0.0||depth<=0.0 { return bad }
+	if math.ceil(width/step)!=f32(nx-1)||math.ceil(depth/step)!=f32(nz-1)||weights!=heights*4||!(strength>=0.0&&strength<=1.0) { return bad }
+	return all(layers, l => _good(l)) ? "" : bad
+}
+
+// Points along a side.
+fn _along(side, step: f32) -> int = max(2, int(math.ceil(side/step))+1)
+
+fn sides(width, depth, step: f32) -> [int] {
+	let s = max(step, f32(0.05))
+	return [_along(width, s), _along(depth, s)]
+}
+
+value struct Heights {
+	nx, nz: int
+	step: f32
+}
+
+// Between four heights; at the edge beyond it.
+fn _height(h: Heights, heights: [f32], x, z: f32) -> f32 {
+	let fx = min(max(x/h.step, f32(0.0)), f32(h.nx-1))
+	let fz = min(max(z/h.step, f32(0.0)), f32(h.nz-1))
+	let x0 = min(int(fx), h.nx-2)
+	let z0 = min(int(fz), h.nz-2)
+	let tx = fx-f32(x0)
+	let tz = fz-f32(z0)
+	let at = z0*h.nx+x0
+	let low = heights[at]*(f32(1.0)-tx)+heights[at+1]*tx
+	return low*(f32(1.0)-tz)+(heights[at+h.nx]*(f32(1.0)-tx)+heights[at+h.nx+1]*tx)*tz
+}
+
+// Fills the lists of a mesh of `sides` points. `heights` are those of `h`; if there are none, `ask` tells them.
+fn mesh(h: Heights, heights: [f32], ask: fn(f32, f32) -> f32, x0, z0, width, depth: f32, nx: int, points, normals: [vectors.Vec], uvs: [vectors.Uv], index: [int]) {
+	let nz = len(points)/nx
+	let known = len(heights)>0
+	for z in 0..nz {
+		let v = f32(z)/f32(nz-1)
+		let wz = z0+v*depth
+		for x in 0..nx {
+			let u = f32(x)/f32(nx-1)
+			let wx = x0+u*width
+			points[z*nx+x] = vectors.vec(wx, known ? _height(h, heights, wx, wz) : ask(wx, wz), wz)
+			uvs[z*nx+x] = vectors.uv(u, v)
+		}
+	}
+	for z in 0..nz {
+		for x in 0..nx {
+			let across = points[z*nx+min(x+1, nx-1)]-points[z*nx+max(x-1, 0)]
+			normals[z*nx+x] = vectors.unit(vectors.cross(points[min(z+1, nz-1)*nx+x]-points[max(z-1, 0)*nx+x], across))
+		}
+	}
+	var n = 0
+	for z in 0..nz-1 {
+		for x in 0..nx-1 {
+			let a = z*nx+x
+			index[n] = a
+			index[n+1] = a+nx
+			index[n+2] = a+1
+			index[n+3] = a+1
+			index[n+4] = a+nx
+			index[n+5] = a+nx+1
+			n += 6
+		}
+	}
+}
+
+fn _place(x, scale: f32, size: int) -> int {
+	let uv = x/scale
+	return min(size-1, int((uv-math.floor(uv))*f32(size)))
+}
+
+fn _byte(v: f32) -> u32 = u32(min(max(v, f32(0.0)), f32(1.0))*f32(255.0)+f32(0.5))
+
+fn _mixed(bare, sum, strength: f32) -> f32 = bare+(sum*sum-bare)*strength
+
+// The colour of each point out of its four weights: the layers are mixed as they are stored and then made linear by squaring. `bare` is ground that
+// no layer covers.
+fn colours(points: [vectors.Vec], weights: [u8], layers: [BakeLayer], a, b, c, d: [u8], bare: vectors.Vec, strength: f32) -> [u32] {
+	let pictures = [a, b, c, d]
+	let to: [u32] = array(len(points), 0)
+	for i in 0..len(points) {
+		var red: f32 = 0.0
+		var green: f32 = 0.0
+		var blue: f32 = 0.0
+		var total: f32 = 0.0
+		for k in 0..len(layers) {
+			let w = f32(weights[4*i+k])
+			if w==0.0 { continue }
+			let l = layers[k]
+			var r = l.red
+			var g = l.green
+			var u = l.blue
+			if l.width>0&&l.height>0&&len(pictures[k])/4/l.width>=l.height {
+				let at = 4*(_place(points[i].z, l.scale, l.height)*l.width+_place(points[i].x, l.scale, l.width))
+				r = r*f32(pictures[k][at])/f32(255.0)
+				g = g*f32(pictures[k][at+1])/f32(255.0)
+				u = u*f32(pictures[k][at+2])/f32(255.0)
+			}
+			red += r*w
+			green += g*w
+			blue += u*w
+			total += w
+		}
+		var x = bare
+		if total>0.0 {
+			let one = f32(1.0)/total
+			x = vectors.vec(_mixed(bare.x, red*one, strength), _mixed(bare.y, green*one, strength), _mixed(bare.z, blue*one, strength))
+		}
+		to[i] = _byte(x.x)|_byte(x.y)<<8|_byte(x.z)<<16|0xff000000
+	}
+	return to
+}
+
+// How many texels a side of `length` gets.
+fn texels(length: f64, least, most: int) -> int = int(min(max(math.ceil(length), f64(least)), f64(most)))
+
+// Where each receiver lies in its page, as uv*(scale)+shift; its key is C++'s. `sides`: width and height of each page.
+fn spots(regions: [light_bake.BakeRegion], sides: [int], padding: int) -> [files.BakeSpot] = map(regions, r => _spot(r, f32(sides[r.page*2]), f32(sides[r.page*2+1]), padding))
+
+fn _spot(r: light_bake.BakeRegion, w, h: f32, padding: int) -> files.BakeSpot {
+	return files.BakeSpot { key: 0, page: r.page, scale: f32(r.w)/w, scale_y: f32(r.h)/h, shift: f32(r.x+padding)/w, shift_y: f32(r.y+padding)/h }
+}
+
+fn _bright(c: vectors.Vec) -> f32 = max(f32(0.0), f32(0.2126)*c.x+f32(0.7152)*c.y+f32(0.0722)*c.z)
+
+// How much light a day gives.
+fn daylight(sky, ground, sun: vectors.Vec, elevation: f32) -> f32 = _bright((sky+ground)*0.5+sun*max(f32(0.0), elevation))
+
+test "a flat ground" {
+	let n = sides(2.0, 1.0, 1.0)
+	assert n[0]==3&&n[1]==2
+	let points: [vectors.Vec] = array(6, vectors.vec(0.0, 0.0, 0.0))
+	let normals: [vectors.Vec] = array(6, vectors.vec(0.0, 0.0, 0.0))
+	let uvs: [vectors.Uv] = array(6, vectors.uv(0.0, 0.0))
+	let index: [int] = array(12, 0)
+	mesh(Heights { nx: 0, nz: 0, step: 1.0 }, [], (_, z) => z, 0.0, 0.0, 2.0, 1.0, 3, points, normals, uvs, index)
+	assert points[5].x==2.0&&points[5].y==1.0&&index[11]==5&&normals[0].y>0.7
+	assert colours(points, array(24, 0), [], [], [], [], [], vectors.vec(1.0, 0.0, 0.0), 1.0)[0]==0xff0000ff
+	assert problem(2, 2, 3, 0, 1.0, 1.0, 1.0, 1.0, [])!=""&&problem(0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, [])==""
+}

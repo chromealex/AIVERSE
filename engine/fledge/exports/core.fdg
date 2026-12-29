@@ -28,6 +28,8 @@ use gpu
 use ground_relief
 use ground_words
 use jump_flood
+use bake_files
+use bake_ground
 use light_bake
 use map_flow
 use map_steps
@@ -41,22 +43,27 @@ use navigation/ground as floor_finder
 use near_points
 use pack_file
 use patch_payloads
+use radiance
 use ray_tree
 use real
 use relaunch
 use road_data
 use road_edit
+use road_lines
 use road_model
 use road_net
 use road_paint
+use road_rain
 use road_rows
 use road_shapes
+use road_stuff
 use road_types
 use scene_tree
 use sealing
 use signing
 use space_ways
 use spatial
+use sprite_rows
 use static_boxes
 use vectors
 
@@ -355,6 +362,47 @@ fn _silent(issue: str) {}
 @export(nemi_fdg_ray_trace) fn ray_trace(nodes: [ray_tree.RayNode], tris: [ray_tree.RayTri], from, way: vectors.Vec, least, most: f32, any: bool) -> ray_tree.RayHit {
 	return ray_tree.trace(nodes, tris, ray_tree.Solid { unused: true }, from, way, least, most, any, array(ray_tree.DEEP, 0))
 }
+
+// Files of baked light and the ground it is baked for: bake_files.fdg, bake_ground.fdg.
+@export(nemi_fdg_bake_half) fn bake_half(x: f32) -> int = radiance.close_half(x)
+@export(nemi_fdg_bake_from_half) fn bake_from_half(h: int) -> f32 = radiance.open_half(h)
+@export(nemi_fdg_bake_halves) fn bake_halves(numbers: [f32]) -> [u8] = bake_files.halves(numbers)
+@export(nemi_fdg_bake_wholes) fn bake_wholes(bytes: [u8], to: [f32]) {
+	bake_files.wholes(bytes, to)
+}
+@export(nemi_fdg_bake_mode_name) fn bake_mode_name(mode: int) -> str = bake_files.mode_name(mode)
+@export(nemi_fdg_bake_mode_of) fn bake_mode_of(name: str) -> int = bake_files.mode_of(name)
+@export(nemi_fdg_bake_region_key) fn bake_region_key(path: str, node: int, world: [f32]) -> u64 = bake_files.region_key(path, node, world)
+@export(nemi_fdg_bake_hex) fn bake_hex(v: u64) -> str = bake_files.hex(v)
+// `to` has one place.
+@export(nemi_fdg_bake_from_hex) fn bake_from_hex(s: str, to: [u64]) -> bool {
+	let v = bake_files.from_hex(s)
+	if v!=none { to[0] = v??0 }
+	return v!=none
+}
+@export(nemi_fdg_bake_folder) fn bake_folder(path: str) -> str = bake_files.folder(path)
+@export(nemi_fdg_bake_settings_out) fn bake_settings_out(s: [f64]) -> [int] = bake_files.settings_out(s)
+@export(nemi_fdg_bake_settings_in) fn bake_settings_in(texts: [u8], spots: [game_data.TextSpot], s: [f64]) -> str! = bake_files.settings_in(texts, spots, s)
+@export(nemi_fdg_bake_header) fn bake_header(texts: [u8], spots: [game_data.TextSpot], place: str, head: [bake_files.BakeHead]) -> str! {
+	return bake_files.header(texts, spots, place, head)?
+}
+@export(nemi_fdg_bake_read) fn bake_read(texts: [u8], spots: [game_data.TextSpot], place: str, head: [bake_files.BakeHead], spot: fn(bake_files.BakeSpot), picture: fn(int, int, int, str, bool) -> bool, probes: fn(str, long) -> bool) -> str! {
+	return bake_files.read(texts, spots, place, head, spot, picture, probes)?
+}
+@export(nemi_fdg_bake_written) fn bake_written(h: bake_files.BakeHead, pages: [int], spots: [bake_files.BakeSpot]) -> [int] = bake_files.written(h, pages, spots)
+@export(nemi_fdg_bake_ground_problem) fn bake_ground_problem(nx, nz: int, heights, weights: long, step, width, depth, strength: f32, layers: [bake_ground.BakeLayer]) -> str {
+	return bake_ground.problem(nx, nz, heights, weights, step, width, depth, strength, layers)
+}
+@export(nemi_fdg_bake_ground_sides) fn bake_ground_sides(width, depth, step: f32) -> [int] = bake_ground.sides(width, depth, step)
+@export(nemi_fdg_bake_ground_mesh) fn bake_ground_mesh(nx, nz: int, step: f32, heights: [f32], ask: fn(f32, f32) -> f32, x0, z0, width, depth: f32, across: int, points, normals: [vectors.Vec], uvs: [vectors.Uv], index: [int]) {
+	bake_ground.mesh(bake_ground.Heights { nx, nz, step }, heights, ask, x0, z0, width, depth, across, points, normals, uvs, index)
+}
+@export(nemi_fdg_bake_ground_colours) fn bake_ground_colours(points: [vectors.Vec], weights: [u8], layers: [bake_ground.BakeLayer], a, b, c, d: [u8], bare: vectors.Vec, strength: f32) -> [u32] {
+	return bake_ground.colours(points, weights, layers, a, b, c, d, bare, strength)
+}
+@export(nemi_fdg_bake_texels) fn bake_texels(length: f64, least, most: int) -> int = bake_ground.texels(length, least, most)
+@export(nemi_fdg_bake_spots) fn bake_spots(regions: [light_bake.BakeRegion], sides: [int], padding: int) -> [bake_files.BakeSpot] = bake_ground.spots(regions, sides, padding)
+@export(nemi_fdg_bake_daylight) fn bake_daylight(sky, ground, sun: vectors.Vec, elevation: f32) -> f32 = bake_ground.daylight(sky, ground, sun, elevation)
 
 // Baked light: light_bake.fdg. `work` has one.
 @export(nemi_fdg_bake_triangles) fn bake_triangles(points, normals: [vectors.Vec], uvs: [vectors.Uv], colors: [u32], index: [int], matters, names: [u16], count, instance: int, world, inverse: [f32], wrong: [int]) -> [light_bake.BakeTri] {
@@ -990,3 +1038,24 @@ fn _budget(b: u64) -> long = long(min(b, 0x7FFFFFFFFFFFFFFF))
 }
 @export(nemi_fdg_near_run) fn near_run(door: ptr, kernels: [u32], buffers: [int], numbers: [u32], closest: bool) -> bool = near_points.run(gpu.Gpu { door }, kernels, buffers, numbers, closest)
 @export(nemi_fdg_near_key_bits) fn near_key_bits(cells: long) -> int = near_points.key_bits(cells)
+
+// One road of a network that is built: road_lines.fdg. C++: engine/roads/fledge/RoadLines.cpp.
+@export(nemi_fdg_road_at) fn road_at(row: [real.Fix], s: real.Fix) -> [real.Fix] = road_lines.at(row, s)
+@export(nemi_fdg_road_at_float) fn road_at_float(row: [real.Float], s: real.Float) -> [real.Float] = road_lines.at(row, s)
+@export(nemi_fdg_road_nearest) fn road_nearest(row: [real.Fix], x, y: real.Fix) -> [real.Fix] = road_lines.nearest(row, x, y)
+@export(nemi_fdg_road_nearest_float) fn road_nearest_float(row: [real.Float], x, y: real.Float) -> [real.Float] = road_lines.nearest(row, x, y)
+@export(nemi_fdg_road_deck) fn road_deck(row: [real.Fix], s0, s1, length: real.Fix) -> [real.Fix] = road_lines.deck(row, s0, s1, length)
+@export(nemi_fdg_road_deck_float) fn road_deck_float(row: [real.Float], s0, s1, length: real.Float) -> [real.Float] = road_lines.deck(row, s0, s1, length)
+
+// The look of roads and of their bridges: road_stuff.fdg; rain and wheels: road_rain.fdg. C++: engine/roads/fledge/RoadLooks.cpp.
+@export(nemi_fdg_road_stuff_name) fn road_stuff_name(mat: int) -> str = road_stuff.name(mat)
+@export(nemi_fdg_road_stuff) fn road_stuff_look(mat: int) -> road_stuff.RoadStuff = road_stuff.look(mat)
+@export(nemi_fdg_road_part_name) fn road_part_name(i: int) -> str = road_stuff.part_name(i)
+@export(nemi_fdg_road_part) fn road_part(i: int) -> road_stuff.RoadStuff = road_stuff.part_look(i)
+@export(nemi_fdg_road_part_stuff) fn road_part_stuff(name: str) -> int = road_stuff.part_stuff(name)
+@export(nemi_fdg_road_bridge_size) fn road_bridge_size(s: road_stuff.RoadBridgeSize) -> road_stuff.RoadBridgeSize = road_stuff.bridge_size(s)
+@export(nemi_fdg_road_rain_step) fn road_rain_step(x: f32) -> int = road_rain.step(x)
+@export(nemi_fdg_road_wet) fn road_wet(step: int, film: [sprite_rows.SpriteCorner]) { road_rain.wet(step, film) }
+@export(nemi_fdg_road_puddle_grown) fn road_puddle_grown(from, level: f32) -> f32 = road_rain.grown(from, level)
+@export(nemi_fdg_road_puddles) fn road_puddles(spots: [road_rain.RoadPuddle], step: int) -> [sprite_rows.SpriteCorner] = road_rain.puddles(spots, step)
+@export(nemi_fdg_road_height) fn road_height(tiles: [long], steps: [i16], x, z, ground: f32) -> f32 = road_rain.height(tiles, steps, x, z, ground)

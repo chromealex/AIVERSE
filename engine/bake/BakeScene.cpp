@@ -1,11 +1,11 @@
 #include "SceneBuilder.h"
 #include <algorithm>
-#include <cmath>
-#include <cstring>
-#include "../data/Json.h"
+#include "engine/fledge/JsonOut.h"
+#include "engine/fledge/RulesDoc.h"
 #include "LightmapUnwrap.h"
 
 namespace nemi::bake {
+using namespace fledge::detail;
 
 namespace {
 struct Hasher {
@@ -40,68 +40,38 @@ uint64_t hashBakeInput(const BakeScene& sc, const BakeSettings& s) {
     return h.h;
 }
 
+namespace {
+// In the order of bake_files.fdg; the same list for both ways.
+template <class Settings, class Fn> void eachSetting(Settings& s, Fn&& fn) {
+    fn(s.mode); fn(s.texelsPerUnit); fn(s.pageSize); fn(s.minRegion); fn(s.maxRegion); fn(s.padding); fn(s.samples); fn(s.bounces);
+    fn(s.aoDistance); fn(s.aoStrength); fn(s.denoise); fn(s.indirectIntensity); fn(s.maskSamples); fn(s.probeSpacing); fn(s.probeHeight);
+    fn(s.probeSamples); fn(s.maxProbes); fn(s.threads); fn(s.seed); fn(s.rgbmRange); fn(s.followDaylight); fn(s.directional);
+}
+std::vector<double> numbers(const BakeSettings& s) {
+    std::vector<double> out;
+    eachSetting(s, [&](const auto& v) { out.push_back(double(v)); });
+    return out;
+}
+} // namespace
+
 std::string settingsToJson(const BakeSettings& s) {
-    Json j = Json::object();
-    j.set("mode", Json::string(bakedModeName(s.mode)));
-    j.set("texelsPerUnit", Json::number(double(s.texelsPerUnit), 4));
-    j.set("pageSize", Json::number(int64_t(s.pageSize)));
-    j.set("minRegion", Json::number(int64_t(s.minRegion)));
-    j.set("maxRegion", Json::number(int64_t(s.maxRegion)));
-    j.set("padding", Json::number(int64_t(s.padding)));
-    j.set("samples", Json::number(int64_t(s.samples)));
-    j.set("bounces", Json::number(int64_t(s.bounces)));
-    j.set("aoDistance", Json::number(double(s.aoDistance), 4));
-    j.set("aoStrength", Json::number(double(s.aoStrength), 4));
-    j.set("followDaylight", Json::fromBool(s.followDaylight));
-    j.set("directional", Json::fromBool(s.directional));
-    j.set("denoise", Json::fromBool(s.denoise));
-    j.set("indirectIntensity", Json::number(double(s.indirectIntensity), 4));
-    j.set("maskSamples", Json::number(int64_t(s.maskSamples)));
-    j.set("probeSpacing", Json::number(double(s.probeSpacing), 4));
-    j.set("probeHeight", Json::number(double(s.probeHeight), 4));
-    j.set("probeSamples", Json::number(int64_t(s.probeSamples)));
-    j.set("maxProbes", Json::number(int64_t(s.maxProbes)));
-    j.set("seed", Json::number(int64_t(s.seed)));
-    j.set("rgbmRange", Json::number(double(s.rgbmRange), 4));
-    return j.dump(-1);   // threads are not part of the result (bit-identical for any count)
+    const auto all = numbers(s);
+    const ThreadMemory memory;
+    return fledge::jsonFrom(nemi_fdg_bake_settings_out(items(std::span(all)))).dump(-1);   // threads are not part of the result (bit-identical for any count)
 }
 
 bool settingsFromJson(const std::string& text, BakeSettings& s, std::string& error) {
     Json j;
     try { j = Json::parse(text.empty() ? "{}" : text); } catch (const std::exception& e) { error = std::string("bake settings: ") + e.what(); return false; }
-    if (!j.isObject()) { error = "bake settings: expected an object"; return false; }
-    auto f = [&](const char* k, float& v, float lo, float hi) { if (j.has(k)) v = std::clamp(float(j[k].toDouble(v)), lo, hi); };
-    auto i = [&](const char* k, int& v, int lo, int hi) { if (j.has(k)) v = int(std::clamp<int64_t>(j[k].integer(v), lo, hi)); };
-    if (j.has("mode") && !parseBakedMode(j.getStr("mode"), s.mode)) { error = "bake settings: unknown mode '" + j.getStr("mode") + "' (indirect, shadowmask, subtractive)"; return false; }
-    if (j.has("quality")) {   // presets first, explicit keys below win
-        const std::string q = j.getStr("quality");
-        if (q == "preview") { s.samples = 16; s.bounces = 1; s.texelsPerUnit = 2; s.probeSamples = 64; s.maskSamples = 4; }
-        else if (q == "medium") { s.samples = 64; s.bounces = 2; s.texelsPerUnit = 4; s.probeSamples = 256; s.maskSamples = 16; }
-        else if (q == "high") { s.samples = 256; s.bounces = 3; s.texelsPerUnit = 8; s.probeSamples = 512; s.maskSamples = 32; }
-        else { error = "bake settings: unknown quality '" + q + "' (preview, medium, high)"; return false; }
-    }
-    f("texelsPerUnit", s.texelsPerUnit, 0.05f, 128);
-    i("pageSize", s.pageSize, 64, 8192);
-    i("minRegion", s.minRegion, 1, 4096);
-    i("maxRegion", s.maxRegion, 4, 8192);
-    i("padding", s.padding, 1, 16);
-    i("samples", s.samples, 1, 16384);
-    i("bounces", s.bounces, 0, 8);
-    f("aoDistance", s.aoDistance, 0, 1000);
-    f("aoStrength", s.aoStrength, 0, 8);
-    if (j.has("followDaylight")) s.followDaylight = j["followDaylight"].boolean(s.followDaylight);
-    if (j.has("directional")) s.directional = j["directional"].boolean(s.directional);
-    if (j.has("denoise")) s.denoise = j["denoise"].boolean(s.denoise);
-    f("indirectIntensity", s.indirectIntensity, 0, 16);
-    i("maskSamples", s.maskSamples, 1, 1024);
-    f("probeSpacing", s.probeSpacing, 0, 1000);
-    f("probeHeight", s.probeHeight, 0.1f, 1000);
-    i("probeSamples", s.probeSamples, 16, 16384);
-    i("maxProbes", s.maxProbes, 8, 1 << 20);
-    i("threads", s.threads, 0, 256);
-    if (j.has("seed")) s.seed = uint32_t(j["seed"].integer(s.seed));
-    f("rgbmRange", s.rgbmRange, 1, 64);
-    return true;
+    auto all = numbers(s);
+    const ThreadMemory memory;
+    const fledge::RulesDoc doc(j);
+    fl_str wrong{};
+    fledge::RulesDoc::done(nemi_fdg_bake_settings_in(doc.texts(), doc.spots(), items(std::span(all)), &wrong));
+    const double* at = all.data();
+    eachSetting(s, [&](auto& v) { v = std::remove_reference_t<decltype(v)>(*at++); });
+    if (wrong.len) error = fledge::detail::text(wrong);
+    return !wrong.len;
 }
 
 // ---------------------------------------------------------------- scene builder
@@ -223,28 +193,28 @@ bool SceneBuilder::addModel(const std::string& path, const std::vector<mat4>& no
 }
 
 void SceneBuilder::addTerrain(const std::function<float(float, float)>& heightAt, float x0, float z0, float ex, float ez, float step, float3 albedo) {
-    step = std::max(step, 0.05f);
-    const int nx = std::max(2, int(std::ceil(ex / step)) + 1), nz = std::max(2, int(std::ceil(ez / step)) + 1);
+    addTerrain(heightAt, {}, 0, 0, 1, x0, z0, ex, ez, step, albedo);
+}
+
+void SceneBuilder::addTerrain(std::span<const float> heights, int nx, int nz, float ex, float ez, float step, float3 albedo) {
+    addTerrain({}, heights, nx, nz, step, 0, 0, ex, ez, step, albedo);
+}
+
+void SceneBuilder::addTerrain(const std::function<float(float, float)>& heightAt, std::span<const float> heights, int nx, int nz, float between,
+                              float x0, float z0, float ex, float ez, float step, float3 albedo) {
+    const ThreadMemory memory;
+    const auto sides = nemi_fdg_bake_ground_sides(ex, ez, step);
+    const size_t w = size_t(sides.ptr[0]), h = size_t(sides.ptr[1]);
     BakeMesh bm;
-    for (int z = 0; z < nz; ++z)
-        for (int x = 0; x < nx; ++x) {
-            const float u = float(x) / float(nx - 1), v = float(z) / float(nz - 1);
-            const float wx = x0 + u * ex, wz = z0 + v * ez;
-            bm.pos.push_back({wx, heightAt(wx, wz), wz});
-            bm.uv.push_back({u, v}); bm.uv2.push_back({u, v});
-        }
-    bm.nrm.resize(bm.pos.size());
-    for (int z = 0; z < nz; ++z)
-        for (int x = 0; x < nx; ++x) {
-            const auto& l = bm.pos[size_t(z * nx + std::max(x - 1, 0))], &r = bm.pos[size_t(z * nx + std::min(x + 1, nx - 1))];
-            const auto& d = bm.pos[size_t(std::max(z - 1, 0) * nx + x)], &u = bm.pos[size_t(std::min(z + 1, nz - 1) * nx + x)];
-            bm.nrm[size_t(z * nx + x)] = render::normalize(render::cross(u - d, r - l));
-        }
-    for (int z = 0; z + 1 < nz; ++z)
-        for (int x = 0; x + 1 < nx; ++x) {
-            const uint32_t a = uint32_t(z * nx + x), b = a + 1, c = a + uint32_t(nx), d = c + 1;
-            bm.idx.insert(bm.idx.end(), {a, c, b, b, c, d});
-        }
+    bm.pos.resize(w * h);
+    bm.nrm.resize(w * h);
+    bm.uv.resize(w * h);
+    bm.idx.resize((w - 1) * (h - 1) * 6);
+    nemi_fdg_bake_ground_mesh(nx, nz, between, view(heights),
+                              {[](void* to, float x, float z) { return (*static_cast<const std::function<float(float, float)>*>(to))(x, z); },
+                               const_cast<std::function<float(float, float)>*>(&heightAt)},
+                              x0, z0, ex, ez, int32_t(w), items(std::span(bm.pos)), items(std::span(bm.nrm)), items(std::span(bm.uv)), view(bm.idx));
+    bm.uv2 = bm.uv;
     BakeMaterial mt; mt.albedo = albedo;
     bm.triMaterial.assign(bm.idx.size() / 3, uint16_t(scene_.materials.size()));
     scene_.materials.push_back(mt);

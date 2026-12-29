@@ -910,16 +910,14 @@ target_sources(nemi_game PRIVATE engine/game/AIControllers.cpp)
 # Localization: string tables, plurals, language choice (presentation only, no sim dependency).
 # Project tools read JSON directly. Only the game adapter needs typed rules.
 # nemi_text: right-to-left shaping/reorder (needs only nemi_fledge; the UI font engine and the tools
-# share it). Translation.cpp: the agent translation round trip.
+# share it).
 add_library(nemi_text STATIC engine/i18n/TextDirection.cpp)
 target_include_directories(nemi_text PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nemi_text PUBLIC nemi_fledge)
 add_library(nemi_i18n_tables STATIC
-    engine/i18n/SourceStrings.cpp
     engine/i18n/Localization.cpp
     engine/i18n/GameLanguage.cpp
     engine/i18n/SystemLanguage.cpp
-    engine/i18n/Translation.cpp
     engine/i18n/ProjectLocalization.cpp)
 target_link_libraries(nemi_i18n_tables PUBLIC nemi_engine nemi_text)
 add_library(nemi_i18n STATIC engine/game/Localize.cpp)
@@ -934,9 +932,6 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_locale_text_tests tests/fledge/locale_text.cpp)
     target_link_libraries(nemi_locale_text_tests PRIVATE nemi_i18n_tables)
     add_test(NAME fledge_locale_text COMMAND nemi_locale_text_tests)
-    add_executable(nemi_fledge_string_table_tests tests/fledge/string_table.cpp)
-    target_link_libraries(nemi_fledge_string_table_tests PRIVATE nemi_i18n_tables)
-    add_test(NAME fledge_string_table COMMAND nemi_fledge_string_table_tests)
 endif()
 if(APPLE)
     target_link_libraries(nemi_i18n_tables PUBLIC "-framework CoreFoundation")
@@ -9724,7 +9719,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             set_source_files_properties(tests/render/compute_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_compute_gpu_metal PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_video nemi_fx nemi_speech nemi_fledge)
-            target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_neural)
+            target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_neural nemi_modeling)
             target_compile_definitions(nemi_compute_gpu_metal PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
             add_test(NAME compute_gpu_metal COMMAND nemi_compute_gpu_metal)
             set_tests_properties(compute_gpu_metal PROPERTIES LABELS "GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
@@ -9774,7 +9769,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_compile_features(nemi_compute_gpu_vulkan PRIVATE cxx_std_20)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_gfx_vulkan nemi_video nemi_fx)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_speech nemi_fledge)
-        target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_neural)
+        target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_neural nemi_modeling)
         target_compile_definitions(nemi_compute_gpu_vulkan PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
         add_test(NAME compute_gpu_vulkan COMMAND nemi_compute_gpu_vulkan)
         set_tests_properties(compute_gpu_vulkan PROPERTIES LABELS "GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
@@ -9866,7 +9861,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_include_directories(nemi_compute_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(nemi_compute_gpu_gles PRIVATE EGL GLESv2)
         target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_video nemi_fx nemi_speech nemi_fledge)
-        target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_neural)
+        target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_neural nemi_modeling)
         target_compile_features(nemi_compute_gpu_gles PRIVATE cxx_std_20)
         target_compile_definitions(nemi_compute_gpu_gles PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
         add_test(NAME compute_gpu_gles COMMAND nemi_compute_gpu_gles)

@@ -1,0 +1,286 @@
+// The texts of a running game in the language of its player: which language that is, where a text is looked up when a table does not have
+// it, what is shown. Tables are lang/<tag>.json (string_table.fdg). Only for what players see, never for the simulation.
+//
+// A text is looked up in the asked language ("pt-BR"), its base ("pt"), then the fallback languages. A text that no table has shows its key,
+// so that it is seen and never empty.
+
+use locale_text
+use string_table
+
+const PSEUDO = "qps" // the source texts with accents: shows what does not come from a table
+
+struct Loaded { tag, base: str, table: string_table.Table }
+
+struct Texts {
+	tables: {str: Loaded}
+	language: str
+	chain: [str]
+	pseudo: bool
+}
+
+fn nothing() -> Texts = Texts { tables: {}, language: "", chain: [], pseudo: false }
+
+// ---- languages
+
+// Normalized, each once.
+fn tags(raw: [str]) -> [str] {
+	let out: [str] = []
+	for x in raw {
+		let tag = locale_text.tag_of(x)
+		if tag!=""&&!contains(out, tag) { push(out, tag) }
+	}
+	return out
+}
+
+fn _first(of: [str], good: fn(str) -> bool) -> int {
+	for i in 0..len(of) {
+		if good(of[i]) { return i }
+	}
+	return -1
+}
+
+// The one of `available` that fits the wishes best: the same tag, its base, another region of it. `otherwise` or the first if none does.
+fn best(wishes, available: [str], otherwise: str) -> str {
+	let have = map(available, x => locale_text.tag_of(x))
+	for wish in tags(wishes) {
+		let base = locale_text.base_of(wish)
+		var at = _first(have, x => x==wish)
+		if at<0 { at = _first(have, x => x==base) }
+		if at<0 { at = _first(have, x => locale_text.base_of(x)==base) }
+		if at>=0 { return available[at] }
+	}
+	return otherwise!=""||len(available)==0 ? otherwise : available[0]
+}
+
+// The language of the names in the data of a game, then those that it offers.
+fn offered(source: str, languages: [str]) -> [str] {
+	let own = locale_text.tag_of(source)
+	let from = own=="" ? "en" : own
+	let all = tags(languages)
+	let out = [from]
+	for x in len(all)==0 ? [from] : all { push(out, x) }
+	return out
+}
+
+// The saved choice of the player if the game still offers it, else what fits the system, else the source.
+fn chosen(source: str, available: [str], saved: str, system: [str]) -> str {
+	let tag = locale_text.tag_of(saved)
+	if contains(available, tag) { return tag }
+	return best(system, available, contains(available, source)||len(available)==0 ? source : available[0])
+}
+
+// "fonts/a.ttf, fonts/b.ttf": the metadata "@font" of a table.
+fn fonts(list: str) -> [str] {
+	let out: [str] = []
+	for part in split(replace(list, ";", ","), ",") {
+		var from = 0
+		var end = len(part)
+		while from<end&&part[from]==' ' { from++ }
+		while end>from&&part[end-1]==' ' { end-- }
+		if end>from { push(out, part[from..end]) }
+	}
+	return out
+}
+
+// Where a text is looked up: "zh-Hant-TW", "zh-Hant", "zh", then each fallback and its base.
+fn chain_of(language: str, fallbacks: [str]) -> [str] {
+	let out: [str] = []
+	let parts = split(locale_text.tag_of(language), "-")
+	for i in 0..len(parts) { push(out, join(parts[0..len(parts)-i], "-")) }
+	for x in fallbacks {
+		push(out, locale_text.tag_of(x))
+		push(out, locale_text.base_of(x))
+	}
+	return _once(out)
+}
+
+fn _once(of: [str]) -> [str] {
+	let out: [str] = []
+	for x in of {
+		if x!=""&&!contains(out, x) { push(out, x) }
+	}
+	return out
+}
+
+fn speak(t: Texts, language: str, fallbacks: [str]) {
+	t.language = locale_text.tag_of(language)
+	t.chain = chain_of(language, fallbacks)
+}
+
+// ---- tables
+
+// Puts a table over what the language has already. One with a mistake changes nothing.
+fn add(t: Texts, language, text: str) -> ! {
+	let tag = locale_text.tag_of(language)
+	let more = string_table.read(text)?
+	if !has(t.tables, tag) {
+		t.tables[tag] = Loaded { tag: tag, base: locale_text.base_of(tag), table: more }
+		return
+	}
+	let table = t.tables[tag].table
+	for key in keys(more.entries) { table.entries[key] = more.entries[key] }
+	for name in keys(more.meta) { table.meta[name] = more.meta[name] }
+}
+
+// The files of the tables, those of the engine before those of the game, which win. A file that is not there is no error.
+fn files(chain, folders: [str]) -> [str] {
+	let out: [str] = []
+	for folder in folders {
+		for tag in chain { push(out, (folder=="" ? "" : folder+"/")+tag+".json") }
+	}
+	return out
+}
+
+fn load(t: Texts, folders: [str], read: fn(str) -> str?) -> ! {
+	for path in files(t.chain, folders) {
+		if let text = read(path) {
+			let name = path[_last_slash(path)+1..len(path)-5]
+			if let _ = add(t, name, text) {} else why { fail(path+": "+why) }
+		}
+	}
+}
+
+fn _last_slash(path: str) -> int {
+	var i = len(path)-1
+	while i>=0&&path[i]!='/' { i-- }
+	return i
+}
+
+// ---- texts
+
+// What a table says for the key, before the placeholders are filled. `count` picks the form of a plural.
+fn pattern(t: Texts, key: str, count: long?) -> str? {
+	for tag in t.chain {
+		if !has(t.tables, tag) { continue }
+		let from = t.tables[tag]
+		if !has(from.table.entries, key) { continue }
+		let entry = from.table.entries[key]
+		if entry.plural {
+			if let n = count {
+				let form = entry.forms[locale_text.plural_in(from.base, from.tag, n)]
+				if form!="" { return form }
+			}
+		}
+		return entry.text
+	}
+	return none
+}
+
+// "@language", "@font" and the like of the language.
+fn about(t: Texts, name: str) -> str? {
+	for tag in t.chain {
+		if !has(t.tables, tag) { continue }
+		let meta = t.tables[tag].table.meta
+		if has(meta, name) { return meta[name] }
+	}
+	return none
+}
+
+// Values for the placeholders by name. `count` is the number that picks a plural form: that with the name "count", else the first.
+struct Values { names, texts: [str], count: long?, named: bool }
+
+fn no_values() -> Values = Values { names: [], texts: [], count: none, named: false }
+
+fn number(v: Values, name: str, x: long) -> Values {
+	let counts = name=="count"&&!v.named
+	if counts||v.count==none { v.count = x }
+	if counts { v.named = true }
+	return word(v, name, str(x))
+}
+
+fn word(v: Values, name, x: str) -> Values {
+	push(v.names, name)
+	push(v.texts, x)
+	return v
+}
+
+fn _shown(t: Texts, of: str, v: Values) -> str {
+	let text = locale_text.fill(of, v.names, v.texts)
+	return t.pseudo ? locale_text.pseudo(text) : text
+}
+
+fn say_or(t: Texts, key, otherwise: str, v: Values) -> str = _shown(t, pattern(t, key, v.count)??otherwise, v)
+
+fn say(t: Texts, key: str, v: Values) -> str = say_or(t, key, key, v)
+
+// A text of the data of a game: "@key" is looked up, "@@x" is the text "@x", any other is shown as it is.
+fn data_text(t: Texts, s: str, v: Values) -> str {
+	if len(s)<2||s[0]!='@' { return locale_text.fill(s, v.names, v.texts) }
+	return s[1]=='@' ? s[1..] : say(t, s[1..], v)
+}
+
+// ---- for the C++ around it, in a memory of its own
+
+enum TextsDo { Speak, Add, Find, FindCounted, About }
+
+// `tell` gets the answer: the chain, what is wrong with a table, the pattern. 1 when there is one.
+fn operate(t: Texts, what: TextsDo, a, b: str, n: long, tell: fn(str)) -> long {
+	var r: long = 0
+	for _ in 0..1 { r = _operate(t, what, a, b, n, tell) } // what is made here and not kept goes with the round
+	return r
+}
+
+fn _operate(t: Texts, what: TextsDo, a, b: str, n: long, tell: fn(str)) -> long {
+	let found: str? = match what {
+		Speak => _spoken(t, a, b)
+		Add => _added(t, a, b)
+		Find => pattern(t, a, none)
+		FindCounted => pattern(t, a, n)
+		About => about(t, a)
+	}
+	if let x = found {
+		tell(x)
+		return 1
+	}
+	return 0
+}
+
+fn _spoken(t: Texts, language, fallbacks: str) -> str? {
+	speak(t, language, split(fallbacks, "\n"))
+	return join(t.chain, "\n")
+}
+
+fn _added(t: Texts, language, text: str) -> str? {
+	if let _ = add(t, language, text) { return none } else why { return why }
+}
+
+test "languages" {
+	assert best(["ru-UA", "en"], ["en", "ru", "pt-BR"], "")=="ru"
+	assert best(["de", "pt-PT"], ["en", "ru", "pt-BR"], "")=="pt-BR"
+	assert best(["de"], ["en"], "ru")=="ru"
+	assert chosen("en", ["en", "ru"], "ru", ["en-US"])=="ru"
+	assert chosen("en", ["en", "ru"], "fr", ["ru-RU", "en"])=="ru"
+	assert chosen("en", ["en", "ru"], "", ["ja"])=="en"
+	assert join(offered("", ["ru_RU", "ru-RU", ""]), " ")=="en ru-RU"
+	assert join(fonts(" a.ttf ;b c.ttf,, "), "|")=="a.ttf|b c.ttf"
+	assert join(chain_of("zh_Hant_TW", ["en-GB", "zh"]), " ")=="zh-Hant-TW zh-Hant zh en-GB en"
+}
+
+test "texts" {
+	let t = nothing()
+	add(t, "en", "{\"@language\": \"English\", \"hud\": {\"wave\": {\"one\": \"{count} wave\", \"other\": \"{count} waves\"}, \"menu\": \"Menu\", \"only\": \"E\"}}")?
+	add(t, "ru", "{\"hud\": {\"wave\": {\"one\": \"{count} волна\", \"few\": \"{count} волны\", \"many\": \"{count} волн\", \"other\": \"{count} волны\"}, \"menu\": \"Меню\"}}")?
+	speak(t, "ru-RU", ["en"])
+	assert say(t, "hud.menu", no_values())=="Меню"
+	assert say(t, "hud.only", no_values())=="E"
+	assert say(t, "no.such", no_values())=="no.such"
+	assert say_or(t, "type.x", "Footman", no_values())=="Footman"
+	assert say(t, "hud.wave", number(number(no_values(), "n", 1), "count", 11))=="11 волн"
+	assert say(t, "hud.wave", number(no_values(), "count", 3))=="3 волны"
+	assert data_text(t, "@hud.menu", no_values())=="Меню"&&data_text(t, "@@tag", no_values())=="@tag"&&data_text(t, "@", no_values())=="@"
+	assert (about(t, "@language")??"")=="English"
+	if let _ = add(t, "ru", "{\"hud\": {\"menu\": \"?\", \"bad\": 3}}") { assert false }
+	assert say(t, "hud.menu", no_values())=="Меню"
+	speak(t, "en", [])
+	t.pseudo = true
+	assert say(t, "hud.menu", no_values())=="[Ṁéñú–·]"
+}
+
+test "files of the tables" {
+	let t = nothing()
+	speak(t, "de-AT", ["en"])
+	let have = {"a/de.json": "{\"x\": \"engine\", \"y\": \"y\"}", "b/de.json": "// game\n{\"x\": \"game\"}"}
+	load(t, ["a", "b"], path => has(have, path) ? have[path] : none)?
+	assert say(t, "x", no_values())=="game"&&say(t, "y", no_values())=="y"
+	if let _ = load(t, [""], path => "[]") { assert false } else why { assert why=="de-AT.json: string table must be a JSON object" }
+}

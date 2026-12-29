@@ -1,0 +1,172 @@
+// What happens on the ground of a planet, step by step: a bank that water takes or feeds, buildings that lose their footing, where a model of
+// clay and a character stand, wires along the ground, what weather leaves for plants, dead trees that are used up
+// (nemilib/world/{NereidPlanetBankErosion,FracturePlanetFoundation,MorphPlanetModelFrame,PlanetCharacterGravityFrame,PlanetGranularPhysicalFrame,
+// CircuitSurfaceWiring,EvolvePlanetEcologySampling,EvolvePlanetForestRetirement}.h). The ground itself belongs to its owner, who is asked for heights.
+//
+// Heights are sixteenths of a metre. Limits that ask only for what lies outside let pass what is not a number, as they always did.
+use planet_sites
+use real
+use space
+
+// ---- A bank.
+const MOST_WISH = 3200 // hundredths of a step of height
+const MOST_AT_ONCE = 32
+
+fn cm(height: long) -> long = height*100/16
+
+// How much the bank wishes to rise (or to sink, if it is below zero), in hundredths of a step, after `rose` and `sank` centimetres more.
+fn bank_wish(before, rose, sank: long) -> long = max(-MOST_WISH, min(MOST_WISH, before+(rose-sank)*16))
+
+// How many steps it moves now. `low` and `high`: the corners of its ground; it stays between `floor` and `roof`.
+fn bank_steps(wish, low, high, floor, roof: long) -> long = min(min(abs(wish)/100, wish>0 ? roof-high : low-floor), MOST_AT_ONCE)
+
+// ---- Buildings.
+const HOLDS = 0
+const LOSES = 1
+const NEVER_STOOD = 2
+
+fn sound_gap[T: real.Real](most: T) -> bool = !(most<real.whole(most, 0)||real.whole(most, 4)<most)
+
+// `gaps`: how far each foot is above the ground, before and after. A foot deep in the ground stands on it afterwards, but did not stand before.
+fn footing[T: real.Real](gaps: [T], most: T, least: long) -> int {
+	var before: long = 0
+	var after: long = 0
+	for i in 0..len(gaps)/2 {
+		if real.at_most(real.size(gaps[2*i]), most) { before++ }
+		if real.at_most(gaps[2*i+1], most) { after++ }
+	}
+	if before<least { return NEVER_STOOD }
+	return after<least ? LOSES : HOLDS
+}
+
+// ---- Where something stands.
+// `is`: the size, then the matrix in three rows of four; `frame`: east, up, south and the place. Neither stretched nor turned out of the frame.
+fn stands_in[T: real.Real](is, frame: [T]) -> bool {
+	let one = real.whole(is[0], 1)
+	let near = real.ratio(is[0], 1, 100)
+	for i in 0..3 { if near<real.size(is[i]-one) { return false } }
+	for column in 0..4 {
+		for row in 0..3 { if near<real.size(is[3+4*row+column]-frame[3*column+row]) { return false } }
+	}
+	return true
+}
+
+fn _beyond[T: real.Real](v: space.Three[T], most: T) -> bool {
+	let least = real.minus(most)
+	return v.x<least||most<v.x||v.y<least||most<v.y||v.z<least||most<v.z
+}
+
+fn sound_way[T: real.Real](ahead: [T], least: T) -> bool =
+	!(real.at_most(least, real.whole(least, 0))||real.whole(least, 200)<least||_beyond(planet_sites._way(ahead, 0), real.whole(least, 2)))
+
+// Which way is up for someone whom `pull` holds, and which way they look. `frame`: east, up, south. `out`: up, ahead, the size of the pull. 1: it is
+// strong enough to walk, 0: it is not, -1: it is too strong for this world.
+fn upright[T: real.Real](pull, frame, ahead: [T], least: T, out: [T]) -> int {
+	let zero = real.whole(least, 0)
+	let g = planet_sites._way(pull, 0)
+	if _beyond(g, real.whole(zero, 200)) { return -1 }
+	let size = planet_sites._size(g)
+	let faint = real.ratio(zero, 1, 100)
+	let up = faint<size ? planet_sites._unit(space.scaled(g, real.whole(zero, -1))) : planet_sites._way(frame, 3)
+	var way = _along(planet_sites._way(ahead, 0), up)
+	if space.dot(way, way)<faint { way = _along(planet_sites._way(frame, 6), up) }
+	if space.dot(way, way)<faint { way = _along(planet_sites._way(frame, 0), up) }
+	planet_sites._write(out, 0, up)
+	planet_sites._write(out, 3, way)
+	out[6] = real.at_most(size, faint) ? zero : size
+	return real.at_most(least, size) ? 1 : 0
+}
+
+fn _along[T: real.Real](v, up: space.Three[T]) -> space.Three[T] = space.gap(v, space.scaled(up, space.dot(v, up)))
+
+fn grounded[T: real.Real](high, ground: T) -> bool = real.at_most(real.size(high-ground), real.ratio(high, 1, 8))
+
+// Whether loose ground of so many columns of `cell` centimetres and `deep` centimetres fits on a planet.
+fn field_fits[T: real.Real](radius: T, wide, cell, deep: long) -> bool {
+	let quarter = planet_sites._around(radius)/real.whole(radius, 4)
+	return !real.at_most(radius, real.whole(radius, 0))&&!real.at_most(quarter, real.ratio(radius, wide*cell, 200))&&!real.at_most(quarter, real.ratio(radius, deep, 200))
+}
+
+// ---- Wires.
+fn sound_reach[T: real.Real](reach: T) -> bool = !(reach<real.whole(reach, 0)||real.whole(reach, 10000)<reach)
+fn sound_place[T: real.Real](place: [T]) -> bool = !_beyond(planet_sites._way(place, 0), real.whole(place[0], 1000000))
+
+struct _End[T] {
+	far: T
+	id: long
+	at: int
+}
+
+// The `most` nearest of `places` within `reach`, the nearest first, then by their ids; `far`: how far these are. Says how many.
+fn wires[T: real.Real](from, places: [T], ids: [long], reach: T, most: int, which: [int], far: [T]) -> int {
+	let start = planet_sites._way(from, 0)
+	var found: [_End[T]] = []
+	for i in 0..len(ids) {
+		let d = planet_sites._size(space.gap(planet_sites._way(places, 3*i), start))
+		if real.at_most(d, reach) { push(found, _End { far: d, id: ids[i], at: i }) }
+	}
+	sort_by(found, (a, b) => a.far==b.far ? a.id<b.id : a.far<b.far)
+	let many = min(len(found), most)
+	for i in 0..many {
+		which[i] = found[i].at
+		far[i] = found[i].far
+	}
+	return many
+}
+
+// ---- What weather leaves for plants.
+fn sound_air[T: real.Real](parts: [T], snow: T) -> bool {
+	let zero = real.whole(snow, 0)
+	let one = real.whole(snow, 1)
+	for p in parts { if !real.in_range(p, zero, one) { return false } }
+	return !(snow<zero)
+}
+fn sound_distance[T: real.Real](far: T) -> bool = !(far<real.whole(far, 0)||real.whole(far, 4096)<far)
+fn drinks[T: real.Real](water: long, wet: T) -> long = min(water, real.steps(wet)*1000/65536)
+
+// ---- Dead trees.
+const NO_TICK = 4294967295
+
+// A trunk that nobody needs any more: it lies still, its fall was seen, and nothing of its wood is left.
+fn used_up(fell, moved, wood_made, wood_seen, wood_left, now: long) -> bool =
+	fell<=now&&(moved==NO_TICK||moved<=now)&&wood_left==0&&wood_seen<=now&&wood_made<=now
+
+// For each of `ids` (kind and key) the row of `among` that has it, or -1. False: `among` has one twice, or one without a kind or a key.
+fn rows_of(ids, among: [long], out: [int]) -> bool {
+	var order: [int] = []
+	for i in 0..len(among)/2 {
+		if among[2*i]==0||among[2*i+1]==0 { return false }
+		push(order, i)
+	}
+	sort_by(order, (a, b) => _before(among, a, among, b))
+	for i in 1..len(order) { if !_before(among, order[i-1], among, order[i]) { return false } }
+	for i in 0..len(ids)/2 {
+		var low = 0
+		var high = len(order)
+		while low<high {
+			let middle = (low+high)/2
+			if _before(among, order[middle], ids, i) { low = middle+1 } else { high = middle }
+		}
+		out[i] = low<len(order)&&!_before(ids, i, among, order[low]) ? order[low] : -1
+	}
+	return true
+}
+
+fn _before(a: [long], i: int, b: [long], j: int) -> bool = a[2*i]<b[2*j]||a[2*i]==b[2*j]&&a[2*i+1]<b[2*j+1]
+
+test "a bank moves by whole steps" {
+	assert(cm(-17)==-106&&bank_wish(3190, 3, 0)==3200&&bank_wish(0, 0, 2)==-32)
+	assert(bank_steps(350, 0, 5, -10, 7)==2&&bank_steps(-350, 2, 5, 1, 7)==1&&bank_steps(99, 0, 0, -9, 9)==0)
+}
+
+test "feet" {
+	let gaps = [real._of(0.0), real._of(0.5), real._of(-3.0), real._of(-3.0)]
+	assert(footing(gaps, real._of(0.125), 1)==HOLDS&&footing(gaps, real._of(0.125), 2)==NEVER_STOOD)
+	assert(footing([real._of(0.0), real._of(0.5)], real._of(0.125), 1)==LOSES)
+}
+
+test "rows by two keys" {
+	let out = [0, 0, 0]
+	assert(rows_of([5, 1, 2, 9, 5, 2], [5, 2, 2, 9], out)&&out[0]==-1&&out[1]==1&&out[2]==0)
+	assert(!rows_of([], [5, 2, 5, 2], out)&&!rows_of([], [0, 2], out))
+}

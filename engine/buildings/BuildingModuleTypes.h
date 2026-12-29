@@ -88,6 +88,11 @@ struct BuildingModuleEventLog {
     std::vector<BuildingModuleEvent> events;
 };
 
+namespace rules {
+// What happened to a door or roof in one tick (engine/fledge/leaf_news.fdg).
+std::vector<BuildingModuleEventKind> leafNews(const BuildingEcsLeafState& before, const BuildingEcsLeafState& after, bool graphAcknowledged);
+} // namespace rules
+
 // Deterministic transition detection from two committed canonical records
 // of the same scene (socket order is the stable authored order).
 inline void buildingModuleTransitions(uint64_t sceneId, uint32_t tick,
@@ -100,21 +105,8 @@ inline void buildingModuleTransitions(uint64_t sceneId, uint32_t tick,
         const auto& a = before[i];
         const auto& b = after[i];
         if (a.socketId != b.socketId) return;
-        auto emit = [&](BuildingModuleEventKind kind) {
+        for (const auto kind : rules::leafNews(a, b, graphAcknowledged))
             out.push_back({sceneId, b.socketId, kind, b.physicalPermille, tick});
-        };
-        const bool startedNow = b.moving && !a.moving;
-        if (startedNow) emit(b.targetOpen ? BuildingModuleEventKind::StartedOpening
-                                          : BuildingModuleEventKind::StartedClosing);
-        else if (a.moving && b.moving && a.targetOpen != b.targetOpen) emit(BuildingModuleEventKind::Reversed);
-        if (b.physicalPermille != a.physicalPermille) {
-            if (b.physicalPermille == 1000) emit(BuildingModuleEventKind::Opened);
-            else if (b.physicalPermille == 0) emit(BuildingModuleEventKind::Closed);
-        } else if (a.moving && b.moving && graphAcknowledged) {
-            // A committed tick without progress: swept obstruction or a
-            // physical publication refusal. The motion stays requested.
-            emit(BuildingModuleEventKind::Stalled);
-        }
     }
 }
 
