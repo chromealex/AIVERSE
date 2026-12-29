@@ -95,7 +95,7 @@ The scene acceptance left pending by stages 11-18 now runs natively in CTest:
 |---|---|---|
 | GameCore dense grid (source migrated, native acceptance pending) | `engine/nav/MapGrid.h`, `MapGrid.cpp`, `MechCrowd.cpp`, `GameState.h` | Candidate broad phase, row-major bucket order then insertion order, sparse bucket order, fixed-point radius expansion. Preserve callback ordering and duplicates where legacy requires them. |
 | Spherical world (shared traversal migrated, topology retained) | Surface bucket traversal / bucketsAround | Preserve spherical topology, seams and conservative candidate coverage; do not treat as a planar grid. |
-| World collision (shared broad phase migrated) | `engine/world/SpatialWorld.cpp`, `TriangleCollision.cpp` | Separate broad phase from narrow phase, preserve contact and ray hit order, tie breaks and deterministic replay. |
+| World collision (shared broad phase migrated) | `engine/fledge/world_solids.fdg` | Separate broad phase from narrow phase, preserve contact and ray hit order, tie breaks and deterministic replay. |
 | Box3D dynamics | `engine/physics/Scene.h`, `World.h`, vendor Box3D | Review query adapters and native broad-phase ownership; keep the physics solver's internal acceleration as a backend rather than introduce duplicate rigid-body authority. |
 | PHYSIS (field index source migrated) | `engine/physis/PhysisSpatialIndex.h` | Signed coordinates, generation and ownership rules, deterministic fixed-point semantics. |
 | Terrain / caverns / specialized water (finite NEREID BVH migrated) | `engine/world/TerraWeaveCavernsSdfSpatialIndex.h`, `TerraWeaveCavernsRaycast.h`; TerraWeave/NEREID consumers | Preserve streaming and revision invalidation, SDF/terrain narrow phase, water contact semantics. |

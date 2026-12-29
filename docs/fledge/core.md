@@ -79,3 +79,27 @@ A pool of the World is one array now even while snapshots share its pages (`engi
 a loop over two components of 10,000 entities 125 / 92, 10,000 single accesses 55 / 40, loop and snapshot 133 / 132, 100 new and removed entities and a
 snapshot 23 / 20, 1 % changed and a snapshot 17 / 18. Going back to a snapshot copies what differs at once (2 / 9) instead of at the next access. A world of
 100,000 entities that all change between two snapshots takes 2.0 ms instead of 1.5, because its data no longer fits the cache when the snapshot reads it.
+
+### Colliders of a world
+
+`world_solids.fdg` behind `SpatialWorld`: nanoseconds, C++ / Fledge, gcc, one call through the class.
+
+| Solids | 20 | 2,000 | 50,000 |
+|---|---|---|---|
+| a box put again | 205 / 165 | 698 / 174 | 1536 / 271 |
+| `query` of a small box | 64 / 165 | 258 / 139 | 12452 / 570 |
+| `cast`, 3 units | 107 / 189 | 347 / 310 | 13125 / 785 |
+| the bounds of an id | 4 / 67 | 64 / 68 | 197 / 182 |
+| a loop over all right after a change | 209 / 791 | 15276 / 58644 | 1392611 / 2161505 |
+| a batch of 100 boxes | 4702 / 5655 | 17979 / 28409 | 19249 / 27016 |
+| a copy of the world | 1585 / 4696 | 215505 / 659972 | 15163727 / 20822553 |
+
+## Slower than the C++ was
+
+To speed up when all has moved. Times are C++ / Fledge.
+
+- Worlds of a few solids, batches of boxes, copies of worlds and loops right after a change: the table above. `world::intersect` 63 / 95 ns.
+- MessagePack: writing 0.84 / 1.13 us for a small message, 1930 / 2575 us for a large one. Reading is faster.
+- zstd: unpacking 6 MB 4.2 ms with the C library and its assembly / 8.8 ms (6.5 ms with the C that was in the engine); packing takes 2 to 3 times as
+  long at the same size, only when packs are built.
+- Pictures of letters: 2.5 / 3.4 us at 12 pixels, 26 / 30.9 us at 200, once for each letter.

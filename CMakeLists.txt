@@ -1138,11 +1138,11 @@ endif()
 # COLLAB: collaborative editing core (docs/collab.md) — document operations, host order, replica, per-author
 # undo, presence. Transport-agnostic, no Studio, game or library deps.
 add_library(nemi_collab STATIC
-    engine/collab/Document.cpp
-    engine/collab/Session.cpp
-    engine/collab/Link.cpp
-    engine/collab/Relay.cpp)
-target_link_libraries(nemi_collab PUBLIC nemi_net)
+    engine/collab/fledge/Document.cpp
+    engine/collab/fledge/Session.cpp
+    engine/collab/fledge/Link.cpp
+    engine/collab/fledge/Relay.cpp)
+target_link_libraries(nemi_collab PUBLIC nemi_net PRIVATE nemi_fledge)
 add_library(NEMI::collab ALIAS nemi_collab)
 # tools/ is not part of a game's exported sources (game_sources.fdg of nemibuild): the relay is an engine-tree tool.
 if(NOT EMSCRIPTEN AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/collab/relay_main.cpp")
@@ -4393,7 +4393,7 @@ nemi_game_module(NEMI_GAME_WITH_TRAFFIC "Include city traffic (rules \"traffic\"
 target_sources(nemi_game PRIVATE engine/game/TrafficRoads.cpp)
 target_link_libraries(nemi_game PUBLIC nemi_roads)
 # water from splines: editor-time / presentation data (never read by the simulation; the editor bakes it into cells)
-target_sources(nemi_game PRIVATE engine/view/game/GameWater.cpp engine/view/fledge/WaterFile.cpp)
+target_sources(nemi_game PRIVATE engine/view/game/GameWater.cpp engine/view/game/fledge/WaterFile.cpp)
 # the engine's standard Lua library (rule-level mechanics) is compiled in: engine/game/lua/*.lua
 file(GLOB NEMI_STD_LUA CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua/*.lua)
 set(NEMI_STD_LUA_H ${CMAKE_CURRENT_BINARY_DIR}/gen/StdLua.h)
@@ -5087,7 +5087,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Link only legacy water's data source rather than all RTS/editor/renderer.
     add_executable(nemi_ecs_nereid_legacy_raster_test
         tests/ecs_nereid_legacy_raster_test.cpp
-        engine/view/fledge/WaterFile.cpp engine/view/game/GameWater.cpp)
+        engine/view/game/fledge/WaterFile.cpp engine/view/game/GameWater.cpp)
     target_link_libraries(nemi_ecs_nereid_legacy_raster_test PRIVATE
         nemi_engine NEMI::lib_nereid_water)
     add_test(NAME ecs_nereid_legacy_raster_test

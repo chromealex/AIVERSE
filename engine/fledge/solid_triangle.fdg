@@ -1,4 +1,4 @@
-// Triangles that bodies run into (engine/world/TriangleCollision.cpp). Coordinates are 1/65536 of a metre.
+// Triangles that bodies run into (world_solids.fdg). Coordinates are 1/65536 of a metre.
 const _FAR: long = 65536000000 // 1000000 metres
 const _LONG: long = 268435456 // 4096 metres
 const _HIGH: long = 1310720000 // 20000 metres
