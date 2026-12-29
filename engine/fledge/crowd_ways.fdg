@@ -1,0 +1,92 @@
+// CROWD: along the points of a way (nemilib/world/CrowdRoutes.h), and places on planets for people that the game moves (CrowdSurfaceSlots.h).
+use crowd
+use ecs
+use processes
+
+// The way of an agent: `many` points from `first` on, two numbers each. `goes`: it is not at its end yet.
+@c value struct CrowdRoute {
+	radius: long
+	first, many, cursor: int
+	tick: u32
+	goes: bool
+}
+
+const MOST = 128
+
+fn sound(r: CrowdRoute, points: [long]) -> bool {
+	if r.many>MOST||r.cursor>r.many||!processes.within(r.radius, 2000) { return false }
+	for i in 2*r.first..2*(r.first+r.many) { if !processes.near(points[i], crowd.FAR) { return false } }
+	return !r.goes||r.cursor<r.many
+}
+
+// One tick: each agent that has come near enough to a point gets the next one as its goal.
+fn follow(routes: [CrowdRoute], owner: [ecs.Entity], points: [long], agents: ecs.Column[crowd.CrowdAgent], tick: long) -> int {
+	for r in routes { if !sound(r, points) { return processes.REFUSED } }
+	var told = processes.NOTHING
+	for i in 0..len(routes) {
+		if long(routes[i].tick)==tick { continue }
+		routes[i].tick = u32(tick)
+		let row = ecs.row(agents, owner[i])
+		if row<0||!routes[i].goes { continue }
+		let a = agents.data[row]
+		if !a.on||!crowd.sound(a) { continue }
+		let r = routes[i]
+		var at = r.cursor
+		while at<r.many {
+			let dx = points[2*(r.first+at)]-a.x
+			let dz = points[2*(r.first+at)+1]-a.z
+			if dx*dx+dz*dz>r.radius*r.radius { break }
+			at += 1
+		}
+		routes[i].cursor = at
+		routes[i].goes = at<r.many
+		if at<r.many {
+			agents.data[row].goal_x = points[2*(r.first+at)]
+			agents.data[row].goal_z = points[2*(r.first+at)+1]
+			told = processes.CHANGED
+		}
+	}
+	return told
+}
+
+// Which place each agent gets, -1 for none. Both lists rise by entity; `body` is where an agent or a place is, below 0 for an agent that takes
+// none. The wishes count in the order of their entities. `takes` asks the owner whether an agent may have a place.
+fn places(agents: [ecs.Entity], body: [int], slots: [ecs.Entity], slot_body: [int], wish_owner: [ecs.Entity], wishes: [crowd.CrowdWish], takes: fn(int, int) -> bool) -> [int] {
+	let n = len(agents)
+	let whose: [int] = []
+	let rows: [int] = []
+	let first = array(n+1, 0)
+	for r in processes.in_order(wish_owner) {
+		let a = wishes[r].on ? _row(agents, wishes[r].agent) : -1
+		if a<0||body[a]<0 { continue }
+		push(rows, r)
+		push(whose, a)
+		first[a+1] += 4
+	}
+	for i in 0..n { first[i+1] += first[i] }
+	let wish = array(first[n], -1)
+	let filled = copy(first)
+	for k in 0..len(rows) {
+		let w = wishes[rows[k]]
+		let a = whose[k]
+		for e in [w.first, w.second, w.third, w.fourth] {
+			let s = _row(slots, e)
+			if s>=0&&slot_body[s]==body[a]&&takes(a, s) { wish[filled[a]] = s }
+			filled[a] += 1
+		}
+	}
+	return processes.given(first, wish, len(slots))
+}
+
+// Where an entity is in a list that rises, -1 for nowhere.
+fn _row(list: [ecs.Entity], e: ecs.Entity) -> int {
+	var low = 0
+	var high = len(list)
+	while low<high {
+		let middle = (low+high)/2
+		if _before(list[middle], e) { low = middle+1 } else { high = middle }
+	}
+	return low<len(list)&&ecs.same(list[low], e) ? low : -1
+}
+
+fn _before(a, b: ecs.Entity) -> bool = processes._packed(a)<processes._packed(b)

@@ -2,6 +2,7 @@
 // CPU model for ONE movable lift platform. The static building generator
 // omits that platform in runtime mode; the renderer owner creates this
 // dedicated model once and moves its instance transform with platformPose().
+#include "engine/buildings/BuildingRules.h"
 #include "engine/buildings/RuntimeBuildingModel.h"
 #include <engine/toolkit/BuildingCirculationRuntime.h>
 #include <memory>
@@ -27,24 +28,11 @@ inline std::unique_ptr<render::Model> makeLiftMesh(
     if(material<0||size_t(material)>=style.materials.size())
         throw std::invalid_argument("Lift platform material unavailable");
     buildingStyleDetail::Mesher mesh(1);
-    mesh.box(0,0.f,0.f,0.f,w,pose.thickness,d);
     // Keep the threshold open. All frame pieces share the deck material,
     // batch and transform. Thin trim follows the inside of the shaft.
-    float top=pose.thickness;
-    if(headroom>0.f){
-        const float post=std::min({0.055f,w*0.08f,d*0.08f});
-        const float base=pose.thickness;
-        top=base+headroom;
-        const float lintel=top-post;
-        for(float x:{0.f,w-post}){
-            mesh.box(0,x,base,post,x+post,lintel,2*post);
-            mesh.box(0,x,base,d-post,x+post,lintel,d);
-            mesh.box(0,x,base+0.95f,2*post,x+post,base+1.0f,d-post);
-        }
-        mesh.box(0,post,base,d-post,w-post,base+1.0f,d);
-        mesh.box(0,post,lintel-0.24f,d-post,w-post,lintel,d);
-        mesh.box(0,0.f,lintel,post,w,top,d);
-    }
+    const auto boxes=rules::cabinBoxes(w,d,pose.thickness,headroom);
+    for(const auto& b:boxes)mesh.box(0,b[0],b[1],b[2],b[3],b[4],b[5]);
+    const float top=boxes.back()[4];
     StyledStructure geometry;
     geometry.mesh.materials={style.materials[size_t(material)]};
     geometry.mesh.vertices=std::move(mesh.v);
@@ -76,13 +64,13 @@ inline std::unique_ptr<render::Model> runtimeLiftCabinModel(
     const lib::systems::BuildingLiftController& lift,
     const lib::systems::BuildingStyle& style,const std::string& name){
     const auto pose=lift.platformPose();
-    float height=2.30f;
-    for(uint32_t floor=1;floor<lift.floorCount();++floor){
-        const auto first=lift.floorHeightMm(floor-1),second=lift.floorHeightMm(floor);
-        if(!first||!second)return runtimeLiftPlatformModel(pose,style,name);
-        height=std::min(height,float(*second-*first)/1000.f-pose.thickness-0.05f);
+    std::vector<int64_t> floors;
+    for(uint32_t floor=0;floor<lift.floorCount();++floor){
+        const auto height=lift.floorHeightMm(floor);
+        if(!height)return runtimeLiftPlatformModel(pose,style,name);
+        floors.push_back(*height);
     }
     // Low service lifts keep their bare deck rather than reducing clearance.
-    return detail::makeLiftMesh(pose,style,name,height>=2.15f?height:0.f);
+    return detail::makeLiftMesh(pose,style,name,rules::cabinRoom(floors,pose.thickness));
 }
 } // namespace nemi::building

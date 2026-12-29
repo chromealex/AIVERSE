@@ -407,7 +407,8 @@ if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/Zc:preprocessor>)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 else()
-    add_compile_options(-Wall -Wextra -fno-fast-math)
+    # Clang makes one operation of a*b+c on ARM, which rounds otherwise than on x86-64.
+    add_compile_options(-Wall -Wextra -fno-fast-math -ffp-contract=off)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wpedantic>)
     if(WIN32)
         add_compile_options(-Wno-cast-function-type) # GetProcAddress casts are intended
@@ -1633,7 +1634,7 @@ target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/fledge/ParticleSystem.cpp)
 # Metal compute subset + portable CPU fallback (opt-in SpectraFX v1).
 target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphParticles.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/EffectVolumes.cpp engine/fx/EffectFlames.cpp
+target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphRuntime.cpp engine/fx/fledge/GraphOnCard.cpp engine/fx/EffectVolumes.cpp engine/fx/EffectFlames.cpp
                                  engine/fx/GasGrid.cpp)
 # Shared presentation world unifies compatible effects across graph instances.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)

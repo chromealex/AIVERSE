@@ -1,0 +1,178 @@
+// Somebody whom the computer leads through a lift that somebody made, from one floor to a place on another. As in house_walker.fdg it asks for all.
+
+// what it knows
+const PHASE = 0
+const AT = 1 // the next place on the way
+const PLACES = 2
+const GROUND = 3 // the number of the ground when the way was found
+const TIME = 4 // the world was loaded again when this changes
+const CROSSES = 5 // it is on the sill
+const FAULT = 6
+
+// what it is doing
+const GOES = 0
+const WAITS = 1
+const ENTERS = 2
+const RIDES = 3
+const LEAVES = 4
+const LEFT = 5
+const WALKS = 6
+const ARRIVED = 7
+const BLOCKED = 8
+
+// questions and orders
+const STOP = 0
+const IS_AT = 1 // a place
+const MOVE = 2 // to a place, how: 0 stuck
+const PATH = 3 // finds a way: how many places, 0 for none
+const SOIL = 4 // the number of the ground, 0 for none
+const NOW = 5 // the time of the world
+const RIDER = 6
+const READY = 7 // the lift stands open at the first (0) or the last (1) floor
+const TRIP = 8 // where the trip is: 0 there is none, 3 it may enter
+const ASK = 9 // for a trip
+const BODY = 10 // looks where the body is: 0 nowhere
+const FITS = 11 // may the body move over the sill (enters: 1) as it is meant (0), straight along z (1) or x (2)?
+const NEAR = 12 // is it that near the place in x (0) or z (1)?
+const CROSS = 13 // over the sill in this way
+const BOARD = 14
+const FLOOR = 15 // says to the lift where to go
+const EXIT = 16
+
+// places, those of the way after them
+const LANDING = 0
+const CABIN = 1
+const OUTSIDE = 2
+const GOAL = 3
+const SILL = 4
+const WAY = 5
+
+const ON_GROUND = 0
+const OVER_SILL = 2
+const MAY_ENTER = 3
+
+const F_SILL = 1
+const F_LOST = 2
+const F_RIDER = 3
+const F_EXIT = 4
+
+fn _fault(w: [long], ask: fn(int, int, int) -> long, why: int) {
+	w[PHASE] = BLOCKED
+	w[FAULT] = why
+	ask(STOP, 0, 0)
+}
+
+// Whoever is stuck keeps the trip and the lift: what is in the way may go away.
+fn _go(ask: fn(int, int, int) -> long, place, how: int) -> bool {
+	if ask(IS_AT, place, 0)!=0 {
+		ask(STOP, 0, 0)
+		return true
+	}
+	if ask(MOVE, place, how)==0 {
+		ask(STOP, 0, 0)
+		return false
+	}
+	if ask(IS_AT, place, 0)==0 { return false }
+	ask(STOP, 0, 0)
+	return true
+}
+
+fn _follow(w: [long], ask: fn(int, int, int) -> long, place: int) -> bool {
+	let soil = ask(SOIL, 0, 0)
+	if soil==0 {
+		ask(STOP, 0, 0)
+		return false
+	}
+	if w[PLACES]==0||w[GROUND]!=soil {
+		let many = ask(PATH, place, 0)
+		if many==0 {
+			ask(STOP, 0, 0)
+			return false
+		}
+		w[AT] = 0
+		w[PLACES] = many
+	}
+	if w[AT]<w[PLACES]&&_go(ask, WAY+int(w[AT]), ON_GROUND) { w[AT] = w[AT]+1 }
+	return w[AT]>=w[PLACES]&&ask(IS_AT, place, 0)!=0
+}
+
+// The body stops a little beside its place. Then it goes over the sill straight and not aslant.
+fn _crossing(w: [long], ask: fn(int, int, int) -> long, place, enters: int) -> bool {
+	if ask(BODY, place, enters)==0 { return false }
+	for way in 0..3 {
+		if way>0&&ask(NEAR, way-1, 0)==0||ask(FITS, way, enters)==0 { continue }
+		ask(CROSS, way, 0)
+		w[CROSSES] = 1
+		return true
+	}
+	return false
+}
+
+fn _forget(w: [long]) {
+	w[AT] = 0
+	w[PLACES] = 0
+	w[GROUND] = 0
+}
+
+// After the world was loaded: trips are gone, those who ride still do. False: it cannot go on.
+fn _again(w: [long], ask: fn(int, int, int) -> long) -> bool {
+	if w[CROSSES]!=0 {
+		if ask(RIDER, 0, 0)==0&&ask(READY, 0, 0)!=0 { ask(ASK, 0, 0) }
+		_fault(w, ask, F_SILL)
+		return false
+	}
+	w[TIME] = ask(NOW, 0, 0)
+	_forget(w)
+	let now = w[PHASE]
+	if ask(RIDER, 0, 0)!=0 { w[PHASE] = RIDES } else if now==RIDES||now==LEAVES||now==LEFT {
+		_fault(w, ask, F_LOST)
+		return false
+	} else if now!=WALKS { w[PHASE] = GOES }
+	return true
+}
+
+fn step(w: [long], ask: fn(int, int, int) -> long) {
+	if w[TIME]!=ask(NOW, 0, 0)&&!_again(w, ask) { return }
+	let now = w[PHASE]
+	if now==GOES {
+		if _follow(w, ask, LANDING) { w[PHASE] = WAITS }
+	} else if now==WAITS {
+		ask(STOP, 0, 0)
+		let trip = ask(TRIP, 0, 0)
+		if trip==0 { ask(ASK, 0, 0) } else if trip==MAY_ENTER { w[PHASE] = ENTERS }
+	} else if now==ENTERS {
+		if ask(READY, 0, 0)==0||ask(TRIP, 0, 0)!=MAY_ENTER||w[CROSSES]==0&&!_crossing(w, ask, CABIN, 1) {
+			ask(STOP, 0, 0)
+		} else if _go(ask, SILL, OVER_SILL)&&ask(BOARD, 0, 0)!=0 {
+			w[CROSSES] = 0
+			w[PHASE] = RIDES
+		}
+	} else if now==RIDES {
+		ask(STOP, 0, 0)
+		if ask(RIDER, 0, 0)==0 { _fault(w, ask, F_RIDER) } else if ask(READY, 1, 0)!=0 { w[PHASE] = LEAVES } else if ask(READY, 0, 0)!=0 { ask(FLOOR, 0, 0) }
+	} else if now==LEAVES {
+		if ask(RIDER, 0, 0)==0||ask(READY, 1, 0)==0||w[CROSSES]==0&&!_crossing(w, ask, OUTSIDE, 0) {
+			ask(STOP, 0, 0)
+		} else if _go(ask, SILL, OVER_SILL) { w[PHASE] = LEFT }
+	} else if now==LEFT {
+		ask(STOP, 0, 0)
+		if ask(RIDER, 0, 0)==0 { _fault(w, ask, F_EXIT) } else if ask(EXIT, 0, 0)!=0 {
+			w[CROSSES] = 0
+			w[PHASE] = WALKS
+			_forget(w)
+		}
+	} else if now==WALKS&&_follow(w, ask, GOAL) {
+		ask(STOP, 0, 0)
+		w[PHASE] = ARRIVED
+	}
+}
+
+test "a ride" {
+	let w: [long] = [GOES, 0, 0, 0, 1, 0, 0]
+	let yes = _yes
+	step(w, yes)
+	step(w, yes)
+	assert w[PHASE]==WAITS
+}
+
+fn _yes(what, a, b: int) -> long = 1

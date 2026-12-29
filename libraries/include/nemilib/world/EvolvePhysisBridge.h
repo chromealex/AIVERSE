@@ -2,7 +2,9 @@
 // This is an opt-in bridge, not another weather or ecosystem simulator.
 #pragma once
 #include "EvolveEcs.h"
+#include "engine/fledge/InPlace.h"
 #include "engine/physis/Physis.h"
+#include "engine/world/ProcessRules.h"
 #include <algorithm>
 #include <cstdint>
 #include <string>
@@ -22,11 +24,13 @@ struct ClimateLink {
     I warmGrowth=0,frostRegression=0;
     bool enabled=true;
 };
+namespace detail {
+// The rates follow each other, and so do the numbers of a pressure: climate_links.fdg reads and writes them in place.
+static_assert(offsetof(ClimateLink,frostRegression)-offsetof(ClimateLink,baseWear)==7*sizeof(I)&&offsetof(Pressure,regression)-offsetof(Pressure,wear)==7*sizeof(I));
+inline std::span<const I,8> rates(const ClimateLink& v){return fledge::inPlace<const I,8>(v.baseWear);}
+}
 inline bool valid(const ClimateLink& v){
-    return inRate(v.baseWear)&&inRate(v.temperatureWear)&&
-           inRate(v.rainEnrichment)&&inRate(v.droughtConsumption)&&
-           inRate(v.rainPurification)&&inRate(v.stormPollution)&&
-           inRate(v.warmGrowth)&&inRate(v.frostRegression);
+    return fledge::soundClimateLink(detail::rates(v));
 }
 inline void io(Archive& a,ClimateLink& v){
     a(v.region,v.weatherCell,v.baseWear,v.temperatureWear,
@@ -63,30 +67,8 @@ inline bool applyClimate(World& world){
         const auto* air=read.tryGetConst<physis::Atmosphere>(link->weatherCell);
         const auto* ground=read.tryGetConst<physis::Surface>(link->weatherCell);
         if(!air||!ground)return false;
-        // PHYSIS quantities are Fixed (Q47.16). Integer permille
-        // conversion is safe for signed and negative temperatures.
-        const auto permille=[](Real value){
-            // Saturate before multiplying: corrupt/extreme Fixed raw input
-            // must never produce undefined signed overflow.
-            constexpr int64_t bound=1000*kQ16One;
-            const int64_t raw=std::clamp(q16(value),-bound,bound);
-            return (raw*1000)/kQ16One;
-        };
-        const I rain=std::clamp(permille(air->rain),I(0),I(1000));
-        const I wet=std::clamp(permille(ground->wetness),I(0),I(1000));
-        const I temp=std::clamp(permille(air->temperature),I(-1000),I(1000));
-        const auto scale=[](I amount,I multiplier){
-            return std::min(kMaxRate,(amount*multiplier)/1000);
-        };
+        fledge::pressByClimate(detail::rates(*link),q16(air->rain),q16(ground->wetness),q16(air->temperature),fledge::inPlace<I,8>(p.wear));
         p.region=link->region;
-        p.wear=std::min(kMaxRate,link->baseWear+
-                    scale(std::max(I(0),temp-350),link->temperatureWear));
-        p.enrichment=scale(rain,link->rainEnrichment);
-        p.consumption=scale(1000-wet,link->droughtConsumption);
-        p.purification=scale(rain,link->rainPurification);
-        p.contamination=scale(std::max(I(0),rain-650),link->stormPollution);
-        p.growth=scale(std::max(I(0),temp),link->warmGrowth);
-        p.regression=scale(std::max(I(0),-temp),link->frostRegression);
         p.enabled=true;
     }
     if(!staged.empty()&&!world.prepareExistingWrite<Pressure>())return false;

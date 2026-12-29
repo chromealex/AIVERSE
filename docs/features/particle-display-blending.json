@@ -44,7 +44,7 @@
     "engine/fx/SpectraFxSceneHost.h",
     "engine/fx/fledge/GraphPool.cpp",
     "engine/fx/SpectraGpuPoolWorld.h",
-    "engine/fx/SpectraGraphRuntime.cpp",
+    "engine/fx/fledge/GraphRuntime.cpp",
     "engine/fx/SpectraGraphRuntime.h",
     "engine/fx/SpectraSceneVolumeWorld.h",
     "engine/fx/SpectraSceneVolumetricParticles.h",

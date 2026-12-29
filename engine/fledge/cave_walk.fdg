@@ -1,0 +1,326 @@
+// Where a body may be in a cave and which steps it may take (engine/world/TerraWeaveCavernsNavigationData.h). Ways themselves are looked for by the
+// searches of engine/nav: they get places, steps and costs from here. Whole numbers of centimetres.
+use cave_field
+use cave_index
+use cube_sphere
+use real
+use space
+
+const GROUND = 0
+const FLYING = 1
+const SWIMMING = 2
+const CLIMBING = 3
+const CUSTOM = 4
+
+@c value struct CaveWalker {
+	way: int // one of the above
+	radius, high, step: int
+	probe: int // how far below it ground may be
+	apart: int // between places that are looked at
+	areas: u32
+}
+
+// What the game is asked. It has bit 1<<(number of the question) if it knows an answer.
+const IS_THERE = 0 // all from p to q is loaded
+const IS_WET = 1
+const CAN_CLIMB = 2 // at p, with q below it
+const COST = 3
+const HAS_LINK = 4 // from p to q
+const AREA = 5
+const HOLDS = 6 // ground carries here
+const UP = 7 // writes where up is into the first three axes, as the numbers of the simulation lie in memory; 0: nobody stands here
+
+struct Walk {
+	probe: cave_index.Probe
+	body: CaveWalker
+	known: int
+	ask: fn(int, long, long, long, long, long, long) -> long
+	is_float: bool // the numbers of the simulation
+	axes: [long] // right, up and back at the last place, in steps of 1/65536
+}
+
+fn place(x, y, z: long) -> cave_field.CavePoint = cave_field.CavePoint { x, y, z }
+fn in_world(p: cave_field.CavePoint) -> bool = max(abs(p.x), max(abs(p.y), abs(p.z)))<=cave_field.LIMIT
+
+fn _asked(w: Walk, what: int, p, q: cave_field.CavePoint) -> long = w.ask(what, p.x, p.y, p.z, q.x, q.y, q.z)
+fn _knows(w: Walk, what: int) -> bool = w.known>>what&1==1
+fn _is_leaning(w: Walk) -> bool = w.body.way==GROUND&&_knows(w, UP)
+
+// ---- which way is up
+
+// Right, up and back for an up of about length 1. 0: that is no direction; 1; 3: it is also almost straight up.
+fn _basis[T: real.Real](x, y, z: T, axes: [long]) -> int {
+	let one = real.whole(x, 1)
+	let slack = real.ratio(x, 1, 128)
+	if one+slack<real.size(x)||one+slack<real.size(y)||one+slack<real.size(z) { return 0 }
+	let u = space.Three { x, y, z }
+	if slack<real.size(space.dot(u, u)-one) { return 0 }
+	let zero = real.whole(x, 0)
+	let axis = real.size(x)<real.ratio(x, 7, 8) ? space.Three { x: one, y: zero, z: zero } : space.Three { x: zero, y: zero, z: one }
+	let first = cube_sphere.unit(space.gap(axis, space.scaled(u, space.dot(axis, u))))
+	let back = cube_sphere.unit(space.cross(first, u))
+	let right = cube_sphere.unit(space.cross(u, back))
+	if slack<real.size(space.dot(right, right)-one)||slack<real.size(space.dot(back, back)-one)||slack<real.size(space.dot(right, u)) { return 0 }
+	if slack<real.size(space.dot(back, u))||slack<real.size(space.dot(right, back)) { return 0 }
+	_put(axes, 0, right)
+	_put(axes, 3, u)
+	_put(axes, 6, back)
+	return y<real.ratio(one, 99, 100) ? 1 : 3
+}
+fn _put[T: real.Real](axes: [long], at: int, v: space.Three[T]) {
+	axes[at] = real.steps(v.x)
+	axes[at+1] = real.steps(v.y)
+	axes[at+2] = real.steps(v.z)
+}
+
+// Finds the axes at a place.
+fn _lean(w: Walk, p: cave_field.CavePoint) -> int {
+	if !in_world(p)||!_knows(w, UP)||_knows(w, IS_THERE)&&_asked(w, IS_THERE, p, p)==0 { return 0 }
+	if _asked(w, UP, p, p)==0 { return 0 }
+	let a = w.axes
+	if w.is_float { return _basis(_number(a[0]), _number(a[1]), _number(a[2]), a) }
+	return _basis(real.Fix { raw: a[0] }, real.Fix { raw: a[1] }, real.Fix { raw: a[2] }, a)
+}
+fn _number(bits: long) -> real.Float = real.held(real.Float { v: 0.0 }, bits)
+fn _cm(n: long) -> long = (n+(n<0 ? -32768 : 32768))/65536
+fn _moved(a: [long], p: cave_field.CavePoint, x, y, z: long) -> cave_field.CavePoint {
+	return place(p.x+_cm(x*a[0]+y*a[3]+z*a[6]), p.y+_cm(x*a[1]+y*a[4]+z*a[7]), p.z+_cm(x*a[2]+y*a[5]+z*a[8]))
+}
+
+fn is_upright(w: Walk, p: cave_field.CavePoint) -> bool = in_world(p)&&(!_is_leaning(w)||_lean(w, p)==3)
+
+// ---- one place
+
+// Whether all that a body needs from a to b is loaded.
+fn is_there(w: Walk, a, b: cave_field.CavePoint) -> bool {
+	if !in_world(a)||!in_world(b) { return false }
+	if !_knows(w, IS_THERE) { return true }
+	let r = long(w.body.radius)
+	var low = place(min(a.x, b.x), min(a.y, b.y), min(a.z, b.z))
+	var high = place(max(a.x, b.x), max(a.y, b.y), max(a.z, b.z))
+	if _is_leaning(w) { // a box that holds the body whichever way it leans
+		let far = max(w.body.high, w.body.probe)+2*r
+		low = place(low.x-far, low.y-far, low.z-far)
+		high = place(high.x+far, high.y+far, high.z+far)
+	} else {
+		low = place(low.x-r, low.y-(w.body.way==GROUND ? w.body.probe : 0), low.z-r)
+		high = place(high.x+r, high.y+w.body.high, high.z+r)
+	}
+	return in_world(low)&&in_world(high)&&_asked(w, IS_THERE, low, high)!=0
+}
+
+fn _empty(w: Walk, p: cave_field.CavePoint) -> bool = in_world(p)&&cave_index.at(w.probe, p.x, p.y, p.z)>0
+fn _shape(w: Walk) -> cave_index.CaveBody =
+	cave_index.CaveBody { radius: w.body.radius, high: w.body.high, below: w.body.probe, step: w.body.apart }
+fn _holds(w: Walk, p: cave_field.CavePoint) -> bool = !_knows(w, HOLDS)||_asked(w, HOLDS, p, p)!=0
+
+// Whether a leaning body is free of walls; the axes are there.
+fn _leans_free(w: Walk, p: cave_field.CavePoint) -> bool {
+	let r = long(w.body.radius)
+	let high = long(w.body.high)
+	var y: long = 0
+	while true {
+		for i in 0..9 { if !_empty(w, _moved(w.axes, p, (i%3-1)*r, y, (i/3-1)*r)) { return false } }
+		if y==high { return true }
+		y = min(y+w.body.apart, high)
+	}
+	return false
+}
+fn _leans_on(w: Walk, p: cave_field.CavePoint) -> bool {
+	for k in 1..w.body.probe/w.body.apart+1 {
+		let q = _moved(w.axes, p, 0, -long(k)*w.body.apart, 0)
+		if in_world(q)&&!_empty(w, q) { return true }
+	}
+	return false
+}
+
+fn is_free(w: Walk, p: cave_field.CavePoint) -> bool {
+	if !is_there(w, p, p) { return false }
+	if _is_leaning(w) { return _lean(w, p)!=0&&_leans_free(w, p) }
+	return cave_index.stand(w.probe, _shape(w), p)!=0
+}
+fn has_floor(w: Walk, p: cave_field.CavePoint) -> bool {
+	if !in_world(p)||!_holds(w, p) { return false }
+	if !_is_leaning(w) { return cave_index.has_floor(w.probe, _shape(w), p) }
+	return is_there(w, p, p)&&_empty(w, p)&&_lean(w, p)!=0&&_leans_on(w, p)
+}
+
+const OPEN: long = 1 // the body may be here
+const FLOOR: long = 2
+const WET: long = 4 // then the area from bit 3, and the cost from bit 19
+
+const _SHUT: long = 10<<19
+
+fn look(w: Walk, p: cave_field.CavePoint) -> long {
+	if !is_there(w, p, p) { return _SHUT }
+	var floor = false
+	if _is_leaning(w) {
+		if _lean(w, p)==0||!_leans_free(w, p) { return _SHUT }
+		floor = _leans_on(w, p)&&_holds(w, p)
+	} else {
+		let how = cave_index.stand(w.probe, _shape(w), p)
+		if how==0 { return _SHUT }
+		floor = how&cave_index.FLOOR!=0&&_holds(w, p)
+	}
+	let wet = _knows(w, IS_WET)&&_asked(w, IS_WET, p, p)!=0
+	let area = _knows(w, AREA) ? _asked(w, AREA, p, p) : 0
+	let cost = _knows(w, COST) ? max(1, _asked(w, COST, p, p)) : 10
+	return (_may(w, p, floor, wet, area) ? OPEN : 0)|(floor ? FLOOR : 0)|(wet ? WET : 0)|area<<3|cost<<19
+}
+fn _may(w: Walk, p: cave_field.CavePoint, floor, wet: bool, area: long) -> bool {
+	if area>=32||w.body.areas>>int(area)&1==0 { return false }
+	return match w.body.way {
+		GROUND => floor
+		SWIMMING => wet
+		CLIMBING => _knows(w, CAN_CLIMB)&&_asked(w, CAN_CLIMB, p, place(p.x, p.y-w.body.apart, p.z))!=0
+		_ => true
+	}
+}
+
+// ---- from place to place
+
+// A leaning body climbs no more than its step, seen from p.
+fn _is_step(w: Walk, a, b, p: cave_field.CavePoint) -> bool {
+	if _lean(w, p)==0 { return false }
+	let rise = (b.x-a.x)*w.axes[3]+(b.y-a.y)*w.axes[4]+(b.z-a.z)*w.axes[5]
+	return abs(rise)<=long(w.body.step)*65536
+}
+
+fn passes(w: Walk, a, b: cave_field.CavePoint, upright: bool) -> bool {
+	if !is_there(w, a, b)||w.body.way==CUSTOM&&_knows(w, HAS_LINK)&&_asked(w, HAS_LINK, a, b)==0 { return false }
+	return look(w, a)&OPEN!=0&&look(w, b)&OPEN!=0&&_passes(w, a, b, upright)
+}
+// The same between two places where the body may be.
+fn _passes(w: Walk, a, b: cave_field.CavePoint, upright: bool) -> bool {
+	if upright&&(!is_upright(w, a)||!is_upright(w, b)) { return false }
+	let leans = _is_leaning(w)
+	if leans { if !_is_step(w, a, b, a)||!_is_step(w, a, b, b) { return false } }
+	else if w.body.way==GROUND&&abs(a.y-b.y)>w.body.step { return false }
+	let n = max(1, (_far(a, b)+w.body.apart-1)/w.body.apart)
+	if n>65536 { return false }
+	for k in 1..int(n) { // no walls in between
+		let i = long(k)
+		let p = place(a.x+(b.x-a.x)*i/n, a.y+(b.y-a.y)*i/n, a.z+(b.z-a.z)*i/n)
+		if look(w, p)&OPEN==0||upright&&!is_upright(w, p)||leans&&!_is_step(w, a, b, p) { return false }
+	}
+	return true
+}
+fn _far(a, b: cave_field.CavePoint) -> long = max(abs(a.x-b.x), max(abs(a.y-b.y), abs(a.z-b.z)))
+
+// Whether every part of a way that somebody found may be taken: from `start` over all places to `goal`.
+fn holds_way(w: Walk, start, goal: cave_field.CavePoint, way: [long], upright: bool) -> bool {
+	let n = len(way)/3
+	if n==0||n>65536 { return false }
+	var left: long = 1048576 // places to look at in all
+	var last = start
+	for i in 0..n+1 {
+		let next = i==n ? goal : place(way[i*3], way[i*3+1], way[i*3+2])
+		let count = _far(last, next)/w.body.apart+2
+		if count>left||!passes(w, last, next, upright) { return false }
+		left -= count
+		last = next
+	}
+	return true
+}
+
+// The floors of a column: the lowest height of each piece where the body may be, and its area. One more than `most` says that there are too many.
+fn floors(w: Walk, x, z, low, high: long, step, most: int) -> [long] {
+	let out: [long] = []
+	var before = false
+	for k in 0..int((high-low)/step)+1 {
+		let p = place(x, low+long(k)*step, z)
+		let there = is_upright(w, p) ? look(w, p) : _SHUT
+		let yes = there&OPEN!=0
+		if yes&&!before {
+			push(out, p.y)
+			push(out, there>>3&65535)
+			if len(out)/2>most { break }
+		}
+		before = yes
+	}
+	return out
+}
+
+// ---- a box of cells
+
+@c value struct CaveCells {
+	x, y, z: long // its lowest corner
+	wide, high, deep: int
+	size: int
+}
+
+fn cell(g: CaveCells, i: int) -> cave_field.CavePoint {
+	let floor = i/g.wide
+	let half = g.size/2
+	return place(g.x+long(i%g.wide)*g.size+half, g.y+long(floor%g.high)*g.size+half, g.z+long(floor/g.high)*g.size+half)
+}
+
+// The cells next to i that the body reaches, with what the step costs, ten times the cell it goes to: pairs in `out`, and how many. `looks` holds what is known of
+// cells already, or is empty.
+fn steps(w: Walk, g: CaveCells, i: int, looks: [long], out: [int]) -> int {
+	if _look_at(w, g, i, looks)&OPEN==0 { return 0 }
+	let x = i%g.wide
+	let y = i/g.wide%g.high
+	let z = i/g.wide/g.high
+	let from = cell(g, i)
+	var n = 0
+	for k in 0..6 {
+		let way = k%2*2-1
+		let u = x+(k/2==0 ? way : 0)
+		let v = y+(k/2==1 ? way : 0)
+		let t = z+(k/2==2 ? way : 0)
+		if u<0||v<0||t<0||u>=g.wide||v>=g.high||t>=g.deep { continue }
+		let j = (t*g.high+v)*g.wide+u
+		let there = _look_at(w, g, j, looks)
+		if there&OPEN==0 { continue }
+		let to = cell(g, j)
+		if !is_there(w, from, to)||w.body.way==CUSTOM&&_knows(w, HAS_LINK)&&_asked(w, HAS_LINK, from, to)==0||!_passes(w, from, to, false) { continue }
+		out[n*2] = j
+		out[n*2+1] = unchecked(int(u32(min((there>>19)*10, 4294967295))))
+		n += 1
+	}
+	return n
+}
+fn _look_at(w: Walk, g: CaveCells, i: int, looks: [long]) -> long {
+	if len(looks)==0 { return look(w, cell(g, i)) }
+	if looks[i]<0 { looks[i] = look(w, cell(g, i)) }
+	return looks[i]
+}
+
+// Steps from one block of cells to another: from, to, cost.
+fn gates(w: Walk, g: CaveCells, block: int) -> [int] {
+	let out: [int] = []
+	let count = g.wide*g.high*g.deep
+	let looks = array(count, long(-1))
+	let next = array(12, 0)
+	for i in 0..count {
+		for k in 0..steps(w, g, i, looks, next) {
+			let to = next[k*2]
+			if _is_other(g, i, to, block) {
+				push(out, i)
+				push(out, to)
+				push(out, next[k*2+1])
+			}
+		}
+	}
+	return out
+}
+fn _is_other(g: CaveCells, i, j, size: int) -> bool {
+	if i%g.wide/size!=j%g.wide/size { return true }
+	let a = i/g.wide
+	let b = j/g.wide
+	return a%g.high/size!=b%g.high/size||a/g.high/size!=b/g.high/size
+}
+
+// Cells around the two ends of a way, `margin` cells more on each side; no cells: they are more than `most`.
+fn between(a, b: cave_field.CavePoint, size, margin, most: int) -> CaveCells {
+	let far = long(size)*margin
+	let x = max(-cave_field.LIMIT, min(a.x, b.x)-far)
+	let y = max(-cave_field.LIMIT, min(a.y, b.y)-far)
+	let z = max(-cave_field.LIMIT, min(a.z, b.z)-far)
+	let wide = (min(cave_field.LIMIT, max(a.x, b.x)+far)-x)/size+1
+	let high = (min(cave_field.LIMIT, max(a.y, b.y)+far)-y)/size+1
+	let deep = (min(cave_field.LIMIT, max(a.z, b.z)+far)-z)/size+1
+	if min(wide, min(high, deep))<1||wide>most||high>most/wide||deep>most/(wide*high) { return CaveCells { x, y, z, wide: 0, high: 0, deep: 0, size } }
+	return CaveCells { x, y, z, wide: int(wide), high: int(high), deep: int(deep), size }
+}

@@ -1,11 +1,11 @@
+// The host of apps/editor/fledge/native_build.fdg: real paths of folders, the modules in this program and the calls of git.
 #include "NativeBuild.h"
 #include "ShellCommand.h"
+#include "apps/editor/fledge/EditorOps.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <thread>
 
 #include "engine/game/Native.h"
@@ -15,42 +15,28 @@ namespace fs = std::filesystem;
 namespace nemi::editor {
 
 namespace {
-std::string quote(const std::string& s) {
-#if defined(_WIN32)
-    return "\"" + s + "\"";
-#else
-    std::string o = "'";
-    for (char c : s) { if (c == '\'') o += "'\\''"; else o += c; }
-    return o + "'";
-#endif
-}
+using Facts = std::initializer_list<std::pair<const char*, Json>>;
 
-// Quoting for the target host of a plan (tests build plans of other hosts).
-std::string quoteFor(const std::string& host, const std::string& s) {
-    if (host == "windows") return "\"" + s + "\"";
-    std::string o = "'";
-    for (char c : s) { if (c == '\'') o += "'\\''"; else o += c; }
-    return o + "'";
+Json step(const char* name, Facts facts) {
+    Json params = Json::object();
+    for (const auto& [key, value] : facts) params.set(key, value);
+    return fledge::editorStep("native_build", name, params)["result"];
 }
-
-bool usesConfigurationDirectory(const fs::path& build, const std::string& host, const std::string& ninja, bool configured) {
-    std::string generator;
-    if (configured) {
-        std::ifstream cache(build / "CMakeCache.txt");
-        const std::string key = "CMAKE_GENERATOR:INTERNAL=";
-        for (std::string line; std::getline(cache, line);) {
-            if (line.rfind(key, 0) != 0) continue;
-            generator = line.substr(key.size());
-            if (!generator.empty() && generator.back() == '\r') generator.pop_back();
-            break;
-        }
-    }
-    if (generator.empty()) {
-        if (!ninja.empty()) return false;
-        if (const char* value = std::getenv("CMAKE_GENERATOR")) generator = value;
-    }
-    if (generator.empty()) return host == "windows";
-    return generator == "Xcode" || generator == "Ninja Multi-Config" || generator.rfind("Visual Studio ", 0) == 0;
+Json str(const std::string& s) { return Json::string(s); }
+Json list(const std::vector<std::string>& all) {
+    Json out = Json::array();
+    for (const auto& s : all) out.push(str(s));
+    return out;
+}
+std::vector<std::string> texts(const Json& all) {
+    std::vector<std::string> out;
+    for (const auto& s : all.items()) out.push_back(s.str());
+    return out;
+}
+// "" if all is well; `why` gets it too.
+bool fine(const Json& problem, std::string* why) {
+    if (why) *why = problem.str();
+    return problem.str().empty();
 }
 
 fs::path normal(const std::string& p) {
@@ -59,25 +45,6 @@ fs::path normal(const std::string& p) {
     return (ec ? fs::absolute(p) : a).lexically_normal();
 }
 
-// rel = path below base, or empty when `p` is not inside `base`
-bool inside(const fs::path& p, const fs::path& base, fs::path* rel) {
-    auto b = base.begin(), e = base.end();
-    auto q = p.begin();
-    for (; b != e; ++b, ++q) {
-        if (b->empty()) continue;   // trailing separator
-        if (q == p.end() || *q != *b) return false;
-    }
-    fs::path r;
-    for (; q != p.end(); ++q) r /= *q;
-    if (rel) *rel = r;
-    return true;
-}
-
-fs::file_time_type mtime(const fs::path& p) {
-    std::error_code ec;
-    auto t = fs::last_write_time(p, ec);
-    return ec ? fs::file_time_type::min() : t;
-}
 } // namespace
 
 std::string nativeHost() {
@@ -90,16 +57,7 @@ std::string nativeHost() {
 #endif
 }
 
-std::vector<std::string> requiredNativeModules(const Json& rules) {
-    std::vector<std::string> ids;
-    const Json& list = rules["nativeModules"];
-    if (!list.isArray()) return ids;
-    for (auto& m : list.items()) {
-        std::string id = m.isString() ? m.str() : m.getStr("id");
-        if (!id.empty() && std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
-    }
-    return ids;
-}
+std::vector<std::string> requiredNativeModules(const Json& rules) { return texts(step("required", {{"rules", rules}})); }
 
 std::vector<std::string> compiledNativeIds() {
     std::vector<std::string> ids;
@@ -108,10 +66,7 @@ std::vector<std::string> compiledNativeIds() {
 }
 
 std::vector<std::string> missingNativeModules(const Json& rules, const std::vector<std::string>& compiled) {
-    std::vector<std::string> out;
-    for (auto& id : requiredNativeModules(rules))
-        if (std::find(compiled.begin(), compiled.end(), id) == compiled.end()) out.push_back(id);
-    return out;
+    return texts(step("missing", {{"rules", rules}, {"compiled", list(compiled)}}));
 }
 
 std::string projectBuildsTempDir(const std::string& projectDir) {
@@ -130,49 +85,21 @@ NativeBuildPlan planNativeBuild(const std::string& engineDir, const std::string&
     p.projectDir = projectDir;
     p.buildDir = nativeBuildDir(projectDir, host);
     p.cmake = cmake.empty() ? "cmake" : cmake;
-    p.configureArgs = {"-S", engineDir, "-B", p.buildDir};
-    // a configured dir keeps its generator (cmake refuses another -G)
-    const bool useNinja = !ninja.empty() && !cacheExists;
-    if (useNinja) { p.configureArgs.insert(p.configureArgs.end(), {"-G", "Ninja", "-DCMAKE_MAKE_PROGRAM=" + ninja}); }
-    p.configureArgs.insert(p.configureArgs.end(), {
-        "-DCMAKE_BUILD_TYPE=Release",
-        "-DNEMI_CONTENT_DIR=" + projectDir,
-        "-DNEMI_NATIVE_DIR=",            // a stale override must not pick another project's modules
-        "-DNEMI_BUILD_TESTS=OFF", "-DNEMI_BUILD_SERVER=OFF",
-        // the client with the project's modules: run on the project folder (NEMI_CONTENT), no content copy
-        "-DNEMI_BUILD_CLIENT=ON", "-DNEMI_CLIENT_BUNDLE_CONTENT=OFF", "-DNEMI_GAME_EXECUTABLE=NemiGame"});
-    p.configureArgs.insert(p.configureArgs.end(), {"-DNEMI_BUILD_STUDIO_HTML5=ON", "-DNEMI_BUILD_EDITOR=OFF", "-DNEMI_ENABLE_PHYSICS=ON"});
-    if (host == "macos") p.configureArgs.push_back("-DNEMI_STUDIO_BUNDLE_ID=software.nemi.studio.html5.project");
-    p.buildArgs = {"--build", p.buildDir, "--config", "Release", "--target", "nemi_studio", "nemi_headless", "nemi_client"};
-    if (jobs > 0) p.buildArgs.insert(p.buildArgs.end(), {"--parallel", std::to_string(jobs)});
-    const fs::path bd(p.buildDir);
-    const bool multiConfig = usesConfigurationDirectory(bd, host, ninja, cacheExists);
-    const fs::path studioBin = bd / "apps/studio-native" / (multiConfig ? "Release" : "");
-    const fs::path bin = multiConfig ? bd / "Release" : bd;
-    if (host == "macos") {
-        p.launchTarget = (studioBin / "NemiStudioHTML5.app").string();
-        p.editorBinary = (fs::path(p.launchTarget) / "Contents/MacOS/NemiStudioHTML5").string();
-        p.headlessBinary = (bin / "nemi_headless").string();
-        p.clientBinary = (bin / "NemiGame.app" / "Contents" / "MacOS" / "NemiGame").string();
-    } else if (host == "windows") {
-        p.editorBinary = p.launchTarget = (studioBin / "NemiStudio.exe").string();
-        p.headlessBinary = (bin / "nemi_headless.exe").string();
-        p.clientBinary = (bin / "NemiGame.exe").string();
-    } else {
-        p.editorBinary = p.launchTarget = (studioBin / "NemiStudio").string();
-        p.headlessBinary = (bin / "nemi_headless").string();
-        p.clientBinary = (bin / "NemiGame").string();
-    }
+    const char* generator = std::getenv("CMAKE_GENERATOR");
+    const Json plan = step("plan", {{"host", str(host)}, {"engine", str(engineDir)}, {"project", str(projectDir)}, {"build", str(p.buildDir)}, {"ninja", str(ninja)},
+                                    {"configured", Json::fromBool(cacheExists)}, {"jobs", Json::number(int64_t(jobs))}, {"generator", str(generator ? generator : "")}});
+    const auto path = [&](const char* key) { return fs::path(plan.getStr(key)).make_preferred().string(); };
+    p.configureArgs = texts(plan["configure"]);
+    p.buildArgs = texts(plan["make"]);
+    p.launchTarget = path("launch");
+    p.editorBinary = path("editor");
+    p.headlessBinary = path("headless");
+    p.clientBinary = path("client");
     return p;
 }
 
 std::string nativeBuildCommand(const NativeBuildPlan& p) {
-    auto line = [&](const std::vector<std::string>& args) {
-        std::string s = quoteFor(p.host, p.cmake);
-        for (auto& a : args) s += " " + quoteFor(p.host, a);
-        return s;
-    };
-    return line(p.configureArgs) + " 2>&1 && " + line(p.buildArgs);   // the runner merges stderr of the last one
+    return step("command", {{"host", str(p.host)}, {"cmake", str(p.cmake)}, {"configure", list(p.configureArgs)}, {"make", list(p.buildArgs)}}).str();
 }
 
 int nativeBuildJobs() {
@@ -181,118 +108,50 @@ int nativeBuildJobs() {
 }
 
 std::string nativeBuildDirProblem(const std::string& engineDir, const std::string& buildDir) {
-    const fs::path eng = normal(engineDir), bd = normal(buildDir);
-    fs::path rel;
-    if (!inside(bd, eng, &rel)) return {};
-    if (rel.empty()) return "папка сборки совпадает с папкой движка: " + bd.string();
-    auto first = rel.begin();
-    const std::string top = first->string();
-    if (top == "build" || top.rfind("build-", 0) == 0 || top == "dist")
-        return "папка сборки внутри сборок движка (" + top + "/): " + bd.string();
-    // inside the engine checkout only below a Builds/ folder (.gitignore: "Builds/", any depth)
-    for (const auto& part : rel) if (part == "Builds") return {};
-    return "папка сборки внутри репозитория движка и не в Builds/ (git её не игнорирует): " + bd.string();
+    return step("folder", {{"engine", str(normal(engineDir).string())}, {"build", str(normal(buildDir).string())}}).str();
 }
 
 bool dropForeignCMakeCache(const std::string& buildDir, const std::string& engineDir, std::string* oldSource) {
-    const fs::path cache = fs::path(buildDir) / "CMakeCache.txt";
-    std::ifstream f(cache);
-    if (!f) return false;
-    const std::string key = "CMAKE_HOME_DIRECTORY:INTERNAL=";
-    std::string line, source;
-    while (std::getline(f, line))
-        if (line.rfind(key, 0) == 0) { source = line.substr(key.size()); break; }
-    f.close();
-    while (!source.empty() && (source.back() == '\r' || source.back() == ' ')) source.pop_back();
+    const std::string source = step("engine of", {{"build", str(buildDir)}}).str();
     if (source.empty()) return false;
     std::error_code ec;
     if (normal(source) == normal(engineDir) || fs::equivalent(source, engineDir, ec)) return false;
-    fs::remove(cache, ec);
+    fs::remove(fs::path(buildDir) / "CMakeCache.txt", ec);
     fs::remove_all(fs::path(buildDir) / "CMakeFiles", ec);
     if (oldSource) *oldSource = source;
     return true;
 }
 
 std::string nativeBuildGitProblem(const std::string& buildDir) {
-#if defined(_WIN32)
-    const std::string devnull = " >NUL 2>&1";
-#else
-    const std::string devnull = " >/dev/null 2>&1";
-#endif
-    // the dir may not exist yet: ask about a file inside it
-    const fs::path probe = normal(buildDir) / "CMakeCache.txt";
-    fs::path dir = probe.parent_path();
+    // the folder may not be there yet: git is asked from the nearest one that is
+    const fs::path build = normal(buildDir);
+    fs::path dir = build;
     std::error_code ec;
     while (!dir.empty() && !fs::exists(dir, ec) && dir != dir.parent_path()) dir = dir.parent_path();
-    const std::string inRepo = "git -C " + quote(dir.string()) + " rev-parse --is-inside-work-tree" + devnull;
-    if (shellRun(inRepo) != 0) return {};   // no git or not in a work tree
-    const std::string chk = "git -C " + quote(dir.string()) + " check-ignore -q " + quote(probe.string()) + devnull;
-    if (shellRun(chk) == 0) return {};
-    return "git не игнорирует папку сборки " + normal(buildDir).string() + " (добавьте Builds/ в .gitignore)";
+    const auto lines = texts(step("git", {{"host", str(nativeHost())}, {"dir", str(dir.string())}, {"file", str((build / "CMakeCache.txt").string())}}));
+    if (shellRun(lines[0]) != 0 || shellRun(lines[1]) == 0) return {};   // no git, not in a work tree, or left out as it should be
+    return "git не игнорирует папку сборки " + build.string() + " (добавьте Builds/ в .gitignore)";
 }
 
 bool nativeBuildUpToDate(const std::string& binary, const std::string& projectDir, const std::string& engineExe, std::string* why) {
-    auto say = [&](std::string s) { if (why) *why = std::move(s); return false; };
-    std::error_code ec;
-    if (!fs::is_regular_file(binary, ec)) return say("редактор для проекта ещё не собран");
-    const auto built = mtime(binary);
-    if (!engineExe.empty() && fs::exists(engineExe, ec) && mtime(engineExe) > built) return say("движок новее собранного редактора");
-    const fs::path native = fs::path(projectDir) / "native";
-    if (fs::is_directory(native, ec))
-        for (auto it = fs::recursive_directory_iterator(native, fs::directory_options::skip_permission_denied, ec);
-             !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
-            if (it->is_regular_file(ec) && mtime(it->path()) > built)
-                return say("исходники модулей изменены: " + fs::relative(it->path(), native, ec).generic_string());
-    if (why) why->clear();
-    return true;
+    return fine(step("stale", {{"program", str(binary)}, {"project", str(projectDir)}, {"engine", str(engineExe)}}), why);
 }
 
-std::vector<std::string> nativeBuildModules(const std::string& buildDir) {
-    std::vector<std::string> ids;
-    std::ifstream f(fs::path(buildDir) / "gen" / "NativeRegistry.cpp");
-    std::string line;
-    // Both NativeRegistrar initializer rows and older push_back rows begin their entry here.
-    const std::string key = "{\"";
-    while (std::getline(f, line)) {
-        size_t a = line.find(key);
-        if (a == std::string::npos) continue;
-        a += key.size();
-        size_t b = line.find('"', a);
-        if (b != std::string::npos) ids.push_back(line.substr(a, b - a));
-    }
-    return ids;
-}
+std::vector<std::string> nativeBuildModules(const std::string& buildDir) { return texts(step("modules", {{"build", str(buildDir)}})); }
 
 bool nativeBuildHasModules(const std::string& buildDir, const std::vector<std::string>& required, std::string* why) {
-    const auto have = nativeBuildModules(buildDir);
-    std::string lack;
-    for (auto& id : required)
-        if (std::find(have.begin(), have.end(), id) == have.end()) lack += (lack.empty() ? "" : ", ") + id;
-    if (why) *why = lack.empty() ? std::string() : "в собранном редакторе нет модулей: " + lack;
-    return lack.empty();
+    return fine(step("lack", {{"build", str(buildDir)}, {"required", list(required)}}), why);
 }
 
 NativeOpenAction nativeOpenAction(bool modulesMissing, bool buildReady, bool nativeChild) {
     if (!modulesMissing) return NativeOpenAction::None;
-    if (buildReady && !nativeChild) return NativeOpenAction::Switch;
-    return NativeOpenAction::Offer;
+    return buildReady && !nativeChild ? NativeOpenAction::Switch : NativeOpenAction::Offer;
 }
 
 std::string nativeRestartCommand(const std::string& host, const std::string& launchTarget, const std::string& projectArg) {
-    auto q = [&](const std::string& s) { return quoteFor(host, s); };
-    if (host == "macos") return "open -n " + q(launchTarget) + " --args --project " + q(projectArg);
-    if (host == "windows") return "start \"\" " + q(launchTarget) + " --project " + q(projectArg);
-    return "( " + q(launchTarget) + " --project " + q(projectArg) + " >/dev/null 2>&1 & )";
+    return step("restart", {{"host", str(host)}, {"launch", str(launchTarget)}, {"project", str(projectArg)}}).str();
 }
 
-bool isProjectBuildExe(const std::string& exe) {
-    const fs::path p = fs::path(exe).lexically_normal();
-    fs::path prev;
-    for (const auto& part : p) {
-        if ((prev == "Builds" || prev == ".temp") && part.string().rfind("editor-", 0) == 0) return true;
-        prev = part;
-    }
-    return false;
-}
+bool isProjectBuildExe(const std::string& exe) { return step("is built", {{"program", str(fs::path(exe).lexically_normal().string())}}).boolean(); }
 
 } // namespace nemi::editor

@@ -252,4 +252,15 @@ two), `ShaderGraphOps.cpp` and `LightBakeOps.cpp` keep the locks, links and comp
 Checked: 5,400 random calls, old server against new, with the map and all files after them: the same. `tests/vfx_graph_ops_test.cpp` and
 `tests/fledge/editor_ops.cpp` pass. Not run: `tests/studio_plugins/lightbake_mcp.py` (needs Studio on a Mac), Studio, a build of the whole.
 
+## Stage 118: Studio for one project, the list of projects, clients of AI
+
+`native_build.fdg` (what the build of Studio for a project is told, its programs, whether it is still good), `project_rules.fdg` (templates, the list
+of projects opened lately, the files of a new one) and `agent_clients.fdg` (where each client keeps its settings, the entry of the MCP server). They read
+and write the files themselves. `NativeBuild.cpp`, `Projects.cpp` and `McpInstall.cpp` find real paths, start programs and ask the catalog.
+
+Checked: a program with the old and the new code, 2,500 random calls with projects, lists, settings of clients and builds in a folder of its own, and all
+files after them: the same but for two things. A client without the entry is no longer "up to date" when no server is given, and a project kept as `/x/`
+is called `x`. The old code crashes when the folder of the engine is not there and ends with "/". Not run: `tests/tests_editor.cpp`,
+`tests/tests_script_commands.cpp`, Windows and macOS, Studio, a build of the whole.
+
 Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.

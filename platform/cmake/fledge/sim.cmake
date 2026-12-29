@@ -99,7 +99,7 @@ nemi_fledge_test(cinema engine/data/Json.cpp engine/core/Fixed.cpp engine/core/F
 if(TARGET nemi_fledge_cinema_tests)
     target_include_directories(nemi_fledge_cinema_tests PRIVATE libraries/include)
 endif()
-foreach(NEMI_RULES rules rule_minds devices voxels last_standing hidden_zones race_session)
+foreach(NEMI_RULES rules rule_minds devices voxels last_standing hidden_zones race_session trails)
     nemi_fledge_test(${NEMI_RULES} engine/data/Json.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
     if(TARGET nemi_fledge_${NEMI_RULES}_tests)
         target_include_directories(nemi_fledge_${NEMI_RULES}_tests PRIVATE libraries/include)
@@ -107,7 +107,7 @@ foreach(NEMI_RULES rules rule_minds devices voxels last_standing hidden_zones ra
 endforeach()
 nemi_fledge_test(volume engine/cloth/Volume.cpp)
 nemi_fledge_test(neural)
-foreach(NEMI_RULES liquid_files wreck_files portals shatter processes supports climate climate_files planet_snow seen_weather nature_places plates story_scenes mechanics_kit planet_pieces boss_fight)   # these need the solver and the ECS
+foreach(NEMI_RULES liquid_files wreck_files portals shatter processes supports climate climate_files planet_snow seen_weather nature_places plates story_scenes mechanics_kit planet_pieces boss_fight crowd_sites)   # these need the solver and the ECS
     nemi_fledge_test(${NEMI_RULES})
     if(TARGET nemi_fledge_${NEMI_RULES}_tests)
         target_include_directories(nemi_fledge_${NEMI_RULES}_tests PRIVATE libraries/include)

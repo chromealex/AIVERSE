@@ -1,6 +1,13 @@
-// Bones of figures by name, figures that fall and the way that a clip moves one: figure_roles.fdg, figure_fall.fdg and root_track.fdg. The digests come
-// from the C++ that they took the place of. With a file as an argument it writes a digest for each case.
+// Bones of figures by name, figures that fall, the way that a clip moves one, montages as documents and small rules of clips: figure_roles.fdg,
+// figure_fall.fdg, root_track.fdg, montage_file.fdg, clip_rules.fdg and root_motor.fdg. The digests come from the C++ that they took the place of. With a file as an argument it writes a digest for each case.
+#include "engine/animation/AnimationActionEdges.h"
+#include "engine/animation/AnimationWorkPolicy.h"
+#include "engine/animation/LocomotionPresentation.h"
+#include "engine/animation/director/StubMotionProvider.h"
 #include "engine/core/Hash.h"
+#include "nemilib/animation/AnimationAssetLoader.h"
+#include "nemilib/animation/AnimationBackendPolicy.h"
+#include "nemilib/animation/AnimationPhaseTransfer.h"
 #include "nemilib/animation/HumanoidProfile.h"
 #include "nemilib/animation/RagdollAsset.h"
 #include "nemilib/animation/RootMotionBaker.h"
@@ -247,6 +254,162 @@ void tracks() {
     }
 }
 
+render::AnimClip walk(const render::Model& m, const char* name) {
+    render::AnimClip clip;
+    clip.name = name, clip.duration = part(0.1f, 2);
+    render::AnimChannel go, look;
+    go.node = look.node = int(pick(0, int64_t(m.nodes.size()) - 1));
+    go.path = render::AnimChannel::Translation, go.comps = 3;
+    look.path = render::AnimChannel::Rotation, look.comps = 4;
+    for (int k = 0; k < 3; ++k) {
+        const auto v = three(-1, 1);
+        const auto q = quat::axisAngle({0, 1, 0}, part(-2, 2));
+        go.times.push_back(float(k) * clip.duration / 2), look.times.push_back(float(k) * clip.duration / 2);
+        go.values.insert(go.values.end(), {v.x, v.y, v.z});
+        look.values.insert(look.values.end(), {q.x, q.y, q.z, q.w});
+    }
+    clip.channels = {go, look};
+    render::packClip(clip);
+    return clip;
+}
+
+Json anyNumber(float low, float high) {
+    switch (pick(0, 60)) {
+    case 0: return Json();
+    case 1: return Json::string("1");
+    case 2: return Json::number(2.e6, 1);
+    case 3: return Json::number(-1.0, 1);
+    default: return Json::number(double(part(low, high)), 6);
+    }
+}
+
+void montages() {
+    for (int turn = 0; turn < 3000; ++turn) {
+        auto m = skeleton(false);
+        const char* names[] = {"Shoot", "Reload", "walk"};
+        for (const char* name : names) m.clips.push_back(walk(m, name));
+        Json doc = Json::object(), sections = Json::array();
+        if (once(2)) doc.set("slot", Json::string(once(20) ? std::string(size_t(pick(127, 129)), 'x') : any({"UpperBody", "Face", ""})));
+        for (const char* name : {"blendIn", "blendOut"}) if (once(2)) doc.set(name, anyNumber(0, 0.5f));
+        if (once(4)) doc.set("maskRoot", Json::string(any({"root", "root/a", "a", ""})));
+        const int many = int(pick(once(30) ? 0 : 1, 4));
+        for (int i = 0; i < many; ++i) {
+            Json s = Json::object(), marks = Json::array();
+            s.set("name", Json::string("s" + std::to_string(once(40) ? 0 : i)));
+            s.set("clip", Json::string(any({"Shoot", "shoot", "Reload", "walk", "Shoot", "Reload", "walk", "Shoot", "Reload", once(4) ? "none" : "walk"})));
+            if (once(2)) s.set("begin", anyNumber(0, 0.05f));
+            s.set("end", anyNumber(0.05f, once(9) ? 2.f : 0.1f));
+            if (once(2)) s.set("next", once(20) ? Json::string("x") : once(20) ? Json::number(1.75, 2) : once(20) ? Json::number(int64_t(3000000000)) : Json::number(int64_t(pick(-1, many - 1 + int(once(9))))));
+            for (int64_t k = pick(-2, 2); k > 0; --k) {
+                Json mark = Json::object();
+                mark.set("time", anyNumber(0.05f, 0.06f)), mark.set("name", Json::string(once(30) ? "" : "hit"));
+                marks.push(once(60) ? Json() : mark);
+            }
+            if (once(2)) s.set("notifies", once(30) ? Json::string("x") : marks);
+            sections.push(once(60) ? Json::array() : s);
+        }
+        if (!once(40)) doc.set("sections", sections);
+        attempt([&] {
+            const auto made = compileMontageAsset(m, once(60) ? sections : doc);
+            add(made->slot), add(uint64_t(made->maskRoot)), add(made->blendIn), add(made->blendOut);
+            for (const auto& s : made->sections) {
+                add(s.name), add(uint64_t(s.clip)), add(s.begin), add(s.end), add(uint64_t(s.next));
+                for (const auto& n : s.notifies) add(n.time), add(n.name);
+            }
+            for (const uint8_t b : made->mask) add(uint64_t(b));
+        });
+        note("montage " + std::to_string(turn));
+    }
+}
+
+void rules() {
+    for (int turn = 0; turn < 3000; ++turn) {
+        const float odd[] = {NAN, INFINITY, -INFINITY, 0, -1};
+        const auto number = [&](float low, float high) { return once(12) ? odd[pick(0, 4)] : part(low, high); };
+        const auto phase = normalizedClipPhase(number(-1, 30), number(0, 3));
+        add(phase ? *phase : -5.f);
+        attempt([&] { add(uint64_t(parseAnimationBackend(any({"auto", "cpu", "graph", "gpu", "baked", "x", ""})))); });
+        for (int k = 0; k < 4; ++k) {
+            AnimationBackendOptions o{size_t(pick(0, 40)), size_t(pick(0, 30)), size_t(pick(0, 30)), !once(6), once(6)};
+            add(uint64_t(selectAnimationBackend(AnimationBackendPreference(pick(0, 2)), AnimationBackend(pick(0, 1)), o)));
+        }
+        add(uint64_t(scaledAnimationCost(uint32_t(once(4) ? pick(0, UINT32_MAX) : pick(0, 5000)), number(0, 20))));
+        AnimationActionEdges edges;
+        AnimationActionFrame frame;
+        for (int k = 0; k < 4; ++k) {
+            frame.revision += uint64_t(pick(0, 2)), frame.generation += uint64_t(once(9));
+            if (once(12) && frame.revision) --frame.revision;
+            for (const char* name : {"a", "b", "shots", "\xd0\xba"}) {
+                if (once(2)) frame.counters[name] += uint64_t(once(9) ? pick(-3, 0) : pick(0, 2)) + (once(20) ? 1ull << 63 : 0);
+                if (once(3)) frame.flags[name] = once(2);
+                if (once(12)) frame.counters.erase(name), frame.flags.erase(name);
+            }
+            const auto c = edges.observe(frame);
+            add(uint64_t(c.generationChanged));
+            for (const auto* list : {&c.increased, &c.activated, &c.deactivated}) {
+                add(uint64_t(list->size()));
+                for (const auto& s : *list) add(s);
+            }
+        }
+
+        auto m = skeleton(once(2));
+        for (const char* name : {"walk", "turn"}) m.clips.push_back(walk(m, name));
+        std::map<std::string, std::string> roles;
+        for (const char* role : {"Hips", "Head", "Root", "x"})
+            if (once(2)) roles[role] = any({"root", "a", "b", "Head", "root/a", "a/b", "Hips", "none", ""});
+        const auto loops = [&] { // two roles that mean each other never ended before
+            for (const auto& [role, first] : roles) {
+                std::string at = first;
+                for (size_t k = 0; k <= roles.size(); ++k) {
+                    const auto it = roles.find(at);
+                    if (it == roles.end() || it->second == at) break;
+                    if (k == roles.size()) return true;
+                    at = it->second;
+                }
+            }
+            return false;
+        };
+        if (!loops()) {
+            const animation::director::stub_detail::BoneResolver bones(m, roles);
+            for (const char* name : {"root", "a", "Hips", "Head", "root/a", "a/b", "x", "/", "", "x y"}) add(uint64_t(bones.find(name))), add(uint64_t(bones.find("", name)));
+            for (int i = -2; i < int(m.nodes.size()); ++i) add(bones.roleOf(i));
+        }
+        attempt([&] {
+            std::vector<RootMotionRouteStep> steps;
+            for (int64_t k = pick(once(20) ? 0 : 1, 4); k > 0; --k) steps.push_back({once(60) ? "" : any({"walk", "idle", "turn"}), int(pick(-1, once(30) ? 2 : 1)), once(60) ? 0.f : part(0.05f, 3), once(2)});
+            RootMotionRoute route(m, int(pick(once(40) ? -1 : 0, int64_t(m.nodes.size()) - 1)), steps);
+            RootMotionHost host{three(-3, 3), part(-3, 3)};
+            if (!sound(m)) return;
+            for (int k = 0; k < 6; ++k) {
+                route.advance(once(4) ? number(0, 9) : part(0, 0.2f), host);
+                add(uint64_t(route.step())), add(route.stepTime()), add(route.completedSteps()), add(host.position), add(host.yaw);
+            }
+        });
+
+        RootMotionTrack track;
+        track.id = uint32_t(pick(once(9) ? 0 : 1, 2)), track.rate = once(20) ? 30 : 60, track.loop = once(2);
+        const auto real = [&](int64_t most) { return Real::fromRatio(pick(-most, most), 1 << 16); };
+        for (int64_t k = pick(once(20) ? 0 : 1, 5); k > 0; --k) {
+            const int64_t far = once(40) ? 70000000ll : 200000ll;
+            const Real x = real(far), y = real(far), z = real(far);
+            track.frames.push_back({{x, y, z}, real(once(40) ? 40000 : 30000)});
+        }
+        RootMotionIntentComponent intent{1, 1, !once(20)};
+        RootMotionStateComponent now;
+        Transform at;
+        for (uint32_t tick = 0; tick < 8; ++tick) {
+            if (once(6)) ++intent.sequence;
+            const auto r = consumeRootMotion(track, intent, now, at, 60, tick, [&](Vec3 v) {
+                if (once(3)) v = v * Real::fromRatio(pick(0, 70000), 1 << 16);
+                return RootMotorResult{v, !once(9)};
+            });
+            for (const Real v : {r.requested.x, r.requested.y, r.requested.z, r.actual.x, r.yaw, at.pos.x, at.pos.y, at.pos.z, at.yaw}) add(uint64_t(v.bits()));
+            add(uint64_t(r.valid)), add(uint64_t(r.blocked)), add(uint64_t(now.frame)), add(uint64_t(now.finished));
+        }
+        note("rules " + std::to_string(turn));
+    }
+}
+
 struct Section {
     const char* name;
     void (*run)();
@@ -258,7 +421,7 @@ struct Section {
 int main(int argc, char** argv) {
     if (argc > 1) list = std::fopen(argv[1], "w");
     int wrong = 0;
-    for (const Section& s : {Section{"names", names, 0xa36a1b7275a490e6}, Section{"figures", figures, 0x596b7f2bfbeef1b6}, Section{"tracks", tracks, 0x38b6ce31445686f6}}) {
+    for (const Section& s : {Section{"names", names, 0xa36a1b7275a490e6}, Section{"figures", figures, 0x596b7f2bfbeef1b6}, Section{"tracks", tracks, 0x38b6ce31445686f6}, Section{"montages", montages, 0xf818319568168b29}, Section{"rules", rules, 0x71c0c4f4a4d406d4}}) {
         state = 1, sum = 0, said.clear();
         const auto start = std::chrono::steady_clock::now();
         s.run();

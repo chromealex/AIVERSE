@@ -1,0 +1,359 @@
+// Edits of things in a running game (engine/livepatch/ObjectPatch.h): what the JSON asks for becomes numbers that the simulation can write, all
+// of it or nothing. The game itself is asked through `know` and `shape`; nothing here changes it.
+use json_tree as tree
+
+const MOST_BYTES = 16384
+const MOST_EDITS = 16
+const MOST_VALUE = 4096 // bytes of one component
+const MOST_NAME = 64
+
+// Whose edits these are.
+const WORLD = 0
+const ENTITY = 1
+const NOBODY = 2 // no such address
+const GONE = 3
+
+// Edits, as LiveEditOp has them.
+const SET_FIELD = 1
+const SPAWN = 2
+const REMOVE = 3
+const ADD_COMPONENT = 5
+const REMOVE_COMPONENT = 6
+const SET_COMPONENT = 7
+
+// Questions for `know`.
+const FIELD = 0 // of a component and a field: 0 nothing, 1 whole number, 2 number, 3 three numbers
+const CAN_REMOVE = 1
+const CAN_SPAWN = 2
+const PLAYERS = 3
+const COMPONENT = 4 // the value the thing has: 1 it has one, 0 not, -1 no such component; `shape` tells of it from now on
+const USUAL = 5 // the value a new one gets, for `shape`; 0 there is none
+
+// Questions for `shape`.
+const KNOWN = 0 // the fields of the value are known
+const BYTES = 1 // how many
+const BYTE = 2
+const FIELDS = 3 // how many
+const WIDTH = 4 // bytes of a field
+
+fn is_name(s: str) -> bool {
+	if s==""||len(s)>MOST_NAME { return false }
+	for i in 0..len(s) {
+		let c = s[i]
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.'||c==':') { return false }
+	}
+	return true
+}
+
+// A plain decimal in 1/65536, rounded; none for one with an exponent or one too large, which no game data may have.
+fn sixteenths(s: str) -> long? {
+	var i = 0
+	let below = s!=""&&s[0]=='-'
+	if s!=""&&(s[0]=='-'||s[0]=='+') { i = 1 }
+	var good = false
+	var whole = long(0)
+	while i<len(s)&&s[i]>='0'&&s[i]<='9' {
+		if whole<=140737488355327 { whole = whole*10+long(s[i]-'0') }
+		i += 1
+		good = true
+	}
+	var part = long(0)
+	var scale = long(1)
+	if i<len(s)&&s[i]=='.' {
+		i += 1
+		while i<len(s)&&s[i]>='0'&&s[i]<='9' {
+			if scale<1000000000 {
+				part = part*10+long(s[i]-'0')
+				scale *= 10
+			}
+			i += 1
+			good = true
+		}
+	}
+	if !good||i<len(s) { return none }
+	let rest = (part*65536+scale/2)/scale
+	if whole>(9223372036854775807-rest)/65536 { return none }
+	let all = whole*65536+rest
+	return below ? -all : all
+}
+
+// A whole number of 64 bits, with a sign or without.
+fn slot_number(t: tree.Tree) -> long? {
+	if t.kind!=tree.NUMBER { return none }
+	let below = t.text!=""&&t.text[0]=='-'
+	let from = below ? 1 : 0
+	if len(t.text)==from { return none }
+	let most = below ? u64(1)<<u64(63) : ~u64(0)
+	var x = u64(0)
+	for i in from..len(t.text) {
+		let c = t.text[i]
+		if c<'0'||c>'9' { return none }
+		let digit = u64(c-'0')
+		if x>(most-digit)/u64(10) { return none }
+		x = x*u64(10)+digit
+	}
+	return below ? long(u64(0)-x) : long(x)
+}
+
+// The value as one number for each field: those of 8 bytes have a sign.
+fn slots(bytes, widths: [u8]) -> [long] {
+	let out: [long] = []
+	var at = 0
+	for w in widths {
+		var x = u64(0)
+		for k in 0..int(w) {
+			if at+k<len(bytes)&&k<8 { x |= u64(bytes[at+k])<<u64(8*k) }
+		}
+		at += int(w)
+		push(out, long(x))
+	}
+	return out
+}
+
+fn _fits(x: long, width: int) -> bool {
+	if width<1||width>8 { return false }
+	return width==8||x>= -(long(1)<<long(8*width-1))&&x<long(1)<<long(8*width)
+}
+
+// The way back; false when a number does not fit its field.
+fn pack(widths: [u8], values: [long], out: [u8]) -> bool {
+	if len(widths)!=len(values) { return false }
+	for i in 0..len(widths) {
+		if !_fits(values[i], int(widths[i])) { return false }
+		let x = u64(values[i])
+		for k in 0..int(widths[i]) { push(out, int((x>>u64(8*k))&u64(255))) }
+	}
+	return true
+}
+
+fn hex(bytes: [u8]) -> str {
+	let digits = "0123456789abcdef"
+	let out: [str] = []
+	for b in bytes { push(out, digits[int(b)/16..int(b)/16+1]+digits[int(b)%16..int(b)%16+1]) }
+	return join(out, "")
+}
+
+fn _digit(c: int) -> int = c>='0'&&c<='9' ? c-'0' : c>='a'&&c<='f' ? c-'a'+10 : -1
+
+fn from_hex(s: str, out: [u8]) -> bool {
+	if len(s)%2!=0||len(s)/2>MOST_VALUE { return false }
+	for i in 0..len(s)/2 {
+		let a = _digit(int(s[2*i]))
+		let b = _digit(int(s[2*i+1]))
+		if a<0||b<0 { return false }
+		push(out, a*16+b)
+	}
+	return true
+}
+
+fn _decimal(t: tree.Tree) -> long! {
+	if let x = sixteenths(t.text) { return x }
+	fail("json")
+}
+
+fn _three(t: tree.Tree, wrong: str) -> [long]! {
+	if t.kind!=tree.LIST||len(t.items)!=3 { fail(wrong) }
+	let out: [long] = []
+	for i in t.items {
+		if i.kind!=tree.NUMBER { fail(wrong) }
+		push(out, _decimal(i)?)
+	}
+	return out
+}
+
+fn _whole(t: tree.Tree, wrong: str) -> long! {
+	if t.kind!=tree.NUMBER { fail(wrong) }
+	let x = _decimal(t)?
+	if x%65536!=0 { fail(wrong) }
+	return x/65536
+}
+
+struct _Edit {
+	what: int
+	component, field: str
+	values: [long]
+	point: [long]
+	bytes: [u8]
+}
+
+fn _new(what: int, component, field: str) -> _Edit = _Edit { what, component, field, values: [], point: [0, 0, 0], bytes: [] }
+
+fn _set(op: tree.Tree, whose: int, know: fn(int, str, str) -> long) -> _Edit! {
+	if whose!=ENTITY||len(op.items)!=4 { fail("set needs an entity target and component, field, value") }
+	let e = _new(SET_FIELD, tree.text_of(op, "component", ""), tree.text_of(op, "field", ""))
+	let kind = know(FIELD, e.component, e.field)
+	let v = tree.part(op, "value")
+	if kind==0 { fail("unknown field") }
+	if kind==1 { push(e.values, _whole(v, "integer value")?) }
+	if kind==2 {
+		if v.kind!=tree.NUMBER { fail("value") }
+		push(e.values, _decimal(v)?)
+	}
+	if kind==3 { e.values = _three(v, "value")? }
+	return e
+}
+
+fn _spawn(op: tree.Tree, whose: int, know: fn(int, str, str) -> long) -> _Edit! {
+	if whose!=WORLD||len(op.items)!=4||know(CAN_SPAWN, "", "")==0 { fail("spawn needs the world target") }
+	let e = _new(SPAWN, tree.text_of(op, "type", ""), "")
+	let owner = _whole(tree.part(op, "owner"), "owner")?
+	if owner<0||owner>know(PLAYERS, "", "") { fail("owner") }
+	push(e.values, owner)
+	e.point = _three(tree.part(op, "point"), "point")?
+	return e
+}
+
+fn _key(s: str, most: int) -> int {
+	if s=="" { return -1 }
+	var x = 0
+	for i in 0..len(s) {
+		if s[i]<'0'||s[i]>'9' { return -1 }
+		x = x*10+int(s[i]-'0')
+		if x>=most { return -1 }
+	}
+	return x
+}
+
+fn _component(op: tree.Tree, kind: str, whose: int, know: fn(int, str, str) -> long, shape: fn(int, int) -> long) -> _Edit! {
+	if whose!=ENTITY { fail("component ops need an entity target") }
+	let id = tree.text_of(op, "component", "")
+	if !is_name(id) { fail("component id") }
+	let has = know(COMPONENT, id, "")
+	if has<0 { fail("unknown persistent component") }
+	if kind=="remove-component" {
+		if len(op.items)!=2 { fail("remove-component takes only component") }
+		if has==0 { fail("component absent") }
+		return _new(REMOVE_COMPONENT, id, "")
+	}
+	let add = kind=="add-component"
+	if add==(has==1) { fail(add ? "component already present" : "component absent") }
+	let e = _new(add ? ADD_COMPONENT : SET_COMPONENT, id, "")
+	let by_value = tree.has_name(op, "value")
+	let by_slots = tree.has_name(op, "slots")
+	let by_hex = tree.has_name(op, "hex")
+	let ways = (by_value ? 1 : 0)+(by_slots ? 1 : 0)+(by_hex ? 1 : 0)
+	if ways>1||len(op.items)!=2+ways { fail("one of value, slots or hex") }
+	if !add&&ways==0 { fail("set-component needs value, slots or hex") }
+	if add&&by_slots { fail("add-component takes value or hex") }
+	if add&&by_value&&know(USUAL, id, "")==0 { fail("component has no default value shape") }
+	if by_hex {
+		if !tree.is_text(op, "hex")||!from_hex(tree.text_of(op, "hex", ""), e.bytes) { fail("hex") }
+	}
+	if by_value||by_slots {
+		if shape(KNOWN, 0)==0 { fail("opaque component codec: use hex") }
+		let bytes: [u8] = []
+		for i in 0..int(shape(BYTES, 0)) { push(bytes, int(shape(BYTE, i))) }
+		let widths: [u8] = []
+		for i in 0..int(shape(FIELDS, 0)) { push(widths, int(shape(WIDTH, i))) }
+		let now = slots(bytes, widths)
+		if by_value {
+			let v = tree.part(op, "value")
+			if v.kind!=tree.LIST||len(v.items)!=len(now) { fail("value slot count") }
+			for i in 0..len(now) {
+				if let x = slot_number(v.items[i]) { now[i] = x } else { fail("slot value") }
+			}
+		} else {
+			let m = tree.part(op, "slots")
+			if m.kind!=tree.OBJECT||len(m.items)==0 { fail("slots") }
+			for i in 0..len(m.items) {
+				let at = _key(m.names[i], len(now))
+				if at<0 { fail("slot index or value") }
+				if let x = slot_number(m.items[i]) { now[at] = x } else { fail("slot index or value") }
+			}
+		}
+		if !pack(widths, now, e.bytes) { fail("slot range") }
+	}
+	if len(e.bytes)>MOST_VALUE { fail("value too large") }
+	return e
+}
+
+// The edits one after another: what, how many values, the values, three numbers of a place, how many bytes, the bytes. `names` gets the
+// component (or the type of a new thing) and the field of each. Numbers with a fraction are in 1/65536.
+fn load(whose: int, payload: str, know: fn(int, str, str) -> long, shape: fn(int, int) -> long, names: [str]) -> [long]! {
+	if payload==""||len(payload)>MOST_BYTES { fail("payload size") }
+	if whose==NOBODY { fail("target") }
+	if whose==GONE { fail("stale entity") }
+	var t = tree.nothing()
+	match tree.read(payload) {
+		ok(read) => { t = read }
+		err(e) => { fail("json") }
+	}
+	let ops = tree.part(t, "ops")
+	if t.kind!=tree.OBJECT||len(t.items)!=1||ops.kind!=tree.LIST { fail("payload shape") }
+	if len(ops.items)==0||len(ops.items)>MOST_EDITS { fail("op count") }
+	let out: [long] = []
+	var removed = false
+	for op in ops.items {
+		if removed { fail("op after remove") }
+		if op.kind!=tree.OBJECT { fail("op shape") }
+		let kind = tree.text_of(op, "op", "")
+		var e = _new(REMOVE, "", "")
+		match kind {
+			"set" => { e = _set(op, whose, know)? }
+			"spawn" => { e = _spawn(op, whose, know)? }
+			"add-component" | "set-component" | "remove-component" => { e = _component(op, kind, whose, know, shape)? }
+			"remove" => {
+				if whose!=ENTITY||len(op.items)!=1||know(CAN_REMOVE, "", "")==0 { fail("remove") }
+				removed = true
+			}
+			_ => { fail("unknown op") }
+		}
+		if e.what!=REMOVE&&!is_name(e.component)||e.what==SET_FIELD&&!is_name(e.field) { fail("names") }
+		push(names, e.component)
+		push(names, e.field)
+		push(out, long(e.what))
+		push(out, long(len(e.values)))
+		for v in e.values { push(out, v) }
+		for v in e.point { push(out, v) }
+		push(out, long(len(e.bytes)))
+		for b in e.bytes { push(out, long(b)) }
+	}
+	return out
+}
+
+fn _know(what: int, a, b: str) -> long {
+	if what==FIELD { return a=="Transform"&&b=="pos" ? 3 : a=="Health"&&b=="hp" ? 1 : 0 }
+	if what==COMPONENT { return a=="glow" ? 1 : a=="dust" ? 0 : -1 }
+	return what==PLAYERS ? 2 : 1
+}
+
+// Two fields: one byte 7 and two bytes 256.
+fn _shape(what, i: int) -> long {
+	let bytes = [7, 0, 1]
+	return what==BYTES ? 3 : what==FIELDS ? 2 : what==BYTE ? long(bytes[i]) : what==WIDTH ? long(i+1) : 1
+}
+
+fn _said(whose: int, ops: str) -> str {
+	let names: [str] = []
+	match load(whose, "{\"ops\":["+ops+"]}", _know, _shape, names) {
+		ok(out) => {
+			let all: [str] = []
+			for x in out { push(all, str(x)) }
+			return join(names, ",")+" "+join(all, " ")
+		}
+		err(e) => { return e }
+	}
+}
+
+test "edits become numbers" {
+	assert _said(ENTITY, "{\"op\":\"set\",\"component\":\"Transform\",\"field\":\"pos\",\"value\":[1,-0.5,0.25]}")=="Transform,pos 1 3 65536 -32768 16384 0 0 0 0"
+	assert _said(WORLD, "{\"op\":\"spawn\",\"type\":\"wolf\",\"owner\":2,\"point\":[1,0,0]}")=="wolf, 2 1 2 65536 0 0 0"
+	assert _said(ENTITY, "{\"op\":\"set-component\",\"component\":\"glow\",\"slots\":{\"1\":-2}}")=="glow, 7 0 0 0 0 3 7 254 255"
+	assert _said(ENTITY, "{\"op\":\"add-component\",\"component\":\"dust\",\"hex\":\"0aff\"}")=="dust, 5 0 0 0 0 2 10 255"
+	assert _said(ENTITY, "{\"op\":\"remove\"}")==", 3 0 0 0 0 0"
+}
+
+test "edits that are refused" {
+	assert _said(NOBODY, "1")=="target"&&_said(ENTITY, "")=="op count"&&_said(ENTITY, "1")=="op shape"&&_said(ENTITY, "{\"op\":\"x\"}")=="unknown op"
+	assert _said(ENTITY, "{\"op\":\"remove\"},{\"op\":\"remove\"}")=="op after remove"
+	assert _said(ENTITY, "{\"op\":\"set\",\"component\":\"Health\",\"field\":\"hp\",\"value\":1.5}")=="integer value"
+	assert _said(ENTITY, "{\"op\":\"set\",\"component\":\"Health\",\"field\":\"hp\",\"value\":1e3}")=="json"
+	assert _said(WORLD, "{\"op\":\"spawn\",\"type\":\"wolf\",\"owner\":3,\"point\":[1,0,0]}")=="owner"
+	assert _said(ENTITY, "{\"op\":\"set-component\",\"component\":\"glow\",\"value\":[256,0]}")=="slot range"
+	assert _said(ENTITY, "{\"op\":\"set-component\",\"component\":\"glow\",\"slots\":{\"2\":0}}")=="slot index or value"
+	assert _said(ENTITY, "{\"op\":\"set-component\",\"component\":\"glow\",\"hex\":\"0A\"}")=="hex"
+}
+
+test "numbers of game data" {
+	assert sixteenths("-1.00001") ?? 0== -65537&&sixteenths("0.5") ?? 0==32768
+}
