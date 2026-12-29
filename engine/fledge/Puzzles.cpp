@@ -1,5 +1,6 @@
 #include "Puzzles.h"
 #include "Call.h"
+#include "RandomCall.h"
 #include <algorithm>
 
 namespace nemi {
@@ -13,15 +14,6 @@ using lib::mechanics::kPuzzleMaxSide;
 
 template <class T> Items list(const std::vector<T>& from) { return items(std::span<const T>(from)); }
 template <class T> Items one(T& from) { return items(std::span<T, 1>(&from, 1)); }
-
-// The random numbers of the caller for a call.
-struct Stream {
-    Random& from;
-    int64_t numbers[2];
-    explicit Stream(Random& rng) : from(rng), numbers{int64_t(rng.state()), int64_t(rng.inc())} {}
-    ~Stream() { from.restore(uint64_t(numbers[0]), from.inc()); }
-    operator Items() { return items(std::span<int64_t, 2>(numbers)); }
-};
 
 PuzzleSearch outcome(const PuzzleEnd& end) { return PuzzleSearch(end.outcome); }
 bool grid(int32_t width, int32_t height) { return width >= 1 && height >= 1 && width <= kPuzzleMaxSide && height <= kPuzzleMaxSide; }
