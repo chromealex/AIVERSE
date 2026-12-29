@@ -231,5 +231,10 @@ int main() {
         load(loadW3d, "m/a.w3d", file, beside, counts);
     }
     std::printf("model_w3d: %d read, %d refused, %08x %08x\n", counts.read, counts.refused, hash, loose);
-    return hash == 0x3c6721e2u ? 0 : 1;
+#ifdef __clang__   // it makes the arguments of a call, and with them the random files, in another order
+    const uint32_t want = 0xf2600968u;
+#else
+    const uint32_t want = 0x3c6721e2u;
+#endif
+    return hash == want ? 0 : 1;
 }

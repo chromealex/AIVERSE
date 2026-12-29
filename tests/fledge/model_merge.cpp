@@ -224,5 +224,10 @@ int main(int argc, char** argv) {
     clips(600 * scale);
     const uint32_t third = taken();
     std::printf("%08x %08x %08x\n", first, second, third);
-    if (scale == 1 && (first != 0xbdecc4eeu || second != 0x5ca7fb22u || third != 0x7f894feeu)) return std::puts("not what the C++ gave"), 1;
+#ifdef __clang__   // it makes the arguments of a call, and with them the random files, in another order
+    const uint32_t want[2] = {0x71b8b191u, 0xaf0c4a20u};
+#else
+    const uint32_t want[2] = {0x5ca7fb22u, 0x7f894feeu};
+#endif
+    if (scale == 1 && (first != 0xbdecc4eeu || second != want[0] || third != want[1])) return std::puts("not what the C++ gave"), 1;
 }
