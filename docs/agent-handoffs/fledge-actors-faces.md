@@ -9,7 +9,7 @@ Owner: engine. Branch `claude/project-thread-otji7q`, goes into `claude/project-
   function that asks `Renderer3D` is in `SculptSentRenderer.cpp`, so that programs without the renderer link.
 - C++ keeps the buffers and programs of the card, the headers and the errors that are thrown.
 
-RESULTS
+Checked on Linux, gcc, Release, tree b799ed0eb: `fledge_face_stream`, `fledge_sculpt_sent`, `fledge_people_faces` and `fledge_face_shapes` pass; the digests are those of the C++.
 
 NOT RUN: Metal, WebAssembly, MSVC, macOS, iOS, Android, a real graphics card, `renderbench`, Studio, `check_feature.py`.
 

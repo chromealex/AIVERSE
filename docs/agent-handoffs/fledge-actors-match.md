@@ -9,7 +9,8 @@ Owner: engine. Branch `claude/project-thread-otji7q`, goes into `claude/project-
 - Gone: `ActorMelee.cpp`, the systems in `ActorSystems.cpp`, `shoot` and `finishRound` of `ActorModule.cpp`, `hitGrid`.
 - Fields of `CharacterInventory`, `CharacterMelee` and a few others changed places; saves write field by field and stay the same.
 
-RESULTS
+Checked on Linux, gcc, Release, tree b799ed0eb: `fledge_match_people` (six kinds of matches equal to the C++), `actor`, `actor_transport`, `shared_match`,
+the real host replay and all region tests of actors pass: 33 of 33 tests of this area.
 
 NOT RUN: numeric mode float of a whole match, Metal, WebAssembly, MSVC, macOS, iOS, Android, Studio, `check_feature.py`.
 

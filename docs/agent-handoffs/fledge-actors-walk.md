@@ -10,7 +10,7 @@ This branch has the rest of `engine/character` and `engine/actor`; exports in `e
   `Renderer3D` ask Fledge for the answer.
 - `tests/fledge/People.h` holds the skeletons that `people_motion.cpp` and `people_walk.cpp` share.
 
-RESULTS
+Checked on Linux, gcc, Release, tree b799ed0eb: `fledge_people_walk`, `fledge_people_studio`, `fledge_sculpt_draw`, `fledge_skin_*` and `fledge_people_motion` pass; the digests are those of the C++.
 
 NOT RUN: Metal, WebAssembly, MSVC, macOS, iOS, Android, a real graphics card, `renderbench`, Studio, `check_feature.py`.
 
