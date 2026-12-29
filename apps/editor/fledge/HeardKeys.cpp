@@ -57,7 +57,7 @@ HeardKeys::HeardKeys(const std::vector<const Json*>& documents, const JsonAccess
 std::vector<HeardKeys::Issue> HeardKeys::unread() const {
     auto names = all(names_);
     const EditorMemory memory;
-    const fl_arr_str found = nemi_editor_fdg_heard_lint(bytes(rows_.texts), spots(rows_), list(names), numbers(asked_), numbers(walked_));
+    const fl_arr_str found = nemi_editor_fdg_heard_lint(bytes({rows_.texts.data(), rows_.texts.size()}), spots(rows_), list(names), numbers(asked_), numbers(walked_));
     std::vector<Issue> out;
     for (int64_t i = 0; i + 2 < found.len; i += 3) out.push_back({text(found.ptr[i]), text(found.ptr[i + 1]), text(found.ptr[i + 2])});
     return out;
@@ -67,7 +67,7 @@ void HeardKeys::addTo(Blocks& to) const {
     auto names = all(names_);
     const EditorMemory memory;
     int32_t count = 0;
-    const fl_arr_str found = nemi_editor_fdg_heard_blocks(bytes(rows_.texts), spots(rows_), list(names), numbers(asked_), numbers(walked_), {&count, 1});
+    const fl_arr_str found = nemi_editor_fdg_heard_blocks(bytes({rows_.texts.data(), rows_.texts.size()}), spots(rows_), list(names), numbers(asked_), numbers(walked_), {&count, 1});
     for (int64_t i = 0; i + 1 < count; i += 2) to.keys.emplace(text(found.ptr[i]), text(found.ptr[i + 1]));
     for (int64_t i = count; i < found.len; ++i) to.ids.insert(text(found.ptr[i]));
 }
@@ -89,7 +89,7 @@ std::vector<HeardKeys::Dropped> HeardKeys::dropUsual(Json& raw, const JsonAccess
     {
         auto names = all(names_);
         const EditorMemory memory;
-        const fl_arr_str paths = nemi_editor_fdg_heard_prune(bytes(rows_.texts), spots(rows_), list(names), numbers(asked_), numbers(walked_), numbers(usual),
+        const fl_arr_str paths = nemi_editor_fdg_heard_prune(bytes({rows_.texts.data(), rows_.texts.size()}), spots(rows_), list(names), numbers(asked_), numbers(walked_), numbers(usual),
                                                              bytes(written.texts), spots(written), designs, numbers(places));
         for (int64_t i = 0; i < paths.len; ++i) out.push_back({text(paths.ptr[i]), {}});
     }
