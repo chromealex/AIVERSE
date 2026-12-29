@@ -16,6 +16,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Records of the codecs: H.264, HEVC and AAC settings, start codes and lengths | `engine/fledge/video_codec.fdg` | C++ of `engine/video/CodecConfig.cpp` |
 | Pictures and clock of a video: colours between YUV and RGBA, half size, which picture is due, the sound as the clock, plain sound, choice of a camera's mode; recording: size, which pictures are taken, times in the file, what happens when an encoder refuses, what an instant replay keeps and how it becomes a file | `engine/fledge/video_colour.fdg`, `video_play.fdg`, `clip.fdg`, `clip_recorder.fdg` | C++ of `engine/video/VideoColor.h`, `VideoClock.h`, `VideoAudio.h`, `VideoSystem.cpp`, `CameraCapture.cpp`, `ClipRecorder.cpp`, but for encoders, files and threads |
 | Pictures of decoders and cameras put into frames: NV12, NV21, P010, I420, YUYV | `engine/fledge/video_planes.fdg` | loops of `engine/video/VideoCodecPlatform.h` |
+| The calls of a gRPC channel: when one waits, starts, is sent again, ends, what its owner hears; what the headers of an answer mean and the headers of a question over HTTP/2, gRPC-Web and the WebSocket bridge | `engine/fledge/grpc_calls.fdg`, `grpc_answer.fdg` | C++ of `engine/grpc/Channel.cpp`, `Http2Transport.cpp`, `GrpcWebTransport.cpp`, `WebTransport.cpp`, but for the streams, callbacks and the gate |
 | Calls to servers (gRPC): packed headers, HTTP/2, HTTP/1.1 as it comes in, pieces of messages, addresses, results, when a call is tried again | `engine/fledge/hpack.fdg`, `grpc_link.fdg`, `grpc_text.fdg`, `net_web.fdg` | C++ of `engine/grpc/Hpack.cpp`, `Http2.cpp`, `Http1.cpp`, `GrpcUtil.cpp`, `Transport.h` |
 | Messages over UDP: numbers, answers, what goes again and when, the newest snapshot | `engine/fledge/net_link.fdg` | C++ of `engine/net/Reliable.cpp`, `LatestChannel.h` |
 | WebSocket and HTTP/1.1: handshake, frames, heads, bodies in chunks, addresses | `engine/fledge/net_web.fdg` | C++ of `engine/net/WebSocket.cpp`, `PlainHttp.cpp`, but for sockets and time limits |
@@ -331,4 +332,5 @@ New time (time of the C++). The price of a call from C++ goes away with the C++ 
 - Apple: a small request 0.94 to 1.29 ms (0.91 to 1.22), a large one 1.44 to 1.65 ms (1.24 to 1.35), an AR frame 11.1 to 11.6 µs (9.8 to 10.1).
 - Camera: a picture through 221 ns (155), JPEG 12.7 µs (11.4). Plain sound of a movie 7.7 µs (6.6).
 - Online service: a request with its answer about 1.25 times the time of the C++, some microseconds.
+- gRPC channel: about 0.1 µs more for one `poll()`.
 - gRPC header tables, addresses and time limits; JSON of plugins and windows; single keys and poses.

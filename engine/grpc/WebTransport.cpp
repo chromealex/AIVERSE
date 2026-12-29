@@ -2,7 +2,7 @@
 // browser WebSocket with the cs-grpc-bridge-v1 sub-protocol. TLS, HTTP/2 and connection reuse are the
 // browser's. Results arrive from the browser event loop and are queued until Transport::poll().
 // The server must allow CORS for the request headers and expose grpc-status / grpc-message.
-// [unverified: emcc not available in the VM]
+// [compiled with em++, not run in a browser]
 #ifdef __EMSCRIPTEN__
 #include "Tls.h"
 #include "Transport.h"
@@ -203,14 +203,11 @@ class BrowserTransport final : public Transport {
             return;
         if (!c.fetchError.empty())
             return finish(c, {StatusCode::Unavailable, c.fetchError, {}});
-        Metadata headers = parseHeaderBlock(c.respHeaders);
-        decodeBinaryValues(headers);
-        Status fromHeaders;
-        const bool trailersOnly = statusFromMetadata(headers, fromHeaders);
-        if (c.httpStatus != 200)
-            return finish(c, trailersOnly ? fromHeaders : Status{statusFromHttp(c.httpStatus), "HTTP " + std::to_string(c.httpStatus), {}});
+        Heard h = heardWeb(parseHeaderBlock(c.respHeaders), c.httpStatus, nullptr);
+        if (!h.goesOn)
+            return finish(c, std::move(h.status));
         if (c.sink)
-            c.sink->onHeaders(headers);
+            c.sink->onHeaders(h.heads);
         Deframer d;
         d.feed(c.respBody);
         std::string msg, err;
@@ -222,16 +219,13 @@ class BrowserTransport final : public Transport {
                 continue;
             }
             if (r == Deframer::Result::Block) {
-                Metadata t = parseHeaderBlock(msg);
-                decodeBinaryValues(t);
-                Status s;
-                return finish(c, statusFromMetadata(t, s) ? s : Status{StatusCode::Internal, "trailers without grpc-status", {}});
+                return finish(c, heardEnd(parseHeaderBlock(msg), "trailers without grpc-status"));
             }
             if (r == Deframer::Result::Error)
                 return finish(c, {StatusCode::Internal, err, {}});
             break;
         }
-        finish(c, trailersOnly ? fromHeaders : Status{StatusCode::Internal, "response without grpc-status", {}});
+        finish(c, heardEnd(h.heads, "response without grpc-status", true));
     }
 
     void pollWs(BrowserCall &c) {
@@ -279,17 +273,12 @@ class BrowserTransport final : public Transport {
                         c.sink->onMessage(std::move(msg));
                     continue;
                 }
-                Metadata md = parseHeaderBlock(msg);
-                decodeBinaryValues(md);
-                Status s;
-                const bool hasStatus = statusFromMetadata(md, s);
-                if (!c.headersSeen && !hasStatus) {
-                    c.headersSeen = true;
-                    if (c.sink)
-                        c.sink->onHeaders(md);
-                    continue;
-                }
-                return finish(c, hasStatus ? s : Status{StatusCode::Internal, "trailers without grpc-status", {}});
+                Heard h = heardBridge(parseHeaderBlock(msg), c.headersSeen);
+                if (!h.goesOn)
+                    return finish(c, std::move(h.status));
+                c.headersSeen = true;
+                if (c.sink)
+                    c.sink->onHeaders(std::move(h.heads));
             }
         }
         if (c.peerClosed)

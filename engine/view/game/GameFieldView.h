@@ -65,7 +65,7 @@ public:
 
 private:
     struct Tex { gfx::TextureHandle tex; int w = 0, h = 0; uint32_t version = ~0u; bool low = false; double lastFog = -1; std::vector<uint8_t> px; double nextFx = 0; uint32_t fxSeed = 0; };
-    // engine/view/fledge/FieldSheet.cpp
+    // engine/view/game/fledge/FieldSheet.cpp
     static void sheet(const MapGrid& g, const GameView& view, std::vector<float>& points, std::vector<uint32_t>& corners);
     void picture(const FieldSceneLayer& L, const Look& look, const std::vector<uint8_t>* vision, const MapGrid& g, int coarse, std::vector<uint8_t>& out) const;
     std::vector<int32_t> sparks(const FieldSceneLayer& L, const Look& look, const std::vector<uint8_t>* vision, const MapGrid& g, int start) const;   // cells
