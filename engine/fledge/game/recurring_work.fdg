@@ -1,0 +1,46 @@
+struct RecurringWorkPlan {
+	visits_per_tick: long
+	max_revisit_ticks: long
+	valid: bool
+	meets_period: bool
+}
+
+fn new_recurring_work_plan() -> RecurringWorkPlan {
+	return RecurringWorkPlan {
+		visits_per_tick: 0,
+		max_revisit_ticks: 0,
+		valid: false,
+		meets_period: false
+	}
+}
+
+// IDs are stable positions in the caller's ordered work set. Preserve legacy
+// monotonically incrementing uint32 cursors until exhaustion; at overflow
+// normalize to the next index rather than skipping/repeating an item.
+fn next_recurring_index(count_: long, cursor: [long]) -> long? {
+	if count_==0 {
+		return none
+	}
+	let index = cursor[0]%count_
+	if cursor[0]==4294967295 {
+		cursor[0] = index+1==count_ ? long(0) : index+1
+	} else {
+		cursor[0] += 1
+	}
+	return index
+}
+
+fn plan_recurring_work(count_: long, desired_period_ticks: long, max_visits_per_tick: long) -> RecurringWorkPlan {
+	if desired_period_ticks==0 {
+		return new_recurring_work_plan()
+	}
+	if count_==0 {
+		return RecurringWorkPlan { visits_per_tick: 0, max_revisit_ticks: 0, valid: true, meets_period: true }
+	}
+	var visits: long = count_/desired_period_ticks+(count_%desired_period_ticks!=0 ? 1 : 0)
+	if max_visits_per_tick!=0&&visits>max_visits_per_tick {
+		visits = max_visits_per_tick
+	}
+	let revisit: long = count_/visits+(count_%visits!=0 ? 1 : 0)
+	return RecurringWorkPlan { visits_per_tick: visits, max_revisit_ticks: revisit, valid: true, meets_period: revisit<=desired_period_ticks }
+}

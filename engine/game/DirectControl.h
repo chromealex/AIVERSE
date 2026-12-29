@@ -145,16 +145,11 @@ Vec3 directControlDirection(int32_t angle);                // unit vector of a b
 int32_t directControlAngleOf(Vec3 dir);                    // binary-turn angle of a ground direction (0 for a zero vector)
 // parses rules "directControl" (throws readable errors), adopts the heroes placed by the map / faction start
 void setupDirectControl(Simulation& sim, GameCore& m, const Json& rulesJson);
-bool directControlCommand(Simulation& sim, GameCore& m, const Command& cmd);   // true: kCmdDirectControl / kCmdDirectControlAbility handled
-void tickDirectControl(Simulation& sim, GameCore& m);   // movement + targeting (inside the movement system)
 void hashDirectControl(Simulation& sim, Hasher& h);
 void ioDirectControl(Simulation& sim, Archive& a);
 DirectControlStore* directControlStore(Simulation& sim);
 Entity directControlHeroOf(Simulation& sim, uint8_t player);
-bool directControlIsHero(Simulation& sim, Entity e);
-bool directControlHeroVelocity(Simulation& sim, Entity e, Vec3& vel);   // local avoidance: heroes are moving obstacles
 // Computer player: the steering command a bot of `player` would send now (false: nothing to change)
-bool directControlBotCommand(Simulation& sim, GameCore& m, uint8_t player, Command& out);
 // Computer pilot toward a goal (raid bot, any AI that would give the hero a move order): walk the path to `goal`
 // until within `stand` (then stop, so channels / interactions work), and give ground to armed foes that come
 // closer than `kite` (0: 35% of the weapon range) on the way. false: the input would not change.
@@ -172,7 +167,6 @@ Real directControlEscapeBudget(Simulation& sim, GameCore& m, uint8_t player);
 bool directControlEscapeAllowed(Simulation& sim, GameCore& m, uint8_t player, Vec3 to, std::string* why = nullptr);
 uint32_t directControlEscapeReadyAt(Simulation& sim, uint8_t player);
 // ring slot of member i of n around `centre` (facing `facingAngle`), pulled in front of walls (the view previews it)
-Vec3 directControlSquadSlot(Simulation& sim, GameCore& m, Vec3 centre, int32_t facingAngle, int i, int n, Real memberRadius);
 // Read-only (client aim assist, docs/direct-control.md): what the hero of `player` could shoot now by the manual-aim
 // rules (hostile, alive, visible, a layer its weapons hit, line of fire) within `range` (0: aim range, else the
 // weapon range), sorted by handle. Empty without a hero on the map (dead, at the wheel).

@@ -1,0 +1,388 @@
+use game/clones
+use game/match_objectives
+use game/num
+use game/objectives
+use game/outside
+use game/pairs
+use race as engine_race
+use game/vec
+use game/vehicle_controllers
+
+const RACE_MAX_RACERS: int = 256
+
+struct RaceGridSlot {
+	position: vec.V3
+	yaw: num.Num
+}
+
+struct RaceCourse {
+	checkpoints: [RaceCheckpoint]
+	laps: long
+	grid: [RaceGridSlot]
+}
+
+struct RaceState {
+	route: match_objectives.RouteState
+	racers: {long: RaceRacerState}
+	last_tick: long
+	initialized: bool
+}
+
+struct RaceSample {
+	racer: long
+	position: vec.V3
+	velocity: vec.V3
+}
+
+struct RaceConfig {
+	wrong_way_ticks: long
+	wrong_way_speed: num.Num
+	respawn_wrong_way_ticks: long
+	stuck_speed: num.Num
+	stuck_ticks: long
+}
+
+enum RaceEventKind { None, CheckpointPassed, LapCompleted, Finished, WrongWay, WrongWayCleared, RespawnRequested }
+
+fn ordinal_race_event_kind(x: RaceEventKind) -> int {
+	return match x {
+		None => 0
+		CheckpointPassed => 1
+		LapCompleted => 2
+		Finished => 3
+		WrongWay => 4
+		WrongWayCleared => 5
+		RespawnRequested => 6
+	}
+}
+
+fn race_event_kind_of(n: int) -> RaceEventKind {
+	if n==1 { return RaceEventKind.CheckpointPassed }
+	if n==2 { return RaceEventKind.LapCompleted }
+	if n==3 { return RaceEventKind.Finished }
+	if n==4 { return RaceEventKind.WrongWay }
+	if n==5 { return RaceEventKind.WrongWayCleared }
+	if n==6 { return RaceEventKind.RespawnRequested }
+	return RaceEventKind.None
+}
+
+struct RaceReport {
+	events: [RaceEvent]
+	standings: [RaceStanding]
+	respawns: [RaceRespawn]
+}
+
+struct RaceEvent {
+	kind: RaceEventKind
+	racer: long
+	value_: long
+}
+
+struct RaceStanding {
+	racer: long
+	place: long
+	lap: long
+	next_checkpoint: long
+	distance_to_next: num.Num
+	finished: bool
+	wrong_way: bool
+}
+
+struct RaceRespawn {
+	racer: long
+	position: vec.V3
+	yaw: num.Num
+	checkpoint: long
+}
+
+struct RaceRacerState {
+	last: vec.V3
+	wrong_way_for: long
+	slow_for: long
+	respawns: long
+	finish_tick: long
+	wrong_way: bool
+	seen: bool
+}
+
+struct RaceCheckpoint {
+	gate: match_objectives.RouteGate
+	respawn: vec.V3
+	respawn_yaw: num.Num
+}
+
+fn new_race_course() -> RaceCourse {
+	return RaceCourse {
+		checkpoints: [],
+		laps: 3,
+		grid: []
+	}
+}
+
+fn new_race_state() -> RaceState {
+	return RaceState {
+		route: match_objectives.new_route_state(),
+		racers: {},
+		last_tick: 0,
+		initialized: false
+	}
+}
+
+fn new_race_report() -> RaceReport {
+	return RaceReport {
+		events: [],
+		standings: [],
+		respawns: []
+	}
+}
+
+fn new_race_racer_state() -> RaceRacerState {
+	return RaceRacerState {
+		last: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		wrong_way_for: 0,
+		slow_for: 0,
+		respawns: 0,
+		finish_tick: 0,
+		wrong_way: false,
+		seen: false
+	}
+}
+
+fn clone_race_event(x: RaceEvent) -> RaceEvent = RaceEvent { kind: x.kind, racer: x.racer, value_: x.value_ }
+
+fn become_race_event(x, from: RaceEvent) {
+	x.kind = from.kind
+	x.racer = from.racer
+	x.value_ = from.value_
+}
+
+fn clone_race_course(x: RaceCourse) -> RaceCourse = RaceCourse { checkpoints: clones.clone_list_race_checkpoint(x.checkpoints), laps: x.laps, grid: clones.clone_list_race_grid_slot(x.grid) }
+
+fn become_race_course(x, from: RaceCourse) {
+	x.checkpoints = clones.clone_list_race_checkpoint(from.checkpoints)
+	x.laps = from.laps
+	x.grid = clones.clone_list_race_grid_slot(from.grid)
+}
+
+fn clone_race_config(x: RaceConfig) -> RaceConfig = RaceConfig { wrong_way_ticks: x.wrong_way_ticks, wrong_way_speed: x.wrong_way_speed, respawn_wrong_way_ticks: x.respawn_wrong_way_ticks, stuck_speed: x.stuck_speed, stuck_ticks: x.stuck_ticks }
+
+fn become_race_config(x, from: RaceConfig) {
+	x.wrong_way_ticks = from.wrong_way_ticks
+	x.wrong_way_speed = from.wrong_way_speed
+	x.respawn_wrong_way_ticks = from.respawn_wrong_way_ticks
+	x.stuck_speed = from.stuck_speed
+	x.stuck_ticks = from.stuck_ticks
+}
+
+fn race_course_with(checkpoints: [RaceCheckpoint], grid: [RaceGridSlot]) -> RaceCourse {
+	let it = new_race_course()
+	it.checkpoints = checkpoints
+	it.grid = grid
+	return it
+}
+
+fn clone_race_standing(x: RaceStanding) -> RaceStanding = RaceStanding { racer: x.racer, place: x.place, lap: x.lap, next_checkpoint: x.next_checkpoint, distance_to_next: x.distance_to_next, finished: x.finished, wrong_way: x.wrong_way }
+
+fn become_race_standing(x, from: RaceStanding) {
+	x.racer = from.racer
+	x.place = from.place
+	x.lap = from.lap
+	x.next_checkpoint = from.next_checkpoint
+	x.distance_to_next = from.distance_to_next
+	x.finished = from.finished
+	x.wrong_way = from.wrong_way
+}
+
+fn clone_race_state(x: RaceState) -> RaceState = RaceState { route: match_objectives.clone_route_state(x.route), racers: clones.clone_map_long_race_racer_state(x.racers), last_tick: x.last_tick, initialized: x.initialized }
+
+fn become_race_state(x, from: RaceState) {
+	x.route = match_objectives.clone_route_state(from.route)
+	x.racers = clones.clone_map_long_race_racer_state(from.racers)
+	x.last_tick = from.last_tick
+	x.initialized = from.initialized
+}
+
+fn clone_race_checkpoint(x: RaceCheckpoint) -> RaceCheckpoint = RaceCheckpoint { gate: match_objectives.clone_route_gate(x.gate), respawn: x.respawn, respawn_yaw: x.respawn_yaw }
+
+fn become_race_checkpoint(x, from: RaceCheckpoint) {
+	x.gate = match_objectives.clone_route_gate(from.gate)
+	x.respawn = from.respawn
+	x.respawn_yaw = from.respawn_yaw
+}
+
+fn clone_race_grid_slot(x: RaceGridSlot) -> RaceGridSlot = RaceGridSlot { position: x.position, yaw: x.yaw }
+
+fn become_race_grid_slot(x, from: RaceGridSlot) {
+	x.position = from.position
+	x.yaw = from.yaw
+}
+
+fn clone_race_racer_state(x: RaceRacerState) -> RaceRacerState = RaceRacerState { last: x.last, wrong_way_for: x.wrong_way_for, slow_for: x.slow_for, respawns: x.respawns, finish_tick: x.finish_tick, wrong_way: x.wrong_way, seen: x.seen }
+
+fn become_race_racer_state(x, from: RaceRacerState) {
+	x.last = from.last
+	x.wrong_way_for = from.wrong_way_for
+	x.slow_for = from.slow_for
+	x.respawns = from.respawns
+	x.finish_tick = from.finish_tick
+	x.wrong_way = from.wrong_way
+	x.seen = from.seen
+}
+
+// Racer with place 1 once someone finished, else 0.
+fn race_winner(s: RaceState) -> long {
+	for key in pairs.in_order_of_keys(s.route.racers) {
+		if s.route.racers[key].place==1 {
+			return key
+		}
+	}
+	return 0
+}
+
+fn race_finished(s: RaceState) -> bool {
+	return s.route.finishers==len(s.route.racers)
+}
+
+fn respawn(c: RaceCourse, racer: long, checkpoint: long, slot: long) -> RaceRespawn {
+	if slot>=0 {
+		let g_ = c.grid[int(slot)]
+		return RaceRespawn { racer: racer, position: g_.position, yaw: g_.yaw, checkpoint: checkpoint }
+	}
+	let p = c.checkpoints[int(checkpoint)]
+	return RaceRespawn { racer: racer, position: p.respawn, yaw: p.respawn_yaw, checkpoint: checkpoint }
+}
+
+fn speeds(r: RaceConfig) -> [num.Num] {
+	return [r.wrong_way_speed, r.stuck_speed]
+}
+
+fn rules(c: RaceCourse, r: RaceConfig) -> [long] {
+	return [c.laps, r.wrong_way_ticks, r.respawn_wrong_way_ticks, r.stuck_ticks]
+}
+
+// Ranking used by stepRace (also callable on a restored state): finished by place, then lap, checkpoint,
+// distance to the next checkpoint (planar), earlier last checkpoint tick, smaller id.
+fn race_standings(c: RaceCourse, s: RaceState) -> [RaceStanding] {
+	let rows2 = rows(s)
+	if rows2==none {
+		return []
+	}
+	return standings2(c, pairs.the(rows2))
+}
+
+// racers: (racer id, team id), both positive; team = racer id for free-for-all.
+fn make_race(c: RaceCourse, racers: [pairs.Pair[long, long]]) -> RaceState? {
+	if !valid3(c)||len(racers)>RACE_MAX_RACERS {
+		return none
+	}
+	let route = match_objectives.make_route(racers)
+	if route==none {
+		return none
+	}
+	let s = new_race_state()
+	s.route = match_objectives.clone_route_state(pairs.the(route))
+	for row in racers {
+		s.racers[row.a] = new_race_racer_state()
+	}
+	return s
+}
+
+fn places(c: RaceCourse) -> objectives.RacePlaces {
+	let checks: [num.Num] = []
+	let slots: [num.Num] = []
+	for x in c.checkpoints {
+		let g = x.gate
+		pairs.append(checks, [num.zero(), g.center.x, g.center.y, g.center.z, g.normal.x, g.normal.y, g.normal.z, g.radius, x.respawn.x, x.respawn.y, x.respawn.z, x.respawn_yaw])
+	}
+	for x in c.grid { pairs.append(slots, [x.position.x, x.position.y, x.position.z, x.yaw]) }
+	return objectives.RacePlaces { checks: checks, slots: slots }
+}
+
+fn rows(s: RaceState) -> objectives.RaceRows? {
+	if len(s.route.racers)!=len(s.racers) { return none }
+	let out = objectives.new_race_rows()
+	out.route = [s.route.finishers, s.route.last_tick, s.route.initialized ? 1 : 0]
+	for id in pairs.in_order_of_keys(s.racers) {
+		if !has(s.route.racers, id) { return none }
+		let p = s.route.racers[id]
+		pairs.append(out.racers, [id, p.team, p.lap, p.next_gate, p.last_gate_tick, p.place, p.finished ? 1 : 0])
+		let r = s.racers[id]
+		pairs.append(out.states, [r.wrong_way_for, r.slow_for, r.respawns, r.finish_tick, r.wrong_way ? 1 : 0, r.seen ? 1 : 0])
+		pairs.append(out.last, [r.last.x, r.last.y, r.last.z])
+	}
+	return out
+}
+
+fn step_race(c: RaceCourse, cfg: RaceConfig, s: RaceState, tick: long, samples: [RaceSample], respawn_requests: [long]) -> RaceReport? {
+	if !vehicle_controllers.tick_ok(s.initialized, s.last_tick, tick) { return none }
+	let found = rows(s)
+	if found==none { return none }
+	let r = pairs.the(found)
+	if !engine_race.sound_state(r.route, r.racers, r.states, r.last, s.last_tick) { return none }
+	let ids = array(7*len(samples), long(0))
+	let seen = array(7*len(samples), num.zero())
+	for i in 0..len(samples) {
+		let x = samples[i]
+		ids[7*i] = x.racer
+		seen[7*i+1] = x.position.x
+		seen[7*i+2] = x.position.y
+		seen[7*i+3] = x.position.z
+		seen[7*i+4] = x.velocity.x
+		seen[7*i+5] = x.velocity.y
+		seen[7*i+6] = x.velocity.z
+	}
+	let on = places(c)
+	let told = engine_race.step(rules(c, cfg), speeds(cfg), on.checks, on.slots, r.route, r.racers, r.states, r.last, ids, seen, respawn_requests, tick)
+	if len(told)==1&&told[0]==-1 { return none }
+	s.route.finishers = r.route[0]
+	s.route.last_tick = r.route[1]
+	s.route.initialized = r.route[2]!=0
+	for i in 0..len(r.racers)/7 {
+		let id = r.racers[7*i]
+		let p = s.route.racers[id]
+		p.lap = r.racers[7*i+2]
+		p.next_gate = r.racers[7*i+3]
+		p.last_gate_tick = r.racers[7*i+4]
+		p.place = r.racers[7*i+5]
+		p.finished = r.racers[7*i+6]!=0
+		let x = s.racers[id]
+		x.wrong_way_for = r.states[6*i]
+		x.slow_for = r.states[6*i+1]
+		x.respawns = r.states[6*i+2]
+		x.finish_tick = r.states[6*i+3]
+		x.wrong_way = r.states[6*i+4]!=0
+		x.seen = r.states[6*i+5]!=0
+		x.last = vec.V3 { x: r.last[3*i], y: r.last[3*i+1], z: r.last[3*i+2] }
+	}
+	s.last_tick = tick
+	s.initialized = true
+	let report = new_race_report()
+	for i in 0..len(told)/4 {
+		let e = RaceEvent { kind: race_event_kind_of(int(told[4*i])), racer: told[4*i+1], value_: told[4*i+2] }
+		push(report.events, e)
+		if e.kind==RaceEventKind.RespawnRequested { push(report.respawns, respawn(c, e.racer, e.value_, told[4*i+3])) }
+	}
+	report.standings = standings2(c, r)
+	return report
+}
+
+fn standings2(c: RaceCourse, rows2: objectives.RaceRows) -> [RaceStanding] {
+	let far = array(len(rows2.last)/3, num.zero())
+	let out: [RaceStanding] = []
+	for i in engine_race.standings(places(c).checks, rows2.racers, rows2.last, far) {
+		push(out, RaceStanding { racer: rows2.racers[7*i], place: len(out)+1, lap: rows2.racers[7*i+2], next_checkpoint: rows2.racers[7*i+3], distance_to_next: far[i], finished: rows2.racers[7*i+6]!=0, wrong_way: rows2.states[6*i+4]!=0 })
+	}
+	return out
+}
+
+fn valid(s: RaceState) -> bool {
+	let r = rows(s)
+	return r!=none&&_sound(pairs.the(r), s.last_tick)
+}
+fn _sound(r: objectives.RaceRows, tick: long) -> bool = engine_race.sound_state(r.route, r.racers, r.states, r.last, tick)
+fn valid2(c: RaceConfig) -> bool = engine_race.sound_rules([1, c.wrong_way_ticks, c.respawn_wrong_way_ticks, c.stuck_ticks], speeds(c))
+fn valid3(c: RaceCourse) -> bool {
+	let p = places(c)
+	return engine_race.sound_course(p.checks, p.slots, c.laps)
+}
+// deep

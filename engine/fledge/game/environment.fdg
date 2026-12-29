@@ -1,0 +1,956 @@
+use game/ability_data
+use game/chance
+use game/components
+use game/curve_kernels
+use game/effects
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/grid_fields
+use game/helpers
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/routes
+use game/sides
+use game/simulation
+use game/vec
+
+const ENV_WIND = 3
+const ENV_WEATHER = 1
+const ENV_LIGHTNING = 2
+
+struct EnvState {
+	puddles_state: int
+	snow_state: int
+	blizzard_state: int
+	lightning_state: int
+	puddles: num.Num
+	rain_timer: num.Num
+	snow_timer: num.Num
+	snow_fill: num.Num
+	blizzard_timer: num.Num
+	lightning_timer: num.Num
+	lightning_kill: num.Num
+	lightning_pos: vec.V3
+	wind_force: vec.V3
+	wind_blow: num.Num
+	wind_idle: num.Num
+	wind_dir: int
+	wind_visual: int
+	autos: [EnvAuto]
+	weather_killed: [u64]
+}
+
+struct Moving {
+	area: pools.Entity
+	dist: num.Num
+}
+
+@c value struct EnvBlizzard {
+	blizzard: num.Num
+	resist: num.Num
+}
+
+struct EnvDef {
+	active: bool
+	scale: num.Num
+	weather: EnvWeatherDef
+	wind: EnvWindDef
+	zones: [EnvZone]
+	splines: [EnvSpline]
+	trample: [EnvTrampleDef]
+	fog: EnvFogDef
+}
+
+struct EnvWeatherDef {
+	rain: bool
+	snow: bool
+	lightning: bool
+	blizzard: bool
+	winter: bool
+	puddles_fill: num.Num
+	puddles_dry: num.Num
+	rain_wait: num.Num
+	no_rain_wait: num.Num
+	snow_restore: num.Num
+	snow_wait: num.Num
+	snow_fill_chance: num.Num
+	snow_fill_min: num.Num
+	snow_fill_max: num.Num
+	blizzard_wait: num.Num
+	blizzard_fill: num.Num
+	blizzard_kill_speed: num.Num
+	blizzard_speed: num.Num
+	blizzard_resist_min: num.Num
+	blizzard_resist_max: num.Num
+	lightning_kill_time: num.Num
+	lightning_range: num.Num
+	lightning_time: num.Num
+	lightning_wait: num.Num
+	lightning_kill_chance: int
+	lightning_structure_kill: int
+	burn_id: str
+	rain_spread: num.Num
+	blizzard_var: str
+	burn_field: int
+	burn_value: int
+	burn_radius: num.Num
+}
+
+struct EnvWindDef {
+	enabled: bool
+	idle_min: num.Num
+	idle_max: num.Num
+	blow_min: num.Num
+	blow_max: num.Num
+	force_min: num.Num
+	force_max: num.Num
+}
+
+struct EnvFogDef {
+	memory: bool
+	start_size: num.Num
+	start_time: num.Num
+}
+
+enum EnvZoneKind { Water, Road, Other }
+
+fn ordinal_env_zone_kind(x: EnvZoneKind) -> int {
+	return match x {
+		Water => 0
+		Road => 1
+		Other => 2
+	}
+}
+
+fn env_zone_kind_of(n: int) -> EnvZoneKind {
+	if n==1 { return EnvZoneKind.Road }
+	if n==2 { return EnvZoneKind.Other }
+	return EnvZoneKind.Water
+}
+
+struct EnvironmentConfig {
+	def: EnvDef?
+}
+
+struct EnvSpline {
+	id: str
+	points: [vec.V3]
+	nodes: [vec.V3]
+	cum: [num.Num]
+	length: num.Num
+	loop: bool
+	skill: int
+	velocity: num.Num
+	emit_period: num.Num
+	first_emission: num.Num
+	enabled: bool
+}
+
+struct EnvZone {
+	id: str
+	tag: str
+	kind: EnvZoneKind
+	poly: [vec.V3]
+	center: vec.V3
+	radius: num.Num
+	slowdown: num.Num
+}
+
+struct EnvAuto {
+	timer: num.Num
+	late: bool
+	moving: [Moving]
+}
+
+struct EnvTrampleDef {
+	field_id: str
+	kill_id: str
+	field: int
+	per_second: num.Num
+	speed: [pairs.Pair[num.Num, num.Num]]
+	lerp_speed: num.Num
+	restore: num.Num
+	snow_restore: bool
+	kill_field: int
+	kill_above: int
+	hide_status: int
+	hide_above: num.Num
+	skip_roads: bool
+}
+
+fn new_env_weather_def() -> EnvWeatherDef {
+	return EnvWeatherDef {
+		rain: false,
+		snow: false,
+		lightning: false,
+		blizzard: false,
+		winter: false,
+		puddles_fill: num.of(20),
+		puddles_dry: num.of(20),
+		rain_wait: num.of(60),
+		no_rain_wait: num.of(30),
+		snow_restore: num.ratio(5, 1000),
+		snow_wait: num.of(30),
+		snow_fill_chance: num.ratio(6, 10),
+		snow_fill_min: num.of(40),
+		snow_fill_max: num.of(60),
+		blizzard_wait: num.of(30),
+		blizzard_fill: num.of(40),
+		blizzard_kill_speed: num.of(5),
+		blizzard_speed: num.ratio(1, 2),
+		blizzard_resist_min: num.of(1),
+		blizzard_resist_max: num.of(2),
+		lightning_kill_time: num.of(2),
+		lightning_range: num.of(80),
+		lightning_time: num.of(30),
+		lightning_wait: num.of(30),
+		lightning_kill_chance: 70,
+		lightning_structure_kill: 10,
+		burn_id: "",
+		rain_spread: num.ratio(1, 2),
+		blizzard_var: "blizzard",
+		burn_field: -1,
+		burn_value: 100,
+		burn_radius: num.zero()
+	}
+}
+
+fn new_env_wind_def() -> EnvWindDef {
+	return EnvWindDef {
+		enabled: false,
+		idle_min: num.of(5),
+		idle_max: num.of(10),
+		blow_min: num.of(5),
+		blow_max: num.of(10),
+		force_min: num.of(40),
+		force_max: num.of(80)
+	}
+}
+
+fn new_env_blizzard() -> EnvBlizzard {
+	return EnvBlizzard {
+		blizzard: num.of(1),
+		resist: num.of(1)
+	}
+}
+
+fn new_env_fog_def() -> EnvFogDef {
+	return EnvFogDef {
+		memory: true,
+		start_size: num.zero(),
+		start_time: num.zero()
+	}
+}
+
+fn new_env_def() -> EnvDef {
+	return EnvDef {
+		active: false,
+		scale: num.of(1),
+		weather: new_env_weather_def(),
+		wind: new_env_wind_def(),
+		zones: [],
+		splines: [],
+		trample: [],
+		fog: new_env_fog_def()
+	}
+}
+
+fn env_def_with(weather_: EnvWeatherDef, wind: EnvWindDef, zones: [EnvZone], splines: [EnvSpline], trample: [EnvTrampleDef], fog: EnvFogDef) -> EnvDef {
+	let it = new_env_def()
+	it.weather = weather_
+	it.wind = wind
+	it.zones = zones
+	it.splines = splines
+	it.trample = trample
+	it.fog = fog
+	return it
+}
+
+fn env_weather_def_with(burn_id: str) -> EnvWeatherDef {
+	let it = new_env_weather_def()
+	it.burn_id = burn_id
+	return it
+}
+
+struct SideFogSeen {
+	cells: [int]
+}
+
+fn new_side_fog_seen() -> SideFogSeen {
+	return SideFogSeen {
+		cells: []
+	}
+}
+
+fn env_autos_step(g: game.Game, st: EnvState) {
+	let d = rules_of__environment(g)
+	let dt = g.dt
+	for i in 0..len(d.splines) {
+		let sp = d.splines[i]
+		if sp.skill<0||!sp.enabled {
+			continue
+		}
+		var on_screen = true
+		for p in sp.points {
+			if !routes.on_screen(g, p) {
+				on_screen = false
+			}
+		}
+		// multiscreen maps: only splines on the screen emit
+		if !on_screen {
+			st.autos[i].late = true
+			continue
+		}
+		let au = st.autos[i]
+		// emission
+		if !(sp.emit_period<=num.zero()&&au.timer<=num.zero()&&!au.late) {
+			au.timer -= dt
+			if au.timer<=num.zero() {
+				au.late = false
+				let areas: [pools.Entity] = []
+				env_cast(g, 0, sp.skill, sp.points[0], pools.nobody(), areas)
+				if len(sp.points)>1 {
+					for a in areas {
+						push(au.moving, Moving { area: a, dist: num.zero() })
+					}
+				}
+				au.timer += sp.emit_period
+			}
+		}
+		// the emitted areas ride along the spline
+		var k = 0
+		while k<len(au.moving) {
+			let mv = au.moving[k]
+			if !pools.alive(g.living, mv.area) {
+				remove(au.moving, k)
+				continue
+			}
+			mv.dist += dt*sp.velocity
+			if sp.loop&&sp.emit_period<=num.zero()&&sp.length>num.zero() {
+				while mv.dist>=sp.length {
+					mv.dist -= sp.length
+				}
+			}
+			let target_ = env_spline_at(sp, mv.dist)
+			let t = pools.row(g.transform, mv.area)
+			let cur: [vec.V3] = [vec.V3 { x: g.transform.data[t].pos.x, y: num.zero(), z: g.transform.data[t].pos.z }]
+			vec.move_towards(cur, target_, dt*sp.velocity)
+			g.transform.data[t].pos.x = cur[0].x
+			g.transform.data[t].pos.z = cur[0].z
+			if mv.dist<num.zero()||mv.dist>sp.length {
+				game.destroy_later(g, mv.area)
+				remove(au.moving, k)
+				continue
+			}
+			k += 1
+		}
+	}
+}
+
+fn env_trample_step(g: game.Game, st: EnvState) {
+	let d = rules_of__environment(g)
+	if len(d.trample)==0 {
+		return
+	}
+	let gf = grid_fields.grid_fields_data(g)
+	for t in d.trample {
+		if t.field<0 {
+			continue
+		}
+		let fd = pairs.the(gf).defs[t.field]
+		let add = outside.grid_field_data_raw(fd, t.per_second*g.dt)
+		for e in env_units(g) {
+			let moving = pools.has(g.lane_walker, e)||pools.has(g.mobile, e)&&pools.get(g.mobile, e).moving
+			if !moving||(game_core.rules(g).types[g.unit.data[pools.row(g.unit, e)].type_].layer&game_data.LAYER_AIR)!=0 {
+				continue
+			}
+			let p = g.transform.data[pools.row(g.transform, e)].pos
+			let cx: [int] = [0]
+			let cz: [int] = [0]
+			if add!=0&&grid_fields.grid_field_cell_of(pairs.the(gf), t.field, p.x, p.z, cx, cz) {
+				grid_fields.grid_field_write(g, t.field, cx[0], cz[0], 0, add, 1)
+			}
+			if t.kill_field>=0&&grid_fields.grid_field_cell_of(pairs.the(gf), t.kill_field, p.x, p.z, cx, cz)&&grid_fields.grid_field_get(g, t.kill_field, cx[0], cz[0], 0)>=t.kill_above {
+				env_kill(g, st, e, false)
+			}
+			if t.hide_status>=0&&grid_fields.grid_field_cell_of(pairs.the(gf), t.field, p.x, p.z, cx, cz)&&outside.grid_field_data_to_fixed(fd, grid_fields.grid_field_get(g, t.field, cx[0], cz[0], 0))>t.hide_above {
+				let ctx = game_state.new_effect_ctx()
+				ctx.owner = 0
+				effects.add_status(g, e, t.hide_status, num.ratio(1, 5), ctx)
+			}
+		}
+	}
+}
+
+fn env_units_step(g: game.Game, st: EnvState) {
+	let d = rules_of__environment(g)
+	let w = d.weather
+	if !w.blizzard {
+		return
+	}
+	let delta = (st.blizzard_state==0 ? g.dt : num.zero())/w.blizzard_kill_speed
+	for e in env_units(g) {
+		var found = pools.row(g.env_blizzard, e)
+		if found<0 {
+			found = pools.put(g.env_blizzard, e, new_env_blizzard())
+			g.env_blizzard.data[found].resist = env_range(g, w.blizzard_resist_min, w.blizzard_resist_max)
+		}
+		let eu = found
+		if delta<=num.zero()||!pools.has(g.lane_walker, e) {
+			continue
+		}
+		// only units on the way between buildings freeze
+		g.env_blizzard.data[eu].blizzard -= delta/num.most(g.env_blizzard.data[eu].resist, num.ratio(1, 100))
+		if g.env_blizzard.data[eu].blizzard<=num.zero() {
+			env_kill(g, st, e, true)
+		}
+	}
+}
+
+fn env_wind_step(g: game.Game, st: EnvState) {
+	let d = rules_of__environment(g)
+	let n = d.wind
+	if !n.enabled {
+		return
+	}
+	let dt = g.dt
+	if st.wind_idle>num.zero() {
+		st.wind_idle -= dt
+		if st.wind_idle<=num.zero() {
+			st.wind_blow = env_range(g, n.blow_min, n.blow_max)
+			st.wind_dir = (st.wind_dir+1)%8
+			st.wind_visual = st.wind_dir
+			let f = env_range(g, n.force_min, n.force_max)
+			let turns = num.part(num.of(st.wind_dir), 8)
+			// pi * dir / 4
+			st.wind_force = vec.V3 { x: f*num.sine(turns), y: num.zero(), z: f*num.cosine(turns) }
+			events.emit(g, simulation.sim_event_with(components.EV_ENV, 0, pools.nobody(), pools.nobody(), (ENV_WIND<<16)|st.wind_dir, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+		}
+	} else if st.wind_blow>num.zero() {
+		st.wind_blow -= dt
+		if st.wind_blow<=num.zero() {
+			st.wind_idle = env_range(g, n.idle_min, n.idle_max)
+			st.wind_visual = -1
+			events.emit(g, simulation.sim_event_with(components.EV_ENV, 0, pools.nobody(), pools.nobody(), (ENV_WIND<<16)|0xFF, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+		}
+	}
+}
+
+fn env_weather_step(g: game.Game, st: EnvState) {
+	let d = rules_of__environment(g)
+	let w = d.weather
+	let dt = g.dt
+	let one = num.of(1)
+	if w.rain {
+		let before = st.puddles_state
+		if st.puddles_state==0 {
+			st.puddles += dt/w.puddles_fill
+			if st.puddles>=one {
+				st.puddles_state = 1
+			}
+		} else if st.puddles_state==1 {
+			st.rain_timer += dt/w.rain_wait
+			if st.rain_timer>=one {
+				st.rain_timer = num.zero()
+				st.puddles_state = 2
+			}
+		} else if st.puddles_state==2 {
+			st.puddles -= dt/w.puddles_dry
+			if st.puddles<=num.zero() {
+				st.puddles_state = 3
+			}
+		} else {
+			st.rain_timer += dt/w.no_rain_wait
+			if st.rain_timer>=one {
+				st.rain_timer = num.zero()
+				st.puddles_state = 0
+			}
+		}
+		if before!=st.puddles_state {
+			events.emit(g, simulation.sim_event_with(components.EV_ENV, 0, pools.nobody(), pools.nobody(), (ENV_WEATHER<<16)|1|(st.puddles_state<<8), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+		}
+	} else {
+		st.puddles = one
+	}
+	if w.winter&&w.snow {
+		if st.snow_state==1 {
+			// restoring snow over every trample field that follows the snow phase
+			for t in d.trample {
+				if t.snow_restore&&t.field>=0 {
+					let gf = grid_fields.grid_fields_data(g)
+					let fd = pairs.the(gf).defs[t.field]
+					let f = pairs.the(grid_fields.grid_field_store(g)).fields[t.field]
+					grid_fields.grid_field_fill_rect(g, t.field, 0, 0, f.w-1, f.h-1, 0, -outside.grid_field_data_raw(fd, dt*w.snow_restore), 1)
+				}
+			}
+			st.snow_timer += dt/st.snow_fill
+			if st.snow_timer>=one {
+				st.snow_timer = num.zero()
+				st.snow_state = 0
+				events.emit(g, simulation.sim_event_with(components.EV_ENV, 0, pools.nobody(), pools.nobody(), (ENV_WEATHER<<16)|2, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+			}
+		} else {
+			st.snow_timer += dt/w.snow_wait
+			if st.snow_timer>=one {
+				st.snow_timer = num.zero()
+				if chance.unit(g.chance)<=w.snow_fill_chance {
+					st.snow_fill = num.most(env_range(g, w.snow_fill_min, w.snow_fill_max), num.ratio(1, 10))
+					st.snow_state = 1
+					events.emit(g, simulation.sim_event_with(components.EV_ENV, 0, pools.nobody(), pools.nobody(), (ENV_WEATHER<<16)|2|(1<<8), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+				}
+			}
+		}
+	}
+	if w.blizzard {
+		if st.blizzard_state==0 {
+			st.blizzard_timer += dt/w.blizzard_fill
+			if st.blizzard_timer>=one {
+				st.blizzard_timer = num.zero()
+				st.blizzard_state = 1
+				events.emit(g, simulation.sim_event_with(components.EV_ENV, 0, pools.nobody(), pools.nobody(), (ENV_WEATHER<<16)|4|(1<<8), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+			}
+		} else {
+			st.blizzard_timer += dt/w.blizzard_wait
+			if st.blizzard_timer>=one {
+				st.blizzard_timer = num.zero()
+				st.blizzard_state = 0
+				events.emit(g, simulation.sim_event_with(components.EV_ENV, 0, pools.nobody(), pools.nobody(), (ENV_WEATHER<<16)|4, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+			}
+		}
+	} else {
+		st.blizzard_state = 1
+	}
+	if w.blizzard {
+		// bots and scripts read the trigger var
+		let v = num.of(st.blizzard_state==0 ? 1 : 0)
+		let vars = game_state.trigger_state(g).vars
+		let it = w.blizzard_var
+		if !has(vars, it)||vars[it]!=v {
+			vars[w.blizzard_var] = v
+		}
+	}
+	if w.lightning {
+		if st.lightning_state==0 {
+			st.lightning_kill += dt/w.lightning_kill_time
+			if st.lightning_kill>=one {
+				st.lightning_kill = num.zero()
+				if int(chance.below(g.chance, 100))<=w.lightning_kill_chance {
+					let objs = env_units(g)
+					let n_units = len(objs)
+					for i in 0..len(g.garrison.owner) {
+						if i>=len(g.garrison.owner) { break }
+						let e = g.garrison.owner[i]
+						let u = pools.row_at(g.unit, e.index)
+						if u<0 { continue }
+						if g.unit.data[u].hp>num.zero() {
+							push(objs, e)
+						}
+					}
+					if len(objs)>0 {
+						let k = int(chance.below(g.chance, len(objs)))
+						let obj = objs[k]
+						let p = g.transform.data[pools.row(g.transform, obj)].pos
+						if k<n_units {
+							env_kill(g, st, obj, true)
+							let rx = w.lightning_range
+							let rz = num.part(w.lightning_range, 2)
+							// ellipse (range, range / 2)
+							for i in 0..n_units {
+								let q = g.transform.data[pools.row(g.transform, objs[i])].pos-p
+								if rx<=num.zero()||rz<=num.zero() {
+									break
+								}
+								let a = q.x/rx
+								let b = q.z/rz
+								if a*a+b*b<=one {
+									env_kill(g, st, objs[i], true)
+								}
+							}
+							if w.burn_field>=0 {
+								grid_fields.grid_field_fill_circle(g, w.burn_field, p.x, p.z, w.burn_radius>num.zero() ? w.burn_radius : w.lightning_range, 0, w.burn_value, 2)
+							}
+						} else {
+							let g_ = pools.row(g.garrison, obj)
+							if g_>=0 {
+								let n = min(g.garrison.data[g_].count_, w.lightning_structure_kill)
+								g.garrison.data[g_].count_ -= n
+								g.garrison.data[g_].lost += n
+								if n!=0 {
+									events.emit(g, simulation.sim_event_with(components.EV_GARRISON_CHANGED, g.owner.data[pools.row(g.owner, obj)].player, obj, pools.nobody(), -n, p))
+								}
+							}
+						}
+						st.lightning_pos = p
+						events.emit(g, simulation.sim_event_with(components.EV_ENV, 0, obj, pools.nobody(), ENV_LIGHTNING<<16, p))
+					}
+				}
+			}
+			st.lightning_timer += dt/w.lightning_time
+			if st.lightning_timer>=one {
+				st.lightning_timer = num.zero()
+				st.lightning_state = 1
+			}
+		} else {
+			st.lightning_timer += dt/w.lightning_wait
+			if st.lightning_timer>=one {
+				st.lightning_timer = num.zero()
+				st.lightning_state = 0
+			}
+		}
+	}
+}
+
+fn env_kill(g: game.Game, st: EnvState, e: pools.Entity, weather_: bool) {
+	if !pools.alive(g.living, e) {
+		return
+	}
+	let u = pools.row(g.unit, e)
+	if g.unit.data[u].hp<=num.zero() {
+		return
+	}
+	if game_core.rules(g).types[g.unit.data[u].type_].invulnerable||(effects.status_flags(g, e)&ability_data.ST_INVULNERABLE)!=0 {
+		return
+	}
+	g.unit.data[u].hp = num.zero()
+	g.unit.data[u].last_attacker = 0
+	if weather_ {
+		push(st.weather_killed, pools.packed(e))
+	}
+}
+
+fn env_units(g: game.Game) -> [pools.Entity] {
+	let out: [pools.Entity] = []
+	let r = game_core.rules(g)
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let c = pools.row_at(g.owner, e.index)
+		if c<0 { continue }
+		let c2 = pools.row_at(g.transform, e.index)
+		if c2<0 { continue }
+		let t = r.types[g.unit.data[i].type_]
+		if g.unit.data[i].hp<=num.zero()||t.structure||t.speed<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0||t.invulnerable {
+			continue
+		}
+		push(out, e)
+	}
+	return out
+}
+
+fn env_range(g: game.Game, lo: num.Num, hi: num.Num) -> num.Num {
+	if hi<=lo {
+		return lo
+	}
+	return lo+(hi-lo)*chance.unit(g.chance)
+}
+
+fn rules_of__environment(g: game.Game) -> EnvDef {
+	let d = environment_def(g)
+	return d!=none ? pairs.the(d) : env_def_with(env_weather_def_with(""), new_env_wind_def(), [], [], [], new_env_fog_def())
+}
+
+fn env_cast(g: game.Game, player: int, skill: int, point: vec.V3, target_: pools.Entity, from_areas: [pools.Entity]?) {
+	var areas = from_areas
+	let r = game_core.rules(g)
+	if skill<0||skill>=len(r.player_abilities) {
+		return
+	}
+	let ev0 = len(outside.simulation_events(g))
+	events.emit(g, simulation.sim_event_with(components.EV_PLAYER_ABILITY, player, pools.nobody(), target_, skill, helpers.flat(point)))
+	let ctx = game_state.new_effect_ctx()
+	ctx.owner = player
+	ctx.point = helpers.flat(point)
+	ctx.origin = ctx.point
+	ctx.target_ = target_
+	effects.apply_payload(g, r.player_abilities[skill].payload, ctx)
+	if areas!=none {
+		for i in ev0..len(outside.simulation_events(g)) {
+			if outside.simulation_events(g)[i].type_==components.EV_AREA_START {
+				push(pairs.the(areas), outside.simulation_events(g)[i].a)
+			}
+		}
+	}
+}
+
+fn env_killed_by_weather(g: game.Game, e: pools.Entity) -> bool {
+	let st = env_state(g)
+	return st!=none&&!(pairs.place(pairs.the(st).weather_killed, pools.packed(e))==len(pairs.the(st).weather_killed))
+}
+
+fn env_wind_multiplier(g: game.Game, dir: vec.V3) -> num.Num {
+	let d = rules_of__environment(g)
+	let st = env_state(g)
+	if st==none||!d.wind.enabled||pairs.the(st).wind_blow<=num.zero() {
+		return num.zero()
+	}
+	let len_ = vec.length2(vec.ground(dir))
+	if len_<=num.zero() {
+		return num.zero()
+	}
+	return (dir.x*pairs.the(st).wind_force.x+dir.z*pairs.the(st).wind_force.z)/len_
+}
+
+fn env_speed(g: game.Game, e: pools.Entity, add: [num.Num], mul: [num.Num]) {
+	let d = rules_of__environment(g)
+	let st = env_state(g)
+	if st==none {
+		return
+	}
+	let u = pools.row(g.unit, e)
+	let t = game_core.rules(g).types[g.unit.data[u].type_]
+	if t.structure {
+		return
+	}
+	let p = g.transform.data[pools.row(g.transform, e)].pos
+	let air = (t.layer&game_data.LAYER_AIR)!=0
+	let one = num.of(1)
+	// blizzard health: lerp(blizzardSpeed * speed, speed, health)
+	let bz = d.weather.blizzard ? pools.row(g.env_blizzard, e) : -1
+	if bz>=0 {
+		let hb = num.within(g.env_blizzard.data[bz].blizzard, num.zero(), one)
+		mul[0] = mul[0]*(d.weather.blizzard_speed+(one-d.weather.blizzard_speed)*hb)
+	}
+	// zones (ground only): speed / slowdown; water zones dry out with the puddles (summer rain)
+	var road = false
+	if !air {
+		for z in d.zones {
+			if !contains_(z, p) {
+				continue
+			}
+			if z.kind==EnvZoneKind.Road {
+				road = true
+			}
+			var slow = z.slowdown
+			if z.kind==EnvZoneKind.Water&&!d.weather.winter {
+				slow = slow+(one-slow)*(one-pairs.the(st).puddles)
+			}
+			if slow>num.zero() {
+				mul[0] = mul[0]/slow
+			}
+			break
+			// the first zone containing the point
+		}
+	}
+	// trample fields: winter speed table / grass lerp
+	if !air&&len(d.trample)>0 {
+		let gf = grid_fields.grid_fields_data(g)
+		for tr in d.trample {
+			let cx: [int] = [0]
+			let cz: [int] = [0]
+			if tr.field<0||!grid_fields.grid_field_cell_of(pairs.the(gf), tr.field, p.x, p.z, cx, cz) {
+				continue
+			}
+			let v = outside.grid_field_data_to_fixed(pairs.the(gf).defs[tr.field], grid_fields.grid_field_get(g, tr.field, cx[0], cz[0], 0))
+			if len(tr.speed)>0&&!(road&&tr.skip_roads) {
+				var m = one
+				for row in tr.speed {
+					if v<=row.a {
+						m = row.b
+					}
+				}
+				mul[0] = mul[0]*m
+			}
+			if tr.lerp_speed>=num.zero()&&v>num.zero() {
+				mul[0] = mul[0]*(one+(tr.lerp_speed-one)*num.within(v, num.zero(), one))
+			}
+		}
+	}
+	// wind: distance per second along the movement direction
+	if d.wind.enabled&&pairs.the(st).wind_blow>num.zero() {
+		add[0] += env_wind_multiplier(g, g.unit.data[u].facing)
+	}
+}
+
+fn env_state(g: game.Game) -> EnvState? {
+	return g.env_state
+}
+
+// Runs after the vision system. Without explored memory, cells that went out of sight become unexplored again;
+// during the first startDuration seconds every player also sees a disc around its first building that shrinks
+// from startFowSize to nothing.
+fn tick_environment_fog(g: game.Game) {
+	let d = rules_of__environment(g)
+	let st = env_state(g)
+	if st==none||g.tick%5!=0 {
+		return
+	}
+	// the vision system runs every 5 ticks
+	let gs = game_core.state(g)
+	if gs.fog_mode==game_data.ordinal_fog_mode(game_data.FogMode.None) {
+		return
+	}
+	let np = min(sides.sides_of(g, g.side_vision), sides.sides_of(g, g.side_visible_cells))
+	if sides.sides_of(g, g.side_fog_seen)<np {
+		return
+	}
+	// set up with the side seats (Environment::setup)
+	let t = num.part(num.of(g.tick), max(outside.simulation_tick_rate(g), 1))
+	if d.fog.start_time>num.zero()&&t<d.fog.start_time {
+		let g_ = gs.grid
+		let r = d.fog.start_size*(num.of(1)-t/d.fog.start_time)
+		let ri = int(num.floored(r))
+		let e = game_core.rules(g).fog.ellipse
+		for p in 1..np {
+			let first: [pools.Entity] = [pools.new_entity()]
+			for i in 0..len(g.garrison.owner) {
+				if i>=len(g.garrison.owner) { break }
+				let en = g.garrison.owner[i]
+				let o = pools.row_at(g.owner, en.index)
+				if o<0 { continue }
+				if !(first[0].index!=4294967295)&&g.owner.data[o].player==p {
+					first[0] = en
+				}
+			}
+			if !(first[0].index!=4294967295) {
+				continue
+			}
+			let cx: [int] = [0]
+			let cy: [int] = [0]
+			map_grid.cell_xy(g_, g.transform.data[pools.row(g.transform, first[0])].pos, cx, cy)
+			for y in max(cy[0]-ri, 0)..min(g_.h-1, cy[0]+ri)+1 {
+				for x in max(cx[0]-ri, 0)..min(g_.w-1, cx[0]+ri)+1 {
+					let dx = x-cx[0]
+					let dy = (y-cy[0])*e
+					if dx*dx+dy*dy>ri*ri {
+						continue
+					}
+					let i = map_grid.index(g_, x, y)
+					if sides.of(g, g.side_vision, p).cells[i]!=2 {
+						sides.of(g, g.side_vision, p).cells[i] = 2
+						push(sides.of(g, g.side_visible_cells, p).cells, i)
+					}
+				}
+			}
+		}
+	}
+	if !d.fog.memory {
+		for p in 1..np {
+			let it = sides.of(g, g.side_fog_seen, p)
+			for i in it.cells {
+				if sides.of(g, g.side_vision, p).cells[i]==1 {
+					sides.of(g, g.side_vision, p).cells[i] = 0
+				}
+			}
+			it.cells = sides.of(g, g.side_visible_cells, p).cells[..]
+		}
+	}
+}
+
+fn tick_environment(g: game.Game) {
+	let stp = env_state(g)
+	if stp==none {
+		return
+	}
+	let st = pairs.the(stp)
+	pairs.clear(st.weather_killed)
+	env_weather_step(g, st)
+	env_wind_step(g, st)
+	env_units_step(g, st)
+	env_trample_step(g, st)
+	env_autos_step(g, st)
+}
+
+fn environment_def(g: game.Game) -> EnvDef? {
+	let c = environment_config(g)
+	return c!=none&&pairs.the(c).def!=none ? pairs.the(c).def : none
+}
+
+fn environment_config(g: game.Game) -> EnvironmentConfig? {
+	return g.environment_config
+}
+
+fn _p(me: EnvSpline, pts: [vec.V3], n: int, i: long) -> vec.V3 {
+	if me.loop {
+		return pts[int((i%n+n)%n)]
+	}
+	return pts[int(min(max(i, 0), n-1))]
+}
+
+fn _f(half: num.Num, t: num.Num, t2: num.Num, t3: num.Num, a: num.Num, b: num.Num, c: num.Num, dd: num.Num) -> num.Num {
+	return half*curve_kernels.curve_catmull_rom_poly2(a, b, c, dd, t, t2, t3)
+}
+
+fn env_spline_build(me: EnvSpline, pts: [vec.V3], lp: bool, smooth: int) {
+	me.points = pts[..]
+	me.loop = lp
+	pairs.clear(me.nodes)
+	pairs.clear(me.cum)
+	me.length = num.zero()
+	let n = len(pts)
+	if n==0 {
+		return
+	}
+	if n==1 {
+		me.nodes = pts[..]
+		me.cum = [num.zero()][..]
+		return
+	}
+	// uniform Catmull-Rom through every control point; open splines clamp the end tangents
+	let segs: long = me.loop ? n : n-1
+	let half = num.ratio(1, 2)
+	for sgm in 0..segs {
+		let p0 = _p(me, pts, n, sgm-1)
+		let p1 = _p(me, pts, n, sgm)
+		let p2 = _p(me, pts, n, sgm+1)
+		let p3 = _p(me, pts, n, sgm+2)
+		for k in 0..smooth {
+			let t = num.part(num.of(k), smooth)
+			let t2 = t*t
+			let t3 = t2*t
+			push(me.nodes, vec.V3 { x: _f(half, t, t2, t3, p0.x, p1.x, p2.x, p3.x), y: num.zero(), z: _f(half, t, t2, t3, p0.z, p1.z, p2.z, p3.z) })
+		}
+	}
+	push(me.nodes, me.loop ? pts[0] : pts[n-1])
+	pairs.assign(me.cum, len(me.nodes), num.zero())
+	for i in 1..len(me.nodes) {
+		me.cum[i] = me.cum[i-1]+vec.length2(vec.ground(me.nodes[i]-me.nodes[i-1]))
+	}
+	me.length = me.cum[len(me.cum)-1]
+}
+
+fn contains_(me: EnvZone, p: vec.V3) -> bool {
+	if me.radius>num.zero() {
+		return vec.square2(vec.ground(p-me.center))<=me.radius*me.radius
+	}
+	var in_ = false
+	var i = 0
+	var j = len(me.poly)-1
+	while i<len(me.poly) {
+		let a = me.poly[i]
+		let b = me.poly[j]
+		if (a.z>p.z ? 1 : 0)!=(b.z>p.z ? 1 : 0) {
+			let x = a.x+(b.x-a.x)*((p.z-a.z)/(b.z-a.z))
+			if p.x<x {
+				in_ = !in_
+			}
+		}
+		j = i
+		i += 1
+	}
+	return in_
+}
+
+fn env_spline_at(me: EnvSpline, d: num.Num) -> vec.V3 {
+	if len(me.nodes)==0 {
+		return vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+	if d<=num.zero()||len(me.nodes)==1 {
+		return me.nodes[0]
+	}
+	if d>=me.length {
+		return me.nodes[len(me.nodes)-1]
+	}
+	var i = pairs.upper_by(me.cum, d, (v, x) => v<x)
+	i = min(max(i, 1), len(me.nodes)-1)
+	let seg = me.cum[i]-me.cum[i-1]
+	if seg<=num.zero() {
+		return me.nodes[i]
+	}
+	return me.nodes[i-1]+(me.nodes[i]-me.nodes[i-1])*((d-me.cum[i-1])/seg)
+}

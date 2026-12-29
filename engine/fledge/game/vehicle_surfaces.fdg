@@ -1,0 +1,101 @@
+use game/clones
+use game/num
+use game/outside
+use game/pairs
+use road_grip as engine_roads
+use game/texts
+use game/vehicle_controllers
+
+struct VehicleSurfaceTable {
+	surfaces: [VehicleSurfaceDef]
+}
+
+struct VehicleSurfaceZone {
+	min_x: num.Num
+	min_z: num.Num
+	max_x: num.Num
+	max_z: num.Num
+	surface: long
+}
+
+struct VehicleSurfaceDef {
+	id: long
+	name: str
+	grip: num.Num
+	rolling: num.Num
+}
+
+fn new_vehicle_surface_table() -> VehicleSurfaceTable {
+	return VehicleSurfaceTable {
+		surfaces: []
+	}
+}
+
+fn clone_vehicle_surface_zone(x: VehicleSurfaceZone) -> VehicleSurfaceZone = VehicleSurfaceZone { min_x: x.min_x, min_z: x.min_z, max_x: x.max_x, max_z: x.max_z, surface: x.surface }
+
+fn become_vehicle_surface_zone(x, from: VehicleSurfaceZone) {
+	x.min_x = from.min_x
+	x.min_z = from.min_z
+	x.max_x = from.max_x
+	x.max_z = from.max_z
+	x.surface = from.surface
+}
+
+fn clone_vehicle_surface_table(x: VehicleSurfaceTable) -> VehicleSurfaceTable = VehicleSurfaceTable { surfaces: clones.clone_list_vehicle_surface_def(x.surfaces) }
+
+fn become_vehicle_surface_table(x, from: VehicleSurfaceTable) {
+	x.surfaces = clones.clone_list_vehicle_surface_def(from.surfaces)
+}
+
+fn clone_vehicle_surface_def(x: VehicleSurfaceDef) -> VehicleSurfaceDef = VehicleSurfaceDef { id: x.id, name: x.name, grip: x.grip, rolling: x.rolling }
+
+fn become_vehicle_surface_def(x, from: VehicleSurfaceDef) {
+	x.id = from.id
+	x.name = from.name
+	x.grip = from.grip
+	x.rolling = from.rolling
+}
+
+fn default_vehicle_surfaces() -> VehicleSurfaceTable {
+	let out = new_vehicle_surface_table()
+	let numbers = array(22, num.zero())
+	outside.vehicle_care_usual_roads(numbers)
+	let names = outside.vehicle_care_road_names()
+	var i = 0
+	var at = 0
+	while i<len(numbers)/2 {
+		let end = min(texts.at_after(names, chr(10), at), len(names))
+		push(out.surfaces, VehicleSurfaceDef { id: i, name: texts.part(names, at, end-at), grip: numbers[2*i], rolling: numbers[2*i+1] })
+		at = end+1
+		i += 1
+	}
+	return out
+}
+
+// Per-wheel contacts of a wheeled vehicle from surface zones: every wheel takes `k.grounded` and the surface under its
+// world point (metres; the zones in host units: zone = metres / metresPerUnit), else `fallback`. Leaves k untouched
+// for other kinds or without zones and with fallback 0 (the legacy contacts, bit for bit).
+fn vehicle_wheel_surfaces(d: vehicle_controllers.VehicleControllerDef, s: vehicle_controllers.VehicleState, t: VehicleSurfaceTable, zones: [VehicleSurfaceZone], k: vehicle_controllers.VehicleContacts, fallback: long, metres_per_unit: num.Num) {
+	if d.kind!=vehicle_controllers.VehicleKind.Wheeled||len(zones)==0&&fallback==0||metres_per_unit<=num.zero() { return }
+	let wheels = d.wheeled.wheels
+	if len(k.wheels)!=len(wheels) {
+		pairs.assign_with(k.wheels, len(wheels), () => vehicle_controllers.new_vehicle_wheel_contact())
+		for w in k.wheels { w.grounded = k.grounded }
+	}
+	let places: [num.Num] = []
+	let what: [long] = []
+	for z in zones {
+		for v in [z.min_x, z.min_z, z.max_x, z.max_z, num.zero()] { push(places, v) }
+		for v in [long(0), 0, 0, 0, z.surface] { push(what, v) }
+	}
+	let at: [num.Num] = []
+	for w in wheels { for v in [w.offset.x, w.offset.y, w.offset.z] { push(at, v) } }
+	let under = array(len(wheels), 0)
+	engine_roads.under(map(t.surfaces, x => x.id), 1, places, what, s.position.x, s.position.z, s.yaw, at, 3, fallback, metres_per_unit, under)
+	for i in 0..len(wheels) { _apply_surface(under[i], t, k.wheels[i]) }
+}
+fn _apply_surface(at: int, t: VehicleSurfaceTable, w: vehicle_controllers.VehicleWheelContact) {
+	w.surface = at<0 ? long(0) : t.surfaces[at].id
+	w.grip = at<0 ? num.one() : t.surfaces[at].grip
+	w.rolling = at<0 ? num.one() : t.surfaces[at].rolling
+}

@@ -294,7 +294,7 @@ fn _in_face[T: real.Real](edges: [T], at: T) -> int {
 	return low
 }
 
-fn _ball_sees[T: real.Real](s: Ball[T], from, to: int) -> bool {
+fn ball_sees[T: real.Real](s: Ball[T], from, to: int) -> bool {
 	let w = s.land.width
 	if s.open[from]==0||to/w<s.row||to/w>=s.row+6*s.size { return false }
 	let a = middle(s.middles, from)
@@ -316,9 +316,9 @@ fn _ball_sees[T: real.Real](s: Ball[T], from, to: int) -> bool {
 }
 
 impl Sight for Ball[real.Fix] {
-	fn sees(s: Ball[real.Fix], from, to: int) -> bool = _ball_sees(s, from, to)
+	fn sees(s: Ball[real.Fix], from, to: int) -> bool = ball_sees(s, from, to)
 }
 
 impl Sight for Ball[real.Float] {
-	fn sees(s: Ball[real.Float], from, to: int) -> bool = _ball_sees(s, from, to)
+	fn sees(s: Ball[real.Float], from, to: int) -> bool = ball_sees(s, from, to)
 }

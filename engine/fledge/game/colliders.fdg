@@ -1,0 +1,218 @@
+use game/num
+use game/vec
+
+const BUCKET: int = 2
+
+struct Item {
+	p: vec.V2
+	r: num.Num
+	layer: int
+}
+
+struct StaticColliders {
+	items: [Item]
+	max_r: num.Num
+	w: int
+	h: int
+	head: [int]
+	next: [int]
+}
+
+// Every collider of `layer` whose circle comes within `reach` of `c`: fn(index, item). Deterministic order
+// (buckets row by row, map order inside a bucket).
+fn query(me: StaticColliders, c: vec.V2, reach: num.Num, layer: int, fn_: fn(int, Item)) {
+	if len(me.items)==0 {
+		return
+	}
+	let span = reach+me.max_r
+	let x0 = min(max(int(num.floored(c.x-span))/BUCKET, 0), me.w-1)
+	let x1 = min(max(int(num.floored(c.x+span))/BUCKET, 0), me.w-1)
+	let y0 = min(max(int(num.floored(c.y-span))/BUCKET, 0), me.h-1)
+	let y1 = min(max(int(num.floored(c.y+span))/BUCKET, 0), me.h-1)
+	for y in y0..y1+1 {
+		for x in x0..x1+1 {
+			var i = me.head[y*me.w+x]
+			while i>=0 {
+				let it = me.items[i]
+				if (it.layer&layer)==0 {
+					i = me.next[i]
+					continue
+				}
+				let d = reach+it.r
+				if vec.square2(it.p-c)>d*d {
+					i = me.next[i]
+					continue
+				}
+				fn_(i, it)
+				i = me.next[i]
+			}
+		}
+	}
+}
+
+fn static_colliders_empty(me: StaticColliders) -> bool {
+	return len(me.items)==0
+}
+
+fn _step(r: num.Num, c: vec.V2, any_: [bool], unused: int, it: Item) {
+	let d = r+it.r
+	if vec.square2(it.p-c)<d*d {
+		any_[0] = true
+	}
+}
+
+// Does the circle (c, r) overlap a collider?
+fn overlaps(me: StaticColliders, c: vec.V2, r: num.Num, layer: int) -> bool {
+	let any_: [bool] = [false]
+	query3(me, c, r, layer, (p1, p2) => _step(r, c, any_, p1, p2))
+	return any_[0]
+}
+
+// Every collider of `layer` whose circle comes within `reach` of `c`: fn(index, item). Deterministic order
+// (buckets row by row, map order inside a bucket).
+fn query3(me: StaticColliders, c: vec.V2, reach: num.Num, layer: int, fn_: fn(int, Item)) {
+	if len(me.items)==0 {
+		return
+	}
+	let span = reach+me.max_r
+	let x0 = min(max(int(num.floored(c.x-span))/BUCKET, 0), me.w-1)
+	let x1 = min(max(int(num.floored(c.x+span))/BUCKET, 0), me.w-1)
+	let y0 = min(max(int(num.floored(c.y-span))/BUCKET, 0), me.h-1)
+	let y1 = min(max(int(num.floored(c.y+span))/BUCKET, 0), me.h-1)
+	for y in y0..y1+1 {
+		for x in x0..x1+1 {
+			var i = me.head[y*me.w+x]
+			while i>=0 {
+				let it = me.items[i]
+				if (it.layer&layer)==0 {
+					i = me.next[i]
+					continue
+				}
+				let d = reach+it.r
+				if vec.square2(it.p-c)>d*d {
+					i = me.next[i]
+					continue
+				}
+				fn_(i, it)
+				i = me.next[i]
+			}
+		}
+	}
+}
+
+// Every collider of `layer` whose circle comes within `reach` of `c`: fn(index, item). Deterministic order
+// (buckets row by row, map order inside a bucket).
+fn query2(me: StaticColliders, c: vec.V2, reach: num.Num, layer: int, fn_: fn(int, Item)) {
+	if len(me.items)==0 {
+		return
+	}
+	let span = reach+me.max_r
+	let x0 = min(max(int(num.floored(c.x-span))/BUCKET, 0), me.w-1)
+	let x1 = min(max(int(num.floored(c.x+span))/BUCKET, 0), me.w-1)
+	let y0 = min(max(int(num.floored(c.y-span))/BUCKET, 0), me.h-1)
+	let y1 = min(max(int(num.floored(c.y+span))/BUCKET, 0), me.h-1)
+	for y in y0..y1+1 {
+		for x in x0..x1+1 {
+			var i = me.head[y*me.w+x]
+			while i>=0 {
+				let it = me.items[i]
+				if (it.layer&layer)==0 {
+					i = me.next[i]
+					continue
+				}
+				let d = reach+it.r
+				if vec.square2(it.p-c)>d*d {
+					i = me.next[i]
+					continue
+				}
+				fn_(i, it)
+				i = me.next[i]
+			}
+		}
+	}
+}
+
+fn _step_push_out(c: vec.V2, r: num.Num, dead_zone: num.Num, acc: [vec.V2], unused: int, it: Item) {
+	var d = c-it.p
+	var len_ = vec.length2(d)
+	let overlap = r+it.r-len_-dead_zone
+	if overlap<=num.zero() {
+		return
+	}
+	if len_==num.zero() {
+		d = vec.V2 { x: num.of(1), y: num.zero() }
+		len_ = num.of(1)
+	}
+	acc[0] += d*(overlap/len_)
+}
+
+// Push needed to move a circle (c, r) out of every collider it overlaps (summed, not capped).
+fn push_out(me: StaticColliders, c: vec.V2, r: num.Num, layer: int, dead_zone: num.Num) -> vec.V2 {
+	let acc: [vec.V2] = [vec.V2 { x: num.zero(), y: num.zero() }]
+	query4(me, c, r, layer, (p1, p2) => _step_push_out(c, r, dead_zone, acc, p1, p2))
+	return acc[0]
+}
+
+// Every collider of `layer` whose circle comes within `reach` of `c`: fn(index, item). Deterministic order
+// (buckets row by row, map order inside a bucket).
+fn query4(me: StaticColliders, c: vec.V2, reach: num.Num, layer: int, fn_: fn(int, Item)) {
+	if len(me.items)==0 {
+		return
+	}
+	let span = reach+me.max_r
+	let x0 = min(max(int(num.floored(c.x-span))/BUCKET, 0), me.w-1)
+	let x1 = min(max(int(num.floored(c.x+span))/BUCKET, 0), me.w-1)
+	let y0 = min(max(int(num.floored(c.y-span))/BUCKET, 0), me.h-1)
+	let y1 = min(max(int(num.floored(c.y+span))/BUCKET, 0), me.h-1)
+	for y in y0..y1+1 {
+		for x in x0..x1+1 {
+			var i = me.head[y*me.w+x]
+			while i>=0 {
+				let it = me.items[i]
+				if (it.layer&layer)==0 {
+					i = me.next[i]
+					continue
+				}
+				let d = reach+it.r
+				if vec.square2(it.p-c)>d*d {
+					i = me.next[i]
+					continue
+				}
+				fn_(i, it)
+				i = me.next[i]
+			}
+		}
+	}
+}
+
+// Every collider of `layer` whose circle comes within `reach` of `c`: fn(index, item). Deterministic order
+// (buckets row by row, map order inside a bucket).
+fn query5(me: StaticColliders, c: vec.V2, reach: num.Num, layer: int, fn_: fn(int, Item)) {
+	if len(me.items)==0 {
+		return
+	}
+	let span = reach+me.max_r
+	let x0 = min(max(int(num.floored(c.x-span))/BUCKET, 0), me.w-1)
+	let x1 = min(max(int(num.floored(c.x+span))/BUCKET, 0), me.w-1)
+	let y0 = min(max(int(num.floored(c.y-span))/BUCKET, 0), me.h-1)
+	let y1 = min(max(int(num.floored(c.y+span))/BUCKET, 0), me.h-1)
+	for y in y0..y1+1 {
+		for x in x0..x1+1 {
+			var i = me.head[y*me.w+x]
+			while i>=0 {
+				let it = me.items[i]
+				if (it.layer&layer)==0 {
+					i = me.next[i]
+					continue
+				}
+				let d = reach+it.r
+				if vec.square2(it.p-c)>d*d {
+					i = me.next[i]
+					continue
+				}
+				fn_(i, it)
+				i = me.next[i]
+			}
+		}
+	}
+}

@@ -1,0 +1,163 @@
+use game/command
+use game/components
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/helpers
+use game/mech
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/simulation
+use game/units
+use game/vec
+
+fn next_alive(g: game.Game, after: int) -> int {
+	let ps = g
+	if len(pairs.the(g.player_roster).by_slot)==0 {
+		return 0
+	}
+	// players in slot order after `after`, wrapping around
+	let slots: [u8] = []
+	for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+		let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+		if p.alive {
+			push(slots, p.slot)
+		}
+	}
+	if len(slots)==0 {
+		return 0
+	}
+	sort(slots)
+	for s in slots {
+		if s>after {
+			return s
+		}
+	}
+	return slots[0]
+}
+
+fn turn_player(g: game.Game) -> int {
+	return pairs.the(g.state).mech.turn_player
+}
+
+fn mech_turn_stat(g: game.Game, e: pools.Entity, s: game_data.Stat, mul: [num.Num]) {
+	if s!=game_data.Stat.Speed {
+		return
+	}
+	let m = pairs.the(g.state).mech
+	if g.owner.data[pools.row(g.owner, e)].player!=m.turn_player {
+		mul[0] = num.zero()
+		return
+	}
+	let tb = pools.row(g.turn_budget, e)
+	if tb>=0&&g.turn_budget.data[tb].turn==m.turn_index&&g.turn_budget.data[tb].move<=num.zero() {
+		mul[0] = num.zero()
+	}
+}
+
+fn mech_turn_fire(g: game.Game, e: pools.Entity) -> bool {
+	if g.owner.data[pools.row(g.owner, e)].player!=game_core.state(g).mech.turn_player {
+		return false
+	}
+	let tb = pools.row(g.turn_budget, e)
+	if tb<0||g.turn_budget.data[tb].turn!=game_core.state(g).mech.turn_index||g.turn_budget.data[tb].shots<=0 {
+		return false
+	}
+	g.turn_budget.data[tb].shots -= 1
+	return true
+}
+
+fn mech_turn_command(g: game.Game, cmd: command.Command) -> bool {
+	let m = game_core.state(g).mech
+	if cmd.type_==components.CMD_END_TURN {
+		if cmd.player==m.turn_player {
+			m.turn_player = next_alive(g, m.turn_player)
+			m.turn_index += 1
+			m.turn_start = g.tick
+			events.emit(g, simulation.sim_event_with(components.EV_TURN, m.turn_player, pools.nobody(), pools.nobody(), m.turn_index, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+		}
+		return true
+	}
+	if cmd.type_==components.CMD_SURRENDER||cmd.player==0 {
+		return false
+	}
+	return cmd.player!=m.turn_player
+	// not your turn: ignored
+}
+
+fn _start_turn(g: game.Game, m: mech.MechState, p: int) {
+	m.turn_player = p
+	m.turn_index += 1
+	m.turn_start = g.tick
+	events.emit(g, simulation.sim_event_with(components.EV_TURN, p, pools.nobody(), pools.nobody(), m.turn_index, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+}
+
+fn mech_tick_turns(g: game.Game) {
+	let gs = game_core.state(g)
+	let m = gs.mech
+	let r = pairs.the(g.core.rules).mech
+	if m.turn_player==0 {
+		_start_turn(g, m, next_alive(g, 0))
+	} else {
+		let pi = outside.simulation_player(g, m.turn_player)
+		if pi==none||!pairs.the(pi).alive {
+			_start_turn(g, m, next_alive(g, m.turn_player))
+		} else if r.turn_time_limit>num.zero()&&g.tick>=m.turn_start+num.floored(num.times(r.turn_time_limit, outside.simulation_tick_rate(g))) {
+			_start_turn(g, m, next_alive(g, m.turn_player))
+		}
+	}
+	let add: [pools.Entity] = []
+	let stop: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let t = pairs.the(g.core.rules).types[g.unit.data[i].type_]
+		if t.structure&&len(t.weapons)==0 {
+			continue
+		}
+		let tb = pools.row(g.turn_budget, e)
+		if tb<0 {
+			push(add, e)
+			continue
+		}
+		if g.owner.data[o].player!=m.turn_player {
+			g.turn_budget.data[tb].last_pos = g.transform.data[tr].pos
+			continue
+		}
+		if g.turn_budget.data[tb].turn!=m.turn_index {
+			// a new turn of this unit's owner: full budget
+			g.turn_budget.data[tb].turn = m.turn_index
+			g.turn_budget.data[tb].move = t.speed*r.turn_move_seconds
+			g.turn_budget.data[tb].shots = r.turn_attacks
+			g.turn_budget.data[tb].last_pos = g.transform.data[tr].pos
+			continue
+		}
+		g.turn_budget.data[tb].move -= helpers.dist2_d(g.transform.data[tr].pos, g.turn_budget.data[tb].last_pos)
+		g.turn_budget.data[tb].last_pos = g.transform.data[tr].pos
+		if g.turn_budget.data[tb].move<=num.zero() {
+			g.turn_budget.data[tb].move = num.zero()
+			let m2 = pools.find(g.mobile, e)
+			if m2!=none&&pairs.the(m2).moving {
+				push(stop, e)
+			}
+		}
+	}
+	for e in add {
+		var tb = mech.new_turn_budget()
+		tb.last_pos = g.transform.data[pools.row(g.transform, e)].pos
+		pools.put(g.turn_budget, e, tb)
+	}
+	for e in stop {
+		units.stop_moving(g, e)
+	}
+}

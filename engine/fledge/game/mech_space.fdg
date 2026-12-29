@@ -1,0 +1,90 @@
+use game/command
+use game/components
+use game/game
+use game/mech
+use game/num
+use game/pairs
+use game/pools
+use game/vec
+
+fn mech_contact3_d(g: game.Game, a: pools.Entity, b: pools.Entity) -> num.Num {
+	let pa = g.transform.data[pools.row(g.transform, a)].pos
+	let pb = g.transform.data[pools.row(g.transform, b)].pos
+	let a2 = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, a)].type_]
+	let b2 = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, b)].type_]
+	var flat_dist = num.zero()
+	if b2.structure&&pools.has(g.footprint, b) {
+		let f = pools.row(g.footprint, b)
+		let px = num.within(pa.x, num.of(g.footprint.data[f].x), num.of(g.footprint.data[f].x+g.footprint.data[f].w))
+		let pz = num.within(pa.z, num.of(g.footprint.data[f].y), num.of(g.footprint.data[f].y+g.footprint.data[f].h))
+		flat_dist = vec.length2(vec.V2 { x: pa.x-px, y: pa.z-pz })
+	} else {
+		flat_dist = vec.length2(vec.ground(pa-pb))
+	}
+	let dy = pa.y-pb.y
+	let d3 = num.root(flat_dist*flat_dist+dy*dy)
+	return num.most(d3-a2.radius-(b2.structure ? num.zero() : b2.radius), num.zero())
+}
+
+fn mech_tick_altitude(g: game.Game) {
+	let dt = g.dt
+	let add: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let mt = pairs.the(g.core.rules).types[g.unit.data[i].type_].mech
+		if mt.alt_max<=num.zero()||g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let al = pools.row(g.altitude, e)
+		if al<0 {
+			push(add, e)
+			continue
+		}
+		let step = mt.alt_climb*dt
+		let d = g.altitude.data[al].target_-g.altitude.data[al].y
+		g.altitude.data[al].y = num.size(d)<=step ? g.altitude.data[al].target_ : g.altitude.data[al].y+(d>num.zero() ? step : -step)
+		g.transform.data[tr].pos.y = g.altitude.data[al].y
+		// movement keeps (or on heightfields resets) y: the altitude is ours
+		// chasing a target: match its altitude so the 3D range can close
+		let c = pools.find(g.combat, e)
+		if c!=none&&pools.alive(g.living, pairs.the(c).target_)&&pools.has(g.transform, pairs.the(c).target_) {
+			let ty = g.transform.data[pools.row(g.transform, pairs.the(c).target_)].pos.y
+			g.altitude.data[al].target_ = num.within(ty, mt.alt_min, mt.alt_max)
+		}
+	}
+	for e in add {
+		let mt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech
+		pools.put(g.altitude, e, mech.Altitude { target_: mt.alt_start, y: mt.alt_start })
+		g.transform.data[pools.row(g.transform, e)].pos.y = mt.alt_start
+		g.transform.data[pools.row(g.transform, e)].prev_pos.y = mt.alt_start
+	}
+}
+
+fn mech_altitude_command(g: game.Game, cmd: command.Command) {
+	if cmd.type_!=components.CMD_MOVE&&cmd.type_!=components.CMD_ATTACK&&cmd.type_!=components.CMD_PATROL {
+		return
+	}
+	if cmd.type_==components.CMD_ATTACK&&pools.alive(g.living, cmd.target_) {
+		return
+	}
+	// chasing a unit: keep the altitude
+	if cmd.point.y==num.zero() {
+		return
+	}
+	for e in cmd.units {
+		if !pools.alive(g.living, e)||!pools.has(g.unit, e)||g.owner.data[pools.row(g.owner, e)].player!=cmd.player {
+			continue
+		}
+		let mt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech
+		if mt.alt_max<=num.zero() {
+			continue
+		}
+		let al = pools.row(g.altitude, e)
+		if al>=0 {
+			g.altitude.data[al].target_ = num.within(cmd.point.y, mt.alt_min, mt.alt_max)
+		}
+	}
+}

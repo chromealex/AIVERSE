@@ -1,0 +1,982 @@
+use game/chance
+use game/clones
+use game/components
+use game/dungeon
+use game/effects
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/modes
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+use game/simulation
+use game/units
+use game/vec
+
+struct Src {
+	owner: int
+	id: int
+	pos: vec.V3
+	r: num.Num
+}
+
+struct Walker {
+	e: pools.Entity
+	owner: int
+	pos: vec.V3
+	r: num.Num
+}
+
+struct Crusher {
+	e: pools.Entity
+	owner: int
+	pos: vec.V3
+	r: num.Num
+	tags: u64
+}
+
+fn learn_level(t: game_data.UnitType, index: int, skill: int) -> int {
+	// hero level needed for skill level skill + 1
+	if index<len(t.learn_at)&&skill<len(t.learn_at[index]) {
+		return t.learn_at[index][skill]
+	}
+	return 1+2*skill
+	// 1, 3, 5
+}
+
+fn max_skill(t: game_data.UnitType, index: int) -> int {
+	let a = t.abilities[index]
+	if index<len(t.learn_at)&&len(t.learn_at[index])>0 {
+		return len(t.learn_at[index])
+	}
+	return 1+len(a.levels)
+}
+
+fn hero_count(rules: game_data.Rules, eco: game_state.PlayerEconomy) -> int {
+	var n = 0
+	for k in 0..len(rules.types) {
+		if rules.types[k].hero&&k<len(eco.type_count_all) {
+			n += eco.type_count_all[k]
+		}
+	}
+	return n
+}
+
+fn flush_death_spawns(g: game.Game) {
+	if len(game_core.core_scratch(g).death_spawns)==0 {
+		return
+	}
+	let scratch = game_core.core_scratch(g)
+	let spawns = scratch.death_spawns
+	scratch.death_spawns = []
+	for d in spawns {
+		for k in 0..d.count_ {
+			let p = d.pos+vec.V3 { x: num.ratio(k%3-1, 2), y: num.zero(), z: num.ratio(k/3%3-1, 2) }
+			let n = game_core.spawn_(g, d.type_, d.owner, p, false)
+			if !pools.has(g.orders, n) {
+				continue
+			}
+			// the risen go for the nearest enemy structure
+			let best: [pools.Entity] = [pools.new_entity()]
+			let bd: [num.Num] = [num.zero()]
+			for i in 0..len(g.unit.owner) {
+				if i>=len(g.unit.owner) { break }
+				let s = g.unit.owner[i]
+				let so = pools.row_at(g.owner, s.index)
+				if so<0 { continue }
+				let st = pools.row_at(g.transform, s.index)
+				if st<0 { continue }
+				if !pairs.the(g.core.rules).types[g.unit.data[i].type_].structure||!game_core.hostile(g, d.owner, g.owner.data[so].player)||pairs.the(g.core.rules).types[g.unit.data[i].type_].invulnerable {
+					continue
+				}
+				let dd = helpers.dist2_d(g.transform.data[st].pos, p)
+				if !(best[0].index!=4294967295)||dd<bd[0] {
+					best[0] = s
+					bd[0] = dd
+				}
+			}
+			if !(best[0].index!=4294967295) {
+				continue
+			}
+			let o = components.new_order()
+			o.type_ = components.OrderType.AttackMove
+			o.point = helpers.flat(g.transform.data[pools.row(g.transform, best[0])].pos)
+			o.param = 1
+			game_core.issue(g, n, o, false)
+		}
+	}
+}
+
+fn capture_originals(g: game.Game, s: pools.Entity, from: int, to: int) {
+	gain_on(g, to, it => it.gain_capture, num.one())
+	gain_on(g, from, it => it.gain_captured, num.one())
+	let u = pools.row(g.unit, s)
+	let into = pairs.the(g.core.rules).types[g.unit.data[u].type_].capture_as
+	if into==game_data.NO_TYPE||into==g.unit.data[u].type_ {
+		return
+	}
+	// loses a level: same footprint expected; keep the hp share
+	let nt = pairs.the(g.core.rules).types[into]
+	let frac = g.unit.data[u].hp/num.most(pairs.the(g.core.rules).types[g.unit.data[u].type_].max_hp, num.one())
+	if to<sides.slots(g) {
+		if sides.of(g, g.player_economy, to).type_count_all[g.unit.data[u].type_]>0 {
+			sides.of(g, g.player_economy, to).type_count_all[g.unit.data[u].type_] -= 1
+		}
+		sides.of(g, g.player_economy, to).type_count_all[into] += 1
+	}
+	g.unit.data[u].type_ = into
+	g.unit.data[u].hp = nt.max_hp*frac
+	let p = pools.find(g.production, s)
+	if p!=none {
+		pairs.clear(pairs.the(p).queue)
+	}
+	events.emit(g, simulation.sim_event_with(components.EV_UPGRADED, to, s, pools.nobody(), into, g.transform.data[pools.row(g.transform, s)].pos))
+}
+
+fn assault_originals(g: game.Game, unit: pools.Entity, structure: pools.Entity) {
+	gain_on(g, g.owner.data[pools.row(g.owner, unit)].player, it => it.gain_lost, num.one())
+	gain_on(g, g.owner.data[pools.row(g.owner, structure)].player, it => it.gain_defended, num.one())
+}
+
+fn player_mods_stat(g: game.Game, player: int, type_: int, s: game_data.Stat, mul: [num.Num]) -> num.Num {
+	var add = num.zero()
+	if player==0||player>=sides.slots(g) {
+		return add
+	}
+	let eco = sides.of(g, g.player_economy, player)
+	for src in pairs.the(g.core.rules).player_mod_types {
+		let st = pairs.the(g.core.rules).types[src]
+		var n = src<len(eco.type_count) ? eco.type_count[src] : 0
+		if st.player_mods_max>0 {
+			n = min(n, st.player_mods_max)
+		}
+		if n<=0 {
+			continue
+		}
+		for i in 0..len(st.player_mods) {
+			if st.player_mods[i].b.stat!=s||!game_data.matches(pairs.the(g.core.rules), st.player_mods[i].a, type_) {
+				continue
+			}
+			add += num.times(st.player_mods[i].b.add, n)
+			let table: [num.Num]? = i<len(st.player_mods_by_count)&&len(st.player_mods_by_count[i])>0 ? st.player_mods_by_count[i] : none
+			if table!=none {
+				mul[0] = mul[0]*pairs.the(table)[min(n, len(pairs.the(table)))-1]
+			} else {
+				for k in 0..n {
+					mul[0] = mul[0]*st.player_mods[i].b.mul
+				}
+			}
+		}
+	}
+	for r in pairs.the(g.core.rules).per_unit_resources {
+		let n = int(num.floored(num.most(num.zero(), eco.stock[r])))
+		if n<=0 {
+			continue
+		}
+		for row in pairs.the(g.core.rules).resources[r].per_unit_mods {
+			if row.b.stat!=s||row.a!=0&&(pairs.the(g.core.rules).types[type_].tags&row.a)==0 {
+				continue
+			}
+			add += num.times(row.b.add, n)
+			for k in 0..n {
+				mul[0] = mul[0]*row.b.mul
+			}
+		}
+	}
+	if len(pairs.the(g.core.modes).levels)>0 {
+		add += modes.modes_level_stat(g, player, type_, s, mul)
+	}
+	// resource levels (Modes.cpp)
+	return add
+}
+
+fn apply_learn(g: game.Game, e: pools.Entity, index: int) {
+	if !can_learn(g, e, index) {
+		return
+	}
+	let h = pools.get(g.hero, e)
+	h.skill[index] += 1
+	h.points -= 1
+	events.emit(g, simulation.sim_event_with(components.EV_LEARNED, g.owner.data[pools.row(g.owner, e)].player, e, pools.nobody(), index|(h.skill[index]<<8), g.transform.data[pools.row(g.transform, e)].pos))
+}
+
+fn crew_enter(g: game.Game, unit: pools.Entity, vehicle_: pools.Entity) -> bool {
+	if !can_crew(g, unit, vehicle_) {
+		return false
+	}
+	let me = g.owner.data[pools.row(g.owner, unit)].player
+	let vu = pools.row(g.unit, vehicle_)
+	g.owner.data[pools.row(g.owner, vehicle_)].player = me
+	if me<sides.slots(g) {
+		sides.of(g, g.player_economy, me).type_count_all[g.unit.data[vu].type_] += 1
+	}
+	let uu = pools.row(g.unit, unit)
+	g.unit.data[uu].hp = num.zero()
+	g.unit.data[uu].flags = g.unit.data[uu].flags|components.UNIT_SILENT
+	events.emit(g, simulation.sim_event_with(components.EV_CREWED, me, vehicle_, unit, g.unit.data[vu].type_, g.transform.data[pools.row(g.transform, vehicle_)].pos))
+	return true
+}
+
+fn gain_on(g: game.Game, player: int, field: fn(game_data.ResourceDef) -> num.Num, count_: num.Num) {
+	if player==0||player>=sides.slots(g) {
+		return
+	}
+	for r in 0..len(pairs.the(g.core.rules).resources) {
+		let v = field(pairs.the(g.core.rules).resources[r])
+		if v==num.zero() {
+			continue
+		}
+		if v>num.zero() {
+			game_core.add_resource(g, player, r, v*count_)
+		} else {
+			sides.of(g, g.player_economy, player).stock[r] = num.most(pairs.the(g.core.rules).resources[r].min_, sides.of(g, g.player_economy, player).stock[r]+v*count_)
+		}
+	}
+}
+
+fn on_hero_spawn(g: game.Game, e: pools.Entity, owner: int) {
+	let h = pools.find(g.hero, e)
+	if h==none||owner==0||owner>=sides.slots(g) {
+		return
+	}
+	let eco = sides.of(g, g.player_economy, owner)
+	let u = pools.row(g.unit, e)
+	if pairs.the(g.core.rules).heroes.skills {
+		pairs.the(h).points = 1
+	}
+	let dead = eco.dead_heroes
+	var k = 0
+	while k<len(dead) {
+		if dead[k].type_!=g.unit.data[u].type_ {
+			k += 1
+			continue
+		}
+		pairs.the(h).level = dead[k].level
+		pairs.the(h).xp = dead[k].xp
+		pairs.write(pairs.the(h).skill, 0, dead[k].skill)
+		var spent = 0
+		for s in pairs.the(h).skill {
+			spent += s
+		}
+		pairs.the(h).points = max((pairs.the(g.core.rules).heroes.skills ? pairs.the(h).level : 0)-spent, 0)
+		g.unit.data[u].hp = game_core.stat(g, e, game_data.Stat.MaxHp)
+		remove(dead, k)
+		break
+		k += 1
+	}
+	eco.heroes_made += 1
+}
+
+fn on_death_originals(g: game.Game, e: pools.Entity, owner: int, pos: vec.V3, silent: bool) {
+	let gs = game_core.state(g)
+	let u = pools.row(g.unit, e)
+	let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+	if !silent&&t.on_death>=0 {
+		let ctx = game_state.new_effect_ctx()
+		ctx.owner = owner
+		ctx.source_type = g.unit.data[u].type_
+		ctx.point = helpers.flat(pos)
+		ctx.origin = ctx.point
+		effects.apply_payload(g, t.on_death, ctx)
+	}
+	if t.death_field_res>=0 {
+		// a spice bloom bursts into a field around it
+		let g_ = gs.grid
+		let r = int(num.floored(t.death_field_radius))+1
+		let cx = map_grid.cell_x(g_, pos.x)
+		let cy = map_grid.cell_y(g_, pos.z)
+		let cap = pairs.the(g.core.rules).resources[t.death_field_res].field_cell_max
+		for y in cy-r..cy+r+1 {
+			for x in cx-r..cx+r+1 {
+				if !map_grid.inside(g_, x, y) {
+					continue
+				}
+				let d = vec.length2(vec.V2 { x: num.of(x-cx), y: num.of(y-cy) })
+				if d>t.death_field_radius {
+					continue
+				}
+				let i = map_grid.index(g_, x, y)
+				if (g_.flags[i]&map_grid.CELL_GROUND)==0||g_.field_res[i]>=0&&g_.field_res[i]!=t.death_field_res {
+					continue
+				}
+				g_.field_res[i] = t.death_field_res
+				g_.field_amt[i] = num.least(cap, g_.field_amt[i]+t.death_field_amount*(num.one()-d/(t.death_field_radius+num.one())))
+			}
+		}
+		gs.fields_dirty = true
+	}
+	if (g.unit.data[u].flags&components.UNIT_INFECTED)!=0&&t.infect_spawn!=game_data.NO_TYPE {
+		push(game_core.core_scratch(g).death_spawns, game_core.DeathSpawn { type_: t.infect_spawn, owner: g.unit.data[u].last_attacker, pos: pos, count_: t.infect_count })
+		events.emit(g, simulation.sim_event_with(components.EV_INFECTED, g.unit.data[u].last_attacker, e, pools.nobody(), t.infect_spawn, pos))
+	}
+	if t.hero&&pairs.the(g.core.rules).heroes.revive&&owner!=0&&owner<sides.slots(g)&&!silent {
+		let h = pools.find(g.hero, e)
+		if h!=none {
+			let dead = sides.of(g, g.player_economy, owner).dead_heroes
+			pairs.drop_where(dead, d => d.type_==g.unit.data[u].type_)
+			let d = game_state.DeadHero { type_: g.unit.data[u].type_, level: pairs.the(h).level, xp: pairs.the(h).xp, skill: array(8, 0) }
+			pairs.write(d.skill, 0, pairs.the(h).skill)
+			push(dead, game_state.clone_dead_hero(d))
+		}
+	}
+}
+
+fn after_hit(g: game.Game, target_: pools.Entity, source: pools.Entity, wd: game_data.WeaponDef?, killed: bool) {
+	let u = pools.row(g.unit, target_)
+	let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+	let src = pools.alive(g.living, source)&&pools.has(g.unit, source)
+	if !killed&&wd!=none&&pairs.the(wd).kills_crew>num.zero()&&t.crewed {
+		let o = pools.row(g.owner, target_)
+		if g.owner.data[o].player!=0&&chance.unit(g.chance)<pairs.the(wd).kills_crew {
+			if g.owner.data[o].player<sides.slots(g)&&sides.of(g, g.player_economy, g.owner.data[o].player).type_count_all[g.unit.data[u].type_]>0 {
+				sides.of(g, g.player_economy, g.owner.data[o].player).type_count_all[g.unit.data[u].type_] -= 1
+			}
+			g.owner.data[o].player = 0
+			// empty: anyone may man it
+			let ord = pools.find(g.orders, target_)
+			if ord!=none {
+				pairs.clear(pairs.the(ord).queue)
+			}
+			if pools.has(g.mobile, target_) {
+				units.stop_moving(g, target_)
+			}
+			let c = pools.find(g.combat, target_)
+			if c!=none {
+				pairs.the(c).target_ = pools.nobody()
+			}
+			let p = pools.find(g.production, target_)
+			if p!=none {
+				pairs.clear(pairs.the(p).queue)
+			}
+			events.emit(g, simulation.sim_event_with(components.EV_CREW_KILLED, 0, target_, source, g.unit.data[u].type_, g.transform.data[pools.row(g.transform, target_)].pos))
+		}
+	}
+	if !killed||!src {
+		return
+	}
+	let st = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, source)].type_]
+	if t.infect_spawn!=game_data.NO_TYPE&&(st.tags&t.infect_by)!=0 {
+		g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_INFECTED
+	}
+	let eater = pools.row(g.eater, source)
+	if eater>=0 {
+		g.eater.data[eater].kills += 1
+	}
+}
+
+fn _one(g: game.Game, tt: game_data.UnitType, armor_bonus: num.Num, total: [num.Num], scale: num.Num, cls: int, amount: num.Num) {
+	let is_base = cls<pairs.the(g.core.rules).armor.base_classes
+	if !is_base&&(tt.class_mask&(1<<u64(cls)))==0 {
+		return
+	}
+	// bonus vs a class it doesn't have
+	var armor = cls<len(tt.class_armors) ? tt.class_armors[cls] : num.zero()
+	if is_base {
+		armor += armor_bonus
+	}
+	total[0] += num.most(num.zero(), amount*scale-armor)
+}
+
+// Classes model: damage = max(minDamage, sum over the weapon's class attacks of max(0, attack - armor
+// of that class)); base classes always count (armor upgrades raise them), bonus classes only against types that have them.
+fn class_damage(g: game.Game, attacker: pools.Entity, weapon: int, target_: pools.Entity, dmg: [num.Num], dmg_type: [int]) {
+	if !pools.alive(g.living, target_)||!pools.has(g.unit, target_) {
+		return
+	}
+	let at = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, attacker)].type_]
+	let tt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, target_)].type_]
+	if weapon>=len(at.weapons) {
+		return
+	}
+	let wd = at.weapons[weapon]
+	let base = wd.damage
+	let scale = base>num.zero() ? dmg[0]/base : num.one()
+	// techs, buffs, squads, height
+	let armor_bonus = game_core.stat(g, target_, game_data.Stat.Armor)-tt.armor
+	let total: [num.Num] = [num.zero()]
+	// bonus vs a class it doesn't have
+	if len(wd.attacks)==0 {
+		_one(g, tt, armor_bonus, total, scale, 0, base)
+	} else {
+		for a in wd.attacks {
+			_one(g, tt, armor_bonus, total, scale, a.cls, a.amount)
+		}
+	}
+	dmg[0] = num.most(pairs.the(g.core.rules).armor.min_damage, total[0])
+	dmg_type[0] = game_data.DAMAGE_PURE
+}
+
+fn _floor_of(g: game.Game, ar: game_data.ArmorRules, r: num.Num) -> num.Num {
+	let m = ar.min_share==num.ratio(1, 5) ? num.part(r, 5) : r*ar.min_share
+	return ar.plain_floor ? m : num.most(m, ar.min_damage)
+}
+
+// The damage pipeline of every game (dealDamage): bonuses vs tags, shields, then the armor model.
+//   subtract  damage - armor, at least max(minShare x damage, minDamage) (or raw / 5)
+//   percent   armor a cuts a*k / (1 + a*k); negative armor amplifies
+//   classes   class attacks against class armors, computed when the weapon fires (classDamage); the damage
+//             arrives as kDamagePure with armor already applied
+fn mitigate(g: game.Game, target_: pools.Entity, from_raw: num.Num, wd: game_data.WeaponDef?, dmg_type: int) -> num.Num {
+	var raw = from_raw
+	let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, target_)].type_]
+	if wd!=none {
+		for row in pairs.the(wd).bonus {
+			if (t.tags&row.a)!=0 {
+				raw += row.b
+			}
+		}
+	}
+	let ar = pairs.the(g.core.rules).armor
+	let sh = pools.row(g.shield, target_)
+	if sh>=0&&g.shield.data[sh].value_>num.zero() {
+		// shields soak first with their own armor; what breaks through goes on to the hull
+		let on_shield = num.most(raw-t.shield_armor, _floor_of(g, ar, raw))
+		g.shield.data[sh].last_hit = g.tick
+		if g.shield.data[sh].value_>=on_shield {
+			g.shield.data[sh].value_ -= on_shield
+			return num.zero()
+		}
+		let left = on_shield-g.shield.data[sh].value_
+		g.shield.data[sh].value_ = num.zero()
+		raw = on_shield>num.zero() ? raw*left/on_shield : num.zero()
+	}
+	if dmg_type==game_data.DAMAGE_PURE&&ar.model==game_data.ArmorModel.Classes {
+		return raw
+	}
+	let armor = game_core.stat(g, target_, wd!=none&&pairs.the(wd).armor_class==1 ? game_data.Stat.Armor2 : game_data.Stat.Armor)
+	if ar.model==game_data.ArmorModel.Percent {
+		if armor>=num.zero() {
+			let ak = armor*ar.per_point
+			return raw-raw*ak/(num.one()+ak)
+		}
+		if ar.negative_exp {
+			// damage x (2 - (1 - k)^-a), by whole steps and a linear remainder
+			let n = -armor
+			let k = num.one()-ar.per_point
+			var p = num.one()
+			let whole = num.floored(n)
+			var i: long = 0
+			while i<whole&&i<100 {
+				p = p*k
+				i += 1
+			}
+			let frac = n-num.of(whole)
+			p = p*(num.one()-(num.one()-k)*frac)
+			return raw*(num.of(2)-p)
+		}
+		return raw*(num.one()+num.least(-armor*ar.per_point, num.ratio(71, 100)))
+	}
+	return num.most(raw-armor, _floor_of(g, ar, raw))
+}
+
+fn economy_originals(g: game.Game) {
+	let gs = game_core.state(g)
+	let nr = len(pairs.the(g.core.rules).resources)
+	for pi in 1..sides.slots(g) {
+		let p = sides.of(g, g.player_economy, pi)
+		// upkeep: per resource and on per-second income
+		pairs.assign(p.gather_mult_res, nr, num.one())
+		let inc_mult = array(nr, num.one())
+		for tier in pairs.the(g.core.rules).upkeep {
+			if p.supply_used<tier.supply {
+				continue
+			}
+			for r in 0..nr {
+				if (tier.res_mask&(1<<r&4294967295))!=0 {
+					p.gather_mult_res[r] = tier.gather_mult
+					inc_mult[r] = tier.income_mult
+				}
+			}
+		}
+		for r in 0..nr {
+			if p.income[r]>num.zero() {
+				p.income[r] = p.income[r]*inc_mult[r]
+			}
+		}
+		// territory income (e.g. mana per claimed tile)
+		if pi<sides.sides_of(g, g.side_territory) {
+			for a in pairs.the(g.core.rules).territory.income_per_cell {
+				p.income[a.res] += num.times(a.value_, sides.of(g, g.side_territory, pi).cells)
+			}
+		}
+	}
+	// supply lines: a captured point pays only while its sector is linked to the sector of
+	// an own key structure (the headquarters) through own sectors
+	if pairs.the(g.core.rules).regions.supply_lines&&len(gs.regions)>0 {
+		let each_empty: [[u8]] = []
+		for _ in 0..sides.slots(g) { push(each_empty, []) }
+		let linked = each_empty
+		for pi in 1..sides.slots(g) {
+			let lk = linked[pi]
+			pairs.assign(lk, len(gs.regions), 0)
+			let q: [int] = []
+			for i in 0..len(g.unit.owner) {
+				if i>=len(g.unit.owner) { break }
+				let e = g.unit.owner[i]
+				let o = pools.row_at(g.owner, e.index)
+				if o<0 { continue }
+				let tr = pools.row_at(g.transform, e.index)
+				if tr<0 { continue }
+				if g.owner.data[o].player!=pi||!pairs.the(g.core.rules).types[g.unit.data[i].type_].key {
+					continue
+				}
+				let ri = game_core.region_at(g, g.transform.data[tr].pos)
+				if ri>=0&&lk[ri]==0 {
+					lk[ri] = 1
+					push(q, ri)
+				}
+			}
+			var k = 0
+			while k<len(q) {
+				for n in game_state.map_region(g, gs, q[k]).adjacent {
+					if lk[n]==0&&game_state.map_region(g, gs, n).owner==pi {
+						lk[n] = 1
+						push(q, n)
+					}
+				}
+				k += 1
+			}
+		}
+		for i in 0..len(g.capture.owner) {
+			if i>=len(g.capture.owner) { break }
+			let e = g.capture.owner[i]
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			if g.owner.data[o].player==0||g.owner.data[o].player>=sides.slots(g)||(g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+				continue
+			}
+			let ri = game_core.region_at(g, g.transform.data[tr].pos)
+			if ri<0||linked[g.owner.data[o].player][ri]!=0 {
+				continue
+			}
+			for a in pairs.the(g.core.rules).types[g.unit.data[u].type_].income {
+				let it = sides.of(g, g.player_economy, g.owner.data[o].player)
+				let at = a.res
+				it.income[at] -= a.value_
+			}
+			// cut off
+		}
+	}
+	// power fields: structures that need one switch off outside every own field (pylons)
+	var any_field = false
+	for t in pairs.the(g.core.rules).types {
+		if t.needs_field>=0 {
+			any_field = true
+		}
+	}
+	if !any_field {
+		return
+	}
+	let srcs: [Src] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let t = pairs.the(g.core.rules).types[g.unit.data[i].type_]
+		if t.field_id>=0&&(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)==0&&g.unit.data[i].hp>num.zero() {
+			push(srcs, Src { owner: g.owner.data[o].player, id: t.field_id, pos: g.transform.data[tr].pos, r: t.field_radius })
+		}
+	}
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let t = pairs.the(g.core.rules).types[g.unit.data[i].type_]
+		if t.needs_field<0||(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			continue
+		}
+		var powered = false
+		for s in srcs {
+			if s.owner==g.owner.data[o].player&&s.id==t.needs_field&&helpers.dist2_d(s.pos, g.transform.data[tr].pos)<=s.r {
+				powered = true
+			}
+		}
+		if !powered {
+			g.unit.data[i].flags = g.unit.data[i].flags|components.UNIT_DISABLED
+		}
+	}
+}
+
+fn _step(g: game.Game, c: Crusher, rules: game_data.Rules, victims: [pools.Entity], v: pools.Entity) {
+	let vu = pools.row(g.unit, v)
+	if vu<0||v==c.e||g.unit.data[vu].hp<=num.zero()||(g.unit.data[vu].flags&components.UNIT_IN_HAND)!=0 {
+		return
+	}
+	let vt = rules.types[g.unit.data[vu].type_]
+	if (vt.tags&c.tags)==0||vt.invulnerable||(vt.layer&game_data.LAYER_AIR)!=0 {
+		return
+	}
+	let vo = g.owner.data[pools.row(g.owner, v)].player
+	if vo==c.owner||vo!=0&&!game_core.hostile(g, c.owner, vo) {
+		return
+	}
+	if helpers.dist2_d(g.transform.data[pools.row(g.transform, v)].pos, c.pos)>c.r+vt.radius+num.ratio(15, 100) {
+		return
+	}
+	// touching: avoidance never lets them overlap
+	push(victims, v)
+}
+
+fn sys_originals(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	let dt = g.dt
+	let tick = g.tick
+	// shields regenerate after a pause without hits
+	for i in 0..len(g.shield.owner) {
+		if i>=len(g.shield.owner) { break }
+		let e = g.shield.owner[i]
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let t = rules.types[g.unit.data[u].type_]
+		if g.unit.data[u].hp<=num.zero()||g.shield.data[i].value_>=t.shield_max {
+			continue
+		}
+		if (tick-g.shield.data[i].last_hit&4294967295)<num.cut(num.times(t.shield_delay, outside.simulation_tick_rate(g))) {
+			continue
+		}
+		g.shield.data[i].value_ = num.least(t.shield_max, g.shield.data[i].value_+t.shield_regen*dt)
+	}
+	// clashes: hostile units in transit (sends) that meet on the road destroy each other one for one
+	if true {
+		let walkers: [Walker] = []
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			let r = pools.row_at(g.orders, e.index)
+			if r<0 { continue }
+			let ord = pools.of_index(g.orders, e.index)
+			if g.unit.data[i].hp<=num.zero()||!rules.types[g.unit.data[i].type_].clash||len(ord.queue)==0||ord.queue[0].type_!=components.OrderType.Enter {
+				continue
+			}
+			push(walkers, Walker { e: e, owner: g.owner.data[o].player, pos: g.transform.data[tr].pos, r: rules.types[g.unit.data[i].type_].radius })
+		}
+		let dead: [u8] = array(len(walkers), 0)
+		for i in 0..len(walkers) {
+			if dead[i]!=0 {
+				continue
+			}
+			for j in i+1..len(walkers) {
+				if dead[j]!=0||!game_core.hostile(g, walkers[i].owner, walkers[j].owner) {
+					continue
+				}
+				if helpers.dist2_d(walkers[i].pos, walkers[j].pos)>walkers[i].r+walkers[j].r+num.ratio(1, 10) {
+					continue
+				}
+				// the stronger side (attack stat) may survive the exchange
+				let a = game_core.stat(g, walkers[i].e, game_data.Stat.Damage)
+				let b = game_core.stat(g, walkers[j].e, game_data.Stat.Damage)
+				dead[i] = 1
+				dead[j] = 1
+				if a>b&&chance.unit(g.chance)<(a-b)/a {
+					dead[i] = 0
+				} else if b>a&&chance.unit(g.chance)<(b-a)/b {
+					dead[j] = 0
+				}
+				break
+			}
+		}
+		for i in 0..len(walkers) {
+			if dead[i]!=0 {
+				let u = pools.row(g.unit, walkers[i].e)
+				g.unit.data[u].hp = num.zero()
+				g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+				gain_on(g, walkers[i].owner, it => it.gain_lost, num.one())
+			}
+		}
+	}
+	// crushing: vehicles running over infantry (and spice blooms) kill them
+	if true {
+		let crushers: [Crusher] = []
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			let r = pools.row_at(g.mobile, e.index)
+			if r<0 { continue }
+			let mb = pools.of_index(g.mobile, e.index)
+			let t = rules.types[g.unit.data[i].type_]
+			if t.crush_tags!=0&&mb.moving&&g.unit.data[i].hp>num.zero()&&(g.unit.data[i].flags&(components.UNIT_IN_HAND|components.UNIT_UNDER_CONSTRUCTION))==0 {
+				push(crushers, Crusher { e: e, owner: g.owner.data[o].player, pos: g.transform.data[tr].pos, r: t.radius, tags: t.crush_tags })
+			}
+		}
+		for c in crushers {
+			let victims: [pools.Entity] = []
+			map_grid.query25(g, gs.hash_, c.pos, c.r+num.one(), p1 => _step(g, c, rules, victims, p1))
+			// touching: avoidance never lets them overlap
+			for v in victims {
+				let vu = pools.row(g.unit, v)
+				if g.unit.data[vu].hp<=num.zero() {
+					continue
+				}
+				g.unit.data[vu].hp = num.zero()
+				if c.owner!=0 {
+					g.unit.data[vu].last_attacker = c.owner
+				}
+				events.emit(g, simulation.sim_event_with(components.EV_HIT, c.owner, v, c.e, 0, g.transform.data[pools.row(g.transform, v)].pos))
+			}
+		}
+	}
+	// states: the land of a region takes the colour of the building that holds it
+	if tick%10==0&&len(gs.regions)>0 {
+		let flips: [pairs.Pair[int, int]] = []
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			if !rules.types[g.unit.data[i].type_].owns_region {
+				continue
+			}
+			let ri = game_core.region_at(g, g.transform.data[tr].pos)
+			if ri>=0&&game_state.map_region(g, gs, ri).owner!=g.owner.data[o].player {
+				push(flips, pairs.Pair { a: ri, b: g.owner.data[o].player })
+			}
+		}
+		for row in flips {
+			pools.get(g.map_region, gs.regions[row.a]).owner = row.b
+			if !rules.territory.enabled {
+				continue
+			}
+			for i in 0..len(gs.grid.region) {
+				if gs.grid.region[i]==row.a {
+					dungeon.set_territory(g, i, row.b)
+				}
+			}
+		}
+	}
+	// eaters (sandworms) submerge after enough meals and come back somewhere else later
+	let sink: [pools.Entity] = []
+	for i in 0..len(g.eater.owner) {
+		if i>=len(g.eater.owner) { break }
+		let e = g.eater.owner[i]
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let t = rules.types[g.unit.data[u].type_]
+		if g.unit.data[u].hp>num.zero()&&t.eats>0&&g.eater.data[i].kills>=t.eats {
+			push(sink, e)
+		}
+	}
+	for e in sink {
+		let u = pools.row(g.unit, e)
+		push(game_state.resurface_queue(g).resurface, game_state.Entry { type_: g.unit.data[u].type_, owner: g.owner.data[pools.row(g.owner, e)].player, at: tick+num.cut(num.times(rules.types[g.unit.data[u].type_].resurface, outside.simulation_tick_rate(g))) })
+		events.emit(g, simulation.sim_event_with(components.EV_SUBMERGED, g.owner.data[pools.row(g.owner, e)].player, e, pools.nobody(), g.unit.data[u].type_, g.transform.data[pools.row(g.transform, e)].pos))
+		g.unit.data[u].hp = num.zero()
+		g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+	}
+	var k = 0
+	while k<len(game_state.resurface_queue(g).resurface) {
+		if game_state.resurface_queue(g).resurface[k].at>tick {
+			k += 1
+			continue
+		}
+		let rs = game_state.resurface_queue(g).resurface[k]
+		let t = rules.types[rs.type_]
+		let g_ = gs.grid
+		var placed = false
+		var tries = 0
+		while tries<64&&!placed {
+			let x = int(chance.below(g.chance, g_.w))
+			let y = int(chance.below(g.chance, g_.h))
+			if !map_grid.passable(g_, x, y, t.path_layer) {
+				tries += 1
+				continue
+			}
+			game_core.spawn_(g, rs.type_, rs.owner, map_grid.cell_center(g_, x, y), false)
+			placed = true
+			tries += 1
+		}
+		if placed {
+			remove(game_state.resurface_queue(g).resurface, k)
+		} else {
+			game_state.resurface_queue(g).resurface[k].at = tick+outside.simulation_tick_rate(g)
+			k += 1
+		}
+	}
+}
+
+fn can_crew(g: game.Game, unit: pools.Entity, vehicle_: pools.Entity) -> bool {
+	if !pools.alive(g.living, unit)||!pools.alive(g.living, vehicle_)||unit==vehicle_||!pools.has(g.unit, vehicle_) {
+		return false
+	}
+	let ut = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, unit)].type_]
+	let vt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, vehicle_)].type_]
+	if !vt.crewed||g.owner.data[pools.row(g.owner, vehicle_)].player!=0||g.unit.data[pools.row(g.unit, vehicle_)].hp<=num.zero() {
+		return false
+	}
+	if ut.crews {
+		return true
+	}
+	return vt.crew_open&&!ut.structure&&!ut.crewed&&pools.has(g.mobile, unit)&&(vt.crew_accepts==0||(ut.tags&vt.crew_accepts)!=0)
+}
+
+fn gatherers_at(g: game.Game, node: pools.Entity) -> int {
+	let cs = game_core.core_scratch(g)
+	if cs.gather_count_tick!=u64(g.tick)||cs.gather_restore_serial!=outside.simulation_state_restore_serial(g) {
+		pools.empty(cs.gather_count)
+		for i in 0..len(g.orders.owner) {
+			if i>=len(g.orders.owner) { break }
+			let ord = pools.look_at(g.orders, i)
+			if len(ord.queue)==0||ord.queue[0].type_!=components.OrderType.Gather||ord.queue[0].state!=2 {
+				continue
+			}
+			let target_ = ord.queue[0].target_
+			if pools.alive(g.living, target_) {
+				game_core.note_gatherer(cs, target_)
+			}
+		}
+		cs.gather_count_tick = u64(g.tick)
+		cs.gather_restore_serial = outside.simulation_state_restore_serial(g)
+	}
+	return pools.has(cs.gather_count, node) ? int(cs.gather_count.data[pools.row_at(cs.gather_count, node.index)]) : 0
+}
+
+// Gather multiplier (upkeep) of a player for a resource: per resource when tiers name resources (economyOriginals).
+fn gather_mult_for(g: game.Game, player: int, res: int) -> num.Num {
+	if player>=sides.slots(g) {
+		return num.one()
+	}
+	let p = sides.of(g, g.player_economy, player)
+	if pairs.the(g.core.rules).originals&&res>=0&&res<len(p.gather_mult_res) {
+		return p.gather_mult_res[res]
+	}
+	return p.gather_mult
+}
+
+fn in_field(g: game.Game, player: int, field: int, centre: vec.V3, unused: game_data.UnitType) -> bool {
+	let in_: [bool] = [false]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if in_[0]||g.owner.data[o].player!=player||(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)!=0||g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let pt = pairs.the(g.core.rules).types[g.unit.data[i].type_]
+		if pt.field_id==field&&helpers.dist2_d(g.transform.data[tr].pos, centre)<=pt.field_radius {
+			in_[0] = true
+		}
+	}
+	return in_[0]
+}
+
+fn can_learn(g: game.Game, e: pools.Entity, index: int) -> bool {
+	let h = pools.find(g.hero, e)
+	if h==none||pairs.the(h).points==0||index<0||index>=8 {
+		return false
+	}
+	let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_]
+	if index>=len(t.abilities) {
+		return false
+	}
+	let s = pairs.the(h).skill[index]
+	if s>=max_skill(t, index) {
+		return false
+	}
+	return pairs.the(h).level>=learn_level(t, index, s)
+}
+
+fn skill_learned(g: game.Game, e: pools.Entity, index: int) -> bool {
+	let h = pools.find(g.hero, e)
+	return h==none||index<0||index>=8||pairs.the(h).skill[index]>0
+}
+
+fn hero_allowed(g: game.Game, player: int, type_: int) -> bool {
+	if player==0||player>=sides.slots(g)||!pairs.the(g.core.rules).types[type_].hero {
+		return true
+	}
+	let eco = sides.of(g, g.player_economy, player)
+	let have = hero_count(pairs.the(g.core.rules), eco)
+	if pairs.the(g.core.rules).heroes.max_>0&&have>=pairs.the(g.core.rules).heroes.max_ {
+		return false
+	}
+	let tiers = pairs.the(g.core.rules).heroes.tiers
+	if len(tiers)>0&&have<len(tiers) {
+		var ok_ = false
+		for k in have..len(tiers) {
+			if eco.type_count[tiers[k]]>0 {
+				ok_ = true
+			}
+		}
+		if !ok_ {
+			return false
+		}
+	}
+	return true
+}
+
+fn train_cost(g: game.Game, player: int, type_: int, time_mult: [num.Num]) -> [game_data.Amount] {
+	let t = pairs.the(g.core.rules).types[type_]
+	let cost = clones.clone_list_amount(t.cost)
+	if len(time_mult)>0 {
+		time_mult[0] = num.one()
+	}
+	if player==0||player>=sides.slots(g) {
+		return cost
+	}
+	let eco = sides.of(g, g.player_economy, player)
+	if t.cost_growth!=num.zero() {
+		let owned = eco.type_count_all[type_]
+		for c in cost {
+			c.value_ = c.value_+num.times(c.value_*t.cost_growth, owned)
+		}
+	}
+	if !t.hero {
+		return cost
+	}
+	for d in eco.dead_heroes {
+		if d.type_!=type_||!pairs.the(g.core.rules).heroes.revive {
+			continue
+		}
+		let f = pairs.the(g.core.rules).heroes.revive_share+num.times(pairs.the(g.core.rules).heroes.revive_per_level, d.level-1)
+		for c in cost {
+			c.value_ = c.value_*f
+			for m in pairs.the(g.core.rules).heroes.revive_max_cost {
+				if m.res==c.res {
+					c.value_ = num.least(c.value_, m.value_)
+				}
+			}
+		}
+		if len(time_mult)>0 {
+			var tm = pairs.the(g.core.rules).heroes.revive_time_share*f
+			if pairs.the(g.core.rules).heroes.revive_max_time>num.zero()&&t.build_time>num.zero() {
+				tm = num.least(tm, pairs.the(g.core.rules).heroes.revive_max_time/t.build_time)
+			}
+			time_mult[0] = tm
+		}
+		return cost
+	}
+	if pairs.the(g.core.rules).heroes.free_first&&eco.heroes_made==0&&hero_count(pairs.the(g.core.rules), eco)==0 {
+		pairs.clear(cost)
+	}
+	return cost
+}

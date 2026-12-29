@@ -6,6 +6,7 @@
 #include <span>
 #include <vector>
 
+namespace nemi { struct MatchCrossing; }
 namespace nemi::fledge {
 
 constexpr uint32_t kMapNever = 0xffffffffu;
@@ -69,6 +70,7 @@ public:
     size_t looked() const { return looked_; }
     std::vector<int> cells() const;        // to the goal, or to the cell that seemed nearest
 private:
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     MapRows* rows_ = nullptr;
     std::vector<int64_t> state_;
     size_t looked_ = 0;
@@ -103,6 +105,7 @@ struct MapDoors {
     std::vector<int> refresh(const MapLand& land, const MapTiles& tiles, std::span<const uint8_t> active = {});
     uint64_t digest() const;
 private:
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     size_t live_ = 1;
 };
 // Start, doors, goal. Nothing if both are in one tile or there is no way.

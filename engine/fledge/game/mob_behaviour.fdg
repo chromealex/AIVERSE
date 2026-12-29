@@ -1,0 +1,217 @@
+use game/chance
+use game/encounters
+use game/in_place
+use mobs as engine_mobs
+use game/num
+use game/outside
+use game/vec
+
+const MOB_MAX_CANDIDATES: int = 4096
+const MOB_MAX_NEIGHBOURS: int = 256
+
+struct MobSelf {
+	id: long
+	position: vec.V2
+	home: vec.V2
+	anchor: vec.V2
+	radius: num.Num
+	hp_milli: long
+	committed: long
+	priority: long
+	movement_locked: bool
+}
+
+struct MobCandidate {
+	id: long
+	position: vec.V2
+	hostile: bool
+	targetable: bool
+}
+
+struct MobNeighbour {
+	id: long
+	position: vec.V2
+	radius: num.Num
+}
+
+enum MobMode { Idle, Wander, Hunt, Flee, Return }
+
+fn ordinal_mob_mode(x: MobMode) -> int {
+	return match x {
+		Idle => 0
+		Wander => 1
+		Hunt => 2
+		Flee => 3
+		Return => 4
+	}
+}
+
+fn mob_mode_of(n: int) -> MobMode {
+	if n==1 { return MobMode.Wander }
+	if n==2 { return MobMode.Hunt }
+	if n==3 { return MobMode.Flee }
+	if n==4 { return MobMode.Return }
+	return MobMode.Idle
+}
+
+struct MobBehaviourConfig {
+	aggro_range: num.Num
+	lose_range: num.Num
+	stop_distance: num.Num
+	switch_margin: num.Num
+	wander_min: num.Num
+	wander_max: num.Num
+	arrive_radius: num.Num
+	leash_radius: num.Num
+	wander_delay: long
+	wander_leg_ticks: long
+	wander_attempts: long
+	flee_below_milli: long
+	flee_recover_milli: long
+	flee_range: num.Num
+	flee_ticks: long
+	wander: bool
+	spacing_milli: long
+	correction_milli: long
+	look_ahead: num.Num
+	max_neighbours: long
+}
+
+struct MobState {
+	mode: MobMode
+	target_: long
+	goal: vec.V2
+	leg_from: vec.V2
+	until: long
+	last_tick: long
+	initialized: bool
+}
+
+struct Way {
+	from: vec.V2
+	point: vec.V2
+}
+
+struct Rules {
+	words: [long]
+	numbers: in_place.Room2
+}
+
+fn new_rules() -> Rules {
+	return Rules {
+		words: array(10, 0),
+		numbers: in_place.new_room2()
+	}
+}
+
+fn new_mob_self() -> MobSelf {
+	return MobSelf {
+		id: 0,
+		position: vec.V2 { x: num.zero(), y: num.zero() },
+		home: vec.V2 { x: num.zero(), y: num.zero() },
+		anchor: vec.V2 { x: num.zero(), y: num.zero() },
+		radius: num.ratio(1, 2),
+		hp_milli: 1000,
+		committed: 0,
+		priority: 0,
+		movement_locked: false
+	}
+}
+
+fn new_mob_state() -> MobState {
+	return MobState {
+		mode: MobMode.Idle,
+		target_: 0,
+		goal: vec.V2 { x: num.zero(), y: num.zero() },
+		leg_from: vec.V2 { x: num.zero(), y: num.zero() },
+		until: 0,
+		last_tick: 0,
+		initialized: false
+	}
+}
+
+struct MobDecision {
+	mode: MobMode
+	target_: long
+	desired: vec.V2
+	goal: vec.V2
+	correction: vec.V2
+	approach: bool
+	switched: bool
+}
+
+fn new_mob_decision() -> MobDecision {
+	return MobDecision {
+		mode: MobMode.Idle,
+		target_: 0,
+		desired: vec.V2 { x: num.zero(), y: num.zero() },
+		goal: vec.V2 { x: num.zero(), y: num.zero() },
+		correction: vec.V2 { x: num.zero(), y: num.zero() },
+		approach: false,
+		switched: false
+	}
+}
+
+fn rules_op_x(me: Rules) -> encounters.MobRules {
+	return encounters.MobRules { words: me.words, numbers: outside.in_place_room_data(me.numbers)[0..10] }
+}
+
+fn _numbers(c: MobBehaviourConfig) -> [num.Num] = [c.aggro_range, c.lose_range, c.stop_distance, c.switch_margin, c.wander_min, c.wander_max, c.arrive_radius, c.leash_radius, c.flee_range, c.look_ahead]
+
+fn make_rules(c: MobBehaviourConfig) -> Rules {
+	let me = new_rules()
+	me.words = [c.wander_delay, c.wander_leg_ticks, c.wander_attempts, c.flee_below_milli, c.flee_recover_milli, c.flee_ticks, c.wander ? 1 : 0, c.spacing_milli, c.correction_milli, c.max_neighbours]
+	return me
+}
+
+// Rows of whom it sees and who is near: words 4*i, places 4*i+1 and 4*i+2, how large 4*i+3, marks of 32 bytes each.
+fn step_mob(c: MobBehaviourConfig, state: MobState, tick: long, self_: MobSelf, candidates: [MobCandidate], neighbours: [MobNeighbour], rng: chance.Random, walkable: fn(vec.V2, vec.V2) -> bool) -> MobDecision? {
+	let words: [long] = [ordinal_mob_mode(state.mode), state.target_, state.until, state.last_tick, state.initialized ? 1 : 0]
+	let goal = [state.goal.x, state.goal.y, state.leg_from.x, state.leg_from.y]
+	let own: [long] = [self_.id, self_.hp_milli, self_.committed, self_.priority, self_.movement_locked ? 1 : 0]
+	let at = [self_.position.x, self_.position.y, self_.home.x, self_.home.y, self_.anchor.x, self_.anchor.y, self_.radius]
+	let many = len(candidates)
+	let ids = array(4*many, long(0))
+	let places = array(4*many, num.zero())
+	let marks: [u8] = array(32*many, 0)
+	for i in 0..many {
+		let x = candidates[i]
+		ids[4*i] = x.id
+		places[4*i+1] = x.position.x
+		places[4*i+2] = x.position.y
+		marks[32*i+24] = x.hostile ? 1 : 0
+		marks[32*i+25] = x.targetable ? 1 : 0
+	}
+	let near_ids = array(4*len(neighbours), long(0))
+	let near = array(4*len(neighbours), num.zero())
+	for i in 0..len(neighbours) {
+		let x = neighbours[i]
+		near_ids[4*i] = x.id
+		near[4*i+1] = x.position.x
+		near[4*i+2] = x.position.y
+		near[4*i+3] = x.radius
+	}
+	let random = [chance.state(rng), chance.inc(rng)]
+	let point = array(2, num.zero())
+	let ways = array(4, num.zero())
+	let told = engine_mobs.step(make_rules(c).words, _numbers(c), words, goal, tick, own, at, ids, places, marks, near_ids, near, random, point, () => walkable(self_.position, vec.V2 { x: point[0], y: point[1] }), ways)
+	if told==0 { return none }
+	chance.restore(rng, random[0], random[1])
+	state.goal = vec.V2 { x: goal[0], y: goal[1] }
+	state.leg_from = vec.V2 { x: goal[2], y: goal[3] }
+	state.mode = mob_mode_of(int(words[0]))
+	state.target_ = words[1]
+	state.until = words[2]
+	state.last_tick = tick
+	state.initialized = true
+	let out = new_mob_decision()
+	out.mode = state.mode
+	out.target_ = state.mode==MobMode.Hunt||state.mode==MobMode.Flee ? state.target_ : 0
+	out.desired = vec.V2 { x: ways[0], y: ways[1] }
+	out.goal = state.goal
+	out.correction = vec.V2 { x: ways[2], y: ways[3] }
+	out.approach = told&2!=0
+	out.switched = told&4!=0
+	return out
+}
+// deep

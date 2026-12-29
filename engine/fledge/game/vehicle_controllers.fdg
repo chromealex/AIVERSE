@@ -1,0 +1,830 @@
+use game/clones
+use game/fixed
+use game/num
+use game/outside
+use game/vec
+use vehicle as engine_vehicle
+
+fn vehicle_coord_limit() -> num.Num = num.of(100000)
+fn vehicle_max_speed() -> num.Num = num.of(1000)
+
+enum VehicleKind { Wheeled, Tracked, Hover, Flight }
+
+fn ordinal_vehicle_kind(x: VehicleKind) -> int {
+	return match x {
+		Wheeled => 0
+		Tracked => 1
+		Hover => 2
+		Flight => 3
+	}
+}
+
+fn vehicle_kind_of(n: int) -> VehicleKind {
+	if n==1 { return VehicleKind.Tracked }
+	if n==2 { return VehicleKind.Hover }
+	if n==3 { return VehicleKind.Flight }
+	return VehicleKind.Wheeled
+}
+
+struct VehicleInput {
+	throttle: num.Num
+	brake: num.Num
+	steer: num.Num
+	pitch: num.Num
+	roll: num.Num
+	yaw: num.Num
+	handbrake: bool
+	shift_up: bool
+	shift_down: bool
+}
+
+struct VehicleControllerDef {
+	kind: VehicleKind
+	wheeled: VehicleWheeledConfig
+	tracked: VehicleTrackedConfig
+	hover: VehicleHoverConfig
+	flight: VehicleFlightConfig
+}
+
+struct VehicleState {
+	position: vec.V3
+	velocity: vec.V3
+	yaw: num.Num
+	yaw_rate: num.Num
+	pitch: num.Num
+	roll: num.Num
+	steer: num.Num
+	rpm: num.Num
+	airspeed: num.Num
+	sink: num.Num
+	long_accel: num.Num
+	track_left: num.Num
+	track_right: num.Num
+	gear: int
+	shift_until: long
+	slip_mask: long
+	last_tick: long
+	grounded: bool
+	drifting: bool
+	stalled: bool
+	initialized: bool
+}
+
+struct VehicleWheeledConfig {
+	mass: num.Num
+	gravity: num.Num
+	cg_height: num.Num
+	torque: [VehicleCurvePoint]
+	idle_rpm: num.Num
+	redline_rpm: num.Num
+	shift_up_rpm: num.Num
+	shift_down_rpm: num.Num
+	gears: [num.Num]
+	reverse_gear: num.Num
+	final_drive: num.Num
+	efficiency: num.Num
+	shift_ticks: long
+	automatic: bool
+	brake_force: num.Num
+	handbrake_force: num.Num
+	handbrake_grip: num.Num
+	max_steer: num.Num
+	steer_rate: num.Num
+	steer_falloff_speed: num.Num
+	friction: num.Num
+	longitudinal_grip: [VehicleCurvePoint]
+	lateral_grip: [VehicleCurvePoint]
+	drag: num.Num
+	rolling: num.Num
+	drift_enter: num.Num
+	drift_exit: num.Num
+	drift_min_speed: num.Num
+	wheels: [VehicleWheelDef]
+	suspension: VehicleSuspensionConfig
+}
+
+struct VehicleContacts {
+	grounded: bool
+	ground_height: num.Num
+	ground_normal: vec.V3
+	grip: num.Num
+	rolling: num.Num
+	surface: long
+	wheels: [VehicleWheelContact]
+}
+
+struct VehicleStepResult {
+	events: [VehicleEvent]
+	forward_speed: num.Num
+	slip_angle: num.Num
+	slip_mask: long
+	from: vec.V3
+	to: vec.V3
+	telemetry: VehicleTelemetry
+}
+
+struct VehiclePerformance {
+	engine: num.Num
+	grip: num.Num
+	steering: num.Num
+	brakes: num.Num
+	lift: num.Num
+}
+
+struct VehicleBodyMotion {
+	heave: num.Num
+	heave_rate: num.Num
+	pitch: num.Num
+	pitch_rate: num.Num
+	roll: num.Num
+	roll_rate: num.Num
+}
+
+struct VehicleSuspensionConfig {
+	stiffness: num.Num
+	damping: num.Num
+	travel: num.Num
+	bump_stop: num.Num
+	anti_roll: num.Num
+}
+
+struct VehicleTrackedConfig {
+	mass: num.Num
+	gravity: num.Num
+	max_speed: num.Num
+	reverse_speed: num.Num
+	acceleration: num.Num
+	braking: num.Num
+	track_width: num.Num
+	lateral_grip: num.Num
+	drag: num.Num
+	pivot_speed: num.Num
+}
+
+struct VehicleHoverConfig {
+	mass: num.Num
+	gravity: num.Num
+	height: num.Num
+	stiffness: num.Num
+	damping: num.Num
+	thrust: num.Num
+	reverse_thrust: num.Num
+	drag: num.Num
+	lateral_damping: num.Num
+	turn_rate: num.Num
+	yaw_response: num.Num
+}
+
+struct VehicleFlightConfig {
+	mass: num.Num
+	gravity: num.Num
+	thrust: num.Num
+	drag: num.Num
+	stall_speed: num.Num
+	recover_speed: num.Num
+	pitch_rate: num.Num
+	roll_rate: num.Num
+	yaw_rate: num.Num
+	max_pitch: num.Num
+	max_roll: num.Num
+	bank_turn_rate: num.Num
+	level_rate: num.Num
+	stall_authority: num.Num
+	stall_pitch_drop: num.Num
+	sink_recovery: num.Num
+	ground_friction: num.Num
+}
+
+struct VehicleCurvePoint {
+	x: num.Num
+	y: num.Num
+}
+
+struct VehicleWheelDef {
+	offset: vec.V3
+	radius: num.Num
+	driven: bool
+	steered: bool
+	braked: bool
+	handbrake: bool
+}
+
+struct VehicleWheelContact {
+	grounded: bool
+	grip: num.Num
+	rolling: num.Num
+	height: num.Num
+	surface: long
+}
+
+struct VehicleEvent {
+	kind: VehicleEventKind
+	subject: long
+	actor: long
+	value_: long
+}
+
+struct VehicleTelemetry {
+	wheel_count: long
+	wheels: [VehicleWheelTelemetry]
+	speed: num.Num
+	long_accel: num.Num
+	lat_accel: num.Num
+	brake_force: num.Num
+	body: VehicleBodyMotion
+	suspended: bool
+	braking: bool
+	skidding: bool
+	drifting: bool
+}
+
+enum VehicleEventKind { None, GearChanged, DriftStarted, DriftEnded, Airborne, Landed, Stalled, StallRecovered, WheelSpin, ZoneDamaged, ZoneDestroyed, ZoneRepaired, Disabled, Repaired, DamageIgnored, SeatEntered, SeatExited, SeatSwitched, EnterRefused, ExitRefused, SwitchRefused, Ejected, Locked, Unlocked }
+
+fn ordinal_vehicle_event_kind(x: VehicleEventKind) -> int {
+	return match x {
+		None => 0
+		GearChanged => 1
+		DriftStarted => 2
+		DriftEnded => 3
+		Airborne => 4
+		Landed => 5
+		Stalled => 6
+		StallRecovered => 7
+		WheelSpin => 8
+		ZoneDamaged => 9
+		ZoneDestroyed => 10
+		ZoneRepaired => 11
+		Disabled => 12
+		Repaired => 13
+		DamageIgnored => 14
+		SeatEntered => 15
+		SeatExited => 16
+		SeatSwitched => 17
+		EnterRefused => 18
+		ExitRefused => 19
+		SwitchRefused => 20
+		Ejected => 21
+		Locked => 22
+		Unlocked => 23
+	}
+}
+
+fn vehicle_event_kind_of(n: int) -> VehicleEventKind {
+	if n==1 { return VehicleEventKind.GearChanged }
+	if n==2 { return VehicleEventKind.DriftStarted }
+	if n==3 { return VehicleEventKind.DriftEnded }
+	if n==4 { return VehicleEventKind.Airborne }
+	if n==5 { return VehicleEventKind.Landed }
+	if n==6 { return VehicleEventKind.Stalled }
+	if n==7 { return VehicleEventKind.StallRecovered }
+	if n==8 { return VehicleEventKind.WheelSpin }
+	if n==9 { return VehicleEventKind.ZoneDamaged }
+	if n==10 { return VehicleEventKind.ZoneDestroyed }
+	if n==11 { return VehicleEventKind.ZoneRepaired }
+	if n==12 { return VehicleEventKind.Disabled }
+	if n==13 { return VehicleEventKind.Repaired }
+	if n==14 { return VehicleEventKind.DamageIgnored }
+	if n==15 { return VehicleEventKind.SeatEntered }
+	if n==16 { return VehicleEventKind.SeatExited }
+	if n==17 { return VehicleEventKind.SeatSwitched }
+	if n==18 { return VehicleEventKind.EnterRefused }
+	if n==19 { return VehicleEventKind.ExitRefused }
+	if n==20 { return VehicleEventKind.SwitchRefused }
+	if n==21 { return VehicleEventKind.Ejected }
+	if n==22 { return VehicleEventKind.Locked }
+	if n==23 { return VehicleEventKind.Unlocked }
+	return VehicleEventKind.None
+}
+
+struct VehicleWheelTelemetry {
+	load: num.Num
+	compression: num.Num
+	long_force: num.Num
+	lat_force: num.Num
+	slip: num.Num
+	surface: long
+	grounded: bool
+	braking: bool
+	locked: bool
+	slipping: bool
+}
+
+fn new_vehicle_contacts() -> VehicleContacts {
+	return VehicleContacts {
+		grounded: true,
+		ground_height: num.zero(),
+		ground_normal: vec.V3 { x: num.zero(), y: num.of(1), z: num.zero() },
+		grip: num.of(1),
+		rolling: num.of(1),
+		surface: 0,
+		wheels: []
+	}
+}
+
+fn new_vehicle_input() -> VehicleInput {
+	return VehicleInput {
+		throttle: num.zero(),
+		brake: num.zero(),
+		steer: num.zero(),
+		pitch: num.zero(),
+		roll: num.zero(),
+		yaw: num.zero(),
+		handbrake: false,
+		shift_up: false,
+		shift_down: false
+	}
+}
+
+fn new_vehicle_state() -> VehicleState {
+	return VehicleState {
+		position: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		velocity: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		yaw: num.zero(),
+		yaw_rate: num.zero(),
+		pitch: num.zero(),
+		roll: num.zero(),
+		steer: num.zero(),
+		rpm: num.zero(),
+		airspeed: num.zero(),
+		sink: num.zero(),
+		long_accel: num.zero(),
+		track_left: num.zero(),
+		track_right: num.zero(),
+		gear: 1,
+		shift_until: 0,
+		slip_mask: 0,
+		last_tick: 0,
+		grounded: true,
+		drifting: false,
+		stalled: false,
+		initialized: false
+	}
+}
+
+fn new_vehicle_performance() -> VehiclePerformance {
+	return VehiclePerformance {
+		engine: num.of(1),
+		grip: num.of(1),
+		steering: num.of(1),
+		brakes: num.of(1),
+		lift: num.of(1)
+	}
+}
+
+fn clone_vehicle_input(x: VehicleInput) -> VehicleInput = VehicleInput { throttle: x.throttle, brake: x.brake, steer: x.steer, pitch: x.pitch, roll: x.roll, yaw: x.yaw, handbrake: x.handbrake, shift_up: x.shift_up, shift_down: x.shift_down }
+
+fn become_vehicle_input(x, from: VehicleInput) {
+	x.throttle = from.throttle
+	x.brake = from.brake
+	x.steer = from.steer
+	x.pitch = from.pitch
+	x.roll = from.roll
+	x.yaw = from.yaw
+	x.handbrake = from.handbrake
+	x.shift_up = from.shift_up
+	x.shift_down = from.shift_down
+}
+
+fn clone_vehicle_state(x: VehicleState) -> VehicleState = VehicleState { position: x.position, velocity: x.velocity, yaw: x.yaw, yaw_rate: x.yaw_rate, pitch: x.pitch, roll: x.roll, steer: x.steer, rpm: x.rpm, airspeed: x.airspeed, sink: x.sink, long_accel: x.long_accel, track_left: x.track_left, track_right: x.track_right, gear: x.gear, shift_until: x.shift_until, slip_mask: x.slip_mask, last_tick: x.last_tick, grounded: x.grounded, drifting: x.drifting, stalled: x.stalled, initialized: x.initialized }
+
+fn become_vehicle_state(x, from: VehicleState) {
+	x.position = from.position
+	x.velocity = from.velocity
+	x.yaw = from.yaw
+	x.yaw_rate = from.yaw_rate
+	x.pitch = from.pitch
+	x.roll = from.roll
+	x.steer = from.steer
+	x.rpm = from.rpm
+	x.airspeed = from.airspeed
+	x.sink = from.sink
+	x.long_accel = from.long_accel
+	x.track_left = from.track_left
+	x.track_right = from.track_right
+	x.gear = from.gear
+	x.shift_until = from.shift_until
+	x.slip_mask = from.slip_mask
+	x.last_tick = from.last_tick
+	x.grounded = from.grounded
+	x.drifting = from.drifting
+	x.stalled = from.stalled
+	x.initialized = from.initialized
+}
+
+fn vehicle_contacts_with(wheels: [VehicleWheelContact]) -> VehicleContacts {
+	let it = new_vehicle_contacts()
+	it.wheels = wheels
+	return it
+}
+
+fn clone_vehicle_controller_def(x: VehicleControllerDef) -> VehicleControllerDef = VehicleControllerDef { kind: x.kind, wheeled: clone_vehicle_wheeled_config(x.wheeled), tracked: clone_vehicle_tracked_config(x.tracked), hover: clone_vehicle_hover_config(x.hover), flight: clone_vehicle_flight_config(x.flight) }
+
+fn become_vehicle_controller_def(x, from: VehicleControllerDef) {
+	x.kind = from.kind
+	x.wheeled = clone_vehicle_wheeled_config(from.wheeled)
+	x.tracked = clone_vehicle_tracked_config(from.tracked)
+	x.hover = clone_vehicle_hover_config(from.hover)
+	x.flight = clone_vehicle_flight_config(from.flight)
+}
+
+fn clone_vehicle_wheeled_config(x: VehicleWheeledConfig) -> VehicleWheeledConfig = VehicleWheeledConfig { mass: x.mass, gravity: x.gravity, cg_height: x.cg_height, torque: clones.clone_list_vehicle_curve_point(x.torque), idle_rpm: x.idle_rpm, redline_rpm: x.redline_rpm, shift_up_rpm: x.shift_up_rpm, shift_down_rpm: x.shift_down_rpm, gears: x.gears[..], reverse_gear: x.reverse_gear, final_drive: x.final_drive, efficiency: x.efficiency, shift_ticks: x.shift_ticks, automatic: x.automatic, brake_force: x.brake_force, handbrake_force: x.handbrake_force, handbrake_grip: x.handbrake_grip, max_steer: x.max_steer, steer_rate: x.steer_rate, steer_falloff_speed: x.steer_falloff_speed, friction: x.friction, longitudinal_grip: clones.clone_list_vehicle_curve_point(x.longitudinal_grip), lateral_grip: clones.clone_list_vehicle_curve_point(x.lateral_grip), drag: x.drag, rolling: x.rolling, drift_enter: x.drift_enter, drift_exit: x.drift_exit, drift_min_speed: x.drift_min_speed, wheels: clones.clone_list_vehicle_wheel_def(x.wheels), suspension: clone_vehicle_suspension_config(x.suspension) }
+
+fn become_vehicle_wheeled_config(x, from: VehicleWheeledConfig) {
+	x.mass = from.mass
+	x.gravity = from.gravity
+	x.cg_height = from.cg_height
+	x.torque = clones.clone_list_vehicle_curve_point(from.torque)
+	x.idle_rpm = from.idle_rpm
+	x.redline_rpm = from.redline_rpm
+	x.shift_up_rpm = from.shift_up_rpm
+	x.shift_down_rpm = from.shift_down_rpm
+	x.gears = from.gears[..]
+	x.reverse_gear = from.reverse_gear
+	x.final_drive = from.final_drive
+	x.efficiency = from.efficiency
+	x.shift_ticks = from.shift_ticks
+	x.automatic = from.automatic
+	x.brake_force = from.brake_force
+	x.handbrake_force = from.handbrake_force
+	x.handbrake_grip = from.handbrake_grip
+	x.max_steer = from.max_steer
+	x.steer_rate = from.steer_rate
+	x.steer_falloff_speed = from.steer_falloff_speed
+	x.friction = from.friction
+	x.longitudinal_grip = clones.clone_list_vehicle_curve_point(from.longitudinal_grip)
+	x.lateral_grip = clones.clone_list_vehicle_curve_point(from.lateral_grip)
+	x.drag = from.drag
+	x.rolling = from.rolling
+	x.drift_enter = from.drift_enter
+	x.drift_exit = from.drift_exit
+	x.drift_min_speed = from.drift_min_speed
+	x.wheels = clones.clone_list_vehicle_wheel_def(from.wheels)
+	x.suspension = clone_vehicle_suspension_config(from.suspension)
+}
+
+fn clone_vehicle_flight_config(x: VehicleFlightConfig) -> VehicleFlightConfig = VehicleFlightConfig { mass: x.mass, gravity: x.gravity, thrust: x.thrust, drag: x.drag, stall_speed: x.stall_speed, recover_speed: x.recover_speed, pitch_rate: x.pitch_rate, roll_rate: x.roll_rate, yaw_rate: x.yaw_rate, max_pitch: x.max_pitch, max_roll: x.max_roll, bank_turn_rate: x.bank_turn_rate, level_rate: x.level_rate, stall_authority: x.stall_authority, stall_pitch_drop: x.stall_pitch_drop, sink_recovery: x.sink_recovery, ground_friction: x.ground_friction }
+
+fn become_vehicle_flight_config(x, from: VehicleFlightConfig) {
+	x.mass = from.mass
+	x.gravity = from.gravity
+	x.thrust = from.thrust
+	x.drag = from.drag
+	x.stall_speed = from.stall_speed
+	x.recover_speed = from.recover_speed
+	x.pitch_rate = from.pitch_rate
+	x.roll_rate = from.roll_rate
+	x.yaw_rate = from.yaw_rate
+	x.max_pitch = from.max_pitch
+	x.max_roll = from.max_roll
+	x.bank_turn_rate = from.bank_turn_rate
+	x.level_rate = from.level_rate
+	x.stall_authority = from.stall_authority
+	x.stall_pitch_drop = from.stall_pitch_drop
+	x.sink_recovery = from.sink_recovery
+	x.ground_friction = from.ground_friction
+}
+
+fn clone_vehicle_tracked_config(x: VehicleTrackedConfig) -> VehicleTrackedConfig = VehicleTrackedConfig { mass: x.mass, gravity: x.gravity, max_speed: x.max_speed, reverse_speed: x.reverse_speed, acceleration: x.acceleration, braking: x.braking, track_width: x.track_width, lateral_grip: x.lateral_grip, drag: x.drag, pivot_speed: x.pivot_speed }
+
+fn become_vehicle_tracked_config(x, from: VehicleTrackedConfig) {
+	x.mass = from.mass
+	x.gravity = from.gravity
+	x.max_speed = from.max_speed
+	x.reverse_speed = from.reverse_speed
+	x.acceleration = from.acceleration
+	x.braking = from.braking
+	x.track_width = from.track_width
+	x.lateral_grip = from.lateral_grip
+	x.drag = from.drag
+	x.pivot_speed = from.pivot_speed
+}
+
+fn clone_vehicle_hover_config(x: VehicleHoverConfig) -> VehicleHoverConfig = VehicleHoverConfig { mass: x.mass, gravity: x.gravity, height: x.height, stiffness: x.stiffness, damping: x.damping, thrust: x.thrust, reverse_thrust: x.reverse_thrust, drag: x.drag, lateral_damping: x.lateral_damping, turn_rate: x.turn_rate, yaw_response: x.yaw_response }
+
+fn become_vehicle_hover_config(x, from: VehicleHoverConfig) {
+	x.mass = from.mass
+	x.gravity = from.gravity
+	x.height = from.height
+	x.stiffness = from.stiffness
+	x.damping = from.damping
+	x.thrust = from.thrust
+	x.reverse_thrust = from.reverse_thrust
+	x.drag = from.drag
+	x.lateral_damping = from.lateral_damping
+	x.turn_rate = from.turn_rate
+	x.yaw_response = from.yaw_response
+}
+
+fn clone_vehicle_curve_point(x: VehicleCurvePoint) -> VehicleCurvePoint = VehicleCurvePoint { x: x.x, y: x.y }
+
+fn become_vehicle_curve_point(x, from: VehicleCurvePoint) {
+	x.x = from.x
+	x.y = from.y
+}
+
+fn clone_vehicle_suspension_config(x: VehicleSuspensionConfig) -> VehicleSuspensionConfig = VehicleSuspensionConfig { stiffness: x.stiffness, damping: x.damping, travel: x.travel, bump_stop: x.bump_stop, anti_roll: x.anti_roll }
+
+fn become_vehicle_suspension_config(x, from: VehicleSuspensionConfig) {
+	x.stiffness = from.stiffness
+	x.damping = from.damping
+	x.travel = from.travel
+	x.bump_stop = from.bump_stop
+	x.anti_roll = from.anti_roll
+}
+
+fn clone_vehicle_wheel_def(x: VehicleWheelDef) -> VehicleWheelDef = VehicleWheelDef { offset: x.offset, radius: x.radius, driven: x.driven, steered: x.steered, braked: x.braked, handbrake: x.handbrake }
+
+fn become_vehicle_wheel_def(x, from: VehicleWheelDef) {
+	x.offset = from.offset
+	x.radius = from.radius
+	x.driven = from.driven
+	x.steered = from.steered
+	x.braked = from.braked
+	x.handbrake = from.handbrake
+}
+
+fn new_vehicle_wheel_contact() -> VehicleWheelContact {
+	return VehicleWheelContact {
+		grounded: true,
+		grip: num.of(1),
+		rolling: num.of(1),
+		height: num.zero(),
+		surface: 0
+	}
+}
+
+fn new_vehicle_step_result() -> VehicleStepResult {
+	return VehicleStepResult {
+		events: [],
+		forward_speed: num.zero(),
+		slip_angle: num.zero(),
+		slip_mask: 0,
+		from: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		to: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		telemetry: new_vehicle_telemetry()
+	}
+}
+
+fn new_vehicle_telemetry() -> VehicleTelemetry {
+	return VehicleTelemetry {
+		wheel_count: 0,
+		wheels: [new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry(), new_vehicle_wheel_telemetry()],
+		speed: num.zero(),
+		long_accel: num.zero(),
+		lat_accel: num.zero(),
+		brake_force: num.zero(),
+		body: VehicleBodyMotion { heave: num.zero(), heave_rate: num.zero(), pitch: num.zero(), pitch_rate: num.zero(), roll: num.zero(), roll_rate: num.zero() },
+		suspended: false,
+		braking: false,
+		skidding: false,
+		drifting: false
+	}
+}
+
+fn new_vehicle_wheel_telemetry() -> VehicleWheelTelemetry {
+	return VehicleWheelTelemetry {
+		load: num.zero(),
+		compression: num.zero(),
+		long_force: num.zero(),
+		lat_force: num.zero(),
+		slip: num.zero(),
+		surface: 0,
+		grounded: false,
+		braking: false,
+		locked: false,
+		slipping: false
+	}
+}
+
+// Teleport (respawn) keeping gear and initialization: zero motion, idle engine.
+fn respawn_vehicle(d: VehicleControllerDef, s: VehicleState, position: vec.V3, yaw: num.Num) {
+	let keep = clone_vehicle_state(s)
+	become_vehicle_state(s, make_vehicle_state(d, position, yaw))
+	s.last_tick = keep.last_tick
+	s.initialized = keep.initialized
+	s.gear = keep.gear<1 ? 1 : keep.gear
+	if d.kind==VehicleKind.Wheeled {
+		s.gear = 1
+	}
+}
+
+// Initial state at a pose (gear 1, idle rpm, grounded; a suspended body rests at its static sag).
+fn make_vehicle_state(d: VehicleControllerDef, position: vec.V3, yaw: num.Num) -> VehicleState {
+	let s = new_vehicle_state()
+	s.position = position
+	s.yaw = wrap(yaw)
+	s.rpm = d.kind==VehicleKind.Wheeled ? d.wheeled.idle_rpm : num.zero()
+	s.grounded = true
+	if d.kind==VehicleKind.Wheeled {
+		s.sink = vehicle_static_sag(d.wheeled)
+	}
+	return s
+}
+
+// Static compression of every spring on level ground (m): mass * gravity / wheels / stiffness; 0 without suspension.
+fn vehicle_static_sag(c: VehicleWheeledConfig) -> num.Num {
+	return outside.vehicle_vehicle_sag(c.mass, c.gravity, c.suspension.stiffness, len(c.wheels))
+}
+
+fn wrap(t: num.Num) -> num.Num {
+	var r = num.steps(t)%fixed.Q16_ONE
+	if r>fixed.Q16_ONE/2 {
+		r -= fixed.Q16_ONE
+	} else if r<=-fixed.Q16_ONE/2 {
+		r += fixed.Q16_ONE
+	}
+	return num.from_steps(r)
+}
+
+fn vehicle_forward_speed(s: VehicleState) -> num.Num {
+	let f = forward(s.yaw)
+	return s.velocity.x*f.x+s.velocity.z*f.y
+}
+
+fn forward(yaw: num.Num) -> vec.V2 {
+	return vec.V2 { x: num.sine(yaw), y: num.cosine(yaw) }
+}
+
+fn tick_ok(initialized: bool, last: long, tick: long) -> bool {
+	return !initialized||tick>last
+}
+
+fn vehicle_nonneg(v: num.Num, hi: num.Num) -> bool {
+	return v>=num.zero()&&v<=hi
+}
+
+// Car against car after the owner found the overlap: `normal` is unit, pointing from b to a. Exchanges the closing
+// speed along the normal with restitution 0..1, weighted by mass (equal masses: half each way, the grid-map host's
+// rule). Positions stay with the owner (it pushes the bodies apart). Returns the velocity change of a along the
+// normal (m/s, 0 when separating) for crash damage.
+fn vehicle_resolve_pair(a: VehicleState, b: VehicleState, normal: vec.V3, restitution: num.Num, mass_a: num.Num, mass_b: num.Num) -> num.Num {
+	let vrel = vec.dot(a.velocity-b.velocity, normal)
+	if vrel>=num.zero() {
+		return num.zero()
+	}
+	let e = num.of(1)+num.within(restitution, num.zero(), num.of(1))
+	if mass_a==mass_b {
+		let j = num.part(-vrel*e, 2)
+		a.velocity += normal*j
+		b.velocity = b.velocity-normal*j
+		return j
+	}
+	if mass_a<=num.zero()||mass_b<=num.zero() {
+		return num.zero()
+	}
+	let ja = -vrel*e*mass_b/(mass_a+mass_b)
+	let jb = -vrel*e*mass_a/(mass_a+mass_b)
+	a.velocity += normal*ja
+	b.velocity = b.velocity-normal*jb
+	return ja
+}
+
+// Collision response after the owner's sweep: place at `position`, remove the velocity into `normal` (unit, pointing
+// out of the obstacle) with restitution 0..1. Returns the normal impulse per unit mass (m/s) for damage rules.
+fn vehicle_resolve_collision(s: VehicleState, position: vec.V3, normal: vec.V3, restitution: num.Num) -> num.Num {
+	s.position = position
+	let into = vec.dot(s.velocity, normal)
+	if into>=num.zero() {
+		return num.zero()
+	}
+	let change = -into*(num.of(1)+num.within(restitution, num.zero(), num.of(1)))
+	s.velocity += normal*change
+	return change
+}
+
+fn vehicle_body(s: VehicleState) -> VehicleBodyMotion {
+	return VehicleBodyMotion { heave: s.sink, heave_rate: s.airspeed, pitch: s.pitch, pitch_rate: s.track_left, roll: s.roll, roll_rate: s.track_right }
+}
+
+fn enabled(me: VehicleSuspensionConfig) -> bool {
+	return me.stiffness>num.zero()
+}
+
+fn vehicle_bounded(p: vec.V3, m: num.Num) -> bool {
+	return p.x>=-m&&p.x<=m&&p.y>=-m&&p.y<=m&&p.z>=-m&&p.z<=m
+}
+
+fn valid(in_: VehicleInput) -> bool {
+	return outside.vehicle_sound_pedals([in_.throttle, in_.brake, in_.steer, in_.pitch, in_.roll, in_.yaw])
+}
+
+fn _curves(numbers: [num.Num], c: [VehicleCurvePoint]) {
+	for p in c {
+		push(numbers, p.x)
+		push(numbers, p.y)
+	}
+}
+// A vehicle as the rows of engine/fledge/vehicle.fdg: its kind, or -1 for lists that are too long.
+fn _car_rows(d: VehicleControllerDef, numbers: [num.Num], counts: [int]) -> int {
+	if d.kind==VehicleKind.Tracked {
+		let c = d.tracked
+		for v in [c.mass, c.gravity, c.max_speed, c.reverse_speed, c.acceleration, c.braking, c.track_width, c.lateral_grip, c.drag, c.pivot_speed] { push(numbers, v) }
+		return 1
+	}
+	if d.kind==VehicleKind.Hover {
+		let c = d.hover
+		for v in [c.mass, c.gravity, c.height, c.stiffness, c.damping, c.thrust, c.reverse_thrust, c.drag, c.lateral_damping, c.turn_rate, c.yaw_response] { push(numbers, v) }
+		return 2
+	}
+	if d.kind==VehicleKind.Flight {
+		let c = d.flight
+		for v in [c.mass, c.gravity, c.thrust, c.drag, c.stall_speed, c.recover_speed, c.pitch_rate, c.roll_rate, c.yaw_rate, c.max_pitch, c.max_roll, c.bank_turn_rate, c.level_rate, c.stall_authority, c.stall_pitch_drop, c.sink_recovery, c.ground_friction] {
+			push(numbers, v)
+		}
+		return 3
+	}
+	let c = d.wheeled
+	if len(c.gears)>16||len(c.torque)>64||len(c.longitudinal_grip)>64||len(c.lateral_grip)>64||len(c.wheels)>16 { return -1 }
+	let sp = c.suspension
+	for v in [
+		c.mass, c.gravity, c.cg_height, c.idle_rpm, c.redline_rpm, c.shift_up_rpm, c.shift_down_rpm, c.reverse_gear, c.final_drive, c.efficiency, c.brake_force, c.handbrake_force,
+		c.handbrake_grip, c.max_steer, c.steer_rate, c.steer_falloff_speed, c.friction, c.drag, c.rolling, c.drift_enter, c.drift_exit, c.drift_min_speed, sp.stiffness, sp.damping,
+		sp.travel, sp.bump_stop, sp.anti_roll
+	] { push(numbers, v) }
+	for v in c.gears { push(numbers, v) }
+	_curves(numbers, c.torque)
+	_curves(numbers, c.longitudinal_grip)
+	_curves(numbers, c.lateral_grip)
+	for w in c.wheels { for v in [w.offset.x, w.offset.y, w.offset.z, w.radius] { push(numbers, v) } }
+	for v in [len(c.gears), len(c.torque), len(c.longitudinal_grip), len(c.lateral_grip), len(c.wheels), int(min(c.shift_ticks, 100000)), c.automatic ? 1 : 0] { push(counts, v) }
+	for w in c.wheels { push(counts, (w.driven ? 1 : 0)|(w.steered ? 2 : 0)|(w.braked ? 4 : 0)|(w.handbrake ? 8 : 0)) }
+	return 0
+}
+
+// One authoritative step per vehicle per strictly increasing tick. Invalid def/state/input/contacts, dt outside
+// (0,1] or a repeated/backwards tick return nullopt and leave the state untouched.
+fn step_vehicle(d: VehicleControllerDef, s: VehicleState, tick: long, dt: num.Num, in_: VehicleInput, k: VehicleContacts, p: VehiclePerformance) -> VehicleStepResult? {
+	let numbers: [num.Num] = []
+	let counts: [int] = []
+	let kind = _car_rows(d, numbers, counts)
+	if kind<0||len(k.wheels)>16 { return none }
+	let wheels: [num.Num] = []
+	let touch: [int] = []
+	for w in k.wheels {
+		push(wheels, w.grip)
+		push(wheels, w.rolling)
+		push(wheels, w.height)
+		push(touch, w.grounded ? 1 : 0)
+	}
+	let turning = kind==0 ? len(d.wheeled.wheels) : 0
+	let told = array(5+5*turning, num.zero())
+	let marks = array(turning+1, 0)
+	let events: [long] = array(32, 0)
+	let state_ = [
+		s.position.x, s.position.y, s.position.z, s.velocity.x, s.velocity.y, s.velocity.z, s.yaw, s.yaw_rate, s.pitch, s.roll, s.steer, s.rpm, s.airspeed, s.sink, s.long_accel,
+		s.track_left, s.track_right
+	]
+	let words: [long] = [s.gear, s.shift_until, s.slip_mask, s.last_tick, s.grounded ? 1 : 0, s.drifting ? 1 : 0, s.stalled ? 1 : 0, s.initialized ? 1 : 0]
+	let many = engine_vehicle.step(
+		kind, numbers, counts, state_, words, tick, dt, [in_.throttle, in_.brake, in_.steer, in_.pitch, in_.roll, in_.yaw],
+		(in_.handbrake ? 1 : 0)|(in_.shift_up ? 2 : 0)|(in_.shift_down ? 4 : 0), k.grounded, [k.ground_height, k.ground_normal.x, k.ground_normal.y, k.ground_normal.z, k.grip, k.rolling],
+		wheels, touch, [p.engine, p.grip, p.steering, p.brakes, p.lift], told, marks, events
+	)
+	if many<0 { return none }
+	let out = new_vehicle_step_result()
+	out.from = s.position
+	s.position = vec.V3 { x: state_[0], y: state_[1], z: state_[2] }
+	s.velocity = vec.V3 { x: state_[3], y: state_[4], z: state_[5] }
+	s.yaw = state_[6]
+	s.yaw_rate = state_[7]
+	s.pitch = state_[8]
+	s.roll = state_[9]
+	s.steer = state_[10]
+	s.rpm = state_[11]
+	s.airspeed = state_[12]
+	s.sink = state_[13]
+	s.long_accel = state_[14]
+	s.track_left = state_[15]
+	s.track_right = state_[16]
+	s.gear = int(words[0])
+	s.shift_until = words[1]
+	s.slip_mask = words[2]
+	s.last_tick = words[3]
+	s.grounded = words[4]!=0
+	s.drifting = words[5]!=0
+	s.stalled = words[6]!=0
+	s.initialized = words[7]!=0
+	out.to = s.position
+	out.forward_speed = told[0]
+	for i in 0..many { push(out.events, VehicleEvent { kind: vehicle_event_kind_of(int(events[2*i])), subject: 0, actor: 0, value_: events[2*i+1] }) }
+	let tel = out.telemetry
+	tel.speed = told[0]
+	tel.long_accel = told[2]
+	if kind!=0 { return out }
+	out.slip_angle = told[1]
+	out.slip_mask = s.slip_mask
+	tel.wheel_count = turning
+	tel.lat_accel = told[3]
+	tel.brake_force = told[4]
+	tel.body = vehicle_body(s)
+	tel.suspended = d.wheeled.suspension.stiffness>num.zero()
+	tel.braking = told[4]>num.zero()
+	tel.drifting = s.drifting
+	tel.skidding = marks[turning]!=0
+	for i in 0..turning {
+		let n = 5+5*i
+		let m = marks[i]
+		tel.wheels[i] = VehicleWheelTelemetry { load: told[n], compression: told[n+1], long_force: told[n+2], lat_force: told[n+3], slip: told[n+4], surface: len(k.wheels)>0 ? k.wheels[i].surface : k.surface, grounded: (m&1)!=0, braking: (m&2)!=0, locked: (m&4)!=0, slipping: (m&8)!=0 }
+	}
+	return out
+}

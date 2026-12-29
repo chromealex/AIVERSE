@@ -1224,12 +1224,12 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 @export(nemi_fdg_summons_step) fn summons_step(c, defs: [long], places: [real.Fix], s, players: [long], spots: [real.Fix], died, removed: [long], tick: long) -> [long] = summons.step(c, defs, places, s, players, spots, died, removed, tick)
 @export(nemi_fdg_pickups_wrong) fn pickups_wrong(n: [real.Fix], c: [long]) -> str = pickups.rules_wrong(n, c)
 @export(nemi_fdg_pickups_sound) fn pickups_sound(w: [long], n: [real.Fix], h: [u32], many: int, next: long) -> bool = pickups.sound(w, n, h, many, next)
-@export(nemi_fdg_pickups_step) fn pickups_step(n: [real.Fix], c, w: [long], o: [real.Fix], h: [u32], many: int, next: long, drops: [long], places: [real.Fix], takers: [long], spots: [real.Fix], marks: [u8], tick: long) -> [long] = pickups.step(n, c, w, o, h, many, next, drops, places, takers, spots, marks, tick)
+@export(nemi_fdg_pickups_step) fn pickups_step(n: [real.Fix], c, w: [long], o: [real.Fix], h: [u32], many: int, next: long, drops: [long], places: [real.Fix], takers: [long], spots: [real.Fix], marks: [u8], tick: long) -> [long] = pickups.step(n, c, w, o, h, many, next, drops, places, takers, spots, marks, tick, (from, to) => pickups.move_words(w, from, to))
 @export(nemi_fdg_summons_point_wrong_float) fn summons_point_wrong_float(def: [long], place: [real.Float]) -> str = summons.point_wrong(def, 0, place, 0)
 @export(nemi_fdg_summons_step_float) fn summons_step_float(c, defs: [long], places: [real.Float], s, players: [long], spots: [real.Float], died, removed: [long], tick: long) -> [long] = summons.step(c, defs, places, s, players, spots, died, removed, tick)
 @export(nemi_fdg_pickups_wrong_float) fn pickups_wrong_float(n: [real.Float], c: [long]) -> str = pickups.rules_wrong(n, c)
 @export(nemi_fdg_pickups_sound_float) fn pickups_sound_float(w: [long], n: [real.Float], h: [u32], many: int, next: long) -> bool = pickups.sound(w, n, h, many, next)
-@export(nemi_fdg_pickups_step_float) fn pickups_step_float(n: [real.Float], c, w: [long], o: [real.Float], h: [u32], many: int, next: long, drops: [long], places: [real.Float], takers: [long], spots: [real.Float], marks: [u8], tick: long) -> [long] = pickups.step(n, c, w, o, h, many, next, drops, places, takers, spots, marks, tick)
+@export(nemi_fdg_pickups_step_float) fn pickups_step_float(n: [real.Float], c, w: [long], o: [real.Float], h: [u32], many: int, next: long, drops: [long], places: [real.Float], takers: [long], spots: [real.Float], marks: [u8], tick: long) -> [long] = pickups.step(n, c, w, o, h, many, next, drops, places, takers, spots, marks, tick, (from, to) => pickups.move_words(w, from, to))
 
 // Statuses of an actor: status_rules.fdg for engine/mechanics/StatusEffects.h.
 @export(nemi_fdg_statuses_sound) fn statuses_sound(d: [long]) -> bool = status_rules.sound(d, 0)

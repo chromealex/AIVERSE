@@ -1,0 +1,31 @@
+enum BodyField { Mass, Restitution }
+
+fn ordinal_body_field(x: BodyField) -> int {
+	return match x {
+		Mass => 0
+		Restitution => 1
+	}
+}
+
+fn body_field_of(n: int) -> BodyField {
+	if n==1 { return BodyField.Restitution }
+	return BodyField.Mass
+}
+
+enum BodyAction { Exchange, Transfer, Copy, Cancel }
+
+fn ordinal_body_action(x: BodyAction) -> int {
+	return match x {
+		Exchange => 0
+		Transfer => 1
+		Copy => 2
+		Cancel => 3
+	}
+}
+
+fn body_action_of(n: int) -> BodyAction {
+	if n==1 { return BodyAction.Transfer }
+	if n==2 { return BodyAction.Copy }
+	if n==3 { return BodyAction.Cancel }
+	return BodyAction.Exchange
+}

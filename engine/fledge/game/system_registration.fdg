@@ -1,0 +1,12 @@
+use game/num
+use game/vec
+
+struct SystemRegistration {
+}
+
+struct HostCharacter {
+	slot: int
+	health: int
+	pos: vec.V3
+	yaw: num.Num
+}

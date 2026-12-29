@@ -8,6 +8,9 @@ get_filename_component(NEMI_FLEDGE_ROOT ${CMAKE_CURRENT_LIST_DIR}/../.. ABSOLUTE
 file(GLOB NEMI_FLEDGE_C CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/engine/fledge/generated/nemi_fdg*.c)   # one for each area, and the runtime
 # What `fledge build --release` gives to the C compiler: numbers must not depend on it.
 set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -fno-trapping-math -ffp-contract=off -fno-strict-aliasing -w)
+if(NEMI_NUMERIC_MODE STREQUAL "float")
+    list(APPEND NEMI_FLEDGE_FLAGS -DNEMI_NUMERIC_FLOAT=1)   # the numbers of nemi_game_fdg
+endif()
 
 enable_language(C)   # engine/meta and other parts also build in projects of C++ alone
 find_package(Threads REQUIRED)
@@ -15,6 +18,7 @@ find_package(Threads REQUIRED)
 # `engine/<folder>/fledge` for the others (docs/architecture-layers.md#tiers-inside-the-engine).
 file(GLOB _parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/engine/fledge/*.cpp ${NEMI_FLEDGE_ROOT}/engine/*/fledge/*.cpp)
 list(REMOVE_ITEM _parts ${NEMI_FLEDGE_ROOT}/engine/gfx/fledge/VulkanDevice.cpp)   # of nemi_gfx_vulkan
+list(REMOVE_ITEM _parts ${NEMI_FLEDGE_ROOT}/engine/game/fledge/MatchCrossing.cpp ${NEMI_FLEDGE_ROOT}/engine/game/fledge/MatchSession.cpp)   # of nemi_game
 add_library(nemi_fledge STATIC EXCLUDE_FROM_ALL ${_parts})   # built for what links it
 target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
 # Walls of caves are bodies of the physics; its headers are enough.

@@ -54,6 +54,25 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Diplomacy of campaigns: requests, treaties, lords and their vassals, payments, saves and what players see | `campaign_treaties.fdg`, `json_out.fdg` | C++ of `engine/game/StrategicDiplomacy.h`, `StrategicTreatyEconomy.h` |
 | Routes of a map: their data, lines that units walk, flights, a screen | `routes_data.fdg` | C++ of `engine/game/RoutesData.cpp` |
 | Rules of a game: resources, types, weapons, effects, techs, modes, raids, fields and all other blocks | `rules_data.fdg`, `rules_doc.fdg`, `rules_names.fdg`, `rules_game.fdg`, `rules_effects.fdg`, `rules_originals.fdg`, `rules_modes.fdg`, `rules_mech.fdg`, `rules_raid.fdg`, `rules_fields.fdg`, `rules_packets.fdg`, `rules_read.fdg` | C++ of `engine/game`: `GameData.cpp`, `EffectsData.cpp`, `OriginalsData.cpp`, `FidelityData.cpp`, `ModesData.cpp`, `MechData.cpp`, `MechData4.cpp`, `RaidData.cpp`, `GridFieldData.cpp` |
+| What happens in a match on a grid: economy, building, orders, movement, targets, weapons, shots, effects, abilities, dungeons, raids, traffic, progress, modes, triggers, the computer player | `game/*.fdg` (228 modules), a library of its own: `nemi_game_fdg.fdg` | C++ of the systems, commands and `ComputerPlayer*.cpp` of `engine/game` |
+
+## The systems of a match
+
+`engine/fledge/nemi_game_fdg.fdg` with `engine/fledge/game/` is a library of its own (`engine/game/fledge/generated`). It is made in both number modes into one
+C file; `NEMI_NUMERIC_FLOAT` chooses.
+
+- **The match is lent.** `engine/game/fledge/MatchSession.cpp` hands the whole match to Fledge (`MatchCrossing.cpp` writes every pool and resource as words) and
+  takes back only the sections that changed. While systems registered by `sim.addFledgeSystem` follow each other the match stays in Fledge. Whoever asks the
+  simulation for its world, events, players or random numbers takes it back first (`Simulation::settle`), so C++ never sees an old state.
+- **A system** is a case of `run` in `nemi_game_fdg.fdg`, an item of `MatchSystem` and a line `run("name", MatchSystem::Name)` in `GameCore::setup`. Order is part
+  of the rules.
+- **A call from C++** (`dealDamage`, `castAbility`, ...) is a case of `calls.fdg`, an item of `MatchCall` and `callMatch(sim, MatchCall::Name, args)`.
+- **A new component or field** goes into the struct of its module in `engine/fledge/game/` and into both directions of `MatchCrossing.cpp`, in the same place.
+- **Scripts and native modules** still work on the world of C++: Fledge asks `Session::host`, the match goes back, they act, the match goes over again.
+- Changes of rules of a match belong in the Fledge module only. What is left in `engine/game/*.cpp` reads rules, sets a match up, saves it and answers views.
+
+Slow places, to be tuned after the move: handing a match over and back 3 to 5 ms in a tick, a hook of a script about 10 ms, every call of C++ from a script
+is a round trip of its own. All of it goes away when setup, saves and the world itself are in Fledge.
 
 ## Measurements and differences
 

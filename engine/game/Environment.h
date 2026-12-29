@@ -34,7 +34,6 @@ struct EnvSpline {
     Real velocity = Real::fromInt(100), emitPeriod = Real::fromInt(10), firstEmission = Real::fromInt(-1);
     bool enabled = true;
     void build(const std::vector<Vec3>& pts, bool loop, int smooth = 10);
-    Vec3 at(Real d) const;      // by distance from the start, clamped to [0, length]
 };
 
 enum class EnvZoneKind : uint8_t { Water = 0, Road = 1, Other = 3 };
@@ -128,16 +127,12 @@ inline bool envHasFog(const EnvDef& d) { return !d.fog.memory || d.fog.startTime
 
 // setup after setupMap (map entities exist)
 void setupEnvironment(Simulation& sim, GameCore& m, const Json& rules, const Json& map);
-void tickEnvironment(Simulation& sim, GameCore& m);       // the "environment" system (before death)
-void tickEnvironmentFog(Simulation& sim, GameCore& m);    // after vision: fog without explored memory, start reveal
 void hashEnvironment(Simulation& sim, Hasher& h);
 void ioEnvironment(Simulation& sim, Archive& a);
 EnvState* envState(Simulation& sim);
 
 void envSpeed(Simulation& sim, const GameCore& m, Entity e, Real& add, Real& mul);   // wind, puddles, zones, blizzard, trample (GameCore::stat)
 Real envWindMultiplier(Simulation& sim, Vec3 dir);                  // distance per second the wind adds along `dir`
-bool envKilledByWeather(Simulation& sim, Entity e);                   // this tick (death hooks: such units leave nothing)
 // casts a player ability at a point for `player` (0: neutral) without its cost; `areas` collects the areas it starts
-void envCast(Simulation& sim, GameCore& m, uint8_t player, int skill, Vec3 point, Entity target = kNullEntity, std::vector<Entity>* areas = nullptr);
 
 } // namespace nemi::game

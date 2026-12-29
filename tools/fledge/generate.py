@@ -30,6 +30,7 @@ import units
 ROOT = Path(__file__).resolve().parents[2]
 LIBRARIES = {
     "nemi_fdg": ROOT / "engine/fledge",
+    "nemi_game_fdg": ROOT / "engine/fledge",
     "nemi_editor_fdg": ROOT / "apps/editor/fledge",
     "nemi_build_fdg": ROOT / "tools/nemibuild/fledge",
     "nemi_gfx_fdg": ROOT / "engine/gfx/fledge",
@@ -49,6 +50,10 @@ LIBRARIES = {
     "nemi_wreck_fdg": ROOT / "examples/destruction/fledge",
     "nemi_shader_tool_fdg": ROOT / "tools/webgpu/fledge",
 }
+# A library that uses the modules of another one lies in the folder of that one; its C goes to the folder of its C++ side.
+OWNERS = {**LIBRARIES, "nemi_game_fdg": ROOT / "engine/game/fledge"}
+# Libraries with the numbers of the simulation as a type of their own: fixed point, or doubles with this feature and macro of C.
+BY_NUMBERS = {"nemi_game_fdg": ("float", "NEMI_NUMERIC_FLOAT")}
 # Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.
 # Direct3D and the codecs of Windows are only in programs for 64-bit Windows, Metal on 64-bit Apple devices.
 ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_codecs_fdg", "nemi_build_fdg", "nemi_metal_fdg", "nemi_apple_fdg", "nemi_shader_tool_fdg"}
@@ -210,6 +215,30 @@ def portable(wide, narrow, made_by):
     return "\n".join(out) + "\n"
 
 
+def by_numbers(fixed, floating, macro):
+    """One file of C for both kinds of numbers: whole functions stay twice where they differ, and an `#if` of portable() is never cut."""
+    def parts(code):
+        out, depth = [[]], 0
+        for line in code.splitlines():
+            if depth == 0 and line.startswith("static ") and line.endswith("{"):
+                out.append([])
+            out[-1].append(line)
+            if directive := re.match(r"\s*#\s*(if|endif)", line):
+                depth += 1 if directive[1] == "if" else -1
+        # the temporaries of a function are counted through the whole library
+        return [re.sub(r"\bt\d+\b", lambda m, names=names: names.setdefault(m[0], f"t{len(names)}"), text, count=0)
+                if text.startswith("static ") else text for text in map("\n".join, out) for names in [{}]]
+
+    a, b = parts(fixed), parts(floating)
+    out = []
+    for kind, i, j, k, m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if kind == "equal":
+            out += a[i:j]
+            continue
+        out += [f"#if !{macro}", *a[i:j], "#else", *b[k:m], "#endif"]
+    return "\n".join(out) + "\n"
+
+
 def with_calls_in_callbacks(code):
     """The library lets go what the call before the last one gave when the host calls it again, but only outside of calls. In a callback of
     Objective-C, such as a method of a plugin that sends an event, the arena is that of the callback, and what the compiler's runtime then ends is not
@@ -226,6 +255,20 @@ def wide_only(code, made_by):
 
 
 def make(name, compiler, folder, made_by=""):
+    if name in BY_NUMBERS:
+        feature, macro = BY_NUMBERS[name]
+        folders = [folder / "fixed", folder / feature]
+        for one in folders:
+            one.mkdir()
+        with ThreadPoolExecutor(2) as both:
+            fixed, floating = both.map(lambda one: make_one(name, compiler, one, made_by, ["--feature", feature] if one.name == feature else []), folders)
+        if fixed[f"{name}.h"] != floating[f"{name}.h"]:
+            sys.exit(f"the exports of {name} depend on the kind of numbers")
+        return {**fixed, f"{name}.c": by_numbers(fixed[f"{name}.c"], floating[f"{name}.c"], macro)}
+    return make_one(name, compiler, folder, made_by, [])
+
+
+def make_one(name, compiler, folder, made_by, features):
     source = LIBRARIES[name]
     made_by = made_by or f"tools/fledge/generate.py from {source.relative_to(ROOT).as_posix()}"
     if (source / "fledge.lock").is_file():
@@ -236,10 +279,10 @@ def make(name, compiler, folder, made_by=""):
     small = folder / "32"
     small.mkdir()
     target = ["--target", "aarch64-apple-ios"] if name in FOR_APPLE else []
-    builds = [lambda: fledge(source, compiler, "build", "--release", *target, "--lib", "static", f"{name}.fdg", "-o", folder / f"lib{name}.a",
+    builds = [lambda: fledge(source, compiler, "build", "--release", *target, *features, "--lib", "static", f"{name}.fdg", "-o", folder / f"lib{name}.a",
                              "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")]
     if name not in ONLY_64_BITS:
-        builds.append(lambda: fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
+        builds.append(lambda: fledge(source, compiler, "build", "--target", "wasm32-browser", *features, "--lib", "static", f"{name}.fdg",
                                      "-o", small / f"lib{name}.a", "--emit-c", small / f"{name}.c", WASI_SDK_PATH=tools))
     with ThreadPoolExecutor(2) as both:
         list(both.map(lambda build: build(), builds))
@@ -298,7 +341,7 @@ def same_types():
     """C++ of the editor includes the headers of several libraries, so a type may not have the same name in two. That of a game
     keeps the types of its library in a namespace."""
     names = [set(re.findall(r"^typedef struct (\w+) ", (folder / f"generated/{name}.h").read_text(encoding="utf-8"), re.M))
-             for name, folder in LIBRARIES.items() if name != "nemi_bunker_wars_fdg"]
+             for name, folder in OWNERS.items() if name != "nemi_bunker_wars_fdg"]
     for one, other in itertools.combinations(names, 2):
         if both := (one & other) - {"vec2", "vec3", "vec4", "fl_memory"}:
             sys.exit(f"two libraries export a type with this name: {', '.join(sorted(both))}; rename one")
@@ -318,7 +361,7 @@ def main():
         sys.exit("no Fledge compiler: put `fledge` on PATH or set FLEDGE (https://github.com/chromealex/fledge)")
     this = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout.strip()
     for library in options.library or LIBRARIES:
-        version = LIBRARIES[library] / "generated/VERSION"
+        version = OWNERS[library] / "generated/VERSION"
         if not options.other and version.is_file() and (last := version.read_text(encoding="utf-8").strip()) != this:
             sys.exit(f"{version.relative_to(ROOT).as_posix()} says {last}, this compiler is {this}: build that one, or add --raise")
 
@@ -330,7 +373,7 @@ def main():
     with ThreadPoolExecutor(4) as several:
         results = several.map(made, libraries)
     for library, files in zip(libraries, results):
-        out = LIBRARIES[library] / "generated"
+        out = OWNERS[library] / "generated"
         old = {name: (out / name).read_text(encoding="utf-8") if (out / name).is_file() else "" for name in files}
         if options.check:
             stale = [name for name in files if old[name] != files[name]] + [f.name for f in out.iterdir() if f.name not in files]

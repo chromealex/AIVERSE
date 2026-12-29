@@ -1,0 +1,72 @@
+struct Tileset {
+	name: str
+	atlas: str
+	tile_w: int
+	tile_h: int
+	columns: int
+	nearest: bool
+	terrains: [TileTerrain]
+	table: [int]
+}
+
+struct TileTerrain {
+	id: str
+	name: str
+	ch: int
+	cell: int
+	level: int
+	field_resource: str
+	field_density: int
+	color: [u8]
+	tiles: [TileVariant]
+	auto_kind: AutoTile
+	auto_tiles: [int]
+	same: [int]
+	under: int
+	depleted: int
+}
+
+struct TileVariant {
+	tile: int
+	weight: int
+}
+
+enum AutoTile { None, Mask16, Corner16, Blob47 }
+
+fn ordinal_auto_tile(x: AutoTile) -> int {
+	return match x {
+		None => 0
+		Mask16 => 1
+		Corner16 => 2
+		Blob47 => 3
+	}
+}
+
+fn auto_tile_of(n: int) -> AutoTile {
+	if n==1 { return AutoTile.Mask16 }
+	if n==2 { return AutoTile.Corner16 }
+	if n==3 { return AutoTile.Blob47 }
+	return AutoTile.None
+}
+
+fn cells_of(w: int, h: int) -> int {
+	return w>0&&h>0 ? w*h : 0
+}
+
+fn find_char(me: Tileset, c: int) -> int {
+	for i in 0..len(me.terrains) {
+		if me.terrains[i].ch==c {
+			return i
+		}
+	}
+	return -1
+}
+
+fn tileset_find(me: Tileset, id: str) -> int {
+	for i in 0..len(me.terrains) {
+		if me.terrains[i].id==id {
+			return i
+		}
+	}
+	return -1
+}

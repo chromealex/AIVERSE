@@ -1,0 +1,87 @@
+use game/num
+
+struct CarAxles {
+	rear: num.Num
+	base: num.Num
+	lock_: num.Num
+	eases: num.Num
+}
+
+struct RouteTail {
+	road: int
+	way: int
+	lane: int
+	next: int
+}
+
+struct RouteWish {
+	to: int
+	by_wide: bool
+	loop: [int]
+	radius: num.Num
+}
+
+struct StreetRows {
+	roads: [int]
+	junctions: [int]
+	links: [int]
+	ends: [int]
+	rings: [int]
+	points: [num.Num]
+	at: [num.Num]
+	shape: [num.Num]
+}
+
+fn new_car_axles() -> CarAxles {
+	return CarAxles {
+		rear: num.zero(),
+		base: num.zero(),
+		lock_: num.zero(),
+		eases: num.zero()
+	}
+}
+
+fn new_route_wish() -> RouteWish {
+	return RouteWish {
+		to: -1,
+		by_wide: false,
+		loop: [],
+		radius: num.zero()
+	}
+}
+
+fn new_route_tail() -> RouteTail {
+	return RouteTail {
+		road: -1,
+		way: 1,
+		lane: 0,
+		next: 0
+	}
+}
+
+fn route_tail_with(road: int, way: int, lane: int) -> RouteTail {
+	let it = new_route_tail()
+	it.road = road
+	it.way = way
+	it.lane = lane
+	return it
+}
+
+fn new_street_rows() -> StreetRows {
+	return StreetRows {
+		roads: [],
+		junctions: [],
+		links: [],
+		ends: [],
+		rings: [],
+		points: [],
+		at: [],
+		shape: []
+	}
+}
+
+struct RoadDoor {
+	along: num.Num
+	road: int
+	way: int
+}

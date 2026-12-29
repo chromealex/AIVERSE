@@ -1,0 +1,340 @@
+use game/chance
+use game/clones
+use game/components
+use game/dungeon
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/match_rules
+use match_rules as engine_match
+use game/mech_units
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/raid_queries
+use game/sides
+use game/simulation
+use game/vec
+
+struct Match {
+	rules: match_rules.MatchRules
+	sides: [match_rules.MatchSide]
+	tickets: [num.Num]
+	score: [num.Num]
+}
+
+struct LaneSpawner {
+	from: pools.Entity
+	type_: int
+	count_: int
+	owner: int
+}
+
+fn new_match() -> Match {
+	return Match {
+		rules: match_rules.new_match_rules(),
+		sides: [],
+		tickets: [],
+		score: []
+	}
+}
+
+// Lane waves: every structure with a wave spawner releases its squad on the shared clock.
+fn send_lane_waves(g: game.Game, clock: long, spawned: [pools.Entity]) {
+	let gs = game_core.state(g)
+	if clock<0||gs.next_wave_tick==0||g.tick<gs.next_wave_tick {
+		return
+	}
+	let spawners = lane_spawners(g)
+	for s in spawners {
+		for n in 0..s.count_ {
+			let at = game_core.free_spot_near(g, s.from, game_core.rules(g).types[s.type_].path_layer, [])
+			let e = game_core.spawn_(g, s.type_, s.owner, at, false)
+			push(spawned, e)
+			events.emit(g, simulation.sim_event_with(components.EV_TRAIN_DONE, s.owner, e, s.from, s.type_, at))
+		}
+	}
+	gs.next_wave_tick = g.tick+clock
+	events.emit(g, simulation.sim_event_with(components.EV_WAVE, 0, pools.nobody(), pools.nobody(), len(spawners), vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+}
+
+// Sends the map's waves of this tick. `routed`: those that walk waypoints first, with their waves.
+fn send_map_waves(g: game.Game, spawned: [pools.Entity], routed: [pairs.Pair[pools.Entity, int]]) {
+	let gs = game_core.state(g)
+	let waves: [match_rules.MatchWave] = []
+	let growth: [num.Num] = []
+	let groups: [match_rules.WaveGroup] = []
+	for i in 0..len(gs.waves) {
+		let wave = game_state.map_wave(g, gs, i)
+		let first = len(groups)
+		for row in wave.spawn_ {
+			push(groups, match_rules.WaveGroup { kind: row.a, count_: row.b })
+		}
+		push(waves, match_rules.MatchWave { tick: wave.tick, every: wave.every, repeats: wave.repeats, done: wave.done, first: first, last: len(groups) })
+		push(growth, wave.growth)
+	}
+	for step in outside.match_rules_due_waves(waves, growth, groups, g.tick) {
+		let i = step.wave
+		if step.kind<0 {
+			let wave = game_state.map_wave(g, gs, i)
+			events.emit(g, simulation.sim_event_with(components.EV_WAVE, wave.player, pools.nobody(), pools.nobody(), wave.done, wave.at))
+			pools.get(g.map_wave, gs.waves[i]).definition.done = int(step.count_)
+			continue
+		}
+		let wave = game_state.clone_wave_def(game_state.map_wave(g, gs, i))
+		// a copy: spawning may move the components
+		for n in 0..step.count_ {
+			let x = outside.match_rules_wave_offset(chance.unit(g.chance), wave.spread)
+			let z = outside.match_rules_wave_offset(chance.unit(g.chance), wave.spread)
+			let e = spawn_on_cell(g, step.kind, wave.player, vec.V3 { x: wave.at.x+x, y: wave.at.y, z: wave.at.z+z }, 6)
+			if !(e.index!=4294967295) {
+				continue
+			}
+			push(spawned, e)
+			if len(wave.route)>0 {
+				push(routed, pairs.Pair { a: e, b: i })
+			}
+		}
+	}
+}
+
+fn read_match(g: game.Game) -> Match {
+	let gs = game_core.state(g)
+	let m = new_match()
+	m.rules = match_rules.MatchRules { limit: victory_limit(g), mode: game_data.ordinal_victory_mode(gs.victory.mode), key_loses: gs.victory.key_loses ? 1 : 0, any_key: any_key_type(game_core.rules(g)) ? 1 : 0, has_territory: game_core.rules(g).territory.enabled ? 1 : 0, by_team: game_core.modes2(g).conquest_team ? 1 : 0, wave_team: len(gs.wave_players)==0 ? 0 : game_core.team_of(g, gs.wave_players[0]) }
+	for seat in 0..len(pairs.the(g.player_roster).by_slot) {
+		let p = pools.get(g.player_info, pairs.the(g.player_roster).by_slot[seat])
+		let side = match_rules.MatchSide { land: dungeon.territory_of(g, p.slot), slot: p.slot, team: p.team, alive: p.alive ? 1 : 0, waves: sends_waves(gs, p.slot) ? 1 : 0, has_tickets: p.team<len(gs.tickets) ? 1 : 0, owns: 0 }
+		if side.alive!=0&&side.waves==0 {
+			side.owns = owned_kinds(g, p.slot)
+		}
+		push(m.sides, match_rules.clone_match_side(side))
+		push(m.tickets, side.has_tickets!=0 ? gs.tickets[p.team] : num.zero())
+		push(m.score, p.team<len(gs.score) ? gs.score[p.team] : num.zero())
+	}
+	return m
+}
+
+fn spawn_on_cell(g: game.Game, type_: int, owner: int, at: vec.V3, radius: int) -> pools.Entity {
+	let grid = game_core.state(g).grid
+	let cx: [int] = [0]
+	let cy: [int] = [0]
+	map_grid.cell_xy(grid, at, cx, cy)
+	if !map_grid.nearest_passable(grid, cx, cy, game_core.rules(g).types[type_].path_layer, radius) {
+		return pools.nobody()
+	}
+	return game_core.spawn_(g, type_, owner, map_grid.cell_center(grid, cx[0], cy[0]), false)
+}
+
+// The nearest hostile key structure, else any structure, else any unit that counts for victory.
+fn wave_objective(g: game.Game, player: int, from: vec.V3) -> vec.V3? {
+	let rules = game_core.rules(g)
+	let best: [vec.V3?] = [none]
+	let nearest: [num.Num] = [num.zero()]
+	let best_rank: [int] = [9]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		if !game_core.hostile(g, player, g.owner.data[o].player)||g.owner.data[o].player==game_data.HOSTILE_NEUTRAL||g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let type_ = rules.types[g.unit.data[i].type_]
+		if !type_.counts_for_victory {
+			continue
+		}
+		let rank = type_.key ? 0 : (type_.structure ? 1 : 2)
+		let d = helpers.dist2_d(g.transform.data[t].pos, from)
+		if best[0]==none||rank<best_rank[0]||rank==best_rank[0]&&d<nearest[0] {
+			best[0] = g.transform.data[t].pos
+			nearest[0] = d
+			best_rank[0] = rank
+		}
+	}
+	return best[0]
+}
+
+// Every structure with a wave spawner (built, powered, its owner in the match) in ECS order.
+fn lane_spawners(g: game.Game) -> [LaneSpawner] {
+	let rules = game_core.rules(g)
+	let out: [LaneSpawner] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = rules.types[g.unit.data[i].type_]
+		if t.wave_unit==game_data.NO_TYPE||(g.unit.data[i].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_DISABLED))!=0||g.owner.data[o].player==0 {
+			continue
+		}
+		let p = outside.simulation_player(g, g.owner.data[o].player)
+		if p!=none&&!pairs.the(p).alive {
+			continue
+		}
+		push(out, LaneSpawner { from: e, type_: t.wave_unit, count_: t.wave_count, owner: g.owner.data[o].player })
+	}
+	return out
+}
+
+fn lane_wave_ticks(g: game.Game) -> long {
+	let clock = game_core.rules(g).wave_clock
+	return clock>num.zero() ? num.cut(num.times(clock, outside.simulation_tick_rate(g))) : long(-1)
+}
+
+fn victory_limit(g: game.Game) -> long {
+	return num.cut(num.times(game_core.state(g).victory.survive_seconds, outside.simulation_tick_rate(g)))
+}
+
+fn any_key_type(rules: game_data.Rules) -> bool {
+	return any(rules.types, t => t.key)
+}
+
+fn owned_kinds(g: game.Game, slot: int) -> int {
+	let rules = game_core.rules(g)
+	let kinds: [int] = [0]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player!=slot||g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let t = rules.types[g.unit.data[i].type_]
+		if !t.counts_for_victory {
+			continue
+		}
+		kinds[0] |= match_rules.ANY
+		if t.structure {
+			kinds[0] |= match_rules.STRUCTURE
+		}
+		if t.structure&&(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)==0 {
+			kinds[0] |= match_rules.BUILT
+		}
+		if !t.structure {
+			kinds[0] |= match_rules.UNITS
+		}
+		if t.key {
+			kinds[0] |= match_rules.KEY
+		}
+		if t.deploys_to!=game_data.NO_TYPE {
+			kinds[0] |= match_rules.DEPLOYER
+		}
+	}
+	return kinds[0]
+}
+
+fn sends_waves(state: game_state.GameState, slot: int) -> bool {
+	return !(pairs.place(state.wave_players, slot)==len(state.wave_players))
+}
+
+fn sell_structure(g: game.Game, player: int, e: pools.Entity) {
+	let unit = pools.row(g.unit, e)
+	let rules = game_core.rules(g)
+	let type_ = rules.types[g.unit.data[unit].type_]
+	if !type_.structure||!type_.sellable {
+		return
+	}
+	game_core.refund(g, player, type_.cost, outside.match_rules_sell_share(rules.sell_refund, g.unit.data[unit].hp, type_.max_hp))
+	let at = pools.row(g.transform, e)
+	events.emit(g, simulation.sim_event_with(components.EV_SOLD, player, e, pools.nobody(), g.unit.data[unit].type_, at>=0 ? g.transform.data[at].pos : vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+	g.unit.data[unit].hp = num.zero()
+	g.unit.data[unit].flags = g.unit.data[unit].flags|components.UNIT_SILENT
+}
+
+fn sys_wave_rules(g: game.Game) {
+	let gs = game_core.state(g)
+	let clock = lane_wave_ticks(g)
+	if len(gs.waves)==0&&clock<0 {
+		return
+	}
+	let spawned: [pools.Entity] = []
+	let routed: [pairs.Pair[pools.Entity, int]] = []
+	if len(gs.waves)>0 {
+		send_map_waves(g, spawned, routed)
+	}
+	send_lane_waves(g, clock, spawned)
+	// everything that a wave brought attack-moves; hordes share flow fields (movement.flowField.waves)
+	let flow = game_core.rules(g).movement.flow.waves
+	for e in spawned {
+		if !pools.has(g.orders, e) {
+			continue
+		}
+		let goal = wave_objective(g, g.owner.data[pools.row(g.owner, e)].player, g.transform.data[pools.row(g.transform, e)].pos)
+		if goal==none {
+			continue
+		}
+		let order = components.new_order()
+		order.type_ = components.OrderType.AttackMove
+		order.point = vec.V3 { x: pairs.the(goal).x, y: num.zero(), z: pairs.the(goal).z }
+		order.param = flow ? min(len(spawned), 400) : 4
+		// the area of the goal is for the whole wave
+		order.flow = flow
+		game_core.issue(g, e, order, false)
+	}
+	for row in routed {
+		if pools.alive(g.living, row.a) {
+			mech_units.mech_wave_route(g, row.a, game_state.map_wave(g, gs, row.b).route)
+		}
+	}
+}
+
+fn sys_victory_rules(g: game.Game) {
+	let gs = game_core.state(g)
+	if gs.winner_team>=0||raid_queries.raid_active(g) {
+		return
+	}
+	// extraction raids decide the match themselves (Raid.cpp)
+	let m = read_match(g)
+	for slot in outside.match_rules_lost_sides(m.rules, m.sides, m.tickets) {
+		let p = outside.simulation_player(g, slot)
+		if !game_core.defeat_allowed(g, pairs.the(p).slot) {
+			continue
+		}
+		// game code may keep a side in the match (DefeatGuard)
+		pairs.the(p).alive = false
+		events.emit(g, simulation.sim_event_with(components.EV_PLAYER_DEFEATED, pairs.the(p).slot, pools.nobody(), pools.nobody(), 0, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+		for side in m.sides {
+			if side.slot==slot {
+				side.alive = 0
+			}
+		}
+	}
+	let team = outside.match_rules_won_by(m.rules, m.sides, m.score, g.tick, gs.victory.share, gs.territory_total)
+	if team>=0 {
+		gs.winner_team = team
+	}
+}
+
+fn auto_build(g: game.Game, player: int, wanted: long) {
+	let rules = game_core.rules(g)
+	let pool = map(rules.auto_build_pool, x => int(x))
+	let open = map(pool, x => game_core.can_train(g, player, x) ? 1 : 0)
+	let type_ = engine_match.pick(pool, open, wanted<0||wanted>=len(rules.types) ? -1 : int(wanted), len(rules.types), n => int(chance.below(g.chance, n)))
+	if type_<0||!game_core.can_train(g, player, type_) { return }
+	let at: [vec.V3] = [vec.new_v3()]
+	if !game_core.find_auto_spot(g, player, type_, at) {
+		events.emit(g, simulation.sim_event_with(components.EV_NOT_ENOUGH, player, pools.nobody(), pools.nobody(), 254, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+		return
+	}
+	let built = player<sides.sides_of(g, g.side_auto_built) ? player : -1
+	let cost = clones.clone_list_amount(len(rules.auto_build_cost)==0 ? rules.types[type_].cost : rules.auto_build_cost)
+	for part in cost {
+		part.value_ = outside.match_rules_grown_cost(part.value_, rules.auto_build_growth, built>=0 ? sides.of(g, g.side_auto_built, built).count_ : 0)
+	}
+	if !game_core.pay(g, player, cost, num.zero(), true) {
+		return
+	}
+	if built>=0 {
+		sides.of(g, g.side_auto_built, built).count_ += 1
+	}
+	game_core.place_structure(g, player, type_, at[0], pools.nobody(), false)
+}

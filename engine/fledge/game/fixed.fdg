@@ -1,0 +1,4 @@
+const FRAC_BITS: int = 16
+const Q16_FRAC_BITS: int = FRAC_BITS
+const ONE: long = 1<<FRAC_BITS
+const Q16_ONE: long = ONE
