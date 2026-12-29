@@ -3,29 +3,17 @@
 #include "engine/render/LumaWeaveHybridAoGeometryRing.h"
 #include "engine/compute/fledge/DeviceDoor.h"
 #include "engine/fledge/Call.h"
+#include "AoScene.h"
 #include <algorithm>
 #include <cstring>
 
 namespace nemi::render::hybrid {
 using namespace fledge::detail;
+using namespace given;
 
 namespace {
-int64_t most(uint64_t n) { return int64_t(std::min<uint64_t>(n, INT64_MAX)); }
-int32_t id(gfx::ComputeHandle h) { return int32_t(h.id); }
-
 template<class T> Items numbers(const T& uniforms) { return items(std::span(reinterpret_cast<const float*>(&uniforms), sizeof uniforms / 4)); }
 template<class T> Items words(const T& uniforms) { return items(std::span(reinterpret_cast<const uint32_t*>(&uniforms), sizeof uniforms / 4)); }
-
-AoTraceScene traced(const HybridAoSoftwareScene& s) {
-    AoTraceScene t{};
-    t.nodes = value(s.nodes), t.triangles = value(s.triangles), t.copies = value(s.instances), t.holes = value(s.alphaTriangles), t.texels = value(s.alphaTexels);
-    t.node_count = s.nodeCount, t.triangle_count = s.triangleCount, t.visits = s.maxVisits, t.root = s.rootIndex, t.copy_count = s.instanceCount;
-    t.texel_count = s.alphaTexelCount, t.source = s.historySource;
-    t.origin = {s.origin[0], s.origin[1], s.origin[2]};
-    t.pad = s.boundsPadding, t.error = s.distanceError, t.edge_guard = s.barycentricGuard, t.side_guard = s.parallelGuard, t.through = s.transmissionTolerance;
-    t.good = s.valid(), t.fence = int64_t(s.submissionFence), t.visit_work = int64_t(s.visitWork());
-    return t;
-}
 
 // The order is that of the numbers in ao_frames.fdg.
 gfx::ComputeHandle made(gfx::Device& d, int32_t which) {
