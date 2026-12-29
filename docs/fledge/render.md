@@ -272,8 +272,18 @@ Nanoseconds of one call before and now, GCC / Clang:
 
 Each of these is asked once a frame for a camera, so the way into the library (requests 83, 86, 87 and 89 of the Fledge repository) is most of what is slower.
 
-Still C++: reading the settings from Json, `CameraRigEvaluator`, `CameraDirector::choose` and small helpers of vectors.
 `GPU-TWIN: exempt`: one camera a frame, read by the CPU at once.
+
+`world_cameras.fdg` is what reads the components of a world: which cameras see something, the rig of each (its state too), rails, shaking, the angle of a lens,
+and the choice between cameras with a change from one to another. Its components keep `f64`: authored numbers of both numeric modes fit exactly, and no
+result goes back to the simulation. The tree of the scene gives places by a function (`stands`). Compared with `CameraRigEvaluator`, `visitEcsCameras` and
+`CameraDirector` of 71045111d8 on 6300 random games of 30 frames with six entities that come, go and change: 15.4 million numbers, all the same. The C++ takes the
+angle of a camera over a shoulder from its settings, checks it and does not use it; so does Fledge.
+
+`surface_history.fdg` names what a surface is made of by numbers that are never used again, where the C++ holds weak pointers; `lives` says what is still there.
+
+`walk_clips.fdg` makes clips of the numbers of `walk_loop.fdg` and its neighbours, for a `skeleton.Skeleton`. Compared with `Walks.cpp` on 520 random figures (whole
+motions, loops with their quality and held feet, walks by rule, spoiled files): 2.5 million numbers, names and errors, all the same.
 
 ## Shadow pages in detail
 
@@ -1384,4 +1394,15 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/VirtualShadowLocalFeedback.h`: `shadow_asks.fdg`
 - `engine/render/VirtualShadowLocalSampling.h`: `shadow_sampling.fdg`
 - `engine/render/VirtualShadowHostSettings.h`: `luma_host.fdg`
+- `engine/render/BvhWalkCycle.h`: `walk_clips.fdg`
+- `engine/render/BvhWalkRetarget.h`: `walk_clips.fdg`
+- `engine/render/CameraDirector.h`: `world_cameras.fdg`
+- `engine/render/CameraRig.h`: `world_cameras.fdg`
+- `engine/render/EcsCameraRender.h`: `world_cameras.fdg`
+- `engine/render/StaticSurfaceHistory.h`: `surface_history.fdg`
+- `engine/render/WalkCycleGenerator.h`: `walk_clips.fdg`
+- `engine/render/WalkLoopQuality.h`: `walk_clips.fdg`
+- `engine/render/Walks.cpp`: `walk_clips.fdg`
+- `engine/sim/CameraRigComponents.h`: `world_cameras.fdg`
+- `engine/sim/CameraViewportComponents.h`: `world_cameras.fdg`
 - `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`
