@@ -122,8 +122,8 @@ fn _write(path, bytes: str) -> ! {
 	fs.sync(path)?
 }
 
-// Moves a file over another one, so that it stays there after a power cut.
-fn _move(from, to: str) -> ! {
+// Moves a file or folder, over a file that is there, so that it stays there after a power cut.
+fn move(from, to: str) -> ! {
 	fs.rename(from, to)?
 	fs.sync(fs.dir(to))?
 	if fs.dir(from)!=fs.dir(to) { fs.sync(fs.dir(from))? }
@@ -163,7 +163,7 @@ fn _reserve(j: Journal, edits: [history.FileEdit], rows: data.Node) -> ! {
 	data.put(plan, "version", data.number_of(2))
 	data.put(plan, "files", rows)
 	_write(j.folder+"/manifest.tmp", data.indented(plan, 2)+"\n")?
-	_move(j.folder+"/manifest.tmp", j.folder+"/"+_PLAN)?
+	move(j.folder+"/manifest.tmp", j.folder+"/"+_PLAN)?
 	for x in [j.folder, j.cache, j.root] { fs.sync(x)? }
 }
 
@@ -269,7 +269,7 @@ fn _put(j: Journal, s: Step, bytes: str) -> ! {
 	j.disk.set_mode(staged, s.mode)?
 	fs.sync(staged)?
 	if !s.is_new {
-		_move(staged, s.at)?
+		move(staged, s.at)?
 		return
 	}
 	// A second name fails when somebody made the file in the meantime. Some disks have no second names.
@@ -298,7 +298,7 @@ fn publish(j: Journal, i: int) -> ! {
 // From here on the new bytes stay.
 fn commit(j: Journal) -> ! {
 	for s in _load(j)? { if !_is_after(j, s)? { fail("Project document changed before commit: "+s.at) } }
-	_move(j.folder+"/"+_PLAN, j.folder+"/committed.json")?
+	move(j.folder+"/"+_PLAN, j.folder+"/committed.json")?
 	_clean(j)
 }
 
@@ -334,7 +334,7 @@ fn recover(j: Journal) -> bool! {
 		i--
 	}
 	for s in steps { if !_is_before(j, s)? { fail("Project recovery baseline changed") } }
-	_move(j.folder+"/"+_PLAN, j.folder+"/rolledback.json")?
+	move(j.folder+"/"+_PLAN, j.folder+"/rolledback.json")?
 	_clean(j)
 	return true
 }
