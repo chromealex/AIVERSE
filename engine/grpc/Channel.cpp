@@ -1,7 +1,5 @@
 #include "Transport.h"
 #include <algorithm>
-#include <cctype>
-#include <cstdlib>
 #include <chrono>
 
 namespace nemi::grpc {
@@ -80,6 +78,7 @@ uint64_t Call::id() const {
 Channel::Channel(ChannelConfig config) : config_(std::move(config)) {
     Target t;
     if (parseTarget(config_.target, t)) {
+        pathPrefix_ = t.pathPrefix;
 #ifdef __EMSCRIPTEN__
         // Browsers expose neither raw HTTP/2 frames nor trailers to scripts: gRPC-Web only.
         transport_ = detail::makeGrpcWebTransport(config_, t);
@@ -194,9 +193,8 @@ void Channel::releaseGate(CallCore &c) {
 Metadata Channel::requestHeaders(const CallCore &c, uint64_t t) const {
     Metadata md;
     for (const auto &[k, v] : c.options.metadata) {
-        std::string key = k;
-        std::transform(key.begin(), key.end(), key.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
-        if (!detail::isReservedHeader(key))
+        const std::string key = detail::ownHeader(k);
+        if (!key.empty())
             md.emplace_back(key, detail::wireValue(key, v));
     }
     if (config_.authToken) {
@@ -222,9 +220,7 @@ void Channel::start(const std::shared_ptr<CallCore> &c, uint64_t t) {
     c->response.clear();
     c->events.clear();
     detail::StreamRequest req;
-    Target target;
-    parseTarget(config_.target, target);
-    req.path = target.pathPrefix + c->method.path;
+    req.path = pathPrefix_ + c->method.path;
     req.headers = requestHeaders(*c, t);
     req.unary = c->unary;
     c->ts = transport_->open(req, c.get());
@@ -350,23 +346,14 @@ void Channel::poll() {
                 const bool retryable =
                     c->unary && c->options.retry && !c->sawMessage && c->attempt < rp.maxAttempts &&
                     std::find(rp.retryOn.begin(), rp.retryOn.end(), s.code) != rp.retryOn.end();
-                int64_t pushback = -1;
-                if (const std::string *pb = findMetadata(s.trailers, "grpc-retry-pushback-ms")) {
-                    char *end = nullptr;
-                    const long long v = std::strtoll(pb->c_str(), &end, 10);
-                    pushback = (!pb->empty() && !*end && v >= 0) ? v : -2; // -2: server says don't retry
-                }
-                if (retryable && pushback != -2) {
-                    uint64_t backoff = rp.initialBackoffMs;
-                    for (int a = 1; a < c->attempt; ++a)
-                        backoff = std::min<uint64_t>(rp.maxBackoffMs, backoff * rp.multiplierPercent / 100);
-                    if (pushback >= 0)
-                        backoff = uint64_t(pushback);
-                    if (!c->deadline || t + backoff < c->deadline) {
+                const std::string *pushback = findMetadata(s.trailers, "grpc-retry-pushback-ms");
+                const int64_t backoff = retryable ? detail::retryAfter(rp, c->attempt, pushback) : -1;
+                if (backoff >= 0) {
+                    if (!c->deadline || t + uint64_t(backoff) < c->deadline) {
                         c->ts.reset();
                         releaseGate(*c);
                         c->phase = CallCore::Phase::Backoff;
-                        c->retryAt = t + backoff;
+                        c->retryAt = t + uint64_t(backoff);
                         break;
                     }
                 }
