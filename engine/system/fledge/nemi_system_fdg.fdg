@@ -14,7 +14,10 @@ use camera_apple
 use codecs_android
 use codecs_apple
 use frame_times
+use http_curl
 use http_java
+use http_text
+use http_windows
 use jni
 use native
 use pads
@@ -561,8 +564,8 @@ use window_x11
 
 @export fn nemi_system_fdg_arcore_depth(row: [long], six: [f32], take: fn(ptr, int, int, int)) { arcore.depth(row, six, take) }
 
-// ---------------------------------------------------------------- web requests of Android, for engine/system/http/HttpAndroid.cpp
-// The answer is a number of http_java.fdg, 0 when all came.
+// ---------------------------------------------------------------- web requests, for engine/system/http/HttpNative.cpp
+// The answer is a number of http_java.fdg, 0 when all came; `why` gets the reason of others. Not for the host that wanted no more.
 @export fn nemi_system_fdg_java_http(
 	vm: long,
 	address, method: str,
@@ -572,7 +575,41 @@ use window_x11
 	follow, alone: bool,
 	began: fn(int) -> bool,
 	header: fn(str, str),
-	took: fn(ptr, int) -> bool
+	took: fn(ptr, int) -> bool,
+	why: fn(str)
 ) -> int {
-	return http_java.request(vm, http_java.Wish { address, method, headers, body, size, connect, read, follow, alone }, http_java.Host { began, header, took })
+	return http_java.told(vm, http_java.Wish { address, method, headers, body, size, connect, read, follow, alone }, http_java.Host { began, header, took }, why)
 }
+
+@export fn nemi_system_fdg_windows_http(
+	address, method: str,
+	headers: [str],
+	body: ptr,
+	size, connect, read: int,
+	follow, alone: bool,
+	began: fn(int) -> bool,
+	header: fn(str, str),
+	took: fn(ptr, int) -> bool,
+	why: fn(str)
+) -> int {
+	return http_windows.request(http_java.Wish { address, method, headers, body, size, connect, read, follow, alone }, http_java.Host { began, header, took }, why)
+}
+
+// libcurl, ready for requests, or 0; asked once in a program
+@export fn nemi_system_fdg_curl_open() -> long { return http_curl.open() }
+
+// `line` and `part` are functions as curl wants them for headers and body; `of` is their last argument.
+@export fn nemi_system_fdg_curl_http(
+	curl: long,
+	address, method: str,
+	headers: [str],
+	body: ptr,
+	size, connect, read: int,
+	follow, alone: bool,
+	line, part, of: ptr,
+	why: fn(str)
+) -> int {
+	return http_curl.request(curl, http_java.Wish { address, method, headers, body, size, connect, read, follow, alone }, http_curl.Sink { line, part, of }, why)
+}
+
+@export fn nemi_system_fdg_http_headers(block: str, take: fn(str, str)) { http_text.headers(block, take) }
