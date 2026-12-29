@@ -3,6 +3,13 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/headless_binding.fdg",
+    "engine/fledge/game/headless_rules.fdg",
+    "engine/fledge/game/headless_twins.fdg",
+    "tests/fledge/modules/headless_rules_test.fdg",
+    "tests/tools/fledge_headless_rules_test.py",
+    "tools/fledge/build_battle.py",
+    "docs/agent-handoffs/fledge-clients-headless-rules.md",
     "engine/fledge/game/headless_generate.fdg",
     "tests/fledge/modules/headless_generate_test.fdg",
     "docs/agent-handoffs/fledge-clients-headless-generate.md",

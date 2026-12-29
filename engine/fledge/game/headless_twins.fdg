@@ -1,0 +1,56 @@
+// apps/headless/main.cpp luaTwinParity and engine/livepatch/LuaTwinParity.h.
+// A compiled rules port cannot attest that a native module and its Lua
+// source agree. Never claim a compared tick without both runtimes.
+use actor_project
+use fs
+use game_data as data
+use headless_options as cli
+
+struct Reply { code: int, out, error: str }
+
+fn _walk(dir: str, paths: [str]) {
+	let names = fs.list(dir)??[]
+	sort(names)
+	for name in names {
+		let path = fs.join(dir, name)
+		if fs.is_dir(path) {
+			if !fs.is_link(path) { _walk(path, paths) }
+		} else if ends_with(name, ".twin.lua") {
+			if let info = fs.info(path) { if info.is_file { push(paths, path) } } else _ {}
+		}
+	}
+}
+
+// First matching filename in sorted directory order, like findLuaTwins.
+fn find(project: str) -> {str: str} {
+	let paths: [str] = []
+	_walk(fs.join(project, "native"), paths)
+	let out: {str: str} = {}
+	for path in paths {
+		let name = fs.base(path)
+		let id = name[..len(name)-len(".twin.lua")]
+		if !has(out, id) { out[id] = path }
+	}
+	return out
+}
+
+fn run(a: cli.Args, read: fn(str) -> str!) -> Reply! {
+	let root = a.project+"/"
+	let manifest = data.parse(read(root+"game.json")?)?
+	let rules = actor_project.rules_of(root+data.text_in(manifest, "rules", "rules.json"), read)?
+	let found = find(a.project)
+	let missing = data.new_list()
+	let refused = data.new_list()
+	let why = "Lua twin parity requires the native C++ and Lua runtimes"
+	for m in data.member(rules, "nativeModules").items {
+		let id = data.text_in(m, "id", "")
+		if id=="" { continue }
+		if has(found, id) { push(refused.items, data.text_of(id+": "+why)) }
+		else { push(missing.items, data.text_of(id)) }
+	}
+	let report = data.parse("{\"ok\":false,\"ticks\":0,\"twinned\":[],\"missing\":[],\"refused\":[],\"firstDivergence\":-1,\"differences\":[],\"errors\":{}}")?
+	data.put(report, "missing", missing)
+	data.put(report, "refused", refused)
+	data.put(report, "seed", data.parse(str(unchecked(long(a.seed))))?)
+	return Reply { code: 1, out: "LUA TWIN PARITY "+data.write(report), error: why }
+}

@@ -564,3 +564,11 @@ both use `headless_project.prepare` to resolve rules and map assets.
 or in a temporary directory. The match setup owns generation. The CLI
 reports the resulting map and saves it when `--gen-out` is set. Run
 `python3 tools/fledge/module_tests.py headless_generate` for the file checks.
+
+## Project rules for headless matches
+
+Build with `--app headless --rules tests/fledge/rules/lab_rules.fdg --rules-project tests/checksums/games/lua_lab` to register the compiled rules for that
+project. The module supplies `register(s: rule_scripts.Scripts)`. Only use a
+module ported from the exact game scripts. A changed source invalidates the
+binding. A generic build refuses scripted matches. Lua twin parity requires
+the original native and Lua runtime and remains a native verification step.

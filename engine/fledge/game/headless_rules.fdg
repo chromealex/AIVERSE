@@ -1,0 +1,61 @@
+// A project can supply a compiled register(s) at build time. Match the
+// ordered entry points and the source bytes of the required Lua libraries.
+use digests
+use game/battle_project
+use game/rule_scripts
+use game_data as data
+
+struct Selection { script: rule_scripts.Scripts? }
+
+struct Binding {
+	names: [str]
+	hashes: {str: str}
+	register: fn(rule_scripts.Scripts)
+}
+
+fn fresh(b: Binding) -> rule_scripts.Scripts {
+	let s = rule_scripts.scripts()
+	let register = b.register
+	register(s)
+	return s
+}
+
+fn _verify(b: Binding, scripts: [str], sources: data.Node) -> ! {
+	if len(b.names)!=len(scripts) { fail("headless: rule script list changed") }
+	for i in 0..len(scripts) {
+		if b.names[i]!=scripts[i] { fail("headless: rule script list changed") }
+	}
+	let seen: {str: bool} = {}
+	var i = 0
+	while i<len(scripts) {
+		let name = scripts[i]
+		i++
+		if has(seen, name) { continue }
+		seen[name] = true
+		if !has(b.hashes, name)||!data.has_name(sources, name) { fail("headless: missing rule script: "+name) }
+		let text = data.text_in(sources, name, "")
+		let hash = str(digests.hex(digests.sha256(data.bytes_of(text)), false))
+		if hash!=b.hashes[name] { fail("headless: changed rule script: "+name) }
+		battle_project._required(text, scripts)
+	}
+}
+
+// A script-free project stays script-free even in a project-specific executable.
+fn load(rules, map_: data.Node, read: fn(str) -> str!, binding: Binding?) -> Selection! {
+	let scripts: [str] = []
+	for part in [rules, map_] {
+		let list = data.member(part, "scripts")
+		if list.kind==data.LIST {
+			for item in list.items { if item.kind==data.TEXT { push(scripts, item.text) } }
+		}
+	}
+	if len(scripts)>0&&binding==none { fail("headless: the project needs compiled rule scripts") }
+	battle_project._embed(rules, map_, read)?
+	if len(scripts)>0 {
+		if let b = binding {
+			_verify(b, scripts, data.member(rules, "$scriptSources"))?
+			return Selection { script: fresh(b) }
+		}
+	}
+	return Selection { script: none }
+}

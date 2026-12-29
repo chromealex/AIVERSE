@@ -5,6 +5,7 @@ use c
 use fs
 use game/headless_project as projects
 use game/headless_replay as files
+use game/headless_rules
 use game/headless_softlock as locks
 use game/match_run
 use game/playtest
@@ -12,6 +13,7 @@ use game/replay
 use game/rule_scripts
 use game_data as data
 use game_rows as rows
+use headless_binding
 use headless_options as cli
 use playtest_report as reports
 
@@ -100,8 +102,12 @@ fn _observe(a: cli.Args, build: str, read: fn(str) -> str!, write: fn(str, [u8])
 	names.rules_path = p.rules_path
 	names.map_path = p.map_path
 	names.data_sum = files.data_sum(p.rules_path, p.map_path, read)
+	var scripts: fn() -> rule_scripts.Scripts = rule_scripts.scripts
+	if p.wish.script!=none {
+		if let b = headless_binding.compiled() { scripts = () => headless_rules.fresh(b) }
+	}
 	let test_ = playtest.Test {
-		wish: p.wish, scripts: rule_scripts.scripts, limits: _limits(a, data.parse(p.wish.map_)?)
+		wish: p.wish, scripts, limits: _limits(a, data.parse(p.wish.map_)?)
 		seconds: f64(a.max_seconds), level: a.difficulty, twice: a.playtest_twin, folder: "frames/"+id+"-", names
 		each_second: (r, rep) => _progress(write, partial, r, rep)
 	}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build a standalone fixed-point battle or headless CLI with FLEDGE and the locked engine packages."""
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -27,12 +28,52 @@ def stage(source, folder):
             shutil.copyfile(source, folder / source.name)
 
 
+def stage_rules(folder, module, project):
+    """Bind the compiled module to the ordered rules entries and their source bytes."""
+    from tools.pkg.asset_packs import strip_comments
+
+    root = project.resolve()
+
+    def document(name):
+        path = (root / name).resolve()
+        if not path.is_relative_to(root):
+            raise ValueError("rule document outside project")
+        return json.loads(strip_comments(path.read_text(encoding="utf-8-sig")))
+
+    rules = document(document("game.json").get("rules", "rules.json"))
+    names = rules.get("scripts")
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+        raise ValueError("expected an ordered scripts list in the project rules")
+    hashes = {}
+    for source in sorted((root / "scripts").rglob("*.lua")):
+        if not source.resolve().is_relative_to(root):
+            raise ValueError("rule source outside project")
+        hashes[source.relative_to(root).as_posix()] = hashlib.sha256(source.read_bytes()).hexdigest()
+    if any(n not in hashes for n in names):
+        raise ValueError("missing Lua entry under scripts/")
+    # Never overwrite the generic source through a staging symlink.
+    with (folder / "headless_binding.fdg").open("x", encoding="utf-8") as out:
+        out.write("use game/headless_rules\nuse project_rules\n\n")
+        out.write("fn compiled() -> headless_rules.Binding? {\n")
+        out.write("\treturn headless_rules.Binding {\n")
+        out.write("\t\tnames: " + json.dumps(names, ensure_ascii=False) + "\n")
+        out.write("\t\thashes: " + json.dumps(hashes, ensure_ascii=False) + "\n")
+        out.write("\t\tregister: project_rules.register\n\t}\n}\n")
+    shutil.copyfile(module, folder / "project_rules.fdg")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--app", choices=("battle", "headless"), default="battle")
     parser.add_argument("--release", action="store_true", help="enable native optimizations")
+    parser.add_argument("--rules", type=Path, help="Fledge file defining register(s: rule_scripts.Scripts)")
+    parser.add_argument("--rules-project", type=Path, help="project whose Lua scripts were ported by --rules")
     args = parser.parse_args()
+    if args.rules or args.rules_project:
+        if args.app != "headless" or not args.rules or not args.rules_project:
+            parser.error("--rules and --rules-project must be paired with --app headless")
+        sys.path.insert(0, str(ROOT))
     output = args.output.resolve()
     compiler = shutil.which(os.environ.get("FLEDGE", "fledge"))
     if not compiler:
@@ -46,7 +87,14 @@ def main():
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         folder = Path(temp)
         for source in [*ENGINE.glob("*.fdg"), *ENGINE.glob("*.c"), ENGINE / "game"]:
+            if args.rules and source.name == "headless_binding.fdg":
+                continue
             stage(source, folder)
+        if args.rules:
+            try:
+                stage_rules(folder, args.rules, args.rules_project)
+            except (OSError, ValueError) as error:
+                parser.error(str(error))
         if args.app == "battle":
             for name in TRANSPORT:
                 stage(SYSTEM / (name + ".fdg"), folder)
