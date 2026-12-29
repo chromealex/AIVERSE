@@ -1,0 +1,128 @@
+// Native reference in fledge-sim-headless-desync.md. Use a constant build id on both sides.
+use desync
+use encoding
+use game/headless_desync as tool
+use game/headless_replay as files
+use game/replay
+use game/digest
+use game/num
+use headless_options as options
+use match_bytes as bytes
+
+fn _fixture() -> {str: [u8]} {
+	let fs: {str: [u8]} = {}
+	fs["rules.json"] = bytes.letters("{\"victory\":{\"mode\":\"score\",\"seconds\":100000,\"keyLoses\":false},\"types\":{\"scout\":{\"health\":{\"max\":40},\"move\":{\"speed\":3,\"radius\":0.4},\"weapons\":[{\"range\":3,\"damage\":12,\"cooldown\":1}]}}}")
+	fs["map.json"] = bytes.letters("{\"size\":[16,16],\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"entities\":[{\"type\":\"scout\",\"owner\":1,\"at\":[3,3]}]}\n")
+	let rep = replay.new_replay("fixture")
+	rep.rules_path = "rules.json"
+	rep.map_path = "map.json"
+	rep.module = "game"
+	rep.seed = 7
+	rep.end = 1
+	rep.data_sum = files.data_sum(rep.rules_path, rep.map_path, name => str(fs[name]))
+	rep.last_sum = unchecked(long(0x4b6c7f2205ff9914))
+	fs["demo/sample.rpl"] = replay.encode(rep)
+	return fs
+}
+
+fn _read(fs: {str: [u8]}, name: str) -> [u8]! {
+	if has(fs, name) { return fs[name] }
+	fail("not found")
+}
+fn _write(fs: {str: [u8]}, name: str, data: [u8]) -> bool {
+	fs[name] = data
+	return true
+}
+fn _run(fs: {str: [u8]}, args: [str]) -> files.Reply! {
+	let a = options.parse(args, ".")?
+	return tool.run(a, "fixture", name => _read(fs, name), (name, data) => _write(fs, name, data))
+}
+fn _capture(fs: {str: [u8]}, name, level, at: str) -> files.Reply! = _run(fs, ["--replay", "demo/sample.rpl", "--desync-report", name, "--detail", level, "--at", at])
+fn _diff(fs: {str: [u8]}, x, y: str) -> files.Reply! = _run(fs, ["--desync-diff", x, y])
+fn _hash(data: [u8]) -> u64 {
+	let h = digest.new_hasher()
+	digest.raw(h, data)
+	return unchecked(u64(h.at))
+}
+
+test "headless desync captures native section hashes, replay end clamp and optional save" {
+	let fs = _fixture()
+	let coarse = _capture(fs, "coarse", "1", "0")?
+	let fine = _capture(fs, "fine", "2", "0")?
+	let last = _capture(fs, "last", "2", "50")?
+	let state = _run(fs, ["--replay", "demo/sample.rpl", "--desync-report", "state", "--with-state"])?
+	assert coarse.code==0&&fine.code==0&&last.code==0&&state.code==0
+	assert _diff(fs, "state", "last")?.code==0
+	if !num.FLOAT {
+		assert coarse.out=="Desync report: tick 0, checksum fdb76ae91d029c24, 43 sections -> coarse"
+		assert fine.out=="Desync report: tick 0, checksum fdb76ae91d029c24, 44 sections -> fine"
+		assert last.out=="Desync report: tick 1, checksum 4b6c7f2205ff9914, 44 sections -> last"
+		assert _hash(fs["coarse"])==17910538248105626041
+		assert _hash(fs["fine"])==3056889337123802235
+		assert _hash(fs["last"])==3591972324698970148
+		assert _hash(fs["state"])==6581717532197494531
+	}
+}
+
+test "headless desync comparison reports order, incompatible ticks, missing and corrupt files" {
+	let fs = _fixture()
+	assert _capture(fs, "a", "1", "0")?.code==0
+	assert _capture(fs, "b", "2", "0")?.code==0
+	assert _capture(fs, "c", "2", "1")?.code==0
+	let same = _diff(fs, "a", "a")?
+	assert same.code==0&&ends_with(same.out, "\nno difference")
+	let parts = _diff(fs, "a", "b")?
+	assert parts.code==1&&ends_with(parts.out, "\n2 section(s) differ (in hashing order):\n  changed   game.units\n  only in B game.unit #2")
+	let ticks = _diff(fs, "b", "c")?
+	assert ticks.code==2&&ends_with(ticks.out, "\nnot comparable: reports are for different ticks\n2 section(s) differ (in hashing order):\n  changed   sim.tick\n  changed   sim.players")
+	if !num.FLOAT { assert starts_with(ticks.out, "A: sample.rpl (tick 0, fdb76ae91d029c24)\nB: sample.rpl (tick 1, 4b6c7f2205ff9914)\n") }
+	assert _diff(fs, "a", "none")?.error=="desync diff: cannot open desync report"
+	assert _diff(fs, "a", "map.json")?.error=="desync diff: not a desync report"
+	fs["map.json"] = []
+	assert _capture(fs, "bad", "1", "0")?.error=="replay: data files changed"
+}
+
+test "headless desync comparison handles differing headers and reports write errors" {
+	let fs = _fixture()
+	assert _capture(fs, "a", "2", "0")?.code==0
+	let raw = fs["a"]
+	for i in [12, 20, 28] {
+		fs["other"] = raw[0..len(raw)]
+		fs["other"][i] = raw[i]^1
+		let diff = _diff(fs, "a", "other")?
+		if i==12 { assert diff.code==1&&ends_with(diff.out, "checksums differ but no section does (state outside the sectioned pass)") }
+		if i==20 { assert diff.code==2&&contains(diff.out, "different game data") }
+		if i==28 { assert diff.code==2&&contains(diff.out, "different match seeds") }
+	}
+	fs["cut"] = raw[0..len(raw)-1]
+	assert _diff(fs, "a", "cut")?.error=="desync diff: truncated desync report"
+	let options_ = options.parse(["--replay", "demo/sample.rpl", "--desync-report", "denied"], ".")?
+	let reply = tool.run(options_, "fixture", name => _read(fs, name), (name, data) => false)
+	assert reply.code==2&&reply.error=="desync report: cannot write denied"
+}
+
+// The debugger can include named primitive values even though the CLI records sections only.
+fn _values(fs: {str: [u8]}, n: u64) -> [u8]! {
+	let r = tool._load("a", name => _read(fs, name))?
+	var h = r.head
+	h.has_values = true
+	h.labels = 2
+	h.values = 1
+	let labels = [desync.DesyncLabel { at: 0, size: 0 }, desync.DesyncLabel { at: len(r.text), size: 4 }]
+	for x in bytes.letters("time") { push(r.text, x) }
+	let values = [desync.DesyncValue { kind: 'u', label: 1, bits: n, number: encoding.f64_bits(f64(n)) }]
+	r.parts[0].count = 1
+	r.parts[0].hash = n
+	let out: [u8] = array(int(desync.size_of(h, r.parts, labels)), 0)
+	desync.write(h, r.text, r.parts, labels, values, [], out)
+	return out
+}
+
+test "headless desync comparison formats the first differing debugger value" {
+	let fs = _fixture()
+	assert _capture(fs, "a", "2", "0")?.code==0
+	fs["one"] = _values(fs, 1)?
+	fs["two"] = _values(fs, 2)?
+	let answer = _diff(fs, "one", "two")?
+	assert answer.code==1&&ends_with(answer.out, "1 section(s) differ (in hashing order):\n  changed   sim.tick\n            time value 0: 1 vs 2")
+}

@@ -37,12 +37,19 @@ fn save(rep: replay.Replay, r: match_run.Run, path: str, write: fn(str, [u8]) ->
 
 fn _bad(why: str) -> Reply = Reply { code: 2, out: "", error: "replay: "+why }
 
-fn play(bytes: [u8], build: str, read: fn(str) -> str!, setup: fn(replay.Replay) -> match_run.Run!) -> Reply {
+fn validated(bytes: [u8], build: str, read: fn(str) -> str!) -> replay.Replay! {
 	let decoded = replay.decode(bytes)
 	if let rep = decoded.replay {
-		if data_sum(rep.rules_path, rep.map_path, read)!=rep.data_sum { return _bad("data files changed") }
+		if data_sum(rep.rules_path, rep.map_path, read)!=rep.data_sum { fail("data files changed") }
 		let why = replay.why_not_here(rep, build)
-		if why!="" { return _bad(why) }
+		if why!="" { fail(why) }
+		return rep
+	}
+	fail(decoded.why)
+}
+
+fn play(bytes: [u8], build: str, read: fn(str) -> str!, setup: fn(replay.Replay) -> match_run.Run!) -> Reply {
+	if let rep = validated(bytes, build, read) {
 		if let r = setup(rep) {
 			for c in rep.commands { match_run.inject(r, c) }
 			var at = 0
@@ -57,6 +64,5 @@ fn play(bytes: [u8], build: str, read: fn(str) -> str!, setup: fn(replay.Replay)
 			let status = ok ? "OK" : "MISMATCH"
 			return Reply { code: ok ? 0 : 1, out: $"Replay {status}: {r.g.tick} ticks, {len(rep.commands)} commands, {at} checkpoints", error: "" }
 		} else error { return _bad(error) }
-	}
-	return _bad(decoded.why)
+	} else error { return _bad(error) }
 }

@@ -1,0 +1,166 @@
+// apps/headless/main.cpp and engine/net/lockstep/Desync.cpp. The codec, section comparison
+// and value formatting live in desync. GPU-TWIN and SIMD exempt for serial replay and I/O.
+use desync as d
+use game/digest
+use game/headless_project as projects
+use game/headless_replay as files
+use game/match_run as sim
+use game/pairs
+use game/replay
+use headless_options as options
+use match_bytes as bytes
+use relaunch
+
+struct Report {
+	head: d.DesyncHead
+	text: [u8]
+	parts: [d.DesyncPart]
+	labels: [d.DesyncLabel]
+	values: [d.DesyncValue]
+}
+
+fn _bad(error: str) -> files.Reply = files.Reply { code: 2, out: "", error }
+fn _sum(h: d.DesyncHead) -> str = relaunch.hex16(unchecked(long(h.checksum)))
+fn _text(r: Report, at, size: int) -> str = str(bytes.slice(r.text, at, size))
+
+// Hash.h closes a section only on marks at the selected detail or coarser.
+// match_run.hash always begins with sim.tick. Labels carry no bytes in this pass.
+fn _sections(words: [long], detail: int, names: [u8]) -> [d.DesyncPart] {
+	let rows: [d.DesyncPart] = []
+	var h = digest.new_hasher()
+	var i = 0
+	while i<len(words) {
+		let k = words[i]
+		let v = words[i+1]
+		i += 2
+		if k==digest.SECTION||k==digest.LABEL||k==digest.TEXT||k==digest.RAW {
+			let n = int(v)
+			let at = i
+			i += (n+7)/8
+			if k==digest.SECTION {
+				let id = unchecked(u64(words[i]))
+				let level = int(words[i+1])
+				i += 2
+				if level>detail { continue }
+				if len(rows)>0 { rows[len(rows)-1].hash = unchecked(u64(h.at)) }
+				h = digest.new_hasher()
+				push(rows, d.DesyncPart {id, hash: 0, name: len(names), size: n, level: max(level, 1), first: 0, count: 0 })
+				for j in 0..n { push(names, int((words[at+j/8]>>(8*(j&7)))&255)) }
+			} else if k!=digest.LABEL {
+				if k==digest.TEXT { digest.narrow(h, n) }
+				for j in at..i { digest._fold(h, words[j], min(8, n-(j-at)*8)) }
+			}
+		} else if k==digest.NARROW||k==digest.SIGNED_NARROW { digest.narrow(h, v) }
+		else { digest.wide(h, v) }
+	}
+	if len(rows)>0 { rows[len(rows)-1].hash = unchecked(u64(h.at)) }
+	return rows
+}
+
+fn _capture(a: options.Args, rep: replay.Replay, build: str, read: fn(str) -> str!, write: fn(str, [u8]) -> bool) -> files.Reply! {
+	let r = projects.restore(rep, read)?
+	for c in rep.commands { sim.inject(r, c) }
+	let target = min(a.desync_at, rep.end)
+	while r.g.tick<target { if !sim.step(r) { fail("cannot step match") } }
+	let checksum = unchecked(u64(sim.checksum(r)))
+	let raw = digest.new_hasher()
+	raw.by_parts = true
+	sim.hash(r, raw, true)
+	let text: [u8] = []
+	let rows = _sections(raw.said, a.desync_detail, text)
+	let pieces = split(a.replay, "/")
+	let name = pieces[len(pieces)-1]
+	let state: [u8] = a.desync_state ? sim.write(r) : []
+	let h = d.DesyncHead {checksum, data_hash: unchecked(u64(rep.data_sum)), seed: rep.seed, tick: r.g.tick, fate: 0,
+		detail: a.desync_detail, build: len(text), build_size: len(build), label: len(text)+len(build), label_size: len(name),
+		state: 0, state_size: len(state), entries: len(rows), labels: 0, values: 0, has_values: false }
+	pairs.append(text, bytes.letters(build))
+	pairs.append(text, bytes.letters(name))
+	let out: [u8] = array(int(d.size_of(h, rows, [])), 0)
+	d.write(h, text, rows, [], [], state, out)
+	if !write(a.desync_report, out) { fail("cannot write "+a.desync_report) }
+	return files.Reply { code: 0, out: $"Desync report: tick {h.tick}, checksum {_sum(h)}, {h.entries} sections -> {a.desync_report}", error: "" }
+}
+
+fn _zero() -> d.DesyncValue = d.DesyncValue { bits: 0, number: 0, label: 0, kind: 0 }
+fn _load(path: str, read: fn(str) -> [u8]!) -> Report! {
+	if let text = read(path) {
+		let parts: [d.DesyncPart] = []
+		let labels: [d.DesyncLabel] = []
+		let values: [d.DesyncValue] = []
+		var h = d.read(text, true, parts, labels, values)
+		if h.fate==0||h.fate>2 {
+			pairs.resize(parts, h.entries, d.DesyncPart { id: 0, hash: 0, name: 0, size: 0, level: 0, first: 0, count: 0 })
+			pairs.resize(labels, h.labels, d.DesyncLabel { at: 0, size: 0 })
+			pairs.resize(values, h.values, _zero())
+			h = d.read(text, false, parts, labels, values)
+		}
+		if h.fate!=0 {
+			let issues = ["", "not a desync report", "unsupported desync report version", "corrupt desync report", "truncated desync report"]
+			fail(issues[h.fate])
+		}
+		return Report { head: h, text, parts, labels, values }
+	}
+	fail("cannot open desync report")
+}
+
+fn _header(r: Report) -> str = $"{_text(r,r.head.label,r.head.label_size)} (tick {r.head.tick}, {_sum(r.head)})"
+fn _problem(a, b: d.DesyncHead) -> str {
+	if a.tick!=b.tick { return "reports are for different ticks" }
+	if a.data_hash!=b.data_hash { return "reports are for different game data" }
+	if a.seed!=b.seed { return "reports are for different match seeds" }
+	return ""
+}
+
+fn _line(a, b: Report, f: d.DesyncFound) -> str {
+	let r = f.a>=0 ? a : b
+	let p = r.parts[f.a>=0 ? f.a : f.b]
+	let kind = f.a<0 ? 2 : f.b<0 ? 1 : 0
+	let s = d.part_text(kind, _text(r, p.name, p.size), p.id)
+	let n = f.number
+	if n<0 { return s }
+	let other = b.parts[f.b]
+	let x = n<p.count
+	let y = n<other.count
+	let va = x ? a.values[p.first+n] : _zero()
+	let vb = y ? b.values[other.first+n] : _zero()
+	let owner = x ? a : b
+	let label = owner.labels[x ? va.label : vb.label]
+	return s+d.difference_text(_text(owner, label.at, label.size), n, va, vb, x, y)
+}
+
+fn _diff(a, b: Report) -> files.Reply {
+	let out = ["A: "+_header(a)+"\nB: "+_header(b)+"\n"]
+	let why = _problem(a.head, b.head)
+	if why!="" { push(out, "not comparable: "+why+"\n") }
+	let found: [d.DesyncFound] = array(len(a.parts)+len(b.parts), d.DesyncFound { a: 0, b: 0, number: 0 })
+	let n = d.differences(a.text, a.parts, a.labels, a.values, b.text, b.parts, b.labels, b.values, a.head.has_values&&b.head.has_values, found)
+	let changed = a.head.checksum!=b.head.checksum
+	if n==0 {
+		push(out, changed ? "checksums differ but no section does (state outside the sectioned pass)\n" : "no difference\n")
+	} else {
+		push(out, $"{n} section(s) differ (in hashing order):\n")
+		for i in 0..min(n, 40) { push(out, _line(a, b, found[i])) }
+		if n>40 { push(out, "...\n") }
+	}
+	let msg = join(out, "")
+	return files.Reply { code: why!="" ? 2 : n>0||changed ? 1 : 0, out: msg[0..len(msg)-1], error: "" }
+}
+
+fn _compare(a: options.Args, read: fn(str) -> [u8]!) -> files.Reply! {
+	let left = _load(a.desync_diff_a, read)?
+	return _diff(left, _load(a.desync_diff_b, read)?)
+}
+
+fn run(a: options.Args, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> files.Reply {
+	if a.desync_diff_a!="" {
+		if let reply = _compare(a, read) { return reply } else why { return _bad("desync diff: "+why) }
+	}
+	let text: fn(str) -> str! = name => str(read(name)?)
+	if let data = read(a.replay) {
+		if let rep = files.validated(data, build, text) {
+			if let reply = _capture(a, rep, build, text, write) { return reply } else why { return _bad("desync report: "+why) }
+		} else why { return _bad("replay: "+why) }
+	}
+	return _bad("replay: cannot open "+a.replay)
+}

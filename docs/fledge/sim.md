@@ -612,6 +612,12 @@ existing final checksum. The inference code and floating-point flags are unchang
 `--bench-paths`, `--bench-nav` and `--bench-group` from `apps/headless/main.cpp`. Wall-clock measurements are diagnostics.
 See [comparison with the native executable](../agent-handoffs/fledge-sim-headless-bench.md).
 
+## Replay diagnostics
+
+`game/headless_desync.fdg` captures the sections of a replay at a chosen tick and compares reports with
+`desync.fdg`. The same replay checks and match state feed playback and diagnostics.
+See [native report checks](../agent-handoffs/fledge-sim-headless-desync.md).
+
 ## Slow places left for the end of the move
 
 - `neural_session.fdg` runs each step on one thread; `NeuralSession` splits large ones over the pool of the host (`SessionOptions::workers`). The language lets

@@ -3,6 +3,10 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/headless_replay.fdg",
+    "engine/fledge/game/headless_desync.fdg",
+    "tests/fledge/modules/headless_desync_test.fdg",
+    "docs/agent-handoffs/fledge-sim-headless-desync.md",
     "engine/fledge/game/headless_bench.fdg",
     "engine/fledge/game/map_grid.fdg",
     "engine/fledge/game/match_setup.fdg",
