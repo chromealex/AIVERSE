@@ -1,0 +1,234 @@
+// Where the triangles for shadows in corners come from (engine/render/LumaWeaveHybridAoGpuSources.h, LumaWeaveHybridAoGeometryCooker.h,
+// LumaWeaveHybridAoAlphaRegistry.h): the buffers of models on the graphics card, the holes of their materials, or triangles of the world that the
+// processor puts in order itself.
+// CPU-ONLY: checks of a few numbers, and triangles that are copied once
+use ao_build
+use ao_policy
+use geometry/space
+use gpu
+
+const _MOST_WORD: long = 4294967295
+const _POINT: long = 60 // bytes of a point of a model
+const _PAGE_FLAGS = 23
+
+// ---- holes
+
+// HybridAoAlphaPage
+@c value struct AoPage {
+	first, width, height, flags: u32
+	uv_error, alpha_error: f32
+	certified: bool
+}
+
+// What a material says about its holes, in numbers of Material.
+@c value struct AoSkin {
+	alpha, team, shading, under: u8
+	clear, fringe, graph, coloured, shaded: bool // seen through; soft edges; has its own program; points have a colour, that is a shadow
+	strands, thin, thin_under: f32
+	opacity, edge, turn: f32
+	scale, shift: vec2
+}
+
+const _ALPHA_MASK = 1
+const _ALPHA_BLEND = 2
+const _TEAM_BASE = 3
+const _TEAM_POINTS = 4
+const _EYE = 3
+const _HAIR = 4
+const _UNDER_THIN = 2
+const _UNDER_DEEP = 3
+
+fn _no_holes() -> ao_build.AoHoles = ao_build.AoHoles {
+	enabled: false, certified: false, first: 0, width: 0, height: 0, uv_word: 6, alpha_word: _none(), flags: 0, u: vec3(1.0, 0.0, 0.0), v: vec3(0.0, 1.0, 0.0),
+	factor: 1.0, edge: 0.5, uv_error: 0.000001, alpha_error: 0.00001
+}
+
+// 4294967295: points have no opacity.
+fn _none() -> u32 = ~u32(0)
+
+// The holes as the program of models draws them. `enabled` is false if rays cannot see them the same way. `part`: light goes through a part of it.
+fn holes_of(m: AoSkin, page: AoPage, texels: long, part: bool, opacity: f32) -> ao_build.AoHoles {
+	let alpha = int(m.alpha)
+	if part ? alpha!=_ALPHA_BLEND||!(opacity>=0.0&&opacity<=1.0)||!(m.opacity>=0.0&&m.opacity<=1.0) : alpha!=_ALPHA_MASK||m.clear { return _no_holes() }
+	let team = int(m.team)
+	let shading = int(m.shading)
+	let under = int(m.under)
+	if m.fringe||m.graph||team==_TEAM_BASE||team==_TEAM_POINTS||shading==_EYE||shading==_HAIR&&!(m.strands<=1.5)||m.thin!=0.0||m.thin_under!=0.0||
+		under==_UNDER_THIN||under==_UNDER_DEEP||(long(page.flags)|_PAGE_FLAGS)!=_PAGE_FLAGS { return _no_holes() }
+	let c = cos(m.turn)
+	let s = sin(m.turn)
+	let h = ao_build.AoHoles {
+		enabled: true, certified: page.certified, first: page.first, width: page.width, height: page.height, uv_word: 6,
+		alpha_word: m.coloured&&!m.shaded ? u32(12) : _none(), flags: int(page.flags)|(part ? 8 : 0), u: vec3(c*m.scale.x, s*m.scale.y, m.shift.x),
+		v: vec3(-s*m.scale.x, c*m.scale.y, m.shift.y), factor: part ? m.opacity*opacity : m.opacity, edge: part ? 0.0 : m.edge, uv_error: page.uv_error,
+		alpha_error: page.alpha_error
+	}
+	return ao_build.holes_good(h, texels, _POINT/4) ? h : _no_holes()
+}
+
+// HybridAoResourceAlphaPolicy
+@c value struct AoPageRules {
+	enabled: bool
+	mode: u8
+	most_texels, most_pages: u32
+	epoch: u64
+	uv_error, alpha_error: f32
+}
+
+fn page_rules_good(r: AoPageRules) -> bool {
+	if !r.enabled { return true }
+	let texels = long(r.most_texels)
+	let pages = long(r.most_pages)
+	return r.epoch!=0&&texels>0&&texels<=16777216&&pages>0&&pages<=4096&&int(r.mode)<=2&&r.uv_error>=0.0&&r.uv_error<=0.25&&r.alpha_error>=0.0&&
+		r.alpha_error<=1.0
+}
+
+// ---- buffers of models
+
+// Whether a kernel may read it. Metal lets kernels read all buffers.
+fn bindable(g: gpu.Gpu, buffer: u32) -> bool {
+	if let b = gpu.buffer_info(g, int(buffer)) { return b.storage||int(gpu.fact(g, gpu.BACKEND))==gpu.METAL }
+	return false
+}
+
+// gfx::AccelTriangleGeometry
+@c value struct AoShapeOf {
+	vertices, indices: u32
+	vertex_at, index_at: long // bytes
+	stride, points, corners: u32
+	floats, words, solid: bool
+}
+
+// Writes the source to `out`. `first_good`: points before it belong to something else.
+fn source_of(g: gpu.Gpu, q: AoShapeOf, world: mat4, bindable: bool, first_good: u32, holes: ao_build.AoHoles, out: [ao_build.AoSource]) -> bool {
+	if q.solid==holes.enabled||!q.floats||!q.words||q.vertex_at%4!=0||q.index_at%4!=0||long(q.stride)%4!=0||q.vertex_at/4>_MOST_WORD||q.index_at/4>_MOST_WORD { return false }
+	if let v = gpu.buffer_info(g, int(q.vertices)) {
+		if let i = gpu.buffer_info(g, int(q.indices)) {
+			let fence = gpu.fence(g)
+			out[0] = ao_build.AoSource {
+				vertices: ao_build.AoBuffer { handle: q.vertices, none: 0, bytes: v.bytes }, indices: ao_build.AoBuffer { handle: q.indices, none: 0, bytes: i.bytes },
+				vertex_at: _word(q.vertex_at/4), stride: _word(long(q.stride)/4), vertices_count: q.points, first: _word(q.index_at/4), count: q.corners, first_good, world,
+				fence, bindable, holes
+			}
+			return ao_build.source_good(g, out[0], fence)&&fence>gpu.done_fence(g)
+		}
+	}
+	return false
+}
+
+fn _word(v: long) -> u32 = u32(v&_MOST_WORD)
+
+// A part of a model that never bends, in buffers of its own or in those that models share.
+@c value struct AoStill {
+	vertices, indices: u32
+	first_point, points, first_corner, corners: u32
+	base_point, base_corner: u32
+	shared: bool
+	shared_points, shared_corners: u32 // bytes
+}
+
+fn still_shape(p: AoStill) -> AoShapeOf {
+	let end = long(p.first_point)+long(p.points)
+	let last = long(p.first_corner)+long(p.corners)
+	var q = AoShapeOf { vertices: 0, indices: 0, vertex_at: 0, index_at: 0, stride: 60, points: 0, corners: 0, floats: true, words: true, solid: true }
+	if long(p.points)==0||long(p.corners)==0||long(p.corners)%3!=0||end>_MOST_WORD||last>_MOST_WORD { return q }
+	if p.shared&&(end*_POINT>long(p.shared_points)||last*4>long(p.shared_corners)) { return q }
+	q.vertices = p.vertices
+	q.indices = p.indices
+	q.vertex_at = long(p.base_point)*_POINT
+	q.points = _word(end)
+	q.index_at = (long(p.base_corner)+long(p.first_corner))*4
+	q.corners = p.corners
+	return q
+}
+
+// A shape that the card has to bend first: what is known before that.
+@c value struct AoBend {
+	indices: u32
+	index_at: long
+	corners: u32
+	bindable, same_frame, job: bool // the steps that bend are of this frame; there is one for this shape
+	who: u64
+	source: u32
+	first, moved, points: u32
+}
+
+fn can_bend(g: gpu.Gpu, b: AoBend) -> bool {
+	let fence = gpu.fence(g)
+	let backend = int(gpu.fact(g, gpu.BACKEND))
+	let corners = long(b.corners)
+	if !gpu.healthy(g)||fence==0||fence<=gpu.done_fence(g)||!b.same_frame||b.indices==0||b.index_at%4!=0||b.index_at/4>_MOST_WORD||corners==0||corners%3!=0 { return false }
+	if (backend==gpu.VULKAN||backend==gpu.GLES)&&!b.bindable { return false }
+	if let i = gpu.buffer_info(g, int(b.indices)) {
+		if backend==gpu.GLES&&!i.storage||b.index_at>i.bytes||corners*4>i.bytes-b.index_at { return false }
+		return b.job&&b.who!=0&&long(b.moved)!=0&&b.source!=0&&long(b.first)+long(b.moved)<=long(b.points)
+	}
+	return false
+}
+
+// ---- triangles that the processor puts in order
+
+fn _near(p: space.Vec) -> bool = abs(p.x)<=1000000000.0&&abs(p.y)<=1000000000.0&&abs(p.z)<=1000000000.0
+
+fn corners_good(points: [space.Vec], order: [u32]) -> bool {
+	if len(order)==0||len(order)%3!=0 { return false }
+	for i in order {
+		if long(i)>=len(points)||!_near(points[int(i)]) { return false }
+	}
+	return true
+}
+
+fn take_triangles(points: [space.Vec], order: [u32], out: [space.Triangle]) {
+	for i in 0..len(out) { out[i] = space.Triangle { a: points[int(order[i*3])], b: points[int(order[i*3+1])], c: points[int(order[i*3+2])] } }
+}
+
+// The tree that was made last.
+@c value struct AoCooked {
+	world, order, revision, tree_revision: u64
+	origin: space.Vec
+	error: f64 // of a place in the tree
+	bytes: long
+	triangles: long // 0: there is no tree
+}
+
+@c value struct AoCook {
+	world, order: u64
+	about: ao_policy.AoCertificate
+	origin: space.Vec
+	triangles, work, bytes: long
+}
+
+const COOK_NO = 0
+const COOK_KNOWN = 1 // the last tree is the one
+const COOK_MAKE = 2
+
+fn _about_good(a: AoCook) -> bool {
+	var c = a.about
+	if c.upload!=0 { return false }
+	c.upload = 1
+	return ao_policy.certified(c)
+}
+
+fn exact(k: AoCooked, a: AoCook) -> bool = k.error<=f64(a.about.distance)&&k.error<=f64(a.about.padding)
+
+fn known(k: AoCooked, a: AoCook) -> bool {
+	return k.triangles!=0&&k.world==a.world&&k.order==a.order&&k.revision==a.about.revision&&k.tree_revision==a.about.revision&&_about_good(a)&&
+		a.triangles==k.triangles&&k.origin.x==a.origin.x&&k.origin.y==a.origin.y&&k.origin.z==a.origin.z&&k.bytes<=a.bytes&&exact(k, a)
+}
+
+fn _origin_good(v: f64) -> bool = abs(v)<=1000000.0&&f64(f32(v))==v
+
+fn cook(k: AoCooked, a: AoCook) -> int {
+	let revision = a.about.revision
+	if a.world==0||a.order==0||!_about_good(a)||a.work==0||a.bytes==0||a.triangles==0||k.world!=0&&k.world!=a.world||k.revision!=0&&revision<k.revision||
+		k.revision==revision&&k.order!=a.order||!_origin_good(a.origin.x)||!_origin_good(a.origin.y)||!_origin_good(a.origin.z) { return COOK_NO }
+	if k.triangles!=0&&k.tree_revision==revision { return known(k, a) ? COOK_KNOWN : COOK_NO }
+	return COOK_MAKE
+}
+
+test "corners of triangles" {
+	let points = [space.Vec { x: 0.0, y: 0.0, z: 0.0 }, space.Vec { x: 1.0, y: 0.0, z: 0.0 }, space.Vec { x: 0.0, y: 1.0, z: 0.0 }]
+	let good: [u32] = [0, 1, 2]
+	let bad: [u32] = [0, 1, 3]
+	assert corners_good(points, good)&&!corners_good(points, bad)
+}

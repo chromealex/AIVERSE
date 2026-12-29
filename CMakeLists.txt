@@ -2595,6 +2595,7 @@ set(NEMI_RUNTIME_SRC
     engine/render/RtScene.cpp
     engine/render/RtReflections.cpp
     engine/render/RtDeform.cpp
+    engine/render/AoCapture.cpp
     engine/render/RtDenoise.cpp
     engine/render/ImGuiLayer.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
@@ -3933,7 +3934,7 @@ if(NEMI_BUILD_TESTS)
     target_sources(nemi_tests PRIVATE ${NEMI_RENDERER3D_PASSES}
         ${NEMI_RENDERER3D_MODEL_PASSES} engine/render/RtMaterials.cpp engine/render/Lights.cpp
         engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/GeometryScene.cpp
-        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp)
+        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp)
     target_sources(nemi_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(nemi_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp
         engine/render/Renderer3DFeedback.cpp engine/render/Renderer3DVirtualShadows.cpp
@@ -9353,7 +9354,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME lumaweave_hybrid_ao_geometry_cooker COMMAND nemi_lumaweave_hybrid_ao_geometry_cooker_test)
     set_tests_properties(lumaweave_hybrid_ao_geometry_cooker PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
-    add_executable(nemi_lumaweave_hybrid_ao_gpu_layout_test tests/render/lumaweave_hybrid_ao_gpu_layout.cpp engine/render/RtDeform.cpp)
+    add_executable(nemi_lumaweave_hybrid_ao_gpu_layout_test tests/render/lumaweave_hybrid_ao_gpu_layout.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp)
     target_include_directories(nemi_lumaweave_hybrid_ao_gpu_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_lumaweave_hybrid_ao_gpu_layout_test PRIVATE nemi_engine)
     add_test(NAME lumaweave_hybrid_ao_gpu_layout COMMAND nemi_lumaweave_hybrid_ao_gpu_layout_test)
@@ -9384,6 +9385,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_hybrid_ao_scene_policy_test tests/render/hybrid_ao_scene_policy.cpp)
     target_include_directories(nemi_hybrid_ao_scene_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_hybrid_ao_scene_policy_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_hybrid_ao_scene_policy_test PRIVATE nemi_engine)
     add_test(NAME hybrid_ao_scene_policy COMMAND nemi_hybrid_ao_scene_policy_test)
     set_tests_properties(hybrid_ao_scene_policy PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 

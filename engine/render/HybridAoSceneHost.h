@@ -15,8 +15,7 @@ class SceneAoController {
  SceneAoPolicy policy_{};
  SceneAoPlan plan_{};
  uint64_t sourceId_{},sequence_{},cameraEpoch_{1};
- std::array<float,6> lastCamera_{};
- bool hasCamera_{},lastOrtho_{};
+ SceneAoEye lastCamera_{};
  bool admitted_{};
  std::string status_{"off"};
  gfx::Backend backend_{gfx::Backend::GL33};
@@ -38,7 +37,7 @@ public:
  bool admitted()const{return admitted_;}
  void configure(const SceneAoPolicy& policy){
   policy_=policy;sourceId_=requested()?newDomain():0;admitted_=false;plan_={};
-  cameraEpoch_=1;hasCamera_=false;
+  cameraEpoch_=1;lastCamera_.known=false;
   status_=requested()?"waiting for view":"off";
  }
  bool begin(LumaHost& host,gfx::Device& d,Renderer3D& renderer,PostProcess& downstream,
@@ -55,7 +54,7 @@ public:
   const uint64_t token=++sequence_;
   if(!plan_.ready()){
    if(host.pipeline)host.pipeline->invalidateHybridNativeAoHistory(sourceId_,1);
-   hasCamera_=false;return false;
+   lastCamera_.known=false;return false;
   }
   try{
    if(!host.mobileAoAvailable()&&!host.enableMobileSoftwareAoOnly(d,downstream,renderer.lights)){
@@ -84,18 +83,14 @@ public:
    if(!region.enabled&&plan_.historyBytes&&plan_.historyWork){
     const auto& camera=renderer.camera();
     const auto eye=camera.eye();
-    const std::array<float,6> position{eye.x,eye.y,eye.z,camera.target.x,camera.target.y,camera.target.z};
-    bool finite=true;double move=0;
-    for(size_t i=0;i<position.size();++i){
-     finite=finite&&std::isfinite(position[i]);
-     const double delta=double(position[i])-lastCamera_[i];move+=delta*delta;
-    }
-    const double jump=std::max(1.0,double(policy_.radius)*2.0);
-    if(!finite||(hasCamera_&&(move>jump*jump||camera.ortho!=lastOrtho_))){
+    const SceneAoEye now{{eye.x,eye.y,eye.z},{camera.target.x,camera.target.y,camera.target.z},camera.ortho,true};
+    const auto move=sceneAoEyeMove(lastCamera_,now,policy_.radius);
+    const bool finite=move!=SceneAoEyeMove::Lost;
+    if(move!=SceneAoEyeMove::Near){
      post.invalidateHybridNativeAoHistory(sourceId_,1);
      if(cameraEpoch_!=UINT64_MAX)++cameraEpoch_;
     }
-    lastCamera_=position;lastOrtho_=camera.ortho;hasCamera_=finite;
+    lastCamera_=now;lastCamera_.known=finite;
     if(finite&&cameraEpoch_!=UINT64_MAX){
      auto& t=settings.temporal;
      t.enabled=t.staticGeometryCertified=true;
@@ -108,7 +103,7 @@ public:
      settings.automaticDeformedTemporal=settings.automaticReactiveTemporal&&policy_.deformedTemporal;
     }
    }else{
-    post.invalidateHybridNativeAoHistory(sourceId_,1);hasCamera_=false;
+    post.invalidateHybridNativeAoHistory(sourceId_,1);lastCamera_.known=false;
    }
    HybridAoAutomaticCaptureSettings capture{};
    capture.sourceId=sourceId_;capture.arenaTriangles=policy_.triangles;
@@ -168,48 +163,33 @@ public:
   const auto stats=post.hybridNativeAoStats();
   if(!stats.consumed)post.invalidateHybridNativeAoHistory(sourceId_,1);
   if(stats.consumed){
-   status_=post.hybridAoBackend()==HybridTraceBackend::NativeRayQuery?"native RT":"software compute";
-   status_+=backend_==gfx::Backend::Metal?" / Metal":backend_==gfx::Backend::Vulkan?" / Vulkan":
-            backend_==gfx::Backend::GLES3?" / GLES":"";
-   status_+=" "+std::to_string(plan_.width)+"x"+std::to_string(plan_.height);
-   if(renderer.automaticOpaqueAoReceiverRegion().enabled)status_+=" · regional";
+   SceneAoTold t{};
+   t.native=post.hybridAoBackend()==HybridTraceBackend::NativeRayQuery;t.backend=uint8_t(backend_);
+   t.width=plan_.width;t.height=plan_.height;t.regional=renderer.automaticOpaqueAoReceiverRegion().enabled;
+   t.assist=policy_.nativeAssist;t.validation=policy_.nativeValidation;
    if(policy_.nativeAssist&&!policy_.nativeValidation){
-    const auto assist=post.hybridAoNativeAssistReport();
-    status_+=" · native-assisted: ";
-    status_+=assist.encoded?"prefix/fallback encoded":assist.sceneReady?"software fallback":
-       assist.requested&&assist.adaptive&&assist.comparable&&!assist.selected?"adaptive software":
-       assist.requested?"scene unavailable":"unsupported policy/device";
-    const auto& t=assist.timing;
-    if(t.softwareSamples)status_+=" · SW trace "+std::to_string(t.softwareMs)+" ms ("+std::to_string(t.softwareSamples)+")";
-    if(t.assistSamples)status_+=" · assisted trace "+std::to_string(t.assistMs)+" ms ("+std::to_string(t.assistSamples)+")";
-    const auto& c=assist.completed;
-    if(c.valid)status_+=" · counts view "+std::to_string(c.view)+" fence "+std::to_string(c.fence)+
-       " prefix="+std::to_string(c.accepted)+" fallback="+std::to_string(uint64_t(c.noPrefixFallback)+c.prefixFallback)+
-       " invalid="+std::to_string(c.invalid);
+    const auto a=post.hybridAoNativeAssistReport();
+    t.assistEncoded=a.encoded;t.assistScene=a.sceneReady;t.assistRequested=a.requested;
+    t.assistAdaptive=a.adaptive;t.assistComparable=a.comparable;t.assistSelected=a.selected;
+    t.softwareSamples=a.timing.softwareSamples;t.assistSamples=a.timing.assistSamples;
+    t.softwareMs=a.timing.softwareMs;t.assistMs=a.timing.assistMs;
+    const auto& c=a.completed;
+    t.assistCounts=c.valid;t.view=c.view;t.fence=c.fence;t.prefix=c.accepted;
+    t.noPrefixFallback=c.noPrefixFallback;t.prefixFallback=c.prefixFallback;t.invalid=c.invalid;
    }
    if(policy_.nativeValidation){
-    const auto validation=post.hybridAoNativeValidationReport();
-    status_+=" · native validation: ";
-    status_+=validation.submitted?"queued":validation.sceneReady?"not submitted":validation.requested?"scene unavailable":"unsupported policy/device";
-    const auto& c=validation.completed;
-    if(c.valid){
-     status_+=" · completed view "+std::to_string(c.view)+" fence "+std::to_string(c.fence)+
-       " hits="+std::to_string(c.agreedHits)+" misses="+std::to_string(c.agreedMisses)+
-       " conflicts="+std::to_string(c.conflicts)+" unknown="+std::to_string(c.unknown);
-     if(!c.geometryValid)status_+=" (invalid staged geometry)";
-    }
+    const auto v=post.hybridAoNativeValidationReport();
+    t.validationSubmitted=v.submitted;t.validationScene=v.sceneReady;t.validationRequested=v.requested;
+    const auto& c=v.completed;
+    t.validationCounts=c.valid;t.validationGeometry=c.geometryValid;t.validationView=c.view;t.validationFence=c.fence;
+    t.hits=c.agreedHits;t.misses=c.agreedMisses;t.conflicts=c.conflicts;t.unknown=c.unknown;
    }
    if(policy_.temporal){
-    const auto t=post.hybridNativeAoTemporalStats();
-    if(t.consumed){
-     status_+=t.historyUsed?" · history available":" · history seeded";
-     if(capture.reactiveHistoryRevision){
-       status_+=" · reactive boxes="+std::to_string(capture.reactiveBoxes);
-       if(policy_.deformedTemporal)status_+=" · pose sources="+std::to_string(capture.reactivePoseSources);
-      }
-    }
-    else status_+=" · raw AO (history unavailable)";
+    const auto h=post.hybridNativeAoTemporalStats();
+    t.temporal=true;t.temporalConsumed=h.consumed;t.historyUsed=h.historyUsed;t.deformed=policy_.deformedTemporal;
+    t.reactiveRevision=capture.reactiveHistoryRevision;t.reactiveBoxes=capture.reactiveBoxes;t.poseSources=capture.reactivePoseSources;
    }
+   status_=sceneAoStatus(t);
   }else if(capture.rejected){
    status_="geometry coverage rejected: ";
    status_+=hybridAoCaptureRejectionName(capture.rejection);
