@@ -1,5 +1,6 @@
 // What a computer player sees of the ground, in Fledge (rival_ground.fdg), is as the C++ before had it: on cliffs, hills and planets.
 // With an argument: times.
+#include "by_order.h"
 #include "engine/game/ComputerPlayerTerrain.h"
 #include <chrono>
 #include <cstdio>
@@ -120,5 +121,5 @@ int main(int argc, char**) {
     }
     printf("charts %016llx, ways %016llx (up to %zu cells), distances %016llx\n", (unsigned long long)charts.value, (unsigned long long)ways.value, longest,
            (unsigned long long)steps.value);
-    return NEMI_NUMERIC_FLOAT || (charts.value == 0x0d405ba8c8d66793 && ways.value == 0xfa6d542438fd9457 && steps.value == 0x86fa377b81193d98) ? 0 : 1;   // of the C++ before
+    return NEMI_NUMERIC_FLOAT || (charts.value == BY_ORDER(0x0d405ba8c8d66793, 0x0676cf99c8ee986b) && ways.value == BY_ORDER(0xfa6d542438fd9457, 0x9c90426b55513169) && steps.value == BY_ORDER(0x86fa377b81193d98, 0x6ad954dbb8a2ca61)) ? 0 : 1;   // of the C++ before
 }

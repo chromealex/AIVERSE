@@ -1,5 +1,6 @@
 // Bots that fight, in Fledge (bot_mind.fdg, bot_ways.fdg), press the same keys as the C++ before, and find the same ways and floors.
 // With an argument: times.
+#include "by_order.h"
 #include "engine/bots/Persistence.h"
 #include "engine/game/GameCore.h"
 #include <chrono>
@@ -176,7 +177,7 @@ int main(int argc, char**) {
         return 0;
     }
 #if !NEMI_NUMERIC_FLOAT
-    if (minds.value != 0x36badb5c3cd82628 || ways.value != 0x5e0974a32d494613 || floors.value != 0xde2eb3e49f39e704) return 1;
+    if (minds.value != BY_ORDER(0x36badb5c3cd82628, 0xc6af2385cda55348) || ways.value != BY_ORDER(0x5e0974a32d494613, 0x0407f5e6908a99e0) || floors.value != BY_ORDER(0xde2eb3e49f39e704, 0x86de5643c8f9945e)) return 1;
 #endif
     return 0;
 }

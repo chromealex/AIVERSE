@@ -1,0 +1,372 @@
+// Connections as a whole: over a network made up here (losses, delays, repeated packets, new addresses; tests/net_mobile/battle_tests.cpp and
+// tests/net_tests.cpp ask the same of the C++) and over real sockets inside this program.
+use net_air
+use net_conn
+use net_sim
+use net_tickets
+use net_udp
+use net_ways
+use time
+
+link "SocketHost.c"
+
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+const WALL: u64 = 1700000000000
+
+struct Secure {
+	net: net_sim.Network
+	key: [u8]
+	door: net_udp.Door
+	client: net_conn.Conn
+	peer: net_conn.Conn?
+	load: int
+	wrong: bool // someone else came than was let in
+}
+
+fn _clock(n: net_sim.Network) -> u64 = WALL+u64(n.now)
+
+fn _claims(game: u64) -> net_tickets.Claims {
+	return net_tickets.Claims { game, until: WALL+600000, build: 5, player: "alice", slot: 1, to_server: [], to_client: [] }
+}
+
+fn _server() -> [u8] = net_sim.address(10, 0, 0, 1, 27017)
+
+fn _phone() -> [u8] = net_sim.address(10, 1, 0, 1, 40000)
+
+fn _secure(air: net_air.AirLink, repeat_ms: long, game: u64, seed: u64) -> Secure {
+	let n = net_sim.new_network(seed)
+	n.now = 1000
+	let key = net_ways.new_key()
+	let safe = net_udp.SafeDoor { key, admit: c => c.game==42, clock: () => _clock(n), times: net_udp.safe_times(), repeat_ms, most: 4096 }
+	let door = net_udp.new_door(net_sim.open(n, _server(), net_sim.clean()), safe, r => net_ways.random(r))
+	let ticket = net_tickets.issue(r => net_ways.random(r), key, _claims(game), "x:1")
+	let client = net_udp.connect_safe(net_sim.open(n, _phone(), air), _server(), ticket, net_udp.safe_times(), repeat_ms)
+	return Secure { net: n, key, door, client, peer: none, load: 0, wrong: false }
+}
+
+fn _step(p: Secure) {
+	p.net.now += 10
+	p.client.update(p.net.now)
+	for g in net_udp.poll(p.door, p.net.now, p.load) {
+		p.peer = g.conn
+		if let c = g.claims { if c.player!="alice"||c.slot!=1||c.game!=42||len(c.to_server)!=0 { p.wrong = true } } else { p.wrong = true }
+	}
+	if let peer = p.peer { peer.update(p.net.now) }
+}
+
+fn _reach(p: Secure, most: int) -> bool {
+	for i in 0..most/10 {
+		if p.peer!=none&&p.client.state()==net_conn.ConnState.Connected { return true }
+		_step(p)
+	}
+	return false
+}
+
+fn _bytes(a, b, n: int) -> [u8] {
+	let d: [u8] = array(n, 0)
+	d[0] = a
+	if n>1 { d[1] = b }
+	return d
+}
+
+fn _count(c: net_conn.Conn, least: int) -> int {
+	var n = 0
+	for m in net_conn.all(c) { if int(m[0])>=least { n += 1 } }
+	return n
+}
+
+test "encrypted, both directions" {
+	let p = _secure(net_sim.clean(), 30, 42, 5)
+	assert _reach(p, 5000)&&!p.wrong
+	let peer = p.peer?
+	net_conn.say(p.client, _bytes(1, 2, 3))
+	net_conn.say(peer, _bytes(9, 8, 2))
+	assert net_conn.throw(p.client, _bytes(7, 7, 900))
+	assert !net_conn.throw(p.client, _bytes(7, 7, net_conn.MOST_DATAGRAM+1))
+	for i in 0..50 { _step(p) }
+	assert len(net_conn.hear(peer)?)==3&&len(net_conn.hear(p.client)?)==2&&len(net_conn.catch(peer)?)==900
+	assert net_conn.hear(peer)==none&&net_conn.catch(peer)==none
+	assert p.door.counts[0].handshakes==1&&net_udp.sessions(p.door)==1
+	assert p.client.name=="secure udp 10.0.0.1:27017"&&peer.name=="secure udp 10.1.0.1:40000 player alice"
+	p.client.close()
+	for i in 0..20 { _step(p) }
+	assert peer.state()==net_conn.ConnState.Closed&&net_udp.sessions(p.door)==0
+	peer.close()
+	assert len(keys(p.door.ends))==0
+}
+
+test "no ticket for this server, and strangers" {
+	let p = _secure(net_sim.clean(), 30, 41, 5)
+	assert !_reach(p, 1500)&&p.door.counts[0].refused>0
+	let stranger = net_sim.open(p.net, net_sim.address(10, 6, 6, 6, 5555), net_sim.clean())
+	for first in [0xA1, 0xA4, 0x77] {
+		let junk = _bytes(first, 0xA1, first==0xA1 ? 1000 : first==0xA4 ? 64 : 1)
+		stranger.post(_server(), _at(junk, 0), len(junk))
+	}
+	for i in 0..10 { _step(p) }
+	assert p.door.counts[0].damaged>=2&&net_udp.sessions(p.door)==0
+}
+
+fn _note(port: net_udp.Port, log: [[u8]], to: [u8], p: ptr, n: int) -> bool {
+	let d: [u8] = array(n, 0)
+	_copy(_at(d, 0), p, n)
+	push(log, d)
+	return port.post(to, p, n)
+}
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+
+test "repeated packets, and a phone that changes its network" {
+	let p = _secure(net_sim.clean(), 30, 42, 5)
+	let sent: [[u8]] = []
+	let mine = net_sim.address(10, 1, 0, 2, 40001)
+	let port = net_sim.open(p.net, mine, net_sim.clean())
+	let place = net_sim.find(p.net, mine)?
+	let tap = net_udp.Port { post: (to, d, n) => _note(port, sent, to, d, n), receive: port.receive, number: port.number, text: port.text, close: port.close }
+	p.client = net_udp.connect_safe(tap, _server(), net_tickets.issue(r => net_ways.random(r), p.key, _claims(42), "x:1"), net_udp.safe_times(), 30)
+	assert _reach(p, 5000)
+	let peer = p.peer?
+	for i in 0..20 {
+		net_conn.say(p.client, _bytes(i, 0, 1))
+		_step(p)
+	}
+	var got = 0
+	for i in 0..30 {
+		_step(p)
+		got += _count(peer, 0)
+	}
+	assert got==20
+	let attacker = net_sim.open(p.net, net_sim.address(10, 6, 6, 7, 6666), net_sim.clean())
+	let before = p.door.counts[0].repeated
+	for d in sent { if len(d)>0&&d[0]==0xA4 { attacker.post(_server(), _at(d, 0), len(d)) } }
+	for i in 0..10 {
+		_step(p)
+		got += _count(peer, 0)
+	}
+	assert got==20&&p.door.counts[0].repeated>before&&p.door.counts[0].moved==0
+	net_sim.rebind(place, net_sim.address(10, 2, 0, 9, 50000))
+	for i in 0..10 {
+		net_conn.say(p.client, _bytes(100+i, 0, 1))
+		net_conn.say(peer, _bytes(200+i, 0, 1))
+		_step(p)
+	}
+	var up = 0
+	var down = 0
+	for i in 0..40 {
+		_step(p)
+		up += _count(peer, 100)
+		down += _count(p.client, 200)
+	}
+	assert up==10&&down==10&&p.door.counts[0].moved==1
+	assert p.client.state()==net_conn.ConnState.Connected&&peer.state()==net_conn.ConnState.Connected
+}
+
+// 20 messages a second for 20 s: how late 95 of 100 come, -1 if any is missing.
+fn _late(repeat_ms: long, loss: int) -> long {
+	let p = _secure(net_air.AirLink { loss, burst: 1, burst_length: 4, delay: 75, uneven: 40, twice: 0 }, repeat_ms, 42, u64(11+loss))
+	if !_reach(p, 15000) { return -1 }
+	let sent: [long] = []
+	let late: [long] = []
+	for i in 0..460 {
+		if i<400 {
+			net_conn.say(p.client, _bytes(i&255, i>>8, 12))
+			push(sent, p.net.now)
+		}
+		for k in 0..5 {
+			_step(p)
+			if let peer = p.peer { for m in net_conn.all(peer) {
+				if int(m[0])+int(m[1])*256!=len(late) { return -1 }
+				push(late, p.net.now-sent[len(late)])
+				} }
+		}
+	}
+	if len(late)!=400 { return -1 }
+	sort(late)
+	return late[380]
+}
+
+test "a stream over a bad mobile link" {
+	for loss in [10, 20] {
+		let on = _late(30, loss)
+		let off = _late(0, loss)
+		assert on>=0&&off>=on&&on<300
+	}
+}
+
+test "how far a server is" {
+	let p = _secure(net_sim.clean(), 30, 42, 5)
+	let port = net_sim.open(p.net, net_sim.address(10, 3, 0, 1, 7000), net_air.AirLink { loss: 0, burst: 0, burst_length: 0, delay: 30, uneven: 0, twice: 0 })
+	p.load = 37
+	_step(p)
+	net_udp.ping(port, _server(), p.net.now)
+	let from: [u8] = array(net_udp.ADDRESS, 0)
+	let d: [u8] = array(64, 0)
+	var got = net_udp.Pong { round: -1, load: 0 }
+	for i in 0..20 {
+		_step(p)
+		let n = port.receive(from, _at(d, 0), 64)
+		if n>=0 { got = net_udp.pong(d[..n], p.net.now) }
+	}
+	assert got.round>=60&&got.round<=70&&got.load==37
+}
+
+struct Pair {
+	a: net_conn.Conn
+	b: net_conn.Conn?
+}
+
+fn _let_in(d: net_udp.Door, p: Pair, now: long) { for g in net_udp.poll(d, now, 0) { p.b = g.conn } }
+
+fn _let_web(d: net_ways.WebDoor, p: Pair, now: long) { for c in net_ways.poll_web(d, now) { p.b = c } }
+
+// Large and small messages in both directions; the time of the clock is given on.
+fn _talk(p: Pair, step: fn(Pair, long), datagrams: bool) -> bool {
+	let sizes = [1, 0, 1000, 70000, 3, 200000]
+	var said = false
+	var here = 0
+	var there = 0
+	var quick = !datagrams
+	var now: long = 1
+	while now<9000 {
+		step(p, now)
+		p.a.update(now)
+		if let b = p.b {
+			b.update(now)
+			if !said&&p.a.state()==net_conn.ConnState.Connected {
+				for n in sizes {
+					net_conn.say(p.a, array(n, 0x5A))
+					net_conn.say(b, array(n+1, 0xA5))
+				}
+				said = true
+			}
+			if datagrams&&said { net_conn.throw(p.a, _bytes(1, 2, 50)) }
+			for m in net_conn.all(b) {
+				if there>=len(sizes)||len(m)!=sizes[there]||len(m)>0&&m[len(m)-1]!=0x5A { return false }
+				there += 1
+			}
+			for m in net_conn.all(p.a) {
+				if here>=len(sizes)||len(m)!=sizes[here]+1||m[len(m)-1]!=0xA5 { return false }
+				here += 1
+			}
+			if let d = net_conn.catch(b) { quick = len(d)==50 }
+			if here==len(sizes)&&there==len(sizes)&&quick { return true }
+		}
+		now += 5
+		time.sleep(1)
+	}
+	return false
+}
+
+test "UDP over real sockets" {
+	let door = net_ways.udp_door(net_ways.udp_port(0, true)?)
+	let c = net_ways.connect("udp://127.0.0.1:"+str(door.port.number))?
+	let step: fn(Pair, long) = (p, now) => _let_in(door, p, now)
+	let p = Pair { a: c, b: none }
+	assert _talk(p, step, true)
+	assert c.name=="udp 127.0.0.1:"+str(door.port.number)
+	c.close()
+	c.close()
+	net_udp.close(door)
+	assert net_ways.connect("host:0")==none&&net_ways.connect("wss://x")==none
+}
+
+test "encrypted UDP over real sockets" {
+	let key = net_ways.new_key()
+	let door = net_ways.safe_door(net_ways.udp_port(0, true)?, key, c => c.player=="alice", 16)
+	let claims = _claims(1)
+	claims.until = net_ways.wall()+60000
+	let t = net_tickets.issue(r => net_ways.random(r), key, claims, "127.0.0.1:"+str(door.port.number))
+	let c = net_ways.connect_safe(net_tickets.decode(net_tickets.encode(t))?)?
+	let step: fn(Pair, long) = (p, now) => _let_in(door, p, now)
+	assert _talk(Pair { a: c, b: none }, step, true)
+	c.close()
+	net_udp.close(door)
+}
+
+test "WebSocket over real sockets" {
+	let door = net_ways.web_door(0, true)?
+	let c = net_ways.connect($"ws://127.0.0.1:{door.number}/game")?
+	let step: fn(Pair, long) = (p, now) => _let_web(door, p, now)
+	let p = Pair { a: c, b: none }
+	assert _talk(p, step, false)
+	assert !net_conn.throw(c, _bytes(1, 1, 1))
+	c.close()
+	let b = p.b?
+	for i in 0..100 {
+		b.update(9000+i)
+		if b.state()==net_conn.ConnState.Closed { break }
+		time.sleep(1)
+	}
+	assert b.state()==net_conn.ConnState.Closed
+	b.close()
+	net_ways.close_web(door)
+}
+
+test "who plays in this network" {
+	let host = net_ways.advertise("game", "Room of \"Ann\"", 7001)?
+	let other = net_ways.browse("other", "127.0.0.1")?
+	let mine = net_ways.browse("game", "127.0.0.1")?
+	var now: long = 1
+	while now<3000&&len(mine.hosts)==0 {
+		net_ways.update_lan(mine, now)
+		net_ways.update_lan(other, now)
+		net_ways.update_lan(host, now)
+		time.sleep(1)
+		now += 10
+	}
+	assert len(mine.hosts)==1&&len(other.hosts)==0&&mine.hosts[0].address=="127.0.0.1:7001"&&mine.hosts[0].label=="Room of \"Ann\""
+	net_ways.update_lan(mine, now+6000)
+	assert len(mine.hosts)==0
+	net_ways.close_lan(host)
+	net_ways.close_lan(other)
+	net_ways.close_lan(mine)
+	assert net_ways.advertise("game", "x", 0)==none
+}
+
+fn _line(n: int) -> str {
+	let d: [u8] = array(n, 120)
+	return str(d)
+}
+
+fn _echo(q: net_ways.Asked) -> net_ways.Answer {
+	return net_ways.Answer { status: q.path=="/none" ? 404 : 0, names: ["X-Path", q.path], body: q.method+" "+q.body, error: "", late: false }
+}
+
+test "plain HTTP" {
+	let h = net_ways.host(0, true, q => _echo(q))?
+	let small = net_ways.host(0, true, q => _echo(q))?
+	small.most = 10
+	let a = net_ways.asker()
+	let got: [net_ways.Answer] = []
+	let at = "http://127.0.0.1:"+str(h.number)
+	let large = _line(300000)
+	net_ways.ask(a, "POST", at+"/a?b=1", ["X-One", "1"], large, 5000, r => push(got, r))
+	net_ways.ask(a, "GET", at+"/none", [], "", 5000, r => push(got, r))
+	net_ways.ask(a, "POST", $"http://127.0.0.1:{small.number}/much", [], _line(11), 5000, r => push(got, r))
+	net_ways.ask(a, "GET", "https://x/", [], "", 5000, r => push(got, r))
+	assert len(got)==1&&starts_with(got[0].error, "unsupported url")
+	var now: long = 1
+	while now<4000&&len(got)<4 {
+		net_ways.update_asker(a, now)
+		net_ways.update_host(h, now)
+		net_ways.update_host(small, now)
+		time.sleep(1)
+		now += 1
+	}
+	assert len(got)==4&&len(a.jobs)==0
+	var seen = 0
+	for r in got {
+		if r.status==200 {
+			assert r.body=="POST "+large&&contains(r.names, "/a?b=1")
+			seen += 1
+		}
+		if r.status==404||r.status==413 { seen += 1 }
+	}
+	assert seen==3
+	net_ways.close_host(h)
+	net_ways.close_host(small)
+	net_ways.ask(a, "GET", at+"/", [], "", 50, r => push(got, r))
+	for i in 0..50 { net_ways.update_asker(a, 5000+i*10) }
+	assert len(got)==5&&got[4].error!=""
+}

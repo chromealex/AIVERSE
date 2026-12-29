@@ -1,5 +1,6 @@
 // Icons of a game (apps/editor/fledge/app_icons.fdg): settings with faults, warnings, the icons of a platform and the sheet of
 // previews, with the digest of the C++ before the move. The files of a build: brand_files.cpp.
+#include "by_order.h"
 #include "tests/TestCheck.h"
 #include "tools/branding/Icons.h"
 #include <chrono>
@@ -126,6 +127,6 @@ int main() {
     fs::remove_all(root, error);
     std::printf("icons: %d refused, %016llx\n", refused, static_cast<unsigned long long>(digest));
     std::fflush(stdout);
-    NEMI_TEST_CHECK(digest == 0x231e5e7b80828f5full);
+    NEMI_TEST_CHECK(digest == BY_ORDER(0x231e5e7b80828f5full, 0x9ff34931a0b52d4dull));
     return 0;
 }

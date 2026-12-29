@@ -7,6 +7,7 @@
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+BOOLEAN NTAPI SystemFunction036(PVOID to, ULONG size); /* RtlGenRandom: advapi32, no library more */
 typedef int address_size;
 #define HANDLE_OF(s) ((SOCKET)(s))
 #else
@@ -32,6 +33,7 @@ typedef socklen_t address_size;
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -205,5 +207,18 @@ int32_t nemi_system_subnets(int64_t s, uint8_t *rows, int32_t most) {
     (void)s, (void)rows, (void)most, (void)wanted, (void)subnet;
 #endif
     return count;
+}
+
+// Bytes that nobody can guess, for keys. Without them the program must not go on.
+void nemi_system_random(uint8_t *to, int64_t size) {
+#ifdef _WIN32
+    if (!SystemFunction036(to, (ULONG)size)) abort();
+#elif defined(__APPLE__)
+    arc4random_buf(to, (size_t)size);
+#else
+    FILE *file = fopen("/dev/urandom", "rb");
+    if (!file || fread(to, 1, (size_t)size, file) != (size_t)size) abort();
+    fclose(file);
+#endif
 }
 #endif

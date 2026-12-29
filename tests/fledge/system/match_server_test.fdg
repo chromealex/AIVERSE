@@ -1,0 +1,213 @@
+// The server of matches and its desk for a matchmaker, played again: 8 random scenes with 26 354 messages (lobbies, queues, ratings, seats,
+// hosted matches, checkpoints, voices, damaged messages). match_server.gz and battle_control.gz have every call, every question that the server asked
+// its host and every answer. The C++ server gave the same messages, reports and lines of the log.
+use battle_control
+use encoding
+use fs
+use inflate
+use match_bytes as bytes
+use match_house
+use match_server
+
+const CALL = 0
+const DONE = 255
+const NEW = 100
+const RATINGS = "q1:0000000000000007 1200 3\nq1:0000000000000009 -50 2\nbroken\nq2:000000000000000a 1500 7 more\n  q2:000000000000000b   900\t4\r\nz 5\n"
+
+struct Tape {
+	d: [u8]
+	at: int
+	told: int
+	wrong: int // the first place that differs, -1: none
+	back: bytes.Bag // what goes to the server
+	came: bytes.Bag
+	answer: [u8]
+	asks: [match_house.ServerAsk]
+}
+
+struct Server { call: fn(match_server.ServerOp, long, long, ptr) -> long }
+
+fn _tape(path: str) -> Tape! {
+	let d = encoding.bytes(inflate.all(fs.read(path, 0, 1<<30)?, inflate.Format.Gzip, 0)?)
+	return Tape { d, at: 0, told: 0, wrong: -1, back: bytes.bag(), came: bytes.bag(), answer: [], asks: _asks() }
+}
+
+fn _byte(t: Tape) -> int {
+	t.at += 1
+	return int(t.d[t.at-1])
+}
+
+fn _number(t: Tape) -> long {
+	var x: u64 = 0
+	var shift = 0
+	while true {
+		let b = _byte(t)
+		x |= u64(b&127)<<shift
+		shift += 7
+		if b<128 { break }
+	}
+	return long(x>>1)^-long(x&1)
+}
+
+fn _take(t: Tape, n: int) -> [u8] {
+	let out = t.d[t.at..t.at+n]
+	t.at += n
+	return out
+}
+
+fn _is(t: Tape, good: bool) { if !good&&t.wrong<0 { t.wrong = t.at } }
+
+fn _sum(d: [u8], n: int) -> long {
+	var h: long = 2166136261
+	for i in 0..n { h = (h^long(d[i]))*16777619&0xFFFFFFFF }
+	return h
+}
+
+fn _same_sum(t: Tape, p: ptr, n: int) {
+	t.came.n = 0
+	bytes.take(t.came, p, n)
+	_is(t, _sum(t.came.d, n)==long(encoding.get_le(t.d, t.at, 4)))
+	t.at += 4
+}
+
+fn _put(t: Tape, n: int, p: ptr) {
+	t.back.n = 0
+	bytes.add(t.back, t.d, t.at, n)
+	t.at += n
+	bytes.copy_out(t.back, p)
+}
+
+fn _has_bytes(what: match_house.ServerAsk) -> bool {
+	return match what {
+		match_house.ServerAsk.SEND => true
+		match_house.ServerAsk.LOG => true
+		match_house.ServerAsk.VOICE_PACKET => true
+		match_house.ServerAsk.VOICE_WISH => true
+		match_house.ServerAsk.TICKET => true
+		match_house.ServerAsk.STARTED => true
+		match_house.ServerAsk.ENDED => true
+		match_house.ServerAsk.CANCELLED => true
+		match_house.ServerAsk.REPORT => true
+		match_house.ServerAsk.REPLAY => true
+		match_house.ServerAsk.ARBITER => true
+		match_house.ServerAsk.MACHINE => true
+		match_house.ServerAsk.MACHINE_HEARS => true
+		match_house.ServerAsk.LETTER => true
+		_ => false
+	}
+}
+
+fn _asks() -> [match_house.ServerAsk] {
+	return [match_house.ServerAsk.SEND, match_house.ServerAsk.CLOSE, match_house.ServerAsk.FORGET, match_house.ServerAsk.MOVE, match_house.ServerAsk.PUMP, match_house.ServerAsk.CLOSED, match_house.ServerAsk.HEAR, match_house.ServerAsk.AGAIN, match_house.ServerAsk.LOG, match_house.ServerAsk.RANDOM, match_house.ServerAsk.VOICE_BEGIN, match_house.ServerAsk.VOICE_HERE, match_house.ServerAsk.VOICE_END, match_house.ServerAsk.VOICE_HEAR, match_house.ServerAsk.VOICE_PACKET, match_house.ServerAsk.VOICE_WISH, match_house.ServerAsk.TICKET, match_house.ServerAsk.STARTED, match_house.ServerAsk.ENDED, match_house.ServerAsk.CANCELLED, match_house.ServerAsk.REPORT, match_house.ServerAsk.REPLAY, match_house.ServerAsk.ARBITER, match_house.ServerAsk.VERDICT, match_house.ServerAsk.MACHINE, match_house.ServerAsk.MACHINE_TAKE, match_house.ServerAsk.MACHINE_HEARS, match_house.ServerAsk.MACHINE_SUM, match_house.ServerAsk.MACHINE_GONE, match_house.ServerAsk.LETTER]
+}
+
+fn _host(t: Tape, what: match_house.ServerAsk, x, y: long, p: ptr) -> long {
+	if t.wrong>=0 { return what==match_house.ServerAsk.HEAR ? -1 : 0 }
+	_is(t, t.asks[_byte(t)-1]==what&&_number(t)==x&&_number(t)==y)
+	if t.wrong>=0 { return what==match_house.ServerAsk.HEAR ? -1 : 0 }
+	t.told += 1
+	if _has_bytes(what) { _same_sum(t, p, int(y)) }
+	if what==match_house.ServerAsk.MACHINE_SUM { _same_sum(t, p, 8) }
+	let r = _number(t)
+	if what==match_house.ServerAsk.HEAR&&r>=0&&r<=y { _put(t, int(r), p) }
+	if what==match_house.ServerAsk.AGAIN { _put(t, int(_number(t)), p) }
+	return r
+}
+
+fn _op(n: int) -> match_server.ServerOp {
+	let all = [
+		match_server.ServerOp.ADD, match_server.ServerOp.UPDATE, match_server.ServerOp.STATS, match_server.ServerOp.RATING, match_server.ServerOp.RESERVE,
+		match_server.ServerOp.RESERVED, match_server.ServerOp.ALLOCATE, match_server.ServerOp.CHECKPOINT, match_server.ServerOp.RELEASE,
+		match_server.ServerOp.EXPIRE, match_server.ServerOp.ADMITS, match_server.ServerOp.HOSTED, match_server.ServerOp.BUSY, match_server.ServerOp.SAVE
+	]
+	return all[n]
+}
+
+fn _open(t: Tape) -> Server! {
+	fs.make_dir("run")?
+	fs.write("run/ratings.txt", RATINGS)?
+	var letter = _take(t, int(_number(t)))
+	return Server { call: match_server.open(letter, (what, x, y, p) => _host(t, what, x, y, p)) }
+}
+
+test "the server asks and answers as before" {
+	let t = _tape("match_server.gz")?
+	var servers = 0
+	var calls = 0
+	_is(t, _byte(t)==CALL&&_byte(t)==NEW)
+	var server = _open(t)?
+	while t.at<len(t.d)&&t.wrong<0 {
+		_is(t, _byte(t)==CALL)
+		let n = _byte(t)
+		if n==NEW {
+			server = _open(t)?
+			servers += 1
+			continue
+		}
+		let x = _number(t)
+		let y = _number(t)
+		var letter = _take(t, int(_number(t)))
+		if n==2 { letter = array(64, 0) }
+		let r = server.call(_op(n), x, y, len(letter)>0 ? bytes.at(letter) : bytes.give(t.back))
+		calls += 1
+		_is(t, _byte(t)==DONE&&_number(t)==r)
+		if n==2 { _is(t, encoding.hex(str(letter))==encoding.hex(str(_take(t, 64)))) }
+	}
+	assert t.wrong==-1
+	assert servers==7&&calls>5000&&t.told>100000
+}
+
+fn _is_of_desk(what: battle_control.ControlAsk) -> bool {
+	return what==battle_control.ControlAsk.SEEN||what==battle_control.ControlAsk.LEASE||what==battle_control.ControlAsk.RENEW||what==battle_control.ControlAsk.DROP||what==battle_control.ControlAsk.DUE
+}
+
+fn _questions() -> [battle_control.ControlAsk] {
+	return [battle_control.ControlAsk.CLOCK, battle_control.ControlAsk.HOSTED, battle_control.ControlAsk.ALLOCATE, battle_control.ControlAsk.CHECKPOINT, battle_control.ControlAsk.RELEASE, battle_control.ControlAsk.EXPIRE, battle_control.ControlAsk.STATS, battle_control.ControlAsk.REPORTS, battle_control.ControlAsk.MAP]
+}
+
+fn _asked(t: Tape, desk: fn(battle_control.ControlAsk, long, long, ptr) -> long, what: battle_control.ControlAsk, x, y: long, p: ptr) -> long {
+	if _is_of_desk(what) { return desk(what, x, y, p) }
+	t.answer = []
+	if t.wrong>=0 { return 0 }
+	_is(t, _questions()[_byte(t)-1]==what&&_number(t)==x&&_number(t)==y)
+	if t.wrong>=0 { return 0 }
+	t.told += 1
+	if what==battle_control.ControlAsk.ALLOCATE||what==battle_control.ControlAsk.MAP { _same_sum(t, p, int(x)) }
+	let r = _number(t)
+	t.answer = _take(t, int(_number(t)))
+	return r
+}
+
+test "a matchmaker hears the same" {
+	let t = _tape("battle_control.gz")?
+	var desk = battle_control.desk()
+	var lines = 0
+	while t.at<len(t.d)&&t.wrong<0 {
+		_is(t, _byte(t)==CALL)
+		let ask: fn(battle_control.ControlAsk, long, long, ptr) -> long = (what, x, y, p) => _asked(t, desk, what, x, y, p)
+		match _byte(t) {
+			0 => {
+				let line = _take(t, int(_number(t)))
+				let key = _take(t, 32)
+				let most = _number(t)
+				let late = _number(t)
+				let address = str(_take(t, int(_number(t))))
+				let said = battle_control.answer(line, key, most, late, address, ask, () => t.answer)
+				_is(t, _byte(t)==DONE&&_number(t)==len(said)&&_sum(encoding.bytes(said), len(said))==long(encoding.get_le(t.d, t.at, 4)))
+				t.at += 4
+				lines += 1
+			}
+			1 => {
+				let n = battle_control.running(ask, () => t.answer)
+				_is(t, _byte(t)==DONE&&_number(t)==n)
+			}
+			2 => {
+				battle_control.expire(ask)
+				_is(t, _byte(t)==DONE)
+			}
+			_ => { desk = battle_control.desk() }
+		}
+	}
+	assert t.wrong==-1
+	assert lines>100&&t.told>100
+}
