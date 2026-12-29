@@ -46,6 +46,7 @@
     "apps/editor/fledge/geometry_ops.fdg",
     "apps/editor/fledge/proxy_ops.fdg",
     "apps/editor/fledge/terraweave_ops.fdg",
+    "apps/editor/fledge/animation_ops.fdg",
     "apps/editor/core/TerraWeaveOps.cpp",
     "apps/editor/core/TerraWeaveOps.h",
     "apps/editor/core/TerraWeaveRecipe.h",
