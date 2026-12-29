@@ -12310,6 +12310,241 @@ FL_STATIC_ASSERT(offsetof(GranularSource, x) == 8);
 FL_STATIC_ASSERT(offsetof(GranularSource, y) == 10);
 FL_STATIC_ASSERT(offsetof(GranularSource, delta) == 16);
 FL_STATIC_ASSERT(offsetof(GranularSource, on) == 24);
+typedef struct NatureProbe { int64_t x; int64_t y; int64_t z; bool on; } NatureProbe; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(NatureProbe) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(NatureProbe) == 8);
+FL_STATIC_ASSERT(offsetof(NatureProbe, x) == 0);
+FL_STATIC_ASSERT(offsetof(NatureProbe, y) == 8);
+FL_STATIC_ASSERT(offsetof(NatureProbe, z) == 16);
+FL_STATIC_ASSERT(offsetof(NatureProbe, on) == 24);
+typedef struct NatureContact { int64_t x; int64_t y; int64_t z; int64_t wind_x; int64_t wind_y; int64_t wind_z; int64_t pull_x; int64_t pull_y; int64_t pull_z; int64_t warm; int64_t damp; int64_t pressure; int64_t rain; int64_t snow; int64_t wet; int64_t pack; int64_t ice; int64_t runoff; int64_t fire; int64_t quake; uint64_t tick; uint32_t step; bool has_air; bool has_hazard; bool valid; } NatureContact; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(NatureContact) == 176);
+FL_STATIC_ASSERT(FL_ALIGNOF(NatureContact) == 8);
+FL_STATIC_ASSERT(offsetof(NatureContact, x) == 0);
+FL_STATIC_ASSERT(offsetof(NatureContact, y) == 8);
+FL_STATIC_ASSERT(offsetof(NatureContact, z) == 16);
+FL_STATIC_ASSERT(offsetof(NatureContact, wind_x) == 24);
+FL_STATIC_ASSERT(offsetof(NatureContact, wind_y) == 32);
+FL_STATIC_ASSERT(offsetof(NatureContact, wind_z) == 40);
+FL_STATIC_ASSERT(offsetof(NatureContact, pull_x) == 48);
+FL_STATIC_ASSERT(offsetof(NatureContact, pull_y) == 56);
+FL_STATIC_ASSERT(offsetof(NatureContact, pull_z) == 64);
+FL_STATIC_ASSERT(offsetof(NatureContact, warm) == 72);
+FL_STATIC_ASSERT(offsetof(NatureContact, damp) == 80);
+FL_STATIC_ASSERT(offsetof(NatureContact, pressure) == 88);
+FL_STATIC_ASSERT(offsetof(NatureContact, rain) == 96);
+FL_STATIC_ASSERT(offsetof(NatureContact, snow) == 104);
+FL_STATIC_ASSERT(offsetof(NatureContact, wet) == 112);
+FL_STATIC_ASSERT(offsetof(NatureContact, pack) == 120);
+FL_STATIC_ASSERT(offsetof(NatureContact, ice) == 128);
+FL_STATIC_ASSERT(offsetof(NatureContact, runoff) == 136);
+FL_STATIC_ASSERT(offsetof(NatureContact, fire) == 144);
+FL_STATIC_ASSERT(offsetof(NatureContact, quake) == 152);
+FL_STATIC_ASSERT(offsetof(NatureContact, tick) == 160);
+FL_STATIC_ASSERT(offsetof(NatureContact, step) == 168);
+FL_STATIC_ASSERT(offsetof(NatureContact, has_air) == 172);
+FL_STATIC_ASSERT(offsetof(NatureContact, has_hazard) == 173);
+FL_STATIC_ASSERT(offsetof(NatureContact, valid) == 174);
+typedef struct ClimateGrid { int32_t x0; int32_t z0; int32_t wide; int32_t deep; int32_t side; } ClimateGrid; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ClimateGrid) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(ClimateGrid) == 4);
+FL_STATIC_ASSERT(offsetof(ClimateGrid, x0) == 0);
+FL_STATIC_ASSERT(offsetof(ClimateGrid, z0) == 4);
+FL_STATIC_ASSERT(offsetof(ClimateGrid, wide) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateGrid, deep) == 12);
+FL_STATIC_ASSERT(offsetof(ClimateGrid, side) == 16);
+typedef struct ClimateCell { int32_t x; int32_t z; int64_t height; } ClimateCell; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ClimateCell) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(ClimateCell) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateCell, x) == 0);
+FL_STATIC_ASSERT(offsetof(ClimateCell, z) == 4);
+FL_STATIC_ASSERT(offsetof(ClimateCell, height) == 8);
+typedef struct ClimateAir { int64_t warm; int64_t damp; int64_t pressure; int64_t wind_x; int64_t wind_z; int64_t rain; int64_t snow; } ClimateAir; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ClimateAir) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(ClimateAir) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateAir, warm) == 0);
+FL_STATIC_ASSERT(offsetof(ClimateAir, damp) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateAir, pressure) == 16);
+FL_STATIC_ASSERT(offsetof(ClimateAir, wind_x) == 24);
+FL_STATIC_ASSERT(offsetof(ClimateAir, wind_z) == 32);
+FL_STATIC_ASSERT(offsetof(ClimateAir, rain) == 40);
+FL_STATIC_ASSERT(offsetof(ClimateAir, snow) == 48);
+typedef struct ClimateGround { int64_t wet; int64_t snow; int64_t ice; } ClimateGround; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ClimateGround) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(ClimateGround) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateGround, wet) == 0);
+FL_STATIC_ASSERT(offsetof(ClimateGround, snow) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateGround, ice) == 16);
+typedef struct ClimateMatter { int64_t wetting; int64_t drying; int64_t snowing; int64_t melting; int64_t freezing; int64_t thawing; int64_t freezes; int64_t lets_through; int64_t grip; } ClimateMatter; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ClimateMatter) == 72);
+FL_STATIC_ASSERT(FL_ALIGNOF(ClimateMatter) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateMatter, wetting) == 0);
+FL_STATIC_ASSERT(offsetof(ClimateMatter, drying) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateMatter, snowing) == 16);
+FL_STATIC_ASSERT(offsetof(ClimateMatter, melting) == 24);
+FL_STATIC_ASSERT(offsetof(ClimateMatter, freezing) == 32);
+FL_STATIC_ASSERT(offsetof(ClimateMatter, thawing) == 40);
+FL_STATIC_ASSERT(offsetof(ClimateMatter, freezes) == 48);
+FL_STATIC_ASSERT(offsetof(ClimateMatter, lets_through) == 56);
+FL_STATIC_ASSERT(offsetof(ClimateMatter, grip) == 64);
+typedef struct ClimateHazard { int64_t fuel; int64_t fire; int64_t water; int64_t quake; } ClimateHazard; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ClimateHazard) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(ClimateHazard) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateHazard, fuel) == 0);
+FL_STATIC_ASSERT(offsetof(ClimateHazard, fire) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateHazard, water) == 16);
+FL_STATIC_ASSERT(offsetof(ClimateHazard, quake) == 24);
+typedef struct NatureStrain { int64_t push_x; int64_t push_y; int64_t push_z; int64_t load; int64_t moment; int64_t share; int64_t damage; uint64_t tick; bool broken; bool now; bool valid; } NatureStrain; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(NatureStrain) == 72);
+FL_STATIC_ASSERT(FL_ALIGNOF(NatureStrain) == 8);
+FL_STATIC_ASSERT(offsetof(NatureStrain, push_x) == 0);
+FL_STATIC_ASSERT(offsetof(NatureStrain, push_y) == 8);
+FL_STATIC_ASSERT(offsetof(NatureStrain, push_z) == 16);
+FL_STATIC_ASSERT(offsetof(NatureStrain, load) == 24);
+FL_STATIC_ASSERT(offsetof(NatureStrain, moment) == 32);
+FL_STATIC_ASSERT(offsetof(NatureStrain, share) == 40);
+FL_STATIC_ASSERT(offsetof(NatureStrain, damage) == 48);
+FL_STATIC_ASSERT(offsetof(NatureStrain, tick) == 56);
+FL_STATIC_ASSERT(offsetof(NatureStrain, broken) == 64);
+FL_STATIC_ASSERT(offsetof(NatureStrain, now) == 65);
+FL_STATIC_ASSERT(offsetof(NatureStrain, valid) == 66);
+typedef struct NatureFibre { int64_t arm; int64_t force; int64_t bend; int64_t tires; int64_t heals; int64_t burns; int64_t shakes; int64_t snaps; bool on; } NatureFibre; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(NatureFibre) == 72);
+FL_STATIC_ASSERT(FL_ALIGNOF(NatureFibre) == 8);
+FL_STATIC_ASSERT(offsetof(NatureFibre, arm) == 0);
+FL_STATIC_ASSERT(offsetof(NatureFibre, force) == 8);
+FL_STATIC_ASSERT(offsetof(NatureFibre, bend) == 16);
+FL_STATIC_ASSERT(offsetof(NatureFibre, tires) == 24);
+FL_STATIC_ASSERT(offsetof(NatureFibre, heals) == 32);
+FL_STATIC_ASSERT(offsetof(NatureFibre, burns) == 40);
+FL_STATIC_ASSERT(offsetof(NatureFibre, shakes) == 48);
+FL_STATIC_ASSERT(offsetof(NatureFibre, snaps) == 56);
+FL_STATIC_ASSERT(offsetof(NatureFibre, on) == 64);
+typedef struct NatureForce { int64_t wind_x; int64_t wind_y; int64_t wind_z; int64_t pull_x; int64_t pull_y; int64_t pull_z; int64_t push_x; int64_t push_y; int64_t push_z; int64_t weight_x; int64_t weight_y; int64_t weight_z; int64_t all_x; int64_t all_y; int64_t all_z; uint64_t tick; bool valid; } NatureForce; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(NatureForce) == 136);
+FL_STATIC_ASSERT(FL_ALIGNOF(NatureForce) == 8);
+FL_STATIC_ASSERT(offsetof(NatureForce, wind_x) == 0);
+FL_STATIC_ASSERT(offsetof(NatureForce, wind_y) == 8);
+FL_STATIC_ASSERT(offsetof(NatureForce, wind_z) == 16);
+FL_STATIC_ASSERT(offsetof(NatureForce, pull_x) == 24);
+FL_STATIC_ASSERT(offsetof(NatureForce, pull_y) == 32);
+FL_STATIC_ASSERT(offsetof(NatureForce, pull_z) == 40);
+FL_STATIC_ASSERT(offsetof(NatureForce, push_x) == 48);
+FL_STATIC_ASSERT(offsetof(NatureForce, push_y) == 56);
+FL_STATIC_ASSERT(offsetof(NatureForce, push_z) == 64);
+FL_STATIC_ASSERT(offsetof(NatureForce, weight_x) == 72);
+FL_STATIC_ASSERT(offsetof(NatureForce, weight_y) == 80);
+FL_STATIC_ASSERT(offsetof(NatureForce, weight_z) == 88);
+FL_STATIC_ASSERT(offsetof(NatureForce, all_x) == 96);
+FL_STATIC_ASSERT(offsetof(NatureForce, all_y) == 104);
+FL_STATIC_ASSERT(offsetof(NatureForce, all_z) == 112);
+FL_STATIC_ASSERT(offsetof(NatureForce, tick) == 120);
+FL_STATIC_ASSERT(offsetof(NatureForce, valid) == 128);
+typedef struct NatureBody { int64_t x; int64_t y; int64_t z; int64_t vx; int64_t vy; int64_t vz; int64_t mass; int64_t drag; int64_t area; int64_t air; int64_t pull; bool on; } NatureBody; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(NatureBody) == 96);
+FL_STATIC_ASSERT(FL_ALIGNOF(NatureBody) == 8);
+FL_STATIC_ASSERT(offsetof(NatureBody, x) == 0);
+FL_STATIC_ASSERT(offsetof(NatureBody, y) == 8);
+FL_STATIC_ASSERT(offsetof(NatureBody, z) == 16);
+FL_STATIC_ASSERT(offsetof(NatureBody, vx) == 24);
+FL_STATIC_ASSERT(offsetof(NatureBody, vy) == 32);
+FL_STATIC_ASSERT(offsetof(NatureBody, vz) == 40);
+FL_STATIC_ASSERT(offsetof(NatureBody, mass) == 48);
+FL_STATIC_ASSERT(offsetof(NatureBody, drag) == 56);
+FL_STATIC_ASSERT(offsetof(NatureBody, area) == 64);
+FL_STATIC_ASSERT(offsetof(NatureBody, air) == 72);
+FL_STATIC_ASSERT(offsetof(NatureBody, pull) == 80);
+FL_STATIC_ASSERT(offsetof(NatureBody, on) == 88);
+typedef struct NatureNews { uint64_t key; uint64_t tick; int64_t push_x; int64_t push_y; int64_t push_z; int64_t moment; int64_t damage; uint8_t state; } NatureNews; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(NatureNews) == 64);
+FL_STATIC_ASSERT(FL_ALIGNOF(NatureNews) == 8);
+FL_STATIC_ASSERT(offsetof(NatureNews, key) == 0);
+FL_STATIC_ASSERT(offsetof(NatureNews, tick) == 8);
+FL_STATIC_ASSERT(offsetof(NatureNews, push_x) == 16);
+FL_STATIC_ASSERT(offsetof(NatureNews, push_y) == 24);
+FL_STATIC_ASSERT(offsetof(NatureNews, push_z) == 32);
+FL_STATIC_ASSERT(offsetof(NatureNews, moment) == 40);
+FL_STATIC_ASSERT(offsetof(NatureNews, damage) == 48);
+FL_STATIC_ASSERT(offsetof(NatureNews, state) == 56);
+typedef struct ClimateAnchor { int64_t x; int64_t y; int64_t z; int64_t radius; } ClimateAnchor; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ClimateAnchor) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(ClimateAnchor) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateAnchor, x) == 0);
+FL_STATIC_ASSERT(offsetof(ClimateAnchor, y) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateAnchor, z) == 16);
+FL_STATIC_ASSERT(offsetof(ClimateAnchor, radius) == 24);
+typedef struct ClimateStorm { int64_t x; int64_t y; int64_t z; int64_t drift_x; int64_t drift_y; int64_t drift_z; int64_t eye; int64_t rim; int64_t height; int64_t around; int64_t inwards; int64_t upwards; int64_t rain; int64_t pressure; uint64_t start; uint32_t lasts; uint8_t kind; bool clockwise; bool on; } ClimateStorm; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ClimateStorm) == 128);
+FL_STATIC_ASSERT(FL_ALIGNOF(ClimateStorm) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, x) == 0);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, y) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, z) == 16);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, drift_x) == 24);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, drift_y) == 32);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, drift_z) == 40);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, eye) == 48);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, rim) == 56);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, height) == 64);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, around) == 72);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, inwards) == 80);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, upwards) == 88);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, rain) == 96);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, pressure) == 104);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, start) == 112);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, lasts) == 120);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, kind) == 124);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, clockwise) == 125);
+FL_STATIC_ASSERT(offsetof(ClimateStorm, on) == 126);
+typedef struct ClimateFront { int64_t x; int64_t z; int64_t speed_x; int64_t speed_z; int64_t radius; int64_t warm; int64_t damp; int64_t pressure; int64_t wind_x; int64_t wind_z; int64_t rain; } ClimateFront; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ClimateFront) == 88);
+FL_STATIC_ASSERT(FL_ALIGNOF(ClimateFront) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateFront, x) == 0);
+FL_STATIC_ASSERT(offsetof(ClimateFront, z) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateFront, speed_x) == 16);
+FL_STATIC_ASSERT(offsetof(ClimateFront, speed_z) == 24);
+FL_STATIC_ASSERT(offsetof(ClimateFront, radius) == 32);
+FL_STATIC_ASSERT(offsetof(ClimateFront, warm) == 40);
+FL_STATIC_ASSERT(offsetof(ClimateFront, damp) == 48);
+FL_STATIC_ASSERT(offsetof(ClimateFront, pressure) == 56);
+FL_STATIC_ASSERT(offsetof(ClimateFront, wind_x) == 64);
+FL_STATIC_ASSERT(offsetof(ClimateFront, wind_z) == 72);
+FL_STATIC_ASSERT(offsetof(ClimateFront, rain) == 80);
+typedef struct ClimateView { int32_t x; int32_t z; int32_t wide; int32_t deep; int32_t step; int32_t layer; } ClimateView; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ClimateView) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(ClimateView) == 4);
+FL_STATIC_ASSERT(offsetof(ClimateView, x) == 0);
+FL_STATIC_ASSERT(offsetof(ClimateView, z) == 4);
+FL_STATIC_ASSERT(offsetof(ClimateView, wide) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateView, deep) == 12);
+FL_STATIC_ASSERT(offsetof(ClimateView, step) == 16);
+FL_STATIC_ASSERT(offsetof(ClimateView, layer) == 20);
+typedef struct ClimateRange { int64_t low; int64_t high; int32_t count; } ClimateRange; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ClimateRange) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(ClimateRange) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateRange, low) == 0);
+FL_STATIC_ASSERT(offsetof(ClimateRange, high) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateRange, count) == 16);
+typedef struct ClimateTile { int32_t x; int32_t z; int64_t x0; int64_t y0; int64_t z0; int64_t x1; int64_t y1; int64_t z1; int64_t x2; int64_t y2; int64_t z2; int64_t x3; int64_t y3; int64_t z3; uint8_t red; uint8_t green; uint8_t blue; uint8_t alpha; } ClimateTile; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ClimateTile) == 112);
+FL_STATIC_ASSERT(FL_ALIGNOF(ClimateTile) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateTile, x) == 0);
+FL_STATIC_ASSERT(offsetof(ClimateTile, z) == 4);
+FL_STATIC_ASSERT(offsetof(ClimateTile, x0) == 8);
+FL_STATIC_ASSERT(offsetof(ClimateTile, y0) == 16);
+FL_STATIC_ASSERT(offsetof(ClimateTile, z0) == 24);
+FL_STATIC_ASSERT(offsetof(ClimateTile, x1) == 32);
+FL_STATIC_ASSERT(offsetof(ClimateTile, y1) == 40);
+FL_STATIC_ASSERT(offsetof(ClimateTile, z1) == 48);
+FL_STATIC_ASSERT(offsetof(ClimateTile, x2) == 56);
+FL_STATIC_ASSERT(offsetof(ClimateTile, y2) == 64);
+FL_STATIC_ASSERT(offsetof(ClimateTile, z2) == 72);
+FL_STATIC_ASSERT(offsetof(ClimateTile, x3) == 80);
+FL_STATIC_ASSERT(offsetof(ClimateTile, y3) == 88);
+FL_STATIC_ASSERT(offsetof(ClimateTile, z3) == 96);
+FL_STATIC_ASSERT(offsetof(ClimateTile, red) == 104);
+FL_STATIC_ASSERT(offsetof(ClimateTile, green) == 105);
+FL_STATIC_ASSERT(offsetof(ClimateTile, blue) == 106);
+FL_STATIC_ASSERT(offsetof(ClimateTile, alpha) == 107);
 typedef struct fx_table_Turn { vectors_Vec x; vectors_Vec y; vectors_Vec z; } fx_table_Turn; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(fx_table_Turn) == 36);
 FL_STATIC_ASSERT(FL_ALIGNOF(fx_table_Turn) == 4);
@@ -20969,6 +21204,86 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GranularField) == FL_ALIGNOF(int64_t));
 typedef struct { GranularSource *ptr; int64_t len; } fl_arr_GranularSource;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_GranularSource) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_NatureProbe
+#define FL_TYPE_fl_arr_NatureProbe
+typedef struct { NatureProbe *ptr; int64_t len; } fl_arr_NatureProbe;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_NatureProbe) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_NatureContact
+#define FL_TYPE_fl_arr_NatureContact
+typedef struct { NatureContact *ptr; int64_t len; } fl_arr_NatureContact;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_NatureContact) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ClimateCell
+#define FL_TYPE_fl_arr_ClimateCell
+typedef struct { ClimateCell *ptr; int64_t len; } fl_arr_ClimateCell;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ClimateCell) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ClimateAir
+#define FL_TYPE_fl_arr_ClimateAir
+typedef struct { ClimateAir *ptr; int64_t len; } fl_arr_ClimateAir;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ClimateAir) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ClimateGround
+#define FL_TYPE_fl_arr_ClimateGround
+typedef struct { ClimateGround *ptr; int64_t len; } fl_arr_ClimateGround;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ClimateGround) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ClimateMatter
+#define FL_TYPE_fl_arr_ClimateMatter
+typedef struct { ClimateMatter *ptr; int64_t len; } fl_arr_ClimateMatter;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ClimateMatter) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ClimateHazard
+#define FL_TYPE_fl_arr_ClimateHazard
+typedef struct { ClimateHazard *ptr; int64_t len; } fl_arr_ClimateHazard;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ClimateHazard) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_NatureStrain
+#define FL_TYPE_fl_arr_NatureStrain
+typedef struct { NatureStrain *ptr; int64_t len; } fl_arr_NatureStrain;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_NatureStrain) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_NatureFibre
+#define FL_TYPE_fl_arr_NatureFibre
+typedef struct { NatureFibre *ptr; int64_t len; } fl_arr_NatureFibre;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_NatureFibre) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_NatureForce
+#define FL_TYPE_fl_arr_NatureForce
+typedef struct { NatureForce *ptr; int64_t len; } fl_arr_NatureForce;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_NatureForce) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_NatureBody
+#define FL_TYPE_fl_arr_NatureBody
+typedef struct { NatureBody *ptr; int64_t len; } fl_arr_NatureBody;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_NatureBody) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ClimateAnchor
+#define FL_TYPE_fl_arr_ClimateAnchor
+typedef struct { ClimateAnchor *ptr; int64_t len; } fl_arr_ClimateAnchor;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ClimateAnchor) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ClimateStorm
+#define FL_TYPE_fl_arr_ClimateStorm
+typedef struct { ClimateStorm *ptr; int64_t len; } fl_arr_ClimateStorm;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ClimateStorm) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ClimateFront
+#define FL_TYPE_fl_arr_ClimateFront
+typedef struct { ClimateFront *ptr; int64_t len; } fl_arr_ClimateFront;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ClimateFront) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_ClimateTile
+#define FL_TYPE_fl_arr_ClimateTile
+typedef struct { ClimateTile *ptr; int64_t len; } fl_arr_ClimateTile;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ClimateTile) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_NatureNews
+#define FL_TYPE_fl_arr_NatureNews
+typedef struct { NatureNews *ptr; int64_t len; } fl_arr_NatureNews;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_NatureNews) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_Emitter
 #define FL_TYPE_fl_arr_Emitter
 typedef struct { Emitter *ptr; int64_t len; } fl_arr_Emitter;
@@ -27306,6 +27621,78 @@ bool nemi_fdg_echo_propagate(fl_arr_int zone_slot, fl_arr_Entity zone_owner, fl_
 bool nemi_fdg_granular_sound(fl_arr_GranularField field, fl_arr_long mass, fl_arr_u8 solid);
 int32_t nemi_fdg_granular_ready(fl_arr_int slot, fl_arr_Entity owner, fl_arr_GranularField fields, fl_arr_Entity source_owner, fl_arr_GranularSource sources, fl_arr_long mass, fl_arr_u8 solid, int64_t tick);
 void nemi_fdg_granular_settle(fl_arr_GranularField fields, int32_t index, fl_arr_long mass, fl_arr_u8 solid, int32_t way, int64_t tick, fl_arr_long work);
+int32_t nemi_fdg_nature_asked(fl_arr_Entity owner, fl_arr_int probe_slot, fl_arr_Entity probe_owner, fl_arr_NatureProbe probe, fl_arr_int rows, fl_arr_Fix places);
+int32_t nemi_fdg_nature_asked_float(fl_arr_Entity owner, fl_arr_int probe_slot, fl_arr_Entity probe_owner, fl_arr_NatureProbe probe, fl_arr_int rows, fl_arr_Float places);
+void nemi_fdg_nature_feel(fl_arr_NatureContact contacts, ClimateGrid grid, fl_arr_Entity cells, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int cell_slot, fl_arr_Entity cell_owner, fl_arr_ClimateCell cell, fl_arr_int air_slot, fl_arr_Entity air_owner, fl_arr_ClimateAir air, fl_arr_int ground_slot, fl_arr_Entity ground_owner, fl_arr_ClimateGround ground, fl_arr_int matter_slot, fl_arr_Entity matter_owner, fl_arr_ClimateMatter matter, fl_arr_int hazard_slot, fl_arr_Entity hazard_owner, fl_arr_ClimateHazard hazard, fl_arr_int rows, fl_arr_Fix places, fl_arr_Fix the_winds, fl_arr_Fix pulls, uint64_t tick, int64_t step);
+void nemi_fdg_nature_feel_float(fl_arr_NatureContact contacts, ClimateGrid grid, fl_arr_Entity cells, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int cell_slot, fl_arr_Entity cell_owner, fl_arr_ClimateCell cell, fl_arr_int air_slot, fl_arr_Entity air_owner, fl_arr_ClimateAir air, fl_arr_int ground_slot, fl_arr_Entity ground_owner, fl_arr_ClimateGround ground, fl_arr_int matter_slot, fl_arr_Entity matter_owner, fl_arr_ClimateMatter matter, fl_arr_int hazard_slot, fl_arr_Entity hazard_owner, fl_arr_ClimateHazard hazard, fl_arr_int rows, fl_arr_Float places, fl_arr_Float the_winds, fl_arr_Float pulls, uint64_t tick, int64_t step);
+void nemi_fdg_nature_strain(fl_arr_Entity owner, fl_arr_NatureStrain strains, fl_arr_int fibre_slot, fl_arr_Entity fibre_owner, fl_arr_NatureFibre fibre, fl_arr_int force_slot, fl_arr_Entity force_owner, fl_arr_NatureForce force, fl_arr_int body_slot, fl_arr_Entity body_owner, fl_arr_NatureBody body, fl_arr_int contact_slot, fl_arr_Entity contact_owner, fl_arr_NatureContact contact, fl_arr_int probe_slot, fl_arr_Entity probe_owner, fl_arr_NatureProbe probe, uint64_t tick);
+void nemi_fdg_nature_strain_float(fl_arr_Entity owner, fl_arr_NatureStrain strains, fl_arr_int fibre_slot, fl_arr_Entity fibre_owner, fl_arr_NatureFibre fibre, fl_arr_int force_slot, fl_arr_Entity force_owner, fl_arr_NatureForce force, fl_arr_int body_slot, fl_arr_Entity body_owner, fl_arr_NatureBody body, fl_arr_int contact_slot, fl_arr_Entity contact_owner, fl_arr_NatureContact contact, fl_arr_int probe_slot, fl_arr_Entity probe_owner, fl_arr_NatureProbe probe, uint64_t tick);
+bool nemi_fdg_nature_fibre_sound(NatureFibre fibre);
+bool nemi_fdg_nature_fibre_sound_float(NatureFibre fibre);
+bool nemi_fdg_nature_ready_again(NatureNews news, NatureStrain strain, uint64_t key, uint64_t told_at, uint64_t tick);
+bool nemi_fdg_nature_ready_again_float(NatureNews news, NatureStrain strain, uint64_t key, uint64_t told_at, uint64_t tick);
+void nemi_fdg_climate_response(fl_arr_Fix a0, ClimateAir air, ClimateGround ground, int64_t lets_through, int64_t grip);
+void nemi_fdg_climate_response_float(fl_arr_Float a0, ClimateAir air, ClimateGround ground, int64_t lets_through, int64_t grip);
+void nemi_fdg_climate_wake(fl_arr_u8 awake, int32_t wide, int32_t size, ClimateGrid grid, fl_arr_ClimateAnchor anchors);
+void nemi_fdg_climate_wake_float(fl_arr_u8 awake, int32_t wide, int32_t size, ClimateGrid grid, fl_arr_ClimateAnchor anchors);
+void nemi_fdg_climate_storms(fl_arr_ClimateStorm storms, uint64_t tick);
+void nemi_fdg_climate_storms_float(fl_arr_ClimateStorm storms, uint64_t tick);
+void nemi_fdg_climate_fronts(fl_arr_ClimateFront fronts);
+void nemi_fdg_climate_fronts_float(fl_arr_ClimateFront fronts);
+int32_t nemi_fdg_climate_look(ClimateView view, ClimateGrid grid, fl_arr_Entity cells, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int cell_slot, fl_arr_Entity cell_owner, fl_arr_ClimateCell cell, fl_arr_int air_slot, fl_arr_Entity air_owner, fl_arr_ClimateAir air, fl_arr_int ground_slot, fl_arr_Entity ground_owner, fl_arr_ClimateGround ground, fl_arr_int matter_slot, fl_arr_Entity matter_owner, fl_arr_ClimateMatter matter, fl_arr_int hazard_slot, fl_arr_Entity hazard_owner, fl_arr_ClimateHazard hazard, fl_arr_long values, fl_arr_u8 there, fl_arr_int rows, fl_arr_Fix places);
+int32_t nemi_fdg_climate_look_float(ClimateView view, ClimateGrid grid, fl_arr_Entity cells, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int cell_slot, fl_arr_Entity cell_owner, fl_arr_ClimateCell cell, fl_arr_int air_slot, fl_arr_Entity air_owner, fl_arr_ClimateAir air, fl_arr_int ground_slot, fl_arr_Entity ground_owner, fl_arr_ClimateGround ground, fl_arr_int matter_slot, fl_arr_Entity matter_owner, fl_arr_ClimateMatter matter, fl_arr_int hazard_slot, fl_arr_Entity hazard_owner, fl_arr_ClimateHazard hazard, fl_arr_long values, fl_arr_u8 there, fl_arr_int rows, fl_arr_Float places);
+void nemi_fdg_climate_look_in_space(int32_t layer, fl_arr_long values, fl_arr_u8 there, fl_arr_int rows, fl_arr_Fix field);
+void nemi_fdg_climate_look_in_space_float(int32_t layer, fl_arr_long values, fl_arr_u8 there, fl_arr_int rows, fl_arr_Float field);
+int32_t nemi_fdg_climate_tiles(ClimateView view, ClimateRange range, int32_t wide, ClimateGrid grid, fl_arr_Entity cells, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int cell_slot, fl_arr_Entity cell_owner, fl_arr_ClimateCell cell, fl_arr_int air_slot, fl_arr_Entity air_owner, fl_arr_ClimateAir air, fl_arr_int ground_slot, fl_arr_Entity ground_owner, fl_arr_ClimateGround ground, fl_arr_int matter_slot, fl_arr_Entity matter_owner, fl_arr_ClimateMatter matter, fl_arr_int hazard_slot, fl_arr_Entity hazard_owner, fl_arr_ClimateHazard hazard, fl_arr_long values, fl_arr_u8 there, int32_t palette, Fix lift, fl_arr_ClimateTile a26);
+int32_t nemi_fdg_climate_tiles_float(ClimateView view, ClimateRange range, int32_t wide, ClimateGrid grid, fl_arr_Entity cells, fl_arr_int gens, fl_arr_u8 alive, fl_arr_int cell_slot, fl_arr_Entity cell_owner, fl_arr_ClimateCell cell, fl_arr_int air_slot, fl_arr_Entity air_owner, fl_arr_ClimateAir air, fl_arr_int ground_slot, fl_arr_Entity ground_owner, fl_arr_ClimateGround ground, fl_arr_int matter_slot, fl_arr_Entity matter_owner, fl_arr_ClimateMatter matter, fl_arr_int hazard_slot, fl_arr_Entity hazard_owner, fl_arr_ClimateHazard hazard, fl_arr_long values, fl_arr_u8 there, int32_t palette, Float lift, fl_arr_ClimateTile a26);
+uint64_t nemi_fdg_nature_news_key(Entity e, uint64_t tick);
+void nemi_fdg_nature_report(fl_arr_Entity owner, fl_arr_NatureNews news, fl_arr_int strain_slot, fl_arr_Entity strain_owner, fl_arr_NatureStrain strain, uint64_t tick);
+int32_t nemi_fdg_nature_waiting(fl_arr_Entity owner, fl_arr_NatureNews news, fl_arr_int rows);
+bool nemi_fdg_nature_told(NatureNews news, uint64_t key, uint64_t tick);
+int64_t nemi_fdg_climate_awake_cells(fl_arr_u8 awake, int32_t wide, int32_t size, int32_t across, int32_t count);
+bool nemi_fdg_climate_view_sound(ClimateView view);
+ClimateRange nemi_fdg_climate_range(fl_arr_long values, fl_arr_u8 there);
+int32_t nemi_fdg_climate_share(int64_t value, int64_t low, int64_t high);
+int64_t nemi_fdg_climate_colour(int32_t share, int32_t palette);
+int32_t nemi_fdg_climate_blend(int32_t from, int32_t to, int32_t share);
+int64_t nemi_fdg_climate_in_space(int32_t layer, fl_arr_Fix field);
+int64_t nemi_fdg_climate_in_space_float(int32_t layer, fl_arr_Float field);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_climate_file(fl_arr_u8 texts, fl_arr_TextSpot spots, bool hears, fl_fn_int_int_str_str__void tell, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_climate_fields(fl_arr_u8 texts, fl_arr_TextSpot spots, bool hears, fl_fn_int_int_str_str__void tell, fl_arr_bool on, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_climate_weathers(fl_arr_u8 texts, fl_arr_TextSpot spots, bool hears, fl_fn_int_int_str_str__void tell, int64_t rate, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_climate_tornadoes(fl_arr_u8 texts, fl_arr_TextSpot spots, bool hears, fl_fn_int_int_str_str__void tell, int64_t rate, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_climate_ignitions(fl_arr_u8 texts, fl_arr_TextSpot spots, bool hears, fl_fn_int_int_str_str__void tell, int64_t rate, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_tornado_nature(int64_t rate);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_climate_file_float(fl_arr_u8 texts, fl_arr_TextSpot spots, bool hears, fl_fn_int_int_str_str__void tell, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_climate_fields_float(fl_arr_u8 texts, fl_arr_TextSpot spots, bool hears, fl_fn_int_int_str_str__void tell, fl_arr_bool on, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_climate_weathers_float(fl_arr_u8 texts, fl_arr_TextSpot spots, bool hears, fl_fn_int_int_str_str__void tell, int64_t rate, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_climate_tornadoes_float(fl_arr_u8 texts, fl_arr_TextSpot spots, bool hears, fl_fn_int_int_str_str__void tell, int64_t rate, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_climate_ignitions_float(fl_arr_u8 texts, fl_arr_TextSpot spots, bool hears, fl_fn_int_int_str_str__void tell, int64_t rate, fl_arr_long *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_tornado_nature_float(int64_t rate);
+bool nemi_fdg_climate_name(fl_str name);
+bool nemi_fdg_climate_field_sound(fl_str name, int32_t kind, fl_arr_long numbers);
+bool nemi_fdg_climate_field_sound_float(fl_str name, int32_t kind, fl_arr_long numbers);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_climate_plan(fl_arr_str before, fl_arr_int old_kinds, fl_arr_str old, fl_arr_str after, fl_arr_int new_kinds, fl_arr_str a5);
+int64_t nemi_fdg_planet_snow_area(fl_arr_Fix corners);
+int64_t nemi_fdg_planet_snow_area_float(fl_arr_Float corners);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_planet_snow_tick(fl_arr_long columns, fl_arr_Fix air, fl_arr_Fix ways, fl_arr_int places, fl_arr_int bodies, fl_arr_int next, fl_arr_u32 rules, fl_arr_long totals);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_long nemi_fdg_planet_snow_tick_float(fl_arr_long columns, fl_arr_Float air, fl_arr_Float ways, fl_arr_int places, fl_arr_int bodies, fl_arr_int next, fl_arr_u32 rules, fl_arr_long totals);
+int64_t nemi_fdg_tracks_relief(fl_arr_u32 tracks, int64_t entity, int64_t u, int64_t v, int32_t parts);
 void nemi_fdg_minimap_ground(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 cells, fl_arr_u8 painted, fl_arr_int painted_sizes, fl_arr_int a5);
 void nemi_fdg_minimap_fog(fl_arr_f32 at, fl_arr_int sizes, fl_arr_u8 seen, fl_arr_int pixels);
 void nemi_fdg_minimap_dots(fl_arr_f32 at, fl_arr_int sizes, fl_arr_f32 places, fl_arr_int colours, fl_arr_int pixels);
