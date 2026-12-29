@@ -1,7 +1,7 @@
 // Bodies that swing with a tone (engine/mechanics/Resonance.h): how near the tone is to their own, the share that a joint hands on, and a pulse that
 // runs through the joints of a building (engine/world/ResonanceLinks.h).
 //
-// The twin for the graphics card is engine/mechanics/GpuResonance.h.
+// The twin for the graphics card is mechanic_gpu.fdg.
 use graphs
 use real
 

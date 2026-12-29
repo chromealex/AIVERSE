@@ -716,9 +716,10 @@ fn effect_targets(g: game.Game, e: ability_data.EffectDef, ctx: game_state.Effec
 		if f.sort_==ability_data.SortBy.Random {
 			var i = len(out)
 			while i>1 {
+				let other = chance.below(g.chance, i)
 				let kept = out[i-1]
-				out[i-1] = out[chance.below(g.chance, i)]
-				out[chance.below(g.chance, i)] = kept
+				out[i-1] = out[other]
+				out[other] = kept
 				i -= 1
 			}
 		} else if f.sort_!=ability_data.SortBy.None {
@@ -738,14 +739,13 @@ fn _targets(g: game.Game, e: ability_data.EffectDef, ctx: game_state.EffectCtx) 
 	let t = effect_targets(g, e, ctx)
 	if e.budget>0 {
 		// at most `budget` targets over the life of the area / status it runs in
-		let list2 = skill_objects.budget_counter(g, ctx)
-		let used = 0
-		if len(list2)>used {
-			let left = max(e.budget-list2[used], 0)
+		let used = skill_objects.budget_used(g, ctx, 0)
+		if used>=0 {
+			let left = max(e.budget-used, 0)
 			if len(t)>left {
 				pairs.resize(t, left, pools.new_entity())
 			}
-			list2[used] += len(t)
+			skill_objects.budget_used(g, ctx, len(t))
 		}
 	}
 	if e.target_chance<num.one() {
@@ -1096,9 +1096,10 @@ fn apply_effect(g: game.Game, e: ability_data.EffectDef, list: int, index: int, 
 				// pick a random remaining position each time
 				var i = 0
 				while i+1<len(order) {
+					let other = i+chance.below(g.chance, len(order)-i)
 					let kept = order[i]
-					order[i] = order[i+chance.below(g.chance, len(order)-i)]
-					order[i+chance.below(g.chance, len(order)-i)] = kept
+					order[i] = order[other]
+					order[other] = kept
 					i += 1
 				}
 			}

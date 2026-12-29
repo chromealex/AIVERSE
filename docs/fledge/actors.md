@@ -82,3 +82,20 @@ Earlier stages of this part are in [world.md](world.md). Times are microseconds 
   instead of 23.3. Slower: 1000 lists 12.2 ms instead of 9.1, 1500 rivers 5.4 instead of 5.1, 4000 changes of doors 0.9 instead of 0.6. Different from
   before on purpose: a model of a world may do without `.batching.json` and `.wind.json` next to it. Until now such a piece of the world was refused, so
   `examples/world/streamed` showed nothing.
+- **Papers of a world** (`world_papers.fdg`, `meadow_papers.fdg`): what the JSON of a world says about its files, the walls and ground of a piece, its
+  forest, horizon and meadows, with the same complaints about wrong ones. Compared with the C++ before on 600 worlds, 400 pieces, 4000 trees, 2000
+  forests, 1500 horizons and 4000 meadows and grasses (`tests/fledge/world_papers.cpp`). Meadows 28 ms instead of 111. Slower: worlds 13.5 instead of
+  9.1, pieces 7.3 instead of 4.7, trees 7.0 instead of 4.2, horizons 57 instead of 45. A world is read once, when it is opened.
+- **A match of people as a whole** (`engine/fledge/game/actor.fdg` with `actor_host`, `actor_people`, `actor_gear`, `actor_rules`, `actor_play`,
+  `actor_shots`, `actor_houses`, `fnv_sum`): how it begins out of rules and a map, keys, shots with and without a program, things, cars without a type,
+  blades, rounds, the bomb, houses, units and buildings of a grid, and the checksum, all in Fledge without C++. 216 matches of nine kinds (51763 ticks
+  with random keys) give the checksum and the events of the C++ before after every tick, with fixed point. A record of nine short ones stays as a test:
+  `tests/fledge/modules/actor_match_test.fdg`. Not in it yet: last standing, vehicles with a type and races, computer players, ways of moving
+  (`locomotion`), regions, streaming and saves; their files in `engine/actor` stay until then.
+
+## Ready, waits for its callers
+
+- `engine/actor/ActorBuildings.cpp`: `game/actor_houses.fdg`
+- `engine/actor/ActorGridBodies.cpp`: `game/actor.fdg`
+- `engine/actor/ActorProjectiles.cpp`: `game/actor_shots.fdg`
+- `engine/actor/ActorMap.h`: `game/actor.fdg`

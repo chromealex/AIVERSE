@@ -71,7 +71,7 @@ C file; `NEMI_NUMERIC_FLOAT` chooses.
 - **Scripts and native modules** still work on the world of C++: Fledge asks `Session::host`, the match goes back, they act, the match goes over again.
 - Changes of rules of a match belong in the Fledge module only. What is left in `engine/game/*.cpp` reads rules, sets a match up, saves it and answers views.
 
-Slow places, to be tuned after the move: handing a match over and back 3 to 5 ms in a tick, a hook of a script about 10 ms, every call of C++ from a script
+Slow places, to be tuned after the move (`grid_fields_perf_256` fails until then): handing a match over and back 3 to 5 ms in a tick, a hook of a script about 10 ms, every call of C++ from a script
 is a round trip of its own. All of it goes away when setup, saves and the world itself are in Fledge.
 
 ## Measurements and differences
@@ -280,3 +280,10 @@ and `plants.cpp` keep sums of its meshes and pictures.
   `engine/game/fledge/RulesFields.h`, in the same place of each.
 - Triggers and the environment (`rules_triggers.fdg`, `rules_environment.fdg`): 10,011 documents, whole and damaged, 0 differ from the C++.
 - Rules "progression" are in [clients](clients.md). Still in C++: `expandDesigns`, `effectiveModes`, `buildInitialField`.
+
+## Moved, waiting for its callers
+
+C++ that calls these moves soon itself, so nothing in C++ calls them yet. The old C++ goes together with its callers.
+
+- `engine/fledge/archive.fdg`: the bytes of a save, for `engine/core/Archive.h`. Its test holds the bytes that the C++ gave. Everyone who
+  reads or writes a save in Fledge takes this module instead of a reader of their own.

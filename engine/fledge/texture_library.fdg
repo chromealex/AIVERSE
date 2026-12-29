@@ -1,0 +1,311 @@
+// Textures of a game by their paths, whether the build has put them on a page of an atlas or not (engine/atlas/TextureLibrary.h). Pages and
+// single pictures become textures when they are first asked for and live until `clear`. A picture is u32 texels, RGBA, the first row first.
+use atlas_pages as atlas
+use game_data as data
+use gpu
+use gpu_draw as draw
+use image
+
+const LIST = "_atlas/atlas.json"
+
+struct Page { file, group: str, w, h: int, alpha, mips: bool }
+
+// A sheet of pictures of one size; the picture `i` is the region "path#i".
+struct Sheet { cols, rows, w, h: int }
+
+struct Region {
+	r: [int] // the 10 numbers of the list: page, x, y, w, h, offset x and y, width and height of the first picture, turned
+	mesh: [f32]
+}
+
+struct Atlas { pages: [Page], regions: {str: Region}, sheets: {str: Sheet} }
+
+struct Picture { w, h: int, texels: [u32] }
+
+struct Source {
+	files: fn(str) -> [u8]?
+	atlas: Atlas
+	page: int // the one in `kept`, -1: none
+	kept: Picture
+}
+
+struct Texture {
+	texture: int
+	uv: [f32] // of the corners of the first picture, before it was turned: top left, top right, bottom right, bottom left
+	w, h: int // without the clear edges
+	x, y: int // of this part in the first picture
+	source_w, source_h: int
+	turned, opaque: bool
+	page: int // -1: a texture of its own
+	mesh: [f32] // empty: the rectangle. Else only what is inside is of this picture
+}
+
+struct Library {
+	source: Source
+	make: fn(Picture, str) -> int // 0: no
+	drop: fn(int)
+	warn: fn(str)
+	pages: {int: int}
+	known: {str: Texture}
+	missing: {str: bool}
+}
+
+fn no_atlas() -> Atlas = Atlas { pages: [], regions: {}, sheets: {} }
+
+fn read_atlas(text: str) -> Atlas! {
+	let names: [str] = []
+	let n = atlas.read(text, name => push(names, name))?
+	let out = no_atlas()
+	var at = 1
+	var name = 0
+	for _ in 0..n[0] {
+		push(out.pages, Page { file: names[name], group: names[name+1], w: n[at], h: n[at+1], alpha: n[at+2]!=0, mips: n[at+3]!=0 })
+		at += 4
+		name += 2
+	}
+	let regions = n[at]
+	at++
+	for _ in 0..regions {
+		let corners = n[at+10]
+		out.regions[names[name]] = Region { r: n[at..at+10], mesh: map(n[at+11..at+11+corners], x => f32(x)/f32(atlas.MESH_UNITS)) }
+		at += 11+corners
+		name++
+	}
+	let sheets = n[at]
+	at++
+	for _ in 0..sheets {
+		out.sheets[names[name]] = Sheet { cols: n[at], rows: n[at+1], w: n[at+2], h: n[at+3] }
+		at += 4
+		name++
+	}
+	return out
+}
+
+fn uv_of(r: [int], page_w, page_h: int) -> [f32] {
+	let across = f32(1)/f32(page_w)
+	let down = f32(1)/f32(page_h)
+	let turned = r[9]!=0
+	let left = f32(r[1])*across
+	let top = f32(r[2])*down
+	let right = f32(r[1]+(turned ? r[4] : r[3]))*across
+	let bottom = f32(r[2]+(turned ? r[3] : r[4]))*down
+	return turned ? [right, top, right, bottom, left, bottom, left, top] : [left, top, right, top, right, bottom, left, bottom]
+}
+
+// Where a point of the first picture is in the texture.
+fn uv_at(t: Texture, x, y: f32) -> [f32] {
+	let across = t.w>0 ? (x-f32(t.x))/f32(t.w) : f32(0)
+	let down = t.h>0 ? (y-f32(t.y))/f32(t.h) : f32(0)
+	let out: [f32] = [0.0, 0.0]
+	for i in 0..2 {
+		let top = t.uv[i]+(t.uv[2+i]-t.uv[i])*across
+		let bottom = t.uv[6+i]+(t.uv[4+i]-t.uv[6+i])*across
+		out[i] = top+(bottom-top)*down
+	}
+	return out
+}
+
+fn texels_of(b: [u8], from: int) -> [u32] {
+	let out: [u32] = array((len(b)-from)/4, 0)
+	for i in 0..len(out) {
+		let k = from+4*i
+		out[i] = long(b[k])|long(b[k+1])<<8|long(b[k+2])<<16|long(b[k+3])<<24
+	}
+	return out
+}
+
+fn _none() -> Picture = Picture { w: 0, h: 0, texels: [] }
+
+fn opened(file: [u8]) -> Picture! {
+	if len(file)>=24&&file[0]=='R'&&file[1]=='T'&&file[2]=='E'&&file[3]=='X' {
+		let head = texels_of(file[0..24], 0)
+		if !atlas.is_page(head, long(len(file))) { fail("not a page of an atlas") }
+		let w = int(head[2])
+		let h = int(head[3])
+		if (head[4]&atlas.DIFFERENCES)==0 { return Picture { w, h, texels: texels_of(file, 24) } }
+		let bytes = file[24..]
+		atlas.decode(w, h, bytes)
+		return Picture { w, h, texels: texels_of(bytes, 0) }
+	}
+	let got = image.decode(file)?
+	return Picture { w: got.width, h: got.height, texels: texels_of(got.pixels, 0) }
+}
+
+fn _open(files: fn(str) -> [u8]?, path: str) -> Picture? {
+	let file = files(path)?
+	if let got = opened(file) { return got }
+	return none
+}
+
+// A list that is damaged counts as none.
+fn source(files: fn(str) -> [u8]?) -> Source {
+	var list = no_atlas()
+	if let text = files(LIST) {
+		if let read = read_atlas(str(text)) { list = read }
+	}
+	return Source { files, atlas: list, page: -1, kept: _none() }
+}
+
+fn is_packed(s: Source, path: str) -> bool = has(s.atlas.regions, path)||has(s.atlas.sheets, path)
+
+fn _turn_to(s: Source, page: int) -> bool {
+	if s.page==page { return true }
+	s.page = -1
+	if page<0||page>=len(s.atlas.pages) { return false }
+	if let got = _open(s.files, s.atlas.pages[page].file) {
+		s.kept = got
+		s.page = page
+		return true
+	}
+	return false
+}
+
+fn _put(s: Source, r: Region, out: Picture, x, y: int) -> bool {
+	return _turn_to(s, r.r[0])&&atlas.extract(s.kept.texels, s.kept.w, s.kept.h, r.r, r.mesh, out.texels, out.w, out.h, x, y)
+}
+
+fn _clear(w, h: int) -> Picture = Picture { w, h, texels: array(w*h, 0) }
+
+// The first picture put together again.
+fn unpacked(s: Source, path: str) -> Picture? {
+	if has(s.atlas.regions, path) {
+		let r = s.atlas.regions[path]
+		if r.r[7]<=0||r.r[8]<=0 { return none }
+		let out = _clear(r.r[7], r.r[8])
+		if !_put(s, r, out, 0, 0) { return none }
+		return out
+	}
+	if !has(s.atlas.sheets, path) { return none }
+	let sheet = s.atlas.sheets[path]
+	let order = range(0, sheet.cols*sheet.rows) // page by page, so that each is opened once
+	sort_by(order, i => long(s.atlas.regions[$"{path}#{i}"].r[0])<<32|i)
+	let out = _clear(sheet.w, sheet.h)
+	for i in order {
+		let x = i%sheet.cols*(sheet.w/sheet.cols)
+		let y = i/sheet.cols*(sheet.h/sheet.rows)
+		if !_put(s, s.atlas.regions[$"{path}#{i}"], out, x, y) { return none }
+	}
+	return out
+}
+
+fn picture(s: Source, path: str) -> Picture? = is_packed(s, path) ? unpacked(s, path) : _open(s.files, path)
+
+fn forget_page(s: Source) {
+	s.page = -1
+	s.kept = _none()
+}
+
+// ---- textures
+
+extern fn _texels_at(a: [u32], bytes: long) -> ptr = "fdg_c_offset"
+
+fn library(files: fn(str) -> [u8]?, make: fn(Picture, str) -> int, drop: fn(int), warn: fn(str)) -> Library {
+	return Library { source: source(files), make, drop, warn, pages: {}, known: {}, missing: {} }
+}
+
+// `filter`: draw.LINEAR or draw.NEAREST.
+fn on_gpu(g: gpu.Gpu, filter: int, files: fn(str) -> [u8]?, warn: fn(str)) -> Library {
+	let make: fn(Picture, str) -> int = (p, label) => draw.create_texture_at(g, draw.texture_desc(p.w, p.h, draw.RGBA8, filter, label), _texels_at(p.texels, 0), 4*long(len(p.texels)))
+	return library(files, make, t => draw.destroy_texture(g, t), warn)
+}
+
+fn clear(l: Library) {
+	for page in keys(l.pages) { if l.pages[page]!=0 { l.drop(l.pages[page]) } }
+	for path in keys(l.known) { if l.known[path].page<0 { l.drop(l.known[path].texture) } }
+	l.pages = {}
+	l.known = {}
+	l.missing = {}
+	forget_page(l.source)
+}
+
+// One that cannot be opened is not tried again.
+fn _page(l: Library, page: int) -> int {
+	if has(l.pages, page) { return l.pages[page] }
+	let file = l.source.atlas.pages[page].file
+	var made = 0
+	if let got = _open(l.source.files, file) { made = l.make(got, "atlas-page") } else { l.warn($"atlas: cannot load page '{file}'") }
+	l.pages[page] = made
+	return made
+}
+
+fn _packed(l: Library, r: Region) -> Texture {
+	let n = r.r
+	let page = l.source.atlas.pages[n[0]]
+	return Texture {
+		texture: _page(l, n[0]), uv: uv_of(n, page.w, page.h), w: n[3], h: n[4], x: n[5], y: n[6], source_w: n[7], source_h: n[8],
+		turned: n[9]!=0, opaque: !page.alpha, page: n[0], mesh: r.mesh
+	}
+}
+
+fn _alone(l: Library, p: Picture) -> Texture {
+	return Texture {
+		texture: l.make(p, "texture"), uv: [0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0], w: p.w, h: p.h, x: 0, y: 0, source_w: p.w, source_h: p.h,
+		turned: false, opaque: all(p.texels, t => t>=0xff000000), page: -1, mesh: []
+	}
+}
+
+// None if there is no such file or it is damaged; that is said once.
+fn get(l: Library, path: str) -> Texture? {
+	if has(l.known, path) { return l.known[path] }
+	if has(l.missing, path) { return none }
+	var got: Texture? = none
+	if has(l.source.atlas.regions, path) { got = _packed(l, l.source.atlas.regions[path]) } else if let p = picture(l.source, path) { got = _alone(l, p) }
+	if let t = got {
+		if t.texture!=0 {
+			l.known[path] = t
+			return t
+		}
+	}
+	l.warn($"texture: cannot load '{path}'")
+	l.missing[path] = true
+	return none
+}
+
+// ---- tests
+
+fn _shelf(files: {str: [u8]}) -> fn(str) -> [u8]? {
+	return path => _at(files, path)
+}
+
+fn _at(files: {str: [u8]}, path: str) -> [u8]? {
+	if has(files, path) { return files[path] }
+	return none
+}
+
+fn _note(made: [str], label: str, p: Picture) -> int {
+	push(made, $"{label} {p.w}x{p.h}")
+	return len(made)
+}
+
+test "a packed picture, a sheet and a file" {
+	let img = image.new(4, 2, 0xff0000ff)
+	image.set(img, 1, 0, 0x00ff00ff)
+	image.set(img, 3, 1, 0x0000ff80)
+	let files: {str: [u8]} = {}
+	files["_atlas/ui-0.png"] = image.encode(img, "png", 0)?
+	files["lone.tga"] = image.encode(img, "tga", 0)?
+	files["bad.png"] = [1, 2, 3]
+	let list = "{\"version\": 1, \"pages\": [{\"file\": \"_atlas/ui-0.png\", \"group\": \"ui\", \"w\": 4, \"h\": 2, \"alpha\": true},"+
+		"{\"file\": \"gone.png\", \"group\": \"ui\", \"w\": 4, \"h\": 2}], \"textures\": {\"a\": [0, 1, 0, 2, 1, 1, 1, 4, 3, 0],"+
+		"\"b\": [1, 0, 0, 1, 1, 0, 0, 1, 1, 0], \"s#0\": [0, 0, 0, 2, 2, 0, 0, 2, 2, 0], \"s#1\": [0, 2, 0, 2, 2, 0, 0, 2, 2, 1]}, \"sheets\": {\"s\": [2, 1, 4, 2]}}"
+	files[LIST] = data.bytes_of(list)
+	let said: [str] = []
+	let made: [str] = []
+	let gone: [int] = []
+	let make: fn(Picture, str) -> int = (p, label) => _note(made, label, p)
+	let l = library(_shelf(files), make, t => push(gone, t), w => push(said, w))
+	let a = get(l, "a")?
+	assert a.page==0&&a.texture==1&&join(map(a.uv, x => str(x)), " ")=="0.25 0.0 0.75 0.0 0.75 0.5 0.25 0.5"
+	assert join(map(uv_at(a, 2.0, 1.5), x => str(x)), " ")=="0.5 0.25"
+	assert get(l, "b")==none&&get(l, "b")==none&&get(l, "bad.png")==none
+	let s = get(l, "s")?
+	assert s.page== -1&&!s.opaque&&s.source_w==4
+	let lone = get(l, "lone.tga")?
+	assert lone.w==4
+	assert join(made, ", ")=="atlas-page 4x2, texture 4x2, texture 4x2"
+	assert join(said, ", ")=="atlas: cannot load page 'gone.png', texture: cannot load 'b', texture: cannot load 'bad.png'"
+	let back = picture(l.source, "a")?
+	assert back.w==4&&back.h==3&&back.texels[5]==0xff00ff00&&back.texels[4]==0
+	clear(l)
+	assert len(gone)==3&&len(keys(l.known))==0
+}

@@ -1,0 +1,179 @@
+// Meadows as people write them (engine/world/TerraWeaveGrassSpeciesJson.h says how): the name of one that is known, or kinds of grass, tufts and the
+// slow change of the field, each with the known one below it.
+use game_rows as doc
+use meadow
+use packet
+use rules_doc as rules
+use real
+
+const _HEAD = 15 // the only number that is written as a word
+const _COLOURS = 23
+
+fn _known[T: real.Real](b: rules.Book[T], j: doc.At, keys: [str], where: str) -> ! {
+	for m in rules.members(b, j) {
+		if !any(keys, k => k==m.name) { fail(where+": unknown key '"+m.name+"'") }
+	}
+}
+
+fn _number[T: real.Real](b: rules.Book[T], j: doc.At, key: str, other: int, where: str) -> int! {
+	if !rules.has(b, j, key) { return other }
+	let v = rules.at(b, j, key)
+	if !rules.is_number(b, v) { fail(where+": '"+key+"' must be a number") }
+	let n = rules.as_whole(b, v, 0)?
+	if n<0||n>100000 { fail(where+": '"+key+"' out of range") }
+	return int(n)
+}
+
+fn _colour[T: real.Real](b: rules.Book[T], j: doc.At, key: str, other: int, where: str) -> int! {
+	if !rules.has(b, j, key) { return other }
+	let v = rules.at(b, j, key)
+	let wrong = where+": '"+key+"' must be [r,g,b] 0..255"
+	if !rules.is_list(b, v)||rules.size(b, v)!=3 { fail(wrong) }
+	var out = 0
+	for c in rules.items(b, v) {
+		if !rules.is_number(b, c) { fail(wrong) }
+		let n = rules.as_whole(b, c, 0)?
+		if n<0||n>255 { fail(wrong) }
+		out = out*256+int(n)
+	}
+	return out
+}
+
+fn _head(name, where: str) -> int! {
+	return match name {
+		"none" => 0
+		"panicle" => 1
+		"spike" => 2
+		"flower" => 3
+		_ => fail(where+": unknown head '"+name+"' (none|panicle|spike|flower)")
+	}
+}
+
+// A kind of grass: its name into names, its numbers behind the others.
+fn kind[T: real.Real](b: rules.Book[T], j: doc.At, where: str, names: [str], numbers: [int]) -> ! {
+	if !rules.is_object(b, j) { fail(where+": species must be an object") }
+	let keys = map(range(0, meadow.NUMBERS), i => meadow.name(i))
+	push(keys, "preset")
+	push(keys, "name")
+	_known(b, j, keys, where)?
+	var row = meadow.plain()
+	var name = "grass"
+	if rules.has(b, j, "preset") {
+		name = rules.as_text(b, rules.at(b, j, "preset"), "")
+		row = meadow.kind(name)
+		if len(row)==0 { fail(where+": unknown species preset '"+name+"'") }
+	}
+	if rules.has(b, j, "name") { name = rules.as_text(b, rules.at(b, j, "name"), name) }
+	for i in 0..meadow.NUMBERS {
+		let key = keys[i]
+		if i>=_COLOURS {
+			row[i] = _colour(b, j, key, row[i], where)?
+		} else if i!=_HEAD {
+			row[i] = _number(b, j, key, row[i], where)?
+		} else if rules.has(b, j, key) {
+			row[i] = _head(rules.as_text(b, rules.at(b, j, key), ""), where)?
+		}
+	}
+	push(names, name)
+	for n in row { push(numbers, n) }
+}
+
+fn _good(m: meadow.Meadow, where: str) -> ! {
+	let count = len(m.names)
+	if count==0 { return }
+	var some = false
+	for i in 0..count {
+		let row = m.numbers[meadow.NUMBERS*i..meadow.NUMBERS*(i+1)]
+		let bad = meadow.wrong(row)
+		if bad>=0 { fail(where+"TerraWeave grass species '"+m.names[i]+"': "+meadow.name(bad)+" out of range") }
+		some = some||row[0]!=0
+	}
+	if !some { fail(where+"TerraWeave grass meadow: all species weights are 0") }
+	let bad = meadow.good_rules(m.rules)
+	if bad!=0 { fail(where+(bad==1 ? "TerraWeave grass meadow: clumps out of range" : "TerraWeave grass meadow: field out of range")) }
+}
+
+fn _meadow[T: real.Real](b: rules.Book[T], j: doc.At, where: str) -> meadow.Meadow! {
+	let name = rules.as_text(b, j, "")
+	if let m = meadow.meadow(name) { return m }
+	fail(where+": unknown meadow preset '"+name+"'")
+}
+
+// The whole meadow; without a word about it the grass is as it was before there were kinds.
+fn read[T: real.Real](b: rules.Book[T], where: str) -> meadow.Meadow! {
+	let j = doc.At { row: 0 }
+	let empty = meadow.Meadow { names: [], numbers: [], rules: meadow.rules() }
+	if rules.is_null(b, j) { return empty }
+	if rules.is_text(b, j) {
+		let m = _meadow(b, j, where)?
+		_good(m, "")?
+		return m
+	}
+	if !rules.is_object(b, j) { fail(where+": expected a preset name or an object") }
+	_known(b, j, ["preset", "seed", "species", "clumps", "field"], where)?
+	let m = rules.has(b, j, "preset") ? _meadow(b, rules.at(b, j, "preset"), where)? : empty
+	var r = m.rules
+	if rules.has(b, j, "seed") {
+		let v = rules.at(b, j, "seed")
+		if !rules.is_number(b, v) { fail(where+": 'seed' must be a number") }
+		r.seed = unchecked(u64(rules.as_whole(b, v, 0)?))
+	}
+	if rules.has(b, j, "species") {
+		let all = rules.at(b, j, "species")
+		if !rules.is_list(b, all) { fail(where+": 'species' must be an array") }
+		if rules.size(b, all)>8 { fail(where+": at most 8 species") }
+		m.names = []
+		m.numbers = []
+		let list = rules.items(b, all)
+		for i in 0..len(list) { kind(b, list[i], where+": species["+str(i)+"]", m.names, m.numbers)? }
+	}
+	if rules.has(b, j, "clumps") {
+		let c = rules.at(b, j, "clumps")
+		let w = where+": clumps"
+		if !rules.is_object(b, c) { fail(w+" must be an object") }
+		_known(b, c, [
+			"spacingCm", "radiusCm", "radiusVariationPermille", "clumpedPermille", "gapPermille", "mixPermille", "centreDensityPermille",
+			"fillHeightPermille"
+			], w)?
+		r.spacing = _number(b, c, "spacingCm", r.spacing, w)?
+		r.radius = _number(b, c, "radiusCm", r.radius, w)?
+		r.radius_vary = _number(b, c, "radiusVariationPermille", r.radius_vary, w)?
+		r.clumped = _number(b, c, "clumpedPermille", r.clumped, w)?
+		r.gap = _number(b, c, "gapPermille", r.gap, w)?
+		r.mix = _number(b, c, "mixPermille", r.mix, w)?
+		r.centre = _number(b, c, "centreDensityPermille", r.centre, w)?
+		r.fill = _number(b, c, "fillHeightPermille", r.fill, w)?
+	}
+	if rules.has(b, j, "field") {
+		let f = rules.at(b, j, "field")
+		let w = where+": field"
+		if !rules.is_object(b, f) { fail(w+" must be an object") }
+		_known(b, f, ["periodCm", "densityContrastPermille", "heightContrastPermille", "dryPatchPermille"], w)?
+		r.period = _number(b, f, "periodCm", r.period, w)?
+		r.thin = _number(b, f, "densityContrastPermille", r.thin, w)?
+		r.tall = _number(b, f, "heightContrastPermille", r.tall, w)?
+		r.dry = _number(b, f, "dryPatchPermille", r.dry, w)?
+	}
+	m.rules = r
+	_good(m, where+": ")?
+	return m
+}
+
+// Seed, the twelve other numbers of the rules, how many kinds, and for each its name and its numbers.
+fn sent(m: meadow.Meadow) -> [long] {
+	let p = packet.new_packet()
+	let r = m.rules
+	packet.put_mask(p, r.seed)
+	for n in [r.spacing, r.radius, r.radius_vary, r.clumped, r.gap, r.mix, r.centre, r.fill, r.period, r.thin, r.tall, r.dry, len(m.names)] { packet.put(p, n) }
+	for i in 0..len(m.names) {
+		packet.text(p, m.names[i])
+		for k in 0..meadow.NUMBERS { packet.put(p, m.numbers[meadow.NUMBERS*i+k]) }
+	}
+	return p.n
+}
+
+fn one[T: real.Real](b: rules.Book[T], where: str) -> [long]! {
+	let m = meadow.Meadow { names: [], numbers: [], rules: meadow.rules() }
+	kind(b, doc.At { row: 0 }, where, m.names, m.numbers)?
+	return sent(m)
+}

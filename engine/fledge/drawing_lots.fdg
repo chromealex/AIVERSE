@@ -1,0 +1,108 @@
+// Lots with weights, levels of experience, and loot that comes at last to the unlucky.
+
+value struct Lot {
+	id, weight: long
+}
+
+// The lot that `draw(all)` falls on, which gives a whole number from 1 to `all`. None for no weight at all, a negative one, a sum that does not fit, or
+// a number out of range.
+fn lot(rows: [Lot], draw: fn(long) -> long) -> long? {
+	var all: long = 0
+	for r in rows {
+		if r.weight<0||r.weight>9223372036854775807-all { return none }
+		all += r.weight
+	}
+	if all==0 { return none }
+	var n = draw(all)
+	if n<1||n>all { return none }
+	for r in rows {
+		if n<=r.weight { return r.id }
+		n -= r.weight
+	}
+	return none
+}
+
+// How many of the thresholds are reached. They have to grow.
+fn level(xp: long, thresholds: [long]) -> int? {
+	if xp<0 { return none }
+	var before: long = -1
+	var reached = 0
+	for t in thresholds {
+		if t<=before { return none }
+		before = t
+		if xp>=t { reached++ }
+	}
+	return reached
+}
+
+value struct Prize {
+	id, weight: long
+	rare: bool
+}
+
+struct Luck {
+	misses: long // since the last rare one
+}
+
+// With `sure_after` n the n-th try gives a rare prize if those before gave none; 0 is without this. Those in `out` cannot come. If it gives none it has
+// not drawn, except for a draw out of range, and the luck is as it was.
+fn loot(rows: [Prize], sure_after: long, luck: Luck, out: {long: bool}, draw: fn(long) -> long) -> long? {
+	if sure_after<0||luck.misses<0 { return none }
+	let sure = sure_after>0&&luck.misses>=sure_after-1
+	let seen: {long: bool} = {}
+	let lots: [Lot] = []
+	for r in rows {
+		if r.id<=0||r.weight<0||has(seen, r.id) { return none }
+		seen[r.id] = true
+		if !has(out, r.id)&&(!sure||r.rare) { push(lots, Lot { id: r.id, weight: r.weight }) }
+	}
+	if !sure&&luck.misses==9223372036854775807 { return none }
+	let id = lot(lots, draw)?
+	for r in rows {
+		if r.id==id {
+			luck.misses = r.rare ? 0 : luck.misses+1
+			break
+		}
+	}
+	return id
+}
+
+// ---- compared with engine/core/progression
+
+struct _Dice { s: u64 }
+
+fn _roll(d: _Dice, below: long) -> long {
+	d.s = unchecked(d.s*6364136223846793005+1442695040888963407)
+	return long(d.s>>33)%below
+}
+
+fn _mix(sum: u64, x: long) -> u64 = unchecked((sum^u64(x))*1099511628211)
+
+test "as in C++" {
+	let g = _Dice { s: 3 }
+	var sum: u64 = 14695981039346656037
+	let luck = Luck { misses: 0 }
+	for _ in 0..30000 {
+		let rows: [Prize] = []
+		let count = _roll(g, 7)
+		for i in 0..count {
+			let id = _roll(g, 40)==0 ? _roll(g, 3) : i+1
+			let weight = _roll(g, 60)==0 ? 9223372036854775000+_roll(g, 900) : _roll(g, 50)==0 ? -1 : _roll(g, 100)
+			push(rows, Prize { id, weight, rare: _roll(g, 4)==0 })
+		}
+		let out: {long: bool} = {}
+		if _roll(g, 3)==0 { out[_roll(g, 7)] = true }
+		if _roll(g, 500)==0 { luck.misses = [long(-1), 9223372036854775807, 0][int(_roll(g, 3))] }
+		let got = loot(rows, _roll(g, 9)-1, luck, out, all => _roll(g, 30)==0 ? 0 : _roll(g, min(all, 1000000))+1)??-5
+		sum = _mix(_mix(sum, got), luck.misses)
+		if luck.misses<0||luck.misses>1000 { luck.misses = 0 }
+		let steps: [long] = []
+		var at: long = 0
+		for _ in 0..count {
+			at += _roll(g, 30)-1
+			push(steps, at)
+		}
+		sum = _mix(sum, level(_roll(g, 120)-3, steps)??-1)
+	}
+	assert sum==12982834871853643224
+}

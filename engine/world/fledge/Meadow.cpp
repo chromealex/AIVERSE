@@ -1,5 +1,8 @@
-// engine/world/TerraWeaveGrassSpecies.h in Fledge: meadow.fdg.
+// engine/world/TerraWeaveGrassSpecies.h in Fledge: meadow.fdg, and TerraWeaveGrassSpeciesJson.h: meadow_papers.fdg.
 #include "engine/world/TerraWeaveGrassSpecies.h"
+#include "engine/fledge/Packet.h"
+#include "engine/fledge/RulesDoc.h"
+#include "engine/world/TerraWeaveGrassSpeciesJson.h"
 #include "engine/world/fledge/Meadow.h"
 #include <algorithm>
 #include <array>
@@ -115,27 +118,35 @@ std::optional<GrassMeadow> grassMeadowPreset(std::string_view name) {
     return m;
 }
 
-std::vector<std::string> grassSpeciesFields() {
-    const SmallMemory memory;
-    std::vector<std::string> out;
-    for (size_t i = 0; i < kNumbers; ++i) out.push_back(text(nemi_fdg_meadow_name(int32_t(i))));
-    return out;
-}
 namespace {
-size_t fieldAt(std::string_view name) {
-    const SmallMemory memory;
-    for (size_t i = 0; i < kNumbers; ++i)
-        if (text(nemi_fdg_meadow_name(int32_t(i))) == name) return i;
-    return kNumbers;
+template <class Read> GrassMeadow meadowOf(const Json& json, const std::string& where, Read read) {
+    const fledge::RulesDoc doc(json);
+    const ThreadMemory memory;
+    fl_arr_long out{};
+    if (read(doc.texts(), doc.spots(), doc.hears(), doc.tell(), given(where), &out)) {
+        const std::string what = nemi_fdg_error();
+        if (what.starts_with("number '") || what.starts_with("integer '")) throw JsonError(what);
+        throw std::invalid_argument(what);
+    }
+    GrassMeadow m;
+    fledge::Unpacked in(out);
+    auto& c = m.clumps;
+    auto& f = m.field;
+    in(m.worldSeed, c.spacingCm, c.radiusCm, c.radiusVariationPermille, c.clumpedPermille, c.gapPermille, c.mixPermille, c.centreDensityPermille, c.fillHeightPermille,
+       f.periodCm, f.densityContrastPermille, f.heightContrastPermille, f.dryPatchPermille);
+    m.species.resize(in.get<size_t>());
+    for (auto& s : m.species) {
+        std::string name;
+        Row numbers;
+        in(name, numbers);
+        s = species(std::move(name), numbers.data());
+    }
+    return m;
 }
 } // namespace
-uint32_t GrassSpecies::* grassSpeciesNumber(std::string_view field) {
-    const size_t i = fieldAt(field);
-    return i < kColors ? numbers[i] : nullptr;
-}
-GrassRgb GrassSpecies::* grassSpeciesColor(std::string_view field) {
-    const size_t i = fieldAt(field);
-    return i >= kColors && i < kNumbers ? colors[i - kColors] : nullptr;
+GrassMeadow parseGrassMeadow(const Json& j, const std::string& where) { return meadowOf(j, where, pick<Real>(nemi_fdg_paper_meadow, nemi_fdg_paper_meadow_float)); }
+GrassSpecies parseGrassSpecies(const Json& j, const std::string& where) {
+    return meadowOf(j, where, pick<Real>(nemi_fdg_paper_grass, nemi_fdg_paper_grass_float)).species.front();
 }
 
 GrassFieldSample sampleGrassField(const GrassMeadow& m, int64_t x, int64_t z) {

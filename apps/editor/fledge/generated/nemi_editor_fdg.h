@@ -1180,6 +1180,10 @@ fl_arr_str nemi_editor_fdg_heard_prune(fl_arr_u8 texts, fl_arr_int spots, fl_arr
 fl_arr_str nemi_editor_fdg_world_values(fl_arr_u8 bytes);
 int32_t nemi_editor_fdg_world_needs(fl_arr_u8 query);
 bool nemi_editor_fdg_world_found(fl_arr_u8 query, fl_arr_u8 texts, fl_arr_int ends, int32_t components);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_play_matching(fl_str filter, fl_arr_int kind, fl_arr_int player, fl_arr_f64 x, fl_arr_f64 z, fl_arr_str names, fl_arr_long tags, fl_arr_str tag_names, fl_arr_int buildings, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_play_places(int32_t way, fl_arr_int kind, fl_arr_int player, fl_arr_f64 x, fl_arr_f64 z, fl_arr_int of_kind, fl_arr_int of_player, fl_arr_f64 of_x, fl_arr_f64 of_z);
 int32_t nemi_editor_fdg_audio_choice(fl_str bank, fl_str profile, AudioChoice *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_audio_plan(fl_str bank, AudioChoice c, fl_arr_AudioFile files, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
