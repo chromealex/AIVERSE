@@ -3,6 +3,10 @@
   "id": "fledge-sim",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_echo.fdg",
+    "tests/fledge/modules/process_echo_test.fdg",
+    "docs/agent-handoffs/fledge-sim-process-echo.md",
+    "docs/handoffs/world-processes-stage02-echo-fledge-2026-12-30.md",
     "engine/fledge/game/outpost_rules.fdg",
     "tests/fledge/modules/outpost_rules_test.fdg",
     "tests/fledge/modules/sample_digest.fdg",

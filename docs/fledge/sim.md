@@ -4,6 +4,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [ECHO in World Processes](../agent-handoffs/fledge-sim-process-echo.md) | `game/process_echo.fdg` over `echo.propagate` | `EchoEcs.h` registration, hydration and persistence for standalone matches |
 | [Border outpost](../agent-handoffs/fledge-sim-outpost.md) | `game/outpost_rules.fdg` over the shared GameCore message and capture actions | `demos/campaign-encounter/native/EncounterRules.cpp` in standalone matches |
 | [Workshop time actions](../agent-handoffs/fledge-sim-workshop-time.md) | `game/workshop_time.fdg` over Chronos, Rewind, Parallax, Portals and the movement and building owners | `mechanics/project/TimeBindings.h`, `TimeActions.h`, pending the host switch |
 | [Private AI worker spool](../agent-handoffs/fledge-sim-ai-llm-spool.md) | `game/ai_llm_spool.fdg` | `BehaviorLlmSpoolTransport.h`, pending the host switch |
