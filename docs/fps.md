@@ -520,3 +520,9 @@ logged as `[quality]`. `NEMI_ADAPTIVE=off` keeps the starting tiers, `NEMI_RESOL
 
 The hosts also take the shader defines of the game client (`apps/client/HostShaderDefines.h`): on mobile GPUs without the static light grid, and
 on phones with the hardware filter of the sun shadow map (not in the browser). `NEMI_LIGHT_GRID=1` and `NEMI_HW_SHADOW=0` turn them off.
+
+## Movement between snapshots
+
+Snapshots come slower than frames, so the host never draws the newest one as it is. `apps/actor/SnapshotView.h` keeps the last three and one
+presentation moment a little behind them; the camera, vehicles, other characters and projectiles all take their place from that moment. New
+moving objects must use it too: something drawn at the newest snapshot next to an interpolated camera jumps at the snapshot rate.

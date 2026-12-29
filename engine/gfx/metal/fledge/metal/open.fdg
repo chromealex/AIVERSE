@@ -122,7 +122,7 @@ fn _settings(phone, simulator: bool) -> s.Settings {
 	let salt = _env("NEMI_METAL_SOURCE_SALT")
 	return s.Settings {
 		strict: _set("NEMI_METAL_REQUIRE_PRECOMPILED"), wait: wait>0.0 ? wait : 60.0,
-		clip: _env("NEMI_CLIP")!=""&&_whole("NEMI_EXIT_AFTER_FRAMES", 1, 999999999, 0)>0, late: _one("NEMI_METAL_LATE_DRAWABLE"),
+		clip: _env("NEMI_CLIP")!=""&&_whole("NEMI_EXIT_AFTER_FRAMES", 1, 999999999, 0)>0, late: _env("NEMI_METAL_LATE_DRAWABLE")=="" ? phone : _one("NEMI_METAL_LATE_DRAWABLE"),
 		encoded: _one("NEMI_GPU_ENCODED_ICB"), experimental: _one("NEMI_EXPERIMENTAL_METAL_ICB"),
 		trace: _set("NEMI_ICB_TRACE"), dirty: _one("NEMI_METAL_ICB_DIRTY_UPDATES"),
 		labels: starts_with(_env("NEMI_METAL_LABELS"), "1"),
