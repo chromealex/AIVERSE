@@ -167,6 +167,8 @@ use stage_times
 use strata
 use strata_cook
 use strata_cull
+use strata_debug
+use strata_frontier
 use strata_mask
 use strata_pages
 use strata_room
@@ -1220,6 +1222,59 @@ fn _splat_show(n, room: [f32], first: fn()) {
 @export(nemi_fdg_strata_plan) fn strata_plan(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], sight: strata_tree.StrataSight, here: [u8], ask: strata_tree.StrataAsk,
 	before: [u8], shown: [int], replaced: [u8]) -> strata_tree.StrataPlan {
 	return strata_tree.plan(nodes, numbers, roots, boxes, sight, here, ask, before, shown, replaced)
+}
+
+// What of a STRATA model all pictures of a frame draw together (engine/render/StrataPortableRender.h).
+@export(nemi_fdg_frontier_trouble) fn frontier_trouble(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], indices: [int], ceiling: long, material, count: int) -> str {
+	return strata_frontier.trouble(nodes, numbers, roots, boxes, indices, ceiling, material, count)
+}
+
+@export(nemi_fdg_frontier_refine) fn frontier_refine(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], sights: [strata_tree.StrataSight], pixels: [f32], calm: f32,
+	here, had, before, after, finer: [u8]) -> bool {
+	return strata_frontier.refine(nodes, numbers, roots, boxes, sights, pixels, calm, here, had, before, after, finer)
+}
+
+@export(nemi_fdg_frontier_refine_all) fn frontier_refine_all(nodes: [int], here, finer: [u8]) { strata_frontier.refine_all(nodes, here, finer) }
+
+@export(nemi_fdg_frontier_wishes) fn frontier_wishes(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], sights: [strata_tree.StrataSight], pixels: [f32], calm: f32,
+	had, before: [u8]) -> [int] {
+	return strata_frontier.wishes(nodes, numbers, roots, boxes, sights, pixels, calm, had, before)
+}
+
+@export(nemi_fdg_frontier_walk) fn frontier_walk(nodes, roots: [int], finer: [u8], material, most: int, offset, end: long, shown: [int]) -> int {
+	return strata_frontier.walk(nodes, roots, finer, material, most, offset, end, shown)
+}
+
+@export(nemi_fdg_frontier_runs) fn frontier_runs(nodes: [int], boxes: [f32], shown: [int], count, offset: int, spans, groups: [int], merge, all: bool, rows: [int], out: [f32]) -> int {
+	return strata_frontier.runs(nodes, boxes, shown, count, offset, spans, groups, merge, all, rows, out)
+}
+
+@export(nemi_fdg_frontier_signature) fn frontier_signature(before: u64, part: int, shown: [int], count: int) -> u64 {
+	return strata_frontier.signature(before, part, shown, count)
+}
+
+@export(nemi_fdg_indices_pack) fn indices_pack(indices: [int]) -> [int] { return strata_frontier.pack(indices) }
+
+@export(nemi_fdg_indices_unpack) fn indices_unpack(packed: [int], first, count: int, out: [int], at: int) { strata_frontier.unpack(packed, first, count, out, at) }
+
+// The clusters of STRATA models as pictures (engine/render/StrataDebugView.h).
+@export(nemi_fdg_strata_color) fn strata_color(r, g, b, a: f32) -> long { return strata_debug.color(r, g, b, a) }
+
+@export(nemi_fdg_strata_cluster_color) fn strata_cluster_color(mode, part, node, depth, deepest: int, error, worst, alpha: f32) -> long {
+	return strata_debug.cluster_color(mode, part, node, depth, deepest, error, worst, alpha)
+}
+
+@export(nemi_fdg_strata_depths) fn strata_depths(nodes: [int], numbers: [f32], roots, depth: [int]) -> strata_debug.StrataDepths {
+	return strata_debug.depths(nodes, numbers, roots, depth)
+}
+
+@export(nemi_fdg_strata_draw_box) fn strata_draw_box(world: mat4, low, high: vec3, color, most: long, before: strata_debug.StrataDrawn, line: fn(vec3, vec3, long)) -> strata_debug.StrataDrawn {
+	return strata_debug.box(world, low, high, color, most, before, line)
+}
+
+@export(nemi_fdg_strata_draw) fn strata_draw(pick: strata_debug.StrataPick, nodes: [int], numbers, boxes: [f32], indices: [int], points: [vec3], worlds: [mat4],
+	look: strata_debug.StrataLook, before: strata_debug.StrataDrawn, line: fn(vec3, vec3, long), triangle: fn(vec3, vec3, vec3, long)) -> strata_debug.StrataDrawn {
+	return strata_debug.cluster(pick, nodes, numbers, boxes, indices, points, worlds, look, before, line, triangle)
 }
 
 // Boxes in a picture and groups of triangles (engine/render/Geometry.h).
