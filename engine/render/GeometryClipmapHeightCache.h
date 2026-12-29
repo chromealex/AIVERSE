@@ -86,7 +86,7 @@ struct GeometryClipmapHeightWindow {
 };
 
 struct GeometryClipmapHeightUpload {
-    size_t firstTexel=0; // tightly packed rows in batch.metres
+    uint64_t firstTexel=0; // tightly packed rows in batch.metres
     uint32_t layer=0,x=0,z=0,width=0,height=0;
 };
 
