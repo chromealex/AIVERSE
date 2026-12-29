@@ -130,6 +130,7 @@ function ui._reload() ask("reload") end                    -- LivePatch Kind::Ui
 
 -- ------------------------------------------------------------------ data model "meta"
 local own = {profile = true, params = true, menu = true, screen = true, shop = true, game = true, safe = true, safeStyle = true}   -- of the menus
+for _, key in ipairs({"wiz", "wizCur", "wizLevels", "wizUpgrades", "wizDaily", "wizResult"}) do own[key] = menus.value(key) ~= nil end   -- of the game wizard
 local model = rmlui.contexts["main"]:OpenDataModel("meta", {
     state = {},                       -- free for the game: ui.set("state", {...}) or ui.set(key, value)
 })

@@ -1,0 +1,273 @@
+// A recorded way of the camera (apps/client/ClientPulseRoute.h): the lines of a PULSE file, all of which must be sound.
+// GPU-TWIN: exempt — bounded, one-time diagnostic file parsing.
+use math
+use plugin_text
+
+const MOST = 1801 // points
+
+const VIEW = 13 // target 3, distance, pitch, yaw, fov, near, far, half height, aspect, shift 2
+
+const SIZE = 3 // width, height, 1 if it is flat
+
+const _LINES = 32768
+
+const _LINE = 16384
+
+struct _Row {
+	s: str
+	parts: [plugin_text.PlugPart]
+}
+
+// JSON numbers only: the reader for plugins also takes unfinished powers and several signs.
+fn is_number(s: str, from, size: int) -> bool {
+	if size<1||size>64 { return false }
+	let end = from+size
+	var i = s[from]=='-' ? from+1 : from
+	let whole = _digits(s, i, end)
+	if whole==i { return false }
+	i = s[i]=='0' ? i+1 : whole
+	if i<end&&s[i]=='.' {
+		let to = _digits(s, i+1, end)
+		if to==i+1 { return false }
+		i = to
+	}
+	if i<end&&(s[i]=='e'||s[i]=='E') {
+		i += 1
+		if i<end&&(s[i]=='+'||s[i]=='-') { i += 1 }
+		let to = _digits(s, i, end)
+		if to==i { return false }
+		i = to
+	}
+	return i==end
+}
+
+fn _digits(s: str, from, end: int) -> int {
+	var i = from
+	while i<end&&s[i]>='0'&&s[i]<='9' { i += 1 }
+	return i
+}
+
+fn _behind(r: _Row, i: int) -> int {
+	let p = r.parts[i]
+	return p.kind==plugin_text.LIST||p.kind==plugin_text.FIELDS ? p.at : i+1
+}
+
+fn _said(r: _Row, i: int) -> str {
+	let p = r.parts[i]
+	let raw = r.s[p.at..p.at+p.size]
+	return p.count>0 ? plugin_text.plain(raw) : raw
+}
+
+fn _is(r: _Row, i: int, word: str) -> bool {
+	let p = r.parts[i]
+	if p.count>0 { return _said(r, i)==word }
+	if p.size!=len(word) { return false }
+	for k in 0..p.size { if r.s[p.at+k]!=word[k] { return false } }
+	return true
+}
+
+// The field of that name of the value `own`, -1 without one.
+fn _field(r: _Row, own: int, name: str) -> int {
+	if own<0||r.parts[own].kind!=plugin_text.FIELDS { return -1 }
+	var k = own+1
+	for _ in 0..r.parts[own].count {
+		if _is(r, k, name) { return k+1 }
+		k = _behind(r, k+1)
+	}
+	return -1
+}
+
+fn _twice(r: _Row, own: int) -> bool {
+	var a = own+1
+	for i in 0..r.parts[own].count {
+		let name = r.parts[a]
+		var b = own+1
+		for _ in 0..i {
+			let other = r.parts[b]
+			if name.count==0&&other.count==0 {
+				if name.size==other.size {
+					var k = 0
+					while k<name.size&&r.s[name.at+k]==r.s[other.at+k] { k += 1 }
+					if k==name.size { return true }
+				}
+			} else if _said(r, a)==_said(r, b) { return true }
+			b = _behind(r, b+1)
+		}
+		a = _behind(r, a+1)
+	}
+	return false
+}
+
+fn _is_sound(r: _Row) -> bool {
+	for i in 0..len(r.parts) {
+		let p = r.parts[i]
+		if p.kind==plugin_text.NUMBER&&!is_number(r.s, p.at, p.size) { return false }
+		if p.kind==plugin_text.LIST&&p.count>16 { return false }
+		if p.kind==plugin_text.FIELDS&&(p.count>32||_twice(r, i)) { return false }
+	}
+	return true
+}
+
+fn _kind(r: _Row, i: int) -> int = i<0 ? plugin_text.NOTHING : r.parts[i].kind
+
+// A whole number that fits 64 bits, or -1 in `good`.
+fn _natural(r: _Row, i: int, out: [u64], at: int) -> bool {
+	if _kind(r, i)!=plugin_text.NUMBER { return false }
+	let p = r.parts[i]
+	if p.size>20 { return false }
+	var x: u64 = 0
+	for k in 0..p.size {
+		let c = r.s[p.at+k]
+		if c<'0'||c>'9' { return false }
+		let next = x*10+u64(c-'0')
+		if k==19&&(r.s[p.at]!='1'||next<x) { return false }
+		x = next
+	}
+	out[at] = x
+	return true
+}
+
+fn _scalar(r: _Row, i: int, out: [f32], at: int) -> bool {
+	if _kind(r, i)!=plugin_text.NUMBER { return false }
+	let p = r.parts[i]
+	let s = r.s[p.at..p.at+p.size]
+	if !is_f64(s) { return false }
+	let x = f32(f64(s))
+	if !(abs(x)<=3.4028235e38) { return false }
+	out[at] = x
+	return true
+}
+
+fn _several(r: _Row, i, n: int, out: [f32], at: int) -> bool {
+	if _kind(r, i)!=plugin_text.LIST||r.parts[i].count!=n { return false }
+	var k = i+1
+	for j in 0..n {
+		if !_scalar(r, k, out, at+j) { return false }
+		k = _behind(r, k)
+	}
+	return true
+}
+
+fn _in(x, low, high: f32) -> bool = x>=low&&x<=high
+
+fn _is_view(v: [f32], a: int) -> bool {
+	for i in 0..3 { if !(abs(v[a+i])<=1e8) { return false } }
+	return v[a+3]>0.0&&v[a+3]<=1e8&&abs(v[a+4])<=1.571&&abs(v[a+5])<=1e6&&_in(v[a+6], 0.001, 3.141)&&
+		v[a+7]>=1e-6&&v[a+7]<v[a+8]&&v[a+8]<=1e10&&_in(v[a+9], 0.0, 1e8)&&_in(v[a+10], 0.0, 128.0)&&abs(v[a+11])<=16.0&&abs(v[a+12])<=16.0
+}
+
+let _names = ["distance", "pitch", "yaw", "fovY", "near", "far", "halfHeight", "aspect"]
+
+fn _pose(r: _Row, ctx: int, views: [f32], sizes: [int], n: int) -> bool {
+	let own = _field(r, ctx, "pose")
+	if _kind(r, own)!=plugin_text.FIELDS||r.parts[own].count!=13 { return false }
+	let v = _field(r, own, "v")
+	let flat = _field(r, own, "ortho")
+	let size = _field(r, own, "size")
+	if _kind(r, v)!=plugin_text.NUMBER||!_is(r, v, "1")||_kind(r, flat)!=plugin_text.TRUTH { return false }
+	if _kind(r, size)!=plugin_text.LIST||r.parts[size].count!=2 { return false }
+	let sides: [u64] = [0, 0]
+	if !_natural(r, size+1, sides, 0)||!_natural(r, size+2, sides, 1) { return false }
+	for i in 0..2 {
+		if sides[i]<1||sides[i]>65536 { return false }
+		sizes[n*SIZE+i] = int(sides[i])
+	}
+	sizes[n*SIZE+2] = r.parts[flat].size>0 ? 1 : 0
+	let a = n*VIEW
+	if !_several(r, _field(r, own, "target"), 3, views, a) { return false }
+	for i in 0..8 { if !_scalar(r, _field(r, own, _names[i]), views, a+3+i) { return false } }
+	if !_several(r, _field(r, own, "shift"), 2, views, a+11)||!_is_view(views, a) { return false }
+	// The recorder also said where the camera stood.
+	let stood: [f32] = [0.0, 0.0, 0.0, 0.0]
+	if !_scalar(r, _field(r, ctx, "yaw"), stood, 3)||stood[3]!=views[a+5]||!_several(r, _field(r, ctx, "eye"), 3, stood, 0) { return false }
+	let far = views[a+3]
+	let pitch = views[a+4]
+	let yaw = views[a+5]
+	let most = 2e-6*max(1.0, far)
+	return abs(stood[0]-(views[a]+math.sin(yaw)*math.cos(pitch)*far))<=most&&abs(stood[1]-(views[a+1]+math.sin(pitch)*far))<=most&&
+		abs(stood[2]-(views[a+2]+math.cos(yaw)*math.cos(pitch)*far))<=most
+}
+
+fn _is_region(s: str) -> bool = len(s)>=5&&len(s)<=24&&starts_with(s, "map.")&&_digits(s, 4, len(s))==len(s)
+
+// What came of a line.
+const _WRONG = 0
+const _NO_POINT = 1
+const _POINT = 2
+
+struct _Way {
+	last: u64
+	region: str
+	count: int
+}
+
+fn _line(w: _Way, s: str, frames: [u64], views: [f32], sizes: [int]) -> int {
+	let r = _Row { s, parts: plugin_text.read(s) }
+	if r.parts[len(r.parts)-1].kind<0||r.parts[0].kind!=plugin_text.FIELDS||!_is_sound(r) { return _WRONG }
+	if _kind(r, _field(r, 0, "ms"))!=plugin_text.NUMBER { return _WRONG }
+	let number: [u64] = [0]
+	let f = _field(r, 0, "f")
+	let gpu = _field(r, 0, "gpu")
+	if gpu>=0 { return f<0&&_natural(r, gpu, number, 0) ? _NO_POINT : _WRONG }
+	let startup = _field(r, 0, "startup")
+	if !_natural(r, f, number, 0)||number[0]<=w.last||_kind(r, startup)!=plugin_text.TRUTH { return _WRONG }
+	w.last = number[0]
+	if r.parts[startup].size>0 { return w.count==0 ? _NO_POINT : _WRONG }
+	let ctx = _field(r, 0, "ctx")
+	let region = _field(r, ctx, "region")
+	let events = _field(r, ctx, "events")
+	if _kind(r, region)!=plugin_text.WORDS||_kind(r, events)!=plugin_text.LIST { return _WRONG }
+	let place = _said(r, region)
+	if !_is_region(place)||w.count>0&&place!=w.region { return _WRONG }
+	var first = false
+	var k = events+1
+	for _ in 0..r.parts[events].count {
+		if r.parts[k].kind!=plugin_text.WORDS { return _WRONG }
+		if _is(r, k, "first_view") { first = true }
+		k += 1
+	}
+	if first!=(w.count==0)||w.count>=MOST||!_pose(r, ctx, views, sizes, w.count) { return _WRONG }
+	frames[w.count] = w.last
+	w.region = place
+	return _POINT
+}
+
+// The place that all points are of, empty if anything is wrong. The points go into the rooms for MOST of them, behind the last one the frame is 0.
+fn read(s: str, frames: [u64], views: [f32], sizes: [int]) -> str {
+	let w = _Way { last: 0, region: "", count: 0 }
+	var from = 0
+	var lines = 0
+	while from<len(s) {
+		var end = from
+		while end<len(s)&&s[end]!='\n' { end += 1 }
+		lines += 1
+		if lines>_LINES||end==from||end-from>_LINE { return "" }
+		let what = _line(w, s[from..end], frames, views, sizes)
+		if what==_WRONG { return "" }
+		if what==_POINT { w.count += 1 }
+		from = end+1
+	}
+	if w.count<MOST { frames[w.count] = 0 }
+	return w.region
+}
+
+test "numbers" {
+	for s in ["0", "-0", "1.5", "10e-3", "0.1E+4"] { assert is_number(s, 0, len(s)) }
+	for s in ["", "-", "01", "1.", ".5", "1e", "1e+", "--1", "+1", "1.5.2"] { assert !is_number(s, 0, len(s)) }
+}
+
+fn _rooms(s: str) -> str {
+	let frames: [u64] = array(4, u64(9))
+	let views: [f32] = array(4*VIEW, f32(0.0))
+	let sizes = array(4*SIZE, 0)
+	let place = read(s, frames, views, sizes)
+	return place=="" ? "no" : $"{place} {frames[0]} {frames[1]} {sizes[0]} {sizes[2]} {views[3]}"
+}
+
+test "a way" {
+	let pose = "{\"v\":1,\"size\":[960,540],\"ortho\":true,\"target\":[1,2,3],\"distance\":30,\"pitch\":0,\"yaw\":0,\"fovY\":0.75,\"near\":0.1,\"far\":500,\"halfHeight\":0,\"aspect\":0,\"shift\":[0,0]}"
+	let line = "{\"f\":5,\"startup\":false,\"ms\":16.5,\"ctx\":{\"region\":\"map.8\",\"yaw\":0,\"eye\":[1,2,33],\"events\":[\"first_view\"],\"pose\":"+pose+"}}\n"
+	assert _rooms("{\"f\":1,\"startup\":true,\"ms\":1}\n{\"gpu\":3,\"ms\":2}\n"+line)=="map.8 5 0 960 1 30.0"
+	assert _rooms(line+line)=="no"&&_rooms(line+"x")=="no"&&_rooms("")=="no"&&_rooms(replace(line, "33", "34"))=="no"&&_rooms(replace(line, "map.8", "map.x"))=="no"
+	assert _rooms(replace(line, "\"ms\":16.5", "\"ms\":1,\"ms\":2"))=="no"&&_rooms(replace(line, "\"ms\":16.5", "\"\\u006ds\":2"))=="map.8 5 0 960 1 30.0"
+}

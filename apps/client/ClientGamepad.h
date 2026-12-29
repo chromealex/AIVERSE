@@ -21,11 +21,14 @@
 // longer zooms).
 //
 // Presentation / input only: everything becomes the same platform events as mouse and keyboard.
+// What a frame does is in Fledge (engine/fledge/pad_cursor.fdg); here are the texts of game.json and the events.
 #pragma once
+#include <array>
 #include <functional>
 #include <string>
 #include <vector>
 #include "engine/data/Json.h"
+#include "engine/fledge/PadCursor.h"
 #include "engine/platform/Gamepad.h"
 #include "engine/platform/Platform.h"
 
@@ -47,41 +50,34 @@ public:
     void configure(const Json& manifest);
     // targets: snap candidates for this frame (empty = no snapping).
     Frame update(const platform::GamepadState& pad, float dt, float width, float height, const std::vector<Target>& targets);
-    bool active() const { return active_; }   // a pad was used recently: draw the cursor, hide the mouse one
-    float cursorX() const { return x_; }
-    float cursorY() const { return y_; }
+    bool active() const { return hand_.active; }   // a pad was used recently: draw the cursor, hide the mouse one
+    float cursorX() const { return hand_.x; }
+    float cursorY() const { return hand_.y; }
     const std::string& snapTargets() const { return snapTargets_; }
     // A real mouse / touch was used: hide the pad cursor until the pad is touched again (it continues from there).
-    void mouseUsed(float x, float y) { active_ = false; x_ = x; y_ = y; }
+    void mouseUsed(float x, float y) { hand_.active = false; hand_.x = x; hand_.y = y; }
 
     struct Binding {
-        enum Kind { None, Click, RightClick, MiddleClick, Key, Pan, Action } kind = None;
+        fledge::pad::Kind kind = fledge::pad::None;
         platform::Key key = platform::Key::Unknown;
         std::string action;   // Action: "send:50", "ability:1", "upgrade", "convert:tower", "cancel", "event:x"
     };
     // button slots: platform::PadButton, then the triggers as buttons
-    static constexpr int kLT = int(platform::PadButton::Count), kRT = kLT + 1, kSlots = kLT + 2;
+    static constexpr int kLT = int(platform::PadButton::Count), kRT = kLT + 1, kSlots = int(fledge::pad::kSlots);
     static int slotFromName(const std::string& s);   // -1: unknown
     static Binding parseBinding(const std::string& s);
     static const char* keyName(platform::Key key);
     static platform::Key keyFromName(const std::string& s);
 
 private:
-    float deadZone_ = 0.2f, speed_ = 900, panSpeed_ = 1, zoomSpeed_ = 1;
+    bool enabled_ = true;
     std::string snapTargets_ = "structures";
-    float snapRadius_ = 70;
-    bool flick_ = true, enabled_ = true;
     Binding bindings_[kSlots];
-    struct Chord { int mod = -1, button = -1; Binding binding; };   // mod == button: double press
-    std::vector<Chord> chords_;
-    bool isMod_[kSlots] = {};
-    bool swallowed_[kSlots] = {};      // pressed as part of a chord: its own binding stays quiet until released
-    float lastPress_[kSlots] = {};     // seconds since the last press (double presses)
-    bool trigPrev_[2] = {};            // triggers as buttons: last frame
-    float originX_ = 0, originY_ = 0;
-    bool aiming_ = false;
-    float x_ = -1, y_ = -1;
-    bool active_ = false, flicked_ = false;
+    std::vector<fledge::pad::Pair> pairs_;   // chords
+    std::vector<std::string> pairActions_;
+    fledge::pad::Rules rules_;
+    fledge::pad::Hand hand_;
+    std::array<float, fledge::pad::kSlots> since_{};   // seconds since the last press (double presses)
 };
 
 } // namespace nemi::client
