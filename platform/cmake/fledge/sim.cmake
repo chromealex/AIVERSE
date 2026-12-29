@@ -108,3 +108,8 @@ foreach(NEMI_RULES liquid_files wreck_files)   # these need the solver and the E
         target_link_libraries(nemi_fledge_${NEMI_RULES}_tests PRIVATE nemi_engine)
     endif()
 endforeach()
+nemi_fledge_test(motion_files engine/data/Json.cpp engine/core/Fixed.cpp)
+nemi_fledge_test(neural_files)
+target_link_libraries(nemi_fledge_neural_files_tests PRIVATE nemi_neural)
+nemi_fledge_test(figure_controls)
+target_link_libraries(nemi_fledge_figure_controls_tests PRIVATE nemi_animation_ecs nemi_neural_motion nemi_neural)

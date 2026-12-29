@@ -96,9 +96,8 @@ public:
         RangeTargetHudStatus st;
         st.kind = RangeTargetKind::SpiderArachnid;
         st.displayName = "Arachnid Stalker (8-Leg)";
-        st.stateTag = isObliterated() ? "OBLITERATED"
-            : (dead_ ? (isRagdollActive() ? "DEAD/RAGDOLL" : "DEAD")
-                : (loco_.isCollapsed() ? "SUPPORT LOST" : (loco_.limpFactor() > 0.05f ? "LIMPING" : "STALKING")));
+        st.stateTag = called::text(nemi_anatomy_state(2, int(dead_) | int(isRagdollActive()) << 1 | int(loco_.isCollapsed()) << 2 |
+                                                             int(loco_.limpFactor() > 0.05f) << 4 | int(isObliterated()) << 5));
         st.woundOrShardCount = severedLegs_.size() + stumps_.size();
         st.locomotionMilli = loco_.isCollapsed() ? 0
             : static_cast<int32_t>(std::round(loco_.ease() * 1000.0f));

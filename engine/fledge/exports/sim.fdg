@@ -8,6 +8,7 @@ use attention
 use bearing
 use bignum/huge
 use boats
+use body_scene_file
 use boss_brain
 use boss_schedule
 use box_house
@@ -17,7 +18,9 @@ use building_route
 use capsule_walk
 use capture_face
 use capture_feet
+use capture_file
 use capture_lift
+use capture_net
 use capture_picture
 use capture_pose
 use capture_track
@@ -37,6 +40,7 @@ use disasters
 use door_moves
 use duels
 use ecology
+use face_rig
 use factory
 use feeds
 use figure_map
@@ -68,13 +72,20 @@ use liquid_mesh
 use locomotion
 use match_rounds
 use memories
+use mesh_sweep
 use mobs
+use montage
+use motion_clip_file
 use motion_director
+use motion_file
 use motion_path as motion_way
 use neural
+use neural_examples
 use neural_model
 use neural_onnx
+use neural_picture
 use neural_plan
+use neural_walk
 use oaths
 use objectives
 use offices
@@ -109,6 +120,7 @@ use race_session
 use rails
 use real
 use recipe_file
+use reflect
 use relations
 use rhythm
 use road_grip
@@ -888,6 +900,24 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 	return neural_plan.row(neural_plan.plan(neural_model.model_of(model), s, number)?)
 }
 
+// Pictures and files of examples for networks: neural_picture.fdg for engine/neural/NeuralImage.cpp, neural_examples.fdg for NeuralDataset.cpp.
+@export(nemi_fdg_net_picture_take) fn net_picture_take(x: [f32], pixels: [u8], wide, high, left, top, side: int) { neural_picture.take(x, pixels, wide, high, left, top, side) }
+@export(nemi_fdg_net_picture_put) fn net_picture_put(pixels: [u8], y: [f32], pixels_wide, left, top, part_wide, part_high, side, skip: int) { neural_picture.put(pixels, y, pixels_wide, left, top, part_wide, part_high, side, skip) }
+@export(nemi_fdg_net_picture_resize) fn net_picture_resize(out: [u8], out_wide, out_high: int, pixels: [u8], wide, high: int) { neural_picture.resize(out, out_wide, out_high, pixels, wide, high) }
+@export(nemi_fdg_net_picture_closeness) fn net_picture_closeness(a, b: [u8]) -> f64 = neural_picture.closeness(a, b)
+// Width, height and the first byte of the colours; empty if it is no such file.
+@export(nemi_fdg_net_picture_ppm) fn net_picture_ppm(file: [u8]) -> [int] {
+	if let p = neural_picture.ppm(file) { return [p.wide, p.high, p.from] }
+	return []
+}
+
+@export(nemi_fdg_net_picture_from_ppm) fn net_picture_from_ppm(pixels: [u8], file: [u8], from: int) { neural_picture.from_ppm(pixels, file, from) }
+@export(nemi_fdg_net_picture_to_ppm) fn net_picture_to_ppm(pixels: [u8], wide, high: int) -> [u8] = neural_picture.to_ppm(pixels, wide, high)
+
+@export(nemi_fdg_net_examples_write) fn net_examples_write(words: [u32], seen, done: long) -> [u8] = neural_examples.write(words, seen, done)
+@export(nemi_fdg_net_examples_sizes) fn net_examples_sizes(file: [u8]) -> [long]! = neural_examples.sizes(file)
+@export(nemi_fdg_net_examples_read) fn net_examples_read(words: [u32], file: [u8]) { neural_examples.read(words, file) }
+
 // A block of soft matter that a sphere presses: volume.fdg for engine/cloth/Volume.cpp.
 @export(nemi_fdg_volume_problem) fn volume_problem(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> str = volume.mesh(l, layers, start).problem
 @export(nemi_fdg_volume_points) fn volume_points(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> [f32] = volume.numbers(volume.mesh(l, layers, start).points)
@@ -1441,6 +1471,37 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 }
 
 // Guided motion: motion_path.fdg and motion_director.fdg for engine/animation/director.
+// Files of motion: engine/animation/fledge/CaptureFiles.cpp and MotionFiles.cpp. Whole structs cross as bytes of `reflect`.
+fn _paper(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
+
+@export(nemi_fdg_capture_file_sets) fn capture_file_sets() -> [u8] = reflect.encode(capture_file.point_sets())
+@export(nemi_fdg_capture_file_joints) fn capture_file_joints(counts, from: [int], points, sure: [f32], basis: capture_file.Basis, to: [f32]) {
+	let lists: [[int]] = []
+	var at = 0
+	for n in counts {
+		push(lists, from[at..at+n])
+		at += n
+	}
+	capture_file.joints(lists, points, sure, basis, to, 0)
+}
+
+@export(nemi_fdg_capture_file_hands) fn capture_file_hands(points, sure: [f32], basis: capture_file.Basis, to: [f32]) { capture_file.hands(points, sure, basis, to, 0) }
+@export(nemi_fdg_capture_file_read) fn capture_file_read(texts: [u8], spots: [game_data.TextSpot], names: [str], wish: [u8]) -> [u8]! = reflect.encode(capture_file.read(_paper(texts, spots), names, reflect.decode(capture_file.Wish, wish)?)?)
+@export(nemi_fdg_capture_file_write) fn capture_file_write(track: [u8], names: [str]) -> str! = capture_file.write(reflect.decode(capture_file.Track, track)?, names)
+@export(nemi_fdg_capture_file_write_hands) fn capture_file_write_hands(hands: [f32]) -> str = capture_file.write_hands(hands)
+@export(nemi_fdg_capture_file_read_face) fn capture_file_read_face(texts: [u8], spots: [game_data.TextSpot], names: [str], rate: f32) -> [u8]! = reflect.encode(capture_file.read_face(_paper(texts, spots), names, rate)?)
+@export(nemi_fdg_capture_file_write_face) fn capture_file_write_face(frames: [f32], names: [str], rate: f32) -> str = capture_file.write_face(frames, names, rate)
+
+@export(nemi_fdg_motion_file_read) fn motion_file_read(texts: [u8], spots: [game_data.TextSpot]) -> [u8]! = reflect.encode(motion_file.read(_paper(texts, spots))?)
+@export(nemi_fdg_motion_file_check) fn motion_file_check(file: [u8]) -> [u8]! = reflect.encode(motion_file.check(reflect.decode(motion_file.File, file)?))
+@export(nemi_fdg_motion_file_write) fn motion_file_write(file: [u8], wishes: str) -> str! = motion_file.write(reflect.decode(motion_file.File, file)?, wishes)
+@export(nemi_fdg_motion_clip_read) fn motion_clip_read(texts: [u8], spots: [game_data.TextSpot], nodes: [str], seconds: f32) -> [u8]! = reflect.encode(motion_clip_file.read(_paper(texts, spots), nodes, seconds)?)
+@export(nemi_fdg_motion_clip_write) fn motion_clip_write(clip: [u8], nodes: [str]) -> str! = motion_clip_file.write(reflect.decode(motion_clip_file.Clip, clip)?, nodes)
+@export(nemi_fdg_motion_maker) fn motion_maker(texts: [u8], spots: [game_data.TextSpot]) -> [u8]! = reflect.encode(motion_clip_file.maker(_paper(texts, spots))?)
+
+@export(nemi_fdg_motion_request) fn motion_request(protocol, provider, sequence, wishes: str, names: [str], parents: [int], numbers: [f32], clips, roles, held: [str]) -> str = motion_clip_file.request(protocol, provider, sequence, wishes, motion_clip_file.Bones { names, parents, numbers, clips }, roles, held)
+@export(nemi_fdg_motion_reply) fn motion_reply(texts: [u8], spots: [game_data.TextSpot], nodes: [str], seconds: f32) -> [u8]! = reflect.encode(motion_clip_file.reply(_paper(texts, spots), nodes, seconds)?)
+
 @export(nemi_fdg_motion_way_measure) fn motion_way_measure(points: [vec3], smooth, closed: bool, to: [f32]) -> bool {
 	return motion_way.measure(points, smooth, closed, to)
 }
@@ -2698,6 +2759,63 @@ fn _quest_rows(l: quests.Log, notes: [long], sizes: [int]) -> [long] {
 @export(nemi_fdg_cutscene_step) fn cutscene_step(state, done, records, markers, people, results, queue, ties: [long], head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Fix], actors: [long], others, others_people: [long], tick: long, orders, order_ties, finished, reached, standing: [long], spots: [real.Fix], arrived, inputs, clock_steps, options: [long]) -> [long] = scene_runs.step(state, scene_runs.Lists { done, records, markers, people, results, queue, ties }, scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, others, others_people, tick, scene_runs.Input { orders, ties: order_ties, finished, markers: reached, standing, spots, arrived, keys: inputs, steps: clock_steps, options })
 @export(nemi_fdg_cutscene_step_float) fn cutscene_step_float(state, done, records, markers, people, results, queue, ties: [long], head, cues, syncs, waits, listed, keys, steps, marks: [long], places: [real.Float], actors: [long], others, others_people: [long], tick: long, orders, order_ties, finished, reached, standing: [long], spots: [real.Float], arrived, inputs, clock_steps, options: [long]) -> [long] = scene_runs.step(state, scene_runs.Lists { done, records, markers, people, results, queue, ties }, scene_rules.Sheet { head, cues, syncs, waits, listed, keys, steps, marks, places, actors }, others, others_people, tick, scene_runs.Input { orders, ties: order_ties, finished, markers: reached, standing, spots, arrived, keys: inputs, steps: clock_steps, options })
 @export(nemi_fdg_cutscene_read) fn cutscene_read(texts: [u8], spots: [game_data.TextSpot]) -> [long]! = scene_file.read(_sheet(texts, spots))
+
+fn _bodies(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool) -> body_scene_file.Paper = body_scene_file.Paper { d: _paper(texts, spots), strict, fixed }
+
+@export(nemi_fdg_body_scene_rules) fn body_scene_rules(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool) -> [u8]! = reflect.encode(body_scene_file.rules(_bodies(texts, spots, strict, fixed))?)
+@export(nemi_fdg_body_scene_bodies) fn body_scene_bodies(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool, known: [str], most: int, still: bool) -> [u8]! {
+	return reflect.encode(body_scene_file.bodies(_bodies(texts, spots, strict, fixed), known, most, still)?)
+}
+@export(nemi_fdg_body_scene_held) fn body_scene_held(texts: [u8], spots: [game_data.TextSpot], strict: bool) -> [u8]! = reflect.encode(body_scene_file.held(_bodies(texts, spots, strict, false))?)
+@export(nemi_fdg_body_scene_joints) fn body_scene_joints(texts: [u8], spots: [game_data.TextSpot], strict, fixed: bool, poses: [f32]) -> [f32]! = body_scene_file.joints(_bodies(texts, spots, strict, fixed), poses)
+@export(nemi_fdg_body_joint_shown) fn body_joint_shown(kind: int, poses: [f32]) -> f32 = body_scene_file.shown(kind, poses)
+@export(nemi_fdg_mesh_impact_policy) fn mesh_impact_policy(name: str) -> int = body_scene_file.policy(name)
+@export(nemi_fdg_mesh_impact_limit) fn mesh_impact_limit(x: f64) -> int = body_scene_file.limit(x)
+
+@export(nemi_fdg_montage_fault) fn montage_fault(names: [str], parts: [montage.MontagePart], clips, times: [f32], named: [bool]) -> str = montage.fault(names, parts, clips, times, named)
+@export(nemi_fdg_montage_go) fn montage_go(parts: [montage.MontagePart], times: [f32], p: [montage.MontageNow], dt: f32, out: [montage.MontageMark], many: [int]) -> int = montage.go(parts, times, p, dt, out, many)
+@export(nemi_fdg_montage_weight) fn montage_weight(s: montage.MontagePart, time, blend_in, blend_out: f32) -> f32 = montage.weight(s, time, blend_in, blend_out)
+
+@export(nemi_fdg_face_rig_head) fn face_rig_head(texts: [u8], spots: [game_data.TextSpot]) -> bool! = face_rig.head(_paper(texts, spots))
+@export(nemi_fdg_face_rig_controls) fn face_rig_controls(texts: [u8], spots: [game_data.TextSpot], nodes, names: [str], first, channels: [int], parameters: [str]) -> [u8]! {
+	return reflect.encode(face_rig.controls(_paper(texts, spots), face_rig.Figure { nodes, names, first, channels }, parameters)?)
+}
+@export(nemi_fdg_face_rig_shapes) fn face_rig_shapes(rules: [face_rig.FaceRule], told, smooth, shape: [f32], fresh: bool, dt, weight: f32) { face_rig.shapes(rules, told, smooth, shape, fresh, dt, weight) }
+
+@export(nemi_fdg_neural_walk_read) fn neural_walk_read(texts: [u8], spots: [game_data.TextSpot]) -> [u8]! = reflect.encode(neural_walk.read(_paper(texts, spots))?)
+@export(nemi_fdg_neural_walk_write) fn neural_walk_write(turned, moved: [str], scale: f32) -> str = neural_walk.write(neural_walk.Walk { turned, moved, scale })
+@export(nemi_fdg_neural_walk_joints) fn neural_walk_joints(turned, moved, nodes: [str]) -> [int]! = neural_walk.joints(neural_walk.Walk { turned, moved, scale: 1.0 }, nodes)
+@export(nemi_fdg_neural_walk_ask) fn neural_walk_ask(speed, scale, phase: f32, to: [f32]) { neural_walk.ask(speed, scale, phase, to) }
+@export(nemi_fdg_neural_walk_example) fn neural_walk_example(rows, still: [pose.Row], list: [int], turned: int, seconds: f32, to: [f32]) {
+	neural_walk.example(rows, still, list, turned, seconds, to)
+}
+@export(nemi_fdg_neural_walk_take) fn neural_walk_take(from: [f32], list: [int], turned: int, rows: [pose.Row]) -> f32 = neural_walk.take(from, list, turned, rows)
+@export(nemi_fdg_neural_walk_lead) fn neural_walk_lead(rows, still: [pose.Row], bone: int, place: vec3, yaw: f32) { neural_walk.lead(rows, still, bone, place, yaw) }
+@export(nemi_fdg_neural_walk_on) fn neural_walk_on(phase, rate, seconds: f32) -> f32 = neural_walk.on(phase, rate, seconds)
+
+@export(nemi_fdg_capture_net_read) fn capture_net_read(names, values, sets: [str], usual: [u8]) -> [u8]! = reflect.encode(capture_net.read(names, values, sets, reflect.decode(capture_net.Wishes, usual)?)?)
+@export(nemi_fdg_capture_net_size) fn capture_net_size(shape: [long], width, height: int) -> [int]! = capture_net.size(shape, width, height)
+@export(nemi_fdg_capture_net_outputs) fn capture_net_outputs(decoder: int, names: [str]) -> [int]! = capture_net.outputs(decoder, names)
+@export(nemi_fdg_capture_net_layout) fn capture_net_layout(decoder: int, first, second: [long], set: str, points: int) -> [int]! = capture_net.layout(decoder, first, second, set, points)
+@export(nemi_fdg_capture_net_places) fn capture_net_places(found, box: [f32], width, height: int, least: f32, points, sure: [f32]) -> int = capture_net.places(found, box, width, height, least, points, sure)
+
+// Meshes that must not pass through anything within a tick: mesh_sweep.fdg for engine/physics/SceneSweep.cpp.
+@export(nemi_fdg_mesh_sweep) fn mesh_sweeps(ask: fn(int, int, int) -> int, talk, numbers: [f32], counts: [int], from, to: [vec3], tris: [int], threshold, seconds, slop: f32) -> [f32] = mesh_sweep.sweep(ask, talk, numbers, counts, from, to, tris, threshold, seconds, slop)
+
+@export(nemi_fdg_mesh_meet) fn mesh_meet(first, last: [vec3], skin: f32, out: [f32]) {
+	let m = mesh_sweep.meet(mesh_sweep.three(first, 0), mesh_sweep.three(first, 3), mesh_sweep.three(last, 0), mesh_sweep.three(last, 3), skin)
+	out[0] = m.axis.x
+	out[1] = m.axis.y
+	out[2] = m.axis.z
+	out[3] = m.part
+}
+
+@export(nemi_fdg_mesh_bounce) fn mesh_bounce(rows: [vec3], mass, ia, ib, bounces, friction: f32, out: [f32]) {
+	let impulse = mesh_sweep.bounce(rows[0], rows[1], rows[2], rows[3], mass, ia, ib, bounces, friction)
+	out[0] = impulse.x
+	out[1] = impulse.y
+	out[2] = impulse.z
+}
 @export(nemi_fdg_rules_read) fn rules_read(texts: [u8], spots: [game_data.TextSpot], exact: bool, what: int, path: str, known: [long]) -> [long]! = rule_reader.read(_sheet(texts, spots), exact, what, path, known)
 @export(nemi_fdg_rules_write) fn rules_write(what: int, exact: bool, row: [long]) -> str = rule_reader.write(what, exact, row)
 

@@ -24,7 +24,7 @@ template <class S> S blastFelt(std::span<const S, 5> laws, S distance) {
     const auto felt = BOTH(felt)(items(laws), value(distance));
     S out;
     static_assert(sizeof(out) == sizeof(felt));
-    std::memcpy(&out, &felt, sizeof(out));
+    std::memcpy(static_cast<void*>(&out), &felt, sizeof(out));
     return out;
 }
 template <class S> int32_t blastHits(std::span<const S, 5> laws, int64_t most, std::span<const S, 3> at, LifeWords targets, BlastSeen<S> seen, void* world, std::span<int64_t> hits) {

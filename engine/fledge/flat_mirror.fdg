@@ -1,0 +1,248 @@
+// Flat mirrors: a rectangle of the world that shows the scene as it is seen from behind it. Which part of the screen it takes, how far it is, and the
+// view through it: the camera is thrown over the plane, and the near side of the view is laid into the plane, so that nothing behind it is drawn.
+// engine/render/PlanarMirror.h
+use json
+use json_values as js
+use model_draft as places
+
+value struct FlatMirror {
+	center, normal, up: vec3
+	wide, tall: f32 // half of the sides
+	tint: vec3
+	fine: f32 // the size of its picture to that of the screen
+	far: f32 // from this distance it is not drawn, 0: always
+	least: f32 // part of the screen below which it is not drawn
+	on: bool
+}
+
+fn _long(v: vec3) -> f32 = sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+
+fn _dot(a, b: vec3) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _cross(a, b: vec3) -> vec3 = vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn _unit(v: vec3) -> vec3 {
+	let l = _long(v)
+	return l>0.00000001 ? v*(1.0/l) : vec3(0.0, 1.0, 0.0)
+}
+
+// All x with x*p.xyz+p.w = 0; above 0 is before the mirror.
+fn plane(center, normal: vec3) -> vec4 {
+	let n = _unit(normal)
+	return vec4(n.x, n.y, n.z, -_dot(n, center))
+}
+
+// To the other side of a plane. It turns triangles round.
+fn over(p: vec4) -> mat4 {
+	let n = vec3(p.x, p.y, p.z)
+	let x = -2.0*p.w
+	return mat4(
+		vec4(1.0-2.0*n.x*n.x, 0.0-2.0*n.y*n.x, 0.0-2.0*n.z*n.x, 0.0), vec4(0.0-2.0*n.x*n.y, 1.0-2.0*n.y*n.y, 0.0-2.0*n.z*n.y, 0.0),
+		vec4(0.0-2.0*n.x*n.z, 0.0-2.0*n.y*n.z, 1.0-2.0*n.z*n.z, 0.0), vec4(x*n.x, x*n.y, x*n.z, 1.0)
+	)
+}
+
+value struct FlatCorners { a, b, c, d: vec3 }
+
+// Against the clock for one who looks into the mirror, from the lower left.
+fn corners(center, normal, up: vec3, wide, tall: f32) -> FlatCorners {
+	let n = _unit(normal)
+	var u = up-n*_dot(up, n)
+	if _long(u)<0.0001 { u = abs(n.y)<0.9 ? vec3(0.0, 1.0, 0.0)-n*n.y : vec3(0.0, 0.0, 1.0)-n*n.z }
+	u = _unit(u)
+	let r = _cross(u, n)*wide
+	u = u*tall
+	return FlatCorners { a: center-r-u, b: center+r-u, c: center+r+u, d: center-r+u }
+}
+
+fn _sign(x: f32) -> f32 = x>=0.0 ? 1.0 : -1.0
+
+// A view whose near side is plane `c`. Places on the screen stay. For any view, also one that mirrors. Lengyel, "Oblique View Frustum Depth
+// Projection and Clipping". `zero`: the depth goes from 0, not from -1.
+fn near_side(clip: mat4, c: vec4, zero: bool) -> mat4 {
+	let back = places.inverse(clip)
+	let x = back[0].x*c.x+back[0].y*c.y+back[0].z*c.z+back[0].w*c.w
+	let y = back[1].x*c.x+back[1].y*c.y+back[1].z*c.z+back[1].w*c.w
+	let sx = _sign(x)
+	let sy = _sign(y)
+	let q = vec4(
+		back[0].x*sx+back[1].x*sy+back[2].x+back[3].x, back[0].y*sx+back[1].y*sy+back[2].y+back[3].y, back[0].z*sx+back[1].z*sy+back[2].z+back[3].z,
+		back[0].w*sx+back[1].w*sy+back[2].w+back[3].w
+	) // the far corner across from the plane
+	let w = clip[0].w*q.x+clip[1].w*q.y+clip[2].w*q.z+clip[3].w*q.w
+	let d = c.x*q.x+c.y*q.y+c.z*q.z+c.w*q.w
+	if d-d!=0.0||abs(d)<0.000000000001 { return clip }
+	let a: f32 = zero ? w/d : 2.0*w/d
+	var z = vec4(a*c.x, a*c.y, a*c.z, a*c.w)
+	if !zero { z = vec4(z.x-clip[0].w, z.y-clip[1].w, z.z-clip[2].w, z.w-clip[3].w) }
+	return mat4(
+		vec4(clip[0].x, clip[0].y, z.x, clip[0].w), vec4(clip[1].x, clip[1].y, z.y, clip[1].w),
+		vec4(clip[2].x, clip[2].y, z.z, clip[2].w), vec4(clip[3].x, clip[3].y, z.w, clip[3].w)
+	)
+}
+
+value struct FlatSeen {
+	left, low, right, high: f32 // -1 to 1
+	seen: bool
+}
+
+fn _side(v: vec4, k: int, zero: bool) -> f32 {
+	return match k {
+		0 => v.w+v.x,
+		1 => v.w-v.x,
+		2 => v.w+v.y,
+		3 => v.w-v.y,
+		4 => zero ? v.z : v.w+v.z,
+		_ => v.w-v.z
+	}
+}
+
+// Box around the part of the four corners that is in the view.
+fn seen(view: mat4, q: FlatCorners, zero: bool) -> FlatSeen {
+	let none_ = FlatSeen { left: 0.0, low: 0.0, right: 0.0, high: 0.0, seen: false }
+	var one: [vec4] = [_on(view, q.a), _on(view, q.b), _on(view, q.c), _on(view, q.d)]
+	for k in 0..6 {
+		if len(one)==0 { break }
+		let two: [vec4] = []
+		for i in 0..len(one) {
+			let a = one[i]
+			let b = one[i+1==len(one) ? 0 : i+1]
+			let da = _side(a, k, zero)
+			let db = _side(b, k, zero)
+			if da>=0.0 { push(two, a) }
+			if (da>=0.0)!=(db>=0.0) {
+				let t = da/(da-db)
+				push(two, vec4(a.x+(b.x-a.x)*t, a.y+(b.y-a.y)*t, a.z+(b.z-a.z)*t, a.w+(b.w-a.w)*t))
+			}
+		}
+		one = two
+	}
+	if len(one)<3 { return none_ }
+	var left: f32 = 1000000000.0
+	var low: f32 = 1000000000.0
+	var right: f32 = -1000000000.0
+	var high: f32 = -1000000000.0
+	for v in one {
+		let w = max(v.w, 0.000001)
+		left = min(left, v.x/w)
+		right = max(right, v.x/w)
+		low = min(low, v.y/w)
+		high = max(high, v.y/w)
+	}
+	left = min(max(left, -1.0), 1.0)
+	right = min(max(right, -1.0), 1.0)
+	low = min(max(low, -1.0), 1.0)
+	high = min(max(high, -1.0), 1.0)
+	return FlatSeen { left: left, low: low, right: right, high: high, seen: right>left&&high>low }
+}
+
+fn _on(m: mat4, p: vec3) -> vec4 {
+	return vec4(
+		m[0].x*p.x+m[1].x*p.y+m[2].x*p.z+m[3].x, m[0].y*p.x+m[1].y*p.y+m[2].y*p.z+m[3].y, m[0].z*p.x+m[1].z*p.y+m[2].z*p.z+m[3].z,
+		m[0].w*p.x+m[1].w*p.y+m[2].w*p.z+m[3].w
+	)
+}
+
+// From a point to the rectangle.
+fn away(center: vec3, q: FlatCorners, wide, tall: f32, p: vec3) -> f32 {
+	let right = _unit(q.b-q.a)
+	let up = _unit(q.d-q.a)
+	let d = p-center
+	let u = min(max(_dot(d, right), -wide), wide)
+	let v = min(max(_dot(d, up), -tall), tall)
+	return _long(d-right*u-up*v)
+}
+
+// ---- From the file of a scene
+
+fn _place(v: json.Value, key: str, other: vec3) -> vec3! {
+	match v {
+		Null => { return other }
+		Arr(a) => {
+			if len(a)!=3 { fail($"planarMirrors.{key}: expected [x,y,z]") }
+			let p = vec3(f32(js.number(a[0], 0.0)), f32(js.number(a[1], 0.0)), f32(js.number(a[2], 0.0)))
+			if (p.x-p.x)+(p.y-p.y)+(p.z-p.z)!=0.0 { fail($"planarMirrors.{key}: not finite") }
+			return p
+		}
+		_ => fail($"planarMirrors.{key}: expected [x,y,z]")
+	}
+}
+
+fn _number(j: json.Value, key: str, other, low, high: f32, range: str) -> f32! {
+	if !js.has_key(j, key) { return other }
+	let x = js.number(j[key], 0.0/0.0)
+	if !(x>=f64(low)&&x<=f64(high)) { fail($"planarMirrors.{key}: expected {range}") }
+	return f32(x)
+}
+
+fn _on_by(v: json.Value) -> bool {
+	return match v {
+		Bool(b) => b
+		_ => true
+	}
+}
+
+fn _keys() -> [str] = ["id", "center", "normal", "up", "size", "tint", "resolutionScale", "maxDistance", "minScreenFraction", "enabled", "mask"]
+
+fn _unit3(v: vec3) -> vec3 = vec3(min(max(v.x, 0.0), 1.0), min(max(v.y, 0.0), 1.0), min(max(v.z, 0.0), 1.0))
+
+fn _read(j: json.Value, i: int) -> FlatMirror! {
+	match j {
+		Obj(m) => {
+			let known = _keys()
+			for key in keys(m) {
+				if find(known, key)<0 { fail($"planarMirrors: unknown key '{key}'") }
+			}
+		}
+		_ => fail($"planarMirrors[{i}]: expected an object")
+	}
+	if !js.has_key(j, "center")||!js.has_key(j, "normal")||!js.has_key(j, "size") { fail($"planarMirrors[{i}]: center, normal and size are required") }
+	let center = _place(j["center"], "center", vec3(0.0))?
+	let normal = _place(j["normal"], "normal", vec3(0.0, 0.0, 1.0))?
+	if _long(normal)<0.0001 { fail("planarMirrors.normal: zero vector") }
+	let up = _place(j["up"], "up", vec3(0.0, 1.0, 0.0))?
+	var wide: f32 = 0.0
+	var tall: f32 = 0.0
+	match j["size"] {
+		Arr(a) => {
+			if len(a)!=2 { fail("planarMirrors.size: expected [width,height]") }
+			wide = f32(js.number(a[0], 0.0))*0.5
+			tall = f32(js.number(a[1], 0.0))*0.5
+		}
+		_ => fail("planarMirrors.size: expected [width,height]")
+	}
+	if !(wide>0.005&&tall>0.005)||wide>10000.0||tall>10000.0 { fail("planarMirrors.size: expected 0.01..20000 m") }
+	let tint = _unit3(_place(j["tint"], "tint", vec3(0.9))?)
+	return FlatMirror {
+		center: center, normal: _unit(normal), up: up, wide: wide, tall: tall, tint: tint, fine: _number(j, "resolutionScale", 0.5, 0.25, 1.0, "0.250000..1.000000")?,
+		far: _number(j, "maxDistance", 0.0, 0.0, 100000.0, "0.000000..100000.000000")?, least: _number(j, "minScreenFraction", 0.002, 0.0, 1.0, "0.000000..1.000000")?,
+		on: _on_by(j["enabled"])
+	}
+}
+
+fn read(j: json.Value) -> [FlatMirror]! {
+	let out: [FlatMirror] = []
+	match j {
+		Null => {}
+		Arr(a) => {
+			for i in 0..len(a) { push(out, _read(a[i], i)?) }
+		}
+		_ => fail("planarMirrors: expected an array")
+	}
+	return out
+}
+
+test "a wall" {
+	let q = corners(vec3(0.0, 1.5, 0.0), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), 1.0, 1.0)
+	assert q.a.x==-1.0&&q.a.y==0.5&&q.c.x==1.0&&q.c.y==2.5
+	assert away(vec3(0.0, 1.5, 0.0), q, 1.0, 1.0, vec3(3.0, 1.5, 0.0))==2.0
+	let p = plane(vec3(0.0, 0.0, 2.0), vec3(0.0, 0.0, 3.0))
+	assert over(p)[3].z==4.0&&over(p)[2].z==-1.0
+	let s = seen(mat4(1.0), corners(vec3(0.5, 0.0, 0.5), vec3(0.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), 1.0, 0.5), true)
+	assert s.seen&&s.left==-0.5&&s.right==1.0&&s.low==-0.5
+}
+
+test "from a file" {
+	let m = read(json.parse(@"[{""center"":[1,2,3],""normal"":[0,0,2],""size"":[4,3],""tint"":[0.9,0.8,2]}]")??json.Value.Null)??[]
+	assert len(m)==1&&m[0].wide==2.0&&m[0].normal.z==1.0&&m[0].tint.z==1.0&&m[0].on
+}

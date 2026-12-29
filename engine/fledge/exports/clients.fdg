@@ -4,6 +4,9 @@ use actor_screen
 use actor_touch
 use battle_report
 use city_deals
+use ecology_page
+use load_plan
+use lobby
 use city_load
 use client_card
 use client_marks
@@ -280,3 +283,31 @@ fn _scene(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc { return ga
 @export(nemi_fdg_city_door) fn city_door(far: [long], reach: long) -> int { return city_deals.nearest(far, reach) }
 
 @export(nemi_fdg_zip_pack) fn zip_pack(names: [str], files: [u8], sizes: [int]) -> [u8] { return zip_store.pack(names, files, sizes) }
+
+@export(nemi_fdg_lobby_install) fn lobby_install(file: str, key: [u64]) -> [str] { return lobby.install(file, key) }
+@export(nemi_fdg_lobby_installed) fn lobby_installed(key: u64, name, address: str) -> str { return lobby.installed(key, name, address) }
+@export(nemi_fdg_lobby_clock) fn lobby_clock(seconds: long) -> str { return lobby.clock(seconds) }
+@export(nemi_fdg_lobby_queue) fn lobby_queue(told: int, in_match: bool) -> int { return lobby.queue_state(told, in_match) }
+@export(nemi_fdg_lobby_note) fn lobby_note(state: int, own: bool) -> str { return lobby.queue_note(state, own) }
+@export(nemi_fdg_lobby_doors) fn lobby_doors(phase, taken, seats: int, same: bool) -> int { return lobby.room_doors(phase, taken, seats, same) }
+@export(nemi_fdg_lobby_seats) fn lobby_seats(r: lobby.LobbyRoom, i_host: bool, all: [lobby.LobbySeat], out: [int]) -> [str] {
+	return lobby.seats(r, i_host, all, out)
+}
+
+@export(nemi_fdg_load_reach) fn load_reach(streaming, wide, high: f32) -> f32 { return load_plan.reach(streaming, wide, high) }
+@export(nemi_fdg_load_far) fn load_far(x, z, reach: f32) -> f32 { return load_plan.far(x, z, reach) }
+@export(nemi_fdg_load_marks) fn load_marks(things: [load_plan.LoadThing], kinds: [load_plan.LoadKind], at: vec2, first, seen: f32, planet: bool, out: [int]) {
+	load_plan.marks(things, kinds, at, first, seen, planet, out)
+}
+@export(nemi_fdg_load_tasks) fn load_tasks(marks: [int], kinds: [load_plan.LoadKind], first: f32, planet, warm: bool, out: [int]) {
+	load_plan.tasks(marks, kinds, first, planet, warm, out)
+}
+@export(nemi_fdg_load_nearest) fn load_nearest(things: [load_plan.LoadThing], kinds: [load_plan.LoadKind], at: vec2, waiting: [int]) -> int {
+	return load_plan.nearest(things, kinds, at, waiting)
+}
+@export(nemi_fdg_load_warmup) fn load_warmup(word: str, other: int) -> int { return load_plan.warmup(word, other) }
+@export(nemi_fdg_load_progress) fn load_progress(done, part: f32, all: int, ready: bool) -> f32 { return load_plan.progress(done, part, all, ready) }
+
+@export(nemi_fdg_ecology_page) fn ecology_page_of(grounds: [ecology_page.EcologyGround], trees: [ecology_page.EcologyTree]) -> str {
+	return ecology_page.page(grounds, trees)
+}

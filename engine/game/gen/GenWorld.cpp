@@ -17,8 +17,6 @@ namespace nemi::gen {
 
 namespace {
 
-constexpr int32_t Q(int num, int den) { return int32_t(int64_t(num) * kOne / den); }
-
 struct Body {
     std::string id;
     Json def = Json::object();
