@@ -1151,7 +1151,7 @@ static tn_enum * f__choose_mechanic_plan(S_mechanic_blocks_MechanicPart * v0, S_
 static tn_enum * f__other_mechanic_plan(S_mechanic_blocks_MechanicPart * v0, S_game_data_Node * v1);
 static tn_str * f__status_id(S_mechanic_blocks_MechanicPart * v0);
 static S_game_data_Node * f__modifier(tn_str * v0, tn_str * v1, double v2);
-static S_game_data_Node * f__tick(tn_str * v0, double v1);
+static S_game_data_Node * f__tick_mechanic_plan(tn_str * v0, double v1);
 static S_game_data_Node * f__status(S_mechanic_blocks_MechanicPart * v0, tn_str * v1);
 static tn_enum * f__effect_mechanic_plan(S_mechanic_blocks_MechanicPart * v0, tn_str * v1, S_game_data_Node * v2, S_game_data_Node * v3);
 static S_game_data_Node * f__on_hit(S_game_data_Node * v0, S_game_data_Node * v1);
@@ -1229,7 +1229,7 @@ static inline uint8_t f__has_playtest_report(S_game_rows_Doc * v0, S_game_rows_A
 static tn_arr * f__list_playtest_report(S_game_rows_Doc * v0, S_game_rows_At v1, tn_str * v2);
 static tn_str * f_class_of(tn_arr * v0, int64_t v1);
 static tn_enum * f__runs_playtest_report(S_game_rows_Doc * v0, S_game_rows_At v1, uint8_t v2);
-static inline uint8_t f__failed(tn_str * v0);
+static inline uint8_t f__failed_playtest_report(tn_str * v0);
 static inline S_playtest_report__Times f__wilson(double v0, double v1);
 static S_game_data_Node * f__stats(tn_arr * v0);
 static S_game_data_Node * f__number_node(double v0, int32_t v1);
@@ -1322,7 +1322,7 @@ static void f__spread_softlock(S_softlock__Search * v0, tn_arr * v1);
 static inline int32_t f__farthest(S_softlock__Search * v0, tn_arr * v1);
 static tn_arr * f__mistakes(S_softlock__Search * v0, tn_arr * v1);
 static inline int32_t f__explore(S_softlock__World * v0, int32_t v1, int64_t v2, uint8_t v3, S_softlock_Result * v4);
-static inline uint8_t f__worse(int32_t v0, int32_t v1);
+static inline uint8_t f__worse_softlock(int32_t v0, int32_t v1);
 static S_softlock_Result * f_check_softlock(S_softlock_Map * v0, int64_t v1, int32_t v2, uint8_t v3);
 static inline int64_t f__next_softlock(S_softlock_Reader * v0);
 static inline int32_t f__int_softlock(S_softlock_Reader * v0);
@@ -1653,7 +1653,7 @@ S_playtest_report__Run * v17;
 for (int64_t i_322 = lo; i_322 < hi; i_322++) {
 v17 = p_322[i_322];
 tn_str * t_323 = v17->f3;
-uint8_t t_324 = f__failed(t_323);
+uint8_t t_324 = f__failed_playtest_report(t_323);
 if (t_324) { *acc = 1; return; }
 }
 }
@@ -9763,7 +9763,7 @@ tn_arr * t_5 = tn_arr_new(2, 4, 120208752769);
 S_game_data_Node * t_6 = f__object_of(t_2, t_5);
 return t_6;
 }
-static S_game_data_Node * f__tick(tn_str * v0, double v1) {
+static S_game_data_Node * f__tick_mechanic_plan(tn_str * v0, double v1) {
 static const struct { int32_t len; char d[9]; } s_1 = { 8, { 105,110,116,101,114,118,97,108,0 } };
 #if __SIZEOF_POINTER__ == 8
 tn_arr * t_2 = tn_arr_new(2, 8, 120208752771);
@@ -9953,7 +9953,7 @@ if (((uint8_t)tn_streq(t_55, ((tn_str *)&s_56)))) {
 static const struct { int32_t len; char d[5]; } s_57 = { 4, { 116,105,99,107,0 } };
 static const struct { int32_t len; char d[7]; } s_58 = { 6, { 100,97,109,97,103,101,0 } };
 double t_59 = v0->f6;
-S_game_data_Node * t_60 = f__tick(((tn_str *)&s_58), t_59);
+S_game_data_Node * t_60 = f__tick_mechanic_plan(((tn_str *)&s_58), t_59);
 f_put_game_data(v6, ((tn_str *)&s_57), t_60);
 }
 tn_str * t_61 = v0->f0;
@@ -10670,7 +10670,7 @@ case INT64_C(1):
 {
 static const struct { int32_t len; char d[5]; } s_46 = { 4, { 104,101,97,108,0 } };
 double t_47 = v0->f6;
-S_game_data_Node * t_48 = f__tick(((tn_str *)&s_46), t_47);
+S_game_data_Node * t_48 = f__tick_mechanic_plan(((tn_str *)&s_46), t_47);
 t_44 = t_48;
 break;
 }
@@ -15837,7 +15837,7 @@ t_32->tag = 0;
 #endif
 return t_32;
 }
-static inline uint8_t f__failed(tn_str * v0) {
+static inline uint8_t f__failed_playtest_report(tn_str * v0) {
 static const struct { int32_t len; char d[6]; } s_1 = { 5, { 99,114,97,115,104,0 } };
 uint8_t t_2 = ((uint8_t)tn_streq(v0, ((tn_str *)&s_1)));
 if (!t_2) {
@@ -16764,7 +16764,7 @@ t_64 = tn_par_any();
 for (int64_t i_64 = 0; i_64 < n_64; i_64++) {
 v17 = p_64[i_64];
 tn_str * t_65 = v17->f3;
-uint8_t t_66 = f__failed(t_65);
+uint8_t t_66 = f__failed_playtest_report(t_65);
 if (t_66) { t_64 = 1; break; }
 }
 }
@@ -18283,7 +18283,7 @@ for (int64_t it_34 = 0; it_34 < t_34->len; it_34++) { tn_release(m_35);
 v7 = ((S_playtest_report__Run * *)t_34->p)[it_34];
 tn_str * t_36;
 tn_str * t_37 = v7->f3;
-uint8_t t_38 = f__failed(t_37);
+uint8_t t_38 = f__failed_playtest_report(t_37);
 uint8_t t_39 = t_38;
 switch (t_39) {
 case INT64_C(1):
@@ -24931,7 +24931,7 @@ break;
 }
 return t_104;
 }
-static inline uint8_t f__worse(int32_t v0, int32_t v1) {
+static inline uint8_t f__worse_softlock(int32_t v0, int32_t v1) {
 tn_arr * v2;
 char *mark = tn_mark();
 tn_arr * t_1 = tn_arr_new(4, 4, 13287555997);
@@ -25086,7 +25086,7 @@ for (v10 = 0; v10 < t_59; v10++) {
 int32_t t_60 = f__explore(v6, v10, v1, v3, v8);
 v11 = t_60;
 int32_t t_61 = v8->f0;
-uint8_t t_62 = f__worse(v11, t_61);
+uint8_t t_62 = f__worse_softlock(v11, t_61);
 if (t_62) {
 v8->f0 = v11;
 }

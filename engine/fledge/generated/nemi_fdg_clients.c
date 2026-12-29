@@ -846,7 +846,7 @@ static void f__row_actor_screen(S_actor_screen__Pen * v0, int32_t v1, int64_t v2
 static void f__say_actor_screen(S_actor_screen__Pen * v0, int32_t v1);
 static inline int32_t f_panel(tn_arr * v0, tn_arr * v1, tn_arr * v2);
 static inline int32_t f_wall(tn_arr * v0, S_actor_screen_ScreenCircle v1, double v2, double v3, double v4);
-static inline int32_t f_feel(tn_arr * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, uint8_t v5, double v6);
+static inline int32_t f_feel_actor_screen(tn_arr * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, uint8_t v5, double v6);
 static tn_arr * f_names_actor_touch(void);
 static inline S_actor_touch_TouchSpot f__spot_actor_touch(int32_t v0, float v1, float v2, float v3);
 static inline int32_t f_spots(tn_arr * v0, S_actor_touch_TouchPlayer v1);
@@ -947,7 +947,7 @@ static inline uint64_t f_bget(tn_arr * v0, int64_t v1, int32_t v2, int32_t v3);
 static inline S_places__Split f__split_places(double v0, int32_t v1);
 static tn_str * f__tail_places(int32_t v0, int32_t v1);
 static tn_str * f_fixed_places(double v0, int32_t v1);
-static S_random_Pcg * f__stream_chances(tn_arr * v0);
+static S_random_Pcg * f_stream_chances(tn_arr * v0);
 static inline int64_t f_below_chances(tn_arr * v0, int64_t v1);
 static inline int64_t f_pack_hero_input(S_hero_input_HeroStick v0);
 static inline S_hero_input_HeroStick f_unpack_hero_input(int64_t v0);
@@ -1101,7 +1101,7 @@ return t_1;
 static inline int32_t f_screen_feel(tn_arr * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, uint8_t v5, double v6) {
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 tn_ks = ks; tn_ksd = 0;
-int32_t t_1 = f_feel(v0, v1, v2, v3, v4, v5, v6);
+int32_t t_1 = f_feel_actor_screen(v0, v1, v2, v3, v4, v5, v6);
 return t_1;
 }
 static tn_arr * f_touch_names(void) {
@@ -2520,7 +2520,7 @@ v10 = v14;
 
 return v8;
 }
-static inline int32_t f_feel(tn_arr * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, uint8_t v5, double v6) {
+static inline int32_t f_feel_actor_screen(tn_arr * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4, uint8_t v5, double v6) {
 S_actor_screen_ScreenFeel v7;
 int32_t v8;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
@@ -8077,7 +8077,7 @@ break;
 tn_str * t_14 = tn_concat_n((tn_str *[]){ t_2, t_8, t_9 }, 3);
 return t_14;
 }
-static S_random_Pcg * f__stream_chances(tn_arr * v0) {
+static S_random_Pcg * f_stream_chances(tn_arr * v0) {
 int64_t t_1 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_1 >= (uint64_t)v0->len, 0)) tn_panic(1, 124067512325, t_1, v0->len);
 int64_t t_2 = ((int64_t *)v0->p)[t_1];
@@ -8098,7 +8098,7 @@ if ((v1 == INT64_C(0))) {
 int64_t t_1 = INT64_C(0);
 tn_release(mark); return t_1;
 }
-S_random_Pcg * t_2 = f__stream_chances(v0);
+S_random_Pcg * t_2 = f_stream_chances(v0);
 v2 = t_2;
 int64_t t_3 = (INT64_C(4294967296) - v1);
 if (__builtin_expect(v1 == 0, 0)) tn_panic(2, 124067512331, 0, 0);

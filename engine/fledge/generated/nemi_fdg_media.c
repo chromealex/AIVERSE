@@ -4305,27 +4305,27 @@ _Static_assert(__builtin_offsetof(V_87d82ab1, f0) == 8, "layout");
 typedef struct { int32_t tag; S_url_Url * f0; } V_5806ab3c;
 _Static_assert((sizeof(V_5806ab3c) + 7) / 8 == 2, "layout");
 _Static_assert(__builtin_offsetof(V_5806ab3c, f0) == 8, "layout");
-typedef struct { int32_t tag; tn_str * f0; } V_93a359bc_167;
-_Static_assert((sizeof(V_93a359bc_167) + 7) / 8 == 2, "layout");
-_Static_assert(__builtin_offsetof(V_93a359bc_167, f0) == 8, "layout");
+typedef struct { int32_t tag; tn_str * f0; } V_93a359bc_169;
+_Static_assert((sizeof(V_93a359bc_169) + 7) / 8 == 2, "layout");
+_Static_assert(__builtin_offsetof(V_93a359bc_169, f0) == 8, "layout");
 typedef struct { int32_t tag; S_haptics_file_File * f0; } V_57b01426;
 _Static_assert((sizeof(V_57b01426) + 7) / 8 == 2, "layout");
 _Static_assert(__builtin_offsetof(V_57b01426, f0) == 8, "layout");
-typedef struct { int32_t tag; tn_str * f0; } V_93a359bc_210;
-_Static_assert((sizeof(V_93a359bc_210) + 7) / 8 == 2, "layout");
-_Static_assert(__builtin_offsetof(V_93a359bc_210, f0) == 8, "layout");
-typedef struct { int32_t tag; S_input_file_Asset * f0; } V_1e47d708;
-_Static_assert((sizeof(V_1e47d708) + 7) / 8 == 2, "layout");
-_Static_assert(__builtin_offsetof(V_1e47d708, f0) == 8, "layout");
-typedef struct { int32_t tag; tn_str * f0; } V_93a359bc_211;
-_Static_assert((sizeof(V_93a359bc_211) + 7) / 8 == 2, "layout");
-_Static_assert(__builtin_offsetof(V_93a359bc_211, f0) == 8, "layout");
-typedef struct { int32_t tag; S_input_file_Profile * f0; } V_f1882fe9;
-_Static_assert((sizeof(V_f1882fe9) + 7) / 8 == 2, "layout");
-_Static_assert(__builtin_offsetof(V_f1882fe9, f0) == 8, "layout");
 typedef struct { int32_t tag; tn_str * f0; } V_93a359bc_212;
 _Static_assert((sizeof(V_93a359bc_212) + 7) / 8 == 2, "layout");
 _Static_assert(__builtin_offsetof(V_93a359bc_212, f0) == 8, "layout");
+typedef struct { int32_t tag; S_input_file_Asset * f0; } V_1e47d708;
+_Static_assert((sizeof(V_1e47d708) + 7) / 8 == 2, "layout");
+_Static_assert(__builtin_offsetof(V_1e47d708, f0) == 8, "layout");
+typedef struct { int32_t tag; tn_str * f0; } V_93a359bc_213;
+_Static_assert((sizeof(V_93a359bc_213) + 7) / 8 == 2, "layout");
+_Static_assert(__builtin_offsetof(V_93a359bc_213, f0) == 8, "layout");
+typedef struct { int32_t tag; S_input_file_Profile * f0; } V_f1882fe9;
+_Static_assert((sizeof(V_f1882fe9) + 7) / 8 == 2, "layout");
+_Static_assert(__builtin_offsetof(V_f1882fe9, f0) == 8, "layout");
+typedef struct { int32_t tag; tn_str * f0; } V_93a359bc_214;
+_Static_assert((sizeof(V_93a359bc_214) + 7) / 8 == 2, "layout");
+_Static_assert(__builtin_offsetof(V_93a359bc_214, f0) == 8, "layout");
 #else
 typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9;
 typedef struct { int32_t tag; tn_arr * f0; } V_9cbc26ad;
@@ -4338,13 +4338,13 @@ typedef struct { int32_t tag; S_movie_file_Movie * f0; } V_06ca6969;
 typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_72;
 typedef struct { int32_t tag; S_sound_words_Word * f0; } V_4f1e2b41;
 typedef struct { int32_t tag; S_url_Url * f0; } V_6d56b192;
-typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_167;
+typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_169;
 typedef struct { int32_t tag; S_haptics_file_File * f0; } V_f47bbe0e;
-typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_210;
-typedef struct { int32_t tag; S_input_file_Asset * f0; } V_7173bbb2;
-typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_211;
-typedef struct { int32_t tag; S_input_file_Profile * f0; } V_85e42179;
 typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_212;
+typedef struct { int32_t tag; S_input_file_Asset * f0; } V_7173bbb2;
+typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_213;
+typedef struct { int32_t tag; S_input_file_Profile * f0; } V_85e42179;
+typedef struct { int32_t tag; tn_str * f0; } V_ea9277c9_214;
 #endif
 static const tn_enum tags[] = { {0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9}, {10}, {11}, {12}, {13}, {14}, {15}, {16} };
 #define TN_S2(x) #x
@@ -4664,7 +4664,7 @@ static inline float f_sound_audible(tn_arr * v0, S_mixer_MixEar v1, S_mixer_MixD
 static inline uint8_t f_sound_ready(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, int32_t v4, double v5);
 static inline S_sound_choice_ChoiceMade f_sound_choose(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, tn_arr * v5, S_mixer_MixEar v6, S_sound_choice_ChoiceAsk v7);
 static inline float f_sound_loudness(tn_arr * v0);
-static tn_str * f_sound_settings(S_sound_choice_ChoiceMix v0, tn_arr * v1, tn_arr * v2);
+static tn_str * f_sound_settings_media(S_sound_choice_ChoiceMix v0, tn_arr * v1, tn_arr * v2);
 static void f_sound_settings_read(tn_str * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3);
 static tn_arr * f_speech_bank(tn_str * v0);
 static tn_str * f_speech_line_key(tn_str * v0);
@@ -5130,7 +5130,7 @@ static inline uint8_t f__inside_mesh(S_contact_modes_Solid * v0, tn_arr * v1, do
 static inline double f__side_contact_modes(tn_arr * v0, int32_t v1, int32_t v2, double v3, double v4);
 static inline uint8_t f__inside_contact_modes(S_contact_modes_Solid * v0, tn_arr * v1, double v2, double v3, double v4);
 static inline uint8_t f__inside_capsule(S_contact_modes_ContactShape v0, double v1, double v2, double v3);
-static S_contact_modes_Solid * f__bar(S_contact_modes_Solid * v0);
+static S_contact_modes_Solid * f__bar_contact_modes(S_contact_modes_Solid * v0);
 static inline float f__longest_contact_modes(tn_arr * v0);
 static S_contact_modes_Grid * f__fill_contact_modes(S_contact_modes_Solid * v0);
 static void f__hollow_out(S_contact_modes_Grid * v0);
@@ -5154,7 +5154,7 @@ static inline S_contact_sound_ContactStuff f__stuff_contact_sound(float v0, floa
 static tn_arr * f_names_contact_sound(void);
 static tn_arr * f_materials_contact_sound(void);
 static tn_arr * f__unit_contact_sound(tn_arr * v0);
-static void f__hear(S_contact_sound_Heard * v0, int32_t v1, float v2, float v3);
+static void f__hear_contact_sound(S_contact_sound_Heard * v0, int32_t v1, float v2, float v3);
 static inline float f__longest_contact_sound(S_contact_modes_ContactShape v0, tn_arr * v1);
 static inline float f__outer(S_contact_modes_ContactShape v0, tn_arr * v1, tn_arr * v2);
 static inline S_contact_sound_ContactBody f_body_contact_sound(S_contact_sound_ContactStuff v0, S_contact_modes_ContactShape v1, tn_arr * v2, tn_arr * v3, int32_t v4, tn_arr * v5, tn_arr * v6, tn_arr * v7, tn_arr * v8, tn_arr * v9, tn_arr * v10);
@@ -5319,9 +5319,9 @@ static inline int32_t f_pattern(tn_arr * v0, float v1, float v2, float v3, float
 static inline float f_level_haptics(float v0, float v1, float v2, float v3, float v4, float v5);
 static inline int32_t f_fire(tn_arr * v0, int32_t v1, int32_t v2, int32_t v3, float v4, double v5, tn_arr * v6, tn_arr * v7);
 static inline int32_t f_room_haptics(tn_arr * v0, int32_t v1);
-static inline S_haptics_HapMix f__route(S_haptics_HapMix v0, int32_t v1, uint8_t v2, S_haptics_HapMotors v3);
+static inline S_haptics_HapMix f__route_haptics(S_haptics_HapMix v0, int32_t v1, uint8_t v2, S_haptics_HapMotors v3);
 static inline S_haptics_HapMix f_advance_haptics(tn_arr * v0, tn_arr * v1, int32_t v2, tn_arr * v3, float v4, uint8_t v5);
-static inline float f_strength(float v0);
+static inline float f_strength_haptics(float v0);
 static inline int32_t f_ways_haptics(tn_arr * v0, int32_t v1, uint8_t v2);
 static inline S_haptics_HapStep f_turn_haptics(tn_arr * v0, tn_arr * v1, tn_arr * v2, int32_t v3, tn_arr * v4, float v5, uint8_t v6, uint8_t v7, uint8_t v8);
 static inline S_haptics_HapRide f_ride(tn_arr * v0, tn_arr * v1, S_haptics_HapRide v2, float v3, float v4, float v5, float v6);
@@ -5517,7 +5517,7 @@ static inline int32_t f_alone(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3
 static inline int32_t f_pause_match_relay(S_match_relay_RelayPause v0, int64_t v1, uint8_t v2);
 static inline int32_t f_patch_match_relay(S_match_relay_RelayPause v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4);
 static inline double f_fmod_mixer(double v0, double v1);
-static inline float f_gain(S_mixer_MixDistance v0, float v1, float v2);
+static inline float f_gain_mixer(S_mixer_MixDistance v0, float v1, float v2);
 static inline float f_far_weight(float v0, float v1);
 static inline S_sound_space_SoundSpot f__unit_mixer(S_sound_space_SoundSpot v0);
 static inline float f__between_mixer(float v0, float v1, float v2);
@@ -5536,7 +5536,7 @@ static inline int32_t f__free_mixer(tn_arr * v0);
 static inline int32_t f_play_mixer(tn_arr * v0, tn_arr * v1, tn_arr * v2, tn_arr * v3, tn_arr * v4, S_mixer_MixPlay v5);
 static inline int32_t f__play_feed(tn_arr * v0, tn_arr * v1, S_mixer_MixPlay v2);
 static inline S_mixer_MixVoice f__voice_mixer(S_mixer_MixPlay v0, int64_t v1);
-static inline float f__fades(tn_arr * v0, float v1);
+static inline float f__fades_mixer(tn_arr * v0, float v1);
 static void f_stop_mixer(tn_arr * v0, tn_arr * v1, int64_t v2, float v3);
 static void f_stop_all(tn_arr * v0, tn_arr * v1, int64_t v2, float v3);
 static void f_change_mixer(tn_arr * v0, tn_arr * v1, int64_t v2, int32_t v3, float v4, float v5, float v6);
@@ -5694,7 +5694,7 @@ static void f__tidy(tn_arr * v0, tn_arr * v1, tn_arr * v2);
 static void f__wait_net_link(tn_arr * v0, tn_arr * v1, int64_t v2, tn_arr * v3, int32_t v4, int32_t v5, uint8_t v6, tn_arr * v7);
 static inline int32_t f_receive(tn_arr * v0, tn_arr * v1, tn_arr * v2, int64_t v3, tn_arr * v4, tn_arr * v5, tn_arr * v6);
 static inline int64_t f__limit_net_link(S_net_link_NetLink v0);
-static inline uint8_t f__due(S_net_link_NetLink v0, S_net_link_NetPiece v1, int64_t v2, int64_t v3, int32_t v4);
+static inline uint8_t f__due_net_link(S_net_link_NetLink v0, S_net_link_NetPiece v1, int64_t v2, int64_t v3, int32_t v4);
 static inline int32_t f_packet(tn_arr * v0, tn_arr * v1, tn_arr * v2, int64_t v3, int64_t v4, tn_arr * v5, tn_arr * v6);
 static inline int32_t f_new_snapshot(tn_arr * v0, int32_t v1);
 static inline int32_t f_slices_of(int32_t v0);
@@ -5893,7 +5893,7 @@ static inline int32_t f__fate(S_replica_server_Turn * v0, int32_t v1);
 static inline int32_t f__made_replica_server(S_replica_server_Turn * v0, int32_t v1);
 static inline uint64_t f__apart_replica_server(uint64_t v0, uint64_t v1);
 static inline uint8_t f__pick_replica_server(S_replica_server_Turn * v0, int32_t v1, int32_t v2);
-static void f__sink(tn_arr * v0, int32_t v1, int32_t v2);
+static void f__sink_replica_server(tn_arr * v0, int32_t v1, int32_t v2);
 static inline uint8_t f__first_replica_server(S_replica_server_ReplicaRank v0, S_replica_server_ReplicaRank v1);
 static void f__heap(tn_arr * v0, int32_t v1);
 static inline S_replica_server_ReplicaRank f__next_replica_server(tn_arr * v0, int32_t v1);
@@ -8053,7 +8053,7 @@ tn_arr * t_1 = f_corners_sound_space(v0, v1, v2, v3, v4, v5);
 return t_1;
 }
 static inline float f_mix_gain(S_mixer_MixDistance v0, float v1, float v2) {
-float t_1 = f_gain(v0, v1, v2);
+float t_1 = f_gain_mixer(v0, v1, v2);
 return t_1;
 }
 static inline float f_mix_far(float v0, float v1) {
@@ -8185,7 +8185,7 @@ S_haptics_HapMix t_1 = f_advance_haptics(v0, v1, v2, v3, v4, v5);
 return t_1;
 }
 static inline float f_haptics_strength(float v0) {
-float t_1 = f_strength(v0);
+float t_1 = f_strength_haptics(v0);
 return t_1;
 }
 static inline int32_t f_haptics_ways(tn_arr * v0, int32_t v1, uint8_t v2) {
@@ -8766,7 +8766,7 @@ static inline float f_sound_loudness(tn_arr * v0) {
 float t_1 = f_loudness(v0);
 return t_1;
 }
-static tn_str * f_sound_settings(S_sound_choice_ChoiceMix v0, tn_arr * v1, tn_arr * v2) {
+static tn_str * f_sound_settings_media(S_sound_choice_ChoiceMix v0, tn_arr * v1, tn_arr * v2) {
 tn_str * t_1 = f_write_sound_choice(v0, v1, v2);
 return t_1;
 }
@@ -22197,7 +22197,7 @@ float t_4 = v0.f3;
 v5 = ((double)t_4);
 return ((((v1 * v1) + (v4 * v4)) + (v3 * v3)) <= (v5 * v5));
 }
-static S_contact_modes_Solid * f__bar(S_contact_modes_Solid * v0) {
+static S_contact_modes_Solid * f__bar_contact_modes(S_contact_modes_Solid * v0) {
 S_contact_modes_ContactShape v1;
 float v2;
 float v3;
@@ -24294,7 +24294,7 @@ t_1->f0 = v0;
 t_1->f1 = v1;
 t_1->f2 = v2;
 v8 = t_1;
-S_contact_modes_Solid * t_2 = f__bar(v8);
+S_contact_modes_Solid * t_2 = f__bar_contact_modes(v8);
 v9 = t_2;
 S_contact_modes_ContactShape t_3 = v9->f0;
 tn_arr * t_4 = f_extents(t_3, v1);
@@ -25322,7 +25322,7 @@ break;
 }
 return t_14;
 }
-static void f__hear(S_contact_sound_Heard * v0, int32_t v1, float v2, float v3) {
+static void f__hear_contact_sound(S_contact_sound_Heard * v0, int32_t v1, float v2, float v3) {
 float v4;
 float v5;
 float v6;
@@ -25459,7 +25459,7 @@ float t_16 = ((float *)d_14)[(int64_t)v17];
 v18 = (t_16 * v13);
 v16 = (v16 + ((v18 * v18) / ((float)v4)));
 float t_17 = ((float *)d_15)[(int64_t)v17];
-f__hear(v15, v17, (t_17 * v14), v18);
+f__hear_contact_sound(v15, v17, (t_17 * v14), v18);
 }
 } else {
 for (v17 = 0; v17 < t_13; v17++) { 
@@ -25471,7 +25471,7 @@ v16 = (v16 + ((v18 * v18) / ((float)v4)));
 int64_t t_20 = (int64_t)v17;
 if (__builtin_expect((uint64_t)t_20 >= (uint64_t)l_15, 0)) tn_panic(1, 130375745656, t_20, l_15);
 float t_21 = ((float *)d_15)[t_20];
-f__hear(v15, v17, (t_21 * v14), v18);
+f__hear_contact_sound(v15, v17, (t_21 * v14), v18);
 }
 
 }
@@ -25491,7 +25491,7 @@ for (v24 = 0; v24 < 32; v24++) {
 v25 = (v19 * (f_powf(v22, ((float)v24))));
 v26 = (((float)(((((int64_t)((int64_t)v24)) * INT64_C(2654435761)) & INT64_C(4294967295)) >> (20 & 63))) / (4096.0f));
 float t_25 = sqrtf(v16);
-f__hear(v15, (32 + v24), (v25 * (f_powf(v22, v26))), t_25);
+f__hear_contact_sound(v15, (32 + v24), (v25 * (f_powf(v22, v26))), t_25);
 }
 
 }
@@ -36169,7 +36169,7 @@ break;
 }
 return t_41;
 }
-static inline S_haptics_HapMix f__route(S_haptics_HapMix v0, int32_t v1, uint8_t v2, S_haptics_HapMotors v3) {
+static inline S_haptics_HapMix f__route_haptics(S_haptics_HapMix v0, int32_t v1, uint8_t v2, S_haptics_HapMotors v3) {
 S_haptics_HapMix v4;
 v4 = v0;
 uint8_t t_1 = (v1 == 1);
@@ -36254,7 +36254,7 @@ float t_16 = v9.f2;
 float t_17 = f__most_haptics((0.0f), (t_15 * t_16));
 float t_18 = v10.f1;
 S_haptics_HapMotors t_19 = f__split_haptics(t_17, t_18);
-S_haptics_HapMix t_20 = f__route(v6, t_14, v5, t_19);
+S_haptics_HapMix t_20 = f__route_haptics(v6, t_14, v5, t_19);
 v6 = t_20;
 int64_t t_21 = (int64_t)v8;
 float t_22 = v9.f1;
@@ -36290,7 +36290,7 @@ float t_38 = v9.f2;
 float t_39 = f__most_haptics((0.0f), (t_37 * t_38));
 float t_40 = v10.f1;
 S_haptics_HapMotors t_41 = f__split_haptics(t_39, t_40);
-S_haptics_HapMix t_42 = f__route(v6, t_36, v5, t_41);
+S_haptics_HapMix t_42 = f__route_haptics(v6, t_36, v5, t_41);
 v6 = t_42;
 int64_t t_43 = (int64_t)v8;
 if (__builtin_expect((uint64_t)t_43 >= (uint64_t)l_4, 0)) tn_panic(1, 108347261129, t_43, l_4);
@@ -36319,7 +36319,7 @@ float t_53 = v12.f0;
 float t_54 = f__most_haptics((0.0f), t_53);
 float t_55 = v12.f1;
 S_haptics_HapMotors t_56 = f__split_haptics(t_54, t_55);
-S_haptics_HapMix t_57 = f__route(v6, t_52, v5, t_56);
+S_haptics_HapMix t_57 = f__route_haptics(v6, t_52, v5, t_56);
 v6 = t_57;
 int64_t t_58 = (int64_t)v11;
 float t_59 = v12.f2;
@@ -36336,7 +36336,7 @@ float t_63 = v12.f0;
 float t_64 = f__most_haptics((0.0f), t_63);
 float t_65 = v12.f1;
 S_haptics_HapMotors t_66 = f__split_haptics(t_64, t_65);
-S_haptics_HapMix t_67 = f__route(v6, t_62, v5, t_66);
+S_haptics_HapMix t_67 = f__route_haptics(v6, t_62, v5, t_66);
 v6 = t_67;
 int64_t t_68 = (int64_t)v11;
 if (__builtin_expect((uint64_t)t_68 >= (uint64_t)l_50, 0)) tn_panic(1, 108347261135, t_68, l_50);
@@ -36348,7 +36348,7 @@ float t_69 = v12.f2;
 
 return v6;
 }
-static inline float f_strength(float v0) {
+static inline float f_strength_haptics(float v0) {
 float t_1;
 uint8_t t_2 = ((v0 - v0) == (0.0f));
 switch (t_2) {
@@ -50850,7 +50850,7 @@ break;
 return t_11;
 }
 static inline double f_fmod_mixer(double v0, double v1) { return x_fmod(v0, v1); }
-static inline float f_gain(S_mixer_MixDistance v0, float v1, float v2) {
+static inline float f_gain_mixer(S_mixer_MixDistance v0, float v1, float v2) {
 float v3;
 float v4;
 float v5;
@@ -50983,7 +50983,7 @@ float t_13 = tn_max_f32((v9 + (0.01f)), (t_12 * v4));
 v10 = t_13;
 float t_14 = f_clamp_f32_(((v8 - v9) / (v10 - v9)), (0.0f), (1.0f));
 v11 = t_14;
-float t_15 = f_gain(v2, v8, v4);
+float t_15 = f_gain_mixer(v2, v8, v4);
 S_mixer_MixPlaced t_16 = (S_mixer_MixPlaced){ .f0 = t_15, .f1 = (0.0f), .f2 = v11, .f3 = (0.0f), .f4 = (0.0f), .f5 = v8, .f6 = (0.0f), .f7 = (0.0f), .f8 = (0.0f) };
 v12 = t_16;
 S_sound_space_SoundSpot t_17 = v0.f1;
@@ -52196,7 +52196,7 @@ uint8_t t_31 = v0.f32;
 S_mixer_MixVoice t_32 = (S_mixer_MixVoice){ .f0 = v1, .f1 = t_2, .f2 = t_3, .f3 = INT64_C(0), .f4 = (0.0), .f5 = (1.0), .f6 = t_4, .f7 = t_5, .f8 = t_6, .f9 = t_7, .f10 = t_8, .f11 = t_9, .f12 = t_10, .f13 = t_11, .f14 = t_12, .f15 = t_13, .f16 = t_14, .f17 = t_15, .f18 = t_16, .f19 = t_17, .f20 = t_18, .f21 = t_19, .f22 = t_20, .f23 = t_22, .f24 = t_23, .f25 = (0.0f), .f26 = (0.0f), .f27 = (0.0f), .f28 = (0.0f), .f29 = (1.0f), .f30 = (1.0f), .f31 = (0.0f), .f32 = (0.0f), .f33 = (-1.0f), .f34 = (1.0f), .f35 = (1.0f), .f36 = (0.0f), .f37 = (0.0f), .f38 = (0.0f), .f39 = (0.0f), .f40 = (1.0f), .f41 = (0.0f), .f42 = v2, .f43 = v2, .f44 = t_24, .f45 = t_25, .f46 = t_26, .f47 = t_27, .f48 = 0, .f49 = 0, .f50 = 1, .f51 = 0, .f52 = t_28, .f53 = t_29, .f54 = t_30, .f55 = t_31, .f56 = 1, .f57 = 0, .f58 = 0, .f59 = 1 };
 return t_32;
 }
-static inline float f__fades(tn_arr * v0, float v1) {
+static inline float f__fades_mixer(tn_arr * v0, float v1) {
 float t_1 = tn_max_f32(v1, (0.002f));
 int64_t t_2 = (int64_t)0;
 if (__builtin_expect((uint64_t)t_2 >= (uint64_t)v0->len, 0)) tn_panic(1, 19629343200, t_2, v0->len);
@@ -52204,7 +52204,7 @@ int32_t t_3 = ((S_mixer_MixState *)v0->p)[t_2].f14;
 return ((-1.0f) / (t_1 * ((float)t_3)));
 }
 static void f_stop_mixer(tn_arr * v0, tn_arr * v1, int64_t v2, float v3) {
-float t_1 = f__fades(v0, v3);
+float t_1 = f__fades_mixer(v0, v3);
 f__stop_mixer(v1, v2, t_1);
 }
 static void f_stop_all(tn_arr * v0, tn_arr * v1, int64_t v2, float v3) {
@@ -52226,7 +52226,7 @@ if (t_6) {
 int64_t t_9 = (int64_t)v4;
 ((S_mixer_MixVoice *)d_3)[t_9].f51 = 1;
 int64_t t_10 = (int64_t)v4;
-float t_11 = f__fades(v0, v3);
+float t_11 = f__fades_mixer(v0, v3);
 ((S_mixer_MixVoice *)d_3)[t_10].f41 = t_11;
 }
 }
@@ -52248,7 +52248,7 @@ if (__builtin_expect((uint64_t)t_17 >= (uint64_t)l_3, 0)) tn_panic(1, 1962934320
 ((S_mixer_MixVoice *)d_3)[t_17].f51 = 1;
 int64_t t_18 = (int64_t)v4;
 if (__builtin_expect((uint64_t)t_18 >= (uint64_t)l_3, 0)) tn_panic(1, 19629343210, t_18, l_3);
-float t_19 = f__fades(v0, v3);
+float t_19 = f__fades_mixer(v0, v3);
 ((S_mixer_MixVoice *)d_3)[t_18].f41 = t_19;
 }
 }
@@ -63277,7 +63277,7 @@ int64_t t_2 = v0.f5;
 int64_t t_3 = f_clamp_long_((t_1 + (INT64_C(4) * t_2)), INT64_C(40), INT64_C(1000));
 return t_3;
 }
-static inline uint8_t f__due(S_net_link_NetLink v0, S_net_link_NetPiece v1, int64_t v2, int64_t v3, int32_t v4) {
+static inline uint8_t f__due_net_link(S_net_link_NetLink v0, S_net_link_NetPiece v1, int64_t v2, int64_t v3, int32_t v4) {
 int64_t t_1 = v1.f4;
 uint8_t t_2 = (t_1 == INT64_C(0));
 if (!t_2) {
@@ -63353,7 +63353,7 @@ if (__builtin_expect((uint64_t)t_14 >= (uint64_t)l_11, 0)) tn_panic(1, 740714088
 S_net_link_NetPiece t_15 = ((S_net_link_NetPiece *)d_11)[t_14];
 v14 = t_15;
 int32_t t_16 = v7.f1;
-uint8_t t_17 = f__due(v8, v14, v3, v9, t_16);
+uint8_t t_17 = f__due_net_link(v8, v14, v3, v9, t_16);
 if (t_17) {
 int32_t t_18 = v14.f5;
 v15 = t_18;
@@ -76476,7 +76476,7 @@ if (__builtin_expect((uint64_t)t_145 >= (uint64_t)t_144->len, 0)) tn_panic(1, 59
 ((S_replica_server_ReplicaPick *)t_144->p)[t_145] = ((S_replica_server_ReplicaPick){ .f0 = v10, .f1 = t_146, .f2 = v12, .f3 = (0.0f), .f4 = v1, .f5 = t_150, .f6 = v14 });
 return 1;
 }
-static void f__sink(tn_arr * v0, int32_t v1, int32_t v2) {
+static void f__sink_replica_server(tn_arr * v0, int32_t v1, int32_t v2) {
 S_replica_server_ReplicaRank v3;
 int32_t v4;
 int32_t v5;
@@ -76561,7 +76561,7 @@ int32_t t_1 = (v1 / 2);
 {
 for (v2 = 0; v2 < t_1; v2++) { 
 tn_ks = ks; tn_ksd = 0;
-f__sink(v0, (((v1 / 2) - 1) - v2), v1);
+f__sink_replica_server(v0, (((v1 / 2) - 1) - v2), v1);
 }
 
 }
@@ -76583,7 +76583,7 @@ if (__builtin_expect((uint64_t)t_3 >= (uint64_t)v0->len, 0)) tn_panic(1, 5984433
 ((S_replica_server_ReplicaRank *)v0->p)[t_3] = t_6;
 int32_t t_7; if (__builtin_expect(__builtin_sub_overflow(v1, 1, &t_7), 0)) tn_panic(217, 59844330075, 0, 0);
 tn_ks = ks; tn_ksd = 0;
-f__sink(v0, 0, t_7);
+f__sink_replica_server(v0, 0, t_7);
 return v2;
 }
 static void f__write_replica_server(S_replica_server_Turn * v0, S_replica_layout_BitsOut * v1, tn_arr * v2, S_replica_server_ReplicaPick v3) {
@@ -82270,7 +82270,7 @@ t_6 = (v3 >= t_7);
 }
 if (t_6) {
 float t_8 = v1.f3;
-float t_9 = f_gain(v2, v5, t_8);
+float t_9 = f_gain_mixer(v2, v5, t_8);
 return (v6 * t_9);
 }
 v7 = (0.0f);
@@ -82282,7 +82282,7 @@ int64_t t_11 = (int64_t)v8;
 if (__builtin_expect((uint64_t)t_11 >= (uint64_t)l_10, 0)) tn_panic(1, 60079210588, t_11, l_10);
 S_mixer_MixDistance t_12 = ((S_sound_choice_ChoiceSound *)d_10)[t_11].f10;
 float t_13 = v1.f3;
-float t_14 = f_gain(t_12, v5, t_13);
+float t_14 = f_gain_mixer(t_12, v5, t_13);
 float t_15 = tn_max_f32(v7, (v6 * t_14));
 v7 = t_15;
 int64_t t_16 = (int64_t)v8;
@@ -113067,15 +113067,15 @@ static const struct { int32_t len; char d[6]; } s_4 = { 5, { 117,114,108,58,32,0
 tn_str * t_5 = v1->f4;
 tn_str * t_6 = tn_concat(((tn_str *)&s_4), t_5);
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_7 = tn_alloc(sizeof(V_93a359bc_167));
+tn_enum * t_7 = tn_alloc(sizeof(V_93a359bc_169));
 #else
-tn_enum * t_7 = tn_alloc(sizeof(V_ea9277c9_167));
+tn_enum * t_7 = tn_alloc(sizeof(V_ea9277c9_169));
 #endif
 t_7->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_167 *)t_7)->f0 = t_6;
+((V_93a359bc_169 *)t_7)->f0 = t_6;
 #else
-((V_ea9277c9_167 *)t_7)->f0 = t_6;
+((V_ea9277c9_169 *)t_7)->f0 = t_6;
 #endif
 return t_7;
 }
@@ -113089,15 +113089,15 @@ tn_str * t_13 = t_12->f0;
 static const struct { int32_t len; char d[4]; } s_14 = { 3, { 58,47,47,0 } };
 tn_str * t_15 = tn_concat_n((tn_str *[]){ ((tn_str *)&s_11), t_13, ((tn_str *)&s_14) }, 3);
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_16 = tn_alloc(sizeof(V_93a359bc_167));
+tn_enum * t_16 = tn_alloc(sizeof(V_93a359bc_169));
 #else
-tn_enum * t_16 = tn_alloc(sizeof(V_ea9277c9_167));
+tn_enum * t_16 = tn_alloc(sizeof(V_ea9277c9_169));
 #endif
 t_16->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_167 *)t_16)->f0 = t_15;
+((V_93a359bc_169 *)t_16)->f0 = t_15;
 #else
-((V_ea9277c9_167 *)t_16)->f0 = t_15;
+((V_ea9277c9_169 *)t_16)->f0 = t_15;
 #endif
 return t_16;
 }
@@ -113266,7 +113266,7 @@ f_be_As_n_3(t_3, v1);
 }
 static tn_arr * f_encode_s_n(S_haptics_file_File * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 60951625805);
+tn_arr * t_1 = tn_arr_new(0, 1, 10200547405);
 v1 = t_1;
 f_be_s_n_4(v0, v1);
 return v1;
@@ -113291,7 +113291,7 @@ static tn_arr * f_bd_As_n(S_reflect_Reader * v0) {
 tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
-tn_arr * t_1 = tn_arr_new(0, sizeof(S_haptics_HapKey), 60951625818);
+tn_arr * t_1 = tn_arr_new(0, sizeof(S_haptics_HapKey), 10200547418);
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
 int32_t t_2 = f_get_len(v0);
@@ -113343,9 +113343,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 60951625835);
+tn_arr * t_1 = tn_arr_new(0, 8, 10200547435);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 60951625835);
+tn_arr * t_1 = tn_arr_new(0, 4, 10200547435);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -113450,9 +113450,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 60951625860);
+tn_arr * t_1 = tn_arr_new(0, 8, 10200547460);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 60951625860);
+tn_arr * t_1 = tn_arr_new(0, 4, 10200547460);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -113518,15 +113518,15 @@ static const struct { int32_t len; char d[1]; } s_4 = { 0, { 0 } };
 if (((uint8_t)!tn_streq(t_3, ((tn_str *)&s_4)))) {
 tn_str * t_5 = v1->f3;
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_6 = tn_alloc(sizeof(V_93a359bc_210));
+tn_enum * t_6 = tn_alloc(sizeof(V_93a359bc_212));
 #else
-tn_enum * t_6 = tn_alloc(sizeof(V_ea9277c9_210));
+tn_enum * t_6 = tn_alloc(sizeof(V_ea9277c9_212));
 #endif
 t_6->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_210 *)t_6)->f0 = t_5;
+((V_93a359bc_212 *)t_6)->f0 = t_5;
 #else
-((V_ea9277c9_210 *)t_6)->f0 = t_5;
+((V_ea9277c9_212 *)t_6)->f0 = t_5;
 #endif
 return t_6;
 }
@@ -113554,7 +113554,7 @@ f_be_s_n_2(t_2, v1);
 }
 static tn_arr * f_encode_s30(S_media_HapticsEffect * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 60951625890);
+tn_arr * t_1 = tn_arr_new(0, 1, 10200547490);
 v1 = t_1;
 f_be_s30(v0, v1);
 return v1;
@@ -113760,7 +113760,7 @@ f_be_As_n_8(t_3, v1);
 }
 static tn_arr * f_encode_s_n_2(S_input_file_Asset * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 60951625983);
+tn_arr * t_1 = tn_arr_new(0, 1, 10200547583);
 v1 = t_1;
 f_be_s_n_11(v0, v1);
 return v1;
@@ -113815,9 +113815,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 60951626001);
+tn_arr * t_1 = tn_arr_new(0, 8, 10200547601);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 60951626001);
+tn_arr * t_1 = tn_arr_new(0, 4, 10200547601);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -113868,9 +113868,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 60951626016);
+tn_arr * t_1 = tn_arr_new(0, 8, 10200547616);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 60951626016);
+tn_arr * t_1 = tn_arr_new(0, 4, 10200547616);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -113930,9 +113930,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 60951626032);
+tn_arr * t_1 = tn_arr_new(0, 8, 10200547632);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 60951626032);
+tn_arr * t_1 = tn_arr_new(0, 4, 10200547632);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -114014,9 +114014,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 60951626057);
+tn_arr * t_1 = tn_arr_new(0, 8, 10200547657);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 60951626057);
+tn_arr * t_1 = tn_arr_new(0, 4, 10200547657);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -114068,9 +114068,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 60951626073);
+tn_arr * t_1 = tn_arr_new(0, 8, 10200547673);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 60951626073);
+tn_arr * t_1 = tn_arr_new(0, 4, 10200547673);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -114128,15 +114128,15 @@ static const struct { int32_t len; char d[1]; } s_4 = { 0, { 0 } };
 if (((uint8_t)!tn_streq(t_3, ((tn_str *)&s_4)))) {
 tn_str * t_5 = v1->f3;
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_6 = tn_alloc(sizeof(V_93a359bc_211));
+tn_enum * t_6 = tn_alloc(sizeof(V_93a359bc_213));
 #else
-tn_enum * t_6 = tn_alloc(sizeof(V_ea9277c9_211));
+tn_enum * t_6 = tn_alloc(sizeof(V_ea9277c9_213));
 #endif
 t_6->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_211 *)t_6)->f0 = t_5;
+((V_93a359bc_213 *)t_6)->f0 = t_5;
 #else
-((V_ea9277c9_211 *)t_6)->f0 = t_5;
+((V_ea9277c9_213 *)t_6)->f0 = t_5;
 #endif
 return t_6;
 }
@@ -114208,7 +114208,7 @@ f_put_bool(v1, t_7);
 }
 static tn_arr * f_encode_s_n_3(S_input_file_Profile * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 60951626121);
+tn_arr * t_1 = tn_arr_new(0, 1, 10200547721);
 v1 = t_1;
 f_be_s_n_13(v0, v1);
 return v1;
@@ -114238,9 +114238,9 @@ tn_arr * v1;
 int32_t v2;
 tn_side *ks = tn_ks; int64_t ksd = tn_ksd; tn_ks = 0; tn_ksd = 0; (void)ksd;
 #if __SIZEOF_POINTER__ == 8
-tn_arr * t_1 = tn_arr_new(0, 8, 60951626134);
+tn_arr * t_1 = tn_arr_new(0, 8, 10200547734);
 #else
-tn_arr * t_1 = tn_arr_new(0, 4, 60951626134);
+tn_arr * t_1 = tn_arr_new(0, 4, 10200547734);
 #endif
 v1 = t_1;
 tn_ks = ks; tn_ksd = 0;
@@ -114326,15 +114326,15 @@ static const struct { int32_t len; char d[1]; } s_4 = { 0, { 0 } };
 if (((uint8_t)!tn_streq(t_3, ((tn_str *)&s_4)))) {
 tn_str * t_5 = v1->f3;
 #if __SIZEOF_POINTER__ == 8
-tn_enum * t_6 = tn_alloc(sizeof(V_93a359bc_212));
+tn_enum * t_6 = tn_alloc(sizeof(V_93a359bc_214));
 #else
-tn_enum * t_6 = tn_alloc(sizeof(V_ea9277c9_212));
+tn_enum * t_6 = tn_alloc(sizeof(V_ea9277c9_214));
 #endif
 t_6->tag = 1;
 #if __SIZEOF_POINTER__ == 8
-((V_93a359bc_212 *)t_6)->f0 = t_5;
+((V_93a359bc_214 *)t_6)->f0 = t_5;
 #else
-((V_ea9277c9_212 *)t_6)->f0 = t_5;
+((V_ea9277c9_214 *)t_6)->f0 = t_5;
 #endif
 return t_6;
 }
@@ -114385,7 +114385,7 @@ f_be_Astr(t_4, v1);
 }
 static tn_arr * f_encode_s_n_4(S_voice_command_VoiceFound * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 60951626177);
+tn_arr * t_1 = tn_arr_new(0, 1, 10200547777);
 v1 = t_1;
 f_be_s_n_14(v0, v1);
 return v1;
@@ -114737,7 +114737,7 @@ f_put_bool(v1, t_11);
 }
 static tn_arr * f_encode_s_n_5(S_sound_bank_Bank * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 60951626320);
+tn_arr * t_1 = tn_arr_new(0, 1, 10200547920);
 v1 = t_1;
 f_be_s_n_21(v0, v1);
 return v1;
@@ -114753,7 +114753,7 @@ f_be_s_n_20(t_2, v1);
 }
 static tn_arr * f_encode_s_n_6(S_sound_bank_MusicEntry * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 60951626331);
+tn_arr * t_1 = tn_arr_new(0, 1, 10200547931);
 v1 = t_1;
 f_be_s_n_22(v0, v1);
 return v1;
@@ -114861,7 +114861,7 @@ f_be_As_n_14(t_5, v1);
 }
 static tn_arr * f_encode_s_n_7(S_speech_line_SpokenBank * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 60951626378);
+tn_arr * t_1 = tn_arr_new(0, 1, 10200547978);
 v1 = t_1;
 f_be_s_n_25(v0, v1);
 return v1;
@@ -115005,7 +115005,7 @@ f_be_As_n_15(t_11, v1);
 }
 static tn_arr * f_encode_s_n_8(S_contact_file_ContactFile * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 60951626441);
+tn_arr * t_1 = tn_arr_new(0, 1, 10200548041);
 v1 = t_1;
 f_be_s_n_30(v0, v1);
 return v1;
@@ -115071,7 +115071,7 @@ f_be_Along(t_13, v1);
 }
 static tn_arr * f_encode_s_n_9(S_neural_lines_VoiceFile * v0) {
 tn_arr * v1;
-tn_arr * t_1 = tn_arr_new(0, 1, 60951626470);
+tn_arr * t_1 = tn_arr_new(0, 1, 10200548070);
 v1 = t_1;
 f_be_s_n_31(v0, v1);
 return v1;
@@ -125383,7 +125383,7 @@ __attribute__((visibility("default"))) fl_str nemi_fdg_sound_settings(ChoiceMix 
 		S_sound_choice_ChoiceMix q0 = fl_in_ChoiceMix(fl_a0);
 		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(float));
 		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(uint8_t));
-		tn_str * x = f_sound_settings(q0, q1, q2);
+		tn_str * x = f_sound_settings_media(q0, q1, q2);
 		tn_lib_ok();
 		r = (fl_str){ tn_lib_cstr(x), (x)->len };
 		tn_lib_leave(&fr);
