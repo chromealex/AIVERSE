@@ -1,0 +1,279 @@
+// The sprites of sprite_rows.fdg on the graphics card: what they need there, and the draws of a frame, of ground made of sprites, of their
+// shadows and of puddles (engine/render/SpriteBatch.cpp, which keeps the lists and the numbers of `own`).
+use gpu
+use gpu_draw as draw
+use sprite_rows
+
+// Places in `own`.
+const PLAIN = 0 // shaders
+const LIT = 1
+const CASTER = 2
+const WATER = 3
+const RIPPLE = 4 // what tells PRISMA that water moves
+const MIXED = 5 // pipelines
+const GROUND = 6
+const DECAL = 7
+const LIT_MIXED = 8
+const LIT_GROUND = 9
+const LIT_DECAL = 10
+const CASTERS = 11
+const POOL = 12
+const RIPPLES = 13
+const INDICES = 14 // buffers
+const CORNERS = 15
+const CASTER_CORNERS = 16
+const OWN = 17
+
+const _STRIDE = 44 // bytes of a SpriteCorner
+const _QUADS = 16384 // in a draw, for indices of 16 bits
+const _LIT = 1 // flags of a quad
+const _DECAL = 2
+const _CUT: f32 = 0.02 // alpha that is not drawn
+const _CASTER_CUT: f32 = 0.5
+
+fn _shader(g: gpu.Gpu, texts: [str], at: int, label: str, textures, uniforms: int) -> int {
+	return draw.create_shader(g, draw.shader_desc(texts[at], texts[at+1], texts[at+2], label, textures, uniforms))
+}
+
+fn _desc(shader, attributes: int, label: str) -> draw.PipelineDesc {
+	let all = [
+		draw.Attribute { location: 0, format: draw.FLOAT3, at: 0 },
+		draw.Attribute { location: 1, format: draw.FLOAT2, at: 12 },
+		draw.Attribute { location: 2, format: draw.UBYTE4N, at: 20 },
+		draw.Attribute { location: 3, format: draw.UBYTE4N, at: 24 },
+		draw.Attribute { location: 4, format: draw.FLOAT4, at: 28 },
+	]
+	let used: [draw.Attribute] = []
+	for i in 0..attributes { push(used, all[i]) }
+	let d = draw.pipeline_desc(shader, used, _STRIDE, label)
+	d.indices = draw.UINT16
+	d.cull = draw.CULL_NONE // a mirrored figure turns its corners
+	return d
+}
+
+// Sprites are painted from the back to the front, so only ground writes a depth. What lies on ground was cut from its triangles, and is
+// drawn a little nearer.
+fn _pipeline(g: gpu.Gpu, shader, attributes: int, label: str, ground, decal: bool) -> int {
+	let d = _desc(shader, attributes, label)
+	d.blend = draw.ALPHA
+	d.depth_write = ground
+	if decal {
+		d.bias = -4.0
+		d.bias_slope = -1.5
+	}
+	return draw.create_pipeline(g, d)
+}
+
+// `texts`: vertex, fragment and Metal of the plain, lit, caster and water shader. False when something without which nothing is drawn fails.
+fn make(g: gpu.Gpu, own: [u32], texts: [str]) -> bool {
+	own[PLAIN] = _shader(g, texts, 0, "sprite", 2, 3)
+	if own[PLAIN]==0 { return false }
+	own[MIXED] = _pipeline(g, int(own[PLAIN]), 4, "sprite", false, false)
+	own[DECAL] = _pipeline(g, int(own[PLAIN]), 4, "sprite decal", false, true)
+	own[GROUND] = _pipeline(g, int(own[PLAIN]), 4, "sprite ground", true, false)
+	own[LIT] = _shader(g, texts, 3, "sprite lit", 3, 3)
+	if own[LIT]!=0 {
+		own[LIT_GROUND] = _pipeline(g, int(own[LIT]), 5, "sprite lit ground", true, false)
+		own[LIT_MIXED] = _pipeline(g, int(own[LIT]), 5, "sprite lit", false, false)
+		own[LIT_DECAL] = _pipeline(g, int(own[LIT]), 5, "sprite lit decal", false, true)
+		own[WATER] = _shader(g, texts, 9, "sprite water", 4, 3)
+		if own[WATER]!=0 { own[POOL] = _pipeline(g, int(own[WATER]), 5, "sprite water decal", false, true) }
+	}
+	own[CASTER] = _shader(g, texts, 6, "sprite caster", 1, 1)
+	if own[CASTER]!=0 {
+		let d = _desc(int(own[CASTER]), 2, "sprite caster")
+		d.depth_only = true
+		// Next to no bias: the quads stand nearly along the light, and a slope would push their shadow away from the foot.
+		d.bias = 0.5
+		own[CASTERS] = draw.create_pipeline(g, d)
+	}
+	let indices: [u8] = array(_QUADS*12, 0)
+	for q in 0.._QUADS {
+		for k in 0..6 {
+			let corner = q*4+(k<3 ? k : (k==3 ? 0 : k-2))
+			indices[q*12+k*2] = corner&255
+			indices[q*12+k*2+1] = corner>>8
+		}
+	}
+	own[INDICES] = gpu.create_bytes(g, gpu.INDEX, indices, 0, "sprite quads")
+	own[CORNERS] = gpu.create_buffer(g, gpu.VERTEX, 1024*4*_STRIDE, gpu.DYNAMIC|gpu.SNAPSHOTS, "sprites")
+	own[CASTER_CORNERS] = gpu.create_buffer(g, gpu.VERTEX, 256*4*_STRIDE, gpu.DYNAMIC|gpu.SNAPSHOTS, "sprite casters")
+	return own[MIXED]!=0&&own[GROUND]!=0&&own[DECAL]!=0&&own[INDICES]!=0&&own[CORNERS]!=0&&own[CASTER_CORNERS]!=0
+}
+
+fn drop(g: gpu.Gpu, own: [u32]) {
+	for i in [CORNERS, INDICES, CASTER_CORNERS] {
+		if own[i]!=0 { gpu.destroy_buffer(g, int(own[i])) }
+	}
+	for i in [MIXED, GROUND, DECAL, LIT_MIXED, LIT_GROUND, LIT_DECAL, CASTERS, POOL] {
+		if own[i]!=0 { draw.destroy_pipeline(g, int(own[i])) }
+	}
+	for i in [PLAIN, LIT, CASTER, WATER] {
+		if own[i]!=0 { draw.destroy_shader(g, int(own[i])) }
+	}
+	if own[RIPPLES]!=0 { draw.destroy_pipeline(g, int(own[RIPPLES])) }
+	if own[RIPPLE]!=0 { draw.destroy_shader(g, int(own[RIPPLE])) }
+	for i in 0..OWN { own[i] = 0 }
+}
+
+// Draws `count` quads from `first`, gives how many draws that took.
+fn _range(g: gpu.Gpu, own: [u32], corners: int, first, count: long) -> int {
+	var draws = 0
+	var at = first
+	var left = count
+	while left>0 {
+		let n = min(left, long(_QUADS))
+		draw.set_vertices(g, corners, 0)
+		draw.set_indices(g, int(own[INDICES]), 0)
+		draw.draw_indexed(g, n*6, 0, at*4, 1)
+		draws += 1
+		at += n
+		left -= n
+	}
+	return draws
+}
+
+// `at` is where `corners` lie in memory.
+fn _upload(g: gpu.Gpu, buffer: int, at: ptr, corners: int) {
+	gpu.data_at(g.door, gpu.UPDATE_BUFFER, buffer, 0, at, long(corners)*_STRIDE)
+}
+
+fn upload(g: gpu.Gpu, own: [u32], quads: [sprite_rows.SpriteQuad], order: [int], corners: [sprite_rows.SpriteCorner], at: ptr) {
+	sprite_rows.order(quads, order, corners)
+	_upload(g, int(own[CORNERS]), at, len(corners))
+}
+
+// Gives how many quads there are for each picture, and the picture.
+fn upload_casters(g: gpu.Gpu, own: [u32], casters: [sprite_rows.SpriteCaster], corners: [sprite_rows.SpriteCorner], at: ptr) -> [u32] {
+	let runs = sprite_rows.casters(casters, corners)
+	_upload(g, int(own[CASTER_CORNERS]), at, len(corners))
+	return runs
+}
+
+fn _numbers(view: mat4, x, y: f32) -> [f32] {
+	let u: [f32] = []
+	for i in 0..4 {
+		let c = view[i]
+		push(u, c.x)
+		push(u, c.y)
+		push(u, c.z)
+		push(u, c.w)
+	}
+	push(u, x)
+	push(u, y)
+	push(u, 0.0)
+	push(u, 0.0)
+	return u
+}
+
+fn draw_casters(g: gpu.Gpu, own, runs: [u32], light: mat4) -> int {
+	draw.set_pipeline(g, int(own[CASTERS]))
+	draw.set_floats(g, 0, _numbers(light, _CASTER_CUT, 0.0))
+	var draws = 0
+	var start: long = 0
+	for i in 0..len(runs)/2 {
+		let count = long(runs[i*2])
+		draw.set_texture(g, 0, int(runs[i*2+1]))
+		draws += _range(g, own, int(own[CASTER_CORNERS]), start, count)
+		start += count
+	}
+	return draws
+}
+
+// `normal`: the light in which a sprite shows the colours it was painted with.
+value struct SpriteLight {
+	normal: vec3
+	shadows: bool
+	there: bool // `bind` can put the lamps, the sun and its map in their places
+}
+
+const _FRAME = 0 // what `bind` binds: all of the light
+const _MIRROR = 1 // the picture of what the water mirrors, to place 3
+
+fn _uniforms(g: gpu.Gpu, view: mat4, lit: bool, light: SpriteLight, bind: fn(int) -> bool) {
+	if !lit {
+		draw.set_floats(g, 0, _numbers(view, _CUT, 0.0))
+		return
+	}
+	bind(_FRAME)
+	let u = _numbers(view, _CUT, light.shadows ? 1.0 : 0.0)
+	push(u, max(light.normal.x, 1e-3))
+	push(u, max(light.normal.y, 1e-3))
+	push(u, max(light.normal.z, 1e-3))
+	push(u, 0.0)
+	draw.set_floats(g, 0, u)
+}
+
+// The quads that were uploaded, those with the same picture and the same flags in one draw.
+fn flush(g: gpu.Gpu, own: [u32], quads: [sprite_rows.SpriteQuad], order: [int], view: mat4, light: SpriteLight, bind: fn(int) -> bool) -> int {
+	let can_light = light.there&&own[LIT_MIXED]!=0&&own[LIT_DECAL]!=0
+	let runs = sprite_rows.runs(quads, order, can_light ? 0xffffffff : 0xfffffffe)
+	var draws = 0
+	var start: long = 0
+	var set = false
+	var flags: u32 = 0
+	for i in 0..len(runs)/3 {
+		let count = long(runs[i*3])
+		let now = runs[i*3+2]
+		let lit = now&_LIT!=0
+		if !set||now!=flags {
+			let decal = now&_DECAL!=0
+			draw.set_pipeline(g, int(own[lit ? (decal ? LIT_DECAL : LIT_MIXED) : (decal ? DECAL : MIXED)]))
+			_uniforms(g, view, lit, light, bind)
+			flags = now
+			set = true
+		}
+		draw.set_texture(g, lit ? 2 : 0, int(runs[i*3+1]))
+		draws += _range(g, own, int(own[CORNERS]), start, count)
+		start += count
+	}
+	return draws
+}
+
+fn draw_mesh(g: gpu.Gpu, own: [u32], corners: int, quads: long, texture: int, view: mat4, light: SpriteLight, decal: bool, bind: fn(int) -> bool) -> int {
+	let with_light = decal ? LIT_DECAL : LIT_GROUND
+	let lit = light.there&&own[with_light]!=0
+	draw.set_pipeline(g, int(own[lit ? with_light : (decal ? DECAL : GROUND)]))
+	_uniforms(g, view, lit, light, bind)
+	draw.set_texture(g, lit ? 2 : 0, texture)
+	return _range(g, own, corners, 0, quads)
+}
+
+// Puddles: the alpha of the picture is the pool, its colour that of the water.
+fn draw_water(g: gpu.Gpu, own: [u32], corners: int, quads: long, texture: int, view: mat4, light: SpriteLight, bind: fn(int) -> bool) -> int {
+	if own[POOL]==0||!light.there { return draw_mesh(g, own, corners, quads, texture, view, light, true, bind) }
+	draw.set_pipeline(g, int(own[POOL]))
+	_uniforms(g, view, true, light, bind)
+	draw.set_texture(g, 2, texture)
+	bind(_MIRROR)
+	return _range(g, own, corners, 0, quads)
+}
+
+// The same puddles for PRISMA: where the picture may not be taken from the frame before. `texts` of the shader, made when it is needed first.
+fn draw_ripples(g: gpu.Gpu, own: [u32], texts: [str], corners: int, quads: long, texture, depth, width, height: int, view: mat4) -> int {
+	if own[RIPPLE]==0 { own[RIPPLE] = _shader(g, texts, 0, "prisma sprite water reactive", 2, 1) }
+	if own[RIPPLE]==0 { return 0 }
+	if own[RIPPLES]==0 {
+		let d = _desc(int(own[RIPPLE]), 3, "prisma sprite water reactive")
+		d.depth_test = false
+		d.depth_write = false
+		d.blend = draw.SCREEN
+		own[RIPPLES] = draw.create_pipeline(g, d)
+	}
+	if own[RIPPLES]==0 { return 0 }
+	draw.set_pipeline(g, int(own[RIPPLES]))
+	draw.viewport(g, 0, 0, width, height)
+	draw.set_floats(g, 0, _numbers(view, f32(width), f32(height)))
+	draw.set_texture(g, 0, texture)
+	draw.set_texture(g, 1, depth)
+	draw.set_vertices(g, corners, 0)
+	draw.set_indices(g, int(own[INDICES]), 0)
+	var draws = 0
+	var at: long = 0
+	while at<quads {
+		draw.draw_indexed(g, min(long(_QUADS), quads-at)*6, 0, at*4, 1)
+		at += _QUADS
+		draws += 1
+	}
+	return draws
+}
