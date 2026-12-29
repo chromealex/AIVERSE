@@ -36,3 +36,13 @@ Results (Linux container, Mesa in software):
   other areas.
 
 NOT RUN: Metal, WebGPU, a real GPU, Studio, Windows, Android.
+
+The first run on GitHub (52427190207, cf5aab5b5) failed everywhere for two reasons outside of render, both repaired after the next merge:
+
+- `engine/fledge/Combat.cpp` narrowed a number in a list (repaired on the shared branch).
+- With MSVC, `nemi_fledge_deploy` added a command to a target of another folder, which CMake refuses since games have libraries of their own.
+  Each library has a target `<name>_dll_deploy` now. Checked with MinGW and `NEMI_FLEDGE_DLL=ON`: the configuration and `nemi_bunker_wars_fdg.dll`.
+- MinGW with warnings as errors refused copies of memory in `Liquid.cpp`, `Weather.cpp`, `TreeFoliage.cpp`; those and the same in
+  `NereidRasterImport.h`, `VehicleControllers.h` say `static_cast<void*>` now. An unused function in `RoadView.cpp` is gone.
+
+"Layer dependencies" still fails: `engine/fledge` counts as `foundation` and its headers for C++ include higher layers. That needs a decision.

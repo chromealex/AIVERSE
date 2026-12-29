@@ -218,7 +218,11 @@ function(nemi_fledge_deploy)
     file(COPY_FILE \"${CMAKE_BINARY_DIR}/fledge/${_name}.dll\" \"\${folder}/${_name}.dll\" ONLY_IF_DIFFERENT)
 endforeach()
 ")
-        add_custom_command(TARGET ${_made} POST_BUILD
+        # A target of its own: a command after the build can only be added to a target of this folder, and games have theirs.
+        add_custom_target(${_made}_deploy
             COMMAND ${CMAKE_COMMAND} -P ${CMAKE_BINARY_DIR}/fledge/deploy-${_name}-$<CONFIG>.cmake VERBATIM)
+        add_dependencies(${_made}_deploy ${_made})
+        string(REGEX REPLACE "_dll$" "" _library ${_made})
+        add_dependencies(${_library} ${_made}_deploy)
     endforeach()
 endfunction()

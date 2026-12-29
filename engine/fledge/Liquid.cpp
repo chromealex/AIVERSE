@@ -27,7 +27,7 @@ namespace {
 template <class V> detail::Items flat(std::span<V> list) { return {const_cast<std::remove_const_t<V>*>(list.data()), list.size() * 3, sizeof(V) / 3}; }
 template <class S, class List> std::vector<BasicVec3<S>> places(const List& list) {
     std::vector<BasicVec3<S>> out(size_t(list.len) / 3);
-    if (!out.empty()) std::memcpy(out.data(), list.ptr, out.size() * sizeof(out[0]));
+    if (!out.empty()) std::memcpy(static_cast<void*>(out.data()), list.ptr, out.size() * sizeof(out[0]));
     return out;
 }
 #define CALL(name) pick<S>(nemi_fdg_##name, nemi_fdg_##name##_float)
@@ -40,13 +40,13 @@ template <class S> bool liquidPossible(const LiquidSetup<S>& s) { const ThreadMe
 template <class S> std::array<S, kLiquidNumbers> liquidNumbers(const LiquidSetup<S>& s, std::array<uint32_t, 3>& cells) {
     const ThreadMemory memory;
     std::array<S, kLiquidNumbers> out{};
-    std::memcpy(out.data(), CALL(liquid_numbers)(SETUP(s), items(std::span(cells))).ptr, sizeof out);
+    std::memcpy(static_cast<void*>(out.data()), CALL(liquid_numbers)(SETUP(s), items(std::span(cells))).ptr, sizeof out);
     return out;
 }
 template <class S> std::array<S, 5> liquidZone(const LiquidSetup<S>& s) {
     const ThreadMemory memory;
     std::array<S, 5> out{};
-    std::memcpy(out.data(), CALL(liquid_zone)(SETUP(s)).ptr, sizeof out);
+    std::memcpy(static_cast<void*>(out.data()), CALL(liquid_zone)(SETUP(s)).ptr, sizeof out);
     return out;
 }
 template <class S> BasicVec3<S> placeInLiquid(const LiquidSetup<S>& s, std::span<const S, kLiquidNumbers> numbers, BasicVec3<S> world) {
@@ -85,7 +85,7 @@ template <class S> std::array<uint32_t, 3> flipCells(const LiquidSetup<S>& s, st
     const ThreadMemory memory;
     const auto cells = CALL(flip_cells)(SETUP(s), items(numbers), flat(place), items(material));
     std::array<uint32_t, 3> out{};
-    if (cells.len == 3) std::memcpy(out.data(), cells.ptr, sizeof out);
+    if (cells.len == 3) std::memcpy(static_cast<void*>(out.data()), cells.ptr, sizeof out);
     return out;
 }
 template <class S> bool stepFlip(const FlipWater<S>& w, uint32_t rounds) {
@@ -121,7 +121,7 @@ uint32_t liquidMeshNodes(const LiquidMeshGrid& grid, size_t particles) {
 std::array<std::array<uint32_t, 11>, 256> liquidMeshCases() {
     const ThreadMemory memory;
     std::array<std::array<uint32_t, 11>, 256> out;
-    std::memcpy(out.data(), nemi_fdg_liquid_mesh_cases().ptr, sizeof out);
+    std::memcpy(static_cast<void*>(out.data()), nemi_fdg_liquid_mesh_cases().ptr, sizeof out);
     return out;
 }
 bool buildLiquidMesh(const LiquidMeshGrid& grid, std::span<const float> particles, std::span<const std::array<uint32_t, 11>, 256> cases, std::span<float> vertices, std::span<uint32_t> cells) {
