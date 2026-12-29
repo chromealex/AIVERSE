@@ -1642,7 +1642,7 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxG
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
 target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
                                  engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
-                                 engine/fx/fledge/EntityEffects.cpp)
+                                 engine/fx/fledge/EntityEffects.cpp engine/fx/fledge/Surroundings.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
 add_library(NEMI::spectrafx ALIAS nemi_fx)
@@ -5903,6 +5903,7 @@ endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_alpha_coverage_mips_test tests/render/alpha_coverage_mips.cpp)
     target_include_directories(nemi_alpha_coverage_mips_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_alpha_coverage_mips_test PRIVATE nemi_fledge)
     add_test(NAME alpha_coverage_mips COMMAND nemi_alpha_coverage_mips_test)
     add_executable(nemi_shader_graph_tests tests/shader_graph/compiler.cpp)
     target_link_libraries(nemi_shader_graph_tests PRIVATE nemi_shader_graph nemi_postfx_data nemi_fx)

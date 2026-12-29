@@ -696,6 +696,11 @@ but still go on. Particles of a graph that are made again no longer start with t
   120,000 random scenarios (6.4 million lines of a log), no difference; `Shots`, `EffectGraphs` and `GraphPlayback` have only the tests of the C++,
   written again in Fledge. One change: while an inbox is emptied, signals that come in meanwhile no longer count those already taken against its room.
   `SpectraFxHybridPlayback::publishGpuImpacts` takes a function instead of the router.
+- Around the effects of a scene: `fx_inbox.fdg` hands the inbox of `fx_signals.fdg` to C++ (`SpectraFxCueInbox.h`), `fx_surroundings.fdg` has what
+  particles hit in the world of a game (distances, a ground, several of them: `SpectraSceneCollision.h`, `SpectraTerrainCollision.h`) and the fields
+  that push effects (`SpectraFxAccelerationFields.h`), all through `engine/fx/fledge/Surroundings.cpp`. 50,000 random scenarios with wrong
+  numbers, no difference; the same size of the process after millions of calls. To do: a signal in and out takes 0.10 us instead of 0.01, a
+  sweep through distances 0.34 instead of 0.11, four fields 0.10 instead of 0.02.
 
 Memory: the objects above answer in rounds that free what an operation makes (docs/fledge-in-engine.md, "Objects"). Until stage 40 they did not: a
 question to C++ went through a function value, and an object of the graph particles or of the pool grew with each frame. Now questions go through
