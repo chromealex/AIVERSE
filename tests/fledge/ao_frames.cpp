@@ -83,7 +83,7 @@ static uint64_t pictures(int fails) {
         auto identity = d.picture(int(fw), int(fh), deformed ? gfx::PixelFormat::RGBA32F : gfx::PixelFormat::RGBA16F);
         HybridAoViewRequest q;
         q.samples = 1 + below(4), q.certifiedMaterialRecords = q.completeCoverage = true;
-        std::array<uint64_t, 6> pictureOf{1, 1, 1, 1, 1, 1}, consumed{};
+        std::array<uint64_t, 6> pictureOf{1, 1, 1, 1, 1, 1};
         uint64_t revision = 1;
         for (int k = 0; k < 60; ++k) {
             d.next(), d.fails = fails;

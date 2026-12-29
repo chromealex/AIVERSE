@@ -121,7 +121,7 @@ struct PrismaDrawing {
     struct TracedAsk {
         const Lighting& lighting;
         const RtFrameResources* scene = nullptr;             // of this frame, if there is one
-        gfx::TextureHandle picture, depth, surface, weight, around;
+        gfx::TextureHandle picture{}, depth{}, surface{}, weight{}, around{};
         int surfaceWidth = 0, surfaceHeight = 0, shineWidth = 0, shineHeight = 0, turn = 0;
         float cornerRadius = 1;
         bool governorOff = false, deviceOff = false, full = false, screen = false;

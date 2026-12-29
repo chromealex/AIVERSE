@@ -30,6 +30,7 @@
 
     "docs/agent-handoffs/fledge-gfx-gi-frames.md",
     "docs/agent-handoffs/fledge-gfx-gi-movers.md",
+    "docs/agent-handoffs/fledge-gfx-macro-tiles.md",
     "docs/agent-handoffs/fledge-render-gi.md",
     "docs/agent-handoffs/fledge-render-lamp-draw.md",
     "docs/agent-handoffs/fledge-render-lamps-ao-memory.md",

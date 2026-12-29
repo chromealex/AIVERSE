@@ -62,7 +62,6 @@ struct VisionCache {
 };
 
 namespace {
-std::atomic<uint64_t> gVisionToken{0};
 } // namespace
 
 void GameCore::setVisionReference(bool on) { visionRef_ = on; }

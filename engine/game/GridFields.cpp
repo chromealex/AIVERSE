@@ -287,7 +287,7 @@ static int32_t fieldValueFor(const GridFieldStore::Field& f, const GridFieldDef&
 namespace {
 } // namespace
 
-void tickGridFields(Simulation& sim, GameCore& m) { runMatchSystem(sim, MatchSystem::Gridfields); }
+void tickGridFields(Simulation& sim, GameCore&) { runMatchSystem(sim, MatchSystem::Gridfields); }
 
 Real gridFieldSpeedMul(Simulation& sim, const GameCore& m, Vec3 pos, uint8_t owner) {
     GridFieldsData& D = dataOf(sim.world());

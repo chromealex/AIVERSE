@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/render/StaticPointShadows.h"
 #include "engine/data/Json.h"
-#include "engine/fledge/BenchWalk.h"
+#include "engine/render/fledge/BenchWalk.h"
 namespace nemi::bench {
 // Offline diagnostic: rank sun directions against artist-marked screen-space receivers.
 // Uses the existing opaque BVH; candidates still require a real shader/shadow-map capture. The rules are in engine/fledge/bench_sun.fdg.

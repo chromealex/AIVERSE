@@ -10,8 +10,6 @@ namespace nemi::game {
 using namespace detail;
 
 namespace {
-const int kBdx[5] = {0, 1, 0, -1, 0};
-const int kBdy[5] = {0, 0, 1, 0, -1};
 uint8_t dirFromName(const std::string& s) {
     if (s == "e" || s == "east" || s == ">") return 1;
     if (s == "s" || s == "south" || s == "v") return 2;
