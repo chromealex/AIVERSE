@@ -6,11 +6,10 @@ Owner: engine. Branch `claude/project-thread-d9hega`, goes into `claude/project-
 - `PlatformMac`, `PlatformIOS`, `GamepadApple`, `HapticsApple`, `SystemSpeechApple` and `HttpApple` are `.cpp` files now. `PermissionsApple.cpp` took the
   place of `MicrophoneApple.mm` and `CameraPermissionApple.mm`, `PlatformApple.cpp` has what both systems share.
 - `nemi_pack` and `nemi_runtime` link `nemi_apple`.
-- Tests on a Mac: `fledge_apple_window`, `fledge_apple_services`. Their sums are still 0: take them from the files of before (4bf5ab555d) with `--print`,
-  compare the texts, then write the sum.
+- Tests on a Mac: `fledge_apple_window`, `fledge_apple_services`. Their sums are those of the files of before (4bf5ab555d).
 
 Checks: docs/fledge/media.md, "Window, services, web requests and plugins of Apple".
 
-Not run: a Mac, an iPhone, a simulator, real pads and motors.
+Run on a Mac and in the simulator of iOS. Not run: an iPhone, real pads and motors.
 
-Next: the check on the Mac Studio, then `ArKitBackend.mm` and `PlatformWeb.cpp`.
+Next: `PlatformWeb.cpp`.
