@@ -2,7 +2,9 @@
 //
 // GPU-TWIN: exempt — once for a call of a person or an agent.
 use cube_sphere
+use game/num
 use game_data as data
+use loaded_rules
 use map_cells
 use map_check
 use map_doc
@@ -10,6 +12,7 @@ use map_files
 use open_project
 use ops
 use real
+use rules_data
 use view_ground
 use workspace as space
 use world_block
@@ -153,7 +156,12 @@ fn _detail(f: _Found, d: map_doc.MapData, on_corners: bool, step: f32) {
 
 fn _steps(x: f32) -> long = long(floor(abs(f64(x))*65536.0+0.5))*(x<0.0 ? -1 : 1)
 
-fn _slopes(f: _Found, d: map_doc.MapData, kinds: [space.TypeFacts?], limits: space.Slopes) {
+fn _slopes(f: _Found, d: map_doc.MapData, kinds: [rules_data.UnitType[num.Num]?], t: rules_data.TerrainRules[num.Num]) {
+	let build = loaded_rules.slope(t.build_slope)
+	let sand = loaded_rules.slope(t.max_slope_sand<num.zero() ? t.max_slope_ground : t.max_slope_sand)
+	let ground = array(16, 0)
+	ground[0] = loaded_rules.slope(t.max_slope_ground)
+	for k in 0..min(len(t.slope_classes), 15) { ground[k+1] = loaded_rules.slope(t.slope_classes[k]) }
 	let steep: [u16] = array(d.w*d.h, 0)
 	let level: [i8] = array(d.w*d.h, 0)
 	map_cells.heights(d.w, d.h, d.corners, real.Fix { raw: 65536 }, steep, level)
@@ -162,20 +170,20 @@ fn _slopes(f: _Found, d: map_doc.MapData, kinds: [space.TypeFacts?], limits: spa
 		let x = floor(e.x)
 		let y = floor(e.z)
 		if !(x>=0.0&&y>=0.0&&x<f32(d.w)&&y<f32(d.h)) { continue }
-		if let t = kinds[i] {
-			if t.layer&2!=0 { continue }
-			if t.structure {
-				let x0 = int((_steps(e.x)-long(t.wide)*32768+32768)>>16)
-				let y0 = int((_steps(e.z)-long(t.high)*32768+32768)>>16)
+		if let k = kinds[i] {
+			if k.layer&2!=0 { continue }
+			if k.structure {
+				let x0 = int((_steps(e.x)-long(k.footprint_w)*32768+32768)>>16)
+				let y0 = int((_steps(e.z)-long(k.footprint_h)*32768+32768)>>16)
 				var high = 0
-				for yy in max(y0, 0)..min(y0+t.high, d.h) { for xx in max(x0, 0)..min(x0+t.wide, d.w) { high = max(high, steep[yy*d.w+xx]) } }
-				if high>limits.build { _add(f, false, _name(e)+": склон круче terrain.buildSlope под зданием", i) }
+				for yy in max(y0, 0)..min(y0+k.footprint_h, d.h) { for xx in max(x0, 0)..min(x0+k.footprint_w, d.w) { high = max(high, steep[yy*d.w+xx]) } }
+				if high>build { _add(f, false, _name(e)+": склон круче terrain.buildSlope под зданием", i) }
 				continue
 			}
-			let way = t.path_layer
-			if t.is_fixed||way&2!=0 { continue }
+			let way = k.path_layer
+			if k.speed<=num.zero()||way&2!=0 { continue }
 			let class = way>>4
-			let most = class>0 ? limits.ground[class] : (way&8!=0 ? limits.sand : limits.ground[0])
+			let most = class>0 ? ground[class] : (way&8!=0 ? sand : ground[0])
 			// The ground here is dry: a ship is stuck on any slope.
 			if (way&4!=0&&way&1==0)||int(steep[int(y)*d.w+int(x)])>most { _add(f, true, _name(e)+": склон слишком крутой для этого юнита (maxSlope)", i) }
 		}
@@ -184,18 +192,17 @@ fn _slopes(f: _Found, d: map_doc.MapData, kinds: [space.TypeFacts?], limits: spa
 
 // ---- all of it
 
-fn _kind_bits(t: space.TypeFacts?) -> int {
+fn _kind_bits(t: rules_data.UnitType[num.Num]?) -> int {
 	if let k = t {
-		return (k.structure ? map_check.STRUCTURE : k.is_fixed ? map_check.FIXED : 0)|(k.layer&4!=0 ? map_check.NAVAL : 0)|(k.layer&2!=0 ? map_check.AIR : 0)
+		return (k.structure ? map_check.STRUCTURE : k.speed<=num.zero() ? map_check.FIXED : 0)|(k.layer&4!=0 ? map_check.NAVAL : 0)|(k.layer&2!=0 ? map_check.AIR : 0)
 	}
 	return -1
 }
 
 fn issues(w: space.Workspace) -> data.Node {
 	let d = w.map.doc.map
-	let game = w.host.game
 	let written = space.rules(w)
-	let rules = space.loaded_rules(w)
+	let rules = space.facts(w)
 	let f = _Found { items: [], is_wrong: false }
 	let planet = map_doc.is_planet(d)
 	if planet { _planet(f, d) }
@@ -204,11 +211,11 @@ fn issues(w: space.Workspace) -> data.Node {
 		data.put(f.items[len(f.items)-1], "key", data.text_of("editor.map.need_players"))
 	}
 	let known: {str: int} = {}
-	let types: [space.TypeFacts?] = []
+	let types: [rules_data.UnitType[num.Num]?] = []
 	for e in d.things {
 		if has(known, e.kind) { continue }
 		known[e.kind] = len(types)
-		push(types, game.kind(rules, e.kind))
+		push(types, loaded_rules.type_of(rules, e.kind))
 	}
 	let kinds = map(d.things, e => types[known[e.kind]])
 	let o = map_check.Objects {
@@ -216,14 +223,14 @@ fn issues(w: space.Workspace) -> data.Node {
 		ids: map(d.things, e => e.id), types: map(d.things, e => e.kind)
 	}
 	_add_all(f, map_check.objects(o, map_check.Ground { cells: d.cells, wide: d.w, tall: d.h, planet, roads: d.roads_only }, len(d.players)))
-	let flags = map(d.players, p => (p.waves ? 1 : 0)|(p.has_start ? 2 : 0)|(p.faction!=""&&game.has_faction(rules, p.faction) ? 4 : 0))
+	let flags = map(d.players, p => (p.waves ? 1 : 0)|(p.has_start ? 2 : 0)|(p.faction!=""&&loaded_rules.has_faction(rules, p.faction) ? 4 : 0))
 	let scripts = data.member(written, "scripts")
 	let sides = map_check.Players { names: map(d.players, p => p.name), factions: map(d.players, p => p.faction), flags, scripted: scripts.kind==data.LIST&&len(scripts.items)>0 }
 	_add_all(f, map_check.players(sides, o.owner))
-	for r in d.resources { if !game.has_resource(rules, r) { _add(f, true, "Поле ресурса: неизвестный ресурс "+r, -1) } }
-	let by_heights = game.ground(rules)=="heightfield"
+	for r in d.resources { if !loaded_rules.has_resource(rules, r) { _add(f, true, "Поле ресурса: неизвестный ресурс "+r, -1) } }
+	let by_heights = loaded_rules.ground(rules)=="heightfield"
 	if !planet {
-		if d.detail_scale>0&&len(d.detail)>0 { _detail(f, d, by_heights&&_has_corners(d), game.step(rules)) }
+		if d.detail_scale>0&&len(d.detail)>0 { _detail(f, d, by_heights&&_has_corners(d), f32(loaded_rules.exact(rules.level_height))) }
 		_add_all(f, map_check.overlaps(o, map(kinds, k => _wide(k)), map(kinds, k => _high(k))))
 	}
 	if d.roads_only&&len(d.roads)==0 { _add(f, true, "Карта «только дороги», но дорог нет", -1) }
@@ -231,9 +238,9 @@ fn issues(w: space.Workspace) -> data.Node {
 		_add(f, false, "Правила: terrain.model = heightfield, но у карты нет высот углов (terrain.corners) - рельеф будет плоским", -1)
 	}
 	if !planet&&!by_heights&&len(d.corners)>0 { _add(f, false, "У карты есть высоты углов, но terrain.model не heightfield - рельеф только визуальный", -1) }
-	if by_heights&&_has_corners(d) { _slopes(f, d, kinds, game.slopes(rules)) }
+	if by_heights&&_has_corners(d) { _slopes(f, d, kinds, rules.terrain) }
 	if !f.is_wrong {
-		match game.play(written, map_doc.to_json(d, map_files.stem_of(w.map.doc.path), true).json) {
+		match w.host.play(written, map_doc.to_json(d, map_files.stem_of(w.map.doc.path), true).json) {
 			ok(notes) => { for x in notes { _add(f, false, x, -1) } }
 			err(why) => { _add(f, true, "Загрузчик: "+why, -1) }
 		}
@@ -241,13 +248,13 @@ fn issues(w: space.Workspace) -> data.Node {
 	return data.Node { kind: data.LIST, text: "", names: [], items: f.items }
 }
 
-fn _wide(k: space.TypeFacts?) -> int {
-	if let t = k { return t.wide }
+fn _wide(k: rules_data.UnitType[num.Num]?) -> int {
+	if let t = k { return t.footprint_w }
 	return 0
 }
 
-fn _high(k: space.TypeFacts?) -> int {
-	if let t = k { return t.high }
+fn _high(k: rules_data.UnitType[num.Num]?) -> int {
+	if let t = k { return t.footprint_h }
 	return 0
 }
 
@@ -259,31 +266,24 @@ fn _no_answer() -> data.Node! { fail("no scripts") }
 
 fn _no_match() -> [str]! { fail("no unit") }
 
-fn _kind(id: str) -> space.TypeFacts? {
-	if id!="hut"&&id!="unit" { return none }
-	return space.TypeFacts { name: id, structure: id=="hut", wide: 2, high: 2, garrison: 0, is_fixed: id=="hut", layer: 1, path_layer: 1 }
-}
-
-fn _empty(ground: str) -> space.Workspace {
-	return space.created("", space.Host {
+fn _empty(rules: str) -> space.Workspace! {
+	let w = space.created("", space.Host {
 		project: open_project.ProjectHost {
 			read: _ => _no_text(), publish: (a, b) => _refuse(), begin_history: (a, b, c) => _no_text(), check: _ => _refuse(),
 			check_actor: _ => _refuse(), epoch: () => ""
 		},
-		game: space.Game {
-			kind: (_, id) => _kind(id), has_resource: (_, id) => id=="ore", has_faction: (_, id) => id=="red",
-			ground: _ => ground, step: _ => 1.5, slopes: _ => space.Slopes { build: 64, sand: 64, ground: array(16, 64) },
-			play: (a, b) => _no_match(), check: _ => _refuse(), check_ai: (a, b) => _refuse()
-		},
+		play: (a, b) => _no_match(), state: () => data.new_object(), templates: "",
 		script: (a, b) => _no_answer(), background: (a, b, c, d) => _refuse(), other: (a, b, c) => _no_answer(),
 		need: (a, b) => data.nothing(), now: () => 0
 	})
+	w.facts = loaded_rules.read(data.parse(rules)?)?
+	return w
 }
 
 fn _texts(w: space.Workspace) -> str = join(map(issues(w).items, x => data.text_in(x, "text", "")), "|")
 
 test "things on steep ground, and a match at the end" {
-	let w = _empty("heightfield")
+	let w = _empty("{\"terrain\":{\"model\":\"heightfield\",\"buildSlope\":0.25,\"maxSlope\":{\"ground\":0.25}},\"types\":{\"hut\":{\"structure\":{\"footprint\":[2,2]}},\"unit\":{\"move\":{\"speed\":2}}}}")?
 	let d = w.map.doc.map
 	for p in d.players { p.has_start = true }
 	d.corners = array((d.w+1)*(d.h+1), 0)
