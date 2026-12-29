@@ -15,7 +15,6 @@
 #include <stdexcept>
 #include <vector>
 #include <utility>
-#include "imgui.h"
 class HostedFakeDevice final : public nemi::gfx::Device {
 public:
     std::vector<std::pair<int, int>> created;
@@ -147,15 +146,12 @@ int nemiMain(int, char**) {
         CHECK(host.collectGpuRetirements()==0 && host.drainAfterGpuIdle()==0);
     }
     // Archive clients before the first init step; no real GPU or game
-    // assets needed. The normal idle drain restores both caller contexts.
+    // assets needed. The normal idle drain restores the view of the caller.
     {
         HostedFakeDevice device,otherDevice;
         client::HostedClient host;
         platform::HostedView outer;
         auto* previousView=platform::hostedView();
-        auto* previousImgui=ImGui::GetCurrentContext();
-        auto* outerImgui=ImGui::CreateContext();
-        ImGui::SetCurrentContext(outerImgui);
         platform::setHostedView(&outer);
         host.start(device,"game","assets");
         host.stop();
@@ -168,7 +164,7 @@ int nemiMain(int, char**) {
         catch(const std::logic_error&) { refused=true; }
         CHECK(refused && host.pendingRetiredClients()==2);
         CHECK(host.drainAfterGpuIdle()==2 && host.pendingRetiredClients()==0);
-        CHECK(platform::hostedView()==&outer && ImGui::GetCurrentContext()==outerImgui);
+        CHECK(platform::hostedView()==&outer);
         CHECK(host.drainAfterGpuIdle()==0);
         host.start(otherDevice,"new","assets");
         host.stop();
@@ -186,10 +182,8 @@ int nemiMain(int, char**) {
             host.stop();
             CHECK(host.drainAfterGpuIdle()==1);
         }
-        CHECK(platform::hostedView()==&outer && ImGui::GetCurrentContext()==outerImgui);
+        CHECK(platform::hostedView()==&outer);
         platform::setHostedView(previousView);
-        ImGui::DestroyContext(outerImgui);
-        ImGui::SetCurrentContext(previousImgui);
     }
 #endif
     namespace fs = std::filesystem;

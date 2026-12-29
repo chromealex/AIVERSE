@@ -3,6 +3,7 @@
 // GPU-TWIN: exempt — once for a call of a person or an agent.
 use fs
 use game_data as data
+use loaded_rules
 use map_doc
 use map_edits
 use map_files
@@ -39,7 +40,7 @@ fn _entities(w: space.Workspace) -> data.Node {
 		data.put(one, "x", _number(e.x))
 		data.put(one, "z", _number(e.z))
 		var is_house = false
-		if let t = w.host.game.kind(space.loaded_rules(w), e.kind) { is_house = t.garrison>0 }
+		if let t = loaded_rules.type_of(space.facts(w), e.kind) { is_house = t.garrison_max>0 }
 		data.put(one, "garrison", ops.truth(is_house))
 		push(out.items, one)
 	}
@@ -78,7 +79,7 @@ fn _brush(w: space.Workspace, with: data.Node) -> ! {
 	let at = map([0, 1, 2, 3], i => _whole(_at(data.member(with, is_round ? "circle" : "rect"), i)))
 	let number = value.kind==data.NUMBER ? int(min(max(ops.whole_of(value, 0), long(-1000000)), long(1000000))) : 0
 	let letter = value.kind==data.TEXT ? _letter(value.text) : '.'
-	if layer=="fields"&&!w.host.game.has_resource(space.loaded_rules(w), resource) { fail("unknown resource '"+resource+"'") }
+	if layer=="fields"&&!loaded_rules.has_resource(space.facts(w), resource) { fail("unknown resource '"+resource+"'") }
 	map_edits.begin(m)
 	let spot = is_round ? map_edits.disc(m.map, at[0], at[1], at[2]) : map_edits.rect(m.map, at[0], at[1], at[2], at[3])
 	if layer=="cells" { map_edits.paint(m, spot, letter) }
@@ -145,7 +146,7 @@ fn _facts(w: space.Workspace) -> data.Node {
 	return _object("name file width height dirty players entities roads corners cornersFile model extraBlocks bodies world", [
 		data.text_of(d.name), data.text_of(_file(w)), data.number_of(d.w), data.number_of(d.h), ops.truth(m.dirty), map_doc.players_node(d.players),
 		data.number_of(len(d.things)), data.number_of(len(d.roads)/2), _corners(d.corners), data.text_of(d.corners_file!="" ? d.corners_file : "maps/"+stem+".r16"),
-		data.text_of(w.host.game.ground(space.loaded_rules(w))), ops.words(d.extra.names), bodies, d.world
+		data.text_of(loaded_rules.ground(space.facts(w))), ops.words(d.extra.names), bodies, d.world
 	])
 }
 
@@ -165,9 +166,9 @@ fn _objects(d: map_doc.MapData, with: data.Node) -> data.Node {
 }
 
 fn _type(w: space.Workspace, id: str) -> data.Node {
-	if let t = w.host.game.kind(space.loaded_rules(w), id) {
+	if let t = loaded_rules.type_of(space.facts(w), id) {
 		return _object("name structure wide high objects", [
-			data.text_of(t.name), ops.truth(t.structure), data.number_of(t.wide), data.number_of(t.high), data.number_of(len(w.map.doc.map.things))
+			data.text_of(t.name), ops.truth(t.structure), data.number_of(t.footprint_w), data.number_of(t.footprint_h), data.number_of(len(w.map.doc.map.things))
 		])
 	}
 	return data.nothing()
@@ -288,7 +289,7 @@ fn answer(w: space.Workspace, what: str, with: data.Node) -> data.Node! {
 		return yes
 	}
 	if what=="ai" {
-		w.host.game.check_ai(data.member(with, "ai"), data.text_in(with, "where", ""))?
+		loaded_rules.check_player(data.member(with, "ai"), data.text_in(with, "where", ""))?
 		return yes
 	}
 	if what=="open" { return _open(w, with.text)? }

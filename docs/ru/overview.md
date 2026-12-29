@@ -13,7 +13,7 @@ engine/
   net/authority/ авторитетные сетевые сессии для FPS
   world/     пространственные структуры и загрузка мира по чанкам
   gfx/       RHI + бэкенды Metal и GL (ES3/WebGL2/GL3.3), рендер в текстуру
-  render/    3D-рендер: свет, тени (shadow map + PCF), туман, тонмаппинг; Dear ImGui через RHI;
+  render/    3D-рендер: свет, тени (shadow map + PCF), туман, тонмаппинг; окна и оверлеи (`FlatWindow`, `FlatDraw`) через RHI;
              модели glTF/OBJ, материалы PBR, скелетная и процедурная анимация
   platform/  окно/ввод/цикл: macos, ios, android, web, windows, linux
   assets/    общие ресурсы движка (шрифт Noto Sans с кириллицей, OFL)
