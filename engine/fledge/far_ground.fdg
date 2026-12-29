@@ -1,0 +1,642 @@
+// The ground and the forests near the horizon as one model (engine/render/TerraWeaveHorizonModel.h, TerraWeaveHorizonClip.h): a coarse grid, without
+// what the near ground already shows, sewn to its edge, and two crossed cards for each piece of forest.
+// GPU-TWIN: exempt, made once when the eye comes to another region. SIMD: exempt, small pieces that are cut one after another
+use land
+use math
+use model_draft
+
+const _FINE = 65536.0 // parts of a centimetre in the places of a seam
+
+value struct FarPoint {
+	x, z: long // cm
+	height: int
+	colour: int
+	slope_x, slope_z: int // of 1000
+}
+
+// A piece of near ground, cm; the ends are outside.
+value struct FarBox {
+	x0, z0, x1, z1: long
+}
+
+// A corner where the far ground meets the near one.
+value struct FarSeam {
+	x, z: long // of 65536 in a cm
+	height, slope_x, slope_z: int
+	sloped: bool // whether the slopes are known
+}
+
+// A triangle that is left of half `half` of square `square`, cm.
+value struct FarPiece {
+	square: int
+	half: u8
+	x0, z0, x1, z1, x2, z2: f64
+}
+
+value struct FarForest {
+	x, z: long
+	side, bottom, top: int
+	u, v, side_u, side_v, size: int // pixels in the picture: from the front, from the side
+	cover: u8
+}
+
+struct FarPlan {
+	touched: [u8] // of each square: whether its triangles are those of `pieces`
+	pieces: [FarPiece]
+}
+
+// Cutting
+
+fn _area(p: [f64]) -> f64 {
+	var sum = 0.0
+	for i in 1..len(p)/2-1 {
+		sum += (p[i*2]-p[0])*(p[i*2+3]-p[1])-(p[i*2+1]-p[1])*(p[i*2+2]-p[0])
+	}
+	return sum
+}
+
+// The part of a shape at one side of a line along an axis (0: x).
+fn _side(p: [f64], axis: int, edge: f64, above: bool) -> [f64] {
+	let out: [f64] = []
+	let n = len(p)/2
+	if n==0 { return out }
+	var last = n-1
+	for i in 0..n {
+		let a = p[last*2+axis]
+		let b = p[i*2+axis]
+		let was = above ? a>=edge : a<=edge
+		let now = above ? b>=edge : b<=edge
+		if now!=was {
+			let t: f64 = b==a ? 0.0 : min(max((edge-a)/(b-a), 0.0), 1.0)
+			_corner(out, axis==0 ? edge : p[last*2]+(p[i*2]-p[last*2])*t, axis==0 ? p[last*2+1]+(p[i*2+1]-p[last*2+1])*t : edge)
+		}
+		if now { _corner(out, p[i*2], p[i*2+1]) }
+		last = i
+	}
+	let m = len(out)
+	if m>2&&abs(out[0]-out[m-2])<1e-7&&abs(out[1]-out[m-1])<1e-7 {
+		pop(out)
+		pop(out)
+	}
+	return out
+}
+
+fn _corner(out: [f64], x, z: f64) {
+	let n = len(out)
+	if n>0&&!(abs(out[n-2]-x)>1e-7)&&!(abs(out[n-1]-z)>1e-7) { return }
+	push(out, x)
+	push(out, z)
+}
+
+fn _keep(out: [[f64]], p: [f64]) {
+	if len(p)>=6&&abs(_area(p))>1e-5 { push(out, p) }
+}
+
+// What is left of a shape outside of a box: to the left of it, to the right, and between them before and behind it.
+fn _outside(p: [f64], b: FarBox, out: [[f64]]) {
+	var x0 = 1e30
+	var z0 = 1e30
+	var x1 = -1e30
+	var z1 = -1e30
+	for i in 0..len(p)/2 {
+		x0 = min(x0, p[i*2])
+		z0 = min(z0, p[i*2+1])
+		x1 = max(x1, p[i*2])
+		z1 = max(z1, p[i*2+1])
+	}
+	if !(x0<f64(b.x1)&&x1>f64(b.x0)&&z0<f64(b.z1)&&z1>f64(b.z0)) {
+		push(out, p)
+		return
+	}
+	_keep(out, _side(p, 0, f64(b.x0), false))
+	_keep(out, _side(p, 0, f64(b.x1), true))
+	let middle = _side(_side(p, 0, f64(b.x0), true), 0, f64(b.x1), false)
+	_keep(out, _side(middle, 1, f64(b.z0), false))
+	_keep(out, _side(middle, 1, f64(b.z1), true))
+}
+
+// The three points of a half of a square, in the order that faces up.
+fn _half(i, half, step: int) -> ivec3 {
+	return half==0 ? ivec3(i, i+step, i+1) : ivec3(i+1, i+step, i+step+1)
+}
+
+// Cuts the near ground out of the squares that it covers in part. An error if that would take more than `most` triangles: then the squares stay whole.
+fn plan(grid: [FarPoint], n: int, owned: [u8], near: [FarBox], most: int) -> FarPlan! {
+	let out = FarPlan { touched: [], pieces: [] }
+	if most==0||len(near)==0||len(grid)==0 { return out }
+	if n<=0||n>96||len(grid)!=(n+1)*(n+1)||len(near)>1024||(len(owned)>0&&len(owned)!=n*n) { fail("too much to cut") }
+	var row: [int] = [] // boxes that can be in this row of squares
+	for square in 0..n*n {
+		if square%n==0 {
+			let first = square/n*(n+1)
+			var low = grid[first].z
+			var high = grid[first+n+2].z
+			for i in 1..n {
+				low = min(low, grid[first+i].z)
+				high = max(high, grid[first+n+2+i].z)
+			}
+			row = []
+			for i in 0..len(near) {
+				if low<near[i].z1&&high>near[i].z0 { push(row, i) }
+			}
+		}
+		push(out.touched, 0)
+		if len(owned)>0&&owned[square]!=0 { continue }
+		let at = square/n*(n+1)+square%n
+		let x0 = grid[at].x
+		let z0 = grid[at].z
+		let x1 = grid[at+n+2].x
+		let z1 = grid[at+n+2].z
+		let cuts: [int] = []
+		for i in row {
+			if x0<near[i].x1&&x1>near[i].x0&&z0<near[i].z1&&z1>near[i].z0 { push(cuts, i) }
+		}
+		if len(cuts)==0 { continue }
+		out.touched[square] = 1
+		for half in 0..2 {
+			let c = _half(at, half, n+1)
+			var shapes = [[f64(grid[c.x].x), f64(grid[c.x].z), f64(grid[c.y].x), f64(grid[c.y].z), f64(grid[c.z].x), f64(grid[c.z].z)]]
+			for i in cuts {
+				let left: [[f64]] = []
+				for p in shapes {
+					_outside(p, near[i], left)
+					if len(left)>most { fail("too much to cut") }
+				}
+				shapes = left
+				if len(shapes)==0 { break }
+			}
+			for p in shapes {
+				for i in 1..len(p)/2-1 {
+					// Corners on one line make no triangle.
+					if abs((p[i*2]-p[0])*(p[i*2+3]-p[1])-(p[i*2+1]-p[1])*(p[i*2+2]-p[0]))<1e-5 { continue }
+					if len(out.pieces)>=most { fail("too much to cut") }
+					push(out.pieces, FarPiece { x0: p[0], z0: p[1], x1: p[i*2], z1: p[i*2+1], x2: p[i*2+2], z2: p[i*2+3], square: square, half: half })
+				}
+			}
+		}
+	}
+	return out
+}
+
+fn _x(p: FarPiece, k: int) -> f64 = k==0 ? p.x0 : k==1 ? p.x1 : p.x2
+fn _z(p: FarPiece, k: int) -> f64 = k==0 ? p.z0 : k==1 ? p.z1 : p.z2
+fn _fine(v: f64) -> long = long(math.round(v*_FINE))
+
+// The seam
+
+// What to ask the near ground about a corner of the pieces. Places in 65536ths of a cm, all inside of one box, as the ground outside of it can be missing.
+value struct FarAsk {
+	x, z: long // the corner
+	near_x, near_z: long // where the ground is asked for its height
+	whole_x, whole_z: long // the same for a ground that knows only whole cm
+	x0, x1, z0, z1: long // the places at both sides of it, for the slopes
+}
+
+const _AROUND = 13107200 // 2 m: wide enough for heights in whole cm
+
+// The box whose edge a place is on, or -1.
+fn _edge_of(near: [FarBox], x, z: f64) -> int {
+	let e = 0.00001
+	for i in 0..len(near) {
+		let x0 = f64(near[i].x0)
+		let x1 = f64(near[i].x1)
+		if x<x0-e||x>x1+e { continue }
+		let z0 = f64(near[i].z0)
+		let z1 = f64(near[i].z1)
+		if z<z0-e||z>z1+e { continue }
+		if abs(x-x0)<e||abs(x-x1)<e||abs(z-z0)<e||abs(z-z1)<e { return i }
+	}
+	return -1
+}
+
+value struct _Corner {
+	x, z: long
+	at: int
+}
+
+fn _before(a, b: _Corner) -> bool = a.x!=b.x ? a.x<b.x : a.z!=b.z ? a.z<b.z : a.at<b.at
+
+fn _within(v, low, high: long) -> long = min(max(v, low), high)
+
+// The corners of the pieces that lie on an edge of the near ground, each once and in order; an error if there are more than 4096.
+fn corners(pieces: [FarPiece], near: [FarBox]) -> [FarAsk]! {
+	let all: [_Corner] = []
+	let boxes: [int] = []
+	for i in 0..len(pieces)*3 {
+		let x = _x(pieces[i/3], i%3)
+		let z = _z(pieces[i/3], i%3)
+		let box = _edge_of(near, x, z)
+		push(boxes, box)
+		if box>=0 { push(all, _Corner { x: _fine(x), z: _fine(z), at: i }) }
+	}
+	sort_by(all, _before)
+	let out: [FarAsk] = []
+	for i in 0..len(all) {
+		let c = all[i]
+		if i>0&&all[i-1].x==c.x&&all[i-1].z==c.z { continue }
+		if len(out)>=4096 { fail("too many corners") }
+		let b = near[boxes[c.at]]
+		let x0 = b.x0*65536
+		let x1 = b.x1*65536-1
+		let z0 = b.z0*65536
+		let z1 = b.z1*65536-1
+		let x = _within(c.x, x0, x1)
+		let z = _within(c.z, z0, z1)
+		push(out, FarAsk {
+			x: c.x, z: c.z, near_x: x, near_z: z
+			whole_x: _within(long(math.round(_x(pieces[c.at/3], c.at%3))), b.x0, b.x1-1)
+			whole_z: _within(long(math.round(_z(pieces[c.at/3], c.at%3))), b.z0, b.z1-1)
+			x0: max(x0, x-_AROUND), x1: min(x1, x+_AROUND), z0: max(z0, z-_AROUND), z1: min(z1, z+_AROUND)
+		})
+	}
+	return out
+}
+
+// How the ground falls between two heights in cm that are `distance` apart, of 1000.
+fn slope(left, right: int, distance: long) -> int {
+	return int(min(max((long(left)-long(right))*65536000/distance, -1000000), 1000000))
+}
+
+// Where a place is in the ordered seam, or -1.
+fn _find(seam: [FarSeam], x, z: long) -> int {
+	var low = 0
+	var high = len(seam)
+	while low<high {
+		let i = (low+high)/2
+		if seam[i].x<x||seam[i].x==x&&seam[i].z<z { low = i+1 } else { high = i }
+	}
+	return low<len(seam)&&seam[low].x==x&&seam[low].z==z ? low : -1
+}
+
+// How steep a piece is with these heights of its corners, of 1000.
+fn _steep(p: FarPiece, y0, y1, y2: f64) -> f64 {
+	let u = p.x1-p.x0
+	let v = p.z1-p.z0
+	let w = p.x2-p.x0
+	let q = p.z2-p.z0
+	let det = u*q-v*w
+	if abs(det)<1e-7 { return 0.0 }
+	let dx = ((y1-y0)*q-(y2-y0)*v)/det
+	let dz = ((y2-y0)*u-(y1-y0)*w)/det
+	return math.hypot(dx, dz)*1000.0
+}
+
+// Where a place is in a triangle: the shares of its second and third corner.
+value struct _Shares {
+	b, c: f64
+}
+
+value struct _Triangle {
+	x, z: f64
+	ax, az, bx, bz: f64
+	area: f64
+}
+
+fn _triangle(grid: [FarPoint], c: ivec3) -> _Triangle {
+	let ax = f64(grid[c.y].x)-f64(grid[c.x].x)
+	let az = f64(grid[c.y].z)-f64(grid[c.x].z)
+	let bx = f64(grid[c.z].x)-f64(grid[c.x].x)
+	let bz = f64(grid[c.z].z)-f64(grid[c.x].z)
+	return _Triangle { x: f64(grid[c.x].x), z: f64(grid[c.x].z), ax: ax, az: az, bx: bx, bz: bz, area: ax*bz-az*bx }
+}
+
+fn _shares(t: _Triangle, x, z: f64) -> _Shares {
+	let px = x-t.x
+	let pz = z-t.z
+	return _Shares { b: (px*t.bz-pz*t.bx)/t.area, c: (t.ax*pz-t.az*px)/t.area }
+}
+
+// Whether every piece stays less steep than `most` (of 1000), or as it was, when its corners go to the heights of the seam.
+fn fits(grid: [FarPoint], n: int, pieces: [FarPiece], seam: [FarSeam], most: int) -> bool {
+	for p in pieces {
+		let c = _half(p.square/n*(n+1)+p.square%n, int(p.half), n+1)
+		let t = _triangle(grid, c)
+		if abs(t.area)<1e-7 { return false }
+		let was = [0.0, 0.0, 0.0]
+		let now = [0.0, 0.0, 0.0]
+		for k in 0..3 {
+			let s = _shares(t, _x(p, k), _z(p, k))
+			was[k] = (1.0-s.b-s.c)*f64(grid[c.x].height)+s.b*f64(grid[c.y].height)+s.c*f64(grid[c.z].height)
+			let i = _find(seam, _fine(_x(p, k)), _fine(_z(p, k)))
+			now[k] = i<0 ? was[k] : f64(seam[i].height)
+		}
+		let steep = _steep(p, now[0], now[1], now[2])
+		if !(steep<1e300)||steep>f64(most)&&steep>_steep(p, was[0], was[1], was[2])+0.001 { return false }
+	}
+	return true
+}
+
+// The model
+
+value struct FarGround {
+	x, z: long // the middle of the model, cm
+	eye_x, eye_z: long
+	begins: int // cm from the eye, where nothing says which squares the near ground has
+	skirt, lip: int // cm that the outer edge, and the edge at the near ground, go down
+	smooth: int // of 100: how much the light at the seam is that of the ground there
+	picture: int // pixels of the picture of forests along each side
+	cut: bool // whether the pieces stand for the squares that they touch
+}
+
+value struct FarMade {
+	ground_vertices, ground_indices: int
+	vertices, indices: int
+	sewn, moved: int // corners at the height of the near ground, and how far the farthest of them went, cm
+	smoothed, matched: int // corners with other light, and those with the light of the near ground
+}
+
+struct _Out {
+	vertices: [model_draft.DraftVertex]
+	indices: [int]
+	v, i: int
+}
+
+fn _put(o: _Out, v: model_draft.DraftVertex) {
+	o.vertices[o.v] = v
+	o.v += 1
+}
+
+fn _corners(o: _Out, a, b, c: int) {
+	o.indices[o.i] = a
+	o.indices[o.i+1] = b
+	o.indices[o.i+2] = c
+	o.i += 3
+}
+
+fn _vertex(p, n: vec3, uv: vec2, colour: int) -> model_draft.DraftVertex {
+	return model_draft.DraftVertex { x: p.x, y: p.y, z: p.z, nx: n.x, ny: n.y, nz: n.z, u: uv.x, v: uv.y, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0, colour: colour, joints: 0, weights: 0 }
+}
+
+fn _unit(x, y, z: f32) -> vec3 {
+	let l = sqrt(x*x+y*y+z*z)
+	if !(l>1e-8) { return vec3(0.0, 1.0, 0.0) }
+	let k: f32 = 1.0/l
+	return vec3(x*k, y*k, z*k)
+}
+
+fn _up(slope_x, slope_z: int) -> vec3 = _unit(f32(slope_x)*0.001, 1.0, f32(slope_z)*0.001)
+
+fn _mix(s: _Shares, a, b, c: f32) -> f32 = f32((1.0-s.b-s.c)*f64(a)+s.b*f64(b)+s.c*f64(c))
+
+fn _mixed(s: _Shares, a, b, c: int) -> int {
+	var out: long = 0
+	for i in 0..4 {
+		let at = i*8
+		let v = (1.0-s.b-s.c)*f64(a>>at&255)+s.b*f64(b>>at&255)+s.c*f64(c>>at&255)
+		out |= long(min(max(math.round(v), 0.0), 255.0))<<at
+	}
+	return int(out>=2147483648 ? out-4294967296 : out)
+}
+
+// How the wind moves a forest at a place (a noise of 2.4 km): red turns it, green makes it stronger, blue later; alpha is 255 at the top.
+fn sway_colour(x, z: long, seed: u64, top: bool) -> int {
+	let turn = _channel(x, z, seed^0x444952454354494f)
+	let force = _channel(x, z, seed^0x414d504c49545544)
+	let late = _channel(x, z, seed^0x5048415345484c4f)
+	return (top ? -16777216 : 0)|late<<16|force<<8|turn
+}
+
+fn _channel(x, z: long, seed: u64) -> int = int(min(max((land.noise(x, z, 240000, seed)+65535)*255/131070, 0), 255))
+
+const _FOREST: u64 = 0x544552524157494e
+
+// The seam in order and each place once, as `_find` needs it; it comes from a file too.
+fn _ordered(seam: [FarSeam]) -> [FarSeam] {
+	var good = true
+	for i in 1..len(seam) {
+		if !(seam[i-1].x<seam[i].x||seam[i-1].x==seam[i].x&&seam[i-1].z<seam[i].z) { good = false }
+	}
+	if good { return seam }
+	let all: [_Corner] = []
+	for i in 0..len(seam) { push(all, _Corner { x: seam[i].x, z: seam[i].z, at: i }) }
+	sort_by(all, _before)
+	let out: [FarSeam] = []
+	for c in all {
+		let n = len(out)
+		let s = seam[c.at]
+		if n==0||out[n-1].x!=s.x||out[n-1].z!=s.z {
+			push(out, s)
+		} else if s.sloped&&!out[n-1].sloped {
+			let height = out[n-1].height
+			out[n-1] = s
+			out[n-1].height = height
+		}
+	}
+	return out
+}
+
+// Makes the vertices and triangles in the memory of the caller: first the ground, then the forests. There must be room for (n+1)^2 + 3 for each piece
+// + 4 (n+1) + 1024 + 8 for each forest vertices, and 6 n^2 + 3 for each piece + 24 n + 3072 + 12 for each forest indices.
+fn model(g: FarGround, grid: [FarPoint], n: int, owned, touched: [u8], pieces: [FarPiece], seam: [FarSeam], forests: [FarForest], vertices: [model_draft.DraftVertex], indices: [int]) -> FarMade {
+	let o = _Out { vertices: vertices, indices: indices, v: 0, i: 0 }
+	var stats = FarMade { ground_vertices: 0, ground_indices: 0, vertices: 0, indices: 0, sewn: 0, moved: 0, smoothed: 0, matched: 0 }
+	if len(grid)>0 {
+		for p in grid {
+			let x = f32(p.x-g.x)
+			let z = f32(p.z-g.z)
+			_put(o, _vertex(vec3(x*0.01, f32(p.height)*0.01, z*0.01), _up(p.slope_x, p.slope_z), vec2(x*0.00002, z*0.00002), p.colour))
+		}
+		let far = _squares(o, g, grid, n, owned, touched)
+		if g.cut { stats = _sew(o, g, grid, n, pieces, _ordered(seam)) }
+		if g.skirt>0&&o.i>0 { _skirt(o, n, f32(g.skirt)*0.01) }
+		if len(owned)>0&&g.lip>0 { _lip(o, n, far, f32(g.lip)*0.01) }
+	}
+	stats.ground_vertices = o.v
+	stats.ground_indices = o.i
+	for f in forests { _forest(o, g, f) }
+	stats.vertices = o.v
+	stats.indices = o.i
+	return stats
+}
+
+// The whole squares that the near ground does not have. Gives 1 for each square that is far ground, whole or in pieces.
+fn _squares(o: _Out, g: FarGround, grid: [FarPoint], n: int, owned, touched: [u8]) -> [u8] {
+	let far: [u8] = []
+	let begins = long(g.begins)*long(g.begins)
+	for square in 0..n*n {
+		let i = square/n*(n+1)+square%n
+		var near = false
+		if len(owned)>0 {
+			near = owned[square]!=0
+		} else {
+			let x = (grid[i].x+grid[i+n+2].x)/2-g.eye_x
+			let z = (grid[i].z+grid[i+n+2].z)/2-g.eye_z
+			near = x*x+z*z<begins
+		}
+		push(far, near ? 0 : 1)
+		if near||g.cut&&touched[square]!=0 { continue }
+		_corners(o, i, i+n+1, i+1)
+		_corners(o, i+1, i+n+1, i+n+2)
+	}
+	return far
+}
+
+value struct _Place {
+	x, z, y: long
+	at: int
+}
+
+fn _lower(a, b: _Place) -> bool = a.x!=b.x ? a.x<b.x : a.z!=b.z ? a.z<b.z : a.y!=b.y ? a.y<b.y : a.at<b.at
+
+// The pieces, their corners at the near ground at its height and in its light.
+fn _sew(o: _Out, g: FarGround, grid: [FarPoint], n: int, pieces: [FarPiece], seam: [FarSeam]) -> FarMade {
+	var stats = FarMade { ground_vertices: 0, ground_indices: 0, vertices: 0, indices: 0, sewn: 0, moved: 0, smoothed: 0, matched: 0 }
+	let first = o.v
+	let places: [_Place] = []
+	let found: [int] = []
+	for p in pieces {
+		let c = _half(p.square/n*(n+1)+p.square%n, int(p.half), n+1)
+		let t = _triangle(grid, c)
+		if abs(t.area)<1e-8 { continue }
+		let a = o.vertices[c.x]
+		let b = o.vertices[c.y]
+		let d = o.vertices[c.z]
+		_corners(o, o.v, o.v+1, o.v+2)
+		for k in 0..3 {
+			let x = _x(p, k)
+			let z = _z(p, k)
+			let s = _shares(t, x, z)
+			var y = _mix(s, a.y, b.y, d.y)
+			let place_x = _fine(x)
+			let place_z = _fine(z)
+			let i = len(seam)==0 ? -1 : _find(seam, place_x, place_z)
+			if i>=0 {
+				let was = int(math.round(f64(y)*100.0))
+				y = f32(seam[i].height)*0.01
+				stats.sewn += 1
+				stats.moved = max(stats.moved, abs(seam[i].height-was))
+			}
+			push(found, i)
+			push(places, _Place { x: place_x, z: place_z, y: long(math.round(f64(y)*1000.0)), at: len(places) })
+			_put(o, _vertex(vec3(f32((x-f64(g.x))*0.01), y, f32((z-f64(g.z))*0.01)), _unit(_mix(s, a.nx, b.nx, d.nx), _mix(s, a.ny, b.ny, d.ny), _mix(s, a.nz, b.nz, d.nz)),
+				vec2(_mix(s, a.u, b.u, d.u), _mix(s, a.v, b.v, d.v)), _mixed(s, a.colour, b.colour, d.colour)))
+		}
+	}
+	if len(seam)==0||g.smooth<=0||len(places)==0 { return stats }
+	// Corners at one place get one light: that of all the pieces there, each as much as it is large.
+	let faces: [vec3] = []
+	for i in 0..len(places)/3 {
+		let a = o.vertices[first+i*3]
+		let b = o.vertices[first+i*3+1]
+		let d = o.vertices[first+i*3+2]
+		let u = vec3(b.x-a.x, b.y-a.y, b.z-a.z)
+		let v = vec3(d.x-a.x, d.y-a.y, d.z-a.z)
+		push(faces, vec3(u.y*v.z-u.z*v.y, u.z*v.x-u.x*v.z, u.x*v.y-u.y*v.x))
+	}
+	let force: f32 = f32(g.smooth)*0.01
+	sort_by(places, _lower)
+	var i = 0
+	while i<len(places) {
+		let p = places[i]
+		var end = i
+		var sum = vec3(0.0, 0.0, 0.0)
+		var any = false
+		while end<len(places)&&places[end].x==p.x&&places[end].z==p.z&&places[end].y==p.y {
+			let face = faces[places[end].at/3]
+			// A piece that stands or hangs over gives no light.
+			if !(face.y<=0.000001) {
+				sum = vec3(sum.x+face.x, sum.y+face.y, sum.z+face.z)
+				any = true
+			}
+			end += 1
+		}
+		if any {
+			let at = found[p.at]
+			let near = at>=0&&seam[at].sloped
+			let to = near ? _up(seam[at].slope_x, seam[at].slope_z) : _unit(sum.x, sum.y, sum.z)
+			let m: f32 = at>=0 ? force : force*0.25
+			for k in i..end {
+				let j = first+places[k].at
+				let v = o.vertices[j]
+				let l = _unit(v.nx*(1.0-m)+to.x*m, v.ny*(1.0-m)+to.y*m, v.nz*(1.0-m)+to.z*m)
+				o.vertices[j].nx = l.x
+				o.vertices[j].ny = l.y
+				o.vertices[j].nz = l.z
+			}
+			stats.smoothed += end-i
+			if near { stats.matched += end-i }
+		}
+		i = end
+	}
+	return stats
+}
+
+fn _rim(n, side, i: int) -> int = side==0 ? i : side==1 ? i*(n+1)+n : side==2 ? n*(n+1)+n-i : (n-i)*(n+1)
+
+fn _darker(c: int) -> int = c&-16777216|(c>>16&255)*3/4<<16|(c>>8&255)*3/4<<8|(c&255)*3/4
+
+// A strip down from the outer edge, so that no gap shows at the ground beside it.
+fn _skirt(o: _Out, n: int, down: f32) {
+	let first = o.v
+	for side in 0..4 {
+		let out = _unit(side==1 ? 1.0 : side==3 ? -1.0 : 0.0, 0.25, side==2 ? 1.0 : side==0 ? -1.0 : 0.0)
+		for i in 0..n+1 {
+			let v = o.vertices[_rim(n, side, i)]
+			_put(o, _vertex(vec3(v.x, v.y-down, v.z), out, vec2(v.u, v.v), _darker(v.colour)))
+		}
+		for i in 0..n {
+			let low = first+side*(n+1)+i
+			_corners(o, _rim(n, side, i), _rim(n, side, i+1), low)
+			_corners(o, low, _rim(n, side, i+1), low+1)
+		}
+	}
+}
+
+// The same between the squares of the near ground and those of the far one; not at all if there are more than 512 such edges.
+fn _lip(o: _Out, n: int, far: [u8], down: f32) {
+	let edges: [int] = [] // square and side
+	for i in 0..n*n {
+		if far[i]!=0 { continue }
+		if i>=n&&far[i-n]!=0 { push(edges, i*4) }
+		if i%n<n-1&&far[i+1]!=0 { push(edges, i*4+1) }
+		if i<n*(n-1)&&far[i+n]!=0 { push(edges, i*4+2) }
+		if i%n>0&&far[i-1]!=0 { push(edges, i*4+3) }
+		if len(edges)>512 { return }
+	}
+	for e in edges {
+		let c = e/4/n*(n+1)+e/4%n
+		let side = e%4
+		let a = side==0 ? c : side==1 ? c+1 : side==2 ? c+n+2 : c+n+1
+		let b = side==0 ? c+1 : side==1 ? c+n+2 : side==2 ? c+n+1 : c
+		let out = side==0 ? vec3(0.0, 0.0, -1.0) : side==1 ? vec3(1.0, 0.0, 0.0) : side==2 ? vec3(0.0, 0.0, 1.0) : vec3(-1.0, 0.0, 0.0)
+		let low = o.v
+		_lowered(o, a, out, down)
+		_lowered(o, b, out, down)
+		_corners(o, a, b, low)
+		_corners(o, low, b, low+1)
+	}
+}
+
+fn _lowered(o: _Out, i: int, out: vec3, down: f32) {
+	let v = o.vertices[i]
+	_put(o, _vertex(vec3(v.x, v.y-down, v.z), out, vec2(v.u, v.v), v.colour))
+}
+
+// Two crossed cards.
+fn _forest(o: _Out, g: FarGround, f: FarForest) {
+	let x: f32 = f32(f.x-g.x)*0.01
+	let z: f32 = f32(f.z-g.z)*0.01
+	let y0: f32 = f32(f.bottom)*0.01
+	let y1: f32 = f32(f.top)*0.01
+	let half: f32 = f32(f.side)*0.005
+	let size: f32 = f32(g.picture)
+	let low = sway_colour(f.x, f.z, _FOREST, false)
+	for side in 0..2 {
+		let u = side==0 ? f.u : f.side_u
+		let v = side==0 ? f.v : f.side_v
+		let u0: f32 = (f32(u)+0.5)/size
+		let u1: f32 = (f32(u+f.size)-0.5)/size
+		let v0: f32 = (f32(v)+0.5)/size
+		let v1: f32 = (f32(v+f.size)-0.5)/size
+		let dx: f32 = side==0 ? half : 0.0
+		let dz: f32 = side==0 ? 0.0 : half
+		let out = side==0 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)
+		let first = o.v
+		_put(o, _vertex(vec3(x-dx, y0, z-dz), out, vec2(u0, v1), low))
+		_put(o, _vertex(vec3(x+dx, y0, z+dz), out, vec2(u1, v1), low))
+		_put(o, _vertex(vec3(x+dx, y1, z+dz), out, vec2(u1, v0), low|-16777216))
+		_put(o, _vertex(vec3(x-dx, y1, z-dz), out, vec2(u0, v0), low|-16777216))
+		_corners(o, first, first+1, first+2)
+		_corners(o, first, first+2, first+3)
+	}
+}

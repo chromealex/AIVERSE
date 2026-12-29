@@ -38,6 +38,9 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Parts of a model put together, coarser forms made while a game runs, and clips cut into pieces | `mesh_merge.fdg`, `pose_cut.fdg` | the code in `engine/render/ModelMerge.cpp`, `AutoLodRuntime.cpp`, `ModelClips.cpp` |
 | Walks: files of captured motion (BVH), a walk that repeats out of one, a walk by rule, what a walk is worth, feet that stay where they stand | `motion_capture.fdg`, `walk_loop.fdg`, `walk_maker.fdg`, `walk_measure.fdg` | the code in `engine/render/BvhWalkCycle.h`, `BvhWalkRetarget.h`, `WalkCycleGenerator.h`, `WalkLoopQuality.h` |
 | Parts of models that sway in the wind: curves, tables for the graphics card, which vertex hangs on what, their files | `wind_rig.fdg`, `wind_settings.fdg` | the code in `engine/render/WindRig.h`, `WindRigModel.h` |
+| Pictures and cards that stand for models and trees far away | `model_cards.fdg` | the code in `engine/render/StaticImpostorLod.h`, `ImpostorMaskBounds.h`, `TerraWeaveImpostorAtlas.h`, `TerraWeaveArborBillboard.h` |
+| The ground and the forests near the horizon: cut where the ground is loaded, sewn to it, and what of them changed | `far_ground.fdg`, `far_updates.fdg` | the code in `engine/render/TerraWeaveHorizonModel.h`, `TerraWeaveHorizonClip.h`, `TerraWeaveHorizonGpuPatch.h`, `TerraWeaveHorizonVertexPatch.h`, `TerraWeaveHorizonWindPatch.h`, `TerraWeaveHorizonWindCompression.h` |
+| The ground clipmap: squares around the eye, pages of heights, which tiles the squares may draw, their triangles for the light | `ground_rings.fdg`, `ground_heights.fdg`, `ground_cover.fdg` | the code in `engine/render/GeometryClipmap.h`, `GeometryClipmapBlocks.h`, `GeometryClipmapDrawData.h`, `GeometryClipmapHeightCache.h`, `GeometryClipmapBakedMorph.h`, `GeometryClipmapCoverage.h`, `GeometryClipmapSeamTransition.h`, `GeometryClipmapMaskedCoverage.h`, `GeometryClipmapOccluderTriangles.h`, `ConservativeClipAabb.h` |
 | Files of STRATA models that are ready to use (`.stratack`) | `strata_cook.fdg` | the code in `engine/render/StrataCooked.cpp` |
 | Archives of STRATA pages (`.strataidx`) | `strata_pages.fdg` | the format in `engine/render/StrataDiskPages.cpp` |
 | Distances to surfaces for LumaWeave without the graphics card: edits cut into solids, terrain and planets, bricks and which of them are in memory, bricks made from a model | `distance_volume.fdg`, `distance_ground.fdg`, `distance_bricks.fdg`, `distance_surface.fdg` | 88 headers `LumaWeave{Sdf*,HybridSdf*,SparseSdf}.h` |
@@ -232,6 +235,46 @@ the file of a model 5.4 / 3.2. With Clang: parts out of the nodes 373 / 312, bin
 a call, 0.02 to 0.03. Different from the C++ before: the JSON of the standard, so no comma before a bracket and no 05.
 
 `GPU-TWIN`: `engine/render/WindRigShader.h` moves the vertices as `wind_rig.offset` does; the rest is work at load time or of a few characters near the camera.
+
+## What is far away
+
+`engine/render/ModelCards.cpp` calls `model_cards.fdg`. Milliseconds before and now: a model as two crossed cards 33.5 / 32.4, a tree out of its skeleton from
+8 sides 0.52 / 0.52, a model from 8 sides 580 / 481, with relief 590 / 493, cards cut to the picture 1.33 / 0.73.
+
+`TerraWeaveHorizonModel.cpp` and `TerraWeaveHorizonUpdates.cpp` call the horizon. The host still answers how high its near ground is, corner by corner. Microseconds
+before and now, 48 x 48 squares, 64 pieces of near ground, 800 forests: cutting 229 / 129, with the seam 297 / 178, the whole model 1400 / 360; what changed in a
+picture of 2048 x 2048 1210 / 1140, in the ground 39 / 30; the winds of all forests by place 632 / 62, out of a field 146 / 44; packing the vertices of forests
+that nobody sees 537 / 487, unpacking 699 / 254. With Clang the same way, but packing 463 / 553 and unpacking 197 / 222.
+The seam is found again in a list that is in order; a file with another order is put in order first, as the C++ did with its map.
+
+`GPU-TWIN: exempt`: both are made once, when a model is loaded or the eye comes to another region.
+
+## The ground around the eye
+
+`engine/render/GeometryClipmap.cpp` calls `ground_rings.fdg` and `ground_heights.fdg`, `GeometryClipmapCoverage.cpp` calls `ground_cover.fdg`. The pages of heights
+lie in one row of numbers that the C++ object owns; Fledge asks the engine only for heights that are not in it. Microseconds before and now, GCC / Clang:
+
+| | GCC | Clang |
+| --- | --- | --- |
+| plan of 8 squares | 0.161 / 0.123 | 0.091 / 0.102 |
+| numbers of 8 squares for the shaders, all at once | 0.80 / 0.52 | 0.72 / 0.53 |
+| the same, one call each | 0.89 / 1.28 | 0.72 / 1.31 |
+| 1000 blocks, whether they are seen, one call each | 180 / 90 | 71 / 82 |
+| heights of 8 squares, all new | 943 / 388 | 762 / 484 |
+| heights after 2 m | 27 / 6.6 | 25 / 5.5 |
+| 1000 single heights, each on another page | 19 / 37 | 15 / 43 |
+| heights with the change to the coarser square | 2004 / 775 | 1818 / 819 |
+| cover of 1156 tiles, whole | 131 / 51 | 119 / 55 |
+| cover of 1156 tiles, tile by tile | 2782 / 1567 | 2271 / 1558 |
+| triangles for the light | 3543 / 2625 | 3181 / 2242 |
+
+The renderer takes the numbers of all squares and the seen part of a row of blocks in one call each (`makeGeometryClipmapLevelUniforms`,
+`geometryClipmapVisibleBlocks`). A single height is slower because of the call itself; the frame takes heights in batches.
+
+Differences: a batch of heights that is over its budget is refused before any height is asked for, the C++ had asked for those of the finer squares by then;
+the counts of a refused tile-by-tile plan are zero or incomplete, as before, but not the same.
+
+`GPU-TWIN: exempt`: the shaders draw the squares; what is decided here is work of a few microseconds a frame, or asks the world for heights.
 
 ## Scans made of soft points
 
