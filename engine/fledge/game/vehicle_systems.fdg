@@ -77,7 +77,7 @@ fn step_vehicles(g: game.Game, ctx: driving.Tick, rules: vehicles.DriveRules, ti
 		}
 		// An empty parked vehicle at rest sleeps: no controller step, no sweep (a city has hundreds of them). Whatever
 		// hits it gives it a velocity and that wakes it; getting in, the autopilot or a host bot wake it too.
-		if !(pairs.the(d).driver.index!=4294967295)&&!pairs.the(d).autopilot&&len(pairs.the(d).seats.occupants)==0&&pairs.the(d).controller.initialized&&vec.square(pairs.the(d).controller.velocity)==num.zero()&&pairs.the(d).controller.yaw_rate==num.zero()&&vehicle_step.body_settled(pairs.the(vt), pairs.the(d).controller) {
+		if !(pairs.the(d).driver.index!=4294967295)&&!pairs.the(d).autopilot&&len(pairs.the(d).seats.occupants)==0&&pairs.the(d).controller.initialized&&pairs.the(d).controller.velocity==vec.new_v3()&&pairs.the(d).controller.yaw_rate==num.zero()&&vehicle_step.body_settled(pairs.the(vt), pairs.the(d).controller) {
 			let none_ = vehicle_controllers.new_vehicle_input()
 			if !driving.bot_pedals(g, driving.clone_tick(ctx), e, pairs.the(d), none_) {
 				continue
