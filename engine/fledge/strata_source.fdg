@@ -100,7 +100,7 @@ fn _box(p: strata_model.StrataPart, out: [f32]) {
 
 // Whether the rows are still those of the model, on the card.
 fn holds(r: SourceRows, m: drawn_model.Model) -> bool {
-	return r.model==m.id&&m.pool&&r.shape_change==m.shape_change&&m.vertices==r.vertices&&m.indices==r.indices&&m.vertices!=0&&m.indices!=0&&geometry_pool.valid(r.strip)
+	return r.model==m.id&&m.page!=0&&r.shape_change==m.shape_change&&m.vertices==r.vertices&&m.indices==r.indices&&m.vertices!=0&&m.indices!=0&&geometry_pool.valid(r.strip)
 }
 
 fn find(s: Sources, key: str, m: drawn_model.Model) -> SourceRows? {
@@ -124,7 +124,7 @@ fn stage(g: gpu.Gpu, s: Sources, key: str, m: drawn_model.Model, clusters: strat
 		return false
 	}
 	let backend = gpu.fact(g, gpu.BACKEND)
-	if backend!=gpu.METAL&&backend!=gpu.VULKAN||!gpu.can(g, gpu.COMPUTE)||!m.pool||m.vertices==0||m.vertices!=m.indices||m.index_bytes==0 {
+	if backend!=gpu.METAL&&backend!=gpu.VULKAN||!gpu.can(g, gpu.COMPUTE)||m.page==0||m.vertices==0||m.vertices!=m.indices||m.index_bytes==0 {
 		n.declined += 1
 		return false
 	}
@@ -210,7 +210,7 @@ fn _plain_part(p: drawn_model.Part, material: int) -> bool {
 fn _solid(l: drawn_model.Look) -> bool = l.alpha==model_draft.Alpha.Opaque&&!l.clear&&l.graph==none
 
 fn _fits(m: drawn_model.Model, mesh, part, material: int, pass: SourcePass) -> bool {
-	if !m.pool||m.vertices==0||m.vertices!=m.indices||m.index_bytes==0||long(m.base_vertex)>2147483647||len(m.skins)>0||m.has_baked||m.shapes!=0||m.in_clusters { return false }
+	if m.page==0||m.vertices==0||m.vertices!=m.indices||m.index_bytes==0||long(m.base_vertex)>2147483647||len(m.skins)>0||m.has_baked||m.shapes!=0||m.in_clusters { return false }
 	if mesh<0||mesh>=len(m.meshes)||material<0||material>=len(m.looks) { return false }
 	let h = m.meshes[mesh]
 	if !_plain_mesh(h)||len(h.batches)>0||h.shadow.count!=0||part<0||part>=len(h.parts)||!_plain_part(h.parts[part], material)||h.parts[part].in_shadow_batch { return false }
@@ -288,7 +288,7 @@ const COMMAND = 5 // words: indices, 1, the first one, the first vertex, the ins
 
 // The arguments of its draws, `slot`: which instance of the renderer. None: something has changed, or the gate is shut.
 fn commands(s: Sources, m: drawn_model.Model, c: Candidate, slot: long, gate: SourceGate) -> [u32]? {
-	if !opens(gate)||slot==0xFFFFFFFF||c.model!=m.id||!m.pool||c.shape_change!=m.shape_change||c.look_change!=m.look_change||c.buffer!=m.vertices||c.buffer!=m.indices||c.buffer==0 { return none }
+	if !opens(gate)||slot==0xFFFFFFFF||c.model!=m.id||m.page==0||c.shape_change!=m.shape_change||c.look_change!=m.look_change||c.buffer!=m.vertices||c.buffer!=m.indices||c.buffer==0 { return none }
 	if !_fits(m, c.mesh, c.part, c.material, c.pass) { return none }
 	if let r = find(s, c.key, m) {
 		if long(c.base_vertex)!=long(m.base_vertex) { return none }
