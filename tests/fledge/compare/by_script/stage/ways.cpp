@@ -1,0 +1,30 @@
+#include "tests/fledge/random_model.h"
+#include "engine/render/AnimationRig.h"
+#include "engine/animation/AnimationActionEdges.h"
+#include "engine/animation/LocomotionPresentation.h"
+#include "engine/animation/TraversalPresentation.h"
+#include "engine/animation/ModelPoseRetarget.h"
+#include "engine/render/ModelClips.h"
+#include "log.h"
+using namespace modeldigest;using namespace nemi::lib::animation;namespace vw=nemi::view;
+static float au(){return std::fabs(unit());}static bool rar(int k){return !below(k);}
+static void mat(const mat4&m){for(float x:m.m)r(x);}
+static uint64_t matrices_(const std::vector<mat4>&w){uint64_t h=1469598103934665603ull;for(auto&m:w)for(float x:m.m)h=fold(h,x);return h;}
+static void shapes(Model&m){m.meshes.clear();fprintf(S,"H");for(int q=0;q<2;q++){MeshDef h;int n=1+below(5);Primitive p{};p.morphTargets=n;h.primitives.push_back(p);for(int j=0;j<n;j++)h.morphTargetNames.push_back(rar(60)?"":"t"+std::to_string(rar(40)?0:(j*3+q)%7));m.meshes.push_back(h);s(n);for(auto&x:h.morphTargetNames)s(x);}fprintf(S,"\n");for(auto&n:m.nodes)n.mesh=below(3)-1;}
+int main(int c,char**v){open("ways");int N=atoi(v[1]);state=88172645463325252ull;for(int i=0;i<N;i++){fprintf(S,"new ways\n");fprintf(R,"new %d\n",i);
+ Model m=random(3+below(10),1+below(4),below(12),i%2);for(size_t k=0;k<m.nodes.size();++k)m.nodes[k].name="b"+std::to_string(k);for(size_t k=0;k<m.clips.size();++k)m.clips[k].name="c"+std::to_string(k);packClips(m);shapes(m);model(m);op("made");
+ {std::vector<RootMotionRouteStep>st;int n=rar(20)?0:1+below(4),root=rar(20)?77:below(int(m.nodes.size()));fprintf(S,"route");s(root);s(n);for(int k=0;k<n;k++){RootMotionRouteStep x;x.parameter=rar(40)?"":"q"+std::to_string(below(3));x.clip=rar(30)?9:below(int(m.clips.size())+1)-1;x.duration=rar(40)?0:.05f+au();x.loop=below(2);st.push_back(x);s(x.parameter);s(x.clip);s(x.duration);s(int(x.loop));}fprintf(S,"\n");
+  std::optional<RootMotionRoute>q;try{q.emplace(m,root,st);out("route");}catch(std::exception&e){out("noroute",std::string(e.what()));}
+  RootMotionHost h{{unit(),unit(),unit()},unit()*3};op("host",h.position,h.yaw);
+  Pose pose;std::vector<mat4>world;for(int f=0;f<8;f++){float dt=rar(20)?au()*9:au()*.4f;op("go",dt);if(q){q->advance(dt,h);AnimationParameters p;q->writeParameters(p);fprintf(R,"at");r(h.position);r(h.yaw);r(int(q->step()));r(q->stepTime());r(int(q->completedSteps()));for(auto&[k,x]:p.values){r(k);r(x);}mat(h.matrix());fprintf(R,"\n");}
+   bindPose(m,pose);for(auto&x:pose)if(below(2))x.r=turn();fprintf(S,"stand");for(auto&x:pose)s(x.r);std::vector<LegChain>legs;int k=below(4);for(int j=0;j<k;j++){int a=below(int(m.nodes.size()));int b=m.nodes[a].parent<0?a:m.nodes[a].parent;int d=m.nodes[b].parent<0?b:m.nodes[b].parent;legs.push_back({d,b,a});}int hip=rar(12)?-1:below(int(m.nodes.size()));float sl=unit()*.3f,up=au()*.5f,dn=au()*.5f;s(hip);s(k);for(auto&l:legs){s(l.hip);s(l.knee);s(l.foot);}s(sl);s(up);s(dn);fprintf(S,"\n");worldMatrices(m,pose,world);auto z=adaptLegsToGround(m,pose,world,hip,legs,h,[&](float x,float y){return x*sl+y*.1f;},{up,dn});fprintf(R,"stood");r(z.pelvisOffset);for(int j=0;j<2;j++)r(z.footOffset[j]);r(pose);fprintf(R," %llu\n",(unsigned long long)matrices_(world));}}
+ {TraversalPresentation t;for(int f=0;f<12;f++){int k=below(3);float3 q{unit()*9,unit()*9,unit()*9};float dt=rar(20)?-1:au()*.2f;op("trav",k,q,dt);t.update(TraversalPresentation::Move(k),q,dt);AnimationParameters p;t.writeParameters(p);fprintf(R,"trav");for(auto&[a,x]:p.values){r(a);r(x);}mat(t.body());Camera cam;cam.fovY=.5f+au()*3;cam.ortho=false;op("fov",cam.fovY);t.applyCamera(cam);r(cam.fovY);fprintf(R,"\n");}}
+ {AnimationActionEdges e;AnimationActionFrame a;for(int f=0;f<12;f++){a.revision=rar(8)?below(3):a.revision+below(2);if(rar(9))a.generation++;for(int k=0;k<3;k++){std::string n="c"+std::to_string(below(4));if(rar(6))a.counters.erase(n);else a.counters[n]=rar(30)?~0ull:a.counters[n]+below(3)-(rar(9)&&a.counters[n]?1:0);n="f"+std::to_string(below(4));if(rar(6))a.flags.erase(n);else a.flags[n]=below(2);}
+  fprintf(S,"look");s(int(a.revision));s(int(a.generation));s(int(a.counters.size()));for(auto&[k,x]:a.counters){s(k);s(int(x));}s(int(a.flags.size()));for(auto&[k,x]:a.flags){s(k);s(int(x));}fprintf(S,"\n");auto z=e.observe(a);fprintf(R,"look");r(z.generationChanged);for(auto*l:{&z.increased,&z.activated,&z.deactivated}){r(l->size());for(auto&x:*l)r(x);}fprintf(R,"\n");}}
+ {Model b=random(2+below(10),0,0,i%2);for(size_t k=0;k<b.nodes.size();++k)b.nodes[k].name="b"+std::to_string(rar(9)?20:k);if(below(3))for(size_t k=1;k<b.nodes.size();++k)if(k<m.nodes.size())b.nodes[k].parent=m.nodes[k].parent;if(rar(20))b.nodes[1].s.x=0;b.finalize();op("skel2");shapes(b);model(b);op("made");
+  auto map=vw::makeNamedModelPoseRetarget(m,b,rar(12)?0:au()*2);if(rar(3)){int k=below(int(b.nodes.size())),z=below(int(m.nodes.size())+3)-2;map.sourceNodeForVisual[k]=z;}fprintf(S,"map");s(map.translationScale);for(int x:map.sourceNodeForVisual)s(x);fprintf(S,"\n");
+  if(below(2)){std::string er;op("bends");bool ok=vw::compileImportedModelMorphRetarget(m,b,map,&er);out("bends",ok,er);}
+  op("check");auto d=vw::describeModelPoseRetarget(m,b,map,3,4);out("report",int(d.issue),d.targetNode,d.mappedNodes,d.unboundNodes,std::string(vw::modelPoseRetargetIssueName(d.issue)));auto p=vw::compileModelPoseRetarget(m,b,map,3,4);out("plan",bool(p));
+  if(p){fprintf(R,"names");for(int k=0;k<5;k++){auto z=p->status(k==1?b:m,k==2?m:b,k==3?0:3,k==4?9:4);r(int(z));r(std::string(vw::compiledRetargetStatusName(z)));}r(p->mappedNodes);fprintf(R,"\n");
+   for(int f=0;f<3;f++){Pose q,o;bindPose(m,q);fprintf(S,"follow");for(auto&x:q){if(below(2)){x.t={unit(),unit(),unit()};x.r=turn();}if(rar(90))x.t.x=INFINITY;for(int j=0;j<5;j++)x.w[j]=unit();s(x.t);s(x.r);for(int j=0;j<5;j++)s(x.w[j]);}fprintf(S,"\n");std::vector<mat4>w;bool ok=vw::retargetCompiledModelPose(m,b,3,4,q,*p,o,w);out("follow",ok);if(ok){fprintf(R,"pose");r(o);fprintf(R," %llu\n",(unsigned long long)matrices_(w));}}}}
+ }}

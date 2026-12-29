@@ -1,0 +1,295 @@
+use lab as o1
+use anim_face as fa
+use anim_graph as ag
+use anim_montage as mo
+use anim_play as ap
+use anim_sources as so
+use anim_wishes as hopes
+use anim_world as aw
+use ecs
+use ecs_world
+use json_tree as jt
+use model_draft as md
+use pose
+use skeleton as sk
+
+struct S { nodes: [md.Node], clips: [md.Clip], shapes: [int], skels: [sk.Skeleton], text: str, graphs: {int: ag.Graph}, faces: {int: fa.Face}, monts: {int: mo.Montage}, st: aw.Stage, br: so.Bridge, all: [ecs.Entity], sch: aw.Scheduler }
+fn fresh() -> S { let g: {int: ag.Graph} = {}
+	let f: {int: fa.Face} = {}
+	let m: {int: mo.Montage} = {}
+	return S { nodes: [], clips: [], shapes: [], skels: [], text: "", graphs: g, faces: f, monts: m, st: aw.stage(), br: so.bridge(), all: [], sch: aw.scheduler(3, aw.in_turn, () => 0.0) } }
+
+fn hash(x: [mat4]) -> u64 { var h = o1.START
+	for m in x { for c in 0..4 { for r in 0..4 { h = o1.fold(h, m[c][r]) } } }
+	return h }
+
+fn dump(c: S, o: o1.Out) {
+	let list = copy(c.all)
+	for j in 1..5 { push(list, so.find(c.br, u64(j))) }
+	for i in 0..len(list) { let e = list[i]
+		if !ecs_world.alive(c.st.world.entities, e) { o1.e(o, $"dead {i}\n")
+			continue }
+		o1.e(o, $"e {i}")
+		if let p = aw.of(c.st.shown, e) { o1.b(o, p.valid)
+			o1.po(o, p.local, false)
+			o1.a(o, $"{hash(p.places)}") }
+		if let t = aw.of(c.st.status, e) { o1.q(o, t.state)
+			o1.q(o, t.fault)
+			o1.b(o, t.healthy)
+			o1.l(o, t.updates)
+			o1.l(o, t.evaluations) }
+		if let a = aw.of(c.st.players, e) { o1.b(o, a.playing!=none)
+			o1.b(o, a.restart)
+			o1.b(o, a.pending!=none)
+			o1.l(o, a.tries)
+			o1.l(o, a.taken)
+			o1.l(o, a.declined)
+			o1.l(o, a.published) }
+		if let b = aw.of(c.st.budgets, e) { o1.r(o, b.interval)
+			o1.r(o, b.elapsed)
+			o1.b(o, b.visible) }
+		if let n = aw.of(c.st.told, e) { for k in n.marks { o1.q(o, k.node)
+			o1.q(o, k.name)
+			o1.r(o, k.part)
+			o1.l(o, k.cycle) } }
+		if let n = aw.of(c.st.slots, e) { o1.n(o, len(n.players))
+			for k in n.players { o1.n(o, mo.section(k))
+				o1.q(o, mo.slot(k))
+				o1.r(o, k.now[0].time)
+				o1.q(o, k.fault) }
+			for k in n.told { o1.q(o, k.name)
+				o1.r(o, f32(k.time))
+				o1.l(o, k.cycle)
+				o1.n(o, k.key) } }
+		if let n = aw.of(c.st.recoveries, e) { o1.b(o, n.asked)
+			o1.r(o, n.time)
+			o1.r(o, n.all)
+			o1.n(o, len(n.from.rows)) }
+		if let n = aw.of(c.st.faces, e) { o1.b(o, n.now.begun)
+			o1.row(o, n.now.smooth) }
+		if let n = aw.of(c.st.phases, e) { o1.r(o, n.part) }
+		o1.nl(o) } }
+
+fn readpose(t: o1.T, n: int) -> pose.Pose { let nodes: [md.Node] = []
+	for _ in 0..n { let k = md.node("", -1, -1)
+		k.at = o1.v3(t)
+		k.turn = o1.v4(t)
+		push(nodes, k) }
+	return n==0 ? sk.empty() : sk.at_rest(sk.of(99, nodes, [], [])) }
+
+fn main() {
+	let o = o1.Out { p: [] }
+	var c = fresh()
+	var number = 0
+	let parts = split(read_file("stage.script"), "\n")
+	for line in parts {
+		if line=="" { continue }
+		if starts_with(line, "J ") { c.text = line[2..len(line)]
+			continue }
+		let t = o1.T { p: split(line, " "), at: 0 }
+		let w = o1.s(t)
+		if w=="new" { c = fresh()
+			o1.e(o, $"new {number}\n")
+			number++
+			continue }
+		step(c, w, t, o)
+	}
+	write_file("stage.new", join(o.p, ""))
+}
+
+fn usual() -> hopes.Wishes { let w = hopes.none_yet()
+	for i in 0..4 { w.numbers[$"p{i}"] = 0.5 }
+	for i in 0..3 { w.vectors[$"v{i}"] = vec3(0.1, 0.2, 0.3) }
+	return w }
+
+fn build(c: S, w: str, t: o1.T, o: o1.Out) -> bool {
+	if w=="skel" { c.nodes = []
+		c.clips = []
+		return true }
+	if w=="H" { c.shapes = [o1.i(t), o1.i(t)]
+		return true }
+	if w=="M" { return true }
+	if w=="N" { let name = o1.s(t)
+		let parent = o1.i(t)
+		let mesh = o1.i(t)
+		o1.i(t)
+		let at = o1.v3(t)
+		let turn = o1.v4(t)
+		let size = o1.v3(t)
+		let bent: [f32] = []
+		for _ in 0..64 { push(bent, o1.f(t)) }
+		push(c.nodes, md.Node { name: name, parent: parent, mesh: mesh, skin: -1, at: at, turn: turn, size: size, light: -1, bent: bent })
+		return true }
+	if w=="C" { let name = o1.s(t)
+		push(c.clips, md.clip(name, o1.f(t)))
+		return true }
+	if w=="K" { let node = o1.i(t)
+		let path = [md.Path.Place, md.Path.Turn, md.Path.Size, md.Path.Bend][o1.i(t)]
+		let join = [md.Join.Steps, md.Join.Lines, md.Join.Curves][o1.i(t)]
+		let many = o1.i(t)
+		let values = o1.i(t)
+		let a: [f32] = []
+		let b: [f32] = []
+		for _ in 0..many { push(a, o1.f(t)) }
+		for _ in 0..values { push(b, o1.f(t)) }
+		push(c.clips[len(c.clips)-1].channels, md.Channel { node: node, path: path, join: join, times: a, values: b })
+		return true }
+	if w=="made" { let d = md.draft()
+		d.nodes = c.nodes
+		d.clips = c.clips
+		for n in c.shapes { let m = md.mesh("")
+			push(m.bends, md.Bends { count: n, moves: [] })
+			for j in 0..n { push(m.bend_names, $"t{j}") }
+			push(d.meshes, m) }
+		push(c.skels, sk.of_draft(u64(len(c.skels)+1), d))
+		return true }
+	if w=="graph" { let k = o1.i(t)
+		let id = o1.i(t)
+		let l = o1.library(o1.fresh(""))
+		if let g = ag.read(u64(id+1), c.skels[k], o1.parsed(c.text), l) { c.graphs[id] = g
+			o1.e(o, "work")
+			o1.l(o, aw.work(g))
+			o1.b(o, aw.apart(g))
+			o1.nl(o) } else e { o1.e(o, "graph refused "+e+"\n") }
+		return true }
+	if w=="face" { let k = o1.i(t)
+		let id = o1.i(t)
+		if let g = fa.read(c.skels[k], c.text, usual()) { c.faces[id] = g
+			o1.e(o, "face")
+			o1.n(o, len(g.controls))
+			o1.b(o, fa.has_rig(g)) } else e { o1.e(o, "noface")
+			o1.q(o, e) }
+		o1.nl(o)
+		return true }
+	if w=="montage" { let k = o1.i(t)
+		let id = o1.i(t)
+		let slot = o1.s(t)
+		let root = o1.i(t)
+		let a = o1.f(t)
+		let b = o1.f(t)
+		let list: [mo.Section] = []
+		for _ in 0..o1.i(t) { let name = o1.s(t)
+			let clip = o1.i(t)
+			let begin = o1.f(t)
+			let end = o1.f(t)
+			let next = o1.i(t)
+			let marks: [ap.ClipMark] = []
+			for _ in 0..o1.i(t) { let time = o1.f(t)
+				push(marks, ap.ClipMark { time: time, name: o1.s(t) }) }
+			push(list, mo.Section { name: name, clip: clip, begin: begin, end: end, next: next, marks: marks }) }
+		if let m = mo.make(c.skels[k], slot, root, a, b, list) { c.monts[id] = m
+			o1.e(o, "montage")
+			o1.n(o, len(m.mask)) } else e { o1.e(o, "nomontage")
+			o1.q(o, e) }
+		o1.nl(o)
+		return true }
+	return false
+}
+
+fn host(q: int, x: f32) -> hopes.Wishes { let w = hopes.none_yet()
+	if q==1 { w.around = hopes.world(pose.local(vec3(x, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0), vec3(1.0))) }
+	return w }
+
+fn step(c: S, w: str, t: o1.T, o: o1.Out) {
+	if build(c, w, t, o) { return }
+	let st = c.st
+	if w=="spawn" { push(c.all, aw.figure(st, c.graphs[o1.i(t)], ecs.nobody()))
+		return }
+	if w=="step" { aw.go_on(st, o1.f(t))
+		dump(c, o)
+		return }
+	if w=="together" { let dt = o1.f(t)
+		c.sch.options = aw.Options { least_figures: o1.i(t), least_cost: o1.i(t), shares: o1.i(t), least_in_share: o1.i(t) }
+		let z = aw.go_on_together(st, dt, c.sch)
+		o1.e(o, "did")
+		for x in [z.figures, z.together, z.alone, z.batches, z.threads, z.given, int(z.cost), int(z.heaviest), z.graphs, z.hidden] { o1.n(o, x) }
+		o1.b(o, z.parallel)
+		o1.nl(o)
+		dump(c, o)
+		return }
+	if w=="paces" { let p = aw.usual_paces()
+		p.full = o1.i(t)
+		p.medium = o1.i(t)
+		p.low_seconds = o1.f(t)
+		let z = aw.set_paces(st, p)
+		o1.e(o, $"paces {z.full} {z.medium} {z.low} {z.hidden} {z.forced}\n")
+		return }
+	if w=="forget" { let keep = o1.i(t)==1
+		let ids: [u64] = []
+		for _ in 0..o1.i(t) { push(ids, u64(o1.i(t))) }
+		o1.e(o, $"forgot {keep ? so.forget_to_reread(c.br, st, ids) : so.forget(c.br, st, ids)}\n")
+		return }
+	if w=="sync" { let rem = o1.i(t)==1
+		let list: [so.Source] = []
+		for _ in 0..o1.i(t) { let id = o1.i(t)
+			let gen = o1.i(t)
+			let pub = o1.i(t)
+			let g = c.graphs[o1.i(t)]
+			let x = hopes.none_yet()
+			x.numbers["p1"] = o1.f(t)
+			push(list, so.Source { id: u64(id), generation: u64(gen), publication: u64(pub), skeleton: g.skeleton, graph: g, wishes: x }) }
+		if let z = so.sync(c.br, st, list, !rem) { o1.e(o, $"sync {z.created} {z.updated} {z.restarted} {z.removed} {z.other_models} {z.kept} {z.declined} {so.count(c.br)}\n") } else e { o1.e(o, "nosync")
+			o1.q(o, e)
+			o1.nl(o) }
+		return }
+	if w=="tell" { let j = o1.i(t)
+		o1.e(o, "tell")
+		if let z = so.sample(c.br, st, u64(j), 7, u64(o1.i(t))) { o1.b(o, true)
+			o1.q(o, z.world)
+			o1.q(o, z.owner)
+			o1.q(o, z.program)
+			o1.q(o, jt.write(z.value)) } else { o1.b(o, false) }
+		o1.nl(o)
+		return }
+	let e = c.all[o1.i(t)]
+	if w=="notes" { ecs_world.put(st.told, e, aw.Told { marks: [] }) }
+	if w=="slots" { ecs_world.put(st.slots, e, aw.Slots { players: [], told: [] }) }
+	if w=="rec" { ecs_world.put(st.recoveries, e, aw.recovery()) }
+	if w=="phase" { ecs_world.put(st.phases, e, aw.Phase { part: -1.0 }) }
+	if w=="phys" { ecs_world.put(st.physical, e, aw.Physical { local: sk.empty(), parts: [], weight: 1.0, enabled: false }) }
+	if w=="facelayer" { ecs_world.put(st.faces, e, aw.face_layer(c.faces[o1.i(t)])) }
+	if w=="hint" { let m = o1.f(t)
+		ecs_world.put(st.hints, e, aw.Hint { times: m, alone: o1.i(t)==1 }) }
+	if let x = aw.of(st.wishes, e) {
+		if w=="in" { let n = o1.s(t)
+			x.numbers[n] = o1.f(t) }
+		if w=="aim" { let n = o1.s(t)
+			x.vectors[n] = o1.v3(t) } }
+	if w=="env" { let k = o1.i(t)
+		let q = o1.i(t)
+		let z = host(q, o1.f(t))
+		if k==1 { if let x = aw.of(st.wishes, e) { x.around = z.around } } else { if let x = aw.of(st.faces, e) { x.controls.around = z.around } } }
+	if w=="seed" { if let x = aw.of(st.phases, e) { x.part = o1.f(t) } }
+	if w=="body" { if let x = aw.of(st.physical, e) { x.enabled = o1.i(t)==1
+		x.weight = o1.f(t)
+		x.parts = []
+		for _ in 0..o1.i(t) { push(x.parts, o1.f(t)) }
+		x.local = readpose(t, o1.i(t)) } }
+	if w=="recover" { if let x = aw.of(st.recoveries, e) { x.asked = true
+		x.seconds = o1.f(t)
+		x.from = readpose(t, o1.i(t)) } }
+	if w=="mont" { if let x = aw.of(st.slots, e) { o1.e(o, "mont")
+		o1.b(o, aw.play_slot(x, c.monts[o1.i(t)]))
+		o1.nl(o) } }
+	if w=="budget" { if let x = aw.of(st.budgets, e) { x.interval = o1.f(t)
+		x.visible = o1.i(t)!=0 } }
+	if w=="matters" { let p = o1.f(t)
+		let i = o1.f(t)
+		let v = o1.i(t)==1
+		ecs_world.put(st.matters, e, aw.Matters { pixels: p, importance: i, visible: v, always: o1.i(t)==1 }) }
+	if w=="rebind" { let g = c.graphs[o1.i(t)]
+		let z = aw.rebind(st, e, g.skeleton, g)
+		o1.e(o, "rebind")
+		o1.b(o, z.replaced)
+		o1.b(o, z.kept)
+		o1.nl(o) }
+	if let x = aw.of(st.faces, e) {
+		if w=="fp" { let n = o1.s(t)
+			x.controls.numbers[n] = o1.f(t) }
+		if w=="fv" { let n = o1.s(t)
+			x.controls.vectors[n] = o1.v3(t) }
+		if w=="fw" { x.weight = o1.f(t)
+			x.enabled = o1.i(t)==1 } }
+	if w=="destroy" { ecs_world.destroy(st.world, e) }
+	if w=="restart" { if let x = aw.of(st.players, e) { x.restart = true } }
+}

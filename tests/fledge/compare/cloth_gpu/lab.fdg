@@ -1,0 +1,10 @@
+use capture_trial as trial
+use cloth_trial
+use gpu
+
+@export(lab_run) fn lab_run(k: int, door: ptr, cloth, volume: ptr, texts: [str], add: fn(long)) {
+	let d = trial.dice(500+k)
+	let g: gpu.Gpu? = k%4==3 ? none : gpu.Gpu { door }
+	if k%2==1&&k%4!=3 { for _ in 0..6 { cloth_trial.press(d, g, volume) } } else if let x = cloth_trial.play(d, g, cloth_trial.Kernels { cloth, volume, texts }) { add(1) } else e { trial.add_text(d, e) }
+	add(long(d.sum))
+}

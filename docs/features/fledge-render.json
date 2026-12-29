@@ -1007,7 +1007,6 @@
     "tests/render/subsurface_tests.cpp",
     "tests/wind_rig_test.cpp",
     "tools/fledge/generate.py",
-    "tools/fledge/left.py",
     "tools/genre/check_engine_genre_free.py",
     "tools/importers/unity_anim/glb.py",
     "tools/models/gen_mdx_sample.py",

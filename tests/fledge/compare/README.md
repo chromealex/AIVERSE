@@ -36,3 +36,9 @@ Never put two calls of the dice into the arguments of one call or operands of on
 - `core/run.sh water|surfaces FROM TO`: water and the pictures beside the picture of the opaque pass, device calls (`FLEDGE`, `OLD`, `LIBS` in its head). Run again on 29 December 2026.
 - `trail/`: movement and covers of the renderer, device calls. `media/`, `editor/`, `studio/`: see the README there.
 - Elsewhere: `tests/fledge/view_compare` (view, effects, interface), `tests/fledge/lab_minds` (behaviour), `tests/fledge/rules` (whole matches).
+- `by_script/`: animation and rigid bodies, cases written to a file that both sides play; one command, see its README.
+- `neural_gpu`, `capture_gpu`, `cloth_gpu`, `wrecks`: what goes to the graphics card, call by call, over a device that writes the calls down (`dev.h`, `tests/fledge/recorder.h`). `old.cpp` prints
+  the sums of the old C++, `new.cpp` those of `lab.fdg`, built as a static library with `--emit-c lab.c` beside the modules of `engine/fledge`. No build script: they were linked by hand and
+  not built again from here. The old side of `cloth_gpu` and `wrecks` is in the folder (`OldCloth.cpp`, `old.h`).
+- `old_sums/`: programs over the old headers that print the numbers which stand as `assert` in the tests of the modules (capture, sessions and policies of networks, view of roads, `engine/spatial`).
+  `boxes.cpp` wants `AdaptiveSpatial.h` and `SortedCellGrid.h` of `e7e67f6e37^:engine/spatial` in a folder `old/`. Linked by hand, not built again from here.
