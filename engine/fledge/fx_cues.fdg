@@ -1,0 +1,400 @@
+// When effects start: single ones that a tick of the game calls for, a few in each picture, and lasting ones that hang on something and move
+// with it. What was started here ends here when the game goes back in time. C++ side: engine/fx/fledge/CueScheduler.cpp.
+//
+// Names of effects and their definitions are C's, here an effect is a number from 0 on. The particles belong to somebody else and are reached
+// through a door (AskDoor.h).
+//
+// SIMD: exempt: a few cues in a tick, each a question to the particles. GPU-TWIN: exempt: it decides what others compute.
+use gpu
+use math
+use particle_program
+
+extern fn _bring(to, from: ptr, bytes: long) = "memcpy"
+extern fn _float_at(a: [f32], from: long) -> ptr = "fdg_c_offset" // `from` in bytes
+extern fn _long_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+
+// What the particles are asked: `at` has the numbers.
+const ASK_READY = 0
+const ASK_PLAY = 1 // effect, CUE numbers -> handle, 0 for none
+const ASK_MOVE = 2 // handle, place and direction
+const ASK_STOP = 3
+const ASK_KILL = 4
+const ASK_PLAYING = 5
+const ASK_SET = 6 // handle, which number for programs, the number
+
+enum CueDo { FACTS, NAME, BIND, UNBIND, TICK, FLUSH, HOLD, RESET }
+
+// The numbers that C reads in place.
+const HAS_TICK = 0
+const LAST_TICK = 1
+const TICKS = 2
+const TWICE = 3
+const ACCEPTED = 4
+const EMITTED = 5
+const OVER_BUDGET = 6
+const UNBOUND = 7
+const FAILED = 8
+const EVICTED = 9
+const STOPPED = 10
+const RESTARTED = 11
+const QUEUED = 12
+const HELD = 13
+const TRACKED = 14
+const COUNTS = 15
+const LIMITS = 15 // after them, in the order of struct CueBudgets
+const _MOST_QUEUED = 15
+const _MOST_IN_TICK = 16
+const _MOST_IN_FRAME = 17
+const _MOST_HELD = 18
+const _MOST_TRACKED = 19
+const _FACTS = 20
+
+// A cue in numbers: place, direction, scale, colour, eight numbers for programs. In words: type, which of the eight are given.
+const CUE = 19
+const CUE_WORDS = 2
+const _COLOUR = 7
+const _PARAMS = 11
+
+// What an effect hangs on: the same numbers. In words: key, effect (-1 no name, -2 not known), revision, which of the eight, whether it is
+// killed when it goes.
+const HOLD_WORDS = 5
+
+value struct _Held {
+	key, handle, revision: long
+	effect: int
+	id: int // of the definition when it started
+	scale: f32
+	given: int
+	seen: int
+	kills: bool
+}
+
+struct Cues {
+	now: [long]
+	world: ptr
+	ids: [int] // of the definition of each effect
+	bound: {long: int}
+	queue: [f32]
+	waiting: [int] // definitions of what is in the queue
+	first: int // in the queue
+	held: [_Held]
+	params: [f32] // eight for each
+	at: {long: int} // the place of a key
+	round: int
+	shots: [long]
+	oldest: int // in `shots`, once they are as many as may be
+	cue: [f32]
+	words: [long]
+}
+
+fn cues(world: ptr, limits: [long]) -> Cues {
+	let now: [long] = array(_FACTS, 0)
+	now[_MOST_QUEUED] = min(limits[0], 8192)
+	now[_MOST_IN_TICK] = min(limits[1], 1024)
+	now[_MOST_IN_FRAME] = min(limits[2], 1024)
+	now[_MOST_HELD] = min(limits[3], 4096)
+	// Without their handles nothing could be taken back.
+	now[_MOST_TRACKED] = min(max(limits[4], 1), 16384)
+	return Cues {
+		now, world, ids: [], bound: {}, queue: [], waiting: [], first: 0, held: [], params: [], at: {}, round: 0, shots: [], oldest: 0, cue: array(CUE, 0.0), words: array(HOLD_WORDS, 0)
+	}
+}
+
+fn _ask(s: Cues, what: int, a, b: long) -> long = gpu.data_at(s.world, what, a, b, _float_at(s.cue, 0), 4*CUE)
+
+fn _finite(v: [f32], n: int) -> bool {
+	for i in 0..n {
+		if !(abs(v[i])<=3.4028235e38) { return false }
+	}
+	return true
+}
+
+fn _is_sound(v: [f32], given: long) -> bool {
+	if !_finite(v, _COLOUR)||v[6]<=0.0||v[6]>1000.0 { return false }
+	for k in 0..8 {
+		if given>>k&1!=0&&!particle_program.sound(v[_PARAMS+k]) { return false }
+	}
+	return true
+}
+
+fn _only_given(v: [f32], given: long) {
+	for k in 0..8 {
+		if given>>k&1==0 { v[_PARAMS+k] = 0.0 }
+	}
+}
+
+fn _take(s: Cues, floats, words: ptr, i, n: int) {
+	_bring(_float_at(s.cue, 0), floats, 4*CUE)
+	_bring(_long_at(s.words, 0), words, 8*long(n))
+}
+
+fn _after(p: ptr, bytes: long) -> ptr = gpu.pointer(gpu.address(p)+bytes)
+
+// Each tick is taken once, however many pictures show it. Its cues wait for `flush`.
+fn tick(s: Cues, number: long, count: int, floats, words: ptr) -> bool {
+	let now = s.now
+	if now[HAS_TICK]!=0&&u64(unchecked(number))<=u64(now[LAST_TICK]) {
+		now[TWICE] += 1
+		return false
+	}
+	now[HAS_TICK] = 1
+	now[LAST_TICK] = number
+	now[TICKS] += 1
+	_close_up(s)
+	var taken = 0
+	for i in 0..count {
+		_take(s, _after(floats, 4*CUE*long(i)), _after(words, 8*CUE_WORDS*long(i)), i, CUE_WORDS)
+		let effect = get(s.bound, s.words[0], -1)
+		if effect<0||!_is_sound(s.cue, s.words[1])||!_finite(s.cue, _PARAMS) {
+			now[UNBOUND] += 1
+			continue
+		}
+		if taken>=now[_MOST_IN_TICK]||len(s.waiting)>=now[_MOST_QUEUED] {
+			now[OVER_BUDGET] += 1
+			continue
+		}
+		_only_given(s.cue, s.words[1])
+		push(s.waiting, s.ids[effect])
+		for k in 0..CUE { push(s.queue, s.cue[k]) }
+		taken += 1
+		now[ACCEPTED] += 1
+	}
+	now[QUEUED] = len(s.waiting)
+	return true
+}
+
+// The queue begins at 0 again.
+fn _close_up(s: Cues) {
+	if s.first==0 { return }
+	let left = len(s.waiting)-s.first
+	for i in 0..left { s.waiting[i] = s.waiting[s.first+i] }
+	for i in 0..left*CUE { s.queue[i] = s.queue[s.first*CUE+i] }
+	while len(s.waiting)>left { pop(s.waiting) }
+	while len(s.queue)>left*CUE { pop(s.queue) }
+	s.first = 0
+}
+
+fn _track(s: Cues, handle: long) {
+	let most = int(s.now[_MOST_TRACKED])
+	if len(s.shots)>=most {
+		// The oldest ends: forgotten, it would live on after the game went back.
+		_ask(s, ASK_KILL, s.shots[s.oldest], 0)
+		s.shots[s.oldest] = handle
+		s.oldest = (s.oldest+1)%most
+		s.now[EVICTED] += 1
+	} else { push(s.shots, handle) }
+	s.now[TRACKED] = len(s.shots)
+}
+
+// Starts what waits, as many as a picture may have; -1 if there are no particles to start.
+fn flush(s: Cues) -> int {
+	let now = s.now
+	let waiting = len(s.waiting)-s.first
+	if _ask(s, ASK_READY, 0, 0)==0 {
+		now[OVER_BUDGET] += waiting
+		s.first = len(s.waiting)
+		_close_up(s)
+		now[QUEUED] = 0
+		return -1
+	}
+	var started = 0
+	for _ in 0..min(waiting, int(now[_MOST_IN_FRAME])) {
+		let i = s.first
+		s.first += 1
+		for k in 0..CUE { s.cue[k] = s.queue[i*CUE+k] }
+		let handle = _ask(s, ASK_PLAY, s.waiting[i], 0)
+		if handle!=0 {
+			_track(s, handle)
+			started += 1
+			now[EMITTED] += 1
+		} else { now[FAILED] += 1 }
+	}
+	_close_up(s)
+	now[QUEUED] = len(s.waiting)
+	return started
+}
+
+fn _retire(s: Cues, h: _Held) {
+	_ask(s, h.kills ? ASK_KILL : ASK_STOP, h.handle, 0)
+	s.now[STOPPED] += 1
+}
+
+// The last one gets the place.
+fn _drop(s: Cues, i: int) {
+	remove(s.at, s.held[i].key)
+	let last = len(s.held)-1
+	if i!=last {
+		s.held[i] = s.held[last]
+		for k in 0..8 { s.params[8*i+k] = s.params[8*last+k] }
+		s.at[s.held[i].key] = i
+	}
+	pop(s.held)
+	for _ in 0..8 { pop(s.params) }
+}
+
+fn _with(h: _Held, given, seen: int, kills: bool) -> _Held {
+	return _Held { key: h.key, handle: h.handle, revision: h.revision, effect: h.effect, id: h.id, scale: h.scale, given, seen, kills }
+}
+
+// Keys in the order of unsigned numbers.
+fn _in_order(keys: [long]) {
+	sort_by(keys, k => k^(-9223372036854775807-1))
+}
+
+// All that effects hang on, in each picture. What is not there any more goes first and makes room.
+fn hold(s: Cues, count: int, floats, words: ptr) {
+	let now = s.now
+	s.round = s.round>=2147483646 ? 2 : s.round+2
+	let wanted = s.round-1
+	let done = s.round
+	var kept = 0
+	for i in 0..count {
+		_take(s, _after(floats, 4*CUE*long(i)), _after(words, 8*HOLD_WORDS*long(i)), i, HOLD_WORDS)
+		if s.words[1]<0||!_is_sound(s.cue, s.words[3]) { continue }
+		let at = get(s.at, s.words[0], -1)
+		if at<0||s.held[at].seen==wanted { continue }
+		s.held[at] = _with(s.held[at], s.held[at].given, wanted, s.held[at].kills)
+		kept += 1
+	}
+	if kept<len(s.held) { _let_go(s, wanted) }
+	let tried: {long: bool} = {}
+	for i in 0..count {
+		_take(s, _after(floats, 4*CUE*long(i)), _after(words, 8*HOLD_WORDS*long(i)), i, HOLD_WORDS)
+		let effect = int(s.words[1])
+		if effect==-1||!_is_sound(s.cue, s.words[3]) { continue }
+		if effect<0 {
+			now[UNBOUND] += 1
+			continue
+		}
+		let key = s.words[0]
+		var at = get(s.at, key, -1)
+		if at>=0 ? s.held[at].seen==done : has(tried, key) { continue }
+		if at>=0 {
+			let h = s.held[at]
+			if h.effect!=effect||h.id!=s.ids[effect]||h.revision!=s.words[2]||h.scale!=s.cue[6] {
+				_retire(s, h)
+			} else if _ask(s, ASK_PLAYING, h.handle, 0)!=0 {
+				_go_on(s, at, int(s.words[3]), done, s.words[4]!=0)
+				continue
+			} else {
+				// It has ended by itself: its particles make room for the new ones.
+				_ask(s, ASK_KILL, h.handle, 0)
+			}
+			_drop(s, at)
+			now[RESTARTED] += 1
+		}
+		if len(s.held)>=now[_MOST_HELD] {
+			now[OVER_BUDGET] += 1
+			tried[key] = true
+			continue
+		}
+		_only_given(s.cue, s.words[3])
+		for k in _COLOUR.._PARAMS { s.cue[k] = 1.0 }
+		let handle = _ask(s, ASK_PLAY, s.ids[effect], 0)
+		if handle==0 {
+			now[FAILED] += 1
+			tried[key] = true
+			continue
+		}
+		s.at[key] = len(s.held)
+		push(s.held, _Held { key, handle, revision: s.words[2], effect, id: s.ids[effect], scale: s.cue[6], given: int(s.words[3]), seen: done, kills: s.words[4]!=0 })
+		for k in 0..8 { push(s.params, s.cue[_PARAMS+k]) }
+	}
+	now[HELD] = len(s.held)
+}
+
+fn _let_go(s: Cues, wanted: int) {
+	let gone: [long] = []
+	for h in s.held {
+		if h.seen!=wanted { push(gone, h.key) }
+	}
+	_in_order(gone)
+	for key in gone {
+		let at = s.at[key]
+		_retire(s, s.held[at])
+		_drop(s, at)
+	}
+}
+
+// The same effect as before: it moves, and gets the numbers for programs that changed. One that is not given any more is 0.
+fn _go_on(s: Cues, at, given, done: int, kills: bool) {
+	let h = s.held[at]
+	var changed = given!=h.given
+	for k in 0..8 {
+		if given>>k&1!=0&&s.params[8*at+k]!=s.cue[_PARAMS+k] { changed = true }
+	}
+	if changed {
+		for k in 0..8 {
+			let next: f32 = given>>k&1!=0 ? s.cue[_PARAMS+k] : 0.0
+			if (given|h.given)>>k&1!=0 { gpu.data_at(s.world, ASK_SET, h.handle, k, _float_at([next], 0), 4) }
+			s.params[8*at+k] = s.cue[_PARAMS+k]
+		}
+	}
+	s.held[at] = _with(h, given, done, kills)
+	_ask(s, ASK_MOVE, h.handle, 0)
+}
+
+// The game went back in time: all that was started ends at once, also what only fades. Effects and what calls for them stay known.
+fn reset(s: Cues) {
+	let keys: [long] = []
+	for h in s.held { push(keys, h.key) }
+	_in_order(keys)
+	for key in keys { _ask(s, ASK_KILL, s.held[s.at[key]].handle, 0) }
+	for i in 0..len(s.shots) { _ask(s, ASK_KILL, s.shots[(s.oldest+i)%len(s.shots)], 0) }
+	for key in keys { remove(s.at, key) }
+	while len(s.held)>0 { pop(s.held) }
+	while len(s.params)>0 { pop(s.params) }
+	while len(s.shots)>0 { pop(s.shots) }
+	s.oldest = 0
+	s.first = len(s.waiting)
+	_close_up(s)
+	for i in 0..COUNTS { s.now[i] = 0 }
+}
+
+// `a` and `b`: effect and its definition, type and effect, or how many cues there are and the tick.
+fn operate(s: Cues, what: CueDo, a, b: long, floats, words: ptr) -> long {
+	match what {
+		FACTS => { return gpu.address(_long_at(s.now, 0)) }
+		NAME => { if a<len(s.ids) { s.ids[int(a)] = int(b) } else { push(s.ids, int(b)) } }
+		BIND => { s.bound[a] = int(b) }
+		UNBIND => { remove(s.bound, a) }
+		TICK => {
+			var r = false
+			for _ in 0..1 { r = tick(s, b, int(a), floats, words) }
+			return gpu.yes(r)
+		}
+		FLUSH => {
+			var r = 0
+			for _ in 0..1 { r = flush(s) }
+			return r
+		}
+		HOLD => { for _ in 0..1 { hold(s, int(a), floats, words) } }
+		RESET => { for _ in 0..1 { reset(s) } }
+	}
+	return 0
+}
+
+test "a tick is taken once, and only what it may have" {
+	let s = cues(gpu.nothing(), [3, 2, 9, 99999, 0])
+	assert s.now[_MOST_HELD]==4096&&s.now[_MOST_TRACKED]==1
+	operate(s, CueDo.NAME, 0, 7, gpu.nothing(), gpu.nothing())
+	operate(s, CueDo.BIND, 5, 0, gpu.nothing(), gpu.nothing())
+	let f: [f32] = array(4*CUE, 0.0)
+	let w: [long] = array(4*CUE_WORDS, 0)
+	for i in 0..4 {
+		f[i*CUE+6] = 1.0
+		f[i*CUE+_PARAMS] = 3.0
+		w[i*CUE_WORDS] = 5
+	}
+	w[0] = 6 // means nothing
+	f[CUE+1] = -2.0
+	w[CUE_WORDS+1] = 1
+	assert operate(s, CueDo.TICK, 4, 9, _float_at(f, 0), _long_at(w, 0))==1&&operate(s, CueDo.TICK, 4, 9, _float_at(f, 0), _long_at(w, 0))==0
+	assert s.now[UNBOUND]==1&&s.now[ACCEPTED]==2&&s.now[OVER_BUDGET]==1&&s.now[QUEUED]==2&&s.now[TWICE]==1
+	assert s.waiting[0]==7&&s.queue[1]==-2.0&&s.queue[_PARAMS]==3.0&&s.queue[CUE+_PARAMS]==0.0
+	f[3*CUE+6] = 0.0
+	operate(s, CueDo.TICK, 4, 10, _float_at(f, 0), _long_at(w, 0))
+	assert s.now[UNBOUND]==3&&s.now[QUEUED]==3&&s.now[OVER_BUDGET]==2
+	operate(s, CueDo.RESET, 0, 0, gpu.nothing(), gpu.nothing())
+	assert s.now[QUEUED]==0&&s.now[HAS_TICK]==0&&len(s.waiting)==0&&len(s.queue)==0
+}
