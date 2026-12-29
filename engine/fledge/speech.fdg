@@ -1,0 +1,123 @@
+// A text as a line of speech (docs/audio.md): its sounds, words and pauses, its letters for a neural voice, its samples and the shapes of the mouth.
+// speech_plan.fdg, speech_voice.fdg and speech_ipa.fdg do the work.
+// GPU-TWIN: exempt — once for each line; the samples have a twin in engine/compute/shaders/speech.fdg.
+// SIMD: exempt — once for each line.
+use speech_ipa
+use speech_plan
+use speech_voice
+use speech_words
+
+const AUTO = 0 // the language of each word is that of its letters
+const RUSSIAN = 1
+const ENGLISH = 2
+
+const FRAME = 64 // samples; 2.9 ms at 22050 Hz
+const HARMONICS = 80
+const TAPS = 32
+
+struct Said {
+	phones: [speech_plan.SpeechPhone]
+	words: [speech_plan.SpeechWord]
+	texts: [str] // of the words, as they are spoken
+	seconds: f32
+}
+
+struct Spoken {
+	samples: [f32]
+	rate: int
+	said: Said
+	mouth: [speech_plan.SpeechMouth]
+}
+
+// A letter of the alphabet of sounds, and the sound it belongs to: -1 for spaces and marks.
+struct Letter {
+	text: str
+	phone: int
+}
+
+fn usual_voice() -> speech_voice.SpeechVoice {
+	let plain = speech_voice.SpeechVoice { pitch: 0.0, range: 0.0, formant: 0.0, rate: 0.0, breath: 0.0, rough: 0.0, tilt: 0.0, volume: 0.0, seed: 1, whisper: false, robot: false }
+	return speech_voice.preset("male", plain)
+}
+
+fn plan(text: str, rate: f32, language: int) -> Said {
+	let list = array(len(text)*2+2, speech_plan.SpeechWord { start: 0.0, end: 0.0, from: 0, to: 0, letters: 0, russian: false }) // a digit is two words at most
+	let letters: [u8] = array(len(text)*32+32, 0)
+	let made = [speech_plan.SpeechMade { seconds: 0.0, words: 0 }]
+	let phones = speech_plan.plan(text, rate, language, list, letters, made)
+	let words = list[0..made[0].words]
+	let texts: [str] = []
+	var from = 0
+	for w in words {
+		push(texts, str(letters[from..w.letters]))
+		from = w.letters
+	}
+	return Said { phones, words, texts, seconds: made[0].seconds }
+}
+
+fn letters(s: Said, text: str) -> [Letter] {
+	let owner = array(len(s.phones)*6+len(text)+8, 0) // a sound is five letters at most, and a space
+	let all = speech_ipa.letters(s.phones, s.words, text, owner)
+	let out: [Letter] = []
+	var from = 0
+	for i in 1..len(all)+1 {
+		if i<len(all)&&int(all[i])&0xC0==0x80 { continue }
+		push(out, Letter { text: all[from..i], phone: owner[len(out)] })
+		from = i
+	}
+	return out
+}
+
+fn mouth(s: Said) -> [speech_plan.SpeechMouth] = speech_plan.mouth(s.phones, s.seconds)
+
+fn say(text: str, v: speech_voice.SpeechVoice, language, rate: int) -> Spoken {
+	let said = plan(text, v.rate, language)
+	let t = speech_voice.table(said.seconds, long(v.seed), rate, FRAME, HARMONICS, TAPS)
+	let phase = array(t.frames, f32(0.0))
+	let hz_a = array(t.frames, f32(0.0))
+	let hz_b = array(t.frames, f32(0.0))
+	let mod = array(t.frames, f32(0.0))
+	let harm = array(t.frames*t.harmonics, f32(0.0))
+	let noise = array(t.frames*t.taps, f32(0.0))
+	speech_voice.frames(said.phones, v, t, phase, hz_a, hz_b, harm, noise, mod)
+	let samples = array(int(t.samples), f32(0.0))
+	speech_voice.render(t, phase, hz_a, hz_b, harm, noise, mod, 0, samples)
+	return Spoken { samples, rate: t.rate, said, mouth: mouth(said) }
+}
+
+fn _ipa(text: str) -> str {
+	let s = plan(text, 1.0, AUTO)
+	return join(map(letters(s, text), l => l.text), "")
+}
+
+test "letters of lines" {
+	// as espeak-ng writes these words, on which the voices of Piper learned
+	assert _ipa("Здравствуй, путник.")=="zdrˈɑstvuj, pˈutnʲik."
+	assert _ipa("Дорога на север закрыта.")=="dʌrˈoɡa nə sʲˈevʲir zʌkrˈyta."
+	assert starts_with(_ipa("Мы ждём тебя у ворот, щит и меч готовы."), "mˈy ʒdʲˈɵm tʲibʲˈɑ u")
+	assert _ipa("щука, ёлка, яма, люди")=="ɕˈuka, jˈɵɭka, jˈama, ɭʲˈudʲɪ"
+	assert _ipa("хорошо, молоко!")=="xʌrʌʃˈo, mʌɭʌkˈo!"
+	assert _ipa("чай")=="tʃʲˈɑj"
+	assert _ipa("Hello there, the gate is closed.")=="həlˈoʊ ðˈɛɹ, ðə ɡˈeɪt ɪz klˈoʊzt."
+	assert _ipa("traveller church")=="tɹˈævəlɚ tʃˈɜːtʃ"
+	// a dash is a comma, dots are one, marks do not repeat, digits are words
+	let stop = _ipa("Стой — кто идёт…")
+	assert starts_with(stop, "stˈoj, ")&&ends_with(stop, ".")
+	assert ends_with(_ipa("Wait!!"), "!")&&!contains(_ipa("Wait!!"), "!!")
+	assert contains(_ipa("Мне 12 лет"), "dvʲinˈɑ")
+	let text = "Привет, мир. Hello world!"
+	let s = plan(text, 1.0, AUTO)
+	assert join(s.texts, " ")=="Привет мир Hello world"
+	for l in letters(s, text) {
+		if l.phone<0 { assert contains(" ,.!", l.text) } else { assert l.phone<len(s.phones)&&s.phones[l.phone].sound!=speech_words.SIL }
+	}
+}
+
+test "a line has its length and its mouth" {
+	let s = say("Привет! Как дела?", usual_voice(), AUTO, 22050)
+	assert abs(f32(len(s.samples))/22050.0-s.said.seconds)<0.001
+	var most: f32 = 0.0
+	for x in s.samples { most = max(most, abs(x)) }
+	assert most>0.1&&most<1.5
+	assert len(s.mouth)>5&&s.mouth[len(s.mouth)-1].shape==0
+}

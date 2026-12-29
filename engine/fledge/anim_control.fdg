@@ -1,0 +1,154 @@
+// A figure whose clips are led by a controller: layers of states with ways between them (engine/render/AnimationController.h). controller.fdg has the
+// rules and says step by step what a pose is made of; here are the poses.
+use anim_wishes as hopes
+use controller as c
+use controller_settings as settings
+use json
+use pose
+use skeleton as sk
+
+struct Controller {
+	skeleton: sk.Skeleton
+	rules: c.Control
+	names: [str] // of the parameters
+	layers, states: [str]
+	masks: [[f32]] // of each layer the part of each node; empty: the whole model
+}
+
+fn read(s: sk.Skeleton, j: json.Value, w: hopes.Wishes) -> Controller! {
+	let host = settings.ControlHost { clip: name => sk.clip(s, name), node: path => sk.node_at(s, path), known: name => has(w.numbers, name),
+		lengths: map(s.clips, k => k.length) }
+	let r = settings.read(j, host)?
+	let masks: [[f32]] = []
+	for l in r.layers { push(masks, []) }
+	for m in r.masks {
+		if m.node<0 { masks[m.layer] = array(len(s.parents), m.part) } else { masks[m.layer][m.node] = m.part }
+	}
+	return Controller { skeleton: s, rules: r.control, names: r.names, layers: r.layers, states: r.states, masks: masks }
+}
+
+// The pose that a layer had when its change was cut, and for an added layer where that started.
+struct Kept {
+	at, from: pose.Pose?
+}
+
+struct Led {
+	controller: Controller
+	now: [c.ControlNow] // of each layer
+	kept: [Kept]
+	last: [f32] // the triggers before
+	latched: [u8]
+}
+
+fn led(k: Controller) -> Led {
+	let count = len(k.rules.triggers)
+	let kept: [Kept] = []
+	for l in k.rules.layers { push(kept, Kept { at: none, from: none }) }
+	return Led { controller: k, now: map(k.rules.layers, l => c.started(l.start)), kept: kept, last: array(count, f32(0.0)), latched: array(count, 0) }
+}
+
+fn _twin(p: pose.Pose?) -> pose.Pose? {
+	if let x = p { return sk.copied(x) }
+	return none
+}
+
+fn copied(l: Led) -> Led = Led { controller: l.controller, now: copy(l.now), kept: map(l.kept, k => Kept { at: _twin(k.at), from: _twin(k.from) }),
+	last: copy(l.last), latched: copy(l.latched) }
+
+fn state(l: Led, layer: int) -> str {
+	if layer<0||layer>=len(l.now) { return "" }
+	let n = l.now[layer]
+	return l.controller.states[l.controller.rules.layers[layer].first+(n.next.state>=0 ? n.next.state : n.now.state)]
+}
+
+// How far a layer is in its state, in lengths of the state.
+fn time(l: Led, layer: int) -> f32 {
+	if layer<0||layer>=len(l.now) { return 0.0 }
+	let n = l.now[layer]
+	return f32(n.next.state>=0 ? n.next.time : n.now.time)
+}
+
+// How far a layer is on its way to the next state, or -1: it is not on a way.
+fn change(l: Led, layer: int) -> f32 {
+	if layer<0||layer>=len(l.now)||l.now[layer].next.state<0 { return -1.0 }
+	let n = l.now[layer]
+	return n.fade_time>0.0 ? min(max(n.fade/n.fade_time, 0.0), 1.0) : 1.0
+}
+
+// Whether a trigger waits for a way that takes it.
+fn waits(l: Led, name: str) -> bool {
+	for i in 0..len(l.latched) {
+		if l.controller.names[l.controller.rules.triggers[i]]==name { return l.latched[i]!=0 }
+	}
+	return false
+}
+
+// The lists of the controller with the numbers of this figure.
+fn _with(l: Led, w: hopes.Wishes) -> c.Control {
+	let r = l.controller.rules
+	let missing: f32 = 0.0/0.0
+	return c.Control { motions: r.motions, children: r.children, states: r.states, ways: r.ways, conditions: r.conditions, layers: r.layers, inputs: r.inputs,
+		triggers: r.triggers, lengths: r.lengths, values: map(l.controller.names, name => hopes.number(w, name, missing)), scratch: array(c.ROOM, f32(0.0)) }
+}
+
+struct _Made {
+	places: [pose.Pose]
+	cover: f32
+}
+
+// The poses that the steps of now give, the first one the answer; with a layer, those of its cut change in the places 1 and 2.
+fn _make(l: Led, r: c.Control, cut: int) -> _Made {
+	let s = l.controller.skeleton
+	let still = c.ControlStep { work: c.ControlDo.Rest, to: 0, from: 0, time: 0.0, part: 0.0 }
+	var steps = array(64, still)
+	var plan = _plan(l, r, cut, steps)
+	if plan.count>len(steps) {
+		steps = array(plan.count, still)
+		plan = _plan(l, r, cut, steps)
+	}
+	let places: [pose.Pose] = []
+	while len(places)<max(plan.places, 3) { push(places, sk.at_rest(s)) }
+	for k in 0..plan.count { _step(l, r, steps[k], places) }
+	return _Made { places: places, cover: plan.cover }
+}
+
+fn _plan(l: Led, r: c.Control, cut: int, steps: [c.ControlStep]) -> c.ControlPlan {
+	return cut<0 ? c.steps(r, l.now, steps) : c.cut_steps(r, cut, l.now[cut], steps)
+}
+
+fn _step(l: Led, r: c.Control, t: c.ControlStep, places: [pose.Pose]) {
+	let s = l.controller.skeleton
+	let to = places[t.to]
+	let shapes = s.bends
+	match t.work {
+		Rest => sk.put(to, s.bind, shapes)
+		Copy => sk.put(to, places[t.from], true)
+		Clip => sk.sample(s, t.from, t.time, to, 1.0, [])
+		Mix => if t.part>=1.0 { sk.put(to, places[t.from], true) } else if t.part>0.0 { pose.towards(to, places[t.from], t.part) }
+		Kept => {
+			if let p = l.kept[t.from].at { sk.put(to, p, true) }
+			if r.layers[t.from].added { if let p = l.kept[t.from].from { sk.put(places[t.to+1], p, true) } }
+		}
+		Lay => pose.lay(to, places[1], r.layers[t.from].added ? places[2] : sk.empty(), l.controller.masks[t.from], t.part)
+	}
+}
+
+// Goes on by some seconds. The inputs of the controller are set among the parameters.
+fn go_on(l: Led, seconds: f32, w: hopes.Wishes) {
+	if !hopes.finite(seconds)||seconds<0.0 { return }
+	let r = _with(l, w)
+	let cut = c.go_on(r, l.now, l.last, l.latched, seconds)
+	for i in r.inputs { let _ = hopes.set(w, l.controller.names[i.to], r.values[i.to]) }
+	if cut==0 { return }
+	for i in 0..len(l.now) {
+		if cut>>i&1==0 { continue }
+		let made = _make(l, r, i)
+		l.now[i].cover = made.cover
+		l.kept[i].at = made.places[1]
+		if r.layers[i].added { l.kept[i].from = made.places[2] }
+	}
+}
+
+fn pose_now(l: Led, w: hopes.Wishes, to: pose.Pose) {
+	sk.put(to, _make(l, _with(l, w), -1).places[0], true)
+}

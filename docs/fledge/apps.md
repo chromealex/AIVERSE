@@ -122,7 +122,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
-| An editor with no window (`core/Workspace`, answers of `core/FledgeOps.cpp`, `core/MapOps.cpp` and `core/GameDocuments.cpp`) | `workspace.fdg`, `file_host.fdg`, `map_host.fdg`, `game_host.fdg`, `loaded_rules.fdg`, `headless.fdg`, `op_groups.fdg` | Moved but for the answers in the handoff, waits for the switch |
+| An editor with no window (`core/Workspace`, answers of `core/FledgeOps.cpp`, `core/MapOps.cpp` and `core/GameDocuments.cpp`) | `workspace.fdg`, `file_host.fdg`, `map_host.fdg`, `game_host.fdg`, `field_host.fdg`, `road_host.fdg`, `tile_host.fdg`, `overlay_host.fdg`, `loaded_rules.fdg`, `headless.fdg`, `op_groups.fdg` | Moved but for the answers in the handoff, waits for the switch |
 | Files of a map (`load`, `save` of `core/MapDoc.cpp`, the rest of `core/MapHistoryPersistence.cpp`) | `map_files.fdg`, `safe_files.fdg` | Moved but for the lock and `fs.sync`, waits for the switch |
 | An open project and its history (`core/ProjectHistory.h`, `ProjectHistoryPersistence.cpp`, `Project` of `core/Workspace.cpp`) | `open_project.fdg`, `project_history.fdg` | Moved, waits for the switch: no C++ calls it |
 | History of a map between two runs (`core/MapHistoryPersistence.cpp`) | `map_history.fdg` | Moved, waits for the switch: no C++ calls it |
@@ -209,6 +209,9 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `apps/editor/core/MapHistoryPersistence.cpp`: `map_history.fdg`
 - `apps/editor/core/MapDocPlanet.cpp`: `map_doc.fdg`, `map_issues.fdg`
 - `apps/editor/core/MapOps.cpp`: `map_host.fdg`, `map_issues.fdg`
+- `apps/editor/core/RoadOps.cpp`: `road_host.fdg`, `road_edit.fdg`
+- `apps/editor/core/RouteOps.cpp`: `road_host.fdg`
+- `apps/editor/core/TileOps.cpp`: `tile_host.fdg`
 - `apps/editor/core/ProjectHistory.h`: `project_history.fdg`
 - `apps/editor/core/ProjectHistoryPersistence.cpp`: `project_history.fdg`
 - `engine/scene/SceneAsset.h`: `scene_manifest.fdg`, `scene_loading.fdg`
@@ -289,6 +292,23 @@ The order of writes with `fs.sync` is still C++ only, and so is the match that `
 - `apps/studio-native/StudioPreviewAssetAudit.h`: `project_lists.fdg`
 - `apps/studio-native/StudioPlaceGroup.h`: `place_group.fdg`
 - `apps/studio-native/StudioWizardDictation.h`: `field_dictation.fdg`
+- `apps/studio-native/StudioModelRepairBytes.h`: `resource_edits.fdg`
+- `apps/studio-native/StudioTextResourceRepair.h`: `resource_edits.fdg`
+- `apps/studio-native/StudioHistoryCoordinator.h`: `resource_edits.fdg`
+- `apps/studio-native/StudioAssetCatalog.h`: `asset_index.fdg`
+- `apps/studio-native/StudioAssetCatalog.cpp`: `asset_index.fdg`
+- `apps/studio-native/StudioBuildingDependencies.h`: `building_sources.fdg`
+- `apps/studio-native/StudioBuildingTextureResolver.h`: `asset_index.fdg`
+- `apps/studio-native/StudioHierarchyGroups.h`: `scene_list.fdg`
+- `apps/studio-native/StudioEntityNesting.h`: `scene_list.fdg`
+- `apps/studio-native/StudioPlanetLiveBudget.h`: `live_layers.fdg`
+- `apps/studio-native/StudioForestCameraFocus.h`: `plant_focus.fdg`
+- `apps/studio-native/StudioActorLightingDocument.h`: `actor_lights.fdg`
+- `apps/studio-native/StudioActorLightingContract.h`: `actor_lights.fdg`
+- `apps/studio-native/StudioLightingValidation.h`: `actor_lights.fdg`
+- `apps/studio-native/StudioShaderGraphDraft.h`: `graph_drafts.fdg`
+- `apps/studio-native/StudioShaderGraphValidation.h`: `graph_drafts.fdg`
+- `apps/studio-native/StudioGameInput.h`: `key_codes.fdg`
 
 `apps/editor/core/MapDoc.cpp` is `map_doc.fdg`, `map_edits.fdg` and `map_issues.fdg` but for that match.
 

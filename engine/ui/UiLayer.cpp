@@ -7,6 +7,7 @@
 #include <RmlUi/Lua.h>
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cmath>
 #include <map>
@@ -15,13 +16,12 @@
 #include <cstdio>
 
 #include "UiInternal.h"
-#include "UiKeyboard.h"
 #include "UiLinear.h"
-#include "UiTouchScroll.h"
-#include "engine/platform/EnhancedInputAdapter.h"
+#include "engine/fledge/Call.h"
+#include "engine/ui/fledge/Tree.h"
 
 namespace nemi::ui {
-namespace inputflow = ::nemi::lib::gameplay::inputflow;
+using namespace fledge::detail;
 
 namespace {
 
@@ -57,11 +57,11 @@ public:
     }
     void SetClipboardText(const Rml::String& text) override { platform::setClipboardText(text); }
 
-    void ActivateKeyboard(Rml::Vector2f caret, float) override { if (keyboard) keyboard->activate(caret.y); }
-    void DeactivateKeyboard() override { if (keyboard) keyboard->deactivate(); }
+    void ActivateKeyboard(Rml::Vector2f caret, float) override { if (keyboard) keyboard(true, caret.y); }
+    void DeactivateKeyboard() override { if (keyboard) keyboard(false, 0); }
 
     std::function<std::string(const std::string&)> translate;
-    UiKeyboard* keyboard = nullptr;
+    std::function<void(bool wanted, float caret)> keyboard;
     void GetClipboardText(Rml::String& text) override { text = platform::clipboardText(); }
 
 private:
@@ -115,88 +115,6 @@ public:
     }
 };
 
-Rml::Input::KeyIdentifier toRmlKey(platform::Key k) {
-    using platform::Key;
-    using namespace Rml::Input;
-    if (k >= Key::A && k <= Key::Z) return KeyIdentifier(KI_A + (int(k) - int(Key::A)));
-    if (k >= Key::Num0 && k <= Key::Num9) return KeyIdentifier(KI_0 + (int(k) - int(Key::Num0)));
-    if (k >= Key::F1 && k <= Key::F12) return KeyIdentifier(KI_F1 + (int(k) - int(Key::F1)));
-    switch (k) {
-    case Key::Escape: return KI_ESCAPE; case Key::Enter: return KI_RETURN; case Key::Tab: return KI_TAB;
-    case Key::Backspace: return KI_BACK; case Key::Delete: return KI_DELETE; case Key::Insert: return KI_INSERT;
-    case Key::Space: return KI_SPACE; case Key::Left: return KI_LEFT; case Key::Right: return KI_RIGHT;
-    case Key::Up: return KI_UP; case Key::Down: return KI_DOWN; case Key::Home: return KI_HOME; case Key::End: return KI_END;
-    case Key::PageUp: return KI_PRIOR; case Key::PageDown: return KI_NEXT;
-    case Key::LeftShift: return KI_LSHIFT; case Key::RightShift: return KI_RSHIFT;
-    case Key::LeftCtrl: return KI_LCONTROL; case Key::RightCtrl: return KI_RCONTROL;
-    case Key::LeftAlt: return KI_LMENU; case Key::RightAlt: return KI_RMENU;
-    case Key::LeftSuper: return KI_LMETA; case Key::RightSuper: return KI_RMETA;
-    case Key::Minus: return KI_OEM_MINUS; case Key::Equal: return KI_OEM_PLUS; case Key::Comma: return KI_OEM_COMMA;
-    case Key::Period: return KI_OEM_PERIOD; case Key::Slash: return KI_OEM_2; case Key::Semicolon: return KI_OEM_1;
-    case Key::LeftBracket: return KI_OEM_4; case Key::RightBracket: return KI_OEM_6; case Key::Apostrophe: return KI_OEM_7;
-    case Key::Backslash: return KI_OEM_5; case Key::GraveAccent: return KI_OEM_3;
-    default: return KI_UNKNOWN;
-    }
-}
-
-int toRmlMods(uint8_t m) {
-    using namespace Rml::Input;
-    return (m & platform::kModCtrl ? KM_CTRL : 0) | (m & platform::kModShift ? KM_SHIFT : 0) |
-           (m & platform::kModAlt ? KM_ALT : 0) | (m & platform::kModSuper ? KM_META : 0);
-}
-
-} // namespace
-
-namespace {
-constexpr const char* kTouchScrollContext = "UI.TouchScroll";
-constexpr const char* kTouchContact = "UiScrollContact";
-constexpr const char* kTouchPan = "UiScrollPan";
-
-// Primary finger down and its motion in logical px. Non-consuming: nothing else reads this private flow, but
-// the bindings stay plain so a profile can rebind them like any other context.
-void initTouchScroll(inputflow::InputFlow& flow) {
-    using namespace inputflow;
-    flow.defineAction({kTouchContact, ValueType::Boolean});
-    flow.defineAction({kTouchPan, ValueType::Axis2D});
-    MappingContext c{kTouchScrollContext};
-    c.bind(kTouchContact, {Device::Touch, 0, 0}, {}, {}, false); c.mappings.back().id = 1;
-    c.bind(kTouchPan, {Device::Touch, 1, 0}, {}, {}, false); c.mappings.back().id = 2;
-    c.bind(kTouchPan, {Device::Touch, 2, 0}, {Modifier::swapXY()}, {}, false); c.mappings.back().id = 3;
-    flow.registerContext(std::move(c));
-    flow.activateContext(kTouchScrollContext);
-}
-
-bool canScroll(Rml::Element* e, bool vertical) {
-    const auto& cv = e->GetComputedValues();
-    const Rml::Style::Overflow o = vertical ? cv.overflow_y() : cv.overflow_x();
-    if (o != Rml::Style::Overflow::Auto && o != Rml::Style::Overflow::Scroll) return false;
-    return vertical ? e->GetScrollHeight() > e->GetClientHeight() + 0.5f : e->GetScrollWidth() > e->GetClientWidth() + 0.5f;
-}
-
-Rml::Element* scrollContainer(Rml::Element* e, bool vertical) {
-    for (; e; e = e->GetParentNode())
-        if (canScroll(e, vertical)) return e;
-    return nullptr;
-}
-
-// Widgets that follow the finger themselves: scrollbars, sliders, text fields and anything with `drag`.
-bool ownsDrag(Rml::Element* e) {
-    for (; e; e = e->GetParentNode()) {
-        const Rml::String& tag = e->GetTagName();
-        if (tag == "scrollbarvertical" || tag == "scrollbarhorizontal" || tag == "textarea" || tag == "select") return true;
-        if (tag == "input") {
-            const Rml::String type = e->GetAttribute<Rml::String>("type", "text");
-            if (type != "button" && type != "submit" && type != "checkbox" && type != "radio") return true;
-        }
-        if (e->GetComputedValues().drag() != Rml::Style::Drag::None) return true;
-    }
-    return false;
-}
-
-bool within(Rml::Element* e, Rml::Element* ancestor) {
-    for (; e; e = e->GetParentNode()) if (e == ancestor) return true;
-    return false;
-}
 // RmlUi keeps its interfaces and fonts process-wide. The first UiLayer initialises RmlUi (its system, file and font
 // interfaces serve every layer); each further layer gets its own context with its own renderer (X6c: several
 // in-world panels, each a UiLayer drawn into its own texture). The first layer shuts RmlUi down; the contexts of
@@ -217,7 +135,6 @@ struct UiLayer::Impl {
     UiFiles files;
     UiRenderer renderer;
     UiFontEngine fonts;
-    UiKeyboard keyboard;
     UiLinearComposite linear;
 #if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     markup::UiCoverage* markupCoverage=nullptr; // synchronous render call only
@@ -227,25 +144,86 @@ struct UiLayer::Impl {
     gfx::Device* dev = nullptr;
     int width = 0, height = 0;
     float density = 1;
-    int64_t primaryTouch = -1;
-    // Touch scrolling of overflow boxes. The finger reaches it through InputFlow (context "UI.TouchScroll",
-    // owned by this layer): the adapter normalises the primary touch, the actions give contact and motion.
-    inputflow::InputFlow scrollFlow;
-    platform::InputFlowAdapter scrollInput{scrollFlow};
-    TouchScroll touchScroll;
-    Rml::ObserverPtr<Rml::Element> scrollFrom;    // element under the finger when it went down (null: a widget owns the drag)
-    Rml::ObserverPtr<Rml::Element> scrollTarget;  // box being panned or flung
-    float scrollX = 0, scrollY = 0;               // its unrounded offset (RmlUi rounds every SetScrollTop to whole px)
-    double inputClock = 0, frameClock = -1;
-    bool touchCaught = false;                     // this touch only stopped a fling: it is not a tap
+    // Events, the finger that scrolls, fields and the keyboard on the screen: engine/fledge/ui_layer.fdg.
+    Tree tree;
+    fl_memory* memory = nemi_fdg_memory_new(0);
+    decltype(nemi_fdg_ui_layer(nullptr)) work{};
+    // The keyboard as "keyboard.rml" draws it
+    struct Key { std::string label, cls; int id = -1; };
+    std::vector<Key> keys;
+    bool keysVisible = false, keysOnTop = false;
+    Rml::DataModelHandle keysModel;
+    Rml::ElementDocument* keysDocument = nullptr;
+    ~Impl() { nemi_fdg_memory_free(memory); }
+    void open();
+    int64_t window(int what, int64_t a, int64_t b, const fledge::AskDoor::More* more);
+    int64_t call(LayerDo what, int64_t a = 0, int64_t b = 0, float x = 0, float y = 0, std::string_view said = {}) {
+        if (!work.fn || !context) return 0;
+        const InMemory inside(memory);
+        return work.fn(work.ctx, what, a, b, x, y, const_cast<char*>(said.data()), int32_t(said.size()));
+    }
     bool debugger = false;
     bool debuggerReady = false;
     bool rtl = false;   // right-to-left UI language (class "rtl" on documents)
-    Rml::Element* textField = nullptr; // field the on-screen keyboard was opened for
     bool owner = false;    // this layer initialised RmlUi (and shuts it down)
     bool shared = false;   // a further layer: own context and renderer on the first layer's RmlUi
     std::string contextName;
 };
+
+namespace {
+// Questions of ui_tree.fdg about the window
+enum { TIME = 60, SCALE, TYPING, IS_TYPING, KEYS, LABEL, LOOK, BOARD };
+int64_t bits(float x) { return std::bit_cast<uint32_t>(x); }
+float half(int64_t v, int at) { return std::bit_cast<float>(uint32_t(v >> 32 * at)); }
+} // namespace
+
+int64_t UiLayer::Impl::window(int what, int64_t a, int64_t b, const fledge::AskDoor::More* more) {
+    switch (what) {
+    case TIME: return int64_t(system.GetElapsedTime() * 1e6);
+    case SCALE: return bits(platform::dpiScale());
+    case TYPING:
+        if (a == -1) platform::stopTextInput(); else platform::startTextInput({half(a, 0), half(a, 1), half(b, 0), half(b, 1)});
+        return 0;
+    case IS_TYPING: return platform::textInputActive();
+    case KEYS:
+        if (!a) keys.clear(); else if (keysModel) keysModel.DirtyVariable("keys");
+        return 0;
+    case LABEL: keys.push_back({more->text[0], {}, int(a)}); return 0;
+    case LOOK: keys.back().cls = more->text[0]; return 0;
+    case BOARD:
+        keysVisible = a; keysOnTop = b;
+        for (const char* name : {"visible", "top"}) keysModel.DirtyVariable(name);
+        return 0;
+    default: return 0;
+    }
+}
+
+void UiLayer::Impl::open() {
+    tree.context = context;
+    tree.window = [this](int what, int64_t a, int64_t b, const fledge::AskDoor::More* more) { return window(what, a, b, more); };
+    {
+        const InMemory inside(memory);
+        work = nemi_fdg_ui_layer(&tree);
+    }
+    Rml::DataModelConstructor c = context->CreateDataModel("keyboard");
+    if (!c) return;
+    if (auto h = c.RegisterStruct<Key>()) {
+        h.RegisterMember("label", &Key::label);
+        h.RegisterMember("cls", &Key::cls);
+        h.RegisterMember("id", &Key::id);
+    }
+    c.RegisterArray<std::vector<Key>>();
+    c.Bind("visible", &keysVisible);
+    c.Bind("top", &keysOnTop);
+    c.Bind("keys", &keys);
+    c.BindEventCallback("press", [this](Rml::DataModelHandle, Rml::Event& ev, const Rml::VariantList& a) {
+        if (!a.empty()) call(LayerDo_PRESS_KEY, a[0].Get<int>(-1));
+        ev.StopPropagation();
+    });
+    keysModel = c.GetModelHandle();
+    keysDocument = context->LoadDocument("engine/ui/keyboard.rml");
+    if (keysDocument) keysDocument->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
+}
 
 UiLayer::UiLayer() = default;
 UiLayer::~UiLayer() { shutdown(); }
@@ -272,9 +250,8 @@ bool UiLayer::init(gfx::Device& dev, const char* gameFont, FileReader reader) {
         ++rt.layers;
         rt.secondaries.push_back({&m.context, &m.shared});
         m.context->SetDensityIndependentPixelRatio(platform::dpiScale());
-        m.keyboard.init(*m.context);
+        m.open();
         setOnScreenKeyboard(OnScreenKeyboard::Never);   // the system interface opens the first layer's keyboard
-        initTouchScroll(m.scrollFlow);
         return true;
     }
     Rml::SetSystemInterface(&m.system);
@@ -299,10 +276,9 @@ bool UiLayer::init(gfx::Device& dev, const char* gameFont, FileReader reader) {
     m.context = Rml::CreateContext("main", {platform::framebufferWidth(), platform::framebufferHeight()});
     if (!m.context) { shutdown(); return false; }
     m.context->SetDensityIndependentPixelRatio(platform::dpiScale());
-    m.system.keyboard = &m.keyboard;
+    m.system.keyboard = [&m](bool wanted, float caret) { m.call(wanted ? LayerDo_CARET : LayerDo_NO_CARET, 0, 0, 0, caret); };
+    m.open();   // its document is created last: drawn above the game's documents
     setOnScreenKeyboard(OnScreenKeyboard::Auto);
-    m.keyboard.init(*m.context); // its document is created last: drawn above the game's documents
-    initTouchScroll(m.scrollFlow);
     return true;
 }
 
@@ -311,7 +287,7 @@ void UiLayer::shutdown() {
     RmlRuntime& rt = rmlRuntime();
     if (impl_->shared) {   // a further layer: only its context goes
         if (impl_->context) {
-            impl_->keyboard.shutdown();
+            for (auto& e : impl_->tree.watched) e.reset();
             Rml::RemoveContext(impl_->contextName);
             impl_->context = nullptr;
         }
@@ -332,7 +308,7 @@ void UiLayer::shutdown() {
     }
     if (impl_->context) {
         impl_->system.keyboard = nullptr;
-        impl_->keyboard.shutdown();
+        for (auto& e : impl_->tree.watched) e.reset();
         if (impl_->debuggerReady) Rml::Debugger::Shutdown();
         Rml::Shutdown(); // releases contexts, documents and all render resources
         impl_->context = nullptr;
@@ -394,7 +370,7 @@ void UiLayer::setOnScreenKeyboard(OnScreenKeyboard mode) {
     const char* env = std::getenv("NEMI_OSK");
     const bool on = mode == OnScreenKeyboard::Always ||
                     (mode == OnScreenKeyboard::Auto && (platform::isTouchDevice() || (env && env[0] == '1')));
-    impl_->keyboard.setEnabled(on);
+    impl_->call(LayerDo_KEYBOARD, on);
 }
 
 bool UiLayer::addFallbackFont(const std::string& path) {
@@ -413,15 +389,19 @@ void UiLayer::addLazyFallbackFont(const std::string& path) {
     impl_->fonts.addLazyFallbackFont(path, [reader = impl_->files.reader, path](std::string& out) { return reader && reader(path, out); });
 }
 
-void UiLayer::setTextDirection(bool rtl) { if (impl_) impl_->rtl = rtl; }
+void UiLayer::setTextDirection(bool rtl) {
+    if (!impl_) return;
+    impl_->rtl = rtl;
+    impl_->call(LayerDo_RIGHT_TO_LEFT, rtl);
+}
 bool UiLayer::rightToLeft() const { return impl_ && impl_->rtl; }
 
 std::vector<UiLayer::TextOverflow> UiLayer::textOverflows() const {
     return context() ? collectTextOverflows(*impl_->context) : std::vector<TextOverflow>{};
 }
 
-void UiLayer::setKeyboardLanguage(const std::string& tag) { if (impl_) impl_->keyboard.setLanguage(tag); }
-bool UiLayer::keyboardVisible() const { return impl_ && impl_->keyboard.visible(); }
+void UiLayer::setKeyboardLanguage(const std::string& tag) { if (impl_) impl_->call(LayerDo_LANGUAGE, 0, 0, 0, 0, tag); }
+bool UiLayer::keyboardVisible() const { return impl_ && impl_->call(LayerDo_IS_OPEN); }
 
 void UiLayer::setImageSource(ImageSource source) {
     if (impl_) impl_->renderer.setImageSource(std::move(source));
@@ -433,34 +413,6 @@ bool UiLayer::textInputFocused() const {
     if (!context()) return false;
     Rml::Element* f = impl_->context->GetFocusElement();
     return f && (f->GetTagName() == "input" || f->GetTagName() == "textarea" || f->GetTagName() == "select");
-}
-
-namespace {
-// Fields that take typed text (checkboxes, ranges, buttons and selects don't need a keyboard).
-bool isTextField(Rml::Element* f) {
-    if (!f) return false;
-    if (f->GetTagName() == "textarea") return true;
-    if (f->GetTagName() != "input") return false;
-    const std::string type = f->GetAttribute<Rml::String>("type", "text");
-    return type == "text" || type == "password" || type == "search" || type == "email" || type == "number";
-}
-} // namespace
-
-void UiLayer::syncTextInput() {
-    if (!context()) return;
-    Rml::Element* f = impl_->context->GetFocusElement();
-    if (!isTextField(f)) f = nullptr;
-    if (f) {
-        if (f != impl_->textField || !platform::textInputActive()) {
-            const float s = platform::dpiScale();
-            const Rml::Vector2f pos = f->GetAbsoluteOffset(Rml::BoxArea::Border);
-            const Rml::Vector2f size = f->GetBox().GetSize(Rml::BoxArea::Border);
-            platform::startTextInput({pos.x / s, pos.y / s, size.x / s, size.y / s});
-        }
-    } else if (impl_->textField) {
-        platform::stopTextInput();
-    }
-    impl_->textField = f;
 }
 
 void UiLayer::toggleDebugger() {
@@ -490,137 +442,11 @@ bool UiLayer::pointerHasAttribute(const char* name) const {
 }
 
 bool UiLayer::handleEvent(const platform::Event& e) {
-    if (e.type == platform::EventType::TextInputEnded && context()) {
-        // the user closed the keyboard: leave the field so the next tap opens it again
-        if (Rml::Element* f = impl_->context->GetFocusElement(); f && f == impl_->textField) f->Blur();
-        impl_->textField = nullptr;
-        return false;
-    }
-    bool consumed = processEvent(e);
-    // inside the input handler on purpose: mobile browsers open the keyboard only during a gesture
-    syncTextInput();
-    return consumed;
-}
-
-bool UiLayer::processEvent(const platform::Event& e) {
-    using platform::EventType;
+    using enum platform::EventType;
     if (!context()) return false;
-    Impl& m = *impl_;
-    Rml::Context& c = *m.context;
-    const float s = platform::dpiScale();
-    const int x = int(e.x * s), y = int(e.y * s), mods = toRmlMods(e.mods);
-    switch (e.type) {
-    case EventType::MouseMove: return !c.ProcessMouseMove(x, y, mods);
-    case EventType::MouseDown:
-        c.ProcessMouseMove(x, y, mods);
-        return !c.ProcessMouseButtonDown(e.button, mods);
-    case EventType::MouseUp:
-        c.ProcessMouseMove(x, y, mods);
-        return !c.ProcessMouseButtonUp(e.button, mods);
-    case EventType::MouseWheel:
-        m.touchScroll.stop();
-        return !c.ProcessMouseWheel(Rml::Vector2f(-e.wheelX, -e.wheelY), mods);
-    case EventType::TouchBegin: {
-        if (m.primaryTouch != -1) return false;
-        const double now = m.system.GetElapsedTime();
-        c.ProcessMouseMove(x, y, 0);
-        Rml::Element* hover = c.GetHoverElement();
-        // A finger on a box that is still gliding catches it, as on iOS / Android: no tap on what's under it.
-        if (m.touchScroll.flinging() && m.scrollTarget && within(hover, m.scrollTarget.get())) {
-            m.touchCaught = m.touchScroll.begin(now);
-            if (m.touchCaught) {
-                c.ProcessMouseLeave();
-                m.primaryTouch = e.touchId;
-                m.scrollFrom = hover ? hover->GetObserverPtr() : Rml::ObserverPtr<Rml::Element>{};
-                m.scrollInput.onEvent(e); m.scrollFlow.update(0); m.inputClock = now;
-                return true;
-            }
-        }
-        m.touchScroll.cancel();
-        m.touchCaught = false;
-        if (c.ProcessMouseButtonDown(0, 0)) { // not on the UI: the game owns it
-            c.ProcessMouseLeave();
-            // a tap outside a text field closes the on-screen keyboard, as in native apps
-            if (Rml::Element* f = c.GetFocusElement(); isTextField(f)) f->Blur();
-            return false;
-        }
-        m.primaryTouch = e.touchId;
-        m.scrollFrom = hover && !ownsDrag(hover) ? hover->GetObserverPtr() : Rml::ObserverPtr<Rml::Element>{};
-        m.scrollTarget.reset();
-        m.touchScroll.begin(now);
-        m.scrollInput.onEvent(e); m.scrollFlow.update(0); m.inputClock = now;
-        return true;
-    }
-    case EventType::TouchMove: case EventType::TouchEnd: case EventType::TouchCancel: {
-        if (e.touchId != m.primaryTouch) return false;
-        const double now = m.system.GetElapsedTime();
-        m.scrollInput.onEvent(e);
-        m.scrollFlow.update(float(std::max(0.0, now - m.inputClock)));
-        m.inputClock = now;
-        const inputflow::ActionState* pan = m.scrollFlow.state(kTouchPan);
-        const float dx = pan ? pan->value.x : 0, dy = pan ? pan->value.y : 0;
-        const bool released = e.type != EventType::TouchMove;
-        auto applyScroll = [&](TouchScroll::Vec d) { return moveTouchScroll(d.x, d.y); };
-        bool pressLive = !m.touchCaught && !m.touchScroll.panning();
-        if (m.touchScroll.phase() == TouchScroll::Phase::Pending || m.touchScroll.panning()) {
-            const bool wasPanning = m.touchScroll.panning();
-            const TouchScroll::Vec d = m.touchScroll.move(dx, dy, now);
-            if (!wasPanning && m.touchScroll.panning()) {
-                // The finger crossed the slop: pan the nearest box that scrolls along the finger's main axis.
-                const TouchScroll::Vec total = m.touchScroll.total();
-                const bool vertical = std::abs(total.y) >= std::abs(total.x);
-                Rml::Element* from = m.scrollFrom.get();
-                Rml::Element* t = from ? scrollContainer(from, vertical) : nullptr;
-                if (!t && from) t = scrollContainer(from, !vertical);
-                if (t) {
-                    m.scrollTarget = t->GetObserverPtr();
-                    m.scrollX = t->GetScrollLeft(); m.scrollY = t->GetScrollTop();
-                    if (pressLive) { c.ProcessMouseLeave(); c.ProcessMouseButtonUp(0, 0); } // cancel the press: no click
-                    pressLive = false;
-                    applyScroll(d);
-                } else {
-                    m.touchScroll.cancel(); // nothing to scroll here: the widget keeps the gesture
-                }
-            } else if (wasPanning) {
-                applyScroll(d);
-            }
-        }
-        if (!released) {
-            if (pressLive) c.ProcessMouseMove(x, y, 0);
-            return true;
-        }
-        m.primaryTouch = -1;
-        if (m.touchScroll.panning()) {
-            if (e.type == EventType::TouchEnd) m.touchScroll.end(now); else m.touchScroll.cancel();
-        } else if (m.touchScroll.phase() != TouchScroll::Phase::Flinging) {
-            m.touchScroll.cancel();
-        }
-        if (pressLive) {
-            c.ProcessMouseMove(x, y, 0);
-            c.ProcessMouseButtonUp(0, 0);
-        }
-        c.ProcessMouseLeave(); // no hover state on touch screens
-        m.touchCaught = false;
-        return true;
-    }
-    case EventType::KeyDown: {
-        if (e.key == platform::Key::Unknown) return false;
-        bool notConsumed = c.ProcessKeyDown(toRmlKey(e.key), mods);
-        return !notConsumed || textInputFocused();
-    }
-    case EventType::KeyUp:
-        if (e.key == platform::Key::Unknown) return false;
-        return !c.ProcessKeyUp(toRmlKey(e.key), mods) || textInputFocused();
-    case EventType::Char:
-        if (e.codepoint < 32 || e.codepoint == 127) return textInputFocused();
-        return !c.ProcessTextInput(Rml::Character(e.codepoint)) || textInputFocused();
-    case EventType::FocusLost:
-        m.scrollInput.focusLost(); m.scrollFlow.update(0);
-        m.touchScroll.cancel(); m.primaryTouch = -1; m.touchCaught = false;
-        c.ProcessMouseLeave();
-        return false;
-    default: return false;
-    }
+    int64_t what = e.type <= MouseUp ? e.button : e.type == KeyDown || e.type == KeyUp ? int64_t(e.key) : e.type == Char ? int64_t(e.codepoint) : e.touchId;
+    const bool wheel = e.type == MouseWheel;
+    return impl_->call(LayerDo_EVENT, int64_t(e.type) | int64_t(e.mods) << 8, what, wheel ? e.wheelX : e.x, wheel ? e.wheelY : e.y) != 0;
 }
 
 void UiLayer::setViewport(int width, int height, float density) {
@@ -630,53 +456,13 @@ void UiLayer::setViewport(int width, int height, float density) {
 
 void UiLayer::update() {
     if (!context()) return;
-    Rml::Context& c = *impl_->context;
-    const Rml::Vector2i dims{impl_->width > 0 ? impl_->width : platform::framebufferWidth(),
-                            impl_->height > 0 ? impl_->height : platform::framebufferHeight()};
-    const float density = impl_->width > 0 ? impl_->density : platform::dpiScale();
-    if (c.GetDimensions() != dims) c.SetDimensions(dims);
-    if (c.GetDensityIndependentPixelRatio() != density) c.SetDensityIndependentPixelRatio(density);
-    impl_->keyboard.update();
-    stepTouchScroll();
-    for (int i = 0; i < c.GetNumDocuments(); ++i)   // right-to-left languages: class "rtl" on every <body>
-        if (Rml::ElementDocument* d = c.GetDocument(i); d && d->IsClassSet("rtl") != impl_->rtl) d->SetClass("rtl", impl_->rtl);
-    c.Update();
-    syncTextInput(); // focus changed by a script or a closed document
-    impl_->reader.update(&c);
-}
-
-// Moves the panned box by a finger motion (logical px; content goes the other way). False at its edge.
-bool UiLayer::moveTouchScroll(float dx, float dy) {
     Impl& m = *impl_;
-    Rml::Element* t = m.scrollTarget.get();
-    if (!t) return false;
-    const float s = platform::dpiScale();
-    const float maxX = std::max(0.f, t->GetScrollWidth() - t->GetClientWidth());
-    const float maxY = std::max(0.f, t->GetScrollHeight() - t->GetClientHeight());
-    const float nx = std::clamp(m.scrollX - dx * s, 0.f, maxX), ny = std::clamp(m.scrollY - dy * s, 0.f, maxY);
-    const bool moved = std::abs(nx - m.scrollX) > 0.01f || std::abs(ny - m.scrollY) > 0.01f;
-    m.scrollX = nx; m.scrollY = ny;
-    t->SetScrollLeft(nx); t->SetScrollTop(ny);
-    return moved;
+    const int64_t wide = m.width > 0 ? m.width : platform::framebufferWidth(), high = m.height > 0 ? m.height : platform::framebufferHeight();
+    m.call(LayerDo_FRAME, wide | high << 32, reinterpret_cast<intptr_t>(static_cast<Rml::Element*>(m.keysDocument)), m.width > 0 ? m.density : platform::dpiScale());
+    m.reader.update(m.context);
 }
 
-// Fling: the box keeps gliding after the finger lifts and slows down; it stops at its edge.
-void UiLayer::stepTouchScroll() {
-    Impl& m = *impl_;
-    const double now = m.system.GetElapsedTime();
-    const float dt = m.frameClock < 0 ? 0.f : float(std::min(0.1, now - m.frameClock));
-    m.frameClock = now;
-    if (!m.touchScroll.flinging()) return;
-    Rml::Element* t = m.scrollTarget.get();
-    if (!t) { m.touchScroll.stop(); return; }
-    const TouchScroll::Vec d = m.touchScroll.step(dt);
-    const bool moved = moveTouchScroll(d.x, d.y);
-    if (!moved && dt > 0) m.touchScroll.stop(); // reached the edge
-}
-
-bool UiLayer::touchScrolling() const {
-    return impl_ && (impl_->touchScroll.panning() || impl_->touchScroll.flinging());
-}
+bool UiLayer::touchScrolling() const { return impl_ && impl_->call(LayerDo_IS_SCROLLING); }
 
 ScreenReader& UiLayer::screenReader() { return impl_->reader; }
 

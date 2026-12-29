@@ -1,0 +1,334 @@
+// What Studio keeps to undo a new link in a model or a material that others made: the bytes before and after. Of a large GLB file only the start up to the
+// end of its JSON is kept; the rest is known by its length and its digest and is never in memory as a whole.
+use digests
+use fs
+use game_data as data
+use resource_repair as repair
+use safe_files as safe
+use xml
+
+const _MOST_WHOLE: long = 0xffffffff // bytes of a GLB file
+const _PIECE: long = 1048576
+
+struct Edit {
+	path, before, after: str
+	tail_digest: str // empty: `before` and `after` are whole files
+	tail: long // bytes after them that stay as they are
+}
+
+fn whole(path, before, after: str) -> Edit = Edit { path: path, before: before, after: after, tail_digest: "", tail: 0 }
+
+fn is_gltf(path: str) -> bool = fs.ext(path)==".gltf"||fs.ext(path)==".glb"
+
+// A material of its own in the content of a project.
+fn is_material(path: str) -> bool {
+	if !starts_with(path, "content/")||!ends_with(path, ".material.json")||len(path)>512||contains(path, "\\")||contains(path, ":") { return false }
+	for part in split(path, "/") { if part==""||part=="."||part==".." { return false } }
+	return true
+}
+
+// Can a link in this file be changed?
+fn is_repaired(path: str) -> bool {
+	let end = fs.ext(path)
+	return is_material(path)||is_gltf(path)||end==".obj"||end==".mtl"||end==".dae"
+}
+
+fn is_streamed(e: Edit) -> bool = e.tail_digest!=""
+
+struct Model {
+	json: data.Node
+	tail: str // the chunks after the JSON
+	binary: bool
+}
+
+fn model(path, bytes: str) -> Model! {
+	if !is_gltf(path)||len(bytes)>repair.MOST { fail("Unsupported or oversized model repair document") }
+	let binary = repair.is_glb(bytes)
+	if binary&&fs.ext(path)!=".glb" { fail("Invalid GLB repair header") }
+	let end = binary ? repair.HEAD+repair.glb_json(bytes)? : len(bytes)
+	let json = data.parse(binary ? bytes[repair.HEAD..end] : bytes)?
+	if json.kind!=data.OBJECT { fail("Invalid model repair JSON") }
+	return Model { json: json, tail: bytes[end..len(bytes)], binary: binary }
+}
+
+fn model_bytes(m: Model) -> str! {
+	let text = data.indented(m.json, 2)+"\n"
+	if !m.binary { return text }
+	if let start = repair.prefix(text, len(m.tail)) {
+		if len(start)+len(m.tail)<=repair.MOST { return str(start)+m.tail }
+	}
+	fail("GLB repair history budget exceeded")
+}
+
+// The JSON of the start of a GLB file.
+fn start_json(start: str, tail: long) -> data.Node! {
+	if !repair.prefix_fits(start, tail) { fail("Invalid compact GLB prefix") }
+	let doc = data.parse(start[repair.HEAD..len(start)])?
+	if doc.kind!=data.OBJECT { fail("Invalid compact GLB JSON") }
+	return doc
+}
+
+fn start_bytes(doc: data.Node, tail: long) -> str! {
+	if let out = repair.prefix(data.indented(doc, 2)+"\n", tail) { return str(out) }
+	fail("GLB prefix exceeds format or history budget")
+}
+
+struct Start {
+	bytes, digest: str
+	tail: long
+}
+
+fn _word(s: str, at: int) -> long = long(s[at])|long(s[at+1])<<8|long(s[at+2])<<16|long(s[at+3])<<24
+
+fn _exact(path: str, at, count: long) -> str! {
+	let s = fs.read(path, at, count)?
+	if len(s)!=count { fail("Truncated GLB stream") }
+	return s
+}
+
+fn _chunks(path: str, from, size: long) -> bool! {
+	var at = from
+	var count = 0
+	while at<size {
+		count += 1
+		if count>repair.MOST_CHUNKS||size-at<8 { fail("Invalid GLB stream chunk table") }
+		let head = _exact(path, at, 8)?
+		let next = _word(head, 0)
+		at += 8
+		if _word(head, 4)==repair.JSON_CHUNK||next%4!=0||next>size-at { fail("Invalid or duplicate GLB stream chunk") }
+		at += next
+	}
+	return true
+}
+
+// The start of a GLB file and the digest of the rest, which goes to `take` in pieces.
+fn read_start(path: str, take: fn(str) -> bool) -> Start! {
+	if !safe.is_plain(path) { fail("Unsafe GLB stream source") }
+	let was = fs.info(path)?
+	if was.size<repair.HEAD||was.size>_MOST_WHOLE { fail("Invalid GLB stream length") }
+	let head = _exact(path, 0, repair.HEAD)?
+	let json = _word(head, 12)
+	if json>repair.MOST/2-repair.HEAD||json>was.size-repair.HEAD { fail("GLB JSON prefix exceeds history budget") }
+	let start = _exact(path, 0, repair.HEAD+json)?
+	let tail = was.size-len(start)
+	start_json(start, tail)?
+	_chunks(path, len(start), was.size)?
+	let state = digests.sha_start()
+	let kept: [u8] = array(64, 0)
+	var at = long(len(start))
+	while at<was.size {
+		let part = _exact(path, at, min(_PIECE, was.size-at))?
+		digests.sha_add(state, kept, at-len(start), data.bytes_of(part))
+		if !take(part) { fail("Cannot write the resource") }
+		at += len(part)
+	}
+	let now = fs.info(path)?
+	if now.size!=was.size||now.modified!=was.modified { fail("GLB changed while streaming") }
+	return Start { bytes: start, digest: str(digests.hex(digests.sha_end(state, kept, tail), false)), tail: tail }
+}
+
+fn is_glb_file(path: str) -> bool = (fs.read(path, 0, 4)??"")=="glTF"
+
+// Is the file at `path` what the edit has before it, or after it?
+fn is_same(path: str, e: Edit, after: bool) -> bool! {
+	let want = after ? e.after : e.before
+	if !is_streamed(e) {
+		if !safe.is_plain(path)||fs.info(path)?.size!=len(want) { return false }
+		return safe.read(path)?==want
+	}
+	let now = read_start(path, s => true)?
+	return now.bytes==want&&now.tail==e.tail&&now.digest==e.tail_digest
+}
+
+fn size_after(e: Edit) -> long = len(e.after)+e.tail
+
+// The whole file as it is to be, in pieces. A mistake may come after the first pieces: write into another file.
+fn stream(path: str, e: Edit, take: fn(str) -> bool) -> bool! {
+	if !is_streamed(e)&&!is_same(path, e, false)? { fail("Resource baseline changed") }
+	if !take(e.after) { fail("Cannot write the resource") }
+	if !is_streamed(e) { return true }
+	let now = read_start(path, take)?
+	if now.bytes!=e.before||now.digest!=e.tail_digest||now.tail!=e.tail { fail("GLB prefix or suffix changed") }
+	return true
+}
+
+fn _is_digest(s: str) -> bool {
+	if len(s)!=64 { return false }
+	for c in s { if !(c>='0'&&c<='9'||c>='a'&&c<='f') { return false } }
+	return true
+}
+
+fn check(e: Edit) -> bool! {
+	if !is_repaired(e.path)||len(e.before)+len(e.after)>repair.MOST { fail("Invalid resource edit budget or extension") }
+	if is_streamed(e) {
+		if fs.ext(e.path)!=".glb"||!_is_digest(e.tail_digest) { fail("Invalid compact GLB tail identity") }
+		start_json(e.before, e.tail)?
+		start_json(e.after, e.tail)?
+		return true
+	}
+	if e.tail!=0 { fail("Missing GLB tail digest") }
+	if fs.ext(e.path)==".dae" {
+		for s in [e.before, e.after] { if xml.read(xml.utf8(s))?.name!="COLLADA" { fail("Invalid DAE repair document") } }
+	}
+	if !is_gltf(e.path) { return true }
+	let before = model(e.path, e.before)?
+	let after = model(e.path, e.after)?
+	if before.binary!=after.binary||before.tail!=after.tail { fail("Model repair changed non-JSON chunks") }
+	return true
+}
+
+// An edit as the history keeps it. Bytes that may be no text are written as hex digits.
+fn record(e: Edit) -> data.Node! {
+	let row = data.new_object()
+	data.put(row, "path", data.text_of(e.path))
+	if is_streamed(e) {
+		data.put(row, "tailDigest", data.text_of(e.tail_digest))
+		data.put(row, "tailBytes", data.parse(str(e.tail))?)
+	}
+	let plain = is_gltf(e.path)&&!repair.is_glb(e.before)&&!repair.is_glb(e.after)
+	if !plain { data.put(row, "encoding", data.text_of("hex")) }
+	data.put(row, "before", data.text_of(plain ? e.before : repair.hex(e.before)?))
+	data.put(row, "after", data.text_of(plain ? e.after : repair.hex(e.after)?))
+	return row
+}
+
+fn from_record(row: data.Node, may_be_binary: bool) -> Edit! {
+	for name in ["path", "before", "after"] { if data.member(row, name).kind!=data.TEXT { fail("Invalid resource repair record") } }
+	let e = whole(data.text_in(row, "path", ""), data.text_in(row, "before", ""), data.text_in(row, "after", ""))
+	if data.has_name(row, "encoding") {
+		if !may_be_binary||data.text_in(row, "encoding", "")!="hex" { fail("Invalid resource snapshot encoding") }
+		e.before = repair.unhex(e.before)?
+		e.after = repair.unhex(e.after)?
+	} else if repair.is_glb(e.before)||repair.is_glb(e.after) { fail("Binary resource snapshot requires encoding") }
+	if len(e.before)+len(e.after)>repair.MOST { fail("Resource snapshot exceeds budget") }
+	if data.has_name(row, "tailDigest")||data.has_name(row, "tailBytes") {
+		let tail = data.member(row, "tailBytes")
+		if !may_be_binary||data.member(row, "tailDigest").kind!=data.TEXT||tail.kind!=data.NUMBER||!is_long(tail.text)||
+			str(long(tail.text))!=tail.text||long(tail.text)<0||long(tail.text)>_MOST_WHOLE { fail("Invalid compact GLB snapshot metadata") }
+		e.tail_digest = data.text_in(row, "tailDigest", "")
+		e.tail = long(tail.text)
+		if e.tail_digest=="" { fail("Missing compact GLB identity") }
+	}
+	check(e)?
+	return e
+}
+
+// A link in a text and its place, from and to in bytes of `editable`.
+struct Slot {
+	key, value: str
+	from, to: int
+}
+
+// The text that the places of slots count in: a DAE file may be UTF-16.
+fn editable(path, bytes: str) -> str! {
+	let order = fs.ext(path)==".dae" ? repair.utf16_order(bytes) : 0
+	if order==0 { return bytes }
+	let text = xml.utf8(bytes)
+	if repair.utf16(text, order)?!=bytes { fail("Non-roundtrippable UTF-16 DAE") }
+	return text
+}
+
+fn _gap(c: int) -> bool = c==' '||c=='\t'||c=='\r'||c=='\n'
+
+fn _pictures(s: str) -> [Slot]! {
+	let doc = xml.read(s)?
+	if doc.name!="COLLADA" { fail("Invalid DAE repair document") }
+	let out: [Slot] = []
+	var index = 0
+	for library in xml.all(doc, "library_images") {
+		for image in xml.all(library, "image") {
+			let key = $"/library_images/image/{index}/init_from"
+			index += 1
+			if let init = xml.child(image, "init_from") {
+				let leaf = xml.child(init, "ref")??init
+				var from = leaf.from
+				var to = leaf.to
+				// Comments, CDATA and instructions are not to be lost.
+				if len(leaf.children)>0||to<=from||contains(s[from..to], "<") { continue }
+				while from<to&&_gap(int(s[from])) { from += 1 }
+				while to>from&&_gap(int(s[to-1])) { to -= 1 }
+				if from<to { push(out, Slot { key: key, value: leaf.text, from: from, to: to }) }
+			}
+		}
+	}
+	return out
+}
+
+// The links of an OBJ, MTL or DAE file.
+fn slots(path, bytes: str) -> [Slot]! {
+	if fs.ext(path)==".dae" { return _pictures(editable(path, bytes)?)? }
+	return map(repair.wavefront(bytes, fs.ext(path)==".obj"), x => Slot { key: $"{x.line}/{bytes[x.key..x.key_end]}", value: bytes[x.from..x.to], from: x.from, to: x.to })
+}
+
+// `bytes` with a new text in the slots with these keys.
+fn patched(path, bytes: str, all: [Slot], now: {str: str}) -> str! {
+	let names = keys(now)
+	let out = repair.patched(editable(path, bytes)?, map(all, x => x.key), map(all, x => x.from), map(all, x => x.to), names, map(names, x => now[x]))?
+	let order = fs.ext(path)==".dae" ? repair.utf16_order(bytes) : 0
+	return order==0 ? out : repair.utf16(out, order)?
+}
+
+// Several steps of the history made as one: each file goes from the first `before` to the last `after`. Files have their real paths.
+struct Batch { files: {str: Edit} }
+
+fn batch() -> Batch = Batch { files: {} }
+
+fn add(b: Batch, edits: [Edit]) -> bool! {
+	for e in edits {
+		if has(b.files, e.path) {
+			let old = b.files[e.path]
+			if old.after!=e.before||old.tail_digest!=e.tail_digest||old.tail!=e.tail { fail("Inconsistent history file chain: "+e.path) }
+			old.after = e.after
+		} else { b.files[e.path] = Edit { path: e.path, before: e.before, after: e.after, tail_digest: e.tail_digest, tail: e.tail } }
+	}
+	return true
+}
+
+fn plan(b: Batch) -> [Edit]! {
+	let names = keys(b.files)
+	sort(names)
+	for p in names { if !is_same(p, b.files[p], false)? { fail("External file change: "+p) } }
+	return map(names, p => b.files[p])
+}
+
+fn _glb(json, tail: str) -> str = str(repair.prefix(json, len(tail))??[])+tail
+
+test "a large model keeps its tail" {
+	let dir = fs.temp_dir()?
+	let path = fs.join(dir, "a.glb")
+	let tail = chr(4)+"\0\0\0BIN\0abcd"
+	let bytes = _glb("{\"a\":1}", tail)
+	fs.write(path, bytes)?
+	let got: [str] = []
+	let s = read_start(path, x => len(got)==0&&push_ok(got, x))?
+	assert s.tail==len(tail)&&got[0]==tail&&s.bytes+tail==bytes&&is_glb_file(path)
+	let doc = start_json(s.bytes, s.tail)?
+	data.put(doc, "b", data.text_of("two"))
+	let e = Edit { path: path, before: s.bytes, after: start_bytes(doc, s.tail)?, tail_digest: s.digest, tail: s.tail }
+	assert check(e)?&&is_same(path, e, false)?&&!is_same(path, e, true)?
+	let again = from_record(record(e)?, true)?
+	assert again.after==e.after&&again.tail==e.tail&&(from_record(record(e)?, false)??whole("", "", "")).path==""
+	let parts: [str] = []
+	assert stream(path, e, x => push_ok(parts, x))?&&len(join(parts, ""))==size_after(e)
+	let b = batch()
+	add(b, [e, Edit { path: path, before: e.after, after: e.before, tail_digest: e.tail_digest, tail: e.tail }])?
+	assert plan(b)?[0].after==e.before&&!(add(b, [e, e])??false)
+	fs.remove(dir)?
+}
+
+fn push_ok(to: [str], s: str) -> bool {
+	push(to, s)
+	return true
+}
+
+test "pictures of a DAE file" {
+	let s = "<COLLADA><library_images><image/><image><init_from> a&amp;b.png </init_from></image><image><init_from><ref>c.png</ref></init_from></image></library_images></COLLADA>"
+	for order in 0..3 {
+		let bytes = order==0 ? s : repair.utf16(s, order)?
+		let all = slots("a.dae", bytes)?
+		assert len(all)==2&&all[0].key=="/library_images/image/1/init_from"&&trim(all[0].value)=="a&b.png"&&all[1].value=="c.png"
+		let now = editable("a.dae", patched("a.dae", bytes, all, {"/library_images/image/2/init_from": "d.png"})?)?
+		assert now==replace(s, "c.png", "d.png")
+	}
+	assert !is_repaired("a/.obj")&&is_repaired("a/b.obj")&&is_repaired("content/x.material.json")&&!is_repaired("content/../x.material.json")
+}

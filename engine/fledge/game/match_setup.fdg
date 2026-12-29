@@ -26,7 +26,9 @@ use game/map_setup
 use game/match_new
 use game/match_run
 use game/match_start as start
+use game/matter_setup
 use game/modes_setup
+use game/nature_setup
 use game/num
 use game/pairs
 use game/pools
@@ -36,11 +38,13 @@ use game/progression_setup
 use game/raid_queries
 use game/raid_setup
 use game/rule_book as book
+use game/rule_scripts
 use game/rules_match
 use game/rules_ready
 use game/saved_parts
 use game/sensor_setup
 use game/script
+use game/script_commands
 use game/shared_match
 use game/story_setup
 use game/town_setup
@@ -55,8 +59,9 @@ use rules_doc
 use rules_game
 use rules_raid
 
-// What a match is made of. `delay`: steps between a command and its step; `record`: commands are kept. `ways`: ways over planets by parts, 1 always, 0 never, -1 as the rules say (every machine of a match alike).
-struct Wish { rules, map_: str, seed: u64, rate: long, ways: int, host: Host?, delay: long, record: bool, role: match_run.Role }
+// What a match is made of. `delay`: steps between a command and its step; `record`: commands are kept. `script`: the rules of the game's own that are
+// Fledge (docs/fledge/rule-scripts.md). `ways`: ways over planets by parts, 1 always, 0 never, -1 as the rules say (every machine of a match alike).
+struct Wish { rules, map_: str, seed: u64, rate: long, ways: int, host: Host?, script: rule_scripts.Scripts?, delay: long, record: bool, role: match_run.Role }
 
 // Systems with a world of their own beside the grid: characters or blocks. `begin` adds them to the match.
 struct Host { characters: bool, begin: fn(start.Start, match_run.Run) -> ! }
@@ -226,10 +231,14 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
 	g.core.gameplay_run = true
 	match_new.resources(g)
 	var both = _both(rules_, map_)?
+	var whole = map_
 	if map_made.wanted(map_) {
 		if w.host!=none&&data.member(data.member(map_, "world"), "bodies").kind==data.LIST { fail("map world: planets cannot share a match with actor or voxel systems") }
 		let own = map_made.made(both, made.whole, w.seed, len(g.side_roster.by_slot)-1, text => _planet(rules_, text))?
-		if own.kind!=data.NOTHING { both = _both(rules_, own)? }
+		if own.kind!=data.NOTHING {
+			both = _both(rules_, own)?
+			whole = own
+		}
 	}
 	let names = book.names_of(made.whole)
 	let top = doc.At { row: 0 }
@@ -263,7 +272,15 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
 		if h.characters { _characters(s)? }
 	}
 	g.script_store = script.ScriptStore {}
+	var own = rule_scripts.scripts()
+	if let given = w.script { own = given }
+	let wrong: [str] = []
+	own.commands = script_commands.read(s.r, rules_doc.at(both, s.rules, "commands"), map(made.whole.resources, x => x.id), wrong)?
+	for text in wrong { rule_scripts.wrong(own, 0, text) }
+	g.core.script = script.of_rules(own)
 	let run = match_run.run_of(g, w.seed, w.delay, w.record, w.role)
+	matter_setup.heat_of(s, run, at => nature_setup.kelvins(g, at))?
+	matter_setup.ground_of(s, run)?
 	_systems(run, s, w.host)?
 	g.match_outcome = game_core.MatchOutcome { result: 0, tick: 0, blob: [] }
 	world.sys_creep(g)
@@ -272,7 +289,9 @@ fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node) -> Played! {
 	game.flush(g)
 	_ways(g, w.ways)
 	_kept(run, s)
+	if start.has_part(s, "physis") { nature_setup.setup(s, run, _book(data.write(whole))?)? }
 	match_run.finish_setup(run)
+	rule_scripts.begin(g, own)
 	return Played { run, g, s, placed }
 }
 
@@ -289,7 +308,7 @@ fn _seated(seed: u64, rate: long, map_: data.Node) -> game.Game {
 // A match for the makers of maps: on a planet that they ask about.
 fn _planet(rules_: data.Node, text: str) -> map_made.Begun! {
 	let map_ = _node(text, "map")?
-	let w = Wish { rules: "", map_: "", seed: 1, rate: 20, ways: -1, host: none, delay: 2, record: true, role: match_run.Role.Offline }
+	let w = Wish { rules: "", map_: "", seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline }
 	let m = _begin(_seated(w.seed, w.rate, map_), w, rules_, map_)?
 	let grid = pairs.the(m.g.state).grid
 	return map_made.Begun { grid, starts: map_made.starts(pairs.the(grid.surf), m.s.r.b, start.part(m.s, "players"))? }
@@ -303,7 +322,7 @@ fn begin(w: Wish) -> Played! {
 
 fn _small(map_: str) -> Wish = Wish {
 	rules: "{\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]},\"scout\":{\"health\":{\"max\":40},\"move\":{\"speed\":3,\"radius\":0.4}}}}"
-	map_, seed: 7, rate: 20, ways: -1, host: none, delay: 2, record: true, role: match_run.Role.Offline
+	map_, seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline
 }
 
 test "a small match begins, a wrong one says why" {
@@ -316,4 +335,25 @@ test "a small match begins, a wrong one says why" {
 	assert steps[0]=="gameplayClock"&&steps[len(steps)-1]=="outcome"&&!contains(steps, "traffic")
 	assert m.run.ready&&match_run.checksum(m.run)!=0
 	if let _ = begin(_small("{\"size\":[12,12],\"terrain\":["+rows+"],"+players+",\"rules\":{\"types\":{}}}")) { assert false } else why { assert starts_with(why, "map rules.types: this block cannot be overridden") }
+}
+
+// The checksum is that of the C++ this comes from (engine/game/GameCore.cpp), which took the same map.
+test "a match with matter that melts, soft ground and nature" {
+	let heat = "{\"volumes\":[{\"at\":[9.5,0,10],\"size\":[1,1,4],\"cell\":0.5,\"ambient\":38,\"speed\":60,\"walls\":true,\"matter\":[{\"is\":\"water\",\"at\":[0,0,0],\"size\":[1,1,4],\"temperature\":4}],\"climate\":true}],\"sources\":[{\"at\":[1.5,0.8,3.5],\"radius\":3,\"temperature\":634,\"wind\":1}]}"
+	let ground = "{\"fields\":[{\"at\":[1,0,5],\"size\":[6,7],\"is\":\"mud\",\"depth\":0.4}],\"loads\":{\"tank\":{\"kind\":\"tracks\",\"mass\":22948}}}"
+	let physis = "{\"grid\":{\"originX\":0,\"originZ\":0,\"width\":13,\"height\":11,\"cellSizeMeters\":2,\"seed\":62},\"climate\":{\"baseTemperature\":-8,\"baseHumidity\":0.67},\"enableStorms\":true,\"storms\":[{\"id\":\"s\",\"kind\":\"Hurricane\",\"center\":[5,0,5],\"eyeRadiusMeters\":2,\"outerRadiusMeters\":12}],\"snowpack\":{\"topology\":\"plane\",\"snowfallMmPerHour\":60000},\"trackedFields\":true}"
+	let map_ = "{\"size\":[24,16],\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"terrain\":{\"rows\":["+join(array(16, "\"........................\""), ",")+"]},\"entities\":[{\"type\":\"walker\",\"player\":1,\"x\":7,\"y\":3},{\"type\":\"rock\",\"player\":1,\"x\":5,\"y\":13},{\"type\":\"rock\",\"player\":2,\"x\":1,\"y\":8}],\"heat\":"+heat+",\"ground\":"+ground+",\"physis\":"+physis+"}"
+	let m = begin(Wish { rules: "{\"victory\":{\"mode\":\"score\",\"seconds\":1000000,\"keyLoses\":false},\"types\":{\"walker\":{\"hp\":60,\"speed\":3,\"radius\":0.3},\"tank\":{\"hp\":200,\"speed\":2,\"radius\":0.6},\"rock\":{\"hp\":50,\"speed\":0}}}", map_, seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline })?
+	assert unchecked(u64(match_run.checksum(m.run)))==433308118526272052
+	let g = m.g
+	assert g.heat!=none&&g.soft_ground!=none&&g.nature!=none
+	for _ in 0..40 {
+		for x in m.run.systems {
+			if starts_with(x.name, "heat.")||starts_with(x.name, "ground.")||x.name=="physis" {
+				let go = x.run
+				go(g)
+			}
+		}
+	}
+	assert pairs.the(g.nature).tick==40&&len(pairs.the(g.soft_ground).walkers.data)>0
 }

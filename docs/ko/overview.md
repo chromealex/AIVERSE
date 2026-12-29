@@ -291,7 +291,7 @@ Unreal의 `.uproject`나 `project.godot`처럼 더블 클릭으로 열 수 있�
   있으며 PC에서는 `--size 540x960`으로 확인할 수 있습니다.
 - 문서 안의 텍스트는 키 `@menu.play`로 씁니다. 번역은 문서를 불러올 때 `engine/assets/lang`(과 게임의 `lang/`)에서 가져오며, 메뉴에서
   언어를 바꾸면 문서가 다시 로드됩니다.
-- 화면 키보드(`engine/ui/UiKeyboard.*`): RmlUi로 만들어졌으며 터치 기기에서 입력 칸에 포커스하면 열립니다(PC에서는 `NEMI_OSK=1`).
+- 화면 키보드(`engine/fledge/ui_keyboard.fdg`): RmlUi로 만들어졌으며 터치 기기에서 입력 칸에 포커스하면 열립니다(PC에서는 `NEMI_OSK=1`).
   배열(en, ru, 기호, Shift, 두 번 탭하면 Caps, 언어 전환)은 `keyboard.json`, 외관은 `keyboard.rml` / `keyboard.rcss`에 있으며, 게임은
   자기 `ui/`에서 어느 것이든 바꿀 수 있습니다. 커서가 화면 아래쪽에 있으면 키보드는 위에 열립니다.
 - 멀티플레이(`lobby.rml`, `apps/client/Lobby.cpp`): 서버 주소와 이름, 서버 대기열을 통한 빠른 대전, 방 목록(참가 / 관전), 내 방(슬롯, 봇,

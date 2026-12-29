@@ -1,0 +1,481 @@
+// Speech through the mixer (docs/audio.md): the voices of audio.json, lines that are made, read from a recording or rendered by a neural voice, kept
+// for a while and played through a sound of the bank; characters who say one line after the other; where each line is, for lips and subtitles.
+// speech_desk.fdg says who speaks when and knows orders and lines by the numbers of the tables here. Presentation only.
+// GPU-TWIN: exempt — a few lines and characters.
+// SIMD: exempt — the same.
+use json
+use mixer_clip
+use sound_engine
+use speech
+use speech_desk
+use speech_line
+use speech_plan
+use speech_voice
+
+const RATE = 22050 // of lines that are made here
+const SHAPES = 6   // of the mouth
+const NOBODY: long = 0
+
+// A line, shared by all who say it.
+struct SpokenLine {
+	clip: mixer_clip.Clip
+	said: speech.Said
+	mouth: [speech_plan.SpeechMouth]
+	text: str
+}
+
+// What a voice says now, one period of the device behind.
+struct SpeechNow {
+	playing: bool
+	time: f32 // seconds
+	word: int // -1 between words
+	mouth: [f32] // the weight of each shape: silence, aa, ee, oh, fv, mbp
+	line: SpokenLine?
+}
+
+// What a character is to say.
+struct SpeakOrder {
+	speaker: u64 // 0: nobody, plays at once
+	voice: str   // of audio.json; another name: the usual one
+	text: str
+	label: str   // his name in subtitles
+	at: sound_engine.PlayParams
+	seed: long   // of a voice that differs for each character; 0: that of his number
+	priority: int // goes before lines with less
+	interrupt: bool // he stops, and forgets what he still had to say
+}
+
+// Who speaks now.
+struct Caption {
+	speaker: u64
+	voice: long
+	label: str
+	text: str
+	word: int // -1 between words
+	from: int // its bytes in the text
+	to: int
+	time: f32
+	seconds: f32
+}
+
+struct _Asked {
+	ticket: long
+	def: speech_line.SpokenVoice
+	voice: speech_voice.SpeechVoice
+	text: str
+}
+
+struct Speaker {
+	engine: sound_engine.SoundEngine
+	desk: speech_desk.Desk? // none only while it is made
+	read: fn(str) -> [u8]? // recorded lines
+	maker: speech_line.LineMaker?
+	voices: {str: speech_line.SpokenVoice}
+	sound: str
+	warnings: [str]
+	warned: {str: bool} // voices without a recording, or whose model failed: "r NAME", "n NAME"
+	recorded: int // lines that came from a recording
+	orders: [SpeakOrder?] // by number, from 1 on
+	lines: [SpokenLine?]
+	free_orders: [int]
+	free_lines: [int]
+	asked: [_Asked]
+	captions: [Caption]
+	fade: f32
+	x: f32
+	y: f32
+	z: f32
+}
+
+fn new_speaker(engine: sound_engine.SoundEngine, read: fn(str) -> [u8]?) -> Speaker {
+	let s = Speaker {
+		engine, desk: none, read, maker: none, voices: {}, sound: "speech", warnings: [], warned: {}, recorded: 0, orders: [], lines: [], free_orders: [], free_lines: [], asked: [],
+		captions: [], fade: 0.0, x: 0.0, y: 0.0, z: 0.0
+	}
+	s.desk = speech_desk.new_desk((what, x, y) => _ask(s, what, x, y), 64)
+	return s
+}
+
+fn usual_order(voice, text: str) -> SpeakOrder {
+	return SpeakOrder { speaker: 0, voice, text, label: "", at: sound_engine.usual_params(), seed: 0, priority: 0, interrupt: false }
+}
+
+fn _call(s: Speaker, op: speech_desk.DeskOp, x, y: long) -> long {
+	if let d = s.desk { return speech_desk.call(d, op, x, y) }
+	return 0
+}
+
+fn _fact(s: Speaker, i: int) -> int {
+	if let d = s.desk { return d.facts[i] }
+	return 0
+}
+
+fn cached(s: Speaker) -> int = _fact(s, speech_desk.CACHED)
+
+fn hits(s: Speaker) -> int = _fact(s, speech_desk.HITS)
+
+fn misses(s: Speaker) -> int = _fact(s, speech_desk.MISSES)
+
+// Lines that a neural voice still renders.
+fn rendering(s: Speaker) -> int = _fact(s, speech_desk.RENDERING)
+
+// ---- the tables
+
+fn _add_order(s: Speaker, o: SpeakOrder) -> int {
+	if len(s.free_orders)==0 {
+		push(s.orders, o)
+		return len(s.orders)
+	}
+	let n = pop(s.free_orders)
+	s.orders[n-1] = o
+	return n
+}
+
+fn _drop_order(s: Speaker, n: int) {
+	s.orders[n-1] = none
+	push(s.free_orders, n)
+}
+
+fn _order(s: Speaker, n: long) -> SpeakOrder = s.orders[n-1]??usual_order("", "")
+
+fn _add_line(s: Speaker, l: SpokenLine) -> int {
+	if len(s.free_lines)==0 {
+		push(s.lines, l)
+		return len(s.lines)
+	}
+	let n = pop(s.free_lines)
+	s.lines[n-1] = l
+	return n
+}
+
+// ---- the voices
+
+fn clear(s: Speaker) {
+	_call(s, CLEAR, 64, 0)
+	s.asked = []
+	s.voices = {}
+	s.sound = "speech"
+	s.warnings = []
+	s.warned = {}
+}
+
+// The part "speech" of audio.json, after the bank itself is loaded. A fault leaves the voices before it.
+fn load(s: Speaker, bank: json.Value) -> ! {
+	clear(s)
+	let b = speech_line.read(bank["speech"])
+	for n in b.notes { push(s.warnings, n) }
+	match bank["speech"] {
+		Null => return
+		_ => {}
+	}
+	s.sound = b.sound
+	_call(s, CLEAR, b.cache, 0)
+	if sound_engine.find(s.engine, s.sound)<0 { push(s.warnings, "speech: unknown sound '"+s.sound+"'") }
+	for v in b.voices {
+		if v.sound!=""&&sound_engine.find(s.engine, v.sound)<0 { push(s.warnings, "speech voice '"+v.name+"': unknown sound '"+v.sound+"'") }
+		s.voices[v.name] = v
+	}
+	if b.fault!="" { fail("audio: speech: "+b.fault) }
+}
+
+fn define(s: Speaker, v: speech_line.SpokenVoice) { s.voices[v.name] = v }
+
+fn voice(s: Speaker, name: str) -> speech_line.SpokenVoice? = has(s.voices, name) ? s.voices[name] : none
+
+fn voice_names(s: Speaker) -> [str] {
+	let out = keys(s.voices)
+	sort(out)
+	return out
+}
+
+fn uses_neural(s: Speaker) -> bool = any(keys(s.voices), k => s.voices[k].neural!="")
+
+fn _sound_of(s: Speaker, name: str) -> int {
+	let own = has(s.voices, name) ? s.voices[name].sound : ""
+	return sound_engine.find(s.engine, own!="" ? own : s.sound)
+}
+
+fn _def(s: Speaker, name: str) -> speech_line.SpokenVoice = has(s.voices, name) ? s.voices[name] : speech_line.new_voice("")
+
+fn _warn_neural(s: Speaker, d: speech_line.SpokenVoice, why: str) {
+	if has(s.warned, "n "+d.name) { return }
+	s.warned["n "+d.name] = true
+	push(s.warnings, "speech voice '"+d.name+"': neural voice "+d.neural+": "+why+" (formant synthesis instead)")
+}
+
+// ---- making a line
+
+fn _spoken(o: SpeakOrder, d: speech_line.SpokenVoice) -> speech_line.SpokenKey {
+	let seed = o.seed!=0 ? o.seed : long((o.speaker^o.speaker>>32)&0xFFFFFFFF)
+	return speech_line.spoken(d.voice, d.language, d.vary, seed, d.neural, d.speaker, d.style, o.text)
+}
+
+fn _line_of(m: speech.Spoken, text: str) -> SpokenLine {
+	return SpokenLine { clip: mixer_clip.new_clip(speech_voice.clip(m.samples), 1, m.rate), said: m.said, mouth: m.mouth, text }
+}
+
+fn _formant(v: speech_voice.SpeechVoice, language: int, text: str) -> SpokenLine = _line_of(speech.say(text, v, language, RATE), text)
+
+// Brings the plan of a line to the times of its recording: speech_line.align.
+fn align(said: speech.Said, mouth: [speech_plan.SpeechMouth], clip: mixer_clip.Clip) {
+	if mixer_clip.frames(clip)==0||clip.rate<=0 { return }
+	let times: [f32] = []
+	for p in said.phones {
+		push(times, p.start)
+		push(times, p.start+p.seconds)
+	}
+	for w in said.words {
+		push(times, w.start)
+		push(times, w.end)
+	}
+	for m in mouth { push(times, m.time) }
+	speech_line.align(clip.samples, clip.channels, clip.rate, said.phones, said.seconds, times)
+	var at = 0
+	for i in 0..len(said.phones) {
+		said.phones[i].start = times[at]
+		said.phones[i].seconds = times[at+1]-times[at]
+		at += 2
+	}
+	for i in 0..len(said.words) {
+		said.words[i].start = times[at]
+		said.words[i].end = times[at+1]
+		at += 2
+	}
+	for i in 0..len(mouth) {
+		mouth[i].time = times[at]
+		at++
+	}
+	said.seconds = mixer_clip.seconds(clip)
+}
+
+fn _recorded(s: Speaker, d: speech_line.SpokenVoice, v: speech_voice.SpeechVoice, text: str) -> SpokenLine? {
+	if d.baked=="" { return none }
+	let path = d.baked+"/"+speech_line.key(text)+".wav"
+	if let bytes = s.read(path) {
+		match s.engine.mix.door.decode(bytes, 0, 0) {
+			ok(clip) => {
+				let said = speech.plan(text, v.rate, d.language)
+				let mouth = speech.mouth(said)
+				align(said, mouth, clip)
+				s.recorded++
+				return SpokenLine { clip, said, mouth, text }
+			}
+			err(why) => push(s.warnings, "speech: "+path+": "+why)
+		}
+		return none
+	}
+	if !has(s.warned, "r "+d.name) {
+		s.warned["r "+d.name] = true
+		push(s.warnings, "speech voice '"+d.name+"': no baked line "+path+" (synthesized instead; run tools/speech/bake_lines.py)")
+	}
+	return none
+}
+
+fn _request(d: speech_line.SpokenVoice, v: speech_voice.SpeechVoice, text: str) -> speech_line.LineOrder {
+	return speech_line.LineOrder { model: d.neural, text, voice: v, language: d.language, speaker: d.speaker, style: d.style }
+}
+
+fn _make(s: Speaker, o: SpeakOrder) -> SpokenLine {
+	let d = _def(s, o.voice)
+	let v = _spoken(o, d).voice
+	if d.neural!="" {
+		if let m = s.maker {
+			if !has(s.warned, "n "+d.name) {
+				let made = m.render(_request(d, v, o.text))
+				if let l = made.line { return len(l.samples)>0 ? _line_of(l, o.text) : _formant(v, d.language, o.text) }
+				_warn_neural(s, d, made.fault)
+			}
+		} else { _warn_neural(s, d, "no neural backend in this build") }
+	}
+	if let l = _recorded(s, d, v, o.text) { return l }
+	return _formant(v, d.language, o.text)
+}
+
+// ---- what the desk asks
+
+fn _taken(s: Speaker, ticket: long) -> _Asked {
+	var at = 0
+	while s.asked[at].ticket!=ticket { at++ }
+	return remove(s.asked, at)
+}
+
+fn _done(s: Speaker, ticket: long) -> long {
+	if let m = s.maker {
+		let made = m.take(ticket)
+		if !made.done { return 0 }
+		let a = _taken(s, ticket)
+		if let l = made.line { if len(l.samples)>0 { return _add_line(s, _line_of(l, a.text)) } }
+		_warn_neural(s, a.def, made.fault!="" ? made.fault : "empty audio")
+		return _add_line(s, _formant(a.voice, a.def.language, a.text))
+	}
+	_taken(s, ticket)
+	return -1
+}
+
+fn _submit(s: Speaker, o: SpeakOrder) -> long {
+	let d = _def(s, o.voice)
+	let v = _spoken(o, d).voice
+	if let m = s.maker {
+		let ticket = m.submit(_request(d, v, o.text))
+		if ticket==0 { _warn_neural(s, d, "refused by the backend") } else { push(s.asked, _Asked { ticket, def: d, voice: v, text: o.text }) }
+		return ticket
+	}
+	return 0
+}
+
+fn _play(s: Speaker, o: SpeakOrder, l: SpokenLine) -> long {
+	let sound = _sound_of(s, o.voice)
+	if !sound_engine.mixing(s.engine)||len(l.clip.samples)==0||sound<0 { return NOBODY }
+	let p = sound_engine.same(o.at)
+	p.clip = l.clip
+	p.variant = -1
+	return sound_engine.play(s.engine, sound, p)
+}
+
+fn _ask(s: Speaker, what: speech_desk.DeskAsk, x, y: long) -> long {
+	match what {
+		KEY => {
+			let o = _order(s, x)
+			return _spoken(o, _def(s, o.voice)).key
+		}
+		RANK => return _order(s, x).priority
+		SLOW => {
+			let d = _def(s, _order(s, x).voice)
+			return d.neural!=""&&s.maker!=none&&!has(s.warned, "n "+d.name) ? 1 : 0
+		}
+		SUBMIT => return _submit(s, _order(s, x))
+		DONE => return _done(s, x)
+		MAKE => return _add_line(s, _make(s, _order(s, x)))
+		PLAY => { if let l = s.lines[y-1] { return _play(s, _order(s, x), l) } }
+		PLAYING => return sound_engine.state(s.engine, x).playing ? 1 : 0
+		STOP => sound_engine.stop(s.engine, x, y!=0 ? s.fade : 0.08)
+		MOVE_VOICE => sound_engine.move(s.engine, x, s.x, s.y, s.z)
+		MOVE_ORDER => {
+			if let o = s.orders[x-1] {
+				o.at.x = s.x
+				o.at.y = s.y
+				o.at.z = s.z
+			}
+		}
+		FREE_ORDER => _drop_order(s, int(x))
+		FREE_LINE => {
+			s.lines[x-1] = none
+			push(s.free_lines, int(x))
+		}
+		CAPTION => {
+			let o = _order(s, y)
+			push(s.captions, Caption { speaker: o.speaker, voice: x, label: o.label, text: "", word: -1, from: 0, to: 0, time: 0.0, seconds: 0.0 })
+		}
+	}
+	return 0
+}
+
+// ---- lines
+
+fn _seeded(voice, text: str, seed: long) -> SpeakOrder {
+	let o = usual_order(voice, text)
+	o.seed = seed
+	return o
+}
+
+// The line itself. A neural voice renders while the caller waits: for tools, not for a frame.
+fn line(s: Speaker, voice, text: str, seed: long) -> SpokenLine? {
+	let order = _add_order(s, _seeded(voice, text, seed))
+	let n = _call(s, LINE, order, 0)
+	_drop_order(s, order)
+	return s.lines[n-1]
+}
+
+// True: the line can play at once. Else a neural voice has begun to render it.
+fn prepare(s: Speaker, voice, text: str, seed: long) -> bool {
+	if text=="" { return true }
+	let order = _add_order(s, _seeded(voice, text, seed))
+	let now = _call(s, PREPARE, order, 0)!=0
+	_drop_order(s, order)
+	return now
+}
+
+// Gives the voice, or NOBODY: there is nothing to play it with, or it is still being rendered and plays once it is ready.
+fn say(s: Speaker, voice, text: str, at: sound_engine.PlayParams, seed: long) -> long {
+	if text==""||!sound_engine.mixing(s.engine)||_sound_of(s, voice)<0 { return NOBODY }
+	let o = _seeded(voice, text, seed)
+	o.at = sound_engine.same(at)
+	return _call(s, SAY, _add_order(s, o), 0)
+}
+
+// A line of a character: he says it now if he is silent, else after what he still has to say.
+fn speak(s: Speaker, o: SpeakOrder) -> long {
+	if o.text=="" { return NOBODY }
+	if o.speaker==0 { return say(s, o.voice, o.text, o.at, o.seed) }
+	let mine = SpeakOrder { speaker: o.speaker, voice: o.voice, text: o.text, label: o.label, at: sound_engine.same(o.at), seed: o.seed, priority: o.priority, interrupt: o.interrupt }
+	return _call(s, o.interrupt ? speech_desk.DeskOp.URGENT : speech_desk.DeskOp.SPEAK, _add_order(s, mine), long(o.speaker))
+}
+
+fn state(s: Speaker, voice: long) -> SpeechNow {
+	let out = SpeechNow { playing: false, time: 0.0, word: -1, mouth: array(SHAPES, 0.0), line: none }
+	out.mouth[0] = 1.0
+	let n = _call(s, SAID, voice, 0)
+	if n==0 { return out }
+	if let l = s.lines[n-1] {
+		out.line = l
+		let now = sound_engine.state(s.engine, voice)
+		out.playing = now.playing
+		if now.playing {
+			out.time = now.time
+			speech_plan.mouth_at(l.mouth, out.time, out.mouth)
+		}
+		for i in 0..len(l.said.words) {
+			if out.time>=l.said.words[i].start&&out.time<l.said.words[i].end {
+				out.word = i
+				break
+			}
+		}
+	}
+	return out
+}
+
+fn stop(s: Speaker, voice: long, fade: f32) { sound_engine.stop(s.engine, voice, fade) }
+
+// Once in a frame: forgets what is over and lets each character say his next line.
+fn update(s: Speaker) { _call(s, UPDATE, 0, 0) }
+
+// The voice of what he says now, NOBODY: he is silent.
+fn speaking(s: Speaker, speaker: u64) -> long = _call(s, VOICE, long(speaker), 0)
+
+// Lines that he still has to say; one that is being rendered counts.
+fn queued(s: Speaker, speaker: u64) -> int = int(_call(s, QUEUED, long(speaker), 0))
+
+fn move(s: Speaker, speaker: u64, x, y, z: f32) {
+	s.x = x
+	s.y = y
+	s.z = z
+	_call(s, MOVE, long(speaker), 0)
+}
+
+fn silence(s: Speaker, speaker: u64, fade: f32) {
+	s.fade = fade
+	_call(s, SILENCE, long(speaker), 0)
+}
+
+// The oldest first.
+fn captions(s: Speaker) -> [Caption] {
+	s.captions = []
+	_call(s, CAPTIONS, 0, 0)
+	let out: [Caption] = []
+	for c in s.captions {
+		let now = state(s, c.voice)
+		if !now.playing { continue }
+		if let l = now.line {
+			c.text = l.text
+			c.seconds = l.said.seconds
+			c.time = now.time
+			c.word = now.word
+			if c.word>=0 {
+				c.from = l.said.words[c.word].from
+				c.to = l.said.words[c.word].to
+			}
+			push(out, c)
+		}
+	}
+	return out
+}

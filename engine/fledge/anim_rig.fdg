@@ -1,0 +1,209 @@
+// Rigs that play: moves of bones, whole bodies that reach and stand, and walking, with what they keep from one moment to the next
+// (engine/render/AnimationRig.h, FullBodyIK.h, AnimationContacts.h, SurfaceLocomotion.h). rig_settings.fdg reads them.
+use anim_wishes as hopes
+use json
+use pose
+use pose_rig as moves
+use reach_body as whole
+use rig_settings as settings
+use skeleton as sk
+use surface_walk as walks
+use touch
+
+struct Rig {
+	skeleton: sk.Skeleton
+	units: [settings.MoveSettings]
+}
+
+// What a body keeps: where its feet stand.
+struct BodyNow {
+	active: bool
+	feet: [touch.Planted]
+	report: touch.TouchReport
+}
+
+struct WalkNow {
+	body: [walks.WalkNow] // one
+	legs: [walks.WalkStep]
+	report: walks.WalkReport
+}
+
+struct RigNow {
+	bodies: [BodyNow] // for each unit of the rig
+	walks: [WalkNow]
+	waiting: f32 // seconds that have not been walked yet
+}
+
+fn body_now() -> BodyNow = BodyNow { active: false, feet: [], report: touch.no_report() }
+
+fn walk_now() -> WalkNow = WalkNow { body: [walks.start()], legs: [], report: walks.start().report }
+
+fn rig_now() -> RigNow = RigNow { bodies: [], walks: [], waiting: 0.0 }
+
+fn copied(n: RigNow) -> RigNow = RigNow { bodies: map(n.bodies, b => BodyNow { active: b.active, feet: copy(b.feet), report: b.report }),
+	walks: map(n.walks, w => WalkNow { body: copy(w.body), legs: copy(w.legs), report: w.report }), waiting: n.waiting }
+
+fn _let_go(b: BodyNow) {
+	b.active = false
+	b.feet = []
+	b.report = touch.no_report()
+}
+
+fn _stop(w: WalkNow) {
+	w.body[0] = walks.start()
+	w.legs = []
+	w.report = walks.start().report
+}
+
+fn _host(s: sk.Skeleton, w: hopes.Wishes) -> settings.RigHost {
+	return settings.RigHost { node: name => sk.node(s, name), number: name => has(w.numbers, name), vector: name => has(w.vectors, name), bind: s.bind.rows,
+		parents: s.parents, order: s.order }
+}
+
+// `w` has the parameters that the settings may name.
+fn read(s: sk.Skeleton, units: json.Value, w: hopes.Wishes) -> Rig! {
+	return Rig { skeleton: s, units: settings.rig(units, _host(s, w))? }
+}
+
+// One body alone, from the settings of a unit without its kind.
+fn read_body(s: sk.Skeleton, j: json.Value, w: hopes.Wishes) -> settings.BodySettings! {
+	let own: {str: json.Value} = {}
+	match j {
+		Obj(m) => for k in keys(m) { own[k] = m[k] }
+		_ => {}
+	}
+	own["op"] = json.Value.Str("fullBodyIK")
+	let r = read(s, json.Value.Arr([json.Value.Obj(own)]), w)?
+	if let b = r.units[0].body { return b }
+	fail("fullBodyIK: no body")
+}
+
+fn read_walk(s: sk.Skeleton, j: json.Value, w: hopes.Wishes) -> settings.WalkSettings! {
+	return settings.walk(j, _host(s, w))?
+}
+
+fn _touch(t: settings.TouchSettings, plants: [f32], w: hopes.Wishes) -> touch.Touch {
+	let things = copy(t.things)
+	for i in 0..len(things) { things[i].place = hopes.vector(w, t.places[i], things[i].place) }
+	return touch.Touch { rules: t.rules, feet: t.feet, plants: plants, rods: t.rods, things: things, masses: t.masses, world: hopes.world_around(w) }
+}
+
+fn _nothing(w: hopes.Wishes) -> touch.Touch {
+	let up = vec3(0.0, 1.0, 0.0)
+	let still = touch.TouchRules { up: up, root_part: 0.0, hit_weight: 0.0, most: 0.0, least_up: 0.0, balance: 0.0, margin: 0.0, world: false }
+	return touch.Touch { rules: still, feet: [], plants: [], rods: [], things: [], masses: [], world: hopes.world_around(w) }
+}
+
+fn _fits(s: sk.Skeleton, p: pose.Pose) -> bool = len(p.rows)==len(s.parents)
+
+// Moves the pose towards what the body wishes. None: there is nothing to do it with.
+fn solve_body(s: sk.Skeleton, b: settings.BodySettings, w: hopes.Wishes, p: pose.Pose, strength: f32, now: BodyNow) -> whole.BodyReport? {
+	if !_fits(s, p)||!hopes.finite(strength)||strength<=0.0 {
+		_let_go(now)
+		return none
+	}
+	let wishes = copy(b.wishes)
+	for i in 0..len(wishes) {
+		let names = b.names[i]
+		wishes[i].weight = hopes.part(w, names.weight, wishes[i].weight)
+		wishes[i].aimed = hopes.aimed(w, names.target)
+		wishes[i].target = hopes.vector(w, names.target, wishes[i].target)
+		wishes[i].angles = hopes.vector(w, names.angles, vec3(0.0))
+	}
+	var t = _nothing(w)
+	if let touching = b.touch {
+		t = _touch(touching, map(touching.plants, name => hopes.number(w, name, 1.0)), w)
+		now.active = true
+		_feet(now, len(touching.feet))
+	}
+	let body = whole.Body { rules: b.rules, joints: b.joints, wishes: wishes, parents: s.parents, order: s.order, touches: b.touch!=none, touch: t }
+	let done = whole.solve(body, p.rows, array(len(s.parents), mat4(1.0)), now.feet, strength)
+	if b.touch!=none { now.report = done.touch }
+	return done
+}
+
+fn _feet(now: BodyNow, count: int) {
+	while len(now.feet)>count { let _ = pop(now.feet) }
+	while len(now.feet)<count { push(now.feet, touch.Planted { surface: 0, anchor: vec3(0.0), normal: vec3(0.0, 1.0, 0.0), planted: false }) }
+}
+
+// What a pose touches as it is.
+fn report(b: settings.BodySettings, w: hopes.Wishes, p: pose.Pose, world: [mat4], now: BodyNow) -> touch.TouchReport {
+	if !now.active { return touch.no_report() }
+	if let t = b.touch { return touch.report(_touch(t, [], w), p.rows, world, now.feet) }
+	return touch.no_report()
+}
+
+fn walk(s: sk.Skeleton, u: settings.WalkSettings, w: hopes.Wishes, p: pose.Pose, seconds: f32, now: WalkNow, weight: f32) {
+	if !_fits(s, p) {
+		_stop(now)
+		return
+	}
+	while len(now.legs)<len(u.legs) { push(now.legs, walks.step()) }
+	let legs = copy(u.legs)
+	for i in 0..len(legs) { legs[i].on = u.on[i]==""||hopes.usual(w, u.on[i], 1.0)>0.0 }
+	let none_there = vec3(0.0)
+	let wish = walks.WalkWish { velocity: hopes.vector(w, u.velocity, none_there), tilt: hopes.vector(w, u.tilt, none_there), holds: hopes.usual(w, u.holds, 1.0),
+		again: hopes.usual(w, u.again, 0.0), height: hopes.usual(w, u.height, 1.0), seconds: seconds, weight: weight }
+	let around = _nothing(w)
+	let ground = _touch(u.touch, [], w)
+	let feet = map(legs, l => whole.BodyWish { target: none_there, angles: none_there, bone: l.foot, weight: 1.0, turn_weight: 0.0, aimed: true })
+	let still = whole.BodyRules { root: 0, rounds: 0, near: 0.0, damping: 0.0, root_part: 0.0 }
+	var body = whole.Body { rules: still, joints: [], wishes: feet, parents: s.parents, order: s.order, touches: true, touch: around }
+	if let b = u.body {
+		body.rules = b.rules
+		body.joints = b.joints
+		if let t = b.touch {
+			body.touch = touch.Touch { rules: t.rules, feet: [], plants: [], rods: t.rods, things: ground.things, masses: [], world: ground.world }
+		}
+	}
+	let on = touch.Touch { rules: u.touch.rules, feet: [], plants: [], rods: [], things: ground.things, masses: [], world: ground.world }
+	let all = walks.Walk { rules: u.rules, legs: legs, touch: on, parents: s.parents, order: s.order, collides: u.body!=none, body: body }
+	walks.solve(all, wish, p.rows, array(len(s.parents), mat4(1.0)), now.body, now.legs)
+	now.report = now.body[0].report
+}
+
+// Does all units of a rig in their order. Those that are off forget what they kept.
+fn play(r: Rig, w: hopes.Wishes, p: pose.Pose, now: RigNow) {
+	let s = r.skeleton
+	if !_fits(s, p) { return }
+	while len(now.bodies)<len(r.units) { push(now.bodies, body_now()) }
+	while len(now.walks)<len(r.units) { push(now.walks, walk_now()) }
+	let seconds = now.waiting
+	now.waiting = 0.0
+	let world = array(len(s.parents), mat4(1.0))
+	let limb = pose.Limb { rows: p.rows, world: world, parents: s.parents, order: s.order }
+	var list: [moves.RigMove] = [] // those since the last body
+	for i in 0..len(r.units) {
+		let u = r.units[i]
+		let weight = hopes.part(w, u.weight, u.move.weight)
+		if weight<=0.0 {
+			_let_go(now.bodies[i])
+			_stop(now.walks[i])
+			continue
+		}
+		if u.body!=none||u.walk!=none {
+			if len(list)>0 { moves.move_all(list, limb) }
+			list = []
+			if let k = u.walk { walk(s, k, w, p, seconds, now.walks[i], weight) } else if let b = u.body { let _ = solve_body(s, b, w, p, weight, now.bodies[i]) }
+			continue
+		}
+		var m = u.move
+		m.weight = weight
+		m.target = hopes.vector(w, u.target, vec3(0.0))
+		m.pole = hopes.vector(w, u.pole, vec3(0.0, 0.0, 1.0))
+		m.place = hopes.vector(w, u.place, m.place)
+		m.angles = hopes.vector(w, u.angles, m.angles)
+		m.size = hopes.vector(w, u.size, m.size)
+		push(list, m)
+	}
+	if len(list)>0 { moves.move_all(list, limb) }
+}
+
+// Whether a rig stands on things: then hosts can ask how well.
+fn touches(r: Rig) -> bool = any(r.units, u => u.walk!=none||_body_touches(u.body))
+
+fn _body_touches(b: settings.BodySettings?) -> bool {
+	if let x = b { return x.touch!=none }
+	return false
+}

@@ -1,0 +1,155 @@
+// What rules ask of a raid, of levels with perks and of fights with bosses beyond one call: names into numbers, sums. All else is called where it is, in
+// raid.fdg, progression.fdg, encounters.fdg.
+use game/encounters
+use game/game
+use game/game_core
+use game/num
+use game/pairs
+use game/perks
+use game/pools
+use game/progression
+use game/raid
+use game/raid_data
+use game/raid_queries
+use game/rule_api as api
+use game/rule_scripts as rules
+use game/sides
+use game/summons
+use game/vec
+use game/xp_pickups
+use perks as engine_perks
+use summons as engine_summons
+
+fn _known(g: game.Game, what, id: str, at: int) -> int {
+	if at<0 { rules.mistake(g, "unknown "+what+" '"+id+"'") }
+	return at
+}
+
+// --- a raid
+
+fn _raid(g: game.Game) -> raid_data.RaidRules? {
+	if let r = raid_queries.raid_rules(g) { if r.enabled&&raid.raid_store(g)!=none { return r } }
+	rules.mistake(g, "the game has no raid (rules \"raid\")")
+	return none
+}
+
+fn item(g: game.Game, id: str) -> int = _known(g, "item", id, _at(game_core.rules(g).mech.items, x => x.id==id))
+fn raid_point(g: game.Game, id: str) -> int = _raid(g)==none ? -1 : _known(g, "extraction point", id, _at(pairs.the(_raid(g)).points, x => x.id==id))
+fn raid_objective(g: game.Game, id: str) -> int = _raid(g)==none ? -1 : _known(g, "objective", id, _at(pairs.the(_raid(g)).objectives, x => x.id==id))
+fn raid_loot(g: game.Game, id: str) -> int = _raid(g)==none ? -1 : _known(g, "loot table", id, _at(pairs.the(_raid(g)).loot, x => x.id==id))
+fn _at[T](list: [T], good: fn(T) -> bool) -> int {
+	for i in 0..len(list) { if good(list[i]) { return i } }
+	return -1
+}
+
+// The state of a raider; none for who is not one.
+fn raider(g: game.Game, player: int) -> raid.RaidPlayer? {
+	if _raid(g)==none { return none }
+	return sides.maybe(g, g.raid_player, player)
+}
+
+// What the raiders of a player have in their bags: item and how many, by the number of the item.
+fn carried(g: game.Game, player: int) -> [pairs.Pair[int, int]] {
+	let many: {int: int} = {}
+	for e in raid_queries.raiders_of(g, player) {
+		if let bag = pools.look(g.item_bag, e) { for x in bag.items { if x>=0 { many[int(x)] = get(many, int(x), 0)+1 } } }
+	}
+	return map(pairs.in_order_of_keys(many), k => pairs.Pair { a: k, b: many[k] })
+}
+
+// Seconds until the end; none if there is no end.
+fn raid_time_left(g: game.Game) -> num.Num? {
+	let s = raid.raid_store(g)
+	if s==none||pairs.the(s).end_tick==0 { return none }
+	return num.part(num.of(max(long(0), pairs.the(s).end_tick-g.tick)), g.tick_rate)
+}
+
+// Adds to an objective; whether it is done now. `raid_complete` adds all that it asks for.
+fn raid_progress(g: game.Game, player, objective, amount: int) -> bool {
+	if raider(g, player)==none||objective<0 { return false }
+	raid.raid_progress(g, player, objective, clamp(amount, -100000, 100000))
+	return raid.raid_objective_done(g, player, objective)
+}
+fn raid_complete(g: game.Game, player, objective: int) -> bool {
+	return raid_progress(g, player, objective, objective<0||_raid(g)==none ? 0 : pairs.the(_raid(g)).objectives[objective].count_)
+}
+
+fn raid_give(g: game.Game, player, item_, many: int, secured: bool) -> bool {
+	return raider(g, player)!=none&&item_>=0&&raid.raid_give(g, player, item_, clamp(many, 0, 1000), secured)
+}
+
+// --- levels and perks
+
+fn _growth(g: game.Game) -> progression.ProgressionStore? {
+	if progression.progression_config(g)!=none { if let s = progression.progression_store(g) { return s } }
+	rules.mistake(g, "the game has no progression (rules \"progression\")")
+	return none
+}
+fn _defs(g: game.Game) -> perks.PerkDefinitions = pairs.the(progression.progression_rules(g)).defs
+
+// A perk by its key; -1 for an unknown one.
+fn perk(g: game.Game, key: str) -> long {
+	if _growth(g)==none { return -1 }
+	let d = _defs(g)
+	for id in pairs.in_order_of_keys(d.perks) { if d.perks[id].key==key { return id } }
+	rules.mistake(g, "unknown perk '"+key+"'")
+	return -1
+}
+fn perk_key(g: game.Game, id: long) -> str {
+	let all = _defs(g).perks
+	return has(all, id)&&all[id].key!="" ? all[id].key : str(id)
+}
+fn has_perk(g: game.Game, player: int, id: long) -> bool {
+	let p = progression.progression_progress(g, player)
+	return p!=none&&any(pairs.the(p).mods, x => x.perk==id)
+}
+
+const EVERY_SLOT = -2
+
+// Takes perks away, how many; with `keep_first` those from the start stay.
+fn clear_perks(g: game.Game, player, slot: int, keep_first: bool) -> int {
+	let p = progression.progression_progress(g, player)
+	if p==none { return 0 }
+	let mods = pairs.the(p).mods
+	let stay = filter(mods, x => !engine_perks.cleared(x.initial, x.slot, slot, keep_first))
+	let gone = len(mods)-len(stay)
+	pairs.clear(mods)
+	for x in stay { push(mods, x) }
+	return gone
+}
+
+// Kills that count for the levels of a player.
+fn kills(g: game.Game, player: int) -> long = player<sides.sides_of(g, g.side_progression) ? sides.of(g, g.side_progression, player).kills : 0
+
+// The orbs of a player come to them from all over the map, in the next step.
+fn magnet(g: game.Game, player: int) { if player<sides.sides_of(g, g.side_progression) { sides.of(g, g.side_progression, player).magnet = 1 } }
+
+fn spawn_orb(g: game.Game, p: vec.V3, xp: long, owner: int) -> bool {
+	let s = _growth(g)
+	if s==none||xp<1||xp>1000000000000||owner<0||owner>255 { return false }
+	let q = pairs.the(s).orb_queue
+	if len(q)<xp_pickups.PICKUP_MAX_SPAWNS { push(q, xp_pickups.OrbSpawn { owner, value_: xp, position: api.at(p.x, p.z) }) }
+	return true
+}
+
+// How a summon circle looks to a player: `engine/fledge/summons.fdg` has the states, the second one is its progress in thousandths.
+fn circle(g: game.Game, player: int, point: int) -> pairs.Pair[int, int] {
+	let c = pairs.the(progression.progression_config(g))
+	let w: [long] = summons.words(perks.new_call_rows(), pairs.the(progression.progression_store(g)).summons)
+	let seen = engine_summons.view(summons.rules(c.summon), summons.point(c.points[point]), w, player, g.tick+1)
+	return pairs.Pair { a: int(seen%16), b: int(seen/16) }
+}
+
+// --- fights with bosses
+
+// The living ones, in the order of their entities.
+fn bosses(g: game.Game) -> [pools.Entity] {
+	if encounters.encounter_config(g)==none { return [] }
+	return filter(pools.by_packed(g.enc_boss_state), e => !pools.get(g.enc_boss_state, e).defeated)
+}
+
+fn attack(g: game.Game, id: str) -> int {
+	if let c = encounters.encounter_config(g) { return _known(g, "attack", id, _at(c.rules.attacks, x => x.id==id)) }
+	rules.mistake(g, "the game has no encounters (rules \"encounters\")")
+	return -1
+}

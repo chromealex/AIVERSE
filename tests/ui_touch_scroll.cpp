@@ -1,13 +1,11 @@
-// Touch scrolling of UI overflow boxes (engine/ui/UiTouchScroll.h, UiLayer): slop, tap vs pan, fling, edges.
+// Touch scrolling of UI overflow boxes of UiLayer: tap vs pan, fling, edges. The gesture alone: engine/fledge/ui_touch.fdg.
 #include "engine/ui/UiLayer.h"
-#include "engine/ui/UiTouchScroll.h"
 #include <RmlUi/Core.h>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <thread>
 
-using nemi::ui::TouchScroll;
 using nemi::ui::UiLayer;
 namespace platform = nemi::platform;
 
@@ -15,71 +13,6 @@ namespace {
 int failures = 0;
 void check(bool ok, const char* name) {
     if (!ok) { std::fprintf(stderr, "FAIL: touch scroll: %s\n", name); ++failures; }
-}
-
-// The gesture alone, on an explicit clock.
-void gestureTests() {
-    {   // below the slop it stays a tap
-        TouchScroll g;
-        g.begin(0);
-        auto d = g.move(3, 4, 0.01);
-        check(d.x == 0 && d.y == 0 && g.phase() == TouchScroll::Phase::Pending, "under slop: no motion, still pending");
-        check(!g.end(0.02) && g.phase() == TouchScroll::Phase::Idle, "tap release: no fling");
-    }
-    {   // crossing the slop hands over everything moved so far
-        TouchScroll g;
-        g.begin(0);
-        g.move(0, -5, 0.01);
-        auto d = g.move(0, -5, 0.02);
-        check(g.panning() && d.y == -10, "slop crossing returns the whole motion");
-        d = g.move(0, -2, 0.03);
-        check(d.y == -2, "pan follows the finger 1:1");
-    }
-    {   // a steady flick of 2000 px/s flings at about that speed and travels v / friction
-        TouchScroll g;
-        g.begin(0);
-        double t = 0;
-        for (int i = 0; i < 10; ++i) { t += 0.01; g.move(0, -20, t); }
-        check(g.end(t + 0.005) && g.flinging(), "flick release flings");
-        check(std::abs(g.velocity().y + 2000) < 1, "release velocity from the last 100 ms");
-        float total = 0;
-        for (int i = 0; i < 600 && g.flinging(); ++i) total += g.step(1.f / 60).y;
-        const float expected = -g.flingDistance(2000) + g.config().stopSpeed / g.config().friction;
-        check(!g.flinging() && std::abs(total - expected) < 2, "fling distance = v / friction, then it stops");
-    }
-    {   // frame rate does not change how far a fling goes
-        auto glide = [](float dt) {
-            TouchScroll g;
-            g.begin(0);
-            double t = 0;
-            for (int i = 0; i < 10; ++i) { t += 0.01; g.move(0, 15, t); }
-            g.end(t);
-            float total = 0;
-            for (int i = 0; i < 5000 && g.flinging(); ++i) total += g.step(dt).y;
-            return total;
-        };
-        check(std::abs(glide(1.f / 30) - glide(1.f / 120)) < 2, "fling distance independent of frame rate");
-    }
-    {   // a finger that stopped before lifting doesn't fling
-        TouchScroll g;
-        g.begin(0);
-        double t = 0;
-        for (int i = 0; i < 10; ++i) { t += 0.01; g.move(0, -20, t); }
-        check(!g.end(t + 0.2) && !g.flinging(), "rested finger: no fling");
-    }
-    {   // the slowest drags just stop; a wild flick is capped
-        TouchScroll g;
-        g.begin(0);
-        double t = 0;
-        for (int i = 0; i < 20; ++i) { t += 0.01; g.move(0, -0.6f, t); }
-        check(!g.end(t), "slow drag: no fling");
-        g.begin(1);
-        t = 1;
-        for (int i = 0; i < 10; ++i) { t += 0.001; g.move(0, -40, t); }
-        check(g.end(t) && std::abs(g.velocity().y) <= g.config().maxFlingSpeed + 0.5f, "fling speed capped");
-        check(g.begin(t + 0.01) && g.caughtFling(), "touch during a fast fling catches it");
-        check(!g.flinging(), "caught fling stops");
-    }
 }
 
 void touch(UiLayer& ui, platform::EventType type, float x, float y, int64_t id = 7) {
@@ -191,7 +124,6 @@ void layerTests(UiLayer& ui) {
 
 int testTouchScroll(UiLayer& ui) {
     failures = 0;
-    gestureTests();
     layerTests(ui);
     std::printf("touch scroll: %d failures\n", failures);
     return failures;

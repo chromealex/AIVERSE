@@ -31,6 +31,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | What is chosen for a frame: the quality of a slow device, the lens of close views, squares of the screen for MACRO, lamps and their cells, rooms with mirrors | `quality_steps.fdg`, `lens_focus.fdg`, `screen_tiles.fdg`, `lamp_cells.fdg`, `mirror_rooms.fdg` | the code in `QualityGovernor.cpp`, `MacroFocus.h`, `MacroScreenTiles.h`, `MacroAdaptiveReplay.h`, `MacroReplayFairness.h`, `MacroScreenResolve.h`, `LumaWeaveLights.h`, `LumaWeaveClusters.h`, `ReflectionProbes.h` |
 | Movements of a camera: behind a character, on a boom, on rails, around a planet, shaking, by mouse, for two eyes | `camera_ground.fdg`, `camera_boom.fdg`, `camera_rail.fdg`, `camera_planet.fdg`, `camera_lens.fdg`, `camera_rig.fdg` | the code in `Camera*.h` of `engine/render` and in `Camera.h`, `ThirdPersonCamera.h` of `engine/gameplay` |
 | Shadow maps in pages, for the sun and for lamps: which pages a picture reads, which are drawn again, the filter | `shadow_pages.fdg`, `shadow_wishes.fdg`, `sun_shadow.fdg`, `lamp_shadow.fdg` | the code in `SunShadow*.h`, `SunVirtualShadows.h`, `VirtualShadow*.h` |
+| Who owns pages of shadows: the atlas and its table, the space of the sun, casters of a frame, pages of the sun and of lamps | `shadow_owner.fdg`, `sun_space.fdg`, `shadow_draws.fdg`, `sun_pages.fdg`, `lamp_pages.fdg`, `page_rows.fdg` | the headers under "Ready, waits for its callers" |
+| What a picture asks for: pages for its receivers, joined views, numbers for shaders; shadows of the sun for scenes with their own shaders | `shadow_asks.fdg`, `shadow_sampling.fdg`, `scene_shadows.fdg` | the headers under "Ready, waits for its callers" |
 | Pages of shadows on the graphics card: the atlas, its table, the passes that draw pages | `shadow_atlas.fdg` | the code in `VirtualShadowDepthAtlas.h` |
 | The draw that asks which pages the picture needs | `shadow_seek.fdg` | the code in `SunShadowReceiverFeedback.h`, `VirtualShadowLocalFeedback.h` |
 | Pages of the sun for scenes with their own shaders: regions, copies, the atlas of what stays | `shadow_tiles.fdg` | the code in `SunVirtualShadows.h` |
@@ -787,6 +789,25 @@ fail and when the one who draws a page gives up. What a page is, which are wante
 **Slower, for the work on speed before 6.0.0** (Clang, Linux container): 256 pages drawn in a frame 841 / 760 microseconds, a frame of `SunVirtualShadows` that
 draws 36 pages 26 / 23.
 
+### Owners of the pages
+
+`shadow_owner.fdg` is the atlas with its table and the frames of both kinds of light, `sun_space.fdg` the space of the sun and who may read whose pages,
+`shadow_draws.fdg` how the things in a page are drawn (whole, or by leaves of STRATA), `sun_pages.fdg` the casters of a frame and the pages of the sun,
+`lamp_pages.fdg` the places of lamps and their pages, `page_rows.fdg` the upload of changed rows of a table. Nobody calls them yet.
+
+Compared with the C++ of 71045111d8 on 1200 random games, with devices that refuse now and then: 4404229 calls of the device, 18496 frames, 215293 pages drawn,
+16400 runs by leaves of the sun and 42098 of lamps, 5808 that failed, all with the same calls, numbers and seats. Not measured: speed.
+
+### What a picture asks for
+
+`shadow_asks.fdg` asks with the depth of a picture which pages of the sun and of lamps it needs, keeps the answer for some frames and joins what several views of
+one sun ask for. `shadow_sampling.fdg` fills the numbers with which shaders read the atlas. `scene_shadows.fdg` is the whole shadow of the sun for a scene with
+shaders of its own and a world without end: two views, one shown and one that is filled, pages of what stands still and what moves over them.
+
+Compared with the C++ of 71045111d8 on 420 random games of each of the three kinds, with devices that refuse now and then: 8040428 calls of the device, 452080 pages
+drawn for scenes, 418 changes of the view, 15718942 wishes for the sun and 2527434 for lamps, all the same. One difference by intent: the matrices of lamps that
+are not there are zero in the numbers for the shader, which does not read them; C++ had ones on their diagonal. Not measured: speed.
+
 ## Groups of triangles and boxes
 
 `mesh_clusters.fdg` divides a model with many triangles into groups and makes a coarser form of each; `Renderer3D` asks once per draw which of them to
@@ -1154,6 +1175,25 @@ Origins are whole centimetres of 32 bits, before of 64.
 
 The code is in Fledge and gives what the C++ gives; the C++ stays until nobody includes it.
 
+- `engine/render/Animation.cpp`: `skeleton.fdg`, `anim_play.fdg`
+- `engine/render/Animation.h`: `skeleton.fdg`, `anim_play.fdg`
+- `engine/render/AnimationContacts.cpp`: `anim_rig.fdg`
+- `engine/render/AnimationContacts.h`: `anim_rig.fdg`
+- `engine/render/AnimationController.cpp`: `anim_control.fdg`
+- `engine/render/AnimationController.h`: `anim_control.fdg`
+- `engine/render/AnimationGraph.cpp`: `anim_graph.fdg`, `anim_trial.fdg`
+- `engine/render/AnimationGraph.h`: `anim_graph.fdg`, `anim_trial.fdg`
+- `engine/render/AnimationMotion.cpp`: `anim_search.fdg`
+- `engine/render/AnimationMotion.h`: `anim_search.fdg`
+- `engine/render/AnimationRig.cpp`: `anim_rig.fdg`
+- `engine/render/AnimationRig.h`: `anim_rig.fdg`
+- `engine/render/FullBodyIK.cpp`: `anim_rig.fdg`
+- `engine/render/FullBodyIK.h`: `anim_rig.fdg`
+- `engine/render/ModelClips.cpp`: `clip_sidecar.fdg`, `skeleton.fdg`
+- `engine/render/ModelClips.h`: `clip_sidecar.fdg`, `skeleton.fdg`
+- `engine/render/SurfaceLocomotion.cpp`: `anim_rig.fdg`
+- `engine/render/SurfaceLocomotion.h`: `anim_rig.fdg`
+- `engine/render/graph/GraphExecutionProfile.h`: `anim_graph.fdg`
 - `engine/render/DynamicGiHost.h`: `gi_host.fdg`
 - `engine/render/GiAttention.h`: `gi_queue.fdg`
 - `engine/render/GiChunkedGeometry.h`: `gi_world.fdg`
@@ -1318,5 +1358,26 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/ModelCpuPosePrimitive.h`: `cast_draw.fdg`
 - `engine/render/RenderLightingRuntime.h`: `lighting_host.fdg`
 - `engine/render/RenderLightingSettings.h`: `lighting_settings.fdg`
+- `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`
+- `engine/render/VirtualShadowDepthAtlas.h`: `shadow_owner.fdg`
+- `engine/render/VirtualShadowPageCache.h`: `shadow_owner.fdg`
+- `engine/render/SunShadowDepthAtlas.h`: `shadow_owner.fdg`
+- `engine/render/SunShadowClipmap.h`: `shadow_owner.fdg`
+- `engine/render/SunShadowProjection.h`: `sun_space.fdg`
+- `engine/render/SunShadowAudience.h`: `sun_space.fdg`
+- `engine/render/SunShadowCasterPages.h`: `sun_pages.fdg`
+- `engine/render/SunShadowStrataLeaves.h`: `shadow_draws.fdg`
+- `engine/render/VirtualShadowLocalPages.h`: `lamp_pages.fdg`
+- `engine/render/VirtualShadowLocalProjection.h`: `lamp_shadow.fdg`
+- `engine/render/VirtualShadowLocalRaster.h`: `lamp_pages.fdg`
+- `engine/render/VirtualShadowLocalCasterPages.h`: `lamp_pages.fdg`
+- `engine/render/VirtualShadowLightRegistry.h`: `lamp_pages.fdg`
+- `engine/render/ShadowPageCards.h`: `shadow_seek.fdg`
+- `engine/render/SunShadowReceiverFeedback.h`: `shadow_asks.fdg`
+- `engine/render/SunShadowSampling.h`: `shadow_sampling.fdg`
+- `engine/render/SunVirtualShadows.h`: `scene_shadows.fdg`
+- `engine/render/VirtualShadowLegacyGroundDemand.h`: `lamp_shadow.fdg`
+- `engine/render/VirtualShadowLocalFeedback.h`: `shadow_asks.fdg`
+- `engine/render/VirtualShadowLocalSampling.h`: `shadow_sampling.fdg`
 - `engine/render/VirtualShadowHostSettings.h`: `luma_host.fdg`
 - `engine/render/graph/TextureGraph.cpp`: `texture_run.fdg`

@@ -687,7 +687,7 @@ visibility, coordinates and project before using the same placement method as a 
 `UiLayer` scrolls every `overflow: auto | scroll` box with a finger, as native lists do on iOS and Android. The
 primary touch that lands on the UI is forwarded to a private InputFlow owned by the layer (context
 `UI.TouchScroll`: `UiScrollContact` = Touch code 0, `UiScrollPan` = Touch codes 1/2 as Axis2D, mapping IDs 1-3,
-non-consuming). The gesture (`engine/ui/UiTouchScroll.h`, `nemi::ui::TouchScroll`) reads only those action
+non-consuming). The gesture (`engine/fledge/ui_touch.fdg`) reads only those action
 values:
 
 - A finger that moves less than 8 dp is a tap: the press goes to the widget under it as before.
