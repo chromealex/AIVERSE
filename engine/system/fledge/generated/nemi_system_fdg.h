@@ -109,6 +109,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_bool) == FL_ALIGNOF(int64_t));
 typedef struct { float *ptr; int64_t len; } fl_arr_f32;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f32) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void
+#define FL_TYPE_fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void
+typedef struct { void (*fn)(void *ctx, void *, void *, void *, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int64_t); void *ctx; } fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void) == FL_ALIGNOF(void *));
+#endif
 
 /* the library: nemi_system_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_SYSTEM_FDG_ABI_VERSION 1u
@@ -189,7 +194,7 @@ int32_t nemi_system_fdg_pads_find(fl_arr_long row, int64_t now, fl_fn_int_str__v
 bool nemi_system_fdg_pads_read(fl_arr_long row, int32_t pad, fl_arr_bool buttons, fl_arr_f32 axes);
 bool nemi_system_fdg_pads_motors(fl_arr_long row, int32_t pad, bool connected);
 int32_t nemi_system_fdg_pads_shake(fl_arr_long row, int32_t pad, float low, float high);
-bool nemi_system_fdg_xinput_read(fl_arr_long row, int32_t pad, int64_t now, fl_arr_bool buttons, fl_arr_f32 axes);
+int32_t nemi_system_fdg_xinput_poll(fl_arr_long row, int32_t known, int64_t now, fl_arr_bool buttons, fl_arr_f32 axes);
 bool nemi_system_fdg_xinput_motors(fl_arr_long row);
 int32_t nemi_system_fdg_xinput_shake(fl_arr_long row, int32_t pad, float low, float high);
 int32_t nemi_system_fdg_memory(bool windows, fl_arr_long a1);
@@ -200,6 +205,22 @@ int32_t nemi_system_fdg_android_heat(fl_arr_long row);
 bool nemi_system_fdg_speech_there(fl_str path);
 bool nemi_system_fdg_speech_say(fl_arr_long running, fl_str text, fl_str language, bool interrupt);
 int32_t nemi_system_fdg_speech_stop(fl_arr_long running);
+bool nemi_system_fdg_sapi_there(fl_arr_long voice);
+bool nemi_system_fdg_sapi_say(fl_arr_long voice, fl_str text, bool interrupt);
+int32_t nemi_system_fdg_sapi_stop(fl_arr_long voice);
+bool nemi_system_fdg_windows_reader(void);
+int32_t nemi_system_fdg_media_close(fl_arr_long row);
+int32_t nemi_system_fdg_media_reset(fl_arr_long row);
+bool nemi_system_fdg_media_open_pictures(fl_arr_long row, bool hevc, int32_t width, int32_t height, void *first, int32_t first_size, void *second, int32_t second_size);
+bool nemi_system_fdg_media_open_sound(fl_arr_long row, int32_t rate, int32_t channels, void *config, int32_t size);
+bool nemi_system_fdg_media_put(fl_arr_long row, void *data, int32_t size, int64_t time, fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void take);
+int32_t nemi_system_fdg_media_finish(fl_arr_long row, fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void take);
+bool nemi_system_fdg_media_start_pictures(fl_arr_long row, int32_t width, int32_t height, int32_t frames, int32_t per, int32_t kilobits, int32_t keys);
+int32_t nemi_system_fdg_media_start_sound(fl_arr_long row, int32_t rate, int32_t channels);
+bool nemi_system_fdg_media_put_picture(fl_arr_long row, void *light, void *color, int32_t stride, int32_t color_stride, int32_t width, int32_t height, int64_t time, fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void take);
+int32_t nemi_system_fdg_media_put_sound(fl_arr_long row, void *data, int32_t count, int64_t time, bool end, fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void take);
+bool nemi_system_fdg_media_results(fl_arr_long row, fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void take);
+bool nemi_system_fdg_media_end(fl_arr_long row, bool asked, fl_fn_ptr_ptr_ptr_int_int_int_int_int_int_long__void take);
 
 #ifdef __cplusplus
 }

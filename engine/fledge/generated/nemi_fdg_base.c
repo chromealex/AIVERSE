@@ -4,6 +4,12 @@
 #ifndef __SIZEOF_INT128__
 #define __int128 _BitInt(128)
 #endif
+// Android has no ucontext functions. Only coroutines on 32 bits call them, and code of the engine starts none.
+#if defined(__ANDROID__) && !defined(__LP64__)
+#define getcontext(c) abort()
+#define makecontext(...) abort()
+#define swapcontext(a, b) abort()
+#endif
 typedef struct S_bevel_Style S_bevel_Style;
 typedef struct S_bevel__Wedge S_bevel__Wedge;
 typedef struct S_bevel__Bevel S_bevel__Bevel;

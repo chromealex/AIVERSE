@@ -32,13 +32,14 @@ LIBRARIES = {
     "nemi_cpu_fdg": ROOT / "engine/gfx/cpu/fledge",
     "nemi_d3d_fdg": ROOT / "engine/gfx/d3d/fledge",
     "nemi_system_fdg": ROOT / "engine/system/fledge",
+    "nemi_codecs_fdg": ROOT / "engine/video/windows/fledge",
     "nemi_menus_fdg": ROOT / "engine/ui/fledge",
     "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
     "nemi_anatomy_fdg": ROOT / "demos/anatomy-fps-spas/fledge",
 }
 # Vulkan of Fledge's std has handles that are pointers, which are too small on 32 bits; WebAssembly and phones cannot run programs.
-# Direct3D is only in programs for 64-bit Windows.
-ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_build_fdg"}
+# Direct3D and the codecs of Windows are only in programs for 64-bit Windows.
+ONLY_64_BITS = {"nemi_gfx_fdg", "nemi_d3d_fdg", "nemi_codecs_fdg", "nemi_build_fdg"}
 # Libraries that are compiled in units (units.py): one file of the engine's code took one core five minutes.
 IN_UNITS = {"nemi_fdg"}
 # C that a library calls, and how its names start: a part of the file of the library, so whoever compiles that one file has it too, and
@@ -162,6 +163,12 @@ def portable(wide, narrow, made_by):
         "// 32-bit ARM and x86, where only Clang has integers of this size.",
         "#ifndef __SIZEOF_INT128__",
         "#define __int128 _BitInt(128)",
+        "#endif",
+        "// Android has no ucontext functions. Only coroutines on 32 bits call them, and code of the engine starts none.",
+        "#if defined(__ANDROID__) && !defined(__LP64__)",
+        "#define getcontext(c) abort()",
+        "#define makecontext(...) abort()",
+        "#define swapcontext(a, b) abort()",
         "#endif",
     ]
     for kind, a, b, c, d in differences(wide, narrow):
