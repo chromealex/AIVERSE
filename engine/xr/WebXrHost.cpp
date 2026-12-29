@@ -1,12 +1,15 @@
 // Nemi XR · WebXR session host, Emscripten implementation (roadmap xr-ar, stage X9b). See WebXrHost.h.
-// The JS side (engine/platform/web/webxr.js, linked with --pre-js) owns the XRSession and packs frames; this file
-// only copies them into the heap, decodes them and runs the platform frame. No action logic here: InputFlow
+// engine/platform/web/fledge/web/xr.fdg owns the XRSession and packs frames into the rows given here; this file
+// decodes them and runs the platform frame. No action logic here: InputFlow
 // resolves bindings from the XrInput this host feeds.
 #if defined(__EMSCRIPTEN__) && defined(NEMI_WEB_XR)
 #include "WebXrHost.h"
 
 #include "engine/gfx/gl/GlExternalBlit.h"
 #include "engine/platform/input/XrInput.h"
+
+#include "engine/platform/web/fledge/Web.h"
+#include "engine/platform/web/fledge/generated/nemi_web_fdg.h"
 
 #include <emscripten.h>
 #include <emscripten/html5.h>
@@ -15,55 +18,59 @@ namespace nemi::platform::detail { void runWebFrame(); }
 
 namespace {
 struct HostState {
-    bool initialized = false, available = false, supportedVr = false, supportedAr = false;
+    bool initialized = false, supportedVr = false, supportedAr = false;
     bool active = false, inFrame = false;
     nemi::platform::webxr::Mode mode = nemi::platform::webxr::Mode::Vr;
     nemi::lib::gameplay::enhanced::XrInput* input = nullptr;
     nemi::xr::ArBackend* ar = nullptr;
     std::vector<nemi::xr::WebXrView> views;
     nemi::xr::WebXrDecoded decoded;
+    std::vector<float> frameRow, viewRow;
     unsigned framebuffer = 0;
+    void* page = nullptr;   // the browser's side; null without WebXR
 };
 HostState& host() { static HostState s; return s; }
-} // namespace
 
-EM_JS(int, nemi_webxr_install, (), {
-    if (typeof nemiWebXr === 'undefined' || typeof navigator === 'undefined' || !navigator.xr) return 0;
-    var gl = GL.currentContext ? GL.currentContext.GLctx : null;
-    if (!gl) return 0;
-    var heap = { fp: 0, fcap: 0, vp: 0, vcap: 0 };
-    function copy(src, n, which) {
-        var cap = which === 'f' ? heap.fcap : heap.vcap;
-        if (cap < n) {
-            if (which === 'f') { if (heap.fp) _free(heap.fp); heap.fcap = n * 2; heap.fp = _malloc(heap.fcap * 4); }
-            else { if (heap.vp) _free(heap.vp); heap.vcap = n * 2; heap.vp = _malloc(heap.vcap * 4); }
-        }
-        var ptr = which === 'f' ? heap.fp : heap.vp;
-        HEAPF32.set(src.subarray(0, n), ptr >> 2);
-        return ptr;
-    }
-    Module.nemiXrHost = nemiWebXr.createHost(gl, {
-        frame: function (f, fn, v, vn, fb) {
-            var id = 0;
-            if (fb) {
-                if (!fb.name) { fb.name = GL.getNewId(GL.framebuffers); GL.framebuffers[fb.name] = fb; }
-                id = fb.name;
-            }
-            _nemi_webxr_frame(copy(f, fn, 'f'), fn, copy(v, Math.max(vn, 1), 'v'), vn, id);
-        },
-        started: function (mode) { _nemi_webxr_started(mode === 'immersive-ar' ? 1 : 0); },
-        ended: function () { _nemi_webxr_ended(); }
-    });
-    Module.nemiXrHost.query().then(function (s) {
-        _nemi_webxr_supported(s['immersive-vr'] ? 1 : 0, s['immersive-ar'] ? 1 : 0);
-    });
-    return 1;
-});
-EM_JS(void, nemi_webxr_request, (int ar), {
-    if (!Module.nemiXrHost) return;
-    Module.nemiXrHost.start(ar ? 'immersive-ar' : 'immersive-vr').catch(function (e) { console.warn('Nemi WebXR: ' + e); });
-});
-EM_JS(void, nemi_webxr_stop, (), { if (Module.nemiXrHost) Module.nemiXrHost.end(); });
+void supportedIs(void*, bool headset, bool ar) {
+    host().supportedVr = headset;
+    host().supportedAr = ar;
+}
+void started(void*, bool ar) {
+    auto& h = host();
+    h.active = true;
+    h.mode = ar ? nemi::platform::webxr::Mode::Ar : nemi::platform::webxr::Mode::Vr;
+    emscripten_pause_main_loop();  // the XR session's frame loop drives frames now
+}
+void ended(void*) {
+    auto& h = host();
+    h.active = false;
+    h.views.clear();
+    h.decoded = {};
+    if (h.input) h.input->focusLost();
+    emscripten_resume_main_loop();
+}
+void* room(void*, int32_t numbers, bool views) {
+    auto& row = views ? host().viewRow : host().frameRow;
+    if (row.size() < size_t(numbers)) row.resize(size_t(numbers) * 2);
+    return row.data();
+}
+void frame(void*, int32_t length, int32_t viewLength, int32_t framebuffer) {
+    auto& h = host();
+    if (!h.active || length <= 0) return;
+    nemi::lib::gameplay::enhanced::XrFrame xrFrame;
+    nemi::xr::ArFrame arFrame;
+    nemi::xr::WebXrDecoded decoded;
+    if (!nemi::xr::decodeWebXrFrame({h.frameRow.data(), size_t(length)}, xrFrame, &arFrame, &decoded)) return;
+    if (h.input) h.input->submit(xrFrame);
+    if (h.ar && decoded.hasAr) h.ar->pending = std::move(arFrame);
+    h.views = nemi::xr::decodeWebXrViews({h.viewRow.data(), size_t(viewLength)});
+    h.decoded = std::move(decoded);
+    h.framebuffer = unsigned(framebuffer);
+    h.inFrame = true;
+    nemi::platform::detail::runWebFrame();
+    h.inFrame = false;
+}
+} // namespace
 
 namespace nemi::platform::webxr {
 namespace {
@@ -71,18 +78,20 @@ void ensureInstalled() {
     auto& h = host();
     if (h.initialized) return;
     h.initialized = true;
-    h.available = nemi_webxr_install() != 0;
+    nemi::web::hearErrors();
+    h.page = nemi_web_fdg_xr_open({supportedIs, nullptr}, {started, nullptr}, {ended, nullptr}, {room, nullptr}, {frame, nullptr});
+    nemi_web_fdg_keep();
 }
 } // namespace
 
-bool available() { ensureInstalled(); return host().available; }
+bool available() { ensureInstalled(); return host().page != nullptr; }
 bool supported(Mode m) { ensureInstalled(); return m == Mode::Ar ? host().supportedAr : host().supportedVr; }
 bool start(Mode m) {
     if (!supported(m) || host().active) return false;
-    nemi_webxr_request(m == Mode::Ar ? 1 : 0);
+    nemi_web_fdg_xr_start(host().page, m == Mode::Ar);
     return true;
 }
-void end() { if (host().active) nemi_webxr_stop(); }
+void end() { if (host().active) nemi_web_fdg_xr_stop(host().page); }
 bool active() { return host().active; }
 Mode mode() { return host().mode; }
 void attachInput(lib::gameplay::enhanced::XrInput* input) { host().input = input; }
@@ -102,40 +111,4 @@ bool present(gfx::Device& device, std::span<const gfx::TextureHandle> targets) {
 }
 } // namespace nemi::platform::webxr
 
-extern "C" {
-EMSCRIPTEN_KEEPALIVE void nemi_webxr_supported(int vr, int ar) {
-    host().supportedVr = vr != 0;
-    host().supportedAr = ar != 0;
-}
-EMSCRIPTEN_KEEPALIVE void nemi_webxr_started(int ar) {
-    auto& h = host();
-    h.active = true;
-    h.mode = ar ? nemi::platform::webxr::Mode::Ar : nemi::platform::webxr::Mode::Vr;
-    emscripten_pause_main_loop();  // the XR session's frame loop drives frames now
-}
-EMSCRIPTEN_KEEPALIVE void nemi_webxr_ended() {
-    auto& h = host();
-    h.active = false;
-    h.views.clear();
-    h.decoded = {};
-    if (h.input) h.input->focusLost();
-    emscripten_resume_main_loop();
-}
-EMSCRIPTEN_KEEPALIVE void nemi_webxr_frame(const float* frame, int frameLength, const float* views, int viewLength, unsigned framebuffer) {
-    auto& h = host();
-    if (!h.active || frameLength <= 0) return;
-    nemi::lib::gameplay::enhanced::XrFrame xrFrame;
-    nemi::xr::ArFrame arFrame;
-    nemi::xr::WebXrDecoded decoded;
-    if (!nemi::xr::decodeWebXrFrame(std::span<const float>(frame, std::size_t(frameLength)), xrFrame, &arFrame, &decoded)) return;
-    if (h.input) h.input->submit(xrFrame);
-    if (h.ar && decoded.hasAr) h.ar->pending = std::move(arFrame);
-    h.views = nemi::xr::decodeWebXrViews(std::span<const float>(views, std::size_t(viewLength > 0 ? viewLength : 0)));
-    h.decoded = std::move(decoded);
-    h.framebuffer = framebuffer;
-    h.inFrame = true;
-    nemi::platform::detail::runWebFrame();
-    h.inFrame = false;
-}
-}
 #endif

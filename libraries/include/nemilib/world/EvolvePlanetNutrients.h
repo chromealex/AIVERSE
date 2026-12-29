@@ -5,6 +5,9 @@
 #include "engine/world/EvolvePlanetDeadwood.h"
 #include "engine/world/TerraWeaveForestNutrientCycle.h"
 #include "engine/world/TerraWeaveForestHarvestEcs.h"
+#include "engine/fledge/InPlace.h"
+#include "engine/fledge/RegionPlaces.h"
+#include <array>
 
 namespace nemi::evolve {
 struct PlanetNutrientWeather {
@@ -89,22 +92,21 @@ inline std::optional<terraweave::ForestNutrientCycleOutcome> advancePlanetNutrie
         const auto& source=sample(x,z);
         if(!c.submergedPermille||!c.waterBodyKey)return {};
         const auto radial=surface.cellDir(source.cell);
-        int best=-1;Real speed{};
+        std::array<int32_t,4> cells{};
+        std::array<Vec3,4> ways{};
         for(int k=0;k<4;++k){
             const int cell=surface.neighbor(source.cell,k);
             int b=-1,f=-1,i=-1,j=-1;
-            if(cell<0||!surface.cellFace(cell,b,f,i,j)||b!=source.body)continue;
-            const auto delta=surface.cellDir(cell)-radial;
-            const auto tangent=delta-radial*delta.dot(radial);
-            if(tangent.lengthSq() <= Real{})continue;
-            const auto along=source.flow.dot(fxNormalize(tangent));
-            if(along>speed||(along==speed&&along>Real{}&&cell<best)){
-                speed=along;best=cell;
-            }
+            const bool there=cell>=0&&surface.cellFace(cell,b,f,i,j)&&b==source.body;
+            cells[size_t(k)]=there?cell:-1;
+            if(there)ways[size_t(k)]=surface.cellDir(cell);
         }
+        int64_t cm=0;
+        const auto best=fledge::waterDrift<Real>(fledge::inPlace<const Real,3>(radial),fledge::inPlace<const Real,3>(source.flow),cells,
+            fledge::inPlace<const Real,12>(ways),cm);
         if(best<0)return {};
-        const auto cm=uint32_t(std::clamp<int64_t>((speed*100).toInt(),0,10000));
-        return ForestNutrientDownstream{best%surface.W,best/surface.W,cm};
+        const int to=cells[size_t(best)];
+        return ForestNutrientDownstream{to%surface.W,to/surface.W,uint32_t(cm)};
     };
     try{
         const auto result=advanceForestNutrientCycle(next.ledger,tick,

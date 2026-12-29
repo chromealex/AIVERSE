@@ -1,0 +1,419 @@
+// The pass that finds the triangle of a person under the pointer: all of the scene is drawn into one pixel, each triangle in the colour of its
+// number, and the pixel is read some frames later (engine/character/vivid/SculptGpuIdPass.h). Where a kernel can be had on Metal, the corners
+// come from the vertices that the graphics card has moved itself, else from the processor. What cannot be drawn exactly is refused.
+// Shaders: engine/render/shaders/sculpt_id.fdg, sculpt_mask.fdg; kernels: engine/compute/shaders/vivid.fdg.
+use gpu
+use gpu_draw as draw
+use sculpt_draw
+
+// What the caller keeps between calls, all 0 at first.
+const _SHADER = 0
+const _PIPELINE = 1
+const _HOLE_SHADER = 2 // for parts with holes in their picture
+const _HOLE_PIPELINE = 3
+const _KERNEL = 4 // 0 where the card cannot give the corners
+const _HOLE_KERNEL = 5
+const _COLOR = 6
+const _DEPTH = 7
+const _WIDTH = 8
+const _HEIGHT = 9
+const _OPEN = 10
+const _STATE = 11
+const _COLOR_READ = 12 // tickets
+const _DEPTH_READ = 13
+const _COUNT = 14 // of buffers that the card may still use, from here on
+const _BUFFERS = 16
+const KEPT = 320
+
+// State
+const _WAITS: long = 1 // for the pixel
+const _LOST: long = 2 // something failed after the card got work: nothing more until the end, which waits for the card
+
+const MOST_CORNERS: long = 3000000
+const MOST_BATCHES = 256
+const MOST_SIDE = 4096
+const MOST_STREAMS = 5 // the person and four that hide it
+
+// Corners of one part with holes.
+@c value struct SculptHoleDraw {
+	corners: long // address
+	look: long // address of 12 numbers
+	count: int
+	picture: int
+}
+
+// Something whose vertices the card has moved.
+@c value struct SculptStream {
+	indices: long // addresses: SculptIndex,
+	skins: long // SculptSkin, 0 for none,
+	joints: long // mat4, 0 for none,
+	places: long // SculptHole, 0 for none,
+	numbers: long // 20 words for the kernel: corners, vertices, whether there is a skin, joints, where it stands
+	look: long // and 12 numbers
+	vertices: int // buffer
+	picture: int
+	corners: int
+	points: int // vertices
+	bones: int
+	skinned: bool
+	holes: bool
+}
+
+fn _id(row: [long], at: int) -> int = int(row[at])
+
+// ---- what may be drawn
+
+fn _are_sure(n: [f32]) -> bool {
+	for x in n {
+		if !sculpt_draw.sure(x) { return false }
+	}
+	return true
+}
+
+// Whether they only hide what is behind them.
+fn hide(corners: [sculpt_draw.SculptCorner]) -> bool {
+	for c in corners {
+		if c.id!=0||!sculpt_draw.sure(c.x)||!sculpt_draw.sure(c.y)||!sculpt_draw.sure(c.z) { return false }
+	}
+	return true
+}
+
+fn holes_hide(corners: [sculpt_draw.SculptHoleCorner], look: [f32]) -> bool {
+	for c in corners {
+		if c.id!=0||!sculpt_draw.sure(c.x)||!sculpt_draw.sure(c.y)||!sculpt_draw.sure(c.z) { return false }
+		if !sculpt_draw.sure(c.u)||!sculpt_draw.sure(c.v)||!sculpt_draw.sure(c.alpha)||!sculpt_draw.sure(c.zero) { return false }
+	}
+	return len(corners)>0&&len(corners)%3==0&&_are_sure(look)
+}
+
+// Whether the numbers for the card are about the mesh that the processor sees: the same corners in the same order, and nothing that is no number.
+// `solid` are the corners from the processor, none of them for a mesh with holes.
+fn follows(
+	indices: [sculpt_draw.SculptIndex], all: [int], parts: [sculpt_draw.SculptPart], solid: [sculpt_draw.SculptCorner], skins: [sculpt_draw.SculptSkin],
+	joints: [mat4], places: [sculpt_draw.SculptHole], points: int
+) -> bool {
+	var n = 0
+	for p in parts {
+		for i in p.first..p.first+p.count {
+			if n>=len(indices)||indices[n].vertex!=all[i] { return false }
+			n++
+		}
+	}
+	if n!=len(indices)||len(solid)>n||!sculpt_draw.usable(joints, places, indices, [], 0, points) { return false }
+	for i in 0..len(solid) {
+		if solid[i].id!=indices[i].id { return false }
+	}
+	for s in skins {
+		if !_is_part(s.wa)||!_is_part(s.wb)||!_is_part(s.wc)||!_is_part(s.wd) { return false }
+	}
+	return true
+}
+
+fn _is_part(x: f32) -> bool = x>=0.0&&x<=1.0
+
+// The same for the parts with holes, `from` on in the indices.
+fn holes_follow(
+	indices: [sculpt_draw.SculptIndex], from: int, corners: [sculpt_draw.SculptHoleCorner], places: [sculpt_draw.SculptHole], look, other: [f32]
+) -> bool {
+	for i in 0..len(look) {
+		if look[i]!=other[i] { return false }
+	}
+	for i in 0..len(corners) {
+		if from+i>=len(indices) { return false }
+		let c = corners[i]
+		let at = indices[from+i]
+		if at.vertex<0||at.vertex>=len(places)||c.id!=at.id { return false }
+		let p = places[at.vertex]
+		if c.u!=p.u||c.v!=p.v||c.alpha!=p.alpha||c.zero!=p.zero { return false }
+	}
+	return true
+}
+
+// ---- what is made once
+
+fn _program(g: gpu.Gpu, row: [long], at, stride: int, d: draw.ShaderDesc, label: str) -> bool {
+	let shader = draw.create_shader(g, d)
+	if shader==0 { return false }
+	let list = [draw.Attribute { location: 0, format: draw.FLOAT3, at: 0 }, draw.Attribute { location: 1, format: draw.UBYTE4N, at: 12 }]
+	if stride>16 { push(list, draw.Attribute { location: 2, format: draw.FLOAT4, at: 16 }) }
+	var p = draw.pipeline_desc(shader, list, stride, label)
+	p.cull = draw.CULL_NONE
+	let pipeline = draw.create_pipeline(g, p)
+	if pipeline==0 {
+		draw.destroy_shader(g, shader)
+		return false
+	}
+	row[at] = shader
+	row[at+1] = pipeline
+	return true
+}
+
+fn _close_program(g: gpu.Gpu, row: [long], at: int) {
+	if row[at]==0 { return }
+	draw.destroy_pipeline(g, _id(row, at+1))
+	draw.destroy_shader(g, _id(row, at))
+	row[at] = 0
+	row[at+1] = 0
+}
+
+// Texts of the two shaders, for corners and for corners with holes.
+fn open(g: gpu.Gpu, row: [long], vertex, fragment, metal, hole_vertex, hole_fragment, hole_metal: str, kernel, hole_kernel: ptr) -> bool {
+	let kind = gpu.fact(g, gpu.BACKEND)
+	if kind!=gpu.METAL&&kind!=gpu.VULKAN&&kind!=gpu.GLES&&kind!=gpu.GL { return false }
+	if !_program(g, row, _SHADER, 16, draw.shader_desc(vertex, fragment, metal, "VIVID depth-tested mesh triangle ID", 0, 1), "VIVID linear ID/depth pass") { return false }
+	let holes = draw.shader_desc(hole_vertex, hole_fragment, hole_metal, "VIVID alpha-tested triangle ID", 1, 2)
+	if !_program(g, row, _HOLE_SHADER, 32, holes, "VIVID alpha-tested scene ID/depth pass") {
+		_close_program(g, row, _SHADER)
+		return false
+	}
+	// Without the kernels the corners of the processor still do.
+	if kind==gpu.METAL&&gpu.can(g, gpu.COMPUTE) {
+		row[_KERNEL] = gpu.create_kernel(g, kernel, gpu.PLAIN, "VIVID ID actual 60B vertex expansion")
+		row[_HOLE_KERNEL] = gpu.create_kernel(g, hole_kernel, gpu.PLAIN, "VIVID ID actual GPU source alpha mask expansion")
+	}
+	row[_OPEN] = 1
+	return true
+}
+
+fn is_open(row: [long]) -> bool = row[_OPEN]!=0
+
+fn is_waiting(row: [long]) -> bool = row[_STATE]==_WAITS
+
+fn has_targets(row: [long]) -> bool = row[_COLOR]!=0&&row[_DEPTH]!=0
+
+// Whether the card can give the corners of a person, or of one with holes.
+fn has_kernel(row: [long], holes: bool) -> bool = is_open(row)&&row[holes ? _HOLE_KERNEL : _KERNEL]!=0
+
+fn _targets(g: gpu.Gpu, row: [long], w, h: int) -> bool {
+	if has_targets(row)&&row[_WIDTH]==w&&row[_HEIGHT]==h { return true }
+	if has_targets(row) {
+		// The last frame may still draw into the old ones.
+		if !gpu.wait_resources(g) { return false }
+		draw.destroy_texture(g, _id(row, _COLOR))
+		draw.destroy_texture(g, _id(row, _DEPTH))
+	}
+	for i in _COLOR.._OPEN { row[i] = 0 }
+	let color = draw.create_texture(g, draw.texture_desc(w, h, draw.RGBA8, draw.TARGET, "VIVID sculpt ID color RT"), [])
+	let depth = draw.create_texture(g, draw.texture_desc(w, h, draw.DEPTH, draw.TARGET, "VIVID sculpt depth RT"), [])
+	if color==0||depth==0 {
+		if color!=0 { draw.destroy_texture(g, color) }
+		if depth!=0 { draw.destroy_texture(g, depth) }
+		return false
+	}
+	row[_COLOR] = color
+	row[_DEPTH] = depth
+	row[_WIDTH] = w
+	row[_HEIGHT] = h
+	return true
+}
+
+// ---- one look
+
+fn _drop(g: gpu.Gpu, row: [long]) {
+	for i in 0..int(row[_COUNT]) { gpu.destroy_buffer(g, _id(row, _BUFFERS+i)) }
+	row[_COUNT] = 0
+}
+
+fn _keep(row: [long], buffer: int) -> int {
+	if buffer!=0 {
+		row[_BUFFERS+int(row[_COUNT])] = buffer
+		row[_COUNT] += 1
+	}
+	return buffer
+}
+
+fn _numbers(at: long, count: int) -> [f32] {
+	let to: [f32] = array(count, 0.0)
+	gpu.copy(_floats(to), gpu.pointer(at), 4*long(count))
+	return to
+}
+
+extern fn _floats_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+extern fn _words_at(a: [u32], from: long) -> ptr = "fdg_c_offset"
+
+fn _floats(a: [f32]) -> ptr = _floats_at(a, 0)
+
+// The buffers of a stream in the order of the kernel, from slot 1 on: corners asked for, skins, joints, corners made, places in the picture.
+fn _inputs(g: gpu.Gpu, row: [long], s: SculptStream, hides: bool) -> [int] {
+	let words: [u32] = hides ? array(2*s.corners, 0) : []
+	var indices = gpu.pointer(s.indices)
+	let bytes = 8*long(s.corners)
+	if hides {
+		gpu.copy(_words_at(words, 0), indices, bytes)
+		for i in 0..s.corners { words[2*i+1] = 0 } // no number: it only hides
+		indices = _words_at(words, 0)
+	}
+	let zero: [f32] = array(8, 0.0)
+	let rows: [f32] = array(12*max(s.bones, 1), 0.0)
+	if s.bones>0 {
+		let joints = _numbers(s.joints, 16*s.bones)
+		for i in 0..s.bones {
+			for k in 0..12 { rows[i*12+k] = joints[i*16+k%4*4+k/4] }
+		}
+	}
+	let put: fn(ptr, long, str) -> int = (data, n, label) => _keep(row, gpu.create_buffer_at(g, gpu.STORAGE, data, n, 0, label))
+	let has_skins = s.skins!=0
+	let skins = has_skins ? gpu.pointer(s.skins) : _floats(zero)
+	let asked = put(indices, bytes, hides ? "VIVID GPU mask blocker immutable ZERO indices" : "VIVID GPU source triangle index+ID")
+	let held = put(skins, has_skins ? 32*long(s.points) : 32, hides ? "VIVID GPU mask blocker original skin weights" : "VIVID GPU source vertex joint weights")
+	let moved = put(_floats(rows), 4*long(len(rows)), hides ? "VIVID GPU mask blocker native skin 3x4 rows" : "VIVID MotionWeave joint transform palette")
+	let made = _keep(row, gpu.create_buffer(g, gpu.STORAGE, (s.holes ? 32 : 16)*long(s.corners), 0, hides ? "VIVID GPU mask blocker depth-only output" : "VIVID GPU-source morphed/skinned triangle IDs"))
+	let out = [asked, held, moved, made]
+	if s.holes { push(out, put(gpu.pointer(s.places), 16*long(s.points), hides ? "VIVID GPU mask blocker sampled UV and alpha" : "VIVID selected source UV and vertex alpha")) }
+	return out
+}
+
+fn _expand(g: gpu.Gpu, s: SculptStream, inputs: [int]) {
+	let numbers: [u32] = array(20, 0)
+	gpu.copy(_words_at(numbers, 0), gpu.pointer(s.numbers), 80)
+	gpu.compute_buffer(g, 0, s.vertices)
+	for i in 0..len(inputs) { gpu.compute_buffer(g, i+1, inputs[i]) }
+	gpu.compute_words(g, numbers)
+	gpu.dispatch(g, s.corners, 1)
+	gpu.end_compute(g)
+}
+
+fn _draw(g: gpu.Gpu, row: [long], view: [f32], buffer, count, picture: int, look: long, holes: bool) {
+	draw.set_pipeline(g, _id(row, holes ? _HOLE_PIPELINE : _PIPELINE))
+	draw.set_vertices(g, buffer, 0)
+	draw.set_floats(g, 0, view)
+	if holes {
+		draw.set_texture(g, 0, picture)
+		draw.set_floats(g, 1, _numbers(look, 12))
+	}
+	draw.draw(g, count, 0)
+}
+
+// After the card got work: what it uses stays until it is known to be done.
+fn _lose(row: [long]) -> bool {
+	row[_STATE] = _LOST
+	row[_OPEN] = 0
+	return false
+}
+
+fn _total(corners: int, holes: [SculptHoleDraw], streams: [SculptStream]) -> long {
+	var n = long(corners)
+	for h in holes { n += h.count }
+	for s in streams { n += s.corners }
+	return n
+}
+
+// Between frames' passes. `corners` and `holes` are what the processor gives; the first of `streams` is the person, the others hide it. The
+// pixel comes to `take` some frames later.
+fn look(
+	g: gpu.Gpu, row: [long], frame: long, view: [f32], w, h, x, y: int, corners: [sculpt_draw.SculptCorner], from: ptr, holes: [SculptHoleDraw],
+	streams: [SculptStream], depth: bool
+) -> bool {
+	if !is_open(row)||row[_STATE]!=0||gpu.frame(g)==0||gpu.frame(g)!=frame||!gpu.healthy(g) { return false }
+	if w<1||h<1||w>MOST_SIDE||h>MOST_SIDE||x<0||x>=w||y<0||y>=h||len(holes)>MOST_BATCHES||len(streams)>MOST_STREAMS||!_are_sure(view) { return false }
+	let total = _total(len(corners), holes, streams)
+	if total<1||total>MOST_CORNERS { return false }
+	for i in 0..len(streams) {
+		if !gpu.can(g, gpu.COMPUTE)||gpu.fact(g, gpu.BACKEND)!=gpu.METAL||!has_kernel(row, streams[i].holes)||i>0&&!streams[i].holes { return false }
+	}
+	if !_targets(g, row, w, h) { return false }
+	var good = true
+	var solid = 0
+	if len(corners)>0 {
+		solid = _keep(row, gpu.create_buffer_at(g, gpu.VERTEX, from, 16*long(len(corners)), 0, "VIVID opaque triangle IDs (one click)"))
+		good = solid!=0
+	}
+	let open: [int] = []
+	for a in holes {
+		if !good { break }
+		push(open, _keep(row, gpu.create_buffer_at(g, gpu.VERTEX, gpu.pointer(a.corners), 32*long(a.count), 0, "VIVID masked triangle IDs (one click)")))
+		good = open[len(open)-1]!=0
+	}
+	let inputs: [[int]] = []
+	for i in 0..len(streams) {
+		if !good { break }
+		push(inputs, _inputs(g, row, streams[i], i>0))
+		good = !any(inputs[i], b => b==0)
+	}
+	for i in 0..len(streams) {
+		if !good { break }
+		if !gpu.begin_compute(g, _id(row, streams[i].holes ? _HOLE_KERNEL : _KERNEL)) {
+			if i>0 { return _lose(row) }
+			good = false
+			break
+		}
+		_expand(g, streams[i], inputs[i])
+	}
+	if !good {
+		_drop(g, row) // the card has not heard of them yet
+		return false
+	}
+	var pass = draw.pass_desc(_id(row, _COLOR), _id(row, _DEPTH))
+	pass.r = 0.0
+	pass.g = 0.0
+	pass.b = 0.0
+	pass.a = 0.0
+	draw.begin_pass(g, pass)
+	draw.viewport(g, 0, 0, w, h)
+	draw.scissor(g, x, y, 1, 1)
+	for i in 0..len(streams) {
+		let s = streams[i]
+		_draw(g, row, view, inputs[i][3], s.corners, s.picture, s.look, s.holes)
+	}
+	if solid!=0 { _draw(g, row, view, solid, len(corners), 0, 0, false) }
+	// Those with holes come last, behind what is solid they cost nothing.
+	for i in 0..len(holes) { _draw(g, row, view, open[i], holes[i].count, holes[i].picture, holes[i].look, true) }
+	draw.end_pass(g)
+	row[_COLOR_READ] = gpu.read_pixel(g, _id(row, _COLOR), x, y)
+	if row[_COLOR_READ]==0 { return _lose(row) }
+	if depth {
+		row[_DEPTH_READ] = gpu.read_depth_pixel(g, _id(row, _DEPTH), x, y)
+		if row[_DEPTH_READ]==0 { return _lose(row) }
+	}
+	row[_STATE] = _WAITS
+	return true
+}
+
+// The pixel: how many bytes `color` got, -1 when it is not here yet. `depth` gets the depth, and 1 if there is one.
+fn take(g: gpu.Gpu, row: [long], color: [u8], depth: [f32]) -> int {
+	if !is_waiting(row)||gpu.ready(g, row[_COLOR_READ])<0||row[_DEPTH_READ]!=0&&gpu.ready(g, row[_DEPTH_READ])<0 { return -1 }
+	// So the card is done with the buffers too.
+	_drop(g, row)
+	let bytes = gpu.take(g, row[_COLOR_READ])
+	let n = min(len(bytes), len(color))
+	for i in 0..n { color[i] = bytes[i] }
+	depth[0] = 1.0
+	depth[1] = 0.0
+	if row[_DEPTH_READ]!=0 {
+		let far = gpu.take_floats(g, row[_DEPTH_READ])
+		if len(far)>0 {
+			depth[0] = far[0]
+			depth[1] = 1.0
+		}
+	}
+	row[_COLOR_READ] = 0
+	row[_DEPTH_READ] = 0
+	row[_STATE] = 0
+	return n
+}
+
+// False when the card may still use what is here: then nothing goes.
+fn close(g: gpu.Gpu, row: [long]) -> bool {
+	if !gpu.wait_resources(g) { return false }
+	_drop(g, row)
+	for i in [_COLOR, _DEPTH] {
+		if row[i]!=0 { draw.destroy_texture(g, _id(row, i)) }
+	}
+	_close_program(g, row, _HOLE_SHADER)
+	for i in [_KERNEL, _HOLE_KERNEL] {
+		if row[i]!=0 { gpu.destroy_compute(g, _id(row, i)) }
+	}
+	_close_program(g, row, _SHADER)
+	for i in 0..len(row) { row[i] = 0 }
+	return true
+}
+
+test "what follows a mesh" {
+	let part = sculpt_draw.SculptPart { first: 0, count: 3, holes: false, solid: true, colours: false, palette: 0, joints: 0 }
+	let indices = [sculpt_draw.SculptIndex { vertex: 2, id: 1 }, sculpt_draw.SculptIndex { vertex: 1, id: 1 }, sculpt_draw.SculptIndex { vertex: 0, id: 1 }]
+	let corner = sculpt_draw.SculptCorner { x: 0.0, y: 0.0, z: 0.0, id: 1 }
+	assert follows(indices, [2, 1, 0], [part], [corner, corner, corner], [], [], [], 3)
+	assert !follows(indices, [2, 1, 0], [part], [corner, corner, corner], [], [], [], 2)
+	assert !follows(indices, [2, 0, 1], [part], [], [], [], [], 3)
+	assert !hide([corner])&&hide([])
+}

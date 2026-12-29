@@ -4,42 +4,18 @@
 #include "engine/animation/fledge/Figures.h"
 #include "engine/animation/fledge/PoseChange.h"
 #include <cmath>
-#include <algorithm>
-#include <limits>
 #include <map>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace nemi::lib::animation {
 
-inline std::string bonePath(const render::Model& m,int node) {
-    if (node<0 || size_t(node)>=m.nodes.size())
-        throw std::invalid_argument("invalid bone index");
-    std::string path;
-    size_t visited=0;
-    while (node>=0) {
-        if (size_t(node)>=m.nodes.size() || ++visited>m.nodes.size())
-            throw std::invalid_argument("invalid/cyclic skeleton hierarchy");
-        const auto& bone=m.nodes[size_t(node)];
-        if (bone.name.empty()) throw std::invalid_argument("unnamed skeleton node");
-        path=bone.name+(path.empty()?std::string{}:std::string("/") + path);
-        node=bone.parent;
-    }
-    return path;
-}
+// Names of bones: engine/fledge/figure_roles.fdg. Throws std::invalid_argument for a skeleton that is not one.
+inline std::string bonePath(const render::Model& m,int node) {return fledge::figurePath(m,node);}
 
-
- // Resolve an exact hierarchy path (e.g. root/Hips/Head), not a loose
- // node name. Shared by humanoid avatar, montage and offline root baker.
- // Missing paths return -1; malformed model hierarchies fail via bonePath.
-inline int findNodePath(const render::Model& model,const std::string& path) {
-    if(path.empty())return -1;
-    for(size_t i=0;i<model.nodes.size();++i)
-        if(bonePath(model,int(i))==path)return int(i);
-    return -1;
-}
+// The node with this path from the root ("root/Hips/Head"), not one with only this name. -1: none.
+inline int findNodePath(const render::Model& model,const std::string& path) {return fledge::figureFind(model,path);}
 
 struct RetargetOptions {
     bool scaleTranslation = true;
@@ -71,26 +47,7 @@ public:
         };
         out.sourceRig_=capture(src);
         out.targetRig_=capture(dst);
-        std::map<std::string,int> dstPaths;
-        for (size_t i=0;i<dst.nodes.size();++i) {
-            auto p=bonePath(dst,int(i));
-            if (!dstPaths.emplace(p,int(i)).second)
-                throw std::invalid_argument("ambiguous target bone path: "+p);
-        }
-        std::set<int> used;
-        for (size_t i=0;i<src.nodes.size();++i) {
-            std::string from=bonePath(src,int(i));
-            const auto alias=aliases.find(from);
-            const std::string& to=alias==aliases.end()?from:alias->second;
-            const auto target=dstPaths.find(to);
-            if (target==dstPaths.end()) continue;
-            if (!used.insert(target->second).second)
-                throw std::invalid_argument("multiple sources map to target: "+to);
-            const float scale=fledge::figureRatio(src.nodes[i].t,dst.nodes[size_t(target->second)].t);
-            if(!std::isfinite(scale) || scale<0.f)
-                throw std::invalid_argument("nonfinite retarget translation ratio");
-            out.pairs_.push_back({int(i),target->second,scale});
-        }
+        out.pairs_=fledge::figurePairs(src,dst,aliases);
         return out;
     }
     const std::vector<Pair>& pairs() const { return pairs_; }

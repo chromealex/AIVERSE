@@ -9,11 +9,10 @@
 #include "SpectraBatchWorld.h"
 #include "SpectraInstanceParameters.h"
 #include "SpectraDataInterfaces.h"
-#include <array>
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace nemi::spectra {
@@ -61,6 +60,7 @@ GraphGpuEligibility inspectGraphGpuEligibility(
 
 // One graph definition per instance. Can be used by ANY native project or
 // presentation adapter. Instances do not own the graphics Device.
+// Who plays and with which numbers is decided in engine/fledge/graph_play.fdg.
 // initGraph compiles v1 graph IR and delegates to initEffect.
 // On Auto/PreferGpu: compatible graphs attempt Metal; unsupported or failed
 // compute pipelines get the exact original EffectDef on CPU.
@@ -68,8 +68,8 @@ GraphGpuEligibility inspectGraphGpuEligibility(
 // Call step before render pass; draw within the pass. No ECS gameplay state.
 class GraphRuntime final {
 public:
-    GraphRuntime() = default;
-    ~GraphRuntime() { shutdown(); }
+    GraphRuntime();
+    ~GraphRuntime();
     GraphRuntime(const GraphRuntime&) = delete;
     GraphRuntime& operator=(const GraphRuntime&) = delete;
 
@@ -107,10 +107,11 @@ public:
     void setDataInterfaceRegistry(const DataInterfaceRegistry* registry) {
         dataRegistry_=registry;
     }
-    const DataInterfaceSampleStats& dataInterfaceStats() const {return dataStats_;}
+    // Of the last burst.
+    DataInterfaceSampleStats dataInterfaceStats() const {return {uint32_t(now_[3]),uint32_t(now_[4]),uint32_t(now_[5])};}
     // Shared runtimes use the host BatchWorld setter; GPU collision is not implied.
     bool setSceneCollisionRegistry(std::shared_ptr<const fx::SceneCollisionRegistry> registry,uint32_t maxQueries=8192) {
-        if(!initialized_||sharedWorld_||useComputeWrapper_)return false;
+        if(!ready()||now_[1]!=OnCpu)return false;
         cpu_.setSceneCollisionRegistry(std::move(registry),maxQueries);return true;
     }
     bool burstAt(fx::float3 worldPosition,
@@ -163,13 +164,13 @@ public:
     bool resetGpuAllocationSeed(uint32_t seed);
     bool resetGpuShaderSeed(uint32_t seed);
 
-    ComputeBackend backend() const { return backend_; }
-    bool gpuActive() const { return initialized_ && backend_ != ComputeBackend::Cpu && gpu_.gpuActive(); }
+    ComputeBackend backend() const { return ComputeBackend(now_[2]); }
+    bool gpuActive() const { return ready() && backend() != ComputeBackend::Cpu && gpu_.gpuActive(); }
     const std::string& reason() const { return reason_; }
     const std::vector<std::string>& errors() const { return errors_; }
     const fx::ParticleSystem& cpuFallback() const {
         return sharedWorld_ ? sharedWorld_->particles()
-             : useComputeWrapper_ ? gpu_.cpuFallback() : cpu_;
+             : onCard() ? gpu_.cpuFallback() : cpu_;
     }
     bool usesSharedBatchWorld() const { return sharedWorld_ != nullptr; }
     const ComputeStats& gpuStats() const { return gpu_.stats(); }
@@ -180,50 +181,49 @@ public:
     // Accepted async diagnostic requests callback on a later device frame.
     // Callbacks are cancelled if the GPU runtime shuts down beforehand.
     bool requestGpuCollisionEvents(GpuCollisionCallback callback){
-        return useComputeWrapper_&&gpu_.requestGpuCollisionEvents(std::move(callback));
+        return onCard()&&gpu_.requestGpuCollisionEvents(std::move(callback));
     }
     bool requestGpuVmErrors(std::function<void(bool,uint32_t)> callback) {
-        return useComputeWrapper_ &&
+        return onCard() &&
             gpu_.requestGpuVmErrors(std::move(callback));
     }
     // Blocking checkpoint capture between COMPLETED frames; this is
     // diagnostic/export data, not yet a CPU ParticleSystem import.
     bool captureGpuCheckpoint(GpuCheckpoint& out) {
-        return useComputeWrapper_ && gpu_.captureGpuCheckpoint(out);
+        return onCard() && gpu_.captureGpuCheckpoint(out);
     }
-    bool exportRestoreCheckpoint(std::vector<uint8_t>& bytes) const {return !sharedWorld_&&useComputeWrapper_&&!restoreIdentity_.empty()&&gpu_.exportRestoreCheckpoint(restoreIdentity_,bytes);}
-    bool importRestoreCheckpoint(const std::vector<uint8_t>& bytes) {return !sharedWorld_&&useComputeWrapper_&&!restoreIdentity_.empty()&&gpu_.importRestoreCheckpoint(restoreIdentity_,bytes);}
-    bool retainFreshGpuCheckpoint() {return useComputeWrapper_&&gpu_.retainFreshGpuCheckpoint();}
-    std::vector<uint64_t> historicalGpuCheckpointIds() const {return useComputeWrapper_?gpu_.historicalGpuCheckpointIds():std::vector<uint64_t>{};}
-    bool restoreHistoricalGpuCheckpoint(uint64_t id) {return useComputeWrapper_&&gpu_.restoreHistoricalGpuCheckpoint(id);}
+    bool exportRestoreCheckpoint(std::vector<uint8_t>& bytes) const {return !sharedWorld_&&onCard()&&!restoreIdentity_.empty()&&gpu_.exportRestoreCheckpoint(restoreIdentity_,bytes);}
+    bool importRestoreCheckpoint(const std::vector<uint8_t>& bytes) {return !sharedWorld_&&onCard()&&!restoreIdentity_.empty()&&gpu_.importRestoreCheckpoint(restoreIdentity_,bytes);}
+    bool retainFreshGpuCheckpoint() {return onCard()&&gpu_.retainFreshGpuCheckpoint();}
+    std::vector<uint64_t> historicalGpuCheckpointIds() const {return onCard()?gpu_.historicalGpuCheckpointIds():std::vector<uint64_t>{};}
+    bool restoreHistoricalGpuCheckpoint(uint64_t id) {return onCard()&&gpu_.restoreHistoricalGpuCheckpoint(id);}
     GpuCheckpointStatus checkpointStatus() const {
-        return useComputeWrapper_ ? gpu_.checkpointStatus() : GpuCheckpointStatus{};
+        return onCard() ? gpu_.checkpointStatus() : GpuCheckpointStatus{};
     }
     bool requestGpuCheckpoint(std::function<void(bool)> callback = {}) {
-        return useComputeWrapper_ &&
+        return onCard() &&
             gpu_.requestGpuCheckpoint(std::move(callback));
     }
 private:
-    bool initCpu(gfx::Device*, const fx::EffectDef&, fx::FxQuality);
-    bool applyDataInterfaces(fx::float3 position);
-    bool initialized_ = false;
-    bool useComputeWrapper_ = false;
+    struct State;
+    enum Place : int64_t { Nowhere, OnCpu, OnCard, InWorld };
+    int64_t call(int what, int64_t a = 0, int64_t b = 0, const void* at = nullptr, std::string_view text = {});
+    bool refuse(std::string why);
+    // The names and sources of numbers of a graph of version 2.
+    bool readNames(const Json& graph, InstanceParameterTable& names, DataInterfaceBindings& sources);
+    bool useNames(InstanceParameterTable names, DataInterfaceBindings sources);
+    bool ready() const { return now_[0] != 0; }
+    bool onCard() const { return now_[1] == OnCard; }
+
+    std::unique_ptr<State> state_;
+    const int64_t* now_ = nullptr; // the first numbers of graph_play.fdg: ready, place, backend, sources found, replaced and missing
     std::string restoreIdentity_;
     BatchWorld* sharedWorld_ = nullptr;
-    // Bounded history: on overflow an older handle is killed before reuse.
-    // Use one GraphRuntime per logical effect source, not per burst.
-    std::deque<fx::FxHandle> sharedHandles_;
-    std::deque<fx::FxHandle> cpuHandles_;
-    std::array<float,8> paramValues_{};
-    std::array<bool,8> paramSet_{};
     InstanceParameterTable namedParams_;
     DataInterfaceBindings dataBindings_;
     const DataInterfaceRegistry* dataRegistry_=nullptr;
-    DataInterfaceSampleStats dataStats_{};
-    ComputeBackend backend_ = ComputeBackend::Cpu;
     fx::ParticleSystem cpu_;
     ComputeParticles gpu_;
-    int cpuEffect_ = -1;
     std::string reason_;
     std::vector<std::string> errors_;
 };

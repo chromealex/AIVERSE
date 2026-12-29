@@ -5,9 +5,7 @@
 #include "engine/render/ModelClips.h"
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <map>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -26,38 +24,12 @@ struct HumanoidAvatar {
     std::vector<render::quat> bindWorld;
     static HumanoidAvatar compile(const render::Model& m,
                                   const std::map<HumanoidBone,std::string>& paths) {
-        if (m.nodes.empty() || m.order.size()!=m.nodes.size())
-            throw std::invalid_argument("avatar: model lacks ordered skeleton");
-        HumanoidAvatar a;a.model=&m;a.nodes.fill(-1);
-        std::set<int> used;
-        for (const auto& [role,path]:paths) {
-            const auto index=size_t(role);
-            if(index>=kHumanoidBoneCount || path.empty())
-                throw std::invalid_argument("avatar: invalid role/path");
-            // Resolve against the same canonical hierarchical paths used
-            // by GenericRetargetMap; no independent node-name matching.
-            int node=-1;
-            for(size_t i=0;i<m.nodes.size();++i) {
-                if(bonePath(m,int(i))==path) {
-                    node=int(i);
-                    break;
-                }
-            }
-            if(node<0 || !used.insert(node).second)
-                throw std::invalid_argument("avatar: missing or duplicated bone "+path);
-            a.nodes[index]=node;
-        }
-        if(a.node(HumanoidBone::Hips)<0 || a.node(HumanoidBone::Head)<0)
-            throw std::invalid_argument("avatar: hips and head are required");
-        std::vector<uint8_t> seen(m.nodes.size(),0);
-        for(int i:m.order) {
-            if(i<0 || size_t(i)>=m.nodes.size() || seen[size_t(i)])
-                throw std::invalid_argument("avatar: corrupt node order");
-            const int p=m.nodes[size_t(i)].parent;
-            if(p>=0 && (size_t(p)>=m.nodes.size() || !seen[size_t(p)]))
-                throw std::invalid_argument("avatar: parents must precede children");
-            seen[size_t(i)]=1;
-        }
+        std::vector<int> roles;
+        std::vector<std::string> names;
+        for(const auto& [role,path]:paths){roles.push_back(int(role));names.push_back(path);}
+        const auto found=fledge::figureAvatar(m,roles,names); // engine/fledge/figure_roles.fdg
+        HumanoidAvatar a;a.model=&m;
+        std::copy(found.begin(),found.end(),a.nodes.begin());
         render::Pose rest;render::bindPose(m,rest);
         a.bindWorld=fledge::figureTurns(m,rest);
         return a;
@@ -80,27 +52,7 @@ public:
         for(const auto& n:r.dst_.model->nodes)r.targetParents_.push_back(n.parent);
         r.sourceForTarget_.assign(r.dst_.model->nodes.size(),-1);
         for(const auto& pair:r.pairs_)r.sourceForTarget_[size_t(pair.target)]=pair.source;
-        // Avatar height scaling: hips to left/right foot in bind pose.
-        auto legLength=[](const HumanoidAvatar& a)->float{
-            render::Pose bind;render::bindPose(*a.model,bind);
-            std::vector<render::mat4> world;render::worldMatrices(*a.model,bind,world);
-            int hip=a.node(HumanoidBone::Hips);
-            float total=0;int count=0;
-            for(auto role:{HumanoidBone::LeftFoot,HumanoidBone::RightFoot}) {
-                int foot=a.node(role);
-                if(foot<0)continue;
-                render::float3 h{world[size_t(hip)].at(0,3),
-                                 world[size_t(hip)].at(1,3),
-                                 world[size_t(hip)].at(2,3)};
-                render::float3 f{world[size_t(foot)].at(0,3),
-                                 world[size_t(foot)].at(1,3),
-                                 world[size_t(foot)].at(2,3)};
-                total+=render::length(h-f);++count;
-            }
-            return count?total/float(count):1.f;
-        };
-        const float from=legLength(r.src_),to=legLength(r.dst_);
-        r.heightScale_=from>1.e-5f?std::clamp(to/from,.1f,10.f):1.f;
+        r.heightScale_=fledge::figureGrowth(*r.src_.model,r.src_.nodes,*r.dst_.model,r.dst_.nodes);
         return r;
     }
     float heightScale() const {return heightScale_;}

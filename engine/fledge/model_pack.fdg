@@ -1,0 +1,520 @@
+// A set of modeling documents as a package of the catalog of assets (docs/modeling-packages.md): what the author asks for, what the package says
+// of its models, its papers and its pictures.
+// GPU-TWIN: exempt: once for a package; the pictures are drawn only if the engine gives none.
+use answer
+use game_data as data
+use math
+use model_draft
+use model_measure
+use model_scene
+
+const SHEET_WIDTH = 1280 // the catalog takes 640 to 2400
+const _GAP = 8
+const _MOST_SHOWN = 36
+const _FAR: f32 = 3.4028235e38
+
+fn _languages() -> [str] = ["ru", "zh-CN", "ja", "ko", "es", "pt-BR", "de", "fr"]
+fn _licenses() -> [str] = ["MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "Zlib", "CC0-1.0", "CC-BY-4.0", "OFL-1.1"]
+fn _texts() -> [str] = ["title", "summary", "description"]
+
+// ---- What the author asks for ----
+
+fn _is_small(c: int) -> bool = c>='a'&&c<='z'||c>='0'&&c<='9'
+
+fn _id_ok(id: str) -> bool {
+	if len(id)<2||len(id)>63||!_is_small(int(id[0])) { return false }
+	for i in 1..len(id) {
+		if !_is_small(int(id[i]))&&id[i]!='-' { return false }
+	}
+	return true
+}
+
+// Three numbers with points between them.
+fn _version_ok(s: str) -> bool {
+	let parts = split(s, ".")
+	if len(parts)!=3 { return false }
+	for p in parts {
+		if p=="" { return false }
+		for i in 0..len(p) {
+			if p[i]<'0'||p[i]>'9' { return false }
+		}
+	}
+	return true
+}
+
+fn _name_ok(s: str) -> bool {
+	if s==""||len(s)>64 { return false }
+	for i in 0..len(s) {
+		let c = int(s[i])
+		if !_is_small(c)&&!(c>='A'&&c<='Z')&&c!='_'&&c!='-' { return false }
+	}
+	return true
+}
+
+fn _folder_ok(s: str) -> bool {
+	if s==""||len(s)>200||contains(s, "\\")||contains(s, ":") { return false }
+	for p in split(s, "/") {
+		if p==""||p=="."||p==".." { return false }
+	}
+	return true
+}
+
+fn _letters(s: str) -> int {
+	var out = 0
+	for i in 0..len(s) {
+		if int(s[i])&0xC0!=0x80 { out++ }
+	}
+	return out
+}
+
+fn _in_all_languages(name: str) -> [str] {
+	let out = [name]
+	for l in _languages() { push(out, name+"-"+l) }
+	return out
+}
+
+fn _copy_texts(from, to: data.Node, name: str) {
+	for k in _in_all_languages(name) {
+		if data.text_in(from, k, "")!="" { data.put(to, k, data.member(from, k)) }
+	}
+}
+
+fn _is_text(x: data.Node) -> bool = x.kind==data.TEXT
+fn _text(x: data.Node) -> str = x.kind==data.TEXT ? x.text : ""
+
+fn _check_texts(d: data.Node) -> ! {
+	if data.text_in(d, "title", "")=="" { fail("title is required (English; translations as title-ru, title-de, ...)") }
+	if data.text_in(d, "summary", "")=="" { fail("summary is required (English, up to 240 characters)") }
+	for name in _texts() {
+		for k in _in_all_languages(name) {
+			if data.has_name(d, k)&&!_is_text(data.member(d, k)) { fail(k+" must be a string") }
+		}
+	}
+	for k in _in_all_languages("summary") {
+		if _letters(data.text_in(d, k, ""))>240 { fail(k+" is limited to 240 characters (longer text goes to description)") }
+	}
+	for k in d.names {
+		for name in _texts() {
+			if !starts_with(k, name+"-") { continue }
+			let language = k[len(name)+1..len(k)]
+			if !contains(_languages(), language) { fail("unknown translation '"+k+"': languages are ru, zh-CN, ja, ko, es, pt-BR, de, fr") }
+		}
+	}
+}
+
+fn _authors(d: data.Node) -> data.Node! {
+	if !data.has_name(d, "authors") { return data.new_list() }
+	let all = data.member(d, "authors")
+	if all.kind!=data.LIST||len(all.items)>16 { fail("authors must be an array of names") }
+	for a in all.items {
+		if !_is_text(a)||a.text==""||len(a.text)>80 { fail("author names are 1..80 characters") }
+		if a.text=="Nemi"||a.text=="AIVERSE" { fail("\"Nemi\" marks official packages; only the catalog owner sets it there") }
+	}
+	return all
+}
+
+fn _tags(d: data.Node) -> data.Node! {
+	let out: [str] = []
+	if data.has_name(d, "tags") {
+		let all = data.member(d, "tags")
+		if all.kind!=data.LIST||len(all.items)>24 { fail("tags must be an array (up to 24)") }
+		for t in all.items {
+			let s = _text(t)
+			if s==""||len(s)>32 { fail("tags are 1..32 characters") }
+			if !contains(out, s) { push(out, s) }
+		}
+	}
+	if !contains(out, "modeling") { push(out, "modeling") }
+	return answer.words(out)
+}
+
+fn _models(d: data.Node) -> data.Node! {
+	let all = data.member(d, "models")
+	if all.kind!=data.LIST||len(all.items)<1||len(all.items)>256 { fail("models must list 1..256 model source names") }
+	let out: [data.Node] = []
+	let names: [str] = []
+	for m in all.items {
+		let name = _is_text(m) ? m.text : data.text_in(m, "name", "")
+		if !_name_ok(name) { fail("model name '"+name+"' must contain 1..64 letters, digits, _ or -") }
+		if contains(names, name) { fail("model '"+name+"' is listed twice") }
+		push(names, name)
+		let one = answer.object(["name"], [data.text_of(name)])
+		if m.kind==data.OBJECT {
+			for k in _in_all_languages("title") {
+				if data.has_name(m, k)&&!_is_text(data.member(m, k)) { fail("models[].'"+k+"' must be a string") }
+			}
+			_copy_texts(m, one, "title")
+		}
+		if !data.has_name(one, "title") { data.put(one, "title", data.text_of(name)) }
+		push(out, one)
+	}
+	return answer.list(out)
+}
+
+// The description of a package with all that it leaves out.
+fn spec(d: data.Node) -> data.Node! {
+	if d.kind!=data.OBJECT { fail("pack must be an object") }
+	let out = data.new_object()
+	let id = data.text_in(d, "id", "")
+	if !_id_ok(id) { fail("pack id must be 2..63 lowercase letters, digits or '-' starting with a letter or digit") }
+	data.put(out, "id", data.text_of(id))
+	let version = data.text_in(d, "version", "1.0.0")
+	if !_version_ok(version) { fail("version must be MAJOR.MINOR.PATCH") }
+	data.put(out, "version", data.text_of(version))
+	_check_texts(d)?
+	for name in _texts() { _copy_texts(d, out, name) }
+	let license = data.text_in(d, "license", "MIT")
+	if !contains(_licenses(), license) { fail("license must be one of MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, Zlib, CC0-1.0, CC-BY-4.0, OFL-1.1") }
+	data.put(out, "license", data.text_of(license))
+	let engine = data.text_in(d, "minEngine", "4.1.0") // the first that reads the LOD meshes of a GLB
+	if !_version_ok(engine) { fail("minEngine must be MAJOR.MINOR.PATCH") }
+	data.put(out, "minEngine", data.text_of(engine))
+	data.put(out, "authors", _authors(d)?)
+	if data.has_name(d, "homepage") {
+		if !starts_with(data.text_in(d, "homepage", ""), "https://") { fail("homepage must be an https URL") }
+		data.put(out, "homepage", data.member(d, "homepage"))
+	}
+	data.put(out, "tags", _tags(d)?)
+	if data.has_name(d, "dependencies") {
+		let needs = data.member(d, "dependencies")
+		if needs.kind!=data.OBJECT { fail("dependencies must be {package-id: range}") }
+		for i in 0..len(needs.names) {
+			if !_id_ok(needs.names[i])||_text(needs.items[i])=="" { fail("bad dependency '"+needs.names[i]+"'") }
+		}
+		data.put(out, "dependencies", needs)
+	}
+	let mount = data.text_in(d, "mount", "models/"+id)
+	if !_folder_ok(mount) { fail("mount must be a relative folder inside the project") }
+	data.put(out, "mount", data.text_of(mount))
+	data.put(out, "models", _models(d)?)
+	let lod = data.member(d, "lod")
+	if lod.kind==data.TRUTH&&lod.text=="false"||lod.kind==data.OBJECT {
+		data.put(out, "lod", lod)
+	} else {
+		data.put(out, "lod", answer.said("{'levels':[{'ratio':0.5,'maxPixels':300},{'ratio':0.2,'maxPixels':100}]}"))
+	}
+	data.put(out, "includeSources", answer.flag(answer.truth(d, "includeSources", true)))
+	data.put(out, "thumbnails", answer.flag(answer.truth(d, "thumbnails", true)))
+	data.put(out, "previewYaw", answer.num(f64(answer.small_as(d, "previewYaw", 0.65, "previewYaw")?), 4))
+	data.put(out, "previewPitch", answer.num(f64(answer.small_as(d, "previewPitch", 0.4, "previewPitch")?), 4))
+	return out
+}
+
+// ---- What the package says ----
+
+// The document that a model of the package is made of.
+fn document(d, spec: data.Node) -> data.Node {
+	let out = data.without(d, "inspector")
+	let lod = data.member(spec, "lod")
+	return data.member(out, "lod").kind!=data.OBJECT&&lod.kind==data.OBJECT ? answer.with(out, "lod", lod) : out
+}
+
+fn _long(v: long) -> data.Node = data.Node { kind: data.NUMBER, text: str(v), names: [], items: [] }
+fn _count(x: data.Node) -> long = x.kind==data.NUMBER&&is_f64(x.text) ? long(f64(x.text)) : 0
+
+// A mesh is [its triangles, [[mesh, most pixels], ..]] of its coarser levels. A node without a level shows its coarsest one, as the engine does.
+fn _triangles(s: model_scene.Scene, meshes: [data.Node], level: int) -> long {
+	var out: long = 0
+	for own in s.meshes {
+		if own<0 { continue }
+		let levels = meshes[own].items[1].items
+		var used = own
+		if level>0&&len(levels)>0 {
+			let other = answer.whole_item(levels[min(level, len(levels))-1], 0, -1)
+			if other>=0&&other<len(meshes) { used = other }
+		}
+		out += _count(meshes[used].items[0])
+	}
+	return out
+}
+
+// [what the catalog says of a model, the warnings]. `entry` is the model in the spec, `facts` has what only the files tell.
+fn told(s: model_scene.Scene, entry, meshes, facts: data.Node) -> data.Node {
+	let name = data.text_in(entry, "name", "")
+	let out = answer.object(["name", "file"], [data.text_of(name), data.text_of(name+".glb")])
+	_copy_texts(entry, out, "title")
+	var most = 0
+	let pixels: [data.Node] = []
+	for own in s.meshes {
+		if own<0 { continue }
+		let levels = meshes.items[own].items[1].items
+		if most==0 {
+			for l in levels { push(pixels, answer.num(f64(f32(f64(answer.item(l, 1).text))), 2)) }
+		}
+		most = max(most, len(levels))
+	}
+	data.put(out, "triangles", answer.list(map(range(0, most+1), k => _long(_triangles(s, meshes.items, k)))))
+	data.put(out, "lodMaxPixels", answer.list(pixels))
+	var low = vec3(_FAR)
+	var high = vec3(-_FAR)
+	var any = false
+	for p in s.pieces {
+		for k in p.first..p.first+p.count {
+			let at = model_scene.point(s, p, k)
+			low = min(low, at)
+			high = max(high, at)
+			any = true
+		}
+	}
+	if any { data.put(out, "bounds", answer.object(["min", "max"], [answer.vector(low, 4), answer.vector(high, 4)])) }
+	data.put(out, "materials", data.number_of(len(s.materials)))
+	for k in ["clips", "documentHash", "glbSha", "bytes"] { data.put(out, k, data.member(facts, k)) }
+	if answer.truth(facts, "sources", false) { data.put(out, "source", data.text_of("source/"+name+".model.json")) }
+	if answer.truth(facts, "thumbnails", false) { data.put(out, "thumbnail", data.text_of("thumbnails/"+name+".jpg")) }
+	return answer.list([out, answer.words(map(answer.items_in(model_measure.described(s), "warnings"), w => name+": "+w.text))])
+}
+
+fn _joined(all: [str], between: str) -> str {
+	var out = ""
+	for i in 0..len(all) { out += (i>0 ? between : "")+all[i] }
+	return out
+}
+
+fn _readme(m, catalog: data.Node, sources, pictures: bool, from: str) -> str {
+	var r = "# "+data.text_in(m, "title", "")+"\n\n"+data.text_in(m, "summary", "")+"\n\n"
+	if data.has_name(m, "description") { r += data.text_in(m, "description", "")+"\n\n" }
+	r += "Install into a project:\n\n```sh\npython3 tools/pkg/nemi_pkg.py add "+data.text_in(m, "id", "")+" --project <project>\n```\n\nModels go to `<project>/"+data.text_in(data.member(m, "install"), "mount", "")
+	r += "`. In Nemi Studio the package is in Catalog → Packs, and agents install it with the MCP operation `package_add`.\n\n"
+	r += "| Model | File | Triangles per LOD |\n|---|---|---|\n"
+	for x in answer.items_in(catalog, "models") {
+		r += "| "+data.text_in(x, "title", "")+" | `"+data.text_in(x, "file", "")+"` | "+_joined(map(answer.items_in(x, "triangles"), t => t.text), " / ")+" |\n"
+	}
+	r += "\nEach model is a self-contained `.glb`. Coarser LOD meshes are stored in `extras.aiverseLods` of each mesh; the engine switches them by projected size on screen. `catalog.json` lists every model with its triangle counts, bounds and a fingerprint of the modeling document it was built from.\n\n"
+	if sources { r += "The editable modeling documents are in `source/` (`<name>.model.json`). Copy one into `<project>/models/source/` to change it in Studio's Modeling panel or with the `modeling_*` MCP operations, then export it again.\n\n" }
+	if pictures { r += "`thumbnails/` holds a 256 px picture of every model.\n\n" }
+	r += "Made with the Nemi modeling library (`modeling_pack_export`); preview: "+(from=="engine" ? "engine frames from Studio" : "offline thumbnails of the exported models")+".\n\nLicence: "+data.text_in(m, "license", "")
+	let authors = answer.items_in(m, "authors")
+	if len(authors)>0 { r += ", authors: "+_joined(map(authors, a => a.text), ", ") }
+	return r+".\n"
+}
+
+// {catalog, manifest, report, and as the files have them catalogText, manifestText, readme}. `models` is what `told` gave; `made` is [how many
+// models the engine drew, the other files, their bytes].
+fn papers(spec, models, warnings, made: data.Node) -> data.Node {
+	let id = data.member(spec, "id")
+	let version = data.member(spec, "version")
+	let all = models.items
+	let drawn = answer.whole_item(made, 0, 0)
+	let from = drawn==len(all) ? "engine" : drawn>0 ? "mixed" : "cpu"
+	let catalog = answer.object(["schema", "generator", "package", "version", "models", "previewSource"],
+		[data.number_of(1), data.text_of("Nemi modeling asset pack (modeling_pack_export)"), id, version, models, data.text_of(from)])
+
+	let m = answer.object(["schema", "id", "version", "kind", "category"], [data.number_of(2), id, version, data.text_of("content"), data.text_of("models")])
+	for name in _texts() { _copy_texts(spec, m, name) }
+	data.put(m, "license", data.member(spec, "license"))
+	data.put(m, "minEngine", data.member(spec, "minEngine"))
+	if len(answer.items_in(spec, "authors"))>0 { data.put(m, "authors", data.member(spec, "authors")) }
+	if data.has_name(spec, "homepage") { data.put(m, "homepage", data.member(spec, "homepage")) }
+	data.put(m, "tags", data.member(spec, "tags"))
+	data.put(m, "provides", answer.object(["models"], [answer.list(map(all, x => data.member(x, "file")))]))
+	if data.has_name(spec, "dependencies") { data.put(m, "dependencies", data.member(spec, "dependencies")) }
+	data.put(m, "install", answer.object(["mount"], [data.member(spec, "mount")]))
+	data.put(m, "previews", answer.words(["preview.jpg"]))
+	let seen: [data.Node] = []
+	for x in all {
+		let one = answer.object(["model"], [data.member(x, "file")])
+		_copy_texts(x, one, "title")
+		push(seen, one)
+	}
+	data.put(m, "viewer", answer.object(["kind", "items"], [data.text_of("models"), answer.list(seen)]))
+
+	let catalog_text = data.indented(catalog, 2)+"\n"
+	let manifest_text = data.indented(m, 2)+"\n"
+	let readme = _readme(m, catalog, answer.truth(spec, "includeSources", true), answer.truth(spec, "thumbnails", true), from)
+	var triangles: long = 0
+	for x in all { triangles += _count(answer.item(data.member(x, "triangles"), 0)) }
+	let report = answer.object(["id", "version", "category", "models", "triangles", "files", "bytes", "previewSource", "warnings"],
+		[id, version, data.text_of("models"), data.number_of(len(all)), _long(triangles), data.number_of(answer.whole_item(made, 1, 0)+3),
+		_long(_count(answer.item(made, 2))+long(len(catalog_text)+len(manifest_text)+len(readme))), data.text_of(from), warnings])
+	return answer.object(["catalog", "manifest", "report", "catalogText", "manifestText", "readme"],
+		[catalog, m, report, data.text_of(catalog_text), data.text_of(manifest_text), data.text_of(readme)])
+}
+
+// A short mark of a content (FNV-1a).
+fn mark(content: [u8]) -> str {
+	var h: u64 = 14695981039346656037
+	for c in content { h = (h^u64(c))*1099511628211 }
+	let digits = "0123456789abcdef"
+	var out = ""
+	for i in 0..16 {
+		let d = int(h>>(60-4*i)&15)
+		out += digits[d..d+1]
+	}
+	return out
+}
+
+// ---- Its pictures ----
+
+fn _byte(v: f32) -> int = int(clamp(v, 0.0, 255.0))
+
+// The middle of a picture with 3 or 4 bytes for a dot, as one of wide x high dots of 3.
+fn tile(from: [u8], from_wide, from_high, channels, wide, high: int) -> [u8]! {
+	if from_wide<1||from_high<1||wide<1||high<1||channels<3||len(from)<from_wide*from_high*channels { fail("picture has a wrong size") }
+	let out: [u8] = array(wide*high*3, 0)
+	let shape: f32 = f32(wide)/f32(high)
+	var cut_wide = f32(from_wide)
+	var cut_high = f32(from_high)
+	if cut_wide/cut_high>shape { cut_wide = f32(from_high)*shape } else { cut_high = f32(from_wide)/shape }
+	let left: f32 = (f32(from_wide)-cut_wide)*0.5
+	let top: f32 = (f32(from_high)-cut_high)*0.5
+	for y in 0..high {
+		let fy: f32 = clamp(top+(f32(y)+0.5)*cut_high/f32(high)-0.5, 0.0, f32(from_high-1))
+		let y0 = int(fy)
+		let y1 = min(y0+1, from_high-1)
+		let ay: f32 = fy-f32(y0)
+		for x in 0..wide {
+			let fx: f32 = clamp(left+(f32(x)+0.5)*cut_wide/f32(wide)-0.5, 0.0, f32(from_wide-1))
+			let x0 = int(fx)
+			let x1 = min(x0+1, from_wide-1)
+			let ax: f32 = fx-f32(x0)
+			for c in 0..3 {
+				let a = f32(from[(y0*from_wide+x0)*channels+c])
+				let b = f32(from[(y0*from_wide+x1)*channels+c])
+				let d = f32(from[(y1*from_wide+x0)*channels+c])
+				let e = f32(from[(y1*from_wide+x1)*channels+c])
+				let v: f32 = (a*(1.0-ax)+b*ax)*(1.0-ay)+(d*(1.0-ax)+e*ax)*ay
+				out[(y*wide+x)*3+c] = _byte(v+0.5)
+			}
+		}
+	}
+	return out
+}
+
+fn _shown(models: int) -> int = min(models, _MOST_SHOWN)
+fn _across(shown: int) -> int = min(shown, shown<=4 ? shown : shown<=9 ? 3 : shown<=16 ? 4 : 6)
+
+// The side of one model in the sheet.
+fn tile_side(models: int) -> int {
+	let across = _across(_shown(models))
+	return (SHEET_WIDTH-_GAP*(across+1))/across
+}
+
+fn sheet_height(models: int) -> int {
+	let across = _across(_shown(models))
+	let down = (_shown(models)+across-1)/across
+	return min(2400, down*tile_side(models)+_GAP*(down+1))
+}
+
+// All models on one picture; `tiles` has the first of them, one after another.
+fn sheet(models: int, tiles: [u8]) -> [u8]! {
+	if models<1 { fail("a sheet needs a model") }
+	let side = tile_side(models)
+	let high = sheet_height(models)
+	if len(tiles)<_shown(models)*side*side*3 { fail("a sheet needs a tile for each model") }
+	let out: [u8] = array(SHEET_WIDTH*high*3, 46)
+	for i in 0..SHEET_WIDTH*high {
+		out[i*3+1] = 49
+		out[i*3+2] = 56
+	}
+	let across = _across(_shown(models))
+	for i in 0.._shown(models) {
+		let x = _GAP+i%across*(side+_GAP)
+		let y = _GAP+i/across*(side+_GAP)
+		if y+side>high { continue }
+		for row in 0..side {
+			let to = ((y+row)*SHEET_WIDTH+x)*3
+			let from = (i*side+row)*side*3
+			for k in 0..side*3 { out[to+k] = tiles[from+k] }
+		}
+	}
+	return out
+}
+
+value struct _Spot {
+	at: vec3 // in dots, and how far
+	real: vec3
+}
+
+// A model with light on it before a grey wall, for a package without frames of the engine. Drawn twice as large and made smooth.
+fn thumbnail(s: model_scene.Scene, wide, high: int, view: mat4, eye: vec3) -> [u8]! {
+	if wide<1||high<1||wide>4096||high>4096 { fail("thumbnail size must be 1..4096") }
+	let w = wide*2
+	let h = high*2
+	let depth: [f32] = array(w*h, _FAR)
+	let colour: [vec3] = array(w*h, vec3(0.0))
+	for y in 0..h {
+		let t: f32 = f32(y)/f32(max(h-1, 1))
+		let v: f32 = 0.93-0.13*t
+		for x in 0..w { colour[y*w+x] = vec3(v, v, v+0.01) }
+	}
+	let key = model_draft.unit(vec3(-0.45, 0.8, 0.4))
+	let fill = model_draft.unit(vec3(0.6, 0.2, -0.5))
+	let share: f32 = f32(1.0)/f32(255.0)/f32(3.0)
+	let third: f32 = f32(1.0)/f32(3.0)
+	let gamma: f32 = f32(1.0)/f32(2.2)
+	let p = array(3, _Spot { at: vec3(0.0), real: vec3(0.0) })
+	for piece in s.pieces {
+		let base: vec4 = piece.material>=0&&piece.material<len(s.colours) ? s.colours[piece.material] : vec4(0.8, 0.8, 0.8, 1.0)
+		for t in 0..piece.count/3 {
+			var tint = vec3(0.0)
+			var behind = false
+			for k in 0..3 {
+				let v = s.vertices[s.corners[piece.first+t*3+k]]
+				let real = model_draft.point(s.at[piece.node], vec3(v.x, v.y, v.z))
+				let c = view*vec4(real, 1.0)
+				if c.w<=0.000001 {
+					behind = true
+					break
+				}
+				p[k] = _Spot { at: vec3((c.x/c.w*0.5+0.5)*f32(w), (0.5-c.y/c.w*0.5)*f32(h), c.z/c.w), real: real }
+				tint = tint+vec3(f32(v.colour&255), f32(v.colour>>8&255), f32(v.colour>>16&255))*share
+			}
+			if behind { continue }
+			let a: vec3 = p[0].real
+			let b: vec3 = p[1].real
+			let c: vec3 = p[2].real
+			var n = model_draft.face(a, b, c)
+			let middle: vec3 = (a+b+c)*third
+			if dot(n, eye-middle)<0.0 { n = n*(-1.0) } // meshes in work may be open: both sides show
+			let light: f32 = 0.30+0.55*max(0.0, dot(n, key))+0.18*max(0.0, dot(n, fill))+0.10*(n.y*0.5+0.5)
+			let shown = vec3(math.powf(clamp(base.x*tint.x*light, 0.0, 1.0), gamma), math.powf(clamp(base.y*tint.y*light, 0.0, 1.0), gamma), math.powf(clamp(base.z*tint.z*light, 0.0, 1.0), gamma))
+			_fill(p[0].at, p[1].at, p[2].at, shown, w, h, depth, colour)
+		}
+	}
+	let out: [u8] = array(wide*high*3, 0)
+	for y in 0..high {
+		for x in 0..wide {
+			let a = (y*2)*w+x*2
+			let v = (((vec3(0.0)+colour[a])+colour[a+1])+colour[a+w])+colour[a+w+1]
+			let at = (y*wide+x)*3
+			out[at] = _byte(v.x/4.0*255.0+0.5)
+			out[at+1] = _byte(v.y/4.0*255.0+0.5)
+			out[at+2] = _byte(v.z/4.0*255.0+0.5)
+		}
+	}
+	return out
+}
+
+fn _fill(a, b, c, shown: vec3, w, h: int, depth: [f32], colour: [vec3]) {
+	let area: f32 = (b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y)
+	if abs(area)<0.000000001 { return }
+	let left = max(0, int(floor(min(min(a.x, b.x), c.x))))
+	let right = min(w-1, int(ceil(max(max(a.x, b.x), c.x))))
+	let top = max(0, int(floor(min(min(a.y, b.y), c.y))))
+	let bottom = min(h-1, int(ceil(max(max(a.y, b.y), c.y))))
+	for y in top..bottom+1 {
+		let py: f32 = f32(y)+0.5
+		for x in left..right+1 {
+			let px: f32 = f32(x)+0.5
+			let w0: f32 = ((b.x-px)*(c.y-py)-(c.x-px)*(b.y-py))/area
+			let w1: f32 = ((c.x-px)*(a.y-py)-(a.x-px)*(c.y-py))/area
+			let w2: f32 = 1.0-w0-w1
+			if w0<0.0||w1<0.0||w2<0.0 { continue }
+			let z: f32 = w0*a.z+w1*b.z+w2*c.z
+			let at = y*w+x
+			if z< -0.0001||z>1.0001||z>=depth[at] { continue }
+			depth[at] = z
+			colour[at] = shown
+		}
+	}
+}
+
+test "marks and names" {
+	assert mark([])=="cbf29ce484222325"
+	assert mark([97])=="af63dc4c8601ec8c"
+	assert _id_ok("a1-b")&&!_id_ok("-a")&&!_id_ok("a")&&!_id_ok("aB")
+	assert _version_ok("1.20.3")&&!_version_ok("1.2")&&!_version_ok("1..2")
+	assert _folder_ok("a/b")&&!_folder_ok("/a")&&!_folder_ok("a/../b")&&!_folder_ok("a/")
+	assert _letters("я1")==2
+	assert tile_side(1)==1264&&sheet_height(4)==tile_side(4)+16
+}

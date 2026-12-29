@@ -1,0 +1,748 @@
+==== recording
+VideoEncoder can {"codec":"avc1.64001f","width":1280,"height":720,"bitrate":8000000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"}}
+AudioEncoder can {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+ready
+-- pictures 16 12 30 1 500 4
+new VideoEncoder output,error
+VideoEncoder configure {"codec":"avc1.64001f","width":16,"height":12,"bitrate":500000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"},"hardwareAcceleration":"no-preference"}
+pictures open
+-- state
+pictures wait 0
+record
+-- picture 0 33333
+picture RGBA 16x12 at 0 for 33333 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":true}
+bytes b4760ac1
+taken 1
+-- picture 33333 33333
+picture RGBA 16x12 at 33333 for 33333 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":false}
+bytes f3c0ad38
+taken 1
+-- () => all.VideoEncoder.out()
+-- state
+pictures wait 1
+chunk 6 bytes 82594c58 at 0 0 for 33333 whole
+record 01 02 03 04 05
+-- picture 66666 33333
+picture RGBA 16x12 at 66666 for 33333 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":false}
+bytes 95e9cc7a
+taken 1
+-- picture 99999 33333
+picture RGBA 16x12 at 99999 for 33333 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":false}
+bytes cd58f8cf
+taken 1
+-- picture 133333 33333
+picture RGBA 16x12 at 133333 for 33333 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":true}
+bytes 6df131fc
+taken 1
+-- () => all.VideoEncoder.out(2)
+-- picture 400000 33333
+picture RGBA 16x12 at 400000 for 33333 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":true}
+bytes 49ac4699
+taken 1
+chunk 7 bytes 0ddc0718 at 33333 33333 for 33333
+chunk 8 bytes f1ba0e25 at 66666 66666 for 33333
+-- state
+pictures wait 3
+record 01 02 03 04 05
+-- picture 420000 1000 8 8
+taken 0
+-- sound 48000 2
+new AudioEncoder output,error
+AudioEncoder configure {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+sound open
+-- state
+pictures wait 3
+record 01 02 03 04 05
+sound waits 0
+record 11 90
+-- samples 2048
+sound f32 48000 2 x 1024 at 0 36cacbbe
+taken 1
+-- samples 2048
+sound f32 48000 2 x 1024 at 21333 36cacbbe
+taken 1
+-- samples 3
+taken 0
+-- samples 0
+taken 1
+-- state
+pictures wait 3
+record 01 02 03 04 05
+sound waits 1
+record 11 90
+-- () => all.AudioEncoder.out()
+-- state
+pictures wait 3
+record 01 02 03 04 05
+sound waits 0
+chunk 7 bytes b1182657 at 0 0 for 21333 whole
+record 01 02 03 04 05
+-- finish
+VideoEncoder flush 3
+pictures finish 1
+AudioEncoder flush 1
+sound finish 1
+-- state
+pictures wait 3
+record 01 02 03 04 05
+sound waits 1
+record 01 02 03 04 05
+-- () => { all.VideoEncoder.done(); all.AudioEncoder.done(); }
+-- state
+pictures wait 0
+chunk 9 bytes 9478258b at 99999 99999 for 33333
+chunk 10 bytes 511ef238 at 133333 133333 for 33333 whole
+chunk 11 bytes 35e7e574 at 400000 400000 for 33333 whole
+record 01 02 03 04 05
+sound waits 0
+chunk 7 bytes 8ee47956 at 21333 21333 for 21333 whole
+record 01 02 03 04 05
+-- drop
+VideoEncoder close
+AudioEncoder close
+==== recording, other browser
+VideoEncoder can {"codec":"avc1.64001f","width":1280,"height":720,"bitrate":8000000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"}}
+AudioEncoder can {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+ready
+-- pictures 16 12 30 1 500 4
+new VideoEncoder output,error
+VideoEncoder configure {"codec":"avc1.64001f","width":16,"height":12,"bitrate":500000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"},"hardwareAcceleration":"no-preference"}
+pictures open
+-- state
+pictures wait 0
+record
+-- picture 0 33333
+picture RGBA 16x12 at 0 for 33333 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":true}
+bytes b4760ac1
+taken 1
+-- picture 33333 33333
+picture RGBA 16x12 at 33333 for 33333 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":false}
+bytes f3c0ad38
+taken 1
+-- () => all.VideoEncoder.out()
+-- state
+pictures wait 1
+chunk 6 bytes 82594c58 at 0 0 for 33333 whole
+record 09 01 02 03 04 05 09
+-- picture 66666 33333
+picture RGBA 16x12 at 66666 for 33333 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":false}
+bytes 95e9cc7a
+taken 1
+-- picture 99999 33333
+picture RGBA 16x12 at 99999 for 33333 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":false}
+bytes cd58f8cf
+taken 1
+-- picture 133333 33333
+picture RGBA 16x12 at 133333 for 33333 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":true}
+bytes 6df131fc
+taken 1
+-- () => all.VideoEncoder.out(2)
+-- picture 400000 33333
+picture RGBA 16x12 at 400000 for 33333 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":true}
+bytes 49ac4699
+taken 1
+chunk 7 bytes 0ddc0718 at 33333 33333 for 33333
+chunk 8 bytes f1ba0e25 at 66666 66666 for 33333
+-- state
+pictures wait 3
+record 09 01 02 03 04 05 09
+-- picture 420000 1000 8 8
+taken 0
+-- sound 48000 2
+new AudioEncoder output,error
+AudioEncoder configure {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+sound open
+-- state
+pictures wait 3
+record 09 01 02 03 04 05 09
+sound waits 0
+record 11 90
+-- samples 2048
+sound f32 48000 2 x 1024 at 0 36cacbbe
+taken 1
+-- samples 2048
+sound f32 48000 2 x 1024 at 21333 36cacbbe
+taken 1
+-- samples 3
+taken 0
+-- samples 0
+taken 1
+-- state
+pictures wait 3
+record 09 01 02 03 04 05 09
+sound waits 1
+record 11 90
+-- () => all.AudioEncoder.out()
+-- state
+pictures wait 3
+record 09 01 02 03 04 05 09
+sound waits 0
+chunk 7 bytes b1182657 at 0 0 for 0 whole
+record 09 01 02 03 04 05 09
+-- finish
+VideoEncoder flush 3
+pictures finish 1
+AudioEncoder flush 1
+sound finish 1
+-- state
+pictures wait 3
+record 09 01 02 03 04 05 09
+sound waits 1
+record 09 01 02 03 04 05 09
+-- () => { all.VideoEncoder.done(); all.AudioEncoder.done(); }
+-- state
+pictures wait 0
+chunk 9 bytes 9478258b at 99999 99999 for 33333
+chunk 10 bytes 511ef238 at 133333 133333 for 33333 whole
+chunk 11 bytes 35e7e574 at 400000 400000 for 33333 whole
+record 09 01 02 03 04 05 09
+sound waits 0
+chunk 7 bytes 8ee47956 at 21333 21333 for 0 whole
+record 09 01 02 03 04 05 09
+-- drop
+VideoEncoder close
+AudioEncoder close
+==== sizes
+VideoEncoder can {"codec":"avc1.64001f","width":1280,"height":720,"bitrate":8000000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"}}
+AudioEncoder can {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+ready
+-- pictures 1280 720 30 1 8000 60
+new VideoEncoder output,error
+VideoEncoder configure {"codec":"avc1.64001f","width":1280,"height":720,"bitrate":8000000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"},"hardwareAcceleration":"no-preference"}
+pictures open
+-- pictures 1920 1080 30 1 8000 60
+VideoEncoder close
+new VideoEncoder output,error
+VideoEncoder configure {"codec":"avc1.640028","width":1920,"height":1080,"bitrate":8000000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"},"hardwareAcceleration":"no-preference"}
+pictures open
+-- pictures 1920 1080 60 1 50 0
+VideoEncoder close
+new VideoEncoder output,error
+VideoEncoder configure {"codec":"avc1.640033","width":1920,"height":1080,"bitrate":100000,"framerate":60,"latencyMode":"realtime","avc":{"format":"avc"},"hardwareAcceleration":"no-preference"}
+pictures open
+-- pictures 1280 720 60000 1001 8000 60
+VideoEncoder close
+new VideoEncoder output,error
+VideoEncoder configure {"codec":"avc1.640028","width":1280,"height":720,"bitrate":8000000,"framerate":59,"latencyMode":"realtime","avc":{"format":"avc"},"hardwareAcceleration":"no-preference"}
+pictures open
+-- pictures 320 180 0 0 8000 1
+VideoEncoder close
+new VideoEncoder output,error
+VideoEncoder configure {"codec":"avc1.64001f","width":320,"height":180,"bitrate":8000000,"framerate":1,"latencyMode":"realtime","avc":{"format":"avc"},"hardwareAcceleration":"no-preference"}
+pictures open
+-- sound 44100 1
+new AudioEncoder output,error
+AudioEncoder configure {"codec":"mp4a.40.2","sampleRate":44100,"numberOfChannels":1,"bitrate":96000}
+sound open
+-- samples 441
+sound f32 44100 1 x 441 at 0 807bb5d1
+taken 1
+-- samples 441
+sound f32 44100 1 x 441 at 10000 807bb5d1
+taken 1
+-- samples 441
+sound f32 44100 1 x 441 at 20000 807bb5d1
+taken 1
+-- state
+pictures wait 0
+record
+sound waits 1
+record 12 08
+-- drop
+VideoEncoder close
+AudioEncoder close
+==== no codecs
+ready
+-- pictures 16 12 30 1 500 4
+pictures none
+-- sound 48000 2
+sound none
+-- movie 16 10
+movie none
+-- camera 640 480 30
+camera asked
+-- look
+camera fails: camera unavailable
+camera 0x0 30
+-- look
+camera 0x0 30
+-- cameras
+-- cameras
+-- away
+==== not supported
+VideoEncoder can {"codec":"avc1.64001f","width":1280,"height":720,"bitrate":8000000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"}}
+AudioEncoder can {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+ready
+-- pictures 16 12 30 1 500 4
+pictures none
+-- sound 48000 2
+sound none
+==== no answer
+VideoEncoder can {"codec":"avc1.64001f","width":1280,"height":720,"bitrate":8000000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"}}
+AudioEncoder can {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+ready
+-- pictures 16 12 30 1 500 4
+new VideoEncoder output,error
+VideoEncoder configure {"codec":"avc1.64001f","width":16,"height":12,"bitrate":500000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"},"hardwareAcceleration":"no-preference"}
+pictures open
+-- sound 48000 2
+new AudioEncoder output,error
+AudioEncoder configure {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+sound open
+-- picture 0 33333
+picture RGBA 16x12 at 0 for 33333 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":true}
+bytes b4760ac1
+taken 1
+-- () => all.VideoEncoder.fall()
+warn Nemi REEL WebCodecs encoder: EncodingError: it broke
+-- state
+pictures wait 0
+record
+sound waits 0
+record 11 90
+-- picture 1 2
+taken 0
+-- finish
+pictures finish 0
+AudioEncoder flush 0
+sound finish 1
+-- samples 20
+sound f32 48000 2 x 10 at 0 13105280
+taken 1
+-- () => all.AudioEncoder.fall()
+warn Nemi REEL WebCodecs audio encoder: EncodingError: it broke
+-- state
+pictures wait 0
+record
+sound waits 0
+record 11 90
+-- samples 20
+taken 0
+-- finish
+pictures finish 0
+sound finish 0
+-- drop
+VideoEncoder close
+AudioEncoder close
+==== refusals
+VideoEncoder can {"codec":"avc1.64001f","width":1280,"height":720,"bitrate":8000000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"}}
+AudioEncoder can {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+ready
+-- () => { refuse = true; }
+-- pictures 16 12 30 1 500 4
+new VideoEncoder output,error
+VideoEncoder configure {"codec":"avc1.64001f","width":16,"height":12,"bitrate":500000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"},"hardwareAcceleration":"no-preference"}
+warn Nemi REEL WebCodecs encoder: NotSupportedError: no such thing
+pictures refused
+-- sound 48000 2
+new AudioEncoder output,error
+AudioEncoder configure {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+warn Nemi REEL WebCodecs audio encoder: NotSupportedError: no such thing
+sound refused
+-- movie 16 10
+new VideoDecoder output,error
+VideoDecoder configure {"codec":"avc1.64001f","description":"Uint8Array 17 cd0d9b42","codedWidth":16,"codedHeight":10,"optimizeForLatency":true}
+movie none
+-- () => { refuse = false; }
+-- pictures 16 12 30 1 500 4
+new VideoEncoder output,error
+VideoEncoder configure {"codec":"avc1.64001f","width":16,"height":12,"bitrate":500000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"},"hardwareAcceleration":"no-preference"}
+pictures open
+-- sound 48000 2
+new AudioEncoder output,error
+AudioEncoder configure {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+sound open
+-- () => { refuse = true; }
+-- picture 0 5
+picture RGBA 16x12 at 0 for 5 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":true}
+warn Nemi REEL WebCodecs encoder: TypeError: no more
+taken 0
+-- samples 20
+sound f32 48000 2 x 10 at 0 13105280
+warn Nemi REEL WebCodecs audio encoder: TypeError: no more
+taken 0
+-- state
+pictures wait 0
+record
+sound waits 0
+record 11 90
+-- finish
+pictures finish 0
+sound finish 0
+-- drop
+VideoEncoder close
+AudioEncoder close
+-- () => { refuse = false; bad = true; }
+-- pictures 16 12 30 1 500 4
+new VideoEncoder output,error
+VideoEncoder configure {"codec":"avc1.64001f","width":16,"height":12,"bitrate":500000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"},"hardwareAcceleration":"no-preference"}
+pictures open
+-- sound 48000 2
+new AudioEncoder output,error
+AudioEncoder configure {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+sound open
+-- picture 0 5
+picture RGBA 16x12 at 0 for 5 {"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"} {"keyFrame":true}
+bytes b4760ac1
+taken 1
+-- samples 8
+sound f32 48000 2 x 4 at 0 b59f9b3b
+taken 1
+-- finish
+VideoEncoder flush 1
+pictures finish 1
+AudioEncoder flush 1
+sound finish 1
+-- state
+pictures wait 0
+record
+sound waits 0
+record 11 90
+-- drop
+VideoEncoder close
+AudioEncoder close
+==== movie
+VideoEncoder can {"codec":"avc1.64001f","width":1280,"height":720,"bitrate":8000000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"}}
+AudioEncoder can {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+ready
+-- movie 16 10 1
+movie none
+-- movie 16 10
+new VideoDecoder output,error
+VideoDecoder configure {"codec":"avc1.64001f","description":"Uint8Array 17 cd0d9b42","codedWidth":16,"codedHeight":10,"optimizeForLatency":true}
+movie open
+-- sample 101 20 0 40000
+chunk key 25 bytes fcd4cd61 at 0 for 40000
+taken 1
+-- sample 65 21 40000 40000
+chunk delta 26 bytes 82c95fa at 40000 for 40000
+taken 1
+-- state
+movie waits 2
+-- () => all.VideoDecoder.out()
+-- state
+movie waits 2
+picture 16x10 b2d68dc5 at 0 for 40000
+-- sample 65 30 80000 40000
+chunk delta 35 bytes 2359f612 at 80000 for 40000
+taken 1
+-- () => all.VideoDecoder.out(5)
+-- state
+movie waits 2
+picture 16x10 ea7fcec5 at 40000 for 40000
+picture 16x10 80e24fc5 at 80000 for 40000
+-- sample 1 9 120000 40000
+chunk delta 14 bytes 34cf2a8e at 120000 for 40000
+taken 1
+-- flush
+VideoDecoder flush 1
+-- state
+movie waits 1
+-- () => all.VideoDecoder.done()
+-- state
+movie waits 1
+picture 16x10 c125c2c5 at 120000 for 40000
+-- sample 101 20 0 40000
+chunk key 25 bytes fcd4cd61 at 0 for 40000
+taken 1
+-- sample 1 21 1 40000
+chunk delta 26 bytes 356d7155 at 1 for 40000
+taken 1
+-- () => all.VideoDecoder.out()
+-- reset
+VideoDecoder reset
+VideoDecoder configure {"codec":"avc1.64001f","description":"Uint8Array 17 cd0d9b42","codedWidth":16,"codedHeight":10,"optimizeForLatency":true}
+-- state
+movie waits 0
+-- sample 101 20 7 40000
+chunk key 25 bytes fc0c66d5 at 7 for 40000
+taken 1
+-- () => all.VideoDecoder.out()
+-- state
+movie waits 1
+picture 24x10 c36c2a45 at 7 for 40000
+-- () => { bad = true; }
+-- sample 1 5 3 4
+chunk delta 10 bytes d3dce59b at 3 for 4
+taken 1
+-- flush
+VideoDecoder flush 1
+-- state
+movie waits 0
+-- () => { refuse = true; }
+-- sample 1 5 3 4
+chunk delta 10 bytes d3dce59b at 3 for 4
+taken 0
+-- sample 1 5 3 4
+taken 0
+-- state
+movie waits 0
+-- flush
+-- reset
+VideoDecoder reset
+-- state
+movie waits 0
+-- () => { refuse = false; }
+-- reset
+VideoDecoder reset
+VideoDecoder configure {"codec":"avc1.64001f","description":"Uint8Array 17 cd0d9b42","codedWidth":16,"codedHeight":10,"optimizeForLatency":true}
+-- sample 101 20 7 40000
+chunk key 25 bytes fc0c66d5 at 7 for 40000
+taken 1
+-- () => all.VideoDecoder.out()
+-- drop
+VideoDecoder close
+-- movie 16 10
+new VideoDecoder output,error
+VideoDecoder configure {"codec":"avc1.64001f","description":"Uint8Array 17 cd0d9b42","codedWidth":16,"codedHeight":10,"optimizeForLatency":true}
+movie open
+-- sample 101 20 7 40000
+chunk key 25 bytes fc0c66d5 at 7 for 40000
+taken 1
+-- () => all.VideoDecoder.fall()
+warn Nemi REEL WebCodecs: EncodingError: it broke
+-- state
+movie waits 0
+-- sample 101 20 7 40000
+taken 0
+-- drop
+VideoDecoder close
+==== movie without lengths
+VideoEncoder can {"codec":"avc1.64001f","width":1280,"height":720,"bitrate":8000000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"}}
+AudioEncoder can {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+ready
+-- movie 16 10 1
+movie none
+-- movie 16 10
+new VideoDecoder output,error
+VideoDecoder configure {"codec":"avc1.64001f","description":"Uint8Array 17 cd0d9b42","codedWidth":16,"codedHeight":10,"optimizeForLatency":true}
+movie open
+-- sample 101 20 0 40000
+chunk key 25 bytes fcd4cd61 at 0 for 40000
+taken 1
+-- sample 65 21 40000 40000
+chunk delta 26 bytes 82c95fa at 40000 for 40000
+taken 1
+-- state
+movie waits 2
+-- () => all.VideoDecoder.out()
+-- state
+movie waits 2
+picture 16x10 b2d68dc5 at 0 for 0
+-- sample 65 30 80000 40000
+chunk delta 35 bytes 2359f612 at 80000 for 40000
+taken 1
+-- () => all.VideoDecoder.out(5)
+-- state
+movie waits 2
+picture 16x10 ea7fcec5 at 40000 for 0
+picture 16x10 80e24fc5 at 80000 for 0
+-- sample 1 9 120000 40000
+chunk delta 14 bytes 34cf2a8e at 120000 for 40000
+taken 1
+-- flush
+VideoDecoder flush 1
+-- state
+movie waits 1
+-- () => all.VideoDecoder.done()
+-- state
+movie waits 1
+picture 16x10 c125c2c5 at 120000 for 0
+-- sample 101 20 0 40000
+chunk key 25 bytes fcd4cd61 at 0 for 40000
+taken 1
+-- sample 1 21 1 40000
+chunk delta 26 bytes 356d7155 at 1 for 40000
+taken 1
+-- () => all.VideoDecoder.out()
+-- reset
+VideoDecoder reset
+VideoDecoder configure {"codec":"avc1.64001f","description":"Uint8Array 17 cd0d9b42","codedWidth":16,"codedHeight":10,"optimizeForLatency":true}
+-- state
+movie waits 0
+-- sample 101 20 7 40000
+chunk key 25 bytes fc0c66d5 at 7 for 40000
+taken 1
+-- () => all.VideoDecoder.out()
+-- state
+movie waits 1
+picture 24x10 c36c2a45 at 7 for 0
+-- () => { bad = true; }
+-- sample 1 5 3 4
+chunk delta 10 bytes d3dce59b at 3 for 4
+taken 1
+-- flush
+VideoDecoder flush 1
+-- state
+movie waits 0
+-- () => { refuse = true; }
+-- sample 1 5 3 4
+chunk delta 10 bytes d3dce59b at 3 for 4
+taken 0
+-- sample 1 5 3 4
+taken 0
+-- state
+movie waits 0
+-- flush
+-- reset
+VideoDecoder reset
+-- state
+movie waits 0
+-- () => { refuse = false; }
+-- reset
+VideoDecoder reset
+VideoDecoder configure {"codec":"avc1.64001f","description":"Uint8Array 17 cd0d9b42","codedWidth":16,"codedHeight":10,"optimizeForLatency":true}
+-- sample 101 20 7 40000
+chunk key 25 bytes fc0c66d5 at 7 for 40000
+taken 1
+-- () => all.VideoDecoder.out()
+-- drop
+VideoDecoder close
+-- movie 16 10
+new VideoDecoder output,error
+VideoDecoder configure {"codec":"avc1.64001f","description":"Uint8Array 17 cd0d9b42","codedWidth":16,"codedHeight":10,"optimizeForLatency":true}
+movie open
+-- sample 101 20 7 40000
+chunk key 25 bytes fc0c66d5 at 7 for 40000
+taken 1
+-- () => all.VideoDecoder.fall()
+warn Nemi REEL WebCodecs: EncodingError: it broke
+-- state
+movie waits 0
+-- sample 101 20 7 40000
+taken 0
+-- drop
+VideoDecoder close
+==== camera
+VideoEncoder can {"codec":"avc1.64001f","width":1280,"height":720,"bitrate":8000000,"framerate":30,"latencyMode":"realtime","avc":{"format":"avc"}}
+AudioEncoder can {"codec":"mp4a.40.2","sampleRate":48000,"numberOfChannels":2,"bitrate":160000}
+ready
+-- cameras
+cameras asked
+-- cameras
+cameras asked
+camera 'web:a1' 'Лицо' 1 1
+camera 'web:b2' 'Camera 2' 2 1
+camera 'web:c3' 'Plain' 0 1
+camera 'web:d4' 'Broken' 0 1
+camera 'web:e5' 'Empty' 0 1
+-- camera 640 480 30
+camera wish {"video":{"width":{"ideal":640},"height":{"ideal":480},"frameRate":{"ideal":30},"facingMode":"user"},"audio":false}
+camera asked
+-- look
+camera 0x0 30
+-- () => { give(); return new Promise((r) => setTimeout(r, 300)); }
+-- () => new Promise((r) => { pen.fillStyle = '#a0c0e0'; pen.fillRect(4, 4, 9, 9); video.srcObject.getVideoTracks()[0].requestFrame(); setTimeout(r, 300); })
+-- () => { nemiLog.push(`video ${video.muted} ${video.playsInline} ${video.autoplay} ${video.srcObject.constructor.name}`); }
+video true true true MediaStream
+-- look
+camera picture 32x20 5efc1745
+camera 32x20 30
+-- look
+camera 32x20 30
+-- () => new Promise((r) => { pen.fillStyle = '#a0c0e0'; pen.fillRect(4, 4, 9, 9); video.srcObject.getVideoTracks()[0].requestFrame(); setTimeout(r, 300); })
+-- look
+camera picture 32x20 5efc1745
+camera 32x20 30
+-- look
+camera 32x20 30
+-- away
+track stops
+-- () => { nemiLog.push(`video ${video.srcObject}`); }
+video null
+-- camera 320 240 0 b2
+camera wish {"video":{"width":{"ideal":320},"height":{"ideal":240},"deviceId":{"exact":"b2"}},"audio":false}
+camera asked
+-- away
+-- () => give()
+track stops
+-- cameras
+cameras asked
+camera 'web:a1' 'Лицо' 1 1
+camera 'web:b2' 'Camera 2' 2 1
+camera 'web:c3' 'Plain' 0 1
+camera 'web:d4' 'Broken' 0 1
+camera 'web:e5' 'Empty' 0 1
+-- () => { trouble = 'x'; }
+-- cameras
+cameras asked
+camera 'web:a1' 'Лицо' 1 1
+camera 'web:b2' 'Camera 2' 2 1
+camera 'web:c3' 'Plain' 0 1
+camera 'web:d4' 'Broken' 0 1
+camera 'web:e5' 'Empty' 0 1
+-- () => { trouble = ''; }
+-- cameras
+cameras asked
+camera 'web:a1' 'Лицо' 1 1
+camera 'web:b2' 'Camera 2' 2 1
+camera 'web:c3' 'Plain' 0 1
+camera 'web:d4' 'Broken' 0 1
+camera 'web:e5' 'Empty' 0 1
+-- cameras
+cameras asked
+camera 'web:a1' 'Лицо' 1 1
+camera 'web:b2' 'Camera 2' 2 1
+camera 'web:c3' 'Plain' 0 1
+camera 'web:d4' 'Broken' 0 1
+camera 'web:e5' 'Empty' 0 1
+-- trouble NotAllowedError
+-- camera 640 480 30
+camera wish {"video":{"width":{"ideal":640},"height":{"ideal":480},"frameRate":{"ideal":30},"facingMode":"user"},"audio":false}
+camera asked
+-- look
+camera fails: camera permission not granted
+camera 0x0 30
+-- look
+camera 0x0 30
+-- away
+-- trouble SecurityError
+-- camera 640 480 30
+camera wish {"video":{"width":{"ideal":640},"height":{"ideal":480},"frameRate":{"ideal":30},"facingMode":"user"},"audio":false}
+camera asked
+-- look
+camera fails: camera permission not granted
+camera 0x0 30
+-- look
+camera 0x0 30
+-- away
+-- trouble NotFoundError
+-- camera 640 480 30
+camera wish {"video":{"width":{"ideal":640},"height":{"ideal":480},"frameRate":{"ideal":30},"facingMode":"user"},"audio":false}
+camera asked
+-- look
+camera fails: no camera matches
+camera 0x0 30
+-- look
+camera 0x0 30
+-- away
+-- trouble OverconstrainedError
+-- camera 640 480 30
+camera wish {"video":{"width":{"ideal":640},"height":{"ideal":480},"frameRate":{"ideal":30},"facingMode":"user"},"audio":false}
+camera asked
+-- look
+camera fails: no camera matches
+camera 0x0 30
+-- look
+camera 0x0 30
+-- away
+-- trouble AbortError
+-- camera 640 480 30
+camera wish {"video":{"width":{"ideal":640},"height":{"ideal":480},"frameRate":{"ideal":30},"facingMode":"user"},"audio":false}
+camera asked
+-- look
+camera fails: camera unavailable
+camera 0x0 30
+-- look
+camera 0x0 30
+-- away
+-- trouble nothing
+-- camera 640 480 30
+camera wish {"video":{"width":{"ideal":640},"height":{"ideal":480},"frameRate":{"ideal":30},"facingMode":"user"},"audio":false}
+camera asked
+-- look
+camera fails: camera unavailable
+camera 0x0 30
+-- look
+camera 0x0 30
+-- away

@@ -21,7 +21,6 @@ namespace nemi::editor {
 
 // SpectraFX graph authoring is in a separate translation unit.
 void registerSpectraGraphOps(Workspace& ws);
-void registerSpectraGpuFileOps(Workspace& ws);
 
 namespace {
 
@@ -313,7 +312,7 @@ std::optional<Json> fxAnswer(const Workspace& ws, const std::string& what, const
 void registerFxOps(Workspace& ws) {
     registerFledgeOps(ws, "fx");
     registerSpectraGraphOps(ws);
-    registerSpectraGpuFileOps(ws);
+    registerFledgeOps(ws, "fxfiles");
 }
 
 } // namespace nemi::editor

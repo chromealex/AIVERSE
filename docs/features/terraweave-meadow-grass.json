@@ -6,7 +6,7 @@
     "CMakeLists.txt",
     "apps/editor/EditorAgent.cpp",
     "apps/editor/PhysisNaturePreview.h",
-    "apps/editor/core/TerraWeaveOps.h",
+    "apps/editor/core/TerraWeaveOps.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-native/tests/StudioSessionTests.cpp",
     "docs/agent-handoffs/meadow-grass-integration.md",
@@ -119,7 +119,7 @@
       "status": "pass",
       "note": "Map JSON stores meadow parameters through the TerraWeave operations.",
       "evidence": [
-        "apps/editor/core/TerraWeaveOps.h",
+        "apps/editor/core/TerraWeaveOps.cpp",
         "tests/terraweave_meadow_mcp.py"
       ]
     },

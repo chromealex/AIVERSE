@@ -4,6 +4,7 @@
 // by one and look for their points with rays.
 #include "recorder.h"
 #include "relief_receivers.h"
+#include "engine/platform/Platform.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/PrismaData.h"
 #include "engine/render/RtReflections.h"
@@ -424,7 +425,7 @@ int run(bool wide, int count, bool each, uint32_t want) {
     return 0;
 }
 
-int main(int argc, char** argv) {
+int nemiMain(int argc, char** argv) { // the platform layer of nemi_runtime has main()
     if (argc > 2 && *argv[2] == 's') return run_surfaces(std::atoi(argv[1]), true, 0);
     if (argc > 1) return run(argc > 2, std::atoi(argv[1]), true, 0);
     const int plain = run(false, 400, false, 0x8a7e0673u);

@@ -88,7 +88,7 @@
     "examples/destruction/gate_demo.cpp",
     "libraries/include/nemilib/mechanics/BreakablesShatter.h",
     "libraries/include/nemilib/modeling/Modeling.h",
-    "libraries/modeling/Destruction.cpp",
+    "engine/fledge/model_break.fdg",
     "skills/visuals/nemi-modeling/SKILL.md",
     "tests/destruction_adapters_test.cpp",
     "tests/destruction_bake.py",

@@ -229,6 +229,8 @@ private:
     std::function<void(uint64_t)> previewAgentDisconnect_;
     std::map<uint64_t,int> previewAgentConnections_;
     int indexFor(const std::string& id) const;
+    void editRegions(const std::vector<std::pair<size_t,Json>>& areas);
+    Json regionsTogether(const char* step,const Json& params);
     editor::Workspace ws_;
     editor::MapCollabSession collab_;
     Json collabRequest(const std::string& method, const Json& params);

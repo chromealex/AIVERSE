@@ -4,8 +4,9 @@
 // segments live a fixed time and fade at the end; the total count is bounded. The view samples the wheel contact
 // points every frame and draws the segments (two quads: a soft wide one and a dark narrow one look right from
 // above). Presentation only: no renderer dependency, the caller converts to its own vector type.
+#include "engine/fledge/CarLights.h"
 #include <algorithm>
-#include <cmath>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -14,7 +15,10 @@
 
 namespace nemi::lib::mechanics {
 
-struct TrailPoint { float x = 0, y = 0, z = 0; };
+struct TrailPoint {
+    float x = 0, y = 0, z = 0;
+    operator std::array<float, 3>() const { return {x, y, z}; }
+};
 
 struct TyreTrailsConfig {
     std::size_t limit = 1536;          // segments kept at most (oldest dropped)
@@ -22,6 +26,7 @@ struct TyreTrailsConfig {
     float minStep = 0.045f;            // shorter moves are merged into the next segment
     float maxJump = 2.0f, maxRise = 0.2f;   // a teleport / a step up breaks the trail
     float slipSpeed = 4, slipLateral = 5, slipSteer = 0.08f;   // slipping(): speed, yaw rate x speed, steer
+    operator fledge::SkidRules() const { return {std::int64_t(limit), lifetime, fadeTail, minStep, maxJump, maxRise, slipSpeed, slipLateral, slipSteer}; }
 };
 
 struct TyreTrails {
@@ -34,14 +39,13 @@ struct TyreTrails {
     // turns hard (yaw rate in turns per second x speed) with the wheel turned.
     static bool slipping(float speed, float yawRate, float steer, bool grounded, bool drift, std::uint32_t slipMask,
                          const TyreTrailsConfig& c = {}) {
-        return grounded && speed > c.slipSpeed &&
-               (drift || slipMask || (std::abs(yawRate) * 6.2831853f * speed > c.slipLateral && std::abs(steer) > c.slipSteer));
+        return fledge::wheelSlips(c, speed, yawRate, steer, grounded, drift, slipMask != 0);
     }
     void sample(std::uint64_t wheel, TrailPoint p, bool active, double now, const TyreTrailsConfig& c = {}) {
         auto& old = wheels[wheel];
-        const float d = std::hypot(p.x - old.p.x, p.z - old.p.z);
-        if (!active || !old.active || d > c.maxJump || std::abs(p.y - old.p.y) > c.maxRise) { old = {p, active}; return; }
-        if (d < c.minStep) return;
+        const auto way = fledge::skidStep(c, old.p, old.active, p, active);
+        if (way == fledge::SkidStep::Start) old = {p, active};
+        if (way != fledge::SkidStep::Mark) return;
         segments.push_back({old.p, p, now}); old = {p, true};
         while (segments.size() > c.limit) segments.pop_front();
     }
@@ -53,7 +57,7 @@ struct TyreTrails {
         for (auto i = wheels.begin(); i != wheels.end();) i = present.count(i->first) ? std::next(i) : wheels.erase(i);
     }
     float fade(const Segment& s, double now, const TyreTrailsConfig& c = {}) const {
-        return float(std::clamp((c.lifetime - (now - s.born)) / std::max(c.fadeTail, 1e-9), 0.0, 1.0));
+        return fledge::skidLeft(c, now - s.born);
     }
     void clear() { segments.clear(); wheels.clear(); }
 };
@@ -62,10 +66,8 @@ struct TyreTrails {
 // `forward` (unit, xz): halfTrack across, halfBase along, `lift` above the body origin.
 inline TrailPoint wheelContact(TrailPoint pos, float forwardX, float forwardZ, float halfTrack, float halfBase,
                                int wheel, float lift = 0.036f) {
-    const float side = wheel % 2 ? 1.f : -1.f, along = wheel < 2 ? 1.f : -1.f;
-    const float rightX = forwardZ, rightZ = -forwardX;
-    return {pos.x + rightX * side * halfTrack + forwardX * along * halfBase, pos.y + lift,
-            pos.z + rightZ * side * halfTrack + forwardZ * along * halfBase};
+    const auto p = fledge::wheelPlace(pos, forwardX, forwardZ, halfTrack, halfBase, wheel, lift);
+    return {p[0], p[1], p[2]};
 }
 
 } // namespace nemi::lib::mechanics

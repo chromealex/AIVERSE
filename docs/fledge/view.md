@@ -645,6 +645,46 @@ but still go on. Particles of a graph that are made again no longer start with t
   them with groups on the graphics card: no difference, 1.06 times the time (to do). Texts, definitions and the particles of the processor stay C++ until
   their owners move.
 
+- `fx_show.fdg` is the particle system of the processor (`ParticleSystem.h`): which effects there are, their pictures, meshes and batches, plays, looks
+  that an editor changes, the camera, and all that goes to the graphics card for the scene, the mask of what moves and the finished picture. It holds
+  the memory of the particles itself now; before, C++ held it and gave it with every call. C++ keeps names, files and definitions of effects, the
+  texts of shaders and graphs and the questions about the world, in `ParticleSystem.cpp`.
+  Differences: `reloadAll` gives the pipelines back that show particles on the finished picture (they stayed for good before); a graphics card that
+  refuses a shader at the start gets the others back; an effect that was called for and replaced by one with fewer calls before it started is left
+  out (that read past the end of a list). More than 5,000 random scenarios, no other difference, 1.1 times the time (to do).
+
+- `fx_cues.fdg` starts effects for ticks of the game and for what they hang on (`SpectraCueScheduler.h`, `CueScheduler.cpp`): each tick once, budgets of a
+  tick, a picture and what lasts, what goes when the game goes back in time. C++ keeps the names. 4,500 random scenarios: no difference.
+
+- `fx_backend.fdg` chooses what moves the particles of an emitter (`SpectraFxExecutionPolicy.h`); `fx_emitter.fdg` is one emitter of the graphics card
+  (`SpectraFxHybridEmitter.h`, `GpuEmitter.cpp`): births, order of what is seen through, dead particles left out, hits on the ground, distance, the twin
+  on the processor, and the effect that goes on when the graphics card fails; `fx_arena.fdg` is one pool that many emitters share
+  (`SpectraFxGpuSharedArena.h`, `GpuArena.cpp`). `SpectraFxGpuImpactFeedback.h` is part of the emitter now. C++ keeps names and the calls of the
+  particle system.
+  Differences: a pool that cannot be made gives its shader back; an emitter that starts again no longer sorts by the camera of the one before, and no
+  longer repeats an error of the one before. 2,400 random scenarios with refusals, no other difference, 1.09 times the time (to do); the process has
+  the same size after 4,000 and 9,000 frames.
+
+- `fx_playback.fdg` plays the effects of the graphics card for cues (`SpectraFxHybridPlayback.h`, `HybridPlayback.cpp`): with a key or once for a time,
+  alone or in pools that alike ones share, bounds of all particles, what goes on when a pool or the graphics card fails, and what waits until the
+  graphics card is done with it. C++ owns the emitters and pools, names and settings. 3,300 random scenarios with refusals: no difference, the same time,
+  the same size of the process after 9,000 frames.
+
+- `fx_entities.fdg` hangs effects on what a game shows (`SpectraFxEntityEffects.h`, `EntityEffects.cpp`): reads the "spectraFx" blocks of files, merges
+  the rules of a kind of thing, starts, moves and ends effects with it and answers its cues. C++ keeps the queue for the graphics card and calls the
+  particle system. 15,000 random scenarios (files with mistakes too): no difference, the same size of the process after 3,000 frames,
+  1.3 times the time (0.56 us instead of 0.43 us for a thing in a frame, to do).
+- What plays a graph (`SpectraGraphRuntime.h`): `engine/fledge/graph_play.fdg` picks the graphics card, the shared world or the processor, keeps the
+  numbers of programs and their data sources and plays bursts; `graph_on_card.fdg` says why an effect may not run on the graphics card and writes
+  the curves and the fingerprint. 36,000 random scenarios with graphs, effects and refusals (5.6 million lines of a log). One difference: after a
+  burst that the backend refused, the statistics of data sources are those of this burst, not of the one before. The text about a wrong slot of a
+  parameter no longer names it. The same size after 1.8 million bursts, 1.22 times the time (1.34 us instead of 1.09 us for a burst, a number, a step
+  and a drawing, to do).
+
+Memory: the objects above answer in rounds that free what an operation makes (docs/fledge-in-engine.md, "Objects"). Until stage 40 they did not: a
+question to C++ went through a function value, and an object of the graph particles or of the pool grew with each frame. Now questions go through
+`engine/fledge/AskDoor.h`, and the process has the same size after 12,000 frames of the pool and 5,000 pictures of the particle system.
+
 ### 2D skeletons
 
 12200 random skeletons with every kind of constraint, attachment, curve and animation were read, played, mixed and drawn by the old C++ and

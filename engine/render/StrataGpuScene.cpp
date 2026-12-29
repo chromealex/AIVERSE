@@ -1,4 +1,6 @@
+// The rows are made in engine/fledge/strata_gpu_rows.fdg.
 #include "StrataGpuScene.h"
+#include "engine/fledge/Call.h"
 
 #include <cmath>
 #include <cstring>
@@ -7,20 +9,24 @@
 #include <utility>
 
 namespace nemi::render::strata {
+using namespace fledge::detail;
 namespace {
 bool fail(std::string* error, const char* reason) {
     if (error) *error = reason;
     return false;
 }
-bool finiteBounds(const ClusterBounds& b) {
-    for (uint32_t i = 0; i < 3; ++i)
-        if (!std::isfinite(b.min[i]) || !std::isfinite(b.max[i]) ||
-            b.min[i] > b.max[i]) return false;
-    return true;
+template <class T> fl_arr_int words(const std::vector<T>& list) {
+    return {reinterpret_cast<int32_t*>(const_cast<T*>(list.data())), int64_t(list.size() * (sizeof(T) / 4))};
 }
-bool totalFits(uint64_t v) {
-    return v <= uint64_t(std::numeric_limits<uint32_t>::max());
+template <class T> fl_arr_f32 numbers(const std::vector<T>& list) {
+    return {reinterpret_cast<float*>(const_cast<T*>(list.data())), int64_t(list.size() * (sizeof(T) / 4))};
 }
+GpuRowsPlan planOf(const ModelAsset& source, uint64_t& clusters, uint64_t& roots) {
+    clusters = roots = 0;
+    for (const auto& p : source.primitives) clusters += p.geometry.nodes.size(), roots += p.geometry.roots.size();
+    return nemi_fdg_gpu_rows_plan(int32_t(source.primitives.size()), int64_t(clusters), int64_t(roots));
+}
+fl_arr_int rowsOf(std::vector<uint8_t>& payload) { return {reinterpret_cast<int32_t*>(payload.data()), int64_t(payload.size() / 4)}; }
 } // namespace
 
 bool packGpuMetadata(const ModelAsset& source, std::vector<uint8_t>& out,
@@ -28,92 +34,32 @@ bool packGpuMetadata(const ModelAsset& source, std::vector<uint8_t>& out,
     if (error) error->clear();
     if (source.primitives.empty() || source.primitives.size() > 65536)
         return fail(error, "Strata GPU metadata requires 1..65536 primitives");
-
-    uint64_t totalNodes = 0, totalRoots = 0;
     std::set<std::pair<uint32_t, uint32_t>> uniquePrimitives;
+    const ThreadMemory memory;
     for (const ModelPrimitiveAsset& p : source.primitives) {
-        const Asset& geometry = p.geometry;
-        if (!validate(geometry.nodes, geometry.roots) ||
-            geometry.bounds.size() != geometry.nodes.size())
+        const Asset& g = p.geometry;
+        if (!validate(g.nodes, g.roots) || g.bounds.size() != g.nodes.size())
             return fail(error, "invalid Strata GPU cluster tree");
         if (!uniquePrimitives.insert({p.mesh, p.primitive}).second ||
-            p.material != geometry.nodes.front().materialGroup)
+            p.material != g.nodes.front().materialGroup)
             return fail(error, "duplicate Strata primitive or inconsistent material");
-        for (size_t i = 0; i < geometry.nodes.size(); ++i) {
-            const auto& node = geometry.nodes[i];
-            if (node.materialGroup != p.material ||
-                !finiteBounds(geometry.bounds[i]) ||
-                node.firstIndex > geometry.indices.size() ||
-                node.indexCount > geometry.indices.size() - node.firstIndex)
-                return fail(error, "invalid Strata GPU bounds, index range or material");
-        }
-        totalNodes += geometry.nodes.size();
-        totalRoots += geometry.roots.size();
-        if (!totalFits(totalNodes) || !totalFits(totalRoots))
-            return fail(error, "Strata GPU metadata exceeds u32 capacity");
+        if (g.indices.size() > kMost ||
+            !nemi_fdg_gpu_rows_good(words(g.nodes), numbers(g.nodes), view(g.roots), numbers(g.bounds), int32_t(g.indices.size()), int32_t(p.material)))
+            return fail(error, "invalid Strata GPU bounds, index range or material");
     }
-    const uint64_t primitivesOffset = sizeof(GpuMetadataHeader);
-    const uint64_t nodesOffset =
-        primitivesOffset + source.primitives.size() * uint64_t(sizeof(GpuPrimitive));
-    const uint64_t rootsOffset = nodesOffset + totalNodes * sizeof(GpuNode);
-    const uint64_t endOffset = rootsOffset + totalRoots * sizeof(uint32_t);
-    const uint64_t alignedSize = (endOffset + 15u) & ~uint64_t(15u);
-    // Bound temporary and GPU metadata memory (source staging has tighter caps).
-    if (!totalFits(endOffset) || alignedSize > 64ull * 1024 * 1024)
-        return fail(error, "Strata GPU metadata payload too large");
-
-    std::vector<uint8_t> payload(size_t(alignedSize), uint8_t(0));
-    GpuMetadataHeader header;
-    header.primitiveCount = uint32_t(source.primitives.size());
-    header.nodeCount = uint32_t(totalNodes);
-    header.rootCount = uint32_t(totalRoots);
-    header.primitivesByteOffset = uint32_t(primitivesOffset);
-    header.nodesByteOffset = uint32_t(nodesOffset);
-    header.rootsByteOffset = uint32_t(rootsOffset);
-    std::memcpy(payload.data(), &header, sizeof(header));
-
+    uint64_t clusters = 0, roots = 0;
+    const GpuRowsPlan plan = planOf(source, clusters, roots);
+    if (!plan.words) return fail(error, "Strata GPU metadata payload too large");
+    std::vector<uint8_t> payload(size_t(plan.words) * 4);
+    nemi_fdg_gpu_rows_head(plan, int32_t(source.primitives.size()), int32_t(clusters), int32_t(roots), rowsOf(payload));
     uint32_t nextNode = 0, nextRoot = 0;
     for (size_t i = 0; i < source.primitives.size(); ++i) {
         const auto& p = source.primitives[i];
-        const Asset& a = p.geometry;
-        GpuPrimitive gpuPrimitive;
-        gpuPrimitive.mesh = p.mesh;
-        gpuPrimitive.primitive = p.primitive;
-        gpuPrimitive.materialGroup = p.material;
-        gpuPrimitive.nodeBase = nextNode;
-        gpuPrimitive.nodeCount = uint32_t(a.nodes.size());
-        gpuPrimitive.rootBase = nextRoot;
-        gpuPrimitive.rootCount = uint32_t(a.roots.size());
-        std::memcpy(payload.data() + primitivesOffset + i * sizeof(GpuPrimitive),
-                    &gpuPrimitive, sizeof(gpuPrimitive));
-
-        for (size_t j = 0; j < a.nodes.size(); ++j) {
-            const ClusterNode& n = a.nodes[j];
-            const ClusterBounds& b = a.bounds[j];
-            GpuNode gpu;
-            for (uint32_t k = 0; k < 3; ++k) {
-                gpu.boundsMin[k] = b.min[k];
-                gpu.boundsMax[k] = b.max[k];
-            }
-            gpu.firstChild = n.childCount ? nextNode + n.firstChild : invalidNode;
-            gpu.childCount = n.childCount;
-            gpu.sourceFirstIndex = n.firstIndex; // NOT a pooled index offset
-            gpu.sourceIndexCount = n.indexCount;
-            gpu.materialGroup = n.materialGroup;
-            gpu.resident = n.resident ? 1u : 0u;
-            gpu.geometricError = n.geometricError;
-            std::memcpy(payload.data() + nodesOffset +
-                        (size_t(nextNode) + j) * sizeof(GpuNode),
-                        &gpu, sizeof(gpu));
-        }
-        for (size_t j = 0; j < a.roots.size(); ++j) {
-            const uint32_t root = nextNode + a.roots[j];
-            std::memcpy(payload.data() + rootsOffset +
-                        (size_t(nextRoot) + j) * sizeof(uint32_t),
-                        &root, sizeof(root));
-        }
-        nextNode += uint32_t(a.nodes.size());
-        nextRoot += uint32_t(a.roots.size());
+        const Asset& g = p.geometry;
+        const uint32_t about[5]{p.mesh, p.primitive, p.material, nextNode, nextRoot};
+        nemi_fdg_gpu_rows_put(plan, int32_t(i), view(about), words(g.nodes), words(g.bounds), view(g.roots), rowsOf(payload));
+        nextNode += uint32_t(g.nodes.size());
+        nextRoot += uint32_t(g.roots.size());
     }
     out = std::move(payload);
     return true;
@@ -206,28 +152,13 @@ bool GpuMetadataScene::stage(gfx::Device& dev, const std::string& sourceKey,
     // Version 2 contains actual pooled GPU first-index offsets. Version 1
     // remains a pure CPU/local metadata format, never drawable. The metadata
     // and sidecar belong to one staged source lifetime and geometryRevision.
-    GpuMetadataHeader header;
-    std::memcpy(&header, payload.data(), sizeof(header));
-    header.version = 2;
-    std::memcpy(payload.data(), &header, sizeof(header));
-    uint64_t primitiveIndexOffset = 0;
-    for (size_t i = 0; i < asset.primitives.size(); ++i) {
-        const size_t descriptorOffset =
-            size_t(header.primitivesByteOffset) + i * sizeof(GpuPrimitive);
-        GpuPrimitive gpuPrimitive;
-        std::memcpy(&gpuPrimitive, payload.data() + descriptorOffset,
-                    sizeof(gpuPrimitive));
-        const uint64_t gpuFirst = uint64_t(span.firstIndex) +
-                                  primitiveIndexOffset;
-        if (gpuFirst > std::numeric_limits<uint32_t>::max()) {
-            releaseAuxiliaryGeometryIndices(dev, span);
-            ++stats_.indexFailed;
-            return false;
-        }
-        gpuPrimitive.gpuFirstIndex = uint32_t(gpuFirst);
-        std::memcpy(payload.data() + descriptorOffset, &gpuPrimitive,
-                    sizeof(gpuPrimitive));
-        primitiveIndexOffset += asset.primitives[i].geometry.indices.size();
+    std::vector<uint32_t> counts;
+    for (const auto& primitive : asset.primitives) counts.push_back(uint32_t(primitive.geometry.indices.size()));
+    uint64_t clusters = 0, roots = 0;
+    if (!nemi_fdg_gpu_rows_place(planOf(asset, clusters, roots), span.firstIndex, view(counts), rowsOf(payload))) {
+        releaseAuxiliaryGeometryIndices(dev, span);
+        ++stats_.indexFailed;
+        return false;
     }
 
     gfx::BufferDesc desc;

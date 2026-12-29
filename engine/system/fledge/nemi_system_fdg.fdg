@@ -561,7 +561,7 @@ use window_x11
 
 @export fn nemi_system_fdg_arcore_depth(row: [long], six: [f32], take: fn(ptr, int, int, int)) { arcore.depth(row, six, take) }
 
-// ---------------------------------------------------------------- web requests of Android, for engine/pack/http/HttpAndroid.cpp
+// ---------------------------------------------------------------- web requests of Android, for engine/system/http/HttpAndroid.cpp
 // The answer is a number of http_java.fdg, 0 when all came.
 @export fn nemi_system_fdg_java_http(
 	vm: long,

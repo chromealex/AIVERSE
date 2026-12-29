@@ -1,0 +1,247 @@
+// The bones of figures by their names (libraries/include/nemilib/animation): the way to a bone from the root, which bone is the hips or the left hand,
+// and which bones of two figures belong together.
+// GPU-TWIN: exempt: once for a skeleton that is loaded.
+use answer
+use figure_map
+use game_data as data
+use pose
+
+const HIPS = 1
+const HEAD = 6
+const LEFT_FOOT = 17
+const RIGHT_FOOT = 21
+
+fn roles() -> [str] = [
+	"Root", "Hips", "Spine", "Chest", "UpperChest", "Neck", "Head", "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand",
+	"LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftToes", "RightUpperLeg", "RightLowerLeg", "RightFoot", "RightToes"
+]
+
+// What tools for figures call each of them, without signs and in small letters.
+fn _other_names() -> [[str]] = [
+	["root", "armature"], ["hips", "pelvis", "hip", "ccbasehip"], ["spine", "spine1"], ["chest", "spine2", "spine01"], ["upperchest", "spine3"], ["neck", "neck1"], ["head"],
+	["leftshoulder", "lshoulder", "shoulderl"], ["leftupperarm", "leftarm", "lupperarm", "upperarml"], ["leftlowerarm", "leftforearm", "lforearm", "lowerarml"], ["lefthand", "lhand", "handl"],
+	["rightshoulder", "rshoulder", "shoulderr"], ["rightupperarm", "rightarm", "rupperarm", "upperarmr"], ["rightlowerarm", "rightforearm", "rforearm", "lowerarmr"], ["righthand", "rhand", "handr"],
+	["leftupleg", "leftupperleg", "leftthigh", "lthigh", "thighl"], ["leftleg", "leftlowerleg", "leftshin", "lshin", "shinl"], ["leftfoot", "lfoot", "footl"], ["lefttoes", "lefttoe", "ltoe"],
+	["rightupleg", "rightupperleg", "rightthigh", "rthigh", "thighr"], ["rightleg", "rightlowerleg", "rightshin", "rshin", "shinr"], ["rightfoot", "rfoot", "footr"], ["righttoes", "righttoe", "rtoe"]
+]
+
+struct Bones {
+	names: [str]
+	parents: [int]
+}
+
+// "root/Hips/Head"
+fn path(b: Bones, node: int) -> str! {
+	if node<0||node>=len(b.names) { fail("invalid bone index") }
+	var out = ""
+	var visited = 0
+	var n = node
+	while n>=0 {
+		visited++
+		if n>=len(b.names)||visited>len(b.names) { fail("invalid/cyclic skeleton hierarchy") }
+		if b.names[n]=="" { fail("unnamed skeleton node") }
+		out = out=="" ? b.names[n] : b.names[n]+"/"+out
+		n = b.parents[n]
+	}
+	return out
+}
+
+// Paths that are known already, from the first node on.
+struct _Paths {
+	bones: Bones
+	known: [str]
+	at: {str: int} // the first node of each
+}
+
+fn _find(p: _Paths, wanted: str) -> int! {
+	if has(p.at, wanted) { return p.at[wanted] }
+	while len(p.known)<len(p.bones.names) {
+		let i = len(p.known)
+		let own = path(p.bones, i)?
+		push(p.known, own)
+		if !has(p.at, own) { p.at[own] = i }
+		if own==wanted { return i }
+	}
+	return -1
+}
+
+fn _paths(b: Bones) -> _Paths = _Paths { bones: b, known: [], at: {} }
+
+// The node with this path, not one with only this name. -1: none.
+fn find(b: Bones, wanted: str) -> int! = wanted=="" ? -1 : _find(_paths(b), wanted)?
+
+fn _bare(name: str) -> str {
+	let out: [u8] = []
+	for i in 0..len(name) {
+		let c = int(name[i])
+		if c>='A'&&c<='Z' { push(out, c+32) } else if c>='a'&&c<='z'||c>='0'&&c<='9' { push(out, c) }
+	}
+	return str(out)
+}
+
+// The bone for each role, or -1. Only whole names count, also with something before them; where two bones fit, none is taken. The author has the last word.
+fn suggested(names: [str]) -> [int] {
+	let bare = map(names, n => _bare(n))
+	let out = array(len(roles()), -1)
+	let others = _other_names()
+	for role in 0..len(out) {
+		for name in others[role] {
+			var found = -1
+			var many = 0
+			for n in 0..len(bare) {
+				if ends_with(bare[n], name) {
+					found = n
+					many++
+				}
+			}
+			if many==1&&!contains(out, found) {
+				out[role] = found
+				break
+			}
+		}
+	}
+	return out
+}
+
+fn role(name: str) -> int! {
+	let all = roles()
+	for i in 0..len(all) {
+		if all[i]==name { return i }
+	}
+	fail("unknown humanoid role "+name)
+}
+
+// The document that keeps which bone is what. `paths` has one for each role, empty without a bone.
+fn profile(model: str, paths: [str]) -> data.Node {
+	let bones = data.new_object()
+	let all = roles()
+	for i in 0..len(all) {
+		if paths[i]!="" { data.put(bones, all[i], data.text_of(paths[i])) }
+	}
+	return answer.object(["format", "model", "bones"], [data.text_of("aiverse-humanoid-v1"), data.text_of(model), bones])
+}
+
+fn profile_paths(d: data.Node) -> [str]! {
+	let bones = data.member(d, "bones")
+	let out = array(len(roles()), "")
+	if d.kind!=data.OBJECT||data.text_in(d, "format", "")!="aiverse-humanoid-v1"||bones.kind!=data.OBJECT||len(bones.names)>len(out) { fail("invalid humanoid profile asset") }
+	for i in 0..len(bones.names) {
+		if bones.items[i].kind!=data.TEXT||bones.items[i].text=="" { fail("invalid humanoid bone path") }
+		let r = role(bones.names[i])?
+		if out[r]=="" { out[r] = bones.items[i].text }
+	}
+	return out
+}
+
+// The nodes for the roles that `wanted` names, each with the path beside it. -1 for the others.
+fn avatar(b: Bones, order, wanted: [int], paths: [str]) -> [int]! {
+	let many = len(b.names)
+	if many==0||len(order)!=many { fail("avatar: model lacks ordered skeleton") }
+	let out = array(len(roles()), -1)
+	let known = _paths(b)
+	for i in 0..len(wanted) {
+		if wanted[i]<0||wanted[i]>=len(out)||paths[i]=="" { fail("avatar: invalid role/path") }
+		let node = _find(known, paths[i])?
+		if node<0||contains(out, node) { fail("avatar: missing or duplicated bone "+paths[i]) }
+		out[wanted[i]] = node
+	}
+	if out[HIPS]<0||out[HEAD]<0 { fail("avatar: hips and head are required") }
+	let seen = array(many, false)
+	for n in order {
+		if n<0||n>=many||seen[n] { fail("avatar: corrupt node order") }
+		let p = b.parents[n]
+		if p>=0&&(p>=many||!seen[p]) { fail("avatar: parents must precede children") }
+		seen[n] = true
+	}
+	return out
+}
+
+fn _place(m: mat4) -> vec3 = vec3(m[3].x, m[3].y, m[3].z)
+
+// How far the feet are from the hips at rest; 1 without feet.
+fn leg(rows: [pose.Row], parents, order, nodes: [int]) -> f32 {
+	let world = array(len(rows), mat4(1.0))
+	pose.place(rows, parents, order, world)
+	var sum: f32 = 0.0
+	var many = 0
+	for r in [LEFT_FOOT, RIGHT_FOOT] {
+		if nodes[r]<0 { continue }
+		let way: vec3 = _place(world[nodes[HIPS]])-_place(world[nodes[r]])
+		sum += sqrt(dot(way, way))
+		many++
+	}
+	return many>0 ? sum/f32(many) : 1.0
+}
+
+// The bone that somebody means by its path, its name or a role that `paths` knows. -1: none, -2: several have this name.
+fn meant(b: Bones, roles, paths: [str], name: str) -> int {
+	var wanted = name
+	for turn in 0..len(roles)+1 {
+		if wanted=="" { return -1 }
+		if contains(wanted, "/") {
+			for i in 0..len(b.names) {
+				if path(b, i)??""==wanted { return i }
+			}
+			return -1
+		}
+		var found = -1
+		for i in 0..len(b.names) {
+			if b.names[i]==wanted {
+				if found>=0 { return -2 }
+				found = i
+			}
+		}
+		if found>=0 { return found }
+		var other = ""
+		for i in 0..len(roles) {
+			if roles[i]==wanted { other = paths[i] }
+		}
+		if other==wanted { return -1 }
+		wanted = other
+	}
+	return -1
+}
+
+// The first role whose bone this is.
+fn role_of(b: Bones, roles, paths: [str], node: int) -> str {
+	for i in 0..len(roles) {
+		if meant(b, roles, paths, paths[i])==node { return roles[i] }
+	}
+	return ""
+}
+
+fn growth(from, to: f32) -> f32 = from>0.00001 ? clamp(to/from, 0.1, 10.0) : 1.0
+
+// The nodes of two skeletons that move together: those with the same path, or with the path that `new_names` has beside the one in `old_names`.
+fn pairs(source, target: Bones, old_names, new_names: [str], source_rest, target_rest: [pose.Row]) -> [figure_map.FigurePair]! {
+	let there: {str: int} = {}
+	for i in 0..len(target.names) {
+		let p = path(target, i)?
+		if has(there, p) { fail("ambiguous target bone path: "+p) }
+		there[p] = i
+	}
+	let other: {str: str} = {}
+	for i in 0..len(old_names) { other[old_names[i]] = new_names[i] }
+	let used = array(len(target.names), false)
+	let out: [figure_map.FigurePair] = []
+	for i in 0..len(source.names) {
+		let p = path(source, i)?
+		let to = has(other, p) ? other[p] : p
+		if !has(there, to) { continue }
+		let t = there[to]
+		if used[t] { fail("multiple sources map to target: "+to) }
+		used[t] = true
+		let scale = figure_map.ratio(source_rest[i].place, target_rest[t].place)
+		if scale-scale!=0.0||scale<0.0 { fail("nonfinite retarget translation ratio") }
+		push(out, figure_map.FigurePair { source: i, target: t, scale: scale })
+	}
+	return out
+}
+
+test "names of bones" {
+	let b = Bones { names: ["Armature", "mixamorig:Hips", "mixamorig:Head"], parents: [-1, 0, 1] }
+	assert path(b, 2)??""=="Armature/mixamorig:Hips/mixamorig:Head"
+	let s = suggested(b.names)
+	assert s[0]==0&&s[HIPS]==1&&s[HEAD]==2&&s[3]== -1
+	assert find(b, "Armature/mixamorig:Hips")??-1==1
+}

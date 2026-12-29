@@ -1,0 +1,8 @@
+// The C function of effects that files hang on what a game shows (fx_entities.fdg), to be made and called in a memory of its own. `host` is the
+// C++ object (AskDoor.h), `text` what an operation is about.
+use fx_entities
+
+@export(nemi_fdg_fx_entities) fn fx_entities_of(host: ptr) -> fn(fx_entities.EntityDo, long, long, ptr, ptr, int) -> long {
+	let s = fx_entities.effects(host)
+	return (what, a, b, at, text, size) => fx_entities.operate(s, what, a, b, at, text, size)
+}

@@ -50,7 +50,7 @@ fn _info(w: platforms.Work, text: str) { w.say("    "+text) }
 fn _lines(s: str) -> [str] = s=="" ? [] : split(ends_with(s, "\n") ? slice(s, 0, len(s)-1) : s, "\n")
 
 // The number at the start of a text as `atoi` reads it, 0 if there is none.
-fn _number(s: str) -> int {
+fn number(s: str) -> int {
 	var i = 0
 	while i<len(s)&&(s[i]==' '||s[i]>=9&&s[i]<=13) { i++ }
 	let minus = i<len(s)&&s[i]=='-'
@@ -69,7 +69,7 @@ fn _whole(at: data.Node, name: str, otherwise: int) -> int! {
 	if contains(x.text, "e")||contains(x.text, "E") {
 		fail("game.json: number '"+x.text+"' is not a plain decimal (exponents are not allowed in game data)")
 	}
-	return _number(x.text)
+	return number(x.text)
 }
 
 fn _truth(at: data.Node, name: str, otherwise: bool) -> bool {
@@ -120,7 +120,7 @@ fn _read_line(w: platforms.Work, args: [str]) -> _Line! {
 			_set(w, name, args[i])
 			i++
 			if word=="jobs" {
-				let n = long(_number(w.facts[name]))
+				let n = long(number(w.facts[name]))
 				_set(w, name, str(n<0 ? n+4294967296 : n))
 				_set(w, "jobs given", "1")
 			}
@@ -322,7 +322,7 @@ fn _game(w: platforms.Work, release: bool) -> ! {
 	for name in keys(usual) { _set(w, name, data.text_in(game, name, usual[name])) }
 	_set(w, "build", str(_whole(game, "build", 1)?))
 	if w.facts["team"]=="" { _set(w, "team", data.text_in(game, "appleTeamId", "")) }
-	if _number(w.facts["pack level"])==0 { _set(w, "pack level", str(_whole(data.member(game, "packaging"), "level", 0)?)) }
+	if number(w.facts["pack level"])==0 { _set(w, "pack level", str(_whole(data.member(game, "packaging"), "level", 0)?)) }
 	if w.facts["config"]=="Release" { let _ = w.ask("licenses", "", "") }
 	// A game that computes in step on several computers needs numbers that are the same on each (engine/net/lockstep/Lockstep.h).
 	let numbers = split(w.ask("numeric mode", "", ""), " ")
@@ -378,12 +378,13 @@ fn _targets(w: platforms.Work) -> [str] {
 }
 
 // Studio shows it in the window of builds: only the content as it would be in the build.
-fn _estimate(w: platforms.Work, target: str) {
-	let pack = w.ask("content pack", "", "")
+fn _estimate(w: platforms.Work, target: str) -> ! {
+	let pack = w.contents("content pack")?
 	let to = chains.inside(w.m, w.facts["out"], target+"/size-report.json")
 	if let _ = fs.make_dir(chains.folder(w.m, to)) {}
 	if let _ = fs.copy(chains.inside(w.m, chains.folder(w.m, pack), "size-report.json"), to) {}
 	w.say("оценка "+target+": "+to)
+	return
 }
 
 fn _notices(w: platforms.Work, target: str) -> ! {
@@ -478,7 +479,7 @@ fn run(w: platforms.Work, args: [str]) -> int! {
 			w.say(target+": "+(contains(flags, "NEMI_BUILD_STRATA") ? flags : "legacy defaults"))
 		} else {
 			_needs(w)
-			_estimate(w, target)
+			_estimate(w, target)?
 		}
 	}
 	return 0
@@ -494,6 +495,6 @@ test "names of programs" {
 }
 
 test "numbers of a command line" {
-	assert _number(" 12x")==12&&_number("-3")==-3&&_number("x")==0&&_number("99999999999")==2147483647
+	assert number(" 12x")==12&&number("-3")==-3&&number("x")==0&&number("99999999999")==2147483647
 	assert len(_lines(""))==0&&join(_lines("a\nb\n"), "|")=="a|b"&&join(_lines("a\n\nb"), "|")=="a||b"
 }

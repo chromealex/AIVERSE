@@ -24,7 +24,6 @@
 #include "engine/fx/SpectraFxGpuCompaction.h"
 #include "engine/fx/SpectraFxGpuAlphaSort.h"
 #include "engine/fx/SpectraFxGpuBillboardRenderer.h"
-#include "engine/fx/SpectraFxGpuImpactFeedback.h"
 #include "engine/fx/SpectraFxHybridEmitter.h"
 #include "engine/fx/SpectraFxGpuEmitterAsset.h"
 #include "engine/fx/SpectraFxGpuEmitterLibrary.h"

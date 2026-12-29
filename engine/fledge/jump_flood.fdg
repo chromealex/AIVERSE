@@ -1,0 +1,197 @@
+// The nearest seed of every cell of a grid by jumps (Rong and Tan, 2006): each cell looks at cells N/2 away, then N/4, ... 1, and keeps the best seed
+// that it has seen. Nearly always the nearest; of equal ones the first. The CPU gives the same numbers as the kernels of engine/compute/shaders.
+use box_gpu
+use box_tests
+use gpu
+
+const NOBODY: long = 0xFFFFFFFF
+const MOST = 32768 // cells along a side: distances stay below 2^32
+
+value struct Room {
+	nx: long
+	ny: long
+	nz: long
+}
+
+fn fine(r: Room) -> bool = r.nx>0&&r.ny>0&&r.nz>0&&r.nx<=MOST&&r.ny<=MOST&&r.nz<=MOST&&r.nx*r.ny*r.nz<=box_tests.MOST_BOXES
+
+// Jumps of 1 more: before all, after all, or 2 and 1 after all.
+enum FloodExtra { None, First, Last, Two }
+
+fn steps(r: Room, extra: FloodExtra) -> [int] {
+	let out: [int] = []
+	if !fine(r) { return out }
+	var p = 1
+	while p<max(r.nx, max(r.ny, r.nz)) { p *= 2 }
+	if extra==FloodExtra.First { push(out, 1) }
+	while p>1 {
+		p /= 2
+		push(out, p)
+	}
+	if extra==FloodExtra.Two { push(out, 2) }
+	if extra==FloodExtra.Last||extra==FloodExtra.Two { push(out, 1) }
+	return out
+}
+
+// A seed has 4 numbers: x, y, z, nothing. One outside of the room counts for nobody.
+fn _inside(r: Room, seeds: [u32], s: int) -> bool = seeds[4*s]<r.nx&&seeds[4*s+1]<r.ny&&seeds[4*s+2]<r.nz
+
+fn _far(seeds: [u32], s, x, y, z: long) -> long {
+	let at = 4*int(s)
+	let dx = x-seeds[at]
+	let dy = y-seeds[at+1]
+	let dz = z-seeds[at+2]
+	return dx*dx+dy*dy+dz*dz
+}
+
+// The seed of each cell and the square of its distance, NOBODY without any.
+fn flood(r: Room, seeds: [u32], extra: FloodExtra, out, far: [u32]) {
+	let cells = int(r.nx*r.ny*r.nz)
+	var from: [u32] = array(cells, NOBODY)
+	var to: [u32] = array(cells, NOBODY)
+	for s in 0..len(seeds)/4 {
+		if !_inside(r, seeds, s) { continue }
+		let at = int(seeds[4*s]+r.nx*(seeds[4*s+1]+r.ny*seeds[4*s+2]))
+		from[at] = min(from[at], s)
+	}
+	for step in steps(r, extra) {
+		_jump(r, seeds, step, from, to)
+		let last = from
+		from = to
+		to = last
+	}
+	var i = 0
+	for z in 0..r.nz {
+		for y in 0..r.ny {
+			for x in 0..r.nx {
+				out[i] = from[i]
+				far[i] = from[i]==NOBODY ? NOBODY : _far(seeds, from[i], x, y, z)
+				i++
+			}
+		}
+	}
+}
+
+fn _jump(r: Room, seeds: [u32], step: long, from, to: [u32]) {
+	var i = 0
+	for z in 0..r.nz {
+		for y in 0..r.ny {
+			for x in 0..r.nx {
+				var best = NOBODY
+				var near = NOBODY
+				for k in -1..2 {
+					let qz = z+k*step
+					if qz<0||qz>=r.nz { continue }
+					for j in -1..2 {
+						let qy = y+j*step
+						if qy<0||qy>=r.ny { continue }
+						let row = r.nx*(qy+r.ny*qz)
+						for h in -1..2 {
+							let qx = x+h*step
+							if qx<0||qx>=r.nx { continue }
+							let s = from[int(row+qx)]
+							if s==NOBODY { continue }
+							let d = _far(seeds, s, x, y, z)
+							if d<near||d==near&&s<best {
+								best = s
+								near = d
+							}
+						}
+					}
+				}
+				to[i] = best
+				i++
+			}
+		}
+	}
+}
+
+// The true nearest, by asking every seed.
+fn nearest(r: Room, seeds: [u32], out, far: [u32]) {
+	var i = 0
+	for z in 0..r.nz {
+		for y in 0..r.ny {
+			for x in 0..r.nx {
+				out[i] = NOBODY
+				far[i] = NOBODY
+				for s in 0..len(seeds)/4 {
+					if !_inside(r, seeds, s) { continue }
+					let d = _far(seeds, s, x, y, z)
+					if d<far[i] {
+						far[i] = d
+						out[i] = s
+					}
+				}
+				i++
+			}
+		}
+	}
+}
+
+value struct Errors {
+	cells: long
+	distances: long // that are not the least
+	seeds: long // other ones, also at the same distance
+	most: f64 // too far, in cells
+	mean: f64
+}
+
+fn errors(ids, far, true_ids, true_far: [u32]) -> Errors {
+	var distances: long = 0
+	var seeds: long = 0
+	var most = 0.0
+	var sum_ = 0.0
+	for i in 0..len(ids) {
+		if ids[i]!=true_ids[i] { seeds++ }
+		if far[i]==true_far[i] { continue }
+		distances++
+		if far[i]==NOBODY||true_far[i]==NOBODY {
+			most = 1.0/0.0
+			sum_ = most
+			continue
+		}
+		let e = sqrt(f64(far[i]))-sqrt(f64(true_far[i]))
+		most = max(most, e)
+		sum_ += e
+	}
+	return Errors { cells: len(ids), distances, seeds, most, mean: len(ids)>0 ? sum_/f64(len(ids)) : 0.0 }
+}
+
+// On the GPU: kernels clear, plant, jump, distances; buffers seeds, seeds of the cells, the same again, distances. The one of the two that holds the
+// result, or 0.
+fn run(g: gpu.Gpu, kernels: [u32], b: [int], r: Room, count: long, extra: FloodExtra) -> int {
+	if !fine(r)||count<=0||count>box_tests.MOST_BOXES { return 0 }
+	let cells = r.nx*r.ny*r.nz
+	if !box_gpu.ready(g, kernels)||!box_gpu.fit(g, b, [count*16, cells*4, cells*4, cells*4]) { return 0 }
+	let n: [u32] = [r.nx, r.ny, r.nz, cells, count, 0, 0, 0]
+	if !gpu.run(g, int(kernels[0]), [b[1]], n, cells, 1)||!gpu.run(g, int(kernels[1]), [b[0], b[1]], n, count, 1) { return 0 }
+	var from = b[1]
+	var to = b[2]
+	for step in steps(r, extra) {
+		n[5] = step
+		if !gpu.run(g, int(kernels[2]), [b[0], from, to], n, cells, 1) { return 0 }
+		let last = from
+		from = to
+		to = last
+	}
+	return gpu.run(g, int(kernels[3]), [b[0], from, b[3]], n, cells, 1) ? from : 0
+}
+
+test "jumps find what asking every seed finds" {
+	let r = Room { nx: 13, ny: 7, nz: 3 }
+	let seeds: [u32] = [0, 0, 0, 0, 12, 6, 2, 0, 5, 5, 1, 0, 5, 5, 1, 0, 13, 0, 0, 0]
+	let n = 13*7*3
+	let a: [u32] = array(n, 0)
+	let b: [u32] = array(n, 0)
+	let c: [u32] = array(n, 0)
+	let d: [u32] = array(n, 0)
+	nearest(r, seeds, a, b)
+	for e in [FloodExtra.None, FloodExtra.First, FloodExtra.Last, FloodExtra.Two] {
+		flood(r, seeds, e, c, d)
+		assert errors(c, d, a, b).distances==0
+	}
+	assert a[0]==0&&a[n-1]==1&&b[5+13*(5+7)]==0&&a[5+13*(5+7)]==2
+	flood(r, [13, 0, 0, 0], FloodExtra.None, c, d)
+	assert c[0]==NOBODY&&d[5]==NOBODY&&errors(c, d, a, b).most>1000.0
+	assert join(map(steps(r, FloodExtra.Two), i => str(i)), " ")=="8 4 2 1 2 1"&&len(steps(Room { nx: 0, ny: 1, nz: 1 }, FloodExtra.None))==0
+}

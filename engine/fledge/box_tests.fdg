@@ -1,0 +1,253 @@
+// Which boxes a region meets, a box or the planes of a view, on the CPU: the reference of the kernels in engine/compute/shaders (flat_query,
+// grid_query, wide_query). A box has 8 cells, low x, y, z, nothing, then high. A box that is not sane counts as seen: a wrong one shows up, it
+// does not vanish.
+use encoding
+
+const LIMIT: f32 = 1e15
+const MOST_BOXES = 65535*64-1 // threads of a dispatch
+const QUESTION = 36 // cells: a box, 6 planes that face inwards, then count, frustum, planes, 0
+
+struct Question {
+	cells: [f32]
+	count: long
+	frustum: bool
+	planes: int
+}
+
+fn bits(x: f32) -> long = long(encoding.f32_bits(f64(x)))
+fn number(bits: long) -> f32 = f32(encoding.f32_from_bits(u64(bits)))
+
+// The next number up or down.
+fn above(x: f32) -> f32 {
+	if x==0.0 { return number(1) }
+	return number(x>0.0 ? bits(x)+1 : bits(x)-1)
+}
+
+fn below(x: f32) -> f32 = -above(-x)
+
+fn sane(b: [f32], at: int) -> bool {
+	for a in at..at+3 {
+		if !(abs(b[a])<=LIMIT&&abs(b[a+4])<=LIMIT&&b[a]<=b[a+4]) { return false }
+	}
+	return true
+}
+
+// `words` are the same cells as bits. None if the question itself is wrong.
+fn question(cells: [f32], words: [u32]) -> Question? {
+	let planes = words[34]
+	if words[32]>MOST_BOXES||words[35]!=0||words[33]>1 { return none }
+	let q = Question { cells, count: words[32], frustum: words[33]==1, planes: int(planes&7) }
+	if !q.frustum { return planes==0&&sane(cells, 0) ? q : none }
+	if planes<1||planes>6 { return none }
+	for p in 0..q.planes {
+		let at = 8+4*p
+		for i in at..at+4 {
+			if !(abs(cells[i])<=LIMIT) { return none }
+		}
+		if cells[at]==0.0&&cells[at+1]==0.0&&cells[at+2]==0.0 { return none }
+	}
+	return q
+}
+
+// The same without the check, for whoever asks about one box.
+fn trusted(cells: [f32], words: [u32]) -> Question {
+	return Question { cells, count: words[32], frustum: words[33]!=0, planes: int(min(words[34], 6)) }
+}
+
+fn _outside(q: Question, b: [f32], at: int) -> bool {
+	let c = q.cells
+	return b[at+4]<c[0]||c[4]<b[at]||b[at+5]<c[1]||c[5]<b[at+1]||b[at+6]<c[2]||c[6]<b[at+2]
+}
+
+// The corner that is farthest along the plane, with room for rounding.
+fn _behind(c: [f32], p: int, b: [f32], at: int) -> bool {
+	let x = c[p]*(c[p]>=0.0 ? b[at+4] : b[at])
+	let y = c[p+1]*(c[p+1]>=0.0 ? b[at+5] : b[at+1])
+	let z = c[p+2]*(c[p+2]>=0.0 ? b[at+6] : b[at+2])
+	let room = (abs(x)+abs(y)+abs(z)+abs(c[p+3]))*f32(2e-6)+f32(1e-6)
+	return x+y+z+c[p+3]<-room
+}
+
+fn sees(q: Question, b: [f32], at: int) -> bool {
+	if !sane(b, at) { return true }
+	if !q.frustum { return !_outside(q, b, at) }
+	for p in 0..q.planes {
+		if _behind(q.cells, 8+4*p, b, at) { return false }
+	}
+	return true
+}
+
+// For a box around many: the room is for the largest term of any box in it.
+fn may_hold(q: Question, b: [f32], at: int, always: bool) -> bool {
+	if always||!sane(b, at) { return true }
+	if !q.frustum { return !_outside(q, b, at) }
+	let c = q.cells
+	for i in 0..q.planes {
+		let p = 8+4*i
+		let x = c[p]*(c[p]>=0.0 ? b[at+4] : b[at])
+		let y = c[p+1]*(c[p+1]>=0.0 ? b[at+5] : b[at+1])
+		let z = c[p+2]*(c[p+2]>=0.0 ? b[at+6] : b[at+2])
+		let most = abs(c[p])*max(abs(b[at]), abs(b[at+4]))+abs(c[p+1])*max(abs(b[at+1]), abs(b[at+5]))+abs(c[p+2])*max(abs(b[at+2]), abs(b[at+6]))
+		let room = (most+abs(c[p+3]))*f32(8e-6)+f32(4e-6)
+		if x+y+z+c[p+3]<-room { return false }
+	}
+	return true
+}
+
+const SEEN = 1
+const WRONG = 2
+
+fn flags(q: Question, b: [f32], out: [u8]) {
+	for i in 0..min(len(b)/8, len(out)) { out[i] = !sane(b, 8*i) ? SEEN|WRONG : sees(q, b, 8*i) ? SEEN : 0 }
+}
+
+// The places of the seen ones into `out`, which has room for all; how many, and how many are wrong.
+value struct Seen {
+	count: int
+	wrong: int
+}
+
+fn collect(q: Question, b: [f32], out: [u32]) -> Seen {
+	var count = 0
+	var wrong = 0
+	for i in 0..len(b)/8 {
+		if !sane(b, 8*i) {
+			wrong++
+		} else if !sees(q, b, 8*i) {
+			continue
+		}
+		out[count] = i
+		count++
+	}
+	return Seen { count, wrong }
+}
+
+// The box in the world of a box that a matrix moves (by columns, without perspective), a little too large so that rounding never cuts.
+fn moved(b, m, out: [f32]) -> bool = _moved(b, 0, m, 0, out)
+
+fn _moved(b: [f32], o: int, m: [f32], k: int, out: [f32]) -> bool {
+	if !sane(b, o) { return false }
+	for i in k..k+16 {
+		if m[i]-m[i]!=0.0 { return false }
+	}
+	if m[k+3]!=0.0||m[k+7]!=0.0||m[k+11]!=0.0||m[k+15]!=1.0 { return false }
+	let to: [f32] = array(8, 0.0)
+	for r in 0..3 {
+		var low = f64(m[k+12+r])
+		var high = low
+		var most = abs(low)
+		for a in 0..3 {
+			let x = f64(m[k+a*4+r])*f64(b[o+a])
+			let y = f64(m[k+a*4+r])*f64(b[o+a+4])
+			low += min(x, y)
+			high += max(x, y)
+			most += max(abs(x), abs(y))
+		}
+		let pad = most*8.0*1.1920928955078125e-07+1.1754943508222875e-38
+		low -= pad
+		high += pad
+		if !(low>=-f64(LIMIT)&&high<=f64(LIMIT)) { return false }
+		to[r] = below(f32(low))
+		to[r+4] = above(f32(high))
+	}
+	if !sane(to, 0) { return false }
+	for i in 0..8 { out[i] = to[i] }
+	return true
+}
+
+// The question whether things may be in a view, if somebody else multiplies `m`, the matrix of the view, with the matrix of each thing and then with a
+// corner of its box, in floats: the planes stand off by the most that this can be wrong. Boxes and matrices of the things. Empty if numbers are too
+// large or a plane is none.
+fn view_question(m, boxes, worlds: [f32]) -> [f32] {
+	let n = len(boxes)/8
+	if n==0||n>4096 { return [] }
+	for x in m {
+		if x-x!=0.0||abs(x)>LIMIT { return [] }
+	}
+	let most = array(4, 0.0) // of the terms of each row
+	let reach = array(3, 0.0)
+	let box = array(8, f32(0.0))
+	for i in 0..n {
+		if !_moved(boxes, 8*i, worlds, 16*i, box) { return [] }
+		for a in 0..3 { reach[a] = max(reach[a], f64(max(abs(box[a]), abs(box[a+4])))) }
+		for r in 0..4 {
+			var total = 0.0
+			for c in 0..4 {
+				var part = 0.0
+				for k in 0..4 { part += abs(f64(m[k*4+r])*f64(worlds[16*i+c*4+k])) }
+				total += part*(c==3 ? 1.0 : f64(max(abs(boxes[8*i+c]), abs(boxes[8*i+c+4]))))
+				if part>1e30 { return [] }
+			}
+			if total>1e30 { return [] }
+			most[r] = max(most[r], total)
+		}
+	}
+	let cells = array(QUESTION, f32(0.0))
+	for p in 0..6 {
+		let axis = p/2
+		let sign = p%2==1 ? -1.0 : 1.0
+		var off = 0.0
+		for c in 0..3 {
+			let exact = f64(m[c*4+3])+sign*f64(m[c*4+axis])
+			cells[8+4*p+c] = f32(exact)
+			off += abs(f64(cells[8+4*p+c])-exact)*reach[c]
+		}
+		let far = f64(m[15])+sign*f64(m[12+axis])+((most[3]+most[axis])*(64.0*1.1920928955078125e-7)+off+1e-6)
+		if !(abs(far)<=f64(LIMIT)) { return [] }
+		cells[8+4*p+3] = above(f32(far))
+	}
+	let words = view_words(cells, n)
+	for k in 32..QUESTION { cells[k] = number(words[k]) }
+	return question(cells, words)==none ? [] : cells
+}
+
+// The cells of such a question as bits.
+fn view_words(cells: [f32], count: int) -> [u32] {
+	let words: [u32] = array(QUESTION, 0)
+	for k in 0..32 { words[k] = bits(cells[k]) }
+	words[32] = count
+	words[33] = 1
+	words[34] = 6
+	return words
+}
+
+fn _asked(cells: [f32], count, planes: long) -> Question? {
+	let words: [u32] = array(QUESTION, 0)
+	words[32] = count
+	words[33] = min(planes, 1)
+	words[34] = planes
+	return question(cells, words)
+}
+
+test "a box and a view" {
+	let c: [f32] = array(QUESTION, 0.0)
+	for i in 0..3 { c[4+i] = 1.0 }
+	c[8] = 1.0 // x>=0
+	let boxes: [f32] = [1.0, 0.0, 0.0, 0.0, 2.0, 1.0, 1.0, 0.0, -2.0, 0.0, 0.0, 0.0, -1.0, 1.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0]
+	let out: [u8] = array(3, 0)
+	let list: [u32] = array(3, 0)
+	for planes in [0, 1] {
+		let q = _asked(c, 3, planes)
+		assert q!=none
+		if let v = q {
+			flags(v, boxes, out)
+			assert out[0]==1&&out[1]==0&&out[2]==3
+			let got = collect(v, boxes, list)
+			assert got.count==2&&got.wrong==1&&list[1]==2
+			assert may_hold(v, boxes, 0, false)&&!may_hold(v, boxes, 8, false)&&may_hold(v, boxes, 8, true)
+		}
+	}
+	c[8] = 0.0
+	assert _asked(c, 3, 1)==none&&_asked(c, 3, 7)==none&&_asked(c, 65535*64, 0)==none
+}
+
+test "a moved box is not smaller" {
+	let m: [f32] = [0.0, 2.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 5.0, 0.0, 0.0, 1.0]
+	let b: [f32] = [0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 0.0]
+	let to: [f32] = array(8, 0.0)
+	assert moved(b, m, to)
+	assert to[0]<3.0&&to[0]>f32(2.9999)&&to[4]>5.0&&to[5]>2.0&&to[6]<f32(3.0001)
+	assert above(0.0)>0.0&&below(1.0)<1.0&&above(-1.0)>-1.0
+	m[3] = 1.0
+	assert !moved(b, m, to)
+}

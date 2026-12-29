@@ -1,0 +1,259 @@
+// The areas of EVOLVE regions as they are changed in Studio: one by its handles or fields, several at once around a pivot or along an axis.
+// Lengths are whole centimetres. Everything is checked before the map changes, so one wrong object refuses the whole request.
+// The host is apps/studio-native/StudioSession.cpp.
+// GPU-TWIN: exempt — one request of a person about at most 256 areas.
+// SIMD: exempt — as above.
+use area_edit as edit
+use game_data as data
+use json_tree
+use ops
+use scene_marks as marks
+
+const _MOST = 256 // of areas in one request
+
+fn _whole(at: data.Node, low, high: long) -> bool {
+	if at.kind!=data.NUMBER { return false }
+	let n = ops.whole_of(at, low-1)
+	return n>=low&&n<=high&&at.text==str(n)
+}
+
+fn _of(at: data.Node, name: str) -> long = ops.whole_of(data.member(at, name), 0)
+
+fn _is_area(at: data.Node) -> bool = marks.is_form("EvolveArea", at)
+
+fn _is_inside(center, half: long) -> bool = edit.is_inside(edit.Span { center: center, half: half })
+
+// A copy with both offsets; old maps have none.
+fn _copy(area: data.Node) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(area.names) { data.put(out, area.names[i], area.items[i]) }
+	for name in ["offsetXcm", "offsetZcm"] { if !data.has_name(out, name) { data.put(out, name, ops.whole_node(0)) } }
+	return out
+}
+
+fn _fits(area: data.Node, x, z: long) -> bool =
+	_is_inside(x+_of(area, "offsetXcm"), _of(area, "halfWidthCm"))&&_is_inside(z+_of(area, "offsetZcm"), _of(area, "halfDepthCm"))
+
+// ---- several areas. An object is {"id", "locked", "wrong": why it was not found, "x", "z", "area", "region": it has one}
+
+fn _chosen(o: data.Node, seen: {str: bool}, no_id, locked, no_area: str) -> data.Node! {
+	let id = data.member(o, "id")
+	if id.kind!=data.TEXT { fail(no_id) }
+	if !starts_with(id.text, "entity:@")||has(seen, id.text)||marks.is_on(o, "locked") { fail(locked) }
+	seen[id.text] = true
+	let wrong = data.text_in(o, "wrong", "")
+	if wrong!="" { fail(wrong) }
+	if !marks.is_on(o, "region")||!_is_area(data.member(o, "area")) { fail(no_area) }
+	return _copy(data.member(o, "area"))
+}
+
+fn _several(p: data.Node) -> bool {
+	let ids = data.member(p, "entityIds")
+	return ids.kind==data.LIST&&len(ids.items)>=2&&len(ids.items)<=_MOST
+}
+
+fn _is_word(word: str, a, b, c: str) -> bool = word==a||word==b||word==c
+
+struct _Scale {
+	pivot: str
+	along_x, along_z: bool
+	n, d, nz, dz: long
+}
+
+fn _scale(p: data.Node) -> _Scale! {
+	let pivot = data.text_in(p, "pivot", "")
+	let axis = data.text_in(p, "axis", "")
+	let up = data.member(p, "scaleNumerator")
+	let down = data.member(p, "scaleDenominator")
+	if !_several(p)||!_is_word(pivot, "individual", "shared", "custom")||!_is_word(axis, "x", "z", "both")||up.kind!=data.NUMBER||down.kind!=data.NUMBER {
+		fail("Invalid EVOLVE group resize request")
+	}
+	let most = long(edit.MOST)
+	if !_whole(up, 1, most)||!_whole(down, 1, most) { fail("Invalid EVOLVE group scale ratio") }
+	let up_z = axis=="both" ? data.member(p, "scaleNumeratorZ") : up
+	let down_z = axis=="both" ? data.member(p, "scaleDenominatorZ") : down
+	if !_whole(up_z, 1, most)||!_whole(down_z, 1, most) { fail("Invalid EVOLVE Z scale ratio") }
+	if pivot=="custom" {
+		for name in ["pivotXcm", "pivotZcm"] {
+			if !_whole(data.member(p, name), -edit.FARTHEST, edit.FARTHEST) { fail("Invalid custom EVOLVE pivot") }
+		}
+	}
+	return _Scale { pivot: pivot, along_x: axis!="z", along_z: axis!="x", n: long(up.text), d: long(down.text), nz: long(up_z.text), dz: long(down_z.text) }
+}
+
+fn _scaled(area: data.Node, half_name, offset_name: str, center, origin, pivot, n, d: long, alone: bool) -> ! {
+	let to = edit.scaled(edit.Span { center: center, half: _of(area, half_name) }, pivot, n, d, alone)
+	if to.half<0 { fail("Invalid EVOLVE group scale") }
+	if to.half<edit.SMALLEST||to.half>edit.LARGEST { fail("EVOLVE group size outside bounds") }
+	data.put(area, half_name, ops.whole_node(to.half))
+	data.put(area, offset_name, ops.whole_node(to.center-origin))
+}
+
+// {"areas"}: what they become, without it nothing changes.
+fn _became(areas: [data.Node], changed: bool) -> data.Node {
+	let out = data.new_object()
+	if !changed { return out }
+	let list = data.new_list()
+	for area in areas { push(list.items, area) }
+	data.put(out, "areas", list)
+	return out
+}
+
+// {"params", "objects"}. A shared pivot is the middle of all centres.
+fn _resize(a: ops.Ask) -> data.Node! {
+	let p = data.member(a.params, "params")
+	let by = _scale(p)?
+	let objects = data.member(a.params, "objects").items
+	let seen: {str: bool} = {}
+	let areas: [data.Node] = []
+	let across: [long] = []
+	let along: [long] = []
+	for o in objects {
+		let area = _chosen(o, seen, "Invalid EVOLVE ID", "Duplicate or locked EVOLVE entity", "Selected entity lacks valid EVOLVE area")?
+		push(areas, area)
+		push(across, _of(o, "x")+_of(area, "offsetXcm"))
+		push(along, _of(o, "z")+_of(area, "offsetZcm"))
+	}
+	let custom = by.pivot=="custom"
+	let alone = by.pivot=="individual"
+	let pivot_x = custom ? _of(p, "pivotXcm") : edit.middle(across)
+	let pivot_z = custom ? _of(p, "pivotZcm") : edit.middle(along)
+	for i in 0..len(areas) {
+		let x = _of(objects[i], "x")
+		let z = _of(objects[i], "z")
+		if by.along_x { _scaled(areas[i], "halfWidthCm", "offsetXcm", across[i], x, pivot_x, by.n, by.d, alone)? }
+		if by.along_z { _scaled(areas[i], "halfDepthCm", "offsetZcm", along[i], z, pivot_z, by.nz, by.dz, alone)? }
+		if !_is_area(areas[i]) { fail("Invalid resized EVOLVE area") }
+		if !_fits(areas[i], x, z) { fail("EVOLVE resized area exceeds world bounds") }
+	}
+	return _became(areas, by.n!=by.d||by.nz!=by.dz)
+}
+
+// {"params", "objects"}
+fn _move(a: ops.Ask) -> data.Node! {
+	let p = data.member(a.params, "params")
+	let axis = data.text_in(p, "axis", "")
+	let amount = data.member(p, "deltaCm")
+	if !_several(p)||axis!="x"&&axis!="z"||amount.kind!=data.NUMBER { fail("Invalid EVOLVE batch center request") }
+	if !_whole(amount, -2*edit.FARTHEST, 2*edit.FARTHEST) { fail("Invalid EVOLVE batch delta") }
+	let by = long(amount.text)
+	let name = axis=="x" ? "offsetXcm" : "offsetZcm"
+	let objects = data.member(a.params, "objects").items
+	let areas: [data.Node] = []
+	let seen: {str: bool} = {}
+	for o in objects {
+		let area = _chosen(o, seen, "Invalid EVOLVE batch ID", "Duplicate, hidden or locked EVOLVE batch entity",
+			"Batch entity lacks valid EVOLVE region area")?
+		let to = _of(area, name)+by
+		if to>edit.FARTHEST||to<-edit.FARTHEST { fail("EVOLVE batch offset outside bounds") }
+		data.put(area, name, ops.whole_node(to))
+		if !_is_area(area) { fail("Invalid EVOLVE batch area") }
+		if !_fits(area, _of(o, "x"), _of(o, "z")) { fail("EVOLVE batch world bounds exceeded") }
+		push(areas, area)
+	}
+	return _became(areas, by!=0)
+}
+
+// ---- one area: {"params", "area", "planet", "surface": it lies on the planet, "x", "z", "region", "gizmo"}
+
+fn _bounds(a: ops.Ask, area: data.Node) -> data.Node! {
+	if !ops.flag_param(a, "planet")||!ops.flag_param(a, "surface") { fail("Atomic surface bounds require a planet entity") }
+	if !_is_area(area) { fail("EVOLVE spatial Area missing or malformed") }
+	let values = data.member(data.member(a.params, "params"), "value")
+	if values.kind!=data.OBJECT||len(values.names)!=4 { fail("Expected four EVOLVE bounds") }
+	let next = data.new_object()
+	for i in 0..len(area.names) { data.put(next, area.names[i], area.items[i]) }
+	for name in ["offsetXcm", "offsetZcm", "halfWidthCm", "halfDepthCm"] {
+		let value = data.member(values, name)
+		if !_whole(value, -edit.FARTHEST*1000000, edit.FARTHEST*1000000000) { fail("Expected integer centimetres") }
+		data.put(next, name, value)
+	}
+	if !_is_area(next) { fail("Invalid EVOLVE surface bounds") }
+	if !_fits(next, 0, 0) { fail("EVOLVE bounds outside coordinate budget") }
+	return next
+}
+
+fn _field(a: ops.Ask, area: data.Node, name: str) -> data.Node! {
+	let p = data.member(a.params, "params")
+	if !_is_area(area) { fail("EVOLVE spatial Area missing or malformed") }
+	let value = data.member(p, "value")
+	if value.kind!=data.NUMBER { fail("Expected EVOLVE integer centimetres") }
+	if !_whole(value, -edit.FARTHEST*1000000, edit.FARTHEST*1000000000) { fail("Invalid EVOLVE integer value") }
+	let to = long(value.text)
+	let next = _copy(area)
+	let offset = starts_with(name, "offset")
+	let side = data.text_in(p, "edgeSide", "")
+	if side!="" {
+		if offset||side!="positive"&&side!="negative" { fail("Invalid EVOLVE edge operation") }
+		let center = name=="halfWidthCm" ? "offsetXcm" : "offsetZcm"
+		let span = edit.dragged(edit.Span { center: _of(next, center), half: _of(next, name) }, side=="positive" ? 1 : -1, to, false)
+		if span.center<-edit.FARTHEST||span.center>edit.FARTHEST { fail("EVOLVE edge exceeds coordinate budget") }
+		data.put(next, center, ops.whole_node(span.center))
+		data.put(next, name, ops.whole_node(span.half))
+	} else {
+		if to<(offset ? -edit.FARTHEST : edit.SMALLEST)||to>(offset ? edit.FARTHEST : edit.LARGEST) { fail("Invalid EVOLVE area value") }
+		data.put(next, name, ops.whole_node(to))
+	}
+	if !_is_area(next) { fail("Invalid EVOLVE area update") }
+	let planet = ops.flag_param(a, "planet")
+	if !_fits(next, planet ? 0 : _of(a.params, "x"), planet ? 0 : _of(a.params, "z")) { fail("EVOLVE area exceeds world coordinate budget") }
+	return next
+}
+
+// {"component", "value"} or {"gizmo"}: what to write, {} if it is there already.
+fn _set(a: ops.Ask) -> data.Node! {
+	let p = data.member(a.params, "params")
+	let name = data.text_in(p, "key", "")
+	let out = data.new_object()
+	if data.text_in(p, "componentId", "")=="EvolveRegion" {
+		if !ops.flag_param(a, "region") { fail("EVOLVE region missing from map entity") }
+		let value = data.member(p, "value")
+		if value.kind!=data.NUMBER { fail("Expected numeric radius") }
+		let radius = is_f64(value.text) ? f64(value.text) : 0.0
+		if !(radius>=0.5&&radius<=500.0) { fail("Invalid EVOLVE gizmo radius") }
+		let text = json_tree.places(radius, 3)
+		let old = data.member(data.member(a.params, "gizmo"), "radiusMetres")
+		if old.kind!=data.NUMBER||old.text!=text { data.put(out, "radius", data.Node { kind: data.NUMBER, text: text, names: [], items: [] }) }
+		return out
+	}
+	let area = data.member(a.params, "area")
+	let next = name=="bounds" ? _bounds(a, area)? : _field(a, area, name)?
+	if data.write(next)!=data.write(area) { data.put(out, "area", next) }
+	return out
+}
+
+fn table() -> [ops.Op] = [
+	ops.Op { name: "resize", about: "", schema: "", needs: "", run: a => ops.result(_resize(a)?) },
+	ops.Op { name: "move", about: "", schema: "", needs: "", run: a => ops.result(_move(a)?) },
+	ops.Op { name: "set", about: "", schema: "", needs: "", run: a => ops.result(_set(a)?) },
+]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+const _TWO = ",'objects':[{'id':'entity:@a','x':0,'z':0,'region':true,'area':{'halfWidthCm':100,'halfDepthCm':100,'enabled':true}},"+
+	"{'id':'entity:@b','x':1000,'z':0,'region':true,'area':{'halfWidthCm':200,'halfDepthCm':100,'offsetXcm':0,'offsetZcm':0,'enabled':true}}]}"
+
+test "two areas grow around their middle" {
+	let got = _said(_resize, "{'params':{'entityIds':[1,2],'pivot':'shared','axis':'x','scaleNumerator':2,'scaleDenominator':1}"+_TWO)
+	assert got=="{'areas':[{'halfWidthCm':200,'halfDepthCm':100,'enabled':true,'offsetXcm':-500,'offsetZcm':0},"+
+		"{'halfWidthCm':400,'halfDepthCm':100,'offsetXcm':500,'offsetZcm':0,'enabled':true}]}"
+	assert _said(_resize, "{'params':{'entityIds':[1,2],'pivot':'shared','axis':'x','scaleNumerator':1.0,'scaleDenominator':1}"+_TWO)=="Invalid EVOLVE group scale ratio"
+	assert _said(_resize, "{'params':{'entityIds':[1,2],'pivot':'shared','axis':'x','scaleNumerator':1,'scaleDenominator':9}"+_TWO)=="EVOLVE group size outside bounds"
+}
+
+test "areas move together or not at all" {
+	assert _said(_move, "{'params':{'entityIds':[1,2],'axis':'z','deltaCm':0}"+_TWO)=="{}"
+	assert contains(_said(_move, "{'params':{'entityIds':[1,2],'axis':'z','deltaCm':7}"+_TWO), "'offsetXcm':0,'offsetZcm':7}")
+	assert _said(_move, "{'params':{'entityIds':[1,2],'axis':'x','deltaCm':100000000}"+_TWO)=="EVOLVE batch world bounds exceeded"
+}
+
+test "one area by an edge, a field and a radius" {
+	let area = "'area':{'halfWidthCm':100,'halfDepthCm':100,'offsetXcm':0,'offsetZcm':0,'enabled':true},'x':0,'z':0,'region':true}"
+	let start = "{'params':{'componentId':'EvolveArea','key':'halfWidthCm','value':"
+	assert _said(_set, start+"300,'edgeSide':'positive'},"+area)=="{'area':{'halfWidthCm':200,'halfDepthCm':100,'offsetXcm':100,'offsetZcm':0,'enabled':true}}"
+	assert _said(_set, start+"100},"+area)=="{}"&&_said(_set, start+"49},"+area)=="Invalid EVOLVE area value"
+	assert _said(_set, "{'params':{'componentId':'EvolveRegion','key':'radiusMetres','value':2.50001},"+area)=="{'radius':2.5}"
+}

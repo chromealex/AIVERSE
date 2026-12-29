@@ -4,6 +4,7 @@
 #include "engine/compute/shaders/generated/emitter.h"
 #include "engine/compute/shaders/generated/gas.h"
 #include "engine/compute/shaders/generated/puff_order.h"
+#include "engine/fledge/AskDoor.h"
 #include "engine/fledge/Call.h"
 #include "engine/fx/SpectraGpuMaterial.h"
 #include "engine/fx/SpectraGpuParticles.h"
@@ -54,14 +55,21 @@ int64_t kernels() {
 }
 } // namespace
 
+// The questions ASK_ of graph_cloud.fdg in their order.
+namespace { enum CloudAsk { CloudAsk_LEDGER, CloudAsk_RESERVE, CloudAsk_RETIRE, CloudAsk_SHARE, CloudAsk_SHARE_OFFSET, CloudAsk_SHARE_READY, CloudAsk_PROVE }; }
+
 struct ComputeParticles::State {
     struct Inside {
         explicit Inside(fl_memory* m):before(nemi_fdg_memory_use(m)) {}
         ~Inside() {nemi_fdg_memory_use(before);}
         fl_memory* before;
     };
-    State() {if(!memory)throw std::bad_alloc();}
+    explicit State(ComputeParticles* owner):host{&answer,nullptr,owner} {if(!memory)throw std::bad_alloc();}
+    static int64_t answer(fledge::AskDoor* d,int32_t what,int64_t a,int64_t b,const fledge::AskDoor::More* more) {
+        (void)more;return static_cast<ComputeParticles*>(d->self)->asked(what,a,b);
+    }
     ~State() {nemi_fdg_memory_free(memory);}
+    fledge::AskDoor host;
     fl_memory* memory=nemi_fdg_memory_new(0);
     decltype(nemi_fdg_graph_cloud({},{},{},{},{},{},{})) cloud{};
     std::vector<uint32_t> sources; // for the numbers of the graph, its curves and distances
@@ -148,40 +156,6 @@ bool supportsSpectraCompute(const gfx::Device& device,bool ownedAllocation){
     return device.supportsStorageUniformCompute(9u)&&
         (!ownedAllocation||device.supportsGpuAuthoredIndirectDraw());
 }
-bool validComputeEmitter(const ComputeEmitterDesc& d,std::string* why) {
-    const auto fail=[&](const char* msg){if(why)*why=msg;return false;};
-    if(!d.volumeMaterial.valid()||(d.volumeMaterial.enabled&&
-       (d.backend!=ComputePreference::RequireGpu||d.gpuMaterial||!d.shaderGraph.isNull()||!d.graphInputs.isNull())))
-        return fail("Volumetric particles require dedicated GPU material and RequireGpu");
-    if(d.capacity==0||d.capacity>kGpuEmitterMaxSlots)return fail("GPU emitter capacity exceeds allocation safety ceiling");
-    if(d.burst==0||d.burst>64)return fail("GPU emitter burst must be 1..64");
-    if(d.lifetime<0.01f||d.lifetime>60.f||!finite(d.lifetime))return fail("invalid lifetime");
-    if(d.speed<0.f||d.speed>500.f||!finite(d.speed))return fail("invalid speed");
-    if(d.size<=0.f||d.size>100.f||!finite(d.size))return fail("invalid size");
-    if(!finite(d.gravityY)||std::abs(d.gravityY)>1000.f)return fail("invalid gravity");
-    if(!finite(d.drag)||d.drag<0||d.drag>50.f)return fail("invalid drag");
-    if(!validLegacyScalarKeys(d.legacySizeOverLife,1000.f)||!validLegacyColorKeys(d.legacyColor)||
-       !validLegacyScalarKeys(d.legacyDragCurve,50.f)||(!d.legacyColorEnabled&&!d.legacyColor.empty()))
-        return fail("invalid deterministic legacy curves");
-    if(d.legacyCurvesActive()&&(d.volumeMaterial.enabled||d.depthCollision||d.staticSdf.dimension||
-       d.staticSphereRadius>0||d.reportCollisionEvents))
-        return fail("legacy curves require independent non-colliding billboard particles");
-    if(d.burst>d.capacity)return fail("one burst exceeds available slots");
-    if(!finite(d.staticSphereRadius)||d.staticSphereRadius<0||d.staticSphereRadius>10000||
-       !finite(d.staticSphereCenter.x)||!finite(d.staticSphereCenter.y)||!finite(d.staticSphereCenter.z)||
-       std::abs(d.staticSphereCenter.x)>1e6f||std::abs(d.staticSphereCenter.y)>1e6f||std::abs(d.staticSphereCenter.z)>1e6f||
-       !finite(d.collisionBounce)||d.collisionBounce<0||d.collisionBounce>2||
-       !finite(d.collisionDampen)||d.collisionDampen<0||d.collisionDampen>1||
-       !finite(d.collisionRadiusScale)||d.collisionRadiusScale<0||d.collisionRadiusScale>10)
-        return fail("invalid analytic sphere collision");
-    if(d.depthCollision&&(d.backend!=ComputePreference::RequireGpu||d.staticSdf.dimension||d.staticSphereRadius>0||!d.particleProgram.isNull()))
-        return fail("depth collision requires native RequireGpu and no static/VM collision");
-    if(!d.staticSdf.valid()||(d.staticSdf.dimension&&d.staticSphereRadius>0))
-        return fail("invalid or combined static SDF volume");
-    if(why)why->clear();
-    return true;
-}
-
 bool ComputeParticles::init(gfx::Device* dev,const ComputeEmitterDesc& config) {
     shutdown();
     desc_=config;
@@ -307,7 +281,7 @@ bool ComputeParticles::initGpu() {
     gpu_material::Material graph;
     const bool material=desc_.gpuMaterial&&!desc_.shaderGraph.isNull();
     if(material&&!gpu_material::compile(desc_.shaderGraph,desc_.graphInputs,graph,reason_,desc_.gpuBirthRandom))return false;
-    auto made=std::make_unique<State>();
+    auto made=std::make_unique<State>(this);
     auto& sources=made->sources;
     sources.assign(graph.sources.begin(),graph.sources.end());
     if(desc_.legacyCurvesActive()&&!appendLegacyCurvePayload(sources,desc_.legacySizeOverLife,desc_.legacyColor,desc_.legacyDragCurve)){
@@ -368,7 +342,7 @@ bool ComputeParticles::initGpu() {
         gfx::DeviceDoor door(*device_);
         const State::Inside inside(state_->memory);
         state_->cloud=nemi_fdg_graph_cloud(door.door(),{n.data(),int64_t(n.size())},{w.data(),int64_t(w.size())},given(texts.vertex),given(texts.fragment),
-            given(texts.metal),{[](void* self,CloudAsk what,int64_t a,int64_t b){return static_cast<ComputeParticles*>(self)->asked(what,a,b);},this});
+            given(texts.metal),&state_->host);
         const auto facts=[&](int64_t which){
             return reinterpret_cast<const int64_t*>(state_->cloud.fn(state_->cloud.ctx,CloudDo_FACTS,door.door(),which,0,nullptr));
         };

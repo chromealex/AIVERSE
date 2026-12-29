@@ -1,4 +1,4 @@
-/* What vulkan/shaders.fdg calls in glslang. The library can be a DLL of its own (NEMI_FLEDGE_DLL), which cannot see the glslang of the
+/* What vulkan/shaders.fdg and tools/webgpu/fledge call in glslang. The library can be a DLL of its own (NEMI_FLEDGE_DLL), which cannot see the glslang of the
  * program, so the program gives it this table. Everywhere else the linker finds the functions and nobody needs these two files. */
 #ifndef NEMI_GFX_FLEDGE_GLSLANG_HOST_H
 #define NEMI_GFX_FLEDGE_GLSLANG_HOST_H
@@ -19,6 +19,7 @@
     V(program_add_shader, (void *program, void *shader), (program, shader)) \
     X(int, program_link, (void *program, int messages), (program, messages)) \
     X(const char *, program_get_info_log, (void *program), (program)) \
+    X(int, program_map_io, (void *program), (program)) \
     X(int, program_map_io_with_resolver_and_mapper, (void *program, void *resolver, void *mapper), (program, resolver, mapper)) \
     V(program_SPIRV_generate_with_options, (void *program, int stage, void *options), (program, stage, options)) \
     X(uint64_t, program_SPIRV_get_size, (void *program), (program)) \

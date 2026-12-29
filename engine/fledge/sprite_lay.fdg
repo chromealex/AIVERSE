@@ -10,7 +10,7 @@ extern fn atan2f(y: f32, x: f32) -> f32
 extern fn acosf(x: f32) -> f32
 extern fn cosf(x: f32) -> f32
 extern fn sinf(x: f32) -> f32
-extern fn lroundf(x: f32) -> long
+extern fn llroundf(x: f32) -> long
 
 const _TURN: f32 = 6.2831855
 const _TILT: f32 = 0.96 // the largest angle between the sun and the front of what casts, about 55 degrees
@@ -110,7 +110,7 @@ fn facing(f: file.SpriteForm, e: SpriteEye, way: vec3) -> int {
 	let n = f.facings
 	if n<=1 { return 0 }
 	let angle = atan2f(dot(way, e.front), dot(way, e.side))
-	let i = int((lroundf(angle/(_TURN/f32(n)))%n+n)%n)
+	let i = int((llroundf(angle/(_TURN/f32(n)))%n+n)%n)
 	if f.is_mirrored==0 { return i }
 	let north = 3*n/4
 	let k = ((i-north)%n+n)%n

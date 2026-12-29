@@ -51,10 +51,10 @@ for f in glob.glob('apps/renderbench/*.h'):
     names = 'config|view' if os.path.basename(f) == 'Bench.h' else 'config'
     for a, b in re.findall(r'\b(?:' + names + r')(?:\["([A-Za-z]+)"\]|\.(?:has|getBool|getStr|getNum|getInt)\("([A-Za-z]+)")', open(f, encoding='utf-8').read()):
         read.add(a or b)
-table = open('apps/renderbench/RecipeCheck.h', encoding='utf-8').read()
-known = set(re.findall(r'\{"([A-Za-z]+)", K::', table))
+table = open('engine/fledge/bench_recipe.fdg', encoding='utf-8').read()
+known = set(re.findall(r'^\t"([A-Za-z]+)", "[^"]+", "', table, re.M))
 missing = sorted(read - known)
-assert not missing, f'keys read by renderbench but missing from RecipeCheck.h recipeKeys(): {missing}'
+assert not missing, f'keys read by renderbench but missing from _KEYS of bench_recipe.fdg: {missing}'
 
 # 4. The reference page is generated from the table.
 code, out, _ = run('--reference')

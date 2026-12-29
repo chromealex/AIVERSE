@@ -1,0 +1,125 @@
+// Which place of the sun lights what an artist marked in the picture ("sunStudy" of a scene of renderbench).
+use game_data as data
+use json_tree as tree
+use math
+use places
+
+struct SunView {
+	eye, target: vec3
+	view, aspect: f32
+}
+
+value struct _Spot {
+	place, normal: vec3
+	weight: f32
+	lit: bool
+}
+
+value struct _Sun {
+	way: vec3
+	score: f32
+	at: int
+}
+
+fn _number(t: tree.Tree, other: f64) -> f32 = f32(t.kind==tree.NUMBER ? tree.number_of(t) : other)
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _unit(v: vec3) -> vec3 {
+	let l: f32 = sqrt(dot(v, v))
+	return l>0.00000001 ? v*(1.0/l) : vec3(0.0, 1.0, 0.0)
+}
+
+fn _ray(v: SunView, x, y: f32) -> vec3 {
+	let ahead = _unit(v.target-v.eye)
+	let right = _unit(cross(ahead, vec3(0.0, 1.0, 0.0)))
+	let up = cross(right, ahead)
+	let scale: f32 = tan(v.view*0.5)
+	return _unit(ahead+right*((2.0*x-1.0)*scale*v.aspect)+up*((1.0-2.0*y)*scale))
+}
+
+// `met` is the normal and the distance.
+fn _spot(eye, ray: vec3, met: vec4, lit: bool, weight: f32) -> _Spot {
+	let normal = dot(met.xyz, ray)>0.0 ? -met.xyz : met.xyz
+	return _Spot { place: eye+ray*met.w, normal, weight, lit }
+}
+
+fn _missed(met: vec4) -> bool = met.w>=500.0||dot(met.xyz, met.xyz)<0.5
+
+fn _way(up, round: int) -> vec3 {
+	let e: f32 = f32(up)*0.017453292
+	let a: f32 = f32(round)*0.017453292
+	return vec3(cos(e)*cos(a), sin(e), cos(e)*sin(a))
+}
+
+fn _light(s: _Spot, way: vec3, trace: fn(vec3, vec3) -> vec4) -> f32 {
+	let l: f32 = dot(s.normal, way)
+	if !(l>0.0) { return 0.0 }
+	return trace(s.place+s.normal*0.02, way).w>=500.0 ? l : f32(0.0)
+}
+
+fn _row(v: vec3, digits: int) -> str = "["+tree.places(f64(v.x), digits)+","+tree.places(f64(v.y), digits)+","+tree.places(f64(v.z), digits)+"]"
+
+// `trace` gives the normal and the distance of what a ray meets, 500 when nothing.
+fn study(v: SunView, targets: str, trace: fn(vec3, vec3) -> vec4) -> str! {
+	let t = tree.read(targets)?
+	if t.kind!=tree.LIST||len(t.items)<1||len(t.items)>32 { fail("sunStudy requires 1..32 targets") }
+	let spots: [_Spot] = []
+	let receivers: [str] = []
+	for item in t.items {
+		let uv = tree.part(item, "screen")
+		let two = uv.kind==tree.LIST&&len(uv.items)==2
+		let x = two ? _number(uv.items[0], -1.0) : f32(-1.0)
+		let y = two ? _number(uv.items[1], -1.0) : f32(-1.0)
+		let weight = _number(tree.part(item, "weight"), 1.0)
+		if !_finite(x)||!_finite(y)||x<0.0||x>1.0||y<0.0||y>1.0||!_finite(weight)||weight<=0.0||weight>10.0 { fail("invalid sunStudy target") }
+		let ray = _ray(v, x, y)
+		let met = trace(v.eye, ray)
+		if _missed(met) { fail("sunStudy target misses opaque geometry") }
+		let lit = tree.part(item, "lit")
+		let s = _spot(v.eye, ray, met, lit.kind==tree.FLAG&&lit.text!="", weight)
+		push(spots, s)
+		push(receivers, "{\"name\":"+data.quoted(tree.text_of(item, "name", ""))+",\"position\":"+_row(s.place, 3)+"}")
+	}
+	let suns: [_Sun] = []
+	let lights: [f32] = []
+	for up in 2..18 {
+		for round in 0..72 {
+			let way = _way(up*5, round*5)
+			var score: f32 = 0.0
+			for s in spots {
+				let l = _light(s, way, trace)
+				push(lights, l)
+				let part: f32 = l/0.35
+				score += s.weight*(s.lit ? (part<1.0 ? part : f32(1.0)) : (l<0.01 ? f32(1.0) : f32(-2.0)))
+			}
+			push(suns, _Sun { way, score, at: len(suns) })
+		}
+	}
+	sort_by(suns, s => -s.score)
+	let ranked: [str] = []
+	for i in 0..min(12, len(suns)) {
+		let s = suns[i]
+		let seen: [str] = []
+		for k in 0..len(spots) { push(seen, tree.places(f64(lights[s.at*len(spots)+k]), 6)) }
+		push(ranked, "{\"direction\":"+_row(s.way, 6)+",\"score\":"+tree.places(f64(s.score), 3)+",\"visibleNdotL\":["+join(seen, ",")+"]}")
+	}
+	return "{\"receivers\":["+join(receivers, ",")+"],\"candidates\":["+join(ranked, ",")+"]}"
+}
+
+fn _floor(from, way: vec3) -> vec4 {
+	let far: f32 = way.y<0.0 ? -from.y/way.y : f32(500.0)
+	return vec4(0.0, 1.0, 0.0, far)
+}
+
+test "the sun that lights the ground" {
+	let v = SunView { eye: vec3(0.0, 2.0, 4.0), target: vec3(0.0), view: 0.8, aspect: 1.5 }
+	match study(v, "[{\"name\":\"floor\",\"screen\":[0.5,0.5],\"lit\":true}]", _floor) {
+		ok(s) => { assert contains(s, "{\"name\":\"floor\",\"position\":[0,0,")&&contains(s, "\"score\":1,") }
+		err(e) => { assert e=="" }
+	}
+	match study(v, "[]", _floor) {
+		ok(s) => { assert s=="" }
+		err(e) => { assert e=="sunStudy requires 1..32 targets" }
+	}
+}

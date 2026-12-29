@@ -64,10 +64,7 @@ inline const std::vector<BuildingModuleEvent>& buildingModuleEvents(const World&
 // Convert travel time to the per-tick step used by commands (rounded up,
 // clamped to 1..250 permille). E.g. 1.5 s at 20 Hz -> 34 permille.
 inline uint16_t buildingModuleStepForDuration(uint32_t durationMs,uint32_t tickRate){
-    if(!tickRate)return 0;
-    if(!durationMs)return kBuildingModuleMaxStep;
-    const uint64_t ticks=std::max<uint64_t>(1,(uint64_t(durationMs)*tickRate+999)/1000);
-    return uint16_t(std::clamp<uint64_t>((1000+ticks-1)/ticks,1,kBuildingModuleMaxStep));
+    return uint16_t(buildingPaneStep(durationMs,tickRate,kBuildingModuleMaxStep));
 }
 
 // ---- Headless sandbox -----------------------------------------------------

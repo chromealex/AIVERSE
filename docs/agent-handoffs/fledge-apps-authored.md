@@ -164,4 +164,103 @@ Archives of `strata-cooked` hold the time of cooking and differ between two runs
 MCP tests liqua, strata_cook and the registry pass, `tests/fledge/editor_ops.cpp` too. Not run: Studio with its tests, `tests/strata_editor_test.cpp`,
 a build of the whole.
 
-Next step: saves of worlds, animation, numbers; materials after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.
+## Stage 110: landscapes of TERRAWEAVE
+
+`terraweave_ops.fdg` (10 operations) in place of five C++ headers. `TerraWeaveOps.cpp` runs the generators and changes the heights of the map;
+`TerraWeaveRecipe.h` gives a checked recipe to them and to the previews of Studio. Caves (`TerraWeaveCavernsOps.h`) are still C++.
+A step of an operation can go on with the last step to undo ("stroke"), for a brush that is held down.
+
+Checked: 6,000 random calls plus 1,650 of a first round, old server against new, with the whole map after each fifth call and all files. The
+same but for what is meant: with two mistakes in one call another one may be named, and `terraweave_forest_set` counts a new revision of the
+map now, as every other change does. `tests/fledge/editor_ops.cpp` and `tests/terraweave_ops_test.cpp` pass.
+Not run: Studio with its tests, a build of the whole. `StudioScene.cpp` was not compiled here, only the two previews that it includes.
+
+## Stage 111: graphs of animation, skeletons, montages
+
+`animation_ops.fdg` (16 operations). `AnimationOps.cpp` loads models, plays graphs, bakes root motion and makes ragdolls with the engine;
+`AnimationDocument.cpp` is gone, its two callers in C++ use `AnimationDocument.h` over `graph_drafts.fdg`. The checks that
+`tests/animation/graphs.cpp` made with the C++ of the editor are in `tests/fledge/editor_ops.cpp`; both files hold the same new contacts.
+`filesUnder` of `DataOps.cpp` refuses a folder outside the project.
+
+Checked: 11,600 random calls, old server against new, with all files: the same but for texts of errors (a missing graph is named without the
+folder of the machine; with two mistakes in one call another one may be named). `tests/fledge/editor_ops.cpp`, `tests/animation/graphs.cpp`
+(2,443 checks, linked with libraries of an earlier build) and the MCP tests of previews, motion capture, TERRAWEAVE and the registry pass.
+Not run: Studio with its tests, a build of the whole; `ai_graph_mcp_stdio` needs a program that is not built here.
+
+## Stage 112: plans of AI, mechanics, recordings of PULSE
+
+`ai_ops.fdg` (12 operations; `AiGraphOps.cpp` reads, checks, trains and publishes with the library of behavior), `mechanic_ops.fdg` (6;
+`MechanicOps.cpp`: tables of native mechanics, reader and trial of composed ones) and `pulse_ops.fdg` (8; the host runs the analyzer).
+A step can say "revision": the member of the result that gets the revision of the map after it.
+
+Checked: 6,900 random calls, old server against new, with files, map and history of AI documents: the same but for the order of refusals where a
+call has two mistakes. `tests/fledge/editor_ops.cpp`, `tests/ai_graph_mcp_test.py` (without the Workshop part, its program is not built here),
+`tests/pulse/pipeline.py` and the MCP tests of mechanics and the registry pass. `StudioAssetTransfers.cpp` and `tools/mcp/main.cpp` were only
+checked for syntax. Not run: Studio with its tests, a build of the whole.
+
+## Stage 113: objects of a scene, TRANSMUTE
+
+`scene_objects.fdg` knows where an object of a map is, its components, how it is moved, turned and changed; `EditorEntityAdapter.cpp` keeps the C++
+calls that Studio uses. `scene_ops.fdg` has the 7 operations of scenes and their light. TRANSMUTE shares the rules of mechanics in
+`mechanic_ops.fdg`. `EditorEntityAdapter.h` and `AuthoringComponents.h` no longer hold the rules; `TransmuteOps.h` is gone.
+
+Checked: about 12,700 random calls on flat and world maps, old server against new, with files and map: the same. 400 runs of 200 random calls of the C++
+adapter: 386 the same; in the other 14 an object had a scale of 0 that no document may have, and a patch that sets both size and turn now mends it
+(before: refused). A move that would put an authored object outside the limits together with a change of height is now refused (before: written,
+and the object could not be read again). A patch with position and turn of an object of a flat map raises the revision once, not twice.
+`tests/fledge/editor_ops.cpp`, the tests of the scene adapter, rotation and oriented colliders, `tests/editor/scene_entity_mcp.py` and
+`tools/mcp/test_transmute_stdio.py` pass. Studio's session and its tests were only checked for syntax. Not run: Studio, a build of the whole.
+
+## Stage 114: caves
+
+`cave_ops.fdg` has both operations of caves: the ray (cut to the cube of a chart; the ground of a chart is hit by `ray_triangle` of the package
+geometry) and the edits of brush, recipe, shafts and charts of a planet. `CaveOps.cpp` reads and checks documents with the engine. Of
+`TerraWeavePlanetCavernsDoc.h` only the reader and the frames are left, which Studio uses; `TerraWeaveCavernsOps.h` is gone.
+
+Checked: 6,500 random calls on flat maps and planets, with old and broken documents, old server against new, the whole map after every fifth: the same
+but for the order of refusals where a call has two mistakes. `tests/terraweave_caverns_editor_test.cpp` and `tests/fledge/editor_ops.cpp` pass.
+Studio's files, `StudioTerrainGeometryTests.cpp` (its charts are written as documents now) and the preview test were only checked for syntax.
+A dab is slower than before, see the table in `docs/fledge/apps.md`. Not run: Studio, a build of the whole.
+
+## Stage 115: saves of worlds
+
+`world_save_ops.fdg` has the 23 operations on saves, their jobs, the pair of servers and the two settings of the simulation. It checks every number and
+name and makes a plan of them; `WorldPersistenceOps.cpp` opens the save with the library of worlds and does the plan, now or in a job. The jobs and the
+servers belong to the `Workspace` (`worldOperators`).
+
+Checked: 6,100 random calls, old server against new, with real saves, forks, checkpoints and jobs, and the files after them: the same but for the order
+of refusals. `tests/world/world_persistence_mcp_test.py` passes, with the pair of servers too (a server built before this stage).
+`tests/fledge/editor_ops.cpp` passes. `WorldOperatorJobs.h` (threads) and `AuthorityPools.h` (programs) are still C++. Not run: Studio, a build of the whole.
+
+## Stage 116: models from pictures, generators and packs
+
+`model_part_ops.fdg` has 11 operations: views and references of a picture, outlines, generators with their variants, packs for the catalog. It checks
+the parameters, chooses between creating and replacing a source, writes the definition of a pack and builds the call that publishes one.
+`ModelPartOps.cpp` (one file instead of three) reads pictures and packs and calls the library of models.
+
+Checked: 3,560 random calls, old server against new, and the files after them: the same, but an error of another operation has "modeling: " once
+instead of twice. `modeling_asset_pack` (139 checks), `modeling_image_text_mcp` and `tests/fledge/editor_ops.cpp` pass. Not run: Studio, a build of
+the whole.
+
+## Stage 117: files beside the effects, baked light, shader graphs
+
+`fx_library_ops.fdg` (9 operations: libraries of functions for graphs, emitters and routes of the graphics card), `shader_graph_ops.fdg` (7) and
+`light_bake_ops.fdg` (4). They check names and parameters, choose what is read and written and make the answers; the small picture of a page of baked
+light is made in Fledge too, also for Studio (`lightBakeInfo`, `lightBakeAtlasPreview` run the same steps). `SpectraFileOps.cpp` (one file instead of
+two), `ShaderGraphOps.cpp` and `LightBakeOps.cpp` keep the locks, links and compilers of the engine.
+
+Checked: 5,400 random calls, old server against new, with the map and all files after them: the same. `tests/vfx_graph_ops_test.cpp` and
+`tests/fledge/editor_ops.cpp` pass. Not run: `tests/studio_plugins/lightbake_mcp.py` (needs Studio on a Mac), Studio, a build of the whole.
+
+## Stage 118: Studio for one project, the list of projects, clients of AI
+
+`native_build.fdg` (what the build of Studio for a project is told, its programs, whether it is still good), `project_rules.fdg` (templates, the list
+of projects opened lately, the files of a new one) and `agent_clients.fdg` (where each client keeps its settings, the entry of the MCP server). They read
+and write the files themselves. `NativeBuild.cpp`, `Projects.cpp` and `McpInstall.cpp` find real paths, start programs and ask the catalog.
+
+Checked: a program with the old and the new code, 2,500 random calls with projects, lists, settings of clients and builds in a folder of its own, and all
+files after them: the same but for two things. A client without the entry is no longer "up to date" when no server is given, and a project kept as `/x/`
+is called `x`. The old code crashes when the folder of the engine is not there and ends with "/". Not run: `tests/tests_editor.cpp`,
+`tests/tests_script_commands.cpp`, Windows and macOS, Studio, a build of the whole.
+
+Next step: project files, other operations of the editor; collaboration on a map after `engine/collab`; materials and journals after `fs.is_link` of Fledge. The document of a map (`MapDoc.cpp`) goes last: 110 files use it.

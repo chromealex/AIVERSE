@@ -1,0 +1,220 @@
+// Pictures of STRATA models for people who work on them: the clusters that are shown as boxes, edges or see-through triangles, coloured by what
+// is asked for (engine/render/StrataDebugView.h). The rows of a tree are those of strata_tree.fdg.
+use math
+use strata_tree
+
+// Colours
+const CLUSTER = 0 // each cluster another one
+const DEPTH = 1 // red for a root to blue for the finest
+const ERROR = 2 // red for a large error
+const MATERIAL = 3
+
+const ALL: long = 4294967295
+
+value struct StrataLook {
+	boxes, edges, fill: bool
+	color: int
+	alpha: f32 // of the fill
+	lines, triangles: long // the most
+}
+
+value struct StrataDepths {
+	deepest: int
+	worst: f32 // the largest error of a cluster
+}
+
+// What was drawn so far.
+value struct StrataDrawn {
+	lines, triangles: long
+	left: long // out for the limits
+	bare: long // clusters whose triangles are not known
+}
+
+fn _finite(x: f32) -> bool { return x-x==0.0 }
+
+fn _part(x: f32) -> f32 { return _finite(x) ? min(1.0, max(0.0, x)) : 0.0 }
+
+fn _byte(x: f32) -> long { return long(f64(_part(x)*255.0)+0.5) }
+
+fn color(r, g, b, a: f32) -> long { return _byte(r)|_byte(g)<<8|_byte(b)<<16|_byte(a)<<24 }
+
+fn _hue(hue, alpha: f32) -> long {
+	let v: f32 = 0.95
+	let s: f32 = 0.75
+	let one: f32 = 1.0
+	let h = (hue-floor(hue))*6.0
+	let f = h-floor(h)
+	let p = v*(one-s)
+	let q = v*(one-s*f)
+	let t = v*(one-s*(one-f))
+	return match int(h)%6 {
+		1 => color(q, v, p, alpha)
+		2 => color(p, v, t, alpha)
+		3 => color(p, q, v, alpha)
+		4 => color(t, p, v, alpha)
+		5 => color(v, p, q, alpha)
+		_ => color(v, t, p, alpha)
+	}
+}
+
+fn _times(x, by: long) -> long { return unchecked(x*by)&ALL }
+
+fn _mixed(number: long) -> f32 {
+	var x = number
+	x = _times(x^x>>16, 2146121005)
+	x = _times(x^x>>15, 2221713035)
+	return f32((x^x>>16)&65535)/65536.0
+}
+
+fn _ramp(t, alpha: f32) -> long {
+	let two: f32 = 2.0
+	return _hue(_part(t)*(two/3.0), alpha)
+}
+
+fn _log(x: f64) -> f64 { return math.log(1.0+x) }
+
+fn cluster_color(mode, part, node, depth, deepest: int, error, worst, alpha: f32) -> long {
+	let p = long(part)&ALL
+	return match mode {
+		DEPTH => _ramp(deepest!=0 ? f32(depth)/f32(deepest) : 1.0, alpha)
+		ERROR => _ramp(1.0-(worst>0.0&&error>0.0 ? f32(_log(f64(error*1000.0/worst))/_log(1000.0)) : 0.0), alpha)
+		MATERIAL => _hue(_mixed((_times(p, 2654435769)+1)&ALL), alpha)
+		_ => _hue(_mixed(_times(long(node)&ALL, 2246822507)^(p+668265263)&ALL), alpha)
+	}
+}
+
+// How deep each cluster is, -1 for one that no root leads to. A `deepest` of -1: the tree is wrong, and all depths are -1.
+fn depths(nodes: [int], numbers: [f32], roots, depth: [int]) -> StrataDepths {
+	let count = len(nodes)/strata_tree.WIDTH
+	var out = StrataDepths { deepest: -1, worst: 0.0 }
+	for i in 0..count { depth[i] = -1 }
+	let next: [int] = []
+	for root in roots {
+		if root<0||root>=count { return _wrong(depth) }
+		depth[root] = 0
+		push(next, root)
+	}
+	out.deepest = 0
+	while len(next)>0 {
+		let id = pop(next)
+		let child = nodes[id*strata_tree.WIDTH]
+		let children = nodes[id*strata_tree.WIDTH+1]
+		if children==0 { continue }
+		if child<0||child>=count||children<0||children>count-child { return _wrong(depth) }
+		for k in child..child+children {
+			if depth[k]>=0 { continue }
+			depth[k] = depth[id]+1
+			out.deepest = max(out.deepest, depth[k])
+			push(next, k)
+		}
+	}
+	for i in 0..count {
+		let error = numbers[i*strata_tree.WIDTH+5]
+		if _finite(error) { out.worst = max(out.worst, error) }
+	}
+	return out
+}
+
+fn _wrong(depth: [int]) -> StrataDepths {
+	for i in 0..len(depth) { depth[i] = -1 }
+	return StrataDepths { deepest: -1, worst: 0.0 }
+}
+
+fn _place(m: mat4, x, y, z: f32) -> vec3 {
+	let p = m*vec4(x, y, z, 1.0)
+	return vec3(p.x, p.y, p.z)
+}
+
+fn _line(a, b: vec3, color: long, most: long, before: StrataDrawn, line: fn(vec3, vec3, long)) -> StrataDrawn {
+	var out = before
+	if out.lines>=most {
+		out.left += 1
+		return out
+	}
+	out.lines += 1
+	line(a, b, color)
+	return out
+}
+
+// The 12 edges of a box in the space of `world`.
+fn box(world: mat4, low, high: vec3, color: long, most: long, before: StrataDrawn, line: fn(vec3, vec3, long)) -> StrataDrawn {
+	let c: [vec3] = []
+	for i in 0..8 { push(c, _place(world, i&1!=0 ? high.x : low.x, i&2!=0 ? high.y : low.y, i&4!=0 ? high.z : low.z)) }
+	var out = before
+	for axis in [1, 2, 4] {
+		for i in 0..8 {
+			if i&axis==0 { out = _line(c[i], c[i|axis], color, most, out, line) }
+		}
+	}
+	return out
+}
+
+// The clusters of one part, in one place of the model after the other.
+value struct StrataPick {
+	part, node: int
+	depth, deepest: int
+	worst: f32
+}
+
+// One cluster for each of `worlds`. `points` are the places of the model's vertices; they and `indices` may be empty.
+fn cluster(pick: StrataPick, nodes: [int], numbers, boxes: [f32], indices: [int], points: [vec3], worlds: [mat4], look: StrataLook, before: StrataDrawn,
+	line: fn(vec3, vec3, long), triangle: fn(vec3, vec3, vec3, long)) -> StrataDrawn {
+	var out = before
+	let at = pick.node*strata_tree.WIDTH
+	let first = nodes[at+2]
+	let count = nodes[at+3]
+	let error = numbers[at+5]
+	let edge = cluster_color(look.color, pick.part, pick.node, pick.depth, pick.deepest, error, pick.worst, 1.0)
+	let fill = cluster_color(look.color, pick.part, pick.node, pick.depth, pick.deepest, error, pick.worst, look.alpha)
+	let asked = look.edges||look.fill
+	let known = len(points)>0&&len(indices)>0&&first>=0&&count>=0&&first<=len(indices)-count
+	if asked&&!known { out.bare += 1 }
+	let b = pick.node*strata_tree.BOX
+	for world in worlds {
+		if look.boxes { out = box(world, vec3(boxes[b], boxes[b+1], boxes[b+2]), vec3(boxes[b+3], boxes[b+4], boxes[b+5]), edge, look.lines, out, line) }
+		if !asked||!known { continue }
+		for t in 0..count/3 {
+			let i = indices[first+t*3]
+			let j = indices[first+t*3+1]
+			let k = indices[first+t*3+2]
+			if i<0||j<0||k<0||i>=len(points)||j>=len(points)||k>=len(points) { continue }
+			let p = _place(world, points[i].x, points[i].y, points[i].z)
+			let q = _place(world, points[j].x, points[j].y, points[j].z)
+			let r = _place(world, points[k].x, points[k].y, points[k].z)
+			if look.fill {
+				if out.triangles>=look.triangles {
+					out.left += 1
+				} else {
+					out.triangles += 1
+					triangle(p, q, r, fill)
+				}
+			}
+			if look.edges {
+				out = _line(p, q, edge, look.lines, out, line)
+				out = _line(q, r, edge, look.lines, out, line)
+				out = _line(r, p, edge, look.lines, out, line)
+			}
+		}
+	}
+	return out
+}
+
+test "a cluster as a box and as triangles" {
+	let nodes = [1, 1, 0, 3, 0, 0, 1, -1, 0, 3, 3, 0, 0, 1]
+	let numbers: [f32] = array(14, 0.0)
+	numbers[5] = 0.5
+	let depth = [0, 0]
+	let d = depths(nodes, numbers, [0], depth)
+	assert d.deepest==1&&d.worst==0.5&&depth[1]==1
+	assert depths(nodes, numbers, [2], depth).deepest==-1&&depth[0]==-1
+	let look = StrataLook { boxes: true, edges: true, fill: true, color: CLUSTER, alpha: 0.5, lines: 14, triangles: 9 }
+	let none = StrataDrawn { lines: 0, triangles: 0, left: 0, bare: 0 }
+	let pick = StrataPick { part: 0, node: 1, depth: 1, deepest: 1, worst: 0.5 }
+	let boxes: [f32] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0]
+	let points = [vec3(0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0)]
+	let ends: [f32] = []
+	let out = cluster(pick, nodes, numbers, boxes, [0, 1, 2, 2, 1, 0], points, [mat4(1.0)], look, none, (a, b, c) => push(ends, b.x), (a, b, c, e) => push(ends, c.y))
+	assert out.lines==14&&out.triangles==1&&out.left==1&&out.bare==0&&len(ends)==15
+	assert color(1.0, 0.0, 1.0, 1.0)==4294902015
+	assert cluster_color(DEPTH, 0, 0, 0, 3, 0.0, 0.0, 1.0)&255==242
+}

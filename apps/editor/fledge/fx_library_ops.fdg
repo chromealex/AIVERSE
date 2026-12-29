@@ -1,0 +1,269 @@
+// Files beside the effects of a game: libraries of functions for graphs (fx/functions/NAME.vfxfn.json, values and no code) and what runs
+// on the graphics card (fx/gpu/NAME.gpu.json, routes.json). The host compiles graphs and puts whole files in place
+// (apps/editor/core/SpectraFileOps.cpp).
+use fx_ops
+use game_data as data
+use ops
+
+const _LIBRARY_END = ".vfxfn.json"
+const _GPU_END = ".gpu.json"
+const _ROUTES = "@routes"
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "fxfile."+what, with)
+
+fn _with(key: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, key, value)
+	return out
+}
+
+fn _open(a: ops.Ask) -> str! = ops.project(a, "open_game required")
+
+fn _is_name(name: str) -> bool = fx_ops.is_name(name)&&name!="fx"
+
+fn _name(a: ops.Ask, key: str) -> str! {
+	let name = ops.text_param(a, key, "")
+	if !_is_name(name) { fail(key+": expected safe lowercase function name") }
+	return name
+}
+
+// The names of those files that end with `end`, in order.
+fn _named(files: data.Node, end: str, good: fn(str) -> bool) -> data.Node {
+	let names: [str] = []
+	for f in files.items {
+		if len(f.text)<=len(end)||!ends_with(f.text, end) { continue }
+		let name = f.text[..len(f.text)-len(end)]
+		if good(name) { push(names, name) }
+	}
+	sort(names)
+	return ops.words(names)
+}
+
+// ---- functions
+
+fn _list(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	if let files = ops.answer(a) { return ops.result(_with("libraries", _named(files, _LIBRARY_END, _is_name))) }
+	return _ask("libraries", data.nothing())
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let name = _name(a, "library")?
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("library", data.text_of(name)) }
+	let library = data.parse(got[0].text)?
+	if len(got)==1 { return _ask("faults", library) }
+	let out = _with("name", data.text_of(name))
+	data.put(out, "library", library)
+	data.put(out, "source", got[0])
+	data.put(out, "valid", data.member(got[1], "valid"))
+	data.put(out, "errors", data.member(got[1], "errors"))
+	return ops.result(out)
+}
+
+fn _is_true(at: data.Node, key: str) -> bool = data.member(at, key).text=="true"
+
+fn _checked(faults: data.Node) -> data.Node {
+	let out = _with("ok", data.member(faults, "valid"))
+	data.put(out, "errors", data.member(faults, "errors"))
+	return out
+}
+
+fn _store(a: ops.Ask, name: str, library: data.Node) -> data.Node {
+	let with = _with("name", data.text_of(name))
+	data.put(with, "text", data.text_of(data.indented(library, 2)+"\n"))
+	if ops.has_param(a, "expectedSource") { data.put(with, "expected", data.member(a.params, "expectedSource")) }
+	return _ask("store", with)
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let name = _name(a, "library")?
+	let library = data.member(a.params, "definition")
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("faults", library) }
+	let out = _checked(got[0])
+	if !_is_true(got[0], "valid") { return ops.result(out) }
+	if len(got)==1 { return _store(a, name, library) }
+	data.put(out, "name", data.text_of(name))
+	data.put(out, "summary", data.text_of("Saved valid function library "+name))
+	return ops.result(out)
+}
+
+// The graph that a call gives, or the name of the one to read: a text.
+fn _graph(a: ops.Ask) -> data.Node! {
+	if ops.has_param(a, "graph") {
+		let graph = data.member(a.params, "graph")
+		if graph.kind!=data.OBJECT { fail("graph must be an object") }
+		return graph
+	}
+	if ops.has_param(a, "text") { return data.parse(ops.text_param(a, "text", ""))? }
+	if ops.has_param(a, "source") { return data.text_of(_name(a, "source")?) }
+	fail("provide graph, text or source graph name")
+}
+
+fn _import(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let name = _name(a, "library")?
+	if let merged = ops.answer(a) {
+		let out = _checked(merged)
+		if _is_true(merged, "valid") {
+			data.put(out, "graph", data.member(merged, "graph"))
+			data.put(out, "validation", data.member(merged, "validation"))
+			data.put(out, "summary", data.text_of("Imported reusable function package in memory; publish graph explicitly"))
+		}
+		return ops.result(out)
+	}
+	let with = _with(ops.has_param(a, "graph")||ops.has_param(a, "text") ? "graph" : "source", _graph(a)?)
+	data.put(with, "library", data.text_of(name))
+	data.put(with, "overwrite", ops.truth(ops.flag_param(a, "overwrite")))
+	return _ask("merge", with)
+}
+
+fn _export(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let name = _name(a, "library")?
+	let got = ops.answers(a)
+	let reads = !ops.has_param(a, "graph")&&!ops.has_param(a, "text")
+	let given = _graph(a)?
+	if reads&&len(got)==0 { return _ask("graph", given) }
+	let graph = reads ? data.parse(got[0].text)? : given
+	let functions = data.member(graph, "functions")
+	if ops.whole_of(data.member(graph, "version"), long(0))!=long(2)||functions.kind!=data.OBJECT { fail("source graph must be v2 with a functions object") }
+	let library = _with("version", data.number_of(1))
+	data.put(library, "functions", functions)
+	let at = reads ? 1 : 0
+	if len(got)==at { return _ask("faults", library) }
+	let out = _checked(got[at])
+	if !_is_true(got[at], "valid") { return ops.result(out) }
+	if len(got)==at+1 { return _store(a, name, library) }
+	data.put(out, "summary", data.text_of("Exported reusable function library "+name))
+	return ops.result(out)
+}
+
+// ---- on the graphics card
+
+fn _is_gpu_name(name: str) -> bool {
+	if name==""||len(name)>64 { return false }
+	for c in name { if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { return false } }
+	return true
+}
+
+// The file of a call, "gpu/NAME.gpu.json" under fx/.
+fn _gpu_file(a: ops.Ask) -> str! {
+	let name = ops.text_param(a, "name", "")
+	if name!=_ROUTES&&!_is_gpu_name(name) { fail("Invalid GPU emitter name") }
+	ops.project(a, "Open a project first")?
+	return name==_ROUTES ? "routes.json" : name+_GPU_END
+}
+
+fn _gpu_with(a: ops.Ask) -> data.Node! {
+	let with = _with("file", data.text_of(_gpu_file(a)?))
+	data.put(with, "routes", ops.truth(ops.text_param(a, "name", "")==_ROUTES))
+	data.put(with, "text", data.member(a.params, "text"))
+	return with
+}
+
+fn _gpu_list(a: ops.Ask) -> data.Node! {
+	ops.project(a, "Open a project first")?
+	if let files = ops.answer(a) { return ops.result(_named(files, _GPU_END, _is_gpu_name)) }
+	return _ask("gpu.names", data.nothing())
+}
+
+fn _gpu_read(a: ops.Ask) -> data.Node! {
+	let file = _gpu_file(a)?
+	if let source = ops.answer(a) { return ops.result(_with("source", source)) }
+	return _ask("gpu.source", data.text_of(file))
+}
+
+fn _gpu_validate(a: ops.Ask) -> data.Node! {
+	let with = _gpu_with(a)?
+	if len(ops.answers(a))>0 { return ops.result(ops.truth(true)) }
+	return _ask("gpu.check", with)
+}
+
+fn _gpu_save(a: ops.Ask) -> data.Node! {
+	let with = _gpu_with(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("gpu.check", with) }
+	if !ops.has_param(a, "expectedSource") { fail("Expected disk revision required") }
+	data.put(with, "expected", data.member(a.params, "expectedSource"))
+	return len(got)==1 ? _ask("gpu.save", with) : ops.result(ops.truth(true))
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "fx_function_list",
+			about: "List reusable SpectraFX v2 function libraries under fx/functions/*.vfxfn.json.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _list,
+		},
+		ops.Op {
+			name: "fx_function_get",
+			about: "Read and validate a SpectraFX typed function package, without executing it.",
+			schema: @"{""properties"":{""library"":{""type"":""string""}},""required"":[""library""]}",
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "fx_function_set",
+			about: "Validate and create/replace a reusable typed function-library JSON asset.",
+			schema: @"{""properties"":{""library"":{""type"":""string""},""definition"":{""type"":""object""}},"+
+				@"""required"":[""library"",""definition""]}",
+			needs: "",
+			run: _set,
+		},
+		ops.Op {
+			name: "fx_function_import",
+			about: "Import a typed reusable function package into an in-memory graph-v2 asset without overwriting published graphs. "+
+				"Supports incomplete authoring drafts.",
+			schema: @"{""properties"":{""library"":{""type"":""string""},""graph"":{""type"":""object""},"+
+				@"""text"":{""type"":""string""},""source"":{""type"":""string""},""overwrite"":{""type"":""boolean""}},"+
+				@"""required"":[""library""]}",
+			needs: "",
+			run: _import,
+		},
+		ops.Op {
+			name: "fx_function_export",
+			about: "Export the v2 graph's embedded typed functions into a validated reusable package; never alters the source graph.",
+			schema: @"{""properties"":{""library"":{""type"":""string""},""graph"":{""type"":""object""},"+
+				@"""text"":{""type"":""string""},""source"":{""type"":""string""},""expectedSource"":{""type"":[""string"","+
+				@"""null""]}},""required"":[""library""]}",
+			needs: "",
+			run: _export,
+		},
+		ops.Op {
+			name: "fx_gpu_list",
+			about: "List project GPU emitter names in fx/gpu.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _gpu_list,
+		},
+		ops.Op {
+			name: "fx_gpu_read",
+			about: "Read emitter source or @routes. A missing file has null source.",
+			schema: @"{""properties"":{""name"":{""type"":""string""}},""required"":[""name""]}",
+			needs: "",
+			run: _gpu_read,
+		},
+		ops.Op {
+			name: "fx_gpu_validate",
+			about: "Validate GPU emitter or event route source using the runtime codec.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""text"":{""type"":""string""}},""required"":[""name"","+
+				@"""text""]}",
+			needs: "",
+			run: _gpu_validate,
+		},
+		ops.Op {
+			name: "fx_gpu_save",
+			about: "Validate and save GPU emitter or route source if its disk revision matches.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""text"":{""type"":""string""},"+
+				@"""expectedSource"":{""type"":[""string"",""null""]}},""required"":[""name"",""text"",""expectedSource""]}",
+			needs: "",
+			run: _gpu_save,
+		},
+	]
+}

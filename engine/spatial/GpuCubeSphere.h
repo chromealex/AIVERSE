@@ -30,15 +30,10 @@ class GpuCubeSphere {
 public:
     static bool supported(const gfx::Device& d){return gpuKernelSupported(d,3);}
     bool initialize(gfx::Device& d){
-        if(!supported(d))return false;
-        return set_.initialize(d,{compute::cube_sphere::cells()},"SPATIUM GPU cube-sphere");
+        return supported(d)&&set_.create(d,{compute::cube_sphere::cells()},"SPATIUM GPU cube-sphere");
     }
     bool cellFromDir(gfx::Device& d,gfx::BufferHandle dirs,gfx::BufferHandle warp,gfx::BufferHandle cells,const GpuCubeSphereParams& p){
-        using gpu_query_detail::bufferFits;
-        if(!set_.ready(d)||!d.frameSerial()||!p.info[0]||!p.info[1]||!gpuBuffersDistinct({dirs,warp,cells})||
-           !bufferFits(d,dirs,size_t(p.info[0])*32)||!bufferFits(d,warp,(size_t(p.info[1])+1)*8)||
-           !bufferFits(d,cells,size_t(p.info[0])*4))return false;
-        return set_.encode(d,0,{dirs,warp,cells},&p,sizeof p,p.info[0]);
+        return set_.ready(d)&&gpuSphereCells(d,set_.kernels(),{dirs,warp,cells},p.info);
     }
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };

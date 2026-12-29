@@ -1,7 +1,7 @@
 // The particles that live: their numbers, the plays of effects that make them, their trails, and what happens to them that is not their step
-// (fx_step.fdg) or their birth (fx_spawn.fdg). All of it stands in memory of the engine (engine/fx/FxInternal.h), in rows of numbers; the
-// names below are the places in a row.
+// (fx_step.fdg) or their birth (fx_spawn.fdg). The names below are the places in rows of numbers. Lists grow with what is in them.
 use fx_table
+use gpu
 use math
 use particle_program
 use vectors
@@ -32,8 +32,7 @@ value struct Particle {
 	rotation_x, rotation_y: f32
 	gravity, noise_size: f32 // times
 }
-const _NUMBERS = 51 // of a particle
-const ATTRIBUTES = 16 // among them; the numbers of its play follow
+const PROGRAM_NUMBERS = 33 // that a program reaches
 
 value struct Words {
 	uid, owner, effect, emitter, batch: int // owner: handle of the play
@@ -136,13 +135,19 @@ const AT_DEATH = 2
 const AT_HIT = 3
 const AT_TRIGGER = 4
 
+extern fn _ask(door: ptr, question: int, a, b: long, to: [f32], bytes: long) -> long = "nemi_gpu_data"
+
+fn ask(w: World, question: int) -> bool = _ask(w.door, question, 0, 0, w.asked, 4*ANSWERS)!=0
+
+// No list grows in the step of a particle: then the loop over them would free memory after each one, which takes longer than most steps.
+// `starts` has all its room from the start, `free_trails` and `orphans` get theirs with each trail (fx_spawn.fdg).
 struct World {
 	table: [f32]
 	keys: [fx_table.Key] // the same numbers, for curves
 	effects: [int] // where each effect starts in the table, the number of its first emitter and how many it has
 	emitters: [fx_table.Emitter]
 	p: [Particle]
-	numbers: [f32] // the same particles, for programs
+	row: [f32] // the numbers of one particle, for its program
 	q: [Words]
 	plays: [Play]
 	counts: [f32]
@@ -158,7 +163,7 @@ struct World {
 	r: [f32]
 	asked: [f32]
 	stack: [f32]
-	ask: fn(int) -> bool
+	door: ptr // to C, see gpu.fdg
 }
 
 fn vec(a: [f32], at: int) -> vectors.Vec = vectors.vec(a[at], a[at+1], a[at+2])
@@ -291,8 +296,31 @@ fn put_colour(a: [f32], at: int, c: Colour) {
 	a[at+3] = c.a
 }
 
-// Where a number of a particle stands among `numbers`.
-fn number(i, which: int) -> int = i*_NUMBERS+which
+fn eighth(e: Eight, k: int) -> f32 {
+	return match k {
+		0 => e.a
+		1 => e.b
+		2 => e.c
+		3 => e.d
+		4 => e.e
+		5 => e.f
+		6 => e.g
+		_ => e.h
+	}
+}
+
+fn eight(a: [f32], at: int) -> Eight = Eight { a: a[at], b: a[at+1], c: a[at+2], d: a[at+3], e: a[at+4], f: a[at+5], g: a[at+6], h: a[at+7] }
+
+fn put_eight(a: [f32], at: int, e: Eight) {
+	a[at] = e.a
+	a[at+1] = e.b
+	a[at+2] = e.c
+	a[at+3] = e.d
+	a[at+4] = e.e
+	a[at+5] = e.f
+	a[at+6] = e.g
+	a[at+7] = e.h
+}
 
 // The colour that a particle has now.
 fn colour(w: World, i, e: int) -> Colour {
@@ -326,11 +354,33 @@ fn has_stage(w: World, e, stage: int) -> bool {
 fn run(w: World, i, e, stage: int, dt: f32) {
 	if !has_stage(w, e, stage) { return }
 	let program = w.emitters[e].base+w.emitters[e].program
-	w.p[i].life_share = life_share(w, i)
-	w.p[i].step = dt
-	let uid = long(w.q[i].uid)&_LOW
-	w.p[i].uid_number = f32(uid)
-	let _all = particle_program.run(w.table, program, stage, w.numbers, i*_NUMBERS, w.stack)
+	let r = w.row
+	let p = w.p[i]
+	r[0] = p.age
+	r[1] = life_share(w, i)
+	r[2] = dt
+	r[3] = f32(long(w.q[i].uid)&_LOW)
+	put(r, 4, p.place)
+	put(r, 7, p.speed)
+	r[10] = p.size
+	r[11] = p.rotation
+	put_colour(r, 12, p.tint)
+	put_eight(r, 16, p.attributes)
+	put_eight(r, 24, p.params)
+	r[32] = p.birth_number
+	let _all = particle_program.run(w.table, program, stage, r, 0, w.stack)
+	w.p[i].age = r[0]
+	w.p[i].life_share = r[1]
+	w.p[i].step = r[2]
+	w.p[i].uid_number = r[3]
+	w.p[i].place = vec(r, 4)
+	w.p[i].speed = vec(r, 7)
+	w.p[i].size = r[10]
+	w.p[i].rotation = r[11]
+	w.p[i].tint = colour_at(r, 12)
+	w.p[i].attributes = eight(r, 16)
+	w.p[i].params = eight(r, 24)
+	w.p[i].birth_number = r[32]
 }
 
 // Notes the effects that start when something happens to a particle.
@@ -362,13 +412,18 @@ fn note(w: World, i, e, event: int, place: vectors.Vec) {
 	}
 }
 
+fn _free_place(w: World, trail: int) {
+	let n = w.s[S_FREE_TRAILS]
+	w.free_trails[n] = trail
+	w.s[S_FREE_TRAILS] += 1
+}
+
 fn _leave_trail(w: World, i, e: int) {
 	let trail = w.q[i].trail
 	if trail<0 { return }
 	w.q[i].trail = -1
 	if w.emitters[e].trail_dies||w.trails[trail*TRAIL+T_COUNT]<=1.0||w.s[S_ORPHANS]>=w.s[S_ORPHAN_ROOM] {
-		w.free_trails[w.s[S_FREE_TRAILS]] = trail
-		w.s[S_FREE_TRAILS] += 1
+		_free_place(w, trail)
 		return
 	}
 	let n = w.s[S_ORPHANS]
@@ -381,7 +436,6 @@ fn _leave_trail(w: World, i, e: int) {
 	put_colour(w.orphans, n*ORPHAN+2, w.emitters[e].trail_colour ? colour(w, i, e) : w.p[i].tint)
 }
 
-// A new particle in place i: nothing but what is not 0 for all.
 // Takes a particle away; the last one gets its place. `events`: with what its death starts.
 fn die(w: World, i: int, events: bool) {
 	let e = emitter_of(w, w.q[i].effect, w.q[i].emitter)
@@ -406,8 +460,7 @@ fn die(w: World, i: int, events: bool) {
 }
 
 fn free_trail(w: World, orphan: int) {
-	w.free_trails[w.s[S_FREE_TRAILS]] = w.orphan_words[orphan*ORPHAN_WORDS]
-	w.s[S_FREE_TRAILS] += 1
+	_free_place(w, w.orphan_words[orphan*ORPHAN_WORDS])
 	w.s[S_ORPHANS] -= 1
 	let last = w.s[S_ORPHANS]
 	for k in 0..ORPHAN { w.orphans[orphan*ORPHAN+k] = w.orphans[last*ORPHAN+k] }

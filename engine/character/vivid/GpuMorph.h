@@ -1,6 +1,7 @@
 // VIVID opt-in GPU sparse morph execution using the existing Nemi gfx::Device.
 // Platform-neutral owner of RHI compute resources; no direct Metal/Vulkan calls.
 #pragma once
+#include "FaceCard.h"
 #include "SparseMorph.h"
 #include "engine/gfx/Gfx.h"
 
@@ -66,21 +67,17 @@ public:
     // Diagnostics only: synchronous readback between frames, never on hot path.
     bool download(std::span<MorphVertex> output) const;
     void release() noexcept;
-    bool ready() const noexcept { return device_ && compute_.valid(); }
-    std::size_t vertexCount() const noexcept { return vertexCount_; }
-    std::size_t targetCount() const noexcept { return targetCount_; }
+    bool ready() const noexcept { return device_; }
+    std::size_t vertexCount() const noexcept { return card_.at(FaceCard::Count); }
+    std::size_t targetCount() const noexcept { return card_.at(FaceCard::Shapes); }
     std::size_t gpuBytes() const noexcept { return gpuBytes_; }
-    gfx::BufferHandle outputBuffer() const noexcept { return buffers_[5]; }
+    gfx::BufferHandle outputBuffer() const noexcept { return card_.buffer(FaceCard::Moved); }
     const std::string& lastError() const noexcept { return error_; }
 
 private:
     gfx::Device* device_ = nullptr;
-    gfx::ComputeHandle compute_{};
-    gfx::BufferHandle buffers_[6]{};
-    std::size_t vertexCount_ = 0;
-    std::size_t targetCount_ = 0;
+    FaceCard card_;
     std::size_t gpuBytes_ = 0;
-    GpuMorphUniforms uniforms_{};
     std::string error_;
 };
 

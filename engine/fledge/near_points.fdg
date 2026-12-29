@@ -1,0 +1,302 @@
+// Who is near whom among points with whole coordinates, for liquids: a grid with cells at least as wide as the radius. The CPU gives the same rows as
+// the kernels of engine/compute/shaders (neighbour_grid), also which neighbours stay when a row is full.
+//
+// Row i has 1+most numbers: how many are near, then the first of them in the order of the search, or the closest, by distance, then place.
+use box_gpu
+use box_tests
+use gpu
+use gpu_sort
+
+const MOST_RADIUS = 32767 // its square stays below 2^31
+const MOST_PLACE = 1073741824
+const MOST_CLOSEST = 16
+
+struct Search {
+	at: [int] // where the grid begins; cells for each axis, all; points, side of a cell, radius, most
+	dims: [long]
+	hashed: bool // a grid without end, whose cells share `dims[0]` places
+	count: int
+	side: int
+	radius: int
+	most: int
+}
+
+// `n`: origin x, y, z, hashed; cells x, y, z, all; points, side, radius, most. None if it cannot be asked.
+fn search(n: [u32]) -> Search? {
+	let at = map(range(0, 3), i => unchecked(int(n[i])))
+	let dims = map(range(4, 8), i => n[i])
+	if n[3]>1||n[3]==1&&(dims[1]!=1||dims[2]!=1||dims[0]==0||dims[0]&(dims[0]-1)!=0) { return none }
+	if dims[0]==0||dims[1]==0||dims[2]==0||dims[0]>box_tests.MOST_BOXES||dims[1]>box_tests.MOST_BOXES||dims[2]>box_tests.MOST_BOXES { return none }
+	let plane = dims[0]*dims[1]
+	if plane>box_tests.MOST_BOXES||plane*dims[2]>box_tests.MOST_BOXES||plane*dims[2]!=dims[3] { return none }
+	if n[8]==0||n[8]>box_tests.MOST_BOXES||n[10]==0||n[10]>MOST_RADIUS||n[9]<n[10]||n[9]>MOST_PLACE||n[11]>4096||n[8]*(n[11]+1)>0xFFFFFFFF { return none }
+	for a in at {
+		if a>MOST_PLACE||a<-MOST_PLACE { return none }
+	}
+	return Search { at, dims, hashed: n[3]==1, count: int(n[8]), side: int(n[9]), radius: int(n[10]), most: int(n[11]) }
+}
+
+fn _cell(s: Search, x: int, axis: int) -> int {
+	let d = long(x)-s.at[axis]
+	return d<0 ? 0 : int(min(d/s.side, s.dims[axis]-1))
+}
+
+const PART = 256 // points looked at together
+
+struct _Desk {
+	x: [int] // the points by cell
+	y: [int]
+	z: [int]
+	ids: [int]
+	off: [int] // of those looked at: below 0 if too far
+	far: [int] // the square of the distance, right when near
+	row_far: [long] // of the closest so far
+	row_ids: [int]
+}
+
+// `p`: x, y, z and nothing for each point. `rows` has room for count*(most+1) and gets all of it.
+fn find(s: Search, p: [int], closest: bool, rows: [u32]) {
+	let n = s.count
+	for i in 0..n*(s.most+1) { rows[i] = 0 }
+	let first = _order(s, p)
+	let d = first.desk
+	for i in 0..n {
+		let at = i*(s.most+1)
+		if s.hashed {
+			_ask_far(s, first, p, i, at, closest, rows)
+			continue
+		}
+		let cx = _cell(s, p[4*i], 0)
+		let cy = _cell(s, p[4*i+1], 1)
+		let cz = _cell(s, p[4*i+2], 2)
+		let nx = int(s.dims[0])
+		let ny = int(s.dims[1])
+		for z in max(cz-1, 0)..min(cz+2, int(s.dims[2])) {
+			for y in max(cy-1, 0)..min(cy+2, ny) {
+				let row = nx*(y+ny*z)
+				_look(s, d, p, i, first.start[row+max(cx-1, 0)], first.start[row+min(cx+2, nx)], at, closest, rows)
+			}
+		}
+	}
+}
+
+struct _Order {
+	start: [int] // of the points of a cell, in `desk`
+	desk: _Desk
+	cells: [_Cell] // of a grid without end, by z, y, x
+}
+
+value struct _Cell {
+	z: int
+	y: int
+	x: int
+	first: int
+	end: int
+}
+
+fn _down(v, by: int) -> int = v>=0 ? v/by : -((-v+by-1)/by)
+
+fn _before(a, b: _Cell) -> bool = a.z!=b.z ? a.z<b.z : a.y!=b.y ? a.y<b.y : a.x<b.x
+
+fn _order(s: Search, p: [int]) -> _Order {
+	let n = s.count
+	let size = s.hashed ? 1 : int(s.dims[3])
+	let start = array(size+1, 0)
+	let place = array(n, 0)
+	let cells: [_Cell] = []
+	let d = _Desk { x: array(n, 0), y: array(n, 0), z: array(n, 0), ids: array(n, 0), off: array(PART, 0), far: array(PART, 0), row_far: array(s.most+1, 0), row_ids: array(s.most+1, 0) }
+	if s.hashed {
+		let all_ = map(range(0, n), i => _Cell { z: _down(p[4*i+2], s.side), y: _down(p[4*i+1], s.side), x: _down(p[4*i], s.side), first: i, end: 0 })
+		sort_by(all_, (a, b) => _before(a, b)||a.x==b.x&&a.y==b.y&&a.z==b.z&&a.first<b.first)
+		for i in 0..n {
+			let c = all_[i]
+			d.ids[i] = c.first
+			let k = len(cells)-1
+			if k>=0&&cells[k].x==c.x&&cells[k].y==c.y&&cells[k].z==c.z {
+				cells[k].end = i+1
+			} else {
+				push(cells, _Cell { z: c.z, y: c.y, x: c.x, first: i, end: i+1 })
+			}
+		}
+	} else {
+		let nx = int(s.dims[0])
+		let ny = int(s.dims[1])
+		for i in 0..n {
+			place[i] = _cell(s, p[4*i], 0)+nx*(_cell(s, p[4*i+1], 1)+ny*_cell(s, p[4*i+2], 2))
+			start[place[i]+1]++
+		}
+		for c in 0..size { start[c+1] += start[c] }
+		let next = copy(start)
+		for i in 0..n {
+			let to = next[place[i]]
+			next[place[i]] = to+1
+			d.ids[to] = i
+		}
+	}
+	for k in 0..n {
+		let i = d.ids[k]
+		d.x[k] = p[4*i]
+		d.y[k] = p[4*i+1]
+		d.z[k] = p[4*i+2]
+	}
+	return _Order { start, desk: d, cells }
+}
+
+// The cells around the one of point i.
+fn _ask_far(s: Search, o: _Order, p: [int], i, at: int, closest: bool, rows: [u32]) {
+	let cx = _down(p[4*i], s.side)
+	let cy = _down(p[4*i+1], s.side)
+	let cz = _down(p[4*i+2], s.side)
+	for z in cz-1..cz+2 {
+		for y in cy-1..cy+2 {
+			let c = o.cells
+			let want = _Cell { z, y, x: cx-1, first: 0, end: 0 }
+			var low = 0
+			var high = len(c)
+			while low<high {
+				let m = (low+high)/2
+				if _before(c[m], want) { low = m+1 } else { high = m }
+			}
+			while low<len(c)&&c[low].z==z&&c[low].y==y&&c[low].x<=cx+1 {
+				_look(s, o.desk, p, i, c[low].first, c[low].end, at, closest, rows)
+				low++
+			}
+		}
+	}
+}
+
+// Takes those of first..end that are near into the row of i. The first loop has no branches: the C compiler takes several points at once. The numbers
+// may wrap when a point is far, and then one of the first three says so.
+fn _look(s: Search, d: _Desk, p: [int], i, first, end, at: int, closest: bool, rows: [u32]) {
+	let r = s.radius
+	let most = 2*r
+	let square = r*r
+	let px = unchecked(p[4*i]-r)
+	let py = unchecked(p[4*i+1]-r)
+	let pz = unchecked(p[4*i+2]-r)
+	let xs = d.x
+	let ys = d.y
+	let zs = d.z
+	let off = d.off
+	let far = d.far
+	var from = first
+	while from<end {
+		let n = min(end-from, PART)
+		for k in 0..n {
+			let x = unchecked(xs[from+k]-px)
+			let y = unchecked(ys[from+k]-py)
+			let z = unchecked(zs[from+k]-pz)
+			let dx = unchecked(x-r)
+			let dy = unchecked(y-r)
+			let dz = unchecked(z-r)
+			let sum_ = unchecked(dx*dx+dy*dy+dz*dz)
+			far[k] = sum_
+			off[k] = unchecked(x|y|z|(most-x)|(most-y)|(most-z)|sum_|(square-sum_))
+		}
+		for k in 0..n {
+			if off[k]<0||d.ids[from+k]==i { continue }
+			let count = int(rows[at])
+			rows[at] = count+1
+			if closest {
+				_insert(d, count, s.most, far[k], d.ids[from+k], at, rows)
+			} else if count<s.most {
+				rows[at+1+count] = d.ids[from+k]
+			}
+		}
+		from += n
+	}
+}
+
+fn _insert(d: _Desk, count, most: int, far: long, id, at: int, rows: [u32]) {
+	var k = min(count, most)
+	while k>0&&(d.row_far[k-1]>far||d.row_far[k-1]==far&&d.row_ids[k-1]>id) {
+		if k<most {
+			d.row_far[k] = d.row_far[k-1]
+			d.row_ids[k] = d.row_ids[k-1]
+			rows[at+1+k] = d.row_ids[k-1]
+		}
+		k--
+	}
+	if k<most {
+		d.row_far[k] = far
+		d.row_ids[k] = id
+		rows[at+1+k] = id
+	}
+}
+
+// ---- on the GPU
+
+const KEYS = 0
+const CLEAR = 1
+const RANGES = 2
+const NEAR = 3
+const CLOSEST = 4
+const SORT = 5 // the 4 kernels of gpu_sort.fdg from here on
+
+fn key_bits(cells: long) -> int {
+	var bits = 0
+	while bits<32&&1<<long(bits)<cells { bits++ }
+	return (max(bits, 4)+3)/4*4
+}
+
+// Buffers: points, pairs, pairs again, room for the sort, ranges of the cells, rows. `n` as for `search`.
+fn run(g: gpu.Gpu, kernels: [u32], b: [int], n: [u32], closest: bool) -> bool {
+	let asked = search(n)
+	if asked==none||closest&&(n[11]==0||n[11]>MOST_CLOSEST)||!box_gpu.ready(g, kernels) { return false }
+	let count = n[8]
+	for i in 0..6 {
+		for j in 0..i {
+			if b[i]==b[j] { return false }
+		}
+	}
+	if !gpu.fits(g, b[0], count*16)||!gpu.fits(g, b[4], n[7]*8)||!gpu.fits(g, b[5], count*(n[11]+1)*4) { return false }
+	if !gpu.run(g, int(kernels[KEYS]), [b[0], b[1]], n, count, 1) { return false }
+	let sorted_ = gpu_sort.sort_pairs(g, kernels[SORT..SORT+4], b[1], b[2], b[3], count, key_bits(n[7]), box_tests.MOST_BOXES)
+	return sorted_!=0&&gpu.run(g, int(kernels[CLEAR]), [b[4]], n, n[7], 1)&&gpu.run(g, int(kernels[RANGES]), [sorted_, b[4]], n, count, 1)&&gpu.run(g, int(kernels[closest ? CLOSEST : NEAR]), [b[0], sorted_, b[4], b[5]], n, count, 1)
+}
+
+test "rows hold those within the radius" {
+	let count = 200
+	let p = array(4*count, 0)
+	for i in 0..count {
+		p[4*i] = i*7919%400-200
+		p[4*i+1] = i*104729%300-150
+		p[4*i+2] = i*1299709%200
+	}
+	p[0] = MOST_PLACE
+	p[4] = -MOST_PLACE
+	for hashed in [false, true] {
+		for closest in [false, true] {
+			let n: [u32] = [0, 0, 0, hashed ? 1 : 0, 5, 1, 1, 5, count, 50, 50, 9]
+			if hashed {
+				n[4] = 8
+				n[7] = 8
+			}
+			let asked = search(n)
+			assert asked!=none
+			if let s = asked {
+				let rows: [u32] = array(count*10, 7)
+				find(s, p, closest, rows)
+				for i in 0..count {
+					var want: [long] = []
+					for j in 0..count {
+						if i==j { continue }
+						var far: long = 0
+						for a in 0..3 { far += (long(p[4*i+a])-p[4*j+a])*(long(p[4*i+a])-p[4*j+a]) }
+						if far<=2500 { push(want, far*count+j) }
+					}
+					assert rows[10*i]==len(want)
+					sort(want)
+					for k in 0..9 {
+						if k>=len(want) {
+							assert rows[10*i+1+k]==0
+						} else if closest {
+							assert rows[10*i+1+k]==want[k]%count
+						}
+					}
+				}
+			}
+		}
+	}
+	assert key_bits(1)==4&&key_bits(17)==8&&key_bits(256)==8&&key_bits(257)==12
+}

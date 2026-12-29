@@ -1,0 +1,151 @@
+// Which cheaper shaders water may take on phones, and which of its tiles a camera sees (engine/render/NereidWaveLodPolicy.h, NereidMobileLite.h,
+// NereidCapturePolicy.h, NereidRangeBounds.h). Only for the picture.
+// CPU-ONLY: a few choices for a draw
+use ground_rings
+use math
+use water_sheet
+
+const AUTO = 0
+const ON = 1
+const OFF = 2
+const WRONG = 3
+
+fn mode(s: str) -> int = s==""||s=="auto" ? AUTO : s=="1"||s=="on" ? ON : s=="0"||s=="off" ? OFF : WRONG
+fn mode_names() -> [str] = ["auto", "force-on", "force-off", "invalid"]
+
+// In the order of NereidWaveLodReason.
+const WHY_OTHER = 0
+const WHY_DIAGNOSTIC = 1
+const WHY_OFF = 2
+const WHY_WRONG = 3
+const WHY_STRONG = 4
+const WHY_UNPROVEN = 5
+const WHY_PROVEN = 6
+const WHY_ON = 7
+const WHY_BOTH_UNPROVEN = 8
+
+fn why_names() -> [str] = [
+	"unsupported-backend", "diagnostic-shader", "forced-off", "invalid-override", "full-quality-tier", "awaiting-native-acceptance", "auto-accepted", "forced-on",
+	"awaiting-combined-acceptance"
+]
+
+// Graphics cards on which the pictures were compared and the time was measured, for each change by itself: simpler waves, simpler light in the water,
+// both, a copy of the picture by the card. None so far.
+fn _proven(what: int) -> [str] {
+	let cards: [str] = []
+	return cards
+}
+fn proven(what: int, card: str) -> bool = card!=""&&any(_proven(what), c => c==card)
+
+// The program is asked for with WHY_PROVEN and WHY_ON.
+fn why(mode: int, gles, diagnostic, weak, proven: bool) -> int {
+	if !gles { return WHY_OTHER }
+	if diagnostic { return WHY_DIAGNOSTIC }
+	if mode==OFF { return WHY_OFF }
+	if mode==ON { return WHY_ON }
+	if mode!=AUTO { return WHY_WRONG }
+	return !weak ? WHY_STRONG : proven ? WHY_PROVEN : WHY_UNPROVEN
+}
+
+// Both programs are asked for: 0 if they may be one, 1 if the waves have to wait, 2 if the light has to.
+fn waits(waves, light: int, both_proven: bool) -> int = both_proven||(waves==ON&&light==ON) ? 0 : light==ON ? 1 : 2
+
+// The least program for phones (NereidMobileLite.h). As in C++.
+@c value struct WaterDraw {
+	water, falls, flows, debug, inside: bool
+	rapid: f32
+	flow_x, flow_z: f32
+	foam: f32
+}
+fn lite(d: WaterDraw) -> bool {
+	if !d.water||d.falls||d.flows||d.debug||d.inside||!(d.rapid<=f32(0.001)) { return false }
+	return !(d.foam>f32(0.001))||math.hypotf(d.flow_x, d.flow_z)<=f32(0.009)
+}
+
+// Moves the rings that have a strength to the front and clears the others. Gives how many.
+fn to_front(rings, shapes: [f32]) -> int {
+	let all = len(rings)/4
+	var n = 0
+	for i in 0..all {
+		if !(rings[4*i+3]>0.0) { continue }
+		if n!=i {
+			for c in 0..4 {
+				rings[4*n+c] = rings[4*i+c]
+				shapes[4*n+c] = shapes[4*i+c]
+			}
+		}
+		n++
+	}
+	for i in 4*n..4*all {
+		rings[i] = 0.0
+		shapes[i] = 0.0
+	}
+	return n
+}
+
+// If the triangles from `next` follow those from `first` in the same list.
+fn follows(first, count, next, more, all: long) -> bool =
+	count!=0&&more!=0&&first%3==0&&count%3==0&&next%3==0&&more%3==0&&first<=all&&count<=all-first&&next==first+count&&more<=all-next
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn same_plane(y, mirror, tolerance: f32) -> bool = _finite(y)&&_finite(mirror)&&_finite(tolerance)&&tolerance>=0.0&&abs(y-mirror)<=tolerance
+
+fn _no_box(out: [f32]) -> bool {
+	for i in 0..6 { out[i] = 0.0 }
+	return false
+}
+
+// The box around the triangles of a tile: `out` gets its least and its largest corner.
+fn box(points: [water_sheet.SheetPoint], corners: [u32], first, count: long, out: [f32]) -> bool {
+	if count==0||first>len(corners)||count>len(corners)-first { return _no_box(out) }
+	for i in int(first)..int(first+count) {
+		let at = corners[i]
+		if at>=len(points) { return _no_box(out) }
+		let p = points[int(at)]
+		if !_finite(p.x)||!_finite(p.y)||!_finite(p.z) { return _no_box(out) }
+		if i==int(first) {
+			out[0] = p.x
+			out[1] = p.y
+			out[2] = p.z
+			out[3] = p.x
+			out[4] = p.y
+			out[5] = p.z
+			continue
+		}
+		if p.x<=out[0] { out[0] = p.x }
+		if p.y<=out[1] { out[1] = p.y }
+		if p.z<=out[2] { out[2] = p.z }
+		if out[3]<=p.x { out[3] = p.x }
+		if out[4]<=p.y { out[4] = p.y }
+		if out[5]<=p.z { out[5] = p.z }
+	}
+	return true
+}
+
+extern fn nextafterf(x: f32, y: f32) -> f32
+const _END: f32 = 1.0/0.0
+
+// If a camera may see the box of a tile that is moved by `model` (columns). With another `model` than a shift it says yes.
+fn box_seen(b, model, view: [f32], half: bool) -> bool {
+	for c in 0..4 {
+		for r in 0..4 {
+			let v = model[4*c+r]
+			if !_finite(v) { return true }
+			if (c!=3||r==3)&&v!=(r==c ? f32(1.0) : f32(0.0)) { return true }
+		}
+	}
+	for i in 0..3 {
+		if !_finite(b[i])||!_finite(b[3+i])||b[i]>b[3+i] { return true }
+		if !_finite(b[i]+model[12+i])||!_finite(b[3+i]+model[12+i]) { return true }
+	}
+	return ground_rings.box_seen(_low(b, model, 0), _low(b, model, 1), _low(b, model, 2), _high(b, model, 0), _high(b, model, 1), _high(b, model, 2), view, half)
+}
+fn _low(b, model: [f32], i: int) -> f64 = f64(nextafterf(b[i]+model[12+i], -_END))
+fn _high(b, model: [f32], i: int) -> f64 = f64(nextafterf(b[3+i]+model[12+i], _END))
+
+test "choices" {
+	assert(why(mode(""), true, false, true, proven(0, "Adreno"))==WHY_UNPROVEN&&why(mode("on"), true, false, false, false)==WHY_ON)
+	assert(waits(ON, ON, false)==0&&waits(AUTO, ON, false)==1&&waits(ON, AUTO, false)==2)
+	assert(follows(0, 3, 3, 6, 9)&&!follows(0, 3, 3, 9, 9))
+}

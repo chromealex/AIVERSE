@@ -1,0 +1,313 @@
+// Projects on the disk of the user: the templates they begin with, the list of those opened lately and the files of a new one
+// (the host: apps/editor/core/Projects.cpp, which finds the real path of a folder and asks the catalog of packages).
+use fs
+use game_data as data
+use ops
+
+const _MOST = 50 // projects in the list
+
+const _RULES = @"{"+"\n"+
+	@"  ""resources"": {""gold"": {""name"": ""Золото"", ""start"": 500}},"+"\n"+
+	@"  ""types"": {"+"\n"+
+	@"    ""hq"": {""name"": ""Штаб"", ""key"": true, ""structure"": {""footprint"": [3, 3]}, ""health"": {""max"": 1500}, ""produces"": [""worker""], ""dropoff"": [""gold""], ""supply"": 10},"+"\n"+
+	@"    ""worker"": {""name"": ""Рабочий"", ""move"": {""speed"": 2.5}, ""health"": {""max"": 40}, ""cost"": {""gold"": 50, ""time"": 8, ""supply"": 1}, ""gather"": {""gold"": {""carry"": 8, ""time"": 2}}, ""builds"": []},"+"\n"+
+	@"    ""mine"": {""name"": ""Рудник"", ""structure"": {""footprint"": [2, 2]}, ""invulnerable"": true, ""resourceNode"": {""resource"": ""gold"", ""amount"": 5000}},"+"\n"+
+	@"    ""prop"": {""name"": ""Объект"", ""structure"": {""footprint"": [1, 1]}, ""invulnerable"": true}"+"\n"+
+	@"  }"+"\n"+
+	@"}"+"\n"
+
+const _MAP = @"{""name"": ""Start"", ""size"": [48, 32], ""players"": [{""name"": ""Blue"", ""team"": 1}, {""name"": ""Red"", ""team"": 2}],"+"\n"+
+	@" ""terrain"": {""rows"": []}, ""entities"": [{""type"": ""hq"", ""owner"": 1, ""pos"": [8.5, 16.5]}, {""type"": ""mine"", ""owner"": 0, ""pos"": [4, 10]},"+"\n"+
+	@" {""type"": ""hq"", ""owner"": 2, ""pos"": [39.5, 16.5]}, {""type"": ""mine"", ""owner"": 0, ""pos"": [44, 22]}]}"+"\n"
+
+const _MATERIALS = "materials/terrain/textures"
+
+fn _text(a: ops.Ask, key: str) -> str = ops.text_param(a, key, "")
+
+fn _is_game(dir: str) -> bool = fs.exists(fs.join(dir, "game.json"))
+
+fn _read(path: str) -> str! {
+	let info = fs.info(path)?
+	return fs.read(path, 0, info.size)?
+}
+
+fn _json(path: str) -> data.Node! = data.parse(_read(path)?)?
+
+fn _saved(value: data.Node) -> str = data.indented(value, 2)+"\n"
+
+fn _put(to: data.Node, key, value: str) { data.put(to, key, data.text_of(value)) }
+
+// ---- templates
+
+fn _picture(dir: str, game: data.Node) -> str {
+	var path = data.text_in(game, "preview", "")
+	let icons = data.member(game, "icons")
+	if path==""&&icons.kind==data.OBJECT { path = data.text_in(icons, "default", "") }
+	if path=="" { path = data.text_in(game, "icon", "") }
+	for usual in ["preview.png", "branding/icon.png", "icon.png"] { if path==""&&fs.exists(fs.join(dir, usual)) { path = usual } }
+	return path!=""&&fs.exists(fs.join(dir, path)) ? fs.join(dir, path) : ""
+}
+
+fn _template(dir, id: str) -> data.Node {
+	let out = data.new_object()
+	_put(out, "id", id)
+	_put(out, "dir", dir)
+	let read = _json(fs.join(dir, "game.json"))
+	let game = read??data.nothing()
+	if game.kind==data.NOTHING {
+		_put(out, "name", id+" (ошибка game.json)")
+		return out
+	}
+	_put(out, "name", data.text_in(game, "name", id))
+	_put(out, "description", data.text_in(game, "description", ""))
+	_put(out, "genre", data.text_in(game, "genre", data.text_in(game, "module", "game")))
+	data.put(out, "maps", data.number_of(len(data.member(game, "maps").items)))
+	_put(out, "preview", _picture(dir, game))
+	return out
+}
+
+fn _templates(a: ops.Ask) -> data.Node! {
+	let out = data.new_list()
+	let empty = data.new_object()
+	_put(empty, "id", "empty")
+	_put(empty, "name", "Пустой проект")
+	_put(empty, "description", "Один тип юнита, рудник и пустая карта: начать с нуля.")
+	_put(empty, "genre", "rts")
+	data.put(empty, "maps", data.number_of(1))
+	push(out.items, empty)
+	let dir = _text(a, "dir")
+	let found: [data.Node] = []
+	for name in fs.list(dir)??[] {
+		let at = fs.join(dir, name)
+		if fs.is_dir(at)&&_is_game(at) { push(found, _template(at, name)) }
+	}
+	sort_by(found, t => data.text_in(t, "name", ""))
+	for t in found { push(out.items, t) }
+	return ops.result(out)
+}
+
+// What the tool of packages is asked for: every word of the search by itself.
+fn _catalog_asked(a: ops.Ask) -> data.Node! {
+	let out = ["templates"]
+	if ops.flag_param(a, "all") { push(out, "--all") }
+	if ops.flag_param(a, "cached") { push(out, "--cached") }
+	else if ops.flag_param(a, "refresh") { push(out, "--refresh") }
+	for part in split(_text(a, "query"), " ") { for word in split(part, "\t") { if word!="" { push(out, word) } } }
+	return ops.result(ops.words(out))
+}
+
+fn _catalog(a: ops.Ask) -> data.Node! {
+	let out = data.new_list()
+	for p in data.member(a.params, "packages").items {
+		let id = data.text_in(p, "id", "")
+		let one = data.new_object()
+		_put(one, "source", "catalog")
+		_put(one, "id", "pkg:"+id)
+		_put(one, "name", data.text_in(p, "title", id))
+		_put(one, "description", data.text_in(p, "summary", ""))
+		_put(one, "genre", data.text_in(p, "module", ""))
+		data.put(one, "maps", data.number_of(len(data.member(p, "maps").items)))
+		data.put(one, "official", ops.truth(data.member(p, "official").text=="true"))
+		_put(one, "version", data.text_in(p, "latest", ""))
+		_put(one, "engineTemplate", data.text_in(p, "engineTemplate", ""))
+		data.put(one, "size", ops.whole_node(ops.whole_of(data.member(p, "size"), long(0))))
+		_put(one, "preview", data.text_in(p, "previewFile", ""))
+		let pictures = data.member(p, "previews")
+		if pictures.kind==data.LIST&&len(pictures.items)>0&&pictures.items[0].kind==data.TEXT { data.put(one, "previewUrl", pictures.items[0]) }
+		push(out.items, one)
+	}
+	return ops.result(out)
+}
+
+// ---- the list of projects
+
+fn _registry(a: ops.Ask) -> str {
+	let home = _text(a, "home")
+	let now = fs.join(home, ".nemi/projects.json")
+	let before = fs.join(home, ".aiverse/projects.json")
+	return !fs.exists(now)&&fs.exists(before) ? before : now
+}
+
+fn _registry_path(a: ops.Ask) -> data.Node! = ops.result(data.text_of(_registry(a)))
+
+fn _registered(a: ops.Ask) -> data.Node {
+	if let all = _json(_registry(a)) { if data.member(all, "projects").kind==data.LIST { return all } }
+	let out = data.new_object()
+	data.put(out, "projects", data.new_list())
+	return out
+}
+
+fn _recent(a: ops.Ask) -> data.Node! {
+	let out = data.new_list()
+	for p in data.member(_registered(a), "projects").items {
+		let dir = data.text_in(p, "dir", "")
+		if dir=="" { continue }
+		let one = data.new_object()
+		_put(one, "dir", dir)
+		_put(one, "name", data.text_in(p, "name", fs.base(replace(dir, "\\", "/"))))
+		_put(one, "file", data.text_in(p, "file", ""))
+		data.put(one, "opened", ops.whole_node(ops.whole_of(data.member(p, "opened"), long(0))))
+		data.put(one, "exists", ops.truth(_is_game(dir)))
+		push(out.items, one)
+	}
+	sort_by(out.items, p => -f64(data.member(p, "opened").text))
+	return ops.result(out)
+}
+
+// The folders of the list as they are written there; the host gives their real paths back as "real".
+fn _folders(a: ops.Ask) -> data.Node! {
+	let out = data.new_list()
+	for p in data.member(_registered(a), "projects").items { push(out.items, data.text_of(data.text_in(p, "dir", ""))) }
+	return ops.result(out)
+}
+
+// Puts a project first in the list, or takes it out when it has no name.
+fn _remember(a: ops.Ask) -> data.Node! {
+	let all = _registered(a)
+	let dir = _text(a, "dir")
+	let real = data.member(a.params, "real").items
+	let list = data.new_list()
+	let adds = ops.has_param(a, "name")
+	if adds {
+		let one = data.new_object()
+		_put(one, "dir", dir)
+		_put(one, "name", _text(a, "name"))
+		if _text(a, "file")!="" { _put(one, "file", _text(a, "file")) }
+		data.put(one, "opened", data.member(a.params, "now"))
+		push(list.items, one)
+	}
+	let before = data.member(all, "projects").items
+	for i in 0..len(before) { if i<len(real)&&real[i].text!=dir&&(!adds||len(list.items)<_MOST) { push(list.items, before[i]) } }
+	data.put(all, "projects", list)
+	let path = _registry(a)
+	if let _ = fs.make_dir(fs.dir(path)) { let _ = fs.write(path, _saved(all)) }
+	return ops.result(ops.truth(true))
+}
+
+// ---- a new project
+
+fn _is_plain(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'
+
+// The name of a folder for a title: letters of any language, digits, spaces, "-" and "_".
+fn folder_of(title: str) -> str {
+	let kept: [str] = []
+	for i in 0..len(title) {
+		let c = int(title[i])
+		if c>=128||_is_plain(c)||c==' '||c=='-'||c=='_' { push(kept, title[i..i+1]) }
+	}
+	var from = 0
+	var to = len(kept)
+	while to>0&&kept[to-1]==" " { to-- }
+	while from<to&&kept[from]==" " { from++ }
+	return from==to ? "NewGame" : join(kept[from..to], "")
+}
+
+fn _folder(a: ops.Ask) -> data.Node! = ops.result(data.text_of(folder_of(_text(a, "title"))))
+
+fn _id_of(folder: str) -> str {
+	let kept: [str] = []
+	for i in 0..len(folder) { if _is_plain(int(folder[i])) { push(kept, folder[i..i+1]) } }
+	return len(kept)==0 ? "game" : lower(join(kept, ""))
+}
+
+// The name of the folder for a new project.
+fn _asked(a: ops.Ask) -> data.Node! {
+	if _text(a, "title")=="" { fail("укажите название проекта") }
+	if _text(a, "parent")=="" { fail("укажите папку, где создать проект") }
+	let folder = _text(a, "folder")
+	let name = folder=="" ? folder_of(_text(a, "title")) : folder
+	if contains(name, "/")||contains(name, "\\")||name=="."||name==".." { fail("имя папки не должно содержать / или \\") }
+	return ops.result(data.text_of(name))
+}
+
+fn _vacant(a: ops.Ask) -> data.Node! {
+	let dir = _text(a, "dir")
+	if fs.exists(dir)&&(!fs.is_dir(dir)||len(fs.list(dir)??[])>0) { fail("папка уже существует и не пуста: "+dir) }
+	return ops.result(ops.truth(true))
+}
+
+fn _is_project_file(name: str) -> bool {
+	let end = lower(fs.ext(name))
+	return end==".nemi"||end==".aiverse"||end==".rtsproj"
+}
+
+// What a build or the editor made, and the file of the project, which a new one has of its own.
+fn _is_left_out(name: str) -> bool = _is_project_file(name)||contains(["Builds", "dist", "logs", "Logs", ".nemi", ".aiverse"], name)
+
+fn _copy_template(from, to: str) -> ! {
+	for name in fs.list(from)? { if !_is_left_out(name) { fs.copy(fs.join(from, name), fs.join(to, name))? } }
+}
+
+fn _empty(dir: str) -> ! {
+	fs.write(fs.join(dir, "rules.json"), _RULES)?
+	fs.write(fs.join(dir, "maps/start.json"), _MAP)?
+}
+
+// Never through a link of the template that would lead the files of the project out of it.
+fn _content(dir: str) -> ! {
+	let content = fs.join(dir, "content")
+	if fs.is_link(content)||fs.exists(content)&&!fs.is_dir(content) { fail("content/ must be a real project directory") }
+	fs.make_dir(content)?
+}
+
+fn _manifest(a: ops.Ask, game: data.Node) {
+	let id = _text(a, "template")
+	_put(game, "name", _text(a, "title"))
+	_put(game, "id", "software.nemi."+_id_of(_text(a, "name")))
+	_put(game, "version", "0.1.0")
+	if !data.has_name(game, "module") { _put(game, "module", "game") }
+	if !data.has_name(game, "rules") { _put(game, "rules", "rules.json") }
+	if !data.has_name(game, "maps") {
+		let map = data.new_object()
+		_put(map, "file", "maps/start.json")
+		_put(map, "title", "Start")
+		let maps = data.new_list()
+		push(maps.items, map)
+		data.put(game, "maps", maps)
+	}
+	if id!="empty" { _put(game, "template", starts_with(id, "pkg:") ? id[4..] : id) }
+}
+
+fn _fill(a: ops.Ask) -> ! {
+	let dir = _text(a, "dir")
+	let id = _text(a, "template")
+	if id=="empty" { _empty(dir)? } else if !starts_with(id, "pkg:") { _copy_template(fs.join(_text(a, "templates"), id), dir)? }
+	_content(dir)?
+	let game = id=="empty" ? data.new_object() : _json(fs.join(dir, "game.json"))?
+	_manifest(a, game)
+	if id=="empty" {
+		// A checkerboard to judge sizes by. All other materials are in the package terrain-pbr, which goes over it without a conflict.
+		let pack = _text(a, "materials")
+		fs.make_dir(fs.join(dir, _MATERIALS))?
+		fs.copy(fs.join(pack, "textures"), fs.join(dir, _MATERIALS))?
+		data.put(game, "terrain", _json(fs.join(pack, "default-terrain.json"))?)
+		fs.write(fs.join(dir, "materials.json"), _saved(_json(fs.join(pack, "materials.json"))?))?
+	}
+	fs.write(fs.join(dir, "game.json"), _saved(game))?
+}
+
+// Fills the folder of a new project; the host has unpacked a template of the catalog into it already.
+fn _create(a: ops.Ask) -> data.Node! {
+	let id = _text(a, "template")
+	let maps = fs.join(_text(a, "dir"), "maps")
+	if let _ = fs.make_dir(maps) { } else { fail("не удалось создать "+_text(a, "dir")) }
+	if id=="empty" {
+		if !fs.exists(fs.join(_text(a, "materials"), "default-terrain.json")) { fail("bundled terrain PBR materials are missing: "+_text(a, "materials")) }
+	} else if !starts_with(id, "pkg:")&&!_is_game(fs.join(_text(a, "templates"), id)) {
+		fail("шаблон '"+id+"' не найден")
+	}
+	match _fill(a) {
+		ok => { return ops.result(ops.truth(true)) }
+		err(why) => { fail("не удалось создать проект: "+why) }
+	}
+}
+
+fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name, about: "", schema: "{}", needs: "", run }
+
+fn table() -> [ops.Op] {
+	return [
+		_op("templates", _templates), _op("catalog asked", _catalog_asked), _op("catalog", _catalog), _op("registry", _registry_path),
+		_op("recent", _recent), _op("folders", _folders), _op("remember", _remember), _op("folder", _folder), _op("asked", _asked),
+		_op("vacant", _vacant), _op("create", _create),
+	]
+}

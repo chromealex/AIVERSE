@@ -23,6 +23,8 @@ void addBox(::nemi::view::ScenePacketBatch&, const render::Mesh& cube, const Rot
 // In a shared match the terrain covers the boxes that are only a floor for the characters: they are not drawn.
 bool underGround(const world::Bounds&, const std::function<float(float, float)>& groundAt);
 
+struct VehiclePlace { render::float3 at{}; float yaw = 0; };   // in the drawn scene, yaw in turns
+
 struct Items {
     const std::vector<Loot>& loot;
     const std::vector<Vehicle>& vehicles;
@@ -32,6 +34,7 @@ struct Items {
     bool racing = false;            // each racer's car has its own colour
     uint8_t localSlot = 0;          // whose car is gold in a race
     const Simulation* match = nullptr;   // when this process runs it: car bodies lean on their suspension
+    std::function<VehiclePlace(const Vehicle&)> place;   // where a car is drawn between snapshots; empty: where it is
 };
 void addItems(::nemi::view::ScenePacketBatch&, const render::Mesh& cube, const Items&, const ToScene&);
 

@@ -1,9 +1,12 @@
 // The code of nemibuild that works with files and programs of this computer and so cannot be in the library of the editor, which
 // Studio on the web has too. Every @export is a C function; the headers next to this file call them (docs/fledge/apps.md).
+use asset_command as assets
 use build_modules as optional
 use command
+use content_pack as contents
 use game_data as data
 use json
+use mcp_server as mcp
 use brand_files as brand
 use platforms
 use plugin_files as native
@@ -164,7 +167,13 @@ fn _facts(list: [str]) -> {str: str} {
 	ask: fn(str, str, str) -> str
 ) -> ! {
 	let m = _machine(host, home, names, values, flags, system, mark, "")
-	platforms.build(platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask, plugins: native.nobody(m, say) }, target)?
+	platforms.build(platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask, contents: what => ask(what, "", ""), plugins: native.nobody(m, say) }, target)?
+}
+
+fn _contents(w: platforms.Work, what: str) -> str! {
+	if what=="content pack" { return contents.make(w)? }
+	if what=="pack folder" { return contents.folder(w)? }
+	return what=="content" ? contents.game(w)? : contents.audio_profile(w)
 }
 
 // The whole command `nemibuild`; gives the code it ends with. `facts` are those that C++ knows.
@@ -173,7 +182,9 @@ fn _facts(list: [str]) -> {str: str} {
 	ask: fn(str, str, str) -> str
 ) -> int! {
 	let m = _machine(host, home, names, values, flags, system, mark, "")
-	return command.run(platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask, plugins: native.nobody(m, say) }, args)?
+	let w = platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask, contents: what => ask(what, "", ""), plugins: native.nobody(m, say) }
+	w.contents = what => _contents(w, what)?
+	return command.run(w, args)?
 }
 
 // Writes plugins.cmake and plugin-notices.txt for a platform into `dir`; for tests, see Plugins.h. Voice and camera ("1" or ""), the
@@ -200,4 +211,31 @@ fn _facts(list: [str]) -> {str: str} {
 	for x in made.files { push(out, x) }
 	for x in made.warnings { push(out, x) }
 	return out
+}
+
+// The whole command `assetpipe`; gives the code it ends with. See AssetCommand.h.
+@export(nemi_build_fdg_assets) fn assets_run(engine: str, args: [str], windows: bool, say, note: fn(str), ask: fn(str, str, str) -> str) -> int {
+	return assets.run(assets.Work { say: say, note: note, ask: ask, windows: windows, json: false, engine: engine, project: "", folders: [] }, args)
+}
+
+// The program nemimcp (mcp_server.fdg, tools/mcp/main.cpp): the folder of the engine, the game, the Studio it was told, the port, then "1" or ""
+// for --no-editor and --focus; the tool that builds and the client, which are next to it.
+@export(nemi_build_fdg_mcp_options) fn mcp_options(engine: str, args: [str], port: int, here: str) -> [str] {
+	let o = mcp.options(engine, args, port)
+	return [o.engine, o.game, o.editor, str(o.port), o.no_editor ? "1" : "", o.focus ? "1" : "", mcp.build_tool(here), mcp.game_program(here)]
+}
+
+// The answer to a line or "". `args`: those of the program; `about`: the folder of the engine, that of the game, that of the program, the system, where
+// the token of the editor is, NEMI_NO_FOCUS, the version of the engine and that of its interface. `facts`: two numbers to keep for the next line.
+@export(nemi_build_fdg_mcp_answer) fn mcp_answer(line: str, args: [str], port: int, about: [str], facts: [int], connected: fn() -> bool, connect: fn(int) -> bool, say: fn(str) -> bool, receive: fn(int) -> bool, heard: fn() -> str, close: fn(), token: fn() -> str, start: fn(str) -> bool, wait: fn(int), trouble: fn(str), tools: fn() -> str, call: fn(str, str) -> str) -> str {
+	let host = mcp.Host {
+		connected: connected, connect: connect, say: say, receive: receive, line: heard, close: close, token: token, start: start, wait: wait
+		trouble: trouble, tools: tools, call: call
+	}
+	let o = mcp.options("", args, port)
+	o.engine = about[0] // its full path
+	return mcp.answer(mcp.Server {
+		host: host, options: o, project: about[1], here: about[2], system: about[3], token_path: about[4]
+		no_focus: about[5], version: about[6], api_version: about[7], facts: facts
+		}, line)
 }

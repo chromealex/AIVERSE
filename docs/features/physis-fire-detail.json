@@ -6,9 +6,8 @@
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/physis.md",
-    "engine/fx/FxInternal.h",
-    "engine/fx/FxRender.cpp",
-    "engine/fx/ParticleSystem.cpp",
+    "engine/fledge/fx_show.fdg",
+    "engine/fx/fledge/ParticleSystem.cpp",
     "docs/spectrafx.md",
     "engine/world/PhysisNatureCues.h",
     "engine/world/PhysisNaturePresentation.h",
@@ -25,7 +24,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Two stages in source: automatic flame spacing from cell/3 to cell/6 before existing budgets, site-local restart on scale change, medium+ cooling coals without extra light slots (engine/world/PhysisNature*.h, PhysisTornadoCues.h); and filtered flipbook cells with half-texel bounds per subdivided axis (engine/fx/FxInternal.h, FxRender.cpp, ParticleSystem.cpp, commit d9aaa3dc3). Open (S-3): pre-filtered mip bleed needs asset padding; handoff says implement remaining parity work before running tests.",
+      "note": "Two stages in source: automatic flame spacing from cell/3 to cell/6 before existing budgets, site-local restart on scale change, medium+ cooling coals without extra light slots (engine/world/PhysisNature*.h, PhysisTornadoCues.h); and filtered flipbook cells with half-texel bounds per subdivided axis (engine/fledge/fx_show.fdg, FxRender.cpp, ParticleSystem.cpp, commit d9aaa3dc3). Open (S-3): pre-filtered mip bleed needs asset padding; handoff says implement remaining parity work before running tests.",
       "evidence": [
         "docs/agent-handoffs/physis-fire-detail-initial.md",
         "docs/agent-handoffs/physis-fire-detail-2026-12-04.md"
