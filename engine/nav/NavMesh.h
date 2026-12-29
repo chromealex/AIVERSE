@@ -123,7 +123,7 @@ struct RefreshTelemetry {
 // the start (l == r), the last gate the goal; every gate's l / r are its left
 // and right ends as seen walking through it. corners receives each funnel
 // corner in order as (gate index, side 0 = left end, 1 = right end). Pure
-// fixed point; the GPU twin (GpuNavFunnel.h) reproduces it bit for bit.
+// fixed point; the GPU twin (engine/compute/shaders/nav_funnel.fdg) reproduces it bit for bit.
 using FunnelGate = fledge::NavGate<Real>;
 inline void funnelCorners(const std::vector<FunnelGate>& gates, std::vector<std::pair<uint32_t, uint8_t>>& corners) {
     corners.clear();

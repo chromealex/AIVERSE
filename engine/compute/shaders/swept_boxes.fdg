@@ -1,4 +1,4 @@
-// When do moving boxes touch each other and boxes that stand still (engine/spatial/SweptContacts.h, GpuSweptContacts.h)? Times
+// When do moving boxes touch each other and boxes that stand still (spatial/contacts of the Fledge package on the CPU)? Times
 // are exact fractions of the step.
 use wide
 

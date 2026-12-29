@@ -1,6 +1,6 @@
 #pragma once
 // Units that keep clear of each other, fly as a flock or stand in formation, written in Fledge (crowd_rules.fdg). `S` is Fixed or
-// FloatReal. Fledge code with f64 uses the package `navigation/crowd`. GPU twins: engine/nav/GpuOrca.h, GpuNavGroups.h.
+// FloatReal. Fledge code with f64 uses the package `navigation/crowd`. GPU twins: engine/nav/GpuOrca.h, engine/compute/shaders/groups.fdg.
 #include "engine/core/Fixed.h"
 #include <cstdint>
 #include <span>

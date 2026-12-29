@@ -1,0 +1,191 @@
+// Which squares of a quadtree to draw: fine where the eye would see the difference, coarse elsewhere, never more than allowed, and if wanted
+// without a jump of more than one level along an edge. The ground may have several roots side by side. A square has a level and its place among
+// all squares of that level; its children are (0,0), (1,0), (0,1), (1,1) of twice as many.
+use collections
+use encoding
+
+value struct Square {
+	level, x, y: int
+}
+
+// What the caller knows of a square: how wrong it looks at its own size (NaN: never split for that), and whether any of it is seen.
+value struct Look {
+	error: f32
+	seen: bool
+}
+
+struct Limits {
+	wide, high: int // roots
+	deepest: int // at most 24
+	leaves: int // seen or not
+	looks: int // how often `look` may be asked
+	threshold: f32 // a square with a larger error is split
+	even: bool // neighbours along an edge differ by one level at most
+	blend: f32 // over which part of the threshold a new square turns from the look of its parent into its own; 0 for at once
+}
+
+value struct Leaf {
+	square: Square
+	root: int
+	error: f32
+	blend: f32 // 1 looks like the parent, 0 like itself
+}
+
+struct Cut {
+	seen, hidden: [Leaf] // by root, then along a Morton curve
+	looks, splits: int
+	forced: int // splits for the sake of a neighbour
+	out_of_leaves, out_of_looks: bool
+}
+
+value struct _Known {
+	error, above: f32
+	seen: bool
+}
+
+value struct _Undo {
+	key: u64
+	known: _Known
+}
+
+struct _Work {
+	l: Limits
+	look: fn(Square) -> Look
+	leaves: {u64: _Known}
+	next: collections.Heap[u128]
+	done: [_Undo]
+	cut: Cut
+	over: bool
+}
+
+fn child(s: Square, k: int) -> Square = Square { level: s.level+1, x: 2*s.x+(k&1), y: 2*s.y+(k>>1) }
+
+fn parent(s: Square) -> Square = Square { level: s.level-1, x: s.x>>1, y: s.y>>1 }
+
+fn valid(l: Limits) -> bool {
+	if l.wide<1||l.high<1||l.deepest<0||l.deepest>24||!(l.threshold>0.0)||l.threshold==f32(1.0/0.0)||!(l.blend>=0.0)||l.blend==f32(1.0/0.0) { return false }
+	let roots = long(l.wide)*long(l.high)
+	return long(l.wide)<<l.deepest<=536870912&&long(l.high)<<l.deepest<=536870912&&roots<=long(l.leaves)&&roots<=long(l.looks)
+}
+
+fn _key(s: Square) -> u64 = u64(s.level)<<58|u64(s.x)<<29|u64(s.y)
+
+fn _square(key: u64) -> Square = Square { level: int(key>>58), x: int(key>>29&536870911), y: int(key&536870911) }
+
+// The largest error first, then the coarser square, then by y and x.
+fn _place(error: f32, s: Square) -> u128 = u128(4294967295-u64(encoding.f32_bits(f64(error))))<<63|u128(s.level)<<58|u128(s.y)<<29|u128(s.x)
+
+fn _add(w: _Work, s: Square, above: f32) {
+	let see = w.look
+	let l = see(s)
+	w.cut.looks += 1
+	w.leaves[_key(s)] = _Known { error: l.error, above, seen: l.seen }
+	if l.seen&&s.level<w.l.deepest&&l.error>w.l.threshold { push(w.next, _place(l.error, s)) }
+}
+
+// The leaf over a place of this level, if none of its squares is finer.
+fn _over(w: _Work, level, x, y: int) -> Square? {
+	for up in 0..level+1 {
+		let s = Square { level: level-up, x: x>>up, y: y>>up }
+		if has(w.leaves, _key(s)) { return s }
+	}
+	return none
+}
+
+fn _split(w: _Work, s: Square) {
+	if w.l.even&&s.level>0 {
+		for d in 0..4 {
+			let x = s.x+(d==0 ? -1 : d==1 ? 1 : 0)
+			let y = s.y+(d==2 ? -1 : d==3 ? 1 : 0)
+			if x<0||y<0||x>=w.l.wide<<s.level||y>=w.l.high<<s.level { continue }
+			while !w.over {
+				let near = _over(w, s.level, x, y)??s
+				if near.level>=s.level { break }
+				_split(w, near)
+			}
+		}
+	}
+	if w.over { return }
+	w.cut.out_of_leaves = w.cut.out_of_leaves||len(w.leaves)+3>w.l.leaves
+	if len(w.leaves)+3>w.l.leaves {
+		w.over = true
+		return
+	}
+	if w.cut.looks+4>w.l.looks {
+		w.over = true
+		w.cut.out_of_looks = true
+		return
+	}
+	let known = w.leaves[_key(s)]
+	remove(w.leaves, _key(s))
+	push(w.done, _Undo { key: _key(s), known })
+	for k in 0..4 { _add(w, child(s, k), known.error) }
+}
+
+fn _spread(x: int) -> u64 {
+	var v = u64(x)
+	v = (v|v<<16)&0x0000FFFF0000FFFF
+	v = (v|v<<8)&0x00FF00FF00FF00FF
+	v = (v|v<<4)&0x0F0F0F0F0F0F0F0F
+	v = (v|v<<2)&0x3333333333333333
+	return (v|v<<1)&0x5555555555555555
+}
+
+// None if the limits are not valid.
+fn cut(l: Limits, look: fn(Square) -> Look) -> Cut? {
+	if !valid(l) { return none }
+	let w = _Work { l, look, leaves: {}, next: collections.heap(), done: [],
+		cut: Cut { seen: [], hidden: [], looks: 0, splits: 0, forced: 0, out_of_leaves: false, out_of_looks: false }, over: false }
+	for y in 0..l.high {
+		for x in 0..l.wide { _add(w, Square { level: 0, x, y }, 0.0) }
+	}
+	while len(w.next)>0 {
+		let first = pop(w.next)??u128(0)
+		let s = Square { level: int(first>>58&31), x: int(first&536870911), y: int(first>>29&536870911) }
+		if !has(w.leaves, _key(s)) { continue } // split before, for a neighbour
+		w.done = []
+		w.over = false
+		_split(w, s)
+		if w.over {
+			// all of it or nothing: what the list still has of the children finds no leaf any more
+			for i in 0..len(w.done) {
+				let u = w.done[len(w.done)-1-i]
+				for k in 0..4 { remove(w.leaves, _key(child(_square(u.key), k))) }
+				w.leaves[u.key] = u.known
+			}
+			if w.cut.looks+4>l.looks { break }
+			continue
+		}
+		w.cut.splits += len(w.done)
+		w.cut.forced += len(w.done)-1
+	}
+	_collect(w)
+	return w.cut
+}
+
+value struct _Sorted {
+	place, key: u64
+}
+
+fn _collect(w: _Work) {
+	let l = w.l
+	let list: [_Sorted] = []
+	for key in keys(w.leaves) {
+		let s = _square(key)
+		let inside = (1<<s.level)-1
+		let up = l.deepest-s.level
+		push(list, _Sorted { place: u64(_root(l, s))<<(2*l.deepest)|_spread((s.x&inside)<<up)<<1|_spread((s.y&inside)<<up), key })
+	}
+	sort_by(list, x => x.place)
+	for x in list {
+		let s = _square(x.key)
+		let k = w.leaves[x.key]
+		var blend: f32 = 0.0
+		if s.level>0&&l.blend>0.0 {
+			blend = !(k.above>l.threshold) ? 1.0 : max(0.0, min(1.0, (l.threshold*(1.0+l.blend)-k.above)/(l.threshold*l.blend)))
+		}
+		push(k.seen ? w.cut.seen : w.cut.hidden, Leaf { square: s, root: _root(l, s), error: k.error, blend })
+	}
+}
+
+fn _root(l: Limits, s: Square) -> int = (s.x>>s.level)+(s.y>>s.level)*l.wide

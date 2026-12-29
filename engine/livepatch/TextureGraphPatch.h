@@ -17,41 +17,16 @@ inline std::optional<TextureCandidate> parseTextureCandidate(
         const auto id=imported->identity;
         return TextureCandidate{id,{},std::make_shared<const ImportedTextureSet>(std::move(*imported))};
     }
-    if(bytes.empty()||bytes.size()>65536)return {};
+    // No external paths, uploaded kernels, function definitions or
+    // parameter overrides in the first remote graph format.
+    const auto d=fledge::patchDocuments(fledge::PatchDocument::Texture,bytes);
+    if(!d)return {};
     try {
-        const auto j=Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
-        if(!j.isObject()||j.size()!=3)return {};
-        const auto publication=view::parseAppearanceIdentity(j.getStr("publication"));
-        const auto version=view::parseAppearanceIdentity(j.getStr("version"));
-        const auto& g=j["graph"];
-        if(!publication||!version||version>UINT64_MAX-2||!g.isObject())return {};
-        // No external paths, uploaded kernels, function definitions or
-        // parameter overrides in the first remote graph format.
-        for(const auto& [key,value]:g.members()) {
-            (void)value;
-            if(key!="version"&&key!="size"&&key!="nodes"&&key!="outputs")return {};
-        }
-        if(!g["size"].isNumber()||g.getInt("size",0)<8||g.getInt("size",0)>512||
-           !g["nodes"].isArray()||g["nodes"].size()==0||g["nodes"].size()>32||
-           !g["outputs"].isObject()||g["outputs"].size()==0||g["outputs"].size()>6)return {};
-        // Reject untrusted operations before invoking the existing compiler,
-        // which may resolve embedded images or custom kernel parameters.
-        for(const auto& node:g["nodes"].items()) {
-            const auto op=node.getStr("op");
-            if(op!="constant"&&op!="color"&&op!="noise"&&op!="fbm"&&op!="voronoi"&&
-               op!="gradient"&&op!="add"&&op!="subtract"&&op!="multiply"&&op!="min"&&
-               op!="max"&&op!="invert"&&op!="threshold"&&op!="remap"&&op!="blend"&&
-               op!="colorize"&&op!="blendColor"&&op!="metallicRoughness"&&op!="normal")
-                return {};
-        }
+        const auto g=Json::parse(d->found[0]);
         const auto program=render::texture_graph::compile(g);
-        if(program.size>512||program.nodes.size()>32)return {};
-        for(const auto& [name,index]:program.outputs) {
-            (void)index;
-            if(name!="color"&&name!="normal"&&name!="metallicRoughness"&&
-               name!="ao"&&name!="emissive")return {};
-        }
-        return TextureCandidate{{publication,version,material},g};
+        if(program.size>512||program.nodes.size()>32||
+           !std::all_of(program.outputs.begin(),program.outputs.end(),[](const auto& o){return importedOutput(o.first);}))return {};
+        return TextureCandidate{{d->publication,d->version,material},g};
     }catch(...){return {};}
 }
 // Owner callbacks are invoked on the same paused render thread. Release

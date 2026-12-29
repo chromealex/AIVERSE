@@ -98,7 +98,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libegl-dev libgles-dev libgl1-mesa-dri
-          gcc -O0 -w -c engine/fledge/generated/nemi_fdg.c -o nemi_fdg.o
+          CC=gcc NEMI_FLEDGE_OPT=-O0 bash tools/fledge/object.sh nemi_fdg.o
           g++ -std=c++20 -O0 -DNDEBUG -ffunction-sections -fdata-sections -fno-fast-math -ffp-contract=off \
             -I. -Ilibraries/include -Ithird_party/imgui tests/render/spatium_gpu_gles.cpp \
             engine/gfx/gl/GfxGL.cpp engine/core/{Fixed,FixedMath}.cpp engine/spatial/CubeSphere.cpp \

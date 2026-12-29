@@ -1,4 +1,4 @@
-// Paths over a grid (engine/fledge/GridWays.h). One invocation answers one query.
+// Paths over a grid (package `navigation`). One invocation answers one query.
 use grid_links
 use grid_steps
 use heap

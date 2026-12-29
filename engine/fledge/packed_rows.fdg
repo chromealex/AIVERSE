@@ -1,0 +1,104 @@
+// A tree of boxes for rays on the GPU in 80 bytes for each node (engine/compute/shaders/packed_bvh.fdg): up to 8 children,
+// whose boxes are in steps of a 255th of the node (Ylitie and others, 2017). A box there is never smaller than the real one.
+//
+// The words of a node: 0 to 2 its lowest corner; 3 the length of a step along x, y and z as a power of two with 128 added, a byte
+// for each, then a bit for each child that is a node; 4 the first of these; 5 the first item of the others; 6 and 7 a byte for
+// each child: 128 if its box did not fit, 32 times the number of its items, the place of the first one after word 5; then a byte
+// for each child: 8 the low x, 10 y, 12 z, 14 the high x, 16 y, 18 z.
+use math
+use spatial
+use spatial/bvh
+
+const WORDS = 20 // of a node
+const DEEPEST = 32 // levels that the kernel can follow
+const _LIMIT = 16777216 // whole numbers up to it are exact as f32
+
+struct Packed {
+	words: [u32]
+	order: [int] // places in the items that were given
+	depth: int
+}
+
+// None if a box is not valid or beyond 2^24, or an id comes twice.
+fn pack(items: [spatial.Item]) -> Packed? {
+	for e in items {
+		if !_fits(e.box.low)||!_fits(e.box.high) { return none }
+	}
+	let t = bvh.tree_with(map(range(0, len(items)), i => spatial.Item { id: i, box: items[i].box }), bvh.Policy.Merge, 3, 8)?
+	let out = Packed { words: [], order: [], depth: 0 }
+	if len(t.nodes)==0 { return out }
+	// nodes of the tree in the order of the rows, and the level of each
+	let todo = [0]
+	let level = [1]
+	var next = 0
+	while next<len(todo) {
+		let kids = t.nodes[todo[next]].count==0 ? [todo[next]] : t.kids[t.nodes[todo[next]].kid..t.nodes[todo[next]].kid+t.nodes[todo[next]].count]
+		out.depth = max(out.depth, level[next])
+		_node(out, t, kids, t.nodes[todo[next]].box, len(todo))
+		for k in kids {
+			if t.nodes[k].count>0 {
+				push(todo, k)
+				push(level, level[next]+1)
+			}
+		}
+		next++
+	}
+	return out
+}
+
+fn _fits(p: spatial.Point) -> bool {
+	return min(p.x, min(p.y, p.z))>=-_LIMIT&&max(p.x, max(p.y, p.z))<=_LIMIT
+}
+
+fn _node(out: Packed, t: bvh.Tree, kids: [int], box: spatial.Box, first: int) {
+	let words: [long] = array(WORDS, 0)
+	let steps = [0.0, 0.0, 0.0]
+	for a in 0..3 {
+		var power = -8
+		while 254.0*math.pow(2.0, f64(power))<f64(spatial.extent(box, a)) { power++ }
+		steps[a] = math.pow(2.0, f64(power))
+		words[a] = long(bitcast_u32(f32(spatial.along(box.low, a))))
+		words[3] |= long(power+128)<<(8*a)
+	}
+	words[4] = first
+	words[5] = len(out.order)
+	for slot in 0..len(kids) {
+		let kid = t.nodes[kids[slot]]
+		let shift = 8*(slot%4)
+		var about: long = 0
+		for a in 0..3 {
+			let start = spatial.along(box.low, a)
+			let low = _low(start, spatial.along(kid.box.low, a), steps[a])
+			let high = _high(start, spatial.along(kid.box.high, a), steps[a])
+			if low<0||high>255 { about = 128 }
+			words[8+2*a+slot/4] |= long(max(low, 0))<<shift
+			words[14+2*a+slot/4] |= long(min(high, 255))<<shift
+		}
+		if kid.count>0 {
+			words[3] |= 1<<(24+slot)
+		} else {
+			about |= (kid.end-kid.first)*32+len(out.order)-int(words[5])
+			for i in kid.first..kid.end { push(out.order, int(t.items[i].id)) }
+		}
+		words[6+slot/4] |= about<<shift
+	}
+	for w in words { push(out.words, w) }
+}
+
+// What the kernel makes of a byte.
+fn _place(start: long, byte: int, step: f64) -> f64 {
+	let far: f32 = f32(byte)*f32(step)
+	return f64(f32(start)+far)
+}
+
+fn _low(start, x: long, step: f64) -> int {
+	var byte = int(f64(x-start)/step)
+	while byte>=0&&_place(start, byte, step)>f64(x) { byte-- }
+	return byte
+}
+
+fn _high(start, x: long, step: f64) -> int {
+	var byte = int(f64(x-start)/step)
+	while byte<=255&&_place(start, byte, step)<f64(x) { byte++ }
+	return byte
+}

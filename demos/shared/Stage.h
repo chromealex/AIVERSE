@@ -1,6 +1,7 @@
 // The common part of the small web demos: the engine's renderer, sky and sun, a meadow, an orbit camera on InputFlow
 // and, in a native build, frames of a scripted run. A demo adds only what it shows; its page holds buttons and text.
 #pragma once
+#include "engine/fledge/Noise.h"
 #include "engine/platform/Platform.h"
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/render/Prisma.h"
@@ -289,7 +290,8 @@ private:
         return render::normalize({height(x - e, z) - height(x + e, z), 2 * e, height(x, z - e) - height(x, z + e)});
     }
     static float noise(float x, float z, int64_t period, uint64_t salt) {
-        return float(terraweave::grassdetail::valueNoise(7, int64_t(std::floor(x * 100)), int64_t(std::floor(z * 100)), period, salt)) * .001f;
+        const auto cell = [&](float v) { return int64_t(std::floor(v * 100)) * fledge::kNoiseOne / period; };
+        return .5f + .5f * float(fledge::valueNoise({cell(x), cell(z), 0}, salt).value_or(0)) / float(fledge::kNoiseOne);
     }
     float radius_ = 30;
     render::Mesh soil_;

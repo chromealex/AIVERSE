@@ -104,7 +104,7 @@ int main() {
     }
     const auto digest = all.finish();
     const std::string hex = toHex(digest.data(), digest.size());
-    if (hex != "b81a3879e3fd19318379dfc720712f749e2596a17b08fcb19ee4460a9b0375f9") {
+    if (hex != "2c9aa7d18e4fb40b3efe2f2deec93799c619425faee41f3e477d8d3427b21736") {
         ++failures;
         std::fprintf(stderr, "FAIL: other bytes than before: %s\n", hex.c_str());
     }

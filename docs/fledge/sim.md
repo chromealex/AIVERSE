@@ -40,6 +40,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | What a character does next: plans to a goal, tasks, behaviour trees, several plans, whose turn it is | `plans.fdg`, Fledge's package `planning`, `attention.fdg` | `nemilib/BehaviorPlanning.h`, `BehaviorHtn.h`, `BehaviorRuntime.h`, `BehaviorCreativity.h`, `BehaviorSimulationLod.h` |
 | The clock of a world: weekdays, shifts of work, needs, errands; weather for its look | `daybook.fdg`, `showers.fdg` | `nemilib/systems/Calendar.h`, `WeatherTimeline.h` |
 | Houses, structures of games, buildings with rooms, bridges: boxes, meshes, levels of detail | `box_house.fdg`, `house_told.fdg` and the other `house_*.fdg` | `toolkit/BuildingGen.h`, `BuildingStyle.h`, `BuildingStructure.h`, `BuildingStructureGraph.h`, `BuildingFeatureGenerator.h`, `BuildingInteriorGrammar.h`, `BridgeGenerator.h`, `archon/` |
+| Pictures of walls and signs, lifts, ways through the rooms of a building | `house_surface.fdg`, `house_sign.fdg`, `building_lift.fdg`, `building_route.fdg` | `toolkit/BuildingSurfacePattern.h`, `BuildingCirculationRuntime.h` |
 | Production while nobody plays, prestige in layers | `growth.fdg`, `prestige.fdg`, Fledge's package `bignum` | `nemilib/strategy/Offline.h`, `mechanics/prestige/PrestigeLayers.h` |
 | How mobs behave: wandering, hunting, fleeing, keeping apart | `mobs.fdg` | the step in `mechanics/MobBehaviour.h` |
 | Buildings that break: blows, blasts, what holds up what, pieces that fall | `structures.fdg` | the step in `mechanics/StructureDestruction.h` |
@@ -156,6 +157,9 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | 214 structures, with their coarser meshes | 482 ms | 324 ms |
 | 224 buildings with rooms asked for, 103 of them fit | 47 ms | 41 ms |
 | 224 houses from boxes: plans, outsides | 2.4, 102 ms | 2.3, 73 ms |
+| Walls and signs: 76 surfaces with 128 or 256 points, 24 signs | 201 ms | 43 ms |
+| 600 buildings: 3600 ways through the rooms, with the making of the buildings | 9.9 ms | 7.4 ms |
+| Lifts: 127 thousand orders and ticks | 11.5 ms | 16 ms: the way from C++ for each |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 

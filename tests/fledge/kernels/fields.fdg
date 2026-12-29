@@ -1,0 +1,299 @@
+// The kernels of engine/compute/shaders/sphere_index.fdg, sdf_bvh.fdg and box_rotations.fdg with the trees of
+// engine/fledge/space_rows.fdg and float_tree.fdg, on the CPU, against a look at everything.
+use box_rotations
+use boxes
+use float_tree
+use math
+use record
+use sdf_bvh
+use space_rows
+use spatial/kd
+use sphere_index
+use vectors
+use words
+
+fn _part(d: words.Dice, low, high: f64) -> f64 { return low+(high-low)*f64(words.roll(d, 65536))/65536.0 }
+
+// ---- Points on a sphere ----
+
+fn _on_sphere(d: words.Dice) -> kd.Vec {
+	while true {
+		let x = _part(d, -1.0, 1.0)
+		let y = _part(d, -1.0, 1.0)
+		let z = _part(d, -1.0, 1.0)
+		let long = math.sqrt(x*x+y*y+z*z)
+		if long>0.1&&long<=1.0 { return kd.Vec { x: floor(x/long*65536.0), y: floor(y/long*65536.0), z: floor(z/long*65536.0) } }
+	}
+	return kd.Vec { x: 0.0, y: 0.0, z: 1.0 }
+}
+
+fn _four(p: kd.Vec, w: int) -> ivec4 { return ivec4(int(p.x), int(p.y), int(p.z), w) }
+fn _cell(g: space_rows.Groups, i: int) -> ivec4 { return ivec4(g.balls[4*i], g.balls[4*i+1], g.balls[4*i+2], g.balls[4*i+3]) }
+fn _words(p: ivec4) -> uvec4 = uvec4(u32(p.x), u32(p.y), u32(p.z), u32(p.w))
+
+fn _sphere(name: str, count, asked, most: int) {
+	let d = words.Dice { x: 900+count }
+	let places = map(range(0, count), i => _on_sphere(d))
+	for i in 0..count/10 { places[i+1] = places[i] }
+	if count>8 { places[count-1] = kd.Vec { x: 37837.0, y: 37837.0, z: 37837.0 } }
+	let g = space_rows.groups(places)??space_rows.Groups { balls: [], first: [], order: [] }
+	let n = len(g.first)-1
+	assert(n>0&&g.first[n]==count)
+	let cells = map(range(0, n), i => _cell(g, i))
+	let first: [u32] = map(g.first, i => _link(i))
+	let points = map(g.order, i => _four(places[i], i*5+3))
+	let asks = map(range(0, asked), i => i%7==0 ? places[words.roll(d, count)] : _on_sphere(d))
+	asks[1] = kd.Vec { x: 0.0, y: 0.0, z: 0.0 }
+	let chords = map(range(0, asked), i => i%5==0 ? words.roll(d, 2000) : space_rows.chord(_part(d, 0.0, i%3==0 ? 0.5 : 0.1)))
+	let queries = map(range(0, asked), i => _four(asks[i], chords[i]))
+	record.buffer($"cells{name}", map(cells, p => _words(p)))
+	record.numbers($"first{name}", first)
+	record.buffer($"points{name}", map(points, p => _words(p)))
+	record.buffer($"queries{name}", map(queries, p => _words(p)))
+	let p = sphere_index.Params { info: uvec4(u32(asked), u32(most), u32(n), 0) }
+	let caps: [u32] = array(asked*(most+1), u32(0))
+	let near = array(asked*most, uvec4(0, 0, 0, 0))
+	record.numbers($"caps{name}", caps)
+	record.buffer($"near{name}", near)
+	for i in 0..asked {
+		sphere_index.within(uvec3(u32(i), 0, 0), cells, first, points, queries, caps, p)
+		sphere_index.nearest(uvec3(u32(i), 0, 0), cells, first, points, queries, near, p)
+	}
+	for k in ["within caps", "nearest near"] {
+		let parts = split(k, " ")
+		record.run($"sphere_index {parts[0]}", asked, [p.info], $"cells{name} first{name} points{name} queries{name} {parts[1]}{name}")
+	}
+	record.check($"near{name}", near)
+	let t = kd.tree(places)??kd.Tree { points: [], order: [], nodes: [] }
+	for i in 0..asked {
+		let row = i*(most+1)
+		let right: [int] = i==1 ? [] : kd.within(t, asks[i], f64(chords[i]))
+		assert(int(caps[row])==len(right))
+		for j in 0..min(len(right), most) { assert(int(caps[row+1+j])==right[j]*5+3) }
+		let best: [kd.Neighbor] = i==1 ? [] : kd.nearest(t, asks[i], most)
+		for j in 0..most {
+			let r = near[i*most+j]
+			if j<len(best) {
+				assert(int(r.x)==best[j].id*5+3&&(long(r.z)<<32|long(r.y))==long(best[j].square))
+			} else {
+				assert(r.x==4294967295)
+			}
+		}
+	}
+}
+
+test "points on a sphere near a place" {
+	_sphere("Few", 7, 12, 9)
+	_sphere("Some", 400, 60, 6)
+	_sphere("", 4000, 100, 40)
+	for i in 0..300 {
+		let turns = f64(i)/600.0
+		let true_chord = 2.0*math.sin(math.PI*turns)*65536.0
+		assert(f64(space_rows.chord(turns))>=true_chord&&f64(space_rows.chord(turns))<=true_chord+3.0)
+	}
+	assert(space_rows.groups([kd.Vec { x: 2e6, y: 0.0, z: 0.0 }])==none)
+}
+
+// ---- Bodies ----
+
+fn _vec(v: vectors.Vec) -> vec4 { return vec4(float(v.x), float(v.y), float(v.z), 0.0) }
+fn _link(i: int) -> u32 { return i<0 ? boxes.none() : u32(i) }
+
+fn _nodes(t: float_tree.Tree) -> [boxes.Node] {
+	return map(t.nodes, n => boxes.Node { low: _vec(n.low), high: _vec(n.high), info: uvec4(_link(n.first), _link(n.count), _link(n.left), _link(n.right)) })
+}
+
+fn _node_rows(nodes: [boxes.Node]) -> [uvec4] {
+	let out: [uvec4] = []
+	for n in nodes {
+		push(out, record.bits(n.low))
+		push(out, record.bits(n.high))
+		push(out, n.info)
+	}
+	return out
+}
+
+fn _tree(low, high: [vectors.Vec], leaf: int) -> float_tree.Tree {
+	let t = float_tree.tree(low, high, leaf)??float_tree.Tree { nodes: [], order: [] }
+	assert(len(t.nodes)>0)
+	return t
+}
+
+fn _bodies(name: str, count, asked: int) {
+	let d = words.Dice { x: 55+count }
+	let bodies: [sdf_bvh.Body] = []
+	let low: [vectors.Vec] = []
+	let high: [vectors.Vec] = []
+	for i in 0..count {
+		let x = _part(d, -50.0, 50.0)
+		let y = _part(d, 0.0, 20.0)
+		let z = _part(d, -50.0, 50.0)
+		let r: f64 = i%3==1 ? _part(d, 0.0, 0.3) : _part(d, 0.2, 1.7)
+		var a = vectors.vec(f32(x), f32(y), f32(z))
+		var b = vectors.vec(f32(_part(d, 0.3, 2.3)), f32(_part(d, 0.3, 2.3)), f32(_part(d, 0.3, 2.3)))
+		if i%3==2 { b = a+b }
+		push(bodies, sdf_bvh.Body { a: vec4(float(a.x), float(a.y), float(a.z), float(i%3)), b: _vec(b), c: vec4(float(r), 0.0, 0.0, 0.0) })
+		// a little larger: the sides are rounded to f32
+		let edge = f32(r*1.00001+0.0001)
+		let far: vectors.Vec = i%3==0 ? a : i%3==1 ? a+b : b
+		push(low, (i%3==1 ? a-b : a)-vectors.vec(edge, edge, edge))
+		push(high, far+vectors.vec(edge, edge, edge))
+	}
+	let t = _tree(low, high, 2)
+	let nodes = _nodes(t)
+	let order: [u32] = map(t.order, i => u32(i))
+	let queries: [vec4] = []
+	for i in 0..asked {
+		push(queries, vec4(float(_part(d, -60.0, 60.0)), float(_part(d, -5.0, 25.0)), float(_part(d, -60.0, 60.0)), 0.0))
+		let x = _part(d, -1.0, 1.0)
+		let y = _part(d, -0.5, 0.1)
+		let z = _part(d, 0.2, 1.0)
+		let long = math.sqrt(x*x+y*y+z*z)
+		push(queries, vec4(float(x/long), float(y/long), float(z/long), 150.0))
+	}
+	let body_rows: [uvec4] = []
+	for b in bodies {
+		push(body_rows, record.bits(b.a))
+		push(body_rows, record.bits(b.b))
+		push(body_rows, record.bits(b.c))
+	}
+	record.buffer($"nodes{name}", _node_rows(nodes))
+	record.numbers($"order{name}", order)
+	record.buffer($"bodies{name}", body_rows)
+	record.buffer($"asks{name}", map(queries, q => record.bits(q)))
+	var hits = 0
+	for way in 0..2 {
+		let results = array(asked, vec4(0.0, 0.0, 0.0, 0.0))
+		let p = sdf_bvh.Params { info: uvec4(u32(asked), u32(len(nodes)), u32(way), 256), trace: vec4(0.001, 0.0, 0.0, 0.0) }
+		record.numbers($"results{way}{name}", array(4*asked, u32(0)))
+		for i in 0..asked { sdf_bvh.query(uvec3(u32(i), 0, 0), nodes, order, bodies, queries, results, p) }
+		record.run("sdf_bvh query", asked, [p.info, record.bits(p.trace)], $"nodes{name} order{name} bodies{name} asks{name} results{way}{name}")
+		let shown: [u32] = []
+		for r in results {
+			push(shown, bitcast_u32(r.x))
+			push(shown, bitcast_u32(r.y))
+			push(shown, u32(0))
+			push(shown, u32(0))
+		}
+		// a march may end a step earlier or later
+		record.near($"results{way}{name}", way==0 ? 0.0001 : 0.003, shown)
+		for i in 0..asked {
+			let from = queries[2*i].xyz
+			let along = queries[2*i+1]
+			if way==0 {
+				var best = 1e30
+				for b in bodies { best = min(best, f64(sdf_bvh.to_body(b, from))) }
+				assert(f64(results[i].x)==best)
+				assert(f64(sdf_bvh.to_body(bodies[int(bitcast_u32(results[i].y))], from))==best)
+				continue
+			}
+			// nothing is nearer to the way than the march says, and at its end there is something
+			let end = results[i].x
+			if end>=0.0 {
+				hits++
+				assert(f64(sdf_bvh.nearest(nodes, order, bodies, u32(len(nodes)), from+along.xyz*end).distance)<=0.0011)
+			}
+			let until: f64 = end>=0.0 ? f64(end) : 150.0
+			for k in 0..20 {
+				let at = float(until*f64(k)/20.0)
+				if f64(at)>=until { continue }
+				for b in bodies { assert(f64(sdf_bvh.to_body(b, from+along.xyz*at))>-0.0001||end==0.0) }
+			}
+		}
+	}
+	assert(count==1||hits>asked/10)
+}
+
+test "the nearest of many bodies" {
+	_bodies("One", 1, 4)
+	_bodies("Many", 300, 60)
+}
+
+// ---- Trees that turn ----
+
+fn _surface(nodes: [boxes.Node]) -> f64 {
+	var sum = 0.0
+	for n in nodes {
+		if n.info.z==boxes.none() { continue }
+		let e = n.high.xyz-n.low.xyz
+		sum += f64(e.x)*f64(e.y)+f64(e.y)*f64(e.z)+f64(e.z)*f64(e.x)
+	}
+	return sum
+}
+
+fn _turned(name: str, count: int) {
+	let d = words.Dice { x: 400+count }
+	let low: [vectors.Vec] = []
+	let high: [vectors.Vec] = []
+	for i in 0..count {
+		let at = vectors.vec(f32(_part(d, 0.0, 1000.0)), f32(_part(d, 0.0, 1000.0)), f32(_part(d, 0.0, 1000.0)))
+		let size = vectors.vec(f32(_part(d, 0.5, 20.0)), f32(_part(d, 0.5, 20.0)), f32(_part(d, 0.5, 20.0)))
+		push(low, at-size)
+		push(high, at+size)
+	}
+	let t = _tree(low, high, 2)
+	for i in 0..count {
+		let by = vectors.vec(f32(_part(d, -150.0, 150.0)), 0.0, 0.0)
+		low[i] = low[i]+by
+		high[i] = high[i]+by
+	}
+	float_tree.fit(t, low, high)
+	let nodes = _nodes(t)
+	let n = len(nodes)
+	let up: [u32] = map(float_tree.parents(t), i => _link(i))
+	let depth: [u32] = array(n, u32(0))
+	let f = float_tree.frame(t)
+	let before = _surface(nodes)
+	record.buffer($"tree{name}", _node_rows(nodes))
+	record.numbers($"up{name}", up)
+	record.numbers($"depth{name}", depth)
+	var turns = 0
+	for round in 0..8 {
+		let counter: [u32] = array(4, u32(0))
+		record.numbers($"counter{round}{name}", counter)
+		var p = box_rotations.Params { info: uvec4(u32(n), 0, 0, 0), low: _vec(f.low), scale: _vec(f.scale) }
+		for i in 0..n { box_rotations.depths(uvec3(u32(i), 0, 0), up, depth, counter, p) }
+		record.run("box_rotations depths", n, [p.info, record.bits(p.low), record.bits(p.scale)], $"up{name} depth{name} counter{round}{name}")
+		let deepest = int(counter[1])
+		for k in 0..deepest+1 {
+			p.info.y = u32(deepest-k)
+			for i in 0..n { box_rotations.turns(uvec3(u32(i), 0, 0), nodes, up, depth, counter, p) }
+			record.run("box_rotations turns", n, [p.info, record.bits(p.low), record.bits(p.scale)], $"tree{name} up{name} depth{name} counter{round}{name}")
+		}
+		record.check_numbers($"counter{round}{name}", counter)
+		turns += int(counter[0])
+		if counter[0]==0 { break }
+	}
+	record.check($"tree{name}", _node_rows(nodes))
+	record.check_numbers($"up{name}", up)
+	assert(turns>0&&_surface(nodes)<before)
+	// every box is still there once, in boxes that hold it
+	let seen = array(count, 0)
+	let stack = [0]
+	while len(stack)>0 {
+		let at = pop(stack)
+		let x = nodes[at]
+		if x.info.z==boxes.none() {
+			for j in int(x.info.x)..int(x.info.x+x.info.y) {
+				let i = t.order[j]
+				seen[i]++
+				assert(x.low.x<=float(low[i].x)&&x.high.x>=float(high[i].x)&&x.low.y<=float(low[i].y)&&x.high.z>=float(high[i].z))
+			}
+			continue
+		}
+		for c in [int(x.info.z), int(x.info.w)] {
+			assert(int(up[c])==at)
+			let y = nodes[c]
+			for k in 0..3 { assert(y.low[k]>=x.low[k]&&y.high[k]<=x.high[k]) }
+			push(stack, c)
+		}
+	}
+	assert(all(seen, s => s==1))
+}
+
+test "a tree whose boxes have moved gets better" {
+	_turned("Small", 60)
+	_turned("Large", 400)
+	assert(float_tree.tree([], [], 2)==none&&float_tree.tree([vectors.vec(1.0, 0.0, 0.0)], [vectors.vec(0.0, 1.0, 1.0)], 2)==none)
+	assert(float_tree.tree([vectors.vec(0.0, 0.0, 0.0)], [vectors.vec(f32(math.pow(10.0, 60.0)), 1.0, 1.0)], 2)==none)
+}

@@ -62,8 +62,8 @@ inline Mesh sphere(float r, uint32_t rings, uint32_t segs) {
 }
 inline void runCase(gfx::Device& d, bake::GpuMeshDistanceGrid& gpu, const Mesh& m, uint32_t dim, const render::mat4& xf,
                     const char* name, double& worstRatio) {
-    bake::MeshDistanceGrid cpu; std::string error;
-    require(bake::bakeMeshDistanceGrid(m.pos, m.idx, dim, xf, cpu, error), std::string("CPU bake ") + name + ": " + error, d);
+    fledge::MeshField cpu; std::string error;
+    require(fledge::bakeMeshField(m.pos, m.idx, dim, xf, cpu, error), std::string("CPU bake ") + name + ": " + error, d);
     bake::GpuMeshDistanceJob job;
     require(bake::GpuMeshDistanceGrid::prepare(m.pos, m.idx, dim, xf, job, error), std::string("GPU prepare ") + name, d);
     require(job.grid.origin.x == cpu.origin.x && job.grid.origin.y == cpu.origin.y && job.grid.origin.z == cpu.origin.z &&
@@ -75,7 +75,7 @@ inline void runCase(gfx::Device& d, bake::GpuMeshDistanceGrid& gpu, const Mesh& 
     std::vector<float> values(job.sampleCount());
     require(d.readBuffer(b.values, values.data(), values.size() * 4), "read SDF values", d);
     bake::GpuMeshDistanceGrid::release(d, b);
-    bake::MeshDistanceGrid out;
+    fledge::MeshField out;
     require(bake::GpuMeshDistanceGrid::finish(job, std::move(values), out, error), std::string("GPU finish ") + name + ": " + error, d);
     const double extent = double(cpu.spacing) * double(dim - 1), tol = 2e-6 * extent;
     double maxErr = 0; size_t exact = 0, signFlips = 0;

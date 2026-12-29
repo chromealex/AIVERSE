@@ -23,35 +23,22 @@ namespace nemi::audio { struct Playlist; }
 
 namespace nemi::livepatch {
 
-inline constexpr std::string_view SoundGenPacketMagic = "LPSGEN1\n";
-
 enum class SoundGenTarget : std::uint8_t { Sound, Music };
 struct SoundGenAddress {
     SoundGenTarget kind = SoundGenTarget::Sound;
     std::string name;
 };
 inline std::optional<SoundGenAddress> parseSoundGenAddress(std::string_view s) {
-    SoundGenAddress a;
-    std::string_view rest;
-    if (s.starts_with("sound-gen:")) { a.kind = SoundGenTarget::Sound; rest = s.substr(10); }
-    else if (s.starts_with("music-gen:")) { a.kind = SoundGenTarget::Music; rest = s.substr(10); }
-    else return {};
-    if (rest.empty() || rest.size() > 128) return {};
-    a.name = std::string(rest);
-    return a;
+    if (auto name = fledge::patchName(s, "sound-gen:", 128)) return SoundGenAddress{SoundGenTarget::Sound, std::move(*name)};
+    if (auto name = fledge::patchName(s, "music-gen:", 128)) return SoundGenAddress{SoundGenTarget::Music, std::move(*name)};
+    return {};
 }
 
 // The JSON header of an LPSGEN1 packet; it must have exactly one of "generate" / "synth" for sounds, and for music
 // "generate" or a whole audio.json music value under "music". Body must be empty.
 inline std::optional<Json> parseSoundGenPacket(std::span<const std::uint8_t> bytes) {
-    auto p = parseFramedPacket(bytes, SoundGenPacketMagic, 0);
-    if (!p || !p->body.empty()) return {};
-    const Json& h = p->header;
-    int sources = (h.has("generate") ? 1 : 0) + (h.has("synth") ? 1 : 0) + (h.has("music") ? 1 : 0);
-    if (sources != 1) return {};
-    for (const auto& [k, unused] : h.members())
-        if (k != "generate" && k != "synth" && k != "music" && k != "preview") return {};
-    return p->header;
+    const auto header = fledge::patchMadeSound(bytes);
+    return header ? std::optional(Json::parse(*header)) : std::nullopt;
 }
 
 using MusicPlaylist = std::shared_ptr<const audio::Playlist>;

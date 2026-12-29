@@ -1,5 +1,5 @@
 // shaders.py: exact
-// The corners of a path through gates, pulled tight like a string (funnelCorners in engine/nav/NavMesh.h, GpuNavFunnel.h).
+// The corners of a path through gates, pulled tight like a string (funnelCorners in engine/nav/NavMesh.h).
 use number
 use plane
 

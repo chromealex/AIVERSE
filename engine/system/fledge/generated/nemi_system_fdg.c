@@ -16449,8 +16449,8 @@ t2001 = INT64_C(-1);
 break;
 }
 default: {
-static const struct { int32_t len; char d[8]; } s2003 = { 7, { 115,121,115,99,111,110,102,0 } };
-int64_t t2004 = f_system(((tn_str *)&s2003), INT64_C(30), INT64_C(0), INT64_C(0));
+static const struct { int32_t len; char d[12]; } s2003 = { 11, { 103,101,116,112,97,103,101,115,105,122,101,0 } };
+int64_t t2004 = f_system(((tn_str *)&s2003), INT64_C(0), INT64_C(0), INT64_C(0));
 t2001 = (v3 * t2004);
 break;
 }
