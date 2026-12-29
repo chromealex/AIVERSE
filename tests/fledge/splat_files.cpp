@@ -1,5 +1,6 @@
 // Readers of scans made of soft points (engine/fledge/splat_*.fdg): random files of all kinds, with and without faults, and one number for all that
 // comes out of them. The number was recorded with the C++ that was there before.
+#include "by_order.h"
 #include "engine/data/Json.h"
 #include "engine/fledge/Zstd.h"
 #include "engine/render/splat/SplatAspl.h"
@@ -547,5 +548,5 @@ int main(int argc, char** argv) {
         if (std::getenv("NEMI_LINES")) std::printf("%d %d %08x %08x\n", i, i % 6, hash, loose);
     }
     std::printf("%08x %08x, %d refused, %d points\n", hash, loose, refused, points);
-    return argc > 1 || (hash == 0xe53362c4u && loose == 0x46f4d904u) ? 0 : 1;
+    return argc > 1 || (hash == BY_ORDER(0xe53362c4u, 0xe26477fcu) && loose == BY_ORDER(0x46f4d904u, 0x8fd4a1d5u)) ? 0 : 1;
 }

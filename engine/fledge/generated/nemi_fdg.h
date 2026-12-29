@@ -276,6 +276,8 @@ typedef uint8_t WindowDo;
 enum { WindowDo_FRAME = 0, WindowDo_FINISH = 1, WindowDo_POINT = 2, WindowDo_WHEEL = 3, WindowDo_KEY = 4, WindowDo_WANTS = 5, WindowDo_PLACE = 6, WindowDo_SIZE = 7, WindowDo_ALPHA = 8, WindowDo_OPEN = 9, WindowDo_SHUT = 10, WindowDo_TEXT = 11, WindowDo_BUTTON = 12, WindowDo_CHECK = 13, WindowDo_SLIDE = 14, WindowDo_DRAG = 15, WindowDo_HEADER = 16, WindowDo_TREE = 17, WindowDo_CHOICE = 18, WindowDo_LIST = 19, WindowDo_UNINDENT = 20, WindowDo_SEPARATOR = 21, WindowDo_SPACE = 22, WindowDo_IMAGE = 23, WindowDo_EDIT = 24, WindowDo_WRITTEN = 25, WindowDo_MARKED = 26, WindowDo_SAME_LINE = 27, WindowDo_WIDTH = 28, WindowDo_PUSH = 29, WindowDo_POP = 30, WindowDo_OFF = 31, WindowDo_ITEM = 32, WindowDo_ROOM = 33, WindowDo_CLOSE_LIST = 34, WindowDo_LEAVE = 35, WindowDo_POINTER = 36, WindowDo_LOOK = 37, WindowDo_LETTER = 38, WindowDo_SETTLE = 39 };
 typedef uint8_t ReaderDo;
 enum { ReaderDo_SET = 0, ReaderDo_UPDATE = 1, ReaderDo_AGAIN = 2, ReaderDo_SCREEN = 3, ReaderDo_FORGET = 4, ReaderDo_RESET = 5 };
+typedef uint8_t LayerDo;
+enum { LayerDo_EVENT = 0, LayerDo_FRAME = 1, LayerDo_KEYBOARD = 2, LayerDo_LANGUAGE = 3, LayerDo_PRESS_KEY = 4, LayerDo_CARET = 5, LayerDo_NO_CARET = 6, LayerDo_RIGHT_TO_LEFT = 7, LayerDo_IS_SCROLLING = 8, LayerDo_IS_OPEN = 9 };
 typedef uint8_t PaintDo;
 enum { PaintDo_CLOSE = 0, PaintDo_LIGHT = 1, PaintDo_BEGIN = 2, PaintDo_ADD = 3, PaintDo_DROP = 4, PaintDo_SHOW = 5, PaintDo_TURN = 6, PaintDo_SHARE = 7, PaintDo_SHOWS = 8, PaintDo_LOAD_SHARED = 9, PaintDo_LOAD_POINTS = 10, PaintDo_LOAD_PICTURE = 11, PaintDo_DROP_TEXTURE = 12, PaintDo_CLIP = 13, PaintDo_SET_CLIP = 14, PaintDo_MASK = 15, PaintDo_ADD_MASK = 16, PaintDo_IS_READY = 17, PaintDo_DRAWS = 18, PaintDo_IS_LIGHT = 19 };
 typedef uint8_t LettersDo;
@@ -16872,14 +16874,6 @@ FL_STATIC_ASSERT(offsetof(HeroSettings, range) == 40);
 FL_STATIC_ASSERT(offsetof(HeroSettings, sticky) == 44);
 FL_STATIC_ASSERT(offsetof(HeroSettings, tap_time) == 48);
 FL_STATIC_ASSERT(offsetof(HeroSettings, tap_fires) == 52);
-typedef struct KeyboardState { double since; int32_t layout; int32_t before; int32_t shift; int32_t caps; } KeyboardState; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(KeyboardState) == 24);
-FL_STATIC_ASSERT(FL_ALIGNOF(KeyboardState) == 8);
-FL_STATIC_ASSERT(offsetof(KeyboardState, since) == 0);
-FL_STATIC_ASSERT(offsetof(KeyboardState, layout) == 8);
-FL_STATIC_ASSERT(offsetof(KeyboardState, before) == 12);
-FL_STATIC_ASSERT(offsetof(KeyboardState, shift) == 16);
-FL_STATIC_ASSERT(offsetof(KeyboardState, caps) == 20);
 typedef struct LandLook { float fill; float border; float room; float lift; bool fine; } LandLook; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(LandLook) == 20);
 FL_STATIC_ASSERT(FL_ALIGNOF(LandLook) == 4);
@@ -25750,11 +25744,6 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_HeroButton_str_str_str_str_str__void) == FL_AL
 typedef struct { void (*fn)(void *ctx, fl_str, int32_t, int64_t); void *ctx; } fl_fn_str_int_long__void;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_int_long__void) == FL_ALIGNOF(void *));
 #endif
-#ifndef FL_TYPE_fl_fn_int_str_str_str__void
-#define FL_TYPE_fl_fn_int_str_str_str__void
-typedef struct { void (*fn)(void *ctx, int32_t, fl_str, fl_str, fl_str); void *ctx; } fl_fn_int_str_str_str__void;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_str_str_str__void) == FL_ALIGNOF(void *));
-#endif
 #ifndef FL_TYPE_fl_fn_FlatDo_WindowDo_long_int_ptr_int_ptr_int__long
 #define FL_TYPE_fl_fn_FlatDo_WindowDo_long_int_ptr_int_ptr_int__long
 typedef struct { int64_t (*fn)(void *ctx, FlatDo, WindowDo, int64_t, int32_t, void *, int32_t, void *, int32_t); void *ctx; } fl_fn_FlatDo_WindowDo_long_int_ptr_int_ptr_int__long;
@@ -25769,6 +25758,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_ReaderDo_long__void) == FL_ALIGNOF(void *));
 #define FL_TYPE_fl_fn_str_str_str_f32_f32_bool__void
 typedef struct { void (*fn)(void *ctx, fl_str, fl_str, fl_str, float, float, bool); void *ctx; } fl_fn_str_str_str_f32_f32_bool__void;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_str_str_f32_f32_bool__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_LayerDo_long_long_f32_f32_ptr_int__long
+#define FL_TYPE_fl_fn_LayerDo_long_long_f32_f32_ptr_int__long
+typedef struct { int64_t (*fn)(void *ctx, LayerDo, int64_t, int64_t, float, float, void *, int32_t); void *ctx; } fl_fn_LayerDo_long_long_f32_f32_ptr_int__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_LayerDo_long_long_f32_f32_ptr_int__long) == FL_ALIGNOF(void *));
 #endif
 #ifndef FL_TYPE_fl_fn_PaintDo_long_long_ptr_int_ptr_int__long
 #define FL_TYPE_fl_fn_PaintDo_long_long_ptr_int_ptr_int__long
@@ -33510,10 +33504,6 @@ fl_str nemi_fdg_ui_role(fl_str role, fl_str language);
 fl_str nemi_fdg_ui_describe(fl_str role, fl_str name, fl_str value, fl_str about, int32_t level, fl_arr_u8 flags, fl_str language);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_ui_collapse(fl_str text);
-bool nemi_fdg_ui_touch_begin(fl_arr_f64 touch, double at);
-void nemi_fdg_ui_touch_move(fl_arr_f64 touch, float dx, float dy, double at);
-bool nemi_fdg_ui_touch_end(fl_arr_f64 touch, double at);
-void nemi_fdg_ui_touch_step(fl_arr_f64 touch, float dt);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_spine_read(fl_str text, fl_str atlas, float scale, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 void nemi_fdg_spine_pose(fl_arr_RigBone bones, fl_arr_RigSlot slots, fl_arr_RigIk iks, fl_arr_RigFollow follows, fl_arr_RigPath paths, fl_arr_int steps, fl_arr_RigSkin skins, fl_arr_RigPart parts, fl_arr_RigMotion motions, fl_arr_RigLine lines, fl_arr_RigKey keys, fl_arr_f32 numbers, fl_arr_int lists, fl_arr_SpineBone places, fl_arr_SpineSlot shown, fl_arr_f32 moved, fl_arr_int order, fl_arr_f32 limbs, fl_arr_f32 root, int32_t skin, int32_t task);
@@ -33700,15 +33690,17 @@ fl_arr_HeroPoint nemi_fdg_hero_picture(fl_arr_StickLook looks, fl_arr_StickHold 
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_HeroPoint nemi_fdg_hero_lock(float x, float y, float radius, float time);
 void nemi_fdg_hero_read(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_arr_str abilities, int32_t flees, fl_arr_HeroSettings settings, fl_arr_StickLook sticks, fl_fn_HeroButton_str_str_str_str_str__void button, fl_fn_str_int_long__void order);
-int32_t nemi_fdg_keyboard_first(fl_arr_u8 texts, fl_arr_TextSpot spots);
-int32_t nemi_fdg_keyboard_language(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_str tag);
-KeyboardState nemi_fdg_keyboard_press(fl_arr_u8 texts, fl_arr_TextSpot spots, KeyboardState was, fl_str gives, double now);
-void nemi_fdg_keyboard_keys(fl_arr_u8 texts, fl_arr_TextSpot spots, KeyboardState state, fl_fn_int_str_str_str__void tell);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_fn_FlatDo_WindowDo_long_int_ptr_int_ptr_int__long nemi_fdg_flat_draw(void *door, fl_arr_str texts, fl_arr_u8 font, float size, float scale);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_fn_ReaderDo_long__void nemi_fdg_ui_reader(void *tree);
 void nemi_fdg_ui_tight(void *tree, fl_fn_str_str_str_f32_f32_bool__void tell);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_LayerDo_long_long_f32_f32_ptr_int__long nemi_fdg_ui_layer(void *tree);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_ui_places(fl_str path);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_ui_text_key(fl_str text);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_fn_PaintDo_long_long_ptr_int_ptr_int__long nemi_fdg_ui_painter(void *door, fl_arr_str texts);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
@@ -33944,6 +33936,14 @@ fl_str nemi_fdg_graph_choice_fault(int32_t n);
 fl_str nemi_fdg_graph_fingerprint(fl_str graph, fl_str changes, fl_arr_long flags, bool owned, fl_arr_f32 cloud, int32_t whole, int64_t volume, fl_arr_u8 files);
 int32_t nemi_fdg_graph_take(fl_arr_f32 rows, fl_arr_f32 given, fl_arr_f32 next, fl_arr_int counts);
 bool nemi_fdg_graph_inputs_go_on(fl_arr_f32 old, fl_arr_f32 a1, fl_arr_f32 values);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_shader_graph(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_str expected, bool both, fl_arr_int about);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_str nemi_fdg_shader_graph_fill(fl_str shader, fl_str lines, fl_str colour, int32_t pictures, bool metal, fl_arr_f32 regions);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_shader_graph_nodes(fl_arr_int about);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_shader_graph_usual(fl_str domain);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_pool_text(int32_t code);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */

@@ -1,0 +1,420 @@
+// Shader graphs (docs/shader-graph.md): nodes that an author connects become lines of a shader, for materials, for particles and for the picture after
+// the scene. The same graph gives GLSL and Metal; the nodes are in shader_nodes.fdg, the sums of the node "expression" in shader_sums.fdg.
+//
+// A shader that takes a graph has SG_SAMPLE, SG_TEXTURE<n>, SG_TEXTURE_LOD<n>, SG_SCENE and SG_SAMPLE_VIRTUAL for the pictures. The rest that it has to
+// give is listed in shader_nodes.fdg.
+//
+// GPU-TWIN: exempt: writes text. SIMD: exempt: the same.
+use data_fields
+use answer
+use game_data as data
+use graphs
+use shader_nodes
+use shader_sums
+
+const MATERIAL = 1
+const AFTER = 2 // "postfx"
+const PARTICLE = 4
+const _EACH = 7
+
+// Where a node may stand and whether it can move corners: `VERTEX` added to the domains.
+const VERTEX = 8
+
+const MOST_PICTURES = 4
+
+let _names = [
+	"constant", "parameter", "uv", "input", "texture", "sceneColor", "sampleTexture", "sampleTextureLod", "sampleRadiance",
+	"sampleRadianceLod", "sampleVirtualTexture", "time", "worldPosition", "objectPosition", "normal", "viewDirection", "vertexColor",
+	"particleAge", "particleLifetime", "particleAge01", "particleRandom", "screenPosition", "add", "subtract", "multiply", "divide", "mix",
+	"sin", "fract", "clamp", "oneMinus", "dot", "length", "step", "red", "green", "blue", "alpha", "abs", "negate", "sign", "floor", "ceil",
+	"round", "truncate", "cos", "tan", "asin", "acos", "atan", "atan2", "radians", "degrees", "exp", "exp2", "log", "log2", "sqrt",
+	"inverseSqrt", "pow", "min", "max", "modulo", "reciprocal", "smoothstep", "clampRange", "remap", "inverseLerp", "normalize", "normalize3",
+	"dot3", "length3", "distance", "distance3", "cross", "reflect", "refract", "fresnel", "combine", "swizzle", "append", "rgb", "setAlpha",
+	"tilingOffset", "rotateUV", "polarUV", "panner", "flipbook", "noise", "gradientNoise", "voronoi", "checkerboard", "luminance",
+	"desaturate", "contrast", "saturation", "linearToSrgb", "srgbToLinear", "normalUnpack", "normalStrength", "normalFromHeight", "lessThan",
+	"greaterThan", "equal", "branch", "ddx", "ddy", "fwidth", "expression"
+]
+let _inputs = [
+	0, 0, 0, 0, 1, 1, 1, 2, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 3, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+	1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 1, 3, 3, 5, 3, 1, 1, 2, 1, 2, 2, 2, 2, 3, 3, 4, 1, 2, 1, 2, 3, 3, 2, 3, 4, 1, 1, 1, 1,
+	1, 2, 2, 2, 1, 1, 1, 2, 3, 2, 2, 2, 3, 1, 1, 1, 4
+]
+let _where = [
+	15, 15, 15, 7, 7, 2, 7, 9, 1, 1, 1, 15, 13, 9, 9, 13, 13, 12, 12, 12, 12, 7, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+	15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
+	15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 1, 15, 15, 15, 15, 7, 7, 7,
+	15
+]
+
+fn count() -> int = len(_names)
+fn name_of(op: int) -> str = _names[op]
+fn inputs_of(op: int) -> int = _inputs[op]
+fn where_of(op: int) -> int = _where[op]
+
+fn _place(op: str) -> int {
+	for i in 0..len(_names) {
+		if _names[i]==op { return i }
+	}
+	return -1
+}
+
+fn domain_of(name: str) -> int = match name {
+	"material" => MATERIAL,
+	"postfx" => AFTER,
+	"particle" => PARTICLE,
+	_ => 0
+}
+
+struct ShaderProgram {
+	domain: str
+	glsl, metal, vertex_glsl, vertex_metal: str // lines inside of a function
+	pictures: [str]
+	bright: int // a bit for each picture that has light and no colours
+	outputs, values: [str] // names of what comes out and of the vec4 with it
+	nodes, samples: int
+	uses_pages: bool // the picture that is streamed in pieces
+	least: int // quality of the device: 0 low, 1 medium, 2 high
+}
+
+fn _digits(x: data.Node) -> str! {
+	if x.kind!=data.NUMBER { fail("constant components must be numbers") }
+	if is_f64(x.text) {
+		let v = f64(x.text)
+		if abs(v)<=1000000.0 { return answer.fixed(v, 8) }
+	}
+	fail("constant must be finite and within +/-1000000")
+}
+
+// One number for all four or a list of four.
+fn _four(v: str, x: data.Node, wrong: str) -> str! {
+	if x.kind==data.NUMBER { return $"{v}({_digits(x)?})" }
+	if x.kind!=data.LIST||len(x.items)!=4 { fail(wrong) }
+	let all: [str] = []
+	for c in x.items { push(all, _digits(c)?) }
+	return $"{v}({join(all, ",")})"
+}
+
+fn _whole_between(x: data.Node, low, high: long, wrong: str) -> int! {
+	if x.kind!=data.NUMBER { fail(wrong) }
+	let n = data_fields.whole(x, 0)?
+	if !is_f64(x.text)||f64(x.text)!=f64(n)||n<low||n>high { fail(wrong) }
+	return int(n)
+}
+
+fn _items(x: data.Node) -> [data.Node] = x.kind==data.LIST ? x.items : []
+
+fn _count(x: data.Node) -> int = x.kind==data.LIST||x.kind==data.OBJECT ? len(x.items) : 0
+
+fn _said(x: data.Node) -> str = x.kind==data.TEXT ? x.text : ""
+
+fn _word(at: data.Node, name: str) -> str = data.text_in(at, name, "")
+
+fn _is_bright(op: str) -> bool = op=="sampleRadiance"||op=="sampleRadianceLod"
+
+fn _is_picture(op: str) -> bool = _is_bright(op)||op=="sampleTexture"||op=="sampleTextureLod"
+
+// A node "expression" that has no text yet gives what comes in first, so a new one compiles before its author has written anything.
+fn _sum_of(n: data.Node, inputs: int) -> str = data.has_name(n, "expr") ? _word(n, "expr") : inputs>0 ? "a" : "vec4(0)"
+
+fn _check_sum(id: str, n: data.Node) -> ! {
+	let ins = data.member(n, "inputs")
+	if data.has_name(n, "inputs")&&ins.kind!=data.LIST||_count(ins)>4 { fail($"node '{id}': expression takes 0..4 inputs") }
+	if data.has_name(n, "expr")&&data.member(n, "expr").kind!=data.TEXT { fail($"node '{id}': expr must be a string") }
+	let names: [str] = []
+	for k in 0.._count(ins) { push(names, $"sg_check{k}") }
+	_summed(_sum_of(n, len(names)), names, false, "sg_check", [])?
+}
+
+fn _summed(source: str, names: [str], metal: bool, prefix: str, code: [str]) -> str! {
+	return match shader_sums.compile(source, names, metal, prefix, code) {
+		ok(name) => name
+		err(e) => fail("expression: "+e)
+	}
+}
+
+fn _index(all: [str], one: str) -> int {
+	for i in 0..len(all) {
+		if all[i]==one { return i }
+	}
+	return -1
+}
+
+fn _take_picture(p: ShaderProgram, n: data.Node, op: str) -> ! {
+	let path = _word(n, "texture")
+	if path==""||starts_with(path, "/")||contains(path, "..")||contains(path, "\\")||contains(path, ":") { fail("sampleTexture requires a project-relative texture path") }
+	if len(path)>512 { fail("invalid texture path") }
+	let bright = _is_bright(op)
+	let session = path=="@radiance"
+	if session&&!bright { fail("@radiance requires sampleRadiance") }
+	if bright&&(data_fields.flag_in(n, "srgb", false)||!session&&!any([".exr", ".hdr", ".dds", ".ktx2"], x => ends_with(path, x))) {
+		fail("sampleRadiance requires linear EXR/RGBE/BC6H DDS/KTX2 or @radiance, without sRGB decode")
+	}
+	let i = _index(p.pictures, path)
+	if i<0 {
+		if len(p.pictures)>=MOST_PICTURES { fail("at most four independent textures are allowed") }
+		if bright { p.bright |= 1<<len(p.pictures) }
+		push(p.pictures, path)
+	} else if ((p.bright&1<<i)!=0)!=bright { fail("same source cannot mix HDR and ordinary texture sampling") }
+}
+
+fn _check_node(p: ShaderProgram, domain: int, id: str, n: data.Node) -> int! {
+	let op = _word(n, "op")
+	let at = _place(op)
+	if at<0 { fail($"node '{id}': unknown operation") }
+	if _where[at]&domain==0 { fail($"node '{id}': operation is not available in {p.domain}") }
+	if op=="sampleVirtualTexture" { p.uses_pages = true }
+	if _is_picture(op) { _take_picture(p, n, op)? }
+	if op=="swizzle" {
+		let mask = data.text_in(n, "mask", "rgba")
+		if len(mask)!=4 { fail("swizzle requires four rgba letters") }
+		for i in 0..4 {
+			if !contains("rgba", mask[i..i+1]) { fail("swizzle requires four rgba letters") }
+		}
+	}
+	if op=="parameter" {
+		let name = data.text_in(n, "name", id)
+		if name==""||len(name)>64 { fail("invalid parameter name") }
+	}
+	if data.has_name(n, "position") {
+		let place = data.member(n, "position")
+		if place.kind!=data.LIST||len(place.items)!=2 { fail("position must be [x,y]") }
+		for x in place.items { _digits(x)? }
+	}
+	let ins = data.member(n, "inputs")
+	if op=="expression" { _check_sum(id, n)? } else if ins.kind!=data.LIST&&_inputs[at]>0||_count(ins)!=_inputs[at] { fail($"node '{id}': wrong input count") }
+	return at
+}
+
+fn _check_head(g: data.Node, expected: str) -> ShaderProgram! {
+	if g.kind!=data.OBJECT||data_fields.whole_in(g, "version", 0)?!=1 { fail("expected version 1 object") }
+	let p = ShaderProgram { domain: _word(g, "domain"), glsl: "", metal: "", vertex_glsl: "", vertex_metal: "", pictures: [], bright: 0, outputs: [], values: [], nodes: 0, samples: 0, uses_pages: false, least: 0 }
+	if domain_of(p.domain)==0 { fail("unknown domain") }
+	if expected!=""&&p.domain!=expected { fail($"expected {expected}, got {p.domain}") }
+	if data.has_name(g, "minQuality") {
+		p.least = _index(["low", "medium", "high"], _word(g, "minQuality"))
+		if p.domain!="material"||p.least<0 { fail("minQuality is low|medium|high for material graphs only") }
+	}
+	if data.has_name(g, "parameters") {
+		let all = data.member(g, "parameters")
+		if all.kind!=data.OBJECT { fail("parameters must be an object") }
+		for i in 0..len(all.names) {
+			if all.names[i]==""||len(all.names[i])>64 { fail("invalid parameter name") }
+			_four("", all.items[i], "parameter must be a number or RGBA array")?
+		}
+	}
+	return p
+}
+
+struct _Graph {
+	nodes: [data.Node]
+	ops: [int]
+	from: [[int]] // the nodes that come into each one
+	order: [int]
+	settings: data.Node // "parameters"
+}
+
+fn _is_output(name: str, domain: int) -> bool = match name {
+	"color" => true,
+	"roughness"|"metallic"|"occlusion"|"emission"|"vertexOffset"|"vertexNormal"|"normal"|"subsurfaceColor"|"thickness"|"transmission" => domain==MATERIAL,
+	_ => false
+}
+
+fn _moves(output: str) -> bool = output=="vertexOffset"||output=="vertexNormal"
+
+fn _reach(g: _Graph, needed: [bool], i: int) {
+	if needed[i] { return }
+	needed[i] = true
+	for k in g.from[i] { _reach(g, needed, k) }
+}
+
+fn _value(p: ShaderProgram, g: _Graph, i: int, l: shader_nodes.Language, code: [str]) -> str! {
+	let n = g.nodes[i]
+	let op = _word(n, "op")
+	let a = map(g.from[i], k => $"sg_n{k}")
+	match op {
+		"constant"|"parameter" => {
+			let name = data.text_in(n, "name", _word(n, "id"))
+			let own = op=="parameter"&&data.has_name(g.settings, name)
+			return _four(l.v4, data.member(own ? g.settings : n, own ? name : "value"), "constant/parameter value must be a number or RGBA array")
+		}
+		"expression" => { return _summed(_sum_of(n, len(a)), a, l.metal, $"sg_n{i}", code) }
+		"sampleVirtualTexture" => { return $"SG_SAMPLE_VIRTUAL({a[0]}.xy)" }
+		"sceneColor" => { return $"SG_SCENE({a[0]}.xy)" }
+		"texture" => { return $"SG_SAMPLE({a[0]}.xy)" }
+		"sampleTexture"|"sampleRadiance" => { return $"SG_TEXTURE{_index(p.pictures, _word(n, "texture"))}({a[0]}.xy)" }
+		"sampleTextureLod"|"sampleRadianceLod" => { return $"SG_TEXTURE_LOD{_index(p.pictures, _word(n, "texture"))}({a[0]}.xy,max({a[1]}.r,0.0))" }
+		"swizzle" => { return $"{a[0]}.{data.text_in(n, "mask", "rgba")}" }
+		_ => { return shader_nodes.value(l, op, $"sg_n{i}", a, code) }
+	}
+}
+
+// Only what the outputs of a stage need, so nothing of a pixel gets into the program of corners.
+fn _lines(p: ShaderProgram, g: _Graph, needed: [bool], vertex, metal: bool) -> str! {
+	let l = shader_nodes.language(metal)
+	let code: [str] = []
+	for i in g.order {
+		if !needed[i] { continue }
+		let n = g.nodes[i]
+		let op = _word(n, "op")
+		if vertex&&_where[g.ops[i]]&VERTEX==0 { fail($"node '{_word(n, "id")}': operation cannot feed a vertex output") }
+		let value = _value(p, g, i, l, code)?
+		push(code, $"{l.v4} sg_n{i} = {value};\n")
+		let coded = op=="sampleTexture"||op=="sampleTextureLod"||op=="sampleVirtualTexture"
+		if op=="texture"&&p.domain=="material"||coded&&data_fields.flag_in(n, "srgb", false) {
+			let c = $"sg_n{i}.rgb"
+			push(code, $"{c} = {c}*({c}*({c}*0.305306011+0.682171111)+0.012522878);\n")
+		}
+	}
+	return join(code, "")
+}
+
+// What is not connected must be right too, and counts.
+fn _check_rest(p: ShaderProgram, source: data.Node, g: _Graph) -> ! {
+	for n in g.nodes {
+		let op = _word(n, "op")
+		if op=="texture"||op=="sceneColor"||op=="sampleVirtualTexture"||_is_picture(op) { p.samples += 1 }
+		if op=="constant"||op=="parameter" { _four("", data.member(n, "value"), "constant/parameter value must be RGBA")? }
+	}
+	var most = 8
+	if data.has_name(source, "sampleBudget") {
+		let wrong = "sampleBudget must be an integer 1..16 for material and postfx graphs"
+		if p.domain=="particle" { fail(wrong) }
+		most = _whole_between(data.member(source, "sampleBudget"), 1, 16, wrong)?
+	}
+	if p.samples>most { fail("texture sample budget exceeded") }
+}
+
+// `expected`: the domain that it has to have, or "". Without `both` there is no text for Metal.
+fn compile(source: data.Node, expected: str, both: bool) -> ShaderProgram! {
+	let p = _check_head(source, expected)?
+	let domain = domain_of(p.domain)
+	var most = 128
+	if data.has_name(source, "nodeBudget") { // surfaces of many layers
+		let wrong = "nodeBudget must be an integer 1..192 for material graphs only"
+		if domain!=MATERIAL { fail(wrong) }
+		most = _whole_between(data.member(source, "nodeBudget"), 1, 192, wrong)?
+	}
+	let all = data.member(source, "nodes")
+	if all.kind!=data.LIST||len(all.items)==0||len(all.items)>most { fail($"expected 1..{most} nodes") }
+	let g = _Graph { nodes: all.items, ops: [], from: [], order: [], settings: data.member(source, "parameters") }
+	let ids: {str: int} = {}
+	for i in 0..len(g.nodes) {
+		let id = _word(g.nodes[i], "id")
+		if id==""||len(id)>64||has(ids, id) { fail("empty, duplicate or oversized node id") }
+		ids[id] = i
+		push(g.ops, _check_node(p, domain, id, g.nodes[i])?)
+	}
+	let edges: [[int]] = map(g.nodes, _ => [])
+	for i in 0..len(g.nodes) {
+		let from: [int] = []
+		for x in _items(data.member(g.nodes[i], "inputs")) {
+			if x.kind!=data.TEXT||!has(ids, x.text) { fail($"node '{_word(g.nodes[i], "id")}': missing input node") }
+			push(from, ids[x.text])
+			push(edges[ids[x.text]], i)
+		}
+		push(g.from, from)
+	}
+	if let order = graphs.topological(edges) { g.order = order } else { fail("cycle in node connections") }
+	let out = data.member(source, "outputs")
+	if out.kind!=data.OBJECT||data.member(out, "color").kind!=data.TEXT { fail("color output is required") }
+	let ends: [int] = []
+	for i in 0..len(out.names) {
+		if !_is_output(out.names[i], domain) { fail($"unsupported output '{out.names[i]}'") }
+		if out.items[i].kind!=data.TEXT||!has(ids, out.items[i].text) { fail($"output '{out.names[i]}': missing node") }
+		push(ends, ids[out.items[i].text])
+		push(p.outputs, out.names[i])
+		push(p.values, $"sg_n{ends[i]}")
+	}
+	p.nodes = len(g.nodes)
+	for vertex in [false, true] {
+		let needed = array(len(g.nodes), false)
+		for i in 0..len(ends) {
+			if _moves(out.names[i])==vertex { _reach(g, needed, ends[i]) }
+		}
+		let glsl = _lines(p, g, needed, vertex, false)?
+		let metal = both ? (_lines(p, g, needed, vertex, true)?) : ""
+		if vertex {
+			p.vertex_glsl = glsl
+			p.vertex_metal = metal
+		} else {
+			p.glsl = glsl
+			p.metal = metal
+		}
+	}
+	_check_rest(p, source, g)?
+	return p
+}
+
+// The name of the vec4 for an output, or "".
+fn output(p: ShaderProgram, name: str) -> str {
+	let i = _index(p.outputs, name)
+	return i<0 ? "" : p.values[i]
+}
+
+const _HOLE = "/*graph*/"
+
+fn _part(r: [f32], at: int) -> str = answer.fixed(f64(r[at]), 6)
+
+// A shader of particles with the graph in its places (engine/render/shaders/graph_hole.fdg). `regions`: the part of each picture that the graph uses,
+// u0 v0 u1 v1, as pictures may lie together on one.
+fn fill(shader: str, p: ShaderProgram, metal: bool, regions: [f32]) -> str! = filled(shader, metal ? p.metal : p.glsl, output(p, "color"), len(p.pictures), metal, regions)
+
+// The same from the lines of a graph and the name of its colour.
+fn filled(shader, lines, colour: str, pictures: int, metal: bool, regions: [f32]) -> str! {
+	let names = ["sg_first", "sg_second", "sg_third", "sg_fourth"]
+	let n = len(regions)/4
+	if n>MOST_PICTURES||n!=pictures { fail("a region for each texture is required") }
+	if shader=="" { return "" } // a build without Metal
+	if !contains(shader, _HOLE) { fail("the shader has no place for a graph") }
+	let v = metal ? "float2" : "vec2"
+	let body = ["\n#define SG_SAMPLE(uv) "+_look("sg_picture", "uv", metal)+"\n"]
+	for i in 0..n {
+		let at = 4*i
+		let wide = answer.fixed(f64(regions[at+2]-regions[at]), 6)
+		let high = answer.fixed(f64(regions[at+3]-regions[at+1]), 6)
+		let place = $"({v}({_part(regions, at)},{_part(regions, at+1)})+fract(uv)*{v}({wide},{high}))"
+		push(body, $"#define SG_TEXTURE{i}(uv) "+_look(names[i], place, metal)+"\n")
+	}
+	push(body, $"{lines}return {colour};")
+	return replace(shader, _HOLE, join(body, ""))
+}
+
+fn _look(picture, place: str, metal: bool) -> str = metal ? $"{picture}.sample({picture}_sampler,{place})" : $"texture({picture},{place})"
+
+// The graph that an editor begins with.
+fn usual(domain: str) -> str {
+	return $"{{\"version\":1,\"domain\":\"{domain}\",\"nodes\":[{{\"id\":\"input\",\"op\":\"input\",\"position\":[40,60]}}],\"outputs\":{{\"color\":\"input\"}}}}"
+}
+
+fn _graph_of(text: str) -> ShaderProgram! = compile(data.parse(text)?, "", true)
+
+test "the usual graph of every domain" {
+	for d in ["material", "postfx", "particle"] {
+		if let p = _graph_of(usual(d)) { assert p.glsl=="vec4 sg_n0 = sg_input;\n"&&output(p, "color")=="sg_n0"&&p.nodes==1 } else { assert false }
+	}
+}
+
+test "every node has a value in both languages" {
+	for op in 0..count() {
+		for d in ["material", "postfx", "particle"] {
+			if where_of(op)&domain_of(d)==0 { continue }
+			let ins = join(array(inputs_of(op), "\"input\""), ",")
+			let picture = contains(name_of(op), "Radiance") ? "@radiance" : "a.png"
+			let text = $"{{\"version\":1,\"domain\":\"{d}\",\"nodes\":[{{\"id\":\"input\",\"op\":\"input\"}},{{\"id\":\"x\",\"op\":\"{name_of(op)}\",\"texture\":\"{picture}\",\"value\":1,\"inputs\":[{ins}]}}],\"outputs\":{{\"color\":\"x\"}}}}"
+			if let p = _graph_of(text) {
+				assert contains(p.glsl, "sg_n1 = ")&&!contains(p.glsl, "sg_n1 = ;")
+				assert contains(p.metal, "float4 sg_n1 = ")&&!contains(p.metal, "vec")
+			} else { assert false }
+		}
+	}
+}
+
+test "a shader with the graph in it" {
+	if let p = _graph_of("{\"version\":1,\"domain\":\"particle\",\"nodes\":[{\"id\":\"u\",\"op\":\"uv\"},{\"id\":\"t\",\"op\":\"sampleTexture\",\"texture\":\"a.png\",\"inputs\":[\"u\"]}],\"outputs\":{\"color\":\"t\"}}") {
+		if let t = fill("a /*graph*/ b /*graph*/", p, false, [0.25, 0.5, 0.75, 1.0]) {
+			assert contains(t, "texture(sg_first,(vec2(0.250000,0.500000)+fract(uv)*vec2(0.500000,0.500000)))")
+			assert len(split(t, "return sg_n1;"))==3
+		} else { assert false }
+		if let _ = fill("none", p, false, [0.0, 0.0, 1.0, 1.0]) { assert false }
+	} else { assert false }
+}

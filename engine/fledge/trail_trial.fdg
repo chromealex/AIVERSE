@@ -1,0 +1,323 @@
+// Random pictures for `trail_pass` and `cover_pass`: a few models, things that stay, move, bend, fade or go, water, several views, and what an owner does
+// between pictures. `cells` tells all of it as numbers, so that the comparison with the C++ that was there before could read the same.
+use cover_pass
+use drawn_model
+use gpu
+use model_draft
+use model_queue
+use model_texts
+use model_trial
+use trail_pass
+
+enum Act { Draw, Forget, ForgetAll, Retire, RetireOthers, Collect, CollectAll, Drop }
+
+struct Step {
+	act: Act
+	view: u64
+	before: trail_pass.Before
+	shown: cover_pass.Shown
+	own: int // who draws himself
+	reach: f32 // of the eye from what it looks at, along z
+	fence, done: long // of the card from now on
+}
+
+struct Scene {
+	flips, half, wide: bool // the card: first row above, depth 0 to 1, has RGBA16F
+	fails: int // of 1000 things that can
+	models: [drawn_model.Model]
+	steps: [Step]
+}
+
+fn _yes(b: bool) -> f64 = b ? 1.0 : 0.0
+
+// ---- Making
+
+fn _model(d: model_trial.Dice, id: int) -> drawn_model.Model {
+	let m = model_trial.full_model(d)
+	m.id = u64(id)
+	m.vertices = model_trial.chance(d, 96) ? 1000+id : 0
+	m.indices = model_trial.chance(d, 98) ? 1100+id : 0
+	m.base_vertex = u32(model_trial.below(d, 500))
+	m.first_index = u32(model_trial.below(d, 900))
+	m.in_clusters = model_trial.chance(d, 4)
+	m.shapes = model_trial.chance(d, 60) ? 1200+id : 0
+	m.shapes_wide = 256
+	m.clips = model_trial.chance(d, 80) ? 1300+id : 0
+	m.pictures = []
+	for i in 0..3 {
+		let p = model_trial.plain_picture(model_trial.chance(d, 85) ? 1400+10*id+i : 0)
+		p.retired = model_trial.chance(d, 8)
+		p.heights = model_trial.chance(d, 8)
+		p.two_numbers = model_trial.chance(d, 8)
+		push(m.pictures, p)
+	}
+	m.looks = []
+	for _ in 0..5 { push(m.looks, _look(d)) }
+	return m
+}
+
+fn _look(d: model_trial.Dice) -> drawn_model.Look {
+	let l = drawn_model.plain_look()
+	l.alpha = [model_draft.Alpha.Opaque, model_draft.Alpha.Opaque, model_draft.Alpha.Opaque, model_draft.Alpha.Mask, model_draft.Alpha.Mask, model_draft.Alpha.Blend, model_draft.Alpha.Add][model_trial.below(d, 7)]
+	l.team = model_trial.chance(d, 75) ? model_draft.Team.None : [model_draft.Team.Tint, model_draft.Team.Mask, model_draft.Team.BaseAlpha, model_draft.Team.VertexAlpha][model_trial.below(d, 4)]
+	l.clear = model_trial.chance(d, 6)
+	if model_trial.chance(d, 5) { l.graph = _some_graph() }
+	l.vertex_colours = model_trial.chance(d, 70)
+	l.own_shade = model_trial.chance(d, 20)
+	l.picture = model_trial.below(d, 5)-1
+	l.uv_at = vec2(model_trial.share(d), 0.25)
+	l.uv_size = vec2(2.0, model_trial.share(d))
+	l.uv_turn = model_trial.share(d)
+	l.cutoff = model_trial.share(d)
+	l.colour = vec4(1.0, 1.0, 1.0, model_trial.share(d))
+	return l
+}
+
+fn _some_graph() -> drawn_model.Graph {
+	return drawn_model.Graph { kind: drawn_model.GraphKind.Other, quality: 0, moves: false, pictures: 0, linear: 0, paged: false, scatters: false, code: none }
+}
+
+fn _part(d: model_trial.Dice) -> drawn_model.Part {
+	let joints: [int] = []
+	for _ in 0..[0, 3, 20, 80, 85][model_trial.below(d, 5)] { push(joints, model_trial.below(d, 200)) }
+	return drawn_model.Part { first: 0, count: 0, first_vertex: u32(model_trial.below(d, 700)), vertices: u32(3+model_trial.below(d, 90)), material: 0, joints: joints, looks: [],
+		low: vec3(0.0), high: vec3(1.0), shapes: [0, 2, 8, 64, 65][model_trial.below(d, 5)], first_shape: model_trial.below(d, 4000), has_page: false,
+		in_shadow_batch: false, groups: drawn_model.no_groups() }
+}
+
+fn _thing(d: model_trial.Dice, models: [drawn_model.Model]) -> model_queue.Item {
+	let m = models[model_trial.below(d, len(models))]
+	let look = model_trial.below(d, len(m.looks))
+	let it = model_queue.plain_item(m, m.looks[look])
+	it.n.material = look
+	it.part = _part(d)
+	it.n.id = model_trial.chance(d, 92) ? u64(1+model_trial.below(d, 12)) : 0
+	it.n.node = model_trial.chance(d, 95) ? model_trial.below(d, 3) : -1
+	it.n.part_index = model_trial.below(d, 2)
+	it.n.first = u32(30*model_trial.below(d, 3))
+	it.n.count = u32(30*model_trial.below(d, 6))
+	it.n.world = model_trial.place(d, 9.0)
+	it.n.rigid = model_trial.chance(d, 95)
+	it.n.in_view = model_trial.chance(d, 95)
+	let way = model_trial.below(d, 10)
+	if way==5||way==6 { it.n.joints = 12*model_trial.below(d, 170) }
+	if way==7||way==8 {
+		it.n.baked = true
+		it.n.motion = vec4(f32(model_trial.below(d, 9)), f32(model_trial.below(d, 9)), model_trial.share(d), 0.0)
+	}
+	if way==9||model_trial.chance(d, 15) { it.n.shapes = 129*model_trial.below(d, 5) }
+	if model_trial.chance(d, 10) { it.n.tint.w = model_trial.share(d) }
+	if model_trial.chance(d, 10) { it.n.burnt = f32([0.25, 0.5, 1.0, 1.5][model_trial.below(d, 4)]) }
+	if model_trial.chance(d, 10) { it.n.fade = model_trial.share(d) }
+	it.n.fades_out = model_trial.chance(d, 6)
+	it.n.colour_role = model_trial.chance(d, 90) ? 0 : 1+model_trial.below(d, 2)
+	it.n.shadow_role = model_trial.chance(d, 90) ? 0 : 1+model_trial.below(d, 2)
+	it.n.flags = (model_trial.chance(d, 5) ? drawn_model.CLEAR : 0)|(model_trial.chance(d, 15) ? drawn_model.REVEALS : 0)
+	return it
+}
+
+fn _sheet(d: model_trial.Dice) -> cover_pass.Sheet {
+	let box: [f32] = []
+	if model_trial.chance(d, 80) {
+		let at = model_trial.spot(d, 9.0)
+		for x in [at.x, at.y, at.z, at.x+model_trial.share(d), at.y+1.0, at.z+2.0] { push(box, x) }
+	}
+	var place = mat4(1.0)
+	place[3] = vec4(model_trial.around(d, 4.0), 0.0, model_trial.around(d, 4.0), 1.0)
+	if model_trial.chance(d, 10) { place = model_trial.place(d, 5.0) }
+	return cover_pass.Sheet { vertices: model_trial.chance(d, 95) ? 1500 : 0, indices: model_trial.chance(d, 95) ? 1501 : 0, count: u32(100*model_trial.below(d, 5)),
+		place: place, alpha: f32([0.0, 0.5, 0.75, 1.0, 0.98][model_trial.below(d, 5)]), water: model_trial.chance(d, 60), held: model_trial.chance(d, 90),
+		first: u32(50*model_trial.below(d, 6)), part: u32(50*model_trial.below(d, 5)), box: box }
+}
+
+// The numbers of joints and shapes, by one number.
+fn _row(n, seed: int) -> [f32] {
+	let o: [f32] = []
+	for i in 0..n { push(o, f32((i*7+seed)%97)*0.125-3.0) }
+	return o
+}
+
+fn _view_of(d: model_trial.Dice, half: bool) -> mat4 {
+	let c: f32 = half ? -1.001 : -1.002
+	let e: f32 = half ? -0.1 : -0.2
+	return drawn_model.times(mat4(vec4(1.25, 0.0, 0.0, 0.0), vec4(0.0, 1.5, 0.0, 0.0), vec4(0.0, 0.0, c, -1.0), vec4(0.0, 0.0, e, 0.0)), model_trial.place(d, 6.0))
+}
+
+fn _shown(d: model_trial.Dice, sc: Scene, items: [model_queue.Item]) -> cover_pass.Shown {
+	let size = model_trial.chance(d, 85) ? 0 : 1+model_trial.below(d, 2)
+	let sheets: [cover_pass.Sheet] = []
+	if model_trial.chance(d, 50) { for _ in 0..model_trial.below(d, 5) { push(sheets, _sheet(d)) } }
+	let kept: [bool] = []
+	if model_trial.chance(d, 30) { for _ in items { push(kept, model_trial.chance(d, 20)) } }
+	let target = model_trial.spot(d, 4.0)
+	let reach = 1.0+model_trial.share(d)*8.0
+	return cover_pass.Shown { width: [640, 641, 320][size], height: [360, 360, 200][size], depth: model_trial.chance(d, 95) ? 1600 : 0, clip: _view_of(d, sc.half), items: items,
+		joints: _row([0, 1500, 2600][model_trial.below(d, 3)], model_trial.below(d, 90)), shapes: _row([0, 300, 800][model_trial.below(d, 3)], model_trial.below(d, 90)),
+		sheets: sheets, tiles: model_trial.chance(d, 70), from_zero: sc.half, white: 1601, main: model_trial.chance(d, 80),
+		reveal: model_trial.chance(d, 50) ? vec4(target.x+0.5, target.y, target.z-1.0, 2.0) : vec4(0.0), flat: model_trial.chance(d, 25),
+		eye: vec3(target.x, target.y, target.z+reach), target: target, kept: kept, own: [] }
+}
+
+// Things as they are in the next picture: most stay, some move, few go or come.
+fn _next(d: model_trial.Dice, sc: Scene, items: [model_queue.Item], n: int) -> [model_queue.Item] {
+	let o: [model_queue.Item] = []
+	for it in items {
+		let a = model_queue.twin(it)
+		if model_trial.chance(d, 50) { a.n.world = model_trial.place(d, 9.0) }
+		if a.n.baked { a.n.motion.z = model_trial.share(d) }
+		if model_trial.chance(d, 93) { push(o, a) }
+	}
+	while len(o)<n { push(o, _thing(d, sc.models)) }
+	return o
+}
+
+fn some_scene(seed: int) -> Scene {
+	let d = model_trial.dice(seed+4000000)
+	let sc = Scene { flips: model_trial.chance(d, 50), half: model_trial.chance(d, 50), wide: model_trial.chance(d, 95), fails: model_trial.chance(d, 20) ? 100 : 0, models: [], steps: [] }
+	for i in 0..1+model_trial.below(d, 4) { push(sc.models, _model(d, i+1)) }
+	let n = [0, 2, 8, 30, 60][model_trial.below(d, 5)]
+	var items = _next(d, sc, [], n)
+	var epoch = 0
+	var clip = mat4(1.0)
+	var fence = 1
+	for _ in 0..3+model_trial.below(d, 6) {
+		items = _next(d, sc, items, n)
+		let s = _shown(d, sc, items)
+		if model_trial.chance(d, 8) { epoch += 1 }
+		if model_trial.chance(d, 80) { fence += 1 }
+		let act = model_trial.chance(d, 75) ? Act.Draw : [Act.Forget, Act.ForgetAll, Act.Retire, Act.RetireOthers, Act.Collect, Act.CollectAll, Act.Drop][model_trial.below(d, 7)]
+		let view = model_trial.chance(d, 80) ? 5 : 3+model_trial.below(d, 4)
+		push(sc.steps, Step { act: act, view: u64(view), before: trail_pass.Before { view: u64(view), wanted: model_trial.chance(d, 95), known: model_trial.chance(d, 92), clip: clip, epoch: u64(epoch) },
+			shown: s, own: model_trial.chance(d, 20) ? 1+model_trial.below(d, 2) : 0, reach: s.eye.z-s.target.z, fence: model_trial.chance(d, 90) ? fence : 0, done: max(fence-model_trial.below(d, 4), 0) })
+		clip = s.clip
+	}
+	return sc
+}
+
+// ---- As numbers
+
+fn _place(o: [f64], m: mat4) { for x in cover_pass.floats(m) { push(o, f64(x)) } }
+fn _add(o: [f64], row: [f64]) { for x in row { push(o, x) } }
+fn _four(o: [f64], v: vec4) { _add(o, [f64(v.x), f64(v.y), f64(v.z), f64(v.w)]) }
+
+fn _alpha(a: model_draft.Alpha) -> f64 {
+	return match a {
+		model_draft.Alpha.Opaque => 0.0
+		model_draft.Alpha.Mask => 1.0
+		model_draft.Alpha.Blend => 2.0
+		model_draft.Alpha.Add => 3.0
+		model_draft.Alpha.AddPlain => 4.0
+	}
+}
+
+fn _team(t: model_draft.Team) -> f64 {
+	return match t {
+		model_draft.Team.None => 0.0
+		model_draft.Team.Tint => 1.0
+		model_draft.Team.Mask => 2.0
+		model_draft.Team.BaseAlpha => 3.0
+		model_draft.Team.VertexAlpha => 4.0
+	}
+}
+
+fn _look_cells(o: [f64], l: drawn_model.Look) {
+	_add(o, [_alpha(l.alpha), _team(l.team), _yes(l.clear), _yes(l.graph!=none), _yes(l.vertex_colours), _yes(l.own_shade), f64(l.picture), f64(l.uv_turn), f64(l.cutoff), f64(l.colour.w)])
+	_four(o, vec4(l.uv_at.x, l.uv_at.y, l.uv_size.x, l.uv_size.y))
+}
+
+fn _item_cells(o: [f64], sc: Scene, it: model_queue.Item) {
+	let n = it.n
+	let p = it.part
+	_add(o, [f64(it.model.id), f64(n.material), f64(p.first_vertex), f64(p.vertices), f64(p.shapes), f64(p.first_shape), f64(len(p.joints))])
+	for j in p.joints { push(o, f64(j)) }
+	_add(o, [f64(n.id), f64(n.node), f64(n.part_index), f64(n.first), f64(n.count), _yes(n.rigid), _yes(n.in_view), f64(n.joints), _yes(n.baked), f64(n.shapes), f64(n.burnt), f64(n.fade),
+		_yes(n.fades_out), f64(n.colour_role), f64(n.shadow_role), f64(n.flags)])
+	_place(o, n.world)
+	_four(o, n.motion)
+	push(o, f64(n.tint.w))
+}
+
+fn _step_cells(o: [f64], sc: Scene, x: Step) {
+	let act = match x.act {
+		Act.Draw => 0
+		Act.Forget => 1
+		Act.ForgetAll => 2
+		Act.Retire => 3
+		Act.RetireOthers => 4
+		Act.Collect => 5
+		Act.CollectAll => 6
+		Act.Drop => 7
+	}
+	let s = x.shown
+	_add(o, [f64(act), f64(x.view), f64(x.fence), f64(x.done)])
+	if act!=0 { return }
+	_add(o, [_yes(x.before.wanted), _yes(x.before.known), f64(x.before.epoch), f64(x.own), f64(x.reach), f64(s.width), f64(s.height), f64(s.depth), _yes(s.tiles), f64(s.white), _yes(s.main), _yes(s.flat)])
+	_place(o, x.before.clip)
+	_place(o, s.clip)
+	_four(o, s.reveal)
+	_four(o, vec4(s.target.x, s.target.y, s.target.z, 0.0))
+	for row in [s.joints, s.shapes] {
+		push(o, f64(len(row)))
+		for v in row { push(o, f64(v)) }
+	}
+	push(o, f64(len(s.items)))
+	for i in 0..len(s.items) {
+		_item_cells(o, sc, s.items[i])
+		push(o, i<len(s.kept) ? _yes(s.kept[i]) : 0.0)
+	}
+	push(o, f64(len(s.sheets)))
+	for w in s.sheets {
+		_add(o, [f64(w.vertices), f64(w.indices), f64(w.count), f64(w.alpha), _yes(w.water), _yes(w.held), f64(w.first), f64(w.part), f64(len(w.box))])
+		for v in w.box { push(o, f64(v)) }
+		_place(o, w.place)
+	}
+}
+
+fn cells(sc: Scene) -> [f64] {
+	let o: [f64] = [_yes(sc.flips), _yes(sc.half), _yes(sc.wide), f64(sc.fails), f64(len(sc.models))]
+	for m in sc.models {
+		_add(o, [f64(m.vertices), f64(m.indices), f64(m.base_vertex), f64(m.first_index), _yes(m.in_clusters), f64(m.shapes), f64(m.shapes_wide), f64(m.clips)])
+		for p in m.pictures { _add(o, [f64(p.card), _yes(p.retired), _yes(p.heights), _yes(p.two_numbers)]) }
+		for l in m.looks { _look_cells(o, l) }
+	}
+	push(o, f64(len(sc.steps)))
+	for x in sc.steps { _step_cells(o, sc, x) }
+	return o
+}
+
+// ---- What came of it
+
+fn _told(o: [long], t: trail_pass.Trails, f: trail_pass.Found) {
+	let k = t.counts
+	let c = k.covers
+	for x in [int(k.view), k.things, k.calls, k.cut, k.posed, k.clips, k.refused+c.refused, k.done ? 1 : 0, k.seed ? 1 : 0, c.things, c.bent, c.sheets, c.cut, c.dissolved, c.revealed, c.fading, c.own,
+		c.own_lost, c.done ? 1 : 0, f.trails, f.covers] { push(o, long(x)) }
+}
+
+fn _own(g: gpu.Gpu, depth, width, height, which: int) { gpu.begin_scope(g, long(depth)*10000+width*10+height+which) }
+
+// `fence`: tells the card its two numbers.
+fn run(sc: Scene, g: gpu.Gpu, texts, covers: [model_texts.Source], fence: fn(long, long)) -> [long] {
+	let t = trail_pass.new_trails(texts, covers)
+	let o: [long] = []
+	for x in sc.steps {
+		fence(x.fence, x.done)
+		match x.act {
+			Act.Draw => {
+				let s = x.shown
+				for i in 0..x.own { push(s.own, (a, b, c, d) => _own(a, b, c, d, i)) }
+				_told(o, t, trail_pass.run(t, g, s, x.before))
+			}
+			Act.Forget => trail_pass.forget(t, x.view)
+			Act.ForgetAll => trail_pass.forget_all(t)
+			Act.Retire => trail_pass.retire_view(t, g, x.view, 0)
+			Act.RetireOthers => push(o, long(trail_pass.retire_others(t, g, [x.view])))
+			Act.Collect => push(o, long(trail_pass.collect(t, g, u64(x.done))))
+			Act.CollectAll => push(o, long(trail_pass.collect_all(t, g)))
+			Act.Drop => trail_pass.drop_view(t, g, x.view)
+		}
+		let w = trail_pass.waiting(t, g)
+		for v in [long(w.views), long(w.fenced), long(w.unknown), w.bytes] { push(o, v) }
+	}
+	return o
+}

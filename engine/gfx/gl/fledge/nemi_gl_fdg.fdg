@@ -12,13 +12,9 @@ use opengl/state as opengl_state
 	usable: fn(int) -> bool,
 	now: fn() -> f64,
 	enable: fn(str) -> bool,
-	build: fn(str, str, long) -> long,
-	job: fn(int, long) -> long,
-	binary: fn(long, long, ptr) -> bool,
-	keep: fn(long, int, ptr, long) -> bool,
 	row: ptr,
 	prelude, color_prelude, linear_prelude: str
 ) -> fn(opengl.GlOp, long, long, ptr) -> long {
-	let host = opengl_state.Host { say, log, fault, text, room, alive, usable, now, enable, build, job, binary, keep }
+	let host = opengl_state.Host { say, log, fault, text, room, alive, usable, now, enable }
 	return opengl.open(host, row, prelude, color_prelude, linear_prelude)
 }

@@ -62,6 +62,12 @@ one. The recorded sums are those of the C++ before. Its third group of scenes ha
 | `model_costs` | which of these ways are wanted, and what they cost for each shared buffer | the policies of `Renderer3DCpuBatches.*` |
 | `look_match` | whether two materials are the same to the card, and a number for each | `equivalentGpuMaterial` and its kin in `GpuMaterialState.cpp` |
 | `batch_trial` | random scenes, passes and calls for these four | |
+| `card_draws` | lets the card choose what is seen and which level: records of all parts, lists of commands, pages of shared buffers, the second pass of hidden things | most of `Renderer3DModelGpu.cpp`, `Renderer3DGpuDraws.h` |
+| `card_clusters` | clusters of STRATA that the card has chosen in place of a thing: only for the picture and the thing they were chosen for; choices for lamps and mirrors; one thing with commands that Metal wrote | the STRATA parts of `Renderer3DModelGpu.cpp`, `Renderer3DStrataProbe.h`, `StrataMetalIcbRoster.h` |
+| `cluster_trial` | random things with such clusters | |
+| `card_materials` | which materials a list of the card can hold, and their numbers | `GpuMaterialResourceTable.h` |
+| `card_runs` | commands of a list put together into runs, commands that Metal writes for itself | `GpuLodRuns.h`, `GpuIcbPolicy.h`, the end of `Renderer3DModelGpu.cpp` |
+| `card_trial` | random scenes, changes and passes for these three | |
 | `model_trial` | random models, draws and pictures for the tests of these modules | |
 
 What a tool wants to know about the queue (the entity behind a part, the time it took, models that a test follows by name) comes with the frame that owns it.
@@ -103,6 +109,28 @@ refuses programs and draws, and is lost sometimes. The same are: the calls, what
 the answers, all counts. 100000 pairs of materials that differ in one field are the same or not as in C++, and so are their numbers.
 The kept bytes of rows are counted another way and were left out. The adaptive costs of `model_costs` have only tests of their own yet.
 
+### Draws that the card decides: what differs from the C++
+
+- One kernel makes the runs; the C++ had one for each place that asks.
+- What belongs together is found by numbers (`shape_number`, `Model.page`), not by addresses, so the order of lists is the same in each run of a game.
+- Rows of a page that nobody wrote are zero; the C++ left what stood there before.
+- The least number of commands for a list may be told from outside only as a whole number.
+- A choice (`drawn_model.Chosen`) says itself what it is for, and names its chooser by a number of the scene (`card_clusters.Views.choosers`).
+- Choices for lamps and mirrors come back as a list (`choose_aside`), they are not written into the things.
+- What else goes on in a frame that is checked is one answer of whoever owns it (`Checks.quiet`); the C++ asked eleven parts of the renderer.
+- Asking twice with the same maker of commands is not refused at once: the second thing gets no commands and is drawn as usual.
+
+### How the draws that the card decides were compared
+
+152000 random scenes (106000 with Clang, 46000 with GCC) of `card_trial`, each with a few frames, changes between them and a second pass. Both sides ran on the device of `tests/fledge/recorder.h`,
+which writes down every call and what is bound, refuses some and is lost sometimes. The same are: the calls, the records, the lists and their pages, the runs,
+what is drawn for each, whether a list is kept or made anew. How often lists were found again by their hash was not compared.
+
+Clusters: 122000 random cases of `cluster_trial` (82000 with Clang, 40000 with GCC), 0 differ: whether each thing may be drawn so (main picture, sun, lamp, mirror,
+with one or two things wrong in most), the choices for lamps and mirrors with every call, which thing a check is for and whether it still fits.
+Not compared: a yes for clusters with one mask for many instances, and writing and drawing the commands of Metal, which `card_clusters_test.fdg` does
+with `strata_chooser` and `strata_icb` from their beginning.
+
 ## Ready, waits for its callers
 
 - `engine/render/Renderer3DModelQueue.cpp`: `model_queue.fdg`
@@ -119,6 +147,14 @@ The kept bytes of rows are counted another way and were left out. The adaptive c
 - `engine/render/Renderer3DPipelines.cpp`: `model_programs.fdg`
 - `engine/render/Renderer3DPipelines.h`: `model_programs.fdg`
 - `engine/render/Renderer3DModelBatches.cpp`: `model_batches.fdg`
+- `engine/render/Renderer3DModelGpu.cpp`: `card_draws.fdg`
+- `engine/render/Renderer3DGpuDraws.h`: `card_draws.fdg`
+- `engine/render/Renderer3DStrataProbe.h`: `card_clusters.fdg`
+- `engine/render/Renderer3DModelStrata.h`: `card_clusters.fdg`
+- `engine/render/StrataMetalIcbRoster.h`: `card_clusters.fdg`
+- `engine/render/GpuLodRuns.h`: `card_runs.fdg`
+- `engine/render/GpuIcbPolicy.h`: `card_runs.fdg`
+- `engine/render/GpuMaterialResourceTable.h`: `card_materials.fdg`
 - `engine/render/ModelProgram.h`: `model_texts.fdg`
 - `engine/render/ModelGraphText.h`: `model_texts.fdg`
 - `engine/render/ShaderText.h`: `model_texts.fdg`

@@ -1,0 +1,76 @@
+// Who draws a scene besides its world, its ground and its geometry, and how the shadows of each get into the list for rays: a plan that is checked
+// before anything is drawn (engine/render/LumaMixedSceneOwners.h).
+// GPU-TWIN: exempt, a short list. SIMD: exempt
+use cast_roster
+
+const MOST = 62
+
+// Draws: `submit` is heard. Own: it gives its triangles with `add` after `submit`. Nothing: it throws none. Checked: it draws itself, for the list too.
+enum Way { Draws, Own, Nothing, Checked }
+
+struct Owner {
+	id: long
+	way: Way
+	submit: Submit?
+	is_now: IsNow?
+	add: Add?
+	submit_checked: Checked?
+	surface: Surface? // it draws ground that was cut, together with what is inside
+}
+
+struct Submit { to: fn(cast_roster.Painter, ivec3) } // around this origin
+struct IsNow { ask: fn() -> bool }
+struct Add { to: fn(cast_roster.Roster) -> bool }
+struct Checked { submit: fn(cast_roster.Painter, ivec3, cast_roster.Roster) -> bool }
+struct Surface { is_now: fn(long, long) -> bool } // the change of the surface, of the soil
+
+// A plan with a mistake draws nothing. `geometry`: 0 if there is none.
+fn is_good(world, ground, geometry: long, all: [Owner]) -> bool {
+	if world==0||ground==0||world==ground||geometry!=0&&(geometry==world||geometry==ground)||len(all)>(geometry!=0 ? MOST-1 : MOST) { return false }
+	for i in 0..len(all) {
+		let o = all[i]
+		if o.id==0||o.id==world||o.id==ground||o.id==geometry||o.submit==none||o.is_now==none { return false }
+		if (o.add!=none)!=(o.way==Way.Own)||(o.submit_checked!=none)!=(o.way==Way.Checked)||o.surface!=none&&o.way!=Way.Checked { return false }
+		for j in 0..i { if all[j].id==o.id { return false } }
+	}
+	return true
+}
+
+fn _is_now(o: Owner) -> bool {
+	if let x = o.is_now {
+		let ask = x.ask
+		return ask()
+	}
+	return false
+}
+
+// If there is a cut surface, precisely one owner answers for it. `change` 0: there is none.
+fn is_surface_now(all: [Owner], change, soil: long) -> bool {
+	var count = 0
+	for o in all {
+		if let s = o.surface {
+			count++
+			if change==0||o.way!=Way.Checked||count!=1||!_is_now(o) { return false }
+			let ask = s.is_now
+			if !ask(change, soil) { return false }
+		}
+	}
+	return count==(change!=0 ? 1 : 0)
+}
+
+// `rest`: the same about everything that is not in the plan.
+fn are_now(plan: [Owner], rest: fn() -> bool) -> bool = rest()&&all(plan, o => _is_now(o))
+
+fn _nobody() {
+	return
+}
+
+test "a plan" {
+	let own = Owner { id: 5, way: Way.Own, submit: Submit { to: (p, at) => _nobody() }, is_now: IsNow { ask: () => true }, add: Add { to: r => true }, submit_checked: none, surface: none }
+	let cut = Owner { id: 6, way: Way.Checked, submit: own.submit, is_now: own.is_now, add: none, submit_checked: Checked { submit: (p, at, r) => true }, surface: Surface { is_now: (a, b) => a==b } }
+	assert is_good(1, 2, 3, [own, cut])&&!is_good(1, 2, 5, [own, cut])&&!is_good(1, 2, 0, [own, own])&&!is_good(1, 1, 0, [])
+	assert is_surface_now([own, cut], 4, 4)&&!is_surface_now([own, cut], 4, 5)&&!is_surface_now([own, cut], 0, 0)&&!is_surface_now([own], 4, 4)&&is_surface_now([own], 0, 0)
+	assert are_now([own, cut], () => true)&&!are_now([own], () => false)
+	own.way = Way.Draws
+	assert !is_good(1, 2, 0, [own])
+}

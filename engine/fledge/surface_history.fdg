@@ -1,0 +1,138 @@
+// Whether the still surfaces of this frame are those of the last one, so that the picture of then can be used again (engine/render/StaticSurfaceHistory.h).
+// Everything that shows is compared, not a sum of it.
+// GPU-TWIN: exempt, four sources a frame. SIMD: exempt, the same
+
+const MOST = 4 // sources of a frame
+const MOST_WORDS = 262144 // of all of them
+
+// A source is named by three numbers for what it is made of. A number is never used again, 0 stands for what is gone; so nothing here keeps memory of the
+// graphics card.
+struct SurfaceKey {
+	made: [long]
+	words: [u32] // all that decides what it shows
+}
+
+struct SurfaceFrame {
+	keys: [SurfaceKey]
+	drawn: [bool]
+	words: int
+	failed: bool
+	lives: fn(long) -> bool // whether what has this number is still there
+}
+
+struct SurfaceHistory {
+	last: [SurfaceKey]
+	poisoned: bool // the last frame could not be compared
+}
+
+fn _is(k: SurfaceKey, lives: fn(long) -> bool) -> bool = len(k.words)>0&&len(k.words)<=MOST_WORDS&&len(k.made)==3&&all(k.made, m => m!=0&&lives(m))
+
+fn _same(a, b: SurfaceKey) -> bool {
+	if len(a.words)!=len(b.words) { return false }
+	for i in 0..3 { if a.made[i]!=b.made[i] { return false } }
+	for i in 0..len(a.words) { if a.words[i]!=b.words[i] { return false } }
+	return true
+}
+
+fn _sound(list: [SurfaceKey], lives: fn(long) -> bool) -> bool {
+	if len(list)>MOST { return false }
+	var words = 0
+	for i in 0..len(list) {
+		if !_is(list[i], lives)||len(list[i].words)>MOST_WORDS-words { return false }
+		words += len(list[i].words)
+		for j in 0..i { if _same(list[i], list[j]) { return false } }
+	}
+	return true
+}
+
+fn frame(lives: fn(long) -> bool) -> SurfaceFrame = SurfaceFrame { keys: [], drawn: [], words: 0, failed: false, lives }
+
+// Its place for `encoded`, or -1 if it cannot be taken.
+fn add(f: SurfaceFrame, k: SurfaceKey) -> int {
+	if !_is(k, f.lives)||len(f.keys)>=MOST||len(k.words)>MOST_WORDS-f.words||any(f.keys, old => _same(old, k)) { return -1 }
+	push(f.keys, k)
+	push(f.drawn, false)
+	f.words += len(k.words)
+	return len(f.keys)-1
+}
+
+// Its draw is on its way to the card, or could not be made. Once for each.
+fn encoded(f: SurfaceFrame, i: int, good: bool) {
+	if i<0||i>=len(f.keys)||f.drawn[i]||!good {
+		f.failed = true
+		return
+	}
+	f.drawn[i] = true
+}
+
+fn complete(f: SurfaceFrame) -> bool = !f.failed&&all(f.drawn, d => d)&&_sound(f.keys, f.lives)
+
+fn clear(f: SurfaceFrame) {
+	f.keys = []
+	f.drawn = []
+	f.words = 0
+	f.failed = false
+}
+
+fn history() -> SurfaceHistory = SurfaceHistory { last: [], poisoned: false }
+
+// Whether the pictures of before are of no use. A frame without surfaces after one with some is a change too.
+fn accept(h: SurfaceHistory, f: SurfaceFrame) -> bool {
+	if !complete(f) {
+		h.last = []
+		h.poisoned = true
+		return true
+	}
+	var changed = h.poisoned||len(h.last)!=len(f.keys)
+	for i in 0..len(f.keys) { if !changed&&!_same(h.last[i], f.keys[i]) { changed = true } }
+	if changed { h.last = copy(f.keys) }
+	h.poisoned = false
+	return changed
+}
+
+fn forget(h: SurfaceHistory) {
+	h.last = []
+	h.poisoned = false
+}
+
+test "the same surfaces keep the history" {
+	let gone: {long: bool} = {}
+	let lives: fn(long) -> bool = m => !has(gone, m)
+	let f = frame(lives)
+	let h = history()
+	let k = SurfaceKey { made: [1, 2, 3], words: [1, 2, 3] }
+	let once: fn(SurfaceKey) -> bool = key => _once(h, f, key)
+	assert once(k)
+	assert !once(SurfaceKey { made: [1, 2, 3], words: [1, 2, 3] })
+	assert once(SurfaceKey { made: [1, 2, 3], words: [1, 2, 4] })
+	assert once(SurfaceKey { made: [4, 2, 3], words: [1, 2, 4] })
+	clear(f)
+	assert accept(h, f)&&!accept(h, f) // nothing is a change, and stays
+	assert once(k)
+	assert add(f, k)==-1 // twice
+	encoded(f, 0, true) // drawn twice
+	assert accept(h, f)
+	assert once(k)&&!once(k)
+	gone[2] = true
+	assert !complete(f)&&accept(h, f)
+	assert add(frame(lives), k)==-1
+	let long_one: [u32] = array(MOST_WORDS+1, 0)
+	assert add(frame(m => true), SurfaceKey { made: [1, 2, 3], words: long_one })==-1
+}
+
+fn _once(h: SurfaceHistory, f: SurfaceFrame, k: SurfaceKey) -> bool {
+	clear(f)
+	encoded(f, add(f, k), true)
+	return accept(h, f)
+}
+
+test "a surface that was not drawn ends the history" {
+	let f = frame(m => true)
+	let h = history()
+	assert add(f, SurfaceKey { made: [1, 2, 3], words: [1] })==0
+	assert accept(h, f)
+	encoded(f, 0, true)
+	assert accept(h, f)&&!accept(h, f)
+	encoded(f, 7, true)
+	assert accept(h, f)
+}

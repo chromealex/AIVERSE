@@ -1,0 +1,118 @@
+// The first thing that a ray or a moving box meets (engine/mechanics/EcsHitscanSystems.h, EcsSweepQuerySystems.h, EcsHitscanResolutionSystems.h), and
+// shots that hit at once as a system on a world of Fledge. Who may be hit, and where they stood when the shot was fired, is up to the game.
+//
+// GPU-TWIN: exempt. A few rays a tick, and the rules of the game say who may be hit.
+use ecs
+use ecs_world
+use real
+use space
+use world_solids
+
+struct Met[T] {
+	at: int // in the list, -1: nothing
+	part: T
+	normal: space.Three[T]
+}
+
+// A ray against a list: the nearest that `may` be hit before `most` of the way; of two that are as near the first.
+fn nearest[T: real.Real, C](list: [C], from, way: space.Three[T], most: T, may: fn(C) -> bool, box: fn(C) -> world_solids.Sides[T]) -> Met[T] {
+	let zero = real.whole(most, 0)
+	var best = Met { at: -1, part: most, normal: space.Three { x: zero, y: zero, z: zero } }
+	for i in 0..len(list) {
+		if !may(list[i]) { continue }
+		if let hit = world_solids.against_box(from, way, box(list[i]), 0) {
+			if hit.part<best.part { best = Met { at: i, part: hit.part, normal: hit.normal } }
+		}
+	}
+	return best
+}
+
+// A box of half the size `half` that moves. It counts also what it meets at the very end; `sooner` says which of two goes first that are as near.
+fn swept[T: real.Real, C](list: [C], from, way, half: space.Three[T], box: fn(C) -> world_solids.Sides[T], sooner: fn(C, C) -> bool) -> Met[T] {
+	let zero = real.whole(from.x, 0)
+	var best = Met { at: -1, part: real.whole(from.x, 1), normal: space.Three { x: zero, y: zero, z: zero } }
+	for i in 0..len(list) {
+		let b = box(list[i])
+		if let hit = world_solids.against_box(from, way, world_solids.Sides { low: space.gap(b.low, half), high: space.plus(b.high, half) }, 0) {
+			if best.at<0||hit.part<best.part||hit.part==best.part&&sooner(list[i], list[best.at]) { best = Met { at: i, part: hit.part, normal: hit.normal } }
+		}
+	}
+	return best
+}
+
+// Numbers of the simulation as their bits.
+value struct Ray {
+	x, y, z, way_x, way_y, way_z: long
+	most: long // of the way, where a wall ends it
+	shot: u32
+	asked: bool
+}
+
+struct RayHit[T] {
+	who, target: ecs.Entity
+	shot: long
+	at: space.Three[T]
+	part: T
+}
+
+// Who may be hit and where they are.
+struct Targets[T, C] {
+	list: fn(ecs.Entity, Ray) -> [C] // for the shot of this one
+	may: fn(ecs.Entity, C) -> bool
+	box: fn(C) -> world_solids.Sides[T]
+	who: fn(C) -> ecs.Entity
+}
+
+struct Shot[T] {
+	met: Met[T]
+	hit: RayHit[T] // of `met.at` that is not -1
+}
+
+fn _start[T: real.Real](zero: T, r: Ray) -> space.Three[T] = space.Three { x: real.held(zero, r.x), y: real.held(zero, r.y), z: real.held(zero, r.z) }
+fn _way[T: real.Real](zero: T, r: Ray) -> space.Three[T] = space.Three { x: real.held(zero, r.way_x), y: real.held(zero, r.way_y), z: real.held(zero, r.way_z) }
+
+fn sound_ray[T: real.Real](zero: T, r: Ray) -> bool {
+	let most = real.held(zero, r.most)
+	let way = _way(zero, r)
+	return !real.at_most(most, zero)&&!(real.whole(zero, 1)<most)&&!real.at_most(space.dot(way, way), zero)
+}
+
+// One shot now, for who may not wait for the system; `list` is what `t.list` gave.
+fn shoot[T: real.Real, C](zero: T, who: ecs.Entity, r: Ray, list: [C], t: Targets[T, C]) -> Shot[T] {
+	let from = _start(zero, r)
+	let way = _way(zero, r)
+	let most = real.held(zero, r.most)
+	let met = r.asked&&sound_ray(zero, r) ? nearest(list, from, way, most, c => t.may(who, c), t.box) : Met { at: -1, part: most, normal: way }
+	let target = met.at<0 ? ecs.nobody() : t.who(list[met.at])
+	return Shot { met, hit: RayHit { who, target, shot: long(r.shot), at: space.plus(from, space.scaled(way, met.part)), part: met.part } }
+}
+
+// All rays that are asked for, each once; `told` hears of the hits when all have flown.
+fn resolve[T: real.Real, C](w: ecs_world.World, rays: ecs_world.Pool[Ray], zero: T, t: Targets[T, C], told: fn(RayHit[T])) {
+	let hits: [RayHit[T]] = []
+	for i in 0..len(rays.owner) {
+		let r = rays.data[i]
+		if !r.asked { continue }
+		ecs_world.changes(rays, i)
+		rays.data[i].asked = false
+		if !sound_ray(zero, r) { continue }
+		let who = rays.owner[i]
+		let s = shoot(zero, who, r, t.list(who, r), t)
+		if s.met.at>=0&&ecs_world.alive(w.entities, s.hit.target) { push(hits, s.hit) }
+	}
+	for h in hits { told(h) }
+}
+
+fn _f(v: long) -> real.Fix = real.Fix { raw: v*65536 }
+fn _slab(x: long) -> world_solids.Sides[real.Fix] = world_solids.Sides { low: space.Three { x: _f(x), y: _f(-1), z: _f(-1) }, high: space.Three { x: _f(x+1), y: _f(1), z: _f(1) } }
+
+test "the nearest wins, and of equal ones the first or the sooner" {
+	let from = space.Three { x: _f(0), y: _f(0), z: _f(0) }
+	let way = space.Three { x: _f(8), y: _f(0), z: _f(0) }
+	let list: [long] = [6, 4, 4, 2]
+	assert nearest(list, from, way, _f(1), c => c>2, c => _slab(c)).at==1
+	assert nearest(list, from, way, real.Fix { raw: 16384 }, c => true, c => _slab(c)).at==-1
+	assert swept(list, from, way, from, c => _slab(c), (a, b) => true).at==3
+	assert swept([long(4), long(4)], from, way, from, c => _slab(c), (a, b) => true).at==1
+	assert swept([long(8)], from, way, from, c => _slab(c), (a, b) => true).at==0
+}

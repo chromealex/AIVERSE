@@ -1,4 +1,5 @@
 // Recipes of what a person wears and a body whose build is worked into it (wardrobe.fdg): the same as the C++ that did it before.
+#include "by_order.h"
 #include "engine/character/vivid/HumanWardrobe.h"
 #include <chrono>
 #include <cstdio>
@@ -165,5 +166,5 @@ int main(int argc, char**) {
             bakeHumanBody(copy, l);
         });
     }
-    return hash == 0x6050fdfb64622cb1ull || argc > 1 ? 0 : 1;
+    return hash == BY_ORDER(0x6050fdfb64622cb1ull, 0x411c3162d64ddef5ull) || argc > 1 ? 0 : 1;
 }

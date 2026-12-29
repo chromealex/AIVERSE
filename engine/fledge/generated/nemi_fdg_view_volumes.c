@@ -149,7 +149,7 @@ static inline int32_t f_create_buffer(S_gpu_Gpu * v0, int32_t v1, int64_t v2, in
 char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 void * t_2 = v0->f0;
-tn_arr * t_3 = tn_del_arr_new(0, 3, 8, 5140, 92073361553);
+tn_arr * t_3 = tn_del_arr_new(0, 3, 8, 5153, 92073361553);
 ((int64_t *)t_3->p)[0] = ((int64_t)((int64_t)v1));
 ((int64_t *)t_3->p)[1] = ((int64_t)((int64_t)v3));
 ((int64_t *)t_3->p)[2] = v2;
@@ -176,7 +176,7 @@ char *mark = tn_mark();
 int64_t dr_1 = tn_del_in();
 void * t_2 = v0->f0;
 int64_t t_3 = f_address_gpu(v1);
-tn_arr * t_4 = tn_del_arr_new(0, 1, 8, 5140, 92073361656);
+tn_arr * t_4 = tn_del_arr_new(0, 1, 8, 5153, 92073361656);
 ((int64_t *)t_4->p)[0] = ((int64_t)((int64_t)v2));
 void * t_5 = f_nothing_gpu();
 int64_t t_6 = f_make_gpu(t_2, 9, t_3, t_4, t_5, INT64_C(0), v3);
@@ -234,26 +234,26 @@ return ((float)(((0.5) + ((0.32) * (f_sin(v2)))) + ((0.18) * (f_sin(((1.71) * v2
 static void f_flicker_gas_box(tn_arr * v0, int32_t v1) {
 float v2;
 int64_t t_1 = (int64_t)11;
-if (__builtin_expect((uint64_t)t_1 >= (uint64_t)v0->len, 0)) tn_panic(1, 15636365490, t_1, v0->len);
+if (__builtin_expect((uint64_t)t_1 >= (uint64_t)v0->len, 0)) tn_panic(1, 15619588274, t_1, v0->len);
 float t_2 = ((float *)v0->p)[t_1];
 if ((t_2 == (0.0f))) {
 return;
 }
 int64_t t_3 = (int64_t)11;
-if (__builtin_expect((uint64_t)t_3 >= (uint64_t)v0->len, 0)) tn_panic(1, 15636365491, t_3, v0->len);
+if (__builtin_expect((uint64_t)t_3 >= (uint64_t)v0->len, 0)) tn_panic(1, 15619588275, t_3, v0->len);
 float t_4 = ((float *)v0->p)[t_3];
 float t_5 = f__pulse(t_4, v1);
 v2 = t_5;
 int64_t t_6 = (int64_t)3;
-if (__builtin_expect((uint64_t)t_6 >= (uint64_t)v0->len, 0)) tn_panic(1, 15636365492, t_6, v0->len);
+if (__builtin_expect((uint64_t)t_6 >= (uint64_t)v0->len, 0)) tn_panic(1, 15619588276, t_6, v0->len);
 float t_7 = ((float *)v0->p)[t_6];
 ((float *)v0->p)[t_6] = (t_7 * ((0.65f) + ((0.55f) * v2)));
 int64_t t_8 = ((int64_t)4 + (int64_t)1);
-if (__builtin_expect((uint64_t)t_8 >= (uint64_t)v0->len, 0)) tn_panic(1, 15636365493, t_8, v0->len);
+if (__builtin_expect((uint64_t)t_8 >= (uint64_t)v0->len, 0)) tn_panic(1, 15619588277, t_8, v0->len);
 float t_9 = ((float *)v0->p)[t_8];
 ((float *)v0->p)[t_8] = (t_9 * ((0.25f) + ((1.25f) * v2)));
 int64_t t_10 = ((int64_t)4 + (int64_t)2);
-if (__builtin_expect((uint64_t)t_10 >= (uint64_t)v0->len, 0)) tn_panic(1, 15636365494, t_10, v0->len);
+if (__builtin_expect((uint64_t)t_10 >= (uint64_t)v0->len, 0)) tn_panic(1, 15619588278, t_10, v0->len);
 float t_11 = ((float *)v0->p)[t_10];
 ((float *)v0->p)[t_10] = (t_11 * ((0.25f) + ((1.25f) * v2)));
 }

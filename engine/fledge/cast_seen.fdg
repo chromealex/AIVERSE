@@ -1,0 +1,178 @@
+// A picture of what a scene shows to rays, kept on the processor: the triangles of the draws that a renderer sent, with holes, grains and relief to look
+// up (engine/render/LumaCpuAlphaDrawCapture.h). For tests and for looking at what goes wrong, not for drawing. The list holds for one submission;
+// the picture made of it stays. A draw that cannot be shown exactly ends the list. SIMD: exempt, a few choices for each draw. GPU-TWIN: cast_roster.fdg.
+use cast_draw
+use cast_holes as holes
+use cast_roster as roster
+use drawn_model
+use gi_holes
+use gi_tree
+use gpu
+use model_queue
+
+struct Seen {
+	g: gpu.Gpu
+	frame, fence: long
+	layers: long
+	levels: bool
+	limit: int
+	failed, sealed, listens, blew: bool
+	painter: roster.Painter?
+	work: holes.Work
+	started: long // work when nothing was looked at
+	sides: holes.Sides
+	rigs: [holes.Rig]
+	models: [_Model]
+	out: holes.Thrown
+}
+
+struct _Model {
+	m: drawn_model.Model
+	shape_change, look_change: u64
+	vertices, indices: int
+}
+
+fn open(g: gpu.Gpu, levels: bool, layers: long, limit: int, most_work: long) -> Seen {
+	let work = holes.Work { left: min(most_work, holes.MOST_WORK) }
+	return Seen {
+		g, frame: gpu.frame(g), fence: gpu.fence(g), layers, levels, limit, failed: limit<0||limit>gi_tree.MOST, sealed: false, listens: false, blew: false, painter: none
+		work, started: work.left, sides: holes.new_sides(), rigs: [], models: [], out: holes.nothing()
+	}
+}
+
+fn looked_at(s: Seen) -> long = s.started-s.work.left
+
+fn _refuse(s: Seen) -> bool {
+	s.failed = true
+	return false
+}
+
+fn _now(s: Seen) -> bool {
+	if s.failed||s.sealed||!gpu.healthy(s.g)||gpu.frame(s.g)!=s.frame||gpu.fence(s.g)!=s.fence { return false }
+	if let p = s.painter { return _fits(s, p) }
+	return true
+}
+
+fn _fits(s: Seen, p: roster.Painter) -> bool {
+	let is_on = p.is_on
+	let layers = p.layers
+	let levels = p.levels
+	return is_on(s.g)&&layers()==s.layers&&levels()==s.levels
+}
+
+// Before anything is in the list: grains are looked up too, and with `relief` relief as well.
+fn look_up_fine(s: Seen, relief: bool) -> bool {
+	if !_now(s)||s.listens||looked_at(s)!=0||(relief ? s.sides.relief : s.sides.fine) { return _refuse(s) }
+	s.sides.fine = true
+	s.sides.relief = s.sides.relief||relief
+	return true
+}
+
+// `kept`: what the processor still has of the model.
+fn add_draw(s: Seen, d: drawn_model.Draw, kept: holes.Kept?) -> bool {
+	if !_now(s)||!holes.spend(s.work, 1) { return _refuse(s) }
+	if cast_draw.is_nothing(d, s.layers) { return true }
+	return _add(s, d, kept)||_refuse(s)
+}
+
+fn _add(s: Seen, d: drawn_model.Draw, kept: holes.Kept?) -> bool {
+	let m = d.model
+	if d.traced!=none||d.tint.w!=1.0||!holes.spend(s.work, long(len(d.looks)>0 ? len(d.looks) : len(m.looks)))||!roster.in_order(s.work, m, n => _look_at(s, d, n)) { return false }
+	let x = s.sides
+	if !holes.spend(s.work, long(len(s.models))+len(s.rigs)+len(x.holes)+len(x.pictures)+len(x.grains)+len(x.reliefs)) { return false }
+	var known = false
+	for o in s.models {
+		if o.m.id!=m.id { continue }
+		if !_is_model_now(o)||o.shape_change!=m.shape_change||o.look_change!=m.look_change { return false }
+		known = true
+		break
+	}
+	if !known&&len(s.models)>=gi_tree.MOST { return false }
+	var blows = false
+	var rigs = false
+	if let p = s.painter {
+		let wind = p.blows
+		let twigs = p.rigs
+		blows = wind()
+		rigs = blows&&twigs()
+	}
+	if let k = kept {
+		let ask = cast_draw.Ask { g: s.g, layers: s.layers, levels: s.levels, limit: s.limit, bends: true, blows, rigs: rigs ? s.rigs : none, cuts: none, sides: x, work: s.work }
+		if !cast_draw.add_draw(ask, d, k, s.out)||!_now(s)||x.with_relief>0&&!_has_relief(s) { return false }
+		if !known { push(s.models, _Model { m, shape_change: m.shape_change, look_change: m.look_change, vertices: m.vertices, indices: m.indices }) }
+		s.blew = s.blew||blows
+		return true
+	}
+	return false
+}
+
+fn _look_at(s: Seen, d: drawn_model.Draw, n: int) -> bool {
+	if !d.own_level { return true }
+	let m = d.model
+	let at = m.nodes[n].mesh
+	let chosen = model_queue.fixed_level(at, m.meshes[at].simpler, d.level).mesh
+	return chosen>=0&&chosen<len(m.meshes)&&holes.spend(s.work, long(len(m.meshes[chosen].parts)))
+}
+
+fn _is_model_now(o: _Model) -> bool = o.m.shape_change==o.shape_change&&o.m.look_change==o.look_change&&o.m.vertices==o.vertices&&o.m.indices==o.indices
+
+// Whoever sends draws by hand answers for the relief itself.
+fn _has_relief(s: Seen) -> bool {
+	if let p = s.painter {
+		let relief = p.relief
+		return relief()
+	}
+	return true
+}
+
+// Does `submit` once, whatever comes of it, and adds what it draws. All draws of a list come from one painter.
+fn listen(s: Seen, p: roster.Painter, kept: fn(drawn_model.Model) -> holes.Kept?, submit: fn()) -> bool {
+	if !_now(s)||s.listens||!_same(s, p)||!_fits(s, p) {
+		submit()
+		return _refuse(s)
+	}
+	s.painter = p
+	s.listens = true
+	let listen = p.listen
+	listen(d => _hear(s, kept, d), submit)
+	s.listens = false
+	return _now(s)||_refuse(s)
+}
+
+fn _same(s: Seen, p: roster.Painter) -> bool {
+	if let x = s.painter { return x.id==p.id }
+	return true
+}
+
+fn _hear(s: Seen, kept: fn(drawn_model.Model) -> holes.Kept?, d: drawn_model.Draw) {
+	if !s.failed { add_draw(s, d, kept(d.model)) }
+}
+
+fn _are_sources_now(s: Seen) -> bool {
+	if !_now(s)||!all(s.models, o => _is_model_now(o))||!holes.are_sides_now(s.sides, s.g)||s.sides.with_relief>0&&!_has_relief(s)||!all(s.rigs, r => holes.is_rig_now(r, s.g)) { return false }
+	if !s.blew&&len(s.rigs)==0 { return true }
+	if let p = s.painter {
+		let wind = p.blows
+		let twigs = p.rigs
+		return (!s.blew||wind())&&(len(s.rigs)==0||twigs())
+	}
+	return false
+}
+
+// The picture. `still`: the host says that nothing is missing and nothing has changed; it is asked before and after the work. None ends the list.
+fn seal(s: Seen, still: fn() -> bool) -> gi_holes.Holes? {
+	if !s.listens&&_now(s)&&still()&&_are_sources_now(s) {
+		if let made = gi_holes.build(s.out.tris, s.out.covers, s.sides.pictures, _reliefs(s.sides)) {
+			if still()&&_are_sources_now(s) {
+				s.sealed = true
+				return made
+			}
+		}
+	}
+	_refuse(s)
+	return none
+}
+
+fn _reliefs(x: holes.Sides) -> [gi_holes.Relief] {
+	return map(x.reliefs, r => gi_holes.Relief { material: r.kept.fine, heights: r.kept.heights, normals: r.kept.ups, picture: r.kept.picture, grains: r.kept.grains })
+}

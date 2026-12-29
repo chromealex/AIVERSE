@@ -1,0 +1,261 @@
+// Walks as clips of a model: from a captured motion, whole or as a loop that repeats, or by rule; how good a loop is, and feet that stay where they
+// stand while it plays (engine/render/BvhWalkRetarget.h, BvhWalkCycle.h, WalkCycleGenerator.h, WalkLoopQuality.h). The calculations are in
+// walk_loop.fdg, walk_maker.fdg and walk_measure.fdg.
+// GPU-TWIN: exempt (once for a clip; a few joints a frame)
+use model_draft
+use motion_capture as mc
+use pose
+use skeleton as sk
+use walk_loop
+use walk_maker
+use walk_measure
+
+// ---- a captured motion
+
+struct Motion {
+	names: [str] // of its joints
+	capture: mc.Capture
+}
+
+fn frames(m: Motion) -> int = m.capture.width>0 ? len(m.capture.numbers)/m.capture.width : 0
+
+fn joint(m: Motion, name: str) -> int {
+	for i in 0..len(m.names) { if m.names[i]==name { return i } }
+	return -1
+}
+
+// A file with a motion (BVH).
+fn motion(text: str) -> Motion! {
+	let c = mc.Capture { parents: [], places: [], channels: [], first: [], count: [], numbers: [], width: 0, step: 0.0 }
+	let m = Motion { names: [], capture: c }
+	let head = mc.read(text, mc.CaptureHost { joint: (name, up, at, first, count) => _joint(m, name, up, at, first, count), channel: name => push(c.channels, mc.kind_of(name)) })?
+	c.width = head.channels
+	c.step = head.step
+	c.numbers = array(head.frames*head.channels, f32(0.0))
+	if !mc.frames(text, head.at, c.numbers) { fail("BVH: truncated frame") }
+	return m
+}
+
+fn _joint(m: Motion, name: str, up: int, at: vec3, first, count: int) {
+	push(m.names, name)
+	push(m.capture.parents, up)
+	push(m.capture.places, at)
+	push(m.capture.first, first)
+	push(m.capture.count, count)
+}
+
+// ---- clips out of numbers
+
+// The channel whose numbers begin at `from` in the first key; `width` numbers lie between two keys.
+fn _channel(numbers: [f32], from, width, keys, node: int, path: model_draft.Path, times: [f32]) -> model_draft.Channel {
+	let each: int = path==model_draft.Path.Turn ? 4 : 3
+	let values = array(keys*each, f32(0.0))
+	for k in 0..keys {
+		for i in 0..each { values[k*each+i] = numbers[k*width+from+i] }
+	}
+	return model_draft.Channel { node, path, join: model_draft.Join.Lines, times: copy(times), values }
+}
+
+// For each key the turns of `turned`, then the places of the root and of the pelvis.
+fn _clip(name: str, length: f32, numbers, times: [f32], turned: [int], root, pelvis: int) -> model_draft.Clip {
+	let out = model_draft.clip(name, length)
+	let width = len(turned)*4+6
+	for i in 0..len(turned) { push(out.channels, _channel(numbers, i*4, width, len(times), turned[i], model_draft.Path.Turn, times)) }
+	push(out.channels, _channel(numbers, width-6, width, len(times), root, model_draft.Path.Place, times))
+	push(out.channels, _channel(numbers, width-3, width, len(times), pelvis, model_draft.Path.Place, times))
+	return out
+}
+
+fn _times(count: int, step: f32) -> [f32] {
+	let out = array(count, f32(0.0))
+	for k in 0..count { out[k] = f32(k)*step }
+	return out
+}
+
+fn _figure(s: sk.Skeleton) -> walk_maker.Figure = walk_maker.Figure { bind: s.bind.rows, parents: s.parents, order: s.order }
+
+// The whole motion for a model. `bones` says which node each joint of the capture moves.
+fn whole(m: Motion, s: sk.Skeleton, root: int, bones: {str: int}) -> model_draft.Clip! {
+	let names = keys(bones)
+	sort(names)
+	let own = array(len(s.parents), -1) // the joint of each node; the first of two names
+	for n in names {
+		let from = joint(m, n)
+		let to = bones[n]
+		if from>=0&&to>=0&&to<len(own)&&own[to]<0 { own[to] = from }
+	}
+	let from: [int] = []
+	let to: [int] = []
+	for i in 0..len(own) {
+		if own[i]>=0 {
+			push(from, own[i])
+			push(to, i)
+		}
+	}
+	let node: fn(str) -> int = name => _node(bones, name)
+	let hips = node("Hips")
+	let numbers = walk_maker.borrowed(_figure(s), m.capture, walk_maker.Borrowed {
+		hips: joint(m, "Hips"), thigh: joint(m, "LeftUpLeg"), knee: joint(m, "LeftLeg"), ankle: joint(m, "LeftFoot"), root, hips_to: hips, thigh_to: node("LeftUpLeg"),
+		knee_to: node("LeftLeg"), ankle_to: node("LeftFoot"), other_ankle_to: node("RightFoot"), from, to
+	})?
+	let count = frames(m)
+	return _clip("CMU_02_01_RetargetedWalk", count<2 ? 0.0 : f32(count-1)*m.capture.step, numbers, _times(count, m.capture.step), to, root, hips)
+}
+
+fn _node(bones: {str: int}, name: str) -> int = has(bones, name) ? bones[name] : -1
+
+// ---- a loop
+
+// A joint of the capture and the node that it moves. `aim`: the joint and the node that they point at; `left`, `right`: a pair that shows the twist.
+struct WalkBone {
+	from: str
+	to: int
+	aim: str
+	aim_to: int
+	left, right: str
+	left_to, right_to: int
+}
+
+struct WalkLeg {
+	hip, knee, ankle, ball: int
+	from_ankle, from_ball: str
+}
+
+struct Walk {
+	clip: model_draft.Clip
+	found: walk_loop.StrideFound
+	cycles: int // in the clip
+	step: f32 // seconds between two keys
+	stands: [[f32]] // for each leg how surely it stands at each key; the last key is the first again
+	toes: [[f32]] // the same for its toes, empty if the capture has none
+}
+
+fn _leg(l: WalkLeg, from_ankle, from_ball: int) -> walk_loop.StrideLeg {
+	return walk_loop.StrideLeg { hip: l.hip, knee: l.knee, ankle: l.ankle, ball: l.ball, source_ankle: from_ankle, source_ball: from_ball }
+}
+
+fn _named(m: Motion, name: str) -> int = name=="" ? -1 : joint(m, name)
+
+// What a loop is wished to be if nobody says anything else.
+fn usual() -> walk_loop.StrideWish = walk_loop.StrideWish {
+	shortest: 0.8, longest: 1.6, cycles: 1, holds: true, toes: true, heels: true, blend: 0.25, trunk_base: -1, trunk_top: -1, neck_base: -1, head: -1, lean: 3.0,
+	gaze: 0.0, still_speed: 0.35, window: 0.025, full_at: 0.5
+}
+
+// The best part of the capture that repeats, for a model whose box is `low` to `high`. The first leg is the left one; `level` are nodes that lose their mean turn.
+fn loop(m: Motion, s: sk.Skeleton, low, high: vec3, root, pelvis: int, bones: [WalkBone], legs: [WalkLeg], level: [int], wish: walk_loop.StrideWish, name: str) -> Walk! {
+	let mapped = map(bones, b => walk_loop.StrideBone {
+		source: joint(m, b.from), target: b.to, source_aim: _named(m, b.aim), target_aim: b.aim_to, source_left: _named(m, b.left), source_right: _named(m, b.right),
+		target_left: b.left_to, target_right: b.right_to
+	})
+	let two = map(legs, l => _leg(l, joint(m, l.from_ankle), _named(m, l.from_ball)))
+	let found = [_nothing()]
+	let nodes = array(len(s.parents), 0)
+	let numbers = walk_loop.made(walk_loop.Stride {
+		bind: s.bind.rows, parents: s.parents, order: s.order, low, high, root, pelvis, bones: mapped, legs: two, level, wish
+		}, m.capture, found, nodes)?
+	let f = found[0]
+	let count = f.last-f.first+1
+	let clip = _clip(name, f.length, numbers, _times(count, m.capture.step), nodes[0..f.channels], root, pelvis)
+	let more = count*(f.channels*4+6)
+	let none_there: [f32] = []
+	let toes: [[f32]] = [none_there, none_there]
+	if f.left_toe_known { toes[0] = numbers[more+2*count..more+3*count] }
+	if f.right_toe_known { toes[1] = numbers[more+3*count..more+4*count] }
+	return Walk { clip, found: f, cycles: wish.cycles, step: m.capture.step, stands: [numbers[more..more+count], numbers[more+count..more+2*count]], toes }
+}
+
+fn _nothing() -> walk_loop.StrideFound = walk_loop.StrideFound {
+	first: 0, last: 0, bones: 0, blended: 0, channels: 0, stride: 0.0, speed: 0.0, length: 0.0, mismatch: 0.0, slide: 0.0, lean: 0.0, gaze: 0.0, gaze_low: 0.0,
+	gaze_high: 0.0, left_toe: -1, right_toe: -1, left_toe_at: vec3(0.0), right_toe_at: vec3(0.0), left_toe_known: false, right_toe_known: false
+}
+
+// How surely a leg stands at a time of the clip.
+fn sure(w: Walk, leg: int, time: f32) -> f32 = walk_loop.sure_at(w.stands[leg], w.step, w.clip.length, time)
+
+// ---- by rule
+
+// `m.keys` keys, the last like the first.
+fn by_rule(s: sk.Skeleton, b: walk_maker.WalkBones, m: walk_maker.WalkMaking) -> model_draft.Clip! {
+	let nodes = array(walk_maker.TURNS, -1)
+	let numbers = walk_maker.made(_figure(s), b, m, nodes)?
+	let turns = (len(numbers)/m.keys-6)/4
+	let times = array(m.keys, f32(0.0))
+	for k in 0..m.keys { times[k] = m.length*f32(k)/f32(m.keys-1) }
+	let made = _clip("GeneratedWalk", m.length, numbers, times, nodes[0..turns], b.root, nodes[8])
+	// The two places come after the legs and the shoulders.
+	let c = made.channels
+	let places = c[turns..turns+2]
+	made.channels = _joined(_joined(c[0..8], places), c[8..turns])
+	return made
+}
+
+fn _joined(a, b: [model_draft.Channel]) -> [model_draft.Channel] {
+	let out = copy(a)
+	for c in b { push(out, c) }
+	return out
+}
+
+fn arm_rest(s: sk.Skeleton, shoulder, elbow: int) -> walk_maker.ArmRest = walk_maker.arm_rest(_figure(s), shoulder, elbow)
+
+// ---- how good it is, and while it plays
+
+struct Quality {
+	whole: walk_measure.StrideQuality
+	feet: [walk_measure.StrideFoot]
+}
+
+fn quality(s: sk.Skeleton, low, high: vec3, clip: model_draft.Clip, legs: [WalkLeg], left, right: [f32], step: f32, check: walk_measure.StrideCheck) -> Quality {
+	let p = sk.packed(clip)
+	let foot = walk_measure.StrideFoot {
+		plants: 0, part: 0.0, mean_speed: 0.0, top_speed: 0.0, drift: 0.0, slides: 0.0, heel_slides: 0.0, toe_slides: 0.0, sinks: 0.0, heel_sinks: 0.0, toe_sinks: 0.0,
+		clear: 0.0, slide_speed: 0.0
+	}
+	let feet = [foot, foot]
+	let q = walk_measure.measured(walk_measure.Measured {
+		bind: s.bind.rows, parents: s.parents, order: s.order, low, high, clip: p.tracks, numbers: p.numbers, length: clip.length, legs: map(legs, l => _leg(l, -1, -1)),
+		left, right, step, check
+		}, feet)
+	return Quality { whole: q, feet }
+}
+
+// Feet that stay where they stand while the model turns or slows down.
+struct Held {
+	rules: walk_loop.FootRules
+	holds: [walk_loop.FootHold]
+	world: [mat4]
+}
+
+fn held() -> Held = Held { rules: walk_loop.FootRules { most: 0.06, from: 0.5, until: 0.05 }, holds: _free(), world: [] }
+
+fn _free() -> [walk_loop.FootHold] {
+	let one = walk_loop.FootHold { at: vec3(0.0), on: false }
+	return [one, one]
+}
+
+// After a jump, or with another clip.
+fn let_go(h: Held) { h.holds = _free() }
+
+// Changes the pose of this frame; `sure` for each leg. Gives the greatest correction in units of the world.
+fn hold(h: Held, s: sk.Skeleton, p: pose.Pose, to_world: mat4, legs: [WalkLeg], sure: [f32]) -> f32 {
+	if len(p.rows)!=len(s.parents) { return 0.0 }
+	if len(h.world)!=len(p.rows) { h.world = array(len(p.rows), mat4(1.0)) }
+	return walk_loop.keep_feet(pose.Limb { rows: p.rows, world: h.world, parents: s.parents, order: s.order }, map(legs, l => _leg(l, -1, -1)), to_world, sure, h.rules, h.holds)
+}
+
+test "a file becomes a motion" {
+	let text = "HIERARCHY\nROOT Hips\n{\nOFFSET 0 0 0\nCHANNELS 3 Xposition Yposition Zposition\nJOINT Head\n{\nOFFSET 0 10 0\nCHANNELS 1 Yrotation\nEnd Site\n{\nOFFSET 0 1 0\n}\n}\n}\nMOTION\nFrames: 2\nFrame Time: 0.5\n1 2 3 4\n5 6 7 8\n"
+	if let m = motion(text) {
+		assert frames(m)==2&&joint(m, "Head")==1&&joint(m, "Foot")==-1
+		assert m.capture.width==4&&m.capture.numbers[7]==8.0&&m.capture.parents[1]==0
+	} else e { assert e=="" }
+	if let _ = motion("HIERARCHY\nROOT") { assert false }
+}
+
+test "numbers become channels" {
+	let numbers: [f32] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0]
+	let c = _clip("walk", 1.0, numbers, [0.0, 1.0], [5], 0, 1)
+	assert len(c.channels)==3
+	assert c.channels[0].node==5&&c.channels[0].values[4]==11.0
+	assert c.channels[2].values[5]==20.0&&c.channels[1].values[0]==5.0
+}

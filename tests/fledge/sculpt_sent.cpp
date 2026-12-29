@@ -1,5 +1,6 @@
 // Whether what the graphics card found is what the author sees (engine/fledge/sculpt_sent.fdg behind engine/character/vivid/SculptSent.cpp): the
 // commands of a view, pixels, questions, vertices of the author. The digests are those of the C++ before. Prints times with an argument.
+#include "by_order.h"
 #include "People.h"
 #include "engine/character/vivid/DeformedSculptPick.h"
 #include "engine/character/vivid/SculptGpuColorPixelOracle.h"
@@ -190,5 +191,5 @@ int main(int argc, char**) {
     }
     std::printf("good %d %d %d %d\nviews %016llx\npixels %016llx\nvertices %016llx\n", good[0], good[1], good[2], good[3], (unsigned long long)views.h,
                 (unsigned long long)pixels.h, (unsigned long long)vertices.h);
-    return views.h == 0x933511383232faad && pixels.h == 0xde89aba77fa3e6c4 && vertices.h == 0xd03de3ca3c35cb2e ? 0 : 1;   // of the C++ before
+    return views.h == 0x933511383232faad && pixels.h == BY_ORDER(0xde89aba77fa3e6c4, 0x57c4f65f39a0731e) && vertices.h == BY_ORDER(0xd03de3ca3c35cb2e, 0xa867c3865de0968e) ? 0 : 1;   // of the C++ before
 }

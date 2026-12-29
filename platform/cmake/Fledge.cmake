@@ -74,7 +74,7 @@ function(nemi_fledge_add_c target name file)
     if(EMSCRIPTEN)
         # The runtime's form for WebAssembly. Without SIMD and LTO, as Clang else gives functions vector parameters, and
         # setjmp calls such functions through JavaScript, which cannot pass them on.
-        list(APPEND _flags -D__wasi__ -mno-simd128 -fno-lto -include ${NEMI_FLEDGE_ROOT}/engine/fledge/WebRandom.h)
+        list(APPEND _flags -D__wasi__ -mno-simd128 -fno-lto)
     elseif(ANDROID)
         # The runtime can start programs (posix_spawn, from Android 9), which a game never asks for: weak where it is missing.
         list(APPEND _flags -D__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__)
