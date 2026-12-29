@@ -3,6 +3,9 @@
   "id": "fledge-clients",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/voxel_roster.fdg",
+    "tests/fledge/modules/voxel_roster_test.fdg",
+    "docs/agent-handoffs/fledge-clients-voxel-roster.md",
     "engine/fledge/game/voxel_content.fdg",
     "tests/fledge/modules/voxel_content_test.fdg",
     "docs/agent-handoffs/fledge-clients-voxel-content.md",

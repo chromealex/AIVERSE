@@ -592,3 +592,9 @@ in request order. Worker count stays outside the saved simulation.
 `game/voxel_content.read` takes composed rules and prepares the block
 registry, world generator, block tick tables and game settings. Check the
 conversion with `python3 tools/fledge/module_tests.py voxel_content`.
+
+## Voxel player and mob saves
+
+`game/voxel_roster` initializes players and stores the roster after the
+world and scheduled updates. The checksum uses the native ordering.
+Run `python3 tools/fledge/module_tests.py voxel_roster` for compatibility.
