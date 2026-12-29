@@ -2,7 +2,12 @@
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use agent_settings as agents
 use agent_work
+use agent_runs as agent_journal
+use app_icons
+use launch_screens as launch
 use asset_links as links
+use asset_moves as moves
+use asset_settings as imports
 use atlas
 use atlas_rules
 use audio_bank as sounds
@@ -14,6 +19,7 @@ use build_report as reports
 use build_settings as asks
 use cell_rows
 use cells as layers
+use file_types
 use game_data as data
 use game_files
 use game_rows
@@ -24,8 +30,10 @@ use icon_art
 use picking
 use pictures
 use preview_view
+use place_samples
 use plant
 use map_tiles
+use markup_words
 use names as naming
 use old_names
 use project_steps as project
@@ -58,6 +66,14 @@ use wizard_tutorial
 
 @export(nemi_editor_fdg_hex) fn hex(bytes: str) -> str! {
 	return repair.hex(bytes)
+}
+
+// The same without a limit, for layers of maps.
+@export(nemi_editor_fdg_layer_hex) fn layer_hex(bytes: str) -> str = encoding.hex(bytes)
+
+@export(nemi_editor_fdg_layer_bytes) fn layer_bytes(text: str) -> str! {
+	if let out = repair.layer(text) { return out }
+	fail("Invalid map history binary data")
 }
 
 @export(nemi_editor_fdg_unhex) fn unhex(text: str) -> str! {
@@ -1129,4 +1145,207 @@ fn _split(numbers: [long], parts: [str], sizes: [reports.SplitPart], sources: [s
 	}
 	let split = len(numbers)>4 ? [_split(numbers[4..], parts, sizes, sources)] : []
 	return data.indented(reports.document(p, data.parse(sheets)?, split), 2)
+}
+
+// ---- app_icons.fdg
+
+// The looks and the pictures that game.json (JsonRows of C++) asks for, in the order of app_icons.fdg.
+@export(nemi_editor_fdg_app_icon_looks) fn app_icon_looks(texts: [u8], spots: [int]) -> [app_icons.IconLook]! {
+	return app_icons.settings(data.tree(texts, texts, _spots(spots), 0))?.looks
+}
+
+@export(nemi_editor_fdg_app_icon_images) fn app_icon_images(texts: [u8], spots: [int]) -> [str]! {
+	return app_icons.settings(data.tree(texts, texts, _spots(spots), 0))?.images
+}
+
+@export(nemi_editor_fdg_app_icon_drawn) fn app_icon_drawn(px: [u8], w, h, size: int, look: app_icons.IconLook) -> [u8] {
+	return app_icons.drawn(pictures.Picture { w: w, h: h, px: px }, size, look)
+}
+
+// The files with pictures for a platform, or with `inside` the pictures within its one file, and three numbers for each.
+@export(nemi_editor_fdg_app_icon_files) fn app_icon_files(platform, name: str, back, single, inside: bool) -> [str] {
+	return (inside ? app_icons.parts(platform) : app_icons.jobs(platform, name, back, single)).files
+}
+
+@export(nemi_editor_fdg_app_icon_rows) fn app_icon_rows(platform: str, back, single, inside: bool) -> [int] {
+	return (inside ? app_icons.parts(platform) : app_icons.jobs(platform, "", back, single)).rows
+}
+
+// The texts among the files. `words` is what the function of app_icons.fdg takes.
+@export(nemi_editor_fdg_app_icon_text) fn app_icon_text(what: str, words: [str], c: pictures.Color, back, single: bool) -> str {
+	return match what {
+		"ios folder" => app_icons.ios_folder()
+		"ios catalogue" => app_icons.ios_catalogue()
+		"android colour" => app_icons.android_colour(c)
+		"android layers" => app_icons.android_layers(back, single)
+		"web manifest" => app_icons.web_manifest(words[0], words[1], words[2], words[3], words[4])
+		"web head" => app_icons.web_head(words[0], words[1])
+		"linux entry" => app_icons.linux_entry(words[0], words[1])
+		"see through" => app_icons.see_through(words[0], c, back)
+		_ => ""
+	}
+}
+
+@export(nemi_editor_fdg_app_icon_uses) fn app_icon_uses(images: [str]) -> [str] = app_icons.uses(images)
+
+@export(nemi_editor_fdg_app_icon_issues) fn app_icon_issues(path, key: str, w, h: int) -> [str] = app_icons.issues(path, key, w, h)
+
+@export(nemi_editor_fdg_app_icon_preview_texts) fn app_icon_preview_texts() -> [str] = app_icons.previews().texts
+
+@export(nemi_editor_fdg_app_icon_preview_rows) fn app_icon_preview_rows() -> [int] = app_icons.previews().rows
+
+@export(nemi_editor_fdg_app_icon_sheet) fn app_icon_sheet(texts: [str], sizes, places: [int]) -> [u8] {
+	return app_icons.sheet(texts, sizes, places)
+}
+
+// ---- launch_screens.fdg
+
+@export(nemi_editor_fdg_launch_sizes) fn launch_sizes(platform: str, scale: f32) -> [int] = launch.sizes(platform, scale)
+
+@export(nemi_editor_fdg_launch_text) fn launch_text(what: str, l: launch.Launch) -> str {
+	return match what {
+		"ios colour" => launch.ios_colour(l)
+		"ios images" => launch.ios_images()
+		"ios screen" => launch.ios_screen(l)
+		"android colour" => launch.android_colour(l)
+		"android window" => launch.android_window(l)
+		"android theme" => launch.android_theme()
+		"android 12 theme" => launch.android_12_theme(l)
+		"web head" => launch.web_head(l)
+		_ => ""
+	}
+}
+
+// `size` gets width and height of the strip and the distance from a frame to the next; the first is at the last two.
+@export(nemi_editor_fdg_launch_strip) fn launch_strip(times: [f32], w, h: int, size: [int]) -> [u8] {
+	size[0] = launch.frame_x(len(times), w)
+	size[1] = launch.strip_height(h)
+	size[2] = launch.frame_x(1, w)-launch.frame_x(0, w)
+	size[3] = launch.frame_x(0, w)
+	return launch.strip(times, w, h)
+}
+
+// ---- asset_moves.fdg, asset_settings.fdg
+
+@export(nemi_editor_fdg_move_name) fn move_name(name: str) -> ! {
+	moves.check_name(name)?
+}
+
+@export(nemi_editor_fdg_move_content) fn move_content(path: str, meta: bool) -> ! {
+	moves.check_content(path, meta)?
+}
+
+@export(nemi_editor_fdg_move_ends) fn move_ends(from, to: str, trash: bool) -> ! {
+	moves.check_move(from, to, trash)?
+}
+
+@export(nemi_editor_fdg_move_replacements) fn move_replacements(from, to, digest: [str]) -> ! {
+	moves.check_replacements(from, to, digest)?
+}
+
+@export(nemi_editor_fdg_move_destination) fn move_destination(path: str, from, to: [str]) -> str! = moves.destination(path, from, to)
+
+@export(nemi_editor_fdg_move_followed) fn move_followed(paths, from, to: [str], folder: [int]) -> [str] = moves.followed(paths, from, to, folder)
+
+// Is one of the paths within another, or with `more` one of these in one of those or the other way round?
+@export(nemi_editor_fdg_move_crossing) fn move_crossing(paths, more: [str], two: bool) -> bool = two ? moves.crossing(paths, more) : moves.nested(paths)
+
+@export(nemi_editor_fdg_move_timeline) fn move_timeline(from, to, digest, parent, before, after: [str], folder, rows, count: [int]) -> [str]! {
+	return moves.timeline(moves.Chain { from, to, digest, parent, before, after, folder }, rows, count)
+}
+
+@export(nemi_editor_fdg_import_kind) fn import_kind(path: str) -> str = imports.importer(path)
+
+@export(nemi_editor_fdg_import_usual) fn import_usual(importer: str) -> str = data.write(imports.usual(importer))
+
+@export(nemi_editor_fdg_import_check) fn import_check(importer, key: str, texts: [u8], spots: [int]) -> ! {
+	imports.check(importer, key, data.tree(texts, texts, _spots(spots), 0))?
+}
+
+// ---- file_types.fdg, markup_words.fdg
+
+@export(nemi_editor_fdg_type_command) fn type_command(program: str) -> str = file_types.command(program)
+
+// `names`: the type, its icon, the file of the editor in the menu and its icon.
+fn _file_kind(names: [str]) -> file_types.Kind {
+	return file_types.Kind { mime: names[0], icon: names[1], entry: names[2], app_icon: names[3] }
+}
+
+@export(nemi_editor_fdg_type_text) fn type_text(what: str, names: [str], of: str) -> str {
+	let k = _file_kind(names)
+	return match what {
+		"type" => file_types.description(k)
+		"entry" => file_types.entry(k, of)
+		"list" => file_types.with_opener(of, k)
+		"opener" => file_types.opener(of, k)
+		_ => ""
+	}
+}
+
+@export(nemi_editor_fdg_type_state) fn type_state(names: [str], program, entry, described, known, list, place: str, exists: bool) -> str {
+	return file_types.state(_file_kind(names), program, entry, described, known, list, place, exists)
+}
+
+@export(nemi_editor_fdg_markup_words) fn shown_words(text: [u8]) -> [str] = markup_words.shown(text)
+
+// ---- agent_runs.fdg
+
+@export(nemi_editor_fdg_agent_word) fn agent_word(what, of, to: str) -> bool {
+	return match what {
+		"run" => agent_journal.is_run(of)
+		"verdict" => agent_journal.is_verdict(of)
+		"frame" => agent_journal.is_frame(of)
+		"next" => agent_journal.can_become(of, to)
+		_ => false
+	}
+}
+
+@export(nemi_editor_fdg_agent_link) fn agent_link(url: str) -> str = agent_journal.link_kind(url)
+
+// `head`: the run, what it answers, the program, its state and the code it ended with.
+fn _agent_run(head, references, captures, checks: [str]) -> agent_journal.Run {
+	return agent_journal.Run { id: head[0], feedback: head[1], client: head[2], state: head[3], code: head[4], references, captures, checks }
+}
+
+// The same as one list: the head, how many texts are in the first two lists, the lists.
+fn _agent_texts(r: agent_journal.Run) -> [str] {
+	let out = [r.id, r.feedback, r.client, r.state, r.code, $"{len(r.references)}", $"{len(r.captures)}"]
+	for x in r.references { push(out, x) }
+	for x in r.captures { push(out, x) }
+	for x in r.checks { push(out, x) }
+	return out
+}
+
+@export(nemi_editor_fdg_agent_good) fn agent_good(head, references, captures, checks: [str]) -> bool {
+	return agent_journal.is_good(_agent_run(head, references, captures, checks))
+}
+
+@export(nemi_editor_fdg_agent_encode) fn agent_encode(head, references, captures, checks: [str]) -> str! {
+	return agent_journal.encode(_agent_run(head, references, captures, checks))
+}
+
+@export(nemi_editor_fdg_agent_decode) fn agent_decode(record: str) -> [str]! = _agent_texts(agent_journal.decode(record)?)
+
+fn _agent_part(what: str) -> agent_journal.Part = what=="link" ? agent_journal.Part.Link : what=="picture" ? agent_journal.Part.Picture : agent_journal.Part.Verdict
+
+@export(nemi_editor_fdg_agent_check) fn agent_check(feedback, what, id, value, fresh: str) -> ! {
+	agent_journal.check_addition(feedback, agent_journal.Addition { part: _agent_part(what), id, value, fresh })?
+}
+
+// Nothing if the run holds it already.
+@export(nemi_editor_fdg_agent_add) fn agent_add(head, references, captures, checks: [str], feedback, what, id, value, fresh: str) -> [str]! {
+	let r = _agent_run(head, references, captures, checks)
+	let added = agent_journal.add(r, feedback, agent_journal.Addition { part: _agent_part(what), id, value, fresh })?
+	if !added { return [] }
+	return _agent_texts(r)
+}
+
+@export(nemi_editor_fdg_agent_without) fn agent_without(head, references, captures, checks: [str], what, id: str) -> [str]! {
+	return _agent_texts(agent_journal.without(_agent_run(head, references, captures, checks), _agent_part(what), id)?)
+}
+
+// ---- place_samples.fdg
+
+@export(nemi_editor_fdg_place_status) fn place_status(network, first, second: str, profiles: [str]) -> str {
+	return place_samples.status(network, first, second, profiles)
 }

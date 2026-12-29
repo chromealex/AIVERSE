@@ -478,6 +478,26 @@ FL_STATIC_ASSERT(sizeof(ChangedFile) == 16);
 FL_STATIC_ASSERT(FL_ALIGNOF(ChangedFile) == 8);
 FL_STATIC_ASSERT(offsetof(ChangedFile, before) == 0);
 FL_STATIC_ASSERT(offsetof(ChangedFile, after) == 8);
+typedef struct IconLook { float padding; float margin; float corner; Color colour; bool has_colour; bool opaque; bool circle; } IconLook; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(IconLook) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(IconLook) == 4);
+FL_STATIC_ASSERT(offsetof(IconLook, padding) == 0);
+FL_STATIC_ASSERT(offsetof(IconLook, margin) == 4);
+FL_STATIC_ASSERT(offsetof(IconLook, corner) == 8);
+FL_STATIC_ASSERT(offsetof(IconLook, colour) == 12);
+FL_STATIC_ASSERT(offsetof(IconLook, has_colour) == 28);
+FL_STATIC_ASSERT(offsetof(IconLook, opaque) == 29);
+FL_STATIC_ASSERT(offsetof(IconLook, circle) == 30);
+typedef struct Launch { Color back; Color bar; float scale; int32_t w; int32_t h; bool icon; bool moving; } Launch; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Launch) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(Launch) == 4);
+FL_STATIC_ASSERT(offsetof(Launch, back) == 0);
+FL_STATIC_ASSERT(offsetof(Launch, bar) == 16);
+FL_STATIC_ASSERT(offsetof(Launch, scale) == 32);
+FL_STATIC_ASSERT(offsetof(Launch, w) == 36);
+FL_STATIC_ASSERT(offsetof(Launch, h) == 40);
+FL_STATIC_ASSERT(offsetof(Launch, icon) == 44);
+FL_STATIC_ASSERT(offsetof(Launch, moving) == 45);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -598,6 +618,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PackedFile) == FL_ALIGNOF(int64_t));
 typedef struct { ChangedFile *ptr; int64_t len; } fl_arr_ChangedFile;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ChangedFile) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_IconLook
+#define FL_TYPE_fl_arr_IconLook
+typedef struct { IconLook *ptr; int64_t len; } fl_arr_IconLook;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_IconLook) == FL_ALIGNOF(int64_t));
+#endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_EDITOR_FDG_ABI_VERSION 1u
@@ -615,6 +640,10 @@ bool nemi_editor_fdg_glb_prefix_fits(fl_str prefix, int64_t tail);
 fl_arr_u8 nemi_editor_fdg_glb_prefix(fl_str json, int64_t tail);
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_hex(fl_str bytes, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_layer_hex(fl_str bytes);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_layer_bytes(fl_str text, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_unhex(fl_str text, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
@@ -952,6 +981,73 @@ fl_str nemi_editor_fdg_report_atlas(fl_arr_str texts, bool enabled, fl_arr_long 
 fl_str nemi_editor_fdg_report_split(fl_arr_long numbers, fl_arr_str parts, fl_arr_SplitPart sizes, fl_arr_str sources, fl_str content);
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_report_pack(fl_arr_str names, fl_arr_PackedFile files, fl_arr_str changed, fl_arr_ChangedFile changes, fl_str target, fl_str sheets, fl_arr_long numbers, fl_arr_str parts, fl_arr_SplitPart sizes, fl_arr_str sources, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_app_icon_looks(fl_arr_u8 texts, fl_arr_int spots, fl_arr_IconLook *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_app_icon_images(fl_arr_u8 texts, fl_arr_int spots, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_app_icon_drawn(fl_arr_u8 px, int32_t w, int32_t h, int32_t size, IconLook look);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_app_icon_files(fl_str platform, fl_str name, bool back, bool single, bool inside);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_app_icon_rows(fl_str platform, bool back, bool single, bool inside);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_app_icon_text(fl_str what, fl_arr_str words, Color c, bool back, bool single);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_app_icon_uses(fl_arr_str images);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_app_icon_issues(fl_str path, fl_str key, int32_t w, int32_t h);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_app_icon_preview_texts(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_app_icon_preview_rows(void);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_app_icon_sheet(fl_arr_str texts, fl_arr_int sizes, fl_arr_int places);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_launch_sizes(fl_str platform, float scale);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_launch_text(fl_str what, Launch l);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_launch_strip(fl_arr_f32 times, int32_t w, int32_t h, fl_arr_int size);
+int32_t nemi_editor_fdg_move_name(fl_str name); /* 0: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_move_content(fl_str path, bool meta); /* 0: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_move_ends(fl_str from, fl_str to, bool trash); /* 0: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_move_replacements(fl_arr_str from, fl_arr_str to, fl_arr_str digest); /* 0: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_move_destination(fl_str path, fl_arr_str from, fl_arr_str to, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_move_followed(fl_arr_str paths, fl_arr_str from, fl_arr_str to, fl_arr_int folder);
+bool nemi_editor_fdg_move_crossing(fl_arr_str paths, fl_arr_str more, bool two);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_move_timeline(fl_arr_str from, fl_arr_str to, fl_arr_str digest, fl_arr_str parent, fl_arr_str before, fl_arr_str after, fl_arr_int folder, fl_arr_int rows, fl_arr_int count, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_import_kind(fl_str path);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_import_usual(fl_str importer);
+int32_t nemi_editor_fdg_import_check(fl_str importer, fl_str key, fl_arr_u8 texts, fl_arr_int spots); /* 0: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_type_command(fl_str program);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_type_text(fl_str what, fl_arr_str names, fl_str of);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_type_state(fl_arr_str names, fl_str program, fl_str entry, fl_str described, fl_str known, fl_str list, fl_str place, bool exists);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_markup_words(fl_arr_u8 text);
+bool nemi_editor_fdg_agent_word(fl_str what, fl_str of, fl_str to);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_agent_link(fl_str url);
+bool nemi_editor_fdg_agent_good(fl_arr_str head, fl_arr_str references, fl_arr_str captures, fl_arr_str checks);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_agent_encode(fl_arr_str head, fl_arr_str references, fl_arr_str captures, fl_arr_str checks, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_agent_decode(fl_str record, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_agent_check(fl_str feedback, fl_str what, fl_str id, fl_str value, fl_str fresh); /* 0: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_agent_add(fl_arr_str head, fl_arr_str references, fl_arr_str captures, fl_arr_str checks, fl_str feedback, fl_str what, fl_str id, fl_str value, fl_str fresh, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_agent_without(fl_arr_str head, fl_arr_str references, fl_arr_str captures, fl_arr_str checks, fl_str what, fl_str id, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_place_status(fl_str network, fl_str first, fl_str second, fl_arr_str profiles);
 
 #ifdef __cplusplus
 }
