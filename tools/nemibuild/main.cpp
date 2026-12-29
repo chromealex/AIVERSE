@@ -85,13 +85,12 @@
 #include "tools/nemibuild/FileRules.h"
 #include "tools/nemibuild/TextureCompress.h"
 #include "tools/nemibuild/Plugins.h"
+#include "tools/nemibuild/fledge/BuildModules.h"
 #include "tools/nemibuild/Toolchains.h"
 #include "tools/nemibuild/ToolchainUtil.h"
 #include "apps/editor/fledge/BuildFiles.h"
-#include "apps/editor/fledge/BuildModules.h"
 #include "apps/editor/fledge/BuildReport.h"
 #include "apps/editor/fledge/BuildSettings.h"
-#include "engine/game/UserScriptEvidence.h"
 #include "tools/models/ModelConvert.h"
 
 #ifndef NEMI_SOURCE_DIR
@@ -209,59 +208,15 @@ unsigned msvcCompileJobs(const Options& o) {
 // (apps/client/SceneMain.cpp, CMake NEMI_SCENE_CLIENT) and only its own files, no engine/assets.
 bool sceneClient(const Options& o) { return o.gameJson.getStr("module", "") == "scene"; }
 
-// Spline roads anywhere in the project: a roads/ folder, rules "roadTypes", or a map "roadNetwork".
-bool projectUsesRoads(const Options& o) {
-    std::error_code ec;
-    if (fs::is_directory(o.project / "roads", ec)) return true;
-    try {
-        const Json rules = nemi::readComposedJson((o.project / o.gameJson.getStr("rules", "rules.json")).string(), nemi::fileReader());
-        if (!rules["roadTypes"].isNull()) return true;
-    } catch (const std::exception&) { return true; }   // unreadable rules: keep everything
-    for (auto it = fs::recursive_directory_iterator(o.project / "maps", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        if (!it->is_regular_file(ec) || it->path().extension() != ".json") continue;
-        try {
-            const Json m = Json::parseFile(it->path().string());
-            if (!m["roadNetwork"].isNull() || !m["rules"]["roadTypes"].isNull()) return true;
-        } catch (const std::exception&) { return true; }
-    }
-    return false;
+// What the project's files show that it needs of the engine: read once, for all targets.
+nemi::fledge::ProjectUse& used(const Options& o) {
+    static nemi::fledge::ProjectUse use = [&] {
+        const auto folder = o.project.generic_u8string();
+        return nemi::fledge::ProjectUse(std::string(folder.begin(), folder.end()), o.gameJson.dump(-1));
+    }();
+    use.target(o.profile);
+    return use;
 }
-
-// True when any project data file (JSON, Lua, Fledge, RML/RCSS, glTF) contains one of `needles`; with `native`, the
-// project's native C++ sources count too. A project that cannot be scanned counts as using everything.
-bool projectTextContains(const Options& o, std::initializer_list<const char*> needles, bool native = false) {
-    std::error_code ec;
-    for (auto it = fs::recursive_directory_iterator(o.project, fs::directory_options::skip_permission_denied, ec);
-         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        const std::string name = it->path().filename().string();
-        if (it->is_directory(ec)) {
-            if (name == "Builds" || name == "Logs" || name == "logs" || name == "dist" || name == ".nemi" || name == ".aiverse" ||
-                name == "node_modules" || name == ".git" || (!native && name == "native") || name == "source")
-                it.disable_recursion_pending();
-            continue;
-        }
-        const std::string ext = it->path().extension().string();
-        const bool code = native && (ext == ".cpp" || ext == ".h" || ext == ".hpp" || ext == ".cc" || ext == ".mm");
-        if (!code && ext != ".json" && ext != ".lua" && ext != ".fdg" && ext != ".rml" && ext != ".rcss" && ext != ".gltf") continue;
-        if (it->file_size(ec) > 64ull * 1024 * 1024) continue;
-        std::ifstream in(it->path(), std::ios::binary);
-        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        for (const char* n : needles) if (text.find(n) != std::string::npos) return true;
-    }
-    return !!ec;   // could not scan the project: keep everything
-}
-
-// engine/assets/materials holds only the checkerboard terrain the editor's empty project copies;
-// the PBR libraries are catalog packages installed into the project (tools/pkg/nemi_pkg.py add
-// terrain-pbr / vegetation-pbr). The runtime never reads engine/materials. Ship it only to a
-// project whose own data names an engine/materials/ path.
-bool projectUsesEngineMaterials(const Options& o) { return projectTextContains(o, {"engine/materials/"}); }
-
-// engine/assets/fx/physis: the fire, smoke and fireball flipbooks (1.6 MB of PNG) of the PHYSIS nature
-// presentation (engine/world/PhysisNatureCues.h, PhysisTornadoCues.h). The game client runs it only for maps
-// with a "physis" block (engine/physis/PhysisAutoInstall.cpp); generated maps and native project code are
-// kept conservatively, and so is any project file that names the flipbooks or PHYSIS at all.
-bool projectUsesPhysisFx(const Options& o) { return projectTextContains(o, {"physis", "\"generate\""}, true); }
 
 struct Game {
     std::string name = "Game", id = "com.example.game", version = "0.1.0", orientation = "landscape";
@@ -561,12 +516,12 @@ fs::path contentPack(Options& o) {
     std::string err;
     // Engine assets only some games need: the road paint atlas (RoadView draws a generated one without it).
     nemi::pack::IgnoreRules engineRules;
-    if (!projectUsesRoads(o)) engineRules.add("roads/markings.png");
-    if (!projectUsesEngineMaterials(o)) {
+    if (!used(o).roads()) engineRules.add("roads/markings.png");
+    if (!used(o).engineMaterials()) {
         engineRules.add("materials/");
         info("engine/materials не нужен проекту (материалы копируются в проект): не входит в пак");
     }
-    if (!projectUsesPhysisFx(o)) {
+    if (!used(o).physisFx()) {
         engineRules.add("fx/physis/");
         info("engine/fx/physis (огонь и дым PHYSIS) не нужен проекту — в данных нет блока physis: не входит в пак");
     }
@@ -657,8 +612,8 @@ void placeContent(Options& o, const fs::path& contentDir) {
         fs::remove(contentDir / nemi::fledge::kWebGpuPackPath, ec);   // as in the pack
         if (!sceneClient(o)) {
             copyDir(o.engine / "engine" / "assets", contentDir / "engine");
-            if (!projectUsesEngineMaterials(o)) fs::remove_all(contentDir / "engine" / "materials", ec);   // as in the pack
-            if (!projectUsesPhysisFx(o)) fs::remove_all(contentDir / "engine" / "fx" / "physis", ec);              // as in the pack
+            if (!used(o).engineMaterials()) fs::remove_all(contentDir / "engine" / "materials", ec);   // as in the pack
+            if (!used(o).physisFx()) fs::remove_all(contentDir / "engine" / "fx" / "physis", ec);              // as in the pack
         }
     }
 }
@@ -799,80 +754,13 @@ std::string protectVar(const Options& o) {
 // target folder, so it is not uploaded with the game. Holds the wrapped key, not the key itself.
 void writeKeyServerGrant(const Game& g, const Options& o);
 
-bool hasGlbSidecar(const fs::path& source) {
-    const fs::path sidecar = source.string() + ".glb";
-    std::error_code ec;
-    const uintmax_t size = fs::file_size(sidecar, ec);
-    if (ec || size < 20 || size > UINT32_MAX) return false;
-    std::ifstream in(sidecar, std::ios::binary);
-    unsigned char header[12]{};
-    if (!in.read(reinterpret_cast<char*>(header), sizeof header)) return false;
-    auto word = [&](int offset) { return uint32_t(header[offset]) | (uint32_t(header[offset + 1]) << 8) |
-                                     (uint32_t(header[offset + 2]) << 16) | (uint32_t(header[offset + 3]) << 24); };
-    return word(0) == 0x46546c67 && word(4) == 2 && word(8) == size;
-}
-
-bool hasFxFiles(const Options& o) {
-    return fs::exists(o.project / "fx" / "fx.json") || fs::exists(o.project / "fx" / "gpu" / "routes.json") || fs::exists(o.project / "fx" / "graphs");
-}
-
-// What the files of the project show by their kind; the parts of the simulation come from projectModules().
-void showModules(const Options& o, nemi::fledge::ShownModules& found) {
-    std::error_code ec;
-    for (auto it = fs::recursive_directory_iterator(o.project, fs::directory_options::skip_permission_denied, ec);
-         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        const auto& path = it->path();
-        if (it->is_directory(ec)) {
-            const std::string name = path.filename().string();
-            if (name == "Builds" || name == "logs" || name == "node_modules" || name == ".git" || name == ".nemi" || name == ".aiverse")
-                it.disable_recursion_pending();
-            continue;
-        }
-        if (!it->is_regular_file(ec)) continue;
-        std::string ext = path.extension().string();
-        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-        const bool legacy = ext == ".bsp" || ext == ".vox" || ext == ".vxl" || ext == ".ply" || ext == ".stl" ||
-                            ext == ".3ds" || ext == ".dae" || ext == ".mdx" || ext == ".mdl" ||
-                            ext == ".3do" || ext == ".w3d";
-        if ((ext == ".fbx" || ext == ".obj" || legacy) && !hasGlbSidecar(path)) {
-            if (ext == ".fbx") found.fbx = 1;
-            else if (ext == ".obj") found.obj = 1;
-            else found.legacy = 1;
-        }
-        if (ext == ".blp") found.blp = 1;
-        if (ext == ".json" && !found.fx) found.fx = nemi::fledge::namesFx(readText(path));
-    }
-    if (hasFxFiles(o)) found.fx = 1;
-}
-
-// The parts of the simulation and its presentation that the project's data needs: the composed rules, every map JSON under
-// maps/ and the maps game.json lists (their "rules" overrides and map-level blocks). Incomplete data and native code cannot
-// prove a part unused.
-int32_t projectModules(const Options& o) {
-    int32_t used = 0;
-    try {
-        used |= nemi::fledge::modulesOfRules(nemi::readComposedJson((o.project / o.gameJson.getStr("rules", "rules.json")).string(), nemi::fileReader()).dump(-1));
-    } catch (const std::exception&) { used |= nemi::fledge::kUnknownModules; }
-    std::set<fs::path> maps;
-    for (const auto& m : o.gameJson["maps"].items()) if (!m.getStr("file").empty()) maps.insert((o.project / m.getStr("file")).lexically_normal());
-    std::error_code ec;
-    for (auto it = fs::recursive_directory_iterator(o.project / "maps", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
-        if (it->is_regular_file(ec) && it->path().extension() == ".json") maps.insert(it->path().lexically_normal());
-    if (maps.empty() || (ec && fs::exists(o.project / "maps")) || fs::exists(o.project / "native" / "CMakeLists.txt")) used |= nemi::fledge::kUnknownModules;
-    if (o.gameJson.getStr("module") == "actor") used |= nemi::fledge::kActorSystems;
-    if (o.gameJson.getStr("module") == "voxel") used |= nemi::fledge::kVoxelSystems;
-    if (nemi::game::userScriptsModuleUsed(o.gameJson) || fs::exists(o.project / "scripts")) used |= nemi::fledge::kUserScripts;
-    for (const auto& path : maps) used |= nemi::fledge::modulesOfMap(readText(path)); // no text needs all that is unknown
-    return used;
-}
-
 // Explicit optional engine modules for packaged clients. Without a declaration
 // preserve the historical CMake defaults; an empty array selects none.
 static std::string engineModuleSelection(const Options& o);
 // Simulation numeric mode of the whole build (docs/numeric-mode.md) plus the module selection. Always explicit, so a
 // reused CMake cache follows the project: --numeric-mode, else game.json simulation.numericMode, else float.
 std::string engineModuleVars(const Options& o) {
-    const bool meshPhysics=!sceneClient(o)&&projectTextContains(o,{"\"box3dMesh\""});
+    const bool meshPhysics=!sceneClient(o)&&used(o).meshPhysics();
     return " -DNEMI_NUMERIC_MODE=" + (o.numericMode.empty() ? std::string("float") : o.numericMode) +
            engineModuleSelection(o) + (meshPhysics?" -DNEMI_ENABLE_PHYSICS=ON":" -DNEMI_ENABLE_PHYSICS=OFF");
 }
@@ -881,17 +769,7 @@ std::string engineModuleVars(const Options& o) {
 // only the optional modules its data needs. ["all"] keeps the earlier default, every module.
 static std::string engineModuleSelection(const Options& o) {
     try {
-        nemi::fledge::ModuleOptions made;
-        if (sceneClient(o)) made = nemi::fledge::sceneModuleOptions();
-        else {
-            const std::string game = o.gameJson.dump(-1);
-            const auto asked = nemi::fledge::modulesAsked(game, o.profile);
-            nemi::fledge::ShownModules shown;
-            if (asked == nemi::fledge::ModuleList::Automatic) showModules(o, shown);
-            if (asked != nemi::fledge::ModuleList::All) shown.parts = projectModules(o);
-            shown.fxFiles = hasFxFiles(o);
-            made = nemi::fledge::moduleOptions(game, o.profile, shown);
-        }
+        const auto made = sceneClient(o) ? nemi::fledge::sceneModuleOptions() : used(o).modules();
         for (const auto& note : made.notes) info(note);
         return made.flags;
     } catch (const std::runtime_error& e) {

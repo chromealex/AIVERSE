@@ -1,20 +1,11 @@
 #include "BuildTools.h"
-#include "engine/fledge/Call.h"
+#include "Call.h"
 #include <filesystem>
-
-// In a namespace of its own: other libraries can have a struct with the same name.
-namespace nemi_build_c {
-#include "generated/nemi_build_fdg.h"
-}
-using namespace nemi_build_c;
 
 namespace nemi::fledge {
 using namespace detail;
 
 namespace {
-struct BuildMemory {
-    ~BuildMemory() { nemi_build_fdg_thread_end(); }
-};
 struct Given {
     GivenTexts names, values, system;
     fl_str mark;

@@ -1,6 +1,9 @@
 // The code of nemibuild that works with files and programs of this computer and so cannot be in the library of the editor, which
 // Studio on the web has too. Every @export is a C function; the headers next to this file call them (docs/fledge/apps.md).
+use build_modules as optional
+use game_data as data
 use json
+use project_use as uses
 use tool_install as setup
 use toolchains as chains
 use unpackers
@@ -89,4 +92,56 @@ fn _machine(host, home: str, names, values: [str], flags: int, system: [str], ma
 
 @export(nemi_build_fdg_quoted) fn quoted(text: str) -> str {
 	return json.quote(text)
+}
+
+// ---- the parts of the engine in a build, see BuildModules.h
+
+@export(nemi_build_fdg_modules_of_rules) fn modules_of_rules(text: [u8]) -> int {
+	return optional.rules_need(text)
+}
+
+@export(nemi_build_fdg_modules_of_map) fn modules_of_map(text: [u8]) -> int {
+	return optional.map_needs(text)
+}
+
+@export(nemi_build_fdg_modules_fx) fn modules_fx(text: [u8]) -> bool {
+	return optional.names_fx(text)
+}
+
+// 0: all of them, 1: those of a list, 2: also those that the data needs.
+@export(nemi_build_fdg_modules_asked) fn modules_asked(game, target: str) -> int! {
+	let c = optional.asked(data.parse(game)?, target)?
+	return c.all ? 0 : c.automatic ? 2 : 1
+}
+
+// The options of CMake, then lines for the log.
+fn _options(o: optional.Options) -> [str] {
+	insert(o.notes, 0, o.flags)
+	return o.notes
+}
+
+@export(nemi_build_fdg_modules_options) fn modules_options(game, target: str, shown: optional.Shown) -> [str]! {
+	return _options(optional.options(data.parse(game)?, target, shown)?)
+}
+
+@export(nemi_build_fdg_modules_of_scene) fn modules_of_scene() -> [str] {
+	return _options(optional.scene_options())
+}
+
+// ---- what the files of a game show, see ProjectUse.h
+
+@export(nemi_build_fdg_project_files) fn project_files(root: str, want: int) -> int {
+	return uses.files_show(root, want)
+}
+
+@export(nemi_build_fdg_project_parts) fn project_parts(root, game: str) -> int! {
+	return uses.parts_needed(root, data.parse(game)?)
+}
+
+@export(nemi_build_fdg_project_roads) fn project_roads(root, game: str) -> bool! {
+	return uses.has_roads(root, data.parse(game)?)
+}
+
+@export(nemi_build_fdg_project_options) fn project_options(root, game, target: str, files, parts: int) -> [str]! {
+	return _options(optional.options(data.parse(game)?, target, uses.shown(files, parts, root))?)
 }
