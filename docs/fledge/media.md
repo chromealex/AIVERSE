@@ -338,7 +338,7 @@ finds the classes of the frameworks while the program runs, so one C file serves
 - Make a handler once, keep it with `js.callback` and bind what it serves with `Function.bind` (`web/tools.fdg`). A handler made for each call dies.
 - What the page throws comes back as a value from `web/attempt.js`. Bytes go straight into the memory that the C++ gives (`room`).
 - `web::breathe()` frees what handlers left. 40,000 messages of a socket and 4000 requests leave the memory where it was.
-- `engine/fledge/WebRandom.h` gives `arc4random` to the C of Fledge: Emscripten has none, and the engine did not compile for the web without it.
+- The C of Fledge asks Emscripten for `getentropy` since Fledge daf7494932, so the engine needs no `arc4random` of its own for the web.
 - Tests in Chromium: `tests/web/network` (35 cases), `tests/web/page` (321 lines), `tests/web/video` (748) and `tests/web/xr` (310), each with `build.sh`, `run.mjs` and the results of the old code.
 - Other than before: after WebGPU gives way to WebGL2 a key is reported once, not twice. An event of a plugin with `null` as data gives `{}`. An answer
   that a plugin refuses may come two steps of the promise queue earlier.
@@ -414,10 +414,58 @@ the Studio. `SoundDevice.c` joins the build (`platform/cmake/Fledge.cmake`, libr
 - `engine/audio/speech/NeuralVoice.cpp`: `neural_voice.fdg`
 - `engine/audio/speech/Speech.h`: `speech.fdg`
 - `engine/audio/fledge/Speech.cpp`: `speech.fdg`
+- `engine/net/Conn.h`: `net_conn.fdg`
+- `engine/net/Loopback.cpp`: `net_conn.fdg`
+- `engine/net/NetEnd.cpp`: `net_udp.fdg`
+- `engine/net/Udp.h`: `net_udp.fdg`
+- `engine/net/SecureUdp.h`: `net_udp.fdg`
+- `engine/net/Datagram.h`: `net_udp.fdg`
+- `engine/net/SimNet.h`: `net_sim.fdg`
+- `engine/net/SimNet.cpp`: `net_sim.fdg`
+- `engine/net/MatchTicket.h`: `net_tickets.fdg`
+- `engine/net/MatchTicket.cpp`: `net_tickets.fdg`
+- `engine/net/Crypto.h`: `net_tickets.fdg`
+- `engine/net/Crypto.cpp`: `net_tickets.fdg`
+- `engine/net/WebSocket.h`: `net_ways.fdg`
+- `engine/net/WebSocket.cpp`: `net_ways.fdg`
+- `engine/net/Socket.h`: `net_ways.fdg`
+- `engine/net/Socket.cpp`: `net_ways.fdg`
+- `engine/net/LanDiscovery.h`: `net_ways.fdg`
+- `engine/net/LanDiscovery.cpp`: `net_ways.fdg`
+- `engine/net/PlainHttp.h`: `net_ways.fdg`
+- `engine/net/PlainHttp.cpp`: `net_ways.fdg`
+- `engine/net/server/Server.h`: `match_host.fdg`
+- `engine/net/server/Server.cpp`: `match_host.fdg`
+- `engine/net/server/ServerInternal.h`: `match_house.fdg`
+- `engine/net/server/ServerMatch.cpp`: `match_play.fdg`
+- `engine/net/server/ServerHosted.cpp`: `match_hosted.fdg`
+- `engine/net/server/ServerReserved.cpp`: `match_guests.fdg`
+- `engine/net/server/ServerVoice.cpp`: `match_host.fdg`
+- `engine/net/server/Matchmaker.cpp`: `match_guests.fdg`
+- `engine/net/server/BattleControl.h`: `match_ports.fdg`
+- `engine/net/server/BattleControl.cpp`: `battle_control.fdg`
 - `engine/platform/input/InputFlow.cpp`: `input_names.fdg`
 - `engine/platform/input/InputFlowCore.h`: `input_names.fdg`
 - `engine/platform/input/TouchMotion.h`: `input_hands.fdg`
 - `engine/platform/EnhancedInputAdapter.h`: `input_hands.fdg`
+
+The client of a match is whole in Fledge too (docs/agent-handoffs/fledge-media-match-client.md).
+
+- `engine/net/NetClient.h`: `match_client.fdg` in `engine/fledge/game`
+- `engine/net/NetClient.cpp`: `match_client.fdg`
+- `engine/net/Rollback.h`: `match_peer.fdg`
+- `engine/net/Rollback.cpp`: `match_peer.fdg`
+- `engine/net/lockstep/MatchRecord.h`: `match_peer.fdg` (`record`)
+- `engine/net/lockstep/MatchRecord.cpp`: `match_peer.fdg`
+- `engine/net/BattleJoin.h`: `match_join.fdg`
+- `engine/net/BattleJoin.cpp`: `match_join.fdg`
+- `engine/net/Protocol.h`: `match_letters.fdg`
+- `engine/net/BattleProtocol.h`: `match_letters.fdg`
+- `engine/net/NetText.h`: `match_letters.fdg` (`Text`)
+- `engine/net/NetLocalize.h`: `match_letters.fdg` (`shown`)
+- `engine/net/Smoothing.h`: `net_pace.fdg` (`Smooth`)
+- `engine/net/Smoothing.cpp`: `net_pace.fdg`
+- `engine/net/HeroInput.h`: `hero_input.fdg` (`Hands`)
 
 ## To speed up before 6.0.0
 
@@ -432,3 +480,8 @@ New time (time of the C++). The price of a call from C++ goes away with the C++ 
 - gRPC channel: about 0.1 µs more for one `poll()`.
 - gRPC header tables, addresses and time limits; JSON of plugins and windows; single keys and poses.
 - The whole gRPC client in Fledge (`grpc.fdg`) has not been timed against the C++ one. Only its parts have (above).
+- A match in Fledge leaves about 98 KB of memory in each step with 14 units (movement 74, garrison 12): gigabytes in 20 minutes. Numbers for each system:
+  `tests/fledge/rules/match_memory.fdg`. It is the first thing to mend in `engine/fledge/game`. A moment to go back to costs 4.5 KB, going back 21 KB.
+- The C++ option `incrementalWorldSnapshots` (a moment holds only what has changed) is not taken over.
+- Compiler: a program with one `spawn` has all code that function values can reach checked for data races. With a whole game that took more than two
+  minutes, so `match_host.fdg` starts no thread; `judge_thread.fdg` does, for programs that want it.

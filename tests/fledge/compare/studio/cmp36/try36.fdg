@@ -1,0 +1,69 @@
+use asset_index as assets
+use building_sources as sources
+use fs
+use game_data as data
+use project_history as history
+use safe_files as safe
+
+fn _next(count: [int]) -> str {
+	count[0] += 1
+	return join(map(range(0, 16), i => chr((count[0]*(i+7)+i*31)&255)), "")
+}
+
+fn _put(dir: str, e: history.FileEdit) -> bool! {
+	let path = fs.join(dir, e.path)
+	if safe.read(path)?!=e.before { fail("changed") }
+	fs.write(path, e.after)?
+	return true
+}
+
+fn _show(e: assets.Entry) -> str = join([e.guid, e.path, e.importer, str(e.is_folder), str(e.bytes), data.write(e.settings)], " ")
+
+fn _run(x: assets.Index, dir: str, c: [str], last: [history.FileEdit]) -> str! {
+	match c[0] {
+		"rebuild" => {
+			assets.rebuild(x, c[1]=="new")?
+			return join(map(x.all, e => _show(e)), "\n")
+		}
+		"find" => { if let e = assets.by_path(x, c[1]) { return _show(assets.by_guid(x, e.guid)??e) } }
+		"patch"|"staged" => {
+			var guid = c[1]
+			if let e = assets.by_path(x, c[1]) { guid = e.guid }
+			let q = assets.change(x, guid, c[2], data.parse(c[3])?)?
+			let e = c[0]=="patch" ? assets.apply(x, q.edit)? : assets.check(x, q.edit)?
+			if c[0]=="patch" {
+				while len(last)>0 { pop(last) }
+				push(last, q.edit)
+			}
+			return (c[0]=="patch" ? _show(e) : e.path)+"\n"+q.label+"\n"+q.edit.path+"\n"+q.edit.after
+		}
+		"undo" => {
+			if len(last)==0 { return "" }
+			let e = history.reversed(last)?[0]
+			last[0] = e
+			return _show(assets.apply(x, e)?)
+		}
+		"stale" => return data.write(sources.all_stale(dir, x)?)
+		"from" => {
+			var guid = c[1]
+			if let e = assets.by_path(x, c[1]) { guid = e.guid }
+			return data.write(sources.provenance(dir, guid, x)?)
+		}
+		"recipes" => return join(sources.recipes(dir)?, "\n")
+		"recipe" => return sources.recipe_file(dir, c[1])?
+		_ => {}
+	}
+	return ""
+}
+
+@export(try36_run) fn run(dir: str, c: [str], step: fn(int)) -> str! {
+	let count = [0]
+	let x = assets.index(dir, assets.Host { random: () => _next(count), is_recoverable: p => p=="GeneratedBuildingMaterials/lost.png", publish: e => _put(dir, e)? })?
+	let out: [str] = []
+	let last: [history.FileEdit] = []
+	for i in 0..len(c)/4 {
+		step(i)
+		if let s = _run(x, dir, c[i*4..i*4+4], last) { push(out, s) } else e { push(out, "!"+e) }
+	}
+	return join(out, chr(1))
+}

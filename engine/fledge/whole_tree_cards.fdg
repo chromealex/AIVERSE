@@ -1,0 +1,328 @@
+// Cards that stand for a tree far away (engine/render/TerraWeaveArborBillboard.h, TerraWeaveImpostorAtlas.h): one picture out of its skeleton, or
+// pictures from several sides, wood and leaves apart, drawn from the model that is seen from near.
+// GPU-TWIN: exempt, once for each kind of tree when a place is loaded
+use drawn_model
+use math
+use model_cards
+use model_draft
+use trees
+use whole_cards
+use whole_model
+use whole_trees
+
+struct Tile { wide, tall, edge: int }
+
+struct CardPlan {
+	tile: Tile
+	views: int // 4, 8 or 16
+	relief: bool // a second picture has the directions of the tree and light comes from the frame, else it is painted into the colour
+}
+
+fn plan() -> CardPlan = CardPlan { tile: Tile { wide: 128, tall: 256, edge: 5 }, views: 8, relief: false }
+
+// How large a tree is on its card, cm.
+struct _Reach { half, tall: int }
+
+fn _reach(s: whole_trees.Standing, p: whole_trees.Profile) -> _Reach = _Reach { half: max(100, s.crown), tall: max(s.tall, s.tall+int(p.recipe.leaf)) }
+
+fn _laid(r: _Reach, t: Tile, x, z: f32) -> model_cards.CardTree {
+	return model_cards.CardTree {
+		x, z, across: f32(t.wide/2-t.edge)/f32(r.half), up: f32(t.tall-2*t.edge)/f32(r.tall), wide: t.wide, tall: t.tall, edge: t.edge
+	}
+}
+
+fn _bytes(pixels: [u32]) -> [u8] {
+	let out: [u8] = array(len(pixels)*4, 0)
+	for i in 0..len(pixels) {
+		let p = long(pixels[i])
+		for k in 0..4 { out[4*i+k] = int(p>>(8*k)&255) }
+	}
+	return out
+}
+
+fn _card(w: whole_model.Whole, half, tall, near: f32, sways: bool) {
+	let at = len(w.vertices)
+	for i in 0..4 {
+		let right = i==1||i==2
+		let x: f32 = right ? half : -half
+		let y: f32 = i<2 ? 0.0 : tall
+		var v = model_draft.vertex(vec3(x, y, near), vec3(0.0, 0.0, 1.0))
+		v.u = right ? 1.0 : 0.0
+		v.v = i<2 ? 1.0 : 0.0
+		if sways { v.colour = i<2 ? 16777215 : -1 }
+		push(w.vertices, v)
+	}
+	for i in [0, 1, 2, 0, 2, 3] { push(w.indices, at+i) }
+}
+
+fn _look() -> drawn_model.Look {
+	let l = drawn_model.plain_look()
+	l.alpha = model_draft.Alpha.Mask
+	l.cutoff = 0.45
+	l.picture = 0
+	l.both_sides = true
+	l.casts = false // a flat picture that turns to the camera has no shadow of a tree
+	l.rough = 0.85
+	return l
+}
+
+fn _whole(id: u64, path, name: str, wide, tall: int, pixels: [u8]) -> whole_model.Whole {
+	let w = whole_model.whole(id, path)
+	w.wishes.simpler = false
+	let i = whole_model.image(name, wide, tall, pixels)
+	i.repeats = false
+	let _ = whole_model.add_image(w, i)
+	return w
+}
+
+fn _bad(t: Tile, wide, tall: int) -> bool = t.wide<32||t.wide>wide||t.tall<32||t.tall>tall||t.edge<2||t.edge*3>=t.wide||t.edge*3>=t.tall
+
+// One card with the tree from one side, with some of its depth, so that the crown keeps its volume.
+fn billboard(id: u64, p: whole_trees.Profile, seed: u64, t: Tile) -> whole_model.Whole! {
+	if _bad(t, 1024, 1024) { fail("TerraWeave billboard resolution") }
+	let s = whole_trees.stand(p, seed, trees.NEAR)?
+	let r = _reach(s, p)
+	let pixels: [u32] = array(t.wide*t.tall, 0)
+	model_cards.stand_in(s.tree.branches, s.tree.leaves, _laid(r, t, 0.83, 0.42), true, pixels, t.wide, 0, 0)
+	let w = _whole(id, $"terraweave/arbor-billboard/{p.kind}/{seed}", "TerraWeave Arbor silhouette", t.wide, t.tall, _bytes(pixels))
+	let _look = whole_model.add_look(w, "TerraWeave tree billboard cutout", _look())
+	_card(w, f32(r.half)*0.02*0.5, f32(r.tall)*0.01, 0.0, false)
+	let mesh = whole_model.add_mesh(w, "Arbor full-tree billboard", [whole_model.part(0, 6, 0, 4, 0)])
+	let _node = whole_model.add_node(w, "Arbor impostor", -1, mesh)
+	whole_model.finish(w)?
+	return w
+}
+
+// Two cards, of wood and of leaves, that share a picture: first the views of the wood, then those of the leaves. Leaves may let light through without
+// the trunk doing so.
+struct TreeCards {
+	w: whole_model.Whole
+	views: int
+	looks: [[drawn_model.Look]] // of each view those of the wood and of the leaves
+	trims: bool // the drawn pictures leave enough of the cards empty
+}
+
+fn tree_cards(id: u64, p: whole_trees.Profile, seed: u64, c: CardPlan) -> TreeCards! {
+	let t = c.tile
+	if (c.views!=4&&c.views!=8&&c.views!=16)||_bad(t, 512, 1024)||t.wide*c.views*2>8192 { fail("TerraWeave impostor atlas settings") }
+	let s = whole_trees.stand(p, seed, trees.NEAR)?
+	let r = _reach(s, p)
+	let row = t.wide*c.views*2
+	let pixels: [u32] = array(row*t.tall, 0)
+	for v in 0..c.views {
+		let turn = 2.0*math.PI*f64(v)/f64(c.views)
+		model_cards.stand_in(s.tree.branches, s.tree.leaves, _laid(r, t, f32(math.cos(turn)), f32(math.sin(turn))), false, pixels, row, v*t.wide, (c.views+v)*t.wide)
+	}
+	let w = _whole(id, $"terraweave/arbor-impostor-atlas/{p.kind}/{seed}/{c.views}", "TerraWeave Arbor bark + foliage azimuth atlas", row, t.tall, _bytes(pixels))
+	let _bark = whole_model.add_look(w, "TerraWeave impostor bark", _look())
+	let leaves = _look()
+	leaves.vertex_colours = false // their alpha is how the wind moves them
+	let _leaves = whole_model.add_look(w, "TerraWeave impostor foliage", leaves)
+	let half = f32(r.half)*0.02*0.5
+	let tall = f32(r.tall)*0.01
+	_card(w, half, tall, 0.0, false)
+	_card(w, half, tall, 0.02, true) // 2 cm nearer, so that the two do not fight for the same depth
+	let mesh = whole_model.add_mesh(w, "Arbor full-tree billboard", [whole_model.part(0, 6, 0, 4, 0), whole_model.part(6, 6, 4, 4, 1)])
+	let _node = whole_model.add_node(w, "Arbor impostor", -1, mesh)
+	whole_model.finish(w)?
+	let looks: [[drawn_model.Look]] = []
+	for v in 0..c.views {
+		push(looks, map(range(0, 2), layer => _of_view(w.drawn.looks[layer], f32((layer*c.views+v)*t.wide), f32(row), t)))
+	}
+	return TreeCards { w, views: c.views, looks, trims: false }
+}
+
+fn _of_view(from: drawn_model.Look, left, row: f32, t: Tile) -> drawn_model.Look {
+	let l = drawn_model.copied(from)
+	l.uv_at = vec2((left+0.5)/row, 0.5/f32(t.tall))
+	l.uv_size = vec2((f32(t.wide)-1.0)/row, (f32(t.tall)-1.0)/f32(t.tall))
+	return l
+}
+
+fn _all_looks(c: TreeCards) -> [drawn_model.Look] {
+	let out = copy(c.w.drawn.looks)
+	for v in c.looks { for l in v { push(out, l) } }
+	return out
+}
+
+fn _masks(looks: [drawn_model.Look]) -> bool {
+	return len(looks)==2&&!any(looks, l => l.alpha!=model_draft.Alpha.Mask||l.picture!=0)
+}
+
+// The cards cast shadows, by the alpha of their picture alone. Before the card has them.
+fn cast(c: TreeCards) -> ! {
+	let w = c.w
+	if w.ready||w.drawn.vertices!=0||w.drawn.indices!=0||len(w.drawn.looks)!=2||len(c.looks)!=c.views { fail("TerraWeave impostor caster policy requires unuploaded atlas") }
+	if !_masks(w.drawn.looks)||len(w.images)==0||len(w.images)>2 { fail("TerraWeave impostor caster material layout") }
+	if any(c.looks, l => !_masks(l)) { fail("TerraWeave impostor caster variant layout") }
+	for l in _all_looks(c) {
+		l.casts = true
+		l.vertex_colours = false
+	}
+	w.images[0].keeps_cover = true
+	w.images[0].keeps_alpha = true
+	whole_model.look_changed(w)
+}
+
+// How far the vertices of a model go from its middle and up.
+fn _extent(m: whole_model.Whole) -> vec2 {
+	var far: f32 = 0.5
+	var top: f32 = 1.0
+	for n in m.drawn.nodes {
+		if n.mesh<0 { continue }
+		for p in m.drawn.meshes[n.mesh].parts {
+			for i in int(p.first_vertex)..min(int(p.first_vertex)+int(p.vertices), len(m.vertices)) {
+				let v = m.vertices[i]
+				far = max(far, sqrt(v.x*v.x+v.z*v.z))
+				top = max(top, v.y)
+			}
+		}
+	}
+	return vec2(far, top)
+}
+
+fn _flat_relief(row, tall: int) -> whole_model.Image {
+	let pixels: [u8] = array(row*tall*4, 255)
+	for i in 0..row*tall {
+		pixels[4*i] = 128
+		pixels[4*i+1] = 128
+	}
+	let out = whole_model.image("TerraWeave Arbor impostor relief", row, tall, pixels)
+	out.repeats = false
+	return out
+}
+
+// Draws the model that is seen from near, whose materials are its wood and its leaves, from every side into the pictures, and gives the cards its size.
+fn draw_near(c: TreeCards, near: whole_model.Whole, plan: CardPlan) -> ! {
+	let w = c.w
+	let t = plan.tile
+	if c.views==0||len(w.images)==0||len(w.vertices)!=8 { fail("TerraWeave impostor atlas not built") }
+	let row = t.wide*c.views*2
+	if plan.relief&&len(w.images)==1 { let _ = whole_model.add_image(w, _flat_relief(row, t.tall)) }
+	let atlas = w.images[0]
+	if atlas.wide!=row||atlas.tall!=t.tall { fail("TerraWeave impostor atlas size") }
+	let size = _extent(near)
+	for i in 0..8 {
+		w.vertices[i].x = w.vertices[i].x<0.0 ? -size.x : size.x
+		w.vertices[i].y = w.vertices[i].y>0.001 ? size.y : 0.0
+	}
+	whole_model.finish(w)?
+	let fine = model_cards.FINE
+	let r = whole_cards.room(t.wide*fine, t.tall*fine, plan.relief)
+	for i in 0..len(atlas.pixels) { atlas.pixels[i] = 0 }
+	let none_there: [u8] = []
+	let bumps = plan.relief ? w.images[1].pixels : none_there
+	let seen = [model_cards.nothing(), model_cards.nothing()]
+	for v in 0..c.views {
+		let turn = 2.0*math.PI*f64(v)/f64(c.views)
+		let cosine = f32(math.cos(turn))
+		let sine = f32(math.sin(turn))
+		let light = vec3(sine*0.6+cosine*0.35, 0.75, cosine*0.6-sine*0.35)
+		for layer in 0..2 {
+			let shot = model_cards.CardShot {
+				low: vec3(0.0), high: vec3(0.0), light: light/sqrt(light.x*light.x+light.y*light.y+light.z*light.z), cosine, sine,
+				across: f32(t.wide*fine/2-t.edge*fine)/size.x, up: f32(t.tall*fine-2*t.edge*fine)/size.y, foot: f32(t.tall*fine-1-t.edge*fine),
+				wide: t.wide*fine, tall: t.tall*fine, kind: plan.relief ? model_cards.CardKind.Relief : model_cards.CardKind.Tree, leaves: layer==1
+			}
+			model_cards.clear(r)
+			if layer<len(near.drawn.looks) { _draw_layer(near, layer, shot, r) }
+			let b = model_cards.crown(r, t.wide, t.tall, atlas.pixels, bumps, row, (layer*c.views+v)*t.wide)
+			if b.x1!=0 {
+				let s = seen[layer]
+				seen[layer] = model_cards.CardBox { x0: min(s.x0, b.x0), y0: min(s.y0, b.y0), x1: max(s.x1, b.x1), y1: max(s.y1, b.y1) }
+			}
+		}
+	}
+	c.trims = any(seen, b => model_cards.area(model_cards.fitted(b, t.wide, t.tall, model_cards.CardFit.Auto))<t.wide*t.tall)
+	for l in _all_looks(c) {
+		l.colour = vec4(1.0)
+		l.cutoff = 0.5
+	}
+	if plan.relief { _with_relief(c, near)? }
+}
+
+fn _draw_layer(near: whole_model.Whole, layer: int, s: model_cards.CardShot, r: model_cards.CardRoom) {
+	for n in near.drawn.nodes {
+		if n.mesh<0 { continue }
+		for p in near.drawn.meshes[n.mesh].parts { if p.material==layer { whole_cards.draw(near, p, s, r) } }
+	}
+}
+
+fn _with_relief(c: TreeCards, near: whole_model.Whole) -> ! {
+	let w = c.w
+	for i in 0..len(w.vertices) { // green of the relief goes down the picture with its rows
+		w.vertices[i].nx = 0.0
+		w.vertices[i].ny = 0.0
+		w.vertices[i].nz = 1.0
+		w.vertices[i].tx = 1.0
+		w.vertices[i].ty = 0.0
+		w.vertices[i].tz = 0.0
+		w.vertices[i].tw = -1.0
+	}
+	for looks in c.looks {
+		for k in 0..len(looks) {
+			looks[k].normals = 1
+			looks[k].rough = 0.85
+			if k==1&&len(near.drawn.looks)>1 {
+				let from = drawn_model.copied(near.drawn.looks[1])
+				looks[k].through = from.through
+				looks[k].block = from.block
+			}
+		}
+	}
+	w.drawn.looks = map(c.looks[0], l => drawn_model.copied(l))
+	return whole_model.finish(w)
+}
+
+// Cuts away what is empty on the cards in all views, in 1, 3 or 8 rows.
+fn trim(c: TreeCards, bands: int) -> ! {
+	if c.views==0||(bands!=1&&bands!=3&&bands!=8) { fail("expected one, three or eight tree atlas bands") }
+	let w = c.w
+	if len(w.images)==0||len(w.vertices)!=8||len(w.indices)!=12||len(w.images[0].pixels)!=w.images[0].wide*w.images[0].tall*4 { fail("expected baked CPU impostor cards") }
+	let atlas = w.images[0]
+	let corners = copy(w.vertices)
+	let vertices: [model_draft.DraftVertex] = []
+	let indices: [int] = []
+	for layer in 0..2 {
+		let made = array(32, corners[0])
+		let count = model_cards.cut(atlas.pixels, atlas.wide, atlas.tall, c.views, layer*c.views, bands, corners[4*layer..4*layer+4], layer==1, made)
+		let old = w.drawn.meshes[0].parts[layer]
+		w.drawn.meshes[0].parts[layer] = whole_model.part(len(indices), count*6, len(vertices), count*4, old.material)
+		for k in 0..count { for i in [0, 1, 2, 0, 2, 3] { push(indices, len(vertices)+4*k+i) } }
+		for k in 0..count*4 { push(vertices, made[k]) }
+	}
+	w.vertices = vertices
+	w.indices = indices
+	return whole_model.finish(w)
+}
+
+const _WORLD: long = 1000000000 // cm
+
+// The view to show of a tree that is turned by `turn` thousandths of a degree; places are in cm.
+fn view(turn: long, x, z, eye_x, eye_z: long, views: int) -> int! {
+	if (views!=4&&views!=8&&views!=16)||turn<0||turn>=360000||any([x, z, eye_x, eye_z], v => v<-_WORLD||v>_WORLD) { fail("TerraWeave impostor selection") }
+	return model_cards.view_from(int(turn), f64(eye_x-x), f64(eye_z-z), views) // whole numbers first: far from the middle of the world nothing is lost
+}
+
+test "cards of a tree take the size of the near model" {
+	let p = whole_trees._oak()
+	let plan = CardPlan { tile: Tile { wide: 32, tall: 64, edge: 2 }, views: 4, relief: true }
+	let c = tree_cards(1, p, 5, plan)?
+	assert len(c.looks)==4&&c.w.images[0].wide==256&&len(c.w.vertices)==8
+	cast(c)?
+	assert c.looks[3][1].casts&&c.w.images[0].keeps_cover
+	let near = whole_trees.by_recipe(2, p, 5, whole_trees._look())?
+	draw_near(c, near.w, plan)?
+	assert len(c.w.images)==2&&c.w.drawn.looks[0].normals==1
+	trim(c, 3)?
+	assert len(c.w.vertices)%4==0&&len(c.w.indices)*2==len(c.w.vertices)*3
+	assert view(90000, 0, 0, 0, 100, 4)?==3&&view(0, 0, 0, 100, 0, 4)?==1
+}
+
+test "one card" {
+	let w = billboard(1, whole_trees._oak(), 5, Tile { wide: 64, tall: 128, edge: 3 })?
+	assert len(w.vertices)==4&&any(w.images[0].pixels, b => int(b)==255)
+	var why = ""
+	if let _ = billboard(1, whole_trees._oak(), 5, Tile { wide: 64, tall: 128, edge: 30 }) {} else e { why = e }
+	assert why=="TerraWeave billboard resolution"
+}

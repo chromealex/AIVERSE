@@ -1,0 +1,279 @@
+// A plain mesh that a scene draws, with what makes it water: engine/render/Renderer3DItems.h (DrawItem), NereidFlowBinding.h, NereidRangeBatch.h, and the
+// numbers that its shader gets (Renderer3DDrawUniforms.h, bindMeshDrawState of Renderer3DRipples.cpp). Only for the picture.
+// GPU-TWIN: exempt, it hands numbers to the card. SIMD: exempt, a few numbers for each draw.
+use drawn_model
+use encoding
+use gpu
+use gpu_draw
+use item_rows
+use math
+use ripples
+use water_looks
+
+const WATER = 256 // more of what a draw asks for, see drawn_model.fdg
+const FALLS = 512 // water that comes down: never what a mirror shows
+
+const NUMBERS = 168 // of a draw, 672 bytes
+const FEW_NUMBERS = 44 // of one whose rings are in a picture, 176 bytes
+const RINGS = 64 // numbers of 16 rings
+const CLEAR_FROM: f32 = 0.99 // a draw with less alpha is seen through
+
+value struct Shape {
+	points, indices: int // buffers; 0: none
+	count: long // of indices
+	low, high: vec3
+}
+
+// The rings on the water of all draws of a picture, as the card and as the processor choose from them.
+struct RingSource {
+	id: long // nothing else has it
+	events: [ripples.RippleEvent]
+	places: [ripples.RipplePlace] // exact; empty: only the card can choose
+}
+
+// Which rings a draw wants.
+struct RingAsk {
+	source: RingSource
+	west, south, east, north: f32 // from the middle of the source
+	water: u64
+	most: int
+	good: bool
+	exact: ripples.RippleBox // where that is in the world
+	waits: bool // the rings of the draw are not chosen yet
+}
+
+// Whoever owns the picture of a current says here that it is gone.
+struct Life {
+	id: long
+	there: bool
+}
+
+struct Water {
+	rings, shapes: [f32] // of 16 rings: x, z, radius, strength; and way x, way z, narrow, 1 for a wake
+	wind, stream, rapid: vec4 // `stream`: x, z of the current, how white it is, the size of its noise
+	first, count: long // its indices; `count` 0: all of the mesh
+	flow: int // the texture of the current, or 0
+	flow_at: vec4 // least x and z, 1/width, 1/depth
+	life: Life?
+	box: [f32] // least corner, largest corner; empty: nobody knows
+	ask: RingAsk?
+	morph: f32
+}
+
+struct MeshDraw {
+	shape: Shape
+	model: [f32] // columns
+	colour: vec4
+	asks: int // bits, see drawn_model.fdg
+	shine, glow: f32
+	water: Water?
+}
+
+fn water() -> Water = Water {
+	rings: array(RINGS, f32(0.0)), shapes: array(RINGS, f32(0.0)), wind: vec4(0.0), stream: vec4(0.0), rapid: vec4(0.0), first: 0, count: 0, flow: 0, flow_at: vec4(0.0), life: none,
+	box: [], ask: none, morph: 0.0
+}
+
+fn asks(d: MeshDraw, what: int) -> bool = d.asks&what!=0
+fn seen_through(d: MeshDraw) -> bool = d.colour.w<CLEAR_FROM
+
+fn _alive(w: Water) -> bool {
+	if let l = w.life { return l.there }
+	return true
+}
+fn alive(d: MeshDraw) -> bool {
+	if let w = d.water { return _alive(w) }
+	return true
+}
+fn _flows(w: Water) -> bool = w.flow!=0&&w.flow_at.z>0.0&&w.flow_at.w>0.0&&_alive(w)
+fn flows(d: MeshDraw) -> bool {
+	if let w = d.water { return _flows(w) }
+	return false
+}
+fn has_box(d: MeshDraw) -> bool {
+	if let w = d.water { return len(w.box)!=0 }
+	return false
+}
+fn first(d: MeshDraw) -> long {
+	if let w = d.water { return w.first }
+	return 0
+}
+// Indices of its own range, or 0.
+fn range(d: MeshDraw) -> long {
+	if let w = d.water { return w.count }
+	return 0
+}
+fn indices(d: MeshDraw) -> long = range(d)!=0 ? range(d) : d.shape.count
+
+// ---- rings
+
+fn _finite(x: f32) -> bool = x-x==0.0
+fn _known(x: f64) -> bool = x-x==0.0
+
+const FAR: f32 = 16384.0 // metres from the middle of a source
+
+fn good_ask(a: RingAsk) -> bool {
+	let n = len(a.source.events)
+	if n==0||n>MOST_EVENTS||!a.good||a.most<1||a.most>16||a.water==0 { return false }
+	for v in [a.west, a.south, a.east, a.north] {
+		if !_finite(v)||abs(v)>FAR { return false }
+	}
+	return a.west<=a.east&&a.south<=a.north
+}
+
+const MOST_EVENTS = 256
+
+fn good_source(s: RingSource) -> bool {
+	if len(s.events)==0||len(s.events)>MOST_EVENTS { return false }
+	for e in s.events {
+		for v in [e.x, e.z, e.radius, e.strength, e.way_x, e.way_z, e.narrow, e.wake] {
+			if !_finite(v) { return false }
+		}
+		if abs(e.x)>FAR||abs(e.z)>FAR||e.radius<0.0||e.radius>1000.0||(e.low==0&&e.high==0) { return false }
+	}
+	return true
+}
+
+// Whether the processor can choose the rings.
+fn can_wait(a: RingAsk) -> bool {
+	if !good_ask(a)||len(a.source.places)!=len(a.source.events) { return false }
+	let e = a.exact
+	return _known(e.west)&&_known(e.east)&&_known(e.south)&&_known(e.north)&&e.west<=e.east&&e.south<=e.north
+}
+
+// Chooses the rings of a draw that waits for them. Says whether it did.
+fn choose_rings(d: MeshDraw) -> bool {
+	if let w = d.water {
+		if let a = w.ask {
+			if !a.waits { return false }
+			let out: [f32] = array(2*RINGS, 0.0)
+			if can_wait(a) { ripples.of_events(a.source.events, a.source.places, a.water, a.exact, a.most, array(a.most, 0.0), array(a.most, 0), out) }
+			for i in 0..RINGS {
+				w.rings[i] = out[i]
+				w.shapes[i] = out[RINGS+i]
+			}
+			a.waits = false
+			return true
+		}
+	}
+	return false
+}
+
+// ---- draws that can be one
+
+extern fn _compare(a, b: ptr, bytes: long) -> int = "memcmp"
+fn _bits(x: f32) -> u64 = encoding.f32_bits(f64(x))
+fn _same(a, b: f32) -> bool = _bits(a)==_bits(b)
+
+fn _same3(a, b: vec3) -> bool = _same(a.x, b.x)&&_same(a.y, b.y)&&_same(a.z, b.z)
+fn _same4(a, b: vec4) -> bool = _same(a.x, b.x)&&_same(a.y, b.y)&&_same(a.z, b.z)&&_same(a.w, b.w)
+fn _all_same(a, b: [f32], n: int) -> bool = _compare(gpu.inside_floats(a, 0), gpu.inside_floats(b, 0), 4*long(n))==0
+fn _life(w: Water) -> long {
+	if let l = w.life { return l.id }
+	return 0
+}
+
+// Whether two ranges of water differ in nothing but the range.
+fn alike(a, b: MeshDraw) -> bool {
+	if let x = a.water {
+		if let y = b.water {
+			let s = a.shape
+			let t = b.shape
+			return len(x.box)!=0&&len(y.box)!=0&&s.points!=0&&s.indices!=0&&s.points==t.points&&s.indices==t.indices&&s.count==t.count&&a.asks==b.asks&&_alive(x)&&_alive(y)&&
+				_same3(s.low, t.low)&&_same3(s.high, t.high)&&_all_same(a.model, b.model, 16)&&_same4(a.colour, b.colour)&&_same(a.shine, b.shine)&&
+				_same(a.glow, b.glow)&&_all_same(x.rings, y.rings, RINGS)&&_all_same(x.shapes, y.shapes, RINGS)&&_same4(x.wind, y.wind)&&_same4(x.stream, y.stream)&&
+				_same4(x.rapid, y.rapid)&&x.flow==y.flow&&_same4(x.flow_at, y.flow_at)&&_life(x)==_life(y)
+		}
+	}
+	return false
+}
+
+// ---- numbers for the shader
+
+// What is the same for all draws of a view.
+struct View {
+	white: int // a texture
+	mirror: f32? // the height of the water that the mirror of this picture belongs to
+	mark: f32 // of the step of quality, or 0: its shader does not look for one
+	packed: bool // the least program stops at the first empty ring
+	studio: int // what the Studio wants to see, 0: the picture
+	calls: bool // every draw in a colour of its own
+	drawn: int // with such a colour so far
+}
+
+fn _put(to: [f32], at: int, v: vec4) {
+	to[at] = v.x
+	to[at+1] = v.y
+	to[at+2] = v.z
+	to[at+3] = v.w
+}
+
+fn _middle_y(d: MeshDraw) -> f32 {
+	let m = d.model
+	let x = (d.shape.low.x+d.shape.high.x)*f32(0.5)
+	let y = (d.shape.low.y+d.shape.high.y)*f32(0.5)
+	let z = (d.shape.low.z+d.shape.high.z)*f32(0.5)
+	return m[1]*x+m[5]*y+m[9]*z+m[13]
+}
+
+// Which way the shader goes: 0 lit, 1 not lit, -1 water, -2 water that the mirror does not belong to, -3 water that falls.
+fn _way(d: MeshDraw, v: View) -> f32 {
+	if !asks(d, WATER) { return asks(d, drawn_model.UNLIT) ? 1.0 : 0.0 }
+	if asks(d, FALLS) { return -3.0 }
+	var way: f32 = -1.0
+	if let y = v.mirror {
+		if !water_looks.same_plane(_middle_y(d), y, 0.025) { way = -2.0 }
+	}
+	return v.mark!=0.0&&has_box(d)&&range(d)!=0&&seen_through(d) ? way-v.mark : way
+}
+
+// Writes the numbers of a draw to `to` (NUMBERS) and binds the picture of its current. False: that is gone, nothing may be drawn.
+fn bind(g: gpu.Gpu, d: MeshDraw, v: View, to: [f32]) -> bool {
+	if !alive(d) { return false }
+	for i in 0..16 { to[i] = d.model[i] }
+	_put(to, 16, d.colour)
+	let wet = asks(d, WATER)
+	var shade: f32 = asks(d, drawn_model.NOT_SHADED) ? 0.0 : 1.0
+	for i in 24..NUMBERS { to[i] = 0.0 }
+	var flow = 0
+	if let w = d.water {
+		// 2 to 3: the fine disc around the camera moves its points too.
+		if wet&&w.morph>0.0&&shade>0.5 { shade = f32(2.0)+w.morph }
+		for i in 0..RINGS {
+			to[24+i] = w.rings[i]
+			to[88+i] = w.shapes[i]
+		}
+		_put(to, 152, w.wind)
+		_put(to, 156, w.stream)
+		_put(to, 160, w.rapid)
+		if _flows(w) {
+			_put(to, 164, w.flow_at)
+			flow = w.flow
+		}
+	}
+	_put(to, 20, vec4(_way(d, v), d.shine, shade, d.glow))
+	if v.packed { _to_front(to) }
+	gpu_draw.set_texture(g, 6, flow!=0 ? flow : v.white)
+	if v.studio==2||v.studio==4||v.studio==9 { to[20] = f32(10+v.studio) }
+	if v.calls {
+		v.drawn += 1
+		_put(to, 16, item_rows.call_colour(v.drawn))
+		to[20] = 2.0
+	}
+	return true
+}
+
+fn _to_front(to: [f32]) {
+	let rings = to[24..88]
+	let shapes = to[88..152]
+	water_looks.to_front(rings, shapes)
+	for i in 0..RINGS {
+		to[24+i] = rings[i]
+		to[88+i] = shapes[i]
+	}
+}
+
+fn bind_shape(g: gpu.Gpu, s: Shape) {
+	gpu_draw.set_vertices(g, s.points, 0)
+	gpu_draw.set_indices(g, s.indices, 0)
+}

@@ -1,5 +1,6 @@
 // Streaming of textures and of pages (engine/fledge/{texture_stream,stream_object,page_stream}.fdg): random work whose trace was that of the
 // C++ before, as hashes.
+#include "by_order.h"
 #include "engine/gfx/TextureResidentStreamer.h"
 #include "engine/gfx/VirtualTexturePrefetchAdapter.h"
 #include <chrono>
@@ -471,7 +472,7 @@ int main() {
         int seeds;
         std::function<void()> work;
         uint64_t was;
-    } parts[] = {{"queue", 400, queue, 0xec56f94b5fbbf397}, {"levels", 400, levels, 0x3f7c2abd89192314}, {"atlas", 200, atlas, 0x95615ae4455842c8}, {"files", 40, [&] { files(dir); }, 0xe138a586456ad018}};
+    } parts[] = {{"queue", 400, queue, 0xec56f94b5fbbf397}, {"levels", 400, levels, 0x3f7c2abd89192314}, {"atlas", 200, atlas, BY_ORDER(0x95615ae4455842c8, 0x92707cfd9a71bc2b)}, {"files", 40, [&] { files(dir); }, 0xe138a586456ad018}};
     int bad = 0;
     for (const auto& part : parts) {
         uint64_t all = 0;

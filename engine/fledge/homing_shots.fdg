@@ -36,38 +36,51 @@ fn _put[T](n: [T], i: int, v: space.Three[T]) {
 	n[i+2] = v.z
 }
 
+struct Aimed[T] {
+	from, at, aim: space.Three[T]
+	far: T // the step of one that follows
+	age, lasts: long
+	follows, lives, there: bool
+}
+
 // One shot for a tick. A shot that lives no more is left alone, like one that is WRONG.
-fn step[T: real.Real](s: Shots[T], i: int) -> int {
-	let at = SHOT*i
-	let life = s.w[_WORDS*i+_LASTS]
-	let age = s.w[_WORDS*i+_AGE]
-	let follows = s.b[_BYTES*i+_FOLLOWS]==1
-	let far = s.n[at+_STEP]
-	if s.b[_BYTES*i+_LIVES]==0||life==0||life>MOST_TICKS||age>life||follows&&(far<real.whole(far, 0)||far==real.whole(far, 0)) { return WRONG }
-	s.b[_BYTES*i+_THERE] = 0
-	if age==life {
-		s.b[_BYTES*i+_LIVES] = 0
+fn aimed[T: real.Real](s: Aimed[T]) -> int {
+	let zero = real.whole(s.far, 0)
+	if !s.lives||s.lasts==0||s.lasts>MOST_TICKS||s.age>s.lasts||s.follows&&(s.far<zero||s.far==zero) { return WRONG }
+	s.there = false
+	if s.age==s.lasts {
+		s.lives = false
 		return ENDED
 	}
-	let now = age+1
-	s.w[_WORDS*i+_AGE] = now
-	let aim = _three(s.n, at+_AIM)
-	var there = false
-	if follows {
-		let from = _three(s.n, at+_AT)
-		let way = space.gap(aim, from)
+	s.age += 1
+	if s.follows {
+		let way = space.gap(s.aim, s.at)
 		let left = real.root(space.dot(way, way))
-		there = !(far<left)||left==real.whole(left, 0)
-		_put(s.n, at+_AT, there ? aim : space.plus(from, space.scaled(way, far/left)))
+		s.there = !(s.far<left)||left==zero
+		s.at = s.there ? s.aim : space.plus(s.at, space.scaled(way, s.far/left))
 	} else {
-		let from = _three(s.n, at)
-		_put(s.n, at+_AT, space.plus(from, space.scaled(space.gap(aim, from), real.ratio(far, long(now), long(life)))))
-		there = now==life
+		s.at = space.plus(s.from, space.scaled(space.gap(s.aim, s.from), real.ratio(s.far, s.age, s.lasts)))
+		s.there = s.age==s.lasts
 	}
-	if there { s.b[_BYTES*i+_THERE] = 1 }
-	if !there&&now!=life { return FLIES }
-	s.b[_BYTES*i+_LIVES] = 0
-	return there ? LANDED : ENDED
+	if !s.there&&s.age!=s.lasts { return FLIES }
+	s.lives = false
+	return s.there ? LANDED : ENDED
+}
+
+// The same for the shot of a row.
+fn step[T: real.Real](s: Shots[T], i: int) -> int {
+	let at = SHOT*i
+	let x = Aimed {
+		from: _three(s.n, at), at: _three(s.n, at+_AT), aim: _three(s.n, at+_AIM), far: s.n[at+_STEP], age: long(s.w[_WORDS*i+_AGE]), lasts: long(s.w[_WORDS*i+_LASTS]),
+		follows: s.b[_BYTES*i+_FOLLOWS]==1, lives: s.b[_BYTES*i+_LIVES]!=0, there: s.b[_BYTES*i+_THERE]!=0
+	}
+	let how = aimed(x)
+	if how==WRONG { return how }
+	_put(s.n, at+_AT, x.at)
+	s.w[_WORDS*i+_AGE] = x.age
+	s.b[_BYTES*i+_LIVES] = x.lives ? 1 : 0
+	s.b[_BYTES*i+_THERE] = x.there ? 1 : 0
+	return how
 }
 
 // All shots for a tick. `gone` gets the rows of those that are over, also of those that were before; `landed` who arrived, by entity.

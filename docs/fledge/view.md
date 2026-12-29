@@ -7,12 +7,15 @@ Code: `view`, `fx`, `ui`, `splash`, `spine`. Rules: [Fledge in the engine](../fl
 | Interface: stretched pictures of frames and buttons | `ui_patch.fdg` | the axes in `UiPatch.h`, `UiPatch.cpp` |
 | Interface: scrolling with a finger | `ui_touch.fdg` | `UiTouchScroll.h` |
 | Interface: events, fields, what a finger scrolls, showing the keyboard | `ui_layer.fdg` | the events in `UiLayer.cpp`, `UiKeyboard.cpp` |
+| Interface: where files are looked for, texts `@key` of documents | `ui_files.fdg` | the same in `UiLayer.cpp`, `Renderer.cpp` |
 | Interface: linear colours with alpha | `ui_colour.fdg` | `UiColor.h` |
 | Interface: the documents of RmlUi, for all that works on them | `ui_tree.fdg`, `engine/ui/fledge/Tree.cpp` | |
 | Interface: the screen reader | `ui_reader.fdg` | `UiScreenReader.cpp` |
 | Interface: texts that do not fit | `ui_fit.fdg` | `UiTextFit.cpp` |
 | Picture of a flat map: ground, fog, dots, marks, frame | `minimap.fdg` | the drawing in `PlanarMinimap.h` |
 | Particles: descriptions of effects, reading and writing | `fx_effect.fdg`, `fx_read.fdg`, `fx_write.fdg` | the reading, checks and writing in `FxEffect.cpp` |
+| Particles: files of effects with their programs, graphs of shaders and volumes of distances, how long an effect lasts | `fx_files.fdg` | `FxEffect.cpp`, `fledge/EffectFile.cpp`, see "Ready" |
+| Particles: who owns the effects of a view, their names, pictures, meshes, files and what lies around | `effects.fdg` over `fx_show.fdg` | `fledge/ParticleSystem.cpp`, see "Ready" |
 | Graphs of effects: values and functions | `graph_values.fdg`, `json_tree.fdg` | `SpectraValueGraph.h` |
 | Graphs of effects: modules, links, programs, the way of particles | `effect_graph.fdg` | `VfxGraph.h`, `SpectraGraphV2.h`, `SpectraRuntimeCodegen.h` |
 | Graphs of effects: inputs from the game and their sources | `graph_inputs.fdg` | the readers in `SpectraInstanceParameters.h`, `SpectraDataInterfaces.h` |
@@ -799,7 +802,23 @@ The host of a client starts the loading screen and shows the skeletons, so these
 device that notes every call: 11,500 random blocks of a project with whole starts, 16,600 random plays of the skeletons of `tests/data/spine` with
 spoiled files among them; no difference. A skeleton takes 0.66 of the time.
 
+Controls on the screen and the lines over a race: 9,500 random players with 200 steps of fingers, buttons and settings and 60 races each, 64 million numbers
+of what they do and draw: all equal in every bit. The report of texts that do not fit has a test of its own.
+
+Effects of particles (`effects.fdg`, over the same `fx_show.fdg` as the C++): 1.8 million random steps of all operations with the effects of `demos` and
+`examples`, broken files, effects that start others, a device that fails: the same handles, particles, lights, looks, texts of errors and calls of the device, 0.87
+of the time, memory flat over 8,000 frames. Two things differ: `init` that works clears the error of one before, and a graph of a shader that does not compile
+is told in `errors` only, not on stderr as well. 6,000 random files with programs, graphs, volumes and comments: equal, there and back.
+
+- `engine/fx/FxEffect.cpp`: `fx_files.fdg`
+- `engine/fx/fledge/EffectFile.h`: `fx_files.fdg`
+- `engine/fx/fledge/EffectFile.cpp`: `fx_files.fdg`
+- `engine/fx/ParticleSystem.h`: `effects.fdg`
+- `engine/fx/fledge/ParticleSystem.cpp`: `effects.fdg`
 - `engine/view/Frustum.h`: `plane_tests.fdg`
+- `engine/ui/TouchControls.h`: `touch_controls.fdg`
+- `engine/ui/RaceHud.h`: `race_hud.fdg`
+- `engine/ui/UiLanguage.h`: `ui_language.fdg`
 - `engine/splash/SplashData.h`: `splash_file.fdg`, `splash_play.fdg`, `splash_screen.fdg`
 - `engine/splash/SplashData.cpp`: `splash_file.fdg`, `splash_play.fdg`, `splash_screen.fdg`
 - `engine/splash/SplashScreen.h`: `splash_screen.fdg`

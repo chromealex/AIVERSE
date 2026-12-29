@@ -1,0 +1,99 @@
+// Saves of the state of one mechanic (save and load of engine/mechanics/Persistence.h): a version, the number of its kind, its fields. A save is taken only
+// if it makes sense and would be written again byte for byte, so nobody gets a state that the rules could not have made.
+use archive
+use hashes
+
+const MOST_BYTES = 1048576
+const _VERSION = 1
+
+// Nothing of a state that makes no sense. `go` writes the fields, or reads them into the state.
+fn save[S](kind: int, s: S, sound: fn(S) -> bool, go: fn(archive.Archive, S)) -> [u8] {
+	if !sound(s) { return [] }
+	let a = archive.writer()
+	archive.wide(a, _VERSION, 4)
+	archive.wide(a, kind, 2)
+	go(a, s)
+	return a.data
+}
+
+// Reads into `fresh`, a state as it is at the beginning. None if the bytes are no such save.
+fn load[S](kind: int, data: [u8], fresh: S, sound: fn(S) -> bool, go: fn(archive.Archive, S)) -> S? {
+	if len(data)>MOST_BYTES { return none }
+	let a = archive.reader(data)
+	if archive.wide(a, 0, 4)!=_VERSION||archive.wide(a, 0, 2)!=kind||!a.ok { return none }
+	go(a, fresh)
+	if !a.ok||archive.left(a)!=0||!sound(fresh) { return none }
+	let again = save(kind, fresh, sound, go)
+	if len(again)!=len(data) { return none }
+	for i in 0..len(data) { if again[i]!=data[i] { return none } }
+	return fresh
+}
+
+// Fields of a row of whole numbers from the place `from`: so many bytes each, 0 for a yes or a no.
+fn row(a: archive.Archive, s: [long], from: int, sizes: [int]) {
+	for i in 0..len(sizes) {
+		if sizes[i]==0 { s[from+i] = archive.flag(a, s[from+i]!=0) ? 1 : 0 } else { s[from+i] = archive.wide(a, s[from+i], sizes[i]) }
+	}
+}
+
+fn empty[T](list: [T]) { while len(list)>0 { pop(list) } }
+
+// How many rows, then each. Those of a table rise by their first number, as the keys of a map do.
+fn rows(a: archive.Archive, list: [long], sizes: [int], table: bool) {
+	let step = len(sizes)
+	let n = archive.count(a, len(list)/step, step)
+	if !a.writing { empty(list) }
+	for i in 0..n {
+		if !a.writing { for _ in 0..step { push(list, 0) } }
+		row(a, list, step*i, sizes)
+		if !a.ok { return }
+		if table&&i>0&&list[step*i]<=list[step*(i-1)] { a.ok = false }
+	}
+}
+
+fn sealed(data: [u8]) -> u64 = hashes.fnv64_bytes(hashes.fnv64_word(hashes.FNV64, u64(len(data)), 4), data)
+
+// The sum of a state for the checksum of a match: of its kind and its fields; the state may make no sense.
+fn sum_of[S](kind: int, s: S, go: fn(archive.Archive, S)) -> u64 {
+	let a = archive.writer()
+	archive.wide(a, kind, 2)
+	go(a, s)
+	return sealed(a.data)
+}
+
+// The same of a whole save (policyHash of engine/mechanics/PolicyCommon.h); 0 of a state that makes no sense.
+fn sum_of_save(data: [u8]) -> u64 = len(data)==0 ? 0 : sealed(data)
+
+struct _Both { on: bool, n: int }
+fn _go(a: archive.Archive, s: _Both) {
+	s.on = archive.flag(a, s.on)
+	s.n = archive.signed(a, s.n, 4)
+}
+fn _read(data: [u8]) -> int {
+	if let s = load(9, data, _Both { on: false, n: 0 }, x => x.n>=0, _go) { return s.n }
+	return -1
+}
+
+test "only what would be written again" {
+	let data = save(9, _Both { on: true, n: 5 }, x => x.n>=0, _go)
+	assert len(data)==11&&_read(data)==5
+	data[6] = 2
+	assert _read(data)==-1
+	data[6] = 1
+	push(data, 0)
+	assert _read(data)==-1&&len(save(9, _Both { on: true, n: -5 }, x => x.n>=0, _go))==0
+}
+
+fn _table(data: [u8], table: bool) -> int {
+	let a = archive.reader(data)
+	let list: [long] = [9]
+	rows(a, list, [2, 0], table)
+	return a.ok ? len(list) : -1
+}
+
+test "rows of a table rise" {
+	let a = archive.writer()
+	rows(a, [3, 1, 3, 0], [2, 0], false)
+	assert len(a.data)==10&&_table(a.data, false)==4&&_table(a.data, true)==-1
+	assert sum_of_save([])==0&&sum_of_save(a.data)==sealed(a.data)
+}

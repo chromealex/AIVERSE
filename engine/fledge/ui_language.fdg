@@ -1,0 +1,52 @@
+// The interface in the language of the player (engine/i18n/README.md), and a report of texts that do not fit.
+//
+// The table of a language may have "@font": "fonts/NotoSansSC-Regular.otf" (or several, a comma between them) and "@direction": "rtl", only if it is not the
+// usual one of the language. Fonts are loaded once and stay; they are used only for letters that those of the game and the engine lack.
+use game_data as data
+use game_texts as texts
+use places
+use text_direction
+use ui_fit
+
+struct Look {
+	fonts: [str] // to load now
+	later: [str] // to load when a text needs them: other languages in the list of languages show their own names
+	is_rtl: bool
+	language: str // of the keyboard on the screen
+}
+
+fn look(t: texts.Texts, others: [str]) -> Look {
+	let way = texts.about(t, "@direction")??""
+	let is_rtl = way=="rtl"||way!="ltr"&&text_direction.is_rtl_language(t.language)
+	return Look { fonts: texts.fonts(texts.about(t, "@font")??""), later: others, is_rtl, language: t.language }
+}
+
+// For NEMI_UI_TEXT_REPORT=<file.json>, which asks the client for the texts that do not fit in its last frames.
+fn report(language: str, is_rtl: bool, frame: long, all: [ui_fit.Tight]) -> str {
+	let q = data.quoted
+	let rows = map(all, x => "\n    {\"document\": "+q(x.document)+", \"element\": "+q(x.element)+", \"text\": "+q(x.text)+", \"overflowX\": "+places.fixed(f64(x.wide), 1)+", \"overflowY\": "+places.fixed(f64(x.high), 1)+", \"clipped\": "+str(x.is_cut)+"}")
+	return "{\n  \"language\": "+q(language)+",\n  \"rtl\": "+str(is_rtl)+",\n  \"frame\": "+str(frame)+",\n  \"overflows\": ["+join(rows, ",")+(len(rows)>0 ? "\n  " : "")+"]\n}\n"
+}
+
+// The last frames only, when the screen has settled. `last` 0: the client does not say how many it makes.
+fn is_time(frame, last: long) -> bool = last<=0||frame>=last-4
+
+test "a language" {
+	let t = texts.nothing()
+	texts.add(t, "ar", "{\"@font\": \"a.ttf, b.ttf\", \"x\": \"y\"}")?
+	texts.add(t, "ur", "{\"@direction\": \"ltr\"}")?
+	texts.speak(t, "ar-EG", ["en"])
+	let l = look(t, ["c.otf"])
+	assert l.is_rtl&&len(l.fonts)==2&&l.fonts[1]=="b.ttf"&&l.later[0]=="c.otf"
+	texts.speak(t, "ur", [])
+	assert !look(t, []).is_rtl&&len(look(t, []).fonts)==0
+	assert is_time(56, 60)&&!is_time(55, 60)&&is_time(0, 0)
+}
+
+test "the report" {
+	assert report("en", false, 3, [])=="{\n  \"language\": \"en\",\n  \"rtl\": false,\n  \"frame\": 3,\n  \"overflows\": []\n}\n"
+	let one = ui_fit.Tight { document: "a", element: "p#b", text: "say \"c\"\n", wide: 1.25, high: 0.0, is_cut: true }
+	let all = report("de", true, 9, [one, one])
+	assert contains(all, "\"overflows\": [\n    {\"document\": \"a\", \"element\": \"p#b\", \"text\": \"say \\\"c\\\"\\n\", \"overflowX\": 1.2, \"overflowY\": 0.0, \"clipped\": true},\n    {")
+	assert contains(all, "true}\n  ]\n}\n")
+}

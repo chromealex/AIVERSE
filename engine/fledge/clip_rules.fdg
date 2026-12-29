@@ -76,13 +76,13 @@ const GREW = 1
 const ROSE = 2
 const FELL = 3
 
-fn _more(a, b: long) -> bool = (a>b)!=((a<0)!=(b<0)) // without a sign
+fn is_more(a, b: long) -> bool = (a>b)!=((a<0)!=(b<0)) // without a sign
 
 // What each counter and flag did since the last look. A counter that is new did nothing, a flag that is new was not up.
 fn changes(before: [str], counts_before: [long], now: [str], counts: [long], flags_before: [str], up_before: [bool], flags: [str], up: [bool], grown, turned: [u8]) {
 	let old: {str: long} = {}
 	for i in 0..len(before) { old[before[i]] = counts_before[i] }
-	for i in 0..len(now) { grown[i] = has(old, now[i])&&_more(counts[i], old[now[i]]) ? GREW : 0 }
+	for i in 0..len(now) { grown[i] = has(old, now[i])&&is_more(counts[i], old[now[i]]) ? GREW : 0 }
 	let was: {str: bool} = {}
 	for i in 0..len(flags_before) { was[flags_before[i]] = up_before[i] }
 	for i in 0..len(flags) {
@@ -147,7 +147,7 @@ fn walked(w: Walker, d: root_motion.RootPlace) -> Walker {
 }
 
 test "small rules" {
-	assert phase(2.5, 2.0)==0.25&&phase(1.0, 0.0)== -1.0
+	assert phase(2.5, 2.0)==0.25&&phase(1.0, 0.0)==-1.0
 	assert !on_card(AUTO, false, 23, 24, 12, true)&&on_card(AUTO, true, 13, 24, 12, true)&&!on_card(AUTO, true, 12, 24, 12, true)
 	let now = [RouteNow { step: 0, time: 0.0, done: 0 }]
 	let p = go([RouteStep { seconds: 1.0, whole: 0.5, loop: false }, RouteStep { seconds: 1.0, whole: -1.0, loop: true }], now, 2.5)

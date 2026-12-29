@@ -1,0 +1,198 @@
+// The objects of a flat map or of a scene as Studio shows them when they have no model: a box each, with its colour. The same boxes are what a pointer
+// hits (picking.fdg) and what a name of the page means.
+use authored_place as authored
+use game_data as data
+use ground
+use map_doc
+use real
+use scene_objects as objects
+
+const MOST = 2000
+const _LARGEST = 100000.0 // half of a side
+
+struct Box {
+	id: str
+	x, y, z, half_x, half_y, half_z: f32
+	r, g, b: f32
+	yaw: f32
+	light, is_wall: bool // a wall is a collider that can be turned
+	wide, deep: f32 // half of the space along x and z that it takes, turned as it is
+}
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+// ---- names
+
+fn thing_id(e: map_doc.MapThing, at: int) -> str = e.id!=""&&authored.has_place(data.member(e.extra, "components")) ? "entity:@"+e.id : "entity:"+str(at)
+
+// `kind` is "light", "collider" or "spawn"; objects that stay the same after a change of their order have a name of their own.
+fn part_id(kind: str, of: data.Node, at: int) -> str {
+	if kind!="light" { return kind+":"+str(at) }
+	let own = data.text_in(of, "entityId", "")
+	return "light:"+(own!="" ? own : "legacy:"+str(at))
+}
+
+// The place in `things` of an object that the page names, -1 for none.
+fn thing_of(d: map_doc.MapData, id: str) -> int {
+	if starts_with(id, "entity:@") {
+		let at = map_doc.thing_at(d, id[8..])
+		return at>=0&&authored.has_place(data.member(d.things[at].extra, "components")) ? at : -1
+	}
+	if !starts_with(id, "entity:")||len(id)==7 { return -1 }
+	var n: long = 0
+	for c in id[7..] {
+		if c<'0'||c>'9' { return -1 }
+		n = n*10+int(c)-'0'
+		if n>2147483647 { return -1 }
+	}
+	return n<len(d.things) ? int(n) : -1
+}
+
+// What a page hears of a click on `id`, which may be empty.
+fn picked(d: map_doc.MapData, id: str) -> data.Node {
+	let at = thing_of(d, id)
+	let out = data.new_object()
+	data.put(out, "hit", data.Node { kind: data.TRUTH, text: str(at>=0), names: [], items: [] })
+	data.put(out, "index", data.number_of(at))
+	if at>=0 { data.put(out, "entityId", data.text_of(d.things[at].id)) }
+	if id!="" { data.put(out, "objectId", data.text_of(id)) }
+	return out
+}
+
+// ---- boxes
+
+fn _box(id: str, spot: [f64], half: [f64], r, g, b: f32) -> Box = Box {
+	id, x: f32(spot[0]), y: f32(spot[1]), z: f32(spot[2]), half_x: f32(half[0]), half_y: f32(half[1]), half_z: f32(half[2])
+	r, g, b, yaw: 0.0, light: false, is_wall: false, wide: 0.0, deep: 0.0
+}
+
+fn _add(out: [Box], b: Box) {
+	for v in [b.x, b.y, b.z, b.half_x, b.half_y, b.half_z, b.yaw] { if v-v!=0.0 { return } }
+	for v in [b.half_x, b.half_y, b.half_z] { if v<=0.0||v>_LARGEST { return } }
+	let c = abs(cos(b.yaw))
+	let s = abs(sin(b.yaw))
+	b.wide = c*b.half_x+s*b.half_z
+	b.deep = s*b.half_x+c*b.half_z
+	push(out, b)
+}
+
+fn _three(at: data.Node) -> [f64] {
+	if at.kind!=data.LIST||len(at.items)<3 { return [] }
+	return map(range(0, 3), i => at.items[i].kind==data.NUMBER ? objects.value(at.items[i].text) : 0.0)
+}
+
+fn _land(d: map_doc.MapData, level: f32) -> ground.Land = ground.Land { w: d.w, h: d.h, corners: d.corners, fine: d.heights, levels: d.levels, level }
+
+// The heights that are only seen, if they fit the map.
+fn _detail(d: map_doc.MapData) -> ground.Detail {
+	let k = long(d.detail_scale)
+	let fits = k>0&&k<=8&&d.w>0&&d.h>0&&(d.w*k+1)*(d.h*k+1)==len(d.detail)
+	return ground.Detail { scale: fits ? int(k) : 0, fine: d.detail }
+}
+
+// `is_scene`: a project of scenes, whose lights have heights of their own. `level`: metres in a level of cliffs, `one`: 1 as the numbers
+// of the simulation have it (real.fdg).
+fn all[T: real.Real](d: map_doc.MapData, is_scene: bool, level: f32, one: T) -> [Box] {
+	let out: [Box] = []
+	let land = _land(d, level)
+	let detail = _detail(d)
+	let lights = data.member(d.extra, "lights")
+	if lights.kind==data.LIST {
+		for i in 0..len(lights.items) {
+			if len(out)>=MOST { return out }
+			let spot = objects.spot("light", lights.items[i])
+			if len(spot)==0 { continue }
+			let b = _box(part_id("light", lights.items[i], i), spot, [0.25, 0.25, 0.25], 1.0, 0.8, 0.4)
+			b.light = true
+			if !is_scene { b.y += ground.height(land, detail, b.x, b.z) }
+			_add(out, b)
+		}
+	}
+	if d.is_scene {
+		_walls(data.member(d.extra, "colliders"), out)
+		_starts(data.member(d.extra, "spawns"), out)
+		return out
+	}
+	for i in 0..len(d.things) {
+		if len(out)>=MOST { return out }
+		if let b = _thing(d.things[i], i, land, detail, one) { _add(out, b) }
+	}
+	return out
+}
+
+fn _thing[T: real.Real](e: map_doc.MapThing, i: int, land: ground.Land, detail: ground.Detail, one: T) -> Box? {
+	let parts = data.member(e.extra, "components")
+	let has_place = authored.has_place(parts)
+	var y = 0.0
+	if has_place {
+		let at = authored.of(e.x, e.z, parts, one)??[]
+		if len(at)==0 { return none }
+		y = real.float(at[1])
+	}
+	if !_finite(f64(e.x))||!_finite(f64(e.z))||e.at.kind!=data.NOTHING { return none } // a place on a planet: planet_view.fdg
+	let b = _box(thing_id(e, i), [f64(e.x), 0.0, f64(e.z)], [0.5, 0.6, 0.5], 0.83, 0.76, 0.48)
+	b.y = has_place ? f32(y)+0.6 : ground.height(land, detail, b.x, b.z)+0.6
+	let facing = data.member(e.extra, "facing") // degrees with the clock from north, seen from above
+	if facing.kind==data.NUMBER&&_finite(objects.value(facing.text)) { b.yaw = f32(-objects.value(facing.text)*3.141592653589793/180.0) }
+	if has_place { b.yaw = f32(objects.turns(parts)[1]*3.141592653589793/180.0) }
+	match e.owner {
+		0 => { _paint(b, 0.65, 0.75, 0.84) }
+		1 => { _paint(b, 0.44, 0.70, 0.98) }
+		2 => { _paint(b, 0.94, 0.52, 0.42) }
+		_ => {}
+	}
+	return b
+}
+
+fn _paint(at: Box, r, g, b: f32) {
+	at.r = r
+	at.g = g
+	at.b = b
+}
+
+fn _walls(all: data.Node, out: [Box]) {
+	if all.kind!=data.LIST { return }
+	for i in 0..len(all.items) {
+		if len(out)>=MOST { return }
+		let of = all.items[i]
+		let spot = objects.spot("collider", of)
+		if len(spot)==0 { continue }
+		let yaw = data.member(of, "yaw")
+		if yaw.kind==data.NUMBER {
+			let b = _box(part_id("collider", of, i), spot, _three(data.member(of, "half")), 0.65, 0.63, 0.97)
+			b.is_wall = true
+			b.yaw = f32(objects.value(yaw.text)*6.283185307179586)
+			_add(out, b)
+		} else {
+			let low = _three(data.member(of, "min"))
+			let high = _three(data.member(of, "max"))
+			_add(out, _box(part_id("collider", of, i), spot, map(range(0, 3), k => (high[k]-low[k])*0.5), 0.65, 0.63, 0.97))
+		}
+	}
+}
+
+fn _starts(all: data.Node, out: [Box]) {
+	if all.kind!=data.LIST { return }
+	for i in 0..len(all.items) {
+		if len(out)>=MOST { return }
+		let spot = objects.spot("spawn", all.items[i])
+		if len(spot)>0 { _add(out, _box(part_id("spawn", all.items[i], i), spot, [0.42, 0.9, 0.42], 0.48, 0.89, 0.63)) }
+	}
+}
+
+test "boxes of a map and of a scene" {
+	let none_ = map_doc.empty(4, 4)
+	none_.extra = data.parse("{\"lights\":[{\"x\":1,\"z\":2,\"height\":3,\"entityId\":\"a\"},{\"x\":\"no\",\"height\":3}]}")?
+	let thing = map_doc.thing_of(data.parse("{\"id\":\"t\",\"type\":\"x\",\"x\":1,\"z\":1,\"owner\":2,\"components\":{\"Transform\":{\"y\":2,\"yaw\":90}}}")?)
+	push(none_.things, thing)
+	let a = all(none_, false, 1.5, real.Float { v: 1.0 })
+	assert join(map(a, b => b.id), " ")=="light:a light:legacy:1 entity:@t"
+	assert a[0].light&&a[0].y==3.0&&abs(a[2].y-2.6)<0.0001&&abs(a[2].wide-0.5)<0.0001&&a[2].r==f32(0.94)
+	assert thing_of(none_, "entity:0")==0&&thing_of(none_, "entity:@t")==0&&thing_of(none_, "entity:1")==-1&&thing_of(none_, "entity:x")==-1
+	assert data.write(picked(none_, "sky"))=="{\"hit\":false,\"index\":-1,\"objectId\":\"sky\"}"
+	none_.is_scene = true
+	none_.extra = data.parse("{\"colliders\":[{\"min\":[0,0,0],\"max\":[2,4,6]},{\"center\":[1,1,1],\"half\":[1,1,2],\"yaw\":0.25},{\"min\":[1,1,1],\"max\":[0,2,2]}],\"spawns\":[[1,2,3],[1]]}")?
+	let b = all(none_, true, 1.5, real.Float { v: 1.0 })
+	assert join(map(b, x => x.id), " ")=="collider:0 collider:1 spawn:0"
+	assert b[0].half_z==3.0&&b[1].is_wall&&abs(b[1].wide-2.0)<0.0001&&b[2].half_y==f32(0.9)
+}

@@ -1,6 +1,7 @@
 // Where people walk in a city and how cars turn (engine/fledge/traffic_walks.fdg, traffic_turns.fdg behind engine/game/Traffic.cpp): cities with a
 // network of roads and cities of tiles with squares and islands, cars of all sizes. The digests are those of the C++ before. Prints times with
 // an argument.
+#include "by_order.h"
 #include "engine/core/Hash.h"
 #include "engine/game/Traffic.h"
 #include "engine/game/fledge/TrafficWays.h"
@@ -209,7 +210,7 @@ void times() {
 
 int main(int argc, char**) {
     if (argc > 1) return times(), 0;
-    const uint64_t want[]{0x7cce51545361b5b0, 0x7bb3a26e4f019005, 0xcf19f681b6d45cad};
+    const uint64_t want[]{0x7cce51545361b5b0, BY_ORDER(0x7bb3a26e4f019005, 0x8db355e92bbe73c4), BY_ORDER(0xcf19f681b6d45cad, 0x7744f38dcf08c9a2)};
     int bad = 0;
     for (size_t i = 0; i < std::size(want); ++i)
         if (const uint64_t got = digest(i + 1); got != want[i]) ++bad, std::printf("%zu: %016llx, not %016llx\n", i, (unsigned long long)got, (unsigned long long)want[i]);

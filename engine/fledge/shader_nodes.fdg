@@ -1,0 +1,196 @@
+// What each node of a shader graph is in the text of a shader, for GLSL and for Metal. Every value is a vec4. The words are made here: of what an
+// author writes only checked letters and numbers get this far.
+//
+// The shader around it gives sg_uv, sg_screen (vec2), sg_input, sg_color, sg_particle (vec4: age, lifetime, a number of its own), sg_world,
+// sg_object, sg_normal, sg_view (vec3) and sg_time.
+//
+// GPU-TWIN: exempt: writes text. SIMD: exempt: the same.
+
+struct Language {
+	metal: bool
+	v2, v3, v4: str
+}
+
+fn language(metal: bool) -> Language {
+	return metal ? Language { metal, v2: "float2", v3: "float3", v4: "float4" } : Language { metal, v2: "vec2", v3: "vec3", v4: "vec4" }
+}
+
+// Without a division by 0: never nearer to it than 0.00001.
+fn _away(v, x: str) -> str = $"(mix({v}(-1.0),{v}(1.0),step({v}(0.0),{x}))*max(abs({x}),{v}(0.00001)))"
+
+fn _unit(x: str) -> str = $"({x}/max(length({x}),0.00001))"
+
+// Numbers of a lattice around a place; `id_f` is where in its cell the place is.
+fn _lattice(l: Language, id: str, turned: bool, code: [str]) -> str {
+	for k in 0..4 {
+		let t = $"{id}_h{k}"
+		let corner = $"{l.v2}({k%2}.0,{k/2}.0)"
+		push(code, $"float {t}=fract(sin(dot({id}_i+{corner},{l.v2}(127.1,311.7)))*43758.5453);\n")
+		if turned { push(code, $"{t}=dot({l.v2}(cos({t}*6.2831853),sin({t}*6.2831853)),{id}_f-{corner});\n") }
+	}
+	push(code, $"{id}_f={id}_f*{id}_f*(3.0-2.0*{id}_f);\n")
+	return $"{l.v4}(mix(mix({id}_h0,{id}_h1,{id}_f.x),mix({id}_h2,{id}_h3,{id}_f.x),{id}_f.y)"+(turned ? "*0.5+0.5" : "")+")"
+}
+
+// The nearest of the points that lie one in each cell.
+fn _cells(l: Language, id: str, code: [str]) -> str {
+	let v = l.v2
+	push(code, $"float {id}_d=8.0;\nfor(int sy=-1;sy<=1;++sy)for(int sx=-1;sx<=1;++sx)")
+	push(code, $"{{{v} cell={v}(float(sx),float(sy)); {v} q={id}_i+cell; {v} h=fract(sin({v}(dot(q,{v}(127.1,311.7)),dot(q,{v}(269.5,183.3))))*43758.5453); ")
+	push(code, $"{id}_d=min({id}_d,length(cell+h-{id}_f));}}\n")
+	return $"{l.v4}({id}_d)"
+}
+
+// A normal from heights. The slope comes from the neighbours on the screen, so no direction of the texture is needed; places and heights have the
+// same unit. The result is scaled before it gets its length, or far cameras would make it flat.
+fn _relief(l: Language, a: [str], id: str, code: [str]) -> str {
+	let v = l.v3
+	let dx = l.metal ? "dfdx" : "dFdx"
+	let dy = l.metal ? "dfdy" : "dFdy"
+	push(code, $"{v} {id}_p={dx}({a[0]}.xyz), {id}_q={dy}({a[0]}.xyz);\n")
+	push(code, $"float {id}_d=length({a[1]}.xyz);\n")
+	push(code, $"{v} {id}_n={id}_d>0.000000000001?{a[1]}.xyz/{id}_d:{v}(0.0,1.0,0.0);\n")
+	push(code, $"{v} {id}_r=cross({id}_q,{id}_n), {id}_t=cross({id}_n,{id}_p);\n")
+	push(code, $"{id}_d=dot({id}_p,{id}_r);\n")
+	push(code, $"{v} {id}_g=abs({id}_d)*{id}_n-sign({id}_d)*({dx}({a[2]}.r)*{id}_r+{dy}({a[2]}.r)*{id}_t);\n")
+	push(code, $"float {id}_scale=max(abs({id}_g.x),max(abs({id}_g.y),abs({id}_g.z)));\n")
+	push(code, $"{id}_g/=max({id}_scale,0.00000000000000000001);\n")
+	return $"{l.v4}(({id}_scale>0.00000000000000000001?"+_unit(id+"_g")+$":{id}_n),0.0)"
+}
+
+fn _source(l: Language, op: str) -> str {
+	let v = l.v4
+	return match op {
+		"uv" => v+"(sg_uv,0.0,1.0)",
+		"input" => "sg_input",
+		"time" => v+"(sg_time)",
+		"worldPosition" => v+"(sg_world,1.0)",
+		"objectPosition" => v+"(sg_object,1.0)",
+		"normal" => v+"("+_unit("sg_normal")+",0.0)",
+		"viewDirection" => v+"("+_unit("sg_view")+",0.0)",
+		"vertexColor" => "sg_color",
+		"screenPosition" => v+"(sg_screen,0.0,1.0)",
+		"particleAge" => v+"(sg_particle.x)",
+		"particleLifetime" => v+"(sg_particle.y)",
+		"particleAge01" => v+"(clamp(sg_particle.x/max(sg_particle.y,0.00001),0.0,1.0))",
+		"particleRandom" => v+"(sg_particle.z)",
+		_ => ""
+	}
+}
+
+fn _of_one(l: Language, op, x: str) -> str {
+	let v = l.v4
+	return match op {
+		"reciprocal" => $"{v}(1.0)/"+_away(v, x),
+		"sin"|"cos"|"atan"|"abs"|"sign"|"floor"|"ceil"|"fract"|"fwidth" => $"{op}({x})",
+		"ddx" => (l.metal ? "dfdx" : "dFdx")+$"({x})",
+		"ddy" => (l.metal ? "dfdy" : "dFdy")+$"({x})",
+		"round" => $"floor({x}+{v}(0.5))",
+		"truncate" => $"sign({x})*floor(abs({x}))",
+		"negate" => "-"+x,
+		"tan" => $"sin({x})/"+_away(v, $"cos({x})"),
+		"asin"|"acos" => $"{op}(clamp({x},{v}(-1.0),{v}(1.0)))",
+		"radians" => x+"*0.01745329252",
+		"degrees" => x+"*57.2957795131",
+		"exp"|"exp2" => $"{op}(clamp({x},{v}(-80.0),{v}(80.0)))",
+		"log"|"log2" => $"{op}(max({x},{v}(0.00001)))",
+		"sqrt" => $"sqrt(max({x},{v}(0.0)))",
+		"inverseSqrt" => $"{v}(1.0)/sqrt(max({x},{v}(0.00001)))",
+		"clamp" => $"clamp({x},{v}(0.0),{v}(1.0))",
+		"oneMinus" => $"{v}(1.0)-{x}",
+		"normalize" => _unit(x),
+		"normalize3" => $"{v}("+_unit(x+".xyz")+",0.0)",
+		"length" => $"{v}(length({x}))",
+		"length3" => $"{v}(length({x}.xyz))",
+		"red" => $"{v}({x}.r)",
+		"green" => $"{v}({x}.g)",
+		"blue" => $"{v}({x}.b)",
+		"alpha" => $"{v}({x}.a)",
+		"rgb" => $"{v}({x}.rgb,1.0)",
+		"checkerboard" => $"{v}(abs(fract((floor({x}.x)+floor({x}.y))*0.5)*2.0))",
+		"luminance" => $"{v}(dot({x}.rgb,{l.v3}(0.2126,0.7152,0.0722)))",
+		"srgbToLinear" => $"{v}({x}.rgb*({x}.rgb*({x}.rgb*0.305306011+0.682171111)+0.012522878),{x}.a)",
+		"linearToSrgb" => $"{v}(mix({x}.rgb*12.92,1.055*pow(max({x}.rgb,{l.v3}(0.0)),{l.v3}(0.416666667))-0.055,step({l.v3}(0.0031308),{x}.rgb)),{x}.a)",
+		"normalUnpack" => $"{v}("+_unit($"({x}.xyz*2.0-1.0)")+",0.0)",
+		_ => ""
+	}
+}
+
+fn _of_two(l: Language, op, x, y: str) -> str {
+	let v = l.v4
+	let grey = $"mix({l.v3}(dot({x}.rgb,{l.v3}(0.2126,0.7152,0.0722))),{x}.rgb,"
+	let turn = l.metal ? "atan2" : "atan"
+	return match op {
+		"add" => $"{x} + {y}",
+		"subtract" => $"{x} - {y}",
+		"multiply" => $"{x} * {y}",
+		"divide" => x+"/"+_away(v, y),
+		"atan2" => $"{turn}({x},"+_away(v, y)+")",
+		"pow" => $"exp(clamp(log(max(abs({x}),{v}(0.00001)))*{y},{v}(-80.0),{v}(80.0)))",
+		"min"|"max"|"step" => $"{op}({x},{y})",
+		"modulo" => $"{x}-"+_away(v, y)+$"*floor({x}/"+_away(v, y)+")",
+		"dot"|"distance" => $"{v}({op}({x},{y}))",
+		"dot3" => $"{v}(dot({x}.xyz,{y}.xyz))",
+		"distance3" => $"{v}(distance({x}.xyz,{y}.xyz))",
+		"cross" => $"{v}(cross({x}.xyz,{y}.xyz),0.0)",
+		"reflect" => $"{v}(reflect({x}.xyz,"+_unit(y+".xyz")+"),0.0)",
+		"setAlpha" => $"{v}({x}.rgb,{y}.r)",
+		"append" => $"{v}({x}.xy,{y}.xy)",
+		"polarUV" => $"{v}(length({x}.xy-{y}.xy),{turn}({x}.y-{y}.y,{x}.x-{y}.x+0.000001)/6.28318530718+0.5,0.0,1.0)",
+		"desaturate" => $"{v}({grey}1.0-{y}.r),{x}.a)",
+		"saturation" => $"{v}({grey}{y}.r),{x}.a)",
+		"contrast" => $"{v}(({x}.rgb-0.5)*{y}.r+0.5,{x}.a)",
+		"normalStrength" => $"{v}("+_unit($"{l.v3}({x}.xy*{y}.r,{x}.z)")+",0.0)",
+		"lessThan" => $"{v}(1.0)-step({y},{x})",
+		"greaterThan" => $"{v}(1.0)-step({x},{y})",
+		"equal" => $"{v}(1.0)-step({v}(0.00001),abs({x}-{y}))",
+		_ => ""
+	}
+}
+
+fn _of_more(l: Language, op: str, a: [str]) -> str {
+	let v = l.v4
+	let x = a[0]
+	let y = a[1]
+	let z = a[2]
+	return match op {
+		"mix" => $"mix({x},{y},{z})",
+		"clampRange" => $"clamp({x},min({y},{z}),max({y},{z}))",
+		"inverseLerp" => $"({z}-{x})/"+_away(v, $"({y}-{x})"),
+		"remap" => $"{a[3]}+({x}-{y})/"+_away(v, $"({z}-{y})")+$"*({a[4]}-{a[3]})",
+		"refract" => $"{v}(refract("+_unit(x+".xyz")+","+_unit(y+".xyz")+$",{z}.r),0.0)",
+		"fresnel" => $"{v}(pow(max(1.0-clamp(dot("+_unit(x+".xyz")+","+_unit(y+".xyz")+$"),0.0,1.0),0.00001),max({z}.r,0.0)))",
+		"combine" => $"{v}({x}.r,{y}.r,{z}.r,{a[3]}.r)",
+		"tilingOffset" => $"{v}({x}.xy*{y}.xy+{z}.xy,0.0,1.0)",
+		"panner" => $"{v}({x}.xy+{y}.xy*{z}.r,0.0,1.0)",
+		"branch" => $"mix({z},{y},step({v}(0.5),{x}))",
+		_ => ""
+	}
+}
+
+// The value of node `id` with the inputs `a`. Lines that have to stand before it go into `code`.
+fn value(l: Language, op, id: str, a: [str], code: [str]) -> str {
+	if op=="smoothstep" {
+		push(code, $"{l.v4} {id}_t=clamp(({a[2]}-{a[0]})/"+_away(l.v4, $"({a[1]}-{a[0]})")+$",{l.v4}(0.0),{l.v4}(1.0));\n")
+		return $"{id}_t*{id}_t*({l.v4}(3.0)-2.0*{id}_t)"
+	}
+	if op=="rotateUV" {
+		push(code, $"{l.v2} {id}_p={a[0]}.xy-{a[1]}.xy; float {id}_c=cos({a[2]}.r),{id}_s=sin({a[2]}.r);\n")
+		return $"{l.v4}({l.v2}({id}_c*{id}_p.x-{id}_s*{id}_p.y,{id}_s*{id}_p.x+{id}_c*{id}_p.y)+{a[1]}.xy,0.0,1.0)"
+	}
+	if op=="flipbook" {
+		push(code, $"float {id}_c=max(floor({a[1]}.r),1.0),{id}_r=max(floor({a[2]}.r),1.0); float {id}_f=floor(max({a[3]}.r,0.0)); {id}_f-=floor({id}_f/({id}_c*{id}_r))*{id}_c*{id}_r;\n")
+		return $"{l.v4}(({a[0]}.xy+{l.v2}({id}_f-floor({id}_f/{id}_c)*{id}_c,floor({id}_f/{id}_c)))/{l.v2}({id}_c,{id}_r),0.0,1.0)"
+	}
+	if op=="noise"||op=="gradientNoise"||op=="voronoi" {
+		push(code, $"{l.v2} {id}_i=floor({a[0]}.xy),{id}_f=fract({a[0]}.xy);\n")
+		return op=="voronoi" ? _cells(l, id, code) : _lattice(l, id, op=="gradientNoise", code)
+	}
+	if op=="normalFromHeight" { return _relief(l, a, id, code) }
+	return match len(a) {
+		0 => _source(l, op)
+		1 => _of_one(l, op, a[0])
+		2 => _of_two(l, op, a[0], a[1])
+		_ => _of_more(l, op, a)
+	}
+}

@@ -1,0 +1,199 @@
+// Ways of mobs over the blocks of a world that anyone may change (docs of voxel-nav, tests/libraries/voxel_tests.cpp): they walk, step up, drop, swim and
+// go aslant without cutting corners; and the places where new ones may appear. There is no prepared map of ways, so the next question sees every change.
+// GPU-TWIN: exempt — one search at a time with a budget of its own; crowds ask the maps of ways (nav), which have their twins.
+use best_first
+use chances
+
+// What the world tells of a block: whether it is there at all, stops a body, is a fluid.
+const KNOWN = 1
+const SOLID = 2
+const FLUID = 4
+
+struct Walker {
+	what: fn(ivec3) -> int // of the marks above
+	height, step, drop: int // blocks: of the body, the highest step up, the deepest fall
+	swims, aslant: bool
+	most: int // cells that one search may settle
+}
+
+fn walker(what: fn(ivec3) -> int) -> Walker = Walker { what, height: 2, step: 1, drop: 3, swims: true, aslant: false, most: 4096 }
+
+fn _is(w: Walker, p: ivec3, mark: int) -> bool {
+	let ask = w.what
+	return (ask(p)&mark)!=0
+}
+
+fn is_open(w: Walker, p: ivec3) -> bool {
+	let ask = w.what
+	return (ask(p)&(KNOWN|SOLID))==KNOWN
+}
+
+fn is_fluid(w: Walker, p: ivec3) -> bool = _is(w, p, FLUID)
+
+// Feet at p: the body has room, and there is ground below or a fluid to swim in.
+fn stands(w: Walker, p: ivec3) -> bool {
+	for y in 0..w.height { if !is_open(w, p+ivec3(0, y, 0)) { return false } }
+	return w.swims&&is_fluid(w, p)||_is(w, p+ivec3(0, -1, 0), SOLID)
+}
+
+fn _same(a, b: ivec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+value struct _Node { f, g: int, at: ivec3 }
+value struct _Best { cost: int, from: ivec3 }
+
+fn _sooner(a, b: _Node) -> bool {
+	if a.f!=b.f { return a.f<b.f }
+	if a.g!=b.g { return a.g<b.g }
+	if a.at.x!=b.at.x { return a.at.x<b.at.x }
+	if a.at.y!=b.at.y { return a.at.y<b.at.y }
+	return a.at.z<b.at.z
+}
+
+struct Way {
+	path: [ivec3] // the cells of the feet, start and goal too; empty: there is no way
+	settled: int
+	spent: bool // the budget was not enough
+}
+
+struct _Search {
+	w: Walker
+	start, goal: ivec3
+	near: int
+	best: {long: _Best}
+	way: Way
+	found: bool
+	end: ivec3
+}
+
+// No search goes farther than a million blocks from its start.
+fn _key(s: _Search, p: ivec3) -> long {
+	let d = p-s.start
+	return long(d.x+1048576)<<42|long(d.y+1048576)<<21|long(d.z+1048576)
+}
+
+fn _guess(s: _Search, p: ivec3) -> int = 10*(abs(p.x-s.goal.x)+abs(p.z-s.goal.z))+8*abs(p.y-s.goal.y)
+
+fn _visit(s: _Search, n: _Node) -> best_first.Step {
+	if s.best[_key(s, n.at)].cost<n.g { return best_first.Step.Skip }
+	let d = n.at-s.goal
+	if abs(d.x)+abs(d.y)+abs(d.z)<=s.near {
+		s.found = true
+		s.end = n.at
+		return best_first.Step.Stop
+	}
+	s.way.settled++
+	if s.way.settled>s.w.most {
+		s.way.spent = true
+		return best_first.Step.Stop
+	}
+	return best_first.Step.Expand
+}
+
+fn _relax(s: _Search, n: _Node, to: ivec3, cost: int, f: best_first.Frontier[_Node]) {
+	let g = n.g+cost
+	let k = _key(s, to)
+	if has(s.best, k)&&s.best[k].cost<=g { return }
+	s.best[k] = _Best { cost: g, from: n.at }
+	best_first.add(f, _Node { f: g+_guess(s, to), g, at: to })
+}
+
+// Up it needs room above the cell it stands in, down the column in front has to be free.
+fn _clear(w: Walker, p, side: ivec3, dy: int) -> bool {
+	if dy>0 {
+		for y in w.height..w.height+dy { if !is_open(w, p+ivec3(0, y, 0)) { return false } }
+		return true
+	}
+	for i in 0..-dy {
+		if !is_open(w, p+side+ivec3(0, -i, 0))||!is_open(w, p+side+ivec3(0, w.height-1-i, 0)) { return false }
+	}
+	return true
+}
+
+fn _corner(w: Walker, p: ivec3, x, z: int) -> bool =
+	is_open(w, p+ivec3(x, 0, 0))&&is_open(w, p+ivec3(0, 0, z))&&is_open(w, p+ivec3(x, 1, 0))&&is_open(w, p+ivec3(0, 1, z))
+
+let _SIDES = [-1, 0, 1, 0, 0, -1, 0, 1, -1, -1, -1, 1, 1, -1, 1, 1]
+
+fn _spread(s: _Search, n: _Node, f: best_first.Frontier[_Node]) {
+	let w = s.w
+	for d in 0..(w.aslant ? 8 : 4) {
+		let x: int = _SIDES[2*d]
+		let z: int = _SIDES[2*d+1]
+		if d>=4&&!_corner(w, n.at, x, z) { continue }
+		for i in 0..w.step+w.drop+1 {
+			let dy = w.step-i
+			let to = ivec3(n.at.x+x, n.at.y+dy, n.at.z+z)
+			if !stands(w, to)||!_clear(w, n.at, ivec3(x, 0, z), dy) { continue }
+			_relax(s, n, to, (d>=4 ? 14 : 10)+(dy>0 ? 5*dy : -2*dy)+(is_fluid(w, to) ? 10 : 0), f)
+			break
+		}
+	}
+	if w.swims&&is_fluid(w, n.at) {
+		for dy in [1, -1] {
+			let to = n.at+ivec3(0, dy, 0)
+			if stands(w, to) { _relax(s, n, to, 12, f) }
+		}
+	}
+}
+
+// The way of the feet from `start` to `goal`, or to any cell at most `near` blocks from it.
+fn way(w: Walker, start, goal: ivec3, near: int) -> Way {
+	let s = _Search { w, start, goal, near, best: {}, way: Way { path: [], settled: 0, spent: false }, found: false, end: start }
+	if !stands(w, start) { return s.way }
+	let before: fn(_Node, _Node) -> bool = (a, b) => _sooner(a, b)
+	let f = best_first.frontier(before)
+	s.best[_key(s, start)] = _Best { cost: 0, from: start }
+	best_first.add(f, _Node { f: _guess(s, start), g: 0, at: start })
+	best_first.search(f, best_first.ALL, () => true, n => _visit(s, n), (n, more) => _spread(s, n, more))
+	if !s.found { return s.way }
+	var p = s.end
+	push(s.way.path, p)
+	while !_same(p, start) {
+		p = s.best[_key(s, p)].from
+		push(s.way.path, p)
+	}
+	reverse(s.way.path)
+	return s.way
+}
+
+// ---- where a new one may appear
+
+struct Nursery {
+	light: fn(ivec3) -> int // of the sky in the upper 4 bits, of lamps in the lower
+	block: fn(ivec3) -> int
+	most_light, sky_darkening: int // 11 at night
+	radius, nearest, tall: int
+	attempts: int
+	ground: [int] // blocks to stand on; none: any
+}
+
+fn _fits(w: Walker, n: Nursery, p: ivec3) -> bool {
+	if !stands(w, p)||is_fluid(w, p) { return false }
+	let below = p+ivec3(0, -1, 0)
+	if !_is(w, below, KNOWN) { return false }
+	let block = n.block
+	let on = block(below)
+	if len(n.ground)>0&&!any(n.ground, x => x==on) { return false }
+	let light = n.light
+	let l = light(p)
+	return max(max(0, (l>>4)-n.sky_darkening), l&15)<=n.most_light
+}
+
+// At most `count` places around `center`, drawn from the numbers of the match.
+fn spots(w: Walker, n: Nursery, center: ivec3, count: int, state: [long]) -> [ivec3] {
+	let out: [ivec3] = []
+	for _ in 0..n.attempts {
+		if len(out)>=count { break }
+		let dx = int(chances.below(state, 2*n.radius+1))-n.radius
+		let dz = int(chances.below(state, 2*n.radius+1))-n.radius
+		let dy = int(chances.below(state, 2*n.tall+1))-n.tall
+		if dx*dx+dz*dz<n.nearest*n.nearest { continue }
+		var p = center+ivec3(dx, dy, dz)
+		for _ in 0..n.tall {
+			if stands(w, p) { break }
+			p = p+ivec3(0, -1, 0)
+		}
+		if _fits(w, n, p)&&!any(out, x => _same(x, p)) { push(out, p) }
+	}
+	return out
+}

@@ -1,0 +1,201 @@
+// Meshes that are seen through, in the order in which they came: water with its programs, tiles of water that follow each other as one draw, tiles that the
+// camera cannot see left out (engine/render/Renderer3DTransparent.cpp). Only for the picture.
+// GPU-TWIN: exempt, it tells the card what to draw. SIMD: exempt, a few numbers for each draw.
+use drawn_model
+use gpu
+use gpu_draw
+use mesh_draw
+use ripple_plan
+use water_looks
+use water_programs
+use water_rings
+
+// Of a view: NereidCaptureControlStats and the counts of the least program.
+struct Count {
+	drawn, skipped, culled: int // tiles
+	draws: int
+	triangles: long
+	least, phone: long // draws
+	calls: long // all draws, also of what is no water
+}
+
+fn count() -> Count = Count { drawn: 0, skipped: 0, culled: 0, draws: 0, triangles: 0, least: 0, phone: 0, calls: 0 }
+
+struct Way {
+	usual: int // the pipeline of meshes that are seen through
+	format: int // of the target
+	single: bool // the program for phones may be used now
+	culls: bool // tiles that the camera cannot see are left out
+	joins: bool // tiles that follow each other are one draw
+	skips: bool // to see the picture without water
+	inside: bool // there are rooms in which light is another one
+	two_mirrors: bool // the lights have both
+	clip: [f32] // the matrix of the camera, columns
+	from_zero: bool // depth is 0 to 1
+}
+
+// What other parts of the renderer do.
+struct Others {
+	begin: fn(bool) // binds what all draws read: numbers of the frame, shadows, lights, the picture behind; with the second mirror or not
+	// Draws water with the shadow of the sun in pages, if it is there: 1 it did, 0 not, everything is as before, -1 the device is lost.
+	paged: fn(mesh_draw.MeshDraw, long) -> int
+	paged_waits: bool // there may be such a shadow
+}
+
+struct _Run {
+	g: gpu.Gpu
+	p: water_programs.Programs
+	r: water_rings.Rings
+	way: Way
+	view: mesh_draw.View
+	count: Count
+	others: Others
+	draws: [mesh_draw.MeshDraw]
+	numbers: [f32]
+	begun: bool
+	pipeline, bound: int
+}
+
+fn _phone_only(d: _Run) -> bool = d.way.single&&d.p.phone.pipeline!=0
+
+fn _begin(d: _Run) {
+	if d.begun { return }
+	d.r.shared = d.r.texture!=0&&d.way.single
+	d.r.report.used = d.r.shared
+	let two = d.p.two_ready&&d.way.two_mirrors&&!d.r.shared
+	d.pipeline = two ? d.p.two.pipeline : d.r.shared ? d.p.rings.pipeline : _phone_only(d) ? d.p.phone.pipeline : d.way.usual
+	d.bound = d.pipeline
+	gpu_draw.set_pipeline(d.g, d.pipeline)
+	d.others.begin(two)
+	d.begun = true
+}
+
+fn _use(d: _Run, pipeline: int) {
+	if pipeline==d.bound { return }
+	gpu_draw.set_pipeline(d.g, pipeline)
+	d.bound = pipeline
+}
+
+fn _draw(d: _Run, i: int, merged: long) -> bool {
+	let x = d.draws[i]
+	if !mesh_draw.bind(d.g, x, d.view, d.numbers) { return false }
+	water_rings.send(d.g, d.r, i, d.numbers, d.view.white)
+	mesh_draw.bind_shape(d.g, x.shape)
+	gpu_draw.draw_indexed(d.g, merged!=0 ? merged : mesh_draw.indices(x), mesh_draw.first(x), 0, 1)
+	d.count.calls += 1
+	return true
+}
+
+const _NOT_PAGED = drawn_model.NOT_SHADED|drawn_model.UNLIT|mesh_draw.FALLS
+
+fn _least(d: _Run, x: mesh_draw.MeshDraw) -> bool {
+	let w = x.water??mesh_draw.water()
+	return water_looks.lite(water_looks.WaterDraw {
+		water: true, falls: mesh_draw.asks(x, mesh_draw.FALLS), flows: mesh_draw.flows(x), debug: false, inside: d.way.inside, rapid: w.stream.z, flow_x: w.stream.x,
+		flow_z: w.stream.y, foam: x.colour.y
+	})
+}
+
+// `merged`: indices of tiles that are one draw, or 0; `tiles`: how many they are.
+fn _water(d: _Run, i: int, merged: long, tiles: int) {
+	_begin(d)
+	let x = d.draws[i]
+	var drew = false
+	if d.others.paged_waits&&d.pipeline==d.way.usual&&!mesh_draw.asks(x, _NOT_PAGED) {
+		let did = d.others.paged(x, merged)
+		if did<0 { return }
+		drew = did>0
+		if drew { d.count.calls += 1 }
+	}
+	if !drew {
+		let phone = d.pipeline==d.p.phone.pipeline
+		var least = false
+		if phone&&d.p.least.pipeline!=0&&d.way.single&&_plain(d) {
+			least = _least(d, x)
+			if least { d.count.least += 1 } else { d.count.phone += 1 }
+		}
+		if phone { _use(d, least ? d.p.least.pipeline : d.p.phone.pipeline) }
+		d.view.packed = least
+		drew = _draw(d, i, merged)
+		d.view.packed = false
+	}
+	if drew {
+		d.count.drawn += tiles
+		d.count.draws += 1
+		d.count.triangles += (merged!=0 ? merged : mesh_draw.indices(x))/3
+	}
+}
+
+fn _plain(d: _Run) -> bool = !d.view.calls&&d.view.studio==0
+
+// Tiles that wait to be one draw.
+value struct _Group {
+	first, tiles: int // draw, or -1; how many
+	indices: long
+}
+
+fn _flush(d: _Run, w: _Group) -> _Group {
+	if w.first>=0 { _water(d, w.first, w.indices, w.tiles) }
+	return _Group { first: -1, tiles: 0, indices: 0 }
+}
+
+// All draws of the view that are seen through; the others in `draws` keep those before and after them apart.
+fn render(g: gpu.Gpu, p: water_programs.Programs, r: water_rings.Rings, draws: [mesh_draw.MeshDraw], way: Way, view: mesh_draw.View, count: Count, others: Others) {
+	if r.chosen!=0&&!way.single { _card_was_for_nothing(r, draws) }
+	let d = _Run { g, p, r, way, view, count, others, draws, numbers: array(mesh_draw.NUMBERS, 0.0), begun: false, pipeline: 0, bound: 0 }
+	let joins = way.joins&&r.marks==0&&r.chosen==0&&_plain(d)
+	var group = _Group { first: -1, tiles: 0, indices: 0 }
+	for i in 0..len(draws) {
+		let x = draws[i]
+		if !mesh_draw.seen_through(x) {
+			group = _flush(d, group)
+			continue
+		}
+		if !mesh_draw.asks(x, mesh_draw.WATER) {
+			group = _flush(d, group)
+			_begin(d)
+			_use(d, d.pipeline)
+			_draw(d, i, 0)
+			continue
+		}
+		if way.culls&&!_visible(x, way) {
+			group = _flush(d, group)
+			if mesh_draw.alive(x) { count.culled += 1 }
+			continue
+		}
+		if way.skips {
+			group = _flush(d, group)
+			if mesh_draw.alive(x) { count.skipped += 1 }
+			continue
+		}
+		let may = joins&&mesh_draw.has_box(x)&&mesh_draw.range(x)!=0&&mesh_draw.alive(x)
+		if may&&group.first>=0&&mesh_draw.alike(draws[group.first], x)&&
+			water_looks.follows(mesh_draw.first(draws[group.first]), group.indices, mesh_draw.first(x), mesh_draw.range(x), x.shape.count) {
+			group.indices += mesh_draw.range(x)
+			group.tiles += 1
+			continue
+		}
+		group = _flush(d, group)
+		if may { group = _Group { first: i, tiles: 1, indices: mesh_draw.range(x) } }
+		else { _water(d, i, 0, 1) }
+	}
+	_flush(d, group)
+	water_rings.retire(r)
+}
+
+fn _visible(x: mesh_draw.MeshDraw, way: Way) -> bool {
+	if let w = x.water { return len(w.box)==0||water_looks.box_seen(w.box, x.model, way.clip, way.from_zero) }
+	return true
+}
+
+// Something in between has changed the program, which cannot read what the card chose.
+fn _card_was_for_nothing(r: water_rings.Rings, draws: [mesh_draw.MeshDraw]) {
+	water_rings.choose_all(r, draws, false)
+	water_rings.retire(r)
+	let to = r.report
+	to.left_to_card = 0
+	to.pick_failed = true
+	to.fell_back = true
+	to.on_card = false
+	to.why = ripple_plan.WHY_MISSING
+}

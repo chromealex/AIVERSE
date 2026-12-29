@@ -119,6 +119,7 @@ percentage.
 | [sim](fledge/sim.md) | `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `destruction`, `vehicles`, `neural`, `toolkit`, `animation`, `scene`, `libraries`, `plugins` |
 | [world](fledge/world.md) | `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots` |
 | [water](fledge/water.md) | drawn water of `render` and `world` |
+| [rays](fledge/rays.md) | movement, rays, probes, mirrors and shadows of `Renderer3D` |
 | [caves](fledge/caves.md) | where bodies go in caves, loading, edits |
 | [media](fledge/media.md) | `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr` |
 | [apps](fledge/apps.md) | Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps` |
@@ -231,6 +232,8 @@ fn open(out: fn(ptr, int), facts: ptr) -> fn(NetOp, long, long, ptr) -> long {
   Examples: `world_solids.fdg` with `engine/world/fledge/SpatialWorld.cpp`.
 - **Who only looks** needs no `use`: an operation that stores nothing takes its temporary data from the memory of the calling thread, so any number
   of threads may ask at once while nobody changes the object.
+- **An owner in Fledge** does the same with `rooms.fdg`: `rooms.room` is a memory, `rooms.inside` calls a function in it, `rooms.door` makes a door that a function of
+  the owner answers in the memory of the owner, so a loop of the object that frees does not take what the owner keeps. Example: `effects.fdg` over `fx_show.fdg`.
 - **Maps with a value struct in them** leave a little behind for each key that comes back. Keep such structs in a list with free rows (`spatial/cells`).
 - **Nothing in an operation may be left over.** In such a memory temporary data stays until the end of the object. Keep buffers in the
   struct and use them again: `[T]` for numbers, `[u8]` for texts that change, a `[Struct]` of one item for what a function changes.
@@ -403,6 +406,8 @@ what does not depend on the graph is Fledge, in one of two ways:
   `@uniform(N) c: [uvec4]` (`liqua.fdg`).
 - Compare a new kernel with the one before it on random input, every word, in both modes, before you delete that one. The CTest
   `fledge_kernels_spirv` compiles all of them for Vulkan; the tests of each twin compare them with the CPU.
+- **One random number in a statement of a test.** GCC and Clang work out the arguments of a call in opposite order, so `f(random(), random())` gives
+  other sums with each. Tests from before this rule have a second sum for Clang, `BY_ORDER` of `tests/fledge/by_order.h`.
 - **Test a kernel without C++.** A kernel is Fledge, so a test in Fledge calls it like any function. `tests/fledge/kernels/NAME.fdg`
   compares `engine/compute/shaders/NAME.fdg` with a package on the CPU and prints runs of it with `record.fdg`.
   `tools/fledge/kernel_tests.py NAME` runs it and writes `recorded/NAME.txt`. `nemi_compute_gpu_{metal,vulkan,gles}` repeat every

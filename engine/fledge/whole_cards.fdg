@@ -1,0 +1,161 @@
+// Cards that stand for a whole model far away, as the last of its simpler forms (engine/render/StaticImpostorLod.h): two that cross, with pictures of the
+// finest form from the front and from the side.
+// GPU-TWIN: exempt, once for each model when it is loaded
+use drawn_model
+use math
+use model_cards
+use model_draft
+use scene_groups
+use whole_model
+
+// The picture of a material while the processor has it, none if it is not there or has too few pixels.
+fn picture_of(w: whole_model.Whole, i: int) -> whole_model.Image? {
+	if i<0||i>=len(w.images)||w.drawn.pictures[i].retired||w.drawn.pictures[i].two_numbers { return none }
+	let from = w.images[i]
+	if from.of_normals||from.wide<=0||from.tall<=0||from.wide>len(from.pixels)/4/from.tall { return none }
+	return from
+}
+
+fn room(wide, tall: int, relief: bool) -> model_cards.CardRoom {
+	let count = wide*tall
+	return model_cards.CardRoom { depth: array(count, 0.0), colour: array(count*3, 0.0), normal: array(relief ? count*3 : 0, 0.0), cover: array(count, 0) }
+}
+
+fn draw(w: whole_model.Whole, p: drawn_model.Part, s: model_cards.CardShot, r: model_cards.CardRoom) {
+	let l = w.drawn.looks[p.material]
+	let picture = picture_of(w, l.picture)
+	let shade = s.kind==model_cards.CardKind.Relief ? picture_of(w, l.occlusion_picture) : none
+	var look = model_cards.CardLook {
+		colour: l.colour, scale: l.uv_size, offset: l.uv_at, cut: l.alpha==model_draft.Alpha.Mask ? l.cutoff : 0.01, wide: 0, tall: 0, shade_wide: 0,
+		shade_tall: 0, both_sides: l.both_sides
+	}
+	var colours: [u8] = []
+	var shades: [u8] = []
+	if let i = picture {
+		look.wide = i.wide
+		look.tall = i.tall
+		colours = i.pixels
+	}
+	if let i = shade {
+		look.shade_wide = i.wide
+		look.shade_tall = i.tall
+		shades = i.pixels
+	}
+	model_cards.draw(w.vertices, w.indices, int(p.first), int(p.count), look, colours, shades, s, r)
+}
+
+fn fit_named(name: str) -> model_cards.CardFit! {
+	return match name {
+		"auto" => model_cards.CardFit.Auto
+		"full" => model_cards.CardFit.Full
+		"trim" => model_cards.CardFit.Trim
+		_ => fail("impostor fit must be auto, full or trim")
+	}
+}
+
+// The one node with a mesh, or why there is none.
+fn _only_node(w: whole_model.Whole) -> int! {
+	if len(w.drawn.skins)>0||len(w.clips)>0 { fail("animated or skinned model") }
+	var at = -1
+	for n in 0..len(w.drawn.nodes) {
+		if w.drawn.nodes[n].mesh<0 { continue }
+		if at>=0 { fail("more than one mesh node") }
+		at = n
+	}
+	if at<0 { fail("no mesh node") }
+	return at
+}
+
+fn _width(tall: int, wide, high: f32) -> int = min(max(int(min(f32(tall)*wide/high, f32(tall)*4.0))+3&-4, 16), tall*2)
+
+// Adds the cards for less than `pixels` on the screen; `tile` is their height in pixels. It fails with the reason and leaves the model as it is where cards
+// cannot stand for it.
+fn add_far_cards(w: whole_model.Whole, pixels: f32, tile: int, fit: model_cards.CardFit) -> ! {
+	if !model_draft.finite(pixels)||pixels<=0.0 { fail("invalid maxPixels") }
+	let tall = min(max(tile, 64), 1024)
+	let m = w.drawn
+	let from = m.nodes[_only_node(w)?].mesh
+	if from>=len(m.meshes) { fail("invalid base mesh") }
+	let mesh = m.meshes[from]
+	if any(mesh.parts, p => p.shapes!=0) { fail("morph targets") }
+	if len(mesh.parts)==0 { fail("empty base mesh") }
+	var low = vec3(1e30)
+	var high = vec3(-1e30)
+	for p in mesh.parts {
+		for k in int(p.first)..int(p.first)+int(p.count) {
+			let v = w.indices[k]
+			if v<0||v>=len(w.vertices) { fail("index out of range") }
+			low = scene_groups._smaller(low, model_draft.place(w.vertices[v]))
+			high = scene_groups._larger(high, model_draft.place(w.vertices[v]))
+		}
+	}
+	let size = high-low
+	if !(size.x>1e-4&&size.y>1e-4&&size.z>1e-4) { fail("degenerate bounds") }
+	let widths = [_width(tall, size.x, size.y), _width(tall, size.z, size.y)]
+	let row = widths[0]+widths[1]
+	let atlas: [u8] = array(row*tall*4, 0)
+	let seen: [model_cards.CardBox] = []
+	// From +z with x to the right, and from +x with -z to the right.
+	for side in 0..2 {
+		let wide = widths[side]
+		let r = room(wide*model_cards.FINE, tall*model_cards.FINE, false)
+		model_cards.clear(r)
+		let light: vec3 = side==0 ? vec3(0.35, 0.8, 0.48) : vec3(0.48, 0.8, -0.35)
+		let shot = model_cards.CardShot {
+			low, high, light, cosine: 0.0, sine: 0.0, across: 0.0, up: 0.0, foot: 0.0, wide: wide*model_cards.FINE, tall: tall*model_cards.FINE,
+			kind: side==0 ? model_cards.CardKind.Front : model_cards.CardKind.Side, leaves: false
+		}
+		for p in mesh.parts { if p.material>=0&&p.material<len(m.looks) { draw(w, p, shot, r) } }
+		push(seen, model_cards.plain(r, wide, tall, atlas, row, side==0 ? 0 : widths[0]))
+	}
+	let picture = whole_model.image(m.path+"#impostor", row, tall, atlas)
+	picture.repeats = false
+	let l = drawn_model.plain_look()
+	l.rough = 0.95
+	l.alpha = model_draft.Alpha.Mask
+	l.both_sides = true
+	l.picture = whole_model.add_image(w, picture)
+	let look = whole_model.add_look(w, "impostor", l)
+	let base = len(w.vertices)
+	let first = len(w.indices)
+	let middle = (low+high)*0.5
+	for side in 0..2 {
+		let wide = widths[side]
+		let b = model_cards.fitted(seen[side], wide, tall, fit)
+		for corner in [0, 1, 3, 2] {
+			let x = corner&1!=0 ? b.x1 : b.x0
+			let y = corner&2!=0 ? b.y1 : b.y0
+			let u = f32(x)/f32(wide)
+			let v = f32(y)/f32(tall)
+			let at: vec3 = side==0 ? vec3(low.x+size.x*u, high.y-size.y*v, middle.z) : vec3(middle.x, high.y-size.y*v, high.z-size.z*u)
+			var one = model_draft.vertex(at, vec3(0.0, 1.0, 0.0)) // light falls on it as on a crown, from above
+			one.u = f32((side==0 ? 0 : widths[0])+x)/f32(row)
+			one.v = v
+			push(w.vertices, one)
+		}
+		for i in [0, 1, 2, 0, 2, 3] { push(w.indices, base+side*4+i) }
+	}
+	let far = whole_model.add_mesh(w, w.shapes[from].name+"#impostor", [whole_model.part(first, 12, base, 8, look)])
+	let count = len(mesh.simpler)
+	push(mesh.simpler, model_draft.Simpler { mesh: far, pixels: count>0 ? min(pixels, mesh.simpler[count-1].pixels*0.75) : pixels, bends: [] })
+	return whole_model.finish(w)
+}
+
+test "two cards stand for a box far away" {
+	let w = whole_model.whole(1, "box")
+	for i in 0..8 { push(w.vertices, model_draft.vertex(vec3(f32(i&1), f32(i>>1&1)*2.0, f32(i>>2)), vec3(0.0, 0.0, 1.0))) }
+	w.indices = [4, 5, 7, 4, 7, 6, 1, 0, 2, 1, 2, 3, 5, 1, 3, 5, 3, 7]
+	let mesh = whole_model.add_mesh(w, "box", [whole_model.part(0, 18, 0, 8, 0)])
+	let _ = whole_model.add_node(w, "box", -1, mesh)
+	whole_model.finish(w)?
+	add_far_cards(w, 20.0, 64, model_cards.CardFit.Auto)?
+	assert len(w.drawn.meshes)==2&&w.drawn.meshes[0].simpler[0].mesh==1
+	assert w.images[0].wide==64&&w.images[0].tall==64&&len(w.vertices)==16
+	assert drawn_model.same3(w.drawn.meshes[1].low, vec3(0.0))&&drawn_model.same3(w.drawn.meshes[1].high, vec3(1.0, 2.0, 1.0))
+	add_far_cards(w, 90.0, 64, fit_named("full")?)?
+	assert w.drawn.meshes[0].simpler[1].pixels==15.0
+	push(w.clips, model_draft.clip("walk", 1.0))
+	var why = ""
+	if let _ = add_far_cards(w, 20.0, 64, model_cards.CardFit.Auto) {} else e { why = e }
+	assert why=="animated or skinned model"
+}

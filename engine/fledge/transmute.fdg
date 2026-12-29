@@ -1,0 +1,528 @@
+// TRANSMUTE on a world of Fledge (engine/mechanics/EcsTransmute.h, EcsTransmuteLease.h, EcsTransmuteBody.h, EcsTransmuteHost.h): two entities exchange, hand
+// over or copy a property, such as their mass, for good or for some ticks. The owner of a property keeps its only value; each step looks at everything
+// first and then writes all or nothing.
+//
+// GPU-TWIN: exempt. One command at a time on two entities.
+use archive
+use ecs
+use ecs_world
+use real
+use trades
+use world_saves
+
+// How a step ended. The numbers are those of the old transmute::Result.
+const ALLOWED = 0
+const INVALID_ENTITY = 1
+const SAME_ENTITY = 2
+const MISSING_PROPERTY = 3
+const MISSING_RULE = 4
+const DISABLED = 5
+const INVALID_RANGE = 6
+const INVALID_VALUE = 7
+const OUT_OF_RANGE = 8
+const TRANSFER_DENIED = 9
+const STALE_SEQUENCE = 10
+const INVALID_AMOUNT = 11
+const INSUFFICIENT_QUANTITY = 14
+const INSUFFICIENT_CAPACITY = 15
+const LOCKED = 16
+const COPY_DENIED = 17
+const MISSING_LEASE = 18
+const INVALID_DURATION = 19
+const NOT_ACTIVE = 20
+const INVALID_OPERATION = 21
+const INSUFFICIENT_CREDITS = 22
+
+const EXCHANGE = 0
+const TRANSFER = 1
+const COPY = 2
+const CANCEL = 3
+
+const _LAST_TICK: long = 4294967295
+
+// What a property may be, as bits of the number of the simulation.
+value struct Range {
+	low, high: long
+	on: bool
+}
+
+// Who may give and take. Keep it when a property is turned off, so that its last step stays known.
+value struct Access {
+	last: u64 // the last step that this one gave
+	send, receive, copies: bool
+}
+
+// A property for some ticks: each side keeps what it gets back, so one can go home alone when the other is gone.
+value struct Lease {
+	original: long
+	step: u64 // 0: there is none
+	source, target: ecs.Entity
+	started, ends: u32
+}
+
+// Money of the one who gives, for all its properties. `longest` ticks bind it on both sides.
+value struct Budget {
+	credits, cost: u64
+	longest: u32 // 0: any time, also for good
+}
+
+struct Property[C] {
+	w: ecs_world.World
+	owners: ecs_world.Pool[C]
+	value_of: fn(C) -> long
+	with_value: fn(C, long) -> C
+	copyable: bool
+	ranges: ecs_world.Pool[Range]
+	access: ecs_world.Pool[Access]
+	leases: ecs_world.Pool[Lease]
+	budgets: ecs_world.Pool[Budget]
+}
+
+// `amount` is 0 for all but a transfer. `step` grows with each step of a source and a property.
+struct Ask[T] {
+	source, target: ecs.Entity
+	amount: T
+	step: u64
+}
+
+fn property[C](w: ecs_world.World, owners: ecs_world.Pool[C], budgets: ecs_world.Pool[Budget], copyable: bool, value_of: fn(C) -> long, with_value: fn(C, long) -> C) -> Property[C] {
+	return Property { w, owners, value_of, with_value, copyable, ranges: ecs_world.member(w), access: ecs_world.member(w), leases: ecs_world.member(w), budgets }
+}
+
+fn no_lease() -> Lease = Lease { original: 0, step: 0, source: ecs.nobody(), target: ecs.nobody(), started: 0, ends: 0 }
+
+fn locked[C](p: Property[C], e: ecs.Entity) -> bool {
+	let r = ecs_world.row(p.leases, e)
+	return r>=0&&p.leases.data[r].step!=0
+}
+
+fn _finite[T: real.Real](x: T) -> bool = x-x==real.whole(x, 0)
+fn _in[T: real.Real](r: Range, x: T) -> bool = real.in_range(x, real.held(x, r.low), real.held(x, r.high))
+fn _sound[T: real.Real](one: T, r: Range) -> bool {
+	let low = real.held(one, r.low)
+	let high = real.held(one, r.high)
+	return _finite(low)&&_finite(high)&&real.at_most(low, high)
+}
+
+fn _value[T: real.Real, C](one: T, p: Property[C], e: ecs.Entity) -> T = real.held(one, p.value_of(p.owners.data[ecs_world.row(p.owners, e)]))
+fn _set[C](p: Property[C], e: ecs.Entity, bits: long) {
+	let r = ecs_world.row(p.owners, e)
+	ecs_world.changes(p.owners, r)
+	p.owners.data[r] = p.with_value(p.owners.data[r], bits)
+}
+
+// What both sides must have for any step.
+fn _ready[T: real.Real, C](one: T, p: Property[C], a, b: ecs.Entity) -> int {
+	if !ecs_world.alive(p.w.entities, a)||!ecs_world.alive(p.w.entities, b) { return INVALID_ENTITY }
+	if ecs.same(a, b) { return SAME_ENTITY }
+	if locked(p, a)||locked(p, b) { return LOCKED }
+	if !ecs_world.has(p.owners, a)||!ecs_world.has(p.owners, b) { return MISSING_PROPERTY }
+	let left = ecs_world.row(p.ranges, a)
+	let right = ecs_world.row(p.ranges, b)
+	if left<0||right<0 { return MISSING_RULE }
+	let from = p.ranges.data[left]
+	let to = p.ranges.data[right]
+	if !from.on||!to.on { return DISABLED }
+	if !_sound(one, from)||!_sound(one, to) { return INVALID_RANGE }
+	return _in(from, _value(one, p, a))&&_in(to, _value(one, p, b)) ? ALLOWED : INVALID_VALUE
+}
+
+fn _pays[C](p: Property[C], a, b: ecs.Entity, ticks: long) -> int {
+	let payer = ecs_world.row(p.budgets, a)
+	for r in [payer, ecs_world.row(p.budgets, b)] {
+		if r<0 { continue }
+		let longest = long(p.budgets.data[r].longest)
+		if longest!=0&&(ticks==0||ticks>longest) { return INVALID_DURATION }
+	}
+	return payer>=0&&p.budgets.data[payer].cost>p.budgets.data[payer].credits ? INSUFFICIENT_CREDITS : ALLOWED
+}
+
+fn _charge[C](p: Property[C], e: ecs.Entity) {
+	let r = ecs_world.row(p.budgets, e)
+	if r<0||p.budgets.data[r].cost==0 { return }
+	ecs_world.changes(p.budgets, r)
+	p.budgets.data[r].credits -= p.budgets.data[r].cost
+}
+
+// Could these two exchange now? Only an advice: ask again before the step.
+fn may_swap[T: real.Real, C](one: T, p: Property[C], a, b: ecs.Entity) -> int {
+	let r = _ready(one, p, a, b)
+	if r!=ALLOWED { return r }
+	let left = p.ranges.data[ecs_world.row(p.ranges, a)]
+	let right = p.ranges.data[ecs_world.row(p.ranges, b)]
+	return _in(left, _value(one, p, b))&&_in(right, _value(one, p, a)) ? _pays(p, a, b, 0) : OUT_OF_RANGE
+}
+
+// An exchange inside the rules of a game, without a number of its own.
+fn swap[T: real.Real, C](one: T, p: Property[C], a, b: ecs.Entity) -> int {
+	let r = may_swap(one, p, a, b)
+	if r!=ALLOWED { return r }
+	let x = p.value_of(p.owners.data[ecs_world.row(p.owners, a)])
+	_set(p, a, p.value_of(p.owners.data[ecs_world.row(p.owners, b)]))
+	_set(p, b, x)
+	_charge(p, a)
+	return ALLOWED
+}
+
+// What both would have after the step, in `next`.
+fn _plan[T: real.Real, C](p: Property[C], what: int, ask: Ask[T], tick, ticks: long, next: [T]) -> int {
+	let ready = _ready(ask.amount, p, ask.source, ask.target)
+	if ready!=ALLOWED { return ready }
+	let giver = ecs_world.row(p.access, ask.source)
+	let taker = ecs_world.row(p.access, ask.target)
+	if giver<0||taker<0||!p.access.data[giver].send||!p.access.data[taker].receive { return TRANSFER_DENIED }
+	if ask.step<=p.access.data[giver].last { return STALE_SEQUENCE }
+	if ticks!=0&&(!ecs_world.has(p.leases, ask.source)||!ecs_world.has(p.leases, ask.target)) { return MISSING_LEASE }
+	if ticks>_LAST_TICK-tick { return INVALID_DURATION }
+	let paid = _pays(p, ask.source, ask.target, ticks)
+	if paid!=ALLOWED { return paid }
+	let from = p.ranges.data[ecs_world.row(p.ranges, ask.source)]
+	let to = p.ranges.data[ecs_world.row(p.ranges, ask.target)]
+	let x = _value(ask.amount, p, ask.source)
+	let y = _value(ask.amount, p, ask.target)
+	if what==EXCHANGE||what==COPY {
+		if !(ask.amount==real.whole(x, 0)) { return INVALID_AMOUNT }
+		if what==COPY&&(!p.copyable||!p.access.data[giver].copies||!p.access.data[taker].copies) { return COPY_DENIED }
+		next[0] = what==EXCHANGE ? y : x
+		next[1] = x
+		return _in(from, next[0])&&_in(to, next[1]) ? ALLOWED : OUT_OF_RANGE
+	}
+	if what!=TRANSFER { return INVALID_OPERATION }
+	let moved = trades.moved(x, y, ask.amount, next)
+	if moved!=ALLOWED { return moved }
+	if next[0]<real.held(x, from.low) { return INSUFFICIENT_QUANTITY }
+	return real.held(x, to.high)<next[1] ? INSUFFICIENT_CAPACITY : ALLOWED
+}
+
+fn may[T: real.Real, C](p: Property[C], what: int, ask: Ask[T], tick, ticks: long) -> int {
+	let next = array(2, ask.amount)
+	return _plan(p, what, ask, tick, ticks, next)
+}
+
+fn _commit[T: real.Real, C](p: Property[C], what: int, ask: Ask[T], tick, ticks: long) -> int {
+	let next = array(2, ask.amount)
+	let r = _plan(p, what, ask, tick, ticks, next)
+	if r!=ALLOWED { return r }
+	if ticks!=0 {
+		for e in [ask.source, ask.target] {
+			let at = ecs_world.row(p.leases, e)
+			ecs_world.changes(p.leases, at)
+			p.leases.data[at] = Lease {
+				original: p.value_of(p.owners.data[ecs_world.row(p.owners, e)]), step: ask.step, source: ask.source, target: ask.target, started: tick, ends: tick+ticks
+			}
+		}
+	}
+	_set(p, ask.source, real.bits(next[0]))
+	_set(p, ask.target, real.bits(next[1]))
+	let giver = ecs_world.row(p.access, ask.source)
+	ecs_world.changes(p.access, giver)
+	p.access.data[giver].last = ask.step
+	_charge(p, ask.source)
+	return ALLOWED
+}
+
+// An exchange, a transfer or a copy for good.
+fn go[T: real.Real, C](p: Property[C], what: int, ask: Ask[T]) -> int = _commit(p, what, ask, 0, 0)
+
+// The same for some ticks: it holds from `tick` until just before `tick+ticks`.
+fn lend[T: real.Real, C](p: Property[C], what: int, ask: Ask[T], tick, ticks: long) -> int = ticks==0 ? INVALID_DURATION : _commit(p, what, ask, tick, ticks)
+
+fn _pair(a, b: Lease) -> bool = ecs.same(a.source, b.source)&&ecs.same(a.target, b.target)&&a.step==b.step&&a.started==b.started&&a.ends==b.ends
+
+fn _is_pair[C](p: Property[C], token: Lease, e: ecs.Entity) -> bool {
+	let r = ecs_world.row(p.leases, e)
+	return r>=0&&_pair(token, p.leases.data[r])
+}
+
+// Never gives anything to a new entity with an old index.
+fn _give_back[C](p: Property[C], e: ecs.Entity, token: Lease) {
+	if !_is_pair(p, token, e) { return }
+	let r = ecs_world.row(p.leases, e)
+	if ecs_world.has(p.owners, e) { _set(p, e, p.leases.data[r].original) }
+	ecs_world.changes(p.leases, r)
+	p.leases.data[r] = no_lease()
+}
+
+fn cancel[C](p: Property[C], source: ecs.Entity, step: u64) -> int {
+	let r = ecs_world.row(p.leases, source)
+	if step==0||r<0||!ecs.same(p.leases.data[r].source, source)||p.leases.data[r].step!=step { return NOT_ACTIVE }
+	let token = p.leases.data[r]
+	_give_back(p, token.source, token)
+	_give_back(p, token.target, token)
+	return ALLOWED
+}
+
+// Ends the lease of an entity whose time is over or whose other side is gone.
+fn advance_one[C](p: Property[C], e: ecs.Entity, tick: long) {
+	let r = ecs_world.row(p.leases, e)
+	if r<0||p.leases.data[r].step==0 { return }
+	let token = p.leases.data[r]
+	let peer = ecs.same(e, token.source) ? token.target : token.source
+	if tick>=long(token.ends)||!_is_pair(p, token, peer)||!ecs_world.has(p.owners, e)||!ecs_world.has(p.owners, peer) {
+		_give_back(p, e, token)
+		_give_back(p, peer, token)
+	}
+}
+
+// A system: before the commands of a tick.
+fn advance[C](p: Property[C], tick: long) {
+	for r in 0..len(p.leases.owner) {
+		if p.leases.data[r].step!=0 { advance_one(p, p.leases.owner[r], tick) }
+	}
+}
+
+// ---- saves
+
+fn save_range[T: real.Real](a: archive.Archive, one: T, v: Range) -> Range {
+	let low = archive.number(a, real.held(one, v.low))
+	let high = archive.number(a, real.held(one, v.high))
+	let on = archive.wide(a, v.on ? 1 : 0, 1)
+	if on>1||!_finite(low)||!_finite(high)||high<low { a.ok = false }
+	return Range { low: real.bits(low), high: real.bits(high), on: on==1 }
+}
+
+fn save_access(a: archive.Archive, copyable: bool, v: Access) -> Access {
+	let send = archive.wide(a, v.send ? 1 : 0, 1)
+	let receive = archive.wide(a, v.receive ? 1 : 0, 1)
+	let last = archive.unsigned(a, v.last)
+	let copies = archive.wide(a, v.copies ? 1 : 0, 1)
+	if send>1||receive>1||copies>1||copies==1&&!copyable { a.ok = false }
+	return Access { last, send: send==1, receive: receive==1, copies: copies==1 }
+}
+
+fn save_lease[T: real.Real](a: archive.Archive, one: T, v: Lease) -> Lease {
+	let source = archive.entity(a, v.source)
+	let target = archive.entity(a, v.target)
+	let step = archive.unsigned(a, v.step)
+	let started = archive.wide(a, long(v.started), 4)
+	let ends = archive.wide(a, long(v.ends), 4)
+	let original = archive.number(a, real.held(one, v.original))
+	var good = source.index!=-1&&target.index!=-1&&!ecs.same(source, target)&&ends>started
+	if step==0 { good = ecs.same(source, ecs.nobody())&&ecs.same(target, ecs.nobody())&&started==0&&ends==0&&original==real.whole(one, 0) }
+	if !good||!_finite(original) { a.ok = false }
+	return Lease { original: real.bits(original), step, source, target, started: started, ends: ends }
+}
+
+fn save_budget(a: archive.Archive, v: Budget) -> Budget {
+	let credits = archive.unsigned(a, v.credits)
+	let cost = archive.unsigned(a, v.cost)
+	return Budget { credits, cost, longest: archive.wide(a, long(v.longest), 4) }
+}
+
+// ---- mass and bounce of a body
+
+// What the contacts of a game work with. Do not take them from a body of the physics at the same time.
+value struct Body {
+	mass, bounce: long // kg, share of the speed
+}
+
+struct Bodies {
+	w: ecs_world.World
+	bodies: ecs_world.Pool[Body]
+	budgets: ecs_world.Pool[Budget]
+	mass, bounce: Property[Body]
+}
+
+fn bodies(w: ecs_world.World) -> Bodies {
+	let all: ecs_world.Pool[Body] = ecs_world.member(w)
+	let budgets: ecs_world.Pool[Budget] = ecs_world.member(w)
+	let mass = property(w, all, budgets, false, b => b.mass, (b, v) => Body { mass: v, bounce: b.bounce })
+	let bounce = property(w, all, budgets, true, b => b.bounce, (b, v) => Body { mass: b.mass, bounce: v })
+	return Bodies { w, bodies: all, budgets, mass, bounce }
+}
+
+fn usual_body[T: real.Real](one: T) -> Body = Body { mass: real.bits(real.whole(one, 1)), bounce: real.bits(real.whole(one, 0)) }
+
+fn _limits[T: real.Real](one: T, bounce: bool) -> Range {
+	if bounce { return Range { low: real.bits(real.whole(one, 0)), high: real.bits(real.whole(one, 1)), on: true } }
+	return Range { low: real.bits(real.ratio(one, 1, 1000)), high: real.bits(real.whole(one, 10000)), on: true }
+}
+
+fn sound_body[T: real.Real](one: T, b: Body) -> bool = _in(_limits(one, false), real.held(one, b.mass))&&_in(_limits(one, true), real.held(one, b.bounce))
+
+fn save_body[T: real.Real](a: archive.Archive, one: T, v: Body) -> Body {
+	let mass = archive.number(a, real.held(one, v.mass))
+	let b = Body { mass: real.bits(mass), bounce: real.bits(archive.number(a, real.held(one, v.bounce))) }
+	if !sound_body(one, b) { a.ok = false }
+	return b
+}
+
+// What an author sets for a body (transmute_document.fdg reads it).
+struct BodySettings {
+	mass, least_mass, most_mass: f64
+	bounce, least_bounce, most_bounce: f64
+	credits, cost, longest: long // u32
+	mass_on, bounce_on, send, receive, copies: bool
+}
+
+fn usual_settings() -> BodySettings {
+	return BodySettings {
+		mass: 1.0, least_mass: 0.001, most_mass: 10000.0, bounce: 0.0, least_bounce: 0.0, most_bounce: 1.0, credits: 0, cost: 0, longest: 0, mass_on: true, bounce_on: true,
+		send: false, receive: false, copies: false
+	}
+}
+
+fn sound_settings(c: BodySettings) -> bool {
+	return 0.001<=c.least_mass&&c.least_mass<=c.mass&&c.mass<=c.most_mass&&c.most_mass<=10000.0&&0.0<=c.least_bounce&&c.least_bounce<=c.bounce&&
+		c.bounce<=c.most_bounce&&c.most_bounce<=1.0
+}
+
+fn _has_any(p: Property[Body], e: ecs.Entity) -> bool = ecs_world.has(p.ranges, e)||ecs_world.has(p.access, e)||ecs_world.has(p.leases, e)
+
+// Once, when the entity is made. `held` turns what an author wrote into bits of the number of the simulation (fixed or floating).
+fn put_body(b: Bodies, e: ecs.Entity, c: BodySettings, held: fn(f64) -> long) -> bool {
+	if !ecs_world.alive(b.w.entities, e)||ecs_world.has(b.bodies, e)||_has_any(b.mass, e)||_has_any(b.bounce, e)||!sound_settings(c) { return false }
+	ecs_world.put(b.bodies, e, Body { mass: held(c.mass), bounce: held(c.bounce) })
+	ecs_world.put(b.mass.ranges, e, Range { low: held(c.least_mass), high: held(c.most_mass), on: c.mass_on })
+	ecs_world.put(b.bounce.ranges, e, Range { low: held(c.least_bounce), high: held(c.most_bounce), on: c.bounce_on })
+	ecs_world.put(b.mass.access, e, Access { last: 0, send: c.send, receive: c.receive, copies: false })
+	ecs_world.put(b.bounce.access, e, Access { last: 0, send: c.send, receive: c.receive, copies: c.copies })
+	ecs_world.put(b.mass.leases, e, no_lease())
+	ecs_world.put(b.bounce.leases, e, no_lease())
+	return true
+}
+
+// A system, before the commands of a tick.
+fn advance_bodies(b: Bodies, tick: long) {
+	advance(b.mass, tick)
+	advance(b.bounce, tick)
+}
+
+fn _sound_side[T: real.Real](one: T, p: Property[Body], e: ecs.Entity, limits: Range) -> bool {
+	let i = ecs_world.row(p.ranges, e)
+	let j = ecs_world.row(p.access, e)
+	let k = ecs_world.row(p.leases, e)
+	if i<0||j<0||k<0 { return false }
+	let rule = p.ranges.data[i]
+	if real.held(one, rule.low)<real.held(one, limits.low)||real.held(one, limits.high)<real.held(one, rule.high)||!_in(rule, _value(one, p, e)) { return false }
+	let lease = p.leases.data[k]
+	if lease.step==0 { return true }
+	let gives = ecs.same(e, lease.source)
+	if !gives&&!ecs.same(e, lease.target)||gives&&p.access.data[j].last!=lease.step||!_in(rule, real.held(one, lease.original)) { return false }
+	let peer = gives ? lease.target : lease.source
+	return !ecs_world.alive(p.w.entities, peer)||_is_pair(p, lease, peer) // one that is alone goes home at the next tick
+}
+
+// Does a world that was read make sense?
+fn sound_bodies[T: real.Real](one: T, b: Bodies) -> bool {
+	let n = len(b.bodies.owner)
+	for p in [b.mass, b.bounce] { if len(p.ranges.owner)!=n||len(p.access.owner)!=n||len(p.leases.owner)!=n { return false } }
+	for r in 0..n {
+		let e = b.bodies.owner[r]
+		if !sound_body(one, b.bodies.data[r])||!_sound_side(one, b.mass, e, _limits(one, false))||!_sound_side(one, b.bounce, e, _limits(one, true)) { return false }
+	}
+	return true
+}
+
+fn _parts_of[T: real.Real](one: T, b: Bodies, p: Property[Body], name: str) -> [world_saves.Part] {
+	let access = Access { last: 0, send: false, receive: false, copies: false }
+	return [
+		world_saves.Part { name: "transmute."+name+".rule", version: 1, go: a => world_saves.pool(a, b.w, p.ranges, Range { low: 0, high: 0, on: false }, (_, v) => save_range(a, one, v)) },
+		world_saves.Part { name: "transmute."+name+".access", version: 1, go: a => world_saves.pool(a, b.w, p.access, access, (_, v) => save_access(a, p.copyable, v)) },
+		world_saves.Part { name: "transmute."+name+".lease", version: 1, go: a => world_saves.pool(a, b.w, p.leases, no_lease(), (_, v) => save_lease(a, one, v)) }
+	]
+}
+
+// The parts of a save. After reading ask `sound_bodies`.
+fn parts[T: real.Real](one: T, b: Bodies) -> [world_saves.Part] {
+	let mass = _parts_of(one, b, b.mass, "mass")
+	let bounce = _parts_of(one, b, b.bounce, "restitution")
+	let body = world_saves.Part { name: "transmute.body", version: 1, go: a => world_saves.pool(a, b.w, b.bodies, usual_body(one), (_, v) => save_body(a, one, v)) }
+	return [body, mass[0], bounce[0], mass[1], bounce[1], mass[2], bounce[2]]
+}
+
+// Only for games with budgets.
+fn budget_part(b: Bodies) -> world_saves.Part {
+	return world_saves.Part { name: "transmute.budget", version: 1, go: a => world_saves.pool(a, b.w, b.budgets, Budget { credits: 0, cost: 0, longest: 0 }, (_, v) => save_budget(a, v)) }
+}
+
+// ---- commands of players
+
+const MASS = 0
+const BOUNCE = 1
+const _LIVE_EDIT = 32766 // commands of the simulation itself
+const _SET_SEAT = 32767
+
+// What a command of a player says of it. `param` is the step (EXCHANGE...), `args` the property, the amount as bits, the number of the step, ticks.
+struct BodyCommand {
+	kind: int // of the command, as the game numbers it
+	player, flags: int
+	tick: long
+	units: [ecs.Entity]
+	target: ecs.Entity
+	param: long
+	args: [long]
+}
+
+fn command[T: real.Real](kind, player, property, what: int, ask: Ask[T], ticks: long) -> BodyCommand {
+	return BodyCommand { kind, player, flags: 0, tick: 0, units: [ask.source], target: ask.target, param: what, args: [property, real.bits(ask.amount), long(ask.step), ticks] }
+}
+
+fn free_kind(kind: int) -> bool = kind!=0&&kind!=_LIVE_EDIT&&kind!=_SET_SEAT
+
+// Does a command that has the number `kind`. `may_it` says whether the player has the right to it now, for both entities.
+fn apply[T: real.Real](one: T, b: Bodies, c: BodyCommand, kind: int, tick: long, may_it: fn(BodyCommand) -> bool) -> int {
+	if !free_kind(kind)||c.kind!=kind||c.tick!=tick||c.player==0||c.flags!=0||len(c.units)!=1||len(c.args)!=4||c.param<0||c.param>CANCEL { return INVALID_OPERATION }
+	if c.args[0]<0||c.args[0]>BOUNCE||c.args[2]<=0||c.args[3]<0||c.args[3]>_LAST_TICK { return INVALID_OPERATION }
+	let ask = Ask { source: c.units[0], target: c.target, amount: real.held(one, c.args[1]), step: u64(c.args[2]) }
+	let ticks = c.args[3]
+	if c.param==CANCEL&&(ticks!=0||!(ask.amount==real.whole(one, 0))) { return INVALID_OPERATION }
+	if !ecs_world.alive(b.w.entities, ask.source)||!ecs_world.alive(b.w.entities, ask.target) { return INVALID_ENTITY }
+	if ecs.same(ask.source, ask.target) { return SAME_ENTITY }
+	if !may_it(c) { return TRANSFER_DENIED }
+	let p = c.args[0]==MASS ? b.mass : b.bounce
+	advance_one(p, ask.source, tick)
+	advance_one(p, ask.target, tick)
+	if c.param!=CANCEL { return ticks==0 ? go(p, int(c.param), ask) : lend(p, int(c.param), ask, tick, ticks) }
+	let r = ecs_world.row(p.leases, ask.source)
+	return r<0||!ecs.same(p.leases.data[r].target, ask.target) ? NOT_ACTIVE : cancel(p, ask.source, ask.step)
+}
+
+// ---- tests
+
+fn _bits(v: f64) -> long = long(v*65536.0+0.5)
+
+fn _two(b: Bodies) -> [ecs.Entity] {
+	let c = usual_settings()
+	c.send = true
+	c.receive = true
+	c.copies = true
+	c.mass = 5.0
+	let a = ecs_world.create(b.w.entities)
+	let e = ecs_world.create(b.w.entities)
+	assert put_body(b, a, c, _bits)&&!put_body(b, a, c, _bits)
+	c.mass = 2.0
+	c.bounce = 0.5
+	assert put_body(b, e, c, _bits)
+	return [a, e]
+}
+
+test "a lease gives back what it took" {
+	let one = real.Fix { raw: 65536 }
+	let b = bodies(ecs_world.world())
+	let two = _two(b)
+	let ask = Ask { source: two[0], target: two[1], amount: one, step: 7 }
+	assert apply(one, b, command(9, 1, MASS, TRANSFER, ask, 10), 9, 0, _ => true)==ALLOWED
+	assert b.bodies.data[0].mass==4*65536&&b.bodies.data[1].mass==3*65536&&sound_bodies(one, b)
+	assert go(b.mass, TRANSFER, ask)==LOCKED
+	advance_bodies(b, 9)
+	assert b.bodies.data[1].mass==3*65536
+	advance_bodies(b, 10)
+	assert b.bodies.data[0].mass==5*65536&&b.bodies.data[1].mass==2*65536
+	assert go(b.mass, TRANSFER, ask)==STALE_SEQUENCE
+	ask.step = 8
+	ask.amount = real.whole(one, 0)
+	assert go(b.mass, COPY, ask)==COPY_DENIED&&go(b.bounce, COPY, ask)==ALLOWED&&b.bodies.data[1].bounce==0
+	assert swap(one, b.mass, two[0], two[1])==ALLOWED&&b.bodies.data[0].mass==2*65536
+}
+
+test "one that is left alone goes home" {
+	let one = real.Fix { raw: 65536 }
+	let b = bodies(ecs_world.world())
+	let two = _two(b)
+	assert lend(b.mass, EXCHANGE, Ask { source: two[0], target: two[1], amount: real.whole(one, 0), step: 1 }, 3, 50)==ALLOWED
+	ecs_world.destroy(b.w, two[0])
+	assert sound_bodies(one, b)&&b.bodies.data[0].mass==5*65536
+	advance_bodies(b, 4)
+	assert b.bodies.data[0].mass==2*65536&&!locked(b.mass, two[1])
+}

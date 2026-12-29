@@ -346,7 +346,18 @@ A frame of the weather for the eye 1.78 and 2.45, of the sky 1.62 and 1.54, of n
 
 A tone through a building of 1,000 members 251 and 149 microseconds; projecting a shadow 26 and 23 nanoseconds, being carried by it 58 and 44.
 
+## Box3D
+
+Box3D is a package of the Fledge repository, `packages/box3d` (pull request 149 there), not a module here. The same bits as `third_party/box3d` without joined multiply
+and add. `third_party/box3d` stays until its last caller has moved. What was compared: docs/agent-handoffs/fledge-box3d-package.md.
+Slow for now, to be tuned at the end (600 steps, seconds, C scalar / SSE / Fledge): grid mesh 0.027 / 0.013 / 0.069, wave mesh 0.037 / 0.019 / 0.104, 120 bodies on a
+plate 0.304 / 0.176 / 0.417. One thread only.
+
 ## Ready, waits for its callers
+
+States and saves of fights, matches, ways to move, trains, stories and of a body carried by a shadow (`*_states.fdg`, `shadow_rider.fdg`): old and new ran the same
+1,200 random matches in each number mode, about 125,000 ticks; answers, states, events, sums and every byte of the saves were equal. The old code refused by not
+changing anything; here a step says `false` or `none`, and the state stays as it was.
 
 The old C++ and the new Fledge got the same random liquids and a device that writes down every call and sometimes refuses one: the same calls, bytes and
 particles in both number modes (six seeds in fixed point, two in float, 720 runs with emitters, bodies, ground, lack of room and refusals). It has not run on a real GPU yet. `liquid_draw.fdg` the same way: five seeds, 1,300 runs with pictures, meshes, settings and refusals.
@@ -354,6 +365,16 @@ particles in both number modes (six seeds in fixed point, two in float, 720 runs
 Networks: 17 of `tests/neural/fixtures` with four settings and random numbers give the same bits as `NeuralSession` on the processor, and the same calls and
 bytes to a device that runs the kernels on the processor, sometimes refuses a call and sometimes gives back a wrong bit (340 cases; 2 differ on purpose: after
 a refusal `GPU` asks the device again instead of going to the processor in silence). Entities with networks are the same in both number modes.
+
+Turns of characters to think, their plans with the look of a debugger, and groups with a board, a plan and offices: 1,500 random worlds of 30 ticks (1.45 million
+lines), the same answers and the same bytes of every save after every tick, also with damaged saves, budgets of older versions and settings that make no sense
+(`tests/fledge/lab_minds/compare.sh turns_plans_groups`).
+
+Hits, weapons, shots, a shooting range, impacts in order, bags and the motion of characters as systems on `ecs_world.fdg`: 1,800 random matches in each number
+mode (about 55,000 ticks), the same components, queues, saves, sums and calls after every tick, with damaged saves and settings that make no sense.
+
+Properties that bodies exchange, statuses of an actor, buildings that break, factions with treaties, and what an author writes about a body: 900 random runs in each
+number mode (about 60,000 steps), the same answers, states and saves after every step, with damaged saves and orders that make no sense.
 
 - `engine/neural/GpuNeural.h`: `neural_gpu.fdg`
 - `engine/neural/NeuralDataset.cpp`: `neural_examples.fdg`
@@ -371,6 +392,40 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/neural/OnnxReader.cpp`: `neural_onnx.fdg`
 - `engine/neural/OnnxReader.h`: `neural_onnx.fdg`
 - `engine/animation/AnimationPlayback.h`: `anim_play.fdg`
+- `engine/animation/AnimationActionEdges.h`: `anim_ways.fdg`
+- `engine/animation/AnimationBudgetPolicy.h`: `anim_world.fdg`
+- `engine/animation/AnimationJobScheduler.h`: `anim_world.fdg`
+- `engine/animation/AnimationMontage.h`: `anim_montage.fdg`
+- `engine/animation/AnimationWorkPolicy.h`: `anim_world.fdg`
+- `engine/animation/EcsAnimationSystems.h`: `anim_world.fdg`, `anim_stage_trial.fdg`
+- `engine/animation/FacialControlRig.h`: `anim_face.fdg`
+- `engine/animation/LocomotionPresentation.h`: `anim_ways.fdg`
+- `engine/animation/ModelPoseRetarget.h`: `anim_other.fdg`
+- `engine/animation/MotionWeave.h`: `anim_world.fdg`
+- `engine/animation/MotionWeaveScheduler.h`: `anim_world.fdg`
+- `engine/animation/MotionWeaveSourceBridge.h`: `anim_sources.fdg`
+- `engine/animation/MotionWeaveTelemetry.h`: `anim_sources.fdg`
+- `engine/animation/MotionWeaveWorkers.h`: `anim_world.fdg`
+- `engine/animation/PhysicalPoseBlend.h`: `anim_world.fdg`
+- `engine/animation/PoseInertialization.h`: `anim_world.fdg`
+- `engine/animation/TraversalPresentation.h`: `anim_ways.fdg`
+- `engine/animation/director/ClipBake.h`: `motion_maker.fdg`
+- `engine/animation/director/ExternalMotionProvider.h`: `motion_maker.fdg`
+- `engine/animation/director/GpuMotionEval.h`: `motion_gpu.fdg`
+- `engine/physics/MeshPairCompute.h`: `mesh_pair_gpu.fdg`
+- `engine/physics/StaticBoxBatch.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxBindings.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxEcs.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxPersistence.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxReference.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxRestoreBarrier.h`: `rigid_boxes.fdg`
+- `engine/physics/StaticBoxSimulation.h`: `rigid_boxes.fdg`
+- `engine/animation/director/MotionPath.h`: `motion_maker.fdg`
+- `engine/animation/director/MotionProvider.h`: `motion_maker.fdg`, `motion_trial.fdg`
+- `engine/animation/director/MotionSequence.h`: `motion_maker.fdg`
+- `engine/animation/director/NeuralLocomotionProvider.cpp`: `motion_net.fdg`
+- `engine/animation/director/NeuralLocomotionProvider.h`: `motion_net.fdg`
+- `engine/animation/director/StubMotionProvider.h`: `motion_maker.fdg`
 - `engine/animation/capture/CaptureSkeleton.h`: `capture_take.fdg`
 - `engine/animation/capture/LandmarkSets.h`: `capture_file.fdg`
 - `engine/animation/capture/LandmarkJson.h`: `capture_take.fdg`
@@ -412,6 +467,51 @@ a refusal `GPU` asks the device again instead of going to the processor in silen
 - `engine/mechanics/GpuUmbra.h`: `mechanic_gpu.fdg`
 - `engine/mechanics/GpuResonance.h`: `mechanic_gpu.fdg`
 - `engine/mechanics/GpuPolaris.h`: `mechanic_gpu.fdg`
+- `engine/mechanics/EcsMechanicSystems.h`: `ecs_world.fdg`
+- `engine/mechanics/EcsDamageSystems.h`: `hit_points.fdg`
+- `engine/mechanics/EcsTimedMechanics.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsWeaponLaunchSystems.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsProjectileSystems.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsKinematicProjectileSystems.h`: `flying_shots.fdg`
+- `engine/mechanics/EcsHitscanSystems.h`: `hitscan.fdg`
+- `engine/mechanics/EcsSweepQuerySystems.h`: `hitscan.fdg`
+- `engine/mechanics/EcsHitscanResolutionSystems.h`: `hitscan.fdg`
+- `engine/mechanics/EcsReactiveTargets.h`: `shooting_range.fdg`
+- `engine/mechanics/EcsOrderedImpactSystems.h`: `impact_queue.fdg`
+- `engine/mechanics/EcsLocomotionSystems.h`: `motion_world.fdg`
+- `engine/mechanics/EcsTransmute.h`: `transmute.fdg`
+- `engine/mechanics/EcsTransmuteLease.h`: `transmute.fdg`
+- `engine/mechanics/EcsTransmuteBody.h`: `transmute.fdg`
+- `engine/mechanics/EcsTransmuteHost.h`: `transmute.fdg`
+- `engine/mechanics/TransmuteDocument.h`: `transmute_document.fdg`
+- `engine/mechanics/StatusEffects.h`: `actor_statuses.fdg`
+- `engine/mechanics/StructureDestruction.h`: `broken_buildings.fdg`
+- `engine/mechanics/Diplomacy.h`: `foreign_affairs.fdg`
+- `engine/mechanics/AiTreatyPolicy.h`: `foreign_affairs.fdg`
+- `engine/mechanics/AiSocialPolicy.h`: `foreign_affairs.fdg`
+- `engine/mechanics/Locomotion.h`: `motion_world.fdg`
+- `libraries/include/nemilib/BehaviorBudgetEcs.h`: `mind_turns.fdg`
+- `libraries/include/nemilib/BehaviorSimulationLodEcs.h`: `mind_turns.fdg`
+- `libraries/include/nemilib/BehaviorEcs.h`: `mind_plans.fdg`
+- `libraries/include/nemilib/BehaviorIdentity.h`: `mind_plans.fdg`
+- `libraries/include/nemilib/BehaviorTraceEcs.h`: `mind_plans.fdg`
+- `libraries/include/nemilib/BehaviorBlackboardEcs.h`: `mind_groups.fdg`
+- `libraries/include/nemilib/BehaviorGroupEcs.h`: `mind_groups.fdg`
+- `libraries/include/nemilib/BehaviorOrganizationEcs.h`: `mind_groups.fdg`
+- `engine/mechanics/Melee.h`: `combat_states.fdg`
+- `engine/mechanics/CombatActions.h`: `combat_states.fdg`
+- `engine/mechanics/Weapons.h`: `small_arms.fdg`
+- `engine/mechanics/Match.h`: `goal_states.fdg`
+- `engine/mechanics/MatchObjectives.h`: `goal_states.fdg`
+- `engine/mechanics/LocomotionModes.h`: `locomotion_states.fdg`
+- `engine/mechanics/Railways.h`: `rail_states.fdg`
+- `engine/mechanics/Narrative.h`: `story_states.fdg`
+- `engine/mechanics/Persistence.h`: `state_saves.fdg`
+- `engine/mechanics/PolicyCommon.h`: `state_saves.fdg`
+- `engine/mechanics/UmbraSupport.h`: `shadow_rider.fdg`
+- `engine/mechanics/Locomotion.h`: `locomotion_states.fdg`
+- `libraries/include/nemilib/mechanics/EcsImpactQueueSystems.h`: `impact_queue.fdg`
+- `libraries/include/nemilib/mechanics/EcsInventorySystems.h`: `carried.fdg`
 - `engine/physis/Physis.h`: `nature_world.fdg`
 - `engine/physis/PhysisIntegration.h`: `nature_world.fdg`
 - `engine/physis/PhysisClimate.h`: `nature_world.fdg`
@@ -485,7 +585,7 @@ PHYSIS above: one program held the old C++ simulation and the new world, gave bo
 saved bytes, moves, damage and answers after every tick: about 700 worlds in fixed point and in float, no difference. `nature_map.fdg` gives the fields of a map with
 `trackedFields` to whoever keeps the list of runtime fields (`PhysisRuntimeFields.h`), which has not moved. Times were not taken.
 
-What a client sees of nature and the plants that wind breaks, the same way: 308 random worlds in both number modes, some 7,500 ticks, with frames, weather for the
+What a client sees of nature and the plants that wind breaks, the same way: 308 random worlds in both number modes, some 7,000 ticks, with frames, weather for the
 eye, clouds, all calls to effects, voices, plants, water and sky, the ledger of falls, repairs, bodies that a lab program made up, and damaged saves. No difference.
 One was left out: a camera at a place that is not a number, where the C++ asked the C library what is undefined. Hosts give `nature_runtime.fdg` their effects,
 voices, scenery and sky as functions; the owner of the land gives `nature_falls.fdg` its plants. Still in C++: putting the built-in sounds into a bank
@@ -502,6 +602,9 @@ are gone, broken saves), all bytes of the saves and all answers after every tick
 
 - `neural_session.fdg` runs each step on one thread; `NeuralSession` splits large ones over the pool of the host (`SessionOptions::workers`). The language lets
   the parts of a `parallel for` write only what is their own, so the kernels of `neural.fdg` have to write into a list of the part first. Not measured yet.
+
+- `anim_world.fdg` plays the figures of a stage through `run: fn(int, fn(int))` of the host; without one (`in_turn`) on one thread, where `AnimationJobScheduler` used the pool of
+  the engine. A `parallel for` may not change what the figures keep. Not measured yet.
 
 The owner decided on 2026-12-29 to move the rest first and to tune afterwards, before 6.0.0. Now divided by before:
 

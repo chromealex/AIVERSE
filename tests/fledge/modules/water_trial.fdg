@@ -1,0 +1,448 @@
+// Random scenes of water for the tests of water_draws, water_rings, water_programs and mesh_draw: a few pictures in a row on one device, each a list of
+// numbers, so that a program in C++ can do the same. A picture ends with wait_idle.
+// GPU-TWIN: exempt, a test. SIMD: exempt, a test.
+use compute_profile
+use drawn_model
+use gpu
+use gpu_draw
+use mesh_draw
+use ripple_plan
+use ripples
+use water_draws
+use water_looks
+use water_programs
+use water_rings
+
+// ---- a scene
+
+struct _Dice {
+	x: u64
+	out: [f64]
+	heavy: bool // the same many draws in many pictures: what the card and the processor need for them is measured
+	draws: [f64]
+}
+
+fn _below(d: _Dice, n: int) -> int {
+	d.x = (d.x*6364136223846793005+1442695040888963407)&9223372036854775807
+	return int((d.x>>31)%u64(n))
+}
+fn _put(d: _Dice, x: f64) { push(d.out, x) }
+fn _pick(d: _Dice, n: int) -> int {
+	let x = _below(d, n)
+	_put(d, f64(x))
+	return x
+}
+fn _one_in(d: _Dice, n: int) -> bool {
+	let yes = _below(d, n)==0
+	_put(d, yes ? 1.0 : 0.0)
+	return yes
+}
+fn _part(d: _Dice) -> f64 = f64(_below(d, 4097))/4096.0
+fn _around(d: _Dice, size: f64) { _put(d, _part(d)*2.0*size-size) }
+fn _of(d: _Dice, all: [f64]) { _put(d, all[_below(d, len(all))]) }
+
+// Metal, OpenGL ES, a phone with Vulkan, a computer with Vulkan
+const MODES = 7
+const FIRST_MODE = 7 // where they stand
+const PACKS = 5
+const SOURCES = 3
+
+fn _set(d: _Dice, at: int, all: [f64]) { for i in 0..len(all) { d.out[at+i] = all[i] } }
+
+fn scene(seed: int) -> [f64] {
+	let d = _Dice { x: u64(seed)*7919+12345, out: [], heavy: seed%8==7, draws: [] }
+	for _ in 0..5 { _below(d, 2) }
+	let backend = _below(d, 6)
+	_put(d, f64(backend<3 ? 1 : backend==3 ? 0 : backend-2)) // OpenGL ES has the most of it
+	_of(d, [16.0, 16.0, 10.0, 9.0, 8.0, 7.0])
+	_one_in(d, 3) // shaders are built later
+	_one_in(d, 12) // the usual shader shows something else
+	_one_in(d, 10) // no pictures of 32 bit numbers
+	_of(d, [0.0, 0.0, 0.0, 40.0, 12.0]) // refuses one of so many
+	_one_in(d, 2) // depth from 0 to 1
+	for i in 0..MODES { if i==3 { _of(d, [0.0, 0.0, 0.0, 1.0]) } else { _pick(d, i<2 ? 3 : i==4 ? 6 : 2) } }
+	if d.heavy { _set(d, 0, [1.0, 16.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0]) }
+	for _ in 0..PACKS {
+		let few = _below(d, 3)
+		for i in 0..16 {
+			let there = few==0||(few==1&&_below(d, 4)==0)
+			for k in 0..8 {
+				if !there { _put(d, 0.0) }
+				else if k==2 { _put(d, 0.1+_part(d)*5.0) }
+				else if k==3 { _of(d, [0.0, 0.5, 1.0]) }
+				else if k==7 { _of(d, [0.0, 0.0, 1.0]) }
+				else { _around(d, 20.0) }
+			}
+		}
+	}
+	for s in 0..SOURCES {
+		let n = d.heavy ? 200 : _below(d, 8)==0 ? 0 : 1+_below(d, _below(d, 3)==0 ? 250 : 20)
+		_put(d, f64(n))
+		_one_in(d, 5) // no exact places
+		let wrong = !d.heavy&&_below(d, 10)==0
+		for i in 0..n {
+			let x = _part(d)*200.0-100.0
+			let z = _part(d)*200.0-100.0
+			let r = _part(d)*8.0
+			for v in [x, z, r, _part(d), _part(d), _part(d)-0.5, _part(d), f64(_below(d, 2))] { _put(d, v) }
+			_put(d, wrong&&i==0 ? 0.0 : f64(1+_below(d, 3)))
+			_put(d, 0.0)
+			for v in [x+0.0001, z-0.0002, r+0.0003] { _put(d, v) }
+		}
+	}
+	let frames = d.heavy ? 90 : 2+_below(d, 9)
+	_put(d, f64(frames))
+	for _ in 0..frames { _frame(d) }
+	return d.out
+}
+
+fn _frame(d: _Dice) {
+	let start = len(d.out)
+	_of(d, [1.0, 1.0, 1.0, 1.0, 0.0]) // one comparison for a shadow
+	_of(d, [0.0, 1.0, 1.0, 2.0]) // the target
+	_of(d, [1.0, 1.25, 1.5, 2.0])
+	_of(d, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 5.0]) // what the Studio wants
+	_one_in(d, 12) // every draw in a colour
+	_of(d, [1.0, 1.0, 1.0, 0.0]) // leaves tiles out
+	_of(d, [1.0, 1.0, 1.0, 0.0]) // joins them
+	_one_in(d, 12) // no water
+	_one_in(d, 6) // rooms
+	for _ in 0..3 { _one_in(d, 2) } // both mirrors, the size of the mirror changes, water was seen in one
+	_one_in(d, 2)
+	_of(d, [0.0, 0.5, 3.0]) // the height of the mirror
+	_of(d, [-1.0, 0.2, 0.9])
+	_of(d, [-1.0, 0.2, 0.9])
+	_one_in(d, 2) // the shadow of the sun in pages
+	_of(d, [1.0, 1.0, 0.0]) // its textures are there
+	_of(d, [1.0, 1.0, 1.0, 0.0])
+	_one_in(d, 9) // the card has nothing to do: no fence is open
+	_one_in(d, 9) // it is late
+	_one_in(d, 5) // another one uses the queue: all pictures wait
+	// A camera that looks along x or sees everything.
+	let wide = f32(_below(d, 2)==0 ? 0.01 : 0.03)
+	for v in [f64(wide), 0.0, 0.0, 0.0, 0.0, f64(wide), 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, _part(d)-0.5, 0.0, 0.5, 1.0] { _put(d, v) }
+	if d.heavy {
+		_set(d, start, [1.0, 0.0, 1.0, 0.0, 0.0])
+		_set(d, start+14, [0.2, 0.2])
+		_set(d, start+19, [0.0, 0.0, 0.0])
+		_put(d, 60.0)
+		if len(d.draws)==0 {
+			let from = len(d.out)
+			for _ in 0..60 { _item(d) }
+			d.draws = d.out[from..len(d.out)]
+		} else { for x in d.draws { _put(d, x) } }
+		return
+	}
+	let n = _below(d, 40)==0 ? 0 : 1+_below(d, _below(d, 4)==0 ? 60 : 12)
+	_put(d, f64(n))
+	let many = _below(d, 3)==0
+	var again = 0
+	var at = 0
+	var from: [f64] = []
+	for _ in 0..n {
+		// Often the tile after the one before, else a new draw.
+		if again>0&&len(from)!=0 {
+			let size = 3*(1+_below(d, 30))
+			let next = array(len(from), 0.0)
+			for i in 0..len(from) { next[i] = from[i] }
+			next[_FIRST] = _below(d, 9)==0 ? f64(at+3) : f64(at)
+			next[_FIRST+1] = f64(size)
+			for i in _LOW.._LOW+6 { next[i] = next[i]+(i==_LOW||i==_LOW+3 ? 5.0 : 0.0) }
+			at = int(next[_FIRST])+size
+			for v in next { _put(d, v) }
+			from = next
+			again -= 1
+			continue
+		}
+		let start = len(d.out)
+		_item(d)
+		from = d.out[start..len(d.out)]
+		at = int(from[_FIRST]+from[_FIRST+1])
+		again = many ? _below(d, 9) : _below(d, 2)
+	}
+}
+
+const _FIRST = 41
+const _LOW = 53
+const _ITEM = 74
+
+fn _item(d: _Dice) {
+	let start = len(d.out)
+	_pick(d, 3) // the shape
+	let still = _below(d, 4)!=0
+	for i in 0..16 {
+		let one = i%5==0 ? 1.0 : 0.0
+		_put(d, i==12||i==14 ? _part(d)*40.0-20.0 : i==13 ? f64(_below(d, 3))*0.5 : still ? one : one+_part(d)*0.25)
+	}
+	for _ in 0..3 { _put(d, _part(d)) }
+	_of(d, [0.5, 0.7, 0.98, 0.99, 1.0, 0.3])
+	_of(d, [1.0, 1.0, 1.0, 1.0, 1.0, 0.0]) // water
+	_one_in(d, 9) // falls
+	_one_in(d, 9) // not lit
+	_one_in(d, 9) // no shadow on it
+	_put(d, _part(d))
+	_put(d, _part(d))
+	_pick(d, PACKS)
+	for _ in 0..4 { _put(d, _part(d)) }
+	for _ in 0..3 { _of(d, [0.0, 0.0, 0.01, 1.0]) }
+	_put(d, _part(d))
+	for _ in 0..4 { _put(d, _part(d)) }
+	_put(d, 0.0)
+	_put(d, f64(3*_below(d, 100))) // the first of its indices
+	_of(d, [0.0, 3.0, 30.0, 30.0, 90.0, 300.0])
+	_of(d, [0.0, 0.0, 0.0, 41.0, 42.0]) // a current
+	for _ in 0..2 { _around(d, 50.0) }
+	for _ in 0..2 { _of(d, [0.01, 0.02, 0.01, 0.0]) }
+	_of(d, [0.0, 0.0, 1.0, 1.0, 1.0, 3.0, 3.0, 2.0]) // who owns that: nobody, two that live, one that is gone
+	while len(d.out)<start+_LOW-1 { _put(d, 0.0) }
+	_of(d, [1.0, 1.0, 1.0, 1.0, 0.0]) // it knows its box
+	let x = _part(d)*160.0-80.0
+	let z = _part(d)*160.0-80.0
+	for v in [x, -0.5, z, x+5.0, 0.5, z+5.0] { _put(d, v) }
+	_of(d, [-1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0]) // whose rings it wants
+	let west = _part(d)*160.0-80.0
+	let south = _part(d)*160.0-80.0
+	let far = _below(d, 20)==0 ? 20000.0 : 0.0
+	for v in [west-far, south, west+30.0, south+(_below(d, 20)==0 ? -30.0 : 30.0)] { _put(d, v) }
+	_put(d, f64(_below(d, 15)==0 ? 0 : 1+_below(d, 3)))
+	_put(d, 0.0)
+	_of(d, [16.0, 16.0, 4.0, 1.0, 17.0, 0.0, 8.0])
+	_of(d, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0])
+	for v in [west, west+30.0, south, south+30.0] { _put(d, v) }
+	_of(d, [1.0, 1.0, 1.0, 0.0]) // it waits for them
+	_of(d, [0.0, 0.0, 0.25, 1.0])
+	if d.heavy {
+		_set(d, start+20, [0.5, 1.0])
+		_set(d, start+48, [0.0])
+		_set(d, start+59, [0.0])
+		_set(d, start+64, [1.0, 0.0, 16.0, 1.0])
+		_set(d, start+72, [1.0])
+	}
+	assert len(d.out)==start+_ITEM
+}
+
+// ---- the same in Fledge
+
+struct _Cells {
+	all: [f64]
+	at: int
+}
+fn _next(c: _Cells) -> f64 {
+	c.at += 1
+	return c.all[c.at-1]
+}
+fn _int(c: _Cells) -> int = int(_next(c))
+fn _yes(c: _Cells) -> bool = _next(c)!=0.0
+fn _f(c: _Cells) -> f32 = f32(_next(c))
+fn _vec4(c: _Cells) -> vec4 {
+	let x = _f(c)
+	let y = _f(c)
+	let z = _f(c)
+	let w = _f(c)
+	return vec4(x, y, z, w)
+}
+fn _floats(c: _Cells, n: int) -> [f32] {
+	let out: [f32] = []
+	for _ in 0..n { push(out, _f(c)) }
+	return out
+}
+
+struct Known {
+	backend: int
+	slots: int
+	later, diagnostic, coarse: bool
+	refuses: int
+	from_zero: bool
+	modes: [int]
+	rings, shapes: [[f32]]
+	sources: [mesh_draw.RingSource]
+}
+
+fn _known(c: _Cells) -> Known {
+	let k = Known { backend: _int(c), slots: _int(c), later: _yes(c), diagnostic: _yes(c), coarse: _yes(c), refuses: _int(c), from_zero: _yes(c), modes: [], rings: [], shapes: [], sources: [] }
+	for _ in 0..MODES { push(k.modes, _int(c)) }
+	for _ in 0..PACKS {
+		let rings: [f32] = []
+		let shapes: [f32] = []
+		for i in 0..128 { push(i%8<4 ? rings : shapes, _f(c)) }
+		push(k.rings, rings)
+		push(k.shapes, shapes)
+	}
+	for s in 0..SOURCES {
+		let n = _int(c)
+		let blind = _yes(c)
+		let events: [ripples.RippleEvent] = []
+		let places: [ripples.RipplePlace] = []
+		for _ in 0..n {
+			let a = _floats(c, 8)
+			let low = _int(c)
+			let high = _int(c)
+			push(events, ripples.RippleEvent { x: a[0], z: a[1], radius: a[2], strength: a[3], way_x: a[4], way_z: a[5], narrow: a[6], wake: a[7], low: u32(low), high: u32(high), a: 0, b: 0 })
+			let x = _next(c)
+			let z = _next(c)
+			let radius = _next(c)
+			if !blind { push(places, ripples.RipplePlace { x, z, radius }) }
+		}
+		push(k.sources, mesh_draw.RingSource { id: s+1, events, places })
+	}
+	return k
+}
+
+fn mode_names() -> [str] = [
+	"NEMI_NEREID_WAVE_LOD", "NEMI_NEREID_OPTICS_LOD", "NEMI_NEREID_MOBILE_LITE", "NEMI_NEREID_RIPPLE_ATLAS", "NEMI_NEREID_RIPPLE_GPU_SELECTION",
+	"NEMI_NEREID_RIPPLE_GPU_CULL", "NEMI_NEREID_RIPPLE_FEEDBACK"
+]
+fn mode_text(what, value: int) -> str = what<2 ? ["1", "", "0"][value] : what==4 ? ["1", "1", "adaptive", "adaptive", "", "0"][value] : ["1", "0"][value]
+
+fn _draw(c: _Cells, k: Known, lives: [mesh_draw.Life]) -> mesh_draw.MeshDraw {
+	let shape = _int(c)
+	let model = _floats(c, 16)
+	let colour = _vec4(c)
+	let wet = _yes(c)
+	let falls = _yes(c)
+	let unlit = _yes(c)
+	let plain = _yes(c)
+	let shine = _f(c)
+	let glow = _f(c)
+	let pack = _int(c)
+	let w = mesh_draw.water()
+	for i in 0..mesh_draw.RINGS {
+		w.rings[i] = k.rings[pack][i]
+		w.shapes[i] = k.shapes[pack][i]
+	}
+	w.wind = _vec4(c)
+	w.stream = _vec4(c)
+	w.rapid = _vec4(c)
+	c.at += 1
+	w.first = _int(c)
+	w.count = _int(c)
+	w.flow = _int(c)
+	w.flow_at = _vec4(c)
+	let life = _int(c)
+	if life>0 { w.life = lives[life-1] }
+	c.at += _LOW-1-(_FIRST+8)
+	let boxed = _yes(c)
+	let box = _floats(c, 6)
+	if boxed { w.box = box }
+	let source = _int(c)
+	let b = _floats(c, 4)
+	let low = _int(c)
+	let high = _int(c)
+	let most = _int(c)
+	let good = _yes(c)
+	let west = _next(c)
+	let east = _next(c)
+	let south = _next(c)
+	let north = _next(c)
+	let waits = _yes(c)
+	if source>=0 {
+		w.ask = mesh_draw.RingAsk {
+			source: k.sources[source], west: b[0], south: b[1], east: b[2], north: b[3], water: u64(low)+(u64(high)<<32), most, good,
+			exact: ripples.RippleBox { west, east, south, north }, waits
+		}
+	}
+	w.morph = _f(c)
+	let size = f32(1+shape)
+	return mesh_draw.MeshDraw {
+		shape: mesh_draw.Shape { points: 11+shape, indices: 21+shape, count: 600+300*shape, low: vec3(-size, 0.0, -size), high: vec3(size, size, size) }, model, colour,
+		asks: (wet ? mesh_draw.WATER : 0)|(falls ? mesh_draw.FALLS : 0)|(unlit ? drawn_model.UNLIT : 0)|(plain ? drawn_model.NOT_SHADED : 0), shine, glow, water: w
+	}
+}
+
+const WHITE = 7
+const USUAL = 900
+const PAGED = 901
+
+fn _usual(texts: [str]) -> gpu_draw.ShaderDesc = gpu_draw.shader_desc(texts[0], texts[1], texts[2], "lit", 7, 3)
+fn _usual_pipeline() -> gpu_draw.PipelineDesc {
+	let p = gpu_draw.pipeline_desc(1, [gpu_draw.Attribute { location: 0, format: gpu_draw.FLOAT3, at: 0 }, gpu_draw.Attribute { location: 1, format: gpu_draw.FLOAT3, at: 12 }], 28, "")
+	p.indices = gpu_draw.UINT32
+	p.blend = gpu_draw.ALPHA
+	p.depth_write = false
+	return p
+}
+
+// `texts`: the usual shader; `two`: that of water with two mirrors. Gives counts of all pictures.
+fn run(g: gpu.Gpu, cells: [f64], phone: bool, texts, two: [str], kernels: water_programs.Kernels) -> [long] {
+	let c = _Cells { all: cells, at: 0 }
+	let k = _known(c)
+	let out: [long] = []
+	let p = water_programs.new_programs()
+	let r = water_rings.new_rings(compute_profile.new_timer())
+	water_programs.begin(g, p, r, _usual(texts), _usual_pipeline(), phone, k.diagnostic, true, kernels)
+	for x in [p.waves, p.light, p.phone_waits, p.least_waits, r.asked, r.pick_asked, r.cull_asked, p.phone.pipeline!=0, p.least.pipeline!=0, p.rings.pipeline!=0] { push(out, gpu.yes(x)) }
+	gpu.wait_idle(g)
+	let lives = [mesh_draw.Life { id: 1, there: true }, mesh_draw.Life { id: 2, there: false }, mesh_draw.Life { id: 3, there: true }]
+	for _ in 0.._int(c) { _picture(g, c, k, p, r, lives, two, out) }
+	assert c.at==len(cells)
+	water_programs.end(g, p, r)
+	return out
+}
+
+fn _picture(g: gpu.Gpu, c: _Cells, k: Known, p: water_programs.Programs, r: water_rings.Rings, lives: [mesh_draw.Life], two: [str], out: [long]) {
+	let single = _yes(c)
+	let format = [gpu_draw.RGBA8, gpu_draw.RGBA16F, gpu_draw.RGBA32F][_int(c)]
+	let foot = _f(c)
+	let studio = _int(c)
+	let calls = _yes(c)
+	let culls = _yes(c)
+	let joins = _yes(c)
+	let skips = _yes(c)
+	let inside = _yes(c)
+	let both = _yes(c)
+	let changes = _yes(c)
+	p.mirrored = _yes(c)
+	let mirror = _yes(c)
+	let height = _f(c)
+	r.cpu = _f(c)
+	r.card = _f(c)
+	let sun = _yes(c)
+	let there = _yes(c)
+	let bound = _yes(c)
+	c.at += 3
+	let clip = _floats(c, 16)
+	let draws: [mesh_draw.MeshDraw] = []
+	for _ in 0.._int(c) { push(draws, _draw(c, k, lives)) }
+
+	water_programs.resolve(g, p, format)
+	water_programs.prepare_two(g, p, () => gpu_draw.shader_desc(two[0], two[1], two[2], "", 0, 0), changes, r.asked||calls||studio!=0, format)
+	water_rings.prepare(g, r, draws, WHITE, p.light, () => p.rings.pipeline!=0&&single&&!calls&&studio==0&&(format==gpu_draw.RGBA8||format==gpu_draw.RGBA16F)&&
+		gpu_draw.warm(g, p.rings.pipeline, format)==gpu_draw.READY)
+	_report(r.report, out)
+	let view = mesh_draw.View { white: WHITE, mirror: none, mark: water_programs.mark(p, single, foot), packed: false, studio, calls, drawn: 0 }
+	if mirror { view.mirror = height }
+	let paged = !p.two_ready&&r.texture==0&&!single&&sun&&any(draws, d => mesh_draw.asks(d, mesh_draw.WATER)&&mesh_draw.seen_through(d)&&
+		!mesh_draw.asks(d, drawn_model.NOT_SHADED|drawn_model.UNLIT|mesh_draw.FALLS))
+	let count = water_draws.count()
+	let way = water_draws.Way { usual: USUAL, format, single, culls, joins, skips, inside, two_mirrors: both, clip, from_zero: k.from_zero }
+	let numbers = array(mesh_draw.NUMBERS, f32(0.0))
+	water_draws.render(g, p, r, draws, way, view, count, water_draws.Others { begin: t => _mark(g, t ? 3 : 2), paged: (x, merged) => _paged(g, x, merged, view, numbers, there, bound), paged_waits: paged })
+	for x in [long(count.drawn), count.skipped, count.culled, count.draws, count.triangles, count.least, count.phone, count.calls] { push(out, x) }
+	_report(r.report, out)
+	gpu.wait_idle(g)
+}
+
+// What the owner of the shadow in pages does.
+fn _paged(g: gpu.Gpu, x: mesh_draw.MeshDraw, merged: long, view: mesh_draw.View, numbers: [f32], there, bound: bool) -> int {
+	_mark(g, 1)
+	var drew = false
+	if there&&gpu_draw.set_pipeline_checked(g, PAGED)&&bound&&mesh_draw.bind(g, x, view, numbers) {
+		gpu_draw.set_floats(g, 0, numbers)
+		mesh_draw.bind_shape(g, x.shape)
+		drew = gpu_draw.draw_checked(g, merged!=0 ? merged : mesh_draw.indices(x), mesh_draw.first(x), 0, 1, true)
+	}
+	if !gpu.healthy(g) { return -1 }
+	gpu_draw.set_pipeline(g, USUAL)
+	_mark(g, 1)
+	return drew ? 1 : 0
+}
+
+// Stands for what other parts of the renderer bind.
+fn _mark(g: gpu.Gpu, what: int) { gpu_draw.set_texture(g, 20, what) }
+
+fn _report(t: water_rings.Report, out: [long]) {
+	for x in [t.asked, t.ready, t.used, t.fell_back, t.cull_asked, t.culled, t.cull_failed, t.pick_asked, t.picked, t.pick_failed, t.on_card, t.timed] { push(out, gpu.yes(x)) }
+	for x in [t.rings, t.packs, t.draws, t.made, t.reused, t.unchanged, t.uploads, t.busy, t.refused, t.cull_rows, t.cull_good, t.pick_rows, t.pick_rings, t.pick_draws, t.left_to_card,
+		t.chosen_here, t.mode, t.why, t.asks, t.askers, t.all, t.cpu_seen, t.card_seen, t.late] { push(out, long(x)) }
+	for x in [t.uploaded, t.uniforms, t.uniforms_before, t.held, t.cull_sent, t.cull_held, t.pick_sent, long(t.pairs), long(t.copied)] { push(out, x) }
+}

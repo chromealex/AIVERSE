@@ -1,0 +1,168 @@
+// A connection of a game: whole messages that arrive safely and in their order, whatever carries them, and next to them datagrams that may
+// get lost (engine/net/Conn.h). Nothing waits: call `update` with the time in ms every tick. Who is done with a connection calls `close`,
+// also when the other side closed it.
+//
+//   net_conn.say(c, message)
+//   for m in net_conn.all(c) { ... }
+// net_udp.fdg makes them over UDP, engine/system/fledge/net_ways.fdg over sockets and WebSocket; `pair` joins two inside one program.
+// GPU-TWIN: exempt — a few messages for each connection.
+// SIMD: exempt — the same.
+use net_air
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+const UDP_PORT = 27015
+const WS_PORT = 27016
+const MOST_MESSAGE = 4194304
+const MOST_DATAGRAM = 1100
+
+enum ConnState { Connecting, Connected, Closed }
+
+// Messages and datagrams go through places of the caller, so that nothing is made for each.
+struct Conn {
+	name: str                    // for the log: "udp 1.2.3.4:5"
+	say: fn(ptr, int)            // a message of so many bytes
+	show: fn(ptr, int)           // a snapshot: a newer one may take its place
+	size: fn() -> int            // of the next message, -1: none
+	take: fn(ptr)                // the next message, to a place for `size` bytes
+	throw: fn(ptr, int) -> bool  // a datagram; false: there are none here, or not now
+	catch_size: fn() -> int      // of the next datagram, 0: none
+	catch: fn(ptr)
+	update: fn(long)
+	state: fn() -> ConnState
+	round: fn() -> int           // ms there and back
+	close: fn()
+}
+
+fn say(c: Conn, m: [u8]) { c.say(_at(m, 0), len(m)) }
+
+fn show(c: Conn, m: [u8]) { c.show(_at(m, 0), len(m)) }
+
+fn hear(c: Conn) -> [u8]? {
+	let n = c.size()
+	if n<0 { return none }
+	let m: [u8] = array(n, 0)
+	c.take(_at(m, 0))
+	return m
+}
+
+fn all(c: Conn) -> [[u8]] {
+	let out: [[u8]] = []
+	while true { if let m = hear(c) { push(out, m) } else { return out } }
+	return out
+}
+
+fn throw(c: Conn, d: [u8]) -> bool = c.throw(_at(d, 0), len(d))
+
+fn catch(c: Conn) -> [u8]? {
+	let n = c.catch_size()
+	if n<=0 { return none }
+	let d: [u8] = array(n, 0)
+	c.catch(_at(d, 0))
+	return d
+}
+
+// ---- two ends in one program, for tests and for a player who is the host
+
+struct PairSetup {
+	delay: int  // ms one way
+	uneven: int // up to so much more
+	seed: u64
+	datagrams: bool
+	loss: int   // percent of the datagrams
+}
+
+struct _Item {
+	at: long
+	data: [u8]
+}
+
+struct _Way {
+	items: [_Item]
+	last: long
+}
+
+struct _Shared {
+	setup: PairSetup
+	chance: [net_air.AirChance]
+	burst: [u32]
+	now: long // the newest that either side told
+	closed: bool
+}
+
+fn usual_pair() -> PairSetup = PairSetup { delay: 0, uneven: 0, seed: 1, datagrams: true, loss: 0 }
+
+fn _fate(s: _Shared, loss: int) -> net_air.AirFate {
+	s.burst[0] = 0
+	return net_air.cross(net_air.AirLink { loss, burst: 0, burst_length: 0, delay: s.setup.delay, uneven: s.setup.uneven, twice: 0 }, s.chance, s.burst)
+}
+
+fn _taken(p: ptr, n: int) -> [u8] {
+	let d: [u8] = array(n, 0)
+	if n>0 { _copy(_at(d, 0), p, n) }
+	return d
+}
+
+fn _say(s: _Shared, w: _Way, p: ptr, n: int) {
+	if s.closed { return }
+	w.last = max(w.last, s.now+_fate(s, 0).delay)
+	push(w.items, _Item { at: w.last, data: _taken(p, n) })
+}
+
+// Datagrams come in the order of their arrival: they do overtake each other.
+fn _throw(s: _Shared, w: _Way, p: ptr, n: int) -> bool {
+	if s.closed||!s.setup.datagrams||n==0||n>MOST_DATAGRAM { return false }
+	let fate = _fate(s, s.setup.loss)
+	if fate.lost { return true }
+	let at = s.now+fate.delay
+	var i = len(w.items)
+	while i>0&&w.items[i-1].at>at { i -= 1 }
+	insert(w.items, i, _Item { at, data: _taken(p, n) })
+	return true
+}
+
+fn _size(s: _Shared, w: _Way, nothing: int) -> int = len(w.items)>0&&w.items[0].at<=s.now ? len(w.items[0].data) : nothing
+
+fn _take(w: _Way, p: ptr) {
+	let i = remove(w.items, 0)
+	if len(i.data)>0 { _copy(p, _at(i.data, 0), len(i.data)) }
+}
+
+fn _hear_time(s: _Shared, now: long) { s.now = max(s.now, now) }
+
+fn _shut(s: _Shared) { s.closed = true }
+
+fn _end(s: _Shared, name: str, to, from, fast_to, fast_from: _Way) -> Conn {
+	return Conn {
+		name, say: (p, n) => _say(s, to, p, n), show: (p, n) => _say(s, to, p, n), size: () => _size(s, from, -1), take: p => _take(from, p),
+		throw: (p, n) => _throw(s, fast_to, p, n), catch_size: () => _size(s, fast_from, 0), catch: p => _take(fast_from, p), update: now => _hear_time(s, now),
+		state: () => s.closed ? ConnState.Closed : ConnState.Connected, round: () => 2*s.setup.delay, close: () => _shut(s)
+	}
+}
+
+fn pair(setup: PairSetup) -> [Conn] {
+	let s = _Shared { setup, chance: [net_air.begin(setup.seed)], burst: [0], now: 0, closed: false }
+	let ab = _Way { items: [], last: 0 }
+	let ba = _Way { items: [], last: 0 }
+	let fast_ab = _Way { items: [], last: 0 }
+	let fast_ba = _Way { items: [], last: 0 }
+	return [_end(s, "loopback-a", ab, ba, fast_ab, fast_ba), _end(s, "loopback-b", ba, ab, fast_ba, fast_ab)]
+}
+
+test "two ends in one program" {
+	let s = usual_pair()
+	s.delay = 10
+	let two = pair(s)
+	let word: [u8] = [1, 2, 3]
+	let nothing: [u8] = []
+	say(two[0], word)
+	say(two[0], nothing)
+	assert throw(two[0], word)&&!throw(two[0], nothing)
+	assert hear(two[1])==none&&two[1].round()==20
+	two[1].update(10)
+	assert len(hear(two[1])?)==3&&len(hear(two[1])?)==0&&two[1].size()==-1&&len(catch(two[1])?)==3
+	two[1].close()
+	assert two[0].state()==ConnState.Closed&&!throw(two[0], word)
+}

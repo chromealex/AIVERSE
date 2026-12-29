@@ -77,14 +77,15 @@ static int64_t pretended_time(Pretended *d, int64_t *to) {
 }
 
 static int64_t pretended_call(Pretended *d, int32_t op, int64_t a, int64_t b, const PretendedMore *more) {
-    enum { CREATE_BUFFER = 0, DESTROY_BUFFER = 5, CREATE_KERNEL = 9, CREATE_COMPUTE = 10, COMPUTE_UNIFORMS = 17, BUFFER_INFO = 6, READ_BUFFER = 24, READ_SIZE = 32, READ_TAKE = 33, BEGIN_SCOPE = 47, TAKE_TIMES = 49, STATE = 37, CAN = 38, FACT = 39, NAME = 40, LAST_ERROR = 41 };
+    enum { CREATE_BUFFER = 0, DESTROY_BUFFER = 5, CREATE_KERNEL = 9, CREATE_COMPUTE = 10, COMPUTE_UNIFORMS = 17, BUFFER_INFO = 6, READ_BUFFER = 24, READ_SIZE = 32, READ_TAKE = 33, BEGIN_SCOPE = 47, TAKE_TIMES = 49, STATE = 37, CAN = 38, FACT = 39, NAME = 40, LAST_ERROR = 41,
+           CREATE_TEXTURE = 64, CREATE_SHADER = 75, CREATE_PIPELINE = 78, WARM = 82, SET_UNIFORMS = 95 };
     if (op == STATE) {
         if (a == 0) return !d->set[5];
         if (a == 6) return !d->set[6];
         return a >= 1 && a <= 4 ? d->set[a] : 0;
     }
     if (op == CAN) return d->set[8];
-    if (op == FACT) return a == 0 ? d->set[7] : a == 3 ? d->set[10] : 0;
+    if (op == FACT) return a == 0 ? d->set[7] : a == 1 ? d->set[12] : a == 3 ? d->set[10] : a == 4 ? d->set[11] : 0;
     if (op == NAME || op == LAST_ERROR) return (int64_t)(intptr_t)"pretended";
     if (d->set[9] && (op == READ_SIZE || op == READ_TAKE)) {
         if (a < 1 || a > d->reads || !d->read[a - 1].words) return 0;
@@ -102,27 +103,30 @@ static int64_t pretended_call(Pretended *d, int32_t op, int64_t a, int64_t b, co
     if (d->set[9] && op == TAKE_TIMES) return pretended_time(d, (int64_t *)more->data);
     pretended_add(d, (uint64_t)op);
     pretended_add(d, (uint64_t)a);
-    if (op == COMPUTE_UNIFORMS) pretended_bytes(d, (const void *)(intptr_t)b, a >> 32); // b is where they are
+    if (op == COMPUTE_UNIFORMS || op == SET_UNIFORMS) pretended_bytes(d, (const void *)(intptr_t)b, a >> 32); // b is where they are
     else pretended_add(d, (uint64_t)b);
     if (more) {
         for (int i = 0; more->row && op == CREATE_BUFFER && i < 3; ++i) pretended_add(d, (uint64_t)more->row[i]);
         pretended_bytes(d, more->data, more->data ? more->bytes : 0);
-        for (int i = 0; more->text[0] && (op == CREATE_BUFFER || op == CREATE_KERNEL || op == CREATE_COMPUTE) && i < 1; ++i)
-            pretended_bytes(d, more->text[i], (int64_t)strlen(more->text[i]));
+        const int texts = op == CREATE_SHADER ? 6 : op == CREATE_BUFFER || op == CREATE_KERNEL || op == CREATE_COMPUTE || op == CREATE_TEXTURE || op == CREATE_PIPELINE;
+        for (int i = 0; i < texts && more->text[i]; ++i) pretended_bytes(d, more->text[i], (int64_t)strlen(more->text[i]));
     }
     if (op == DESTROY_BUFFER) {
         if (a > 0 && a < PRETENDED_BUFFERS) d->size[a] = 0;
         return 0;
     }
-    if (!pretended_good(d)) return 0;
+    if (!pretended_good(d)) return op == WARM ? 2 : 0;
+    if (op == WARM) return 0;
     if (d->set[9] && op == READ_BUFFER) return pretended_read(d, a >> 32);
     if (d->set[9] && op == BEGIN_SCOPE) return d->scopes < PRETENDED_SCOPES ? (d->scope[d->scopes++] = (struct PretendedScope){a, d->set[3]}, 1) : 0;
     if (op == CREATE_BUFFER && d->made + 1 < PRETENDED_BUFFERS) d->size[d->made + 1] = more->row[2];
-    return op == CREATE_BUFFER || op == CREATE_KERNEL || op == CREATE_COMPUTE ? ++d->made : 1;
+    return op == CREATE_BUFFER || op == CREATE_KERNEL || op == CREATE_COMPUTE || op == CREATE_TEXTURE || op == CREATE_SHADER || op == CREATE_PIPELINE ? ++d->made : 1;
 }
 
 void *pretended_new(void) {
+    static int64_t none[8 + 3 * 256 + 128]; // as in DeviceDoor.cpp: a list that takes no command
     Pretended *d = calloc(1, sizeof *d);
+    d->list = none;
     d->call = pretended_call;
     d->set[1] = 1;
     d->set[7] = 3;

@@ -29,6 +29,7 @@ const WHY_SMALL = 8
 const WHY_COPIES = 9
 const WHY_WORTH = 10
 const WHY_FORCED = 11
+const WHY_FAILED = 12
 const WHY_TRY_CPU = 13
 const WHY_TRY_CARD = 14
 const WHY_CPU_WON = 15

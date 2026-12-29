@@ -1,5 +1,6 @@
 // Sounds and textures of a game that is built (apps/editor/fledge/GameFiles.h). The recorded result is that of the C++ that the
 // Fledge code took the place of: it must not change with the platform.
+#include "by_order.h"
 #include "apps/editor/fledge/GameFiles.h"
 #include "tests/TestCheck.h"
 #include <cstdio>
@@ -40,7 +41,7 @@ int main() {
     NEMI_TEST_CHECK(fledge::openAstc(file, astc) && astc.w == 5 && astc.h == 4 && astc.blockW == 4 && astc.blocks.size() == 32);
     file.resize(47);
     NEMI_TEST_CHECK(!fledge::openAstc(file, astc) && !fledge::openAstc("", astc));
-    if (hash != 0xe68ec737u) {
+    if (hash != BY_ORDER(0xe68ec737u, 0xcecba66fu)) {
         std::printf("the files differ: %08x\n", hash);
         return 1;
     }

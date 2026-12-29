@@ -1,0 +1,392 @@
+// A planet of a map as Studio shows it while it is edited: its ground with all sides of its faces in step, a box for each thing that stands on it,
+// where their models stand, and which things belong together. Places are those of the planet itself, its middle is 0.
+// The rays of the pointer meet the very triangles that are drawn.
+//
+// GPU-TWIN: exempt — made once after a change of the map, by a person.
+use amounts
+use authored_place as authored
+use cube_sphere as cube
+use data_fields
+use game_data as data
+use globe_mesh
+use ground_mesh
+use map_doc
+use math
+use ops
+use picking
+use real
+use space
+use terrain_look
+
+const _MOST_THINGS = 2000
+const _MOST_LINKS = 4096
+const _MOST_SIDE = 512
+const _FAR = 2048.0 // the largest radius
+const _EDGE: f32 = 9.536743e-7 // rounding of corners that two triangles share: 8 steps of an f32 at 1
+
+value struct Spot { x, y, z: f32 }
+
+fn plus(a, b: Spot) -> Spot = Spot { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+fn less(a, b: Spot) -> Spot = Spot { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+fn by(a: Spot, k: f32) -> Spot = Spot { x: a.x*k, y: a.y*k, z: a.z*k }
+fn crossed(a, b: Spot) -> Spot = Spot { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+fn along(a, b: Spot) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+fn unit(a: Spot) -> Spot {
+	let l = sqrt(along(a, a))
+	return l>1.0e-8 ? by(a, 1.0/l) : Spot { x: 0.0, y: 1.0, z: 0.0 }
+}
+fn spot[T: real.Real](v: space.Three[T]) -> Spot = Spot { x: f32(real.float(v.x)), y: f32(real.float(v.y)), z: f32(real.float(v.z)) }
+fn exact[T: real.Real](like: T, p: Spot) -> space.Three[T] =
+	space.Three { x: authored.rounded(like, p.x), y: authored.rounded(like, p.y), z: authored.rounded(like, p.z) }
+
+// ---- the ground
+
+// Finer heights of a planet: how many to a cell, 0 if it has none that fit.
+fn detail(b: map_doc.MapBody) -> int {
+	if b.size<1||b.size>_MOST_SIDE||b.detail_scale<1||b.detail_scale>16 { return 0 }
+	let line = b.size*b.detail_scale+1
+	return len(b.detail)==6*line*line ? b.detail_scale : 0
+}
+
+struct Ground {
+	size: int // cells along a side of a face
+	heights: globe_mesh.GlobeGround
+}
+
+// `coarse`: without the finer heights.
+fn ground(b: map_doc.MapBody, coarse: bool) -> Ground {
+	let fine = coarse ? 0 : detail(b)
+	let g = fine>0 ? globe_mesh.GlobeGround { cells: b.size*fine, scale: fine, heights: b.detail, unit: 1.0/256.0 } :
+	globe_mesh.GlobeGround { cells: b.size, scale: 1, heights: b.corners, unit: 1.0/16.0 }
+	return Ground { size: b.size, heights: g }
+}
+
+fn height(g: Ground, face: int, a, b: f32) -> f32 = globe_mesh.height(g.heights.cells, g.heights.scale, g.heights.heights, g.heights.unit, face, a, b)
+
+// The ground in some direction, `lift` above it.
+fn above[T: real.Real](g: Ground, sphere: cube.CubeSphere[T], way: space.Three[T], radius, lift: f32) -> Spot {
+	let at = cube.spot_at(sphere, way)
+	let most = f64(g.size)
+	let a = f32(math.clamp(real.float(at.x), 0.0, most))
+	let b = f32(math.clamp(real.float(at.y), 0.0, most))
+	return by(spot(way), radius+height(g, at.face, a, b)+lift)
+}
+
+// What the rules say about the colours of the ground (terrain_look.fdg); without kinds each letter has a colour of the editor.
+struct Paint {
+	kinds: [terrain_look.GroundKind]
+	layers: [terrain_look.GroundLayer]
+}
+
+// The kind of ground of a letter of the map, as view_ground.fdg counts them.
+fn _kind(letter: int) -> int {
+	return match chr(letter) {
+		"~" => 5
+		"#" => 4
+		"," => 1
+		"=" => 6
+		"/" => 2
+		"R" => 3
+		_ => 0
+	}
+}
+
+fn _part(v: f32) -> int = v>0.0 ? (v>=1.0 ? 255 : int(v*255.0+0.5)) : 0
+
+fn _colour(letter, painted: int, p: Paint) -> int {
+	if len(p.kinds)==0 { return ground_mesh.colour(letter) }
+	let kind = p.kinds[_kind(letter)]
+	let layer = painted>=0&&painted<4 ? painted : kind.layer
+	let own = kind.coloured!=0
+	var r = own ? kind.colour.r : 1.0
+	var g = own ? kind.colour.g : 1.0
+	var b = own ? kind.colour.b : 1.0
+	if layer>=0&&layer<len(p.layers) {
+		let t = p.layers[layer].tint
+		r *= t.r
+		g *= t.g
+		b *= t.b
+	} else if !own {
+		return ground_mesh.colour(letter)
+	}
+	return _part(r)|_part(g)<<8|_part(b)<<16|255<<24
+}
+
+// The layer that is painted on a cell, -1 for none.
+fn _painted(rows: data.Node, x, y: int) -> int {
+	if rows.kind!=data.LIST||y>=len(rows.items)||rows.items[y].kind!=data.TEXT||x>=len(rows.items[y].text) { return -1 }
+	let c = int(rows.items[y].text[x])
+	return c>='0'&&c<='3' ? c-'0' : -1
+}
+
+// ---- the planet with its things
+
+struct Thing {
+	id: str // of Studio
+	at: data.Node // on the map
+	middle: Spot // of its box
+	half: f32
+	hostile: bool
+	frame: [f32] // where its model stands, column after column; empty if its Transform is wrong
+}
+
+value struct Link { from, to, colour: int } // two places in `things`
+
+struct Planet {
+	body: str
+	size: int
+	radius, reach: f32
+	side: int // squares along a side of a face
+	corners: [ground_mesh.MeshCorner]
+	order: [int]
+	turned: [u8] // squares with their corners the other way round
+	things: [Thing]
+	links: [Link]
+	ids: {str: int} // from the name in the map to the first thing with it
+}
+
+fn thing_id(e: map_doc.MapThing, at: int) -> str = e.id!=""&&authored.has_place(data.member(e.extra, "components")) ? "entity:@"+e.id : "entity:"+str(at)
+
+fn _rgb(r, g, b: int) -> int = r|g<<8|b<<16|255<<24
+
+fn radius_of(b: map_doc.MapBody) -> f64 {
+	let r = data.member(b.meta, "radius")
+	return r.kind==data.NUMBER ? f64(r.text) : 32.0
+}
+
+fn _f64(x: data.Node) -> f64 = x.kind==data.NUMBER ? f64(x.text) : 0.0/0.0
+
+fn _is_shown(b: map_doc.MapBody) -> bool {
+	let r = radius_of(b)
+	return b.size>=1&&b.size<=_MOST_SIDE&&r>0.0&&r<=_FAR&&len(b.corners)==6*(b.size+1)*(b.size+1)
+}
+
+// Fails with "" if there is nothing to show.
+fn build[T: real.Real](d: map_doc.MapData, body: int, coarse: bool, paint: Paint, one: T) -> Planet! {
+	if body<0||body>=len(d.bodies)||!_is_shown(d.bodies[body]) { fail("") }
+	let b = d.bodies[body]
+	let n = b.size
+	let radius = f32(radius_of(b))
+	let sphere = cube.sphere(n, one)
+	let g = ground(b, coarse)
+	let fine = g.heights.scale>1||!coarse&&detail(b)>0
+	// Lines at even distances meet at the edges of the faces, also where one runs the other way.
+	let side = min(n*g.heights.scale, fine ? 128 : 64)
+	let line = side+1
+	let ways: [f32] = array(18*line*line, 0.0)
+	for i in 0..6*line*line {
+		let way = spot(cube.towards(sphere, i/(line*line), authored.rounded(one, f32(i%line*n)/f32(side)), authored.rounded(one, f32(i/line%line*n)/f32(side))))
+		ways[3*i] = way.x
+		ways[3*i+1] = way.y
+		ways[3*i+2] = way.z
+	}
+	let none = ground_mesh.MeshCorner { x: 0.0, y: 0.0, z: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, colour: 0 }
+	let squares = 6*side*side
+	let p = Planet { body: b.id, size: n, radius, reach: radius, side, corners: array(4*squares, none), order: array(6*squares, 0), turned: array(squares, 0), things: [], links: [], ids: {} }
+	let m = globe_mesh.mesh_into(p.corners, p.order)
+	if !globe_mesh.authored(m, g.heights, side, radius, ways, _colours(b, side, paint), fine, p.turned) { fail("") }
+	p.reach = max(radius, m.far)
+	_add_things(p, d, g, sphere, one)?
+	_add_links(p, d)
+	return p
+}
+
+fn _colours(b: map_doc.MapBody, side: int, paint: Paint) -> [int] {
+	let n = b.size
+	let out = array(6*side*side, 0)
+	for f in 0..6 {
+		let rows = len(paint.layers)>0&&f<len(b.faces) ? data.member(b.faces[f], "material") : data.nothing()
+		for i in 0..side*side {
+			let x = int(f32(i%side*n)/f32(side))
+			let y = int(f32(i/side*n)/f32(side))
+			let c = (f*n+y)*n+x
+			out[f*side*side+i] = _colour(c<len(b.cells) ? int(b.cells[c]) : int('.'), _painted(rows, x, y), paint)
+		}
+	}
+	return out
+}
+
+fn is_on(e: map_doc.MapThing, body: str) -> bool = data.text_in(e.at, "body", "")==body
+
+fn _add_things[T: real.Real](p: Planet, d: map_doc.MapData, g: Ground, sphere: cube.CubeSphere[T], one: T) -> ! {
+	let most = f64(p.size)
+	for i in 0..len(d.things) {
+		if len(p.things)>=_MOST_THINGS { break }
+		let e = d.things[i]
+		if !is_on(e, p.body) { continue }
+		let face = data_fields.whole_in(e.at, "face", -1)?
+		let x = _f64(data.member(e.at, "x"))
+		let y = _f64(data.member(e.at, "y"))
+		if face<0||face>5||!(x>=0.0&&x<=most&&y>=0.0&&y<=most) { continue }
+		let way = cube.towards(sphere, int(face), authored.rounded(one, f32(x)), authored.rounded(one, f32(y)))
+		let half = math.clamp(p.radius*0.012, 0.35, 4.0)
+		let foot = by(spot(way), p.radius+height(g, int(face), f32(x), f32(y)))
+		let t = Thing { id: thing_id(e, i), at: e.at, middle: plus(foot, by(spot(way), half*1.8)), half, hostile: e.owner==2, frame: _frame(e, sphere, way, foot, one)??[] }
+		if e.id!=""&&!has(p.ids, e.id) { p.ids[e.id] = len(p.things) }
+		push(p.things, t)
+	}
+}
+
+fn _times(a, b: [f32]) -> [f32] {
+	let out: [f32] = array(16, 0.0)
+	for c in 0..4 {
+		for r in 0..4 {
+			var s: f32 = 0.0
+			for k in 0..4 { s += a[k*4+r]*b[c*4+k] }
+			out[c*4+r] = s
+		}
+	}
+	return out
+}
+
+// Upright on the ground, then turned and sized as the thing says. Directions along a face are no right angle near its corners, so only one is taken.
+fn _frame[T: real.Real](e: map_doc.MapThing, sphere: cube.CubeSphere[T], way: space.Three[T], foot: Spot, one: T) -> [f32]! {
+	let up = unit(spot(way))
+	let right = unit(spot(cube.along(cube.spot_at(sphere, way).face, 1, way)))
+	let ahead = unit(crossed(right, up))
+	let base = [right.x, right.y, right.z, 0.0, up.x, up.y, up.z, 0.0, ahead.x, ahead.y, ahead.z, 0.0, foot.x, foot.y, foot.z, 1.0]
+	var own: [f32] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+	let components = data.member(e.extra, "components")
+	if authored.has_place(components) {
+		own = authored.matrix(authored.of(e.x, e.z, components, one)?)
+		for k in 12..15 { own[k] = 0.0 } // the map says where it stands
+	} else {
+		let f = data.member(e.extra, "facing")
+		let facing = f.kind==data.NUMBER ? f64(f.text) : 0.0
+		if facing-facing==0.0 {
+			let a = f32(-facing*3.141592653589793/180.0)
+			let c = math.cosf(a)
+			let s = math.sinf(a)
+			own[0] = c
+			own[2] = -s
+			own[8] = s
+			own[10] = c
+		}
+	}
+	return _times(base, own)
+}
+
+struct _Tie { name, from, to: str, colour: int }
+
+fn _tie(name, from, to: str, colour: int) -> _Tie = _Tie { name, from, to, colour }
+
+fn _ties() -> [_Tie] = [_tie("CircuitWire", "from", "to", _rgb(255, 210, 70)), _tie("AetherDuct", "from", "to", _rgb(115, 210, 255)), _tie("FractureBond", "first", "second", _rgb(255, 130, 90)), _tie("EchoPortal", "from", "to", _rgb(180, 140, 255)), _tie("MorphSpring", "a", "b", _rgb(60, 210, 245)), _tie("ImprintLink", "a", "b", _rgb(210, 160, 90)), _tie("SocietyContact", "source", "target", _rgb(100, 240, 155))]
+
+fn _add_links(p: Planet, d: map_doc.MapData) {
+	let ties = _ties()
+	for e in d.things {
+		if !is_on(e, p.body) { continue }
+		let components = data.member(e.extra, "components")
+		for t in ties {
+			let c = data.member(components, t.name)
+			if c.kind!=data.OBJECT||!data_fields.flag_in(c, "enabled", true)||len(p.links)>=_MOST_LINKS { continue }
+			let a = data.text_in(c, t.from, "")
+			let b = data.text_in(c, t.to, "")
+			if !has(p.ids, a)||!has(p.ids, b)||p.things[p.ids[a]].id==p.things[p.ids[b]].id { continue }
+			push(p.links, Link { from: p.ids[a], to: p.ids[b], colour: t.colour })
+		}
+	}
+}
+
+// Where each corner lies on the picture with the baked light: three faces beside each other, two rows, each with a margin. Two numbers for a corner.
+fn light_places(p: Planet) -> [f32] {
+	let margin: f32 = 0.04
+	let scale = 1.0-2.0*margin
+	let out: [f32] = array(2*len(p.corners), 0.0)
+	let n = f32(p.side)
+	for i in 0..len(p.corners) {
+		let square = i/4
+		let c = p.turned[square]!=0 ? (4-i%4)%4 : i%4
+		let face = square/(p.side*p.side)
+		let u = f32(square%p.side+(c==1||c==2 ? 1 : 0))/n
+		let v = f32(square/p.side%p.side+(c>=2 ? 1 : 0))/n
+		out[2*i] = (f32(face%3)+u)*scale/3.0+f32(2*(face%3)+1)*margin/3.0
+		out[2*i+1] = (f32(face/3)+v)*scale/2.0+f32(2*(face/3)+1)*margin/2.0
+	}
+	return out
+}
+
+// ---- under the pointer
+
+// Triangles that are drawn: `size` numbers for a corner, its place first.
+struct Mesh {
+	numbers: [f32]
+	size: int
+	order: [u32]
+}
+
+fn mesh_of(p: Planet) -> Mesh {
+	let numbers: [f32] = array(3*len(p.corners), 0.0)
+	for i in 0..len(p.corners) {
+		numbers[3*i] = p.corners[i].x
+		numbers[3*i+1] = p.corners[i].y
+		numbers[3*i+2] = p.corners[i].z
+	}
+	return Mesh { numbers, size: 3, order: map(p.order, i => u32(i)) }
+}
+
+// How far away a ray meets the ground, picking.NOTHING if it does not.
+fn hit(m: Mesh, ray: picking.Ray) -> f32 = len(m.order)==0 ? picking.NOTHING : picking.triangles(ray, m.numbers, m.size, m.order, _EDGE, 0.0000001)
+
+// The place under the pointer as the map writes it.
+fn place_under[T: real.Real](p: Planet, m: Mesh, ray: picking.Ray, one: T) -> data.Node? {
+	let t = hit(m, ray)
+	if t-t!=0.0 { return none }
+	let at = plus(Spot { x: ray.x, y: ray.y, z: ray.z }, by(Spot { x: ray.to_x, y: ray.to_y, z: ray.to_z }, t))
+	if along(at, at)<0.000001 { return none }
+	let s = cube.spot_at(cube.sphere(p.size, one), exact(one, unit(at)))
+	let out = data.new_object()
+	data.put(out, "body", data.text_of(p.body))
+	data.put(out, "face", ops.whole_node(s.face))
+	data.put(out, "x", _number(math.clamp(real.float(s.x), 0.0, f64(p.size))))
+	data.put(out, "y", _number(math.clamp(real.float(s.y), 0.0, f64(p.size))))
+	return out
+}
+
+fn _number(v: f64) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(v, 4), names: [], items: [] }
+
+// A thing whose model is drawn instead of its box, and where the ray meets the model.
+struct Drawn { id: str, distance: f32 }
+
+// The first thing that a ray meets before the ground, "" for none. `skips`: what is hidden or locked.
+fn pick(p: Planet, m: Mesh, ray: picking.Ray, drawn: [Drawn], skips: fn(str) -> bool) -> str {
+	var best = hit(m, ray)
+	var id = ""
+	let seen: {str: bool} = {}
+	for d in drawn {
+		seen[d.id] = true
+		if d.distance<best&&!skips(d.id) {
+			best = d.distance
+			id = d.id
+		}
+	}
+	for t in p.things {
+		if has(seen, t.id)||skips(t.id) { continue }
+		let far = picking.box(ray, picking.PickBox { x: t.middle.x, y: t.middle.y, z: t.middle.z, half_x: t.half, half_y: t.half, half_z: t.half, yaw: 0.0 })
+		if far<best {
+			best = far
+			id = t.id
+		}
+	}
+	return id
+}
+
+fn _planet() -> Planet! {
+	let map = "{\"entities\":[{\"id\":\"a\",\"type\":\"x\",\"at\":{\"body\":\"p\",\"face\":0,\"x\":1,\"y\":1},\"components\":{\"CircuitWire\":{\"from\":\"a\",\"to\":\"b\"}}},"+
+		"{\"id\":\"b\",\"type\":\"x\",\"at\":{\"body\":\"p\",\"face\":1,\"x\":1,\"y\":1}}],\"world\":{\"bodies\":[{\"id\":\"p\",\"faceSize\":2,\"radius\":20}]}}"
+	return build(map_doc.from_json(data.parse(map)?, map_doc._no_file)?.map, 0, false, Paint { kinds: [], layers: [] }, real.Float { v: 1.0 })
+}
+
+fn _seen(skips: fn(str) -> bool) -> str! {
+	let p = _planet()?
+	assert len(p.corners)==96&&len(p.things)==2&&len(p.links)==1&&p.reach==20.0
+	let m = mesh_of(p)
+	let r = picking.Ray { x: 50.0, y: 0.0, z: 0.0, to_x: -1.0, to_y: 0.0, to_z: 0.0 }
+	let at = place_under(p, m, r, real.Float { v: 1.0 })??data.nothing()
+	return data.write(at)+" "+pick(p, m, r, [], skips)
+}
+
+test "under the pointer" {
+	assert _seen(_ => false)??""=="{\"body\":\"p\",\"face\":0,\"x\":1,\"y\":1} entity:0"
+	assert ends_with(_seen(s => s=="entity:0")??"", "} ")
+}

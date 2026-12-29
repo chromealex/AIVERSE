@@ -69,8 +69,8 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_COMPUTE` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_CONTENT` | engine/platform | `apps/client/main.cpp`, `apps/editor/core/UiOps.cpp`, `engine/platform/linux/PlatformLinux.cpp` (+2) |  |
 | `NEMI_CONTENT_SOURCES` | engine/platform | `engine/platform/PlatformCommon.cpp` |  |
-| `NEMI_CPU_MDI_ADAPTIVE` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
-| `NEMI_CPU_MDI_MAX_US_PER_COMMAND` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
+| `NEMI_CPU_MDI_ADAPTIVE` | engine/render | `engine/fledge/model_costs.fdg`, `engine/render/Renderer3DCpuBatches.cpp` |  |
+| `NEMI_CPU_MDI_MAX_US_PER_COMMAND` | engine/render | `engine/fledge/model_costs.fdg`, `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_DEBUG_SSS` | engine/character | `engine/character/vivid/HumanAppearance.cpp` |  |
 | `NEMI_DEPTH_PREPASS` | engine/render | `engine/render/Renderer3DMainOpaque.cpp` |  |
 | `NEMI_DLSS_JITTER_SIGN` | engine/render | `engine/render/PrismaDlssNgx.cpp` |  |
@@ -107,9 +107,9 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_GFX` | engine/platform | `engine/platform/GraphicsSettings.h` |  |
 | `NEMI_GL` | engine/platform | `engine/platform/linux/PlatformLinux.cpp` |  |
 | `NEMI_GLES_GPU_TIMING` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
-| `NEMI_GL_BUILD_THREADS` | engine/gfx | `engine/gfx/gl/fledge/ProgramThreads.h` | Android GLES background compiler threads. Defaults to one, zero disables the pool. |
+| `NEMI_GL_BUILD_THREADS` | engine/gfx | `engine/gfx/gl/fledge/opengl/build_threads.fdg` | Android GLES background compiler threads. Defaults to one, zero disables the pool. |
 | `NEMI_GL_NATIVE_BASE_VERTEX` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
-| `NEMI_GL_PROGRAM_CACHE` | engine/gfx | `engine/gfx/gl/fledge/ProgramThreads.h`, `engine/platform/android/PlatformAndroid.cpp` | Android GLES program binary cache directory. Set to 0 to disable. |
+| `NEMI_GL_PROGRAM_CACHE` | engine/gfx | `engine/gfx/gl/fledge/opengl/build_threads.fdg`, `engine/platform/android/PlatformAndroid.cpp` | Android GLES program binary cache directory. Set to 0 to disable. |
 | `NEMI_GL_PROGRAM_LOG` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` | Set to 1 to log per-program Android GLES build and cache results. |
 | `NEMI_GL_UBO` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
 | `NEMI_GL_UNIFORM_MAP` | engine/gfx | `engine/gfx/gl/fledge/OpenGLDevice.cpp` |  |
@@ -189,9 +189,9 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_MARKUP_HOST_FIXTURE` | apps/client | `apps/client/MarkupDebugHost.h` | Set to enable the MARKUP host integration fixture. Presence of the variable selects this mode. |
 | `NEMI_MARKUP_TRACE_FIXTURE` | apps/client | `apps/client/MarkupDebugHost.h` | Set to run the MARKUP end-to-end trace fixture. Presence of the variable selects this mode. |
 | `NEMI_MATERIALS` | engine/render | `engine/render/Renderer3DModels.cpp` | testing override: low\|medium\|high |
-| `NEMI_MDI_GEOMETRY_SORT` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
+| `NEMI_MDI_GEOMETRY_SORT` | engine/render | `engine/fledge/model_costs.fdg`, `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_MDI_INSTANCE_PALETTE` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
-| `NEMI_MDI_LAYOUT_CACHE` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
+| `NEMI_MDI_LAYOUT_CACHE` | engine/render | `engine/fledge/model_costs.fdg`, `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_METAL_ARCHIVE_CAPTURE` | engine/gfx | `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_CPU_MDI` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_CPU_MDI_EMPTY_TAIL` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
@@ -202,7 +202,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_METAL_LABELS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_LATE_DRAWABLE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` | 1 takes the screen drawable at the first screen pass, 0 at the start of the frame. Default: 1 on iOS, 0 on the Mac. |
 | `NEMI_METAL_LIBRARIES` | engine/gfx | `apps/renderbench/main.cpp`, `engine/gfx/metal/fledge/metal/assets.fdg` |  |
-| `NEMI_METAL_MDI_MIN_COMMANDS` | engine/render | `engine/render/Renderer3DModelDetails.h` |  |
+| `NEMI_METAL_MDI_MIN_COMMANDS` | engine/render | `engine/fledge/batch_trial.fdg`, `engine/fledge/model_costs.fdg`, `engine/render/Renderer3DModelDetails.h` |  |
 | `NEMI_METAL_MESH` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_PRECOMPILED` | engine/gfx | `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_REQUIRE_PRECOMPILED` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
@@ -326,7 +326,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_SPLASH_FRAMES_EVERY` | apps/renderbench | `apps/renderbench/BenchSplash.h` |  |
 | `NEMI_SPRITE_STATS` | engine/view | `engine/view/game/GameSprites.cpp` |  |
 | `NEMI_STALL_MS` | apps/renderbench | `apps/renderbench/FrameStalls.h` |  |
-| `NEMI_STATIC_CROSS_MODEL_BATCHES` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
+| `NEMI_STATIC_CROSS_MODEL_BATCHES` | engine/render | `engine/fledge/model_costs.fdg`, `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_STORM` | engine/view | `engine/view/fledge/SceneLights.cpp` |  |
 | `NEMI_STRATA` | engine/render | `engine/render/GeometryScene.cpp` |  |
 | `NEMI_STRATA_COOK_REFRESH` | apps/renderbench | `apps/renderbench/Bench.h`, `apps/renderbench/BenchStreaming.h` |  |

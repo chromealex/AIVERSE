@@ -1,0 +1,3 @@
+. @WORK@/env.sh; cd @WORK@; $FLEDGE build --release drive125.fdg -o new125 | grep -v true
+one(){ python3 gen124.py $1 $2 c$1.txt; cp -r c124/$1 c124/$1_c; ./fz125 c$1.txt >o$1 2>e$1; a=$?; ./new125 c$1.txt >n$1 2>f$1; echo "seed $1 $a $? $(tail -c 200 f$1)"; grep -ac "== " o$1; grep -a "^v2 !\|^save\|^warn ." o$1 | cut -c1-70| sort | uniq -c | sort -rn | head -5;  grep -aoE "^v[12] (same|differs)" n$1 | sort | uniq -c; grep -aE "^v[12] differs" n$1 | cut -c1-330 | head -$3; [ "$4" ] || rm -rf c124/$1 c124/$1_c; }
+for s in $1; do one $s $2 $3 $4 > d$s & done; wait; for s in $1; do cat d$s; done

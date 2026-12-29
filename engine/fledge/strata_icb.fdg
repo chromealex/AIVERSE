@@ -79,15 +79,6 @@ fn _buffers(g: gpu.Gpu, s: _Slot) -> bool {
 	return s.commands!=0&&s.status!=0
 }
 
-fn _bytes(row: [f32]) -> [u8] {
-	let out: [u8] = []
-	for x in row {
-		let w = long(gpu.bits(x))
-		for k in 0..4 { push(out, int(w>>(8*k)&255)) }
-	}
-	return out
-}
-
 // Outside of passes. `row`: the instance as the renderer writes it (strata_costs.ROW). `p`: whose mask the choice was made with.
 fn prepare(g: gpu.Gpu, o: Icbs, p: strata_chooser.Group, r: strata_source.SourceRows, m: drawn_model.Model, w: strata_chooser.Watch, c: strata_cull.Chosen, row: [f32], rayed: bool) -> bool {
 	let frame = gpu.frame(g)
@@ -110,7 +101,7 @@ fn prepare(g: gpu.Gpu, o: Icbs, p: strata_chooser.Group, r: strata_source.Source
 			if !encode(g, o, c, a, slot.commands, slot.status) { return false }
 			let slots: [u32] = []
 			for i in 0..count { push(slots, i) }
-			let token = gpu_rays.prepare_icb(g, gpu_rays.Icb { arguments: slot.commands, vertices: d.buffer, indices: d.buffer, slots, instances: _bytes(rows), kind: gpu_rays.SAME, materials: [] })
+			let token = gpu_rays.prepare_icb(g, gpu_rays.Icb { arguments: slot.commands, vertices: d.buffer, indices: d.buffer, slots, rows, kind: gpu_rays.SAME, materials: [] })
 			let fine = token!=0&&gpu.healthy(g)&&gpu.fence(g)==fence
 			gpu_rays.finish_icb(g)
 			if !fine { return false }

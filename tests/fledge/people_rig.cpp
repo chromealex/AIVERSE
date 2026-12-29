@@ -1,4 +1,5 @@
 // The joints of a person (people_rig.fdg): jaw and eyes over a pose, moved bones and skins tied again, to the bit as the C++ did it before.
+#include "by_order.h"
 #include "engine/character/vivid/BindPoseRebind.h"
 #include "engine/character/vivid/HumanRig.h"
 #include <chrono>
@@ -138,5 +139,5 @@ int main(int argc, char**) {
         time("two moved bones", 20000, [&] { (void)edits.apply(m, world, out); });
         time("a skeleton with 300 nodes tied again", 2000, [&] { auto n = m; (void)BindPoseRebind::apply(n, edits); });
     }
-    return hash == 0xc82d172ea65494deull || argc > 1 ? 0 : 1;
+    return hash == BY_ORDER(0xc82d172ea65494deull, 0x35779bf010db1688ull) || argc > 1 ? 0 : 1;
 }

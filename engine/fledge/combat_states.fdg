@@ -1,0 +1,421 @@
+// Somebody who fights (engine/mechanics/Melee.h, CombatActions.h, and the recoil and the shot of Weapons.h): their swing, dodge, guard, poise and lock with
+// saves and sums, blows and shapes put together from lists, and who is hit. The rules are combat.fdg and small_arms.fdg.
+//
+// GPU-TWIN: exempt. A few fighters, each with a state of their own.
+use archive
+use combat
+use real
+use state_saves
+
+struct Blow {
+	id: long
+	windup, active, recovery: long // ticks
+	cancel_from: long // the tick from which one of `combos` may follow
+	buffer: long // how long the next blow waits
+	combos: [long]
+}
+
+fn usual_blow(id: long) -> Blow = Blow { id, windup: 6, active: 4, recovery: 12, cancel_from: 10, buffer: 8, combos: [] }
+
+// Blows as combat.fdg has them, in rising order of their ids.
+fn blows(list: [Blow]) -> [long] {
+	let order = copy(list)
+	sort_by(order, b => b.id)
+	let out: [long] = [len(order)]
+	for _ in 0..combat.BLOW*len(order) { push(out, 0) }
+	for i in 0..len(order) {
+		let b = order[i]
+		let at = 1+combat.BLOW*i
+		out[at] = b.id
+		out[at+combat.WIND] = b.windup
+		out[at+combat.ACTS] = b.active
+		out[at+combat.RECOVERS] = b.recovery
+		out[at+combat.CANCEL_FROM] = b.cancel_from
+		out[at+combat.BUFFER] = b.buffer
+		out[at+combat.COMBOS] = len(out)
+		for c in b.combos { push(out, c) }
+		out[at+combat.COMBOS_END] = len(out)
+	}
+	return out
+}
+
+struct Swing {
+	who: [long] // the blow now and the one that waits
+	ticks: [u32] // begun, asked for, the last one
+	begun: [u8]
+	hits: [long] // whom this blow hit already, rising
+}
+
+fn new_swing() -> Swing = Swing { who: [0, 0], ticks: [0, 0, 0], begun: [0], hits: [] }
+
+fn phase(b: [long], s: Swing, tick: long) -> int = combat.phase(b, s.who[combat.NOW], tick-s.ticks[combat.STARTED])
+
+// One tick. `may` is asked when a blow could begin: strength, rest, who owns the body.
+fn step(b: [long], s: Swing, tick, wanted: long, may: fn(long) -> bool) -> bool {
+	let who: [long] = [0]
+	var done = combat.strike(b, false, s.who, s.ticks, s.begun, tick, wanted, 0, who)
+	if done==combat.ASKS { done = combat.strike(b, true, s.who, s.ticks, s.begun, tick, wanted, may(who[0]) ? 1 : 2, who) }
+	if done<0 { return false }
+	if done==combat.CLEARED { state_saves.empty(s.hits) }
+	return true
+}
+
+fn record_hit(b: [long], s: Swing, tick, target: long) -> bool {
+	if target<=0||phase(b, s, tick)!=combat.ACTIVE||len(s.hits)>=4096 { return false }
+	let at = combat.slot(s.hits, target)
+	if at<0 { return false }
+	insert(s.hits, at, target)
+	return true
+}
+
+// Who is hurt hard loses the blow and the one that waits.
+fn interrupt(s: Swing) {
+	s.who[0] = 0
+	s.who[1] = 0
+	state_saves.empty(s.hits)
+}
+
+fn contact(not_to_be_hurt, parries, blocks, inside: bool) -> int {
+	if not_to_be_hurt { return combat.EVADED }
+	if inside&&parries { return combat.PARRIED }
+	return inside&&blocks ? combat.BLOCKED : combat.HIT
+}
+
+// ---- shapes ----
+
+struct Hitbox[T] {
+	id, from, to: long // from and to: ticks of the blow, not for a shape that is struck
+	kind: int
+	n: [T] // combat.SHAPE numbers
+}
+
+fn _pack[T](lists: [[Hitbox[T]]], step, head: int, spans: [u32]) -> combat.Shapes[T] {
+	let starts = [0]
+	let ids: [long] = []
+	let numbers: [T] = []
+	let bytes: [u8] = []
+	for list in lists {
+		for x in list {
+			let at = len(ids)
+			for i in 0..step {
+				push(ids, i==0 ? x.id : 0)
+				push(numbers, i<head ? x.n[0] : x.n[i-head])
+				for k in 0..8 { push(bytes, i==head&&k==0 ? x.kind : 0) }
+				push(spans, 0)
+				push(spans, 0)
+			}
+			spans[2*(at+1)] = x.from
+			spans[2*(at+1)+1] = x.to
+		}
+		push(starts, len(ids)/step)
+	}
+	return combat.Shapes { starts, ids, numbers, bytes, step, head }
+}
+
+// What the blows of a weapon hit with; put together once.
+struct Strikers[T] {
+	blows, attacks: [long]
+	shapes: combat.Shapes[T]
+	spans: [u32]
+}
+
+fn strikers[T](b, attacks: [long], boxes: [[Hitbox[T]]]) -> Strikers[T] {
+	let spans: [u32] = []
+	return Strikers { blows: b, attacks, shapes: _pack(boxes, combat.STRIKING_SHAPE, 2, spans), spans }
+}
+
+fn sound_strikers[T: real.Real](w: Strikers[T]) -> bool = _rising(w.attacks)&&combat.sound_strikes(w.blows, w.attacks, w.shapes, w.spans)
+
+fn _rising(list: [long]) -> bool {
+	for i in 1..len(list) { if list[i]<=list[i-1] { return false } }
+	return true
+}
+
+struct Fighter[T] {
+	id, team: long // team 0: of nobody
+	pose: [T] // place and yaw
+	boxes: [Hitbox[T]]
+}
+
+struct Contact {
+	target, hitbox, hurtbox: long
+}
+
+const _BODY = 6
+
+fn _bodies[T](list: [Fighter[T]]) -> combat.Bodies[T] {
+	let ids: [long] = []
+	let numbers: [T] = []
+	for f in list {
+		for v in [f.id, f.team, 0, 0, 0, 0] { push(ids, v) }
+		for v in [f.pose[0], f.pose[0], f.pose[0], f.pose[1], f.pose[2], f.pose[3]] { push(numbers, v) }
+	}
+	return combat.Bodies { ids, numbers, step: _BODY, many: len(list) }
+}
+
+// Whom the blow of this tick hits, in rising order, each once in a blow; none if something is not sound.
+fn collect[T: real.Real](w: Strikers[T], s: Swing, tick: long, me: Fighter[T], them: [Fighter[T]], friends: bool) -> [Contact]? {
+	if len(them)>combat.MOST_BODIES { return none }
+	let room: [u32] = []
+	let own = _pack([me.boxes], combat.STRUCK_SHAPE, 1, room)
+	let hurt = _pack(map(them, f => f.boxes), combat.STRUCK_SHAPE, 1, room)
+	let found = combat.hits(w.blows, w.attacks, w.shapes, w.spans, s.who[combat.NOW], tick-s.ticks[combat.STARTED], _bodies([me]), own, len(me.boxes), _bodies(them), hurt, s.hits, friends)
+	if len(found)==1 { return none }
+	let out: [Contact] = []
+	for i in 0..len(found)/3 {
+		let id = them[found[3*i]].id
+		push(out, Contact { target: id, hitbox: w.shapes.ids[combat.STRIKING_SHAPE*found[3*i+1]], hurtbox: hurt.ids[combat.STRUCK_SHAPE*found[3*i+2]] })
+		insert(s.hits, combat.slot(s.hits, id), id)
+	}
+	return out
+}
+
+// The shapes that hit in this tick, put into the world.
+fn active_boxes[T: real.Real](w: Strikers[T], s: Swing, tick: long, pose: [T]) -> [Hitbox[T]] {
+	let out: [Hitbox[T]] = []
+	let age = tick-s.ticks[combat.STARTED]
+	if phase(w.blows, s, tick)!=combat.ACTIVE { return out }
+	for g in 0..len(w.attacks) {
+		if w.attacks[g]!=s.who[combat.NOW] { continue }
+		for k in w.shapes.starts[g]..w.shapes.starts[g+1] {
+			let at = combat.STRIKING_SHAPE*k
+			let from = long(w.spans[2*(at+1)])
+			let to = long(w.spans[2*(at+1)+1])
+			if age<from||age>=to { continue }
+			let n = w.shapes.numbers[at+2..at+2+combat.SHAPE]
+			combat.place(w.shapes.numbers[at+2..at+2+combat.SHAPE], pose, n)
+			push(out, Hitbox { id: w.shapes.ids[at], from, to, kind: w.shapes.bytes[8*(at+2)], n })
+		}
+	}
+	return out
+}
+
+// ---- dodge, guard, poise, lock: the rows of combat.fdg ----
+
+struct Dodge {
+	t: [u32]
+	marks: [u8]
+}
+struct Guard {
+	t: [u32]
+	marks: [u8]
+}
+struct Poise {
+	poise: [long]
+	t: [u32]
+	marks: [u8]
+}
+struct Lock {
+	target: [long]
+	last: [u32]
+	begun: [u8]
+}
+struct Actor {
+	dodge: Dodge
+	guard: Guard
+	poise: Poise
+	lock: Lock
+}
+
+fn new_dodge() -> Dodge = Dodge { t: [0, 0, 0], marks: [0, 0] }
+fn new_guard() -> Guard = Guard { t: [0, 0], marks: [0, 0, 0, 0] }
+fn new_poise() -> Poise = Poise { poise: [0], t: [0, 0, 0], marks: [0, 0, 0] }
+fn new_lock() -> Lock = Lock { target: [0], last: [0], begun: [0] }
+fn new_actor() -> Actor = Actor { dodge: new_dodge(), guard: new_guard(), poise: new_poise(), lock: new_lock() }
+
+fn usual_dodge() -> [u32] = [12, 2, 8, 20]
+fn usual_guard() -> [u32] = [6, 20] // and an arc of 1/8
+fn usual_poise() -> [long] = [100000, 1000, 500]
+fn usual_stuns() -> [u32] = [30, 8, 4, 45, 40]
+fn usual_lock[T: real.Real](like: T) -> [T] = [real.whole(like, 15), real.whole(like, 20), real.ratio(like, 1, 4)] // both weigh 1000
+
+// Does one begin now? none: the tick or the rules make no sense.
+fn step_dodge(c: [u32], s: Dodge, tick: long, wanted: bool, may: fn() -> bool) -> bool? {
+	var done = combat.dodge(c, s.t, s.marks, tick, wanted, 0)
+	if done==combat.ASKS { done = combat.dodge(c, s.t, s.marks, tick, wanted, may() ? 1 : 2) }
+	if done<0 { return none }
+	return done==1
+}
+
+fn safe(c: [u32], s: Dodge, tick: long) -> bool {
+	let age = tick-s.t[0]
+	return s.marks[0]!=0&&age>=c[1]&&age<c[2]
+}
+
+fn parries(c: [u32], s: Guard, tick: long) -> bool = s.marks[0]!=0&&s.marks[1]!=0&&tick>=s.t[0]&&tick-s.t[0]<c[0]
+
+// What becomes of a blow from `from` at who stands at `pose`: the dodge and the guard have done this tick.
+fn resolve[T: real.Real](dodge_rules: [u32], dodge: Dodge, arc: T, guard_rules: [u32], guard: Guard, pose, from: [T], tick: long, not_to_block: bool) -> int {
+	let raised = guard.marks[0]!=0
+	let inside = !not_to_block&&raised&&combat.covers(arc, from[0]-pose[0], from[2]-pose[2], pose[3])
+	return contact(safe(dodge_rules, dodge, tick), parries(guard_rules, guard, tick), raised, inside)
+}
+
+fn staggered(s: Poise, tick: long) -> bool = tick<s.t[1]
+
+struct Candidate[T] {
+	id: long
+	x, y, z: T
+	can: bool // lives and is seen
+}
+
+fn crowd[T: real.Real](list: [Candidate[T]]) -> combat.Crowd[T] {
+	let ids: [long] = []
+	let places: [T] = []
+	let marks: [u8] = []
+	for c in list {
+		for v in [c.id, 0, 0, 0, 0] { push(ids, v) }
+		for v in [c.x, c.x, c.y, c.z, c.x] { push(places, v) }
+		for k in 0..8*combat.CANDIDATE { push(marks, k==32&&c.can ? 1 : 0) }
+	}
+	return combat.Crowd { ids, places, marks, many: len(list) }
+}
+
+// One tick; combat.CHANGED and combat.BROKEN together, or combat.UNSOUND.
+fn step_lock[T: real.Real](c: [T], weights: [long], s: Lock, tick: long, eye: [T], list: [Candidate[T]], toggle: bool, way: int) -> int {
+	if len(list)>combat.MOST_BODIES { return combat.UNSOUND }
+	return combat.hold(c, weights, s.target, s.last, s.begun, tick, eye, crowd(list), toggle, way)
+}
+
+// ---- recoil and a shot: yaw and pitch; place and speed, age and bounces ----
+
+struct Shot[T] {
+	n: [T]
+	age, bounces: long
+	alive: bool
+}
+
+fn new_shot[T: real.Real](like: T) -> Shot[T] = Shot { n: array(6, real.whole(like, 0)), age: 0, bounces: 0, alive: true }
+
+// ---- saves ----
+
+const SWING = 2 // kinds
+const RECOIL = 3
+const SHOT = 4
+const ACTOR = 32
+const DODGE = 33
+const GUARD = 34
+const POISE = 35
+const LOCK = 36
+
+fn _four(a: archive.Archive, t: [u32]) { for i in 0..len(t) { t[i] = archive.wide(a, t[i], 4) } }
+fn _flags(a: archive.Archive, m: [u8]) { for i in 0..len(m) { m[i] = archive.flag(a, m[i]!=0) ? 1 : 0 } }
+fn _eight(a: archive.Archive, l: [long]) { for i in 0..len(l) { l[i] = archive.wide(a, l[i], 8) } }
+fn _numbers[T: real.Real](a: archive.Archive, n: [T]) { for i in 0..len(n) { n[i] = archive.number(a, n[i]) } }
+
+fn go_swing(a: archive.Archive, s: Swing) {
+	_eight(a, s.who)
+	_four(a, s.ticks)
+	_flags(a, s.begun)
+	state_saves.rows(a, s.hits, [8], true)
+}
+fn go_dodge(a: archive.Archive, s: Dodge) {
+	_four(a, s.t)
+	_flags(a, s.marks)
+}
+fn go_guard(a: archive.Archive, s: Guard) {
+	_four(a, s.t)
+	_flags(a, s.marks)
+}
+fn go_poise(a: archive.Archive, s: Poise) {
+	_eight(a, s.poise)
+	_four(a, s.t)
+	_flags(a, s.marks)
+}
+fn go_lock(a: archive.Archive, s: Lock) {
+	_eight(a, s.target)
+	_four(a, s.last)
+	_flags(a, s.begun)
+}
+fn go_actor(a: archive.Archive, s: Actor) {
+	go_dodge(a, s.dodge)
+	go_guard(a, s.guard)
+	go_poise(a, s.poise)
+	go_lock(a, s.lock)
+}
+fn go_shot[T: real.Real](a: archive.Archive, s: Shot[T]) {
+	_numbers(a, s.n)
+	s.age = archive.wide(a, s.age, 4)
+	s.bounces = archive.wide(a, s.bounces, 4)
+	s.alive = archive.flag(a, s.alive)
+}
+
+fn sound_swing(s: Swing) -> bool =
+	s.who[0]>=0&&s.who[1]>=0&&s.ticks[0]<=s.ticks[2]&&s.ticks[1]<=s.ticks[2]&&len(s.hits)<=4096&&_rising(s.hits)&&(len(s.hits)==0||s.hits[0]>0)
+fn sound_dodge(s: Dodge) -> bool =
+	s.marks[1]!=0 ? s.marks[0]==0||s.t[0]<=s.t[2]&&s.t[1]>=s.t[0] : s.marks[0]==0&&s.t[2]==0
+fn sound_guard(s: Guard) -> bool {
+	let raised = s.marks[0]!=0
+	let ever = s.marks[2]!=0
+	return (s.marks[3]!=0||!raised&&!ever&&s.t[1]==0)&&(ever||!raised&&s.marks[1]==0)&&(!ever||s.t[0]<=s.t[1])
+}
+fn sound_poise(s: Poise) -> bool {
+	let p = s.poise[0]
+	let broken = s.marks[0]!=0
+	let hurt = s.marks[1]!=0
+	return p>=0&&p<=1000000000&&(!broken||p==0)&&(!hurt||s.t[0]<=s.t[2])&&(s.marks[2]!=0||p==0&&!broken&&!hurt&&s.t[2]==0)
+}
+fn sound_lock(s: Lock) -> bool = s.target[0]>=0&&(s.begun[0]!=0||s.target[0]==0&&s.last[0]==0)
+fn sound_actor(s: Actor) -> bool = sound_dodge(s.dodge)&&sound_guard(s.guard)&&sound_poise(s.poise)&&sound_lock(s.lock)
+fn sound_recoil[T: real.Real](n: [T]) -> bool = all(n, v => real.in_range(v, real.ratio(v, -1, 4), real.ratio(v, 1, 4)))
+fn sound_shot[T: real.Real](s: Shot[T]) -> bool {
+	for i in 0..6 { if !combat.between(s.n[i], i<3 ? -100000 : -1000, i<3 ? 100000 : 1000) { return false } }
+	return s.age<=100000&&s.bounces<=32
+}
+
+fn save_swing(s: Swing) -> [u8] = state_saves.save(SWING, s, sound_swing, go_swing)
+fn load_swing(data: [u8]) -> Swing? = state_saves.load(SWING, data, new_swing(), sound_swing, go_swing)
+fn save_dodge(s: Dodge) -> [u8] = state_saves.save(DODGE, s, sound_dodge, go_dodge)
+fn load_dodge(data: [u8]) -> Dodge? = state_saves.load(DODGE, data, new_dodge(), sound_dodge, go_dodge)
+fn save_guard(s: Guard) -> [u8] = state_saves.save(GUARD, s, sound_guard, go_guard)
+fn load_guard(data: [u8]) -> Guard? = state_saves.load(GUARD, data, new_guard(), sound_guard, go_guard)
+fn save_poise(s: Poise) -> [u8] = state_saves.save(POISE, s, sound_poise, go_poise)
+fn load_poise(data: [u8]) -> Poise? = state_saves.load(POISE, data, new_poise(), sound_poise, go_poise)
+fn save_lock(s: Lock) -> [u8] = state_saves.save(LOCK, s, sound_lock, go_lock)
+fn load_lock(data: [u8]) -> Lock? = state_saves.load(LOCK, data, new_lock(), sound_lock, go_lock)
+fn save_actor(s: Actor) -> [u8] = state_saves.save(ACTOR, s, sound_actor, go_actor)
+fn load_actor(data: [u8]) -> Actor? = state_saves.load(ACTOR, data, new_actor(), sound_actor, go_actor)
+fn sum_of_actor(s: Actor) -> u64 = state_saves.sum_of(ACTOR, s, go_actor)
+fn save_recoil[T: real.Real](n: [T]) -> [u8] = state_saves.save(RECOIL, n, x => sound_recoil(x), (a, x) => _numbers(a, x))
+fn load_recoil[T: real.Real](data: [u8], like: T) -> [T]? =
+	state_saves.load(RECOIL, data, [real.whole(like, 0), real.whole(like, 0)], x => sound_recoil(x), (a, x) => _numbers(a, x))
+fn save_shot[T: real.Real](s: Shot[T]) -> [u8] = state_saves.save(SHOT, s, x => sound_shot(x), (a, x) => go_shot(a, x))
+fn load_shot[T: real.Real](data: [u8], like: T) -> Shot[T]? = state_saves.load(SHOT, data, new_shot(like), x => sound_shot(x), (a, x) => go_shot(a, x))
+
+test "a swing hits once, a save keeps it" {
+	let b = blows([usual_blow(3), usual_blow(1)])
+	let zero = real.Fix { raw: 0 }
+	let one = real.whole(zero, 1)
+	let n = array(12, zero)
+	n[combat.RADIUS] = one
+	let box = Hitbox { id: 1, from: 6, to: 10, kind: combat.SPHERE, n }
+	let w = strikers(b, [1], [[box]])
+	let s = new_swing()
+	assert sound_strikers(w)&&step(b, s, 1, 1, _ => true)&&phase(b, s, 1)==combat.WINDUP
+	let me = Fighter { id: 1, team: 0, pose: array(4, zero), boxes: [] }
+	let other = Fighter { id: 2, team: 0, pose: array(4, zero), boxes: [box] }
+	assert len(collect(w, s, 1, me, [other], false)??[])==0
+	let found = collect(w, s, 8, me, [other], false)??[]
+	assert len(found)==1&&found[0].target==2&&len(collect(w, s, 9, me, [other], false)??[])==0
+	assert step(b, s, 9, 0, _ => true)&&!step(b, s, 9, 0, _ => true)
+	let again = load_swing(save_swing(s))??new_swing()
+	assert again.hits[0]==2&&again.who[0]==1
+	interrupt(s)
+	assert phase(b, s, 9)==combat.IDLE&&len(s.hits)==0
+}
+
+test "who is hurt in a dodge, with a guard, with poise" {
+	let a = new_actor()
+	let zero = real.Fix { raw: 0 }
+	assert step_dodge(usual_dodge(), a.dodge, 5, true, () => true)??false
+	assert !safe(usual_dodge(), a.dodge, 6)&&safe(usual_dodge(), a.dodge, 8)
+	let c = usual_guard()
+	let arc = real.ratio(zero, 1, 8)
+	assert combat.guard(arc, c, a.guard.t, a.guard.marks, 5, true)&&parries(c, a.guard, 5)
+	let from = [zero, zero, real.whole(zero, 2)]
+	assert resolve(usual_dodge(), a.dodge, arc, c, a.guard, array(4, zero), from, 5, false)==combat.PARRIED
+	assert resolve(usual_dodge(), a.dodge, arc, c, a.guard, array(4, zero), from, 8, true)==combat.EVADED
+	assert load_actor(save_actor(a))!=none&&load_dodge(save_guard(a.guard))==none
+	a.poise.poise[0] = 5
+	assert len(save_actor(a))==0
+}

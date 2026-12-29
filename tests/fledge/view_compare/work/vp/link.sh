@@ -1,0 +1,1 @@
+g++ -std=c++17 -O2 -c main.cpp -o o/main.o && g++ -static -Wl,--unresolved-symbols=ignore-all o/*.o ../gr/x/n_Json.o ../gr/x/o_Json.o ../gr/x/n_Fixed.o ../gx/o_gcc/{fdg,gpu,c_off}.o -lm -lpthread -o t 2>&1 | grep -v warning | head -20; nm t | grep " U \| w nemi" | head

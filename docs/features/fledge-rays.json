@@ -1,0 +1,124 @@
+{
+ "schema": 1,
+ "id": "fledge-rays",
+ "owner": "render",
+ "changed_paths": [
+  "docs/agent-handoffs/fledge-rays-to-codex.md",
+  "docs/agent-handoffs/fledge-rays-trails.md",
+  "docs/features/fledge-rays.json",
+  "docs/fledge-in-engine.md",
+  "docs/fledge/rays.md",
+  "engine/fledge/cover_pass.fdg",
+  "engine/fledge/trail_pass.fdg",
+  "engine/fledge/trail_trial.fdg",
+  "tests/fledge/compare/trail/build.sh",
+  "tests/fledge/compare/trail/t.cc",
+  "tests/fledge/compare/trail/trail_game.fdg",
+  "tests/fledge/modules/trail_pass_test.fdg"
+ ],
+ "traits": {
+  "editable": false,
+  "simulation": false,
+  "visible": false,
+  "runtime": true
+ },
+ "checks": {
+  "implementation": {
+   "status": "not_run",
+   "note": "Movement of things and covers of what is seen through (trail_pass.fdg, cover_pass.fdg). Not connected yet.",
+   "evidence": []
+  },
+  "architecture": {
+   "status": "not_run",
+   "note": "docs/fledge/rays.md",
+   "evidence": []
+  },
+  "native_api": {
+   "status": "not_run",
+   "note": "The C++ stays until its callers move.",
+   "evidence": []
+  },
+  "skill": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  },
+  "mcp": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  },
+  "studio": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  },
+  "inspector": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  },
+  "persistence": {
+   "status": "not_run",
+   "note": "Not applicable: the bytes of files that the engine writes are the same.",
+   "evidence": []
+  },
+  "graphs": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  },
+  "performance": {
+   "status": "not_run",
+   "note": "Not measured yet.",
+   "evidence": []
+  },
+  "platforms": {
+   "status": "not_run",
+   "note": "Linux x64 only.",
+   "evidence": []
+  },
+  "dependencies": {
+   "status": "not_run",
+   "note": "None.",
+   "evidence": []
+  },
+  "headless": {
+   "status": "not_run",
+   "note": "The tests need no window.",
+   "evidence": []
+  },
+  "examples": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  },
+  "tests": {
+   "status": "not_run",
+   "note": "tests/fledge/modules/trail_pass_test.fdg; 10000 random scenes compared with the C++.",
+   "evidence": []
+  },
+  "handoff": {
+   "status": "not_run",
+   "note": "docs/agent-handoffs/fledge-rays-trails.md",
+   "evidence": []
+  },
+  "documentation": {
+   "status": "not_run",
+   "note": "docs/fledge/rays.md",
+   "evidence": []
+  },
+  "publishing": {
+   "status": "not_run",
+   "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+   "evidence": []
+  }
+ },
+ "integrations": {
+  "skills": [],
+  "mcp_tools": [],
+  "studio_panels": [],
+  "studio_methods": []
+ },
+ "test_reports": []
+}

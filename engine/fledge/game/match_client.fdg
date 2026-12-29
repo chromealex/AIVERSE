@@ -1,0 +1,708 @@
+// The player's side of a server of matches (engine/net/NetClient.h): the lobby, the queues, the match itself, voices, a pause for edits, and a new
+// connection when the old one is lost. net_client.fdg decides, match_letters.fdg has the messages, match_peer.fdg runs the match.
+//
+//   let c = match_client.new_client(conn, match_client.Identity { name: "Ann", game: "com.example.game", key }, 0)
+//   each frame: match_client.update(c, now_ms), then match_client.take_events(c)
+//   lobby:      create_room, join_room, set_ready, start_match, join_queue …
+//   match:      if match_client.is_match_ready(c) { make the match from start_of(c) with the seed, rules and role LockstepPeer; match_client.attach(c, run) }
+//               match_client.advance(c, seconds) in place of match_run.advance; commands go to match_run.submit with the player c.start.slot
+// GPU-TWIN: exempt — messages of a few players.
+// SIMD: exempt — the same.
+use game/command
+use game/live_command
+use game/match_letters as letters
+use game/match_peer
+use game/match_run
+use game/num
+use map_info
+use match_bytes as bytes
+use match_house as house
+use net_client
+use net_conn
+
+const NEVER: long = 4294967295 // no step
+const USUAL_PATIENCE: long = 120000 // ms to get a new connection
+const MOST_EDITS = 512
+const MOST_VOICES = 256
+const MOST_CHAT = 500
+
+struct Identity {
+	name: str
+	game: str // "id" of game.json: rooms and queues are those of the same game
+	key: u64  // stays the same on this device; the rating belongs to it
+}
+
+enum Happened {
+	Connected, Disconnected, Reconnecting, Error, Chat, RoomChanged, QueueChanged, MatchStarted, PlayerStatus, Desync, MatchEnded, RatingChanged, ControlChanged
+	MatchPaused      // value: 1 paused, 0 goes on
+	LivePatchApplied // value: 1 the edits of another player were done, 0 refused
+}
+
+enum Phase { Connecting, Online, Reconnecting, Gone }
+
+struct Event {
+	kind: Happened
+	text: letters.Text
+	value: long // code of an error, result, slot, change of the rating …
+}
+
+// A state from before the program was closed, for a hosted match that goes on.
+struct Recovery { id, seed: u64, sum: long, moment: match_run.Moment }
+
+struct Client {
+	conn: net_conn.Conn?
+	who: Identity
+	connect: fn() -> net_conn.Conn?
+	server: str
+	queues: [letters.Queue]
+	rooms: [letters.RoomSummary]
+	room: letters.Room?
+	queue: letters.QueueStatus
+	events: [Event]
+	start: letters.Start?
+	recovery: Recovery?
+	early: [letters.Batch] // came before the match was made here
+	early_rate: letters.Pair?
+	run: match_run.Run?
+	peer: match_peer.Peer?
+	seconds: f64 // while `advance` runs
+	payload: letters.Payload? // of a hosted match; comes before its start
+	pause: letters.Pause?
+	paused_by: str // also when the pause ends
+	pause_slot: int
+	patch: letters.Edits // that was read
+	live: [command.Command] // the edits of the pause
+	voices: [[u8]] // without datagrams
+	budget: long // ms of real time in one update for catching up; tests give much, so that no clock decides
+	report: fn() -> [u8]? // what the game says about the end, the same bytes for all
+	now: [net_client.ClientFacts]
+	tell: fn(net_client.ClientOp, long, long) -> long
+	out: bytes.Bag
+	row: [long]
+}
+
+fn _nowhere() -> net_conn.Conn? = none
+fn _silent() -> [u8]? = none
+
+// `token` of an earlier connection brings its place back, 0: none.
+fn new_client(conn: net_conn.Conn?, who: Identity, token: u64) -> Client {
+	let facts = net_client.ClientFacts {
+		now: 0, last_message: 0, suspended: 0, token: unchecked(long(token)), window: USUAL_PATIENCE, me: 0, slot: 0, turn: 0, pause_tick: 0, pause_by: 0, live_tick: NEVER, live: 0, live_run: 0
+		live_known: 0, told: 0, told_by: 0, told_first: 0, told_count: 0, phase: conn==none ? 3 : 0, match_on: false, session: false, pending: false, again: false
+		pause: false, orphaned: false
+	}
+	let c = Client {
+		conn, who, connect: () => _nowhere(), server: "", queues: [], rooms: [], room: none, queue: letters.idle(), events: [], start: none, recovery: none, early: []
+		early_rate: none, run: none, peer: none, seconds: 0.0, payload: none, pause: none, paused_by: "", pause_slot: 0
+		patch: letters.Edits { tick: 0, by: 0, first: 0, commands: [] }, live: [], voices: [], budget: match_peer.usual().budget, report: () => _silent(), now: [facts], tell: (op, x, y) => 0
+		out: bytes.bag(), row: []
+	}
+	c.tell = net_client.open((what, x, y) => _asked(c, what, x, y), c.now)
+	return c
+}
+
+// A lost connection does not end the match then: a new one is tried for so many ms, and the server sends only what came since.
+fn reconnect(c: Client, connect: fn() -> net_conn.Conn?, patience: long) {
+	c.connect = connect
+	c.now[0].again = true
+	c.now[0].window = patience
+}
+
+fn close(c: Client) {
+	_drop_match(c)
+	if let conn = c.conn { conn.close() }
+	c.conn = none
+	c.now[0].phase = 3
+}
+
+fn update(c: Client, now: long) { c.tell(UPDATE, now, 0) }
+
+fn take_events(c: Client) -> [Event] {
+	let all = c.events
+	c.events = []
+	return all
+}
+
+fn phase(c: Client) -> Phase {
+	return match c.now[0].phase {
+		0 => Connecting
+		1 => Online
+		2 => Reconnecting
+		_ => Gone
+	}
+}
+
+fn me(c: Client) -> long = c.now[0].me
+
+// Keep it: it brings the place back after a drop.
+fn token(c: Client) -> u64 = unchecked(u64(c.now[0].token))
+
+// There and back in ms. Behind a WebSocket only answers to a ping tell it.
+fn turn(c: Client) -> long {
+	if let conn = c.conn {
+		let own = conn.round()
+		return own!=0 ? own : c.now[0].turn
+	}
+	return 0
+}
+
+// A server that somebody else runs has been quiet: ask it about the ticket. Never a reason to leave.
+fn is_quiet(c: Client) -> bool = c.recovery!=none&&c.peer!=none&&phase(c)==Phase.Online&&c.now[0].now-c.now[0].last_message>=1200
+
+// ---- lobby
+
+fn _send(c: Client) { if let conn = c.conn { conn.say(bytes.give(c.out), c.out.n) } }
+
+fn _say(c: Client, kind: int) { letters.say(c.out, kind) }
+
+fn _say_short(c: Client, kind: int) {
+	_say(c, kind)
+	_send(c)
+}
+
+fn _event(c: Client, kind: Happened, text: letters.Text, value: long) { push(c.events, Event { kind, text, value }) }
+
+fn is_host(c: Client) -> bool {
+	if let r = c.room { return r.host==me(c) }
+	return false
+}
+
+fn refresh_rooms(c: Client) {
+	_say(c, letters.LIST_ROOMS)
+	bytes.words(c.out, c.who.game)
+	_send(c)
+}
+
+fn create_room(c: Client, name: str, chart: map_info.MapInfo, rules: house.RoomRules) {
+	_say(c, letters.CREATE_ROOM)
+	bytes.words(c.out, name)
+	map_info.put(c.out, chart)
+	house.put_rules(c.out, rules)
+	_send(c)
+}
+
+// `sum`: of the data of the map here; the server lets nobody in who has other data.
+fn join_room(c: Client, id: long, sum: u64, looks_on: bool) {
+	_say(c, letters.JOIN_ROOM)
+	bytes.word(c.out, id)
+	bytes.wide(c.out, sum)
+	letters.flag(c.out, looks_on)
+	_send(c)
+}
+
+fn leave_room(c: Client) { _say_short(c, letters.LEAVE_ROOM) }
+
+fn set_map(c: Client, chart: map_info.MapInfo) {
+	_say(c, letters.SET_MAP)
+	map_info.put(c.out, chart)
+	_send(c)
+}
+
+fn set_rules(c: Client, rules: house.RoomRules) {
+	_say(c, letters.SET_SETTINGS)
+	house.put_rules(c.out, rules)
+	_send(c)
+}
+
+// 0: looks on.
+fn take_slot(c: Client, slot: int) {
+	_say(c, letters.TAKE_SLOT)
+	bytes.byte(c.out, slot)
+	_send(c)
+}
+
+// The host's: OPEN, BOT or CLOSED of match_house.fdg.
+fn set_slot(c: Client, slot, kind: int) {
+	_say(c, letters.SET_SLOT_KIND)
+	bytes.byte(c.out, slot)
+	bytes.byte(c.out, kind)
+	_send(c)
+}
+
+fn set_ready(c: Client, ready: bool) {
+	_say(c, letters.SET_READY)
+	letters.flag(c.out, ready)
+	_send(c)
+}
+
+fn start_match(c: Client) { _say_short(c, letters.START_MATCH) }
+
+fn chat(c: Client, text: str) {
+	_say(c, letters.CHAT)
+	bytes.word(c.out, 0)
+	bytes.words(c.out, "")
+	bytes.words(c.out, text[0..min(len(text), MOST_CHAT)])
+	_send(c)
+}
+
+fn join_queue(c: Client, id: str, charts: [map_info.MapInfo]) {
+	_say(c, letters.QUEUE_JOIN)
+	bytes.words(c.out, id)
+	bytes.word(c.out, len(charts))
+	for m in charts { map_info.put(c.out, m) }
+	_send(c)
+}
+
+fn leave_queue(c: Client) { _say_short(c, letters.QUEUE_LEAVE) }
+
+// ---- the match
+
+// It has begun on the server, and there is none here yet.
+fn is_match_ready(c: Client) -> bool = c.now[0].pending&&c.peer==none
+
+fn is_in_match(c: Client) -> bool = c.start!=none
+
+fn recover(c: Client, r: Recovery) { c.recovery = r }
+
+fn _drop_peer(c: Client) {
+	if let p = c.peer { match_peer.leave(p) }
+	c.peer = none
+	c.run = none
+}
+
+fn _drop_match(c: Client) {
+	_drop_peer(c)
+	c.pause = none
+	c.early = []
+}
+
+fn _refuse(c: Client, key: str, code: int) {
+	_event(c, Happened.Error, letters.text(key), code)
+	c.now[0].pending = false
+}
+
+// People's own names take the place of those of the map; computer players and those without a name keep them.
+fn _name_seats(run: match_run.Run, s: letters.Start) {
+	let seats = match_run.seats(run)
+	for p in s.players {
+		if p.name==""||p.name=="@net.bot"||p.slot<1||p.slot>len(seats) { continue }
+		seats[p.slot-1].name = starts_with(p.name, "@@") ? p.name[1..len(p.name)] : p.name
+	}
+}
+
+// The state that was kept, if it is what it says; without it the server's whole record is played.
+fn _recover(c: Client, run: match_run.Run, s: letters.Start) -> bool {
+	let keeps = _is_recovered(c)
+	if let r = c.recovery {
+		if keeps&&s.goes_on&&r.seed==s.seed {
+			let fresh = match_run.moment(run)
+			match_run.go_back(run, r.moment)
+			if match_run.checksum(run)!=r.sum { match_run.go_back(run, fresh) }
+		}
+	}
+	return keeps
+}
+
+fn _is_recovered(c: Client) -> bool {
+	if let r = c.recovery { if let p = c.payload { return r.id!=0&&r.id==p.id } }
+	return false
+}
+
+// `run` was made from `c.start` just now, with the role LockstepPeer.
+fn attach(c: Client, run: match_run.Run) {
+	if let s = c.start {
+		if num.FLOAT {
+			_refuse(c, "net.error.numeric_mode", house.NUMERIC_MODE)
+			return
+		}
+		if match_peer.why_not(run)!="" {
+			_refuse(c, "net.error.bad_request", house.BAD_REQUEST)
+			return
+		}
+		_name_seats(run, s)
+		let keeps = _recover(c, run, s)
+		let setup = match_peer.usual()
+		setup.delay = s.rules.delay
+		setup.window = s.rules.window
+		setup.interval = s.rules.sums
+		setup.keeps = keeps
+		setup.budget = c.budget
+		let nobody: [int] = []
+		let wire = match_peer.Wire { frame: (tick, all) => _send_frame(c, tick, all), sum: (tick, sum) => _send_sum(c, tick, sum), rate: (tick, rate) => _send_rate(c, tick, rate), rates: true }
+		if let p = match_peer.join(run, setup, s.slot!=0 ? s.slots : nobody, wire) {
+			c.peer = p
+			c.run = run
+			for b in c.early { _confirm(c, p, b) }
+			if let r = c.early_rate { match_peer.clock_rate(p, r.a, r.b, turn(c), c.now[0].now) }
+			run.session_edits = true
+		} else e {
+			_refuse(c, "net.error.bad_request", house.BAD_REQUEST)
+			return
+		}
+		c.early = []
+		c.early_rate = none
+		c.tell(ATTACHED, 0, 0)
+	}
+}
+
+fn _send_frame(c: Client, tick: long, all: [command.Command]) {
+	_say(c, letters.INPUT_FRAME)
+	bytes.word(c.out, tick)
+	letters.put_commands(c.out, all)
+	_send(c)
+}
+
+fn _send_sum(c: Client, tick, sum: long) {
+	_say(c, letters.CHECKSUM)
+	bytes.word(c.out, tick)
+	bytes.wide(c.out, unchecked(u64(sum)))
+	_send(c)
+}
+
+fn _send_rate(c: Client, tick, rate: long) {
+	_say(c, letters.CLOCK_RATE)
+	bytes.word(c.out, tick)
+	bytes.word(c.out, rate)
+	_send(c)
+}
+
+fn _confirm(c: Client, p: match_peer.Peer, b: letters.Batch) {
+	match_peer.confirm(p, b.first, b.count, b.commands)
+	match_peer.server_time(p, b.server_tick, turn(c), c.now[0].now)
+}
+
+// In place of match_run.advance. How many new steps there were.
+fn advance(c: Client, seconds: f64) -> int {
+	if c.peer==none { return 0 }
+	c.seconds = seconds
+	return int(c.tell(ADVANCE, 0, 0))
+}
+
+// Also gives the match free.
+fn leave_match(c: Client) {
+	c.payload = none
+	_drop_match(c)
+	c.start = none
+	c.tell(LEAVE, 0, 0)
+	leave_room(c)
+}
+
+// The app goes to the background: nobody has to wait for us.
+fn suspend(c: Client, now: long) { c.tell(SUSPEND, now, 0) }
+
+// Back after more than `most` ms: the old connection is most likely dead, a new one is made at once.
+fn resume(c: Client, now, most: long) { c.tell(RESUME, now, most) }
+
+// ---- a pause of all, and edits in it
+
+// Only who paused may go on, or any player when that one is gone.
+fn ask_pause(c: Client, on: bool) { c.tell(PAUSE, on ? 1 : 0, 0) }
+
+fn is_my_pause(c: Client) -> bool {
+	if let p = c.pause { return p.by==me(c) }
+	return false
+}
+
+fn may_go_on(c: Client) -> bool {
+	if let p = c.pause {
+		if p.by==me(c) { return true }
+		if let s = c.start { return p.orphaned&&s.slot!=0 }
+	}
+	return false
+}
+
+// Everybody stands at the same step and sees the same.
+fn is_pause_reached(c: Client) -> bool {
+	if c.pause==none { return false }
+	if let p = c.peer { return match_peer.has_stopped(p) }
+	return false
+}
+
+// The edits that were done here in our own pause go to the others.
+fn commit_edits(c: Client, all: [command.Command]) -> bool {
+	if !is_my_pause(c)||!is_pause_reached(c)||len(all)==0||len(all)>MOST_EDITS { return false }
+	if any(all, x => x.player!=0||x.type_!=live_command.EDIT) { return false }
+	let first = int(c.tell(COMMIT, len(all), 0))
+	for x in all { push(c.live, command.clone_command(x)) }
+	_send_live(c, first)
+	return true
+}
+
+fn edits_wait(c: Client) -> bool = c.now[0].live_run<c.now[0].live
+fn server_has_edits(c: Client) -> bool = c.now[0].live_known>=c.now[0].live
+
+fn _send_live(c: Client, first: int) {
+	letters.put_edits(c.out, letters.Edits { tick: c.now[0].live_tick, by: me(c), first, commands: c.live[first..len(c.live)] })
+	_send(c)
+}
+
+fn _take_live(c: Client, from: int) {
+	while len(c.live)>c.now[0].live { pop(c.live) }
+	while len(c.live)<c.now[0].live { push(c.live, command.new_command()) }
+	for i in 0..len(c.patch.commands) {
+		let at = int(c.patch.first)+i
+		if at>=from { c.live[at] = c.patch.commands[i] }
+	}
+}
+
+fn _run_live(c: Client, from: int) -> bool {
+	if let r = c.run { return match_run.apply_agreed(r, c.live[from..len(c.live)])==match_run.EditResult.Ok }
+	return false
+}
+
+// ---- voices: whole packets of voice_net.fdg, which nobody here looks into
+
+fn send_voice(c: Client, packet: [u8]) -> bool {
+	if phase(c)!=Phase.Online||len(packet)==0||len(packet)>net_conn.MOST_DATAGRAM { return false }
+	if let conn = c.conn {
+		if net_conn.throw(conn, packet) { return true }
+		_say(c, letters.VOICE)
+		bytes.add(c.out, packet, 0, len(packet))
+		_send(c)
+		return true
+	}
+	return false
+}
+
+fn hear_voice(c: Client) -> [u8]? {
+	if len(c.voices)>0 { return remove(c.voices, 0) }
+	if let conn = c.conn { return net_conn.catch(conn) }
+	return none
+}
+
+fn wish_voice(c: Client, v: letters.VoiceControl) {
+	letters.put_voice(c.out, v)
+	_send(c)
+}
+
+// ---- what net_client.fdg asks for
+
+fn _asked(c: Client, what: net_client.ClientAsk, x, y: long) -> long {
+	match what {
+		LINK => {
+			if let conn = c.conn {
+				return match conn.state() {
+					Connecting => 1
+					Connected => 2
+					Closed => 3
+				}
+			}
+		}
+		PUMP => { if let conn = c.conn { conn.update(x) } }
+		CUT => {
+			if let conn = c.conn { conn.close() }
+			c.conn = none
+		}
+		RECONNECT => {
+			if let old = c.conn { old.close() }
+			let connect = c.connect
+			c.conn = connect()
+			return c.conn!=none ? 1 : 0
+		}
+		HELLO => _hello(c)
+		RECEIVE => return _hear(c)
+		PING => {
+			_say(c, letters.PING)
+			bytes.wide(c.out, u64(x))
+			_send(c)
+		}
+		EVENT => _happened(c, int(x), y)
+		AGAIN => { if let p = c.peer { match_peer.send_again(p) } }
+		STOP_AT => { if let p = c.peer { match_peer.stop_at(p, x) } }
+		SIM_TICK => { if let r = c.run { return r.g.tick } }
+		CONFIRMED => { if let p = c.peer { return p.now[0].confirmed_next } }
+		STEP => { if let p = c.peer { return match_peer.update(p, c.seconds, c.now[0].now) } }
+		RESULT => { if let p = c.peer { return p.now[0].result } }
+		REPORT => _report(c)
+		CLEAR_LIVE => c.live = []
+		TAKE_LIVE => _take_live(c, int(x))
+		RUN_LIVE => return _run_live(c, int(x)) ? 1 : 0
+		SEND_LIVE => _send_live(c, 0)
+		SEND_PAUSE => {
+			_say(c, letters.MARKUP_PAUSE)
+			bytes.byte(c.out, int(x))
+			_send(c)
+		}
+		SEND_AWAY => {
+			_say(c, letters.AWAY)
+			letters.flag(c.out, x!=0)
+			_send(c)
+		}
+	}
+	return 0
+}
+
+fn _hello(c: Client) {
+	let h = letters.Hello { name: c.who.name, game: c.who.game, key: c.who.key, token: token(c), seed: 0, tick: 0 }
+	if let s = c.start {
+		if let p = c.peer {
+			h.seed = s.seed
+			h.tick = p.now[0].confirmed_next
+		}
+	}
+	letters.hello(c.out, h)
+	_send(c)
+}
+
+fn _report(c: Client) {
+	if let p = c.peer {
+		let f = p.now[0]
+		let report = c.report
+		if let said = report() {
+			_say(c, letters.RESULT_REPORT)
+			bytes.word(c.out, f.result_tick)
+			bytes.text(c.out, said)
+			_send(c)
+		}
+		_say(c, letters.MATCH_RESULT)
+		bytes.word(c.out, f.result_tick)
+		bytes.word(c.out, long(f.result)&NEVER)
+		bytes.wide(c.out, unchecked(u64(f.result_hash)))
+		_send(c)
+	}
+}
+
+const UNNAMED = "@net.player.unnamed" // is translated with the slot
+
+fn _happened(c: Client, what: int, value: long) {
+	let name = c.paused_by=="" ? UNNAMED : c.paused_by
+	match what {
+		0 => _event(c, Happened.Connected, letters.word(letters.text("net.connected"), "server", c.server), value)
+		1 => _event(c, Happened.Disconnected, letters.text("net.disconnected"), 0)
+		2 => _event(c, Happened.Reconnecting, letters.text("net.reconnecting"), 0)
+		3 => _event(c, Happened.MatchStarted, letters.nothing(), 0)
+		4 => {
+			let key = value==0 ? "net.markup.resumed" : c.now[0].orphaned ? "net.markup.paused_orphaned" : "net.markup.paused"
+			_event(c, Happened.MatchPaused, letters.number(letters.word(letters.text(key), "name", name), "slot", c.pause_slot), value)
+		}
+		5 => {
+			let t = letters.word(letters.text(value!=0 ? "net.markup.patch_applied" : "net.markup.patch_refused"), "name", c.pause!=none ? name : UNNAMED)
+			_event(c, Happened.LivePatchApplied, letters.number(t, "slot", c.pause!=none ? c.pause_slot : 0), value)
+		}
+		_ => _event(c, Happened.LivePatchApplied, letters.text("net.markup.patch_unsent"), 0)
+	}
+}
+
+// The next message; what the rules have to know of it stands in the facts. A number of ClientHeard.
+fn _hear(c: Client) -> long {
+	if let conn = c.conn {
+		if let m = net_conn.hear(conn) { return len(m)==0 ? 1 : _read(c, int(m[0]), m[1..len(m)]) }
+	}
+	return 0
+}
+
+fn _read(c: Client, kind: int, d: [u8]) -> long {
+	if kind==letters.VOICE_RELAYED {
+		if len(d)>0&&len(d)<=net_conn.MOST_DATAGRAM {
+			if len(c.voices)>=MOST_VOICES { remove(c.voices, 0) }
+			push(c.voices, d)
+		}
+		return 1
+	}
+	if kind==letters.PONG {
+		if len(d)<12 { return 1 }
+		c.now[0].told = long(bytes.get_wide(bytes.Mail { b: bytes.Bag { d, n: len(d) }, at: 0, good: true }))
+		return 6
+	}
+	if kind==letters.SLOT_CONTROL {
+		if let slots = letters.slots(d) { _control(c, slots) }
+		return 1
+	}
+	if let w = letters.open(kind, d, c.row) { return _heard(c, kind, w) }
+	if kind==letters.QUEUE_STATUS { _event(c, Happened.QueueChanged, letters.nothing(), 0) }
+	return 1
+}
+
+fn _control(c: Client, slots: [int]) {
+	if let s = c.start {
+		s.slots = slots
+		if let p = c.peer { match_peer.set_slots(p, slots) }
+		_event(c, Happened.ControlChanged, letters.nothing(), 0)
+	}
+}
+
+fn _heard(c: Client, kind: int, w: letters.Walk) -> long {
+	match kind {
+		letters.WELCOME => {
+			let m = letters.welcome(w)
+			c.now[0].me = m.client
+			c.now[0].token = unchecked(long(m.token))
+			c.now[0].told = m.goes_on ? 1 : 0
+			c.server = m.server
+			c.queues = m.queues
+			return 2
+		}
+		letters.ERROR => {
+			let m = letters.trouble(w)
+			_event(c, Happened.Error, m.text, m.code)
+		}
+		letters.ROOM_LIST => c.rooms = letters.rooms(w)
+		letters.ROOM_STATE => {
+			let r = letters.room(w)
+			c.room = r.id==0 ? none : r
+			_event(c, Happened.RoomChanged, letters.nothing(), 0)
+		}
+		letters.QUEUE_STATUS => {
+			c.queue = letters.queue_status(w)
+			_event(c, Happened.QueueChanged, letters.nothing(), 0)
+		}
+		letters.MATCH_PAYLOAD => c.payload = letters.payload(w)
+		letters.MATCH_START => {
+			_drop_match(c) // a pause comes right after the start
+			c.early_rate = none
+			let s = letters.start(w)
+			c.start = s
+			c.now[0].slot = s.slot
+			return 3
+		}
+		letters.TICK_BATCH => {
+			if c.start==none { return 1 }
+			let b = letters.batch(w)
+			if let p = c.peer { _confirm(c, p, b) } else { push(c.early, b) }
+		}
+		letters.PLAYER_STATUS => _player_status(c, letters.two(w))
+		letters.DESYNC => {
+			let tick = w.row[0]
+			_event(c, Happened.Desync, letters.number(letters.text("net.desync"), "tick", tick), tick)
+		}
+		letters.MATCH_END => _ended(c, letters.end(w))
+		letters.CHAT_LINE => {
+			let m = letters.line(w)
+			_event(c, Happened.Chat, letters.word(letters.word(letters.text("net.chat_line"), "name", m.name), "text", m.text), m.from)
+		}
+		letters.CLOCK_RATE_SET => {
+			let m = letters.two(w)
+			if let p = c.peer { match_peer.clock_rate(p, m.a, m.b, turn(c), c.now[0].now) } else { c.early_rate = m }
+		}
+		letters.MATCH_PAUSE => {
+			if c.start==none { return 1 }
+			let p = letters.pause(w)
+			c.now[0].told = c.pause!=none ? 1 : 0
+			c.paused_by = p.name
+			c.pause_slot = p.slot
+			c.now[0].pause = p.paused
+			c.now[0].orphaned = p.orphaned
+			c.now[0].pause_tick = p.tick
+			c.now[0].pause_by = p.by
+			c.pause = p.paused ? p : none
+			return 4
+		}
+		letters.LIVE_PATCH_APPLY => {
+			if c.start==none { return 1 }
+			let e = letters.edits(w)
+			c.patch = e
+			c.now[0].told = e.tick
+			c.now[0].told_by = e.by
+			c.now[0].told_first = e.first
+			c.now[0].told_count = len(e.commands)
+			return 5
+		}
+		_ => {}
+	}
+	return 1
+}
+
+fn _player_status(c: Client, m: letters.Pair) {
+	var name = UNNAMED
+	if let s = c.start { for p in s.players { if p.slot==m.a&&p.name!="" { name = p.name } } }
+	let key = m.b==0 ? "net.player.back" : m.b==1 ? "net.player.dropped" : "net.player.left"
+	_event(c, Happened.PlayerStatus, letters.number(letters.word(letters.text(key), "name", name), "slot", m.a), m.a)
+}
+
+fn _ended(c: Client, m: letters.End) {
+	var by = 0
+	if let s = c.start { for r in m.ratings { if r.slot==s.slot { by = r.by } } }
+	_event(c, Happened.MatchEnded, m.reason, m.result)
+	if by==0 { return }
+	_event(c, Happened.RatingChanged, letters.number(letters.text(by>0 ? "net.rating_up" : "net.rating_down"), "delta", abs(by)), by)
+}

@@ -1,0 +1,964 @@
+// The server of matches with everything around it (engine/net/server/Server.h): its connections, voices, files of replays, the judge of matches that
+// nobody settled, machines that play along, and what the program that runs it wants to hear. What a server decides is in match_server.fdg. Listening on
+// sockets and the desk of a matchmaker are in engine/system/fledge/match_ports.fdg; inside one program connections come from net_conn.pair.
+//
+//   let s = match_host.new_server(settings)
+//   match_host.add(s, conn)
+//   while true { match_host.update(s, now) ... }
+// GPU-TWIN: exempt — messages of a few players.
+// SIMD: exempt — the same.
+use data_fields as fields
+use encoding
+use fs
+use game_data as data
+use hashes
+use map_info
+use match_bytes as bytes
+use match_house as house
+use match_server
+use net_conn
+use net_end
+use net_tickets
+use net_udp
+use time
+use voice_relay
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+
+if feature("float") {
+	const _FLOAT = true
+} else {
+	const _FLOAT = false
+}
+
+const VOICE_RELAYED = 81 // message: a packet of voices for one whose connection has no datagrams
+const _SET_SEAT = 0x7fff // commands that no machine may have as its own
+const _LIVE_EDIT = 0x7ffe
+const _MOST_PACKETS = 256
+
+// ---- what the program sets
+
+struct QueueSettings {
+	id: str
+	title: str // "@key" or a text
+	teams, size: int
+	rules: house.RoomRules
+	bots_after: long // s, 0: never
+	range: long      // of the ratings
+	widen: long      // in a second
+}
+
+// Commands stand here as they travel (match_bytes.fdg), one behind the other.
+struct Case {
+	game, map_file: str
+	sum, seed: u64
+	ticks, delay: long
+	end: long // not further than here
+	commands: [u8]
+	count: long
+	sums: [Agreed]
+}
+
+value struct Agreed { tick: long, sum: u64 }
+
+struct Judgement {
+	good: bool   // false: there is no such game here, or other data
+	result: int  // the team that wins, -1: nobody, 0: not decided at the end
+	tick: long
+	sum: u64
+	differs: long // the first of the agreed sums that the judge does not get, 0: none
+	error: str
+}
+
+// Decides a match again from its commands. It runs in a thread of its own.
+// The server asks again and again, with no wait: `begin` starts the work, `ready` tells what came out once it is known (and may do a small part of the
+// work itself, as game/match_judge.fdg does), `stop` ends it when the server closes. judge_thread.fdg makes one that works in its own thread.
+// This file starts no thread itself: a program with `spawn` has all code that a function value can reach checked for data races, here a whole game.
+struct Judge { begin: fn(Case) -> Judging }
+
+struct Judging {
+	ready: fn() -> Judgement?
+	stop: fn()
+}
+
+struct Ticket {
+	outside: str // the match
+	user: u64
+	watches: bool
+	name: str
+}
+
+struct MachinePlayer {
+	slot, team, kind: int
+	who: long
+	name: str
+}
+
+struct MachineCase {
+	room: long
+	seed: u64
+	game: str
+	map: map_info.MapInfo
+	rules: house.RoomRules
+	players: [MachinePlayer]
+}
+
+// Plays along: it sees only commands that are final. It must not keep anything of a room that is gone.
+struct Machine {
+	slots: [int]                      // seats of bots that only it may move
+	take: fn(long) -> [u8]?           // its command for a tick, or an empty one
+	hear: fn(long, [u8], long) -> bool // a tick, its commands and how many; false: it stops
+	sum: fn(long) -> u64?             // what it gets at a tick, if it knows
+}
+
+struct Machines {
+	kind: int // of its commands; nobody else may send them
+	make: fn(MachineCase) -> Machine?
+}
+
+struct SeatEnd {
+	slot, team: int
+	bot, joined: bool
+	user: u64
+}
+
+// A match of someone else's matchmaker is over.
+struct OutsideEnd {
+	outside: str
+	started: bool
+	reason: str // why it did not begin
+	of: Told
+}
+
+struct PlayerReport {
+	id: str
+	slot, team: int
+	joined, left, here: bool
+	dropped: long
+	report: [u8]
+}
+
+// How a hosted match ended.
+struct Report {
+	id: u64
+	result: int
+	reason: str
+	end: long
+	sum: u64
+	lasted: long // ms
+	verified, desync, aborted: bool
+	players: [PlayerReport]
+	report: [u8] // what all say who say something
+	agreed: bool
+	replay: str
+}
+
+struct Settings {
+	name: str
+	udp_port, web_port: int // 0: none
+	replays: str            // folder, "": none are kept
+	ratings: str            // file, "": only in memory
+	games: {str: str}       // folder of each game
+	queues: [QueueSettings]
+	most: long              // people
+	grace: long             // s that a seat waits for one who is gone
+	surrender: int          // command, 0: none
+	hosted_only: bool       // only with tickets
+	logs: bool
+	voice: bool
+	voices: voice_relay.RelayRules
+	build: str              // of this program, for replays
+	random: fn([u8])
+	log: fn(str)
+	judge: Judge?
+	machines: Machines?
+	ticket: fn(str) -> Ticket?
+	started: fn(str)
+	ended: fn(OutsideEnd)
+	reported: fn(Report)
+}
+
+fn _nobody(s: str) -> Ticket? = none
+
+fn _nothing(s: str) {}
+
+fn _no_end(e: OutsideEnd) {}
+
+fn _no_report(r: Report) {}
+
+fn usual_rules() -> house.RoomRules = house.RoomRules { ticks: 20, delay: 2, window: 8, lag: 300, sums: 20, behind: 60, watch: true }
+
+// For 10 to 20 % loss and 150 ms there and back (docs/battle-net.md has the numbers): the own hero answers in the next tick, who plays runs ahead of what is
+// final, and one with a bad line holds the others up by 250 ms at most.
+fn battle_rules(ticks: long) -> house.RoomRules {
+	let n = ticks>0 ? ticks : 20
+	return house.RoomRules { ticks: n, delay: 1, window: max(long(8), n*600/1000), lag: 250, sums: n, behind: 3*n, watch: false }
+}
+
+fn usual(random: fn([u8])) -> Settings {
+	return Settings {
+		name: "Nemi server", udp_port: net_conn.UDP_PORT, web_port: net_conn.WS_PORT, replays: "", ratings: "", games: {}, queues: [], most: 5000, grace: 120,
+		surrender: 0, hosted_only: false, logs: true, voice: false,
+		voices: voice_relay.RelayRules { radius: 30.0, rate: 60, burst: 20, watchers_talk: false, watchers_hear: true }, build: "", random, log: s => print(s),
+		judge: none, machines: none, ticket: s => _nobody(s), started: s => _nothing(s), ended: e => _no_end(e), reported: r => _no_report(r)
+	}
+}
+
+const _WORD: long = 0xFFFFFFFF
+
+fn _whole(at: data.Node, name: str, other, least, most: long) -> long! = min(most, max(least, fields.whole_in(at, name, other)?))
+
+fn _rules_of(at: data.Node, r: house.RoomRules) -> house.RoomRules! {
+	return house.RoomRules {
+		ticks: fields.whole_in(at, "tickRate", r.ticks)?&_WORD, delay: fields.whole_in(at, "inputDelay", r.delay)?&_WORD, window: fields.whole_in(at, "rollbackWindow", r.window)?&_WORD,
+		lag: fields.whole_in(at, "lagToleranceMs", r.lag)?&_WORD, sums: fields.whole_in(at, "checksumInterval", r.sums)?&_WORD,
+		behind: fields.whole_in(at, "spectatorDelayTicks", r.behind)?&_WORD, watch: fields.flag_in(at, "allowSpectators", r.watch)
+	}
+}
+
+// Of a server.json; every key may be left out.
+fn load(text: str, random: fn([u8])) -> Settings! {
+	let j = data.parse(text)?
+	let s = usual(random)
+	s.name = data.text_in(j, "name", s.name)
+	s.udp_port = int(fields.whole_in(j, "udpPort", s.udp_port)?&0xFFFF)
+	s.web_port = int(fields.whole_in(j, "wsPort", s.web_port)?&0xFFFF)
+	s.replays = data.text_in(j, "replays", "")
+	s.ratings = data.text_in(j, "ratings", "")
+	s.most = fields.whole_in(j, "maxClients", s.most)?&_WORD
+	s.grace = fields.whole_in(j, "reconnectGraceSec", s.grace)?&_WORD
+	s.logs = fields.flag_in(j, "log", true)
+	s.surrender = int(fields.whole_in(j, "surrenderCommand", 0)?&0xFFFF)
+	let games = data.member(j, "games")
+	for i in 0..len(games.names) { s.games[games.names[i]] = data.text_in(games, games.names[i], "") }
+	let v = data.member(j, "voice")
+	if v.kind==data.OBJECT {
+		s.voice = fields.flag_in(v, "enabled", true)
+		s.voices = voice_relay.RelayRules {
+			radius: f32(fields.whole_in(v, "proximityRadius", 30)?), rate: _whole(v, "maxPacketsPerSec", 60, 10, 200)?, burst: 20,
+			watchers_talk: fields.flag_in(v, "spectatorsTalkToPlayers", false), watchers_hear: fields.flag_in(v, "spectatorsHearPlayers", true)
+		}
+	}
+	let rules = _rules_of(data.member(j, "defaults"), usual_rules())?
+	for q in data.member(j, "queues").items {
+		let id = data.text_in(q, "id", "queue"+str(len(s.queues)+1))
+		push(s.queues, QueueSettings {
+			id, title: data.text_in(q, "title", id), teams: int(_whole(q, "teams", 2, 2, 16)?), size: int(_whole(q, "teamSize", 1, 1, 16)?), rules: _rules_of(q, rules)?,
+			bots_after: fields.whole_in(q, "botFillSec", 0)?&_WORD, range: fields.whole_in(q, "ratingRange", 150)?&_WORD, widen: fields.whole_in(q, "ratingWidenPerSec", 10)?&_WORD
+		})
+	}
+	return s
+}
+
+// ---- a match as match_end.fdg writes it
+
+struct Told {
+	room: long
+	game, map_file: str
+	data_sum, seed: u64
+	ticks, delay, sums_every: long
+	result: int
+	end: long
+	sum: u64
+	verified, desync: bool
+	started, over: long // ms
+	outside: str
+	replay: str
+	seats: [SeatEnd]
+	sums: [Agreed]
+	count: long
+	commands: [u8]
+}
+
+fn _text(m: bytes.Mail) -> str = str(bytes.get_text(m, 1<<30))
+
+fn _yes(m: bytes.Mail) -> bool = bytes.get_byte(m)!=0
+
+fn _seats(m: bytes.Mail) -> [SeatEnd] {
+	let out: [SeatEnd] = []
+	for _ in 0..int(bytes.get_word(m)) {
+		let slot = bytes.get_byte(m)
+		let team = bytes.get_byte(m)
+		let bot = _yes(m)
+		push(out, SeatEnd { slot, team, bot, joined: !bot, user: bytes.get_wide(m) })
+	}
+	return out
+}
+
+fn _sums(m: bytes.Mail) -> [Agreed] {
+	let out: [Agreed] = []
+	for _ in 0..int(bytes.get_word(m)) {
+		let tick = bytes.get_word(m)
+		push(out, Agreed { tick, sum: bytes.get_wide(m) })
+	}
+	return out
+}
+
+fn _told(m: bytes.Mail) -> Told {
+	let t = Told {
+		room: bytes.get_word(m), game: _text(m), map_file: _text(m), data_sum: bytes.get_wide(m), seed: bytes.get_wide(m), ticks: bytes.get_word(m), delay: bytes.get_word(m),
+		sums_every: bytes.get_word(m), result: fields.narrow(bytes.get_word(m)), end: bytes.get_word(m), sum: bytes.get_wide(m), verified: _yes(m), desync: _yes(m),
+		started: long(bytes.get_wide(m)), over: long(bytes.get_wide(m)), outside: _text(m), replay: "", seats: _seats(m), sums: _sums(m), count: bytes.get_word(m), commands: []
+	}
+	t.commands = bytes.slice(m.b.d, m.at, m.b.n-m.at)
+	return t
+}
+
+const _REPLAY_MARK = 0x50525452
+const _REPLAY_VERSION = 3
+
+// A file that game/replay.fdg reads: commands stand in it as they travel.
+fn replay_file(t: Told, module, rules, map_path, build: str) -> [u8] {
+	let b = bytes.bag()
+	bytes.word(b, _REPLAY_MARK)
+	bytes.word(b, _REPLAY_VERSION)
+	bytes.words(b, module)
+	bytes.words(b, rules)
+	bytes.words(b, map_path)
+	bytes.wide(b, t.data_sum)
+	bytes.wide(b, t.seed)
+	bytes.word(b, t.ticks)
+	bytes.word(b, t.delay)
+	bytes.word(b, t.end)
+	bytes.wide(b, t.sum)
+	bytes.word(b, t.sums_every)
+	bytes.word(b, t.count)
+	bytes.add(b, t.commands, 0, len(t.commands))
+	bytes.word(b, len(t.sums))
+	for x in t.sums {
+		bytes.word(b, x.tick)
+		bytes.wide(b, x.sum)
+	}
+	bytes.byte(b, _FLOAT ? 1 : 0)
+	bytes.words(b, build)
+	return b.d[..b.n]
+}
+
+// ---- the server
+
+struct _Asked {
+	id: long
+	work: Judging
+}
+
+struct _Call { call: fn(match_server.ServerOp, long, long, ptr) -> long }
+
+struct Server {
+	settings: Settings
+	object: [_Call] // one
+	conns: {long: net_conn.Conn}
+	machines: {long: Machine} // by room
+	judging: [_Asked]
+	reports: [Report]
+	replay: str // the last one
+	safe: net_udp.Door?
+	voice: voice_relay.Relay
+	traffic: [voice_relay.RelayTraffic]
+	present: {long: bool} // who may talk
+	kept: bytes.Bag       // what goes with AGAIN
+	letter: [u8]          // what an operation gave back
+	piece: [u8]
+	now: long
+}
+
+fn _no_way(id: long, p: ptr, n: int) {}
+
+fn new_server(s: Settings) -> Server {
+	let nothing = voice_relay.RelayTraffic { received: 0, forwarded: 0, malformed: 0, limited: 0, refused: 0, unknown: 0 }
+	let traffic = [nothing]
+	let x = Server {
+		settings: s, object: [], conns: {}, machines: {}, judging: [], reports: [], replay: "", safe: none,
+		voice: voice_relay.new_relay((id, p, n) => _no_way(id, p, n), s.voices, traffic), traffic, present: {}, kept: bytes.bag(), letter: [], piece: array(net_conn.MOST_DATAGRAM, 0), now: 0
+	}
+	var kind = 0
+	if let m = s.machines { kind = m.kind }
+	let b = bytes.bag()
+	bytes.words(b, s.name)
+	let flags = [s.logs, !_FLOAT, s.hosted_only, s.voice, s.judge!=none, s.machines!=none, s.replays!=""]
+	var bits = 0
+	for i in 0..len(flags) { if flags[i] { bits = bits|1<<i } }
+	bytes.word(b, bits)
+	bytes.word(b, kind)
+	bytes.word(b, s.most)
+	bytes.word(b, s.grace)
+	bytes.word(b, s.surrender)
+	bytes.words(b, s.ratings)
+	bytes.word(b, len(s.queues))
+	for q in s.queues {
+		bytes.words(b, q.id)
+		bytes.words(b, q.title)
+		bytes.byte(b, q.teams)
+		bytes.byte(b, q.size)
+		house.put_rules(b, q.rules)
+		bytes.word(b, q.bots_after)
+		bytes.word(b, q.range)
+		bytes.word(b, q.widen)
+	}
+	push(x.object, _Call { call: match_server.open(b.d[..b.n], (what, id, n, p) => _asked(x, what, id, n, p)) })
+	return x
+}
+
+fn _do(s: Server, op: match_server.ServerOp, x, y: long, p: ptr) -> long = s.object[0].call(op, x, y, p)
+
+// An operation with a letter; what it answers is in s.letter.
+fn operate(s: Server, op: match_server.ServerOp, b: bytes.Bag) -> long {
+	s.letter = []
+	return _do(s, op, b.n, 0, bytes.give(b))
+}
+
+fn ask(s: Server, op: match_server.ServerOp, x: long) -> long {
+	s.letter = []
+	return _do(s, op, x, 0, bytes.give(s.kept))
+}
+
+// Ends all connections and keeps the ratings.
+fn close(s: Server) {
+	for j in s.judging { j.work.stop() }
+	s.judging = []
+	ask(s, match_server.ServerOp.SAVE, 0)
+	for id in keys(s.conns) { s.conns[id].close() }
+	s.conns = {}
+	if let d = s.safe { net_udp.close(d) }
+	s.safe = none
+}
+
+fn _say(s: Server, line: str) {
+	if !s.settings.logs { return }
+	let t = str(s.now/1000)+"."+str(s.now%1000/100)
+	var gap = ""
+	for _ in len(t)..8 { gap += " " }
+	s.settings.log("["+gap+t+"] "+line)
+}
+
+fn _taken(p: ptr, n: long) -> [u8] {
+	let d: [u8] = array(int(n), 0)
+	if n>0 { _copy(bytes.at(d), p, n) }
+	return d
+}
+
+fn _mail(p: ptr, n: long) -> bytes.Mail {
+	let m = bytes.mail()
+	bytes.take(m.b, p, int(n))
+	return m
+}
+
+fn _start(s: Server) -> bytes.Bag {
+	s.kept.n = 0
+	return s.kept
+}
+
+fn _shut(s: Server, id: long) {
+	if has(s.conns, id) {
+		s.conns[id].close()
+		remove(s.conns, id)
+	}
+}
+
+// What match_server.fdg wants. x: a person, a room or another number.
+fn _asked(s: Server, what: house.ServerAsk, x, y: long, p: ptr) -> long {
+	match what {
+		house.ServerAsk.SEND => { if has(s.conns, x) { s.conns[x].say(p, int(y)) } }
+		house.ServerAsk.CLOSE => { if has(s.conns, x) { s.conns[x].close() } }
+		house.ServerAsk.FORGET => _shut(s, x)
+		house.ServerAsk.MOVE => {
+			if has(s.conns, y) {
+				let c = s.conns[y]
+				remove(s.conns, y)
+				_shut(s, x)
+				s.conns[x] = c
+			}
+		}
+		house.ServerAsk.PUMP => { if has(s.conns, x) { s.conns[x].update(s.now) } }
+		house.ServerAsk.CLOSED => { return !has(s.conns, x)||s.conns[x].state()==net_conn.ConnState.Closed ? 1 : 0 }
+		house.ServerAsk.HEAR => { return _hear(s, x, y, p) }
+		house.ServerAsk.AGAIN => { if s.kept.n>0 { _copy(p, bytes.give(s.kept), min(y, long(s.kept.n))) } }
+		house.ServerAsk.LOG => _say(s, str(_taken(p, y)))
+		house.ServerAsk.RANDOM => {
+			let r: [u8] = array(8, 0)
+			s.settings.random(r)
+			return unchecked(long(encoding.get_le(r, 0, 8)))
+		}
+		house.ServerAsk.VOICE_BEGIN => {
+			s.voice.rules = s.settings.voices
+			s.present = {}
+		}
+		house.ServerAsk.VOICE_HERE => {
+			voice_relay.join(s.voice, x, y>>9, int(y>>1&255), y&1!=0)
+			s.present[x] = true
+		}
+		house.ServerAsk.VOICE_END => _tidy_voices(s)
+		house.ServerAsk.VOICE_HEAR => _hear_voices(s, x)
+		house.ServerAsk.VOICE_PACKET => _talk(s, x, _taken(p, y)[1..], int(y)-1)
+		house.ServerAsk.VOICE_WISH => voice_relay.wish(s.voice, x, _taken(p, y), 1, int(y), true)
+		house.ServerAsk.TICKET => { return _ticket(s, str(_taken(p, y))) }
+		house.ServerAsk.STARTED => s.settings.started(str(_taken(p, y)))
+		house.ServerAsk.ENDED => {
+			let t = _told(_mail(p, y))
+			t.replay = s.replay
+			s.settings.ended(OutsideEnd { outside: t.outside, started: true, reason: "", of: t })
+		}
+		house.ServerAsk.CANCELLED => _cancelled(s, _mail(p, y))
+		house.ServerAsk.REPORT => _report(s, _mail(p, y))
+		house.ServerAsk.REPLAY => _save(s, _told(_mail(p, y)))
+		house.ServerAsk.ARBITER => _judge(s, x, _told(_mail(p, y)))
+		house.ServerAsk.VERDICT => { return _verdict(s, x) }
+		house.ServerAsk.MACHINE => { return _machine(s, x, _mail(p, y)) }
+		house.ServerAsk.MACHINE_TAKE => { return _machine_takes(s, x, y) }
+		house.ServerAsk.MACHINE_HEARS => { return _machine_hears(s, x, _mail(p, y)) }
+		house.ServerAsk.MACHINE_SUM => { return _machine_sum(s, x, y, _mail(p, 8)) }
+		house.ServerAsk.MACHINE_GONE => { if has(s.machines, x) { remove(s.machines, x) } }
+		house.ServerAsk.LETTER => { s.letter = _taken(p, y) }
+	}
+	return 0
+}
+
+fn _hear(s: Server, id, most: long, p: ptr) -> long {
+	if !has(s.conns, id) { return -1 }
+	let c = s.conns[id]
+	let n = c.size()
+	if n<0 { return -1 }
+	if n<=most {
+		c.take(p)
+		return n
+	}
+	let b = _start(s)
+	bytes.room(b, n+1)
+	c.take(bytes.give(b))
+	b.n = n
+	return n
+}
+
+// ---- voices: the server passes packets on and never reads them (docs/voice-chat.md)
+
+fn _tidy_voices(s: Server) {
+	let gone: [long] = []
+	for m in s.voice.members { if !has(s.present, long(m.id)) { push(gone, m.id) } }
+	for id in gone { voice_relay.leave(s.voice, id) }
+}
+
+fn _hear_voices(s: Server, id: long) {
+	for _ in 0.._MOST_PACKETS {
+		if !has(s.conns, id) { return }
+		let c = s.conns[id]
+		let n = c.catch_size()
+		if n<=0||n>len(s.piece) { return }
+		c.catch(bytes.at(s.piece))
+		_talk(s, id, s.piece, n)
+	}
+}
+
+fn _talk(s: Server, from: long, d: [u8], n: int) {
+	voice_relay.route(s.voice, from, d, n, s.now)
+	for to in s.voice.hearing {
+		if !has(s.conns, long(to)) { continue }
+		let c = s.conns[long(to)]
+		if c.throw(bytes.at(d), n) { continue }
+		let b = _start(s)
+		bytes.byte(b, VOICE_RELAYED)
+		bytes.add(b, d, 0, n)
+		c.say(bytes.give(b), b.n)
+	}
+}
+
+// ---- tickets of someone else's matchmaker
+
+fn _ticket(s: Server, text: str) -> long {
+	if let t = s.settings.ticket(text) {
+		let b = _start(s)
+		bytes.words(b, t.outside)
+		bytes.wide(b, t.user)
+		bytes.byte(b, t.watches ? 1 : 0)
+		bytes.words(b, t.name)
+		return b.n
+	}
+	return 0
+}
+
+fn _cancelled(s: Server, m: bytes.Mail) {
+	let outside = _text(m)
+	let reason = _text(m)
+	let over = long(bytes.get_wide(m))
+	let seats: [SeatEnd] = []
+	for i in 0..int(bytes.get_word(m)) {
+		let team = bytes.get_byte(m)
+		let bot = _yes(m)
+		let joined = _yes(m)
+		push(seats, SeatEnd { slot: i+1, team, bot, joined, user: bytes.get_wide(m) })
+	}
+	let of = Told {
+		room: 0, game: "", map_file: "", data_sum: 0, seed: 0, ticks: 20, delay: 2, sums_every: 0, result: 0, end: 0, sum: 0, verified: false, desync: false, started: 0, over, outside,
+		replay: "", seats, sums: [], count: 0, commands: []
+	}
+	s.settings.ended(OutsideEnd { outside, started: false, reason, of })
+}
+
+// ---- results
+
+fn _report(s: Server, m: bytes.Mail) {
+	let r = Report {
+		id: bytes.get_wide(m), result: fields.narrow(bytes.get_word(m)), reason: _text(m), end: bytes.get_word(m), sum: bytes.get_wide(m), lasted: long(bytes.get_wide(m)), verified: _yes(m),
+		desync: _yes(m), aborted: _yes(m), players: [], report: [], agreed: true, replay: s.replay
+	}
+	s.replay = ""
+	for _ in 0..int(bytes.get_word(m)) {
+		let p = PlayerReport {
+			id: _text(m), slot: bytes.get_byte(m), team: bytes.get_byte(m), joined: _yes(m), left: _yes(m), here: _yes(m), dropped: bytes.get_word(m), report: bytes.get_text(m, 1<<30)
+		}
+		push(r.players, p)
+		if len(p.report)==0 { continue }
+		if len(r.report)==0 { r.report = p.report[..] } else if !bytes.same(r.report, p.report) { r.agreed = false }
+	}
+	if len(r.report)==0||!r.agreed {
+		r.agreed = false
+		r.report = []
+	}
+	push(s.reports, r)
+	s.settings.reported(r)
+}
+
+// Hosted matches that ended since the last time.
+fn take_reports(s: Server) -> [Report] {
+	let r = s.reports
+	s.reports = []
+	return r
+}
+
+fn _save(s: Server, t: Told) {
+	s.replay = ""
+	var folder = ""
+	if has(s.settings.games, t.game) { folder = s.settings.games[t.game]+"/" }
+	var module = "game"
+	var rules = "rules.json"
+	if folder!="" { if let text = fs.read(folder+"game.json", 0, map_info.MOST_FILE) { if let game = data.parse(text) {
+		module = data.text_in(game, "module", module)
+		rules = data.text_in(game, "rules", rules)
+		} } }
+	let at = time.format(time.now(), "%Y%m%d-%H%M%S")
+	let path = s.settings.replays+"/"+at+"-room"+str(t.room)+(t.desync ? "-desync" : "")+".rpl"
+	if let _ = _write(s.settings.replays, path, replay_file(t, module, folder+rules, folder+t.map_file, s.settings.build)) {
+		_say(s, "replay "+path)
+		s.replay = path
+	}
+}
+
+fn _write(folder, path: str, file: [u8]) -> ! {
+	fs.make_dir(folder)?
+	fs.write(path, str(file))?
+}
+
+// ---- the judge: a long match takes seconds, so nobody waits for it here
+
+fn _judge(s: Server, id: long, t: Told) {
+	if let j = s.settings.judge {
+		let c = Case { game: t.game, map_file: t.map_file, sum: t.data_sum, seed: t.seed, ticks: t.ticks, delay: t.delay, end: t.end, commands: t.commands, count: t.count, sums: t.sums }
+		push(s.judging, _Asked { id, work: j.begin(c) })
+	}
+}
+
+fn _verdict(s: Server, id: long) -> long {
+	var r = Judgement { good: false, result: 0, tick: 0, sum: 0, differs: 0, error: "" }
+	for i in 0..len(s.judging) {
+		if s.judging[i].id!=id { continue }
+		if let done = s.judging[i].work.ready() { r = done } else { return 0 }
+		remove(s.judging, i)
+		break
+	}
+	let b = _start(s)
+	bytes.byte(b, r.good ? 1 : 0)
+	bytes.word(b, long(r.result)&_WORD)
+	bytes.word(b, r.tick)
+	bytes.wide(b, r.sum)
+	bytes.word(b, r.differs)
+	bytes.words(b, r.error)
+	return b.n
+}
+
+// ---- a machine that plays along
+
+fn _machine(s: Server, room: long, m: bytes.Mail) -> long {
+	if let maker = s.settings.machines {
+		if maker.kind==0||maker.kind==_SET_SEAT||maker.kind==_LIVE_EDIT { return 0 }
+		let c = MachineCase { room, seed: bytes.get_wide(m), game: _text(m), map: map_info.get(m), rules: house.get_rules(m), players: [] }
+		for _ in 0..int(bytes.get_word(m)) {
+			push(c.players, MachinePlayer { slot: bytes.get_byte(m), team: bytes.get_byte(m), kind: bytes.get_byte(m), who: bytes.get_word(m), name: _text(m) })
+		}
+		if let made = maker.make(c) {
+			s.machines[room] = made
+			let b = _start(s)
+			for x in made.slots { bytes.byte(b, x) }
+			return b.n+1
+		}
+	}
+	return 0
+}
+
+fn _machine_takes(s: Server, room, tick: long) -> long {
+	if !has(s.machines, room) { return -1 }
+	if let c = s.machines[room].take(tick) {
+		let b = _start(s)
+		bytes.add(b, c, 0, len(c))
+		return b.n
+	}
+	return 0
+}
+
+fn _machine_hears(s: Server, room: long, m: bytes.Mail) -> long {
+	if !has(s.machines, room) { return 0 }
+	let tick = bytes.get_word(m)
+	let count = bytes.get_word(m)
+	if s.machines[room].hear(tick, bytes.slice(m.b.d, m.at, m.b.n-m.at), count) { return 1 }
+	remove(s.machines, room)
+	return 0
+}
+
+fn _machine_sum(s: Server, room, tick: long, m: bytes.Mail) -> long {
+	if !has(s.machines, room) { return 0 }
+	if let mine = s.machines[room].sum(tick) { if mine!=bytes.get_wide(m) {
+		remove(s.machines, room)
+		return 0
+		} }
+	return 1
+}
+
+// ---- connections
+
+fn _add(s: Server, c: net_conn.Conn, b: bytes.Bag) {
+	let id = operate(s, match_server.ServerOp.ADD, b)
+	if id==0 {
+		c.close()
+		return
+	}
+	_say(s, "conn #"+str(id)+" "+c.name)
+	s.conns[id] = c
+}
+
+fn add(s: Server, c: net_conn.Conn) { _add(s, c, bytes.bag()) }
+
+// Someone whose ticket was good: what it says is true.
+fn add_trusted(s: Server, c: net_conn.Conn, t: net_tickets.Claims) {
+	let b = bytes.bag()
+	bytes.wide(b, t.game)
+	bytes.words(b, t.player)
+	bytes.wide(b, hashes.fnv64(t.player))
+	_add(s, c, b)
+}
+
+// Would the one with this ticket get a seat?
+fn admits(s: Server, t: net_tickets.Claims) -> bool {
+	let b = bytes.bag()
+	bytes.wide(b, t.game)
+	bytes.byte(b, t.slot)
+	bytes.wide(b, t.build)
+	bytes.words(b, t.player)
+	return operate(s, match_server.ServerOp.ADMITS, b)!=0
+}
+
+// Players with tickets come through this port. `clock`: ms since 1970.
+fn attach(s: Server, port: net_udp.Port, key: [u8], clock: fn() -> u64, times: net_end.EndTimes, repeat_ms: long) {
+	let safe = net_udp.SafeDoor { key, admit: t => admits(s, t), clock, times, repeat_ms, most: int(min(s.settings.most, long(0x7FFFFFFF))) }
+	s.safe = net_udp.new_door(port, safe, s.settings.random)
+}
+
+fn update(s: Server, now: long) {
+	s.now = now
+	if let d = s.safe {
+		let load = int(min(long(100), long(stats(s).clients)*100/max(long(1), s.settings.most)))
+		for g in net_udp.poll(d, now, load) { if let t = g.claims { add_trusted(s, g.conn, t) } }
+	}
+	ask(s, match_server.ServerOp.UPDATE, now)
+}
+
+value struct Stats { clients, rooms, matches, queued, started, finished, desyncs, verdicts: long }
+
+fn _numbers(s: Server) -> bytes.Mail {
+	let m = bytes.mail()
+	bytes.room(m.b, 64)
+	_do(s, match_server.ServerOp.STATS, 0, 0, bytes.give(m.b))
+	m.b.n = 64
+	return m
+}
+
+fn _count(m: bytes.Mail) -> long = long(bytes.get_wide(m))
+
+fn stats(s: Server) -> Stats {
+	let m = _numbers(s)
+	return Stats { clients: _count(m), rooms: _count(m), matches: _count(m), queued: _count(m), started: _count(m), finished: _count(m), desyncs: _count(m), verdicts: _count(m) }
+}
+
+// The judge still works.
+fn busy(s: Server) -> bool = ask(s, match_server.ServerOp.BUSY, 0)!=0
+
+fn rating(s: Server, queue: str, key: u64) -> int {
+	let b = bytes.bag()
+	bytes.plain(b, queue)
+	return int(_do(s, match_server.ServerOp.RATING, unchecked(long(key)), b.n, bytes.give(b)))
+}
+
+// ---- matches that someone else made
+
+struct ReservedSeat {
+	team: int
+	bot: bool
+	name: str
+	user: u64 // whom the ticket must name
+}
+
+struct Reservation {
+	outside, game, map_file: str
+	rules: house.RoomRules
+	seats: [ReservedSeat]
+	wait: long     // s
+	fill: bool     // bots for those who do not come; otherwise there is no match
+}
+
+fn _answer(s: Server, good: long) -> ! { if good==0 { fail(str(s.letter)) } }
+
+fn reserve(s: Server, r: Reservation) -> ! {
+	let b = bytes.bag()
+	bytes.words(b, r.outside)
+	bytes.words(b, r.game)
+	bytes.words(b, r.map_file)
+	house.put_rules(b, r.rules)
+	bytes.word(b, r.wait)
+	bytes.byte(b, r.fill ? 1 : 0)
+	bytes.word(b, len(r.seats))
+	for x in r.seats {
+		bytes.byte(b, x.team)
+		bytes.byte(b, x.bot ? 1 : 0)
+		bytes.words(b, x.name)
+		bytes.wide(b, x.user)
+	}
+	_answer(s, operate(s, match_server.ServerOp.RESERVE, b))?
+}
+
+fn reservations(s: Server) -> int = int(ask(s, match_server.ServerOp.RESERVED, 0))
+
+// Where a match can go on on another server.
+struct Checkpoint {
+	seed: u64
+	compat: str
+	tick: long
+	sum: u64
+	elapsed: long // ms
+	count: long
+	commands: [u8]
+}
+
+struct AllocatedPlayer {
+	id: str // "": a bot
+	slot, team, kind: int
+	name: str
+	loadout: [u8]
+}
+
+struct Allocation {
+	id: u64
+	game, compat, map_id: str
+	map: map_info.MapInfo
+	rules: house.RoomRules
+	seed: u64 // 0: the server takes one
+	players: [AllocatedPlayer]
+	data: [u8]
+	join_ms, most_seconds: long
+	allowed: [int] // commands, []: all
+	each: long     // commands of a player in a tick
+	restore: Checkpoint?
+}
+
+fn allocation(id: u64, game, compat, map_id: str, map: map_info.MapInfo) -> Allocation {
+	return Allocation {
+		id, game, compat, map_id, map, rules: usual_rules(), seed: 0, players: [], data: [], join_ms: 30000, most_seconds: 3600, allowed: [], each: 16, restore: none
+	}
+}
+
+fn _bytes(b: bytes.Bag, d: [u8]) { bytes.text(b, d) }
+
+fn allocate(s: Server, a: Allocation) -> ! {
+	let b = bytes.bag()
+	bytes.wide(b, a.id)
+	bytes.words(b, a.compat)
+	bytes.wide(b, net_tickets.compat_hash(a.compat))
+	bytes.words(b, a.map_id)
+	bytes.wide(b, a.seed)
+	_bytes(b, a.data)
+	bytes.word(b, a.join_ms)
+	bytes.word(b, a.most_seconds)
+	bytes.word(b, a.each)
+	bytes.words(b, a.game)
+	map_info.put(b, a.map)
+	house.put_rules(b, a.rules)
+	bytes.word(b, len(a.allowed))
+	for c in a.allowed {
+		bytes.byte(b, c)
+		bytes.byte(b, c>>8)
+	}
+	bytes.word(b, len(a.players))
+	for p in a.players {
+		bytes.words(b, p.id)
+		bytes.byte(b, p.slot)
+		bytes.byte(b, p.team)
+		bytes.byte(b, p.kind)
+		bytes.words(b, p.name)
+		_bytes(b, p.loadout)
+	}
+	bytes.byte(b, a.restore!=none ? 1 : 0)
+	if let c = a.restore {
+		bytes.word(b, c.tick)
+		bytes.wide(b, c.sum)
+		bytes.wide(b, u64(c.elapsed))
+		bytes.wide(b, c.seed)
+		bytes.words(b, c.compat)
+		bytes.word(b, c.count)
+		bytes.add(b, c.commands, 0, len(c.commands))
+	}
+	_answer(s, operate(s, match_server.ServerOp.ALLOCATE, b))?
+}
+
+fn _letter(s: Server) -> bytes.Mail {
+	let m = bytes.mail()
+	bytes.add(m.b, s.letter, 0, len(s.letter))
+	return m
+}
+
+fn checkpoint(s: Server, id: u64) -> Checkpoint? {
+	ask(s, match_server.ServerOp.CHECKPOINT, unchecked(long(id)))
+	if len(s.letter)==0 { return none }
+	let m = _letter(s)
+	let c = Checkpoint {
+		seed: bytes.get_wide(m), compat: _text(m), tick: bytes.get_word(m), sum: bytes.get_wide(m), elapsed: long(bytes.get_wide(m)), count: bytes.get_word(m), commands: []
+	}
+	c.commands = bytes.slice(m.b.d, m.at, m.b.n-m.at)
+	return c
+}
+
+value struct HostedInfo {
+	id: u64
+	phase: int // 0 waits for players, 1 runs, 2 is over
+	joined, expected, tick, age: long
+}
+
+// By number; of two with the same one the newer.
+fn hosted(s: Server) -> [HostedInfo] {
+	ask(s, match_server.ServerOp.HOSTED, 0)
+	let m = _letter(s)
+	let out: [HostedInfo] = []
+	while m.good&&m.at<m.b.n {
+		let h = HostedInfo {
+			id: bytes.get_wide(m), phase: bytes.get_byte(m), joined: bytes.get_word(m), expected: bytes.get_word(m), tick: bytes.get_word(m), age: long(bytes.get_wide(m))
+		}
+		var i = 0
+		while i<len(out)&&out[i].id<h.id { i += 1 }
+		if i<len(out)&&out[i].id==h.id { out[i] = h } else { insert(out, i, h) }
+	}
+	return out
+}
+
+// Ends a match that waits or runs.
+fn release(s: Server, id: u64) -> bool = ask(s, match_server.ServerOp.RELEASE, unchecked(long(id)))!=0
+
+// Its owner said nothing in time: it goes on elsewhere, so the players get no result.
+fn expire(s: Server, id: u64) {
+	let count = len(s.reports)
+	ask(s, match_server.ServerOp.EXPIRE, unchecked(long(id)))
+	if len(s.reports)>count&&s.reports[len(s.reports)-1].id==id { pop(s.reports) }
+}

@@ -1,0 +1,267 @@
+// Threads that build programs for drivers that cannot do it in the background, and files with the binaries of programs, which come back in
+// a few milliseconds (NEMI_GL_BUILD_THREADS, NEMI_GL_PROGRAM_CACHE; Android sets them). A weak phone GPU compiles on the CPU, one program
+// at a time: on an Adreno 610 a model program takes about 2 s, and a first launch built 50 of them one after another. Each thread
+// has a context of its own and gives back the binary of the linked program. One thread was the fastest there: with three the driver
+// makes them wait for each other.
+use fs
+use gl
+use opengl/build_queue as queue
+use time
+
+const WAITING = 0
+const BUILT = 1
+const OURS = 2 // the device builds it, or it failed there
+
+const FORMAT_BYTES = 4 // in front of a binary, also in a file
+
+// Shaders often have the same text: one program serves all of them.
+struct _Program {
+	key: long
+	users: int
+	state: int
+	counted: bool
+	built: queue.Built
+}
+
+struct Threads {
+	folder: str // for the binaries; "" for nowhere
+	most: int
+	live: int
+	q: queue.Queue
+	tasks: [task]
+	came: long // of q.count
+	drawing: bool // something was wanted since the last new program
+	programs: [_Program] // of id-1
+	free: [int]
+	file: [u8]
+	built: int
+	stored: int
+	shared: int
+	told: int
+	ms: long
+}
+
+extern fn _getenv(name: str) -> str = "getenv"
+extern fn _inside(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+// `usual`: threads if NEMI_GL_BUILD_THREADS does not say it; `cores` of the processor, of which one stays free. `may`: the system can do this.
+fn threads(may: bool, usual, cores: int) -> Threads {
+	var folder = may ? _getenv("NEMI_GL_PROGRAM_CACHE") : ""
+	if folder=="0" { folder = "" }
+	if folder!="" {
+		if let _ = fs.make_dir(folder) {} // a folder that was named may not exist yet
+	}
+	let said = _getenv("NEMI_GL_BUILD_THREADS")
+	let most = !may ? 0 : said!=""&&is_int(said) ? int(said) : said!="" ? 0 : usual
+	return Threads {
+		folder, most: max(0, min(most, cores-1)), live: 0, q: queue.queue(), tasks: [], came: 0, drawing: false, programs: [], free: [], file: [],
+		built: 0, stored: 0, shared: 0, told: 0, ms: 0
+	}
+}
+
+// ---- the threads
+
+fn _compile(kind: int, text: str) -> int {
+	let id = gl.create_shader(kind)
+	gl.shader_source(id, text)
+	gl.compile_shader(id)
+	return id
+}
+
+fn _binary(program: int) -> [u8] {
+	let n = gl.program_value(program, gl.LINK_STATUS)==0 ? 0 : gl.program_value(program, gl.PROGRAM_BINARY_LENGTH)
+	if n<=0 { return [] }
+	let data: [u8] = array(FORMAT_BYTES+n, 0)
+	let got = [0]
+	let format = [0]
+	gl.get_program_binary(program, n, got, format, _inside(data, FORMAT_BYTES))
+	if got[0]<=0 { return [] }
+	for k in 0..FORMAT_BYTES { data[k] = format[0]>>(8*k)&255 }
+	while len(data)>FORMAT_BYTES+got[0] { pop(data) }
+	return data
+}
+
+fn _link(folder: str, t: queue.Text, id: long) -> queue.Built {
+	let start = time.monotonic()
+	let vertex = _compile(gl.VERTEX_SHADER, t.vertex)
+	let fragment = _compile(gl.FRAGMENT_SHADER, t.fragment)
+	let program = gl.create_program()
+	gl.attach_shader(program, vertex)
+	gl.attach_shader(program, fragment)
+	gl.program_parameteri(program, gl.PROGRAM_BINARY_RETRIEVABLE_HINT, gl.TRUE)
+	gl.link_program(program)
+	let data = _binary(program)
+	let stored = _write(folder, t.key, data) // kept here: this run may never draw with the program
+	gl.delete_shader(vertex)
+	gl.delete_shader(fragment)
+	gl.delete_program(program)
+	gl.finish()
+	return queue.Built { id, stored, ms: (time.monotonic()-start)/1_000_000, data }
+}
+
+fn _run(q: queue.Queue, folder: str, ready: chan[bool]) {
+	let ok = gl.begin_thread()
+	send(ready, ok)
+	while ok {
+		if let job = queue.next(q) {
+			if let t = receive(job.text) { queue.give(q, _link(folder, t, job.id)) }
+		} else { break }
+	}
+	if ok { gl.end_thread() }
+}
+
+// False: the device builds everything itself.
+fn start(t: Threads) -> bool {
+	if t.most==0||gl.integer(gl.NUM_PROGRAM_BINARY_FORMATS)<=0 { return false }
+	let ready: chan[bool] = channel(t.most)
+	for _ in 0..t.most { push(t.tasks, spawn _run(t.q, t.folder, ready)) }
+	for _ in 0..t.most {
+		if receive(ready)??false { t.live += 1 }
+	}
+	return t.live>0
+}
+
+fn stop(t: Threads) {
+	queue.stop(t.q)
+	for x in t.tasks { wait(x) }
+}
+
+// ---- programs
+
+fn _new(key: long) -> _Program {
+	return _Program { key, users: 1, state: WAITING, counted: false, built: queue.Built { id: 0, stored: false, ms: 0, data: [] } }
+}
+
+// Gives the number of the program.
+fn build(t: Threads, vertex, fragment: str, key: long) -> long {
+	t.drawing = false // still loading: the frames of a loading screen do not count
+	for i in 0..len(t.programs) {
+		let p = t.programs[i]
+		if p.users>0&&p.key==key&&p.state!=OURS {
+			p.users += 1
+			t.shared += 1
+			return i+1
+		}
+	}
+	var i = len(t.programs)
+	if len(t.free)>0 {
+		i = pop(t.free)
+		t.programs[i] = _new(key)
+	} else { push(t.programs, _new(key)) }
+	queue.add(t.q, i+1, queue.Text { vertex, fragment, key })
+	return i+1
+}
+
+fn _come(t: Threads) {
+	if let b = receive(t.q.built) {
+		t.came += 1
+		let p = t.programs[int(b.id-1)]
+		p.built = b
+		p.state = BUILT
+	}
+}
+
+fn _look(t: Threads) {
+	while atomic_get(t.q.count)>t.came { _come(t) }
+}
+
+// The device draws with it from now on, but does not wait for it.
+fn want(t: Threads, id: long) {
+	t.drawing = true
+	if t.programs[int(id-1)].state==WAITING { queue.want(t.q, id) }
+}
+
+fn done(t: Threads, id: long) -> bool {
+	_look(t)
+	return t.programs[int(id-1)].state!=WAITING
+}
+
+// Waits for it. True: there is a binary, for as long as the caller has not called leave(). False: the caller builds it.
+fn take(t: Threads, id: long) -> bool {
+	let p = t.programs[int(id-1)]
+	_look(t)
+	if p.state==WAITING&&queue.claim(t.q, id) { p.state = OURS }
+	while p.state==WAITING { _come(t) }
+	if p.state==BUILT&&!p.counted {
+		p.counted = true
+		t.built += 1
+		t.ms += p.built.ms
+		if p.built.stored { t.stored += 1 }
+	}
+	if p.state==BUILT&&len(p.built.data)>0 { return true }
+	leave(t, id)
+	return false
+}
+
+fn binary(t: Threads, id: long) -> [u8] { return t.programs[int(id-1)].built.data }
+
+fn leave(t: Threads, id: long) {
+	let p = t.programs[int(id-1)]
+	p.users -= 1
+	if p.users>0 { return }
+	let data = p.built.data
+	p.built.data = []
+	delete data
+	push(t.free, int(id-1))
+}
+
+// Once a frame; the text for the log, or "".
+fn frame(t: Threads) -> str {
+	if t.live==0 { return "" }
+	if t.drawing { atomic_add(t.q.frame, 1) }
+	if t.built==t.told { return "" }
+	t.told = t.built
+	return $"[gfx] {t.built} programs built on threads ({t.ms} ms there), {t.stored} stored, {t.shared} shaders shared a program"
+}
+
+// ---- binaries as OpenGL takes them
+
+fn format(data: [u8]) -> int { return int(data[0])|int(data[1])<<8|int(data[2])<<16|int(data[3])<<24 }
+
+fn start_of(data: [u8]) -> ptr { return _inside(data, FORMAT_BYTES) }
+
+fn size(data: [u8]) -> int { return len(data)-FORMAT_BYTES }
+
+// ---- files
+
+fn _path(folder: str, key: long) -> str {
+	var name = ""
+	for k in 0..16 {
+		let digit = int(key>>(60-4*k)&15)
+		name += slice("0123456789abcdef", digit, digit+1)
+	}
+	return $"{folder}/{name}.glp"
+}
+
+fn _write(folder: str, key: long, data: [u8]) -> bool {
+	if folder==""||len(data)<=FORMAT_BYTES { return false }
+	let to = _path(folder, key)
+	if let _ = fs.write(to+".tmp", str(data)) {
+		if let _ = fs.rename(to+".tmp", to) { return true }
+	}
+	if let _ = fs.remove(to+".tmp") {}
+	return false
+}
+
+fn kept(t: Threads, key: long) -> bool { return t.folder!=""&&fs.exists(_path(t.folder, key)) }
+
+// The binary of a file, until the next one; empty without it.
+fn read(t: Threads, key: long) -> [u8] {
+	while len(t.file)>0 { pop(t.file) }
+	if t.folder=="" { return t.file }
+	if let text = fs.read(_path(t.folder, key), 0, 0x7FFF0000) {
+		for b in text { push(t.file, b) }
+	}
+	if len(t.file)<=FORMAT_BYTES {
+		while len(t.file)>0 { pop(t.file) }
+	}
+	return t.file
+}
+
+fn keep(t: Threads, program: int, key: long) -> bool { return _write(t.folder, key, _binary(program)) }
+
+// A new driver does not take the old binaries.
+fn forget(t: Threads, key: long) {
+	if t.folder=="" { return }
+	if let _ = fs.remove(_path(t.folder, key)) {}
+}

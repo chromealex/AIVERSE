@@ -12,7 +12,7 @@ bots, ways of moving, waiting for the disk or not): checksums of the ticks and t
 are compared, because the checksum has handles in it. In three of them the C++ stopped as somebody drove a typed car; Fledge went on. A race, which the C++ could not begin,
 gives the same folder with a break and without. 680 worlds of a ledger alone and 4,080 damaged copies of them: the same bytes and answers. `actor_match_test` and `actor_keeper_test` pass.
 
-NOT RUN: damaged parts of a match with right checksums, float mode, a full build, speed of a tick with the disk, Windows and Emscripten (`fledge check --target-os` too), macOS, iOS, Android,
+NOT RUN: damaged parts of a match with right checksums, float mode, a full build, speed of a tick with the disk, Windows, Emscripten (only `fledge check --target-os windows`, `ios`, `wasm` passed), macOS, iOS, Android,
 `check_feature.py`.
 
 Next: `fledge-actors-to-codex.md`.
