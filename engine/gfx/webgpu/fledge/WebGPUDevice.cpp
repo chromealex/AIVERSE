@@ -269,7 +269,7 @@ public:
         const BufferType t = kind(h);
         return t == BufferType::Index || t == BufferType::Storage;
     }
-    bool bindComputeGeometryRead(int slot, BufferHandle h) override { return op(WebGpuOp_COMPUTE_BUFFER, slot, h.id) != 0; }
+    bool bindComputeGeometryRead(int slot, BufferHandle h, bool) override { return op(WebGpuOp_COMPUTE_BUFFER, slot, h.id) != 0; }
     void setComputeTexture(int slot, TextureHandle h) override { op(WebGpuOp_COMPUTE_TEXTURE, slot, h.id); }
     bool bindComputeStorageTexture(int slot, TextureHandle h) override { return op(WebGpuOp_COMPUTE_IMAGE, slot, h.id) != 0; }
     void setComputeUniforms(const void* data, size_t size) override { op(WebGpuOp_COMPUTE_UNIFORMS, int64_t(size), 0, given(data)); }

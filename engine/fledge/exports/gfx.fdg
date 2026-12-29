@@ -1,13 +1,14 @@
 // C functions of the parts that belong to the graphics interfaces Vulkan, GLES, Metal and WebGPU.
 use compute_policy
+use gles_compute
 use glsl_text
 use gpu
 use gpu_budget
 use gpu_check
 use gpu_sort
 use gpu_times
-use page_archive
 use page_mips
+use page_store
 use texture_residency
 use virtual_pages
 use virtual_prefetch
@@ -19,6 +20,11 @@ use virtual_prefetch
 
 @export(nemi_fdg_glsl_scaled_bytes) fn glsl_scaled_bytes(body: str, places: long) -> str {
 	return glsl_text.scaled_bytes(body, places)
+}
+
+// Compute shaders for GLES 3.1 (engine/gfx/GlesComputeSource.h).
+@export(nemi_fdg_gles_compute) fn gles_compute_text(source: str, mixed: bool, buffers, textures: int, image: bool) -> str {
+	return gles_compute.make(source, mixed, buffers, textures, image)
 }
 
 @export(nemi_fdg_glsl_hash) fn glsl_hash(text: [u8]) -> u64 {
@@ -151,12 +157,15 @@ use virtual_prefetch
 
 // ---- pictures as pages (engine/gfx/VirtualTexturePageArchiveWriter.h)
 
-@export(nemi_fdg_page_cut) fn page_cut(image: [u8], w, h: int, out: [u8], side, gutter, x, y, mode_u, mode_v: int) {
-	page_archive.cut(image, w, h, out, side, gutter, x, y, mode_u, mode_v)
+// `a` holds the numbers of page_store.fdg; the answers are what went wrong. `image` gives the bytes of a layer.
+@export(nemi_fdg_page_store_pack) fn page_store_pack(root: str, a, sizes, limits: [long], image: fn(int) -> ptr) -> str {
+	return page_store.pack(root, a, sizes, limits, image)
 }
 
-@export(nemi_fdg_page_halve) fn page_halve(image: [u8], w, h: int, out: [u8], mode_u, mode_v: int) {
-	page_archive.halve(image, w, h, out, mode_u, mode_v)
+@export(nemi_fdg_page_store_load) fn page_store_load(dir: str, a, limits: [long]) -> str { return page_store.load(dir, a, limits) }
+
+@export(nemi_fdg_page_store_check) fn page_store_check(manifest, dir: str, a, limits: [long]) -> str {
+	return page_store.check(manifest, dir, a, limits)
 }
 
 // ---- where algorithms of the compute catalogue run (engine/compute/ComputePolicy.h, ComputeProfile.h, ComputeRuntime.h)

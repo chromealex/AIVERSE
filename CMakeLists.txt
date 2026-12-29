@@ -9380,7 +9380,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(hybrid_ao_scene_policy PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
     add_executable(nemi_gles_compute_source_test tests/render/gles_compute_source.cpp)
-    target_include_directories(nemi_gles_compute_source_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_gles_compute_source_test PRIVATE nemi_fledge)
     target_compile_features(nemi_gles_compute_source_test PRIVATE cxx_std_20)
     add_test(NAME gles_compute_source COMMAND nemi_gles_compute_source_test)
     set_tests_properties(gles_compute_source PROPERTIES LABELS "GLES;Lighting;LumaWeave;HybridTracing")

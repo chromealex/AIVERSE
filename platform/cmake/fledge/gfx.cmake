@@ -1,6 +1,6 @@
 # CTests of the Fledge parts of this area: nemi_fledge_test(name [sources...]).
 nemi_fledge_test(glsl_text)
-nemi_fledge_test(virtual_pages)
+nemi_fledge_test(virtual_pages engine/data/Json.cpp engine/core/Fixed.cpp)
 nemi_fledge_test(gpu_shares)
 if(NOT EMSCRIPTEN)
     add_executable(nemi_fledge_gfx_cpu_tests tests/fledge/gfx_cpu.cpp)

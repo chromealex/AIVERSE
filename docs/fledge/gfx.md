@@ -7,9 +7,10 @@ Code: `engine/gfx` and the C++ of `engine/compute`; the shaders are with [render
 | Shaders of the engine as text for Vulkan and WebGPU: bindings, `main()` with the depth of Vulkan, inputs of four bytes, the hash | `engine/fledge/glsl_text.fdg` | C++ of `engine/gfx/vulkan/VkGlslText.cpp` |
 | Vulkan device: instance, device, window, memory, buffers, textures, pipelines, draws, compute, ray tracing, reads, times | `engine/gfx/fledge/vulkan/*.fdg` over `vk` of Fledge | C++ of `engine/gfx/vulkan/` (12 files) |
 | GLSL to SPIR-V with glslang: programs, compute shaders, files of compiled ones, recordings | `engine/gfx/fledge/vulkan/shaders.fdg` over the C interface of glslang | C++ of `engine/gfx/vulkan/VkShaderCompiler.cpp` |
-| Virtual textures: slots of the atlas and the page table, mip levels of a page, which pages to load, reading what the GPU asks for, the file of pages; levels of a streamed texture | `engine/fledge/{virtual_pages,page_mips,virtual_prefetch,page_archive,texture_residency}.fdg` | C++ in 8 headers `engine/gfx/VirtualTexture*.h`, `TextureMipResidency.h` |
+| Virtual textures: slots of the atlas and the page table, mip levels of a page, which pages to load, reading what the GPU asks for, archives of pages on disk and their manifests; levels of a streamed texture | `engine/fledge/{virtual_pages,page_mips,virtual_prefetch,page_archive,page_store,texture_residency}.fdg` | C++ in 9 headers `engine/gfx/VirtualTexture*.h`, `TextureMipResidency.h` |
 | Direct3D 11 and 9: device, window, target, resources, draws, reads | `engine/gfx/d3d/fledge/direct3d/*.fdg` over `com` of Fledge | C++ of `engine/gfx/d3d/` |
 | OpenGL: GLES 3, WebGL 2 and desktop OpenGL 3.3: resources, programs and their builds, draws, compute, reads, times | `engine/gfx/gl/fledge/opengl/*.fdg` over `gl` of Fledge | C++ of `engine/gfx/gl/{GfxGL.cpp,GlesComputeRuntime.h}` |
+| WebGPU for the web build: device, pack of WGSL shaders, resources, pipelines, draws, compute, reads, times | `engine/gfx/webgpu/fledge/web/*.fdg` over `webgpu` of Fledge, `engine/fledge/wgsl_pack.fdg` | C++ of `engine/gfx/webgpu/{GfxWebGPU.cpp,WgslPack.h}` |
 | Backend without a GPU: triangles, texture filters, blending, depth | `engine/gfx/cpu/fledge/*.fdg` | C++ of `engine/gfx/cpu/` |
 | Where algorithms run, on the CPU or the GPU: budgets, switches, averages of the profiler | `engine/fledge/compute_policy.fdg` | C++ in `engine/compute/{ComputePolicy,ComputeProfile,ComputeRuntime}.h` |
 | What the users of one device share: memory that is waited for, work in the background and for a picture, GPU times for each client | `engine/fledge/{gpu_budget,gpu_times}.fdg` | C++ of `engine/gfx/{GpuAllocationBudget,GpuBackgroundWorkBudget,GpuPresentationWorkBudget,GpuTimingRouter}.h` |
@@ -19,7 +20,8 @@ Code: `engine/gfx` and the C++ of `engine/compute`; the shaders are with [render
 opens the device and gives back a function; every operation goes through it with a number of `GfxOp`. `VulkanDevice.cpp` is the
 `gfx::Device` for callers in C++ and goes when they do. Direct3D (`nemi_d3d_fdg`, `Direct3DDevice.cpp`) and the CPU backend
 (`nemi_cpu_fdg`, `CpuDevice.cpp`) are made the same way, and so is OpenGL (`nemi_gl_fdg`, `OpenGLDevice.cpp`, CMake target `nemi_gfx_gl`),
-which also exists for 32 bits and WebAssembly. The names of the Windows SDK for Direct3D come from `bind.sh` in its directory. It writes pipelines, textures, uniforms, buffers and draws into a list and sends
+which also exists for 32 bits and WebAssembly, and WebGPU (`nemi_webgpu_fdg`,
+`WebGPUDevice.cpp`, target `nemi_gfx_webgpu`), which exists only for WebAssembly. The names of the Windows SDK for Direct3D come from `bind.sh` in its directory. It writes pipelines, textures, uniforms, buffers and draws into a list and sends
 that with one call, before any other operation or when the list is full: a call into Fledge costs more than most of them.
 `shaders.fdg` is a function for the whole program, as programs are compiled by threads: what these share is memory of C behind a mutex.
 
@@ -156,6 +158,8 @@ A call through the door costs 4 ns more than a virtual call in C++. A backend ne
 
 - OpenGL: the 29 checks of GLES in the build give the same answers and pictures as with the C++. WebGL maps no buffers, so
   `OpenGLDevice.cpp` has empty `glMapBufferRange` and `glUnmapBuffer` for Emscripten, which has its own only with `-sFULL_ES3`.
+- Archives of virtual textures: the names, manifests, pages and texts of errors are those of the C++, also for spoiled manifests; only the text for
+  JSON that cannot be read and for errors of the disk says it in the words of Fledge.
 - What the users of a device share gives the same as the C++ on 1500 random runs (`tests/fledge/gpu_shares.cpp` has its hashes). Counts of 2^63
   bytes and more are held at 2^63-1.
 - The policy of `engine/compute` chooses the same on 60 random runs of 1500 frames as the C++ did, 3840 switches among them.

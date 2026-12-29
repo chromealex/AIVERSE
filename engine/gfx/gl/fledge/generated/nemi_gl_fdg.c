@@ -9825,6 +9825,14 @@ TN void tn_f2u128_w(tn_u128 *r, double x) { *r = tn_f2u128(x); }
 
 // ---- JavaScript interop for `--target wasm32-browser` (spec/interop.md): what the generated glue calls ----
 #ifdef TN_JS
+// an imported function: of the module "js" that the glue gives, in a library of the program that emcc links
+#ifdef TN_JS_LIB
+#define TN_JS_FROM(name)
+#define TN_JS_AS(name) __asm__(name)
+#else
+#define TN_JS_FROM(name) __attribute__((import_module("js"), import_name(name)))
+#define TN_JS_AS(name)
+#endif
 static char *tn_js_buf;
 static int32_t tn_js_cap;
 // room for n bytes that the glue writes a text or the items of an array into
@@ -9844,9 +9852,18 @@ __attribute__((export_name("fledge_js_arr"))) tn_arr *fledge_js_arr(int32_t n, i
     return a;
 }
 __attribute__((export_name("fledge_js_flush"))) void fledge_js_flush(void) { tn_flush(); }
+#ifdef TN_JS_LIB
+// around a call of a Fledge function value from JavaScript, outside of any exported function: there a runtime error
+// ends the program, as in one of its threads. What the function makes lives as long as what an exported one gives.
+static tn_lib_frame tn_js_frames[16];
+static int tn_js_depth;
+__attribute__((used)) void fledge_js_enter(void) { if (tn_js_depth++ < 16) tn_lib_enter(&tn_js_frames[tn_js_depth - 1], 0); }
+__attribute__((used)) void fledge_js_leave(void) { if (--tn_js_depth < 16) tn_lib_leave(&tn_js_frames[tn_js_depth]); }
+#else
 // main of a reactor module: the instance stays, so JavaScript can call back into it afterwards
 int __main_void(void);
 __attribute__((export_name("fledge_js_start"))) int fledge_js_start(void) { return __main_void(); }
+#endif
 #endif
 
 #ifdef TN_LIB
@@ -10799,6 +10816,12 @@ static inline const char *fdg_c_text(const char *p) { return p ? p : ""; }
 static inline void *fdg_c_alloc(int64_t n) { return calloc(n > 0 ? (size_t)n : 1, 1); }
 static inline void *fdg_c_offset(char *p, int64_t n) { return p + n; }
 static inline void *fdg_c_ptr_at(void **p, int64_t i) { return p[i]; }
+static inline uint32_t fdg_c_u32_at(const char *p, int64_t i) { uint32_t v; memcpy(&v, p + 4 * i, 4); return v; }
+static inline int64_t fdg_c_u64_at(const char *p, int64_t i) { int64_t v; memcpy(&v, p + 8 * i, 8); return v; }
+static inline float fdg_c_f32_at(const char *p, int64_t i) { float v; memcpy(&v, p + 4 * i, 4); return v; }
+static inline void fdg_c_set_u32_at(char *p, int64_t i, int64_t v) { uint32_t u = (uint32_t)v; memcpy(p + 4 * i, &u, 4); }
+static inline void fdg_c_set_f32_at(char *p, int64_t i, float v) { memcpy(p + 4 * i, &v, 4); }
+static inline void fdg_c_set_u64_at(char *p, int64_t i, int64_t v) { memcpy(p + 8 * i, &v, 8); }
 static inline void fdg_c_copy(void *to, const void *from, int64_t n) { if (n > 0) memcpy(to, from, (size_t)n); }
 static inline int32_t fdg_c_errno(void) { return errno; }
 
@@ -12572,6 +12595,13 @@ static const tn_enum tags[] = { {0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9}
 extern void x_free(void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "free");
 #define x_fdg_c_offset fdg_c_offset
 #define x_fdg_c_ptr_at fdg_c_ptr_at
+#define x_fdg_c_u32_at fdg_c_u32_at
+#define x_fdg_c_u64_at fdg_c_u64_at
+#define x_fdg_c_f32_at fdg_c_f32_at
+#define x_fdg_c_set_u32_at fdg_c_set_u32_at
+#define x_fdg_c_set_f32_at fdg_c_set_f32_at
+#define x_fdg_c_set_u64_at fdg_c_set_u64_at
+#define x_fdg_c_copy fdg_c_copy
 #define x_fdg_c_errno fdg_c_errno
 #define x_fdg_gl_load fdg_gl_load
 #define x_fdg_gl_loaded fdg_gl_loaded
@@ -12950,7 +12980,6 @@ extern void x_free(void *) __asm__(TN_S1(__USER_LABEL_PREFIX__) "free");
 #define x_fdg_glVertexBindingDivisor fdg_glVertexBindingDivisor
 #define x_fdg_glViewport fdg_glViewport
 #define x_fdg_glWaitSync fdg_glWaitSync
-#define x_fdg_c_copy fdg_c_copy
 #define x_fdg_gl_source_of_shader fdg_gl_source_of_shader
 #define x_fdg_gl_shader_log fdg_gl_shader_log
 #define x_fdg_gl_program_log fdg_gl_program_log
@@ -13012,6 +13041,13 @@ static void * f_alloc_c(int64_t v0);
 static void f_free(void * v0);
 static void * f_offset_c(void * v0, int64_t v1);
 static void * f_ptr_at_c(void * v0, int64_t v1);
+static inline int64_t f_u32_at_c(void * v0, int64_t v1);
+static inline int64_t f_u64_at_c(void * v0, int64_t v1);
+static inline float f_f32_at_c(void * v0, int64_t v1);
+static void f_set_u32_at(void * v0, int64_t v1, int64_t v2);
+static void f_set_f32_at(void * v0, int64_t v1, float v2);
+static void f_set_u64_at_c(void * v0, int64_t v1, int64_t v2);
+static void f_copy_mem_c(void * v0, void * v1, int64_t v2);
 static inline int32_t f_errno(void);
 static tn_arr * f_bytes(void * v0, int32_t v1);
 static void f_write(void * v0, tn_arr * v1);
@@ -13022,12 +13058,12 @@ static inline uint8_t f_offscreen(void);
 static void * f_null_gl(void);
 static inline uint8_t f_is_null_gl(void * v0);
 static void * f_offset_gl(void * v0, int64_t v1);
-static inline int64_t f_u64_at(void * v0, int64_t v1);
-static inline int32_t f_u32_at(void * v0, int64_t v1);
-static inline float f_f32_at(void * v0, int64_t v1);
+static inline int64_t f_u64_at_gl(void * v0, int64_t v1);
+static inline int32_t f_u32_at_gl(void * v0, int64_t v1);
+static inline float f_f32_at_gl(void * v0, int64_t v1);
 static void * f_ptr_at_gl(void * v0, int64_t v1);
-static void f_set_u64_at(void * v0, int64_t v1, int64_t v2);
-static void f_copy_mem(void * v0, void * v1, int64_t v2);
+static void f_set_u64_at_gl(void * v0, int64_t v1, int64_t v2);
+static void f_copy_mem_gl(void * v0, void * v1, int64_t v2);
 static inline uint8_t f_same_mem(void * v0, void * v1, int64_t v2);
 static void * f_alloc_gl(int64_t v0);
 static void f_free_mem(void * v0);
@@ -13711,13 +13747,13 @@ static void f_create_renderbuffer_lambda(void * v0, int32_t v1, tn_arr * v2);
 static void f_create_vertex_array_lambda(void * v0, int32_t v1, tn_arr * v2);
 static void f_create_sampler_lambda(void * v0, int32_t v1, tn_arr * v2);
 static void f_create_query_lambda(void * v0, int32_t v1, tn_arr * v2);
-static inline int32_t f__one_direct_758(void * v0);
-static inline int32_t f__one_direct_759(void * v0);
-static inline int32_t f__one_direct_760(void * v0);
-static inline int32_t f__one_direct_761(void * v0);
-static inline int32_t f__one_direct_762(void * v0);
-static inline int32_t f__one_direct_763(void * v0);
-static inline int32_t f__one_direct_764(void * v0);
+static inline int32_t f__one_direct_765(void * v0);
+static inline int32_t f__one_direct_766(void * v0);
+static inline int32_t f__one_direct_767(void * v0);
+static inline int32_t f__one_direct_768(void * v0);
+static inline int32_t f__one_direct_769(void * v0);
+static inline int32_t f__one_direct_770(void * v0);
+static inline int32_t f__one_direct_771(void * v0);
 static void * f_open_nemi_gl_fdg(void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, void * v6, void * v7, void * v8, void * v9, void * v10, void * v11, void * v12, void * v13, tn_str * v14, tn_str * v15, tn_str * v16) {
 S_2_Host * v17;
 S_2_Host * t1 = tn_alloc(sizeof(S_2_Host));
@@ -14443,31 +14479,31 @@ return t148;
 }
 static void f_show(S_2_Device * v0, int32_t v1, int64_t v2) {
 void * t149 = v0->f1;
-f_set_u64_at(t149, ((int64_t)v1), v2);
+f_set_u64_at_gl(t149, ((int64_t)v1), v2);
 }
 static void f_fail_device(S_2_Device * v0) {
 v0->f10 = 0;
 f_show(v0, 0, INT64_C(0));
 }
 static inline int64_t f_at(void * v0, int32_t v1) {
-int64_t t150 = f_u64_at(v0, ((int64_t)v1));
+int64_t t150 = f_u64_at_gl(v0, ((int64_t)v1));
 return t150;
 }
 static inline int32_t f_int_at(void * v0, int32_t v1) {
-int64_t t151 = f_u64_at(v0, ((int64_t)v1));
+int64_t t151 = f_u64_at_gl(v0, ((int64_t)v1));
 if (__builtin_expect((int32_t)t151 != t151, 0)) tn_panic(17, 50332031, t151, 4);
 return ((int32_t)t151);
 }
 static inline uint8_t f_flag_at(void * v0, int32_t v1) {
-int64_t t152 = f_u64_at(v0, ((int64_t)v1));
+int64_t t152 = f_u64_at_gl(v0, ((int64_t)v1));
 return (t152 != INT64_C(0));
 }
 static inline float f_float_at(void * v0, int32_t v1) {
-float t153 = f_f32_at(v0, (INT64_C(2) * ((int64_t)((int64_t)v1))));
+float t153 = f_f32_at_gl(v0, (INT64_C(2) * ((int64_t)((int64_t)v1))));
 return t153;
 }
 static void f_put(void * v0, int32_t v1, int64_t v2) {
-f_set_u64_at(v0, ((int64_t)v1), v2);
+f_set_u64_at_gl(v0, ((int64_t)v1), v2);
 }
 static inline int32_t f_query(S_2_Device * v0, int32_t v1) {
 tn_arr * t154 = v0->f7;
@@ -15159,10 +15195,17 @@ static void * f_alloc_c(int64_t v0) { return x_fdg_c_alloc(v0); }
 static void f_free(void * v0) { x_free(v0); }
 static void * f_offset_c(void * v0, int64_t v1) { return x_fdg_c_offset(v0, v1); }
 static void * f_ptr_at_c(void * v0, int64_t v1) { return x_fdg_c_ptr_at(v0, v1); }
+static inline int64_t f_u32_at_c(void * v0, int64_t v1) { return x_fdg_c_u32_at(v0, v1); }
+static inline int64_t f_u64_at_c(void * v0, int64_t v1) { return x_fdg_c_u64_at(v0, v1); }
+static inline float f_f32_at_c(void * v0, int64_t v1) { return x_fdg_c_f32_at(v0, v1); }
+static void f_set_u32_at(void * v0, int64_t v1, int64_t v2) { x_fdg_c_set_u32_at(v0, v1, v2); }
+static void f_set_f32_at(void * v0, int64_t v1, float v2) { x_fdg_c_set_f32_at(v0, v1, v2); }
+static void f_set_u64_at_c(void * v0, int64_t v1, int64_t v2) { x_fdg_c_set_u64_at(v0, v1, v2); }
+static void f_copy_mem_c(void * v0, void * v1, int64_t v2) { x_fdg_c_copy(v0, v1, v2); }
 static inline int32_t f_errno(void) { return x_fdg_c_errno(); }
 static tn_arr * f_bytes(void * v0, int32_t v1) {
 tn_arr * v2;
-tn_arr * t295 = tn_arr_fill(v1, &(uint8_t){ 0 }, 1, 67108885);
+tn_arr * t295 = tn_arr_fill(v1, &(uint8_t){ 0 }, 1, 67108894);
 v2 = t295;
 f_copy_in(v2, v0, ((int64_t)((int64_t)v1)));
 return v2;
@@ -15178,12 +15221,12 @@ static inline uint8_t f_offscreen(void) { return x_fdg_gl_offscreen() != 0; }
 static void * f_null_gl(void) { return x_fdg_gl_null(); }
 static inline uint8_t f_is_null_gl(void * v0) { return x_fdg_gl_is_null(v0) != 0; }
 static void * f_offset_gl(void * v0, int64_t v1) { return x_fdg_gl_offset(v0, v1); }
-static inline int64_t f_u64_at(void * v0, int64_t v1) { return x_fdg_gl_u64_at(v0, v1); }
-static inline int32_t f_u32_at(void * v0, int64_t v1) { return x_fdg_gl_u32_at(v0, v1); }
-static inline float f_f32_at(void * v0, int64_t v1) { return x_fdg_gl_f32_at(v0, v1); }
+static inline int64_t f_u64_at_gl(void * v0, int64_t v1) { return x_fdg_gl_u64_at(v0, v1); }
+static inline int32_t f_u32_at_gl(void * v0, int64_t v1) { return x_fdg_gl_u32_at(v0, v1); }
+static inline float f_f32_at_gl(void * v0, int64_t v1) { return x_fdg_gl_f32_at(v0, v1); }
 static void * f_ptr_at_gl(void * v0, int64_t v1) { return x_fdg_gl_ptr_at(v0, v1); }
-static void f_set_u64_at(void * v0, int64_t v1, int64_t v2) { x_fdg_gl_set_u64_at(v0, v1, v2); }
-static void f_copy_mem(void * v0, void * v1, int64_t v2) { x_fdg_gl_copy(v0, v1, v2); }
+static void f_set_u64_at_gl(void * v0, int64_t v1, int64_t v2) { x_fdg_gl_set_u64_at(v0, v1, v2); }
+static void f_copy_mem_gl(void * v0, void * v1, int64_t v2) { x_fdg_gl_copy(v0, v1, v2); }
 static inline uint8_t f_same_mem(void * v0, void * v1, int64_t v2) { return x_fdg_gl_same(v0, v1, v2) != 0; }
 static void * f_alloc_gl(int64_t v0) { return x_fdg_gl_alloc(v0); }
 static void f_free_mem(void * v0) { x_fdg_gl_free(v0); }
@@ -15291,49 +15334,49 @@ static inline int32_t f_create_buffer(void) {
 int32_t v0;
 tn_arr * v1;
 static void *const k332 = (void *)f_create_buffer_lambda;
-int32_t t333 = f__one_direct_758(((void *)&k332));
+int32_t t333 = f__one_direct_765(((void *)&k332));
 return t333;
 }
 static inline int32_t f_create_texture(void) {
 int32_t v0;
 tn_arr * v1;
 static void *const k334 = (void *)f_create_texture_lambda;
-int32_t t335 = f__one_direct_759(((void *)&k334));
+int32_t t335 = f__one_direct_766(((void *)&k334));
 return t335;
 }
 static inline int32_t f_create_framebuffer(void) {
 int32_t v0;
 tn_arr * v1;
 static void *const k336 = (void *)f_create_framebuffer_lambda;
-int32_t t337 = f__one_direct_760(((void *)&k336));
+int32_t t337 = f__one_direct_767(((void *)&k336));
 return t337;
 }
 static inline int32_t f_create_renderbuffer(void) {
 int32_t v0;
 tn_arr * v1;
 static void *const k338 = (void *)f_create_renderbuffer_lambda;
-int32_t t339 = f__one_direct_761(((void *)&k338));
+int32_t t339 = f__one_direct_768(((void *)&k338));
 return t339;
 }
 static inline int32_t f_create_vertex_array(void) {
 int32_t v0;
 tn_arr * v1;
 static void *const k340 = (void *)f_create_vertex_array_lambda;
-int32_t t341 = f__one_direct_762(((void *)&k340));
+int32_t t341 = f__one_direct_769(((void *)&k340));
 return t341;
 }
 static inline int32_t f_create_sampler_gl(void) {
 int32_t v0;
 tn_arr * v1;
 static void *const k342 = (void *)f_create_sampler_lambda;
-int32_t t343 = f__one_direct_763(((void *)&k342));
+int32_t t343 = f__one_direct_770(((void *)&k342));
 return t343;
 }
 static inline int32_t f_create_query(void) {
 int32_t v0;
 tn_arr * v1;
 static void *const k344 = (void *)f_create_query_lambda;
-int32_t t345 = f__one_direct_764(((void *)&k344));
+int32_t t345 = f__one_direct_771(((void *)&k344));
 return t345;
 }
 static inline int32_t f__one(void * v0) {
@@ -15890,7 +15933,7 @@ return t380;
 static inline uint8_t f__whole(void * v0, int64_t v1) {
 int32_t v2;
 int32_t v3;
-int32_t t381 = f_u32_at(v0, INT64_C(9));
+int32_t t381 = f_u32_at_gl(v0, INT64_C(9));
 v2 = t381;
 uint8_t t382 = (v2 < 1);
 if (!t382) {
@@ -15898,7 +15941,7 @@ t382 = (v2 > 8);
 }
 uint8_t t383 = t382;
 if (!t383) {
-int32_t t384 = f_u32_at(v0, INT64_C(0));
+int32_t t384 = f_u32_at_gl(v0, INT64_C(0));
 t383 = (t384 != 0);
 }
 uint8_t t385 = t383;
@@ -15911,8 +15954,8 @@ return 0;
 int32_t t386 = v2;
 {
 for (v3 = 0; v3 < t386; v3++) { 
-int32_t t388 = f_u32_at(v0, ((int64_t)v3));
-int32_t t389 = f_u32_at(v0, (((int64_t)v3) + INT64_C(1)));
+int32_t t388 = f_u32_at_gl(v0, ((int64_t)v3));
+int32_t t389 = f_u32_at_gl(v0, (((int64_t)v3) + INT64_C(1)));
 if ((t388 >= t389)) {
 return 0;
 }
@@ -15920,15 +15963,15 @@ return 0;
 
 }
 
-int32_t t390 = f_u32_at(v0, ((int64_t)v2));
+int32_t t390 = f_u32_at_gl(v0, ((int64_t)v2));
 int64_t t391 = ((int64_t)t390);
 if (__builtin_expect(t391 == 0, 0)) tn_panic(2, 100663333, 0, 0);
 return ((v1 % t391) == INT64_C(0));
 }
 static inline int64_t f_plane_at(void * v0, int64_t v1, int64_t v2, int64_t v3, int64_t v4) {
 int64_t v5;
-int32_t t392 = f_u32_at(v0, INT64_C(9));
-int32_t t393 = f_u32_at(v0, ((int64_t)t392));
+int32_t t392 = f_u32_at_gl(v0, INT64_C(9));
+int32_t t393 = f_u32_at_gl(v0, ((int64_t)t392));
 v5 = ((int64_t)t393);
 if (__builtin_expect(v5 == 0, 0)) tn_panic(2, 100663338, 0, 0);
 if (__builtin_expect(v5 == -1 && v1 == INT64_MIN, 0)) tn_panic(3, 100663338, 0, 0);
@@ -15944,9 +15987,9 @@ int32_t v7;
 int64_t v8;
 int64_t v9;
 int64_t v10;
-int32_t t394 = f_u32_at(v0, INT64_C(9));
+int32_t t394 = f_u32_at_gl(v0, INT64_C(9));
 v4 = t394;
-int32_t t395 = f_u32_at(v0, ((int64_t)v4));
+int32_t t395 = f_u32_at_gl(v0, ((int64_t)v4));
 v5 = ((int64_t)t395);
 if (__builtin_expect(v5 == 0, 0)) tn_panic(2, 100663344, 0, 0);
 if (__builtin_expect(v5 == -1 && v3 == INT64_MIN, 0)) tn_panic(3, 100663344, 0, 0);
@@ -15954,9 +15997,9 @@ v6 = (v3 / v5);
 int32_t t396 = v4;
 {
 for (v7 = 0; v7 < t396; v7++) { 
-int32_t t398 = f_u32_at(v0, ((int64_t)v7));
+int32_t t398 = f_u32_at_gl(v0, ((int64_t)v7));
 v8 = ((int64_t)t398);
-int32_t t399 = f_u32_at(v0, (((int64_t)v7) + INT64_C(1)));
+int32_t t399 = f_u32_at_gl(v0, (((int64_t)v7) + INT64_C(1)));
 v9 = (((int64_t)t399) - v8);
 int64_t t400 = v6;
 int64_t t401 = INT64_C(0);
@@ -15964,7 +16007,7 @@ int64_t t401 = INT64_C(0);
 for (v10 = t401; v10 < t400; v10++) { 
 void * t403 = f_offset_gl(v1, ((v8 * v6) + (v10 * v9)));
 void * t404 = f_offset_gl(v2, ((v10 * v5) + v8));
-f_copy_mem(t403, t404, v9);
+f_copy_mem_gl(t403, t404, v9);
 }
 
 }
@@ -16672,7 +16715,7 @@ v5 = t653;
 uint8_t t654 = f_is_null_gl(v5);
 v6 = (!t654);
 if (v6) {
-f_copy_mem(v3, v5, v4);
+f_copy_mem_gl(v3, v5, v4);
 uint8_t t655 = f_unmap_buffer(36662);
 v6 = t655;
 }
@@ -17884,7 +17927,7 @@ if (t1111) {
 v0->f20 = 1;
 } else {
 void * t1113 = v0->f8;
-f_copy_mem(t1113, v1, v2);
+f_copy_mem_gl(t1113, v1, v2);
 v0->f9 = v2;
 }
 }
@@ -20038,7 +20081,7 @@ v6 = t1945;
 v7 = 0;
 uint8_t t1950 = f_is_null_gl(v6);
 if ((!t1950)) {
-f_copy_mem(v6, v2, v3);
+f_copy_mem_gl(v6, v2, v3);
 uint8_t t1951 = f_unmap_buffer(35345);
 v7 = t1951;
 }
@@ -20130,7 +20173,7 @@ tn_arr * t1994 = v0->f30;
 int64_t t1995 = (int64_t)v1;
 if (__builtin_expect((uint64_t)t1995 >= (uint64_t)t1994->len, 0)) tn_panic(1, 134218198, t1995, t1994->len);
 void * t1996 = ((void * *)t1994->p)[t1995];
-f_copy_mem(t1996, v2, v3);
+f_copy_mem_gl(t1996, v2, v3);
 tn_arr * t1997 = v0->f31;
 int64_t t1998 = (int64_t)v1;
 if (__builtin_expect((uint64_t)t1998 >= (uint64_t)t1997->len, 0)) tn_panic(1, 134218199, t1998, t1997->len);
@@ -22755,7 +22798,7 @@ int64_t v5;
 int32_t v6;
 v5 = (((int64_t)((int64_t)v2)) * INT64_C(4));
 if ((!v4)) {
-f_copy_mem(v0, v1, (v5 * ((int64_t)v3)));
+f_copy_mem_gl(v0, v1, (v5 * ((int64_t)v3)));
 return;
 }
 int32_t t2886 = v3;
@@ -22763,7 +22806,7 @@ int32_t t2886 = v3;
 for (v6 = 0; v6 < t2886; v6++) { 
 void * t2888 = f_offset_gl(v0, (((int64_t)v6) * v5));
 void * t2889 = f_offset_gl(v1, (((((int64_t)v3) - INT64_C(1)) - ((int64_t)v6)) * v5));
-f_copy_mem(t2888, t2889, v5);
+f_copy_mem_gl(t2888, t2889, v5);
 }
 
 }
@@ -23291,7 +23334,7 @@ f__rows(v4, v3, t3060, t3061, t3062);
 uint8_t t3063 = f_is_null_gl(v4);
 if ((!t3063)) {
 int64_t t3064 = v1->f4;
-f_copy_mem(v4, v3, t3064);
+f_copy_mem_gl(v4, v3, t3064);
 }
 }
 uint8_t t3065 = f_is_null_gl(v3);
@@ -23431,7 +23474,7 @@ f__rows(v11, v10, t3124, t3125, t3126);
 uint8_t t3127 = f_is_null_gl(v11);
 if ((!t3127)) {
 int64_t t3128 = v5->f4;
-f_copy_mem(v11, v10, t3128);
+f_copy_mem_gl(v11, v10, t3128);
 }
 }
 uint8_t t3129 = f_is_null_gl(v10);
@@ -25933,7 +25976,7 @@ void * t4156 = v0->f10;
 void * t4157 = f_ptr_at_gl(t4156, ((int64_t)v2));
 v9 = t4157;
 void * t4158 = v0->f11;
-int64_t t4159 = f_u64_at(t4158, ((int64_t)v2));
+int64_t t4159 = f_u64_at_gl(t4158, ((int64_t)v2));
 v10 = t4159;
 uint8_t t4160 = f_is_null_gl(v9);
 if (t4160) {
@@ -26499,7 +26542,7 @@ uint8_t t4361 = f_is_null_gl(t4360);
 uint8_t t4362 = t4361;
 if (!t4362) {
 void * t4363 = v2->f11;
-int64_t t4364 = f_u64_at(t4363, ((int64_t)v4));
+int64_t t4364 = f_u64_at_gl(t4363, ((int64_t)v4));
 t4362 = (v5 > t4364);
 }
 if (t4362) {
@@ -26525,7 +26568,7 @@ void * t4370 = v0->f10;
 void * t4371 = f_ptr_at_gl(t4370, ((int64_t)v1));
 v2 = t4371;
 void * t4372 = v0->f11;
-int64_t t4373 = f_u64_at(t4372, ((int64_t)v1));
+int64_t t4373 = f_u64_at_gl(t4372, ((int64_t)v1));
 v3 = t4373;
 uint8_t t4374 = f_is_null_gl(v2);
 uint8_t t4375 = t4374;
@@ -29344,7 +29387,7 @@ f_gen_samplers(v1, v2);
 static void f_create_query_lambda(void * v0, int32_t v1, tn_arr * v2) {
 f_gen_queries(v1, v2);
 }
-static inline int32_t f__one_direct_758(void * v0) {
+static inline int32_t f__one_direct_765(void * v0) {
 tn_arr * v1;
 char *mark = tn_mark();
 tn_arr * t5355 = tn_arr_new(1, 4, 83886171);
@@ -29357,7 +29400,7 @@ int32_t t5357 = ((int32_t *)v1->p)[t5356];
 int32_t t5358 = t5357;
 tn_release(mark); return t5358;
 }
-static inline int32_t f__one_direct_759(void * v0) {
+static inline int32_t f__one_direct_766(void * v0) {
 tn_arr * v1;
 char *mark = tn_mark();
 tn_arr * t5359 = tn_arr_new(1, 4, 83886171);
@@ -29370,7 +29413,7 @@ int32_t t5361 = ((int32_t *)v1->p)[t5360];
 int32_t t5362 = t5361;
 tn_release(mark); return t5362;
 }
-static inline int32_t f__one_direct_760(void * v0) {
+static inline int32_t f__one_direct_767(void * v0) {
 tn_arr * v1;
 char *mark = tn_mark();
 tn_arr * t5363 = tn_arr_new(1, 4, 83886171);
@@ -29383,7 +29426,7 @@ int32_t t5365 = ((int32_t *)v1->p)[t5364];
 int32_t t5366 = t5365;
 tn_release(mark); return t5366;
 }
-static inline int32_t f__one_direct_761(void * v0) {
+static inline int32_t f__one_direct_768(void * v0) {
 tn_arr * v1;
 char *mark = tn_mark();
 tn_arr * t5367 = tn_arr_new(1, 4, 83886171);
@@ -29396,7 +29439,7 @@ int32_t t5369 = ((int32_t *)v1->p)[t5368];
 int32_t t5370 = t5369;
 tn_release(mark); return t5370;
 }
-static inline int32_t f__one_direct_762(void * v0) {
+static inline int32_t f__one_direct_769(void * v0) {
 tn_arr * v1;
 char *mark = tn_mark();
 tn_arr * t5371 = tn_arr_new(1, 4, 83886171);
@@ -29409,7 +29452,7 @@ int32_t t5373 = ((int32_t *)v1->p)[t5372];
 int32_t t5374 = t5373;
 tn_release(mark); return t5374;
 }
-static inline int32_t f__one_direct_763(void * v0) {
+static inline int32_t f__one_direct_770(void * v0) {
 tn_arr * v1;
 char *mark = tn_mark();
 tn_arr * t5375 = tn_arr_new(1, 4, 83886171);
@@ -29422,7 +29465,7 @@ int32_t t5377 = ((int32_t *)v1->p)[t5376];
 int32_t t5378 = t5377;
 tn_release(mark); return t5378;
 }
-static inline int32_t f__one_direct_764(void * v0) {
+static inline int32_t f__one_direct_771(void * v0) {
 tn_arr * v1;
 char *mark = tn_mark();
 tn_arr * t5379 = tn_arr_new(1, 4, 83886171);
@@ -29435,7 +29478,7 @@ int32_t t5381 = ((int32_t *)v1->p)[t5380];
 int32_t t5382 = t5381;
 tn_release(mark); return t5382;
 }
-const char nemi_gl_fdg_files[] = {48,32,34,110,101,109,105,95,103,108,95,102,100,103,46,102,100,103,34,10,50,53,32,34,111,112,101,110,103,108,47,99,97,108,108,115,46,102,100,103,34,10,50,53,57,32,34,111,112,101,110,103,108,47,115,116,97,116,101,46,102,100,103,34,10,56,52,57,32,34,60,115,116,100,62,47,99,46,102,100,103,34,10,56,55,57,32,34,60,115,116,100,62,47,103,108,46,102,100,103,34,10,50,53,53,51,32,34,111,112,101,110,103,108,47,98,117,102,102,101,114,115,46,102,100,103,34,10,50,55,55,55,32,34,111,112,101,110,103,108,47,99,111,109,112,117,116,101,46,102,100,103,34,10,51,49,56,51,32,34,111,112,101,110,103,108,47,100,114,97,119,46,102,100,103,34,10,51,57,52,55,32,34,111,112,101,110,103,108,47,102,114,97,109,101,46,102,100,103,34,10,52,48,57,54,32,34,111,112,101,110,103,108,47,111,112,101,110,46,102,100,103,34,10,52,50,53,55,32,34,111,112,101,110,103,108,47,114,101,97,100,115,46,102,100,103,34,10,52,52,57,55,32,34,111,112,101,110,103,108,47,115,104,97,100,101,114,115,46,102,100,103,34,10,52,57,50,57,32,34,111,112,101,110,103,108,47,116,101,120,116,117,114,101,115,46,102,100,103,34,10,53,54,49,57,32,34,111,112,101,110,103,108,47,116,105,109,105,110,103,46,102,100,103,34,10,53,55,53,53,32,34,60,115,116,100,62,47,99,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,53,55,54,48,32,34,60,115,116,100,62,47,103,108,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,53,55,54,54,32,34,111,112,101,110,103,108,47,99,111,109,112,117,116,101,95,116,101,120,116,46,102,100,103,34,10,0};
+const char nemi_gl_fdg_files[] = {48,32,34,110,101,109,105,95,103,108,95,102,100,103,46,102,100,103,34,10,50,53,32,34,111,112,101,110,103,108,47,99,97,108,108,115,46,102,100,103,34,10,50,53,57,32,34,111,112,101,110,103,108,47,115,116,97,116,101,46,102,100,103,34,10,56,52,57,32,34,60,115,116,100,62,47,99,46,102,100,103,34,10,56,56,56,32,34,60,115,116,100,62,47,103,108,46,102,100,103,34,10,50,53,54,50,32,34,111,112,101,110,103,108,47,98,117,102,102,101,114,115,46,102,100,103,34,10,50,55,56,54,32,34,111,112,101,110,103,108,47,99,111,109,112,117,116,101,46,102,100,103,34,10,51,49,57,50,32,34,111,112,101,110,103,108,47,100,114,97,119,46,102,100,103,34,10,51,57,53,54,32,34,111,112,101,110,103,108,47,102,114,97,109,101,46,102,100,103,34,10,52,49,48,53,32,34,111,112,101,110,103,108,47,111,112,101,110,46,102,100,103,34,10,52,50,54,54,32,34,111,112,101,110,103,108,47,114,101,97,100,115,46,102,100,103,34,10,52,53,48,54,32,34,111,112,101,110,103,108,47,115,104,97,100,101,114,115,46,102,100,103,34,10,52,57,51,56,32,34,111,112,101,110,103,108,47,116,101,120,116,117,114,101,115,46,102,100,103,34,10,53,54,50,56,32,34,111,112,101,110,103,108,47,116,105,109,105,110,103,46,102,100,103,34,10,53,55,54,52,32,34,60,115,116,100,62,47,99,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,53,55,54,57,32,34,60,115,116,100,62,47,103,108,47,105,110,116,101,114,110,97,108,47,99,111,114,101,46,102,100,103,34,10,53,55,55,53,32,34,111,112,101,110,103,108,47,99,111,109,112,117,116,101,95,116,101,120,116,46,102,100,103,34,10,0};
 
 // ---- exported functions (src/export.rs) ----
 /* nemi_gl_fdg.h: the C interface of the Fledge library nemi_gl_fdg, made by `fledge build --release --lib`. Do not edit.
