@@ -8,6 +8,8 @@ use game_data as data
 use mesh_brush
 use mesh_change
 use model_measure
+use model_moments
+use model_pack
 use model_place
 use model_recipes
 
@@ -156,6 +158,12 @@ fn done(what: str, a: [data.Node]) -> data.Node! {
 		"bodies" => model_measure.bodies(a[0], _text(a[1]), _text(a[2]), a[3])?
 		"dressed" => model_recipes.dressed(a[0], a[1])?
 		"picked" => model_place.told(_text(a[0]), a[1])
+		"moments" => model_moments.times(a[0], a[1])?
+		"sampled" => model_moments.sampled(a[0], a[1])
+		"baked" => model_moments.baked(a[0], a[1], a[2], a[3])
+		"pack spec" => model_pack.spec(a[0])?
+		"pack document" => model_pack.document(a[0], a[1])
+		"pack papers" => model_pack.papers(a[0], a[1], a[2], a[3])
 		"joint clip" => _with_clip(a[0], a[1])?
 		_ => fail("unknown request "+what)
 	}
