@@ -9,6 +9,7 @@
 // A Box3D world (engine/physics) may render debris from DebrisRequest events; it is presentation-only.
 #include "engine/core/Fixed.h"
 #include "engine/core/FixedMath.h"
+#include "engine/mechanics/fledge/Hands.h"
 #include "engine/mechanics/world/SpatialWorld.h"
 #include <algorithm>
 #include <cstdint>
@@ -42,6 +43,11 @@ enum InteractionReason:int64_t {
     ReasonTooHeavy=1,ReasonOutOfReach=2,ReasonBusy=3,ReasonNotThrowable=4,ReasonNotPullable=5,ReasonTooWeak=6,
     ReasonLocked=7,ReasonWrongSide=8,ReasonNoKey=9,ReasonDuplicate=10,ReasonAlreadyBroken=11,ReasonBelowThreshold=12,ReasonImmune=13
 };
+// What Fledge tells: five words and a place for each event.
+inline void physEvents(std::vector<InteractionEvent>& out,const fledge::HandTold<Real>& told){
+    out.reserve(told.many);
+    for(std::size_t i=0;i<told.many;++i){const int64_t* w=told.words.data()+5*i;const Real* p=told.places.data()+3*i;out.push_back({InteractionEventKind(w[0]),w[1],w[2],w[3],uint32_t(w[4]),{p[0],p[1],p[2]}});}
+}
 struct InteractionHit {bool hit=false;uint32_t id=0;Real fraction=1_fx;Vec3 normal{};};
 
 inline world::Bounds physBox(Vec3 center,Vec3 half){return {center-half,center+half};}
@@ -54,11 +60,8 @@ inline bool physStrictOverlap(const world::Bounds& a,const world::Bounds& b){
     return a.min.x<b.max.x&&a.max.x>b.min.x&&a.min.y<b.max.y&&a.max.y>b.min.y&&a.min.z<b.max.z&&a.max.z>b.min.z;
 }
 inline bool physIgnored(std::span<const uint32_t> ignore,uint32_t id){return id==0||std::find(ignore.begin(),ignore.end(),id)!=ignore.end();}
-inline Vec3 physClampSpeed(Vec3 v){return {fxClamp(v.x,-kPhysMaxSpeed,kPhysMaxSpeed),fxClamp(v.y,-kPhysMaxSpeed,kPhysMaxSpeed),fxClamp(v.z,-kPhysMaxSpeed,kPhysMaxSpeed)};}
-inline Vec3 physClampPosition(Vec3 p){return {fxClamp(p.x,-kPhysCoordLimit,kPhysCoordLimit),fxClamp(p.y,-kPhysCoordLimit,kPhysCoordLimit),fxClamp(p.z,-kPhysCoordLimit,kPhysCoordLimit)};}
 // yaw in turns around +Y (yaw 0 faces +Z), pitch in turns (positive looks up).
 inline Vec3 physForward(Real yaw,Real pitch){auto c=fxCosTurns(pitch);return {fxSinTurns(yaw)*c,fxSinTurns(pitch),fxCosTurns(yaw)*c};}
-inline int64_t physMilli(Real v){return (v*Real::fromInt(1000)).toInt();}
 
 // Collision adapter over engine/world SpatialWorld boxes (and triangles for sweeps). Deterministic:
 // candidates come from the sorted query, ties on equal fraction go to the smaller collider id.
@@ -85,18 +88,26 @@ private:
     const world::SpatialWorld* world_;
 };
 
-// Swept move with a skin: the query uses half-skin extents over the move extended by `skin`, and stops the
-// shrunk box `skin` before the contact (the real box touches it). A body touching a surface can slide along
-// it or move away, and pressing into it reports a hit without creeping. Starting inside blocks.
-struct PhysMove {Vec3 position{};InteractionHit hit{};};
-template<class Collision> PhysMove physSweep(const Collision& collision,Vec3 start,Vec3 delta,Vec3 half,std::span<const uint32_t> ignore,Real skin){
-    if(delta==Vec3{})return {start,{}};
-    const Real tiny=fromQ16(1);Vec3 inner{fxMax(half.x-skin,tiny),fxMax(half.y-skin,tiny),fxMax(half.z-skin,tiny)};
-    auto length=delta.length();if(length == Real{})return {start,{}};
-    auto probe=length+skin;auto hit=collision.sweep(start,delta*(probe/length),inner,ignore);
-    if(!hit.hit)return {physClampPosition(start+delta),hit};
-    auto travel=fxClamp(hit.fraction*probe-skin,Real{},length);
-    return {physClampPosition(start+delta*(travel/length)),hit};
-}
+// The collision of the owner as Fledge asks it (engine/fledge/handling.fdg).
+template<class Collision,bool Stands=false> struct PhysWorld:fledge::HandWorld<Real> {
+    explicit PhysWorld(const Collision& c):collision(&c){this->world=this;if constexpr(Stands)this->look=&PhysWorld::standing;else this->look=&PhysWorld::moving;}
+    PhysWorld(const PhysWorld&)=delete;PhysWorld& operator=(const PhysWorld&)=delete;
+    const Collision* collision;
+private:
+    static int64_t moving(void* self,int64_t first,int64_t second){
+        auto& w=*static_cast<PhysWorld*>(self);auto& a=w.ask;const uint32_t ignore[2]{uint32_t(first),uint32_t(second)};
+        const InteractionHit hit=w.collision->sweep(Vec3{a[0],a[1],a[2]},Vec3{a[3],a[4],a[5]},Vec3{a[6],a[7],a[8]},std::span<const uint32_t>(ignore,second<0?1:2));
+        a[9]=hit.fraction;a[10]=hit.normal.x;a[11]=hit.normal.y;a[12]=hit.normal.z;return hit.hit?int64_t(hit.id):-1;
+    }
+    static int64_t standing(void* self,int64_t first,int64_t){
+        auto& w=*static_cast<PhysWorld*>(self);auto& a=w.ask;const uint32_t ignore[1]{uint32_t(first)};
+        const auto hits=w.collision->overlapping(world::Bounds{{a[0],a[1],a[2]},{a[3],a[4],a[5]}},ignore);return hits.empty()?0:int64_t(hits.front());
+    }
+};
+using PhysRoom=fledge::HandRoom<Real>;
+using PhysPlaces=std::vector<Real>;
+template<class... V> inline void physWriteAt(Real*& to,const V&... v){(fledge::rowWrite(to,v.x,v.y,v.z),...);}
+inline void physPut(PhysPlaces& out,Vec3 v){fledge::rowAdd(out,v.x,v.y,v.z);}
+inline Vec3 physAt(const Real* n){return {n[0],n[1],n[2]};}
 template<class T> bool physSortedUnique(const std::vector<T>& v){for(std::size_t i=1;i<v.size();++i)if(!(v[i-1]<v[i]))return false;return true;}
 }
