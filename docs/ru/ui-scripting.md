@@ -13,7 +13,7 @@
 | `ui/main.lua` | Необязательный скрипт, выполняется один раз при запуске. Вызов `require('x')` загружает `ui/x.lua`. |
 | `lang/<language>.json` | Тексты. В документе `@key` занимает весь текстовый узел или значение атрибута. В Lua используйте `game.tr('key', {n = 1})`. |
 
-В движке `engine/assets/ui/lib/meta.lua` предоставляет ui, profile и shop и выполняется до `ui/main.lua`. Стили находятся в `engine/assets/ui/screens.rcss`, шаблоны MCP — в `engine/ui/templates/*.rml`.
+В движке ui, profile и shop находятся в `engine/ui/fledge/menus.fdg`, а `engine/assets/ui/lib/meta.lua` даёт к ним доступ из Lua и выполняется до `ui/main.lua`. Стили находятся в `engine/assets/ui/screens.rcss`, шаблоны MCP — в `engine/ui/templates/*.rml`.
 
 ## Разметка документов
 
@@ -206,7 +206,7 @@ GPU-TWIN: exempt — создание изображений элементов 
 - Lua 5.4.7 находится в `third_party/lua`. Цель `nemi_lua` защищена от повторного определения, чтобы ею мог управлять общий модуль скриптов движка.
 - Плагин Lua для RmlUi находится в `third_party/rmlui/Source/Lua` (`nemi_rmlui_lua`). Загрузчик изменён так, чтобы принимать только текстовые фрагменты.
 - В `engine/ui/UiLua.h` объявлены `luaSandbox`, `luaRunFile`, `luaRunString`, `luaPushJson`, `luaToJson`. Вызовите `UiLayer::attachLua(L)` после `init()` и до загрузки документов. После `shutdown()` вызывающая сторона закрывает состояние Lua.
-- Файл `apps/client/ClientScript.cpp` создаёт состояние Lua, для которого предусмотрен переход на общее состояние движка. Затем регистрируются `game`, `storage`, `store`, `ads` и события, выполняются `meta.lua`, `ui/main.lua` и открывается начальный экран из `ui/screens.json`.
+- Файл `apps/client/ClientScript.cpp` создаёт состояние Lua, для которого предусмотрен переход на общее состояние движка. Затем регистрируются `game`, `storage`, `store`, `ads` и события, открываются меню (`engine/ui/GameMenus.h`), выполняются `meta.lua`, `ui/main.lua` и открывается начальный экран из `ui/screens.json`.
 - Файл `apps/editor/core/UiOps.cpp` реализует инструменты MCP.
 
 ## Начальные переменные матча
