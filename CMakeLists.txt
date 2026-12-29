@@ -1680,6 +1680,7 @@ add_library(nemi_models STATIC
     engine/render/Model.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
     engine/render/GlobalGeometryPool.cpp
+    engine/render/GrassPatch.cpp engine/render/RockModel.cpp engine/render/TerrainLod.cpp engine/render/TreeModel.cpp
     engine/render/PictureStones.cpp   # stones of a ground picture: finder and places
     engine/render/ModelFiles.cpp   # readers in Fledge: OBJ, PLY, STL, 3DS
     engine/render/GltfDress.cpp
@@ -7591,6 +7592,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # and fragment-only Shader Graph pipeline identity (no native GPU needed).
     add_executable(nemi_gpu_icb_material_contract_test tests/render/gpu_icb_material_contract.cpp)
     target_include_directories(nemi_gpu_icb_material_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_gpu_icb_material_contract_test PRIVATE nemi_macro nemi_models)
     add_test(NAME gpu_icb_material_contract COMMAND nemi_gpu_icb_material_contract_test)
     # Optional shader compiler: do not fail platforms that do not ship
     # glslangValidator, but register a real failing test when it is present.
@@ -9329,7 +9331,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_include_directories(nemi_lighting_${lighting_fixture}_test
                                    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         # fixtures may use engine/data/Json (VirtualShadowHostSettings.h)
-        target_link_libraries(nemi_lighting_${lighting_fixture}_test PRIVATE nemi_materials nemi_engine)
+        target_link_libraries(nemi_lighting_${lighting_fixture}_test PRIVATE nemi_models nemi_materials nemi_engine)
         add_test(NAME lighting_${lighting_fixture}
                  COMMAND nemi_lighting_${lighting_fixture}_test)
         set_tests_properties(lighting_${lighting_fixture} PROPERTIES LABELS "Lighting")

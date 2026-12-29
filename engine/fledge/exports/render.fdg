@@ -36,11 +36,13 @@ use gi_tree
 use grain_count
 use grain_rays
 use grain_shapes
+use grass_patch
 use graph
 use graph_plan
 use graph_settings
 use ground_cover
 use ground_heights
+use ground_levels
 use ground_rings
 use ground_tread
 use heat
@@ -64,6 +66,7 @@ use macro_profile
 use macro_relief
 use macro_screen
 use macro_surface
+use meadow
 use mannequin
 use matter_skins
 use mesh_clusters
@@ -82,6 +85,7 @@ use moving_lamps
 use noise/lattice
 use picked_model
 use picture_stones
+use plant_soil
 use pose
 use pose_cut
 use pose_play as plays
@@ -109,6 +113,7 @@ use relief_pieces
 use relief_pixels
 use relief_rays
 use rig_settings
+use rock_model
 use scene_groups
 use ray_scene
 use ray_tables
@@ -158,8 +163,13 @@ use texture_ops
 use texture_pack
 use texture_shaders
 use touch
+use tree_curves
+use tree_foliage
+use tree_model
 use tread_roots
 use trees
+use trunks
+use vectors
 use virtual_pages
 use virtual_prefetch
 use walk_loop
@@ -3939,6 +3949,92 @@ value struct CastRay {
 
 @export(nemi_fdg_mirror_read) fn mirror_read(text: str) -> [flat_mirror.FlatMirror]! = flat_mirror.read(json.parse(text)?)
 
+// Patches of grass: grass_patch.fdg for engine/render/GrassPatch.cpp. `flags`: 1 there is a mask, 2 fire, 4 snow, 8 the wind moves it.
+// The indices of the blades and then those of the ones that burn go to `corners`, which has room for all, and how many to `counts`.
+@export(nemi_fdg_grass_patch) fn grass_patch_of(
+	area: plant_soil.GrassArea, care: plant_soil.PlantCare, key, seed: u64, q: grass_patch.GrassWish, flags: int, tufts: meadow.MeadowRules, numbers: [int],
+	ground: fn(long, long) -> int, allows: fn(long, long) -> bool, fire, snow: fn(long, long) -> int, corners, counts: [int]
+) -> [model_draft.DraftVertex]! {
+	let p = grass_patch.GrassPlaces { ground, allows, fire, snow, masked: flags&1!=0, burns: flags&2!=0, snows: flags&4!=0, sways: flags&8!=0 }
+	let s = grass_patch.stand(area, care, key, seed)
+	let m = len(numbers)>0 ? grass_patch.mixed(s, q, p, tufts, numbers)? : grass_patch.plain(s, q, p)?
+	let n = len(m.corners)
+	for i in 0..n { corners[i] = m.corners[i] }
+	for i in 0..len(m.glowing) { corners[n+i] = m.glowing[i] }
+	counts[0] = n
+	counts[1] = len(m.glowing)
+	return m.points
+}
+@export(nemi_fdg_grass_wish_good) fn grass_wish_good(q: grass_patch.GrassWish) -> bool = grass_patch.good(q)
+@export(nemi_fdg_grass_budget) fn grass_budget(tier: int, q: grass_patch.GrassWish) -> grass_patch.GrassWish = grass_patch.budget(tier, q)
+@export(nemi_fdg_grass_bound) fn grass_bound(segments: int) -> int = grass_patch.blade_bound(segments)
+@export(nemi_fdg_grass_triangles) fn grass_triangles(q: grass_patch.GrassWish, mixed: bool) -> long = grass_patch.triangles(q, mixed)
+@export(nemi_fdg_grass_coarser) fn grass_coarser(q: grass_patch.GrassWish, mixed: bool, maximum, part: int) -> grass_patch.GrassWish {
+	return grass_patch.coarser(q, mixed, maximum, part)
+}
+@export(nemi_fdg_grass_far_pixels) fn grass_far_pixels(mixed: bool, part: int) -> f32 = grass_patch.far_pixels(mixed, part)
+@export(nemi_fdg_grass_buried) fn grass_buried(high: f32, depth: int, sways: bool) -> bool = grass_patch.buries(high, depth, sways)
+
+// Models of rocks: rock_model.fdg for engine/render/RockModel.cpp.
+@export(nemi_fdg_rock_good) fn rock_good(form: rock_model.StoneForm) -> bool = rock_model.good(form)
+@export(nemi_fdg_rock_points) fn rock_points(form: rock_model.StoneForm) -> [model_draft.DraftVertex] = rock_model.points(form)
+@export(nemi_fdg_rock_points_of) fn rock_points_of(level: int) -> int = rock_model.points_of(level)
+@export(nemi_fdg_rock_pixels) fn rock_pixels(level: int) -> f32 = rock_model.pixels(level)
+@export(nemi_fdg_rock_reach) fn rock_reach(low, high: vectors.Vec) -> f32 = rock_model.reach(low, high)
+@export(nemi_fdg_rock_place) fn rock_place(lie: rock_model.StoneLie, low, high: vectors.Vec) -> rock_model.StonePlace = rock_model.place(lie, low, high)
+
+// Coarser levels of a square of ground: ground_levels.fdg for engine/render/TerrainLod.cpp. The corners are counted from the first new point;
+// `starts` gets for each level its first point and corner and then the ends, `corners` has room for the square again.
+@export(nemi_fdg_square_levels) fn square_levels(
+	cells, size: int, points: [model_draft.DraftVertex], square, heights: [int], wanted: f32, looks: [ground_levels.LevelLook], starts, corners: [int]
+) -> [int]! {
+	let s = ground_levels.square(cells, size, points, square, heights)
+	if s.fault!=ground_levels.LevelFault.None { fail(ground_levels.words(s.fault)) }
+	let l = ground_levels.levels(s, wanted)
+	for i in 0..len(l.looks) { looks[i] = l.looks[i] }
+	for i in 0..len(l.starts) { starts[i] = l.starts[i] }
+	for i in 0..len(l.corners) { corners[i] = l.corners[i] }
+	return l.points
+}
+
+// Models of trees: tree_model.fdg for engine/render/TreeModel.cpp. `wood` gets how many points and corners are of wood, and 1 if all was in
+// order; `owners` has room for the points and `corners` for twice as many as came in.
+fn _drawn_tree(d: tree_model.Drawn, corners, owners, wood: [int]) -> [model_draft.DraftVertex] {
+	for i in 0..len(d.corners) { corners[i] = d.corners[i] }
+	for i in 0..len(d.owners) { owners[i] = d.owners[i] }
+	wood[0] = d.wood_points
+	wood[1] = d.wood_corners
+	wood[2] = d.sound ? 1 : 0
+	wood[3] = len(d.corners)
+	return d.points
+}
+@export(nemi_fdg_tree_ordered) fn tree_ordered(points: [tree_foliage.Skin], from: [int], scale: f32, tall: int, corners, owners, wood: [int]) -> [model_draft.DraftVertex] {
+	return _drawn_tree(tree_model.ordered(points, from, scale, tall), corners, owners, wood)
+}
+@export(nemi_fdg_tree_merged) fn tree_merged(points: [tree_foliage.Skin], from: [int], tall: int, corners, owners, wood: [int]) -> [model_draft.DraftVertex] {
+	return _drawn_tree(tree_model.merged(points, from, tall), corners, owners, wood)
+}
+@export(nemi_fdg_tree_used) fn tree_used(points: [tree_foliage.Skin], from, corners, owners, wood: [int]) -> [model_draft.DraftVertex] {
+	return _drawn_tree(tree_model.used(points, from), corners, owners, wood)
+}
+@export(nemi_fdg_tree_cut) fn tree_cut(look: tree_curves.Look, level: int) -> tree_curves.Look = tree_model.cut(look, level)
+@export(nemi_fdg_tree_branch_cut) fn tree_branch_cut(look: tree_curves.Look, trunk: bool, level: int) -> tree_curves.Look = tree_model.branch_cut(look, trunk, level)
+@export(nemi_fdg_tree_far_pixels) fn tree_far_pixels(look: tree_curves.Look, level: int) -> f32 = tree_model.far_pixels(look, level)
+@export(nemi_fdg_tree_light_rows) fn tree_light_rows(points: [tree_foliage.Skin], card, cards: int) { tree_model.light_rows(points, card, cards) }
+@export(nemi_fdg_tree_sunlit) fn tree_sunlit(picture: [u8], cell, wide: int, out: [u8]) { tree_model.sunlit(picture, cell, wide, out) }
+@export(nemi_fdg_tree_shaded) fn tree_shaded(picture: [u8], cell, wide: int, out: [u8]) { tree_model.shaded(picture, cell, wide, out) }
+@export(nemi_fdg_tree_halved) fn tree_halved(picture: [u8], wide, high: int, out: [u8]) { tree_model.halved(picture, wide, high, out) }
+@export(nemi_fdg_tree_mend) fn tree_mend(points: [model_draft.DraftVertex]) -> bool = tree_model.mend(points)
+@export(nemi_fdg_tree_life_pack) fn tree_life_pack(points: [model_draft.DraftVertex], out: [tree_model.LifePoint]) { tree_model.pack(points, out) }
+@export(nemi_fdg_tree_life_step) fn tree_life_step(ages: [f32], age: f32) -> tree_model.LifeStep = tree_model.step(ages, age)
+@export(nemi_fdg_tree_life_blend) fn tree_life_blend(a, b: [tree_model.LifePoint], share: f32, out: [model_draft.DraftVertex]) { tree_model.blend(a, b, share, out) }
+@export(nemi_fdg_tree_life_reach) fn tree_life_reach(points: [tree_model.LifePoint], corners: [int], first, count: int, box: [f32]) {
+	tree_model.reach(points, corners, first, count, box)
+}
+
+// Trunks that stop bodies: trunks.fdg for engine/world/fledge/Trunks.cpp.
+@export(nemi_fdg_trunk_good) fn trunk_good(r: trunks.TrunkRules) -> bool = trunks.good(r)
+@export(nemi_fdg_trunk) fn trunk_of(radius, height, size, ground: int, r: trunks.TrunkRules) -> trunks.Trunk = trunks.trunk(radius, height, size, ground, r)
 // Plain solids and the figure that walks (engine/render/ProceduralMesh.h, ProceduralHumanoid.h).
 @export(nemi_fdg_body_size) fn body_size(s: body_shapes.BodyShape) -> body_shapes.BodySize = body_shapes.size(s)
 

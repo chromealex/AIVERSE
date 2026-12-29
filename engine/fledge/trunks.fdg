@@ -1,0 +1,40 @@
+// What stops a body at a tree (engine/world/TerraWeaveTreeColliders.h): its trunk as an upright cylinder, for whole forests. Centimetres.
+//
+// GPU-TWIN: exempt. Once for each tree of a tile that is loaded.
+
+value struct TrunkRules {
+	radius: int // of 1000 of the trunk
+	thinnest: int // never thinner than this
+	height: int // of 1000 of the tree
+	lowest: int // trees below this stop nobody
+	sink: int // how deep it goes into the ground, for slopes
+}
+
+fn good(r: TrunkRules) -> bool {
+	return _in(r.radius, 100, 4000)&&_in(r.thinnest, 1, 500)&&_in(r.height, 50, 1500)&&_in(r.lowest, 0, 10000)&&_in(r.sink, 0, 1000)
+}
+fn _in(v, low, high: int) -> bool = v>=low&&v<=high
+
+// Of a tree of this kind that is `size` thousandths as large; height 0: it stops nobody.
+value struct Trunk {
+	base: int // of the cylinder
+	radius: int
+	height: int
+}
+
+fn trunk(radius, height, size, ground: int, r: TrunkRules) -> Trunk {
+	let none = Trunk { base: 0, radius: 0, height: 0 }
+	if size<=0||size>10000||radius<=0||height<=0 { return none }
+	let tall = long(height)*size/1000*r.height/1000
+	if tall<r.lowest||tall<=0 { return none }
+	let wide = max(long(r.thinnest), long(radius)*size/1000*r.radius/1000)
+	let base = max(long(-1073741824), min(long(1073741823), long(ground)-r.sink))
+	return Trunk { base: int(base), radius: int(min(wide, long(100000))), height: int(min(tall+r.sink, long(1000000))) }
+}
+
+test "a sapling stops nobody and a tree goes into the ground" {
+	let r = TrunkRules { radius: 1000, thinnest: 4, height: 350, lowest: 150, sink: 40 }
+	assert good(r)&&trunk(20, 1000, 300, 0, r).height==0
+	let t = trunk(20, 1000, 500, 250, r)
+	assert t.height==215&&t.base==210&&t.radius==10
+}
