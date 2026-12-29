@@ -2,6 +2,7 @@
 // equal to those of the C++ before, and must not change with the platform. Shapes with curves are not in it, because their sines come from the C library; the
 // CTest ui_sprites looks at whole kits.
 #include "apps/editor/fledge/UiKit.h"
+#include "engine/data/Json.h"
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -51,6 +52,25 @@ int main() {
     }
     bool good = hash == 0x55946c88u;
     if (!good) std::printf("the kits differ: %08x\n", hash);
+
+    hash = 2166136261u;
+    const auto frame = colours(256, 256), button = colours(320, 128);
+    size_t parts = 0;
+    for (const char* asked : {R"({"kind":"frame","border":"#ff8800","centerMode":"round"})", R"({"kind":"frame","width":77,"height":300,"transparent":true,"state":"hover"})",
+                              R"({"kind":"button","horizontal":"repeat","mark":"#102030"})", R"({"kind":"checkbox","checked":false,"surface":"#00FF7f"})",
+                              R"({"kind":"switch","state":"disabled"})", R"({"kind":"slider","value":30})", R"({"kind":"progress","width":20,"height":90,"value":0})"})
+        for (const int look : {0, 1, 2}) {
+            nemi::JsonRows rows;
+            rows.add(nemi::Json::parse(asked));
+            const auto made = uiComponent(rows, {{frame, 256, 256}, {button, 320, 128}, red, blue, gold, look == 1, look == 2}, 1 + look % 2);
+            add(made.styles.data(), made.styles.size());
+            add(made.document.data(), made.document.size());
+            add(made.image.px.data(), made.image.px.size());
+            for (const auto& p : made.parts) add(p.px.data(), p.px.size());
+            parts += made.parts.size();
+        }
+    std::printf("components of %zu parts: %08x\n", parts, hash);
+    if (hash != 0xfaf87110u) good = false;
 
     if (uiResources().size() != 50 || uiSign("tick", red).size() != 128 * 128 * 4) good = false;
     try {

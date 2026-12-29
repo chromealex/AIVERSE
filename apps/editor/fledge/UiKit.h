@@ -3,6 +3,10 @@
 // std::runtime_error for a wrong name or sheet.
 #include "Pictures.h"
 
+namespace nemi {
+struct JsonRows;
+}
+
 namespace nemi::fledge {
 
 // Of UiPalette::contour, surface and ornament; the same order as in ui_tiles.fdg.
@@ -44,5 +48,18 @@ struct UiDyes {
 };
 void dyeUiPicture(Canvas to, const UiDyes& dyes);
 std::vector<uint8_t> uiPlate(int w, int h, int scale, bool flat, Paint paint, Paint rim);
+
+// A single control of a kit, or all its buttons: ui_controls.fdg.
+struct UiComponent {
+    UiPicture image;
+    std::string styles, document; // the document has the "sprites" and the "parts" of the sheet
+    std::vector<UiPicture> parts; // one more than the document has if the game stretches the control itself: the picture for that
+};
+struct UiSources {
+    Pixels frame, button; // 256 by 256, 320 by 128
+    Paint accent, base, trim;
+    bool painted, flat;
+};
+UiComponent uiComponent(const JsonRows& asked, const UiSources& from, int scale);
 
 } // namespace nemi::fledge

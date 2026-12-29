@@ -52,8 +52,6 @@ Json describe(const Palette& p) {
 constexpr int columns = 10;
 } // namespace
 
-Image controls::glyph(std::string_view name, Color c) { return picture(fledge::uiSign(name,pigment(c)),128,128); }
-
 // GPU-TWIN: exempt — bounded offline authoring of a fixed sprite set, never a runtime pass.
 UiSheet bakeUiSprites(const UiRecipe& recipe) {
     const bool painted = recipe.style=="illustrated";

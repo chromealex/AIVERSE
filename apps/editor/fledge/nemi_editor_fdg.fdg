@@ -44,6 +44,7 @@ use replays
 use resource_repair as repair
 use surface_proxy as proxy
 use ui_art
+use ui_controls
 use ui_icons
 use ui_tiles
 use wizard_content
@@ -1398,4 +1399,27 @@ fn _agent_part(what: str) -> agent_journal.Part = what=="link" ? agent_journal.P
 
 @export(nemi_editor_fdg_points_near) fn points_near(points: [f32], x, y, reach: f64) -> [int] {
 	return area_edit.near(points, x, y, reach)
+}
+
+// ---- ui_controls.fdg
+
+fn _kit(frame, button: [u8], accent, base, trim: pictures.Color, painted, flat: bool) -> ui_controls.Source {
+	return ui_controls.Source {
+		frame: pictures.Picture { w: 256, h: 256, px: frame },
+		button: pictures.Picture { w: 320, h: 128, px: button },
+		accent,
+		base,
+		trim,
+		painted,
+		flat,
+	}
+}
+
+@export(nemi_editor_fdg_ui_component_size) fn ui_component_size(texts: [u8], spots: [int], accent: pictures.Color, scale: int) -> [int]! {
+	return ui_controls.size(data.tree(texts, texts, _spots(spots), 0), _kit([], [], accent, accent, accent, false, false), scale)?
+}
+
+@export(nemi_editor_fdg_ui_component) fn ui_component(texts: [u8], spots: [int], frame, button: [u8], accent, base, trim: pictures.Color, painted, flat: bool, scale: int, image: [u8], w, h: int) -> [u8]! {
+	let from = _kit(frame, button, accent, base, trim, painted, flat)
+	return ui_controls.packed(ui_controls.sheet(data.tree(texts, texts, _spots(spots), 0), from, scale, pictures.Picture { w: w, h: h, px: image })?)
 }
