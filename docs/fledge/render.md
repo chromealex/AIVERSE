@@ -12,6 +12,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | Collada, DAE | `model_dae.fdg`, `dae_data.fdg` (sources, materials), `dae_shape.fdg`, `dae_nodes.fdg`, `dae_motion.fdg`; `xml.fdg` | `engine/render/ModelDae.cpp` |
 | glTF 2.0, .gltf and .glb | `model_gltf.fdg`, `gltf_data.fdg` (buffers, accessors), `gltf_looks.fdg` (pictures, materials), `gltf_shape.fdg`, `gltf_scene.fdg` | `engine/render/ModelGltf.cpp` |
 | Graphs of textures of the material editor: reading and checking, functions and parameters, formulas, drawing without the graphics card, the shaders of whole graphs and of single places, which places are made together and where their values stand | `texture_graphs.fdg`, `texture_ops.fdg`, `texture_fields.fdg`, `texture_formulas.fdg`, `texture_images.fdg`, `texture_draw.fdg`, `texture_shaders.fdg`, `graph_plan.fdg`; fine structure: `macro_fields.fdg` and `engine/render/shaders/macro_morph.fdg` | the code in `engine/render/graph/TextureGraph{,Gpu,KernelSource,CustomCompute,MacroSurface,Liveness,Fusion,DagLowering,PassSchedule,Incremental,OutputReuse}.h` |
+| Shader graphs of materials, particles and the finished picture: checks, the text of every node for GLSL and Metal, sums that an author writes, a graph put into a shader of particles | `shader_graph.fdg`, `shader_nodes.fdg`, `shader_sums.fdg` | `ShaderGraphNodes.h`, `ShaderGraphExpression.h`, the code in `ShaderGraph.cpp` |
 | Rays through the relief that such a graph makes: its steps, heights and how sure they are, one ray and two of different frames, how it goes over into the picture of heights, its lines for `macro_trace.fdg` | `relief_graph.fdg` | the code in `MacroSurfaceRayProgram.h`, `MacroSurfaceRayReintersection.h`, `MacroSurfaceRayText.h`, `MacroSurfaceRayTransition.h`, `MacroSurfaceGraphMetric.h` |
 | The same rays from one frame to the next: whether a matrix only turns and moves, the relief a pixel showed and shows, pieces and clusters of up to 128 triangles with a tree of boxes, which pixels are asked again, how many may be asked and drawn | `relief_history.fdg`, `relief_pieces.fdg`, `relief_pixels.fdg`, `relief_budget.fdg` | the code in `MacroRigidMotion.h`, `MacroTemporalReceivers.h`, `MacroSurfaceRay{History,PlanarModel,PlanarReplay,PlanarResolve,PlanarSchedule,ClusterIndices,RasterBudget,TriangleReplay,TriangleResolve,TriangleLargeBudget,TriangleLargeResolve,VirtualBvh,VirtualPage,StrataProof}.h` |
 | The lamps of a frame: which are shaded for each pixel, squares of the others in a map, glows, beams, dark spots under things, the block for the shaders; rooms that do not see the sky | `lamp_frame.fdg` | the code in `Lights.cpp`, `Lights.h`, `InteriorVolumes.h` |
@@ -366,8 +367,11 @@ The numbers of a frame, nanoseconds before and now: the last pass 810 to 930 / 3
 brought together 105 / 60 and 117 / 75. `Prisma::runSteps` draws a chain that Fledge planned, directly or through the render graph
 (`NEMI_PRISMA_GRAPH_*`).
 
-Still C++: that a shader graph compiles (`graph/ShaderGraph.cpp`), the frame compositor, live tuning (`PrismaLiveTuning.h`) and the renderer `Prisma.cpp`.
+Still C++: the frame compositor, live tuning (`PrismaLiveTuning.h`) and the renderer `Prisma.cpp`.
 `tools/prisma/make_style_presets.py` writes `post_styles.fdg` now.
+
+Shader graphs: 400,000 random graphs, three quarters of them with something wrong, and those of the repository gave the same texts, numbers and errors as
+the C++. A graph takes 14.5 us, before 21.7. One text differs: "shader graph: " now stands before the error of a budget with an exponent, too.
 
 ## STRATA
 

@@ -409,7 +409,7 @@ fn warm_words(seed: int, g: gpu.Gpu, s: model_texts.Sources) -> [long] {
 }
 
 // Not the shaders, but with the places where something goes into them.
-fn _stubs() -> model_texts.Sources {
+fn stubs() -> model_texts.Sources {
 	let marks = "\n/*relief*/ /*relief_limits*/ /*relief_size*/\n/*vertex_graph*/ /*fragment_graph*/\nvoid main(){\n}\n"
 	let one = model_texts.Source { vertex: "whole"+marks, fragment: "whole"+marks, metal: "" }
 	return model_texts.Sources { whole: one, fine: model_texts.Source { vertex: "fine"+marks, fragment: "fine"+marks, metal: "" },
@@ -419,7 +419,7 @@ fn _stubs() -> model_texts.Sources {
 // The sum was made by engine/render/Renderer3DPipelines.cpp.
 test "a thing gets the program that it always had" {
 	var h: u64 = 1469598103934665603
-	for seed in 1..2000 { h = model_trial.fold(h, choice_words(seed, _stubs(), none, none, false)) }
+	for seed in 1..2000 { h = model_trial.fold(h, choice_words(seed, stubs(), none, none, false)) }
 	assert h==0xab3bce1073759e82
 }
 
@@ -430,7 +430,7 @@ test "programs with the same row have the same text" {
 		if let c = _choice(seed, none, none, []) {
 			if c.trouble!=""||c.ray!=0||c.graph!=none { continue }
 			let row = join(map(model_programs.shader_row(c), x => str(x)), " ")
-			let d = _described(seed, _stubs(), c)
+			let d = _described(seed, stubs(), c)
 			let text = $"{d.vertex}|{d.fragment}|{d.textures}|{d.uniforms}|{d.linear}|{d.linked}"
 			if has(known, row) {
 				again += 1
