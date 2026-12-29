@@ -51,7 +51,7 @@ template <class S> std::vector<BasicVec2<S>> laneLine(const RoadLine<S>& r, S ac
 }
 template <class S> bool driveTo(DriverDoes<S>& out, const DriverHow<S>& how, S yaw, S speed, BasicVec2<S> from, BasicVec2<S> to, S wanted) {
     const SmallMemory memory;
-    return CALL(traffic_drive)(detail::Items{&out, 3, sizeof(S)}, value(how.steer), value(how.throttle), value(how.brake), value(how.near), value(yaw), value(speed), value(from), value(to), value(wanted));
+    return CALL(traffic_drive)(detail::Items{&out, 3, sizeof(S)}, value(how.steer), value(how.throttle), value(how.brake), value(how.dead), value(yaw), value(speed), value(from), value(to), value(wanted));
 }
 template <class S> BasicVec2<S> pursue(BasicVec2<S> p, std::span<const BasicVec2<S>> points, S ahead) {
     const SmallMemory memory;

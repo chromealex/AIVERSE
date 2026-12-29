@@ -69,7 +69,7 @@ private:
             for (int k = 3; k < 5; ++k) number(c[k], 1024);
             uint32_t colour;
             std::memcpy(&colour, c + 5, 4);
-            for (int k = 0; k < 4; ++k) add((colour >> (8 * k) & 255) + 2 >> 2);   // the last bits differ between libraries
+            for (int k = 0; k < 4; ++k) add(((colour >> (8 * k) & 255) + 2) >> 2);   // the last bits differ between libraries
         }
     }
     gfx::DeviceInfo info_{gfx::Backend::GL33, false, false, "recorder"};

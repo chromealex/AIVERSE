@@ -1,5 +1,6 @@
 // What materials say about MACRO (engine/render/MacroMaterialAuthoring.h). The recorded result is that of the C++ that the Fledge code took the
 // place of.
+#include <array>
 #include "engine/render/MacroMaterialAuthoring.h"
 #include <chrono>
 #include <cstdio>
@@ -39,7 +40,7 @@ static bool rare(uint32_t n) { return !below(n); }
 static string q(const string& s) { return '"' + s + '"'; }
 static string number(double low, double high) {
     if (rare(60)) return rare(2) ? "null" : q("1");
-    if (rare(40)) return (const char*[]){"-1", "1e39", "2e40", "0", "1", "3"}[below(6)];
+    if (rare(40)) return std::array{"-1", "1e39", "2e40", "0", "1", "3"}[below(6)];
     char text[40];
     std::snprintf(text, sizeof text, "%.*g", 3 + int(below(7)), low + (high - low) * below(1025) / 1024);
     return text;
@@ -67,7 +68,7 @@ static string profile() {
     const uint32_t kind = below(3); // normal, height, granular
     f("version", rare(80) ? "2" : "1", 1);
     f("preset", rare(50) ? q("dust") : one(presets), 3);
-    f("mode", rare(60) ? one({"off", "Normal"}) : rare(20) ? q("off") : rare(80) ? "1" : q((const char*[]){"normal", "normalHeight", "granular"}[kind]), rare(3) ? 3 : 1);
+    f("mode", rare(60) ? one({"off", "Normal"}) : rare(20) ? q("off") : rare(80) ? "1" : q(std::array{"normal", "normalHeight", "granular"}[kind]), rare(3) ? 3 : 1);
     if (!rare(20)) f("tileMetres", "[" + number(.01, 4) + "," + number(.01, 4) + (rare(60) ? ",1]" : "]"), 1);
     f("maxDisplacementMetres", number(.0001, .01), 3);
     f("maxDetail", whole(1, 3));
@@ -100,8 +101,8 @@ static string profile() {
     }
     if (kind == 1 ? rare(2) : rare(40)) {
         Fields r;
-        r("subdivisionsU", rare(20) ? "3" : (const char*[]){"1", "2", "4", "8"}[below(4)]);
-        r("subdivisionsV", (const char*[]){"1", "2", "4", "8"}[below(4)]);
+        r("subdivisionsU", rare(20) ? "3" : std::array{"1", "2", "4", "8"}[below(4)]);
+        r("subdivisionsV", std::array{"1", "2", "4", "8"}[below(4)]);
         r("amplitudeMetres", number(0, .0001));
         r("twoSided", rare(30) ? "1" : rare(2) ? "true" : "false");
         f("fineRelief", r.done(), 1);

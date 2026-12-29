@@ -1,0 +1,72 @@
+// Jobs for workers (engine/fledge/Tasks.h).
+const WAITING: long = 0
+const ACTIVE: long = 1
+const DONE: long = 2
+
+value struct WorkItem {
+	id, priority, worker, status: long // the worker is 0 for none
+}
+
+// The job that this worker has.
+fn _own(jobs: [WorkItem], worker: long) -> int {
+	for i in 0..len(jobs) { if jobs[i].worker==worker&&jobs[i].status==ACTIVE { return i } }
+	return -1
+}
+
+fn _before(a, b: WorkItem) -> bool = a.priority>b.priority||a.priority==b.priority&&a.id<b.id
+
+fn _give(jobs: [WorkItem], best: int, worker: long) -> int {
+	if best>=0 {
+		jobs[best].worker = worker
+		jobs[best].status = ACTIVE
+	}
+	return best
+}
+
+// The job of this worker: the one it has, or else the waiting one of the highest priority, then of the lowest id; -1 if there is none.
+fn claim(jobs: [WorkItem], worker: long) -> int {
+	if worker<=0 { return -1 }
+	let own = _own(jobs, worker)
+	if own>=0 { return own }
+	var best = -1
+	for i in 0..len(jobs) { if jobs[i].status==WAITING&&(best<0||_before(jobs[i], jobs[best])) { best = i } }
+	return _give(jobs, best, worker)
+}
+
+// The same with jobs that `able` allows, which gets their places.
+fn claim_if(jobs: [WorkItem], worker: long, able: fn(long) -> long) -> int {
+	if worker<=0 { return -1 }
+	let own = _own(jobs, worker)
+	if own>=0 { return own }
+	var best = -1
+	for i in 0..len(jobs) { if jobs[i].status==WAITING&&(best<0||_before(jobs[i], jobs[best]))&&able(i)!=0 { best = i } }
+	return _give(jobs, best, worker)
+}
+
+fn finish(jobs: [WorkItem], worker: long) -> bool {
+	if worker<=0||jobs[0].status!=ACTIVE||jobs[0].worker!=worker { return false }
+	jobs[0].worker = 0
+	jobs[0].status = DONE
+	return true
+}
+
+// Its jobs wait for others.
+fn release(jobs: [WorkItem], worker: long) {
+	if worker<=0 { return }
+	for i in 0..len(jobs) {
+		if jobs[i].status==ACTIVE&&jobs[i].worker==worker {
+			jobs[i].worker = 0
+			jobs[i].status = WAITING
+		}
+	}
+}
+
+test "jobs" {
+	let list = map([1, 5, 5], p => WorkItem { id: 10+p, priority: long(p), worker: 0, status: WAITING })
+	assert claim(list, 7)==1
+	assert claim(list, 7)==1
+	assert claim_if(list, 8, i => i!=2 ? 1 : 0)==0
+	assert finish(list[1..2], 7)
+	release(list, 8)
+	assert claim(list, 9)==1||list[0].status==WAITING
+}

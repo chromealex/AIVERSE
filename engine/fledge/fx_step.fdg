@@ -2,6 +2,7 @@
 //
 // GPU-TWIN: engine/compute/shaders/particles.fdg for the emitters that a graphics card can run whole. SIMD: exempt: particles that follow each
 // other belong to different emitters, with different parts to calculate.
+use distance_lattice as lattices
 use fx_spawn
 use fx_table as tb
 use fx_world as fw
@@ -287,40 +288,7 @@ fn _sphere(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.Ve
 	return _hit_at(w, i, e, slot, share, scale, dt, middle+normal*(radius+0.001), normal)
 }
 
-// A place in a volume of distances: how far the surface is and where away from it is.
-value struct _Near {
-	inside: bool
-	far: f32
-	out: vectors.Vec
-}
-
-fn _mix(a, b, f: f32) -> f32 = a+(b-a)*f
-
-fn _near(t: [f32], v: int, p: vectors.Vec) -> _Near {
-	let side = int(t[v])
-	let spacing = t[v+1]
-	let r = (p-tb.vec(t, v+2))*(1.0/spacing)
-	let most = f32(side-1)
-	if !(r.x>=0.0&&r.y>=0.0&&r.z>=0.0&&r.x<=most&&r.y<=most&&r.z<=most) { return _Near { inside: false, far: 0.0, out: vectors.vec(0.0, 0.0, 0.0) } }
-	let i = min(int(r.x), side-2)
-	let j = min(int(r.y), side-2)
-	let k = min(int(r.z), side-2)
-	let x = r.x-f32(i)
-	let y = r.y-f32(j)
-	let z = r.z-f32(k)
-	let s = v+5+(k*side+j)*side+i
-	let up = s+side*side
-	let a = t[s]
-	let b = t[s+1]
-	let c = t[s+side]
-	let d = t[s+side+1]
-	let e = t[up]
-	let f = t[up+1]
-	let g = t[up+side]
-	let h = t[up+side+1]
-	let out = vectors.vec(_mix(_mix(b-a, d-c, y), _mix(f-e, h-g, y), z), _mix(_mix(c-a, d-b, x), _mix(g-e, h-f, x), z), _mix(_mix(e-a, f-b, x), _mix(g-c, h-d, x), y))
-	return _Near { inside: true, far: _mix(_mix(_mix(a, b, x), _mix(c, d, x), y), _mix(_mix(e, f, x), _mix(g, h, x), y), z), out: out*(1.0/spacing) }
-}
+fn _near(t: [f32], v: int, p: vectors.Vec) -> lattices.Near = lattices.near(t, v+5, int(t[v]), 1.0/t[v+1], tb.vec(t, v+2), p)
 
 // A volume of distances. The way is looked at in pieces of half a sample, 64 at most, so a thin wall can be missed on a long way.
 fn _distances(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.Vec, radius: f32) -> bool {

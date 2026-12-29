@@ -182,30 +182,35 @@ fn merged(t, over: Tree) -> Tree {
 
 const _HALVES = 134217729.0 // 2^27+1: splits an f64 into two halves of 26 bits
 
-// The number with at most six places after the point, as `%.6f` gives it, but without zeros at the end. `x` is below 2^53/10^6.
-fn decimal(x: f64) -> Tree {
+// The number with at most `places` places after the point, as `%.6f` gives it for 6, but without zeros at the end. `x` is below
+// 2^53/10^places, and there are at most nine places.
+fn decimals(x: f64, places: int) -> Tree {
+	var power = 1
+	for _ in 0..places { power *= 10 }
 	let size = abs(x)
-	let product = size*1000000.0
+	let product = size*f64(power)
 	// What the product lost: `part-0.5` alone would take the wrong side next to a tie.
 	let c = _HALVES*size
 	let high = c-(c-size)
 	let low = size-high
-	let lost = high*1000000.0-product+low*1000000.0
+	let lost = high*f64(power)-product+low*f64(power)
 	var whole = long(floor(product))
 	let over = product-floor(product)-0.5
 	if over+lost>0.0||over+lost==0.0&&whole%2==1 { whole += 1 }
 	let sign = x<0.0&&whole!=0 ? "-" : ""
-	var rest = int(whole%1000000)
-	let head = sign+str(whole/1000000)
+	var rest = int(whole%power)
+	let head = sign+str(whole/power)
 	if rest==0 { return literal(head) }
-	var digits = 6
+	var digits = places
 	while rest%10==0 {
 		rest = rest/10
 		digits -= 1
 	}
 	let tail = str(rest)
-	return literal(head+"."+slice("000000", 0, digits-len(tail))+tail)
+	return literal(head+"."+slice("000000000", 0, digits-len(tail))+tail)
 }
+
+fn decimal(x: f64) -> Tree = decimals(x, 6)
 
 test "a document stays as it was written" {
 	let t = "{\"a\":[1,1.50,-2e3,true,null],\"b\":{\"a\":\"x\\n\"},\"a\":2}"

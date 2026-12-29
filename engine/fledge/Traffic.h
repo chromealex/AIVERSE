@@ -26,7 +26,7 @@ template <class S> BasicVec2<S> nearestOnRoad(const RoadLine<S>& road, BasicVec2
 template <class S> std::vector<BasicVec2<S>> laneLine(const RoadLine<S>& road, S across, S from, S to, int32_t way);
 
 template <class S> struct DriverHow {
-    S steer, throttle, brake, near;
+    S steer, throttle, brake, dead;
 };
 template <class S> struct DriverDoes {
     S steer, throttle, brake;
