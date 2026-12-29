@@ -1,0 +1,320 @@
+// A gamepad that plays like a mouse (apps/client/ClientGamepad.h): the left stick moves a cursor that can hold on to things on the screen,
+// buttons click, press keys or do something of the game, two together do something else.
+// Buttons as nemi::platform::PadButton has them, then the triggers.
+const UP = 10
+const LT = 15
+const SLOTS = 17
+
+// What a button does.
+const NONE = 0
+const CLICK = 1
+const RIGHT_CLICK = 2
+const MIDDLE_CLICK = 3
+const KEY = 4
+const PAN = 5
+const ACTION = 6
+
+// Of a pair of buttons: the one that is held, the one that comes to it (the same: pressed twice), 1 if it does something, 1 if it sends.
+const PAIR = 4
+
+value struct PadRules {
+	dead: f32
+	speed: f32
+	pan: f32
+	zoom: f32
+	radius: f32
+	helds: int  // bits of the buttons that are the first of a pair
+	flick: bool // a flick of the stick goes to the next thing that way
+	snaps: bool
+}
+
+value struct PadHand {
+	x: f32
+	y: f32
+	from_x: f32 // where the button that sends went down
+	from_y: f32
+	quiet: int  // bits of buttons that were pressed as a part of a pair
+	triggers: int // before, bits
+	active: bool
+	flicked: bool
+	aiming: bool
+}
+
+value struct PadSticks {
+	lx: f32
+	ly: f32
+	rx: f32
+	ry: f32
+	lt: f32
+	rt: f32
+	down: int // bits of the buttons
+	was: int
+}
+
+// What came of a frame, in order.
+const MOVED = 0
+const DOES = 1      // the button `which` does its action
+const PAIR_DOES = 2 // the pair `which`
+const PRESSED = 3   // the button `which`: a key or a click
+const RELEASED = 4
+const WHEEL = 5
+
+value struct PadSaid {
+	what: int
+	which: int
+	x: f32 // from where, of an action; the steps of the wheel
+	y: f32
+}
+
+value struct PadPan {
+	x: f32
+	y: f32
+	count: int // of what was said
+}
+
+value struct PadWay {
+	x: f32
+	y: f32
+}
+
+// A stick without its dead zone, up to 1 at the rim.
+fn live(x, y, dead: f32) -> PadWay {
+	let far = sqrt(x*x+y*y)
+	if far<=dead||far<=0.0 { return PadWay { x: 0.0, y: 0.0 } }
+	let k = min(1.0, (far-dead)/(1.0-dead))/far
+	return PadWay { x: x*k, y: y*k }
+}
+
+fn kind_of(what: str) -> int {
+	match what {
+		"click" => { return CLICK }
+		"rightClick" => { return RIGHT_CLICK }
+		"middleClick" => { return MIDDLE_CLICK }
+		"pan" => { return PAN }
+		"upgrade" => { return ACTION }
+		"cancel" => { return ACTION }
+		_ => {}
+	}
+	for begin in ["send:", "ability:", "convert:", "event:"] { if starts_with(what, begin) { return ACTION } }
+	return starts_with(what, "key:") ? KEY : NONE
+}
+
+// The next thing that way, within 50 degrees; the nearer and straighter wins.
+fn _toward(h: PadHand, things: [f32], dx, dy: f32) -> int {
+	var pick = -1
+	var best: f32 = 1e30
+	for i in 0..len(things)/2 {
+		let vx = things[i*2]-h.x
+		let vy = things[i*2+1]-h.y
+		let d = sqrt(vx*vx+vy*vy)
+		if d<8.0 { continue }
+		let straight = (vx*dx+vy*dy)/d
+		if straight<0.64 { continue }
+		let score = d*(2.0-straight)
+		if score<best {
+			best = score
+			pick = i
+		}
+	}
+	return pick
+}
+
+fn _under(h: PadHand, things: [f32], radius: f32) -> int {
+	var pick = -1
+	var best = radius*radius
+	for i in 0..len(things)/2 {
+		let d = (things[i*2]-h.x)*(things[i*2]-h.x)+(things[i*2+1]-h.y)*(things[i*2+1]-h.y)
+		if d<best {
+			best = d
+			pick = i
+		}
+	}
+	return pick
+}
+
+fn _move(from: PadHand, r: PadRules, lx, ly, dt: f32, things: [f32]) -> PadHand {
+	var h = from
+	let far = sqrt(lx*lx+ly*ly)
+	let snaps = r.snaps&&len(things)>0
+	if snaps&&r.flick&&far>0.85&&!h.flicked {
+		let to = _toward(h, things, lx/far, ly/far)
+		h.flicked = true
+		if to>=0 {
+			h.x = things[to*2]
+			h.y = things[to*2+1]
+		}
+	} else if far>0.0&&!(h.flicked&&far>0.85) { // after a flick the stick that is still held moves nothing
+		let s = r.speed*far*far*dt // slow near the middle
+		h.x = h.x+lx/far*s
+		h.y = h.y+ly/far*s
+	}
+	if far<0.3 { h.flicked = false }
+	if snaps&&far==0.0 { // a cursor at rest settles on what is under it
+		let to = _under(h, things, r.radius)
+		if to>=0 {
+			let k = min(1.0, 14.0*dt)
+			h.x = h.x+(things[to*2]-h.x)*k
+			h.y = h.y+(things[to*2+1]-h.y)*k
+		}
+	}
+	return h
+}
+
+fn _bit(bits, i: int) -> bool = bits>>i&1!=0
+
+// The pair that the button i completes, -1 without one.
+fn _pair(pairs: [int], i, down: int, since: f32) -> int {
+	var hit = -1
+	for c in 0..len(pairs)/PAIR {
+		if pairs[c*PAIR+1]!=i { continue }
+		let first = pairs[c*PAIR]
+		if first!=i&&_bit(down, first) { return c }
+		if first==i&&since<0.3&&hit<0 { hit = c }
+	}
+	return hit
+}
+
+fn _sends(pairs: [int], i: int) -> bool {
+	for c in 0..len(pairs)/PAIR { if pairs[c*PAIR]==i&&pairs[c*PAIR+3]!=0 { return true } }
+	return false
+}
+
+// A frame. `since`: seconds since each button was pressed; `out` has room for 19.
+fn frame(hand: [PadHand], since: [f32], r: PadRules, s: PadSticks, dt, w, h: f32, things: [f32], kinds, pairs: [int], out: [PadSaid]) -> PadPan {
+	let none = PadPan { x: 0.0, y: 0.0, count: 0 }
+	var me = hand[0]
+	if me.x<0.0||me.y<0.0 {
+		me.x = w*0.5
+		me.y = h*0.5
+	}
+	let left = live(s.lx, s.ly, r.dead)
+	let right = live(s.rx, s.ry, r.dead)
+	var lt = s.lt>=r.dead ? s.lt : 0.0
+	var rt = s.rt>=r.dead ? s.rt : 0.0
+	if left.x!=0.0||left.y!=0.0||right.x!=0.0||right.y!=0.0||lt!=0.0||rt!=0.0||s.down!=0 { me.active = true }
+	if !me.active {
+		hand[0] = me
+		return none
+	}
+	let old = me
+	me = _move(me, r, left.x, left.y, dt, things)
+	me.x = min(max(me.x, 0.0), w)
+	me.y = min(max(me.y, 0.0), h)
+	var n = 0
+	if abs(me.x-old.x)>0.01||abs(me.y-old.y)>0.01 {
+		out[n] = PadSaid { what: MOVED, which: 0, x: 0.0, y: 0.0 }
+		n += 1
+	}
+	let triggers = (lt>0.5 ? 1 : 0)|(rt>0.5 ? 2 : 0)
+	let down = s.down|triggers<<LT
+	let was = s.was|me.triggers<<LT
+	var pan_x: f32 = 0.0
+	var pan_y: f32 = 0.0
+	for i in 0..SLOTS {
+		since[i] = since[i]+dt
+		let on = _bit(down, i)
+		let before = _bit(was, i)
+		if on&&!before {
+			if _bit(r.helds, i) { // quiet by itself; one that sends keeps from where
+				me.quiet = me.quiet|1<<i
+				if _sends(pairs, i) {
+					me.aiming = true
+					me.from_x = me.x
+					me.from_y = me.y
+				}
+				continue
+			}
+			let hit = _pair(pairs, i, down, since[i])
+			let twice = hit>=0&&pairs[hit*PAIR]==i
+			since[i] = twice ? 1.0 : 0.0 // three times is twice and once
+			if hit>=0 {
+				if pairs[hit*PAIR+2]!=0 {
+					out[n] = PadSaid { what: PAIR_DOES, which: hit, x: me.from_x, y: me.from_y }
+					n += 1
+				}
+				if !twice {
+					me.quiet = me.quiet|1<<i
+					continue
+				}
+			}
+		} else if !on&&before&&_bit(me.quiet, i) {
+			me.quiet = me.quiet&~(1<<i)
+			if _bit(r.helds, i) { me.aiming = false }
+			continue
+		}
+		if _bit(me.quiet, i)||i>=LT { continue }
+		if kinds[i]==PAN {
+			if on {
+				if i==UP { pan_y -= 1.0 }
+				if i==UP+1 { pan_y += 1.0 }
+				if i==UP+2 { pan_x -= 1.0 }
+				if i==UP+3 { pan_x += 1.0 }
+			}
+			continue
+		}
+		if on==before||kinds[i]==NONE||kinds[i]==ACTION&&!on { continue }
+		out[n] = PadSaid { what: kinds[i]==ACTION ? DOES : on ? PRESSED : RELEASED, which: i, x: me.from_x, y: me.from_y }
+		n += 1
+	}
+	me.triggers = triggers
+	if _bit(r.helds, LT) { lt = 0.0 } // a trigger that is a part of a pair does not zoom
+	if _bit(r.helds, LT+1) { rt = 0.0 }
+	let z = (rt-lt)*r.zoom*dt*6.0 // 6 steps in a second when it is all the way down
+	if z!=0.0 {
+		out[n] = PadSaid { what: WHEEL, which: 0, x: z, y: 0.0 }
+		n += 1
+	}
+	hand[0] = me
+	return PadPan { x: min(max(pan_x+right.x, -1.0), 1.0)*r.pan, y: min(max(pan_y+right.y, -1.0), 1.0)*r.pan, count: n }
+}
+
+fn _rest() -> PadHand = PadHand { x: -1.0, y: -1.0, from_x: 0.0, from_y: 0.0, quiet: 0, triggers: 0, active: false, flicked: false, aiming: false }
+
+fn _rules(helds: int) -> PadRules = PadRules { dead: 0.2, speed: 900.0, pan: 1.0, zoom: 1.0, radius: 70.0, helds, flick: true, snaps: true }
+
+fn _still(down, was: int) -> PadSticks = PadSticks { lx: 0.0, ly: 0.0, rx: 0.0, ry: 0.0, lt: 0.0, rt: 0.0, down, was }
+
+fn _zeros(n: int) -> [f32] {
+	let out: [f32] = []
+	for _ in 0..n { push(out, 0.0) }
+	return out
+}
+
+fn _said() -> [PadSaid] {
+	let out: [PadSaid] = []
+	for _ in 0..19 { push(out, PadSaid { what: -1, which: 0, x: 0.0, y: 0.0 }) }
+	return out
+}
+
+test "a click, a flick and the wheel" {
+	let hand = [_rest()]
+	let since = _zeros(SLOTS)
+	let out = _said()
+	let kinds = [CLICK, 0, 0, 0, 0, 0, 0, 0, 0, 0, PAN, PAN, PAN, PAN, 0, 0, 0]
+	assert frame(hand, since, _rules(0), _still(0, 0), 0.1, 800.0, 600.0, [], kinds, [], out).count==0&&!hand[0].active
+	let p = frame(hand, since, _rules(0), _still(1|1<<UP, 0), 0.1, 800.0, 600.0, [], kinds, [], out)
+	assert p.count==1&&p.y==-1.0&&out[0].what==PRESSED&&hand[0].x==400.0
+	let s = PadSticks { lx: 1.0, ly: 0.0, rx: 0.0, ry: 0.0, lt: 0.0, rt: 1.0, down: 0, was: 1 }
+	assert frame(hand, since, _rules(0), s, 0.1, 800.0, 600.0, [450.0, 310.0, 100.0, 300.0], kinds, [], out).count==3
+	assert hand[0].x==450.0&&out[0].what==MOVED&&out[1].what==RELEASED&&out[2].what==WHEEL&&out[2].x>0.59
+}
+
+test "pairs" {
+	let hand = [_rest()]
+	let since = _zeros(SLOTS)
+	let out = _said()
+	let kinds = [CLICK, ACTION, 0, 0, 0, KEY, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+	let pairs = [5, 0, 1, 1, 1, 1, 1, 0] // rb+a sends, b twice
+	let r = _rules(1<<5)
+	assert frame(hand, since, r, _still(1<<5, 0), 0.1, 800.0, 600.0, [], kinds, pairs, out).count==0&&hand[0].aiming
+	assert frame(hand, since, r, _still(1<<5|1, 1<<5), 0.1, 800.0, 600.0, [], kinds, pairs, out).count==1&&out[0].what==PAIR_DOES
+	assert frame(hand, since, r, _still(0, 1<<5|1), 0.1, 800.0, 600.0, [], kinds, pairs, out).count==0&&!hand[0].aiming
+	assert frame(hand, since, r, _still(2, 0), 0.5, 800.0, 600.0, [], kinds, pairs, out).count==1&&out[0].what==DOES
+	frame(hand, since, r, _still(0, 2), 0.1, 800.0, 600.0, [], kinds, pairs, out)
+	assert frame(hand, since, r, _still(2, 0), 0.1, 800.0, 600.0, [], kinds, pairs, out).count==2&&out[0].what==PAIR_DOES&&out[1].what==DOES
+}
+
+test "what a button does" {
+	assert kind_of("click")==CLICK&&kind_of("send:50")==ACTION&&kind_of("key:Q")==KEY&&kind_of("")==NONE&&kind_of("cancel")==ACTION
+	assert kind_of("clicks")==NONE
+}

@@ -3,9 +3,9 @@
 #pragma once
 
 #include <array>
-#include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace nemi::vivid {
@@ -81,17 +81,17 @@ public:
     void snap() noexcept;
     const FaceFrame& frame() const noexcept { return frame_; }
 
+    // The state as engine/fledge/face_mix.fdg has it: what each layer wants of each channel, and whether it does.
+    std::span<float> wishes() noexcept { return wishes_; }
+    std::span<std::uint8_t> wished() noexcept { return wished_; }
+
 private:
-    struct Source {
-        FaceFrame frame;
-        std::bitset<kChannelCount> active;
-    };
     static constexpr std::size_t kLayerCount = static_cast<std::size_t>(Layer::Count);
-    std::array<Source, kLayerCount> sources_{};
+    std::array<float, kLayerCount * kChannelCount> wishes_{};
+    std::array<std::uint8_t, kLayerCount * kChannelCount> wished_{};
     std::array<float, kLayerCount> layerWeights_{1, 1, 1};
     FaceFrame frame_{};
     float responseSeconds_ = 0.075f;
-    FaceFrame target() const noexcept;
 };
 
 } // namespace nemi::vivid

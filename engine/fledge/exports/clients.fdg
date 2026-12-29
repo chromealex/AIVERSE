@@ -4,9 +4,12 @@ use actor_screen
 use actor_touch
 use battle_report
 use hero_duel
+use match_file
+use pad_cursor
 use place_bot
 use place_door
 use place_link
+use pulse_route
 use real
 
 @export(nemi_fdg_door_guest) fn door_guest(name, out: [u8]) -> int {
@@ -187,4 +190,32 @@ use real
 
 @export(nemi_fdg_hands_say) fn hands_say(hands: actor_hands.ActorHands, right, ahead: f32, melee, moves: bool) -> actor_hands.ActorSaid {
 	return actor_hands.say(hands, right, ahead, melee, moves)
+}
+
+@export(nemi_fdg_pad_kind) fn pad_kind(what: str) -> int {
+	return pad_cursor.kind_of(what)
+}
+
+@export(nemi_fdg_pad_frame) fn pad_frame(hand: [pad_cursor.PadHand], since: [f32], r: pad_cursor.PadRules, s: pad_cursor.PadSticks, dt, w, h: f32, things: [f32], kinds, pairs: [int], out: [pad_cursor.PadSaid]) -> pad_cursor.PadPan {
+	return pad_cursor.frame(hand, since, r, s, dt, w, h, things, kinds, pairs, out)
+}
+
+@export(nemi_fdg_match_file_name) fn match_file_name(s: str) -> bool {
+	return match_file.is_name(s)
+}
+
+@export(nemi_fdg_match_file_kind) fn match_file_kind(stem, ending: str, record: bool) -> int {
+	return match_file.kind_of(stem, ending, record)
+}
+
+@export(nemi_fdg_match_file_head) fn match_file_head(map, setup: str, seed, content: u64, record: bool, body: int) -> [u8] {
+	return match_file.head(map, setup, seed, content, record, body)
+}
+
+@export(nemi_fdg_match_file_places) fn match_file_places(from: [u8], record: bool, players: [int]) -> match_file.MatchPlaces {
+	return match_file.places(from, record, players)
+}
+
+@export(nemi_fdg_pulse_route) fn pulse_route_read(s: str, frames: [u64], views: [f32], sizes: [int]) -> str {
+	return pulse_route.read(s, frames, views, sizes)
 }

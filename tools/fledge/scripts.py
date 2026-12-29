@@ -22,6 +22,7 @@ import generate
 ROOT = generate.ROOT
 API = ROOT / "engine/fledge/scripts"
 NAME = "nemi_scripts"
+KIT = ROOT / "tools/wizard/kit/scripts/view"   # the game wizard copies these into the games it makes
 LISTED = re.compile(r'"viewScripts"\s*:\s*\[([^\]]*)\]')
 
 
@@ -97,6 +98,8 @@ def main():
         parser.error("--project and --out go together")
     out = options.out or API / "generated"
     files = [file for project in ([options.project] if options.project else projects()) for file in scripts_of(project)]
+    if not options.project:
+        files += sorted(KIT.rglob("*.fdg"))
     if options.project and ready(files):
         # a demo of this repository needs no compiler
         shutil.copytree(API / "generated", out, dirs_exist_ok=True)
