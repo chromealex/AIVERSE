@@ -101,7 +101,7 @@ foreach(NEMI_RULES rules rule_minds devices voxels last_standing hidden_zones ra
 endforeach()
 nemi_fledge_test(volume engine/cloth/Volume.cpp)
 nemi_fledge_test(neural)
-foreach(NEMI_RULES liquid_files wreck_files)   # these need the solver and the ECS
+foreach(NEMI_RULES liquid_files wreck_files portals shatter)   # these need the solver and the ECS
     nemi_fledge_test(${NEMI_RULES})
     if(TARGET nemi_fledge_${NEMI_RULES}_tests)
         target_include_directories(nemi_fledge_${NEMI_RULES}_tests PRIVATE libraries/include)
