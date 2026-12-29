@@ -1,0 +1,121 @@
+// inspect_spfx: what a file with the state of particles on the GPU (.spfx) holds, as counts. It tells no place and no number of a frame unless
+// asked to, and never writes the state itself, see tools/spectrafx/README.md.
+//
+//   inspect_spfx [--json] [--report <safe.json>] [--bundle <safe.zip>] [--include-coordinates] [--include-identifiers] <checkpoint.spfx>
+//
+// Ends with 0 for a sound file, 1 for another one and 2 if it could not work.
+use byte_words as words
+use checkpoint_files as files
+use encoding
+use fs
+
+const USAGE = "usage: inspect_spfx [--json] [--report <safe.json>] [--bundle <safe.zip>] [--include-coordinates] [--include-identifiers] <checkpoint.spfx>\nAll output is redacted by DEFAULT; raw particle/VM data is never exported.\n"
+
+struct _Asked {
+	from, report, bundle: str
+	json, places, frames: bool
+}
+
+fn _asked(args: [str]) -> _Asked? {
+	let o = _Asked { from: "", report: "", bundle: "", json: false, places: false, frames: false }
+	var i = 0
+	while i<len(args) {
+		let a = args[i]
+		let more = i+1<len(args)
+		if a=="--json"&&!o.json { o.json = true }
+		else if a=="--include-coordinates"&&!o.places { o.places = true }
+		else if a=="--include-identifiers"&&!o.frames { o.frames = true }
+		else if a=="--report"&&o.report==""&&more {
+			i++
+			o.report = args[i]
+		} else if a=="--bundle"&&o.bundle==""&&more {
+			i++
+			o.bundle = args[i]
+		} else if o.from==""&&!starts_with(a, "--") { o.from = a }
+		else { return none }
+		i++
+	}
+	let sound = o.from!=""&&_target(o.report, o.from)&&_target(o.bundle, o.from)&&(o.bundle==""||o.bundle!=o.report)
+	if !sound { return none }
+	return o
+}
+
+fn _target(path, from: str) -> bool = path!=from&&path!="-"&&!starts_with(path, "--")
+
+fn _findings(bytes: [u8]) -> files.Findings {
+	let code = files.check(bytes)
+	let f = files.Findings { code, slots: 0, sum: 0, frame: 0, revision: 0, counts: array(8, 0), has_box: false, box: array(6, f32(0.0)) }
+	if code!=files.NONE { return f }
+	let bits = array(len(bytes)/4, 0)
+	words.get_all(bytes, 0, bits)
+	f.slots = bits[3]
+	f.revision = encoding.get_le(bytes, 16, 8)
+	f.frame = encoding.get_le(bytes, 24, 8)
+	f.sum = long(bits[10])&0xffffffff
+	let numbers: [f32] = map(bits, b => f32(encoding.f32_from_bits(u64(long(b)&0xffffffff))))
+	f.has_box = files.inspect(numbers, bits, f.counts, f.box)
+	return f
+}
+
+// Whether a path leads to this very text, by whatever name
+fn _holds(path, text: str) -> bool {
+	if !fs.exists(path) { return false }
+	if let now = fs.read(path, 0, len(text)+1) { return now==text }
+	return false
+}
+
+// Under another name first, so that nobody finds half of it
+fn _publish(path, text, what: str) -> ! {
+	let part = path+".tmp"
+	if let _ = fs.write(part, text) {} else {
+		if fs.exists(part) { fs.remove(part)? }
+		fail("cannot write "+what)
+	}
+	if let _ = fs.rename(part, path) {} else why {
+		fs.remove(part)?
+		fail($"cannot publish {what}: {why}")
+	}
+}
+
+fn _told(f: files.Findings, o: _Asked) -> str {
+	let c = f.counts
+	var out = $"SPFX V2: valid payload length and CRC32\nPhysical slots {f.slots}, live {c[files.LIVE]}, dead {c[files.DEAD]}\n"
+	out += $"Nonfinite live {c[files.NOT_FINITE]}, age anomalies {c[files.BAD_AGE]}, lifespan mirror anomalies {c[files.BAD_LIFE]}, life mismatches {c[files.NOT_ALIKE]}\n"
+	if o.frames { out += $"GPU frame {f.frame}, revision {f.revision}\n" }
+	if o.places&&f.has_box { out += $"World bounds {files.three(f.box, 0)} to {files.three(f.box, 3)}\n" }
+	if files.has_warnings(f) { out += "WARNING: unusual particle values (not hardware-verified)\n" }
+	return out+"Report redacts world bounds/identifiers unless explicitly enabled.\n"
+}
+
+fn _inspected(o: _Asked, say, warn: fn(str)) -> int! {
+	let size = fs.info(o.from)?.size
+	if size>files.MOST_BYTES { fail("file exceeds maximum bounded diagnostic payload") }
+	let text = fs.read(o.from, 0, size+1)?
+	if len(text)!=int(size) { fail("the file changed during the inspection") }
+	let f = _findings(encoding.bytes(text))
+	let safe = files.report(f, o.places, o.frames)
+	if o.report!="" {
+		if _holds(o.report, text) { fail("report path must differ from input") }
+		_publish(o.report, safe, "redacted report")?
+	}
+	if o.bundle!="" {
+		if f.code!=files.NONE {
+			warn("SPFX: invalid checkpoints cannot be bundled as valid diagnostics\n")
+			return 1
+		}
+		if _holds(o.bundle, text) { fail("bundle cannot overwrite raw input") }
+		if o.report!=""&&_holds(o.bundle, safe) { fail("bundle and JSON report must have distinct paths") }
+		_publish(o.bundle, str(files.bundle(f, [])), "safe ZIP bundle")?
+	}
+	if o.json { say(safe) }
+	else if f.code==files.NONE { say(_told(f, o)) }
+	else { warn($"SPFX inspection failed: {files.fault(f.code)}\n") }
+	return f.code==files.NONE ? 0 : 1
+}
+
+fn run(args: [str], say, warn: fn(str)) -> int {
+	if let o = _asked(args) {
+		if let code = _inspected(o, say, warn) { return code } else why { warn($"SPFX: {why}\n") }
+	} else { warn(USAGE) }
+	return 2
+}

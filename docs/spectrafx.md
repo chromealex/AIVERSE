@@ -3106,12 +3106,13 @@ bounding coordinates for finite live positions. A structural
 success does NOT certify numerical CPU/Metal parity or a
 correct gameplay state.
 
-The reusable offline CLI `tools/spectrafx/inspect_spfx.cpp`
+The reusable offline CLI `tools/programs/fledge/inspect_spfx.fdg`
 requires only a native C++20 compiler and the repository
 headers:
 
 ```sh
-c++ -std=c++20 -O2 -I. tools/spectrafx/inspect_spfx.cpp -o inspect_spfx
+bash tools/fledge/object.sh nemi_tools_fdg.o tools
+cc -DNEMI_TOOL='"inspect_spfx"' tools/programs/fledge/main.c nemi_tools_fdg.o -lm -lpthread -o inspect_spfx
 ./inspect_spfx path/to/checkpoint.spfx
 ./inspect_spfx --json path/to/checkpoint.spfx
 ```
@@ -3232,7 +3233,7 @@ privacy.includeWorldBounds=true;
 privacy.includeGpuIdentifiers=true;
 ```
 
-`tools/spectrafx/inspect_spfx.cpp` now defaults to redacted text
+`tools/programs/fledge/inspect_spfx.fdg` now defaults to redacted text
 and `--json`. The explicit `--report <safe.json>` argument
 creates one local JSON report, never auto-uploads or automatically
 includes the raw checkpoint. The optional
@@ -3370,7 +3371,7 @@ editor's **own** GPU preview are its last 180 sanitized
 sample counters included; external GPU pools do not
 inherit unrelated editor preview history.
 
-The offline `tools/spectrafx/inspect_spfx.cpp` utility now
+The offline `tools/programs/fledge/inspect_spfx.fdg` utility now
 also supports:
 
 ```sh

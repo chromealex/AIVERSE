@@ -12,7 +12,8 @@ play a VFX graph or load a savegame.
 From the **Nemi repository root**:
 
 ```sh
-c++ -std=c++20 -O2 -I. tools/spectrafx/inspect_spfx.cpp -o inspect_spfx
+bash tools/fledge/object.sh nemi_tools_fdg.o tools
+cc -DNEMI_TOOL='"inspect_spfx"' tools/programs/fledge/main.c nemi_tools_fdg.o -lm -lpthread -o inspect_spfx
 ./inspect_spfx path/to/checkpoint.spfx
 ./inspect_spfx --json path/to/checkpoint.spfx
 ```
@@ -198,7 +199,8 @@ with CRC32 and a **128 KiB** total byte cap.
 
 ```sh
 # Compile from the repository root; not yet executed for Stage 43.
-c++ -std=c++20 -O2 -I. tools/spectrafx/inspect_spfx.cpp -o inspect_spfx
+bash tools/fledge/object.sh nemi_tools_fdg.o tools
+cc -DNEMI_TOOL='"inspect_spfx"' tools/programs/fledge/main.c nemi_tools_fdg.o -lm -lpthread -o inspect_spfx
 
 # Explicitly save one local safe ZIP. Regardless of any other CLI flags,
 # this ZIP is ALWAYS redacted (world bounds and GPU IDs omitted).
