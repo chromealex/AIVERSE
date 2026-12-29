@@ -4,6 +4,7 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| [Capture of deformed shadow casters](../agent-handoffs/fledge-render-posed-capture.md) | `cast_roster.hear_posed` and `gi_movers` | `captureLumaRtDeformCasters` in the former LUMA header |
 | [Sky and block light in resident chunks](../agent-handoffs/fledge-render-voxel-light.md) | `voxel_light.resident` and `piece` share the world’s block IDs and light bytes with the existing solver. | Native chunk addresses and light copies for Fledge worlds. The C++ callback still uses the same solver. |
 | Hybrid lighting and signed distance field buffer layouts | `engine/compute/shaders/field_trace.fdg`, `engine/compute/shaders/mixed_rays.fdg` | [Six unused C++ declarations](../agent-handoffs/fledge-render-hybrid-layouts.md) |
 | Wind on crowns near the camera, on distant cards and in a sampled wind field | [`crown_wind.fdg`](../../engine/render/shaders/crown_wind.fdg) | Restore the three graph calls in `TerraWeaveVertexWind.h` and verify [their emitted shaders](../agent-handoffs/fledge-render-crown-graphs.md) |
@@ -1286,7 +1287,6 @@ The code is in Fledge and gives what the C++ gives; the C++ stays until nobody i
 - `engine/render/LumaMixedSceneOwners.h`: `cast_owners.fdg`
 - `engine/render/LumaModelDrawCasterSource.h`: `cast_draw.fdg`
 - `engine/render/LumaRigidModelCasterSource.h`: `cast_draw.fdg`
-- `engine/render/LumaRtDeformCasterSource.h`: `cast_roster.fdg`
 - `engine/render/LumaSceneCasters.h`: `cast_holes.fdg`
 - `engine/render/LumaScreen.cpp`: `luma_screen.fdg`
 - `engine/render/LumaStrataCasterSource.h`: `cast_strata.fdg`
