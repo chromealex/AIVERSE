@@ -9,6 +9,7 @@ use game/actor_play
 use game/actor_rules
 use game/chance
 use game/num
+use game/pairs
 use game/pools
 use game/vec
 use last_field as field
@@ -265,7 +266,7 @@ fn steer(h: host.Host, k: int) {
 	if let s = h.last {
 		let p = h.people
 		if actor_people.key(p, k, m.I_KEYS)!=0||actor_people.key(p, k, m.I_AHEAD)!=0 { return }
-		let c = _target(s)
+		let c = target(s)
 		let at = actor_people.pos(p, k)
 		let yaw = people_places.ring_turn(c[0], c[1], c[2], at.x, at.z)
 		if yaw<num.zero() { return }
@@ -277,7 +278,7 @@ fn steer(h: host.Host, k: int) {
 
 // ---- a tick ----
 
-fn _target(s: Standing) -> [num.Num] = s.circle[field.S_STAGE]==field.IDLE ? s.zone_r[field.Z_FIRST..field.Z_FIRST+3] : s.circle_r[3..6]
+fn target(s: Standing) -> [num.Num] = s.circle[field.S_STAGE]==field.IDLE ? s.zone_r[field.Z_FIRST..field.Z_FIRST+3] : s.circle_r[3..6]
 
 fn _phases(s: Standing) -> int = (len(s.zone)-field.Z_PHASES)/field.PHASE
 fn _phase(s: Standing, what: int) -> long = s.zone[field.Z_PHASES+field.PHASE*int(s.circle[field.S_PHASE])+what]
@@ -348,7 +349,7 @@ fn _crates(h: host.Host, s: Standing, now: long) {
 	for _ in 0..field.CRATE { push(s.falling, 0) }
 	for _ in 0..2 { push(s.falling_r, zero) }
 	let news = [0, 0]
-	let kept: int = field.crates(s.crate, s.crate_r, s.drops, s.falling, s.falling_r, count, _target(s), now, news)
+	let kept: int = field.crates(s.crate, s.crate_r, s.drops, s.falling, s.falling_r, count, target(s), now, news)
 	if kept>=0 {
 		if news[0]!=0 { _tell_crate(h, s, s.crate[field.C_FALL]!=0 ? kept-1 : kept+news[1]-1, 0) }
 		for i in kept..kept+news[1] {
@@ -469,7 +470,7 @@ fn view(h: host.Host, k: int) -> View? {
 		return View {
 			stage: int(s.circle[field.S_STAGE]), phase: int(s.circle[field.S_PHASE]), dive: len(s.divers)>0 ? int(s.divers[4*(k-1)]) : field.LANDED, left: _left(s, now),
 			alive: len(filter(range(0, h.people.count), i => s.players[table.PLAYER*i+table.LIFE]!=table.OUT)), teams_in, place: int(place), kills: int(s.players[own+table.KILLS]),
-			teams: len(s.teams)/table.TEAMS, circle, target: _target(s), strike: s.strike_r[..],
+			teams: len(s.teams)/table.TEAMS, circle, target: target(s), strike: s.strike_r[..],
 			under_fire: s.strike[field.F_STAGE]==field.F_WARNED||s.strike[field.F_STAGE]==field.F_ACTIVE, carrier: len(s.divers)>0 ? _carrier(s, now) : host.up(num.zero()), crates,
 			feed: s.feed[..], over: s.game[table.M_OVER]!=0, door: len(s.carrier)>0&&s.flight[2]!=0&&now>=s.flight[0]+s.door,
 			outside: !_inside(circle, actor_people.pos(h.people, k)), winner: s.game[table.M_WINNER]
@@ -488,6 +489,7 @@ fn _left(s: Standing, now: long) -> long {
 // ---- bytes ----
 
 fn _w(a: archive.Archive, v: [long], at, size: int) { v[at] = archive.wide(a, v[at], size) }
+fn _mark(a: archive.Archive, v: [long], at: int) { v[at] = archive.flag(a, v[at]!=0) ? 1 : 0 }
 fn _n(a: archive.Archive, v: [num.Num], at, count: int) { for i in at..at+count { v[i] = archive.number(a, v[i]) } }
 
 fn _fit[T](v: [T], count: int, one: T) {
@@ -505,13 +507,23 @@ fn _some(a: archive.Archive, v: [long], sizes: [int]) -> int {
 // `sizes` are those of the numbers in the order of the bytes, each with its place in the row.
 fn _row(a: archive.Archive, v: [long], at: int, sizes: [int]) { for i in 0..len(sizes) { _w(a, v, at+i, sizes[i]) } }
 
+// Rows in the order of their first numbers; of two with the same one the first.
+fn _by_number(v: [long], width: int) -> [long] {
+	let rows: {long: int} = {}
+	for i in 0..len(v)/width { if !has(rows, v[i*width]) { rows[v[i*width]] = i } }
+	let out: [long] = []
+	for id in pairs.in_order_of_keys(rows) { pairs.append(out, v[rows[id]*width..(rows[id]+1)*width]) }
+	return out
+}
+
 fn bytes(a: archive.Archive, s: Standing, by, with: [u8]) {
 	let zero = num.zero()
 	_row(a, s.circle, 0, [1, 4, 4, 4])
 	_n(a, s.circle_r, 0, 6)
 	_row(a, s.circle, field.S_STREAM, [8, 8])
-	_w(a, s.circle, field.S_BEGUN, 1)
-	_row(a, s.strike, 0, [1, 4, 4, 4, 1])
+	_mark(a, s.circle, field.S_BEGUN)
+	_row(a, s.strike, 0, [1, 4, 4, 4])
+	_mark(a, s.strike, field.F_BEGUN)
 	_n(a, s.strike_r, 0, 3)
 	_row(a, s.strike, field.F_STREAM, [8, 8])
 	_row(a, s.drops, 0, [4, 4])
@@ -520,28 +532,55 @@ fn bytes(a: archive.Archive, s: Standing, by, with: [u8]) {
 	for i in 0..falling {
 		_row(a, s.falling, 4*i, [4, 4, 4])
 		_n(a, s.falling_r, 2*i, 2)
-		_w(a, s.falling, 4*i+3, 1)
+		_mark(a, s.falling, 4*i+3)
 	}
 	_row(a, s.drops, field.D_STREAM, [8, 8])
-	_w(a, s.drops, field.D_BEGUN, 1)
+	_mark(a, s.drops, field.D_BEGUN)
 	_n(a, s.way, 0, 6)
-	_row(a, s.flight, 0, [4, 4, 1])
+	_row(a, s.flight, 0, [4, 4])
+	_mark(a, s.flight, 2)
 	let divers = _some(a, s.divers, [1, 4, 4, 1])
 	_fit(s.divers_r, 6*divers, zero)
 	for i in 0..divers {
 		_w(a, s.divers, 4*i, 1)
 		_n(a, s.divers_r, 6*i, 6)
-		_row(a, s.divers, 4*i+1, [4, 4, 1])
+		_row(a, s.divers, 4*i+1, [4, 4])
+		_mark(a, s.divers, 4*i+3)
 	}
 	let people = [8, 8, 1, 4, 4, 4, 4, 8, 8, 8]
 	for i in 0.._some(a, s.players, people) { _row(a, s.players, table.PLAYER*i, people) }
+	if !a.writing { s.players = _by_number(s.players, table.PLAYER) }
 	let team = [8, 4, 4]
 	for i in 0.._some(a, s.teams, team) { _row(a, s.teams, table.TEAMS*i, team) }
-	_row(a, s.game, 0, [8, 1, 1, 4])
+	if !a.writing { s.teams = _by_number(s.teams, table.TEAMS) }
+	_w(a, s.game, 0, 8)
+	_mark(a, s.game, 1)
+	_mark(a, s.game, 2)
+	_w(a, s.game, 3, 4)
 	for list in [by, with] {
 		_fit(list, int(archive.count(a, len(list), 1)), 0)
 		for i in 0..len(list) { list[i] = int(archive.wide(a, list[i], 1)) }
 	}
 	let line = [1, 8, 8, 8, 4]
 	for i in 0.._some(a, s.feed, line) { _row(a, s.feed, _FEED*i, line) }
+}
+
+// The same rules with an empty match, for one that is read.
+fn blank(s: Standing) -> Standing {
+	let zero = num.zero()
+	return Standing {
+		zone: s.zone, zone_r: s.zone_r, carrier: s.carrier, door: s.door, drop: s.drop, delay: s.delay, fire: s.fire, fire_r: s.fire_r, crate: s.crate, crate_r: s.crate_r,
+		knocks: s.knocks, finish: s.finish, friends: s.friends, lobby: s.lobby,
+		circle: array(len(s.circle), 0), circle_r: array(len(s.circle_r), zero), strike: array(len(s.strike), 0), strike_r: array(len(s.strike_r), zero),
+		drops: array(len(s.drops), 0), falling: [], falling_r: [], way: array(len(s.way), zero), flight: array(len(s.flight), 0), divers: [], divers_r: [],
+		game: array(len(s.game), 0), players: [], teams: [], feed: []
+	}
+}
+
+fn flies(s: Standing) -> bool = len(s.carrier)>0
+
+fn sound(s: Standing) -> bool {
+	if !field.sound_zone_state(s.circle, s.circle_r)||!field.sound_fire_state(s.strike, s.strike_r)||!field.sound_crates_state(s.drops, s.falling, s.falling_r, len(s.falling)/4) { return false }
+	if !field.sound_flight(s.flight[2]!=0, s.flight[0], s.flight[1], s.way)||!table.sound(s.game, s.players, s.teams) { return false }
+	return all(range(0, len(s.divers)/4), i => field.sound_jumper(s.divers[4*i..4*i+4], s.divers_r[6*i..6*i+6]))
 }

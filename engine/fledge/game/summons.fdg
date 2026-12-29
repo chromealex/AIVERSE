@@ -1,9 +1,10 @@
+use game/clones
 use game/num
 use game/outside
 use game/pairs
 use game/perks
-use summons as engine_summons
 use game/vec
+use summons as engine_summons
 
 const SUMMON_MAX_POINTS: int = 4096
 const SUMMON_MAX_PLAYERS: int = 64
@@ -358,3 +359,42 @@ fn step_summons(c: SummonConfig, defs: [SummonPointDef], state: SummonState, tic
 	return r
 }
 // deep
+
+fn new_summon_point_state() -> SummonPointState {
+	return SummonPointState {
+		occupant: 0,
+		progress: 0,
+		ready_at: 0,
+		used: false,
+		pending: false
+	}
+}
+
+fn new_ally_record() -> AllyRecord {
+	return AllyRecord {
+		entity: 0,
+		owner: 0,
+		unit: 0,
+		slot: -1,
+		spawned_at: 0,
+		expires_at: 0,
+		alive: true,
+		acquired: true
+	}
+}
+
+fn new_player_summons() -> PlayerSummons {
+	return PlayerSummons {
+		charges: 0,
+		next_charge_at: 0
+	}
+}
+
+fn clone_summon_state(x: SummonState) -> SummonState = SummonState { points: clones.clone_map_long_summon_point_state(x.points), allies: clones.clone_map_long_ally_record(x.allies), players: clones.clone_map_long_player_summons(x.players), last_tick: x.last_tick, initialized: x.initialized }
+
+fn valid(s: SummonState) -> bool {
+	let room = perks.new_call_rows()
+	let result = outside.perks_sound_summons(words(room, s))
+	perks.drop_call_rows(room)
+	return result
+}

@@ -18,7 +18,7 @@ fl_arr_long flat(std::span<const RectCm> areas) {
 }
 std::vector<RectCm> rects(const fl_arr_long& from) {
     std::vector<RectCm> out(size_t(from.len / 4));
-    if (!out.empty()) std::memcpy(out.data(), from.ptr, out.size() * sizeof(RectCm));
+    if (!out.empty()) std::memcpy(static_cast<void*>(out.data()), from.ptr, out.size() * sizeof(RectCm));
     return out;
 }
 std::span<const Real> numbers(std::span<const world::Bounds> boxes) {

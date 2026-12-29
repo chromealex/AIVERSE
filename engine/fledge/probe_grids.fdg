@@ -64,14 +64,14 @@ value struct GridPicture {
 	good: bool
 }
 
-fn _no_picture() -> GridPicture = GridPicture { bytes: 0, probes: 0, side: 0, stride: 0, columns: 0, rows: 0, width: 0, height: 0, good: false }
+fn no_picture() -> GridPicture = GridPicture { bytes: 0, probes: 0, side: 0, stride: 0, columns: 0, rows: 0, width: 0, height: 0, good: false }
 
 // As square as possible. Eight bytes for a point.
 fn picture(probes, side, most: int, budget: long) -> GridPicture {
-	if probes<1||side<2||side>64||most<side+2 { return _no_picture() }
+	if probes<1||side<2||side>64||most<side+2 { return no_picture() }
 	let stride = side+2
 	let limit = most/stride
-	if long(limit)*limit<probes { return _no_picture() }
+	if long(limit)*limit<probes { return no_picture() }
 	var low = 1
 	var high = limit
 	while low<high {
@@ -80,7 +80,7 @@ fn picture(probes, side, most: int, budget: long) -> GridPicture {
 	}
 	let rows = int((long(probes)+low-1)/low)
 	let points = long(low*stride)*(rows*stride)
-	if points>budget/8 { return _no_picture() }
+	if points>budget/8 { return no_picture() }
 	return GridPicture { bytes: points*8, probes: probes, side: side, stride: stride, columns: low, rows: rows, width: low*stride, height: rows*stride, good: true }
 }
 
@@ -373,7 +373,7 @@ test "pictures and levels" {
 	assert square(p, 5)==long(9)|long(9)<<32&&square(p, 10)==-1
 	assert !picture(10, 6, 16, 100000).good&&!picture(10, 6, 64, 8).good
 	let w = GridWish { grid: 1, volume: 5, x: 3.2, y: 0.0, z: -9.0, spacing: 1.0, budget: 100000000, nx: 4, ny: 4, nz: 4, light: 6, depth: 14, most: 4096 }
-	let l = GridLevel { place: GridPlace { grid: 0, volume: 0, x: 0.0, y: 0.0, z: 0.0, spacing: 0.0, nx: 0, ny: 0, nz: 0, cascade: 0 }, light: _no_picture(), depth: _no_picture(), bytes: 0 }
+	let l = GridLevel { place: GridPlace { grid: 0, volume: 0, x: 0.0, y: 0.0, z: 0.0, spacing: 0.0, nx: 0, ny: 0, nz: 0, cascade: 0 }, light: no_picture(), depth: no_picture(), bytes: 0 }
 	let out = array(3, l)
 	assert levels(w, out)&&out[0].place.x==1.0&&out[2].place.spacing==4.0&&out[2].place.volume==7
 	assert weight(out[0].place, 2.5, -0.5, -9.5, 1.0)==1.0&&weight(out[0].place, 9.0, 0.0, -9.0, 1.0)==0.0

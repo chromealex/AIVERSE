@@ -1,0 +1,1122 @@
+// A match that runs (engine/sim/Simulation.h): its commands and their record, the systems in the order in which they do a step, checksums, saves and
+// moments to come back to. Only commands change a match from outside, so the same commands give the same match everywhere.
+use game/archive
+use game/chance
+use game/clones
+use game/combat
+use game/command
+use game/commerce
+use game/crossing
+use game/digest
+use game/dungeon
+use game/economy
+use game/effects
+use game/encounters
+use game/environment
+use game/execution_trace
+use game/fidelity
+use game/field_ops
+use game/game
+use game/game_core
+use game/grid_fields
+use game/lanes
+use game/live_command
+use game/live_edits
+use game/mech
+use game/modes
+use game/num
+use game/originals
+use game/outside
+use game/pairs
+use game/persistent_ecs
+use game/planets
+use game/pools
+use game/progression
+use game/raid
+use game/raid_queries
+use game/save
+use game/settlers
+use game/simulation
+use game/traffic
+use game/units
+use game/vec
+use game/vision
+use game/world
+
+const SAVE_MAGIC = 0x35535641 // "AVS5"
+const OLD_SAVE_MAGIC = 0x56535452 // "RTSV"
+// 11 has who plays each side; 12 edited ground; 13 where shots began; 14 ways of units that wait; 15 a byte that says if numbers are doubles; 16 what a side
+// remembers in the fog; 17 plans of avoidance; 18 data of gameplay; 19 clocks of native commands; 20 painted regions and zones; 21 waves by scripts.
+const SAVE_VERSION = 21
+const MOST_ENTITIES = 16777216
+
+// Who this match is for its host. Never read from a save or a message.
+enum Role { Offline, Authority, LockstepPeer, ReplicaClient, Mirror, Replay }
+
+fn owns_world(r: Role) -> bool = r==Role.Offline||r==Role.Authority
+fn routes_input(r: Role) -> bool = r==Role.LockstepPeer||r==Role.ReplicaClient||r==Role.Mirror
+fn runs(r: Role) -> bool = r!=Role.ReplicaClient&&r!=Role.Mirror
+
+// `always`: runs in steps in which the clock of the game stands still, too.
+struct System { name: str, run: fn(game.Game), always: bool }
+
+// An owner of data that may be replaced while the match runs. `fold` gives the state after a payload, `install` takes it on.
+struct Owner {
+	target: str
+	most: int // bytes of a payload
+	save: fn() -> str
+	fold: fn(str, str) -> str! // the state before, the payload
+	install: fn(str, bool) -> bool // the state; if the match runs on with it. False: nothing has changed
+}
+
+struct Reloaded { base: str, current: str, sum: long }
+
+enum EditResult { Ok, NotReady, Hosted, Busy, Malformed, UnknownField, StaleEntity, Refused }
+
+struct Run {
+	g: game.Game
+	seed: u64
+	delay: long // steps between a command and its step
+	record: bool // keep the commands that were done
+	role: Role
+	session: bool // commands go to a host
+	sink: fn(command.Command) -> long
+	session_edits: bool // the session agreed on edits
+	edits_held: bool
+	systems: [System]
+	shared: {int: fn(command.Command)} // commands of parts that every game may have
+	parts: persistent_ecs.Registry
+	gates: [fn() -> bool]
+	on_ready: [fn()]
+	on_restored: [fn()]
+	ready: bool // all is set up
+	pending: {long: [command.Command]}
+	executed: [command.Command]
+	sequence: {int: long} // the last number of each player's commands
+	behind: f64 // seconds that have no step yet
+	owners: [Owner]
+	reloaded: {str: Reloaded}
+	pieces: live_command.Assembler
+	refusals: long // payloads of a record that could not be taken on
+	why: str // the last edit was refused
+	pause_asked: bool
+	trace: execution_trace.Trace?
+	clock: [fn() -> long] // one, when the systems are measured
+	times: [long] // of each system, together
+	step_times: [long]
+	measured: int // steps to measure
+}
+
+// A moment of a match, to come back to.
+struct Moment {
+	words: [long]
+	pending: {long: [command.Command]}
+	executed: int
+	sequence: {int: long}
+	reloaded: {str: str}
+}
+
+fn new_run(seed: u64, tick_rate, delay: long, record: bool, role: Role) -> Run {
+	let g = game.new_game()
+	g.tick_rate = tick_rate==0 ? 20 : tick_rate
+	g.dt = num.ratio(1, g.tick_rate)
+	g.chance = chance.make_random(seed, 0)
+	return run_of(g, seed, delay, record, role)
+}
+
+fn run_of(g: game.Game, seed: u64, delay: long, record: bool, role: Role) -> Run = Run {
+	g: g,
+	seed: seed,
+	delay: delay,
+	record: record,
+	role: role,
+	session: false,
+	sink: c => 0,
+	session_edits: false,
+	edits_held: false,
+	systems: [],
+	shared: {},
+	parts: persistent_ecs.registry(),
+	gates: [],
+	on_ready: [],
+	on_restored: [],
+	ready: false,
+	pending: {},
+	executed: [],
+	sequence: {},
+	behind: 0.0,
+	owners: [],
+	reloaded: {},
+	pieces: live_command.assembler(),
+	refusals: 0,
+	why: "",
+	pause_asked: false,
+	trace: none,
+	clock: [],
+	times: [],
+	step_times: [],
+	measured: 0
+}
+
+fn has_authority(r: Run) -> bool = owns_world(r.role)&&!r.session
+
+// Sides.
+
+fn seats(r: Run) -> [simulation.PlayerInfo] {
+	let o: [simulation.PlayerInfo] = []
+	if let all = r.g.player_roster {
+		for e in all.by_slot { push(o, pools.get(r.g.player_info, e)) }
+	}
+	return o
+}
+
+fn usual_controller(slot: int) -> command.SeatController = slot==1 ? command.SeatController.Human : command.SeatController.Computer
+
+fn _fill_seat(to, from: simulation.PlayerInfo) {
+	to.slot = from.slot
+	to.name = from.name
+	to.team = from.team
+	to.alive = from.alive
+	to.controller = from.controller
+}
+
+fn _new_seat(from: simulation.PlayerInfo) -> simulation.PlayerInfo {
+	let p = simulation.new_player_info()
+	_fill_seat(p, from)
+	return p
+}
+
+// The sides are entities; those that are there stay the same ones.
+fn set_seats(r: Run, all: [simulation.PlayerInfo]) {
+	let g = r.g
+	let roster = simulation.PlayerRoster { by_slot: [] }
+	if let old = g.player_roster { roster.by_slot = old.by_slot[..] }
+	while len(roster.by_slot)>len(all) { game.destroy(g, roster.by_slot[len(all)])
+		remove(roster.by_slot, len(all))
+	}
+	for i in 0..len(all) {
+		if i<len(roster.by_slot)&&pools.alive(g.living, roster.by_slot[i]) {
+			if pools.has(g.player_info, roster.by_slot[i]) {
+				_fill_seat(pools.get(g.player_info, roster.by_slot[i]), all[i])
+			} else {
+				pools.put(g.player_info, roster.by_slot[i], _new_seat(all[i]))
+			}
+		} else {
+			let e = game.create(g)
+			pools.put(g.player_info, e, _new_seat(all[i]))
+			if i<len(roster.by_slot) { roster.by_slot[i] = e } else { push(roster.by_slot, e) }
+		}
+	}
+	g.player_roster = roster
+}
+
+fn _restore_seats(r: Run, all: [simulation.PlayerInfo]) -> bool {
+	let g = r.g
+	if g.player_roster==none { return false }
+	let roster = pairs.the(g.player_roster)
+	if len(roster.by_slot)!=len(all) { return false }
+	for i in 0..len(all) {
+		if !pools.alive(g.living, roster.by_slot[i])||!pools.has(g.player_info, roster.by_slot[i]) { return false }
+		_fill_seat(pools.get(g.player_info, roster.by_slot[i]), all[i])
+	}
+	return true
+}
+
+// Systems. Setup adds them; what a map brings of its own comes before or after those of every match.
+
+fn add(r: Run, name: str, always: bool, run: fn(game.Game)) { push(r.systems, System { name: name, run: run, always: always }) }
+
+fn add_core(r: Run) {
+	let g = r.g
+	let rules = pairs.the(g.core.rules)
+	let modes_ = pairs.the(g.core.modes)
+	add(r, "economy", false, g => economy.sys_economy(g))
+	add(r, "fields", false, g => economy.sys_fields(g))
+	add(r, "production", false, g => economy.sys_production(g))
+	add(r, "construction", false, g => economy.sys_construction(g))
+	if rules.settlers { add(r, "settlers", false, g => settlers.sys_settlers(g)) }
+	if rules.lanes.enabled { add(r, "lanes", false, g => lanes.sys_lanes(g)) }
+	add(r, "garrison", false, g => economy.sys_garrison(g))
+	add(r, "waves", false, g => game_core.sys_script_waves(g))
+	add(r, "neutrals", false, g => world.sys_neutrals(g))
+	if rules.dungeon { add(r, "dungeon", false, g => dungeon.sys_dungeon(g)) }
+	add(r, "orders", false, g => units.sys_orders(g))
+	add(r, "mech", false, g => mech.sys_mech(g))
+	add(r, "abilities", false, g => combat.sys_abilities(g))
+	if rules.advanced_effects { add(r, "effects", false, g => effects.sys_effects(g)) }
+	if rules.originals { add(r, "originals", false, g => originals.sys_originals(g)) }
+	if rules.fidelity { add(r, "fidelity", false, g => fidelity.sys_fidelity(g)) }
+	add(r, "targeting", false, g => combat.sys_targeting(g))
+	if field_ops.field_ops_rules(g)!=none { add(r, "fieldops", false, g => field_ops.tick_field_ops(g)) }
+	// Clocks of weapons that count parts of a step go on once, before movement or an attack can use them.
+	if any(rules.types, t => any(t.weapons, w => w.precise_cooldown)) { add(r, "weapon.cadence", false, g => game_core.sys_weapon_cadence(g)) }
+	add(r, "movement", false, g => units.sys_movement(g))
+	if game_core.state(g).grid.surf!=none { add(r, "transit", false, g => planets.sys_transit(g)) }
+	add(r, "weapons", false, g => combat.sys_weapons(g))
+	add(r, "projectiles", false, g => combat.sys_projectiles(g))
+	if encounters.encounter_config(g)!=none { add(r, "encounters", false, g => encounters.tick_encounters(g)) }
+	if commerce.commerce_rules(g)!=none { add(r, "commerce", false, g => commerce.tick_commerce(g)) }
+	if raid_queries.raid_active(g) { add(r, "raid", false, g => raid.tick_raid(g)) }
+	if progression.progression_config(g)!=none { add(r, "progression", false, g => progression.tick_progression(g)) }
+	let around = environment.environment_def(g)
+	if around!=none { add(r, "environment", false, g => environment.tick_environment(g)) }
+	add(r, "death", false, g => combat.sys_death(g))
+	add(r, "capture", false, g => world.sys_capture(g))
+	add(r, "creep", false, g => world.sys_creep(g))
+	if grid_fields.grid_fields_data(g)!=none { add(r, "gridfields", false, g => grid_fields.tick_grid_fields(g)) }
+	add(r, "vision", true, g => vision.sys_vision(g))
+	if around!=none&&_has_fog(pairs.the(around)) { add(r, "environment3", false, g => environment.tick_environment_fog(g)) }
+	if modes_.any_ { add(r, "modes", false, g => modes.sys_modes(g)) } // these decide before a victory
+	add(r, "victory", true, g => game_core.sys_script_victory(g))
+	add(r, "triggers", true, g => game_core.sys_script_triggers(g)) // sees all that happened in the step
+	if g.core.script!=none&&pairs.the(g.core.script).user {
+		add(r, "scripts", true, g => game_core.sys_scripts(g))
+		add(r, "scripts.flush", true, g => game_core.sys_scripts_flush(g))
+	}
+	if modes_.any_&&modes_.stats {
+		let points = g.core.ai_kind!=none&&pairs.the(g.core.ai_kind).point_stats
+		add(r, "matchstats", true, g => modes.sys_match_stats(g, points))
+	}
+	if traffic.traffic_data(g)!=none { add(r, "traffic", false, g => traffic.tick_traffic_collect(g)) }
+	add(r, "outcome", true, g => game_core.freeze_outcome(g))
+	insert(r.systems, 0, System { name: "gameplayClock", run: g => game_core.gameplay_clock(g), always: true })
+}
+
+fn _has_fog(d: environment.EnvDef) -> bool = !d.fog.memory||d.fog.start_time>num.zero()
+
+fn finish_setup(r: Run) {
+	persistent_ecs.seal(r.parts)
+	r.ready = true
+	let all = r.on_ready
+	r.on_ready = []
+	for f in all { f() }
+}
+
+// Commands.
+
+// Gives the step in which it runs; 0 when this match takes none.
+fn submit(r: Run, c: command.Command) -> long {
+	if routes_input(r.role) {
+		if !r.session||c.player==0||c.type_==command.SET_SEAT_CONTROLLER||c.type_==live_command.EDIT { return 0 }
+		let sink = r.sink
+		return sink(c)
+	}
+	if !owns_world(r.role) { return 0 }
+	if r.session {
+		let sink = r.sink
+		return sink(c)
+	}
+	if c.tick<=r.g.tick { c.tick = r.g.tick+r.delay }
+	if c.seq==0 {
+		c.seq = get(r.sequence, c.player, long(0))+1
+		r.sequence[c.player] = c.seq
+	}
+	_wait(r, c)
+	return c.tick
+}
+
+fn _wait(r: Run, c: command.Command) {
+	if !has(r.pending, c.tick) { r.pending[c.tick] = [] }
+	if let t = r.trace { execution_trace.submitted(t, c, r.pending[c.tick]) }
+	push(r.pending[c.tick], c)
+}
+
+// Of a record or a host that has given them their step and number.
+fn inject(r: Run, c: command.Command) {
+	if has_authority(r)||r.role==Role.Replay { _wait(r, c) }
+}
+
+fn inject_session(r: Run, c: command.Command) -> bool {
+	if r.role!=Role.LockstepPeer||!r.session { return false }
+	_wait(r, c)
+	return true
+}
+
+// What the computer players and the systems have given.
+fn _take_sent(r: Run) {
+	let all = r.g.sent
+	r.g.sent = []
+	for c in all { submit(r, c) }
+}
+
+fn is_ready_to_step(r: Run) -> bool {
+	if !runs(r.role)||r.role==Role.LockstepPeer&&!r.session { return false }
+	for gate in r.gates {
+		if !gate() { return false }
+	}
+	return true
+}
+
+// One step; false when it has to wait.
+fn step(r: Run) -> bool {
+	if !is_ready_to_step(r) { return false }
+	let g = r.g
+	_take_sent(r)
+	let start = len(r.clock)>0 ? _now(r) : long(0)
+	g.events = []
+	if let t = r.trace { execution_trace.begin_tick(t, g.tick) }
+	if has(r.pending, g.tick) {
+		let all = r.pending[g.tick]
+		remove(r.pending, g.tick)
+		_run_commands(r, all)
+		game.flush(g)
+	}
+	while len(r.times)<len(r.systems) { push(r.times, 0) }
+	for i in 0..len(r.systems) {
+		let s = r.systems[i]
+		let before = len(r.clock)>0 ? _now(r) : long(0)
+		if let t = r.trace { execution_trace.begin_system(t, g.tick, s.name) }
+		if s.always||g.core.gameplay_run {
+			let run = s.run
+			run(g)
+		}
+		_take_sent(r)
+		game.flush(g)
+		if let t = r.trace { execution_trace.end(t, g.events) }
+		if len(r.clock)>0 { r.times[i] += _now(r)-before }
+	}
+	g.tick += 1
+	if len(r.clock)>0&&r.measured>0 {
+		push(r.step_times, _now(r)-start)
+		if len(r.step_times)>=r.measured { r.clock = [] }
+	}
+	return true
+}
+
+fn _now(r: Run) -> long {
+	let clock = r.clock[0]
+	return clock()
+}
+
+// The systems and whole steps are measured for `steps` steps.
+fn measure(r: Run, clock: fn() -> long, steps: int) -> bool {
+	if len(r.clock)>0||steps<1||steps>120 { return false }
+	r.clock = [clock]
+	r.times = []
+	r.step_times = []
+	r.measured = steps
+	return true
+}
+
+// Messages of a network come in any order: by player, then by number.
+fn _run_commands(r: Run, all: [command.Command]) {
+	pairs.sort_with(all, (a, b) => a.player!=b.player ? a.player<b.player : a.seq<b.seq)
+	live_command.reset(r.pieces)
+	// Edits that this client did already between the steps come again with those of the step: they run once.
+	let done = boundary_edits(r)
+	var at = 0
+	for c in all {
+		if c.type_==live_command.EDIT&&c.player==0&&at<len(done)&&_same_edit(c, done[at]) {
+			at += 1
+			continue
+		}
+		if let t = r.trace { execution_trace.begin_command(t, r.g.tick, c) }
+		_run_command(r, c)
+		_take_sent(r)
+		if let t = r.trace { execution_trace.end(t, r.g.events) }
+		if r.record { push(r.executed, c) }
+	}
+	live_command.reset(r.pieces)
+}
+
+fn _run_command(r: Run, c: command.Command) {
+	if live_command.is_data(c) {
+		_run_piece(r, c)
+		return
+	}
+	if c.type_==live_command.EDIT {
+		// Never of a player, and in a session only when all agreed; what happens by it is not told.
+		if c.player==0&&_agreed_edits(r) {
+			let n = len(r.g.events)
+			_do_edit(r, c, [])
+			_forget_events(r, n)
+			game.flush(r.g)
+		}
+	} else if has(r.shared, c.type_) {
+		let run = r.shared[c.type_]
+		run(c)
+	} else {
+		game_core.apply_command(r.g, c)
+	}
+	live_command.reset(r.pieces) // the pieces of a payload come one after another
+}
+
+fn _forget_events(r: Run, n: int) { while len(r.g.events)>n { pop(r.g.events) } }
+
+// Steps for the time that has gone by, at most `most`; how many there were.
+fn advance(r: Run, seconds: f64, most: int, stop_on_pause: bool) -> int {
+	let long_ = 1.0/f64(r.g.tick_rate)
+	r.behind += seconds*modes.speed_scale(r.g)
+	if stop_on_pause&&r.pause_asked {
+		r.behind = 0.0
+		return 0
+	}
+	var n = 0
+	while r.behind>=long_&&n<most {
+		if !step(r) {
+			r.behind = long_
+			return n
+		}
+		r.behind -= long_
+		n += 1
+		if stop_on_pause&&r.pause_asked {
+			r.behind = 0.0
+			return n
+		}
+	}
+	if n==most&&r.behind>long_ { r.behind = long_ } // a slow machine does not get further and further behind
+	return n
+}
+
+// How far the time is between the last step and the next, 0 to 1.
+fn between_steps(r: Run) -> f64 = r.behind*f64(r.g.tick_rate)
+
+fn take_pause(r: Run) -> bool {
+	let asked = r.pause_asked
+	r.pause_asked = false
+	return asked
+}
+
+// Watches one value from now on; false when there is no such value.
+fn trace_field(r: Run, e: pools.Entity, component, field: str) -> bool {
+	if !r.ready||r.session||!pools.alive(r.g.living, e) { return false }
+	let found = filter(live_edits.fields(), f => f.component==component&&f.name==field)
+	if len(found)==0 { return false }
+	let t = execution_trace.new_trace(e, found[0], () => pools.alive(r.g.living, e) ? live_edits.value(r.g, e, component, field) : none, r.g.tick, len(r.g.events))
+	if !execution_trace.is_recording(t) { return false }
+	r.trace = t
+	return true
+}
+
+// Something listens to event `i` of the step.
+fn deliver(r: Run, i: int, listen: fn()) {
+	if let t = r.trace { execution_trace.begin_delivery(t, r.g.events, i) }
+	listen()
+	if let t = r.trace { execution_trace.end(t, r.g.events) }
+}
+
+// Edits of a running match.
+
+fn _may_edit(r: Run) -> bool = has_authority(r)||r.role==Role.LockstepPeer&&r.session&&r.session_edits&&r.edits_held
+fn _agreed_edits(r: Run) -> bool = has_authority(r)||r.role==Role.Replay||r.role==Role.LockstepPeer&&r.session&&r.session_edits
+
+fn _is_busy(r: Run) -> bool = has(r.pending, r.g.tick)&&any(r.pending[r.g.tick], c => c.player==0)
+
+fn _next_number(r: Run) -> long = get(r.sequence, 0, long(0))+1
+
+// The edits that were done since the last step.
+fn boundary_edits(r: Run) -> [command.Command] {
+	let o: [command.Command] = []
+	var i = len(r.executed)
+	while i>0&&r.executed[i-1].tick==r.g.tick { i -= 1 }
+	for k in i..len(r.executed) {
+		if r.executed[k].player==0&&r.executed[k].type_==live_command.EDIT { push(o, r.executed[k]) }
+	}
+	return o
+}
+
+fn _same_edit(a, b: command.Command) -> bool {
+	if a.player!=b.player||a.flags!=b.flags||a.type_!=b.type_||a.target_!=b.target_||a.param!=b.param||len(a.units)!=len(b.units)||len(a.args_)!=len(b.args_) { return false }
+	if a.point.x!=b.point.x||a.point.y!=b.point.y||a.point.z!=b.point.z { return false }
+	for i in 0..len(a.units) {
+		if a.units[i]!=b.units[i] { return false }
+	}
+	for i in 0..len(a.args_) {
+		if a.args_[i]!=b.args_[i] { return false }
+	}
+	return true
+}
+
+fn _check_edit(r: Run, e: live_command.LiveEdit) -> EditResult {
+	let g = r.g
+	let lives = pools.alive(g.living, e.entity)
+	if e.op==live_command.SET_FIELD {
+		let found = filter(live_edits.fields(), f => f.component==e.component&&f.name==e.field)
+		if len(found)==0 { return EditResult.UnknownField }
+		if len(e.value)!=(found[0].kind==live_edits.ValueKind.Three ? 3 : 1) { return EditResult.Malformed }
+		return lives ? EditResult.Ok : EditResult.StaleEntity
+	}
+	if e.op==live_command.SPAWN {
+		return len(e.value)!=1||e.value[0]<0||e.value[0]>len(seats(r)) ? EditResult.Malformed : EditResult.Ok
+	}
+	if !lives { return EditResult.StaleEntity }
+	if e.op==live_command.REMOVE { return pools.has(g.player_info, e.entity) ? EditResult.Refused : EditResult.Ok }
+	let there = persistent_ecs.component_value(r.parts, e.component, e.entity).found
+	if there==persistent_ecs.Found.Failed { return EditResult.UnknownField }
+	return (e.op==live_command.ADD_COMPONENT)!=(there==persistent_ecs.Found.Absent) ? EditResult.Refused : EditResult.Ok
+}
+
+// `made` gets the entity of a spawn.
+fn _do_edit(r: Run, c: command.Command, made: [pools.Entity]) -> bool {
+	let found = live_command.decode(c)
+	if found==none { return false }
+	let e = pairs.the(found)
+	if _check_edit(r, e)!=EditResult.Ok { return false }
+	if e.op==live_command.SET_FIELD { return live_edits.set(r.g, e.entity, e.component, e.field, e.value) }
+	if e.op==live_command.SPAWN {
+		let new_ = live_edits.add(r.g, e.component, int(e.value[0]), e.point)
+		push(made, new_)
+		return new_.index!=pools.NONE
+	}
+	if e.op==live_command.REMOVE { return live_edits.remove(r.g, e.entity) }
+	let op = e.op==live_command.ADD_COMPONENT ? persistent_ecs.Edit.Add : e.op==live_command.SET_COMPONENT ? persistent_ecs.Edit.Set : persistent_ecs.Edit.Remove
+	r.why = persistent_ecs.edit(r.parts, r.g.living, op, e.component, e.entity, e.bytes)
+	return r.why==""
+}
+
+fn apply_edit(r: Run, edit: live_command.LiveEdit, made: [pools.Entity]) -> EditResult {
+	r.why = ""
+	if !r.ready { return EditResult.NotReady }
+	if !_may_edit(r) { return EditResult.Hosted }
+	if _is_busy(r) { return EditResult.Busy } // a replay has to do it in the same order
+	let sent = live_command.encode(edit)
+	if sent==none { return EditResult.Malformed }
+	let c = pairs.the(sent)
+	let e = live_command.decode(c)
+	if e==none { return EditResult.Malformed }
+	let good = _check_edit(r, pairs.the(e))
+	if good!=EditResult.Ok { return good }
+	c.tick = r.g.tick
+	c.seq = _next_number(r)
+	let n = len(r.g.events)
+	if let t = r.trace { execution_trace.begin_command(t, r.g.tick, c) }
+	let ok = _do_edit(r, c, made)
+	_forget_events(r, n)
+	if let t = r.trace { execution_trace.end(t, r.g.events) }
+	if !ok { return EditResult.Refused }
+	r.sequence[0] = c.seq
+	game.flush(r.g)
+	if r.record { push(r.executed, c) }
+	return EditResult.Ok
+}
+
+// The edits that a session agreed on, between two steps, as the step would do them.
+fn apply_agreed(r: Run, all: [command.Command]) -> EditResult {
+	if !r.ready { return EditResult.NotReady }
+	if r.role==Role.Replay||!_agreed_edits(r) { return EditResult.Hosted }
+	if !r.record { return EditResult.NotReady }
+	if len(all)==0||any(all, c => c.player!=0||c.type_!=live_command.EDIT) { return EditResult.Malformed }
+	if _is_busy(r) { return EditResult.Busy }
+	let n = len(r.g.events)
+	var ok = true
+	live_command.reset(r.pieces)
+	let refused = r.refusals
+	for x in all {
+		let c = command.clone_command(x)
+		c.tick = r.g.tick
+		c.seq = _next_number(r)
+		r.sequence[0] = c.seq
+		c.flags = c.flags&253
+		if live_command.is_data(c) {
+			_run_piece(r, c)
+		} else {
+			live_command.reset(r.pieces)
+			if !_do_edit(r, c, []) { ok = false }
+			game.flush(r.g)
+		}
+		push(r.executed, c)
+	}
+	live_command.reset(r.pieces)
+	_forget_events(r, n)
+	game.flush(r.g)
+	return ok&&refused==r.refusals ? EditResult.Ok : EditResult.Refused
+}
+
+// Data that owners take on while the match runs.
+
+fn own(r: Run, o: Owner) -> bool {
+	if r.ready||!live_command.is_name(o.target)||o.most<1||o.most>live_command.LONGEST_PAYLOAD||_owner(r, o.target)>=0 { return false }
+	push(r.owners, o)
+	return true
+}
+
+fn _owner(r: Run, target: str) -> int {
+	for i in 0..len(r.owners) {
+		if r.owners[i].target==target { return i }
+	}
+	return -1
+}
+
+fn _sum(s: str) -> long {
+	let h = digest.new_hasher()
+	digest.text(h, s)
+	return digest.value_of(h)
+}
+
+fn _saved(o: Owner) -> str {
+	let save_ = o.save
+	return save_()
+}
+
+fn _folded(o: Owner, state, payload: str) -> str! {
+	let fold = o.fold
+	return fold(state, payload)
+}
+
+fn _after(o: Owner, state, payload: str) -> str? {
+	let nothing: str? = none
+	return match _folded(o, state, payload) {
+		ok(s) => s
+		err(_) => nothing
+	}
+}
+
+fn data_state(r: Run, target: str) -> str {
+	if has(r.reloaded, target) { return r.reloaded[target].current }
+	let at = _owner(r, target)
+	return at<0 ? "" : _saved(r.owners[at])
+}
+
+fn is_reloaded(r: Run, target: str) -> bool = has(r.reloaded, target)&&r.reloaded[target].current!=r.reloaded[target].base
+
+// What is wrong with a payload; it is not taken on.
+fn check_data(r: Run, target, payload: str) -> str {
+	let at = _owner(r, target)
+	if at<0 { return "unknown target" }
+	if payload==""||len(payload)>r.owners[at].most { return "payload size" }
+	return match _folded(r.owners[at], data_state(r, target), payload) {
+		ok(_) => ""
+		err(e) => e
+	}
+}
+
+fn _install(r: Run, target, state: str) -> bool {
+	let at = _owner(r, target)
+	if at<0||!has(r.reloaded, target) { return false }
+	let slot = r.reloaded[target]
+	if slot.current==state { return true }
+	let install = r.owners[at].install
+	if !install(state, false) { return false }
+	slot.current = state
+	slot.sum = _sum(state)
+	return true
+}
+
+fn _fold_in(r: Run, target, payload: str) -> bool {
+	r.why = check_data(r, target, payload)
+	if r.why!="" { return false }
+	let o = r.owners[_owner(r, target)]
+	let before = data_state(r, target)
+	let folded = _after(o, before, payload)
+	if folded==none { return false }
+	let next = pairs.the(folded)
+	let install = o.install
+	if !install(next, true) { return false }
+	if !has(r.reloaded, target) { r.reloaded[target] = Reloaded { base: before, current: before, sum: 0 } }
+	r.reloaded[target].current = next
+	r.reloaded[target].sum = _sum(next)
+	return true
+}
+
+fn apply_data(r: Run, target: str, payload: [u8]) -> EditResult {
+	if !r.ready { return EditResult.NotReady }
+	if !_may_edit(r) { return EditResult.Hosted }
+	if !r.record { return EditResult.NotReady } // the record carries the payload
+	if _is_busy(r) { return EditResult.Busy }
+	if _owner(r, target)<0 { return EditResult.UnknownField }
+	let all = live_command.pieces(target, payload)
+	if len(all)==0 { return EditResult.Malformed }
+	let n = len(r.g.events)
+	let ok = _fold_in(r, target, str(payload))
+	_forget_events(r, n)
+	if !ok { return EditResult.Refused }
+	game.flush(r.g)
+	for c in all {
+		c.tick = r.g.tick
+		c.seq = _next_number(r)
+		r.sequence[0] = c.seq
+		push(r.executed, c)
+	}
+	return EditResult.Ok
+}
+
+fn _run_piece(r: Run, c: command.Command) {
+	if c.player!=0||!_agreed_edits(r) {
+		live_command.reset(r.pieces)
+		return
+	}
+	let whole = live_command.feed(r.pieces, c)
+	if whole==none { return }
+	let n = len(r.g.events)
+	let p = pairs.the(whole)
+	if !_fold_in(r, p.target, str(p.data)) { r.refusals += 1 }
+	_forget_events(r, n)
+	game.flush(r.g)
+}
+
+// After a save was read: what owners keep outside of the match is made again from the record.
+fn _install_record(r: Run) -> bool {
+	live_command.reset(r.pieces)
+	let states: {str: str} = {}
+	let pieces = live_command.assembler()
+	for c in r.executed {
+		if !live_command.is_data(c) {
+			live_command.reset(pieces)
+			continue
+		}
+		let whole = live_command.feed(pieces, c)
+		if whole==none { continue }
+		let p = pairs.the(whole)
+		let at = _owner(r, p.target)
+		if at<0 { return false }
+		if !has(states, p.target) { states[p.target] = has(r.reloaded, p.target) ? r.reloaded[p.target].base : _saved(r.owners[at]) }
+		let next = _after(r.owners[at], states[p.target], str(p.data))
+		if next==none { return false }
+		states[p.target] = pairs.the(next)
+	}
+	for target in pairs.in_order_of_keys(r.reloaded) {
+		if !has(states, target)&&!_install(r, target, r.reloaded[target].base) { return false }
+	}
+	for target in pairs.in_order_of_keys(states) {
+		if !has(r.reloaded, target) {
+			let base = _saved(r.owners[_owner(r, target)])
+			r.reloaded[target] = Reloaded { base: base, current: base, sum: _sum(base) }
+		}
+		if !_install(r, target, states[target]) { return false }
+	}
+	return true
+}
+
+// Checksums.
+
+fn _header(r: Run, h: digest.Hasher, with_data: bool) {
+	digest.section(h, "sim.tick", 0, 0)
+	digest.narrow(h, r.g.tick)
+	digest.section(h, "sim.rng", 0, 0)
+	digest.wide(h, chance.state(r.g.chance))
+	digest.section(h, "sim.players", 0, 0)
+	let all = seats(r)
+	for p in all {
+		digest.narrow(h, p.slot)
+		digest.narrow(h, p.team)
+		digest.narrow(h, p.alive ? 1 : 0)
+	}
+	digest.section(h, "sim.controllers", 0, 0)
+	for p in all {
+		if p.controller!=usual_controller(p.slot) {
+			digest.narrow(h, 0x53454154)
+			digest.narrow(h, p.slot)
+			digest.narrow(h, command.ordinal_seat_controller(p.controller))
+		}
+	}
+	digest.section(h, "sim.liveData", 0, 0)
+	if !with_data { return }
+	for target in pairs.in_order_of_keys(r.reloaded) {
+		if is_reloaded(r, target) {
+			digest.narrow(h, 0x4c444154)
+			digest.text(h, target)
+			digest.wide(h, r.reloaded[target].sum)
+		}
+	}
+}
+
+fn hash(r: Run, h: digest.Hasher, with_data: bool) {
+	_header(r, h, with_data)
+	digest.section(h, "module", 0, 0)
+	game_core.hash_state(r.g, h)
+	digest.section(h, "ecs.persistent", 0, 0)
+	persistent_ecs.hash(r.parts, h)
+}
+
+fn checksum(r: Run) -> long {
+	let h = digest.new_hasher()
+	hash(r, h, true)
+	return digest.value_of(h)
+}
+
+// Without the marks of data that was reloaded.
+fn state_checksum(r: Run) -> long {
+	let h = digest.new_hasher()
+	hash(r, h, false)
+	return digest.value_of(h)
+}
+
+// Moments.
+
+fn moment(r: Run) -> Moment {
+	let words: [long] = []
+	crossing.save(r.g, words, [])
+	let pending: {long: [command.Command]} = {}
+	for t in keys(r.pending) { pending[t] = map(r.pending[t], c => command.clone_command(c)) }
+	let sequence: {int: long} = {}
+	for p in keys(r.sequence) { sequence[p] = r.sequence[p] }
+	let reloaded: {str: str} = {}
+	for t in keys(r.reloaded) { reloaded[t] = r.reloaded[t].current }
+	return Moment { words: words, pending: pending, executed: len(r.executed), sequence: sequence, reloaded: reloaded }
+}
+
+fn _put_back(r: Run, m: Moment) {
+	crossing.load(r.g, crossing.Row { w: m.words, at: 0 })
+	r.pending = {}
+	for t in keys(m.pending) { r.pending[t] = map(m.pending[t], c => command.clone_command(c)) }
+	r.sequence = {}
+	for p in keys(m.sequence) { r.sequence[p] = m.sequence[p] }
+	r.g.events = []
+	r.g.sent = []
+	r.behind = 0.0
+	live_command.reset(r.pieces)
+	for t in keys(r.reloaded) { _install(r, t, has(m.reloaded, t) ? m.reloaded[t] : r.reloaded[t].base) }
+}
+
+fn _restored(r: Run, serial: long) {
+	r.g.restored = serial+1
+	r.pause_asked = false
+	r.trace = none
+	for f in r.on_restored { f() }
+}
+
+fn go_back(r: Run, m: Moment) {
+	let serial = r.g.restored
+	_put_back(r, m)
+	while len(r.executed)>m.executed { pop(r.executed) }
+	_restored(r, serial)
+}
+
+// Saves.
+
+fn _command(a: archive.Archive, c: command.Command) {
+	c.tick = archive.half(a, c.tick)
+	c.player = archive.small(a, c.player, 1)
+	c.flags = archive.small(a, c.flags, 1)
+	c.type_ = archive.small(a, c.type_, 2)
+	c.seq = archive.half(a, c.seq)
+	let many = archive.count(a, len(c.units), 1)
+	if !a.writing { c.units = array(many, pools.nobody()) }
+	for i in 0..many { c.units[i] = archive.entity(a, c.units[i]) }
+	c.target_ = archive.entity(a, c.target_)
+	c.point = archive.point(a, c.point)
+	c.param = archive.wide(a, c.param, 8)
+	let args_ = archive.count(a, len(c.args_), 1)
+	if !a.writing { c.args_ = array(args_, long(0)) }
+	for i in 0..args_ { c.args_[i] = archive.wide(a, c.args_[i], 8) }
+}
+
+fn _commands(a: archive.Archive, all: [command.Command]) {
+	let n = archive.count(a, len(all), 1)
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(all, command.new_command()) }
+		_command(a, all[i])
+	}
+}
+
+fn _pending(a: archive.Archive, all: {long: [command.Command]}) {
+	let n = archive.count(a, len(all), 1)
+	if a.writing {
+		for t in pairs.in_order_of_keys(all) {
+			archive.half(a, t)
+			_commands(a, all[t])
+		}
+		return
+	}
+	for _ in 0..n {
+		if !a.ok { return }
+		let t = archive.half(a, 0)
+		let some: [command.Command] = []
+		_commands(a, some)
+		if !has(all, t) { all[t] = some }
+	}
+}
+
+fn _numbers(a: archive.Archive, all: {int: long}) {
+	let n = archive.count(a, len(all), 1)
+	if a.writing {
+		for p in pairs.in_order_of_keys(all) {
+			archive.small(a, p, 1)
+			archive.half(a, all[p])
+		}
+		return
+	}
+	for _ in 0..n {
+		if !a.ok { return }
+		let p = archive.small(a, 0, 1)
+		let v = archive.half(a, 0)
+		if !has(all, p) { all[p] = v }
+	}
+}
+
+fn _seat(a: archive.Archive, p: simulation.PlayerInfo) {
+	p.slot = archive.small(a, p.slot, 1)
+	p.name = archive.text(a, p.name)
+	p.team = archive.small(a, p.team, 1)
+	p.alive = archive.flag(a, p.alive)
+	if a.format_version>=11&&!a.legacy_planet_v11 {
+		let kind = archive.small(a, command.ordinal_seat_controller(p.controller), 1)
+		if kind>2 { archive.fail(a) } else { p.controller = command.seat_controller_of(kind) }
+	} else if !a.writing { p.controller = usual_controller(p.slot) }
+}
+
+fn _seats(a: archive.Archive, all: [simulation.PlayerInfo]) {
+	let n = archive.count(a, len(all), 1)
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(all, simulation.new_player_info()) }
+		_seat(a, all[i])
+	}
+}
+
+fn _living(a: archive.Archive, w: pools.Living) {
+	let gens = archive.count(a, len(w.gens), 1)
+	if !a.writing { w.gens = array(gens, u32(0)) }
+	for i in 0..gens { w.gens[i] = archive.half(a, w.gens[i]) }
+	let alive = archive.count(a, len(w.alive), 1)
+	if !a.writing {
+		w.alive = []
+		for _ in 0..alive { push(w.alive, 0) }
+	}
+	for i in 0..alive { w.alive[i] = archive.small(a, w.alive[i], 1) }
+	let free = archive.count(a, len(w.free), 1)
+	if !a.writing { w.free = array(free, u32(0)) }
+	for i in 0..free { w.free[i] = archive.half(a, w.free[i]) }
+	let later = archive.count(a, len(w.later), 1)
+	if !a.writing { w.later = array(later, pools.nobody()) }
+	for i in 0..later { w.later[i] = archive.entity(a, w.later[i]) }
+}
+
+fn _is_sound(w: pools.Living) -> bool {
+	let n = len(w.gens)
+	if n>MOST_ENTITIES||len(w.alive)!=n||len(w.free)>n { return false }
+	var living = 0
+	for x in w.alive {
+		if x>1 { return false }
+		living += x
+	}
+	if living+len(w.free)!=n { return false }
+	let seen = array(n, false)
+	for i in w.free {
+		if i>=n||w.alive[int(i)]!=0||seen[int(i)] { return false }
+		seen[int(i)] = true
+	}
+	return true
+}
+
+// Empty when the match cannot be written.
+fn write(r: Run) -> [u8] {
+	let g = r.g
+	let nothing: [u8] = []
+	_take_sent(r)
+	let all = seats(r)
+	var version: long = any(all, p => p.controller!=usual_controller(p.slot)) ? 11 : persistent_ecs.is_empty(r.parts) ? 9 : 10
+	version = max(version, planets.minimum_save_version(g))
+	if num.FLOAT { version = max(version, 15) }
+	if version>SAVE_VERSION { return nothing }
+	let a = archive.writer()
+	a.format_version = version
+	archive.half(a, SAVE_MAGIC)
+	archive.half(a, version)
+	archive.unsigned(a, r.seed)
+	archive.half(a, g.tick_rate)
+	if version>=15 { archive.small(a, num.FLOAT ? 1 : 0, 1) }
+	archive.half(a, g.tick)
+	archive.wide(a, chance.state(g.chance), 8)
+	archive.wide(a, chance.inc(g.chance), 8)
+	_seats(a, all)
+	_pending(a, r.pending)
+	_commands(a, r.executed)
+	_numbers(a, r.sequence)
+	_living(a, g.living)
+	if !save.serialize_state(g, a) { return nothing }
+	if version>=10&&persistent_ecs.through(r.parts, a, none)!="" { return nothing }
+	archive.wide(a, checksum(r), 8)
+	return a.data
+}
+
+// What is wrong with a save, "" when the match now is what it says; else the match is as before.
+fn read(r: Run, bytes: [u8]) -> str {
+	let a = archive.reader(bytes)
+	let magic = archive.half(a, 0)
+	let version = archive.half(a, 0)
+	archive.wide(a, 0, 8) // the seed
+	let rate = archive.half(a, 0)
+	if a.ok&&magic==OLD_SAVE_MAGIC { return "AIVERSE 4.x or earlier save. Open it in the original game version. AIVERSE 5 cannot convert saves." }
+	if !a.ok||magic!=SAVE_MAGIC { return "not a save state" }
+	if version<4||version>SAVE_VERSION { return $"save state version {version}, reads 4..{SAVE_VERSION}" }
+	if rate!=r.g.tick_rate { return "tick rate differs" }
+	var mode = 0
+	if version>=15 {
+		mode = archive.small(a, 0, 1)
+		if !a.ok||mode>1 { return "not a save state" }
+	}
+	if !num.FLOAT&&mode==1 { return "save state was made by a float-mode build; this build is deterministic (fixed point)" }
+	a.from_steps = num.FLOAT&&mode==0
+	let start = a.at
+	let why = _read(r, a, version, mode)
+	if why==""||version!=11&&version!=20&&version!=21 { return why }
+	// Two old layouts have the number of another one: once more as the other, with the same checks.
+	if version!=11&&a.native_timers!=1 { return why }
+	let other = archive.reader(bytes)
+	other.at = start
+	other.from_steps = a.from_steps
+	if version==11 { other.legacy_planet_v11 = true } else { other.native_timers = 2 }
+	return _read(r, other, version, mode)=="" ? "" : why
+}
+
+fn _read(r: Run, a: archive.Archive, version: long, mode: int) -> str {
+	a.format_version = version
+	if version<10&&!persistent_ecs.is_empty(r.parts) { return "save predates native ECS v10 schema" }
+	let tick = archive.half(a, 0)
+	let state = archive.wide(a, 0, 8)
+	let inc = archive.wide(a, 0, 8)
+	let players: [simulation.PlayerInfo] = []
+	_seats(a, players)
+	let pending: {long: [command.Command]} = {}
+	_pending(a, pending)
+	let executed: [command.Command] = []
+	_commands(a, executed)
+	let sequence: {int: long} = {}
+	_numbers(a, sequence)
+	let living = pools.new_living()
+	_living(a, living)
+	if !a.ok { return "truncated save state" }
+	if !_is_sound(living) { return "invalid entity allocator state" }
+	if len(players)!=len(seats(r)) { return "player count differs (load into simulation set up from same map)" }
+	let g = r.g
+	let before = moment(r)
+	let old_executed = r.executed
+	let old_events = g.events
+	let old_behind = r.behind
+	let serial = g.restored
+	g.tick = tick
+	chance.restore(g.chance, state, inc)
+	r.pending = pending
+	r.executed = executed
+	r.sequence = sequence
+	g.living.gens = living.gens
+	g.living.alive = living.alive
+	g.living.free = living.free
+	g.living.later = living.later
+	g.events = []
+	g.sent = []
+	r.behind = 0.0
+	let why = _read_rest(r, a, version, mode, players)
+	if why!="" {
+		_put_back(r, before)
+		r.executed = old_executed
+		g.events = old_events
+		r.behind = old_behind
+	}
+	_restored(r, serial)
+	return why
+}
+
+fn _read_rest(r: Run, a: archive.Archive, version: long, mode: int, players: [simulation.PlayerInfo]) -> str {
+	let g = r.g
+	if !_restore_seats(r, players) { return "player entities differ from the save state" }
+	if !save.serialize_state(g, a)||!a.ok { return "corrupt module state" }
+	if !_install_record(r) { return "live data reload in the save state does not apply to this game" }
+	if a.legacy_planet_v11&&planets.minimum_save_version(g)!=12 { return "missing legacy planetary terrain payload" }
+	let loaded = persistent_ecs.new_loaded()
+	if version>=10 {
+		let why = persistent_ecs.through(r.parts, a, loaded)
+		if why!="" { return why }
+	}
+	let sum = archive.wide(a, 0, 8)
+	if !a.ok||archive.left(a)!=0 { return "truncated save state or trailing bytes" }
+	if (mode==1)!=num.FLOAT { return "" } // the same match has another checksum with the other numbers
+	let h = digest.new_hasher()
+	_header(r, h, true)
+	game_core.hash_archived_state(g, h, a.module_hash_version)
+	if loaded.migrated { persistent_ecs.hash_chunks(loaded.chunks, h) } else { persistent_ecs.hash(r.parts, h) }
+	if digest.value_of(h)==sum { return "" }
+	return loaded.migrated ? "original checksum mismatch during native ECS migration" : "state checksum mismatch after loading (different rules or map?)"
+}

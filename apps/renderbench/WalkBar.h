@@ -1,12 +1,12 @@
 // Bottom control bar for renderbench --walk: a row of groups, each with a title, buttons (optional
 // number-key shortcut) and at most one slider. Labels and actions are data supplied by the host;
-// drawn with the engine's ImGuiLayer (engine UI font, Latin + Cyrillic), no other UI library.
+// drawn with the engine's FlatWindow (engine UI font, Latin + Cyrillic).
 // Input contract: while the mouse is released, clicks over the bar go to the bar and never capture the
 // mouse-look; while mouse-look is captured, the bar is shown but only its keyboard shortcuts work.
 #pragma once
-#include "engine/render/ImGuiLayer.h"
+#include "engine/render/FlatWindow.h"
 #include "engine/platform/Platform.h"
-#include "imgui.h"
+#include <cmath>
 #include <functional>
 #include <string>
 #include <vector>
@@ -37,9 +37,9 @@ struct WalkBar {
     std::function<void()> overlay;             // host window drawn even without the bar (walk stats)
     bool crosshair=true;                        // small dot in the centre while mouse-look is captured
     bool hideWhenLocked=false;                  // recipe walk.hideBarWhenLocked: only the crosshair while looking
-    render::ImGuiLayer ui;
+    render::FlatWindow ui;
     bool ready=false, shown=true;
-    ImVec2 panelMin{}, panelMax{};
+    struct {float x0=0,y0=0,x1=0,y1=0;} panel;
     int64_t panelFinger=-1;
 
     bool init(gfx::Device& d,const std::string& fontPath) { ready=ui.init(d,fontPath.c_str(),17.0f);return ready; }
@@ -62,7 +62,7 @@ struct WalkBar {
                          e.type==EventType::TouchEnd||e.type==EventType::TouchCancel;
         if(touch) {
             if(e.type==EventType::TouchBegin) {
-                if(panelFinger!=-1||e.x<panelMin.x||e.x>panelMax.x||e.y<panelMin.y||e.y>panelMax.y)return false;
+                if(panelFinger!=-1||e.x<panel.x0||e.x>panel.x1||e.y<panel.y0||e.y>panel.y1)return false;
                 panelFinger=e.touchId;
             }
             if(e.touchId!=panelFinger)return false;
@@ -77,62 +77,55 @@ struct WalkBar {
         return wanted&&e.type!=EventType::MouseMove;
     }
     // Inside the open screen pass, after the post-processed scene.
-    void draw(double dt) {
+    void draw() {
         if(!ready||(!shown&&!overlay))return;
-        ui.newFrame(dt);
-        const ImGuiViewport* vp=ImGui::GetMainViewport();
+        ui.newFrame();
+        const float W=ui.width(),H=ui.height();
         const bool locked=platform::pointerLocked();
-        ImGui::SetNextWindowPos(ImVec2(vp->Pos.x+vp->Size.x*0.5f,vp->Pos.y+vp->Size.y-10-platform::safeAreaInsets().bottom),ImGuiCond_Always,ImVec2(0.5f,1.0f));
-        ImGui::SetNextWindowBgAlpha(locked?0.35f:0.6f);
-        const ImGuiWindowFlags flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoMove|
-            ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoFocusOnAppearing|ImGuiWindowFlags_NoNav|(locked?ImGuiWindowFlags_NoInputs:0);
         const bool bar=shown&&!(locked&&hideWhenLocked);
-        if(!bar)panelMin=panelMax={};   // hidden: no panel area takes pointer events
-        if(bar&&ImGui::Begin("##walkbar",nullptr,flags)) {
-            panelMin=ImGui::GetWindowPos();
-            const auto size=ImGui::GetWindowSize();
-            panelMax={panelMin.x+size.x,panelMin.y+size.y};
+        if(!bar)panel={};   // hidden: no panel area takes pointer events
+        if(bar) {
+            ui.nextPlace(W*.5f,H-10-platform::safeAreaInsets().bottom,false,.5f,1);
+            ui.nextAlpha(locked?.35f:.6f);
+            ui.begin("##walkbar",ui.Fits|ui.Plain|ui.Still|(locked?int(ui.Looks):0));
             bool first=true;
-            auto next=[&first]{if(!first)ImGui::SameLine();first=false;};   // one row of items
+            auto next=[&]{if(!first)ui.sameLine();first=false;};   // one row of items
             for(auto& g:groups) {
                 if(!g.visible)continue;
                 if(platform::isTouchDevice()) {
                     if(g.id!="quality" && g.id!="time")continue;
                     first=true;
-                } else if(!first){ImGui::SameLine();ImGui::TextDisabled("|");}
-                ImGui::PushID(g.id.c_str());
-                if(!g.title.empty()){next();ImGui::AlignTextToFramePadding();ImGui::TextUnformatted(g.title.c_str());}
+                } else if(!first){ui.sameLine();ui.dim("|");}
+                ui.push(g.id);
+                if(!g.title.empty()){next();ui.beside(g.title);}
                 for(size_t i=0;i<g.buttons.size();++i) {
                     auto& b=g.buttons[i];
                     const bool on=b.active&&b.active();
                     next();
-                    if(on)ImGui::PushStyleColor(ImGuiCol_Button,ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
                     const std::string text=b.key>0?b.label+"  ["+std::to_string(b.key)+"]":b.label;
-                    ImGui::PushID(int(i));
-                    if(ImGui::Button(text.c_str())&&b.press)b.press();
-                    ImGui::PopID();
-                    if(on)ImGui::PopStyleColor();
+                    ui.push(int(i));
+                    if(ui.button(text,on?0xFFFA870F:0)&&b.press)b.press();
+                    ui.pop();
                 }
                 if(g.hasSlider) {
                     auto& s=g.slider;
-                    if(!s.label.empty()){next();ImGui::AlignTextToFramePadding();ImGui::TextUnformatted(s.label.c_str());}
-                    next();ImGui::SetNextItemWidth(220);
-                    if(ImGui::SliderFloat("##slider",&s.value,s.min,s.max,s.format.c_str())&&s.change)s.change(s.value);
+                    if(!s.label.empty()){next();ui.beside(s.label);}
+                    next();ui.nextWide(220);
+                    if(ui.slider("##slider",&s.value,s.min,s.max,s.format.c_str())&&s.change)s.change(s.value);
                 }
-                ImGui::PopID();
+                ui.pop();
             }
             if(extra&&!platform::isTouchDevice())extra();
-            if(!platform::isTouchDevice()&&!help.empty())ImGui::TextDisabled("%s",help.c_str());
-            ImGui::End();
-        } else if(bar) ImGui::End();
-        if(shown&&locked&&crosshair)ImGui::GetForegroundDrawList()->AddCircleFilled(ImVec2(vp->Pos.x+vp->Size.x*.5f,vp->Pos.y+vp->Size.y*.5f),2.5f,IM_COL32(255,255,255,170));
+            if(!platform::isTouchDevice()&&!help.empty())ui.dim(help);
+            const auto r=ui.room();
+            panel={r.x,r.y,r.x+r.windowWide,r.y+r.windowHigh};
+            ui.end();
+        }
+        if(shown&&locked&&crosshair)ui.disc(W*.5f,H*.5f,2.5f,render::rgba(255,255,255,170));
         if(shown&&!hint.empty()) {
-            ImGui::SetNextWindowPos(ImVec2(vp->Pos.x+vp->Size.x*.5f,vp->Pos.y+vp->Size.y*.5f+28),ImGuiCond_Always,ImVec2(.5f,0));
-            ImGui::SetNextWindowBgAlpha(.55f);
-            if(ImGui::Begin("##walkhint",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoMove|
-                            ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoFocusOnAppearing|ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoInputs))
-                ImGui::TextUnformatted(hint.c_str());
-            ImGui::End();
+            ui.openPanel(std::floor((W-ui.textSize(ui.fontSize(),hint).x)*.5f-8),H*.5f+28,.55f);
+            ui.row(hint);
+            ui.closePanel();
         }
         if(overlay)overlay();
         ui.render();

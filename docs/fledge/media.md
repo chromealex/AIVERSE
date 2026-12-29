@@ -416,4 +416,11 @@ New time (time of the C++). The price of a call from C++ goes away with the C++ 
 - Client of a match: about 0.2 µs more for a frame.
 - gRPC channel: about 0.1 µs more for one `poll()`.
 - gRPC header tables, addresses and time limits; JSON of plugins and windows; single keys and poses.
+
+## Ready, waits for its callers
+
+- `engine/platform/input/InputFlow.cpp`: `input_names.fdg`
+- `engine/platform/input/InputFlowCore.h`: `input_names.fdg`
+- `engine/platform/input/TouchMotion.h`: `input_hands.fdg`
+- `engine/platform/EnhancedInputAdapter.h`: `input_hands.fdg`
 - The whole gRPC client in Fledge (`grpc.fdg`) has not been timed against the C++ one. Only its parts have (above).

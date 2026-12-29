@@ -1,0 +1,44 @@
+use game/archive
+use game/encounters
+use game/game
+use game/pairs
+use game/pools
+use game/through
+
+fn _fields(g: game.Game, a: archive.Archive, c: encounters.EncCast) {
+	through.through_telegraph_instance(a, c.t)
+	c.caster = archive.unsigned(a, c.caster)
+	c.owner = archive.small(a, c.owner, 1)
+	c.attack = archive.small(a, c.attack, 2)
+	c.damage_milli = archive.wide(a, c.damage_milli, 8)
+}
+
+// AVS5 identifies a cast by t.id. The runtime-only slot and generation are
+// private to the resource and must never affect save bytes or checksums.
+fn io_encounter_casts(g: game.Game, a: archive.Archive, casts: encounters.EncounterCasts, attack_count: int) {
+	let count_ = archive.count(a, len(casts.order), 1)
+	if a.writing {
+		for id in casts.order {
+			_fields(g, a, pools.get(g.enc_cast, id))
+		}
+		return
+	}
+	for id in casts.order {
+		pools.drop(g.enc_cast, id)
+		pools.gone(g.casting, id)
+	}
+	pairs.clear(casts.order)
+	var previous: long = 0
+	var i: long = 0
+	while i<count_&&a.ok {
+		let cast = encounters.new_enc_cast()
+		_fields(g, a, cast)
+		if !a.ok||cast.t.id<=previous||cast.attack>=attack_count||cast.t.attack!=cast.attack+1 {
+			archive.fail(a)
+			return
+		}
+		previous = cast.t.id
+		encounters.append_encounter_cast(g, casts, cast)
+		i += 1
+	}
+}

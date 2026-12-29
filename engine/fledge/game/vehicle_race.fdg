@@ -1,10 +1,12 @@
 use game/clones
+use game/digest
 use game/game
 use game/pairs
 use game/pools
 use game/race_bot
 use game/race_course
 use game/race_session
+use game/vehicle_persistence
 
 struct VehicleRace {
 	config: race_session.RaceSessionConfig
@@ -57,4 +59,28 @@ fn holds(g: game.Game, me: VehicleRace, car: pools.Entity) -> bool {
 fn started(g: game.Game, me: VehicleRace) -> bool {
 	let s = state(g)
 	return s!=none&&pairs.the(s).started
+}
+
+fn new_race_state() -> RaceState {
+	return RaceState {
+		started: false,
+		racers: [],
+		grid: [],
+		session: race_session.new_race_session_state(),
+		winner_team: -1
+	}
+}
+
+fn vehicle_race_hash(g: game.Game, me: VehicleRace, h: digest.Hasher) {
+	let rs = state(g)
+	if rs==none {
+		return
+	}
+	digest.narrow(h, pairs.the(rs).started ? 1 : 0)
+	digest.signed_narrow(h, pairs.the(rs).winner_team)
+	for e in pairs.the(rs).racers {
+		digest.entity(h, e)
+	}
+	digest.wide(h, unchecked(long(vehicle_persistence.vehicle_hash(pairs.the(rs).grid))))
+	digest.wide(h, unchecked(long(vehicle_persistence.vehicle_hash2(pairs.the(rs).session))))
 }

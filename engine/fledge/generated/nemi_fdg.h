@@ -270,6 +270,12 @@ typedef uint8_t MaterialAlpha;
 enum { MaterialAlpha_Opaque = 0, MaterialAlpha_Mask = 1, MaterialAlpha_Blend = 2, MaterialAlpha_Added = 3, MaterialAlpha_AddedWhole = 4 };
 typedef uint8_t GeometryPlace;
 enum { GeometryPlace_Unsaid = 0, GeometryPlace_Inherit = 1, GeometryPlace_Dedicated = 2, GeometryPlace_RigidLods = 3 };
+typedef uint8_t FlatDo;
+enum { FlatDo_BEGIN = 0, FlatDo_CLIP = 1, FlatDo_UNCLIP = 2, FlatDo_RECT = 3, FlatDo_FRAME = 4, FlatDo_DISC = 5, FlatDo_CIRCLE = 6, FlatDo_LINE = 7, FlatDo_POLYGON = 8, FlatDo_IMAGE = 9, FlatDo_TRIANGLES = 10, FlatDo_LETTERS = 11, FlatDo_SIZE = 12, FlatDo_OPEN_PANEL = 13, FlatDo_ROW = 14, FlatDo_CLOSE_PANEL = 15, FlatDo_PAINT = 16, FlatDo_IS_READY = 17, FlatDo_CLOSE = 18 };
+typedef uint8_t PaintDo;
+enum { PaintDo_CLOSE = 0, PaintDo_LIGHT = 1, PaintDo_BEGIN = 2, PaintDo_ADD = 3, PaintDo_DROP = 4, PaintDo_SHOW = 5, PaintDo_TURN = 6, PaintDo_SHARE = 7, PaintDo_SHOWS = 8, PaintDo_LOAD_SHARED = 9, PaintDo_LOAD_POINTS = 10, PaintDo_LOAD_PICTURE = 11, PaintDo_DROP_TEXTURE = 12, PaintDo_CLIP = 13, PaintDo_SET_CLIP = 14, PaintDo_MASK = 15, PaintDo_ADD_MASK = 16, PaintDo_IS_READY = 17, PaintDo_DRAWS = 18, PaintDo_IS_LIGHT = 19 };
+typedef uint8_t LettersDo;
+enum { LettersDo_ADD = 0, LettersDo_HELP = 1, LettersDo_LATER = 2, LettersDo_HAS = 3, LettersDo_FACE = 4, LettersDo_EFFECTS = 5, LettersDo_WIDTH = 6, LettersDo_LINE = 7, LettersDo_VERSION = 8, LettersDo_PICTURE = 9, LettersDo_DROP = 10 };
 typedef uint8_t PoolDo;
 enum { PoolDo_STEP = 0, PoolDo_WRITE = 1, PoolDo_FLUSH = 2, PoolDo_VIEW = 3, PoolDo_PACK = 4, PoolDo_EMIT = 5, PoolDo_KILL = 6, PoolDo_STEP_SLOTS = 7, PoolDo_CLOSE = 8, PoolDo_FACTS = 9 };
 typedef uint8_t CloudDo;
@@ -15973,6 +15979,35 @@ FL_STATIC_ASSERT(FL_ALIGNOF(LandRun) == 4);
 FL_STATIC_ASSERT(offsetof(LandRun, level) == 0);
 FL_STATIC_ASSERT(offsetof(LandRun, first) == 4);
 FL_STATIC_ASSERT(offsetof(LandRun, count) == 8);
+typedef struct GiHeld { int32_t tris; int32_t nodes; int32_t tri_room; int32_t node_room; } GiHeld; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GiHeld) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(GiHeld) == 4);
+FL_STATIC_ASSERT(offsetof(GiHeld, tris) == 0);
+FL_STATIC_ASSERT(offsetof(GiHeld, nodes) == 4);
+FL_STATIC_ASSERT(offsetof(GiHeld, tri_room) == 8);
+FL_STATIC_ASSERT(offsetof(GiHeld, node_room) == 12);
+typedef struct GiSent { int64_t bytes; GiHeld now; int32_t parts; bool full; bool ok; bool begun; } GiSent; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GiSent) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(GiSent) == 8);
+FL_STATIC_ASSERT(offsetof(GiSent, bytes) == 0);
+FL_STATIC_ASSERT(offsetof(GiSent, now) == 8);
+FL_STATIC_ASSERT(offsetof(GiSent, parts) == 24);
+FL_STATIC_ASSERT(offsetof(GiSent, full) == 28);
+FL_STATIC_ASSERT(offsetof(GiSent, ok) == 29);
+FL_STATIC_ASSERT(offsetof(GiSent, begun) == 30);
+typedef struct GiCard { int32_t kernel; int32_t tris; int32_t nodes; int32_t lamps; int32_t jobs; int32_t picture; int32_t tri_count; int32_t node_count; int32_t lamp_count; int32_t probes; } GiCard; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GiCard) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(GiCard) == 4);
+FL_STATIC_ASSERT(offsetof(GiCard, kernel) == 0);
+FL_STATIC_ASSERT(offsetof(GiCard, tris) == 4);
+FL_STATIC_ASSERT(offsetof(GiCard, nodes) == 8);
+FL_STATIC_ASSERT(offsetof(GiCard, lamps) == 12);
+FL_STATIC_ASSERT(offsetof(GiCard, jobs) == 16);
+FL_STATIC_ASSERT(offsetof(GiCard, picture) == 20);
+FL_STATIC_ASSERT(offsetof(GiCard, tri_count) == 24);
+FL_STATIC_ASSERT(offsetof(GiCard, node_count) == 28);
+FL_STATIC_ASSERT(offsetof(GiCard, lamp_count) == 32);
+FL_STATIC_ASSERT(offsetof(GiCard, probes) == 36);
 typedef struct PictureFacts { int64_t bytes; int64_t radiance; int32_t width; int32_t height; int32_t most; int32_t levels; int32_t vulkan; int32_t threshold; Format format; bool linear; bool nearest; bool repeat; bool keep_alpha; bool keep_covered; bool normals; } PictureFacts; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(PictureFacts) == 48);
 FL_STATIC_ASSERT(FL_ALIGNOF(PictureFacts) == 8);
@@ -25716,6 +25751,21 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str_int_long__void) == FL_ALIGNOF(void *));
 typedef struct { void (*fn)(void *ctx, int32_t, fl_str, fl_str, fl_str); void *ctx; } fl_fn_int_str_str_str__void;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_str_str_str__void) == FL_ALIGNOF(void *));
 #endif
+#ifndef FL_TYPE_fl_fn_FlatDo_long_int_ptr_int_ptr_int__long
+#define FL_TYPE_fl_fn_FlatDo_long_int_ptr_int_ptr_int__long
+typedef struct { int64_t (*fn)(void *ctx, FlatDo, int64_t, int32_t, void *, int32_t, void *, int32_t); void *ctx; } fl_fn_FlatDo_long_int_ptr_int_ptr_int__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_FlatDo_long_int_ptr_int_ptr_int__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_PaintDo_long_long_ptr_int_ptr_int__long
+#define FL_TYPE_fl_fn_PaintDo_long_long_ptr_int_ptr_int__long
+typedef struct { int64_t (*fn)(void *ctx, PaintDo, int64_t, int64_t, void *, int32_t, void *, int32_t); void *ctx; } fl_fn_PaintDo_long_long_ptr_int_ptr_int__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_PaintDo_long_long_ptr_int_ptr_int__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_LettersDo_long_long_ptr_int_ptr_int_ptr_int__long
+#define FL_TYPE_fl_fn_LettersDo_long_long_ptr_int_ptr_int_ptr_int__long
+typedef struct { int64_t (*fn)(void *ctx, LettersDo, int64_t, int64_t, void *, int32_t, void *, int32_t, void *, int32_t); void *ctx; } fl_fn_LettersDo_long_long_ptr_int_ptr_int_ptr_int__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_LettersDo_long_long_ptr_int_ptr_int_ptr_int__long) == FL_ALIGNOF(void *));
+#endif
 #ifndef FL_TYPE_fl_arr_MarkPoint
 #define FL_TYPE_fl_arr_MarkPoint
 typedef struct { MarkPoint *ptr; int64_t len; } fl_arr_MarkPoint;
@@ -33356,6 +33406,11 @@ bool nemi_fdg_land_good_mask(LandMask m, int32_t q, fl_arr_Ring rings, fl_arr_in
 bool nemi_fdg_land_good_seams(fl_arr_SeamVertex points, fl_arr_int order);
 LandRuns nemi_fdg_land_runs(fl_arr_Ring rings, fl_arr_GroundBlock parts, fl_arr_int starts, fl_arr_BlockDraw draws, fl_arr_f32 view, LandSight s, fl_arr_LandRun a6);
 int32_t nemi_fdg_land_words(fl_arr_long at, fl_arr_f32 look, bool shadow, fl_arr_int tiles, fl_arr_BlockDraw draws, fl_arr_SeamVertex points, fl_arr_int order, fl_arr_int a7);
+GiSent nemi_fdg_gi_send(void *door, GiHeld held, bool sure, fl_arr_int tris_before, fl_arr_int nodes_before, fl_arr_int tris, fl_arr_int nodes);
+int32_t nemi_fdg_gi_lamps(void *door, fl_arr_GiLamp all);
+bool nemi_fdg_gi_run(void *door, GiCard c, fl_arr_GiTicket tickets, int32_t rays, float reach, GiSky sky);
+bool nemi_fdg_gi_good_tris(fl_arr_GiTri tris);
+int32_t nemi_fdg_gi_changed_pages(fl_arr_int before, fl_arr_int now, fl_arr_int a2);
 PictureWay nemi_fdg_picture_way(void *door, PictureFacts f, PictureWay last);
 int32_t nemi_fdg_picture_format(Format f, int32_t vulkan, bool normals);
 bool nemi_fdg_picture_covered(PictureFacts f);
@@ -33635,6 +33690,16 @@ int32_t nemi_fdg_keyboard_first(fl_arr_u8 texts, fl_arr_TextSpot spots);
 int32_t nemi_fdg_keyboard_language(fl_arr_u8 texts, fl_arr_TextSpot spots, fl_str tag);
 KeyboardState nemi_fdg_keyboard_press(fl_arr_u8 texts, fl_arr_TextSpot spots, KeyboardState was, fl_str gives, double now);
 void nemi_fdg_keyboard_keys(fl_arr_u8 texts, fl_arr_TextSpot spots, KeyboardState state, fl_fn_int_str_str_str__void tell);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_FlatDo_long_int_ptr_int_ptr_int__long nemi_fdg_flat_draw(void *door, fl_arr_str texts, fl_arr_u8 font, float size);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_PaintDo_long_long_ptr_int_ptr_int__long nemi_fdg_ui_painter(void *door, fl_arr_str texts);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_fn_LettersDo_long_long_ptr_int_ptr_int_ptr_int__long nemi_fdg_ui_letters(void *host);
+bool nemi_fdg_ui_linear_open(void *door, fl_arr_str texts, fl_arr_int s);
+void nemi_fdg_ui_linear_close(void *door, fl_arr_int s);
+bool nemi_fdg_ui_linear_begin(void *door, fl_arr_int s, int32_t wide, int32_t high);
+void nemi_fdg_ui_linear_lay(void *door, fl_arr_int s, int32_t color, int32_t depth, int32_t wide, int32_t high, bool drew);
 void nemi_fdg_marks_land(int32_t w, int32_t h, fl_fn_f32_f32__f32 ground, fl_arr_u8 owners, fl_arr_u8 rock, fl_arr_i16 rooms, LandLook look, fl_arr_vec3 colours, fl_arr_vec3 floors, ivec4 area, fl_arr_MarkPoint points, fl_arr_u32 corners, fl_arr_MarkPoint lines, fl_arr_u32 line_corners, fl_arr_long told);
 void nemi_fdg_marks_round_land(int32_t w, int32_t h, fl_fn_f32_f32__f32 ground, fl_arr_f32 share, LandLook look, vec3 colour, ivec4 area, fl_arr_MarkPoint points, fl_arr_u32 corners, fl_arr_MarkPoint lines, fl_arr_u32 line_corners, fl_arr_long told);
 void nemi_fdg_marks_rock(int32_t w, int32_t h, fl_fn_f32_f32__f32 ground, fl_arr_RockLook kinds, fl_arr_u8 rock, fl_arr_u8 walls, fl_arr_vec3 colours, float high, bool fine, ivec4 area, fl_arr_MarkPoint a, fl_arr_u32 a_corners, fl_arr_MarkPoint b, fl_arr_u32 b_corners, fl_arr_MarkPoint c, fl_arr_u32 c_corners, fl_arr_long told);

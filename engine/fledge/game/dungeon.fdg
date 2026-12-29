@@ -5,6 +5,7 @@ use game/clones
 use game/combat
 use game/command
 use game/components
+use game/digest
 use game/effects
 use game/events
 use game/fidelity
@@ -395,7 +396,7 @@ fn move_possessed(g: game.Game) {
 		let range_ = helpers.max_weapon_range(t)+game_core.stat(g, e, game_data.Stat.Range)+helpers.half()
 		let best: [pools.Entity] = [pools.new_entity()]
 		let best_d: [num.Num] = [num.zero()]
-		map_grid.query35(g, gs.hash_, g.transform.data[tr].pos, range_, p1 => _step(g, owner, tr, range_, u, best, best_d, p1))
+		map_grid.query(g, gs.hash_, g.transform.data[tr].pos, range_, p1 => _step(g, owner, tr, range_, u, best, best_d, p1))
 		pairs.the(c).target_ = best[0]
 	}
 }
@@ -446,7 +447,7 @@ fn step_campaign_fight(g: game.Game, fighter: pools.Entity, owner: int) -> pools
 	}
 	fight.shot_noise_pending = false
 	fight.previous_position = pos
-	map_grid.query36(g, game_core.state(g).hash_, pos, num.of(20), p1 => _step_step_campaign_fight(g, owner, input, p1))
+	map_grid.query(g, game_core.state(g).hash_, pos, num.of(20), p1 => _step_step_campaign_fight(g, owner, input, p1))
 	let report2 = senses.step_senses_open(senses.SensesConfig { sight: senses.new_sight_config(), hearing: senses.new_hearing_config(), trail: senses.new_trail_config(), suspicion: senses.new_suspicion_config(), alert: senses.new_alert_config(), search: senses.new_search_config(), hiding: senses.new_hiding_config() }, senses.SenseDefinitions { disguises: {}, spots: {} }, fight.senses, tick, input)
 	if report2!=none {
 		for seen in pairs.the(report2).perceived {
@@ -1552,7 +1553,7 @@ fn sys_dungeon(g: game.Game) {
 						}
 						let contested: [bool] = [false]
 						let cc = g_.surf!=none ? map_grid.center_of(g_, i2) : map_grid.cell_center(g_, x, y)
-						map_grid.query37(g, gs.hash_, cc, num.ratio(3, 2), p1 => _step_sys_dungeon(g, contested, rules, o, cc, p1))
+						map_grid.query(g, gs.hash_, cc, num.ratio(3, 2), p1 => _step_sys_dungeon(g, contested, rules, o, cc, p1))
 						if contested[0] {
 							continue
 						}
@@ -1989,4 +1990,76 @@ fn ability_available(g: game.Game, tick: long, player: int, index: int) -> bool 
 		return false
 	}
 	return game_core.can_pay_cost(g, player, a.cost, num.zero(), [])
+}
+
+fn hash_dungeon(g: game.Game, h: digest.Hasher) {
+	let gs = game_core.state(g)
+	let g_ = gs.grid
+	for i in 0..len(g_.dig) {
+		digest.narrow(h, g_.dig[i]|(g_.dig_mark[i]<<8&4294967295)|(g_.territory[i]<<16&4294967295)|(g_.flags[i]<<24&4294967295))
+		digest.signed_narrow(h, g_.room[i])
+		if g_.wall[i]!=0 {
+			digest.narrow(h, g_.wall[i]|(i<<8&4294967295))
+		}
+		if g_.dig[i]!=0 {
+			digest.number(h, g_.dig_hp[i])
+		}
+	}
+	for p in 0..sides.sides_of(g, g.side_territory) {
+		digest.signed_narrow(h, sides.of(g, g.side_territory, p).cells)
+	}
+	for p in 0..sides.sides_of(g, g.side_hand) {
+		let hand = sides.of(g, g.side_hand, p).units
+		digest.narrow(h, len(hand))
+		for e in hand {
+			digest.entity(h, e)
+		}
+	}
+	for p in 0..sides.sides_of(g, g.side_possessed) {
+		digest.entity(h, sides.of(g, g.side_possessed, p).unit)
+	}
+	for p in 0..sides.sides_of(g, g.side_abilities) {
+		for st in sides.of(g, g.side_abilities, p).list {
+			digest.narrow(h, st.ready_at)
+			digest.signed_narrow(h, st.charges)
+			digest.number(h, st.rearm)
+		}
+	}
+	for i in 0..len(g.needs.owner) {
+		if i>=len(g.needs.owner) { break }
+		let e = g.needs.owner[i]
+		digest.entity(h, e)
+		digest.number(h, g.needs.data[i].hunger)
+		digest.number(h, g.needs.data[i].sleep)
+		digest.number(h, g.needs.data[i].happiness)
+		digest.number(h, g.needs.data[i].pay_timer)
+		digest.number(h, g.needs.data[i].unhappy_time)
+		digest.narrow(h, g.needs.data[i].leaving ? 1 : 0)
+	}
+	for i in 0..len(g.portal_state.owner) {
+		if i>=len(g.portal_state.owner) { break }
+		let e = g.portal_state.owner[i]
+		digest.entity(h, e)
+		digest.number(h, g.portal_state.data[i].timer)
+	}
+	for i in 0..len(g.auto_train_state.owner) {
+		if i>=len(g.auto_train_state.owner) { break }
+		let e = g.auto_train_state.owner[i]
+		digest.entity(h, e)
+		digest.number(h, g.auto_train_state.data[i].timer)
+	}
+	for i in 0..len(g.claim_state.owner) {
+		if i>=len(g.claim_state.owner) { break }
+		let e = g.claim_state.owner[i]
+		digest.entity(h, e)
+		digest.number(h, g.claim_state.data[i].acc)
+	}
+	for i in 0..len(g.possessed.owner) {
+		if i>=len(g.possessed.owner) { break }
+		let e = g.possessed.owner[i]
+		digest.entity(h, e)
+		digest.point(h, g.possessed.data[i].dir)
+		digest.narrow(h, g.possessed.data[i].fire ? 1 : 0)
+		digest.narrow(h, g.possessed.data[i].last_tick)
+	}
 }

@@ -996,7 +996,7 @@ static void give(Out& o, const nemi::game::Retreating& x) {
     field(o, "to", x.to);
     field(o, "point", x.point);
 }
-static void give(Out& o, const nemi::game::ScriptCooldowns& x) {
+static void give(Out&, const nemi::game::ScriptCooldowns&) {
 }
 static void give(Out& o, const nemi::game::ScriptStats& x) {
     field(o, "list", x.list);
@@ -1643,7 +1643,7 @@ static void give(Out& o, const nemi::game::LaneNetwork& x) {
     field(o, "laneSignature", x.laneSignature);
     field(o, "laneRoundRobin", x.laneRoundRobin);
 }
-static void give(Out& o, const nemi::LocalInputHistory& x) {
+static void give(Out&, const nemi::LocalInputHistory&) {
 }
 static void give(Out& o, const nemi::game::MapZoneIndex& x) {
     field(o, "bySlot", x.bySlot);
@@ -1722,7 +1722,7 @@ static void give(Out& o, const nemi::game::ResurfaceQueue& x) {
 static void give(Out& o, const nemi::game::RoutesConfig& x) {
     field(o, "data", x.data);
 }
-static void give(Out& o, const nemi::game::ScriptStore& x) {
+static void give(Out&, const nemi::game::ScriptStore&) {
 }
 static void give(Out& o, const nemi::game::SensorContacts& x) {
     field(o, "radars", x.radars);
@@ -1813,7 +1813,7 @@ static void give(Out& o, const nemi::game::TriggerState& x) {
 static void give(Out& o, const nemi::game::TriggersConfig& x) {
     field(o, "set", x.set);
 }
-static void give(Out& o, const nemi::game::VisionScratch& x) {
+static void give(Out&, const nemi::game::VisionScratch&) {
 }
 static void give(Out& o, const nemi::lib::mechanics::WavePacingState& x) {
     field(o, "maxRestTicks", x.maxRestTicks);
@@ -4556,7 +4556,7 @@ static void give(Out& o, const nemi::nav::Mesh& x) {
     field(o, "search_", x.search_);
     field(o, "lastVisits_", x.lastVisits_);
 }
-static void give(Out& o, const nemi::nav::CompositeLegCache& x) {
+static void give(Out&, const nemi::nav::CompositeLegCache&) {
 }
 static void give(Out& o, const nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Fixed>>, nemi::game::MapPathJob>::Request& x) {
     field(o, "id", x.id);
@@ -6358,7 +6358,7 @@ static void take(In& i, nemi::game::Retreating& x) {
     get(i, x.to);
     get(i, x.point);
 }
-static void take(In& i, nemi::game::ScriptCooldowns& x) {
+static void take(In&, nemi::game::ScriptCooldowns&) {
 }
 static void take(In& i, nemi::game::ScriptStats& x) {
     get(i, x.list);
@@ -7005,7 +7005,7 @@ static void take(In& i, nemi::game::LaneNetwork& x) {
     get(i, x.laneSignature);
     get(i, x.laneRoundRobin);
 }
-static void take(In& i, nemi::LocalInputHistory& x) {
+static void take(In&, nemi::LocalInputHistory&) {
 }
 static void take(In& i, nemi::game::MapZoneIndex& x) {
     get(i, x.bySlot);
@@ -7084,7 +7084,7 @@ static void take(In& i, nemi::game::ResurfaceQueue& x) {
 static void take(In& i, nemi::game::RoutesConfig& x) {
     get(i, x.data);
 }
-static void take(In& i, nemi::game::ScriptStore& x) {
+static void take(In&, nemi::game::ScriptStore&) {
 }
 static void take(In& i, nemi::game::SensorContacts& x) {
     get(i, x.radars);
@@ -7175,7 +7175,7 @@ static void take(In& i, nemi::game::TriggerState& x) {
 static void take(In& i, nemi::game::TriggersConfig& x) {
     get(i, x.set);
 }
-static void take(In& i, nemi::game::VisionScratch& x) {
+static void take(In&, nemi::game::VisionScratch&) {
 }
 static void take(In& i, nemi::lib::mechanics::WavePacingState& x) {
     get(i, x.maxRestTicks);
@@ -9918,7 +9918,7 @@ static void take(In& i, nemi::nav::Mesh& x) {
     get(i, x.search_);
     get(i, x.lastVisits_);
 }
-static void take(In& i, nemi::nav::CompositeLegCache& x) {
+static void take(In&, nemi::nav::CompositeLegCache&) {
 }
 static void take(In& i, nemi::nav::PathRequestQueue<nemi::game::MapPathKey, std::vector<BasicVec3<Fixed>>, nemi::game::MapPathJob>::Request& x) {
     get(i, x.id);

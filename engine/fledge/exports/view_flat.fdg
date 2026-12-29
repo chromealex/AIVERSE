@@ -1,0 +1,16 @@
+// C functions of what is drawn over a finished frame (engine/render/fledge/FlatDraw.cpp).
+use flat_draw
+use flat_window
+use gpu
+
+// Without a font that it can read it does nothing. `scale`: of the room in windows.
+@export(nemi_fdg_flat_draw) fn flat_draw_of(door: ptr, texts: [str], font: [u8], size, scale: f32) -> fn(flat_draw.FlatDo, flat_window.WindowDo, long, int, ptr, int, ptr, int) -> long {
+	let g = gpu.Gpu { door }
+	let d = flat_draw.flat(copy(font), size)
+	if let d = d {
+		flat_draw.open(g, d, texts)
+		let w = flat_window.windows(d, scale)
+		return (op, what, colour, a, row, count, bytes, many) => op==flat_draw.FlatDo.WINDOW ? flat_window.call(w, what, colour, a, row, count, bytes, many) : flat_draw.call(g, d, op, colour, a, row, count, bytes, many)
+	}
+	return (_op, _what, _colour, _a, _row, _count, _bytes, _many) => 0
+}

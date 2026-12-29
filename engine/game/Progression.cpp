@@ -183,15 +183,15 @@ static void adoptHeroes(Simulation& sim, GameCore& m, ProgressionStore& st) {
 
 // ================================================================= actions
 
-bool progressionGrantXp(Simulation& sim, GameCore& m, uint8_t player, int64_t amount, bool pickup) { return callMatch(sim, MatchCall::ProgressionGrantXp, MatchArgs().add(int64_t(player)).add(amount).add(int64_t(pickup))) != 0; }
+bool progressionGrantXp(Simulation& sim, GameCore&, uint8_t player, int64_t amount, bool pickup) { return callMatch(sim, MatchCall::ProgressionGrantXp, MatchArgs().add(int64_t(player)).add(amount).add(int64_t(pickup))) != 0; }
 
-bool progressionGrantPerk(Simulation& sim, GameCore& m, uint8_t player, int64_t perk, int slot) { return callMatch(sim, MatchCall::ProgressionGrantPerk, MatchArgs().add(int64_t(player)).add(perk).add(int64_t(slot))) != 0; }
+bool progressionGrantPerk(Simulation& sim, GameCore&, uint8_t player, int64_t perk, int slot) { return callMatch(sim, MatchCall::ProgressionGrantPerk, MatchArgs().add(int64_t(player)).add(perk).add(int64_t(slot))) != 0; }
 
-bool progressionChoose(Simulation& sim, GameCore& m, uint8_t player, uint32_t revision, int index) { return callMatch(sim, MatchCall::ProgressionChoose, MatchArgs().add(int64_t(player)).add(int64_t(revision)).add(int64_t(index))) != 0; }
+bool progressionChoose(Simulation& sim, GameCore&, uint8_t player, uint32_t revision, int index) { return callMatch(sim, MatchCall::ProgressionChoose, MatchArgs().add(int64_t(player)).add(int64_t(revision)).add(int64_t(index))) != 0; }
 
-bool progressionReroll(Simulation& sim, GameCore& m, uint8_t player, uint32_t revision) { return callMatch(sim, MatchCall::ProgressionReroll, MatchArgs().add(int64_t(player)).add(int64_t(revision))) != 0; }
+bool progressionReroll(Simulation& sim, GameCore&, uint8_t player, uint32_t revision) { return callMatch(sim, MatchCall::ProgressionReroll, MatchArgs().add(int64_t(player)).add(int64_t(revision))) != 0; }
 
-bool progressionOpen(Simulation& sim, GameCore& m, uint8_t player) { return callMatch(sim, MatchCall::ProgressionOpen, MatchArgs().add(int64_t(player))) != 0; }
+bool progressionOpen(Simulation& sim, GameCore&, uint8_t player) { return callMatch(sim, MatchCall::ProgressionOpen, MatchArgs().add(int64_t(player))) != 0; }
 
 bool progressionClose(Simulation& sim, uint8_t player) {
     ProgressionStore* st = progressionStore(sim);

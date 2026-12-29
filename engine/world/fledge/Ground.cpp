@@ -212,7 +212,7 @@ bool AuthoredWorldHeightSnapshot::coveredRectsIn(RectCm area, std::vector<RectCm
     int32_t good[1]{};
     const auto found = nemi_fdg_authored_covered(items(std::span(at)), cellSizeCm_, area.minX, area.minZ, area.maxX, area.maxZ, int64_t(maxRects), items(std::span(good)));
     out.resize(size_t(found.len) / 4);
-    if (!out.empty()) std::memcpy(out.data(), found.ptr, out.size() * sizeof(RectCm));
+    if (!out.empty()) std::memcpy(static_cast<void*>(out.data()), found.ptr, out.size() * sizeof(RectCm));
     return good[0] != 0;
 }
 } // namespace nemi::terraweave
