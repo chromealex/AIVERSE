@@ -1,0 +1,32 @@
+// Random numbers of the demo from the stream of Random (engine/core/Random.h).
+use random
+
+// `state` has the state and the step of the stream; `done` puts back how far it went
+fn begin(state: [long]) -> random.Pcg { return random.Pcg { state: u64(state[0]), step: u64(state[1]) } }
+
+fn done(g: random.Pcg, state: [long]) { state[0] = long(g.state) }
+
+fn below(g: random.Pcg, n: long) -> f32 {
+	var v = random.draw(g)
+	// only the last numbers before 2^32 can be too few for all, so the rest needs no division for it
+	if v<n {
+		let least = (4294967296-n)%n
+		while v<least { v = random.draw(g) }
+	}
+	return f32(v%n)
+}
+
+// From -1000 to 1000 times `scale`
+fn around(g: random.Pcg, scale: f32) -> f32 { return (below(g, 2001)-1000.0)*scale }
+
+// Three of them, x first
+fn spin(g: random.Pcg, x, y, z: f32) -> vec3 {
+	let a = around(g, x)
+	let b = around(g, y)
+	return vec3(a, b, around(g, z))
+}
+
+test "even numbers" {
+	let g = begin([1, 3])
+	for _ in 0..100 { assert(below(g, 7)<7.0&&abs(around(g, 0.001))<=1.0) }
+}

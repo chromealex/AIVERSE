@@ -40,6 +40,8 @@ Code: `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`
 | Looks of people: controls, graphs of skin, eyes, hair, teeth and cloth, their pictures, the shape of the body | `look_fields.fdg`, `look_graph.fdg`, `people_look.fdg`, `people_surfaces.fdg`, `body_shape.fdg` | C++ of `HumanAppearance.h`, `HumanAppearanceBake.h`, `HumanMaterials.cpp` |
 | Faces: moods, mouths of speech, blinks and glances of a face that idles; controls that shape a face, scans, boards to pick on | `face_mix.fdg`, `face_idle.fdg`, `face_form.fdg` | C++ of `Face.cpp`, `HumanIdleFace.h`, `HumanFaceShape.cpp` |
 | People from MetaHuman: what names tell, skin under clothes, weights that jump, the way of hair cards | `metahuman.fdg`, `dressed_body.fdg`, `skin_repair.fdg`, `card_ways.fdg` | C++ of `MetaHumanAdapter.cpp` |
+| People as files: what describes a person, what belongs to an imported one, how a coarse face lies on a fine one | `people_dna.fdg`, `people_files.fdg`, `lod_map.fdg` | C++ of `HumanDNA.cpp`, `HumanImport.cpp`, `MorphLodMapping.h`, `SkinLodSeamRemap.h`, `SkinSeamSplit.h` |
+| Jaw and eyes over a pose, bones that an author moves, skins tied again; clothes and a body with its build worked in; a person of round shapes | `people_rig.fdg`, `wardrobe.fdg`, `people_doll.fdg` | C++ of `HumanRig.cpp`, `RigAuthoring.h`, `BindPoseRebind.h`, `HumanWardrobe.cpp`, `HumanPreview.cpp` |
 | Previews: breath, glances, weight on one leg; skeletons of clothes that follow; scalps; light in a mouth | `people_motion.fdg`, `mouth_shade.fdg` | C++ of `HumanPreviewAnimation.h`, `HumanWalkPreview.h`, `ScalpSkinning.h`, `HumanMouth.h`, `ActorMouth.h` |
 
 ## Measurements and differences
@@ -118,6 +120,17 @@ and `plants.cpp` keep sums of its meshes and pictures.
 | Brushes 40 wide on 513 x 513 samples: raise, smooth, noise, erode, stamp, material, things strewn | 243, 439, 1009, 817, 419, 374, 93 us | 196, 381, 810, 681, 411, 362, 93 us |
 | Fire and wind for a picture: a view, a signature, effects, tornadoes with 593 scars, a field of wind | 468, 0.26, 15.2, 18.4, 19.6 us | 472, 0.22, 13.4, 20.3, 12.6 us |
 | A page for a building of 8000 triangles, its triangles by room | 997, 0.33 ms | 180, 0.16 ms |
+| Slides of 16384 and of 3 corners, erosion zones read, one place in 13 zones | 11937, 1.79, 11.9, 0.086 us | 3233, 1.32, 10.7, 0.094 us |
+| Rings on water, 256 of them: for a tile, for all water, grow and one tile, for the card | 82, 813 ns, 6.1, 3.3 us | 100, 775 ns, 6.4, 2.4 us |
+| Map of the current of a lake, of a river | 614, 1623 us | 243, 1128 us |
+| Snow: a fine tile of 65, a height with tracks, what changed by 2000 tracks, tiles for them | 15.5, 0.174, 58, 60 us | 17.1, 0.145, 51, 56 us |
+| A tile of ground of 65 on dug heights 25 cm and 1 m apart, snow on it | 841, 566, 609 us | 282, 154, 418 us |
+| A person as text: checked, read, written | 0.40, 9.6, 17.7 us | 0.63, 10.3, 11.7 us |
+| What belongs to an imported person: checked, read, written | 0.22, 2.0, 2.4 us | 1.06, 7.5, 6.9 us |
+| A face over a pose of 300 nodes, two moved bones, a skeleton of 300 tied again | 4.39, 5.53, 35.7 us | 2.68, 4.27, 43.5 us |
+| A coarse face of 5000 spots: checked, read, written; seams of 3000 split | 17.6 us, 2.15, 6.0, 4.25 ms | 31 us, 2.68, 5.9, 1.26 ms |
+| Clothes: a recipe checked, a body of 60000 vertices with its build | 14.0 us, 40.1 ms | 5.4 us, 9.7 ms |
+| A figure of round shapes | 18.5 ms | 7.2 ms |
 - Leaves, grass and rocks against the old C++ built by Clang: 123492 rocks, all sizes, close-ups, skins, sheets, bark, far plants and the pictures of 20
   species of 21 are the same to the bit. In 14 of 135 meshes of grass a few numbers have another last bit, because GCC works out powers of
   constants itself. The skin of an acacia leaflet now ends at the edge of the leaflet; the C++ took the edge of the whole leaf for it (3 %
@@ -155,9 +168,23 @@ and `plants.cpp` keep sums of its meshes and pictures.
 - Meadows, brushes, fire and wind for a picture and pages of buildings are the same to the bit; `tests/fledge/meadow.cpp`, `ground_brush.cpp`,
   `nature_cues.cpp`, `building_pages.cpp` keep digests of the C++. Where two flames or scars have the same key, their order was not fixed
   before; now it is. If a building has several faults, another one of them may be named.
+- Buildings as `.glb` files (`glb_out.fdg`, `engine/buildings/BuildingGlbWriter.h`): 40 made-up buildings give the same data to the byte and the same
+  JSON as the C++, only its numbers now have all digits of a float (the C++ wrote six) and empty lists are left out. A mesh of 200,000 points takes
+  as long as before (20 to 30 ms on a busy machine).
 - Slower are one look into the field of fire and wind (12 to 79 ns), the sounds of fires and tornadoes (0.85 to 1.4 us) and the smallest dab (58 to
   79 ns), by the time of calls from C++, and the choice among hundreds of scars (up to 1.1).
+- Slides, zones, rings, currents, snow on flat ground and tiles of ground are the same to the bit; `tests/fledge/water_banks.cpp` and `snow_ground.cpp`
+  keep digests of the C++. The index of rings puts them in stripes instead of an exact order: it looks at the same rings or a few more.
+- Slower: a few calls of less than 0.3 us (a place among zones, a height of snow without tracks, 12 rings that grow), by the time of calls from C++.
+- People as files, joints, clothes and the figure of round shapes are the same to the bit; `tests/fledge/people_dna.cpp`, `people_files.cpp`,
+  `people_rig.cpp`, `people_doll.cpp`, `lod_map.cpp` and `wardrobe.cpp` keep digests of the C++. A whole number with an exponent, such as 1e2, is now taken
+  where a count stands.
+- Slower: files of an imported person and of a coarse face, which are read once at an import and pass as text from C++, and a skeleton tied again (1.2),
+  which an author does by hand. They wait for JSON values that stay in Fledge.
 - The ground and the ways of a building between its boxes (`building_ground.fdg`, `engine/buildings/BuildingNavSource.h`), the packets of the
   states of lifts (`lift_frames.fdg`), the parts and stops of a drawn lift and the check of its model file (`lift_layout.fdg`, `lift_model.fdg`)
   are the same to the bit in both numeric modes, also for 2800 damaged documents and models; `tests/fledge/building_ways.cpp` keeps digests.
   All steps between neighbouring columns are found once with the heights: 60 buildings with all questions take 42 ms instead of 72.
+- Documents of water, waterfalls and mouths of rivers (`water_files.fdg`, `engine/world/Nereid*Manifest.h`) are read from the rows of the JSON
+  without copies of the tree, also the water of entities: a map with nine of them in 0.035 ms instead of 0.041. Numbers and messages are the same
+  for 3000 changed documents in both modes (`tests/fledge/water_files.cpp`). A map whose mouths have two faults may name the other one.

@@ -1,0 +1,253 @@
+// A person of round shapes for editors and tests (engine/character/vivid/HumanPreview.h): a bust or a whole figure, made of the numbers that
+// describe a person. All places are in units of a head; the figure looks along +Z and its left hand is at +X.
+use model_draft
+
+// What describes the build of a person; as HumanAnatomy.
+value struct DollBuild {
+	height, head: f32
+	head_width, jaw_width, jaw_length: f32
+	cheeks, nose_length, nose_width: f32
+	eye_spacing, eyes, brow: f32
+	mouth, lips, ears: f32
+	neck, shoulders, build: f32
+}
+
+enum DollSkin {
+	Skin
+	Teeth
+	Sclera
+	Iris
+	Cornea
+	Hair
+	Top
+	Bottom
+	Shoes
+}
+
+value struct DollPart {
+	skin: DollSkin
+	rings, slices: int // 0 rings: a flat round of 64 sides
+	joint: int // of joint_names(), or -1: a figure hangs it on its head
+	place, size: vec3
+}
+
+value struct DollJoint {
+	parent: int // -1: the root
+	place: vec3
+}
+
+value struct DollMove {
+	vertex: int
+	by: vec3
+}
+
+let _BUST = ["neck", "shoulder.L", "shoulder.R", "torso"]
+let _BODY = ["neck", "body.chest", "body.yoke", "body.belly", "body.hips"]
+let _LIMBS = ["body.deltoid", "body.upperarm", "body.forearm", "body.hand", "body.thigh", "body.shin", "body.shoe"]
+let _FACE = ["head", "jaw", "cheek.L", "cheek.R", "nose", "ear.L", "ear.R", "upperLip", "lowerLip", "teeth"]
+let _EYES = ["eye", "iris", "cornea", "lid", "brow"]
+
+fn joint_names() -> [str] {
+	return ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "thigh_l", "calf_l", "foot_l",
+		"clavicle_r", "upperarm_r", "lowerarm_r", "hand_r", "thigh_r", "calf_r", "foot_r"]
+}
+
+fn shape_names() -> [str] {
+	return ["jawOpen", "eyeBlinkLeft", "eyeBlinkRight", "mouthSmileLeft", "mouthSmileRight", "mouthFrownLeft", "mouthFrownRight", "browInnerUp", "browDownLeft",
+		"browDownRight", "eyeWideLeft", "eyeWideRight"]
+}
+
+// In the order of parts().
+fn part_names(figure: bool) -> [str] {
+	let out: [str] = []
+	if figure {
+		for n in _BODY { push(out, n) }
+		for side in [".L", ".R"] { for n in _LIMBS { push(out, n+side) } }
+	} else {
+		for n in _BUST { push(out, n) }
+	}
+	for n in _FACE { push(out, n) }
+	for side in [".L", ".R"] { for n in _EYES { push(out, n+side) } }
+	return out
+}
+
+value struct _Tall {
+	size, floor, wide, girth: f32
+}
+
+fn _tall(a: DollBuild) -> _Tall {
+	let size = f32(7.4)*f32(1.8)*a.head*(a.height/f32(1.74))
+	return _Tall { size: size, floor: f32(0.9)*a.head-size, wide: f32(0.8)+f32(0.4)*a.shoulders, girth: f32(0.78)+f32(0.44)*a.build }
+}
+
+fn _at(t: _Tall, x, y, z: f32) -> vec3 = vec3(x*t.size, t.floor+y*t.size, z*t.size)
+
+// Shares of the height as people have them (Drillis and Contini); the head keeps its size.
+fn joints(a: DollBuild) -> [DollJoint] {
+	let t = _tall(a)
+	let out = [
+		DollJoint { parent: -1, place: _at(t, 0.0, 0.560, 0.0) },
+		DollJoint { parent: 0, place: _at(t, 0.0, 0.610, 0.0) },
+		DollJoint { parent: 1, place: _at(t, 0.0, 0.680, 0.0) },
+		DollJoint { parent: 2, place: _at(t, 0.0, 0.745, 0.0) },
+		DollJoint { parent: 3, place: _at(t, 0.0, 0.835, -0.006) },
+	]
+	for side in 0..2 {
+		let x: f32 = side==0 ? 1.0 : -1.0
+		let n = len(out)
+		push(out, DollJoint { parent: 3, place: _at(t, x*f32(0.030)*t.wide, 0.805, -0.004) })
+		push(out, DollJoint { parent: n, place: _at(t, x*f32(0.128)*t.wide, 0.812, -0.004) })
+		push(out, DollJoint { parent: n+1, place: _at(t, x*f32(0.140)*t.wide, 0.628, -0.012) })
+		push(out, DollJoint { parent: n+2, place: _at(t, x*f32(0.146)*t.wide, 0.485, 0.004) })
+		push(out, DollJoint { parent: 0, place: _at(t, x*f32(0.052), 0.530, 0.0) })
+		push(out, DollJoint { parent: n+4, place: _at(t, x*f32(0.054), 0.285, 0.004) })
+		push(out, DollJoint { parent: n+5, place: _at(t, x*f32(0.056), 0.040, -0.004) })
+	}
+	return out
+}
+
+fn _ball(skin: DollSkin, rings, slices, joint: int, place, size: vec3) -> DollPart = DollPart { skin, rings, slices, joint, place, size }
+
+fn _half(a, b: vec3) -> f32 {
+	let d = a-b
+	return sqrt(d.x*d.x+d.y*d.y+d.z*d.z)*f32(0.5)
+}
+
+fn _body(a: DollBuild, out: [DollPart]) {
+	let t = _tall(a)
+	let s = t.size
+	let g = t.girth
+	let j = joints(a)
+	push(out, _ball(Skin, 16, 24, 4, _at(t, 0.0, 0.845, -0.004), vec3(0.030, 0.042, 0.032)*s))
+	push(out, _ball(Top, 20, 32, 3, _at(t, 0.0, 0.765, 0.002), vec3(f32(0.098)*t.wide, 0.072, f32(0.060)*g)*s))
+	push(out, _ball(Top, 16, 24, 3, _at(t, 0.0, 0.800, -0.008), vec3(f32(0.112)*t.wide, 0.030, f32(0.048)*g)*s))
+	push(out, _ball(Top, 20, 32, 1, _at(t, 0.0, 0.655, 0.004), vec3(f32(0.084)*g, 0.070, f32(0.056)*g)*s))
+	push(out, _ball(Bottom, 20, 32, 0, _at(t, 0.0, 0.545, -0.002), vec3(f32(0.093)*g, 0.058, f32(0.064)*g)*s))
+	for side in 0..2 {
+		let x: f32 = side==0 ? 1.0 : -1.0
+		let n = 5+7*side
+		let shoulder = j[n+1].place
+		let elbow = j[n+2].place
+		let wrist = j[n+3].place
+		let hip = j[n+4].place
+		let knee = j[n+5].place
+		let ankle = j[n+6].place
+		push(out, _ball(Top, 16, 24, n+1, shoulder+vec3(-x*f32(0.004)*s, f32(-0.010)*s, 0.0), vec3(0.040, 0.040, 0.041)*s))
+		push(out, _ball(Top, 16, 24, n+1, (shoulder+elbow)*0.5, vec3(f32(0.030)*g*s, _half(shoulder, elbow)*f32(1.06), f32(0.032)*g*s)))
+		push(out, _ball(Top, 16, 24, n+2, (elbow+wrist)*0.5, vec3(f32(0.025)*s, _half(elbow, wrist)*f32(1.06), f32(0.027)*s)))
+		push(out, _ball(Skin, 16, 24, n+3, wrist+vec3(0.0, f32(-0.045)*s, f32(0.004)*s), vec3(0.016, 0.048, 0.029)*s))
+		push(out, _ball(Bottom, 16, 24, n+4, (hip+knee)*0.5+vec3(0.0, f32(0.010)*s, 0.0), vec3(f32(0.057)*g*s, _half(hip, knee)*f32(1.10), f32(0.059)*g*s)))
+		push(out, _ball(Bottom, 16, 24, n+5, (knee+ankle)*0.5, vec3(f32(0.040)*s, _half(knee, ankle)*f32(1.05), f32(0.043)*s)))
+		push(out, _ball(Shoes, 16, 24, n+6, vec3(ankle.x, t.floor+f32(0.022)*s, ankle.z+f32(0.036)*s), vec3(0.033, 0.024, 0.077)*s))
+	}
+}
+
+fn eye_radius(a: DollBuild) -> f32 = f32(0.145)*a.eyes*a.head
+
+fn iris_radius(a: DollBuild) -> f32 = eye_radius(a)*f32(0.61)
+
+fn parts(a: DollBuild, figure: bool) -> [DollPart] {
+	let h = a.head
+	let out: [DollPart] = []
+	if figure {
+		_body(a, out)
+	} else {
+		let side = f32(0.68)*a.shoulders*h
+		push(out, _ball(Skin, 16, 24, -1, vec3(0.0, f32(-1.04)*h, 0.0), vec3(f32(0.21)*h, f32(0.35)*h, f32(0.20)*h)))
+		push(out, _ball(Skin, 16, 24, -1, vec3(-side, f32(-1.42)*h, 0.0), vec3(f32(0.35)*h, f32(0.27)*h, f32(0.35)*h)))
+		push(out, _ball(Skin, 16, 24, -1, vec3(side, f32(-1.42)*h, 0.0), vec3(f32(0.35)*h, f32(0.27)*h, f32(0.35)*h)))
+		push(out, _ball(Skin, 20, 32, -1, vec3(0.0, f32(-1.84)*h, 0.0),
+			vec3(f32(0.76)*a.shoulders*h, f32(0.75)*(a.height/f32(1.74))*h, f32(0.42)*(f32(0.70)+f32(0.60)*a.build)*h)))
+	}
+	let cheek = vec3(f32(0.22)+f32(0.13)*a.cheeks, 0.27, 0.23)
+	let ear = vec3(f32(0.15)*a.ears*h, f32(0.30)*a.ears*h, f32(0.10)*h)
+	let lip = (f32(0.27)+f32(0.11)*a.mouth)*h
+	push(out, _ball(Skin, 32, 48, -1, vec3(0.0), vec3(f32(0.72)*a.head_width*h, f32(0.9)*h, f32(0.75)*h)))
+	push(out, _ball(Skin, 16, 24, -1, vec3(0.0, (f32(-0.55)-f32(0.08)*(a.jaw_length-f32(1.0)))*h, f32(0.25)*h), vec3(f32(0.50)*a.jaw_width*h, f32(0.27)*h, f32(0.49)*h)))
+	push(out, _ball(Skin, 16, 24, -1, vec3(f32(-0.43)*a.head_width*h, f32(-0.10)*h, f32(0.50)*h), cheek))
+	push(out, _ball(Skin, 16, 24, -1, vec3(f32(0.43)*a.head_width*h, f32(-0.10)*h, f32(0.50)*h), cheek))
+	push(out, _ball(Skin, 16, 24, -1, vec3(0.0, f32(0.005)*h, f32(0.78)*h),
+		vec3((f32(0.1)+f32(0.10)*a.nose_width)*h, (f32(0.16)+f32(0.10)*a.nose_length)*h, (f32(0.14)+f32(0.16)*a.nose_length)*h)))
+	push(out, _ball(Skin, 16, 24, -1, vec3(f32(-0.71)*a.head_width*h, f32(-0.05)*h, f32(-0.05)*h), ear))
+	push(out, _ball(Skin, 16, 24, -1, vec3(f32(0.71)*a.head_width*h, f32(-0.05)*h, f32(-0.05)*h), ear))
+	push(out, _ball(Skin, 16, 24, -1, vec3(0.0, f32(-0.37)*h, f32(0.77)*h), vec3(lip, (f32(0.035)+f32(0.02)*a.lips)*h, f32(0.045)*h)))
+	push(out, _ball(Skin, 16, 24, -1, vec3(0.0, f32(-0.43)*h, f32(0.76)*h), vec3(lip, (f32(0.04)+f32(0.035)*a.lips)*h, f32(0.045)*h)))
+	push(out, _ball(Teeth, 16, 24, -1, vec3(0.0, f32(-0.41)*h, f32(0.745)*h), vec3(f32(0.26)*h, f32(0.055)*h, f32(0.04)*h)))
+
+	let r = eye_radius(a)
+	let y = (f32(0.12)+f32(0.08)*a.brow)*h
+	let z = f32(0.75)*h
+	for side in 0..2 {
+		let way: f32 = side==0 ? -1.0 : 1.0
+		let x = way*(f32(0.27)+f32(0.16)*a.eye_spacing)*h
+		push(out, _ball(Sclera, 24, 32, -1, vec3(x, y, z), vec3(r, r, r)))
+		// In front of the white, inside of the clear cornea.
+		push(out, _ball(Iris, 0, 64, -1, vec3(x, y, z+r*f32(1.005)), vec3(1.0)))
+		push(out, _ball(Cornea, 24, 32, -1, vec3(x, y, z+r*f32(0.03)), vec3(r*f32(1.018), r*f32(1.018), r*f32(1.018))))
+		push(out, _ball(Skin, 12, 20, -1, vec3(x, y+r*f32(0.86), z+r*f32(0.13)), vec3(r*f32(1.08), r*f32(0.19), r*f32(0.18))))
+		push(out, _ball(Hair, 12, 20, -1, vec3(x, y+r*f32(1.47), z+r*f32(0.11)), vec3(r*f32(1.17), r*f32(0.19), r*f32(0.20))))
+	}
+	return out
+}
+
+fn _soft(x: f32) -> f32 {
+	let t = min(max(x, f32(0.0)), f32(1.0))
+	return t*t*(f32(3.0)-f32(2.0)*t)
+}
+
+// How a vertex of a part moves with a shape of the face, in the world.
+fn _by(a: DollBuild, shape: int, name: str, part: DollPart, v: vec3) -> vec3 {
+	let h = a.head
+	let r = eye_radius(a)
+	let lip = name=="upperLip"||name=="lowerLip"
+	let way: f32 = shape%2!=0 ? -1.0 : 1.0 // of the pairs that start with an odd number: the left side is at -X
+	match shape {
+		0 => {
+			if name=="jaw" { return vec3(0.0, f32(-0.10)*h, f32(0.02)*h) }
+			if name=="lowerLip" { return vec3(0.0, f32(-0.15)*h, f32(0.025)*h) }
+			if name=="teeth" { return vec3(0.0, f32(-0.05)*h*_soft(-v.y+f32(0.2)), 0.0) }
+		}
+		1|2 => {
+			if name==(shape==1 ? "lid.L" : "lid.R") {
+				// The thin lid becomes a shell over the eye.
+				let y = (f32(0.12)+f32(0.08)*a.brow)*h
+				let cover = vec3(part.place.x, y+f32(0.05)*r, f32(0.75)*h+f32(0.06)*r)
+				return cover-part.place+vec3(v.x*(f32(1.06)*r-part.size.x), v.y*(f32(1.02)*r-part.size.y), v.z*(f32(1.0)*r-part.size.z))
+			}
+		}
+		3|4 => { if lip { return vec3(way*f32(0.03)*h, f32(0.04)*h, f32(-0.01)*h)*_soft(way*v.x) } }
+		5|6 => { if lip { return vec3(way*f32(0.01)*h, f32(-0.045)*h, 0.0)*_soft(way*v.x) } }
+		7 => {
+			if name=="brow.L"||name=="brow.R" {
+				// The ends at the nose rise, the others stay.
+				let inner = _soft((name=="brow.L" ? v.x : -v.x)*f32(0.5)+f32(0.5))
+				return vec3(0.0, f32(0.45)*r*inner, f32(0.03)*r*inner)
+			}
+		}
+		8 => { if name=="brow.L" { return vec3(f32(0.04)*r, f32(-0.30)*r, f32(0.06)*r) } }
+		9 => { if name=="brow.R" { return vec3(f32(-0.04)*r, f32(-0.30)*r, f32(0.06)*r) } }
+		10 => { if name=="lid.L" { return vec3(0.0, f32(0.22)*r, f32(-0.02)*r) } }
+		_ => { if name=="lid.R" { return vec3(0.0, f32(0.22)*r, f32(-0.02)*r) } }
+	}
+	return vec3(0.0)
+}
+
+// The vertices from `first` on that a shape moves, in the space of the part.
+fn moves(a: DollBuild, shape: int, name: str, part: DollPart, vertices: [model_draft.DraftVertex], first, count: int) -> [DollMove] {
+	let out: [DollMove] = []
+	for i in first..first+count {
+		let by = _by(a, shape, name, part, vec3(vertices[i].x, vertices[i].y, vertices[i].z))
+		if by.x==0.0&&by.y==0.0&&by.z==0.0 { continue }
+		push(out, DollMove { vertex: i, by: vec3(by.x/part.size.x, by.y/part.size.y, by.z/part.size.z) })
+	}
+	return out
+}
+
+test "names go with parts" {
+	let a = DollBuild {
+		height: 1.74, head: 1.0, head_width: 1.0, jaw_width: 1.0, jaw_length: 1.0, cheeks: 0.5, nose_length: 0.5, nose_width: 0.5, eye_spacing: 0.5, eyes: 1.0
+		brow: 0.5, mouth: 0.5, lips: 0.5, ears: 1.0, neck: 0.5, shoulders: 0.5, build: 0.5
+	}
+	for figure in [false, true] { assert(len(part_names(figure))==len(parts(a, figure))) }
+	assert(len(joints(a))==len(joint_names()))
+}

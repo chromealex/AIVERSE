@@ -12,9 +12,7 @@ case "${NEMI_WEB_SIMD:-ON}" in
   *) echo "NEMI_WEB_SIMD must be ON or OFF" >&2; exit 2 ;;
 esac
 sdk=$(dirname "$compiler")
-# The engine's Fledge code, with the flags of platform/cmake/Fledge.cmake.
-"$sdk/emcc" -std=gnu11 -Oz -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w -D__wasi__ -mno-simd128 \
-  -c "$root/engine/fledge/generated/nemi_fdg.c" -o "$out/nemi_fdg.o"
+CC="$sdk/emcc" NEMI_FLEDGE_OPT=-Oz bash "$root/tools/fledge/object.sh" "$out/nemi_fdg.o"
 "$compiler" "$@" "$src/sky.cpp" "$root/engine/render/PhysicalSky.cpp" "$root/engine/gfx/gl/GfxGL.cpp" \
   "$root/engine/gfx/fledge/GpuShares.cpp" "$out/nemi_fdg.o" \
   -I"$root" -std=c++20 -Oz -DNDEBUG -ffile-prefix-map="$root"=. --no-entry \

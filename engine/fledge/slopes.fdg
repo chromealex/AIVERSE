@@ -1,0 +1,156 @@
+// Ground that slides (engine/world/TerraWeaveSlopeFailure.h): where a slope is steeper than its soil can stand, half of what is too much goes
+// down to the lowest neighbour. Whole centimetres; what leaves one corner of the grid arrives at another.
+//
+// GPU-TWIN: exempt. It goes on from the corners that something has changed, one after the other, at most 4096 slides a tick.
+use grass_cover
+use plant_soil
+
+value struct SlopeRules {
+	slides: int // the most in a tick
+	most: int // cm that one slide moves
+	stands: int // of 1000: how steep soil stands, of what it does by nature
+	wet, roots: int // of 1000: how much weaker water and how much stronger roots make it
+}
+
+value struct Slide {
+	x, z, to_x, to_z: long // corners of the grid
+	moved: int // cm
+	soil: int
+	slope, holds: int // of 1000: how steep it was, how steep it may be
+	before, to_before: int // cm, the two heights
+}
+
+const ROCK = 5
+const STANDS = 2147483647 // does not slide
+
+const FINE = 0
+const OUTSIDE = 1
+const TOO_MANY = 2
+const BAD_SOIL = 3 // a kind that there is not
+const BAD_GROUND = 4 // water or roots out of 0 to 1000
+
+let _REST = [580, 650, 850, 1000, 1300] // sand, silt, loam, clay, gravel
+
+fn good(r: SlopeRules) -> bool {
+	return r.slides>=1&&r.slides<=4096&&r.most>=1&&r.most<=500&&r.stands>=100&&r.stands<=4000&&r.wet>=0&&r.wet<=900&&r.roots>=0&&r.roots<=2000
+}
+
+fn rest(soil: int) -> int = soil>=0&&soil<ROCK ? _REST[soil] : STANDS
+
+// How steep this soil stands, of 1000.
+fn holds(soil, water, roots: int, r: SlopeRules) -> int {
+	if soil==ROCK { return STANDS }
+	let wet = long(1000)-long(water)*r.wet/1000
+	let root = long(1000)+long(roots)*r.roots/1000
+	return int(min(max(long(rest(soil))*r.stands*wet*root/1000000000, 100), 8000))
+}
+
+// A soil in one number: the kind, then 11 bits each of water and roots.
+fn _soil_fault(s: long) -> int {
+	if (s&255)>ROCK { return BAD_SOIL }
+	return (s>>8&2047)>1000||(s>>19)>1000 ? BAD_GROUND : FINE
+}
+
+fn _name(x, z: long) -> u64 = u64(x+2147483648)<<32|u64(z+2147483648)
+fn _x(name: u64) -> long = long(name>>32)-2147483648
+fn _z(name: u64) -> long = long(name&4294967295)-2147483648
+
+// The order in which the neighbours are asked: the first of equal ones gets it.
+fn _east(k: int) -> long = k==0 ? -1 : k==3 ? 1 : 0
+fn _south(k: int) -> long = k==1 ? -1 : k==2 ? 1 : 0
+
+// The corners that may slide after those of `changed` (x and z of each) have: they and their neighbours, in order.
+fn _corners(changed: [long], edge: long) -> [u64] {
+	let all: [u64] = []
+	for i in 0..len(changed)/2 {
+		let x = changed[2*i]
+		let z = changed[2*i+1]
+		push(all, _name(x, z))
+		for k in 0..4 {
+			let a = x+_east(k)
+			let b = z+_south(k)
+			if abs(a)<=edge&&abs(b)<=edge { push(all, _name(a, b)) }
+		}
+	}
+	sort(all)
+	var n = 0
+	for i in 0..len(all) {
+		if i>0&&all[i]==all[i-1] { continue }
+		all[n] = all[i]
+		n++
+	}
+	while len(all)>n { pop(all) }
+	return all
+}
+
+// One tick. No corner slides or takes twice. `out` holds as many as `slides` allows; gives how many there are, or a fault as a number below 0.
+fn slide(changed: [long], side, rock: int, r: SlopeRules, height: fn(long, long) -> int, soil: fn(long, long) -> long, out: [Slide]) -> int {
+	let edge = (plant_soil.FIELD-side)/side
+	for v in changed { if v>edge||v< -edge { return -OUTSIDE } }
+	let corners = _corners(changed, edge)
+	if len(corners)>81920 { return -TOO_MANY }
+	let used: {u64: bool} = {}
+	var n = 0
+	for name in corners {
+		if n>=r.slides { break }
+		if has(used, name) { continue }
+		let x = _x(name)
+		let z = _z(name)
+		let high = height(x, z)
+		let ground = soil(x, z)
+		if ground<0 { return -BAD_GROUND }
+		let fault = _soil_fault(ground)
+		if fault!=FINE { return -fault }
+		let kind = int(ground&255)
+		let stands = holds(kind, int(ground>>8&2047), int(ground>>19), r)
+		if stands==STANDS { continue }
+		let rise = (long(stands)*side+999)/1000
+		var best = -1
+		var most: long = 0
+		var low = 0
+		for k in 0..4 {
+			let a = x+_east(k)
+			let b = z+_south(k)
+			if abs(a)>edge||abs(b)>edge||has(used, _name(a, b)) { continue }
+			let there = height(a, b)
+			let more = long(high)-there-rise
+			if high<=there||more<=0||best>=0&&more<=most { continue }
+			best = k
+			most = more
+			low = there
+		}
+		if best<0 { continue }
+		let moved = min(min(long(r.most), long(high)-rock), min(long(2147483647)-low, max(1, most/2)))
+		if moved<=0 { continue }
+		let to_x = x+_east(best)
+		let to_z = z+_south(best)
+		used[name] = true
+		used[_name(to_x, to_z)] = true
+		out[n] = Slide {
+			x, z, to_x, to_z, moved: int(moved), soil: kind, slope: int(min(8000, (long(high)-low)*1000/side)), holds: stands, before: high, to_before: low
+		}
+		n++
+	}
+	return n
+}
+
+// The changes of the corners of the grid, in order.
+fn edits(slides: [Slide]) -> [grass_cover.EarthEdit] {
+	let out: [grass_cover.EarthEdit] = []
+	for s in slides {
+		push(out, grass_cover.EarthEdit { x: s.x, z: s.z, before: s.before, after: s.before-s.moved })
+		push(out, grass_cover.EarthEdit { x: s.to_x, z: s.to_z, before: s.to_before, after: s.to_before+s.moved })
+	}
+	sort_by(out, e => _name(e.x, e.z))
+	return out
+}
+
+test "a pile slides down to its rest and loses nothing" {
+	let rules = SlopeRules { slides: 4096, most: 40, stands: 1000, wet: 450, roots: 600 }
+	assert good(rules)&&holds(0, 0, 0, rules)==580&&holds(ROCK, 0, 0, rules)==STANDS&&holds(2, 1000, 1000, rules)==748
+	let out = array(16, Slide { x: 0, z: 0, to_x: 0, to_z: 0, moved: 0, soil: 0, slope: 0, holds: 0, before: 0, to_before: 0 })
+	let n = slide([0, 0], 100, -500, rules, (x, z) => x==0&&z==0 ? 200 : 0, (x, z) => 0, out)
+	assert n==1&&out[0].to_x==-1&&out[0].moved==40&&out[0].slope==2000
+	let all = edits([out[0]])
+	assert len(all)==2&&all[0].x==-1&&all[0].after==40&&all[1].after==160
+}

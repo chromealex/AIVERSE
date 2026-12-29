@@ -17,3 +17,8 @@ Run on Linux x64, GCC 13, Release, software Vulkan: `fledge_gpu_door`, `fledge_g
 Not run: macOS, Windows, Android, the whole suite.
 
 Next: the list of Metal on the branch above, of GLES/WebGL and WebGPU when they land.
+
+Later, after the C of the library was cut into units: with GCC the units were slower and larger, as GCC takes no `noinline` beside
+`gnu_inline` and put the text of a panic into every function with a check. `tools/fledge/units.py` writes that line so that each unit has
+one copy (Fledge 114 does the same in the compiler). All units together: 30.3 to 22.2 MB of code; four operations 15.4 to 13.5 ns. Clang was
+not affected. `demos/liqua-optics` and `demos/physical-sky-mobile` compile the units through `tools/fledge/object.sh`.

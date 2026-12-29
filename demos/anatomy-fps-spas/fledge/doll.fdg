@@ -1,0 +1,134 @@
+// The bodies that people, the machine and the spider become for the physics when they fall: which parts, how heavy and how they hang together.
+
+const LONG = 0 // from its joint to the next one, or `long` metres
+const BOX = 1
+const BALL = 2
+
+const FREE = 0
+const SOCKET = 1 // turns up to `upper` to all sides and `lower` around itself
+const HINGE = 2  // around its x, from `lower` to `upper`
+const FIXED = 3
+
+struct _Part {
+	joint, next: str // of the model, with the names that other models have for them
+	parent, zone, shape, hold: int
+	long, thick: f32
+	half: vec3
+	upper, lower: f32
+	density, mass: f32 // `mass` in kg, or 0 and the density counts
+	drag, spin_drag: f32
+	spring, damping, force: f32
+}
+
+fn _part(joint, next: str, parent, zone, shape, hold: int, density: f32) -> _Part {
+	return _Part { joint: joint, next: next, parent: parent, zone: zone, shape: shape, hold: hold, long: 0.25, thick: 0.08, half: vec3(0.15, 0.15, 0.15), upper: 0.9, lower: 0.4, density: density, mass: 0.0, drag: 0.65, spin_drag: 2.6, spring: 1.8, damping: 0.85, force: 0.0 }
+}
+
+fn _limb(joint, next: str, parent, zone: int, long, thick, upper, lower, density: f32) -> _Part {
+	let p = _part(joint, next, parent, zone, LONG, parent<0 ? FREE : SOCKET, density)
+	p.long = long
+	p.thick = thick
+	p.upper = upper
+	p.lower = lower
+	return p
+}
+
+fn _person() -> [_Part] {
+	return [
+		_limb("pelvis", "spine_02", -1, 1, 0.18, 0.115, 0.0, 0.0, 1150.0),
+		_limb("spine_02", "spine_03", 0, 2, 0.18, 0.11, 0.42, 0.35, 1050.0),
+		_limb("spine_03", "neck_01", 1, 3, 0.22, 0.125, 0.45, 0.35, 1150.0),
+		_limb("head", "", 2, 4, 0.17, 0.095, 0.68, 0.55, 950.0),
+		_limb("upperarm_l", "lowerarm_l", 2, 5, 0.26, 0.052, 1.25, 0.65, 850.0),
+		_limb("lowerarm_l", "", 4, 6, 0.24, 0.044, 0.95, 0.25, 800.0),
+		_limb("upperarm_r", "lowerarm_r", 2, 8, 0.26, 0.052, 1.25, 0.65, 850.0),
+		_limb("lowerarm_r", "", 6, 9, 0.24, 0.044, 0.95, 0.25, 800.0),
+		_limb("thigh_l", "calf_l", 0, 11, 0.38, 0.075, 1.05, 0.45, 1000.0),
+		_limb("calf_l", "foot_l", 8, 12, 0.38, 0.056, 0.9, 0.2, 900.0),
+		_limb("thigh_r", "calf_r", 0, 13, 0.38, 0.075, 1.05, 0.45, 1000.0),
+		_limb("calf_r", "foot_r", 10, 14, 0.38, 0.056, 0.9, 0.2, 900.0),
+	]
+}
+
+fn _heavy(p: _Part, mass, drag, spin_drag: f32) -> _Part {
+	p.mass = mass
+	p.drag = drag
+	p.spin_drag = spin_drag
+	return p
+}
+
+fn _sized(p: _Part, half: vec3, thick: f32) -> _Part {
+	p.half = half
+	p.thick = thick
+	return p
+}
+
+fn _hinge(joint, next: str, zone: int, long, thick, lower, upper, density: f32) -> _Part {
+	let p = _limb(joint, next, 0, zone, long, thick, upper, lower, density)
+	p.hold = HINGE
+	return p
+}
+
+fn _sprung(p: _Part, spring, damping, force: f32) -> _Part {
+	p.spring = spring
+	p.damping = damping
+	p.force = force
+	return p
+}
+
+fn _strut(joint, next: str, zone: int) -> _Part {
+	return _sprung(_heavy(_hinge(joint, next, zone, 1.05, 0.21, -0.65, 0.85, 2800.0), 210.0, 0.25, 1.35), 2.6, 0.95, 420.0)
+}
+
+fn _machine() -> [_Part] {
+	return [
+		_sized(_heavy(_part("chassis|pelvis|root|body", "", -1, 1, BOX, FREE, 2400.0), 800.0, 0.22, 0.85), vec3(0.72, 0.56, 0.62), 0.08),
+		_sized(_heavy(_part("reactor_core|core", "", 0, 2, BALL, FIXED, 2800.0), 220.0, 0.25, 0.9), vec3(0.15, 0.15, 0.15), 0.3),
+		_sprung(_heavy(_hinge("cannon_arm_l|arm_l", "", 3, 0.65, 0.2, -0.55, 0.7, 2600.0), 140.0, 0.25, 1.1), 3.2, 0.92, 180.0),
+		_sized(_heavy(_part("missile_pod_r|pod_r", "", 0, 4, BOX, FIXED, 2400.0), 120.0, 0.25, 0.9), vec3(0.26, 0.24, 0.3), 0.08),
+		_strut("strut_leg_l|leg_l|thigh_l", "foot_l|ankle_l", 5),
+		_strut("strut_leg_r|leg_r|thigh_r", "foot_r|ankle_r", 6),
+	]
+}
+
+// The body, and the two parts that each leg has
+fn _spider() -> [_Part] {
+	let upper = _limb("", "", 0, 0, 0.36, 0.042, 0.95, 0.3, 1250.0)
+	let lower = _limb("", "", 1, 0, 0.42, 0.032, 1.1, 0.2, 1150.0)
+	return [
+		_sized(_heavy(_part("body|cephalothorax", "", -1, 1, BOX, FREE, 1350.0), 0.0, 0.45, 1.8), vec3(0.26, 0.16, 0.38), 0.08),
+		_sprung(_heavy(upper, 0.0, 0.55, 2.2), 2.0, 0.9, 0.0),
+		_sprung(_heavy(lower, 0.0, 0.55, 2.4), 1.6, 0.9, 0.0),
+	]
+}
+
+fn _of(who: str) -> [_Part] {
+	return match who {
+		"machine" => _machine()
+		"spider" => _spider()
+		_ => _person()
+	}
+}
+
+// The joint and the next one of each part, two lines
+fn names(who: str) -> str { return join(map(_of(who), p => p.joint+"\n"+p.next), "\n") }
+
+// 18 numbers for each part: parent, zone, shape, hold, long, thick, half (3), upper, lower, density, mass, drag, spin_drag, spring,
+// damping, force
+fn rows(who: str) -> [f32] {
+	let out: [f32] = []
+	for p in _of(who) {
+		for x in [f32(p.parent), f32(p.zone), f32(p.shape), f32(p.hold), p.long, p.thick, p.half.x, p.half.y, p.half.z, p.upper, p.lower, p.density, p.mass, p.drag, p.spin_drag, p.spring, p.damping, p.force] {
+			push(out, x)
+		}
+	}
+	return out
+}
+
+test "each part hangs on one before it" {
+	for who in ["person", "machine", "spider"] {
+		let r = rows(who)
+		assert(len(split(names(who), "\n"))==len(r)/9)
+		for i in 0..len(r)/18 { assert(int(r[i*18])<i&&(i>0||r[i*18]<0.0)) }
+	}
+}

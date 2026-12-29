@@ -1,11 +1,10 @@
 #include "Drawn.h"
 
+#include "Called.h"
 #include "engine/render/MeshBuilder.h"
-#include "fledge/generated/nemi_anatomy_fdg.h"
 #include <algorithm>
 #include <cstring>
 #include <map>
-#include <sstream>
 
 namespace nemi::demo::anatomy_fps::drawn {
 namespace {
@@ -15,16 +14,8 @@ struct Memory {
     ~Memory() { nemi_anatomy_fdg_thread_end(); }
 };
 
-fl_str given(std::string_view text) {
-    return {text.data(), int64_t(text.size())};
-}
-
-std::vector<std::string> lines(const fl_str& text) {
-    std::vector<std::string> out;
-    std::istringstream in(std::string(text.ptr, size_t(text.len)));
-    for (std::string line; std::getline(in, line);) out.push_back(line);
-    return out;
-}
+using called::given;
+using called::lines;
 
 template<class Out, class List> std::vector<Out> copied(const List& list) {
     static_assert(sizeof(Out) == sizeof(*list.ptr));

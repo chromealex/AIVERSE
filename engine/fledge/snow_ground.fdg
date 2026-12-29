@@ -1,0 +1,205 @@
+// How high snow lies on flat ground, for the picture and for what stands on it (engine/world/TerraWeaveSnowLattice.h,
+// TerraWeaveSnowTrackLattice.h): depths of the cells of PHYSIS, between their middles in a straight line, less the tracks, which are places many
+// times smaller than a cell. All in whole centimetres, so that two tiles have the same height at a common edge. Nothing here goes back into the
+// weather.
+use snow_grid
+
+const FAR: long = 1000000000 // cm
+const ONE: long = 65536
+const MOST_RECTS = 4096
+const MOST_DEPTH = 20000 // cm
+
+value struct SnowCells {
+	x, z: int // of the first cell
+	width, height: int
+	metres: int // side of a cell
+	parts: int // small places along the side of a cell, 0 without tracks
+}
+
+// How deep a small place is pressed in, or how much a cell lost by all of its places. Lists of them are in the order of x and then z.
+value struct SnowTrack {
+	x, z: long // places from the middle of the world
+	depth: int // cm
+	unused: int
+}
+
+fn _under(n, d: long) -> long = n/d-(n%d<0 ? 1 : 0)
+
+fn _cell(c: SnowCells, depths: [u16], x, z: long) -> long {
+	let column = x-c.x
+	let row = z-c.z
+	return column<0||row<0||column>=c.width||row>=c.height ? 0 : long(depths[int(row)*c.width+int(column)])
+}
+
+fn _blend(a, b, c, d, u, v: long) -> int {
+	let near = a*(ONE-u)+b*u
+	let far = c*(ONE-u)+d*u
+	return int((near*(ONE-v)+far*v+ONE*ONE/2)/(ONE*ONE))
+}
+
+// The snow of the cells at a place in centimetres, 0 outside of them.
+fn cover(c: SnowCells, depths: [u16], x, z: long) -> int {
+	if x< -FAR||x>FAR||z< -FAR||z>FAR { return 0 }
+	let step = long(c.metres)*100
+	let half = step/2
+	let i = _under(x-half, step)
+	let k = _under(z-half, step)
+	let u = (x-half-i*step)*ONE/step
+	let v = (z-half-k*step)*ONE/step
+	return _blend(_cell(c, depths, i, k), _cell(c, depths, i+1, k), _cell(c, depths, i, k+1), _cell(c, depths, i+1, k+1), u, v)
+}
+
+// The first that is not before (x, z).
+fn _from(all: [SnowTrack], x, z: long) -> int {
+	var a = 0
+	var b = len(all)
+	while a<b {
+		let m = (a+b)/2
+		if all[m].x<x||all[m].x==x&&all[m].z<z { a = m+1 } else { b = m }
+	}
+	return a
+}
+
+// Tracks between the middles of their places; `parts` of them along a cell.
+fn track(all: [SnowTrack], x, z: long, metres, parts: int) -> int {
+	if len(all)==0||metres<=0||parts<1||parts>1024||x< -FAR||x>FAR||z< -FAR||z>FAR { return 0 }
+	let step = long(metres)*100
+	let gx = _under(x*parts*ONE, step)-ONE/2
+	let gz = _under(z*parts*ONE, step)-ONE/2
+	let i = gx>>16
+	let k = gz>>16
+	var a: long = 0
+	var b: long = 0
+	var c: long = 0
+	var d: long = 0
+	var at = _from(all, i, k)
+	if at<len(all)&&all[at].x==i&&all[at].z==k {
+		a = all[at].depth
+		at++
+	}
+	if at<len(all)&&all[at].x==i&&all[at].z==k+1 {
+		c = all[at].depth
+		at++
+	}
+	if at==len(all) { return a+c==0 ? 0 : _blend(a, 0, c, 0, gx&65535, gz&65535) }
+	if all[at].x<=i { at = _from(all, i+1, k) }
+	while at<len(all)&&all[at].x==i+1&&all[at].z<k { at = _from(all, i+1, k) }
+	if at<len(all)&&all[at].x==i+1&&all[at].z==k {
+		b = all[at].depth
+		at++
+	}
+	if at<len(all)&&all[at].x==i+1&&all[at].z==k+1 { d = all[at].depth }
+	return a+b+c+d==0 ? 0 : _blend(a, b, c, d, gx&65535, gz&65535)
+}
+
+// The snow with its tracks. That of a cell already went down by all tracks in it, so what they are on average comes back first.
+fn pressed(base: int, tracks, means: [SnowTrack], x, z: long, metres, parts: int) -> int {
+	if base<=0||parts<1||parts>1024 { return base }
+	return min(max(base+track(means, x, z, metres, 1)-track(tracks, x, z, metres, parts), 0), MOST_DEPTH)
+}
+
+// Puts tracks in order. False if a place is there twice.
+fn order(all: [SnowTrack]) -> bool {
+	var sorted = true
+	for i in 1..len(all) { sorted = sorted&&(all[i-1].x<all[i].x||all[i-1].x==all[i].x&&all[i-1].z<all[i].z) }
+	if sorted { return true }
+	sort_by(all, (a, b) => a.x!=b.x ? a.x<b.x : a.z<b.z)
+	for i in 1..len(all) {
+		if all[i-1].x==all[i].x&&all[i-1].z==all[i].z { return false }
+	}
+	return true
+}
+
+// Where the snow of the same cells is another one, in rectangles whose edges belong to them; a cell reaches to the middle of the next ones. None
+// if they are too many.
+fn changed(c: SnowCells, before, now: [u16]) -> [snow_grid.SnowRect]? {
+	let out: [snow_grid.SnowRect] = []
+	let step = long(c.metres)*100
+	let half = step/2
+	let limit = FAR/step+3
+	for z in 0..c.height {
+		let row = z*c.width
+		var x = 0
+		while x<c.width {
+			if before[row+x]==now[row+x] {
+				x++
+				continue
+			}
+			let first = x
+			while x<c.width&&before[row+x]!=now[row+x] { x++ }
+			if len(out)>=MOST_RECTS { return none }
+			let south = long(c.z)+z
+			push(out, snow_grid.SnowRect {
+				west: _held(long(c.x)+first, limit)*step-half, south: _held(south, limit)*step-half, east: _held(long(c.x)+x, limit)*step+half,
+				north: _held(south+1, limit)*step+half
+			})
+		}
+	}
+	return out
+}
+
+fn _held(v, limit: long) -> long = min(max(v, -limit), limit)
+
+// The same for tracks, one rectangle for each. None if there would be more than `room`.
+fn changed_tracks(before, now: [SnowTrack], metres, parts, room: int) -> [snow_grid.SnowRect]? {
+	let out: [snow_grid.SnowRect] = []
+	let step = long(metres)*100
+	let limit = FAR*parts/step+4
+	var i = 0
+	var k = 0
+	while i<len(before)||k<len(now) {
+		var old = k==len(now)
+		var new = i==len(before)
+		if !old&&!new {
+			let a = before[i]
+			let b = now[k]
+			old = a.x<b.x||a.x==b.x&&a.z<=b.z
+			new = b.x<a.x||b.x==a.x&&b.z<=a.z
+			if old&&new&&a.depth==b.depth {
+				i++
+				k++
+				continue
+			}
+		}
+		let at = old ? before[i] : now[k]
+		if old { i++ }
+		if new { k++ }
+		if len(out)>=room { return none }
+		push(out, _around(_held(at.x, limit), _held(at.z, limit), step, parts))
+	}
+	return out
+}
+
+// All that a track changes: up to the middles of the places beside it, and a little more.
+fn _around(x, z, step: long, parts: int) -> snow_grid.SnowRect {
+	let two = 2*long(parts)
+	return snow_grid.SnowRect {
+		west: _under((2*x-1)*step, two)-1, south: _under((2*z-1)*step, two)-1, east: _under((2*x+3)*step, two)+2, north: _under((2*z+3)*step, two)+2
+	}
+}
+
+// The tiles of `side` metres that need a finer grid for the tracks in them. None if there are more than `most`.
+fn tiles(tracks: [SnowTrack], metres, parts, side, most: int) -> [snow_grid.SnowTile]? {
+	let step = long(metres)*100
+	let limit = snow_grid.WORLD*parts/step+4
+	let rects: [snow_grid.SnowRect] = []
+	for t in tracks {
+		if t.depth==0||t.x< -limit||t.x>limit||t.z< -limit||t.z>limit { continue }
+		push(rects, _around(t.x, t.z, step, parts))
+	}
+	return snow_grid.mark([], rects, side, most)
+}
+
+test "between the middles of cells, tracks and what changed" {
+	let c = SnowCells { x: -1, z: -1, width: 2, height: 2, metres: 16, parts: 32 }
+	let depths: [u16] = [100, 200, 300, 400]
+	assert cover(c, depths, -800, -800)==100&&cover(c, depths, 0, 0)==250&&cover(c, depths, -1600, -800)==50&&cover(c, depths, -2400, -800)==0
+	let tracks = [SnowTrack { x: 0, z: 0, depth: 10, unused: 0 }, SnowTrack { x: -1, z: 0, depth: 20, unused: 0 }]
+	assert order(tracks)&&tracks[0].x== -1
+	assert pressed(50, tracks, [], -25, 25, 16, 32)==30&&pressed(50, tracks, [], 25, 25, 16, 32)==40&&pressed(50, tracks, [], 0, 25, 16, 32)==35
+	assert pressed(0, tracks, [], -25, 25, 16, 32)==0
+	let next: [u16] = [0, 200, 300, 400]
+	if let r = changed(c, depths, next) { assert len(r)==1&&r[0].west== -2400&&r[0].east==800 } else { assert false }
+	if let r = changed_tracks(tracks, tracks[1..], 16, 32, 9) { assert len(r)==1&&r[0].west== -76&&r[0].east==27 } else { assert false }
+	if let t = tiles(tracks, 16, 32, 16, 64) { assert len(t)==4 } else { assert false }
+}

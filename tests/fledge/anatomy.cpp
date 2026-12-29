@@ -1,10 +1,11 @@
-// What the demo anatomy-fps-spas makes at its start (demos/anatomy-fps-spas/fledge): sizes, places of parts and the mean of pictures and
-// sounds, as the C++ before it made them.
+// The Fledge code of the demo anatomy-fps-spas (demos/anatomy-fps-spas/fledge) as the C++ before it was: sizes, places of parts and the mean
+// of the pictures and sounds that it makes at its start; how people and machines move and fall, what flies, shots and weapons.
 #include "demos/anatomy-fps-spas/fledge/generated/nemi_anatomy_fdg.h"
 #include "tests/TestCheck.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace {
 fl_str text(const char* s) {
@@ -172,10 +173,116 @@ void yard() {
     NEMI_TEST_CHECK(nemi_anatomy_surfaces().len == 23 * 18);
     nemi_anatomy_fdg_thread_end();
 }
+
+// The sum of numbers, each with a weight of its own.
+struct Sum {
+    double value = 0;
+    int count = 0;
+    void add(double x) { value += x * (1 + count++ % 7); }
+    void add(const fl_arr_f32& row) {
+        for (int64_t i = 0; i < row.len; ++i) add(row.ptr[i]);
+    }
+    void add(const fl_arr_AnatomyMove& moves) {
+        for (int64_t i = 0; i < moves.len; ++i) {
+            const AnatomyMove& m = moves.ptr[i];
+            for (const double x : {double(m.joint), double(m.kind), double(m.x), double(m.y), double(m.z), double(m.angle)}) add(x);
+        }
+    }
+};
+
+void same(const char* what, const Sum& sum, double wanted) {
+    if (std::abs(sum.value - wanted) > 0.01) std::printf("    %s: %.4f\n", what, sum.value);
+    NEMI_TEST_CHECK(std::abs(sum.value - wanted) <= 0.01);
+}
+
+// How they move, what flies and what the weapons do: the same numbers as from the C++ before.
+void moves() {
+    Sum poses, dolls, walks, loose, shots, hands;
+    for (int k = 0; k < 40; ++k) {
+        const float a = float(k) * 0.37f;
+        const float part = float(k % 10) * 0.1f;
+        const float side = k % 2 != 0 ? 1.0f : -1.0f;
+        poses.add(nemi_anatomy_standing(part, side, a, 1 - part, k % 3 != 0 ? 0.0f : 0.2f, k % 16, 0.6f, -0.8f, 1));
+        poses.add(nemi_anatomy_falling(part, 0.94f, side, -0.8f, a, side, k % 4 == 0, k % 16, 1));
+        poses.add(nemi_anatomy_machine(a, part, 1 - part, side, a, k % 3 != 0 ? 0.0f : 0.1f, k % 8, 0.6f, -0.8f, k % 16));
+    }
+    same("poses", poses, 29714.6840);
+    for (const char* who : {"person", "machine", "spider"}) dolls.add(nemi_anatomy_doll(text(who)));
+    same("dolls", dolls, 132252.0920);
+
+    const fl_arr_AnatomySolid solids = nemi_anatomy_solids();
+    nemi_anatomy_fdg_keep();
+    for (int who = 0; who < 3; ++who) {
+        for (int what = 0; what < 3; ++what) {
+            AnatomyWalk at{-6, 5, 0, 0, 0};
+            for (int k = 0; k < 400; ++k) at = nemi_anatomy_walk(solids, who, what, at, {-6, 5}, {9, -9}, 1.3f, 1, 0.02f);
+            for (const float x : {at.x, at.z, at.yaw, at.phase}) walks.add(x);
+        }
+    }
+    for (int k = 0; k < 200; ++k) {
+        const float turn = float(k) * 0.4f;
+        const AnatomyEnd end = nemi_anatomy_ray(solids, 0, 1.6f, 0, std::cos(turn) * 0.98f, -0.2f + float(k % 5) * 0.08f, std::sin(turn) * 0.98f, 36);
+        for (const double x : {double(end.way), double(end.x), double(end.y), double(end.z), double(end.solid)}) walks.add(x);
+    }
+    same("walks", walks, 15159.0986);
+
+    int64_t dice[2] = {12345, 6789};
+    const fl_arr_long stream{dice, 2};
+    loose.add(nemi_anatomy_sparks(stream, 1, 2, 3, 0, 1, 0, 20));
+    loose.add(nemi_anatomy_drops(stream, 1, 2, 3, 0, 1, 0, 20));
+    loose.add(nemi_anatomy_pool(stream, 0.4f));
+    for (int kind = 0; kind < 4; ++kind) loose.add(nemi_anatomy_thrown(stream, kind, 1, 2, 3));
+    loose.add(nemi_anatomy_lumps(stream, 1, 2, 3, 0, 1, 0, 9));
+    loose.add(nemi_anatomy_splinter(stream));
+    loose.add(nemi_anatomy_kick(stream, 1, 0, 0, 3));
+    float ball[7] = {0, 1.5f, 0, 5, 3, -4, 1.4f};
+    float piece[13] = {0, 1.5f, 0, 6, 3, -4, 0, 0, 0, 3, 2, 1, 0.1f};
+    for (int k = 0; k < 80; ++k) {
+        loose.add(nemi_anatomy_grenade(solids, {ball, 7}, 0.02f));
+        loose.add(nemi_anatomy_piece(solids, {piece, 13}, 0.02f).events);
+    }
+    loose.add(fl_arr_f32{ball, 7});
+    loose.add(fl_arr_f32{piece, 13});
+    same("loose", loose, 3450.0438);
+
+    int32_t hits[] = {1, 0, 300, 11, 800, 400, 2, 0, 200, 11, 800, 300, 1, 0, 500, 11, 700, 900, 1, 2, 50, 44, 1500, 0, 1, 0, 90, 11, 800, 10, 1, 0, 90, 11, 800, 10};
+    for (int how = 0; how < 3; ++how) {
+        const fl_arr_int kept = nemi_anatomy_joined({hits, 36}, how, 1000000);
+        for (int64_t i = 0; i < kept.len; ++i) shots.add(kept.ptr[i]);
+        for (int weapon = 0; weapon < 3; ++weapon) {
+            const AnatomyShot shot = nemi_anatomy_shot(weapon, how);
+            shots.add(nemi_anatomy_pellets(stream, 0, 0, -1, 1, 0, 0, 0, 1, 0, shot.pellets, shot.spread));
+            for (const double x : {double(shot.pellets), double(shot.power), double(shot.calibre), double(shot.push), double(shot.spread)}) shots.add(x);
+            shots.add(nemi_anatomy_push(weapon, how));
+        }
+    }
+    same("shots", shots, 127620.8989);
+    const fl_str told = nemi_anatomy_told(text("SPAS Slug"), text("Head"), text("Bone"), true, 2, 1, 0, 1);
+    NEMI_TEST_CHECK(std::string(told.ptr, size_t(told.len)) == "SPAS Slug | [Head] | wounds=2 | Bone [ARMOR BROKEN] | frac=1 | gib=1");
+
+    AnatomyGun gun = nemi_anatomy_gun();
+    for (int k = 0; k < 2000; ++k) {
+        const int weapon = k / 400;
+        if (k % 400 == 0) gun = nemi_anatomy_gun_take(gun, weapon);
+        gun = nemi_anatomy_gun_aim(gun, k % 60 > 30);
+        if (nemi_anatomy_gun_can_shoot(gun, weapon, false)) {
+            gun = nemi_anatomy_gun_shoot(gun, weapon, false);
+        } else if (nemi_anatomy_gun_left(gun, weapon) == 0 && nemi_anatomy_gun_can_load(gun)) {
+            gun = nemi_anatomy_gun_load(gun);
+        }
+        if (k % 50 == 0) gun = nemi_anatomy_gun_turn_on(nemi_anatomy_gun_turn(gun, 20));
+        gun = nemi_anatomy_gun_go(gun, 0.02f, float(k % 4) * 0.25f);
+        const AnatomyHold h = nemi_anatomy_gun_hold(gun);
+        for (const float x : {h.x, h.y, h.z, h.pitch, h.yaw, h.pump, h.drop, h.pull, h.light, float(gun.events), gun.roll * 0.01f}) hands.add(x);
+    }
+    same("hands", hands, 5169.9078);
+    nemi_anatomy_fdg_thread_end();
+}
 } // namespace
 
 int main() {
     yard();
+    moves();
     things();
     picturesAndSounds();
     std::printf("ok\n");
