@@ -135,6 +135,10 @@ only know whose scene it is). 1.8 million random operations in 1,500 runs with r
 and receipt as with the C++. One difference: the kernels of a mask are made once for all three storages, not once for each. The parity tests on Vulkan
 (lavapipe) pass; Metal is not run.
 
+`strata_frontier.fdg` chooses the clusters that all pictures of a frame draw together, makes draws of neighbours, and packs the indices that the
+processor keeps; `StrataPortableRender.cpp` has the buffers, the models and the receipts. `strata_debug.fdg` draws clusters as boxes, edges and
+triangles. `tests/fledge/strata_draw.cpp` has the result of the old C++; 12,000 more models with 116,000 prepared draws gave the same bits.
+
 ## Slower than the C++ was
 
 To speed up when all has moved. Times are C++ / Fledge.

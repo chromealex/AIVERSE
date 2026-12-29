@@ -20,6 +20,8 @@ nemi_fledge_test(strata engine/render/StrataBuilder.cpp engine/render/StrataTree
 if(NOT DEFINED NEMI_BUILD_STRATA OR NEMI_BUILD_STRATA) # the option comes later in CMakeLists.txt
     nemi_fledge_test(strata_files)
     target_link_libraries(nemi_fledge_strata_files_tests PRIVATE nemi_strata_disk)
+    nemi_fledge_test(strata_draw)
+    target_link_libraries(nemi_fledge_strata_draw_tests PRIVATE nemi_strata_portable)
     nemi_fledge_test(strata_model)
     target_link_libraries(nemi_fledge_strata_model_tests PRIVATE nemi_strata_model_adapter)
     nemi_fledge_test(geometry_clusters)

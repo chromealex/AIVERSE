@@ -1,0 +1,46 @@
+// Which places of things (a seat, a workbench) are free for someone, the best first (nemilib/BehaviorSmartObjects.h). stock.fdg knows what is promised,
+// whereabouts.fdg what is good.
+use stock as promises
+use whereabouts
+
+value struct SmartPlace {
+	slot: long
+	thing, action: u64
+	sample: whereabouts.MindPlace
+}
+
+fn sound(p: SmartPlace) -> bool = p.slot>0&&p.thing!=0&&p.action!=0&&p.sample.id==u64(p.slot)
+
+const TICKETS = 1048576
+
+// As `whereabouts.rank`; `tickets`: how many looks at a ticket are allowed.
+fn best(places: [SmartPlace], book, there: [long], many_tickets: long, q: whereabouts.MindWish, budget, most, tickets: long, told: [int]) -> [long] {
+	told[0] = whereabouts.INVALID
+	if tickets<=0||tickets>TICKETS||budget<=0||budget>65536||most<=0||most>1024 { return [] }
+	if len(places)>budget||len(places)>0&&many_tickets>tickets/len(places) {
+		told[0] = whereabouts.TOO_MANY
+		return []
+	}
+	return _ranked(places, q, budget, most, told, i => promises.may_keep(book, there, [places[i].slot, 1]))
+}
+
+fn _ranked(places: [SmartPlace], q: whereabouts.MindWish, budget, most: long, told: [int], free: fn(int) -> bool) -> [long] {
+	let samples: [whereabouts.MindPlace] = []
+	for i in 0..len(places) {
+		if !sound(places[i]) { return [] }
+		let p = places[i].sample
+		push(samples, whereabouts.MindPlace { id: p.id, tags: p.tags, path: p.path, exposure: p.exposure, value: p.value, reachable: p.reachable&&free(i) })
+	}
+	return whereabouts.rank(samples, q, budget, most, told)
+}
+
+// The same without a look at what is promised.
+fn ranked(places: [SmartPlace], q: whereabouts.MindWish, budget, most: long, told: [int]) -> [long] {
+	told[0] = whereabouts.INVALID
+	if budget<=0||budget>65536 { return [] }
+	if len(places)>budget {
+		told[0] = whereabouts.TOO_MANY
+		return []
+	}
+	return _ranked(places, q, budget, most, told, _i => true)
+}

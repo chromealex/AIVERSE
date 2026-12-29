@@ -7,11 +7,11 @@
 // an unchanged scene is not read again; a copied scene (new mtimes) hashes once and still hits its cache.
 // Each light cache keeps the inputs it was baked from (<cache file>.inputs.json); when the cache misses, the
 // newest earlier inputs file says exactly which geometry changed (issue #484: reject stale data and say why).
+// The hash, what the memo knows and the lines about changes are in engine/fledge/bench_inputs.fdg.
 #include "engine/data/Json.h"
+#include "engine/fledge/BenchRules.h"
 #include <algorithm>
 #include <cstdint>
-#include <cstdio>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -25,24 +25,16 @@ struct GeometryInput {
     uint64_t hash = 0;     // whole content (geometryContentHash)
 };
 
-// Change detection only (not a simulation checksum): 8 bytes per step, then the tail bytes.
+// Change detection only (not a simulation checksum).
 inline uint64_t geometryContentHash(const std::filesystem::path& file) {
     std::ifstream f(file, std::ios::binary);
-    uint64_t h = 0x9e3779b97f4a7c15ull;
-    std::vector<char> buffer(1 << 20);
-    uint64_t total = 0;
+    fledge::BenchHash hash;
+    std::vector<uint8_t> buffer(1 << 20);
     while (f) {
-        f.read(buffer.data(), std::streamsize(buffer.size()));
-        const size_t n = size_t(f.gcount());
-        size_t i = 0;
-        for (; i + 8 <= n; i += 8) {
-            uint64_t w; std::memcpy(&w, buffer.data() + i, 8);
-            h = (h ^ w) * 0x100000001b3ull; h ^= h >> 29;
-        }
-        for (; i < n; ++i) { h = (h ^ uint8_t(buffer[i])) * 0x100000001b3ull; h ^= h >> 31; }
-        total += n;
+        f.read(reinterpret_cast<char*>(buffer.data()), std::streamsize(buffer.size()));
+        hash.add({buffer.data(), size_t(f.gcount())});
     }
-    return h ^ (total * 0xff51afd7ed558ccdull);
+    return hash.end();
 }
 
 inline uint64_t fileTimeTicks(const std::filesystem::path& file) {
@@ -55,76 +47,53 @@ inline uint64_t fileTimeTicks(const std::filesystem::path& file) {
 inline std::vector<GeometryInput> scanGeometryInputs(const std::filesystem::path& root,
                                                      const std::filesystem::path& memoFile) {
     namespace fs = std::filesystem;
-    Json memo = Json::object();
-    if (!memoFile.empty()) {
-        std::ifstream f(memoFile);
-        if (f) { std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-                 try { memo = Json::parse(text); } catch (...) { memo = Json::object(); } }
-        if (!memo.isObject()) memo = Json::object();
-    }
-    std::vector<GeometryInput> inputs;
-    bool memoChanged = false;
-    Json nextMemo = Json::object();
+    std::vector<std::pair<std::string, fs::path>> files;
     for (const char* sub : {"", "terra"}) {
         std::error_code ec;
         for (const auto& e : fs::directory_iterator(root / sub, ec)) {
             const auto ext = e.path().extension().string();
-            if (ext != ".gltf" && ext != ".bin" && ext != ".glb") continue;
-            std::error_code e2;
-            const uint64_t size = uint64_t(e.file_size(e2));
-            const uint64_t ticks = fileTimeTicks(e.path());
-            GeometryInput in{std::string(sub) + "/" + e.path().filename().string(), size, 0};
-            const Json& m = memo[in.name];
-            if (m.isObject() && uint64_t(m["size"].toDouble(-1)) == size && m.getStr("mtime") == std::to_string(ticks)
-                && !m.getStr("hash").empty()) {
-                in.hash = std::stoull(m.getStr("hash"), nullptr, 16);
-            } else {
-                in.hash = geometryContentHash(e.path());
-                memoChanged = true;
-            }
-            char hex[17]; std::snprintf(hex, sizeof hex, "%016llx", (unsigned long long)in.hash);
-            Json row = Json::object();
-            row.set("size", Json::number(int64_t(size)));
-            row.set("mtime", Json::string(std::to_string(ticks)));
-            row.set("hash", Json::string(hex));
-            nextMemo.set(in.name, row);
-            inputs.push_back(in);
+            if (ext == ".gltf" || ext == ".bin" || ext == ".glb") files.emplace_back(std::string(sub) + "/" + e.path().filename().string(), e.path());
         }
     }
-    std::sort(inputs.begin(), inputs.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
-    if (!memoFile.empty() && (memoChanged || nextMemo.size() != memo.size())) {
+    std::sort(files.begin(), files.end());
+    fledge::BenchInputs inputs;
+    for (const auto& [name, path] : files) {
+        std::error_code ec;
+        inputs.names.push_back(name);
+        inputs.sizes.push_back(int64_t(fs::file_size(path, ec)));
+        inputs.times.push_back(std::to_string(fileTimeTicks(path)));
+    }
+    std::string memo;
+    if (std::ifstream f(memoFile); !memoFile.empty() && f) memo.assign(std::istreambuf_iterator<char>(f), {});
+    size_t before = 0;
+    const auto known = fledge::benchKnownInputs(memo, inputs, before);
+    bool changed = before != files.size();
+    std::vector<GeometryInput> out;
+    for (size_t i = 0; i < files.size(); ++i) {
+        if (!known[i]) { inputs.hashes[i] = geometryContentHash(files[i].second); changed = true; }
+        out.push_back({files[i].first, uint64_t(inputs.sizes[i]), inputs.hashes[i]});
+    }
+    if (!memoFile.empty() && changed) {
         std::error_code ec; fs::create_directories(memoFile.parent_path(), ec);
         const auto tmp = memoFile.string() + ".tmp";
-        { std::ofstream f(tmp); f << nextMemo.dump() << "\n"; }
+        { std::ofstream f(tmp); f << fledge::benchInputsText(inputs) << "\n"; }
         fs::rename(tmp, memoFile, ec);
-    }
-    return inputs;
-}
-
-inline Json geometryInputsJson(const std::vector<GeometryInput>& inputs) {
-    Json out = Json::object();
-    for (const auto& in : inputs) {
-        char hex[17]; std::snprintf(hex, sizeof hex, "%016llx", (unsigned long long)in.hash);
-        Json row = Json::object(); row.set("size", Json::number(int64_t(in.size))); row.set("hash", Json::string(hex));
-        out.set(in.name, row);
     }
     return out;
 }
 
+inline fledge::BenchInputs geometryInputsGiven(const std::vector<GeometryInput>& from) {
+    fledge::BenchInputs out;
+    for (const auto& in : from) { out.names.push_back(in.name); out.sizes.push_back(int64_t(in.size)); out.hashes.push_back(in.hash); }
+    return out;
+}
+
+inline Json geometryInputsJson(const std::vector<GeometryInput>& inputs) {
+    return Json::parse(fledge::benchInputsText(geometryInputsGiven(inputs)));
+}
+
 // One line per difference between the inputs a cache was baked from and the current ones.
 inline std::vector<std::string> changedGeometryInputs(const Json& baked, const std::vector<GeometryInput>& now) {
-    std::vector<std::string> lines;
-    const Json current = geometryInputsJson(now);
-    for (const auto& [name, row] : current.members()) {
-        const Json& old = baked[name];
-        if (!old.isObject()) lines.push_back(name + ": added");
-        else if (old.getStr("hash") != row.getStr("hash"))
-            lines.push_back(name + (old["size"].toDouble(-1) == row["size"].toDouble(-2)
-                                        ? ": content changed, same size (vertex order or values; baked UVs / light no longer match)"
-                                        : ": content changed (size " + std::to_string(int64_t(old["size"].toDouble())) + " -> "
-                                              + std::to_string(int64_t(row["size"].toDouble())) + ")"));
-    }
-    for (const auto& [name, row] : baked.members()) if (!current.has(name)) lines.push_back(name + ": removed");
-    return lines;
+    return fledge::benchChangedInputs(baked.dump(-1), geometryInputsGiven(now));
 }
 }  // namespace nemi::bench

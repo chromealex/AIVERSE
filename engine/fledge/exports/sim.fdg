@@ -25,6 +25,7 @@ use capture_net
 use capture_picture
 use capture_pose
 use capture_track
+use car_lights
 use card_bot
 use card_game
 use card_library
@@ -54,6 +55,7 @@ use duels
 use echo
 use ecology
 use ecs
+use entity_turns
 use evolve
 use face_rig
 use factory
@@ -118,6 +120,7 @@ use perks
 use pickups
 use pipes
 use planet_snow
+use planet_tiles
 use plans as next_plans
 use plant_falls
 use plates
@@ -182,6 +185,7 @@ use sign_glyphs
 use small_arms
 use small_stories
 use small_talk
+use smart_places
 use snow
 use snow_tracks
 use snow_volume
@@ -3482,3 +3486,28 @@ fn _deaf(what, row: int, key, value: str) {}
 @export(nemi_fdg_vehicle_axes_float) fn vehicle_axes_float(out: [real.Float], ahead, right, up: real.Float) { vehicle.axes(out, ahead, right, up) }
 @export(nemi_fdg_vehicle_stick) fn vehicle_stick(out: [real.Fix], tank: bool, angle, far, yaw, east, north: real.Fix) { vehicle.stick(out, tank, angle, far, yaw, east, north) }
 @export(nemi_fdg_vehicle_stick_float) fn vehicle_stick_float(out: [real.Float], tank: bool, angle, far, yaw, east, north: real.Float) { vehicle.stick(out, tank, angle, far, yaw, east, north) }
+
+// Pieces of planets for the physics, turns to work, lamps and tyre marks of cars, free places of things.
+@export(nemi_fdg_pieces_near) fn pieces_near(around: [int], before: long, wide, side, most: int, cells, rings: [int]) -> [int] = planet_tiles.near(around, before, wide, side, most, cells, rings)
+@export(nemi_fdg_pieces_whole) fn pieces_whole(side, most: int) -> [int] = planet_tiles.whole(side, most)
+@export(nemi_fdg_pieces_touched) fn pieces_touched(heights: [i16], before: long, wide, side, face, x, y: int) -> [long] = planet_tiles.touched(heights, before, wide, side, face, x, y)
+@export(nemi_fdg_pieces_dig) fn pieces_dig(heights: [i16], before: long, wide, side: int, radius: real.Fix, cells: [long], corners: [int], by, least, most: int, budget: long) -> long = planet_tiles.dig(heights, before, wide, side, radius, cells, corners, by, least, most, budget)
+@export(nemi_fdg_pieces_dig_float) fn pieces_dig_float(heights: [i16], before: long, wide, side: int, radius: real.Float, cells: [long], corners: [int], by, least, most: int, budget: long) -> long = planet_tiles.dig(heights, before, wide, side, radius, cells, corners, by, least, most, budget)
+@export(nemi_fdg_pieces_heights) fn pieces_heights(heights: [i16], side, face, x, y, w, h: int, radius: real.Fix, out: [i16]) -> bool = planet_tiles.piece(heights, side, face, x, y, w, h, radius, out)
+@export(nemi_fdg_pieces_heights_float) fn pieces_heights_float(heights: [i16], side, face, x, y, w, h: int, radius: real.Float, out: [i16]) -> bool = planet_tiles.piece(heights, side, face, x, y, w, h, radius, out)
+@export(nemi_fdg_pieces_plain) fn pieces_plain(heights: [i16], side, face, x, y, w, h: int, radius: real.Fix, corners: [int]) -> [f32] = planet_tiles.plain(heights, side, face, x, y, w, h, radius, corners)
+@export(nemi_fdg_pieces_plain_float) fn pieces_plain_float(heights: [i16], side, face, x, y, w, h: int, radius: real.Float, corners: [int]) -> [f32] = planet_tiles.plain(heights, side, face, x, y, w, h, radius, corners)
+@export(nemi_fdg_pieces_detailed) fn pieces_detailed(heights: [i16], side, face, x, y, w, h: int, radius: real.Fix, fine: [int], places: [long], inside: [u32], corners, count: [int]) -> [f32] = planet_tiles.detailed(heights, side, face, x, y, w, h, radius, fine, places, inside, corners, count)
+@export(nemi_fdg_pieces_detailed_float) fn pieces_detailed_float(heights: [i16], side, face, x, y, w, h: int, radius: real.Float, fine: [int], places: [long], inside: [u32], corners, count: [int]) -> [f32] = planet_tiles.detailed(heights, side, face, x, y, w, h, radius, fine, places, inside, corners, count)
+@export(nemi_fdg_turns_plan) fn turns_plan(items, waiting, wake, state: [long], tick, visits, most: long) -> [long] = entity_turns.plan(items, waiting, wake, state, tick, visits, most)
+@export(nemi_fdg_lamp_of) fn lamp_of(name: str) -> int = car_lights.lamp_of(name)
+@export(nemi_fdg_lamps_moved) fn lamps_moved(s: car_lights.LampState, c: car_lights.LampTimes, before, speed, ahead: f32, step, now: f64, pedal: bool) -> car_lights.LampState = car_lights.moved(s, c, before, speed, ahead, step, now, pedal)
+@export(nemi_fdg_lamps_blink) fn lamps_blink(c: car_lights.LampTimes, time: f64) -> bool = car_lights.blinks(c, time)
+@export(nemi_fdg_lamps_flash) fn lamps_flash(c: car_lights.LampTimes, left: bool, time: f64) -> bool = car_lights.flashes(c, left, time)
+@export(nemi_fdg_lamps_lit) fn lamps_lit(s: car_lights.LampState, c: car_lights.LampTimes, lamp: int, left: bool, time: f64) -> bool = car_lights.lit(s, c, lamp, left, time)
+@export(nemi_fdg_skid_slips) fn skid_slips(c: car_lights.SkidRules, speed, turns, steer: f32, grounded, drifts, spins: bool) -> bool = car_lights.slips(c, speed, turns, steer, grounded, drifts, spins)
+@export(nemi_fdg_skid_step) fn skid_step(c: car_lights.SkidRules, from: vec3, marked: bool, to: vec3, marks: bool) -> int = car_lights.step(c, from, marked, to, marks)
+@export(nemi_fdg_skid_left) fn skid_left(c: car_lights.SkidRules, age: f64) -> f32 = car_lights.left_of(c, age)
+@export(nemi_fdg_skid_contact) fn skid_contact(at: vec3, ahead_x, ahead_z, half_track, half_base: f32, wheel: int, lift: f32) -> vec3 = car_lights.contact(at, ahead_x, ahead_z, half_track, half_base, wheel, lift)
+@export(nemi_fdg_smart_best) fn smart_best(places: [smart_places.SmartPlace], book, there: [long], many_tickets: long, q: whereabouts.MindWish, budget, most, tickets: long, told: [int]) -> [long] = smart_places.best(places, book, there, many_tickets, q, budget, most, tickets, told)
+@export(nemi_fdg_smart_ranked) fn smart_ranked(places: [smart_places.SmartPlace], q: whereabouts.MindWish, budget, most: long, told: [int]) -> [long] = smart_places.ranked(places, q, budget, most, told)
