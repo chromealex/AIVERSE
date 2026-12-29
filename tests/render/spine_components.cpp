@@ -29,8 +29,7 @@ static std::string readText(const std::string& rel) {
     return ss.str();
 }
 static std::shared_ptr<spine::SkeletonData> mini() {
-    auto atlas = std::make_shared<spine::Atlas>(spine::parseAtlas(readText("tests/data/spine/mini.atlas")));
-    return spine::parseSkeleton(readText("tests/data/spine/mini.json"), atlas);
+    return spine::readSkeleton(readText("tests/data/spine/mini.json"), readText("tests/data/spine/mini.atlas"));
 }
 } // namespace ckit
 
