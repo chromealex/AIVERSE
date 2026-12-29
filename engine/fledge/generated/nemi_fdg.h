@@ -44,6 +44,8 @@ typedef uint8_t SentAs;
 enum { SentAs_Same = 0, SentAs_WrongFrame = 1, SentAs_NotSent = 2, SentAs_Incomplete = 3, SentAs_Missing = 4, SentAs_Other = 5 };
 typedef uint8_t PickedAs;
 enum { PickedAs_Fits = 0, PickedAs_NoMesh = 1, PickedAs_NoOwner = 2, PickedAs_ManyOwners = 3, PickedAs_Coarse = 4, PickedAs_WrongScene = 5 };
+typedef uint8_t FaceFault;
+enum { FaceFault_Fine = 0, FaceFault_NoCompute = 1, FaceFault_Counts = 2, FaceFault_Values = 3, FaceFault_Budget = 4, FaceFault_Kernel = 5, FaceFault_Buffer = 6, FaceFault_NotReady = 7, FaceFault_Twice = 8, FaceFault_Weights = 9, FaceFault_Busy = 10, FaceFault_Upload = 11, FaceFault_Begin = 12, FaceFault_Dispatch = 13, FaceFault_Moved = 14 };
 typedef uint8_t RouteFault;
 enum { RouteFault_None = 0, RouteFault_NoChannel = 1, RouteFault_NoNode = 2, RouteFault_NoTarget = 3, RouteFault_WrongGain = 4, RouteFault_NoMesh = 5, RouteFault_NotInMesh = 6, RouteFault_Twice = 7 };
 typedef uint8_t TouchKind;
@@ -10550,6 +10552,33 @@ FL_STATIC_ASSERT(offsetof(GroundTriangle, a_clip) == 60);
 FL_STATIC_ASSERT(offsetof(GroundTriangle, b_clip) == 76);
 FL_STATIC_ASSERT(offsetof(GroundTriangle, c_clip) == 92);
 FL_STATIC_ASSERT(offsetof(GroundTriangle, good) == 108);
+typedef struct LampOld { int32_t color; int32_t depth; bool done; } LampOld; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LampOld) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(LampOld) == 4);
+FL_STATIC_ASSERT(offsetof(LampOld, color) == 0);
+FL_STATIC_ASSERT(offsetof(LampOld, depth) == 4);
+FL_STATIC_ASSERT(offsetof(LampOld, done) == 8);
+typedef struct GroundSheet { mat4 view; int32_t size; int32_t cone_size; int32_t atlas; int32_t table; } GroundSheet; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(GroundSheet) == 80);
+FL_STATIC_ASSERT(FL_ALIGNOF(GroundSheet) == 4);
+FL_STATIC_ASSERT(offsetof(GroundSheet, view) == 0);
+FL_STATIC_ASSERT(offsetof(GroundSheet, size) == 64);
+FL_STATIC_ASSERT(offsetof(GroundSheet, cone_size) == 68);
+FL_STATIC_ASSERT(offsetof(GroundSheet, atlas) == 72);
+FL_STATIC_ASSERT(offsetof(GroundSheet, table) == 76);
+typedef struct LampGlows { int32_t beams; int32_t glows; } LampGlows; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(LampGlows) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(LampGlows) == 4);
+FL_STATIC_ASSERT(offsetof(LampGlows, beams) == 0);
+FL_STATIC_ASSERT(offsetof(LampGlows, glows) == 4);
+typedef struct TileSheet { int32_t columns; int32_t width; int32_t height; int32_t side; bool flips; } TileSheet; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TileSheet) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(TileSheet) == 4);
+FL_STATIC_ASSERT(offsetof(TileSheet, columns) == 0);
+FL_STATIC_ASSERT(offsetof(TileSheet, width) == 4);
+FL_STATIC_ASSERT(offsetof(TileSheet, height) == 8);
+FL_STATIC_ASSERT(offsetof(TileSheet, side) == 12);
+FL_STATIC_ASSERT(offsetof(TileSheet, flips) == 16);
 typedef struct heat_Traits { float capacity; float liquid_capacity; float melts; float latent; float boils; float vapour; float conducts; float liquid_conducts; int32_t stiff; int32_t colour; int32_t liquid_colour; } heat_Traits; /* fields: in the order of the Fledge struct (@c) */
 FL_STATIC_ASSERT(sizeof(heat_Traits) == 44);
 FL_STATIC_ASSERT(FL_ALIGNOF(heat_Traits) == 4);
@@ -22915,6 +22944,17 @@ bool nemi_fdg_sculpt_ids_holes_follow(fl_arr_SculptIndex indices, int32_t from, 
 bool nemi_fdg_sculpt_ids_look(void *door, fl_arr_long row, int64_t frame, fl_arr_f32 view, int32_t w, int32_t h, int32_t x, int32_t y, fl_arr_SculptCorner corners, void *from, fl_arr_SculptHoleDraw holes, fl_arr_SculptStream streams, bool depth);
 int32_t nemi_fdg_sculpt_ids_take(void *door, fl_arr_long row, fl_arr_u8 color, fl_arr_f32 depth);
 bool nemi_fdg_sculpt_ids_close(void *door, fl_arr_long row);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_face_card_text(FaceFault f);
+FaceFault nemi_fdg_face_card_share(void *door, fl_arr_long row, fl_arr_long from, fl_arr_long counts, int64_t morph, int64_t pack);
+FaceFault nemi_fdg_face_card_own(void *door, fl_arr_long row, int64_t vertices, int64_t shapes, bool moves, bool packs, bool alone);
+FaceFault nemi_fdg_face_card_move(void *door, fl_arr_long shared, fl_arr_long row, fl_arr_f32 weights, bool normalized);
+FaceFault nemi_fdg_face_card_pack(void *door, fl_arr_long shared, fl_arr_long row, int64_t moved, int64_t count);
+FaceFault nemi_fdg_face_card_turn(void *door, fl_arr_long row);
+FaceFault nemi_fdg_face_card_face(void *door, fl_arr_long shared, fl_arr_long row, fl_arr_f32 weights, fl_arr_f32 last, bool normalized);
+bool nemi_fdg_face_card_now(void *door, fl_arr_long row);
+bool nemi_fdg_face_card_sure(void *door, fl_arr_long row);
+void nemi_fdg_face_card_drop(void *door, fl_arr_long row);
 bool nemi_fdg_morph_pack(fl_arr_ShapePoint points, fl_arr_MorphRow a1);
 void nemi_fdg_morph_unpack(fl_arr_MorphRow rows, fl_arr_ShapePoint a1);
 bool nemi_fdg_morph_pack_model(fl_arr_DraftVertex vertices, fl_arr_MorphRow a1);
@@ -25974,6 +26014,34 @@ vec3 nemi_fdg_ground_triangle_place(GroundCorner v, GroundMiddle m);
 void nemi_fdg_ground_triangle_up(GroundCorner a, GroundCorner b, GroundCorner c, fl_arr_f64 a3);
 GroundTriangle nemi_fdg_ground_triangle_seen(GroundCorner a, GroundCorner b, GroundCorner c, vec2 a_at, vec2 b_at, vec2 c_at, GroundMiddle m, mat4 vp);
 bool nemi_fdg_ground_seam_good(float x_high, float z_high, float x_low, float z_low, float height);
+bool nemi_fdg_lamps_make(void *door, fl_arr_u32 own, fl_arr_str texts);
+bool nemi_fdg_lamps_whole(fl_arr_u32 own, bool map);
+void nemi_fdg_lamps_drop(void *door, fl_arr_u32 own);
+LampOld nemi_fdg_lamps_take(fl_arr_u32 own, int32_t at);
+LampOld nemi_fdg_lamps_replace(void *door, fl_arr_u32 own, int32_t at, int32_t w, int32_t h, bool bright, fl_str label, fl_str depth_label);
+LampOld nemi_fdg_lamps_cone(void *door, fl_arr_u32 own, int32_t size);
+void nemi_fdg_lamps_swap_mirrors(fl_arr_u32 own);
+void nemi_fdg_lamps_begin_mirror(void *door, fl_arr_u32 own, int32_t w, int32_t h, vec3 clear);
+LampOld nemi_fdg_lamps_grid(void *door, fl_arr_u32 own, void *at, int32_t rows);
+int32_t nemi_fdg_lamps_change(void *door, fl_arr_u32 own, fl_arr_u32 changed, void *at, int32_t rows);
+bool nemi_fdg_lamps_pages(void *door, fl_arr_u32 own, fl_arr_str texts);
+int32_t nemi_fdg_lamps_map(void *door, fl_arr_u32 own, GroundSheet m, void *corners, int32_t squares, fl_arr_int drawn, fl_arr_f32 entries);
+void nemi_fdg_lamps_dark_spots(void *door, fl_arr_u32 own, fl_arr_DarkSpot spots, fl_arr_f32 view, fl_arr_GlowCorner a4, void *at);
+LampGlows nemi_fdg_lamps_glows(void *door, fl_arr_u32 own, fl_arr_PointLamp lamps, fl_arr_PointLamp more, vec3 right, vec3 up, fl_arr_f32 view, fl_arr_GlowCorner a7, void *at);
+void nemi_fdg_lamps_bind(void *door, fl_arr_u32 own, fl_arr_f32 block, int32_t block_slot, int32_t light, int32_t light_slot, int32_t mirror_slot, bool mirrored);
+int32_t nemi_fdg_shadow_atlas_columns(int32_t pages);
+bool nemi_fdg_shadow_atlas_make(void *door, fl_arr_u32 own, int32_t width, int32_t height, int32_t wide, int32_t high, int32_t layers, fl_arr_str texts);
+void nemi_fdg_shadow_atlas_drop(void *door, fl_arr_u32 own);
+bool nemi_fdg_shadow_atlas_pages(void *door, fl_arr_u32 own, fl_arr_int slots, int32_t in_row, bool first, fl_arr_int good, fl_fn_int__bool page);
+bool nemi_fdg_shadow_seek_make(void *door, fl_arr_u32 own, fl_arr_str texts, fl_str label);
+void nemi_fdg_shadow_seek_drop(void *door, fl_arr_u32 own);
+bool nemi_fdg_shadow_seek(void *door, fl_arr_u32 own, int32_t depth, int32_t w, int32_t h, fl_arr_f32 block);
+bool nemi_fdg_shadow_tiles_make(void *door, fl_arr_u32 own, TileSheet s, int32_t pages, bool moving, int32_t wide, int32_t high, int32_t layers, fl_arr_str texts);
+bool nemi_fdg_shadow_tiles_whole(fl_arr_u32 own);
+void nemi_fdg_shadow_tiles_drop(void *door, fl_arr_u32 own);
+bool nemi_fdg_shadow_tiles_regions(void *door, fl_arr_u32 own, fl_arr_int rects, fl_fn_int__void region);
+int32_t nemi_fdg_shadow_tiles_write(void *door, fl_arr_u32 own, TileSheet s, fl_arr_int cells, bool still, bool merge, bool first);
+void nemi_fdg_shadow_tiles_bind(void *door, fl_arr_u32 own, int32_t atlas_slot, int32_t table_slot, int32_t block_slot, fl_arr_f32 block);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_heat_names(void);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
