@@ -3,6 +3,9 @@
   "id": "fledge-engine",
   "owner": "engine",
   "changed_paths": [
+    "engine/fledge/game/process_bank_config.fdg",
+    "tests/fledge/modules/process_bank_config_test.fdg",
+    "docs/agent-handoffs/fledge-core-bank-config.md",
     "engine/fledge/game/nereid_sphere_water.fdg",
     "engine/fledge/game/process_water.fdg",
     "tests/fledge/modules/process_water_test.fdg",

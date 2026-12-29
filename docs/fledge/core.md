@@ -540,3 +540,7 @@ Select Surface CROWD, IMPRINT, EVOLVE and gravity support. Run the existing map 
 ### Spherical shore contact
 
 Project canonical sea flow into the local shore frame. Test terrain edits, priority and isolation of water on different planets.
+
+### Scheduled banks on planets
+
+Validate cadence, terrain, water ownership and authored foundations against map placements before creating schemas.
