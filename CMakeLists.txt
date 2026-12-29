@@ -1638,7 +1638,7 @@ target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp engine/fx/Effec
 # Shared presentation world unifies compatible effects across graph instances.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
 # Optional generic tick-cue/attachment scheduler over shared CPU BatchWorld.
-target_sources(nemi_fx PRIVATE engine/fx/SpectraCueScheduler.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/SpectraCueScheduler.cpp engine/fx/SpectraFxFiles.cpp)
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuPoolWorld.cpp)
 target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)

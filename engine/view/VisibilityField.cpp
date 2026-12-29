@@ -73,9 +73,15 @@ bool applyFogPreset(VisibilityLook& L, const std::string& name) {
 
 VisibilityLook parseVisibilityLook(const Json& baseConfig, const Json& overrides) {
     VisibilityLook L;
+    JsonRows both;
+    both.rows.reserve(64);
+    both.texts.reserve(512);
+    both.list(2);
+    both.add(baseConfig);
+    both.add(overrides);
     const ThreadMemory memory;
-    const std::string rules = baseConfig.dump(-1), view = overrides.dump(-1);
-    L.preset = text(nemi_fdg_fog_look(row(L), given(rules), given(view)));
+    L.preset = text(nemi_fdg_fog_look(row(L), cells({reinterpret_cast<const uint8_t*>(both.texts.data()), both.texts.size()}),
+                                      items(std::span(both.rows))));
     return L;
 }
 
