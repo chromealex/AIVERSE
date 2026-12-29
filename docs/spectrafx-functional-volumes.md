@@ -675,7 +675,7 @@ cost, graph/scene and mobile integration. No visual acceptance.
 ## Stage 3R — routed completed GPU scope quality feedback (partial)
 
 Optional RenderSettings::timingQuality and timingQualityKey enable a
-bounded render-owner ScopeQualityClient. A stable nonzero key identifies
+bounded owner of times (engine/fledge/volume_times.fdg). A stable nonzero key identifies
 one effect/view; a renderer tracks at most eight contexts and at most
 one outstanding query per context. The existing Device
 GpuScopeTimingRouter owns the raw scope result stream. Start the scope
