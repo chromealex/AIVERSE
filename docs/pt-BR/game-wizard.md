@@ -46,7 +46,7 @@ mesmo jogo.
   desenhados pelo script de visão, os recursos da etapa são repostos para não travar. Não serve para economias de estradas no
   estilo Knights and Merchants (lá, a forma genérica).
 - **Tutorial discreto**: dicas de uma vez só (câmera, trabalhadores ociosos, recursos insuficientes, limite de suprimento,
-  exército, guarnições, ataque) de `scripts/wizard/hints_config.lua`; as dicas vistas ficam salvas no perfil e as
+  exército, guarnições, ataque) de `scripts/wizard/hints.json`; as dicas vistas ficam salvas no perfil e as
   configurações as desligam.
 - **Fases**: `maps/wiz_level_N.json` = o mapa base + `generate` (o preset do template, um seed por fase, o mapa base como
   modelo); dificuldade 0..2 pela curva, a cada N fases um chefe; recompensas, recompensas da primeira vitória e tempos de

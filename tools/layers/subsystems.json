@@ -14,6 +14,8 @@
    "core": [
     "Face.cpp",
     "Face.h",
+    "FaceIdle.cpp",
+    "FaceIdle.h",
     "FaceShapeBinding.cpp",
     "FaceShapeBinding.h",
     "SparseMorph.cpp",
@@ -33,14 +35,19 @@
     "HumanHairFringe.h",
     "HumanMaterials.cpp",
     "HumanMaterials.h",
+    "HumanMotion.cpp",
+    "HumanMotion.h",
+    "HumanMouth.cpp",
     "HumanMouth.h",
     "HumanRig.cpp",
     "HumanRig.h",
+    "ScalpSkinning.cpp",
     "ScalpSkinning.h",
     "VividPresentationSettings.h"
    ],
    "runtime": [
     "ActorHair.h",
+    "ActorMouth.cpp",
     "ActorMouth.h",
     "CpuActorStream.h",
     "GpuActorRetirement.cpp",

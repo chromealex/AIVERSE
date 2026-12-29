@@ -51,11 +51,15 @@ The templates need no Lua. `<body menu="...">` says which part a screen is: the 
 | `profile` | `menu.level`: `{initial, need, fill}`: the first letter of the name, XP for the next level, the style of the bar |
 | `settings` | `menu.languages`: `{id, name}` |
 | `result` | Counts the match in `profile.stats`, gives its reward once, levels up; `menu.reward`: what it gave |
+| `wizard`, `wizard.home`, `wizard.result` | Games of the wizard (`ui/wizard.json`): `wizCur`, `wizLevels`, `wizUpgrades`, `wizDaily`, `wiz`, `wizResult`. `wizard.home` offers the tutorial or the daily reward, `wizard.result` counts the match |
 
 Actions for `call(...)`: `ui.open`, `replace`, `reset`, `popup`, `home`, `back`, `closePopup`; `shop.tab(kind)`, `shop.press(id, kind)`,
 `shop.buy(id)`, `buyReal`, `watch`, `restore`; `levels.play(index)`, `game.start(map)`, `game.setLanguage(id)`, `game.howto(true)`,
 `game.notice(text)`; `profile.rename(name)`, `profile.reset`, `settings.reset` (asks in the popup `dialog`), `dialog.close('ok' | 'cancel')`.
 A function of the game's Lua with the same name goes first. `ok` and `cancel` of a dialog are Lua functions or names of actions.
+
+In games of the wizard also `wizard.play`, `home_play`, `level(n)`, `next`, `tutorial`, `tutorial_again`, `buy(id)`, `claim`, `double`, `hints`,
+`hints_set(on)` and `settings.language(id)`.
 
 Rewards are in `ui/screens.json`; these are the usual values:
 `"result": {"win": {"gold": 100, "xp": 50}, "loss": {"gold": 20, "xp": 15}, "levelXp": 100, "stars": [300, 600]}`

@@ -1,0 +1,249 @@
+// Weights of skin that jump between joints that have nothing to do with each other, as some exports have them, tear a garment when it moves.
+// Here they are spread over the mesh until they are smooth (engine/character/vivid/MetaHumanAdapter.h).
+use math
+use model_draft
+use skin_weights
+
+const _KEEP = 8 // joints of a place between two rounds
+
+struct _Holds {
+	joints: [int] // _KEEP for each place
+	weights: [f32]
+	many: [int]
+}
+
+value struct _Spot {
+	x, y, z: long
+}
+
+fn _hundredths(x: f32) -> long = long(math.round(f64(x)*100000.0))
+
+// Half of what differs, 0 to 1.
+fn _apart(h: _Holds, a, b: int) -> f32 {
+	var sum: f32 = 0.0
+	for i in _KEEP*a.._KEEP*a+h.many[a] {
+		var other: f32 = 0.0
+		for k in _KEEP*b.._KEEP*b+h.many[b] {
+			if h.joints[k]==h.joints[i] { other = h.weights[k] }
+		}
+		sum += abs(h.weights[i]-other)
+	}
+	for k in _KEEP*b.._KEEP*b+h.many[b] {
+		var found = false
+		for i in _KEEP*a.._KEEP*a+h.many[a] { found = found||h.joints[i]==h.joints[k] }
+		if !found { sum += h.weights[k] }
+	}
+	return sum*f32(0.5)
+}
+
+struct _Sum {
+	place: [int] // of each joint in `joints`, or -1
+	joints: [int]
+	weights: [f32]
+}
+
+fn _add(s: _Sum, h: _Holds, at: int, share: f32) {
+	for i in _KEEP*at.._KEEP*at+h.many[at] {
+		let j = h.joints[i]
+		if s.place[j]>=0 {
+			s.weights[s.place[j]] += h.weights[i]*share
+			continue
+		}
+		s.place[j] = len(s.joints)
+		push(s.joints, j)
+		push(s.weights, h.weights[i]*share)
+	}
+}
+
+// The strongest first; equal ones stay as they came.
+fn _take(s: _Sum, h: _Holds, at: int) {
+	for i in 1..len(s.joints) {
+		let j = s.joints[i]
+		let w = s.weights[i]
+		var k = i
+		while k>0&&w>s.weights[k-1] {
+			s.joints[k] = s.joints[k-1]
+			s.weights[k] = s.weights[k-1]
+			k--
+		}
+		s.joints[k] = j
+		s.weights[k] = w
+	}
+	h.many[at] = min(_KEEP, len(s.joints))
+	for i in 0..h.many[at] {
+		h.joints[_KEEP*at+i] = s.joints[i]
+		h.weights[_KEEP*at+i] = s.weights[i]
+	}
+	for j in s.joints { s.place[j] = -1 }
+	while len(s.joints)>0 {
+		pop(s.joints)
+		pop(s.weights)
+	}
+}
+
+fn _holds(places: int) -> _Holds = _Holds { joints: array(_KEEP*places, 0), weights: array(_KEEP*places, f32(0.0)), many: array(places, 0) }
+
+// All parts of one mesh at once: where they meet, both sides get the same weights. `palettes` has the joints of each part from `palette` on;
+// `most`: the number of joints. False when the weights are fine as they are.
+fn repair(vertices: [model_draft.DraftVertex], indices: [int], pieces: [skin_weights.SkinPiece], firsts, counts, palettes: [int], most, rounds: int) -> bool {
+	let starts: [int] = []
+	let owner: [int] = []
+	let source: [int] = []
+	for n in 0..len(pieces) {
+		push(starts, len(owner))
+		for k in 0..counts[n] {
+			push(owner, n)
+			push(source, firsts[n]+k)
+		}
+	}
+	let many = len(owner)
+	if many<16 { return false }
+	// places: the first vertex at each stands for all of them
+	let spots = map(source, v => _Spot { x: _hundredths(vertices[v].x), y: _hundredths(vertices[v].y), z: _hundredths(vertices[v].z) })
+	let order = range(0, many)
+	sort_by(order, i => spots[i].z)
+	sort_by(order, i => spots[i].y)
+	sort_by(order, i => spots[i].x)
+	let id = array(many, 0)
+	let next = array(many, -1) // the others at the same place
+	for k in 0..many {
+		let g = order[k]
+		id[g] = g
+		if k==0 { continue }
+		let o = order[k-1]
+		if spots[o].x!=spots[g].x||spots[o].y!=spots[g].y||spots[o].z!=spots[g].z { continue }
+		id[g] = id[o]
+		next[o] = g
+	}
+	var now = _holds(many)
+	for g in 0..many {
+		let p = pieces[owner[g]]
+		let v = vertices[source[g]]
+		var total: f32 = 0.0
+		let at = _KEEP*g
+		for e in 0..4 {
+			let w = v.weights>>(8*e)&255
+			let slot = v.joints>>(8*e)&255
+			if w==0||slot>=p.joints { continue }
+			let j = palettes[p.palette+slot]
+			var k = 0
+			while k<now.many[g]&&now.joints[at+k]!=j { k++ }
+			if k==now.many[g] {
+				now.joints[at+k] = j
+				now.many[g] = k+1
+			}
+			now.weights[at+k] += f32(w)
+			total += f32(w)
+		}
+		if total>f32(0.0) {
+			for k in at..at+now.many[g] { now.weights[k] = now.weights[k]/total }
+		}
+	}
+	// edges, both ways
+	let ends: [long] = []
+	var jumps = 0
+	for n in 0..len(pieces) {
+		let p = pieces[n]
+		for t in 0..p.count/3 {
+			var good = true
+			for e in 0..3 {
+				let i = indices[p.first+3*t+e]-firsts[n]
+				good = good&&i>=0&&i<counts[n]
+			}
+			if !good { continue }
+			for e in 0..3 {
+				let a = id[starts[n]+indices[p.first+3*t+e]-firsts[n]]
+				let b = id[starts[n]+indices[p.first+3*t+(e+1)%3]-firsts[n]]
+				if a==b { continue }
+				push(ends, long(a)<<32|long(b))
+				push(ends, long(b)<<32|long(a))
+				if _apart(now, a, b)>f32(0.5) { jumps++ }
+			}
+		}
+	}
+	if len(ends)==0||long(jumps)*100<long(len(ends)/2)*8 { return false }
+	sort(ends)
+	let first = array(many+1, 0)
+	let ring: [int] = []
+	for i in 0..len(ends) {
+		if i>0&&ends[i]==ends[i-1] { continue }
+		push(ring, int(ends[i]&0xffffffff))
+		first[int(ends[i]>>32)+1] += 1
+	}
+	for g in 0..many { first[g+1] += first[g] }
+	let sum = _Sum { place: array(most, -1), joints: [], weights: [] }
+	for round in 0..rounds {
+		let after = _holds(many)
+		for g in 0..many {
+			if id[g]!=g { continue }
+			if first[g]==first[g+1] {
+				after.many[g] = now.many[g]
+				for k in _KEEP*g.._KEEP*g+now.many[g] {
+					after.joints[k] = now.joints[k]
+					after.weights[k] = now.weights[k]
+				}
+				continue
+			}
+			let share = (f32(1.0)-f32(0.4))/f32(first[g+1]-first[g])
+			_add(sum, now, g, 0.4)
+			for r in first[g]..first[g+1] { _add(sum, now, ring[r], share) }
+			_take(sum, after, g)
+		}
+		now = after
+	}
+	// back to four joints that every part at the place has
+	let has: [u8] = array(most*len(pieces), 0)
+	for n in 0..len(pieces) {
+		for k in 0..pieces[n].joints { has[most*n+palettes[pieces[n].palette+k]] = 1 }
+	}
+	for g in 0..many {
+		let from = id[g]
+		let p = pieces[owner[g]]
+		var joints = [0, 0, 0, 0]
+		var weights: [f32] = [0.0, 0.0, 0.0, 0.0]
+		var found = 0
+		for k in _KEEP*from.._KEEP*from+now.many[from] {
+			let j = now.joints[k]
+			let w = now.weights[k]
+			if !(w>f32(0.0001)) { continue }
+			var there = true
+			var o = from
+			while o>=0 {
+				there = there&&has[most*owner[o]+j]!=0
+				o = next[o]
+			}
+			if !there { continue }
+			var at = min(found, 4)
+			while at>0&&(w>weights[at-1]||(w==weights[at-1]&&j<joints[at-1])) {
+				if at<4 {
+					joints[at] = joints[at-1]
+					weights[at] = weights[at-1]
+				}
+				at--
+			}
+			if at<4 {
+				joints[at] = j
+				weights[at] = w
+				found = min(found+1, 4)
+			}
+		}
+		var total: f32 = 0.0
+		for k in 0..found { total += weights[k] }
+		if found==0||!(total>f32(0.0)) { continue }
+		var slots = 0
+		var bytes = 0
+		var left = 255
+		var strongest = 0
+		for e in 0..found {
+			var slot = 0
+			while palettes[p.palette+slot]!=joints[e] { slot++ }
+			let w = int(math.roundf(weights[e]/total*f32(255.0)))&255
+			slots = slots|(slot&255)<<(8*e)
+			if e==0 { strongest = w } else { bytes = bytes|w<<(8*e) }
+			left -= w
+		}
+		vertices[source[g]].joints = slots
+		vertices[source[g]].weights = bytes|min(max(strongest+left, 0), 255)
+	}
+	return true
+}
