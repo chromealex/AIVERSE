@@ -53,6 +53,11 @@ fi
 for try in 1 2 3 4 5; do
 	if git push -q origin "HEAD:refs/heads/$target" 2>/dev/null; then git log --oneline -1; exit 0; fi
 	join
+	if [ -n "$GENERATED" ]; then   # they must be those of the sources beside them
+		python3 tools/fledge/generate.py > /dev/null
+		git add -A -- "${made[@]}"
+		git diff --cached --quiet || git commit -qm "Generated files of the merged parts"
+	fi
 done
 echo "not pushed"
 exit 1
