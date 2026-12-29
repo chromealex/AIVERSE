@@ -1383,6 +1383,10 @@ bool nemi_editor_fdg_request_changes(fl_str method);
 fl_str nemi_editor_fdg_panel_op_label(fl_str op);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_str nemi_editor_fdg_quoted_files(fl_str text);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_bake_picture_size(int32_t w, int32_t h);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_bake_picture(fl_arr_u8 rgba, int32_t w, int32_t h, float range, bool mask);
 
 #ifdef __cplusplus
 }

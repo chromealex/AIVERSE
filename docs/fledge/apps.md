@@ -114,6 +114,9 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Liquids, soft ground, static scenery and STRATA, far stand-ins of models, for agents | `apps/editor/fledge/{liqua_ops,ground_ops,geometry_ops,proxy_ops}.fdg` | C++ of `apps/editor/core/{LiquaOps,GroundOps,GeometryOps,SurfaceProxyOps}.cpp` |
 | Landscapes of TERRAWEAVE for agents and the previews of Studio: hills, digging, meadows, forests, painted terrain, far rings | `apps/editor/fledge/terraweave_ops.fdg` | C++ of `apps/editor/core/TerraWeave{Ops,EarthworksOps,ClipmapOps,SparseOps,MapAdapter}.h` |
 | Graphs of animation, avatars, montages, root motion and ragdolls for agents and Studio | `apps/editor/fledge/animation_ops.fdg` | C++ of `apps/editor/core/AnimationOps.cpp`, `AnimationDocument.cpp` |
+| Libraries of functions for graphs of effects, emitters and routes of the graphics card | `apps/editor/fledge/fx_library_ops.fdg` | `SpectraFunctionOps.cpp`, `SpectraGpuFileOps.cpp` (files, locks and compilers are in `SpectraFileOps.cpp`) |
+| Shader graphs: saving, applying | `apps/editor/fledge/shader_graph_ops.fdg` | half of `ShaderGraphOps.cpp` |
+| Baked light: settings, what was baked, small pictures of its pages | `apps/editor/fledge/light_bake_ops.fdg` | half of `LightBakeOps.cpp` |
 | Models from pictures and generators, packs of models | `apps/editor/fledge/model_part_ops.fdg` | `ModelingImageOps.cpp`, `ModelingGeneratorOps.cpp`, `ModelingPackOps.cpp` (files and calls of the library are in `ModelPartOps.cpp`) |
 | Saves of worlds: what an operator may ask, jobs, the pair of servers, settings of what is awake | `apps/editor/fledge/world_save_ops.fdg` | half of `apps/editor/core/WorldPersistenceOps.cpp` |
 | Caves: brush, recipe, shafts, charts of planets, the ray that looks for a wall | `apps/editor/fledge/cave_ops.fdg` | C++ of `apps/editor/core/TerraWeaveCavernsOps.h`, half of `TerraWeavePlanetCavernsDoc.h` |

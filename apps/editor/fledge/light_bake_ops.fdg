@@ -1,0 +1,162 @@
+// Baked light of the open map: its settings, what its folder holds and small pictures of its pages. The bake itself runs in Studio
+// (the host: apps/editor/core/LightBakeOps.cpp).
+use game_data as data
+use math
+use ops
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "bake."+what, with)
+
+fn _with(key: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, key, value)
+	return out
+}
+
+// What people see of a bake: `folder` gives the header as "index" and how its files are called.
+fn info(found: data.Node) -> data.Node {
+	let out = data.new_object()
+	ops.with_all(out, data.member(found, "bake"))
+	let pages = data.new_list()
+	for p in data.member(data.member(found, "index"), "pages").items {
+		let one = _with("width", data.member(p, "width"))
+		data.put(one, "height", data.member(p, "height"))
+		data.put(one, "mask", ops.truth(data.text_in(p, "mask", "")!=""))
+		push(pages.items, one)
+	}
+	data.put(out, "atlasPages", pages)
+	return out
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("settings", data.new_object()) }
+	if len(got)==1 { return _ask("folder", data.nothing()) }
+	let out = _with("ok", ops.truth(true))
+	data.put(out, "settings", got[0])
+	data.put(out, "bake", info(got[1]))
+	return ops.result(out)
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	if let settings = ops.answer(a) {
+		let out = _with("ok", ops.truth(true))
+		data.put(out, "settings", settings)
+		return ops.map_part("bake", settings, [], "", out)
+	}
+	return _ask("settings", a.params)
+}
+
+fn _clear(a: ops.Ask) -> data.Node! {
+	if let done = ops.answer(a) {
+		let out = _with("ok", ops.truth(true))
+		data.put(out, "removedFiles", data.member(done, "removed"))
+		return ops.logged(ops.result(out), "cleared "+data.text_in(done, "folder", ""))
+	}
+	return _ask("clear", data.nothing())
+}
+
+// ---- pictures of pages
+
+// The name of a picture beside the header, and nothing else.
+fn _is_picture(name: str) -> bool = len(name)>4&&ends_with(name, ".png")&&!contains(name, "/")&&!contains(name, "\\")&&!contains(name, ":")
+
+fn _preview(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("folder", data.nothing()) }
+	if len(got)>1 { return ops.result(_with("png", got[1])) }
+	let bake = data.member(got[0], "bake")
+	if data.member(bake, "exists").text!="true"||data.text_in(bake, "hash", "")!=ops.text_param(a, "hash", "") {
+		fail("Baked output changed. Reopen the atlas.")
+	}
+	let pages = data.member(data.member(got[0], "index"), "pages").items
+	let wanted = data.member(a.params, "page")
+	let n = ops.whole_of(wanted, long(-1))
+	if wanted.kind!=data.NUMBER||f64(wanted.text)!=f64(n)||n<long(0)||n>=long(len(pages)) { fail("Unknown atlas page") }
+	let channel = ops.text_param(a, "channel", "")
+	if channel!="lightmap"&&channel!="mask" { fail("Unknown atlas channel") }
+	let page = pages[int(n)]
+	let file = data.text_in(page, channel, "")
+	if !_is_picture(file) { fail("No PNG for this atlas channel") }
+	let with = _with("folder", data.member(bake, "folder"))
+	data.put(with, "file", data.text_of(file))
+	data.put(with, "width", ops.whole_node(ops.whole_of(data.member(page, "width"), long(0))))
+	data.put(with, "height", ops.whole_node(ops.whole_of(data.member(page, "height"), long(0))))
+	data.put(with, "range", data.member(bake, "rgbmRange"))
+	data.put(with, "mask", ops.truth(channel=="mask"))
+	return _ask("page", with)
+}
+
+const _SHOWN = 256 // pixels of the longer side
+
+// The size of a small picture of a page: [width, height].
+fn small(w, h: int) -> [int] {
+	let scale = min(1.0, f64(_SHOWN)/f64(max(w, h)))
+	return [max(1, int(math.round(f64(w)*scale))), max(1, int(math.round(f64(h)*scale)))]
+}
+
+fn _display(linear: f32) -> int = int(math.round(f32(255)*math.powf(linear/(f32(1)+linear), f32(1)/f32(2.2))))
+
+// The pixels of that picture out of those of the page: light within `range`, or how much sun gets there.
+fn shrunk(rgba: [u8], w, h: int, range: f32, mask: bool) -> [u8] {
+	let size = small(w, h)
+	let out: [u8] = array(size[0]*size[1]*4, 255)
+	for y in 0..size[1] {
+		for x in 0..size[0] {
+			let from = 4*(int((f64(y)+0.5)*f64(h)/f64(size[1]))*w+int((f64(x)+0.5)*f64(w)/f64(size[0])))
+			let to = 4*(y*size[0]+x)
+			let m = f32(rgba[from+3])/f32(255)*range/f32(255)
+			for k in 0..3 { out[to+k] = mask ? rgba[from] : _display(f32(rgba[from+k])*m) }
+		}
+	}
+	return out
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "lightbake_atlas_preview",
+			about: "Preview one RGBM irradiance or sun visibility page of the open map.",
+			schema: @"{""properties"":{""page"":{""type"":""integer""},""hash"":{""type"":""string""},"+
+				@"""channel"":{""type"":""string"",""enum"":[""lightmap"",""mask""]}},""required"":[""page"",""hash"","+
+				@"""channel""]}",
+			needs: "",
+			run: _preview,
+		},
+		ops.Op {
+			name: "lightbake_get",
+			about: "Baked lighting of the open map: its bake settings (the map's 'bake' block over the defaults) and what the bake "+
+				"folder maps/<map>.bake holds (hash, mode, stats: regions, pages, texels, probes). Modes: indirect (lightmap = "+
+				"indirect light, sun realtime), shadowmask (+ baked sun shadows for far / shadowless views, default), "+
+				"subtractive (sun baked too, cheapest on phones).",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "lightbake_set",
+			about: "Change the open map's bake settings (stored in the map's 'bake' block; save the map to keep them). Keys: "+
+				"quality (preview | medium | high preset), mode (indirect | shadowmask | subtractive), texelsPerUnit, pageSize, "+
+				"samples, bounces, aoDistance, aoStrength, denoise, directional, followDaylight, indirectIntensity, maskSamples, "+
+				"probeSpacing, probeHeight, probeSamples, padding. Then lightbake_bake (needs the editor).",
+			schema: @"{""properties"":{""quality"":{""type"":""string"",""enum"":[""preview"",""medium"",""high""]},"+
+				@"""mode"":{""type"":""string"",""enum"":[""indirect"",""shadowmask"",""subtractive""]},"+
+				@"""texelsPerUnit"":{""type"":""number""},""pageSize"":{""type"":""integer""},""samples"":{""type"":""integer""},"+
+				@"""bounces"":{""type"":""integer""},""aoDistance"":{""type"":""number""},""aoStrength"":{""type"":""number""},"+
+				@"""denoise"":{""type"":""boolean""},""directional"":{""type"":""boolean""},"+
+				@"""followDaylight"":{""type"":""boolean""},""indirectIntensity"":{""type"":""number""},"+
+				@"""maskSamples"":{""type"":""integer""},""probeSpacing"":{""type"":""number""},"+
+				@"""probeHeight"":{""type"":""number""},""probeSamples"":{""type"":""integer""},"+
+				@"""padding"":{""type"":""integer""}}}",
+			needs: "",
+			run: _set,
+		},
+		ops.Op {
+			name: "lightbake_clear",
+			about: "Delete the open map's baked lighting (the folder maps/<map>.bake): the game falls back to realtime lighting. "+
+				"Generated lightmap UVs next to models (*.lmuv) are kept.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _clear,
+		},
+	]
+}
