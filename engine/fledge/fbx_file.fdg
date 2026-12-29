@@ -244,7 +244,13 @@ fn _unpacked(data: str, size: int) -> str! {
 		if more=="" { break }
 		out += more
 	}
+	var wrong = ""
+	if let more = inflate.next(s) { if more!="" { wrong = "a list is longer than it says" } } else e {
+		// bytes behind the data may look like the beginning of more
+		if !any(["the end", "header", "method", "window"], x => contains(e, x))||(size==0&&!contains(e, "the end")) { wrong = e }
+	}
 	inflate.close(s)
+	if wrong!="" { fail(wrong) }
 	return out
 }
 
@@ -337,7 +343,8 @@ fn _binary(b: _Bytes, depth: int, to: [Element]) -> bool! {
 	let wide = b.version>=7500
 	let header = wide ? 25 : 13
 	_need(b, long(header))?
-	let end = wide ? _i64(b, b.at) : _u32(b, b.at)
+	let said = wide ? _i64(b, b.at) : _u32(b, b.at)
+	let end = said<0 ? 9223372036854775807 : said // 64 bits without a sign
 	let values = wide ? _i64(b, b.at+8) : _u32(b, b.at+4)
 	let bytes = wide ? _i64(b, b.at+16) : _u32(b, b.at+8)
 	let letters = b.data[b.at+header-1]
@@ -365,7 +372,7 @@ fn _binary(b: _Bytes, depth: int, to: [Element]) -> bool! {
 	while b.at<end {
 		if !_binary(b, depth+1, e.kids)? { return true }
 	}
-	if b.at!=end&&end!=0 { fail("the elements below another are longer than it") }
+	if depth>0&&b.at!=end&&end!=0 { fail("the elements below another are longer than it") }
 	return true
 }
 
@@ -532,7 +539,7 @@ fn _read_string(w: _Words) -> ! {
 	w.at++
 	let from = w.at
 	while _char(w)!='"' {
-		if _char(w)==0 { fail("a text without an end") }
+		if w.at>=len(w.data) { fail("a text without an end") }
 		w.at++
 	}
 	let s = w.data[from..w.at]
@@ -689,7 +696,8 @@ fn _worded(w: _Words, depth: int, to: [Element]) -> bool! {
 		return false
 	}
 	if w.kind==_END {
-		if depth>0 { fail("Truncated file") }
+		// a file may end between the elements of a top one
+		if depth>1 { fail("Truncated file") }
 		return false
 	}
 	if depth>=_DEEPEST { fail("elements are nested too deep") }
