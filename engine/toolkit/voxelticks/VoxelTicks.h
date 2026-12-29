@@ -27,82 +27,47 @@ inline bool scheduleVoxelTick(VoxelTickState& s,BlockPos p,std::uint64_t at){
     s.due[p]=at;s.queue.insert({at,++s.sequence,p});return true;
 }
 namespace voxel_ticks_detail{
-inline std::uint32_t delayOf(const BlockDef& d,const VoxelTickRules& rules){return d.fluid?d.fluidTicks:d.falls?rules.fallTicks:1;}
-inline bool reactive(const BlockDef& d){return d.fluid||d.falls;}
+struct Step{
+    const VoxelWorld& w;VoxelWorld* changes;const BlockRegistry& r;VoxelTickState& s;std::uint64_t now;VoxelTickReport* out;
+    std::int32_t fallTicks;std::vector<std::int32_t> kinds,meets;ChunkPos last{};const VoxelChunk* chunk=nullptr;
+    Step(const VoxelWorld& world,VoxelWorld* to,const BlockRegistry& reg,const VoxelTickRules& rules,VoxelTickState& state,std::uint64_t tick,VoxelTickReport* report):w(world),changes(to),r(reg),s(state),now(tick),out(report),fallTicks(static_cast<std::int32_t>(rules.fallTicks)){
+        kinds.reserve(r.defs.size()*10); // rows of voxel_ticks.fdg
+        for(const auto& d:r.defs)kinds.insert(kinds.end(),{d.fluid,d.fluidSpread,static_cast<std::int32_t>(d.fluidTicks),d.infiniteSource,d.falls,d.solid,d.replaceable,d.growInto,static_cast<std::int32_t>(d.growChance),d.opacity});
+        for(const auto& m:rules.reactions)meets.insert(meets.end(),{m.fluid,m.touching,m.fromSource,m.fromFlowing});
+    }
+    static std::int32_t what(void* self,std::int32_t x,std::int32_t y,std::int32_t z){
+        auto& t=*static_cast<Step*>(self);const BlockPos p{x,y,z};if(!t.w.inBounds(p))return -1;
+        const auto c=chunkOf(p);if(!t.chunk||!(c==t.last)){t.chunk=t.w.chunk(c);t.last=c;}
+        if(!t.chunk)return -1;const auto i=static_cast<std::size_t>(voxelIndex(p));return t.chunk->blocks[i]<<8|t.chunk->meta[i];}
+    static bool set(void* self,std::int32_t x,std::int32_t y,std::int32_t z,std::int32_t block,std::int32_t carried){
+        auto& t=*static_cast<Step*>(self);if(!t.changes)return false;const BlockPos p{x,y,z};
+        auto old=t.changes->set(p,static_cast<BlockId>(block),static_cast<std::uint8_t>(carried),t.r);if(!old)return false;t.out->changed.push_back({p,*old});return true;}
+    static bool later(void* self,std::int32_t x,std::int32_t y,std::int32_t z,std::int32_t ticks){auto& t=*static_cast<Step*>(self);return scheduleVoxelTick(t.s,{x,y,z},t.now+static_cast<std::uint32_t>(ticks));}
+    fledge::VoxelWork work(){return {kinds,meets,fallTicks,this,what,set,later};}
+};
 }
 // Schedules the changed block and its six neighbours if they react to neighbour changes (fluids, falling).
 inline void notifyVoxelChange(VoxelTickState& s,const VoxelWorld& w,const BlockRegistry& r,const VoxelTickRules& rules,BlockPos p,std::uint64_t now){
-    using namespace voxel_ticks_detail;
-    auto check=[&](BlockPos q){auto b=w.block(q);if(b&&reactive(r[*b]))scheduleVoxelTick(s,q,now+delayOf(r[*b],rules));};
-    check(p);for(int f=0;f<6;++f)check(neighbour(p,f));
-}
-namespace voxel_ticks_detail{
-struct Step{
-    VoxelWorld& w;const BlockRegistry& r;const VoxelTickRules& rules;VoxelTickState& s;std::uint64_t now;VoxelTickReport& out;
-    bool set(BlockPos p,BlockId id,std::uint8_t meta){auto old=w.set(p,id,meta,r);if(!old)return false;out.changed.push_back({p,*old});notifyVoxelChange(s,w,r,rules,p,now);return true;}
-    bool sameFluid(BlockPos p,std::uint8_t fluid)const{auto b=w.block(p);return b&&r[*b].fluid==fluid;}
-    bool canFlowInto(BlockPos p,std::uint8_t fluid)const{auto b=w.block(p);if(!b)return false;const auto& d=r[*b];return d.replaceable&&d.fluid!=fluid&&!(d.fluid&&fluid);}
-    int effLevel(BlockPos p)const{auto m=w.meta(p);return (m&8)?0:(m&7);}
-    bool react(BlockPos p,const BlockDef& d,std::uint8_t meta){
-        for(const auto& rx:rules.reactions){if(rx.fluid!=d.fluid)continue;
-            for(int f=0;f<6;++f){if(f==2)continue;auto n=neighbour(p,f);auto b=w.block(n);if(!b||r[*b].fluid!=rx.touching)continue;
-                auto to=(meta&15)==0?rx.fromSource:rx.fromFlowing;if(to==kAir)continue;return set(p,to,0);}}
-        return false;
-    }
-    void fluid(BlockPos p,BlockId id,const BlockDef& d){
-        auto meta=w.meta(p);
-        if(react(p,d,meta))return;
-        bool source=(meta&15)==0;
-        if(!source){
-            // Recompute support: falling if the same fluid is above, else one more than the best horizontal neighbour.
-            std::uint8_t want=0xff;
-            if(sameFluid(offset(p,0,1,0),d.fluid))want=8;
-            else{int best=99,sources=0;
-                for(int f:{0,1,4,5}){auto n=neighbour(p,f);if(!sameFluid(n,d.fluid))continue;int lv=effLevel(n);if((w.meta(n)&15)==0)++sources;best=std::min(best,lv);}
-                auto below=offset(p,0,-1,0);auto bb=w.block(below);bool solidBelow=bb&&(r[*bb].solid||((r[*bb].fluid==d.fluid)&&(w.meta(below)&15)==0));
-                if(d.infiniteSource&&sources>=2&&solidBelow)want=0;
-                else if(best+1<=d.fluidSpread)want=static_cast<std::uint8_t>(best+1);}
-            if(want==0xff){set(p,kAir,0);return;}
-            if(want!=meta){set(p,id,want);meta=want;}
-        }
-        auto below=offset(p,0,-1,0);
-        if(canFlowInto(below,d.fluid)){set(below,id,8);return;}
-        if(sameFluid(below,d.fluid)&&(w.meta(below)&15)!=0)return; // keeps feeding the flow below instead of spreading
-        int next=((meta&8)?0:(meta&7))+1;if(next>d.fluidSpread)return;
-        for(int f:{0,1,4,5}){auto n=neighbour(p,f);
-            if(canFlowInto(n,d.fluid))set(n,id,static_cast<std::uint8_t>(next));
-            else if(sameFluid(n,d.fluid)){auto m=w.meta(n);if((m&15)!=0&&!(m&8)&&(m&7)>next)set(n,id,static_cast<std::uint8_t>(next));}}
-    }
-    void fall(BlockPos p,BlockId id){
-        auto below=offset(p,0,-1,0);auto b=w.block(below);if(!b||!r[*b].replaceable)return;
-        auto meta=w.meta(p);set(p,kAir,0);set(below,id,meta);
-    }
-};
-}
+    voxel_ticks_detail::Step st(w,nullptr,r,rules,s,now,nullptr);fledge::voxelNotify(st.work(),p.x,p.y,p.z);}
 // Runs updates due at or before `tick` (strictly increasing ticks), then random ticks for `active` chunks
 // (all resident chunks when null). Returns nullopt for a non-increasing tick.
 inline std::optional<VoxelTickReport> stepVoxelTicks(const VoxelTickRules& rules,VoxelTickState& s,VoxelWorld& w,const BlockRegistry& r,std::uint64_t tick,Random& rng,const std::set<ChunkPos>* active=nullptr){
     using namespace voxel_ticks_detail;
     if(s.started&&tick<=s.lastTick)return {};
-    s.started=true;s.lastTick=tick;VoxelTickReport out;Step st{w,r,rules,s,tick,out};
+    s.started=true;s.lastTick=tick;VoxelTickReport out;Step st(w,&w,r,rules,s,tick,&out);const auto work=st.work();
     while(!s.queue.empty()&&std::get<0>(*s.queue.begin())<=tick){
         if(out.processed>=rules.maxUpdatesPerStep){out.budgetHit=true;break;}
         auto [at,seq,p]=*s.queue.begin();(void)at;(void)seq;s.queue.erase(s.queue.begin());s.due.erase(p);++out.processed;
-        auto b=w.block(p);if(!b)continue;const auto& d=r[*b];
-        if(d.fluid)st.fluid(p,*b,d);else if(d.falls)st.fall(p,*b);
+        fledge::voxelTurn(work,p.x,p.y,p.z);
     }
+    std::array<std::uint64_t,2> chance{rng.state(),rng.inc()};
     auto randomTick=[&](ChunkPos c,const VoxelChunk& chunk){
         if(chunk.fullyAir())return;auto o=chunkOrigin(c);
-        for(std::uint32_t k=0;k<rules.randomTicksPerChunk;++k){auto i=rng.below(kVoxelChunkVolume);auto roll=rng.below(4096);++out.randomTicks;
-            const auto& d=r[chunk.blocks[i]];if(!d.growChance||roll>=d.growChance)continue;
-            BlockPos p{o.x+static_cast<int>(i&15),o.y+static_cast<int>(i>>8),o.z+static_cast<int>((i>>4)&15)};
-            // Growth needs open space above (grass on dirt, crops); the host can veto via its own rules.
-            auto above=w.block(offset(p,0,1,0));if(above&&r[*above].opacity>1)continue;
-            st.set(p,d.growInto,0);}
+        fledge::voxelGrow(work,o.x,o.y,o.z,rules.randomTicksPerChunk,chance);out.randomTicks+=rules.randomTicksPerChunk;
     };
     if(active){for(auto c:*active)if(auto* chunk=w.chunk(c))randomTick(c,*chunk);}
     else{std::vector<ChunkPos> keys;keys.reserve(w.chunks().size());for(const auto& [c,chunk]:w.chunks()){(void)chunk;keys.push_back(c);}for(auto c:keys)if(auto* chunk=w.chunk(c))randomTick(c,*chunk);}
-    return out;
+    rng.restore(chance[0],chance[1]);return out;
 }
 inline std::uint64_t voxelTicksHash(const VoxelTickState& s){VoxelHasher h;h.u64(s.sequence);h.u64(s.lastTick);h.byte(s.started);
     for(const auto& [at,seq,p]:s.queue){h.u64(at);h.u64(seq);h.i32(p.x);h.i32(p.y);h.i32(p.z);}return h.h;}

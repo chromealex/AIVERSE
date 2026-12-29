@@ -14,6 +14,7 @@
 // a versioned mechanics::save / load record (kind 128, VehiclePersistence.h) and hashes with vehicleHash.
 #include "engine/mechanics/RaceCourse.h"
 #include "engine/bots/RaceBot.h"
+#include "engine/mechanics/fledge/RaceSession.h"
 #include <algorithm>
 #include <map>
 #include <optional>
@@ -43,30 +44,33 @@ struct RaceSessionInput{int64_t racer=0;VehicleInput input{};bool bot=false;bool
 enum class RaceSessionEventKind:uint8_t{None,Started,Ended};
 struct RaceSessionReport{RaceReport race;std::vector<RaceSessionEventKind> session;};
 
-inline bool valid(const RaceSessionConfig& c){
-    return c.countdownTicks<=kRaceSessionMaxTicks&&c.finishGraceTicks<=kRaceSessionMaxTicks&&c.timeoutTicks<=kRaceSessionMaxTicks&&valid(c.race)&&bots::valid(c.bot);
+// The rules and the state as race_session.fdg takes them.
+namespace raceDetail {
+inline fledge::SessionRules rules(const RaceSessionConfig& c){return {c.countdownTicks,c.finishGraceTicks,c.timeoutTicks};}
+inline fledge::SessionWords words(const RaceSessionState& s){
+    return {int64_t(s.phase),s.goTick,s.firstFinishTick,s.endTick,s.lastInputTick,s.lastTick,s.firstFinished,s.inputsInitialized,s.initialized};}
+inline void back(const fledge::SessionWords& w,RaceSessionState& s){
+    s.phase=RacePhase(w[0]);s.goTick=uint32_t(w[1]);s.firstFinishTick=uint32_t(w[2]);s.endTick=uint32_t(w[3]);s.lastInputTick=uint32_t(w[4]);
+    s.lastTick=uint32_t(w[5]);s.firstFinished=w[6]!=0;s.inputsInitialized=w[7]!=0;s.initialized=w[8]!=0;}
+template<class M> std::vector<int64_t> ids(const M& m){std::vector<int64_t> out;out.reserve(m.size());for(const auto& [id,v]:m)out.push_back(id);return out;}
 }
+inline bool valid(const RaceSessionConfig& c){return fledge::soundSessionRules(raceDetail::rules(c))&&valid(c.race)&&bots::valid(c.bot);}
 inline bool valid(const RaceSessionState& s){
-    if(uint8_t(s.phase)>uint8_t(RacePhase::Finished)||!valid(s.race)||s.standings.size()>s.race.racers.size())return false;
-    if(s.firstFinished&&s.firstFinishTick>s.lastTick)return false;
-    if(s.phase==RacePhase::Finished&&s.endTick>s.lastTick)return false;
-    for(const auto& [id,b]:s.bots)if(!s.race.racers.contains(id)||!bots::valid(b))return false;
-    for(const auto& st:s.standings)if(!s.race.racers.contains(st.racer))return false;
-    return true;
+    if(!valid(s.race))return false;
+    for(const auto& [id,b]:s.bots)if(!bots::valid(b))return false;
+    std::vector<int64_t> places;places.reserve(s.standings.size());for(const auto& st:s.standings)places.push_back(st.racer);
+    return fledge::soundSession(raceDetail::words(s),raceDetail::ids(s.race.racers),raceDetail::ids(s.bots),places);
 }
 // racers: ascending unique positive ids (also the team: free-for-all). A course with computer racers needs a
 // racing line (line == nullptr or invalid -> nullopt). startTick: the first tick the host will step.
 inline std::optional<RaceSessionState> makeRaceSession(const RaceCourse& course,const RaceSessionConfig& cfg,std::span<const RaceSessionRacer> racers,
                                                        const bots::RaceLine* line,uint32_t startTick){
-    if(!valid(cfg)||racers.empty()||racers.size()>kRaceMaxRacers||startTick>kRaceSessionMaxTicks)return {};
-    std::vector<std::pair<int64_t,int64_t>> ids;bool anyBot=false;
-    for(std::size_t i=0;i<racers.size();++i){
-        if(racers[i].id<=0||(i&&racers[i].id<=racers[i-1].id))return {};
-        ids.push_back({racers[i].id,racers[i].id});anyBot=anyBot||racers[i].bot;
-    }
-    if(anyBot&&(!line||!bots::valid(*line)))return {};
+    if(!valid(cfg)||racers.size()>kRaceMaxRacers)return {};
+    std::vector<int64_t> who;std::vector<std::pair<int64_t,int64_t>> ids;bool anyBot=false;
+    for(const auto& r:racers){who.push_back(r.id);ids.push_back({r.id,r.id});anyBot=anyBot||r.bot;}
+    const auto words=fledge::startSession(raceDetail::rules(cfg),who,anyBot,line&&bots::valid(*line),startTick);if(!words)return {};
     auto race=makeRace(course,ids);if(!race)return {};
-    RaceSessionState s;s.race=std::move(*race);s.goTick=startTick+cfg.countdownTicks;s.phase=cfg.countdownTicks?RacePhase::Countdown:RacePhase::Running;
+    RaceSessionState s;s.race=std::move(*race);raceDetail::back(*words,s);
     for(const auto& r:racers)if(r.bot)s.bots[r.id]={};
     s.standings=raceStandings(course,s.race);
     return s;
@@ -88,7 +92,7 @@ inline RaceView raceView(const RaceCourse& c,const RaceSessionState& s,int64_t r
     v.checkpoints=uint16_t(c.checkpoints.size());v.countdownTicks=raceSessionCountdown(s,tick);v.winner=raceSessionWinner(s);
     for(const auto& st:s.standings){
         v.order.push_back(st.racer);
-        if(st.racer==racer){v.place=uint16_t(st.place);v.lap=uint16_t(std::min<uint32_t>(st.lap+(st.finished?0:1),c.laps));
+        if(st.racer==racer){v.place=uint16_t(st.place);v.lap=uint16_t(fledge::shownLap(st.lap,st.finished,c.laps));
             v.checkpoint=uint16_t(st.nextCheckpoint);v.wrongWay=st.wrongWay;v.finished=st.finished;}
     }
     return v;
@@ -99,56 +103,49 @@ inline RaceView raceView(const RaceCourse& c,const RaceSessionState& s,int64_t r
 // untouched) on invalid input or a repeated tick.
 inline std::optional<std::vector<RaceSessionInput>> raceSessionInputs(const RaceSessionConfig& cfg,const bots::RaceLine* line,RaceSessionState& s,uint32_t tick,
                                                                      std::span<const RaceDriver> drivers){
-    using vehicleDetail::vehicleBounded;
-    if(!valid(cfg)||!valid(s)||drivers.size()>kRaceMaxRacers||(s.inputsInitialized&&tick<=s.lastInputTick))return {};
-    std::vector<const RaceDriver*> order;
-    for(const auto& d:drivers){
-        if(!s.race.racers.contains(d.racer)||!vehicleBounded(d.position,kVehicleCoordLimit)||!vehicleBounded(d.velocity,kVehicleMaxSpeed))return {};
-        order.push_back(&d);
+    if(!valid(cfg)||!valid(s)||drivers.size()>kRaceMaxRacers||(!s.bots.empty()&&(!line||!bots::valid(*line))))return {};
+    std::vector<int64_t> who;std::vector<Real> at;std::array<bool,kRaceMaxRacers> finished{};std::size_t many=0;who.reserve(drivers.size());at.reserve(6*drivers.size());
+    for(const auto& d:drivers){who.push_back(d.racer);at.insert(at.end(),{d.position.x,d.position.y,d.position.z,d.velocity.x,d.velocity.y,d.velocity.z});}
+    for(const auto& [id,r]:s.race.route.racers)finished[many++]=r.finished;
+    auto words=raceDetail::words(s);const auto racers=uint32_t(s.race.racers.size());
+    const auto plan=fledge::sessionPedals<Real>(words,raceDetail::ids(s.race.racers),std::span<const bool>(finished.data(),many),raceDetail::ids(s.bots),who,at,tick);if(!plan)return {};
+    auto bots=s.bots;std::vector<RaceSessionInput> out;out.reserve(plan->size());
+    for(const auto& p:*plan){
+        const auto& d=drivers[std::size_t(p.driver)];RaceSessionInput r;r.racer=d.racer;const auto bot=bots.find(d.racer);r.bot=bot!=bots.end();
+        if(p.role==fledge::Pedals::Hold){r.input.brake=1_fx;r.input.handbrake=true;}
+        else if(p.role==fledge::Pedals::Own)r.input=d.input;
+        else {
+            std::vector<bots::RaceBotOpponent> opponents;opponents.reserve(plan->size());
+            for(const auto& o:*plan)if(o.driver!=p.driver){const auto& other=drivers[std::size_t(o.driver)];opponents.push_back({other.racer,other.position,other.velocity});}
+            uint32_t place=1;if(auto st=raceSessionStanding(s,d.racer))place=std::clamp<uint32_t>(st->place,1,racers);
+            const auto decision=bots::stepRaceBot(cfg.bot,*line,bot->second,tick,{d.position,d.velocity,d.yaw,place,racers,opponents});
+            if(!decision)return {};
+            r.input=decision->input;
+        }
+        out.push_back(r);
     }
-    std::sort(order.begin(),order.end(),[](auto a,auto b){return a->racer<b->racer;});
-    for(std::size_t i=1;i<order.size();++i)if(order[i]->racer==order[i-1]->racer)return {};
-    if(!s.bots.empty()&&(!line||!bots::valid(*line)))return {};
-    auto next=s;std::vector<RaceSessionInput> out;
-    const bool running=raceSessionRunning(next,tick);const auto racers=uint32_t(next.race.racers.size());
-    for(auto d:order){
-        RaceSessionInput r;r.racer=d->racer;auto bot=next.bots.find(d->racer);r.bot=bot!=next.bots.end();
-        const auto& progress=next.race.route.racers.at(d->racer);
-        if(!running||progress.finished){r.input.brake=1_fx;r.input.handbrake=true;out.push_back(r);continue;}
-        if(!r.bot){r.input=d->input;out.push_back(r);continue;}
-        std::vector<bots::RaceBotOpponent> opponents;
-        for(auto o:order)if(o->racer!=d->racer)opponents.push_back({o->racer,o->position,o->velocity});
-        uint32_t place=1;if(auto st=raceSessionStanding(next,d->racer))place=std::clamp<uint32_t>(st->place,1,racers);
-        auto decision=bots::stepRaceBot(cfg.bot,*line,bot->second,tick,{d->position,d->velocity,d->yaw,place,racers,opponents});
-        if(!decision)return {};
-        r.input=decision->input;out.push_back(r);
-    }
-    next.lastInputTick=tick;next.inputsInitialized=true;s=std::move(next);return out;
+    s.bots=std::move(bots);raceDetail::back(words,s);return out;
 }
 
 // Phase 2 (after the vehicles step). samples: every racer's position / velocity (see stepRace); respawnRequests:
 // racers the host wants reset (off the track, destroyed). Returns nullopt (state untouched) on invalid input.
 inline std::optional<RaceSessionReport> stepRaceSession(const RaceCourse& course,const RaceSessionConfig& cfg,RaceSessionState& s,uint32_t tick,
                                                         std::span<const RaceSample> samples,std::span<const int64_t> respawnRequests={}){
-    if(!valid(cfg)||!valid(s)||!vehicleDetail::tickOk(s.initialized,s.lastTick,tick))return {};
-    auto next=s;RaceSessionReport report;
-    if(next.phase==RacePhase::Finished){next.lastTick=tick;next.initialized=true;s=std::move(next);return report;}
-    const bool running=tick>=next.goTick;
-    if(next.phase==RacePhase::Countdown&&running){
+    if(!valid(cfg)||!valid(s))return {};
+    auto words=raceDetail::words(s);const auto now=fledge::beginSession(words,tick);if(now==fledge::SessionStep::Refused)return {};
+    RaceSessionReport report;if(now==fledge::SessionStep::Over){raceDetail::back(words,s);return report;}
+    auto race=s.race;const bool running=now!=fledge::SessionStep::Waiting;
+    if(now==fledge::SessionStep::Started){
         // Standing on the grid is not being stuck: the counters start with the race.
-        for(auto& [id,r]:next.race.racers){(void)id;r.slowFor=0;r.wrongWayFor=0;}
-        next.phase=RacePhase::Running;report.session.push_back(RaceSessionEventKind::Started);
+        for(auto& [id,r]:race.racers){r.slowFor=0;r.wrongWayFor=0;}
+        report.session.push_back(RaceSessionEventKind::Started);
     }
     // Respawn requests before the start are meaningless: the grid holds everybody.
-    std::vector<int64_t> requests;if(running)requests.assign(respawnRequests.begin(),respawnRequests.end());
     auto raceCfg=cfg.race;if(!running){raceCfg.stuckTicks=0;raceCfg.respawnWrongWayTicks=0;}
-    auto stepped=stepRace(course,raceCfg,next.race,tick,samples,requests);if(!stepped)return {};
-    report.race=std::move(*stepped);next.standings=report.race.standings;
-    if(!next.firstFinished)for(const auto& e:report.race.events)if(e.kind==RaceEventKind::Finished){next.firstFinished=true;next.firstFinishTick=tick;break;}
-    bool over=raceFinished(next.race)
-        ||(next.firstFinished&&cfg.finishGraceTicks&&tick>=next.firstFinishTick+cfg.finishGraceTicks)
-        ||(cfg.timeoutTicks&&tick>=next.goTick+cfg.timeoutTicks);
-    if(over){next.phase=RacePhase::Finished;next.endTick=tick;report.session.push_back(RaceSessionEventKind::Ended);}
-    next.lastTick=tick;next.initialized=true;s=std::move(next);return report;
+    auto stepped=stepRace(course,raceCfg,race,tick,samples,running?respawnRequests:std::span<const int64_t>{});if(!stepped)return {};
+    report.race=std::move(*stepped);
+    const bool came=std::any_of(report.race.events.begin(),report.race.events.end(),[](const RaceEvent& e){return e.kind==RaceEventKind::Finished;});
+    if(fledge::finishSession(raceDetail::rules(cfg),words,tick,came,raceFinished(race)))report.session.push_back(RaceSessionEventKind::Ended);
+    s.race=std::move(race);s.standings=report.race.standings;raceDetail::back(words,s);return report;
 }
 }

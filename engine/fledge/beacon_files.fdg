@@ -1,0 +1,502 @@
+// Files that say how to read a device, and uploads of gateways and apps. A profile of a frame describes the adverts of a maker by the places of their bytes, a
+// profile of an envelope says where an upload keeps its adverts or its ready readings. Keys that nobody knows are refused, so a slip of the pen is found.
+use beacon_rooms as rooms
+use beacons
+use encoding
+use file_kit as kit
+use game_data as data
+use game_rows as doc
+use rule_rows as rows
+
+const _MOST_NAME = 96
+const _MOST_FIELDS = 32
+const _MOST_VALUES = 16
+const _MOST_PREFIX = 16
+const _MOST_ADVERT = 255
+const _HEX = 12 // digits of an address
+const _LOUDEST: long = 20
+const _QUIETEST: long = -127
+
+// In the order of beacons.Kind.
+fn kinds() -> [str] = ["presence", "button", "batteryPercent", "batteryMillivolts", "temperatureCenti", "humidityCenti", "heartRate", "motion", "fall", "counter"]
+
+fn _meanings() -> [beacons.Kind] = [beacons.Presence, beacons.Button, beacons.Battery, beacons.Millivolts, beacons.Temperature, beacons.Humidity, beacons.Heart, beacons.Motion, beacons.Fall, beacons.Counter]
+
+fn _kind_of(k: beacons.Kind) -> int {
+	let all = _meanings()
+	for i in 0..len(all) { if all[i]==k { return i } }
+	return 0
+}
+
+// ---- Profiles.
+fn _need(s: rows.Sheet, ok: bool, what: str) { if !ok { rows.say(s, what) } }
+
+fn _keys(s: rows.Sheet, v: doc.At, known: [str], path: str) -> doc.At {
+	_need(s, kit.kind(s.r, v)==data.OBJECT, path+" must be an object")
+	for row in doc.object_of(s.r.doc, v).names { _need(s, any(known, k => doc.says(s.r.doc, row, k)), path+": unknown key "+doc.text_of(s.r.doc, row)) }
+	return v
+}
+
+fn _has(s: rows.Sheet, o: doc.At, key: str) -> bool = rows.below(s, o, key).row>=0
+
+fn _text(s: rows.Sheet, o: doc.At, key: str) -> str = rows.text(s, rows.below(s, o, key))
+
+fn _truth(s: rows.Sheet, o: doc.At, key: str) -> bool = doc.flag(s.r.doc, rows.below(s, o, key), false)
+
+fn _whole(s: rows.Sheet, o: doc.At, key: str, low, high, other: long, path: str) -> long {
+	let v = rows.below(s, o, key)
+	if v.row<0 { return other }
+	_need(s, kit.is_number(s.r, v), path+": "+key+" must be a number")
+	let n = rows.loose(s, v, low-1)
+	_need(s, n>=low&&n<=high, path+": "+key+" out of range")
+	return min(max(n, low), high)
+}
+
+// The head that both kinds of profiles have; its name.
+fn _head(s: rows.Sheet, v: doc.At, what, kind: str) -> str {
+	let name = _text(s, v, "id")
+	_need(s, name!=""&&len(name)<=_MOST_NAME, what+" profile: id required")
+	_need(s, _text(s, v, "kind")==kind, what+" profile "+name+": kind must be "+kind)
+	rows.put_text(s, name)
+	rows.put_text(s, _text(s, v, "vendor"))
+	rows.put_text(s, _text(s, v, "model"))
+	return what+" profile "+name
+}
+
+fn _kind(name: str) -> int {
+	let all = kinds()
+	for i in 0..len(all) { if all[i]==name { return i } }
+	return -1
+}
+
+// Name, maker, model, of a service, number, prefix, first byte and size of the identity (0: none), fields of 11 numbers.
+fn frame(s: rows.Sheet, v: doc.At) {
+	_keys(s, v, ["id", "vendor", "model", "kind", "match", "identity", "fields", "notes"], "frame profile")
+	let path = _head(s, v, "frame", "frame")
+	let m = _keys(s, rows.below(s, v, "match"), ["manufacturer", "service", "prefix"], path+" match")
+	let maker = _has(s, m, "manufacturer")
+	_need(s, maker!=_has(s, m, "service"), path+": match one of manufacturer or service")
+	rows.put(s, maker ? 0 : 1)
+	rows.put(s, _whole(s, m, maker ? "manufacturer" : "service", 0, 0xffff, 0, path))
+	let prefix = _has(s, m, "prefix") ? bytes(_text(s, m, "prefix")) : ""
+	_need(s, prefix!=none&&len(prefix??"")<=_MOST_PREFIX, path+": invalid prefix")
+	rows.put_text(s, prefix??"")
+	var at: long = 0
+	var size: long = 0
+	if _has(s, v, "identity") {
+		let o = _keys(s, rows.below(s, v, "identity"), ["offset", "size"], path+" identity")
+		at = _whole(s, o, "offset", 0, 255, 0, path)
+		size = _whole(s, o, "size", 1, 32, 6, path)
+	}
+	rows.put(s, at)
+	rows.put(s, size)
+	let fields = rows.items(s, rows.below(s, v, "fields"), _MOST_FIELDS, path+": fields must be a list")
+	rows.put(s, long(len(fields)))
+	for f in fields {
+		_keys(s, f, ["kind", "offset", "size", "signed", "endian", "mask", "shift", "scale", "divisor", "bias", "skipZero"], path+" field")
+		let word = _text(s, f, "kind")
+		let kind = _kind(word)
+		_need(s, kind>=0, path+": unknown field kind "+word)
+		rows.put(s, long(kind))
+		rows.put(s, _whole(s, f, "offset", 0, 255, 0, path))
+		rows.put(s, _whole(s, f, "size", 1, 4, 1, path))
+		rows.put(s, _truth(s, f, "signed") ? 1 : 0)
+		let first = rows.below(s, f, "endian")
+		let order = kit.is_text(s.r, first) ? kit.word(s.r, first) : "le"
+		_need(s, order=="le"||order=="be", path+": endian must be le or be")
+		rows.put(s, order=="be" ? 1 : 0)
+		rows.put(s, _whole(s, f, "mask", 1, 0xffffffff, 0xffffffff, path))
+		rows.put(s, _whole(s, f, "shift", 0, 31, 0, path))
+		let scale = _whole(s, f, "scale", -1000000, 1000000, 1, path)
+		rows.put(s, scale)
+		rows.put(s, _whole(s, f, "divisor", 1, 1000000, 1, path))
+		rows.put(s, _whole(s, f, "bias", -1000000, 1000000, 0, path))
+		rows.put(s, _truth(s, f, "skipZero") ? 1 : 0)
+		_need(s, scale!=0, path+": scale must not be 0")
+	}
+}
+
+// Name, maker, model, the paths in the order of Envelope, kinds of values with their paths, types to leave out.
+fn envelope(s: rows.Sheet, v: doc.At) {
+	_keys(s, v, ["id", "vendor", "model", "kind", "envelope", "notes"], "envelope profile")
+	let path = _head(s, v, "envelope", "envelope")
+	let e = _keys(s, rows.below(s, v, "envelope"), ["items", "itemsKeyedByAddress", "address", "rssi", "advertisement", "time", "timeUnit", "receiver", "batchReceiver", "type", "skipTypes", "device", "values"], path+" envelope")
+	for key in ["items", "address", "rssi", "advertisement", "time"] { rows.put_text(s, _text(s, e, key)) }
+	let given = rows.below(s, e, "timeUnit")
+	let unit = kit.is_text(s.r, given) ? kit.word(s.r, given) : "ms"
+	rows.put_text(s, unit)
+	for key in ["receiver", "batchReceiver", "type", "device"] { rows.put_text(s, _text(s, e, key)) }
+	let keyed = _truth(s, e, "itemsKeyedByAddress")
+	rows.put(s, keyed ? 1 : 0)
+	let values = rows.below(s, e, "values")
+	let address = _text(s, e, "address")
+	let advert = _text(s, e, "advertisement")
+	if _text(s, e, "device")!=""||values.row>=0 { // an app or a service has read the device: there is no advert
+		let count = doc.size_of(s.r.doc, values)
+		_need(s, _text(s, e, "device")!=""&&kit.kind(s.r, values)==data.OBJECT&&count>0&&count<=_MOST_VALUES, path+": readings mode needs device and 1..16 values")
+		_need(s, advert==""&&address==""&&!keyed, path+": readings mode takes no address or advertisement")
+		let all = doc.object_of(s.r.doc, values)
+		rows.put(s, long(len(all.names)))
+		for i in 0..len(all.names) {
+			let word = doc.text_of(s.r.doc, all.names[i])
+			let kind = _kind(word)
+			let to = rows.text(s, all.values[i])
+			_need(s, kind>=0&&to!="", path+": unknown value kind "+word)
+			rows.put(s, long(kind))
+			rows.put_text(s, to)
+		}
+	} else {
+		_need(s, (keyed||address!="")&&_text(s, e, "rssi")!=""&&advert!="", path+": address, rssi and advertisement paths are required")
+		rows.put(s, 0)
+	}
+	_need(s, unit=="ms"||unit=="s"||unit=="iso", path+": timeUnit must be ms, s or iso")
+	let skipped = doc.list_of(s.r.doc, rows.below(s, e, "skipTypes"))
+	rows.put(s, long(len(skipped)))
+	for x in skipped { rows.put_text(s, rows.text(s, x)) }
+}
+
+// ---- Rows that come back: what rule_rows writes, taken from the front.
+struct Taker { row: [long], at: int }
+
+fn _next(t: Taker) -> long {
+	t.at += 1
+	return t.row[t.at-1]
+}
+
+fn _word(t: Taker) -> str {
+	let size = int(_next(t))
+	let raw: [u8] = array(size, 0)
+	for i in 0..size { raw[i] = int(t.row[t.at+i/8]>>(8*(i%8))&255) }
+	t.at += (size+7)/8
+	return str(raw)
+}
+
+fn _meaning(t: Taker) -> beacons.Kind = _meanings()[int(_next(t))]
+
+struct Envelope {
+	name, items, address, rssi, advert, time, unit, receiver, all_receiver, kind, device: str
+	keyed: bool // the keys of the items are addresses
+	values: [beacons.Kind]
+	paths: [str] // of the values
+	skip: [str]
+}
+
+fn _envelope(t: Taker) -> Envelope {
+	let name = _word(t)
+	let e = Envelope { name, items: _word(t), address: _word(t), rssi: _word(t), advert: _word(t), time: _word(t), unit: _word(t), receiver: _word(t), all_receiver: _word(t), kind: _word(t), device: _word(t), keyed: _next(t)!=0, values: [], paths: [], skip: [] }
+	for _ in 0..int(_next(t)) {
+		push(e.values, _meaning(t))
+		push(e.paths, _word(t))
+	}
+	for _ in 0..int(_next(t)) { push(e.skip, _word(t)) }
+	return e
+}
+
+fn _format(t: Taker) -> beacons.Format {
+	let name = _word(t)
+	let of_service = _next(t)!=0
+	let number = int(_next(t))
+	let prefix = _word(t)
+	let id_at = int(_next(t))
+	let id_size = int(_next(t))
+	let fields: [beacons.Field] = []
+	for _ in 0..int(_next(t)) {
+		let f = beacons.field(_meaning(t), int(_next(t)), int(_next(t)))
+		f.signed = _next(t)!=0
+		f.big = _next(t)!=0
+		f.mask = _next(t)
+		if f.mask==0xffffffff { f.mask = 0 }
+		f.shift = int(_next(t))
+		f.scale = _next(t)
+		f.divisor = _next(t)
+		f.bias = _next(t)
+		f.skip_zero = _next(t)!=0
+		push(fields, f)
+	}
+	return beacons.Format { name, of_service, number, prefix, id_at, id_size, fields }
+}
+
+// ---- Uploads.
+fn bytes(s: str) -> str? {
+	let plain = replace(replace(replace(s, ":", ""), "-", ""), " ", "")
+	if let b = encoding.from_hex(plain) { return b }
+	return none
+}
+
+fn _follow(s: rows.Sheet, v: doc.At, path: str) -> doc.At {
+	if path=="" { return v }
+	var at = v
+	for key in split(path, ".") { at = rows.below(s, at, key) }
+	return at
+}
+
+// Digits without separators, A to F small.
+fn _address(s: str) -> str {
+	let plain = encoding.bytes(replace(replace(s, ":", ""), "-", ""))
+	for i in 0..len(plain) { if plain[i]>='A'&&plain[i]<='F' { plain[i] = int(plain[i])+32 } }
+	return str(plain)
+}
+
+// An address, or a name that somebody has chosen, which stays as it is.
+fn _receiver(s: str) -> str {
+	let a = _address(s)
+	if len(a)!=_HEX { return s }
+	for i in 0..len(a) { if !(a[i]>='0'&&a[i]<='9'||a[i]>='a'&&a[i]<='f') { return s } }
+	return a
+}
+
+// Some gateways write numbers as texts; none: it is no number.
+fn _number(s: rows.Sheet, v: doc.At) -> long? {
+	if kit.is_number(s.r, v) { return rows.loose(s, v, 0) }
+	let t = rows.text(s, v)
+	let minus = starts_with(t, "-")
+	if len(t)>18||len(t)==(minus ? 1 : 0) { return none }
+	return _digits(minus ? t[1..] : t, minus)
+}
+
+fn _digits(t: str, minus: bool) -> long? {
+	var n: long = 0
+	for i in 0..len(t) {
+		if t[i]<'0'||t[i]>'9' { return none }
+		n = n*10+(t[i]-'0')
+	}
+	return minus ? -n : n
+}
+
+fn _part(t: str, at, size: int) -> long = _digits(t[at..at+size], false)??-1
+
+fn _days(year, month, day: long) -> long {
+	let y = month<=2 ? year-1 : year
+	let of_year = (153*(month>2 ? month-3 : month+9)+2)/5+day-1
+	return y*365+y/4-y/100+y/400+of_year-719468
+}
+
+// "2026-12-05T10:00:01.250Z" as milliseconds since 1970; none for something else, also for other time zones.
+fn moment(t: str) -> long? {
+	let size = len(t)
+	if size<20||t[size-1]!='Z'||t[4]!='-'||t[7]!='-'||t[10]!='T'&&t[10]!=' '||t[13]!=':'||t[16]!=':' { return none }
+	let year = _part(t, 0, 4)
+	let month = _part(t, 5, 2)
+	let day = _part(t, 8, 2)
+	let hour = _part(t, 11, 2)
+	let minute = _part(t, 14, 2)
+	let second = _part(t, 17, 2)
+	if year<1970||month<1||month>12||day<1||day>31||hour<0||hour>23||minute<0||minute>59||second<0||second>60 { return none }
+	var ms: long = 0
+	if size>20 {
+		let digits = size-21
+		if t[19]!='.'||digits<1||digits>9 { return none }
+		ms = _part(t, 20, digits)
+		if ms<0 { return none }
+		for _ in digits..3 { ms *= 10 }
+		for _ in 3..digits { ms /= 10 }
+	}
+	return ((_days(year, month, day)*24+hour)*60+minute)*60000+second*1000+ms
+}
+
+// Somebody heard a device, or an app has read it: then it has an identity and values and no advert.
+struct Sighting {
+	address, receiver: str
+	rssi: int
+	time: long
+	advert, kind, identity: str
+	values: [beacons.Reading]
+}
+
+struct Upload { seen: [Sighting], broken: int }
+
+// Whoever sent the upload and when is used where it does not say so itself. Broken items are counted and left out.
+fn _upload(s: rows.Sheet, body: doc.At, e: Envelope, sender: str, sent: long) -> Upload {
+	let d = s.r.doc
+	let list = _follow(s, body, e.items)
+	let kind = kit.kind(s.r, list)
+	var items = [list]
+	var names: [int] = []
+	if e.keyed&&kind==data.OBJECT {
+		let all = doc.object_of(d, list)
+		items = all.values
+		names = all.names
+	} else if kind==data.LIST { items = doc.list_of(d, list) } else if kind!=data.OBJECT { items = [] }
+	let out = Upload { seen: [], broken: 0 }
+	for i in 0..len(items) {
+		let x = items[i]
+		let label = e.kind=="" ? "" : rows.text(s, _follow(s, x, e.kind))
+		if label!=""&&any(e.skip, w => w==label) { continue }
+		let seen = Sighting { address: "", receiver: "", rssi: 0, time: sent, advert: "", kind: label, identity: "", values: [] }
+		if e.device!="" {
+			let id = _follow(s, x, e.device)
+			let name = kit.is_number(s.r, id) ? str(rows.loose(s, id, 0)) : rows.text(s, id)
+			if name==""||len(name)>_MOST_NAME {
+				out.broken += 1
+				continue
+			}
+			seen.identity = e.name+":"+name
+			for k in 0..len(e.values) { if let n = _number(s, _follow(s, x, e.paths[k])) { push(seen.values, beacons.Reading { kind: e.values[k], value: n }) } }
+			if e.rssi!="" { if let n = _number(s, _follow(s, x, e.rssi)) { seen.rssi = unchecked(int(n)) } }
+		} else {
+			let key = len(names)>0 ? doc.text_of(d, names[i]) : ""
+			seen.address = _address(key=="" ? rows.text(s, _follow(s, x, e.address)) : key)
+			let strength = _number(s, _follow(s, x, e.rssi))
+			let advert = bytes(rows.text(s, _follow(s, x, e.advert)))
+			let level = unchecked(int(strength??-1000))
+			if len(seen.address)!=_HEX||advert==none||len(advert??"")>_MOST_ADVERT||level<_QUIETEST||level>_LOUDEST {
+				out.broken += 1
+				continue
+			}
+			seen.rssi = level
+			seen.advert = advert??""
+		}
+		if e.receiver!="" { seen.receiver = _receiver(rows.text(s, _follow(s, x, e.receiver))) }
+		if seen.receiver==""&&e.all_receiver!="" { seen.receiver = _receiver(rows.text(s, _follow(s, body, e.all_receiver))) }
+		if seen.receiver=="" { seen.receiver = sender }
+		if e.time!="" {
+			let v = _follow(s, x, e.time)
+			if e.unit=="iso" { seen.time = moment(rows.text(s, v))??sent } else if let n = _number(s, v) { seen.time = e.unit=="s" ? n*1000 : n }
+		}
+		push(out.seen, seen)
+	}
+	return out
+}
+
+// ---- What a sighting says: address, receiver, strength and time, then the device, the format, the profile and the values.
+fn _put_reading(s: rows.Sheet, formats: [beacons.Format], x: Sighting) {
+	rows.put_text(s, x.address)
+	rows.put_text(s, x.receiver)
+	rows.put(s, long(x.rssi))
+	rows.put(s, x.time)
+	if x.identity!="" { // the sender says what it has measured: no presence comes with that
+		rows.put_text(s, x.identity)
+		rows.put_text(s, "values")
+		rows.put_text(s, "")
+		_put_values(s, x.values)
+		return
+	}
+	var found: beacons.Advert? = none
+	var profile = ""
+	for f in formats {
+		found = beacons.read_as(f, x.advert)
+		if found!=none {
+			profile = f.name
+			break
+		}
+	}
+	let a = found??beacons.read(x.advert)??beacons.Advert { format: "unknown", identity: "", readings: [] }
+	rows.put_text(s, a.identity=="" ? "mac:"+x.address : a.identity)
+	rows.put_text(s, a.format)
+	rows.put_text(s, profile)
+	let here = beacons.Reading { kind: beacons.Presence, value: 1 }
+	let all: [beacons.Reading] = any(a.readings, r => r.kind==beacons.Presence) ? [] : [here]
+	for r in a.readings { push(all, r) }
+	_put_values(s, all)
+}
+
+fn _put_values(s: rows.Sheet, all: [beacons.Reading]) {
+	rows.put(s, long(len(all)))
+	for r in all {
+		rows.put(s, long(_kind_of(r.kind)))
+		rows.put(s, r.value)
+	}
+}
+
+fn _formats(t: Taker) -> [beacons.Format] {
+	let all: [beacons.Format] = []
+	for _ in 0..int(_next(t)) { push(all, _format(t)) }
+	return all
+}
+
+// ---- The room of one device after a sighting (`heard`) or some time.
+fn _room(s: rows.Sheet, t: Taker) {
+	let settings = rooms.Settings { weakest: int(_next(t)), weight: int(_next(t)), lead: int(_next(t)), hold: _next(t), stale: _next(t) }
+	let of: {str: str} = {}
+	for _ in 0..int(_next(t)) {
+		let name = _word(t)
+		of[name] = _word(t)
+	}
+	let track = rooms.tracker(settings, of)
+	if _next(t)!=0 {
+		let d = rooms.Device { heard: {}, room: _word(t), next: _word(t), since: _next(t) }
+		for _ in 0..int(_next(t)) {
+			let name = _word(t)
+			d.heard[name] = rooms.Heard { level: _next(t), time: _next(t) }
+		}
+		track.devices[""] = d
+	}
+	let heard = _next(t)!=0
+	let receiver = _word(t)
+	let dbm = int(_next(t))
+	let time = _next(t)
+	let move = heard ? rooms.hear(track, "", receiver, dbm, time) : rooms.tick(track, "", time)
+	rows.put(s, move==none ? 0 : 1)
+	rows.put(s, has(track.devices, "") ? 1 : 0)
+	if !has(track.devices, "") { return }
+	let d = track.devices[""]
+	rows.put_text(s, d.room)
+	rows.put_text(s, d.next)
+	rows.put(s, d.since)
+	rows.put(s, long(len(keys(d.heard))))
+	for name in keys(d.heard) {
+		rows.put_text(s, name)
+		rows.put(s, d.heard[name].level)
+		rows.put(s, d.heard[name].time)
+	}
+}
+
+// The door for C++ (nemilib/devices): `given` holds what the work needs besides the file.
+fn work(s: rows.Sheet, file: doc.At, what: int, given: [long]) {
+	let t = Taker { row: given, at: 0 }
+	if what==0 { frame(s, file) }
+	if what==1 { envelope(s, file) }
+	if what==2||what==3 { // sightings of an upload, or what they say
+		let sender = _word(t)
+		let sent = _next(t)
+		let all = _upload(s, file, _envelope(t), sender, sent)
+		let formats = what==3 ? _formats(t) : []
+		rows.put(s, long(all.broken))
+		rows.put(s, long(len(all.seen)))
+		for x in all.seen {
+			if what==3 { _put_reading(s, formats, x) } else {
+				for word in [x.address, x.receiver, x.advert, x.kind, x.identity] { rows.put_text(s, word) }
+				rows.put(s, long(x.rssi))
+				rows.put(s, x.time)
+				_put_values(s, x.values)
+			}
+		}
+	}
+	if what==4 { // one sighting
+		let x = Sighting { address: _word(t), receiver: _word(t), advert: _word(t), kind: "", identity: _word(t), rssi: int(_next(t)), time: _next(t), values: [] }
+		for _ in 0..int(_next(t)) { push(x.values, beacons.Reading { kind: _meaning(t), value: _next(t) }) }
+		_put_reading(s, _formats(t), x)
+	}
+	if what==5 { // an advert by the formats built in
+		if let a = beacons.read(_word(t)) {
+			rows.put(s, 1)
+			rows.put_text(s, a.format)
+			rows.put_text(s, a.identity)
+			_put_values(s, a.readings)
+		} else { rows.put(s, 0) }
+	}
+	if what==6 { // the parts of an advert
+		let all = beacons.parts(_word(t))
+		rows.put(s, long(len(all)))
+		for p in all {
+			rows.put(s, long(p.kind))
+			rows.put(s, long(len(p.data)))
+		}
+	}
+	if what==7 { // digits as bytes
+		let b = bytes(_word(t))
+		rows.put(s, b==none ? 0 : 1)
+		rows.put_text(s, b??"")
+	}
+	if what==8 {
+		let ms = moment(_word(t))
+		rows.put(s, ms==none ? 0 : 1)
+		rows.put(s, ms??0)
+	}
+	if what==9 { // the heart rate characteristic
+		let all: [beacons.Reading] = []
+		if let r = beacons.heart(_word(t)) { push(all, r) }
+		_put_values(s, all)
+	}
+	if what==10 { _room(s, t) }
+}
