@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include "engine/core/Random.h"
+#include "engine/fledge/HeroDuel.h"
 #include "engine/net/BattleProtocol.h"
 #include "engine/net/HeroInput.h"
 #include "engine/net/SimNet.h"
@@ -20,9 +21,8 @@ namespace nemi::battle {
 // A bot's virtual thumbs (state a BattleGame keeps per player between frames).
 struct BotThumbs {
     Random rng;
-    float mx = 0, mz = 0;                  // wander direction
-    uint64_t nextTurn = 0, nextInput = 0, nextAbility = 0;
-    net::HeroInputQuantizer quant;
+    uint64_t nextInput = 0, nextAbility = 0;
+    fledge::duel::Thumbs duel;             // of the hero duel
 };
 
 // The game a load run hosts. Every game speaks the engine's hero commands (net::kCmdHeroInput / kCmdHeroAbility),
