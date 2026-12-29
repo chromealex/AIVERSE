@@ -192,7 +192,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_MDI_GEOMETRY_SORT` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
 | `NEMI_MDI_INSTANCE_PALETTE` | engine/render | `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_MDI_LAYOUT_CACHE` | engine/render | `engine/render/Renderer3DCpuBatches.cpp` |  |
-| `NEMI_METAL_ARCHIVE_CAPTURE` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
+| `NEMI_METAL_ARCHIVE_CAPTURE` | engine/gfx | `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_CPU_MDI` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_CPU_MDI_EMPTY_TAIL` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_CPU_MDI_INHERIT_PIPELINE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
@@ -200,15 +200,15 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_METAL_GPU_WAIT_SECONDS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_ICB_DIRTY_UPDATES` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_LABELS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
-| `NEMI_METAL_LATE_DRAWABLE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
-| `NEMI_METAL_LIBRARIES` | engine/gfx | `apps/renderbench/main.cpp`, `engine/gfx/metal/MetalShaderAssets.h` |  |
+| `NEMI_METAL_LATE_DRAWABLE` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` | 1 takes the screen drawable at the first screen pass, 0 at the start of the frame. Default: 1 on iOS, 0 on the Mac. |
+| `NEMI_METAL_LIBRARIES` | engine/gfx | `apps/renderbench/main.cpp`, `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_MDI_MIN_COMMANDS` | engine/render | `engine/render/Renderer3DModelDetails.h` |  |
 | `NEMI_METAL_MESH` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
-| `NEMI_METAL_PRECOMPILED` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
-| `NEMI_METAL_REQUIRE_PRECOMPILED` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h`, `engine/gfx/metal/fledge/metal/open.fdg` |  |
+| `NEMI_METAL_PRECOMPILED` | engine/gfx | `engine/gfx/metal/fledge/metal/assets.fdg` |  |
+| `NEMI_METAL_REQUIRE_PRECOMPILED` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_SCOPE_DIAGNOSTICS` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
-| `NEMI_METAL_SHADER_CACHE` | engine/gfx | `engine/gfx/metal/MetalShaderAssets.h` |  |
-| `NEMI_METAL_SOURCE_CAPTURE` | engine/gfx | `apps/renderbench/Bench.h`, `engine/gfx/metal/MetalShaderAssets.h` |  |
+| `NEMI_METAL_SHADER_CACHE` | engine/gfx | `engine/gfx/metal/fledge/metal/assets.fdg` |  |
+| `NEMI_METAL_SOURCE_CAPTURE` | engine/gfx | `apps/renderbench/Bench.h`, `engine/gfx/metal/fledge/metal/assets.fdg` |  |
 | `NEMI_METAL_SOURCE_SALT` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` | salt ")+e+"\n":std::string();}(); |
 | `NEMI_METAL_TRACE_FRAME` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
 | `NEMI_METAL_TRACE_PATH` | engine/gfx | `engine/gfx/metal/fledge/metal/open.fdg` |  |
@@ -246,7 +246,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_OSK` | engine/ui | `engine/ui/UiLayer.cpp` |  |
 | `NEMI_OVERLAYS` | engine/view | `engine/view/game/GameOverlays.cpp` |  |
 | `NEMI_PACKAGES_HOME` | engine/pack | `engine/pack/Packages.h`, `engine/platform/TemplatesDir.h` |  |
-| `NEMI_PARTICLES` | engine/fx | `engine/fx/ParticleSystem.cpp` |  |
+| `NEMI_PARTICLES` | engine/fx | `engine/fx/fledge/ParticleSystem.cpp` |  |
 | `NEMI_PERF_LOG` | engine/platform | `engine/platform/android/PlatformAndroid.cpp` |  |
 | `NEMI_PERSISTENT_CPU_MODEL_CACHE` | engine/render | `engine/render/Renderer3DStaticModels.cpp` |  |
 | `NEMI_PERSISTENT_CPU_PACKETS` | engine/render | `engine/render/Renderer3DStaticModels.cpp` |  |

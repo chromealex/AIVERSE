@@ -5,7 +5,7 @@ use graph_pool
 
 @export(nemi_fdg_pool_text) fn pool_text(code: int) -> str = graph_pool.pool_text(code)
 
-@export(nemi_fdg_graph_pool) fn graph_pool_of(has_device: bool, limits: [long], ask: fn(graph_pool.SwarmAsk, long, long, ptr) -> long) -> fn(graph_pool.SwarmDo, ptr, long, long, ptr) -> long {
-	let s = graph_pool.pool(gpu.Gpu { door: gpu.nothing() }, has_device, limits, ask)
-	return (what, by, a, b, at) => graph_pool.operate(s, what, gpu.Gpu { door: by }, a, b, at)
+@export(nemi_fdg_graph_pool) fn graph_pool_of(has_device: bool, limits: [long], host: ptr) -> fn(graph_pool.SwarmDo, ptr, long, long, ptr) -> long {
+	let s = graph_pool.pool(gpu.Gpu { door: gpu.nothing() }, has_device, limits, host)
+	return (what, by, a, b, at) => graph_pool.operate(s, what, by, a, b, at)
 }
