@@ -147,12 +147,25 @@ struct JsonText {
 
 void JsonRows::list(size_t count) { rows.push_back({int32_t(Json::Type::Array), 0, 0, JsonText::size(count)}); }
 
+size_t JsonRows::object() {
+    rows.push_back({int32_t(Json::Type::Object), 0, 0, 0});
+    return rows.size() - 1;
+}
+
+void JsonRows::member(size_t object, std::string_view name) {
+    ++rows[object].count;
+    put(kName, name);
+}
+
+void JsonRows::add(std::string_view text) { put(int32_t(Json::Type::String), text); }
+
+void JsonRows::put(int32_t kind, std::string_view text) {
+    const int32_t from = int32_t(texts.size());
+    rows.push_back({kind, from, JsonText::size(texts.size() + text.size()), 0});
+    texts += text;
+}
+
 void JsonRows::add(const Json& j) {
-    const auto put = [&](int32_t kind, std::string_view text) {
-        const int32_t from = int32_t(texts.size());
-        rows.push_back({kind, from, JsonText::size(texts.size() + text.size()), 0});
-        texts += text;
-    };
     const auto kind = int32_t(j.type_);
     switch (j.type_) {
     case Json::Type::Null: rows.push_back({kind, 0, 0, 0}); return;

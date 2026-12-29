@@ -3,6 +3,7 @@
 // never goes through float and is bit-identical on every platform.
 #pragma once
 #include <string>
+#include <string_view>
 #include <vector>
 #include <utility>
 #include <stdexcept>
@@ -113,7 +114,13 @@ struct JsonRows {
     std::string texts;
 
     void add(const Json& value);
+    void add(std::string_view text);
     void list(size_t count); // the next `count` values belong to a list
+    size_t object();         // its members follow, one `member` and one value each; gives its place for `member`
+    void member(size_t object, std::string_view name);
+
+private:
+    void put(int32_t kind, std::string_view text);
 };
 
 } // namespace nemi

@@ -1,13 +1,18 @@
 // The decisions of the game wizard (Wizard.h): template, what a file becomes, tutorial, levels, menus, shop, texts.
 #include "apps/editor/fledge/Wizard.h"
+#include "engine/data/Json.h"
 #include "tests/TestCheck.h"
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
-using nemi::fledge::wizardPart;
 using nemi::fledge::wizardSkin;
 
 namespace {
+std::string wizardPart(std::string_view part, const std::string& game) {
+    nemi::JsonRows rows;
+    rows.add(nemi::Json::parse(game));
+    return nemi::fledge::wizardPart(part, rows);
+}
 bool has(const std::string& text, std::string_view part) { return text.find(part) != std::string::npos; }
 
 const std::string kRules = R"("rules":{"resources":{"gold":{"start":100}},"types":{

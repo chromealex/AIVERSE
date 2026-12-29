@@ -599,9 +599,16 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 	pictures.green_down(pictures.Picture { w: w, h: h, px: px })
 }
 
-// One part of the work of the game wizard (Wizard.h). Both texts are documents.
-@export(nemi_editor_fdg_wizard) fn wizard(part, game: str) -> str! {
-	let g = wizard_kit.open(game)?
+// The rows of JsonRows, four numbers each: the engine has the type itself.
+fn _spots(from: [int]) -> [data.TextSpot] {
+	let out = array(len(from)/4, data.TextSpot { kind: 0, from: 0, to: 0, count: 0 })
+	for i in 0..len(out) { out[i] = data.TextSpot { kind: from[4*i], from: from[4*i+1], to: from[4*i+2], count: from[4*i+3] } }
+	return out
+}
+
+// One part of the work of the game wizard (Wizard.h). The game is given as JsonRows of C++, the answer is a document.
+@export(nemi_editor_fdg_wizard) fn wizard(part: str, texts: [u8], spots: [int]) -> str! {
+	let g = wizard_kit.open(data.tree(texts, texts, _spots(spots), 0))
 	match part {
 		"pick" => wizard_plan.pick(g)?
 		"plan" => wizard_plan.plan(g)
