@@ -1,0 +1,495 @@
+// The sounds of a game: what the file `audio.json` gives to units, weapons and moments, and which sound belongs to something that happened
+// (engine/view/game/GameAudio.cpp, docs/audio.md). Playing them is the work of engine/audio.
+use game_data as data
+use game_rows as doc
+use math
+use view_fields as look
+
+const NONE = -1 // no sound, no kind of unit
+
+// ---- The table of a game
+
+// The moments that have a sound, in the order of Cue in GameAudio.h.
+const CUES = 41
+
+let _names = ["attack", "hit", "miss", "died", "spawned", "trainStarted", "ready", "buildPlaced", "buildDone", "gathered", "captured", "lost", "playerDefeated", "victory", "defeat", "notEnough", "notEnoughSupply", "noRoom", "researched", "levelUp", "ability", "readyToPlace", "sold", "regionClaimed", "wave", "lowPower", "upgraded", "message", "underAttack", "baseUnderAttack", "select", "move", "attackOrder", "buildOrder", "click", "error", "menuClick", "topClick", "cardClick", "ping", "rally"]
+
+fn cue_name(cue: int) -> str = cue>=0&&cue<CUES ? _names[cue] : "?"
+
+fn _cue(name: str) -> int {
+	for i in 0..CUES { if _names[i]==name { return i } }
+	return NONE
+}
+
+value struct SoundWeapon { attack, hit, end: int }
+
+// What a kind of unit has. The caller fills the first two lines.
+value struct SoundVoice {
+	window: f64 // seconds between two clicks that count as one row, 0: any
+	weapons_from, weapons, abilities_from, abilities: int
+	structure, flies: int
+	loop: int // while it is built
+	again: int // for a unit that is chosen again and again
+	count: int // the click that brings it
+	in_turn, cycle: int
+}
+
+struct Bank {
+	cues: [int] // CUES of the game, and then of each kind
+	voices: [SoundVoice]
+	weapons: [SoundWeapon]
+	abilities: [int]
+	lacking: [int] // for each resource
+}
+
+struct _Reader {
+	d: doc.Doc
+	b: Bank
+	find: fn(str) -> int
+	warn: fn(str)
+}
+
+fn _sound(r: _Reader, v: doc.At, place: str) -> int {
+	if v.row<0||doc.kind_of(r.d, v)==data.NOTHING { return NONE }
+	if !look.is_text(r.d, v) {
+		r.warn(place+": expected a sound name")
+		return NONE
+	}
+	let name = doc.text_of(r.d, v.row)
+	let sound = r.find(name)
+	if sound==NONE { r.warn(place+": unknown sound '"+name+"'") }
+	return sound
+}
+
+fn _place(ids: [str], name: str) -> int {
+	for i in 0..len(ids) { if ids[i]==name { return i } }
+	return NONE
+}
+
+fn _words(d: doc.Doc, at: doc.At) -> [str] {
+	let to: [str] = []
+	for v in doc.list_of(d, at) { push(to, doc.text_of(d, v.row)) }
+	return to
+}
+
+struct _Kind { id: str, weapons, abilities: [str] }
+
+// Fills the bank from a list: the file, the ids of the resources, and for each kind of unit a list of its id, its weapons and its abilities.
+// Gives what makes the file useless, or "".
+fn read(d: doc.Doc, b: Bank, find: fn(str) -> int, warn: fn(str)) -> str {
+	let all = doc.list_of(d, doc.At { row: 0 })
+	let file = all[0]
+	let r = _Reader { d, b, find, warn }
+	for name in ["events", "types", "weapons", "abilities"] {
+		let v = doc.value_of(d, file, name)
+		if doc.kind_of(d, v)!=data.NOTHING&&!look.is_object(d, v) { return "\""+name+"\" must be an object" }
+	}
+	let kinds: [_Kind] = []
+	for v in doc.list_of(d, all[2]) {
+		let of = doc.list_of(d, v)
+		push(kinds, _Kind { id: doc.text_of(d, of[0].row), weapons: _words(d, of[1]), abilities: _words(d, of[2]) })
+	}
+	_events(r, doc.object_of(d, doc.value_of(d, file, "events")), _words(d, all[1]))
+	let weapons = doc.object_of(d, doc.value_of(d, file, "weapons"))
+	let abilities = doc.object_of(d, doc.value_of(d, file, "abilities"))
+	for i in 0..len(kinds) {
+		let k = kinds[i]
+		for w in 0..len(k.weapons) {
+			let v = doc.get(weapons, k.weapons[w])
+			if doc.kind_of(d, v)==data.NOTHING { continue }
+			_weapon(r, v, "weapons."+k.weapons[w], b.voices[i].weapons_from+w, true)
+		}
+		for a in 0..len(k.abilities) {
+			b.abilities[b.voices[i].abilities_from+a] = _sound(r, doc.get(abilities, k.abilities[a]), "abilities."+k.abilities[a])
+		}
+	}
+	let types = doc.object_of(d, doc.value_of(d, file, "types"))
+	for i in 0..len(types.names) {
+		let id = doc.text_of(d, types.names[i])
+		var kind = NONE
+		for k in 0..len(kinds) { if kind<0&&kinds[k].id==id { kind = k } }
+		if kind<0 {
+			warn("types: unknown type '"+id+"'")
+			continue
+		}
+		if !look.is_object(d, types.values[i]) { return "types."+id+" must be an object" }
+		_kind(r, doc.object_of(d, types.values[i]), kinds[kind], kind)
+	}
+	return ""
+}
+
+fn _events(r: _Reader, o: doc.Object, resources: [str]) {
+	for i in 0..len(o.names) {
+		let key = doc.text_of(r.d, o.names[i])
+		let place = "events."+key
+		let cue = _cue(key)
+		if starts_with(key, "notEnough.") {
+			let id = slice(key, 10, len(key))
+			let resource = _place(resources, id)
+			if resource<0 { r.warn(place+": unknown resource '"+id+"'") } else { r.b.lacking[resource] = _sound(r, o.values[i], place) }
+		} else if cue>=0 { r.b.cues[cue] = _sound(r, o.values[i], place) } else { r.warn("events: unknown cue '"+key+"'") }
+	}
+}
+
+// `whole`: what is not named has no sound, else it stays as it was.
+fn _weapon(r: _Reader, v: doc.At, place: str, at: int, whole: bool) {
+	var w = r.b.weapons[at]
+	let attack = doc.value_of(r.d, v, "attack")
+	let hit = doc.value_of(r.d, v, "hit")
+	let end = doc.value_of(r.d, v, "end")
+	if whole||attack.row>=0 { w.attack = _sound(r, attack, place+".attack") }
+	if whole||hit.row>=0 { w.hit = _sound(r, hit, place+".hit") }
+	if whole||end.row>=0 { w.end = _sound(r, end, place+".end") }
+	r.b.weapons[at] = w
+}
+
+fn _kind(r: _Reader, o: doc.Object, k: _Kind, kind: int) {
+	let b = r.b
+	for i in 0..len(o.names) {
+		let key = doc.text_of(r.d, o.names[i])
+		let place = "types."+k.id+"."+key
+		let v = o.values[i]
+		if key=="constructionLoop" { b.voices[kind].loop = _sound(r, v, place) } else if key=="repeatSelect" { _again(r, v, place, kind) } else if key=="weapons"||key=="abilities" {
+			let arms = key=="weapons"
+			let of = doc.object_of(r.d, v)
+			for j in 0..len(of.names) {
+				let id = doc.text_of(r.d, of.names[j])
+				let at = _place(arms ? k.weapons : k.abilities, id)
+				if at<0 {
+					r.warn(place+(arms ? ": type has no weapon '" : ": type has no ability '")+id+"'")
+				} else if arms { _weapon(r, of.values[j], place+"."+id, b.voices[kind].weapons_from+at, false) } else {
+					b.abilities[b.voices[kind].abilities_from+at] = _sound(r, of.values[j], place+"."+id)
+				}
+			}
+		} else {
+			let cue = _cue(key)
+			if cue>=0 { b.cues[(kind+1)*CUES+cue] = _sound(r, v, place) } else { r.warn(place+": unknown cue") }
+		}
+	}
+}
+
+fn _again(r: _Reader, v: doc.At, place: str, kind: int) {
+	let d = r.d
+	let o = look.open(d, v)
+	let count = look.whole(d, look.part(o, "count"), 3)
+	let order = look.word(o, "order", "")
+	let in_turn = order=="sequential"
+	let window = look.has(o, "window") ? _number(d, look.part(o, "window")) : in_turn ? 0.0 : 2.0
+	let is_right = look.is_object(d, v)&&look.is_text(d, look.part(o, "sound"))&&count>=2&&count<=64&&(!look.has(o, "count")||
+		look.is_number(d, look.part(o, "count"))&&_number(d, look.part(o, "count"))==f64(count))&&window>=0.0&&window<1.0e300&&(!look.has(o, "window")||
+		look.is_number(d, look.part(o, "window")))&&(order==""||order=="random"||in_turn)&&(!look.has(o, "cycle")||
+		doc.kind_of(d, look.part(o, "cycle"))==data.TRUTH)
+	if !is_right {
+		r.warn(place+": expected sound, count 2..64, optional nonnegative window, order random/sequential and boolean cycle")
+		return
+	}
+	var voice = r.b.voices[kind]
+	voice.again = _sound(r, look.part(o, "sound"), place+".sound")
+	voice.count = int(count)
+	voice.window = window
+	voice.in_turn = in_turn ? 1 : 0
+	voice.cycle = look.flag(o, "cycle", false) ? 1 : 0
+	r.b.voices[kind] = voice
+}
+
+fn _number(d: doc.Doc, v: doc.At) -> f64 = look.is_number(d, v) ? doc.number(d, v) : 0.0
+
+// ---- Which sound
+
+const ATTACK = 0
+const HIT = 1
+const MISS = 2
+const DIED = 3
+const SPAWNED = 4
+const TRAIN_STARTED = 5
+const READY = 6
+const BUILD_PLACED = 7
+const BUILD_DONE = 8
+const GATHERED = 9
+const CAPTURED = 10
+const LOST = 11
+const PLAYER_DEFEATED = 12
+const NOT_ENOUGH = 15
+const NOT_ENOUGH_SUPPLY = 16
+const NO_ROOM = 17
+const RESEARCHED = 18
+const LEVEL_UP = 19
+const ABILITY = 20
+const READY_TO_PLACE = 21
+const SOLD = 22
+const REGION_CLAIMED = 23
+const WAVE = 24
+const LOW_POWER = 25
+const UPGRADED = 26
+const MESSAGE = 27
+const UNDER_ATTACK = 28
+const BASE_UNDER_ATTACK = 29
+const MOVE = 31
+const ATTACK_ORDER = 32
+const BUILD_ORDER = 33
+const CLICK = 34
+const ERROR = 35
+const MENU_CLICK = 36
+const CARD_CLICK = 38
+const RALLY = 40
+
+// A kind has its own sound, or that of the game.
+fn cue_for(b: Bank, kind, cue: int) -> int {
+	if kind>=0&&kind<len(b.voices) {
+		let own = b.cues[(kind+1)*CUES+cue]
+		if own!=NONE { return own }
+	}
+	return b.cues[cue]
+}
+
+fn _or(sound, other: int) -> int = sound!=NONE ? sound : other
+
+// For a resource that a player does not have enough of.
+fn missing(b: Bank, resource: long) -> int {
+	let own = resource>=0&&resource<long(len(b.lacking)) ? b.lacking[int(resource)] : NONE
+	return _or(_or(own, b.cues[NOT_ENOUGH]), b.cues[ERROR])
+}
+
+// A cue of the interface.
+fn plain(b: Bank, cue: int) -> int = _or(b.cues[cue], cue>=MENU_CLICK&&cue<=CARD_CLICK ? b.cues[CLICK] : NONE)
+
+value struct SoundNews {
+	value: long
+	event: int
+	kind, source: int // of the unit and of the one that did it to the unit, -1: unknown
+	last: int // the weapon that the source used last, -1: unknown
+	mine: int // it happened to the player of this device
+	viewer, player: int
+}
+
+// How a sound is played.
+const NOWHERE = 0
+const IN_WORLD = 1 // for those who see the place
+const AT_PLACE = 2
+const IN_EAR = 3
+
+value struct SoundAnswer {
+	sound, how: int
+	above: int // the unit flies
+}
+
+fn _own(b: Bank, n: SoundNews, cue, kind, how: int) -> SoundAnswer {
+	return n.mine!=0 ? SoundAnswer { sound: cue_for(b, kind, cue), how, above: 0 } : SoundAnswer { sound: NONE, how: NOWHERE, above: 0 }
+}
+
+fn _world(sound: int) -> SoundAnswer = SoundAnswer { sound, how: IN_WORLD, above: 0 }
+
+fn _ear(sound: int) -> SoundAnswer = SoundAnswer { sound, how: IN_EAR, above: 0 }
+
+// The number of a kind, a weapon or an ability in an event, -1: there is no such.
+fn _index(value: long, count: int) -> int = value>=0&&value<long(count) ? int(value) : NONE
+
+fn answer(b: Bank, n: SoundNews) -> SoundAnswer {
+	var a = _answer(b, n)
+	let flier = n.event==2 ? _index(n.value, len(b.voices)) : n.kind
+	a.above = flier>=0&&b.voices[flier].flies!=0 ? 1 : 0
+	return a
+}
+
+// The numbers of events are those of GameEvent in engine/game/Components.h.
+fn _answer(b: Bank, n: SoundNews) -> SoundAnswer {
+	let named = _index(n.value, len(b.voices))
+	return match n.event {
+		1 => _world(cue_for(b, named, SPAWNED))
+		2 => _world(cue_for(b, named, DIED))
+		3 => _world(_or(_weapon_of(b, n).attack, cue_for(b, n.kind, ATTACK)))
+		4 => _world(_or(_struck(b, n), cue_for(b, n.source, HIT)))
+		5 => _own(b, n, TRAIN_STARTED, named, IN_EAR)
+		6 => _own(b, n, READY, named, IN_EAR)
+		7 => _own(b, n, BUILD_PLACED, named, AT_PLACE)
+		8 => _own(b, n, BUILD_DONE, named, IN_EAR)
+		9 => _own(b, n, GATHERED, n.kind, AT_PLACE)
+		10 => n.mine!=0 ? _ear(cue_for(b, n.kind, CAPTURED)) : n.viewer!=0&&n.value==long(n.viewer) ? _ear(cue_for(b, n.kind, LOST)) : _world(b.cues[CAPTURED])
+		11 => n.player!=n.viewer ? _ear(b.cues[PLAYER_DEFEATED]) : _own(b, n, PLAYER_DEFEATED, NONE, NOWHERE)
+		12 => n.mine==0 ? _ear(NONE) : n.value==255 ? _ear(_or(b.cues[NOT_ENOUGH_SUPPLY], b.cues[NOT_ENOUGH])) : n.value==254 ? _ear(_or(b.cues[NO_ROOM], b.cues[ERROR])) : _ear(missing(b, n.value))
+		13 => _own(b, n, RESEARCHED, NONE, IN_EAR)
+		14 => _own(b, n, LEVEL_UP, n.kind, IN_EAR)
+		15 => _world(_or(_ability_of(b, n), cue_for(b, n.kind, ABILITY)))
+		16 => _world(cue_for(b, n.kind, MISS))
+		17 => _own(b, n, READY_TO_PLACE, named, IN_EAR)
+		18 => _own(b, n, SOLD, named, IN_EAR)
+		19 => _own(b, n, REGION_CLAIMED, NONE, IN_EAR)
+		20 => _ear(b.cues[WAVE])
+		21 => _own(b, n, LOW_POWER, NONE, IN_EAR)
+		22 => _own(b, n, UPGRADED, named, IN_EAR)
+		23 => n.player==0||n.mine!=0 ? _ear(b.cues[MESSAGE]) : _ear(NONE)
+		103 => _world(_weapon_of(b, n).end)
+		_ => _ear(NONE)
+	}
+}
+
+fn _weapon_of(b: Bank, n: SoundNews) -> SoundWeapon {
+	let w = n.kind>=0 ? _index(n.value, b.voices[n.kind].weapons) : NONE
+	return w>=0 ? b.weapons[b.voices[n.kind].weapons_from+w] : SoundWeapon { attack: NONE, hit: NONE, end: NONE }
+}
+
+fn _ability_of(b: Bank, n: SoundNews) -> int {
+	let a = n.kind>=0 ? _index(n.value, b.voices[n.kind].abilities) : NONE
+	return a>=0 ? b.abilities[b.voices[n.kind].abilities_from+a] : NONE
+}
+
+// The sound of the weapon that was used last, else of the first one that has a sound for a hit.
+fn _struck(b: Bank, n: SoundNews) -> int {
+	if n.source<0 { return NONE }
+	let v = b.voices[n.source]
+	if n.last>=0&&n.last<v.weapons {
+		let own = b.weapons[v.weapons_from+n.last].hit
+		if own!=NONE { return own }
+	}
+	for i in v.weapons_from..v.weapons_from+v.weapons { if b.weapons[i].hit!=NONE { return b.weapons[i].hit } }
+	return NONE
+}
+
+// A unit of the player is hit where the camera does not look: at most one call in 12 seconds.
+fn alarm(b: Bank, kind: int, heard: f32, quiet: f64) -> int {
+	if heard>=0.99||quiet<12.0 { return NONE }
+	return _or(kind>=0&&b.voices[kind].structure!=0 ? cue_for(b, kind, BASE_UNDER_ATTACK) : NONE, cue_for(b, kind, UNDER_ATTACK))
+}
+
+// What a unit answers to an order; other work has its own sounds.
+fn order(b: Bank, kind, command: int) -> int {
+	let cue = match command {
+		1|3|4|5|6|11|12|16 => MOVE
+		2 => ATTACK_ORDER
+		7 => BUILD_ORDER
+		10 => RALLY
+		_ => NONE
+	}
+	return cue==NONE ? NONE : _or(cue_for(b, kind, cue), cue_for(b, kind, MOVE))
+}
+
+// ---- A unit that is chosen again and again
+
+value struct SoundClicks {
+	last: f64
+	count: int // since the row began
+	kept: int // times in the list
+}
+
+// The clip of the special sound, from 0, or -1 for the usual one; ANY: the engine takes one of them.
+const ANY = 1000
+
+// The time of a click; `times` has room for 65 of them.
+fn click(v: SoundVoice, state: [SoundClicks], times: [f64], time: f64, clips: int) -> int {
+	var s = state[0]
+	if v.window>0.0&&time-s.last>v.window { s = SoundClicks { last: time, count: 0, kept: 0 } }
+	s.last = time
+	var clip = NONE
+	if v.in_turn!=0 {
+		s.count += 1
+		if s.count>=v.count {
+			clip = min(s.count-v.count, clips-1)
+			if s.count-v.count>=clips&&v.cycle!=0 {
+				s.count = 1
+				clip = NONE
+			}
+		}
+		state[0] = s
+		return clip
+	}
+	var gone = 0
+	while v.window>0.0&&gone<s.kept&&time-times[gone]>v.window { gone += 1 }
+	if s.kept-gone>=v.count { gone += 1 }
+	for i in gone..s.kept { times[i-gone] = times[i] }
+	times[s.kept-gone] = time
+	s.kept += 1-gone
+	state[0] = s
+	return s.kept==v.count ? ANY : NONE
+}
+
+// ---- Music of a fight
+
+// How many hits were heard, less with each second.
+fn cooled(heat: f32, seconds: f64) -> f32 = heat*f32(math.exp(-seconds/4.0))
+
+// How loud the layers of a fight are.
+fn level(heat: f32) -> f32 = min(max(heat/12.0, 0.0), 1.0)
+
+const STAY = 0
+const FIGHT = 1
+const CALM = 2
+
+// The music changes for a fight near the camera, and back after 15 seconds of calm.
+fn change(heat: f32, calm: f64, fights: bool) -> int = !fights ? heat>8.0 ? FIGHT : STAY : calm>15.0 ? CALM : STAY
+
+// ---- The ear of a camera
+
+value struct SoundEar { pos, forward: vec3, hearing: f32 }
+
+// The ear is on the line of sight above the target: from far away a fight sounds farther, but the ear hears more of the map.
+fn ear(target, eye: vec3, usual: f32) -> SoundEar {
+	let to = eye-target
+	let far = sqrt(to.x*to.x+to.y*to.y+to.z*to.z)
+	if far<1.0e-4 { return SoundEar { pos: target, forward: vec3(0.0, 0.0, -1.0), hearing: 1.0 } }
+	let v = vec3(to.x/far, to.y/far, to.z/far)
+	let h: f32 = min(max(far*0.55, 3.0), 60.0)
+	return SoundEar { pos: target+v*h, forward: -v, hearing: max(1.0, sqrt(far/max(1.0, usual))) }
+}
+
+// ---- Tests
+
+fn _voice(weapons_from, abilities_from: int) -> SoundVoice {
+	return SoundVoice {
+		window: 2.0, weapons_from, weapons: 2, abilities_from, abilities: 1, structure: 0, flies: 0, loop: NONE, again: NONE, count: 3, in_turn: 0, cycle: 0
+	}
+}
+
+fn _bank() -> Bank {
+	return Bank {
+		cues: array(CUES*3, NONE), voices: [_voice(0, 0), _voice(2, 1)], weapons: array(4, SoundWeapon { attack: NONE, hit: NONE, end: NONE }),
+		abilities: array(2, NONE), lacking: array(2, NONE)
+	}
+}
+
+fn _read(file: str, b: Bank, said: [str]) -> str {
+	let text = "["+file+", [\"gold\", \"wood\"], [[\"man\", [\"bow\", \"sword\"], [\"heal\"]], [\"ship\", [\"gun\", \"bow\"], [\"dive\"]]]]"
+	let d = doc.open(data.bytes_of(text))??doc.Doc { text: [], plain: [], rows: [] }
+	return read(d, b, name => name=="no" ? NONE : len(name), line => push(said, line))
+}
+
+test "a kind has its own sounds, the game the others" {
+	let b = _bank()
+	let said: [str] = []
+	let file = "{\"events\": {\"hit\": \"aa\", \"notEnough.wood\": \"b\", \"notEnough.air\": \"b\", \"ping\": \"no\"}, \"weapons\": {\"bow\": {\"attack\": \"aaa\", \"hit\": 5}}, \"types\": {\"ship\": {\"select\": \"aaaa\", \"weapons\": {\"bow\": {\"hit\": \"aaaaa\"}}, \"fly\": \"b\"}, \"cat\": {}}}"
+	assert _read(file, b, said)==""
+	assert cue_for(b, 1, 30)==4&&cue_for(b, 0, 30)==NONE&&cue_for(b, 1, HIT)==2&&missing(b, 1)==1&&missing(b, 0)==NONE
+	assert b.weapons[0].attack==3&&b.weapons[0].hit==NONE&&b.weapons[3].hit==5&&b.weapons[3].attack==3
+	let all = "events.notEnough.air: unknown resource 'air'|events.ping: unknown sound 'no'|weapons.bow.hit: expected a sound name|weapons.bow.hit: expected a sound name|types.ship.fly: unknown cue|types: unknown type 'cat'"
+	assert join(said, "|")==all
+	assert _read("{\"types\": 3}", b, said)=="\"types\" must be an object"&&_read("{\"types\": {\"man\": 3}}", b, said)=="types.man must be an object"
+}
+
+fn _hit(source, last: int) -> SoundNews = SoundNews { value: 0, event: 4, kind: 0, source, last, mine: 0, viewer: 1, player: 2 }
+
+test "a hit sounds like the weapon that was used last" {
+	let b = _bank()
+	b.weapons[2].hit = 7
+	b.weapons[3].hit = 8
+	b.cues[HIT] = 9
+	assert answer(b, _hit(1, 1)).sound==8&&answer(b, _hit(1, NONE)).sound==7&&answer(b, _hit(0, 0)).sound==9&&answer(b, _hit(1, 1)).how==IN_WORLD
+}
+
+test "clicks" {
+	let s = [SoundClicks { last: -1.0e9, count: 0, kept: 0 }]
+	let times = array(65, 0.0)
+	var v = _voice(0, 0)
+	assert click(v, s, times, 1.0, 1)==NONE&&click(v, s, times, 2.0, 1)==NONE&&click(v, s, times, 3.0, 1)==ANY&&click(v, s, times, 9.0, 1)==NONE
+	v.in_turn = 1
+	v.window = 0.0
+	v.cycle = 1
+	s[0].count = 0
+	let row = [0, 0, 0, 0, 0]
+	for i in 0..5 { row[i] = click(v, s, times, 9.0, 2) }
+	assert row[0]==NONE&&row[1]==NONE&&row[2]==0&&row[3]==1&&row[4]==NONE&&s[0].count==1
+}
+
+test "a fight comes and goes, and the ear follows the eye" {
+	assert change(9.0, 0.0, false)==FIGHT&&change(9.0, 0.0, true)==STAY&&change(0.0, 16.0, true)==CALM&&level(6.0)==0.5
+	let e = ear(vec3(1.0, 0.0, 0.0), vec3(1.0, 20.0, 0.0), 5.0)
+	assert e.pos.y==11.0&&e.forward.y==-1.0&&e.hearing==2.0
+}

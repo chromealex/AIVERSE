@@ -1,0 +1,22 @@
+// Calls for a hero that a player leads directly (hero_controls.fdg, engine/view/fledge/HeroControls.cpp).
+use game_data
+use game_rows
+use hero_controls as hero
+
+@export(nemi_fdg_stick_begin) fn stick_begin(look: hero.StickLook, was: hero.StickHold, at, screen: vec2) -> hero.StickHold = hero.stick_begin(look, was, at, screen)
+@export(nemi_fdg_stick_move) fn stick_move(look: hero.StickLook, was: hero.StickHold, at: vec2) -> hero.StickHold = hero.stick_move(look, was, at)
+@export(nemi_fdg_stick_value) fn stick_value(look: hero.StickLook, s: hero.StickHold) -> vec2 = hero.stick_value(look, s)
+@export(nemi_fdg_hero_ground) fn on_ground(x, y, turn: f32) -> vec2 = hero.on_ground(x, y, turn)
+@export(nemi_fdg_hero_frame) fn frame(r: hero.HeroRules, f: hero.HeroFrame, targets: [hero.HeroTarget], was: hero.HeroAim) -> hero.HeroOrder = hero.frame(r, f, targets, was)
+@export(nemi_fdg_hero_cast) fn cast(x, y, turn: f32) -> hero.HeroCast = hero.cast(x, y, turn)
+@export(nemi_fdg_hero_flee) fn flee(was: hero.HeroGhost, x, z, step: f32, free: fn(f32, f32) -> bool) -> hero.HeroGhost = hero.flee(was, x, z, step, free)
+@export(nemi_fdg_hero_picture) fn picture(
+	looks: [hero.StickLook], holds: [hero.StickHold], buttons: [hero.HeroButton], now: [hero.ButtonHold], screen: vec2, flees: int, fleeing: f32
+) -> [hero.HeroPoint] = hero.picture(looks, holds, buttons, now, screen, flees, fleeing)
+@export(nemi_fdg_hero_lock) fn lock(x, y, radius, time: f32) -> [hero.HeroPoint] = hero.lock(x, y, radius, time)
+@export(nemi_fdg_hero_read) fn read(
+	texts: [u8], spots: [game_data.TextSpot], abilities: [str], flees: int, settings: [hero.HeroSettings], sticks: [hero.StickLook],
+	button: fn(hero.HeroButton, str, str, str, str, str), order: fn(str, int, long)
+) {
+	hero.read(game_rows.Doc { text: texts, plain: texts, rows: spots }, abilities, flees, settings, sticks, button, order)
+}
